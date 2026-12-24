@@ -466,8 +466,16 @@ async function terminarAlFinDeLoPagado(
       const sinCalendario = suCalendario
         ? suCalendario !== idOf(sub.schedule)
         : !!savedCreate && !sub.schedule && savedCreate.createdAt.getTime() + VENTANA_DE_LA_LLAVE_MS <= Date.now()
+      // Tampoco si Stripe contestó 500 al cambiarlo: a esa llave se lo repite 24 h. Pasadas, y sin su marca, ya no va a quedar.
+      const sinMarca = async () =>
+        !!savedOperation &&
+        !!anterior &&
+        savedOperation.createdAt.getTime() + VENTANA_DE_LA_LLAVE_MS <= Date.now() &&
+        certify(await stripe.subscriptionSchedules.retrieve(anterior.scheduleId, {}, stripeOptions)).metadata?.changeHash !==
+          (anterior.params.metadata as Record<string, string>).changeHash
       const noQuedo =
-        sigueCobrandose(sub, contract.publication) && (sinCalendario || (!!anterior && anterior.effectiveAt <= Date.now() / 1000))
+        sigueCobrandose(sub, contract.publication) &&
+        (sinCalendario || (!!anterior && anterior.effectiveAt <= Date.now() / 1000) || (await sinMarca()))
       if (noQuedo) savedOperation = null
       const precios = new Set(
         (

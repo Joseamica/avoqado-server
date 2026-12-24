@@ -8,10 +8,13 @@ export const suscripciones = new Map<string, any>()
 export const facturas = new Map<string, any>()
 export const calendarios = new Map<string, any>()
 export const cargos: string[] = []
-/** Qué se le pidió a Stripe, en orden; `falla` corta una llamada (antes o después de hacerla), como una red que se cae o un proceso que muere. */
+/**
+ * Qué se le pidió a Stripe, en orden; `falla` corta una llamada (antes o después de hacerla), como una red que se cae o un proceso que
+ * muere. `con500`: no se corta, contesta 500.
+ */
 export const pedido: {
   llamadas: string[]
-  falla: { en: number; hecha: boolean } | null
+  falla: { en: number; hecha: boolean; con500?: boolean } | null
   alTerminar: Record<string, () => Promise<void> | void>
 } = {
   llamadas: [],
@@ -22,19 +25,30 @@ const copia = (x: any) => structuredClone(x)
 const invalida = (message: string, statusCode = 400, code?: string) =>
   Object.assign(new Error(message), { type: 'StripeInvalidRequestError', statusCode, ...(code ? { code } : {}) })
 const enVuelo = new Set<string>()
+/** A una misma llave Stripe le repite 24 h lo que ya le contestó, también un 500 (docs.stripe.com/api/idempotent_requests). */
+const contestado = new Map<string, { hasta: number; error?: Error; respuesta?: any }>()
 const llamar = async (nombre: string, hacer: () => any, llave?: string) => {
   pedido.llamadas.push(nombre)
   const corta = pedido.falla?.en === pedido.llamadas.length ? pedido.falla : null
   const caida = () => Object.assign(new Error('An error occurred with our connection to Stripe.'), { type: 'StripeConnectionError' })
-  if (corta && !corta.hecha) throw caida()
+  if (corta && !corta.hecha && !corta.con500) throw caida()
   if (llave && enVuelo.has(llave)) throw invalida('There is currently another in-progress request', 409, 'idempotency_key_in_use')
   if (llave) enVuelo.add(llave)
   try {
     await new Promise(r => setTimeout(r, 15))
-    const respuesta = copia(hacer())
+    let dicho = llave ? contestado.get(llave) : undefined
+    if (!dicho || dicho.hasta <= Date.now()) {
+      const respuesta = !corta || corta.hecha ? copia(hacer()) : undefined
+      const error = corta?.con500
+        ? Object.assign(new Error('An unknown error occurred'), { type: 'StripeAPIError', statusCode: 500 })
+        : undefined
+      dicho = { hasta: Date.now() + 86400_000, respuesta, error }
+      if (llave) contestado.set(llave, dicho)
+    }
     await pedido.alTerminar[nombre]?.()
+    if (dicho.error) throw dicho.error
     if (corta) throw caida()
-    return respuesta
+    return copia(dicho.respuesta)
   } finally {
     if (llave) enVuelo.delete(llave)
   }
@@ -69,61 +83,69 @@ export const servicio = {
     },
     subscriptionSchedules: {
       retrieve: (id: string) => llamar('leer calendario', () => calendarios.get(id)),
-      create: ({ from_subscription }: any) =>
-        llamar('crear calendario', () => {
-          const s = sub(from_subscription)
-          if (s.schedule) throw invalida('You cannot migrate a subscription that is already attached to a schedule')
-          const [item] = s.items.data
-          const calendario = {
-            id: `sub_sched_${from_subscription}_${calendarios.size + 1}`,
-            status: 'active',
-            customer: s.customer,
-            subscription: s.id,
-            released_subscription: null,
-            end_behavior: 'release',
-            metadata: {},
-            phases: [
-              {
-                start_date: item.current_period_start,
-                end_date: item.current_period_end,
-                items: s.items.data.map((i: any) => ({
-                  price: i.price.id,
-                  quantity: i.quantity,
+      create: ({ from_subscription }: any, { idempotencyKey }: any) =>
+        llamar(
+          'crear calendario',
+          () => {
+            const s = sub(from_subscription)
+            if (s.schedule) throw invalida('You cannot migrate a subscription that is already attached to a schedule')
+            const [item] = s.items.data
+            const calendario = {
+              id: `sub_sched_${from_subscription}_${calendarios.size + 1}`,
+              status: 'active',
+              customer: s.customer,
+              subscription: s.id,
+              released_subscription: null,
+              end_behavior: 'release',
+              metadata: {},
+              phases: [
+                {
+                  start_date: item.current_period_start,
+                  end_date: item.current_period_end,
+                  items: s.items.data.map((i: any) => ({
+                    price: i.price.id,
+                    quantity: i.quantity,
+                    discounts: [],
+                    tax_rates: [],
+                    ...i.aMano,
+                  })),
                   discounts: [],
-                  tax_rates: [],
-                  ...i.aMano,
-                })),
-                discounts: [],
-                default_tax_rates: [],
-                automatic_tax: { enabled: false },
-                // Lo que alguien puso a mano en la suscripción: Stripe lo copia al calendario.
-                ...s.aMano,
-              },
-            ],
-          }
-          calendarios.set(calendario.id, calendario)
-          s.schedule = calendario.id
-          return calendario
-        }),
-      update: (id: string, params: any) =>
-        llamar('cambiar calendario', () => {
-          const { status } = calendarios.get(id)
-          // Medido el 24-dic: uno que Stripe ya soltó no se cambia.
-          if (status !== 'active')
-            throw invalida(
-              `You cannot update a subscription schedule that is currently in the \`${status}\` status. It must be in \`not_started, active\` status to be updated.`,
-            )
-          let corte: number
-          const phases = params.phases.map(({ duration, ...fase }: any) => {
-            const start_date = fase.start_date ?? corte
-            corte = fase.end_date ?? start_date + (duration?.interval_count ?? 1) * 30 * 86400
-            return { ...fase, start_date, end_date: corte, discounts: [], default_tax_rates: [] }
-          })
-          calendarios.set(id, { ...calendarios.get(id), ...params, phases })
-          // Medido: con «termina ahí», Stripe le pone esa fecha a la suscripción.
-          sub(calendarios.get(id).subscription).cancel_at = params.end_behavior === 'cancel' ? corte! : null
-          return calendarios.get(id)
-        }),
+                  default_tax_rates: [],
+                  automatic_tax: { enabled: false },
+                  // Lo que alguien puso a mano en la suscripción: Stripe lo copia al calendario.
+                  ...s.aMano,
+                },
+              ],
+            }
+            calendarios.set(calendario.id, calendario)
+            s.schedule = calendario.id
+            return calendario
+          },
+          idempotencyKey,
+        ),
+      update: (id: string, params: any, { idempotencyKey }: any) =>
+        llamar(
+          'cambiar calendario',
+          () => {
+            const { status } = calendarios.get(id)
+            // Medido el 24-dic: uno que Stripe ya soltó no se cambia.
+            if (status !== 'active')
+              throw invalida(
+                `You cannot update a subscription schedule that is currently in the \`${status}\` status. It must be in \`not_started, active\` status to be updated.`,
+              )
+            let corte: number
+            const phases = params.phases.map(({ duration, ...fase }: any) => {
+              const start_date = fase.start_date ?? corte
+              corte = fase.end_date ?? start_date + (duration?.interval_count ?? 1) * 30 * 86400
+              return { ...fase, start_date, end_date: corte, discounts: [], default_tax_rates: [] }
+            })
+            calendarios.set(id, { ...calendarios.get(id), ...params, phases })
+            // Medido: con «termina ahí», Stripe le pone esa fecha a la suscripción.
+            sub(calendarios.get(id).subscription).cancel_at = params.end_behavior === 'cancel' ? corte! : null
+            return calendarios.get(id)
+          },
+          idempotencyKey,
+        ),
     },
     invoices: {
       list: ({ subscription }: any) =>
