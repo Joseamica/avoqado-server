@@ -521,7 +521,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/crear-cita": {
-      "sha256": "6d7f00f9030901e4ce51b143ea9c11e9dfa1cd2dc52d946806ad31c420c0e0ea",
+      "sha256": "a1b27ad5ab1b3a97036364e5adab5876721d075251b2810858009a48f8ab9695",
       "requiredPermissions": [
         "reservations:read",
         "reservations:create",
@@ -532,7 +532,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/inscribir-a-una-clase": {
-      "sha256": "90352e3de134afee3d2c911fd395dd8d7cce8f858a0e3e6a6d076a51777f8a6f",
+      "sha256": "935fb373fb2b34732c651263ada57c1a75af5c695f70417b50b03a9b94bfea68",
       "requiredPermissions": [
         "reservations:read",
         "reservations:create",
@@ -542,7 +542,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/lista-de-espera": {
-      "sha256": "a3700e6ebd69ea474c39d9f98b61672a8a4db22deb204a80b6d880af8b55e544",
+      "sha256": "2cbfa8fa2dd63f82df83965f599e37ad546382391060e2db96e22ba820c8bd52",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -2357,7 +2357,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/crear-cita": {
-      "sha256": "8dbf3176992b0c2491f1926ba21dab04909c042cd5482eed0d25f1b7ca3fa60d",
+      "sha256": "7d71261a4dd7dafa76ac6c0f4c44d2b735d6eef141f6f3670d7e5800b3c60111",
       "requiredPermissions": [
         "reservations:create",
         "customers:read",
@@ -2367,7 +2367,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/inscribir-a-una-clase": {
-      "sha256": "e09ed04534391e726230ef2f8e64f465a5299aef479fcd5e2698e3f018b3b183",
+      "sha256": "5de94baa0b972688dae6054f8ceb8b78128e4aa1e624adbfd9a108b4d853bfdb",
       "requiredPermissions": [
         "reservations:read",
         "reservations:create",
@@ -2377,7 +2377,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/lista-de-espera": {
-      "sha256": "c5ad8f18abd9420f6bbcc6d36540629d74616d151224435e07c0a2a5a6220bfd",
+      "sha256": "0eb32157947bb4d4d79557ed6d41fddbaf33ab0a54ac2b7f1c99001d60109a0c",
       "requiredPermissions": [
         "reservations:read"
       ],
