@@ -1,7 +1,7 @@
 {
   "pagina": "windows/cobro/agregar-propina",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c",
+  "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6",
   "version": "2.25.80 (rama fix/hza029cb6b-d27-propina-sin-aviso, sin publicar; hz:a029cb6b:D27)",
   "pasos": [
     {
@@ -91,91 +91,91 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/TipSelectionScreen.kt",
-      "linea": 141,
+      "linea": 146,
       "cita": "text = \"Propina\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/TipSelectionScreen.kt",
-      "linea": 196,
+      "linea": 209,
       "cita": "text = \"$percent%\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/TipSelectionScreen.kt",
-      "linea": 202,
+      "linea": 215,
       "cita": "text = formatMoney(tipAmount / 100.0),"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/TipSelectionScreen.kt",
-      "linea": 354,
+      "linea": 367,
       "cita": "text = \"Otra cantidad\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/TipSelectionScreen.kt",
-      "linea": 103,
+      "linea": 108,
       "cita": "var isPercentageMode by remember { mutableStateOf(true) }"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/TipSelectionScreen.kt",
-      "linea": 264,
+      "linea": 277,
       "cita": "isPercentageMode = !isPercentageMode"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/TipSelectionScreen.kt",
-      "linea": 270,
+      "linea": 283,
       "cita": "text = if (isPercentageMode) \"% \\u2192 $\" else \"$ \\u2192 %\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/TipSelectionScreen.kt",
-      "linea": 308,
+      "linea": 321,
       "cita": "val newVal = customTipCents.toLong() * 10 + digit"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/TipSelectionScreen.kt",
-      "linea": 248,
+      "linea": 261,
       "cita": "else String.format(\"%.2f\", customTipCents / 100.0)"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/TipSelectionScreen.kt",
-      "linea": 239,
+      "linea": 252,
       "cita": "text = if (isPercentageMode) \"%\" else \"$\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/TipSelectionScreen.kt",
-      "linea": 337,
+      "linea": 350,
       "cita": "showCustomInput = true"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/TipSelectionScreen.kt",
-      "linea": 186,
+      "linea": 199,
       "cita": "showCustomInput = false"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/TipSelectionScreen.kt",
-      "linea": 380,
+      "linea": 393,
       "cita": "text = \"Continuar (${String.format(\"$%.2f\", (amountCents + tipCents) / 100.0)})\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/TipSelectionScreen.kt",
-      "linea": 394,
+      "linea": 407,
       "cita": "text = \"Sin propina\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 5919,
+      "linea": 5925,
       "cita": "_state.value = PaymentFlowState.SelectingPaymentMethod(amount + tipCents)"
     },
     {
@@ -211,7 +211,7 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 6252,
+      "linea": 6258,
       "cita": "if (!choice.sinPropina) return"
     }
   ],
@@ -248,7 +248,7 @@
     {
       "ruta": "Antes: la propina se pide sólo con showTipScreen",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 5766
+      "linea": 5772
     },
     {
       "ruta": "Antes: «Pedir propina» prende showTipScreen",
@@ -263,7 +263,7 @@
     {
       "ruta": "Problema: Continuar sólo con selección",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/TipSelectionScreen.kt",
-      "linea": 370
+      "linea": 383
     },
     {
       "ruta": "WINDOWS: la pantalla del cliente va en un segundo monitor, si lo hay",
@@ -318,7 +318,7 @@
     {
       "ruta": "Pantalla del cliente: seguir sin propina",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 701
+      "linea": 702
     },
     {
       "ruta": "Pantalla del cliente: la salida aparece a los 8 segundos (nadie cambia el valor por omisión)",
@@ -338,22 +338,32 @@
     {
       "ruta": "Problema (desde la 2.25.87): «Ya se cobró una parte de esta cuenta: se quitó la propina anterior»",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 3314
+      "linea": 3319
     },
     {
       "ruta": "Problema (desde la 2.25.87): sin internet, «La cuenta bajó: se quitó la propina anterior»",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 5746
+      "linea": 5752
     },
     {
       "ruta": "Problema (desde la 2.25.87): al volver el internet, «La cuenta cambió: ahora faltan»",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 4016
+      "linea": 4022
     },
     {
       "ruta": "Problema: «+ Agregar propina» y «Propina ✎» en el cobro de una mesa",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PagosDelCobro.kt",
       "linea": 258
+    },
+    {
+      "ruta": "Problema (desde la 2.25.88): en una mesa, los porcentajes salen de lo que paga cada persona",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/PagoMixto.kt",
+      "linea": 59
+    },
+    {
+      "ruta": "Problema (desde la 2.25.88): «Porcentajes sobre $…» en la hoja de la propina de una mesa",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/TipSelectionScreen.kt",
+      "linea": 85
     }
   ],
   "aparato": {

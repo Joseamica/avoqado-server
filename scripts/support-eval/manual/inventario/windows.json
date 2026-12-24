@@ -69,7 +69,7 @@
       "nombre": "Agregar asistente",
       "origen": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt:256",
       "quienLaVe": "Quien ve Calendario: todos los roles, con reservas activadas y plan RESERVATIONS (Pro) (app/src/main/java/com/avoqado/pos/navigation/MainTabsPolicy.kt:37; app/src/main/java/com/avoqado/pos/auth/presentation/AppState.kt:518). Quien abre la clase, si quedan lugares (si no, «Sesión llena»); «Inscribir y cobrar» lleva a Cobrar (app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt:440; app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:762) y «Solo inscribir» (:453).",
-      "paginas": []
+      "paginas": ["windows/reservas/inscribir-a-una-clase"]
     },
     {
       "id": "accion:nav:\"class-sessions/{sessionId}\"/quitar-asistente",
@@ -77,7 +77,7 @@
       "nombre": "Quitar",
       "origen": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt:200",
       "quienLaVe": "Quien ve Calendario: todos los roles, con reservas activadas y plan RESERVATIONS (Pro) (app/src/main/java/com/avoqado/pos/navigation/MainTabsPolicy.kt:37; app/src/main/java/com/avoqado/pos/auth/presentation/AppState.kt:518). Quien abre la clase, desde «Eliminar» de un asistente (app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt:282); confirma «¿Quitar a … de la clase?» (:195).",
-      "paginas": []
+      "paginas": ["windows/reservas/inscribir-a-una-clase"]
     },
     {
       "id": "accion:nav:\"class-sessions/{sessionId}\"/cancelar-sesion",
@@ -101,7 +101,7 @@
       "nombre": "Inscribir y cobrar",
       "origen": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt:440",
       "quienLaVe": "Quien ve Calendario: todos los roles, con reservas activadas y plan RESERVATIONS (Pro) (app/src/main/java/com/avoqado/pos/navigation/MainTabsPolicy.kt:37; app/src/main/java/com/avoqado/pos/auth/presentation/AppState.kt:518). Quien abre la clase; lleva a Cobrar con la venta lista (app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:762).",
-      "paginas": []
+      "paginas": ["windows/reservas/inscribir-a-una-clase"]
     },
     {
       "id": "nav:\"class-sessions/{sessionId}/edit\"",
