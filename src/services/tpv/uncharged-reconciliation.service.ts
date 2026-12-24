@@ -35,7 +35,7 @@ import { PIN_REGEX } from '../../schemas/common/pin.schema'
 import { normalizeTerminalId } from '../../communication/sockets/terminal-registry'
 import { candadoDeIntento, candadoDeSolicitud, llaveDeIntento, OPCIONES_DE_TRANSACCION_DEL_INTENTO } from './candadoDeIntento'
 import { contradiccionDeProcedenciaSql, sinVetoDeDineroSql } from './evidenciaPositivaSql'
-import { estadoBancarioSql } from './estadoBancario'
+import { rechazoDelIntentoSql } from './estadoBancario'
 import { sondaReportoActiva, sondaVetaLaDeclaracion } from './sondaActiva'
 import logger from '../../config/logger'
 import { activaTrasElCancel, cumplioElTechoDeLaVenta, elTechoLevantaElVeto } from './techoDeEjecucionViva'
@@ -956,10 +956,7 @@ export async function reconcileBankDeclined(input: {
       if (otros.length > 0) {
         const [{ sinRechazo }] = await tx.$queryRaw<{ sinRechazo: number }[]>`
           SELECT count(*)::int AS "sinRechazo" FROM unnest(${otros}::text[]) AS a("attemptId")
-          WHERE NOT EXISTS (
-            SELECT 1 FROM "ProviderEventLog" e
-            WHERE e."attemptId" = a."attemptId" AND e."venueId" = ${venueId} AND e."provider" = 'PAYMENT_PROCESSOR'
-              AND e."type" = 'send_transaction' AND ${estadoBancarioSql(Prisma.sql`e."payload"->'payload'->'status'`)} = 'RECHAZADO')`
+          WHERE NOT EXISTS (${rechazoDelIntentoSql(Prisma.sql`a."attemptId"`, Prisma.sql`${venueId}`)})`
         if (sinRechazo > 0) return 'NOT_ELIGIBLE' as const
       }
       const { afirmacionDeLaTerminal, desenlaceCanonico, sinAfirmacionDeLaTerminalSql } = await import('../terminal-payment.service')

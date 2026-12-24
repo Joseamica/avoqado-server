@@ -1,7 +1,9 @@
 /**
  * Los avisos de Blumon de las ventas del MOTOR (SDK propio, folio de 32 hex), en la vuelta de 30 s del job de conciliación
- * (`blumon-webhook-reconciliation.job.ts`). Tres pasos sobre los avisos de venta aprobados de los últimos 30 días:
+ * (`blumon-webhook-reconciliation.job.ts`). Cuatro pasos sobre los avisos de venta aprobados de los últimos 30 días:
  *
+ * 0. REGISTRAR, a los 90 s, el de un cobro de la tablet (su folio está ligado a una solicitud) si nadie lo registró ni consta su reverso:
+ *    la terminal se apagó o se quedó sin red con el cobro ya aprobado.
  * 1. LIGAR cada aviso con el `Payment` de su folio. Sólo se liga aquí: el emparejador del SDK también busca por autorización, importe
  *    y marca, y con eso el aviso de un cobro se llevaba el pago de otro folio (r3-3).
  * 2. ABRIR, a los 30 min, UN caso en «Casos de dinero» por cada aviso que nada explica, con su alarma `🚨 [Motor]`. Al negocio no se
@@ -21,14 +23,17 @@
  *
  * Del folio, en las líneas `[Motor]` del log sólo sus 4 últimos. Sin tool del MCP: es plomería; la bandeja vive en SUPERADMIN.
  */
-import { EventStatus, Prisma } from '@prisma/client'
+import { EventStatus, Prisma, TerminalType } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { getVenueName } from '../../observability/venueNames'
 import { utcTs } from '../../utils/sqlDates'
-import { PATRON_SQL_TRIM_COMO_JS } from '../../utils/terminalSerial'
+import { normalizeTerminalSerialNumber, PATRON_SQL_TRIM_COMO_JS } from '../../utils/terminalSerial'
 import { retry, shouldRetryDbConnectionError } from '../../utils/retry'
 import { AVISO_DEL_MOTOR_SQL, folioReversadoSql } from './avisoDelMotorSql'
+import { SOLICITUD_PARA_REGISTRAR, datosDelCobroDeLaSolicitud, ligaDelRecibo } from './cobroDeLaSolicitud'
+import { hayDineroConLaLlaveSql } from './evidenciaPositivaSql'
+import { getVisibleMerchants } from './merchantRouting.service'
 import { BLUMON_WEBHOOK_ERROR_REASONS, escribirEnlaceDelAviso, type BlumonWebhookPayload } from './blumon-webhook.service'
 import { abrirCasos, type CasoNuevo } from '../moneyCases/abrirCasos'
 import { CATEGORIA_BLUMON_HUERFANO, llaveDeBlumonHuerfano, montoDelAviso } from '../moneyCases/casosDelVigilante'
@@ -41,6 +46,9 @@ const DIA_MS = 24 * 60 * MIN
 const VENTANA_MS = 30 * DIA_MS
 /** Lo que se le da al pago o al reverso para llegar antes de abrir el caso. */
 const ESPERA_DEL_CASO_MS = 30 * MIN
+/** Lo que se le da al reverso antes de registrar un aprobado cuya terminal no volvió: el motor deja de mandarlo a los 45 s y Blumon lo hace
+ *  solo a los ~60 (medido). */
+const ESPERA_DEL_REVERSO_MS = 90_000
 
 /** ÚNICA definición de «pago acreditado» (`pagoId`; `registrado` = su importe + propina), «pago que cuadra» (`cuadra`) y «reverso
  *  acreditado» (`reversado`); la usan los tres pasos. El importe del aviso es texto: se convierte sólo si es un número limpio, con la
@@ -78,6 +86,129 @@ const LO_QUE_SIGUE = '; confirma en el portal de Blumon y revisa que siga abiert
 /** El pago de su folio está por otro importe: los dos, el de Blumon tal como vino. */
 const porOtroImporte = (deBlumon: unknown, registrado: Prisma.Decimal) =>
   `Blumon cobró $${deBlumon ?? '?'} y en Avoqado quedó registrado por $${registrado.toFixed(2)}`
+
+type AprobadoDeUnaSolicitud = {
+  id: string
+  folio: string
+  payload: Prisma.JsonValue
+  requestId: string
+  venueId: string
+  terminalId: string
+}
+
+/** Registra el aprobado de un cobro de la tablet cuya terminal no volvió (D-5): por la misma puerta que el aviso de AngelPay, con lo que
+ *  dice la SOLICITUD. Sólo si no hay NINGÚN pago con ese folio y el importe es el de la solicitud; si algo no cuadra, no crea nada y su
+ *  caso nace a los 30 min. El método es provisional: tipo de tarjeta y país los acredita la terminal cuando registra el suyo. */
+async function registrarAprobadosDelMotor(ahora: Date): Promise<number> {
+  const porRegistrar =
+    (await retry(
+      () => prisma.$queryRaw<AprobadoDeUnaSolicitud[]>`
+        WITH ${avisosDelMotorSql(ahora)}
+        SELECT a."id", a.folio, a."payload", l."requestId", l."venueId", l."terminalId" FROM avisos a
+        JOIN "TerminalPaymentAttemptLink" l ON l."attemptId" = a.folio
+        JOIN "TerminalPaymentRequest" s ON s."requestId" = l."requestId" AND s."venueId" = l."venueId"
+        WHERE a.codigo = '00' AND NOT a.repetido AND NOT a.reversado
+          AND a."createdAt" <= ${utcTs(new Date(ahora.getTime() - ESPERA_DEL_REVERSO_MS))}
+          AND CASE WHEN a.importe ~ '^[0-9]{1,10}([.][0-9]{1,2})?$' THEN a.importe::numeric * 100 = s."amountCents" + COALESCE(s."tipCents", 0) END
+          AND NOT EXISTS (SELECT 1 FROM "Payment" c WHERE c."referenceNumber" = a.folio)
+          AND NOT ${hayDineroConLaLlaveSql(Prisma.sql`a.folio`)}
+          AND NOT EXISTS (SELECT 1 FROM "MoneyAnomaly" m
+            WHERE m."stripeEventId" = ${llaveDeBlumonHuerfano('')}::text || a."id" AND m."category" = ${CATEGORIA_BLUMON_HUERFANO})
+        ORDER BY a."createdAt", a."id" LIMIT 50`,
+      { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'motor.registrar' },
+    )) ?? []
+  let registrados = 0
+  for (const a of porRegistrar) {
+    try {
+      if (await registrarAprobado(a)) registrados++
+    } catch (err) {
+      logger.error('❌ [Motor] no se pudo registrar un aprobado sin su terminal: la siguiente vuelta lo intenta otra vez', {
+        eventLogId: a.id,
+        reference: cola(a.folio),
+        requestId: a.requestId,
+        error: err instanceof Error ? err.message : String(err),
+      })
+    }
+  }
+  return registrados
+}
+
+async function registrarAprobado(a: AprobadoDeUnaSolicitud): Promise<boolean> {
+  const aviso = a.payload as unknown as BlumonWebhookPayload
+  // La cuenta que cobró es la única activa con el serial del aviso, y tiene que ser de las que ESA terminal puede usar: hay terminales con
+  // su cuenta de Blumon asignada sólo a ellas, fuera de la configuración de la sucursal (medido el 23-dic).
+  const serial = String(aviso.serialNumber ?? '')
+    .trim()
+    .replace(/^AVQD-/, '')
+  const cuentas = serial
+    ? await prisma.merchantAccount.findMany({
+        where: { blumonSerialNumber: serial, active: true, provider: { code: 'BLUMON' } },
+        select: { id: true },
+        take: 2,
+      })
+    : []
+  const visibles = await getVisibleMerchants(a.venueId, normalizeTerminalSerialNumber(a.terminalId, TerminalType.TPV_ANDROID) ?? undefined)
+  const [cuenta] = cuentas
+  if (cuentas.length !== 1 || !visibles.some(v => v.id === cuenta.id)) {
+    logger.warn('⚠️ [Motor] aprobado sin su terminal: la cuenta de Blumon del aviso no es una sola de esa terminal, no se registra', {
+      eventLogId: a.id,
+      reference: cola(a.folio),
+      requestId: a.requestId,
+      cuentas: cuentas.length,
+    })
+    return false
+  }
+  const request = await prisma.terminalPaymentRequest.findUniqueOrThrow({
+    where: { requestId: a.requestId },
+    select: SOLICITUD_PARA_REGISTRAR,
+  })
+  const datos = await datosDelCobroDeLaSolicitud(a, request, {
+    attemptId: a.folio,
+    merchantAccountId: cuenta.id,
+    referenceNumber: a.folio,
+    authorizationNumber: aviso.authorizationCode?.trim() || undefined,
+    ...(/^DEB/i.test(aviso.cardType ?? '') ? { method: 'DEBIT_CARD' as const } : {}),
+  })
+  const registrador = await import('./payment.tpv.service')
+  const pago = (
+    request.orderId
+      ? await registrador.recordOrderPayment(a.venueId, request.orderId, datos as any, datos.staffId)
+      : await registrador.recordFastPayment(a.venueId, datos as any, datos.staffId)
+  ) as { id: string; digitalReceipt?: unknown }
+  logger.warn('🧾 [Motor] aprobado registrado con el aviso de Blumon: su terminal no volvió', {
+    eventLogId: a.id,
+    reference: cola(a.folio),
+    requestId: a.requestId,
+    paymentId: pago.id,
+    venueId: a.venueId,
+    venueName: getVenueName(a.venueId),
+  })
+  // Sólo quien cerró la solicitud despierta a la tablet y avisa a la terminal, como con AngelPay.
+  const fila = await prisma.terminalPaymentRequest.findUnique({
+    where: { requestId: a.requestId },
+    select: { paymentId: true, closedVia: true },
+  })
+  if (fila?.paymentId === pago.id && fila.closedVia === 'webhook') {
+    const { terminalPaymentService } = await import('../terminal-payment.service')
+    await terminalPaymentService
+      .confirmFromWebhook({
+        requestId: a.requestId,
+        venueId: a.venueId,
+        paymentId: pago.id,
+        attemptId: a.folio,
+        amountCents: request.amountCents,
+        tipCents: request.tipCents ?? 0,
+        receipt: ligaDelRecibo(pago.digitalReceipt),
+      })
+      .catch(err =>
+        logger.error('⚠️ [Motor] no se pudo avisar a la tablet ni a la terminal (el resultado ya está en la solicitud)', {
+          requestId: a.requestId,
+          error: err instanceof Error ? err.message : String(err),
+        }),
+      )
+  }
+  return true
+}
 
 /** Liga cada aviso, en el estado que esté, con el pago de su folio: sello del pago y enlace del aviso, en UNA transacción por aviso.
  *  Si el pago no cuadra, ahí mismo corrige el motivo de su caso. */
@@ -274,8 +405,15 @@ async function cerrarCasosDelMotor(ahora: Date): Promise<number> {
 }
 
 /** Una vuelta de los avisos de venta del motor. Cada paso va en su `try`: uno que truena no detiene a los demás. */
-export async function conciliarAvisosDelMotor(ahora = new Date()): Promise<{ ligados: number; abiertos: number; cerrados: number }> {
-  const resultado = { ligados: 0, abiertos: 0, cerrados: 0 }
+export async function conciliarAvisosDelMotor(
+  ahora = new Date(),
+): Promise<{ registrados: number; ligados: number; abiertos: number; cerrados: number }> {
+  const resultado = { registrados: 0, ligados: 0, abiertos: 0, cerrados: 0 }
+  try {
+    resultado.registrados = await registrarAprobadosDelMotor(ahora)
+  } catch (err) {
+    logger.error('❌ [Motor] falló el paso de registrar', { error: err instanceof Error ? err.message : String(err) })
+  }
   try {
     resultado.ligados = await ligarAvisosDelMotor(ahora)
   } catch (err) {

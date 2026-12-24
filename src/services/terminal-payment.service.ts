@@ -23,7 +23,7 @@ import type { TerminalPaymentRequest as FilaDeCobroRemoto } from '@prisma/client
 import prisma from '../utils/prismaClient'
 import { terminalRegistry, normalizeTerminalId } from '../communication/sockets/terminal-registry'
 import { PATRON_SQL_TRIM_COMO_JS } from '../utils/terminalSerial'
-import { estadoBancarioSql } from './tpv/estadoBancario'
+import { estadoBancarioSql, rechazoDelIntentoSql } from './tpv/estadoBancario'
 import { cobradoQueCubreEnTx } from './shared/saldoReabiertoAlReembolsar'
 import {
   candadoDeIntento,
@@ -8926,31 +8926,26 @@ class TerminalPaymentService {
     const rechazo = await this.rechazoGuardadoDeTodosSusIntentos(requestId, venueId)
     if (!rechazo) return false
     const { reconcileBankDeclined } = await import('./tpv/uncharged-reconciliation.service')
-    return (await reconcileBankDeclined({ venueId, requestId, origen: 'ANGELPAY', evidencia: rechazo })).closed
+    return (await reconcileBankDeclined({ venueId, requestId, origen: rechazo.origen, evidencia: rechazo })).closed
   }
 
   /** El rechazo del banco guardado para TODOS los intentos ligados (y al menos uno), o `null`. El más reciente. */
   private async rechazoGuardadoDeTodosSusIntentos(
     requestId: string,
     venueId: string,
-  ): Promise<{ eventLogId: string; attemptId: string; descripcion: string | null } | null> {
-    const filas = await prisma.$queryRaw<{ id: string; attemptId: string; descripcion: string | null }[]>`
-      SELECT e."id", e."attemptId", e."payload"->'payload'->>'description' AS "descripcion"
+  ): Promise<{ eventLogId: string; attemptId: string; origen: 'ANGELPAY' | 'BLUMON'; descripcion: string | null } | null> {
+    const filas = await prisma.$queryRaw<{ id: string; attemptId: string; origen: 'ANGELPAY' | 'BLUMON'; descripcion: string | null }[]>`
+      SELECT r."id", l."attemptId", r."origen", r."descripcion"
       FROM "TerminalPaymentAttemptLink" l
-      JOIN "ProviderEventLog" e ON e."attemptId" = l."attemptId" AND e."venueId" = l."venueId"
-        AND e."provider" = 'PAYMENT_PROCESSOR' AND e."type" = 'send_transaction'
-        AND ${estadoBancarioSql(Prisma.sql`e."payload"->'payload'->'status'`)} = 'RECHAZADO'
+      CROSS JOIN LATERAL (${rechazoDelIntentoSql(Prisma.sql`l."attemptId"`, Prisma.sql`l."venueId"`)}) r
       WHERE l."requestId" = ${requestId} AND l."venueId" = ${venueId}
         AND NOT EXISTS (
           SELECT 1 FROM "TerminalPaymentAttemptLink" l2 WHERE l2."requestId" = l."requestId" AND l2."venueId" = l."venueId"
-            AND NOT EXISTS (
-              SELECT 1 FROM "ProviderEventLog" e2 WHERE e2."attemptId" = l2."attemptId" AND e2."venueId" = l2."venueId"
-                AND e2."provider" = 'PAYMENT_PROCESSOR' AND e2."type" = 'send_transaction'
-                AND ${estadoBancarioSql(Prisma.sql`e2."payload"->'payload'->'status'`)} = 'RECHAZADO'))
-      ORDER BY e."createdAt" DESC, e."id" DESC
+            AND NOT EXISTS (${rechazoDelIntentoSql(Prisma.sql`l2."attemptId"`, Prisma.sql`l2."venueId"`)}))
+      ORDER BY r."createdAt" DESC, r."id" DESC
       LIMIT 1`
     const f = filas[0]
-    return f ? { eventLogId: f.id, attemptId: f.attemptId, descripcion: f.descripcion } : null
+    return f ? { eventLogId: f.id, attemptId: f.attemptId, origen: f.origen, descripcion: f.descripcion } : null
   }
 
   /**

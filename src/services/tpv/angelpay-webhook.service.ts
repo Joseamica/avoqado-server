@@ -21,6 +21,7 @@ import logger from '@/config/logger'
 import { normalizeTerminalSerialNumber, terminalIdentityKey } from '@/utils/terminalSerial'
 import { randomUUID } from 'crypto'
 import { tipoDeEvidencia } from './segundaCaptura'
+import { SOLICITUD_PARA_REGISTRAR, datosDelCobroDeLaSolicitud, ligaDelRecibo } from './cobroDeLaSolicitud'
 import {
   OPCIONES_DE_TRANSACCION_DEL_INTENTO,
   candadoDeIntento,
@@ -32,14 +33,6 @@ import { RETRIES_EXHAUSTED } from './angelpayEventWorker.service'
 import { sendOpsAlert } from '../alerts/opsAlert.service'
 import { retry, shouldRetryDbConnectionError } from '../../utils/retry'
 import { PATRON_SQL_TRIM_COMO_JS } from '../../utils/terminalSerial'
-
-/** La liga del recibo tal como la lee el POS (`receipt.receiptUrl` / `receiptAccessKey`), desde el `digitalReceipt` del registrador. */
-function ligaDelRecibo(digitalReceipt: unknown): { receiptUrl: string; receiptAccessKey: string } | null {
-  const r = digitalReceipt as { receiptUrl?: unknown; accessKey?: unknown } | null | undefined
-  return r && typeof r.receiptUrl === 'string' && r.receiptUrl && typeof r.accessKey === 'string' && r.accessKey
-    ? { receiptUrl: r.receiptUrl, receiptAccessKey: r.accessKey }
-    : null
-}
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // Public types
@@ -714,16 +707,7 @@ async function confirmarPorVinculo(args: {
   }
   const request = await prisma.terminalPaymentRequest.findFirst({
     where: { requestId: link.requestId, venueId: link.venueId },
-    select: {
-      requestId: true,
-      orderId: true,
-      amountCents: true,
-      tipCents: true,
-      processedByStaffId: true,
-      requestedById: true,
-      customerId: true,
-      rating: true,
-    },
+    select: SOLICITUD_PARA_REGISTRAR,
   })
   if (!request) return null
 
@@ -760,51 +744,18 @@ async function confirmarPorVinculo(args: {
     })
   }
 
-  // El serial del vínculo es la llave normalizada; la base guarda `AVQD-…` en mayúsculas (normalizeTerminalSerialNumber).
-  const serial = normalizeTerminalSerialNumber(link.terminalId, TerminalType.TPV_ANDROID)
-  const { validateStaffVenue } = await import('@/utils/staff-venue.util')
-  let staffId: string | undefined
-  for (const candidato of [request.processedByStaffId, request.requestedById]) {
-    if (!candidato) continue
-    try {
-      staffId = await validateStaffVenue(candidato, link.venueId)
-      if (staffId) break
-    } catch {
-      // El siguiente candidato; sin ninguno, el Payment nace sin cajero (como un cobro sin identidad de personal).
-    }
-  }
-  const paymentData = {
-    venueId: link.venueId,
-    amount: request.amountCents,
-    tip: request.tipCents ?? 0,
-    status: 'COMPLETED',
-    method: 'CREDIT_CARD',
-    source: 'TPV',
-    splitType: 'FULLPAYMENT',
-    staffId,
-    referenceNumber: typeof payload.payload.transactionId === 'string' ? payload.payload.transactionId : undefined,
-    idempotencyKey: attemptId,
+  const paymentData = await datosDelCobroDeLaSolicitud(link, request, {
+    attemptId,
     merchantAccountId: merchantAccount.id,
-    paidProductsId: [],
-    currency: 'MXN',
-    // Codex R1 (P1-4): el webhook NO sabe si la tarjeta es internacional; se deja DESCONOCIDO (sin llave) para que el REST
-    // lo acredite después (el JSON existente gana sobre el entrante, así que un `false` inventado habría tapado el `true`).
-    customerId: request.customerId ?? undefined,
-    reviewRating: request.rating != null ? String(request.rating) : undefined,
-    deviceSerialNumber: serial,
-    authenticatedTerminalSerial: serial,
-    terminalPaymentRequestId: request.requestId,
-    registradoVia: 'webhook',
-    // Codex R12-1 / R14-1: la tarifa NO viaja aquí — el registrador la resuelve, bajo el candado del intento, desde la PRIMERA
-    // evidencia durable del intento (que puede ser un evento anterior a éste); un cobro nacido del webhook nunca captura «ahora».
-  }
+    referenceNumber: typeof payload.payload.transactionId === 'string' ? payload.payload.transactionId : undefined,
+  })
   const registrador = await import('./payment.tpv.service')
   let resultado: { id: string } & Record<string, unknown>
   try {
     resultado = (
       request.orderId
-        ? await registrador.recordOrderPayment(link.venueId, request.orderId, paymentData as any, staffId)
-        : await registrador.recordFastPayment(link.venueId, paymentData as any, staffId)
+        ? await registrador.recordOrderPayment(link.venueId, request.orderId, paymentData as any, paymentData.staffId)
+        : await registrador.recordFastPayment(link.venueId, paymentData as any, paymentData.staffId)
     ) as { id: string } & Record<string, unknown>
   } catch (error) {
     const mensaje = error instanceof Error ? error.message : String(error)

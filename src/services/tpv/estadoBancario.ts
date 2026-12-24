@@ -21,6 +21,7 @@
  */
 import { Prisma } from '@prisma/client'
 import { PATRON_SQL_TRIM_COMO_JS } from '../../utils/terminalSerial'
+import { rechazosDelMotorSql } from './avisoDelMotorSql'
 
 export type EstadoBancario = 'APROBADO' | 'RECHAZADO' | 'AUSENTE' | 'INVALIDO'
 
@@ -49,3 +50,15 @@ export function estadoBancarioSql(expr: Prisma.Sql): Prisma.Sql {
     ELSE 'RECHAZADO'
   END)`
 }
+
+/**
+ * ÚNICA definición de «el banco rechazó ESTE intento», por procesador: el `send_transaction` RECHAZADO de AngelPay (por `attemptId`, en su
+ * sucursal) o el aviso de Blumon de una venta del motor (por folio). Devuelve `id`, `origen`, `descripcion` y `createdAt`.
+ */
+export const rechazoDelIntentoSql = (attemptId: Prisma.Sql, venueId: Prisma.Sql): Prisma.Sql => Prisma.sql`
+      SELECT e."id", 'ANGELPAY' AS "origen", e."payload"->'payload'->>'description' AS "descripcion", e."createdAt"
+      FROM "ProviderEventLog" e
+      WHERE e."attemptId" = ${attemptId} AND e."venueId" = ${venueId} AND e."provider" = 'PAYMENT_PROCESSOR'
+        AND e."type" = 'send_transaction' AND ${estadoBancarioSql(Prisma.sql`e."payload"->'payload'->'status'`)} = 'RECHAZADO'
+      UNION ALL
+      SELECT m."id", 'BLUMON', m."descripcion", m."createdAt" FROM (${rechazosDelMotorSql(attemptId)}) m`

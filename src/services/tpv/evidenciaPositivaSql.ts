@@ -114,6 +114,8 @@ const pagoLigadoSql = (requestId: Prisma.Sql, venueId: Prisma.Sql): Prisma.Sql =
 const dineroConLaLlaveSql = (llave: Prisma.Sql): Prisma.Sql => Prisma.sql`
       SELECT p."id" FROM "Payment" p
       WHERE regexp_replace(p."idempotencyKey", ${PATRON_SQL_TRIM_COMO_JS}, '', 'g') = ${llave}`
+/** La misma regla correlacionada con una expresión: el folio de un aviso del motor, que ya es la llave canónica. */
+export const hayDineroConLaLlaveSql = (llave: Prisma.Sql): Prisma.Sql => Prisma.sql`EXISTS (${dineroConLaLlaveSql(llave)})`
 const dineroConEstaLlaveSql = (attemptId: string): Prisma.Sql => dineroConLaLlaveSql(bind(attemptId.trim()))
 
 /**

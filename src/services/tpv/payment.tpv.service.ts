@@ -128,7 +128,9 @@ async function tarifaDeLaAfiliacion(
         pricing: tarifaConCapturaFallida(merchantAccountId, ahora, new Error(MOTIVO_EVIDENCIA_DE_OTRA_AFILIACION)),
       }
     }
-    if (origen.registradoVia === 'webhook') {
+    // hz:4583764e:D4: el aviso de Blumon de una venta del motor propio no guarda su tarifa al llegar (no es un evento con `attemptId`), y su
+    // cobro se registra a lo más 30 min después: la tarifa es la de ese momento.
+    if (origen.registradoVia === 'webhook' && !/^[0-9a-f]{32}$/.test(llave ?? '')) {
       // Codex R14-1: el registrador del webhook SIEMPRE tiene su propio evento aprobado persistido; si no se ve ninguno, algo
       // no cuadra (llave distinta, clasificación) — se conserva la incertidumbre, nunca la tarifa de hoy.
       logger.error('🚨 [Terminal-payment] Cobro nacido del webhook sin NINGÚN aprobado visible del intento: pendiente hasta acreditar', {

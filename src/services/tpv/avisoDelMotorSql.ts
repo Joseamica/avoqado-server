@@ -24,6 +24,20 @@ export const folioReversadoSql = (folio: Prisma.Sql): Prisma.Sql => Prisma.sql`(
     WHERE rev."provider" = 'PAYMENT_PROCESSOR' AND (rev."payload"->>'reference') ~ '^[0-9a-f]{32}$'
       AND rev."payload"->>'reference' = ${folio}::text AND rev."type" = 'REVERSO' AND rev."payload"->>'codeResponse' = '00'))`
 
+/** Los códigos con los que el banco dice «no» a una venta: la misma lista con la que la terminal cierra «Rechazada» (`NEGATIVAS_DEL_BANCO`
+ *  de `Clasificador.kt`, avoqado-tpv). Cualquier otro (`68` no contestó, `TX_009`…) no prueba un rechazo. */
+export const RECHAZOS_DEL_BANCO = [
+  ...['01', '03', '04', '05', '07', '12', '13', '14', '15', '41', '43', '51', '54', '55', '57', '58', '59', '61', '62', '65', '75', 'N0'],
+  ...['56', '1A'],
+]
+
+/** Los avisos con los que Blumon dice que el banco rechazó la venta de alguno de estos folios; el código va al inicio de `descripcion`. */
+export const rechazosDelMotorSql = (folios: Prisma.Sql): Prisma.Sql => Prisma.sql`
+      SELECT e."id", concat_ws(' ', e."payload"->>'codeResponse', e."payload"->>'descriptionResponse') AS "descripcion", e."createdAt"
+      FROM "ProviderEventLog" e
+      WHERE ${Prisma.raw(AVISO_DEL_MOTOR_SQL)} AND e."payload"->>'reference' IN (${folios})
+        AND e."payload"->>'codeResponse' IN (${Prisma.join(RECHAZOS_DEL_BANCO)})`
+
 /** Los avisos con los que Blumon dice que cobró alguno de estos folios (aprobado, sin código, o aprobado en parte) y cuyo reverso no
  *  consta. `folios` va dentro de un `IN (…)`: una lista o una subconsulta. */
 export const aprobadosDelMotorSql = (folios: Prisma.Sql): Prisma.Sql => Prisma.sql`
