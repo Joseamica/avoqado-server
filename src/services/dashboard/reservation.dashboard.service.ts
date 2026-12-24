@@ -1451,8 +1451,8 @@ export async function confirmReservation(venueId: string, reservationId: string,
 // respuesta plana con orderId/orderCreated/orderError). Antes aquí: sólo CONFIRMED, no idempotente,
 // y el fallo de la orden se tragaba sin rastro.
 
-export async function completeReservation(venueId: string, reservationId: string) {
-  const completada = await transitionReservation(venueId, reservationId, 'COMPLETED', null)
+export async function completeReservation(venueId: string, reservationId: string, completedBy: string) {
+  const completada = await transitionReservation(venueId, reservationId, 'COMPLETED', completedBy)
   // hz:97e5caff:D1: ya quedó completada. Si leer su cuenta falla, va sin el campo («no se sabe»), nunca null («no debe nada»).
   try {
     return { ...completada, unpaidOrder: await cuentaSinCobrarDeLaReserva(prisma, { reservationId, venueId }) }

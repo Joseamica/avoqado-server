@@ -55,6 +55,15 @@ describe('cancelDeliveryOrder', () => {
     mockAviso.mockReset().mockResolvedValue(undefined)
   })
 
+  // hz:00e03653:D9 (Codex r1 #3): la caja sí mandaba a la persona y el asiento no la escribía.
+  it.each([
+    ['la caja', 'staff-lupita', 'staff-lupita'],
+    ['la app de reparto', undefined, null],
+  ])('cancelado desde %s, la Bitácora firma %s', async (_n, staffId, firma) => {
+    await cancelDeliveryOrder('uber-1', 'UBER_EATS', 'sin producto', staffId)
+    expect(mockLog).toHaveBeenCalledWith(expect.objectContaining({ action: 'DELIVERY_ORDER_CANCELLED', staffId: firma }))
+  })
+
   // hz:e1c9f36f:D4, Codex r6 #1: la búsqueda de la factura iba DENTRO de la cancelación; si fallaba, el pedido seguía vivo en la cocina.
   it('🔴 si falla la búsqueda de la factura, el pedido igual se cancela y sale de la cocina', async () => {
     ;(prisma.cfdi.findFirst as jest.Mock).mockRejectedValue(new Error('la base no contesta'))

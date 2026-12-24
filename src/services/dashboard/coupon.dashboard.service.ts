@@ -18,6 +18,7 @@ import { logAction } from './activity-log.service'
 import { bloquearCuentaParaEditar } from '../shared/cuentaCancelada'
 import { ORDER_LOCK_WAIT_BUDGET } from '../shared/paymentShiftClaim'
 import { ahorroDeAplicaciones, ahorroDelCanje } from '../shared/aplicacionDelDescuento'
+import { getContext } from '@/observability/executionContext'
 
 // ==========================================
 // TYPES & INTERFACES
@@ -399,6 +400,7 @@ export async function createCouponCode(venueId: string, data: CreateCouponCodeRe
   logger.info(`🎫 Coupon code created: ${normalizedCode} for discount ${discount.name}`)
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'COUPON_CREATED',
     entity: 'Coupon',
@@ -499,6 +501,7 @@ export async function updateCouponCode(venueId: string, couponId: string, data: 
   logger.info(`🎫 Coupon code updated: ${coupon.code}`)
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'COUPON_UPDATED',
     entity: 'Coupon',
@@ -542,6 +545,7 @@ export async function deleteCouponCode(venueId: string, couponId: string): Promi
   logger.info(`🗑️ Coupon code deleted: ${existing.code} (${couponId})`)
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'COUPON_DELETED',
     entity: 'Coupon',
@@ -645,6 +649,7 @@ export async function bulkGenerateCouponCodes(venueId: string, data: BulkGenerat
   logger.info(`🎫 Bulk generated ${coupons.count} coupon codes for discount ${discount.name}`)
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'COUPONS_BULK_GENERATED',
     entity: 'Coupon',

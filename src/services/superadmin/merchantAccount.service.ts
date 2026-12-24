@@ -1649,6 +1649,8 @@ export async function upsertDiscoveredAngelPayMerchants(input: {
     })
     if (replacement) {
       void logAction({
+        // La terminal lo reporta sola al autenticarse: no es de quien tenga la sesión abierta.
+        staffId: null,
         venueId: input.venueId,
         action: 'ANGELPAY_RESERVATION_REPLACED',
         entity: 'MerchantAccount',

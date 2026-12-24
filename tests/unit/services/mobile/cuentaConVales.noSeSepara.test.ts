@@ -48,6 +48,7 @@ function cuenta(o: { sesion?: typeof SESION | null; items: Array<Record<string, 
     items: o.items,
     orderDiscounts: [],
     serviceCharges: [],
+    cobrosPorServicioQuitados: [],
   }
 }
 
@@ -79,6 +80,7 @@ beforeEach(() => {
   prismaMock.orderDiscount.findMany.mockResolvedValue([])
   prismaMock.orderServiceCharge.findMany.mockResolvedValue([])
   prismaMock.couponRedemption.findMany.mockResolvedValue([])
+  prismaMock.serviceCharge.findMany.mockResolvedValue([])
   prismaMock.order.findUnique.mockResolvedValue({ contratoDePrecio: 'IVA_INCLUIDO', taxAmount: new Decimal(0), status: 'CONFIRMED' })
   prismaMock.order.update.mockResolvedValue({ total: 0, version: 2 })
 })
@@ -166,6 +168,7 @@ describe('🔴 R14-1 juntar cuentas (`mergeOrdersInTransaction`)', () => {
       _count: { items: 1 },
       orderDiscounts: [],
       serviceCharges: [],
+      cobrosPorServicioQuitados: [],
     }
     prismaMock.order.findFirst.mockImplementation(async ({ where }: any) => {
       if (where.id === 'order-1') return { ...comun, id: 'order-1', orderNumber: 'ORD-1', ...vales(o.destino) }

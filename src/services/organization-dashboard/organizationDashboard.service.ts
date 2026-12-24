@@ -51,6 +51,7 @@ import { enmascararCorreo, enviarEnlaceDeRestablecimiento } from '../dashboard/e
 import { sinLlaveReservada } from '@/lib/llaveReservadaSdkPropio'
 import { notasDeSalidasNoUsadas } from '../shared/salidaOlvidada'
 import { SIN_ALMACENES } from '../venueSalesGuard'
+import { getContext } from '@/observability/executionContext'
 
 /**
  * Las sucursales agrupadas por su zona (inválida o vacía → CDMX): una lectura por grupo, cada una con SU día (D6). El orden de los
@@ -3834,6 +3835,7 @@ class OrganizationDashboardService {
     })
 
     logAction({
+      staffId: getContext()?.userId,
       action: 'VENUE_PROMOTER_LOCATION_SETTINGS_UPDATED',
       entity: 'VenueSettings',
       entityId: venueId,

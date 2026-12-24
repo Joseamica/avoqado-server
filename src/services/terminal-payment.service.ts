@@ -58,6 +58,7 @@ import { sondaReportoActiva } from './tpv/sondaActiva'
 import socketManager from '../communication/sockets/managers/socketManager'
 import logger from '../config/logger'
 import { VENUE_SALES_DISABLED } from '@/utils/ventasApagadas'
+import { NON_OPERATIONAL_VENUE_STATUSES, venueStatusMessage } from '@/lib/venueStatus.constants'
 import AppError, {
   BadRequestError,
   ConflictError,
@@ -1345,6 +1346,8 @@ type MotivoDeRechazo =
   | 'REJECTED_ORDER_BALANCE_CHANGED'
   /** hz:ddfcd1d0:D5 (Codex r7 #3): la sucursal tiene las ventas apagadas (almacén): no se manda un cobro nuevo a la terminal. */
   | 'REJECTED_VENUE_SALES_DISABLED'
+  /** hz:77a30fe8:D2: la sucursal está suspendida o cerrada: no se manda un cobro nuevo a la terminal. */
+  | 'REJECTED_VENUE_NOT_OPERATIONAL'
 
 /**
  * hz:ce654971:D7 · margen para los redondeos de la caja al repartir una cuenta (dividir «por producto» reparte su total local y
@@ -1461,6 +1464,8 @@ function errorDeLapida(row: { failureCode?: string | null; resultJson: Prisma.Js
       return new TerminalUnavailableError(mensaje('La terminal no pertenece a esta sucursal'), 403, 'TERMINAL_NOT_IN_VENUE', details)
     case 'REJECTED_VENUE_SALES_DISABLED':
       return new AppError(mensaje(MENSAJE_VENTAS_APAGADAS), 403, true, VENUE_SALES_DISABLED, details)
+    case 'REJECTED_VENUE_NOT_OPERATIONAL':
+      return new AppError(mensaje('Esta sucursal no está operacional.'), 412, true, 'VENUE_NOT_OPERATIONAL', details)
     case 'REJECTED_TERMINAL_BUSY':
     case 'REJECTED_ORDER_BUSY': {
       const guardado = detallesGuardados.blockingRequest as Partial<TerminalBusyBlockingRequest> | undefined
@@ -1943,9 +1948,16 @@ class TerminalPaymentService {
       // hz:ddfcd1d0:D5 (Codex r7 #3): una sucursal con las ventas apagadas no admite un cobro NUEVO, con orden o sin ella (el de sin
       // orden no pasa por el disparador de `Order`). Con lápida, como los demás rechazos: una copia tardía del mismo POST repite el
       // 403 aunque luego se prendan las ventas. Lo que la terminal YA cobró se sigue registrando (`recordFastPayment`, B).
-      const sucursal = await tx.venue.findUnique({ where: { id: venueId }, select: { salesEnabled: true } })
+      const sucursal = await tx.venue.findUnique({ where: { id: venueId }, select: { salesEnabled: true, status: true } })
       if (sucursal?.salesEnabled === false) {
         return rechazar('REJECTED_VENUE_SALES_DISABLED', new AppError(MENSAJE_VENTAS_APAGADAS, 403, true, VENUE_SALES_DISABLED, detalles))
+      }
+      // hz:77a30fe8:D2: suspendida o cerrada, tampoco. Sólo aquí: lo que ya se cobró se registra siempre (`venueSalesGuard`, su comentario).
+      if (sucursal?.status && NON_OPERATIONAL_VENUE_STATUSES.includes(sucursal.status)) {
+        return rechazar(
+          'REJECTED_VENUE_NOT_OPERATIONAL',
+          new AppError(venueStatusMessage(sucursal.status), 412, true, 'VENUE_NOT_OPERATIONAL', detalles),
+        )
       }
       const socketId = terminalEntry.socketId
       if (!socketId) {

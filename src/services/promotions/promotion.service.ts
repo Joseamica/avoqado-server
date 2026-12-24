@@ -13,6 +13,7 @@ import { rechazarSiEsImportada } from '@/services/shared/ordenImportada'
 import { rechazarSiEsCuentaDeTarjetas } from '@/services/giftCards/cuentaDeTarjetas'
 import { conservarDescuentoHistorico, recortarDescuentosDeRenglones } from '@/services/shared/repartoDescuentoTx'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { getContext } from '@/observability/executionContext'
 import {
   parseServiceCourseSnapshot,
   legacyCourseForSnapshot,
@@ -428,7 +429,7 @@ export async function removePromotionFromOrder(params: { venueId: string; orderI
 
   for (const r of recorte.retiradas) {
     void logAction({
-      staffId: null,
+      staffId: getContext()?.userId,
       venueId,
       action: 'DISCOUNT_REMOVED',
       entity: 'Order',

@@ -493,6 +493,7 @@ export const PERMISSION_DEPENDENCIES: Record<string, string[]> = {
   'discounts:create': ['discounts:read', 'discounts:create', 'products:read', 'customers:read'],
   // Managing the tender-type catalog implies being able to read it.
   'tender-types:manage': ['tender-types:read', 'tender-types:manage'],
+  'service-charges:manage': ['service-charges:read', 'service-charges:manage'],
   // Fase 1: aprobar a un cliente implica poder verlo — la pantalla de "en espera" lista
   // Customers, así que sin `customers:read` el permiso sería un botón sin bandeja.
   'customers:approve': ['customers:approve', 'customers:read'],
@@ -1073,6 +1074,7 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'accounting:read', // Capa A — estado de resultados (¿cuánto gané?), incluido
     'payments:routing-read', // MERCHANT_ROUTING_RULES: ver reglas de enrutamiento de merchants (editar = ADMIN+ vía payments:*)
     'tender-types:read', // Tipos de pago personalizados: ver el catálogo (editar = ADMIN+)
+    'service-charges:read', // Cobros por servicio (descorche, servicio por grupo): ver el catálogo (editar = ADMIN+)
     'printers:read', // PRINT_STATIONS: ver impresoras, estaciones y ruteo de comandas
     'printers:manage', // PRINT_STATIONS: configurar impresoras, estaciones y ruteo (operativo — MANAGER+)
     'customer-display:*', // CUSTOMER_DISPLAY: la pantalla que ve el cliente en la tablet — MANAGER SÍ (spec §5.8), al revés que receipt-layout
@@ -1278,6 +1280,7 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'payments:resolve-no-instrument', // ya cabe en 'payments:*'; explícito para que la lista se lea sin expandir el comodín
     'payments:reconcile-uncharged', // el cajero también lo tiene; explícito para que la lista se lea sin expandir el comodín
     'tender-types:*', // Tipos de pago personalizados: crear/editar/ordenar el catálogo
+    'service-charges:*', // Cobros por servicio (descorche, servicio por grupo): crear, editar y apagar
     'area-tickets:*', // Operate and configure multi-area retail tickets
     'scale:*', // Use and configure connected scales
     'payment:create-manual', // Record payments received outside Avoqado (cash, external terminal, transfer)
@@ -1442,6 +1445,7 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'payments:resolve-no-instrument', // ya cabe en 'payments:*'; explícito para que la lista se lea sin expandir el comodín
     'payments:reconcile-uncharged', // el cajero también lo tiene; explícito para que la lista se lea sin expandir el comodín
     'tender-types:*', // Tipos de pago personalizados: crear/editar/ordenar el catálogo
+    'service-charges:*', // Cobros por servicio (descorche, servicio por grupo): crear, editar y apagar
     'area-tickets:*', // Operate and configure multi-area retail tickets
     'scale:*', // Use and configure connected scales
     'payment:create-manual', // Record payments received outside Avoqado (cash, external terminal, transfer)
@@ -2106,6 +2110,8 @@ export const INDIVIDUAL_PERMISSIONS_BY_RESOURCE: Record<string, string[]> = {
   // Tipos de pago personalizados (VenueTenderType) — catálogo de tenders del venue.
   // NO confundir con billing:payment-methods (tarjetas Stripe de facturación).
   'tender-types': ['tender-types:read', 'tender-types:manage'],
+  // Cobros por servicio: el catálogo que da de alta el negocio. Ponerlos o quitarlos en una cuenta sigue siendo `orders:update`.
+  'service-charges': ['service-charges:read', 'service-charges:manage'],
   printers: ['printers:read', 'printers:manage'],
   'receipt-layout': ['receipt-layout:read', 'receipt-layout:manage'],
   'customer-display': ['customer-display:read', 'customer-display:update'],

@@ -2,6 +2,8 @@ import { Prisma, ReferralRewardType, ReferralRewardRecurrence } from '@prisma/cl
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import logger from '@/config/logger'
+import { normalizeLegacyActivityActor } from '@/lib/activityAuditActor'
+import { getContext } from '@/observability/executionContext'
 import { generateReferralCode } from './referralCode.service'
 
 /**
@@ -250,8 +252,7 @@ export async function activateReferralProgram(input: ActivateInput): Promise<voi
 
     await tx.activityLog.create({
       data: {
-        // `staffId` is intentionally null — activation is a venue-level event.
-        staffId: null,
+        staffId: normalizeLegacyActivityActor(getContext()?.userId, undefined).staffId,
         venueId: input.venueId,
         action: 'REFERRAL_PROGRAM_ACTIVATED',
         entity: 'ReferralProgramConfig',
@@ -402,7 +403,7 @@ export async function deactivateReferralProgram(input: DeactivateInput): Promise
   })
   await prisma.activityLog.create({
     data: {
-      staffId: null,
+      staffId: normalizeLegacyActivityActor(getContext()?.userId, undefined).staffId,
       venueId: input.venueId,
       action: 'REFERRAL_PROGRAM_DEACTIVATED',
       entity: 'ReferralProgramConfig',

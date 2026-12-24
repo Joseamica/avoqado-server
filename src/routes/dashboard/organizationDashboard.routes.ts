@@ -26,6 +26,7 @@ import * as orgTerminalsService from '../../services/organization-dashboard/orgT
 import * as orgVenueAccessService from '../../services/organization-dashboard/orgVenueAccess.service'
 import { grantVenueAccessSchema, listCandidatesSchema } from '../superadmin/venue-access.schemas'
 import * as orgMessagesService from '../../services/organization-dashboard/orgMessages.service'
+import { nombreDeQuienManda } from '../../services/tpv/tpv-message.service'
 import * as activityLogService from '../../services/dashboard/activity-log.service'
 import { orgActivityLogQuerySchema } from '../../schemas/dashboard/activityLog.schema'
 import { getOrgTerminalLocations } from '../../services/promoters/terminalLocation.service'
@@ -1784,11 +1785,8 @@ router.post(
         })
       }
 
-      // Get creator info from auth context (same pattern as tpv-message controller)
-      const createdBy = (req as any).user?.staffId || (req as any).user?.id || (req as any).authContext?.userId || 'unknown'
-      const createdByName = (req as any).user?.firstName
-        ? `${(req as any).user.firstName} ${(req as any).user.lastName || ''}`.trim()
-        : 'Admin'
+      const { userId: createdBy } = (req as any).authContext
+      const createdByName = await nombreDeQuienManda(createdBy)
 
       const result = await orgMessagesService.broadcastOrgMessage(orgId, {
         type,

@@ -24,10 +24,16 @@ export function baseDelCargo(
 
 /**
  * ¿El cargo se quita solo cuando bajan los comensales? El automático de una cuenta que ya se separó, no (repartir 6 en 3 y 3 se lo quitaría a
- * las dos): lo quita una persona. Es lo que las apps leen como `isAutomatic` (con `true` esconden «Quitar»); en la base sigue en `true`.
+ * las dos): lo quita una persona.
  */
 export const seRetiraSolo = (cargo: { isAutomatic: boolean; aplicacionId: string | null }): boolean =>
   cargo.isAutomatic && !cargo.aplicacionId
+
+/**
+ * Lo que las lecturas mandan en `isAutomatic`, siempre: con `true`, las tablets y terminales ya instaladas esconden «Quitar», y cualquier
+ * cargo se puede quitar (hz:bbceb700:D9). En la base la columna sigue diciendo si se puso solo.
+ */
+export const SE_LEE_COMO_AUTOMATICO = false
 
 /** Lo que un cargo separado guarda de cada renglón: sus centavos y lo que el renglón valía entonces. `base: null` = no depende de eso. */
 export type CentavosDelCargo = Record<string, { cents: number; base: number | null }>
@@ -75,4 +81,27 @@ export async function guardarCargoPorRenglonesEnTx(
   const nuevo = new Prisma.Decimal(centavosDelCargoPartido({ ...cargo, renglones: renglones as Record<string, unknown> }, base)).div(100)
   if (!nuevo.equals(actual)) await tx.orderServiceCharge.update({ where: { id: cargo.id }, data: { amount: nuevo } })
   return nuevo
+}
+
+/** Cuántos cobros por servicio caben en el catálogo de una sucursal (lo hace cumplir `serviceCharge.dashboard.service.ts`). */
+export const TOPE_POR_SUCURSAL = 50
+
+/** Cuándo se abrió la cuenta de verdad: la hora del aparato si nació sin red (`createdAt` es la de llegada). Decide qué reglas le tocan. */
+export const horaDeApertura = (o: { createdAt: Date; clientCreatedAt?: Date | null }): Date => o.clientCreatedAt ?? o.createdAt
+
+/**
+ * Lo que hereda una cuenta que sale de otra (separar, por puesto, ronda tardía) en `cobrosPorServicioQuitados`: lo que ya le quitaron a la
+ * de origen y las reglas que a ésa no le tocan por ser posteriores (la nueva nace ahora y, si no, parecería abierta después de ellas).
+ */
+export async function cobrosQueNoVuelvenEnTx(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  origen: { createdAt: Date; clientCreatedAt: Date | null; cobrosPorServicioQuitados: string[] },
+): Promise<string[]> {
+  const posteriores = await tx.serviceCharge.findMany({
+    where: { venueId, autoApplyMinCovers: { not: null }, updatedAt: { gt: horaDeApertura(origen) } },
+    select: { id: true },
+    take: TOPE_POR_SUCURSAL,
+  })
+  return [...new Set([...origen.cobrosPorServicioQuitados, ...posteriores.map(r => r.id)])]
 }

@@ -133,7 +133,14 @@ describe('D3 (Codex r10): la ronda de la cola NO sincroniza el cargo automático
   it('mesa de 4 abierta sin red: la ronda de la cola no le agrega el cargo por comensales (los $100 cobrados la saldan)', async () => {
     const o = await cuenta()
     const regla = await prisma.serviceCharge.create({
-      data: { venueId, name: 'Servicio 4+ sin red', type: 'FIXED_AMOUNT', value: new Prisma.Decimal(20), autoApplyMinCovers: 4 },
+      data: {
+        venueId,
+        name: 'Servicio 4+ sin red',
+        type: 'FIXED_AMOUNT',
+        value: new Prisma.Decimal(20),
+        autoApplyMinCovers: 4,
+        updatedAt: new Date(0),
+      },
     })
     try {
       await prisma.order.update({ where: { id: o.id }, data: { covers: 4 } })
@@ -151,7 +158,14 @@ describe('D3 (Codex r10): la ronda de la cola NO sincroniza el cargo automático
   async function mesaConCargoViejo() {
     const o = await cuenta()
     const regla = await prisma.serviceCharge.create({
-      data: { venueId, name: 'Servicio 4+', type: 'FIXED_AMOUNT', value: new Prisma.Decimal(20), autoApplyMinCovers: 4 },
+      data: {
+        venueId,
+        name: 'Servicio 4+',
+        type: 'FIXED_AMOUNT',
+        value: new Prisma.Decimal(20),
+        autoApplyMinCovers: 4,
+        updatedAt: new Date(0),
+      },
     })
     const cargo = await prisma.orderServiceCharge.create({
       data: {
@@ -250,7 +264,14 @@ describe('D3 (Codex r16): la réplica sin nada nuevo', () => {
     const renglones = [{ productId: chicleId, quantity: 2, externalId: `sync:${id}:0` }]
     await addItemsToOrder(venueId, o.id, renglones, o.version, true)
     const regla = await prisma.serviceCharge.create({
-      data: { venueId, name: 'Servicio 4+ con red', type: 'FIXED_AMOUNT', value: new Prisma.Decimal(20), autoApplyMinCovers: 4 },
+      data: {
+        venueId,
+        name: 'Servicio 4+ con red',
+        type: 'FIXED_AMOUNT',
+        value: new Prisma.Decimal(20),
+        autoApplyMinCovers: 4,
+        updatedAt: new Date(0),
+      },
     })
     try {
       // Un cargo de $20 que ya no corresponde: el GERENTE bajó los comensales a 3 por la ruta de la TPV, que no lo revisa.

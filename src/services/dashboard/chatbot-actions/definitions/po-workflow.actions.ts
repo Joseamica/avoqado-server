@@ -191,9 +191,14 @@ export const poWorkflowActions: ActionDefinition[] = [
     },
     serviceAdapter: async (params, context) => {
       const { entityId, reason } = params as any
-      return purchaseOrderService.receiveNoItems(context.venueId, entityId as string, {
-        reason: reason as string | undefined,
-      })
+      return purchaseOrderService.receiveNoItems(
+        context.venueId,
+        entityId as string,
+        {
+          reason: reason as string | undefined,
+        },
+        context.userId,
+      )
     },
     previewTemplate: {
       title: 'Sin recepción: {{orderNumber}}',
