@@ -240,6 +240,8 @@ export async function getAvailableSlots(
   if (slotStarts.length === 0) {
     return []
   }
+  // Los turnos se guardan como se capturaron, y abajo el primero y el último son el inicio y el fin del día.
+  slotStarts.sort((a, b) => a.getTime() - b.getTime())
 
   // Use the full operating hours range for the reservation query
   const dayStart = slotStarts[0]

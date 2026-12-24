@@ -445,6 +445,26 @@ describe('Reservation Availability Service', () => {
       })
     })
 
+    it('con los turnos del día guardados al revés (primero la tarde), sigue viendo las citas que ya hay', async () => {
+      const ranges = [
+        { open: '16:00', close: '20:00' },
+        { open: '09:00', close: '13:00' },
+      ]
+      const operatingHours = Object.fromEntries(
+        Object.keys(defaultModuleConfig.operatingHours).map(dia => [dia, { enabled: true, ranges }]),
+      )
+      prismaMock.reservation.findMany.mockResolvedValue([])
+      prismaMock.table.findMany.mockResolvedValue([createMockTable()])
+      prismaMock.staff.findMany.mockResolvedValue([])
+
+      const result = await getSlots({}, { ...defaultModuleConfig, operatingHours })
+
+      expect(result[0].startsAt.toISOString()).toBe(`${TEST_DATE}T09:00:00.000Z`)
+      const { where } = prismaMock.reservation.findMany.mock.calls[0][0] as any
+      expect(where.blockedEndsAt.gt.toISOString()).toBe(`${TEST_DATE}T09:00:00.000Z`)
+      expect(where.startsAt.lt.toISOString()).toBe(`${TEST_DATE}T20:00:00.000Z`)
+    })
+
     it('should use custom slot interval from module config', async () => {
       const config = {
         scheduling: {
