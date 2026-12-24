@@ -1,7 +1,7 @@
 import { Request, Response, NextFunction } from 'express'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
-import { assignSerials, markShipped, markDelivered } from '@/services/dashboard/terminalOrder/terminalOrder.service'
+import { assignSerials, corregirGuia, markShipped, markDelivered } from '@/services/dashboard/terminalOrder/terminalOrder.service'
 
 /**
  * Superadmin controllers for the TPV Shop fulfillment workflow.
@@ -11,6 +11,7 @@ import { assignSerials, markShipped, markDelivered } from '@/services/dashboard/
  *   GET    /:id               → get one order with full detail
  *   POST   /:id/assign-serials → create Terminals + advance to SERIALS_ASSIGNED
  *   POST   /:id/mark-shipped  → advance to SHIPPED (+ tracking)
+ *   POST   /:id/corregir-guia → fix carrier/tracking while SHIPPED, and email the customer the right one
  *   POST   /:id/mark-delivered → advance to DELIVERED
  *
  * All routes require SUPERADMIN role (enforced by parent superadmin.routes.ts).
@@ -90,6 +91,25 @@ export async function markShippedHandler(req: Request, res: Response, next: Next
       orderId: req.params.id,
       trackingNumber: req.body.trackingNumber,
       carrier: req.body.carrier,
+      staffId: req.authContext?.userId,
+    })
+    res.json({ success: true, data: updated })
+  } catch (error) {
+    if (error instanceof Error) {
+      res.status(400).json({ success: false, error: error.message })
+      return
+    }
+    next(error)
+  }
+}
+
+export async function corregirGuiaHandler(req: Request, res: Response, next: NextFunction) {
+  try {
+    const updated = await corregirGuia({
+      orderId: req.params.id,
+      trackingNumber: req.body.trackingNumber,
+      carrier: req.body.carrier,
+      staffId: req.authContext?.userId,
     })
     res.json({ success: true, data: updated })
   } catch (error) {

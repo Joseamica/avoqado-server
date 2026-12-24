@@ -67,6 +67,7 @@ import {
   assignSerials,
   markShipped,
   markDelivered,
+  corregirGuia,
   uploadSpeiProof,
   approveSpei,
   rejectSpei,
@@ -291,6 +292,7 @@ describe('assignSerials', () => {
     expect(sendShippedMock).toHaveBeenCalledTimes(1)
     const callArgs = sendShippedMock.mock.calls[0][0]
     expect(callArgs.terminals).toHaveLength(2)
+    expect(logActionMock).toHaveBeenCalledWith(expect.objectContaining({ action: 'PEDIDO_TERMINAL_SERIES_ASIGNADAS' }))
   })
 })
 
@@ -313,9 +315,9 @@ describe('markShipped', () => {
       paymentStatus: 'PAID',
       fulfillmentStatus: 'SERIALS_ASSIGNED',
     })
-    ;(prisma.terminalOrder.update as jest.Mock).mockResolvedValue({ id: 'o' })
+    ;(prisma.terminalOrder.update as jest.Mock).mockResolvedValue({ id: 'o', venueId: 'v1', orderNumber: 'TPV-1' })
     ;(prisma as any).$transaction = jest.fn(async (fn: any) => fn(prisma))
-    await markShipped({ orderId: 'o', trackingNumber: 'T1', carrier: 'DHL' })
+    await markShipped({ orderId: 'o', trackingNumber: 'T1', carrier: 'DHL', staffId: 'ana' })
     expect(prisma.terminalOrder.update).toHaveBeenCalledWith({
       where: { id: 'o', paymentStatus: 'PAID', fulfillmentStatus: 'SERIALS_ASSIGNED' },
       data: {
@@ -325,6 +327,14 @@ describe('markShipped', () => {
         shippedAt: expect.any(Date),
       },
     })
+    expect(logActionMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        staffId: 'ana',
+        action: 'PEDIDO_TERMINAL_ENVIADO',
+        entityId: 'o',
+        data: { orderNumber: 'TPV-1', carrier: 'DHL', trackingNumber: 'T1' },
+      }),
+    )
   })
 
   // hz:7ec64f51:D8 — el dueño recibe la guía, y quien lo marca sabe si el correo salió.
@@ -381,6 +391,75 @@ describe('markShipped', () => {
       expect([a.status, b.status].sort()).toEqual(['fulfilled', 'rejected'])
       expect(sendOnItsWayMock).toHaveBeenCalledTimes(1)
     })
+  })
+})
+
+// hz:7ec64f51:D15 — la guía mal tecleada se corrige y el cliente recibe la buena.
+describe('corregirGuia', () => {
+  const enviado = { id: 'o', venueId: 'v1', orderNumber: 'TPV-1', fulfillmentStatus: 'SHIPPED', trackingNumber: 'MALA', carrier: 'DHL' }
+  const corregido = { ...enviado, trackingNumber: 'BUENA', carrier: 'Estafeta' }
+  const corregir = (extra = {}) => corregirGuia({ orderId: 'o', trackingNumber: ' BUENA ', carrier: 'Estafeta', staffId: 'ana', ...extra })
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    ;(prisma.terminalOrder.findUnique as jest.Mock).mockResolvedValue(enviado)
+    ;(prisma.terminalOrder.update as jest.Mock).mockReset().mockResolvedValue(corregido)
+    sendOnItsWayMock.mockReset().mockResolvedValue(true)
+  })
+
+  it('cambia paquetería y guía, avisa al cliente que ésta es la correcta y deja la anterior en la bitácora', async () => {
+    await expect(corregir()).resolves.toEqual({ ...corregido, clienteAvisado: true })
+    expect(prisma.terminalOrder.update).toHaveBeenCalledWith({
+      where: { id: 'o', fulfillmentStatus: 'SHIPPED', trackingNumber: 'MALA', carrier: 'DHL' },
+      data: { trackingNumber: 'BUENA', carrier: 'Estafeta' },
+    })
+    expect(sendOnItsWayMock).toHaveBeenCalledWith(expect.objectContaining({ order: corregido, corrige: true }))
+    expect(logActionMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        staffId: 'ana',
+        venueId: 'v1',
+        action: 'PEDIDO_TERMINAL_GUIA_CORREGIDA',
+        entityId: 'o',
+        data: {
+          orderNumber: 'TPV-1',
+          antes: { carrier: 'DHL', trackingNumber: 'MALA' },
+          ahora: { carrier: 'Estafeta', trackingNumber: 'BUENA' },
+        },
+      }),
+    )
+  })
+
+  it.each(['AWAITING_SERIALS', 'SERIALS_ASSIGNED', 'DELIVERED', 'CANCELLED'])(
+    'con el pedido en %s no hay guía que corregir',
+    async estado => {
+      ;(prisma.terminalOrder.findUnique as jest.Mock).mockResolvedValue({ ...enviado, fulfillmentStatus: estado })
+      await expect(corregir()).rejects.toThrow(/en camino/)
+      expect(prisma.terminalOrder.update).not.toHaveBeenCalled()
+    },
+  )
+
+  it('la misma guía otra vez (se perdió la respuesta) no manda otro correo ni otro asiento', async () => {
+    ;(prisma.terminalOrder.findUnique as jest.Mock).mockResolvedValue(corregido)
+    await expect(corregir()).resolves.toEqual(corregido)
+    expect(prisma.terminalOrder.update).not.toHaveBeenCalled()
+    expect(sendOnItsWayMock).not.toHaveBeenCalled()
+    expect(logActionMock).not.toHaveBeenCalled()
+  })
+
+  it('si otra persona la cambió primero, no la pisa y lo dice', async () => {
+    ;(prisma.terminalOrder.update as jest.Mock).mockRejectedValue({ code: 'P2025' })
+    await expect(corregir()).rejects.toThrow(/cambió mientras/)
+    expect(sendOnItsWayMock).not.toHaveBeenCalled()
+  })
+
+  it('si el correo no salió, la guía queda corregida y lo dice', async () => {
+    sendOnItsWayMock.mockResolvedValue(false)
+    await expect(corregir()).resolves.toEqual({ ...corregido, clienteAvisado: false })
+  })
+
+  it('en blanco no se guarda', async () => {
+    await expect(corregir({ trackingNumber: '   ' })).rejects.toThrow(/guía/)
+    expect(prisma.terminalOrder.update).not.toHaveBeenCalled()
   })
 })
 

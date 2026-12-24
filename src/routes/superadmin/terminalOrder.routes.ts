@@ -44,6 +44,13 @@ router.post('/:id/assign-serials', validateRequest(assignSerialsSchema), termina
 router.post('/:id/mark-shipped', validateRequest(markShippedSchema), terminalOrderSuperadminController.markShippedHandler)
 
 /**
+ * @route   POST /api/v1/superadmin/tpv-orders/:id/corregir-guia
+ * @desc    Fix the carrier and tracking number of an order already SHIPPED, and email the customer the right one
+ * @access  Superadmin only
+ */
+router.post('/:id/corregir-guia', validateRequest(markShippedSchema), terminalOrderSuperadminController.corregirGuiaHandler)
+
+/**
  * @route   POST /api/v1/superadmin/tpv-orders/:id/mark-delivered
  * @desc    Advance order to DELIVERED (requires SHIPPED)
  * @access  Superadmin only
