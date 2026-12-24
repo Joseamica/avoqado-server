@@ -27,6 +27,10 @@ keywords:
   - el mesero no puede dar cortesía
   - quitar el cobro por servicio
   - no hay más cobros configurados
+  - cobro por servicio sin internet
+  - por sincronizar
+  - no se sumó el servicio
+  - todavía se está aplicando
 ---
 
 ## Antes de empezar
@@ -48,6 +52,7 @@ keywords:
 - «Esta mesa tiene cambios sin sincronizar. Pide la autorización cuando terminen de subir.»: con internet tarda segundos; espera y vuelve a tocar.
 - «Esta cuenta tiene un efectivo por revisar. Que un gerente lo revise primero.»: lo resuelve en *Operaciones por revisar*.
 - «No se pudo confirmar. Revisa la cuenta»: se cortó la conexión y pudo haber quedado. Si los productos no están en $0.00, o el cobro no sale en «Aplicados», toca otra vez: no se hace dos veces.
+- «Ese cobro todavía se está aplicando. Espera un momento.»: el internet va lento y el primer toque sigue en camino. No lo repitas: aunque salgas de la mesa se aplica o se guarda para subir solo. En una versión anterior del POS, salir antes de tiempo lo perdía: revisa «Aplicados».
 - «Esta cuenta ya tiene un pago: para quitar o regalar productos, primero devuelve el pago.» (o «… para poner o quitar cargos por servicio, …»): cobra lo que falta o devuelve ese pago.
 - «Ese PIN no autoriza «dar una cortesía»» (o «modificar la cuenta»): que lo ponga un gerente.
 - «No tienes permiso para hacer esto. …»: el negocio tiene apagado el PIN de gerente. Que lo haga alguien con ese permiso desde su sesión.
@@ -58,4 +63,8 @@ keywords:
 ## Sin internet
 
 - Con tu permiso sí se puede: sale «Se aplicará al sincronizar», se guarda en la computadora y se pone solo al volver el internet; no lo repitas. La cortesía regala sólo lo que se veía al tocarla: lo que otra caja agregó mientras tanto se cobra.
-- «Necesitas conexión para pedir autorización»: el PIN del gerente necesita internet. *Quitar* un cobro por servicio, también.
+- Una mesa que abriste sin internet en esta computadora: el cobro por servicio se suma de una vez al total, un porcentaje sube con cada ronda que envíes y la mesa se cobra en efectivo. En la ventana sale en «Aplicados» con «Por sincronizar». En una versión anterior del POS el total no lo sumaba y *Pagar* decía «Esta mesa tiene cambios sin sincronizar: cóbrala cuando se sincronicen.»: actualiza la app.
+- Una mesa que ya existía antes de quedarte sin internet: con un cobro por servicio por subir no se puede cobrar hasta que vuelva.
+- Lo pusiste por error y dice «Por sincronizar»: toca *Quitar*. Si dice «Se está sincronizando: quítalo cuando vuelva la conexión.», espera el internet y quítalo entonces. Si dice «No se pudo quitar el cobro» y «Esperando que suba el pago anterior», esa mesa ya tiene un efectivo por subir.
+- «No se pudieron cargar los cobros por servicio. Vuelve a abrir esta ventana cuando haya conexión.»: esta computadora nunca ha bajado la lista. Con internet, abre una mesa y ya queda guardada.
+- «Necesitas conexión para pedir autorización»: el PIN del gerente necesita internet. *Quitar* un cobro por servicio que ya subió, también.
