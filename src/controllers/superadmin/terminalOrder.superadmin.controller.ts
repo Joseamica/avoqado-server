@@ -6,6 +6,7 @@ import {
   approveSpei,
   assignSerials,
   buscarOtrosPedidosSpei,
+  corregirGuia,
   markDelivered,
   markShipped,
   quienAprueba,
@@ -21,6 +22,7 @@ import { asyncHandler } from '@/utils/asyncHandler'
  *   GET    /:id               → get one order with full detail
  *   POST   /:id/assign-serials → create Terminals + advance to SERIALS_ASSIGNED
  *   POST   /:id/mark-shipped  → advance to SHIPPED (+ tracking)
+ *   POST   /:id/corregir-guia → fix carrier/tracking while SHIPPED, and email the customer the right one
  *   POST   /:id/mark-delivered → advance to DELIVERED
  *   POST   /:id/aprobar-comprobante  → SPEI: PROOF_UPLOADED → PAID, a nombre de quien aprueba
  *   POST   /:id/rechazar-comprobante → SPEI: PROOF_UPLOADED → REJECTED (+ motivo, que le llega al cliente)
@@ -104,6 +106,25 @@ export async function markShippedHandler(req: Request, res: Response, next: Next
       orderId: req.params.id,
       trackingNumber: req.body.trackingNumber,
       carrier: req.body.carrier,
+      staffId: req.authContext?.userId,
+    })
+    res.json({ success: true, data: updated })
+  } catch (error) {
+    if (error instanceof Error) {
+      res.status(400).json({ success: false, error: error.message })
+      return
+    }
+    next(error)
+  }
+}
+
+export async function corregirGuiaHandler(req: Request, res: Response, next: NextFunction) {
+  try {
+    const updated = await corregirGuia({
+      orderId: req.params.id,
+      trackingNumber: req.body.trackingNumber,
+      carrier: req.body.carrier,
+      staffId: req.authContext?.userId,
     })
     res.json({ success: true, data: updated })
   } catch (error) {

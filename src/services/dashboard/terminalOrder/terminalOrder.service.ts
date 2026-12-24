@@ -252,6 +252,19 @@ export async function assignSerials(input: AssignSerialsInput) {
       })
     })
     .catch(siElPedidoCambio)
+  const porLiga = input.assignedBy === 'magic-link'
+  void logAction({
+    staffId: porLiga ? null : input.assignedBy,
+    venueId: order.venueId,
+    action: 'PEDIDO_TERMINAL_SERIES_ASIGNADAS',
+    entity: 'TerminalOrder',
+    entityId: order.id,
+    data: {
+      orderNumber: order.orderNumber,
+      series: input.items.flatMap(p => p.units.map(u => u.serial.trim())),
+      ...(porLiga && { via: 'liga' }),
+    },
+  })
 
   // Avisa que ya se preparó (la guía va en el correo del envío); si falla, la asignación queda.
   try {
@@ -274,16 +287,22 @@ interface MarkShippedInput {
   orderId: string
   trackingNumber: string
   carrier: string
+  /** Quién lo hizo, para la bitácora. */
+  staffId?: string
 }
 
 /**
  * Le manda la guía al cliente cuando el envío YA quedó guardado (hz:7ec64f51:D8). Dice si el correo salió: `sendEmail` contesta `false`
  * sin lanzar. Un correo que falla o tarda no tumba el envío; el plazo es menor que los 20 s que espera el SUPERADMIN.
  */
-async function avisarQueVaEnCamino(order: TerminalOrder): Promise<boolean> {
+async function avisarQueVaEnCamino(order: TerminalOrder, corrige?: true): Promise<boolean> {
   const mandar = async () => {
     const venue = await prisma.venue.findUniqueOrThrow({ where: { id: order.venueId }, select: { slug: true } })
-    return emailService.sendTerminalOrderOnItsWay({ order, orderDetailUrl: buildVenueOrderDetailUrl(venue.slug, order.id) })
+    return emailService.sendTerminalOrderOnItsWay({
+      order,
+      orderDetailUrl: buildVenueOrderDetailUrl(venue.slug, order.id),
+      ...(corrige && { corrige }),
+    })
   }
   try {
     return await conPlazo(mandar(), 10_000)
@@ -326,7 +345,43 @@ export async function markShipped(input: MarkShippedInput) {
       return enviado
     })
     .catch(siElPedidoCambio)
+  void logAction({
+    staffId: input.staffId,
+    venueId: enviado.venueId,
+    action: 'PEDIDO_TERMINAL_ENVIADO',
+    entity: 'TerminalOrder',
+    entityId: order.id,
+    data: { orderNumber: enviado.orderNumber, carrier: input.carrier, trackingNumber: input.trackingNumber },
+  })
   return { ...enviado, clienteAvisado: await avisarQueVaEnCamino(enviado) }
+}
+
+/**
+ * La guía se tecleó mal al marcar enviado: se corrige mientras va en camino y al cliente le llega la buena (hz:7ec64f51:D15). La misma guía otra
+ * vez no hace nada: es un reintento, y el primero ya avisó.
+ */
+export async function corregirGuia(input: MarkShippedInput) {
+  const ahora = { carrier: input.carrier.trim(), trackingNumber: input.trackingNumber.trim() }
+  if (!ahora.carrier || !ahora.trackingNumber) throw new Error('Escribe la paquetería y el número de guía')
+  const order = await prisma.terminalOrder.findUnique({ where: { id: input.orderId } })
+  if (!order) throw new Error('Pedido no encontrado')
+  if (order.fulfillmentStatus !== 'SHIPPED') throw new Error('La guía sólo se corrige mientras el pedido va en camino')
+  const antes = { carrier: order.carrier, trackingNumber: order.trackingNumber }
+  if (antes.carrier === ahora.carrier && antes.trackingNumber === ahora.trackingNumber) return order
+
+  // Dos a la vez dejan una. Quien traía la pantalla abierta desde antes sí pisa la corrección ajena: las dos quedan en la bitácora.
+  const corregido = await prisma.terminalOrder
+    .update({ where: { id: order.id, fulfillmentStatus: 'SHIPPED', ...antes }, data: ahora })
+    .catch(siElPedidoCambio)
+  void logAction({
+    staffId: input.staffId,
+    venueId: order.venueId,
+    action: 'PEDIDO_TERMINAL_GUIA_CORREGIDA',
+    entity: 'TerminalOrder',
+    entityId: order.id,
+    data: { orderNumber: order.orderNumber, antes, despues: ahora },
+  })
+  return { ...corregido, clienteAvisado: await avisarQueVaEnCamino(corregido, true) }
 }
 
 interface MarkDeliveredInput {
