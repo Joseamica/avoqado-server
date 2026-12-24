@@ -6,6 +6,7 @@
  * Datos inventados; sin llaves reales.
  */
 process.env.NODE_ENV = process.env.NODE_ENV || 'test'
+process.env.AGGREGATOR_TOKEN_KEY = process.env.AGGREGATOR_TOKEN_KEY || 'b'.repeat(64) // conectar cifra la llave
 
 import '../../__helpers__/integration-setup'
 import { Prisma } from '@prisma/client'
