@@ -114,10 +114,6 @@
       "src/services/delivery-channels/core/cancelDeliveryOrder.service.ts#'ORDER_CANCELLED_WITH_LIVE_TERMINAL_CHARGE'",
       "src/services/delivery-channels/core/respondToDeliveryOrder.service.ts#'DELIVERY_OP_LATE_RESULT'"
     ],
-    "Altas de producto: las corrige hz:00e03653:D8 (PR #1431); se borran de aquí al unirse": [
-      "src/services/dashboard/product.dashboard.service.ts#'PRODUCT_CREATED'",
-      "src/services/dashboard/productWizard.service.ts#'PRODUCT_CREATED'"
-    ],
     "Ronda sin red que reabre la cuenta sola": [
       "src/services/tpv/order.tpv.service.ts#'ORDER_REOPENED_BY_LATE_ROUND'",
       "src/services/tpv/order.tpv.service.ts#'ORDER_REOPENED_BY_LATE_ROUND'"
