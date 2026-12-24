@@ -2091,7 +2091,7 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
     // hz:ea4f509b:D2 (campo nuevo, opcional): la devolución del depósito, para decir «Devolución en proceso» y no «Pago recibido».
     refundStatus: reservation.refundStatus ?? null,
     // hz:cf6cbc51:D1 (campo nuevo, opcional): lo que la clienta aceptó pagar en la cita, tal cual se guardó al reservar.
-    aPagarEnLaCita: classSessionId ? null : enLaCitaAceptado(reservation.cobroAceptado, reservation.status),
+    aPagarEnLaCita: classSessionId ? null : enLaCitaAceptado(reservation.cobroAceptado, reservation.status, reservation),
     cancellation: (() => {
       // `allowed` is the FULL decision (toggle + status + time window), not just
       // the venue toggle — so every frontend that reads it (widget, consumer app)

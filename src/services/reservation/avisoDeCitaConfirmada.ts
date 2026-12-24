@@ -2,6 +2,7 @@ import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import emailService from '@/services/email.service'
 import { sendReservationConfirmationWhatsApp, formatModifiersForWhatsApp } from '@/services/whatsapp.service'
+import { contactoDeLaReserva } from '@/services/reservation/contactoDeLaReserva'
 import { enLaCitaAceptado } from '@/services/reservation/saldoEnLaCita'
 import { formatInTimeZone } from 'date-fns-tz'
 import { es as esLocale } from 'date-fns/locale'
@@ -28,6 +29,9 @@ export async function avisarCitaConfirmada(reservationId: string): Promise<void>
         productId: true,
         productIds: true,
         depositAmount: true,
+        depositRequestedAt: true,
+        refundStatus: true,
+        customer: { select: { phone: true, email: true } },
         cobroAceptado: true,
         venue: { select: { name: true, slug: true, timezone: true } },
       },
@@ -40,7 +44,11 @@ export async function avisarCitaConfirmada(reservationId: string): Promise<void>
     const reservation = sigueVigente && leida.depositStatus === 'PAID' ? leida : null
     if (leida && !reservation)
       logger.info(`[CITA CONFIRMADA] confirmation skipped for reservation ${leida.id}: now ${leida.status}/${leida.depositStatus}`)
-    if (reservation?.guestEmail) {
+    // hz:0e9fdf20:D1 (R12): la cita que agendó el personal puede no traer contacto; el de una reserva en línea no cambia.
+    const contacto =
+      reservation &&
+      (reservation.depositRequestedAt ? contactoDeLaReserva(reservation) : { phone: reservation.guestPhone, email: reservation.guestEmail })
+    if (reservation && contacto?.email) {
       const productIds =
         reservation.productIds && reservation.productIds.length > 0
           ? reservation.productIds
@@ -79,7 +87,7 @@ export async function avisarCitaConfirmada(reservationId: string): Promise<void>
         .filter((s): s is { name: string; modifiers: Array<{ name: string; quantity: number; price: number }> } => !!s)
       const tz = reservation.venue.timezone || 'America/Mexico_City'
       const dateLongRaw = formatInTimeZone(reservation.startsAt, tz, "EEEE d 'de' MMMM 'de' yyyy", { locale: esLocale })
-      await emailService.sendReservationConfirmedEmail(reservation.guestEmail, {
+      await emailService.sendReservationConfirmedEmail(contacto.email, {
         customerName: reservation.guestName ?? 'Cliente',
         venueName: reservation.venue.name,
         venueSlug: reservation.venue.slug,
@@ -91,12 +99,12 @@ export async function avisarCitaConfirmada(reservationId: string): Promise<void>
         // Deposit path: payment cleared this very webhook tick.
         depositPaidMxn: reservation.depositAmount ? Number(reservation.depositAmount) : null,
         // hz:cf6cbc51:D1: lo que la clienta aceptó pagar en la cita, tal cual se guardó al reservar (antes `null`).
-        owedAtVenueMxn: enLaCitaAceptado(reservation.cobroAceptado, reservation.status),
+        owedAtVenueMxn: enLaCitaAceptado(reservation.cobroAceptado, reservation.status, reservation),
       })
     }
     // WhatsApp confirmation (parallel to email, fire-and-forget). Routes to
     // `reservation_confirmation_with_extras` when modifiers are present.
-    if (reservation?.guestPhone) {
+    if (reservation && contacto?.phone) {
       try {
         const productIdsForWa =
           reservation.productIds && reservation.productIds.length > 0
@@ -112,7 +120,7 @@ export async function avisarCitaConfirmada(reservationId: string): Promise<void>
         })
         const tz = reservation.venue.timezone || 'America/Mexico_City'
         const waDateRaw = formatInTimeZone(reservation.startsAt, tz, "EEEE d 'de' MMMM 'de' yyyy", { locale: esLocale })
-        await sendReservationConfirmationWhatsApp(reservation.guestPhone, {
+        await sendReservationConfirmationWhatsApp(contacto.phone, {
           customerName: reservation.guestName ?? 'Cliente',
           venueName: reservation.venue.name,
           date: waDateRaw.charAt(0).toUpperCase() + waDateRaw.slice(1),

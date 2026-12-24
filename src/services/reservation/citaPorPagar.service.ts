@@ -396,7 +396,7 @@ export async function fichaPendiente(
     // hz:fa9494ad:D8: cancelada a medio pago = no hubo depósito (la página no dice «expiró»); vencida = EXPIRED.
     depositStatus: espera ? 'PENDING' : c.status === 'CANCELADA' ? null : 'EXPIRED',
     refundStatus: null,
-    aPagarEnLaCita: enLaCitaAceptado(contexto.cobroAceptado, status),
+    aPagarEnLaCita: enLaCitaAceptado(contexto.cobroAceptado, status, null),
     cancellation: {
       allowed: espera,
       reason: espera ? null : 'NOT_CANCELLABLE_STATUS',
