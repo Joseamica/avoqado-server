@@ -15,7 +15,8 @@ export const esPorcentajeValido = (valor: number) => Number.isInteger(valor) && 
 // un cobro por servicio sí. Pasos y fuentes: docs/audit/2026-12-23-facturar-cobro-por-servicio/mercado.md (workspace), hz:28d26371:D1.
 export const NOMBRE_DE_PROPINA =
   'La propina es voluntaria y va aparte: el cliente la deja al pagar. Escribe qué servicio cobras, por ejemplo «Servicio de grupo».'
-const esPropina = (texto: string) => /\b(propinas?|tips?|gratuit(y|ies))\b/i.test(texto.normalize('NFD').replace(/\p{M}/gu, ''))
+const esPropina = (texto: string) =>
+  /(^|[^a-z])(propinas?|tips?|gratuit(y|ies))(?![a-z])/i.test(texto.normalize('NFD').replace(/\p{M}/gu, ''))
 
 const nombre = z
   .string({ required_error: 'El nombre es requerido', invalid_type_error: 'El nombre es requerido' })

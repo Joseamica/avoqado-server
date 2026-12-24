@@ -18,7 +18,7 @@ export function registerServiceChargeTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'service_charges',
-    'Los cobros por servicio configurados en un local al que tienes acceso: propina automática por grupo grande, descorche, cargo por entrega, etc. Para cada uno devuelve si es porcentaje o monto fijo, su valor, si causa IVA, y a partir de cuántos comensales se aplica solo. A DIFERENCIA de la propina (que va al mesero y no causa IVA), un cobro por servicio es ingreso GRAVABLE del negocio y suma al total de la cuenta. Responde "¿cobro servicio a grupos? ¿cuánto es el descorche?".',
+    'Los cobros por servicio configurados en un local al que tienes acceso: servicio por grupo grande, descorche, cargo por entrega, etc. Para cada uno devuelve si es porcentaje o monto fijo, su valor, si causa IVA, y a partir de cuántos comensales se aplica solo. A DIFERENCIA de la propina (que va al mesero y no causa IVA), un cobro por servicio es ingreso GRAVABLE del negocio y suma al total de la cuenta. Responde "¿cobro servicio a grupos? ¿cuánto es el descorche?".',
     {
       venueId: z.string().describe('Venue whose service charges to read (must be in your scope)'),
     },
@@ -46,7 +46,7 @@ export function registerServiceChargeTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'apply_service_charge',
-    '🔴 CRITICAL (mueve dinero en una cuenta abierta). Aplica un cobro por servicio (descorche, cargo por entrega, propina de grupo…) a una cuenta ABIERTA de un local al que tienes acceso: SUMA al total y cuenta como ingreso gravable del negocio. Pasa el orderId de la cuenta y el serviceChargeId del catálogo (usa service_charges para verlos). Por DEFECTO solo hace PREVIEW (total actual → total nuevo); llama otra vez con confirm:true para aplicarlo. Los cobros con regla por comensales se aplican SOLOS al cambiar el conteo, no hace falta esta herramienta. ESCRIBE — requiere orders:update.',
+    '🔴 CRITICAL (mueve dinero en una cuenta abierta). Aplica un cobro por servicio (descorche, cargo por entrega, servicio de grupo…) a una cuenta ABIERTA de un local al que tienes acceso: SUMA al total y cuenta como ingreso gravable del negocio. Pasa el orderId de la cuenta y el serviceChargeId del catálogo (usa service_charges para verlos). Por DEFECTO solo hace PREVIEW (total actual → total nuevo); llama otra vez con confirm:true para aplicarlo. Los cobros con regla por comensales casi siempre se ponen SOLOS: mira antes si la cuenta ya lo trae. Úsala si falta: la mesa se abrió sin internet o antes de guardar la regla, o alguien lo quitó. ESCRIBE — requiere orders:update.',
     {
       venueId: z.string().describe('Venue that owns the check (must be in your scope)'),
       orderId: z.string().describe('The OPEN order/check to charge'),
