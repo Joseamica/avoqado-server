@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/mesas/crear-cobro-por-servicio",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "7c1dc0cf4276dd09e04f86c0ef44211d85502339",
+  "sourceRef": "e3a2fd1cb4a5ad708df98d2005e025901e4b7b8e",
   "version": "develop",
   "pasos": [
     {
@@ -135,7 +135,7 @@
       "linea": 52
     },
     {
-      "ruta": "Problema: la cuenta no se puede facturar",
+      "ruta": "Problema: el cliente pide factura",
       "archivo": "src/locales/es/serviceCharges.json",
       "linea": 36
     },
