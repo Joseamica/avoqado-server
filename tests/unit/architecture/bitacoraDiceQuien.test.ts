@@ -40,7 +40,7 @@ export function escriturasDeBitacora(archivo: string, codigo: string): Escritura
   const salida: Escritura[] = []
   const visita = (n: ts.Node) => {
     if (ts.isCallExpression(n)) {
-      const funcion = n.expression.getText(sf)
+      const funcion = n.expression.getText(sf).replace(/\s+/g, '') // Prettier parte `prisma.activityLog.create` en renglones
       let asiento: ts.Expression | undefined
       if (/(^|\.)logAction$/.test(funcion)) asiento = n.arguments[0]
       else if (funcion === 'writeLegacyActivityAuditTx') asiento = n.arguments[1]
@@ -77,7 +77,7 @@ const escrituras = fuentes.flatMap(f => escriturasDeBitacora(f.archivo, f.codigo
  * La otra mitad: el servicio firma con un dato OPCIONAL (`staffId?`, `actor?`) y quien lo llama no se lo manda. El asiento trae la palabra
  * `staffId`, así que la prueba de arriba lo da por bueno, y la Bitácora dice «Sistema» (Codex r1 #1 y #5: borrar un insumo, cortesía de la
  * mesa por la IA). Aquí se sigue la cadena: quien le pasa su propio parámetro a un firmante, también firma.
- * ponytail: lee nombres, no tipos; lo que pasa por una variable intermedia o una clase no lo ve. Si algo se escapa por ahí, usar el checker de TS.
+ * ponytail: lee nombres, no tipos; lo que pasa por una variable intermedia, una clase o un `export { x } from` no lo ve. Si algo se escapa por ahí, usar el checker de TS.
  */
 type Funcion = {
   archivo: string
@@ -229,7 +229,10 @@ describe('la Bitácora dice quién (hz:00e03653:D9)', () => {
       `logAction({ action: 'A' }); void logAction({ staffId, action: 'B' }); logAction({ ...quien, action: 'C' })
        tx.activityLog.create({ data: { action: 'D' } }); prisma.activityLog.create({ data: { staffId: null, action: 'E' } })
        tx.activityLog.createMany({ data: filas.map(f => ({ action: 'F' })) })
-       writeLegacyActivityAuditTx(tx, { venueId, action: 'G' }); writeLegacyActivityAuditTx(tx, { staffId: i.actorId, action: 'H' })`,
+       writeLegacyActivityAuditTx(tx, { venueId, action: 'G' }); writeLegacyActivityAuditTx(tx, { staffId: i.actorId, action: 'H' })
+       prisma.activityLog
+         .create({ data: { action: 'I' } })
+         .catch(() => undefined)`,
     )
     expect(leidas.map(e => [e.clave, e.quien])).toEqual([
       [`x.ts#'A'`, null],
@@ -240,6 +243,7 @@ describe('la Bitácora dice quién (hz:00e03653:D9)', () => {
       [`x.ts#'F'`, null],
       [`x.ts#'G'`, null],
       [`x.ts#'H'`, 'i.actorId'],
+      [`x.ts#'I'`, null],
     ])
     expect(escrituras.length).toBeGreaterThan(900)
   })

@@ -188,7 +188,7 @@ describe('PATCH /superadmin/angelpay-accounts/:id/pin', () => {
 
     await setAngelPayUserAccountPinController(req, res, next)
 
-    expect(mockedSetPin).toHaveBeenCalledWith('acct-1', '654321')
+    expect(mockedSetPin).toHaveBeenCalledWith('acct-1', '654321', 'admin-staff-1')
     expect(res.__json.data.pinEncrypted).toBeUndefined()
     expect(res.__json.data.status).toBe('ACTIVE')
   })

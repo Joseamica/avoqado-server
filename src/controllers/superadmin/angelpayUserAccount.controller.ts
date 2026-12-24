@@ -160,12 +160,13 @@ export async function setAngelPayUserAccountPinController(req: Request, res: Res
       throw new NotFoundError('AngelPay account not found')
     }
 
-    const account = await setAngelPayUserAccountPin(id, pin)
+    const changedBy = (req as any).authContext?.userId ?? null
+    const account = await setAngelPayUserAccountPin(id, pin, changedBy)
 
     logger.info('AngelPay user account PIN rotated', {
       event: 'angelpay.account.pin_rotated',
       accountId: id,
-      changedBy: (req as any).authContext?.userId,
+      changedBy,
     })
 
     res.json({

@@ -90,6 +90,7 @@
       "src/services/terminal-payment.service.ts#'TERMINAL_PAYMENT_SLOT_RELEASED_CANCEL_CEILING'",
       "src/services/terminal-payment.service.ts#'TERMINAL_PAYMENT_CLOSED_NO_RESPONSE'",
       "src/services/terminal-payment.service.ts#'TERMINAL_PAYMENT_APPROVED_NOT_RECORDED'",
+      "src/services/tpv/angelpay-webhook.service.ts#'ANGELPAY_MERCHANT_MISMATCH'",
       "src/services/tpv/angelpay-webhook.service.ts#AVISO_SIN_REFERENCIAS",
       "src/services/tpv/registroRepetido.ts#'REFUND_METHOD_ACCREDITED_BY_TERMINAL'",
       "src/services/tpv/uncharged-reconciliation.service.ts#'TERMINAL_PAYMENT_BANK_DECLINED_RELEASED'"
