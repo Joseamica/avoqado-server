@@ -140,4 +140,27 @@ describe('recordatorios de reservaciones (hz:0ce0cab8:D13)', () => {
     await reservationReminderJob.runNow()
     expect(mockCorreo).toHaveBeenCalledTimes(1)
   })
+
+  it('no le toca a la pendiente, a la socia de un pase ni a un negocio suspendido o cerrado', async () => {
+    conReservas([reserva('r1', 120, [120])])
+    await reservationReminderJob.runNow()
+    const { where } = prismaMock.reservation.findMany.mock.calls.at(-1)![0] as any
+    expect(where.status).toBe('CONFIRMED')
+    expect(where.aggregatorBooking).toEqual({ is: null })
+    expect(where.venue.status.notIn).toEqual(expect.arrayContaining(['LIVE_DEMO', 'SUSPENDED', 'ADMIN_SUSPENDED', 'CLOSED']))
+  })
+
+  it('si la reserva trae otro contacto, manda el de la ficha del cliente', async () => {
+    const customer = { firstName: 'Lucía', lastName: 'Ramos', email: 'lucia@example.com', phone: '5511111111' }
+    conReservas([{ ...reserva('r1', 120, [120], ['EMAIL', 'WHATSAPP']), customer }])
+    await reservationReminderJob.runNow()
+    expect(mockCorreo.mock.calls.map(([a]) => a)).toEqual(['lucia@example.com'])
+    expect(mockWhatsApp.mock.calls.map(([a]) => a)).toEqual(['5511111111'])
+  })
+
+  it('dos vueltas encimadas mandan uno', async () => {
+    conReservas([reserva('r1', 120, [120])])
+    await Promise.all([reservationReminderJob.runNow(), reservationReminderJob.runNow()])
+    expect(mockCorreo).toHaveBeenCalledTimes(1)
+  })
 })

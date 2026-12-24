@@ -2,6 +2,7 @@ import { CronJob } from 'cron'
 import { formatInTimeZone } from 'date-fns-tz'
 import { es as esLocale } from 'date-fns/locale'
 import prisma from '../utils/prismaClient'
+import { NON_OPERATIONAL_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import { getDefaultReminders } from '@/services/dashboard/reservationSettings.service'
 import logger from '../config/logger'
 import emailService from '../services/email.service'
@@ -24,6 +25,7 @@ type ReminderChannel = 'EMAIL' | 'SMS' | 'WHATSAPP'
  */
 export class ReservationReminderJob {
   private job: CronJob | null = null
+  private corriendo = false
   // Offset 20s off the minute mark — several other */5 jobs (marketing, auto no-show,
   // POS monitor, stale-pending alert) share this cadence; firing on the exact same
   // tick can exhaust the connection pool (P2024 incident 2026-07-03).
@@ -55,6 +57,12 @@ export class ReservationReminderJob {
   }
 
   private async run(): Promise<void> {
+    // Se manda antes de anotar: dos vueltas encimadas (una de más de 5 min) mandarían dos veces.
+    if (this.corriendo) {
+      logger.warn('📩 [RESERVATION REMINDERS] La vuelta anterior sigue; ésta se salta')
+      return
+    }
+    this.corriendo = true
     try {
       const now = new Date()
       const minutesFromNow = (min: number) => new Date(now.getTime() + min * 60_000)
@@ -77,11 +85,15 @@ export class ReservationReminderJob {
         () =>
           prisma.reservation.findMany({
             where: {
-              status: { in: ['CONFIRMED', 'PENDING'] },
+              // La PENDIENTE no recibe nada hasta confirmarse, como en los demás avisos (founder, 7-dic): hz:ea4f509b:D2.
+              status: 'CONFIRMED',
+              // A la socia de un pase (TotalPass, Wellhub) le avisa su app, como en `avisosDeClase.ts`.
+              aggregatorBooking: { is: null },
               startsAt: { gt: now },
               venue: {
                 // Sin LIVE_DEMO: el cliente que un prospecto agende en el demo no recibe recordatorios (candado demo, capa 3).
-                status: { not: 'LIVE_DEMO' },
+                // Ni los suspendidos o cerrados: esa cita quizá ya no se atiende.
+                status: { notIn: ['LIVE_DEMO', ...NON_OPERATIONAL_VENUE_STATUSES] },
               },
               OR: dueOffsets.map(offset => ({
                 startsAt: {
@@ -185,6 +197,8 @@ export class ReservationReminderJob {
       logger.info(`📩 [RESERVATION REMINDERS] tick: scanned ${scanned}, sent ${sent}, skipped ${skipped} (already sent)`)
     } catch (error) {
       logger.error('❌ [RESERVATION REMINDERS] Job failed', error)
+    } finally {
+      this.corriendo = false
     }
   }
 
@@ -207,11 +221,12 @@ export class ReservationReminderJob {
     },
     offsetMinutes: number,
   ): Promise<{ success: boolean; errorMessage?: string }> {
-    // La cita hecha con un cliente de la lista no lleva sus datos copiados: salen de su ficha.
+    // Primero la ficha (si cambió su número en «Mi cuenta», ése vale), como en los demás avisos; la cita hecha con un cliente de
+    // la lista no lleva sus datos copiados.
     const { customer } = reservation
     const customerName = reservation.guestName || [customer?.firstName, customer?.lastName].filter(Boolean).join(' ') || 'Cliente'
-    const phone = reservation.guestPhone || customer?.phone
-    const email = reservation.guestEmail || customer?.email
+    const phone = customer?.phone || reservation.guestPhone
+    const email = customer?.email || reservation.guestEmail
     const venueName = reservation.venue.name
     const tz = reservation.venue.timezone || 'America/Mexico_City'
     // Short format for WhatsApp (limited characters), long format for email
