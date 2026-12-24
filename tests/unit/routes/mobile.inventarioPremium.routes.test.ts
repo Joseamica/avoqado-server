@@ -19,7 +19,8 @@ import mobileRouter from '@/routes/mobile.routes'
 import { authenticateTokenMiddleware } from '@/middlewares/authenticateToken.middleware'
 
 const FAMILIA = /^\/venues\/:venueId\/(inventory\/stock-counts|purchase-orders|transfers)(\/|$)/
-const rutas = (mobileRouter as any).stack
+type Ruta = { nombre: string; path: string; pasos: any[] }
+const rutas: Ruta[] = (mobileRouter as any).stack
   .filter((capa: any) => capa.route)
   .map((capa: any) => ({
     nombre: `${Object.keys(capa.route.methods).join(',').toUpperCase()} ${capa.route.path}`,
@@ -29,23 +30,23 @@ const rutas = (mobileRouter as any).stack
 const planDe = (pasos: any[]) => pasos.map(p => p.featureCode).filter(Boolean)
 
 describe('hz:76b83345:D2 · inventario avanzado del POS: el mismo plan que el panel', () => {
-  const familia = rutas.filter((r: any) => FAMILIA.test(r.path))
+  const familia = rutas.filter(r => FAMILIA.test(r.path))
   const CONTEO_YA_ABIERTO = [
     'PUT /venues/:venueId/inventory/stock-counts/:countId',
     'POST /venues/:venueId/inventory/stock-counts/:countId/cancel',
   ]
-  const sinPlan = familia.filter((r: any) => r.nombre.startsWith('GET ') || CONTEO_YA_ABIERTO.includes(r.nombre))
-  const conPlan = familia.filter((r: any) => !sinPlan.includes(r))
+  const sinPlan = familia.filter(r => r.nombre.startsWith('GET ') || CONTEO_YA_ABIERTO.includes(r.nombre))
+  const conPlan = familia.filter(r => !sinPlan.includes(r))
 
   it('están las 17: 8 piden plan, 7 leen y 2 son de un conteo ya abierto', () => {
     expect([conPlan.length, sinPlan.length]).toEqual([8, 9])
   })
 
-  it.each(sinPlan.map((r: any) => [r.nombre, r.pasos]))('%s: no pide plan', (_nombre, pasos: any) => {
+  it.each(sinPlan)('$nombre: no pide plan', ({ pasos }) => {
     expect(planDe(pasos)).toEqual([])
   })
 
-  it.each(conPlan.map((r: any) => [r.nombre, r.pasos]))('🔴 %s: sesión, plan y permiso, en ese orden', (_nombre, pasos: any) => {
+  it.each(conPlan)('🔴 $nombre: sesión, plan y permiso, en ese orden', ({ pasos }) => {
     expect(planDe(pasos)).toEqual(['INVENTORY_TRACKING'])
     const plan = pasos.findIndex((p: any) => p.featureCode)
     expect(pasos.indexOf(authenticateTokenMiddleware)).toBe(plan - 1)
@@ -56,7 +57,7 @@ describe('hz:76b83345:D2 · inventario avanzado del POS: el mismo plan que el pa
   it.each(['/venues/:venueId/inventory/stock-overview', '/venues/:venueId/inventory/raw-materials', '/venues/:venueId/suppliers'])(
     '%s sigue siendo de todos los planes (la pestaña «Existencias» los usa)',
     path => {
-      const ruta = rutas.find((r: any) => r.path === path)
+      const ruta = rutas.find(r => r.path === path)
       expect(ruta).toBeDefined()
       expect(planDe(ruta.pasos)).toEqual([])
     },
