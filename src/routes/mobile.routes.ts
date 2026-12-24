@@ -1760,6 +1760,9 @@ router.delete(
  *                       type: string
  *                     role:
  *                       type: string
+ *                     roleDisplayName:
+ *                       type: string
+ *                       description: El puesto como lo llama el negocio; falta si no se pudo leer
  *                 currentEntry:
  *                   type: object
  *                   nullable: true
