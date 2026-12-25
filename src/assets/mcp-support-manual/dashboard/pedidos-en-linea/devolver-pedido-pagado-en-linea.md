@@ -45,7 +45,7 @@ Se devuelve desde el panel: la terminal y el POS no devuelven estos pedidos, y e
 
 1. Si no se ha entregado, en *Ventas* › *Pedidos en línea* › *Bandeja*, en «Por entregar» toca *Cancelar y reembolsar*; si sale en «Pagados en espera», toca ahí *Reembolsar*.
 2. Si ya se cerró (entregado o «No lo recogió»), abre el pedido en *Ventas* › *Historial de ventas* y toca *Reembolsar*; en las primeras 24 horas también sale en la *Bandeja*, en «Últimas 24 horas».
-3. En «Reembolsar el pago · folio …», revisa «Se reembolsa completo: $…». Si dice «Si ya se está preparando, avísale a cocina.», avísale tú: la comanda que ya salió no se recoge sola. Si el pedido trae algo «Pagado con paquete», ahí mismo dice si ese crédito regresa.
+3. En «Reembolsar el pago · folio …», revisa «Se reembolsa completo: $…». Si dice «Si ya se está preparando, avísale a cocina.», avísale tú: la comanda que ya salió no se recoge sola.
 4. En «¿A dónde se reembolsa?», elige *Saldo a favor en <tu negocio>* o *A su tarjeta*.
 5. Elige el *Motivo* (*Productos devueltos*, *Cargo accidental*, *Pedido cancelado*, *Cargo fraudulento* u *Otro*) y, si quieres, escribe una *Nota (opcional)*.
 6. Toca *Reembolsar $… como saldo a favor* o *Reembolsar $… a la tarjeta*. Si sale «Reembolsado como saldo a favor» o «Reembolsado a la tarjeta», ya quedó. Mientras se procesa dice «Reembolsando…» y luego «Reembolsado».
