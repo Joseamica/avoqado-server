@@ -150,7 +150,8 @@ export function registerAllTools(server: McpServer, scope: McpScope, flags: Tool
   registerVoidedItemsTools(server, scope)
   registerTerminalTools(server, scope)
   registerReservationTools(server, scope)
-  // `registerReservationDepositTools` se prende con la pantalla del panel que contesta el anticipo (hz:0e9fdf20:D1, fase 1c).
+  // `registerReservationDepositTools` se prende junto con `SE_PUEDE_PEDIR_ANTICIPO` del DASHBOARD (hz:0e9fdf20:D1). Ese día se quita
+  // también «todavía no está disponible en tu panel» de las guías.
   registerInventoryTools(server, scope)
   registerPurchaseIvaTools(server, scope) // IVA de compra de un insumo (D8): sólo /mcp libre
   registerRecipeTools(server, scope)

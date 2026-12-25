@@ -1,55 +1,55 @@
 {
   "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "2be5686e1983ad1413de6ad94fa9f4782b631910",
-  "version": "develop (rama fix/reagendar-clase, sin publicar; hz:ea4f509b:D2) y hz:cf6cbc51:D5",
+  "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028",
+  "version": "develop + rama feat/hz0e9fdf20-d1c-anticipo-panel (sin publicar)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1230,
+      "linea": 1239,
       "cita": "title: t('sidebar:routes.reservations'),"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/sidebar.json",
-      "linea": 180,
+      "linea": 181,
       "cita": "\"reservations\": \"Reservaciones\","
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/sidebar.json",
-      "linea": 250,
+      "linea": 252,
       "cita": "\"overview\": \"Resumen\","
     },
     {
       "paso": 1,
       "archivo": "src/pages/Reservations/Reservations.tsx",
-      "linea": 354,
+      "linea": 364,
       "cita": "clickableRow={row => ({ to: row.id })}"
     },
     {
       "paso": 1,
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 671,
+      "linea": 681,
       "cita": "{ path: ':reservationId', element: <ReservationDetail /> },"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 413,
+      "linea": 449,
       "cita": "const canReschedule = ['PENDING', 'CONFIRMED'].includes(reservation.status)"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 492,
+      "linea": 541,
       "cita": "if (reservation.classSessionId) {"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 503,
+      "linea": 551,
       "cita": "{t('actions.reschedule')}"
     },
     {
@@ -61,67 +61,67 @@
     {
       "paso": 2,
       "archivo": "src/pages/Reservations/components/CambiarDeClase.tsx",
-      "linea": 206,
+      "linea": 208,
       "cita": "title={t('detail.changeClass.title')}"
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 182,
+      "linea": 284,
       "cita": "\"title\": \"Cambiar a otra clase\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Reservations/components/CambiarDeClase.tsx",
-      "linea": 216,
+      "linea": 218,
       "cita": "<h3 className=\"font-semibold\">{t('detail.changeClass.pickClass')}</h3>"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 184,
+      "linea": 286,
       "cita": "\"pickClass\": \"Elige la clase\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Reservations/components/CambiarDeClase.tsx",
-      "linea": 274,
+      "linea": 276,
       "cita": "<h3 className=\"font-semibold\">{t('detail.changeClass.pickSpots', { count: personas })}</h3>"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 196,
+      "linea": 298,
       "cita": "\"spotsHint\": \"Los lugares en gris ya están ocupados.\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/Reservations/components/CambiarDeClase.tsx",
-      "linea": 210,
+      "linea": 212,
       "cita": "{mutation.isPending ? t('detail.changeClass.saving') : t('detail.changeClass.confirm')}"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 183,
+      "linea": 285,
       "cita": "\"confirm\": \"Cambiar de clase\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/Reservations/components/CambiarDeClase.tsx",
-      "linea": 134,
+      "linea": 136,
       "cita": "toast({ title: t('detail.changeClass.success') })"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 198,
+      "linea": 300,
       "cita": "\"success\": \"Listo: la reserva quedó en la nueva clase\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/Reservations/components/CambiarDeClase.tsx",
-      "linea": 158,
+      "linea": 160,
       "cita": "navigate(`${fullBasePath}/reservations/${nueva.id}`, { replace: true })"
     }
   ],
@@ -129,24 +129,24 @@
     {
       "permiso": "reservations:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 643
+      "linea": 663
     },
     {
       "permiso": "reservations:update",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 257
+      "linea": 270
     }
   ],
   "plan": [
     {
       "featureCode": "RESERVATIONS",
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1220
+      "linea": 1239
     },
     {
       "featureCode": "RESERVATIONS",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4822
+      "linea": 4860
     }
   ],
   "sinInternet": [
@@ -158,27 +158,27 @@
     {
       "afirmacion": "Sin respuesta (sin internet, plazo vencido, 5xx) cuenta como duda",
       "archivo": "src/pages/Reservations/components/CambiarDeClase.tsx",
-      "linea": 161
+      "linea": 163
     },
     {
       "afirmacion": "La ventana se cierra y la reservación se vuelve a cargar desde cero",
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 180
+      "linea": 235
     },
     {
       "afirmacion": "Sale «No supimos si el cambio quedó; puede tardar unos segundos en verse. Revisa la reserva antes de repetirlo.» arriba de la reservación",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 179
+      "linea": 282
     },
     {
       "afirmacion": "Si el cambio sí quedó, la reservación dice «Esta reserva se cambió a otra clase.»",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 198
+      "linea": 301
     },
     {
       "afirmacion": "Y ofrece «Ver la reserva nueva»",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 199
+      "linea": 302
     },
     {
       "afirmacion": "Repetirlo después de que quedó nunca cambia dos veces: el SERVIDOR contesta «La reserva cambió…»",
@@ -195,17 +195,17 @@
     {
       "ruta": "Paso 4: cambiar de clase llama a POST reservations/:id/reschedule-class",
       "archivo": "src/services/reservation.service.ts",
-      "linea": 150
+      "linea": 229
     },
     {
       "ruta": "Problema: la de antes queda cancelada con aviso y liga a la nueva",
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 450
+      "linea": 595
     },
     {
       "ruta": "Problema: sin multa; paquete y depósito pasan; aviso por WhatsApp y correo",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 196
+      "linea": 299
     },
     {
       "ruta": "Problema: el aviso de cambio sólo sale a una reserva confirmada con correo o teléfono",
@@ -225,17 +225,17 @@
     {
       "ruta": "Problema: el panel abre la reservación vigente tras el 409",
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 121
+      "linea": 140
     },
     {
       "ruta": "Problema: sin clases en 30 días",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 189
+      "linea": 292
     },
     {
       "ruta": "Problema: a otro tipo de clase (hz:cf6cbc51:D5): la lista sólo trae clases del mismo servicio",
       "archivo": "src/pages/Reservations/components/CambiarDeClase.tsx",
-      "linea": 93
+      "linea": 94
     },
     {
       "ruta": "Problema: a otro tipo de clase (hz:cf6cbc51:D5): el SERVIDOR tampoco lo deja: «Para otro servicio, cancela y reserva de nuevo.»",
@@ -250,7 +250,7 @@
     {
       "ruta": "Problema: a otro tipo de clase (hz:cf6cbc51:D5): el nombre de esa sección en Ajustes › General",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 775
+      "linea": 916
     },
     {
       "ruta": "Problema: a otro tipo de clase (hz:cf6cbc51:D5): de fábrica, completo hasta 12 horas antes",
@@ -280,7 +280,7 @@
     {
       "ruta": "Problema: a otro tipo de clase (hz:cf6cbc51:D5): «Ajustar Balance» en Paquetes de Créditos › Compras",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 111
+      "linea": 133
     },
     {
       "ruta": "Problema: a otro tipo de clase (hz:cf6cbc51:D5): en la página no sale la clase que ya no se puede reservar por la anticipación",
@@ -301,6 +301,16 @@
       "ruta": "Problema: a otro tipo de clase (hz:cf6cbc51:D5): cada lugar gasta 1 del paquete",
       "archivo": "avoqado-server/src/controllers/public/reservation.public.controller.ts",
       "linea": 2869
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): sin pagar: que lo pague o quita el anticipo",
+      "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
+      "linea": 3129
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): «Quitar anticipo»",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 237
     }
   ],
   "aparato": {
