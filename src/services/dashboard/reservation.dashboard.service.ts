@@ -2995,7 +2995,7 @@ const CAMPOS_DEL_DEPOSITO = [
   'depositRequestedAt',
   'depositLinkSentAt',
   'depositSettledAt',
-  // hz:0e9fdf20:D6: el negocio pudo devolverlo desde su propio Stripe con la reserva en pie; sin esto, la nueva perdía cuándo.
+  // hz:0e9fdf20:D6: hoy van vacíos (con una devolución, D4 no deja cambiar de clase); si eso cambia, la nueva no pierde la devolución.
   'depositRefundedAt',
   'refundStatus',
   'refundRequestedAt',

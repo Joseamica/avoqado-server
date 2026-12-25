@@ -11,8 +11,7 @@ import { getProvider } from '@/services/payments/provider-registry'
 import { fromStripeAmount } from '@/services/payments/providers/money'
 import type { AccountRefund } from '@/services/payments/providers/provider.interface'
 import { recorrerCuentasDeStripe, type CuentaDeStripe } from '@/services/payments/recorrerCuentasDeStripe'
-import { inicioDeLaPregunta } from '@/services/reservation/anticipoDelPersonal.service'
-import { depositoSinDecidir, enPesos, whereCuentaQueLoDescuenta } from '@/services/reservation/preguntaDelAnticipo'
+import { enPesos, whereCuentaQueLoDescuenta, whereDepositoSinDecidir } from '@/services/reservation/preguntaDelAnticipo'
 import prisma from '@/utils/prismaClient'
 import { withSerializableRetry } from '@/utils/serializableRetry'
 
@@ -185,9 +184,25 @@ async function registrar(cita: Cita, devoluciones: AccountRefund[]): Promise<boo
   return quedo
 }
 
-/** «¿Qué pasó en la caja?» ya se podía contestar y nadie lo ha hecho: al quedar «Reembolsado» la pregunta desaparece. */
-const sigueLaPregunta = async (tx: Prisma.TransactionClient, cita: Cita) =>
-  (await depositoSinDecidir(tx, { venueId: cita.venueId, reservationId: cita.id })) && (await inicioDeLaPregunta(tx, cita)) <= new Date()
+/**
+ * Nadie ha dicho qué pasó en la caja, y ya pudo pasar algo: la cita empezó o ya llegó. Al quedar «Reembolsado» la pregunta desaparece.
+ * Con «No asistió» o «Cancelada» no hubo caja: devolverlo ya contesta qué se hace con el depósito (hz:0e9fdf20:D4).
+ */
+const sigueLaPregunta = async (tx: Prisma.TransactionClient, { id, venueId }: Cita) =>
+  (await tx.reservation.count({
+    where: {
+      AND: [
+        { id, venueId },
+        whereDepositoSinDecidir(),
+        {
+          OR: [
+            { status: { in: ['PENDING', 'CONFIRMED'] }, startsAt: { lte: new Date() } },
+            { status: { in: ['CHECKED_IN', 'COMPLETED'] } },
+          ],
+        },
+      ],
+    },
+  })) > 0
 
 type Db = Pick<Prisma.TransactionClient, 'moneyAnomaly'>
 const cerrarCasos = (
