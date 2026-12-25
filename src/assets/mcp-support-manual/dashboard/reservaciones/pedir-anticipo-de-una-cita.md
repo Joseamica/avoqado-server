@@ -53,5 +53,6 @@ El cliente paga con tarjeta desde una liga y ese dinero se descuenta de su cuent
 - Si cambias el servicio o las personas y la cita quedaría en menos que el anticipo, no se guarda. Sin pagar, quítalo y vuelve a pedirlo; pagado, devuélvelo y después cambia la cita.
 - *Devolver anticipo* regresa el dinero a su tarjeta y no se puede deshacer. Si ya marcaste la llegada, su cuenta se cancela. Después ya no se le puede pedir otro en esa cita: agenda una nueva.
 - «Devolución en proceso» se termina sola. Si dice «El banco rechazó la devolución…», Avoqado ya lo está revisando: no le digas que ya la tiene.
+- *Lo devolví desde mi Stripe*: si lo regresaste completo, en una hora como máximo desde que Stripe la termina la cita lo dice («Devuelto» o «Reembolsado») y su cuenta ya no lo descuenta. Si devolviste sólo una parte, o en la caja ya se lo habían descontado, la cita no cambia: si todavía te debe la diferencia, cóbrasela en la caja. Para que se vea al momento, usa *Devolver anticipo*.
 - Si cancelas la cita con el anticipo pagado, se devuelve o se queda según tus reglas de *Cancelación*.
 - Si arriba de la cita sale «Anticipo sin usar», contesta «¿Qué pasó en la caja?».

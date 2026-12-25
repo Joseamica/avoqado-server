@@ -76,7 +76,7 @@ describe('listAccountRefunds: las devoluciones de una cuenta de Stripe', () => {
     })
   })
 
-  it('sin cobro o sin cargo no truena, y nunca parece devuelta completa', async () => {
+  it('sin cobro no truena, y sin cargo cuenta como nada devuelto', async () => {
     expect(await uno({ payment_intent: null })).toMatchObject({ paymentIntentId: null })
     expect(await uno({ payment_intent: { id: 'pi_9', object: 'payment_intent' } })).toMatchObject({ paymentIntentId: 'pi_9' })
     expect(await uno({ charge: null })).toMatchObject({ chargeAmountCents: 10_000, chargeRefundedCents: 0 })
