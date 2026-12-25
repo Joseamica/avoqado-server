@@ -13146,7 +13146,7 @@
       },
       {
         "pagina": "dashboard/ligas-de-pago/pausar-o-archivar-liga-de-pago",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "4c2697fc2053fe9fb6b9782a4bf537a16f6d90ef"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-categoria",
@@ -13344,7 +13344,7 @@
       },
       {
         "pagina": "dashboard/ligas-de-pago/pausar-o-archivar-liga-de-pago",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "4c2697fc2053fe9fb6b9782a4bf537a16f6d90ef"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/reports.routes.ts": [
@@ -13698,7 +13698,7 @@
       },
       {
         "pagina": "dashboard/ligas-de-pago/pausar-o-archivar-liga-de-pago",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "4c2697fc2053fe9fb6b9782a4bf537a16f6d90ef"
       },
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
@@ -14718,7 +14718,7 @@
       },
       {
         "pagina": "dashboard/ligas-de-pago/pausar-o-archivar-liga-de-pago",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "4c2697fc2053fe9fb6b9782a4bf537a16f6d90ef"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-categoria",
@@ -15154,7 +15154,7 @@
       },
       {
         "pagina": "dashboard/ligas-de-pago/pausar-o-archivar-liga-de-pago",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "4c2697fc2053fe9fb6b9782a4bf537a16f6d90ef"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
@@ -15452,7 +15452,7 @@
       },
       {
         "pagina": "dashboard/ligas-de-pago/pausar-o-archivar-liga-de-pago",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "4c2697fc2053fe9fb6b9782a4bf537a16f6d90ef"
       },
       {
         "pagina": "dashboard/ligas-de-pago/quitar-descuento-de-liga-de-pago",
@@ -15754,7 +15754,7 @@
       },
       {
         "pagina": "dashboard/ligas-de-pago/pausar-o-archivar-liga-de-pago",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "4c2697fc2053fe9fb6b9782a4bf537a16f6d90ef"
       },
       {
         "pagina": "dashboard/ligas-de-pago/quitar-descuento-de-liga-de-pago",
@@ -15941,6 +15941,10 @@
       {
         "pagina": "dashboard/caja/redondeo-de-efectivo",
         "sourceRef": "c1496d157bb199a6654ccdcac3b2dbaafdb1d005"
+      },
+      {
+        "pagina": "dashboard/ligas-de-pago/pausar-o-archivar-liga-de-pago",
+        "sourceRef": "4c2697fc2053fe9fb6b9782a4bf537a16f6d90ef"
       },
       {
         "pagina": "dashboard/sucursal/subir-tus-documentos",
@@ -16834,7 +16838,7 @@
       },
       {
         "pagina": "dashboard/ligas-de-pago/pausar-o-archivar-liga-de-pago",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "4c2697fc2053fe9fb6b9782a4bf537a16f6d90ef"
       },
       {
         "pagina": "dashboard/ligas-de-pago/quitar-descuento-de-liga-de-pago",
@@ -17167,6 +17171,10 @@
         "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
       },
       {
+        "pagina": "dashboard/ligas-de-pago/pausar-o-archivar-liga-de-pago",
+        "sourceRef": "4c2697fc2053fe9fb6b9782a4bf537a16f6d90ef"
+      },
+      {
         "pagina": "dashboard/mesas/crear-cobro-por-servicio",
         "sourceRef": "27ec5058e9454e4563514d2254631a801e656c85"
       },
@@ -17365,6 +17373,12 @@
         "sourceRef": "e56ce2d10007840cec034d5cc3b89f0e1a64bcd9"
       }
     ],
+    "avoqado-web-dashboard:src/pages/Venue/Edit/Integrations.tsx": [
+      {
+        "pagina": "dashboard/ligas-de-pago/pausar-o-archivar-liga-de-pago",
+        "sourceRef": "4c2697fc2053fe9fb6b9782a4bf537a16f6d90ef"
+      }
+    ],
     "avoqado-web-dashboard:src/pages/Venue/Edit/components/CashRoundingSetting.tsx": [
       {
         "pagina": "dashboard/caja/redondeo-de-efectivo",
@@ -17524,7 +17538,7 @@
       },
       {
         "pagina": "dashboard/ligas-de-pago/pausar-o-archivar-liga-de-pago",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "4c2697fc2053fe9fb6b9782a4bf537a16f6d90ef"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-categoria",

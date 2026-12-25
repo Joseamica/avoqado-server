@@ -10,14 +10,15 @@ requiredPermissions:
   - payment-link:update
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a
-browserTested: 2026-11-12
+sourceRef: 4c2697fc2053fe9fb6b9782a4bf537a16f6d90ef
+browserTested: 2026-12-25
 keywords:
   - pausar liga
   - archivar liga
   - desactivar liga de pago
   - reanudar liga
   - borrar liga de pago
+  - canal desactivado
 ---
 
 ## Antes de empezar
@@ -34,3 +35,4 @@ Necesitas permiso para ver, crear y editar ligas de pago. Una liga pausada o arc
 
 - *Pausar* sólo sale en una liga activa y *Reanudar* sólo en una pausada.
 - Al terminar sale «Liga de pago pausada», «Liga de pago reanudada» o «Liga de pago archivada». Si sale «Error», debajo dice por qué.
+- Si la liga dice *Canal desactivado*, el canal con el que cobra está apagado y tus clientes no pueden pagarla. Para volver a cobrar, un administrador abre *Configuración* › *Integraciones* › *Pagos online* y toca el botón de encendido de ese canal: sale «Canal reactivado».
