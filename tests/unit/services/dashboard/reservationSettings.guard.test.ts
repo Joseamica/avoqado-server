@@ -250,6 +250,12 @@ describe('reservation staff-aware settings', () => {
     expect(isStaffAware(unknownMode)).toBe(true)
   })
 
+  it('el plazo del depósito: el `null` anidado (una pestaña vieja del panel) no lo borra; el plano, sí (hz:0adff0ce:D5)', () => {
+    expect(normalizeReservationSettingsUpdate({ deposits: { paymentWindowHrs: null } })).not.toHaveProperty('depositPaymentWindow')
+    expect(normalizeReservationSettingsUpdate({ deposits: { paymentWindowHrs: 720 } })).toMatchObject({ depositPaymentWindow: 720 })
+    expect(normalizeReservationSettingsUpdate({ depositPaymentWindow: null })).toMatchObject({ depositPaymentWindow: null })
+  })
+
   it('persists flat opt-ins, including false, using explicit undefined checks', async () => {
     await updateReservationSettings(VENUE, {
       capacityMode: 'per_staff',

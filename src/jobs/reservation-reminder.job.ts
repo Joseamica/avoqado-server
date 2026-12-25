@@ -21,8 +21,9 @@ type ReminderChannel = 'EMAIL' | 'SMS' | 'WHATSAPP'
  * and `settings.reminderMinBefore` (e.g. `[1440, 120]` = 24h before + 2h before).
  *
  * Idempotency is enforced by `ReservationReminderSent` — the unique constraint
- * `(reservationId, offsetMinutes, channel)` guarantees we never double-send even
- * if two workers tick concurrently or a tick retries after a partial failure.
+ * `(reservationId, offsetMinutes, channel)` keeps one row per reminder, and its
+ * `sentAt` says for which date it went out: if the booking was moved afterwards,
+ * the reminder goes out again for the new date (hz:0adff0ce:D4).
  */
 export class ReservationReminderJob {
   private job: CronJob | null = null
@@ -36,6 +37,9 @@ export class ReservationReminderJob {
   // No repite: `ReservationReminderSent` recuerda lo que ya salió.
   private readonly DUE_WINDOW_BEFORE_MIN = 12
   private readonly DUE_WINDOW_AFTER_MIN = 2
+  // Moverla unos 10 min no repite el aviso (serían dos seguidos). Desde 15 sí, si a la hora nueva todavía le falta esa anticipación: el
+  // aviso de cambio de hora es opcional («Sin notificación»), y sin repetirlo lo último que leyó la clienta sería la hora vieja.
+  private readonly SAME_DATE_MARGIN_MIN = 10
   // Una vuelta sólo lee lo que ya toca (ventana de 14 min por anticipo), así que este tope es de envíos, no de la agenda.
   private readonly MAX_PER_TICK = 500
 
@@ -161,17 +165,20 @@ export class ReservationReminderJob {
                   channel,
                 },
               },
-              select: { id: true },
+              select: { sentAt: true },
             })
-            if (existing) {
+            // Una marca de antes de que abriera esta ventana es de la fecha que tenía la cita antes de moverse.
+            const windowOpensAt = reservation.startsAt.getTime() - (offset + this.DUE_WINDOW_AFTER_MIN) * 60_000
+            if (existing && existing.sentAt.getTime() >= windowOpensAt - this.SAME_DATE_MARGIN_MIN * 60_000) {
               skipped += 1
               continue
             }
 
             const result = await this.dispatch(channel, reservation, offset)
 
-            // upsert — defends against a race where another worker created the
-            // row between our findUnique and the create.
+            // upsert — the row may already exist: from the date before the booking was moved, or from
+            // another worker that created it between our findUnique and here.
+            const outcome = { success: result.success, errorMessage: result.errorMessage ?? null }
             await prisma.reservationReminderSent.upsert({
               where: {
                 reservationId_offsetMinutes_channel: {
@@ -184,10 +191,9 @@ export class ReservationReminderJob {
                 reservationId: reservation.id,
                 offsetMinutes: offset,
                 channel,
-                success: result.success,
-                errorMessage: result.errorMessage ?? null,
+                ...outcome,
               },
-              update: {}, // race-loser: leave the winner's row untouched
+              update: { ...outcome, sentAt: new Date() },
             })
 
             if (result.success) sent += 1
