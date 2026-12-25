@@ -249,9 +249,42 @@ describe('recordatorio de la prueba sin tarjeta', () => {
   })
 })
 
+/** La tarjeta de la suscripción, ligada a su cliente; borrada, Stripe la contesta con `customer: null` (medido, D13). */
+const TARJETA = { id: 'pm_1', type: 'card', customer: 'cus_1', card: { brand: 'visa', last4: '4242' } }
+
+describe('un plan de hoy cuya única tarjeta borró la dueña', () => {
+  const pagado = () => prueba({ status: 'active', trial_end: null, default_payment_method: 'pm_1', metadata: { featureCode: 'PLAN_PRO' } })
+
+  it('🔴 no dice que «se cobra automáticamente a tu tarjeta»: dice que falta una y cuándo', async () => {
+    stripe.subscriptionsRetrieve.mockResolvedValue(pagado())
+    stripe.paymentMethodsRetrieve.mockResolvedValue({ ...TARJETA, customer: null })
+
+    await run()
+
+    expect(correoDeHoy).toHaveBeenCalledTimes(1)
+    expect((enviar.mock.calls[0][0] as { subject: string }).subject).toBe('Falta una tarjeta para renovar tu plan')
+    expect(textoEnviado()).toMatch(/Tu plan Avoqado Pro se renueva el .+ por \$926\.84 y no tienes una tarjeta guardada para cobrarlo\./)
+    expect(textoEnviado()).not.toMatch(/a tu tarjeta/)
+    expect(prismaMock.venueFeature.update).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['la tiene', () => stripe.paymentMethodsRetrieve.mockResolvedValue(TARJETA)],
+    ['Stripe no deja leerla', () => stripe.paymentMethodsRetrieve.mockRejectedValue(new Error('Request timed out'))],
+  ])('%s: el correo de hoy', async (_, stripeContesta) => {
+    stripe.subscriptionsRetrieve.mockResolvedValue(pagado())
+    stripeContesta()
+
+    await run()
+
+    expect(textoEnviado()).toMatch(/se cobra automáticamente a tu tarjeta/)
+  })
+})
+
 describe('sin sinTarjeta, el recordatorio de hoy', () => {
-  it('una prueba con tarjeta de hoy: el correo de hoy, con las mismas llamadas a Stripe', async () => {
+  it('una prueba con tarjeta de hoy: el correo de hoy, y sólo se lee además si esa tarjeta sigue guardada', async () => {
     stripe.subscriptionsRetrieve.mockResolvedValue(prueba({ default_payment_method: 'pm_1', metadata: { featureCode: 'PLAN_PRO' } }))
+    stripe.paymentMethodsRetrieve.mockResolvedValue(TARJETA)
 
     await run()
 
@@ -259,10 +292,11 @@ describe('sin sinTarjeta, el recordatorio de hoy', () => {
     expect(stripe.subscriptionsRetrieve).toHaveBeenCalledWith('sub_1')
     expect(stripe.createPreview).toHaveBeenCalledTimes(1)
     expect(stripe.createPreview).toHaveBeenCalledWith({ subscription: 'sub_1' })
-    expect(stripe.customersRetrieve).not.toHaveBeenCalled()
-    expect(stripe.paymentMethodsRetrieve).not.toHaveBeenCalled()
+    expect(stripe.customersRetrieve).toHaveBeenCalledTimes(1)
+    expect(stripe.paymentMethodsRetrieve).toHaveBeenCalledTimes(1)
     expect(correoSinTarjeta).not.toHaveBeenCalled()
     expect(correoDeHoy).toHaveBeenCalledTimes(1)
+    expect(correoDeHoy.mock.calls[0][1]).not.toHaveProperty('sinTarjeta')
     expect(correoDeHoy.mock.calls[0][1]).toMatchObject({ amountCents: 92684, isTrialEnd: true, planName: 'Pro' })
     expect(prismaMock.venueFeature.update).toHaveBeenCalledTimes(1)
 
@@ -276,16 +310,17 @@ describe('sin sinTarjeta, el recordatorio de hoy', () => {
     expect(prismaMock.venueFeature.update).not.toHaveBeenCalled()
   })
 
-  it('una prueba sin tarjeta que ya se cobró (activa): el recordatorio de renovación de hoy, sin leer la tarjeta', async () => {
+  it('una prueba sin tarjeta que ya se cobró (activa): el recordatorio de renovación de hoy, con su tarjeta guardada', async () => {
     stripe.subscriptionsRetrieve.mockResolvedValue(prueba({ status: 'active', default_payment_method: 'pm_1' }))
+    stripe.paymentMethodsRetrieve.mockResolvedValue(TARJETA)
 
     await run()
 
     expect(correoSinTarjeta).not.toHaveBeenCalled()
-    expect(stripe.customersRetrieve).not.toHaveBeenCalled()
     expect(stripe.createPreview).toHaveBeenCalledWith({ subscription: 'sub_1' })
     expect(correoDeHoy).toHaveBeenCalledTimes(1)
     expect(correoDeHoy.mock.calls[0][1]).toMatchObject({ amountCents: 92684, isTrialEnd: false })
+    expect(correoDeHoy.mock.calls[0][1]).not.toHaveProperty('sinTarjeta')
   })
 })
 
