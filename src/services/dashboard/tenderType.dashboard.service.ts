@@ -502,7 +502,7 @@ export async function resolveTenderForCharge(
   // hz:fa9494ad:D14: «Pagado en línea» sólo lo aplica el sistema al abrir la cuenta de la llegada de una reserva ya pagada.
   if (isReservationPrepaymentTenderKind(tender.systemKind)) {
     throw new BadRequestError(
-      '«Pagado en línea» no es un tipo de pago que se escoja: el sistema lo pone solo cuando la clienta ya pagó al reservar.',
+      '«Pagado en línea» no es un tipo de pago que se escoja: el sistema lo pone solo cuando el cliente ya pagó al reservar.',
       RESERVATION_PREPAYMENT_TENDER_NOT_ALLOWED,
     )
   }

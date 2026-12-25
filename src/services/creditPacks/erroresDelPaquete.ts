@@ -24,7 +24,7 @@ const TABLA = {
   PACK_REFUND_WITHOUT_SALE: [400, 'Este negocio vende paquetes en la tienda: las devoluciones se hacen desde su venta.'],
   PACK_PURCHASE_IN_FOLIO: [400, 'Esta compra se pagó en el folio {folio}: devuélvela con «Devolver paquete».'],
   PACK_ALREADY_REFUNDED: [409, 'Este paquete ya se devolvió.'],
-  PACK_CLASSES_CHANGED: [409, 'La clienta acaba de usar el paquete: revisa el importe.'],
+  PACK_CLASSES_CHANGED: [409, 'El cliente acaba de usar el paquete: revisa el importe.'],
   PACK_RULE_BROKEN: [409, 'Ya salió dinero de este paquete: resuélvelo en el caso del folio.'],
   PACK_OTHER_PACK_SHORT: [
     409,
@@ -36,7 +36,7 @@ const TABLA = {
   PACK_EXTERNAL_CARD_ONLY: [400, '«Ya se devolvió por fuera» es para cobros con tarjeta.'],
   PACK_CASE_IN_FOLIO: [409, 'Este caso se resuelve en el folio del negocio.'],
   PACK_NOT_PAID: [400, 'Este paquete todavía no se paga: si ya no lo quiere, quítalo del folio antes de cobrar.'],
-  PACK_NO_TITULAR: [409, 'Este paquete no tiene clienta: agrega la clienta al folio y vuelve a intentar.'],
+  PACK_NO_TITULAR: [409, 'Este paquete no tiene cliente: agrega uno al folio y vuelve a intentar.'],
   PACK_OVER_LINE: [400, 'A este paquete sólo le quedan ${n} por devolver.'],
 } as const satisfies Record<string, readonly [400 | 409 | 'issue', string]>
 

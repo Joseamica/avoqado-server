@@ -39,7 +39,7 @@ const campos = {
     .optional(),
   limit: z
     .enum(['NONE', 'ONCE_PER_DAY', 'ONCE_PER_PROMOTION'], {
-      errorMap: () => ({ message: 'El límite por clienta debe ser NONE, ONCE_PER_DAY u ONCE_PER_PROMOTION' }),
+      errorMap: () => ({ message: 'El límite por cliente debe ser NONE, ONCE_PER_DAY u ONCE_PER_PROMOTION' }),
     })
     .optional(),
 }

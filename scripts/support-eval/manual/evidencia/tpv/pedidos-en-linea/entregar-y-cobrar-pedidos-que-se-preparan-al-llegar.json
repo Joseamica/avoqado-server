@@ -1,7 +1,7 @@
 {
   "pagina": "tpv/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "4ca84629a4762a70bd34523ea4c1ccac3f3890fa",
+  "sourceRef": "39cf1cfa8e32acb34e252b15f9eb8e0cb615215a",
   "version": "posterior a 2.25.0 (rama feat/hzbe9ff982-d1-tarjeta-al-llegar de la TPV, f0e620994); versionMin 2.25.2 supone que la versión que sale antes, sin esto, es la 2.25.1: se confirma al publicar",
   "pasos": [
     {
@@ -19,7 +19,7 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt",
-      "linea": 317,
+      "linea": 319,
       "cita": "Encabezado(TextosPorPagar.seccionAlLlegar(n))"
     },
     {
@@ -31,7 +31,7 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt",
-      "linea": 495,
+      "linea": 497,
       "cita": "onClick = { tocar { onYaLlego(g) } },"
     },
     {
@@ -55,7 +55,7 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt",
-      "linea": 484,
+      "linea": 486,
       "cita": "if (enLinea) MarcaListo(Modifier.padding(top = 6.dp), if (g.pagado) TextosPorPagar.PAGADO else TextosPorPagar.CONFIRMANDO_PAGO_EN_LINEA)"
     },
     {
@@ -86,7 +86,7 @@
       "paso": 5,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
       "linea": 280,
-      "cita": "const val NOTA_AL_LLEGAR = \"Los pidieron antes de que abrieras caja. No van a cocina hasta que la clienta llegue y los cobres.\""
+      "cita": "const val NOTA_AL_LLEGAR = \"Los pidieron antes de que abrieras caja. No van a cocina hasta que el cliente llegue y los cobres.\""
     },
     {
       "paso": 5,
@@ -155,12 +155,12 @@
     {
       "afirmacion": "«Cancelar pedido» va en gris con «Necesita conexión»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt",
-      "linea": 508
+      "linea": 510
     },
     {
       "afirmacion": "«Cobrar $…» del cambio de total va en gris con «Necesita conexión»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt",
-      "linea": 265
+      "linea": 267
     },
     {
       "afirmacion": "«Ya llegó» nunca se guarda para después",
@@ -170,7 +170,7 @@
     {
       "afirmacion": "Abierta ya sin internet, la sección dice «Sin conexión: no se puede ver» con Reintentar",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt",
-      "linea": 307
+      "linea": 309
     },
     {
       "afirmacion": "El PIN del gerente necesita conexión: «Necesitas conexión para pedir autorización»",
@@ -192,7 +192,7 @@
     {
       "ruta": "Pedidos por pagar › Se prepara al llegar · N",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt",
-      "linea": 317
+      "linea": 319
     },
     {
       "ruta": "Venció: «Este pedido venció: cóbralo como venta nueva»",
@@ -290,14 +290,14 @@
       "linea": 292
     },
     {
-      "ruta": "Con alguno pagado, la nota termina en «…hasta que la clienta llegue.»",
+      "ruta": "Con alguno pagado, la nota termina en «…hasta que el cliente llegue.»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
       "linea": 282
     },
     {
       "ruta": "Uno ya pagado no trae el botón de cancelar",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt",
-      "linea": 500
+      "linea": 502
     },
     {
       "ruta": "«La comanda del pedido … no salió en esta terminal: avísale a cocina»",
@@ -382,7 +382,7 @@
     {
       "ruta": "*Ya llegó*, *Listo* y *Entregado* esperan medio segundo sin toques cuando la lista se mueve",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt",
-      "linea": 961
+      "linea": 969
     },
     {
       "ruta": "Nota «Pagado con paquete»",

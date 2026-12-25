@@ -39,7 +39,7 @@ export function registerImportCustomersTool(server: McpServer, scope: McpScope) 
             note: celda('Note to keep with the package'),
           }),
         )
-        .min(1, 'Manda al menos una clienta')
+        .min(1, 'Manda al menos un cliente')
         .max(100, 'A lo más 100 renglones por llamada'),
       acceptWarningsForRows: z
         .array(z.number().int().positive())

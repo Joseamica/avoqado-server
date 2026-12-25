@@ -670,7 +670,7 @@ describe('hz:be9ff982:D1 · el panel y un pagado «al llegar» que venció (inte
       const [elVencido, vigente] = [await vencido(), await pagado()]
       for (const accion of ['READY', 'DELIVERED']) {
         await seNiega(elVencido, accion, /venció sin que se registrara la llegada.*DELIVERED_NO_ARRIVAL.*online_order_card_refund/)
-        await seNiega(vigente, accion, /espera a que llegue la clienta.*«Ya llegó»/)
+        await seNiega(vigente, accion, /espera a que llegue el cliente.*«Ya llegó»/)
       }
       for (const p of [elVencido, vigente]) await seNiega(p, 'CANCEL', /no se cancela.*online_order_card_refund/)
       await seNiega(vigente, 'DELIVERED_NO_ARRIVAL', /todavía puede recogerse \(vence .*\)/)

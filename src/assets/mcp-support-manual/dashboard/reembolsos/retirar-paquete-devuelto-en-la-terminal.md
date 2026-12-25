@@ -9,7 +9,7 @@ requiredPermissions:
   - orders:read
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 0171663fb58189c1e215345361e27713fc1a869d
+sourceRef: 1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf
 browserTested: 2026-12-15
 keywords:
   - paquete sin respaldo
@@ -54,7 +54,7 @@ Para abrir la venta hace falta «Ver pedidos»; si no ves *Historial de ventas*,
 
 - «El faltante cambió: revisa los números.»: otra persona o una devolución tardía cambió el caso. Mira los números nuevos antes de tocar otra vez. Por lo mismo, si el caso cambia mientras confirmas, la ventana se cierra sola y no se hace nada.
 - «Este folio ya no tiene faltante»: al tocar desde el caso, no se retiró ni se absorbió nada, porque el folio ya recuperó el dinero u otra persona ya lo resolvió. Si había clases sin entregar por falta de dinero, se entregan en ese mismo toque. Lo mismo pasa con otro paquete retenido si al retirar éste ya alcanza el dinero.
-- «La clienta acaba de usar el paquete: revisa el importe.»: sus clases cambiaron; revisa cuántas le quedan y vuelve a intentar.
+- «El cliente acaba de usar el paquete: revisa el importe.»: sus clases cambiaron; revisa cuántas le quedan y vuelve a intentar.
 - Si Soporte de Avoqado te dice «Este caso se resuelve en el folio del negocio», es aquí: el caso no se cierra desde otro lado, lo resuelve el negocio en esta venta.
 - Si la terminal ya no deja devolver (pasó el corte), devuélvelo a saldo a favor desde *Devolver paquete* o pide la devolución a Soporte del procesador y anótala con la guía de registrar una devolución hecha por fuera.
 - Si ya anotaste la devolución con *Ya se devolvió por fuera*, no la repitas: el paquete ya quedó retirado.
