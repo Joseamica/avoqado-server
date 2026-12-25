@@ -20,6 +20,7 @@ import {
   OverrideInvalidPinError,
 } from '../../services/mobile/permission-override.mobile.service'
 import { huellaDelCuerpo, marcarSiElPinAcerto } from '../../services/mobile/dactilar/pinDeLaHuella'
+import { ipDelCliente } from '@/utils/clientIp'
 
 /**
  * @route POST /api/v1/mobile/venues/:venueId/permission-overrides
@@ -82,7 +83,7 @@ export const createOverride = async (req: Request, res: Response, next: NextFunc
           authorizedByStaffVenueId: result.authorizedBy.id,
           operationKey,
         },
-        ipAddress: req.ip,
+        ipAddress: ipDelCliente(req),
         userAgent: typeof req.get === 'function' ? req.get('user-agent') : undefined,
       })
     }
@@ -129,7 +130,7 @@ export const createOverride = async (req: Request, res: Response, next: NextFunc
           authorizerRole: error.authorizer?.role ?? null,
           requesterRole: (req as any).authContext?.role ?? null,
         },
-        ipAddress: req.ip,
+        ipAddress: ipDelCliente(req),
         userAgent: typeof req.get === 'function' ? req.get('user-agent') : undefined,
       })
 

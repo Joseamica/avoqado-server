@@ -425,7 +425,7 @@ describe('GET /plan → POST /plan/checkout con la versión del editor (B2, Task
       expect(conEditor.status).toBe(200)
       expect(lecturas.mock.calls).toEqual([['sub_hoy', { conTarjeta: true, timeoutMs: 5_000 }]])
       expect(mockSubRetrieve.mock.calls).toEqual([
-        ['sub_hoy', { expand: ['discounts.source.coupon.applies_to'] }, { timeout: 5_000, maxNetworkRetries: 0 }],
+        ['sub_hoy', { expand: ['discounts.source.coupon.applies_to', 'latest_invoice'] }, { timeout: 5_000, maxNetworkRetries: 0 }],
       ])
       expect(conEditor.body.data.cotizacion).toMatchObject({ versionNumber: 2 })
       expect(mockCustomerRetrieve).not.toHaveBeenCalled()
@@ -466,7 +466,7 @@ describe('GET /plan → POST /plan/checkout con la versión del editor (B2, Task
 
     expect(plan.status).toBe(200)
     expect(mockSubRetrieve.mock.calls).toEqual([
-      ['sub_prueba', { expand: ['discounts.source.coupon.applies_to'] }, { timeout: 5_000, maxNetworkRetries: 0 }],
+      ['sub_prueba', { expand: ['discounts.source.coupon.applies_to', 'latest_invoice'] }, { timeout: 5_000, maxNetworkRetries: 0 }],
     ])
     expect(mockCustomerRetrieve).toHaveBeenCalledTimes(1)
     expect(plan.body.data.cotizacion.estadoDeLaPrueba).toMatchObject({ estado: 'SIN_TARJETA', tier: 'PRO', tarjeta: null })
@@ -526,7 +526,7 @@ describe('GET /plan → POST /plan/checkout con la versión del editor (B2, Task
         expect(res.body.data).not.toHaveProperty('cotizacion')
         expect(lecturas.mock.calls).toEqual([['sub_hoy', { timeoutMs: 5_000 }]])
         expect(mockSubRetrieve.mock.calls).toEqual([
-          ['sub_hoy', { expand: ['discounts.source.coupon.applies_to'] }, { timeout: 5_000, maxNetworkRetries: 0 }],
+          ['sub_hoy', { expand: ['discounts.source.coupon.applies_to', 'latest_invoice'] }, { timeout: 5_000, maxNetworkRetries: 0 }],
         ])
         expect(res.body.data.origin).toMatchObject({ kind: 'CLASSIC', tier: 'PRO', subscriptionId: 'sub_hoy' })
         expect(jest.mocked(logger.warn)).toHaveBeenCalledWith(expect.stringContaining('«Tu plan»'), expect.objectContaining({ venueId }))

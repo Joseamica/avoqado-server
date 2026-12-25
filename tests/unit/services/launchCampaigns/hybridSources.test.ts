@@ -229,6 +229,17 @@ describe('dejar un plan', () => {
     await expect(leer(cuando.antes)).resolves.toMatchObject({ sourceInvoiceId: 'in_source' })
   })
 
+  // Ensayo E-2: la renovación pasa cerca de una hora en borrador; todavía no hay factura que pagar ni cobro que fallara.
+  it.each([true, false])('mientras se cobra su renovación (¿plan nuevo? %s): que lo haga después', async nuevo => {
+    esPlanNuevo(nuevo)
+    suscripcion({}, { status: 'draft' })
+    await expect(leer(cuando.antes)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'HYBRID_SOURCE_UNPAID',
+      message: 'Estamos cobrando tu plan; puede tardar cerca de una hora. Haz el cambio después.',
+    })
+  })
+
   it.each([
     [true, 'No pudimos cobrar tu plan. Págalo, o quita tu tarjeta, y después haz el cambio.'],
     [false, 'Paga primero la factura pendiente. Al hacer el cambio se te descuenta lo que no uses.'],

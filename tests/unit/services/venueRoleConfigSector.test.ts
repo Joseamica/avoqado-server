@@ -21,6 +21,7 @@ import {
   getVenueRoleConfigs,
 } from '@/services/dashboard/venueRoleConfig.dashboard.service'
 import prisma from '@/utils/prismaClient'
+import { SECTOR_ROLE_DEFAULTS } from '@/utils/roleDisplay'
 
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
@@ -89,6 +90,22 @@ describe('los nombres de rol siguen el giro del negocio', () => {
     expect(nombre(await getVenueRoleConfigs('v1'), StaffRole.WAITER)).toBe('Estilista')
   })
 
+  it('hz:2d212ea6:D6 · en ningún giro dos puestos se llaman igual: al invitar no se sabía cuál cobra', () => {
+    for (const [giro, idiomas] of Object.entries(SECTOR_ROLE_DEFAULTS)) {
+      for (const [idioma, nombres] of Object.entries(idiomas)) {
+        const lista = Object.values(nombres)
+        expect({ giro, idioma, repetidos: lista.filter((n, i) => lista.indexOf(n) !== i) }).toEqual({ giro, idioma, repetidos: [] })
+      }
+    }
+  })
+
+  it.each(['SALON', 'FITNESS_STUDIO', 'HOTEL'])('%s: quien cobra es «Recepción y caja»; quien sólo agenda, «Recepcionista»', async giro => {
+    conGiro(giro)
+    const cfgs = await getVenueRoleConfigs('v1')
+    expect(nombre(cfgs, StaffRole.CASHIER)).toBe('Recepción y caja')
+    expect(nombre(cfgs, StaffRole.HOST)).toBe('Recepcionista')
+  })
+
   it('los roles administrativos NO cambian con el giro', async () => {
     conGiro('SALON')
     const cfgs = await getVenueRoleConfigs('v1')
@@ -113,7 +130,7 @@ describe('el nombre de UN puesto (invitación, sesión) es el mismo que enseña 
     cfgMock.mockResolvedValue([])
     const nombres = await getRoleDisplayNamesForVenues(['estudio', 'cine', 'fonda'].map(venueId => ({ venueId, role: StaffRole.CASHIER })))
     expect(Object.fromEntries(nombres)).toEqual({
-      'estudio:CASHIER': 'Recepcionista',
+      'estudio:CASHIER': 'Recepción y caja',
       'cine:CASHIER': 'Taquillero',
       'fonda:CASHIER': 'Cajero',
     })

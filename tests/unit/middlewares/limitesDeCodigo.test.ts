@@ -224,14 +224,14 @@ describe('/contact y el presupuesto de envíos de código (producción: 3 por co
     expect(cuarto.body).toEqual({
       success: false,
       code: 'DEMASIADOS_ENVIOS',
-      message: 'Ya te mandamos varios códigos. Espera unos minutos y revisa tu correo.',
+      message: 'Ya te mandamos varios códigos. Usa el último que te llegó o espera una hora para pedir otro.',
     })
     expect(llegaron.contacto).toBe(3)
     // Otro correo no se ve afectado.
     expect((await enviar(app, 'otra-persona@ejemplo.mx')).status).toBe(200)
   })
 
-  it('interruptor PRENDIDO: el contador es UNO solo con /resend-verification, y onboarding sigue contestando texto plano', async () => {
+  it('interruptor PRENDIDO: el contador es UNO solo con /resend-verification, y las dos puertas contestan lo mismo', async () => {
     process.env.ALTA_LANDING_CON_CODIGO = 'true'
     const { app } = appDeProduccion()
 
@@ -242,9 +242,12 @@ describe('/contact y el presupuesto de envíos de código (producción: 3 por co
     const topado = await reenvio()
 
     expect(topado.status).toBe(429)
-    expect(topado.headers['content-type']).toMatch(/text\/html|text\/plain/)
-    expect(topado.text).toBe('Too many resend requests. Please try again later.')
-    // Y desde /contact el mismo correo ya está topado, con el JSON en español.
+    expect(topado.body).toEqual({
+      success: false,
+      code: 'DEMASIADOS_ENVIOS',
+      message: 'Ya te mandamos varios códigos. Usa el último que te llegó o espera una hora para pedir otro.',
+    })
+    // Y desde /contact el mismo correo ya está topado.
     const desdeContacto = await enviar(app, 'compartido@ejemplo.mx')
     expect(desdeContacto.status).toBe(429)
     expect(desdeContacto.body.code).toBe('DEMASIADOS_ENVIOS')

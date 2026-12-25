@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express'
 import * as settlementConfigService from '../../services/superadmin/settlementConfiguration.service'
 import { BadRequestError } from '../../errors/AppError'
 import { logAction } from '../../services/dashboard/activity-log.service'
+import { ipDelCliente } from '@/utils/clientIp'
 
 /**
  * SettlementConfiguration Controller (Superadmin)
@@ -146,7 +147,7 @@ export async function createSettlementConfiguration(req: Request, res: Response,
         settlementDays: configuration.settlementDays,
         settlementDayType: configuration.settlementDayType,
       },
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.headers?.['user-agent'],
     })
 
@@ -194,7 +195,7 @@ export async function updateSettlementConfiguration(req: Request, res: Response,
         settlementDays: configuration.settlementDays,
         settlementDayType: configuration.settlementDayType,
       },
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.headers?.['user-agent'],
     })
 
@@ -264,7 +265,7 @@ export async function bulkCreateSettlementConfigurations(req: Request, res: Resp
       entity: 'SettlementConfiguration',
       entityId: merchantAccountId,
       data: { merchantAccountId, count: configurations.length },
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.headers?.['user-agent'],
     })
 

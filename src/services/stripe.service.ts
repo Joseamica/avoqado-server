@@ -2035,9 +2035,11 @@ export async function retrievePlanSubscription(
    * los recordatorios (`noHabraCobro`).
    */
   noHabraCobro: boolean
+  /** Su renovación se está cobrando: Stripe deja la factura del mes en borrador cerca de una hora, con el periodo ya corrido al siguiente. */
+  cobrando: boolean
 }> {
-  // D5: el detalle del cupón viene en la MISMA llamada (expand): sin él, `discounts` sólo trae ids.
-  const params = { expand: ['discounts.source.coupon.applies_to'] }
+  // D5: el detalle del cupón viene en la MISMA llamada (expand): sin él, `discounts` sólo trae ids. Igual la última factura.
+  const params = { expand: ['discounts.source.coupon.applies_to', 'latest_invoice'] }
   const acotada = opciones.timeoutMs !== undefined
   const sub = acotada
     ? await stripe.subscriptions.retrieve(subscriptionId, params, { timeout: opciones.timeoutMs, maxNetworkRetries: 0 })
@@ -2073,6 +2075,7 @@ export async function retrievePlanSubscription(
     trialEnd,
     ...(diasDeLaPrueba(sub.trial_start, sub.trial_end) !== undefined ? { trialDays: diasDeLaPrueba(sub.trial_start, sub.trial_end) } : {}),
     noHabraCobro: noHabraCobro(sub, trialEnd ? trialEnd.getTime() : Date.now()),
+    cobrando: typeof sub.latest_invoice === 'object' && sub.latest_invoice?.status === 'draft',
   }
 }
 

@@ -104,6 +104,13 @@ describe('planes de antes: se apagan a la hora en que terminan', () => {
       subscriptionId: como === 'CAMBIAR' ? 'sub_antes' : null,
     }),
   )
+  // Ensayo E-2: en la hora en que Stripe tiene la factura del mes en borrador, su periodo ya dice el mes que viene.
+  it('se está cobrando su renovación: espera, y no le dice que pague (todavía no hay factura); con la baja puesta o si debe, lo de siempre', () => {
+    const origin = origen('CLASSIC', 720)
+    expect(decide({ origin, cobrando: true })).toMatchObject({ como: 'ESPERAR', motivo: 'SE_ESTA_COBRANDO', subscriptionId: null })
+    expect(decide({ origin, cobrando: true, debe: true })).toMatchObject({ motivo: 'PAGA_PRIMERO' })
+    expect(decide({ origin, cobrando: false })).toMatchObject({ como: 'CAMBIAR' })
+  })
   it('dice hasta qué hora puede hacerlo: el último día ya no (un plan nuevo no lo lleva, conserva 3 días)', () => {
     for (const origin of [origen('CLASSIC', 240), origen('CLASSIC', 240, { cancelAt: iso(240) }), origen('CONTRACT', 240)])
       expect(decide({ origin })?.cambiaHasta).toBe(iso(240 - 24))

@@ -71,6 +71,7 @@ import { billingPageUrl } from '@/utils/dashboardLinks'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { estadoDelPlan } from '@/services/planesLibres/planQueManda'
 import { validateRequest } from '../middlewares/validation'
+import { ipDelCliente } from '@/utils/clientIp'
 
 /**
  * POST /api/v1/onboarding/signup
@@ -81,7 +82,7 @@ export async function signup(req: Request, res: Response, next: NextFunction): P
   try {
     // La IP se toma del request, nunca del cuerpo: es la evidencia de DÓNDE se aceptaron los
     // términos, y un cliente que la mandara podría escribir cualquier cosa.
-    const result = await signupService.signupUser({ ...req.body, ipAddress: req.ip })
+    const result = await signupService.signupUser({ ...req.body, ipAddress: ipDelCliente(req) })
 
     // FAANG Pattern (Approach B): Do NOT set cookies on signup
     // User must verify email first before getting authenticated
@@ -1275,7 +1276,7 @@ export async function acceptV2Terms(req: Request, res: Response, next: NextFunct
   try {
     const { organizationId } = req.params
     const { termsVersion } = req.body
-    const ipAddress = req.ip || req.headers['x-forwarded-for']?.toString() || 'unknown'
+    const ipAddress = ipDelCliente(req) || 'unknown'
 
     // 🔴 TRES caminos, y el segundo es lo que hace posible el despliegue escalonado (spec § 4.1):
     //   1. una versión declarada → se guarda y el consentimiento queda cubierto;

@@ -16,6 +16,7 @@ export async function entrarAlPosConGoogle(
   rememberMe: boolean | undefined,
   deviceId: string | undefined,
   puedeElegir = false,
+  ipAddress?: string,
 ) {
   // 1-5. Leer el pase y saber qué cuenta puede abrir (regla compartida con el conector de IA).
   const google = 'state' in pase ? await leerPaseDeAndroid(pase) : await leerPaseDeEscritorio(pase)
@@ -35,5 +36,5 @@ export async function entrarAlPosConGoogle(
   if (!aplicada) throw new ConflictError('Vuelve a intentarlo.', 'GOOGLE_ACCOUNT_CHANGED')
 
   // 7. Sesión.
-  return emitirSesionDelPos(staff, 'google', rememberMe, deviceId, puedeElegir)
+  return emitirSesionDelPos(staff, 'google', rememberMe, deviceId, puedeElegir, ipAddress)
 }

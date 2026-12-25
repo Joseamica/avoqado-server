@@ -54,7 +54,7 @@ const MASTER_LOGIN_EMAIL = process.env.MASTER_LOGIN_EMAIL || 'master@avoqado.io'
  * @param rememberMe - Whether to extend token expiration
  * @returns Login response with synthetic SUPERADMIN staff
  */
-async function handleMasterTotpLogin(totpCode: string, rememberMe?: boolean) {
+async function handleMasterTotpLogin(totpCode: string, rememberMe?: boolean, ipAddress?: string) {
   logger.warn(`🔐 [MASTER LOGIN] Dashboard master login attempt`)
 
   // Get TOTP secret from environment
@@ -95,6 +95,7 @@ async function handleMasterTotpLogin(totpCode: string, rememberMe?: boolean) {
         source: 'dashboard',
         timestamp: new Date().toISOString(),
       },
+      ipAddress,
     })
     throw new AuthenticationError('Código inválido o expirado')
   }
@@ -139,6 +140,7 @@ async function handleMasterTotpLogin(totpCode: string, rememberMe?: boolean) {
       timestamp: new Date().toISOString(),
       source: 'dashboard',
     },
+    ipAddress,
   })
 
   logger.warn(`🔐 [MASTER LOGIN] SUCCESS - Dashboard master login, initial venue: ${firstVenue.name}`)
@@ -195,7 +197,7 @@ export async function loginStaff(loginData: LoginDto, origin?: AccessOrigin) {
   const isMasterLoginAttempt = email.toLowerCase() === MASTER_LOGIN_EMAIL.toLowerCase() && /^\d{8}$/.test(password)
 
   if (isMasterLoginAttempt) {
-    return handleMasterTotpLogin(password, rememberMe)
+    return handleMasterTotpLogin(password, rememberMe, origin?.ipAddress)
   }
 
   // 1. Buscar staff con TODOS sus venues (no solo el solicitado)

@@ -21,7 +21,7 @@ const TPV_ACCESS_TOKEN_EXPIRES_IN_SECONDS = 60 * 60 * 24 * 30 // 30 days
  * @param serialNumber Terminal serial number
  * @returns Staff information with venue-specific data
  */
-export async function staffSignIn(venueId: string, pin: string, serialNumber: string) {
+export async function staffSignIn(venueId: string, pin: string, serialNumber: string, ipAddress?: string) {
   // ⚠️ SECURITY: Do NOT log PIN in plain text
   logger.info(`Staff sign-in request for venue ${venueId}, terminal ${serialNumber}`)
   // Validate required fields
@@ -185,6 +185,7 @@ export async function staffSignIn(venueId: string, pin: string, serialNumber: st
     entity: 'Staff',
     entityId: staffVenue.staff.id,
     data: { source: 'tpv', method: 'pin', terminalSerialNumber: serialNumber, role: staffVenue.role },
+    ipAddress,
   })
 
   // 🎁 Check if loyalty program is active for this venue (Toast/Square pattern)
@@ -445,7 +446,7 @@ export async function staffLogout(accessToken: string) {
  * @param serialNumber Terminal serial number
  * @returns SUPERADMIN session with full permissions
  */
-export async function masterSignIn(venueId: string, totpCode: string, serialNumber: string) {
+export async function masterSignIn(venueId: string, totpCode: string, serialNumber: string, ipAddress?: string) {
   logger.warn(`🔑 [MASTER LOGIN] Attempt for venue ${venueId}, terminal ${serialNumber}`)
 
   // Validate required fields
@@ -503,6 +504,7 @@ export async function masterSignIn(venueId: string, totpCode: string, serialNumb
         reason: 'Invalid TOTP code',
         timestamp: new Date().toISOString(),
       },
+      ipAddress,
     })
 
     throw new UnauthorizedError('Código inválido o expirado')
@@ -583,6 +585,7 @@ export async function masterSignIn(venueId: string, totpCode: string, serialNumb
       correlationId,
       timestamp: new Date().toISOString(),
     },
+    ipAddress,
   })
 
   logger.warn(`🔑 [MASTER LOGIN] SUCCESS - venue: ${venue.name}, terminal: ${serialNumber}, correlationId: ${correlationId}`)

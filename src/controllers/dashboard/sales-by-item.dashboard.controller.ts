@@ -46,7 +46,7 @@ async function puedeVerCostos(req: Request, venueId: string): Promise<boolean> {
  * - reportType: 'summary' | 'hours' | 'days' | 'weeks' | 'months' | 'hourlySum' | 'dailySum' (optional, default: 'summary')
  * - groupBy: 'none' | 'category' | 'channel' | ... | 'brand' (optional, default: 'none'; 'brand' = marca del producto, hz:5fad4f26:D18)
  * - startHour: 'HH:mm' format (optional, e.g. '09:00')
- * - endHour: 'HH:mm' format (optional, e.g. '17:00'); that whole minute is included (17:00:59)
+ * - endHour: 'HH:mm' format (optional, e.g. '17:00'); that whole minute is included (17:00:59). Before startHour = crosses midnight
  * - includeReportAreas: 'true' para recibir el área de reportes de cada categoría (sólo con groupBy=category). Sólo lo manda
  *   «Ventas por categoría»; si esa lectura falla, la respuesta trae `reportAreasUnavailable: true` y las ventas de siempre.
  * - includeCost: 'true' para recibir costo, ganancia y lo estimado (hz:5fad4f26:D19). Sólo si la persona tiene `inventory:read`;
