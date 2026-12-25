@@ -2451,7 +2451,15 @@ export async function rechazoDeCobrarLaCita(
       const reservationId = await leerReservaDeHoy(tx, { reservationId: folioDelCarrito, venueId })
       const reserva = await tx.reservation.findFirst({
         where: { id: reservationId, venueId },
-        select: { depositStatus: true, depositAmount: true, refundStatus: true, partySize: true, guestName: true, productId: true },
+        select: {
+          depositStatus: true,
+          depositAmount: true,
+          depositSettledAt: true,
+          refundStatus: true,
+          partySize: true,
+          guestName: true,
+          productId: true,
+        },
       })
       if (!reserva) return null
       const cita = { reservationId, venueId }
@@ -2628,7 +2636,7 @@ export async function crearVentaDeMostradorEnTx(
     linkedReservationId = await tomarReservaDeHoy(tx, { reservationId: linkedReservationId, venueId })
     const reserva = await tx.reservation.findFirst({
       where: { id: linkedReservationId, venueId },
-      select: { depositStatus: true, depositAmount: true, refundStatus: true },
+      select: { depositStatus: true, depositAmount: true, depositSettledAt: true, refundStatus: true },
     })
     if (reserva && reservaTraeAnticipoPorAplicar(reserva))
       throw await rechazoPorElAnticipo(tx, { reservationId: linkedReservationId, venueId })

@@ -36,7 +36,12 @@ interface CreateOrderResult {
 
 /** El anticipo que entra a la cuenta: sólo uno PAGADO, con importe y sin devolución pedida, hecha o fallida; nunca más que la cuenta. */
 function anticipoAplicable(
-  reserva: { depositAmount: Prisma.Decimal | null; depositStatus: string | null; refundStatus: string | null },
+  reserva: {
+    depositAmount: Prisma.Decimal | null
+    depositStatus: string | null
+    refundStatus: string | null
+    depositSettledAt: Date | null
+  },
   total: Prisma.Decimal,
 ): Prisma.Decimal | null {
   if (!reservaTraeAnticipoPorAplicar(reserva) || !reserva.depositAmount) return null
@@ -305,6 +310,7 @@ export async function createOrderFromReservation(
       depositProcessorRef: true,
       depositPaidAt: true,
       depositRequestedAt: true,
+      depositSettledAt: true,
       refundStatus: true,
       modifiers: {
         select: { productId: true, modifierId: true, name: true, quantity: true, price: true },
@@ -318,6 +324,8 @@ export async function createOrderFromReservation(
   // pasa a la vez, una de las dos se repite y ve lo nuevo.
   // Codex r5 #8: «Completar» puede llegar antes que esta apertura; ese folio sí llegó y su cuenta nace.
   if ((reservation.status !== 'CHECKED_IN' && reservation.status !== 'COMPLETED') || reservation.changedToReservationId) return null
+  // hz:0e9fdf20:D1: ya contestaron que en la caja le cobraron lo que faltaba: abrirle cuenta se lo cobraría otra vez.
+  if (reservation.depositSettledAt) return null
   if (reservation.tableId) await lockTableOrderScope(tx, { venueId, orderIds: [], tableIds: [reservation.tableId] })
 
   const cuenta = await cuentaDeLaLlegada(tx, { venueId, reservationId, reservation })

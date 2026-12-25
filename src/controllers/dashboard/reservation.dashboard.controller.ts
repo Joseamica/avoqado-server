@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express'
 import * as reservationService from '../../services/dashboard/reservation.dashboard.service'
 import {
+  cobradoSoloLoQueFaltaba,
   devolverAnticipo,
   mandarLigaDelAnticipo,
   pedirAnticipo,
@@ -280,6 +281,9 @@ export async function deleteReservation(req: Request, res: Response, next: NextF
   }
 }
 
+/** hz:0e9fdf20:D1: quien toca contesta «¿Qué pasó en la caja?». Las apps publicadas no lo mandan y siguen igual. */
+const contestaLaPregunta = (req: Request) => req.body?.answersDepositQuestion === true
+
 /** Ya quedó guardado: si la relectura falla, un 500 haría que RECEPCIÓN lo repitiera (hz:0e9fdf20:D1). */
 const laFichaDespuesDe = <T extends { id: string; venueId: string }>(guardada: T) =>
   reservationService.getReservationById(guardada.venueId, guardada.id).catch(error => {
@@ -338,7 +342,24 @@ export async function refundDepositRequest(req: Request, res: Response, next: Ne
   try {
     const venueId = resolveVenueId(req)
     const { userId } = (req as any).authContext
-    res.json({ reservation: await laFichaDespuesDe(await devolverAnticipo({ venueId, reservationId: req.params.id, staffId: userId })) })
+    const answersDepositQuestion = contestaLaPregunta(req)
+    const guardada = await devolverAnticipo({ venueId, reservationId: req.params.id, staffId: userId, answersDepositQuestion })
+    res.json({ reservation: await laFichaDespuesDe(guardada) })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * POST /venues/:venueId/reservations/:id/deposit-request/settled (hz:0e9fdf20:D1) · «Le cobramos sólo lo que faltaba»
+ */
+export async function settleDepositRequest(req: Request, res: Response, next: NextFunction) {
+  try {
+    const venueId = resolveVenueId(req)
+    const { userId } = (req as any).authContext
+    const source = deriveCheckInSource(req.headers['x-device-platform'])
+    const guardada = await cobradoSoloLoQueFaltaba({ venueId, reservationId: req.params.id, staffId: userId, source })
+    res.json({ reservation: await laFichaDespuesDe(guardada) })
   } catch (error) {
     next(error)
   }
@@ -411,6 +432,7 @@ export async function checkInReservation(req: Request, res: Response, next: Next
       now: new Date(),
       // La llave del toque del POS: con ella la reserva reconoce que es el mismo.
       opId: req.get('Idempotency-Key')?.trim().slice(0, 128) || undefined,
+      answersDepositQuestion: contestaLaPregunta(req),
     })
     res.json(result)
   } catch (error) {
@@ -442,7 +464,7 @@ export async function markNoShow(req: Request, res: Response, next: NextFunction
     const { userId } = (req as any).authContext
     const { id } = req.params
 
-    const reservation = await reservationService.markNoShow(venueId, id, userId)
+    const reservation = await reservationService.markNoShow(venueId, id, userId, { answersDepositQuestion: contestaLaPregunta(req) })
     res.json(reservation)
   } catch (error) {
     next(error)

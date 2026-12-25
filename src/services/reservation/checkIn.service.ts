@@ -17,6 +17,7 @@
  */
 import { type AnticipoDeLaCita, cerrarLigaViva } from '@/services/reservation/anticipoDelPersonal.service'
 import { laCitaEsta } from '@/services/reservation/estadoDeCita'
+import { DEPOSIT_ALREADY_ANSWERED, revisarRespuesta, traeAnticipoSinUsar } from '@/services/reservation/preguntaDelAnticipo'
 import { Prisma, type Reservation, ReservationCheckInMethod, ReservationStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
@@ -168,6 +169,8 @@ export interface CheckInCommand {
   byStaffId?: string | null
   /** Id del toque (la `Idempotency-Key` del POS, la operación de una cola sin red): queda en el statusLog y repetirlo no marca otra. */
   opId?: string
+  /** hz:0e9fdf20:D1: esta llegada contesta «Todavía no le cobramos»; si ya contestaron otra cosa, 409. */
+  answersDepositQuestion?: boolean
 }
 
 /**
@@ -278,6 +281,7 @@ export async function checkInReservation(tx: Prisma.TransactionClient, cmd: Chec
   }
   const current = await tx.reservation.findFirst({ where: { id: cmd.reservationId, venueId: cmd.venueId } })
   if (!current) throw new NotFoundError('Reservacion no encontrada')
+  const dicho = cmd.answersDepositQuestion ? await revisarRespuesta(tx, cmd, 'NOT_CHARGED') : null
 
   // El mismo toque otra vez (respuesta perdida, cola de un kiosco): lo dice la reserva, bajo su candado. Si la llegada que marcó sigue, «ya
   // estaba»; si se deshizo, no se marca otra que nadie tocó. Al kiosco, siempre «ya estaba»: su cola no tiene a quién preguntarle. El que
@@ -300,9 +304,13 @@ export async function checkInReservation(tx: Prisma.TransactionClient, cmd: Chec
   if (current.changedToReservationId) throw await reservaCambiada(cmd.venueId, cmd.reservationId, tx)
   const decision = decideCheckIn(current.status)
   if (decision === 'NOT_CHECKINABLE') {
+    if (dicho === 'NOT_CHARGED') return finish(tx, cmd, 'ALREADY_CHECKED_IN') // ya completada, y la misma respuesta
     throw new ConflictError(`No se puede marcar la llegada: ${laCitaEsta(current.status)}.`, RESERVATION_NOT_CHECKINABLE)
   }
-  if (decision === 'ALREADY') return finish(tx, cmd, 'ALREADY_CHECKED_IN')
+  if (decision === 'ALREADY') {
+    if (cmd.source !== 'KIOSK' && cmd.source !== 'PASS') await avisarCuentaSinAnticipo(tx, cmd)
+    return finish(tx, cmd, 'ALREADY_CHECKED_IN')
+  }
 
   if (cmd.source === 'KIOSK') {
     const settings = await getReservationSettings(cmd.venueId, tx)
@@ -383,6 +391,44 @@ export async function checkInReservation(tx: Prisma.TransactionClient, cmd: Chec
   return finish(tx, cmd, 'CHECKED_IN')
 }
 
+/** hz:0e9fdf20:D1 · Ya llegó y su cuenta viva nació sin descontar el anticipo: repetir «Llegó» no lo arregla, y decir «listo» lo escondería. */
+async function avisarCuentaSinAnticipo(tx: Prisma.TransactionClient, { venueId, reservationId }: CheckInCommand): Promise<void> {
+  if (!(await traeAnticipoSinUsar(tx, { venueId, reservationId }))) return
+  const id = await cuentaVivaDeLaLlegada(tx, { venueId, reservationId })
+  const cuenta = id && (await tx.order.findFirst({ where: { id, venueId }, select: { id: true, orderNumber: true } }))
+  if (!cuenta) return
+  throw new ConflictError(
+    `Su cuenta ${cuenta.orderNumber} se abrió sin descontar el anticipo. Si todavía no le cobras, toca «Deshacer llegada» y vuelve a marcarla`,
+    'DEPOSIT_NOT_IN_ORDER',
+    { orderId: cuenta.id, orderNumber: cuenta.orderNumber },
+  )
+}
+
+/**
+ * hz:0e9fdf20:D1 · La llegada de quien contesta la pregunta, sin cuenta. Desde «No asistió» (su pago entró después) es la corrección de
+ * «Sí llegó»: `correctionId` pide sus avisos después del commit.
+ */
+export async function registrarLlegada(
+  tx: Prisma.TransactionClient,
+  cmd: CheckInCommand,
+): Promise<{ llegada: CheckInResult; correctionId?: string }> {
+  const { venueId, reservationId } = cmd
+  const vista = await tx.reservation.findFirst({ where: { id: reservationId, venueId }, select: { status: true } })
+  if (vista?.status !== 'NO_SHOW') return { llegada: await checkInReservation(tx, cmd) }
+  await bloquearClaseYReserva(tx, venueId, reservationId, { escribirClase: true })
+  if (!(await traeAnticipoSinUsar(tx, { venueId, reservationId }))) return { llegada: await checkInReservation(tx, cmd) }
+  const { undoNoShow } = await import('./undoNoShow.service')
+  const { outcome, correction } = await undoNoShow(tx, cmd)
+  return outcome === 'UNDONE'
+    ? { llegada: await finish(tx, cmd, 'CHECKED_IN'), correctionId: correction.id }
+    : { llegada: await finish(tx, cmd, 'ALREADY_CHECKED_IN') }
+}
+
+/** Los avisos de «Sí llegó»: después del commit y sin esperarlos. */
+export const avisarLaCorreccion = async (correctionId?: string) => {
+  if (correctionId) void (await import('./noShowNotices.service')).afterNoShowCorrection(correctionId)
+}
+
 async function finish(tx: Prisma.TransactionClient, cmd: CheckInCommand, outcome: CheckInResult['outcome']): Promise<CheckInResult> {
   const reservation = await tx.reservation.findUniqueOrThrow({ where: { id: cmd.reservationId }, include: RESERVATION_INCLUDE })
   // Con la MISMA tx (auditoría 5): `attachServices` usaba el cliente global — otra conexión
@@ -420,6 +466,11 @@ export interface CheckInAndOpenOrderResponse {
  * se traga (como hoy) pero deja rastro: logger.error + ActivityLog ORDER_FROM_RESERVATION_FAILED.
  */
 export async function checkInReservationAndOpenOrder(cmd: CheckInCommand): Promise<CheckInAndOpenOrderResponse> {
+  if (cmd.answersDepositQuestion) {
+    const { llegada, correctionId } = await prisma.$transaction(tx => registrarLlegada(tx, cmd))
+    await avisarLaCorreccion(correctionId)
+    return abrirOrdenTrasLlegada(cmd, llegada)
+  }
   const result =
     cmd.source === 'KIOSK'
       ? await enTxDelKiosco(tx => checkInReservation(tx, cmd))
@@ -441,6 +492,7 @@ export async function abrirOrdenTrasLlegada(
   try {
     return await abrirOrden(cmd, result)
   } catch (err: any) {
+    if (err?.code === DEPOSIT_ALREADY_ANSWERED) throw err
     logger.error(`[CHECK_IN] after check-in of reservation ${cmd.reservationId}: ${err?.message}`, { source: cmd.source })
     return {
       ...result.reservation,
@@ -485,6 +537,7 @@ async function llegadaSinIntentoDeCuenta(reservationId: string, venueId: string)
       depositRequestedAt: true,
       depositStatus: true,
       depositAmount: true,
+      depositSettledAt: true,
       refundStatus: true,
     },
   })
@@ -538,13 +591,17 @@ async function abrirOrden(cmd: CheckInCommand, result: CheckInResult<AnticipoDeL
     })
     if (conAnticipo) await ensureReservationPrepaymentTender(prisma, cmd.venueId)
     const created = await withSerializableRetry(
-      tx =>
-        abrirCuentaDeLaLlegadaEnTx(tx, {
+      async tx => {
+        const cuenta = await abrirCuentaDeLaLlegadaEnTx(tx, {
           reservationId: cmd.reservationId,
           venueId: cmd.venueId,
           createdByStaffId: cmd.actor.type === 'HUMAN' ? cmd.actor.staffId : null,
           noReabrirAnulada: result.outcome === 'ALREADY_CHECKED_IN',
-        }),
+        })
+        // hz:0e9fdf20:D1: otra respuesta entró después de guardar la llegada: gana ella y esta cuenta no nace.
+        if (cmd.answersDepositQuestion) await revisarRespuesta(tx, cmd, 'NOT_CHARGED')
+        return cuenta
+      },
       // El cierre de la cuenta (`settleStandalonePaymentInTx`) exige una transacción que también repite un interbloqueo.
       {
         timeoutMs: ORDER_LOCK_WAIT_BUDGET.timeout,
@@ -556,6 +613,7 @@ async function abrirOrden(cmd: CheckInCommand, result: CheckInResult<AnticipoDeL
     orderId = created?.orderId ?? null
     orderCreated = created?.created ?? false
   } catch (err: any) {
+    if (err?.code === DEPOSIT_ALREADY_ANSWERED) throw err
     // P2002 sobre el índice parcial de reservationId = perdimos la carrera contra otro
     // check-in que ya abrió la orden: releer la viva y devolverla (no es un error).
     if (err?.code === 'P2002' && String(err?.meta?.target ?? '').includes('reservationId')) {
@@ -774,6 +832,8 @@ export async function undoCheckIn(
       checkedInAt: null,
       checkInMethod: null,
       checkedInByStaffId: null,
+      // hz:0e9fdf20:D1: «Le cobramos sólo lo que faltaba» se deshace con su llegada: la pregunta vuelve.
+      depositSettledAt: null,
       // Tarjeta de sellos (hz:ca384958:D4): sin llegada no hay sello que dar; el barrido ya no la toma.
       stampEligibleAt: null,
       statusLog: statusLog as unknown as Prisma.InputJsonValue,

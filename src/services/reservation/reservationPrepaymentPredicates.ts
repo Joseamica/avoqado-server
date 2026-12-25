@@ -29,15 +29,19 @@ export const mensajeDelPagoEnLinea = (processorData: unknown): string =>
     : MENSAJE_PAGO_EN_LINEA_SE_DEVUELVE_POR_LA_RESERVA
 
 /**
- * ¿La reserva trae un anticipo en línea que su cuenta debe traer aplicado? PAGADO, con importe y sin devolución pedida, hecha o
- * fallida. Una sola regla para quien abre la cuenta (la llegada) y para quien no debe abrirla por otro lado (la venta del POS).
+ * ¿La reserva trae un anticipo en línea que su cuenta debe traer aplicado? PAGADO, con importe, sin devolución pedida, hecha o
+ * fallida, y nadie contestó que en la caja ya se lo descontaron (hz:0e9fdf20:D1). Una sola regla para quien abre la cuenta (la llegada)
+ * y para quien no debe abrirla por otro lado (la venta del POS).
  */
 export function reservaTraeAnticipoPorAplicar(reserva: {
   depositStatus: string | null
   depositAmount: { toString(): string } | number | null
   refundStatus: string | null
+  depositSettledAt: Date | null
 }): boolean {
-  return reserva.depositStatus === 'PAID' && reserva.refundStatus === null && Number(reserva.depositAmount ?? 0) > 0
+  return (
+    reserva.depositStatus === 'PAID' && reserva.refundStatus === null && !reserva.depositSettledAt && Number(reserva.depositAmount ?? 0) > 0
+  )
 }
 
 /** Prefijo de la llave del reverso que «Deshacer llegada» escribe sobre el anticipo de la cuenta (+ id de la cuenta). La lee el

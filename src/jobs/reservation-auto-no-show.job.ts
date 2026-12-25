@@ -6,6 +6,7 @@ import { retry, shouldRetryDbConnectionError } from '../utils/retry'
 import { scheduleJob } from '../observability/jobContext'
 import { conNegocio } from '../services/demo/candadoDemo'
 import { flushPendingCorrectionNotices, sendClassNoShowSummaries } from '../services/reservation/noShowNotices.service'
+import { DEPOSIT_NEEDS_ANSWER, whereTraeAnticipoSinUsar } from '../services/reservation/preguntaDelAnticipo'
 
 /**
  * Los avisos del tick anterior siguen saliendo (`cron` no espera a que un tick termine, y los correos van con pausa).
@@ -73,6 +74,8 @@ export class ReservationAutoNoShowJob {
               // Conector de pases: el socio ya marcó su llegada en el agregador y el estudio todavía puede confirmarla
               // (o vence sola). La transición lo vuelve a comprobar bajo candado (carrera con la ingesta).
               aggregatorVisits: { none: { status: 'PENDING', deadlineAt: { gt: now } } },
+              // hz:0e9fdf20:D1: con su anticipo pagado y sin usar no decide el sistema: se pregunta qué pasó en la caja.
+              NOT: whereTraeAnticipoSinUsar(),
               venue: {
                 reservationSettings: {
                   noShowGraceMin: { gt: 0 },
@@ -152,6 +155,10 @@ export class ReservationAutoNoShowJob {
             // hz:ea4f509b:D2: una CITA reagendada después de esta lista (la misma reserva, otra hora); el siguiente tick la evalúa con la
             // hora nueva. Una clase nunca cambia de hora: cambiarla de clase cancela la vieja y la marca ya no aplica.
             logger.info(`🚫 [AUTO NO-SHOW] ${reservation.confirmationCode}: cambió de horario, se revisa en el siguiente tick`)
+            continue
+          }
+          if ((err as { code?: string })?.code === DEPOSIT_NEEDS_ANSWER) {
+            logger.info(`🚫 [AUTO NO-SHOW] ${reservation.confirmationCode}: acaba de pagar su anticipo, no se marca sola`)
             continue
           }
           // One bad reservation must not kill the tick.

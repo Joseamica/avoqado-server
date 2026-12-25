@@ -468,6 +468,19 @@ describe('D1 · la llegada con el anticipo que pidió el personal (integration, 
       expect(await cuentas(c.id)).toEqual([])
     })
 
+    it('ya contestaron «Le cobramos sólo lo que faltaba»: la puerta no abre ninguna cuenta', async () => {
+      const c = await cita({ ...pedido(), ...cobrado() })
+      const tocar = await puerta.tocar(c)
+      await panel(c, 'deposit-request/settled')
+
+      for (const vez of [1, 2]) {
+        const r = await tocar().catch(() => null) // «Sí llegó» contesta que no aplica
+        expect([vez, r?.orderId ?? null, r?.orderError]).toEqual([vez, null, undefined])
+        expect(await cuentas(c.id)).toEqual([])
+      }
+      expect(await leer(c.id)).toMatchObject({ status: 'CHECKED_IN', depositStatus: 'PAID', depositSettledAt: expect.any(Date) })
+    })
+
     it('sin pagarlo: su liga ya no se puede pagar, y llega igual que antes', async () => {
       const { c, tocar } = await llegaPor(puerta, { ...pedido(), ...conLiga('PENDING') })
 

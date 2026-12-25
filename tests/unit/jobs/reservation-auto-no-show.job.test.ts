@@ -14,6 +14,7 @@ jest.mock('@/services/reservation/noShowNotices.service', () => ({
   sendClassNoShowSummaries: (...a: unknown[]) => mockSummaries(...a),
 }))
 
+import logger from '@/config/logger'
 import { reservationAutoNoShowJob } from '@/jobs/reservation-auto-no-show.job'
 
 const candidata = (id: string) => ({
@@ -38,16 +39,33 @@ describe('reservation-auto-no-show — llegadas de pase por confirmar', () => {
     expect(where.aggregatorVisits).toEqual({ none: { status: 'PENDING', deadlineAt: { gt: expect.any(Date) } } })
   })
 
-  it('si la visita entró en medio (la transición la rechaza), la salta y sigue con las demás', async () => {
+  it('ni una con el anticipo que pidió el personal pagado y sin usar: ocuparía su lugar en cada vuelta (hz:0e9fdf20:D1)', async () => {
+    prismaMock.reservation.findMany.mockClear().mockResolvedValueOnce([])
+
+    await reservationAutoNoShowJob.runNow()
+
+    const where = (prismaMock.reservation.findMany.mock.calls[0][0] as any).where
+    expect(where.NOT).toMatchObject({
+      depositRequestedAt: { not: null },
+      depositStatus: 'PAID',
+      depositSettledAt: null,
+      refundStatus: null,
+    })
+  })
+
+  it.each([
+    ['la visita entró en medio', 'PASS_ARRIVAL_PENDING'],
+    ['su anticipo se pagó en medio (hz:0e9fdf20:D1)', 'DEPOSIT_NEEDS_ANSWER'],
+  ])('si %s (la transición la rechaza), la salta sin gritar error y sigue con las demás', async (_que, code) => {
+    const error = jest.spyOn(logger, 'error').mockClear()
     prismaMock.reservation.findMany.mockResolvedValueOnce([candidata('r1'), candidata('r2')] as any)
-    mockMarkNoShow
-      .mockRejectedValueOnce(Object.assign(new Error('llegada por confirmar'), { code: 'PASS_ARRIVAL_PENDING' }))
-      .mockResolvedValueOnce({ id: 'r2' })
+    mockMarkNoShow.mockRejectedValueOnce(Object.assign(new Error('todavía no'), { code })).mockResolvedValueOnce({ id: 'r2' })
 
     await reservationAutoNoShowJob.runNow()
 
     expect(mockMarkNoShow).toHaveBeenCalledTimes(2)
     expect(mockMarkNoShow).toHaveBeenLastCalledWith('v1', 'r2', 'SYSTEM', { startsAtVisto: expect.any(Date) })
+    expect(error).not.toHaveBeenCalled()
   })
 })
 

@@ -455,7 +455,8 @@ const prismaMock: any = {
   venueScaleSettings: createMockModel(),
   scaleProfile: createMockModel(),
   // Reservation / Booking models
-  reservation: createMockModel(),
+  // `fields` sin enumerar: hay suites que recorren el modelo y reinician cada función.
+  reservation: Object.defineProperty(createMockModel(), 'fields', { value: {} }),
   reservationNoShowCorrection: createMockModel(),
   kioskCheckInChallenge: createMockModel(),
   kioskCheckInAttempt: createMockModel(),

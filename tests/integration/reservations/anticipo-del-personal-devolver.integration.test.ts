@@ -117,7 +117,7 @@ describe('D1 · devolver el anticipo que pidió el personal (integration, real D
         depositAmount: pesos(300),
         depositStatus: 'PAID',
         depositRequestedAt: new Date(),
-        depositPaidAt: new Date(),
+        depositPaidAt: new Date(Date.now() - 60_000), // antes de cualquier «No asistió» de estas pruebas
         depositProcessorRef: `pi_d1d_${RUN}_${alAzar()}`,
         ecommerceMerchantId: merchantId,
         ...extra,

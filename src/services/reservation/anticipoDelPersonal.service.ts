@@ -8,6 +8,7 @@ import logger from '@/config/logger'
 import type AppError from '@/errors/AppError'
 import { BadRequestError, ConflictError, NotFoundError, ServiceUnavailableError } from '@/errors/AppError'
 import { conPlazo } from '@/utils/conPlazo'
+import { venueStartOfDay } from '@/utils/datetime'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { logAction } from '@/services/dashboard/activity-log.service'
@@ -27,10 +28,12 @@ import { sendPaymentLinkShareWhatsApp } from '@/services/whatsapp.service'
 import { sanitizeTemplateVar } from '@/utils/whatsappSanitize'
 import { ligaDeLaReserva } from './avisosDeClase'
 import { CONTACTO_DE_LA_FICHA, contactoDeLaReserva } from './contactoDeLaReserva'
-import { rechazoPorLaCuentaDeLaCita } from './createOrderFromReservation'
+import type { CheckInCommand } from './checkIn.service'
+import { cuentaVivaDeLaLlegada, rechazoPorLaCuentaDeLaCita } from './createOrderFromReservation'
 import { totalDeLaLlegada } from './cuentaDeLaLlegada'
 import { laCitaEsta } from './estadoDeCita'
 import { creditosDeLaReserva } from './loYaPagadoDeLaReserva'
+import { loPidioElPersonal, revisarRespuesta, traeAnticipoSinUsar, yaContestaron } from './preguntaDelAnticipo'
 
 export const enPesos = (d: Prisma.Decimal) =>
   `$${d.toNumber().toLocaleString('es-MX', { minimumFractionDigits: d.isInteger() ? 0 : 2, maximumFractionDigits: 2 })}`
@@ -172,7 +175,28 @@ export async function depositPayable(
   return { ok: true, motivo: null }
 }
 
-export async function anticipoEnLaFicha(cita: CitaConAnticipo & Pick<Reservation, 'cancelSecret'>) {
+/** hz:0e9fdf20:D1 · «¿Qué pasó en la caja?»: sale desde el día de la cita, en la hora del negocio, mientras nadie conteste. */
+async function preguntaDeLaCaja({
+  id,
+  venueId,
+  startsAt,
+  depositAmount,
+}: Pick<Reservation, 'id' | 'venueId' | 'startsAt' | 'depositAmount'>) {
+  const llave = { venueId, reservationId: id }
+  if (!(await traeAnticipoSinUsar(prisma, llave))) return null
+  const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
+  const since = venueStartOfDay(venue?.timezone, startsAt)
+  if (since > new Date()) return null
+  const cuenta = await cuentaVivaDeLaLlegada(prisma, llave)
+  return {
+    amount: depositAmount,
+    since,
+    orderWithoutDeposit:
+      cuenta && (await prisma.order.findFirst({ where: { id: cuenta, venueId }, select: { id: true, orderNumber: true } })),
+  }
+}
+
+export async function anticipoEnLaFicha(cita: CitaConAnticipo & Pick<Reservation, 'cancelSecret' | 'startsAt'>) {
   const { venueId } = cita
   const { rechazo, total } = await revisarCita(prisma, {
     venueId,
@@ -189,6 +213,7 @@ export async function anticipoEnLaFicha(cita: CitaConAnticipo & Pick<Reservation
       motivo: rechazo?.message ?? null,
       max: total && Prisma.Decimal.min(total, topesDelCobro().max),
     },
+    depositQuestion: loPidioElPersonal(cita) ? await preguntaDeLaCaja(cita) : null,
   }
 }
 
@@ -260,6 +285,7 @@ export const ANTICIPO_DE_LA_CITA = {
   depositRequestedAt: true,
   depositStatus: true,
   depositAmount: true,
+  depositSettledAt: true,
   refundStatus: true,
   checkoutSessionId: true,
   ecommerceMerchantId: true,
@@ -509,20 +535,27 @@ export async function quitarAnticipo(a: { venueId: string; reservationId: string
 const noSeDevuelve = (porque: string, code = 'DEPOSIT_NOT_REFUNDABLE') => new ConflictError(porque, code)
 
 /** hz:0e9fdf20:D1 · «Devolver anticipo» sin cancelar la cita: la única salida de ese dinero es `devolucionDelDeposito`, una vez por cita. */
-export async function devolverAnticipo(a: { venueId: string; reservationId: string; staffId: string }) {
+export async function devolverAnticipo(a: {
+  venueId: string
+  reservationId: string
+  staffId: string
+  /** Contesta «Le cobramos todo»: si ya contestaron otra cosa, 409; si fue esto mismo, no se devuelve otra vez. */
+  answersDepositQuestion?: boolean
+}) {
   const { venueId, reservationId: id, staffId } = a
   const { anularCuentaDelAnticipoEnTx, MOTIVO_ANTICIPO_DEVUELTO } = await import('./checkIn.service')
-  const { cita, cuenta } = await withDeadlockRetry(
+  const { cita, cuenta, repetida } = await withDeadlockRetry(
     async tx => {
       await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${id} AND "venueId" = ${venueId} FOR UPDATE`
       const vista = await tx.reservation.findFirst({ where: { id, venueId } })
       if (!vista) throw new NotFoundError('Reservacion no encontrada')
       if (vista.changedToReservationId) throw await reservaCambiada(venueId, id, tx)
+      if (a.answersDepositQuestion && (await revisarRespuesta(tx, a, 'CHARGED_ALL')) === 'CHARGED_ALL')
+        return { cita: vista, cuenta: null, repetida: true }
       const { status, depositStatus, depositRequestedAt, depositProcessorRef, depositSettledAt, refundStatus } = vista
       if (depositRequestedAt && refundStatus)
         throw noSeDevuelve('Ya se pidió devolver este anticipo. Su estado está en la ficha de la cita.', 'DEPOSIT_ALREADY_REFUNDED')
-      if (depositRequestedAt && depositSettledAt)
-        throw noSeDevuelve('Ya contestaron que en la caja le cobraron sólo lo que faltaba.', 'DEPOSIT_ALREADY_ANSWERED')
+      if (depositRequestedAt && depositSettledAt) throw yaContestaron('CHARGED_REMAINDER')
       if (depositRequestedAt && status === 'CANCELLED') throw noSeDevuelve(`No se puede devolver el anticipo: ${laCitaEsta(status)}.`)
       if (depositRequestedAt && depositStatus === 'FORFEITED')
         throw noSeDevuelve('El negocio se queda con el anticipo cuando no asisten. Si sí vino, toca «Sí llegó»', 'DEPOSIT_FORFEITED')
@@ -531,10 +564,11 @@ export async function devolverAnticipo(a: { venueId: string; reservationId: stri
 
       // La cuenta que lo descontaba se anula en la misma escritura que pide la devolución: nunca una sin la otra.
       const cuenta = await anularCuentaDelAnticipoEnTx(tx, { venueId, reservationId: id, actor: { type: 'HUMAN', staffId } })
-      return { cuenta, cita: await tx.reservation.update({ where: { id, venueId }, data: devolucionPedida() }) }
+      return { cuenta, cita: await tx.reservation.update({ where: { id, venueId }, data: devolucionPedida() }), repetida: false }
     },
     { etiqueta: 'devolverAnticipo', ...ORDER_LOCK_WAIT_BUDGET },
   )
+  if (repetida) return cita
   void logAction({
     staffId,
     venueId,
@@ -560,5 +594,49 @@ export async function devolverAnticipo(a: { venueId: string; reservationId: stri
     } catch (error) {
       logger.error('[ANTICIPO] Falló el aviso de la cuenta que se anuló', { reservationId: id, orderId: cuenta.orderId, error })
     }
+  return cita
+}
+
+/**
+ * hz:0e9fdf20:D1 · «Le cobramos sólo lo que faltaba»: en la caja ya le descontaron el anticipo. Marca la llegada, si faltaba, y nunca abre
+ * ni toca una cuenta: abrirla se lo cobraría otra vez.
+ */
+export async function cobradoSoloLoQueFaltaba(a: {
+  venueId: string
+  reservationId: string
+  staffId: string
+  source: CheckInCommand['source']
+}) {
+  const { venueId, reservationId: id, staffId, source } = a
+  const { avisarLaCorreccion, bloquearClaseYReserva, registrarLlegada } = await import('./checkIn.service')
+  const { cita, repetida, correctionId } = await withDeadlockRetry(
+    async tx => {
+      await bloquearClaseYReserva(tx, venueId, id)
+      const leer = () => tx.reservation.findFirstOrThrow({ where: { id, venueId } })
+      const vista = await leer()
+      if (vista.changedToReservationId) throw await reservaCambiada(venueId, id, tx)
+      const dicho = await revisarRespuesta(tx, a, 'CHARGED_REMAINDER')
+      if (dicho === 'CHARGED_REMAINDER') return { cita: vista, repetida: true }
+      if (dicho !== 'ABIERTA')
+        throw new ConflictError('Esta cita no tiene un anticipo pagado, pedido por el negocio, por contestar.', 'DEPOSIT_QUESTION_NOT_OPEN')
+      const now = new Date()
+      const yaLlego = vista.status === 'CHECKED_IN' || vista.status === 'COMPLETED'
+      const cmd = { venueId, reservationId: id, actor: { type: 'HUMAN' as const, staffId }, source, now }
+      const correctionId = yaLlego ? undefined : (await registrarLlegada(tx, cmd)).correctionId
+      await tx.reservation.update({ where: { id, venueId }, data: { depositSettledAt: now } })
+      return { cita: await leer(), repetida: false, correctionId }
+    },
+    { etiqueta: 'cobradoSoloLoQueFaltaba', ...ORDER_LOCK_WAIT_BUDGET },
+  )
+  if (repetida) return cita
+  await avisarLaCorreccion(correctionId)
+  void logAction({
+    staffId,
+    venueId,
+    action: 'RESERVATION_DEPOSIT_SETTLED',
+    entity: 'Reservation',
+    entityId: id,
+    data: { confirmationCode: cita.confirmationCode, amount: cita.depositAmount?.toFixed(2) },
+  })
   return cita
 }

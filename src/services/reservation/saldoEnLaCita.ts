@@ -45,6 +45,7 @@ export function enLaCitaAceptado(
   } catch {
     return null
   }
-  if (anticipo?.depositRequestedAt && reservaTraeAnticipoPorAplicar(anticipo)) monto = monto.minus(anticipo.depositAmount!)
+  if (anticipo?.depositRequestedAt && reservaTraeAnticipoPorAplicar({ ...anticipo, depositSettledAt: null }))
+    monto = monto.minus(anticipo.depositAmount!)
   return monto.isFinite() && monto.gt(0) ? monto.toDecimalPlaces(2).toNumber() : null
 }

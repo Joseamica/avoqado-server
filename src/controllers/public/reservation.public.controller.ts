@@ -51,6 +51,7 @@ import {
   type CitaPorPagarDeLaLiga,
 } from '@/services/reservation/citaPorPagar.service'
 import { depositPayable, ligaParaPagarElAnticipo } from '@/services/reservation/anticipoDelPersonal.service'
+import { CITA_EMPEZADA_CON_ANTICIPO, empezoConAnticipo, rechazarCambioSiEmpezo } from '@/services/reservation/preguntaDelAnticipo'
 import { avisarCitaConfirmada } from '@/services/reservation/avisoDeCitaConfirmada'
 import { ligaDeLaReserva } from '@/services/reservation/avisosDeClase'
 import { lockClassSession, sumOccupiedSeats } from '@/services/reservation/classBooking.service'
@@ -2094,9 +2095,16 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
         select: { assignedStaff: { select: { firstName: true, lastName: true } } },
       })
     : null
-  // hz:0e9fdf20:D1: por qué el anticipo que pidió el personal no deja cambiarse de clase (los mismos dos rechazos del cambio).
-  const noCambiaPorAnticipo =
-    !classSessionId || !reservation.depositRequestedAt
+  // hz:0e9fdf20:D1: por qué el anticipo que pidió el personal no la deja cambiar (los mismos rechazos del cambio).
+  const empezo = await empezoConAnticipo(
+    prisma,
+    { venueId: reservation.venueId, reservationId: reservation.id },
+    reservation.startsAt,
+    momento,
+  )
+  const noCambiaPorAnticipo = empezo
+    ? 'ALREADY_STARTED'
+    : !classSessionId || !reservation.depositRequestedAt
       ? null
       : reservation.refundStatus
         ? 'DEPOSIT_REFUNDED'
@@ -2151,6 +2159,7 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
         allowCustomerCancel: politica.allowCustomerCancel,
         minHoursBeforeStart: politica.minHoursBeforeStart,
         ahora: momento,
+        empezoConAnticipo: empezo,
       })
       return {
         allowed: decision.allowed,
@@ -2247,7 +2256,7 @@ function isWithinWindow(startsAt: Date, minHoursBefore: number | null, ahora: Da
  * allowed. Frontends switch on this to show the right message (and the venue
  * contact when they must call instead).
  */
-export type CancelBlockedReason = 'NOT_ALLOWED' | 'TOO_LATE' | 'NOT_CANCELLABLE_STATUS' | null
+export type CancelBlockedReason = 'NOT_ALLOWED' | 'TOO_LATE' | 'NOT_CANCELLABLE_STATUS' | 'ALREADY_STARTED' | null
 
 /**
  * SINGLE SOURCE OF TRUTH for "can the customer cancel this reservation right now?".
@@ -2268,12 +2277,15 @@ export function computeCancelDecision(args: {
   minHoursBeforeStart: number | null
   /** El momento en que se decide (la llegada de la petición); por defecto, ahora. */
   ahora?: Date
+  /** hz:0e9fdf20:D1: ya empezó y trae el anticipo que pidió el personal, sin usar (`empezoConAnticipo`). */
+  empezoConAnticipo?: boolean
 }): { allowed: boolean; reason: CancelBlockedReason } {
   if (!args.allowCustomerCancel) return { allowed: false, reason: 'NOT_ALLOWED' }
   // Only future, still-active reservations can be cancelled by the customer.
   if (args.status !== 'CONFIRMED' && args.status !== 'PENDING') {
     return { allowed: false, reason: 'NOT_CANCELLABLE_STATUS' }
   }
+  if (args.empezoConAnticipo) return { allowed: false, reason: 'ALREADY_STARTED' }
   if (!isWithinWindow(args.startsAt, args.minHoursBeforeStart, args.ahora)) {
     return { allowed: false, reason: 'TOO_LATE' }
   }
@@ -2295,11 +2307,11 @@ export function computeCancelDecision(args: {
  */
 async function siLaReglaRechaza(
   reservation: { id: string; venueId: string; status: string },
-  regla: () => void,
+  regla: () => void | Promise<void>,
   llaveDelCambio?: string,
 ): Promise<void> {
   try {
-    regla()
+    await regla()
   } catch (rechazo) {
     const ahora = await (async () =>
       prisma.reservation.findFirst({
@@ -2323,8 +2335,8 @@ async function reservaParaCambiarHorario(venueSlug: string, cancelSecret: string
   throw new BadRequestError('Esta reservación ya no se puede cambiar.')
 }
 
-function assertCanReschedule(
-  reservation: { status: string; startsAt: Date; classTimeChangedAt?: Date | null },
+async function assertCanReschedule(
+  reservation: { id: string; venueId: string; status: string; startsAt: Date; classTimeChangedAt?: Date | null },
   settings: Awaited<ReturnType<typeof getReservationSettings>>,
 ) {
   if (!settings.cancellation.allowCustomerReschedule) {
@@ -2333,6 +2345,7 @@ function assertCanReschedule(
   if (reservation.status !== 'CONFIRMED' && reservation.status !== 'PENDING') {
     throw new BadRequestError('Esta reservación ya no se puede cambiar.')
   }
+  await rechazarCambioSiEmpezo(prisma, { venueId: reservation.venueId, reservationId: reservation.id }, reservation.startsAt)
   // hz:6ecaa6e1:D2: si el estudio movió la clase, el plazo se estira hasta que empiece.
   const { minHoursBeforeStart } = politicaDeCancelacionDeLaReserva(settings.cancellation, reservation)
   if (minHoursBeforeStart != null) {
@@ -2359,7 +2372,7 @@ export async function getRescheduleAvailability(req: Request, res: Response, nex
 
     const reservation = await reservaParaCambiarHorario(venueSlug, cancelSecret)
     const settings = await getReservationSettings(reservation.venueId)
-    assertCanReschedule(reservation, settings)
+    await assertCanReschedule(reservation, settings)
     if ((reservation as any).classSessionId) {
       throw new BadRequestError('Para clases, usa la disponibilidad de sesiones.')
     }
@@ -2397,7 +2410,7 @@ export async function createRescheduleHold(req: Request, res: Response, next: Ne
     const { venueSlug, cancelSecret } = req.params
     const reservation = await reservaParaCambiarHorario(venueSlug, cancelSecret)
     const settings = await getReservationSettings(reservation.venueId)
-    assertCanReschedule(reservation, settings)
+    await assertCanReschedule(reservation, settings)
     if ((reservation as any).classSessionId) {
       throw new BadRequestError('Las clases se reagendan eligiendo otra sesión; no requieren reservar el horario.')
     }
@@ -2486,7 +2499,7 @@ export async function rescheduleReservation(req: Request, res: Response, next: N
     }
 
     // ── Appointment reschedule (new) ──────────────────────────────────────
-    assertCanReschedule(reservation, settings)
+    await assertCanReschedule(reservation, settings)
     const { startsAt: startsAtRaw, holdId } = req.body as { startsAt?: string; holdId?: string }
     if (!startsAtRaw) {
       throw new BadRequestError('startsAt es requerido')
@@ -2629,6 +2642,12 @@ async function cancelarDesdeLaLiga(
       allowCustomerCancel: politica.allowCustomerCancel,
       minHoursBeforeStart: politica.minHoursBeforeStart,
       ahora: decididaEn,
+      empezoConAnticipo: await empezoConAnticipo(
+        prisma,
+        { venueId: reservation.venueId, reservationId: reservation.id },
+        reservation.startsAt,
+        decididaEn,
+      ),
     })
     await siLaReglaRechaza(reservation, () => {
       if (decision.allowed) return
@@ -2638,7 +2657,9 @@ async function cancelarDesdeLaLiga(
           ? `No se puede cancelar con menos de ${minHours} horas de anticipación. Contacta al negocio directamente.`
           : decision.reason === 'NOT_CANCELLABLE_STATUS'
             ? 'Esta reservación ya no se puede cancelar en línea. Contacta al negocio directamente.'
-            : 'La cancelación en línea no está permitida. Contacta al negocio directamente.',
+            : decision.reason === 'ALREADY_STARTED'
+              ? CITA_EMPEZADA_CON_ANTICIPO
+              : 'La cancelación en línea no está permitida. Contacta al negocio directamente.',
       )
     })
     // hz:6ecaa6e1:D2 (Codex r5 #1): se cancela con lo que la página prometió. Si mientras la clienta tenía el diálogo abierto empezó
