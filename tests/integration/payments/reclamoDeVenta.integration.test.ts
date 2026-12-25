@@ -804,7 +804,7 @@ describe('aplicarReclamosDeVentas (integration, real DB)', () => {
 
       it.each([
         ['perdido, con una parte ya reembolsada', { status: 'lost', amountCents: 30_000, amountRefundedCents: 20_000 }, 20_000],
-        ['en consulta, ya reembolsada completa', { amountRefundedCents: 50_000 }, 50_000],
+        ['en consulta, ya reembolsada completa', { status: 'warning_needs_response', amountRefundedCents: 50_000 }, 50_000],
         ['consulta cerrada, reembolsada en parte', { status: 'warning_closed', amountRefundedCents: 20_000 }, 20_000],
       ])('🔴 liga con el reclamo %s: ese aviso no dice cómo anotarlo, así que sale también el del reembolso', async (_, r, cents) => {
         const n = await negocio()
