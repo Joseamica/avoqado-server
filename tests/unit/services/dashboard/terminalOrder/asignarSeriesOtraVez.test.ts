@@ -48,7 +48,8 @@ beforeEach(() => {
   findFirst.mockResolvedValue(null)
   mockCorreo.mockResolvedValue(true)
   db.terminalOrder.findUnique.mockImplementation(async () => pedido)
-  db.$transaction.mockImplementation((cb: any) => cb({ terminal: { findFirst, createMany }, terminalOrder: { update } }))
+  const $queryRaw = async () => [] // ninguna de esas series es de una terminal retirada
+  db.$transaction.mockImplementation((cb: any) => cb({ terminal: { findFirst, createMany }, terminalOrder: { update }, $queryRaw }))
 })
 
 const PAX = [

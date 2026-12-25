@@ -17,8 +17,10 @@ import { generateActivationCode as generateActivationCodeUtil } from '@/services
 import { deleteTerminal, generateActivationCodeForTerminal, updateTerminal } from '@/services/dashboard/terminals.superadmin.service'
 
 jest.mock('@/utils/prismaClient', () => {
+  const borrar = jest.fn() // el borrado va en una transacción, con quién lo hizo (hz:7d798c6d:D7)
   const tx = {
-    terminal: { update: jest.fn() },
+    terminal: { update: jest.fn(), delete: borrar },
+    retiredTerminalSerial: { updateMany: jest.fn() },
   }
   return {
     __esModule: true,
@@ -27,7 +29,7 @@ jest.mock('@/utils/prismaClient', () => {
         findUnique: jest.fn(),
         findFirst: jest.fn(),
         update: jest.fn(),
-        delete: jest.fn(),
+        delete: borrar,
       },
       staffVenue: { findFirst: jest.fn() },
       merchantAccount: {

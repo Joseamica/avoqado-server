@@ -25,6 +25,8 @@ jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
     terminal: { findUnique: jest.fn(), findFirst: jest.fn(), update: jest.fn() },
+    // Sin serie bloqueada: una terminal desconocida sigue recibiendo su 404 (hz:7d798c6d:D7).
+    retiredTerminalSerial: { findUnique: jest.fn().mockResolvedValue(null) },
   },
 }))
 

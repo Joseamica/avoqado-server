@@ -339,7 +339,7 @@ export async function deleteTpv(req: Request<{ venueId: string; tpvId: string }>
   try {
     const { venueId, tpvId } = req.params
 
-    await tpvDashboardService.deleteTpv(venueId, tpvId)
+    await tpvDashboardService.deleteTpv(venueId, tpvId, req.authContext?.userId)
 
     res.status(200).json({
       success: true,

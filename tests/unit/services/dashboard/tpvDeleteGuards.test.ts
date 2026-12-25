@@ -63,7 +63,7 @@ describe('deleteTpv — guardas contra pérdida de atribución de ventas', () =>
     prismaMock.order.count.mockResolvedValue(12)
     prismaMock.payment.count.mockResolvedValue(7)
 
-    await expect(deleteTpv(VENUE, TPV)).rejects.toThrow(/12 órdenes, 7 pagos/)
+    await expect(deleteTpv(VENUE, TPV)).rejects.toThrow(/12 órdenes, 7 pagos.*escríbenos a soporte/)
   })
 
   // ── El caso que SÍ debe poder borrarse ───────────────────────────────────────

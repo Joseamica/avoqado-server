@@ -17,6 +17,8 @@ import { uploadFileToStorage, buildStoragePath } from '@/services/storage.servic
 import { signApprovalToken, signSerialAssignmentToken } from './token.service'
 import { buildMagicLinkUrls, buildPaymentActivationUrl, buildSerialAssignmentUrls, buildVenueOrderDetailUrl } from './urls'
 import { cajaPorDefectoDelNegocio } from '@/services/shared/cajaPorDefecto'
+import { serieDeUnaRetirada } from '@/services/shared/terminalScopedWrites'
+import { SERIE_DE_UNA_RETIRADA } from '@/utils/serieRetirada'
 import cuid from 'cuid'
 import type { Prisma, Terminal, TerminalOrder, TerminalOrderItem } from '@prisma/client'
 import { ConflictError, NotFoundError } from '@/errors/AppError'
@@ -222,6 +224,8 @@ export async function assignSerials(input: AssignSerialsInput) {
 
   const updatedOrder = await prisma
     .$transaction(async tx => {
+      const retirada = await serieDeUnaRetirada(series, tx)
+      if (retirada) throw new Error(`${retirada}: ${SERIE_DE_UNA_RETIRADA}`)
       const existing = await tx.terminal.findFirst({
         where: { serialNumber: { in: series.flatMap(formasGuardadasDeLaSerie) } },
       })
