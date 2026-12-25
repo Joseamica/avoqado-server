@@ -2516,7 +2516,7 @@ const formatoAlCentavo = new Intl.NumberFormat('en-US', { maximumFractionDigits:
 export const alCentavoComoLaPantalla = (n: number): number => Number(formatoAlCentavo.format(n)) || 0
 const round2x = (n: number | null | undefined): number | null => (n == null ? null : alCentavoComoLaPantalla(n))
 
-const DIAS_DE_LA_SEMANA: Record<string, string> = {
+export const DIAS_DE_LA_SEMANA: Record<string, string> = {
   sunday: 'Domingo',
   monday: 'Lunes',
   tuesday: 'Martes',
@@ -3396,8 +3396,8 @@ function formatPeriodLabel(period: Date | number, reportType: ReportType, timezo
     return `${displayHour}:00 ${suffix}`
   }
   if (reportType === 'dailySum') {
-    const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-    return days[Number(period)] || String(period)
+    const dia = formatPeriod(period, reportType, timezone)
+    return DIAS_DE_LA_SEMANA[dia] ?? dia
   }
   if (period instanceof Date) {
     // Format based on report type
