@@ -51,9 +51,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
     queda el negocio o ya se le descontó en la caja. El cierre automático ya no marca «No asistió» si hay un depósito sin decidir: pregunta
     qué pasó. Cancelar a tiempo lo sigue devolviendo solo.
   - «Perder depósito al cancelar» (`forfeitDeposit`) ya no retiene solo: prendido, al cancelar tarde se pregunta.
-  - A quien pagó todo al reservar no se le pregunta mientras su cita sigue viva ni si no vino. Al llegar por cualquier puerta, su cuenta nace
-    con lo pagado ya descontado. Cancelar una clase devuelve también a quien ya estaba en «No asistió» y había pagado. El cliente recibe el
-    aviso de qué pasó con su depósito.
+  - A quien pagó todo al reservar no se le pregunta mientras no llega ni si no vino. Al llegar por cualquier puerta, su cuenta nace con lo
+    pagado ya descontado; si su cuenta no lo trae (pagó después, o no se abrió), sí se pregunta, para que la caja no se lo cobre otra vez.
+    Cancelar una clase devuelve también a quien ya estaba en «No asistió» y había pagado. El cliente recibe el aviso de qué pasó con su
+    depósito.
   - Reciben la decisión en `deposit`, opcional: `DELETE .../reservations/:id` y `DELETE .../class-sessions/:sessionId/attendees/:reservationId`
     (`REFUND`, `KEEP` o `SETTLED`) y `POST .../reservations/:id/no-show` (`REFUND` o `KEEP`). Nueva:
     `POST .../reservations/:id/deposit-request/keep`. Decidir pide `reservations:cancel`. Una app que no manda nada no recibe ningún error
@@ -66,7 +67,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
     `needsDepositAnswer` sin cambiar nada. `answer_reservation_deposit`, cuando se prenda, acepta `keep` y sirve también para lo pagado al
     reservar y para una cita cancelada. Las herramientas del catálogo certificado contestan lo mismo.
   - Para quien publica: si esto no sale junto con hz:0e9fdf20:D1, cuenta antes los «No vino» que se contestaron con el ajuste apagado
-    (reservas en `NO_SHOW` con `depositStatus = PAID`, `depositRequestedAt` no nulo y `refundStatus` nulo): volverían a preguntar.
+    (reservas en `NO_SHOW` con `depositStatus = PAID`, `depositRequestedAt` no nulo y `refundStatus` nulo): volverían a preguntar. Y siempre,
+    las de los últimos 30 días en `CHECKED_IN` o `COMPLETED` con `depositStatus = PAID` y sin cuenta que lo descuente: la ficha y el caso de
+    dinero de los 3 días empezarían a preguntar por ellas.
 
 ### Fixed
 

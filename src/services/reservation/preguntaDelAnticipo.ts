@@ -53,7 +53,8 @@ const NO_PAGO_TODO: Prisma.ReservationWhereInput[] = [
 
 /**
  * hz:0e9fdf20:D4 · DINERO SIN DECIDIR: pagado, sin devolver ni descontar en ninguna cuenta. A quien pagó todo no se le pregunta mientras
- * su cita sigue viva ni en «No asistió» (ya no debía nada), salvo que haya pagado después de marcarla. Cancelada, a cualquiera.
+ * no llega ni en «No asistió» (ya no debía nada), salvo que haya pagado después de marcarla. Si ya llegó y su cuenta no lo trae (pagó
+ * después, o no se pudo abrir), la caja se lo cobraría otra vez: ahí se pregunta a cualquiera, y cancelada también.
  * `depositPaidAt: { not: null }` va aunque diga PAID: quien no trae depósito da «no» y no «no sé», y el cierre automático lo niega.
  */
 export const whereDepositoSinDecidir = (): Prisma.ReservationWhereInput => ({
@@ -62,9 +63,9 @@ export const whereDepositoSinDecidir = (): Prisma.ReservationWhereInput => ({
   refundStatus: null,
   depositStatus: 'PAID',
   OR: [
-    { status: { notIn: ['CANCELLED', 'NO_SHOW'] }, OR: NO_PAGO_TODO },
+    { status: { in: ['PENDING', 'CONFIRMED'] }, OR: NO_PAGO_TODO },
     { status: 'NO_SHOW', OR: [...NO_PAGO_TODO, { depositPaidAt: { gte: prisma.reservation.fields.noShowAt } }] },
-    { status: 'CANCELLED' },
+    { status: { in: ['CHECKED_IN', 'COMPLETED', 'CANCELLED'] } },
   ],
   orders: {
     none: {
@@ -121,7 +122,7 @@ export const DEPOSIT_ALREADY_ANSWERED = 'DEPOSIT_ALREADY_ANSWERED'
 export const yaContestaron = (dicho: Respuesta | 'DEVUELTO', cita: Pick<Reservation, 'depositRequestedAt'>) =>
   new ConflictError(textoDeLaRespuesta(dicho, cita), DEPOSIT_ALREADY_ANSWERED, { answer: dicho === 'DEVUELTO' ? 'CHARGED_ALL' : dicho })
 
-/** `null`: no hay pregunta (sin pagar, en disputa, pagó todo al reservar). `DEVUELTO`: se devolvió sin contestarla. */
+/** `null`: no hay pregunta (sin pagar, en disputa, o pagó todo y no ha llegado). `DEVUELTO`: se devolvió sin contestarla. */
 export async function respuestaDelAnticipo(tx: Db, cita: Cita): Promise<Respuesta | 'ABIERTA' | 'DEVUELTO' | null> {
   const r = await tx.reservation.findFirst({
     where: { id: cita.reservationId, venueId: cita.venueId },
@@ -149,8 +150,7 @@ export async function respuestaDelAnticipo(tx: Db, cita: Cita): Promise<Respuest
   if (r.depositStatus === 'FORFEITED' && r.status === 'NO_SHOW') return 'NO_SHOW'
   if (r.depositStatus !== 'PAID') return null
   if (await depositoSinDecidir(tx, cita)) return 'ABIERTA'
-  if (pagoTodoAlReservar(r)) return null
-  if (r.status === 'NO_SHOW') return 'NO_SHOW'
+  if (r.status === 'NO_SHOW') return pagoTodoAlReservar(r) ? null : 'NO_SHOW'
   return r.status === 'CHECKED_IN' || r.status === 'COMPLETED' ? 'NOT_CHARGED' : null
 }
 

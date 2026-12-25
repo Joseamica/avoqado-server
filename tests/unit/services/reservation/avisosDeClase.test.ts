@@ -466,27 +466,15 @@ describe('hz:0e9fdf20:D4 · qué pasó con lo que pagó en línea', () => {
   const MESA = { productId: null }
   const SE_QUEDA = 'Tu reservación quedó cancelada. El negocio se queda con los $300'
   const REGRESA = 'Te regresamos los $300 a tu tarjeta.'
+  const YA_PEDIDA = 'Ya pedimos que te regresen los $300 a tu tarjeta.'
+  const DEVUELTO = { depositStatus: 'REFUNDED', refundStatus: 'SUCCEEDED' }
 
   it.each<[string, Fila, { tipo?: 'CLASE' | 'RESERVACION'; minHoras?: number | null }, string | null, boolean, boolean]>([
     ['sin depósito', SIN_DEPOSITO, {}, null, true, true],
     ['nunca lo pagó', { depositStatus: 'EXPIRED', depositPaidAt: null }, {}, null, true, true],
-    ['devolución pedida', { refundStatus: 'PENDING' }, {}, `Estudio Demo canceló tu reservación. ${REGRESA}`, true, true],
-    [
-      'devuelto',
-      { depositStatus: 'REFUNDED', refundStatus: 'SUCCEEDED' },
-      {},
-      `Estudio Demo canceló tu reservación. ${REGRESA}`,
-      true,
-      true,
-    ],
-    [
-      'clase entera',
-      { refundStatus: 'PENDING', classSessionId: 'cs1' },
-      { tipo: 'CLASE' },
-      `Estudio Demo canceló la clase. ${REGRESA}`,
-      true,
-      true,
-    ],
+    ['devolución pedida', { refundStatus: 'PENDING' }, {}, `Estudio Demo canceló tu reservación. ${YA_PEDIDA}`, true, true],
+    ['devuelto', DEVUELTO, {}, `Estudio Demo canceló tu reservación. ${REGRESA}`, true, true],
+    ['clase entera', { ...DEVUELTO, classSessionId: 'cs1' }, { tipo: 'CLASE' }, `Estudio Demo canceló la clase. ${REGRESA}`, true, true],
     ['el banco no la aceptó', { refundStatus: 'FAILED' }, {}, null, true, true],
     ['se queda, 1 h antes con plazo de 2', RETENIDO, {}, `${SE_QUEDA} porque se canceló con menos de 2 h.`, true, false],
     ['se queda, ya empezada', { ...RETENIDO, cancelledAt: CITA }, {}, `${SE_QUEDA} porque la cita ya había empezado.`, true, false],
@@ -531,7 +519,7 @@ describe('hz:0e9fdf20:D4 · qué pasó con lo que pagó en línea', () => {
     }
 
     it('devuelto: lo dice en los dos avisos, y «Motivo» sólo sale si regresó la clase a su paquete', async () => {
-      expect(await avisa({ refundStatus: 'PENDING' })).toMatchObject({
+      expect(await avisa(DEVUELTO)).toMatchObject({
         intro: `Estudio Uno canceló tu reservación. ${REGRESA}`,
         reason: null,
       })
@@ -539,7 +527,7 @@ describe('hz:0e9fdf20:D4 · qué pasó con lo que pagó en línea', () => {
 
       mockCancelada.mockClear()
       P.creditTransaction.findMany.mockResolvedValue([{ reservationId: 'r1' }] as any)
-      expect(await avisa({ refundStatus: 'PENDING' })).toMatchObject({ reason: 'Ya regresamos la clase a tu paquete.' })
+      expect(await avisa(DEVUELTO)).toMatchObject({ reason: 'Ya regresamos la clase a tu paquete.' })
     })
 
     it('el negocio se queda con él: sólo correo', async () => {
@@ -574,16 +562,12 @@ describe('hz:0e9fdf20:D4 · qué pasó con lo que pagó en línea', () => {
     const LO_SUYO = '$300 de tu cita del martes 13 de mayo'
 
     it.each<[string, Fila, string]>([
-      ['devolución pedida', { refundStatus: 'PENDING' }, `Te regresamos los ${LO_SUYO}.`],
-      ['devuelto, no asistió', { ...NO_ASISTIO, depositStatus: 'REFUNDED', refundStatus: 'SUCCEEDED' }, `Te regresamos los ${LO_SUYO}.`],
+      ['devolución pedida', { refundStatus: 'PENDING' }, `Ya pedimos que te regresen los ${LO_SUYO}.`],
+      ['devuelto, no asistió', { ...NO_ASISTIO, ...DEVUELTO }, `Te regresamos los ${LO_SUYO}.`],
       ['se queda, no asistió', { ...NO_ASISTIO, ...RETENIDO }, `El negocio se queda con los ${LO_SUYO} porque no asististe.`],
       ['se queda, cancelada tarde', RETENIDO, `El negocio se queda con los ${LO_SUYO} porque se canceló con menos de 2 h.`],
-      [
-        'de una clase',
-        { ...NO_ASISTIO, refundStatus: 'PENDING', classSessionId: 'cs1' },
-        'Te regresamos los $300 de tu clase del martes 13 de mayo.',
-      ],
-      ['de una mesa sin servicio', { ...MESA, refundStatus: 'PENDING' }, 'Te regresamos los $300 de tu reservación del martes 13 de mayo.'],
+      ['de una clase', { ...NO_ASISTIO, ...DEVUELTO, classSessionId: 'cs1' }, 'Te regresamos los $300 de tu clase del martes 13 de mayo.'],
+      ['de una mesa sin servicio', { ...MESA, ...DEVUELTO }, 'Te regresamos los $300 de tu reservación del martes 13 de mayo.'],
       [
         'de una mesa, cancelada ya empezada',
         { ...MESA, ...RETENIDO, cancelledAt: CITA },

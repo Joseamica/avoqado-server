@@ -93,6 +93,11 @@ describe('customer tool catalog', () => {
     }
   })
 
+  it('«Sí llegó» dice que abre la cuenta con lo pagado en línea, lo pidiera el personal o no (hz:0e9fdf20:D4)', () => {
+    const { desc } = customer.find(t => t.name === 'undo_no_show')!
+    expect(desc).toContain('already paid a deposit online (while booking, or because the staff asked for it), their order is opened')
+  })
+
   it('las que preguntan por el depósito no suponen que el cliente es mujer (hz:0e9fdf20:D4)', () => {
     const descs = new Map(customer.map(t => [t.name, t.desc]))
     for (const name of ['cancel_reservation', 'set_reservation_status']) expect(descs.get(name)).toMatch(/^(?!.*\b(she|her)\b)/i)

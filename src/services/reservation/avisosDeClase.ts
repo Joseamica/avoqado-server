@@ -229,6 +229,10 @@ function porQueSeLoQueda(
   return tarde ? ` porque se canceló con menos de ${minHoras} h` : ''
 }
 
+/** Mientras el banco no contesta sólo se dice que ya se pidió: todavía puede rechazarla. */
+const teRegresan = (r: Pick<Reservation, 'refundStatus'>) =>
+  r.refundStatus === 'SUCCEEDED' ? 'Te regresamos' : 'Ya pedimos que te regresen'
+
 /**
  * hz:0e9fdf20:D4 · Al cancelar, qué se le dice al CLIENTE de lo que pagó en línea (`intro`; `null`: el aviso de siempre) y por dónde. La
  * plantilla de WhatsApp no puede decir que el negocio se queda con su dinero: ése va sólo por correo.
@@ -257,7 +261,7 @@ export function loQuePasoConSuDeposito(
   if (!r.depositPaidAt || !r.depositAmount || r.refundStatus === 'FAILED') return avisa(null)
   const monto = enPesos(r.depositAmount)
   const cancelo = `${venueName} canceló ${tipo === 'CLASE' ? 'la clase' : 'tu reservación'}.`
-  if (r.refundStatus) return avisa(`${cancelo} Te regresamos los ${monto} a tu tarjeta.`)
+  if (r.refundStatus) return avisa(`${cancelo} ${teRegresan(r)} los ${monto} a tu tarjeta.`)
   if (r.depositStatus === 'FORFEITED')
     return avisa(`Tu reservación quedó cancelada. El negocio se queda con los ${monto}${porQueSeLoQueda(r, minHoras)}.`, false)
   return avisa(r.depositStatus === 'PAID' ? `${cancelo} El negocio todavía no decide qué pasa con tus ${monto}.` : null)
@@ -286,7 +290,7 @@ export async function avisarDecisionDelDeposito({ venueId, reservationIds }: { v
             venueName: venue.name,
             confirmationCode: r.confirmationCode,
             asunto: `Tu ${palabraDelDeposito(r)}`,
-            mensaje: seRegresa ? `Te regresamos ${deQue}.` : `El negocio se queda con ${deQue}${porQueSeLoQueda(r, minHoras)}.`,
+            mensaje: seRegresa ? `${teRegresan(r)} ${deQue}.` : `El negocio se queda con ${deQue}${porQueSeLoQueda(r, minHoras)}.`,
           }),
           `[DEPÓSITO] El correo de ${r.confirmationCode}`,
         )

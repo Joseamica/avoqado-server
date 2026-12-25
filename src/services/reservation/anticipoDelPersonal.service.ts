@@ -246,14 +246,14 @@ async function loQueSePregunta(cita: Reservation) {
   const llave = { venueId, reservationId: id }
   const viva = status === 'PENDING' || status === 'CONFIRMED'
   const sinDecidir = await depositoSinDecidir(prisma, llave)
-  // Quien pagó todo no tiene nada que contestar mientras su cita vive, pero cancelarla sí mueve su dinero.
+  // Quien pagó todo no tiene nada que contestar mientras no llega, pero cancelarla sí mueve su dinero.
   if (!sinDecidir && !viva) return nada
 
   const ahora = new Date()
   const since = await inicioDeLaPregunta(prisma, { venueId, startsAt })
   // «Sí vino» no se puede contestar si el negocio canceló su clase.
   const sinClase =
-    status === 'NO_SHOW' &&
+    (status === 'NO_SHOW' || status === 'CANCELLED') &&
     classSessionId != null &&
     (await prisma.classSession.count({ where: { id: classSessionId, venueId, status: 'CANCELLED' } })) > 0
   const seCobra = sinDecidir && status !== 'CANCELLED' && !sinClase && since <= ahora
@@ -275,7 +275,7 @@ async function loQueSePregunta(cita: Reservation) {
     }))
   const options: DepositDecision['options'] = []
   if (status === 'NO_SHOW' || status === 'CANCELLED') options.push(...devolverONo(cita))
-  if (status === 'CANCELLED' && cancelledAt && startsAt <= cancelledAt) options.push('SETTLED')
+  if (status === 'CANCELLED' && !sinClase && cancelledAt && startsAt <= cancelledAt) options.push('SETTLED')
   if (seLeAbre) options.push('NOT_CHARGED')
   if (seCobra) options.push('CHARGED_REMAINDER')
   if (seCobra && depositProcessorRef) options.push('CHARGED_ALL')
@@ -870,7 +870,7 @@ export async function anticiposSinUsarDeLaClienta({ venueId, customerId }: { ven
       prisma.reservation.findMany({
         where: {
           ...hoy,
-          status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] },
+          status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN', 'COMPLETED'] },
           AND: [
             whereDepositoSinDecidir(),
             { OR: [{ productId: { not: null } }, { productIds: { isEmpty: false } }, { classSessionId: { not: null } }] },

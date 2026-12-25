@@ -537,6 +537,8 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
       ['pagó todo y quedó en «No asistió»', () => ({ ...PAGO_TODO(), ...NO_VINO(HORA) }), false],
       ['pagó todo después de «No asistió»', () => ({ ...PAGO_TODO(), ...NO_VINO(2 * DIA) }), true],
       ['pagó todo y la cancelaron', () => ({ ...PAGO_TODO(), status: 'CANCELLED', cancelledAt: hace(HORA) }), true],
+      ['pagó todo, llegó y ninguna cuenta lo trae', () => ({ ...PAGO_TODO(), status: 'CHECKED_IN', checkedInAt: hace(HORA) }), true],
+      ['pagó todo, ya completada y ninguna cuenta lo trae', () => ({ ...PAGO_TODO(), status: 'COMPLETED' }), true],
       ['retenido', () => ({ ...EN_LINEA(), ...NO_VINO(HORA), depositStatus: 'FORFEITED' }), false],
       ['con la devolución pedida', () => ({ ...EN_LINEA(), refundStatus: 'PENDING' }), false],
       ['ya descontado en la caja', () => ({ ...EN_LINEA(), status: 'CHECKED_IN', depositSettledAt: hace(HORA) }), false],
@@ -665,6 +667,8 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
           ['No asistió', { ...EN_LINEA(), ...NO_VINO(HORA) }, false],
           ['Cancelada', { ...EN_LINEA(), status: 'CANCELLED', cancelledAt: hace(HORA) }, false],
           ['Pagó todo', PAGO_TODO(), false],
+          ['Pagó todo y llegó, sin su cuenta', { ...PAGO_TODO(), status: 'CHECKED_IN', checkedInAt: hace(HORA) }, true],
+          ['Anticipo del personal, completada sin cuenta', { ...DEL_PERSONAL(), status: 'COMPLETED', checkedInAt: hace(HORA) }, true],
           ['Mesa sin servicio', { ...EN_LINEA(), productId: null }, false],
         ]
         const sale = new Map<string, string>()
@@ -706,6 +710,12 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
           'Pagó $800 de depósito y nadie ha decidido qué se hace con ellos: ',
         ],
         ['con el anticipo del personal', DEL_PERSONAL, 300, 'Pagó $300 de anticipo y nadie ha dicho qué pasó en la caja: '],
+        [
+          'ya llegó, pagó todo y ninguna cuenta lo trae',
+          () => ({ ...PAGO_TODO(), status: 'CHECKED_IN', checkedInAt: hace(3 * DIA + 2 * HORA) }),
+          800,
+          'Pagó $800 de depósito y nadie ha dicho qué pasó en la caja: ',
+        ],
       ])('%s: dice qué falta', async (_caso, extra, monto, motivo) => {
         const { id } = await olvidada(extra())
         await abrirCasosDeAnticiposSinRespuesta()
@@ -824,6 +834,57 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
     it('sin depósito, el QR sigue sin abrir cuenta', async () => {
       const { id, orderId } = await llega(SIN_DEPOSITO, PUERTAS['QR fijo'])
       expect([(await leer(id)).status, orderId, await cuentas(id)]).toEqual(['CHECKED_IN', undefined, []])
+    })
+
+    describe('paga completa su clase después de que lo marcaron «Llegó»', () => {
+      const enZona = (timezone: string) => prisma.venue.update({ where: { id: venueId }, data: { timezone } })
+      beforeAll(() => enZona(zonaALas(12)))
+      afterAll(() => enZona(ZONA))
+      const YA_SE_COBRO = ['CHARGED_REMAINDER', 'CHARGED_ALL']
+      const contesta = (id: string, ruta: string) => llamar('post', id, ruta, { answersDepositQuestion: true })
+      const llegaYPaga = async (por: Llega) => {
+        const { id: classSessionId } = await sesion(5 / (24 * 60))
+        const enLinea = { depositAmount: pesos(250), cobroAceptado: cobro('250.00', '0.00') }
+        const llegada = await llega({ ...POR_PAGAR(), ...enLinea, productId: claseId, classSessionId }, por)
+        expect(await paga(llegada.id)).toBe('COBRADA')
+        return llegada
+      }
+      const enLaCaja = async (id: string) => {
+        const { customerId } = await leer(id)
+        const { body } = await pide('get', `/api/v1/mobile/venues/${venueId}/customers/${customerId}/unused-deposits`)
+        return body.deposits.map((d: { reservationId: string }) => d.reservationId)
+      }
+
+      it('con su cuenta abierta por el total: la ficha pregunta y la caja lo avisa', async () => {
+        const { id, orderId } = await llegaYPaga(PUERTAS['«Llegó» del panel'])
+        expect(await cuentas(id)).toEqual([{ id: orderId, total: 250, enLinea: 0, falta: 250 }])
+        const { depositDecision, depositQuestion } = (await llamar('get', id)).body
+        expect(depositDecision).toMatchObject({ amount: '250', options: YA_SE_COBRO })
+        expect(depositQuestion).toMatchObject({ orderWithoutDeposit: { id: orderId } })
+        expect(await enLaCaja(id)).toEqual([id])
+
+        expect((await llamar('post', id, '/deposit-request/settled')).status).toBe(200)
+        expect(await enLaCaja(id)).toEqual([])
+        expect(await depositoSinDecidir(prisma, { venueId: venueId!, reservationId: id })).toBe(false)
+      })
+
+      it('por QR, sin cuenta: igual; «Todavía no le cobramos» la abre cubierta, y repetirlo es «listo»', async () => {
+        const { id, orderId } = await llegaYPaga(PUERTAS['QR fijo'])
+        expect([orderId, await cuentas(id)]).toEqual([undefined, []])
+        expect((await llamar('get', id)).body.depositDecision).toMatchObject({ options: ['NOT_CHARGED', ...YA_SE_COBRO] })
+        expect(await enLaCaja(id)).toEqual([id])
+
+        const abierta = await contesta(id, '/check-in')
+        const suCuenta = [{ id: abierta.body.orderId, total: 250, enLinea: 250, falta: 0 }]
+        expect([abierta.status, await cuentas(id)]).toEqual([200, suCuenta])
+        expect(await contesta(id, '/check-in')).toMatchObject({ status: 200, body: { orderId: abierta.body.orderId, outcome: 'already' } })
+        // Otra ventana que todavía enseñaba la pregunta: ni devuelve ni anula la cuenta.
+        const tarde = await contesta(id, '/deposit-request/refund')
+        expect(tarde).toMatchObject({ status: 409, body: { code: 'DEPOSIT_ALREADY_ANSWERED', details: { answer: 'NOT_CHARGED' } } })
+        expect(await cuentas(id)).toEqual(suCuenta)
+        expect((await llamar('get', id)).body).toMatchObject({ depositDecision: null, depositQuestion: null })
+        expect(await enLaCaja(id)).toEqual([])
+      })
     })
 
     describe('ya llegó y su cuenta no trae lo que pagó en línea', () => {
@@ -1203,7 +1264,7 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
           expect(suCuenta).toMatchObject([{ total: 800, enLinea: 800, falta: 0 }])
           ;(logAction as jest.Mock).mockClear()
 
-          await seNiega(c, RESPUESTAS.CHARGED_ALL(c.id), 'DEPOSIT_QUESTION_NOT_OPEN', NADA_POR_CONTESTAR)
+          await seNiega(c, RESPUESTAS.CHARGED_ALL(c.id), 'DEPOSIT_ALREADY_ANSWERED', /^Ya contestaron que todavía no le cobraban/)
           expect(await cuentas(c.id)).toEqual(suCuenta)
 
           // «Devolver» a secas no contesta nada: sigue siendo la salida.
@@ -1484,10 +1545,21 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
       await prisma.classSession.update({ where: { id: classSessionId }, data: { status: 'CANCELLED' } })
       return { ...NO_ASISTIO(), productId: claseId, classSessionId }
     }
+    const CANCELADA_SIN_CLASE = async (): Promise<Extra> => ({
+      ...(await NO_ASISTIO_SIN_CLASE()),
+      ...{ status: 'CANCELLED', noShowAt: null, cancelledAt: hace(HORA / 4) },
+    })
+    const LLEGO_A_SU_HORA = (): Extra => ({ ...EN(-1), status: 'CHECKED_IN', checkedInAt: hace(HORA / 2) })
     const ficha = async (c: Pick<Reservation, 'id'>) => (await llamar('get', c.id)).body
     const YA_SE_COBRO = ['CHARGED_REMAINDER', 'CHARGED_ALL']
     const CAJA = ['NOT_CHARGED', ...YA_SE_COBRO]
     const AL_CANCELARLA = ['REFUND', 'KEEP', 'SETTLED']
+    it('cancelada, y después el negocio canceló su clase: «Sí vino» no se ofrece porque no se acepta', async () => {
+      const c = await mk(await CANCELADA_SIN_CLASE())
+      expect((await llamar('post', c.id, '/deposit-request/settled')).status).toBe(409)
+      expect(await leer(c.id)).toEqual(c)
+    })
+
     /** Cómo manda el panel cada respuesta. */
     const CONTESTA: Record<string, [string, object?]> = {
       NOT_CHARGED: ['/check-in', { answersDepositQuestion: true }],
@@ -1543,6 +1615,8 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
       ['cancelada antes de empezar', CANCELADA, ['REFUND', 'KEEP'], null, []],
       ['cancelada ya empezada', CANCELADA_TARDE, ['REFUND', 'KEEP', 'SETTLED'], null, []],
       ['cancelada sin su cobro', () => ({ ...CANCELADA(), depositProcessorRef: null }), ['KEEP'], null, []],
+      ['cancelada ya empezada, y después el negocio canceló la clase', CANCELADA_SIN_CLASE, ['REFUND', 'KEEP'], null, []],
+      ['pagó todo, y su cuenta no se pudo abrir al llegar', () => ({ ...PAGO_TODO(), ...LLEGO_A_SU_HORA() }), CAJA, null, []],
     ])('depositDecision, %s; y cada respuesta que ofrece se acepta', async (_caso, extra, options, onCancel, cancelOptions) => {
       await ofreceSoloLoQueSeAcepta(async () => mk(await extra()), { options, onCancel, cancelOptions })
     })
@@ -1557,6 +1631,7 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
     it.each<[string, () => Extra, (id: string) => Promise<unknown>, string[], 'ASK' | null, string[]]>([
       ['Terminada', () => ({ ...LLEGO(), status: 'COMPLETED', completedAt: hace(HORA / 4) }), async () => null, YA_SE_COBRO, null, []],
       ['llegó, y su cuenta no lo trae', LLEGO, cuentaDeLaCaja, YA_SE_COBRO, null, []],
+      ['pagó todo, llegó, y su cuenta no lo trae', () => ({ ...PAGO_TODO(), ...LLEGO_A_SU_HORA() }), cuentaDeLaCaja, YA_SE_COBRO, null, []],
       ['Confirmada, y la caja ya le hizo su cuenta', () => viva(-1), cuentaDeLaCaja, [...YA_SE_COBRO, 'NO_SHOW'], 'ASK', AL_CANCELARLA],
       ['«No asistió», y la caja ya le hizo su cuenta', NO_ASISTIO, cuentaDeLaCaja, ['REFUND', 'KEEP', ...YA_SE_COBRO], null, []],
       ['llegó, y la caja canceló su cuenta', LLEGO, CANCELADA_POR_LA_CAJA, YA_SE_COBRO, null, []],
@@ -1642,8 +1717,11 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
       expect(await ficha(c)).toMatchObject({ depositDecision: null, depositRefundable: false })
     })
 
-    it('llegó con su cuenta descontada: depositDecision null', async () => {
-      const c = await mk(viva(-1))
+    it.each<[string, () => Extra]>([
+      ['dejó $300', () => viva(-1)],
+      ['pagó todo', () => ({ ...PAGO_TODO(), ...EN(-1) })],
+    ])('llegó con su cuenta descontada: depositDecision null, %s', async (_caso, extra) => {
+      const c = await mk(extra())
       expect((await llamar('post', c.id, '/check-in')).status).toBe(200)
       expect(await ficha(c)).toMatchObject({ status: 'CHECKED_IN', depositDecision: null, depositQuestion: null })
     })
@@ -1772,6 +1850,19 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
       expect((await noVino(c.id, { deposit: 'REFUND' })).status).toBe(200)
       expect(await leer(c.id)).toMatchObject({ refundStatus: 'FAILED' })
       expect(await leLlego()).toEqual(NADA)
+    })
+
+    it('el banco todavía no contesta: dice que ya se pidió, no que se le regresó', async () => {
+      provider.refund.mockResolvedValue({ refundId: `re_${alAzar()}`, status: 'PENDING' })
+      const [noVinoEl, cancelada] = [await mk({ ...viva(), ...CON_CORREO }), await mk({ ...viva(), ...CON_CORREO })]
+      expect((await noVino(noVinoEl.id, { deposit: 'REFUND' })).status).toBe(200)
+      expect((await cancelar(cancelada.id, 'REFUND')).status).toBe(200)
+      for (const { id } of [noVinoEl, cancelada]) expect(await leer(id)).toMatchObject({ refundStatus: 'PENDING' })
+      expect(await leLlego()).toEqual({
+        corto: [`Ya pedimos que te regresen los $300 de tu cita del ${elDia(noVinoEl)}.`],
+        deCancelar: ['ITEST D4 Venue canceló tu reservación. Ya pedimos que te regresen los $300 a tu tarjeta.'],
+        whats: 1,
+      })
     })
 
     it.each<[string | undefined, string | null, number]>([

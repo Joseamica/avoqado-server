@@ -402,6 +402,23 @@ describe('D1 · el anticipo que nadie ha contestado (integration, real DB)', () 
       expect(await avisados()).toEqual([duenaId])
     })
 
+    it('pagó todo su depósito después de «Llegó», con su cuenta por el total o sin cuenta: también; Confirmado, no (hz:0e9fdf20:D4)', async () => {
+      const pagoTodo = { depositRequestedAt: null, depositAmount: pesos(350), cobroAceptado: PAGO_TODO }
+      const llego = { ...pagoTodo, status: 'CHECKED_IN' as const, checkedInAt: hace(20 * MIN), depositPaidAt: hace(16 * MIN) }
+      await cita(pagoTodo, 'Clara Paz')
+      await cita(llego)
+      const { id: reservationId } = await cita(llego, 'Beto Ruiz')
+      await prisma.order.create({
+        data: { venueId, reservationId, orderNumber: `D1S-${alAzar()}`, subtotal: 350, taxAmount: 0, total: 350, remainingBalance: 350 },
+      })
+
+      expect(await avisar()).toBe(2)
+      expect((await titulos()).sort()).toEqual([
+        expect.stringMatching(/^Ana G\. trae \$350 de depósito/),
+        expect.stringMatching(/^Beto R\. trae \$350 de depósito/),
+      ])
+    })
+
     // hz:0e9fdf20:D4: no cierra la pregunta, porque nadie ha dicho qué se hace con su dinero.
     it('ya contestada (NO_SHOW) sí se avisa: falta decidir', async () => {
       const c = await cita()
