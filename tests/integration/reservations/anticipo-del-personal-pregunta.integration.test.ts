@@ -33,6 +33,7 @@ jest.mock('@/services/reservation/noShowNotices.service', () => ({
   notifyNoShowNeedsReview: jest.fn(async () => undefined),
   flushPendingCorrectionNotices: jest.fn(async () => 0),
   sendClassNoShowSummaries: jest.fn(async () => 0),
+  sendDepositQuestionNotices: jest.fn(async () => 0),
 }))
 jest.mock('@/communication/sockets', () => ({
   __esModule: true,

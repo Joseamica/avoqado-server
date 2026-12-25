@@ -1,11 +1,12 @@
 import crypto from 'crypto'
 import { vencerLigasAlCancelar } from '@/services/reservation/vencerLigasAlCancelar'
 import { avisarClaseCancelada } from '@/services/reservation/avisosDeClase'
-import { anticipoEnLaFicha, enPesos } from '@/services/reservation/anticipoDelPersonal.service'
+import { anticipoEnLaFicha } from '@/services/reservation/anticipoDelPersonal.service'
 import {
   CITA_EMPEZADA_CON_ANTICIPO,
   DEPOSIT_NEEDS_ANSWER,
   empezoConAnticipo,
+  enPesos,
   revisarRespuesta,
   traeAnticipoSinUsar,
   whereTraeAnticipoSinUsar,

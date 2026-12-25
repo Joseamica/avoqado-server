@@ -10,6 +10,9 @@ import { ALIVE_ORDER_EXCLUDED_STATUSES } from './createOrderFromReservation'
 type Db = Pick<Prisma.TransactionClient, 'reservation'>
 type Cita = { venueId: string; reservationId: string }
 
+export const enPesos = (d: Prisma.Decimal) =>
+  `$${d.toNumber().toLocaleString('es-MX', { minimumFractionDigits: d.isInteger() ? 0 : 2, maximumFractionDigits: 2 })}`
+
 /** De quién es el anticipo por el que se pregunta: sólo se decide en estas dos líneas. */
 const LO_PIDIO_EL_PERSONAL = { depositRequestedAt: { not: null } } satisfies Prisma.ReservationWhereInput
 export const loPidioElPersonal = (cita: Pick<Reservation, 'depositRequestedAt'>) => cita.depositRequestedAt != null
@@ -51,18 +54,19 @@ export async function rechazarCambioSiEmpezo(db: Db, cita: Cita, startsAt: Date,
 
 export type Respuesta = 'NOT_CHARGED' | 'CHARGED_REMAINDER' | 'CHARGED_ALL' | 'NO_SHOW'
 
-const YA_CONTESTARON: Record<Respuesta, string> = {
+export const YA_CONTESTARON: Record<Respuesta, string> = {
   NOT_CHARGED: 'Ya contestaron que todavía no le cobraban: su cuenta ya trae el anticipo descontado.',
   CHARGED_REMAINDER: 'Ya contestaron que en la caja le cobraron sólo lo que faltaba.',
   CHARGED_ALL: 'Ya contestaron que en la caja le cobraron todo: se pidió devolver su anticipo.',
   NO_SHOW: 'Ya contestaron que no vino.',
 }
+export const YA_SE_DEVUELVE = 'Ya se pidió devolver su anticipo.'
 export const DEPOSIT_ALREADY_ANSWERED = 'DEPOSIT_ALREADY_ANSWERED'
 export const yaContestaron = (answer: Respuesta, texto = YA_CONTESTARON[answer]) =>
   new ConflictError(texto, DEPOSIT_ALREADY_ANSWERED, { answer })
 
 /** `null`: no hay pregunta (cancelada, sin anticipo del personal, sin pagar, en disputa). `DEVUELTO`: «Devolver anticipo», sin contestarla. */
-async function respuestaDelAnticipo(tx: Db, cita: Cita): Promise<Respuesta | 'ABIERTA' | 'DEVUELTO' | null> {
+export async function respuestaDelAnticipo(tx: Db, cita: Cita): Promise<Respuesta | 'ABIERTA' | 'DEVUELTO' | null> {
   const r = await tx.reservation.findFirst({
     where: { id: cita.reservationId, venueId: cita.venueId, ...LO_PIDIO_EL_PERSONAL, status: { not: 'CANCELLED' } },
     select: {
@@ -97,7 +101,6 @@ async function respuestaDelAnticipo(tx: Db, cita: Cita): Promise<Respuesta | 'AB
 export async function revisarRespuesta(tx: Db, cita: Cita, la: Respuesta) {
   const visto = await respuestaDelAnticipo(tx, cita)
   const dicho = visto === 'DEVUELTO' ? 'CHARGED_ALL' : visto
-  if (dicho && dicho !== 'ABIERTA' && dicho !== la)
-    throw yaContestaron(dicho, visto === 'DEVUELTO' ? 'Ya se pidió devolver su anticipo.' : undefined)
+  if (dicho && dicho !== 'ABIERTA' && dicho !== la) throw yaContestaron(dicho, visto === 'DEVUELTO' ? YA_SE_DEVUELVE : undefined)
   return visto
 }

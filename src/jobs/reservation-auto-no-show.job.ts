@@ -5,7 +5,11 @@ import { markNoShow, PASS_ARRIVAL_PENDING } from '../services/dashboard/reservat
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
 import { scheduleJob } from '../observability/jobContext'
 import { conNegocio } from '../services/demo/candadoDemo'
-import { flushPendingCorrectionNotices, sendClassNoShowSummaries } from '../services/reservation/noShowNotices.service'
+import {
+  flushPendingCorrectionNotices,
+  sendClassNoShowSummaries,
+  sendDepositQuestionNotices,
+} from '../services/reservation/noShowNotices.service'
 import { DEPOSIT_NEEDS_ANSWER, whereTraeAnticipoSinUsar } from '../services/reservation/preguntaDelAnticipo'
 
 /**
@@ -190,6 +194,11 @@ export class ReservationAutoNoShowJob {
         await sendClassNoShowSummaries(new Date())
       } catch (error) {
         logger.error('❌ [AUTO NO-SHOW] resumen de «No asistió» por clase', error)
+      }
+      try {
+        await sendDepositQuestionNotices(new Date())
+      } catch (error) {
+        logger.error('❌ [AUTO NO-SHOW] avisos del anticipo sin usar', error)
       }
     } finally {
       avisosEnCurso = false

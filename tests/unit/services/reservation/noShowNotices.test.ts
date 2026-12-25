@@ -27,6 +27,7 @@ import {
   notifyNoShowNeedsReview,
   sendClassNoShowSummaries,
 } from '@/services/reservation/noShowNotices.service'
+import { whereTraeAnticipoSinUsar } from '@/services/reservation/preguntaDelAnticipo'
 
 const P = prismaMock
 const MODELOS = [
@@ -571,7 +572,8 @@ describe('sendClassNoShowSummaries', () => {
     const where = P.classSession.findMany.mock.calls[0][0].where
     expect(where.reservations).toEqual({
       some: { status: 'NO_SHOW' },
-      none: { status: { in: ['PENDING', 'CONFIRMED'] } },
+      // Quien trae su anticipo sin usar se queda así: no detiene el resumen de los demás (hz:0e9fdf20:D1).
+      none: { status: { in: ['PENDING', 'CONFIRMED'] }, NOT: whereTraeAnticipoSinUsar() },
     })
     expect(where.startsAt.lte.getTime()).toBeLessThanOrEqual(now.getTime() - 5 * 60_000)
     expect(P.classSession.findMany.mock.calls[0][0].take).toBeGreaterThan(0)

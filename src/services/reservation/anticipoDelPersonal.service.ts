@@ -33,10 +33,7 @@ import { cuentaVivaDeLaLlegada, rechazoPorLaCuentaDeLaCita } from './createOrder
 import { totalDeLaLlegada } from './cuentaDeLaLlegada'
 import { laCitaEsta } from './estadoDeCita'
 import { creditosDeLaReserva } from './loYaPagadoDeLaReserva'
-import { loPidioElPersonal, revisarRespuesta, traeAnticipoSinUsar, yaContestaron } from './preguntaDelAnticipo'
-
-export const enPesos = (d: Prisma.Decimal) =>
-  `$${d.toNumber().toLocaleString('es-MX', { minimumFractionDigits: d.isInteger() ? 0 : 2, maximumFractionDigits: 2 })}`
+import { enPesos, loPidioElPersonal, revisarRespuesta, traeAnticipoSinUsar, yaContestaron } from './preguntaDelAnticipo'
 
 const topesDelCobro = () => {
   const { min, max } = getStripeChargeBoundsCents()
