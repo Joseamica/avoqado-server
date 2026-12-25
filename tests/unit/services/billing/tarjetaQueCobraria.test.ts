@@ -10,15 +10,22 @@
 const mockPmRetrieve = jest.fn()
 const mockCustomerRetrieve = jest.fn()
 const mockRetrieveSource = jest.fn()
+const mockSubRetrieve = jest.fn()
 jest.mock('stripe', () =>
   jest.fn().mockImplementation(() => ({
     paymentMethods: { retrieve: mockPmRetrieve },
     customers: { retrieve: mockCustomerRetrieve, retrieveSource: mockRetrieveSource },
+    subscriptions: { retrieve: mockSubRetrieve },
   })),
 )
 
 import type Stripe from 'stripe'
-import { avisoDeLaPruebaSinTarjeta, clienteDeStripeVivo, tarjetaQueCobraria } from '@/services/billing/tarjetaQueCobraria'
+import {
+  avisoDeLaPruebaSinTarjeta,
+  clienteDeStripeVivo,
+  sinConQueCobrarla,
+  tarjetaQueCobraria,
+} from '@/services/billing/tarjetaQueCobraria'
 
 /** El tope de cada lectura de Stripe del ayudante: 5 s y sin reintentos (fix round 1). */
 const TOPE = { timeout: 5_000, maxNetworkRetries: 0 }
@@ -259,5 +266,34 @@ describe('clienteDeStripeVivo — las opciones de cada camino (fix round 2, C2)'
 
     await expect(real.customers.retrieve('cus_1', params, {})).rejects.toThrow(/Unknown arguments/)
     await expect(real.customers.retrieve('cus_1', params)).rejects.not.toThrow(/Unknown arguments/)
+  })
+})
+
+describe('sinConQueCobrarla: ¿la dueña borró su única tarjeta?', () => {
+  it.each([
+    ['la borró y no hay otra', { default_payment_method: 'pm_borrada' }, {}, true],
+    [
+      'la borró y queda la predeterminada',
+      { default_payment_method: 'pm_borrada' },
+      { invoice_settings: { default_payment_method: 'pm_cliente' } },
+      false,
+    ],
+    ['la tiene', { default_payment_method: 'pm_sub' }, {}, false],
+  ])('%s', async (_, deLaSub, delCliente, esperado) => {
+    mockSubRetrieve.mockReset().mockResolvedValue(sub(deLaSub))
+    mockCustomerRetrieve.mockResolvedValue(cliente(delCliente))
+
+    await expect(sinConQueCobrarla('sub_1')).resolves.toBe(esperado)
+    expect(mockSubRetrieve).toHaveBeenCalledWith('sub_1', {}, TOPE)
+    // Con la suscripción ya leída, no la vuelve a pedir.
+    await expect(sinConQueCobrarla(sub(deLaSub))).resolves.toBe(esperado)
+    expect(mockSubRetrieve).toHaveBeenCalledTimes(1)
+  })
+
+  it('🔴 si Stripe no contesta, no se sabe: `false`, y nunca lanza', async () => {
+    mockSubRetrieve.mockReset().mockRejectedValue(new Error('Request timed out'))
+    await expect(sinConQueCobrarla('sub_1')).resolves.toBe(false)
+    mockCustomerRetrieve.mockRejectedValue(new Error('Request timed out'))
+    await expect(sinConQueCobrarla(sub())).resolves.toBe(false)
   })
 })
