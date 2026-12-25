@@ -2152,9 +2152,9 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
     // hz:0e9fdf20:D1 (R11, campos nuevos): el anticipo que pidió el personal y si ella lo puede pagar ahora, o por qué no.
     depositRequestedByStaff: reservation.depositRequestedAt != null,
     depositPayable: await depositPayable(reservation),
-    // hz:0e9fdf20:D1 (campo nuevo): cancelar con menos horas que éstas pierde el anticipo; `null` = si se cancela, se devuelve.
+    // hz:0e9fdf20:D1 (campo nuevo): cancelar con menos horas que éstas pierde el anticipo; 0 = sólo no asistir; `null` = nunca lo pierde.
     ...(reservation.depositRequestedAt && {
-      depositForfeitHours: politica.forfeitDeposit ? (politica.minHoursBeforeStart ?? 0) : null,
+      depositForfeitHours: settings.cancellation.forfeitDeposit ? (politica.minHoursBeforeStart ?? 0) : null,
     }),
     // hz:cf6cbc51:D1 (campo nuevo, opcional): lo que la clienta aceptó pagar en la cita, tal cual se guardó al reservar.
     aPagarEnLaCita: classSessionId ? null : enLaCitaAceptado(reservation.cobroAceptado, reservation.status, reservation),

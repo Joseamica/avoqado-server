@@ -778,7 +778,8 @@ describe('D1 · pedir un anticipo (integration, real DB)', () => {
         ['sí, desde 24 h antes', true, 24, {}, 24],
         ['sí, pero sin plazo: sólo si ya empezó', true, null, {}, 0],
         ['no: se devuelve', false, 24, {}, null],
-        ['el estudio movió la clase: se devuelve', true, 24, { classTimeChangedAt: new Date() }, null],
+        ['el estudio movió la clase: cancelar no le cuesta, pero no asistir sí', true, 24, { classTimeChangedAt: new Date() }, 0],
+        ['el estudio movió la clase y el negocio no se queda con nada', false, 24, { classTimeChangedAt: new Date() }, null],
       ])('%s', async (_caso, forfeitDeposit, minHoursBeforeCancel, extra, esperado) => {
         await politica({ forfeitDeposit, minHoursBeforeCancel })
         expect((await laPagina((await pedida(extra)).cancelSecret)).depositForfeitHours).toBe(esperado)
