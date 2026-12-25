@@ -7,6 +7,9 @@ jest.mock('@/services/payments/devolucionDelDeposito', () => ({
 const revisar = jest.fn()
 jest.mock('@/services/payments/reclamosAlBanco', () => ({ __esModule: true, revisarReclamos: () => revisar() }))
 
+const reembolsosPorFuera = jest.fn()
+jest.mock('@/services/payments/devolucionDeVenta', () => ({ __esModule: true, revisarDevolucionesDeVentas: () => reembolsosPorFuera() }))
+
 import { ReservationDepositReconciliationJob } from '@/jobs/reservation-deposit-reconciliation.job'
 
 // hz:ea4f509b:D2 (dirección A): la conciliación de cada hora es el reintento de las devoluciones de depósito pedidas.
@@ -16,6 +19,7 @@ describe('conciliación de depósitos · reintento de devoluciones', () => {
   beforeEach(() => {
     reintentar.mockReset().mockResolvedValue(0)
     revisar.mockReset().mockResolvedValue(undefined)
+    reembolsosPorFuera.mockReset().mockResolvedValue(undefined)
   })
 
   it('cada vuelta reintenta las devoluciones pedidas', async () => {
@@ -56,6 +60,20 @@ describe('conciliación de depósitos · reintento de devoluciones', () => {
 
     await j.reconcileNow()
 
+    expect(reintentar).toHaveBeenCalledTimes(1)
+  })
+
+  // hz:866db0a4:D1: después de los reclamos: si su aviso ya contó el reembolso, éste no lo repite.
+  it('🔴 los reembolsos hechos por fuera se revisan después de los reclamos, aunque ésos fallen, y no frenan las devoluciones', async () => {
+    const j = job()
+    jest.spyOn(j, 'expirePastDueReservations').mockRejectedValue(new Error('base caída'))
+    revisar.mockRejectedValue(new Error('Stripe caído'))
+    reembolsosPorFuera.mockRejectedValue(new Error('Stripe caído'))
+
+    await j.reconcileNow()
+
+    expect(reembolsosPorFuera).toHaveBeenCalledTimes(1)
+    expect(revisar.mock.invocationCallOrder[0]).toBeLessThan(reembolsosPorFuera.mock.invocationCallOrder[0])
     expect(reintentar).toHaveBeenCalledTimes(1)
   })
 })

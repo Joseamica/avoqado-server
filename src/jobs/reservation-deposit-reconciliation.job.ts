@@ -10,6 +10,7 @@ import { scheduleJob } from '../observability/jobContext'
 import { MOTIVO_PLAZO_VENCIDO } from '@/services/payments/cobroDelDeposito'
 import { soltarClasesSinLiga } from '@/services/reservation/claseSinLiga'
 import { reintentarDevolucionesPedidas } from '@/services/payments/devolucionDelDeposito'
+import { revisarDevolucionesDeVentas } from '@/services/payments/devolucionDeVenta'
 import { revisarReclamos } from '@/services/payments/reclamosAlBanco'
 
 export class ReservationDepositReconciliationJob {
@@ -69,6 +70,18 @@ export class ReservationDepositReconciliationJob {
       })
     } catch (error) {
       logger.error('❌ [RESERVATION DEPOSIT RECONCILIATION] Dispute check failed', error)
+    }
+    // hz:866db0a4:D1: paquetes y ligas que el negocio reembolsó desde su propio Stripe. Va DESPUÉS de los reclamos: si su aviso ya contó
+    // ese reembolso, éste no lo repite.
+    try {
+      await retry(() => revisarDevolucionesDeVentas(), {
+        retries: 2,
+        initialDelay: 1500,
+        shouldRetry: shouldRetryDbConnectionError,
+        context: 'deposit-reconciliation.outsideRefunds',
+      })
+    } catch (error) {
+      logger.error('❌ [RESERVATION DEPOSIT RECONCILIATION] Outside refund check failed', error)
     }
     // hz:ea4f509b:D2 (dirección A): el reintento de las devoluciones de depósito pedidas, aparte para que un fallo de lo de arriba no
     // las frene. Repetirlo entero es seguro: cada fila se aparta con condición y respeta su espera.
