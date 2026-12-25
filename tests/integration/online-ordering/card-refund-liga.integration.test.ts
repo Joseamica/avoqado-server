@@ -470,7 +470,7 @@ describe('Liga de pago — devolver a la tarjeta (integration, real DB)', () => 
       expect(otros).toEqual([])
       expect(aviso).toContain('Se reembolsaron en Stripe $300')
       expect(aviso).toContain('Van $800 reembolsados de los $1,200 que pagó')
-      expect(aviso).toContain('escribe 300')
+      expect(aviso).toContain('anota ahí 300; no le regreses el dinero otra vez')
       expect(await caso(l)).toMatchObject({ resolvedAt: null, observedState: { devuelto: '300.00' } })
 
       await anotar(l, 30_000)
@@ -537,7 +537,7 @@ describe('Liga de pago — devolver a la tarjeta (integration, real DB)', () => 
 
       expect(await ultimo(nuestra)).toContain('No tienes que hacer nada')
       expect(await ultimo(enCamino)).toContain('No tienes que hacer nada')
-      expect(await ultimo(mixta)).toContain('escribe 300')
+      expect(await ultimo(mixta)).toContain('anota ahí 300; no le regreses el dinero otra vez')
     })
 
     describe('nunca llegó a Stripe y pasaron los 5 minutos', () => {
@@ -573,6 +573,76 @@ describe('Liga de pago — devolver a la tarjeta (integration, real DB)', () => 
         expect((await laFila(id)).status).toBe('RECORDED')
         expect(stripe.espias.refund).toHaveBeenCalledTimes(1)
       })
+    })
+  })
+
+  describe('avisos al dueño y a los gerentes', () => {
+    /** Los de ese reembolso a la tarjeta, por persona. */
+    const avisosDe = async (cardRefundId: string) =>
+      prisma.notification.findMany({
+        where: { venueId: n.venueId, entityType: 'OnlineOrderCardRefund', entityId: cardRefundId },
+        select: { recipientId: true, title: true, message: true, actionUrl: true, actionLabel: true },
+        orderBy: { createdAt: 'asc' },
+        take: 20,
+      })
+    /** El aviso sale después de contestar: se espera a que se guarde. */
+    const esperar = async (cardRefundId: string) => {
+      for (let i = 0; i < 40 && (await avisosDe(cardRefundId)).length < 2; i++) await new Promise(r => setTimeout(r, 50))
+      return avisosDe(cardRefundId)
+    }
+    const unoPorCabeza = (l: Liga, avisos: Awaited<ReturnType<typeof avisosDe>>) => {
+      expect(avisos.map(a => a.recipientId).sort()).toEqual([n.duena, n.gerente].sort())
+      for (const a of avisos) expect(a).toMatchObject({ actionUrl: `payments/${l.paymentId}`, actionLabel: 'Ver pago' })
+      return avisos[0]
+    }
+
+    it('🔴 quedó en camino y días después el banco no lo aceptó: avisa una vez, con enlace al pago, y no anota nada', async () => {
+      const l = await liga()
+      stripe.siguiente = 'PENDING'
+      const r = await pedir(l)
+      expect(r.status).toBe('PENDING')
+      stripe.rebota((await laFila(r.cardRefundId)).stripeRefundId!)
+      await advanceCardRefund(r.cardRefundId)
+      await advanceCardRefund(r.cardRefundId)
+      expect((await laFila(r.cardRefundId)).status).toBe('FAILED')
+      expect(await reembolsosDe(l)).toEqual([])
+      expect(unoPorCabeza(l, await esperar(r.cardRefundId))).toMatchObject({
+        title: 'No salió un reembolso a la tarjeta',
+        message:
+          'Stripe no pudo regresar $500.00 a la tarjeta del cliente: no se movió dinero ni se anotó nada. Abre el pago para intentarlo otra vez o devolverlo de otra forma.',
+      })
+    })
+
+    it('si el rechazo sale al momento lo ve quien lo pidió: no se avisa', async () => {
+      const l = await liga()
+      stripe.rechaza = Object.assign(new Error('charge_already_refunded'), { type: 'StripeInvalidRequestError', statusCode: 400 })
+      const r = await pedir(l)
+      expect(r.status).toBe('FAILED')
+      await new Promise(f => setTimeout(f, 300))
+      expect(await avisosDe(r.cardRefundId)).toEqual([])
+    })
+
+    it('🔴 no se mandó porque ya lo había hecho en su Stripe: dice que falta anotar aquél y que no lo regrese otra vez', async () => {
+      const l = await liga()
+      stripe.respuesta = 'nunca'
+      const r = await pedir(l)
+      stripe.normal()
+      stripe.porFuera(l.pi, 50_000)
+      await advanceCardRefund(r.cardRefundId, new Date(Date.now() + 6 * 60_000))
+      expect(unoPorCabeza(l, await esperar(r.cardRefundId))).toMatchObject({
+        title: 'No salió un reembolso a la tarjeta',
+        message:
+          'Ese cobro ya tiene un reembolso hecho directo en tu Stripe: para no devolverlo dos veces, estos $500.00 no se mandaron. Abre el pago y anota ahí el que hiciste; no le regreses el dinero otra vez.',
+      })
+    })
+
+    it('🔴 rebotó después de anotado: un solo aviso por persona aunque Stripe lo repita, con enlace al pago', async () => {
+      const l = await liga()
+      const r = await pedir(l)
+      stripe.rebota((await laFila(r.cardRefundId)).stripeRefundId!)
+      await Promise.all([advanceCardRefund(r.cardRefundId), advanceCardRefund(r.cardRefundId)])
+      await advanceCardRefund(r.cardRefundId)
+      expect(unoPorCabeza(l, await esperar(r.cardRefundId)).title).toBe('Falló un reembolso a tarjeta')
     })
   })
 

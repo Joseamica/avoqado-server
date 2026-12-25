@@ -155,7 +155,8 @@ const stripeRejected = (error: unknown) => {
 export type DetalleDeLiga = Pick<IssueRefundInput, 'items' | 'restockItemIds' | 'tipRefundCents'>
 
 type Row = OnlineOrderCardRefund
-type Cur = { row: Row; alerted: boolean }
+/** `enLaPeticion`: quien lo pidió está esperando la respuesta y lee ahí mismo si no salió; si no, se le avisa al negocio. */
+type Cur = { row: Row; alerted: boolean; enLaPeticion?: boolean }
 
 const load = (id: string) => prisma.onlineOrderCardRefund.findUnique({ where: { id } })
 
@@ -231,7 +232,7 @@ async function moveTo(
  * Stripe no devolvió (`FAILED`/`CANCELED`, sólo con su evidencia). D661 (Task 5, r5 #4): el desenlace y, en «Nadie», el retiro de la
  * reserva de ESTE intento van bajo el candado de la orden y en la MISMA transacción: si el proceso muere después, el pedido no se queda
  * «Devolviendo…» para siempre. Con la reserva retirada vuelve a ser entregable y la cocina retoma. Fuera de la transacción: bitácora y,
- * si había reserva, aviso al negocio.
+ * si había reserva, aviso al negocio. Una liga (hz:866db0a4:D5) avisa siempre que el fallo no salga en la misma petición.
  */
 async function terminarSinDevolver(
   cur: Cur,
@@ -294,8 +295,33 @@ async function terminarSinDevolver(
       logger.error('[OnlineOrderCardRefund] no se pudo avisar al negocio', { cardRefundId: row.id, error: errorText(error) }),
     )
   }
+  if (row.paymentId && !cur.enLaPeticion) {
+    void sendVenueNotification(
+      row.venueId,
+      {
+        type: 'PAYMENT_FAILED',
+        title: 'No salió un reembolso a la tarjeta',
+        message:
+          data.lastError === YA_HECHO_EN_STRIPE
+            ? `Ese cobro ya tiene un reembolso hecho directo en tu Stripe: para no devolverlo dos veces, estos $${pesos(row.amountCents)} no se mandaron. Abre el pago y anota ahí el que hiciste; no le regreses el dinero otra vez.`
+            : `Stripe no pudo regresar $${pesos(row.amountCents)} a la tarjeta del cliente: no se movió dinero ni se anotó nada. Abre el pago para intentarlo otra vez o devolverlo de otra forma.`,
+        entityType: 'OnlineOrderCardRefund',
+        entityId: row.id,
+        priority: 'HIGH',
+        metadata: { orderId, cardRefundId: row.id },
+        ...verElPago(row.paymentId),
+      },
+      ['OWNER', 'ADMIN', 'MANAGER'],
+    ).catch(error =>
+      logger.error('[OnlineOrderCardRefund] no se pudo avisar al negocio', { cardRefundId: row.id, error: errorText(error) }),
+    )
+  }
   return true
 }
+
+/** `lastError` de una liga que no se re-envió porque el negocio ya la había reembolsado en su Stripe. */
+const YA_HECHO_EN_STRIPE = 'reembolsado directo en Stripe mientras no llegaba'
+const verElPago = (paymentId: string) => ({ actionUrl: `payments/${paymentId}`, actionLabel: 'Ver pago' })
 
 type Retirada = { orderNumber: string; status: OnlineOrderStatus; arrivedAt: Date | null; efecto: EfectoDeDevolucion | null }
 
@@ -494,7 +520,7 @@ async function findSent(cur: Cur, now: Date, limites?: ProviderRequestLimits): P
       })
       const { sinAnotarCents } = await porFueraSegunStripe(pago, { amountRefundedCents: 0, refunds })
       if (sinAnotarCents > 0) {
-        await moveTo(cur, R.FAILED, { lastError: 'reembolsado directo en Stripe mientras no llegaba' }, now)
+        await moveTo(cur, R.FAILED, { lastError: YA_HECHO_EN_STRIPE }, now)
         return
       }
     }
@@ -749,6 +775,7 @@ async function reverseRecordedRefund(cur: Cur, s: { orderId: string; paymentInte
       entityId: row.id,
       priority: 'HIGH',
       metadata: { orderId: s.orderId, cardRefundId: row.id },
+      ...(row.paymentId ? verElPago(row.paymentId) : {}),
     },
     ['OWNER', 'ADMIN', 'MANAGER'],
   ).catch(error => logger.error('[OnlineOrderCardRefund] no se pudo avisar al negocio', { cardRefundId: row.id, error: errorText(error) }))
@@ -759,10 +786,15 @@ async function reverseRecordedRefund(cur: Cur, s: { orderId: string; paymentInte
  * error no cambia el estado financiero: anota `lastError`, mueve `nextCheckAt` (r5 #4) y se re-lanza. D661 (ronda 2 de codex-r3,
  * Ruling 73): `limites` sólo los pasa el recorrido (corre bajo la bandera del job del conciliador): cada llamada a Stripe, con su plazo.
  */
-async function advance(id: string, now: Date, limites?: ProviderRequestLimits): Promise<{ status: R; alerted: boolean }> {
+async function advance(
+  id: string,
+  now: Date,
+  limites?: ProviderRequestLimits,
+  enLaPeticion = false,
+): Promise<{ status: R; alerted: boolean }> {
   const row = await load(id)
   if (!row) throw new NotFoundError('Reembolso no encontrado')
-  const cur: Cur = { row, alerted: false }
+  const cur: Cur = { row, alerted: false, enLaPeticion }
   try {
     switch (cur.row.status) {
       case R.REQUESTED:
@@ -1243,7 +1275,7 @@ export async function refundCardOnlineOrder(i: CardRefundRequest): Promise<CardR
 /** Con la fila ya guardada: habla con Stripe y contesta cómo va. Si avanzar truena, la termina el recorrido y se contesta `UNKNOWN`. */
 export async function avanzarYContestar(id: string, replay: boolean): Promise<CardRefundResult> {
   try {
-    await advanceCardRefund(id)
+    await advance(id, new Date(), undefined, true)
   } catch (error) {
     logger.warn('⚠️ [OnlineOrderCardRefund] la devolución quedó en duda; el recorrido la termina', {
       cardRefundId: id,

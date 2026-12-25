@@ -84,7 +84,7 @@ export function piezasDelAviso(d: Pick<DatosDelAviso, 'quien' | 'venta' | 'moned
      * lee «1,200» como $1.20 (hz:866db0a4:D3).
      */
     registrar: d.porRegistrarCents
-      ? `En Avoqado la venta sigue igual. Para que tus reportes descuenten el reembolso, abre el pago en Ventas › Transacciones, toca ⋯ › «Emitir reembolso» › «Reembolsos por importe» y escribe ${(d.porRegistrarCents / 100).toFixed(d.porRegistrarCents % 100 ? 2 : 0)}. Ahí sólo se anota: no le regresa dinero otra vez.`
+      ? `En Avoqado la venta sigue igual. Para que tus reportes descuenten el reembolso, abre el pago en Ventas › Transacciones, toca ⋯ › «Emitir reembolso» › «Reembolsos por importe» y anota ahí ${(d.porRegistrarCents / 100).toFixed(d.porRegistrarCents % 100 ? 2 : 0)}; no le regreses el dinero otra vez.`
       : null,
     junta: (...partes: Array<string | null | false>) => partes.filter(Boolean).join(' '),
   }

@@ -695,7 +695,9 @@ describe('aplicarReclamosDeVentas (integration, real DB)', () => {
       const [aviso] = await avisos(n)
       expect(aviso).toMatchObject({
         title: 'Se reembolsaron en Stripe los $500 de «Anticipo pastel de boda» de Luz',
-        message: expect.stringContaining('toca ⋯ › «Emitir reembolso» › «Reembolsos por importe» y escribe 500.'),
+        message: expect.stringContaining(
+          'toca ⋯ › «Emitir reembolso» › «Reembolsos por importe» y anota ahí 500; no le regreses el dinero otra vez.',
+        ),
         actionUrl: `payments/${pago.id}`,
         actionLabel: 'Ver pago',
         entityType: 'Order',
@@ -717,7 +719,7 @@ describe('aplicarReclamosDeVentas (integration, real DB)', () => {
       expect(await avisos(n)).toEqual([])
       expect(await caso(completa.pi)).toMatchObject(CERRADO)
       await revisa(n, devuelto(falta.pi, [[50_000]], 50_000))
-      expect((await avisos(n))[0].message).toContain('y escribe 300.')
+      expect((await avisos(n))[0].message).toContain('y anota ahí 300; no le regreses el dinero otra vez.')
     })
 
     it('🔴 no es de aquí: pedido en línea, depósito de una cita, cobro propio del negocio o de otra sucursal; la venta que se registra tarde sí avisa', async () => {
@@ -822,7 +824,7 @@ describe('aplicarReclamosDeVentas (integration, real DB)', () => {
         if (r.status === 'warning_closed') await pasa(n, abierto)
         await pasa(n, { ...abierto, ...r })
         await revisa(n, devuelto(pi, [[cents]], 50_000))
-        expect((await avisos(n)).at(-1)!.message).toContain(`y escribe ${cents / 100}.`)
+        expect((await avisos(n)).at(-1)!.message).toContain(`y anota ahí ${cents / 100};`)
       })
     })
 
