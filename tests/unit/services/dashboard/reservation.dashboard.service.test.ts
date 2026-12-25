@@ -5613,7 +5613,7 @@ describe('rescheduleAppointmentReservation', () => {
   // servicios dejaba viva una liga de $800 para una cita de una persona: se frena con su porqué hasta que pague o venza.
   describe('D1 r5 #2 · cita con anticipo en línea pendiente', () => {
     const TEXTO =
-      'Esta cita tiene un anticipo en línea pendiente de pago: no se le pueden cambiar los servicios ni el número de personas hasta que la clienta pague o venza su liga. Si hace falta cambiarla ya, cancélala y vuelve a agendarla.'
+      'Esta cita tiene un anticipo en línea pendiente de pago: no se le pueden cambiar los servicios ni el número de personas hasta que el cliente pague o venza su liga. Si hace falta cambiarla ya, cancélala y vuelve a agendarla.'
 
     beforeEach(() => {
       jest.spyOn(appointmentSlotHoldService, 'lockReservationForReschedule').mockResolvedValue(lockedIdentity({ partySize: 2 }))

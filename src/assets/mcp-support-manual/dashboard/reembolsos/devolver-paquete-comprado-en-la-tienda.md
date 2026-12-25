@@ -10,7 +10,7 @@ requiredPermissions:
   - orders:read
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 0171663fb58189c1e215345361e27713fc1a869d
+sourceRef: 1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf
 browserTested: 2026-12-15
 keywords:
   - la clienta quiere que le devuelva el paquete
@@ -65,21 +65,21 @@ Después el renglón dice «Retirado · devuelto $400 de $1,000» y trae *Devolv
 
 ## Problemas frecuentes
 
-- Si el paquete se pagó con tarjeta en la terminal, sale «Este paquete se pagó con tarjeta: devuélvelo en la terminal con la tarjeta de la clienta y luego toca «Retirar el paquete» en el folio». Sigue la guía de retirar un paquete devuelto en la terminal. La hoja no trae ningún destino elegido («Elige a dónde se devuelve»): si eliges *Saldo a favor*, el dinero no regresa a la tarjeta, se queda como saldo de la clienta en el negocio. Si la terminal ya no lo deja (pasó el corte), devuélvelo a saldo a favor, o pide la devolución a Soporte del procesador y anótala con *Ya se devolvió por fuera*.
+- Si el paquete se pagó con tarjeta en la terminal, sale «Este paquete se pagó con tarjeta: devuélvelo en la terminal con la tarjeta del cliente y luego toca «Retirar el paquete» en el folio». Sigue la guía de retirar un paquete devuelto en la terminal. La hoja no trae ningún destino elegido («Elige a dónde se devuelve»): si eliges *Saldo a favor*, el dinero no regresa a la tarjeta, se queda como saldo de la clienta en el negocio. Si la terminal ya no lo deja (pasó el corte), devuélvelo a saldo a favor, o pide la devolución a Soporte del procesador y anótala con *Ya se devolvió por fuera*.
 - Si sale «Este cobro con tarjeta no se hizo en una terminal de Avoqado: devuélvelo donde se cobró y regístralo con «Ya se devolvió por fuera»», devuélvelo donde se cobró y anótalo con esa opción.
 - «No tienes permiso para esto. Pídeselo a quien administra el negocio.»: te falta uno de los dos permisos, o te lo quitaron mientras tenías la hoja abierta.
 - «Este paquete ya se devolvió.»: ya se retiró. Sólo queda *Devolver más* si le falta dinero por devolver.
-- «La clienta acaba de usar el paquete: revisa el importe.»: cambiaron sus clases mientras tenías la hoja abierta. Revisa el importe que sale ahora y vuelve a tocar.
+- «El cliente acaba de usar el paquete: revisa el importe.»: cambiaron sus clases mientras tenías la hoja abierta. Revisa el importe que sale ahora y vuelve a tocar.
 - «Mientras capturabas se registró otra devolución: revísala.»: otra persona o la terminal devolvió algo de este folio. Revisa la lista antes de devolver.
 - «A este paquete sólo le quedan $… por devolver.»: el importe pasa de lo que le queda al paquete; baja el importe.
 - «Ya salió dinero de este paquete: resuélvelo en el caso del folio.»: la terminal devolvió dinero de este folio, o alguien lo anotó con *Ya se devolvió por fuera*, y ya no alcanza para el paquete. La venta trae el aviso «Paquete sin respaldo», con cada devolución, y se resuelve ahí (guía de retirar un paquete devuelto en la terminal). Después vuelve a devolver.
 - «Esta devolución le quitaría su dinero a otro paquete de este folio. Ahora puedes devolver hasta $…; para devolver más, retira antes el otro paquete.»: el folio trae dos paquetes y lo que pides dejaría sin dinero al otro. Devuelve a lo más el importe que dice (si dice $0.00, por ahora nada), o usa *Retirar el paquete* en el otro si la clienta ya no lo va a usar.
 - «Te falta el permiso para devolver efectivo de la caja» o «Para devolver en efectivo necesitas el permiso «Reembolsar en efectivo un cobro que no fue en efectivo».»: ese destino pide otro permiso; elige otro destino o pídelo a un gerente.
 - «Este cobro no se devuelve así: vuelve a abrir «Devolver paquete» y elige uno de sus destinos.»: cierra la hoja, ábrela otra vez y elige uno de los destinos que ofrece.
-- «Este paquete se pagó con tarjeta: devuélvelo en la terminal con la tarjeta de la clienta y luego toca «Retirar el paquete» en el folio.»: Avoqado no devuelve a una tarjeta de la terminal; hazlo en la terminal y retira el paquete.
+- «Este paquete se pagó con tarjeta: devuélvelo en la terminal con la tarjeta del cliente y luego toca «Retirar el paquete» en el folio.»: Avoqado no devuelve a una tarjeta de la terminal; hazlo en la terminal y retira el paquete.
 - «A los cobros de este paquete ya no les queda nada por devolver.»: no hay dinero por devolver en ningún cobro.
 - «Este paquete todavía no se paga: si ya no lo quiere, quítalo del folio antes de cobrar.»: la venta no está pagada completa y no hay clases ni dinero apartado; quita el paquete de la venta.
-- «Este paquete no tiene clienta: agrega la clienta al folio y vuelve a intentar.»: ponle cliente a la venta.
+- «Este paquete no tiene cliente: agrega uno al folio y vuelve a intentar.»: ponle cliente a la venta.
 - Si en *Compras* sale «Esta compra se pagó en el folio …: devuélvela con «Devolver paquete».», abre la venta con *Devolver desde la venta* o con la liga «Tienda · folio …» y sigue estos pasos.
 - En *Transacciones*, *Reembolsos por importe* sólo deja devolver lo que no es del paquete: el máximo ya viene topado y dice «Lo del paquete se devuelve en la venta, con «Devolver paquete»», con la liga *Ir a la venta*. Ábrela y usa estos pasos.
 - Si en el POS sale «Lo del paquete se devuelve desde el panel, con «Devolver paquete». Si ya le devolviste el dinero, regístralo ahí con «Ya se devolvió por fuera».», usa estos pasos. Si sale «Este negocio vende paquetes en la tienda: las devoluciones se hacen desde su venta.», abre la venta y devuelve desde ahí.

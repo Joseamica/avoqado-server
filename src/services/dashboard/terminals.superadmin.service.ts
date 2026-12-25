@@ -4,7 +4,7 @@ import { assertDeviceActionSupported } from '../device-capabilities.service'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { BadRequestError, ConflictError, IncompatibleDeviceError, NotFoundError, TerminalBrandChangeBlocked } from '../../errors/AppError'
-import { generateActivationCode as generateActivationCodeUtil } from './terminal-activation.service'
+import { generateActivationCode as generateActivationCodeUtil, TERMINAL_RETIRADA } from './terminal-activation.service'
 import { notifyAffectedTerminals } from '../superadmin/merchantAccount.service'
 import { tpvCommandQueueService } from '../tpv/command-queue.service'
 import { updateTpvSettings, type TpvSettings } from './tpv.dashboard.service'
@@ -174,12 +174,13 @@ export async function getAllTerminals(filters?: { venueId?: string; status?: str
         },
       },
     },
+    omit: { activationCode: false },
     orderBy: {
       createdAt: 'desc',
     },
   })
 
-  const terminalsWithMigration = terminals.map(({ commandQueue, commandTokenHash: _credential, ...terminal }) => ({
+  const terminalsWithMigration = terminals.map(({ commandQueue, ...terminal }) => ({
     ...terminal,
     migration: computeTerminalMigration(commandQueue?.[0], terminal.lastActivationStatusCheckAt, terminal.commandSessionId),
   }))
@@ -200,6 +201,7 @@ export async function getTerminalById(terminalId: string) {
 
   const terminal = await prisma.terminal.findUnique({
     where: { id: terminalId },
+    omit: { activationCode: false },
     include: {
       venue: {
         select: {
@@ -233,9 +235,8 @@ export async function getTerminalById(terminalId: string) {
         select: { requestId: true, venueId: true, amountCents: true, status: true, createdAt: true },
       })
     : null
-  const { commandTokenHash: _credential, ...publicTerminal } = terminal
   return {
-    ...publicTerminal,
+    ...terminal,
     migration: computeTerminalMigration(command, terminal.lastActivationStatusCheckAt, terminal.commandSessionId),
     blockingPaymentRequest: bloqueo
       ? {
@@ -454,7 +455,7 @@ export async function createTerminal(data: {
   let activationCodeData = null
   if (data.generateActivationCode && data.staffId) {
     activationCodeData = await generateActivationCodeUtil(terminal.id, data.staffId)
-    logger.info(`Activation code generated for terminal ${terminal.id}: ${activationCodeData.activationCode}`)
+    logger.info(`Activation code generated for terminal ${terminal.id}`)
   }
 
   await logAction({
@@ -975,27 +976,24 @@ export async function sendRemoteActivation(terminalId: string, staffId: string) 
     throw new NotFoundError('Terminal not found')
   }
 
+  // Va primero: a una retirada no se le pide encenderla ni conectarla.
+  if (terminal.status === 'RETIRED') {
+    throw new BadRequestError(TERMINAL_RETIRADA)
+  }
+
   // Validate terminal is not already activated
   if (terminal.activatedAt) {
-    throw new BadRequestError('Terminal is already activated')
+    throw new BadRequestError('Esta terminal ya está activada.')
   }
 
   // Validate terminal has a serial number (required for identification)
   if (!terminal.serialNumber) {
-    throw new BadRequestError('Terminal must have a serial number for remote activation')
+    throw new BadRequestError('Esta terminal no tiene número de serie, y sin él no se puede activar a distancia.')
   }
 
   // Check if terminal has ever sent a heartbeat (proof of physical device)
   if (!terminal.lastHeartbeat) {
-    throw new BadRequestError(
-      'Terminal must send at least one heartbeat before remote activation. ' +
-        'Please ensure the physical terminal is powered on and connected to the internet.',
-    )
-  }
-
-  // Validate terminal status - should be INACTIVE
-  if (terminal.status === 'RETIRED') {
-    throw new BadRequestError('Cannot activate a retired terminal')
+    throw new BadRequestError('Esta terminal todavía no se ha conectado. Enciéndela y conéctala a internet, y vuelve a intentarlo.')
   }
 
   // Get staff info for audit trail

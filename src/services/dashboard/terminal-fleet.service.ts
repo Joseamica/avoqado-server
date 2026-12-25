@@ -56,6 +56,7 @@ export async function getTpvFleet(filters: TpvFleetFilters = {}) {
           select: { id: true, createdAt: true, payload: true, status: true },
         },
       },
+      omit: { activationCode: false },
     }),
     prisma.terminal.count({ where }),
     prisma.terminal.count({ where: base }),
@@ -65,7 +66,7 @@ export async function getTpvFleet(filters: TpvFleetFilters = {}) {
     prisma.terminal.count({ where: { ...base, status: 'MAINTENANCE' } }),
   ])
   return {
-    data: rows.map(({ commandQueue, commandTokenHash: _credential, ...terminal }) => ({
+    data: rows.map(({ commandQueue, ...terminal }) => ({
       ...toDeviceManagementDto(terminal),
       migration: computeTerminalMigration(commandQueue[0], terminal.lastActivationStatusCheckAt, terminal.commandSessionId),
     })),

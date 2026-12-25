@@ -11,7 +11,7 @@ money: true
 versionMin: 2.22.7
 versionMax: 2.25.1
 sourceRepo: avoqado-tpv
-sourceRef: 8c0f0216a97f908779c261fff336782340057d12
+sourceRef: c582981d2a5cade6e1763634326f9251ee914d0f
 deviceTested: 2026-12-16
 keywords:
   - se prepara al llegar
@@ -44,7 +44,7 @@ keywords:
 
 Esto pasa cuando en el panel el negocio eligió «No, entran solos» y prendió «Recibir pedidos aunque no haya nadie en caja». La clienta puede pedir con la caja apagada o fuera de horario: su pedido espera en «Se prepara al llegar», no suena, no se le cobra nada y la cocina no lo recibe hasta que llega y paga en caja.
 
-En el inicio, el recuadro *Pedidos por pagar* lo cuenta: «1 se prepara al llegar», «2 se preparan al llegar» o, si también hay por entregar, «1 por entregar · 2 se preparan al llegar». Arriba de la sección dice «Los pidieron antes de que abrieras caja. No van a cocina hasta que la clienta llegue y los cobres.».
+En el inicio, el recuadro *Pedidos por pagar* lo cuenta: «1 se prepara al llegar», «2 se preparan al llegar» o, si también hay por entregar, «1 por entregar · 2 se preparan al llegar». Arriba de la sección dice «Los pidieron antes de que abrieras caja. No van a cocina hasta que el cliente llegue y los cobres.».
 
 Desde la versión 2.25.1, un pedido que dice «Para la salida de hoy, 09:00 · Yoga» lo pidió la clienta al reservar su clase: se cobra igual, con *Ya llegó*, pero su comanda sale sola unos minutos antes de que termine su clase, no al cobrarlo. Con uno de esos, arriba de la sección dice «Los pidieron para cuando termine su clase: cóbralos cuando pasen y salen solos a su hora.»; si hay de los dos, salen las dos notas. Para lo demás, ve la guía de pedidos para la salida de una clase.
 
@@ -69,7 +69,7 @@ En las versiones de la terminal que todavía no piden el PIN, sin esos permisos 
 - Lo cobraste y no salió su comanda: si dice «Pagado · sale sola a las …», es para la salida de una clase y todavía no es su hora. Está en «Por entregar», abajo, en «Salen solos a su hora». Si lo quiere antes, toca *Preparar ya* y confirma *Sí, preparar*.
 - «No se pudo confirmar si ya llegó: vuelve a tocar «Ya llegó» o búscalo en «Por pagar»»: la respuesta no llegó a tiempo. Vuelve a tocar *Ya llegó*: es seguro, nunca abre dos cuentas, y si un gerente ya puso su PIN no se lo vuelve a pedir. Si ya no sale en la sección, el folio está en «Por pagar»: cóbralo desde ahí.
 - «El folio … ya está en «Por pagar»: cóbralo desde ahí» o «Ya quedó pagado: entrégalo»: otra caja ya lo abrió o lo cobró. Cóbralo o entrégalo desde su sección.
-- «Este pedido ya se entregó», «Este pedido se canceló» o «La clienta ya lo había cancelado»: no hay nada que cobrar.
+- «Este pedido ya se entregó», «Este pedido se canceló» o «El cliente ya lo había cancelado»: no hay nada que cobrar.
 - «Tu puesto ya no puede recibir pedidos en línea: toca «Ya llegó» otra vez y un gerente pone su PIN» o «Tu puesto ya no puede cancelar pedidos: toca «Cancelar pedido» otra vez y un gerente pone su PIN»: a tu puesto le quitaron ese permiso mientras la lista estaba abierta. Vuelve a tocarlo y que un gerente ponga su PIN. En versiones anteriores dice «Tu puesto ya no puede cobrar pedidos en línea»: pide a un gerente que lo haga.
 - «La autorización ya no sirve…» (con «Pide el PIN otra vez») o «El gerente que autorizó ya no puede autorizar esto. Pide el PIN a otro.»: el pedido cambió, el PIN ya se usó o ese gerente ya no tiene el permiso. Vuelve a tocar el botón y que un gerente ponga su PIN.
 - «No sé cómo quedó el pedido …: revisa con el gerente antes de cobrar» o «Este pedido ya llegó a caja como folio …. Pide a un gerente que lo revise.»: no lo cobres; que un gerente lo revise.

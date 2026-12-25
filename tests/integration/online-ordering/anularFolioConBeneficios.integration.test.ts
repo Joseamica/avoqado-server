@@ -452,7 +452,7 @@ const depsDelScript = (): DepsAplicar => ({
 })
 
 const AVISO_CON_CORTESIA = (n: string, monto: string) =>
-  `Pedido #${n}: se cobró después de vencer y se respetó su precio; su beneficio de $${monto} ya había regresado a la clienta.`
+  `Pedido #${n}: se cobró después de vencer y se respetó su precio; su beneficio de $${monto} ya había regresado al cliente.`
 
 /**
  * G3: las tres publicaciones de después del commit que acompañan a un folio que pasa a «Por entregar» (evento en vivo, aviso a la
@@ -514,7 +514,7 @@ async function reasignarA(orderId: string, pesos: number) {
 
 /** S9 v5: el texto D2, cuando el dinero llega y la cuenta sigue cancelada (el cripto no la reabre). */
 const AVISO_D2 = (n: string, monto: string) =>
-  `Pedido #${n}: llegó un cobro después de cancelarse y la cuenta sigue cancelada; su beneficio de $${monto} ya había regresado a la clienta. Decide si lo devuelves o reabres la cuenta.`
+  `Pedido #${n}: llegó un cobro después de cancelarse y la cuenta sigue cancelada; su beneficio de $${monto} ya había regresado al cliente. Decide si lo devuelves o reabres la cuenta.`
 
 /** La pasada completa del trabajo de cada 30 s, con sus dependencias reales (sin cron). */
 const trabajo = new OnlineOrderAcceptanceExpiryJob({ cron: { start: jest.fn(), stop: jest.fn() } as never })

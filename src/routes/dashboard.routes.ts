@@ -31,6 +31,7 @@ import { requireVenueRole } from '../middlewares/requireVenueRole.middleware'
 import { authorizeRole } from '../middlewares/authorizeRole.middleware'
 import { chatbotRateLimitMiddleware } from '../middlewares/chatbot-rate-limit.middleware'
 import { tokenBudgetMiddleware } from '../middlewares/token-budget.middleware'
+import { enLaSucursalDeLaPantalla } from '../middlewares/sucursalDeLaPantalla.middleware'
 import { passwordResetRateLimiter } from '../middlewares/password-reset-rate-limit.middleware'
 import { requireJsonBodyMiddleware } from '../middlewares/requireJsonBody.middleware'
 import { validateRequest } from '../middlewares/validation' // Verifica esta ruta
@@ -5475,7 +5476,7 @@ router.patch(
  *       - Requires 'tpv:update' permission
  *       - Codes expire (7 days; 30 for terminals bought online)
  *       - Single-use codes (cleared after activation)
- *       - Cannot generate code for already activated terminal
+ *       - Cannot generate code for an already activated or a retired terminal
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -5520,7 +5521,7 @@ router.patch(
  *                   type: string
  *                   description: Venue name
  *       400:
- *         description: Bad request (terminal already activated)
+ *         description: Bad request (terminal already activated or retired)
  *       401:
  *         description: Unauthorized
  *       403:
@@ -10555,7 +10556,7 @@ router.post(
  *                     periodEndsAt: { type: string, format: date-time }
  *       401: { $ref: '#/components/responses/UnauthorizedError' }
  */
-router.get('/tokens/status', authenticateTokenMiddleware, tokenBudgetController.getStatus)
+router.get('/tokens/status', authenticateTokenMiddleware, enLaSucursalDeLaPantalla, tokenBudgetController.getStatus)
 
 /**
  * @openapi
@@ -10590,6 +10591,7 @@ router.get('/tokens/status', authenticateTokenMiddleware, tokenBudgetController.
 router.post(
   '/tokens/purchase',
   authenticateTokenMiddleware,
+  enLaSucursalDeLaPantalla,
   authorizeRole([StaffRole.OWNER, StaffRole.ADMIN]),
   tokenBudgetController.purchase,
 )
@@ -10631,6 +10633,7 @@ router.post(
 router.put(
   '/tokens/auto-recharge',
   authenticateTokenMiddleware,
+  enLaSucursalDeLaPantalla,
   authorizeRole([StaffRole.OWNER, StaffRole.ADMIN]),
   tokenBudgetController.updateAutoRecharge,
 )
@@ -10666,6 +10669,7 @@ router.put(
 router.get(
   '/tokens/history',
   authenticateTokenMiddleware,
+  enLaSucursalDeLaPantalla,
   authorizeRole([StaffRole.OWNER, StaffRole.ADMIN]),
   tokenBudgetController.getHistory,
 )
@@ -10693,6 +10697,7 @@ router.get(
 router.get(
   '/tokens/analytics',
   authenticateTokenMiddleware,
+  enLaSucursalDeLaPantalla,
   authorizeRole([StaffRole.OWNER, StaffRole.ADMIN]),
   tokenBudgetController.getAnalytics,
 )

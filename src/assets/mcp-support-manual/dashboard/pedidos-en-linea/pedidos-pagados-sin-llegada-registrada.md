@@ -8,7 +8,7 @@ requiredPermissions:
   - orders:update
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 7af14d6370c9eea85d746b42d9ecd4790f5f8dea
+sourceRef: 1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf
 browserTested: 2026-12-24
 keywords:
   - sin llegada registrada

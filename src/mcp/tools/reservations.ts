@@ -550,7 +550,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
             message:
               `Vas a cambiar la reserva ${confirmationCode} a la clase del ${nueva.startsAt.toISOString()}: se cancela la de ahora y se ` +
               'reserva la nueva en un solo paso, con las mismas personas; sus clases del paquete y su depósito pasan a la nueva sin multa, ' +
-              'y la clienta recibe el aviso del cambio con un código nuevo. Si no cabe, no cambia nada. ' +
+              'y el cliente recibe el aviso del cambio con un código nuevo. Si no cabe, no cambia nada. ' +
               `Confirma con el operador y, sólo con su sí, vuelve a llamar con los mismos datos más este confirmationToken (vale ${CONFIRMATION_TTL / 60} minutos).`,
             confirmationToken: issueConfirmation(scope, 'change_reservation_class', binding),
             expiresInSeconds: CONFIRMATION_TTL,

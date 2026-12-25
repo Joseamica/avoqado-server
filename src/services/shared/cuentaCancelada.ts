@@ -599,8 +599,8 @@ async function avisarDelCobroTardioEnTx(
   const message = !d.cortesia.gt(0)
     ? `El pedido #${d.orderNumber} se había cancelado y después se registró su cobro. Revisa con quien lo canceló.`
     : d.sigueCancelada
-      ? `Pedido #${d.orderNumber}: llegó un cobro después de cancelarse y la cuenta sigue cancelada; su beneficio de $${d.cortesia.toFixed(2)} ya había regresado a la clienta. Decide si lo devuelves o reabres la cuenta.`
-      : `Pedido #${d.orderNumber}: se cobró después de vencer y se respetó su precio; su beneficio de $${d.cortesia.toFixed(2)} ya había regresado a la clienta.`
+      ? `Pedido #${d.orderNumber}: llegó un cobro después de cancelarse y la cuenta sigue cancelada; su beneficio de $${d.cortesia.toFixed(2)} ya había regresado al cliente. Decide si lo devuelves o reabres la cuenta.`
+      : `Pedido #${d.orderNumber}: se cobró después de vencer y se respetó su precio; su beneficio de $${d.cortesia.toFixed(2)} ya había regresado al cliente.`
   if (gerentes.length > 0) {
     await tx.notification.createMany({
       data: gerentes.map(g => ({
