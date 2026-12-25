@@ -254,6 +254,8 @@ interface LockedPaymentRow {
   orderId: string | null
   shiftId: string | null
   merchantAccountId: string | null
+  /** hz:866db0a4:D4: el canal en línea del cobro (liga, checkout web); sin él, el dinero entró por la caja o la terminal. */
+  ecommerceMerchantId: string | null
   processorData: Prisma.JsonValue | null
   /** T10 fix r1: el PaymentIntent de Stripe (u otra referencia del procesador); con él se ven las devoluciones a tarjeta en curso. */
   processorId: string | null
@@ -549,6 +551,7 @@ export async function bloquearCobroParaReembolso(
       "orderId",
       "shiftId",
       "merchantAccountId",
+      "ecommerceMerchantId",
       "processorData",
       "processorId",
       "cardBrand",
@@ -1990,7 +1993,10 @@ export async function issueRefund(input: IssueRefundInput): Promise<IssueRefundR
             : {}),
           tenderCommission: 'NONE',
           // T10: la devolución de un pedido en línea no le resta al turno vivo (el cobro de Stripe nunca entró a uno).
-          shift: input.viaOnlineOrders ? 'INHERIT_ORIGINAL' : 'CLAIM_LIVE',
+          // hz:866db0a4:D4: tampoco la de una liga u otro cobro en línea que nunca tuvo turno. Sólo aquí, NO en `writeRefundInTx` ni en
+          // `claimShiftForRefund`: por ahí pasa «Cambio», que resta la venta vieja y suma la nueva en el mismo turno; sin la resta, el
+          // corte quedaría inflado.
+          shift: input.viaOnlineOrders || (original.ecommerceMerchantId && !original.shiftId) ? 'INHERIT_ORIGINAL' : 'CLAIM_LIVE',
           provenance: 'MANUAL',
           bloqueado: cobro,
           ...(input.paquete ? { paquete: input.paquete } : {}),

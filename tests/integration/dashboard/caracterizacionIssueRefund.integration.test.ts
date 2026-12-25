@@ -15,7 +15,7 @@ import prisma from '@/utils/prismaClient'
 import { setupTestData, teardownTestData } from '@tests/helpers/test-data-setup'
 import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
 import { getTenderCommissionsReport } from '@/services/dashboard/tenderType.dashboard.service'
-import { abrirTurno, limpiarVenue, sembrarCobro } from './sembrarCobroParaReembolso'
+import { abrirTurno, crearCanalEnLinea, limpiarVenue, sembrarCobro } from './sembrarCobroParaReembolso'
 
 jest.setTimeout(60000)
 
@@ -224,5 +224,82 @@ describe('CARACTERIZACION issueRefund (dashboard) — la fila exacta de hoy', ()
     // Un solo tipo con comisión en este venue: el del cobro de $200 de la prueba anterior.
     expect(reporte.rows).toHaveLength(1)
     expect(reporte.rows[0]).toMatchObject({ count: 1, gross: 200, commission: 60, net: 140 }) // los $200 del cobro, sin restar el reembolso
+  })
+})
+
+// hz:866db0a4:D4: lo cobrado por internet nunca sumó al turno de la caja, así que devolverlo no se lo resta.
+describe('issueRefund y el turno abierto de la caja', () => {
+  let venueId: string
+  let staffId: string
+  let turnoId: string
+  let canalId: string
+
+  beforeAll(async () => {
+    const testData = await setupTestData()
+    venueId = testData.venue.id
+    staffId = testData.staff[0].id
+    canalId = (await crearCanalEnLinea(venueId)).id
+    turnoId = (await abrirTurno(venueId, staffId)).id
+  })
+
+  beforeEach(() => prisma.shift.update({ where: { id: turnoId }, data: { totalSales: 1000, totalTips: 100 } }))
+
+  afterAll(async () => {
+    await limpiarVenue(venueId)
+    await teardownTestData()
+  })
+
+  const turno = () => prisma.shift.findUniqueOrThrow({ where: { id: turnoId } })
+  const totales = async () => {
+    const { totalSales, totalTips } = await turno()
+    return [totalSales.toFixed(2), totalTips.toFixed(2)]
+  }
+  const devolver = (paymentId: string, amount: number) => issueRefund({ venueId, paymentId, amount, reason: 'OTHER', staffId })
+
+  it('una liga de pago sin turno, en dos partes y con propina: el turno queda igual y la devolución queda registrada', async () => {
+    const { pago } = await sembrarCobro({ venueId, staffId, saleCents: 20000, tipCents: 2000, ecommerceMerchantId: canalId })
+    const antes = await turno()
+
+    const parcial = await devolver(pago.id, 5500)
+    const resto = await devolver(pago.id, 16500)
+
+    expect([parcial, resto]).toMatchObject([
+      { amount: 55, remainingRefundable: 165 },
+      { amount: 165, remainingRefundable: 0 },
+    ])
+    expect(await turno()).toEqual(antes)
+    const filas = await prisma.payment.findMany({
+      where: { orderId: pago.orderId, type: 'REFUND' },
+      orderBy: { createdAt: 'asc' },
+      take: 5,
+    })
+    expect(filas.map(f => [f.shiftId, f.amount.toFixed(2), f.tipAmount.toFixed(2), f.status])).toEqual([
+      [null, '-50.00', '-5.00', 'COMPLETED'],
+      [null, '-150.00', '-15.00', 'COMPLETED'],
+    ])
+    expect(filas.map(f => (f.processorData as { shiftBackfilled?: boolean }).shiftBackfilled)).toEqual([false, false])
+    // No es una devolución que se quedó sin turno: nadie la tiene que conciliar.
+    const pendientes = { venueId, entityId: { in: filas.map(f => f.id) }, action: 'PAYMENT_WITHOUT_SHIFT' }
+    expect(await prisma.activityLog.count({ where: pendientes })).toBe(0)
+  })
+
+  it('un cobro de caja con su turno le resta al turno abierto, como hoy', async () => {
+    const { pago } = await sembrarCobro({ venueId, staffId, saleCents: 20000, tipCents: 2000, shiftId: turnoId })
+    const { refundId } = await devolver(pago.id, 22000)
+    expect(await totales()).toEqual(['800.00', '80.00'])
+    expect((await prisma.payment.findUniqueOrThrow({ where: { id: refundId } })).shiftId).toBe(turnoId)
+  })
+
+  it('un cobro de la terminal que se quedó sin turno (sin canal en línea) también le resta, como hoy', async () => {
+    const { pago } = await sembrarCobro({ venueId, staffId, saleCents: 10000 })
+    const { refundId } = await devolver(pago.id, 10000)
+    expect(await totales()).toEqual(['900.00', '100.00'])
+    expect((await prisma.payment.findUniqueOrThrow({ where: { id: refundId } })).shiftId).toBe(turnoId)
+  })
+
+  it('un cobro en línea que sí entró a un turno le resta, como hoy', async () => {
+    const { pago } = await sembrarCobro({ venueId, staffId, saleCents: 10000, shiftId: turnoId, ecommerceMerchantId: canalId })
+    await devolver(pago.id, 10000)
+    expect(await totales()).toEqual(['900.00', '100.00'])
   })
 })

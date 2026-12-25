@@ -423,6 +423,42 @@ describe('refund.dashboard.service', () => {
     })
   })
 
+  // hz:866db0a4:D4: el cobro de una liga nunca sumó a un turno; su devolución no se lo resta al de la caja.
+  it.each([
+    ['en línea y sin turno: no toca el turno abierto', { ecommerceMerchantId: 'canal-1', shiftId: null }, 0],
+    ['en línea pero con turno: le resta', { ecommerceMerchantId: 'canal-1', shiftId: 'shift-viejo' }, 1],
+    ['de la terminal sin turno: le resta', { ecommerceMerchantId: null, shiftId: null }, 1],
+  ])('cobro %s', async (_caso, cobro, reclamos) => {
+    prismaMock.payment.findFirst.mockResolvedValue({ orderId: 'order-1', order: { updatedAt: ORDER_GENERATION } } as any)
+    prismaMock.$queryRaw
+      .mockResolvedValueOnce([
+        {
+          id: 'payment-original',
+          venueId: 'venue-1',
+          status: TransactionStatus.COMPLETED,
+          type: PaymentType.REGULAR,
+          method: 'CREDIT_CARD',
+          source: 'WEB',
+          amount: 250,
+          tipAmount: 0,
+          orderId: 'order-1',
+          merchantAccountId: null,
+          processorData: {},
+          fundsFlow: 'AVOQADO_PROCESSED',
+          ...cobro,
+        },
+      ])
+      .mockResolvedValueOnce([])
+    prismaMock.payment.create.mockResolvedValue({ id: 'refund-web-1' })
+    prismaMock.shift.findFirst.mockResolvedValue({ id: 'shift-negocio', status: 'OPEN' } as never)
+    prismaMock.shift.updateMany.mockResolvedValue({ count: 1 } as never)
+
+    await issueRefund({ venueId: 'venue-1', paymentId: 'payment-original', amount: 25000, reason: 'CUSTOMER_REQUEST' as any })
+
+    expect(prismaMock.shift.updateMany).toHaveBeenCalledTimes(reclamos)
+    expect(prismaMock.payment.create.mock.calls.at(-1)![0].data.shiftId).toBe(reclamos ? 'shift-negocio' : undefined)
+  })
+
   it('reestablece paymentId + venueId + orderId bajo lock y conserva el mismo alcance al actualizar', async () => {
     prismaMock.$queryRaw
       .mockResolvedValueOnce([

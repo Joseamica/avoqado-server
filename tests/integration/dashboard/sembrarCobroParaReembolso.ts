@@ -46,6 +46,27 @@ export async function abrirTurno(venueId: string, staffId: string) {
   return prisma.shift.create({ data: { venueId, staffId, startTime: new Date(), status: 'OPEN', startingCash: 0 } })
 }
 
+/** Un canal de cobro en línea. Se borra solo con su sucursal (cascada); el proveedor es compartido y se queda. */
+export async function crearCanalEnLinea(venueId: string) {
+  const proveedor = await prisma.paymentProvider.upsert({
+    where: { code: 'CANAL_EN_LINEA_PRUEBA' },
+    create: { code: 'CANAL_EN_LINEA_PRUEBA', name: 'Canal en línea (prueba)', type: 'PAYMENT_PROCESSOR' },
+    update: {},
+  })
+  return prisma.ecommerceMerchant.create({
+    data: {
+      venueId,
+      channelName: 'Web',
+      businessName: 'Canal de prueba',
+      contactEmail: `${venueId}@example.test`,
+      publicKey: `pk_test_${venueId}`,
+      secretKeyHash: `hash-${venueId}`,
+      providerId: proveedor.id,
+      providerCredentials: {},
+    },
+  })
+}
+
 interface CobroInput {
   venueId: string
   staffId: string
@@ -54,6 +75,8 @@ interface CobroInput {
   /** `null` = cobro sin tipo de pago del catálogo (efectivo clásico). */
   commissionPercent?: number | null
   shiftId?: string | null
+  /** Canal en línea: el cobro queda como lo deja una liga de pago (tarjeta, por internet, con su canal y sin turno). */
+  ecommerceMerchantId?: string
   items?: Array<{ productId: string; productName: string; quantity: number; totalCents: number }>
 }
 
@@ -126,6 +149,14 @@ export async function sembrarCobro(input: CobroInput) {
             tenderCommissionPercent: percent!,
             tenderCommissionAmount: pesos(input.saleCents).mul(percent!).div(100).toDecimalPlaces(2),
             fundsFlow: 'EXTERNAL_RECORDED' as const,
+          }
+        : {}),
+      ...(input.ecommerceMerchantId
+        ? {
+            ecommerceMerchantId: input.ecommerceMerchantId,
+            method: 'CREDIT_CARD' as const,
+            source: 'WEB' as const,
+            fundsFlow: 'AVOQADO_PROCESSED' as const,
           }
         : {}),
     },

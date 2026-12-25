@@ -13,6 +13,7 @@ import { mezclaDeLaOrden } from '@/services/fiscal/mezclaDeOrden'
 import { libroDeLaOrden } from '@/services/fiscal/libroDeLaOrden'
 import { loadSaleForExchange } from '@/services/exchanges/exchangeSale'
 import { modesForExchangeCreditRoot } from '@/services/exchanges/exchangeRules'
+import { crearCanalEnLinea } from '../dashboard/sembrarCobroParaReembolso'
 import { seedClothingSale } from './seedExchange'
 
 jest.mock('@/communication/sockets', () => ({
@@ -229,6 +230,24 @@ describe('even exchange (E1)', () => {
         expectedQuantityBase: new Prisma.Decimal(1),
       },
     ])
+  })
+
+  // hz:866db0a4:D4: el Cambio resta la venta vieja y suma la nueva en el mismo turno. Si dejara de restar la de internet, el corte se infla.
+  it('un cambio parejo de una venta en línea sin turno deja la venta del turno igual', async () => {
+    const s = await seed({ card: true })
+    const canal = await crearCanalEnLinea(s.venueId)
+    await prisma.payment.update({
+      where: { id: s.payments[0].id },
+      data: { ecommerceMerchantId: canal.id, source: 'WEB', shiftId: null, merchantAccountId: null },
+    })
+    await prisma.order.update({ where: { id: s.order.id }, data: { shiftId: null } })
+    const { exchange: e } = await createExchange(s.input())
+    const filas = await prisma.payment.findMany({ where: { id: { in: [...e.refundPaymentIds, ...e.paymentIds] } }, take: 5 })
+    expect(filas.map(f => [Number(f.amount), f.shiftId]).sort()).toEqual([
+      [-500, s.shift.id],
+      [500, s.shift.id],
+    ])
+    expect(Number((await prisma.shift.findUniqueOrThrow({ where: { id: s.shift.id } })).totalSales)).toBe(500)
   })
 
   it('rolls everything back when the SECOND refund slice fails', async () => {
