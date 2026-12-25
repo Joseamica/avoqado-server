@@ -370,7 +370,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/cobrar-mesa-con-un-cambio-rechazado": {
-      "sha256": "9bb491693659602fb61b832cb655ee568f3e6569cc2c377e84c50d77ffd1690c",
+      "sha256": "fa24feceee3a5640b9a7645d0007fa411ee6f6fabe8af74cdeb76df4f70a539f",
       "requiredPermissions": [
         "payments:pos-section",
         "tables:read"
