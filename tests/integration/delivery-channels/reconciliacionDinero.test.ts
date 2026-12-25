@@ -11,6 +11,7 @@ import logger from '@/config/logger'
 import { ingestDeliveryOrder } from '@/services/delivery-channels/core/deliveryOrderIngestion.service'
 import { applyDeliveryRefund } from '@/services/delivery-channels/core/applyDeliveryRefund.service'
 import { LECTURA_PROVEEDOR_MS, reconcileDeliveryOrderFromProvider } from '@/services/delivery-channels/core/deliveryReconciliation.service'
+import { applyLineRemoval } from '@/services/delivery-channels/core/lineRemoval.service'
 import { uberAdapter } from '@/services/delivery-channels/providers/uber-eats/uber.adapter'
 import type { NormalizedDeliveryItem, NormalizedDeliveryOrder, NormalizedDeliveryPayment } from '@/services/delivery-channels/core/types'
 import { CANDADO_TX_TIMEOUT_MS } from '@/services/delivery-channels/core/deliveryOrderLock'
@@ -21,6 +22,8 @@ import { mezclaPorTratamiento } from '@/services/fiscal/mezclaDeOrden'
 import { liberarSellosDe, sellarRenglones } from '@/services/fiscal/sellosIva'
 import { updateProduct } from '@/services/dashboard/product.dashboard.service'
 import { getIncomeStatement } from '@/services/dashboard/accounting.dashboard.service'
+import { issueRefund, type IssueRefundInput } from '@/services/dashboard/refund.dashboard.service'
+import { lockExistingOrderForPayment } from '@/services/shared/paymentShiftClaim'
 import { writeRefundInTx, type WriteRefundInput } from '@/services/shared/writeRefundInTx'
 import { desenlace, hastaQue, nuevoRfc, retener } from '../fiscal/exclusionContable.fixtures'
 import type { TxConReintento } from '@/utils/serializableRetry'
@@ -1355,6 +1358,206 @@ describe('reconcileDeliveryOrderFromProvider (Tarea 13)', () => {
       expect(await r1).toMatchObject({ ok: { outcome: 'REFUNDED' } })
       expect(await r2).toMatchObject({ ok: { outcome: 'REFUNDED' } })
       expect(await marcas(...ids)).toEqual([true, true])
+    })
+  })
+
+  // El camino completo de quien devuelve a mano (panel, POS y asistente), no el núcleo suelto de `manual()`.
+  describe('hz:4e5813dd:D4 — devolver a mano un pedido que la app ya ajustó', () => {
+    const POR_IMPORTE = {
+      statusCode: 400,
+      message:
+        'La app ya ajustó este pedido y ese descuento se registra solo. Si te descontó otro producto, elígelo en «Reembolsar productos».',
+    }
+    const YA_RETIRADO = { statusCode: 400, message: 'Ese producto ya lo retiró la app: su descuento se registra solo.' }
+    let bloqueador: PrismaClient
+    let observador: PrismaClient
+    beforeAll(() => {
+      bloqueador = new PrismaClient()
+      observador = new PrismaClient()
+    })
+    afterAll(async () => {
+      await bloqueador.$disconnect()
+      await observador.$disconnect()
+    })
+
+    const devolver = async (orderId: string, que: Partial<IssueRefundInput>) => {
+      const cobro = await prisma.payment.findFirstOrThrow({ where: { orderId, type: { not: 'REFUND' } }, select: { id: true } })
+      return issueRefund({ venueId, paymentId: cobro.id, reason: 'OTHER', ...que })
+    }
+    const importes = async (orderId: string) => (await reembolsos(orderId)).map(f => f.amount.toString())
+    const espera = (pid: number, descripcion: string) =>
+      hastaQue(
+        observador,
+        descripcion,
+        4_000,
+        Prisma.sql`SELECT a.pid FROM pg_stat_activity a
+          WHERE a.datname = current_database() AND a.wait_event_type = 'Lock' AND ${pid}::int = ANY(pg_blocking_pids(a.pid))
+          LIMIT 1`,
+      )
+    const dosDe50 = () =>
+      sembrar(
+        [
+          { linea: 'a', nombre: 'Taco', precio: '50.00' },
+          { linea: 'b', nombre: 'Torta', precio: '50.00' },
+        ],
+        pago('100.00', '0.00'),
+      )
+
+    it('Uber retiró un producto de $50: por importe se niega, el retirado se niega y el otro producto sí se devuelve', async () => {
+      const { order, item, foto } = await dosDe50()
+      proveedorDevuelve(foto(['b'], pago('50.00', '0.00')))
+      expect((await reconcileDeliveryOrderFromProvider(order.id, { trigger: 'ROUTE' })).outcome).toBe('REFUNDED')
+
+      await expect(devolver(order.id, { amount: 5000 })).rejects.toMatchObject(POR_IMPORTE)
+      await expect(devolver(order.id, { items: [{ orderItemId: item.a.id }] })).rejects.toMatchObject(YA_RETIRADO)
+      expect(await importes(order.id)).toEqual(['-50'])
+
+      expect(await devolver(order.id, { items: [{ orderItemId: item.b.id }] })).toMatchObject({ amount: 50, remainingRefundable: 0 })
+      expect(await importes(order.id)).toEqual(['-50', '-50'])
+    })
+
+    it('la app sólo bajó la propina: por importe también se niega', async () => {
+      const { order, foto } = await sembrar([{ linea: 'a', nombre: 'Taco', precio: '100.00' }], pago('100.00', '0.00', '20.00'))
+      proveedorDevuelve(foto(['a'], pago('100.00', '0.00', '10.00')))
+      expect((await reconcileDeliveryOrderFromProvider(order.id, { trigger: 'ROUTE' })).outcome).toBe('REFUNDED')
+
+      await expect(devolver(order.id, { amount: 1000 })).rejects.toMatchObject(POR_IMPORTE)
+      expect(await reembolsos(order.id)).toHaveLength(1)
+    })
+
+    it('repetir con la misma llave una devolución hecha ANTES del ajuste contesta la guardada; una nueva ya se niega', async () => {
+      const { order, foto } = await dosDe50()
+      const primera = await devolver(order.id, { amount: 3000, idempotencyKey: `d4-antes-${order.id}` })
+      proveedorDevuelve(foto(['b'], pago('50.00', '0.00')))
+      expect((await reconcileDeliveryOrderFromProvider(order.id, { trigger: 'ROUTE' })).outcome).toBe('REFUNDED')
+
+      expect(await devolver(order.id, { amount: 3000, idempotencyKey: `d4-antes-${order.id}` })).toEqual(primera)
+      await expect(devolver(order.id, { amount: 1000, idempotencyKey: `d4-luego-${order.id}` })).rejects.toMatchObject(POR_IMPORTE)
+      expect(await importes(order.id)).toEqual(['-30', '-50'])
+    })
+
+    // Codex r1 #1: cuando la app ya no va a registrar nada, negar la devolución dejaba el descuento sin quién lo registrara.
+    /** El pedido de «Q1bis»: al faltar el Agua (0 %) se pierde la promoción, el IVA no se puede repartir y ninguna pasada escribe el ajuste. */
+    const trabadoPorIva = async () => {
+      const venta = await sembrar(
+        [
+          { linea: 'a', nombre: 'Taco', precio: '100.00' },
+          { linea: 'b', nombre: 'Agua', precio: '100.00', tasa: 0 },
+        ],
+        pago('200.00', '50.00'),
+      )
+      await prisma.orderItem.update({ where: { id: venta.item.a.id }, data: { discountAmount: 50 } })
+      proveedorDevuelve(venta.foto(['a'], pago('100.00', '0.00')))
+      expect((await reconcileDeliveryOrderFromProvider(venta.order.id, { trigger: 'ROUTE' })).outcome).toBe('FISCAL_PENDING')
+      return venta
+    }
+    /** El retiro que Uber aceptó pero no aplicó: cerró el pedido con el producto dentro. */
+    const cerradoConElProducto = async () => {
+      const venta = await dosDe50()
+      await prisma.$transaction(tx =>
+        applyLineRemoval(tx as unknown as TxConReintento, { orderId: venta.order.id, orderItemId: venta.item.b.id, origin: 'STAFF' }),
+      )
+      proveedorDevuelve(venta.foto(['a', 'b'], pago('100.00', '0.00'), { providerClosed: true }))
+      expect((await reconcileDeliveryOrderFromProvider(venta.order.id, { trigger: 'JOB' })).outcome).toBe('PROVIDER_CLOSED')
+      expect((await accionDe(venta.order.id, 'b')).settlement).toBe('NO_DELTA')
+      return venta
+    }
+
+    it.each([
+      ['trabado por el IVA', trabadoPorIva],
+      ['cerrado por Uber con el producto dentro', cerradoConElProducto],
+    ])('pedido %s: el ajuste no se va a escribir solo ⇒ por importe pasa y el producto retirado pasa', async (_caso, preparar) => {
+      const uno = await preparar()
+      expect((await prisma.orderItem.findUniqueOrThrow({ where: { id: uno.item.b.id } })).removedAt).not.toBeNull()
+      expect(await devolver(uno.order.id, { amount: 5000 })).toMatchObject({ amount: 50 })
+      expect(await importes(uno.order.id)).toEqual(['-50'])
+
+      const otro = await preparar()
+      await devolver(otro.order.id, { items: [{ orderItemId: otro.item.b.id }] })
+      const [porProducto] = await reembolsos(otro.order.id)
+      expect(porProducto.processorData).toMatchObject({ refundedItems: [{ orderItemId: otro.item.b.id, quantity: 1 }] })
+    })
+
+    it('retiro que Uber lleva más de 24 h sin reflejar: ya no se espera el ajuste y una persona lo registra; antes de 24 h se niega', async () => {
+      const { order, item } = await dosDe50()
+      await prisma.$transaction(tx =>
+        applyLineRemoval(tx as unknown as TxConReintento, { orderId: order.id, orderItemId: item.b.id, origin: 'STAFF' }),
+      )
+      const haceHoras = (h: number) =>
+        prisma.deliveryLineAction.updateMany({ where: { orderId: order.id }, data: { resolvedAt: new Date(Date.now() - h * 3_600_000) } })
+
+      await haceHoras(23)
+      await expect(devolver(order.id, { amount: 5000 })).rejects.toMatchObject(POR_IMPORTE)
+      await expect(devolver(order.id, { items: [{ orderItemId: item.b.id }] })).rejects.toMatchObject(YA_RETIRADO)
+
+      await haceHoras(25)
+      expect(await devolver(order.id, { items: [{ orderItemId: item.b.id }] })).toMatchObject({ amount: 50 })
+      expect(await importes(order.id)).toEqual(['-50'])
+    })
+
+    it('un ajuste ya escrito y un segundo retiro trabado: por importe se niega, el primero se niega y el segundo pasa', async () => {
+      const { order, item, foto } = await sembrar(
+        [
+          { linea: 'a', nombre: 'Taco', precio: '100.00' },
+          { linea: 'b', nombre: 'Agua', precio: '100.00', tasa: 0 },
+          { linea: 'c', nombre: 'Torta', precio: '50.00' },
+        ],
+        pago('250.00', '50.00'),
+      )
+      await prisma.orderItem.update({ where: { id: item.a.id }, data: { discountAmount: 50 } })
+      proveedorDevuelve(foto(['a', 'b'], pago('200.00', '50.00')))
+      expect((await reconcileDeliveryOrderFromProvider(order.id, { trigger: 'ROUTE' })).outcome).toBe('REFUNDED')
+      proveedorDevuelve(foto(['a'], pago('100.00', '0.00')))
+      expect((await reconcileDeliveryOrderFromProvider(order.id, { trigger: 'ROUTE' })).outcome).toBe('FISCAL_PENDING')
+
+      await expect(devolver(order.id, { amount: 5000 })).rejects.toMatchObject(POR_IMPORTE)
+      await expect(devolver(order.id, { items: [{ orderItemId: item.c.id }] })).rejects.toMatchObject(YA_RETIRADO)
+      expect(await importes(order.id)).toEqual(['-50'])
+
+      await devolver(order.id, { items: [{ orderItemId: item.b.id }] })
+      const [, segundo] = await reembolsos(order.id)
+      expect(segundo.processorData).toMatchObject({ provenance: 'MANUAL', refundedItems: [{ orderItemId: item.b.id, quantity: 1 }] })
+    })
+
+    it('carrera: la devolución espera a un retiro que se está marcando, y al confirmarse se niega', async () => {
+      const { order, item } = await dosDe50()
+      const retiro = await retener(
+        bloqueador,
+        async tx => {
+          await lockExistingOrderForPayment(tx, { venueId, orderId: order.id })
+          await applyLineRemoval(tx, { orderId: order.id, orderItemId: item.a.id, origin: 'STAFF' })
+        },
+        { confirmar: true },
+      )
+      let porImporte: Promise<unknown> = Promise.resolve()
+      try {
+        porImporte = desenlace(devolver(order.id, { amount: 5000 }))
+        await espera(retiro.pid, 'la devolución esperando el pedido que retiene el retiro')
+      } finally {
+        await retiro.soltar()
+      }
+      expect(await porImporte).toMatchObject(POR_IMPORTE)
+      expect(await reembolsos(order.id)).toHaveLength(0)
+    })
+
+    it('carrera: la devolución espera al ajuste que se está escribiendo, y al confirmarse se niega', async () => {
+      const { order, item, foto } = await dosDe50()
+      proveedorDevuelve(foto(['b'], pago('50.00', '0.00')))
+      // La conciliación aparta el pedido y se queda esperando un producto: ahí llega la devolución a mano.
+      const producto = await retener(bloqueador, tx => tx.$queryRaw`SELECT id FROM "Product" WHERE id = ${item.a.productId} FOR SHARE`)
+      let ajuste: Promise<unknown> = Promise.resolve()
+      let porImporte: Promise<unknown> = Promise.resolve()
+      try {
+        ajuste = desenlace(reconcileDeliveryOrderFromProvider(order.id, { trigger: 'ROUTE' }))
+        const pidAjuste = await espera(producto.pid, 'la conciliación esperando el producto')
+        porImporte = desenlace(devolver(order.id, { amount: 5000 }))
+        await espera(pidAjuste, 'la devolución esperando el pedido que retiene la conciliación')
+      } finally {
+        await producto.soltar()
+      }
+      expect(await ajuste).toMatchObject({ ok: { outcome: 'REFUNDED' } })
+      expect(await porImporte).toMatchObject(POR_IMPORTE)
+      expect(await importes(order.id)).toEqual(['-50'])
     })
   })
 })

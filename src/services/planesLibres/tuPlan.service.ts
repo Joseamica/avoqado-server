@@ -149,7 +149,7 @@ export async function loDeLaTarjeta(
   manda: PlanQueManda | undefined,
   origin: PlanOrigin | null,
   ahora: Date,
-  o: { stripeHasta?: number; conContratosNuevos?: boolean } & Partial<Pick<ParaPasarAGratis, 'debe'>> = {},
+  o: { stripeHasta?: number; conContratosNuevos?: boolean } & Partial<Pick<ParaPasarAGratis, 'debe' | 'cobrando'>> = {},
 ): Promise<LoDeLaTarjeta> {
   // B (founder, 20-dic, «b»: al prender, sólo tarjeta): la transferencia existe para la dueña sólo con el registro de depósitos
   // estrenado. Sin él, ni «Transferencia», ni «Ya te pagué», ni el aviso de la tarjeta que dice cómo pagar por transferencia.
@@ -158,7 +158,7 @@ export async function loDeLaTarjeta(
   const clabe = conTransferencia ? cuentaParaTransferir() : null
   // §3.3 (E2 menor #8): con una suscripción clásica o un contrato de campaña v1 (sola, o bajo un plan local que termina antes que ella)
   // no se paga con tarjeta aquí: la compra del apunte chocaría con ese plan vivo (OBLIGACIONES_INCOMPATIBLES) y nunca cobraría (menor #11).
-  const deGratis = { ahora, manda, origin, debe: !!o.debe }
+  const deGratis = { ahora, manda, origin, debe: !!o.debe, cobrando: o.cobrando }
   const clasico = (origin?.kind === 'CLASSIC' || origin?.kind === 'CONTRACT') && (!manda || manda.fuente === 'LOCAL')
   if (clasico)
     return {

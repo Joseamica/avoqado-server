@@ -1,7 +1,7 @@
 import { registerPaymentTools } from '../../../src/mcp/tools/payments'
 import type { McpScope } from '../../../src/mcp/scope'
 import { GiftCardError } from '../../../src/services/giftCards/giftCardErrors'
-import { ConflictError } from '../../../src/errors/AppError'
+import { BadRequestError, ConflictError } from '../../../src/errors/AppError'
 import { errorDePaquete } from '../../../src/services/creditPacks/erroresDelPaquete'
 import { ExchangeError } from '../../../src/services/exchanges/exchangeErrors'
 import { MENSAJE_MISMO_MEDIO, celda } from '../../__helpers__/matrizDelReembolso'
@@ -16,6 +16,8 @@ const mockVenueSettingsFindUnique = jest.fn()
 const mockLinkFindFirst = jest.fn()
 /** hz:3a184f5b:D4: lo que le queda al cobro, con la misma cuenta que la confirmación (`centavosQueLeQuedanAlCobro`). */
 const mockQuedan = jest.fn()
+/** hz:4e5813dd:D4: el freno de un pedido que la app ya ajustó, el mismo de la confirmación (`exigirImporteSinAjusteDeLaApp`). */
+const mockSinAjuste = jest.fn()
 const mockPaymentFindUnique = jest.fn()
 /** hz:eb3cbbf7:D2: la regla de la venta de tarjetas de regalo (la misma que la terminal). */
 const mockExigirCancelacion = jest.fn()
@@ -41,6 +43,7 @@ jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...a: unknown[]) => mockAudit(
 jest.mock('@/services/dashboard/refund.dashboard.service', () => ({
   issueRefund: (...a: unknown[]) => mockIssue(...(a as [])),
   centavosQueLeQuedanAlCobro: (...a: unknown[]) => mockQuedan(...(a as [])),
+  exigirImporteSinAjusteDeLaApp: (...a: unknown[]) => mockSinAjuste(...(a as [])),
 }))
 jest.mock('@/services/exchanges/exchangeTx', () => ({ chainRefundSemanticsInTx: (...a: unknown[]) => mockChain(...a) }))
 jest.mock('@/utils/prismaClient', () => ({
@@ -155,6 +158,38 @@ describe('hz:3a184f5b:D4: la vista previa mide lo que LE QUEDA al cobro, no su t
     await call({ ...base, confirm: true })
     expect(mockQuedan).not.toHaveBeenCalled()
     expect(mockIssue).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('hz:4e5813dd:D4: un pedido que la app de reparto ya ajustó no se devuelve por importe', () => {
+  const YA_AJUSTADO =
+    'La app ya ajustó este pedido y ese descuento se registra solo. Si te descontó otro producto, elígelo en «Reembolsar productos».'
+  const deApp = { ...completedPayment, method: 'OTHER', source: 'DELIVERY_PLATFORM', fundsFlow: 'EXTERNAL_RECORDED', orderId: 'o1' }
+  beforeEach(() => mockVenueSettingsFindUnique.mockResolvedValue({ storeCreditOnly: false }))
+
+  it('la vista previa contesta el mismo rechazo de la confirmación, antes de lo que queda, y no ofrece confirmar', async () => {
+    mockPaymentFindFirst.mockResolvedValueOnce(deApp)
+    mockQuedan.mockResolvedValueOnce(5000)
+    mockSinAjuste.mockRejectedValueOnce(new BadRequestError(YA_AJUSTADO))
+    const body = parse(await call(base))
+    expect(body).toEqual({ ok: false, error: YA_AJUSTADO })
+    expect(mockSinAjuste).toHaveBeenCalledWith(expect.anything(), { venueId: 'v1', orderId: 'o1', source: 'DELIVERY_PLATFORM' })
+    expect(mockIssue).not.toHaveBeenCalled()
+  })
+
+  it('una llave que ya tiene su movimiento se contesta antes: ya quedó, no se rechaza', async () => {
+    mockPaymentFindFirst.mockResolvedValueOnce(deApp)
+    mockPaymentFindUnique.mockResolvedValueOnce({ id: 'refund-1' })
+    mockSinAjuste.mockRejectedValue(new BadRequestError(YA_AJUSTADO))
+    expect(parse(await call(base))).toMatchObject({ ok: false, alreadyRecorded: true })
+    mockSinAjuste.mockReset()
+  })
+
+  it('al confirmar no se pregunta aquí: lo decide el servicio, después de reconocer la llave', async () => {
+    mockPaymentFindFirst.mockResolvedValueOnce(deApp)
+    mockIssue.mockResolvedValueOnce({ refundId: 'r1', amount: 100, remainingRefundable: 350, status: 'COMPLETED' })
+    expect(parse(await call({ ...base, confirm: true }))).toMatchObject({ ok: true, refund: { refundId: 'r1' } })
+    expect(mockSinAjuste).not.toHaveBeenCalled()
   })
 })
 

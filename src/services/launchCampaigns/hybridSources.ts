@@ -40,9 +40,12 @@ export async function readHybridCreditSource(
     throw new ConflictError('No pudimos verificar la factura de origen.', 'HYBRID_FUNDING_UNVERIFIED')
   if (invoice.status !== 'paid')
     throw new ConflictError(
-      (await deQueEs(venueId, subscriptionId)).planNuevo
-        ? 'No pudimos cobrar tu plan. Págalo, o quita tu tarjeta, y después haz el cambio.'
-        : 'Paga primero la factura pendiente. Al hacer el cambio se te descuenta lo que no uses.',
+      // La renovación pasa cerca de una hora en borrador: todavía no hay factura que pagar ni cobro que fallara.
+      invoice.status === 'draft'
+        ? 'Estamos cobrando tu plan; puede tardar cerca de una hora. Haz el cambio después.'
+        : (await deQueEs(venueId, subscriptionId)).planNuevo
+          ? 'No pudimos cobrar tu plan. Págalo, o quita tu tarjeta, y después haz el cambio.'
+          : 'Paga primero la factura pendiente. Al hacer el cambio se te descuenta lo que no uses.',
       'HYBRID_SOURCE_UNPAID',
     )
   if (invoice.lines.has_more || sub.items.has_more || !sub.items.data.length)
