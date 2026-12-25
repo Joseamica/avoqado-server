@@ -47,6 +47,16 @@ jest.mock('@/communication/rabbitmq/gcal-push-consumer', () => ({
   __esModule: true,
   publishPushNotification: jest.fn(async () => undefined),
 }))
+/** Después de guardar, la cita no se puede volver a leer. */
+let noSeRelee = false
+jest.mock('@/services/reservation/anticipoDelPersonal.service', () => {
+  const real = jest.requireActual('@/services/reservation/anticipoDelPersonal.service')
+  const anticipoEnLaFicha = async (...a: unknown[]) => {
+    if (noSeRelee) throw new Error('la base no contestó')
+    return real.anticipoEnLaFicha(...a)
+  }
+  return { ...real, anticipoEnLaFicha }
+})
 const porWhatsApp = jest.fn(async (..._a: unknown[]) => undefined)
 jest.mock('@/services/whatsapp.service', () => ({
   ...jest.requireActual('@/services/whatsapp.service'),
@@ -68,9 +78,11 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { Prisma, type Reservation } from '@prisma/client'
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
+import { es } from 'date-fns/locale'
 import jwt from 'jsonwebtoken'
 import request from 'supertest'
 import app from '@/app'
+import logger from '@/config/logger'
 import { reservationAutoNoShowJob } from '@/jobs/reservation-auto-no-show.job'
 import type { McpScope } from '@/mcp/scope'
 import { registerReservationDepositTools } from '@/mcp/tools/reservationDeposits'
@@ -408,6 +420,7 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
 
   beforeEach(async () => {
     noAbreLaCuenta = false
+    noSeRelee = false
     enMedioDeLlegar = null
     enStripe.clear()
     ;(logAction as jest.Mock).mockClear()
@@ -1605,7 +1618,24 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
       expect(await foto(c)).toEqual(antes)
       return r
     }
-    const OTRA_VISTA = { code: 'DEPOSIT_CONFIRMATION_INVALID', error: expect.stringMatching(/vista previa nueva/) }
+    const OTRA_VISTA = {
+      code: 'DEPOSIT_CONFIRMATION_INVALID',
+      error: expect.stringMatching(/^Esta vez no se hizo nada nuevo: .*vista previa nueva/),
+    }
+    /** El «sí» ya no se puede: contesta el SERVIDOR, con su código, y no hay vista previa que pedir. */
+    const YA_NO = (code: string, mas: object = {}) => ({
+      code,
+      error: expect.stringMatching(/^Esta vez no se hizo nada nuevo\. (?!.*vista previa)/),
+      ...mas,
+    })
+    /** El «sí» repetido, porque se perdió la respuesta del primero: dice que ya estaba y no hace nada más. */
+    const yaEstaba = async (c: Cita, hace: () => Promise<any>, con: object) => {
+      const antes = await foto(c)
+      const r = await hace()
+      expect(r).toMatchObject({ ok: true, alreadyDone: true, message: expect.stringMatching(/esta vez no se hizo nada nuevo/), ...con })
+      expect(await foto(c)).toEqual(antes)
+      return r
+    }
     const vistaDe = async (c: Cita, hace: (mas?: object) => Promise<any>) => {
       const antes = await foto(c)
       const vista = await hace()
@@ -1653,19 +1683,24 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
         await seNiega(otra, vista.si, OTRA_VISTA)
       })
 
-      it.each<[string, (c: Reservation) => Promise<unknown>]>([
-        ['otra persona contesta', c => RESPUESTAS.CHARGED_REMAINDER(c.id)],
-        ['otra persona marca la llegada', c => llego(c.id)],
-        ['se la devuelven aparte', c => devolver(c.id)],
+      it.each<[string, (c: Reservation) => Promise<unknown>, object]>([
+        [
+          'otra persona contesta',
+          c => RESPUESTAS.CHARGED_REMAINDER(c.id),
+          YA_NO('DEPOSIT_ALREADY_ANSWERED', { details: { answer: 'CHARGED_REMAINDER' } }),
+        ],
+        ['otra persona marca la llegada', c => llego(c.id), YA_NO('DEPOSIT_ALREADY_ANSWERED', { details: { answer: 'NOT_CHARGED' } })],
+        ['se la devuelven aparte', c => devolver(c.id), OTRA_VISTA],
         [
           'la mueven de hora',
           c => prisma.reservation.update({ where: { id: c.id }, data: { startsAt: new Date(c.startsAt.getTime() - HORA / 2) } }),
+          OTRA_VISTA,
         ],
-      ])('entre la vista previa y el «sí» %s: no se hace y pide otra', async (_que, pasa) => {
+      ])('entre la vista previa y el «sí» %s: no se hace, y dice por qué', async (_que, pasa, porque) => {
         const c = await pagada(EMPEZADA())
         const vista = await vistaDe(c, mas => contesta(c, 'charged_all', mas))
         await pasa(c)
-        await seNiega(c, vista.si, OTRA_VISTA)
+        await seNiega(c, vista.si, porque)
       })
 
       it('el «sí» de otra respuesta o de otra cita no vale', async () => {
@@ -1674,7 +1709,7 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
         await seNiega(c, () => contesta(c, 'charged_all', { confirmationToken }), OTRA_VISTA)
         await seNiega(c, () => contesta(c, 'refund', { confirmationToken }), OTRA_VISTA)
         await seNiega(otra, () => contesta(otra, 'charged_remainder', { confirmationToken }), OTRA_VISTA)
-        await seNiega(c, () => pide(c, 'remove', { confirmationToken }), OTRA_VISTA)
+        await seNiega(c, () => pide(c, 'remove', { confirmationToken }), YA_NO('DEPOSIT_ALREADY_PAID'))
         await seNiega(c, () => contesta(c, 'charged_remainder', { confirmationToken: `${confirmationToken}x` }), OTRA_VISTA)
         expect(await contesta(c, 'charged_remainder', { confirmationToken })).toMatchObject({ ok: true })
       })
@@ -1759,13 +1794,21 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
         const vista = await vistaDe(c, mas => contesta(c, 'refund', mas))
         expect(await vista.si()).toMatchObject({ ok: true, depositStatus: 'REFUNDED', refundStatus: 'SUCCEEDED' })
         expect(await dondeQuedo(c)).toEqual({ ...DEVUELTO_APARTE, status: 'CONFIRMED' })
-        await seNiega(c, vista.si, OTRA_VISTA)
+        await yaEstaba(c, vista.si, { refundStatus: 'SUCCEEDED', message: expect.stringMatching(/nada nuevo: se le regresaron \$300/) })
         await seNiega(c, () => contesta(c, 'refund'), { code: 'DEPOSIT_ALREADY_REFUNDED' })
 
         const luego = await vistaDe(c, mas => contesta(c, 'charged_all', mas))
         expect(luego.message).toMatch(/Sus \$300 ya van de regreso/)
         expect(await luego.si()).toMatchObject({ ok: true })
         expect(await dondeQuedo(c)).toEqual(DONDE.CHARGED_ALL)
+      })
+
+      it('el «sí» de devolver, si otra persona contestó «Le cobramos todo»: no es lo mismo, y dice qué contestó el SERVIDOR', async () => {
+        const c = await pagada(EMPEZADA())
+        const vista = await vistaDe(c, mas => contesta(c, 'refund', mas))
+        await RESPUESTAS.CHARGED_ALL(c.id)
+        const r = await seNiega(c, vista.si, YA_NO('DEPOSIT_ALREADY_REFUNDED', { refundStatus: 'SUCCEEDED' }))
+        expect(r.alreadyDone).toBeUndefined()
       })
 
       it('devolver con su cuenta abierta: dice cuál se cancela; con otro cobro adentro, se niega ahí mismo', async () => {
@@ -1798,12 +1841,43 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
       it('si la devolución no sale, no dice que ya la tiene', async () => {
         const c = await pagada(EMPEZADA())
         provider.refund.mockResolvedValue({ refundId: 're_no', status: 'FAILED', metadata: {} })
-        const r = await (await vistaDe(c, mas => contesta(c, 'refund', mas))).si()
-        expect(r).toMatchObject({ ok: false, code: 'DEPOSIT_REFUND_FAILED', refundStatus: 'FAILED' })
+        const vista = await vistaDe(c, mas => contesta(c, 'refund', mas))
+        const NO_SALIO = { ok: false, code: 'DEPOSIT_REFUND_FAILED', refundStatus: 'FAILED' }
+        for (const r of [await vista.si(), await vista.si()]) expect(r).toMatchObject(NO_SALIO)
         const lenta = await pagada(EMPEZADA())
         provider.refund.mockRejectedValue(new Error('no contestó'))
-        const p = await (await vistaDe(lenta, mas => contesta(lenta, 'refund', mas))).si()
-        expect(p).toMatchObject({ ok: true, refundStatus: 'PENDING', message: expect.stringMatching(/quedó pedida/) })
+        const pide = await vistaDe(lenta, mas => contesta(lenta, 'refund', mas))
+        const PEDIDA = { refundStatus: 'PENDING', message: expect.stringMatching(/quedó pedida\. Todavía no sale/) }
+        expect(await pide.si()).toMatchObject({ ok: true, ...PEDIDA })
+        await yaEstaba(lenta, pide.si, PEDIDA)
+      })
+
+      it.each(['refund', 'charged_all'])('%s y después no se puede leer la cita: no dice si salió, manda a la ficha', async cual => {
+        const c = await pagada(EMPEZADA())
+        const vista = await vistaDe(c, mas => contesta(c, cual, mas))
+        const manda = provider.refund.getMockImplementation()!
+        provider.refund.mockImplementationOnce(async (...a: Parameters<typeof manda>) => {
+          noSeRelee = true
+          return manda(...a)
+        })
+        expect(await vista.si()).toEqual({
+          ok: true,
+          message: 'Listo: la devolución de $300 quedó pedida; revisa su estado en la ficha de la cita.',
+        })
+        noSeRelee = false
+        expect(await leer(c.id)).toMatchObject(DEVUELTO)
+      })
+
+      it('«No vino» y después no se puede leer la cita: no dice de quién es el anticipo, manda a la ficha', async () => {
+        await ajustar({ forfeitDeposit: true })
+        const c = await pagada(EMPEZADA())
+        const vista = await vistaDe(c, mas => contesta(c, 'no_show', mas))
+        ;(logAction as jest.Mock).mockImplementation(() => void (noSeRelee = true))
+        const r = await vista.si()
+        ;(logAction as jest.Mock).mockReset()
+        expect(r).toEqual({ ok: true, message: 'Listo: quedó como «No se presentó». Revisa en la ficha de la cita qué pasó con sus $300.' })
+        noSeRelee = false
+        expect(await leer(c.id)).toMatchObject({ status: 'NO_SHOW', depositStatus: 'FORFEITED' })
       })
     })
 
@@ -1827,8 +1901,66 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
           payUrl: expect.stringMatching(/^https?:/),
         })
         expect(porWhatsApp).toHaveBeenCalledTimes(1)
-        await seNiega(c, vista.si, OTRA_VISTA)
+        await yaEstaba(c, vista.si, {
+          depositAmount: 300,
+          payUrl: expect.stringMatching(/^https?:/),
+          message: expect.stringMatching(/se le pidió un anticipo de \$300\. Se le mandó la liga por WhatsApp\./),
+        })
         await seNiega(c, () => pide(c, 'request', { amount: 300 }), { code: 'DEPOSIT_ALREADY_REQUESTED' })
+      })
+
+      it('el «sí» de pedir repetido dice cómo va: si la liga no se mandó, y si ya lo pagó', async () => {
+        const c = await conTelefono()
+        const vista = await vistaDe(c, mas => pide(c, 'request', { amount: 300, ...mas }))
+        await vista.si()
+        await yaEstaba(c, vista.si, { message: expect.stringMatching(/No aparece que se le haya mandado la liga: pásasela tú\./) })
+        await prisma.reservation.update({ where: { id: c.id }, data: { depositStatus: 'PAID', depositPaidAt: new Date() } })
+        await yaEstaba(c, vista.si, { depositStatus: 'PAID', payUrl: null, message: expect.stringMatching(/Ya está pagado\./) })
+      })
+
+      it('dos veces el mismo «sí» de pedir a la vez: se pide una vez y las dos contestan que quedó', async () => {
+        const c = await conTelefono()
+        const vista = await vistaDe(c, mas => pide(c, 'request', { amount: 300, sendWhatsApp: true, ...mas }))
+        const r = await Promise.all([vista.si(), vista.si()])
+        expect(r.map(x => x.ok)).toEqual([true, true])
+        expect(r.filter(x => x.alreadyDone)).toHaveLength(1)
+        expect(porWhatsApp).toHaveBeenCalledTimes(1)
+      })
+
+      it('si ya se pidió otro importe, el «sí» no es lo mismo: contesta lo del SERVIDOR', async () => {
+        const c = await conTelefono()
+        const vista = await vistaDe(c, mas => pide(c, 'request', { amount: 300, ...mas }))
+        await llamar('post', c.id, '/deposit-request', { amount: 200 })
+        const r = await seNiega(c, vista.si, YA_NO('DEPOSIT_ALREADY_REQUESTED', { depositAmount: 200 }))
+        expect(r.error).toContain('Ya se pidió un anticipo de $200')
+        expect(r.alreadyDone).toBeUndefined()
+      })
+
+      it('el «sí» de pedir ya no sirve si después se quitó: ni se pide otra vez ni sale otro WhatsApp', async () => {
+        const c = await conTelefono()
+        const vista = await vistaDe(c, mas => pide(c, 'request', { amount: 300, sendWhatsApp: true, ...mas }))
+        await vista.si()
+        await (await vistaDe(c, mas => pide(c, 'remove', mas))).si()
+        await seNiega(c, vista.si, OTRA_VISTA)
+        expect(porWhatsApp).toHaveBeenCalledTimes(1)
+      })
+
+      it('la liga vigente se ve sin mandar nada: viaja en toda respuesta mientras haya algo que pagar', async () => {
+        const c = await conTelefono(PEDIDO())
+        const payUrl = (await llamar('get', c.id)).body.depositPayUrl
+        expect(payUrl).toMatch(/^https?:/)
+        for (const hace of [() => pide(c, 'resend'), () => pide(c, 'request', { amount: 300 }), () => contesta(c, 'refund')])
+          expect(await hace()).toMatchObject({ ok: false, payUrl })
+        expect(porWhatsApp).not.toHaveBeenCalled()
+        expect(await contesta(await pagada(EMPEZADA()), 'refund')).toMatchObject({ requiresConfirmation: true, payUrl: null })
+        expect(await pide(await conTelefono(), 'remove')).toMatchObject({ payUrl: null })
+      })
+
+      it('la vista previa deja en el log que se deshizo, con el negocio y la cita', async () => {
+        const c = await conTelefono()
+        ;(logger.info as jest.Mock).mockClear()
+        await pide(c, 'request', { amount: 300 })
+        expect(logger.info).toHaveBeenCalledWith(expect.stringContaining('se deshizo'), { venueId, reservationId: c.id })
       })
 
       it('la bitácora lleva una entrada por lo que se hizo, con su procedencia', async () => {
@@ -1858,6 +1990,24 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
         expect(deLaPersona(todo.id)).toEqual([['RESERVATION_DEPOSIT_REFUND_REQUESTED', 'customer-mcp']])
         expect(deLaPersona(devuelta.id)).toEqual([['RESERVATION_DEPOSIT_REFUND_REQUESTED', 'customer-mcp']])
         expect(deLaPersona(todavia.id)).toEqual([['RESERVATION_DEPOSIT_ANSWERED', 'customer-mcp']])
+        const respuestas = (id: string) => rastros(id).filter(r => r.action === 'RESERVATION_DEPOSIT_ANSWERED')
+        const LA = (c: Cita, answer: Respuesta, mas: object = {}) => ({
+          staffId,
+          venueId,
+          data: { confirmationCode: c.confirmationCode, answer, source: 'customer-mcp', ...mas },
+        })
+
+        const noVino = await pagada(EMPEZADA())
+        await (await vistaDe(noVino, mas => contesta(noVino, 'no_show', mas))).si()
+        expect(respuestas(noVino.id)).toEqual([expect.objectContaining(LA(noVino, 'NO_SHOW'))])
+
+        // Contestó y su llegada quedó marcada: se anota aunque su cuenta no se haya podido abrir, y dice que faltó.
+        const sinAbrir = await pagada(EMPEZADA())
+        noAbreLaCuenta = true
+        await (await vistaDe(sinAbrir, mas => contesta(sinAbrir, 'not_charged', mas))).si()
+        expect(respuestas(sinAbrir.id)).toEqual([
+          expect.objectContaining(LA(sinAbrir, 'NOT_CHARGED', { orderError: 'ORDER_CREATION_FAILED' })),
+        ])
       })
 
       it('sin importe lo pregunta; de más o de menos se niega con el texto de la ruta', async () => {
@@ -1892,15 +2042,24 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
         porWhatsApp.mockRejectedValueOnce(new Error('no contestó'))
         expect(await vista.si()).toMatchObject({ ok: false, whatsapp: 'FAILED', payUrl: expect.any(String) })
         expect(await vista.si()).toMatchObject({ ok: true, whatsapp: 'SENT' })
-        await seNiega(c, vista.si, OTRA_VISTA)
+        // Si se perdió esa respuesta: no sale otra, y se ve a qué hora salió, también en la vista previa para mandarla de nuevo a propósito.
+        const { depositLinkSentAt } = await leer(c.id)
+        const salio = (como: string) => formatInTimeZone(depositLinkSentAt!, 'America/Mexico_City', como, { locale: es })
+        await seNiega(c, vista.si, { ...OTRA_VISTA, depositLinkSentLocal: salio('yyyy-MM-dd HH:mm') })
         expect(porWhatsApp).toHaveBeenCalledTimes(2)
+        const deNuevo = await vistaDe(c, mas => pide(c, 'resend', mas))
+        expect(vista.message).not.toContain('La última vez')
+        expect(deNuevo.message).toContain(`La última vez salió el ${salio('EEE d MMM, HH:mm')}.`)
+        expect(await deNuevo.si()).toMatchObject({ ok: true, whatsapp: 'SENT' })
       })
 
-      it('quitar; y si ella lo paga entre la vista previa y el «sí», no se quita y pide otra', async () => {
+      it('quitar; y si ella lo paga entre la vista previa y el «sí», no se quita y dice que ya lo pagó', async () => {
         const [c, pagadaAMedias] = [await conTelefono(PEDIDO()), await conTelefono(PEDIDO())]
         const quita = await vistaDe(c, mas => pide(c, 'remove', mas))
         expect(quita.message).toContain('Se quita el anticipo de $300')
-        expect(await quita.si()).toMatchObject({ ok: true, depositRequestedByStaff: false, depositStatus: null })
+        expect(await quita.si()).toMatchObject({ ok: true, depositRequestedByStaff: false, depositStatus: null, payUrl: null })
+        await yaEstaba(c, quita.si, { depositStatus: null, message: expect.stringMatching(/no trae un anticipo pedido/) })
+        await seNiega(c, () => pide(c, 'remove'), { code: 'DEPOSIT_NOT_REMOVABLE' })
 
         const vista = await vistaDe(pagadaAMedias, mas => pide(pagadaAMedias, 'remove', mas))
         await prisma.reservation.update({
@@ -1912,7 +2071,7 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
             ecommerceMerchantId: merchantId,
           },
         })
-        const r = await seNiega(pagadaAMedias, vista.si, OTRA_VISTA)
+        const r = await seNiega(pagadaAMedias, vista.si, YA_NO('DEPOSIT_ALREADY_PAID'))
         expect(r.error).toContain('La clienta ya lo pagó')
         await seNiega(pagadaAMedias, () => pide(pagadaAMedias, 'remove'), { code: 'DEPOSIT_ALREADY_PAID' })
         await seNiega(pagadaAMedias, () => pide(pagadaAMedias, 'resend'), { code: 'DEPOSIT_NOT_PAYABLE' })

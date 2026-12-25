@@ -18,7 +18,10 @@ class SeDeshace<T> extends Error {
   }
 }
 
-async function sinGuardar<T>(cuerpo: (tx: TxConReintento) => Promise<T>): Promise<T> {
+async function sinGuardar<T>(
+  { venueId, reservationId }: { venueId: string; reservationId: string },
+  cuerpo: (tx: TxConReintento) => Promise<T>,
+): Promise<T> {
   try {
     return await withDeadlockRetry<never>(
       async tx => {
@@ -29,7 +32,7 @@ async function sinGuardar<T>(cuerpo: (tx: TxConReintento) => Promise<T>): Promis
   } catch (error) {
     if (!(error instanceof SeDeshace)) throw error
     // Adentro ya salió «[CHECK_IN] … → CHECKED_IN»: quien lea el log necesita saber que esa llegada no quedó.
-    logger.info('[ANTICIPO] Vista previa: se revisó y se deshizo, no quedó nada guardado')
+    logger.info('[ANTICIPO] Vista previa: se revisó y se deshizo, no quedó nada guardado', { venueId, reservationId })
     return error.visto as T
   }
 }
@@ -43,17 +46,17 @@ async function loQueCorrige(tx: TxConReintento, id?: string): Promise<UndoNoShow
 
 export async function vistaPreviaDePedir(a: Parameters<typeof pedirEnTx>[1]) {
   const cobraEnLinea = await canVenueChargeOnline(a.venueId)
-  await sinGuardar(tx => pedirEnTx(tx, a, cobraEnLinea))
+  await sinGuardar(a, tx => pedirEnTx(tx, a, cobraEnLinea))
 }
 
 export const vistaPreviaDeDevolver = (a: Parameters<typeof devolverEnTx>[1]) =>
-  sinGuardar(async tx => {
+  sinGuardar(a, async tx => {
     const { hizo, cuenta, correctionId } = await devolverEnTx(tx, a)
     return { hizo, cuentaQueSeCancela: cuenta?.orderNumber ?? null, corrige: await loQueCorrige(tx, correctionId) }
   })
 
 export const vistaPreviaDeCobrado = (a: Parameters<typeof cobradoEnTx>[1]) =>
-  sinGuardar(async tx => ({ corrige: await loQueCorrige(tx, (await cobradoEnTx(tx, a)).correctionId) }))
+  sinGuardar(a, async tx => ({ corrige: await loQueCorrige(tx, (await cobradoEnTx(tx, a)).correctionId) }))
 
 export const vistaPreviaDeNoCobrado = (cmd: CheckInCommand) =>
-  sinGuardar(async tx => ({ corrige: await loQueCorrige(tx, (await ensayarQueNoLeCobranEnTx(tx, cmd)).correctionId) }))
+  sinGuardar(cmd, async tx => ({ corrige: await loQueCorrige(tx, (await ensayarQueNoLeCobranEnTx(tx, cmd)).correctionId) }))

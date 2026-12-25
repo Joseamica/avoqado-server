@@ -53,7 +53,7 @@ async function leer(where: Prisma.ReservationWhereInput) {
 type Leida = NonNullable<Awaited<ReturnType<typeof leer>>>
 type Cita = Leida['cita']
 
-const comoEsta = ({ cita, ficha: { depositPayable, depositQuestion: pregunta } }: Leida) => ({
+const comoEsta = ({ cita, ficha: { depositPayable, depositPayUrl, depositQuestion: pregunta } }: Leida) => ({
   confirmationCode: cita.confirmationCode,
   status: cita.status,
   depositRequestedByStaff: loPidioElPersonal(cita),
@@ -61,6 +61,8 @@ const comoEsta = ({ cita, ficha: { depositPayable, depositQuestion: pregunta } }
   depositStatus: cita.depositStatus,
   refundStatus: cita.refundStatus,
   depositPayable,
+  payUrl: depositPayUrl,
+  depositLinkSentLocal: cita.depositLinkSentAt && formatInTimeZone(cita.depositLinkSentAt, cita.venue.timezone, 'yyyy-MM-dd HH:mm'),
   depositQuestion: pregunta && {
     amount: Number(pregunta.amount),
     sinceLocal: formatInTimeZone(pregunta.since, cita.venue.timezone, 'yyyy-MM-dd HH:mm'),
@@ -68,9 +70,10 @@ const comoEsta = ({ cita, ficha: { depositPayable, depositQuestion: pregunta } }
   },
 })
 
-/** Lo que se confirma: con cualquiera de estos distinto, el «sí» era sobre otra cosa. */
+/** Lo que se confirma: con cualquiera de estos distinto, el «sí» era sobre otra cosa. `updatedAt`: también si cambió y volvió a como estaba. */
 const huella = ({ cita: c }: Leida) =>
   JSON.stringify([
+    c.updatedAt,
     c.status,
     c.startsAt,
     c.depositStatus,
@@ -82,6 +85,8 @@ const huella = ({ cita: c }: Leida) =>
   ])
 
 const yaLlego = ({ status }: Cita) => status === 'CHECKED_IN' || status === 'COMPLETED'
+const enSuHora = (cuando: Date, { venue }: Cita) => formatInTimeZone(cuando, venue.timezone, 'EEE d MMM, HH:mm', { locale: es })
+const YA_ESTABA = 'Eso ya estaba hecho; esta vez no se hizo nada nuevo'
 const alTelefono = (phone: string) => `por WhatsApp al teléfono que termina en ${phone.slice(-4)}`
 
 /** Lo que cambia por marcar su llegada; desde «No se presentó» es la corrección de «Sí llegó», con lo que revierte. */
@@ -94,24 +99,24 @@ function suLlegada(cita: Cita, corrige: UndoNoShowPlan | null): string[] {
 }
 
 /** La devolución se pide y después sale: nunca se dice que ya la tiene si no ha salido. */
-const comoVaLaDevolucion = (cuanto: string) => (cita?: Cita) => {
+const comoVaLaDevolucion = (cuanto: string, listo: string) => (cita?: Cita) => {
   if (cita?.refundStatus === 'FAILED')
     return {
       ok: false,
       code: 'DEPOSIT_REFUND_FAILED',
       error: `Quedó anotado, pero la devolución de ${cuanto} a su tarjeta no salió. No le digas que ya la tiene: revísala en la ficha de la cita.`,
     }
-  return {
-    message:
-      cita?.refundStatus === 'SUCCEEDED'
-        ? `Listo: se le regresaron ${cuanto} a su tarjeta. Su banco puede tardar unos días en mostrarlos.`
-        : `Listo: la devolución de ${cuanto} quedó pedida. Todavía no sale; el sistema la sigue intentando solo.`,
-  }
+  let como = `la devolución de ${cuanto} quedó pedida; revisa su estado en la ficha de la cita.`
+  if (cita?.refundStatus === 'SUCCEEDED') como = `se le regresaron ${cuanto} a su tarjeta. Su banco puede tardar unos días en mostrarlos.`
+  else if (cita) como = `la devolución de ${cuanto} quedó pedida. Todavía no sale; el sistema la sigue intentando solo.`
+  return { message: `${listo}: ${como}` }
 }
 
 /** Lo que contesta después de hacerlo, con la cita como quedó (sin ella si no se pudo volver a leer). */
-type Hecho = (cita?: Cita, ficha?: Leida['ficha']) => Record<string, unknown>
+type Hecho = (cita?: Cita) => Record<string, unknown>
 type Paso = { contesta: Record<string, unknown> } | { queSeHace: string[]; hacer: () => Promise<Hecho> }
+/** El «sí» repetido (se perdió la respuesta del primero): si el SERVIDOR se niega con `code` porque ya está hecho ESO MISMO, cómo quedó. */
+type YaHecho = (code: string | undefined, cita: Cita) => Record<string, unknown> | false
 
 const TOKEN = z
   .string()
@@ -144,6 +149,7 @@ export function registerReservationDepositTools(server: McpServer, scope: McpSco
     permiso: string,
     { venueId, confirmationCode, confirmationToken }: { venueId: string; confirmationCode: string; confirmationToken?: string },
     pedido: Record<string, unknown>,
+    yaHecho: YaHecho,
     preparar: (leida: Leida) => Promise<Paso>,
   ) {
     const where = guard.venueFilter(venueId)
@@ -160,8 +166,16 @@ export function registerReservationDepositTools(server: McpServer, scope: McpSco
         ...estado,
         ok: false,
         code: 'DEPOSIT_CONFIRMATION_INVALID',
-        error: `No se hizo nada: ${porque}. Pide una vista previa nueva llamando sin confirmationToken y confírmala tal cual.`,
+        error: `Esta vez no se hizo nada nuevo: ${porque}. Pide una vista previa nueva llamando sin confirmationToken y confírmala tal cual.`,
       })
+
+    const releer = () => leer({ id: cita.id, venueId: cita.venueId }).catch(() => null)
+    const seNego = async (error: AppError, antes = '') => {
+      const hoy = await releer()
+      const niega = reservationToolError(error)
+      const ya = token && hoy && yaHecho(error.code, hoy.cita)
+      return text({ ...(hoy ? comoEsta(hoy) : {}), ...(ya ? { ok: true, ...ya } : { ...niega, error: antes + niega.error }) })
+    }
 
     let paso: Paso
     try {
@@ -169,12 +183,12 @@ export function registerReservationDepositTools(server: McpServer, scope: McpSco
       paso = await preparar(leida)
     } catch (error) {
       if (!(error instanceof AppError)) throw error
-      return token ? otraVista(error.message.replace(/\.$/, '')) : text({ ...estado, ...reservationToolError(error) })
+      return seNego(error, token && 'Esta vez no se hizo nada nuevo. ')
     }
     if ('contesta' in paso) return text({ ...estado, ...paso.contesta })
 
     const { name } = contactoDeLaReserva(cita)
-    const startsAtLocal = formatInTimeZone(cita.startsAt, cita.venue.timezone, 'EEE d MMM, HH:mm', { locale: es })
+    const startsAtLocal = enSuHora(cita.startsAt, cita)
     const whatHappens = [`Cita ${confirmationCode}${name ? ` de ${name}` : ''}, ${startsAtLocal}.`, ...paso.queSeHace].join(' ')
     const loQueLeyo = { venueId, confirmationCode, ...pedido, whatHappens, huella: huella(leida) }
     const minutos = CONFIRMATION_TTL / 60
@@ -197,8 +211,8 @@ export function registerReservationDepositTools(server: McpServer, scope: McpSco
     try {
       hecho = await paso.hacer()
     } catch (error) {
-      const hoy = await leer({ id: cita.id, venueId: cita.venueId }).catch(() => null)
-      if (error instanceof AppError) return text({ ...(hoy ? comoEsta(hoy) : {}), ...reservationToolError(error) })
+      if (error instanceof AppError) return seNego(error)
+      const hoy = await releer()
       logger.error('[ANTICIPO] Falló por el MCP después del «sí»', { tool, reservationId: cita.id, venueId: cita.venueId, error })
       return text({
         ...(hoy ? comoEsta(hoy) : {}),
@@ -208,13 +222,13 @@ export function registerReservationDepositTools(server: McpServer, scope: McpSco
       })
     }
     // Ya quedó guardado: si no se puede volver a leer, se contesta sin el estado.
-    const despues = await leer({ id: cita.id, venueId: cita.venueId }).catch(() => null)
-    return text({ ok: true, ...(despues ? comoEsta(despues) : {}), ...hecho(despues?.cita, despues?.ficha) })
+    const despues = await releer()
+    return text({ ok: true, ...(despues ? comoEsta(despues) : {}), ...hecho(despues?.cita) })
   }
 
   server.tool(
     'request_reservation_deposit',
-    'Ask a customer for a deposit on an appointment that was booked by the staff, in a venue you can access: she pays it online with a link and it is already deducted from her bill when she arrives. action: "request" (needs amount, in pesos; optional sendWhatsApp to send her the link), "remove" (take back a request she has not paid; its link stops working) or "resend" (send the link by WhatsApp again). Identify the reservation by confirmationCode. It works in TWO STEPS: first call WITHOUT confirmationToken — it WRITES AND SENDS NOTHING and returns in plain words what would happen, plus a confirmationToken valid for 10 minutes; show it to the operator and, ONLY with their yes, call again with the SAME arguments plus that confirmationToken. If the deposit or the appointment changed in between, nothing is done and you must show a new preview. The amount cannot exceed what the appointment will charge. It does not apply to deposits paid while booking online. To give the money back or say what happened at the register use answer_reservation_deposit. This WRITES — requires reservations:update. Plan-gated feature (RESERVATIONS): the plan that includes it comes from the current plan offer.',
+    'Ask a customer for a deposit on an appointment that was booked by the staff, in a venue you can access: she pays it online with a link and it is already deducted from her bill when she arrives. action: "request" (needs amount, in pesos; optional sendWhatsApp to send her the link), "remove" (take back a request she has not paid; its link stops working) or "resend" (send the link by WhatsApp again). payUrl in any answer is the link she can pay with now, so a preview is enough to see it without sending anything. Identify the reservation by confirmationCode. It works in TWO STEPS: first call WITHOUT confirmationToken — it WRITES AND SENDS NOTHING and returns in plain words what would happen, plus a confirmationToken valid for 10 minutes; show it to the operator and, ONLY with their yes, call again with the SAME arguments plus that confirmationToken. If the deposit or the appointment changed in between, nothing is done and you must show a new preview. The amount cannot exceed what the appointment will charge. It does not apply to deposits paid while booking online. To give the money back or say what happened at the register use answer_reservation_deposit. This WRITES — requires reservations:update. Plan-gated feature (RESERVATIONS): the plan that includes it comes from the current plan offer.',
     {
       ...DE_LA_CITA,
       action: z
@@ -227,7 +241,17 @@ export function registerReservationDepositTools(server: McpServer, scope: McpSco
     async ({ action, amount, sendWhatsApp, ...de }) => {
       const manda = action === 'request' && sendWhatsApp === true
       const pedido = { action, amount: action === 'request' ? (amount ?? null) : null, sendWhatsApp: manda }
-      return enDosPasos('request_reservation_deposit', 'reservations:update', de, pedido, async ({ cita }) => {
+      const yaHecho: YaHecho = (code, c) => {
+        if (action === 'remove' && code === 'DEPOSIT_NOT_REMOVABLE' && !c.depositStatus && !c.depositAmount)
+          return { alreadyDone: true, message: `${YA_ESTABA}: la cita no trae un anticipo pedido.` }
+        if (action !== 'request' || code !== 'DEPOSIT_ALREADY_REQUESTED' || !loPidioElPersonal(c)) return false
+        if (amount === undefined || !c.depositAmount?.equals(amount)) return false
+        let resto = 'No aparece que se le haya mandado la liga: pásasela tú.'
+        if (c.depositStatus === 'PAID') resto = 'Ya está pagado.'
+        else if (c.depositLinkSentAt) resto = 'Se le mandó la liga por WhatsApp.'
+        return { alreadyDone: true, message: `${YA_ESTABA}: se le pidió un anticipo de ${enPesos(c.depositAmount)}. ${resto}` }
+      }
+      return enDosPasos('request_reservation_deposit', 'reservations:update', de, pedido, yaHecho, async ({ cita }) => {
         const a = { venueId: cita.venueId, reservationId: cita.id, staffId }
         const { phone } = contactoDeLaReserva(cita)
 
@@ -248,12 +272,14 @@ export function registerReservationDepositTools(server: McpServer, scope: McpSco
           if (!phone)
             throw new BadRequestError('La cita no tiene teléfono: agrégaselo para poder mandarle la liga por WhatsApp.', 'NO_PHONE')
           return {
-            queSeHace: [`Se le manda otra vez la liga de su anticipo de ${enPesos(cita.depositAmount!)}, ${alTelefono(phone)}.`],
+            queSeHace: [
+              `Se le manda otra vez la liga de su anticipo de ${enPesos(cita.depositAmount!)}, ${alTelefono(phone)}.`,
+              ...(cita.depositLinkSentAt ? [`La última vez salió el ${enSuHora(cita.depositLinkSentAt, cita)}.`] : []),
+            ],
             hacer: async () => {
               const whatsapp = await reenviarLigaDelAnticipo({ ...a, procedencia: await mcpProvenance(scope) })
-              return (_cita, ficha) => ({
+              return () => ({
                 whatsapp,
-                payUrl: ficha?.depositPayUrl ?? null,
                 ...(whatsapp === 'SENT'
                   ? { message: 'Listo: se le mandó la liga por WhatsApp.' }
                   : { ok: false, error: 'No se pudo mandar por WhatsApp. Pásale tú la liga o inténtalo otra vez.' }),
@@ -298,7 +324,15 @@ export function registerReservationDepositTools(server: McpServer, scope: McpSco
     },
     async ({ answer, ...de }) => {
       const permiso = answer === 'charged_all' || answer === 'refund' ? 'reservations:cancel' : 'reservations:update'
-      return enDosPasos('answer_reservation_deposit', permiso, de, { answer }, async ({ cita, ficha }) => {
+      const yaHecho: YaHecho = (code, c) =>
+        answer === 'refund' &&
+        code === 'DEPOSIT_ALREADY_REFUNDED' &&
+        // Con `depositSettledAt` fue la respuesta «Le cobramos todo», que no es lo mismo que sólo devolverlo.
+        !c.depositSettledAt && {
+          alreadyDone: c.refundStatus !== 'FAILED',
+          ...comoVaLaDevolucion(enPesos(c.depositAmount!), YA_ESTABA)(c),
+        }
+      return enDosPasos('answer_reservation_deposit', permiso, de, { answer }, yaHecho, async ({ cita, ficha }) => {
         const a = { venueId: cita.venueId, reservationId: cita.id, staffId, source: 'MCP' as const }
 
         if (answer === 'refund') {
@@ -312,7 +346,7 @@ export function registerReservationDepositTools(server: McpServer, scope: McpSco
             ],
             hacer: async () => {
               await devolverAnticipo({ ...a, procedencia: await mcpProvenance(scope) })
-              return comoVaLaDevolucion(cuanto)
+              return comoVaLaDevolucion(cuanto, 'Listo')
             },
           }
         }
@@ -325,13 +359,13 @@ export function registerReservationDepositTools(server: McpServer, scope: McpSco
         const anticipo = cita.depositAmount!
         const cuanto = enPesos(anticipo)
         // La bitácora del servicio dice qué se marcó; ésta, qué contestó la persona. Las otras dos ya lo dicen solas.
-        const anotar = () =>
+        const anotar = (mas: { orderError?: string } = {}) =>
           auditMcpWrite(scope, {
             action: 'RESERVATION_DEPOSIT_ANSWERED',
             entity: 'Reservation',
             entityId: cita.id,
             venueId: cita.venueId,
-            data: { confirmationCode: cita.confirmationCode, answer: la },
+            data: { confirmationCode: cita.confirmationCode, answer: la, ...mas },
           })
 
         if (la === 'NOT_CHARGED') {
@@ -346,12 +380,14 @@ export function registerReservationDepositTools(server: McpServer, scope: McpSco
             ],
             hacer: async () => {
               const { orderId, orderError } = await checkInReservationAndOpenOrder({ ...cmd, now: new Date() })
-              if (orderError)
+              if (orderError) {
+                if (!yaLlego(cita)) await anotar({ orderError })
                 return () => ({
                   ok: false,
                   code: orderError,
                   error: `Su llegada quedó marcada, pero su cuenta no quedó lista. No le cobres el total: contesta otra vez lo mismo para abrirla con los ${descontado} ya descontados.`,
                 })
+              }
               await anotar()
               return () => ({ orderId, message: `Listo: su cuenta quedó abierta con los ${descontado} ya descontados.` })
             },
@@ -394,7 +430,7 @@ export function registerReservationDepositTools(server: McpServer, scope: McpSco
             ],
             hacer: async () => {
               await devolverAnticipo({ ...a, answersDepositQuestion: true, procedencia: await mcpProvenance(scope) })
-              return comoVaLaDevolucion(cuanto)
+              return comoVaLaDevolucion(cuanto, 'Listo')
             },
           }
         }
@@ -417,12 +453,12 @@ export function registerReservationDepositTools(server: McpServer, scope: McpSco
           hacer: async () => {
             await markNoShow(cita.venueId, cita.id, staffId, { answersDepositQuestion: true })
             await anotar()
-            return despues => ({
-              message:
-                despues?.depositStatus === 'FORFEITED'
-                  ? `Listo: quedó como «No se presentó» y sus ${cuanto} se quedan en el negocio.`
-                  : `Listo: quedó como «No se presentó». Sus ${cuanto} siguen a su nombre: si quieres, después se los devuelves.`,
-            })
+            return despues => {
+              let dinero = `. Sus ${cuanto} siguen a su nombre: si quieres, después se los devuelves.`
+              if (!despues) dinero = `. Revisa en la ficha de la cita qué pasó con sus ${cuanto}.`
+              else if (despues.depositStatus === 'FORFEITED') dinero = ` y sus ${cuanto} se quedan en el negocio.`
+              return { message: `Listo: quedó como «No se presentó»${dinero}` }
+            }
           },
         }
       })
