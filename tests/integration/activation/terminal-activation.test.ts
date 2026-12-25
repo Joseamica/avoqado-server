@@ -127,7 +127,7 @@ describe('Terminal Activation System Integration', () => {
       })
 
       await expect(generateActivationCode(testTerminalId, testStaffId)).rejects.toThrow(BadRequestError)
-      await expect(generateActivationCode(testTerminalId, testStaffId)).rejects.toThrow('already activated')
+      await expect(generateActivationCode(testTerminalId, testStaffId)).rejects.toThrow('ya está activada')
     })
 
     it('should throw NotFoundError when terminal does not exist', async () => {
@@ -280,7 +280,7 @@ describe('Terminal Activation System Integration', () => {
 
       // Step 4: Verify cannot generate new code after activation
       await expect(generateActivationCode(testTerminalId, testStaffId)).rejects.toThrow(BadRequestError)
-      await expect(generateActivationCode(testTerminalId, testStaffId)).rejects.toThrow('already activated')
+      await expect(generateActivationCode(testTerminalId, testStaffId)).rejects.toThrow('ya está activada')
 
       // Step 5: Verify activation again returns success (app reinstall handling)
       const reactivationResult = await activateTerminal(testSerialNumber, generatedData.activationCode)

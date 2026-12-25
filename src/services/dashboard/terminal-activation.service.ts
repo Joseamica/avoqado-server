@@ -6,6 +6,9 @@ import crypto from 'crypto'
 import { newCommandCredential } from '../tpv/command-credential.service'
 import { type TerminalWriteScope, scopedTerminalWhere, writeScopedTerminal } from '../shared/terminalScopedWrites'
 
+/** Lo lee el dueño tal cual, al pedir el código y al activar a distancia. */
+export const TERMINAL_RETIRADA = 'Esta terminal está retirada y ya no se puede activar. Si la vas a volver a usar, escríbenos a soporte.'
+
 /**
  * Toggle the "AVQD-" prefix the Android TPV client always sends (see
  * src/utils/terminalSerial.ts). Used as a fallback lookup so a terminal
@@ -54,12 +57,12 @@ export async function generateActivationCode(terminalId: string, staffId: string
 
   // The terminal would reject it: `activateTerminal` blocks RETIRED (stolen devices). Say so instead of handing out a dead code.
   if (terminal.status === 'RETIRED') {
-    throw new BadRequestError('Esta terminal está retirada y ya no se puede activar. Si la vas a volver a usar, escríbenos a soporte.')
+    throw new BadRequestError(TERMINAL_RETIRADA)
   }
 
   // Prevent generating code for already activated terminals
   if (terminal.activatedAt) {
-    throw new BadRequestError('Terminal already activated. To re-activate, contact support or deactivate first.')
+    throw new BadRequestError('Esta terminal ya está activada. Para volver a activarla, primero desactívala o escríbenos a soporte.')
   }
 
   const now = new Date()
