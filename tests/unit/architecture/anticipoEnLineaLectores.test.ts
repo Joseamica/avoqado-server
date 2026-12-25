@@ -70,6 +70,8 @@ const LECTORES: Record<string, Decision> = {
   'services/superadmin/creditAssessment.service.ts': APARTE,
   'services/superadmin/dashboard.service.ts': APARTE,
   'services/tpv/refund.tpv.service.ts': APARTE,
+  'services/reservation/anticipoDelPersonal.service.ts':
+    'IGUAL: lo que falta cobrar de la cuenta de la cita; el anticipo baja el saldo y se dice aparte cuánto fue (hz:0e9fdf20:D1)',
   'services/reservation/createOrderFromReservation.ts':
     'IGUAL: lo que falta cobrar de la cuenta de la cita; el anticipo ya pagado baja el saldo (hz:97e5caff:D1)',
   // ── Sin PENDIENTE hoy (cuenta mal y está anotado: la prueba lo deja pasar, pero lo imprime). Los tres que lo fueron, decididos: ──
@@ -293,6 +295,8 @@ const LECTORES: Record<string, Decision> = {
   'services/tpv/avisoDeCobroTardio.ts': 'IGUAL: importe por id; repetidos sólo con tarjeta',
   'services/tpv/avisoDelBancoComprobado.ts': 'IGUAL: sólo cobros con tarjeta del comercio',
   'services/tpv/avisoDelMotor.ts': 'IGUAL: busca el cobro por el folio del motor',
+  'services/tpv/cuentasPorCobrar.service.ts':
+    'IGUAL: lo que falta de cada cuenta en la lista de la terminal; el anticipo ya pagado lo baja',
   'services/tpv/devolucionDelMotor.ts': 'IGUAL: busca la venta con tarjeta del motor por su folio o su autorización',
   'services/tpv/blumon-webhook.service.ts': 'IGUAL: empareja por operación, referencia y comercio',
   'services/tpv/evidenciaPositivaSql.ts': 'IGUAL: sólo cobros con tarjeta de la solicitud',

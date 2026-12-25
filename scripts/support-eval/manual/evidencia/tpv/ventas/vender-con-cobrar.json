@@ -1,13 +1,13 @@
 {
   "pagina": "tpv/ventas/vender-con-cobrar",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449",
-  "version": "2.24.1 + rama fix/d2-fase2-tpv (sin publicar)",
+  "sourceRef": "27dfdeef3121fd300c3b4e699297fe3d6f8984ea",
+  "version": "2.25.3",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 912,
+      "linea": 920,
       "cita": "label = \"Cobrar\","
     },
     {
@@ -19,13 +19,13 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutScreen.kt",
-      "linea": 338,
+      "linea": 364,
       "cita": "else -> viewModel.addProduct(product)"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutScreen.kt",
-      "linea": 336,
+      "linea": 362,
       "cita": "product.hasModifiers -> productForModifiers = product"
     },
     {
@@ -61,43 +61,43 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CartPanelView.kt",
-      "linea": 87,
+      "linea": 94,
       "cita": "text = if (cartState.isEmpty) \"Cobrar\" else \"Cobrar ${cartState.totalDisplay}\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutScreen.kt",
-      "linea": 361,
+      "linea": 387,
       "cita": "onTap = { showCartDetailsSheet = true },"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CartDetailsSheet.kt",
-      "linea": 521,
+      "linea": 528,
       "cita": "StepperButton(icon = Icons.Filled.Remove, contentDescription = \"Quitar uno\", onClick = onDecrement)"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CartDetailsSheet.kt",
-      "linea": 532,
+      "linea": 539,
       "cita": "StepperButton(icon = Icons.Filled.Add, contentDescription = \"Agregar uno\", onClick = onIncrement)"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CartDetailsSheet.kt",
-      "linea": 547,
+      "linea": 554,
       "cita": "contentDescription = \"Quitar\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CartDetailsSheet.kt",
-      "linea": 285,
+      "linea": 292,
       "cita": "\"Cobrar ${cartState.totalDisplay}\""
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutScreen.kt",
-      "linea": 396,
+      "linea": 423,
       "cita": "onNavigateToPayment(payload)"
     }
   ],
@@ -105,12 +105,12 @@
     {
       "permiso": "payments:create",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/data/api/PaymentApiService.kt",
-      "linea": 105
+      "linea": 108
     },
     {
       "permiso": "payments:create",
       "archivo": "avoqado-server/src/routes/tpv.routes.ts",
-      "linea": 3241
+      "linea": 3291
     }
   ],
   "plan": [],
@@ -119,28 +119,69 @@
     {
       "ruta": "Antes: la tarjeta Cobrar la apaga la configuración de la terminal (showCheckout)",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 902
+      "linea": 910
     },
     {
       "ruta": "Si aparece «Abre la caja primero» en Cobrar: no hay caja abierta",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 684
+      "linea": 691
     },
     {
       "ruta": "Si aparece «Registra tu entrada» en Cobrar: falta registrar la entrada",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 905
+      "linea": 913
     },
     {
       "ruta": "Si aparece «Abre la caja primero»: la caja se abre en «Turnos de caja»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 953
+      "linea": 971
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): el aviso del anticipo junto al teclado",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt",
+      "linea": 159
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): el mismo aviso, con la hora de su cita, en la hoja del carrito",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt",
+      "linea": 160
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): qué hacer si también cobran en tablet o en Windows, y si sólo cobran con la terminal",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/DescuentoDelClienteUi.kt",
+      "linea": 79
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): se pinta en el detalle del carrito",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CartDetailsSheet.kt",
+      "linea": 242
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): lo que pregunta la terminal al elegir al cliente",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/ordering/data/api/CustomerApiService.kt",
+      "linea": 213
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): el SERVIDOR lo contesta con orders:create",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 2137
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): «La cita de … de hoy ya se cobró.»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt",
+      "linea": 190
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D11): «No cobres aquí la cita de …», su cuenta ya está abierta",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt",
+      "linea": 183
     }
   ],
   "aparato": {
     "estado": "NO PROBADO EN APARATO",
     "fotos": [],
-    "filasCreadas": []
+    "filasCreadas": [],
+    "nota": "hz:0e9fdf20:D1 (2026-12-25): sólo el aviso del anticipo se probó en una PAX A910S, con su texto de hoy: el del teclado, la hoja con las dos salidas (tablet o Windows, y sólo terminal), dos anticipos y cobrando con el aviso puesto. Sin internet, con red lenta y con el SERVIDOR mudo se probó con el texto anterior; la consulta no cambió después. El resto de la página sigue sin probarse en un aparato. Reporte y fotos en docs/audit/2026-12-24-anticipo-al-agendar/full-testing/ del workspace (tpv.md y evidencia/pax/)."
   },
   "codex": {
     "lote": 5,

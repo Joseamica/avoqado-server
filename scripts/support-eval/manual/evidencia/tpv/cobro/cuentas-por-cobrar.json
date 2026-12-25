@@ -1,0 +1,123 @@
+{
+  "pagina": "tpv/cobro/cuentas-por-cobrar",
+  "sourceRepo": "avoqado-tpv",
+  "sourceRef": "27dfdeef3121fd300c3b4e699297fe3d6f8984ea",
+  "version": "2.25.3",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
+      "linea": 930,
+      "cita": "label = \"Cuentas por cobrar\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarViewModel.kt",
+      "linea": 184,
+      "cita": "return \"$cuando · ${c.productos"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarScreen.kt",
+      "linea": 122,
+      "cita": "Buscador(ui.busqueda, onBuscar"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarScreen.kt",
+      "linea": 180,
+      "cita": "\"Cobrar ${CurrencyFormatter"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarViewModel.kt",
+      "linea": 45,
+      "cita": "\"Abriendo…\""
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarScreen.kt",
+      "linea": 77,
+      "cita": "viewModel.mantenerAlDia()"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "orders:read",
+      "archivo": "avoqado-server/src/routes/tpv.routes.ts",
+      "linea": 704
+    },
+    {
+      "permiso": "payments:create",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarScreen.kt",
+      "linea": 82
+    }
+  ],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "Sin conexión la lista se queda con su aviso y «Cobrar» se apaga",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarScreen.kt",
+      "linea": 134
+    },
+    {
+      "afirmacion": "Se vuelve a leer cada 5 s sin conexión y se pone al día sola",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarViewModel.kt",
+      "linea": 175
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Problema: «Esta cuenta ya no está por cobrar»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarViewModel.kt",
+      "linea": 52
+    },
+    {
+      "ruta": "Problema: «Hay un cobro de esta cuenta subiéndose»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarViewModel.kt",
+      "linea": 57
+    },
+    {
+      "ruta": "Problema: «La tarjeta de esta cuenta ya se aprobó»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarViewModel.kt",
+      "linea": 63
+    },
+    {
+      "ruta": "Problema: «Hay un cobro en curso en esta terminal»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarViewModel.kt",
+      "linea": 56
+    },
+    {
+      "ruta": "Problema: «Tu puesto no puede ver las cuentas»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarViewModel.kt",
+      "linea": 50
+    },
+    {
+      "ruta": "La lista enseña las 50 más nuevas",
+      "archivo": "avoqado-server/src/services/tpv/cuentasPorCobrar.service.ts",
+      "linea": 17
+    }
+  ],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "NEXGO N86 y PAX A910S",
+    "version": "2.25.0 sandbox .d11 (copia de prueba del commit de sourceRef)",
+    "apkSha256": "97a06319776aa12972425ec039df18ee134980fc3e09b6f72928e8b55fc4721d",
+    "fecha": "2026-12-25",
+    "fotos": [
+      "docs/audit/2026-12-25-cita-en-la-terminal/full-testing/capturas/fin-pax-07-lista.jpg",
+      "docs/audit/2026-12-25-cita-en-la-terminal/full-testing/capturas/pax-13-metodo.jpg",
+      "docs/audit/2026-12-25-cita-en-la-terminal/full-testing/capturas/fin-pax-29-tarjeta.jpg",
+      "docs/audit/2026-12-25-cita-en-la-terminal/full-testing/capturas/fin-n86-04-lista.jpg",
+      "docs/audit/2026-12-25-cita-en-la-terminal/full-testing/capturas/fin-n86-05-por-telefono.jpg",
+      "docs/audit/2026-12-25-cita-en-la-terminal/full-testing/capturas/fin-n86-09-cobrado.jpg"
+    ],
+    "filasCreadas": [],
+    "nota": "Base local desechable; fotos en docs/audit/2026-12-25-cita-en-la-terminal del workspace."
+  },
+  "codex": {
+    "lote": 1,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

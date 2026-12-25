@@ -28,6 +28,7 @@ keywords:
   - no aparece una reservación
   - el cliente no puede reservar en línea
   - sobrecupo
+  - pedir anticipo de una cita
 ---
 
 ## Antes de empezar
@@ -48,6 +49,17 @@ Los roles HOST, MANAGER, ADMIN y OWNER pueden tener responsabilidades distintas.
 ## Problemas frecuentes
 
 Si una reservación no aparece, revisa fecha, sucursal, estado y canal. Si un cliente no puede reservar en línea, valida disponibilidad, horarios y enlace publicado. Si hay sobrecupo, revisa reglas de capacidad. Si no puedes cambiar ajustes, tu rol probablemente no tiene permisos administrativos.
+
+## Pedir un anticipo de una cita
+
+Si no ves **Pedir anticipo**, todavía no está disponible en tu panel: sale en una de las próximas actualizaciones.
+
+Tu equipo puede pedirle un anticipo a un cliente que agendó por teléfono o en persona, o que reservó en línea sin depósito. Necesitas tener conectados tus cobros en línea.
+
+- Al crear la cita, elige el servicio y prende **Pedir anticipo**. Si la cita ya existe, ábrela y toca **Pedir anticipo**. Escribe el importe y manda la liga por WhatsApp, o cópiala.
+- Cuando el cliente lo paga, se descuenta de su cuenta al tocar **Marcar llegada**. Esa cuenta se cobra en la tablet o en Windows; si sólo tienes terminal, cobra ahí lo que falta y, en la cita, contesta «Le cobramos sólo lo que faltaba». Si no lo paga, la cita sigue en pie: nadie la cancela sola.
+- En la misma cita están **Quitar anticipo** (si no lo ha pagado) y **Devolver anticipo** (si ya lo pagó).
+- Si arriba de la cita sale «Anticipo sin usar… ¿Qué pasó en la caja?», el cliente ya pagó y todavía no se le descuenta. Contesta si falta cobrarle, si le cobraste sólo lo que faltaba, si le cobraste todo (su anticipo se le regresa) o si no vino.
 
 ## Operación diaria recomendada
 
