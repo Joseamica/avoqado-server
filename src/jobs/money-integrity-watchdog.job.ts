@@ -76,7 +76,7 @@ export const HUERFANAS_DESDE = '2026-08-31'
  * `orderId` que alguien necesita para investigar dinero cobrado de más, no. Con el tope por
  * invariante cada una tiene sus líneas garantizadas.
  *
- * 30 y no 200: siete invariantes × 30 = 210 errores como máximo. El grupo histórico de
+ * 30 y no 200: ocho invariantes × 30 = 240 errores como máximo. El grupo histórico de
  * inventario tiene otros 30 detalles, agrupados en UN aviso (hasta 240 filas consultadas).
  * El total real siempre va en el resumen, así que el tope no esconde el tamaño del problema.
  */
@@ -149,11 +149,11 @@ const REAL_VENUES = `v.slug NOT LIKE '%demo%' AND v.name NOT LIKE 'Live Demo%' A
  * 🔴 NO agregues aquí un caso "para que deje de sonar". Sólo entra lo que ya se investigó y
  * cuya resolución NO está en nuestras manos. Todo lo demás se arregla.
  *
- * 🔴 Es por ORDEN, no por (orden, invariante): silenciar una orden aquí la silencia en las SIETE
+ * 🔴 Es por ORDEN, no por (orden, invariante): silenciar una orden aquí la silencia en TODAS
  * —si esa misma cuenta desarrolla después un sobrepago, nadie se entera—. Se deja así a propósito
  * (son casos ya investigados de punta a punta, no de una regla suelta), pero hay que saberlo al
  * agregar una entrada. Y por lo mismo NO es la salida para un camino que falla EN SERIE: serían
- * miles de entradas y siete puntos ciegos por cada una. Eso se arregla en el camino.
+ * miles de entradas y ocho puntos ciegos por cada una. Eso se arregla en el camino.
  *
  * Revisión: 2026-08-08 (el resto del backlog se limpió; ver ActivityLog `origen:
  * reparacion-manual-money-watchdog`).
@@ -192,7 +192,7 @@ export interface WatchdogRun {
 }
 
 /**
- * Las 7 invariantes de dinero como un CTE, y tres consultas encima: los totales por tipo (sin
+ * Las 8 invariantes de dinero como un CTE, y tres consultas encima: los totales por tipo (sin
  * tope), el detalle (con tope) y los casos de dinero que hay que abrir o poner al día (sin la
  * ventana de 24 h; hz:38974bf4:D2). Cada rama trae también `venue_id` y `monto` (pesos) para el
  * caso; los totales y el detalle no los leen. Exportado puro para poder probar su forma y correrlo
@@ -222,6 +222,32 @@ export function buildWatchdogSql(now: Date = new Date()): { counts: string; deta
         LEFT JOIN LATERAL (SELECT SUM(od.amount) AS suma FROM "OrderDiscount" od WHERE od."orderId" = o.id) f ON true
         WHERE o."discountAmount" > o.subtotal AND o.subtotal > 0 AND ${REAL_VENUES}
           AND f.suma IS DISTINCT FROM o."discountAmount"
+
+        UNION ALL
+
+        -- 8. DESCUENTO MAL REPARTIDO (hz:427d8cf9:D1): lo que se le rebajó a la cuenta no es lo que se repartió entre sus productos.
+        --    Al cliente se le cobró un importe y la factura, las comisiones y los reportes salen de otro.
+        --    🔴 Mira el DINERO, no el registro: un fijo a mano conserva su importe cuando se anula un producto y deja de caber
+        --    (guarda 80, la cuenta vale 50, reparte 50 y el cliente paga 0). Por eso lo rebajado se topa a la cuenta. Sin el tope
+        --    gritaba 2,287 veces en 20,000 cuentas al azar sin una sola mal cobrada; en producción, 90 días: 1 fila, del 26-oct.
+        --    Sólo juzga una cuenta con TODAS sus filas repartidas (las de antes de B2 no lo guardan) y legibles: un JSON raro no
+        --    puede tumbar la consulta entera, que es la de las ocho reglas.
+        SELECT 'DESCUENTO MAL REPARTIDO', v.name, o.id,
+               'rebajado=' || r.rebajado || ' repartido=' || r.repartido || ' subtotal=' || o.subtotal || ' total=' || o.total,
+               v.id, ABS(r.rebajado - r.repartido)
+        FROM "Order" o JOIN "Venue" v ON v.id = o."venueId"
+        JOIN LATERAL (
+          SELECT LEAST(SUM(od.amount), o.subtotal) AS rebajado, ROUND(SUM(x.centavos) / 100, 2) AS repartido, BOOL_AND(x.legible) AS legible
+          FROM "OrderDiscount" od
+          CROSS JOIN LATERAL (
+            SELECT COALESCE(SUM(CASE WHEN jsonb_typeof(e.value) = 'number' THEN e.value::text::numeric END), 0) AS centavos,
+                   jsonb_typeof(od.reparto->'renglones') IS NOT DISTINCT FROM 'object'
+                     AND COALESCE(BOOL_AND(jsonb_typeof(e.value) = 'number'), TRUE) AS legible
+            FROM jsonb_each(CASE WHEN jsonb_typeof(od.reparto->'renglones') = 'object' THEN od.reparto->'renglones' ELSE '{}'::jsonb END) e
+          ) x
+          WHERE od."orderId" = o.id
+        ) r ON r.legible AND r.rebajado <> r.repartido
+        WHERE o.status <> 'CANCELLED' AND ${REAL_VENUES}
 
         UNION ALL
 
@@ -367,7 +393,7 @@ export function buildWatchdogSql(now: Date = new Date()): { counts: string; deta
         --        services/pos-sync/posSyncOrder.service.ts).
         --    🔴 Y para eso TRIAGED_AWAITING_THIRD_PARTY no sirve: está llaveado por orderId, así
         --    que contra una fuente EN SERIE sería una entrada por venta, para siempre (y además
-        --    silenciaría esa orden en las SIETE invariantes, sobrepago incluido). Lo que sí se
+        --    silenciaría esa orden en TODAS las invariantes, sobrepago incluido). Lo que sí se
         --    hace es arreglar el camino; lo que NO se hace nunca es ensanchar el criterio para
         --    que deje de sonar.
         -- Las deducciones antiguas verificadas se agrupan como WARN. Tener movimientos NO
@@ -560,7 +586,7 @@ export class MoneyIntegrityWatchdogJob {
   }
 
   /**
-   * Las 7 invariantes de dinero: totales sin tope + detalle acotado + los casos por abrir, en UNA
+   * Las 8 invariantes de dinero: totales sin tope + detalle acotado + los casos por abrir, en UNA
    * transacción REPEATABLE READ: la alerta y los casos ven la misma foto de la base.
    * 🔴 Las alertas nunca dependen de los casos: si esa transacción falla por lo que sea (tiempo,
    * serialización, espera del pool, la consulta de casos), las alertas se leen como siempre —fuera
