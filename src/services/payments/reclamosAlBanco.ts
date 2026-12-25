@@ -18,7 +18,7 @@ const VENTANA_MS = 540 * 24 * 60 * 60 * 1000
 const LIMITES = { timeoutMs: 10_000, maxNetworkRetries: 0 }
 
 /** Las cuentas de negocios que cobraron algo en línea desde esa fecha: a las demás no hay qué reclamarles. */
-const cuentasConCobros = (desde: Date): Prisma.EcommerceMerchantWhereInput => ({
+export const cuentasConCobros = (desde: Date): Prisma.EcommerceMerchantWhereInput => ({
   OR: [
     { payments: { some: { processor: 'stripe', createdAt: { gte: desde } } } },
     { venue: { creditPackPurchases: { some: { stripePaymentIntentId: { not: null }, purchasedAt: { gte: desde } } } } },

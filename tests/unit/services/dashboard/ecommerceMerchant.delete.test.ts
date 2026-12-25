@@ -1,7 +1,12 @@
 // M1 (revisión final, pedidos en línea fase 2): `OnlineOrderCharge.ecommerceMerchantId` es Restrict. Borrar un comercio con cargos de
 // pedidos en línea debe contestar un 409 claro (como con las ligas de pago), nunca un 500 de la llave foránea.
 import { prismaMock } from '@tests/__helpers__/setup'
-import { deleteEcommerceMerchant, updateEcommerceMerchant } from '@/services/dashboard/ecommerceMerchant.service'
+import { logAction } from '@/services/dashboard/activity-log.service'
+import {
+  deleteEcommerceMerchant,
+  toggleEcommerceMerchantStatus,
+  updateEcommerceMerchant,
+} from '@/services/dashboard/ecommerceMerchant.service'
 
 jest.mock('@/services/dashboard/activity-log.service', () => ({ __esModule: true, logAction: jest.fn() }))
 
@@ -172,4 +177,19 @@ describe('D14 · cambiar la cuenta de un canal con reservas que cobraron por él
       expect.objectContaining({ data: expect.objectContaining({ channelName: 'Tienda 2', active: false }) }),
     )
   })
+})
+
+// hz:5889992b:D1: apagar un canal detiene sus ligas de pago; la bitácora dice quién y qué cambió.
+it('activar o desactivar un canal queda en la bitácora', async () => {
+  prismaMock.ecommerceMerchant.findUnique.mockResolvedValue({ id: 'm1', venueId: 'v1', active: true } as any)
+  prismaMock.ecommerceMerchant.update.mockResolvedValue({ id: 'm1', active: false, channelName: 'Tienda' } as any)
+  await toggleEcommerceMerchantStatus('m1', false, 'v1')
+  expect(logAction).toHaveBeenCalledWith(
+    expect.objectContaining({
+      venueId: 'v1',
+      action: 'ECOMMERCE_MERCHANT_UPDATED',
+      entityId: 'm1',
+      data: { activeBefore: true, active: false },
+    }),
+  )
 })
