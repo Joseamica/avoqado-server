@@ -262,7 +262,7 @@
       "linea": 7
     },
     {
-      "ruta": "Pedidos en línea › Se prepara al llegar · N (al final de la lista)",
+      "ruta": "Pedidos en línea › Se prepara al llegar · N (debajo de «Por entregar», arriba de «En preparación»)",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/FolioPorPagarCard.kt",
       "linea": 480
     },
@@ -465,6 +465,16 @@
       "ruta": "En $0, *Ya llegó* lo deja pagado: ya no se cancela",
       "archivo": "avoqado-server/src/services/online-ordering/alLlegar/yaLlego.service.ts",
       "linea": 241
+    },
+    {
+      "ruta": "«Pagado» con algo de paquete: el total es lo que ya pagó con tarjeta",
+      "archivo": "avoqado-server/src/services/online-ordering/alLlegar/listaDeLaCaja.ts",
+      "linea": 238
+    },
+    {
+      "ruta": "«Pagado» con algo de paquete: devuelto antes de *Ya llegó* le regresa el crédito; después, no",
+      "archivo": "avoqado-server/src/services/online-ordering/card/devuelto.ts",
+      "linea": 64
     }
   ],
   "codex": {
@@ -516,6 +526,6 @@
     "filasCreadas": [
       "Todo en un Postgres desechable: pedidos pagados en línea con tarjeta de prueba y dos sin pagar, cobrados en efectivo. Los que se recibieron quedaron con 1 pago, 1 llegada y 1 salida de inventario, sin comandas repetidas, también con red lenta, respuesta perdida, app cerrada y dos cajas a la vez."
     ],
-    "nota": "Reporte: docs/audit/2026-12-19-tarjeta-sin-caja/full-testing/report-cajas.md. Visto el 24-dic: uno «Pagado» de «Ya llegó» a «Entregado»; uno sin pagar cobrado en efectivo; con y sin permiso, con el PIN de gerente prendido y apagado; vencido, devuelto y «Vale hasta mañana…»; sin Wi-Fi, respuesta perdida, SERVIDOR colgado, red lenta y app cerrada a media acción; la comanda que no sale (aviso entre 51 y 59 s tras cortarse el Wi-Fi; se quitó al volver) y «Ya es hora de preparar el pedido …»; toques seguidos y dos cajas a la vez. Las fechas y el vencimiento se movieron por SQL. NO se vieron: «Confirmando el pago» (sí en la N86, con el mismo texto), «La cuenta de este pedido cambió y le falta un pago…», «No sé cómo quedó el pedido …» ni «Tu puesto ya no puede recibir pedidos en línea»; salen del código. Cancelar, cambio de total y «Ya no hay …» tampoco se repitieron: ver la evidencia de android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar; lo de la salida de una clase, también la de android/pedidos-en-linea/pedidos-para-la-salida-de-una-clase. NO PROBADO: una impresora física, la D3 ni la SAMSUNG con esta versión."
+    "nota": "Reporte: docs/audit/2026-12-19-tarjeta-sin-caja/full-testing/report-cajas.md. Visto el 24-dic: uno «Pagado» de «Ya llegó» a «Entregado»; uno sin pagar cobrado en efectivo; con y sin permiso, con el PIN de gerente prendido y apagado; vencido, devuelto y «Vale hasta mañana…»; sin Wi-Fi, respuesta perdida, SERVIDOR colgado, red lenta y app cerrada a media acción; la comanda que no sale (aviso entre 51 y 59 s tras cortarse el Wi-Fi; se quitó al volver) y «Ya es hora de preparar el pedido …»; toques seguidos y dos cajas a la vez. Las fechas y el vencimiento se movieron por SQL. NO se vieron: «Confirmando el pago» (sí en la N86, con el mismo texto), «La cuenta de este pedido cambió y le falta un pago…», «No sé cómo quedó el pedido …» ni «Tu puesto ya no puede recibir pedidos en línea»; salen del código. Cancelar, cambio de total y «Ya no hay …» tampoco se repitieron: ver la evidencia de android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar; lo de la salida de una clase, también la de android/pedidos-en-linea/pedidos-para-la-salida-de-una-clase. NO PROBADO: una impresora física, la D3 ni la SAMSUNG con esta versión. Lo de «Pagado con paquete» no es de este recorrido: hz:a5bfc2b4:D1 vio la nota en la SAMSUNG el 24-dic, con cbf6b96d2 y en pedidos sin pagar, y el aviso «Este pedido trae algo pagado con paquete…» sólo por la API (docs/audit/2026-12-21-creditos-en-el-carrito/full-testing/report.md). Uno «Pagado» con tarjeta que además trae algo de paquete no se ha visto en ningún aparato: sale del código."
   }
 }

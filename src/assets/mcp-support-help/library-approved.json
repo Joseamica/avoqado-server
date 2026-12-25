@@ -447,7 +447,7 @@
       ]
     },
     "android/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar": {
-      "sha256": "4b1d9ff702fdde236080ae75ff87e9e831ccc160e44bc4bbf12c19c5f7194ffd",
+      "sha256": "0a38ab416316029c4fec0dc809175441a680b6150a6bbf8770681d9e25e9379a",
       "requiredPermissions": [
         "payments:create",
         "orders:update"
@@ -1231,7 +1231,7 @@
       ]
     },
     "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea": {
-      "sha256": "43413f5fd68366c5a38f6ba5ed55dfc1767b808265bd16b343c9b7423ade45a2",
+      "sha256": "e478cebfa2ce98b60e1e09ee1abfcc2d96e5f37d967a1d16721e119ea1ac56ba",
       "requiredPermissions": [
         "creditPacks:read",
         "menu:update"
@@ -1829,7 +1829,7 @@
       ]
     },
     "tpv/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar": {
-      "sha256": "66da58b2cd9d0dc3804b7ea4174db01f8e4afacf7f251f5abd62f270b1643140",
+      "sha256": "205806a3665c506686603167f44bd348b56d1e3d821a8e3592d4708be756a416",
       "requiredPermissions": [
         "payments:create",
         "orders:update"

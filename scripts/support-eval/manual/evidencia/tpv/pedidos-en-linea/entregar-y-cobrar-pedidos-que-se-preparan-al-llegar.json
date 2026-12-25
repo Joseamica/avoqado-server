@@ -398,6 +398,16 @@
       "ruta": "En $0, *Ya llegó* lo deja pagado: ya no se cancela",
       "archivo": "avoqado-server/src/services/online-ordering/alLlegar/yaLlego.service.ts",
       "linea": 241
+    },
+    {
+      "ruta": "«Pagado» con algo de paquete: el total es lo que ya pagó con tarjeta",
+      "archivo": "avoqado-server/src/services/online-ordering/alLlegar/listaDeLaCaja.ts",
+      "linea": 238
+    },
+    {
+      "ruta": "«Pagado» con algo de paquete: devuelto antes de *Ya llegó* le regresa el crédito; después, no",
+      "archivo": "avoqado-server/src/services/online-ordering/card/devuelto.ts",
+      "linea": 64
     }
   ],
   "aparato": {
@@ -437,7 +447,7 @@
     "filasCreadas": [
       "Todo en un Postgres desechable: sólo pedidos ya pagados en línea con tarjeta de prueba. Los que se recibieron quedaron con 1 pago, 1 llegada y 1 salida de inventario, sin comandas repetidas, también con red lenta, respuesta perdida, app cerrada y dos cajas a la vez."
     ],
-    "nota": "Reporte: docs/audit/2026-12-19-tarjeta-sin-caja/full-testing/report-cajas.md. Visto el 24-dic: uno «Pagado» de «Ya llegó» a «Entregado», sin Wi-Fi, respuesta perdida, SERVIDOR colgado, red lenta, app cerrada a media acción, la comanda que no sale tras cortarse el Wi-Fi (aviso en 66 s o menos; se quitó al volver), dos toques seguidos y dos cajas a la vez. «Venció…», «Confirmando el pago» y el PIN del gerente en uno «Pagado» se vieron ese mismo día con ec1568491 (docs/audit/2026-12-19-tarjeta-sin-caja/recorrido-temprano.md). Lo que ya decía la guía anterior (sin pagar, cancelar, cambio de total, venció, ya no hay) se vio el 16-dic: ver la evidencia de tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar; lo de la salida de una clase, la de tpv/pedidos-en-linea/pedidos-para-la-salida-de-una-clase. NO se vieron con esta versión: «La cuenta de este pedido cambió y le falta un pago…», «No sé cómo quedó el pedido …: no lo cobres…» ni «Tu puesto ya no puede recibir pedidos en línea»; salen del código. NO PROBADO: la PAX ni cobrar en efectivo en la N86. Con toques lentos y repetidos sobre «Entregado» se marcó también el pedido siguiente: por eso la guía pide un solo toque."
+    "nota": "Reporte: docs/audit/2026-12-19-tarjeta-sin-caja/full-testing/report-cajas.md. Visto el 24-dic: uno «Pagado» de «Ya llegó» a «Entregado», sin Wi-Fi, respuesta perdida, SERVIDOR colgado, red lenta, app cerrada a media acción, la comanda que no sale tras cortarse el Wi-Fi (aviso en 66 s o menos; se quitó al volver), dos toques seguidos y dos cajas a la vez. «Venció…», «Confirmando el pago» y el PIN del gerente en uno «Pagado» se vieron ese mismo día con ec1568491 (docs/audit/2026-12-19-tarjeta-sin-caja/recorrido-temprano.md). Lo que ya decía la guía anterior (sin pagar, cancelar, cambio de total, venció, ya no hay) se vio el 16-dic: ver la evidencia de tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar; lo de la salida de una clase, la de tpv/pedidos-en-linea/pedidos-para-la-salida-de-una-clase. NO se vieron con esta versión: «La cuenta de este pedido cambió y le falta un pago…», «No sé cómo quedó el pedido …: no lo cobres…» ni «Tu puesto ya no puede recibir pedidos en línea»; salen del código. NO PROBADO: la PAX ni cobrar en efectivo en la N86. Con toques lentos y repetidos sobre «Entregado» se marcó también el pedido siguiente: por eso la guía pide un solo toque. Lo de «Pagado con paquete» no es de este recorrido: hz:a5bfc2b4:D1 vio la nota en una N86 el 24-dic, en folios sin pagar (docs/audit/2026-12-21-creditos-en-el-carrito/full-testing/report.md); el aviso «Este pedido trae algo pagado con paquete…» no se vio en la terminal. Uno «Pagado» con tarjeta que además trae algo de paquete no se ha visto en ningún aparato: sale del código."
   },
   "codex": {
     "lote": 15,

@@ -262,7 +262,7 @@
       "linea": 7
     },
     {
-      "ruta": "Pedidos en línea › Se prepara al llegar · N (al final de la lista)",
+      "ruta": "Pedidos en línea › Se prepara al llegar · N (debajo de «Por entregar», arriba de «En preparación»)",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/FolioPorPagarCard.kt",
       "linea": 480
     },
@@ -465,6 +465,16 @@
       "ruta": "En $0, *Ya llegó* lo deja pagado: ya no se cancela",
       "archivo": "avoqado-server/src/services/online-ordering/alLlegar/yaLlego.service.ts",
       "linea": 241
+    },
+    {
+      "ruta": "«Pagado» con algo de paquete: el total es lo que ya pagó con tarjeta",
+      "archivo": "avoqado-server/src/services/online-ordering/alLlegar/listaDeLaCaja.ts",
+      "linea": 238
+    },
+    {
+      "ruta": "«Pagado» con algo de paquete: devuelto antes de *Ya llegó* le regresa el crédito; después, no",
+      "archivo": "avoqado-server/src/services/online-ordering/card/devuelto.ts",
+      "linea": 64
     }
   ],
   "codex": {

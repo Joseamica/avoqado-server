@@ -896,6 +896,11 @@
       "ruta": "En «Por pagar» la tarjeta dice cantidad y nombre, sin la nota del producto",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/FolioPorPagarCard.kt",
       "linea": 152
+    },
+    {
+      "ruta": "Con tarjeta en línea ya pagada no se cobra otra vez en la caja, traiga o no paquete",
+      "archivo": "avoqado-server/src/services/online-ordering/card/guards.ts",
+      "linea": 62
     }
   ],
   "aparato": {

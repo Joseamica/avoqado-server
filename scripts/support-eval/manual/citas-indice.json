@@ -9545,6 +9545,16 @@
         "sourceRef": "cbf6b96d234ecd0e8adf8925bc38817182809015"
       }
     ],
+    "avoqado-android:avoqado-server/src/services/online-ordering/alLlegar/listaDeLaCaja.ts": [
+      {
+        "pagina": "android/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
+        "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3"
+      },
+      {
+        "pagina": "windows/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
+        "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3"
+      }
+    ],
     "avoqado-android:avoqado-server/src/services/online-ordering/alLlegar/pagadosSenal.ts": [
       {
         "pagina": "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
@@ -9572,6 +9582,16 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
+        "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3"
+      }
+    ],
+    "avoqado-android:avoqado-server/src/services/online-ordering/card/devuelto.ts": [
+      {
+        "pagina": "android/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
+        "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3"
+      },
+      {
+        "pagina": "windows/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
         "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3"
       }
     ],
@@ -12333,6 +12353,12 @@
         "sourceRef": "8c0f0216a97f908779c261fff336782340057d12"
       }
     ],
+    "avoqado-tpv:avoqado-server/src/services/online-ordering/alLlegar/listaDeLaCaja.ts": [
+      {
+        "pagina": "tpv/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
+        "sourceRef": "4ca84629a4762a70bd34523ea4c1ccac3f3890fa"
+      }
+    ],
     "avoqado-tpv:avoqado-server/src/services/online-ordering/alLlegar/pagadosSenal.ts": [
       {
         "pagina": "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
@@ -12349,6 +12375,12 @@
       {
         "pagina": "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea",
         "sourceRef": "8c0f0216a97f908779c261fff336782340057d12"
+      }
+    ],
+    "avoqado-tpv:avoqado-server/src/services/online-ordering/card/devuelto.ts": [
+      {
+        "pagina": "tpv/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
+        "sourceRef": "4ca84629a4762a70bd34523ea4c1ccac3f3890fa"
       }
     ],
     "avoqado-tpv:avoqado-server/src/services/online-ordering/card/guards.ts": [
@@ -13937,11 +13969,25 @@
       {
         "pagina": "dashboard/pedidos-en-linea/pedidos-pagados-sin-llegada-registrada",
         "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+      },
+      {
+        "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
+        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/alLlegar/listaDeLaCaja.ts": [
+      {
+        "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
+        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/alLlegar/sinLlegada.ts": [
       {
         "pagina": "dashboard/pedidos-en-linea/pedidos-pagados-sin-llegada-registrada",
+        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+      },
+      {
+        "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
         "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
       }
     ],

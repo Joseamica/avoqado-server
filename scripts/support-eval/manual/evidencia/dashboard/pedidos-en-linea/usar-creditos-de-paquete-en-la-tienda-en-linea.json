@@ -209,6 +209,26 @@
       "ruta": "No regresa solo: en $0 queda pagado al aceptarlo",
       "archivo": "avoqado-server/src/services/online-ordering/transitions.service.ts",
       "linea": 640
+    },
+    {
+      "ruta": "«Pagado» con algo de paquete: el total es lo que ya pagó con tarjeta",
+      "archivo": "avoqado-server/src/services/online-ordering/alLlegar/listaDeLaCaja.ts",
+      "linea": 238
+    },
+    {
+      "ruta": "«Pagado» con algo de paquete: devuelto antes de *Ya llegó* le regresa el crédito; después, no",
+      "archivo": "avoqado-server/src/services/online-ordering/card/devuelto.ts",
+      "linea": 64
+    },
+    {
+      "ruta": "Uno «Pagado» que venció no regresa nada solo: espera en «Pagados en espera»",
+      "archivo": "avoqado-server/src/services/online-ordering/alLlegar/sinLlegada.ts",
+      "linea": 10
+    },
+    {
+      "ruta": "*Ya se entregó* de uno «Pagado» baja del inventario",
+      "archivo": "avoqado-server/src/services/online-ordering/alLlegar/entregadoSinLlegada.ts",
+      "linea": 46
     }
   ],
   "aparato": {
