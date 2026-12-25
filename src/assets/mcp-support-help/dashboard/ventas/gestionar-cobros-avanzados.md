@@ -29,6 +29,9 @@ keywords:
   - el banco me retiró dinero de una venta en línea
   - me llegó un aviso de que reclamaron al banco
   - quitarle las clases a un cliente que reclamó su paquete
+  - reembolsé un paquete desde Stripe
+  - devolví una liga de pago en Stripe
+  - no se completó el reembolso
 ---
 
 ## Antes de empezar
@@ -72,7 +75,7 @@ Si devuelves el dinero en el panel de Stripe, Avoqado no quita las clases ni cam
 4. Si era una liga de pago, anótalo para que tus reportes lo descuenten: en **Ventas > Transacciones** abre el pago, toca los tres puntos y **Emitir reembolso**, elige **Reembolsos por importe** y escribe el importe que dice el aviso, sin comas (1200, no 1,200). Ahí sólo se anota: no le regresa dinero otra vez.
 5. Si el aviso dice **No se completó el reembolso…**, Stripe no pudo entregárselo al cliente y el dinero regresó a tu cuenta de Stripe. Devuélveselo de otra forma.
 
-Si haces esos pasos en Avoqado antes de que llegue el aviso, no te avisa.
+Si haces el paso 2 o el 4 antes de que llegue el aviso, ya no te avisa. Con el 3 sí te avisa, aunque ya le hayas quitado las clases: no se las quites otra vez.
 
 ## Problemas frecuentes
 

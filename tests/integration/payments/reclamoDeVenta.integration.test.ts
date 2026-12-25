@@ -778,6 +778,14 @@ describe('aplicarReclamosDeVentas (integration, real DB)', () => {
         expect(await avisos(n)).toHaveLength(4)
       })
 
+      it('un paquete reembolsado en parte que el aviso del reclamo ya contó: no sale otro', async () => {
+        const n = await negocio()
+        const { pi } = await paquete(n)
+        await pasa(n, reclamo(pi, { amountRefundedCents: 30_000 }))
+        await revisa(n, devuelto(pi, [[30_000]]))
+        expect(await titulos(n)).toEqual(['Reclamaron al banco los $1,200 del paquete «8 clases» de Ana'])
+      })
+
       it('🔴 reembolsó DESPUÉS del aviso del reclamo, o el aviso fue «Recuperaste los…», que no habla de reembolsos: avisa esta', async () => {
         const n = await negocio()
         const [despues, ganado] = [await paquete(n), await paquete(n)]

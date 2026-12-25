@@ -65,7 +65,7 @@ describe('avisoDeDevolucionDeVenta', () => {
   })
 
   it('una liga que ya está anotada en Avoqado no deja el aviso sin texto', () =>
-    expect(liga({ porRegistrarCents: 0 })!.message).toBe('Ya está anotado en Avoqado: no tienes que hacer nada.'))
+    expect(liga({ porRegistrarCents: 0 })!.message).toBe('Ya está anotado en Avoqado.'))
 
   it('🔴 Stripe no pudo entregarlo: nunca dice que ya se reembolsó', () => {
     const texto = aviso({ devueltoCents: 0, rechazadoCents: 120_000 })
