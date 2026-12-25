@@ -18,6 +18,7 @@ jest.mock('@/services/venueSalesGuard', () => ({
   assertVenueSalesEnabled: jest.fn(),
 }))
 
+import { Prisma } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
 
 // Quitar a un asistente ES cancelar su reserva: el camino real se prueba en tests/integration/classSession/quitar-asistente.test.ts.
@@ -1721,11 +1722,12 @@ describe('ClassSession Dashboard Service', () => {
           id: PRODUCT_ID,
           name: 'Yoga Class',
           sku: 'YOGA-001',
-          price: opts.price,
+          price: new Prisma.Decimal(opts.price),
           taxRate: 0,
           category: { name: 'Wellness' },
         } as any,
       ])
+      prismaMock.$queryRaw.mockResolvedValue([]) // sin historial de precios (hz:0e9fdf20:D8): rige el de hoy
       prismaMock.order.create.mockResolvedValueOnce({ id: orderId } as any)
       prismaMock.orderItem.create.mockResolvedValue({ id: 'orderitem-001' } as any)
     }
