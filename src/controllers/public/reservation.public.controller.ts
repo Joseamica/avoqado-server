@@ -1329,7 +1329,8 @@ export async function createReservation(req: Request, res: Response, next: NextF
               applicationFeeAmount,
               successUrl,
               cancelUrl,
-              expiresAt: new Date(Date.now() + 30 * 60_000),
+              // hz:0e9fdf20:D3: 35 min, como la cita: con 30 justos, un reintento del SDK ya queda abajo del mínimo de Stripe.
+              expiresAt: new Date(Date.now() + reservationService.minutosParaPagarElAnticipo({}) * 60_000),
               customerEmail: reservation.guestEmail ?? undefined,
               metadata: {
                 type: 'class_reservation',
