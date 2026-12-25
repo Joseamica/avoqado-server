@@ -33,10 +33,7 @@ import type { Prisma } from '@prisma/client'
 import AppError, { BadRequestError } from '../../errors/AppError'
 import { isExchangeCreditTenderKind } from '../exchanges/exchangePredicates'
 import { isGiftCardTenderKind } from '../giftCards/giftCardPredicados'
-import {
-  MENSAJE_PAGO_EN_LINEA_SE_DEVUELVE_POR_LA_RESERVA,
-  isReservationPrepaymentTenderKind,
-} from '../reservation/reservationPrepaymentPredicates'
+import { mensajeDelPagoEnLinea, isReservationPrepaymentTenderKind } from '../reservation/reservationPrepaymentPredicates'
 import {
   devolverConEfectivo,
   sePuedeEscogerComoDevolver,
@@ -114,7 +111,7 @@ export function decidirDestinoDelReembolso(p: {
         mensaje: 'Lo pagado en línea al reservar se devuelve desde la reservación.',
         dondeIr: [],
       }
-    return noAdmitido(MENSAJE_PAGO_EN_LINEA_SE_DEVUELVE_POR_LA_RESERVA, [])
+    return noAdmitido(mensajeDelPagoEnLinea(p.cobro?.processorData), [])
   }
   // Revisión de apps viejas (22-nov): a saldo a favor se contesta con el código de siempre del escritor (422 STORE_CREDIT_NOT_ALLOWED),
   // con el mismo motivo; sólo cambia que ahora sale antes y trae `dondeIr`.
@@ -211,6 +208,7 @@ export async function origenDelDinero(
       fundsFlow: true,
       tenderTypeId: true,
       tenderCountsAsCash: true,
+      processorData: true,
     },
   })
   if (!fila) return { origen: 'ORDINARIO', esCreditoDeCambio: false }
@@ -224,6 +222,7 @@ export async function origenDelDinero(
     tenderCountsAsCash: fila.tenderCountsAsCash ?? null,
     tenderSystemKind: fila.tenderType?.systemKind ?? null,
     cashMachineRef: fila.cashMachineRef ?? null,
+    processorData: fila.processorData,
   }
   const ordinario = { origen: 'ORDINARIO' as const, esCreditoDeCambio: false, cobro }
   if (fila.cashMachineRef) return { origen: 'MAQUINA', esCreditoDeCambio: false, cobro }

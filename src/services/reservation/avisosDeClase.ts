@@ -97,7 +97,7 @@ function queSePuedeHacer(c: { allowCustomerCancel: boolean; allowCustomerResched
   return { correo: `comunícate con ${venueName}`, whats: `comunícate con ${venueName}. Tu reservación` }
 }
 
-const ligaDeLaReserva = (slug: string, cancelSecret: string) =>
+export const ligaDeLaReserva = (slug: string, cancelSecret: string) =>
   `${process.env.BOOKING_PUBLIC_URL || 'https://book.avoqado.io'}/${slug}?manage=${encodeURIComponent(cancelSecret)}`
 
 /**

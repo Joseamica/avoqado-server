@@ -9,11 +9,12 @@
  * Lo que no se puede revertir solo queda como pendiente para una persona en la corrección.
  *
  * La reserva queda `CHECKED_IN` y nace UNA `ReservationNoShowCorrection` (su `reservationId` es único): es la
- * idempotencia en la base, el rastro y el pendiente con «Marcar resuelto». No abre cuenta (decisión 2 del plan).
+ * idempotencia en la base, el rastro y el pendiente con «Marcar resuelto». No abre cuenta (decisión 2 del plan): la de quien
+ * ya pagó el anticipo que le pidió el personal la abre después cada puerta (`abrirCuentaDelAnticipo`, hz:0e9fdf20:D1).
  * `VALID_TRANSITIONS` no cambia: NO_SHOW → CHECKED_IN sólo existe aquí.
  */
 import { laCitaEsta } from '@/services/reservation/estadoDeCita'
-import { Prisma, PrismaClient, ReservationCheckInMethod } from '@prisma/client'
+import { Prisma, PrismaClient, type Reservation, ReservationCheckInMethod } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { ConflictError, NotFoundError } from '@/errors/AppError'
@@ -64,6 +65,8 @@ type PlanInput = {
     depositStatus: string | null
     /** Lo que la reserva guardó al reservar (también «paga en sucursal», con `depositStatus` null). Si existe, manda sobre el precio de hoy. */
     depositAmount?: unknown | null
+    /** Con la devolución pedida, hecha o fallida, el depósito ya no paga la clase. */
+    refundStatus: string | null
     noShowFeeAmount: unknown | null
     noShowFeeCapturedAt: Date | null
     /** Sin `depositAmount`: una clase cuyo producto cuesta $0 o menos hoy no se debe. Sin producto no se sabe ⇒ no es gratis. */
@@ -100,12 +103,13 @@ const pesos = (v: unknown): number | null => (v == null ? null : Math.round(Numb
  * corregir puede equivocar el aviso. El arreglo de raíz es guardar el precio en la reserva al reservar.
  */
 export function clasePagada(
-  r: Pick<PlanInput['reservation'], 'depositStatus' | 'depositAmount' | 'product'>,
+  r: Pick<PlanInput['reservation'], 'depositStatus' | 'depositAmount' | 'refundStatus' | 'product'>,
   creditTxs: { type: string }[],
   paidOrder?: boolean,
 ): boolean {
   const free = r.depositAmount != null ? Number(r.depositAmount) <= 0 : r.product != null && Number(r.product.price) <= 0
-  return creditTxs.some(t => t.type === 'REDEEM') || PAID_DEPOSIT.includes(r.depositStatus ?? '') || !!paidOrder || free
+  const deposito = PAID_DEPOSIT.includes(r.depositStatus ?? '') && r.refundStatus == null
+  return creditTxs.some(t => t.type === 'REDEEM') || deposito || !!paidOrder || free
 }
 
 function computePlan({ reservation: r, paidOrder, creditTxs, balances, now }: PlanInput) {
@@ -203,6 +207,8 @@ type ReservaDeClase = {
   partySize: number
   depositStatus: string | null
   depositAmount: Prisma.Decimal | null
+  refundStatus: string | null
+  depositSettledAt: Date | null
   product: { id: string; price: Prisma.Decimal; requireCreditForBooking: boolean } | null
 }
 
@@ -242,6 +248,8 @@ export async function previewUndoNoShow(client: Client, venueId: string, reserva
       partySize: true,
       depositStatus: true,
       depositAmount: true,
+      refundStatus: true,
+      depositSettledAt: true,
       noShowFeeAmount: true,
       noShowFeeCapturedAt: true,
       product: { select: PARA_VER_SI_SE_DEVOLVIO },
@@ -274,11 +282,13 @@ export interface UndoNoShowCommand {
   byStaffId?: string | null
   /** Id de la operación de una cola sin red (ver `CheckInCommand.opId`). */
   opId?: string
+  /** hz:0e9fdf20:D1: acaban de contestar que en la caja ya se cobró. */
+  yaCobrada?: boolean
 }
 
 export interface UndoNoShowResult {
   outcome: 'UNDONE' | 'ALREADY_UNDONE'
-  reservation: unknown
+  reservation: Reservation
   plan: UndoNoShowPlan
   correction: { id: string; pending: string[]; resolvedAt: Date | null }
   /** Lugares que tenía y ya ocupa otra reserva de la clase: la corrección no se los regresa (el panel lo dice; Codex r2 #5). */
@@ -329,7 +339,7 @@ export async function undoNoShow(tx: Prisma.TransactionClient, cmd: UndoNoShowCo
   await assertNotPassBooking(tx, reservationId)
 
   const { creditTxs, rows, balances } = await readCredits(tx, venueId, reservationId, true)
-  const paidOrder = await claseCobradaEnCaja(tx, venueId, reservationId, current)
+  const paidOrder = cmd.yaCobrada || (await claseCobradaEnCaja(tx, venueId, reservationId, current))
   const { plan, takes } = computePlan({ reservation: current, paidOrder, creditTxs, balances, now })
 
   // hz:ea4f509b:D2 (Codex r1 #3): mientras estuvo «No asistió», su lugar quedó libre y otra reserva pudo tomarlo (una reserva nueva de

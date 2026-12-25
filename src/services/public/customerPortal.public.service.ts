@@ -46,6 +46,7 @@ import { generateCustomerSession, type ContactoProbado } from '@/jwt.service'
 import { normalizarTelefonoMx, phonesMatch } from '@/utils/phone'
 import { CLASE_CON_BANDERAS, comoSeOfrece, OTRAS_CLASES, saldosQueCubren } from '@/services/credits/coberturaDelSaldo'
 import { errorIlimitado } from '@/services/credits/ilimitado'
+import { olvidarLigasEnviadas } from '@/services/reservation/contactoDeLaReserva'
 import { aceptaPaquetes } from '@/services/credits/paqueteVendible'
 import type { CustomerAuthContext } from '@/middlewares/customerAuth.middleware'
 import { mismoCorreo } from '@/utils/mismoNombre'
@@ -1012,6 +1013,7 @@ async function cambiarTelefonoEnTx(tx: TxConReintento, venueId: string, auth: Cu
   const deOtraFicha = () =>
     new ConflictError('Ese número ya está en otra ficha de este negocio.', 'TELEFONO_DE_OTRA_FICHA', { otraFicha: tapar(contacto) })
   if (await fichaConContacto(tx, venueId, contacto, ficha.id)) throw deOtraFicha()
+  await olvidarLigasEnviadas(tx, { venueId, customerId: ficha.id })
   const cambiada = await tx.customer.update({
     where: { id: ficha.id },
     data: { phone: nuevo, versionDeSesion: { increment: 1 } },

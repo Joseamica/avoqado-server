@@ -31,6 +31,8 @@ export interface CobroParaDevolver {
   tenderSystemKind?: string | null
   /** Máquina de efectivo (A6): el folio de la QuickPay. Opcional y ausente = como siempre. Ver `devuelveEfectivoDeLaMaquina`. */
   cashMachineRef?: string | null
+  /** Del anticipo de una reserva: quién lo pidió decide a dónde se manda a devolverlo (`mensajeDelPagoEnLinea`). */
+  processorData?: unknown
 }
 
 /**

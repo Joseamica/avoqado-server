@@ -450,7 +450,7 @@ export async function confirmKioskCode(args: {
   }
 
   // La orden, fuera de la transacción. Sin una llegada nueva (reintento, ya registrada) sólo se devuelve la viva: nunca otra.
-  const yaRegistrada: CheckInResult = { outcome: 'ALREADY_CHECKED_IN', reservation: {}, services: [] }
+  const yaRegistrada: CheckInResult<undefined> = { outcome: 'ALREADY_CHECKED_IN', reservation: undefined, services: [] }
   const { orderId } = await abrirOrdenTrasLlegada(cmd, llegada?.outcome === 'CHECKED_IN' ? llegada : yaRegistrada)
 
   const r = await prisma.reservation.findFirstOrThrow({

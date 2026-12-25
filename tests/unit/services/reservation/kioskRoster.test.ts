@@ -135,7 +135,8 @@ describe('getKioskRoster', () => {
     expect(prismaMock.reservation.findMany).toHaveBeenCalledTimes(1)
   })
 
-  const abierta = (over = {}) => row({ partySize: 1, customer: { firstName: 'Ana', lastName: 'Pérez', phone: '5512345665', email: 'ana@gmail.com' }, ...over })
+  const abierta = (over = {}) =>
+    row({ partySize: 1, customer: { firstName: 'Ana', lastName: 'Pérez', phone: '5512345665', email: 'ana@gmail.com' }, ...over })
 
   it('con encabezado: «Ana P.» aunque el nombre entero venga en firstName; sin teléfono ni correo completos; spotLabel por id', async () => {
     prismaMock.reservation.findMany
@@ -146,7 +147,15 @@ describe('getKioskRoster', () => {
     prismaMock.reservation.groupBy.mockResolvedValue(grupos(0, 1) as any)
     const r = await getKioskRoster({ venueId: V, now, conNombres: true })
     expect(r!.people).toEqual([
-      { reservationId: 'r1', displayName: 'Ana P.', checkedIn: true, spotLabel: 'Tapete 4', partySize: 1, phoneHint: '65', emailHint: 'an•••@gmail.com' },
+      {
+        reservationId: 'r1',
+        displayName: 'Ana P.',
+        checkedIn: true,
+        spotLabel: 'Tapete 4',
+        partySize: 1,
+        phoneHint: '65',
+        emailHint: 'an•••@gmail.com',
+      },
     ])
     expect(JSON.stringify(r)).not.toContain('5512345665')
     expect(JSON.stringify(r)).not.toContain('ana@gmail.com')
@@ -283,7 +292,7 @@ describe('kioskCheckInReservation', () => {
       prismaMock.reservation.findFirst.mockResolvedValue(noShow())
       undoNoShow.mockResolvedValue({
         outcome: 'UNDONE',
-        reservation: {},
+        reservation: noShow({ status: 'CHECKED_IN' }),
         plan: {
           creditToReconsume: 0,
           clearFee: false,
@@ -339,7 +348,7 @@ describe('kioskCheckInReservation', () => {
     prismaMock.reservation.findFirst.mockResolvedValue(noShow())
     undoNoShow.mockResolvedValue({
       outcome: 'ALREADY_UNDONE',
-      reservation: {},
+      reservation: noShow({ status: 'CHECKED_IN' }),
       plan: {} as any,
       correction: { id: 'c1', pending: [], resolvedAt: null },
     })

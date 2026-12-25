@@ -396,7 +396,10 @@ export async function fichaPendiente(
     // hz:fa9494ad:D8: cancelada a medio pago = no hubo depósito (la página no dice «expiró»); vencida = EXPIRED.
     depositStatus: espera ? 'PENDING' : c.status === 'CANCELADA' ? null : 'EXPIRED',
     refundStatus: null,
-    aPagarEnLaCita: enLaCitaAceptado(contexto.cobroAceptado, status),
+    // hz:0e9fdf20:D1: el depósito de aquí es el de reservar en línea, no uno que pidió el personal.
+    depositRequestedByStaff: false,
+    depositPayable: { ok: false, motivo: 'NOT_REQUESTED' },
+    aPagarEnLaCita: enLaCitaAceptado(contexto.cobroAceptado, status, null),
     cancellation: {
       allowed: espera,
       reason: espera ? null : 'NOT_CANCELLABLE_STATUS',
@@ -468,10 +471,14 @@ const segunLaFila = (f: { status: string; reservationId: string }): DesenlaceDeC
 const PLAZO_DE_STRIPE_MS = 10_000
 
 /**
- * Vence la liga en Stripe (plazo de 10 s; nunca lanza). `false` si falló o no se sabe cómo terminó: entonces se decide leyendo Stripe.
- * La usan cancelar y el barrido.
+ * Vence la liga en Stripe (plazo de 10 s, o el que se pida; nunca lanza). `false` si falló o no se sabe cómo terminó: entonces se
+ * decide leyendo Stripe. La usan cancelar, el barrido y el anticipo que pide el personal.
  */
-export async function vencerLaLiga(fila: { id: string; venueId: string; ecommerceMerchantId: string }, sesion: string): Promise<boolean> {
+export async function vencerLaLiga(
+  fila: { id: string; venueId: string; ecommerceMerchantId: string },
+  sesion: string,
+  plazoMs = PLAZO_DE_STRIPE_MS,
+): Promise<boolean> {
   let reloj: NodeJS.Timeout | undefined
   try {
     const merchant = await prisma.ecommerceMerchant.findFirst({
@@ -482,7 +489,7 @@ export async function vencerLaLiga(fila: { id: string; venueId: string; ecommerc
     await Promise.race([
       getProvider(merchant).expireAuthorizationCheckout(merchant, sesion),
       new Promise((_, rechazar) => {
-        reloj = setTimeout(() => rechazar(new Error('Stripe no contestó a tiempo')), PLAZO_DE_STRIPE_MS)
+        reloj = setTimeout(() => rechazar(new Error('Stripe no contestó a tiempo')), plazoMs)
       }),
     ])
     return true

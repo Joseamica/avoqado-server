@@ -39,6 +39,7 @@ import {
   guardarLaCajaDelCobroEnTx,
 } from '../shared/paymentShiftClaim'
 import { phonesMatch } from '@/utils/phone'
+import { olvidarLigasEnviadas } from '@/services/reservation/contactoDeLaReserva'
 import { findCustomerIdByPhone } from '@/services/public/customerPhoneLookup'
 import { grantMarketingConsent, revokeMarketingConsent } from '@/services/customer/consent.service'
 import { NO_ES_COBRO_DEL_MOMENTO } from '../shared/porCobrar'
@@ -759,6 +760,8 @@ export async function updateCustomer(venueId: string, customerId: string, data: 
       const [vigente] = await tx.$queryRaw<Array<{ active: boolean }>>`
         SELECT "active" FROM "Customer" WHERE "id" = ${customerId} AND "venueId" = ${venueId} FOR NO KEY UPDATE`
       if (!vigente?.active) throw new ConflictError(CLIENTE_ELIMINADO, CUSTOMER_DELETED)
+      if (phone && phone !== existingCustomer.phone && !phonesMatch(phone, existingCustomer.phone))
+        await olvidarLigasEnviadas(tx, { venueId, customerId })
       return tx.customer.update({
         where: { id: customerId },
         data: {

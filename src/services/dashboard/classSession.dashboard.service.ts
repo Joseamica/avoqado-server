@@ -227,6 +227,8 @@ export async function getClassSession(venueId: string, sessionId: string) {
   const conAccess = <R extends Prisma.ReservationGetPayload<{ select: typeof PARA_SABER_CON_QUE_ENTRO & { id: true } }>>({
     depositStatus: _s,
     depositAmount: _a,
+    refundStatus: _f,
+    depositSettledAt: _c,
     checkedInAt,
     statusLog,
     ...r
@@ -844,6 +846,18 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
           data: devolucionPedida(now),
         })
       }
+
+      // hz:0e9fdf20:D1: el anticipo que pidió el personal y nadie abrió a pagar no tiene liga que venza: se cierra aquí.
+      await tx.reservation.updateMany({
+        where: {
+          id: { in: canceladas.map(r => r.id) },
+          venueId,
+          depositStatus: 'PENDING',
+          depositRequestedAt: { not: null },
+          checkoutSessionId: null,
+        },
+        data: { depositStatus: 'EXPIRED' },
+      })
 
       // Canceló el negocio, no la clienta: cada quien recupera su clase aunque la política diga otra cosa, y dentro de esta
       // transacción, para que un fallo deje la clase sin cancelar y se pueda reintentar (D14, 2-nov-2026).

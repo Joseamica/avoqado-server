@@ -34,6 +34,8 @@ interface Persona {
   partySize: number
   depositStatus: string | null
   depositAmount: Prisma.Decimal | null
+  refundStatus: string | null
+  depositSettledAt: Date | null
   aggregatorBooking: { provider: AggregatorProvider } | null
 }
 
@@ -41,6 +43,8 @@ interface Persona {
 export const PARA_SABER_CON_QUE_ENTRO = {
   depositStatus: true,
   depositAmount: true,
+  refundStatus: true,
+  depositSettledAt: true,
   checkedInAt: true,
   statusLog: true,
 } satisfies Prisma.ReservationSelect
@@ -186,8 +190,11 @@ export async function conQueEntraron(
     // Una clase en $0 «sólo con paquete» no es gratis: quien entra sin paquete no trae nada.
     const gratis = !clase.requireCreditForBooking && Number(p.depositAmount ?? clase.price) <= 0
     const cuenta = pago.get(p.id)
+    // hz:0e9fdf20:D1: ya dijeron que en la caja se cobró, aunque ese cobro no haya quedado ligado: nunca «sin pago» ni a medias.
+    if (p.depositSettledAt && cuenta?.kind !== 'REFUNDED') return { kind: 'PAID_ORDER' }
     if (cuenta && !(gratis && cuenta.kind === 'NO_CHARGE')) return cuenta
-    if (p.depositStatus === 'PAID' || p.depositStatus === 'FORFEITED')
+    // hz:0e9fdf20:D1: uno que ya se le está devolviendo no es su pago.
+    if (!p.refundStatus && (p.depositStatus === 'PAID' || p.depositStatus === 'FORFEITED'))
       return { kind: 'ONLINE_PAYMENT', amount: Number(p.depositAmount ?? 0) }
     return { kind: gratis ? 'FREE' : 'NONE' }
   }

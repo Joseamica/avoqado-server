@@ -22,16 +22,26 @@ export const sinReversoDelAnticipo = <P extends { type: string | null; tenderTyp
 export const MENSAJE_PAGO_EN_LINEA_SE_DEVUELVE_POR_LA_RESERVA =
   'Este pago se hizo en línea al reservar: se devuelve desde la reservación (deshaz la llegada y cancélala), no desde la caja.'
 
+/** El mensaje de ESE cobro. hz:0e9fdf20:D1: el que pidió el personal (su pago lo dice en `processorData`) se devuelve sin deshacer nada. */
+export const mensajeDelPagoEnLinea = (processorData: unknown): string =>
+  (processorData as { depositRequestedAt?: unknown } | null | undefined)?.depositRequestedAt
+    ? 'Este anticipo se pagó en línea. Devuélvelo desde la cita, con «Devolver anticipo».'
+    : MENSAJE_PAGO_EN_LINEA_SE_DEVUELVE_POR_LA_RESERVA
+
 /**
- * ¿La reserva trae un anticipo en línea que su cuenta debe traer aplicado? PAGADO, con importe y sin devolución pedida, hecha o
- * fallida. Una sola regla para quien abre la cuenta (la llegada) y para quien no debe abrirla por otro lado (la venta del POS).
+ * ¿La reserva trae un anticipo en línea que su cuenta debe traer aplicado? PAGADO, con importe, sin devolución pedida, hecha o
+ * fallida, y nadie contestó que en la caja ya se lo descontaron (hz:0e9fdf20:D1). Una sola regla para quien abre la cuenta (la llegada)
+ * y para quien no debe abrirla por otro lado (la venta del POS).
  */
 export function reservaTraeAnticipoPorAplicar(reserva: {
   depositStatus: string | null
   depositAmount: { toString(): string } | number | null
   refundStatus: string | null
+  depositSettledAt: Date | null
 }): boolean {
-  return reserva.depositStatus === 'PAID' && reserva.refundStatus === null && Number(reserva.depositAmount ?? 0) > 0
+  return (
+    reserva.depositStatus === 'PAID' && reserva.refundStatus === null && !reserva.depositSettledAt && Number(reserva.depositAmount ?? 0) > 0
+  )
 }
 
 /** Prefijo de la llave del reverso que «Deshacer llegada» escribe sobre el anticipo de la cuenta (+ id de la cuenta). La lee el
@@ -76,6 +86,14 @@ export const esCuentaDeUnaLlegada = (o: { reservationId: string | null; source: 
 export const MENSAJE_LA_RESERVA_TRAE_ANTICIPO =
   'Esta reservación ya trae un anticipo pagado en línea. Marca su llegada («Llegó») y cobra su cuenta: ahí ya viene descontado.'
 export const RESERVATION_PREPAYMENT_NEEDS_CHECK_IN = 'RESERVATION_PREPAYMENT_NEEDS_CHECK_IN'
+
+/** hz:0e9fdf20:D1 · Contestaron «¿Qué pasó en la caja?» con que ya se cobró: otra venta ligada a la cita se lo cobraría otra vez. */
+export const MENSAJE_LA_CITA_YA_SE_COBRO =
+  'Ya dijeron que esta cita se cobró en la caja. Si falta cobrar algo más, hazlo en una venta aparte, sin ligarla a la cita'
+export const DEPOSIT_ALREADY_SETTLED = 'DEPOSIT_ALREADY_SETTLED'
+/** Lo que revisa quien atiende su caso de dinero: la venta venía de la cola sin red y ese dinero ya se recibió. */
+export const MOTIVO_OTRO_COBRO_DE_LA_CITA =
+  'Esta cita ya se había marcado como cobrada en la caja y llegó otro cobro hecho sin internet: si se le cobró dos veces, devuélvele'
 
 export const RESERVATION_PREPAYMENT_REFUND_VIA_RESERVATION = 'RESERVATION_PREPAYMENT_REFUND_VIA_RESERVATION'
 export const RESERVATION_PREPAYMENT_TENDER_NOT_ALLOWED = 'RESERVATION_PREPAYMENT_TENDER_NOT_ALLOWED'

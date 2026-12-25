@@ -1,12 +1,26 @@
 import { Request, Response, NextFunction } from 'express'
 import * as reservationService from '../../services/dashboard/reservation.dashboard.service'
-import { checkInReservationAndOpenOrder, deriveCheckInSource, deshacerLlegada } from '../../services/reservation/checkIn.service'
+import {
+  cobradoSoloLoQueFaltaba,
+  devolverAnticipo,
+  mandarLigaDelAnticipo,
+  pedirAnticipo,
+  quitarAnticipo,
+  reenviarLigaDelAnticipo,
+} from '../../services/reservation/anticipoDelPersonal.service'
+import {
+  abrirCuentaDelAnticipo,
+  checkInReservationAndOpenOrder,
+  deriveCheckInSource,
+  deshacerLlegada,
+} from '../../services/reservation/checkIn.service'
 import * as availabilityService from '../../services/dashboard/reservationAvailability.service'
 import { getReservationSettings, isStaffAware, updateReservationSettings } from '../../services/dashboard/reservationSettings.service'
 import * as reservationBrandingService from '../../services/dashboard/reservationBranding.service'
 import * as staffScheduleService from '../../services/dashboard/staffSchedule.service'
 import * as productStaffService from '../../services/dashboard/productStaff.service'
 import { canVenueChargeOnline } from '../../services/payments/ecommerceCapability'
+import logger from '../../config/logger'
 import prisma from '../../utils/prismaClient'
 import { BadRequestError, NotFoundError } from '../../errors/AppError'
 import { fromZonedTime } from 'date-fns-tz'
@@ -268,6 +282,91 @@ export async function deleteReservation(req: Request, res: Response, next: NextF
   }
 }
 
+/** hz:0e9fdf20:D1: quien toca contesta «¿Qué pasó en la caja?». Las apps publicadas no lo mandan y siguen igual. */
+const contestaLaPregunta = (req: Request) => req.body?.answersDepositQuestion === true
+
+/** Ya quedó guardado: si la relectura falla, un 500 haría que RECEPCIÓN lo repitiera (hz:0e9fdf20:D1). */
+const laFichaDespuesDe = <T extends { id: string; venueId: string }>(guardada: T) =>
+  reservationService.getReservationById(guardada.venueId, guardada.id).catch(error => {
+    logger.warn('[ANTICIPO] Guardado, pero no se pudo releer la ficha', { reservationId: guardada.id, error })
+    return guardada
+  })
+
+/**
+ * POST /venues/:venueId/reservations/:id/deposit-request (hz:0e9fdf20:D1)
+ */
+export async function requestDeposit(req: Request, res: Response, next: NextFunction) {
+  try {
+    const venueId = resolveVenueId(req)
+    const { userId } = (req as any).authContext
+    const { id } = req.params
+
+    const guardada = await pedirAnticipo({ venueId, reservationId: id, amount: req.body.amount, staffId: userId })
+    const whatsapp = req.body.sendWhatsApp ? await mandarLigaDelAnticipo({ venueId, reservationId: id, staffId: userId }) : 'NOT_SENT'
+    const reservation = await laFichaDespuesDe(guardada)
+    res.json({ reservation, payUrl: reservation.depositPayUrl, whatsapp })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * POST /venues/:venueId/reservations/:id/deposit-request/send (hz:0e9fdf20:D1)
+ */
+export async function sendDepositLink(req: Request, res: Response, next: NextFunction) {
+  try {
+    const venueId = resolveVenueId(req)
+    const { userId } = (req as any).authContext
+    res.json({ whatsapp: await reenviarLigaDelAnticipo({ venueId, reservationId: req.params.id, staffId: userId }) })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * DELETE /venues/:venueId/reservations/:id/deposit-request (hz:0e9fdf20:D1)
+ */
+export async function removeDepositRequest(req: Request, res: Response, next: NextFunction) {
+  try {
+    const venueId = resolveVenueId(req)
+    const { userId } = (req as any).authContext
+    res.json({ reservation: await laFichaDespuesDe(await quitarAnticipo({ venueId, reservationId: req.params.id, staffId: userId })) })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * POST /venues/:venueId/reservations/:id/deposit-request/refund (hz:0e9fdf20:D1)
+ */
+export async function refundDepositRequest(req: Request, res: Response, next: NextFunction) {
+  try {
+    const venueId = resolveVenueId(req)
+    const { userId } = (req as any).authContext
+    const answersDepositQuestion = contestaLaPregunta(req)
+    const source = deriveCheckInSource(req.headers['x-device-platform'])
+    const guardada = await devolverAnticipo({ venueId, reservationId: req.params.id, staffId: userId, answersDepositQuestion, source })
+    res.json({ reservation: await laFichaDespuesDe(guardada) })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * POST /venues/:venueId/reservations/:id/deposit-request/settled (hz:0e9fdf20:D1) · «Le cobramos sólo lo que faltaba»
+ */
+export async function settleDepositRequest(req: Request, res: Response, next: NextFunction) {
+  try {
+    const venueId = resolveVenueId(req)
+    const { userId } = (req as any).authContext
+    const source = deriveCheckInSource(req.headers['x-device-platform'])
+    const guardada = await cobradoSoloLoQueFaltaba({ venueId, reservationId: req.params.id, staffId: userId, source })
+    res.json({ reservation: await laFichaDespuesDe(guardada) })
+  } catch (error) {
+    next(error)
+  }
+}
+
 /**
  * POST /venues/:venueId/reservations/:id/confirm
  */
@@ -335,6 +434,7 @@ export async function checkInReservation(req: Request, res: Response, next: Next
       now: new Date(),
       // La llave del toque del POS: con ella la reserva reconoce que es el mismo.
       opId: req.get('Idempotency-Key')?.trim().slice(0, 128) || undefined,
+      answersDepositQuestion: contestaLaPregunta(req),
     })
     res.json(result)
   } catch (error) {
@@ -366,7 +466,7 @@ export async function markNoShow(req: Request, res: Response, next: NextFunction
     const { userId } = (req as any).authContext
     const { id } = req.params
 
-    const reservation = await reservationService.markNoShow(venueId, id, userId)
+    const reservation = await reservationService.markNoShow(venueId, id, userId, { answersDepositQuestion: contestaLaPregunta(req) })
     res.json(reservation)
   } catch (error) {
     next(error)
@@ -398,18 +498,21 @@ export async function undoReservationNoShow(req: Request, res: Response, next: N
   try {
     const venueId = resolveVenueId(req)
     const { userId } = (req as any).authContext
+    const quien = {
+      reservationId: req.params.id,
+      venueId,
+      actor: { type: 'HUMAN' as const, staffId: userId },
+      source: deriveCheckInSource(req.headers['x-device-platform']),
+    }
     const result = await prisma.$transaction(tx =>
       undoNoShow(tx, {
-        reservationId: req.params.id,
-        venueId,
-        actor: { type: 'HUMAN', staffId: userId },
-        source: deriveCheckInSource(req.headers['x-device-platform']),
+        ...quien,
         now: new Date(),
         reason: req.body?.reason || undefined,
       }),
     )
     if (result.outcome === 'UNDONE') void afterNoShowCorrection(result.correction.id)
-    res.json(result)
+    res.json({ ...result, ...(await abrirCuentaDelAnticipo(quien, result)) })
   } catch (error) {
     next(error)
   }

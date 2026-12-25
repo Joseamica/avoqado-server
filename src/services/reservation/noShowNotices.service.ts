@@ -8,7 +8,8 @@
  * Si el proveedor falla, no hay campanita y el siguiente tick reintenta; si el proceso muere entre los dos, el correo se
  * repite (mejor dos que ninguno). Cuando ya les llegó a TODOS, la marca es una que el usuario no puede borrar (la
  * campanita sí, desde el buzón): `noticeSentAt` en la corrección y `RESERVATION_NO_SHOW_SUMMARY_SENT` en ActivityLog
- * para el resumen de una clase. El aviso del kiosco no tiene tick que lo retome: su correo se reintenta en el momento.
+ * para el resumen de una clase, y `RESERVATION_DEPOSIT_QUESTION_SENT`, por reserva y horario, para el del anticipo sin usar.
+ * El aviso del kiosco no tiene tick que lo retome: su correo se reintenta en el momento.
  *
  * 🔴 La campanita NO pasa por `sendNotification`: una preferencia con EMAIL haría que ése mandara OTRO correo, y en
  * horas de silencio no crea la fila — la marca nunca existiría y el aviso se repetiría cada tick.
@@ -16,9 +17,12 @@
  * Destinatarios: OWNER/ADMIN/MANAGER activos de la sucursal (como `quienDebeEnterarse` del aviso de retardo) y los
  * dueños activos de su organización (como OWNER, igual que `checkPermission`), con `reservations:read` EFECTIVO,
  * evaluado con el mismo resolver que `checkPermission` (antimeta del spec: que un correo llegue a quien no puede ver
- * reservaciones). Sin EMAIL en su preferencia (o dados de baja) reciben sólo la campanita.
+ * reservaciones). Sin EMAIL en su preferencia (o dados de baja) reciben sólo la campanita. El del anticipo sin usar le llega
+ * también a HOST y CASHIER, y de todos sólo a quien además puede contestarlo (`reservations:update`).
  */
 import { NotificationChannel, NotificationPriority, NotificationType, OrgRole, Prisma, StaffRole } from '@prisma/client'
+import { formatInTimeZone } from 'date-fns-tz'
+import { es } from 'date-fns/locale'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import socketManager from '@/communication/sockets'
@@ -28,9 +32,10 @@ import { sendNotificationEmail } from '@/services/resend.service'
 import { getReservationSettings } from '@/services/dashboard/reservationSettings.service'
 import { signUnsubscribeToken } from '@/utils/unsubscribeToken'
 import { classifyUndeliverable } from '@/utils/undeliverableEmail'
-import { formatInVenueTimezone, zonaValida } from '@/utils/datetime'
+import { formatInVenueTimezone, venueStartOfDay, zonaValida } from '@/utils/datetime'
 import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
 import { activityActorFields } from '@/services/reservation/checkIn.service'
+import { enPesos, whereTraeAnticipoSinUsar } from '@/services/reservation/preguntaDelAnticipo'
 import { conNegocio } from '@/services/demo/candadoDemo'
 
 /** Textos de los pendientes (plan D4). Panel y POS saben si la reserva es de una clase o de una cita y lo dicen; aquí no se sabe. */
@@ -66,6 +71,10 @@ const CORREO_ESPERA_MS = 2_000
 const CORREO_TOPE_MS = 15_000
 /** La marca de «el resumen de esta clase ya les llegó a todos» (r3 #3), con el actor del trabajo automático. */
 const RESUMEN_ENVIADO = 'RESERVATION_NO_SHOW_SUMMARY_SENT'
+/** hz:0e9fdf20:D1: lo que ya se avisó de «¿Qué pasó en la caja?», por reserva y con la hora de su cita en `data`. */
+const PREGUNTA_ENVIADA = 'RESERVATION_DEPOSIT_QUESTION_SENT'
+const PREGUNTA_ENTIDAD = 'ReservationDepositQuestion'
+const PREGUNTA_ESPERA_MS = 15 * MIN
 const ACTOR_AVISOS = { type: 'SERVICE', servicePrincipalId: 'reservation-auto-no-show' } as const
 
 type Destinatario = { staffId: string; email: string | null }
@@ -86,18 +95,33 @@ function nombreCorto(customer: { firstName: string | null; lastName: string | nu
 const sinEtiquetas = (s: string) => s.replace(/[<>]/g, '')
 
 const hora = (d: Date, timezone: string | null) => formatInVenueTimezone(d, zonaValida(timezone), 'HH:mm')
+/** «de las 16:00» y, si no es de hoy en la zona del negocio, «del jueves 25 a las 16:00». */
+function cuando(d: Date, timezone: string | null, ahora: Date): string {
+  const tz = zonaValida(timezone)
+  const deHoy = venueStartOfDay(tz, d).getTime() === venueStartOfDay(tz, ahora).getTime()
+  return deHoy ? `de las ${hora(d, tz)}` : `del ${formatInTimeZone(d, tz, 'EEEE d', { locale: es })} a las ${hora(d, tz)}`
+}
 
 /**
  * Quién se entera en esta sucursal de este tipo de aviso. `email` es null si no lo quiere por correo.
- * Fuera: sin `reservations:read` efectivo, o con el aviso apagado (`enabled: false` o sin canales).
+ * Fuera: sin `reservations:read` efectivo, o con el aviso apagado (`enabled: false` o sin canales). `ademas` suma puestos, en el orden en
+ * que entran al tope, y `permisos` cambia los que se exigen.
  */
-async function destinatarios(venueId: string, type: NotificationType): Promise<Destinatario[]> {
-  const deLaSucursal = await prisma.staffVenue.findMany({
-    where: { venueId, active: true, role: { in: [StaffRole.OWNER, StaffRole.ADMIN, StaffRole.MANAGER] }, staff: { active: true } },
-    select: { staffId: true, role: true, permissionSet: true, staff: { select: { email: true } } },
-    orderBy: { staffId: 'asc' },
-    take: MAX_DESTINATARIOS,
-  })
+async function destinatarios(
+  venueId: string,
+  type: NotificationType,
+  { ademas = [], permisos = 'reservations:read' }: { ademas?: StaffRole[]; permisos?: string | string[] } = {},
+): Promise<Destinatario[]> {
+  const leer = (role: StaffRole[], tope: number) =>
+    prisma.staffVenue.findMany({
+      where: { venueId, active: true, role: { in: role }, staff: { active: true } },
+      select: { staffId: true, role: true, permissionSet: true, staff: { select: { email: true } } },
+      orderBy: { staffId: 'asc' },
+      take: tope,
+    })
+  const deLaSucursal = await leer([StaffRole.OWNER, StaffRole.ADMIN, StaffRole.MANAGER], MAX_DESTINATARIOS)
+  // Un puesto a la vez: muchas cajeras no dejan fuera a la gerente ni a recepción.
+  for (const puesto of ademas) deLaSucursal.push(...(await leer([puesto], MAX_DESTINATARIOS - deLaSucursal.length)))
   // 🔴 El DUEÑO DE LA ORGANIZACIÓN opera como OWNER sin fila en la sucursal o con una menor (Codex r4 #2): la precedencia
   // de `resolverRolEnLaBase` (checkPermission), con su misma consulta pero para todos a la vez. Una fila SUPERADMIN activa
   // gana, y su Conjunto de Permisos es el de su fila en esta sucursal, aunque esté apagada.
@@ -121,14 +145,13 @@ async function destinatarios(venueId: string, type: NotificationType): Promise<D
   // Una sola vez por persona, y el tope sobre la unión (las dos lecturas ya vienen en orden y con tope).
   const filas = [...porPersona.values()]
     .sort((a, b) => (a.staffId < b.staffId ? -1 : a.staffId > b.staffId ? 1 : 0))
-    .slice(0, MAX_DESTINATARIOS)
+    .slice(0, ademas.length > 0 ? undefined : MAX_DESTINATARIOS)
 
   // Sin Conjunto de Permisos, el permiso depende sólo del rol: una consulta por rol, no por persona.
   const porRol = new Map<StaffRole, Promise<boolean>>()
   const puede = (f: (typeof filas)[number]) => {
-    if (f.permissionSet)
-      return evaluateRolePermission({ venueId, role: f.role, permissionSet: f.permissionSet, permission: 'reservations:read' })
-    if (!porRol.has(f.role)) porRol.set(f.role, evaluateRolePermission({ venueId, role: f.role, permission: 'reservations:read' }))
+    if (f.permissionSet) return evaluateRolePermission({ venueId, role: f.role, permissionSet: f.permissionSet, permission: permisos })
+    if (!porRol.has(f.role)) porRol.set(f.role, evaluateRolePermission({ venueId, role: f.role, permission: permisos }))
     return porRol.get(f.role)!
   }
   const conPermiso: typeof filas = []
@@ -504,8 +527,9 @@ async function sellarResumen(cs: { id: string; venueId: string; venue: { organiz
 /**
  * Resumen por clase de quiénes quedaron «No asistió», con una liga por persona. Sale cuando la clase pasó su corte
  * (`startsAt + noShowGraceMin`) hace ≥ 5 min y ya no le quedan PENDING/CONFIRMED (el trabajo automático terminó con
- * ella), con las que SIGUEN en NO_SHOW. Una vez por clase: cuando les llegó a todos, la marca `RESUMEN_ENVIADO` en
- * ActivityLog; mientras tanto, una vez por (destinatario, clase) con la campanita `ClassSession`.
+ * ella; no espera a quien trae su anticipo sin usar, porque a ésa no la marca), con las que SIGUEN en NO_SHOW.
+ * Una vez por clase: cuando les llegó a todos, la marca `RESUMEN_ENVIADO` en ActivityLog; mientras tanto, una vez por
+ * (destinatario, clase) con la campanita `ClassSession`.
  * Devuelve cuántas clases quedaron avisadas a todos en este tick.
  */
 export async function sendClassNoShowSummaries(now: Date): Promise<number> {
@@ -517,7 +541,10 @@ export async function sendClassNoShowSummaries(now: Date): Promise<number> {
       prisma.classSession.findMany({
         where: {
           startsAt: { gte: new Date(now.getTime() - RESUMEN_VENTANA_MS), lte: limite },
-          reservations: { some: { status: 'NO_SHOW' }, none: { status: { in: ['PENDING', 'CONFIRMED'] } } },
+          reservations: {
+            some: { status: 'NO_SHOW' },
+            none: { status: { in: ['PENDING', 'CONFIRMED'] }, NOT: whereTraeAnticipoSinUsar() },
+          },
         },
         select: {
           id: true,
@@ -635,6 +662,196 @@ export async function sendClassNoShowSummaries(now: Date): Promise<number> {
       }
     } catch (e) {
       logger.error(`[no-show-notices] resumen de la clase ${cs.id}: ${mensaje(e)}`)
+    }
+  }
+  return avisadas
+}
+
+const PREGUNTA_SELECT = {
+  ...RESERVA_SELECT,
+  venueId: true,
+  classSessionId: true,
+  depositAmount: true,
+  venue: { select: { ...RESERVA_SELECT.venue.select, organizationId: true } },
+} satisfies Prisma.ReservationSelect
+type ReservaPorPreguntar = Prisma.ReservationGetPayload<{ select: typeof PREGUNTA_SELECT }>
+
+/** Una reserva en SU horario: si la cambian de hora, es otra pregunta. */
+const enSuHorario = (reservationId: string, startsAt: string) => `${reservationId}:${startsAt}`
+const preguntaDe = (r: ReservaPorPreguntar) => enSuHorario(r.id, inicioDe(r).toISOString())
+
+/** Lo que ve cada quien: una cita o una persona de la clase con su nombre; varias, cuántas son y la lista. */
+function avisoDeLaPregunta(rs: ReservaPorPreguntar[], ahora: Date): Aviso {
+  const [r] = rs
+  const { venue, classSessionId } = r
+  const enPanel = `${FRONTEND_URL}/venues/${venue.slug}`
+  const aLas = cuando(inicioDe(r), venue.timezone, ahora)
+  const quien = (x: ReservaPorPreguntar) => nombreCorto(x.customer, x.guestName)
+  const suyo = (x: ReservaPorPreguntar) => `${quien(x)} (${enPesos(x.depositAmount!)})`
+  const base = {
+    venueId: r.venueId,
+    venueSlug: venue.slug,
+    type: NotificationType.RESERVATION_NEEDS_REVIEW,
+    entityType: PREGUNTA_ENTIDAD,
+    entityId: preguntaDe(r),
+    priority: NotificationPriority.HIGH,
+    metadata: { reservationIds: rs.map(x => x.id), startsAt: inicioDe(r).toISOString(), classSessionId },
+  }
+  if (rs.length === 1) {
+    const title = `${quien(r)} trae ${enPesos(r.depositAmount!)} de anticipo y ${classSessionId ? claseDe(r) : 'su cita'} ${aLas} ya empezó`
+    return {
+      ...base,
+      subject: `${venue.name}: ${title}`,
+      title,
+      message: `Abre su ${classSessionId ? 'reserva' : 'cita'} y di qué pasó en la caja.`,
+      actionUrl: `reservations/${r.id}`,
+      actionLabel: 'Ver reserva',
+    }
+  }
+  const title = `${rs.length} personas traen anticipo sin usar en ${claseDe(r)} ${aLas}`
+  const caben = rs.slice(0, RESUMEN_MAX_PERSONAS)
+  const mas = rs.length > caben.length ? `y ${rs.length - caben.length} más` : ''
+  const actionUrl = `reservations/calendar?clase=${encodeURIComponent(classSessionId!)}`
+  return {
+    ...base,
+    subject: `${venue.name}: ${title}`,
+    title,
+    message: `${caben.map(suyo).join(', ')}${mas && ` ${mas}`}. Abre cada reserva y di qué pasó en la caja.`,
+    emailMessage:
+      `Abre cada reserva y di qué pasó en la caja:\n${caben.map(x => `${suyo(x)}: ${enPanel}/reservations/${x.id}`).join('\n')}` +
+      (mas && `\n${mas}: ábrelas en el panel\n${enPanel}/${actionUrl}`),
+    actionUrl,
+    actionLabel: 'Ver la clase',
+  }
+}
+
+/** Gemela de `sellarResumen`, una por reserva. Nunca lanza. */
+async function sellarPreguntas(rs: ReservaPorPreguntar[]): Promise<void> {
+  try {
+    await prisma.activityLog.createMany({
+      data: rs.map(r => ({
+        ...activityActorFields(ACTOR_AVISOS, r.venue.organizationId),
+        venueId: r.venueId,
+        action: PREGUNTA_ENVIADA,
+        entity: 'Reservation',
+        entityId: r.id,
+        data: { startsAt: inicioDe(r).toISOString() },
+      })),
+    })
+  } catch (e) {
+    logger.error(`[no-show-notices] no se pudo marcar como avisado el anticipo de ${rs.map(preguntaDe).join(', ')}: ${mensaje(e)}`)
+  }
+}
+
+/**
+ * hz:0e9fdf20:D1 · Avisa el anticipo que nadie ha contestado, 15 min después de empezar (con cualquier tolerancia) y de pagarse, a quien
+ * puede contestar. Una clase manda UN aviso con todas sus personas. A cada quien se le dice sólo lo que su campanita no le ha dicho ya:
+ * así un correo que falla o alguien que paga después no repiten lo demás. Devuelve cuántas citas y clases quedaron avisadas a todos.
+ * ponytail: lee 200 por tick, también las ya avisadas de las últimas 24 h; con más, una columna en Reservation filtrada en la lectura.
+ */
+export async function sendDepositQuestionNotices(now: Date): Promise<number> {
+  const limite = new Date(now.getTime() - PREGUNTA_ESPERA_MS)
+  const desde = new Date(now.getTime() - RESUMEN_VENTANA_MS)
+  const empezo = (startsAt: Prisma.DateTimeFilter): Prisma.ReservationWhereInput => ({
+    OR: [{ classSessionId: null, startsAt }, { classSession: { startsAt } }],
+  })
+  const where = {
+    AND: [
+      whereTraeAnticipoSinUsar(),
+      empezo({ lte: limite }),
+      { depositPaidAt: { lte: limite } },
+      { OR: [empezo({ gte: desde }), { depositPaidAt: { gte: desde } }] },
+    ],
+  } satisfies Prisma.ReservationWhereInput
+  const leidas = await retry(
+    () =>
+      prisma.reservation.findMany({
+        where,
+        select: PREGUNTA_SELECT,
+        orderBy: [{ startsAt: 'desc' }, { id: 'desc' }],
+        take: RESUMEN_LECTURA,
+      }),
+    { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'no-show-notices.depositQuestions' },
+  )
+  if (leidas.length === RESUMEN_LECTURA)
+    logger.warn('[no-show-notices] Más anticipos sin contestar de los que se leen por vuelta', { leidos: RESUMEN_LECTURA })
+  if (leidas.length === 0) return 0
+
+  const selladas = await prisma.activityLog.groupBy({
+    by: ['entityId', 'data'],
+    where: { action: PREGUNTA_ENVIADA, entity: 'Reservation', entityId: { in: leidas.map(r => r.id) } },
+  })
+  const yaSelladas = new Set(selladas.map(s => enSuHorario(s.entityId!, (s.data as { startsAt: string }).startsAt)))
+  const porAvisar = leidas.filter(r => !yaSelladas.has(preguntaDe(r)))
+  if (porAvisar.length === 0) return 0
+
+  // Lo ya dicho a cada quien, por persona de la clase y no por aviso. Una campanita de estas reservas nunca es anterior a `desde`.
+  const campanitas = await prisma.notification.findMany({
+    where: { entityType: PREGUNTA_ENTIDAD, venueId: { in: [...new Set(porAvisar.map(r => r.venueId))] }, createdAt: { gte: desde } },
+    select: { recipientId: true, metadata: true },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take: RESUMEN_LECTURA * MAX_DESTINATARIOS,
+  })
+  const dichas = new Set<string>()
+  const conAlguna = new Set<string>()
+  for (const { recipientId, metadata } of campanitas) {
+    const { reservationIds, startsAt } = metadata as { reservationIds: string[]; startsAt: string }
+    for (const id of reservationIds) {
+      conAlguna.add(enSuHorario(id, startsAt))
+      dichas.add(`${recipientId}:${enSuHorario(id, startsAt)}`)
+    }
+  }
+
+  const grupos = new Map<string, { id: string; rs: ReservaPorPreguntar[] }>()
+  for (const r of porAvisar) {
+    const id = enSuHorario(r.classSessionId ?? r.id, inicioDe(r).toISOString())
+    if (!grupos.has(id)) grupos.set(id, { id, rs: [] })
+    grupos.get(id)!.rs.push(r)
+  }
+  const empezados = new Set([...grupos.values()].filter(g => g.rs.some(r => conAlguna.has(preguntaDe(r)))).map(g => g.id))
+
+  const porNegocio = new Map<string, Destinatario[]>()
+  let intentos = 0
+  let avisadas = 0
+  for (const { id, rs } of nuevasPrimero([...grupos.values()], empezados)) {
+    if (intentos >= RESUMEN_TOPE) break
+    try {
+      const { venueId } = rs[0]
+      if (!porNegocio.has(venueId))
+        porNegocio.set(
+          venueId,
+          await destinatarios(venueId, NotificationType.RESERVATION_NEEDS_REVIEW, {
+            ademas: [StaffRole.HOST, StaffRole.CASHIER],
+            permisos: ['reservations:read', 'reservations:update'],
+          }),
+        )
+      const quienes = porNegocio.get(venueId)!
+      if (quienes.length === 0) continue
+      intentos++
+      // Quien contestó mientras salían los demás avisos ya no se pregunta.
+      const siguen = await prisma.reservation.findMany({
+        where: { AND: [where, { id: { in: rs.map(r => r.id) } }] },
+        select: { id: true },
+        take: rs.length,
+      })
+      const vivas = rs.filter(r => siguen.some(s => s.id === r.id))
+      if (vivas.length === 0) continue
+
+      const lotes = new Map<string, { faltan: ReservaPorPreguntar[]; para: Destinatario[] }>()
+      for (const d of quienes) {
+        const faltan = vivas.filter(r => !dichas.has(`${d.staffId}:${preguntaDe(r)}`))
+        if (faltan.length === 0) continue
+        const lote = faltan.map(r => r.id).join()
+        if (!lotes.has(lote)) lotes.set(lote, { faltan, para: [] })
+        lotes.get(lote)!.para.push(d)
+      }
+      let completo = true
+      for (const { faltan, para } of lotes.values()) if (!(await entregar(avisoDeLaPregunta(faltan, now), para))) completo = false
+      if (!completo) continue
+      await sellarPreguntas(vivas)
+      avisadas++
+    } catch (e) {
+      logger.error(`[no-show-notices] anticipo sin usar de ${id}: ${mensaje(e)}`)
     }
   }
   return avisadas

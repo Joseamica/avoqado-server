@@ -26,6 +26,7 @@ import {
   productStaffParamsSchema,
   replaceStaffScheduleBodySchema,
   replaceProductStaffBodySchema,
+  requestDepositBodySchema,
   undoCheckInBodySchema,
   undoNoShowBodySchema,
   resolveNoShowCorrectionBodySchema,
@@ -197,6 +198,19 @@ router.put(
 )
 
 router.delete('/:id', checkPermission('reservations:cancel'), conClave, controller.deleteReservation)
+
+// hz:0e9fdf20:D1 — pedir un anticipo. La llave va antes del permiso, para que repetir no pida otro PIN de gerente.
+router.post(
+  '/:id/deposit-request',
+  conClave,
+  checkPermission('reservations:update'),
+  validateRequest(z.object({ body: requestDepositBodySchema })),
+  controller.requestDeposit,
+)
+router.post('/:id/deposit-request/send', conClave, checkPermission('reservations:update'), controller.sendDepositLink)
+router.delete('/:id/deposit-request', conClave, checkPermission('reservations:update'), controller.removeDepositRequest)
+router.post('/:id/deposit-request/refund', conClave, checkPermission('reservations:cancel'), controller.refundDepositRequest)
+router.post('/:id/deposit-request/settled', conClave, checkPermission('reservations:update'), controller.settleDepositRequest)
 
 // ---- State Transitions ----
 

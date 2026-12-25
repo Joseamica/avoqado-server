@@ -30,10 +30,7 @@ import { fotocopiaDelRecibo } from '../shared/fotocopiaDelRecibo'
 import { nombresDeLosCombos } from '../shared/combosDelRecibo'
 import { seDevuelveEnTerminal, sePuedeEscogerComoDevolver } from '../tpv/terminalRefundTarget'
 import { isGiftCardTenderKind } from '../giftCards/giftCardTender'
-import {
-  MENSAJE_PAGO_EN_LINEA_SE_DEVUELVE_POR_LA_RESERVA,
-  isReservationPrepaymentTenderKind,
-} from '../reservation/reservationPrepaymentPredicates'
+import { mensajeDelPagoEnLinea, isReservationPrepaymentTenderKind } from '../reservation/reservationPrepaymentPredicates'
 import { exchangeDetailFields } from '../exchanges/exchangeDetail'
 import { tiemposDeLaVenta } from './tiemposDeLaVenta'
 import { opcionDeSaldoAFavor, saldosAFavorDeReembolsos } from '../storeCredit/storeCreditRefund.service'
@@ -506,7 +503,7 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
     esPagadoEnLinea: isReservationPrepaymentTenderKind(payment.tenderType?.systemKind),
     // Aditivo (hz:fa9494ad:D14): por qué este cobro NO se devuelve desde la caja (hoy sólo el anticipo pagado en línea); null = sí.
     refundBlockedReason: isReservationPrepaymentTenderKind(payment.tenderType?.systemKind)
-      ? MENSAJE_PAGO_EN_LINEA_SE_DEVUELVE_POR_LA_RESERVA
+      ? mensajeDelPagoEnLinea(payment.processorData)
       : null,
     // Aditivo (saldo a favor, spec §5.5): ¿la cajera puede escoger «Saldo a favor»? Si no, el POS lo pinta en gris con `reason`.
     storeCreditOption: opcionDeSaldoAFavor(cobroParaDevolver),

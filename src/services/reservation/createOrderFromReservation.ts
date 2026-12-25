@@ -1,12 +1,13 @@
 import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
 import { Prisma, OrderType, OrderSource, OrderStatus, PaymentStatus } from '@prisma/client'
+import { ConflictError } from '@/errors/AppError'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
 import { cuentaDondeQuedo } from '@/services/shared/cuentaUnida'
 import { PAGO_PARA_SALDO_SELECT, saldoPorCobrar } from '@/services/shared/orderBalance'
 import { turnoAbiertoDeLaCaja } from '@/services/shared/turnoDeCaja'
 import { cajaDeLaPeticion } from '@/services/shared/cajaDelAparato'
 import type { TxConReintento } from '@/utils/serializableRetry'
-import { creditosDeLaReserva, NOTA_PAGADA_CON_PAQUETE, productIdsDeLaReserva, tramosPorCreditos } from './loYaPagadoDeLaReserva'
+import { cuentaDeLaLlegada, SIN_IMPUESTO_SEPARADO } from './cuentaDeLaLlegada'
 import { marcaDeLoReservado, reservaTraeAnticipoPorAplicar, whereCuentaNoAnuladaPorElDeshacer } from './reservationPrepaymentPredicates'
 import { resolveReservationPrepaymentTenderInTx } from './reservationPrepaymentTender'
 
@@ -35,7 +36,12 @@ interface CreateOrderResult {
 
 /** El anticipo que entra a la cuenta: sólo uno PAGADO, con importe y sin devolución pedida, hecha o fallida; nunca más que la cuenta. */
 function anticipoAplicable(
-  reserva: { depositAmount: Prisma.Decimal | null; depositStatus: string | null; refundStatus: string | null },
+  reserva: {
+    depositAmount: Prisma.Decimal | null
+    depositStatus: string | null
+    refundStatus: string | null
+    depositSettledAt: Date | null
+  },
   total: Prisma.Decimal,
 ): Prisma.Decimal | null {
   if (!reservaTraeAnticipoPorAplicar(reserva) || !reserva.depositAmount) return null
@@ -190,6 +196,31 @@ export function textoDeCitaConCuenta(cuenta: DestinoDeLaUnion): string {
   return `Esta cita ya tiene su cuenta ${cuenta.orderNumber}: cóbrala ahí.`
 }
 
+/** hz:e1c9f36f:D3 · El 409 de la venta ligada a una cita cuya cuenta ya se juntó con otra. */
+export function errorDeCitaUnida(destino: Parameters<typeof textoDeCuentaUnida>[0]): ConflictError {
+  return new ConflictError(
+    textoDeCuentaUnida(destino, { siSeCobraAhi: 'cóbrala ahí', siNo: 'no se puede cobrar aquí' }),
+    RESERVATION_ORDER_MERGED,
+  )
+}
+
+/**
+ * El rechazo por la otra cuenta de la cita: la propia, abierta o pagada, o la que la recibió; null si no hay. `reservationId` es la de
+ * hoy. Se lee PRIMERO la propia: una cuenta viva puede unirse entre las dos lecturas, una unida nunca vuelve a estar sola (hz:e1c9f36f:D3).
+ */
+export async function rechazoPorLaCuentaDeLaCita(
+  tx: Prisma.TransactionClient,
+  { reservationId, venueId }: { reservationId: string; venueId: string },
+): Promise<ConflictError | null> {
+  const propia = await tx.order.findFirst({
+    where: { reservationId, venueId, mergedIntoOrderId: null, status: { notIn: ALIVE_ORDER_EXCLUDED_STATUSES } },
+    select: { orderNumber: true, status: true, paymentStatus: true },
+  })
+  if (propia) return new ConflictError(textoDeCitaConCuenta(propia), RESERVATION_ORDER_EXISTS)
+  const unida = await cuentaUnidaDeLaLlegada(tx, { reservationId, venueId })
+  return unida && errorDeCitaUnida(unida.destino)
+}
+
 /**
  * hz:fa9494ad:D14 · La cuenta de la llegada, con el anticipo que la clienta pagó en línea al reservar aplicado como un pago ya hecho
  * («Pagado en línea»): la caja cobra sólo lo que falta. Si el medio no está listo o algo de ese pago falla, la cuenta NO nace (la
@@ -280,6 +311,8 @@ export async function createOrderFromReservation(
       depositStatus: true,
       depositProcessorRef: true,
       depositPaidAt: true,
+      depositRequestedAt: true,
+      depositSettledAt: true,
       refundStatus: true,
       modifiers: {
         select: { productId: true, modifierId: true, name: true, quantity: true, price: true },
@@ -293,141 +326,13 @@ export async function createOrderFromReservation(
   // pasa a la vez, una de las dos se repite y ve lo nuevo.
   // Codex r5 #8: «Completar» puede llegar antes que esta apertura; ese folio sí llegó y su cuenta nace.
   if ((reservation.status !== 'CHECKED_IN' && reservation.status !== 'COMPLETED') || reservation.changedToReservationId) return null
+  // hz:0e9fdf20:D1: ya contestaron que en la caja le cobraron lo que faltaba: abrirle cuenta se lo cobraría otra vez.
+  if (reservation.depositSettledAt) return null
   if (reservation.tableId) await lockTableOrderScope(tx, { venueId, orderIds: [], tableIds: [reservation.tableId] })
 
-  // partySize drives line quantity so a family of 3 paying 1 charge sees the
-  // correct total automatically. Defaults to 1 for legacy bookings — math is
-  // unchanged for any reservation that didn't opt into multi-seat pricing.
-  const seatCount = reservation.partySize ?? 1
-
-  // Resolve productId list: multi-service array if present, else single id.
-  const productIds = productIdsDeLaReserva(reservation)
-  if (productIds.length === 0) return null // class-only or product-less booking
-
-  const products = await tx.product.findMany({
-    where: { id: { in: productIds }, venueId },
-    select: {
-      id: true,
-      name: true,
-      sku: true,
-      price: true,
-      taxRate: true,
-      category: { select: { name: true } },
-    },
-  })
-  if (products.length === 0) return null
-  const productById = new Map(products.map(p => [p.id, p]))
-
-  // 3. Group modifiers by their tagged productId for line-level attachment.
-  const modifiersByProduct = new Map<string, typeof reservation.modifiers>()
-  for (const m of reservation.modifiers) {
-    if (!modifiersByProduct.has(m.productId)) modifiersByProduct.set(m.productId, [])
-    modifiersByProduct.get(m.productId)!.push(m)
-  }
-
-  // 4. Compute monetary totals.
-  //
-  // 🔴 DINERO: el precio del catálogo es FINAL — el IVA va DENTRO, no encima.
-  //
-  // Hasta el 2026-09-03 esto hacía `lineTax = lineSubtotal × product.taxRate` y lo
-  // SUMABA al total. Con `Product.taxRate` en `@default(0.16)` y ningún formulario
-  // que exponga el campo, eso inflaba 16% cada cita. Caso real: Amaena, orden
-  // RES-14508324 — un paquete de $1,000 nació en $1,160, y la dueña confirmó que
-  // el precio es $1,000. En México el precio en pantalla ya trae el IVA salvo que
-  // diga "+ IVA" (misma convención que Fudo: "el precio indicado es el precio final
-  // de venta, incluyendo los impuestos"; el impuesto se desglosa en el comprobante,
-  // no se suma a la cuenta).
-  //
-  // 🔑 `taxAmount = 0` NO es cosmético: es el discriminador que el CFDI lee para
-  // decidir que el precio trae el IVA adentro y desglosarlo hacia atrás
-  // (`pricesIncludeIva` en `fiscal/cfdi.service.ts` → `splitIvaIncluded`). Dejarlo
-  // en 0 alinea este camino con los otros ocho caminos de venta nativos, que ya lo
-  // escriben así.
-  //
-  // ⚠️ Cuando exista un discriminador explícito de intención del negocio (hoy no se
-  // puede distinguir "el dueño eligió 16%" de "el schema lo rellenó"), ESTE es el
-  // único sitio de esta función que hay que tocar para volver a sumar el impuesto.
-  let subtotal = new Prisma.Decimal(0)
-  /** Impuesto SEPARADO de la cuenta. Cero por definición: el IVA va dentro del precio. */
-  const SIN_IMPUESTO_SEPARADO = new Prisma.Decimal(0)
-  type LineDraft = {
-    productId: string
-    productName: string
-    productSku: string
-    categoryName: string | null
-    unitPrice: Prisma.Decimal
-    taxAmount: Prisma.Decimal
-    total: Prisma.Decimal
-    modifiers: Array<{ name: string; quantity: number; price: Prisma.Decimal; modifierId: string | null }>
-    quantity: number
-    notes: string | null
-  }
-  const lines: LineDraft[] = []
-
-  // D20 0a: los lugares de cada servicio ya pagados con créditos de esta reserva (sin créditos, un solo tramo: igual que antes).
-  const tramosDe = tramosPorCreditos(productIds, seatCount, await creditosDeLaReserva(tx, { venueId, reservationId }))
-  let lugaresPagados = 0
-
-  for (const [indice, pid] of productIds.entries()) {
-    const product = productById.get(pid)
-    if (!product) continue
-    for (const tramo of tramosDe[indice]) {
-      if (tramo.pagado) lugaresPagados += tramo.quantity
-      const lugares = tramo.quantity
-      const unitPrice = tramo.pagado ? new Prisma.Decimal(0) : new Prisma.Decimal(product.price)
-      // Line subtotal scales with the seats of this line (all seats when nothing is prepaid): a partySize=3 walk-in charges
-      // 3× the class price in one transaction. seatCount=1 (the historical default) leaves the math identical.
-      const lineSubtotal = unitPrice.mul(lugares)
-      subtotal = subtotal.add(lineSubtotal)
-
-      const modRows = modifiersByProduct.get(pid) ?? []
-      const modLines: LineDraft['modifiers'] = []
-      for (const m of modRows) {
-        // Modifiers are per-seat add-ons: 1 "Esmalte de color" picked at
-        // booking time times a family of 3 means 3 esmaltes on the bill.
-        const lineTotalMod = new Prisma.Decimal(m.price).mul(m.quantity).mul(lugares)
-        subtotal = subtotal.add(lineTotalMod)
-        modLines.push({
-          name: m.name ?? '',
-          // `quantity` se queda PER-UNIT porque hay dos lectores que lo exigen: el analytics
-          // de inventario multiplica el mismo por la cantidad del renglon
-          // (`modifierInventoryAnalytics.service.ts`: `orderItemQty * modifierQty`), y el KDS
-          // imprime "Nx <nombre>" — en 3 manicures con un esmalte cada una, "3x Esmalte" le
-          // mentiria a quien prepara.
-          quantity: m.quantity,
-          // 🔴 …y por eso los lugares viajan en el PRECIO. El reporte de ingresos
-          // (`lineRevenue.ts`) suma `unitPrice x quantity + Sum(price x quantity)` y NO
-          // multiplica los modificadores por la cantidad del renglon. Sin los lugares aqui,
-          // 3 manicures con esmalte se COBRAN en $450 y se REPORTAN en $350: el duenio ve un
-          // numero y el banco otro. Es el mismo contrato que ya cumple el otro escritor de
-          // esta tabla, los canales de delivery (`core/types.ts`: «`price` ya viene
-          // multiplicado por la cantidad del padre»). D20 0a: con dos tramos, cada uno con SUS lugares.
-          price: new Prisma.Decimal(m.price).mul(lugares),
-          modifierId: m.modifierId,
-        })
-      }
-
-      lines.push({
-        productId: product.id,
-        productName: product.name,
-        productSku: product.sku,
-        categoryName: product.category?.name ?? null,
-        unitPrice,
-        taxAmount: SIN_IMPUESTO_SEPARADO,
-        // 🔴 DINERO (hz:e0a0a18d:D2): el total del renglón lleva SIEMPRE sus extras, como en la TPV y el POS. Todo recálculo de la cuenta
-        // (agregar, quitar, anular, descontar, regalar) la rehace sumando estos totales: con sólo el servicio, los extras dejaban de
-        // cobrarse. Vale igual para el renglón de $0 (pagado con paquete o gratis), que sin ellos la factura omitiría (D20 0a).
-        // `m.price` ya viene por todos los lugares del renglón. El IVA está contenido en el precio.
-        total: modLines.reduce((t, m) => t.add(m.price.mul(m.quantity)), lineSubtotal),
-        modifiers: modLines,
-        quantity: lugares,
-        notes: tramo.pagado ? NOTA_PAGADA_CON_PAQUETE : null,
-      })
-    }
-  }
-
-  // El total de la cuenta ES la suma de precios de lista: el IVA ya está contenido.
-  const total = subtotal
+  const cuenta = await cuentaDeLaLlegada(tx, { venueId, reservationId, reservation })
+  if (!cuenta) return null
+  const { lines, subtotal, total, lugaresPagados, seatCount } = cuenta
   // hz:99e19f75:D2 · clase o cita gratis: no hay nada que cobrar y no nace cuenta, sin error (como la visita de un pase). Con un extra
   // de paga, algo cubierto con paquete (D20 0a) o un anticipo ya pagado, sí nace.
   if (total.isZero() && lugaresPagados === 0 && !reservaTraeAnticipoPorAplicar(reservation)) return null
@@ -560,6 +465,7 @@ export async function createOrderFromReservation(
           reservationId,
           depositProcessorRef: reservation.depositProcessorRef,
           depositPaidAt: reservation.depositPaidAt?.toISOString() ?? null,
+          ...(reservation.depositRequestedAt ? { depositRequestedAt: reservation.depositRequestedAt.toISOString() } : {}),
         },
       },
       select: { id: true },

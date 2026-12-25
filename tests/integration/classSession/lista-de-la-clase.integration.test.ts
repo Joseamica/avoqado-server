@@ -243,6 +243,24 @@ beforeAll(async () => {
   await llega(await persona('Pagó en línea y ya llegó', enLinea))
   await persona('Anticipo que cubre una parte', { ...enLinea, depositAmount: 100 })
   await llega(await persona('Anticipo de una parte y ya llegó', { ...enLinea, depositAmount: 100 }))
+  // hz:0e9fdf20:D1: el anticipo que pidió el personal, devolviéndose con la reserva viva.
+  const anticipo = { ...enLinea, depositAmount: 100, depositRequestedAt: enLinea.depositPaidAt }
+  await persona('Anticipo que ya le devuelven', { ...anticipo, refundStatus: 'PENDING' })
+  // Y ya contestaron que en la caja se cobró: todo (el anticipo se devuelve) o sólo lo que faltaba.
+  const contestada = { status: 'CHECKED_IN', checkedInAt: LLEGO, depositSettledAt: LLEGO } as const
+  await persona('En la caja le cobraron todo', { ...anticipo, ...contestada, refundStatus: 'SUCCEEDED' })
+  await persona('En la caja le cobraron lo que faltaba', { ...anticipo, ...contestada })
+  const conAbono = await persona('Le cobraron lo que faltaba en su cuenta, que nació por el total')
+  await cobra(await llega(conAbono), 150)
+  await prisma.reservation.update({ where: { id: conAbono }, data: { ...anticipo, depositSettledAt: LLEGO } })
+  const cobradaYDevuelta = await persona('Le cobraron todo y luego se lo devolvieron')
+  const suCuenta = await llega(cobradaYDevuelta)
+  await cobra(suCuenta, 250)
+  await devuelve(suCuenta, { pesos: 250 })
+  await prisma.reservation.update({
+    where: { id: cobradaYDevuelta },
+    data: { ...anticipo, depositSettledAt: LLEGO, refundStatus: 'SUCCEEDED' },
+  })
   await persona('Tarjeta apartada', { depositStatus: 'CARD_HOLD', depositAmount: 250 })
   await persona('Gratis', { depositAmount: 0 })
   await persona('Nada', { status: 'PENDING' })
@@ -333,11 +351,18 @@ describe('la lista de una clase', () => {
       'Pagó en línea y ya llegó': { kind: 'ONLINE_PAYMENT', amount: 250 },
       'Anticipo que cubre una parte': { kind: 'ONLINE_PAYMENT', amount: 100 },
       'Anticipo de una parte y ya llegó': { kind: 'PARTIAL_ORDER' },
+      'Anticipo que ya le devuelven': { kind: 'NONE' },
+      'En la caja le cobraron todo': { kind: 'PAID_ORDER' },
+      'En la caja le cobraron lo que faltaba': { kind: 'PAID_ORDER' },
+      'Le cobraron lo que faltaba en su cuenta, que nació por el total': { kind: 'PAID_ORDER' },
+      'Le cobraron todo y luego se lo devolvieron': { kind: 'REFUNDED' },
       'Tarjeta apartada': { kind: 'NONE' },
       Gratis: { kind: 'FREE' },
       Nada: { kind: 'NONE' },
       Pase: { kind: 'PASS', provider: 'TOTALPASS' },
     })
+    // Lo que sólo sirve para decidirlo no sale en la respuesta.
+    expect(reservations.flatMap(r => Object.keys(r).filter(k => /^(deposit|refund)/.test(k)))).toEqual([])
   })
 
   it('trae a qué hora llegó, y a quien ya se marcó «Completada» aparte: el cupo de las apps viejas no cambia', async () => {

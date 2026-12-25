@@ -160,6 +160,7 @@ const LECTORES: Inventario = {
   'services/mobile/tablesVersion.service.ts': 'NO-APLICA: cuentas con mesa',
   'services/mobile/unirCuentas.mobile.service.ts': 'NO-APLICA: cuentas que se juntan, por id',
   'services/moneyCases/anticiposSinAplicar.ts': 'FINANCIERO: casos de dinero',
+  'services/moneyCases/anticiposSinRespuesta.ts': 'FINANCIERO: casos de dinero',
   'services/moneyCases/casosDelVigilante.ts': 'FINANCIERO: casos de dinero',
   'services/moneyCases/clientesEliminadosConDinero.ts': 'FINANCIERO: casos de dinero',
   'services/moneyCases/pagadosSinLlegada.ts': 'FINANCIERO: casos de dinero',

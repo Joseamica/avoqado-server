@@ -673,6 +673,23 @@ describe('reschedule policy and locked hold identity', () => {
     ).rejects.toMatchObject({ statusCode: 409, message: expect.any(String) })
     expect(prismaMock.slotHold.deleteMany).not.toHaveBeenCalled()
   })
+
+  it('su cita empezó, con el anticipo que pidió el personal sin usar: ya no la cambia ella (hz:0e9fdf20:D1)', async () => {
+    prismaMock.$queryRaw.mockResolvedValue([taggedHold] as any)
+    prismaMock.reservation.count.mockResolvedValue(1)
+    const confirma = (empieza: Date) =>
+      lockAndValidateRescheduleAppointmentHold(prismaMock, {
+        venueId,
+        holdId: taggedHold.id,
+        reservation: { ...reservation, startsAt: empieza, endsAt: new Date(empieza.getTime() + 60 * 60_000) },
+        requestedStartsAt,
+        settings: settings(),
+        clock: () => checkedAt,
+      })
+
+    await expect(confirma(checkedAt)).rejects.toMatchObject({ statusCode: 400, message: 'Tu cita ya empezó. Llama al negocio' })
+    await expect(confirma(new Date(checkedAt.getTime() + 60_000))).resolves.toMatchObject({ id: taggedHold.id })
+  })
 })
 
 describe('normal appointment hold preflight and locked identity', () => {

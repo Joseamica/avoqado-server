@@ -52,6 +52,7 @@ const APARTAR = ['post', `${V}/reservations/hold`] as const
 const SOLTAR = ['delete', `${V}/reservations/hold/hold_1`] as const
 const COMPRAR_PAQUETE = ['post', `${V}/credit-packs/pack_1/checkout`] as const
 const CANCELAR = ['post', `${V}/reservations/secreto/cancel`] as const
+const PAGAR_ANTICIPO = ['post', `${V}/reservations/secreto/deposit/checkout`] as const
 
 /** Manda los envíos uno tras otro desde la misma IP y regresa sus códigos. */
 async function desde(ip: string, ...envios: (readonly ['post' | 'delete', string])[]) {
@@ -82,6 +83,10 @@ it('60 por minuto entre apartar, soltar y reservar; el que pasa del tope recibe 
 
 it('cambiar de horario 12 veces en un minuto (soltar y volver a apartar) no traba a la clienta', async () => {
   expect(await desde('198.51.100.4', ...veces(12, [APARTAR, SOLTAR]).flat())).toEqual(veces(24, 200))
+})
+
+it('pagar el anticipo 12 veces en un minuto desde el WiFi del negocio entra (hz:0e9fdf20:D1)', async () => {
+  expect(await desde('198.51.100.7', ...veces(12, PAGAR_ANTICIPO))).toEqual(veces(12, 200))
 })
 
 it('gastar el cupo de reservas no gasta el de las demás rutas, que siguen en 5 y en 10', async () => {
