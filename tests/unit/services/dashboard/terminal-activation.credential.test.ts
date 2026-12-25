@@ -128,3 +128,15 @@ describe('pedir el código otra vez no mata el que ya se mandó (hz:710814b0:D7)
     expect(r.expiresIn).toBe(7 * 86_400)
   })
 })
+
+it.each([
+  ['el DASHBOARD', { venueId: 'v1' }],
+  ['el SUPERADMIN', undefined],
+])('una terminal retirada no recibe código desde %s: la terminal lo rechazaría (hz:7d798c6d:D2)', async (_, ambito) => {
+  db.terminal.findFirst.mockResolvedValue({ ...terminal, status: 'RETIRED' })
+  await expect(generateActivationCode('t1', 'staff-1', ambito)).rejects.toMatchObject({
+    statusCode: 400,
+    message: 'Esta terminal está retirada y ya no se puede activar. Si la vas a volver a usar, escríbenos a soporte.',
+  })
+  expect(db.terminal.update).not.toHaveBeenCalled()
+})

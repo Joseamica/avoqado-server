@@ -11,7 +11,7 @@ money: true
 versionMin: 2.25.72
 versionMax: 2.25.87
 sourceRepo: avoqado-android
-sourceRef: cbf6b96d234ecd0e8adf8925bc38817182809015
+sourceRef: 2f041deef165b915f75f75fa4f81a1aff4b0bf9f
 deviceTested: 2026-12-05
 keywords:
   - se prepara al llegar
@@ -42,7 +42,7 @@ keywords:
 
 Esto pasa cuando en el panel el negocio eligió «No, entran solos» y prendió «Recibir pedidos aunque no haya nadie en caja». La clienta puede pedir con la caja apagada o fuera de horario: su pedido espera en «Se prepara al llegar», no suena, no se le cobra nada y la cocina no lo recibe hasta que llega y paga en caja.
 
-Cada pedido muestra su folio, el nombre de la clienta, lo que pidió, el total y «Vale hasta las …» (el de la salida de una clase, en su lugar, dice para cuándo es). Arriba de la sección dice «Los pidieron antes de que abrieras caja. No van a cocina hasta que la clienta llegue y los cobres.».
+Cada pedido muestra su folio, el nombre de la clienta, lo que pidió, el total y «Vale hasta las …» (el de la salida de una clase, en su lugar, dice para cuándo es). Arriba de la sección dice «Los pidieron antes de que abrieras caja. No van a cocina hasta que el cliente llegue y los cobres.».
 
 Desde la versión 2.25.87, un pedido que dice «Para la salida de hoy, 09:00 · Yoga» lo pidió la clienta al reservar su clase: se cobra igual, con *Ya llegó*, pero su comanda sale sola unos minutos antes de que termine su clase, no al cobrarlo. Con uno de esos, arriba de la sección dice «Los pidieron para cuando termine su clase: cóbralos cuando pasen y salen solos a su hora.»; si hay de los dos, salen las dos notas. Para lo demás, ve la guía de pedidos para la salida de una clase.
 
@@ -65,7 +65,7 @@ Desde la versión 2.25.87, un pedido que dice «Para la salida de hoy, 09:00 · 
 - Lo cobraste y no salió su comanda: si dice «Pagado · sale sola a las …», es para la salida de una clase y todavía no es su hora. Está en «Por entregar», abajo, en «Salen solos a su hora». Si lo quiere antes, toca *Preparar ya* y confirma *Sí, preparar*.
 - «No se pudo confirmar si ya llegó: vuelve a tocar «Ya llegó» o búscalo en «Por pagar»»: la respuesta no llegó a tiempo. Vuelve a tocar *Ya llegó*: es seguro, nunca abre dos cuentas. Si ya no sale en la sección, el folio está en «Por pagar».
 - «El folio … ya está en «Por pagar»: cóbralo desde ahí» o «Ya quedó pagado: entrégalo»: otra caja ya lo abrió o lo cobró. Cóbralo o entrégalo desde su sección.
-- «Este pedido ya se entregó», «Este pedido se canceló» o «La clienta ya lo había cancelado»: no hay nada que cobrar.
+- «Este pedido ya se entregó», «Este pedido se canceló» o «El cliente ya lo había cancelado»: no hay nada que cobrar.
 - «Tu puesto ya no puede cobrar pedidos en línea» o «Tu puesto ya no puede cancelar pedidos»: a tu puesto le quitaron ese permiso. Pide a un gerente que lo haga.
 - «No sé cómo quedó el pedido …: revisa con el gerente antes de cobrar» o «Este pedido ya llegó a caja como folio …»: no lo cobres; que un gerente lo revise.
 - «Ese PIN no autoriza «…»» (con el nombre de la acción, por ejemplo «modificar la cuenta», «cobrar» o «cancelar una cuenta sin cobrar»; en versiones anteriores, «Ese código no autoriza…»): el PIN que puso el gerente no es de alguien que pueda hacerlo. Que lo ponga otro gerente o el dueño. «PIN incorrecto» (en versiones anteriores, «Código incorrecto») quiere decir que se tecleó mal.

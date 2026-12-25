@@ -161,3 +161,21 @@ export async function avisoDeLaPruebaSinTarjeta(
     return aviso
   }
 }
+
+/**
+ * hz:e5b93316:D6 · ¿Stripe no tiene con qué cobrar esta suscripción (la dueña borró su única tarjeta)? La preguntan los correos que
+ * prometen un cobro «a tu tarjeta». `false` si la tiene o si no se pudo leer («no pude ver» no es «no tiene»). Nunca lanza.
+ */
+export async function sinConQueCobrarla(suscripcion: Stripe.Subscription | string): Promise<boolean> {
+  try {
+    const sub = typeof suscripcion === 'string' ? await stripe.subscriptions.retrieve(suscripcion, {}, LECTURA_ACOTADA) : suscripcion
+    const cliente = await clienteDeStripeVivo(idDe(sub.customer as string | { id: string } | null))
+    return (cliente && (await tarjetaQueCobraria({ sub, customer: cliente }))) === null
+  } catch (error) {
+    logger.warn('no se pudo leer si queda una tarjeta con qué cobrar la suscripción; el correo sale como si la tuviera', {
+      subscriptionId: idDe(suscripcion),
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return false
+  }
+}

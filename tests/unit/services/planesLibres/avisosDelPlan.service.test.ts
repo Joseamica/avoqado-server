@@ -49,6 +49,12 @@ jest.mock('@/services/launchCampaigns/hybridLifecycle.service', () => ({
 // Lo que Stripe cobraría en la siguiente factura (su cálculo tiene su prueba); por omisión, no se sabe.
 const mockSiguienteCobro = jest.fn()
 jest.mock('@/services/billing/siguienteCobro', () => ({ montoDelSiguienteCobro: (...a: unknown[]) => mockSiguienteCobro(...a) }))
+// ¿Le queda una tarjeta con qué cobrarla? (su lectura tiene su prueba); por omisión, sí.
+const mockSinConQueCobrarla = jest.fn()
+jest.mock('@/services/billing/tarjetaQueCobraria', () => ({
+  ...jest.requireActual('@/services/billing/tarjetaQueCobraria'),
+  sinConQueCobrarla: (...a: unknown[]) => mockSinConQueCobrarla(...a),
+}))
 
 import logger from '@/config/logger'
 import emailService from '@/services/email.service'
@@ -330,6 +336,7 @@ beforeEach(() => {
   envio.mockResolvedValue(true)
   mockConciliar.mockReset().mockResolvedValue({ status: 'RENEWAL_PENDING' })
   mockSiguienteCobro.mockReset().mockResolvedValue(null)
+  mockSinConQueCobrarla.mockReset().mockResolvedValue(false)
   ;(cuentaParaTransferir as jest.Mock).mockReturnValue({ beneficiario: 'b', clabe: 'c', rfc: 'r', banco: 'x' })
   mockEstrenado = { estrenadoEn: new Date('2026-12-01T00:00:00Z') }
   ;(sugerenciaDeSubida as jest.Mock).mockResolvedValue(null)
@@ -646,6 +653,23 @@ describe('con tarjeta viva (híbrido v2)', () => {
     expect(enviado().lineas).toEqual(['Tu tarjeta se cobrará el 4-ene para renovar tu plan.'])
     expect(etiquetas()).toEqual(['Ver mi plan'])
     expect(enviado().botones[0].url).toMatch(/\/venues\/negocio-cdmx\/settings\/billing\/subscriptions$/)
+  })
+
+  it('🔴 borró la única tarjeta con que se cobra: no dice «Tu tarjeta se cobrará», dice que falta una', async () => {
+    mockSinConQueCobrarla.mockResolvedValue(true)
+    expect(await pasada(alas920('2026-12-28'))).toEqual({ enviados: 1 })
+    expect(mockSinConQueCobrarla.mock.calls).toEqual([['sub_v2']])
+    expect(enviado().subject).toBe('Falta una tarjeta para renovar tu plan')
+    expect(enviado().lineas).toEqual([
+      'Tu plan se renueva el 4-ene y no tienes una tarjeta guardada para cobrarlo. Guarda una antes de ese día para no perderlo.',
+    ])
+    expect(etiquetas()).toEqual(['Ver mi plan'])
+  })
+
+  it('sin tarjeta, pero su saldo a favor paga toda la renovación: no sale ninguno', async () => {
+    mockSiguienteCobro.mockResolvedValue(0)
+    mockSinConQueCobrarla.mockResolvedValue(true)
+    expect(await pasada(alas920('2026-12-28'))).toEqual({ enviados: 0 })
   })
 
   it('no hay VENCE_1D ni VENCE_HOY', async () => {

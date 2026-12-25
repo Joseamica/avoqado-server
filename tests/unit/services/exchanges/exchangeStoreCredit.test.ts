@@ -745,7 +745,7 @@ describe('prepareExchangeInTx (S10, I1): lo que cambia entre el envío y el reen
         statusCode: 409,
         code: 'EXCHANGE_NOT_FOR_ONLINE_CARD',
         message:
-          'Este pedido se pagó con tarjeta en línea y no admite Cambio. Para regresarle su dinero a la clienta, usa el reembolso del pedido.',
+          'Este pedido se pagó con tarjeta en línea y no admite Cambio. Para regresarle su dinero al cliente, usa el reembolso del pedido.',
         details: { orderItemId: null, reason: 'ONLINE_CARD' },
       })
       // Bajo el candado: la venta se lee DESPUÉS de tomar el candado de la orden.

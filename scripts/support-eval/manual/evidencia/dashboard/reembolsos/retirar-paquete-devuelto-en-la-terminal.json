@@ -1,14 +1,14 @@
 {
   "pagina": "dashboard/reembolsos/retirar-paquete-devuelto-en-la-terminal",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d",
+  "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf",
   "version": "develop + rama feat/d18-paquete-en-el-folio (sin publicar) y hz:05efe1a4:D3",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/locales/es/orders.json",
-      "linea": 422,
-      "cita": "\"terminalCard\": \"Este paquete se pagó con tarjeta: devuélvelo en la terminal con la tarjeta de la clienta y luego toca «Retirar el paquete» en el folio\","
+      "linea": 423,
+      "cita": "\"terminalCard\": \"Este paquete se pagó con tarjeta: devuélvelo en la terminal con la tarjeta del cliente y luego toca «Retirar el paquete» en el folio\","
     },
     {
       "paso": 2,
@@ -19,13 +19,13 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/orders.json",
-      "linea": 479,
+      "linea": 480,
       "cita": "\"title\": \"Paquete sin respaldo · folio {{folio}}\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/orders.json",
-      "linea": 505,
+      "linea": 506,
       "cita": "\"text\": \"Se devolvieron {{amount}} en la terminal en un folio con paquete: si fue del paquete, retíralo\","
     },
     {
@@ -37,37 +37,37 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/orders.json",
-      "linea": 469,
+      "linea": 470,
       "cita": "\"body_other\": \"Se retiran las {{count}} clases de «{{name}}» y no se devuelve dinero\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/orders.json",
-      "linea": 475,
+      "linea": 476,
       "cita": "\"success\": \"Se retiró el paquete\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/orders.json",
-      "linea": 507,
+      "linea": 508,
       "cita": "\"dismiss\": \"Entendido\""
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/orders.json",
-      "linea": 487,
+      "linea": 488,
       "cita": "\"absorb\": \"El negocio absorbe {{amount}}\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/orders.json",
-      "linea": 490,
+      "linea": 491,
       "cita": "\"absorbBody_other\": \"El paquete se queda con sus {{count}} clases\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/orders.json",
-      "linea": 502,
+      "linea": 503,
       "cita": "\"absorbed\": \"El negocio absorbe el faltante\""
     }
   ],
@@ -90,7 +90,7 @@
     {
       "permiso": "orders:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 285
+      "linea": 287
     }
   ],
   "plan": [],
@@ -109,7 +109,7 @@
     {
       "ruta": "Permiso para abrir la venta: «Ver pedidos» es el nombre de orders:read en «Roles y permisos»",
       "archivo": "src/locales/es/settings.json",
-      "linea": 478
+      "linea": 481
     },
     {
       "ruta": "Permiso para abrir la venta: sin orders:read, «Historial de ventas» no sale en el menú",

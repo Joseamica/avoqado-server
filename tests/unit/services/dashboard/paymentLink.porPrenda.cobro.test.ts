@@ -35,6 +35,7 @@ jest.mock('@/services/dashboard/paymentLinkStockHold.service', () => ({
   attachIntent: jest.fn(),
   releaseHold: jest.fn(),
   restoreReleasedHold: jest.fn(),
+  cancelarSesionDelIntento: jest.fn(),
   variantAvailability: jest.fn(),
   consumeHoldInTx: jest.fn(),
 }))
@@ -63,6 +64,7 @@ import {
 } from '../../../../src/services/dashboard/paymentLink.service'
 import {
   attachIntent,
+  cancelarSesionDelIntento,
   consumeHoldInTx,
   freezeIntentParams,
   releaseHold,
@@ -86,6 +88,7 @@ const freeze = freezeIntentParams as jest.Mock
 const attach = attachIntent as jest.Mock
 const release = releaseHold as jest.Mock
 const restaurar = restoreReleasedHold as jest.Mock
+const cancelarSesion = cancelarSesionDelIntento as jest.Mock
 const disponibilidad = variantAvailability as jest.Mock
 const plan = venueHasFeatureAccess as jest.Mock
 
@@ -176,6 +179,7 @@ beforeEach(() => {
   attach.mockReset().mockResolvedValue(undefined)
   release.mockReset().mockResolvedValue(undefined)
   restaurar.mockReset().mockResolvedValue(true)
+  cancelarSesion.mockReset().mockResolvedValue({ count: 1 })
   disponibilidad.mockReset()
   piCreate.mockReset().mockResolvedValue({ id: 'pi_nuevo', client_secret: 'secret_nuevo', status: 'requires_payment_method' })
   piRetrieve.mockReset()
@@ -377,6 +381,9 @@ describe('POST payment-intent de la liga por prenda', () => {
     piRetrieve.mockResolvedValue({ id: 'pi_viejo', status: 'canceled' })
     const r = await pagar()
     expect(release).toHaveBeenCalledWith('chold00000000000000000001', 'intento_cancelado')
+    // hz:dfe25992:D5: su sesión deja de decir «Pago pendiente», y antes de cerrar la ficha.
+    expect(cancelarSesion).toHaveBeenCalledWith('chold00000000000000000001', 'pi_viejo')
+    expect(cancelarSesion.mock.invocationCallOrder[0]).toBeLessThan(release.mock.invocationCallOrder[0])
     expect(take).toHaveBeenCalledTimes(2)
     expect(piCreate.mock.calls[0][1].idempotencyKey).toBe('plhold:chold00000000000000000002')
     expect(r).toMatchObject({ paymentIntentId: 'pi_nuevo' })
@@ -413,6 +420,9 @@ describe('POST payment-intent de la liga por prenda', () => {
       expect(piRetrieve).toHaveBeenCalledWith('pi_de_m', undefined, { stripeAccount: 'acct_A' })
       expect(piCancel).toHaveBeenCalledTimes(1)
       expect(piCancel).toHaveBeenCalledWith('pi_de_m', undefined, { stripeAccount: 'acct_A' })
+      // hz:dfe25992:D5: la sesión de M (la talla que se dejó) queda cancelada, antes que su ficha; la nueva no se toca.
+      expect(cancelarSesion.mock.calls).toEqual([['chold00000000000000000001', 'pi_de_m']])
+      expect(cancelarSesion.mock.invocationCallOrder[0]).toBeLessThan(fichas.updateMany.mock.invocationCallOrder[0])
       // La ficha NUEVA sí nace con la cuenta de hoy.
       expect(piCreate.mock.calls[0][1]).toEqual({ stripeAccount: 'acct_B', idempotencyKey: `plhold:${NUEVA}` })
       expect(r).toMatchObject({ paymentIntentId: 'pi_nuevo' })
@@ -421,6 +431,7 @@ describe('POST payment-intent de la liga por prenda', () => {
     const M = 'chold00000000000000000001'
     /** Codex código r2: la ficha de M NO se queda soltada mientras su pago sigue: se restaura (CAS) y nadie más la aparta. */
     const mSeRestauraYNoSeMarcaCobrada = () => {
+      expect(cancelarSesion).not.toHaveBeenCalled()
       expect(restaurar).toHaveBeenCalledWith(M)
       expect(restaurar).not.toHaveBeenCalledWith('chold00000000000000000003')
       expect(fichas.updateMany).not.toHaveBeenCalledWith(
@@ -554,6 +565,7 @@ describe('POST payment-intent de la liga por prenda', () => {
       conPendiente('vencida')
       piRetrieve.mockResolvedValue({ id: 'pi_pend', status: 'succeeded' })
       await expect(pagar()).resolves.toEqual({ alreadyPaid: true, paymentIntentId: 'pi_pend' })
+      expect(cancelarSesion).not.toHaveBeenCalled()
       expect(restaurar).not.toHaveBeenCalled()
       expect(fichas.updateMany).toHaveBeenCalledWith({ where: { id: P, status: 'RELEASED' }, data: { releasedReason: 'intento_cobrado' } })
       expect(piCreate).not.toHaveBeenCalled()
@@ -724,6 +736,8 @@ describe('POST payment-intent de la liga por prenda', () => {
       fichas.findMany.mockResolvedValue([previa()])
       piRetrieve.mockRejectedValueOnce(Object.assign(new Error('stripe dice que no'), e))
       const r = await pagar()
+      // Stripe no confirmó `canceled`: la ficha se cierra para no trabar al navegador, pero la sesión NO dice «cancelado».
+      expect(cancelarSesion).not.toHaveBeenCalled()
       expect(fichas.updateMany).toHaveBeenCalledWith({
         where: { id: 'chold0000000000000000000p', status: { in: ['ACTIVE', 'RELEASED'] } },
         data: { status: 'RELEASED', releasedReason: 'intento_cancelado' },
@@ -1020,8 +1034,18 @@ describe('POST payment-intent de la liga por prenda', () => {
   it('attachIntent dice que la ficha ya no es ese intento → cancela el intento recién creado con la cuenta congelada y no lo devuelve', async () => {
     attach.mockRejectedValue(new ConflictError('x', 'PAYMENT_LINK_HOLD_INTENT_MISMATCH'))
     fichas.findUnique.mockResolvedValue({ status: 'RELEASED', stripePaymentIntentId: null } as any)
+    piCancel.mockResolvedValue({ id: 'pi_nuevo', status: 'canceled' })
     await expect(pagar()).rejects.toMatchObject({ statusCode: 409, code: 'PAYMENT_LINK_VARIANT_UNAVAILABLE' })
     expect(piCancel).toHaveBeenCalledWith('pi_nuevo', undefined, { stripeAccount: 'acct_A' })
+    expect(cancelarSesion).toHaveBeenCalledWith('chold00000000000000000001', 'pi_nuevo')
+  })
+
+  it('…y si Stripe no lo pudo cancelar, el mismo 409 y su sesión no se toca', async () => {
+    attach.mockRejectedValue(new ConflictError('x', 'PAYMENT_LINK_HOLD_INTENT_MISMATCH'))
+    fichas.findUnique.mockResolvedValue({ status: 'RELEASED', stripePaymentIntentId: null } as any)
+    piCancel.mockRejectedValue(new Error('stripe caído'))
+    await expect(pagar()).rejects.toMatchObject({ statusCode: 409, code: 'PAYMENT_LINK_VARIANT_UNAVAILABLE' })
+    expect(cancelarSesion).not.toHaveBeenCalled()
   })
 
   it('attachIntent choca porque la ficha ya se cerró con ese intento → alreadyPaid, sin cancelar', async () => {
