@@ -68,7 +68,7 @@ export const FILA_DE_LIGA_SELECT = {
   reversal: { select: { resolvedMethod: true } },
 } as const
 
-export const suma = (filas: readonly FilaDeLiga[], cuales: (f: FilaDeLiga) => boolean) =>
+export const suma = <F extends FilaDeLiga>(filas: readonly F[], cuales: (f: F) => boolean) =>
   filas.reduce((total, f) => (cuales(f) ? total + f.amountCents : total), 0)
 const conRenglon = (f: FilaDeLiga) => f.status === 'RECORDED' || f.status === 'REVERSED' || f.status === 'RESOLVED'
 /** Rebotó y el negocio lo repitió directo en su Stripe: el renglón que ya existe es el de ése. */

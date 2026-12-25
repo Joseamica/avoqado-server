@@ -96,6 +96,8 @@ export interface ChargeRefunds {
 /** hz:0e9fdf20:D6: una devolución leída por cuenta, con lo que HOY dice su cargo. Centavos: sólo en la frontera. */
 export interface AccountRefund extends RefundState {
   createdAt: Date
+  /** hz:866db0a4:D5: con ella se reconocen los que mandó Avoqado. */
+  metadata: Record<string, string>
   paymentIntentId: string | null
   chargeAmountCents: number
   /** Lo devuelto del cargo entre todas sus devoluciones; cuenta también las pendientes y descuenta las que fallaron. */

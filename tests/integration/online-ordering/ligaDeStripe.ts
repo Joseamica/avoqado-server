@@ -51,6 +51,22 @@ export function stripeEnMemoria(run: string) {
       Object.assign(s.devueltos.find(d => d.refundId === refundId)!, { status: 'FAILED', failureReason })
     },
     de: (pi: string) => s.devueltos.filter(d => d.pi === pi),
+    /** Los reembolsos de un cobro como los trae la lista de la cuenta (`listAccountRefunds`), sin los que `fuera` ya no enseña. */
+    enLaLista: (pi: string, cargoCents = 120_000, fuera: string[] = []) =>
+      s
+        .de(pi)
+        .filter(d => !fuera.includes(d.refundId))
+        .map(d => ({
+          ...estado(d),
+          metadata: d.metadata,
+          createdAt: new Date(),
+          paymentIntentId: pi,
+          chargeAmountCents: cargoCents,
+          chargeRefundedCents: s
+            .de(pi)
+            .filter(vivo)
+            .reduce((t, x) => t + x.amountCents, 0),
+        })),
   }
   const cuentaDe = (m: any) => m.providerCredentials.connectAccountId as string
   const espias = {

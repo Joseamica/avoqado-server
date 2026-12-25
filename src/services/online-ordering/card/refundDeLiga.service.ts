@@ -5,10 +5,8 @@
  * enseña el detalle del pago. Antes de mover dinero corre `issueRefund` completo como ensayo, para que ninguna de sus reglas truene después.
  */
 import { PaymentMethod, PaymentType, Prisma, TransactionStatus } from '@prisma/client'
-import logger from '@/config/logger'
-import { BadRequestError, ConflictError, NotFoundError, ServiceUnavailableError } from '@/errors/AppError'
+import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
 import { logAction } from '@/services/dashboard/activity-log.service'
-import { errorPermanenteDelIntento } from '@/services/dashboard/paymentLink.service'
 import {
   bloquearCobroParaReembolso,
   devolucionesVistasEnElCobro,
@@ -16,21 +14,16 @@ import {
   reembolsoEnCaminoALaTarjeta,
   type RefundReason,
 } from '@/services/dashboard/refund.dashboard.service'
-import { getProvider } from '@/services/payments/provider-registry'
-import type { ChargeRefunds } from '@/services/payments/providers/provider.interface'
-import { centavosDevueltosDeclarados } from '@/services/shared/devueltoDeUnCobro'
 import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
 import { exigirSoloSaldoFueraDelPos } from '@/services/storeCredit/storeCreditRefund.service'
 import { operationHash } from '@/utils/operationHash'
 import prisma from '@/utils/prismaClient'
 import { CARD_REFUND_KEY_PATTERN, CARD_REFUND_REASONS } from '../constants'
+import { leerPorFueraDeLiga, otraCuentaDeStripe } from './leerPorFuera'
 import { chargeMerchant, type MerchantSnapshot } from './merchant'
-import { FILA_DE_LIGA_SELECT, devueltoPorFueraCents, porFueraDeUnaLiga } from './porFuera'
 import { avanzarYContestar, listLigaCardRefunds, type CardRefundResult, type DetalleDeLiga } from './refund.service'
 
 const STRIPE_CONNECT = 'STRIPE_CONNECT'
-/** Un cobro real trae un puñado de reembolsos. */
-const TOPE_DE_FILAS = 200
 const pesos = (cents: number) => (cents / 100).toFixed(2)
 
 const COBRO_SELECT = {
@@ -83,40 +76,8 @@ export async function cardRefundDelPago(venueId: string, paymentId: string) {
 /** La cuenta de Stripe que cobró, como la dice hoy el canal; se guarda en la fila y ya no cambia. */
 function cuentaQueCobro(cobro: Cobro): MerchantSnapshot {
   const { connectAccountId } = (cobro.ecommerceMerchant!.providerCredentials ?? {}) as { connectAccountId?: unknown }
-  if (typeof connectAccountId !== 'string' || !connectAccountId) throw otraCuenta()
+  if (typeof connectAccountId !== 'string' || !connectAccountId) throw otraCuentaDeStripe()
   return { connectAccountId, sandboxMode: cobro.ecommerceMerchant!.sandboxMode, providerCode: STRIPE_CONNECT }
-}
-
-const otraCuenta = () =>
-  new ConflictError('Se cobró con otra cuenta de Stripe: devuélvelo allá y aquí sólo anótalo.', 'CHARGED_WITH_OTHER_STRIPE_ACCOUNT')
-
-/** Lo que Stripe dice HOY que se reembolsó de una liga. Falla cerrado: sin respuesta no se mueve ni se registra nada. */
-export async function leerPorFueraDeLiga(i: {
-  cobro: { id: string; processorData: unknown }
-  paymentIntentId: string
-  merchant: ReturnType<typeof chargeMerchant>
-}) {
-  let estado: ChargeRefunds
-  try {
-    estado = await getProvider(i.merchant).getChargeRefunds(i.merchant, i.paymentIntentId)
-  } catch (error) {
-    if (errorPermanenteDelIntento(error)) throw otraCuenta()
-    logger.warn('⚠️ [OnlineOrderCardRefund] no se pudo leer el cobro de la liga en Stripe', {
-      paymentId: i.cobro.id,
-      error: error instanceof Error ? error.message : String(error),
-    })
-    throw new ServiceUnavailableError('Stripe no contestó: no se movió dinero ni se anotó nada. Intenta otra vez.', 'STRIPE_UNAVAILABLE')
-  }
-  const filas = await prisma.onlineOrderCardRefund.findMany({
-    where: { paymentId: i.cobro.id },
-    select: FILA_DE_LIGA_SELECT,
-    take: TOPE_DE_FILAS,
-  })
-  return porFueraDeUnaLiga({
-    porFueraCents: devueltoPorFueraCents(estado, new Map(filas.map(f => [f.id, f.stripeRefundId]))),
-    declaradoCents: centavosDevueltosDeclarados(i.cobro.processorData),
-    filas,
-  })
 }
 
 export interface ReembolsoDeLiga extends DetalleDeLiga {

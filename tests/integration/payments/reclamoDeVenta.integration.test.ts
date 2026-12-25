@@ -463,6 +463,7 @@ describe('aplicarReclamosDeVentas (integration, real DB)', () => {
         amountCents,
         failureReason: null,
         createdAt: AHORA,
+        metadata: {},
         paymentIntentId: pi,
         chargeAmountCents: cargo,
         chargeRefundedCents: partes.filter(([, s]) => s !== 'FAILED' && s !== 'CANCELED').reduce((suma, [c]) => suma + c, 0),

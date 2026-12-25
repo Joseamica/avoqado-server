@@ -93,6 +93,7 @@ import {
   quedaDevuelto,
   regresarPaqueteAntesDeDevolverEnTx,
 } from './devuelto'
+import { porFueraSegunStripe } from './leerPorFuera'
 import { chargeMerchant, isForeignStripeEvent } from './merchant'
 import { devueltoPorFueraCents } from './porFuera'
 
@@ -484,6 +485,19 @@ async function findSent(cur: Cur, now: Date, limites?: ProviderRequestLimits): P
   // MISMA clave. El CAS sobre `lastSentAt` deja un solo re-envío por pasada aunque dos ejecutores lleguen a la vez.
   const lastSent = cur.row.lastSentAt ?? cur.row.createdAt
   if (now.getTime() - lastSent.getTime() > RESEND_AFTER_MS) {
+    // hz:866db0a4:D5: una liga la pudo reembolsar el negocio en su Stripe mientras la nuestra no llegaba: mandarla otra vez la devolvería dos
+    // veces. Se termina sin mover dinero y se avisa que falta anotar aquélla.
+    if (cur.row.paymentId) {
+      const pago = await prisma.payment.findUniqueOrThrow({
+        where: { id: cur.row.paymentId },
+        select: { id: true, processorData: true },
+      })
+      const { sinAnotarCents } = await porFueraSegunStripe(pago, { amountRefundedCents: 0, refunds })
+      if (sinAnotarCents > 0) {
+        await moveTo(cur, R.FAILED, { lastError: 'reembolsado directo en Stripe mientras no llegaba' }, now)
+        return
+      }
+    }
     const won = await prisma.onlineOrderCardRefund.updateMany({
       where: { id: cur.row.id, status: R.SENDING, stripeRefundId: null, lastSentAt: cur.row.lastSentAt },
       data: { lastSentAt: now, nextCheckAt: nextPendingCheck(cur.row.createdAt, now) },

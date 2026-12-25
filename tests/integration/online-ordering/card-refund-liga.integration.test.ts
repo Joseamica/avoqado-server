@@ -5,10 +5,11 @@
  */
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
-import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
+import { devolucionesVistasEnElCobro, issueRefund } from '@/services/dashboard/refund.dashboard.service'
 import { advanceCardRefund } from '@/services/online-ordering/card/refund.service'
 import { cardRefundDelPago, reembolsarLigaALaTarjeta } from '@/services/online-ordering/card/refundDeLiga.service'
-import { devolucionesVistasEnElCobro } from '@/services/dashboard/refund.dashboard.service'
+import { aplicarDevolucionesDeVentas, CATEGORIA_DEVOLUCION_DE_VENTA, llaveDeLaDevolucion } from '@/services/payments/devolucionDeVenta'
+import { aplicarReclamosDeVentas } from '@/services/payments/reclamoDeVenta'
 import { borrarNegocioConLigas, ligaPagada, negocioConLigas, stripeEnMemoria, type Liga, type NegocioConLigas } from './ligaDeStripe'
 
 jest.setTimeout(120_000)
@@ -419,6 +420,156 @@ describe('Liga de pago — devolver a la tarjeta (integration, real DB)', () => 
         refundPaymentId: a.refundId,
         feeRefunded: '1.00',
         reversal: null,
+      })
+    })
+  })
+
+  describe('una sola cuenta de lo que se reembolsó por fuera', () => {
+    const cuenta = () => ({ id: n.canalId, venueId: n.venueId })
+    /** La revisión de cada hora de los reembolsos de la cuenta (hz:866db0a4:D1). */
+    const revisar = (l: Liga, sinListar: string[] = []) =>
+      aplicarDevolucionesDeVentas(cuenta(), stripe.enLaLista(l.pi, 120_000, sinListar), new Date())
+    const avisos = async (l: Liga) =>
+      (
+        await prisma.notification.findMany({
+          where: { venueId: n.venueId, recipientId: n.duena, entityId: l.orderId },
+          orderBy: { createdAt: 'asc' },
+          take: 20,
+        })
+      ).map(a => `${a.title} · ${a.message}`)
+    const caso = (l: Liga) =>
+      prisma.moneyAnomaly.findFirst({ where: { category: CATEGORIA_DEVOLUCION_DE_VENTA, stripeEventId: llaveDeLaDevolucion(l.pi) } })
+
+    it('🔴 el que manda Avoqado no se avisa como hecho en Stripe: ni ya anotado, ni con la respuesta perdida, ni cuando el banco lo rebota', async () => {
+      const l = await liga()
+      const r = await pedir(l)
+      await revisar(l)
+      stripe.rebota((await laFila(r.cardRefundId)).stripeRefundId!)
+      await revisar(l)
+
+      const perdida = await liga()
+      stripe.respuesta = 'perdida'
+      const p = await pedir(perdida)
+      expect(await laFila(p.cardRefundId)).toMatchObject({ status: 'SENDING', stripeRefundId: null })
+      await revisar(perdida)
+
+      for (const x of [l, perdida]) {
+        expect(await avisos(x)).toEqual([])
+        expect(await caso(x)).toBeNull()
+      }
+    })
+
+    it('uno nuestro y otro por fuera: sólo avisa y pide anotar el de fuera, y dice cuánto va en total', async () => {
+      const l = await liga()
+      await pedir(l)
+      stripe.porFuera(l.pi, 30_000)
+      await revisar(l)
+      const [aviso, ...otros] = await avisos(l)
+      expect(otros).toEqual([])
+      expect(aviso).toContain('Se reembolsaron en Stripe $300')
+      expect(aviso).toContain('Van $800 reembolsados de los $1,200 que pagó')
+      expect(aviso).toContain('escribe 300')
+      expect(await caso(l)).toMatchObject({ resolvedAt: null, observedState: { devuelto: '300.00' } })
+
+      await anotar(l, 30_000)
+      await revisar(l)
+      expect(await avisos(l)).toHaveLength(1)
+      expect((await caso(l))!.resolvedAt).not.toBeNull()
+    })
+
+    it('🔴 el nuestro ya es más viejo que lo que enseña la lista: sigue siendo nuestro', async () => {
+      const l = await liga()
+      const r = await pedir(l)
+      const { stripeRefundId } = await laFila(r.cardRefundId)
+      await prisma.onlineOrderCardRefund.update({
+        where: { id: r.cardRefundId },
+        data: { createdAt: new Date(Date.now() - 80 * 24 * 60 * 60 * 1000) },
+      })
+      stripe.porFuera(l.pi, 30_000)
+      await revisar(l, [stripeRefundId!])
+      expect((await avisos(l))[0]).toContain('Se reembolsaron en Stripe $300')
+    })
+
+    it('🔴 rebotó y el negocio lo repitió directo en Stripe: el renglón que ya existe es ése, y no se pide anotarlo otra vez', async () => {
+      const l = await liga()
+      const r = await pedir(l, { amount: 120_000 })
+      stripe.rebota((await laFila(r.cardRefundId)).stripeRefundId!)
+      await advanceCardRefund(r.cardRefundId)
+      expect((await laFila(r.cardRefundId)).status).toBe('REVERSED')
+      stripe.porFuera(l.pi, 120_000)
+      await revisar(l)
+      expect((await avisos(l)).filter(a => a.includes('Se reembolsaron en Stripe'))).toEqual([])
+      expect((await caso(l))!.resolvedAt).not.toBeNull()
+    })
+
+    it('🔴 el reclamo al banco (D7) tampoco pide anotar lo que mandó Avoqado, aunque siga en camino; lo de fuera sí', async () => {
+      const cerrada = async (l: Liga, status: string) =>
+        aplicarReclamosDeVentas(
+          cuenta(),
+          [
+            {
+              id: `dp_${l.pi}`,
+              status,
+              reason: 'general',
+              amountCents: 120_000,
+              currency: 'MXN',
+              chargeAmountCents: 120_000,
+              amountRefundedCents: stripe.enLaLista(l.pi)[0]?.chargeRefundedCents ?? 0,
+              dueBy: null,
+              paymentIntentId: l.pi,
+              metadata: {},
+            },
+          ],
+          new Date(),
+        )
+      const ultimo = async (l: Liga) => (await avisos(l)).at(-1)!
+
+      const [nuestra, enCamino, mixta] = [await liga(), await liga(), await liga()]
+      for (const l of [nuestra, enCamino, mixta]) await cerrada(l, 'warning_needs_response')
+      await pedir(nuestra, { amount: 120_000 })
+      await pedir(mixta, { amount: 90_000 })
+      stripe.porFuera(mixta.pi, 30_000)
+      stripe.siguiente = 'PENDING'
+      await pedir(enCamino, { amount: 120_000 })
+      for (const l of [nuestra, enCamino, mixta]) await cerrada(l, 'warning_closed')
+
+      expect(await ultimo(nuestra)).toContain('No tienes que hacer nada')
+      expect(await ultimo(enCamino)).toContain('No tienes que hacer nada')
+      expect(await ultimo(mixta)).toContain('escribe 300')
+    })
+
+    describe('nunca llegó a Stripe y pasaron los 5 minutos', () => {
+      const EN_SEIS = () => new Date(Date.now() + 6 * 60_000)
+      const sinLlegar = async (l: Liga) => {
+        stripe.respuesta = 'nunca'
+        const r = await pedir(l)
+        stripe.normal()
+        return r.cardRefundId
+      }
+
+      it('🔴 mientras tanto el negocio lo hizo en su Stripe: no se manda otra vez', async () => {
+        const l = await liga()
+        const id = await sinLlegar(l)
+        stripe.porFuera(l.pi, 50_000)
+        await advanceCardRefund(id, EN_SEIS())
+        expect((await laFila(id)).status).toBe('FAILED')
+        expect(stripe.espias.refund).not.toHaveBeenCalled()
+        expect(await reembolsosDe(l)).toEqual([])
+      })
+
+      it('no hay nada por fuera, o lo que hay ya estaba anotado: se manda otra vez con la misma clave', async () => {
+        const l = await liga()
+        stripe.porFuera(l.pi, 30_000)
+        await anotar(l, 30_000)
+        const id = await (async () => {
+          stripe.respuesta = 'nunca'
+          const r = await pedir(l, { devolucionesVistas: await ids(l) })
+          stripe.normal()
+          return r.cardRefundId
+        })()
+        await advanceCardRefund(id, EN_SEIS())
+        expect((await laFila(id)).status).toBe('RECORDED')
+        expect(stripe.espias.refund).toHaveBeenCalledTimes(1)
       })
     })
   })
