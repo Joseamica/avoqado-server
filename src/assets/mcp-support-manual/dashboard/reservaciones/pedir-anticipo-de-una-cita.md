@@ -1,0 +1,52 @@
+---
+title: Pedir, quitar o devolver el anticipo de una cita en el panel
+description: Pide en línea el anticipo de una cita al crearla o desde su ficha, manda la liga, mira si ya lo pagó y quítalo o devuélvelo.
+product: dashboard
+category: reservaciones
+task: pedir-anticipo-de-una-cita
+requiredPermissions:
+  - reservations:read
+  - reservations:update
+featureCode: RESERVATIONS
+gateKind: FEATURE
+money: true
+sourceRepo: avoqado-web-dashboard
+sourceRef: 9b018c52b6c58a1fd94fd398b6d935bf48f42028
+browserTested: 2026-12-25
+keywords:
+  - pedir anticipo de una cita
+  - cobrar anticipo para apartar
+  - no me deja pedir anticipo
+  - no ha pagado el anticipo
+  - no le llegó la liga del anticipo
+  - quitar el anticipo
+  - quiero regresar el anticipo
+  - devolver el anticipo
+---
+
+## Antes de empezar
+
+Reservaciones es para los negocios que tienen incluida esa función. Necesitas permiso para editar reservaciones y, para devolver un anticipo, permiso para cancelarlas. El negocio debe tener conectados sus cobros en línea: los conecta el dueño o un administrador en *Configuración* › *Integraciones*.
+
+El cliente paga con tarjeta desde una liga y ese dinero se descuenta de su cuenta al marcar la llegada. El anticipo va de $10 a lo que cobrará la cita. También se le puede pedir a una reservación de clase o a una que el cliente hizo en línea sin depósito.
+
+## Pasos
+
+1. Al crear la cita, elige el servicio, prende *Pedir anticipo*, escribe el *Importe* (por ejemplo, $300 de un servicio de $800) y toca *Guardar*.
+2. Si la cita ya existe, ábrela en *Reservaciones* › *Resumen*. En *Anticipo*, toca *Pedir anticipo*, escribe el *Importe* y toca otra vez *Pedir anticipo*.
+3. Si dejas prendido *Mandar la liga por WhatsApp*, le llega al cliente: sale «Anticipo pedido y enviado por WhatsApp». Si no, toca *Copiar liga* en la cita y mándasela tú.
+4. Para saber si ya pagó, abre la cita: en *Anticipo de $…* dice «Falta que lo pague» o «Pagado el …».
+5. Cuando llegue, toca *Marcar llegada*: su cuenta sale con el anticipo descontado y se cobra sólo lo que falta.
+6. Para echarlo atrás, toca *Quitar anticipo* si no lo ha pagado, o *Devolver anticipo* si ya lo pagó, y confírmalo.
+
+## Problemas frecuentes
+
+- *No lo ha pagado*: la cita sigue en pie, nadie la cancela sola. Puedes tocar *Volver a mandar*. Si llega sin pagarlo, se le cobra todo en su cuenta.
+- *No me deja pedir anticipo*: debajo del botón dice por qué. Al crear la cita, sale al elegir un servicio con precio de $10 o más; en gris, faltan los cobros en línea. Una reservación de mesa sin servicio no lleva anticipo.
+- Si dice «Sin teléfono: copia la liga y mándasela tú» o «No se pudo mandar por WhatsApp…», usa *Copiar liga*.
+- Si dice «No se puede pagar: es más de lo que cobra la reserva. Quítalo y pide otro», la cita ya cobra menos que el anticipo, por ejemplo porque bajó el precio del servicio.
+- Si cambias el servicio o las personas y la cita quedaría en menos que el anticipo, no se guarda. Sin pagar, quítalo y vuelve a pedirlo; pagado, devuélvelo y después cambia la cita.
+- *Devolver anticipo* regresa el dinero a su tarjeta y no se puede deshacer. Si ya marcaste la llegada, su cuenta se cancela. Después ya no se le puede pedir otro en esa cita: agenda una nueva.
+- «Devolución en proceso» se termina sola. Si dice «El banco rechazó la devolución…», Avoqado ya lo está revisando: no le digas que ya la tiene.
+- Si cancelas la cita con el anticipo pagado, se devuelve o se queda según tus reglas de *Cancelación*.
+- Si arriba de la cita sale «Anticipo sin usar», contesta «¿Qué pasó en la caja?».

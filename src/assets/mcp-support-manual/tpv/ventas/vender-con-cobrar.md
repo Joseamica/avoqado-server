@@ -8,7 +8,7 @@ requiredPermissions:
   - payments:create
 versionMin: 2.7.1
 sourceRepo: avoqado-tpv
-sourceRef: 7810f438f2fdbe991f425903b941e67a7db20449
+sourceRef: 235babb49ea1ac2cccbdd376026cf9971d99f1c0
 keywords:
   - vender productos
   - carrito
@@ -20,6 +20,8 @@ keywords:
   - se borró la venta
   - botón de atrás
   - descartar y salir
+  - la terminal dice no le cobres aquí
+  - el cliente trae anticipo
 ---
 
 ## Antes de empezar
@@ -38,4 +40,5 @@ keywords:
 
 - Si aparece «Abre la caja primero» en *Cobrar*, abre la caja en *Caja* (en versiones anteriores, *Turnos de caja*).
 - *Salí de Cobrar y se borró la venta*. Con productos en el carrito, la flecha y el botón de atrás del aparato preguntan antes de salir: toca *Volver al carrito* para seguir o *Descartar y salir* para borrar esa venta. En versiones anteriores, el botón de atrás del aparato salía sin preguntar y la venta se perdía: vuelve a agregar los productos y actualiza la app.
+- *La terminal dice «No le cobres aquí»*. El cliente que elegiste ya pagó un anticipo de su cita de hoy y en *Cobrar* no se descuenta. Marca su llegada en el panel o la tablet y cobra la cuenta que se abre: ya sale con el anticipo descontado. Es un aviso y no bloquea: si sólo compra otra cosa, sí se la puedes cobrar aquí. Si ya le cobraste su cita, abre la cita en el panel y contesta «¿Qué pasó en la caja?». El aviso sólo sale con internet y en la versión más nueva de la app.
 - Si aparece «Registra tu entrada» en *Cobrar*, registra tu entrada en la tarjeta de asistencia del inicio.

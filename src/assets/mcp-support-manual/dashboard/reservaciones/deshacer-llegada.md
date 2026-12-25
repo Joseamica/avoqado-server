@@ -10,7 +10,7 @@ featureCode: RESERVATIONS
 gateKind: FEATURE
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 2be5686e1983ad1413de6ad94fa9f4782b631910
+sourceRef: 9b018c52b6c58a1fd94fd398b6d935bf48f42028
 browserTested: 2026-12-22
 keywords:
   - deshacer llegada
@@ -35,7 +35,8 @@ Reservaciones es para los negocios que tienen incluida esa función. Para deshac
 
 ## Problemas frecuentes
 
-- Si al llegar se abrió su cuenta y sigue sin cobrar, también se cancela: el aviso dice cuál («Se canceló su cuenta RES-….»). El anticipo pagado en línea se queda en la reservación.
+- Si al marcar la llegada sale «…no se abrió su cuenta», toca *Deshacer llegada* y vuelve a marcarla.
+- Si al llegar se abrió su cuenta y sigue sin cobrar, también se cancela: el aviso dice cuál («Se canceló su cuenta RES-….»). El anticipo pagado en línea se queda en la reservación; si lo pidió tu equipo, vuelve a salir la pregunta «¿Qué pasó en la caja?».
 - *Deshacer llegada* no sale en una reservación completada, en una llegada que corrigió un *No se presentó* ni en la de un pase como TotalPass o Wellhub.
 - Si sale «No se deshizo la llegada», no cambió nada y abajo dice por qué.
 - Si dice «Su cuenta ya tiene un cobro: mientras lo tenga, la llegada no se puede deshacer.», revisa si la persona sí vino: entonces la llegada está bien. Si ese cobro también fue un error, primero reembólsalo.

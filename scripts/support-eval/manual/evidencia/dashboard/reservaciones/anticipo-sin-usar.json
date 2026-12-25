@@ -1,0 +1,260 @@
+{
+  "pagina": "dashboard/reservaciones/anticipo-sin-usar",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028",
+  "version": "develop + rama feat/hz0e9fdf20-d1c-anticipo-panel (sin publicar)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 1239,
+      "cita": "title: t('sidebar:routes.reservations'),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 252,
+      "cita": "\"overview\": \"Resumen\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 253,
+      "cita": "\"title\": \"Anticipo sin usar: {{amount}} · ¿Qué pasó en la caja?\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Reservations/components/PreguntaDelAnticipo.tsx",
+      "linea": 111,
+      "cita": "<p className=\"font-medium\">{titulo}</p>"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 258,
+      "cita": "\"label\": \"Todavía no le cobramos\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 259,
+      "cita": "\"hint\": \"Se marca su llegada y su cuenta sale con el anticipo descontado\""
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 262,
+      "cita": "\"label\": \"Le cobramos sólo lo que faltaba\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 263,
+      "cita": "\"hint\": \"Se marca su llegada. No se cobra ni se devuelve nada\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 267,
+      "cita": "\"label\": \"Le cobramos todo\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 268,
+      "cita": "\"hint\": \"Se le regresan {{amount}} a su tarjeta\""
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Reservations/components/PreguntaDelAnticipo.tsx",
+      "linea": 88,
+      "cita": "confirma: () => t('detail.depositQuestion.confirmAll', cuanto) + sinRegreso,"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 271,
+      "cita": "\"label\": \"No vino\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 272,
+      "cita": "\"hint\": \"Se marca «No se presentó»\""
+    },
+    {
+      "paso": 5,
+      "archivo": "src/pages/Reservations/components/PreguntaDelAnticipo.tsx",
+      "linea": 99,
+      "cita": "confirma: () => t('detail.noShow.description'),"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "reservations:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 663
+    },
+    {
+      "permiso": "reservations:update",
+      "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
+      "linea": 206
+    },
+    {
+      "permiso": "reservations:cancel",
+      "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
+      "linea": 212
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "RESERVATIONS",
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 1239
+    },
+    {
+      "featureCode": "RESERVATIONS",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 4860
+    }
+  ],
+  "sinInternet": [
+    {
+      "afirmacion": "Sin respuesta clara, dice que no supimos si quedó y pide revisar antes de repetirlo",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 282
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Antes: la pregunta sale desde el día de la cita mientras nadie conteste",
+      "archivo": "avoqado-server/src/services/reservation/anticipoDelPersonal.service.ts",
+      "linea": 210
+    },
+    {
+      "ruta": "Antes: «Le cobramos todo» pide además el permiso de cancelar",
+      "archivo": "src/pages/Reservations/components/PreguntaDelAnticipo.tsx",
+      "linea": 87
+    },
+    {
+      "ruta": "Paso 2: marcar la llegada diciendo que no se le ha cobrado",
+      "archivo": "src/pages/Reservations/components/PreguntaDelAnticipo.tsx",
+      "linea": 64
+    },
+    {
+      "ruta": "Paso 3: «sólo lo que faltaba»",
+      "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
+      "linea": 213
+    },
+    {
+      "ruta": "Paso 4: devolver el anticipo",
+      "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
+      "linea": 212
+    },
+    {
+      "ruta": "Paso 5: marcar «No se presentó»",
+      "archivo": "src/pages/Reservations/components/PreguntaDelAnticipo.tsx",
+      "linea": 102
+    },
+    {
+      "ruta": "Problema: más de una hora antes, pregunta",
+      "archivo": "src/pages/Reservations/components/PreguntaDelAnticipo.tsx",
+      "linea": 60
+    },
+    {
+      "ruta": "Problema: el texto de esa pregunta",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 275
+    },
+    {
+      "ruta": "Problema: sin permiso para editar",
+      "archivo": "src/pages/Reservations/components/PreguntaDelAnticipo.tsx",
+      "linea": 119
+    },
+    {
+      "ruta": "Problema: «Pide a un gerente que conteste»",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 254
+    },
+    {
+      "ruta": "Problema: «Si ya le cobraron todo…»",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 255
+    },
+    {
+      "ruta": "Problema: su cuenta se abrió sin descontar el anticipo",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 278
+    },
+    {
+      "ruta": "Problema: qué hacer si todavía no le cobra",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 279
+    },
+    {
+      "ruta": "Problema: llegada sin cuenta",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 280
+    },
+    {
+      "ruta": "Problema: no se cancela una cita empezada con anticipo sin usar",
+      "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
+      "linea": 1682
+    },
+    {
+      "ruta": "Problema: ya no se puede cambiar la respuesta",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 277
+    },
+    {
+      "ruta": "Problema: «Sí llegó»",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 1001
+    },
+    {
+      "ruta": "Problema: «Deshacer llegada»",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 984
+    },
+    {
+      "ruta": "Problema: las reglas de Cancelación deciden si se retiene",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 704
+    },
+    {
+      "ruta": "Problema: «Devolver anticipo»",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 244
+    },
+    {
+      "ruta": "Problema: el sistema avisa a los 15 minutos y no la marca sola",
+      "archivo": "avoqado-server/src/services/reservation/noShowNotices.service.ts",
+      "linea": 747
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 1,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "SERVIDOR (8c8e7de490) y panel (9b018c52b) de hz:0e9fdf20:D1, sobre la base desechable avoqado_d1_qa_20261225",
+    "fecha": "2026-12-25",
+    "fotos": [
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/panel/hoja2.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/panel/hoja3.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/panel-r4/10-se-entero.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/panel-r4/11-temprano-confirma.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/panel-r4/14-sin-cancelar.jpg"
+    ],
+    "filasCreadas": ["Un negocio de prueba con clientes ficticios en la base desechable; ninguna fila en la base compartida"],
+    "nota": "Las cuatro respuestas en el panel, con su confirmación, la que se da antes de la hora, sin permiso de cancelar y cuando otra persona contestó primero. Stripe simulado."
+  }
+}

@@ -1289,7 +1289,7 @@
       ]
     },
     "dashboard/reembolsos/reembolsar-un-pago": {
-      "sha256": "6247d645e3232cb1801b9ef13c0de97c26e99548f9b0e9d8a861967ca8e6bf1b",
+      "sha256": "196eb8c024a2dbe28e1760d0360d54a5ac19e99a0131a0885c3e8869cdef9b7f",
       "requiredPermissions": [
         "payments:refund"
       ]
@@ -1418,8 +1418,17 @@
       "featureCode": "RESERVATIONS",
       "gateKind": "FEATURE"
     },
+    "dashboard/reservaciones/anticipo-sin-usar": {
+      "sha256": "dfb53e6fa6e6572b3c78f0efd6e81ab4ffd3ed192c22d20897265ab1d17865c2",
+      "requiredPermissions": [
+        "reservations:read",
+        "reservations:update"
+      ],
+      "featureCode": "RESERVATIONS",
+      "gateKind": "FEATURE"
+    },
     "dashboard/reservaciones/cambiar-reserva-de-clase": {
-      "sha256": "e908e7881e6812de1b4bb988fbeeab5f412c364e9b7bb77640dd769ad22f92e9",
+      "sha256": "e367af3a41ce047fb65f633f3fe9b8f5637f2be372af4df263ca31f0bbee8750",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -1428,7 +1437,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/configurar-reservaciones-avanzadas": {
-      "sha256": "05d278413919024f7269856beb27a0b8255c1185afae024aed1613b60ff14307",
+      "sha256": "7617789442a9f31ab404f46e65135c1a72a2fe330facde35486608b88e3426d6",
       "requiredPermissions": [
         "reservations:update"
       ],
@@ -1436,7 +1445,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/confirmar-o-cancelar-reservacion": {
-      "sha256": "279eff2725aa6fbb473949816f1b3fb3eee092b84f2ad727df6090f705b2aa20",
+      "sha256": "ae7eeeba47bacbe4059ccb67969d91f51dc6969f7ab8beac3749539aacb729e2",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1444,7 +1453,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/crear-cita": {
-      "sha256": "0f76e572be263006f0971cb54e7b101470a847697d17bfb0b2f5b1680f23f89d",
+      "sha256": "d7c9ab2de57086496ee0b60613f28f1f2c57fc22e2c270d11bc024189f179665",
       "requiredPermissions": [
         "reservations:read",
         "reservations:create"
@@ -1453,7 +1462,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/deshacer-llegada": {
-      "sha256": "0c4045e0fe458be08544967b837c898b00a69ba8c1e97ba2f1e74a468c249b25",
+      "sha256": "ab5b795b1907ef5899217619553332c9bc629e8b5bbf368dec3f8939f7203384",
       "requiredPermissions": [
         "reservations:update"
       ],
@@ -1461,7 +1470,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/gestionar-reservaciones": {
-      "sha256": "676bcd76e97249d9f96b76aad13abf5f4093953b5b008bb9b62a2584d91af7c3",
+      "sha256": "aed4b0081aefe7e72d09be0928e4860b149c55671e5741943f97ab9c1d3b7edf",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1469,9 +1478,18 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/lista-de-una-clase": {
-      "sha256": "84072814ee5d3674f9bc0f46f0e9b492e84eed32e2b27bc161c91f4f09dec4b5",
+      "sha256": "b0ca4b54d75e3e6c454d47fbf74e3d57459f4f6222d01b744b410fad1e540503",
       "requiredPermissions": [
         "reservations:read"
+      ],
+      "featureCode": "RESERVATIONS",
+      "gateKind": "FEATURE"
+    },
+    "dashboard/reservaciones/pedir-anticipo-de-una-cita": {
+      "sha256": "57980db192da0b6f749d6576ecd5894ff28e6c5b93f9de29c7b716e34ef09894",
+      "requiredPermissions": [
+        "reservations:read",
+        "reservations:update"
       ],
       "featureCode": "RESERVATIONS",
       "gateKind": "FEATURE"
@@ -1883,7 +1901,7 @@
       "requiredPermissions": []
     },
     "tpv/ventas/vender-con-cobrar": {
-      "sha256": "5af690a7146ce5bc38247736682d7c05b8b61ae53c956b70ceae186a69733eb5",
+      "sha256": "f5bb328cf68998b96e96797be3ff678558168533092fd7b85e33b125e2672c82",
       "requiredPermissions": [
         "payments:create"
       ]
