@@ -16,18 +16,21 @@ const TZ = 'America/Mexico_City'
 const DIA_11 = { startDate: '2026-11-11T06:00:00.000Z', endDate: '2026-11-12T05:59:59.999Z', timezone: TZ }
 // Un corte de caja a las 14:18, a media hora: lo de después no puede entrar al turno de la mañana.
 const DIA_15 = { startDate: '2026-11-15T06:00:00.000Z', endDate: '2026-11-16T05:59:59.999Z', timezone: TZ }
+// El 17 como día de negocio (4:00 a 4:00), que es lo que manda el panel: su madrugada es la del 18.
+const NOCHE_17 = { startDate: '2026-11-17T10:00:00.000Z', endDate: '2026-11-18T09:59:59.999Z', timezone: TZ, diaDeNegocio: true }
 const DIA_12 = { startDate: '2026-11-12T06:00:00.000Z', endDate: '2026-11-13T05:59:59.999Z', timezone: TZ }
 const suffix = `articulos-horareal-${Date.now()}`
 
 let orgId: string
 let venueId: string
+let otroVenueId: string
 let seq = 0
 
-async function venta(p: { producto: string; monto: number; llegada: Date; delAparato?: Date }) {
+async function venta(p: { producto: string; monto: number; llegada: Date; delAparato?: Date; venue?: string; cancelada?: boolean }) {
   seq += 1
   const order = await prisma.order.create({
     data: {
-      venueId,
+      venueId: p.venue ?? venueId,
       orderNumber: `AHR-${seq}-${suffix}`,
       createdAt: p.llegada,
       clientCreatedAt: p.delAparato ?? null,
@@ -37,7 +40,7 @@ async function venta(p: { producto: string; monto: number; llegada: Date; delApa
       discountAmount: 0,
       tipAmount: 0,
       total: p.monto,
-      status: 'COMPLETED',
+      status: p.cancelada ? 'CANCELLED' : 'COMPLETED',
       paymentStatus: 'PAID',
       items: { create: [{ productName: p.producto, quantity: 1, unitPrice: p.monto, taxAmount: 0, total: p.monto }] },
     },
@@ -45,7 +48,7 @@ async function venta(p: { producto: string; monto: number; llegada: Date; delApa
   })
   await prisma.payment.create({
     data: {
-      venueId,
+      venueId: p.venue ?? venueId,
       orderId: order.id,
       amount: p.monto,
       tipAmount: 0,
@@ -74,6 +77,12 @@ beforeAll(async () => {
       select: { id: true },
     })
   ).id
+  otroVenueId = (
+    await prisma.venue.create({
+      data: { organizationId: orgId, name: `ahr2-${suffix}`, slug: `ahr2-${suffix}`, timezone: TZ },
+      select: { id: true },
+    })
+  ).id
   // En línea, el 11 a las 18:00.
   await venta({ producto: 'Café', monto: 100, llegada: new Date('2026-11-12T00:00:00.000Z') })
   // Sin internet: 23:50 del 11, subida a las 00:10 del 12.
@@ -98,14 +107,32 @@ beforeAll(async () => {
   await venta({ producto: 'Bolillo 14:19', monto: 10, llegada: new Date('2026-11-15T20:19:00.000Z') })
   await venta({ producto: 'Bolillo 14:54', monto: 1, llegada: new Date('2026-11-15T20:54:00.000Z') })
   await venta({ producto: 'Bolillo 23:59:30', monto: 5, llegada: new Date('2026-11-16T05:59:30.000Z') })
+  // La noche del 17, con su madrugada del 18.
+  await venta({ producto: 'Noche 19:59', monto: 1, llegada: new Date('2026-11-18T01:59:30.000Z') })
+  await venta({ producto: 'Noche 20:00', monto: 1000, llegada: new Date('2026-11-18T02:00:00.000Z') })
+  await venta({ producto: 'Noche 01:00', monto: 100, llegada: new Date('2026-11-18T07:00:00.000Z') })
+  await venta({ producto: 'Noche 02:00:30', monto: 10, llegada: new Date('2026-11-18T08:00:30.000Z') })
+  await venta({ producto: 'Noche 02:01', monto: 2, llegada: new Date('2026-11-18T08:01:00.000Z') })
+  // Después del corte de las 4:00: la del 17 es de la noche del 16 y la del 18, de la del 17.
+  await venta({ producto: 'Amanecer 17 05:00', monto: 30, llegada: new Date('2026-11-17T11:00:00.000Z') })
+  await venta({ producto: 'Amanecer 18 06:00:30', monto: 20, llegada: new Date('2026-11-18T12:00:30.000Z') })
+  // Las 3:30: para «03:00 a 02:59» son de la fecha en que caen, no de la madrugada siguiente.
+  await venta({ producto: 'Panadería 17 03:30', monto: 200, llegada: new Date('2026-11-17T09:30:00.000Z') })
+  await venta({ producto: 'Panadería 18 03:30', monto: 400, llegada: new Date('2026-11-18T09:30:00.000Z') })
+  // La noche del domingo 31-may, que termina el lunes 1-jun: otra semana y otro mes.
+  await venta({ producto: 'Fin de mes 05:00', monto: 8, llegada: new Date('2026-06-01T11:00:00.000Z') })
+  // Dentro de esas horas, pero no cuentan: la madrugada del 17 es de la noche del 16, una cancelada y otro negocio.
+  await venta({ producto: 'Noche anterior 01:00', monto: 3, llegada: new Date('2026-11-17T07:00:00.000Z') })
+  await venta({ producto: 'Cancelada 01:00', monto: 4, llegada: new Date('2026-11-18T07:00:00.000Z'), cancelada: true })
+  await venta({ producto: 'Otro negocio 01:00', monto: 5, llegada: new Date('2026-11-18T07:00:00.000Z'), venue: otroVenueId })
 })
 
 afterAll(async () => {
-  if (venueId) {
-    await prisma.payment.deleteMany({ where: { venueId } })
-    await prisma.orderItem.deleteMany({ where: { order: { venueId } } })
-    await prisma.order.deleteMany({ where: { venueId } })
-    await prisma.venue.deleteMany({ where: { id: venueId } })
+  for (const id of [venueId, otroVenueId].filter(Boolean)) {
+    await prisma.payment.deleteMany({ where: { venueId: id } })
+    await prisma.orderItem.deleteMany({ where: { order: { venueId: id } } })
+    await prisma.order.deleteMany({ where: { venueId: id } })
+    await prisma.venue.deleteMany({ where: { id } })
   }
   if (orgId) await prisma.organization.deleteMany({ where: { id: orgId } })
   await prisma.$disconnect()
@@ -174,5 +201,77 @@ describe('El filtro de horas respeta los minutos (antes «06:00 a 14:18» contab
     expect((barras.byPeriod ?? []).reduce((s, p) => s + p.grossSales, 0)).toBeCloseTo(1100, 2)
     const porCategoria = await getSalesByItem(venueId, { ...filtro, reportType: 'summary', groupBy: 'category' })
     expect(porCategoria.totals.grossSales).toBeCloseTo(1100, 2)
+  })
+})
+
+describe('Un horario que pasa de medianoche trae la noche completa (antes salía en ceros)', () => {
+  const filtro = { ...NOCHE_17, startHour: '20:00', endHour: '02:00' }
+
+  it('de 20:00 a 02:00: desde las 20:00 en punto hasta las 02:00:59, sin la noche anterior, canceladas ni otro negocio', async () => {
+    const r = await getSalesByItem(venueId, { ...filtro, reportType: 'summary' })
+    expect(nombres(r)).toEqual(['Noche 01:00', 'Noche 02:00:30', 'Noche 20:00'])
+    expect(r.totals.grossSales).toBeCloseTo(1110, 2)
+  })
+
+  it('las barras y «por categoría» suman lo mismo que la tabla, cada venta en su hora', async () => {
+    const barras = await getSalesByItem(venueId, { ...filtro, reportType: 'hourlySum' })
+    const conVenta = (barras.byPeriod ?? []).filter(p => p.grossSales > 0).map(p => [parseInt(String(p.period), 10), p.grossSales])
+    expect(new Map(conVenta as [number, number][])).toEqual(
+      new Map([
+        [20, 1000],
+        [1, 100],
+        [2, 10],
+      ]),
+    )
+    const porCategoria = await getSalesByItem(venueId, { ...filtro, reportType: 'summary', groupBy: 'category' })
+    expect(porCategoria.totals.grossSales).toBeCloseTo(1110, 2)
+  })
+
+  it('de 22:00 a 06:00, que termina después del corte de las 4:00: la noche no se parte ni toma la madrugada con que empieza el día', async () => {
+    const r = await getSalesByItem(venueId, { ...NOCHE_17, startHour: '22:00', endHour: '06:00', reportType: 'summary' })
+    expect(nombres(r)).toEqual(['Amanecer 18 06:00:30', 'Noche 01:00', 'Noche 02:00:30', 'Noche 02:01', 'Panadería 18 03:30'])
+    expect(r.totals.grossSales).toBeCloseTo(532, 2)
+    // El periodo que contesta es el que se pidió.
+    expect(new Date(r.dateRange.startDate).toISOString()).toBe(NOCHE_17.startDate)
+  })
+
+  it('dos noches seguidas de 22:00 a 06:00: cada una completa en la barra del día en que empieza', async () => {
+    const dosNoches = { ...NOCHE_17, startDate: '2026-11-16T10:00:00.000Z', startHour: '22:00', endHour: '06:00' }
+    const dias = { days: ['2026-11-16T10:00:00.000Z', '2026-11-17T10:00:00.000Z'], dailySum: ['monday', 'tuesday'] }
+    for (const reportType of ['days', 'dailySum'] as const) {
+      const r = await getSalesByItem(venueId, { ...dosNoches, reportType })
+      const conVenta = (r.byPeriod ?? []).filter(p => p.grossSales).map(p => [p.period, p.grossSales])
+      expect(conVenta).toEqual([
+        [dias[reportType][0], 233],
+        [dias[reportType][1], 532],
+      ])
+      expect(r.totals.grossSales).toBeCloseTo(765, 2)
+    }
+  })
+
+  it('con el día de 0:00 a 23:59 (una pestaña de antes del día de negocio) también es una sola noche', async () => {
+    const calendario17 = { startDate: '2026-11-17T06:00:00.000Z', endDate: '2026-11-18T05:59:59.999Z', timezone: TZ }
+    const r = await getSalesByItem(venueId, { ...calendario17, startHour: '20:00', endHour: '02:00', reportType: 'days' })
+    expect(r.totals.grossSales).toBeCloseTo(1110, 2)
+    expect((r.byPeriod ?? []).map(p => p.grossSales)).toEqual([1110])
+  })
+
+  it('la noche del domingo 31-may, que termina el lunes 1-jun, es de la semana y del mes en que empieza', async () => {
+    const noche = { startDate: '2026-05-31T10:00:00.000Z', endDate: '2026-06-01T09:59:59.999Z', timezone: TZ, diaDeNegocio: true }
+    const inicio = { weeks: '2026-05-25T10:00:00.000Z', months: '2026-05-01T10:00:00.000Z' }
+    for (const reportType of ['weeks', 'months'] as const) {
+      const r = await getSalesByItem(venueId, { ...noche, startHour: '22:00', endHour: '06:00', reportType })
+      expect((r.byPeriod ?? []).map(p => [p.period, p.grossSales])).toEqual([[inicio[reportType], 8]])
+    }
+  })
+
+  it('de 03:00 a 02:59, que empieza antes del corte de las 4:00: el día empieza a las 3:00 de la fecha pedida', async () => {
+    const r = await getSalesByItem(venueId, { ...NOCHE_17, startHour: '03:00', endHour: '02:59', reportType: 'summary' })
+    expect(nombres(r)).toContain('Panadería 17 03:30')
+    expect(nombres(r)).not.toContain('Panadería 18 03:30')
+    // 200 + 30 del 17 de mañana, 1 + 1000 de la noche y 100 + 10 + 2 de su madrugada.
+    expect(r.totals.grossSales).toBeCloseTo(1343, 2)
+    const porDia = await getSalesByItem(venueId, { ...NOCHE_17, startHour: '03:00', endHour: '02:59', reportType: 'days' })
+    expect((porDia.byPeriod ?? []).map(p => [p.period, p.grossSales])).toEqual([['2026-11-17T10:00:00.000Z', 1343]])
   })
 })
