@@ -47,6 +47,7 @@ import {
   yaContestaron,
 } from './preguntaDelAnticipo'
 import { resolveServicesMany } from './reservation-services.resolver'
+import { whereCuentaNoAnuladaPorElDeshacer } from './reservationPrepaymentPredicates'
 
 const topesDelCobro = () => {
   const { min, max } = getStripeChargeBoundsCents()
@@ -246,12 +247,27 @@ async function loQueSePregunta(cita: Reservation) {
     (await prisma.classSession.count({ where: { id: classSessionId, venueId, status: 'CANCELLED' } })) > 0
   const seCobra = sinDecidir && status !== 'CANCELLED' && !sinClase && since <= ahora
   const hayQueDescontar = seCobra && !!(await totalDeLaLlegada(prisma, llave))?.gt(0)
+  const cuenta = seCobra ? await cuentaVivaDeLaLlegada(prisma, llave) : null
+  // «Todavía no le cobramos» abre su cuenta con el depósito descontado. Ya no puede si tiene otra, si se juntó con una que se canceló o,
+  // cuando ya llegó, si tuvo una y se canceló: no se reabre.
+  const seLeAbre =
+    hayQueDescontar &&
+    status !== 'COMPLETED' &&
+    !cuenta &&
+    !(await prisma.order.findFirst({
+      where: {
+        reservationId: id,
+        venueId,
+        OR: [{ mergedIntoOrderId: { not: null } }, ...(status === 'CHECKED_IN' ? [whereCuentaNoAnuladaPorElDeshacer] : [])],
+      },
+      select: { id: true },
+    }))
   // Sin su cobro no hay por dónde devolverlo.
   const devolverONo: DepositDecision['options'] = depositProcessorRef ? ['REFUND', 'KEEP'] : ['KEEP']
   const options: DepositDecision['options'] = []
   if (status === 'NO_SHOW' || status === 'CANCELLED') options.push(...devolverONo)
   if (status === 'CANCELLED' && cancelledAt && startsAt <= cancelledAt) options.push('SETTLED')
-  if (hayQueDescontar) options.push('NOT_CHARGED')
+  if (seLeAbre) options.push('NOT_CHARGED')
   if (seCobra) options.push('CHARGED_REMAINDER')
   if (seCobra && depositProcessorRef) options.push('CHARGED_ALL')
   if (seCobra && viva) options.push('NO_SHOW')
@@ -266,7 +282,6 @@ async function loQueSePregunta(cita: Reservation) {
     cancelOptions,
   }
   if (!seCobra || status === 'NO_SHOW' || !(hayQueDescontar || loPidioElPersonal(cita))) return { depositDecision, depositQuestion: null }
-  const cuenta = await cuentaVivaDeLaLlegada(prisma, llave)
   const orderWithoutDeposit = cuenta
     ? await prisma.order.findFirst({ where: { id: cuenta, venueId }, select: { id: true, orderNumber: true } })
     : null

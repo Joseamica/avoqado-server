@@ -1523,11 +1523,13 @@ export const NO_SHOW_REFUND_REASON_PREFIX = 'No-show refund'
 async function contestarNoVino(venueId: string, reservationId: string, decision?: 'REFUND' | 'KEEP') {
   return prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${reservationId} AND "venueId" = ${venueId} FOR UPDATE`
-    await revisarRespuesta(tx, { venueId, reservationId }, 'NO_SHOW')
     const cita = await tx.reservation.findFirst({ where: { id: reservationId, venueId, status: 'NO_SHOW' }, include: RESERVATION_INCLUDE })
-    if (!cita || !decision) return cita && { cita, aplicada: false }
-    const decidido = await decidirDeposito(tx, { venueId, reservationId, decision, soloSinDecidir: true })
-    return { cita: Object.assign(cita, decidido.cita), aplicada: decidido.resultado === 'APLICADA' }
+    const decidido = cita && decision && (await decidirDeposito(tx, { venueId, reservationId, decision, soloSinDecidir: true }))
+    // Decidida ahora, o la misma respuesta otra vez: no choca con nadie.
+    if (decidido && decidido.resultado !== 'NO_APLICA')
+      return { cita: Object.assign(cita, decidido.cita), aplicada: decidido.resultado === 'APLICADA' }
+    await revisarRespuesta(tx, { venueId, reservationId }, 'NO_SHOW')
+    return cita && { cita, aplicada: false }
   })
 }
 
