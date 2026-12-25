@@ -6,6 +6,7 @@ import { OPERATIONAL_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import { esPanelConSucursal } from '@/services/access/duenoDeEstaOrganizacion'
 import { rolVigente } from '@/services/access/rolVigente'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { ipDelCliente } from '@/utils/clientIp'
 import { esSucursalReal } from '@/utils/sucursalDelToken'
 import { resolveRequestVenueId } from './checkPermission.middleware'
 
@@ -37,7 +38,7 @@ export async function enLaSucursalDeLaPantalla(req: Request, _res: Response, nex
         action: 'PERMISSION_DENIED',
         entity: 'venue-access',
         data: { reason: 'no_venue_access', method: req.method, path: req.originalUrl?.split('?')[0] },
-        ipAddress: req.ip,
+        ipAddress: ipDelCliente(req),
       })
       throw new ForbiddenError('No tienes acceso a esta sucursal.', 'VENUE_ACCESS_DENIED')
     }
