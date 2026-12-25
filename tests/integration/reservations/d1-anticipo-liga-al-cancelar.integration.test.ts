@@ -375,8 +375,8 @@ describe('D1 · anticipo de clases y mesas (integration, real DB)', () => {
       const { expiresAt } = provider.createCheckoutSession.mock.calls.at(-1)![1] as { expiresAt: Date }
       expect(expiresAt.getTime() - Date.now()).toBeGreaterThan(34 * 60_000) // Stripe pide 30 como mínimo
       await prisma.reservation.update({ where: { id: r.id }, data: { createdAt: new Date(Date.now() - 2 * HORA) } })
-      provider.getPaymentStatus.mockImplementation(async (_m: unknown, id: string) =>
-        id === r.checkoutSessionId ? { status: 'PAID', paymentIntentId: `pi_d3_${RUN}` } : { status: 'PENDING' },
+      provider.getPaymentStatus.mockImplementation(async (...a: unknown[]) =>
+        a[1] === r.checkoutSessionId ? { status: 'PAID', paymentIntentId: `pi_d3_${RUN}` } : { status: 'PENDING' },
       )
 
       await reservationDepositReconciliationJob.reconcileNow()
