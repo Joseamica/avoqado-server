@@ -15,6 +15,7 @@ import {
   deriveCheckInSource,
   deshacerLlegada,
 } from '../../services/reservation/checkIn.service'
+import { leerDecision } from '../../services/reservation/decisionDelDeposito'
 import * as availabilityService from '../../services/dashboard/reservationAvailability.service'
 import { getReservationSettings, isStaffAware, updateReservationSettings } from '../../services/dashboard/reservationSettings.service'
 import * as reservationBrandingService from '../../services/dashboard/reservationBranding.service'
@@ -23,6 +24,7 @@ import * as productStaffService from '../../services/dashboard/productStaff.serv
 import { canVenueChargeOnline } from '../../services/payments/ecommerceCapability'
 import logger from '../../config/logger'
 import prisma from '../../utils/prismaClient'
+import { staffHasPermissionInVenue } from '../../middlewares/checkPermission.middleware'
 import { BadRequestError, NotFoundError } from '../../errors/AppError'
 import { fromZonedTime } from 'date-fns-tz'
 import { DEFAULT_TIMEZONE } from '../../utils/datetime'
@@ -276,7 +278,9 @@ export async function deleteReservation(req: Request, res: Response, next: NextF
     // razón demasiado larga se recorta, para que cancelar nunca falle por una nota.
     const razon = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 1000) : ''
 
-    const reservation = await reservationService.cancelReservation(venueId, id, userId, razon || 'Cancelada por staff')
+    const reservation = await reservationService.cancelReservation(venueId, id, userId, razon || 'Cancelada por staff', {
+      deposit: leerDecision(req.body?.deposit),
+    })
     res.json(reservation)
   } catch (error) {
     next(error)
@@ -482,7 +486,17 @@ export async function markNoShow(req: Request, res: Response, next: NextFunction
     const { userId } = (req as any).authContext
     const { id } = req.params
 
-    const reservation = await reservationService.markNoShow(venueId, id, userId, { answersDepositQuestion: contestaLaPregunta(req) })
+    // hz:0e9fdf20:D4: decidir sobre su dinero pide el permiso de cancelar citas. Quien no lo tiene la marca, y queda sin decidir.
+    const dicho = leerDecision(req.body?.deposit)
+    const deposit =
+      dicho && dicho !== 'SETTLED' && (await staffHasPermissionInVenue({ staffId: userId, venueId, permission: 'reservations:cancel' }))
+        ? dicho
+        : undefined
+
+    const reservation = await reservationService.markNoShow(venueId, id, userId, {
+      answersDepositQuestion: contestaLaPregunta(req),
+      deposit,
+    })
     res.json(reservation)
   } catch (error) {
     next(error)

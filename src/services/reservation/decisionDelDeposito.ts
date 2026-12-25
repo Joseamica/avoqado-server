@@ -22,6 +22,39 @@ export type DecisionDelDeposito = keyof typeof ACCION
 export const leerDecision = (valor: unknown): DecisionDelDeposito | undefined =>
   valor === 'REFUND' || valor === 'KEEP' || valor === 'SETTLED' ? valor : undefined
 
+type PoliticaDelDeposito = { forfeitDeposit: boolean; minHoursBeforeStart: number | null }
+
+/**
+ * Qué se le pregunta a una persona al cancelar una cita con depósito pagado; vacío, se devuelve sin preguntar. Se pregunta si ya empezó, o
+ * si es tarde y el negocio prendió «Perder depósito al cancelar». Sin su cobro (`depositProcessorRef`) no hay por dónde devolverlo.
+ */
+export function opcionesAlCancelar(
+  cita: Pick<Reservation, 'startsAt' | 'depositProcessorRef'>,
+  cancelacion: PoliticaDelDeposito,
+  ahora: Date,
+): DecisionDelDeposito[] {
+  const devolverONo: DecisionDelDeposito[] = cita.depositProcessorRef ? ['REFUND', 'KEEP'] : ['KEEP']
+  if (cita.startsAt <= ahora) return [...devolverONo, 'SETTLED']
+  const horasQueFaltan = (cita.startsAt.getTime() - ahora.getTime()) / 3_600_000
+  const tarde = cancelacion.forfeitDeposit && horasQueFaltan < (cancelacion.minHoursBeforeStart ?? 0)
+  return tarde || !cita.depositProcessorRef ? devolverONo : []
+}
+
+/**
+ * Lo que se decide al cancelar; `null`, queda sin decidir. Lo que contestó una ventana vieja y ya no aplica no decide nada: tampoco
+ * devolver, que nadie lo dijo.
+ */
+export function decisionAlCancelar(
+  cita: Pick<Reservation, 'startsAt' | 'depositProcessorRef'>,
+  cancelacion: PoliticaDelDeposito,
+  ahora: Date,
+  dicha?: DecisionDelDeposito,
+): DecisionDelDeposito | null {
+  const opciones = opcionesAlCancelar(cita, cancelacion, ahora)
+  if (!dicha) return opciones.length ? null : 'REFUND'
+  return dicha === 'REFUND' || opciones.includes(dicha) ? dicha : null
+}
+
 /**
  * `REPETIDA`: ya estaba decidido eso mismo. `NO_APLICA`: con la cita como está, no se puede. Ninguna de las dos escribe.
  * `soloSinDecidir`: tampoco si ya se decidió otra cosa; así una ventana vieja no perdona lo que otra persona acaba de retener.

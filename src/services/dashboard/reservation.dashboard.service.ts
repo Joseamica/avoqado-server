@@ -12,6 +12,7 @@ import {
   revisarRespuesta,
   textoPrimeroDi,
 } from '@/services/reservation/preguntaDelAnticipo'
+import { decidirDeposito, decisionAlCancelar, trasDecidir, type DecisionDelDeposito } from '@/services/reservation/decisionDelDeposito'
 import { totalDeLaLlegada } from '@/services/reservation/cuentaDeLaLlegada'
 import { buscarCitaIgual, MENSAJE_CITA_DUPLICADA, POSSIBLE_DUPLICATE_RESERVATION } from '@/services/reservation/citaIgual'
 import { laCitaEsta } from '@/services/reservation/estadoDeCita'
@@ -33,7 +34,7 @@ import { getReservationSettings, isStaffAware, type ReservationConfig } from './
 import { countAppointmentOccupancy, effectiveAppointmentPacing } from './reservationAvailability.service'
 import { sendReservationRescheduleWhatsApp } from '../whatsapp.service'
 import emailService from '../email.service'
-import { devolucionPedida, devolverDepositoPedido } from '../payments/devolucionDelDeposito'
+import { devolverDepositoPedido } from '../payments/devolucionDelDeposito'
 import { checkExternalBusyBlock } from '../reservation/external-busy-block.service'
 import { resolveModifierSelections, type ResolvedModifierRow } from '@/services/reservation/resolveModifierSelections'
 import { politicaDeCancelacionDeLaReserva } from '@/services/reservation/politicaTrasCambioDelEstudio'
@@ -1516,24 +1517,44 @@ export async function completeReservation(venueId: string, reservationId: string
 export const NO_SHOW_REFUND_REASON_PREFIX = 'No-show refund'
 
 /**
- * «No vino» sobre una que ya está en «No asistió» (hz:0e9fdf20:D1): la contesta tal cual, sin mover su hora ni decidir sobre su dinero
- * (hz:0e9fdf20:D4). `null`: no está en «No asistió»; 409 si ya contestaron otra cosa.
+ * «No vino» sobre una que ya está en «No asistió» (hz:0e9fdf20:D1): la contesta tal cual, sin mover su hora. Sobre su dinero sólo decide
+ * si viene dicho y nadie había decidido (hz:0e9fdf20:D4). `null`: no está en «No asistió»; 409 si ya contestaron otra cosa.
  */
-async function contestarNoVino(venueId: string, reservationId: string) {
+async function contestarNoVino(venueId: string, reservationId: string, decision?: 'REFUND' | 'KEEP') {
   return prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${reservationId} AND "venueId" = ${venueId} FOR UPDATE`
     await revisarRespuesta(tx, { venueId, reservationId }, 'NO_SHOW')
-    return tx.reservation.findFirst({ where: { id: reservationId, venueId, status: 'NO_SHOW' }, include: RESERVATION_INCLUDE })
+    const cita = await tx.reservation.findFirst({ where: { id: reservationId, venueId, status: 'NO_SHOW' }, include: RESERVATION_INCLUDE })
+    if (!cita || !decision) return cita && { cita, aplicada: false }
+    const decidido = await decidirDeposito(tx, { venueId, reservationId, decision, soloSinDecidir: true })
+    return { cita: Object.assign(cita, decidido.cita), aplicada: decidido.resultado === 'APLICADA' }
   })
+}
+
+/** Lo que una persona decidió ya quedó guardado: se hace, y la respuesta dice cómo quedó. */
+async function hacerLoDecidido<T extends Reservation>(cita: T, decision: DecisionDelDeposito, staffId: string): Promise<T> {
+  await trasDecidir({ cita, decision, staffId })
+  // Si no se puede releer, la copia ya trae lo decidido.
+  const deposito = await prisma.reservation
+    .findFirst({ where: { id: cita.id, venueId: cita.venueId }, select: LECTURA_DEL_DEPOSITO })
+    .catch(() => null)
+  return Object.assign(cita, deposito)
 }
 
 export async function markNoShow(
   venueId: string,
   reservationId: string,
   markedBy: string,
-  opts: { startsAtVisto?: Date; answersDepositQuestion?: boolean } = {},
+  opts: {
+    startsAtVisto?: Date
+    answersDepositQuestion?: boolean
+    /** Qué se hace con lo que ya pagó. Sin decirlo, queda sin decidir (hz:0e9fdf20:D4). */
+    deposit?: 'REFUND' | 'KEEP'
+  } = {},
 ) {
+  const { deposit } = opts
   let updated: Awaited<ReturnType<typeof transitionReservation>>
+  let aplicada = false
   try {
     updated = await transitionReservation(
       venueId,
@@ -1542,21 +1563,27 @@ export async function markNoShow(
       markedBy,
       undefined,
       undefined,
-      undefined,
+      // Junto con el estado: si decidir falla, la cita sigue como estaba y se repite.
+      deposit &&
+        (async (tx, marcada) => {
+          const decidido = await decidirDeposito(tx, { venueId, reservationId, decision: deposit })
+          Object.assign(marcada, decidido.cita)
+          aplicada = decidido.resultado === 'APLICADA'
+        }),
       opts.startsAtVisto,
       opts.answersDepositQuestion ? tx => revisarRespuesta(tx, { venueId, reservationId }, 'NO_SHOW') : undefined,
     )
   } catch (error) {
     // Ya estaba en «No asistió», o contestaron otra cosa antes (409).
-    const yaEstaba = opts.answersDepositQuestion && (await contestarNoVino(venueId, reservationId))
-    if (yaEstaba) return yaEstaba
-    throw error
+    const yaEstaba = (opts.answersDepositQuestion || deposit) && (await contestarNoVino(venueId, reservationId, deposit))
+    if (!yaEstaba) throw error
+    return deposit && yaEstaba.aplicada ? hacerLoDecidido(yaEstaba.cita, deposit, markedBy) : yaEstaba.cita
   }
 
   // hz:0e9fdf20:D1: la liga que pidió el personal ya no se paga. El depósito en línea sigue como estaba.
   if (updated.depositRequestedAt) vencerLigasAlCancelar([updated])
 
-  // hz:0e9fdf20:D4: lo que ya pagó no se retiene solo, ni con «Perder depósito al cancelar» prendido: lo decide una persona.
+  // hz:0e9fdf20:D4: lo que ya pagó no se retiene solo, ni con «Perder depósito al cancelar» prendido: lo decide una persona (`deposit`).
 
   // Optional: refund credits on no-show if the venue policy says so.
   try {
@@ -1578,7 +1605,7 @@ export async function markNoShow(
     logger.error(`❌ [CREDIT REFUND] No-show refund failed for ${updated.confirmationCode}`, err)
   }
 
-  return updated
+  return deposit && aplicada ? hacerLoDecidido(updated, deposit, markedBy) : updated
 }
 
 export async function cancelReservation(
@@ -1588,7 +1615,8 @@ export async function cancelReservation(
   reason?: string,
   // hz:6ecaa6e1:D2 (Codex r2 #1): el momento en que se admitió la cancelación (la liga lo manda); con él se decide si la clase movida
   // por el estudio todavía no empezaba. Así una cancelación aceptada antes del inicio no pierde lo prometido si se escribe después.
-  opciones: { decididaEn?: Date } = {},
+  // `deposit` (hz:0e9fdf20:D4): lo que contestó quien canceló sobre el dinero que el CLIENTE ya pagó.
+  opciones: { decididaEn?: Date; deposit?: DecisionDelDeposito } = {},
 ) {
   const decididaEn = opciones.decididaEn ?? new Date()
   // La clase del paquete se devuelve en la MISMA transacción que la cancelación (D13, 2-nov-2026): si falla, la reserva sigue
@@ -1599,6 +1627,8 @@ export async function cancelReservation(
   }
   const creditPackService = await import('./creditPack.public.service')
   let updated: Awaited<ReturnType<typeof transitionReservation>>
+  /** Lo que decidió una persona y quedó escrito. */
+  let decidida: DecisionDelDeposito | undefined
   try {
     updated = await transitionReservation(
       venueId,
@@ -1631,15 +1661,18 @@ export async function cancelReservation(
           },
           tx,
         )
-        // hz:ea4f509b:D2 (dirección A, 7-dic): lo del depósito ya pagado se decide AQUÍ, con la cancelación: se retiene o queda la
-        // devolución pedida. La hace un solo dueño (`devolucionDelDeposito.ts`): el intento de abajo y, si no llega, el reintento.
-        if (cancelada.depositStatus === 'PAID' && cancelada.depositProcessorRef && cancelada.refundStatus == null) {
-          const deposito = retieneElDeposito(politica, cancelada.startsAt, decididaEn)
-            ? { depositStatus: 'FORFEITED' as const }
-            : devolucionPedida()
-          await tx.reservation.update({ where: { id: cancelada.id }, data: deposito })
+        // hz:ea4f509b:D2 (dirección A, 7-dic): lo del depósito ya pagado se decide AQUÍ, con la cancelación. Si se devuelve, la
+        // devolución la hace un solo dueño (`devolucionDelDeposito.ts`): el intento de abajo y, si no llega, el reintento.
+        // hz:0e9fdf20:D4: si hay algo que preguntar y nadie lo contestó, se cancela igual y su dinero queda sin decidir.
+        const decision =
+          cancelada.depositStatus === 'PAID' && !cancelada.refundStatus
+            ? decisionAlCancelar(cancelada, politica, decididaEn, opciones.deposit)
+            : null
+        if (decision) {
+          const { cita, resultado } = await decidirDeposito(tx, { venueId, reservationId: cancelada.id, decision })
           // La respuesta sale de esta copia: si la lectura final falla, ya dice lo decidido y no «Pago recibido» (Codex r8 A#7).
-          Object.assign(cancelada, deposito)
+          Object.assign(cancelada, cita)
+          if (opciones.deposit && resultado === 'APLICADA') decidida = decision
         }
         // hz:0e9fdf20:D1: el anticipo que pidió el personal y nadie abrió a pagar no tiene liga que venza: se cierra aquí.
         if (cancelada.depositStatus === 'PENDING' && cancelada.depositRequestedAt && !cancelada.checkoutSessionId) {
@@ -1658,7 +1691,7 @@ export async function cancelReservation(
             throw new ConflictError(CITA_EMPEZADA_CON_ANTICIPO, DEPOSIT_NEEDS_ANSWER)
           return
         }
-        if (cita.startsAt > decididaEn || !(await depositoSinDecidir(tx, llave))) return
+        if (opciones.deposit || cita.startsAt > decididaEn || !(await depositoSinDecidir(tx, llave))) return
         const suya = await tx.reservation.findFirstOrThrow({
           where: { id: reservationId, venueId },
           select: { guestName: true, customer: { select: { firstName: true } }, depositAmount: true, depositRequestedAt: true },
@@ -1677,7 +1710,16 @@ export async function cancelReservation(
       .catch(() => null)
     if (ahora?.changedToReservationId) throw await reservaCambiada(venueId, reservationId)
     if (ahora?.status === 'CANCELLED') {
-      // Dirección A: repetir «Cancelar» no llama a Stripe; contesta lo que hay. La devolución pedida la termina su dueño (el reintento).
+      const { deposit } = opciones
+      if (deposit) {
+        // hz:0e9fdf20:D4: lo que contestó vale si nadie había decidido; de dos ventanas gana la primera.
+        const { cita, resultado } = await prisma.$transaction(tx =>
+          decidirDeposito(tx, { venueId, reservationId, decision: deposit, soloSinDecidir: true }),
+        )
+        Object.assign(ahora, cita)
+        if (resultado === 'APLICADA') await hacerLoDecidido(ahora, deposit, cancelledBy)
+      }
+      // Dirección A: repetir «Cancelar» a secas no llama a Stripe; contesta lo que hay. La devolución pedida la termina su dueño.
       return Object.assign(ahora, { creditsRefunded: 0, policyApplied: 'already-cancelled', yaEstabaCancelada: true as const })
     }
     throw err
@@ -1685,7 +1727,8 @@ export async function cancelReservation(
 
   // El depósito pasa por Stripe y no cabe en la transacción: la reserva YA se canceló, un fallo aquí no puede contestar que no. Se
   // intenta una vez (si no llega, lo termina el reintento) y la respuesta dice lo que quedó, leído al final.
-  if (updated.depositStatus === 'PAID') {
+  if (decidida) await hacerLoDecidido(updated, decidida, cancelledBy)
+  else if (updated.depositStatus === 'PAID') {
     try {
       // hz:0e9fdf20:D1: si Stripe no contesta en 10 s, la reserva dice «en proceso» y el intento sigue solo.
       await conPlazo(devolverDepositoPedido(updated.id, venueId), 10_000).catch(err =>
@@ -1730,16 +1773,6 @@ const LECTURA_DEL_DEPOSITO = {
   refundFailedReason: true,
   refundProcessorRef: true,
 } as const
-
-/** Cancelar tarde con «retener el depósito» prendido: el negocio se queda con él (una clase entera cancelada nunca pasa por aquí). */
-function retieneElDeposito(
-  cancelacion: { forfeitDeposit: boolean; minHoursBeforeStart: number | null },
-  startsAt: Date,
-  decididaEn: Date,
-): boolean {
-  const horasQueFaltan = (startsAt.getTime() - decididaEn.getTime()) / 3_600_000
-  return cancelacion.forfeitDeposit && horasQueFaltan < (cancelacion.minHoursBeforeStart ?? 0)
-}
 
 // ---- Update ----
 

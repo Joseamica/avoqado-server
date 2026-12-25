@@ -280,7 +280,8 @@ describe('D10, D13 y D14 · lo que regresa al cancelar un lugar en una clase (in
     expect(await devoluciones(reservationId)).toBe(1)
   })
 
-  it('🔴 el depósito sigue la misma política: ya muy tarde, se retiene', async () => {
+  // hz:0e9fdf20:D4: antes se retenía solo.
+  it('🔴 el depósito, ya muy tarde y sin que nadie conteste: queda sin decidir', async () => {
     const { sessionId, reservationId } = await inscrita(1, {
       depositAmount: new Prisma.Decimal(100),
       depositStatus: 'PAID',
@@ -289,7 +290,7 @@ describe('D10, D13 y D14 · lo que regresa al cancelar un lugar en una clase (in
 
     await removeAttendee(venueId!, sessionId, reservationId, staffId!)
 
-    expect(await reserva(reservationId)).toMatchObject({ status: 'CANCELLED', depositStatus: 'FORFEITED' })
+    expect(await reserva(reservationId)).toMatchObject({ status: 'CANCELLED', depositStatus: 'PAID', refundStatus: null })
   })
 
   it('quien ya llegó no se quita: su reserva y su saldo quedan igual', async () => {

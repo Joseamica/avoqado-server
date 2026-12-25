@@ -30,7 +30,7 @@ it('removeAttendee pasa el userId del token al service y sigue contestando 204',
   await removeAttendee(req, res, next)
 
   expect(next).not.toHaveBeenCalled()
-  expect(removeMock).toHaveBeenCalledWith('venue-1', 'sess-1', 'res-1', 'staff-1')
+  expect(removeMock).toHaveBeenCalledWith('venue-1', 'sess-1', 'res-1', 'staff-1', undefined)
   expect(res.status).toHaveBeenCalledWith(204)
   expect(res.send).toHaveBeenCalledWith()
 })

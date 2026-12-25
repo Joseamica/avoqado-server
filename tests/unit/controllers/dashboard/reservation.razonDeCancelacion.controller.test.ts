@@ -13,7 +13,7 @@ async function razonGuardada(body: unknown) {
   const next = jest.fn()
   await deleteReservation(req, { json: jest.fn() } as any, next)
   expect(next).not.toHaveBeenCalled()
-  expect(cancel).toHaveBeenCalledWith('venue-1', 'res-1', 'staff-1', expect.any(String))
+  expect(cancel).toHaveBeenCalledWith('venue-1', 'res-1', 'staff-1', expect.any(String), { deposit: undefined })
   return cancel.mock.calls[0][3]
 }
 

@@ -1858,7 +1858,7 @@ describe('ClassSession Dashboard Service', () => {
           }),
         )
         expect(cancelReservationMock).toHaveBeenCalledTimes(1)
-        expect(cancelReservationMock).toHaveBeenCalledWith(VENUE_ID, RESERVATION_ID, STAFF_ID, 'Quitado de la clase por el negocio')
+        expect(cancelReservationMock).toHaveBeenCalledWith(VENUE_ID, RESERVATION_ID, STAFF_ID, 'Quitado de la clase por el negocio', {})
         expect(prismaMock.reservation.update).not.toHaveBeenCalled()
         expect(result).toBe(cancelada)
       },
@@ -1881,7 +1881,7 @@ describe('ClassSession Dashboard Service', () => {
 
       const result = await removeAttendee(VENUE_ID, SESSION_ID, RESERVATION_ID, STAFF_ID)
 
-      expect(cancelReservationMock).toHaveBeenCalledWith(VENUE_ID, RESERVATION_ID, STAFF_ID, 'Quitado de la clase por el negocio')
+      expect(cancelReservationMock).toHaveBeenCalledWith(VENUE_ID, RESERVATION_ID, STAFF_ID, 'Quitado de la clase por el negocio', {})
       expect(result).toMatchObject({ status: 'CANCELLED', yaEstabaCancelada: true })
     })
 

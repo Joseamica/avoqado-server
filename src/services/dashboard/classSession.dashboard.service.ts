@@ -38,6 +38,7 @@ import { recalcularVigenciaDeReservas } from '@/services/credits/vigenciaDesdePr
 import { cancelReservation } from './reservation.dashboard.service'
 import { devolucionPedida, devolverDepositoPedido } from '@/services/payments/devolucionDelDeposito'
 import { PROVIDER_LABEL, type Provider } from '@/services/aggregators/core/types'
+import type { DecisionDelDeposito } from '@/services/reservation/decisionDelDeposito'
 import { conQueEntraron, horaDeLlegada, PARA_SABER_CON_QUE_ENTRO } from '@/services/reservation/conQueEntro'
 
 // ==========================================
@@ -1127,7 +1128,13 @@ export async function addAttendee(venueId: string, sessionId: string, pedido: Ad
  * negocio, dos peticiones a la vez no devuelven dos veces y queda a nombre de quien lo quitó (D10, 2-nov-2026). Antes escribía
  * CANCELLED por su cuenta y nada regresaba.
  */
-export async function removeAttendee(venueId: string, sessionId: string, reservationId: string, staffId: string) {
+export async function removeAttendee(
+  venueId: string,
+  sessionId: string,
+  reservationId: string,
+  staffId: string,
+  deposit?: DecisionDelDeposito,
+) {
   const reservation = await prisma.reservation.findFirst({
     where: { id: reservationId, venueId, classSessionId: sessionId },
   })
@@ -1139,5 +1146,5 @@ export async function removeAttendee(venueId: string, sessionId: string, reserva
   }
   if (reservation.status === 'CHECKED_IN') throw new BadRequestError('Ya llegó a la clase: no se puede quitar.')
 
-  return cancelReservation(venueId, reservationId, staffId, 'Quitado de la clase por el negocio')
+  return cancelReservation(venueId, reservationId, staffId, 'Quitado de la clase por el negocio', { deposit })
 }
