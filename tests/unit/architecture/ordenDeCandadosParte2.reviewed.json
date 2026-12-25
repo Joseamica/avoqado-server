@@ -1293,6 +1293,11 @@
       "etiqueta": "revertQualifiedReferral",
       "cantidad": 1
     },
+    "src/services/payments/reclamoDeVenta.ts#aplicar": {
+      "etiqueta": "aplicarReclamoDeVenta",
+      "cantidad": 1,
+      "nota": "hz:0e9fdf20:D7: toma la fila del caso (MoneyAnomaly FOR UPDATE), inserta los avisos y actualiza el caso. No toca tablas protegidas; el aviso en vivo sale después de guardar."
+    },
     "src/services/referrals/referralRefund.service.ts#revokeTierReward": {
       "etiqueta": "revokeTierReward",
       "cantidad": 1
