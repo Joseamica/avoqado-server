@@ -25,9 +25,11 @@ jest.mock('@/utils/prismaClient', () => {
     default: {
       terminal: {
         findUnique: jest.fn(),
+        findFirst: jest.fn(),
         update: jest.fn(),
         delete: jest.fn(),
       },
+      staffVenue: { findFirst: jest.fn() },
       merchantAccount: {
         findMany: jest.fn(),
       },
@@ -54,7 +56,8 @@ jest.mock('@/services/dashboard/terminal-activation.service', () => {
 })
 
 const mockedPrisma = prisma as unknown as {
-  terminal: { findUnique: jest.Mock; update: jest.Mock; delete: jest.Mock }
+  terminal: { findUnique: jest.Mock; findFirst: jest.Mock; update: jest.Mock; delete: jest.Mock }
+  staffVenue: { findFirst: jest.Mock }
   merchantAccount: { findMany: jest.Mock }
   $transaction: jest.Mock
   __tx: { terminal: { update: jest.Mock } }
@@ -125,6 +128,47 @@ describe('updateTerminal con el ámbito de la organización', () => {
     await updateTerminal('term-1', { name: 'Caja 2' })
 
     expect(mockedPrisma.terminal.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'term-1' } }))
+  })
+})
+
+// hz:7d798c6d:D3 — la marca de robo va en el WHERE de la escritura. Contra Postgres, con la carrera: tests/integration/dashboard/estadoDeTerminal.
+describe('updateTerminal: quién saca de RETIRED y quién activa sin código', () => {
+  const gerente = { staffId: 'staff-1', role: 'MANAGER' }
+  const noRetirada = { ...orgWhere, status: { not: 'RETIRED' } }
+
+  it('🔴 por la organización, un gerente que pone ACTIVE escribe sólo si no está retirada, y no la activa', async () => {
+    await updateTerminal('term-1', { status: 'ACTIVE' }, gerente, orgScope)
+
+    const { where, data } = mockedPrisma.terminal.update.mock.calls[0][0]
+    expect(where).toEqual(noRetirada)
+    expect(data).toEqual({ status: 'ACTIVE' })
+    expect((logAction as jest.Mock).mock.calls[0][0].data.updatedFields).toEqual(['status'])
+  })
+
+  it('🔴 el cambio de marca con depuración de comercios, que también escribe el estado, lleva la misma condición', async () => {
+    mockedPrisma.terminal.findUnique.mockResolvedValue({ ...terminalRow, assignedMerchantIds: ['ma-angelpay-1'] })
+    mockedPrisma.merchantAccount.findMany.mockResolvedValue([
+      { id: 'ma-angelpay-1', displayName: 'AngelPay 1', externalMerchantId: 'ext-1', provider: { code: 'ANGELPAY' } },
+    ])
+    mockedPrisma.__tx.terminal.update.mockRejectedValue(p2025())
+    mockedPrisma.terminal.findFirst.mockResolvedValue({ id: 'term-1' })
+
+    await expect(
+      updateTerminal('term-1', { brand: 'PAX', forceUnassign: true, status: 'ACTIVE' }, gerente, orgScope),
+    ).rejects.toMatchObject({
+      statusCode: 400,
+      message: expect.stringContaining('está retirada'),
+    })
+    expect(mockedPrisma.__tx.terminal.update).toHaveBeenCalledWith(expect.objectContaining({ where: noRetirada }))
+  })
+
+  it('por la organización, un superadmin comprobado en la base escribe sin esa condición y la activa', async () => {
+    mockedPrisma.staffVenue.findFirst.mockResolvedValue({ id: 'sv-super' })
+    await updateTerminal('term-1', { status: 'ACTIVE' }, { staffId: 'sa-1', role: 'SUPERADMIN' }, orgScope)
+
+    const { where, data } = mockedPrisma.terminal.update.mock.calls[0][0]
+    expect(where).toEqual(orgWhere)
+    expect(data).toEqual({ status: 'ACTIVE', activatedAt: expect.any(Date), activatedBy: 'sa-1' })
   })
 })
 

@@ -1,6 +1,7 @@
-import { Prisma } from '@prisma/client'
+import { Prisma, TerminalStatus } from '@prisma/client'
 
-import { NotFoundError } from '../../errors/AppError'
+import { BadRequestError, NotFoundError } from '../../errors/AppError'
+import prisma from '../../utils/prismaClient'
 
 /**
  * A qué negocio pertenece la terminal que se va a escribir.
@@ -57,6 +58,38 @@ export async function writeScopedTerminal<T>(write: () => Promise<T>, notFoundMe
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
       throw new NotFoundError(notFoundMessage)
+    }
+    throw error
+  }
+}
+
+/** Lo lee el dueño tal cual: al pedir el código, al activar a distancia y al cambiarle el estado. */
+export const TERMINAL_RETIRADA = 'Esta terminal está retirada y ya no se puede activar. Si la vas a volver a usar, escríbenos a soporte.'
+
+/**
+ * 🔴 RETIRED es la marca de robo: sólo la quita un superadmin de Avoqado (hz:7d798c6d:D3). Quien escriba otro `status` lleva esta
+ * condición en el WHERE de la escritura, no en un `if` previo: así tampoco la quita quien leyó la terminal antes de que la retiraran.
+ */
+export const SI_NO_ESTA_RETIRADA = { status: { not: TerminalStatus.RETIRED } }
+
+/**
+ * `writeScopedTerminal` para una edición que puede traer `status`: si no la pide un superadmin comprobado, no saca de RETIRED y contesta
+ * que está retirada. Sin `status`, o reenviando RETIRED, escribe como siempre.
+ */
+export async function writeTerminalStatus<T>(
+  donde: ScopedTerminalWhere,
+  status: string | undefined,
+  esSuperadmin: boolean,
+  write: (where: Prisma.TerminalWhereUniqueInput) => Promise<T>,
+  notFoundMessage: string,
+): Promise<T> {
+  const conGuarda = !!status && status !== TerminalStatus.RETIRED && !esSuperadmin
+  try {
+    return await writeScopedTerminal(() => write(conGuarda ? { ...donde, ...SI_NO_ESTA_RETIRADA } : donde), notFoundMessage)
+  } catch (error) {
+    if (conGuarda && error instanceof NotFoundError) {
+      const retirada = await prisma.terminal.findFirst({ where: { ...donde, status: TerminalStatus.RETIRED }, select: { id: true } })
+      if (retirada) throw new BadRequestError(TERMINAL_RETIRADA)
     }
     throw error
   }
