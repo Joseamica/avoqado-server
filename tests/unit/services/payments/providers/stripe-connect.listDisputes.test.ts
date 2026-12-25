@@ -2,6 +2,7 @@
  * hz:0e9fdf20:D7 (también lo usa hz:0e9fdf20:D5, el de las citas): los reclamos al banco de una cuenta conectada, con el SDK de Stripe de verdad y un
  * transporte de prueba (nada sale a la red).
  */
+import type { IEcommerceProvider } from '@/services/payments/providers/provider.interface'
 import Stripe from 'stripe'
 import { StripeConnectProvider } from '@/services/payments/providers/stripe-connect.provider'
 import { BlumonProvider } from '@/services/payments/providers/blumon.provider'
@@ -105,8 +106,8 @@ describe('listDisputes: los reclamos de una cuenta de Stripe', () => {
   })
 
   it.each([
-    ['Blumon', () => new BlumonProvider()],
-    ['Mercado Pago', () => new MercadoPagoProvider()],
+    ['Blumon', (): IEcommerceProvider => new BlumonProvider()],
+    ['Mercado Pago', (): IEcommerceProvider => new MercadoPagoProvider()],
   ])('%s no los da', async (_, crear) => {
     await expect(crear().listDisputes(merchant, DESDE, LIMITES)).rejects.toBeInstanceOf(ProviderCapabilityError)
   })
