@@ -688,6 +688,7 @@ export class StripeConnectProvider implements IEcommerceProvider {
         status: d.status,
         reason: d.reason,
         amountCents: d.amount,
+        currency: d.currency.toUpperCase(),
         chargeAmountCents: cargo?.amount ?? d.amount,
         amountRefundedCents: cargo?.amount_refunded ?? 0,
         dueBy: d.evidence_details?.due_by ? new Date(d.evidence_details.due_by * 1000) : null,

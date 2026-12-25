@@ -1,0 +1,298 @@
+import { NotificationPriority, NotificationType, Prisma } from '@prisma/client'
+import logger from '@/config/logger'
+import { palabrasDelPaquete, tiposDe } from '@/services/credits/palabrasDelPaquete'
+import { abrirCasos } from '@/services/moneyCases/abrirCasos'
+import { avisoDelReclamoDeVenta, etapaDelReclamo, type DatosDelAviso, type Etapa } from '@/services/payments/avisoDelReclamoDeVenta'
+import type { DisputeState } from '@/services/payments/providers/provider.interface'
+import { nombreDeLaClienta } from '@/utils/nombreDeLaClienta'
+import prisma from '@/utils/prismaClient'
+import { withDeadlockRetry } from '@/utils/serializableRetry'
+
+/**
+ * hz:0e9fdf20:D7: un cliente le reclama a su banco un paquete, una liga de pago o un pedido en línea. El negocio se entera por Avoqado en
+ * cada etapa. Avoqado no mueve dinero, no quita clases y no cambia la venta. En qué va cada reclamo vive en su caso de dinero, que está
+ * cerrado mientras no haya nada que hacer: «abierto» quiere decir que se perdió (o que Stripe dijo algo que no conocemos).
+ */
+export const CATEGORIA_RECLAMO_DE_VENTA = 'ONLINE_SALE_DISPUTED'
+export const llaveDelReclamo = (disputeId: string) => `reclamo-venta:${disputeId}`
+
+const PLAZO_MS = 3 * 24 * 60 * 60 * 1000
+const SIN_NADA_QUE_HACER: Partial<Record<Etapa, string>> = {
+  CONSULTA: 'El banco lo está decidiendo: Avoqado lo revisa cada hora',
+  RETIRADO: 'El banco lo está decidiendo: Avoqado lo revisa cada hora',
+  GANADO: 'El banco le dio la razón al negocio',
+  CONSULTA_CERRADA: 'El banco cerró la consulta sin quitar el dinero',
+}
+/** Terminó sin que el negocio perdiera nada: sólo se avisa si antes se avisó del reclamo. */
+const terminoBien = (etapa: Etapa) => etapa === 'GANADO' || etapa === 'CONSULTA_CERRADA'
+
+type Visto = { estado: string | null; etapa: Etapa | null; avisada: Etapa | null }
+type Venta = Pick<DatosDelAviso, 'quien' | 'venta' | 'saldo'> & {
+  entityType: string
+  entityId: string
+  actionUrl: string
+  actionLabel: string
+}
+
+const faltaAvisar = (etapa: Etapa, avisada: Etapa | null) =>
+  etapa !== 'REVISAR' && etapa !== avisada && (avisada !== null || !terminoBien(etapa))
+const alDia = (r: DisputeState, visto: Visto | undefined) => {
+  const etapa = etapaDelReclamo(r.status)
+  return visto ? visto.estado === r.status && !faltaAvisar(etapa, visto.avisada) : terminoBien(etapa)
+}
+
+/**
+ * Los reclamos de UNA cuenta. Lo que no es una venta nuestra (un cobro propio del negocio en su Stripe) se salta y se vuelve a buscar a la
+ * hora: la venta pudo registrarse tarde. Uno que truena no frena a los demás, pero al final lanza: la cuenta queda como «sin revisar».
+ */
+export async function aplicarReclamosDeVentas(
+  cuenta: { id: string; venueId: string },
+  reclamos: DisputeState[],
+  ahora: Date,
+): Promise<void> {
+  if (reclamos.length === 0) return
+  const casos = await prisma.moneyAnomaly.findMany({
+    where: { category: CATEGORIA_RECLAMO_DE_VENTA, stripeEventId: { in: reclamos.map(r => llaveDelReclamo(r.id)) } },
+    select: { stripeEventId: true, observedState: true },
+    take: reclamos.length,
+  })
+  const vistos = new Map(casos.map(c => [c.stripeEventId, c.observedState as unknown as Visto]))
+  const porVer = reclamos.filter(r => !alDia(r, vistos.get(llaveDelReclamo(r.id))))
+  const ventas = await ventasDe(
+    cuenta,
+    porVer.flatMap(r => r.paymentIntentId ?? []),
+    ahora,
+  )
+  if (ventas.size === 0) return
+
+  // Import tardío, como en `devolucionDelDeposito.ts`: ese módulo arrastra los sockets y la reconciliación de la terminal.
+  const { duenosYGerentes } = await import('@/services/tpv/avisoDeCobroTardio')
+  const destinatarios = (await duenosYGerentes(cuenta.venueId)).map(d => d.staffId)
+  const { timezone } = await prisma.venue.findUniqueOrThrow({ where: { id: cuenta.venueId }, select: { timezone: true } })
+  const fallas: unknown[] = []
+  for (const reclamo of porVer) {
+    const venta = reclamo.paymentIntentId ? ventas.get(reclamo.paymentIntentId) : undefined
+    if (!venta) continue
+    try {
+      await aplicar({ cuenta, reclamo, venta, destinatarios, zona: timezone, ahora })
+    } catch (error) {
+      logger.error('❌ [RECLAMOS] No se pudo aplicar un reclamo', { disputeId: reclamo.id, venueId: cuenta.venueId, error })
+      fallas.push(error)
+    }
+  }
+  if (fallas.length > 0) throw fallas[0]
+}
+
+/** De qué venta es cada pago, por el PaymentIntent y nunca por la metadata: el paquete no la trae en el pago y el negocio la puede editar. */
+async function ventasDe(cuenta: { id: string; venueId: string }, pagos: string[], ahora: Date): Promise<Map<string, Venta>> {
+  const ventas = new Map<string, Venta>()
+  if (pagos.length === 0) return ventas
+  const cliente = { select: { firstName: true, lastName: true, phone: true, email: true } }
+
+  const cobros = await prisma.payment.findMany({
+    where: {
+      venueId: cuenta.venueId,
+      ecommerceMerchantId: cuenta.id,
+      processor: 'stripe',
+      processorId: { in: pagos },
+      OR: [{ type: null }, { type: { not: 'REFUND' } }],
+    },
+    distinct: ['processorId'],
+    take: pagos.length,
+    select: {
+      processorId: true,
+      checkoutSessions: { select: { description: true }, take: 1 },
+      order: {
+        select: {
+          id: true,
+          orderNumber: true,
+          customerName: true,
+          customerPhone: true,
+          customerEmail: true,
+          customer: cliente,
+          onlineOrder: { select: { id: true } },
+        },
+      },
+    },
+  })
+  for (const { processorId, order, checkoutSessions } of cobros)
+    ventas.set(processorId!, {
+      quien:
+        nombreDeLaClienta(order.customer) ||
+        order.customerName ||
+        order.customer?.phone ||
+        order.customerPhone ||
+        order.customer?.email ||
+        order.customerEmail ||
+        null,
+      venta: order.onlineOrder
+        ? { tipo: 'PEDIDO', nombre: order.orderNumber }
+        : { tipo: 'PAGO', nombre: checkoutSessions[0]?.description || null },
+      saldo: null,
+      entityType: 'Order',
+      entityId: order.id,
+      actionUrl: `orders/${order.id}`,
+      actionLabel: 'Ver venta',
+    })
+
+  const compras = await prisma.creditPackPurchase.findMany({
+    where: { venueId: cuenta.venueId, stripePaymentIntentId: { in: pagos } },
+    take: pagos.length,
+    select: {
+      id: true,
+      stripePaymentIntentId: true,
+      status: true,
+      expiresAt: true,
+      customer: cliente,
+      creditPack: { select: { name: true } },
+      itemBalances: {
+        select: {
+          remainingQuantity: true,
+          unlimited: true,
+          product: { select: { type: true } },
+          alsoCovers: { select: { product: { select: { type: true } } } },
+        },
+      },
+    },
+  })
+  for (const c of compras) {
+    // Nadie escribe `EXPIRED`: si ya venció lo dice su fecha.
+    const sirve = c.status !== 'REFUNDED' && (!c.expiresAt || c.expiresAt > ahora)
+    const vivos = sirve ? c.itemBalances.filter(b => b.remainingQuantity > 0) : []
+    ventas.set(c.stripePaymentIntentId!, {
+      quien: nombreDeLaClienta(c.customer) || c.customer.phone || c.customer.email || null,
+      venta: { tipo: 'PAQUETE', nombre: c.creditPack.name },
+      saldo:
+        vivos.length === 0
+          ? null
+          : {
+              restantes: vivos.reduce((suma, b) => suma + b.remainingQuantity, 0),
+              ilimitado: vivos.some(b => b.unlimited),
+              unidad: palabrasDelPaquete(tiposDe(vivos)).unidad,
+              vence: c.expiresAt,
+            },
+      entityType: 'CreditPackPurchase',
+      entityId: c.id,
+      actionUrl: 'menumaker/credit-packs#purchases',
+      actionLabel: 'Ver compras',
+    })
+  }
+  return ventas
+}
+
+/** Un reclamo que cambió: su estado y los avisos quedan juntos o no queda nada. Dos servidores a la vez se forman en la fila del caso. */
+async function aplicar(p: {
+  cuenta: { id: string; venueId: string }
+  reclamo: DisputeState
+  venta: Venta
+  destinatarios: string[]
+  zona: string | null
+  ahora: Date
+}): Promise<void> {
+  const { cuenta, reclamo: r, venta, ahora } = p
+  const { venueId } = cuenta
+  const etapa = etapaDelReclamo(r.status)
+  const texto = avisoDelReclamoDeVenta({
+    ...venta,
+    etapa,
+    importeCents: r.amountCents,
+    moneda: r.currency,
+    cargoCents: r.chargeAmountCents,
+    devueltoCents: r.amountRefundedCents,
+    limite: r.dueBy,
+    zona: p.zona,
+    ahora,
+  })
+  const avisos = await withDeadlockRetry(
+    async tx => {
+      await abrirCasos(tx, [
+        {
+          category: CATEGORIA_RECLAMO_DE_VENTA,
+          key: llaveDelReclamo(r.id),
+          venueId,
+          amount: r.currency === 'MXN' ? new Prisma.Decimal(r.amountCents).div(100) : null,
+          expectedState: { disputeId: r.id, paymentIntentId: r.paymentIntentId, merchantId: cuenta.id, [venta.entityType]: venta.entityId },
+          observedState: { estado: null, etapa: null, avisada: null },
+        },
+      ])
+      const [caso] = await tx.$queryRaw<Array<{ id: string; observedState: Visto; loCerroAlguien: boolean }>>`
+        SELECT id, "observedState", ("resolvedAt" IS NOT NULL AND "resolvedBy" IS DISTINCT FROM 'SYSTEM') AS "loCerroAlguien"
+        FROM "MoneyAnomaly"
+        WHERE "stripeEventId" = ${llaveDelReclamo(r.id)} AND category = ${CATEGORIA_RECLAMO_DE_VENTA}
+        FOR UPDATE`
+      const antes = caso.observedState
+      if (alDia(r, antes)) return []
+
+      const filas = []
+      // Sin nadie a quién avisar no hay «ya se avisó»: se vuelve a probar a la hora.
+      if (texto && faltaAvisar(etapa, antes.avisada))
+        for (const recipientId of p.destinatarios)
+          filas.push(
+            await tx.notification.create({
+              data: {
+                recipientId,
+                venueId,
+                // Uno que ya existe: con uno nuevo, el POS de iOS pierde toda su lista de avisos.
+                type: NotificationType.PAYMENT_RECEIVED,
+                priority: NotificationPriority.HIGH,
+                ...texto,
+                entityType: venta.entityType,
+                entityId: venta.entityId,
+                actionUrl: venta.actionUrl,
+                actionLabel: venta.actionLabel,
+              },
+            }),
+          )
+      const observedState = {
+        estado: r.status,
+        etapa,
+        avisada: filas.length > 0 ? etapa : antes.avisada,
+        limite: r.dueBy?.toISOString() ?? null,
+        razon: r.reason,
+      }
+      await tx.moneyAnomaly.update({
+        where: { id: caso.id },
+        data: { observedState, ...(antes.etapa === etapa ? {} : comoQuedaElCaso(etapa, caso.loCerroAlguien, ahora)) },
+      })
+      return filas
+    },
+    { etiqueta: 'aplicarReclamoDeVenta' },
+  )
+
+  if (avisos.length === 0) return
+  const { default: socketManager } = await import('@/communication/sockets')
+  for (const n of avisos) {
+    try {
+      socketManager.getBroadcastingService()?.broadcastNewNotification({
+        notificationId: n.id,
+        recipientId: n.recipientId,
+        venueId,
+        userId: n.recipientId,
+        type: n.type,
+        title: n.title,
+        message: n.message,
+        priority: 'HIGH',
+        isRead: false,
+        actionUrl: venta.actionUrl,
+        actionLabel: venta.actionLabel,
+      })
+    } catch {
+      // La fila ya está guardada: la verá al abrir la campanita.
+    }
+  }
+}
+
+/** Sólo al cambiar de etapa: uno que ya cerró una persona no se reabre a la hora siguiente. */
+function comoQuedaElCaso(etapa: Etapa, loCerroAlguien: boolean, ahora: Date): Prisma.MoneyAnomalyUpdateInput {
+  const resolution = SIN_NADA_QUE_HACER[etapa]
+  if (!resolution)
+    return {
+      resolvedAt: null,
+      resolvedBy: null,
+      resolution: null,
+      resolutionKind: null,
+      escalatedAt: null,
+      dueAt: new Date(ahora.getTime() + PLAZO_MS),
+    }
+  return loCerroAlguien ? {} : { resolvedAt: ahora, resolvedBy: 'SYSTEM', resolution, resolutionKind: 'EXPLICADO', dueAt: null }
+}

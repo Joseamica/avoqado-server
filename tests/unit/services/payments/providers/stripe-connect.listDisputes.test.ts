@@ -70,6 +70,7 @@ describe('listDisputes: los reclamos de una cuenta de Stripe', () => {
       status: 'needs_response',
       reason: 'fraudulent',
       amountCents: 30_000,
+      currency: 'MXN',
       chargeAmountCents: 80_000,
       amountRefundedCents: 5_000,
       dueBy: new Date(1_800_000_000_000),

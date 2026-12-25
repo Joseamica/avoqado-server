@@ -1,0 +1,114 @@
+import { Prisma } from '@prisma/client'
+import { enPesos } from '@/services/reservation/preguntaDelAnticipo'
+import { zonaValida } from '@/utils/datetime'
+
+/** En qué va un reclamo al banco, según el estado de Stripe. `REVISAR`: uno que no decide nada solo (`prevented`, `appeal_*` o nuevo). */
+export type Etapa = 'CONSULTA' | 'RETIRADO' | 'GANADO' | 'PERDIDO' | 'CONSULTA_CERRADA' | 'REVISAR'
+const ETAPAS: Record<string, Etapa> = {
+  warning_needs_response: 'CONSULTA',
+  warning_under_review: 'CONSULTA',
+  needs_response: 'RETIRADO',
+  under_review: 'RETIRADO',
+  won: 'GANADO',
+  lost: 'PERDIDO',
+  warning_closed: 'CONSULTA_CERRADA',
+}
+export const etapaDelReclamo = (estado: string): Etapa => ETAPAS[estado] ?? 'REVISAR'
+
+export interface DatosDelAviso {
+  etapa: Etapa
+  /** Nombre, teléfono o correo de la ficha: con lo que se busca la compra. No siempre es quien reclamó (pudo pagar otra persona). */
+  quien: string | null
+  /** `nombre`: del paquete, folio del pedido o título de la liga. */
+  venta: { tipo: 'PAQUETE' | 'PEDIDO' | 'PAGO'; nombre: string | null }
+  importeCents: number
+  moneda: string
+  cargoCents: number
+  /** Lo que ya se le devolvió de ese cargo, también desde la cuenta de Stripe del negocio. */
+  devueltoCents: number
+  limite: Date | null
+  /** Lo que todavía puede usar de su paquete; `null` si ya nada. */
+  saldo: { restantes: number; ilimitado: boolean; unidad: 'clases' | 'créditos'; vence: Date | null } | null
+  zona: string | null
+  ahora: Date
+}
+
+const CORREO = 'el enlace llegó al correo con el que activaste tus cobros en línea.'
+
+/**
+ * hz:0e9fdf20:D7: lo que lee el DUEÑO en la campanita. Avoqado sólo dice cuántas clases quedan; no las quita, porque mientras el banco
+ * decide el negocio puede ganar. El botón para quitarlas sale cuando la clienta ya tiene su dinero: se perdió o el negocio lo devolvió.
+ */
+export function avisoDelReclamoDeVenta(d: DatosDelAviso): { title: string; message: string } | null {
+  const dinero = (cents: number) => enPesos(new Prisma.Decimal(cents).div(100)) + (d.moneda === 'MXN' ? '' : ` ${d.moneda}`)
+  const dia = (f: Date) => f.toLocaleDateString('es-MX', { day: 'numeric', month: 'long', timeZone: zonaValida(d.zona) })
+  const pesos = dinero(d.importeCents)
+  const { tipo, nombre } = d.venta
+  const cosa =
+    tipo === 'PAQUETE'
+      ? `del paquete «${nombre}»`
+      : tipo === 'PEDIDO'
+        ? `del pedido en línea #${nombre}`
+        : nombre
+          ? `de «${nombre}»`
+          : 'de un pago en línea'
+  const deQue = d.quien ? `${cosa} de ${d.quien}` : cosa
+  const yaDevuelto = d.devueltoCents >= d.importeCents
+  const contesta =
+    d.limite && d.limite > d.ahora
+      ? `Contéstale al banco antes del ${dia(d.limite)}: ${CORREO}`
+      : `Revisa si todavía se puede contestar: ${CORREO}`
+
+  const s = d.saldo
+  const una = s?.restantes === 1
+  const queda = s && `Le queda${una ? '' : 'n'} ${s.restantes} ${una ? s.unidad.slice(0, -1) : s.unidad}`
+  const las = s && `l${s.unidad === 'clases' && !s.ilimitado ? 'a' : 'o'}${una || s.ilimitado ? '' : 's'}`
+  const usa = !s
+    ? null
+    : s.ilimitado
+      ? 'Puede seguir usando su paquete mientras el banco decide.'
+      : `${queda}: puede seguir usándo${las} mientras el banco decide.`
+  const quitar =
+    s &&
+    `${s.ilimitado ? 'Todavía puede usar su paquete' : queda}: para quitárse${las}, busca ${d.quien ? `«${d.quien}»` : 'su compra'} en Paquetes › Compras${s.vence ? ` (vence el ${dia(s.vence)})` : ''} y toca «Reembolsar». No le regreses dinero: ya lo tiene. Lo que ya reservó sigue en pie.`
+  const junta = (...partes: Array<string | null | false>) => partes.filter(Boolean).join(' ')
+
+  switch (d.etapa) {
+    case 'CONSULTA':
+      return {
+        title: `Reclamaron al banco los ${pesos} ${deQue}`,
+        message: junta(
+          'Todavía no te quitan el dinero.',
+          contesta,
+          'Si no contestas, lo más probable es que te lo quite.',
+          yaDevuelto ? quitar : usa,
+        ),
+      }
+    case 'RETIRADO':
+      return {
+        title: `El banco te retiró los ${pesos} ${deQue}`,
+        message: junta(
+          contesta,
+          'Si te da la razón, el dinero regresa.',
+          yaDevuelto && 'Tú ya se lo habías devuelto: mándale al banco ese comprobante.',
+          yaDevuelto ? quitar : usa,
+        ),
+      }
+    case 'PERDIDO':
+      return {
+        title: `El banco le regresó al cliente los ${pesos} ${deQue}`,
+        message: junta('Ese dinero ya no regresa.', quitar ?? 'Si ya recibió lo que compró, acuerda con el cliente cómo te lo paga.'),
+      }
+    case 'GANADO':
+      return { title: `Recuperaste los ${pesos} ${deQue}`, message: 'El banco te dio la razón y el dinero regresa a tu cuenta.' }
+    case 'CONSULTA_CERRADA':
+      return {
+        title: `El banco cerró el reclamo ${deQue}`,
+        message: yaDevuelto
+          ? junta(`Ya le regresaste los ${pesos}.`, quitar ?? 'No tienes que hacer nada.')
+          : `Te quedas con los ${dinero(Math.min(d.importeCents, d.cargoCents - d.devueltoCents))}. No tienes que hacer nada.`,
+      }
+    case 'REVISAR':
+      return null
+  }
+}
