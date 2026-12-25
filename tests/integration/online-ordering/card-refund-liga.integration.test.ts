@@ -5,11 +5,13 @@
  */
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
+import * as cambios from '@/services/exchanges/exchange.service'
 import { devolucionesVistasEnElCobro, issueRefund } from '@/services/dashboard/refund.dashboard.service'
 import { advanceCardRefund } from '@/services/online-ordering/card/refund.service'
 import { cardRefundDelPago, reembolsarLigaALaTarjeta } from '@/services/online-ordering/card/refundDeLiga.service'
 import { aplicarDevolucionesDeVentas, CATEGORIA_DEVOLUCION_DE_VENTA, llaveDeLaDevolucion } from '@/services/payments/devolucionDeVenta'
 import { aplicarReclamosDeVentas } from '@/services/payments/reclamoDeVenta'
+import { seedCardSale } from '../exchanges/seedExchange'
 import { borrarNegocioConLigas, ligaPagada, negocioConLigas, stripeEnMemoria, type Liga, type NegocioConLigas } from './ligaDeStripe'
 
 jest.setTimeout(120_000)
@@ -571,6 +573,74 @@ describe('Liga de pago — devolver a la tarjeta (integration, real DB)', () => 
         expect((await laFila(id)).status).toBe('RECORDED')
         expect(stripe.espias.refund).toHaveBeenCalledTimes(1)
       })
+    })
+  })
+
+  describe('un «Cambio» con un reembolso de la liga en camino', () => {
+    /** Una venta cobrada en una liga, lista para cambiar una prenda de $350 por otra de $450. */
+    const venta = async () => {
+      const s = await seedCardSale({ provider: 'BLUMON', amounts: [350] })
+      await prisma.venue.update({ where: { id: s.venueId }, data: { seatCapExempt: true } })
+      await prisma.product.update({ where: { id: s.products[3].id }, data: { price: 450 } })
+      const { id: paymentId } = await prisma.payment.update({
+        where: { id: s.payments[0].id },
+        data: { processor: 'stripe', processorId: `pi_cambio_${RUN}_${++seq}` },
+      })
+      const enCamino = () =>
+        prisma.onlineOrderCardRefund.create({
+          data: {
+            venueId: s.venueId,
+            paymentId,
+            merchantSnapshot: FOTO,
+            key: llave(),
+            amountCents: 10_000,
+            reason: 'OTHER',
+            staffId: s.staffId,
+            requestHash: 'x',
+            status: 'PENDING',
+          },
+        })
+      const cambio = () =>
+        cambios.createExchange(
+          s.input(
+            s.body({
+              taken: [{ productId: s.products[3].id, quantity: 1 }],
+              settlement: { kind: 'COLLECT', method: 'CARD_TERMINAL', expectedDifferenceCents: 10_000 },
+            }),
+          ),
+        )
+      const limpiar = async () => {
+        await prisma.onlineOrderCardRefund.deleteMany({ where: { venueId: s.venueId } })
+        await s.cleanup()
+      }
+      return { s, enCamino, cambio, limpiar }
+    }
+
+    it('🔴 crearlo: 409 que dice que Stripe lo está procesando, y no deja nada', async () => {
+      const v = await venta()
+      try {
+        await v.enCamino()
+        await expect(v.cambio()).rejects.toMatchObject({ statusCode: 409, code: 'CARD_REFUND_IN_PROGRESS' })
+        expect(await prisma.exchange.count({ where: { venueId: v.s.venueId } })).toBe(0)
+      } finally {
+        await v.limpiar()
+      }
+    })
+
+    it('🔴 cerrarlo cuando la terminal ya cobró la diferencia: nunca truena, queda en «Requiere revisión»', async () => {
+      const v = await venta()
+      try {
+        const { exchange } = await v.cambio()
+        await v.enCamino()
+        await v.s.terminalCharge(exchange.newOrderId, 10_000)
+        expect(await cambios.completeExchange({ venueId: v.s.venueId, exchangeId: exchange.id, actorStaffId: v.s.staffId })).toMatchObject({
+          status: 'NEEDS_REVIEW',
+          reviewReason: 'ORIGINAL_CHANGED_WHILE_PENDING',
+        })
+        expect(await prisma.exchangeCreditLink.count({ where: { exchangeId: exchange.id } })).toBe(0)
+      } finally {
+        await v.limpiar()
+      }
     })
   })
 })
