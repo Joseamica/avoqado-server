@@ -2624,6 +2624,11 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
         .set('cf-connecting-ip', `10.81.0.${++n}`)
         .send(cuerpo)
 
+    const reservarMesa = (loQueVio: object = {}) => {
+      const [startsAt, endsAt] = [7, 8].map(h => `${formatInTimeZone(hace(-7 * DIA), ZONA, 'yyyy-MM-dd')}T${h + 12}:00:00-06:00`)
+      return enLaPagina('', { guestName: 'Ana', guestPhone: '5512345678', startsAt, endsAt, duration: 60, partySize: 4, ...loQueVio })
+    }
+
     it.each<[string, Partial<Prisma.ReservationSettingsUncheckedUpdateInput>, boolean, object, object]>([
       ['$200 fijos', { depositFixedAmount: 200 }, true, { aPagarHoy: 200, forma: 'EN_LINEA' }, { status: 'PENDING', owesAtVenue: false }],
       [
@@ -2663,8 +2668,7 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
       expect(cotizacion).toMatchObject({ status: 200, body: cotizado })
       expect((await enLaPagina('/quote', { partySize: 4 })).body).toEqual(cotizacion.body)
 
-      const [startsAt, endsAt] = [7, 8].map(h => `${formatInTimeZone(hace(-7 * DIA), ZONA, 'yyyy-MM-dd')}T${h + 12}:00:00-06:00`)
-      const alta = await enLaPagina('', { guestName: 'Ana', guestPhone: '5512345678', startsAt, endsAt, duration: 60, partySize: 4 })
+      const alta = await reservarMesa()
       expect(alta).toMatchObject({ status: 201, body: reservado })
 
       const { aPagarHoy, aPagarEnLaCita } = cotizacion.body
@@ -2674,5 +2678,35 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
       })
       expect(Number(depositAmount)).toBe(aPagarHoy || aPagarEnLaCita)
     })
+
+    it.each<[string, boolean, (importe: number) => { aPagarHoyEsperado: number; aPagarEnLaCitaEsperado: number }]>([
+      ['en línea', true, importe => ({ aPagarHoyEsperado: importe, aPagarEnLaCitaEsperado: 0 })],
+      ['en el local', false, importe => ({ aPagarHoyEsperado: 0, aPagarEnLaCitaEsperado: importe })],
+    ])(
+      'vio $200 (%s) y el DUEÑO sube el depósito a $300: se le avisa y no se aparta nada; con lo que ya vio, pasa',
+      async (_caso, chargesEnabled, vio) => {
+        await ajustar({ ...DE_FABRICA, publicBookingEnabled: true, depositMode: 'deposit', depositFixedAmount: 300 })
+        await prisma.ecommerceMerchant.update({ where: { id: merchantId }, data: { chargesEnabled } })
+        provider.createCheckoutSession.mockImplementation(async () => ({ id: `cs_d4_${RUN}_${alAzar()}`, url: 'https://pagar.test/mesa' }))
+        const reservas = () => prisma.reservation.count({ where: { venueId } })
+        const antes = await reservas()
+
+        const { aPagarHoyEsperado: aPagarHoy, aPagarEnLaCitaEsperado: aPagarEnLaCita } = vio(300)
+        expect(await reservarMesa(vio(200))).toMatchObject({
+          status: 409,
+          body: {
+            code: 'APPOINTMENT_AMOUNT_CHANGED',
+            message: `Lo que pagas hoy cambió: ahora son $${aPagarHoy}.00. Revisa el resumen y vuelve a tocar «Reservar cita».`,
+            details: { cobro: { aPagarHoy, aPagarEnLaCita } },
+          },
+        })
+        expect(await reservas()).toBe(antes)
+        expect(provider.createCheckoutSession).not.toHaveBeenCalled()
+
+        expect(await reservarMesa(vio(300))).toMatchObject({ status: 201, body: { owesAtVenue: !chargesEnabled } })
+        expect(await reservas()).toBe(antes + 1)
+        expect(provider.createCheckoutSession).toHaveBeenCalledTimes(chargesEnabled ? 1 : 0)
+      },
+    )
   })
 })

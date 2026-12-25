@@ -310,8 +310,10 @@ export function cobroDeLaCita(e: {
   return resultado('SIN_COBRO', new Prisma.Decimal(0), sinDepositos)
 }
 
+type LoQueSeCotiza = Omit<CobroDeLaCita, 'depositos'>
+
 /** La forma en que la página recibe el cobro: pesos como número, nunca texto (r2 #1: «250» + «400» se pegaba como «250400»). */
-function cobroParaLaPagina(c: Omit<CobroDeLaCita, 'depositos'>) {
+function cobroParaLaPagina(c: LoQueSeCotiza) {
   const pesos = (d: Prisma.Decimal) => d.toDecimalPlaces(2).toNumber()
   return {
     aPagarHoy: pesos(c.hoy),
@@ -414,12 +416,22 @@ const ocupadoAlGuardar = () =>
   new ServiceUnavailableError('Había mucho movimiento al guardar tu cita y no se guardó. Inténtalo de nuevo.', 'APPOINTMENT_BUSY_RETRY')
 
 /** El 409 de «lo que pagas hoy cambió», con la cotización nueva para que la página vuelva a preguntar (r2 #6; hz:ea4f509b:D7 A12). */
-function importeCambiado(cobro: CobroDeLaCita): ConflictError {
+function importeCambiado(cobro: LoQueSeCotiza): ConflictError {
   return new ConflictError(
     `Lo que pagas hoy cambió: ahora son $${cobro.hoy.toDecimalPlaces(2).toFixed(2)}. Revisa el resumen y vuelve a tocar «Reservar cita».`,
     'APPOINTMENT_AMOUNT_CHANGED',
     { cobro: cobroParaLaPagina(cobro) },
   )
+}
+
+/**
+ * La clienta confirmó viendo otro «A pagar hoy» (la dueña cambió la regla o un precio con la página abierta, r2 #6): no se guarda nada y
+ * la página vuelve a preguntar. Una página vieja no lo manda y sigue como antes.
+ */
+function revisarLoQueVio(body: any, cobro: LoQueSeCotiza): void {
+  const otro = (visto: unknown, hoy: Prisma.Decimal) => typeof visto === 'number' && !hoy.toDecimalPlaces(2).equals(visto)
+  // r3 #2: si sólo cambió lo de la cita (p. ej. el precio de un servicio que se paga en el local), también se avisa.
+  if (otro(body.aPagarHoyEsperado, cobro.hoy) || otro(body.aPagarEnLaCitaEsperado, cobro.enLaCita)) throw importeCambiado(cobro)
 }
 
 /**
@@ -586,7 +598,12 @@ async function depositoDeLaMesa(venueId: string, body: any, settings: any) {
       throw new BadRequestError('El deposito excede el maximo permitido por transaccion')
     }
   }
-  return { required, amount, merchant }
+  // `precioVariable`: lo que consuman no está en el total.
+  const total = amount ?? new Prisma.Decimal(0)
+  const hoy = merchant ? total : new Prisma.Decimal(0)
+  const forma = total.isZero() ? 'SIN_COBRO' : merchant ? 'EN_LINEA' : 'EN_EL_LOCAL'
+  const cobro: LoQueSeCotiza = { hoy, enLaCita: total.minus(hoy), total, precioVariable: true, forma }
+  return { required, amount, merchant, cobro }
 }
 
 /**
@@ -1502,17 +1519,7 @@ export async function createReservation(req: Request, res: Response, next: NextF
     if (req.body.productId && !req.body.classSessionId && !wantsCredits) {
       cobroCita = await calcularCobroDeLaCita(venue.id, settings, citaACobrar)
       const { cobro } = cobroCita
-      // La clienta confirmó viendo otro «A pagar hoy» (la dueña cambió la regla o un precio con la página abierta, r2 #6): no se
-      // guarda nada y la página vuelve a preguntar. Una página vieja no lo manda y sigue como antes.
-      if (
-        (typeof req.body.aPagarHoyEsperado === 'number' &&
-          !new Prisma.Decimal(req.body.aPagarHoyEsperado).equals(cobro.hoy.toDecimalPlaces(2))) ||
-        // r3 #2: si sólo cambió lo de la cita (p. ej. el precio de un servicio que se paga en el local), también se avisa.
-        (typeof req.body.aPagarEnLaCitaEsperado === 'number' &&
-          !new Prisma.Decimal(req.body.aPagarEnLaCitaEsperado).equals(cobro.enLaCita.toDecimalPlaces(2)))
-      ) {
-        throw importeCambiado(cobro)
-      }
+      revisarLoQueVio(req.body, cobro)
       // r5 #8: el saldo se guarda en una columna de hasta $99,999,999.99; más que eso se rechaza ANTES de apartar el horario.
       if (cobro.total.gt('99999999.99'))
         throw new BadRequestError('El total de la cita es mayor al máximo que se puede reservar en línea ($99,999,999.99).')
@@ -1541,6 +1548,8 @@ export async function createReservation(req: Request, res: Response, next: NextF
       stripeMerchant = cobroCita.cobro.forma === 'EN_LINEA' ? cobroCita.merchant : null
     } else {
       const deposito = await depositoDeLaMesa(venue.id, req.body, { ...settings, deposits: effectiveDeposits })
+      // hz:0e9fdf20:D4: una mesa, como la cita. Una cita con créditos no paga nada en línea y no compara.
+      if (!req.body.productId) revisarLoQueVio(req.body, deposito.cobro)
       stripeMerchant = deposito.merchant
 
       if (deposito.required && !stripeMerchant) {
@@ -1961,12 +1970,8 @@ export async function quoteAppointment(req: Request, res: Response, next: NextFu
         ? [normalizados.leadProductId]
         : []
     if (ids.length === 0) {
-      // hz:0e9fdf20:D4: una mesa. Sólo se sabe su depósito; `precioVariable`, porque lo que consuman no está en el total.
-      const { amount, merchant } = await depositoDeLaMesa(venue.id, req.body, settings)
-      const total = amount ?? new Prisma.Decimal(0)
-      const hoy = merchant ? total : new Prisma.Decimal(0)
-      const forma = total.isZero() ? 'SIN_COBRO' : merchant ? 'EN_LINEA' : 'EN_EL_LOCAL'
-      return res.json(cobroParaLaPagina({ hoy, enLaCita: total.minus(hoy), total, precioVariable: true, forma }))
+      // hz:0e9fdf20:D4: una mesa. Sólo se sabe su depósito.
+      return res.json(cobroParaLaPagina((await depositoDeLaMesa(venue.id, req.body, settings)).cobro))
     }
     // r3 #7: sólo servicios activos de este negocio que la página de reservas enseña como cita (sin clases), y ANTES de leer
     // extras: un servicio archivado o ajeno no se cotiza.
