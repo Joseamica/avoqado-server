@@ -321,7 +321,7 @@ describe('X5 · venta de mostrador del POS contra createOrderWithItems de la TPV
   async function armar(): Promise<{ n: Negocio; cruce: Cruce; reintentarTpv: () => Promise<unknown> }> {
     const n = await negocio()
     const mesa = await prisma.table.create({
-      data: { venueId: n.venueId, number: `M-${randomUUID().slice(0, 6)}`, capacity: 4, qrCode: randomUUID() },
+      data: { venueId: n.venueId, number: `M-${randomUUID()}`, capacity: 4, qrCode: randomUUID() },
     })
     // El POS: asesor del cupón → mesa. Se detiene justo antes de pedir la mesa (ya tiene el asesor).
     const barrera = aparcar({ raw: /"Venue"[\s\S]*FOR KEY SHARE/ })

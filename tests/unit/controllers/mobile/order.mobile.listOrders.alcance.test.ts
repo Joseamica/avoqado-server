@@ -10,7 +10,7 @@ it('«Pedidos» del POS le pasa al servicio el alcance de quien pregunta, en esa
   const alcance = { todo: false, staffId: 'cstaffaaaaaaaaaaaaaaaaaaa' }
   ;(alcanceDeHistorialDeLaPeticion as jest.Mock).mockResolvedValue(alcance)
   ;(orderMobileService.listOrders as jest.Mock).mockResolvedValue({ data: [], meta: {} })
-  const req = { params: { venueId: 'cvenueaaaaaaaaaaaaaaaaaaa' }, query: { search: '1042' } } as unknown as Request
+  const req = { params: { venueId: 'cvenueaaaaaaaaaaaaaaaaaaa' }, query: { search: '1042' }, header: () => undefined } as unknown as Request
   const res = { status: jest.fn().mockReturnThis(), json: jest.fn() } as unknown as Response
 
   await listOrders(req, res, jest.fn())

@@ -80,7 +80,7 @@ describe('menuAvailabilityBody: ids seguros (A9)', () => {
   })
 })
 
-describe('inboxSchema: cursor de los activos (A8)', () => {
+describe('inboxSchema: cursor de los activos (A8) y de los pagados en espera', () => {
   const bandeja = (query: Record<string, unknown>) => inboxSchema.safeParse({ params: { venueId: 'v1' }, query })
   const CURSOR = '2026-10-14T18:30:00.000Z_cmgq0x0p30001abcd1234efgh'
 
@@ -104,6 +104,15 @@ describe('inboxSchema: cursor de los activos (A8)', () => {
     const otraLista = bandeja({ status: 'all', cursor: CURSOR })
     expect(otraLista.success).toBe(false)
     expect(JSON.stringify(otraLista)).toContain('El cursor sólo sirve para los pedidos activos (status=active)')
+  })
+
+  it('el de los pagados en espera (hz:be9ff982:D1) va con cualquier lista; mal formado, se rechaza en español', () => {
+    for (const query of [{}, { status: 'done' }, { status: 'active', cursor: CURSOR }]) {
+      expect(bandeja({ ...query, cursorEnEspera: CURSOR }).success).toBe(true)
+    }
+    const mal = bandeja({ cursorEnEspera: 'x' })
+    expect(mal.success).toBe(false)
+    expect(JSON.stringify(mal)).toContain('Cursor inválido')
   })
 })
 

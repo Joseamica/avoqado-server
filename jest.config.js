@@ -1,4 +1,9 @@
 // Updated jest.config.js
+
+// Dónde busca jest en CADA proyecto (las opciones de arriba no se heredan). Sin esto recorre la carpeta entera: en la
+// carpeta principal entran también las copias de trabajo (.worktrees/) y listar las pruebas se queda sin memoria.
+const roots = ['<rootDir>/src', '<rootDir>/tests', '<rootDir>/scripts']
+
 module.exports = {
   preset: 'ts-jest',
   testEnvironment: 'node',
@@ -46,6 +51,7 @@ module.exports = {
   projects: [
     {
       displayName: 'unit',
+      roots,
       testMatch: ['<rootDir>/tests/unit/**/*.test.ts'],
       transform: {
         // isolatedModules: transpile-only (no per-file type-checking) in tests.
@@ -86,6 +92,7 @@ module.exports = {
     },
     {
       displayName: 'api-tests',
+      roots,
       testMatch: ['<rootDir>/tests/api-tests/**/*.api.test.ts'],
       transform: {
         // isolatedModules: transpile-only (no per-file type-checking) in tests.
@@ -123,6 +130,7 @@ module.exports = {
     },
     {
       displayName: 'workflows',
+      roots,
       testMatch: ['<rootDir>/tests/workflows/**/*.workflow.test.ts'],
       transform: {
         // isolatedModules: transpile-only (no per-file type-checking) in tests.
@@ -160,6 +168,7 @@ module.exports = {
     },
     {
       displayName: 'integration',
+      roots,
       testEnvironment: '<rootDir>/tests/__helpers__/integration-environment.cjs',
       testMatch: ['<rootDir>/tests/integration/**/*.test.ts'],
       transform: {
@@ -205,6 +214,8 @@ module.exports = {
 
   // 🔥 NEW: Performance and memory settings
   maxWorkers: '50%',
+  // jest prende watchman solo, y watchman se queda vigilando cada copia de trabajo: llegó a 5 GB en la Mac (hz:c760dc91:D1).
+  watchman: false,
   cache: true,
   cacheDirectory: '<rootDir>/node_modules/.cache/jest',
 }

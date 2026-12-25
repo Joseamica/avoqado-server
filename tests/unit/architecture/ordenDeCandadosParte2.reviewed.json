@@ -1183,7 +1183,17 @@
     "src/services/online-ordering/card/refund.service.ts#devolverASaldoAFavor": {
       "etiqueta": "devolverASaldoAFavor",
       "cantidad": 1,
-      "nota": "D661 (Task 6): la devolución a saldo a favor de un pedido «Nadie» escribe el sobre (GiftCard) dentro de su withDeadlockRetry, como issueRefund con saldo. Lo de afuera (aviso a la bandeja y bitácoras) sale de su retorno, después del commit."
+      "nota": "D661 (Task 6): la devolución a saldo a favor de un pedido «Nadie» escribe el sobre (GiftCard) dentro de su withDeadlockRetry, como issueRefund con saldo. Lo de afuera (aviso a la bandeja y bitácoras) sale de su retorno, después del commit. Créditos en el carrito (hz:a5bfc2b4:D1): si ella nunca lo recibió, su crédito regresa ANTES de abonar (primer-sobre → Order → Payment → OnlineOrder → CreditItemBalance por id → CreditPackPurchase por id → Customer → sobre); el cierre ya no encuentra nada que regresar."
+    },
+    "src/services/online-ordering/card/refund.service.ts#cerrarComoDevuelto": {
+      "etiqueta": "cerrarComoDevuelto",
+      "cantidad": 1,
+      "nota": "hz:a5bfc2b4:D1: el cierre «Devuelto» de la devolución a la tarjeta y de su barrido. Orden: Order FOR UPDATE (lockExistingOrderForPayment) → CAS de OnlineOrder → si ella nunca lo recibió, el crédito de su paquete: CreditItemBalance FOR UPDATE por id → CreditPackPurchase FOR UPDATE por id → sus movimientos (llave foránea a Customer, FOR KEY SHARE); después sólo la marca de cocina de la misma Order y su ActivityLog, con el mismo tx. No toma Payment, Shift ni sobres. El aviso a la bandeja sale de su retorno, después del commit. Ninguna tabla protegida."
+    },
+    "src/services/online-ordering/alLlegar/creditosDeGuardadosMuertos.ts#regresarDeGuardadosMuertos": {
+      "etiqueta": "regresarDeGuardadosMuertos",
+      "cantidad": 1,
+      "nota": "Créditos en el carrito (hz:a5bfc2b4:D1): el trabajo de cada 30 s, un guardado por transacción, con los candados de «Ya llegó» (tomarGuardado: llave guardado:<id> → admisión → FOR UPDATE del guardado). Bajo ellos revisa otra vez que no tenga cuenta ni siga vivo, con el reloj leído ahí, y regresa su crédito: CreditItemBalance por id → CreditPackPurchase por id → sus movimientos. No escribe el guardado. Ninguna tabla protegida."
     },
     "src/services/online-ordering/folios.service.ts#prepararFolioPagado": {
       "etiqueta": "prepararFolioPagado",
@@ -1206,7 +1216,17 @@
     "src/services/online-ordering/alLlegar/cancelar.service.ts#cancelarGuardado": {
       "etiqueta": "cancelarGuardado",
       "cantidad": 1,
-      "nota": "Pedir sin caja prendida (Task 5): cancelar un pedido guardado (caja, panel, MCP o la clienta) con los candados de «Ya llegó» (tomarGuardado: llave guardado:<id> → admisión → FOR UPDATE del guardado), así un cancelar que cruza con «Ya llegó» espera la misma fila. El reloj se lee bajo el candado. Sólo el que gana escribe: status + cerradoAt y su ActivityLog con el mismo tx. Ninguna tabla protegida."
+      "nota": "Pedir sin caja prendida (Task 5): cancelar un pedido guardado (caja, panel, MCP o la clienta) con los candados de «Ya llegó» (tomarGuardado: llave guardado:<id> → admisión → FOR UPDATE del guardado), así un cancelar que cruza con «Ya llegó» espera la misma fila. El reloj se lee bajo el candado. Sólo el que gana escribe: status + cerradoAt y su ActivityLog con el mismo tx. Créditos en el carrito (hz:a5bfc2b4:D1): al final regresa el crédito de su paquete (CreditItemBalance por id → CreditPackPurchase por id), después del guardado. Ninguna tabla protegida."
+    },
+    "src/services/online-ordering/alLlegar/yaLlegoPagado.service.ts#yaLlegoPagado": {
+      "etiqueta": "yaLlegoPagado",
+      "cantidad": 1,
+      "nota": "hz:be9ff982:D1: «Ya llegó» de un pedido ya pagado con tarjeta. El primer candado es el de la orden (casTransitionInTx, como aceptar y entregar); bajo él escribe el pedido y la marca de cocina, gasta el PIN del gerente si vino, y crea el vale de inventario y su ActivityLog con el mismo tx. Aplicar el vale, la comanda y el aviso salen de su retorno, después del commit. No cobra ni toca lealtad: ninguna tabla protegida."
+    },
+    "src/services/online-ordering/alLlegar/entregadoSinLlegada.ts#entregadoSinLlegada": {
+      "etiqueta": "entregadoSinLlegada",
+      "cantidad": 1,
+      "nota": "hz:be9ff982:D1: «Ya se entregó» del panel, de un pedido pagado con tarjeta que venció sin llegada. El primer candado es el de la orden (casTransitionInTx, el mismo de «Ya llegó» y de «Devolver»); bajo él cierra el pedido y crea el vale de inventario y su ActivityLog con el mismo tx. Aplicar el vale y el aviso salen de su retorno, después del commit. No cobra ni toca lealtad: ninguna tabla protegida."
     },
     "src/services/online-ordering/alLlegar/yaLlego.service.ts#convertir": {
       "etiqueta": "yaLlego",
@@ -1216,12 +1236,12 @@
     "src/services/online-ordering/salida/ajustarSalidas.ts#ajustarGuardado": {
       "etiqueta": "ajustarSalidas",
       "cantidad": 1,
-      "nota": "Shake al salir (hz:a5bfc2b4:D1): el trabajo de cada 30 s cierra, vence o alarga un pedido guardado para la salida de una clase, con los candados de «Ya llegó» (tomarGuardado: llave guardado:<id> → admisión → FOR UPDATE del guardado). Bajo ellos relee la clase (sólo lee la reserva) y el reloj; escribe el guardado y, si lo cancela, su ActivityLog con el mismo tx. Ninguna tabla protegida."
+      "nota": "Shake al salir (hz:a5bfc2b4:D1): el trabajo de cada 30 s cierra, vence o alarga un pedido guardado para la salida de una clase, con los candados de «Ya llegó» (tomarGuardado: llave guardado:<id> → admisión → FOR UPDATE del guardado). Bajo ellos relee la clase (sólo lee la reserva) y el reloj; escribe el guardado y, si lo cancela, su ActivityLog con el mismo tx. Créditos en el carrito (hz:a5bfc2b4:D1): al final regresa el crédito de su paquete (CreditItemBalance por id → CreditPackPurchase por id), después del guardado. Ninguna tabla protegida."
     },
     "src/services/online-ordering/alLlegar/yaLlego.service.ts#cerrarSinConvertir": {
       "etiqueta": "cerrarSinConvertir",
       "cantidad": 1,
-      "nota": "Rumbo A (reemplaza a releerBajoCandado): «cóbralo como venta nueva» con los candados de «Ya llegó» (tomarGuardado: llave guardado:<id> → admisión → FOR UPDATE del guardado). Si ya no espera, contesta lo que le pasó sin escribir; si sigue vivo, lo cierra (status CANCELADO, cerradoAt, desenlaceDeCierre) y escribe su ActivityLog con el mismo tx. Nada con el prisma global dentro. Ninguna tabla protegida."
+      "nota": "Rumbo A (reemplaza a releerBajoCandado): «cóbralo como venta nueva» con los candados de «Ya llegó» (tomarGuardado: llave guardado:<id> → admisión → FOR UPDATE del guardado). Si ya no espera, contesta lo que le pasó sin escribir; si sigue vivo, lo cierra (status CANCELADO, cerradoAt, desenlaceDeCierre) y escribe su ActivityLog con el mismo tx. Nada con el prisma global dentro. Créditos en el carrito (hz:a5bfc2b4:D1): al final regresa el crédito de su paquete (CreditItemBalance por id → CreditPackPurchase por id), después del guardado. Ninguna tabla protegida."
     },
     "src/services/online-ordering/alLlegar/yaLlego.service.ts#cambioDeTotal": {
       "etiqueta": "cambioDeTotal",

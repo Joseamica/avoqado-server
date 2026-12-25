@@ -76,8 +76,7 @@ async function crearNegocio(propiedad: boolean): Promise<Negocio> {
 }
 
 async function mesa(n: Negocio): Promise<string> {
-  return (await prisma.table.create({ data: { venueId: n.venueId, number: randomUUID().slice(0, 6), capacity: 4, qrCode: randomUUID() } }))
-    .id
+  return (await prisma.table.create({ data: { venueId: n.venueId, number: randomUUID(), capacity: 4, qrCode: randomUUID() } })).id
 }
 const laMesa = (tableId: string) =>
   prisma.table.findUniqueOrThrow({ where: { id: tableId }, select: { status: true, currentOrderId: true } })

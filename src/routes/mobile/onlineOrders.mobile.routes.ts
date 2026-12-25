@@ -89,6 +89,14 @@ router.post(
   conAutorizacionAtada(['orders:update'], folio('preparar')),
   ctrl.prepararYa,
 )
+// hz:be9ff982:D1: «Ya llegó» de un pedido que ya se pagó con tarjeta: lo suelta sin cobrar nada (el que se cobra al llegar, arriba).
+router.post(
+  '/:orderId/ya-llego',
+  authenticateTokenMiddleware,
+  validateRequest(accionConPinSchema),
+  conAutorizacionAtada(['orders:update'], folio('ya-llego')),
+  ctrl.yaLlegoDePagado,
+)
 router.post(
   '/:orderId/reject',
   authenticateTokenMiddleware,

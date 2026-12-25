@@ -21,7 +21,7 @@ import { getOrCreateStripeCustomer, stripe, STRIPE_DENTRO_DEL_CANDADO } from '@/
 import { autorizarObligacionNueva } from '@/services/access/autorizarObligacionNueva'
 import { fromStripeAmount } from '@/services/payments/providers/money'
 import { hybridOfferDefinition } from './hybridOffer.schema'
-import { assertCartDependencyTerms, projectionCodes, retainedCoverage } from './hybridCoverage'
+import { assertCartDependencyTerms, lasQueDaLaGracia, ORIGEN_DE_LA_CONCESION, projectionCodes, retainedCoverage } from './hybridCoverage'
 import { buildHybridQuote, esLineaDePlan, loQueTraeLaLinea, sueltaYaIncluida, type QuoteLine } from './hybridQuote'
 import { exigirQueNingunPrepagoLaTraiga } from '@/services/planesLibres/contratoLocal.service'
 import { hybridHash } from './hybridProvider'
@@ -39,6 +39,8 @@ import {
   apunteCambio,
   derechoALaPublicacion,
   exigirQueSeCobreHoy,
+  sinRevisar,
+  tarjetaDeLosSiguientesCobros,
   type DerechoALaPublicacion,
 } from '@/services/planesLibres/compraDePlan.service'
 
@@ -164,12 +166,13 @@ async function readRetained(
       startsAt: { lte: now },
       endsAt: { gt: now },
     },
-    select: { featureCode: true, endsAt: true, contractId: true },
+    select: { featureCode: true, endsAt: true, contractId: true, ...ORIGEN_DE_LA_CONCESION },
     take: 1001,
     orderBy: { id: 'asc' },
   })
   if (grants.length > 1000) throw accessUnverified()
-  return { legacy, replacedContracts, contracts, grants }
+  const deLaGracia = await lasQueDaLaGracia(db, venueId, grants, now)
+  return { legacy, replacedContracts, contracts, grants: grants.filter(grant => !deLaGracia.has(grant)) }
 }
 
 /**
@@ -654,7 +657,16 @@ export async function createHybridQuote(
     },
   })
   // The owner sees which card is charged before accepting; its ending is read now and never stored.
-  return { ...created, paymentCard: observed.card ? { last4: observed.card.last4, brand: observed.card.brand } : null }
+  const card = observed.card ?? (await tarjetaSiHoyNoPaga(venueId, observed.quote))
+  return { ...created, paymentCard: card ? { last4: card.last4, brand: card.brand } : null }
+}
+
+/**
+ * B4 P6: con $0 hoy no se abre la página de Stripe, y los siguientes cobros van a una tarjeta que ya tenemos, también si la había quitado: se
+ * le dice antes cuál. Sólo en la respuesta: `paymentMethodId` en la cotización quiere decir «se cobra hoy a ésta».
+ */
+async function tarjetaSiHoyNoPaga(venueId: string, { dueNow, sources }: Pick<HybridQuoteSnapshot, 'dueNow' | 'sources'>) {
+  return Number(dueNow) > 0 ? null : tarjetaDeLosSiguientesCobros(venueId, sources).catch(sinRevisar)
 }
 
 const acceptanceBody = z
@@ -940,7 +952,10 @@ export function hybridPurchaseView(
 export async function getHybridPurchaseStatus(venueId: string, purchaseId: string) {
   const purchase = await prisma.hybridPurchase.findUnique({ where: { id: purchaseId, venueId } })
   if (!purchase) throw new NotFoundError('Compra no encontrada.')
-  return hybridPurchaseView(purchase)
+  // La ventana relee su cotización al pintarla y al recargar: sin esto, el renglón de la tarjeta se borraba al instante.
+  const paymentCard =
+    purchase.status === 'QUOTED' ? await tarjetaSiHoyNoPaga(venueId, purchase.quote as unknown as HybridQuoteSnapshot) : null
+  return hybridPurchaseView({ ...purchase, paymentCard })
 }
 
 /** Cross-tab recovery works even if browser storage was cleared after acceptance. */
@@ -982,8 +997,7 @@ export async function getHybridReplacementOptions(venueId: string) {
       orderBy: { id: 'asc' },
       take: 201,
     }),
-    prisma.capabilityGrant.groupBy({
-      by: ['featureCode'],
+    prisma.capabilityGrant.findMany({
       where: {
         venueId,
         contractId: null,
@@ -992,11 +1006,13 @@ export async function getHybridReplacementOptions(venueId: string) {
         endsAt: { gt: now },
         featureCode: { in: FEATURE_CATALOG.flatMap(row => (row.featureCode ? [row.featureCode] : [])) },
       },
-      orderBy: { featureCode: 'asc' },
-      take: FEATURE_CATALOG.length,
+      select: { featureCode: true, ...ORIGEN_DE_LA_CONCESION },
+      orderBy: { id: 'asc' },
+      take: 1001,
     }),
   ])
-  if (manual.length > 200) throw new ConflictError('No pudimos revisar todos los accesos del negocio.', 'HYBRID_ACCESS_UNVERIFIED')
+  if (manual.length > 200 || grants.length > 1000)
+    throw new ConflictError('No pudimos revisar todos los accesos del negocio.', 'HYBRID_ACCESS_UNVERIFIED')
   const manualCodes = manual.flatMap(row => {
     const code = row.feature.code
     // Un plan sin Stripe (cortesía o prueba) da lo que la vigente de su plan trae.
@@ -1005,8 +1021,10 @@ export async function getHybridReplacementOptions(venueId: string) {
     return [code]
   })
   const deGratis = codigosDelPlan({ legacy: [], campana: [], pagadas: [] }, repartos)
+  const deLaGracia = await lasQueDaLaGracia(prisma, venueId, grants, now)
+  const concedidas = grants.filter(row => !deLaGracia.has(row)).map(row => row.featureCode)
   return {
-    standaloneFeatureCodes: [...new Set([...FREE_TIER_CODES, ...deGratis, ...manualCodes, ...grants.map(row => row.featureCode)])].sort(),
+    standaloneFeatureCodes: [...new Set([...FREE_TIER_CODES, ...deGratis, ...manualCodes, ...concedidas])].sort(),
     total: inventory.vivas.length,
     items: inventory.vivas.map(source => ({
       subscriptionId: source.subscriptionId,

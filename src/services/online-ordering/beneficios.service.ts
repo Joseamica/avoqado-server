@@ -37,8 +37,10 @@ import { baseDeCargos, recalcularCargosPorServicio } from '@/services/shared/ser
 import { computeStoredOrderTotal } from '@/services/shared/orderBalance'
 import { devolverUsoDelDescuentoEnTx } from '@/services/shared/usoDelDescuento'
 import type { LogActionParams } from '@/services/dashboard/activity-log.service'
+import { cubreElProducto } from '@/services/credits/coberturaDelSaldo'
+import { repartir, saldosParaPedir } from '@/services/credits/paqueteDelPedido'
 import { crearCuentaDelPedidoEnTx, toQuoteSnapshot } from './order.service'
-import { quoteCart, type CartItemInput, type QuoteResult } from './quote.service'
+import { cubrir, quoteCart, type CartItemInput, type CreditosDelRenglon, type QuoteResult } from './quote.service'
 
 export type BeneficioElegido = 'CUPON' | 'PREMIO' | 'PUNTOS'
 export interface EleccionDeBeneficios {
@@ -97,6 +99,8 @@ export interface QuoteConBeneficios extends QuoteResult {
   beneficios?: { calculados: boolean }
   /** S11 (Codex r8): `false` = `aplicados` llegó al tope (`MAX_APLICADOS`): `toPublicQuote` nunca lo publica (sale degradada). */
   aplicadosCompletos?: false
+  /** hz:a5bfc2b4:D1: por el lugar del renglón en el carrito, lo que la tienda le dice de sus paquetes. */
+  creditos?: Map<number, CreditosDelRenglon>
 }
 
 export const BENEFIT_UNAVAILABLE = 'BENEFIT_UNAVAILABLE'
@@ -861,16 +865,61 @@ export async function simularBeneficios(
 }
 
 /**
+ * hz:a5bfc2b4:D1 · la cotización con lo que sus paquetes ya pagaron. Sólo lee: se gasta al pedir (`gastarPaqueteEnTx`), con el mismo filtro
+ * y el mismo reparto. Por eso los créditos se miran con el reloj de AHORA, aunque el carrito sea para la hora de su salida.
+ */
+async function cubrirConSusPaquetes(
+  venueId: string,
+  customerId: string,
+  items: CartItemInput[],
+  quote: QuoteResult,
+): Promise<QuoteConBeneficios> {
+  const renglones = quote.lines.map((l, i) => ({ lineIndex: l.lineIndex ?? i, productId: l.productId, unidades: l.quantity }))
+  const productIds = [...new Set(renglones.map(r => r.productId))]
+  const { saldos, aceptan } = await saldosParaPedir(prisma, { venueId, customerId, productIds, ahora: new Date() })
+  // Un saldo de «shake o jugo» sale aunque el jugo tenga sus créditos apagados: ese renglón no entra al reparto.
+  const pagables = renglones.filter(r => aceptan.has(r.productId))
+  /** El reparto del carrito en su orden, sin los «aparte»; con `incluye`, ese renglón entra como si no lo fuera. */
+  const reparto = (incluye?: number) =>
+    repartir(
+      pagables.filter(r => r.lineIndex === incluye || !items[r.lineIndex].aparte),
+      saldos,
+    )
+  const gastos = reparto()
+  const suma = (de: typeof gastos) => de.reduce((s, g) => s + g.unidades, 0)
+  const delRenglon = (de: typeof gastos, lineIndex: number) => suma(de.filter(g => g.lineIndex === lineIndex))
+  const quedan = (productId: string) =>
+    saldos
+      .filter(s => cubreElProducto(s, productId))
+      .reduce((n, s) => n + s.remainingQuantity - suma(gastos.filter(g => g.balanceId === s.id)), 0)
+
+  const cubiertas = new Map<number, number>()
+  const creditos = new Map<number, CreditosDelRenglon>()
+  for (const { lineIndex, productId } of pagables) {
+    const pagadas = delRenglon(gastos, lineIndex)
+    const podrias = items[lineIndex].aparte ? delRenglon(reparto(lineIndex), lineIndex) : 0
+    if (pagadas > 0) {
+      cubiertas.set(lineIndex, pagadas)
+      creditos.set(lineIndex, { conPaquete: { unidades: pagadas, quedan: quedan(productId) } })
+    } else if (podrias > 0) creditos.set(lineIndex, { podrias })
+  }
+  return { ...cubrir(quote, cubiertas), creditos }
+}
+
+/**
  * La cotización de la tienda. Sin sesión, la de hoy (`quoteCart`). Con sesión, además, la SIMULACIÓN (`simularLaCadena`), con su lugar
  * del semáforo. Nunca lanza `BENEFIT_UNAVAILABLE`: lo que ya no está sale en `descartados`.
+ * `usarPaquetes` (hz:a5bfc2b4:D1): la tienda sabe enseñar lo que cubren sus paquetes; sin él, contesta como siempre. Va antes de los
+ * beneficios, que así sólo ven lo que falta por pagar.
  */
 export async function cotizarConBeneficios(
   venueId: string,
   items: CartItemInput[],
-  o: { customerId: string | null; eleccion: EleccionDeBeneficios | null; now?: Date },
+  o: { customerId: string | null; eleccion: EleccionDeBeneficios | null; now?: Date; usarPaquetes?: boolean },
 ): Promise<QuoteConBeneficios> {
   // Paquete en el folio: la sesión decide si un paquete se puede cotizar (`PACK_NEEDS_SESSION`).
-  const quote = await quoteCart(venueId, items, { now: o.now, customerId: o.customerId })
+  const deLista = await quoteCart(venueId, items, { now: o.now, customerId: o.customerId })
+  const quote = o.usarPaquetes && o.customerId ? await cubrirConSusPaquetes(venueId, o.customerId, items, deLista) : deLista
   if (!o.customerId || !quote.ok) return quote
   const customerId = o.customerId
 

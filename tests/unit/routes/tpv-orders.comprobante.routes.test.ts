@@ -100,6 +100,9 @@ describe('la liga del correo', () => {
 
   it('aprobar es un POST', async () => {
     const token = liga()
+    // Abrir la liga no aprueba: la ruta por GET ya no existe.
+    expect((await request(app).get('/public/tpv-orders/ord_1/approve').query({ token })).status).toBe(404)
+    expect(mockApprove).not.toHaveBeenCalled()
     const res = await request(app).post('/public/tpv-orders/ord_1/approve').query({ token })
     expect(res.status).toBe(200)
     expect(res.body.data).toEqual({ orderId: 'ord_1', orderNumber: 'AVO-0001' })

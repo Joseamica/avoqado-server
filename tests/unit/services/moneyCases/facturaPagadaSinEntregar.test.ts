@@ -60,9 +60,9 @@ describe('llaveDelCaso: una evidencia, un caso', () => {
 
 describe('casoDeFacturaSinEntregar: el mismo caso lo abra quien lo abra', () => {
   const textos = {
-    esperado: 'Una factura pagada respalda un plan',
+    esperado: 'Una factura pagada respalda un plan o funciones',
     visto:
-      'Stripe cobró esta factura y hoy no respalda un plan: no se pudo entregar, o lo perdió por una devolución, una disputa o un crédito. Si sigue sin su plan, primero cancela su suscripción en Stripe, de inmediato, si no lo está. Luego revisa cuánto sigue con Avoqado: devuélvelo o dale una cortesía. Lo que pagó con crédito de su plan o función anterior sólo se le debe si eso ya no le da acceso; si todavía se lo da, no lo devuelvas y quita de Stripe el saldo a favor que le haya sobrado. El saldo a favor que ya tenía y usó aquí, regrésaselo. Si después cambió de plan, revisa antes si su crédito paga el de hoy: devolverlo se lo apagaría.',
+      'Stripe cobró esta factura y hoy no respalda su plan ni las funciones que compró: no se pudo entregar, o lo perdió por una devolución, una disputa o un crédito. Si sigue sin lo que compró, primero cancela su suscripción en Stripe, de inmediato, si no lo está. Luego revisa cuánto sigue con Avoqado: devuélvelo o dale una cortesía. Lo que pagó con crédito de su plan o función anterior sólo se le debe si eso ya no le da acceso; si todavía se lo da, no lo devuelvas y quita de Stripe el saldo a favor que le haya sobrado. El saldo a favor que ya tenía y usó aquí, regrésaselo. Si después cambió de plan, revisa antes si su crédito paga el de hoy: devolverlo se lo apagaría.',
   }
 
   it('el de la entrega: su contrato, su llave y lo que pagó la factura', () => {

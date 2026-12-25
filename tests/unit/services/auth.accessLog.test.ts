@@ -179,7 +179,7 @@ describe('all four login paths write to the access log', () => {
     // That is high-frequency noise and it is already covered by ACCOUNT_LOCKED, which is
     // the anomaly an owner actually audits. If someone adds LOGIN_FAILED, let it be on
     // purpose and not by accident.
-    const source = read('services/dashboard/auth.service.ts')
+    const source = read('services/dashboard/auth.service.ts') + read('services/auth/comprobarContrasena.ts')
     expect(source).not.toContain("action: 'LOGIN_FAILED'")
     expect(source).toContain("action: 'ACCOUNT_LOCKED'")
   })

@@ -18,13 +18,12 @@ jest.mock('../../../../src/utils/prismaClient', () => ({
     },
     venue: {
       findUnique: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([]),
     },
     loyaltyConfig: {
       findUnique: jest.fn(),
     },
-    venueRoleConfig: {
-      findUnique: jest.fn().mockResolvedValue(null),
-    },
+    venueRoleConfig: { findMany: jest.fn().mockResolvedValue([]) },
   },
 }))
 

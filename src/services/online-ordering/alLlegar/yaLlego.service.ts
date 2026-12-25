@@ -25,6 +25,7 @@ import { OnlineOrderPaymentMode, OnlineOrderStatus, OrderStatus, Prisma, type On
 import AppError, { ConflictError, NotFoundError } from '@/errors/AppError'
 import { assertOperationalVenue } from '@/middlewares/resolveOperationalVenueBySlug.middleware'
 import { assertOrderingPlan } from '@/middlewares/requirePublicVenueFeatureStrict.middleware'
+import { regresarPaqueteEnTx } from '@/services/credits/paqueteDelPedido'
 import { esVentaCerrada } from '@/services/shared/orderBalance'
 import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
 import { phonesMatch } from '@/utils/phone'
@@ -36,7 +37,7 @@ import { PREFIJO_CUENTA_DE_GUARDADO } from '../constants'
 import { despertarPasesTrasCommit } from '../cortesiaDeFolio'
 import { prepararCierreEnCero, trasCerrarFolioEnCero, type CierreEnCero } from '../folios.service'
 import { crearCuentaEnTx, eleccionNormalizada, prepararPedido, toQuoteSnapshot } from '../order.service'
-import type { QuoteResult } from '../quote.service'
+import { cubrir, loQueVio, type QuoteResult } from '../quote.service'
 import { traePaquete } from '../paqueteDeLaTienda'
 import { errorDePaquete } from '@/services/creditPacks/erroresDelPaquete'
 import { enEspera } from '../salida/enEspera'
@@ -50,7 +51,17 @@ import { guardadoVivo } from './vivo'
 type EstadoFolio = 'POR_PAGAR' | 'POR_ENTREGAR' | 'ENTREGADO' | 'CANCELADO' | 'EN_ESPERA'
 
 export interface YaLlegoResultado {
-  outcome: 'OK' | 'YA_LLEGO' | 'VENCIDO' | 'CANCELADO' | 'CAMBIO_DE_TOTAL' | 'PRODUCTO_NO_DISPONIBLE' | 'NO_SE_PUEDE_CONVERTIR'
+  outcome:
+    | 'OK'
+    | 'YA_LLEGO'
+    | 'VENCIDO'
+    | 'CANCELADO'
+    | 'CAMBIO_DE_TOTAL'
+    | 'PRODUCTO_NO_DISPONIBLE'
+    | 'NO_SE_PUEDE_CONVERTIR'
+    /** hz:be9ff982:D1: sólo de un pedido que ya se pagó con tarjeta (`yaLlegoPagado`). */
+    | 'VENCIDO_PAGADO'
+    | 'CONFIRMANDO_PAGO'
   orderId?: string
   folio?: string
   pagado?: boolean
@@ -172,6 +183,9 @@ async function convertir(p: YaLlegoParams): Promise<YaLlegoResultado> {
   // El criterio de la tienda (`ZERO_TOTAL`): un carrito que por precio de lista vale $0 no se convierte; un $0 por canje sí (lo da el
   // escritor después, con el total estricto).
   if (preparado.total.isZero()) return cerrarSinConvertir(p, { outcome: 'NO_SE_PUEDE_CONVERTIR', motivo: 'TOTAL_EN_CERO' }, cotizada)
+  // Créditos en el carrito (hz:a5bfc2b4:D1): lo que se gastó de su paquete al pedir sigue en $0, aunque hoy ya no le alcanzara (vencido,
+  // agotado o con los créditos apagados). No se consultan saldos: ya está pagado.
+  preparado = cubrir(preparado, loQueVio(items))
 
   const recibidos = p.quitarBeneficios ?? []
   const elegidos = elegidosEn(pedido.beneficios)
@@ -327,6 +341,8 @@ function cuentaDelGuardado(
     requiresAcceptance: false,
     channel: request.channel,
     beneficios: customerId ? { customerId, eleccion: sinLosQuitados(request.beneficios, o.quitar) } : null,
+    paquete: 'YA_GASTADO',
+    ahora: o.ahora,
     validarTotal: o.validarTotal,
   }
 }
@@ -427,8 +443,8 @@ const beneficioQueFalto = (error: unknown): BeneficioElegido | null =>
 /**
  * «Cóbralo como venta nueva»: el primero que toma el candado decide y lo que decide queda escrito. Bajo los candados de siempre
  * (`tomarGuardado`), si el guardado ya no espera gana lo que le pasó (`YA_LLEGO`, el desenlace de otro cierre, `CANCELADO`, `VENCIDO`) y
- * no se escribe nada; si sigue vivo se cierra con este desenlace (`CANCELADO`, `cerradoAt`, `desenlaceDeCierre`) y su bitácora, en la
- * misma transacción. Nada aquí lee con el `prisma` global: los nombres de los productos ya vienen leídos.
+ * no se escribe nada; si sigue vivo se cierra con este desenlace (`CANCELADO`, `cerradoAt`, `desenlaceDeCierre`), su bitácora y el crédito
+ * de su paquete, en la misma transacción. Nada aquí lee con el `prisma` global: los nombres de los productos ya vienen leídos.
  */
 async function cerrarSinConvertir(
   p: { venueId: string; guardadoId: string; staffId: string | null; now?: Date; autorizacion?: AutorizacionAtada },
@@ -459,6 +475,7 @@ async function cerrarSinConvertir(
           data: { folio: g.folio, ...escrito, ...pin },
         },
       })
+      await regresarPaqueteEnTx(tx, { venueId: g.venueId, guardadoId: g.id, folio: g.folio })
       return { ...escrito, folio: g.folio }
     },
     { etiqueta: 'cerrarSinConvertir', ...ORDER_LOCK_WAIT_BUDGET },
@@ -529,7 +546,7 @@ const PEDIDO_CANCELADO = new Set<OnlineOrderStatus>([
  * pedido en línea, no la cuenta: el cobro y el cierre en $0 también dejan la cuenta COMPLETED. Uno de salida (hz:a5bfc2b4:D1) ya pagado
  * dice además si espera su hora, y devuelto completo ya no hay nada que entregar.
  */
-async function estadoDelFolio(
+export async function estadoDelFolio(
   db: Prisma.TransactionClient,
   venueId: string,
   orderId: string | null,

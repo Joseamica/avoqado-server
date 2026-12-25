@@ -6,7 +6,7 @@ import pagarAhoraRoutes from './dashboard/pagarAhora.routes'
 import serviceCourseRoutes from './dashboard/serviceCourse.routes'
 import express, { RequestHandler } from 'express'
 import { soloConAltaConCodigo } from '../config/altaLandingConCodigo'
-import { ipDelCliente } from '../utils/clientIp'
+import { ipDelCliente, llavePorCorreoOIp } from '../utils/clientIp'
 import { z } from 'zod'
 import {
   OrdersListQuerySchema,
@@ -495,10 +495,15 @@ const isDevelopment = process.env.NODE_ENV !== 'production'
 const loginRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: isDevelopment ? 100 : 10, // Dev: 100/15min, Prod: 10/15min
-  message: 'Too many login attempts from this account. Please try again later.',
+  // Con `message` en JSON: en texto plano el DASHBOARD enseñaba «Correo o contraseña incorrectos» a quien ya estaba bloqueado
+  message: {
+    success: false,
+    code: 'DEMASIADOS_INTENTOS',
+    message: 'Demasiados intentos con este correo. Espera 15 minutos y vuelve a intentarlo.',
+  },
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: req => req.body.email || req.ip || 'unknown',
+  keyGenerator: llavePorCorreoOIp,
   skipSuccessfulRequests: true, // Don't count successful logins against the limit
 })
 

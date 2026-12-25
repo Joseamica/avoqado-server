@@ -5,6 +5,7 @@ import { fromZonedTime } from 'date-fns-tz'
 import { DateTime } from 'luxon'
 import { NotFoundError, BadRequestError, ConflictError } from '../../errors/AppError'
 import { exigirClienteVivo } from '@/services/customers/clienteVivo'
+import { idVigente } from '@/services/customer/fichaVigente'
 import { lockClassSession, sumOccupiedSeats } from '@/services/reservation/classBooking.service'
 import type {
   CreateClassSessionDto,
@@ -25,12 +26,19 @@ import { avisarClaseCancelada, avisarClaseMovida } from '@/services/reservation/
 import logger from '../../config/logger'
 import { assertOrganizationStaffAvailability } from './appointmentStaffAssignment.service'
 import { enqueuePassSessionSync } from '@/services/aggregators/core/sessionSync.service'
+import {
+  cancelCopiesOfCancelledClass,
+  cancelCopiesOfMovedClass,
+  trailRescheduledCopies,
+} from '@/services/aggregators/core/bookingIngestion.service'
 import { passesForSessions } from '@/services/aggregators/passCapacity.service'
+import { paqueteAlInscribir, type UsoDelPaquete } from '@/services/credits/paqueteAlInscribir'
 import { bloquearSaldosYComprasPorId } from '@/services/reservation/creditRedemption.service'
 import { recalcularVigenciaDeReservas } from '@/services/credits/vigenciaDesdePrimeraClase'
 import { cancelReservation } from './reservation.dashboard.service'
 import { devolucionPedida, devolverDepositoPedido } from '@/services/payments/devolucionDelDeposito'
 import { PROVIDER_LABEL, type Provider } from '@/services/aggregators/core/types'
+import { conQueEntraron, horaDeLlegada, PARA_SABER_CON_QUE_ENTRO } from '@/services/reservation/conQueEntro'
 
 // ==========================================
 // CLASS SESSION SERVICE
@@ -154,10 +162,22 @@ async function passVisitsFor(
 
 // ---- Get one ----
 
+/** Lo que sólo necesita el detalle de la clase: a qué hora llegó y con qué entró cada persona (hz:99e19f75:D14). */
+const DETALLE_INCLUDE = {
+  ...SESSION_INCLUDE,
+  reservations: {
+    ...SESSION_INCLUDE.reservations,
+    select: { ...SESSION_INCLUDE.reservations.select, ...PARA_SABER_CON_QUE_ENTRO },
+  },
+  product: { select: { ...SESSION_INCLUDE.product.select, requireCreditForBooking: true } },
+}
+/** Tope de cada lista aparte (faltas, completadas): el total exacto va junto. */
+const TOPE_APARTE = 500
+
 export async function getClassSession(venueId: string, sessionId: string) {
   const session = await prisma.classSession.findFirst({
     where: { id: sessionId, venueId },
-    include: SESSION_INCLUDE,
+    include: DETALLE_INCLUDE,
   })
   if (!session) throw new NotFoundError('Sesión no encontrada')
 
@@ -165,39 +185,54 @@ export async function getClassSession(venueId: string, sessionId: string) {
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
   const passes = await passesForSessions(venueId, [session], venue?.timezone || 'America/Mexico_City')
   const visits = await passVisitsFor(venueId, session.reservations)
-  const reservations = session.reservations.map(r => ({ ...r, passVisit: visits.get(r.id) ?? null }))
   // D4: las faltas van APARTE para «Sí llegó»; `reservations` y `enrolled` no cambian (las apps viejas cuentan con ellos).
   // Tope 500 + `noShowsTotal` exacto: el cupo de una clase no tiene máximo, así que si junta más faltas el cliente dice
   // «y N más» en vez de presentar una lista parcial como completa.
+  // hz:99e19f75:D14: las «Completada» también van aparte, por lo mismo: antes desaparecían de su clase.
   // ponytail: sin página siguiente; si una clase junta más de 500 faltas, paginar aquí.
-  const noShowsWhere = { venueId, classSessionId: sessionId, status: 'NO_SHOW' as const }
-  const [noShows, noShowsTotal] = await Promise.all([
-    prisma.reservation.findMany({
-      where: noShowsWhere,
-      select: {
-        id: true,
-        confirmationCode: true,
-        partySize: true,
-        guestName: true,
-        guestPhone: true,
-        customer: { select: { id: true, firstName: true, lastName: true, phone: true } },
-        noShowAt: true,
-        status: true,
-        aggregatorBooking: { select: { id: true, provider: true } }, // falta de pase: se etiqueta y no lleva «Sí llegó»
-      },
-      orderBy: [{ noShowAt: 'asc' }, { id: 'asc' }],
-      take: 500,
-    }),
-    prisma.reservation.count({ where: noShowsWhere }),
-  ])
+  const aparte = (status: 'NO_SHOW' | 'COMPLETED') => {
+    const where = { venueId, classSessionId: sessionId, status }
+    return Promise.all([
+      prisma.reservation.findMany({
+        where,
+        select: {
+          id: true,
+          confirmationCode: true,
+          partySize: true,
+          guestName: true,
+          guestPhone: true,
+          customer: { select: { id: true, firstName: true, lastName: true, phone: true } },
+          noShowAt: true,
+          status: true,
+          aggregatorBooking: { select: { id: true, provider: true } }, // falta de pase: se etiqueta y no lleva «Sí llegó»
+          ...PARA_SABER_CON_QUE_ENTRO,
+        },
+        orderBy: [status === 'NO_SHOW' ? { noShowAt: 'asc' } : { createdAt: 'asc' }, { id: 'asc' }],
+        take: TOPE_APARTE,
+      }),
+      prisma.reservation.count({ where }),
+    ])
+  }
+  const [[noShows, noShowsTotal], [completed, completedTotal]] = await Promise.all([aparte('NO_SHOW'), aparte('COMPLETED')])
+  const access = await conQueEntraron(venueId, [...session.reservations, ...noShows, ...completed], session.product)
+  // El anticipo, el historial y la hora guardada sólo sirven para decidir `access` y `arrivedAt`: no salen en la respuesta.
+  const conAccess = <R extends Prisma.ReservationGetPayload<{ select: typeof PARA_SABER_CON_QUE_ENTRO & { id: true } }>>({
+    depositStatus: _s,
+    depositAmount: _a,
+    checkedInAt,
+    statusLog,
+    ...r
+  }: R) => ({ ...r, arrivedAt: horaDeLlegada(checkedInAt, statusLog, session.endsAt), access: access.get(r.id)! })
   return {
     ...session,
-    reservations,
+    reservations: session.reservations.map(r => ({ ...conAccess(r), passVisit: visits.get(r.id) ?? null })),
     enrolled,
     available: session.capacity - enrolled,
     passes: passes?.get(session.id) ?? null,
-    noShows,
+    noShows: noShows.map(conAccess),
     noShowsTotal,
+    completed: completed.map(conAccess),
+    completedTotal,
   }
 }
 
@@ -516,7 +551,7 @@ interface LockedClassSessionRow {
 const SI_SE_TRABA_SE_REPITE = { reintentarInterbloqueo: true, etiqueta: 'updateClassSession' } as const
 
 export async function updateClassSession(venueId: string, sessionId: string, data: UpdateClassSessionDto, actorStaffId?: string) {
-  const { updated, pushRowIds, antes, movidas, checkedAt, seMovioUnaClaseFutura } = await withSerializableRetry(async tx => {
+  const { updated, pushRowIds, antes, movidas, checkedAt, seMovioUnaClaseFutura, copias } = await withSerializableRetry(async tx => {
     const sessions = await tx.$queryRaw<LockedClassSessionRow[]>(Prisma.sql`
       SELECT id, "startsAt", "endsAt", status, "assignedStaffId", "originalStaffId"
       FROM "ClassSession"
@@ -617,6 +652,9 @@ export async function updateClassSession(venueId: string, sessionId: string, dat
     // D1 (hz:6ecaa6e1:D1): las reservas de una clase copian su hora al nacer. Si la clase se mueve, se mueven con ella; si no, la
     // liga («Cambiar horario» y su plazo), los recordatorios y el «No Show» automático usarían la hora vieja.
     let movidas: { id: string }[] = []
+    // Si ya había empezado (la coach llegó tarde), quien reservó en una copia está ahí: no se le cancela.
+    const cambioLaHora = updated.startsAt.getTime() !== session.startsAt.getTime() && session.startsAt.getTime() > checkedAt.getTime()
+    const copias = cambioLaHora ? await cancelCopiesOfMovedClass(tx, venueId, sessionId, checkedAt) : []
     // Decisión A del founder (8-dic): CUALQUIER cambio de la hora de inicio que deje la clase por venir cuenta, aunque ya hubiera
     // empezado (RECEPCIÓN la corrió porque la coach no llegó): la clienta se entera y cancelar no le cuesta hasta la hora nueva.
     // Antes también se exigía que la hora vieja fuera futura (Codex r2 #2); eso abría carreras con una cancelación en curso y
@@ -669,7 +707,11 @@ export async function updateClassSession(venueId: string, sessionId: string, dat
       entity: 'ClassSession',
       entityId: sessionId,
       data: {
-        antes: { assignedStaffId: session.assignedStaffId, startsAt: session.startsAt.toISOString(), endsAt: session.endsAt.toISOString() },
+        antes: {
+          assignedStaffId: session.assignedStaffId,
+          startsAt: session.startsAt.toISOString(),
+          endsAt: session.endsAt.toISOString(),
+        },
         despues: {
           assignedStaffId: updated.assignedStaffId ?? null,
           startsAt: updated.startsAt.toISOString(),
@@ -693,9 +735,10 @@ export async function updateClassSession(venueId: string, sessionId: string, dat
         : []
     await enqueuePassSessionSync(tx, venueId, updated.id)
 
-    return { updated, pushRowIds, antes: session.startsAt, movidas, checkedAt, seMovioUnaClaseFutura }
+    return { updated, pushRowIds, antes: session.startsAt, movidas, checkedAt, seMovioUnaClaseFutura, copias }
   }, SI_SE_TRABA_SE_REPITE)
 
+  trailRescheduledCopies(copias)
   // hz:6ecaa6e1:D2: si el estudio cambió la HORA de inicio de una clase que todavía no empieza, cada clienta confirmada recibe el
   // aviso (correo y WhatsApp) con la hora de antes y la nueva. Ya guardado y sin esperarlo: un aviso que falla no deshace el cambio.
   // Lleva la marca de ESTA edición: si otra la vuelve a mover, este aviso ya no sale (Codex r1 #2).
@@ -853,6 +896,12 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
         })
       }
       await enqueuePassSessionSync(tx, venueId, cancelled.id)
+      await cancelCopiesOfCancelledClass(
+        tx,
+        venueId,
+        cancelled.id,
+        canceladas.map(r => r.id),
+      )
       // Con quién canceló y dentro de la transacción (spec fase 3 §7.2): una cancelación nunca queda sin su rastro.
       await writeLegacyActivityAuditTx(tx, {
         staffId: actorStaffId ?? null,
@@ -907,8 +956,10 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
 
 // ---- Add attendee ----
 
-export async function addAttendee(venueId: string, sessionId: string, data: AddAttendeeDto, staffId: string) {
-  const partySize = data.partySize ?? 1
+export async function addAttendee(venueId: string, sessionId: string, pedido: AddAttendeeDto, staffId: string) {
+  const partySize = pedido.partySize ?? 1
+  // Con llave, la ruta no cambia sola la ficha que se juntó con otra (`fichaJuntada.middleware.ts`).
+  const data = { ...pedido, customerId: await idVigente(venueId, pedido.customerId) }
 
   // Validate customerId belongs to this venue; also derive guestName from the
   // Customer when the client sent only customerId (mobile "cliente existente").
@@ -944,6 +995,11 @@ export async function addAttendee(venueId: string, sessionId: string, data: AddA
       }
 
       const confirmationCode = generateConfirmationCode()
+
+      // hz:99e19f75:D3: qué paquete paga (o por qué ninguno) se decide antes de que exista esta reserva; se descuenta después de crearla.
+      const usarPaquete = data.usePackage
+        ? await paqueteAlInscribir(tx, { venueId, customerId: data.customerId, clase: session, lugares: partySize }, data.addAnother)
+        : null
 
       // Walk-in flow short-circuits: when `checkInImmediately` is true the
       // reservation arrives already-checked-in and we build the cashier Order
@@ -988,6 +1044,9 @@ export async function addAttendee(venueId: string, sessionId: string, data: AddA
         },
       })
 
+      // Antes de armar la cuenta de quien ya llegó: con la clase pagada, nace en $0.
+      const packageUse: UsoDelPaquete | null = usarPaquete ? await usarPaquete(reservation) : null
+
       // ---- Google Calendar push outbox (Phase 2 — spec §14.2) ----
       // Roster changed → bump the class's event description. Debounced 30s so
       // the worker coalesces back-to-back attendee additions.
@@ -1027,13 +1086,13 @@ export async function addAttendee(venueId: string, sessionId: string, data: AddA
         if (!orderResult) {
           logger.warn(
             `[addAttendee] Could not build Order from reservation ${reservation.id} ` +
-              `(productId=${session.productId} may be soft-deleted). Reservation is CHECKED_IN but uncharged.`,
+              `(clase sin costo, o su producto ya no existe: productId=${session.productId}). Reservation is CHECKED_IN but uncharged.`,
           )
         }
         orderId = orderResult?.orderId ?? null
       }
 
-      return { reservation, orderId }
+      return { reservation, orderId, packageUse }
     },
     { reintentarInterbloqueo: true, etiqueta: 'addAttendee' },
   )

@@ -111,12 +111,17 @@ describe('el barrido de «pagadas pero abiertas» y los pedidos de reparto (Code
    * y se apagan las pasadas de vales (no hay vales aquí): las consultas que eligen, el reparador y el cierre de estado son los de
    * producción.
    */
+  // La base la comparten los archivos que corrieron antes en el mismo proceso y dejan cuentas abiertas: con el tope de producción (50 por
+  // pasada, 30 por invariante) tapaban la de aquí y la prueba salía roja a ratos con el producto sano (hz:a5bfc2b4:D1).
+  const SIN_TOPE = 100_000
+  const vigilante = (ahora: Date) => buildWatchdogSql(ahora).details.replace(/WHERE rn <= \d+/, '')
   const barrer = (ahora?: Date) =>
     new PaidOrderReconcilerJob({
       cron: { start: () => undefined, stop: () => undefined },
       now: () => ahora ?? new Date(Date.now() + 6 * 60_000),
-      findCandidates: async opts => (await findPaidButOpenOrders(prisma, opts)).filter(c => c.venueId === venueId),
-      findPedidosDePlataforma: async opts => (await findPedidosDePlataformaPorCerrar(prisma, opts)).filter(c => c.venueId === venueId),
+      findCandidates: async opts => (await findPaidButOpenOrders(prisma, { ...opts, limit: SIN_TOPE })).filter(c => c.venueId === venueId),
+      findPedidosDePlataforma: async opts =>
+        (await findPedidosDePlataformaPorCerrar(prisma, { ...opts, limit: SIN_TOPE })).filter(c => c.venueId === venueId),
       findSesionesAtoradas: async () => [],
       findSesionesDeVentasCerradas: async () => [],
     }).runNow()
@@ -248,7 +253,7 @@ describe('el barrido de «pagadas pero abiertas» y los pedidos de reparto (Code
       expect(order.total.toFixed(2)).toBe('0.00')
       await fechar(order.id, enTokio(12))
       const avisos = async () =>
-        (await prisma.$queryRawUnsafe<Array<{ check: string; order_id: string }>>(buildWatchdogSql(enTokio(12, 10)).details))
+        (await prisma.$queryRawUnsafe<Array<{ check: string; order_id: string }>>(vigilante(enTokio(12, 10))))
           .filter(f => f.check === 'PAGADA PERO ABIERTA')
           .map(f => f.order_id)
       expect(await avisos()).not.toContain(order.id)
@@ -372,7 +377,7 @@ describe('el barrido de «pagadas pero abiertas» y los pedidos de reparto (Code
     await fechar(order.id, enTokio(12))
     await prisma.kdsOrder.updateMany({ where: { orderId: order.id }, data: { status: 'COMPLETED' } })
     const ahora = enTokio(12, 16)
-    const candidata = (await findPedidosDePlataformaPorCerrar(prisma, { graceMs: 300_000, limit: 50, now: ahora })).find(
+    const candidata = (await findPedidosDePlataformaPorCerrar(prisma, { graceMs: 300_000, limit: SIN_TOPE, now: ahora })).find(
       p => p.id === order.id,
     )
     expect(candidata).toBeDefined()
@@ -499,7 +504,7 @@ describe('el barrido de «pagadas pero abiertas» y los pedidos de reparto (Code
     await fechar(propia.id, enTokio(12))
 
     const gritos = async (ahora: Date) => {
-      const filas = await prisma.$queryRawUnsafe<Array<{ check: string; order_id: string }>>(buildWatchdogSql(ahora).details)
+      const filas = await prisma.$queryRawUnsafe<Array<{ check: string; order_id: string }>>(vigilante(ahora))
       return filas.filter(f => f.check === 'PAGADA PERO ABIERTA').map(f => f.order_id)
     }
 

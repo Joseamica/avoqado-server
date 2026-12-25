@@ -32,8 +32,11 @@ const mockMenuSummary = jest.fn()
 const mockMenuProducts = jest.fn()
 const mockListFolios = jest.fn()
 const mockCancelarGuardado = jest.fn()
+const mockPagadosEnEspera = jest.fn()
+const mockYaSeEntrego = jest.fn()
 const mockEstadoDeCajas = jest.fn()
 const mockMuestraSalidas = jest.fn()
+const mockHayPagados = jest.fn()
 
 jest.mock('@/mcp/guard', () => {
   const real = jest.requireActual('@/mcp/guard')
@@ -61,9 +64,11 @@ const mockRefundCard = jest.fn()
 const mockResolveCardRefund = jest.fn()
 const mockRevisarStripe = jest.fn(async () => true)
 const mockPorDevolver = jest.fn()
+const mockEfecto = jest.fn()
 jest.mock('@/services/online-ordering/card/refund.service', () => ({
   listCardRefunds: (...a: unknown[]) => mockListCardRefunds(...(a as [])),
   porDevolverDeUnPedido: (...a: unknown[]) => mockPorDevolver(...(a as [])),
+  efectoDeDevolverUnPedido: (...a: unknown[]) => mockEfecto(...(a as [])),
   refundCardOnlineOrder: (...a: unknown[]) => mockRefundCard(...(a as [])),
   resolveReversedCardRefund: (...a: unknown[]) => mockResolveCardRefund(...(a as [])),
   revisarStripeAntesDeOtroMedio: (...a: unknown[]) => mockRevisarStripe(...(a as [])),
@@ -79,10 +84,16 @@ jest.mock('@/services/online-ordering/alLlegar/cajaSignal.service', () => ({
   ...jest.requireActual('@/services/online-ordering/alLlegar/cajaSignal.service'),
   estadoDeCajas: (...a: unknown[]) => mockEstadoDeCajas(...(a as [])),
   hayCajaCapazDeSalidas: (...a: unknown[]) => mockMuestraSalidas(...(a as [])),
+  hayCajaCapazDePagados: (...a: unknown[]) => mockHayPagados(...(a as [])),
 }))
 jest.mock('@/services/online-ordering/inbox.service', () => ({
   listInbox: (...a: unknown[]) => mockListInbox(...(a as [])),
   getInboxOrder: (...a: unknown[]) => mockGetInboxOrder(...(a as [])),
+  listPagadosEnEspera: (...a: unknown[]) => mockPagadosEnEspera(...(a as [])),
+}))
+jest.mock('@/services/online-ordering/alLlegar/entregadoSinLlegada', () => ({
+  ...jest.requireActual('@/services/online-ordering/alLlegar/entregadoSinLlegada'),
+  entregadoSinLlegada: (...a: unknown[]) => mockYaSeEntrego(...(a as [])),
 }))
 jest.mock('@/services/online-ordering/folios.service', () => ({
   listFolios: (...a: unknown[]) => mockListFolios(...(a as [])),
@@ -101,6 +112,8 @@ jest.mock('@/services/online-ordering/settings.service', () => ({
   updateSettings: (...a: unknown[]) => mockUpdateSettings(...(a as [])),
   pauseOnlineOrdering: (...a: unknown[]) => mockPause(...(a as [])),
   storeRequirements: (...a: unknown[]) => mockRequirements(...(a as [])),
+  // La regla de «Tarjeta con la caja apagada» es la REAL, la misma que decide el guardado.
+  faltaParaCardAlLlegar: jest.requireActual('@/services/online-ordering/settings.service').faltaParaCardAlLlegar,
 }))
 jest.mock('@/services/online-ordering/menuAvailability.service', () => ({
   setOnlineAvailability: (...a: unknown[]) => mockSetAvailability(...(a as [])),
@@ -188,6 +201,7 @@ beforeEach(() => {
   prismaMock.ecommerceMerchant.findMany.mockResolvedValue([]) // fase 2: settingsView.card lee el comercio Stripe
   mockEstadoDeCajas.mockResolvedValue({ hayCapaz: true, viejas: [] })
   mockMuestraSalidas.mockResolvedValue(true)
+  mockHayPagados.mockResolvedValue(true)
 })
 
 describe('online_orders_list', () => {
@@ -208,7 +222,7 @@ describe('online_orders_list', () => {
     const mal = parse(await call('online_orders_list', { venueId: 'v1', status: 'all', cursor: CURSOR }))
     expect(mal).toMatchObject({
       ok: false,
-      error: 'El cursor sólo sirve para los pedidos activos, por pagar o por entregar (status=active, to_pay o to_deliver).',
+      error: 'El cursor sólo sirve con status=active, to_pay, to_deliver, al_llegar o sin_llegada.',
     })
     expect(mockListInbox).toHaveBeenCalledTimes(1)
   })
@@ -629,7 +643,8 @@ describe('online_order_respond', () => {
     })
     mockDelivered.mockResolvedValue({ outcome: 'PAYMENT_REQUIRED' })
     const r = parse(await call('online_order_respond', { venueId: 'v1', orderId: 'ord1', action: 'DELIVERED', confirm: true }))
-    expect(r).toMatchObject({ ok: false, code: 'PAYMENT_REQUIRED' })
+    // Éste sí se paga en caja: el texto de «Ya se entregó» es otro.
+    expect(r).toEqual({ ok: false, code: 'PAYMENT_REQUIRED', error: 'Cobra el pedido antes de marcarlo entregado.' })
     expect(mockAudit).toHaveBeenCalledTimes(1) // sólo la de READY
   })
 
@@ -686,6 +701,16 @@ describe('online_order_respond', () => {
       const r = parse(await call('online_order_respond', { venueId: 'v1', orderId: 'ord1', action: 'DELIVERED', confirm }))
       expect(r).toEqual({ ok: false, status: 'COMPLETED', notPickedUpAt: CORTE, error: expect.stringContaining('«No lo recogió»') })
     }
+    // hz:be9ff982:D1: el que llegó y nadie marcó «Entregado» lo dice, con la hora en que llegó.
+    const LLEGO = '2026-11-06T18:00:00.000Z'
+    mockGetInboxOrder.mockResolvedValue({ ...nadie, status: 'COMPLETED', notPickedUpAt: CORTE, arrivedAt: LLEGO })
+    expect(parse(await call('online_order_respond', { venueId: 'v1', orderId: 'ord1', action: 'DELIVERED', confirm: true }))).toEqual({
+      ok: false,
+      status: 'COMPLETED',
+      notPickedUpAt: CORTE,
+      arrivedAt: LLEGO,
+      error: expect.stringContaining('«Llegó · nadie marcó Entregado»'),
+    })
     // «Devuelto» (COMPLETED + refundedAt) y «Devolviendo…» (la reserva viva sobre uno listo) tampoco son éxito.
     mockGetInboxOrder.mockResolvedValue({ ...nadie, status: 'COMPLETED', notPickedUpAt: null, refundedAt: CORTE })
     expect(parse(await call('online_order_respond', { venueId: 'v1', orderId: 'ord1', action: 'DELIVERED', confirm: true }))).toEqual({
@@ -1397,6 +1422,7 @@ describe('A14: seguridad con los guardias REALES (scope de la conexión y permis
     ['online_order_respond', { venueId: 'v1', orderId: 'ord1', action: 'ACCEPT', confirm: true }],
     ['online_order_respond', { venueId: 'v1', orderId: 'ord1', action: 'CANCEL', confirm: true }],
     ['online_order_respond', { venueId: 'v1', orderId: 'ord1', action: 'PREPARE_NOW', confirm: true }],
+    ['online_order_respond', { venueId: 'v1', orderId: 'ord1', action: 'DELIVERED_NO_ARRIVAL', confirm: true }],
     ['online_ordering_configure', { venueId: 'v1', changes: { enabled: true }, confirm: true }],
     ['online_ordering_configure', { venueId: 'v1', availability: { availableOnline: true, allProducts: true }, confirm: true }],
     ['online_ordering_pause', { venueId: 'v1', minutes: 30, confirm: true }],
@@ -1408,6 +1434,7 @@ describe('A14: seguridad con los guardias REALES (scope de la conexión y permis
       mockAccept,
       mockCancel,
       mockPrepararYa,
+      mockYaSeEntrego,
       mockUpdateSettings,
       mockSetAvailability,
       mockPause,
@@ -1451,6 +1478,17 @@ describe('A14: seguridad con los guardias REALES (scope de la conexión y permis
   it('la lectura sí pasa con mcp:read', async () => {
     registrar(conexion(['mcp:read']))
     expect(parse(await real.get('online_orders_list')!({ venueId: 'v1' }, {}))).toMatchObject({ ok: true })
+  })
+
+  it('hz:be9ff982:D1: los pagados sin llegada piden orders:read en ESE negocio', async () => {
+    mockPagadosEnEspera.mockResolvedValue({ orders: [], total: 0, sinLlegada: 0, nextCursor: null })
+    registrar(conexion(['mcp:read'], ['orders:update']))
+    const lee = (venueId: string) => real.get('online_orders_list')!({ venueId, status: 'sin_llegada' }, {})
+    await expect(lee('v1')).rejects.toThrow(/Missing permission/)
+    registrar(conexion(['mcp:read']))
+    await expect(lee('v2')).rejects.toThrow(/not in your scope/)
+    expect(mockPagadosEnEspera).not.toHaveBeenCalled()
+    expect(parse(await lee('v1'))).toMatchObject({ ok: true })
   })
 
   it('1b: el menú en línea se lee con mcp:read y online-orders:manage; sin ese permiso se rechaza antes de leer', async () => {
@@ -1517,6 +1555,7 @@ describe('devoluciones a la tarjeta de un pedido en línea', () => {
     })
     mockResolveCardRefund.mockResolvedValue({ status: 'RESOLVED', replay: false })
     mockPorDevolver.mockResolvedValue(new Prisma.Decimal('250.00'))
+    mockEfecto.mockResolvedValue(null)
   })
 
   it('D661 · C1: la vista previa pide lo que el servicio va a exigir (lo que QUEDA por devolver, no lo cobrado) y avisa la comisión de Stripe', async () => {
@@ -1640,6 +1679,7 @@ describe('devoluciones a la tarjeta de un pedido en línea', () => {
   it('MCP: la vista previa de un pedido «Nadie» trae el total y dice «también lo cierra como Devuelto» sólo si está entregable; el efecto esperado viaja en la confirmación y se revalida bajo el candado: si cambió, 409 y pide una vista previa nueva; destino sólo CARD', async () => {
     const nadie = { ...cobrado, requiresAcceptance: false, status: 'ACCEPTED' }
     mockGetInboxOrder.mockResolvedValue(nadie)
+    mockEfecto.mockResolvedValue('POR_ENTREGAR')
     const args = { venueId: 'v1', orderId: 'ord1', amount: 250, reason: 'CANCELLED_ORDER' }
 
     // En «Nadie» sólo el total: un monto parcial no da vista previa, dice cuánto es.
@@ -1666,18 +1706,29 @@ describe('devoluciones a la tarjeta de un pedido en línea', () => {
     expect(mockRefundCard).not.toHaveBeenCalled()
     const ok = parse(await call('online_order_card_refund', { ...confirmar, expectedClosesAsRefunded: true }))
     expect(ok).toMatchObject({ ok: true, cardRefundId: 'cr2' })
-    expect(mockRefundCard.mock.calls[0][0]).toMatchObject({ destino: 'CARD', efectoEsperado: { cierraComoDevuelto: true } })
+    expect(mockRefundCard.mock.calls[0][0]).toMatchObject({
+      destino: 'CARD',
+      efectoEsperado: { cierraComoDevuelto: true, efecto: 'POR_ENTREGAR' },
+    })
 
     // Bajo el candado cambió (se entregó entre la vista previa y la confirmación): 409 del servicio, que pide otra vista previa.
     mockRefundCard.mockRejectedValueOnce(
-      new ConflictError('El pedido cambió desde la vista previa. Pide una vista previa nueva. No se aplicó nada.', 'REFUND_EFFECT_CHANGED'),
+      new ConflictError('El pedido cambió. Revísalo otra vez.', 'REFUND_EFFECT_CHANGED', {
+        efecto: 'ENTREGADO',
+        cierraComoDevuelto: false,
+      }),
     )
     const cambio = parse(await call('online_order_card_refund', { ...confirmar, expectedClosesAsRefunded: true }))
-    expect(cambio).toMatchObject({ ok: false, code: 'REFUND_EFFECT_CHANGED' })
-    expect(cambio.error).toContain('vista previa nueva')
+    expect(cambio).toMatchObject({ ok: false, code: 'REFUND_EFFECT_CHANGED', details: { efecto: 'ENTREGADO' } })
+    expect(cambio.error).toContain('Revísalo otra vez')
+    // Los detalles de cualquier otro error son internos: no salen al agente.
+    mockRefundCard.mockRejectedValueOnce(new ConflictError('Otro error.', 'OTRO', { interno: 'x' }))
+    const otro = parse(await call('online_order_card_refund', { ...confirmar, expectedClosesAsRefunded: true }))
+    expect(otro).toEqual({ ok: false, error: 'Otro error.', code: 'OTRO' })
 
     // Ya entregado: el total, sin «también lo cierra»; se confirma sin efecto y viaja como «no lo cierra».
     mockGetInboxOrder.mockResolvedValue({ ...nadie, status: 'COMPLETED' })
+    mockEfecto.mockResolvedValue('ENTREGADO')
     const entregado = parse(await call('online_order_card_refund', args))
     expect(entregado.preview).toMatchObject({ total: 250 })
     expect(entregado.preview.efecto).not.toContain('Devuelto')
@@ -1689,10 +1740,40 @@ describe('devoluciones a la tarjeta de un pedido en línea', () => {
       confirm: true,
       confirmationToken: entregado.confirmationToken,
     })
-    expect(mockRefundCard.mock.calls[0][0]).toMatchObject({ destino: 'CARD', efectoEsperado: { cierraComoDevuelto: false } })
+    expect(mockRefundCard.mock.calls[0][0]).toMatchObject({
+      destino: 'CARD',
+      efectoEsperado: { cierraComoDevuelto: false, efecto: 'ENTREGADO' },
+    })
 
     // Destino sólo tarjeta: la herramienta no tiene con qué pedir otro.
     expect(Object.keys(shapes.get('online_order_card_refund')!)).not.toContain('destino')
+  })
+
+  it('hz:be9ff982:D1: devolver uno pagado que espera a que lleguen por él: la vista previa dice en qué va, y se confirma el efecto FIRMADO, no el de ahora', async () => {
+    // La bandeja enseña ACCEPTED (las apps no conocen el estado de espera): el efecto sale de su propia lectura.
+    mockGetInboxOrder.mockResolvedValue({ ...cobrado, requiresAcceptance: false, status: 'ACCEPTED' })
+    const args = { venueId: 'v1', orderId: 'ord1', amount: 250, reason: 'CANCELLED_ORDER' }
+    for (const [efecto, dice] of [
+      ['EN_ESPERA', 'todavía no llegan por él'],
+      ['SIN_LLEGADA', 'nadie registró que llegaran por él'],
+    ]) {
+      mockRefundCard.mockClear()
+      mockEfecto.mockResolvedValue(efecto)
+      const previa = parse(await call('online_order_card_refund', args))
+      expect(mockEfecto).toHaveBeenLastCalledWith('v1', 'ord1')
+      expect(previa).toMatchObject({ requiresConfirmation: true, expectedClosesAsRefunded: true })
+      expect(previa.preview.efecto).toContain('También lo cierra como «Devuelto»')
+      expect(previa.preview.efecto).toContain(dice)
+      mockEfecto.mockResolvedValue('POR_ENTREGAR') // llegó en medio: el servicio lo revisa contra lo que se vio
+      await call('online_order_card_refund', {
+        ...args,
+        expectedLatestRefundId: previa.expectedLatestRefundId,
+        expectedClosesAsRefunded: true,
+        confirm: true,
+        confirmationToken: previa.confirmationToken,
+      })
+      expect(mockRefundCard.mock.calls[0][0].efectoEsperado).toEqual({ cierraComoDevuelto: true, efecto })
+    }
   })
 
   it('online_order_card_refund_resolve: en efectivo exige payments:refund-to-cash; por transferencia, payments:refund; dos pasos', async () => {
@@ -1778,7 +1859,7 @@ describe('Pedir sin caja prendida («al llegar») por el MCP', () => {
       mockListFolios.mockResolvedValue(lista)
       const r = parse(await call('online_orders_list', { venueId: 'v1', status: 'al_llegar' }))
       expect(mockRequirePermission).toHaveBeenCalledWith('orders:read', 'v1')
-      expect(mockListFolios).toHaveBeenCalledWith({ venueId: 'v1', section: 'alLlegar', salidas: true, alLlegar: {} })
+      expect(mockListFolios).toHaveBeenCalledWith({ venueId: 'v1', section: 'alLlegar', salidas: true, alLlegar: { pagados: true } })
       expect(r).toMatchObject({ ok: true, alLlegar: [VIVO], counts: { alLlegar: 1 }, nextCursors: { alLlegar: 'C2' } })
       expect(mockAudit).not.toHaveBeenCalled()
       expect(mockTouch).not.toHaveBeenCalled()
@@ -1793,8 +1874,23 @@ describe('Pedir sin caja prendida («al llegar») por el MCP', () => {
         section: 'alLlegar',
         salidas: true,
         cursor: 'C2',
-        alLlegar: { q: 'ana' },
+        alLlegar: { pagados: true, q: 'ana' },
       })
+    })
+
+    it('hz:be9ff982:D1: enseña también los que ya se pagaron con tarjeta, tal como los da la lista, y dice que no se cobran otra vez', async () => {
+      const PAGADO = { ...VIVO, clave: 'p:ord7', guardadoId: null, orderId: 'ord7', pagado: true, vencido: false }
+      mockListFolios.mockResolvedValue({ ...lista, alLlegar: [PAGADO, VIVO] })
+      const r = parse(await call('online_orders_list', { venueId: 'v1', status: 'al_llegar' }))
+      expect(r.alLlegar).toEqual([PAGADO, VIVO])
+      const d = descriptions.get('online_orders_list')!
+      expect(d).toMatch(/pagado: true.*no se cobran otra vez.*«Ya llegó».*online_order_card_refund.*vencido: true.*sin_llegada/)
+      expect(d).toMatch(/orderId y pagado: false.*confirmando/)
+      expect(descriptions.get('online_saved_order_cancel')).toMatch(/guardadoId.*ya pagados.*online_order_card_refund/)
+      // La lista encuentra además por el final del teléfono (4 dígitos o más).
+      const BUSCA = /folio, nombre o los últimos 4 dígitos \(o más\) del teléfono/
+      expect(d).toMatch(BUSCA)
+      expect(shapes.get('online_orders_list')!.q.description).toMatch(BUSCA)
     })
 
     it('hz:a5bfc2b4:D1: dice para la salida de qué clase es cada apuntado, y también el folio por pagar; los normales, sin ese dato', async () => {
@@ -1832,6 +1928,365 @@ describe('Pedir sin caja prendida («al llegar») por el MCP', () => {
       mockListFolios.mockResolvedValue(lista)
       await call('online_orders_list', { venueId: 'v1', status: 'to_pay' })
       expect(mockListFolios).toHaveBeenCalledWith({ venueId: 'v1', section: 'toPay', salidas: true })
+    })
+  })
+
+  describe('hz:be9ff982:D1 · online_orders_list con status=sin_llegada', () => {
+    const VENCIDO = { ...enPreparacion, pickupDeadlineAt: '2026-12-23T03:00:00.000Z', noArrivalAt: '2026-12-23T03:01:00.000Z' }
+
+    it('los pagados que vencieron sin llegada, de la misma lista del panel, con orders:read y sin contar como caja', async () => {
+      mockPagadosEnEspera.mockResolvedValue({ orders: [VENCIDO], total: 1, sinLlegada: 1, nextCursor: null })
+      const r = parse(await call('online_orders_list', { venueId: 'v1', status: 'sin_llegada' }))
+      expect(mockRequirePermission).toHaveBeenCalledWith('orders:read', 'v1')
+      expect(mockPagadosEnEspera.mock.calls).toEqual([[{ venueId: 'v1', sinLlegada: true }]])
+      expect(r).toEqual({ ok: true, orders: [{ ...VENCIDO, cuenta: 'Sin cuenta' }], total: 1, sinLlegada: 1, nextCursor: null })
+      for (const m of [mockListFolios, mockListInbox, mockTouch, mockAudit]) expect(m).not.toHaveBeenCalled()
+    })
+
+    it('sigue con su cursor; uno mal formado se dice en texto, y no busca con q', async () => {
+      mockPagadosEnEspera.mockResolvedValue({ orders: [], total: 101, sinLlegada: 101, nextCursor: null })
+      await call('online_orders_list', { venueId: 'v1', status: 'sin_llegada', cursor: 'C9' })
+      expect(mockPagadosEnEspera).toHaveBeenLastCalledWith({ venueId: 'v1', sinLlegada: true, cursor: 'C9' })
+      mockPagadosEnEspera.mockRejectedValue(new BadRequestError('Cursor inválido', 'INVALID_CURSOR'))
+      const mal = parse(await call('online_orders_list', { venueId: 'v1', status: 'sin_llegada', cursor: 'x' }))
+      expect(mal).toEqual({ ok: false, code: 'INVALID_CURSOR', error: 'Cursor inválido' })
+      mockPagadosEnEspera.mockClear()
+      const q = parse(await call('online_orders_list', { venueId: 'v1', status: 'sin_llegada', q: 'ana' }))
+      expect(q).toMatchObject({ ok: false, error: expect.stringMatching(/esperan a que llegue.*guardados o ya pagados.*al_llegar/) })
+      expect(mockPagadosEnEspera).not.toHaveBeenCalled()
+    })
+
+    it('de otro negocio o sin orders:read no lee nada', async () => {
+      await expect(call('online_orders_list', { venueId: 'foreign', status: 'sin_llegada' })).rejects.toThrow(/out of scope/)
+      mockRequirePermission.mockImplementationOnce(() => {
+        throw new Error('Missing permission orders:read')
+      })
+      await expect(call('online_orders_list', { venueId: 'v1', status: 'sin_llegada' })).rejects.toThrow(/Missing permission/)
+      expect(mockPagadosEnEspera).not.toHaveBeenCalled()
+    })
+
+    it('la descripción dice qué son y las dos salidas: devolver o «Ya se entregó»', () => {
+      expect(descriptions.get('online_orders_list')).toMatch(
+        /status=sin_llegada.*vencieron.*online_order_card_refund.*DELIVERED_NO_ARRIVAL.*«Ya se entregó»/,
+      )
+      const { status, cursor } = shapes.get('online_orders_list')!
+      expect(status.parse('sin_llegada')).toBe('sin_llegada')
+      expect(status.description).toMatch(/sin_llegada = /)
+      expect(cursor.description).toMatch(/al_llegar o sin_llegada/)
+    })
+  })
+
+  describe('hz:be9ff982:D1 · online_order_respond sobre uno ya pagado que espera a que llegue la clienta', () => {
+    const FILA = {
+      status: 'AWAITING_ARRIVAL',
+      salidaDeReservaId: null,
+      pickupDeadlineAt: new Date('2026-12-22T20:00:00.000Z'),
+      noArrivalAt: new Date('2026-12-22T20:01:00.000Z'),
+    }
+    /** Ya se cobró con tarjeta: nunca se manda a cobrar otra vez. El mismo texto que la ruta del panel. */
+    const YA_NO_ESTA_PAGADA =
+      'La cuenta de este pedido ya no está pagada completa. Revisa sus cobros y devoluciones antes de marcarlo entregado.'
+    // La Bandeja lo enseña ACCEPTED: el estado de espera nunca sale.
+    const pagado = {
+      ...enPreparacion,
+      paymentMode: 'CARD_ONLINE',
+      requiresAcceptance: false,
+      paymentStatus: 'PAID',
+      cardStatus: null,
+      card: { status: 'CAPTURED', amount: 186, capturedAmount: 186, authorizedAt: 'x', capturedAt: 'y' },
+    }
+    const responde = async (action: string, confirm?: boolean) =>
+      parse(await call('online_order_respond', { venueId: 'v1', orderId: 'ord1', action, confirm }))
+    /** Contesta lo mismo en la vista previa y al confirmar, sin ejecutar ni auditar. */
+    const seNiega = async (action: string, esperado: Record<string, unknown>) => {
+      for (const confirm of [undefined, true]) expect(await responde(action, confirm)).toEqual({ ok: false, ...esperado })
+      for (const m of [mockYaSeEntrego, mockReady, mockDelivered, mockCancel, mockReject, mockAudit]) expect(m).not.toHaveBeenCalled()
+    }
+    const fila = (o: Record<string, unknown> = {}) => prismaMock.onlineOrder.findFirst.mockResolvedValue({ ...FILA, ...o } as any)
+    beforeEach(() => {
+      jest.useFakeTimers({
+        now: new Date('2026-12-23T18:00:00Z'),
+        doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'setInterval', 'queueMicrotask'],
+      })
+      prismaMock.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' } as any)
+      mockGetInboxOrder.mockResolvedValue(pagado)
+      fila()
+    })
+    afterEach(() => {
+      jest.useRealTimers()
+      prismaMock.onlineOrder.findFirst.mockReset()
+    })
+
+    it('DELIVERED_NO_ARRIVAL: la vista previa dice en llano qué confirma y qué mueve; con confirm lo entrega y lo audita', async () => {
+      const previa = await responde('DELIVERED_NO_ARRIVAL')
+      expect(mockRequirePermission).toHaveBeenCalledWith('orders:update', 'v1')
+      expect(prismaMock.onlineOrder.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { orderId: 'ord1', venueId: 'v1' } }))
+      expect(previa).toEqual({
+        ok: false,
+        requiresConfirmation: true,
+        preview: {
+          accion: 'YA SE ENTREGÓ',
+          pedido: 'WABCD',
+          cliente: 'María G.',
+          total: 186,
+          platillos: ['2 × Flautas'],
+          efecto:
+            'Ya se cobraron $186.00 con tarjeta y venció el 22 dic a las 14:00 sin que nadie registrara la llegada de la clienta. Al confirmar dices que SÍ se lo llevó: queda como entregado y se descuenta del inventario. No manda comanda a la cocina, no mueve dinero y no se le avisa a la clienta.',
+        },
+        mensaje: 'Vuelve a llamar con confirm:true para aplicarlo.',
+      })
+      expect(mockYaSeEntrego).not.toHaveBeenCalled()
+
+      mockYaSeEntrego.mockResolvedValue({ outcome: 'OK', status: 'COMPLETED' })
+      expect(await responde('DELIVERED_NO_ARRIVAL', true)).toEqual({ ok: true, status: 'COMPLETED', estimatedReadyAt: null })
+      expect(mockYaSeEntrego.mock.calls).toEqual([[{ venueId: 'v1', orderId: 'ord1', staffId: 's1' }]])
+      expect(mockDelivered).not.toHaveBeenCalled()
+      expect(mockAudit).toHaveBeenCalledTimes(1)
+      expect(mockAudit).toHaveBeenCalledWith(
+        scope,
+        expect.objectContaining({ action: 'ONLINE_ORDER_DELIVERED_LATE_VIA_MCP', entityId: 'oo1', venueId: 'v1' }),
+      )
+    })
+
+    it('repetirlo cuando ya quedó entregado es éxito, sin ejecutar ni auditar otra vez', async () => {
+      mockGetInboxOrder.mockResolvedValue({ ...pagado, status: 'COMPLETED' })
+      for (const confirm of [undefined, true]) {
+        expect(await responde('DELIVERED_NO_ARRIVAL', confirm)).toMatchObject({ ok: true, status: 'COMPLETED', sinCambios: true })
+      }
+      for (const m of [mockYaSeEntrego, mockAudit]) expect(m).not.toHaveBeenCalled()
+    })
+
+    it('antes de vencer no se ofrece: todavía puede llegar; recién vencido y sin marcar, que espere', async () => {
+      fila({ pickupDeadlineAt: new Date('2026-12-24T02:00:00.000Z'), noArrivalAt: null })
+      await seNiega('DELIVERED_NO_ARRIVAL', {
+        status: 'ACCEPTED',
+        error:
+          'Este pedido ya pagado todavía puede recogerse (vence a las 20:00): cuando llegue la clienta, la cajera toca «Ya llegó». No se aplicó nada.',
+      })
+      fila({ noArrivalAt: null })
+      await seNiega('DELIVERED_NO_ARRIVAL', {
+        status: 'ACCEPTED',
+        error: 'Este pedido acaba de vencer y todavía se está marcando: vuelve a intentarlo en un minuto. No se aplicó nada.',
+      })
+    })
+
+    it('uno que no espera su llegada, o el de la salida de una clase, no es de aquí', async () => {
+      const error =
+        'Sólo sirve con un pedido pagado con tarjeta que venció sin que se registrara la llegada (online_orders_list con status=sin_llegada). No se aplicó nada.'
+      fila({ status: 'ACCEPTED' })
+      await seNiega('DELIVERED_NO_ARRIVAL', { status: 'ACCEPTED', error })
+      fila({ salidaDeReservaId: 'res1' })
+      await seNiega('DELIVERED_NO_ARRIVAL', { status: 'ACCEPTED', error })
+      mockGetInboxOrder.mockResolvedValue({ ...pagado, status: 'READY' })
+      await seNiega('DELIVERED_NO_ARRIVAL', { status: 'READY', error })
+    })
+
+    it('READY y DELIVERED: no prometen lo que al confirmar se rechaza; dicen quién lo suelta o, vencido, sus dos salidas', async () => {
+      // Vencido, marcado o todavía no: «Ya llegó» ya no lo suelta.
+      for (const noArrivalAt of [FILA.noArrivalAt, null]) {
+        fila({ noArrivalAt })
+        for (const action of ['READY', 'DELIVERED']) {
+          await seNiega(action, {
+            status: 'ACCEPTED',
+            error:
+              'Este pedido ya se pagó y venció sin que se registrara la llegada. Si la clienta sí se lo llevó, usa DELIVERED_NO_ARRIVAL; si no, devuélvelo con online_order_card_refund. No se aplicó nada.',
+          })
+        }
+      }
+      fila({ pickupDeadlineAt: new Date('2026-12-24T02:00:00.000Z'), noArrivalAt: null })
+      for (const action of ['READY', 'DELIVERED']) {
+        await seNiega(action, {
+          status: 'ACCEPTED',
+          error:
+            'Este pedido ya se pagó y espera a que llegue la clienta: todavía no se prepara. Cuando llegue, la cajera toca «Ya llegó». No se aplicó nada.',
+        })
+      }
+    })
+
+    it('CANCEL: no se cancela, se devuelve; si ya se está devolviendo, lo dice', async () => {
+      await seNiega('CANCEL', {
+        status: 'ACCEPTED',
+        error:
+          'Este pedido con tarjeta no se cancela: para regresarle el dinero a la clienta usa online_order_card_refund, que también lo cierra. No se aplicó nada.',
+      })
+      mockGetInboxOrder.mockResolvedValue({ ...pagado, refundRequestedAt: '2026-12-23T17:00:00.000Z' })
+      await seNiega('CANCEL', {
+        status: 'ACCEPTED',
+        error: 'Este pedido ya se está devolviendo a la clienta. No se aplicó nada.',
+      })
+      await seNiega('DELIVERED_NO_ARRIVAL', {
+        status: 'ACCEPTED',
+        refundRequestedAt: '2026-12-23T17:00:00.000Z',
+        error: expect.stringMatching(/se está devolviendo: no se marca entregado/),
+      })
+    })
+
+    it('mientras el banco confirma, ninguna afirma nada; con la cuenta debiendo algo, no se entrega', async () => {
+      mockGetInboxOrder.mockResolvedValue({ ...pagado, cardStatus: 'CONFIRMING', paymentStatus: 'PENDING' })
+      for (const action of ['READY', 'DELIVERED', 'CANCEL', 'DELIVERED_NO_ARRIVAL']) {
+        await seNiega(action, { error: 'Confirmando el pago con el banco; vuelve a consultar en unos segundos.' })
+      }
+      expect((await responde('REJECT')).error).toMatch(/motivo/)
+      const rechazo = await call('online_order_respond', { venueId: 'v1', orderId: 'ord1', action: 'REJECT', reason: 'OTHER' })
+      expect(parse(rechazo).error).toMatch(/Confirmando el pago/)
+      mockGetInboxOrder.mockResolvedValue({ ...pagado, paymentStatus: 'PARTIAL' })
+      // El que debe algo tampoco se marca al vencer: no se le promete «en un minuto».
+      for (const noArrivalAt of [FILA.noArrivalAt, null]) {
+        fila({ noArrivalAt })
+        await seNiega('DELIVERED_NO_ARRIVAL', { code: 'PAYMENT_REQUIRED', error: YA_NO_ESTA_PAGADA })
+      }
+    })
+
+    it('si cambió entre la vista previa y la confirmación, contesta su mensaje sin tronar ni auditar', async () => {
+      const HORA = '2026-12-23T17:00:00.000Z'
+      for (const [resultado, esperado] of [
+        [
+          { outcome: 'STALE', status: 'ACCEPTED' },
+          { status: 'ACCEPTED', error: expect.stringMatching(/ya cambió de estado/) },
+        ],
+        [
+          { outcome: 'STALE', status: 'COMPLETED', refundedAt: HORA },
+          { status: 'COMPLETED', refundedAt: HORA, error: expect.stringMatching(/ya se devolvió/) },
+        ],
+        [{ outcome: 'PAYMENT_REQUIRED' }, { code: 'PAYMENT_REQUIRED', error: YA_NO_ESTA_PAGADA }],
+        [{ outcome: 'CONFIRMING_PAYMENT' }, { error: expect.stringMatching(/Confirmando el pago/) }],
+        [{ outcome: 'NOT_FOUND' }, { error: 'Ese pedido no existe en este negocio.' }],
+      ] as const) {
+        mockYaSeEntrego.mockResolvedValue(resultado)
+        expect(await responde('DELIVERED_NO_ARRIVAL', true)).toEqual({ ok: false, ...esperado })
+      }
+      expect(mockAudit).not.toHaveBeenCalled()
+    })
+
+    it('de otro negocio, o uno que no existe en éste, no se toca', async () => {
+      const args = { orderId: 'ord1', action: 'DELIVERED_NO_ARRIVAL', confirm: true }
+      await expect(call('online_order_respond', { ...args, venueId: 'foreign' })).rejects.toThrow(/out of scope/)
+      mockGetInboxOrder.mockResolvedValue(null)
+      expect(parse(await call('online_order_respond', { ...args, venueId: 'v1' }))).toEqual({
+        ok: false,
+        error: 'Ese pedido no existe en este negocio.',
+      })
+      expect(mockYaSeEntrego).not.toHaveBeenCalled()
+    })
+
+    it('la descripción no promete un aviso a la clienta, y «Ya llegó» no se puede marcar desde aquí', () => {
+      const d = descriptions.get('online_order_respond')!
+      expect(d).toMatch(/DELIVERED_NO_ARRIVAL \(«Ya se entregó»\).*no se le avisa a la clienta/)
+      expect(d).toMatch(/«Ya llegó».*la caja/)
+      const { action } = shapes.get('online_order_respond')!
+      expect(action.options).toEqual(['ACCEPT', 'REJECT', 'READY', 'DELIVERED', 'CANCEL', 'PREPARE_NOW', 'DELIVERED_NO_ARRIVAL'])
+    })
+  })
+
+  describe('hz:be9ff982:D1 · la casilla «Tarjeta con la caja apagada» (cardAlLlegar)', () => {
+    const CAMBIO = { venueId: 'v1', changes: { cardAlLlegar: true } }
+    const RESUMEN = 'Tarjeta con la caja apagada: no → sí'
+    /** Todo lo que pide la casilla, cumplido, con la casilla apagada. */
+    const LISTA = { ...AJUSTES, requiresAcceptance: false, prepareOnArrival: true, cardOnlineNadie: true, cardAlLlegar: false }
+    const SIN_CAJA =
+      'Ninguna caja puede recibir pedidos pagados todavía: actualiza la terminal o el POS y ábrelo una vez con alguien que pueda cobrar.'
+
+    it('settings: se lee con los demás ajustes, y la descripción dice qué es y qué exige', async () => {
+      mockGetSettings.mockResolvedValue({ ...AJUSTES, cardAlLlegar: true })
+      const r = parse(await call('online_ordering_settings', { venueId: 'v1' }))
+      expect(r.ajustes).toMatchObject({ cardAlLlegar: true, cardLlegada: { enabled: true, offeredNow: false } })
+      expect(descriptions.get('online_ordering_settings')).toMatch(/cardAlLlegar.*al pedir.*cuando llegue.*cardLlegada.*offeredNow/)
+    })
+
+    it('configure: la vista previa enseña «no → sí» y qué cambia para la clienta; apagarla, sólo su renglón', async () => {
+      mockGetSettings.mockResolvedValue(LISTA)
+      const prender = parse(await call('online_ordering_configure', CAMBIO))
+      expect(prender).toMatchObject({ ok: false, requiresConfirmation: true })
+      expect(prender.preview.cambios).toEqual([{ campo: 'cardAlLlegar', de: false, a: true, resumen: RESUMEN }])
+      expect(prender.preview.efecto).toBe(
+        'Con la caja apagada, a la clienta se le cobra su tarjeta AL PEDIR y su pedido se prepara cuando llegue.',
+      )
+      expect(mockUpdateSettings).not.toHaveBeenCalled()
+
+      mockGetSettings.mockResolvedValue({ ...AJUSTES, cardAlLlegar: true })
+      const { preview } = parse(await call('online_ordering_configure', { venueId: 'v1', changes: { cardAlLlegar: false } }))
+      expect(preview.cambios).toEqual([{ campo: 'cardAlLlegar', de: true, a: false, resumen: 'Tarjeta con la caja apagada: sí → no' }])
+      expect(preview).not.toHaveProperty('efecto')
+    })
+
+    it('configure: al confirmar la guarda y la audita; lo que falta para prenderla se dice con su mensaje, sin escribir', async () => {
+      mockUpdateSettings.mockResolvedValue({ ...AJUSTES, cardAlLlegar: true })
+      expect(parse(await call('online_ordering_configure', { ...CAMBIO, confirm: true }))).toMatchObject({
+        ok: true,
+        ajustes: { cardAlLlegar: true },
+      })
+      expect(mockUpdateSettings).toHaveBeenCalledWith('v1', { cardAlLlegar: true }, 's1')
+      expect(mockAudit).toHaveBeenCalledTimes(1)
+      mockAudit.mockClear()
+
+      const falta = 'Para cobrar con tarjeta al pedir con la caja apagada, prende antes «Pedir con la caja apagada».'
+      mockUpdateSettings.mockRejectedValue(new ConflictError(falta, 'CARD_AL_LLEGAR_REQUIRES', { falta: 'AL_LLEGAR' }))
+      expect(parse(await call('online_ordering_configure', { ...CAMBIO, confirm: true }))).toEqual({
+        ok: false,
+        code: 'CARD_AL_LLEGAR_REQUIRES',
+        sinCambios: true,
+        error: `${falta} No se aplicó ningún cambio.`,
+      })
+      expect(mockAudit).not.toHaveBeenCalled()
+      expect(descriptions.get('online_ordering_configure')).toMatch(/cardAlLlegar.*CARD_AL_LLEGAR_REQUIRES/)
+    })
+
+    it.each<[string, Record<string, unknown>, boolean, string]>([
+      [
+        'NADIE',
+        { requiresAcceptance: true },
+        true,
+        'Para cobrar con tarjeta al pedir con la caja apagada, la tienda debe estar en «No, entran solos».',
+      ],
+      [
+        'AL_LLEGAR',
+        { prepareOnArrival: false },
+        true,
+        'Para cobrar con tarjeta al pedir con la caja apagada, prende antes «Pedir con la caja apagada».',
+      ],
+      [
+        'TARJETA_NADIE',
+        { cardOnlineNadie: false },
+        true,
+        'Para cobrar con tarjeta al pedir con la caja apagada, prende antes el pago con tarjeta de «No, entran solos».',
+      ],
+      ['CAJA', {}, false, SIN_CAJA],
+    ])('configure: la vista previa ya dice que falta %s, sin escribir', async (_falta, actual, hayCaja, mensaje) => {
+      mockGetSettings.mockResolvedValue({ ...LISTA, ...actual })
+      mockHayPagados.mockResolvedValue(hayCaja)
+      expect(parse(await call('online_ordering_configure', CAMBIO))).toEqual({
+        ok: false,
+        code: 'CARD_AL_LLEGAR_REQUIRES',
+        sinCambios: true,
+        error: `${mensaje.replace(/\.$/, '')}. No se aplicó ningún cambio.`,
+      })
+      expect(mockUpdateSettings).not.toHaveBeenCalled()
+    })
+
+    it('configure: prender las cuatro cosas en el mismo cambio pasa a la vista previa normal', async () => {
+      mockGetSettings.mockResolvedValue({ ...AJUSTES, requiresAcceptance: true, prepareOnArrival: false, cardOnlineNadie: false })
+      const changes = { requiresAcceptance: false, prepareOnArrival: true, cardOnlineNadie: true, cardAlLlegar: true }
+      const r = parse(await call('online_ordering_configure', { venueId: 'v1', changes }))
+      expect(r).toMatchObject({ requiresConfirmation: true })
+      expect(r.preview.efecto).toBeDefined()
+    })
+
+    it('configure: apagarla o repetirla ya prendida no pregunta por lo que falta', async () => {
+      mockHayPagados.mockResolvedValue(false)
+      mockGetSettings.mockResolvedValue({ ...LISTA, cardAlLlegar: true })
+      await call('online_ordering_configure', { venueId: 'v1', changes: { cardAlLlegar: false } })
+      const repetir = parse(await call('online_ordering_configure', { venueId: 'v1', changes: { cardAlLlegar: true, minOrderAmount: 5 } }))
+      expect(repetir).toMatchObject({ requiresConfirmation: true })
+      expect(mockHayPagados).not.toHaveBeenCalled()
+    })
+
+    it('de otro negocio o sin online-orders:manage no se cambia', async () => {
+      await expect(call('online_ordering_configure', { ...CAMBIO, venueId: 'foreign', confirm: true })).rejects.toThrow(/out of scope/)
+      mockRequirePermission.mockImplementationOnce(() => {
+        throw new Error('Missing permission online-orders:manage')
+      })
+      await expect(call('online_ordering_configure', { ...CAMBIO, confirm: true })).rejects.toThrow(/Missing permission/)
+      expect(mockUpdateSettings).not.toHaveBeenCalled()
     })
   })
 

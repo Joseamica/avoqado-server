@@ -82,7 +82,7 @@ export const historialInventario: Exportador<FiltrosHistorial, FilaHistorial> = 
     if (ctx.esSuperadmin) return null
     if (await venueIsExemptFromPlanGating(ctx.venueId)) return null
     if (await venueHasFeatureAccess(ctx.venueId, 'INVENTORY_TRACKING')) return null
-    return sinFuncion('INVENTORY_TRACKING')
+    return sinFuncion('INVENTORY_TRACKING', ctx.venueId)
   },
   columnas: HISTORIAL_INVENTARIO_COLUMNAS,
   contar: (venueId, f, corte) => countGlobalMovementsForExportHasta(venueId, f, corte),

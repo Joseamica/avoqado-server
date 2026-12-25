@@ -19,6 +19,7 @@ import { settleBasicSeats, settleSeatsAfterHybridDelivery, unsettledCheckoutSeat
 import { isBasicPlanDefinition } from './basicPlanAccess'
 import { finDelSegundoDeLaFrontera } from './hybridPlanCatchUp'
 import { cicloDeLaFactura } from './cicloDeLaFactura'
+import { finDeLaConcesion, recortarConcesiones } from './hybridCoverage'
 import { detectarPagadaAparteDespues } from '@/services/billing/pagadaAparteQueElPlanDa'
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
 import { casoDeFacturaSinEntregar, llaveDelCaso } from '@/services/moneyCases/facturaPagadaSinEntregar'
@@ -31,7 +32,12 @@ import {
   TIMEOUT_CON_ESPERA_DEL_CANDADO_MS,
   tomarCandadosDelPlan,
 } from '@/services/planesLibres/planQueManda'
-import { antesDeEntregarUnPlan, contratosV2DeOrigenTerminados, entregarElCambioDePlan } from '@/services/planesLibres/entregaDePlan'
+import {
+  anotarPasoAGratis,
+  antesDeEntregarUnPlan,
+  contratosV2DeOrigenTerminados,
+  entregarElCambioDePlan,
+} from '@/services/planesLibres/entregaDePlan'
 
 const idOf = (value: string | { id: string } | null | undefined) => (typeof value === 'string' ? value : value?.id)
 const mismatch = () =>
@@ -128,14 +134,19 @@ export const vencerSuApunte =
 
 /**
  * Una a la vez por compra: la entrega y la salida de la que no se pudo entregar (`terminarCompraSinEntregar`) comparten este candado.
- * `assertLive`: que siga tomado, antes de cada escritura.
+ * `assertLive`: que siga tomado, antes de cada escritura. `hybrid-close` es el del cierre sin cobrar (hz:126035cb:D19): va aparte porque
+ * por dentro entrega, y con la misma llave se esperaría a sí mismo.
  */
-export async function conCandadoDeLaEntrega<T>(purchaseId: string, hacer: (assertLive: () => Promise<void>) => Promise<T>): Promise<T> {
+export async function conCandadoDeLaEntrega<T>(
+  purchaseId: string,
+  hacer: (assertLive: () => Promise<void>) => Promise<T>,
+  candado: 'hybrid-delivery' | 'hybrid-close' = 'hybrid-delivery',
+): Promise<T> {
   const deadline = Date.now() + 550000
   // ponytail: one connection per in-flight purchase; move to fenced leases only if this becomes material load.
   return prisma.$transaction(
     async lock => {
-      await lock.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`hybrid-delivery:${purchaseId}`}))::text`
+      await lock.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`${candado}:${purchaseId}`}))::text`
       return hacer(async () => {
         if (Date.now() >= deadline) throw mismatch()
         await lock.$queryRaw`SELECT 1`
@@ -163,9 +174,24 @@ export async function quedaOtroCobro(venueId: string, purchaseId: string, suscri
     select: { id: true },
   })
   if (daPlan) return true
+  return quedaAlgoPorCobrar(venueId, purchaseId, suscripcion, vistas)
+}
+
+/**
+ * Lo que quedó abierto en la suscripción se anula y cada factura pagada que nunca se entregó queda en su caso. `true`: Stripe está cobrando
+ * algo ahora, y eso no se anula: se vuelve a preguntar en la siguiente vuelta.
+ */
+async function quedaAlgoPorCobrar(venueId: string, purchaseId: string, suscripcion: string, vistas: string[] = []): Promise<boolean> {
   const { cerrarFacturasSinPagar } = await import('./hybridProvision.service')
   const { abrirCasoDeFacturaSinEntregar } = await import('@/services/planesLibres/barrido.service')
-  const revisadas = new Set(vistas)
+  // Las que ya tienen su periodo, de una vez: sin ellas se vuelve a leer la lista de Stripe por cada mes que pagó.
+  const entregadas = await prisma.hybridPaymentPeriod.findMany({
+    where: { venueId, stripeSubscriptionId: suscripcion },
+    select: { stripeInvoiceId: true },
+    orderBy: [{ endsAt: 'desc' }, { id: 'desc' }],
+    take: 100,
+  })
+  const revisadas = new Set([...vistas, ...entregadas.map(p => p.stripeInvoiceId)])
   for (;;) {
     const facturas = await cerrarFacturasSinPagar(suscripcion, revisadas)
     if (facturas === 'CERRADAS') return false
@@ -257,11 +283,19 @@ async function reconcileInvoice(
   // ran and the plan it was replacing goes on; its choice belongs to the plan it bought, which never governed, and applying it turned
   // off people who fit in the plan that goes on. That plan's own choice still applies (`seleccionPorAplicar`). B4 P6: a refunded one
   // that never got delivered does get here paid; its choice doesn't count either: the plan it bought never governed.
+  // hz:e5b93316:D6: ni con el contrato que iba a reemplazar todavía vivo: ése puede tener tope (el Básico), y abandonar el pago apagaba a
+  // quien no había elegido aunque su plan seguía.
+  const sinSuEleccion = async () =>
+    quote.lines.some(line => line.planId) ||
+    !!(await prisma.hybridContract.findFirst({
+      where: { venueId, stripeSubscriptionId: { in: quote.replaces }, endedAt: null },
+      select: { id: true },
+    }))
   const ajustarElEquipo = async () => {
     if (quote.replaces.length > 0)
       await executeSeatReconciliation(
         venueId,
-        quote.lines.some(line => line.planId) ? {} : { keepStaffVenueIds: await unsettledCheckoutSeatChoice(purchaseId, quote) },
+        (await sinSuEleccion()) ? {} : { keepStaffVenueIds: await unsettledCheckoutSeatChoice(purchaseId, quote) },
       )
     else if (hasBasicPlan || purchase.contracts.some(contract => contract.planTier)) await executeSeatReconciliation(venueId)
   }
@@ -328,6 +362,18 @@ async function reconcileInvoice(
     if (esV2 && conCredito.gt(0)) return { status: 'PAYMENT_REVERSED', issue: 'HYBRID_PAYMENT_REVERSED' }
   }
   if (!sigueEnSuGracia && ['canceled', 'incomplete_expired'].includes(sub.status)) {
+    // hz:126035cb:D21: pagar tarde no revive una función suelta, así que su factura abierta se anula ANTES de terminarla: si Stripe falla,
+    // el contrato sigue abierto y la vuelta siguiente lo repite (su acceso se acaba solo, por la fecha de sus concesiones). Lo que paguen
+    // con el contrato ya terminado abre su caso. Un plan nuevo no: pagar tarde sí se lo entrega (R21). La que nunca se entregó, tampoco:
+    // la termina quien termina las compras sin entregar.
+    if (!esV2 && purchase.status === 'COMPLETED') {
+      if (purchase.contracts.some(contract => !contract.endedAt)) {
+        if (await quedaAlgoPorCobrar(venueId, purchaseId, sub.id)) return { status: 'PAYMENT_PENDING' }
+      } else if (invoice.status === 'paid') {
+        const { abrirCasoDeFacturaSinEntregar } = await import('@/services/planesLibres/barrido.service')
+        await abrirCasoDeFacturaSinEntregar(venueId, { purchaseId, stripeSubscriptionId: sub.id }, invoiceId)
+      }
+    }
     await assertLive()
     await prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT id FROM "HybridPurchase" WHERE id = ${purchaseId} FOR UPDATE`
@@ -489,7 +535,12 @@ async function reconcileInvoice(
     const current = await tx.hybridPurchase.findUniqueOrThrow({ where: { id: purchaseId, venueId } })
     if (['CANCELLED', 'EXPIRED'].includes(current.status)) throw mismatch()
     const before = await tx.hybridPaymentPeriod.findUnique({ where: { stripeInvoiceId: invoiceId } })
-    const contracts = await tx.hybridContract.findMany({ where: { purchaseId, venueId }, orderBy: { id: 'asc' }, take: 9 })
+    const contracts = await tx.hybridContract.findMany({
+      where: { purchaseId, venueId },
+      include: { publication: { select: { definition: true } } },
+      orderBy: { id: 'asc' },
+      take: 9,
+    })
     const conV2 = composition.some(line => contracts.find(c => c.id === line.contractId)?.planId)
     const terminado = composition.some(line => !contracts.some(c => c.id === line.contractId && !c.endedAt))
     // Ola r10 (A2, Codex b1e r8 #1): un periodo v2 que no cubre queda sellado aunque Stripe lo vea pagado: nunca se entregó y su contrato
@@ -517,6 +568,9 @@ async function reconcileInvoice(
       },
       update: { fundedAmount: funding.funded, refundedAmount: funding.refunded, disputed, ...revertido },
     })
+    // hz:126035cb:D20: empezó otro mes: los 3 días del anterior ya no hacen falta. De TODA la compra (en la factura nueva pueden faltar
+    // funciones) y antes de ver si este pago vale: con el mes nuevo devuelto, el anterior no la deja prendida.
+    await recortarConcesiones(tx, venueId, contracts, period.startsAt)
     // B4 P6: la factura pagada de un contrato v2 que no respalda su plan abre aquí su caso de dinero, sea cual sea la salida de abajo. La
     // fila de la compra ya está tomada: dos entregas a la vez no ven el mismo cambio (`before`), y la misma entrega repetida no abre otro.
     const v2 = contracts.find(c => c.planId && composition.some(line => line.contractId === c.id))
@@ -578,8 +632,6 @@ async function reconcileInvoice(
     if (sinCubrir) return { status: 'PAYMENT_REVERSED', issue: 'HYBRID_PAYMENT_REVERSED' }
     if (!previous && contracts.some(c => c.revision !== purchase.contracts.find(original => original.id === c.id)?.revision))
       throw mismatch()
-    // Planes libres E3: las de un plan v2 duran su periodo + la gracia (el trigger lo acepta sólo con `planId`); las de hoy, igual.
-    const conGracia = new Date(period.endsAt.getTime() + GRACIA_DIAS * 86_400_000)
     const inserted = await tx.capabilityGrant.createMany({
       data: composition.flatMap(line =>
         line.featureCodes.map(featureCode => ({
@@ -589,7 +641,7 @@ async function reconcileInvoice(
           contractId: line.contractId,
           paymentPeriodId: period.id,
           startsAt: period.startsAt,
-          endsAt: contracts.find(c => c.id === line.contractId)?.planId ? conGracia : period.endsAt,
+          endsAt: finDeLaConcesion(contracts.find(c => c.id === line.contractId)!, period.endsAt),
         })),
       ),
       skipDuplicates: true,
@@ -666,6 +718,31 @@ async function reconcileInvoice(
           origenes,
           topeAntes: antes.topeAntes,
         })
+      if (!hasBasicPlan && !quote.lines.some(line => line.planTier || line.planId)) {
+        // hz:e5b93316:D6: el cobro de su plan no se hizo y ya compró funciones aparte. Ese cobro se cierra: ni «Pagar ahora» ni «No pudimos
+        // cobrar»; en sus 3 días ve lo mismo que a quien no le rechazaron nada, y si quiere su plan lo paga con «Pagar con tarjeta».
+        const cerrados = await tx.cobroAlVencer.updateManyAndReturn({
+          where: { venueId, estado: { in: ['FALLO', 'REVISAR'] } },
+          data: { estado: 'REEMPLAZADO', revision: { increment: 1 } },
+          select: { id: true, importeCents: true, stripePaymentMethodId: true },
+        })
+        for (const { id, ...cobro } of cerrados)
+          await writeLegacyActivityAuditTx(tx, {
+            staffId: purchase.quotedById,
+            venueId,
+            action: 'COBRO_AL_VENCER_REEMPLAZADO',
+            entity: 'CobroAlVencer',
+            entityId: id,
+            data: { purchaseId, ...cobro },
+          })
+        await anotarPasoAGratis(tx, {
+          venueId,
+          purchaseId,
+          staffId: purchase.quotedById,
+          aceptadaEn: purchase.acceptedAt,
+          reemplaza: replaced,
+        })
+      }
       await tx.hybridPurchase.update({ where: { id: purchaseId }, data: { status: 'COMPLETED', lastIssue: null } })
     }
     if (inserted.count || restored.count) {

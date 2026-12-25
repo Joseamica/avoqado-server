@@ -1,7 +1,7 @@
 {
   "pagina": "windows/reservas/crear-cita",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b",
+  "sourceRef": "34d9921851d12555a99acfda83eb5f9a06d0850f",
   "version": "2.25.76-escritorio",
   "pasos": [
     {
@@ -13,7 +13,7 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarTabHost.kt",
-      "linea": 141,
+      "linea": 125,
       "cita": "Icon(Icons.Filled.Add, \"Crear\")"
     },
     {
@@ -25,7 +25,7 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarTabHost.kt",
-      "linea": 280,
+      "linea": 282,
       "cita": "label = \"Crear cita\","
     },
     {
@@ -96,7 +96,7 @@
     {
       "permiso": "menu:read",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/data/ProductsRepository.kt",
-      "linea": 195
+      "linea": 206
     },
     {
       "permiso": "customers:read",
@@ -125,12 +125,12 @@
     {
       "afirmacion": "Desde la 2.25.76 crear necesita internet: sin red no se guarda nada en el aparato",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 216
+      "linea": 228
     },
     {
       "afirmacion": "«Sin conexión: para crear una reserva necesitas internet. Inténtalo cuando regrese.»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 413
+      "linea": 434
     },
     {
       "afirmacion": "Lo escrito sigue ahí: el aviso no cierra el formulario",
@@ -145,7 +145,7 @@
     {
       "afirmacion": "No se repite solo: un solo envío con su tope",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 202
+      "linea": 214
     },
     {
       "afirmacion": "Si sigue sin respuesta: «No sabemos si se creó»",
@@ -155,7 +155,7 @@
     {
       "afirmacion": "«Sin conexión: no sabemos si se creó. Toca «Crear» otra vez cuando regrese el internet: no se duplica.»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 400
+      "linea": 420
     },
     {
       "afirmacion": "El segundo «Crear» del mismo formulario lleva la misma llave",
@@ -170,22 +170,22 @@
     {
       "afirmacion": "«Ya se había mandado con otros datos: revisa la agenda antes de crearla otra vez.»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 401
+      "linea": 421
     },
     {
       "afirmacion": "Versión anterior: lo guardado sin internet sale en Operaciones por revisar con su motivo",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 403
+      "linea": 423
     },
     {
       "afirmacion": "Versión anterior, cita nueva: «Pudo haberse creado: búscala en la agenda…»",
       "archivo": "app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineViewModel.kt",
-      "linea": 573
+      "linea": 615
     },
     {
       "afirmacion": "Versión anterior, cita nueva: «Era para <nombre> · <día/mes hora>»",
       "archivo": "app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineViewModel.kt",
-      "linea": 602
+      "linea": 643
     }
   ],
   "rutas": [
@@ -197,12 +197,12 @@
     {
       "ruta": "Antes: el interruptor de reservas es de ESTA computadora (sus preferencias), no del negocio",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/onboarding/ActivateReservationsViewModel.kt",
-      "linea": 76
+      "linea": 77
     },
     {
       "ruta": "Antes: el interruptor se lee de las preferencias seguras del equipo",
       "archivo": "app/src/main/java/com/avoqado/pos/core/data/local/SecureStorage.kt",
-      "linea": 183
+      "linea": 209
     },
     {
       "ruta": "Antes WINDOWS: las preferencias seguras son un archivo de la carpeta de datos de esta computadora",
@@ -217,7 +217,7 @@
     {
       "ruta": "Antes: sin activar, «Más» ofrece «Reservaciones»",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 711
+      "linea": 761
     },
     {
       "ruta": "Antes: el botón «Activar reservas»",
@@ -267,7 +267,7 @@
     {
       "ruta": "Problema: «Ya hay una cita de <nombre> el <día> a las <hora> (<folio>).»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationViewModel.kt",
-      "linea": 594
+      "linea": 600
     },
     {
       "ruta": "Problema: el botón «Ver la cita»",
@@ -277,7 +277,7 @@
     {
       "ruta": "Problema: «Ver la cita» sólo abre la cita; la lista de espera se queda como está",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationViewModel.kt",
-      "linea": 584
+      "linea": 590
     },
     {
       "ruta": "Problema: el botón «Crear otra»",
@@ -287,12 +287,77 @@
     {
       "ruta": "Problema: «Quitar» en la fila de la lista de espera",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistScreen.kt",
-      "linea": 219
+      "linea": 281
     },
     {
       "ruta": "Problema: el SERVIDOR busca la misma ficha o teléfono, a la misma hora y con el mismo servicio",
       "archivo": "avoqado-server/src/services/reservation/citaIgual.ts",
       "linea": 74
+    },
+    {
+      "ruta": "Problema: «No tienes permiso para ver el calendario» · «Pídeselo a tu gerente.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarioSinLeer.kt",
+      "linea": 46
+    },
+    {
+      "ruta": "Problema: «Pide a un gerente su PIN para verlo.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarioSinLeer.kt",
+      "linea": 48
+    },
+    {
+      "ruta": "Problema: *Pedir PIN de gerente* y *Reintentar*",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarioSinLeer.kt",
+      "linea": 37
+    },
+    {
+      "ruta": "Problema: «Sin conexión» en el Calendario",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarioSinLeer.kt",
+      "linea": 50
+    },
+    {
+      "ruta": "Problema: «No se pudo cargar el calendario»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarioSinLeer.kt",
+      "linea": 52
+    },
+    {
+      "ruta": "Problema: «No se pudieron cargar las clases.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarTabHost.kt",
+      "linea": 160
+    },
+    {
+      "ruta": "Problema: «Sin actualizar desde las 09:02»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarioSinLeer.kt",
+      "linea": 58
+    },
+    {
+      "ruta": "Problema: *Actualizar* junto a la hora",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarTabHost.kt",
+      "linea": 168
+    },
+    {
+      "ruta": "Problema: sin internet, la hora va junto a «Sin conexión»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarTabHost.kt",
+      "linea": 144
+    },
+    {
+      "ruta": "Problema: el Calendario se pone al día solo cada 30 segundos, y con el PIN la recarga vuelve a dar «no»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarViewModel.kt",
+      "linea": 106
+    },
+    {
+      "ruta": "Problema: con internet la búsqueda es de todo el negocio, y dice si hay más («… escribe más para afinar»)",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/domain/BusquedaDeClientes.kt",
+      "linea": 78
+    },
+    {
+      "ruta": "Problema: «Sin conexión: buscando sólo entre los clientes guardados en este aparato»",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/domain/BusquedaDeClientes.kt",
+      "linea": 17
+    },
+    {
+      "ruta": "Problema: «No se pudo buscar en el servidor: mostrando sólo los clientes guardados en este aparato»",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/domain/BusquedaDeClientes.kt",
+      "linea": 24
     }
   ],
   "aparato": {

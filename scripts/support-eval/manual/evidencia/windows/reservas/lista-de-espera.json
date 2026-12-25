@@ -1,7 +1,7 @@
 {
   "pagina": "windows/reservas/lista-de-espera",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "1fce0855de435e5ead13eea0fedd2844027c63cd",
+  "sourceRef": "34d9921851d12555a99acfda83eb5f9a06d0850f",
   "version": "sin publicar; sale en 2.25.87-escritorio o después",
   "pasos": [
     {
@@ -13,79 +13,79 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 723,
+      "linea": 738,
       "cita": "label = \"Lista de espera\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 724,
+      "linea": 739,
       "cita": "onClick = onOpenWaitlist,"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistScreen.kt",
-      "linea": 97,
+      "linea": 80,
       "cita": "primaryActionIcon = Icons.Filled.Add,"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/AddWaitlistSheet.kt",
-      "linea": 94,
+      "linea": 103,
       "cita": "title = \"Agregar a la lista de espera\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/AddWaitlistSheet.kt",
-      "linea": 82,
+      "linea": 89,
       "cita": "var isGuest by remember { mutableStateOf(true) }"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/AddWaitlistSheet.kt",
-      "linea": 160,
+      "linea": 169,
       "cita": "text = \"Invitado\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/AddWaitlistSheet.kt",
-      "linea": 165,
+      "linea": 174,
       "cita": "if (isGuest) {"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/AddWaitlistSheet.kt",
-      "linea": 183,
+      "linea": 198,
       "cita": "placeholder = \"Buscar cliente\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/AddWaitlistSheet.kt",
-      "linea": 169,
+      "linea": 178,
       "cita": "placeholder = \"Nombre\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/AddWaitlistSheet.kt",
-      "linea": 235,
+      "linea": 254,
       "cita": "text = \"Personas\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/AddWaitlistSheet.kt",
-      "linea": 256,
+      "linea": 275,
       "cita": "text = \"Fecha y hora\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/AddWaitlistSheet.kt",
-      "linea": 115,
+      "linea": 124,
       "cita": "text = \"Agregar\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistScreen.kt",
-      "linea": 291,
+      "linea": 275,
       "cita": "TextButton(onClick = onPromote) { Text(\"Promover\") }"
     },
     {
@@ -133,19 +133,19 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistScreen.kt",
-      "linea": 297,
+      "linea": 281,
       "cita": ") { Text(\"Quitar\") }"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistScreen.kt",
-      "linea": 176,
+      "linea": 159,
       "cita": "title = \"¿Quitar a ${entry.displayName} de la lista de espera?\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistScreen.kt",
-      "linea": 186,
+      "linea": 169,
       "cita": "viewModel.removeEntry(entry.id)"
     }
   ],
@@ -200,7 +200,7 @@
     {
       "featureCode": "RESERVATIONS",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuViewModel.kt",
-      "linea": 266
+      "linea": 269
     },
     {
       "featureCode": "RESERVATIONS",
@@ -222,7 +222,7 @@
     {
       "afirmacion": "Desde 2.25.86: mientras manda, la ventana no se cierra",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistScreen.kt",
-      "linea": 218
+      "linea": 202
     },
     {
       "afirmacion": "Desde 2.25.86: un corte de la conexión no repite solo el alta",
@@ -232,7 +232,7 @@
     {
       "afirmacion": "Si falla, la ventana no se cierra: sólo el éxito la cierra",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistScreen.kt",
-      "linea": 221
+      "linea": 205
     },
     {
       "afirmacion": "Desde 2.25.86: «No se pudo agregar» trae el motivo",
@@ -247,12 +247,12 @@
     {
       "afirmacion": "Desde 2.25.86: la lista que no se pudo cargar lo dice y ofrece «Reintentar»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistScreen.kt",
-      "linea": 147
+      "linea": 130
     },
     {
       "afirmacion": "Desde 2.25.87: «Quitar» pregunta antes, y la baja sólo sale al confirmar",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistScreen.kt",
-      "linea": 186
+      "linea": 169
     },
     {
       "afirmacion": "«No se pudo quitar» trae el motivo",
@@ -269,7 +269,7 @@
     {
       "ruta": "Antes: «Lista de espera» sólo con reservaciones prendidas y en el plan",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 719
+      "linea": 734
     },
     {
       "ruta": "Antes: el interruptor de reservas es de ESTA computadora (sus preferencias), no del negocio",
@@ -279,7 +279,7 @@
     {
       "ruta": "Antes: el interruptor se lee de las preferencias seguras del equipo",
       "archivo": "app/src/main/java/com/avoqado/pos/core/data/local/SecureStorage.kt",
-      "linea": 203
+      "linea": 209
     },
     {
       "ruta": "Antes WINDOWS: las preferencias seguras son un archivo de la carpeta de datos de esta computadora",
@@ -294,22 +294,22 @@
     {
       "ruta": "Problema: «Agregar» apagado dice qué falta (invitado)",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/AddWaitlistSheet.kt",
-      "linea": 105
+      "linea": 114
     },
     {
       "ruta": "Problema: «Agregar» apagado dice qué falta (cliente)",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/AddWaitlistSheet.kt",
-      "linea": 107
+      "linea": 116
     },
     {
       "ruta": "Problema: «Promover» y «Quitar» sólo en «Esperando»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistScreen.kt",
-      "linea": 290
+      "linea": 274
     },
     {
       "ruta": "Promover abre «Crear cita» con sus datos",
       "archivo": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt",
-      "linea": 784
+      "linea": 813
     },
     {
       "ruta": "T11-6: agregar otra vez crea otra entrada en el SERVIDOR (no deduplica)",
@@ -340,6 +340,21 @@
       "ruta": "Problema: quien se agrega otra vez entra como nuevo, después de los que esperan",
       "archivo": "avoqado-server/src/services/dashboard/reservationWaitlist.service.ts",
       "linea": 92
+    },
+    {
+      "ruta": "Problema: con internet la búsqueda es de todo el negocio, y dice si hay más («… escribe más para afinar»)",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/domain/BusquedaDeClientes.kt",
+      "linea": 78
+    },
+    {
+      "ruta": "Problema: «Sin conexión: buscando sólo entre los clientes guardados en este aparato»",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/domain/BusquedaDeClientes.kt",
+      "linea": 17
+    },
+    {
+      "ruta": "Problema: «No se pudo buscar en el servidor: mostrando sólo los clientes guardados en este aparato»",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/domain/BusquedaDeClientes.kt",
+      "linea": 24
     }
   ],
   "aparato": {

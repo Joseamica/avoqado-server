@@ -7,6 +7,12 @@ jest.mock('@/services/credits/vigenciaDesdePrimeraClase', () => ({
   ...jest.requireActual('@/services/credits/vigenciaDesdePrimeraClase'),
   recalcularVigenciaDeReservas: jest.fn(async () => undefined),
 }))
+// Con qué entró cada persona se prueba contra Postgres (integration/classSession/lista-de-la-clase).
+jest.mock('@/services/reservation/conQueEntro', () => ({
+  PARA_SABER_CON_QUE_ENTRO: { depositStatus: true, depositAmount: true, checkedInAt: true, statusLog: true },
+  horaDeLlegada: jest.fn(() => null),
+  conQueEntraron: jest.fn(async (_venueId: string, personas: { id: string }[]) => new Map(personas.map(p => [p.id, { kind: 'NONE' }]))),
+}))
 jest.mock('@/services/venueSalesGuard', () => ({
   __esModule: true,
   assertVenueSalesEnabled: jest.fn(),
@@ -151,6 +157,7 @@ const makeLockedSession = (overrides: Record<string, any> = {}) => ({
 
 describe('ClassSession Dashboard Service', () => {
   beforeEach(() => {
+    prismaMock.aggregatorConnection.findMany.mockResolvedValue([]) // negocio sin pases
     prismaMock.product.findFirst.mockReset()
     prismaMock.staffVenue.findFirst.mockReset()
     prismaMock.classSession.findFirst.mockReset()
@@ -179,6 +186,10 @@ describe('ClassSession Dashboard Service', () => {
   })
 
   describe('getClassSession', () => {
+    beforeEach(() => {
+      prismaMock.reservation.findMany.mockResolvedValue([])
+      prismaMock.reservation.count.mockResolvedValue(0)
+    })
     const conPase = (overrides: Record<string, any> = {}) =>
       makeSession({
         reservations: [
@@ -338,7 +349,7 @@ describe('ClassSession Dashboard Service', () => {
 
       const result = await getClassSession(VENUE_ID, SESSION_ID)
 
-      expect(result.noShows).toEqual(faltas)
+      expect(result.noShows).toEqual(faltas.map(f => ({ ...f, arrivedAt: null, access: { kind: 'NONE' } })))
       expect(result.noShowsTotal).toBe(1)
       expect(result.enrolled).toBe(5) // igual que antes: las apps viejas cuentan con reservations/enrolled
       expect(result.available).toBe(5)
@@ -347,7 +358,21 @@ describe('ClassSession Dashboard Service', () => {
       expect(args.where).toEqual({ venueId: VENUE_ID, classSessionId: SESSION_ID, status: 'NO_SHOW' })
       expect(args.take).toBe(500)
       expect(Object.keys(args.select).sort()).toEqual(
-        ['aggregatorBooking', 'confirmationCode', 'customer', 'guestName', 'guestPhone', 'id', 'noShowAt', 'partySize', 'status'].sort(),
+        [
+          'aggregatorBooking',
+          'checkedInAt',
+          'confirmationCode',
+          'customer',
+          'depositAmount',
+          'depositStatus',
+          'guestName',
+          'guestPhone',
+          'id',
+          'noShowAt',
+          'partySize',
+          'status',
+          'statusLog',
+        ].sort(),
       )
       expect(args.select.aggregatorBooking).toEqual({ select: { id: true, provider: true } })
     })
@@ -366,6 +391,18 @@ describe('ClassSession Dashboard Service', () => {
         where: { venueId: VENUE_ID, classSessionId: SESSION_ID, status: 'NO_SHOW' },
       })
       expect(result.enrolled).toBe(5) // reservations/enrolled no cambian
+    })
+
+    it('el anticipo sólo sirve para decidir con qué entró: no sale en la respuesta (hz:99e19f75:D14)', async () => {
+      const [primera] = makeSession().reservations
+      prismaMock.classSession.findFirst.mockResolvedValue(
+        makeSession({ reservations: [{ ...primera, depositStatus: 'PAID', depositAmount: 250 }] }),
+      )
+      const [r] = (await getClassSession(VENUE_ID, SESSION_ID)).reservations
+      expect(r).toHaveProperty('access')
+      expect(r).not.toHaveProperty('depositStatus')
+      expect(r).not.toHaveProperty('depositAmount')
+      expect(r).not.toHaveProperty('statusLog')
     })
 
     it('should return enrolled=0 and available=capacity when no active reservations', async () => {

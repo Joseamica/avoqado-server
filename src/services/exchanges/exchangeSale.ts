@@ -1,5 +1,6 @@
 import { Prisma, type PrismaClient, type Product } from '@prisma/client'
 import { NotFoundError } from '@/errors/AppError'
+import { pagadoConPaquete } from '../credits/paqueteDelPedido'
 import { leerCobradoDeLaOrden, leerCobradoDeLasOrdenes, NO_SE_PUEDE_POR_ARTICULOS } from '../fiscal/cobradoDeLaOrden'
 import { TOPES_POR_ORDEN } from '../fiscal/librosDeOrdenes'
 import { refundedItemsOfOrder, collectExistingRefundedItems } from '../dashboard/refund.dashboard.service'
@@ -12,6 +13,7 @@ import { MAX_ORDER_LOCK_SCOPE } from '../shared/paymentShiftClaim'
 
 const ORDER_SELECT = {
   id: true,
+  externalId: true,
   orderNumber: true,
   status: true,
   paymentStatus: true,
@@ -288,6 +290,7 @@ function buildSale(
         giftCardId: l.giftCardId,
         creditPackId: l.creditPackId,
         serialized: l.serializedItem != null,
+        pagadoConPaquete: pagadoConPaquete(order, l),
         product: p
           ? {
               type: p.type,

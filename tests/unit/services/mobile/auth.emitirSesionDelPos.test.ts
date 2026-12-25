@@ -68,17 +68,17 @@ describe('emitirSesionDelPos', () => {
     expect(r.selectedVenueId).toBe('venue_1')
   })
 
-  it('google no toca failedLoginAttempts ni lockedUntil', async () => {
-    await emitirSesionDelPos(staff, 'google', undefined, undefined)
+  // La cuenta de fallos sólo la escribe `comprobarContrasena` (hz:99e19f75:D13): limpiarla aquí borraría un bloqueo que llegó en medio.
+  it.each(['password', 'google'] as const)('%s no toca failedLoginAttempts ni lockedUntil', async metodo => {
+    await emitirSesionDelPos(staff, metodo, undefined, undefined)
     const data = prismaMock.staff.update.mock.calls[0][0].data
     expect(data).toHaveProperty('lastLoginAt')
     expect(data).not.toHaveProperty('failedLoginAttempts')
     expect(data).not.toHaveProperty('lockedUntil')
   })
 
-  it('password sí los limpia y marca PASSWORD', async () => {
+  it('password: sesión PASSWORD y STAFF_LOGIN method password', async () => {
     await emitirSesionDelPos(staff, 'password', undefined, undefined)
-    expect(prismaMock.staff.update.mock.calls[0][0].data).toMatchObject({ failedLoginAttempts: 0, lockedUntil: null })
     expect(createSessionMock).toHaveBeenCalledWith(expect.objectContaining({ authMethod: 'PASSWORD' }))
     expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ method: 'password' }) }))
   })

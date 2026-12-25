@@ -40,8 +40,7 @@ import logger from '../../config/logger'
 import AppError from '../../errors/AppError'
 import { toLegacyVenuePayload } from '../../utils/legacyProductPayload'
 import { esSuperadminDeLaSesion } from '../../services/access/rolVigente'
-import { esSesionDelPanel } from '../../services/access/duenoDeEstaOrganizacion'
-import { esSucursalReal } from '../../utils/sucursalDelToken'
+import { esPanelConSucursal } from '../../services/access/duenoDeEstaOrganizacion'
 import { resolveRequestVenueId, staffHasPermissionInVenue } from '../../middlewares/checkPermission.middleware'
 import { ForbiddenError } from '../../errors/AppError'
 
@@ -97,11 +96,7 @@ export async function createVenue(req: Request<{}, any, CreateVenueDto>, res: Re
  * filtro: `checkPermission` mira la CUENTA, no el alcance de esa sesión (Codex r1 y r2 de D4).
  */
 async function sinFiltroDeOrganizacion(sesion: Request['authContext']): Promise<boolean> {
-  // Un PIN de gerente prestado (`X-Permission-Override`) autoriza el PERMISO en esa sucursal, no a esta persona: conserva el
-  // filtro, como antes de D2 (Codex r1 #2 de hz:82a72277:D2).
-  const conPinPrestado = !!(sesion as { overrideAuthorizedBy?: string } | undefined)?.overrideAuthorizedBy
-  if (sesion && !conPinPrestado && esSesionDelPanel(sesion) && esSucursalReal(sesion.venueId)) return true
-  return esSuperadminDeLaSesion(sesion)
+  return esPanelConSucursal(sesion) || esSuperadminDeLaSesion(sesion)
 }
 
 /**

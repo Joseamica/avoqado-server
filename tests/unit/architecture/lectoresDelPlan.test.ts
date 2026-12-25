@@ -69,6 +69,8 @@ const LECTORES_VIEJOS: Record<string, { usa: string[]; porque: string }> = {
   'services/planesLibres/conciliadorDelTier.service.ts': { usa: ['resolverLoteCompleto'], porque: ESCRITOR },
   'services/planesLibres/contratoLocal.service.ts': { usa: ['planQueManda'], porque: ESCRITOR },
   'services/planesLibres/cortesia.service.ts': { usa: ['planQueManda'], porque: ESCRITOR },
+  // hz:e5b93316:D6: al entregar las funciones, en su transacción: ¿de verdad quedó en Gratis? Sólo entonces lo anota y le escribe.
+  'services/planesLibres/entregaDePlan.ts': { usa: ['planQueManda'], porque: ESCRITOR },
   'services/planesLibres/pagoManual/confirmar.service.ts': { usa: ['planQueManda'], porque: ESCRITOR },
   'services/planesLibres/pagoManual/cotizacion.ts': { usa: ['planQueManda'], porque: COTIZA },
   'services/planesLibres/pruebaLocal.service.ts': { usa: ['planQueManda'], porque: ESCRITOR },
@@ -251,7 +253,8 @@ const FUENTES: Record<string, { usa: Uso; porque: string }> = {
     porque: 'acceso: Premium clásico o la concesión AUTO_REORDER, que es la que da un plan nuevo',
   },
   'services/dashboard/planState.service.ts': {
-    usa: { clasico: 2, contratos: 8, estado: 11, planTier: 6, codigos: 4 },
+    // 9: las funciones de la compra de un contrato de campaña, para decir si su renovación no se cobró (hz:126035cb:D19).
+    usa: { clasico: 2, contratos: 9, estado: 11, planTier: 6, codigos: 4 },
     porque: 'aquí vive getPlanState: primero el contrato nuevo que manda, luego lo clásico',
   },
   'services/dashboard/superadmin.service.ts': {
@@ -270,18 +273,23 @@ const FUENTES: Record<string, { usa: Uso; porque: string }> = {
   'services/launchCampaigns/basicPlanAccess.ts': { usa: { contratos: 1 }, porque: ACCESO },
   'services/launchCampaigns/hybridBestOffer.ts': { usa: { planTier: 2 }, porque: EN_VENTA },
   'services/launchCampaigns/hybridCampaign.service.ts': { usa: { planTier: 6 }, porque: EN_VENTA },
-  'services/launchCampaigns/hybridCoverage.ts': { usa: { contratos: 2, planTier: 6, codigos: 3 }, porque: YA_COBRA },
-  // 18: antes de cerrar una compra sin entregar mira si una renovación suya le sigue dando plan (`hybridPaymentPeriod`); no dice qué plan
-  // tiene.
-  'services/launchCampaigns/hybridDelivery.service.ts': { usa: { contratos: 18, planTier: 1 }, porque: ESCRITOR },
+  // 3: la forma de las funciones de UNA compra (`DE_LA_COMPRA`), para saber cuáles se renuevan; no dice qué plan tiene (hz:126035cb:D19).
+  // 11: de qué contrato viene una concesión y si el cobro de su plan sigue guardado, para vender lo que sólo dan los 3 días (hz:e5b93316:D6).
+  'services/launchCampaigns/hybridCoverage.ts': { usa: { contratos: 11, planTier: 6, codigos: 3 }, porque: YA_COBRA },
+  // 19: antes de cerrar una compra sin entregar mira si una renovación suya le sigue dando plan, y al anular lo que quedó abierto cuáles ya
+  // se entregaron (`hybridPaymentPeriod`); no dice qué plan tiene. 22 y 2: una compra sólo de funciones cierra el cobro rechazado de su plan
+  // y lo anota (hz:e5b93316:D6).
+  'services/launchCampaigns/hybridDelivery.service.ts': { usa: { contratos: 22, planTier: 2 }, porque: ESCRITOR },
   'services/launchCampaigns/hybridFeatureGrid.service.ts': {
     usa: { clasico: 2, contratos: 3, planTier: 4 },
     porque: 'de dónde viene cada función: plan clásico, contrato de campaña o plan nuevo',
   },
-  'services/launchCampaigns/hybridLifecycle.service.ts': { usa: { contratos: 7 }, porque: ESCRITOR },
+  // 8: las funciones de la compra, para avisar su renovación rechazada sin leer Stripe de más (hz:126035cb:D20).
+  'services/launchCampaigns/hybridLifecycle.service.ts': { usa: { contratos: 8 }, porque: ESCRITOR },
   'services/launchCampaigns/hybridListPrice.service.ts': { usa: { planTier: 15, codigos: 1 }, porque: EN_VENTA },
   'services/launchCampaigns/hybridManagement.service.ts': {
-    usa: { contratos: 12, planTier: 8, codigos: 2 },
+    // 18: cierra la compra entera de una función aparte cuya renovación no se cobró (hz:126035cb:D19).
+    usa: { contratos: 18, planTier: 8, codigos: 2 },
     porque: 'los contratos de una compra: verlos, elegir y cancelar; no dice qué plan manda',
   },
   'services/launchCampaigns/hybridOffer.schema.ts': { usa: { planTier: 4 }, porque: EN_VENTA },
@@ -311,12 +319,18 @@ const FUENTES: Record<string, { usa: Uso; porque: string }> = {
     porque: 'dinero: sólo el tipo del periodo pagado, no lee la base',
   },
   'services/onboarding/planActivation.service.ts': { usa: { planTier: 6, codigos: 14 }, porque: ALTA },
+  'services/launchCampaigns/hybridSources.ts': {
+    usa: { contratos: 1, planTier: 2 },
+    porque: 'de qué es la suscripción que se quiere reemplazar, para decir por qué no se puede y desde cuándo; no dice qué plan manda',
+  },
   'services/organization-dashboard/venueDuplication.service.ts': {
     usa: { contratos: 1, planTier: 3 },
     porque: 'duplicar una tienda: la copia nace sin el plan nuevo de la modelo',
   },
   'services/planesLibres/avisosDelPlan.service.ts': {
-    usa: { contratos: 4 },
+    // 6: las funciones compradas aparte cuya renovación rechazó el banco, para su propio correo (hz:126035cb:D20). 8: las que compró al
+    // dejar su plan, para callar «tu plan vence hoy» y nombrarlas en su correo (hz:e5b93316:D6).
+    usa: { contratos: 8 },
     porque: 'a quién avisar y qué compra conciliar antes; lo que dice el correo, también de un cobro que no se hizo, sale del estado común',
   },
   'services/planesLibres/barrido.service.ts': { usa: { contratos: 21 }, porque: DINERO },
@@ -338,7 +352,8 @@ const FUENTES: Record<string, { usa: Uso; porque: string }> = {
   'services/planesLibres/conciliarPrepagos.service.ts': { usa: { contratos: 10, planTier: 3 }, porque: YA_COBRA },
   'services/planesLibres/contratoLocal.service.ts': { usa: { contratos: 25, planTier: 1 }, porque: ESCRITOR },
   'services/planesLibres/cortesia.service.ts': { usa: { contratos: 10 }, porque: ESCRITOR },
-  'services/planesLibres/entregaDePlan.ts': { usa: { contratos: 5 }, porque: ESCRITOR },
+  // 7, 1 y 2: el nombre del plan que la compra reemplazó, para su renglón de la Bitácora (hz:e5b93316:D6).
+  'services/planesLibres/entregaDePlan.ts': { usa: { contratos: 7, planTier: 1, codigos: 2 }, porque: ESCRITOR },
   'services/planesLibres/pagoManual/confirmar.service.ts': { usa: { contratos: 4 }, porque: ESCRITOR },
   'services/planesLibres/pagoManual/cotizacion.ts': { usa: { contratos: 11 }, porque: COTIZA },
   'services/planesLibres/planQueManda.ts': {

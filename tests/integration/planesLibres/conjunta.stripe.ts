@@ -37,10 +37,10 @@ const lista = (data: any[]) =>
       for (const x of copia(data)) if ((await cada(x)) === false) return
     },
   })
-const tarjetaDe = (id: string) => ({
+const tarjetaDe = (id: string, duena?: string) => ({
   id,
   type: 'card',
-  customer: [...intentos.values()].find(si => si.payment_method === id)?.customer ?? null,
+  customer: [...intentos.values()].find(si => si.payment_method === id)?.customer ?? duena ?? null,
   card: { brand: 'visa', last4: id.slice(-4) },
 })
 /** Sin `expand`, Stripe contesta sólo el id de la última factura y el de la tarjeta. */
@@ -50,15 +50,24 @@ const verSuscripcion = (id: string, expand: string[] = []) => {
   return copia({
     ...sub,
     latest_invoice: pide('latest_invoice') ? leer(facturas, latest_invoice) : latest_invoice,
-    default_payment_method: pm && pide('default_payment_method') ? tarjetaDe(pm) : pm,
+    default_payment_method: pm && pide('default_payment_method') ? tarjetaDe(pm, sub.customer) : pm,
   })
 }
 
-/** La factura del periodo que trae la suscripción, sin pagar. La de una prueba es de $0 y nace pagada. */
-function facturar(sub: any, billing_reason: 'subscription_create' | 'subscription_cycle') {
+/**
+ * La factura del periodo que trae la suscripción, sin pagar: un renglón por función y, en la primera, los `extras` (el crédito de lo que se
+ * reemplaza). La de una prueba es de $0, y la que el crédito cubre entera también: nacen pagadas; lo que sobra es saldo del cliente.
+ */
+function facturar(sub: any, billing_reason: 'subscription_create' | 'subscription_cycle', extras: any[] = []) {
   const id = llave()
-  const [item] = sub.items.data
-  const centavos = sub.status === 'trialing' ? 0 : item.price.unit_amount
+  const gratis = sub.status === 'trialing'
+  const total = gratis
+    ? 0
+    : [...sub.items.data.map((i: any) => i.price.unit_amount), ...extras.map(e => e.price_data.unit_amount)].reduce((s, x) => s + x, 0)
+  const cliente = leer(clientes, sub.customer)
+  const antes = cliente.balance ?? 0
+  const centavos = Math.max(0, total + antes)
+  cliente.balance = Math.min(0, total + antes)
   const factura = {
     id: `in_${id}`,
     customer: sub.customer,
@@ -68,25 +77,33 @@ function facturar(sub: any, billing_reason: 'subscription_create' | 'subscriptio
     status: centavos ? 'open' : 'paid',
     attempted: false,
     currency: 'mxn',
-    total: centavos,
+    total,
     amount_due: centavos,
     amount_paid: 0,
     amount_remaining: centavos,
-    starting_balance: 0,
-    ending_balance: 0,
+    starting_balance: antes,
+    ending_balance: cliente.balance,
     post_payment_credit_notes_amount: 0,
     hosted_invoice_url: `https://pagar.test/in_${id}`,
     lines: {
       has_more: false,
       data: [
-        {
-          id: `il_${id}`,
-          amount: centavos,
+        ...sub.items.data.map((item: any, i: number) => ({
+          id: `il_${id}_${i}`,
+          amount: gratis ? 0 : item.price.unit_amount,
           quantity: 1,
           pricing: { price_details: { price: item.price.id } },
           parent: { subscription_item_details: { subscription_item: item.id, proration: false } },
           period: { start: item.current_period_start, end: item.current_period_end },
-        },
+        })),
+        ...extras.map((e, i) => ({
+          id: `il_${id}_extra_${i}`,
+          amount: e.price_data.unit_amount,
+          quantity: 1,
+          pricing: { price_details: { price: null, product: e.price_data.product } },
+          parent: { invoice_item_details: { proration: false } },
+          period: { start: segundos(), end: segundos() },
+        })),
       ],
     },
   }
@@ -111,10 +128,11 @@ export function cobrar(id: string, tarjeta: string) {
 /** Empieza otro ciclo de la suscripción: Stripe le abre su factura. */
 export function otroCiclo(subscriptionId: string) {
   const sub = leer(suscripciones, subscriptionId)
-  const [item] = sub.items.data
-  const dura = item.current_period_end - item.current_period_start
-  item.current_period_start = item.current_period_end
-  item.current_period_end += dura
+  for (const item of sub.items.data) {
+    const dura = item.current_period_end - item.current_period_start
+    item.current_period_start = item.current_period_end
+    item.current_period_end += dura
+  }
   return copia(facturar(sub, 'subscription_cycle'))
 }
 
@@ -171,7 +189,8 @@ export const stripe = {
     create: async (params: any, { idempotencyKey }: any = {}) => {
       if (porLlave.has(idempotencyKey)) return verSuscripcion(porLlave.get(idempotencyKey)!, params.expand)
       const id = llave()
-      const precio = leer(precios, params.items[0].price)
+      const suyos = params.items.map((i: any) => leer(precios, i.price))
+      const [precio] = suyos
       const desde = segundos()
       const finDePrueba = params.trial_period_days ? desde + params.trial_period_days * 86400 : null
       const hasta = finDePrueba ?? desde + (precio.recurring.interval === 'year' ? 365 : 30) * 86400
@@ -191,12 +210,20 @@ export const stripe = {
         default_payment_method: params.default_payment_method ?? null,
         items: {
           has_more: false,
-          data: [{ id: `si_${id}`, price: copia(precio), quantity: 1, current_period_start: desde, current_period_end: hasta }],
+          data: suyos.map((p: any, i: number) => ({
+            id: i ? `si_${id}_${i}` : `si_${id}`,
+            price: copia(p),
+            quantity: 1,
+            current_period_start: desde,
+            current_period_end: hasta,
+          })),
         },
       }
       suscripciones.set(sub.id, sub)
       if (idempotencyKey) porLlave.set(idempotencyKey, sub.id)
-      facturar(sub, 'subscription_create')
+      const { status } = facturar(sub, 'subscription_create', params.add_invoice_items)
+      // Lo que el crédito cubre entero no espera un pago.
+      if (sub.status === 'incomplete' && status === 'paid') sub.status = 'active'
       return verSuscripcion(sub.id, params.expand)
     },
     retrieve: async (id: string, params: any = {}) => verSuscripcion(id, params?.expand),
@@ -215,6 +242,7 @@ export const stripe = {
       return verSuscripcion(id)
     },
   },
+  products: { create: async (producto: any) => copia(producto) },
   invoices: {
     retrieve: async (id: string) => copia(leer(facturas, id)),
     // De la más nueva a la más vieja, como las da Stripe.

@@ -19,6 +19,11 @@ export function normalizeTerminalSerialNumber(serialNumber: string, terminalType
   return trimmed.startsWith('AVQD-') ? trimmed : `AVQD-${trimmed}`
 }
 
+/** Las dos formas en que una serie ya normalizada puede estar guardada: con «AVQD-» y, en altas viejas, sin él. Para buscar si ya existe. */
+export function formasGuardadasDeLaSerie(serie: string): string[] {
+  return [serie, serie.replace(/^AVQD-/, '')]
+}
+
 /**
  * Detect a terminal id that looks like the Android `ANDROID_ID` fallback rather
  * than a real hardware serial.

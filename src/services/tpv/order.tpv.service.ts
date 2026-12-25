@@ -32,6 +32,7 @@ import {
 import logger from '../../config/logger'
 import socketManager from '../../communication/sockets'
 import { NO_ES_FOLIO_POR_PAGAR } from '../online-ordering/constants'
+import { retenidaHastaSuHora } from '../online-ordering/salida/enEspera'
 import { SocketEventType } from '../../communication/sockets/types'
 import { serializedInventoryService } from '../serialized-inventory/serializedInventory.service'
 import { simRegistrationService } from '../serialized-inventory/simRegistration.service'
@@ -483,7 +484,7 @@ export async function getOrder(
   // hz:14c40593:D4: lo que vale cada producto en una cuenta aparte, por qué ésta no se puede separar, de cuál salió y con cuál se juntó, como en
   // el POS. Si se puede separar es un cálculo: si falla, no se dice nada (como un SERVIDOR anterior) y la cuenta abre. Las otras dos no se
   // callan: sin eso, el aparato no reconoce su propia cuenta y la podría cobrar otra vez.
-  const [tarjeta, cobrado, porQueNo, salioDe, quedoEn] = await Promise.all([
+  const [tarjeta, cobrado, porQueNo, salioDe, quedoEn, retenida] = await Promise.all([
     conOrigenes(tarjetaParaLaTerminal(order), venueId, order),
     cobradoParaLaTerminal(order),
     noSePuedeSeparar(prisma, order, order.orderDiscounts ?? [], order.serviceCharges ?? [], () =>
@@ -494,6 +495,7 @@ export async function getOrder(
     }),
     separadaDe(prisma, venueId, order),
     juntadaCon(prisma, venueId, order.mergedIntoOrderId),
+    retenidaHastaSuHora(prisma, order, new Date()),
   ])
   const partes = porQueNo === undefined ? null : partesDeLosRenglones(order)
 
@@ -518,6 +520,8 @@ export async function getOrder(
     lastSplitType, // 🆕 For split type restriction in Android UI
     paidItemIds, // 🆕 For SplitByProduct screen to show paid items as disabled
     tarjeta,
+    // Aditivo, como en el POS: su comanda todavía no se ofrece. Aquí sólo puede ser de salida: con tarjeta en línea ya se negó arriba.
+    ...(retenida ? { retenidaHastaLlegada: true as const } : {}),
   }
 }
 
@@ -4426,7 +4430,7 @@ export async function applyDiscount(
         throw new NotFoundError('Order not found')
       }
       // Pedidos en línea fase 2: un pedido de tarjeta sin cobrar tiene un total fijo (el de la tarjeta apartada).
-      await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId })
+      const enLinea = await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId }, { soloRebaja: true })
       // Fetch order with version check
       const order = await tx.order.findUnique({
         where: { id: orderId, venueId },
@@ -4531,9 +4535,10 @@ export async function applyDiscount(
       discountAmount = Math.min(discountAmount, remainingDiscountable)
       // hz:e0b12f00:D1 (founder, 6-nov): dejar en $0 lo que queda de los productos es una cortesía. Con este importe, en centavos;
       // aquí dos de 50 % sí pueden agotar la cuenta (cada % es sobre el subtotal: Codex r1, «bases»).
-      if (!input.puedeRegalar && remainingDiscountable > 0 && Math.round(discountAmount * 100) >= Math.round(remainingDiscountable * 100)) {
-        throw new RegaloSinPermisoError()
-      }
+      const regala = remainingDiscountable > 0 && Math.round(discountAmount * 100) >= Math.round(remainingDiscountable * 100)
+      // hz:a5bfc2b4:D1: y una cortesía se frena si el pedido trae algo del paquete.
+      if (regala && enLinea) await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId })
+      if (regala && !input.puedeRegalar) throw new RegaloSinPermisoError()
 
       logger.info(`  💰 Calculated discount: $${discountAmount} (disponible: $${remainingDiscountable})`)
 

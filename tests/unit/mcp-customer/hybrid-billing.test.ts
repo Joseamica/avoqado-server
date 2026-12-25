@@ -121,7 +121,7 @@ describe('hybrid customer MCP money and permission boundaries', () => {
     expect(getContract).toHaveBeenCalledWith('venue', 'contract')
   })
   it('passes the owner reason to the contract cancellation and keeps it in the MCP audit trail', async () => {
-    cancelContract.mockResolvedValue({ contractId: 'contract', revision: 3, cancelAt: '2026-10-27T00:00:00.000Z' })
+    cancelContract.mockResolvedValue({ contractId: 'contract', revision: 3, cancelAt: new Date(Date.now() + 86400000).toISOString() })
     const input = { expectedRevision: 2, reason: 'TEMPORARY', comment: 'Cerramos agosto' }
     await toolsFor().get('cancel_hybrid_contract')!({ venueId: 'venue', contractId: 'contract', ...input, confirm: true })
     expect(cancelContract).toHaveBeenCalledWith('venue', 'contract', 'staff', input)
@@ -133,6 +133,38 @@ describe('hybrid customer MCP money and permission boundaries', () => {
         data: { reason: 'TEMPORARY', comment: 'Cerramos agosto' },
       }),
     )
+  })
+  it('renovación sin cobrar: la vista previa dice qué se cancela junto y en pesos; al confirmar manda la lista y dice que ya no se cobra', async () => {
+    const suelta = { id: 'contract', name: 'Comisiones', price: 230, revision: 1, paidThrough: '2026-12-24T00:00:00.000Z' }
+    getContract.mockResolvedValue({ ...suelta, unpaidRenewal: { cancelsWith: [{ id: 'otra', name: 'Lealtad' }] } })
+    const tool = toolsFor().get('cancel_hybrid_contract')!
+    const previa = read(await tool({ venueId: 'venue', contractId: 'contract', expectedRevision: 1 }))
+    expect(previa).toMatchObject({ requiresConfirmation: true, preview: { current: { unpaidRenewal: { cancelsWith: [{ id: 'otra' }] } } } })
+    expect(previa.mensaje).toBe(
+      'Todavía no vemos el pago de la renovación de Comisiones (contratada en $230.00 MXN al mes) → se cancela hoy y ya no se intentará cobrar. Se cobran juntas y se cancelan juntas: también Lealtad. Si el banco ya lo había cobrado, conserva ese mes y no se renueva.',
+    )
+    // hz:126035cb:D20: en sus 3 días todavía la usa: se le dice que cancelar la apaga hoy.
+    getContract.mockResolvedValueOnce({ ...suelta, unpaidRenewal: { cancelsWith: [], accessUntil: '2026-12-27T00:00:00.000Z' } })
+    expect(read(await tool({ venueId: 'venue', contractId: 'contract', expectedRevision: 1 })).mensaje).toContain(
+      'se cancela hoy y ya no se intentará cobrar. Todavía la conserva: al cancelar se apaga hoy. Si el banco',
+    )
+    expect(cancelContract).not.toHaveBeenCalled()
+
+    cancelContract.mockResolvedValue({ contractId: 'contract', revision: 1, cancelAt: new Date().toISOString() })
+    const input = { expectedRevision: 1, alsoCancelContractIds: ['otra'] }
+    const hecha = read(await tool({ venueId: 'venue', contractId: 'contract', ...input, confirm: true }))
+    expect(cancelContract).toHaveBeenCalledWith('venue', 'contract', 'staff', input)
+    expect(hecha.mensaje).toBe('Comisiones (contratada en $230.00 MXN al mes) quedó cancelada y no se volverá a intentar su cobro.')
+  })
+  it('con el mes pagado, la vista previa y la respuesta de la baja quedan como siempre', async () => {
+    getContract.mockResolvedValue({ id: 'contract', name: 'Comisiones', price: 230, revision: 1, unpaidRenewal: null })
+    const tool = toolsFor().get('cancel_hybrid_contract')!
+    expect(read(await tool({ venueId: 'venue', contractId: 'contract', expectedRevision: 1 })).mensaje).toBe(
+      'Contrato con renovación → termina al cerrar el período pagado. El acceso actual continúa hasta esa fecha.',
+    )
+    const result = { contractId: 'contract', revision: 2, cancelAt: new Date(Date.now() + 86400000).toISOString() }
+    cancelContract.mockResolvedValue(result)
+    expect(read(await tool({ venueId: 'venue', contractId: 'contract', expectedRevision: 1, confirm: true }))).toEqual(result)
   })
   it('cannot quote a foreign venue and checks the exact billing permission', async () => {
     const tools = toolsFor()

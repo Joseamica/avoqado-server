@@ -7,7 +7,6 @@ jest.mock('@/config/logger', () => ({
 import type { Prisma } from '@prisma/client'
 import logger from '@/config/logger'
 import {
-  esperaSuHora,
   esperasDeSalida,
   notaDeSalida,
   textoParaLaBarra,
@@ -279,27 +278,6 @@ describe('esperasDeSalida', () => {
   it('un folio sin salida no está en el mapa y no pregunta nada', async () => {
     const { db, $queryRaw } = base([])
     expect(await esperasDeSalida(db, [{ ...fila(), salidaDeReservaId: null }])).toEqual(new Map())
-    expect($queryRaw).not.toHaveBeenCalled()
-  })
-})
-
-describe('esperaSuHora', () => {
-  const pedido = { ...fila(), arrivedAt: null }
-
-  it('pagado y sin soltar: espera hasta que toque al pagar', async () => {
-    const espera = (hora: string, c: Record<string, unknown> = {}) => esperaSuHora(base([clase(c)]).db, pedido, a(hora))
-    expect([await espera('08:44'), await espera('08:45')]).toEqual([true, false])
-    // Con la barra cerrada sale al abrir; pero si su clase ya terminó, alguien le está cobrando: toca ya.
-    expect([await espera('22:59', de('22:00', '23:00')), await espera('23:00', de('22:00', '23:00'))]).toEqual([true, false])
-    expect(await espera('07:55', { enPie: false })).toBe(false) // su clase se canceló: tampoco espera
-  })
-
-  it.each<[string, Partial<Parameters<typeof esperaSuHora>[1]>]>([
-    ['el que no es de salida', { salidaDeReservaId: null }],
-    ['el que «aceptar» ya soltó', { arrivedAt: a('08:45') }],
-  ])('%s no espera, y no se lee nada', async (_caso, extra) => {
-    const { db, $queryRaw } = base([clase()])
-    expect(await esperaSuHora(db, { ...pedido, ...extra }, a('07:55'))).toBe(false)
     expect($queryRaw).not.toHaveBeenCalled()
   })
 })

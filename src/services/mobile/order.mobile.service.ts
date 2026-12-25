@@ -122,7 +122,8 @@ import { importePorPesoDeLaPeticionCents } from '../shared/importePorPeso'
 import { rechazarAccionDeCobroSobreRappiEnEfectivo } from '../shared/rappiEfectivoGuard'
 import { assertCardOrderMoneyFrozenInTx, assertNotCardOnlineOrderInTx, assertNotFolioInTx } from '../online-ordering/card/guards'
 import { despertarPasesTrasCommit, sellarToqueDePersonaAlAnularEnTx } from '../online-ordering/cortesiaDeFolio'
-import { notaMientrasEspera, retenidaHastaSuHora } from '../online-ordering/salida/enEspera'
+import { NO_RETENIDA_HASTA_LLEGADA } from '../online-ordering/alLlegar/visibilidad'
+import { marcasDeRetenida, notaMientrasEspera, retenidaHastaSuHora } from '../online-ordering/salida/enEspera'
 // Reuse the SAME helpers the TPV order/fast endpoints use so the mobile cash
 // response carries an identical `digitalReceipt` shape — mobile and TPV never
 // drift on how the receipt QR (accessKey + receiptUrl + autofactura) is built.
@@ -750,6 +751,8 @@ export interface ListOrdersInput {
   paymentStatus?: string
   /** «Ver el historial de ventas de todo el equipo»: sin él, lo que aún debe de todos y, del historial, sólo lo propio. */
   alcance?: AlcanceDeHistorial
+  /** La caja conoce las pagadas que se preparan al llegar (`pideLosPagados`). Sin esto no recibe las que nunca llegaron. */
+  pagadosAlLlegar?: boolean
 }
 
 export interface OrderSummaryResponse {
@@ -791,6 +794,8 @@ export interface OrderSummaryResponse {
   esDeVales?: boolean
   /** D39 (aditivo): `Order.payLater`, el mismo del detalle. La copia sin red de Pedidos lo guarda; null = no se sabe. */
   payLater?: boolean | null
+  /** Aditivo: la misma marca del detalle; su comanda todavía no se ofrece. */
+  retenidaHastaLlegada?: true
 }
 
 export interface OrderDetailResponse {
@@ -855,7 +860,7 @@ export interface OrderDetailResponse {
   cuentasUnidas: string[]
   /**
    * Shake al salir (hz:a5bfc2b4:D1), aditivo: ya se pagó y se prepara a la hora en que termina su clase; mientras tanto no se ofrece
-   * «Reimprimir comanda». Sólo viene en `true`.
+   * «Reimprimir comanda». Igual el pagado con tarjeta que se prepara al llegar, hasta «Ya llegó» (hz:be9ff982:D1). Sólo viene en `true`.
    */
   retenidaHastaLlegada?: true
   items: Array<{
@@ -1049,6 +1054,8 @@ export async function listOrders(venueId: string, input: ListOrdersInput) {
       { NOT: { onlineOrder: { is: { paymentMode: 'CARD_ONLINE', charge: { isNot: { status: 'CAPTURED' } } } } } },
       // Tienda híbrida (T11): un folio por pagar se cobra desde la lista de folios de la caja, no desde aquí.
       NO_ES_FOLIO_POR_PAGAR,
+      // hz:be9ff982:D1: una caja sin actualizar reimprimiría la comanda de la pagada que nunca llegó. Lista y conteo, igual que `getOrder`.
+      ...(input.pagadosAlLlegar ? [] : [NO_RETENIDA_HASTA_LLEGADA]),
     ],
   }
 
@@ -1112,6 +1119,7 @@ export async function listOrders(venueId: string, input: ListOrdersInput) {
     }),
     prisma.order.count({ where }),
   ])
+  const marca = await marcasDeRetenida(prisma, venueId, orders, new Date())
 
   const data: OrderSummaryResponse[] = orders.map((order: any) => {
     // Mismo resumen que usan los cuatro canales de cobro: una sola definición de
@@ -1144,6 +1152,7 @@ export async function listOrders(venueId: string, input: ListOrdersInput) {
       esDeVales: order.areaDeliveryCode != null || order.areaTicketCode != null || (order.items ?? []).some((i: any) => esRenglonDeVale(i)),
       // D39 (Codex r2 #5): sin red, Pedidos arma la cuenta con esta fila; con `payLater` enseña «Recompensas» en gris con su texto.
       payLater: order.payLater ?? null,
+      ...marca(order.id),
     }
   })
 
@@ -4051,15 +4060,21 @@ async function responderConOrdenExistente(
  *
  * @param venueId Venue ID (tenant isolation)
  * @param orderId Order ID
+ * @param caja `pagadosAlLlegar`: como en `listOrders`; sin eso, la pagada que nunca llegó no existe para ella (hz:be9ff982:D1)
  * @returns Order with items and payment status
  */
-export async function getOrder(venueId: string, orderId: string): Promise<OrderDetailResponse> {
+export async function getOrder(
+  venueId: string,
+  orderId: string,
+  caja: Pick<ListOrdersInput, 'pagadosAlLlegar'> = {},
+): Promise<OrderDetailResponse> {
   logger.info(`📱 [ORDER.MOBILE] Getting order ${orderId} | venue=${venueId}`)
 
   const order = await prisma.order.findUnique({
     where: {
       id: orderId,
       venueId,
+      ...(caja.pagadosAlLlegar ? {} : NO_RETENIDA_HASTA_LLEGADA),
     },
     include: {
       table: { select: { number: true, isTabSlot: true } },
@@ -4279,7 +4294,7 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
       // hz:a5bfa5e4:D6 (aditivo): la categoría VIGENTE del producto, la misma con que este SERVIDOR rutea la comanda. La caja que arma
       // la comanda de una cuenta guardada la usa en vez de la de su catálogo (puede ir atrasado o vacío). null = importe libre.
       categoryId: item.product?.categoryId ?? null,
-      notes: retenida ? notaMientrasEspera(item.notes) : item.notes || null,
+      notes: notaMientrasEspera(retenida?.aviso, item.notes),
       modifiers: item.modifiers || [],
       // TABLE_SERVICE check panel (modelo Square): el POS agrupa los enviados
       // por RONDA — (course, sentToKitchenAt) — con encabezado repetible
@@ -4390,7 +4405,7 @@ export async function updateOrderDetailsInTransaction(
   // quedó se resuelve aquí, bajo el candado de la cuenta, antes de comparar la titular y copiar su nombre.
   if (input.customerId) input = { ...input, customerId: (await fichaVigenteEnTx(tx, venueId, input.customerId)).id }
   // Pedidos en línea fase 2: los comensales mueven los cargos automáticos; un pedido de tarjeta sin cobrar tiene un total fijo.
-  if (input.covers != null) await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId })
+  if (input.covers != null) await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId }, { soloRebaja: true })
   const charges: AutomaticServiceChargeCapture = { createdIds: [], deletedIds: [], recalculatedIds: [] }
   const order = await tx.order.findFirst({
     where: { id: orderId, venueId },
@@ -4614,7 +4629,7 @@ export async function applyOrderDiscountInTransaction(
   }
   if (!existe) throw new NotFoundError('Order not found')
   // Pedidos en línea fase 2: un pedido de tarjeta sin cobrar tiene un total fijo (el de la tarjeta apartada).
-  await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId })
+  const enLinea = await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId }, { soloRebaja: true })
   const order = await tx.order.findFirst({
     where: { id: orderId, venueId },
     select: {
@@ -4751,6 +4766,8 @@ export async function applyOrderDiscountInTransaction(
     // hz:433063d4:D18: con paquete, regala si deja en $0 lo que no es paquete (el paquete se sigue cobrando a su precio).
     const regala =
       (sinPaquete === null ? aCentavos(totalesManual.subtotal) - aCentavos(totalesManual.discountAmount) : (await sinPaqueteEnTx())!) <= 0
+    // hz:a5bfc2b4:D1: y una cortesía se frena si el pedido trae algo del paquete.
+    if (regala && enLinea) await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId })
     if (regala && !puedeRegalar) throw new RegaloSinPermisoError()
     const autorizo = regala ? (aprobacion?.porPin ?? aplicoManual) : null
     if (autorizo) await tx.orderDiscount.update({ where: { id: fila.id }, data: { authorizedById: autorizo } })
@@ -4861,6 +4878,8 @@ export async function applyOrderDiscountInTransaction(
   const vigenteAlTocar =
     !!toque && (!discount.validFrom || discount.validFrom <= toque) && (!discount.validUntil || discount.validUntil >= toque)
   validateDiscountActive(discount, { horaDeLaVenta: vigenteAlTocar ? toque : undefined, enLaCola: opciones.enLaCola })
+  // hz:a5bfc2b4:D1: la del catálogo que regala es una cortesía: la guarda de arriba, ahora sin `soloRebaja`.
+  if (discount.type === 'COMP' && enLinea) await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId })
   // D1 (hz:f34960c5:D1): el tipo se lee bajo el candado; regalar la cuenta pide el permiso de cortesía, como `/comp` y D14.
   if (discount.type === 'COMP' && !puedeRegalar) throw new ForbiddenError('No tienes permiso para dar cortesías', 'PERMISSION_DENIED')
   // D4 (hz:f34960c5:D4): también bajo el candado; el de la ruta ya pidió el PIN si hacía falta.
@@ -5205,7 +5224,7 @@ export async function removeOrderDiscountInTransaction(
   )
     throw new NotFoundError('Order not found')
   // Pedidos en línea fase 2: un pedido de tarjeta sin cobrar tiene un total fijo (el de la tarjeta apartada).
-  await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId })
+  await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId }, { soloRebaja: true })
   const order = await tx.order.findFirst({
     where: { id: orderId, venueId },
     select: {

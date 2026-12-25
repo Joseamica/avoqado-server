@@ -405,7 +405,8 @@ describe('totalPassAdapter (HTTP)', () => {
     await expect(totalPassAdapter.cancelBooking(ctx, 'slot-1')).resolves.toMatchObject({ ok: false, retryable: true })
   })
   // nuevo
-  it('setup: planes, confirmación, webhook de reservas y de check-in; nunca devuelve la placeApiKey', async () => {
+  // hz:a9278bba:D14 — la confirmación va al FINAL: prenderla sin webhook deja a la sucursal sin quien conteste (se niega todo)
+  it('setup: planes, webhook de reservas, de check-in y, al final, la confirmación; nunca devuelve la placeApiKey', async () => {
     ;(fetch as jest.Mock)
       .mockResolvedValueOnce(json(201, { token: 'jwt-b' }))
       .mockResolvedValueOnce(
@@ -416,11 +417,11 @@ describe('totalPassAdapter (HTTP)', () => {
           Plans: [{ id: 305, name: 'TP1', code: 'B0KR5QWH', externalReference: 'interno' }],
         }),
       )
-      .mockResolvedValueOnce(json(201, { hasSlotConfirmation: true }))
       .mockResolvedValueOnce(json(201, { status: 'success' }))
       .mockResolvedValueOnce(json(201, { token: 'jwt-c' }))
       .mockResolvedValueOnce(json(200, { webhooks: [] }))
       .mockResolvedValueOnce(json(201, { status: 'success' }))
+      .mockResolvedValueOnce(json(201, { hasSlotConfirmation: true }))
     const r = await totalPassAdapter.setup(ctx, { booking: 'https://api.avoqado.io/b', checkin: 'https://api.avoqado.io/c' })
     expect(r).toEqual({
       ok: true,
@@ -433,16 +434,73 @@ describe('totalPassAdapter (HTTP)', () => {
     expect(seq).toEqual([
       'POST https://booking-api.totalpass.com/partner/auth',
       'GET https://booking-api.totalpass.com/partner/plans',
-      'PUT https://booking-api.totalpass.com/partner/places/update-configs',
       'POST https://booking-api.totalpass.com/partner/webhook/subscribe',
       'POST https://gym-service-api.totalpass.com/partner/auth',
       'GET https://gym-service-api.totalpass.com/partner/webhook/get',
       'POST https://gym-service-api.totalpass.com/partner/webhook/create',
+      'PUT https://booking-api.totalpass.com/partner/places/update-configs',
     ])
-    expect(JSON.parse(calls()[2][1].body)).toEqual({ hasSlotConfirmation: true })
-    expect(JSON.parse(calls()[3][1].body)).toEqual({ webhook_url: 'https://api.avoqado.io/b' })
-    expect(JSON.parse(calls()[6][1].body)).toEqual({ webhook_url: 'https://api.avoqado.io/c', webhook_type: 'CHECKIN' })
-    expect(calls()[6][1].headers.Authorization).toBe('Bearer jwt-c')
+    expect(JSON.parse(calls()[2][1].body)).toEqual({ webhook_url: 'https://api.avoqado.io/b' })
+    expect(JSON.parse(calls()[5][1].body)).toEqual({ webhook_url: 'https://api.avoqado.io/c', webhook_type: 'CHECKIN' })
+    expect(calls()[5][1].headers.Authorization).toBe('Bearer jwt-c')
+    expect(JSON.parse(calls()[6][1].body)).toEqual({ hasSlotConfirmation: true })
+    expect(calls()[6][1].headers.Authorization).toBe('Bearer jwt-b')
+  })
+  const TOKEN_B = json(201, { token: 'jwt-b' })
+  const TOKEN_C = json(201, { token: 'jwt-c' })
+  const PLACE = json(200, { name: 'Estudio', identifier: 'uuid-place', Plans: [] })
+  const OK = json(201, { status: 'success' })
+  const DOWN = json(503, 'down')
+  // hz:a9278bba:D14 — qué queda allá si falla cada paso: mientras los webhooks no estén, la confirmación no se prende
+  it.each([
+    ['la suscripción de reservas', [TOKEN_B, PLACE, DOWN]],
+    ['la llave en la API de check-in', [TOKEN_B, PLACE, OK, DOWN]],
+    ['leer el webhook de check-in', [TOKEN_B, PLACE, OK, TOKEN_C, DOWN]],
+    ['crear el webhook de check-in', [TOKEN_B, PLACE, OK, TOKEN_C, json(200, []), DOWN]],
+  ])('setup: si falla %s, la confirmación nunca se prende', async (_paso, respuestas) => {
+    for (const r of respuestas) (fetch as jest.Mock).mockResolvedValueOnce(r)
+    await expect(totalPassAdapter.setup(ctx, { booking: 'https://x/b', checkin: 'https://x/c' })).resolves.toMatchObject({
+      ok: false,
+      retryable: true,
+      code: 'HTTP_503',
+    })
+    expect(calls()).toHaveLength(respuestas.length)
+    expect(calls().filter(c => c[0].endsWith('/update-configs'))).toHaveLength(0)
+  })
+  it('setup: si falla prender la confirmación (el último paso), devuelve ese error con los webhooks ya suscritos', async () => {
+    for (const r of [TOKEN_B, PLACE, OK, TOKEN_C, json(200, []), OK, DOWN]) (fetch as jest.Mock).mockResolvedValueOnce(r)
+    await expect(totalPassAdapter.setup(ctx, { booking: 'https://x/b', checkin: 'https://x/c' })).resolves.toMatchObject({
+      ok: false,
+      retryable: true,
+      code: 'HTTP_503',
+    })
+    expect(calls()[6][0]).toMatch(/\/update-configs$/)
+  })
+  // hz:a9278bba:D14 — al desconectar, TotalPass deja de esperar un «sí» que ya nadie dará
+  it('teardown: sólo apaga la confirmación de la sucursal; los webhooks no se tocan', async () => {
+    ;(fetch as jest.Mock).mockResolvedValueOnce(TOKEN_B).mockResolvedValueOnce(json(201, { hasSlotConfirmation: false }))
+    await expect(totalPassAdapter.teardown(ctx)).resolves.toEqual({ ok: true })
+    expect(calls().map(c => `${c[1].method} ${c[0]}`)).toEqual([
+      'POST https://booking-api.totalpass.com/partner/auth',
+      'PUT https://booking-api.totalpass.com/partner/places/update-configs',
+    ])
+    expect(JSON.parse(calls()[1][1].body)).toEqual({ hasSlotConfirmation: false })
+  })
+  it('undoTeardown: la vuelve a prender, sin tocar los webhooks', async () => {
+    ;(fetch as jest.Mock).mockResolvedValueOnce(TOKEN_B).mockResolvedValueOnce(json(201, { hasSlotConfirmation: true }))
+    await expect(totalPassAdapter.undoTeardown(ctx)).resolves.toEqual({ ok: true })
+    expect(calls()).toHaveLength(2)
+    expect(calls()[1][0]).toMatch(/\/update-configs$/)
+    expect(JSON.parse(calls()[1][1].body)).toEqual({ hasSlotConfirmation: true })
+  })
+  it('teardown: caído ⇒ reintentable; llave rechazada ⇒ UNAUTHORIZED; no contesta ⇒ TIMEOUT', async () => {
+    ;(fetch as jest.Mock).mockResolvedValueOnce(TOKEN_B).mockResolvedValueOnce(DOWN)
+    await expect(totalPassAdapter.teardown(ctx)).resolves.toMatchObject({ ok: false, retryable: true, code: 'HTTP_503' })
+    ;(fetch as jest.Mock).mockRejectedValueOnce(Object.assign(new Error('t'), { name: 'TimeoutError' }))
+    await expect(totalPassAdapter.teardown(ctx)).resolves.toMatchObject({ ok: false, retryable: true, code: 'TIMEOUT' })
+    __resetTotalPassTokens()
+    ;(fetch as jest.Mock).mockResolvedValueOnce(json(401, { message: 'Invalid credentials' }))
+    await expect(totalPassAdapter.teardown(ctx)).resolves.toMatchObject({ ok: false, retryable: false, code: 'UNAUTHORIZED' })
   })
   // nuevo
   const setupHasta = () =>
@@ -450,23 +508,24 @@ describe('totalPassAdapter (HTTP)', () => {
       .mockResolvedValueOnce(json(201, { token: 'jwt-b' }))
       .mockResolvedValueOnce(json(200, { name: 'Estudio', identifier: 'uuid-place', Plans: [] }))
       .mockResolvedValueOnce(json(201, {}))
-      .mockResolvedValueOnce(json(201, {}))
       .mockResolvedValueOnce(json(201, { token: 'jwt-c' }))
   // nuevo — R14d
   it('setup: si el webhook de check-in ya existe (GET), lo actualiza con PUT y no intenta crearlo', async () => {
     setupHasta()
       .mockResolvedValueOnce(json(200, { webhooks: [{ webhook_url: 'https://viejo/c', webhook_type: 'CHECKIN' }] }))
       .mockResolvedValueOnce(json(200, { status: 'success' }))
+      .mockResolvedValueOnce(json(201, { hasSlotConfirmation: true }))
     await expect(totalPassAdapter.setup(ctx, { booking: 'https://x/b', checkin: 'https://x/c' })).resolves.toMatchObject({
       ok: true,
       externalPlaceId: 'uuid-place',
     })
     const seq = calls().map(c => `${c[1].method} ${c[0]}`)
-    expect(seq.slice(5)).toEqual([
+    expect(seq.slice(4)).toEqual([
       'GET https://gym-service-api.totalpass.com/partner/webhook/get',
       'PUT https://gym-service-api.totalpass.com/partner/webhook/update',
+      'PUT https://booking-api.totalpass.com/partner/places/update-configs',
     ])
-    expect(JSON.parse(calls()[6][1].body)).toEqual({ webhook_url: 'https://x/c', webhook_type: 'CHECKIN' })
+    expect(JSON.parse(calls()[5][1].body)).toEqual({ webhook_url: 'https://x/c', webhook_type: 'CHECKIN' })
   })
   // Forma REAL medida contra TotalPass (22-dic-2026): lista pelona y `webhookType`. Con la que se había supuesto, reconectar
   // caía siempre en `create` y TotalPass contestaba 400 «Webhook type already exists: CHECKIN».
@@ -476,19 +535,22 @@ describe('totalPassAdapter (HTTP)', () => {
         json(200, [{ id: 1, partnerId: 2, placeIdentifier: 'uuid-place', url: 'https://viejo/c', webhookType: 'CHECKIN' }]),
       )
       .mockResolvedValueOnce(json(200, { status: 'success' }))
+      .mockResolvedValueOnce(json(201, { hasSlotConfirmation: true }))
     await expect(totalPassAdapter.setup(ctx, { booking: 'https://x/b', checkin: 'https://x/c' })).resolves.toMatchObject({ ok: true })
     const seq = calls().map(c => `${c[1].method} ${c[0]}`)
-    expect(seq.slice(5)).toEqual([
+    expect(seq.slice(4)).toEqual([
       'GET https://gym-service-api.totalpass.com/partner/webhook/get',
       'PUT https://gym-service-api.totalpass.com/partner/webhook/update',
+      'PUT https://booking-api.totalpass.com/partner/places/update-configs',
     ])
   })
   it('setup: con la lista real vacía (primera conexión) lo crea', async () => {
     setupHasta()
       .mockResolvedValueOnce(json(200, []))
       .mockResolvedValueOnce(json(201, { status: 'success' }))
+      .mockResolvedValueOnce(json(201, { hasSlotConfirmation: true }))
     await expect(totalPassAdapter.setup(ctx, { booking: 'https://x/b', checkin: 'https://x/c' })).resolves.toMatchObject({ ok: true })
-    expect(calls()[6][0]).toBe('https://gym-service-api.totalpass.com/partner/webhook/create')
+    expect(calls()[5][0]).toBe('https://gym-service-api.totalpass.com/partner/webhook/create')
   })
   // nuevo — R14d: el error es el de la llamada elegida, sin probar la otra
   it('setup: si falla el create o el update elegido, devuelve ESE error sin intentar la otra llamada', async () => {
@@ -530,7 +592,7 @@ describe('totalPassAdapter (HTTP)', () => {
       retryable: true,
       code: 'HTTP_500',
     })
-    expect(calls()).toHaveLength(6)
+    expect(calls()).toHaveLength(5)
   })
   // nuevo — Codex F3: identificar la sucursal de la llave sin tocar sus webhooks
   it('identify: sólo autentica y lee la sucursal; no toca webhooks ni configuración, ni devuelve la placeApiKey', async () => {
