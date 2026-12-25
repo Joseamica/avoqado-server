@@ -128,6 +128,11 @@ describe('cuentas por cobrar en la terminal (hz:0e9fdf20:D11)', () => {
     expect((await cuentasPorCobrar(m.venueId, {})).cuentas[0].saldoCents).toBe(25000)
   })
 
+  it('con el anticipo pagado en línea ya aplicado al llegar, sólo lo que falta', async () => {
+    await citaConLlegada({ guestName: 'Ana', depositStatus: 'PAID', depositAmount: 150, depositPaidAt: new Date() })
+    expect((await cuentasPorCobrar(m.venueId, {})).cuentas[0].saldoCents).toBe(20000)
+  })
+
   it('trae «Pagar después» y la cuenta vieja con cliente que no dice cómo se iba a cobrar', async () => {
     const quien = await clienta()
     const fiado = await cuenta({ payLater: true }, quien)
