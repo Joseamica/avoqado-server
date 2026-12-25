@@ -41,6 +41,10 @@ describe('Buscar presupuestos', () => {
       status: 'SENT',
       createdAt: new Date('2026-01-03T18:00:00Z'),
     })
+    // Centavos que un número de JS no guarda exactos: mandados como número, no se encontraban.
+    await crear(venueId, 'COT-9990', 99.9, { createdAt: new Date('2025-01-02T18:00:00Z') })
+    await crear(venueId, 'COT-9991', 99.91, { createdAt: new Date('2025-01-02T18:00:00Z') })
+    await crear(venueId, 'COT-950020', 9500.2, { createdAt: new Date('2025-01-01T18:00:00Z') })
     await crear(await negocio(), 'EST-20260101-001', 1500, { customerName: 'José Pérez' })
   })
 
@@ -64,6 +68,8 @@ describe('Buscar presupuestos', () => {
     ['$1,500', ['EST-20260102-001', 'EST-20260101-001']],
     ['1500.00', ['EST-20260101-001']],
     ['1,500.50', ['EST-20260102-001']],
+    ['$99.90', ['COT-9990']],
+    ['9,500.20', ['COT-950020']],
     ['nadie', []],
   ])('«%s»', async (texto, esperados) => {
     expect(await folios(texto)).toEqual(esperados)

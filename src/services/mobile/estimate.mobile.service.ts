@@ -13,6 +13,7 @@ import { Decimal } from '@prisma/client/runtime/library'
 import { assertVenueSalesEnabled } from '../venueSalesGuard'
 import { turnoAbiertoDeLaCaja } from '../shared/turnoDeCaja'
 import { cajaDeLaPeticion } from '../shared/cajaDelAparato'
+import { decimalBind } from '../dashboard/listSummary.shared'
 import { escaparLike, plegarTexto, SEARCH_PREFILTER_CAP, TABLA_DE_PLEGADO_SQL } from '../shared/customerSearch'
 
 // ============================================================================
@@ -63,7 +64,7 @@ function condicionDeBusqueda(search: string): Prisma.Sql | null {
   return Prisma.join(
     [
       ...campos.map(campo => Prisma.sql`${plegada(campo)} LIKE ${patron} ESCAPE '!'`),
-      ...(total ? [Prisma.sql`("total" >= ${total.gte}::numeric AND "total" < ${total.lt}::numeric)`] : []),
+      ...(total ? [Prisma.sql`("total" >= ${decimalBind(total.gte)} AND "total" < ${decimalBind(total.lt)})`] : []),
     ],
     ' OR ',
   )
