@@ -3134,8 +3134,9 @@ export async function rescheduleClassReservation(args: {
           'DEPOSIT_NOT_SETTLED',
         )
       }
-      // hz:0e9fdf20:D1: la devolución se queda en la reserva vieja; en la nueva, el anticipo se volvería a descontar.
-      if (reservation.depositRequestedAt && reservation.refundStatus) {
+      // hz:0e9fdf20:D1, y D4 también con lo que se pagó al reservar: la devolución se queda en la reserva vieja; en la nueva, el
+      // depósito se volvería a descontar.
+      if (reservation.refundStatus) {
         throw new ConflictError('Esta reserva ya tiene una devolución. Cancélala y reserva la otra clase.', 'DEPOSIT_NOT_SETTLED')
       }
 
@@ -3308,6 +3309,8 @@ export async function rescheduleClassReservation(args: {
           tags: reservation.tags,
           createdById: reservation.createdById,
           ...deposito,
+          // hz:0e9fdf20:D4: lo que aceptó pagar sigue siendo cierto en la otra clase, y dice si pagó todo.
+          cobroAceptado: reservation.cobroAceptado ?? Prisma.DbNull,
           changeRequestKey: args.llaveDelCambio ?? null,
           changeRequestFingerprint: args.llaveDelCambio ? huella : null,
           statusLog: appendStatusLog(null, reservation.status, rescheduledBy, `Cambio desde ${reservation.confirmationCode}`) as any,

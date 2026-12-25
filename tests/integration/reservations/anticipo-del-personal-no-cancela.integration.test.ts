@@ -385,12 +385,13 @@ describe('D1 · el anticipo que pidió el personal no cancela la cita (integrati
       expect(await leer(antes.id)).toEqual(antes)
     })
 
-    it('el depósito de su reserva en línea, con una devolución que no se pudo hacer: se cambia igual que hoy', async () => {
-      const { id } = await enSuClase({ channel: 'WEB', ...pagado, refundStatus: 'FAILED' })
+    // hz:0e9fdf20:D4: lo que se le devuelve no puede viajar a otra reserva, lo haya pedido quien lo haya pedido.
+    it('el depósito de su reserva en línea, con una devolución que no se pudo hacer: tampoco se cambia', async () => {
+      const antes = await enSuClase({ channel: 'WEB', ...pagado, refundStatus: 'FAILED' })
 
-      await cambiar(id)
+      await expect(cambiar(antes.id)).rejects.toMatchObject({ statusCode: 409, code: 'DEPOSIT_NOT_SETTLED' })
 
-      expect(await leer((await leer(id)).changedToReservationId!)).toMatchObject({ classSessionId: otraId, depositStatus: 'PAID' })
+      expect(await leer(antes.id)).toEqual(antes)
     })
   })
 

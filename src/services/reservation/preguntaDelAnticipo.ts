@@ -6,6 +6,7 @@ import { Prisma, type Reservation } from '@prisma/client'
 import { BadRequestError, ConflictError } from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
 import { ALIVE_ORDER_EXCLUDED_STATUSES } from './createOrderFromReservation'
+import type { CobroAceptado } from './saldoEnLaCita'
 
 type Db = Pick<Prisma.TransactionClient, 'reservation'>
 type Cita = { venueId: string; reservationId: string }
@@ -16,6 +17,17 @@ export const enPesos = (d: Prisma.Decimal) =>
 /** De quién es el anticipo por el que se pregunta: sólo se decide en estas dos líneas. */
 const LO_PIDIO_EL_PERSONAL = { depositRequestedAt: { not: null } } satisfies Prisma.ReservationWhereInput
 export const loPidioElPersonal = (cita: Pick<Reservation, 'depositRequestedAt'>) => cita.depositRequestedAt != null
+/** Lo que pide el personal es un «anticipo»; lo que se paga al reservar en línea, un «depósito» (hz:0e9fdf20:D4). */
+export const palabraDelDeposito = (cita: Pick<Reservation, 'depositRequestedAt'>) => (loPidioElPersonal(cita) ? 'anticipo' : 'depósito')
+
+/**
+ * hz:0e9fdf20:D4 · ¿El CLIENTE pagó TODO al reservar? Con un servicio de precio variable no: su saldo dice $0.00 y todavía falta cobrar.
+ * Lo que pidió el personal, aunque sea el total, sí se pregunta.
+ */
+export function pagoTodoAlReservar(cita: Pick<Reservation, 'depositRequestedAt' | 'cobroAceptado'>): boolean {
+  const cobro = cita.cobroAceptado as Partial<CobroAceptado> | null
+  return !loPidioElPersonal(cita) && cobro?.enLaCita === '0.00' && cobro.precioVariable !== true
+}
 
 const PAGADO_EN_LINEA = {
   status: 'COMPLETED',

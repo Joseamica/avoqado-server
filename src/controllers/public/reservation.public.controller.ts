@@ -2101,7 +2101,8 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
         select: { assignedStaff: { select: { firstName: true, lastName: true } } },
       })
     : null
-  // hz:0e9fdf20:D1: por qué el anticipo que pidió el personal no la deja cambiar (los mismos rechazos del cambio).
+  // hz:0e9fdf20:D1: por qué el anticipo que pidió el personal no la deja cambiar (los mismos rechazos del cambio). Con una devolución,
+  // tampoco lo que se pagó al reservar (hz:0e9fdf20:D4).
   const empezo = await empezoConAnticipo(
     prisma,
     { venueId: reservation.venueId, reservationId: reservation.id },
@@ -2110,11 +2111,11 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
   )
   const noCambiaPorAnticipo = empezo
     ? 'ALREADY_STARTED'
-    : !classSessionId || !reservation.depositRequestedAt
+    : !classSessionId
       ? null
       : reservation.refundStatus
         ? 'DEPOSIT_REFUNDED'
-        : reservation.depositStatus === 'PENDING'
+        : reservation.depositRequestedAt && reservation.depositStatus === 'PENDING'
           ? 'DEPOSIT_PENDING'
           : null
 
@@ -3002,6 +3003,15 @@ export async function createClassReservation(
           internalNotes: ownerAtVenueNote,
           depositAmount: upfrontAmount,
           depositStatus: requiresUpfrontCash ? 'PENDING' : null,
+          // hz:0e9fdf20:D4: la clase se paga completa. `upfrontAmount` no sirve: también se llena con «paga en el estudio».
+          ...(requiresUpfrontCash && {
+            cobroAceptado: cobroAceptadoDe({
+              total: new Prisma.Decimal(cashPrice).mul(requestedPartySize),
+              hoy: new Prisma.Decimal(cashPrice).mul(requestedPartySize),
+              enLaCita: new Prisma.Decimal(0),
+              precioVariable: false,
+            }) as unknown as Prisma.InputJsonValue,
+          }),
           confirmedAt: requiresUpfrontCash ? null : autoConfirm ? new Date() : null,
           statusLog: [
             {
