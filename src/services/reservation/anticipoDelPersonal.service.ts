@@ -497,7 +497,7 @@ export async function mandarLigaDelAnticipo(a: {
 const PORQUE_NO_SE_MANDA: Partial<Record<MotivoDeNoPagar, string>> = {
   ENDED: 'la cita ya terminó',
   NOT_REQUESTED: 'no tiene un anticipo por pagar',
-  ALREADY_PAID: 'la clienta ya lo pagó',
+  ALREADY_PAID: 'el cliente ya lo pagó',
   HAS_BILL: 'la cita ya tiene su cuenta, y ahí se cobra',
   ABOVE_TOTAL: 'el anticipo es mayor que lo que cobra la cita',
   ONLINE_CHARGES_OFF: 'los cobros en línea están apagados',
@@ -526,7 +526,7 @@ const SIN_ANTICIPO = {
   depositLinkSentAt: null,
 }
 const noSeQuita = (porque: string) => new ConflictError(porque, 'DEPOSIT_NOT_REMOVABLE')
-const yaLoPago = () => new ConflictError('La clienta ya lo pagó', 'DEPOSIT_ALREADY_PAID')
+const yaLoPago = () => new ConflictError('El cliente ya lo pagó', 'DEPOSIT_ALREADY_PAID')
 const ligaSinCerrar = () => new ConflictError('No pudimos cerrar la liga. Intenta de nuevo', 'DEPOSIT_LINK_NOT_CLOSED')
 
 export async function exigirQueSeQuite({ venueId, reservationId: id }: { venueId: string; reservationId: string }) {

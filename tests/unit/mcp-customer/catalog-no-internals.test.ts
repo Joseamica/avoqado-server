@@ -66,6 +66,12 @@ describe('customer tool catalog', () => {
     }
   })
 
+  it('las del anticipo no suponen que el cliente es mujer (hz:24d26862:D2)', () => {
+    for (const name of ['request_reservation_deposit', 'answer_reservation_deposit', 'undo_no_show']) {
+      expect(customer.find(t => t.name === name)?.desc).toMatch(/^(?!.*\b(she|her)\b)/i)
+    }
+  })
+
   it('registers list_exchanges only in the free catalog', () => {
     expect(customer.some(t => t.name === 'list_exchanges')).toBe(true)
     expect(DIRECTORY_TOOLS.has('list_exchanges')).toBe(false)

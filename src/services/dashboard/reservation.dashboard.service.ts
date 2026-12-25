@@ -1675,7 +1675,7 @@ export async function cancelReservation(
           select: { guestName: true, customer: { select: { firstName: true } }, depositAmount: true },
         })
         throw new ConflictError(
-          `${guestName || customer?.firstName || 'La clienta'} trae ${enPesos(depositAmount!)} de anticipo y su cita ya empezó. Primero di qué pasó en la caja`,
+          `${guestName || customer?.firstName || 'El cliente'} trae ${enPesos(depositAmount!)} de anticipo y su cita ya empezó. Primero di qué pasó en la caja`,
           DEPOSIT_NEEDS_ANSWER,
         )
       },

@@ -612,7 +612,7 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
     it.each<[string, Partial<Prisma.ReservationUncheckedCreateInput>, string, string]>([
       ['cancelada', { status: 'CANCELLED' }, 'CANCELLED', 'la cita ya está cancelada'],
       ['con «Llegó»', { status: 'CHECKED_IN' }, 'ARRIVED', 'la cita ya está marcada como «Llegó»'],
-      ['ya pagado', { depositStatus: 'PAID' }, 'ALREADY_PAID', 'la clienta ya lo pagó'],
+      ['ya pagado', { depositStatus: 'PAID' }, 'ALREADY_PAID', 'el cliente ya lo pagó'],
       ['mayor que la cita', { depositAmount: pesos(351) }, 'ABOVE_TOTAL', 'el anticipo es mayor que lo que cobra la cita'],
       ['depósito de una reserva en línea', { depositRequestedAt: null }, 'NOT_REQUESTED', 'no tiene un anticipo por pagar'],
     ])('reenviar uno que ya no se puede pagar (%s): 409 con su motivo, dicho para el personal', async (_caso, extra, motivo, porque) => {
@@ -763,7 +763,7 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
 
       const r = await quitar(id).expect(409)
 
-      expect(r.body).toMatchObject({ code: 'DEPOSIT_ALREADY_PAID', message: 'La clienta ya lo pagó' })
+      expect(r.body).toMatchObject({ code: 'DEPOSIT_ALREADY_PAID', message: 'El cliente ya lo pagó' })
       expect(await leer(id)).toMatchObject({ ...liga, status: 'CONFIRMED', depositStatus: 'PAID', depositAmount: pesos(300) })
       expect(rastros(id, 'RESERVATION_DEPOSIT_REQUEST_REMOVED')).toEqual([])
     })
@@ -796,8 +796,8 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
     const NADA_QUE_QUITAR = 'Esta cita no tiene un anticipo pedido por el negocio que se pueda quitar.'
     it.each<[string, Partial<Prisma.ReservationUncheckedCreateInput>, string, string]>([
       ['depósito de una reserva en línea', { depositRequestedAt: null }, 'DEPOSIT_NOT_REMOVABLE', NADA_QUE_QUITAR],
-      ['ya pagado', { depositStatus: 'PAID' }, 'DEPOSIT_ALREADY_PAID', 'La clienta ya lo pagó'],
-      ['pagado y perdido', { depositStatus: 'FORFEITED' }, 'DEPOSIT_ALREADY_PAID', 'La clienta ya lo pagó'],
+      ['ya pagado', { depositStatus: 'PAID' }, 'DEPOSIT_ALREADY_PAID', 'El cliente ya lo pagó'],
+      ['pagado y perdido', { depositStatus: 'FORFEITED' }, 'DEPOSIT_ALREADY_PAID', 'El cliente ya lo pagó'],
       ['ya devuelto', { depositStatus: 'REFUNDED' }, 'DEPOSIT_NOT_REMOVABLE', NADA_QUE_QUITAR],
       ['cita cancelada', { status: 'CANCELLED' }, 'DEPOSIT_NOT_REMOVABLE', `${NO}la cita ya está cancelada.`],
       ['no asistió', { status: 'NO_SHOW' }, 'DEPOSIT_NOT_REMOVABLE', `${NO}la cita está marcada como «No se presentó».`],

@@ -650,6 +650,11 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
       expect(await dondeQuedo(c)).toEqual({ ...EN_EL_NEGOCIO, status: 'CONFIRMED' })
     })
 
+    it('de quien no dejó su nombre dice «El cliente», para cualquier giro', async () => {
+      const c = await pagada({ ...EMPEZADA(), guestName: null, customerId: null })
+      expect((await porMcp(c)).error).toBe('El cliente trae $300 de anticipo y su cita ya empezó. Primero di qué pasó en la caja')
+    })
+
     it.each(RUTAS)('por %s, ya empezada y con el anticipo sin pagar: cancela, como hoy', async (_ruta, clase, cancelarla) => {
       const c = await pagada({ ...(clase ? await enClase(EMPEZADA()) : EMPEZADA()), ...SIN_PAGAR() })
       expect(await cancelarla(c)).toMatchObject({ ok: true })
@@ -2072,7 +2077,7 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
           },
         })
         const r = await seNiega(pagadaAMedias, vista.si, YA_NO('DEPOSIT_ALREADY_PAID'))
-        expect(r.error).toContain('La clienta ya lo pagó')
+        expect(r.error).toContain('El cliente ya lo pagó')
         await seNiega(pagadaAMedias, () => pide(pagadaAMedias, 'remove'), { code: 'DEPOSIT_ALREADY_PAID' })
         await seNiega(pagadaAMedias, () => pide(pagadaAMedias, 'resend'), { code: 'DEPOSIT_NOT_PAYABLE' })
       })
