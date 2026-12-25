@@ -773,6 +773,8 @@ export async function sendDepositQuestionNotices(now: Date): Promise<number> {
       }),
     { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'no-show-notices.depositQuestions' },
   )
+  if (leidas.length === RESUMEN_LECTURA)
+    logger.warn('[no-show-notices] Más anticipos sin contestar de los que se leen por vuelta', { leidos: RESUMEN_LECTURA })
   if (leidas.length === 0) return 0
 
   const selladas = await prisma.activityLog.groupBy({

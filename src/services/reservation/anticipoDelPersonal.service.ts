@@ -256,14 +256,14 @@ const PORQUE_NO_SE_PAGA: Record<Exclude<MotivoDeNoPagar, 'ALREADY_PAID'>, string
   ARRIVED: 'El negocio ya registró tu llegada: lo que falte lo pagas ahí.',
   ENDED: 'Tu cita ya terminó: ya no hay anticipo que pagar.',
   NOT_REQUESTED: 'Esta cita no tiene un anticipo por pagar.',
-  HAS_BILL: 'El negocio ya tiene la cuenta de tu cita: si falta algo, lo pagas ahí',
+  HAS_BILL: 'El negocio ya tiene la cuenta de tu cita: si falta algo, lo pagas ahí.',
   ABOVE_TOTAL: 'El anticipo ya no coincide con lo que cobra tu cita. Pídele al negocio que lo corrija.',
   ONLINE_CHARGES_OFF: 'El negocio no está recibiendo pagos en línea por ahora. Puedes pagar al llegar.',
 }
 const noSePaga = (motivo: Exclude<MotivoDeNoPagar, 'ALREADY_PAID'>) =>
   new ConflictError(PORQUE_NO_SE_PAGA[motivo], 'DEPOSIT_NOT_PAYABLE', { motivo })
 const noSePudoAbrir = () =>
-  new ServiceUnavailableError('No pudimos abrir el pago. Intenta de nuevo en un momento', 'DEPOSIT_LINK_UNAVAILABLE')
+  new ServiceUnavailableError('No pudimos abrir el pago. Intenta de nuevo en un momento.', 'DEPOSIT_LINK_UNAVAILABLE')
 
 type PagoDelAnticipo = { checkoutUrl: string } | { paid: true }
 
@@ -455,12 +455,11 @@ export async function mandarLigaDelAnticipo(a: {
     const { phone } = contactoDeLaReserva(cita)
     if (!phone) return 'NO_PHONE'
     const cuando = formatInTimeZone(cita.startsAt, venue.timezone, 'EEE d MMM, HH:mm', { locale: es })
-    const cuanto = depositAmount.toNumber().toLocaleString('es-MX', { style: 'currency', currency: 'MXN' })
     await sendPaymentLinkShareWhatsApp(
       phone,
       {
         venueName: sanitizeTemplateVar(venue.name, 60),
-        concepto: sanitizeTemplateVar(`Anticipo de tu cita del ${cuando} — ${cuanto} MXN`, 100),
+        concepto: sanitizeTemplateVar(`Anticipo de tu cita del ${cuando} — ${enPesos(depositAmount)}`, 100),
         paymentLinkUrl: ligaDeLaReserva(venue.slug, cita.cancelSecret),
       },
       10_000,
@@ -526,8 +525,8 @@ const SIN_ANTICIPO = {
   depositLinkSentAt: null,
 }
 const noSeQuita = (porque: string) => new ConflictError(porque, 'DEPOSIT_NOT_REMOVABLE')
-const yaLoPago = () => new ConflictError('El cliente ya lo pagó', 'DEPOSIT_ALREADY_PAID')
-const ligaSinCerrar = () => new ConflictError('No pudimos cerrar la liga. Intenta de nuevo', 'DEPOSIT_LINK_NOT_CLOSED')
+const yaLoPago = () => new ConflictError('El cliente ya lo pagó.', 'DEPOSIT_ALREADY_PAID')
+const ligaSinCerrar = () => new ConflictError('No pudimos cerrar la liga. Intenta de nuevo.', 'DEPOSIT_LINK_NOT_CLOSED')
 
 export async function exigirQueSeQuite({ venueId, reservationId: id }: { venueId: string; reservationId: string }) {
   const cita = await prisma.reservation.findFirst({ where: { id, venueId } })
@@ -572,7 +571,7 @@ export async function quitarAnticipo(a: { venueId: string; reservationId: string
     })
     return { ...cita, ...SIN_ANTICIPO }
   }
-  throw new ConflictError('La cita cambió mientras lo quitabas. Intenta de nuevo', 'DEPOSIT_LINK_NOT_CLOSED')
+  throw new ConflictError('La cita cambió mientras lo quitabas. Intenta de nuevo.', 'DEPOSIT_LINK_NOT_CLOSED')
 }
 
 const noSeDevuelve = (porque: string, code = 'DEPOSIT_NOT_REFUNDABLE') => new ConflictError(porque, code)
@@ -607,7 +606,7 @@ export async function devolverEnTx(tx: TxConReintento, a: Devolver) {
   if (depositRequestedAt && depositSettledAt) throw yaContestaron('CHARGED_REMAINDER')
   if (depositRequestedAt && status === 'CANCELLED') throw noSeDevuelve(`No se puede devolver el anticipo: ${laCitaEsta(status)}.`)
   if (depositRequestedAt && depositStatus === 'FORFEITED')
-    throw noSeDevuelve('El negocio se queda con el anticipo cuando no asisten. Si sí vino, toca «Sí llegó»', 'DEPOSIT_FORFEITED')
+    throw noSeDevuelve('El negocio se queda con el anticipo cuando no asisten. Si sí vino, toca «Sí llegó».', 'DEPOSIT_FORFEITED')
   if (!depositRequestedAt || depositStatus !== 'PAID' || !depositProcessorRef)
     throw noSeDevuelve('Esta cita no tiene un anticipo pagado, pedido por el negocio, que se pueda devolver.')
 

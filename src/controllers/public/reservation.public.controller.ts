@@ -51,7 +51,12 @@ import {
   type CitaPorPagarDeLaLiga,
 } from '@/services/reservation/citaPorPagar.service'
 import { depositPayable, ligaParaPagarElAnticipo } from '@/services/reservation/anticipoDelPersonal.service'
-import { CITA_EMPEZADA_CON_ANTICIPO, empezoConAnticipo, rechazarCambioSiEmpezo } from '@/services/reservation/preguntaDelAnticipo'
+import {
+  CITA_EMPEZADA_CON_ANTICIPO,
+  DEPOSIT_NEEDS_ANSWER,
+  empezoConAnticipo,
+  rechazarCambioSiEmpezo,
+} from '@/services/reservation/preguntaDelAnticipo'
 import { avisarCitaConfirmada } from '@/services/reservation/avisoDeCitaConfirmada'
 import { ligaDeLaReserva } from '@/services/reservation/avisosDeClase'
 import { lockClassSession, sumOccupiedSeats } from '@/services/reservation/classBooking.service'
@@ -597,6 +602,7 @@ export async function getVenueInfo(req: Request, res: Response, next: NextFuncti
         timezone: venue.timezone || 'America/Mexico_City',
         products: [],
         publicBooking: { enabled: false },
+        canCharge: false,
       })
     }
 
@@ -2664,6 +2670,7 @@ async function cancelarDesdeLaLiga(
             : decision.reason === 'ALREADY_STARTED'
               ? CITA_EMPEZADA_CON_ANTICIPO
               : 'La cancelación en línea no está permitida. Contacta al negocio directamente.',
+        decision.reason === 'ALREADY_STARTED' ? DEPOSIT_NEEDS_ANSWER : undefined,
       )
     })
     // hz:6ecaa6e1:D2 (Codex r5 #1): se cancela con lo que la página prometió. Si mientras la clienta tenía el diálogo abierto empezó

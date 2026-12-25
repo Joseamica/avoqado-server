@@ -408,7 +408,7 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
 
         expect(r.status).toBe(503)
         expect(r.body).toMatchObject({
-          message: 'No pudimos abrir el pago. Intenta de nuevo en un momento',
+          message: 'No pudimos abrir el pago. Intenta de nuevo en un momento.',
           code: 'DEPOSIT_LINK_UNAVAILABLE',
         })
         expect(provider.createCheckoutSession).not.toHaveBeenCalled()
@@ -491,7 +491,7 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
       const { id, cancelSecret } = await pedida()
       await abrirCuenta(id)
       expect((await pagar(cancelSecret)).body).toMatchObject({
-        message: 'El negocio ya tiene la cuenta de tu cita: si falta algo, lo pagas ahí',
+        message: 'El negocio ya tiene la cuenta de tu cita: si falta algo, lo pagas ahí.',
         details: { motivo: 'HAS_BILL' },
       })
     })
@@ -524,7 +524,7 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
           plantilla: 'payment_link_share',
           dice: [
             'ITEST D1G Venue',
-            'Anticipo de tu cita del sáb 5 ene, 17:00 — $300.00 MXN',
+            'Anticipo de tu cita del sáb 5 ene, 17:00 — $300',
             `https://book.avoqado.io/${slug}?manage=${cancelSecret}`,
           ],
         },
@@ -763,7 +763,7 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
 
       const r = await quitar(id).expect(409)
 
-      expect(r.body).toMatchObject({ code: 'DEPOSIT_ALREADY_PAID', message: 'El cliente ya lo pagó' })
+      expect(r.body).toMatchObject({ code: 'DEPOSIT_ALREADY_PAID', message: 'El cliente ya lo pagó.' })
       expect(await leer(id)).toMatchObject({ ...liga, status: 'CONFIRMED', depositStatus: 'PAID', depositAmount: pesos(300) })
       expect(rastros(id, 'RESERVATION_DEPOSIT_REQUEST_REMOVED')).toEqual([])
     })
@@ -780,7 +780,7 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
 
       const r = await quitar(id).expect(409)
 
-      expect(r.body).toMatchObject({ code: 'DEPOSIT_LINK_NOT_CLOSED', message: 'No pudimos cerrar la liga. Intenta de nuevo' })
+      expect(r.body).toMatchObject({ code: 'DEPOSIT_LINK_NOT_CLOSED', message: 'No pudimos cerrar la liga. Intenta de nuevo.' })
       expect(await leer(id)).toMatchObject({ ...liga, depositStatus: 'PENDING', depositAmount: pesos(300) })
     })
 
@@ -796,8 +796,8 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
     const NADA_QUE_QUITAR = 'Esta cita no tiene un anticipo pedido por el negocio que se pueda quitar.'
     it.each<[string, Partial<Prisma.ReservationUncheckedCreateInput>, string, string]>([
       ['depósito de una reserva en línea', { depositRequestedAt: null }, 'DEPOSIT_NOT_REMOVABLE', NADA_QUE_QUITAR],
-      ['ya pagado', { depositStatus: 'PAID' }, 'DEPOSIT_ALREADY_PAID', 'El cliente ya lo pagó'],
-      ['pagado y perdido', { depositStatus: 'FORFEITED' }, 'DEPOSIT_ALREADY_PAID', 'El cliente ya lo pagó'],
+      ['ya pagado', { depositStatus: 'PAID' }, 'DEPOSIT_ALREADY_PAID', 'El cliente ya lo pagó.'],
+      ['pagado y perdido', { depositStatus: 'FORFEITED' }, 'DEPOSIT_ALREADY_PAID', 'El cliente ya lo pagó.'],
       ['ya devuelto', { depositStatus: 'REFUNDED' }, 'DEPOSIT_NOT_REMOVABLE', NADA_QUE_QUITAR],
       ['cita cancelada', { status: 'CANCELLED' }, 'DEPOSIT_NOT_REMOVABLE', `${NO}la cita ya está cancelada.`],
       ['no asistió', { status: 'NO_SHOW' }, 'DEPOSIT_NOT_REMOVABLE', `${NO}la cita está marcada como «No se presentó».`],
@@ -881,7 +881,7 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
 
         expect((await quitar(id).expect(409)).body).toMatchObject({
           code: 'DEPOSIT_LINK_NOT_CLOSED',
-          message: 'La cita cambió mientras lo quitabas. Intenta de nuevo',
+          message: 'La cita cambió mientras lo quitabas. Intenta de nuevo.',
         })
 
         expect(provider.expireAuthorizationCheckout).toHaveBeenCalledTimes(3)

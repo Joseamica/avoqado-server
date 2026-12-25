@@ -3228,6 +3228,7 @@ describe('reservation availability controller boundaries', () => {
       timezone: 'America/Mexico_City',
       products: [],
       publicBooking: { enabled: false },
+      canCharge: false,
     })
     // Ni siquiera lee el catálogo.
     expect(prismaMock.venue.findUnique).not.toHaveBeenCalled()

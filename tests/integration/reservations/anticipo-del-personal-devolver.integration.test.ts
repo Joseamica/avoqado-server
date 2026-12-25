@@ -622,7 +622,7 @@ describe('D1 · devolver el anticipo que pidió el personal (integration, real D
       'retenido',
       { status: 'NO_SHOW', depositStatus: 'FORFEITED' },
       'DEPOSIT_FORFEITED',
-      /^El negocio se queda con el anticipo cuando no asisten\. Si sí vino, toca «Sí llegó»$/,
+      /^El negocio se queda con el anticipo cuando no asisten\. Si sí vino, toca «Sí llegó»\.$/,
     ],
     [
       'con la devolución pedida',

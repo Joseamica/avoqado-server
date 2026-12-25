@@ -762,14 +762,17 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
           await manda(c, '/reschedule/hold', otraHora),
           await manda(c, '/reschedule', otraHora),
         ])
-          expect(r).toMatchObject({ status: 400, body: { message: LLAMA } })
+          expect(r).toMatchObject({ status: 400, body: { message: LLAMA, code: 'DEPOSIT_NEEDS_ANSWER' } })
         expect(await dondeQuedo(c)).toEqual({ ...EN_EL_NEGOCIO, status: 'CONFIRMED' })
       })
 
       it('en una clase tampoco', async () => {
         const c = await pagada(await enClase(EMPEZADA()))
         const { classSessionId } = await enClase(PRONTO())
-        expect(await manda(c, '/reschedule', { classSessionId })).toMatchObject({ status: 400, body: { message: LLAMA } })
+        expect(await manda(c, '/reschedule', { classSessionId })).toMatchObject({
+          status: 400,
+          body: { message: LLAMA, code: 'DEPOSIT_NEEDS_ANSWER' },
+        })
         expect(await dondeQuedo(c)).toEqual({ ...EN_EL_NEGOCIO, status: 'CONFIRMED' })
       })
 

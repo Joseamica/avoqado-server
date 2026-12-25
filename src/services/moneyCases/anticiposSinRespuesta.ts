@@ -24,8 +24,8 @@ const DIA = 24 * 60 * 60_000
 const DIAS_PARA_CONTESTAR = 3
 /** Cuántos días atrás mira. Cubre un vigilante caído casi un mes. */
 const VENTANA_DIAS = 30
-export const LECTURA_SIN_RESPUESTA = 500
-export const LIMITE_DE_ANTICIPOS_SIN_RESPUESTA_MS = 20_000
+const LECTURA_SIN_RESPUESTA = 500
+const LIMITE_DE_ANTICIPOS_SIN_RESPUESTA_MS = 20_000
 
 type Db = Pick<Prisma.TransactionClient, '$queryRawUnsafe' | 'moneyAnomaly' | 'reservation'>
 

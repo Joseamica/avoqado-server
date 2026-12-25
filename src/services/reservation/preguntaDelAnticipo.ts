@@ -49,7 +49,7 @@ export const empezoConAnticipo = async (db: Db, cita: Cita, startsAt: Date, ahor
   startsAt <= ahora && (await traeAnticipoSinUsar(db, cita))
 export const CITA_EMPEZADA_CON_ANTICIPO = 'Tu cita ya empezó. Llama al negocio'
 export async function rechazarCambioSiEmpezo(db: Db, cita: Cita, startsAt: Date, ahora = new Date()) {
-  if (await empezoConAnticipo(db, cita, startsAt, ahora)) throw new BadRequestError(CITA_EMPEZADA_CON_ANTICIPO)
+  if (await empezoConAnticipo(db, cita, startsAt, ahora)) throw new BadRequestError(CITA_EMPEZADA_CON_ANTICIPO, DEPOSIT_NEEDS_ANSWER)
 }
 
 export type Respuesta = 'NOT_CHARGED' | 'CHARGED_REMAINDER' | 'CHARGED_ALL' | 'NO_SHOW'

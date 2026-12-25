@@ -26,6 +26,7 @@ import {
   flushPendingCorrectionNotices,
   notifyNoShowNeedsReview,
   sendClassNoShowSummaries,
+  sendDepositQuestionNotices,
 } from '@/services/reservation/noShowNotices.service'
 import { whereTraeAnticipoSinUsar } from '@/services/reservation/preguntaDelAnticipo'
 
@@ -860,5 +861,23 @@ describe('sendClassNoShowSummaries', () => {
 
       expect(mockEmail.mock.calls.some(c => String(c[3]).includes('/reservations/r-cs-nueva'))).toBe(true)
     })
+  })
+})
+
+describe('sendDepositQuestionNotices', () => {
+  it.each([
+    [199, 0],
+    [200, 1],
+  ])('con %i anticipos leídos avisa en el log %i vez: el tope puede dejar a alguien fuera (hz:0e9fdf20:D1)', async (cuantos, veces) => {
+    const startsAt = new Date('2026-10-28T16:00:00Z')
+    const leidas = Array.from({ length: cuantos }, (_, i) => ({ id: `r${i}`, startsAt, classSessionId: null, classSession: null }))
+    P.reservation.findMany.mockResolvedValue(leidas as any)
+    P.activityLog.groupBy.mockResolvedValue(leidas.map(r => ({ entityId: r.id, data: { startsAt: startsAt.toISOString() } })) as any)
+    const warn = jest.spyOn(logger, 'warn')
+    warn.mockClear()
+
+    expect(await sendDepositQuestionNotices(new Date('2026-10-28T17:00:00Z'))).toBe(0)
+
+    expect(warn).toHaveBeenCalledTimes(veces)
   })
 })
