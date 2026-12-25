@@ -907,13 +907,13 @@ describe('sendDepositQuestionNotices', () => {
     }
 
     it.each([
-      ['viva', 'CONFIRMED', 'Abre su cita y di qué pasó en la caja.'],
-      ['Llegó', 'CHECKED_IN', 'Abre su cita y di qué pasó en la caja.'],
-      ['No asistió', 'NO_SHOW', 'Abre su cita y decide qué se hace con sus $300.'],
-      ['cancelada', 'CANCELLED', 'Abre su cita y decide qué se hace con sus $300.'],
-    ])('una cita, %s', async (_caso, status, message) => {
+      ['viva', 'CONFIRMED', 'ya empezó', 'Abre su cita y di qué pasó en la caja.'],
+      ['Llegó', 'CHECKED_IN', 'ya empezó', 'Abre su cita y di qué pasó en la caja.'],
+      ['No asistió', 'NO_SHOW', 'ya empezó', 'Abre su cita y decide qué se hace con sus $300.'],
+      ['cancelada', 'CANCELLED', 'se canceló', 'Abre su cita y decide qué se hace con sus $300.'],
+    ])('una cita, %s', async (_caso, status, quePaso, message) => {
       expect(await avisar(trae('r1', 'Ana Gómez', { status }))).toMatchObject({
-        title: 'Ana G. trae $300 de depósito y su cita de las 10:00 ya empezó',
+        title: `Ana G. trae $300 de depósito y su cita de las 10:00 ${quePaso}`,
         message,
       })
     })
@@ -926,6 +926,11 @@ describe('sendDepositQuestionNotices', () => {
 
     const enClase = (id: string, nombre: string, over: Record<string, unknown> = {}) =>
       trae(id, nombre, { classSessionId: 'cs1', classSession: reserva().classSession, ...over })
+    it('una sola persona de una clase, cancelada: se canceló su reserva, no la clase', async () => {
+      expect((await avisar(enClase('r1', 'Ana Gómez', { status: 'CANCELLED' }))).title).toBe(
+        'Ana G. trae $300 de depósito y su reserva de Yoga de las 10:00 se canceló',
+      )
+    })
     const CAJA = 'di qué pasó en la caja'
     const DINERO = 'decide qué se hace con su dinero'
 

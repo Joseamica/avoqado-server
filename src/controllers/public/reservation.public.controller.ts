@@ -2158,7 +2158,8 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
       depositForfeitHours: settings.cancellation.forfeitDeposit ? (politica.minHoursBeforeStart ?? 0) : null,
     }),
     // hz:cf6cbc51:D1 (campo nuevo, opcional): lo que la clienta aceptó pagar en la cita, tal cual se guardó al reservar.
-    aPagarEnLaCita: classSessionId ? null : enLaCitaAceptado(reservation.cobroAceptado, reservation.status, reservation),
+    // También en una clase: si se le devolvió lo que pagó, vuelve a deberse (hz:0e9fdf20:D4).
+    aPagarEnLaCita: enLaCitaAceptado(reservation.cobroAceptado, reservation.status, reservation),
     cancellation: (() => {
       // `allowed` is the FULL decision (toggle + status + time window), not just
       // the venue toggle — so every frontend that reads it (widget, consumer app)

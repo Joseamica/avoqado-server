@@ -18,7 +18,14 @@
 import { type AnticipoDeLaCita, cerrarLigaViva } from '@/services/reservation/anticipoDelPersonal.service'
 import { laCitaEsta } from '@/services/reservation/estadoDeCita'
 import { totalDeLaLlegada } from '@/services/reservation/cuentaDeLaLlegada'
-import { DEPOSIT_ALREADY_ANSWERED, depositoSinDecidir, revisarRespuesta } from '@/services/reservation/preguntaDelAnticipo'
+import {
+  DEPOSIT_ALREADY_ANSWERED,
+  depositoSinDecidir,
+  loPidioElPersonal,
+  palabraDelDeposito,
+  revisarRespuesta,
+  whereDepositoSinDecidir,
+} from '@/services/reservation/preguntaDelAnticipo'
 import { Prisma, type Reservation, ReservationCheckInMethod, ReservationStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
@@ -309,7 +316,9 @@ export async function checkInReservation(tx: Prisma.TransactionClient, cmd: Chec
     throw new ConflictError(`No se puede marcar la llegada: ${laCitaEsta(current.status)}.`, RESERVATION_NOT_CHECKINABLE)
   }
   if (decision === 'ALREADY') {
-    if (cmd.source !== 'KIOSK' && cmd.source !== 'PASS') await avisarCuentaSinAnticipo(tx, cmd)
+    // hz:0e9fdf20:D4: una app vieja que repite «Llegó» sobre lo pagado al reservar sigue recibiendo «ya estaba»: ese 409 no lo conoce.
+    if (cmd.source !== 'KIOSK' && cmd.source !== 'PASS' && (cmd.answersDepositQuestion || loPidioElPersonal(current)))
+      await avisarCuentaSinAnticipo(tx, cmd)
     return finish(tx, cmd, 'ALREADY_CHECKED_IN')
   }
 
@@ -394,7 +403,7 @@ export async function checkInReservation(tx: Prisma.TransactionClient, cmd: Chec
 
 const DEPOSIT_NOT_IN_ORDER = 'DEPOSIT_NOT_IN_ORDER'
 /**
- * hz:0e9fdf20:D1 · Ya llegó y su cuenta viva no descuenta el anticipo: repetir «Llegó» no lo arregla, y decir «listo» lo escondería.
+ * hz:0e9fdf20:D1 · Ya llegó y su cuenta viva no descuenta lo que pagó en línea: repetir «Llegó» no lo arregla, y decir «listo» lo escondería.
  * `yaSeIntento`: tampoco si quedó sin cuenta.
  */
 async function avisarCuentaSinAnticipo(
@@ -402,27 +411,32 @@ async function avisarCuentaSinAnticipo(
   { venueId, reservationId }: CheckInCommand,
   yaSeIntento = false,
 ): Promise<void> {
-  if (!(await depositoSinDecidir(tx, { venueId, reservationId }))) return
+  const cita = await tx.reservation.findFirst({
+    where: { id: reservationId, venueId, ...whereDepositoSinDecidir() },
+    select: { depositRequestedAt: true },
+  })
+  if (!cita) return
+  const palabra = palabraDelDeposito(cita)
   const id = await cuentaVivaDeLaLlegada(tx, { venueId, reservationId })
   const cuenta =
     id && (await tx.order.findFirst({ where: { id, venueId }, select: { id: true, orderNumber: true, reservationId: true, total: true } }))
-  const salidas = 'Di si ya le cobraron, o devuélvele el anticipo.'
+  const salidas = `Di si ya le cobraron, o devuélvele el ${palabra}.`
   if (!cuenta) {
     if (!yaSeIntento) return
     const hubo = await tx.order.findFirst({ where: { reservationId, venueId, ...whereCuentaNoAnuladaPorElDeshacer }, select: { id: true } })
     const quePaso = hubo ? 'Su cuenta se canceló y no se pudo abrir otra' : 'No se pudo abrir su cuenta'
-    throw new ConflictError(`${quePaso} con el anticipo descontado. ${salidas}`, DEPOSIT_NOT_IN_ORDER)
+    throw new ConflictError(`${quePaso} con el ${palabra} descontado. ${salidas}`, DEPOSIT_NOT_IN_ORDER)
   }
   const { orderNumber } = cuenta
-  let texto = `Su cuenta ${orderNumber} se abrió sin descontar el anticipo. Si todavía no le cobras, toca «Deshacer llegada» y vuelve a marcarla`
+  let texto = `Su cuenta ${orderNumber} se abrió sin descontar el ${palabra}. Si todavía no le cobras, toca «Deshacer llegada» y vuelve a marcarla`
   // Deshacerla sólo cambia la cuenta que abrió la llegada, no la que hizo la caja.
   const suya = await cuentaQueAbrioLaLlegada(tx, { venueId, reservationId })
   const freno = suya && (await frenoParaDeshacer(tx, { venueId, reservationId }, suya)).freno
-  if (cuenta.reservationId !== reservationId) texto = `Su cuenta ${orderNumber} se juntó con otra y no trae el anticipo. ${salidas}`
+  if (cuenta.reservationId !== reservationId) texto = `Su cuenta ${orderNumber} se juntó con otra y no trae el ${palabra}. ${salidas}`
   else if (freno?.code === CHECK_IN_UNDO_ORDER_HAS_ITEMS)
-    texto = `Su cuenta ${orderNumber} no trae el anticipo y ya no trae sólo lo de la reserva. ${salidas}`
+    texto = `Su cuenta ${orderNumber} no trae el ${palabra} y ya no trae sólo lo de la reserva. ${salidas}`
   // En $0 no hay de dónde descontarlo: la que abriera la siguiente llegada nacería igual.
-  else if (freno || !suya || cuenta.total.isZero()) texto = `Su cuenta ${orderNumber} no trae el anticipo. ${salidas}`
+  else if (freno || !suya || cuenta.total.isZero()) texto = `Su cuenta ${orderNumber} no trae el ${palabra}. ${salidas}`
   throw new ConflictError(texto, DEPOSIT_NOT_IN_ORDER, { orderId: cuenta.id, orderNumber })
 }
 
@@ -549,15 +563,15 @@ export async function abrirOrdenTrasLlegada(
 export type LlegadaRegistrada = { outcome: CheckInResult['outcome'] | UndoNoShowResult['outcome']; reservation: AnticipoDeLaCita }
 
 /**
- * Para las puertas que sólo registran la llegada (QR, teléfono, «Sí llegó»): si la CLIENTA ya pagó el anticipo que le pidió el personal,
- * abre su cuenta con él descontado; a las demás no les abre nada. hz:0e9fdf20:D1
+ * Para las puertas que sólo registran la llegada (QR, teléfono, «Sí llegó»): si el CLIENTE ya pagó en línea, sea el anticipo que le pidió
+ * el personal o el depósito de su reserva, abre su cuenta con él descontado; a los demás no les abre nada. hz:0e9fdf20:D1 y D4
  */
 export async function abrirCuentaDelAnticipo(
   cmd: Pick<CheckInCommand, 'reservationId' | 'venueId' | 'actor' | 'source'>,
   llegada?: LlegadaRegistrada,
 ): Promise<{ orderId?: string; orderError?: string }> {
   const cita = await cerrarLigaViva(cmd, llegada?.reservation)
-  if (!cita?.depositRequestedAt || !reservaTraeAnticipoPorAplicar(cita)) return {}
+  if (!cita || !reservaTraeAnticipoPorAplicar(cita)) return {}
   const nueva = llegada?.outcome === 'CHECKED_IN' || llegada?.outcome === 'UNDONE'
   const { orderId, orderError } = await abrirOrdenTrasLlegada(
     { ...cmd, now: new Date() },
@@ -568,21 +582,20 @@ export async function abrirCuentaDelAnticipo(
 
 /** ¿La llegada guardada sólo registró asistencia? Sólo la lista y el código del kiosco abren cuenta (QR y teléfono no; la corrección
  *  de un «No asistió» tampoco, aunque lleve el método de la lista). Sin reserva, también: el kiosco no abre nada.
- *  hz:0e9fdf20:D1: con el anticipo que pidió el personal ya pagado, toda llegada la abre. */
+ *  hz:0e9fdf20:D1 y D4: con algo pagado en línea, toda llegada la abre. */
 async function llegadaSinIntentoDeCuenta(reservationId: string, venueId: string): Promise<boolean> {
   const r = await prisma.reservation.findFirst({
     where: { id: reservationId, venueId },
     select: {
       checkInMethod: true,
       noShowCorrection: { select: { id: true } },
-      depositRequestedAt: true,
       depositStatus: true,
       depositAmount: true,
       depositSettledAt: true,
       refundStatus: true,
     },
   })
-  if (r?.depositRequestedAt && reservaTraeAnticipoPorAplicar(r)) return false
+  if (r && reservaTraeAnticipoPorAplicar(r)) return false
   return !r || r.noShowCorrection != null || (r.checkInMethod !== 'KIOSK_LIST' && r.checkInMethod !== 'KIOSK_CODE')
 }
 
@@ -602,7 +615,7 @@ async function abrirOrden(cmd: CheckInCommand, result: CheckInResult<AnticipoDeL
   // Codex c1 #5 (hz:fa9494ad:D14): el kiosco también reintenta la que nunca nació; antes contestaba «ya llegaste» sin cuenta para siempre.
   // Codex c2 #2: pero sólo la de una llegada que SÍ intentó abrirla (su lista o su código). La que sólo registró asistencia (QR,
   // teléfono, la corrección de un «No asistió») no abre cuenta desde el kiosco: se trata como «ya hubo cuenta», como antes de c1 #5. Salvo
-  // que traiga pagado el anticipo que pidió el personal (hz:0e9fdf20:D1).
+  // que traiga algo pagado en línea (hz:0e9fdf20:D1 y D4).
   // Codex c4 #2: la cuenta que anuló «Deshacer llegada» es de la llegada anterior: no cuenta, y el reintento abre la de la vigente.
   if (result.outcome === 'ALREADY_CHECKED_IN') {
     const yaHuboCuenta =

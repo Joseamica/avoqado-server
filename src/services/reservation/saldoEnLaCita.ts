@@ -25,16 +25,16 @@ export function cobroAceptadoDe(c: {
 }
 
 /**
- * Lo que falta pagar en la cita según lo aceptado. `null` si no hay nada guardado (reserva del panel, con créditos, de clase, o el
- * personal cambió servicios o personas), si no queda saldo, o si la reserva ya no sigue viva (r4 #4: una cita cancelada no dice
- * «Pagas $250 en la cita»). El estado es obligatorio: también el correo del pago lo vuelve a leer al mandarlo (r5 #3).
- * hz:0e9fdf20:D1 (R10): el anticipo que el personal pidió después y ya se pagó se resta. El que se pagó al reservar no: lo aceptado ya
- * lo trae descontado.
+ * Lo que falta pagar en la cita según lo aceptado. `null` si no hay nada guardado (reserva del panel, con créditos, o el personal cambió
+ * servicios o personas), si no queda saldo, o si la reserva ya no sigue viva (r4 #4: una cita cancelada no dice «Pagas $250 en la cita»).
+ * El estado es obligatorio: también el correo del pago lo vuelve a leer al mandarlo (r5 #3).
+ * hz:0e9fdf20:D1 (R10): el anticipo que el personal pidió después y ya se pagó se resta. El que se pagó al reservar ya viene descontado en
+ * lo aceptado, así que es al revés: si ya no lo trae (se devolvió, se pidió devolver o está en disputa), se vuelve a deber (hz:0e9fdf20:D4).
  */
 export function enLaCitaAceptado(
   cobro: unknown,
   status: string | null,
-  anticipo: Pick<Reservation, 'depositRequestedAt' | 'depositStatus' | 'depositAmount' | 'refundStatus'> | null,
+  anticipo: Pick<Reservation, 'depositRequestedAt' | 'depositStatus' | 'depositPaidAt' | 'depositAmount' | 'refundStatus'> | null,
 ): number | null {
   if (status !== 'PENDING' && status !== 'CONFIRMED') return null
   const texto = (cobro as Partial<CobroAceptado> | null)?.enLaCita
@@ -46,7 +46,8 @@ export function enLaCitaAceptado(
     return null
   }
   // `depositSettledAt: null`: aquí sólo llega una Pendiente o Confirmada, y contestar la pregunta la pone en «Llegó» (hz:0e9fdf20:D1).
-  if (anticipo?.depositRequestedAt && reservaTraeAnticipoPorAplicar({ ...anticipo, depositSettledAt: null }))
-    monto = monto.minus(anticipo.depositAmount!)
+  const loTrae = anticipo != null && reservaTraeAnticipoPorAplicar({ ...anticipo, depositSettledAt: null })
+  if (anticipo?.depositRequestedAt && loTrae) monto = monto.minus(anticipo.depositAmount!)
+  if (anticipo && !anticipo.depositRequestedAt && anticipo.depositPaidAt && !loTrae) monto = monto.plus(anticipo.depositAmount ?? 0)
   return monto.isFinite() && monto.gt(0) ? monto.toDecimalPlaces(2).toNumber() : null
 }

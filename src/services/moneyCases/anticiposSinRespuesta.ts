@@ -8,6 +8,7 @@ import {
   textoDeLaRespuesta,
   whereDepositoSinDecidir,
 } from '../reservation/preguntaDelAnticipo'
+import { CATEGORIA_COBRO_EN_CANCELADA } from '../payments/cobroDelDeposito'
 import { SQL_LATERAL_DEL_ANTICIPO } from '../reservation/reservationPrepaymentMarks'
 import { abrirCasos } from './abrirCasos'
 import { CATEGORIA_ANTICIPO_SIN_APLICAR } from './anticiposSinAplicar'
@@ -16,8 +17,11 @@ import { CATEGORIA_ANTICIPO_SIN_APLICAR } from './anticiposSinAplicar'
  * Bandeja de casos de dinero (hz:0e9fdf20:D1, R9):
  *  - SIN RESPUESTA: 3 días después de terminar la cita (o de pagarse, lo último) nadie ha dicho qué pasó en la caja, o qué se hace con el
  *    dinero de quien no asistió o canceló; también lo que se pagó al reservar (hz:0e9fdf20:D4). La llave lleva la hora de la cita: con
- *    otro horario es otro caso. No se abre si esa reserva ya tiene el de «cuenta sin su anticipo»: es ese dinero.
- *  - SOBRANTE: la cuenta de su llegada fue menor que el anticipo que pidió el personal, y la diferencia no se le descontó a nadie.
+ *    otro horario es otro caso. No se abre si esa reserva ya tiene el de «cuenta sin su anticipo», o abierto el de «pagó una cancelada»:
+ *    es ese dinero.
+ *  - SOBRANTE: la cuenta de su llegada fue menor que lo que pagó en línea, y la diferencia no se le descontó a nadie. No nace si pagó TODO
+ *    al reservar (hz:0e9fdf20:D4): aceptó ese precio, y que el negocio baje el servicio después no le debe nada. Con precio variable, o si
+ *    el personal le cambió el servicio, sí.
  * Los dos se cierran solos en la misma corrida cuando dejan de ser ciertos, y como «Explicado» aunque se haya pedido devolver: esa
  * devolución puede fallar y abre su propio caso. Uno cerrado no se toca ni se reabre.
  */
@@ -93,7 +97,10 @@ async function abrirSinRespuesta(db: Db): Promise<number> {
   )) {
     const conSuCuenta = await db.moneyAnomaly.groupBy({
       by: ['reservationId'],
-      where: { category: CATEGORIA_ANTICIPO_SIN_APLICAR, reservationId: { in: filas.map(r => r.id) } },
+      where: {
+        reservationId: { in: filas.map(r => r.id) },
+        OR: [{ category: CATEGORIA_ANTICIPO_SIN_APLICAR }, { category: CATEGORIA_COBRO_EN_CANCELADA, resolvedAt: null }],
+      },
     })
     const yaTiene = new Set(conSuCuenta.map(c => c.reservationId))
     nacieron += await abrirCasos(
@@ -132,19 +139,31 @@ async function abrirSinRespuesta(db: Db): Promise<number> {
   return nacieron
 }
 
-/** Las cuentas vivas que descontaron menos que el anticipo de su reserva. `filtro` usa `$1`. */
+/** Las cuentas vivas que descontaron menos que lo que su reserva pagó en línea. `filtro` usa `$1`. */
 const sobrantes = (db: Db, filtro: string, $1: unknown) =>
   db.$queryRawUnsafe<
-    Array<{ order_id: string; folio: string; venue_id: string; reservation_id: string; codigo: string; deposito: string; aplicado: string }>
+    Array<{
+      order_id: string
+      folio: string
+      venue_id: string
+      reservation_id: string
+      codigo: string
+      depositRequestedAt: Date | null
+      deposito: string
+      aplicado: string
+    }>
   >(
     `SELECT "Order".id AS order_id, "Order"."orderNumber" AS folio, "Order"."venueId" AS venue_id, res.id AS reservation_id,
-            res."confirmationCode" AS codigo, res."depositAmount"::text AS deposito, anticipo.aplicado::text AS aplicado
+            res."confirmationCode" AS codigo, res."depositRequestedAt", res."depositAmount"::text AS deposito,
+            anticipo.aplicado::text AS aplicado
      FROM "Order"
      JOIN "Reservation" res ON res.id = "Order"."reservationId" AND res."venueId" = "Order"."venueId"
      ${SQL_LATERAL_DEL_ANTICIPO}
      WHERE "Order"."reservationId" IS NOT NULL
        AND "Order".status NOT IN (${ALIVE_ORDER_EXCLUDED_STATUSES.map(s => `'${s}'`).join(', ')})
-       AND res."depositRequestedAt" IS NOT NULL AND res."depositStatus" = 'PAID' AND res."refundStatus" IS NULL
+       AND res."depositStatus" = 'PAID' AND res."refundStatus" IS NULL
+       AND (res."depositRequestedAt" IS NOT NULL OR res."cobroAceptado"->>'enLaCita' IS DISTINCT FROM '0.00'
+            OR res."cobroAceptado"->>'precioVariable' = 'true')
        AND anticipo.aplicado > 0 AND anticipo.aplicado < res."depositAmount"
        AND ${filtro}
      ORDER BY "Order"."createdAt", "Order".id
@@ -177,7 +196,7 @@ async function abrirSobrantes(db: Db): Promise<number> {
           orderNumber: r.folio,
           reservationId: r.reservation_id,
           confirmationCode: r.codigo,
-          motivo: `Pagó ${enPesos(deposito)} de anticipo y su cuenta fue de ${enPesos(aplicado)}: devuélvele ${enPesos(sobra)} o explica por qué no`,
+          motivo: `Pagó ${enPesos(deposito)} de ${palabraDelDeposito(r)} y su cuenta fue de ${enPesos(aplicado)}: devuélvele ${enPesos(sobra)} o explica por qué no`,
         },
         observedState: { folio: r.folio, deposito: deposito.toFixed(2), anticipoAplicado: aplicado.toFixed(2) },
       }
@@ -225,7 +244,9 @@ async function cerrarLosQueYaNoSon(db: Db): Promise<void> {
       const r = reservas.find(x => x.id === c.reservationId)
       if (!r) return 'La reserva ya no existe.'
       if (c.category === CATEGORIA_SOBRANTE_DEL_ANTICIPO)
-        return r.refundStatus ? textoDeLaRespuesta('DEVUELTO', r) : 'Se deshizo la llegada o se canceló: esa cuenta ya no trae el anticipo.'
+        return r.refundStatus
+          ? textoDeLaRespuesta('DEVUELTO', r)
+          : `Se deshizo la llegada o se canceló: esa cuenta ya no trae el ${palabraDelDeposito(r)}.`
       if (abiertas.has(r.id))
         return c.stripeEventId === llaveDeAnticipoSinRespuesta(r.id, (r.classSession ?? r).startsAt) ? null : 'La cita cambió de horario.'
       const cancelada = r.status === 'CANCELLED'

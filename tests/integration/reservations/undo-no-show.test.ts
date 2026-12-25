@@ -217,7 +217,12 @@ describe('D4 · «Sí llegó» deshace un «No asistió» (integración, base re
     await step(() => prisma.creditTransaction.deleteMany({ where: { venueId } }))
     await step(() => prisma.creditItemBalance.deleteMany({ where: { creditPackPurchase: { venueId } } }))
     await step(() => prisma.creditPackPurchase.deleteMany({ where: { venueId } }))
+    await step(() => prisma.paymentEffect.deleteMany({ where: { venueId } }))
+    await step(() => prisma.paymentAllocation.deleteMany({ where: { order: { venueId } } }))
+    await step(() => prisma.payment.deleteMany({ where: { venueId } }))
     await step(() => prisma.order.deleteMany({ where: { venueId } }))
+    await step(() => prisma.venueTenderTypeRevision.deleteMany({ where: { tenderType: { venueId } } }))
+    await step(() => prisma.venueTenderType.deleteMany({ where: { venueId } }))
     await step(() => prisma.reservation.deleteMany({ where: { venueId } }))
     await step(() => prisma.classSession.deleteMany({ where: { venueId } }))
     await step(() => prisma.creditPackItem.deleteMany({ where: { creditPack: { venueId } } }))
@@ -299,7 +304,8 @@ describe('D4 · «Sí llegó» deshace un «No asistió» (integración, base re
 
     const primera = await llegada()
 
-    expect(primera).toMatchObject({ reservationId, orderId: null, correction: { id: expect.any(String), pending: [] } })
+    // hz:0e9fdf20:D4: trae un depósito pagado en línea, así que su llegada abre su cuenta, como en cualquier otra puerta.
+    expect(primera).toMatchObject({ reservationId, orderId: expect.any(String), correction: { id: expect.any(String), pending: [] } })
     expect(await reserva(reservationId)).toMatchObject({
       status: 'CHECKED_IN',
       depositStatus: 'PAID',
@@ -320,12 +326,12 @@ describe('D4 · «Sí llegó» deshace un «No asistió» (integración, base re
     })
     expect(afterNoShowCorrection).toHaveBeenCalledTimes(1)
     expect(afterNoShowCorrection).toHaveBeenCalledWith(correccion.id)
-    expect(await prisma.order.count({ where: { reservationId } })).toBe(0) // una corrección nunca abre cuenta
 
     // Se perdió la respuesta: el aparato repite la MISMA llegada.
     const repetida = await llegada()
 
     expect(repetida).toEqual(primera)
+    expect(await prisma.order.count({ where: { reservationId } })).toBe(1)
     expect(await reDescuentos(reservationId)).toBe(1)
     expect(await prisma.reservationNoShowCorrection.count({ where: { reservationId } })).toBe(1)
     expect(afterNoShowCorrection).toHaveBeenCalledTimes(1)

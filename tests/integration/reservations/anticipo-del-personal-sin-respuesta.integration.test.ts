@@ -926,13 +926,22 @@ describe('D1 · el anticipo que nadie ha contestado (integration, real DB)', () 
         expect(await casos()).toEqual([])
       })
 
-      it('no nace si se usó completo, si todavía debe, ni en el depósito que se pagó en línea', async () => {
+      it('no nace si se usó completo, si todavía debe, ni si aceptó pagar todo al reservar en línea', async () => {
         await llega(350)
         await llega(300)
-        await llega(500, { depositRequestedAt: null })
+        await llega(500, { depositRequestedAt: null, cobroAceptado: PAGO_TODO })
 
         expect(await abrirCasosDeAnticiposSinRespuesta()).toBe(0)
         expect(await sobrantes()).toEqual([])
+      })
+
+      it('lo que sobró de un depósito que se pagó en línea sí abre el suyo, con su palabra (hz:0e9fdf20:D4)', async () => {
+        const { c } = await llega(500, { depositRequestedAt: null })
+
+        expect(await abrirCasosDeAnticiposSinRespuesta()).toBe(1)
+
+        const motivo = 'Pagó $500 de depósito y su cuenta fue de $350: devuélvele $150 o explica por qué no'
+        expect(await sobrantes()).toMatchObject([{ reservationId: c.id, amount: pesos(150), expectedState: { motivo } }])
       })
 
       it('se cierra al deshacer la llegada; si vuelve a llegar, su cuenta nueva abre el suyo', async () => {

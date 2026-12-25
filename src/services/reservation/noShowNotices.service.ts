@@ -703,7 +703,11 @@ function avisoDeLaPregunta(rs: ReservaPorPreguntar[], ahora: Date): Aviso {
     metadata: { reservationIds: rs.map(x => x.id), startsAt: inicioDe(r).toISOString(), classSessionId },
   }
   if (rs.length === 1) {
-    const title = `${quien(r)} trae ${enPesos(r.depositAmount!)} de ${palabra} y ${classSessionId ? claseDe(r) : 'su cita'} ${aLas} ya empezó`
+    // Cancelada, lo que se canceló es su reserva: la clase pudo seguir (hz:0e9fdf20:D4).
+    const suya = classSessionId ? claseDe(r) : 'su cita'
+    const quePaso =
+      r.status === 'CANCELLED' ? `${classSessionId ? `su reserva de ${suya}` : suya} ${aLas} se canceló` : `${suya} ${aLas} ya empezó`
+    const title = `${quien(r)} trae ${enPesos(r.depositAmount!)} de ${palabra} y ${quePaso}`
     return {
       ...base,
       subject: `${venue.name}: ${title}`,
