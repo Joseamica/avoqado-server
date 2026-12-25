@@ -131,3 +131,39 @@ describe('sendPlanRenewalReminderEmail — zona horaria de la fecha', () => {
     expect(enviado().subject).toBe('Tu prueba de Avoqado Pro termina el 16 de noviembre de 2026')
   })
 })
+
+describe('sendPlanRenewalReminderEmail: la dueña borró su única tarjeta (sinTarjeta)', () => {
+  it.each([
+    [
+      'es',
+      false,
+      'Falta una tarjeta para renovar tu plan',
+      'Tu plan Avoqado Pro se renueva el 16 de noviembre de 2026 por $1,970.84 y no tienes una tarjeta guardada',
+    ],
+    [
+      'es',
+      true,
+      'Falta una tarjeta para renovar tu plan',
+      'Tu prueba de Avoqado Pro termina el 16 de noviembre de 2026 y no tienes una tarjeta guardada para seguir por $1,970.84',
+    ],
+    [
+      'en',
+      false,
+      'Your plan needs a card to renew',
+      'Your Avoqado Pro plan renews on November 16, 2026 for $1,970.84 and you have no saved card',
+    ],
+    [
+      'en',
+      true,
+      'Your plan needs a card to renew',
+      'Your Avoqado Pro trial ends on November 16, 2026 and you have no saved card to continue for $1,970.84',
+    ],
+  ] as const)('%s, fin de prueba=%s: dice que falta una; nunca promete el cobro', async (locale, isTrialEnd, asunto, dice) => {
+    await emailService.sendPlanRenewalReminderEmail('a@x.com', { ...base, locale, isTrialEnd, sinTarjeta: true })
+    const { subject, text, html } = enviado()
+    expect(subject).toBe(asunto)
+    expect(text).toContain(dice)
+    for (const cuerpo of [text, html]) expect(cuerpo).not.toMatch(/a tu tarjeta|automatically|to your card/)
+    expect(html).toContain(LIGA)
+  })
+})
