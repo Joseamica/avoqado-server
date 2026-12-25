@@ -347,5 +347,5 @@ export async function cotizarPlan(
   if (Number(creditBalanceAfter) > 0)
     avisos.push(`Te quedan ${formatoPesos(Number(creditBalanceAfter))} a favor: se descuentan de tus siguientes cobros`)
   if (seSumaAlSiguiente) avisos.push(`Los ${formatoPesos(Number(seSumaAlSiguiente))} que faltan se suman a tu siguiente cobro`)
-  return avisos.length ? { ...vista, aviso: avisos.join('. ') } : vista
+  return avisos.length ? { ...vista, aviso: `${avisos.join('. ')}.` } : vista
 }

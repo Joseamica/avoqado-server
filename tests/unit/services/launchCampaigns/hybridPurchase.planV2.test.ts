@@ -358,14 +358,14 @@ describe('E2 · cotizar un plan v2 con tarjeta', () => {
     expect(quote.quote).not.toHaveProperty('paymentMethodId')
   })
 
-  it('desde la prueba: sin crédito y con el aviso «Pro empieza hoy y se cobra hoy: $X. Tu prueba de Básico termina»', async () => {
+  it('desde la prueba: sin crédito y con el aviso «Pro empieza hoy y se cobra hoy: $X. Tu prueba de Básico termina.»', async () => {
     mandaLocal('PRUEBA', 'BASICO_2', 'Básico', 5)
     vivos([{ tipo: 'PRUEBA', planId: 'BASICO_2' }])
     const quote = await cotizarPlan('venue', 'staff', { planId: 'PRO', intervalo: 'MONTHLY' })
     expect(lineaCotizada(quote)).toBe(PRO_M)
     expect(quote.quote).toMatchObject({ replaces: [], credit: '0.00', dueNow: '1158.84' })
     expect(creditSource).not.toHaveBeenCalled()
-    expect(quote.aviso).toBe('Pro empieza hoy y se cobra hoy: $1,158.84. Tu prueba de Básico termina')
+    expect(quote.aviso).toBe('Pro empieza hoy y se cobra hoy: $1,158.84. Tu prueba de Básico termina.')
   })
 
   it('en los 3 días de su prueba, el mismo plan: sin ese aviso (no lo deja, sigue con él)', async () => {
@@ -397,7 +397,7 @@ describe('E2 · cotizar un plan v2 con tarjeta', () => {
     vivos([{ tipo: 'CORTESIA', planId: 'PREMIUM' }])
     const quote = await cotizarPlan('venue', 'staff', { planId: 'PRO', intervalo: 'MONTHLY' })
     expect(quote.quote).toMatchObject({ replaces: [], dueNow: '1158.84' })
-    expect(quote.aviso).toBe('Tu cortesía de Premium sigue hasta el 4-ene; Pro se cobra hoy')
+    expect(quote.aviso).toBe('Tu cortesía de Premium sigue hasta el 4-ene; Pro se cobra hoy.')
   })
 
   // R4-1: ya terminada (en sus 3 días) no «sigue»: decir su fecha haría creer que sigue cubierta.
@@ -439,7 +439,7 @@ describe('E2 · cotizar un plan v2 con tarjeta', () => {
       where.id === 'cl_contrato' ? { endsAt: new Date('2027-01-05T06:00:00.000Z') } : null) as never)
     vivos([{ tipo: 'CORTESIA', planId: 'BASICO_2' }])
     const quote = await cotizarPlan('venue', 'staff', { planId: 'PRO', intervalo: 'MONTHLY' })
-    expect(quote.aviso).toBe('Tu cortesía de Básico sigue hasta el 4-ene; Pro se cobra hoy')
+    expect(quote.aviso).toBe('Tu cortesía de Básico sigue hasta el 4-ene; Pro se cobra hoy.')
   })
 
   it('con prueba vigente del mismo plan: 409 GUARDA_LA_TARJETA', async () => {
@@ -891,9 +891,9 @@ describe('B4 P6 · lo que se le dice antes de confirmar', () => {
         ? { endDate }
         : null) as never)
   }
-  const SUYO = 'Tu Premium de hoy sigue hasta el 4-ene; Pro se cobra hoy'
-  const A_FAVOR = 'Te quedan $3,841.16 a favor: se descuentan de tus siguientes cobros'
-  const EL_CENTAVO = 'Los $0.01 que faltan se suman a tu siguiente cobro'
+  const SUYO = 'Tu Premium de hoy sigue hasta el 4-ene; Pro se cobra hoy.'
+  const A_FAVOR = 'Te quedan $3,841.16 a favor: se descuentan de tus siguientes cobros.'
+  const EL_CENTAVO = 'Los $0.01 que faltan se suman a tu siguiente cobro.'
   /** Su fin guardado: el primer instante SIN acceso, el 5 a las 0:00 en la hora del negocio. */
   const cuatroDeEnero = new Date('2027-01-05T06:00:00.000Z')
 
@@ -903,7 +903,7 @@ describe('B4 P6 · lo que se le dice antes de confirmar', () => {
     deHoy('PREMIUM', new Date('2027-01-04T21:00:00.000Z'))
     expect(await aPro()).toBe(SUYO)
     deHoy('PREMIUM')
-    expect(await aPro()).toBe('Tu Premium de hoy sigue; Pro se cobra hoy')
+    expect(await aPro()).toBe('Tu Premium de hoy sigue; Pro se cobra hoy.')
     // Uno que no es mayor no lleva aviso: el plan nuevo manda desde hoy.
     deHoy('PRO', cuatroDeEnero)
     expect(await aPro()).toBeUndefined()
