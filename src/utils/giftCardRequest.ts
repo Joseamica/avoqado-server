@@ -4,6 +4,7 @@
  */
 import type { Request } from 'express'
 import { UnauthorizedError } from '@/errors/AppError'
+import { ipDelCliente } from '@/utils/clientIp'
 
 export function staffDe(req: Request): string {
   const id = (req as any).authContext?.userId
@@ -18,7 +19,7 @@ export function aparatoDe(req: Request): string | null {
 }
 
 export function origenDe(req: Request): { ipAddress?: string; userAgent?: string } {
-  return { ipAddress: req.ip, userAgent: req.get('user-agent') ?? undefined }
+  return { ipAddress: ipDelCliente(req), userAgent: req.get('user-agent') ?? undefined }
 }
 
 /**

@@ -1,7 +1,8 @@
 import { Request, Response, NextFunction } from 'express'
 import * as courses from '@/services/service-courses/serviceCourse.service'
+import { ipDelCliente } from '@/utils/clientIp'
 
-const actorFor = (req: Request) => ({ staffId: req.authContext!.userId, ipAddress: req.ip, userAgent: req.get('user-agent') })
+const actorFor = (req: Request) => ({ staffId: req.authContext!.userId, ipAddress: ipDelCliente(req), userAgent: req.get('user-agent') })
 
 export async function getVenue(req: Request, res: Response, next: NextFunction) {
   try {

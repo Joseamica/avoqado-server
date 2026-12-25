@@ -27,6 +27,7 @@ import { esDuenoDeEstaOrganizacionOSuperadmin } from '../services/access/duenoDe
 import { logAction } from '../services/dashboard/activity-log.service'
 import prisma from '../utils/prismaClient'
 import { tienePermisoEnElVenue } from './permissionFlag.middleware'
+import { ipDelCliente } from '@/utils/clientIp'
 
 /** El permiso de la ruta del negocio que cambia con qué comercios cobran sus terminales (`payment-config`). */
 export const PERMISO_COMERCIOS_DEL_NEGOCIO = 'system:config'
@@ -55,7 +56,7 @@ function negarComercios(req: Request, venueId: string, terminalId: string | unde
       method: req.method,
       path: req.originalUrl,
     },
-    ipAddress: req.ip,
+    ipAddress: ipDelCliente(req),
     userAgent: typeof req.get === 'function' ? req.get('user-agent') : undefined,
   })
   throw new ForbiddenError(MENSAJE_COMERCIOS_SOLO_EL_DUENO, 'ORG_OWNER_REQUIRED')
