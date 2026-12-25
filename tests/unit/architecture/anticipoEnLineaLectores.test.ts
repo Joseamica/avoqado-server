@@ -60,7 +60,6 @@ const LECTORES: Record<string, Decision> = {
   'services/legacy/mergedPayments.service.ts': APARTE,
   'services/mobile/transaction.mobile.service.ts': APARTE,
   'services/moneyCases/anticiposSinAplicar.ts': APARTE,
-  'services/payments/devolucionesPorFuera.ts': APARTE,
   'services/organization/organization.service.ts': APARTE,
   'services/reservation/checkIn.service.ts': APARTE,
   'services/reservation/conQueEntro.ts': APARTE,

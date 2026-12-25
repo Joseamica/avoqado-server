@@ -1,6 +1,7 @@
 /**
  * Integration (REAL DB) — hz:0e9fdf20:D6: el negocio devolvió un depósito desde su PROPIO Stripe. La cita dice «Reembolsado» y la caja cobra
- * completo; si sólo devolvió una parte, o la cuenta ya se lo había descontado, la cita no cambia y nace su caso de dinero.
+ * completo; si sólo devolvió una parte, o la cuenta ya se lo había descontado, la cita no cambia y cada devolución deja su caso de dinero, que
+ * dice qué pasó y no qué cobrar (founder, 25-dic: «B»).
  *
  * Antes: la cita seguía en «Pagado» y al llegar se le descontaba un dinero que ya se le había regresado. Stripe va simulado; la base es real.
  */
@@ -139,10 +140,11 @@ describe('D6 · depósito devuelto desde el Stripe del negocio (integration, rea
     })
   type Cita = Awaited<ReturnType<typeof pagada>>
 
-  /** Lo que Stripe contesta de un cobro de $300: `partes` en pesos; `devuelto` es lo que dice el cargo (cuenta también lo pendiente). */
+  /** Lo que Stripe contesta de un cobro de $300: `partes` en pesos, de la más nueva a la más vieja (el folio cuenta desde la más vieja, para
+   *  que no cambie entre vueltas); `devuelto` es lo que dice el cargo (cuenta también lo pendiente). */
   const enStripe = (r: Cita, partes: Array<[number, string?]>, devuelto = partes.reduce((s, [n]) => s + n, 0)) =>
     partes.map(([pesos, status = 'SUCCEEDED'], i) => ({
-      refundId: `re_${r.depositProcessorRef}_${i}`,
+      refundId: `re_${r.depositProcessorRef}_${partes.length - 1 - i}`,
       status,
       amountCents: pesos * 100,
       failureReason: null,
@@ -363,14 +365,24 @@ describe('D6 · depósito devuelto desde el Stripe del negocio (integration, rea
     expect(await casos(r.id)).toHaveLength(1)
   })
 
-  describe('el caso pide sólo lo que de verdad falta', () => {
-    const motivo = async (id: string) => (await casos(id)).map(c => [Number(c.amount), (c.expectedState as { motivo: string }).motivo])
+  describe('un caso por cada devolución, que dice qué pasó y no qué cobrar', () => {
+    const abiertos = async (id: string) =>
+      (await casos(id))
+        .filter(c => !c.resolvedAt)
+        .map(c => [c.category, Number(c.amount), (c.expectedState as { motivo: string }).motivo] as const)
+    const DEVOLVIO = CATEGORIA_DEVUELTO_POR_FUERA
+    const NO_LLEGO = CATEGORIA_DEVOLUCION_RECHAZADA
+    const cerrarloUnaPersona = (id: string) =>
+      prisma.moneyAnomaly.updateMany({
+        where: { reservationId: id, resolvedAt: null },
+        data: { resolvedAt: new Date(), resolvedBy: staffId, resolution: 'Ya se arregló con el negocio', resolutionKind: 'EXPLICADO' },
+      })
 
-    it('🔴 en la caja le cobraron sólo lo que faltaba, sin cuenta: la cita no cambia y piden cobrarle los $300', async () => {
+    it('🔴 en la caja le cobraron sólo lo que faltaba, sin cuenta: la cita no cambia y queda su caso', async () => {
       const r = await pagada({ status: 'CHECKED_IN', depositSettledAt: new Date() })
       expect(await correr(enStripe(r, [[300]]))).toBe(0)
       expect(await leer(r.id)).toMatchObject({ depositStatus: 'PAID', refundStatus: null })
-      expect(await motivo(r.id)).toEqual([[300, expect.stringContaining('ya le habían descontado $300: pide que le cobren $300')]])
+      expect(await abiertos(r.id)).toEqual([[DEVOLVIO, 300, expect.stringContaining('devolvió $300 de $300')]])
     })
 
     it('en la caja le cobraron todo y Avoqado no pudo devolver: devuelto por fuera, «Reembolsado» y sin caso', async () => {
@@ -379,55 +391,129 @@ describe('D6 · depósito devuelto desde el Stripe del negocio (integration, rea
       expect(await casos(r.id)).toHaveLength(0)
     })
 
-    it('🔴 Avoqado no pudo devolver y el dueño devolvió sólo una parte: falta devolverle el resto, no cobrarle', async () => {
+    it('🔴 Avoqado no pudo devolver y el dueño devolvió sólo una parte: queda su caso por esa parte', async () => {
       const r = await pagada({ status: 'CANCELLED', ...devolucionPedida(), refundStatus: 'FAILED' })
       expect(await correr(enStripe(r, [[100]]))).toBe(0)
-      expect(await motivo(r.id)).toEqual([[200, expect.stringContaining('devuélvele $200')]])
+      expect(await abiertos(r.id)).toEqual([[DEVOLVIO, 100, expect.stringContaining('devolvió $100 de $300')]])
     })
 
-    it('🔴 no llegó y le devolvieron la mitad: nadie manda a cobrarle', async () => {
-      const r = await pagada({ status: 'NO_SHOW', noShowAt: new Date() })
-      expect(await correr(enStripe(r, [[150]]))).toBe(0)
-      const [[monto, texto]] = await motivo(r.id)
-      expect(monto).toBe(150)
-      expect(texto).toContain('se quedó con $150')
-      expect(texto).not.toContain('caja')
+    it('🔴 una parte y «No asistió», en cualquier orden: el mismo caso con el mismo texto, y nadie manda a cobrarle', async () => {
+      const noVino = { status: 'NO_SHOW', noShowAt: new Date() } as const
+      const [antes, despues] = [await pagada(noVino), await pagada()]
+      const vuelta = () => correr(enStripe(antes, [[150]]), enStripe(despues, [[150]]))
+      await vuelta()
+      await prisma.reservation.update({ where: { id: despues.id }, data: noVino })
+      await vuelta()
+      const [[, monto, texto], ...otros] = await abiertos(antes.id)
+      expect([monto, otros]).toEqual([150, []])
+      expect(texto).not.toMatch(/pide que|cóbral|devuélvel/i)
+      expect(await abiertos(despues.id)).toEqual([[DEVOLVIO, monto, texto]])
     })
 
-    it('🔴 el anticipo era más que la cuenta y devolvió justo lo que sobraba: no debe nada y el caso del sobrante se cierra', async () => {
+    it('🔴 el anticipo era más que la cuenta: el caso «sobró $100» se cierra cuando ya devolvió $100, no con $50', async () => {
       const r = await pagada({ productId: baratoId })
       await llegada(r.id)
-      expect((await pagosDeSusCuentas(r.id)).map(p => Number(p.amount))).toEqual([200])
       await prisma.moneyAnomaly.create({
         data: {
           category: CATEGORIA_SOBRANTE_DEL_ANTICIPO,
           stripeEventId: `sobrante-${r.id}`,
           reservationId: r.id,
           venueId,
+          amount: 100,
           expectedState: {},
           observedState: {},
         },
       })
-      await correr(enStripe(r, [[100]]))
-      expect(await casos(r.id)).toEqual([
-        expect.objectContaining({ category: CATEGORIA_SOBRANTE_DEL_ANTICIPO, resolvedBy: 'SYSTEM', resolutionKind: 'DEVUELTO' }),
+      const elSobrante = async () => (await casos(r.id)).find(c => c.category === CATEGORIA_SOBRANTE_DEL_ANTICIPO)
+      await correr(enStripe(r, [[50]]))
+      expect(await elSobrante()).toMatchObject({ resolvedAt: null })
+      await correr(enStripe(r, [[50], [50]]))
+      expect(await elSobrante()).toMatchObject({ resolvedBy: 'SYSTEM', resolutionKind: 'DEVUELTO' })
+      expect((await abiertos(r.id)).map(([c, monto]) => [c, monto])).toEqual([
+        [DEVOLVIO, 50],
+        [DEVOLVIO, 50],
       ])
-
-      await correr(enStripe(r, [[200], [100]]))
-      expect((await motivo(r.id))[1]).toEqual([200, expect.stringContaining('descontado $200: pide que le cobren $200')])
     })
 
-    it('devolvió otra parte: queda abierto sólo el caso nuevo, con el total', async () => {
+    it('🔴 una persona cerró el de $100 y el dueño devuelve $50 más: el nuevo es sólo por $50', async () => {
       const r = await pagada()
       await correr(enStripe(r, [[100]]))
+      await cerrarloUnaPersona(r.id)
       await correr(enStripe(r, [[50], [100]]))
-      expect((await casos(r.id)).map(c => [Number(c.amount), c.resolvedAt === null])).toEqual([
-        [100, false],
-        [150, true],
+      expect(await abiertos(r.id)).toEqual([[DEVOLVIO, 50, expect.stringContaining('devolvió $50 de $300')]])
+    })
+
+    it('una parte hecha y otra en camino: la hecha ya tiene su caso', async () => {
+      const r = await pagada()
+      await correr(enStripe(r, [[200, 'PENDING'], [100]]))
+      expect(await leer(r.id)).toMatchObject({ depositStatus: 'PAID', refundStatus: null })
+      expect((await abiertos(r.id)).map(([c, monto]) => [c, monto])).toEqual([[DEVOLVIO, 100]])
+    })
+
+    it('🔴 devolvió $100 y otros $100, y la segunda no llegó: sigue abierto el de la primera, y la segunda sólo dice que no llegó', async () => {
+      const r = await pagada()
+      await correr(enStripe(r, [[100], [100]]))
+      const rebote = enStripe(r, [[100, 'FAILED'], [100]], 100)
+      await correr(rebote)
+      await correr(rebote)
+      expect(await abiertos(r.id)).toEqual([
+        [DEVOLVIO, 100, expect.anything()],
+        [NO_LLEGO, 100, expect.stringContaining('no llegó: el banco la rechazó')],
+      ])
+      expect((await casos(r.id)).filter(c => c.resolvedAt)).toEqual([
+        expect.objectContaining({ category: DEVOLVIO, resolvedBy: 'SYSTEM', resolutionKind: 'EXPLICADO' }),
       ])
     })
 
-    it('🔴 el banco la rebotó y el dueño la repitió bien: el caso «devuélvelo por otra vía» se cierra solo', async () => {
+    it('🔴 la caja descontó $300, se los devolvieron, una persona cerró el caso y el banco la rebota: nace «no llegó»', async () => {
+      const r = await pagada()
+      await llegada(r.id)
+      await correr(enStripe(r, [[300]]))
+      await cerrarloUnaPersona(r.id)
+      await correr(enStripe(r, [[300, 'FAILED']], 0))
+      expect(await abiertos(r.id)).toEqual([[NO_LLEGO, 300, expect.stringContaining('no llegó')]])
+      expect((await casos(r.id)).filter(c => c.resolvedAt)).toEqual([expect.objectContaining({ category: DEVOLVIO, resolvedBy: staffId })])
+    })
+
+    it('🔴 la canceló en Stripe cuando la cita ya decía «Reembolsado»: un caso, y con dos partes que no llegan, dos', async () => {
+      const [una, dos] = [await pagada(), await pagada()]
+      await correr(enStripe(una, [[300]]), enStripe(dos, [[200], [100]]))
+      const nada = [
+        enStripe(una, [[300, 'CANCELED']], 0),
+        enStripe(
+          dos,
+          [
+            [200, 'CANCELED'],
+            [100, 'FAILED'],
+          ],
+          0,
+        ),
+      ]
+      await correr(...nada)
+      await correr(...nada)
+      expect(await abiertos(una.id)).toEqual([[NO_LLEGO, 300, expect.stringContaining('no llegó: se canceló en Stripe')]])
+      expect((await abiertos(dos.id)).map(([c, monto]) => [c, monto]).sort()).toEqual([
+        [NO_LLEGO, 100],
+        [NO_LLEGO, 200],
+      ])
+    })
+
+    it('🔴 lo devolvió el día de la cita y nadie ha dicho qué pasó en la caja: «Reembolsado», y su caso sigue abierto en las siguientes vueltas', async () => {
+      const pedido = { depositRequestedAt: new Date(Date.now() - 50 * HORA) }
+      const [hoy, otroDia] = [
+        await pagada({ ...pedido, startsAt: new Date() }),
+        await pagada({ ...pedido, startsAt: new Date(Date.now() + 48 * HORA), endsAt: new Date(Date.now() + 49 * HORA) }),
+      ]
+      const stripe = [enStripe(hoy, [[300]]), enStripe(otroDia, [[300]])]
+      expect(await correr(...stripe)).toBe(2)
+      await correr(...stripe)
+      await correr(...stripe)
+      expect(await leer(hoy.id)).toMatchObject({ depositStatus: 'REFUNDED' })
+      expect(await abiertos(hoy.id)).toEqual([[DEVOLVIO, 300, expect.stringContaining('nadie dijo qué pasó en la caja')]])
+      expect(await casos(otroDia.id)).toHaveLength(0)
+    })
+
+    it('🔴 el banco la rebotó y el dueño la repitió bien: el caso «no llegó» se cierra solo', async () => {
       const r = await pagada()
       await correr(enStripe(r, [[300]]))
       await correr(enStripe(r, [[300, 'FAILED']], 0))
