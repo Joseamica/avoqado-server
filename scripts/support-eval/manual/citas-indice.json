@@ -13022,7 +13022,7 @@
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "239c07f49cdb4d680f0b7ce92ae339e4832c5d15"
+        "sourceRef": "061537fc459377da7c7e41e9ec788af2043e66bf"
       },
       {
         "pagina": "dashboard/reembolsos/registrar-devolucion-de-paquete-hecha-por-fuera",
@@ -13058,7 +13058,7 @@
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "239c07f49cdb4d680f0b7ce92ae339e4832c5d15"
+        "sourceRef": "061537fc459377da7c7e41e9ec788af2043e66bf"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/middlewares/interVenueTransferCancelPermission.middleware.ts": [
@@ -13070,7 +13070,7 @@
     "avoqado-web-dashboard:avoqado-server/src/middlewares/permisoDeReembolso.middleware.ts": [
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "239c07f49cdb4d680f0b7ce92ae339e4832c5d15"
+        "sourceRef": "061537fc459377da7c7e41e9ec788af2043e66bf"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/middlewares/validation.ts": [
@@ -13218,7 +13218,7 @@
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "239c07f49cdb4d680f0b7ce92ae339e4832c5d15"
+        "sourceRef": "061537fc459377da7c7e41e9ec788af2043e66bf"
       },
       {
         "pagina": "dashboard/reembolsos/registrar-devolucion-de-paquete-hecha-por-fuera",
@@ -13416,7 +13416,7 @@
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/reservation.routes.ts": [
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "239c07f49cdb4d680f0b7ce92ae339e4832c5d15"
+        "sourceRef": "061537fc459377da7c7e41e9ec788af2043e66bf"
       },
       {
         "pagina": "dashboard/reservaciones/agregar-a-lista-de-espera",
@@ -13790,7 +13790,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/refund.dashboard.service.ts": [
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "239c07f49cdb4d680f0b7ce92ae339e4832c5d15"
+        "sourceRef": "061537fc459377da7c7e41e9ec788af2043e66bf"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/reservation.dashboard.service.ts": [
@@ -13966,7 +13966,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/fiscal/cobradoDeLaOrden.ts": [
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "239c07f49cdb4d680f0b7ce92ae339e4832c5d15"
+        "sourceRef": "061537fc459377da7c7e41e9ec788af2043e66bf"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/fiscal/formaDePagoComprobada.service.ts": [
@@ -14180,7 +14180,7 @@
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "239c07f49cdb4d680f0b7ce92ae339e4832c5d15"
+        "sourceRef": "061537fc459377da7c7e41e9ec788af2043e66bf"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/card/merchant.ts": [
@@ -14306,7 +14306,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/checkIn.service.ts": [
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "239c07f49cdb4d680f0b7ce92ae339e4832c5d15"
+        "sourceRef": "061537fc459377da7c7e41e9ec788af2043e66bf"
       },
       {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
@@ -14332,7 +14332,7 @@
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "239c07f49cdb4d680f0b7ce92ae339e4832c5d15"
+        "sourceRef": "061537fc459377da7c7e41e9ec788af2043e66bf"
       },
       {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
@@ -14360,7 +14360,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/reservationPrepaymentPredicates.ts": [
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "239c07f49cdb4d680f0b7ce92ae339e4832c5d15"
+        "sourceRef": "061537fc459377da7c7e41e9ec788af2043e66bf"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/undoNoShow.service.ts": [
@@ -14416,7 +14416,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/shared/destinoDelReembolso.ts": [
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "239c07f49cdb4d680f0b7ce92ae339e4832c5d15"
+        "sourceRef": "061537fc459377da7c7e41e9ec788af2043e66bf"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/shared/efectivoSinCorte.ts": [
@@ -14620,7 +14620,7 @@
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "239c07f49cdb4d680f0b7ce92ae339e4832c5d15"
+        "sourceRef": "061537fc459377da7c7e41e9ec788af2043e66bf"
       },
       {
         "pagina": "dashboard/reservaciones/agregar-a-lista-de-espera",
@@ -14842,7 +14842,7 @@
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "239c07f49cdb4d680f0b7ce92ae339e4832c5d15"
+        "sourceRef": "061537fc459377da7c7e41e9ec788af2043e66bf"
       },
       {
         "pagina": "dashboard/reembolsos/registrar-devolucion-de-paquete-hecha-por-fuera",
@@ -14922,7 +14922,7 @@
       },
       {
         "pagina": "dashboard/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
-        "sourceRef": "239c07f49cdb4d680f0b7ce92ae339e4832c5d15"
+        "sourceRef": "061537fc459377da7c7e41e9ec788af2043e66bf"
       },
       {
         "pagina": "dashboard/turnos/editar-o-eliminar-turno",
@@ -15124,7 +15124,7 @@
     "avoqado-web-dashboard:src/lib/queryClient.ts": [
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "239c07f49cdb4d680f0b7ce92ae339e4832c5d15"
+        "sourceRef": "061537fc459377da7c7e41e9ec788af2043e66bf"
       }
     ],
     "avoqado-web-dashboard:src/lib/reintentoSinPermiso.ts": [
@@ -15254,7 +15254,7 @@
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "239c07f49cdb4d680f0b7ce92ae339e4832c5d15"
+        "sourceRef": "061537fc459377da7c7e41e9ec788af2043e66bf"
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
@@ -15352,7 +15352,7 @@
       },
       {
         "pagina": "dashboard/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
-        "sourceRef": "239c07f49cdb4d680f0b7ce92ae339e4832c5d15"
+        "sourceRef": "061537fc459377da7c7e41e9ec788af2043e66bf"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/home.json": [
@@ -15514,7 +15514,7 @@
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "239c07f49cdb4d680f0b7ce92ae339e4832c5d15"
+        "sourceRef": "061537fc459377da7c7e41e9ec788af2043e66bf"
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
@@ -15522,7 +15522,7 @@
       },
       {
         "pagina": "dashboard/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
-        "sourceRef": "239c07f49cdb4d680f0b7ce92ae339e4832c5d15"
+        "sourceRef": "061537fc459377da7c7e41e9ec788af2043e66bf"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/paymentLinks.json": [
@@ -15706,7 +15706,7 @@
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "239c07f49cdb4d680f0b7ce92ae339e4832c5d15"
+        "sourceRef": "061537fc459377da7c7e41e9ec788af2043e66bf"
       },
       {
         "pagina": "dashboard/reembolsos/registrar-devolucion-de-paquete-hecha-por-fuera",
@@ -15902,7 +15902,7 @@
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "239c07f49cdb4d680f0b7ce92ae339e4832c5d15"
+        "sourceRef": "061537fc459377da7c7e41e9ec788af2043e66bf"
       },
       {
         "pagina": "dashboard/reembolsos/retirar-paquete-devuelto-en-la-terminal",
@@ -15982,7 +15982,7 @@
       },
       {
         "pagina": "dashboard/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
-        "sourceRef": "239c07f49cdb4d680f0b7ce92ae339e4832c5d15"
+        "sourceRef": "061537fc459377da7c7e41e9ec788af2043e66bf"
       },
       {
         "pagina": "dashboard/turnos/editar-o-eliminar-turno",
@@ -16330,7 +16330,7 @@
       },
       {
         "pagina": "dashboard/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
-        "sourceRef": "239c07f49cdb4d680f0b7ce92ae339e4832c5d15"
+        "sourceRef": "061537fc459377da7c7e41e9ec788af2043e66bf"
       }
     ],
     "avoqado-web-dashboard:src/pages/GiftCards/components/GiftCardsList.tsx": [
@@ -16342,7 +16342,7 @@
     "avoqado-web-dashboard:src/pages/GiftCards/giftCardText.ts": [
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "239c07f49cdb4d680f0b7ce92ae339e4832c5d15"
+        "sourceRef": "061537fc459377da7c7e41e9ec788af2043e66bf"
       },
       {
         "pagina": "dashboard/tarjetas-de-regalo/ajustar-bloquear-o-reponer-tarjeta-de-regalo",
@@ -16862,11 +16862,11 @@
     "avoqado-web-dashboard:src/pages/Payment/IssueRefundSheet.tsx": [
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "239c07f49cdb4d680f0b7ce92ae339e4832c5d15"
+        "sourceRef": "061537fc459377da7c7e41e9ec788af2043e66bf"
       },
       {
         "pagina": "dashboard/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
-        "sourceRef": "239c07f49cdb4d680f0b7ce92ae339e4832c5d15"
+        "sourceRef": "061537fc459377da7c7e41e9ec788af2043e66bf"
       }
     ],
     "avoqado-web-dashboard:src/pages/Payment/PaymentDrawerContent.tsx": [
@@ -16880,11 +16880,11 @@
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "239c07f49cdb4d680f0b7ce92ae339e4832c5d15"
+        "sourceRef": "061537fc459377da7c7e41e9ec788af2043e66bf"
       },
       {
         "pagina": "dashboard/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
-        "sourceRef": "239c07f49cdb4d680f0b7ce92ae339e4832c5d15"
+        "sourceRef": "061537fc459377da7c7e41e9ec788af2043e66bf"
       }
     ],
     "avoqado-web-dashboard:src/pages/Payment/Payments.tsx": [
@@ -16898,7 +16898,7 @@
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "239c07f49cdb4d680f0b7ce92ae339e4832c5d15"
+        "sourceRef": "061537fc459377da7c7e41e9ec788af2043e66bf"
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
@@ -16908,7 +16908,7 @@
     "avoqado-web-dashboard:src/pages/Payment/casoDelReembolso.ts": [
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "239c07f49cdb4d680f0b7ce92ae339e4832c5d15"
+        "sourceRef": "061537fc459377da7c7e41e9ec788af2043e66bf"
       }
     ],
     "avoqado-web-dashboard:src/pages/PaymentLinks/CreatePaymentLinkDialog.tsx": [
@@ -17078,7 +17078,7 @@
     "avoqado-web-dashboard:src/pages/Reservations/ReservationDetail.tsx": [
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "239c07f49cdb4d680f0b7ce92ae339e4832c5d15"
+        "sourceRef": "061537fc459377da7c7e41e9ec788af2043e66bf"
       },
       {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
@@ -17748,7 +17748,7 @@
       },
       {
         "pagina": "dashboard/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
-        "sourceRef": "239c07f49cdb4d680f0b7ce92ae339e4832c5d15"
+        "sourceRef": "061537fc459377da7c7e41e9ec788af2043e66bf"
       },
       {
         "pagina": "dashboard/turnos/editar-o-eliminar-turno",

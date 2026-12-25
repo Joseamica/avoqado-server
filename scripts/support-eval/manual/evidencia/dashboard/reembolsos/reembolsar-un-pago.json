@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/reembolsos/reembolsar-un-pago",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "239c07f49cdb4d680f0b7ce92ae339e4832c5d15",
+  "sourceRef": "061537fc459377da7c7e41e9ec788af2043e66bf",
   "version": "main",
   "pasos": [
     {
@@ -109,13 +109,13 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/payment.json",
-      "linea": 969,
+      "linea": 971,
       "cita": "\"reason\": \"Motivo del reembolso\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/payment.json",
-      "linea": 955,
+      "linea": 957,
       "cita": "\"includeTip\": \"Incluir propina en el reembolso\","
     },
     {
@@ -163,13 +163,13 @@
     {
       "paso": 5,
       "archivo": "src/locales/es/payment.json",
-      "linea": 939,
+      "linea": 941,
       "cita": "\"confirm\": \"Anotar reembolso\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/payment.json",
-      "linea": 941,
+      "linea": 943,
       "cita": "\"success\": \"Reembolso anotado\","
     }
   ],
@@ -221,7 +221,7 @@
     {
       "ruta": "Problema: texto de importe de más",
       "archivo": "src/locales/es/payment.json",
-      "linea": 948
+      "linea": 950
     },
     {
       "ruta": "Problema: tope «como máximo» junto al importe",
@@ -281,7 +281,7 @@
     {
       "ruta": "Problema: texto «Ver la cuenta»",
       "archivo": "src/locales/es/payment.json",
-      "linea": 951
+      "linea": 953
     },
     {
       "ruta": "Problema: la liga lleva a la cuenta del pago",
@@ -461,7 +461,7 @@
     {
       "ruta": "Antes (hz:866db0a4:D2): cuándo avisa que sólo se anota; el efectivo y lo que lleva Avoqado no avisan",
       "archivo": "src/pages/Payment/casoDelReembolso.ts",
-      "linea": 27
+      "linea": 30
     },
     {
       "ruta": "Antes (D2): aviso, cobro en línea por Stripe",
@@ -481,12 +481,12 @@
     {
       "ruta": "Antes (D2): aviso, cualquier otra forma de pago",
       "archivo": "src/locales/es/payment.json",
-      "linea": 936
+      "linea": 938
     },
     {
       "ruta": "Problema (hz:866db0a4:D3): importe que no se puede leer",
       "archivo": "src/locales/es/payment.json",
-      "linea": 978
+      "linea": 980
     }
   ],
   "aparato": {

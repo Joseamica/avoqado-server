@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "239c07f49cdb4d680f0b7ce92ae339e4832c5d15",
+  "sourceRef": "061537fc459377da7c7e41e9ec788af2043e66bf",
   "version": "develop + rama fix/d2-fase2-dashboard (sin publicar)",
   "pasos": [
     {
@@ -103,7 +103,7 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/payment.json",
-      "linea": 939,
+      "linea": 941,
       "cita": "\"confirm\": \"Anotar reembolso\","
     },
     {
