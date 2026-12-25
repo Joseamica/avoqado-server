@@ -55,6 +55,7 @@ async function filtroDeBusqueda(venueId: string, q: string): Promise<Prisma.Orde
     prisma.$queryRaw<{ id: string }[]>(sqlDeIdsDeClientes(venueId, busqueda)),
     prisma.$queryRaw<{ id: string }[]>`SELECT "id" FROM "Order"
       WHERE "venueId" = ${venueId} AND "paymentStatus" IN ('PENDING', 'PARTIAL') AND "tableId" IS NULL
+        AND "total" > 0 AND "status" NOT IN ('CANCELLED', 'DELETED')
         AND ((${Prisma.join(enLaCuenta, ') OR (')}))
       ORDER BY "createdAt" DESC LIMIT 500`,
   ])
