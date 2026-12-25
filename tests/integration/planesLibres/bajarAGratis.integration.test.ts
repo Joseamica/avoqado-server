@@ -4,6 +4,7 @@
  * Stripe es de mentira (`conjunta.stripe.ts`).
  */
 import prisma from '@/utils/prismaClient'
+import { formatoPesos } from '@/services/giftCards/giftCardLimits'
 import { getPlanState } from '@/services/dashboard/planState.service'
 import { createVenuePlanCheckoutSession } from '@/services/dashboard/venue.dashboard.service'
 import { getHybridFeatureGrid } from '@/services/launchCampaigns/hybridFeatureGrid.service'
@@ -364,6 +365,26 @@ describe('mientras su plan vive: la compra lo reemplaza', () => {
     // Y al recorrer los vencimientos no sale además el «Tu negocio pasó a Gratis» de quien pierde su plan.
     await enElMomento(Date.now() + 25 * DIA, () => barrerNegocio(venueId, new Date()))
     expect((await loQueQuedo(venueId)).avisos.map(a => a.tipo)).toEqual(['GRATIS_CON_FUNCIONES'])
+  })
+
+  it('el correo dice cuánto le quedó a favor; si pagó hoy y no le quedó nada, no lo menciona', async () => {
+    const correoTras = async (diasUsados: number) => {
+      const { quien, sub } = await conPlanPagado(diasUsados)
+      const cotizacion = await cambiar(quien, sub)
+      await pagar(quien, cotizacion)
+      return {
+        queda: Number((cotizacion.quote as { creditBalanceAfter: string }).creditBalanceAfter),
+        texto: (await mandar(quien.venueId))[0].lineas.join(' '),
+      }
+    }
+    const conSaldo = await correoTras(10)
+    expect(conSaldo.queda).toBeGreaterThan(0)
+    expect(conSaldo.texto).toContain(
+      `Te quedan ${formatoPesos(conSaldo.queda)} a favor: se usan solos en tus siguientes cobros; no se regresan a tu tarjeta.`,
+    )
+    const pagoHoy = await correoTras(20)
+    expect(pagoHoy.queda).toBe(0)
+    expect(pagoHoy.texto).not.toMatch(/a favor/)
   })
 
   it('con una cortesía encima no pasó a Gratis: ni renglón ni correo; y si cancela la función antes de mandarlo, no sale', async () => {
