@@ -130,7 +130,7 @@ export async function getInvitationByToken(token: string) {
 }
 
 // P2002 del único (venueId, pin): `meta.target` trae las columnas o el nombre del índice (ver turnoDeCaja.ts).
-function esChoqueDePin(error: unknown): boolean {
+export function esChoqueDePin(error: unknown): boolean {
   const e = error as { code?: string; meta?: { target?: unknown } } | null
   const target = e?.code === 'P2002' ? e.meta?.target : undefined
   return Array.isArray(target) ? target.includes('pin') : typeof target === 'string' && target.includes('_pin_')

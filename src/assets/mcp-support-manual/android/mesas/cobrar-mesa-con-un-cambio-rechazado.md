@@ -11,8 +11,8 @@ featureCode: TABLE_SERVICE
 gateKind: FEATURE
 versionMin: 2.25.78
 sourceRepo: avoqado-android
-sourceRef: eae03a684d6b06530c6bc188fce4acfc5a286202
-deviceTested: 2026-12-10
+sourceRef: d023f712e6da00e18079c70337293f1ea1afc5b6
+deviceTested: 2026-12-25
 keywords:
   - el servidor rechazó un cambio
   - no me deja cobrar la mesa
@@ -20,6 +20,8 @@ keywords:
   - cóbrala cuando se sincronicen
   - nunca se sincroniza la mesa
   - operación necesita revisión
+  - ver ventas pendientes 0
+  - no hay operaciones en esta vista
   - operaciones por revisar mesa
   - marcar resuelta
   - el servidor rechazó esta ronda
@@ -32,7 +34,7 @@ Al tocar *Pagar* sale *Esta mesa tiene un cambio que el servidor rechazó: un ge
 
 ## Pasos
 
-1. En *Ventas*, entra a *Pendientes* y toca *Otras operaciones y revisiones anteriores*.
+1. Toca *Revisar* en el aviso de arriba. Si ahí dice *Ver ventas*, tócalo, entra a *Pendientes* y toca *Otras operaciones y revisiones anteriores*.
 2. En *Operaciones rechazadas*, lee el motivo y toca *Marcar resuelta*.
 3. Vuelve a la mesa. Si lo rechazado sí se sirvió y se puede vender, agrégalo otra vez y toca *Guardar*.
 4. Toca *Pagar*.
