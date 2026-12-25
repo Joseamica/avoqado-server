@@ -999,6 +999,7 @@ export async function suscripcionVigente(subscriptionId: string, opciones?: Stri
     status: suscripcion.status,
     trialEnd: suscripcion.trial_end ? new Date(suscripcion.trial_end * 1000) : null,
     terminadaEn: suscripcion.ended_at ? new Date(suscripcion.ended_at * 1000) : null,
+    yaCancelo: !!(suscripcion.cancel_at_period_end || suscripcion.cancel_at),
     ultimaFactura: typeof suscripcion.latest_invoice === 'string' ? suscripcion.latest_invoice : (suscripcion.latest_invoice?.id ?? null),
     metadata: suscripcion.metadata ?? {},
     ...itemsDeSuscripcion(suscripcion),
@@ -1011,6 +1012,8 @@ export interface SuscripcionVigente {
   trialEnd: Date | null
   /** hz:e0fc2249:D1: cuándo terminó de verdad (`ended_at`), no cuándo se pidió cancelar (`canceled_at`). Nulo si sigue viva. */
   terminadaEn?: Date | null
+  /** hz:126035cb:D25: la dueña ya la canceló y termina sola: no se le escribe para que pague y no pierda su plan. */
+  yaCancelo?: boolean
   /** hz:e0fc2249:D1: su última factura (la única que la cancelación automática puede registrar como caso). */
   ultimaFactura?: string | null
   /** Task 9: la de la MISMA foto (lleva la versión de entrada de un cambio de plan que todavía no se ligó). */
@@ -2874,8 +2877,12 @@ type FilaPorAvisar = FilaConVentana & {
   venue: { name: string; slug: string; organization: { email: string } }
 }
 
-/** El correo «Tu suscripción ha sido suspendida», al suspender por la fecha o en el 4.º intento. Nunca lanza. */
-async function avisarSuspension(fila: FilaPorAvisar, subscriptionId: string, now: Date): Promise<void> {
+/**
+ * El correo «Tu suscripción ha sido suspendida», al suspender por la fecha o en el 4.º intento. Nunca lanza. A quien ya la canceló no: su
+ * correo de cancelación ya le dijo hasta cuándo la conserva y que no se le intentaría cobrar (hz:126035cb:D25).
+ */
+async function avisarSuspension(fila: FilaPorAvisar, subscriptionId: string, now: Date, yaCancelo: boolean | undefined): Promise<void> {
+  if (yaCancelo) return
   try {
     // Resolve recipient (venue.email → owner → org), keeping org email as last-resort fallback.
     const target = await resolvePlanNotificationTarget(fila.venueId)
@@ -2922,8 +2929,8 @@ export async function suspenderPorGraciaVencida(venueFeatureId: string): Promise
   const now = new Date()
   if (!fila?.stripeSubscriptionId || !fila.active || fila.suspendedAt || !fila.gracePeriodEndsAt || daAcceso(fila, now)) return false
   const subscriptionId = fila.stripeSubscriptionId
-  const estado = await estadoDeLaSuscripcion(subscriptionId)
-  if (estado !== 'past_due' && estado !== 'unpaid') return false
+  const { status, yaCancelo } = await suscripcionVigente(subscriptionId)
+  if (status !== 'past_due' && status !== 'unpaid') return false
 
   await escribirPlanDeCobranzaConCas(fila, { suspendedAt: now, active: false }, { subscriptionId })
   void logAction({
@@ -2933,7 +2940,7 @@ export async function suspenderPorGraciaVencida(venueFeatureId: string): Promise
     venueId: fila.venueId,
     data: { featureCode: fila.feature.code, subscriptionId, motivo: 'GRACIA_VENCIDA' },
   })
-  await avisarSuspension(fila, subscriptionId, now)
+  await avisarSuspension(fila, subscriptionId, now, yaCancelo)
   return true
 }
 
@@ -3038,13 +3045,16 @@ export async function handlePaymentFailure(
   // 20-sep). La salida no es gestionar esa relectura: es no necesitarla. La suspensión se decide
   // aquí y viaja en el MISMO `updateData`.
   let suspendePorImpago = false
+  let yaCancelo: boolean | undefined
   // Ya suspendida (por la fecha): no se vuelve a sellar, que correría la cancelación, ni se avisa dos veces.
   if (attemptCount === 4 && !venueFeature.suspendedAt) {
     // Quitar el acceso también se decide con el ESTADO VIGENTE, no con este aviso: un aviso de
     // fallo ATRASADO llega después de que el cliente se puso al corriente. Si Stripe no contesta
     // se PROPAGA: suspender a ciegas le quita el producto a alguien que quizá ya pagó.
     // (6ª auditoría de Codex, 19-sep.)
-    const estadoVigente = await estadoDeLaSuscripcion(subscriptionId)
+    const vigente = await suscripcionVigente(subscriptionId)
+    const estadoVigente = vigente.status
+    yaCancelo = vigente.yaCancelo
     if (estadoVigente === 'active' || estadoVigente === 'trialing') {
       logger.warn('⚠️ Aviso de fallo ATRASADO: la suscripción está al corriente, NO se suspende', {
         subscriptionId,
@@ -3191,7 +3201,7 @@ export async function handlePaymentFailure(
 
       logger.warn(`⛔ SUSPENDED: Feature ${venueFeature.feature.name} for venue ${venueFeature.venue.name}`)
 
-      await avisarSuspension(venueFeature, subscriptionId, now)
+      await avisarSuspension(venueFeature, subscriptionId, now, yaCancelo)
       break
     }
 
