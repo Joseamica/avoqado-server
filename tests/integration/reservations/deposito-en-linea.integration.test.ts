@@ -2298,6 +2298,17 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
         ])
       })
 
+      it.each<[string, string, () => Extra]>([
+        ['refund', 'REFUND_REQUESTED', () => ({ ...EN_LINEA(), ...EMPEZADA() })],
+        ['keep', 'KEPT', () => ({ ...EN_LINEA(), ...EMPEZADA() })],
+        ['refund', 'REFUND_REQUESTED', NO_ASISTIO],
+        ['keep', 'KEPT', NO_ASISTIO],
+      ])('lo decidido con %s deja %s en la Bitácora, y dice que vino del asistente', async (deposit, rastro, extra) => {
+        const c = await mk(extra())
+        expect(await noVino(c, { deposit })).toMatchObject({ ok: true })
+        expect(anotado(c, `RESERVATION_DEPOSIT_${rastro}`)).toEqual([expect.objectContaining({ source: 'customer-mcp' })])
+      })
+
       it.each(SIN_LLEGAR)('con deposit refund y la devolución %s: la marca y lo dice; repetido, también', async (status, dice) => {
         provider.refund.mockResolvedValue({ refundId: `re_${alAzar()}`, status })
         const c = await empezada()

@@ -1562,9 +1562,11 @@ export async function markNoShow(
     answersDepositQuestion?: boolean
     /** Qué se hace con lo que ya pagó. Sin decirlo, queda sin decidir (hz:0e9fdf20:D4). */
     deposit?: 'REFUND' | 'KEEP'
+    /** Para la Bitácora de lo decidido: desde dónde se pidió, igual que al cancelar. */
+    procedencia?: Record<string, string>
   } = {},
 ) {
-  const { deposit } = opts
+  const { deposit, procedencia } = opts
   let updated: Awaited<ReturnType<typeof transitionReservation>>
   let aplicada = false
   try {
@@ -1590,7 +1592,7 @@ export async function markNoShow(
     // Ya estaba en «No asistió», o contestaron otra cosa antes (409).
     const yaEstaba = (opts.answersDepositQuestion || deposit) && (await contestarNoVino(venueId, reservationId, deposit))
     if (!yaEstaba) throw error
-    return deposit && yaEstaba.aplicada ? hacerLoDecidido(yaEstaba.cita, deposit, markedBy, true) : yaEstaba.cita
+    return deposit && yaEstaba.aplicada ? hacerLoDecidido(yaEstaba.cita, deposit, markedBy, true, procedencia) : yaEstaba.cita
   }
 
   // hz:0e9fdf20:D1: la liga que pidió el personal ya no se paga. El depósito en línea sigue como estaba.
@@ -1618,7 +1620,7 @@ export async function markNoShow(
     logger.error(`❌ [CREDIT REFUND] No-show refund failed for ${updated.confirmationCode}`, err)
   }
 
-  return deposit && aplicada ? hacerLoDecidido(updated, deposit, markedBy, true) : updated
+  return deposit && aplicada ? hacerLoDecidido(updated, deposit, markedBy, true, procedencia) : updated
 }
 
 export async function cancelReservation(
@@ -2055,8 +2057,9 @@ export async function updateReservation(
     // = $800). Cambiarle personas o servicios la dejaba viva para otra cita: se frena hasta que la clienta pague o venza su liga.
     // La fila ya está bajo candado (arriba): el anticipo no cambia entre esta lectura y la escritura.
     // r6 #4: sólo una reserva EN LÍNEA: con liga, o hecha en la página mientras su liga se instala (r7 #3: una mesa no guarda lo
-    // aceptado; una clase pagada en línea, sí, desde hz:0e9fdf20:D4). Una hecha en el panel con depósito fijo queda «pendiente» sin liga que la clienta pueda pagar, y se
-    // edita como antes. El anticipo que pidió el personal (hz:0e9fdf20:D1) se revisa abajo, ya con el total nuevo.
+    // aceptado; una clase pagada en línea, sí, desde hz:0e9fdf20:D4). Una hecha en el panel con depósito fijo queda «pendiente»
+    // sin liga que la clienta pueda pagar, y se edita como antes. El anticipo que pidió el personal (hz:0e9fdf20:D1) se revisa
+    // abajo, ya con el total nuevo.
     if (cambiaLoAceptado) {
       const anticipo = await tx.reservation.findUnique({
         where: { id: reservationId },

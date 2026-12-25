@@ -829,6 +829,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
             // Lo pide una persona: no es el no-show automático (sólo ése espera a una visita de pase pendiente).
             const marcada = await markNoShow(reservation.venueId, reservation.id, scope.staffId, {
               deposit: decidido && DEPOSITO[decidido],
+              procedencia: decidido && (await mcpProvenance(scope)),
             })
             updated = marcada
             const seHizo = deposit === 'refund' ? marcada.refundStatus != null : marcada.depositStatus === 'FORFEITED'
