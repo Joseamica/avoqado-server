@@ -568,6 +568,25 @@ describe('aplicarReclamosDeVentas (integration, real DB)', () => {
       ])
     })
 
+    it('🔴 una pendiente que Stripe todavía no suma en el cargo no borra lo que ya salió: ni otro aviso ni «No se completó»', async () => {
+      const n = await negocio()
+      const { pi } = await paquete(n)
+      await revisa(n, devuelto(pi, [[30_000]]))
+      const conPendiente = devuelto(pi, [[90_000, 'PENDING'], [30_000]]).map(d => ({ ...d, chargeRefundedCents: 30_000 }))
+      await revisa(n, conPendiente)
+      expect(await avisos(n)).toHaveLength(2)
+      expect((await caso(pi))!.observedState).toMatchObject({ devuelto: '300.00', rechazado: '0.00' })
+    })
+
+    it('🔴 una vieja que ya no sale en la lista sigue contando por el cargo', async () => {
+      const n = await negocio()
+      const { pi } = await paquete(n)
+      const dos = devuelto(pi, [[30_000], [20_000]])
+      await revisa(n, dos)
+      await revisa(n, dos.slice(1))
+      expect(await titulos(n)).toEqual(['Se reembolsaron en Stripe $500 del paquete «8 clases» de Ana'])
+    })
+
     it.each(['FAILED', 'CANCELED'] as const)('%s sin haberse avisado: no dice ni guarda nada', async status => {
       const n = await negocio()
       const { pi } = await paquete(n)

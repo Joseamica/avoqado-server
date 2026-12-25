@@ -106,20 +106,20 @@ export async function aplicarDevolucionesDeVentas(cuenta: Cuenta, devoluciones: 
   if (fallas.length > 0) throw fallas[0]
 }
 
-/** Stripe suma en el cargo lo que todavía está pendiente: se resta, porque ese dinero aún no sale. */
+/**
+ * Lo que de verdad salió de cada cobro. El cargo cuenta también lo pendiente, y ese dinero aún no sale: se resta. Nunca menos que los ya
+ * hechos de la lista, por si Stripe todavía no sumaba el pendiente.
+ */
 function porCobro(devoluciones: AccountRefund[]): Devuelto[] {
-  const cobros = new Map<string, Devuelto>()
-  for (const d of devoluciones) {
-    if (!d.paymentIntentId) continue
-    const cobro = cobros.get(d.paymentIntentId) ?? {
-      paymentIntentId: d.paymentIntentId,
-      cargoCents: d.chargeAmountCents,
-      devueltoCents: d.chargeRefundedCents,
-    }
-    if (d.status === 'PENDING') cobro.devueltoCents = Math.max(0, cobro.devueltoCents - d.amountCents)
-    cobros.set(d.paymentIntentId, cobro)
-  }
-  return [...cobros.values()]
+  const suma = (de: AccountRefund[], status: AccountRefund['status']) =>
+    de.reduce((total, d) => (d.status === status ? total + d.amountCents : total), 0)
+  const cobros = new Map<string, AccountRefund[]>()
+  for (const d of devoluciones) if (d.paymentIntentId) cobros.set(d.paymentIntentId, [...(cobros.get(d.paymentIntentId) ?? []), d])
+  return [...cobros].map(([paymentIntentId, suyas]) => ({
+    paymentIntentId,
+    cargoCents: suyas[0].chargeAmountCents,
+    devueltoCents: Math.max(suma(suyas, 'SUCCEEDED'), suyas[0].chargeRefundedCents - suma(suyas, 'PENDING')),
+  }))
 }
 
 type Caso = { observedState: unknown; resolvedAt: Date | null; resolvedBy: string | null }
