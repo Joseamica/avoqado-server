@@ -370,7 +370,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/cobrar-mesa-con-un-cambio-rechazado": {
-      "sha256": "9bb491693659602fb61b832cb655ee568f3e6569cc2c377e84c50d77ffd1690c",
+      "sha256": "fa24feceee3a5640b9a7645d0007fa411ee6f6fabe8af74cdeb76df4f70a539f",
       "requiredPermissions": [
         "payments:pos-section",
         "tables:read"
@@ -1437,7 +1437,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/configurar-reservaciones-avanzadas": {
-      "sha256": "7617789442a9f31ab404f46e65135c1a72a2fe330facde35486608b88e3426d6",
+      "sha256": "1bea7d65505f69c629137536933795a5404cf856cca7a06a764148888f57ed91",
       "requiredPermissions": [
         "reservations:update"
       ],
@@ -1445,7 +1445,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/confirmar-o-cancelar-reservacion": {
-      "sha256": "ae7eeeba47bacbe4059ccb67969d91f51dc6969f7ab8beac3749539aacb729e2",
+      "sha256": "50f02ef67ee299fab5b0766a00a204e6d1eb36a9b930b0015bff1e3dd9fd8db2",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1453,7 +1453,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/crear-cita": {
-      "sha256": "d7c9ab2de57086496ee0b60613f28f1f2c57fc22e2c270d11bc024189f179665",
+      "sha256": "b5baad2acf4264d100eb871789bfd503dfb4d77ca3bda458d0c483110ab6a8ad",
       "requiredPermissions": [
         "reservations:read",
         "reservations:create"
@@ -1470,7 +1470,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/gestionar-reservaciones": {
-      "sha256": "7d692460cdd6716c28f5064f6040171280f65d19dc0b3bc7f0d447887230468b",
+      "sha256": "6a64742020eacdb453ea35dfa2647e7670507fac7efb9b281e9f9d27873160fb",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1486,7 +1486,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/pedir-anticipo-de-una-cita": {
-      "sha256": "c67cb618e0764c2d0c98492236f68682344d0bd56934d938170e647009ebeca5",
+      "sha256": "49aae5f742f05435654cecceb749db322aee71de2910ca38b350c4fbc56d3c81",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"

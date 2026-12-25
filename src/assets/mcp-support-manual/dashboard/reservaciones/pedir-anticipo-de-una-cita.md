@@ -17,6 +17,8 @@ keywords:
   - pedir anticipo de una cita
   - cobrar anticipo para apartar
   - no me deja pedir anticipo
+  - no me sale pedir anticipo
+  - no aparece el botón de anticipo
   - no ha pagado el anticipo
   - no le llegó la liga del anticipo
   - quitar el anticipo
@@ -25,6 +27,8 @@ keywords:
 ---
 
 ## Antes de empezar
+
+Si no ves «Pedir anticipo», todavía no está disponible en tu panel: sale en una de las próximas actualizaciones.
 
 Reservaciones es para los negocios que tienen incluida esa función. Necesitas permiso para editar reservaciones y, para devolver un anticipo, permiso para cancelarlas. El negocio debe tener conectados sus cobros en línea: los conecta el dueño o un administrador en *Configuración* › *Integraciones*.
 
