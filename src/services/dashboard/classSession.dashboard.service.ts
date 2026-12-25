@@ -183,6 +183,25 @@ const DETALLE_INCLUDE = {
 /** Tope de cada lista aparte (faltas, completadas): el total exacto va junto. */
 const TOPE_APARTE = 500
 
+/**
+ * hz:0e9fdf20:D4 · A quién se le devuelve lo que pagó en línea si el negocio cancela la clase: a quien sigue en ella y a quien quedó en «No
+ * asistió», porque la clase no existió. Lo que alguien ya retuvo, devolvió o descontó no se toca, ni a quien ya llegó.
+ */
+const seDevuelveAlCancelar = (venueId: string, classSessionId: string) =>
+  ({
+    venueId,
+    classSessionId,
+    status: { in: ['PENDING', 'CONFIRMED', 'NO_SHOW'] },
+    depositStatus: 'PAID',
+    depositProcessorRef: { not: null },
+    refundStatus: null,
+    depositSettledAt: null,
+  }) satisfies Prisma.ReservationWhereInput
+const cuantoSeDevuelve = (citas: { depositAmount: Prisma.Decimal | null }[]) => ({
+  count: citas.length,
+  total: Prisma.Decimal.sum(0, ...citas.map(c => c.depositAmount ?? 0)),
+})
+
 export async function getClassSession(venueId: string, sessionId: string) {
   const session = await prisma.classSession.findFirst({
     where: { id: sessionId, venueId },
@@ -222,7 +241,16 @@ export async function getClassSession(venueId: string, sessionId: string) {
       prisma.reservation.count({ where }),
     ])
   }
-  const [[noShows, noShowsTotal], [completed, completedTotal]] = await Promise.all([aparte('NO_SHOW'), aparte('COMPLETED')])
+  const [[noShows, noShowsTotal], [completed, completedTotal], porDevolver] = await Promise.all([
+    aparte('NO_SHOW'),
+    aparte('COMPLETED'),
+    prisma.reservation.groupBy({
+      by: ['status'],
+      where: seDevuelveAlCancelar(venueId, sessionId),
+      _count: true,
+      _sum: { depositAmount: true },
+    }),
+  ])
   const access = await conQueEntraron(venueId, [...session.reservations, ...noShows, ...completed], session.product)
   // El anticipo, el historial y la hora guardada sólo sirven para decidir `access` y `arrivedAt`: no salen en la respuesta.
   const conAccess = <R extends Prisma.ReservationGetPayload<{ select: typeof PARA_SABER_CON_QUE_ENTRO & { id: true } }>>({
@@ -244,6 +272,12 @@ export async function getClassSession(venueId: string, sessionId: string) {
     noShowsTotal,
     completed: completed.map(conAccess),
     completedTotal,
+    // Lo que dice la ventana antes de cancelar la clase: el panel no lo cuenta, su lista puede estar vieja.
+    cancelRefunds: {
+      count: porDevolver.reduce((n, g) => n + g._count, 0),
+      total: Prisma.Decimal.sum(0, ...porDevolver.map(g => g._sum.depositAmount ?? 0)),
+      noShowCount: porDevolver.find(g => g.status === 'NO_SHOW')?._count ?? 0,
+    },
   }
 }
 
@@ -776,11 +810,13 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
   const session = await prisma.classSession.findFirst({ where: { id: sessionId, venueId } })
   if (!session) throw new NotFoundError('Sesión no encontrada')
   // Codex r8 A#8 (como D1 «B · Como Stripe»): repetir «Cancelar clase» tras perder la respuesta contesta lo que hay, sin tocar nada.
-  const yaCancelada = () => prisma.classSession.findUniqueOrThrow({ where: { id: sessionId }, include: SESSION_INCLUDE })
-  if (session.status === 'CANCELLED') return yaCancelada()
+  if (session.status === 'CANCELLED') {
+    const yaCancelada = await prisma.classSession.findUniqueOrThrow({ where: { id: sessionId }, include: SESSION_INCLUDE })
+    return { ...yaCancelada, depositRefunds: cuantoSeDevuelve([]) }
+  }
 
   const { refundCreditsForReservation } = await import('./creditPack.public.service')
-  const { cancelled, pushRowIds, conDeposito, canceladasIds, porPagar } = await prisma.$transaction(
+  const { cancelled, pushRowIds, porDevolver, canceladasIds, porPagar } = await prisma.$transaction(
     async tx => {
       // Reclamar la transición (spec fase 3 §7.2): sólo UNA solicitud pasa la clase a CANCELLED y su instante es el que queda.
       // Otra que llegó a la vez espera el candado de la fila, ya no cumple la condición y contesta la clase cancelada sin tocar nada.
@@ -793,7 +829,7 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
         return {
           cancelled: await tx.classSession.findUniqueOrThrow({ where: { id: sessionId }, include: SESSION_INCLUDE }),
           pushRowIds: [] as string[],
-          conDeposito: [] as { id: string; depositStatus: string | null }[],
+          porDevolver: [] as { id: string; depositAmount: Prisma.Decimal | null }[],
           canceladasIds: [] as string[],
           porPagar: [] as ReservaConLiga[],
         }
@@ -802,12 +838,24 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
       // hz:ea4f509b:D2 (Codex r9 #2): se apartan, en orden y después de la clase, las reservas que se cancelan Y las vencidas que un
       // pago tardío podría revivir (`registrarCobroDelDeposito`, que aparta la misma reserva y lee la clase después). Si el pago la
       // revivió antes de este candado, la escritura de abajo (otra sentencia: ve lo ya confirmado) la cancela con su devolución.
+      // hz:0e9fdf20:D4: también las de «No asistió» con dinero pagado, que se devuelven sin cambiar de estado.
       await tx.$queryRaw`
         SELECT id FROM "Reservation"
          WHERE "classSessionId" = ${sessionId}
-           AND (status IN ('PENDING', 'CONFIRMED') OR (status = 'CANCELLED' AND "depositStatus" = 'EXPIRED'))
+           AND (status IN ('PENDING', 'CONFIRMED') OR (status = 'CANCELLED' AND "depositStatus" = 'EXPIRED')
+                OR (status = 'NO_SHOW' AND "depositStatus" = 'PAID'))
          ORDER BY id
            FOR UPDATE`
+
+      // hz:ea4f509b:D2 (dirección A): la devolución del depósito ya pagado queda pedida con la cancelación (el negocio canceló: nunca
+      // se retiene). La hace su único dueño: el intento de abajo y, si el proceso muere antes, el reintento de la conciliación.
+      // hz:0e9fdf20:D4: en una sola escritura y no con `decidirDeposito`: aquí nadie elige, y fila por fila alargaría una transacción que
+      // no se repite.
+      const porDevolver = await tx.reservation.updateManyAndReturn({
+        where: seDevuelveAlCancelar(venueId, sessionId),
+        data: devolucionPedida(now),
+        select: { id: true, depositAmount: true },
+      })
 
       // Cancel all active reservations for this session
       const motivo = 'Sesión cancelada por el negocio'
@@ -836,16 +884,6 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
                                                          'at', to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
                                                          'by', ${actorStaffId ?? null}::text, 'reason', ${motivo}::text))
            WHERE id IN (${Prisma.join(canceladas.map(r => r.id))})`
-      }
-
-      // hz:ea4f509b:D2 (dirección A): la devolución del depósito ya pagado queda pedida con la cancelación (el negocio canceló: nunca
-      // se retiene). La hace su único dueño: el intento de abajo y, si el proceso muere antes, el reintento de la conciliación.
-      const pagadas = canceladas.filter(r => r.depositStatus === 'PAID').map(r => r.id)
-      if (pagadas.length > 0) {
-        await tx.reservation.updateMany({
-          where: { id: { in: pagadas }, venueId, depositStatus: 'PAID', depositProcessorRef: { not: null }, refundStatus: null },
-          data: devolucionPedida(now),
-        })
       }
 
       // hz:0e9fdf20:D1: el anticipo que pidió el personal y nadie abrió a pagar no tiene liga que venza: se cierra aquí.
@@ -925,6 +963,7 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
         cancelled.id,
         canceladas.map(r => r.id),
       )
+      const { count, total } = cuantoSeDevuelve(porDevolver)
       // Con quién canceló y dentro de la transacción (spec fase 3 §7.2): una cancelación nunca queda sin su rastro.
       await writeLegacyActivityAuditTx(tx, {
         staffId: actorStaffId ?? null,
@@ -932,13 +971,13 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
         action: 'CLASS_SESSION_CANCELLED',
         entity: 'ClassSession',
         entityId: sessionId,
-        data: { cancelledAt: now.toISOString(), creditsRefunded },
+        data: { cancelledAt: now.toISOString(), creditsRefunded, depositRefunds: { count, total: total.toFixed(2) } },
       })
 
       return {
         cancelled,
         pushRowIds,
-        conDeposito: canceladas.filter(r => r.depositStatus === 'PAID'),
+        porDevolver,
         canceladasIds: canceladas.map(r => r.id),
         porPagar: canceladas.filter(r => r.depositStatus === 'PENDING'),
       }
@@ -956,11 +995,11 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
   vencerLigasAlCancelar(porPagar)
 
   // El depósito pasa por Stripe y no cabe en la transacción: la clase YA se canceló, un fallo aquí no puede contestar que no.
-  for (const reserva of conDeposito) {
+  for (const { id } of porDevolver) {
     try {
-      await devolverDepositoPedido(reserva.id, venueId)
+      await devolverDepositoPedido(id, venueId)
     } catch (err) {
-      logger.error(`❌ [RESERVATION DEPOSIT] Failed for reservation ${reserva.id} of cancelled class ${sessionId}`, err)
+      logger.error(`❌ [RESERVATION DEPOSIT] Failed for reservation ${id} of cancelled class ${sessionId}`, err)
     }
   }
 
@@ -974,7 +1013,7 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
     )
   }
 
-  return cancelled
+  return { ...cancelled, depositRefunds: cuantoSeDevuelve(porDevolver) }
 }
 
 // ---- Add attendee ----

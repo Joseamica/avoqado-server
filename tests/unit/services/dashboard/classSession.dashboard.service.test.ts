@@ -19,6 +19,7 @@ jest.mock('@/services/venueSalesGuard', () => ({
 }))
 
 import { prismaMock } from '@tests/__helpers__/setup'
+import { Prisma } from '@prisma/client'
 
 // Quitar a un asistente ES cancelar su reserva: el camino real se prueba en tests/integration/classSession/quitar-asistente.test.ts.
 jest.mock('@/services/dashboard/reservation.dashboard.service', () => ({
@@ -189,6 +190,7 @@ describe('ClassSession Dashboard Service', () => {
     beforeEach(() => {
       prismaMock.reservation.findMany.mockResolvedValue([])
       prismaMock.reservation.count.mockResolvedValue(0)
+      prismaMock.reservation.groupBy.mockReset().mockResolvedValue([])
     })
     const conPase = (overrides: Record<string, any> = {}) =>
       makeSession({
@@ -1408,7 +1410,7 @@ describe('ClassSession Dashboard Service', () => {
       const cancelledSession = makeSession({ status: 'CANCELLED' })
       prismaMock.classSession.findFirst.mockResolvedValue(makeSession())
       prismaMock.$executeRaw.mockResolvedValueOnce(1)
-      prismaMock.reservation.updateManyAndReturn.mockResolvedValue([
+      prismaMock.reservation.updateManyAndReturn.mockResolvedValueOnce([]).mockResolvedValueOnce([
         { id: 'res-a', depositStatus: null },
         { id: 'res-b', depositStatus: null },
       ])
@@ -1463,22 +1465,36 @@ describe('ClassSession Dashboard Service', () => {
     it('🔴 deja pedida la devolución de los depósitos ya pagados dentro de la misma transacción', async () => {
       prismaMock.classSession.findFirst.mockResolvedValue(makeSession())
       prismaMock.$executeRaw.mockResolvedValueOnce(1)
-      prismaMock.reservation.updateManyAndReturn.mockResolvedValue([
-        { id: 'res-a', depositStatus: null },
-        { id: 'res-b', depositStatus: 'PAID' },
-      ])
-      prismaMock.reservation.updateMany.mockResolvedValue({ count: 1 })
+      // Primero se pide la devolución (la de «No asistió» también, hz:0e9fdf20:D4) y luego se cancela a quien seguía.
+      prismaMock.reservation.updateManyAndReturn
+        .mockResolvedValueOnce([
+          { id: 'res-b', depositAmount: new Prisma.Decimal(250) },
+          { id: 'res-falta', depositAmount: new Prisma.Decimal(250) },
+        ])
+        .mockResolvedValueOnce([
+          { id: 'res-a', depositStatus: null },
+          { id: 'res-b', depositStatus: 'PAID' },
+        ])
       prismaMock.creditTransaction.findMany.mockResolvedValue([])
       prismaMock.classSession.findUniqueOrThrow.mockResolvedValue(makeSession({ status: 'CANCELLED' }))
       prismaMock.activityLog.create.mockResolvedValue({ id: 'log-1' })
       prismaMock.reservation.findFirst.mockResolvedValue(null)
 
-      await cancelClassSession(VENUE_ID, SESSION_ID, STAFF_ID)
+      const { depositRefunds } = await cancelClassSession(VENUE_ID, SESSION_ID, STAFF_ID)
 
-      expect(prismaMock.reservation.updateMany).toHaveBeenCalledWith({
-        where: { id: { in: ['res-b'] }, venueId: VENUE_ID, depositStatus: 'PAID', depositProcessorRef: { not: null }, refundStatus: null },
-        data: expect.objectContaining({ refundStatus: 'PENDING', refundFailedReason: null }),
+      expect(prismaMock.reservation.updateManyAndReturn.mock.calls[0][0]).toMatchObject({
+        where: {
+          venueId: VENUE_ID,
+          classSessionId: SESSION_ID,
+          status: { in: ['PENDING', 'CONFIRMED', 'NO_SHOW'] },
+          depositStatus: 'PAID',
+          depositProcessorRef: { not: null },
+          refundStatus: null,
+          depositSettledAt: null,
+        },
+        data: { refundStatus: 'PENDING', refundFailedReason: null },
       })
+      expect(depositRefunds).toEqual({ count: 2, total: new Prisma.Decimal(500) })
     })
 
     // Codex r8 A#8 (como D1 «B · Como Stripe»): repetir «Cancelar clase» tras perder la respuesta, o perder la carrera contra otra
