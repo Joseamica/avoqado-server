@@ -9,6 +9,7 @@ import {
   CheckoutSession,
   CreateAuthorizationCheckoutParams,
   CreateCheckoutParams,
+  DisputeState,
   EcommerceMerchantWithProvider,
   IEcommerceProvider,
   OnboardingLink,
@@ -150,5 +151,9 @@ export class BlumonProvider implements IEcommerceProvider {
 
   async getChargeRefunds(_merchant: EcommerceMerchantWithProvider, _paymentIntentId: string): Promise<ChargeRefunds> {
     throw new ProviderCapabilityError(PROVIDER_CODE, 'getChargeRefunds')
+  }
+
+  async listDisputes(_merchant: EcommerceMerchantWithProvider, _input: { createdSince: Date }): Promise<DisputeState[]> {
+    throw new ProviderCapabilityError(PROVIDER_CODE, 'listDisputes')
   }
 }

@@ -144,6 +144,7 @@ const createMockReservation = (overrides: Record<string, any> = {}) => ({
   tableId: 'table-1',
   productId: null,
   productIds: [],
+  modifiers: [],
   classSessionId: null,
   assignedStaffId: null,
   depositAmount: null,

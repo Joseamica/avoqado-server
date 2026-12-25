@@ -564,6 +564,11 @@
       "cantidad": 1,
       "nota": "hz:be88a847:D1: aceptar toma la invitación y luego el candado del tope; la conversión o el borrado de la demo pueden cruzarse. hz:f5c19a81:D1: entre los dos retiene sus sucursales (Venue KEY SHARE, por id). repetirNoDuplica: quién, dónde y con qué puesto aceptó (la bitácora de después del commit) sale del retorno."
     },
+    "src/controllers/dashboard/auth.dashboard.controller.ts#updateAccountController": {
+      "etiqueta": "updateAccount",
+      "cantidad": 1,
+      "nota": "hz:adc7c2e8:D1: «Perfil» guarda la persona (Staff) y su PIN (StaffVenue) juntos, en ese orden. El cuerpo sólo toca la base; el enlace del correo sale antes y el corte de sesiones, la bitácora y los tokens van después del commit."
+    },
     "src/services/dashboard/googleOAuth.service.ts#loginWithGoogle": {
       "etiqueta": "loginWithGoogle",
       "cantidad": 1,
@@ -1292,6 +1297,11 @@
     "src/services/referrals/referralRefund.service.ts#revertQualifiedReferral": {
       "etiqueta": "revertQualifiedReferral",
       "cantidad": 1
+    },
+    "src/services/payments/reclamoDeVenta.ts#aplicar": {
+      "etiqueta": "aplicarReclamoDeVenta",
+      "cantidad": 1,
+      "nota": "hz:0e9fdf20:D7: toma la fila del caso (MoneyAnomaly FOR UPDATE), inserta los avisos y actualiza el caso. No toca tablas protegidas; el aviso en vivo sale después de guardar."
     },
     "src/services/referrals/referralRefund.service.ts#revokeTierReward": {
       "etiqueta": "revokeTierReward",

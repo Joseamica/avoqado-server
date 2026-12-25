@@ -70,6 +70,8 @@ const LECTORES: Record<string, Decision> = {
   'services/superadmin/creditAssessment.service.ts': APARTE,
   'services/superadmin/dashboard.service.ts': APARTE,
   'services/tpv/refund.tpv.service.ts': APARTE,
+  'services/reservation/anticipoDelPersonal.service.ts':
+    'IGUAL: lo que falta cobrar de la cuenta de la cita; el anticipo baja el saldo y se dice aparte cuánto fue (hz:0e9fdf20:D1)',
   'services/reservation/createOrderFromReservation.ts':
     'IGUAL: lo que falta cobrar de la cuenta de la cita; el anticipo ya pagado baja el saldo (hz:97e5caff:D1)',
   // ── Sin PENDIENTE hoy (cuenta mal y está anotado: la prueba lo deja pasar, pero lo imprime). Los tres que lo fueron, decididos: ──
@@ -262,6 +264,8 @@ const LECTORES: Record<string, Decision> = {
   'services/payments/deferredTransactionCost.service.ts': 'IGUAL: EXTERNAL_RECORDED ya no genera obligación',
   'services/payments/transactionCost.service.ts':
     'IGUAL: costo de UN cobro por id; EXTERNAL_RECORDED no genera costo ni, sin él, su reverso',
+  'services/payments/reclamoDeVenta.ts': 'NO-SUMA: busca de qué venta es un cobro de Stripe, por su PaymentIntent',
+  'services/payments/reclamosAlBanco.ts': 'NO-SUMA: sólo si la cuenta de Stripe cobró algo en 540 días',
   'services/payments/settlementCalculation.service.ts': 'IGUAL: exige transacción y costo; el anticipo no tiene ninguno',
   'services/pos-sync/posSyncOrder.service.ts': 'IGUAL: legacy: SoftRestaurant',
   'services/referrals/referralReversalPolicy.service.ts': 'IGUAL: deshacer la llegada anula la cuenta y eso revierte el referido',
