@@ -16,9 +16,9 @@ import { DATABASE_JOB_SCHEDULES } from './jobSchedules'
  * un Stripe caído no la regresa.
  *
  * Por intento, con la cuenta CONGELADA en la ficha: cancelable → se cancela y, con `canceled` confirmado, su sesión pasa a
- * CANCELLED y la ficha a `intento_cancelado`; `succeeded` → `intento_cobrado` (NO se cancela: su cierre normal lo vende);
- * `processing`, error o un proceso que murió a la mitad → se queda `vencida` y la retoma la siguiente pasada, o el siguiente POST
- * del mismo navegador (`cerrarIntentoPrevio`).
+ * CANCELLED y la ficha a `intento_cancelado`; `succeeded` con su sesión ya COMPLETED → `intento_cobrado`; `processing`, error, un
+ * proceso que murió a la mitad o cobrado sin cerrar (nunca se cancela: su cierre normal lo vende) → se queda `vencida` y la retoma
+ * la siguiente pasada, o el siguiente POST del mismo navegador (`cerrarIntentoPrevio`), que a quien ya pagó le contesta `alreadyPaid`.
  */
 
 const BATCH_LIMIT = 100
@@ -127,7 +127,10 @@ export class PaymentLinkHoldSweeperJob {
         try {
           let pi = await this.stripe().paymentIntents.retrieve(h.stripePaymentIntentId, undefined, opciones)
           if (CANCELABLE.has(pi.status)) pi = await this.stripe().paymentIntents.cancel(h.stripePaymentIntentId, undefined, opciones)
-          const reason = pi.status === 'canceled' ? 'intento_cancelado' : pi.status === 'succeeded' ? 'intento_cobrado' : null
+          const cobrado =
+            pi.status === 'succeeded' &&
+            (await db.checkoutSession.count({ where: { sessionId: h.stripePaymentIntentId, status: 'COMPLETED' } })) > 0
+          const reason = pi.status === 'canceled' ? 'intento_cancelado' : cobrado ? 'intento_cobrado' : null
           if (reason === 'intento_cancelado') {
             await cancelarSesionDelIntento(h.id, h.stripePaymentIntentId, db)
             canceled += 1

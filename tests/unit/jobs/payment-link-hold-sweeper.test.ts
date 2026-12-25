@@ -12,7 +12,7 @@ const AHORA = new Date('2026-11-13T18:00:00Z')
 const noopCron = { start: jest.fn(), stop: jest.fn() }
 
 const fichas = { findMany: jest.fn(), updateManyAndReturn: jest.fn(), updateMany: jest.fn() }
-const sesiones = { updateMany: jest.fn() }
+const sesiones = { updateMany: jest.fn(), count: jest.fn() }
 /** Las ACTIVE vencidas y las que otra pasada soltó hace menos de 1 h sin saber cómo quedó su intento. */
 const POR_CERRAR = {
   OR: [
@@ -56,6 +56,7 @@ beforeEach(() => {
   fichas.updateManyAndReturn.mockReset().mockResolvedValue([])
   fichas.updateMany.mockReset().mockResolvedValue({ count: 1 })
   sesiones.updateMany.mockReset().mockResolvedValue({ count: 1 })
+  sesiones.count.mockReset().mockResolvedValue(0)
   retrieve.mockReset()
   cancel.mockReset()
 })
@@ -129,9 +130,20 @@ describe('PaymentLinkHoldSweeperJob.runNow', () => {
     expect(r).toMatchObject({ errors: 1 })
   })
 
-  it('intento ya cobrado (succeeded) → NO se cancela; queda «intento_cobrado» (su cierre normal lo vende)', async () => {
+  it('cobrado (succeeded) y su sesión sin cerrar → se queda «vencida»: el siguiente POST contesta «ya pagaste» y no abre otro cobro', async () => {
     vencidas([soltada('h1')])
     retrieve.mockResolvedValue({ id: 'pi_h1', status: 'succeeded' })
+    await makeJob().runNow()
+    expect(cancel).not.toHaveBeenCalled()
+    expect(sesiones.count).toHaveBeenCalledWith({ where: { sessionId: 'pi_h1', status: 'COMPLETED' } })
+    expect(fichas.updateMany).not.toHaveBeenCalled()
+    expect(sesiones.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('cobrado (succeeded) y su sesión ya COMPLETED → NO se cancela; queda «intento_cobrado»', async () => {
+    vencidas([soltada('h1')])
+    retrieve.mockResolvedValue({ id: 'pi_h1', status: 'succeeded' })
+    sesiones.count.mockResolvedValue(1)
     await makeJob().runNow()
     expect(cancel).not.toHaveBeenCalled()
     expect(fichas.updateMany).toHaveBeenCalledWith({

@@ -324,6 +324,35 @@ describe('Task 6: cerrar y vencer', () => {
       expect(await leer(r.paymentIntentId)).toBe('COMPLETED')
     })
 
+    it('cobró justo al vencer y su cierre se atrasa → el barrido no apaga el «ya pagaste»: no nace otro cobro', async () => {
+      const m1 = await talla('D5E', 500, 2)
+      const r = await apartar(m1)
+      await vencer(r.paymentIntentId)
+      const retrieve = jest.fn(async (id: string) => ({ id, status: estados.get(id) as string }))
+      for (const estado of ['processing', 'succeeded']) {
+        estados.set(r.paymentIntentId, estado)
+        await barrido({ retrieve, cancel: jest.fn() }).runNow()
+        expect(await motivo(r.paymentIntentId)).toBe('vencida')
+      }
+      expect(await apartar(m1)).toMatchObject({ alreadyPaid: true, paymentIntentId: r.paymentIntentId })
+      expect(await prisma.paymentLinkStockHold.count({ where: { venueId: m.venueId } })).toBe(1)
+    })
+
+    it('ya se registró su venta → el barrido cierra la ficha y puede comprar otra', async () => {
+      const m1 = await talla('D5F', 500, 2)
+      const r = await apartar(m1)
+      await vencer(r.paymentIntentId)
+      await finalizePaymentLinkCheckout({ stripeSessionId: r.paymentIntentId, paymentIntentId: r.paymentIntentId, amountPaidCents: 50000 })
+      await prisma.paymentLinkStockHold.updateMany({
+        where: { stripePaymentIntentId: r.paymentIntentId },
+        data: { status: 'RELEASED', releasedReason: 'vencida' },
+      })
+      estados.set(r.paymentIntentId, 'succeeded')
+      await barrido({ retrieve: jest.fn(async (id: string) => ({ id, status: 'succeeded' })), cancel: jest.fn() }).runNow()
+      expect(await motivo(r.paymentIntentId)).toBe('intento_cobrado')
+      expect((await apartar(m1)).paymentIntentId).not.toBe(r.paymentIntentId)
+    })
+
     it('una soltada hace más de 1 h ya no se retoma: el barrido no la persigue para siempre', async () => {
       const r = await apartar(await talla('D5D', 500, 1))
       await prisma.paymentLinkStockHold.updateMany({
