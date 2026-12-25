@@ -13,12 +13,13 @@
 import { tpvHealthService } from '@/services/tpv/tpv-health.service'
 import { ForbiddenError } from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
+import { broadcastTpvCommandStatusChanged, broadcastTpvStatusUpdate } from '@/communication/sockets'
 
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
     $transaction: jest.fn(),
-    terminal: { findUnique: jest.fn(), findFirst: jest.fn(), update: jest.fn() },
+    terminal: { findUnique: jest.fn(), findFirst: jest.fn(), updateMany: jest.fn() },
     tpvCommandQueue: { findUnique: jest.fn(), findFirst: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
   },
 }))
@@ -56,7 +57,7 @@ beforeEach(() => {
   findUnique.mockResolvedValue(comandoDeLaWhite())
   update.mockResolvedValue({})
   ;(prisma.tpvCommandQueue.updateMany as jest.Mock).mockResolvedValue({ count: 1 })
-  ;(prisma.terminal.update as jest.Mock).mockResolvedValue({})
+  ;(prisma.terminal.updateMany as jest.Mock).mockResolvedValue({ count: 1 })
 })
 
 describe('acknowledgeCommand — propiedad del comando', () => {
@@ -89,6 +90,21 @@ describe('P1 terminal ACKs are immutable', () => {
     findUnique.mockResolvedValue({ ...comandoDeLaWhite(), commandType: 'LOCK' })
     ;(prisma.tpvCommandQueue.updateMany as jest.Mock).mockResolvedValue({ count: 0 })
     await tpvHealthService.acknowledgeCommand('cmd-1', WHITE, 'SUCCESS')
-    expect(prisma.terminal.update).not.toHaveBeenCalled()
+    expect(prisma.terminal.updateMany).not.toHaveBeenCalled()
+  })
+})
+
+// hz:7d798c6d:D3 — contra Postgres en tests/integration/dashboard/estadoDeTerminal; aquí, que el panel no reciba un estado que no se escribió.
+describe('🔴 la terminal se retiró mientras contestaba', () => {
+  it.each([
+    ['MAINTENANCE_MODE', 'SUCCESS'],
+    ['EXIT_MAINTENANCE', 'REJECTED'],
+  ] as const)('%s %s: no se avisa al panel de un cambio de estado que no hubo', async (commandType, resultado) => {
+    findUnique.mockResolvedValue({ ...comandoDeLaWhite(), commandType })
+    ;(prisma.terminal.updateMany as jest.Mock).mockResolvedValue({ count: 0 })
+    await tpvHealthService.acknowledgeCommand('cmd-1', WHITE, resultado)
+    expect((prisma.terminal.updateMany as jest.Mock).mock.calls[0][0].where).toEqual({ id: 't-white', status: { not: 'RETIRED' } })
+    expect(broadcastTpvStatusUpdate).not.toHaveBeenCalled()
+    expect(broadcastTpvCommandStatusChanged).toHaveBeenCalledTimes(1)
   })
 })

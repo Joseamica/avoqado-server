@@ -401,10 +401,16 @@ describe('OrgTerminals Service', () => {
       prismaMock.terminal.findUnique.mockResolvedValue(mockTerminal)
       ;(superadminUpdateTerminal as jest.Mock).mockResolvedValue({ ...mockTerminal, name: 'Updated' })
 
-      const result = await updateTerminalForOrg(orgId, terminalId, { name: 'Updated' }, staffId)
+      const result = await updateTerminalForOrg(orgId, terminalId, { name: 'Updated' }, staffId, 'MANAGER')
 
       // La escritura va acotada a la organización (4ª auditoría de Codex, C1): si la terminal ya pasó a otra, 404.
-      expect(superadminUpdateTerminal).toHaveBeenCalledWith(terminalId, { name: 'Updated' }, { staffId }, { organizationId: orgId })
+      // Y lleva el puesto: sólo un superadmin saca de RETIRED o activa sin código (hz:7d798c6d:D3).
+      expect(superadminUpdateTerminal).toHaveBeenCalledWith(
+        terminalId,
+        { name: 'Updated' },
+        { staffId, role: 'MANAGER' },
+        { organizationId: orgId },
+      )
       expect(result.name).toBe('Updated')
     })
 

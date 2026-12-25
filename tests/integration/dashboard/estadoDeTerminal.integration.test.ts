@@ -1,0 +1,205 @@
+/**
+ * hz:7d798c6d:D3 — RETIRED es la marca de robo: sólo un superadmin comprobado en la base la quita, y sólo él activa sin código una
+ * terminal que nunca se activó. Contra Postgres de verdad, por los servicios que usan la ruta del negocio, la de la organización, los
+ * acuses de comandos y el latido; y con la carrera real: la terminal se retira ENTRE la lectura y la escritura.
+ *
+ * Run with (base desechable, nunca av-db-25):
+ *   TEST_DATABASE_URL=<base desechable> npx jest --selectProjects=integration --testPathPattern 'dashboard/estadoDeTerminal' --runInBand --ci
+ */
+import { TerminalStatus, type TpvCommandType } from '@prisma/client'
+
+import { updateTpv } from '@/services/dashboard/tpv.dashboard.service'
+import { updateTerminal } from '@/services/dashboard/terminals.superadmin.service'
+import { updateTerminalForOrg } from '@/services/organization-dashboard/orgTerminals.service'
+import { tpvCommandQueueService } from '@/services/tpv/command-queue.service'
+import { tpvHealthService } from '@/services/tpv/tpv-health.service'
+import prisma from '@/utils/prismaClient'
+
+import { esperarBloqueado, retenerTerminal } from '../customer-display/barrera'
+import { crearFixtureDeDepositos, type FixtureDeDepositos } from '../depositos/depositos.fixture'
+
+let f: FixtureDeDepositos
+let n = 0
+beforeAll(async () => {
+  f = await crearFixtureDeDepositos('EST')
+})
+afterEach(async () => {
+  if (!f?.venueA) return
+  await prisma.tpvCommandHistory.deleteMany({ where: { venueId: f.venueA } })
+  await prisma.tpvCommandQueue.deleteMany({ where: { venueId: f.venueA } })
+  await prisma.terminal.deleteMany({ where: { venueId: f.venueA } })
+})
+afterAll(() => f?.destruir())
+
+const terminal = (status: TerminalStatus, activada = true) =>
+  prisma.terminal.create({
+    data: {
+      venueId: f.venueA,
+      name: 'Caja 1',
+      type: 'TPV_ANDROID',
+      brand: 'PAX',
+      serialNumber: `AVQD-${f.sufijo}${++n}`,
+      status,
+      activatedAt: activada ? new Date('2026-12-01T18:00:00Z') : null,
+    },
+  })
+const enLaBase = (id: string) =>
+  prisma.terminal.findUniqueOrThrow({ where: { id }, select: { status: true, activatedAt: true, activatedBy: true, name: true } })
+
+const RECHAZO = { statusCode: 400, message: expect.stringContaining('Esta terminal está retirada') }
+type Quien = { staffId: string; role: string }
+const gerente = (): Quien => ({ staffId: f.duena, role: 'MANAGER' })
+const superadmin = (): Quien => ({ staffId: f.ana, role: 'SUPERADMIN' })
+/** El token (24 h) todavía dice SUPERADMIN; la base ya no. */
+const exSuperadmin = (): Quien => ({ staffId: f.duena, role: 'SUPERADMIN' })
+
+type Datos = { status?: TerminalStatus; name?: string }
+const PUERTAS: [string, (id: string, d: Datos, q: Quien) => Promise<unknown>][] = [
+  ['la ruta del negocio', (id, d, q) => updateTpv(f.venueA, id, d, q)],
+  ['la ruta de la organización', (id, d, q) => updateTerminalForOrg(f.orgId, id, d, q.staffId, q.role)],
+]
+
+describe.each(PUERTAS)('%s', (_puerta, editar) => {
+  it.each(['ACTIVE', 'INACTIVE', 'MAINTENANCE'] as const)('🔴 un gerente no saca de RETIRED poniendo %s', async status => {
+    const t = await terminal('RETIRED')
+    await expect(editar(t.id, { status, name: 'Otra' }, gerente())).rejects.toMatchObject(RECHAZO)
+    expect(await enLaBase(t.id)).toMatchObject({ status: 'RETIRED', name: 'Caja 1' })
+  })
+
+  it('🔴 un token que dice SUPERADMIN y la base ya no, tampoco', async () => {
+    const t = await terminal('RETIRED')
+    await expect(editar(t.id, { status: 'ACTIVE' }, exSuperadmin())).rejects.toMatchObject(RECHAZO)
+    expect((await enLaBase(t.id)).status).toBe('RETIRED')
+  })
+
+  it('un superadmin de verdad sí la regresa', async () => {
+    const t = await terminal('RETIRED')
+    await editar(t.id, { status: 'ACTIVE' }, superadmin())
+    expect((await enLaBase(t.id)).status).toBe('ACTIVE')
+  })
+
+  it('🔴 LA CARRERA: la retiran entre que el gerente la leyó y la escribe → se queda retirada y se le dice', async () => {
+    const t = await terminal('ACTIVE')
+    const barrera = await retenerTerminal(t.id)
+    const guardado = editar(t.id, { status: 'ACTIVE', name: 'Otra' }, gerente())
+    guardado.catch(() => {})
+    const como = await esperarBloqueado(barrera.pid, guardado)
+    barrera.soltar(async tx => void (await tx.terminal.update({ where: { id: t.id }, data: { status: 'RETIRED' } })))
+    await barrera.transaccion
+
+    expect(como).toBe('bloqueada')
+    await expect(guardado).rejects.toMatchObject(RECHAZO)
+    expect(await enLaBase(t.id)).toMatchObject({ status: 'RETIRED', name: 'Caja 1' })
+  })
+
+  it.each([
+    ['un gerente', gerente],
+    ['quien ya no es superadmin', exSuperadmin],
+  ])('🔴 ACTIVE sobre una nunca activada, puesto por %s: cambia el estado y sigue pidiendo código', async (_q, quien) => {
+    const t = await terminal('INACTIVE', false)
+    await editar(t.id, { status: 'ACTIVE' }, quien())
+    expect(await enLaBase(t.id)).toMatchObject({ status: 'ACTIVE', activatedAt: null, activatedBy: null })
+  })
+
+  it('un superadmin de verdad la activa sin código', async () => {
+    const t = await terminal('INACTIVE', false)
+    await editar(t.id, { status: 'ACTIVE' }, superadmin())
+    expect(await enLaBase(t.id)).toMatchObject({ status: 'ACTIVE', activatedAt: expect.any(Date), activatedBy: f.ana })
+  })
+
+  it('sigue como hoy: retirar, cambiar entre los otros estados, y editar una retirada sin cambiarle el estado', async () => {
+    const t = await terminal('ACTIVE')
+    for (const status of ['INACTIVE', 'MAINTENANCE', 'ACTIVE', 'RETIRED'] as const) {
+      await editar(t.id, { status }, gerente())
+      expect((await enLaBase(t.id)).status).toBe(status)
+    }
+    await editar(t.id, { name: 'Robada en enero' }, gerente())
+    await editar(t.id, { status: 'RETIRED', name: 'Robada' }, gerente())
+    expect(await enLaBase(t.id)).toMatchObject({ status: 'RETIRED', name: 'Robada' })
+  })
+})
+
+it('🔴 cambiar también el tipo de aparato (la otra escritura de la ruta del negocio) no la saca', async () => {
+  const t = await terminal('RETIRED')
+  await expect(updateTpv(f.venueA, t.id, { status: 'ACTIVE', type: 'KDS' }, gerente())).rejects.toMatchObject(RECHAZO)
+  expect((await enLaBase(t.id)).status).toBe('RETIRED')
+})
+
+it('la ruta del superadmin sigue pudiendo todo', async () => {
+  const t = await terminal('RETIRED', false)
+  await updateTerminal(t.id, { status: 'ACTIVE' }, { staffId: f.ana })
+  expect(await enLaBase(t.id)).toMatchObject({ status: 'ACTIVE', activatedAt: expect.any(Date), activatedBy: f.ana })
+})
+
+it('una terminal de otra sucursal sigue siendo un 404, no «está retirada»', async () => {
+  const t = await terminal('RETIRED')
+  await expect(updateTpv(f.venueB, t.id, { status: 'ACTIVE' }, gerente())).rejects.toMatchObject({ statusCode: 404 })
+})
+
+// Un comando mandado antes de retirarla (o a una retirada) y que la terminal contesta después: el comando se cierra, la marca se queda.
+describe('el acuse de un comando no saca de RETIRED', () => {
+  const comando = async (status: TerminalStatus, commandType: TpvCommandType) => {
+    const t = await terminal(status, false)
+    const c = await prisma.tpvCommandQueue.create({
+      data: { terminalId: t.id, venueId: f.venueA, commandType, status: 'SENT', requestedBy: f.ana },
+    })
+    return { t, c }
+  }
+
+  it.each([
+    ['MAINTENANCE_MODE', 'SUCCESS'],
+    ['SHUTDOWN', 'SUCCESS'],
+    ['REACTIVATE', 'SUCCESS'],
+    ['REMOTE_ACTIVATE', 'SUCCESS'],
+    ['EXIT_MAINTENANCE', 'REJECTED'],
+    ['MAINTENANCE_MODE', 'REJECTED'],
+  ] as const)('🔴 por HTTP: %s contestado %s', async (tipo, resultado) => {
+    const { t, c } = await comando('RETIRED', tipo)
+    await tpvHealthService.acknowledgeCommand(c.id, t.serialNumber!, resultado)
+    expect(await enLaBase(t.id)).toMatchObject({ status: 'RETIRED', activatedAt: null })
+    expect((await prisma.tpvCommandQueue.findUniqueOrThrow({ where: { id: c.id } })).status).toBe(
+      resultado === 'SUCCESS' ? 'COMPLETED' : 'FAILED',
+    )
+  })
+
+  it.each(['MAINTENANCE_MODE', 'REACTIVATE'] as const)('🔴 por socket: %s', async tipo => {
+    const { t, c } = await comando('RETIRED', tipo)
+    await tpvCommandQueueService.handleCommandResult(c.id, t.serialNumber!, 'SUCCESS')
+    expect((await enLaBase(t.id)).status).toBe('RETIRED')
+    expect((await prisma.tpvCommandQueue.findUniqueOrThrow({ where: { id: c.id } })).status).toBe('COMPLETED')
+  })
+
+  it('una que no está retirada sigue como hoy, por HTTP y por socket', async () => {
+    const http = await comando('ACTIVE', 'MAINTENANCE_MODE')
+    await tpvHealthService.acknowledgeCommand(http.c.id, http.t.serialNumber!, 'SUCCESS')
+    expect((await enLaBase(http.t.id)).status).toBe('MAINTENANCE')
+
+    const socket = await comando('MAINTENANCE', 'EXIT_MAINTENANCE')
+    await tpvCommandQueueService.handleCommandResult(socket.c.id, socket.t.serialNumber!, 'SUCCESS')
+    expect((await enLaBase(socket.t.id)).status).toBe('ACTIVE')
+
+    const remota = await comando('INACTIVE', 'REMOTE_ACTIVATE')
+    await tpvHealthService.acknowledgeCommand(remota.c.id, remota.t.serialNumber!, 'SUCCESS')
+    expect(await enLaBase(remota.t.id)).toMatchObject({ status: 'ACTIVE', activatedAt: expect.any(Date), activatedBy: f.ana })
+  })
+
+  it('bloquear una retirada sigue funcionando', async () => {
+    const { t, c } = await comando('RETIRED', 'LOCK')
+    await tpvHealthService.acknowledgeCommand(c.id, t.serialNumber!, 'SUCCESS')
+    expect(await prisma.terminal.findUniqueOrThrow({ where: { id: t.id } })).toMatchObject({ status: 'RETIRED', isLocked: true })
+  })
+})
+
+it('🔴 LA CARRERA del latido: la retiran mientras se procesa → no la regresa a ACTIVE y contesta como a una retirada', async () => {
+  const t = await terminal('ACTIVE')
+  const barrera = await retenerTerminal(t.id)
+  const latido = tpvHealthService.processHeartbeat({ terminalId: t.id, timestamp: new Date().toISOString(), status: 'ACTIVE' })
+  latido.catch(() => {})
+  const como = await esperarBloqueado(barrera.pid, latido)
+  barrera.soltar(async tx => void (await tx.terminal.update({ where: { id: t.id }, data: { status: 'RETIRED' } })))
+  await barrera.transaccion
+
+  expect(como).toBe('bloqueada')
+  await expect(latido).rejects.toMatchObject({ statusCode: 401 })
+  expect((await enLaBase(t.id)).status).toBe('RETIRED')
+})

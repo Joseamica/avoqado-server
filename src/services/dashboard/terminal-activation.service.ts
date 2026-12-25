@@ -4,10 +4,7 @@ import logger from '../../config/logger'
 import { BadRequestError, ConflictError, NotFoundError, UnauthorizedError } from '../../errors/AppError'
 import crypto from 'crypto'
 import { newCommandCredential } from '../tpv/command-credential.service'
-import { type TerminalWriteScope, scopedTerminalWhere, writeScopedTerminal } from '../shared/terminalScopedWrites'
-
-/** Lo lee el dueño tal cual, al pedir el código y al activar a distancia. */
-export const TERMINAL_RETIRADA = 'Esta terminal está retirada y ya no se puede activar. Si la vas a volver a usar, escríbenos a soporte.'
+import { TERMINAL_RETIRADA, type TerminalWriteScope, scopedTerminalWhere, writeScopedTerminal } from '../shared/terminalScopedWrites'
 
 /**
  * Toggle the "AVQD-" prefix the Android TPV client always sends (see

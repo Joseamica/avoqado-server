@@ -489,6 +489,21 @@ describe('updateTpv — el servicio sólo escribe los campos editables, venga de
     await expect(updateTpv(venueId, 'terminal-1', { name: 'Caja 2' })).rejects.toMatchObject({ statusCode: 404 })
   })
 
+  // hz:7d798c6d:D3 — con la carrera, contra Postgres, en tests/integration/dashboard/estadoDeTerminal.
+  it('🔴 otro estado sobre una retirada: la condición va en la escritura y contesta que está retirada, no un 404', async () => {
+    prismaMock.terminal.update.mockRejectedValue(p2025())
+
+    await expect(
+      updateTpv(venueId, 'terminal-1', { status: 'INACTIVE' as any }, { staffId: 'g-1', role: 'MANAGER' }),
+    ).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('está retirada') })
+    expect((prismaMock.terminal.update.mock.calls[0][0] as any).where).toEqual({
+      id: 'terminal-1',
+      venueId,
+      status: { not: 'RETIRED' },
+    })
+    expect((logAction as jest.Mock).mock.calls.map(([p]) => p?.action)).not.toContain('TPV_UPDATED')
+  })
+
   it('la bitácora lleva quién editó y los nombres de los campos, sin valores de la configuración', async () => {
     await updateTpv(venueId, 'terminal-1', { name: 'Caja 2', config: { settings: { secreto: 'x' } } }, { staffId: 'staff-9' })
 

@@ -24,6 +24,7 @@ import {
   getStripeChargeBoundsCents,
   toStripeAmount,
 } from '@/services/payments/providers/money'
+import { esVentaCerrada, PAGO_PARA_SALDO_SELECT, saldoPorCobrar } from '@/services/shared/orderBalance'
 import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
 import { getVatRateBps } from '@/services/superadmin/platformSettings.service'
 import { sendPaymentLinkShareWhatsApp } from '@/services/whatsapp.service'
@@ -43,11 +44,12 @@ import {
   loPidioElPersonal,
   palabraDelDeposito,
   revisarRespuesta,
+  whereCuentaQueLoDescuenta,
   whereDepositoSinDecidir,
   yaContestaron,
 } from './preguntaDelAnticipo'
-import { resolveServicesMany } from './reservation-services.resolver'
-import { whereCuentaNoAnuladaPorElDeshacer } from './reservationPrepaymentPredicates'
+import { reservationServiceIds, resolveServicesMany } from './reservation-services.resolver'
+import { isReservationPrepaymentTenderKind, whereCuentaNoAnuladaPorElDeshacer } from './reservationPrepaymentPredicates'
 
 const topesDelCobro = () => {
   const { min, max } = getStripeChargeBoundsCents()
@@ -814,52 +816,119 @@ export async function quedarseConElDeposito(a: {
 
 const ANTICIPOS_DEL_DIA = 500
 const ANTICIPOS_POR_CLIENTA = 20
+const CITA_DEL_AVISO = {
+  id: true,
+  customerId: true,
+  guestName: true,
+  guestPhone: true,
+  guestEmail: true,
+  startsAt: true,
+  depositAmount: true,
+  productId: true,
+  productIds: true,
+  tableId: true,
+  customer: { select: CONTACTO_DE_LA_FICHA },
+} satisfies Prisma.ReservationSelect
 
 /**
- * hz:0e9fdf20:D1 (R16) · Lo que la caja avisa al elegir a la clienta: lo que pagó en línea para hoy y nadie le ha descontado. Es un aviso
- * y nunca frena un cobro: una clienta que no existe, de otra sucursal o sin teléfono contesta una lista vacía. Sólo si su llegada abre (o
- * debió abrir) una cuenta: una mesa sin servicio no la abre, y en «No asistió» o cancelada se decide en su ficha (hz:0e9fdf20:D4).
+ * hz:0e9fdf20:D1 (R16) · Lo que la caja avisa al elegir a la clienta: lo que pagó en línea para hoy y nadie le ha descontado (`deposits`) y
+ * las cuentas de sus citas de hoy que ya lo descuentan (`accounts`): cobrarle aparte ese servicio sería cobrárselo dos veces.
+ * `isTableOrder`: se cobra en Mesas, no en «Cuentas». La cuenta ya abierta dice su mesa; la que falta por abrir nacerá en la de la cita.
+ * Es un aviso y nunca frena un cobro: una clienta que no existe, de otra sucursal o sin teléfono contesta las listas vacías.
+ * En `deposits`, sólo si su llegada abre (o debió abrir) una cuenta: una mesa sin servicio no la abre, y en «No asistió» o cancelada se
+ * decide en su ficha (hz:0e9fdf20:D4).
  */
 export async function anticiposSinUsarDeLaClienta({ venueId, customerId }: { venueId: string; customerId: string }) {
   const [ficha, venue] = await Promise.all([
     prisma.customer.findFirst({ where: { id: customerId, venueId }, select: { phone: true } }),
     prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } }),
   ])
-  if (!ficha || !venue) return []
-  const delDia = await prisma.reservation.findMany({
-    where: {
-      venueId,
-      startsAt: { gte: venueStartOfDay(venue.timezone), lte: venueEndOfDay(venue.timezone) },
-      status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] },
-      AND: [
-        whereDepositoSinDecidir(),
-        { OR: [{ productId: { not: null } }, { productIds: { isEmpty: false } }, { classSessionId: { not: null } }] },
-      ],
-    },
-    select: {
-      id: true,
-      customerId: true,
-      guestName: true,
-      guestPhone: true,
-      guestEmail: true,
-      startsAt: true,
-      depositAmount: true,
-      productId: true,
-      productIds: true,
-      customer: { select: CONTACTO_DE_LA_FICHA },
-    },
-    orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
-    take: ANTICIPOS_DEL_DIA,
-  })
-  if (delDia.length === ANTICIPOS_DEL_DIA)
-    logger.warn('[ANTICIPOS EN LA CAJA] Más anticipos sin usar en un día de los que se leen', { venueId, leidos: ANTICIPOS_DEL_DIA })
-  // Casi ninguna cita trae ficha: también por teléfono, y antes de recortar, o la clienta 21 del día no saldría. hz:0e9fdf20:D1
-  const suyas = delDia.filter(r => r.customerId === customerId || phonesMatch(contactoDeLaReserva(r).phone, ficha.phone))
-  return (await resolveServicesMany(suyas.slice(0, ANTICIPOS_POR_CLIENTA))).map(r => ({
-    reservationId: r.id,
-    guestName: contactoDeLaReserva(r).name,
-    startsAt: r.startsAt,
-    serviceName: r.services.map(s => s.name).join(' + ') || null,
-    amount: r.depositAmount,
-  }))
+  if (!ficha || !venue) return { deposits: [], accounts: [] }
+  const hoy = { venueId, startsAt: { gte: venueStartOfDay(venue.timezone), lte: venueEndOfDay(venue.timezone) } }
+  const orderBy = [{ startsAt: 'asc' }, { id: 'asc' }] satisfies Prisma.ReservationOrderByWithRelationInput[]
+  // Una sola foto de la base: si marcan su llegada a media lectura, la cita sale en una lista, nunca en las dos ni en ninguna.
+  const [sinUsar, conCuenta] = await prisma.$transaction(
+    [
+      prisma.reservation.findMany({
+        where: {
+          ...hoy,
+          status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] },
+          AND: [
+            whereDepositoSinDecidir(),
+            { OR: [{ productId: { not: null } }, { productIds: { isEmpty: false } }, { classSessionId: { not: null } }] },
+          ],
+        },
+        select: CITA_DEL_AVISO,
+        orderBy,
+        take: ANTICIPOS_DEL_DIA,
+      }),
+      prisma.reservation.findMany({
+        where: { ...hoy, orders: { some: whereCuentaQueLoDescuenta() } },
+        select: {
+          ...CITA_DEL_AVISO,
+          orders: {
+            where: whereCuentaQueLoDescuenta(),
+            select: {
+              id: true,
+              orderNumber: true,
+              tableId: true,
+              status: true,
+              paymentStatus: true,
+              subtotal: true,
+              discountAmount: true,
+              serviceChargeAmount: true,
+              taxAmount: true,
+              contratoDePrecio: true,
+              thirdPartyCashDue: true,
+              cashTipDue: true,
+              payments: {
+                where: { status: 'COMPLETED' },
+                select: { ...PAGO_PARA_SALDO_SELECT, thirdPartyCashAmount: true, tenderType: { select: { systemKind: true } } },
+              },
+            },
+          },
+        },
+        orderBy,
+        take: ANTICIPOS_DEL_DIA,
+      }),
+    ],
+    { isolationLevel: 'RepeatableRead' },
+  )
+  const avisos = async <T extends (typeof sinUsar)[number]>(delDia: T[]) => {
+    if (delDia.length === ANTICIPOS_DEL_DIA)
+      logger.warn('[ANTICIPOS EN LA CAJA] Más anticipos en un día de los que se leen', { venueId, leidos: ANTICIPOS_DEL_DIA })
+    // Casi ninguna cita trae ficha: también por teléfono, y antes de recortar, o la clienta 21 del día no saldría. hz:0e9fdf20:D1
+    const suyas = delDia.filter(r => r.customerId === customerId || phonesMatch(contactoDeLaReserva(r).phone, ficha.phone))
+    return (await resolveServicesMany(suyas.slice(0, ANTICIPOS_POR_CLIENTA))).map(cita => ({
+      cita,
+      aviso: {
+        reservationId: cita.id,
+        guestName: contactoDeLaReserva(cita).name,
+        startsAt: cita.startsAt,
+        serviceName: cita.services.map(s => s.name).join(' + ') || null,
+      },
+    }))
+  }
+  return {
+    deposits: (await avisos(sinUsar)).map(({ cita, aviso }) => ({
+      ...aviso,
+      amount: cita.depositAmount,
+      isTableOrder: cita.tableId != null,
+    })),
+    accounts: (await avisos(conCuenta)).map(({ cita, aviso }) => {
+      const [cuenta] = cita.orders // la única: `Order_reservationId_alive_or_merged_key`
+      return {
+        ...aviso,
+        orderId: cuenta.id,
+        orderNumber: cuenta.orderNumber,
+        isTableOrder: cuenta.tableId != null,
+        productIds: [...new Set(reservationServiceIds(cita))],
+        amount: cuenta.payments
+          .filter(p => isReservationPrepaymentTenderKind(p.tenderType?.systemKind))
+          .reduce((suma, p) => suma.plus(p.amount), new Prisma.Decimal(0)),
+        // No `remainingBalance`: agregar un producto tras un abono con propina la deja corta por esa propina. Éste es el saldo de «Cuentas».
+        remaining: esVentaCerrada(cuenta.paymentStatus) ? new Prisma.Decimal(0) : saldoPorCobrar(cuenta, cuenta.payments),
+      }
+    }),
+  }
 }

@@ -1,6 +1,7 @@
 /**
  * Integration (REAL DB) — hz:0e9fdf20:D1 · R16: al elegir a la clienta en una venta, la caja pregunta si trae hoy un anticipo pagado que
- * nadie le ha descontado. La busca por su ficha o por su teléfono (casi ninguna reserva trae ficha) y siempre contesta una lista.
+ * nadie le ha descontado, o si la cuenta de su cita ya está abierta y ya lo descuenta. La busca por su ficha o por su teléfono (casi
+ * ninguna reserva trae ficha) y siempre contesta las dos listas.
  */
 process.env.NODE_ENV = process.env.NODE_ENV || 'test'
 
@@ -15,13 +16,16 @@ jest.mock('@/communication/sockets/managers/socketManager', () => {
 
 import '../../__helpers__/integration-setup'
 import type { Server } from 'http'
+import { randomUUID } from 'crypto'
 import { Prisma, type Reservation } from '@prisma/client'
 import jwt from 'jsonwebtoken'
 import request from 'supertest'
 import app from '@/app'
 import logger from '@/config/logger'
-import { anticiposSinUsarDeLaClienta } from '@/services/reservation/anticipoDelPersonal.service'
-import { checkInReservationAndOpenOrder } from '@/services/reservation/checkIn.service'
+import { payCashOrder } from '@/services/mobile/order.mobile.service'
+import { anticiposSinUsarDeLaClienta, devolverAnticipo } from '@/services/reservation/anticipoDelPersonal.service'
+import { checkInReservationAndOpenOrder, deshacerLlegada } from '@/services/reservation/checkIn.service'
+import { addItemsToOrder } from '@/services/tpv/order.tpv.service'
 import { venueEndOfDay, venueStartOfDay } from '@/utils/datetime'
 import prisma from '@/utils/prismaClient'
 
@@ -41,6 +45,7 @@ describe('D1 · la caja se entera del anticipo sin usar (integration, real DB)',
   const personas: Record<string, string> = {}
   let corte: string
   let tinte: string
+  let peinado: string
   let corteDeLaOtra: string
   let server: Server
   let n = 0
@@ -89,6 +94,33 @@ describe('D1 · la caja se entera del anticipo sin usar (integration, real DB)',
     return (r.body.deposits as Array<{ reservationId: string }>).map(d => d.reservationId)
   }
 
+  const NADA = { deposits: [], accounts: [] }
+  const leer = async (customerId: string) => (await consultar(customerId)).body
+  const llega = async (r: Reservation) => {
+    const { orderId } = await checkInReservationAndOpenOrder({
+      venueId: r.venueId,
+      reservationId: r.id,
+      actor: { type: 'HUMAN', staffId: personas.CASHIER },
+      source: 'DASHBOARD',
+      now: new Date(),
+    })
+    return orderId!
+  }
+  /** Ana ya llegó a su peinado de $800: su cuenta está abierta con los $300 descontados y faltan $500. */
+  const conSuCuenta = async (extra: Extra = {}) => {
+    const ana = await clienta()
+    const suya = await cita(alas(16), { customerId: ana, productId: peinado, ...extra })
+    return { ana, suya, orderId: await llega(suya) }
+  }
+  const abona = (orderId: string, cuanto: number, propina = 0) =>
+    payCashOrder(venueId, orderId, {
+      amount: cuanto * 100,
+      tip: propina * 100,
+      staffId: personas.CASHIER,
+      idempotencyKey: randomUUID(),
+    } as Parameters<typeof payCashOrder>[2])
+  const falta = async (customerId: string) => (await leer(customerId)).accounts.map((c: { remaining: string }) => c.remaining)
+
   beforeAll(async () => {
     orgId = (await prisma.organization.create({ data: { name: 'ITEST D1C', email: `itest-d1c-${RUN}@test.com`, phone: '5550000000' } })).id
     const sucursal = async (slug: string) =>
@@ -107,16 +139,16 @@ describe('D1 · la caja se entera del anticipo sin usar (integration, real DB)',
         })
       ).id
     const { id: categoryId } = await prisma.menuCategory.create({ data: { venueId, name: 'Servicios', slug: `d1c-${RUN}` } })
-    const servicio = async (name: string, suya = { venueId, categoryId }) =>
+    const servicio = async (name: string, price = 350, suya = { venueId, categoryId }) =>
       (
         await prisma.product.create({
-          data: { ...suya, sku: `${name}-${RUN}`, name, type: 'APPOINTMENTS_SERVICE', duration: 60, price: pesos(350) },
+          data: { ...suya, sku: `${name}-${RUN}`, name, type: 'APPOINTMENTS_SERVICE', duration: 60, price: pesos(price) },
         })
       ).id
-    ;[corte, tinte] = [await servicio('Corte'), await servicio('Tinte')]
+    ;[corte, tinte, peinado] = [await servicio('Corte'), await servicio('Tinte'), await servicio('Peinado', 800)]
     // hz:0e9fdf20:D4: sin servicio no sale en ninguna caja; las de la otra sucursal llevan uno para que cuente la sucursal.
     const otra = await prisma.menuCategory.create({ data: { venueId: otraSucursal, name: 'Servicios', slug: `d1c-otra-${RUN}` } })
-    corteDeLaOtra = await servicio('Corte', { venueId: otraSucursal, categoryId: otra.id })
+    corteDeLaOtra = await servicio('Corte', 350, { venueId: otraSucursal, categoryId: otra.id })
     server = app.listen(0, '127.0.0.1')
     await new Promise<void>(listo => server.once('listening', () => listo()))
   })
@@ -150,8 +182,16 @@ describe('D1 · la caja se entera del anticipo sin usar (integration, real DB)',
     expect(status).toBe(200)
     expect(body).toEqual({
       deposits: [
-        { reservationId: suya.id, guestName: 'Ana López', startsAt: alas(16).toISOString(), serviceName: 'Corte + Tinte', amount: '300' },
+        {
+          reservationId: suya.id,
+          guestName: 'Ana López',
+          startsAt: alas(16).toISOString(),
+          serviceName: 'Corte + Tinte',
+          amount: '300',
+          isTableOrder: false,
+        },
       ],
+      accounts: [],
     })
   })
 
@@ -235,8 +275,15 @@ describe('D1 · la caja se entera del anticipo sin usar (integration, real DB)',
     expect(await trae(ana)).toEqual([suya.id])
 
     const muchas = await clienta()
-    for (let i = 0; i < 21; i++) await cita(new Date(alas(9).getTime() + i * 60_000), { customerId: muchas })
+    const suyas: Reservation[] = []
+    for (let i = 0; i < 21; i++) suyas.push(await cita(new Date(alas(9).getTime() + i * 60_000), { customerId: muchas }))
     expect(await trae(muchas)).toHaveLength(20)
+
+    // Ya con su cuenta, igual: las 20 primeras, en orden de hora.
+    for (const r of [...suyas].reverse()) await llega(r)
+    const { deposits, accounts } = await leer(muchas)
+    expect(deposits).toEqual([])
+    expect(accounts.map((c: { reservationId: string }) => c.reservationId)).toEqual(suyas.slice(0, 20).map(r => r.id))
   })
 
   it('si un día trae más de los que se leen, queda dicho en el registro', async () => {
@@ -256,16 +303,160 @@ describe('D1 · la caja se entera del anticipo sin usar (integration, real DB)',
     await anticiposSinUsarDeLaClienta({ venueId: otraSucursal, customerId: ana })
     expect(logger.warn).not.toHaveBeenCalledWith(...aviso)
     await repetir(10)
-    expect(await anticiposSinUsarDeLaClienta({ venueId: otraSucursal, customerId: ana })).toEqual([])
+    expect(await anticiposSinUsarDeLaClienta({ venueId: otraSucursal, customerId: ana })).toEqual(NADA)
     expect(logger.warn).toHaveBeenCalledWith(...aviso)
   })
 
-  it('sin teléfono, sin coincidencias, de otra sucursal o que no existe: lista vacía, nunca un error', async () => {
-    await cita(alas(16), { guestPhone: null })
-    const ajena = (await prisma.customer.create({ data: { venueId: otraSucursal, firstName: 'Ajena', phone: telefono() } })).id
-    await cita(alas(16), { guestPhone: (await prisma.customer.findUniqueOrThrow({ where: { id: ajena } })).phone })
-    for (const id of [await clienta(), await clienta({ phone: telefono() }), await clienta({ phone: 'sin número' }), ajena, 'no-existe'])
-      expect(await trae(id)).toEqual([])
+  it('sin teléfono, sin coincidencias, de otra sucursal o que no existe: las dos listas vacías, nunca un error', async () => {
+    const celular = telefono()
+    const ajena = await clienta({ venueId: otraSucursal, phone: celular })
+    for (const guestPhone of [null, celular]) {
+      await cita(alas(16), { guestPhone })
+      await llega(await cita(alas(17), { guestPhone }))
+    }
+    for (const id of [await clienta(), await clienta({ phone: telefono() }), await clienta({ phone: 'sin número' }), ajena, 'no-existe']) {
+      const { status, body } = await consultar(id)
+      expect({ status, body }).toEqual({ status: 200, body: NADA })
+    }
+  })
+
+  describe('la cuenta de su cita ya está abierta con lo pagado en línea descontado', () => {
+    it('al marcar su llegada: sale con lo descontado y lo que falta, y ya no como anticipo sin usar', async () => {
+      const { ana, suya, orderId } = await conSuCuenta()
+      const { orderNumber } = await prisma.order.findUniqueOrThrow({ where: { id: orderId } })
+      expect(await leer(ana)).toEqual({
+        deposits: [],
+        accounts: [
+          {
+            reservationId: suya.id,
+            orderId,
+            orderNumber,
+            isTableOrder: false,
+            guestName: 'Ana',
+            startsAt: alas(16).toISOString(),
+            serviceName: 'Peinado',
+            productIds: [peinado],
+            amount: '300',
+            remaining: '500',
+          },
+        ],
+      })
+    })
+
+    it('su cita tiene mesa: lo dice antes de llegar, y después lo dice su cuenta, aunque la cita ya no la tenga', async () => {
+      const { id: tableId } = await prisma.table.create({ data: { venueId, number: '1', capacity: 2, qrCode: `d1c-${RUN}` } })
+      const ana = await clienta()
+      const suya = await cita(alas(16), { customerId: ana, tableId })
+      expect(await leer(ana)).toMatchObject({ deposits: [{ reservationId: suya.id, isTableOrder: true }], accounts: [] })
+
+      const orderId = await llega(suya)
+      await prisma.reservation.update({ where: { id: suya.id }, data: { tableId: null } })
+      const { orderNumber } = await prisma.order.findUniqueOrThrow({ where: { id: orderId } })
+      expect(await leer(ana)).toMatchObject({ deposits: [], accounts: [{ orderId, orderNumber, isTableOrder: true }] })
+    })
+
+    it('con varios servicios: cada uno una vez, y descuenta sólo hasta lo que vale la cuenta', async () => {
+      const { ana } = await conSuCuenta({ productId: corte, productIds: [corte, tinte, corte], depositAmount: pesos(2000) })
+      expect((await leer(ana)).accounts).toMatchObject([{ productIds: [corte, tinte], amount: '1050', remaining: '0' }])
+    })
+
+    it('con un abono dice lo que falta; cobrada completa sigue saliendo, en 0', async () => {
+      const { ana, orderId } = await conSuCuenta()
+      await abona(orderId, 200)
+      expect(await falta(ana)).toEqual(['300'])
+      await abona(orderId, 300)
+      expect(await falta(ana)).toEqual(['0'])
+      expect((await leer(ana)).accounts).toMatchObject([{ orderId, amount: '300' }])
+    })
+
+    it('la propina de un abono no baja lo que falta, aunque después se agregue algo', async () => {
+      const { ana, orderId } = await conSuCuenta()
+      await abona(orderId, 200, 50)
+      expect(await falta(ana)).toEqual(['300'])
+      const { version } = await prisma.order.findUniqueOrThrow({ where: { id: orderId } })
+      await addItemsToOrder(venueId, orderId, [{ customName: 'Shampoo', customUnitPriceCents: 10_000, quantity: 1 }], version, true)
+      expect(await falta(ana)).toEqual(['400'])
+    })
+
+    it.each<[string, (r: Reservation, orderId: string) => Promise<unknown>]>([
+      ['cancelada su cuenta', (_r, id) => prisma.order.update({ where: { id }, data: { status: 'CANCELLED' } })],
+      [
+        'deshecha su llegada',
+        r =>
+          deshacerLlegada({
+            venueId,
+            reservationId: r.id,
+            actor: { type: 'HUMAN', staffId: personas.CASHIER },
+            source: 'DASHBOARD',
+            now: new Date(),
+          }),
+      ],
+    ])('%s: vuelve a ser un anticipo sin usar', async (_caso, sinCuenta) => {
+      const { ana, suya, orderId } = await conSuCuenta()
+      await sinCuenta(suya, orderId)
+      expect(await leer(ana)).toMatchObject({ deposits: [{ reservationId: suya.id }], accounts: [] })
+    })
+
+    it('lo pagado al reservar en línea: igual que un anticipo, antes y después de llegar (hz:0e9fdf20:D4)', async () => {
+      const ana = await clienta()
+      const suya = await cita(alas(16), { customerId: ana, productId: peinado, depositRequestedAt: null })
+      expect(await leer(ana)).toMatchObject({ deposits: [{ reservationId: suya.id, amount: '300' }], accounts: [] })
+      const orderId = await llega(suya)
+      expect(await leer(ana)).toMatchObject({ deposits: [], accounts: [{ orderId, amount: '300', remaining: '500' }] })
+    })
+
+    it('pagó todo al reservar: antes de llegar no hay nada que avisar; con su cuenta, sale en 0 (hz:0e9fdf20:D4)', async () => {
+      const ana = await clienta()
+      const suya = await cita(alas(16), {
+        customerId: ana,
+        productId: peinado,
+        depositRequestedAt: null,
+        depositAmount: pesos(800),
+        cobroAceptado: { v: 1, total: '800.00', hoy: '800.00', enLaCita: '0.00', precioVariable: false },
+      })
+      expect(await leer(ana)).toEqual(NADA)
+      const orderId = await llega(suya)
+      expect(await leer(ana)).toMatchObject({ deposits: [], accounts: [{ orderId, amount: '800', remaining: '0' }] })
+    })
+
+    it('sin nada pagado en línea: no sale, aunque ya abonó en la caja', async () => {
+      const { ana, orderId } = await conSuCuenta({
+        depositAmount: null,
+        depositStatus: null,
+        depositRequestedAt: null,
+        depositPaidAt: null,
+        depositProcessorRef: null,
+      })
+      await abona(orderId, 200)
+      expect(await leer(ana)).toEqual(NADA)
+    })
+
+    it('la de ayer, la de mañana y la de otra sucursal: no', async () => {
+      const celular = telefono()
+      const ana = await clienta({ phone: celular })
+      for (const startsAt of [new Date(alas(0).getTime() - 60_000), new Date(venueEndOfDay(ZONA).getTime() + 60_000)]) {
+        const suya = await cita(alas(16), { customerId: ana })
+        await llega(suya)
+        await prisma.reservation.update({ where: { id: suya.id }, data: { startsAt } })
+      }
+      const deLaOtra = await cita(alas(16), { venueId: otraSucursal, productId: corteDeLaOtra, guestPhone: celular })
+      expect(await llega(deLaOtra)).toEqual(expect.any(String))
+      expect(await leer(ana)).toEqual(NADA)
+    })
+
+    it('por su teléfono, sin ficha en la cita; y con dos citas, cada una en su lista', async () => {
+      const celular = telefono()
+      const ana = await clienta({ phone: celular })
+      const [conCuenta, sinUsar] = [await cita(alas(10), { guestPhone: `+52${celular}` }), await cita(alas(18), { guestPhone: celular })]
+      await llega(conCuenta)
+      expect(await leer(ana)).toMatchObject({ deposits: [{ reservationId: sinUsar.id }], accounts: [{ reservationId: conCuenta.id }] })
+    })
+
+    it('devuelto lo pagado en línea, que anula su cuenta: no sale en ninguna', async () => {
+      const { ana, suya } = await conSuCuenta()
+      await devolverAnticipo({ venueId, reservationId: suya.id, staffId: personas.CASHIER })
+      expect(await leer(ana)).toEqual(NADA)
+    })
   })
 
   it('la CAJERA sí la lee; sin permiso de crear ventas, o en una sucursal donde no trabaja, no', async () => {

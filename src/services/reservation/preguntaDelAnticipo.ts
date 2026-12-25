@@ -32,6 +32,16 @@ const PAGADO_EN_LINEA = {
   status: 'COMPLETED',
   tenderType: { is: { systemKind: 'RESERVATION_PREPAYMENT' } },
 } satisfies Prisma.PaymentWhereInput
+/** La cuenta ya trae descontado lo pagado en línea, y no se le ha quitado. */
+const LO_DESCUENTA = {
+  payments: { some: { ...PAGADO_EN_LINEA, type: { not: 'REFUND' } }, none: { ...PAGADO_EN_LINEA, type: 'REFUND' } },
+} satisfies Prisma.OrderWhereInput
+
+/** La cuenta viva que ya descuenta lo pagado en línea, lo haya pedido el personal o no: esa cita nunca trae un anticipo sin usar. */
+export const whereCuentaQueLoDescuenta = (): Prisma.OrderWhereInput => ({
+  status: { notIn: ALIVE_ORDER_EXCLUDED_STATUSES },
+  ...LO_DESCUENTA,
+})
 
 /** Lo contrario de `pagoTodoAlReservar`, por sus partes: negarlo entero deja fuera, en SQL, a quien no tiene nada guardado. */
 const NO_PAGO_TODO: Prisma.ReservationWhereInput[] = [
@@ -59,7 +69,7 @@ export const whereDepositoSinDecidir = (): Prisma.ReservationWhereInput => ({
   orders: {
     none: {
       OR: [{ status: { notIn: ALIVE_ORDER_EXCLUDED_STATUSES } }, { mergedIntoOrderId: { not: null } }],
-      payments: { some: { ...PAGADO_EN_LINEA, type: { not: 'REFUND' } }, none: { ...PAGADO_EN_LINEA, type: 'REFUND' } },
+      ...LO_DESCUENTA,
     },
   },
 })
