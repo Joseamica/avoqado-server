@@ -1,0 +1,1724 @@
+{
+  "_leeme": [
+    "Cuentas de descuento COMPARTIDAS: avoqado-server y avoqado-android (hz:427d8cf9:D1). Todo en centavos; valor de un fijo y tope, en pesos.",
+    "La tablet calcula lo que paga el cliente y el SERVIDOR lo que queda en la orden: si no dan lo mismo, la venta queda debiendo o cobra de más.",
+    "descuentoDeCuenta = sobre toda la cuenta. descuentoDeRenglon = sobre un producto. ventas = una venta completa; «ajuste» es el precio a mano.",
+    "Las 12 primeras de cada lista y las ventas con nombre se calcularon A MANO; las demás salen de una semilla fija.",
+    "Copia: avoqado-android/app/src/test/resources/descuentos-cuentas-compartidas.json. Si cambia una, cambian las dos en el mismo cambio."
+  ],
+  "descuentoDeCuenta": [
+    { "tipo": "PERCENTAGE", "valor": 10, "base": 2135, "espera": 214 },
+    { "tipo": "PERCENTAGE", "valor": 9.2, "base": 375, "espera": 35 },
+    { "tipo": "PERCENTAGE", "valor": 33.33, "base": 9999, "espera": 3333 },
+    { "tipo": "PERCENTAGE", "valor": 12.5, "base": 4, "espera": 1 },
+    { "tipo": "PERCENTAGE", "valor": 100, "base": 12345, "espera": 12345 },
+    { "tipo": "PERCENTAGE", "valor": 10, "tope": 5, "base": 10000, "espera": 500 },
+    { "tipo": "PERCENTAGE", "valor": 10, "tope": 0, "base": 10000, "espera": 0 },
+    { "tipo": "FIXED_AMOUNT", "valor": 50, "base": 3000, "espera": 3000 },
+    { "tipo": "FIXED_AMOUNT", "valor": 49.99, "base": 12000, "espera": 4999 },
+    { "tipo": "FIXED_AMOUNT", "valor": 50, "tope": 20, "base": 12000, "espera": 2000 },
+    { "tipo": "COMP", "valor": 100, "base": 7777, "espera": 7777 },
+    { "tipo": "PERCENTAGE", "valor": 10, "base": 0, "espera": 0 },
+    { "tipo": "PERCENTAGE", "valor": 10, "tope": 8.37, "base": 153008, "espera": 837 },
+    { "tipo": "COMP", "valor": 100, "base": 150511, "espera": 150511 },
+    { "tipo": "PERCENTAGE", "valor": 9.2, "base": 46314, "espera": 4261 },
+    { "tipo": "COMP", "valor": 100, "base": 2048, "espera": 2048 },
+    { "tipo": "PERCENTAGE", "valor": 100, "base": 9499, "espera": 9499 },
+    { "tipo": "PERCENTAGE", "valor": 25, "base": 152897, "espera": 38224 },
+    { "tipo": "FIXED_AMOUNT", "valor": 35.67, "tope": 2.04, "base": 125137, "espera": 204 },
+    { "tipo": "PERCENTAGE", "valor": 80, "base": 103050, "espera": 82440 },
+    { "tipo": "PERCENTAGE", "valor": 15, "base": 85672, "espera": 12851 },
+    { "tipo": "PERCENTAGE", "valor": 80, "base": 14969, "espera": 11975 },
+    { "tipo": "PERCENTAGE", "valor": 50, "base": 175391, "espera": 87696 },
+    { "tipo": "FIXED_AMOUNT", "valor": 63.24, "base": 132778, "espera": 6324 },
+    { "tipo": "COMP", "valor": 100, "base": 113491, "espera": 113491 },
+    { "tipo": "PERCENTAGE", "valor": 5, "tope": 46.14, "base": 129725, "espera": 4614 },
+    { "tipo": "COMP", "valor": 100, "base": 57724, "espera": 57724 },
+    { "tipo": "PERCENTAGE", "valor": 15, "base": 142414, "espera": 21362 },
+    { "tipo": "PERCENTAGE", "valor": 100, "base": 38924, "espera": 38924 },
+    { "tipo": "PERCENTAGE", "valor": 20, "base": 120982, "espera": 24196 },
+    { "tipo": "PERCENTAGE", "valor": 100, "base": 175536, "espera": 175536 },
+    { "tipo": "COMP", "valor": 100, "base": 79334, "espera": 79334 },
+    { "tipo": "FIXED_AMOUNT", "valor": 170.32, "base": 99745, "espera": 17032 },
+    { "tipo": "FIXED_AMOUNT", "valor": 37.58, "tope": 10.09, "base": 156696, "espera": 1009 },
+    { "tipo": "COMP", "valor": 100, "base": 167254, "espera": 167254 },
+    { "tipo": "COMP", "valor": 100, "base": 96754, "espera": 96754 },
+    { "tipo": "PERCENTAGE", "valor": 5, "base": 189761, "espera": 9488 },
+    { "tipo": "FIXED_AMOUNT", "valor": 15.45, "base": 97171, "espera": 1545 },
+    { "tipo": "PERCENTAGE", "valor": 100, "tope": 1.62, "base": 118072, "espera": 162 },
+    { "tipo": "PERCENTAGE", "valor": 12.5, "base": 146000, "espera": 18250 },
+    { "tipo": "PERCENTAGE", "valor": 10, "base": 57165, "espera": 5717 },
+    { "tipo": "PERCENTAGE", "valor": 20, "tope": 25.26, "base": 150679, "espera": 2526 },
+    { "tipo": "COMP", "valor": 100, "base": 87762, "espera": 87762 },
+    { "tipo": "FIXED_AMOUNT", "valor": 41.94, "base": 173707, "espera": 4194 },
+    { "tipo": "FIXED_AMOUNT", "valor": 91.55, "base": 55232, "espera": 9155 },
+    { "tipo": "FIXED_AMOUNT", "valor": 185.47, "base": 142619, "espera": 18547 },
+    { "tipo": "PERCENTAGE", "valor": 9.2, "base": 48762, "espera": 4486 },
+    { "tipo": "PERCENTAGE", "valor": 5, "base": 18987, "espera": 949 },
+    { "tipo": "PERCENTAGE", "valor": 15, "base": 21304, "espera": 3196 },
+    { "tipo": "FIXED_AMOUNT", "valor": 162.45, "base": 63966, "espera": 16245 },
+    { "tipo": "PERCENTAGE", "valor": 25, "base": 197773, "espera": 49443 },
+    { "tipo": "COMP", "valor": 100, "tope": 4.49, "base": 172671, "espera": 449 },
+    { "tipo": "PERCENTAGE", "valor": 25, "base": 24856, "espera": 6214 },
+    { "tipo": "PERCENTAGE", "valor": 12.5, "base": 81645, "espera": 10206 },
+    { "tipo": "PERCENTAGE", "valor": 9.2, "base": 164367, "espera": 15122 },
+    { "tipo": "PERCENTAGE", "valor": 9.2, "base": 171990, "espera": 15823 },
+    { "tipo": "PERCENTAGE", "valor": 80, "base": 141798, "espera": 113438 },
+    { "tipo": "FIXED_AMOUNT", "valor": 106.98, "tope": 22.79, "base": 186548, "espera": 2279 },
+    { "tipo": "PERCENTAGE", "valor": 10, "base": 137318, "espera": 13732 },
+    { "tipo": "PERCENTAGE", "valor": 80, "base": 472, "espera": 378 },
+    { "tipo": "PERCENTAGE", "valor": 80, "base": 37444, "espera": 29955 },
+    { "tipo": "COMP", "valor": 100, "base": 142006, "espera": 142006 },
+    { "tipo": "PERCENTAGE", "valor": 100, "tope": 8.2, "base": 157315, "espera": 820 },
+    { "tipo": "PERCENTAGE", "valor": 12.5, "base": 124363, "espera": 15545 },
+    { "tipo": "PERCENTAGE", "valor": 5, "base": 59360, "espera": 2968 },
+    { "tipo": "COMP", "valor": 100, "base": 49736, "espera": 49736 },
+    { "tipo": "PERCENTAGE", "valor": 20, "base": 100202, "espera": 20040 },
+    { "tipo": "COMP", "valor": 100, "base": 70745, "espera": 70745 },
+    { "tipo": "FIXED_AMOUNT", "valor": 162.04, "base": 167793, "espera": 16204 },
+    { "tipo": "COMP", "valor": 100, "base": 127042, "espera": 127042 },
+    { "tipo": "PERCENTAGE", "valor": 100, "base": 179760, "espera": 179760 },
+    { "tipo": "PERCENTAGE", "valor": 9.2, "base": 175421, "espera": 16139 },
+    { "tipo": "COMP", "valor": 100, "base": 158989, "espera": 158989 },
+    { "tipo": "COMP", "valor": 100, "base": 166013, "espera": 166013 },
+    { "tipo": "FIXED_AMOUNT", "valor": 58.97, "base": 186867, "espera": 5897 },
+    { "tipo": "FIXED_AMOUNT", "valor": 143.92, "base": 42609, "espera": 14392 },
+    { "tipo": "COMP", "valor": 100, "base": 179884, "espera": 179884 },
+    { "tipo": "PERCENTAGE", "valor": 50, "base": 163440, "espera": 81720 },
+    { "tipo": "PERCENTAGE", "valor": 25, "base": 92955, "espera": 23239 },
+    { "tipo": "PERCENTAGE", "valor": 100, "base": 184874, "espera": 184874 },
+    { "tipo": "PERCENTAGE", "valor": 50, "base": 113859, "espera": 56930 },
+    { "tipo": "FIXED_AMOUNT", "valor": 22.77, "base": 45343, "espera": 2277 },
+    { "tipo": "PERCENTAGE", "valor": 10, "tope": 30.16, "base": 162985, "espera": 3016 },
+    { "tipo": "FIXED_AMOUNT", "valor": 24.12, "base": 16340, "espera": 2412 },
+    { "tipo": "PERCENTAGE", "valor": 9.2, "base": 105497, "espera": 9706 },
+    { "tipo": "PERCENTAGE", "valor": 5, "base": 119526, "espera": 5976 },
+    { "tipo": "PERCENTAGE", "valor": 5, "base": 81004, "espera": 4050 },
+    { "tipo": "PERCENTAGE", "valor": 33.33, "tope": 3.59, "base": 168728, "espera": 359 },
+    { "tipo": "PERCENTAGE", "valor": 15, "base": 42226, "espera": 6334 },
+    { "tipo": "PERCENTAGE", "valor": 80, "tope": 40.44, "base": 126463, "espera": 4044 },
+    { "tipo": "COMP", "valor": 100, "base": 99029, "espera": 99029 },
+    { "tipo": "PERCENTAGE", "valor": 25, "tope": 38.71, "base": 180202, "espera": 3871 },
+    { "tipo": "PERCENTAGE", "valor": 9.2, "base": 12918, "espera": 1188 },
+    { "tipo": "PERCENTAGE", "valor": 12.5, "base": 122262, "espera": 15283 },
+    { "tipo": "PERCENTAGE", "valor": 25, "base": 196894, "espera": 49224 },
+    { "tipo": "COMP", "valor": 100, "tope": 17.57, "base": 67683, "espera": 1757 },
+    { "tipo": "PERCENTAGE", "valor": 5, "base": 114418, "espera": 5721 },
+    { "tipo": "FIXED_AMOUNT", "valor": 128.42, "base": 168104, "espera": 12842 },
+    { "tipo": "PERCENTAGE", "valor": 12.5, "tope": 10.54, "base": 159153, "espera": 1054 },
+    { "tipo": "FIXED_AMOUNT", "valor": 73.59, "tope": 33.58, "base": 24642, "espera": 3358 },
+    { "tipo": "PERCENTAGE", "valor": 20, "tope": 25.36, "base": 77406, "espera": 2536 },
+    { "tipo": "FIXED_AMOUNT", "valor": 125.43, "base": 114891, "espera": 12543 },
+    { "tipo": "PERCENTAGE", "valor": 100, "base": 22751, "espera": 22751 },
+    { "tipo": "COMP", "valor": 100, "tope": 15.86, "base": 185571, "espera": 1586 },
+    { "tipo": "PERCENTAGE", "valor": 50, "base": 77384, "espera": 38692 },
+    { "tipo": "PERCENTAGE", "valor": 10, "base": 37939, "espera": 3794 },
+    { "tipo": "FIXED_AMOUNT", "valor": 180.99, "tope": 18.69, "base": 181349, "espera": 1869 },
+    { "tipo": "FIXED_AMOUNT", "valor": 109.71, "base": 53906, "espera": 10971 },
+    { "tipo": "PERCENTAGE", "valor": 25, "base": 95266, "espera": 23817 },
+    { "tipo": "PERCENTAGE", "valor": 20, "base": 143277, "espera": 28655 },
+    { "tipo": "PERCENTAGE", "valor": 5, "base": 158502, "espera": 7925 },
+    { "tipo": "PERCENTAGE", "valor": 33.33, "base": 199057, "espera": 66346 },
+    { "tipo": "COMP", "valor": 100, "base": 190408, "espera": 190408 },
+    { "tipo": "PERCENTAGE", "valor": 20, "base": 151067, "espera": 30213 },
+    { "tipo": "PERCENTAGE", "valor": 15, "base": 35246, "espera": 5287 },
+    { "tipo": "FIXED_AMOUNT", "valor": 110.04, "base": 181817, "espera": 11004 },
+    { "tipo": "PERCENTAGE", "valor": 5, "base": 179176, "espera": 8959 },
+    { "tipo": "PERCENTAGE", "valor": 9.2, "base": 93150, "espera": 8570 },
+    { "tipo": "PERCENTAGE", "valor": 12.5, "tope": 19.62, "base": 119638, "espera": 1962 },
+    { "tipo": "PERCENTAGE", "valor": 12.5, "base": 46236, "espera": 5780 },
+    { "tipo": "PERCENTAGE", "valor": 25, "base": 140603, "espera": 35151 },
+    { "tipo": "COMP", "valor": 100, "base": 35465, "espera": 35465 },
+    { "tipo": "PERCENTAGE", "valor": 50, "base": 61574, "espera": 30787 },
+    { "tipo": "PERCENTAGE", "valor": 20, "tope": 48.16, "base": 16529, "espera": 3306 },
+    { "tipo": "FIXED_AMOUNT", "valor": 1.13, "base": 114509, "espera": 113 },
+    { "tipo": "FIXED_AMOUNT", "valor": 72.97, "base": 185245, "espera": 7297 },
+    { "tipo": "PERCENTAGE", "valor": 100, "base": 111289, "espera": 111289 },
+    { "tipo": "PERCENTAGE", "valor": 9.2, "base": 149817, "espera": 13783 },
+    { "tipo": "PERCENTAGE", "valor": 10, "tope": 28.4, "base": 157537, "espera": 2840 },
+    { "tipo": "PERCENTAGE", "valor": 33.33, "base": 75822, "espera": 25271 },
+    { "tipo": "PERCENTAGE", "valor": 100, "base": 65824, "espera": 65824 },
+    { "tipo": "PERCENTAGE", "valor": 25, "base": 132115, "espera": 33029 },
+    { "tipo": "PERCENTAGE", "valor": 100, "base": 189539, "espera": 189539 },
+    { "tipo": "COMP", "valor": 100, "tope": 49.18, "base": 105043, "espera": 4918 },
+    { "tipo": "PERCENTAGE", "valor": 12.5, "base": 189581, "espera": 23698 },
+    { "tipo": "PERCENTAGE", "valor": 10, "base": 92892, "espera": 9289 },
+    { "tipo": "COMP", "valor": 100, "base": 63845, "espera": 63845 },
+    { "tipo": "COMP", "valor": 100, "base": 156240, "espera": 156240 },
+    { "tipo": "PERCENTAGE", "valor": 100, "base": 197232, "espera": 197232 },
+    { "tipo": "PERCENTAGE", "valor": 25, "base": 43016, "espera": 10754 },
+    { "tipo": "FIXED_AMOUNT", "valor": 131.97, "base": 69512, "espera": 13197 },
+    { "tipo": "FIXED_AMOUNT", "valor": 110.64, "base": 31276, "espera": 11064 },
+    { "tipo": "FIXED_AMOUNT", "valor": 177.23, "base": 2218, "espera": 2218 },
+    { "tipo": "COMP", "valor": 100, "base": 142462, "espera": 142462 },
+    { "tipo": "PERCENTAGE", "valor": 10, "tope": 32.9, "base": 86038, "espera": 3290 },
+    { "tipo": "PERCENTAGE", "valor": 100, "tope": 7.78, "base": 119934, "espera": 778 },
+    { "tipo": "PERCENTAGE", "valor": 80, "base": 97235, "espera": 77788 },
+    { "tipo": "FIXED_AMOUNT", "valor": 86.36, "base": 126050, "espera": 8636 },
+    { "tipo": "PERCENTAGE", "valor": 25, "base": 171259, "espera": 42815 },
+    { "tipo": "PERCENTAGE", "valor": 15, "base": 7611, "espera": 1142 },
+    { "tipo": "PERCENTAGE", "valor": 33.33, "base": 111083, "espera": 37024 },
+    { "tipo": "FIXED_AMOUNT", "valor": 86.31, "base": 192395, "espera": 8631 },
+    { "tipo": "PERCENTAGE", "valor": 10, "tope": 14.55, "base": 163805, "espera": 1455 },
+    { "tipo": "FIXED_AMOUNT", "valor": 95.59, "base": 3140, "espera": 3140 },
+    { "tipo": "FIXED_AMOUNT", "valor": 171.87, "tope": 41.72, "base": 143408, "espera": 4172 },
+    { "tipo": "COMP", "valor": 100, "tope": 29.89, "base": 1182, "espera": 1182 },
+    { "tipo": "PERCENTAGE", "valor": 20, "tope": 30.34, "base": 71499, "espera": 3034 },
+    { "tipo": "FIXED_AMOUNT", "valor": 129.51, "tope": 27.67, "base": 188100, "espera": 2767 },
+    { "tipo": "COMP", "valor": 100, "base": 75259, "espera": 75259 },
+    { "tipo": "PERCENTAGE", "valor": 25, "base": 172779, "espera": 43195 },
+    { "tipo": "COMP", "valor": 100, "base": 186454, "espera": 186454 },
+    { "tipo": "PERCENTAGE", "valor": 20, "tope": 38.83, "base": 130474, "espera": 3883 }
+  ],
+  "descuentoDeRenglon": [
+    { "tipo": "PERCENTAGE", "valor": 10, "base": 2135, "espera": 214 },
+    { "tipo": "PERCENTAGE", "valor": 20, "base": 5000, "espera": 1000 },
+    { "tipo": "PERCENTAGE", "valor": 33.33, "base": 9999, "espera": 3333 },
+    { "tipo": "PERCENTAGE", "valor": 15, "base": 10, "espera": 2 },
+    { "tipo": "PERCENTAGE", "valor": 100, "base": 12345, "espera": 12345 },
+    { "tipo": "PERCENTAGE", "valor": 50, "tope": 30, "base": 10000, "espera": 3000 },
+    { "tipo": "PERCENTAGE", "valor": 50, "tope": 0, "base": 10000, "espera": 0 },
+    { "tipo": "FIXED_AMOUNT", "valor": 50, "base": 3000, "espera": 3000 },
+    { "tipo": "FIXED_AMOUNT", "valor": 12.34, "base": 9000, "espera": 1234 },
+    { "tipo": "COMP", "valor": 100, "base": 7777, "espera": 7777 },
+    { "tipo": "COMP", "valor": 100, "tope": 25, "base": 7777, "espera": 2500 },
+    { "tipo": "PERCENTAGE", "valor": 10, "base": 0, "espera": 0 },
+    { "tipo": "COMP", "valor": 100, "tope": 27.27, "base": 82985, "espera": 2727 },
+    { "tipo": "COMP", "valor": 100, "base": 175026, "espera": 175026 },
+    { "tipo": "PERCENTAGE", "valor": 12.5, "tope": 20.84, "base": 149634, "espera": 2084 },
+    { "tipo": "COMP", "valor": 100, "base": 42648, "espera": 42648 },
+    { "tipo": "PERCENTAGE", "valor": 15, "base": 157960, "espera": 23694 },
+    { "tipo": "PERCENTAGE", "valor": 12.5, "tope": 39.66, "base": 153908, "espera": 3966 },
+    { "tipo": "FIXED_AMOUNT", "valor": 156.44, "base": 135800, "espera": 15644 },
+    { "tipo": "PERCENTAGE", "valor": 10, "base": 168446, "espera": 16845 },
+    { "tipo": "PERCENTAGE", "valor": 9.2, "base": 26301, "espera": 2420 },
+    { "tipo": "PERCENTAGE", "valor": 9.2, "base": 53473, "espera": 4920 },
+    { "tipo": "PERCENTAGE", "valor": 10, "tope": 16.06, "base": 12448, "espera": 1245 },
+    { "tipo": "PERCENTAGE", "valor": 9.2, "base": 47396, "espera": 4360 },
+    { "tipo": "COMP", "valor": 100, "base": 114819, "espera": 114819 },
+    { "tipo": "PERCENTAGE", "valor": 5, "base": 92789, "espera": 4639 },
+    { "tipo": "FIXED_AMOUNT", "valor": 11.92, "base": 47962, "espera": 1192 },
+    { "tipo": "FIXED_AMOUNT", "valor": 55.29, "base": 37168, "espera": 5529 },
+    { "tipo": "PERCENTAGE", "valor": 15, "tope": 13.05, "base": 198137, "espera": 1305 },
+    { "tipo": "PERCENTAGE", "valor": 25, "base": 83871, "espera": 20968 },
+    { "tipo": "FIXED_AMOUNT", "valor": 96.59, "tope": 1.79, "base": 188948, "espera": 179 },
+    { "tipo": "PERCENTAGE", "valor": 100, "tope": 2.21, "base": 46809, "espera": 221 },
+    { "tipo": "COMP", "valor": 100, "base": 111789, "espera": 111789 },
+    { "tipo": "PERCENTAGE", "valor": 50, "tope": 9.1, "base": 153285, "espera": 910 },
+    { "tipo": "FIXED_AMOUNT", "valor": 42.6, "tope": 40, "base": 151046, "espera": 4000 },
+    { "tipo": "FIXED_AMOUNT", "valor": 170.75, "base": 35366, "espera": 17075 },
+    { "tipo": "FIXED_AMOUNT", "valor": 81.76, "base": 145323, "espera": 8176 },
+    { "tipo": "PERCENTAGE", "valor": 80, "base": 137240, "espera": 109792 },
+    { "tipo": "PERCENTAGE", "valor": 15, "base": 81149, "espera": 12172 },
+    { "tipo": "PERCENTAGE", "valor": 15, "base": 125900, "espera": 18885 },
+    { "tipo": "PERCENTAGE", "valor": 25, "base": 78781, "espera": 19695 },
+    { "tipo": "COMP", "valor": 100, "tope": 16.68, "base": 199590, "espera": 1668 },
+    { "tipo": "PERCENTAGE", "valor": 5, "tope": 6.63, "base": 170188, "espera": 663 },
+    { "tipo": "PERCENTAGE", "valor": 20, "base": 142926, "espera": 28585 },
+    { "tipo": "PERCENTAGE", "valor": 25, "base": 87793, "espera": 21948 },
+    { "tipo": "PERCENTAGE", "valor": 5, "base": 57662, "espera": 2883 },
+    { "tipo": "PERCENTAGE", "valor": 25, "base": 173193, "espera": 43298 },
+    { "tipo": "FIXED_AMOUNT", "valor": 93.56, "base": 31006, "espera": 9356 },
+    { "tipo": "COMP", "valor": 100, "base": 60047, "espera": 60047 },
+    { "tipo": "PERCENTAGE", "valor": 100, "base": 23893, "espera": 23893 },
+    { "tipo": "PERCENTAGE", "valor": 10, "base": 192632, "espera": 19263 },
+    { "tipo": "COMP", "valor": 100, "base": 38352, "espera": 38352 },
+    { "tipo": "FIXED_AMOUNT", "valor": 54.04, "tope": 3.11, "base": 162748, "espera": 311 },
+    { "tipo": "COMP", "valor": 100, "base": 95564, "espera": 95564 },
+    { "tipo": "PERCENTAGE", "valor": 25, "base": 169215, "espera": 42304 },
+    { "tipo": "PERCENTAGE", "valor": 20, "base": 71111, "espera": 14222 },
+    { "tipo": "FIXED_AMOUNT", "valor": 155.54, "base": 59369, "espera": 15554 },
+    { "tipo": "PERCENTAGE", "valor": 15, "base": 15694, "espera": 2354 },
+    { "tipo": "PERCENTAGE", "valor": 9.2, "tope": 4.93, "base": 100983, "espera": 493 },
+    { "tipo": "COMP", "valor": 100, "base": 136257, "espera": 136257 },
+    { "tipo": "PERCENTAGE", "valor": 25, "base": 89474, "espera": 22369 },
+    { "tipo": "PERCENTAGE", "valor": 25, "tope": 28.74, "base": 24971, "espera": 2874 },
+    { "tipo": "COMP", "valor": 100, "tope": 35.95, "base": 133468, "espera": 3595 },
+    { "tipo": "PERCENTAGE", "valor": 9.2, "base": 175472, "espera": 16143 },
+    { "tipo": "PERCENTAGE", "valor": 20, "base": 86608, "espera": 17322 },
+    { "tipo": "PERCENTAGE", "valor": 20, "base": 37189, "espera": 7438 },
+    { "tipo": "PERCENTAGE", "valor": 9.2, "base": 64900, "espera": 5971 },
+    { "tipo": "COMP", "valor": 100, "base": 63584, "espera": 63584 },
+    { "tipo": "FIXED_AMOUNT", "valor": 45.61, "base": 69703, "espera": 4561 },
+    { "tipo": "PERCENTAGE", "valor": 50, "base": 153418, "espera": 76709 },
+    { "tipo": "PERCENTAGE", "valor": 50, "base": 163000, "espera": 81500 },
+    { "tipo": "FIXED_AMOUNT", "valor": 50.21, "base": 109961, "espera": 5021 },
+    { "tipo": "FIXED_AMOUNT", "valor": 138.62, "tope": 27.2, "base": 187990, "espera": 2720 },
+    { "tipo": "PERCENTAGE", "valor": 80, "base": 153510, "espera": 122808 },
+    { "tipo": "PERCENTAGE", "valor": 80, "base": 84868, "espera": 67894 },
+    { "tipo": "PERCENTAGE", "valor": 100, "base": 146756, "espera": 146756 },
+    { "tipo": "PERCENTAGE", "valor": 80, "base": 65017, "espera": 52014 },
+    { "tipo": "FIXED_AMOUNT", "valor": 94.95, "base": 121129, "espera": 9495 },
+    { "tipo": "COMP", "valor": 100, "base": 25570, "espera": 25570 },
+    { "tipo": "PERCENTAGE", "valor": 10, "base": 71227, "espera": 7123 },
+    { "tipo": "COMP", "valor": 100, "base": 144437, "espera": 144437 },
+    { "tipo": "PERCENTAGE", "valor": 5, "tope": 14.74, "base": 151621, "espera": 1474 },
+    { "tipo": "PERCENTAGE", "valor": 10, "base": 140934, "espera": 14093 },
+    { "tipo": "COMP", "valor": 100, "base": 42428, "espera": 42428 },
+    { "tipo": "FIXED_AMOUNT", "valor": 97.21, "base": 152943, "espera": 9721 },
+    { "tipo": "PERCENTAGE", "valor": 100, "base": 163547, "espera": 163547 },
+    { "tipo": "FIXED_AMOUNT", "valor": 3.22, "base": 150311, "espera": 322 },
+    { "tipo": "PERCENTAGE", "valor": 50, "base": 86646, "espera": 43323 },
+    { "tipo": "FIXED_AMOUNT", "valor": 102.13, "base": 153763, "espera": 10213 },
+    { "tipo": "COMP", "valor": 100, "tope": 12.29, "base": 15943, "espera": 1229 },
+    { "tipo": "PERCENTAGE", "valor": 25, "base": 121404, "espera": 30351 },
+    { "tipo": "PERCENTAGE", "valor": 50, "base": 106863, "espera": 53432 },
+    { "tipo": "FIXED_AMOUNT", "valor": 144.03, "base": 100438, "espera": 14403 },
+    { "tipo": "FIXED_AMOUNT", "valor": 51.95, "base": 99802, "espera": 5195 },
+    { "tipo": "PERCENTAGE", "valor": 33.33, "base": 106320, "espera": 35436 },
+    { "tipo": "PERCENTAGE", "valor": 20, "base": 155768, "espera": 31154 },
+    { "tipo": "PERCENTAGE", "valor": 20, "tope": 28.25, "base": 146090, "espera": 2825 },
+    { "tipo": "FIXED_AMOUNT", "valor": 57.73, "base": 136250, "espera": 5773 },
+    { "tipo": "PERCENTAGE", "valor": 10, "base": 149219, "espera": 14922 },
+    { "tipo": "COMP", "valor": 100, "tope": 43.69, "base": 182583, "espera": 4369 },
+    { "tipo": "PERCENTAGE", "valor": 25, "base": 90148, "espera": 22537 },
+    { "tipo": "PERCENTAGE", "valor": 5, "base": 154375, "espera": 7719 },
+    { "tipo": "COMP", "valor": 100, "base": 20023, "espera": 20023 },
+    { "tipo": "PERCENTAGE", "valor": 50, "base": 110346, "espera": 55173 },
+    { "tipo": "COMP", "valor": 100, "base": 59918, "espera": 59918 },
+    { "tipo": "PERCENTAGE", "valor": 100, "base": 84183, "espera": 84183 },
+    { "tipo": "PERCENTAGE", "valor": 80, "base": 51147, "espera": 40918 },
+    { "tipo": "PERCENTAGE", "valor": 9.2, "tope": 9.1, "base": 84716, "espera": 910 },
+    { "tipo": "FIXED_AMOUNT", "valor": 63.82, "base": 67989, "espera": 6382 },
+    { "tipo": "PERCENTAGE", "valor": 15, "base": 194238, "espera": 29136 },
+    { "tipo": "PERCENTAGE", "valor": 100, "base": 14412, "espera": 14412 },
+    { "tipo": "FIXED_AMOUNT", "valor": 38.12, "tope": 11.49, "base": 173874, "espera": 1149 },
+    { "tipo": "PERCENTAGE", "valor": 80, "base": 59836, "espera": 47869 },
+    { "tipo": "FIXED_AMOUNT", "valor": 35.19, "base": 31843, "espera": 3519 },
+    { "tipo": "COMP", "valor": 100, "tope": 13.57, "base": 99548, "espera": 1357 },
+    { "tipo": "FIXED_AMOUNT", "valor": 84.57, "base": 71198, "espera": 8457 },
+    { "tipo": "PERCENTAGE", "valor": 12.5, "base": 110350, "espera": 13794 },
+    { "tipo": "PERCENTAGE", "valor": 15, "base": 175597, "espera": 26340 },
+    { "tipo": "COMP", "valor": 100, "base": 96146, "espera": 96146 },
+    { "tipo": "PERCENTAGE", "valor": 10, "base": 179476, "espera": 17948 },
+    { "tipo": "PERCENTAGE", "valor": 100, "base": 180398, "espera": 180398 },
+    { "tipo": "PERCENTAGE", "valor": 25, "base": 134596, "espera": 33649 },
+    { "tipo": "PERCENTAGE", "valor": 33.33, "base": 157572, "espera": 52519 },
+    { "tipo": "FIXED_AMOUNT", "valor": 184.78, "base": 195188, "espera": 18478 },
+    { "tipo": "COMP", "valor": 100, "tope": 30.01, "base": 9221, "espera": 3001 },
+    { "tipo": "COMP", "valor": 100, "base": 147119, "espera": 147119 },
+    { "tipo": "PERCENTAGE", "valor": 5, "base": 65081, "espera": 3254 },
+    { "tipo": "PERCENTAGE", "valor": 12.5, "base": 191216, "espera": 23902 },
+    { "tipo": "PERCENTAGE", "valor": 100, "base": 33336, "espera": 33336 },
+    { "tipo": "PERCENTAGE", "valor": 20, "base": 101501, "espera": 20300 },
+    { "tipo": "FIXED_AMOUNT", "valor": 190.4, "tope": 29.29, "base": 102344, "espera": 2929 },
+    { "tipo": "COMP", "valor": 100, "base": 124886, "espera": 124886 },
+    { "tipo": "PERCENTAGE", "valor": 33.33, "base": 186712, "espera": 62231 },
+    { "tipo": "FIXED_AMOUNT", "valor": 10.95, "base": 70862, "espera": 1095 },
+    { "tipo": "PERCENTAGE", "valor": 12.5, "base": 37450, "espera": 4681 },
+    { "tipo": "PERCENTAGE", "valor": 20, "base": 10228, "espera": 2046 },
+    { "tipo": "FIXED_AMOUNT", "valor": 113.25, "base": 27311, "espera": 11325 },
+    { "tipo": "PERCENTAGE", "valor": 80, "base": 84208, "espera": 67366 },
+    { "tipo": "FIXED_AMOUNT", "valor": 32.6, "base": 158418, "espera": 3260 },
+    { "tipo": "COMP", "valor": 100, "base": 39242, "espera": 39242 },
+    { "tipo": "PERCENTAGE", "valor": 20, "tope": 20.91, "base": 180124, "espera": 2091 },
+    { "tipo": "PERCENTAGE", "valor": 33.33, "tope": 33.17, "base": 32001, "espera": 3317 },
+    { "tipo": "PERCENTAGE", "valor": 33.33, "tope": 41.1, "base": 183911, "espera": 4110 },
+    { "tipo": "FIXED_AMOUNT", "valor": 179.11, "base": 25411, "espera": 17911 },
+    { "tipo": "COMP", "valor": 100, "base": 84695, "espera": 84695 },
+    { "tipo": "PERCENTAGE", "valor": 5, "base": 163118, "espera": 8156 },
+    { "tipo": "PERCENTAGE", "valor": 50, "base": 129115, "espera": 64558 },
+    { "tipo": "FIXED_AMOUNT", "valor": 65.05, "base": 54433, "espera": 6505 },
+    { "tipo": "PERCENTAGE", "valor": 9.2, "base": 21398, "espera": 1969 },
+    { "tipo": "PERCENTAGE", "valor": 5, "base": 173311, "espera": 8666 },
+    { "tipo": "PERCENTAGE", "valor": 25, "base": 64927, "espera": 16232 },
+    { "tipo": "PERCENTAGE", "valor": 15, "base": 50734, "espera": 7610 },
+    { "tipo": "FIXED_AMOUNT", "valor": 69.63, "base": 48399, "espera": 6963 },
+    { "tipo": "PERCENTAGE", "valor": 10, "base": 152282, "espera": 15228 },
+    { "tipo": "PERCENTAGE", "valor": 50, "base": 192708, "espera": 96354 },
+    { "tipo": "PERCENTAGE", "valor": 100, "base": 90302, "espera": 90302 },
+    { "tipo": "PERCENTAGE", "valor": 80, "base": 32668, "espera": 26134 },
+    { "tipo": "PERCENTAGE", "valor": 10, "base": 152956, "espera": 15296 },
+    { "tipo": "PERCENTAGE", "valor": 80, "base": 139945, "espera": 111956 },
+    { "tipo": "PERCENTAGE", "valor": 10, "base": 87150, "espera": 8715 },
+    { "tipo": "PERCENTAGE", "valor": 9.2, "base": 82419, "espera": 7583 },
+    { "tipo": "PERCENTAGE", "valor": 25, "base": 145951, "espera": 36488 }
+  ],
+  "ventas": [
+    {
+      "nombre": "dos productos con 10 % de la cuenta",
+      "renglones": [
+        { "precio": 25000, "cantidad": 1 },
+        { "precio": 7500, "cantidad": 2 }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 10 },
+      "espera": { "renglones": [25000, 15000], "descuentoDeCuenta": 4000, "total": 36000 }
+    },
+    {
+      "nombre": "el 20 % de un producto también rebaja sus extras",
+      "renglones": [{ "precio": 3500, "cantidad": 1, "extras": [1500], "descuento": { "tipo": "PERCENTAGE", "valor": 20 } }],
+      "espera": { "renglones": [4000], "descuentoDeCuenta": 0, "total": 4000 }
+    },
+    {
+      "nombre": "el descuento de la cuenta va sobre lo que queda tras el del producto",
+      "renglones": [
+        { "precio": 10000, "cantidad": 1, "descuento": { "tipo": "FIXED_AMOUNT", "valor": 20 } },
+        { "precio": 2000, "cantidad": 1 }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 50 },
+      "espera": { "renglones": [8000, 2000], "descuentoDeCuenta": 5000, "total": 5000 }
+    },
+    {
+      "nombre": "una cortesía no cuenta para el 10 % de la cuenta",
+      "renglones": [
+        { "precio": 10000, "cantidad": 1, "cortesia": true },
+        { "precio": 20000, "cantidad": 1 }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 10 },
+      "espera": { "renglones": [0, 20000], "descuentoDeCuenta": 2000, "total": 18000 }
+    },
+    {
+      "nombre": "por peso: 0.224 kg a $164.00",
+      "renglones": [{ "precio": 16400, "cantidad": 1, "kg": 0.224 }],
+      "espera": { "renglones": [3674], "descuentoDeCuenta": 0, "total": 3674 }
+    },
+    {
+      "nombre": "precio a mano por peso con 10 % del producto",
+      "renglones": [{ "precio": 12000, "cantidad": 1, "kg": 0.3, "ajuste": 10005, "descuento": { "tipo": "PERCENTAGE", "valor": 10 } }],
+      "espera": { "renglones": [2702], "descuentoDeCuenta": 0, "total": 2702 }
+    },
+    {
+      "nombre": "precio a mano en dos piezas con un extra",
+      "renglones": [{ "precio": 10000, "cantidad": 2, "extras": [500], "ajuste": 8000 }],
+      "espera": { "renglones": [17000], "descuentoDeCuenta": 0, "total": 17000 }
+    },
+    {
+      "nombre": "un descuento fijo mayor que la cuenta la deja en cero",
+      "renglones": [{ "precio": 4000, "cantidad": 1 }],
+      "cuenta": { "tipo": "FIXED_AMOUNT", "valor": 50 },
+      "espera": { "renglones": [4000], "descuentoDeCuenta": 4000, "total": 0 }
+    },
+    {
+      "nombre": "tres renglones con medio centavo cada uno",
+      "renglones": [
+        { "precio": 2135, "cantidad": 1, "descuento": { "tipo": "PERCENTAGE", "valor": 10 } },
+        { "precio": 2135, "cantidad": 1, "descuento": { "tipo": "PERCENTAGE", "valor": 10 } },
+        { "precio": 2135, "cantidad": 1, "descuento": { "tipo": "PERCENTAGE", "valor": 10 } }
+      ],
+      "espera": { "renglones": [1921, 1921, 1921], "descuentoDeCuenta": 0, "total": 5763 }
+    },
+    {
+      "renglones": [
+        {
+          "precio": 49244,
+          "cantidad": 1,
+          "ajuste": 9977,
+          "cortesia": true,
+          "descuento": { "tipo": "PERCENTAGE", "valor": 12.5, "tope": 42.61 }
+        },
+        { "precio": 57471, "cantidad": 4, "cortesia": true },
+        { "precio": 1462, "cantidad": 2, "ajuste": 687 },
+        { "precio": 1800, "cantidad": 1, "kg": 2.113, "extras": [1198] }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 10, "tope": 11.23 },
+      "espera": { "renglones": [0, 0, 1374, 5001], "descuentoDeCuenta": 638, "total": 5737 }
+    },
+    {
+      "renglones": [
+        { "precio": 8136, "cantidad": 2 },
+        { "precio": 7391, "cantidad": 1, "extras": [171, 2492] },
+        { "precio": 22266, "cantidad": 2, "extras": [2305, 2781] }
+      ],
+      "espera": { "renglones": [16272, 10054, 54704], "descuentoDeCuenta": 0, "total": 81030 }
+    },
+    {
+      "renglones": [
+        { "precio": 13863, "cantidad": 4 },
+        { "precio": 59017, "cantidad": 3, "extras": [3921] },
+        { "precio": 33799, "cantidad": 1, "extras": [3571] },
+        { "precio": 49366, "cantidad": 1, "descuento": { "tipo": "FIXED_AMOUNT", "valor": 79.92 } },
+        { "precio": 100, "cantidad": 1, "kg": 2.346 }
+      ],
+      "espera": { "renglones": [55452, 188814, 37370, 41374, 235], "descuentoDeCuenta": 0, "total": 323245 }
+    },
+    {
+      "renglones": [
+        { "precio": 25848, "cantidad": 1, "kg": 0.816 },
+        { "precio": 199, "cantidad": 1, "extras": [166, 1462, 3097], "descuento": { "tipo": "PERCENTAGE", "valor": 100, "tope": 4.67 } }
+      ],
+      "espera": { "renglones": [21092, 4457], "descuentoDeCuenta": 0, "total": 25549 }
+    },
+    {
+      "renglones": [
+        { "precio": 17017, "cantidad": 1, "descuento": { "tipo": "PERCENTAGE", "valor": 33.33 } },
+        { "precio": 53279, "cantidad": 4, "ajuste": 24441, "descuento": { "tipo": "PERCENTAGE", "valor": 12.5, "tope": 26.11 } },
+        { "precio": 37896, "cantidad": 1, "extras": [1507], "cortesia": true },
+        { "precio": 41039, "cantidad": 2, "extras": [1720, 198, 2614] }
+      ],
+      "espera": { "renglones": [11345, 95153, 0, 91142], "descuentoDeCuenta": 0, "total": 197640 }
+    },
+    {
+      "renglones": [
+        { "precio": 49092, "cantidad": 1, "extras": [2829, 1771, 846], "descuento": { "tipo": "PERCENTAGE", "valor": 9.2 } },
+        { "precio": 7266, "cantidad": 2 },
+        { "precio": 56562, "cantidad": 1, "kg": 2.881, "descuento": { "tipo": "FIXED_AMOUNT", "valor": 172.94 } },
+        { "precio": 3312, "cantidad": 1, "kg": 3.01 },
+        { "precio": 40703, "cantidad": 4, "descuento": { "tipo": "PERCENTAGE", "valor": 15 } }
+      ],
+      "espera": { "renglones": [49521, 14532, 145661, 9969, 138390], "descuentoDeCuenta": 0, "total": 358073 }
+    },
+    {
+      "renglones": [
+        { "precio": 52495, "cantidad": 1, "kg": 2.689, "descuento": { "tipo": "FIXED_AMOUNT", "valor": 104, "tope": 18.92 } },
+        { "precio": 691, "cantidad": 4, "ajuste": 326, "descuento": { "tipo": "PERCENTAGE", "valor": 80 } }
+      ],
+      "espera": { "renglones": [139267, 261], "descuentoDeCuenta": 0, "total": 139528 }
+    },
+    {
+      "renglones": [
+        { "precio": 17080, "cantidad": 2 },
+        { "precio": 56313, "cantidad": 1, "kg": 2.086, "descuento": { "tipo": "PERCENTAGE", "valor": 10 } },
+        { "precio": 55657, "cantidad": 4, "extras": [2405, 847], "cortesia": true, "descuento": { "tipo": "COMP", "valor": 100 } }
+      ],
+      "cuenta": { "tipo": "COMP", "valor": 100 },
+      "espera": { "renglones": [34160, 105722, 0], "descuentoDeCuenta": 139882, "total": 0 }
+    },
+    {
+      "renglones": [
+        { "precio": 21234, "cantidad": 1, "kg": 0.806, "cortesia": true, "descuento": { "tipo": "PERCENTAGE", "valor": 9.2 } },
+        { "precio": 50016, "cantidad": 2 },
+        { "precio": 21854, "cantidad": 1, "kg": 0.937, "extras": [2020] },
+        { "precio": 56885, "cantidad": 4, "extras": [2085], "ajuste": 50331 },
+        { "precio": 58882, "cantidad": 2, "extras": [984] }
+      ],
+      "espera": { "renglones": [0, 100032, 22497, 209664, 119732], "descuentoDeCuenta": 0, "total": 451925 }
+    },
+    {
+      "renglones": [
+        { "precio": 39104, "cantidad": 2, "descuento": { "tipo": "FIXED_AMOUNT", "valor": 7.43, "tope": 20.54 } },
+        { "precio": 12597, "cantidad": 2 },
+        { "precio": 23831, "cantidad": 4, "descuento": { "tipo": "PERCENTAGE", "valor": 33.33 } }
+      ],
+      "espera": { "renglones": [77465, 25194, 63553], "descuentoDeCuenta": 0, "total": 166212 }
+    },
+    {
+      "renglones": [{ "precio": 24517, "cantidad": 3, "extras": [1538, 1397] }],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 9.2 },
+      "espera": { "renglones": [82356], "descuentoDeCuenta": 7577, "total": 74779 }
+    },
+    {
+      "renglones": [
+        { "precio": 16899, "cantidad": 4, "extras": [2294] },
+        { "precio": 51792, "cantidad": 2 }
+      ],
+      "espera": { "renglones": [76772, 103584], "descuentoDeCuenta": 0, "total": 180356 }
+    },
+    {
+      "renglones": [
+        { "precio": 38559, "cantidad": 1, "extras": [2725, 2009] },
+        { "precio": 26256, "cantidad": 1, "kg": 0.075 },
+        { "precio": 43072, "cantidad": 4, "cortesia": true, "descuento": { "tipo": "PERCENTAGE", "valor": 5 } }
+      ],
+      "cuenta": { "tipo": "COMP", "valor": 100 },
+      "espera": { "renglones": [43293, 1969, 0], "descuentoDeCuenta": 45262, "total": 0 }
+    },
+    {
+      "renglones": [{ "precio": 33100, "cantidad": 2, "extras": [1694, 2799] }],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 100 },
+      "espera": { "renglones": [75186], "descuentoDeCuenta": 75186, "total": 0 }
+    },
+    {
+      "renglones": [
+        { "precio": 25551, "cantidad": 1 },
+        { "precio": 35472, "cantidad": 1, "kg": 0.44, "descuento": { "tipo": "PERCENTAGE", "valor": 50 } },
+        { "precio": 4268, "cantidad": 3, "descuento": { "tipo": "FIXED_AMOUNT", "valor": 27.43 } },
+        { "precio": 18704, "cantidad": 4, "descuento": { "tipo": "COMP", "valor": 100 } },
+        { "precio": 4432, "cantidad": 1 }
+      ],
+      "cuenta": { "tipo": "COMP", "valor": 100 },
+      "espera": { "renglones": [25551, 7804, 10061, 0, 4432], "descuentoDeCuenta": 47848, "total": 0 }
+    },
+    {
+      "renglones": [
+        { "precio": 9236, "cantidad": 1, "kg": 2.226, "extras": [2178] },
+        { "precio": 17611, "cantidad": 3, "descuento": { "tipo": "PERCENTAGE", "valor": 12.5 } },
+        { "precio": 50781, "cantidad": 4, "extras": [932, 2545], "ajuste": 49403 },
+        { "precio": 4562, "cantidad": 4, "extras": [3878, 973, 3803], "ajuste": 2693 },
+        { "precio": 38999, "cantidad": 1, "kg": 3.253 }
+      ],
+      "espera": { "renglones": [22737, 46229, 211520, 45388, 126864], "descuentoDeCuenta": 0, "total": 452738 }
+    },
+    {
+      "renglones": [
+        { "precio": 59187, "cantidad": 3, "ajuste": 16443, "descuento": { "tipo": "PERCENTAGE", "valor": 100 } },
+        { "precio": 45481, "cantidad": 2, "extras": [747] }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 5 },
+      "espera": { "renglones": [0, 92456], "descuentoDeCuenta": 4623, "total": 87833 }
+    },
+    {
+      "renglones": [
+        { "precio": 42552, "cantidad": 1, "ajuste": 18587, "cortesia": true, "descuento": { "tipo": "PERCENTAGE", "valor": 50 } },
+        { "precio": 57426, "cantidad": 1, "kg": 2.979, "descuento": { "tipo": "FIXED_AMOUNT", "valor": 119.75 } }
+      ],
+      "espera": { "renglones": [0, 159097], "descuentoDeCuenta": 0, "total": 159097 }
+    },
+    {
+      "renglones": [
+        { "precio": 56232, "cantidad": 3 },
+        { "precio": 7332, "cantidad": 1, "kg": 2.088 },
+        { "precio": 34802, "cantidad": 1, "descuento": { "tipo": "COMP", "valor": 100 } },
+        { "precio": 12129, "cantidad": 4, "extras": [2207, 3529] }
+      ],
+      "espera": { "renglones": [168696, 15309, 0, 71460], "descuentoDeCuenta": 0, "total": 255465 }
+    },
+    {
+      "renglones": [{ "precio": 6640, "cantidad": 1, "kg": 3.769, "extras": [1942], "cortesia": true }],
+      "cuenta": { "tipo": "FIXED_AMOUNT", "valor": 114.11 },
+      "espera": { "renglones": [0], "descuentoDeCuenta": 0, "total": 0 }
+    },
+    {
+      "renglones": [
+        { "precio": 20537, "cantidad": 4 },
+        { "precio": 56349, "cantidad": 2, "ajuste": 49640, "descuento": { "tipo": "PERCENTAGE", "valor": 80 } }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 50 },
+      "espera": { "renglones": [82148, 19856], "descuentoDeCuenta": 51002, "total": 51002 }
+    },
+    {
+      "renglones": [
+        { "precio": 18087, "cantidad": 2 },
+        { "precio": 23386, "cantidad": 3, "extras": [2744, 2489, 2786] },
+        { "precio": 27489, "cantidad": 2, "descuento": { "tipo": "FIXED_AMOUNT", "valor": 15.35 } },
+        { "precio": 13326, "cantidad": 4, "descuento": { "tipo": "PERCENTAGE", "valor": 25 } },
+        { "precio": 8121, "cantidad": 3, "descuento": { "tipo": "PERCENTAGE", "valor": 5 } }
+      ],
+      "cuenta": { "tipo": "COMP", "valor": 100, "tope": 3.77 },
+      "espera": { "renglones": [36174, 94215, 53443, 39978, 23145], "descuentoDeCuenta": 377, "total": 246578 }
+    },
+    {
+      "renglones": [
+        { "precio": 23468, "cantidad": 3, "descuento": { "tipo": "PERCENTAGE", "valor": 9.2 } },
+        { "precio": 42253, "cantidad": 3 },
+        { "precio": 13433, "cantidad": 4, "descuento": { "tipo": "COMP", "valor": 100 } }
+      ],
+      "cuenta": { "tipo": "FIXED_AMOUNT", "valor": 31.76 },
+      "espera": { "renglones": [63927, 126759, 0], "descuentoDeCuenta": 3176, "total": 187510 }
+    },
+    {
+      "renglones": [
+        {
+          "precio": 37000,
+          "cantidad": 4,
+          "extras": [1514, 3338, 1706],
+          "cortesia": true,
+          "descuento": { "tipo": "PERCENTAGE", "valor": 15 }
+        },
+        { "precio": 52229, "cantidad": 2, "descuento": { "tipo": "FIXED_AMOUNT", "valor": 1.38 } },
+        { "precio": 48218, "cantidad": 1, "kg": 3.427, "extras": [2337] }
+      ],
+      "espera": { "renglones": [0, 104320, 167580], "descuentoDeCuenta": 0, "total": 271900 }
+    },
+    {
+      "renglones": [
+        { "precio": 19567, "cantidad": 4, "extras": [2006, 3830, 2525] },
+        { "precio": 10027, "cantidad": 4, "extras": [3415] },
+        { "precio": 8764, "cantidad": 1 },
+        { "precio": 30534, "cantidad": 2 }
+      ],
+      "cuenta": { "tipo": "FIXED_AMOUNT", "valor": 64.81 },
+      "espera": { "renglones": [111712, 53768, 8764, 61068], "descuentoDeCuenta": 6481, "total": 228831 }
+    },
+    {
+      "renglones": [
+        { "precio": 18196, "cantidad": 4 },
+        { "precio": 3955, "cantidad": 4 },
+        {
+          "precio": 7916,
+          "cantidad": 1,
+          "kg": 3.515,
+          "extras": [3580, 2122, 2069],
+          "ajuste": 5710,
+          "descuento": { "tipo": "FIXED_AMOUNT", "valor": 173.4 }
+        },
+        { "precio": 54935, "cantidad": 2, "extras": [3936, 3661, 3504], "descuento": { "tipo": "FIXED_AMOUNT", "valor": 58.45 } }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 25 },
+      "espera": { "renglones": [72784, 15820, 10502, 126227], "descuentoDeCuenta": 56333, "total": 169000 }
+    },
+    {
+      "renglones": [
+        { "precio": 37786, "cantidad": 4, "extras": [2668] },
+        { "precio": 3410, "cantidad": 1, "extras": [3772], "descuento": { "tipo": "PERCENTAGE", "valor": 100 } },
+        { "precio": 20864, "cantidad": 1, "kg": 2.123, "extras": [353, 3946, 902] },
+        { "precio": 40055, "cantidad": 1, "extras": [3749, 295], "descuento": { "tipo": "COMP", "valor": 100 } }
+      ],
+      "cuenta": { "tipo": "COMP", "valor": 100, "tope": 12.97 },
+      "espera": { "renglones": [161816, 0, 49495, 0], "descuentoDeCuenta": 1297, "total": 210014 }
+    },
+    {
+      "renglones": [
+        { "precio": 35170, "cantidad": 1, "kg": 2.979, "descuento": { "tipo": "PERCENTAGE", "valor": 20 } },
+        { "precio": 11732, "cantidad": 1, "descuento": { "tipo": "PERCENTAGE", "valor": 10 } },
+        { "precio": 46913, "cantidad": 4, "descuento": { "tipo": "FIXED_AMOUNT", "valor": 59.18 } }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 50 },
+      "espera": { "renglones": [83817, 10559, 181734], "descuentoDeCuenta": 138055, "total": 138055 }
+    },
+    {
+      "renglones": [
+        { "precio": 2591, "cantidad": 2, "ajuste": 2522, "descuento": { "tipo": "PERCENTAGE", "valor": 25 } },
+        { "precio": 7665, "cantidad": 2 },
+        { "precio": 41456, "cantidad": 2, "descuento": { "tipo": "COMP", "valor": 100 } }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 100 },
+      "espera": { "renglones": [3783, 15330, 0], "descuentoDeCuenta": 19113, "total": 0 }
+    },
+    {
+      "renglones": [{ "precio": 32645, "cantidad": 2, "descuento": { "tipo": "COMP", "valor": 100 } }],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 25, "tope": 3.4 },
+      "espera": { "renglones": [0], "descuentoDeCuenta": 0, "total": 0 }
+    },
+    {
+      "renglones": [
+        { "precio": 11954, "cantidad": 2 },
+        { "precio": 5510, "cantidad": 1, "kg": 2.409, "descuento": { "tipo": "PERCENTAGE", "valor": 33.33, "tope": 33.78 } },
+        { "precio": 50841, "cantidad": 1, "kg": 2.44, "descuento": { "tipo": "PERCENTAGE", "valor": 5, "tope": 8.68 } }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 20 },
+      "espera": { "renglones": [23908, 9896, 123184], "descuentoDeCuenta": 31398, "total": 125590 }
+    },
+    {
+      "renglones": [
+        { "precio": 30691, "cantidad": 3, "extras": [18, 3933, 3394], "ajuste": 23183 },
+        { "precio": 1090, "cantidad": 2, "extras": [1048] },
+        { "precio": 36609, "cantidad": 3, "descuento": { "tipo": "PERCENTAGE", "valor": 25 } },
+        { "precio": 57500, "cantidad": 1, "kg": 0.532, "descuento": { "tipo": "PERCENTAGE", "valor": 25 } },
+        { "precio": 52502, "cantidad": 3, "descuento": { "tipo": "COMP", "valor": 100 } }
+      ],
+      "espera": { "renglones": [91584, 4276, 82370, 22942, 0], "descuentoDeCuenta": 0, "total": 201172 }
+    },
+    {
+      "renglones": [
+        { "precio": 25987, "cantidad": 3, "extras": [1926], "cortesia": true },
+        { "precio": 26331, "cantidad": 3, "ajuste": 25115 },
+        { "precio": 57340, "cantidad": 1, "ajuste": 34315 },
+        { "precio": 3730, "cantidad": 4, "descuento": { "tipo": "COMP", "valor": 100 } }
+      ],
+      "espera": { "renglones": [0, 75345, 34315, 0], "descuentoDeCuenta": 0, "total": 109660 }
+    },
+    {
+      "renglones": [
+        { "precio": 35813, "cantidad": 1, "extras": [3808, 990], "descuento": { "tipo": "FIXED_AMOUNT", "valor": 68.81 } },
+        { "precio": 9439, "cantidad": 4, "extras": [1646], "descuento": { "tipo": "COMP", "valor": 100 } }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 9.2, "tope": 19.55 },
+      "espera": { "renglones": [33730, 0], "descuentoDeCuenta": 1955, "total": 31775 }
+    },
+    {
+      "renglones": [
+        { "precio": 46900, "cantidad": 3 },
+        { "precio": 11236, "cantidad": 1, "kg": 1.053, "extras": [364], "descuento": { "tipo": "PERCENTAGE", "valor": 50 } },
+        { "precio": 22467, "cantidad": 1 },
+        { "precio": 43537, "cantidad": 1, "kg": 3.57, "extras": [2476], "ajuste": 35096 }
+      ],
+      "cuenta": { "tipo": "FIXED_AMOUNT", "valor": 12.28 },
+      "espera": { "renglones": [140700, 6098, 22467, 127769], "descuentoDeCuenta": 1228, "total": 295806 }
+    },
+    {
+      "renglones": [
+        { "precio": 49510, "cantidad": 3 },
+        { "precio": 49271, "cantidad": 1, "extras": [2571], "ajuste": 34184, "descuento": { "tipo": "PERCENTAGE", "valor": 5 } }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 33.33 },
+      "espera": { "renglones": [148530, 34917], "descuentoDeCuenta": 61143, "total": 122304 }
+    },
+    {
+      "renglones": [
+        { "precio": 41725, "cantidad": 2 },
+        { "precio": 15330, "cantidad": 3 },
+        { "precio": 53601, "cantidad": 1, "kg": 2.395 },
+        { "precio": 56866, "cantidad": 1, "descuento": { "tipo": "PERCENTAGE", "valor": 10 } },
+        { "precio": 45516, "cantidad": 4 }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 20 },
+      "espera": { "renglones": [83450, 45990, 128374, 51179, 182064], "descuentoDeCuenta": 98211, "total": 392846 }
+    },
+    {
+      "renglones": [
+        { "precio": 43786, "cantidad": 1, "ajuste": 27273 },
+        { "precio": 47496, "cantidad": 4, "extras": [2683, 3450, 3742] }
+      ],
+      "espera": { "renglones": [27273, 229484], "descuentoDeCuenta": 0, "total": 256757 }
+    },
+    {
+      "renglones": [{ "precio": 15977, "cantidad": 2, "extras": [3152] }],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 9.2 },
+      "espera": { "renglones": [38258], "descuentoDeCuenta": 3520, "total": 34738 }
+    },
+    {
+      "renglones": [
+        { "precio": 19116, "cantidad": 1, "descuento": { "tipo": "PERCENTAGE", "valor": 25, "tope": 2.16 } },
+        {
+          "precio": 34238,
+          "cantidad": 3,
+          "extras": [3955, 2359, 2830],
+          "cortesia": true,
+          "descuento": { "tipo": "PERCENTAGE", "valor": 33.33 }
+        },
+        { "precio": 1121, "cantidad": 2, "ajuste": 109, "descuento": { "tipo": "PERCENTAGE", "valor": 100 } },
+        { "precio": 34461, "cantidad": 3 }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 9.2 },
+      "espera": { "renglones": [18900, 0, 0, 103383], "descuentoDeCuenta": 11250, "total": 111033 }
+    },
+    {
+      "renglones": [{ "precio": 15858, "cantidad": 2, "extras": [3742, 1000] }],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 25 },
+      "espera": { "renglones": [41200], "descuentoDeCuenta": 10300, "total": 30900 }
+    },
+    {
+      "renglones": [
+        { "precio": 13853, "cantidad": 3, "extras": [826, 3361], "ajuste": 4816, "cortesia": true },
+        { "precio": 19139, "cantidad": 1, "kg": 3.232, "extras": [3183, 2239], "ajuste": 6203 }
+      ],
+      "espera": { "renglones": [0, 25470], "descuentoDeCuenta": 0, "total": 25470 }
+    },
+    {
+      "renglones": [{ "precio": 59780, "cantidad": 1, "kg": 0.636 }],
+      "cuenta": { "tipo": "COMP", "valor": 100 },
+      "espera": { "renglones": [38020], "descuentoDeCuenta": 38020, "total": 0 }
+    },
+    {
+      "renglones": [
+        { "precio": 14611, "cantidad": 1, "extras": [2706, 1908, 3397] },
+        { "precio": 14552, "cantidad": 1, "kg": 0.312 },
+        { "precio": 8354, "cantidad": 4, "extras": [3454], "descuento": { "tipo": "COMP", "valor": 100 } }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 20 },
+      "espera": { "renglones": [22622, 4540, 0], "descuentoDeCuenta": 5432, "total": 21730 }
+    },
+    {
+      "renglones": [
+        { "precio": 475, "cantidad": 1 },
+        { "precio": 9280, "cantidad": 2, "descuento": { "tipo": "PERCENTAGE", "valor": 12.5, "tope": 5.48 } },
+        { "precio": 25942, "cantidad": 1 },
+        { "precio": 46316, "cantidad": 3, "extras": [449, 641] },
+        { "precio": 24289, "cantidad": 3, "extras": [3429, 2708, 1637] }
+      ],
+      "espera": { "renglones": [475, 18012, 25942, 142218, 96189], "descuentoDeCuenta": 0, "total": 282836 }
+    },
+    { "renglones": [{ "precio": 17057, "cantidad": 1 }], "espera": { "renglones": [17057], "descuentoDeCuenta": 0, "total": 17057 } },
+    {
+      "renglones": [
+        { "precio": 12226, "cantidad": 1, "kg": 2.772, "extras": [501], "descuento": { "tipo": "FIXED_AMOUNT", "valor": 101.89 } },
+        { "precio": 52304, "cantidad": 1, "extras": [3410, 1446, 3102], "ajuste": 34560, "descuento": { "tipo": "COMP", "valor": 100 } },
+        { "precio": 21143, "cantidad": 2, "extras": [1240], "descuento": { "tipo": "PERCENTAGE", "valor": 80, "tope": 32.91 } },
+        { "precio": 6360, "cantidad": 2 },
+        { "precio": 58733, "cantidad": 4 }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 100, "tope": 14.12 },
+      "espera": { "renglones": [24202, 0, 41475, 12720, 234932], "descuentoDeCuenta": 1412, "total": 311917 }
+    },
+    {
+      "renglones": [
+        { "precio": 44489, "cantidad": 3, "ajuste": 3859, "descuento": { "tipo": "PERCENTAGE", "valor": 33.33 } },
+        { "precio": 43361, "cantidad": 2, "extras": [1297, 2383, 2039], "ajuste": 23137 },
+        { "precio": 50216, "cantidad": 2 }
+      ],
+      "espera": { "renglones": [7718, 57712, 100432], "descuentoDeCuenta": 0, "total": 165862 }
+    },
+    {
+      "renglones": [
+        { "precio": 33161, "cantidad": 3, "descuento": { "tipo": "COMP", "valor": 100 } },
+        { "precio": 37806, "cantidad": 3, "extras": [2069, 195, 3606] }
+      ],
+      "cuenta": { "tipo": "FIXED_AMOUNT", "valor": 129.47 },
+      "espera": { "renglones": [0, 131028], "descuentoDeCuenta": 12947, "total": 118081 }
+    },
+    {
+      "renglones": [
+        {
+          "precio": 36080,
+          "cantidad": 2,
+          "extras": [1473, 2887, 3081],
+          "ajuste": 14935,
+          "descuento": { "tipo": "PERCENTAGE", "valor": 50 }
+        }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 15 },
+      "espera": { "renglones": [22376], "descuentoDeCuenta": 3356, "total": 19020 }
+    },
+    {
+      "renglones": [
+        { "precio": 2532, "cantidad": 2, "descuento": { "tipo": "FIXED_AMOUNT", "valor": 83.68 } },
+        { "precio": 47002, "cantidad": 2, "extras": [2642], "descuento": { "tipo": "COMP", "valor": 100, "tope": 8.1 } },
+        { "precio": 31302, "cantidad": 3 },
+        { "precio": 44498, "cantidad": 1 }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 5 },
+      "espera": { "renglones": [0, 98478, 93906, 44498], "descuentoDeCuenta": 11844, "total": 225038 }
+    },
+    {
+      "renglones": [
+        { "precio": 30920, "cantidad": 2, "ajuste": 21111 },
+        { "precio": 4223, "cantidad": 3, "extras": [2543], "descuento": { "tipo": "COMP", "valor": 100, "tope": 18.54 } }
+      ],
+      "espera": { "renglones": [42222, 18444], "descuentoDeCuenta": 0, "total": 60666 }
+    },
+    {
+      "renglones": [
+        { "precio": 48111, "cantidad": 4, "extras": [3951, 3756] },
+        { "precio": 54327, "cantidad": 1, "extras": [3369], "descuento": { "tipo": "FIXED_AMOUNT", "valor": 93.72 } }
+      ],
+      "espera": { "renglones": [223272, 48324], "descuentoDeCuenta": 0, "total": 271596 }
+    },
+    {
+      "renglones": [
+        {
+          "precio": 40776,
+          "cantidad": 4,
+          "extras": [2529, 2528, 537],
+          "ajuste": 11145,
+          "descuento": { "tipo": "PERCENTAGE", "valor": 12.5 }
+        },
+        { "precio": 40038, "cantidad": 3 },
+        { "precio": 22398, "cantidad": 1, "kg": 0.421 },
+        { "precio": 9504, "cantidad": 2, "ajuste": 1575 },
+        { "precio": 34845, "cantidad": 1, "kg": 0.1, "ajuste": 31956, "descuento": { "tipo": "COMP", "valor": 100 } }
+      ],
+      "espera": { "renglones": [58586, 120114, 9430, 3150, 0], "descuentoDeCuenta": 0, "total": 191280 }
+    },
+    {
+      "renglones": [{ "precio": 7936, "cantidad": 1 }],
+      "cuenta": { "tipo": "COMP", "valor": 100 },
+      "espera": { "renglones": [7936], "descuentoDeCuenta": 7936, "total": 0 }
+    },
+    {
+      "renglones": [
+        { "precio": 25521, "cantidad": 1, "kg": 0.968, "extras": [2737], "descuento": { "tipo": "FIXED_AMOUNT", "valor": 70.99 } },
+        { "precio": 24977, "cantidad": 4, "descuento": { "tipo": "PERCENTAGE", "valor": 80 } }
+      ],
+      "cuenta": { "tipo": "FIXED_AMOUNT", "valor": 11.95 },
+      "espera": { "renglones": [20342, 19982], "descuentoDeCuenta": 1195, "total": 39129 }
+    },
+    {
+      "renglones": [
+        { "precio": 47296, "cantidad": 2, "extras": [3583], "ajuste": 28124, "descuento": { "tipo": "COMP", "valor": 100 } },
+        { "precio": 1714, "cantidad": 1, "kg": 3.91 },
+        { "precio": 24984, "cantidad": 1, "extras": [863, 1770, 1750] },
+        { "precio": 15610, "cantidad": 4, "ajuste": 13626 },
+        { "precio": 24739, "cantidad": 3, "descuento": { "tipo": "PERCENTAGE", "valor": 20 } }
+      ],
+      "espera": { "renglones": [0, 6702, 29367, 54504, 59374], "descuentoDeCuenta": 0, "total": 149947 }
+    },
+    {
+      "renglones": [
+        { "precio": 26933, "cantidad": 1, "kg": 2.581, "extras": [816] },
+        { "precio": 26860, "cantidad": 1, "ajuste": 8671 },
+        { "precio": 17461, "cantidad": 2, "extras": [50], "descuento": { "tipo": "FIXED_AMOUNT", "valor": 26.34, "tope": 49.49 } },
+        { "precio": 58134, "cantidad": 3, "extras": [3697, 371, 3676] },
+        { "precio": 17392, "cantidad": 3, "descuento": { "tipo": "PERCENTAGE", "valor": 33.33, "tope": 9.3 } }
+      ],
+      "cuenta": { "tipo": "FIXED_AMOUNT", "valor": 165.01, "tope": 25.46 },
+      "espera": { "renglones": [70330, 8671, 32388, 197634, 51246], "descuentoDeCuenta": 2546, "total": 357723 }
+    },
+    {
+      "renglones": [
+        { "precio": 14977, "cantidad": 2 },
+        { "precio": 49161, "cantidad": 1, "kg": 3.987, "extras": [1518, 2787, 3654], "ajuste": 1176 },
+        { "precio": 46263, "cantidad": 1, "kg": 1.572, "extras": [3070, 1464, 1788] }
+      ],
+      "espera": { "renglones": [29954, 12648, 79047], "descuentoDeCuenta": 0, "total": 121649 }
+    },
+    {
+      "renglones": [
+        { "precio": 32801, "cantidad": 1, "extras": [3726, 3861, 2119], "cortesia": true },
+        {
+          "precio": 29946,
+          "cantidad": 1,
+          "extras": [911, 2504, 1967],
+          "ajuste": 22835,
+          "descuento": { "tipo": "PERCENTAGE", "valor": 100 }
+        },
+        { "precio": 32640, "cantidad": 4, "extras": [2595], "descuento": { "tipo": "PERCENTAGE", "valor": 100 } },
+        { "precio": 4021, "cantidad": 2, "extras": [1800, 2522] },
+        { "precio": 18758, "cantidad": 1, "extras": [1794, 1232, 3206], "descuento": { "tipo": "PERCENTAGE", "valor": 25, "tope": 11.54 } }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 10 },
+      "espera": { "renglones": [0, 0, 0, 16686, 23836], "descuentoDeCuenta": 4052, "total": 36470 }
+    },
+    {
+      "renglones": [
+        { "precio": 12138, "cantidad": 4, "cortesia": true },
+        { "precio": 34373, "cantidad": 3 },
+        { "precio": 6919, "cantidad": 1, "descuento": { "tipo": "PERCENTAGE", "valor": 20 } },
+        { "precio": 27056, "cantidad": 1, "kg": 1.013, "descuento": { "tipo": "FIXED_AMOUNT", "valor": 146.94, "tope": 48.86 } },
+        { "precio": 28755, "cantidad": 4, "ajuste": 12425 }
+      ],
+      "espera": { "renglones": [0, 103119, 5535, 22522, 49700], "descuentoDeCuenta": 0, "total": 180876 }
+    },
+    {
+      "renglones": [
+        { "precio": 42388, "cantidad": 2, "extras": [4000] },
+        { "precio": 15051, "cantidad": 2 },
+        { "precio": 46449, "cantidad": 2 },
+        { "precio": 50261, "cantidad": 1 }
+      ],
+      "espera": { "renglones": [92776, 30102, 92898, 50261], "descuentoDeCuenta": 0, "total": 266037 }
+    },
+    {
+      "renglones": [
+        { "precio": 35962, "cantidad": 1, "kg": 2.417, "extras": [1786, 973] },
+        { "precio": 57601, "cantidad": 1, "ajuste": 44112 }
+      ],
+      "espera": { "renglones": [89679, 44112], "descuentoDeCuenta": 0, "total": 133791 }
+    },
+    {
+      "renglones": [
+        { "precio": 11155, "cantidad": 3 },
+        { "precio": 28767, "cantidad": 4, "extras": [2355, 2526] }
+      ],
+      "espera": { "renglones": [33465, 134592], "descuentoDeCuenta": 0, "total": 168057 }
+    },
+    {
+      "renglones": [
+        { "precio": 50314, "cantidad": 4, "ajuste": 15927, "cortesia": true, "descuento": { "tipo": "FIXED_AMOUNT", "valor": 117.82 } },
+        { "precio": 53893, "cantidad": 2, "extras": [776, 951], "ajuste": 40392 },
+        { "precio": 5535, "cantidad": 1 },
+        { "precio": 36165, "cantidad": 4 }
+      ],
+      "espera": { "renglones": [0, 84238, 5535, 144660], "descuentoDeCuenta": 0, "total": 234433 }
+    },
+    {
+      "renglones": [
+        { "precio": 9997, "cantidad": 4, "ajuste": 1979, "descuento": { "tipo": "PERCENTAGE", "valor": 12.5 } },
+        { "precio": 27058, "cantidad": 2, "extras": [70, 366] },
+        { "precio": 10331, "cantidad": 1, "descuento": { "tipo": "FIXED_AMOUNT", "valor": 32.16, "tope": 27.18 } }
+      ],
+      "espera": { "renglones": [6926, 54988, 7613], "descuentoDeCuenta": 0, "total": 69527 }
+    },
+    {
+      "renglones": [
+        { "precio": 38218, "cantidad": 4 },
+        { "precio": 43935, "cantidad": 4, "cortesia": true }
+      ],
+      "espera": { "renglones": [152872, 0], "descuentoDeCuenta": 0, "total": 152872 }
+    },
+    {
+      "renglones": [
+        { "precio": 7113, "cantidad": 3, "ajuste": 4039, "descuento": { "tipo": "PERCENTAGE", "valor": 20 } },
+        { "precio": 11472, "cantidad": 3, "cortesia": true, "descuento": { "tipo": "PERCENTAGE", "valor": 25 } }
+      ],
+      "cuenta": { "tipo": "FIXED_AMOUNT", "valor": 190.21 },
+      "espera": { "renglones": [9694, 0], "descuentoDeCuenta": 9694, "total": 0 }
+    },
+    {
+      "renglones": [
+        { "precio": 49103, "cantidad": 2 },
+        { "precio": 44198, "cantidad": 1, "kg": 3.123, "extras": [935, 2661, 2766] },
+        { "precio": 11920, "cantidad": 3, "extras": [2468, 3274] },
+        {
+          "precio": 36664,
+          "cantidad": 4,
+          "extras": [3977, 1211, 1364],
+          "cortesia": true,
+          "descuento": { "tipo": "PERCENTAGE", "valor": 15 }
+        }
+      ],
+      "cuenta": { "tipo": "COMP", "valor": 100 },
+      "espera": { "renglones": [98206, 144392, 52986, 0], "descuentoDeCuenta": 295584, "total": 0 }
+    },
+    {
+      "renglones": [
+        { "precio": 58175, "cantidad": 3, "extras": [92, 546] },
+        { "precio": 42551, "cantidad": 2, "descuento": { "tipo": "FIXED_AMOUNT", "valor": 191.12, "tope": 24.52 } }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 15, "tope": 31.14 },
+      "espera": { "renglones": [176439, 82650], "descuentoDeCuenta": 3114, "total": 255975 }
+    },
+    {
+      "renglones": [
+        { "precio": 326, "cantidad": 3, "ajuste": 251, "descuento": { "tipo": "FIXED_AMOUNT", "valor": 50.79 } },
+        { "precio": 49399, "cantidad": 2 },
+        { "precio": 23084, "cantidad": 4, "extras": [184] },
+        { "precio": 4665, "cantidad": 4, "descuento": { "tipo": "COMP", "valor": 100 } },
+        { "precio": 17645, "cantidad": 1, "kg": 3.141, "extras": [1876], "ajuste": 9653 }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 80, "tope": 44.16 },
+      "espera": { "renglones": [0, 98798, 93072, 0, 32196], "descuentoDeCuenta": 4416, "total": 219650 }
+    },
+    {
+      "renglones": [
+        { "precio": 23391, "cantidad": 1, "kg": 0.24, "extras": [3473, 1838] },
+        {
+          "precio": 25437,
+          "cantidad": 1,
+          "extras": [1715, 2195, 1627],
+          "ajuste": 5515,
+          "descuento": { "tipo": "FIXED_AMOUNT", "valor": 67.04 }
+        },
+        { "precio": 58295, "cantidad": 2, "descuento": { "tipo": "PERCENTAGE", "valor": 80 } },
+        { "precio": 16030, "cantidad": 2, "extras": [1405, 3869, 3292], "descuento": { "tipo": "FIXED_AMOUNT", "valor": 30.18 } }
+      ],
+      "espera": { "renglones": [10925, 4348, 23318, 46174], "descuentoDeCuenta": 0, "total": 84765 }
+    },
+    {
+      "renglones": [
+        { "precio": 4049, "cantidad": 4, "descuento": { "tipo": "COMP", "valor": 100, "tope": 32.19 } },
+        { "precio": 46082, "cantidad": 4, "extras": [1140, 2750] },
+        { "precio": 58510, "cantidad": 3 },
+        { "precio": 42923, "cantidad": 4, "descuento": { "tipo": "FIXED_AMOUNT", "valor": 50.8, "tope": 29.61 } }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 12.5, "tope": 9.67 },
+      "espera": { "renglones": [12977, 199888, 175530, 168731], "descuentoDeCuenta": 967, "total": 556159 }
+    },
+    {
+      "renglones": [
+        { "precio": 49753, "cantidad": 1, "extras": [952, 2870], "descuento": { "tipo": "PERCENTAGE", "valor": 10 } },
+        { "precio": 26426, "cantidad": 3 },
+        { "precio": 36140, "cantidad": 2 },
+        { "precio": 13673, "cantidad": 4 },
+        { "precio": 2107, "cantidad": 3, "ajuste": 371, "descuento": { "tipo": "COMP", "valor": 100 } }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 25 },
+      "espera": { "renglones": [48217, 79278, 72280, 54692, 0], "descuentoDeCuenta": 63617, "total": 190850 }
+    },
+    {
+      "renglones": [
+        { "precio": 11015, "cantidad": 3, "extras": [3339, 40, 3760], "ajuste": 2192 },
+        { "precio": 29434, "cantidad": 1 },
+        { "precio": 12225, "cantidad": 1, "kg": 3.06, "ajuste": 7372 }
+      ],
+      "espera": { "renglones": [27993, 29434, 22558], "descuentoDeCuenta": 0, "total": 79985 }
+    },
+    {
+      "renglones": [
+        { "precio": 41265, "cantidad": 3 },
+        { "precio": 5851, "cantidad": 1, "kg": 0.678, "descuento": { "tipo": "FIXED_AMOUNT", "valor": 88.01 } }
+      ],
+      "espera": { "renglones": [123795, 0], "descuentoDeCuenta": 0, "total": 123795 }
+    },
+    {
+      "renglones": [{ "precio": 5827, "cantidad": 1, "kg": 0.212, "ajuste": 1353 }],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 33.33 },
+      "espera": { "renglones": [287], "descuentoDeCuenta": 96, "total": 191 }
+    },
+    {
+      "renglones": [{ "precio": 397, "cantidad": 2, "descuento": { "tipo": "PERCENTAGE", "valor": 50 } }],
+      "cuenta": { "tipo": "COMP", "valor": 100 },
+      "espera": { "renglones": [397], "descuentoDeCuenta": 397, "total": 0 }
+    },
+    {
+      "renglones": [{ "precio": 4062, "cantidad": 1 }],
+      "cuenta": { "tipo": "FIXED_AMOUNT", "valor": 175.6 },
+      "espera": { "renglones": [4062], "descuentoDeCuenta": 4062, "total": 0 }
+    },
+    {
+      "renglones": [
+        { "precio": 15194, "cantidad": 1, "extras": [672, 2448], "descuento": { "tipo": "COMP", "valor": 100 } },
+        { "precio": 41519, "cantidad": 4, "extras": [1374], "descuento": { "tipo": "PERCENTAGE", "valor": 25 } },
+        { "precio": 48328, "cantidad": 3 },
+        { "precio": 44730, "cantidad": 3 },
+        { "precio": 38804, "cantidad": 1, "extras": [636, 3707] }
+      ],
+      "espera": { "renglones": [0, 128679, 144984, 134190, 43147], "descuentoDeCuenta": 0, "total": 451000 }
+    },
+    {
+      "renglones": [
+        { "precio": 37174, "cantidad": 1, "extras": [3453] },
+        { "precio": 17514, "cantidad": 3 },
+        { "precio": 1956, "cantidad": 1, "kg": 1.129 },
+        { "precio": 45343, "cantidad": 1, "kg": 1.335, "extras": [2963, 2013], "ajuste": 23764 }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 9.2 },
+      "espera": { "renglones": [40627, 52542, 2208, 36701], "descuentoDeCuenta": 12151, "total": 119927 }
+    },
+    {
+      "renglones": [
+        { "precio": 17603, "cantidad": 4 },
+        { "precio": 1168, "cantidad": 1, "kg": 2.256, "ajuste": 208, "descuento": { "tipo": "PERCENTAGE", "valor": 20 } },
+        { "precio": 5907, "cantidad": 2 },
+        { "precio": 18550, "cantidad": 3 },
+        { "precio": 28201, "cantidad": 1, "kg": 2.483, "extras": [129, 2966, 3153], "descuento": { "tipo": "PERCENTAGE", "valor": 15 } }
+      ],
+      "cuenta": { "tipo": "FIXED_AMOUNT", "valor": 101.38, "tope": 31 },
+      "espera": { "renglones": [70412, 375, 11814, 55650, 64830], "descuentoDeCuenta": 3100, "total": 199981 }
+    },
+    {
+      "renglones": [
+        { "precio": 41856, "cantidad": 3 },
+        { "precio": 12187, "cantidad": 3, "ajuste": 10636 },
+        { "precio": 1939, "cantidad": 2, "extras": [2003, 3526], "descuento": { "tipo": "FIXED_AMOUNT", "valor": 140.41 } },
+        { "precio": 8099, "cantidad": 2, "extras": [807], "descuento": { "tipo": "PERCENTAGE", "valor": 20 } },
+        { "precio": 26873, "cantidad": 4, "extras": [3319], "descuento": { "tipo": "PERCENTAGE", "valor": 50, "tope": 16.52 } }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 80 },
+      "espera": { "renglones": [125568, 31908, 895, 14250, 119116], "descuentoDeCuenta": 233390, "total": 58347 }
+    },
+    {
+      "renglones": [
+        { "precio": 40426, "cantidad": 1, "kg": 0.671, "cortesia": true },
+        { "precio": 7132, "cantidad": 3, "extras": [2705, 809], "ajuste": 2525 },
+        { "precio": 46721, "cantidad": 1, "kg": 3.272, "cortesia": true, "descuento": { "tipo": "COMP", "valor": 100 } },
+        { "precio": 56908, "cantidad": 4, "descuento": { "tipo": "PERCENTAGE", "valor": 12.5 } },
+        { "precio": 47794, "cantidad": 1 }
+      ],
+      "espera": { "renglones": [0, 18117, 0, 199178, 47794], "descuentoDeCuenta": 0, "total": 265089 }
+    },
+    {
+      "renglones": [
+        { "precio": 1849, "cantidad": 1, "kg": 0.862, "ajuste": 866, "descuento": { "tipo": "PERCENTAGE", "valor": 15 } },
+        { "precio": 29167, "cantidad": 1, "extras": [2091, 1280], "ajuste": 15098, "descuento": { "tipo": "PERCENTAGE", "valor": 33.33 } },
+        { "precio": 31098, "cantidad": 1, "kg": 1.526 },
+        { "precio": 56206, "cantidad": 1 },
+        { "precio": 27593, "cantidad": 1, "extras": [3349, 3813] }
+      ],
+      "espera": { "renglones": [634, 12313, 47456, 56206, 34755], "descuentoDeCuenta": 0, "total": 151364 }
+    },
+    {
+      "renglones": [
+        { "precio": 30039, "cantidad": 1 },
+        { "precio": 40613, "cantidad": 4 },
+        { "precio": 23629, "cantidad": 1, "extras": [2950, 468], "descuento": { "tipo": "COMP", "valor": 100 } }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 15, "tope": 44.3 },
+      "espera": { "renglones": [30039, 162452, 0], "descuentoDeCuenta": 4430, "total": 188061 }
+    },
+    {
+      "renglones": [
+        { "precio": 12585, "cantidad": 1, "extras": [1025, 1480] },
+        { "precio": 57995, "cantidad": 1, "descuento": { "tipo": "COMP", "valor": 100 } },
+        { "precio": 13195, "cantidad": 1 }
+      ],
+      "espera": { "renglones": [15090, 0, 13195], "descuentoDeCuenta": 0, "total": 28285 }
+    },
+    {
+      "renglones": [
+        { "precio": 42184, "cantidad": 2, "descuento": { "tipo": "COMP", "valor": 100 } },
+        { "precio": 50658, "cantidad": 4 }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 20 },
+      "espera": { "renglones": [0, 202632], "descuentoDeCuenta": 40526, "total": 162106 }
+    },
+    {
+      "renglones": [{ "precio": 13393, "cantidad": 1, "extras": [2868, 1372, 1270] }],
+      "cuenta": { "tipo": "FIXED_AMOUNT", "valor": 122.68, "tope": 47.7 },
+      "espera": { "renglones": [18903], "descuentoDeCuenta": 4770, "total": 14133 }
+    },
+    {
+      "renglones": [
+        { "precio": 8553, "cantidad": 1, "kg": 3.133, "cortesia": true },
+        { "precio": 39601, "cantidad": 1, "kg": 3.337, "extras": [2463, 3220], "descuento": { "tipo": "PERCENTAGE", "valor": 20 } },
+        { "precio": 5189, "cantidad": 1 },
+        { "precio": 43177, "cantidad": 1, "extras": [235] },
+        { "precio": 53360, "cantidad": 1 }
+      ],
+      "espera": { "renglones": [0, 110266, 5189, 43412, 53360], "descuentoDeCuenta": 0, "total": 212227 }
+    },
+    {
+      "renglones": [
+        { "precio": 28591, "cantidad": 1, "kg": 2.574, "extras": [1300] },
+        { "precio": 57054, "cantidad": 1, "kg": 3.309 }
+      ],
+      "cuenta": { "tipo": "FIXED_AMOUNT", "valor": 155.42, "tope": 18.79 },
+      "espera": { "renglones": [74893, 188792], "descuentoDeCuenta": 1879, "total": 261806 }
+    },
+    {
+      "renglones": [{ "precio": 40199, "cantidad": 2 }],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 12.5 },
+      "espera": { "renglones": [80398], "descuentoDeCuenta": 10050, "total": 70348 }
+    },
+    {
+      "renglones": [
+        {
+          "precio": 702,
+          "cantidad": 3,
+          "extras": [377],
+          "ajuste": 687,
+          "cortesia": true,
+          "descuento": { "tipo": "PERCENTAGE", "valor": 80, "tope": 36.51 }
+        },
+        { "precio": 3164, "cantidad": 4 },
+        { "precio": 2959, "cantidad": 4, "extras": [1636, 1429] },
+        { "precio": 32493, "cantidad": 1, "descuento": { "tipo": "PERCENTAGE", "valor": 33.33 } }
+      ],
+      "cuenta": { "tipo": "COMP", "valor": 100 },
+      "espera": { "renglones": [0, 12656, 24096, 21663], "descuentoDeCuenta": 58415, "total": 0 }
+    },
+    {
+      "renglones": [
+        { "precio": 41055, "cantidad": 1, "extras": [1796], "descuento": { "tipo": "FIXED_AMOUNT", "valor": 179.68 } },
+        { "precio": 29625, "cantidad": 4 },
+        { "precio": 27180, "cantidad": 3 },
+        { "precio": 1664, "cantidad": 3, "extras": [3337, 754, 936], "ajuste": 909 }
+      ],
+      "espera": { "renglones": [24883, 118500, 81540, 17808], "descuentoDeCuenta": 0, "total": 242731 }
+    },
+    {
+      "renglones": [
+        { "precio": 19609, "cantidad": 1, "extras": [2089, 1957, 1262] },
+        { "precio": 8300, "cantidad": 4, "ajuste": 1779 },
+        { "precio": 45883, "cantidad": 4, "ajuste": 5087 },
+        { "precio": 55612, "cantidad": 1 }
+      ],
+      "cuenta": { "tipo": "COMP", "valor": 100 },
+      "espera": { "renglones": [24917, 7116, 20348, 55612], "descuentoDeCuenta": 107993, "total": 0 }
+    },
+    {
+      "renglones": [
+        { "precio": 7597, "cantidad": 3, "descuento": { "tipo": "PERCENTAGE", "valor": 20 } },
+        { "precio": 47527, "cantidad": 2, "extras": [3775] },
+        {
+          "precio": 12151,
+          "cantidad": 1,
+          "extras": [1752, 1098, 3082],
+          "cortesia": true,
+          "descuento": { "tipo": "FIXED_AMOUNT", "valor": 14.71 }
+        }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 10 },
+      "espera": { "renglones": [18233, 102604, 0], "descuentoDeCuenta": 12084, "total": 108753 }
+    },
+    {
+      "renglones": [{ "precio": 35589, "cantidad": 1, "kg": 3.5 }],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 33.33 },
+      "espera": { "renglones": [124562], "descuentoDeCuenta": 41517, "total": 83045 }
+    },
+    {
+      "renglones": [
+        { "precio": 27912, "cantidad": 3, "extras": [3280, 105, 1188], "descuento": { "tipo": "COMP", "valor": 100 } },
+        { "precio": 52309, "cantidad": 2, "extras": [3936, 2828] },
+        { "precio": 41297, "cantidad": 2 }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 12.5, "tope": 21.55 },
+      "espera": { "renglones": [0, 118146, 82594], "descuentoDeCuenta": 2155, "total": 198585 }
+    },
+    {
+      "renglones": [{ "precio": 34504, "cantidad": 1 }],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 15 },
+      "espera": { "renglones": [34504], "descuentoDeCuenta": 5176, "total": 29328 }
+    },
+    {
+      "renglones": [
+        { "precio": 11517, "cantidad": 1, "kg": 3.829, "extras": [1586], "ajuste": 6235 },
+        { "precio": 47595, "cantidad": 1, "kg": 1.841, "descuento": { "tipo": "COMP", "valor": 100 } },
+        { "precio": 4065, "cantidad": 2, "extras": [564] },
+        { "precio": 47046, "cantidad": 3, "descuento": { "tipo": "PERCENTAGE", "valor": 10 } }
+      ],
+      "espera": { "renglones": [25460, 0, 9258, 127024], "descuentoDeCuenta": 0, "total": 161742 }
+    },
+    {
+      "renglones": [
+        { "precio": 31946, "cantidad": 3 },
+        { "precio": 51197, "cantidad": 1, "kg": 2.135 },
+        { "precio": 59564, "cantidad": 3, "extras": [2314, 3829] }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 9.2 },
+      "espera": { "renglones": [95838, 109306, 197121], "descuentoDeCuenta": 37008, "total": 365257 }
+    },
+    {
+      "renglones": [
+        { "precio": 5543, "cantidad": 1 },
+        { "precio": 31165, "cantidad": 1, "extras": [1920, 2589], "ajuste": 6229, "descuento": { "tipo": "PERCENTAGE", "valor": 25 } }
+      ],
+      "cuenta": { "tipo": "FIXED_AMOUNT", "valor": 150.98 },
+      "espera": { "renglones": [5543, 8053], "descuentoDeCuenta": 13596, "total": 0 }
+    },
+    {
+      "renglones": [
+        { "precio": 34996, "cantidad": 3, "extras": [2633, 756], "descuento": { "tipo": "PERCENTAGE", "valor": 80 } },
+        { "precio": 8220, "cantidad": 1, "descuento": { "tipo": "PERCENTAGE", "valor": 5, "tope": 14.62 } },
+        { "precio": 55058, "cantidad": 2, "ajuste": 45644, "descuento": { "tipo": "FIXED_AMOUNT", "valor": 164.01 } }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 50 },
+      "espera": { "renglones": [23031, 7809, 74887], "descuentoDeCuenta": 52864, "total": 52863 }
+    },
+    {
+      "renglones": [{ "precio": 53269, "cantidad": 1, "extras": [3978, 1494, 2530], "cortesia": true }],
+      "espera": { "renglones": [0], "descuentoDeCuenta": 0, "total": 0 }
+    },
+    {
+      "renglones": [
+        { "precio": 44204, "cantidad": 1 },
+        { "precio": 16061, "cantidad": 1, "extras": [3183, 1382, 3410], "descuento": { "tipo": "COMP", "valor": 100 } },
+        { "precio": 45540, "cantidad": 3 },
+        { "precio": 4616, "cantidad": 2, "extras": [3956, 17, 2198], "descuento": { "tipo": "PERCENTAGE", "valor": 5 } }
+      ],
+      "espera": { "renglones": [44204, 0, 136620, 20495], "descuentoDeCuenta": 0, "total": 201319 }
+    },
+    {
+      "renglones": [
+        { "precio": 42976, "cantidad": 2, "descuento": { "tipo": "PERCENTAGE", "valor": 20 } },
+        { "precio": 29540, "cantidad": 2, "descuento": { "tipo": "PERCENTAGE", "valor": 80 } },
+        { "precio": 13385, "cantidad": 3, "extras": [3242, 2756], "cortesia": true },
+        { "precio": 44784, "cantidad": 1, "kg": 0.036, "descuento": { "tipo": "COMP", "valor": 100 } }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 10 },
+      "espera": { "renglones": [68762, 11816, 0, 0], "descuentoDeCuenta": 8058, "total": 72520 }
+    },
+    {
+      "renglones": [
+        { "precio": 35943, "cantidad": 3, "extras": [95, 1754, 2602] },
+        { "precio": 27352, "cantidad": 1, "kg": 3.744, "descuento": { "tipo": "FIXED_AMOUNT", "valor": 122.21, "tope": 16.65 } },
+        { "precio": 27042, "cantidad": 2, "ajuste": 22763, "descuento": { "tipo": "FIXED_AMOUNT", "valor": 106.43 } },
+        { "precio": 30880, "cantidad": 1, "kg": 3.733 },
+        { "precio": 11374, "cantidad": 1, "descuento": { "tipo": "COMP", "valor": 100 } }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 25 },
+      "espera": { "renglones": [121182, 100741, 34883, 115275, 0], "descuentoDeCuenta": 93020, "total": 279061 }
+    },
+    {
+      "renglones": [
+        { "precio": 16515, "cantidad": 2 },
+        { "precio": 16266, "cantidad": 4 },
+        { "precio": 16963, "cantidad": 4, "ajuste": 9283 }
+      ],
+      "cuenta": { "tipo": "FIXED_AMOUNT", "valor": 62.44 },
+      "espera": { "renglones": [33030, 65064, 37132], "descuentoDeCuenta": 6244, "total": 128982 }
+    },
+    {
+      "renglones": [
+        { "precio": 11997, "cantidad": 2, "extras": [1801, 3308, 2121] },
+        {
+          "precio": 55502,
+          "cantidad": 4,
+          "extras": [136, 1607],
+          "cortesia": true,
+          "descuento": { "tipo": "FIXED_AMOUNT", "valor": 91.35 }
+        },
+        { "precio": 33580, "cantidad": 1, "extras": [1330], "ajuste": 17380 },
+        { "precio": 44049, "cantidad": 1 },
+        { "precio": 39966, "cantidad": 3 }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 100 },
+      "espera": { "renglones": [38454, 0, 18710, 44049, 119898], "descuentoDeCuenta": 221111, "total": 0 }
+    },
+    {
+      "renglones": [
+        { "precio": 47663, "cantidad": 2, "extras": [1987, 3144], "descuento": { "tipo": "COMP", "valor": 100 } },
+        { "precio": 12412, "cantidad": 2, "extras": [2991], "cortesia": true, "descuento": { "tipo": "PERCENTAGE", "valor": 33.33 } },
+        { "precio": 49281, "cantidad": 2, "extras": [326, 3770, 2986] }
+      ],
+      "espera": { "renglones": [0, 0, 112726], "descuentoDeCuenta": 0, "total": 112726 }
+    },
+    {
+      "renglones": [
+        { "precio": 27233, "cantidad": 3, "descuento": { "tipo": "FIXED_AMOUNT", "valor": 88.65, "tope": 8.05 } },
+        { "precio": 44505, "cantidad": 1, "kg": 3.845, "ajuste": 28861 },
+        { "precio": 52652, "cantidad": 4, "descuento": { "tipo": "PERCENTAGE", "valor": 80 } },
+        { "precio": 32950, "cantidad": 2, "extras": [1023], "ajuste": 26169 }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 33.33, "tope": 19.26 },
+      "espera": { "renglones": [80894, 110971, 42122, 54384], "descuentoDeCuenta": 1926, "total": 286445 }
+    },
+    {
+      "renglones": [{ "precio": 27230, "cantidad": 2 }],
+      "cuenta": { "tipo": "FIXED_AMOUNT", "valor": 82.33 },
+      "espera": { "renglones": [54460], "descuentoDeCuenta": 8233, "total": 46227 }
+    },
+    {
+      "renglones": [{ "precio": 34965, "cantidad": 4, "extras": [1966, 1197], "descuento": { "tipo": "PERCENTAGE", "valor": 50 } }],
+      "cuenta": { "tipo": "FIXED_AMOUNT", "valor": 125.42 },
+      "espera": { "renglones": [76256], "descuentoDeCuenta": 12542, "total": 63714 }
+    },
+    {
+      "renglones": [
+        { "precio": 12928, "cantidad": 3, "descuento": { "tipo": "FIXED_AMOUNT", "valor": 9.15 } },
+        { "precio": 1938, "cantidad": 1 },
+        { "precio": 57038, "cantidad": 2, "ajuste": 15438, "descuento": { "tipo": "PERCENTAGE", "valor": 5 } },
+        { "precio": 36726, "cantidad": 1 },
+        { "precio": 1654, "cantidad": 3, "extras": [1413, 1518] }
+      ],
+      "espera": { "renglones": [37869, 1938, 29332, 36726, 13755], "descuentoDeCuenta": 0, "total": 119620 }
+    },
+    {
+      "renglones": [
+        { "precio": 31045, "cantidad": 3, "extras": [2034, 3311, 2305], "descuento": { "tipo": "PERCENTAGE", "valor": 50 } },
+        { "precio": 58835, "cantidad": 4 },
+        { "precio": 37468, "cantidad": 1, "kg": 1.976, "ajuste": 20851, "descuento": { "tipo": "COMP", "valor": 100 } },
+        { "precio": 26304, "cantidad": 1, "extras": [3358, 2234, 2109], "descuento": { "tipo": "PERCENTAGE", "valor": 12.5 } },
+        { "precio": 2515, "cantidad": 2, "extras": [2] }
+      ],
+      "cuenta": { "tipo": "FIXED_AMOUNT", "valor": 53.07, "tope": 46.51 },
+      "espera": { "renglones": [58042, 235340, 0, 29754, 5034], "descuentoDeCuenta": 4651, "total": 323519 }
+    },
+    {
+      "renglones": [
+        { "precio": 20863, "cantidad": 4, "descuento": { "tipo": "PERCENTAGE", "valor": 20 } },
+        { "precio": 19218, "cantidad": 1, "kg": 3.494, "extras": [3054, 2, 1704] }
+      ],
+      "espera": { "renglones": [66762, 71908], "descuentoDeCuenta": 0, "total": 138670 }
+    },
+    {
+      "renglones": [{ "precio": 28783, "cantidad": 1, "descuento": { "tipo": "FIXED_AMOUNT", "valor": 94.62 } }],
+      "espera": { "renglones": [19321], "descuentoDeCuenta": 0, "total": 19321 }
+    },
+    {
+      "renglones": [
+        { "precio": 50630, "cantidad": 2, "ajuste": 25632, "descuento": { "tipo": "COMP", "valor": 100 } },
+        { "precio": 7689, "cantidad": 1, "extras": [831, 2402], "ajuste": 1834 },
+        { "precio": 58819, "cantidad": 3, "descuento": { "tipo": "PERCENTAGE", "valor": 25 } },
+        { "precio": 50815, "cantidad": 1, "extras": [2943], "ajuste": 33531, "descuento": { "tipo": "PERCENTAGE", "valor": 15 } }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 100 },
+      "espera": { "renglones": [0, 5067, 132343, 31003], "descuentoDeCuenta": 168413, "total": 0 }
+    },
+    {
+      "renglones": [
+        { "precio": 59047, "cantidad": 1 },
+        { "precio": 46425, "cantidad": 4, "descuento": { "tipo": "PERCENTAGE", "valor": 100 } },
+        { "precio": 4697, "cantidad": 4, "extras": [3973, 1344, 2787] },
+        { "precio": 19493, "cantidad": 1 },
+        { "precio": 38860, "cantidad": 3, "descuento": { "tipo": "PERCENTAGE", "valor": 12.5 } }
+      ],
+      "cuenta": { "tipo": "FIXED_AMOUNT", "valor": 189.53, "tope": 27.99 },
+      "espera": { "renglones": [59047, 0, 51204, 19493, 102007], "descuentoDeCuenta": 2799, "total": 228952 }
+    },
+    {
+      "renglones": [{ "precio": 30395, "cantidad": 3, "extras": [2198, 1817, 1677] }],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 20, "tope": 39.36 },
+      "espera": { "renglones": [108261], "descuentoDeCuenta": 3936, "total": 104325 }
+    },
+    {
+      "renglones": [
+        { "precio": 11515, "cantidad": 4, "extras": [1558] },
+        { "precio": 40487, "cantidad": 2 },
+        { "precio": 32593, "cantidad": 2, "extras": [1857, 261], "descuento": { "tipo": "PERCENTAGE", "valor": 20, "tope": 15.26 } }
+      ],
+      "espera": { "renglones": [52292, 80974, 67896], "descuentoDeCuenta": 0, "total": 201162 }
+    },
+    {
+      "renglones": [
+        { "precio": 22898, "cantidad": 3, "extras": [1055, 2010] },
+        { "precio": 54357, "cantidad": 2 },
+        { "precio": 53733, "cantidad": 4, "extras": [1606, 64], "cortesia": true }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 12.5 },
+      "espera": { "renglones": [77889, 108714, 0], "descuentoDeCuenta": 23325, "total": 163278 }
+    },
+    {
+      "renglones": [
+        { "precio": 41549, "cantidad": 1, "kg": 1.836, "ajuste": 21610 },
+        { "precio": 3418, "cantidad": 3 },
+        { "precio": 23358, "cantidad": 2, "extras": [1390], "ajuste": 22935, "descuento": { "tipo": "FIXED_AMOUNT", "valor": 167.69 } },
+        { "precio": 5104, "cantidad": 1, "kg": 1.363, "extras": [257] },
+        { "precio": 55235, "cantidad": 3, "ajuste": 41458 }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 15 },
+      "espera": { "renglones": [39676, 10254, 31881, 7214, 124374], "descuentoDeCuenta": 32010, "total": 181389 }
+    },
+    {
+      "renglones": [
+        { "precio": 36486, "cantidad": 3, "extras": [3069, 1376, 212], "descuento": { "tipo": "COMP", "valor": 100 } },
+        { "precio": 41048, "cantidad": 4 },
+        { "precio": 27692, "cantidad": 1, "kg": 3.038 },
+        { "precio": 45944, "cantidad": 1, "descuento": { "tipo": "PERCENTAGE", "valor": 33.33 } }
+      ],
+      "espera": { "renglones": [0, 164192, 84128, 30631], "descuentoDeCuenta": 0, "total": 278951 }
+    },
+    {
+      "renglones": [
+        { "precio": 7052, "cantidad": 1, "descuento": { "tipo": "PERCENTAGE", "valor": 9.2 } },
+        { "precio": 30294, "cantidad": 3, "ajuste": 1711 }
+      ],
+      "espera": { "renglones": [6403, 5133], "descuentoDeCuenta": 0, "total": 11536 }
+    },
+    {
+      "renglones": [{ "precio": 4401, "cantidad": 3, "descuento": { "tipo": "FIXED_AMOUNT", "valor": 2.77, "tope": 45.73 } }],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 10 },
+      "espera": { "renglones": [12926], "descuentoDeCuenta": 1293, "total": 11633 }
+    },
+    {
+      "renglones": [
+        { "precio": 3224, "cantidad": 4, "descuento": { "tipo": "PERCENTAGE", "valor": 15, "tope": 8.1 } },
+        { "precio": 2062, "cantidad": 1, "kg": 3.353, "extras": [544, 558, 2041], "cortesia": true },
+        { "precio": 2215, "cantidad": 1, "descuento": { "tipo": "FIXED_AMOUNT", "valor": 6.74, "tope": 15.65 } },
+        { "precio": 2956, "cantidad": 1 },
+        { "precio": 14575, "cantidad": 1, "kg": 3.669 }
+      ],
+      "espera": { "renglones": [12086, 0, 1541, 2956, 53476], "descuentoDeCuenta": 0, "total": 70059 }
+    },
+    {
+      "renglones": [
+        { "precio": 41868, "cantidad": 1, "kg": 2.089, "ajuste": 23797, "descuento": { "tipo": "PERCENTAGE", "valor": 33.33 } },
+        { "precio": 18053, "cantidad": 3 },
+        { "precio": 1304, "cantidad": 1, "kg": 1.848 },
+        { "precio": 8552, "cantidad": 1, "extras": [3784], "ajuste": 5813 }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 9.2, "tope": 33 },
+      "espera": { "renglones": [33143, 54159, 2410, 9597], "descuentoDeCuenta": 3300, "total": 96009 }
+    },
+    {
+      "renglones": [
+        { "precio": 15359, "cantidad": 4 },
+        { "precio": 10380, "cantidad": 1 },
+        { "precio": 18718, "cantidad": 1, "descuento": { "tipo": "PERCENTAGE", "valor": 25 } }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 12.5, "tope": 41.9 },
+      "espera": { "renglones": [61436, 10380, 14038], "descuentoDeCuenta": 4190, "total": 81664 }
+    },
+    {
+      "renglones": [
+        { "precio": 19356, "cantidad": 1, "descuento": { "tipo": "COMP", "valor": 100 } },
+        { "precio": 28189, "cantidad": 1, "descuento": { "tipo": "PERCENTAGE", "valor": 33.33 } }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 50 },
+      "espera": { "renglones": [0, 18794], "descuentoDeCuenta": 9397, "total": 9397 }
+    },
+    {
+      "renglones": [
+        { "precio": 44534, "cantidad": 1, "kg": 2.402, "extras": [3257, 1737] },
+        { "precio": 14741, "cantidad": 4, "extras": [3976, 1632], "cortesia": true },
+        { "precio": 48101, "cantidad": 4, "ajuste": 2745 },
+        {
+          "precio": 59899,
+          "cantidad": 2,
+          "extras": [2698, 1296, 2005],
+          "ajuste": 13254,
+          "descuento": { "tipo": "PERCENTAGE", "valor": 33.33, "tope": 40.06 }
+        },
+        { "precio": 49557, "cantidad": 1, "extras": [1925, 1388, 3126], "descuento": { "tipo": "PERCENTAGE", "valor": 15 } }
+      ],
+      "cuenta": { "tipo": "COMP", "valor": 100 },
+      "espera": { "renglones": [111965, 0, 10980, 34500, 47597], "descuentoDeCuenta": 205042, "total": 0 }
+    },
+    {
+      "renglones": [{ "precio": 8179, "cantidad": 3, "extras": [3836] }],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 20 },
+      "espera": { "renglones": [36045], "descuentoDeCuenta": 7209, "total": 28836 }
+    },
+    {
+      "renglones": [{ "precio": 49177, "cantidad": 4, "descuento": { "tipo": "PERCENTAGE", "valor": 10 } }],
+      "espera": { "renglones": [177037], "descuentoDeCuenta": 0, "total": 177037 }
+    },
+    {
+      "renglones": [
+        { "precio": 48511, "cantidad": 1, "extras": [1127, 651] },
+        { "precio": 54118, "cantidad": 3, "descuento": { "tipo": "PERCENTAGE", "valor": 20 } },
+        { "precio": 16355, "cantidad": 3 },
+        { "precio": 29331, "cantidad": 1, "kg": 3.527, "extras": [122] }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 12.5 },
+      "espera": { "renglones": [50289, 129883, 49065, 103572], "descuentoDeCuenta": 41601, "total": 291208 }
+    },
+    {
+      "renglones": [
+        { "precio": 32414, "cantidad": 2, "cortesia": true },
+        { "precio": 29548, "cantidad": 4 }
+      ],
+      "espera": { "renglones": [0, 118192], "descuentoDeCuenta": 0, "total": 118192 }
+    },
+    {
+      "renglones": [{ "precio": 6473, "cantidad": 3, "extras": [3949, 676, 1354] }],
+      "espera": { "renglones": [37356], "descuentoDeCuenta": 0, "total": 37356 }
+    },
+    { "renglones": [{ "precio": 20763, "cantidad": 3 }], "espera": { "renglones": [62289], "descuentoDeCuenta": 0, "total": 62289 } },
+    {
+      "renglones": [
+        { "precio": 26264, "cantidad": 1 },
+        { "precio": 22389, "cantidad": 1 },
+        { "precio": 43972, "cantidad": 1, "cortesia": true, "descuento": { "tipo": "FIXED_AMOUNT", "valor": 15.2 } },
+        { "precio": 47643, "cantidad": 1, "descuento": { "tipo": "COMP", "valor": 100 } }
+      ],
+      "cuenta": { "tipo": "COMP", "valor": 100, "tope": 15.85 },
+      "espera": { "renglones": [26264, 22389, 0, 0], "descuentoDeCuenta": 1585, "total": 47068 }
+    },
+    {
+      "renglones": [
+        { "precio": 43400, "cantidad": 4 },
+        { "precio": 38056, "cantidad": 1 },
+        { "precio": 26092, "cantidad": 2, "extras": [3718], "descuento": { "tipo": "FIXED_AMOUNT", "valor": 130.11 } },
+        { "precio": 56168, "cantidad": 2 }
+      ],
+      "espera": { "renglones": [173600, 38056, 46609, 112336], "descuentoDeCuenta": 0, "total": 370601 }
+    },
+    {
+      "renglones": [
+        { "precio": 58217, "cantidad": 1, "kg": 0.208 },
+        { "precio": 7802, "cantidad": 1, "kg": 1.738 },
+        {
+          "precio": 5151,
+          "cantidad": 4,
+          "extras": [3980, 1653, 3861],
+          "cortesia": true,
+          "descuento": { "tipo": "PERCENTAGE", "valor": 9.2 }
+        }
+      ],
+      "espera": { "renglones": [12109, 13560, 0], "descuentoDeCuenta": 0, "total": 25669 }
+    },
+    {
+      "renglones": [
+        { "precio": 23473, "cantidad": 3, "extras": [1513, 420, 3009] },
+        { "precio": 55940, "cantidad": 4, "extras": [1956] },
+        { "precio": 19432, "cantidad": 1, "extras": [1417, 2214] },
+        { "precio": 35319, "cantidad": 1, "descuento": { "tipo": "PERCENTAGE", "valor": 50 } },
+        { "precio": 20400, "cantidad": 4, "extras": [791, 1499, 134], "cortesia": true }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 50 },
+      "espera": { "renglones": [85245, 231584, 23063, 17659, 0], "descuentoDeCuenta": 178776, "total": 178775 }
+    },
+    {
+      "renglones": [
+        { "precio": 54757, "cantidad": 2 },
+        { "precio": 41182, "cantidad": 3, "cortesia": true }
+      ],
+      "espera": { "renglones": [109514, 0], "descuentoDeCuenta": 0, "total": 109514 }
+    },
+    {
+      "renglones": [{ "precio": 45159, "cantidad": 1, "kg": 0.77, "extras": [2151] }],
+      "espera": { "renglones": [36923], "descuentoDeCuenta": 0, "total": 36923 }
+    },
+    {
+      "renglones": [{ "precio": 11001, "cantidad": 1, "kg": 0.45, "extras": [3925, 676, 1481] }],
+      "espera": { "renglones": [11032], "descuentoDeCuenta": 0, "total": 11032 }
+    },
+    {
+      "renglones": [
+        { "precio": 5377, "cantidad": 1, "extras": [1341], "descuento": { "tipo": "COMP", "valor": 100 } },
+        { "precio": 47799, "cantidad": 2 }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 33.33 },
+      "espera": { "renglones": [0, 95598], "descuentoDeCuenta": 31863, "total": 63735 }
+    },
+    {
+      "renglones": [
+        { "precio": 48378, "cantidad": 1, "kg": 2.616, "extras": [2594], "descuento": { "tipo": "PERCENTAGE", "valor": 10 } },
+        {
+          "precio": 17478,
+          "cantidad": 1,
+          "extras": [1219],
+          "ajuste": 6276,
+          "descuento": { "tipo": "PERCENTAGE", "valor": 10, "tope": 5.38 }
+        }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 10 },
+      "espera": { "renglones": [116236, 6957], "descuentoDeCuenta": 12319, "total": 110874 }
+    },
+    {
+      "renglones": [
+        { "precio": 11016, "cantidad": 1, "descuento": { "tipo": "PERCENTAGE", "valor": 100, "tope": 2.03 } },
+        { "precio": 14382, "cantidad": 4 },
+        { "precio": 26980, "cantidad": 2, "extras": [2260, 1791], "descuento": { "tipo": "COMP", "valor": 100 } }
+      ],
+      "espera": { "renglones": [10813, 57528, 0], "descuentoDeCuenta": 0, "total": 68341 }
+    },
+    {
+      "renglones": [
+        { "precio": 7291, "cantidad": 3, "extras": [650, 2261, 87], "ajuste": 1623, "descuento": { "tipo": "PERCENTAGE", "valor": 12.5 } },
+        { "precio": 52838, "cantidad": 2, "extras": [1254, 549] }
+      ],
+      "cuenta": { "tipo": "PERCENTAGE", "valor": 9.2 },
+      "espera": { "renglones": [12130, 109282], "descuentoDeCuenta": 11170, "total": 110242 }
+    },
+    {
+      "renglones": [
+        {
+          "precio": 5236,
+          "cantidad": 1,
+          "kg": 3.273,
+          "extras": [2486, 567],
+          "ajuste": 2099,
+          "descuento": { "tipo": "FIXED_AMOUNT", "valor": 36.24 }
+        },
+        { "precio": 23468, "cantidad": 1, "descuento": { "tipo": "COMP", "valor": 100 } },
+        { "precio": 56272, "cantidad": 2, "descuento": { "tipo": "PERCENTAGE", "valor": 80 } }
+      ],
+      "espera": { "renglones": [6299, 0, 22509], "descuentoDeCuenta": 0, "total": 28808 }
+    },
+    {
+      "renglones": [{ "precio": 53628, "cantidad": 4, "descuento": { "tipo": "PERCENTAGE", "valor": 5 } }],
+      "espera": { "renglones": [203786], "descuentoDeCuenta": 0, "total": 203786 }
+    }
+  ]
+}
