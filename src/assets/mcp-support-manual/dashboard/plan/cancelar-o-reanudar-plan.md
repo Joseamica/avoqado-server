@@ -1,6 +1,6 @@
 ---
 title: Cancelar o reanudar el plan en el panel
-description: Cancela tu plan desde Configuración › Plan y facturación › Plan y, si sale Reanudar, lo reanudas; junto al plan puede salir hasta qué día sigue activo.
+description: Cancela tu plan en Configuración › Plan y facturación › Plan, reanúdalo si sale Reanudar, o pásate a Gratis conservando funciones.
 product: dashboard
 category: plan
 task: cancelar-o-reanudar-plan
@@ -10,8 +10,8 @@ requiredPermissions:
   - billing:subscriptions:manage
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: d9a9e334a7322684eebf0f8fa9d66703584e0829
-browserTested: 2026-12-22
+sourceRef: 4c6ec234b8259c762678e46facce9adc00cd0a9f
+browserTested: 2026-12-24
 keywords:
   - cancelar plan
   - cómo cancelo
@@ -21,11 +21,15 @@ keywords:
   - reanudar plan
   - pausar mi plan
   - cierro una temporada
+  - no puedo cancelar
+  - me siguen queriendo cobrar
+  - quedarme sólo con una función
+  - pasar a gratis y conservar funciones
 ---
 
 ## Antes de empezar
 
-*Plan y facturación* sale en *Configuración* para el dueño, el administrador o un puesto al que el dueño le dio permiso de ver la facturación; cancelar o reanudar pide además permiso para gestionar suscripciones. Cancelar no corta el plan en ese momento. Junto al plan puede salir hasta qué día sigue activo; si el cobro del plan está pendiente o suspendido, en vez de la fecha sale el aviso de pago pendiente, y el acceso puede estar ya en pausa.
+*Plan y facturación* sale en *Configuración* para el dueño, el administrador o un puesto con permiso de ver la facturación; cancelar o reanudar pide además permiso para gestionar suscripciones. Cancelar no corta el plan en ese momento. Si el cobro está pendiente o suspendido, junto al plan sale ese aviso y el acceso puede estar ya en pausa.
 
 ## Pasos
 
@@ -36,12 +40,13 @@ keywords:
 
 ## Problemas frecuentes
 
-- Si en vez de *Cancelar plan* sale *Quitar tarjeta*, eso detiene los cobros: si no debes nada, tu plan sigue hasta el día que dice la ventana. No hay *Reanudar*: para que siga solo, toca *Guardar tarjeta*.
-- Si tienes permiso para cancelar y no sale ninguno (ni *Cancelar renovación*), tu plan no se cobra solo (prueba, cortesía o sin tarjeta guardada) y termina el día que dice *Tu plan*. Un negocio fundador tampoco tiene botón.
+- Si en vez de *Cancelar plan* sale *Quitar tarjeta*, eso detiene los cobros: si no debes nada, tu plan sigue hasta el día que dice la ventana y luego tienes 3 días para elegir qué funciones conservar. No hay *Reanudar*: para que siga solo, toca *Guardar tarjeta*.
+- Las funciones que compraste aparte se siguen cobrando: cancélalas en *Tus contratos* › *Cancelar renovación*. Sigue la guía «Comprar o cancelar una función suelta en el panel».
+- Si tienes permiso y no sale ninguno (ni *Cancelar renovación*), tu plan no se cobra solo (prueba, cortesía o sin tarjeta guardada) y termina el día que dice *Tu plan*. Un negocio fundador tampoco tiene botón.
 - Con *Cancelar renovación* no sale *Reanudar* después.
-- Si tu plan tiene un cobro pendiente y tocas *Cancelar plan*, Avoqado ya no intenta cobrarlo. Conservas el plan los días que te queden para pagar; si ya estaba suspendido, te quedas en Gratis. *Reanudar* no sale mientras debas: paga la factura pendiente en *Actualizar método de pago* y después toca *Reanudar* para que se siga renovando.
-- Con el plan suspendido no puedes elegir otro plan hasta pagar o hasta que se cancele solo.
-- El plan no se puede pausar. Si cierras una temporada, cancélalo: en Gratis no se borra nada y puedes seguir cobrando. Ahí mismo vuelves a un plan de pago; si debes, primero págalo.
-- Si eliges «Es muy caro», puede salir una oferta para quedarte: toca *Aceptar y quedarme* sólo si la quieres.
-- Los usuarios que no conservas no se borran: se desactivan. Si vuelves a un plan de pago no regresan solos: en *RH* › *Personas* sale «N personas están apagadas por el límite de tu plan». Si tu plan tiene lugar, toca *Volver a activarlas*: vuelven las que caben (hasta 20 por toque; si faltan, toca otra vez) y, si alguna no vuelve, una ventana dice quiénes volvieron y por qué las demás no; toca *Entendido*. Si está lleno, en su lugar sale *Mejora tu plan*. El aviso sólo le sale a quien puede editar el equipo, y *Mejora tu plan* sólo a quien además maneja la facturación: si no los ves, pídeselo a quien administra el negocio. Si sale «No supimos si volvieron», revisa la lista en un momento: quienes volvieron ya no salen como apagadas; si sigue igual, recarga la página. Tocar otra vez no hace daño: nadie vuelve dos veces.
-- Si sale un aviso en rojo al cancelar o al reanudar, no lo repitas: el cambio pudo haber quedado aunque *Plan* no lo muestre. Pide que lo revise una persona del equipo de Avoqado.
+- Si tu plan tiene un cobro pendiente y tocas *Cancelar plan*, Avoqado ya no intenta cobrarlo. *Plan* dice hasta cuándo lo conservas; si ya estaba suspendido, te quedas en Gratis. *Reanudar* no sale mientras debas: paga la factura pendiente en *Actualizar método de pago* y después toca *Reanudar*.
+- El plan no se puede pausar. Si cierras una temporada, cancélalo: en Gratis no se borra nada y puedes seguir cobrando. Ahí mismo vuelves a uno de pago.
+- Si sólo quieres quedarte con una o dos funciones, en la tabla *Planes*, bajo Gratis, toca *Pasar a Gratis y conservar funciones*. Termina tu plan al confirmarlo y descuenta lo que no usaste; si queda algo a tu favor, se usa solo en tus siguientes cobros y el correo te dice cuánto. Si sale apagado, debajo dice por qué.
+- Si eliges «Es muy caro», puede salir una oferta: toca *Aceptar y quedarme* sólo si la quieres.
+- Los usuarios que no conservas no se borran: se desactivan. Si vuelves a un plan de pago no regresan solos: en *RH* › *Personas*, donde dice «N personas están apagadas por el límite de tu plan», toca *Volver a activarlas* (hasta 20 por toque). Si alguna no vuelve, una ventana dice por qué. Si tu plan está lleno, en su lugar sale *Mejora tu plan*. Si no los ves, pídeselo a quien administra el negocio. Si sale «No supimos si volvieron», revisa la lista en un momento.
+- Si sale un aviso en rojo con *Cancelar plan* o *Reanudar*, no lo repitas: el cambio pudo haber quedado aunque *Plan* no lo muestre. Pide que lo revise una persona del equipo de Avoqado.

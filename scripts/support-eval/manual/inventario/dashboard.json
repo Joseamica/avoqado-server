@@ -8396,8 +8396,8 @@
       "tipo": "accion",
       "nombre": "Pagar (la renovación de una función comprada aparte, en «Tus contratos»)",
       "origen": "src/components/billing/HybridBillingPanel.tsx:252",
-      "quienLaVe": "Permisos billing:subscriptions:manage y billing:history:read, con la renovación sin cobrar y su factura abierta (src/components/billing/HybridBillingPanel.tsx:76-84, avoqado-server src/routes/dashboard.routes.ts:3417); por omisión ADMIN y OWNER. Las líneas son del commit 5d4974069, posterior a la ref de este inventario.",
-      "paginas": ["dashboard/plan/cambiar-tarjeta-del-plan"]
+      "quienLaVe": "Permisos billing:subscriptions:manage y billing:history:read, con la renovación sin cobrar y su factura abierta (src/components/billing/HybridBillingPanel.tsx:76-84, avoqado-server src/routes/dashboard.routes.ts:3422); por omisión ADMIN y OWNER. Las líneas son del commit 4c6ec234b, posterior a la ref de este inventario.",
+      "paginas": ["dashboard/plan/contratar-una-funcion-suelta"]
     },
     {
       "id": "accion:ruta:venue/settings/billing/subscriptions/oferta-para-quedarse",
@@ -8531,17 +8531,25 @@
       "id": "accion:ruta:venue/settings/billing/subscriptions/comprar-funcion-suelta",
       "tipo": "accion",
       "nombre": "Ver ofertas y funciones (comprar una función suelta)",
-      "origen": "src/components/billing/HybridBillingPanel.tsx:97",
-      "quienLaVe": "Permiso billing:subscriptions:manage: sin él el botón sale apagado (src/components/billing/HybridBillingPanel.tsx:97; avoqado-server src/routes/dashboard/hybridBilling.routes.ts:19-20); por omisión ADMIN y OWNER. Sólo con los planes nuevos (Subscriptions.tsx:727). Las líneas son del commit 28aabde39, posterior a la ref de este inventario.",
+      "origen": "src/components/billing/HybridBillingPanel.tsx:177",
+      "quienLaVe": "Permiso billing:subscriptions:manage: sin él el botón sale apagado (src/components/billing/HybridBillingPanel.tsx:176; avoqado-server src/routes/dashboard/hybridBilling.routes.ts:19-20); por omisión ADMIN y OWNER. Con los planes de siempre y con los nuevos (src/pages/Settings/Billing/Subscriptions.tsx:757). Las líneas son del commit 4c6ec234b, posterior a la ref de este inventario.",
       "paginas": ["dashboard/plan/contratar-una-funcion-suelta"]
     },
     {
       "id": "accion:ruta:venue/settings/billing/subscriptions/cancelar-funcion-suelta",
       "tipo": "accion",
       "nombre": "Cancelar renovación (de una función suelta, en «Tus contratos»)",
-      "origen": "src/components/billing/HybridBillingPanel.tsx:185",
-      "quienLaVe": "Permiso billing:subscriptions:manage: sin él el botón sale apagado (src/components/billing/HybridBillingPanel.tsx:181; avoqado-server src/routes/dashboard/hybridBilling.routes.ts:26); por omisión ADMIN y OWNER. Sólo con los planes nuevos (Subscriptions.tsx:727). Las líneas son del commit 28aabde39, posterior a la ref de este inventario.",
+      "origen": "src/components/billing/HybridBillingPanel.tsx:281",
+      "quienLaVe": "Permiso billing:subscriptions:manage: sin él el botón sale apagado (src/components/billing/HybridBillingPanel.tsx:274; avoqado-server src/routes/dashboard/hybridBilling.routes.ts:26); por omisión ADMIN y OWNER. Con los planes de siempre y con los nuevos (src/pages/Settings/Billing/Subscriptions.tsx:757). Las líneas son del commit 4c6ec234b, posterior a la ref de este inventario.",
       "paginas": ["dashboard/plan/contratar-una-funcion-suelta"]
+    },
+    {
+      "id": "accion:ruta:venue/settings/billing/subscriptions/pasar-a-gratis-y-conservar",
+      "tipo": "accion",
+      "nombre": "Pasar a Gratis y conservar funciones (columna Gratis de la tabla «Planes»)",
+      "origen": "src/pages/Settings/Billing/plan/TuPlanLibre.tsx:492",
+      "quienLaVe": "Permiso billing:subscriptions:manage: sin él, o si todavía no se puede, el botón sale apagado con su razón debajo (src/pages/Settings/Billing/plan/TuPlanLibre.tsx:289-306; avoqado-server src/routes/dashboard/hybridBilling.routes.ts:19-20); por omisión ADMIN y OWNER. Sólo con los planes nuevos prendidos (src/pages/Settings/Billing/Subscriptions.tsx:643). Las líneas son del commit 4c6ec234b, posterior a la ref de este inventario.",
+      "paginas": ["dashboard/plan/cancelar-o-reanudar-plan", "dashboard/plan/contratar-una-funcion-suelta"]
     }
   ]
 }

@@ -827,7 +827,7 @@
       ]
     },
     "dashboard/configuracion/comprar-addons-suscripciones": {
-      "sha256": "c7bdff4fdc91ff0c501c06bab2011c2c7e427e6b6729867e639fcd93f5974744",
+      "sha256": "23dd08a3d4d7176a6349b5a8f3cbfe55c888f184d4d6bd750cfd4fb8abf03c69",
       "requiredPermissions": [
         "billing:read"
       ]
@@ -1235,7 +1235,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/plan/cambiar-tarjeta-del-plan": {
-      "sha256": "eb09bf5c1a8ee6c73071cbcd87e826f5774112bdb268a94f6fdff202aa4dc8b6",
+      "sha256": "71c2d04d46c4256cfceea01382c762f97214f7c0c63f39d2270fcb5c4ee9c178",
       "requiredPermissions": [
         "billing:read",
         "billing:subscriptions:read",
@@ -1244,7 +1244,7 @@
       ]
     },
     "dashboard/plan/cancelar-o-reanudar-plan": {
-      "sha256": "65a6fb8874daf6690ddbafbc094550d5721ad4e242cb184902316bc1a2e4bf88",
+      "sha256": "cb11a0636f91fc24d65bd34146222a4cfde3a35f7d886df7fb92eefaedfc7e5e",
       "requiredPermissions": [
         "billing:read",
         "billing:subscriptions:read",
@@ -1252,7 +1252,7 @@
       ]
     },
     "dashboard/plan/contratar-un-plan": {
-      "sha256": "60996ad118f39910c68e9879341bfdcc94ad103747227abebfdbccc64fb29ab4",
+      "sha256": "0b69e6720e778c5048bfafe7dc6154724687ccda6c22b1e7e33e7f383f412d11",
       "requiredPermissions": [
         "billing:read",
         "billing:subscriptions:read",
@@ -1260,7 +1260,7 @@
       ]
     },
     "dashboard/plan/contratar-una-funcion-suelta": {
-      "sha256": "e30201b237b36c08740a0a453f57ee2f5fea31c160455b1b825326b9c138ebbc",
+      "sha256": "c8eefac1a0f7045baa5797eb3a54f61f0ac8639c2579de0433a9fb84fcb34a08",
       "requiredPermissions": [
         "billing:read",
         "billing:subscriptions:read",
@@ -1268,14 +1268,14 @@
       ]
     },
     "dashboard/plan/prueba-gratis-del-plan": {
-      "sha256": "65ba5ed828adca9923bc86453dd6c237f13186f59f8510c068ea8b2dc42eed58",
+      "sha256": "91725cf2422623aef16d5ece3f1d0b1ae600aecad97217b393fae4ecddff7c04",
       "requiredPermissions": [
         "billing:read",
         "billing:subscriptions:read"
       ]
     },
     "dashboard/plan/tarjeta-del-plan": {
-      "sha256": "7d16ad3838d3e7998d1662c6f128b560ae549c60b7d0e1c394dd4029dc4a275f",
+      "sha256": "28259d9e2daea7693c6d914b0187ebb038df3c2430ff203004fa1b2b70d20a34",
       "requiredPermissions": [
         "billing:read",
         "billing:subscriptions:read",

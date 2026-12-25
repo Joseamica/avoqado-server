@@ -1,13 +1,13 @@
 {
   "pagina": "dashboard/plan/tarjeta-del-plan",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "87ede37ee0511d7aa7d160a897ffdacd0f0bff51",
+  "sourceRef": "4c6ec234b8259c762678e46facce9adc00cd0a9f",
   "version": "main",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1316,
+      "linea": 1325,
       "cita": "title: t('sidebar:settingsMenu.title', { defaultValue: 'Configuración' }),"
     },
     {
@@ -19,7 +19,7 @@
     {
       "paso": 1,
       "archivo": "src/pages/Settings/SettingsLayout.tsx",
-      "linea": 93,
+      "linea": 94,
       "cita": "? [{ to: 'billing', label: t('hub.items.billing'), icon: CreditCard, dataTour: 'settings-nav-billing' }]"
     },
     {
@@ -43,25 +43,25 @@
     {
       "paso": 1,
       "archivo": "src/pages/Settings/Billing/plan/TuPlanLibre.tsx",
-      "linea": 283,
+      "linea": 311,
       "cita": "<h2 className=\"text-xl font-semibold\">{t('tuPlan.titulo', { plan: nombre })}</h2>"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/billing.json",
-      "linea": 915,
+      "linea": 942,
       "cita": "\"titulo\": \"Tu plan: {{plan}}\","
     },
     {
       "paso": 1,
       "archivo": "src/pages/Settings/Billing/plan/TuPlanLibre.tsx",
-      "linea": 314,
+      "linea": 342,
       "cita": "{botones.map((boton, i) => {"
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/billing.json",
-      "linea": 1023,
+      "linea": 1053,
       "cita": "\"GUARDAR_TARJETA\": \"Guardar tarjeta\","
     },
     {
@@ -73,7 +73,7 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/billing.json",
-      "linea": 963,
+      "linea": 990,
       "cita": "\"seCobra\": \"Se cobrará {{amount}} el {{date}} por {{plan}} {{cada}}.\","
     },
     {
@@ -85,7 +85,7 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/billing.json",
-      "linea": 965,
+      "linea": 992,
       "cita": "\"guardar\": \"Guardar tarjeta\","
     },
     {
@@ -97,13 +97,13 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/billing.json",
-      "linea": 1024,
+      "linea": 1054,
       "cita": "\"CAMBIAR_TARJETA\": \"Cambiar tarjeta\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Settings/Billing/plan/TuPlanLibre.tsx",
-      "linea": 331,
+      "linea": 359,
       "cita": "<Link to=\"../payment-methods\" relative=\"path\" data-tour=\"tu-plan-cambiar-tarjeta\">"
     },
     {
@@ -121,7 +121,7 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/billing.json",
-      "linea": 530,
+      "linea": 541,
       "cita": "\"addButton\": \"Agregar Método de Pago\","
     },
     {
@@ -133,61 +133,61 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/billing.json",
-      "linea": 547,
+      "linea": 559,
       "cita": "\"setDefaultButton\": \"Establecer como Predeterminado\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/billing.json",
-      "linea": 548,
+      "linea": 560,
       "cita": "\"payPlanButton\": \"Usar ésta para mi plan\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/billing.json",
-      "linea": 1025,
+      "linea": 1055,
       "cita": "\"QUITAR_TARJETA\": \"Quitar tarjeta\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/billing.json",
-      "linea": 978,
+      "linea": 1005,
       "cita": "\"conFecha\": \"Ya no se cobrará {{plan}} el {{date}}. Sigues con {{plan}} hasta entonces.\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/Settings/Billing/plan/CambioDeLaTarjeta.tsx",
-      "linea": 191,
+      "linea": 217,
       "cita": "{cambio.tipo === 'QUITAR' ? t('tuPlan.d3b.quitar.confirmar') : t('tuPlan.d3b.anual.confirmar')}"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/billing.json",
-      "linea": 981,
+      "linea": 1011,
       "cita": "\"confirmar\": \"Quitar tarjeta\""
     },
     {
       "paso": 4,
       "archivo": "avoqado-server/src/services/planesLibres/avisosDelPlan.service.ts",
-      "linea": 74,
+      "linea": 92,
       "cita": "const VENCE_A_LOS: Record<number, TipoDeAviso> = { 7: 'VENCE_7D', 1: 'VENCE_1D', 0: 'VENCE_HOY' }"
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/billing.json",
-      "linea": 1026,
+      "linea": 1056,
       "cita": "\"PAGA_12_MESES\": \"Paga 12 meses\","
     },
     {
       "paso": 5,
       "archivo": "src/pages/Settings/Billing/plan/CambioDeLaTarjeta.tsx",
-      "linea": 144,
+      "linea": 159,
       "cita": "? t('tuPlan.d3b.anual.conFecha', { amount: money(cambio.importeCents), date: fecha(cambio.desde), plan: cambio.planName })"
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/billing.json",
-      "linea": 985,
+      "linea": 1015,
       "cita": "\"conFecha\": \"Se cobrarán {{amount}} cada año desde el {{date}} por {{plan}}, con tu tarjeta guardada.\","
     }
   ],
@@ -195,17 +195,17 @@
     {
       "permiso": "billing:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 922
+      "linea": 932
     },
     {
       "permiso": "billing:read",
       "archivo": "src/pages/Settings/SettingsLayout.tsx",
-      "linea": 92
+      "linea": 93
     },
     {
       "permiso": "billing:subscriptions:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 930
+      "linea": 940
     },
     {
       "permiso": "billing:subscriptions:manage",
@@ -225,7 +225,7 @@
     {
       "permiso": "billing:payment-methods:manage",
       "archivo": "src/pages/Settings/Billing/plan/TuPlanLibre.tsx",
-      "linea": 135
+      "linea": 142
     },
     {
       "permiso": "billing:payment-methods:manage",
@@ -235,7 +235,7 @@
     {
       "permiso": "billing:payment-methods:manage",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 2771
+      "linea": 2776
     }
   ],
   "plan": [],
@@ -244,12 +244,12 @@
     {
       "ruta": "Antes: Plan y facturación se abre por permiso (Ver suscripciones, historial o métodos de pago)",
       "archivo": "src/pages/Settings/SettingsLayout.tsx",
-      "linea": 92
+      "linea": 93
     },
     {
       "ruta": "Antes: esta «Tu plan» sale cuando el SERVIDOR dice que hay planes nuevos a la venta (modo LIBRES)",
       "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
-      "linea": 609
+      "linea": 639
     },
     {
       "ruta": "Antes: cada botón pide el permiso de su ruta",
@@ -259,52 +259,52 @@
     {
       "ruta": "Antes: un plan de los de antes trae Actualizar método de pago",
       "archivo": "src/pages/Settings/Billing/plan/EstadoDelPlanDeHoy.tsx",
-      "linea": 144
+      "linea": 160
     },
     {
       "ruta": "Antes: texto Actualizar método de pago",
       "archivo": "src/locales/es/billing.json",
-      "linea": 416
+      "linea": 426
     },
     {
       "ruta": "Paso 2: guardar la tarjeta sale en una prueba, una cortesía o un plan que se paga una vez",
       "archivo": "avoqado-server/src/services/planesLibres/tuPlan.service.ts",
-      "linea": 272
+      "linea": 283
     },
     {
       "ruta": "Paso 3: con la tarjeta guardada que todavía no cobra se escribe la nueva ahí mismo",
       "archivo": "avoqado-server/src/services/planesLibres/tuPlan.service.ts",
-      "linea": 226
+      "linea": 237
     },
     {
       "ruta": "Paso 4: con más personas de las que caben en Gratis, primero se elige quién se queda",
       "archivo": "src/pages/Settings/Billing/plan/CambioDeLaTarjeta.tsx",
-      "linea": 111
+      "linea": 126
     },
     {
       "ruta": "Paso 4: debiendo un cobro, la ventana de Quitar tarjeta no trae día",
       "archivo": "src/locales/es/billing.json",
-      "linea": 980
+      "linea": 1007
     },
     {
       "ruta": "Problema: con el plan ya pagado, Cambiar tarjeta va a Métodos de pago",
       "archivo": "src/pages/Settings/Billing/plan/TuPlanLibre.tsx",
-      "linea": 133
+      "linea": 140
     },
     {
       "ruta": "Problema: Predeterminado mueve también la del plan",
       "archivo": "avoqado-server/src/services/planesLibres/tuPlan.service.ts",
-      "linea": 245
+      "linea": 256
     },
     {
       "ruta": "Problema: texto Establecer como Predeterminado",
       "archivo": "src/locales/es/billing.json",
-      "linea": 547
+      "linea": 559
     },
     {
       "ruta": "Problema: la suscripción deja su tarjeta propia y cobra con la Predeterminada",
       "archivo": "avoqado-server/src/services/stripe.service.ts",
-      "linea": 2628
+      "linea": 2633
     },
     {
       "ruta": "Problema: el cobro rechazado y hasta cuándo se puede pagar",
@@ -319,17 +319,17 @@
     {
       "ruta": "Problema: con cualquiera de los dos avisos sale Pagar ahora",
       "archivo": "avoqado-server/src/services/planesLibres/tuPlan.service.ts",
-      "linea": 233
+      "linea": 244
     },
     {
       "ruta": "Problema: si Stripe no contesta a tiempo, el aviso sale sin Pagar ahora",
       "archivo": "avoqado-server/src/services/planesLibres/tuPlan.service.ts",
-      "linea": 261
+      "linea": 272
     },
     {
       "ruta": "Problema: texto Pagar ahora",
       "archivo": "src/locales/es/billing.json",
-      "linea": 1022
+      "linea": 1052
     },
     {
       "ruta": "Problema: la ventana pide otra vez Pagar ahora",
@@ -339,7 +339,7 @@
     {
       "ruta": "Problema: texto Pagar ahora, el de la ventana",
       "archivo": "src/locales/es/billing.json",
-      "linea": 1017
+      "linea": 1047
     },
     {
       "ruta": "Problema: abre la página segura de Stripe",
@@ -349,7 +349,7 @@
     {
       "ruta": "Problema: texto Abrir la página de pago",
       "archivo": "src/locales/es/billing.json",
-      "linea": 1007
+      "linea": 1037
     },
     {
       "ruta": "Problema: al abrir la página se pide que la tarjeta con la que pague se quede",
@@ -359,12 +359,12 @@
     {
       "ruta": "Problema: se queda en la suscripción aunque su cuenta tenga otra Predeterminada",
       "archivo": "avoqado-server/src/services/stripe.service.ts",
-      "linea": 2830
+      "linea": 2835
     },
     {
       "ruta": "Problema: texto Pagar con tarjeta",
       "archivo": "src/locales/es/billing.json",
-      "linea": 1021
+      "linea": 1051
     },
     {
       "ruta": "Problema: 3 días más para pagar",
@@ -374,42 +374,57 @@
     {
       "ruta": "Problema: lo comprado aparte se cancela en Tus contratos, no con la tarjeta",
       "archivo": "src/components/billing/HybridBillingPanel.tsx",
-      "linea": 183
+      "linea": 281
     },
     {
       "ruta": "Problema: texto Tus contratos",
       "archivo": "src/locales/es/billing.json",
-      "linea": 850
+      "linea": 868
     },
     {
       "ruta": "Problema: texto Cancelar renovación",
       "archivo": "src/locales/es/billing.json",
-      "linea": 857
+      "linea": 875
     },
     {
       "ruta": "Problema: no se supo si quedó guardada",
       "archivo": "src/locales/es/billing.json",
-      "linea": 969
+      "linea": 996
     },
     {
       "ruta": "Problema: texto Volver a revisar",
       "archivo": "src/locales/es/billing.json",
-      "linea": 970
+      "linea": 997
     },
     {
       "ruta": "Problema: el formulario de Stripe no cargó",
       "archivo": "src/locales/es/billing.json",
-      "linea": 968
+      "linea": 995
     },
     {
       "ruta": "Problema: sin el permiso de métodos de pago no sale Cambiar tarjeta",
       "archivo": "src/pages/Settings/Billing/plan/TuPlanLibre.tsx",
-      "linea": 135
+      "linea": 142
     },
     {
       "ruta": "Paso 3 y problema: cuándo sale Usar ésta para mi plan",
       "archivo": "src/pages/Settings/components/PaymentMethodsSection.tsx",
       "linea": 229
+    },
+    {
+      "ruta": "Conservar funciones: el botón, en la columna Gratis",
+      "archivo": "src/pages/Settings/Billing/plan/TuPlanLibre.tsx",
+      "linea": 492
+    },
+    {
+      "ruta": "Conservar funciones: al quitar la tarjeta, hasta cuándo se eligen sin que se apaguen",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 1089
+    },
+    {
+      "ruta": "Conservar funciones: en esos días se eligen (SERVIDOR)",
+      "archivo": "avoqado-server/src/services/planesLibres/pasarAGratis.ts",
+      "linea": 16
     }
   ],
   "aparato": {

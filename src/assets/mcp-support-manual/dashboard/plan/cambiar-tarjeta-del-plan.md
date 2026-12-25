@@ -11,8 +11,8 @@ requiredPermissions:
   - billing:payment-methods:manage
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 87ede37ee0511d7aa7d160a897ffdacd0f0bff51
-browserTested: 2026-12-22
+sourceRef: 4c6ec234b8259c762678e46facce9adc00cd0a9f
+browserTested: 2026-12-24
 keywords:
   - cambiar tarjeta
   - poner mi tarjeta
@@ -33,7 +33,7 @@ keywords:
 
 ## Antes de empezar
 
-*Plan y facturación* sale en *Configuración* para el dueño, el administrador o un puesto al que el dueño le dio permiso de ver la facturación. *Actualizar método de pago* pide además los permisos «Gestionar Suscripciones» y «Gestionar Métodos de Pago»: sin los dos sale apagado y debajo dice «Para poner o cambiar la tarjeta del plan necesitas los permisos «Gestionar Suscripciones» y «Gestionar Métodos de Pago». Pídeselos al dueño o a tu administrador.». Se dan en *Configuración* › *Roles y permisos*, en *Facturación y Suscripciones*.
+*Plan y facturación* sale en *Configuración* para el dueño, el administrador o un puesto con permiso de ver la facturación. *Actualizar método de pago* pide además los permisos «Gestionar Suscripciones» y «Gestionar Métodos de Pago»: sin los dos sale apagado, con un aviso debajo: pídeselos al dueño o a tu administrador. Se dan en *Configuración* › *Roles y permisos*, en *Facturación y Suscripciones*.
 
 ## Pasos
 
@@ -47,6 +47,7 @@ keywords:
 - Si junto a tu plan dice «No pudimos cobrar tu plan…» o «Tu pago está pendiente…», el cobro del plan falló: toca *Actualizar método de pago* y paga la factura pendiente. Poner otra tarjeta sin pagar la factura no reactiva el plan.
 - En un plan con *Actualizar método de pago*, cuando falla el cobro sigues con tu plan 7 días (4 si acababa de terminar tu prueba gratis). Si no se paga, el plan se suspende y, 7 días después, se cancela. Pagando antes, vuelve solo.
 - La tarjeta con la que pagas la factura pendiente se queda para los siguientes cobros del plan.
+- Si lo que no se cobró es una función que compraste aparte, se paga en *Tus contratos*: sigue la guía «Comprar o cancelar una función suelta en el panel».
 - *Actualizar método de pago* no sale en Gratis, en un plan de cortesía, en un negocio fundador, junto a *Cancelar renovación* ni mientras sale *Poner mi tarjeta*.
 - En la pestaña *Métodos de pago*, la tarjeta con la que se cobra tu plan dice «Con ésta se paga tu plan». Agregar otra no siempre lo cambia: para pagar con otra, toca en ella *Establecer como Predeterminado* o, si ya es la predeterminada, *Usar ésta para mi plan*. Eso no paga lo pendiente: para eso usa *Actualizar método de pago* o, si es el que sale, *Pagar ahora*. Si ninguna trae la marca, quizá tu plan no se cobra con una tarjeta guardada o no pudimos comprobarlo.
 - La tarjeta que guardaste para cuando termine tu prueba o tu cortesía se cambia en la pestaña *Plan*, con *Cambiar tarjeta*, no en *Métodos de pago*: marcar otra ahí no la cambia.

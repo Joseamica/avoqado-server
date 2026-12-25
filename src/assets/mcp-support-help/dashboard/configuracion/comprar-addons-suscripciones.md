@@ -56,6 +56,8 @@ En ese mismo lugar, en **Tus contratos**, toca **Cancelar renovación** en el ad
 
 En la tabla **Planes**, toca **Elegir** en el plan que quieres: antes de pagar ves el total, ya con IVA. Si **Elegir** abre WhatsApp (siempre pasa cuando arriba te sale **Cancelar plan**), ese cambio lo hace contigo una persona del equipo de Avoqado.
 
+Si sólo quieres quedarte con una o dos funciones, en esa misma tabla, bajo Gratis, toca **Pasar a Gratis y conservar funciones**: termina tu plan al confirmarlo y descuenta lo que no usaste. Si queda algo a tu favor, se usa solo en tus siguientes cobros.
+
 ## Problemas frecuentes
 
 Si no ves facturación, tu rol no tiene permiso de billing. Si el add-on aparece activo pero el menú no cambia, recarga el Dashboard y revisa permisos del usuario. Si el cobro no se procesa, valida método de pago y datos de facturación. Si cerraste la ventana antes de pagar, toca otra vez **Ver ofertas y funciones** y luego **Volver a comprobar**: ahí sale **Abrir pago seguro**. Si compraste Reservaciones pero el cliente no puede reservar, revisa **Reservaciones > Ajustes** y **Reservas online**.
