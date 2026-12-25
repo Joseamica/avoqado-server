@@ -23,6 +23,12 @@ jest.mock('@/services/mobile/dactilar/plantillaDactilar.service', () => ({
   quitarPlantillaDactilar: (...a: unknown[]) => mockQuitar(...a),
 }))
 
+const mockNombres = jest.fn()
+jest.mock('@/services/dashboard/venueRoleConfig.dashboard.service', () => ({
+  ...jest.requireActual('@/services/dashboard/venueRoleConfig.dashboard.service'),
+  getRoleDisplayNamesForVenues: (...a: unknown[]) => mockNombres(...a),
+}))
+
 jest.mock('@/services/dashboard/activity-log.service', () => ({
   ...jest.requireActual('@/services/dashboard/activity-log.service'),
   logAction: jest.fn(),
@@ -498,6 +504,22 @@ it('activar la caja: con la autorización del gerente, a su nombre; la respuesta
   expect(out.status).toBe(200)
   expect(out.json).toEqual({ activadaAt: '2026-12-03T00:00:00.000Z', secreto: 'S'.repeat(43) })
   expect(mockActivar).toHaveBeenCalledWith({ venueId: VENUE, sesionId: 'csesion00000000000000000a', autorizoStaffVenueId: GERENTE })
+})
+
+it('personas: `rolNombre` es el puesto como lo llama el negocio; si no se pudo leer, la lista sale igual (hz:2d212ea6:D3)', async () => {
+  prismaMock.staffVenue.findMany.mockResolvedValue([
+    { id: ANA, role: 'CASHIER', staff: { firstName: 'Ana', lastName: 'López' }, plantillaDactilar: null },
+  ])
+  prismaMock.staffVenue.count.mockResolvedValue(1)
+
+  mockNombres.mockResolvedValueOnce(new Map([[`${VENUE}:CASHIER`, 'Recepcionista']]))
+  const conNombre = await correr('/venues/:venueId/dactilar/personas', 'get')
+  expect(conNombre.json).toMatchObject({ total: 1, personas: [{ staffVenueId: ANA, rol: 'CASHIER', rolNombre: 'Recepcionista' }] })
+
+  mockNombres.mockRejectedValueOnce(new Error('base ocupada'))
+  const sinNombre = await correr('/venues/:venueId/dactilar/personas', 'get')
+  expect(sinNombre.status).toBe(200)
+  expect(sinNombre.json.personas).toEqual([{ staffVenueId: ANA, nombre: 'Ana López', rol: 'CASHIER', tieneHuella: false, revision: null }])
 })
 
 it('la lista de huellas: `?version=` llega como número', async () => {

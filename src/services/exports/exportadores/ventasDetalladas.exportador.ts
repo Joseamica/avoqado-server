@@ -99,7 +99,8 @@ export const ventasDetalladas: Exportador<SalesSummaryExportFilters, FilaVentaDe
   async autorizar(ctx, f) {
     if (await rangoBloqueadoPorPlan(ctx.venueId, f.startDate, f.endDate))
       return { status: 403, body: await respuestaRangoFueraDelPlan(ctx.venueId) }
-    if (!ctx.esSuperadmin && !(await venueHasFeatureAccess(ctx.venueId, 'TRANSACTION_EXPORT'))) return sinFuncion('TRANSACTION_EXPORT')
+    if (!ctx.esSuperadmin && !(await venueHasFeatureAccess(ctx.venueId, 'TRANSACTION_EXPORT')))
+      return sinFuncion('TRANSACTION_EXPORT', ctx.venueId)
     await exigirComercioDelNegocio(ctx.venueId, f.merchantAccountId) // el mismo 400 que el GET y el exporte directo
     return null
   },

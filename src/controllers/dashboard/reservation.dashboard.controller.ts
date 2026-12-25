@@ -154,7 +154,7 @@ export async function getCalendar(req: Request, res: Response, next: NextFunctio
 export async function getAvailability(req: Request, res: Response, next: NextFunction) {
   try {
     const venueId = resolveVenueId(req)
-    const { date, duration, partySize, tableId, staffId, reservationId, productId, productIds, includeFull, windowSemantics } =
+    const { date, duration, partySize, tableId, staffId, reservationId, productId, productIds, includeFull, includePast, windowSemantics } =
       req.query as any
     const settings = await getReservationSettings(venueId)
 
@@ -192,6 +192,7 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
         productId: canonicalProducts.leadProductId,
         productIds: canonicalProducts.productIds,
         includeFull,
+        includePast,
         windowSemantics,
         ignoreMinNotice: true, // D110: el panel es el personal
       }

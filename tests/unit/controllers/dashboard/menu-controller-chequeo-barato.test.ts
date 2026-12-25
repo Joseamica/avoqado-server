@@ -45,7 +45,7 @@ describe('menu controller — chequeo de venue barato', () => {
     const next = jest.fn() as NextFunction
     await getMenusHandler(makeReq(), makeRes(), next)
 
-    expect(assertVenueAccessible).toHaveBeenCalledWith('org-1', 'venue-1', { skipOrgCheck: false })
+    expect(assertVenueAccessible).toHaveBeenCalledWith('org-1', 'venue-1', { skipOrgCheck: false, oOperativa: false })
     expect(getVenueById).not.toHaveBeenCalled()
     expect(next).not.toHaveBeenCalled()
   })
@@ -64,7 +64,7 @@ describe('menu controller — chequeo de venue barato', () => {
     await getMenusHandler(makeReq('SUPERADMIN'), makeRes(), next)
 
     expect(esSuperadminDeLaSesion).toHaveBeenCalledWith(expect.objectContaining({ userId: 'staff-1', role: 'SUPERADMIN' }))
-    expect(assertVenueAccessible).toHaveBeenCalledWith('org-1', 'venue-1', { skipOrgCheck: true })
+    expect(assertVenueAccessible).toHaveBeenCalledWith('org-1', 'venue-1', { skipOrgCheck: true, oOperativa: false })
   })
 
   it('🔴 hz:0817eb11:D6: el token dice SUPERADMIN pero la base ya no: NO salta el chequeo de organización', async () => {
@@ -72,7 +72,7 @@ describe('menu controller — chequeo de venue barato', () => {
     const next = jest.fn() as NextFunction
     await getMenusHandler(makeReq('SUPERADMIN'), makeRes(), next)
 
-    expect(assertVenueAccessible).toHaveBeenCalledWith('org-1', 'venue-1', { skipOrgCheck: false })
+    expect(assertVenueAccessible).toHaveBeenCalledWith('org-1', 'venue-1', { skipOrgCheck: false, oOperativa: false })
   })
 
   it('un venue inaccesible corta el handler (el error del assert viaja a next)', async () => {

@@ -12,7 +12,7 @@ featureCode: RESERVATIONS
 gateKind: FEATURE
 versionMin: 2.25.87
 sourceRepo: avoqado-android
-sourceRef: 78ba6a59d7e469d939f1b5e8494347e9831f1956
+sourceRef: 34d9921851d12555a99acfda83eb5f9a06d0850f
 keywords:
   - inscribir a una clase
   - agregar alumna a la clase
@@ -27,6 +27,9 @@ keywords:
   - quitar a alguien de la clase
   - sesión llena
   - no se pudo confirmar
+  - no encuentro a un cliente
+  - no me sale la alumna al buscar
+  - buscar cliente no lo encuentra
 ---
 
 ## Antes de empezar
@@ -51,6 +54,9 @@ keywords:
 
 ## Problemas frecuentes
 
+- No te sale alguien que sí es tu cliente: con internet, *Buscar cliente* encuentra a cualquiera del negocio por nombre, teléfono o correo. En una versión anterior a la 2.25.87 sólo busca entre los 50 clientes dados de alta más recientemente: actualiza la app; mientras, inscríbelo desde el panel. No lo agregues como *Invitado* ni lo des de alta otra vez: quedaría repetido.
+- «50 de 120: escribe más para afinar»: hay más personas con ese texto. Escribe también su apellido o su teléfono.
+- «Sin conexión: buscando sólo entre los clientes guardados en este aparato» o «No se pudo buscar en el servidor: mostrando sólo los clientes guardados en este aparato»: que no salga no quiere decir que no exista. Búscalo otra vez cuando vuelva el internet.
 - «<nombre> ya estaba en esta clase»: ya tenía su lugar y no se descontó nada. Toca *Entendido*. Si viene con alguien más, toca *Agregar otro lugar*.
 - Si ese aviso dice «no se ve su pago», pregúntale: si no ha pagado, toca *Entendido* y cóbrale la clase en *Cobrar*. No toques *Agregar otro lugar*, porque le apartarías dos.
 - Si ese aviso dice que su cuenta «sigue sin cobrar» y trae el número, toca *Entendido* y cóbrala en *Más*, *Cuentas*. No la cobres como venta nueva: la cuenta seguiría debiendo.

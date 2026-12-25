@@ -87,9 +87,14 @@ export interface PassAdapter {
   /** Sólo autentica e identifica la sucursal de la llave, sin tocar nada allá (se llama ANTES de `setup`, para no
    *  quitarle los webhooks a otro negocio que ya tenga esa sucursal conectada). */
   identify(c: ConnectionCtx): Promise<ActionResult & { externalPlaceId?: string; externalPlaceName?: string }>
-  /** Se llama al conectar: suscribir webhooks y activar confirmación de reservas. */
+  /** Se llama al conectar: suscribir webhooks y, sólo ya suscritos, activar la confirmación de reservas. */
   setup(
     c: ConnectionCtx,
     urls: { booking: string; checkin: string },
   ): Promise<ActionResult & { externalPlaceId?: string; externalPlaceName?: string }>
+  /** Se llama al desconectar, con la llave todavía guardada: el proveedor deja de esperar que Avoqado confirme cada
+   *  reserva (si nadie contesta, las niega todas). Repetirla no cambia nada. */
+  teardown(c: ConnectionCtx): Promise<ActionResult>
+  /** Al final no se desconectó: el proveedor vuelve a esperar la confirmación de Avoqado. */
+  undoTeardown(c: ConnectionCtx): Promise<ActionResult>
 }

@@ -17,12 +17,14 @@ import { listRefundsForPayment } from '../dashboard/refund.dashboard.service'
 import { devolvibleDe, leerDevolvibleDeLaOrden } from '../fiscal/cobradoDeLaOrden'
 import { centavosDevueltosPorComponente, centavosYaDevueltos } from '../shared/devueltoDeUnCobro'
 import {
+  COBROS_DE_VENTA,
   comprobanteDelPago,
   cortesiaEnCeroDe,
   sinCargosDeApp,
   totalDelRenglonEnElTicket,
   totalesSinLaCortesia,
 } from '../shared/ticketTotals'
+import { leerReparto } from '../shared/repartoDescuento'
 import { copiaGuardada } from '../shared/lineasDelTicket'
 import { fotocopiaDelRecibo } from '../shared/fotocopiaDelRecibo'
 import { nombresDeLosCombos } from '../shared/combosDelRecibo'
@@ -206,6 +208,81 @@ const reimpresionDeSaldo = (s: { customerName: string; amountCents: number } | u
 /** Pesos → centavos enteros (la convención del carril de reembolso). */
 const toCents = (pesos: unknown): number => Math.round(Number(pesos ?? 0) * 100)
 
+/** Lo que hay que leer de cada descuento para saber si fue un regalo (`queSeRegalo`). */
+const DESCUENTO_DE_LA_VENTA = {
+  id: true,
+  type: true,
+  amount: true,
+  isManual: true,
+  discountId: true,
+  couponCodeId: true,
+  loyaltyTransactionId: true,
+  appliedToItemIds: true,
+  reparto: true,
+  discount: { select: { type: true } },
+} satisfies Prisma.OrderDiscountSelect
+
+type VentaConDescuentos = {
+  orderDiscounts: Prisma.OrderDiscountGetPayload<{ select: typeof DESCUENTO_DE_LA_VENTA }>[]
+  _count: { payments: number }
+}
+
+/**
+ * hz:14c40593:D21: ¿qué renglones se regalaron? El que trae `isCortesia`, el que un descuento de cortesía del catálogo dejó en $0, y todos
+ * si la venta se regaló completa: quedó en $0 sin otro cobro y la mayor parte de lo que se le quitó a la cuenta fue cortesía. Con puntos,
+ * cupón, un premio de sellos o un descuento del catálogo no se regaló.
+ *
+ * La «Cortesía» de toda la venta en Cobrar no marca sus renglones y se guarda igual que un descuento libre de la cuenta; por eso un descuento
+ * libre por todo el total también dice que sí. Sin filas (ventas de antes de guardarlas), sí, como lo leían las apps.
+ */
+async function queSeRegalo(cobro: { amount: unknown; tipAmount: unknown }, venta: VentaConDescuentos | null | undefined) {
+  const filas = venta?.orderDiscounts ?? []
+  // En «Cobrar», la cortesía del catálogo viaja como importe: sólo el catálogo dice que lo era.
+  const esCortesia = (f: (typeof filas)[number]) => f.type === 'COMP' || f.discount?.type === 'COMP'
+  // Un cupón o un descuento del catálogo a toda la cuenta también trae los ids de sus renglones: manda el reparto guardado.
+  const esDeLaCuenta = (f: (typeof filas)[number]) =>
+    (leerReparto(f.reparto)?.alcance ?? (f.appliedToItemIds.length > 0 ? 'DIRIGIDO' : 'CUENTA')) === 'CUENTA'
+
+  const seRegaloCompleta = async (): Promise<boolean> => {
+    if (Number(cobro.amount) !== 0 || Number(cobro.tipAmount) < 0 || (venta?._count.payments ?? 0) > 0) return false
+    if (filas.length === 0) return true
+    const libres = filas.filter(
+      f =>
+        esDeLaCuenta(f) &&
+        !esCortesia(f) &&
+        f.isManual &&
+        !f.discountId &&
+        !f.couponCodeId &&
+        !f.loyaltyTransactionId &&
+        f.appliedToItemIds.length === 0, // Con ids fue uno del catálogo que después se borró.
+    )
+    // El premio de sellos escribe la misma fila que un descuento libre: sólo lo distingue su `StampReward`.
+    const premios = libres.length
+      ? await prisma.stampReward.findMany({
+          where: { orderDiscountId: { in: libres.map(f => f.id) } },
+          select: { orderDiscountId: true },
+          take: libres.length, // `orderDiscountId` es único: a lo más un premio por fila.
+        })
+      : []
+    const cortesiasDeLaCuenta = filas.filter(
+      f => esDeLaCuenta(f) && (esCortesia(f) || (libres.includes(f) && !premios.some(p => p.orderDiscountId === f.id))),
+    )
+    // Lo que ya vive en su producto (una rebaja, un precio a mano, un producto regalado) no cuenta de ningún lado: no dejó la venta en $0.
+    const yaEnSuProducto = (f: (typeof filas)[number]) => leerReparto(f.reparto)?.espejo ?? f.appliedToItemIds.length > 0
+    const loDemas = filas.filter(f => !cortesiasDeLaCuenta.includes(f) && !esCortesia(f) && !yaEnSuProducto(f))
+    const suma = (fs: typeof filas) => fs.reduce((total, f) => total + toCents(f.amount), 0)
+    return suma(cortesiasDeLaCuenta) > suma(loDemas)
+  }
+
+  const completa = await seRegaloCompleta()
+  return (item: { id: string; isCortesia: boolean; total: unknown; discountAmount: unknown }): boolean =>
+    item.isCortesia ||
+    (completa && Number(item.total) > 0) ||
+    (Number(item.discountAmount) > 0 &&
+      Number(item.discountAmount) >= Number(item.total) &&
+      filas.some(f => esCortesia(f) && f.appliedToItemIds.includes(item.id)))
+}
+
 /**
  * Get full transaction detail with order items.
  */
@@ -258,6 +335,9 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
             take: 1,
           },
           orderNumber: true,
+          // hz:14c40593:D21: qué se regaló (`queSeRegalo`).
+          orderDiscounts: { select: DESCUENTO_DE_LA_VENTA },
+          _count: { select: { payments: { where: COBROS_DE_VENTA } } },
           // D4 (mesas40): la reimpresión dice «Mesa N» / «Para llevar» como el ticket del cobro.
           type: true,
           table: { select: { number: true, isTabSlot: true } },
@@ -271,6 +351,8 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
               // D41 «C»: para pintar la cortesía en $0 a su bruto en la reimpresión (`totalEnElTicket`).
               isCortesia: true,
               discountAmount: true,
+              // hz:14c40593:D19: la app de reparto retiró el producto después del cobro.
+              removedAt: true,
               orderPromotionId: true,
               weightQuantity: true,
               // «Ventas» del POS (5-dic): en qué tiempo iba cada producto, para agruparlos en el detalle (`tiemposDeLaVenta`).
@@ -304,6 +386,7 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
   const { fields, itemExtras } = await exchangeDetailFields(prisma, venueId, paymentId)
   const tiempos = await tiemposDeLaVenta(venueId, payment.order?.items ?? [])
   const nombresDeCombos = await nombresDeLosCombos(prisma, payment.order?.items ?? [])
+  const seRegalo = await queSeRegalo(payment, payment.order)
   const cobroParaDevolver = { ...payment, tenderSystemKind: payment.tenderType?.systemKind ?? null }
   const saldo = esDevolucionASaldoAFavor(payment) ? (await saldosAFavorDeReembolsos(venueId, [payment.id])).get(payment.id) : undefined
 
@@ -489,6 +572,10 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
             }
           : {}),
         ...(item.weightQuantity != null ? { weightQuantity: Number(item.weightQuantity) } : {}),
+        // Aditivos, sólo para decirlo en la pantalla: los importes no cambian. `regalado` viaja siempre, para que la app distinga «no se
+        // regaló» de un SERVIDOR viejo. No se manda `isCortesia` en todos: cambiaría la reimpresión de las apps publicadas.
+        regalado: seRegalo(item),
+        ...(item.removedAt ? { retirado: true } : {}),
         // Aditivo: sólo si la venta trae tiempos (`courseLabel` «Aperitivos», `courseOrder` su lugar). Sin tiempos, como antes.
         ...tiempos.get(item.id),
       }
