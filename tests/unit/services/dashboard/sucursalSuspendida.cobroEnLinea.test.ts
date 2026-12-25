@@ -2,6 +2,8 @@
  * hz:77a30fe8:D1 · Una sucursal suspendida (SUSPENDED, ADMIN_SUSPENDED o CLOSED) seguía cobrando en línea: ninguna de las 11 entradas
  * que abren o cobran un pago miraba su estado. Aquí corre el candado DE VERDAD (no se simula `venueSalesGuard`): cada entrada contesta
  * 400 VENUE_NOT_OPERATIONAL sin tocar al procesador, y una sucursal en demo, en prueba o en alta sigue cobrando igual que hoy.
+ *
+ * hz:5889992b:D1 · Lo mismo con el CANAL que el dueño desactivó: sus ligas (y las sesiones que ya estaban abiertas) seguían cobrando.
  */
 const stripePi = jest.fn()
 const stripeHospedado = jest.fn()
@@ -259,6 +261,40 @@ describe.each(ENTRADAS)('%s', (_nombre, preparar, llamar, procesador) => {
   })
 })
 
+/** hz:5889992b:D1 · Las entradas que cobran con un canal YA guardado (en la liga o en la sesión). Las otras 3 buscan uno activo. */
+const LIGA_NO_DISPONIBLE = 'Esta liga de pago no está disponible'
+const CANAL_GUARDADO = ENTRADAS.filter(([nombre]) => nombre.startsWith('liga') || /Mercado Pago cobra|SDK/.test(nombre))
+
+describe.each(CANAL_GUARDADO)('canal desactivado · %s', (nombre, preparar, llamar, procesador) => {
+  const ponCanal = (active: boolean) => prismaMock.ecommerceMerchant.findUnique.mockResolvedValue({ active } as any)
+  beforeEach(() => {
+    ponSucursal('ACTIVE')
+    preparar()
+  })
+
+  it('🔴 no llega al procesador ni reclama la sesión, y la página sabe que no se cobró', async () => {
+    ponCanal(false)
+    await expect(llamar()).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'VENUE_NOT_OPERATIONAL',
+      message: nombre.startsWith('liga') ? LIGA_NO_DISPONIBLE : MENSAJE,
+    })
+    expect(procesador).not.toHaveBeenCalled()
+    expect(prismaMock.checkoutSession.create).not.toHaveBeenCalled()
+    expect(prismaMock.checkoutSession.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('al reactivarlo vuelve a cobrar sin tocar la liga', async () => {
+    ponCanal(false)
+    await llamar().catch(() => undefined)
+    ponCanal(true)
+    await llamar().catch(() => undefined)
+    expect(procesador).toHaveBeenCalledTimes(1)
+  })
+})
+
+it('son 8 las entradas que cobran con un canal ya guardado', () => expect(CANAL_GUARDADO).toHaveLength(8))
+
 describe('un pago ya cobrado de una sucursal suspendida contesta que ya se procesó, no que el negocio no recibe pagos', () => {
   const sinLiga = { paymentLinkId: null, paymentLink: null }
   it.each([
@@ -290,9 +326,10 @@ describe('un pago ya cobrado de una sucursal suspendida contesta que ya se proce
   })
 })
 
-describe('lo que el cliente ya pagó se registra aunque la sucursal esté suspendida', () => {
+describe('lo que el cliente ya pagó se registra aunque la sucursal esté suspendida y el canal desactivado', () => {
   beforeEach(() => {
     ponSucursal('SUSPENDED')
+    prismaMock.ecommerceMerchant.findUnique.mockResolvedValue({ active: false } as any)
     prismaMock.order.create.mockResolvedValue({ id: 'o-1', items: [] } as any)
     prismaMock.payment.create.mockResolvedValue({ id: 'p-1' } as any)
   })
@@ -330,6 +367,18 @@ describe('abrir la liga', () => {
 
   it('una liga de un solo uso ya pagada sigue enseñando su pago', async () => {
     await expect(abrir('SUSPENDED', { isReusable: false, paymentCount: 1 })).rejects.toMatchObject({ code: 'PAYMENT_LINK_ALREADY_PAID' })
+  })
+
+  const apagado = { ecommerceMerchant: { ...comercio('STRIPE_CONNECT'), active: false } }
+  it('🔴 hz:5889992b:D1 · con su canal desactivado dice «Esta liga de pago no está disponible»', async () => {
+    await expect(abrir('ACTIVE', apagado)).rejects.toMatchObject({ statusCode: 400, message: LIGA_NO_DISPONIBLE })
+  })
+
+  it('con su canal desactivado, la ya pagada enseña su pago y la vencida dice que expiró', async () => {
+    await expect(abrir('ACTIVE', { ...apagado, isReusable: false, paymentCount: 1 })).rejects.toMatchObject({
+      code: 'PAYMENT_LINK_ALREADY_PAID',
+    })
+    await expect(abrir('ACTIVE', { ...apagado, status: 'EXPIRED' })).rejects.toMatchObject({ message: 'Esta liga de pago ha expirado' })
   })
 })
 
