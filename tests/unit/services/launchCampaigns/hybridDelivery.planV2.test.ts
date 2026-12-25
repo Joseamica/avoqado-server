@@ -13,11 +13,12 @@ import { prismaMock } from '../../../__helpers__/setup'
 
 const retrieveSub = jest.fn()
 const retrieveInvoice = jest.fn()
+const listar = jest.fn(async () => ({ data: [] }))
 jest.mock('@/services/billing/planesLibresListos', () => ({ PLANES_LIBRES_LISTOS: false }))
 jest.mock('@/services/stripe.service', () => ({
   stripe: {
     subscriptions: { retrieve: (...a: unknown[]) => retrieveSub(...a) },
-    invoices: { retrieve: (...a: unknown[]) => retrieveInvoice(...a) },
+    invoices: { retrieve: (...a: unknown[]) => retrieveInvoice(...a), list: () => listar() },
   },
   STRIPE_DENTRO_DEL_CANDADO: { timeout: 15000, maxNetworkRetries: 0 },
   stripeAfirmaQueNoExiste: (e: { code?: string } | null) => e?.code === 'resource_missing',
@@ -67,7 +68,7 @@ const terms = {
 const planDefinition = { schemaVersion: 1, kind: 'PLAN', planId: 'BASICO_2', usuarios: 3, terms }
 
 /** Una compra de UN contrato: v2 (`planId`) o clásico (sin él). */
-function compra(o: { status?: string; planId?: string | null; cobroAlVencerId?: string | null } = {}) {
+function compra(o: { status?: string; planId?: string | null; cobroAlVencerId?: string | null; cancelAt?: Date | null } = {}) {
   const planId = o.planId === undefined ? 'BASICO_2' : o.planId
   return {
     id: 'purchase',
@@ -93,6 +94,7 @@ function compra(o: { status?: string; planId?: string | null; cobroAlVencerId?: 
         id: 'c1',
         planTier: null,
         planId,
+        cancelAt: o.cancelAt ?? null,
         endedAt: null,
         revision: 1,
         publicationId: 'pub',
@@ -156,6 +158,7 @@ function arrange(purchase: ReturnType<typeof compra>, invoiceId = 'in_renewal', 
   prismaMock.capabilityGrant.updateMany.mockResolvedValue({ count: 1 })
   prismaMock.capabilityGrant.createMany.mockResolvedValue({ count: 2 })
   prismaMock.hybridPaymentPeriod.findUnique.mockResolvedValue(periodo(invoiceId))
+  prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue([])
   prismaMock.hybridPaymentPeriod.upsert.mockResolvedValue(periodo(invoiceId))
   prismaMock.hybridCreditAllocation.updateMany.mockResolvedValue({ count: 0 })
   prismaMock.hybridRedemption.findMany.mockResolvedValue([])
@@ -184,11 +187,14 @@ describe('E3 · las concesiones de un plan v2 duran el periodo + la gracia', () 
     for (const g of concesiones()) expect(g.endsAt).toEqual(new Date(end * 1000 + 3 * DIA_MS))
   })
 
-  it('regresión: un contrato sin planId sigue terminando en el fin del periodo', async () => {
-    arrange(compra({ planId: null }))
+  it.each([
+    ['que se renueva termina igual: + 3 días', null, 3 * DIA_MS],
+    ['que ya canceló termina en el fin del periodo', new Date(end * 1000), 0],
+  ])('hz:126035cb:D20: un contrato sin planId %s', async (_, cancelAt, gracia) => {
+    arrange(compra({ planId: null, cancelAt }))
     retrieveSub.mockResolvedValue(sub('active'))
     await reconcileHybridInvoice('venue', 'purchase', 'in_renewal')
-    for (const g of concesiones()) expect(g.endsAt).toEqual(new Date(end * 1000))
+    for (const g of concesiones()) expect(g.endsAt).toEqual(new Date(end * 1000 + gracia))
   })
 })
 
@@ -234,6 +240,8 @@ describe('E3 · suscripción cancelada por Stripe (decisión 5, R21)', () => {
       where: { purchaseId: 'purchase', venueId: 'venue', endedAt: null },
       data: { endedAt: expect.any(Date) },
     })
+    // hz:126035cb:D21: su factura se queda abierta a propósito: pagar tarde le entrega su plan.
+    expect(listar).not.toHaveBeenCalled()
   })
 
   it('incomplete_expired (nunca se pagó): termina como hoy, también con planId', async () => {
@@ -250,6 +258,7 @@ describe('E3 · suscripción cancelada por Stripe (decisión 5, R21)', () => {
     await expect(reconcileHybridInvoice('venue', 'purchase', 'in_renewal')).resolves.toEqual({ status: 'ENDED' })
     expect(terminoContratos()).toBe(true)
     expect(prismaMock.capabilityGrant.createMany).not.toHaveBeenCalled()
+    expect(listar).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -298,6 +307,7 @@ describe('E3 · la primera factura de un plan v2 cambia el plan en la misma tran
   it('regresión: la primera factura de una compra clásica no toca nada del plan v2 y conserva la elección de la compra', async () => {
     const clasica = compra({ status: 'PAID', planId: null })
     arrange(clasica, 'in_first')
+    prismaMock.cobroAlVencer.updateManyAndReturn.mockResolvedValue([])
     retrieveSub.mockResolvedValue(sub('active'))
     await reconcileHybridInvoice('venue', 'purchase', 'in_first')
     expect(antes).not.toHaveBeenCalled()

@@ -20,10 +20,23 @@ import { setupTestData, teardownTestData } from '@tests/helpers/test-data-setup'
 import { setupLimitedStock, createOrder, cleanupInventoryTestData, createStockBatch } from '@tests/helpers/inventory-test-helpers'
 import { recordOrderPayment } from '@/services/tpv/payment.tpv.service'
 import { deductStockFIFO } from '@/services/dashboard/fifoBatch.service'
+import { applySalePosting } from '@/services/inventory/inventoryPosting.service'
 import { Prisma } from '@prisma/client'
 
 // Increase timeout for integration tests (Neon cold start can be slow)
 jest.setTimeout(60000)
+
+/** El cobro marca su vale SIN esperar (fire-and-forget): se sondea hasta que queda APPLIED o PARTIAL_FAILED. */
+async function valeCerrado(venueId: string, orderId: string) {
+  for (let intento = 0; intento < 200; intento++) {
+    const vale = await prisma.inventoryPosting.findFirst({
+      where: { venueId, orderId, status: { in: ['APPLIED', 'PARTIAL_FAILED'] } },
+    })
+    if (vale) return vale
+    await new Promise(resolve => setTimeout(resolve, 50))
+  }
+  throw new Error(`El vale de inventario de la orden ${orderId} no quedó cerrado en 10 s`)
+}
 
 describe('FIFO Batch Concurrency - Race Condition Prevention', () => {
   let testData: Awaited<ReturnType<typeof setupTestData>>
@@ -118,10 +131,13 @@ describe('FIFO Batch Concurrency - Race Condition Prevention', () => {
       const succeeded = results.filter(r => r.status === 'fulfilled')
       expect(succeeded.length).toBe(2)
 
-      const noDescontadas = succeeded
-        .map(r => (r as PromiseFulfilledResult<any>).value?.inventoryWarning)
-        .filter(w => w && w.inventoryDeducted === false)
-      expect(noDescontadas.length).toBe(0)
+      // El cobro reintenta el candado del lote 3 veces (~120 ms, a propósito: el cajero no espera). Si el primero tarda más, el
+      // segundo deja su vale en PARTIAL_FAILED y lo descuenta el barrendero: aquí se aplica con su mismo servicio. No se exige el
+      // descuento al momento (en una máquina lenta salía roja); las sumas de abajo sí exigen las dos recetas, sin doble descuento.
+      for (const order of [order1, order2]) {
+        const vale = await valeCerrado(testData.venue.id, order.id)
+        if (vale.status === 'PARTIAL_FAILED') expect((await applySalePosting(vale.id, null))?.applied).toBe(true)
+      }
 
       const finalBatch = await prisma.stockBatch.findFirst({
         where: { venueId: testData.venue.id },

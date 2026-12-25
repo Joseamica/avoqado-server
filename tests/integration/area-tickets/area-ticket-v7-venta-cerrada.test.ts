@@ -648,7 +648,8 @@ describe('🔴 Ronda 10: constancia del consumo, reservas de otro canal y lealta
         cron: { start: jest.fn(), stop: jest.fn() },
         // Pasada la gracia de 5 min del barrido; sólo ESTA venta (otras pruebas comparten la base).
         now: () => new Date(Date.now() + 10 * 60 * 1000),
-        findCandidates: async (opts: any) => (await findPaidButOpenOrders(prisma, opts)).filter(c => c.id === venta.orderId),
+        findCandidates: async (opts: any) =>
+          (await findPaidButOpenOrders(prisma, { ...opts, limit: 100_000 })).filter(c => c.id === venta.orderId),
         findSesionesAtoradas: async (opts: any) =>
           (await findSesionesDeValesAtoradas(prisma, opts)).filter(x => x.orderId === venta.orderId),
       })
@@ -717,7 +718,7 @@ const barridoDe = (orderId: string, enMinutos: number) =>
   new PaidOrderReconcilerJob({
     cron: { start: jest.fn(), stop: jest.fn() },
     now: () => new Date(Date.now() + enMinutos * 60 * 1000),
-    findCandidates: async (opts: any) => (await findPaidButOpenOrders(prisma, opts)).filter(c => c.id === orderId),
+    findCandidates: async (opts: any) => (await findPaidButOpenOrders(prisma, { ...opts, limit: 100_000 })).filter(c => c.id === orderId),
     findSesionesAtoradas: async (opts: any) => (await findSesionesDeValesAtoradas(prisma, opts)).filter(x => x.orderId === orderId),
     // R12-3: sólo ESTA venta (otras pruebas comparten la base).
     findSesionesDeVentasCerradas: async (opts: any) =>

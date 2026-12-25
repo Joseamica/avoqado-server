@@ -14,10 +14,10 @@ import bcrypt from 'bcrypt'
 import { DEFAULT_PERMISSIONS } from '../../lib/permissions'
 import { SELECT_FILA_DE_ROL, efectivosDeFilaParaLaSesionDelPanel } from '../../lib/permisosDelRol'
 import { resolveStaffVenuePermissions } from '../../lib/resolveEffectivePermissions'
-import { getRoleDisplayNames, DEFAULT_ROLE_DISPLAY_NAMES } from '../../services/dashboard/venueRoleConfig.dashboard.service'
+import { getRoleDisplayNamesForVenues, DEFAULT_ROLE_DISPLAY_NAMES } from '../../services/dashboard/venueRoleConfig.dashboard.service'
 import { logAction } from '../../services/dashboard/activity-log.service'
 import { canjearBoletoDeAlta } from '../../services/onboarding/signup.service'
-import { renovarSesionConLaSucursal, sucursalDelAltaTerminada } from '../../services/onboarding/sesionTrasElAlta'
+import { renovarSesionConLaSucursal, sucursalParaSesionSinSucursal } from '../../services/onboarding/sesionTrasElAlta'
 import { buildAuthContextFromPayload } from '../../security'
 import { esSuperadminReal, superadminPorConfirmar } from '../../services/access/rolVigente'
 import { esSucursalReal } from '../../utils/sucursalDelToken'
@@ -169,9 +169,6 @@ export const getAuthStatus = async (req: Request, res: Response) => {
       return res.status(200).json({ authenticated: false, user: null, message: 'Sesión cerrada. Inicia sesión de nuevo.' })
     }
 
-    // 🔴 H0 (28-oct): el alta ya se termina sin el navegador (el cobro, el aviso de Stripe o el barrido). Quien vuelve con la
-    // cookie del alta (sucursal `pending`) recibe aquí su sesión con la sucursal real, como si hubiera tocado «Entrar».
-    // Nunca tumba el estado de sesión.
     const sesion = buildAuthContextFromPayload(decoded)
 
     // hz:0817eb11:D6 + hz:89b928ef:D1: esta ruta no pasa por `authenticateTokenMiddleware`. Si quien actúa en «Ver como», o el
@@ -195,9 +192,12 @@ export const getAuthStatus = async (req: Request, res: Response) => {
       return res.status(200).json({ authenticated: false, user: null, message: 'Ya no eres SUPERADMIN. Inicia sesión de nuevo.' })
     }
 
+    // La sesión nació sin sucursal (a media alta o con una invitación pendiente) y la persona ya tiene una: el alta se terminó sin el
+    // navegador (H0, 28-oct) o aceptó una invitación, que no da sesión (hz:99e19f75:D9, D22). Aquí recibe la suya; sin esto, el asistente
+    // de IA y Google Calendar le fallaban hasta 24 h. Nunca tumba el estado de sesión.
     if (!esSucursalReal(sesion.venueId) && !sesion.isImpersonating) {
-      const sucursal = await sucursalDelAltaTerminada(sesion.userId, sesion.orgId).catch(error => {
-        logger.warn('[AUTH] 📊 No se pudo revisar si el alta ya terminó', { error })
+      const sucursal = await sucursalParaSesionSinSucursal(sesion.userId).catch(error => {
+        logger.warn('[AUTH] 📊 No se pudo buscar la sucursal de una sesión sin sucursal', { error })
         return null
       })
       if (sucursal) await renovarSesionConLaSucursal(sesion, res, sucursal)
@@ -242,6 +242,7 @@ export const getAuthStatus = async (req: Request, res: Response) => {
                 type: true, // Business type for sector-aware UI terminology
                 status: true, // Single source of truth for venue state
                 kycStatus: true, // Include KYC status for access control
+                onboardingCompletedAt: true, // Sólo la trae la sucursal que creó el alta propia; la del equipo, no (hz:99e19f75:D9)
                 // Contact & Address fields (needed for TPV purchase wizard pre-fill)
                 address: true,
                 city: true,
@@ -457,17 +458,7 @@ export const getAuthStatus = async (req: Request, res: Response) => {
     const isOwner = staff.venues.some(sv => sv.role === StaffRole.OWNER)
     let allVenues: VenueWithFeatures[] = []
 
-    // Batch-fetch role display names for all direct venues (one query per venue)
-    const uniqueDirectRoles = [...new Set(staff.venues.map(sv => sv.role))] as StaffRole[]
-    const roleDisplayNamesByVenue = new Map<string, Map<StaffRole, string>>()
-    await Promise.all(
-      staff.venues.map(async sv => {
-        if (!roleDisplayNamesByVenue.has(sv.venue.id)) {
-          const displayNames = await getRoleDisplayNames(sv.venue.id, uniqueDirectRoles)
-          roleDisplayNamesByVenue.set(sv.venue.id, displayNames)
-        }
-      }),
-    )
+    const roleDisplayNames = await getRoleDisplayNamesForVenues(staff.venues.map(sv => ({ venueId: sv.venue.id, role: sv.role })))
 
     const directVenues: VenueWithFeatures[] = staff.venues.map(sv => ({
       id: sv.venue.id,
@@ -478,7 +469,7 @@ export const getAuthStatus = async (req: Request, res: Response) => {
       timezone: zonaValida(sv.venue.timezone), // sin ella todo el panel usaba la hora de CDMX en cualquier sucursal (D4)
       type: sv.venue.type, // Business type for sector-aware UI
       role: sv.role,
-      roleDisplayName: roleDisplayNamesByVenue.get(sv.venue.id)?.get(sv.role) ?? DEFAULT_ROLE_DISPLAY_NAMES[sv.role as StaffRole],
+      roleDisplayName: roleDisplayNames.get(`${sv.venue.id}:${sv.role}`) ?? DEFAULT_ROLE_DISPLAY_NAMES[sv.role as StaffRole],
       status: sv.venue.status, // Single source of truth
       kycStatus: sv.venue.kycStatus, // Include KYC status
       features: sv.venue.features, // Incluir las features
@@ -787,7 +778,18 @@ export const getAuthStatus = async (req: Request, res: Response) => {
     // gate on this flag instead, otherwise a mid-onboarding OWNER with a provisional
     // venue would be bounced into a half-built dashboard.
     const primaryStaffOrgForOnboarding = staff.organizations.find(so => so.isPrimary) ?? staff.organizations[0]
-    const onboardingCompleted = primaryStaffOrgForOnboarding?.organization?.onboardingCompletedAt != null
+    // Su alta quedó a medias, pero el equipo ya le creó una sucursal ahí y ella la aceptó como dueña: entra a su panel (hz:99e19f75:D9).
+    // Se decide aquí y NO marcando la organización: esa marca en null es lo que recupera un alta ya pagada (`altas-a-medio-pago`), frena un
+    // segundo cobro mientras el primero va en vuelo y le da su código a quien se registró desde la landing.
+    const altaTerminada = primaryStaffOrgForOnboarding?.organization?.onboardingCompletedAt != null
+    const onboardingCompleted =
+      altaTerminada ||
+      staff.venues.some(
+        sv =>
+          sv.role === StaffRole.OWNER &&
+          sv.venue.organizationId === primaryStaffOrgForOnboarding?.organizationId &&
+          sv.venue.onboardingCompletedAt === null,
+      )
 
     // V2 wizard detection: resolve wizardVersion whenever onboarding is incomplete
     // (not only when there are zero venues — a provisional venue would otherwise
@@ -898,10 +900,11 @@ export async function dashboardLoginController(req: Request, res: Response, next
     const rememberMe = loginData.rememberMe === true
 
     // Llamar al servicio
-    const { accessToken, refreshToken, staff } = await authService.loginStaff(loginData, {
+    const result = await authService.loginStaff(loginData, {
       ipAddress: req.ip,
       userAgent: req.get('user-agent'),
     })
+    const { accessToken, refreshToken, staff } = result
     logger.info('[AUTH] 🔐 Login service success', { staffId: staff.id, email: staff.email })
 
     // Cookie maxAge must match JWT expiration to prevent premature logout
@@ -939,6 +942,8 @@ export async function dashboardLoginController(req: Request, res: Response, next
       user: staff, // Ya viene sanitizado del servicio
       accessToken, // For mobile apps (stored in Keychain/SecureStorage)
       refreshToken, // For mobile apps
+      // Igual que la entrada con Google: sin esto la pantalla nunca lleva a la invitación pendiente (hz:99e19f75:D15).
+      ...('pendingInvitations' in result ? { pendingInvitations: result.pendingInvitations } : {}),
     })
   } catch (error) {
     logger.error('[AUTH] 🔐 Login failed', { email: req.body?.email, error })

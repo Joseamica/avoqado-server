@@ -37,7 +37,13 @@ jest.mock('@/services/stripe.service', () => ({
         return schedule
       }),
     },
-    invoices: { retrieve: jest.fn(async (id: string) => invoices.get(id)) },
+    invoices: {
+      retrieve: jest.fn(async (id: string) => invoices.get(id)),
+      list: jest.fn(async ({ subscription }: { subscription: string }) => ({
+        has_more: false,
+        data: [...invoices.values()].filter(i => i.parent.subscription_details.subscription === subscription),
+      })),
+    },
     invoicePayments: {
       list: jest.fn(async ({ invoice }: { invoice: string }) => ({ has_more: false, data: payments.get(invoice) ?? [] })),
     },
@@ -49,6 +55,7 @@ jest.mock('@/services/stripe.service', () => ({
 import { reconcileHybridInvoice } from '@/services/launchCampaigns/hybridDelivery.service'
 import { reconcileHybridPurchase } from '@/services/launchCampaigns/hybridLifecycle.service'
 import { cancelHybridContract } from '@/services/launchCampaigns/hybridManagement.service'
+import { recortarConcesiones } from '@/services/launchCampaigns/hybridCoverage'
 import { grantedCapabilityCodes } from '@/services/access/capabilityGrants.service'
 import { hybridHash } from '@/services/launchCampaigns/hybridProvider'
 const stamp = `${Date.now()}${process.pid}`
@@ -173,6 +180,7 @@ async function fixture(paid = true, actor = staffId, withTransfer = false, input
     currency: 'mxn',
     total: 37950,
     amount_remaining: paid ? 0 : 37950,
+    amount_paid: paid ? 37950 : 0,
     starting_balance: 0,
     ending_balance: 0,
     post_payment_credit_notes_amount: 0,
@@ -373,12 +381,13 @@ describe('confirmed paid periods and atomic delivery', () => {
 
   it('a plan contract whose cancellation took effect ends on the next sweep and the team is settled, while the subscription lives on', async () => {
     const f = await fixture()
-    // Its paid period is already over: the delivery itself writes the grants with endsAt = the paid boundary.
+    // Its paid period is already over: the delivery itself writes the grants, with 3 more days to collect the renewal (hz:126035cb:D20).
     const boundary = Math.floor(Date.now() / 1000) - 60
     f.invoice.lines.data[0].period = { start: boundary - 30 * 86400, end: boundary }
     await reconcileHybridInvoice(f.venueId, f.purchase.id, f.invoice.id)
-    // The renewal was cancelled at that same boundary (what cancelHybridContract records), on a plan contract.
+    // The renewal was cancelled at that same boundary (what cancelHybridContract records, and it takes those days back), on a plan contract.
     await prisma.hybridContract.update({ where: { id: f.contract.id }, data: { planTier: 'PREMIUM', cancelAt: new Date(boundary * 1000) } })
+    await recortarConcesiones(prisma, f.venueId, [f.contract], new Date(boundary * 1000))
     const grants = await prisma.capabilityGrant.findMany({
       where: { contractId: f.contract.id },
       select: { endsAt: true, revokedAt: true },

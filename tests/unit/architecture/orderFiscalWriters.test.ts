@@ -1652,6 +1652,8 @@ const ORDER_LOCK_TRANSACTIONS: Record<string, number> = {
   'src/services/online-ordering/folios.service.ts#prepararFolioPagado': 1,
   'src/services/online-ordering/folios.service.ts#syncPaidClosedFolios': 1,
   'src/services/online-ordering/cancelledOrderSync.ts#cerrarCanceladasReleyendo': 1,
+  // hz:be9ff982:D1: el pagado que venció sin llegada: una transacción por pedido, sólo marca su OnlineOrder.
+  'src/services/online-ordering/alLlegar/sinLlegada.ts#marcarSinLlegada': 1,
   // S11: crear el folio (y el pedido de tarjeta) canjea en la misma transacción: el premio bloquea la cuenta NUEVA
   // (bloquearCuentaParaEditar) y el $0 de «Nadie» pasa a «Por entregar» (casTransitionInTx), con el presupuesto único.
   'src/services/online-ordering/order.service.ts#createOnlineOrder': 1,
@@ -1660,6 +1662,10 @@ const ORDER_LOCK_TRANSACTIONS: Record<string, number> = {
   'src/services/online-ordering/alLlegar/yaLlego.service.ts#convertir': 1,
   // F12 4c1: la prueba de CAMBIO_DE_TOTAL corre ese mismo cuerpo en su propia transacción (a lo más 4 vueltas) y la deshace siempre.
   'src/services/online-ordering/alLlegar/yaLlego.service.ts#cambioDeTotal': 1,
+  // hz:be9ff982:D1: «Ya llegó» de uno ya pagado con tarjeta: el CAS de siempre (`casTransitionInTx`), el vale y la marca de cocina.
+  'src/services/online-ordering/alLlegar/yaLlegoPagado.service.ts#yaLlegoPagado': 1,
+  // hz:be9ff982:D1: «Ya se entregó» del panel, de ese mismo pedido ya vencido: el mismo CAS y el vale, sin marca de cocina.
+  'src/services/online-ordering/alLlegar/entregadoSinLlegada.ts#entregadoSinLlegada': 1,
   'src/services/online-ordering/card/confirm.service.ts#confirmCardAuthorization': 1,
   // D661 (3C): decide con el reloj real, bajo el candado de la cuenta, si un cobro en duda de «Nadie» se vuelve a mandar.
   'src/services/online-ordering/card/reconcile.service.ts#captureRetryStep': 1,
@@ -1740,6 +1746,11 @@ const OWN_BUDGET: Record<string, { options: string; reason: string }> = {
     options: '{ maxWait: 15_000, timeout: 120_000 }',
     reason:
       'hz:627e2d60:D8: takes NO Order lock; it is matched by name (`stripe.subscriptions.cancel` vs the `cancel` handler of online orders). Its only lock is its own advisory one per venue, held while Stripe answers (15 s per call)',
+  },
+  'src/services/online-ordering/card/draft.service.ts#createCardOnlineDraft': {
+    options: 'TX_OPTIONS',
+    reason:
+      'hz:be9ff982:D1: takes NO Order lock (the draft has no Order yet); it is matched by name (`getSettings` of the online store vs the `getSettings` handler of the terminals panel). It locks its key, the admission and the store settings row; `TX_OPTIONS` is already 15 s / 5 s',
   },
   'src/services/tpv/payment.tpv.service.ts#recordOrderPayment': {
     options: 'OPCIONES_DE_TRANSACCION_DEL_INTENTO',

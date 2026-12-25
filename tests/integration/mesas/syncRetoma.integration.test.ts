@@ -25,7 +25,7 @@ let seq = 0
 
 const params = (intents: any[]) => ({ venueId, staffId, deviceId: device, intents, authorizeIntent: () => true })
 async function mesa(): Promise<string> {
-  const t = await prisma.table.create({ data: { venueId, number: randomUUID().slice(0, 6), capacity: 4, qrCode: randomUUID() } })
+  const t = await prisma.table.create({ data: { venueId, number: randomUUID(), capacity: 4, qrCode: randomUUID() } })
   return t.id
 }
 /** Envejece la reserva como si su proceso hubiera muerto hace 2 min, conservando (o quitando) su ACK. */
@@ -38,7 +38,9 @@ async function dejarComoCaida(intentId: string, resultJson: unknown) {
 
 beforeAll(async () => {
   const org = await prisma.organization.create({ data: { name: fixture, email: `${fixture}@example.test`, phone: '' } })
-  const venue = await prisma.venue.create({ data: { organizationId: org.id, name: fixture, slug: fixture, type: 'RESTAURANT', status: 'TRIAL' } })
+  const venue = await prisma.venue.create({
+    data: { organizationId: org.id, name: fixture, slug: fixture, type: 'RESTAURANT', status: 'TRIAL' },
+  })
   venueId = venue.id
   await prisma.venueSettings.create({ data: { venueId, enableShifts: false, requirePinLogin: false } })
   const staff = await prisma.staff.create({ data: { email: `${fixture}@staff.test`, firstName: 'Retoma', lastName: 'QA', active: true } })
@@ -51,10 +53,30 @@ afterAll(async () => {
   await prisma.$disconnect()
 }) // Se conservan las filas únicas de esta corrida como evidencia.
 
-const open = (tableId: string, localOrderId = randomUUID()) => ({ id: randomUUID(), seq: ++seq, type: 'OPEN_TABLE' as const, payload: { tableId, covers: 2, localOrderId } })
-const add = (localOrderId: string, quantity = 1) => ({ id: randomUUID(), seq: ++seq, type: 'ADD_ITEMS' as const, payload: { localOrderId, items: [{ productId, quantity }] } })
-const pay = (localOrderId: string, amountCents: number) => ({ id: randomUUID(), seq: ++seq, type: 'PAY_CASH' as const, payload: { localOrderId, amountCents, tipCents: 0, method: 'CASH' } })
-const cancel = (localOrderId: string) => ({ id: randomUUID(), seq: ++seq, type: 'CANCEL_ORDER' as const, payload: { localOrderId, reason: 'prueba' } })
+const open = (tableId: string, localOrderId = randomUUID()) => ({
+  id: randomUUID(),
+  seq: ++seq,
+  type: 'OPEN_TABLE' as const,
+  payload: { tableId, covers: 2, localOrderId },
+})
+const add = (localOrderId: string, quantity = 1) => ({
+  id: randomUUID(),
+  seq: ++seq,
+  type: 'ADD_ITEMS' as const,
+  payload: { localOrderId, items: [{ productId, quantity }] },
+})
+const pay = (localOrderId: string, amountCents: number) => ({
+  id: randomUUID(),
+  seq: ++seq,
+  type: 'PAY_CASH' as const,
+  payload: { localOrderId, amountCents, tipCents: 0, method: 'CASH' },
+})
+const cancel = (localOrderId: string) => ({
+  id: randomUUID(),
+  seq: ++seq,
+  type: 'CANCEL_ORDER' as const,
+  payload: { localOrderId, reason: 'prueba' },
+})
 
 describe('PAY_CASH', () => {
   it('(b) murió DESPUÉS del commit: la retoma devuelve ESE pago, no cobra dos veces y libera la mesa', async () => {
@@ -75,7 +97,9 @@ describe('PAY_CASH', () => {
     expect(retomado).toMatchObject({ status: 'ACKED', result: expect.objectContaining({ paymentId: huella.paymentId }) })
     expect(await prisma.payment.count({ where: { venueId, orderId: String(huella.orderId) } })).toBe(1)
     expect(await prisma.table.findUniqueOrThrow({ where: { id: t } })).toMatchObject({ status: 'AVAILABLE', currentOrderId: null })
-    expect(await prisma.posSyncIntent.findUniqueOrThrow({ where: { venueId_idempotencyKey: { venueId, idempotencyKey: p.id } } })).toMatchObject({ status: 'ACKED' })
+    expect(
+      await prisma.posSyncIntent.findUniqueOrThrow({ where: { venueId_idempotencyKey: { venueId, idempotencyKey: p.id } } }),
+    ).toMatchObject({ status: 'ACKED' })
   })
 
   it('(a) murió ANTES del commit: sin huella la retoma cobra UNA vez', async () => {
@@ -84,7 +108,17 @@ describe('PAY_CASH', () => {
     await processIntents(params([o, add(o.payload.localOrderId)]))
     const p = pay(o.payload.localOrderId, 12000)
     await prisma.posSyncIntent.create({
-      data: { venueId, deviceId: device, staffId, seq: p.seq, type: 'PAY_CASH', idempotencyKey: p.id, status: 'PROCESSING', resultJson: MARCA as any, createdAt: new Date(Date.now() - 120_000) },
+      data: {
+        venueId,
+        deviceId: device,
+        staffId,
+        seq: p.seq,
+        type: 'PAY_CASH',
+        idempotencyKey: p.id,
+        status: 'PROCESSING',
+        resultJson: MARCA as any,
+        createdAt: new Date(Date.now() - 120_000),
+      },
     })
 
     const [ack] = await processIntents(params([p]))
@@ -100,10 +134,23 @@ describe('PAY_CASH', () => {
     const intentId = randomUUID()
     const turnoViejo = new Date(Date.now() - 120_000)
     await prisma.posSyncIntent.create({
-      data: { venueId, deviceId: device, staffId, seq: ++seq, type: 'PAY_CASH', idempotencyKey: intentId, status: 'PROCESSING', resultJson: MARCA as any, createdAt: turnoViejo },
+      data: {
+        venueId,
+        deviceId: device,
+        staffId,
+        seq: ++seq,
+        type: 'PAY_CASH',
+        idempotencyKey: intentId,
+        status: 'PROCESSING',
+        resultJson: MARCA as any,
+        createdAt: turnoViejo,
+      },
     })
     // Otro request la retomó (su turno es más nuevo).
-    await prisma.posSyncIntent.update({ where: { venueId_idempotencyKey: { venueId, idempotencyKey: intentId } }, data: { createdAt: new Date() } })
+    await prisma.posSyncIntent.update({
+      where: { venueId_idempotencyKey: { venueId, idempotencyKey: intentId } },
+      data: { createdAt: new Date() },
+    })
 
     await expect(
       orderMobileService.payCashOrder(venueId, String(a1.result!.orderId), {
@@ -141,13 +188,26 @@ describe('OPEN_TABLE', () => {
     const intentId = randomUUID()
     const turnoViejo = new Date(Date.now() - 120_000)
     await prisma.posSyncIntent.create({
-      data: { venueId, deviceId: device, staffId, seq: ++seq, type: 'OPEN_TABLE', idempotencyKey: intentId, status: 'PROCESSING', resultJson: MARCA as any, createdAt: turnoViejo },
+      data: {
+        venueId,
+        deviceId: device,
+        staffId,
+        seq: ++seq,
+        type: 'OPEN_TABLE',
+        idempotencyKey: intentId,
+        status: 'PROCESSING',
+        resultJson: MARCA as any,
+        createdAt: turnoViejo,
+      },
     })
-    await prisma.posSyncIntent.update({ where: { venueId_idempotencyKey: { venueId, idempotencyKey: intentId } }, data: { createdAt: new Date() } })
+    await prisma.posSyncIntent.update({
+      where: { venueId_idempotencyKey: { venueId, idempotencyKey: intentId } },
+      data: { createdAt: new Date() },
+    })
 
-    await expect(assignTable(venueId, t, staffId, 2, undefined, (tx, r) => dejarHuellaCon(venueId, intentId, turnoViejo, MARCA)(tx, r))).rejects.toBeInstanceOf(
-      ReservaPerdida,
-    )
+    await expect(
+      assignTable(venueId, t, staffId, 2, undefined, (tx, r) => dejarHuellaCon(venueId, intentId, turnoViejo, MARCA)(tx, r)),
+    ).rejects.toBeInstanceOf(ReservaPerdida)
     expect(await prisma.order.count({ where: { venueId, tableId: t } })).toBe(0)
   })
 })
@@ -162,7 +222,9 @@ describe('ADD_ITEMS', () => {
     const cuenta = String(a1.result!.orderId)
     await dejarComoCaida(r.id, { ...MARCA, huella: { orderId: cuenta } })
     // Otro aparato dividió la cuenta: los renglones de la ronda viven ahora en otra orden.
-    const otra = await prisma.order.create({ data: { venueId, orderNumber: `ORD-${randomUUID().slice(0, 8)}`, status: 'PENDING', total: 0, subtotal: 0, taxAmount: 0 } })
+    const otra = await prisma.order.create({
+      data: { venueId, orderNumber: `ORD-${randomUUID().slice(0, 8)}`, status: 'PENDING', total: 0, subtotal: 0, taxAmount: 0 },
+    })
     await prisma.orderItem.updateMany({ where: { orderId: cuenta }, data: { orderId: otra.id } })
 
     const [retomado] = await processIntents(params([r]))
@@ -180,7 +242,17 @@ describe('CANCEL_ORDER', () => {
     const [a1] = await processIntents(params([o]))
     const c = cancel(o.payload.localOrderId)
     await prisma.posSyncIntent.create({
-      data: { venueId, deviceId: device, staffId, seq: c.seq, type: 'CANCEL_ORDER', idempotencyKey: c.id, status: 'PROCESSING', resultJson: MARCA as any, createdAt: new Date(Date.now() - 120_000) },
+      data: {
+        venueId,
+        deviceId: device,
+        staffId,
+        seq: c.seq,
+        type: 'CANCEL_ORDER',
+        idempotencyKey: c.id,
+        status: 'PROCESSING',
+        resultJson: MARCA as any,
+        createdAt: new Date(Date.now() - 120_000),
+      },
     })
     const [ack] = await processIntents(params([c]))
     expect(ack.status).toBe('ACKED')
@@ -198,12 +270,27 @@ describe('CANCEL_ORDER', () => {
     const intentId = randomUUID()
     const turnoViejo = new Date(Date.now() - 120_000)
     await prisma.posSyncIntent.create({
-      data: { venueId, deviceId: device, staffId, seq: ++seq, type: 'CANCEL_ORDER', idempotencyKey: intentId, status: 'PROCESSING', resultJson: MARCA as any, createdAt: turnoViejo },
+      data: {
+        venueId,
+        deviceId: device,
+        staffId,
+        seq: ++seq,
+        type: 'CANCEL_ORDER',
+        idempotencyKey: intentId,
+        status: 'PROCESSING',
+        resultJson: MARCA as any,
+        createdAt: turnoViejo,
+      },
     })
-    await prisma.posSyncIntent.update({ where: { venueId_idempotencyKey: { venueId, idempotencyKey: intentId } }, data: { createdAt: new Date() } })
+    await prisma.posSyncIntent.update({
+      where: { venueId_idempotencyKey: { venueId, idempotencyKey: intentId } },
+      data: { createdAt: new Date() },
+    })
 
     await expect(
-      orderMobileService.cancelOrder(venueId, String(a1.result!.orderId), 'lento', staffId, (tx, x) => dejarHuellaCon(venueId, intentId, turnoViejo, MARCA)(tx, x)),
+      orderMobileService.cancelOrder(venueId, String(a1.result!.orderId), 'lento', staffId, (tx, x) =>
+        dejarHuellaCon(venueId, intentId, turnoViejo, MARCA)(tx, x),
+      ),
     ).rejects.toBeInstanceOf(ReservaPerdida)
     expect(await prisma.order.findUniqueOrThrow({ where: { id: String(a1.result!.orderId) } })).toMatchObject({ status: 'PENDING' })
   })

@@ -14,6 +14,8 @@ import { getSalesSummary } from '@/services/dashboard/sales-summary.dashboard.se
 
 const TZ = 'America/Mexico_City'
 const DIA_11 = { startDate: '2026-11-11T06:00:00.000Z', endDate: '2026-11-12T05:59:59.999Z', timezone: TZ }
+// Un corte de caja a las 14:18, a media hora: lo de después no puede entrar al turno de la mañana.
+const DIA_15 = { startDate: '2026-11-15T06:00:00.000Z', endDate: '2026-11-16T05:59:59.999Z', timezone: TZ }
 const DIA_12 = { startDate: '2026-11-12T06:00:00.000Z', endDate: '2026-11-13T05:59:59.999Z', timezone: TZ }
 const suffix = `articulos-horareal-${Date.now()}`
 
@@ -90,6 +92,12 @@ beforeAll(async () => {
     llegada: new Date('2026-11-11T23:00:00.000Z'),
     delAparato: new Date('2026-11-11T03:00:00.000Z'),
   })
+  // El 15, alrededor del corte de las 14:18 (hora de CDMX).
+  await venta({ producto: 'Bolillo 14:10', monto: 1000, llegada: new Date('2026-11-15T20:10:00.000Z') })
+  await venta({ producto: 'Bolillo 14:18:30', monto: 100, llegada: new Date('2026-11-15T20:18:30.000Z') })
+  await venta({ producto: 'Bolillo 14:19', monto: 10, llegada: new Date('2026-11-15T20:19:00.000Z') })
+  await venta({ producto: 'Bolillo 14:54', monto: 1, llegada: new Date('2026-11-15T20:54:00.000Z') })
+  await venta({ producto: 'Bolillo 23:59:30', monto: 5, llegada: new Date('2026-11-16T05:59:30.000Z') })
 })
 
 afterAll(async () => {
@@ -130,8 +138,41 @@ describe('D1 · Ventas por artículo cuenta lo vendido sin internet a su hora re
     expect(bruto).toBeCloseTo(r.totals.grossSales, 2)
   })
 
-  it('el filtro de horas de 23:00 a 23:00 trae sólo el Pan', async () => {
-    const r = await getSalesByItem(venueId, { ...DIA_11, reportType: 'summary', startHour: '23:00', endHour: '23:00' })
+  it('el filtro de horas de 23:00 a 23:59 trae sólo el Pan', async () => {
+    const r = await getSalesByItem(venueId, { ...DIA_11, reportType: 'summary', startHour: '23:00', endHour: '23:59' })
     expect(nombres(r)).toEqual(['Pan'])
+  })
+})
+
+describe('El filtro de horas respeta los minutos (antes «06:00 a 14:18» contaba hasta las 14:59 y no cuadraba con el corte)', () => {
+  const bruto = async (startHour: string, endHour: string) =>
+    (await getSalesByItem(venueId, { ...DIA_15, reportType: 'summary', startHour, endHour })).totals.grossSales
+
+  it('el turno de la mañana llega hasta el minuto 14:18 completo y no más', async () => {
+    const r = await getSalesByItem(venueId, { ...DIA_15, reportType: 'summary', startHour: '06:00', endHour: '14:18' })
+    expect(nombres(r)).toEqual(['Bolillo 14:10', 'Bolillo 14:18:30'])
+    expect(r.totals.grossSales).toBeCloseTo(1100, 2)
+  })
+
+  it('el de la tarde empieza en su minuto, no desde las 14:00, y los dos turnos suman el día', async () => {
+    expect(await bruto('14:19', '23:59')).toBeCloseTo(16, 2)
+    const dia = await getSalesByItem(venueId, { ...DIA_15, reportType: 'summary' })
+    expect((await bruto('00:00', '14:18')) + (await bruto('14:19', '23:59'))).toBeCloseTo(dia.totals.grossSales, 2)
+  })
+
+  it('una hora cerrada también corta en su minuto: «hasta las 14:00» no trae lo de las 14:10', async () => {
+    expect(await bruto('06:00', '14:00')).toBeCloseTo(0, 2)
+  })
+
+  it('de 00:00 a 23:59 es el día entero, con la venta de las 23:59:30', async () => {
+    expect(await bruto('00:00', '23:59')).toBeCloseTo(1116, 2)
+  })
+
+  it('las barras y «por categoría» usan el mismo corte que la tabla', async () => {
+    const filtro = { ...DIA_15, startHour: '06:00', endHour: '14:18' }
+    const barras = await getSalesByItem(venueId, { ...filtro, reportType: 'hourlySum' })
+    expect((barras.byPeriod ?? []).reduce((s, p) => s + p.grossSales, 0)).toBeCloseTo(1100, 2)
+    const porCategoria = await getSalesByItem(venueId, { ...filtro, reportType: 'summary', groupBy: 'category' })
+    expect(porCategoria.totals.grossSales).toBeCloseTo(1100, 2)
   })
 })

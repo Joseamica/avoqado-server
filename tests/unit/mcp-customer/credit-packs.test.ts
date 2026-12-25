@@ -62,6 +62,7 @@ jest.mock('@/utils/prismaClient', () => ({
       findMany: (...a: unknown[]) => mockComprasFindMany(...(a as [])),
     },
     $transaction: (pasos: unknown[]) => Promise.all(pasos),
+    order: { findMany: async () => [] },
     creditTransaction: {
       findMany: async () => [],
       findUnique: (...a: unknown[]) => mockCanjeGuardado(...(a as [])),

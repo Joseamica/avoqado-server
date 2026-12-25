@@ -6,7 +6,8 @@
  * Los simulacros (`jest.mock`) se quedan en cada archivo: jest los sube al principio de SU archivo y desde aquí no aplicarían a tiempo.
  * Los ayudantes leen los ids del mundo al llamarse (después del `beforeAll`), nunca al importarse.
  */
-import { Prisma } from '@prisma/client'
+import { Prisma, type OnlineOrderChargeStatus } from '@prisma/client'
+import cuid from 'cuid'
 import { formatInTimeZone } from 'date-fns-tz'
 import prisma from '@/utils/prismaClient'
 import socketManager from '@/communication/sockets/managers/socketManager'
@@ -90,6 +91,107 @@ export function seguirSenalesDeCaja() {
   }
 }
 
+const HORA = 3_600_000
+/** El comercio con el que se cobró en línea: el cargo lo exige. Quien lo crea lo borra (antes que la sucursal). */
+export const comercioDePrueba = async (venueId: string, codigo: string) => {
+  const proveedor = await prisma.paymentProvider.create({ data: { code: codigo, name: codigo, type: 'PAYMENT_PROCESSOR' } })
+  const comercio = await prisma.ecommerceMerchant.create({
+    data: {
+      venueId,
+      businessName: codigo,
+      contactEmail: 'itest-pagado-al-llegar@example.test',
+      publicKey: cuid(),
+      secretKeyHash: cuid(),
+      providerId: proveedor.id,
+      providerCredentials: {},
+    },
+  })
+  return { comercioId: comercio.id, proveedorId: proveedor.id }
+}
+
+let nPagado = 0
+/** Un pedido pagado con tarjeta que espera su llegada, como lo deja el cobro: 2 × Flautas, $200, vigente una hora más. */
+export const pagadoEnEspera = async (
+  m: { venueId: string; productoP: string },
+  comercioId: string,
+  o: {
+    cargo?: OnlineOrderChargeStatus
+    /** Hace cuántas horas se pidió y se pagó. */
+    hace?: number
+    pedido?: Partial<Prisma.OnlineOrderUncheckedCreateWithoutOrderInput>
+    cuenta?: Partial<Prisma.OrderUncheckedCreateInput>
+  } = {},
+) => {
+  const { venueId } = m
+  const cargo = o.cargo ?? 'CAPTURED'
+  const cobrado = cargo === 'CAPTURED'
+  const createdAt = new Date(Date.now() - (o.hace ?? 0) * HORA)
+  const pickupDeadlineAt = new Date(Date.now() + HORA)
+  const orden = await prisma.order.create({
+    data: {
+      venueId,
+      orderNumber: `L${String(++nPagado).padStart(3, '0')}${cuid().slice(-4).toUpperCase()}`,
+      source: 'WEB',
+      type: 'PICKUP',
+      subtotal: 200,
+      taxAmount: 0,
+      total: 200,
+      status: cobrado ? 'COMPLETED' : 'PENDING',
+      paymentStatus: cobrado ? 'PAID' : 'PENDING',
+      paidAmount: cobrado ? 200 : 0,
+      remainingBalance: cobrado ? 0 : 200,
+      completedAt: cobrado ? createdAt : null,
+      createdAt,
+      ...o.cuenta,
+      items: {
+        create: {
+          productId: m.productoP,
+          productName: 'Flautas',
+          quantity: 2,
+          unitPrice: 100,
+          taxAmount: 0,
+          total: 200,
+          createdAt,
+          updatedAt: createdAt,
+        },
+      },
+      onlineOrder: {
+        create: {
+          venueId,
+          trackingToken: cuid(),
+          acceptDeadlineAt: createdAt,
+          paymentMode: 'CARD_ONLINE',
+          requiresAcceptance: false,
+          status: 'AWAITING_ARRIVAL',
+          pickupDeadlineAt,
+          createdAt,
+          ...o.pedido,
+        },
+      },
+    },
+    select: { id: true, orderNumber: true, onlineOrder: { select: { id: true } } },
+  })
+  await prisma.onlineOrderCharge.create({
+    data: {
+      venueId,
+      onlineOrderId: orden.onlineOrder!.id,
+      ecommerceMerchantId: comercioId,
+      idempotencyKey: cuid(),
+      trackingToken: cuid(),
+      customerPhone: '',
+      request: {},
+      requestHash: cuid(),
+      checkoutExpiresAt: pickupDeadlineAt,
+      platformFeeBps: 0,
+      applicationFeeCents: 0,
+      amount: 200,
+      status: cargo,
+      merchantSnapshot: {},
+    },
+  })
+  return { orderId: orden.id, folio: orden.orderNumber }
+}
+
 export interface OpcionesDelMundo {
   /** Va en slugs, correos y llaves: dos archivos nunca chocan. */
   clave: string
@@ -97,6 +199,8 @@ export interface OpcionesDelMundo {
   planSimulado?: boolean
   /** Negocio exento del plan (`seatCapExempt`): con los lanzadores reales, el plan pasa. */
   exento?: boolean
+  /** El archivo abona saldo a favor: su libreta no se puede borrar (trigger), así que su negocio se queda en la base desechable. */
+  conLibreta?: boolean
 }
 
 export function mundoYaLlego(o: OpcionesDelMundo) {
@@ -434,6 +538,12 @@ export function mundoYaLlego(o: OpcionesDelMundo) {
     // Limpieza acotada: sin venueId NO se borra nada.
     if (!m.venueId) return
     await postingsQuietos()
+    if (o.conLibreta) {
+      // Sus cuentas se quedan en la base que comparten todas las pruebas: con «demo» en el slug, el vigilante de dinero no las cuenta y no
+      // le quitan su lugar a lo que busca otra prueba (lista a lo más 30 por regla).
+      await prisma.venue.update({ where: { id: m.venueId }, data: { slug: `demo-itest-yallego-${o.clave}-${RUN}` } })
+      return
+    }
     const v = { venueId: m.venueId }
     await prisma.idempotencyRequest.deleteMany({ where: { organizationId: `venue:${m.venueId}` } })
     await prisma.moneyAnomaly.deleteMany({ where: { expectedState: { path: ['venueId'], equals: m.venueId } } })

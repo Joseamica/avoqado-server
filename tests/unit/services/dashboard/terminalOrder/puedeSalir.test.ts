@@ -187,6 +187,15 @@ describe('revisarPagadosSinEnviar (cada 6 horas)', () => {
     ])
   })
 
+  it('un SPEI aprobado tarde cuenta desde que se aprobó, no desde que se pidió (hz:7ec64f51:D13)', async () => {
+    const pedido = { ...PEDIDO, paymentMethod: 'SPEI' as const, stripePaymentIntentId: null, createdAt: hace(40) }
+    await revisarPagadosSinEnviar([{ ...pedido, speiApprovedAt: hace(1) }])
+    expect(db.moneyAnomaly.createMany).not.toHaveBeenCalled()
+    await revisarPagadosSinEnviar([{ ...pedido, speiApprovedAt: hace(15) }])
+    expect(db.moneyAnomaly.createMany).toHaveBeenCalledTimes(1)
+    expect(JSON.stringify(db.moneyAnomaly.createMany.mock.calls[0][0].data)).toContain('(15 días desde que se pagó)')
+  })
+
   it('con un caso abierto no nace otro; cerrado como «Explicado», vuelve a los 14 días si sigue sin salir', async () => {
     const viejo = { ...PEDIDO, createdAt: hace(40) }
     db.moneyAnomaly.findMany.mockResolvedValue([{ resolvedAt: null, resolutionKind: null }])

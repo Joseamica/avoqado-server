@@ -49,7 +49,7 @@ const pay = (localOrderId: string, amountCents: number) => ({
 })
 
 async function mesa(): Promise<string> {
-  return (await prisma.table.create({ data: { venueId, number: randomUUID().slice(0, 6), capacity: 4, qrCode: randomUUID() } })).id
+  return (await prisma.table.create({ data: { venueId, number: randomUUID(), capacity: 4, qrCode: randomUUID() } })).id
 }
 /** La cuenta nació hace `ms` (las pruebas no esperan minutos reales). */
 async function nacidaHace(orderId: string, ms: number) {

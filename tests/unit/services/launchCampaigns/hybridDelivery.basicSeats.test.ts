@@ -16,7 +16,7 @@ jest.mock('@/services/billing/planesLibresListos', () => ({
 jest.mock('@/services/stripe.service', () => ({
   stripe: {
     subscriptions: { retrieve: (...a: unknown[]) => retrieveSub(...a) },
-    invoices: { retrieve: (...a: unknown[]) => retrieveInvoice(...a) },
+    invoices: { retrieve: (...a: unknown[]) => retrieveInvoice(...a), list: async () => ({ data: [] }) },
   },
   STRIPE_DENTRO_DEL_CANDADO: {},
 }))
@@ -110,6 +110,7 @@ function arrange(definition: object, planTier: string | null = null) {
   prismaMock.capabilityGrant.updateMany.mockResolvedValue({ count: 1 })
   prismaMock.capabilityGrant.createMany.mockResolvedValue({ count: 1 })
   prismaMock.hybridPaymentPeriod.findUnique.mockResolvedValue(period)
+  prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue([])
   prismaMock.hybridPaymentPeriod.upsert.mockResolvedValue(period)
   prismaMock.activityLog.create.mockResolvedValue({})
   retrieveInvoice.mockResolvedValue(invoice)

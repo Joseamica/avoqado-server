@@ -217,6 +217,8 @@ export async function abrirCuentaDeLaLlegadaEnTx(
  * customer arrives. The order stays PENDING + paymentStatus=PENDING — the
  * cashier still drives the actual charge via the existing TPV flow.
  *
+ * A free class or appointment ($0, nothing prepaid) opens no order either (hz:99e19f75:D2).
+ *
  * D20 0a (hz:fefa11b6:D20): the seats already paid with package credits come in at $0 («Pagada con paquete»), so the cashier never
  * charges them again and they never sit in «Sin cobrar» (see `loYaPagadoDeLaReserva.ts`).
  *
@@ -426,6 +428,9 @@ export async function createOrderFromReservation(
 
   // El total de la cuenta ES la suma de precios de lista: el IVA ya está contenido.
   const total = subtotal
+  // hz:99e19f75:D2 · clase o cita gratis: no hay nada que cobrar y no nace cuenta, sin error (como la visita de un pase). Con un extra
+  // de paga, algo cubierto con paquete (D20 0a) o un anticipo ya pagado, sí nace.
+  if (total.isZero() && lugaresPagados === 0 && !reservaTraeAnticipoPorAplicar(reservation)) return null
   // hz:fa9494ad:D14 · el anticipo pagado en línea. Todo lo que puede fallar de él se resuelve ANTES de crear la cuenta.
   const anticipo = anticipoAplicable(reservation, total)
   if (anticipo && !conReintento)

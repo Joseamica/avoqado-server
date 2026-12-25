@@ -1,0 +1,153 @@
+{
+  "pagina": "dashboard/reservaciones/lista-de-una-clase",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "39bd213260c7195a939f01ecd272f0d264fff3d9",
+  "version": "develop (rama feat/hz99e19f75-d14-lista-de-la-clase, sin publicar; hz:99e19f75:D14)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/pages/Reservations/ReservationCalendar.tsx",
+      "linea": 1642,
+      "cita": "<EditClassSessionDialog open={!!editSessionId}"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 332,
+      "cita": "\"attendees\": \"Asistentes\""
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Reservations/components/EditClassSessionDialog.tsx",
+      "linea": 560,
+      "cita": "<ReservationStatusBadge status={a.status}"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Reservations/components/EditClassSessionDialog.tsx",
+      "linea": 561,
+      "cita": "{formatTime(a.arrivedAt)}"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 924,
+      "cita": "\"rosterTitle\": \"No se presentó\""
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 338,
+      "cita": "\"PAID_ORDER\": \"Clase pagada\""
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 339,
+      "cita": "\"PARTIAL_ORDER\": \"Con abono, falta el resto\""
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 341,
+      "cita": "\"NO_CHARGE\": \"Cortesía o descuento: $0\""
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 342,
+      "cita": "\"FREE\": \"Clase gratis\""
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 343,
+      "cita": "\"REFUNDED\": \"Pago devuelto\""
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 344,
+      "cita": "\"NONE\": \"Sin pago registrado\""
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Reservations/components/conQueEntro.ts",
+      "linea": 11,
+      "cita": "return access.provider === 'WELLHUB' ? 'Wellhub' : 'TotalPass'"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 333,
+      "cita": "\"downloadList\": \"Descargar lista\""
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Reservations/components/EditClassSessionDialog.tsx",
+      "linea": 309,
+      "cita": "await descargarLista(t, session, [...attendees, ...noShows]"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "reservations:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 654
+    },
+    {
+      "permiso": "reservations:read",
+      "archivo": "avoqado-server/src/routes/dashboard/classSession.routes.ts",
+      "linea": 53
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "RESERVATIONS",
+      "archivo": "src/pages/Reservations/ReservationCalendar.tsx",
+      "linea": 1281
+    }
+  ],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "Problema: Sin pago registrado, con su explicación",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 335
+    },
+    {
+      "ruta": "Problema: el paquete cubre 1 de 2 lugares",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 337
+    },
+    {
+      "ruta": "Problema: Llegó sin hora",
+      "archivo": "src/services/classSession.service.ts",
+      "linea": 71
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "SERVIDOR de la rama en http://localhost:3023 sobre una base de prueba; panel de la rama con Vite en el 5173",
+    "fecha": "2026-12-24",
+    "fotos": [
+      "docs/audit/2026-12-24-lista-de-la-clase/full-testing/fotos/1-lista.png",
+      "docs/audit/2026-12-24-lista-de-la-clase/full-testing/fotos/2-lista-abajo.png",
+      "docs/audit/2026-12-24-lista-de-la-clase/full-testing/fotos/4-celular-lista.png",
+      "docs/audit/2026-12-24-lista-de-la-clase/full-testing/fotos/9-recepcion.png"
+    ],
+    "filasCreadas": ["2 clases y 17 reservas de prueba, en la base de prueba"],
+    "nota": "Se siguieron los pasos tal cual: abrir la clase desde el calendario, leer estado y con qué entró de 16 personas, y abrir el Excel descargado, que trae a las mismas. También con 3 s de demora, a 375 px en oscuro, con el SERVIDOR anterior y como recepción."
+  },
+  "codex": {
+    "lote": 3,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

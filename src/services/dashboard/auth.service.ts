@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs'
 import crypto from 'crypto'
 import { AuthenticationError, ForbiddenError, BadRequestError } from '../../errors/AppError'
 import { LoginDto, RequestPasswordResetDto, ResetPasswordDto } from '../../schemas/dashboard/auth.schema'
-import { StaffRole, InvitationStatus, AuthMethod } from '@prisma/client'
+import { StaffRole, AuthMethod } from '@prisma/client'
 import * as jwtService from '../../jwt.service'
 import { SELECT_FILA_DE_ROL, efectivosDeFilaParaLaSesionDelPanel } from '../../lib/permisosDelRol'
 import { resolveStaffVenuePermissions } from '../../lib/resolveEffectivePermissions'
@@ -11,11 +11,13 @@ import logger from '@/config/logger'
 import { esDuenoDeLaOrganizacion, getPrimaryOrganizationId } from '../staffOrganization.service'
 import { OPERATIONAL_VENUE_STATUSES, ROLES_THAT_OPEN_A_SUSPENDED_VENUE, SUSPENDED_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import { logAction } from './activity-log.service'
-import { getRoleDisplayNames, DEFAULT_ROLE_DISPLAY_NAMES } from './venueRoleConfig.dashboard.service'
+import { invitacionesDeQuienNoTieneNegocio } from '../invitacionesPendientes'
+import { getRoleDisplayNamesForVenues, DEFAULT_ROLE_DISPLAY_NAMES } from './venueRoleConfig.dashboard.service'
 import { MASTER_ADMIN_PRINCIPAL_ID } from '@/lib/authPrincipals'
 import { issueGrant } from '@/services/auth/refreshGrant.service'
 import { refreshGrantExpiry } from '@/services/mobile/auth.mobile.service'
 import { cerrarSesionesNuevasPorCambioDeContrasena } from '@/utils/passwordChangeGuard'
+import { comprobarContrasena } from '@/services/auth/comprobarContrasena'
 import { createSession } from '@/services/auth/session.service'
 import { createSupportPersonalLogin } from '@/services/support/personalLogin.service'
 // 🔐 Master TOTP Login imports
@@ -243,6 +245,7 @@ export async function loginStaff(loginData: LoginDto, origin?: AccessOrigin) {
               currency: true, // Locale-aware money formatting on the dashboard
               status: true, // Single source of truth for venue state
               kycStatus: true, // Include KYC status for frontend
+              onboardingCompletedAt: true, // Sólo la trae la sucursal de su propia alta (`invitacionesPendientes`)
               organizationId: true, // For deriving orgId in token generation
               // El login era PEOR que auth/status: omitía settings por completo, así que hasta
               // el primer refresco el sidebar no sabía ni de turnos ni de asistencia (Codex, hallazgo 1).
@@ -276,49 +279,9 @@ export async function loginStaff(loginData: LoginDto, origin?: AccessOrigin) {
     throw new AuthenticationError('Tu cuenta está desactivada')
   }
 
-  // 2. Check if account is locked (FAANG security pattern)
-  if (staff.lockedUntil && new Date() < staff.lockedUntil) {
-    const minutesLeft = Math.ceil((staff.lockedUntil.getTime() - Date.now()) / 60000)
-    throw new ForbiddenError(
-      `Account temporarily locked due to too many failed login attempts. Please try again in ${minutesLeft} minute${minutesLeft > 1 ? 's' : ''}.`,
-    )
-  }
-
-  // 3. Verificar contraseña
-  const passwordMatch = await bcrypt.compare(password, staff.password)
-  if (!passwordMatch) {
-    // Increment failed attempts
-    const newAttempts = staff.failedLoginAttempts + 1
-    const updates: any = { failedLoginAttempts: newAttempts }
-
-    // Lock account after 5 failed attempts (FAANG best practice)
-    // SECURITY: 60 min lockout (30 min was too short - 240 attempts/day possible)
-    if (newAttempts >= 5) {
-      updates.lockedUntil = new Date(Date.now() + 60 * 60 * 1000) // 60 minutes
-      await prisma.staff.update({
-        where: { id: staff.id },
-        data: updates,
-      })
-      // Audit trail: an account lockout from repeated failed logins is a security
-      // anomaly an owner audits — dual-write to ActivityLog. Fire-and-forget: never
-      // block or fail the auth path. Individual wrong-password attempts (1-4) are
-      // intentionally NOT logged here — that is high-frequency noise, and the 401
-      // flood is already alertable from the request logs.
-      void logAction({
-        staffId: staff.id,
-        venueId: venueId ?? staff.venues[0]?.venue?.id ?? null,
-        action: 'ACCOUNT_LOCKED',
-        entity: 'Staff',
-        entityId: staff.id,
-        data: { reason: 'too_many_failed_logins', failedAttempts: newAttempts },
-      })
-      throw new ForbiddenError('Account locked due to too many failed login attempts. Please try again in 60 minutes.')
-    }
-
-    await prisma.staff.update({
-      where: { id: staff.id },
-      data: updates,
-    })
+  // 2. Contraseña, con la cuenta de fallos y el bloqueo que comparte con aceptar una invitación (hz:99e19f75:D13)
+  const cuenta = { id: staff.id, password: staff.password, lockedUntil: staff.lockedUntil }
+  if (!(await comprobarContrasena(cuenta, password, venueId ?? staff.venues[0]?.venue?.id ?? null))) {
     throw new AuthenticationError('Correo electrónico o contraseña incorrectos.')
   }
 
@@ -338,6 +301,10 @@ export async function loginStaff(loginData: LoginDto, origin?: AccessOrigin) {
     selectedVenue = venueAccess
   }
 
+  // Va en cualquiera de las tres salidas de abajo (hz:99e19f75:D15).
+  const pendingInvitations = loginData.purpose === 'support-whatsapp' ? [] : await invitacionesDeQuienNoTieneNegocio(staff)
+  const conInvitaciones = pendingInvitations.length > 0 ? { pendingInvitations } : {}
+
   // 3.5. World-Class Pattern (Stripe/Shopify): Allow OWNER login without venues if onboarding incomplete
   // This prevents chicken-and-egg problem: User needs to login to complete onboarding, but onboarding creates first venue
   if (!selectedVenue) {
@@ -353,15 +320,7 @@ export async function loginStaff(loginData: LoginDto, origin?: AccessOrigin) {
       const accessToken = jwtService.generateAccessToken(staff.id, orgId, 'pending', StaffRole.OWNER)
       const refreshToken = jwtService.generateRefreshToken(staff.id, orgId)
 
-      // Reset failed attempts
-      await prisma.staff.update({
-        where: { id: staff.id },
-        data: {
-          lastLoginAt: new Date(),
-          failedLoginAttempts: 0,
-          lockedUntil: null,
-        },
-      })
+      await prisma.staff.update({ where: { id: staff.id }, data: { lastLoginAt: new Date() } })
 
       // Return with onboarding flag
       return {
@@ -380,46 +339,19 @@ export async function loginStaff(loginData: LoginDto, origin?: AccessOrigin) {
           role: StaffRole.OWNER, // CRITICAL: Include role so frontend can detect OWNER status
           venues: [], // Empty venues array (user needs to complete onboarding)
         },
+        ...conInvitaciones,
       }
     }
 
-    // 3.6. Enterprise Pattern: Check for pending invitations before blocking
-    // This allows users with no active venues but pending invitations to login
-    // and be redirected to accept their invitations
-    const pendingInvitations = await prisma.invitation.findMany({
-      where: {
-        email: staff.email.toLowerCase(),
-        status: InvitationStatus.PENDING,
-        expiresAt: { gt: new Date() },
-      },
-      select: {
-        id: true,
-        token: true,
-        role: true,
-        venue: { select: { id: true, name: true } },
-        organization: { select: { id: true, name: true } },
-        expiresAt: true,
-      },
-      orderBy: { createdAt: 'desc' },
-      take: 10, // Limit to 10 most recent
-    })
-
+    // 3.6. Enterprise Pattern: users with no active venues but pending invitations can login and are redirected to accept them
     if (pendingInvitations.length > 0) {
       // User has pending invitations - allow login with limited access
       // Frontend will redirect to invitation acceptance flow
-      const orgId = staff.organizations[0]?.organizationId ?? pendingInvitations[0].organization.id
+      const orgId = staff.organizations[0]?.organizationId ?? pendingInvitations[0].organizationId
       const accessToken = jwtService.generateAccessToken(staff.id, orgId, 'pending-invitation', StaffRole.VIEWER)
       const refreshToken = jwtService.generateRefreshToken(staff.id, orgId)
 
-      // Reset failed attempts
-      await prisma.staff.update({
-        where: { id: staff.id },
-        data: {
-          lastLoginAt: new Date(),
-          failedLoginAttempts: 0,
-          lockedUntil: null,
-        },
-      })
+      await prisma.staff.update({ where: { id: staff.id }, data: { lastLoginAt: new Date() } })
 
       logger.info('User logged in with pending invitations (no active venues)', {
         staffId: staff.id,
@@ -443,17 +375,7 @@ export async function loginStaff(loginData: LoginDto, origin?: AccessOrigin) {
           role: StaffRole.VIEWER,
           venues: [],
         },
-        // NEW: Include pending invitations for frontend to handle
-        pendingInvitations: pendingInvitations.map(inv => ({
-          id: inv.id,
-          token: inv.token,
-          role: inv.role,
-          venueName: inv.venue?.name ?? null,
-          venueId: inv.venue?.id ?? null,
-          organizationName: inv.organization.name,
-          organizationId: inv.organization.id,
-          expiresAt: inv.expiresAt.toISOString(),
-        })),
+        pendingInvitations,
       }
     }
 
@@ -492,15 +414,8 @@ export async function loginStaff(loginData: LoginDto, origin?: AccessOrigin) {
   // suicida en su primer uso. Misma línea, mismo motivo, que en los dos logins móviles.
   await issueGrant(session.id, crypto.randomUUID(), refreshToken, refreshGrantExpiry(rememberMe))
 
-  // 5. Actualizar último login y resetear intentos fallidos
-  await prisma.staff.update({
-    where: { id: staff.id },
-    data: {
-      lastLoginAt: new Date(),
-      failedLoginAttempts: 0, // Reset failed attempts on successful login
-      lockedUntil: null, // Clear any lock
-    },
-  })
+  // 5. Actualizar último login (la cuenta de fallos sólo la escribe `comprobarContrasena`)
+  await prisma.staff.update({ where: { id: staff.id }, data: { lastLoginAt: new Date() } })
 
   // 5.1. Access log. `lastLoginAt` keeps ONLY the most recent one: there is no history, and
   // the owner's audit screen reads exclusively from ActivityLog, so until now an auditor
@@ -528,16 +443,8 @@ export async function loginStaff(loginData: LoginDto, origin?: AccessOrigin) {
     select: { venueId: true, role: true, ...SELECT_FILA_DE_ROL },
   })
 
-  // 7. Fetch role display names for all venues (batch for efficiency)
-  const uniqueRoles = [...new Set(staff.venues.map(sv => sv.role))]
-  // Use first venue's ID for batch lookup (all venues may have different configs, so fetch per-venue)
-  const roleDisplayNamesByVenue = new Map<string, Map<StaffRole, string>>()
-  await Promise.all(
-    venueIds.map(async vid => {
-      const displayNames = await getRoleDisplayNames(vid, uniqueRoles)
-      roleDisplayNamesByVenue.set(vid, displayNames)
-    }),
-  )
+  // 7. Nombre del puesto en cada sucursal
+  const roleDisplayNames = await getRoleDisplayNamesForVenues(staff.venues.map(sv => ({ venueId: sv.venueId, role: sv.role })))
 
   // 8. Formatear respuesta with merged permissions
   const sanitizedStaff = {
@@ -563,8 +470,7 @@ export async function loginStaff(loginData: LoginDto, origin?: AccessOrigin) {
         permissions = efectivosDeFilaParaLaSesionDelPanel(sv.role, customPerms)
       }
 
-      const venueDisplayNames = roleDisplayNamesByVenue.get(sv.venueId)
-      const roleDisplayName = venueDisplayNames?.get(sv.role) ?? DEFAULT_ROLE_DISPLAY_NAMES[sv.role]
+      const roleDisplayName = roleDisplayNames.get(`${sv.venueId}:${sv.role}`) ?? DEFAULT_ROLE_DISPLAY_NAMES[sv.role]
 
       return {
         id: sv.venue.id,
@@ -588,6 +494,7 @@ export async function loginStaff(loginData: LoginDto, origin?: AccessOrigin) {
     accessToken,
     refreshToken,
     staff: sanitizedStaff,
+    ...conInvitaciones,
   }
 }
 

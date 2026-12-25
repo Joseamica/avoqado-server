@@ -3250,7 +3250,7 @@
       "nombre": "Activa tus cobros",
       "origen": "src/pages/PaymentActivation/PaymentActivationPage.tsx:67",
       "quienLaVe": "Rol ADMIN, OWNER o SUPERADMIN (src/routes/venueRoutes.tsx:541, src/routes/AdminProtectedRoute.tsx:36); sin candado de KYC a propósito (src/routes/venueRoutes.tsx:536-538).",
-      "paginas": []
+      "paginas": ["dashboard/sucursal/subir-tus-documentos"]
     },
     {
       "id": "accion:ruta:venue/activar-cobros/guardar-direccion",
@@ -3258,7 +3258,7 @@
       "nombre": "Guardar dirección",
       "origen": "src/pages/PaymentActivation/PaymentActivationPage.tsx:211",
       "quienLaVe": "Los que entran (ADMIN o más): sin candado propio (src/pages/PaymentActivation/PaymentActivationPage.tsx:207).",
-      "paginas": []
+      "paginas": ["dashboard/sucursal/subir-tus-documentos"]
     },
     {
       "id": "ruta:venue/activity-log",
@@ -5403,7 +5403,11 @@
       "nombre": "Editar",
       "origen": "src/pages/CreditPacks/CreditPacks.tsx:275",
       "quienLaVe": "Permiso creditPacks:update (src/pages/CreditPacks/CreditPacks.tsx:272); por omisión MANAGER, ADMIN y OWNER.",
-      "paginas": ["dashboard/menu/crear-o-editar-paquete-de-creditos", "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea"]
+      "paginas": [
+        "dashboard/menu/crear-o-editar-paquete-de-creditos",
+        "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
+        "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea"
+      ]
     },
     {
       "id": "ruta:venue/menumaker/menus",
@@ -6723,6 +6727,14 @@
       "paginas": ["dashboard/reportes/revisar-reportes-ventas"]
     },
     {
+      "id": "ruta:venue/reports/class-attendance",
+      "tipo": "pantalla",
+      "nombre": "Asistencia a clases",
+      "origen": "src/pages/Reports/ClassAttendance.tsx:62",
+      "quienLaVe": "Ruta con candado reports:read (src/routes/venueRoutes.tsx:354) y en el menú el mismo permiso (src/components/Sidebar/app-sidebar.tsx:976). Plan Pro: <FeatureGate feature=\"RESERVATIONS\"> (src/pages/Reports/ClassAttendance.tsx:55).",
+      "paginas": ["dashboard/reportes/asistencia-a-clases"]
+    },
+    {
       "id": "ruta:venue/reports/kitchen-history",
       "tipo": "pantalla",
       "nombre": "Historial de cocina",
@@ -6853,6 +6865,14 @@
       "origen": "src/pages/Reservations/ReservationCalendar.tsx:1288",
       "quienLaVe": "Todos los que ven el calendario con plan RESERVATIONS: sin candado propio en la pantalla.",
       "paginas": []
+    },
+    {
+      "id": "accion:ruta:venue/reservations/calendar/descargar-lista-de-una-clase",
+      "tipo": "accion",
+      "nombre": "Descargar lista (al abrir una clase)",
+      "origen": "src/pages/Reservations/components/EditClassSessionDialog.tsx:538",
+      "quienLaVe": "Todos los que ven el calendario con plan RESERVATIONS: sin candado propio (src/pages/Reservations/components/EditClassSessionDialog.tsx:538).",
+      "paginas": ["dashboard/reservaciones/lista-de-una-clase"]
     },
     {
       "id": "accion:ruta:venue/reservations/calendar/editar-disponibilidad",
@@ -7702,7 +7722,7 @@
       "nombre": "Enviar a Revisión",
       "origen": "src/pages/Venue/Edit/Documents.tsx:322",
       "quienLaVe": "Los que entran (ADMIN o más) (src/pages/Venue/Edit/Documents.tsx:283). Si el KYC fue rechazado, «Reenviar Documentos» (src/pages/Venue/Edit/Documents.tsx:462).",
-      "paginas": []
+      "paginas": ["dashboard/sucursal/subir-tus-documentos"]
     },
     {
       "id": "accion:ruta:venue/settings/local/documents/subir-documento",
@@ -7710,7 +7730,7 @@
       "nombre": "Subir Documentación / Cambiar documento",
       "origen": "src/pages/Venue/Edit/Documents.tsx:686",
       "quienLaVe": "Los que entran (ADMIN o más): sin candado propio (src/pages/Venue/Edit/Documents.tsx:278).",
-      "paginas": []
+      "paginas": ["dashboard/sucursal/subir-tus-documentos"]
     },
     {
       "id": "ruta:venue/settings/local/fiscal",
@@ -8372,6 +8392,14 @@
       "paginas": ["dashboard/plan/cancelar-o-reanudar-plan"]
     },
     {
+      "id": "accion:ruta:venue/settings/billing/subscriptions/pagar-renovacion-de-funcion",
+      "tipo": "accion",
+      "nombre": "Pagar (la renovación de una función comprada aparte, en «Tus contratos»)",
+      "origen": "src/components/billing/HybridBillingPanel.tsx:252",
+      "quienLaVe": "Permisos billing:subscriptions:manage y billing:history:read, con la renovación sin cobrar y su factura abierta (src/components/billing/HybridBillingPanel.tsx:76-84, avoqado-server src/routes/dashboard.routes.ts:3417); por omisión ADMIN y OWNER. Las líneas son del commit 5d4974069, posterior a la ref de este inventario.",
+      "paginas": ["dashboard/plan/cambiar-tarjeta-del-plan"]
+    },
+    {
       "id": "accion:ruta:venue/settings/billing/subscriptions/oferta-para-quedarse",
       "tipo": "accion",
       "nombre": "Aceptar y quedarme",
@@ -8482,6 +8510,14 @@
       "origen": "src/pages/OnlineOrdering/components/CardRefundSheet.tsx:168",
       "quienLaVe": "Permiso payments:refund (CardRefundSheet.tsx:194; avoqado-server src/routes/dashboard/onlineOrdering.dashboard.routes.ts:70); por omisión CASHIER, MANAGER, ADMIN y OWNER. Sale en «Por entregar» de la Bandeja (src/pages/OnlineOrdering/components/FolioSections.tsx:317), en «Últimas 24 horas» (InboxTab.tsx:450) y en el pedido de *Ventas* › *Pedidos* (src/pages/Order/OrderDrawerContent.tsx:179). *Efectivo de la caja* pide además payments:refund-to-cash (CardRefundSheet.tsx:569). Las líneas son del commit f4e3180b42107eeb9e66a62174fa76fa21ffe9ad (D661, PR #392, 21-nov-2026), posterior a la ref de este inventario.",
       "paginas": ["dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea"]
+    },
+    {
+      "id": "extra:online-ordering/pagado-sin-llegada-registrada",
+      "tipo": "accion",
+      "nombre": "Ya se entregó / Reembolsar (pagado en línea sin llegada registrada)",
+      "origen": "src/pages/OnlineOrdering/components/InboxTab.tsx:544",
+      "quienLaVe": "Bandeja de *Ventas* › *Pedidos en línea*, sección «Pagados en espera»; sólo hay pedidos ahí si el negocio prendió «Cobrar con tarjeta aunque no haya nadie en caja». *Ya se entregó* pide orders:update (avoqado-server src/routes/dashboard/onlineOrdering.dashboard.routes.ts:65-68) y *Reembolsar*, payments:refund (InboxTab.tsx:547). Las líneas son del commit 430c92545ce1ef99b1fef42c98b5b78c23c17e04 (hz:be9ff982:D1), posterior a la ref de este inventario.",
+      "paginas": ["dashboard/pedidos-en-linea/pedidos-pagados-sin-llegada-registrada"]
     },
     {
       "id": "extra:aviso-de-impresora-que-no-imprime",

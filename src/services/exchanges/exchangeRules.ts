@@ -42,7 +42,8 @@ export function effectiveExchangesEnabled(setting: boolean | null | undefined, v
 /**
  * Por qué un renglón de la venta original no se puede cambiar, o null (spec §5.2). Primero lo que el renglón ES y al final lo que
  * le queda. El serializado va ANTES que «sin producto»: un renglón lleva producto O pieza con número de serie, nunca los dos, y
- * una pieza así (un SIM) tiene identidad propia: no se cambia.
+ * una pieza así (un SIM) tiene identidad propia: no se cambia. Lo que pagó un paquete tampoco (hz:a5bfc2b4:D1): costó $0, así que su
+ * cambio cobraría completo lo nuevo o regalaría la talla más grande. Una app que no conoce el motivo dice «Esta venta no se puede cambiar».
  */
 export function lineBlockReason(line: {
   productId: string | null
@@ -51,12 +52,14 @@ export function lineBlockReason(line: {
   soldByWeight: boolean
   remainingQtyOrder: number
   serialized: boolean
+  pagadoConPaquete: boolean
 }): LineBlockReason | null {
   if (line.giftCardId != null) return 'GIFT_CARD_SALE'
   if (line.serialized) return 'SERIALIZED_ITEM'
   if (line.productId == null) return 'NOT_MERCHANDISE'
   if (line.productType != null && NON_MERCHANDISE_PRODUCT_TYPES.has(line.productType)) return 'NOT_MERCHANDISE'
   if (line.soldByWeight) return 'SOLD_BY_WEIGHT'
+  if (line.pagadoConPaquete) return 'PAID_WITH_PACKAGE'
   if (line.remainingQtyOrder <= 0) return 'ALREADY_RETURNED'
   return null
 }

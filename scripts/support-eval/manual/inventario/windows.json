@@ -61,7 +61,7 @@
       "nombre": "{nombre de la clase}",
       "origen": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:754",
       "quienLaVe": "Quien ve Calendario: reservas activadas y plan RESERVATIONS (Pro) (app/src/main/java/com/avoqado/pos/navigation/MainTabsPolicy.kt:37; app/src/main/java/com/avoqado/pos/auth/presentation/AppState.kt:518), al tocar una clase (app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:621). Pestañas «Detalles» y «Asistentes» (app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt:142-143). El título es el nombre de la clase, o «Clase» (app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt:120).",
-      "paginas": []
+      "paginas": ["windows/reservas/ver-quien-llego-a-una-clase"]
     },
     {
       "id": "accion:nav:\"class-sessions/{sessionId}\"/agregar-asistente",
@@ -69,7 +69,7 @@
       "nombre": "Agregar asistente",
       "origen": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt:256",
       "quienLaVe": "Quien ve Calendario: todos los roles, con reservas activadas y plan RESERVATIONS (Pro) (app/src/main/java/com/avoqado/pos/navigation/MainTabsPolicy.kt:37; app/src/main/java/com/avoqado/pos/auth/presentation/AppState.kt:518). Quien abre la clase, si quedan lugares (si no, «Sesión llena»); «Inscribir y cobrar» lleva a Cobrar (app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt:440; app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:762) y «Solo inscribir» (:453).",
-      "paginas": []
+      "paginas": ["windows/reservas/inscribir-a-una-clase"]
     },
     {
       "id": "accion:nav:\"class-sessions/{sessionId}\"/quitar-asistente",
@@ -77,7 +77,7 @@
       "nombre": "Quitar",
       "origen": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt:200",
       "quienLaVe": "Quien ve Calendario: todos los roles, con reservas activadas y plan RESERVATIONS (Pro) (app/src/main/java/com/avoqado/pos/navigation/MainTabsPolicy.kt:37; app/src/main/java/com/avoqado/pos/auth/presentation/AppState.kt:518). Quien abre la clase, desde «Eliminar» de un asistente (app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt:282); confirma «¿Quitar a … de la clase?» (:195).",
-      "paginas": []
+      "paginas": ["windows/reservas/inscribir-a-una-clase"]
     },
     {
       "id": "accion:nav:\"class-sessions/{sessionId}\"/cancelar-sesion",
@@ -93,7 +93,7 @@
       "nombre": "Sí llegó",
       "origen": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt:325",
       "quienLaVe": "Quien abre la clase y tiene reservations:update (app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailViewModel.kt:83; la app lee los permisos reservations:* de la sesión (app/src/main/java/com/avoqado/pos/reservations/domain/ReservationsCapability.kt:12-22)), en un asistente marcado como no se presentó que no viene de un agregador.",
-      "paginas": []
+      "paginas": ["windows/reservas/ver-quien-llego-a-una-clase"]
     },
     {
       "id": "accion:nav:\"class-sessions/{sessionId}\"/inscribir-y-cobrar",
@@ -101,7 +101,7 @@
       "nombre": "Inscribir y cobrar",
       "origen": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt:440",
       "quienLaVe": "Quien ve Calendario: todos los roles, con reservas activadas y plan RESERVATIONS (Pro) (app/src/main/java/com/avoqado/pos/navigation/MainTabsPolicy.kt:37; app/src/main/java/com/avoqado/pos/auth/presentation/AppState.kt:518). Quien abre la clase; lleva a Cobrar con la venta lista (app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:762).",
-      "paginas": []
+      "paginas": ["windows/reservas/inscribir-a-una-clase"]
     },
     {
       "id": "nav:\"class-sessions/{sessionId}/edit\"",
@@ -2952,6 +2952,16 @@
       "origen": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:608",
       "quienLaVe": "Más, por `orders:read` y no por plan (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:600); sin plan ni pedidos abiertos sale con «Incluido en el Plan …» (:617); la bandeja pide `orders:read` (src/routes/mobile/onlineOrders.mobile.routes.ts:19).",
       "paginas": ["windows/pedidos-en-linea/atender-pedidos-en-linea", "windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar"]
+    },
+    {
+      "id": "extra:al-llegar-ya-llego-pagado",
+      "tipo": "accion",
+      "nombre": "Ya llegó de uno ya pagado en línea (Se prepara al llegar)",
+      "origen": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/GuardadoCard.kt:118",
+      "quienLaVe": "En *Más › Pedidos en línea*, sección «Se prepara al llegar · N» al final de la lista, en la tarjeta con «Pagado» (AlLlegar.kt:80); pide sólo `orders:update` (avoqado-server src/routes/mobile/onlineOrders.mobile.routes.ts:97) y no trae *Cancelar pedido* (:123). Las líneas son del commit 38e4eb1ee de ANDROID, posterior a la ref de este inventario. Sólo si el negocio prendió «Cobrar con tarjeta aunque no haya nadie en caja» en el panel, y sólo en la versión que lo traiga (su página lleva versionMin). El extractor no la ve: es una acción dentro de una pantalla.",
+      "paginas": [
+        "windows/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar"
+      ]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/reanudar-pedidos-en-linea",

@@ -13,7 +13,7 @@ roles:
   - ADMIN
   - MANAGER
   - VIEWER
-lastVerified: 2026-12-03
+lastVerified: 2026-12-24
 sourceRepo: avoqado-web-dashboard
 popular: true
 relatedArticles:
@@ -28,6 +28,7 @@ keywords:
   - el reporte no coincide con los pagos
   - una métrica sale vacía
   - exportar reporte de ventas
+  - ventas por producto de unas horas
   - el archivo no trae mis filtros
   - la hora del archivo no coincide
   - dentro de paquete
@@ -49,7 +50,7 @@ Ten presente que los reportes pueden tratar descuentos, propinas, impuestos y co
 2. Selecciona el rango de fechas.
 3. Elige el tipo de reporte o vista disponible.
 4. Revisa métricas como ventas brutas, descuentos, reembolsos, ventas netas, impuestos, propinas y total cobrado.
-5. Abre **Reportes > Ventas por producto** para analizar productos vendidos.
+5. Abre **Reportes > Ventas por producto** para analizar productos vendidos. Para ver sólo unas horas o un turno, sigue «Ver sólo unas horas del día» en la guía **Revisar reportes avanzados**.
 6. Exporta o comparte datos solo después de confirmar filtros y sucursal. Al tocar **Exportar**, el archivo trae las fechas y los filtros que ves en la pantalla (puedes cambiarlos ahí mismo). Marca al menos una sección: con un filtro de forma de pago, el desglose por forma de pago y el detalle por tipo de tarjeta no aplican. **Por periodo** trae una fila por periodo del tipo de informe que ves (por día si ves el resumen sin desglose). **Transacciones detalladas** (Premium) trae una fila por cobro o devolución, con la fecha y hora del negocio; los cobros del sistema QR anterior sólo salen en el resumen.
 
 ## Problemas frecuentes

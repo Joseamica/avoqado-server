@@ -24,6 +24,7 @@ let mockSiguiente: string | undefined
 const mockConfirmadas = new Map<string, any>()
 jest.mock('@/services/stripe.service', () => ({
   stripe: {
+    products: { create: jest.fn(async (producto: { id: string }) => producto) },
     subscriptions: {
       retrieve: jest.fn(async (id: string) => {
         const sub = subscriptions.get(id)
@@ -556,7 +557,7 @@ describe('E3 · la entrega de BASICO_2', () => {
     invoices.set(renovacion.id, renovacion)
     Object.assign(c.sub, { status: 'canceled', latest_invoice: renovacion })
     await prisma.hybridPurchase.updateMany({
-      where: { id: { in: ids.purchases.filter(id => id !== c.purchaseId) } },
+      where: { id: { not: c.purchaseId } },
       data: { nextAttemptAt: new Date(Date.now() + DIA) },
     })
     const vencer = () =>
@@ -802,9 +803,9 @@ describe('E3 · la entrega de BASICO_2', () => {
     await aprovisionar(venueId, nueva.purchaseId)
     await reconcileHybridInvoice(venueId, nueva.purchaseId, nueva.invoiceId)
     expect((await prisma.hybridContract.findUniqueOrThrow({ where: { id: contrato.id } })).endedAt).not.toBeNull()
-    // El conciliador sólo con la compra vieja vencida (las demás de este archivo, después).
+    // El conciliador sólo con la compra vieja vencida (las demás de la base, también las de otros archivos, después).
     await prisma.hybridPurchase.updateMany({
-      where: { id: { in: ids.purchases.filter(id => id !== vieja.purchaseId) } },
+      where: { id: { not: vieja.purchaseId } },
       data: { nextAttemptAt: new Date(Date.now() + DIA) },
     })
     const vencer = () =>
@@ -2123,7 +2124,8 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
   /** Una vuelta del conciliador sólo con estas compras, en orden y vencidas hace `vencioHace` (las demás de este archivo, después). */
   const otraVuelta = async (vencioHace: number, ...compras: string[]) => {
     const manana = new Date(Date.now() + DIA)
-    await prisma.hybridPurchase.updateMany({ where: { id: { in: ids.purchases } }, data: { nextAttemptAt: manana } })
+    // Todas las de la base, no sólo las de este archivo: el lote toma 10 de toda la base y entraban las que dejó otro archivo.
+    await prisma.hybridPurchase.updateMany({ data: { nextAttemptAt: manana } })
     for (const [orden, id] of compras.entries()) {
       const data = { paymentExpiresAt: new Date(Date.now() - vencioHace), nextAttemptAt: new Date(orden) }
       await prisma.hybridPurchase.update({ where: { id }, data })
@@ -3783,8 +3785,8 @@ describe('ola r13 (A) · el aviso v2 del webhook en las dos formas de Stripe y e
     caida = false
     consultasV2 = 0
     const leer = prisma.hybridContract.findFirst.bind(prisma.hybridContract)
-    // La consulta v2 del aviso: el contrato v2 vivo de la suscripción (`avisarRenovacionFallida`).
-    const esLaV2 = (a: any) => a?.where?.stripeSubscriptionId && a?.where?.planId?.not === null
+    // La consulta v2 del aviso: el contrato vivo de la suscripción, con lo pagado de su compra (`avisarRenovacionFallida`).
+    const esLaV2 = (a: any) => a?.where?.stripeSubscriptionId && a?.select?.purchase
     espias = [
       jest.spyOn(prisma.hybridContract, 'findFirst').mockImplementation((async (a: any) => {
         if (esLaV2(a)) {
@@ -3800,27 +3802,25 @@ describe('ola r13 (A) · el aviso v2 del webhook en las dos formas de Stripe y e
   const correos = () => espias.slice(1)
 
   it.each(['vieja (2020-03-02)', 'nueva (basil)'])(
-    'compra híbrida CLÁSICA, forma %s: la consulta v2 cae → FAILED; el reintento sale SUCCESS y no hay ningún aviso de más (como develop)',
+    'compra híbrida CLÁSICA, forma %s: la consulta cae → FAILED; el reintento sale SUCCESS y manda UN aviso, el de una función aparte (hz:126035cb:D20)',
     async forma => {
       const venueId = await negocio()
       await equipo(venueId)
       const { c, factura } = await renovacionRechazada(venueId, true)
       const objeto = forma.startsWith('vieja') ? enFormaVieja(factura, c.sub) : factura
-      const antes = await avisos(venueId, correos())
 
       caida = true
       const ev = evento(objeto) as unknown as { id: string }
       await expect(handleStripeWebhookEvent(ev as never)).rejects.toThrow('la consulta v2 cayó')
       expect(await estado(ev.id)).toMatchObject({ status: 'FAILED', retryCount: 1 })
+      expect(await avisos(venueId, correos())).toEqual({ campana: 0, correo: 0, filas: 0 })
 
       caida = false
       await expect(replayStripeWebhookEvent((await estado(ev.id)).id)).resolves.toEqual({ replayed: true })
       expect(await estado(ev.id)).toMatchObject({ status: 'SUCCESS' })
       expect(consultasV2).toBe(2)
-      // Develop no manda ningún aviso por el rechazo de una compra híbrida clásica (la compra híbrida maneja el evento sin avisar, y en la
-      // forma vieja el manejador clásico sale en «Subscription not found»): después de correr dos veces, tampoco aquí.
-      expect(await avisos(venueId, correos())).toEqual(antes)
-      expect(antes).toEqual({ campana: 0, correo: 0, filas: 0 })
+      expect(await avisos(venueId, correos())).toEqual({ campana: 0, correo: 1, filas: 1 })
+      expect(await prisma.avisoDelPlan.findFirstOrThrow({ where: { venueId } })).toMatchObject({ tipo: 'COBRO_FALLIDO_SUELTA' })
     },
     60_000,
   )

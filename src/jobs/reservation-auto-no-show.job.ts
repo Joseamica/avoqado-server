@@ -70,6 +70,8 @@ export class ReservationAutoNoShowJob {
               status: { in: ['PENDING', 'CONFIRMED'] },
               checkedInAt: null,
               startsAt: { lt: now },
+              // hz:99e19f75:D3: a quien la inscribieron con la clase ya empezada, 15 min para corregir un error antes de ponerle una falta.
+              createdAt: { lt: new Date(now.getTime() - 15 * 60_000) },
               // Conector de pases: el socio ya marcó su llegada en el agregador y el estudio todavía puede confirmarla
               // (o vence sola). La transición lo vuelve a comprobar bajo candado (carrera con la ingesta).
               aggregatorVisits: { none: { status: 'PENDING', deadlineAt: { gt: now } } },

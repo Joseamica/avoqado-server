@@ -2,11 +2,14 @@
 /**
  * Fase 2 — un pedido pagado con tarjeta en línea ya tiene su dinero en Stripe (apartado o cobrado). Nada de la caja, la terminal,
  * la cola sin red, el panel o el MCP lo cobra otra vez, le cambia el dinero ni le devuelve a mano el cobro de Stripe. Cada
- * guarda corre con el `tx` (y bajo el candado) del escritor que protege. Pagar al recoger no tiene cargo: no cambia nada.
+ * guarda corre con el `tx` (y bajo el candado) del escritor que protege. Pagar al recoger no tiene cargo: no cambia nada, salvo que
+ * traiga algo pagado con el paquete (`ONLINE_ORDER_PAID_WITH_PACK`).
  */
 import { OnlineOrderChargeStatus, OnlineOrderPaymentMode, type Prisma } from '@prisma/client'
 import logger from '@/config/logger'
-import { ConflictError } from '@/errors/AppError'
+import { BadRequestError, ConflictError } from '@/errors/AppError'
+import { movimientosDeLaCuenta } from '@/services/credits/paqueteDelPedido'
+import { esVentaCerrada } from '@/services/shared/orderBalance'
 
 type Db = Pick<Prisma.TransactionClient, 'onlineOrder' | 'payment'>
 
@@ -22,16 +25,23 @@ export const MENSAJE_ABRIR_DESDE_LA_CAJA =
   'Este pedido es con tarjeta en línea: se abre desde la caja (TPV o POS actualizados). No se aplicó nada.'
 
 /**
+ * hz:be9ff982:D1: cómo se lee un pedido que cerró el corte del día (`notPickedUpAt`). Si llegó y se preparó, «No lo recogió» es falso: sólo
+ * faltó tocar «Entregado».
+ */
+export const marcaDelCorte = (m: { arrivedAt?: Date | string | null }) => (m.arrivedAt ? 'Llegó · nadie marcó Entregado' : 'No lo recogió')
+
+/**
  * D661 (Task 4): por qué «Entregado» (o, Task 5, «Listo») no se aplica (la API y el MCP), según la marca más fuerte del pedido; `null`
  * sin marcas.
  */
 export function mensajeNoSeEntrega(
-  m: { notPickedUpAt?: string | null; refundRequestedAt?: string | null; refundedAt?: string | null },
+  m: { notPickedUpAt?: string | null; arrivedAt?: string | null; refundRequestedAt?: string | null; refundedAt?: string | null },
   accion: 'entregado' | 'listo' = 'entregado',
 ) {
   if (m.refundedAt) return `Este pedido ya se devolvió («Devuelto»): no se marca ${accion}. No se aplicó nada.`
   if (m.refundRequestedAt) return `Este pedido se está devolviendo: no se marca ${accion}. No se aplicó nada.`
-  if (m.notPickedUpAt) return `Este pedido se cerró como «No lo recogió» al terminar el día: no se marca ${accion}. No se aplicó nada.`
+  if (m.notPickedUpAt)
+    return `Este pedido se cerró como «${marcaDelCorte(m)}» al terminar el día: no se marca ${accion}. No se aplicó nada.`
   return null
 }
 
@@ -53,15 +63,46 @@ export async function assertNotCardOnlineOrderInTx(db: Db, i: { venueId: string;
   if (await isCardOnlineOrderInTx(db, i)) throw cardOnlineOrderError()
 }
 
+export const ONLINE_ORDER_PAID_WITH_PACK = 'ONLINE_ORDER_PAID_WITH_PACK' as const
+export const MENSAJE_PAGADO_CON_PAQUETE = 'Este pedido trae algo pagado con paquete: cóbralo o cancélalo completo.'
+
 /**
  * Cambiar el dinero de la cuenta (renglones, descuentos, cortesías, cargos, dividir, juntar) de un pedido de tarjeta sin cobrar ⇒
  * 409: el cargo apartado es por un total fijo. Ya cobrado (`CAPTURED`) la cuenta está PAID y mandan las reglas de hoy.
+ *
+ * hz:a5bfc2b4:D1: y mover los renglones (o regalarlos) de un pedido sin pagar que trae algo pagado con el paquete ⇒ 400: el crédito ya
+ * se gastó por ESE pedido. `soloRebaja` = quien llama sólo mueve el total (descuento, puntos, premio, cobro por servicio, mesa); cada
+ * uno está anotado con su razón en `frenoDelPaquete.test.ts`.
+ *
+ * Regresa si la cuenta es un pedido en línea: a quien descubre después que lo suyo era una cortesía le ahorra la segunda vuelta en
+ * las cuentas de la caja, que aquí sólo hacen una lectura.
  */
-export async function assertCardOrderMoneyFrozenInTx(db: Db, i: { venueId: string; orderId: string }): Promise<void> {
-  const card = await findCardOnlineOrderInTx(db, i)
-  if (card && card.charge?.status !== OnlineOrderChargeStatus.CAPTURED) {
+export async function assertCardOrderMoneyFrozenInTx(
+  db: Pick<Prisma.TransactionClient, 'onlineOrder' | 'onlineOrderGuardado' | 'creditTransaction'>,
+  { venueId, orderId }: { venueId: string; orderId: string },
+  opciones: { soloRebaja?: true } = {},
+): Promise<boolean> {
+  const pedido = await db.onlineOrder.findFirst({
+    where: { orderId, venueId },
+    select: { paymentMode: true, charge: { select: { status: true } }, order: { select: { paymentStatus: true } } },
+  })
+  if (!pedido) return false
+  if (pedido.paymentMode === OnlineOrderPaymentMode.CARD_ONLINE && pedido.charge?.status !== OnlineOrderChargeStatus.CAPTURED) {
     throw new ConflictError('Este pedido se pagó con tarjeta en línea por un total fijo; no se puede modificar.', ONLINE_ORDER_PAID_BY_CARD)
   }
+  if (opciones.soloRebaja || esVentaCerrada(pedido.order.paymentStatus)) return true
+  // Lo gastado menos lo que ya regresó, por la cuenta o por el pedido que esperó guardado. Un `REFUND` en negativo no es de aquí: es la
+  // devolución de un paquete COMPRADO en este pedido.
+  const { _sum } = await db.creditTransaction.aggregate({
+    _sum: { quantity: true },
+    where: {
+      venueId,
+      AND: [await movimientosDeLaCuenta(db, orderId), { OR: [{ type: 'REDEEM' }, { type: 'REFUND', quantity: { gt: 0 } }] }],
+    },
+  })
+  // 400 y no 409: la TPV cambia el texto de todo 409 por «La cuenta fue modificada por otra terminal.», y el mesero reintentaría en vano.
+  if ((_sum.quantity ?? 0) < 0) throw new BadRequestError(MENSAJE_PAGADO_CON_PAQUETE, ONLINE_ORDER_PAID_WITH_PACK)
+  return true
 }
 
 /**

@@ -568,6 +568,14 @@ export function zonaValida(timezone: string | null | undefined): string {
   return timezone && isValidTimezone(timezone) ? timezone : DEFAULT_TIMEZONE
 }
 
+/** «12 de enero a las 8:44 a.m.», en la zona del negocio: hasta cuándo o desde cuándo se puede algo. Un día sin hora se queda corto. */
+export function fechaConHora(instante: Date, timezone: string | null | undefined): string {
+  const timeZone = zonaValida(timezone)
+  const dia = instante.toLocaleDateString('es-MX', { day: 'numeric', month: 'long', timeZone })
+  const hora = instante.toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone })
+  return `${dia} a ${hora.startsWith('1:') ? 'la' : 'las'} ${hora}`
+}
+
 /**
  * El DÍA de una fecha de orden de compra (la de orden o la de entrega esperada), formateado en español, para lo que lee el
  * proveedor (PDF y correo). Misma regla que el DASHBOARD (`fechasDeLaOrden.ts` › `diaDeLaOrden`): el panel nuevo guarda la

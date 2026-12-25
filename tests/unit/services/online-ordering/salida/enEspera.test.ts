@@ -95,7 +95,7 @@ describe('enEspera', () => {
 describe('paraElla: lo que lee la clienta', () => {
   const SU_CLASE = { hora: SALIDA.hora, clase: SALIDA.clase }
   const CERRADO = new Date('2026-12-22T15:00:00Z')
-  it.each<[string, ReturnType<typeof pedido>, EsperaDeSalida | undefined, ReturnType<typeof paraElla>]>([
+  it.each<[string, ReturnType<typeof pedido> & { refundedAt?: Date }, EsperaDeSalida | undefined, ReturnType<typeof paraElla>]>([
     ['espera', pedido('AWAITING_ARRIVAL'), espera(), { estado: 'AWAITING_ARRIVAL', refundedAt: null, salida: SALIDA, enEspera: true }],
     [
       'pagado y sin aceptar: todavía no le toca',
@@ -183,14 +183,14 @@ describe('paraElla: lo que lee la clienta', () => {
     ],
     [
       'espera sin ser de salida y se devolvió',
-      pedido('AWAITING_ARRIVAL', { paymentStatus: 'REFUNDED' }),
+      { ...pedido('COMPLETED'), refundedAt: CERRADO },
       undefined,
-      { estado: 'AWAITING_ARRIVAL', refundedAt: null },
+      { estado: 'COMPLETED', refundedAt: CERRADO },
     ],
     ['uno normal, pagado y sin aceptar', pedido('PENDING_ACCEPTANCE'), undefined, { estado: 'PENDING_ACCEPTANCE', refundedAt: null }],
     ['uno normal, en preparación', pedido('ACCEPTED'), undefined, { estado: 'ACCEPTED', refundedAt: null }],
   ])('%s', (_caso, f, e, ve) => {
-    expect(paraElla({ ...f, refundedAt: null }, e, a('08:00'))).toEqual(ve)
+    expect(paraElla({ refundedAt: null, ...f }, e, a('08:00'))).toEqual(ve)
   })
 
   const SE_DEVOLVIO = a('08:52')

@@ -12,14 +12,14 @@ jest.mock('@/utils/passwordChangeGuard', () => ({
 }))
 jest.mock('@/services/onboarding/sesionTrasElAlta', () => ({
   __esModule: true,
-  sucursalDelAltaTerminada: jest.fn(),
+  sucursalParaSesionSinSucursal: jest.fn(),
   renovarSesionConLaSucursal: jest.fn().mockResolvedValue(undefined),
 }))
 
 import { StaffRole } from '@prisma/client'
 import { generateAccessToken } from '@/jwt.service'
 import { getAuthStatus } from '@/controllers/dashboard/auth.dashboard.controller'
-import { renovarSesionConLaSucursal, sucursalDelAltaTerminada } from '@/services/onboarding/sesionTrasElAlta'
+import { renovarSesionConLaSucursal, sucursalParaSesionSinSucursal } from '@/services/onboarding/sesionTrasElAlta'
 
 function fakeResponse() {
   const res: any = {}
@@ -36,16 +36,16 @@ beforeEach(() => {
   staffMock.findUnique.mockResolvedValue({ id: 'staff-1', email: 'ana@x.com', emailVerified: true, organizations: [], venues: [] })
 })
 
-describe('🔴 H0: /auth/status renueva la sesión del alta cuando el alta ya terminó', () => {
-  it('token con sucursal pendiente y alta terminada → renueva con la sucursal real', async () => {
-    ;(sucursalDelAltaTerminada as jest.Mock).mockResolvedValue('venue-9')
+describe('🔴 H0 y D22: /auth/status renueva una sesión sin sucursal cuando la persona ya tiene una', () => {
+  it.each(['pending', 'pending-invitation'])('token con sucursal «%s» y ya con una suya → renueva con la sucursal real', async marcador => {
+    ;(sucursalParaSesionSinSucursal as jest.Mock).mockResolvedValue('venue-9')
     const res = fakeResponse()
 
-    await getAuthStatus(request(generateAccessToken('staff-1', 'org-1', 'pending', StaffRole.OWNER)), res)
+    await getAuthStatus(request(generateAccessToken('staff-1', 'org-1', marcador, StaffRole.OWNER)), res)
 
-    expect(sucursalDelAltaTerminada).toHaveBeenCalledWith('staff-1', 'org-1')
+    expect(sucursalParaSesionSinSucursal).toHaveBeenCalledWith('staff-1')
     expect(renovarSesionConLaSucursal).toHaveBeenCalledWith(
-      expect.objectContaining({ userId: 'staff-1', orgId: 'org-1', venueId: 'pending' }),
+      expect.objectContaining({ userId: 'staff-1', orgId: 'org-1', venueId: marcador }),
       res,
       'venue-9',
     )
@@ -53,20 +53,20 @@ describe('🔴 H0: /auth/status renueva la sesión del alta cuando el alta ya te
     expect(staffMock.findUnique).toHaveBeenCalled()
   })
 
-  it('alta todavía sin terminar → no renueva nada', async () => {
-    ;(sucursalDelAltaTerminada as jest.Mock).mockResolvedValue(null)
+  it('todavía sin una sucursal que le toque → no renueva nada', async () => {
+    ;(sucursalParaSesionSinSucursal as jest.Mock).mockResolvedValue(null)
     await getAuthStatus(request(generateAccessToken('staff-1', 'org-1', 'pending', StaffRole.OWNER)), fakeResponse())
     expect(renovarSesionConLaSucursal).not.toHaveBeenCalled()
   })
 
   it('una sesión con sucursal REAL no se toca ni se consulta', async () => {
     await getAuthStatus(request(generateAccessToken('staff-1', 'org-1', 'venue-1', StaffRole.OWNER)), fakeResponse())
-    expect(sucursalDelAltaTerminada).not.toHaveBeenCalled()
+    expect(sucursalParaSesionSinSucursal).not.toHaveBeenCalled()
     expect(renovarSesionConLaSucursal).not.toHaveBeenCalled()
   })
 
-  it('si la consulta del alta falla, el estado de sesión responde igual (nunca se cae por esto)', async () => {
-    ;(sucursalDelAltaTerminada as jest.Mock).mockRejectedValue(new Error('base caída'))
+  it('si la consulta falla, el estado de sesión responde igual (nunca se cae por esto)', async () => {
+    ;(sucursalParaSesionSinSucursal as jest.Mock).mockRejectedValue(new Error('base caída'))
     const res = fakeResponse()
     await getAuthStatus(request(generateAccessToken('staff-1', 'org-1', 'pending', StaffRole.OWNER)), res)
     expect(renovarSesionConLaSucursal).not.toHaveBeenCalled()

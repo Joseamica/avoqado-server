@@ -494,6 +494,35 @@ describe('planState.service', () => {
       expect((await getPlanState('venue_1')).origin?.price).toEqual({ base: 999, gross: 1158.84, currency: 'MXN' })
     })
 
+    // hz:126035cb:D19: «Tu plan» no puede decir «sigue activo hasta…» de un mes que ya se acabó sin que se cobrara el siguiente.
+    it('CONTRACT con la renovación sin cobrar: lo dice, y con cuáles se cancela', async () => {
+      const deLaCompra = (id: string, paidThrough: Date) => ({
+        ...planContract({ id, paidThrough }),
+        planId: null,
+        startsAt: new Date(paidThrough.getTime() - 31 * DAY_MS),
+        publication: { name: `Nombre de ${id}`, definition: planContract().publication.definition },
+      })
+      const origen = async (...contracts: ReturnType<typeof deLaCompra>[]) => {
+        prismaMock.venueFeature.findMany.mockResolvedValue([])
+        prismaMock.hybridPaymentPeriod.findFirst.mockResolvedValue(null)
+        prismaMock.hybridContract.findFirst.mockResolvedValue(
+          planContract({ paidThrough: contracts[0].paidThrough, purchase: { lastIssue: null, contracts } }),
+        )
+        return (await getPlanState('venue_1')).origin
+      }
+      const ayer = new Date(Date.now() - DAY_MS)
+      expect((await origen(deLaCompra('hc_1', ayer)))?.unpaidRenewal).toEqual({ cancelsWith: [] })
+      expect((await origen(deLaCompra('hc_1', ayer), deLaCompra('hc_2', ayer)))?.unpaidRenewal).toEqual({
+        cancelsWith: [{ id: 'hc_2', name: 'Nombre de hc_2' }],
+      })
+      expect(await origen(deLaCompra('hc_1', future))).not.toHaveProperty('unpaidRenewal')
+      // Una oferta guardada que no se puede leer no tumba «Tu plan» (R4a).
+      const ilegible = { ...deLaCompra('hc_2', ayer), publication: { name: 'Rara', definition: { garbage: true } } }
+      expect((await origen(deLaCompra('hc_1', ayer), ilegible as never))?.unpaidRenewal).toEqual({
+        cancelsWith: [{ id: 'hc_2', name: 'Rara' }],
+      })
+    })
+
     it('a retired classic row never wins over a live plan contract', async () => {
       prismaMock.venueFeature.findMany.mockResolvedValue([planProFeature({ active: false, endDate: new Date(Date.now() - DAY_MS) })])
       mockStripe.retrievePlanSubscription.mockResolvedValue(subSummary({ status: 'canceled' }))

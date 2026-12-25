@@ -908,6 +908,10 @@ export function savedGuidesNeed(
  * Funciones sueltas (24-dic, hz:e5b93316:D6): con «Comprar o cancelar una función suelta» y las que ya traía develop, la app más grande llega
  * a 226 (272 con el 20 %), así que sube a 280 (233 entre 1.2). Ninguna app pasa de 270, así que con 270 y con 280 la petición de hoy
  * es la misma; la guía de más agrega ~140 tokens (~US$0.000016 por mensaje sin caché), lejos del tope de la barra 7.
+ * Inscribir a una clase desde el POS (24-dic, hz:99e19f75:D3): «Inscribir a una persona en una clase» lleva la app más grande a 226
+ * (272 con el 20 %), así que sube a 280 (233 entre 1.2). La guía de más agrega ~70 tokens (~US$0.000008 por mensaje sin caché),
+ * lejos del tope de la barra 7.
+ * Las dos juntas (24-dic, hz:e5b93316:D6): la app más grande (WINDOWS) queda en 232 (279 con el 20 %), que caben en los mismos 280.
  */
 export const UNDERSTAND_INDEX_CAP = 280
 /** Los ids de las guías que cita una respuesta guardada (`id@hash8`); una aclaración aporta sus opciones. */

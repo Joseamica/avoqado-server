@@ -4,6 +4,8 @@
  * Handles venue owner KYC operations (resubmitting documents after rejection)
  */
 
+import crypto from 'crypto'
+import { Prisma, type Venue } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { CON_DOCUMENTOS_KYC } from '@/utils/documentosKyc'
 import logger from '@/config/logger'
@@ -11,7 +13,7 @@ import { uploadFileToStorage, buildStoragePath } from '@/services/storage.servic
 
 import { notifySuperadminsNewKycSubmission } from '@/services/superadmin/kycReview.service'
 import { sendKycDocumentUploadedNotification } from '@/services/resend.service'
-import { BadRequestError, ForbiddenError } from '@/errors/AppError'
+import { BadRequestError, ConflictError, ForbiddenError } from '@/errors/AppError'
 import {
   esDuenoDeLaOrgEnSuSesion,
   esSesionDelPanel,
@@ -26,14 +28,28 @@ import { auditarAccesoNegado } from './accesoNegado'
 /** Lo que la puerta necesita de la sesión para el respaldo «dueño de la organización» (hz:34572469:D1). */
 type SesionDeKyc = SesionDelPanel
 
-interface UploadedFile {
+export interface UploadedFile {
   buffer: Buffer
   originalname: string
   mimetype: string
 }
 
+type DocumentosDelNegocio = Pick<
+  Venue,
+  'idDocumentUrl' | 'rfcDocumentUrl' | 'comprobanteDomicilioUrl' | 'caratulaBancariaUrl' | 'actaDocumentUrl' | 'poderLegalUrl'
+>
+/** Lo que hace falta para guardar o enviar. Lo lee quien ya comprobó el permiso. */
+export type NegocioConDocumentos = DocumentosDelNegocio &
+  Pick<Venue, 'id' | 'name' | 'slug' | 'kycStatus' | 'kycRejectedDocuments' | 'entityType'>
+/** Una persona en su panel, o el dueño con la liga privada de su correo (hz:7ec64f51:D4). */
+export interface QuienLoManda {
+  staffId: string
+  porLiga?: true
+}
+export const DOCUMENTOS_YA_ENVIADOS = 'DOCUMENTOS_YA_ENVIADOS'
+
 // Document key to Prisma field mapping
-const DOCUMENT_KEY_TO_PRISMA: Record<string, string> = {
+export const DOCUMENT_KEY_TO_PRISMA: Record<string, keyof DocumentosDelNegocio | 'taxDocumentUrl'> = {
   ineUrl: 'idDocumentUrl',
   taxDocumentUrl: 'taxDocumentUrl',
   actaDocumentUrl: 'actaDocumentUrl',
@@ -142,6 +158,7 @@ export async function uploadSingleKycDocument(
     // Get venue with staff assignments (only needed for non-superadmin)
     const venue = await prisma.venue.findUnique({
       where: { id: venueId },
+      omit: CON_DOCUMENTOS_KYC, // para saber cuáles faltan (hz:9ec1f8a5:D2)
       include: {
         staff: isSuperadmin
           ? undefined
@@ -182,73 +199,104 @@ export async function uploadSingleKycDocument(
     // This is safe because an upload does NOT touch `kycStatus` — a manual approval stays
     // approved. Every upload writes an ActivityLog row and mails the document to the
     // onboarding inbox, so a late change is visible rather than silent.
-
-    // For REJECTED status, check if this specific document was rejected
-    if (venue.kycStatus === 'REJECTED') {
-      const rejectedDocs = venue.kycRejectedDocuments || []
-      // If there's a specific rejection list and this doc wasn't rejected, block it
-      if (rejectedDocs.length > 0 && !rejectedDocs.includes(documentKey)) {
-        throw new BadRequestError(`Cannot modify approved document: ${documentKey}. Only rejected documents can be re-uploaded.`)
-      }
-    }
-
-    logger.info(`📄 Uploading single KYC document for venue: ${venue.name} (${venueId}) - ${documentKey}`)
-
-    // Determine file extension
-    const extension = file.originalname.split('.').pop()?.toLowerCase() || 'pdf'
-    const cleanName = DOCUMENT_KEY_TO_NAME[documentKey] || documentKey
-
-    // Upload to Firebase Storage (path: {env}/venues/{slug}/kyc/{documentName}.{ext})
-    const filePath = buildStoragePath(`venues/${venue.slug}/kyc/${cleanName}.${extension}`)
-    const downloadUrl = await uploadFileToStorage(file.buffer, filePath, file.mimetype)
-
-    // Update venue with new document URL
-    const updateData: Record<string, string> = {
-      [prismaField]: downloadUrl,
-    }
-
-    const updatedVenue = await prisma.venue.update({
-      where: { id: venueId },
-      data: updateData,
-    })
-
-    logAction({
-      staffId: userId,
-      venueId,
-      action: 'KYC_DOCUMENT_UPLOADED',
-      entity: 'Venue',
-      entityId: venueId,
-      data: { documentKey },
-    })
-
-    logger.info(`  ✅ Uploaded ${cleanName}: ${downloadUrl}`)
-
-    // Mail the document to the onboarding inbox, attached. Fire-and-forget and AFTER the
-    // save: the document is already stored, so a mail failure must never turn a successful
-    // upload into an error for the venue.
-    void sendKycDocumentUploadedNotification({
-      venueName: venue.name,
-      venueId,
-      venueSlug: venue.slug,
-      documentKey,
-      documentLabel: DOCUMENT_KEY_TO_LABEL[documentKey] || cleanName,
-      kycStatus: venue.kycStatus,
-      fileName: `${venue.slug}-${cleanName}.${extension}`,
-      fileBuffer: file.buffer,
-      mimeType: file.mimetype,
-      downloadUrl,
-    }).catch(error => logger.error('KYC document notification failed', { venueId, documentKey, error }))
-
-    return {
-      documentKey,
-      url: downloadUrl,
-      venue: updatedVenue,
-    }
+    return await guardarDocumento(venue, documentKey, file, { staffId: userId })
   } catch (error) {
     logger.error(`Failed to upload KYC document ${documentKey} for venue ${venueId}:`, error)
     throw error
   }
 }
+
+/** Guarda UN documento en la ficha del negocio. Quien llama ya comprobó el permiso; no cambia `kycStatus`. */
+export async function guardarDocumento(venue: NegocioConDocumentos, documentKey: string, file: UploadedFile, quien: QuienLoManda) {
+  const venueId = venue.id
+  const prismaField = DOCUMENT_KEY_TO_PRISMA[documentKey]
+  if (!prismaField) throw new BadRequestError(`Invalid document key: ${documentKey}`)
+
+  // Tras un rechazo sólo se cambia lo rechazado. Uno que FALTA sí se sube: sin eso, un negocio rechazado sin haber mandado todo se
+  // quedaba sin poder completarlo.
+  const rejectedDocs = venue.kycRejectedDocuments || []
+  if (
+    venue.kycStatus === 'REJECTED' &&
+    rejectedDocs.length > 0 &&
+    !rejectedDocs.includes(documentKey) &&
+    venue[prismaField as 'idDocumentUrl']
+  ) {
+    throw new BadRequestError('Ese documento ya está bien. Sólo cambia los que te pedimos otra vez.')
+  }
+
+  logger.info(`📄 Uploading single KYC document for venue: ${venue.name} (${venueId}) - ${documentKey}`)
+
+  // Determine file extension
+  const extension = file.originalname.split('.').pop()?.toLowerCase() || 'pdf'
+  const cleanName = DOCUMENT_KEY_TO_NAME[documentKey] || documentKey
+
+  // Upload to Firebase Storage (path: {env}/venues/{slug}/kyc/{documentName}.{ext}). Por la liga lleva nombre único: si otro teléfono ya
+  // envió, el archivo que está en revisión no se pisa aunque la ficha rechace éste.
+  // ponytail: el que se reemplaza queda suelto en el almacén (su dirección pudo copiarse a otra sucursal); bórralo cuando sean privados.
+  const nombre = quien.porLiga ? `${cleanName}-${crypto.randomBytes(8).toString('hex')}` : cleanName
+  const filePath = buildStoragePath(`venues/${venue.slug}/kyc/${nombre}.${extension}`)
+  const downloadUrl = await uploadFileToStorage(file.buffer, filePath, file.mimetype)
+
+  // Update venue with new document URL. La liga nunca cambia algo ya enviado o aprobado: sólo si sigue como se leyó.
+  const updatedVenue = await prisma.venue
+    .update({
+      where: { id: venueId, ...(quien.porLiga && { kycStatus: venue.kycStatus }) },
+      data: { [prismaField]: downloadUrl },
+    })
+    .catch(siYaCambio)
+
+  // Se espera: tras un rechazo, la liga sabe por aquí cuáles ya se volvieron a subir.
+  await logAction({
+    staffId: quien.staffId,
+    venueId,
+    action: 'KYC_DOCUMENT_UPLOADED',
+    entity: 'Venue',
+    entityId: venueId,
+    data: { documentKey, ...(quien.porLiga && { via: 'LIGA_DEL_CORREO' }) },
+  })
+
+  logger.info(`  ✅ Uploaded ${cleanName}: ${downloadUrl}`)
+
+  // Mail the document to the onboarding inbox, attached. Fire-and-forget and AFTER the
+  // save: the document is already stored, so a mail failure must never turn a successful
+  // upload into an error for the venue.
+  void sendKycDocumentUploadedNotification({
+    venueName: venue.name,
+    venueId,
+    venueSlug: venue.slug,
+    documentKey,
+    documentLabel: DOCUMENT_KEY_TO_LABEL[documentKey] || cleanName,
+    kycStatus: venue.kycStatus,
+    fileName: `${venue.slug}-${cleanName}.${extension}`,
+    fileBuffer: file.buffer,
+    mimeType: file.mimetype,
+    downloadUrl,
+    porLiga: quien.porLiga,
+    reemplaza: Boolean(venue[prismaField as 'idDocumentUrl']),
+  }).catch(error => logger.error('KYC document notification failed', { venueId, documentKey, error }))
+
+  return {
+    documentKey,
+    url: downloadUrl,
+    venue: updatedVenue,
+  }
+}
+
+/** La escritura condicional no encontró al negocio como se leyó: otro ya envió, o el equipo ya lo revisó. */
+function siYaCambio(error: unknown): never {
+  if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025')
+    throw new ConflictError('Los documentos de este negocio ya se enviaron o cambiaron. Recarga la página.', DOCUMENTOS_YA_ENVIADOS)
+  throw error
+}
+
+/** Las columnas de los documentos obligatorios: 4, o 6 si es una empresa. */
+export const documentosObligatorios = (entityType: Venue['entityType']): (keyof DocumentosDelNegocio)[] => [
+  ...(entityType === 'PERSONA_MORAL' ? (['actaDocumentUrl', 'poderLegalUrl'] as const) : []),
+  'idDocumentUrl',
+  'rfcDocumentUrl',
+  'comprobanteDomicilioUrl',
+  'caratulaBancariaUrl',
+]
 
 /**
  * Submit KYC for review
@@ -298,36 +346,34 @@ export async function submitKycForReview(venueId: string, userId: string, userRo
       throw new ForbiddenError('Solo el dueño o un administrador de este negocio puede enviar sus documentos a revisión')
     }
 
-    // Verify venue KYC is in a status that allows submission
-    if (venue.kycStatus !== 'REJECTED' && venue.kycStatus !== 'NOT_SUBMITTED') {
-      throw new BadRequestError(`Cannot submit KYC. Current status: ${venue.kycStatus}`)
-    }
+    return await enviarARevision(venue, { staffId: userId })
+  } catch (error) {
+    logger.error(`Failed to submit KYC for venue ${venueId}:`, error)
+    throw error
+  }
+}
 
-    // Determine required documents based on entityType
-    const commonDocs = ['idDocumentUrl', 'rfcDocumentUrl', 'comprobanteDomicilioUrl', 'caratulaBancariaUrl']
-    const requiredDocs = venue.entityType === 'PERSONA_MORAL' ? ['actaDocumentUrl', 'poderLegalUrl', ...commonDocs] : commonDocs
+/** Pasa los documentos a revisión, una sola vez, y avisa. Quien llama ya comprobó el permiso. */
+export async function enviarARevision(venue: NegocioConDocumentos, quien: QuienLoManda) {
+  const venueId = venue.id
 
-    // Check which required documents are missing
-    const missingDocs = requiredDocs.filter(field => {
-      const value = venue[field as keyof typeof venue]
-      return !value
-    })
+  // Verify venue KYC is in a status that allows submission
+  if (venue.kycStatus !== 'REJECTED' && venue.kycStatus !== 'NOT_SUBMITTED') {
+    throw new BadRequestError(`Cannot submit KYC. Current status: ${venue.kycStatus}`)
+  }
 
-    if (missingDocs.length > 0) {
-      throw new BadRequestError(`Missing required documents: ${missingDocs.join(', ')}`)
-    }
+  // Check which required documents are missing
+  const missingDocs = documentosObligatorios(venue.entityType).filter(field => !venue[field])
+  if (missingDocs.length > 0) {
+    throw new BadRequestError(`Missing required documents: ${missingDocs.join(', ')}`)
+  }
 
-    // For REJECTED status with specific rejected docs, verify all were re-uploaded
-    if (venue.kycStatus === 'REJECTED' && venue.kycRejectedDocuments && venue.kycRejectedDocuments.length > 0) {
-      // All rejected docs should now have URLs (checked above in requiredDocs)
-      logger.info(`✅ All rejected documents have been re-uploaded`)
-    }
+  logger.info(`📋 Submitting KYC for review: ${venue.name} (${venueId})`)
 
-    logger.info(`📋 Submitting KYC for review: ${venue.name} (${venueId})`)
-
-    // Update venue status
-    const updatedVenue = await prisma.venue.update({
-      where: { id: venueId },
+  // Update venue status. Sólo si sigue como se leyó: dos envíos a la vez dejan uno (un asiento y un aviso al equipo).
+  const updatedVenue = await prisma.venue
+    .update({
+      where: { id: venueId, kycStatus: venue.kycStatus },
       data: {
         kycStatus: 'PENDING_REVIEW',
         kycRejectionReason: null,
@@ -335,26 +381,24 @@ export async function submitKycForReview(venueId: string, userId: string, userRo
         kycVerifiedBy: null,
       },
     })
+    .catch(siYaCambio)
 
-    logAction({
-      staffId: userId,
-      venueId,
-      action: 'KYC_SUBMITTED',
-      entity: 'Venue',
-      entityId: venueId,
-    })
+  logAction({
+    staffId: quien.staffId,
+    venueId,
+    action: 'KYC_SUBMITTED',
+    entity: 'Venue',
+    entityId: venueId,
+    ...(quien.porLiga && { data: { via: 'LIGA_DEL_CORREO' } }),
+  })
 
-    logger.info(`✅ KYC submitted for venue: ${venue.name}`)
-    logger.info(`   Status changed: ${venue.kycStatus} → PENDING_REVIEW`)
+  logger.info(`✅ KYC submitted for venue: ${venue.name}`)
+  logger.info(`   Status changed: ${venue.kycStatus} → PENDING_REVIEW`)
 
-    // Notify superadmins about the submission
-    await notifySuperadminsNewKycSubmission(venueId, venue.name)
+  // Notify superadmins about the submission
+  await notifySuperadminsNewKycSubmission(venueId, venue.name)
 
-    return updatedVenue
-  } catch (error) {
-    logger.error(`Failed to submit KYC for venue ${venueId}:`, error)
-    throw error
-  }
+  return updatedVenue
 }
 
 /**
