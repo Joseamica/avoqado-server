@@ -112,6 +112,13 @@ const comoVaLaDevolucion = (cuanto: string, listo: string) => (cita?: Cita) => {
   return { message: `${listo}: ${como}` }
 }
 
+/** La devolución ya estaba pedida: si no salió, tampoco se dice que ya estaba hecho. */
+const yaSePidioDevolver = (cita: Cita, dicho: string) => ({
+  ok: true,
+  alreadyDone: cita.refundStatus !== 'FAILED',
+  ...comoVaLaDevolucion(enPesos(cita.depositAmount!), dicho)(cita),
+})
+
 /** Lo que contesta después de hacerlo, con la cita como quedó (sin ella si no se pudo volver a leer). */
 type Hecho = (cita?: Cita) => Record<string, unknown>
 type Paso = { contesta: Record<string, unknown> } | { queSeHace: string[]; hacer: () => Promise<Hecho> }
@@ -328,10 +335,8 @@ export function registerReservationDepositTools(server: McpServer, scope: McpSco
         answer === 'refund' &&
         code === 'DEPOSIT_ALREADY_REFUNDED' &&
         // Con `depositSettledAt` fue la respuesta «Le cobramos todo», que no es lo mismo que sólo devolverlo.
-        !c.depositSettledAt && {
-          alreadyDone: c.refundStatus !== 'FAILED',
-          ...comoVaLaDevolucion(enPesos(c.depositAmount!), YA_ESTABA)(c),
-        }
+        !c.depositSettledAt &&
+        yaSePidioDevolver(c, YA_ESTABA)
       return enDosPasos('answer_reservation_deposit', permiso, de, { answer }, yaHecho, async ({ cita, ficha }) => {
         const a = { venueId: cita.venueId, reservationId: cita.id, staffId, source: 'MCP' as const }
 
@@ -353,6 +358,7 @@ export function registerReservationDepositTools(server: McpServer, scope: McpSco
 
         const la: Respuesta = RESPUESTAS[answer]
         const dicho = await revisarRespuesta(prisma, a, la)
+        if (dicho === 'CHARGED_ALL') return { contesta: yaSePidioDevolver(cita, 'Ya contestaron que en la caja le cobraron todo') }
         if (dicho === la) return { contesta: { ok: true, alreadyDone: true, message: YA_CONTESTARON[la] } }
         if (!dicho) throw nadaPorContestar()
         if (dicho === 'ABIERTA' && !ficha.depositQuestion) throw todaviaNoEsElDia()

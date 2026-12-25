@@ -1843,15 +1843,16 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
         await seNiega(cobrada, () => contesta(cobrada, 'refund'), { code: 'DEPOSIT_ORDER_HAS_PAYMENT' })
       })
 
-      it('si la devolución no sale, no dice que ya la tiene', async () => {
+      it.each(['refund', 'charged_all'])('%s: si la devolución no sale, no dice que ya la tiene, tampoco repetido', async cual => {
         const c = await pagada(EMPEZADA())
         provider.refund.mockResolvedValue({ refundId: 're_no', status: 'FAILED', metadata: {} })
-        const vista = await vistaDe(c, mas => contesta(c, 'refund', mas))
+        const vista = await vistaDe(c, mas => contesta(c, cual, mas))
         const NO_SALIO = { ok: false, code: 'DEPOSIT_REFUND_FAILED', refundStatus: 'FAILED' }
         for (const r of [await vista.si(), await vista.si()]) expect(r).toMatchObject(NO_SALIO)
+        await seNiega(c, () => contesta(c, cual), { refundStatus: 'FAILED' })
         const lenta = await pagada(EMPEZADA())
         provider.refund.mockRejectedValue(new Error('no contestó'))
-        const pide = await vistaDe(lenta, mas => contesta(lenta, 'refund', mas))
+        const pide = await vistaDe(lenta, mas => contesta(lenta, cual, mas))
         const PEDIDA = { refundStatus: 'PENDING', message: expect.stringMatching(/quedó pedida\. Todavía no sale/) }
         expect(await pide.si()).toMatchObject({ ok: true, ...PEDIDA })
         await yaEstaba(lenta, pide.si, PEDIDA)
