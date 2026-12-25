@@ -10,7 +10,7 @@ import {
   sendClassNoShowSummaries,
   sendDepositQuestionNotices,
 } from '../services/reservation/noShowNotices.service'
-import { DEPOSIT_NEEDS_ANSWER, whereTraeAnticipoSinUsar } from '../services/reservation/preguntaDelAnticipo'
+import { DEPOSIT_NEEDS_ANSWER, whereDepositoSinDecidir } from '../services/reservation/preguntaDelAnticipo'
 
 /**
  * Los avisos del tick anterior siguen saliendo (`cron` no espera a que un tick termine, y los correos van con pausa).
@@ -81,8 +81,8 @@ export class ReservationAutoNoShowJob {
               // Conector de pases: el socio ya marcó su llegada en el agregador y el estudio todavía puede confirmarla
               // (o vence sola). La transición lo vuelve a comprobar bajo candado (carrera con la ingesta).
               aggregatorVisits: { none: { status: 'PENDING', deadlineAt: { gt: now } } },
-              // hz:0e9fdf20:D1: con su anticipo pagado y sin usar no decide el sistema: se pregunta qué pasó en la caja.
-              NOT: whereTraeAnticipoSinUsar(),
+              // hz:0e9fdf20:D1 y D4: con dinero pagado y sin decidir no decide el sistema: se pregunta qué pasó en la caja.
+              NOT: whereDepositoSinDecidir(),
               venue: {
                 reservationSettings: {
                   noShowGraceMin: { gt: 0 },
@@ -166,7 +166,7 @@ export class ReservationAutoNoShowJob {
             continue
           }
           if ((err as { code?: string })?.code === DEPOSIT_NEEDS_ANSWER) {
-            logger.info(`🚫 [AUTO NO-SHOW] ${reservation.confirmationCode}: acaba de pagar su anticipo, no se marca sola`)
+            logger.info(`🚫 [AUTO NO-SHOW] ${reservation.confirmationCode}: acaba de pagar en línea, no se marca sola`)
             continue
           }
           // One bad reservation must not kill the tick.

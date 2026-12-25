@@ -35,7 +35,7 @@ import { classifyUndeliverable } from '@/utils/undeliverableEmail'
 import { formatInVenueTimezone, venueStartOfDay, zonaValida } from '@/utils/datetime'
 import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
 import { activityActorFields } from '@/services/reservation/checkIn.service'
-import { enPesos, whereTraeAnticipoSinUsar } from '@/services/reservation/preguntaDelAnticipo'
+import { enPesos, palabraDelDeposito, whereDepositoSinDecidir } from '@/services/reservation/preguntaDelAnticipo'
 import { conNegocio } from '@/services/demo/candadoDemo'
 
 /** Textos de los pendientes (plan D4). Panel y POS saben si la reserva es de una clase o de una cita y lo dicen; aquí no se sabe. */
@@ -527,7 +527,7 @@ async function sellarResumen(cs: { id: string; venueId: string; venue: { organiz
 /**
  * Resumen por clase de quiénes quedaron «No asistió», con una liga por persona. Sale cuando la clase pasó su corte
  * (`startsAt + noShowGraceMin`) hace ≥ 5 min y ya no le quedan PENDING/CONFIRMED (el trabajo automático terminó con
- * ella; no espera a quien trae su anticipo sin usar, porque a ésa no la marca), con las que SIGUEN en NO_SHOW.
+ * ella; no espera a quien trae dinero sin decidir, porque a ésa no la marca), con las que SIGUEN en NO_SHOW.
  * Una vez por clase: cuando les llegó a todos, la marca `RESUMEN_ENVIADO` en ActivityLog; mientras tanto, una vez por
  * (destinatario, clase) con la campanita `ClassSession`.
  * Devuelve cuántas clases quedaron avisadas a todos en este tick.
@@ -543,7 +543,7 @@ export async function sendClassNoShowSummaries(now: Date): Promise<number> {
           startsAt: { gte: new Date(now.getTime() - RESUMEN_VENTANA_MS), lte: limite },
           reservations: {
             some: { status: 'NO_SHOW' },
-            none: { status: { in: ['PENDING', 'CONFIRMED'] }, NOT: whereTraeAnticipoSinUsar() },
+            none: { status: { in: ['PENDING', 'CONFIRMED'] }, NOT: whereDepositoSinDecidir() },
           },
         },
         select: {
@@ -670,8 +670,10 @@ export async function sendClassNoShowSummaries(now: Date): Promise<number> {
 const PREGUNTA_SELECT = {
   ...RESERVA_SELECT,
   venueId: true,
+  status: true,
   classSessionId: true,
   depositAmount: true,
+  depositRequestedAt: true,
   venue: { select: { ...RESERVA_SELECT.venue.select, organizationId: true } },
 } satisfies Prisma.ReservationSelect
 type ReservaPorPreguntar = Prisma.ReservationGetPayload<{ select: typeof PREGUNTA_SELECT }>
@@ -688,6 +690,9 @@ function avisoDeLaPregunta(rs: ReservaPorPreguntar[], ahora: Date): Aviso {
   const aLas = cuando(inicioDe(r), venue.timezone, ahora)
   const quien = (x: ReservaPorPreguntar) => nombreCorto(x.customer, x.guestName)
   const suyo = (x: ReservaPorPreguntar) => `${quien(x)} (${enPesos(x.depositAmount!)})`
+  // hz:0e9fdf20:D4: en «No asistió» o cancelada ya no se pregunta por la caja, sino qué se hace con el dinero.
+  const porDecidir = rs.filter(x => x.status === 'NO_SHOW' || x.status === 'CANCELLED').length
+  const palabra = ['depósito', 'anticipo'].filter(p => rs.some(x => palabraDelDeposito(x) === p)).join(' o ')
   const base = {
     venueId: r.venueId,
     venueSlug: venue.slug,
@@ -698,17 +703,19 @@ function avisoDeLaPregunta(rs: ReservaPorPreguntar[], ahora: Date): Aviso {
     metadata: { reservationIds: rs.map(x => x.id), startsAt: inicioDe(r).toISOString(), classSessionId },
   }
   if (rs.length === 1) {
-    const title = `${quien(r)} trae ${enPesos(r.depositAmount!)} de anticipo y ${classSessionId ? claseDe(r) : 'su cita'} ${aLas} ya empezó`
+    const title = `${quien(r)} trae ${enPesos(r.depositAmount!)} de ${palabra} y ${classSessionId ? claseDe(r) : 'su cita'} ${aLas} ya empezó`
     return {
       ...base,
       subject: `${venue.name}: ${title}`,
       title,
-      message: `Abre su ${classSessionId ? 'reserva' : 'cita'} y di qué pasó en la caja.`,
+      message: `Abre su ${classSessionId ? 'reserva' : 'cita'} y ${porDecidir ? `decide qué se hace con sus ${enPesos(r.depositAmount!)}` : 'di qué pasó en la caja'}.`,
       actionUrl: `reservations/${r.id}`,
       actionLabel: 'Ver reserva',
     }
   }
-  const title = `${rs.length} personas traen anticipo sin usar en ${claseDe(r)} ${aLas}`
+  const queHacer = [porDecidir < rs.length && 'di qué pasó en la caja', porDecidir > 0 && 'decide qué se hace con su dinero']
+  const pide = `Abre cada reserva y ${queHacer.filter(Boolean).join(' o ')}`
+  const title = `${rs.length} personas traen ${palabra} sin usar en ${claseDe(r)} ${aLas}`
   const caben = rs.slice(0, RESUMEN_MAX_PERSONAS)
   const mas = rs.length > caben.length ? `y ${rs.length - caben.length} más` : ''
   const actionUrl = `reservations/calendar?clase=${encodeURIComponent(classSessionId!)}`
@@ -716,9 +723,9 @@ function avisoDeLaPregunta(rs: ReservaPorPreguntar[], ahora: Date): Aviso {
     ...base,
     subject: `${venue.name}: ${title}`,
     title,
-    message: `${caben.map(suyo).join(', ')}${mas && ` ${mas}`}. Abre cada reserva y di qué pasó en la caja.`,
+    message: `${caben.map(suyo).join(', ')}${mas && ` ${mas}`}. ${pide}.`,
     emailMessage:
-      `Abre cada reserva y di qué pasó en la caja:\n${caben.map(x => `${suyo(x)}: ${enPanel}/reservations/${x.id}`).join('\n')}` +
+      `${pide}:\n${caben.map(x => `${suyo(x)}: ${enPanel}/reservations/${x.id}`).join('\n')}` +
       (mas && `\n${mas}: ábrelas en el panel\n${enPanel}/${actionUrl}`),
     actionUrl,
     actionLabel: 'Ver la clase',
@@ -744,9 +751,10 @@ async function sellarPreguntas(rs: ReservaPorPreguntar[]): Promise<void> {
 }
 
 /**
- * hz:0e9fdf20:D1 · Avisa el anticipo que nadie ha contestado, 15 min después de empezar (con cualquier tolerancia) y de pagarse, a quien
- * puede contestar. Una clase manda UN aviso con todas sus personas. A cada quien se le dice sólo lo que su campanita no le ha dicho ya:
- * así un correo que falla o alguien que paga después no repiten lo demás. Devuelve cuántas citas y clases quedaron avisadas a todos.
+ * hz:0e9fdf20:D1 y D4 · Avisa el dinero pagado en línea sobre el que nadie ha decidido, 15 min después de empezar (con cualquier
+ * tolerancia) y de pagarse, a quien puede contestar. Una clase manda UN aviso con todas sus personas. A cada quien se le dice sólo lo que
+ * su campanita no le ha dicho ya: así un correo que falla o alguien que paga después no repiten lo demás. Devuelve cuántas citas y clases
+ * quedaron avisadas a todos.
  * ponytail: lee 200 por tick, también las ya avisadas de las últimas 24 h; con más, una columna en Reservation filtrada en la lectura.
  */
 export async function sendDepositQuestionNotices(now: Date): Promise<number> {
@@ -757,7 +765,7 @@ export async function sendDepositQuestionNotices(now: Date): Promise<number> {
   })
   const where = {
     AND: [
-      whereTraeAnticipoSinUsar(),
+      whereDepositoSinDecidir(),
       empezo({ lte: limite }),
       { depositPaidAt: { lte: limite } },
       { OR: [empezo({ gte: desde }), { depositPaidAt: { gte: desde } }] },

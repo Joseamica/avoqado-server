@@ -18,6 +18,7 @@ jest.mock('@/services/reservation/noShowNotices.service', () => ({
 
 import logger from '@/config/logger'
 import { reservationAutoNoShowJob } from '@/jobs/reservation-auto-no-show.job'
+import { whereDepositoSinDecidir } from '@/services/reservation/preguntaDelAnticipo'
 
 const candidata = (id: string) => ({
   id,
@@ -42,18 +43,15 @@ describe('reservation-auto-no-show — llegadas de pase por confirmar', () => {
     expect(where.aggregatorVisits).toEqual({ none: { status: 'PENDING', deadlineAt: { gt: expect.any(Date) } } })
   })
 
-  it('ni una con el anticipo que pidió el personal pagado y sin usar: ocuparía su lugar en cada vuelta (hz:0e9fdf20:D1)', async () => {
+  it('ni una con dinero pagado y sin decidir, lo haya pedido quien lo haya pedido: ocuparía su lugar en cada vuelta (hz:0e9fdf20:D1 y D4)', async () => {
     prismaMock.reservation.findMany.mockClear().mockResolvedValueOnce([])
 
     await reservationAutoNoShowJob.runNow()
 
     const where = (prismaMock.reservation.findMany.mock.calls[0][0] as any).where
-    expect(where.NOT).toMatchObject({
-      depositRequestedAt: { not: null },
-      depositStatus: 'PAID',
-      depositSettledAt: null,
-      refundStatus: null,
-    })
+    expect(where.NOT).toEqual(whereDepositoSinDecidir())
+    expect(where.NOT).toMatchObject({ depositPaidAt: { not: null }, depositStatus: 'PAID', depositSettledAt: null, refundStatus: null })
+    expect(where.NOT).not.toHaveProperty('depositRequestedAt')
   })
 
   it.each([

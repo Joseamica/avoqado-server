@@ -73,7 +73,7 @@ import prisma from '@/utils/prismaClient'
 import { sqlLateralDeLaCuenta } from '@/services/dashboard/salesSummaryPoblacion'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
-import { handleNoShowDepositForfeit, rescheduleClassReservation } from '@/services/dashboard/reservation.dashboard.service'
+import { rescheduleClassReservation } from '@/services/dashboard/reservation.dashboard.service'
 import { createOrderWithItems, mergeOrders, payCashOrder } from '@/services/mobile/order.mobile.service'
 import { abrirCasosDeDepositosRechazados } from '@/services/moneyCases/depositosRechazados'
 import { reintentarDevolucionesPedidas } from '@/services/payments/devolucionDelDeposito'
@@ -804,33 +804,15 @@ describe('D1 · devolver el anticipo que pidió el personal (integration, real D
       expect(devueltoEnStripe(c)).toHaveLength(1)
     })
 
-    const DEVUELTA = { status: 'NO_SHOW', ...DEVUELTO, devueltas: 1 }
-    const RETENIDA = { status: 'NO_SHOW', depositStatus: 'FORFEITED', refundStatus: null, devueltas: 0 }
-    const dondeQuedo = async (c: Reservation) => {
-      const { status, depositStatus, refundStatus } = await leer(c.id)
-      return { status, depositStatus, refundStatus, devueltas: devueltoEnStripe(c).length }
-    }
-
-    it.each(ORDENES)('con «No asistió» y el depósito retenible, %s: o se devuelve o se retiene', async orden => {
+    it.each(ORDENES)('con «No asistió» y el depósito retenible, %s: se devuelve, y nada se retiene solo (hz:0e9fdf20:D4)', async orden => {
       await prisma.reservationSettings.update({ where: { venueId }, data: { forfeitDeposit: true } })
       const c = await pagada({ startsAt: new Date(Date.now() - HORA), endsAt: new Date(Date.now() - HORA / 2) })
 
       const [d, n] = await enOrden(orden, c.id, () => noAsistio(c.id))
 
-      expect(n.status).toBe(200)
-      if (orden === 'devolver primero') expect(d.status).toBe(200)
-      // «No asistió» se guarda antes de retener: la que llega después puede entrar en medio, y entonces ya no hay nada que retener.
-      expect(await dondeQuedo(c)).toEqual(d.status === 200 ? DEVUELTA : RETENIDA)
-    })
-
-    it.each(ORDENES)('con la retención de un «No asistió» ya guardado, %s', async orden => {
-      await prisma.reservationSettings.update({ where: { venueId }, data: { forfeitDeposit: true } })
-      const c = await pagada({ status: 'NO_SHOW', noShowAt: new Date() })
-
-      const [d] = await enOrden(orden, c.id, () => handleNoShowDepositForfeit(c.id, venueId!))
-
-      expect(d.body.code ?? d.status).toBe(orden === 'devolver primero' ? 200 : 'DEPOSIT_FORFEITED')
-      expect(await dondeQuedo(c)).toEqual(orden === 'devolver primero' ? DEVUELTA : RETENIDA)
+      expect([d.status, n.status]).toEqual([200, 200])
+      expect(await leer(c.id)).toMatchObject({ status: 'NO_SHOW', ...DEVUELTO })
+      expect(devueltoEnStripe(c)).toHaveLength(1)
     })
 
     it.each(ORDENES)('con cancelar la cita, %s: una sola devolución', async orden => {
@@ -896,7 +878,7 @@ describe('D1 · devolver el anticipo que pidió el personal (integration, real D
     })
   })
 
-  it('«No asistió» con una devolución pedida no la retiene; sin ella, un depósito pagado en línea se retiene como siempre', async () => {
+  it('«No asistió» no retiene nada solo: ni con una devolución pedida, ni un depósito pagado en línea (hz:0e9fdf20:D4)', async () => {
     await prisma.reservationSettings.update({ where: { venueId }, data: { forfeitDeposit: true } })
     const paso = { startsAt: new Date(Date.now() - HORA), endsAt: new Date(Date.now() - HORA / 2) }
     const [enProceso, enLinea] = [await pagada(paso), await pagada({ ...paso, depositRequestedAt: null })]
@@ -906,6 +888,6 @@ describe('D1 · devolver el anticipo que pidió el personal (integration, real D
     for (const { id } of [enProceso, enLinea]) expect((await noAsistio(id)).status).toBe(200)
 
     expect(await leer(enProceso.id)).toMatchObject({ status: 'NO_SHOW', depositStatus: 'PAID', refundStatus: 'PENDING' })
-    expect(await leer(enLinea.id)).toMatchObject({ status: 'NO_SHOW', depositStatus: 'FORFEITED', refundStatus: null })
+    expect(await leer(enLinea.id)).toMatchObject({ status: 'NO_SHOW', depositStatus: 'PAID', refundStatus: null })
   })
 })

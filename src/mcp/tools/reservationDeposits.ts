@@ -26,7 +26,13 @@ import { CONTACTO_DE_LA_FICHA, contactoDeLaReserva } from '@/services/reservatio
 import { totalDeLaLlegada } from '@/services/reservation/cuentaDeLaLlegada'
 import { laCitaEsta } from '@/services/reservation/estadoDeCita'
 import { creditosDeLaReserva } from '@/services/reservation/loYaPagadoDeLaReserva'
-import { enPesos, loPidioElPersonal, revisarRespuesta, YA_CONTESTARON, type Respuesta } from '@/services/reservation/preguntaDelAnticipo'
+import {
+  enPesos,
+  loPidioElPersonal,
+  revisarRespuesta,
+  textoDeLaRespuesta,
+  type Respuesta,
+} from '@/services/reservation/preguntaDelAnticipo'
 import type { UndoNoShowPlan } from '@/services/reservation/undoNoShow.service'
 import {
   vistaPreviaDeCobrado,
@@ -359,9 +365,13 @@ export function registerReservationDepositTools(server: McpServer, scope: McpSco
         const la: Respuesta = RESPUESTAS[answer]
         const dicho = await revisarRespuesta(prisma, a, la)
         if (dicho === 'CHARGED_ALL') return { contesta: yaSePidioDevolver(cita, 'Ya contestaron que en la caja le cobraron todo') }
-        if (dicho === la) return { contesta: { ok: true, alreadyDone: true, message: YA_CONTESTARON[la] } }
-        if (!dicho) throw nadaPorContestar()
-        if (dicho === 'ABIERTA' && !ficha.depositQuestion) throw todaviaNoEsElDia()
+        // hz:0e9fdf20:D4: «No vino» no decide sobre el dinero, así que repetirlo en «No asistió» no cambia nada, aunque siga sin decidirse.
+        const yaNoVino = dicho === 'ABIERTA' && cita.status === 'NO_SHOW'
+        if (dicho === la || (yaNoVino && la === 'NO_SHOW'))
+          return { contesta: { ok: true, alreadyDone: true, message: textoDeLaRespuesta(la, cita) } }
+        // hz:0e9fdf20:D4: lo que pagó al reservar todavía no se contesta por aquí.
+        if (!dicho || (dicho === 'ABIERTA' && !loPidioElPersonal(cita))) throw nadaPorContestar()
+        if (dicho === 'ABIERTA' && !yaNoVino && !ficha.depositQuestion) throw todaviaNoEsElDia()
         const anticipo = cita.depositAmount!
         const cuanto = enPesos(anticipo)
         // La bitácora del servicio dice qué se marcó; ésta, qué contestó la persona. Las otras dos ya lo dicen solas.
@@ -445,25 +455,21 @@ export function registerReservationDepositTools(server: McpServer, scope: McpSco
         if (yaLlego(cita))
           throw new BadRequestError(`No se puede poner que no vino: ${laCitaEsta(cita.status)}.`, 'RESERVATION_INVALID_TRANSITION')
         const { cancellation } = await getReservationSettings(cita.venueId)
-        const seMarca = cita.status !== 'NO_SHOW'
-        const regresaPaquete = seMarca && cancellation.creditNoShowRefund && (await creditosDeLaReserva(prisma, a)).size > 0
-        const elDinero = cancellation.forfeitDeposit
-          ? `Sus ${cuanto} se quedan en el negocio, como dice su política de cancelación.`
-          : `Sus ${cuanto} no se le regresan solos: después puedes devolvérselos.`
+        const regresaPaquete = cancellation.creditNoShowRefund && (await creditosDeLaReserva(prisma, a)).size > 0
         return {
           queSeHace: [
-            seMarca ? 'No vino: la cita se marca como «No se presentó».' : 'No vino: la cita se queda como «No se presentó».',
-            elDinero,
+            'No vino: la cita se marca como «No se presentó».',
+            `Sus ${cuanto} no se le regresan solos: después puedes devolvérselos.`,
             ...(regresaPaquete ? ['Se le regresa a su paquete lo que usó en esta cita.'] : []),
           ],
           hacer: async () => {
             await markNoShow(cita.venueId, cita.id, staffId, { answersDepositQuestion: true })
             await anotar()
             return despues => {
-              let dinero = `. Sus ${cuanto} siguen a su nombre: si quieres, después se los devuelves.`
-              if (!despues) dinero = `. Revisa en la ficha de la cita qué pasó con sus ${cuanto}.`
-              else if (despues.depositStatus === 'FORFEITED') dinero = ` y sus ${cuanto} se quedan en el negocio.`
-              return { message: `Listo: quedó como «No se presentó»${dinero}` }
+              const dinero = despues
+                ? `Sus ${cuanto} siguen a su nombre: si quieres, después se los devuelves.`
+                : `Revisa en la ficha de la cita qué pasó con sus ${cuanto}.`
+              return { message: `Listo: quedó como «No se presentó». ${dinero}` }
             }
           },
         }

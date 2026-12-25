@@ -2288,7 +2288,7 @@ export function computeCancelDecision(args: {
   minHoursBeforeStart: number | null
   /** El momento en que se decide (la llegada de la petición); por defecto, ahora. */
   ahora?: Date
-  /** hz:0e9fdf20:D1: ya empezó y trae el anticipo que pidió el personal, sin usar (`empezoConAnticipo`). */
+  /** hz:0e9fdf20:D1 y D4: ya empezó y trae algo pagado en línea, sin devolver (`empezoConAnticipo`). */
   empezoConAnticipo?: boolean
 }): { allowed: boolean; reason: CancelBlockedReason } {
   if (!args.allowCustomerCancel) return { allowed: false, reason: 'NOT_ALLOWED' }

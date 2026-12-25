@@ -9,7 +9,7 @@
  *  - el resumen sale cuando la clase pasó su corte hace ≥ 5 min y no le quedan PENDING/CONFIRMED, con las NO_SHOW que
  *    siguen así, una vez por (destinatario, clase).
  */
-import { NotificationChannel, NotificationType, OrgRole, StaffRole } from '@prisma/client'
+import { NotificationChannel, NotificationType, OrgRole, Prisma, StaffRole } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { verifyUnsubscribeToken } from '@/utils/unsubscribeToken'
 import { FRONTEND_URL } from '@/config/env'
@@ -28,7 +28,7 @@ import {
   sendClassNoShowSummaries,
   sendDepositQuestionNotices,
 } from '@/services/reservation/noShowNotices.service'
-import { whereTraeAnticipoSinUsar } from '@/services/reservation/preguntaDelAnticipo'
+import { whereDepositoSinDecidir } from '@/services/reservation/preguntaDelAnticipo'
 
 const P = prismaMock
 const MODELOS = [
@@ -573,8 +573,8 @@ describe('sendClassNoShowSummaries', () => {
     const where = P.classSession.findMany.mock.calls[0][0].where
     expect(where.reservations).toEqual({
       some: { status: 'NO_SHOW' },
-      // Quien trae su anticipo sin usar se queda así: no detiene el resumen de los demás (hz:0e9fdf20:D1).
-      none: { status: { in: ['PENDING', 'CONFIRMED'] }, NOT: whereTraeAnticipoSinUsar() },
+      // Quien trae dinero sin decidir se queda así: no detiene el resumen de los demás (hz:0e9fdf20:D1 y D4).
+      none: { status: { in: ['PENDING', 'CONFIRMED'] }, NOT: whereDepositoSinDecidir() },
     })
     expect(where.startsAt.lte.getTime()).toBeLessThanOrEqual(now.getTime() - 5 * 60_000)
     expect(P.classSession.findMany.mock.calls[0][0].take).toBeGreaterThan(0)
@@ -879,5 +879,67 @@ describe('sendDepositQuestionNotices', () => {
     expect(await sendDepositQuestionNotices(new Date('2026-10-28T17:00:00Z'))).toBe(0)
 
     expect(warn).toHaveBeenCalledTimes(veces)
+  })
+
+  describe('dice qué falta según cómo quedó, y con su palabra (hz:0e9fdf20:D4)', () => {
+    const now = new Date('2026-10-28T17:00:00Z') // 11:00 CDMX
+    const trae = (id: string, nombre: string, over: Record<string, unknown> = {}) =>
+      reserva({
+        id,
+        status: 'CONFIRMED',
+        classSessionId: null,
+        classSession: null,
+        customer: null,
+        guestName: nombre,
+        depositAmount: new Prisma.Decimal(300),
+        depositRequestedAt: null,
+        venue: { ...VENUE, organizationId: 'org1' },
+        ...over,
+      })
+    const DEL_PERSONAL = { depositRequestedAt: new Date('2026-10-27T16:00:00Z') }
+    /** El aviso que sale: campanita y correo. */
+    const avisar = async (...rs: Array<ReturnType<typeof trae>>) => {
+      P.staffVenue.findMany.mockResolvedValue([DUENA])
+      P.reservation.findMany.mockResolvedValue(rs as any)
+      expect(await sendDepositQuestionNotices(now)).toBe(1)
+      const { title, message } = campanitas()[0]
+      return { title, message, correo: mockEmail.mock.calls[0][3] as string }
+    }
+
+    it.each([
+      ['viva', 'CONFIRMED', 'Abre su cita y di qué pasó en la caja.'],
+      ['Llegó', 'CHECKED_IN', 'Abre su cita y di qué pasó en la caja.'],
+      ['No asistió', 'NO_SHOW', 'Abre su cita y decide qué se hace con sus $300.'],
+      ['cancelada', 'CANCELLED', 'Abre su cita y decide qué se hace con sus $300.'],
+    ])('una cita, %s', async (_caso, status, message) => {
+      expect(await avisar(trae('r1', 'Ana Gómez', { status }))).toMatchObject({
+        title: 'Ana G. trae $300 de depósito y su cita de las 10:00 ya empezó',
+        message,
+      })
+    })
+
+    it('lo que pidió el personal sigue siendo un anticipo', async () => {
+      expect((await avisar(trae('r1', 'Ana Gómez', DEL_PERSONAL))).title).toBe(
+        'Ana G. trae $300 de anticipo y su cita de las 10:00 ya empezó',
+      )
+    })
+
+    const enClase = (id: string, nombre: string, over: Record<string, unknown> = {}) =>
+      trae(id, nombre, { classSessionId: 'cs1', classSession: reserva().classSession, ...over })
+    const CAJA = 'di qué pasó en la caja'
+    const DINERO = 'decide qué se hace con su dinero'
+
+    it.each<[string, Array<Record<string, unknown>>, string, string]>([
+      ['las dos vivas', [{}, {}], 'depósito', CAJA],
+      ['las dos sin venir', [{ status: 'NO_SHOW' }, { status: 'CANCELLED' }], 'depósito', DINERO],
+      ['una de cada una', [{}, { status: 'NO_SHOW' }], 'depósito', `${CAJA} o ${DINERO}`],
+      ['las dos del personal', [DEL_PERSONAL, DEL_PERSONAL], 'anticipo', CAJA],
+      ['una del personal y otra en línea', [DEL_PERSONAL, {}], 'depósito o anticipo', CAJA],
+    ])('una clase, %s', async (_caso, [ana, beto], palabra, que) => {
+      const { title, message, correo } = await avisar(enClase('r1', 'Ana Gómez', ana), enClase('r2', 'Beto Ruiz', beto))
+      expect(title).toBe(`2 personas traen ${palabra} sin usar en Yoga de las 10:00`)
+      expect(message).toBe(`Ana G. ($300), Beto R. ($300). Abre cada reserva y ${que}.`)
+      expect(correo).toContain(`Abre cada reserva y ${que}:\n`)
+    })
   })
 })

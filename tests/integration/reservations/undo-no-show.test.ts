@@ -2,7 +2,8 @@
  * Integración (base REAL desechable) — D4, Task 1: «Sí llegó» revierte exactamente lo que hizo el «No asistió».
  *
  * Paquete de 5 clases, una reserva pagada con una (saldo 4) y depósito pagado. `markNoShow` real con «devolver la clase»
- * y «retener el depósito» encendidos ⇒ saldo 5 y depósito FORFEITED. `undoNoShow` lo deja como si hubiera llegado.
+ * y «retener el depósito» encendidos ⇒ saldo 5; el depósito sigue PAID, porque el sistema ya no lo retiene solo
+ * (hz:0e9fdf20:D4). `undoNoShow` lo deja como si hubiera llegado, y a uno retenido lo regresa a PAID.
  *
  * Las carreras son deterministas: una tercera transacción toma el candado de la fila de la reserva, cada llamada se
  * suelta en orden y no se arranca la siguiente hasta que la anterior ya ESPERA ese candado (medido en Postgres con
@@ -236,14 +237,18 @@ describe('D4 · «Sí llegó» deshace un «No asistió» (integración, base re
     await prisma.$disconnect()
   })
 
-  it('🔴 markNoShow (devuelve la clase, retiene el depósito, multa anotada) ⇒ «Sí llegó» deja saldo 4, PAID, CHECKED_IN y una corrección; repetirlo no cambia nada', async () => {
+  it('🔴 markNoShow (devuelve la clase, multa anotada) con el depósito retenido ⇒ «Sí llegó» deja saldo 4, PAID, CHECKED_IN y una corrección; repetirlo no cambia nada', async () => {
     const { reservationId, balanceId } = await reservaPagada()
     expect(await saldo(balanceId)).toBe(4)
 
     await markNoShow(venueId!, reservationId, staffId!)
-    await prisma.reservation.update({ where: { id: reservationId }, data: { noShowFeeAmount: new Prisma.Decimal(50) } }) // lo que anota el trabajo
     expect(await saldo(balanceId)).toBe(5)
-    expect(await reserva(reservationId)).toMatchObject({ status: 'NO_SHOW', depositStatus: 'FORFEITED' })
+    expect(await reserva(reservationId)).toMatchObject({ status: 'NO_SHOW', depositStatus: 'PAID' }) // no se retiene solo (hz:0e9fdf20:D4)
+    // Lo que anota el trabajo, y un depósito retenido como los de antes de D4.
+    await prisma.reservation.update({
+      where: { id: reservationId },
+      data: { noShowFeeAmount: new Prisma.Decimal(50), depositStatus: 'FORFEITED' },
+    })
     expect(await devoluciones(reservationId)).toBe(1)
 
     const primera = await deshacer(reservationId)
@@ -408,7 +413,7 @@ describe('D4 · «Sí llegó» deshace un «No asistió» (integración, base re
     expect(await saldo(balanceId)).toBe(5) // la falta devolvió la clase («devolver la clase» encendido)
 
     await cancelClassSession(venueId!, sesion.id, staffId!)
-    expect(await reserva(reservationId)).toMatchObject({ status: 'NO_SHOW', depositStatus: 'FORFEITED' })
+    expect(await reserva(reservationId)).toMatchObject({ status: 'NO_SHOW', depositStatus: 'PAID' })
     expect(await saldo(balanceId)).toBe(5)
 
     await expect(previewUndoNoShow(prisma, venueId!, reservationId, new Date())).rejects.toMatchObject({
@@ -451,7 +456,7 @@ describe('D4 · «Sí llegó» deshace un «No asistió» (integración, base re
 
     expect(await saldo(balanceId)).toBe(5)
     expect(await reDescuentos(reservationId)).toBe(0)
-    expect(await reserva(reservationId)).toMatchObject({ status: 'NO_SHOW', depositStatus: 'FORFEITED' })
+    expect(await reserva(reservationId)).toMatchObject({ status: 'NO_SHOW', depositStatus: 'PAID' })
     expect(await prisma.reservationNoShowCorrection.count({ where: { reservationId } })).toBe(0)
   })
 
@@ -532,7 +537,7 @@ describe('D4 · «Sí llegó» deshace un «No asistió» (integración, base re
     expect(esperando).toBe(2)
     expect(resultados[0]).toMatchObject({ status: 'rejected', reason: { code: 'NO_SHOW_UNDO_NOT_APPLICABLE' } })
     expect(resultados[1].status).toBe('fulfilled')
-    expect(await reserva(reservationId)).toMatchObject({ status: 'NO_SHOW', depositStatus: 'FORFEITED' })
+    expect(await reserva(reservationId)).toMatchObject({ status: 'NO_SHOW', depositStatus: 'PAID' })
     expect(await devoluciones(reservationId)).toBe(1)
     expect(await saldo(balanceId)).toBe(5)
     expect(await prisma.reservationNoShowCorrection.count({ where: { reservationId } })).toBe(0)

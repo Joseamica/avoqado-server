@@ -18,7 +18,7 @@
 import { type AnticipoDeLaCita, cerrarLigaViva } from '@/services/reservation/anticipoDelPersonal.service'
 import { laCitaEsta } from '@/services/reservation/estadoDeCita'
 import { totalDeLaLlegada } from '@/services/reservation/cuentaDeLaLlegada'
-import { DEPOSIT_ALREADY_ANSWERED, revisarRespuesta, traeAnticipoSinUsar } from '@/services/reservation/preguntaDelAnticipo'
+import { DEPOSIT_ALREADY_ANSWERED, depositoSinDecidir, revisarRespuesta } from '@/services/reservation/preguntaDelAnticipo'
 import { Prisma, type Reservation, ReservationCheckInMethod, ReservationStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
@@ -402,7 +402,7 @@ async function avisarCuentaSinAnticipo(
   { venueId, reservationId }: CheckInCommand,
   yaSeIntento = false,
 ): Promise<void> {
-  if (!(await traeAnticipoSinUsar(tx, { venueId, reservationId }))) return
+  if (!(await depositoSinDecidir(tx, { venueId, reservationId }))) return
   const id = await cuentaVivaDeLaLlegada(tx, { venueId, reservationId })
   const cuenta =
     id && (await tx.order.findFirst({ where: { id, venueId }, select: { id: true, orderNumber: true, reservationId: true, total: true } }))
@@ -440,7 +440,7 @@ export async function registrarLlegada(
   const vista = await tx.reservation.findFirst({ where: { id: reservationId, venueId }, select: { status: true } })
   if (vista?.status !== 'NO_SHOW') return { llegada: await checkInReservation(tx, cmd) }
   await bloquearClaseYReserva(tx, venueId, reservationId, { escribirClase: true })
-  if (!yaRevisada && !(await traeAnticipoSinUsar(tx, { venueId, reservationId }))) return { llegada: await checkInReservation(tx, cmd) }
+  if (!yaRevisada && !(await depositoSinDecidir(tx, { venueId, reservationId }))) return { llegada: await checkInReservation(tx, cmd) }
   const { undoNoShow } = await import('./undoNoShow.service')
   const { outcome, correction } = await undoNoShow(tx, { ...cmd, yaCobrada: yaRevisada })
   return outcome === 'UNDONE'

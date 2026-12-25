@@ -35,11 +35,11 @@ import { totalDeLaLlegada } from './cuentaDeLaLlegada'
 import { laCitaEsta } from './estadoDeCita'
 import { creditosDeLaReserva } from './loYaPagadoDeLaReserva'
 import {
+  depositoSinDecidir,
   enPesos,
   loPidioElPersonal,
   revisarRespuesta,
-  traeAnticipoSinUsar,
-  whereTraeAnticipoSinUsar,
+  whereDepositoSinDecidir,
   yaContestaron,
 } from './preguntaDelAnticipo'
 import { resolveServicesMany } from './reservation-services.resolver'
@@ -207,15 +207,19 @@ async function inicioDeLaPregunta(
   return venueStartOfDay(venue?.timezone, startsAt)
 }
 
-/** hz:0e9fdf20:D1 · «¿Qué pasó en la caja?»: sale desde el día de la cita, en la hora del negocio, mientras nadie conteste. */
+/**
+ * hz:0e9fdf20:D1 · «¿Qué pasó en la caja?»: sale desde el día de la cita, en la hora del negocio, mientras nadie conteste. En «No
+ * asistió» y cancelada no, aunque su dinero siga sin decidir: una app sin D4 ofrecería ahí respuestas falsas (hz:0e9fdf20:D4).
+ */
 async function preguntaDeLaCaja({
   id,
   venueId,
+  status,
   startsAt,
   depositAmount,
-}: Pick<Reservation, 'id' | 'venueId' | 'startsAt' | 'depositAmount'>) {
+}: Pick<Reservation, 'id' | 'venueId' | 'status' | 'startsAt' | 'depositAmount'>) {
   const llave = { venueId, reservationId: id }
-  if (!(await traeAnticipoSinUsar(prisma, llave))) return null
+  if (status === 'NO_SHOW' || status === 'CANCELLED' || !(await depositoSinDecidir(prisma, llave))) return null
   const since = await inicioDeLaPregunta(prisma, { venueId, startsAt })
   if (since > new Date()) return null
   const cuenta = await cuentaVivaDeLaLlegada(prisma, llave)
@@ -606,7 +610,7 @@ export async function devolverEnTx(tx: TxConReintento, a: Devolver) {
   const { status, depositStatus, depositRequestedAt, depositProcessorRef, depositSettledAt, refundStatus } = vista
   if (depositRequestedAt && refundStatus)
     throw noSeDevuelve('Ya se pidió devolver este anticipo. Su estado está en la ficha de la cita.', 'DEPOSIT_ALREADY_REFUNDED')
-  if (depositRequestedAt && depositSettledAt) throw yaContestaron('CHARGED_REMAINDER')
+  if (depositRequestedAt && depositSettledAt) throw yaContestaron('CHARGED_REMAINDER', vista)
   if (depositRequestedAt && status === 'CANCELLED') throw noSeDevuelve(`No se puede devolver el anticipo: ${laCitaEsta(status)}.`)
   if (depositRequestedAt && depositStatus === 'FORFEITED')
     throw noSeDevuelve('El negocio se queda con el anticipo cuando no asisten. Si sí vino, toca «Sí llegó».', 'DEPOSIT_FORFEITED')
@@ -727,8 +731,9 @@ const ANTICIPOS_DEL_DIA = 500
 const ANTICIPOS_POR_CLIENTA = 20
 
 /**
- * hz:0e9fdf20:D1 (R16) · Lo que la caja avisa al elegir a la clienta: sus anticipos de hoy que nadie le ha descontado. Es un aviso y nunca
- * frena un cobro: una clienta que no existe, de otra sucursal o sin teléfono contesta una lista vacía.
+ * hz:0e9fdf20:D1 (R16) · Lo que la caja avisa al elegir a la clienta: lo que pagó en línea para hoy y nadie le ha descontado. Es un aviso
+ * y nunca frena un cobro: una clienta que no existe, de otra sucursal o sin teléfono contesta una lista vacía. Sólo si su llegada abre (o
+ * debió abrir) una cuenta: una mesa sin servicio no la abre, y en «No asistió» o cancelada se decide en su ficha (hz:0e9fdf20:D4).
  */
 export async function anticiposSinUsarDeLaClienta({ venueId, customerId }: { venueId: string; customerId: string }) {
   const [ficha, venue] = await Promise.all([
@@ -740,7 +745,11 @@ export async function anticiposSinUsarDeLaClienta({ venueId, customerId }: { ven
     where: {
       venueId,
       startsAt: { gte: venueStartOfDay(venue.timezone), lte: venueEndOfDay(venue.timezone) },
-      ...whereTraeAnticipoSinUsar(),
+      status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] },
+      AND: [
+        whereDepositoSinDecidir(),
+        { OR: [{ productId: { not: null } }, { productIds: { isEmpty: false } }, { classSessionId: { not: null } }] },
+      ],
     },
     select: {
       id: true,

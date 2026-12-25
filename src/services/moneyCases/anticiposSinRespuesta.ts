@@ -1,16 +1,23 @@
 import { Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import { ALIVE_ORDER_EXCLUDED_STATUSES } from '../reservation/createOrderFromReservation'
-import { enPesos, respuestaDelAnticipo, whereTraeAnticipoSinUsar, YA_CONTESTARON, YA_SE_DEVUELVE } from '../reservation/preguntaDelAnticipo'
+import {
+  enPesos,
+  palabraDelDeposito,
+  respuestaDelAnticipo,
+  textoDeLaRespuesta,
+  whereDepositoSinDecidir,
+} from '../reservation/preguntaDelAnticipo'
 import { SQL_LATERAL_DEL_ANTICIPO } from '../reservation/reservationPrepaymentMarks'
 import { abrirCasos } from './abrirCasos'
 import { CATEGORIA_ANTICIPO_SIN_APLICAR } from './anticiposSinAplicar'
 
 /**
- * Bandeja de casos de dinero (hz:0e9fdf20:D1, R9), sólo del anticipo que pidió el personal:
- *  - SIN RESPUESTA: 3 días después de terminar la cita (o de pagarse, lo último) nadie ha dicho qué pasó en la caja. La llave lleva la
- *    hora de la cita: con otro horario es otro caso. No se abre si esa reserva ya tiene el de «cuenta sin su anticipo»: es ese dinero.
- *  - SOBRANTE: la cuenta de su llegada fue menor que el anticipo, y la diferencia no se le descontó a nadie.
+ * Bandeja de casos de dinero (hz:0e9fdf20:D1, R9):
+ *  - SIN RESPUESTA: 3 días después de terminar la cita (o de pagarse, lo último) nadie ha dicho qué pasó en la caja, o qué se hace con el
+ *    dinero de quien no asistió o canceló; también lo que se pagó al reservar (hz:0e9fdf20:D4). La llave lleva la hora de la cita: con
+ *    otro horario es otro caso. No se abre si esa reserva ya tiene el de «cuenta sin su anticipo»: es ese dinero.
+ *  - SOBRANTE: la cuenta de su llegada fue menor que el anticipo que pidió el personal, y la diferencia no se le descontó a nadie.
  * Los dos se cierran solos en la misma corrida cuando dejan de ser ciertos, y como «Explicado» aunque se haya pedido devolver: esa
  * devolución puede fallar y abre su propio caso. Uno cerrado no se toca ni se reabre.
  */
@@ -61,7 +68,7 @@ async function abrirSinRespuesta(db: Db): Promise<number> {
     db.reservation.findMany({
       where: {
         AND: [
-          whereTraeAnticipoSinUsar(),
+          whereDepositoSinDecidir(),
           termino({ lte }),
           { depositPaidAt: { lte } },
           { OR: [termino({ gte }), { depositPaidAt: { gte } }] },
@@ -77,6 +84,7 @@ async function abrirSinRespuesta(db: Db): Promise<number> {
         endsAt: true,
         depositAmount: true,
         depositPaidAt: true,
+        depositRequestedAt: true,
         classSession: { select: { startsAt: true, endsAt: true } },
       },
       orderBy: { id: 'asc' },
@@ -94,6 +102,7 @@ async function abrirSinRespuesta(db: Db): Promise<number> {
         .filter(r => !yaTiene.has(r.id))
         .map(r => {
           const { startsAt, endsAt } = r.classSession ?? r
+          const pago = `Pagó ${enPesos(r.depositAmount!)} de ${palabraDelDeposito(r)} y nadie ha`
           return {
             category: CATEGORIA_ANTICIPO_SIN_RESPUESTA,
             key: llaveDeAnticipoSinRespuesta(r.id, startsAt),
@@ -104,7 +113,10 @@ async function abrirSinRespuesta(db: Db): Promise<number> {
               venueId: r.venueId,
               reservationId: r.id,
               confirmationCode: r.confirmationCode,
-              motivo: `Pagó ${enPesos(r.depositAmount!)} de anticipo y nadie ha dicho qué pasó en la caja: pide que lo contesten en su reserva. Al contestar, el caso se cierra solo`,
+              motivo:
+                r.status === 'NO_SHOW' || r.status === 'CANCELLED'
+                  ? `${pago} decidido qué se hace con ellos: pide que lo decidan en su reserva. Al decidirlo, el caso se cierra solo`
+                  : `${pago} dicho qué pasó en la caja: pide que lo contesten en su reserva. Al contestar, el caso se cierra solo`,
             },
             observedState: {
               estado: r.status,
@@ -185,11 +197,19 @@ async function cerrarLosQueYaNoSon(db: Db): Promise<void> {
     const lasSuyas = { id: { in: casos.map(c => c.reservationId!) } }
     const reservas = await db.reservation.findMany({
       where: lasSuyas,
-      select: { id: true, venueId: true, startsAt: true, status: true, refundStatus: true, classSession: { select: { startsAt: true } } },
+      select: {
+        id: true,
+        venueId: true,
+        startsAt: true,
+        status: true,
+        refundStatus: true,
+        depositRequestedAt: true,
+        classSession: { select: { startsAt: true } },
+      },
       take: casos.length,
     })
     const sinContestar = await db.reservation.findMany({
-      where: { AND: [whereTraeAnticipoSinUsar(), lasSuyas] },
+      where: { AND: [whereDepositoSinDecidir(), lasSuyas] },
       select: { id: true },
       take: casos.length,
     })
@@ -205,13 +225,16 @@ async function cerrarLosQueYaNoSon(db: Db): Promise<void> {
       const r = reservas.find(x => x.id === c.reservationId)
       if (!r) return 'La reserva ya no existe.'
       if (c.category === CATEGORIA_SOBRANTE_DEL_ANTICIPO)
-        return r.refundStatus ? YA_SE_DEVUELVE : 'Se deshizo la llegada o se canceló: esa cuenta ya no trae el anticipo.'
+        return r.refundStatus ? textoDeLaRespuesta('DEVUELTO', r) : 'Se deshizo la llegada o se canceló: esa cuenta ya no trae el anticipo.'
       if (abiertas.has(r.id))
         return c.stripeEventId === llaveDeAnticipoSinRespuesta(r.id, (r.classSession ?? r).startsAt) ? null : 'La cita cambió de horario.'
-      if (r.status === 'CANCELLED') return r.refundStatus ? `La reserva se canceló. ${YA_SE_DEVUELVE}` : 'La reserva se canceló.'
+      const cancelada = r.status === 'CANCELLED'
+      if (cancelada && r.refundStatus) return `La reserva se canceló. ${textoDeLaRespuesta('DEVUELTO', r)}`
       const respuesta = await respuestaDelAnticipo(db, { venueId: r.venueId, reservationId: r.id })
-      if (respuesta === 'DEVUELTO') return YA_SE_DEVUELVE
-      return respuesta && respuesta !== 'ABIERTA' ? YA_CONTESTARON[respuesta] : 'Esa reserva ya no trae un anticipo pagado sin usar.'
+      // «No vino» no decide sobre el dinero (hz:0e9fdf20:D4): si ya se devuelve, eso fue lo que cerró el caso.
+      if (respuesta === 'DEVUELTO' || (respuesta === 'NO_SHOW' && r.refundStatus)) return textoDeLaRespuesta('DEVUELTO', r)
+      if (respuesta && respuesta !== 'ABIERTA') return textoDeLaRespuesta(respuesta, r)
+      return cancelada ? 'La reserva se canceló.' : `Esa reserva ya no trae un ${palabraDelDeposito(r)} pagado sin usar.`
     }
     const cierres = new Map<string, string[]>()
     for (const c of casos) {

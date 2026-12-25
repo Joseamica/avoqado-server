@@ -119,6 +119,7 @@ describe('D1 · el anticipo que nadie ha contestado (integration, real DB)', () 
     ecommerceMerchantId: null,
   }
   const NO_VINO = { status: 'NO_SHOW' as const, noShowAt: hace(5 * MIN) }
+  const PAGO_TODO = { v: 1, total: '350.00', hoy: '350.00', enLaCita: '0.00', precioVariable: false }
 
   const alguien = async (role: StaffRole, permissionSetId?: string) => {
     const { id } = await prisma.staff.create({
@@ -170,7 +171,7 @@ describe('D1 · el anticipo que nadie ha contestado (integration, real DB)', () 
     CHARGED_ALL: (id: string) => devolverAnticipo({ venueId, reservationId: id, staffId: duenaId, answersDepositQuestion: true }),
     NO_SHOW: (id: string) => markNoShow(venueId, id, duenaId, { answersDepositQuestion: true }),
   }
-  const TODAS = Object.keys(RESPUESTAS) as Array<keyof typeof RESPUESTAS>
+  const LAS_DE_LA_CAJA = ['NOT_CHARGED', 'CHARGED_REMAINDER', 'CHARGED_ALL'] as const
 
   beforeAll(async () => {
     orgId = (await prisma.organization.create({ data: { name: 'ITEST D1S Org', email: `itest-d1s-${RUN}@test.com`, phone: '5550000000' } }))
@@ -387,11 +388,11 @@ describe('D1 · el anticipo que nadie ha contestado (integration, real DB)', () 
       expect(await titulos()).toEqual([expect.stringMatching(/^Tarde R\. trae \$300 de anticipo/)])
     })
 
-    it('nunca para el depósito que se pagó al reservar en línea', async () => {
+    it('también para el depósito que se pagó al reservar en línea, con su palabra (hz:0e9fdf20:D4)', async () => {
       await cita({ depositRequestedAt: null })
 
-      expect(await avisar()).toBe(0)
-      expect(await campanitas()).toEqual([])
+      expect(await avisar()).toBe(1)
+      expect(await titulos()).toEqual([expect.stringMatching(/^Ana G\. trae \$300 de depósito y su cita /)])
     })
 
     it('la que llegó por QR sin cuenta y cuyo pago entró después, sí', async () => {
@@ -401,7 +402,17 @@ describe('D1 · el anticipo que nadie ha contestado (integration, real DB)', () 
       expect(await avisados()).toEqual([duenaId])
     })
 
-    it.each(TODAS)('ya contestada (%s) no se avisa', async respuesta => {
+    // hz:0e9fdf20:D4: no cierra la pregunta, porque nadie ha dicho qué se hace con su dinero.
+    it('ya contestada (NO_SHOW) sí se avisa: falta decidir', async () => {
+      const c = await cita()
+      await RESPUESTAS.NO_SHOW(c.id)
+      await vaciarBuzones()
+
+      expect(await avisar()).toBe(1)
+      expect(await campanitas()).toEqual([expect.objectContaining({ message: 'Abre su cita y decide qué se hace con sus $300.' })])
+    })
+
+    it.each(LAS_DE_LA_CAJA)('ya contestada (%s) no se avisa', async respuesta => {
       const c = await cita()
       await RESPUESTAS[respuesta](c.id)
       await vaciarBuzones()
@@ -679,7 +690,7 @@ describe('D1 · el anticipo que nadie ha contestado (integration, real DB)', () 
 
     it.each([
       ['sin anticipo', SIN_ANTICIPO],
-      ['con el depósito que se pagó en línea', { depositRequestedAt: null }],
+      ['con todo pagado al reservar en línea', { depositRequestedAt: null, cobroAceptado: PAGO_TODO }],
       ['con el anticipo pedido y sin pagar', { depositStatus: 'PENDING' as const, depositPaidAt: null }],
     ])('alguien Confirmada %s sí lo detiene, como siempre', async (_que, extra) => {
       const cs = await clase()
@@ -688,6 +699,15 @@ describe('D1 · el anticipo que nadie ha contestado (integration, real DB)', () 
 
       expect(await sendClassNoShowSummaries(new Date())).toBe(0)
       expect(await resumenes()).toEqual([])
+    })
+
+    it('alguien Confirmada con el depósito que se pagó en línea ya no lo detiene: se queda así hasta que decidan (hz:0e9fdf20:D4)', async () => {
+      const cs = await clase()
+      await enClase(cs, 'Ana Gómez', 300, { depositRequestedAt: null })
+      await enClase(cs, 'Beto Ruiz', 0, { ...SIN_ANTICIPO, ...NO_VINO })
+
+      expect(await sendClassNoShowSummaries(new Date())).toBe(1)
+      expect(await resumenes()).toEqual([expect.objectContaining({ title: expect.stringMatching(/^Beto R\. no asistió a Yoga/) })])
     })
   })
 
@@ -725,14 +745,19 @@ describe('D1 · el anticipo que nadie ha contestado (integration, real DB)', () 
       expect(llaveDeAnticipoSinRespuesta(c.id, c.startsAt)).toBe(`anticipo-sin-respuesta:${c.id}:${c.startsAt.toISOString()}`)
     })
 
-    it('todavía no: terminó hace 2 días, o se pagó hace 2; ni de hace más de un mes, ni el depósito en línea', async () => {
+    it('todavía no: terminó hace 2 días, o se pagó hace 2; ni de hace más de un mes', async () => {
       await olvidada({ startsAt: hace(2 * DIA + HORA), endsAt: hace(2 * DIA) })
       await olvidada({ depositPaidAt: hace(2 * DIA) })
       await olvidada({ startsAt: hace(40 * DIA), endsAt: hace(40 * DIA - HORA), depositPaidAt: hace(41 * DIA) })
-      await olvidada({ depositRequestedAt: null })
 
       expect(await abrirCasosDeAnticiposSinRespuesta()).toBe(0)
       expect(await casos()).toEqual([])
+    })
+
+    it('el depósito que se pagó al reservar en línea también (hz:0e9fdf20:D4)', async () => {
+      const { id } = await olvidada({ depositRequestedAt: null })
+      expect(await abrirCasosDeAnticiposSinRespuesta()).toBe(1)
+      expect(await casos()).toEqual([expect.objectContaining({ reservationId: id, ...abierto })])
     })
 
     it('la clase, por la hora en que termina la clase', async () => {
@@ -750,7 +775,16 @@ describe('D1 · el anticipo que nadie ha contestado (integration, real DB)', () 
       ])
     })
 
-    it.each(TODAS)('ya contestada (%s) no lo abre; contestada después, lo cierra solo', async respuesta => {
+    it('contestada NO_SHOW nace igual y sigue abierto: falta decidir qué se hace con su dinero (hz:0e9fdf20:D4)', async () => {
+      const [antes, despues] = [await olvidada(), await olvidada()]
+      await RESPUESTAS.NO_SHOW(antes.id)
+      expect(await abrirCasosDeAnticiposSinRespuesta()).toBe(2)
+      await RESPUESTAS.NO_SHOW(despues.id)
+      expect(await abrirCasosDeAnticiposSinRespuesta()).toBe(0)
+      expect((await casos()).map(c => c.resolvedAt)).toEqual([null, null])
+    })
+
+    it.each(LAS_DE_LA_CAJA)('ya contestada (%s) no lo abre; contestada después, lo cierra solo', async respuesta => {
       const antes = await olvidada()
       await RESPUESTAS[respuesta](antes.id)
       const despues = await olvidada()
@@ -850,9 +884,11 @@ describe('D1 · el anticipo que nadie ha contestado (integration, real DB)', () 
 
       expect(await abrirCasosDeAnticiposSinRespuesta()).toBe(501)
 
-      await prisma.reservation.updateMany({ where: { venueId }, data: { status: 'CANCELLED' } })
+      // hz:0e9fdf20:D4: cancelada y sin decidir seguiría abierto; aquí, cancelada con su devolución pedida.
+      await prisma.reservation.updateMany({ where: { venueId }, data: { status: 'CANCELLED', refundStatus: 'PENDING' } })
       await abrirCasosDeAnticiposSinRespuesta()
-      expect(await prisma.moneyAnomaly.count({ where: { venueId, resolution: 'La reserva se canceló.' } })).toBe(502)
+      const resolution = 'La reserva se canceló. Ya se pidió devolver su anticipo.'
+      expect(await prisma.moneyAnomaly.count({ where: { venueId, resolution } })).toBe(502)
     })
 
     describe('lo que sobró al llegar', () => {

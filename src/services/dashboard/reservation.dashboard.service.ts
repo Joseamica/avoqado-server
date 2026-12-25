@@ -5,11 +5,12 @@ import { anticipoEnLaFicha } from '@/services/reservation/anticipoDelPersonal.se
 import {
   CITA_EMPEZADA_CON_ANTICIPO,
   DEPOSIT_NEEDS_ANSWER,
+  depositoSinDecidir,
   empezoConAnticipo,
   enPesos,
+  loPidioElPersonal,
   revisarRespuesta,
-  traeAnticipoSinUsar,
-  whereTraeAnticipoSinUsar,
+  textoPrimeroDi,
 } from '@/services/reservation/preguntaDelAnticipo'
 import { totalDeLaLlegada } from '@/services/reservation/cuentaDeLaLlegada'
 import { buscarCitaIgual, MENSAJE_CITA_DUPLICADA, POSSIBLE_DUPLICATE_RESERVATION } from '@/services/reservation/citaIgual'
@@ -1355,9 +1356,9 @@ async function transitionReservation(
       if (llegadaPorConfirmar > 0) {
         throw new ConflictError('El socio del pase ya marcó su llegada; se espera la confirmación del estudio', PASS_ARRIVAL_PENDING)
       }
-      // hz:0e9fdf20:D1: su anticipo se pudo pagar después de la lista del cierre automático.
-      if (await traeAnticipoSinUsar(tx, { venueId, reservationId }))
-        throw new ConflictError('Trae un anticipo pagado: primero di qué pasó en la caja', DEPOSIT_NEEDS_ANSWER)
+      // hz:0e9fdf20:D1: lo pudo pagar después de la lista del cierre automático.
+      if (await depositoSinDecidir(tx, { venueId, reservationId }))
+        throw new ConflictError('Trae dinero pagado en línea: primero di qué pasó en la caja', DEPOSIT_NEEDS_ANSWER)
     }
     if (antesDeEscribir) {
       const filas = await tx.$queryRaw<{ startsAt: Date }[]>`
@@ -1515,34 +1516,15 @@ export async function completeReservation(venueId: string, reservationId: string
 export const NO_SHOW_REFUND_REASON_PREFIX = 'No-show refund'
 
 /**
- * «No vino» como respuesta (hz:0e9fdf20:D1). Contesta la cita si con eso ya quedó: ya lo habían dicho o ya estaba en «No asistió» y su
- * pago entró después. `null`: falta marcarla.
+ * «No vino» sobre una que ya está en «No asistió» (hz:0e9fdf20:D1): la contesta tal cual, sin mover su hora ni decidir sobre su dinero
+ * (hz:0e9fdf20:D4). `null`: no está en «No asistió»; 409 si ya contestaron otra cosa.
  */
-async function contestarNoVino(venueId: string, reservationId: string, staffId: string) {
-  const vista = await prisma.$transaction(async tx => {
+async function contestarNoVino(venueId: string, reservationId: string) {
+  return prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${reservationId} AND "venueId" = ${venueId} FOR UPDATE`
-    const where = { id: reservationId, venueId }
-    const dicho = await revisarRespuesta(tx, { venueId, reservationId }, 'NO_SHOW')
-    const otraVez =
-      dicho === 'ABIERTA' &&
-      (await tx.reservation.updateMany({ where: { ...where, status: 'NO_SHOW' }, data: { noShowAt: new Date() } })).count > 0
-    if (dicho !== 'NO_SHOW' && !otraVez) return null
-    return { otraVez, reservation: await tx.reservation.findFirstOrThrow({ where, include: RESERVATION_INCLUDE }) }
+    await revisarRespuesta(tx, { venueId, reservationId }, 'NO_SHOW')
+    return tx.reservation.findFirst({ where: { id: reservationId, venueId, status: 'NO_SHOW' }, include: RESERVATION_INCLUDE })
   })
-  if (!vista) return null
-  const { otraVez, reservation } = vista
-  if (otraVez) {
-    void logAction({
-      staffId,
-      venueId,
-      action: 'RESERVATION_NO_SHOW',
-      entity: 'Reservation',
-      entityId: reservationId,
-      data: { status: 'NO_SHOW', confirmationCode: reservation.confirmationCode },
-    })
-    await handleNoShowDepositForfeit(reservationId, venueId)
-  }
-  return reservation
 }
 
 export async function markNoShow(
@@ -1566,7 +1548,7 @@ export async function markNoShow(
     )
   } catch (error) {
     // Ya estaba en «No asistió», o contestaron otra cosa antes (409).
-    const yaEstaba = opts.answersDepositQuestion && (await contestarNoVino(venueId, reservationId, markedBy))
+    const yaEstaba = opts.answersDepositQuestion && (await contestarNoVino(venueId, reservationId))
     if (yaEstaba) return yaEstaba
     throw error
   }
@@ -1574,10 +1556,7 @@ export async function markNoShow(
   // hz:0e9fdf20:D1: la liga que pidió el personal ya no se paga. El depósito en línea sigue como estaba.
   if (updated.depositRequestedAt) vencerLigasAlCancelar([updated])
 
-  // Deposit forfeit (Escenario A) — when the venue keeps deposits on no-show
-  // (`forfeitDeposit`), keep the already-captured deposit instead of leaving it
-  // in limbo. Best-effort; never blocks the NO_SHOW transition.
-  await handleNoShowDepositForfeit(updated.id, venueId)
+  // hz:0e9fdf20:D4: lo que ya pagó no se retiene solo, ni con «Perder depósito al cancelar» prendido: lo decide una persona.
 
   // Optional: refund credits on no-show if the venue policy says so.
   try {
@@ -1672,16 +1651,20 @@ export async function cancelReservation(
       undefined,
       // hz:0e9fdf20:D1: empezada la cita, cancelar devolvería lo que quizá ya le descontaron en la caja.
       async (tx, cita) => {
-        if (!cita || !(await empezoConAnticipo(tx, { venueId, reservationId }, cita.startsAt, decididaEn))) return
-        if (cancelledBy === 'CUSTOMER') throw new ConflictError(CITA_EMPEZADA_CON_ANTICIPO, DEPOSIT_NEEDS_ANSWER)
-        const { guestName, customer, depositAmount } = await tx.reservation.findFirstOrThrow({
+        if (!cita) return
+        const llave = { venueId, reservationId }
+        if (cancelledBy === 'CUSTOMER') {
+          if (await empezoConAnticipo(tx, llave, cita.startsAt, decididaEn))
+            throw new ConflictError(CITA_EMPEZADA_CON_ANTICIPO, DEPOSIT_NEEDS_ANSWER)
+          return
+        }
+        if (cita.startsAt > decididaEn || !(await depositoSinDecidir(tx, llave))) return
+        const suya = await tx.reservation.findFirstOrThrow({
           where: { id: reservationId, venueId },
-          select: { guestName: true, customer: { select: { firstName: true } }, depositAmount: true },
+          select: { guestName: true, customer: { select: { firstName: true } }, depositAmount: true, depositRequestedAt: true },
         })
-        throw new ConflictError(
-          `${guestName || customer?.firstName || 'El cliente'} trae ${enPesos(depositAmount!)} de anticipo y su cita ya empezó. Primero di qué pasó en la caja`,
-          DEPOSIT_NEEDS_ANSWER,
-        )
+        // hz:0e9fdf20:D4: lo que pagó al reservar no detiene al personal: una app sin D4 nunca recibe un 409 que no conocía.
+        if (loPidioElPersonal(suya)) throw new ConflictError(textoPrimeroDi(suya), DEPOSIT_NEEDS_ANSWER)
       },
     )
   } catch (err) {
@@ -1756,65 +1739,6 @@ function retieneElDeposito(
 ): boolean {
   const horasQueFaltan = (startsAt.getTime() - decididaEn.getTime()) / 3_600_000
   return cancelacion.forfeitDeposit && horasQueFaltan < (cancelacion.minHoursBeforeStart ?? 0)
-}
-
-/**
- * No-show deposit handling (Escenario A — "no-show keeps the deposit").
- *
- * When a reservation is marked NO_SHOW and the venue opted into keeping the
- * deposit (`forfeitDeposit`), the already-captured deposit is forfeited: we
- * mark it FORFEITED and do NOT refund. No Stripe call is needed because the
- * funds were captured at booking time (Checkout `mode: 'payment'`) — forfeit
- * is simply "don't return the money".
- *
- * Gated strictly on `forfeitDeposit`. When the venue did NOT opt in, we leave
- * the deposit untouched (today's behavior) — we never auto-refund on no-show,
- * since a no-show is the customer's fault, not a cancellation.
- *
- * Note: partial no-show fees (`noShowFeePercent` < 100) would require a partial
- * Stripe refund of the remainder, which the current refund path doesn't support
- * (it refunds in full). That stays a separate, deliberate payments feature; this
- * handles the binary "keep the whole deposit" case only.
- *
- * Best-effort: never throws — a forfeit-bookkeeping failure must not block the
- * NO_SHOW transition itself.
- */
-export async function handleNoShowDepositForfeit(reservationId: string, venueId: string): Promise<void> {
-  try {
-    const reservation = await prisma.reservation.findFirst({
-      where: { id: reservationId, venueId },
-      select: { id: true, confirmationCode: true, depositStatus: true },
-    })
-    // Only a paid deposit can be forfeited. Anything else (no deposit, pending,
-    // already refunded/forfeited) → nothing to do.
-    if (!reservation || reservation.depositStatus !== 'PAID') return
-
-    const settings = await getReservationSettings(venueId)
-    if (!settings.cancellation.forfeitDeposit) return
-
-    // Conditional: a correction («sí llegó») may have landed after the NO_SHOW commit; then nothing to forfeit.
-    // hz:0e9fdf20:D1: ni lo que ya se pidió devolver, ni el anticipo que se pagó después: por ése todavía hay que preguntar.
-    const { count } = await prisma.reservation.updateMany({
-      where: {
-        id: reservation.id,
-        venueId,
-        status: 'NO_SHOW',
-        depositStatus: 'PAID',
-        refundStatus: null,
-        NOT: whereTraeAnticipoSinUsar(),
-      },
-      data: { depositStatus: 'FORFEITED' },
-    })
-    if (count === 0) {
-      logger.info(
-        `💰 [RESERVATION NO-SHOW] ${reservation.confirmationCode} is no longer a no-show with a paid deposit — nothing to forfeit`,
-      )
-      return
-    }
-    logger.info(`💰 [RESERVATION NO-SHOW] Forfeited deposit for ${reservation.confirmationCode}`)
-  } catch (error) {
-    logger.error(`❌ [RESERVATION NO-SHOW] Deposit forfeit failed for reservation ${reservationId}`, error)
-  }
 }
 
 // ---- Update ----
