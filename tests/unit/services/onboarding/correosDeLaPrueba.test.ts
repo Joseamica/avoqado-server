@@ -289,10 +289,11 @@ describe('textos', () => {
     for (const otro of TODOS.filter(t => t !== '9')) expect(armarCorreo(otro, datos()).html).not.toContain('api.test/baja')
   })
 
-  it('los de documentos y terminal llevan su video, arriba del botón', () => {
+  it('los de documentos, terminal y primer cobro llevan su video, arriba del botón', () => {
     for (const [ids, correos] of [
       ['wngzJOtP1zw', ['2', '3A', '3B', '3C']],
       ['d00_qdepldY', ['7B']],
+      ['cuK4dfVcVZ0', ['8']],
     ] as const) {
       for (const correo of correos) {
         const c = armarCorreo(correo, datos({ documentos: { ...NINGUNO, ine: true } }))
