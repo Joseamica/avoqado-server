@@ -44,8 +44,8 @@ const pesos = (cents: number) => new Prisma.Decimal(cents).div(100).toFixed(2)
 const centavos = (monto: string) => new Prisma.Decimal(monto).mul(100).toNumber()
 
 /**
- * La revisión de cada hora: se relee en vez de esperar el aviso de Stripe, porque uno perdido no lo recupera nadie. Una cuenta que no se
- * pudo leer sólo queda en el log: su caso ya lo abre `revisarReclamos`, que lee la misma cuenta.
+ * La revisión de cada hora: se relee en vez de esperar el aviso de Stripe, porque uno perdido no lo recupera nadie. Si no se pudieron leer
+ * los reembolsos de una cuenta, queda en el log y se repite a la hora; si Stripe ya no deja leer la cuenta, su caso lo abre `revisarReclamos`.
  */
 export async function revisarDevolucionesDeVentas(ahora = new Date()): Promise<void> {
   const { fallidas } = await recorrerCuentasDeStripe({
@@ -186,7 +186,11 @@ async function aplicar(p: {
 
       const { rechazadoCents } = falta
       const callado =
-        falta.avisar && rechazadoCents === 0 && (yaEstaEnAvoqado(cobro, venta) || (await loContoElReclamo(tx, venueId, cobro)))
+        falta.avisar &&
+        rechazadoCents === 0 &&
+        // Lo último que se leyó fue «No se completó… Devuélveselo de otra forma»: si ya salió, hay que decirlo o alguien paga dos veces.
+        centavos((caso.observedState as Visto).rechazado) === 0 &&
+        (yaEstaEnAvoqado(cobro, venta) || (await loContoElReclamo(tx, venueId, cobro, venta)))
       const texto = avisoDeDevolucionDeVenta({
         ...venta,
         ...cobro,
@@ -222,8 +226,11 @@ async function aplicar(p: {
 /** El negocio ya hizo su parte en Avoqado: «Reembolsar» en el paquete, o «Emitir reembolso» en el pago de la liga. */
 const yaEstaEnAvoqado = (cobro: Devuelto, venta: Venta) => (venta.cobro ? porRegistrar(venta, cobro.devueltoCents) === 0 : venta.cancelada)
 
-/** El último aviso de un reclamo al banco (hz:0e9fdf20:D7) ya dijo «le regresaste $X» con este mismo total. */
-async function loContoElReclamo(tx: Prisma.TransactionClient, venueId: string, cobro: Devuelto): Promise<boolean> {
+/**
+ * El último aviso de un reclamo al banco (hz:0e9fdf20:D7) ya contó este mismo total y dijo qué hacer con él. En una liga sólo lo dice el de
+ * la consulta cerrada con todo reembolsado.
+ */
+async function loContoElReclamo(tx: Prisma.TransactionClient, venueId: string, cobro: Devuelto, venta: Venta): Promise<boolean> {
   const reclamos = await tx.moneyAnomaly.findMany({
     where: {
       venueId,
@@ -233,5 +240,9 @@ async function loContoElReclamo(tx: Prisma.TransactionClient, venueId: string, c
     select: { observedState: true },
     take: 20,
   })
-  return reclamos.some(r => (r.observedState as { devueltoAvisado?: number | null }).devueltoAvisado === cobro.devueltoCents)
+  return reclamos.some(r => {
+    const { avisada, devueltoAvisado } = r.observedState as { avisada?: string | null; devueltoAvisado?: number | null }
+    const dijoQueHacer = venta.venta.tipo === 'PAQUETE' || (avisada === 'CONSULTA_CERRADA' && cobro.devueltoCents >= cobro.cargoCents)
+    return devueltoAvisado === cobro.devueltoCents && dijoQueHacer
+  })
 }

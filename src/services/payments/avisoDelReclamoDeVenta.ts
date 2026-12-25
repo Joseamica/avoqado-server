@@ -79,9 +79,12 @@ export function piezasDelAviso(d: Pick<DatosDelAviso, 'quien' | 'venta' | 'moned
           ? 'acuerda con el cliente cómo queda.'
           : `si quieres descontarle algo, ${busca}, abre su compra y toca «Ajustar Balance».`
       }`,
-    /** Una liga de pago: Avoqado no cambia la venta; anotarlo ahí es lo que descuenta sus reportes. */
+    /**
+     * Una liga de pago: Avoqado no cambia la venta; anotarlo ahí es lo que descuenta sus reportes. El importe va como se teclea: el panel
+     * lee «1,200» como $1.20 (hz:866db0a4:D3).
+     */
     registrar: d.porRegistrarCents
-      ? `En Avoqado la venta sigue igual. Para que tus reportes descuenten el reembolso, abre el pago en Ventas › Transacciones, toca ⋯ › «Emitir reembolso» y pon ${dinero(d.porRegistrarCents)}. Ahí sólo se anota: no le regresa dinero otra vez.`
+      ? `En Avoqado la venta sigue igual. Para que tus reportes descuenten el reembolso, abre el pago en Ventas › Transacciones, toca ⋯ › «Emitir reembolso» › «Reembolsos por importe» y escribe ${(d.porRegistrarCents / 100).toFixed(d.porRegistrarCents % 100 ? 2 : 0)}. Ahí sólo se anota: no le regresa dinero otra vez.`
       : null,
     junta: (...partes: Array<string | null | false>) => partes.filter(Boolean).join(' '),
   }

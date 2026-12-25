@@ -227,7 +227,7 @@ async function aplicar(p: {
     devueltoCents: r.amountRefundedCents,
     contestado: r.status.endsWith('under_review'),
     limite: r.dueBy,
-    porRegistrarCents: etapa === 'CONSULTA_CERRADA' ? porRegistrar(venta, r.amountRefundedCents) : 0,
+    porRegistrarCents: porRegistrar(venta, r.amountRefundedCents),
     zona: p.zona,
     ahora,
   })

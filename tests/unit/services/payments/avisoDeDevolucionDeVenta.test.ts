@@ -50,17 +50,22 @@ describe('avisoDeDevolucionDeVenta', () => {
     )
   })
 
-  it('🔴 liga de pago: la venta sigue completa en Avoqado; dice cómo anotarlo y que no regresa dinero otra vez', () => {
-    const ANOTA = (pesos: string) =>
-      `En Avoqado la venta sigue igual. Para que tus reportes descuenten el reembolso, abre el pago en Ventas › Transacciones, toca ⋯ › «Emitir reembolso» y pon ${pesos}. Ahí sólo se anota: no le regresa dinero otra vez.`
+  // Sin «$» ni coma: el panel lee «1,200» como $1.20 (hz:866db0a4:D3).
+  it('🔴 liga de pago: la venta sigue completa en Avoqado; dice cómo anotarlo, con el importe como se teclea', () => {
+    const ANOTA = (importe: string) =>
+      `En Avoqado la venta sigue igual. Para que tus reportes descuenten el reembolso, abre el pago en Ventas › Transacciones, toca ⋯ › «Emitir reembolso» › «Reembolsos por importe» y escribe ${importe}. Ahí sólo se anota: no le regresa dinero otra vez.`
     expect(liga()).toEqual({
       title: 'Se reembolsaron en Stripe los $1,200 de «Anticipo pastel de boda» de Ana',
-      message: ANOTA('$1,200'),
+      message: ANOTA('1200'),
     })
     expect(liga({ devueltoCents: 50_000, porRegistrarCents: 20_000 })!.message).toBe(
-      `Van $500 reembolsados de los $1,200 que pagó. ${ANOTA('$200')}`,
+      `Van $500 reembolsados de los $1,200 que pagó. ${ANOTA('200')}`,
     )
+    expect(liga({ porRegistrarCents: 1_200_050 })!.message).toBe(ANOTA('12000.50'))
   })
+
+  it('una liga que ya está anotada en Avoqado no deja el aviso sin texto', () =>
+    expect(liga({ porRegistrarCents: 0 })!.message).toBe('Ya está anotado en Avoqado: no tienes que hacer nada.'))
 
   it('🔴 Stripe no pudo entregarlo: nunca dice que ya se reembolsó', () => {
     const texto = aviso({ devueltoCents: 0, rechazadoCents: 120_000 })

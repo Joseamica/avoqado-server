@@ -233,7 +233,9 @@ describe('revisarReclamos: qué cuentas se leen y qué pasa si una falla (integr
   })
 
   it('hz:866db0a4:D1: los reembolsos se leen desde hace 75 días; la cuenta que falla no frena a las demás ni abre un caso', async () => {
-    const [mala, buena, nada] = [await negocio({ cobro: 'pago' }), await negocio({ cobro: 'pago' }), await negocio()]
+    // La buena cobró hace 539 días: todavía se puede reembolsar.
+    const [mala, buena] = [await negocio({ cobro: 'pago' }), await negocio({ cobro: 'pago', dias: 539 })]
+    const [nada, vieja] = [await negocio(), await negocio({ cobro: 'pago', dias: 541 })]
     const { processorId } = await prisma.payment.findFirstOrThrow({ where: { venueId: buena.venueId } })
     const ahora = new Date()
     listAccountRefunds.mockImplementation(async c => {
@@ -258,7 +260,7 @@ describe('revisarReclamos: qué cuentas se leen y qué pasa si una falla (integr
       { createdSince: new Date(ahora.getTime() - 75 * DIA) },
       { timeoutMs: 10_000, maxNetworkRetries: 0 },
     ])
-    expect(leida(nada.cuentaId)).toBeUndefined()
+    expect([leida(nada.cuentaId), leida(vieja.cuentaId)]).toEqual([undefined, undefined])
     expect(await prisma.moneyAnomaly.findMany({ where: { venueId: { in: [mala.venueId, buena.venueId] } } })).toEqual([
       expect.objectContaining({ venueId: buena.venueId, stripeEventId: `devolucion-venta:${processorId}`, resolvedAt: null }),
     ])

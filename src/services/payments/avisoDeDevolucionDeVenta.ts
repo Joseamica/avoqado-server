@@ -28,7 +28,7 @@ export function avisoDeDevolucionDeVenta(d: DatosDeLaDevolucion): { title: strin
       d.venta.tipo === 'PAQUETE'
         ? ((completa ? quitar('ya salió de tu Stripe') : descontar) ??
             'Ya no le queda nada por usar de ese paquete. Lo que ya reservó sigue en pie.')
-        : registrar,
+        : (registrar ?? 'Ya está anotado en Avoqado: no tienes que hacer nada.'),
     ),
   }
 }

@@ -118,6 +118,7 @@ describe('aplicarReclamosDeVentas (integration, real DB)', () => {
     o: {
       order?: Partial<Prisma.OrderUncheckedCreateInput>
       titulo?: string
+      moneda?: string
       enLinea?: boolean
       pago?: Partial<Prisma.PaymentUncheckedCreateInput>
     } = {},
@@ -162,6 +163,7 @@ describe('aplicarReclamosDeVentas (integration, real DB)', () => {
           ecommerceMerchantId: n.id,
           amount: 500,
           description: o.titulo,
+          ...(o.moneda ? { currency: o.moneda } : {}),
           expiresAt: en(1),
           paymentId,
         },
@@ -625,6 +627,10 @@ describe('aplicarReclamosDeVentas (integration, real DB)', () => {
       await revisa(n, devuelto(pi, [[120_000, 'FAILED']]))
       expect(await titulos(n)).toEqual(['No se completó el reembolso de $1,200 del paquete «8 clases» de Ana'])
       expect(await caso(pi)).toMatchObject(ABIERTO)
+      // La repite en Stripe: si se calla, lo último que se lee es «Devuélveselo de otra forma» y alguien paga dos veces.
+      await revisa(n, devuelto(pi, [[120_000], [120_000, 'FAILED']]))
+      expect((await titulos(n)).slice(1)).toEqual(['Se reembolsaron en Stripe los $1,200 del paquete «8 clases» de Ana'])
+      expect(await caso(pi)).toMatchObject(CERRADO)
     })
 
     it('al quitarle las clases en Avoqado el caso se cierra solo; el que cerró una persona no se reabre sin algo nuevo', async () => {
@@ -638,6 +644,15 @@ describe('aplicarReclamosDeVentas (integration, real DB)', () => {
       expect(await caso(solo.pi)).toMatchObject(CERRADO)
       expect(await caso(persona.pi)).toMatchObject({ resolvedBy: 'persona', resolution: 'ya vi' })
       expect(await avisos(n)).toHaveLength(4)
+    })
+
+    it('🔴 lo que cerró una persona se vuelve a abrir si se mueve dinero: el banco lo rebotó', async () => {
+      const n = await negocio()
+      const { pi } = await paquete(n)
+      await revisa(n, devuelto(pi, TODO))
+      await cierra(pi)
+      await revisa(n, devuelto(pi, [[120_000, 'FAILED']]))
+      expect(await caso(pi)).toMatchObject(ABIERTO)
     })
 
     it.each([
@@ -679,7 +694,7 @@ describe('aplicarReclamosDeVentas (integration, real DB)', () => {
       const [aviso] = await avisos(n)
       expect(aviso).toMatchObject({
         title: 'Se reembolsaron en Stripe los $500 de «Anticipo pastel de boda» de Luz',
-        message: expect.stringContaining('toca ⋯ › «Emitir reembolso» y pon $500.'),
+        message: expect.stringContaining('toca ⋯ › «Emitir reembolso» › «Reembolsos por importe» y escribe 500.'),
         actionUrl: `payments/${pago.id}`,
         actionLabel: 'Ver pago',
         entityType: 'Order',
@@ -701,7 +716,7 @@ describe('aplicarReclamosDeVentas (integration, real DB)', () => {
       expect(await avisos(n)).toEqual([])
       expect(await caso(completa.pi)).toMatchObject(CERRADO)
       await revisa(n, devuelto(falta.pi, [[50_000]], 50_000))
-      expect((await avisos(n))[0].message).toContain('y pon $300.')
+      expect((await avisos(n))[0].message).toContain('y escribe 300.')
     })
 
     it('🔴 no es de aquí: pedido en línea, depósito de una cita, cobro propio del negocio o de otra sucursal; la venta que se registra tarde sí avisa', async () => {
@@ -786,6 +801,20 @@ describe('aplicarReclamosDeVentas (integration, real DB)', () => {
         expect(textos).toHaveLength(4)
         expect(textos[2]).toContain('Ya le regresaste los $500. En Avoqado la venta sigue igual.')
       })
+
+      it.each([
+        ['perdido, con una parte ya reembolsada', { status: 'lost', amountCents: 30_000, amountRefundedCents: 20_000 }, 20_000],
+        ['en consulta, ya reembolsada completa', { amountRefundedCents: 50_000 }, 50_000],
+        ['consulta cerrada, reembolsada en parte', { status: 'warning_closed', amountRefundedCents: 20_000 }, 20_000],
+      ])('🔴 liga con el reclamo %s: ese aviso no dice cómo anotarlo, así que sale también el del reembolso', async (_, r, cents) => {
+        const n = await negocio()
+        const { pi } = await venta(n)
+        const abierto = reclamo(pi, { amountCents: 50_000, chargeAmountCents: 50_000 })
+        if (r.status === 'warning_closed') await pasa(n, abierto)
+        await pasa(n, { ...abierto, ...r })
+        await revisa(n, devuelto(pi, [[cents]], 50_000))
+        expect((await avisos(n)).at(-1)!.message).toContain(`y escribe ${cents / 100}.`)
+      })
     })
 
     it('sin nadie a quién avisar se vuelve a intentar: el dueño que llega después sí se entera, una vez', async () => {
@@ -806,6 +835,10 @@ describe('aplicarReclamosDeVentas (integration, real DB)', () => {
       await revisa(n, devuelto(pi, TODO))
       expect(await titulos(n)).toEqual(['Se reembolsaron en Stripe los $1,200 USD del paquete «8 clases» de Ana'])
       expect((await caso(pi))!.amount).toBeNull()
+      const liga = await venta(n, { titulo: 'Curso', moneda: 'USD' })
+      await revisa(n, devuelto(liga.pi, [[50_000]], 50_000))
+      expect((await titulos(n))[1]).toContain('los $500 USD de «Curso»')
+      expect((await caso(liga.pi))!.amount).toBeNull()
     })
 
     it('una que truena no frena a las demás, y la cuenta sale como fallida; a la hora se completa', async () => {
