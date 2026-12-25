@@ -2216,6 +2216,109 @@ describe('refund.dashboard.service', () => {
       )
       expect(prismaMock.payment.create).not.toHaveBeenCalled()
     })
+
+    // hz:4e5813dd:D4: lo que la app de reparto le quita a un pedido se registra solo. Una devolución «por importe» encima no dice de qué
+    // producto es y registraba dos veces el mismo dinero.
+    describe('🔴 pedido de una app de reparto que la app ya ajustó (hz:4e5813dd:D4)', () => {
+      const POR_IMPORTE =
+        'La app ya ajustó este pedido y ese descuento se registra solo. Si te descontó otro producto, elígelo en «Reembolsar productos».'
+      const YA_RETIRADO = 'Ese producto ya lo retiró la app: su descuento se registra solo.'
+      const deApp = { ...cobro(100), method: 'OTHER', source: 'DELIVERY_PLATFORM', fundsFlow: 'EXTERNAL_RECORDED' }
+      const ajusteDe = (o: Record<string, unknown> = {}) => ({
+        id: 'ajuste-1',
+        amount: -50,
+        tipAmount: 0,
+        status: TransactionStatus.COMPLETED,
+        processorData: {
+          provenance: 'PROVIDER_ADJUSTMENT',
+          refundedItems: [{ orderItemId: 'A', quantity: 1, amountCents: 5000, amount: 50 }],
+        },
+        ...o,
+      })
+      const renglonDe50 = (id: string, removedAt: Date | null = null) =>
+        linea(id, { unitPrice: new Decimal(50), total: new Decimal(50), removedAt })
+      /** El pedido de $100 (A $50 + B $50) con lo que la app ya le hizo. */
+      const pedido = (
+        { ajuste, retirado }: { ajuste?: ReturnType<typeof ajusteDe>; retirado?: boolean },
+        original: Record<string, unknown> = deApp,
+      ) => {
+        prismaMock.$queryRaw.mockResolvedValueOnce([original]).mockResolvedValueOnce(ajuste ? [ajuste] : [])
+        venta([renglonDe50('A', retirado ? new Date() : null), renglonDe50('B')], 0)
+        prismaMock.payment.findFirst.mockImplementation((async (a: any) =>
+          a?.where?.type === 'REFUND' ? (ajuste ?? null) : { orderId: 'order-1', order: { updatedAt: ORDER_GENERATION } }) as any)
+        prismaMock.orderItem.findFirst.mockImplementation((async (a: any) => (a?.where?.removedAt && retirado ? { id: 'A' } : null)) as any)
+      }
+      const porImporte = (amount: number, over: Record<string, unknown> = {}) =>
+        issueRefund({ venueId: 'venue-1', paymentId: 'payment-original', amount, reason: 'OTHER', staffId: 'staff-9', ...over })
+      const nadaEscrito = () => {
+        expect(prismaMock.payment.create).not.toHaveBeenCalled()
+        expect(prismaMock.payment.update).not.toHaveBeenCalled()
+      }
+      afterEach(() => prismaMock.orderItem.findFirst.mockReset())
+
+      it('el ajuste ya está registrado: por importe se niega y no se escribe nada', async () => {
+        pedido({ ajuste: ajusteDe(), retirado: true })
+        await expect(porImporte(5000)).rejects.toMatchObject({ statusCode: 400, message: POR_IMPORTE })
+        nadaEscrito()
+      })
+
+      it('el producto ya se retiró y su ajuste todavía no llega: por importe también se niega', async () => {
+        pedido({ retirado: true })
+        await expect(porImporte(5000)).rejects.toMatchObject({ statusCode: 400, message: POR_IMPORTE })
+        nadaEscrito()
+      })
+
+      it('la app sólo bajó la propina: por importe se niega', async () => {
+        pedido({ ajuste: ajusteDe({ amount: 0, tipAmount: -10, processorData: { provenance: 'PROVIDER_ADJUSTMENT', refundedItems: [] } }) })
+        await expect(porImporte(5000)).rejects.toMatchObject({ statusCode: 400, message: POR_IMPORTE })
+        nadaEscrito()
+      })
+
+      it.each([
+        ['con su ajuste ya registrado', ajusteDe()],
+        ['sin su ajuste todavía', undefined],
+      ])('por productos, el que retiró la app se niega %s, solo o junto con otro', async (_caso, ajuste) => {
+        for (const items of [[{ orderItemId: 'A' }], [{ orderItemId: 'B' }, { orderItemId: 'A' }]]) {
+          pedido({ ajuste, retirado: true })
+          await expect(reembolsar(items)).rejects.toMatchObject({ statusCode: 400, message: YA_RETIRADO })
+        }
+        nadaEscrito()
+      })
+
+      it('por productos, otro producto del mismo pedido pasa como hoy', async () => {
+        pedido({ ajuste: ajusteDe(), retirado: true })
+        expect(await reembolsar([{ orderItemId: 'B' }])).toMatchObject({ amount: 50, remainingRefundable: 0 })
+      })
+
+      it('un pedido de app que la app no ha tocado se devuelve por importe como hoy', async () => {
+        pedido({})
+        expect(await porImporte(3000)).toMatchObject({ amount: 30, remainingRefundable: 70 })
+      })
+
+      it('una venta que no es de app no cambia, ni pregunta por ajustes', async () => {
+        pedido({ ajuste: ajusteDe(), retirado: true }, cobro(100))
+        expect(await porImporte(3000)).toMatchObject({ amount: 30, remainingRefundable: 20 })
+      })
+
+      it.each([
+        ['antes de abrir la transacción', 1],
+        ['ya con el cobro apartado', 2],
+      ])('repetir con la misma llave una devolución hecha ANTES del ajuste contesta lo guardado (%s)', async (_caso, vuelta) => {
+        const idempotencyKey = 'd4-reintento-0001'
+        pedido({})
+        await porImporte(3000, { idempotencyKey })
+        const guardada = { id: 'refund-neto-1', ...filaReembolso() }
+        prismaMock.payment.create.mockClear()
+        prismaMock.payment.update.mockClear()
+
+        prismaMock.$queryRaw.mockReset()
+        pedido({ ajuste: ajusteDe(), retirado: true })
+        for (let i = 1; i < vuelta; i++) prismaMock.payment.findUnique.mockResolvedValueOnce(null)
+        prismaMock.payment.findUnique.mockResolvedValueOnce(guardada as any)
+        expect(await porImporte(3000, { idempotencyKey })).toMatchObject({ refundId: 'refund-neto-1', amount: 30, remainingRefundable: 70 })
+        nadaEscrito()
+      })
+    })
   })
 })
 
