@@ -69,6 +69,8 @@ import {
 } from '@/services/reservation/creditRedemption.service'
 import { porcentajeDeDevolucion } from '@/services/dashboard/creditPack.public.service'
 import { enqueuePassSessionSync } from '@/services/aggregators/core/sessionSync.service'
+import { soltarClaseSinLiga } from '@/services/reservation/claseSinLiga'
+import { conPlazo } from '@/utils/conPlazo'
 import { leerRangoDelHorario, type MotivoDeRangoInvalido } from '@/services/reservation/rangoDelHorario'
 import { politicaDeCancelacionDeLaReserva } from '@/services/reservation/politicaTrasCambioDelEstudio'
 import { devolucionUsable } from '@/services/reservation/devolucionUsable'
@@ -1319,25 +1321,29 @@ export async function createReservation(req: Request, res: Response, next: NextF
         })
 
         try {
-          const session = await provider.createCheckoutSession(stripeMerchant, {
-            amount: stripeAmount,
-            currency: 'mxn',
-            applicationFeeAmount,
-            successUrl,
-            cancelUrl,
-            expiresAt: reservation.depositExpiresAt!,
-            customerEmail: reservation.guestEmail ?? undefined,
-            metadata: {
-              type: 'class_reservation',
-              reservationId: reservation.id,
-              venueId: venue.id,
-              confirmationCode: reservation.confirmationCode,
-            },
-            description: `Reserva ${venue.name}`,
-            statementDescriptorSuffix: 'RESERVA',
-            idempotencyKey: `reservation:${reservation.id}:upfront:v1`,
-            paymentMethodTypes: ['card'],
-          })
+          // hz:0e9fdf20:D3: 10 s y no los ~4 min del SDK: la página se rinde a los 20 y diría que su lugar sí quedó.
+          const session = await conPlazo(
+            provider.createCheckoutSession(stripeMerchant, {
+              amount: stripeAmount,
+              currency: 'mxn',
+              applicationFeeAmount,
+              successUrl,
+              cancelUrl,
+              expiresAt: new Date(Date.now() + 30 * 60_000),
+              customerEmail: reservation.guestEmail ?? undefined,
+              metadata: {
+                type: 'class_reservation',
+                reservationId: reservation.id,
+                venueId: venue.id,
+                confirmationCode: reservation.confirmationCode,
+              },
+              description: `Reserva ${venue.name}`,
+              statementDescriptorSuffix: 'RESERVA',
+              idempotencyKey: `reservation:${reservation.id}:upfront:v1`,
+              paymentMethodTypes: ['card'],
+            }),
+            10_000,
+          )
 
           // Pin the EcommerceMerchant alongside the session id so refunds and
           // reconciliation always route through the same connected account.
@@ -1347,10 +1353,10 @@ export async function createReservation(req: Request, res: Response, next: NextF
           })
           checkoutUrl = session.url
         } catch (error) {
-          // hz:0e9fdf20:D3: sin liga nadie puede pagar este lugar (si Stripe sí la creó y se perdió la respuesta, nadie recibió su
-          // dirección). Se suelta ya. Un 400 y no un 5xx: la página toma el 5xx como «quizá sí quedó» y aquí se sabe que no.
+          // hz:0e9fdf20:D3: sin liga nadie puede pagar este lugar (si Stripe la hizo tarde, nadie recibió su dirección y vence sola). Se
+          // suelta ya. Un 400 y no un 5xx: la página toma el 5xx como «quizá sí quedó» y aquí se sabe que no.
           logger.error(`❌ [CLASS BOOKING] No se pudo abrir el pago de ${reservation.confirmationCode}`, { venueId: venue.id, error })
-          if (!(await soltarClaseSinLiga(venue.id, reservation.id, req.body.classSessionId))) throw error
+          if (!(await soltarClaseSinLiga({ id: reservation.id, venueId: venue.id, classSessionId: req.body.classSessionId }))) throw error
           throw new BadRequestError(
             'No pudimos abrir el pago, así que tu lugar no quedó apartado. Inténtalo otra vez.',
             'CLASS_PAYMENT_UNAVAILABLE',
@@ -2790,32 +2796,6 @@ export function resolveClassCustomerBinding(input: { sessionCustomerId: string |
 // El canje de créditos de una reserva vive en un solo lugar (D679); se re-exporta con su nombre de siempre.
 export { requireSessionCustomerForCredits, redeemCreditsForReservation }
 
-/**
- * hz:0e9fdf20:D3 — Suelta el lugar de una clase cuya liga no se pudo abrir. Sólo si sigue por pagar y sin liga: lo que RECEPCIÓN movió
- * mientras tanto no se toca. `false` = no se soltó (o no se supo): la suelta su plazo.
- */
-async function soltarClaseSinLiga(venueId: string, reservationId: string, classSessionId: string): Promise<boolean> {
-  try {
-    return await prisma.$transaction(async tx => {
-      const { count } = await tx.reservation.updateMany({
-        where: { id: reservationId, venueId, status: 'PENDING', depositStatus: 'PENDING', checkoutSessionId: null },
-        data: {
-          status: 'CANCELLED',
-          cancelledAt: new Date(),
-          cancelledBy: 'SYSTEM',
-          cancellationReason: 'No se pudo abrir el pago en línea',
-          depositStatus: 'EXPIRED',
-        },
-      })
-      if (count === 1) await enqueuePassSessionSync(tx, venueId, classSessionId)
-      return count === 1
-    })
-  } catch (error) {
-    logger.warn(`⚠️ [CLASS BOOKING] No se pudo soltar el lugar de la reserva ${reservationId}; la suelta su plazo`, { venueId, error })
-    return false
-  }
-}
-
 /** Exportada para las pruebas de integración (hz:fa9494ad:D1). */
 export async function createClassReservation(
   venueId: string,
@@ -3039,8 +3019,6 @@ export async function createClassReservation(
           internalNotes: ownerAtVenueNote,
           depositAmount: upfrontAmount,
           depositStatus: requiresUpfrontCash ? 'PENDING' : null,
-          // hz:0e9fdf20:D3: con plazo, como la cita: si el SERVIDOR se cae antes de guardar la liga, la tarea de cada hora la suelta.
-          depositExpiresAt: requiresUpfrontCash ? new Date(Date.now() + reservationService.minutosParaPagarElAnticipo({}) * 60_000) : null,
           confirmedAt: requiresUpfrontCash ? null : autoConfirm ? new Date() : null,
           statusLog: [
             {

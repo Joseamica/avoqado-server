@@ -3,13 +3,14 @@
  * 1. Cancelar una reserva (o la clase entera) con su anticipo por pagar vence la liga de Stripe, sin que «Cancelar» espere a Stripe.
  * 2. Una clase con un monto que Stripe no puede cobrar se rechaza ANTES de apartar el lugar (mismo mensaje de siempre).
  * 3. hz:0e9fdf20:D3 — si Stripe falla al crear la liga de una clase, su lugar se suelta ahí mismo; y si el SERVIDOR se cae en medio,
- *    la clase nació con plazo y la tarea de cada hora la suelta.
+ *    la tarea de cada hora la suelta. Con liga no se toca: ahí decide Stripe.
  * Stripe no se toca: el proveedor va simulado; la base es real.
  */
 process.env.NODE_ENV = process.env.NODE_ENV || 'test'
 
 const provider = {
   createCheckoutSession: jest.fn(),
+  getPaymentStatus: jest.fn(async (..._a: unknown[]): Promise<unknown> => ({ status: 'PENDING' })),
   expireAuthorizationCheckout: jest.fn(),
   refund: jest.fn(),
   listRefunds: jest.fn(async () => [] as unknown[]),
@@ -23,6 +24,7 @@ import { cancelReservation } from '@/services/dashboard/reservation.dashboard.se
 import { cancelClassSession } from '@/services/dashboard/classSession.dashboard.service'
 import { createClassReservation, createReservation } from '@/controllers/public/reservation.public.controller'
 import { reservationDepositReconciliationJob } from '@/jobs/reservation-deposit-reconciliation.job'
+import { soltarClasesSinLiga } from '@/services/reservation/claseSinLiga'
 
 const RUN = Date.now()
 const HORA = 3_600_000
@@ -326,33 +328,67 @@ describe('D1 · anticipo de clases y mesas (integration, real DB)', () => {
       })
     })
 
-    it('la clase por pagar nace con plazo, su liga vence a esa misma hora, y sin liga el barrido la suelta', async () => {
+    it('Stripe no contesta: a los 10 s se suelta y se le dice, antes de que la página se rinda (20 s)', async () => {
       const clase = await mkClase(200, 1)
-      const antes = Date.now()
+      provider.createCheckoutSession.mockImplementationOnce(() => new Promise(() => {}))
+      const inicio = Date.now()
 
-      expect((await reservar(clase.id)).error).toBeUndefined()
+      expect((await reservar(clase.id)).error).toMatchObject({ statusCode: 400, code: 'CLASS_PAYMENT_UNAVAILABLE' })
 
-      const r = await prisma.reservation.findFirstOrThrow({ where: { classSessionId: clase.id } })
-      expect(r.depositExpiresAt!.getTime()).toBeGreaterThanOrEqual(antes + 30 * 60_000) // Stripe pide al menos 30 min
-      expect(r.depositExpiresAt!.getTime()).toBeLessThanOrEqual(Date.now() + 40 * 60_000)
-      expect(provider.createCheckoutSession.mock.calls[0][1].expiresAt).toEqual(r.depositExpiresAt)
+      expect(Date.now() - inicio).toBeLessThan(15_000)
+      expect(await prisma.reservation.count({ where: { classSessionId: clase.id, status: 'PENDING' } })).toBe(0)
+    }, 25_000)
 
-      // El SERVIDOR se cayó antes de guardar la liga y ya pasó el plazo.
-      await prisma.reservation.update({
-        where: { id: r.id },
-        data: { checkoutSessionId: null, depositExpiresAt: new Date(Date.now() - 1000) },
-      })
-      await (reservationDepositReconciliationJob as any).expirePastDueReservations()
-      expect(await prisma.reservation.findUniqueOrThrow({ where: { id: r.id } })).toMatchObject({
+    it('el SERVIDOR se cayó antes de guardar la liga: la tarea la suelta, y no toca ninguna otra', async () => {
+      const clase = await mkClase(200, 10)
+      const vieja = new Date(Date.now() - 2 * HORA)
+      const sinLiga = { classSessionId: clase.id, channel: 'WEB' as const, checkoutSessionId: null, createdAt: vieja }
+      const olvidada = await mkReservation(sinLiga)
+      const intactas = await Promise.all([
+        mkReservation({ ...sinLiga, createdAt: new Date() }), // Stripe todavía puede contestar
+        mkReservation({ ...sinLiga, status: 'CONFIRMED' }), // RECEPCIÓN la confirmó
+        mkReservation({ ...sinLiga, status: 'CHECKED_IN' }),
+        mkReservation({ ...sinLiga, depositRequestedAt: vieja }), // el anticipo lo pidió el personal
+        mkReservation({ ...sinLiga, classSessionId: null }), // una cita: tiene su propio plazo
+      ])
+
+      await soltarClasesSinLiga()
+
+      expect(await prisma.reservation.findUniqueOrThrow({ where: { id: olvidada.id } })).toMatchObject({
         status: 'CANCELLED',
+        cancelledBy: 'SYSTEM',
         depositStatus: 'EXPIRED',
+      })
+      for (const r of intactas) {
+        expect(await prisma.reservation.findUniqueOrThrow({ where: { id: r.id } })).toMatchObject({
+          status: r.status,
+          depositStatus: 'PENDING',
+        })
+      }
+    })
+
+    it('una clase PAGADA cuyo aviso se perdió: la tarea de cada hora no la cancela, la confirma (auditoría r1 #1)', async () => {
+      const clase = await mkClase(200, 1)
+      expect((await reservar(clase.id)).error).toBeUndefined()
+      const r = await prisma.reservation.findFirstOrThrow({ where: { classSessionId: clase.id } })
+      expect(r.depositExpiresAt).toBeNull()
+      await prisma.reservation.update({ where: { id: r.id }, data: { createdAt: new Date(Date.now() - 2 * HORA) } })
+      provider.getPaymentStatus.mockImplementation(async (_m: unknown, id: string) =>
+        id === r.checkoutSessionId ? { status: 'PAID', paymentIntentId: `pi_d3_${RUN}` } : { status: 'PENDING' },
+      )
+
+      await reservationDepositReconciliationJob.reconcileNow()
+
+      expect(await prisma.reservation.findUniqueOrThrow({ where: { id: r.id } })).toMatchObject({
+        status: 'CONFIRMED',
+        depositStatus: 'PAID',
       })
     })
 
-    it('regresión: una clase que se paga en el local no lleva plazo', async () => {
+    it('regresión: una clase que se paga en el local queda confirmada', async () => {
       const clase = await mkClase(200)
       const r = await createClassReservation(venueId!, { classSessionId: clase.id, guestName: 'Eva', guestPhone: '5512345678' }, {}, false)
-      expect(r).toMatchObject({ status: 'CONFIRMED', depositExpiresAt: null })
+      expect(r).toMatchObject({ status: 'CONFIRMED', depositStatus: null })
     })
   })
 })
