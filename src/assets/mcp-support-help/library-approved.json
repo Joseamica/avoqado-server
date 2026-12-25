@@ -1582,7 +1582,7 @@
       ]
     },
     "dashboard/ventas/gestionar-cobros-avanzados": {
-      "sha256": "9d7b5296b42c2d5c09e6aaf5476aea4168baed738099ce4b7de5b189571845c8",
+      "sha256": "4dc49d33ed021eef01617b2dec6f4a11b2699d4de1b40580329fbfbb2f63b5be",
       "requiredPermissions": [
         "payments:routing-read"
       ]
