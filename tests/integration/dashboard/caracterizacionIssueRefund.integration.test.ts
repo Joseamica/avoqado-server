@@ -283,6 +283,16 @@ describe('issueRefund y el turno abierto de la caja', () => {
     expect(await prisma.activityLog.count({ where: pendientes })).toBe(0)
   })
 
+  // Borrar el canal en el panel deja al cobro sin él (`onDelete: SetNull`); el dinero sigue sin haber entrado por la caja.
+  it('una liga cuyo canal ya se borró tampoco le resta', async () => {
+    const canal = await crearCanalEnLinea(venueId, 'borrado')
+    const { pago } = await sembrarCobro({ venueId, staffId, saleCents: 10000, ecommerceMerchantId: canal.id })
+    await prisma.ecommerceMerchant.delete({ where: { id: canal.id } })
+    expect((await prisma.payment.findUniqueOrThrow({ where: { id: pago.id } })).ecommerceMerchantId).toBeNull()
+    await devolver(pago.id, 10000)
+    expect(await totales()).toEqual(['1000.00', '100.00'])
+  })
+
   it('un cobro de caja con su turno le resta al turno abierto, como hoy', async () => {
     const { pago } = await sembrarCobro({ venueId, staffId, saleCents: 20000, tipCents: 2000, shiftId: turnoId })
     const { refundId } = await devolver(pago.id, 22000)
@@ -290,7 +300,7 @@ describe('issueRefund y el turno abierto de la caja', () => {
     expect((await prisma.payment.findUniqueOrThrow({ where: { id: refundId } })).shiftId).toBe(turnoId)
   })
 
-  it('un cobro de la terminal que se quedó sin turno (sin canal en línea) también le resta, como hoy', async () => {
+  it('un cobro de la terminal que se quedó sin turno también le resta, como hoy', async () => {
     const { pago } = await sembrarCobro({ venueId, staffId, saleCents: 10000 })
     const { refundId } = await devolver(pago.id, 10000)
     expect(await totales()).toEqual(['900.00', '100.00'])

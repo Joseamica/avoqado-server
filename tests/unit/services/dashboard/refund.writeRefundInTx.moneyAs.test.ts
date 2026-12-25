@@ -74,7 +74,6 @@ function cobroBloqueado(original: Partial<CobroBloqueado['original']> = {}): Cob
       orderId: ORDER,
       shiftId: null,
       merchantAccountId: MERCHANT,
-      ecommerceMerchantId: null,
       processorData: {},
       processorId: null,
       fundsFlow: 'AVOQADO_PROCESSED',

@@ -425,9 +425,9 @@ describe('refund.dashboard.service', () => {
 
   // hz:866db0a4:D4: el cobro de una liga nunca sumó a un turno; su devolución no se lo resta al de la caja.
   it.each([
-    ['en línea y sin turno: no toca el turno abierto', { ecommerceMerchantId: 'canal-1', shiftId: null }, 0],
-    ['en línea pero con turno: le resta', { ecommerceMerchantId: 'canal-1', shiftId: 'shift-viejo' }, 1],
-    ['de la terminal sin turno: le resta', { ecommerceMerchantId: null, shiftId: null }, 1],
+    ['en línea y sin turno: no toca el turno abierto', { source: 'WEB', shiftId: null }, 0],
+    ['en línea pero con turno: le resta', { source: 'WEB', shiftId: 'shift-viejo' }, 1],
+    ['de la terminal sin turno: le resta', { source: 'TPV', shiftId: null }, 1],
   ])('cobro %s', async (_caso, cobro, reclamos) => {
     prismaMock.payment.findFirst.mockResolvedValue({ orderId: 'order-1', order: { updatedAt: ORDER_GENERATION } } as any)
     prismaMock.$queryRaw
@@ -438,7 +438,6 @@ describe('refund.dashboard.service', () => {
           status: TransactionStatus.COMPLETED,
           type: PaymentType.REGULAR,
           method: 'CREDIT_CARD',
-          source: 'WEB',
           amount: 250,
           tipAmount: 0,
           orderId: 'order-1',

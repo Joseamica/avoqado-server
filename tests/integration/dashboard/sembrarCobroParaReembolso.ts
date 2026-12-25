@@ -47,7 +47,7 @@ export async function abrirTurno(venueId: string, staffId: string) {
 }
 
 /** Un canal de cobro en línea. Se borra solo con su sucursal (cascada); el proveedor es compartido y se queda. */
-export async function crearCanalEnLinea(venueId: string) {
+export async function crearCanalEnLinea(venueId: string, nombre = 'web') {
   const proveedor = await prisma.paymentProvider.upsert({
     where: { code: 'CANAL_EN_LINEA_PRUEBA' },
     create: { code: 'CANAL_EN_LINEA_PRUEBA', name: 'Canal en línea (prueba)', type: 'PAYMENT_PROCESSOR' },
@@ -56,11 +56,11 @@ export async function crearCanalEnLinea(venueId: string) {
   return prisma.ecommerceMerchant.create({
     data: {
       venueId,
-      channelName: 'Web',
+      channelName: nombre,
       businessName: 'Canal de prueba',
       contactEmail: `${venueId}@example.test`,
-      publicKey: `pk_test_${venueId}`,
-      secretKeyHash: `hash-${venueId}`,
+      publicKey: `pk_test_${venueId}_${nombre}`,
+      secretKeyHash: `hash-${venueId}-${nombre}`,
       providerId: proveedor.id,
       providerCredentials: {},
     },
