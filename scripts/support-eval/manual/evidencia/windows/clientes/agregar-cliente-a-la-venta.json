@@ -1,31 +1,31 @@
 {
   "pagina": "windows/clientes/agregar-cliente-a-la-venta",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb",
-  "version": "2.25.41-escritorio",
+  "sourceRef": "7d6ae5220613c443e2a39336672e5baa336ab036",
+  "version": "sin publicar; sale en 2.25.88-escritorio o después",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 539,
+      "linea": 643,
       "cita": "text = customerName ?: \"Agregar cliente\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 527,
+      "linea": 631,
       "cita": "if (customerName == null) onCustomerTap() else showCustomerMenu = true"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3070,
+      "linea": 3846,
       "cita": "text = \"Ver carrito\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomersView.kt",
-      "linea": 150,
+      "linea": 177,
       "cita": "placeholder = \"Buscar cliente\","
     },
     {
@@ -37,61 +37,61 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomersView.kt",
-      "linea": 273,
+      "linea": 304,
       "cita": "onClick = { onCustomerSelected(customer) },"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2236,
+      "linea": 2942,
       "cita": "cartViewModel.setSelectedCustomer(customer.id, customer.fullName)"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomersView.kt",
-      "linea": 130,
+      "linea": 157,
       "cita": "text = \"Crear\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomersView.kt",
-      "linea": 119,
-      "cita": "onClick = { onCreateCustomer(searchText) },"
+      "linea": 94,
+      "cita": "onCreateCustomer(searchText)"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2273,
+      "linea": 2977,
       "cita": "canCreateCustomer = roleManager?.canManageCustomers ?: true,"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/data/CustomersRepository.kt",
-      "linea": 146,
-      "cita": ".url(\"$baseUrl/mobile/venues/$venueId/customers\")"
+      "linea": 215,
+      "cita": "val desenlace = envio.post(\"$baseUrl/mobile/venues/$venueId/customers\", cuerpo, confirma = { clienteCreado(it) != null }) {"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CreateCustomerView.kt",
-      "linea": 234,
+      "linea": 313,
       "cita": "text = \"Guardar\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 555,
+      "linea": 659,
       "cita": "contentDescription = \"Opciones del cliente\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 575,
+      "linea": 679,
       "cita": "text = { Text(\"Cambiar cliente\") },"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 586,
+      "linea": 690,
       "cita": "\"Quitar cliente\","
     }
   ],
@@ -105,36 +105,56 @@
       "permiso": "customers:create",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
       "linea": 1626
+    },
+    {
+      "permiso": "orders:create",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 2139
+    },
+    {
+      "permiso": "reservations:read",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/domain/ReservationsCapability.kt",
+      "linea": 18
     }
   ],
   "plan": [],
   "sinInternet": [
     {
-      "afirmacion": "Si aparece «Sin conexión: buscando sólo entre los clientes guardados en la tablet»: busca en lo guardado (el texto dice «tablet» también en Windows)",
+      "afirmacion": "Si aparece «Sin conexión: buscando sólo entre los clientes guardados en este aparato»: busca en lo guardado",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/domain/BusquedaDeClientes.kt",
       "linea": 17
     },
     {
       "afirmacion": "Si aparece el aviso: la hoja lo pinta",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomersView.kt",
-      "linea": 167
+      "linea": 194
     },
     {
       "afirmacion": "Si aparece el aviso: WINDOWS: la base Room vive en la carpeta de datos de la computadora (BundledSQLiteDriver)",
       "archivo": "desktop/pos/src/main/kotlin/com/avoqado/pos/core/di/DatabaseModule.kt",
-      "linea": 46
+      "linea": 63
+    },
+    {
+      "afirmacion": "El aviso del anticipo no se pide sin internet; con el mismo cliente, el que ya estaba se queda",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/AnticipoDelCliente.kt",
+      "linea": 108
+    },
+    {
+      "afirmacion": "Al volver el internet se pide solo, y también al cerrar «Clientes»",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 545
     }
   ],
   "rutas": [
     {
       "ruta": "WINDOWS: la ventana abre maximizada",
       "archivo": "desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/Main.kt",
-      "linea": 98
+      "linea": 128
     },
     {
       "ruta": "WINDOWS: el tamaño de la ventana decide el diseño (WindowSizeClass del ancho real)",
       "archivo": "desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/AppEscritorio.kt",
-      "linea": 49
+      "linea": 89
     },
     {
       "ruta": "Diseño de tableta desde el ancho Medium (600 dp); más angosta, el de teléfono",
@@ -144,23 +164,64 @@
     {
       "ruta": "Problema: «Quitar cliente» apagado cuando la venta ya se cobra",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 591
+      "linea": 695
     },
     {
-      "ruta": "Problema: «Crear» sólo con canManageCustomers",
+      "ruta": "Problema: «Crear» sólo con customers:create (canManageCustomers), desde la 2.25.81",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 149
+      "linea": 211
     },
     {
       "ruta": "Problema: el alta exige teléfono o correo",
       "archivo": "avoqado-server/src/services/dashboard/customer.dashboard.service.ts",
       "linea": 394
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): texto exacto «… trae $… de anticipo de su cita de hoy…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/AnticipoDelCliente.kt",
+      "linea": 140
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): «Abrir su cita» sólo con reservations:read; sin él, pide que marquen su llegada",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/AnticipoDelCliente.kt",
+      "linea": 162
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): texto exacto «La cuenta de la cita de … ya está abierta, con su anticipo descontado: faltan $…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/AnticipoDelCliente.kt",
+      "linea": 147
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): texto exacto «La cita de … ya se cobró…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/AnticipoDelCliente.kt",
+      "linea": 145
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): dónde se cobra: en Más › Cuentas (con su folio), en Mesas o en un aparato que esté en ese modo",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/AnticipoDelCliente.kt",
+      "linea": 130
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): la ya cobrada sólo sale si la venta trae un producto de esa cita o un importe tecleado",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/AnticipoDelCliente.kt",
+      "linea": 68
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): «trae … de anticipo» es sólo el que pidió el personal; el depósito de la reserva en línea no sale ahí",
+      "archivo": "avoqado-server/src/services/reservation/preguntaDelAnticipo.ts",
+      "linea": 17
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): «Le cobramos todo» lo regresa a la tarjeta y pide reservations:cancel",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
+      "linea": 51
     }
   ],
   "aparato": {
     "estado": "NO PROBADO EN APARATO",
     "fotos": [],
-    "filasCreadas": []
+    "filasCreadas": [],
+    "nota": "Lo del anticipo se vio el 25-dic-2026 en el POS de WINDOWS de la PC del laboratorio, con el commit de esta guía, contra el SERVIDOR de su rama en una copia local de la base; el resto de la guía no se probó en aparato. Detalle: docs/audit/2026-12-24-anticipo-al-agendar/full-testing/caja.md (workspace)."
   },
   "codex": {
     "lote": 4,

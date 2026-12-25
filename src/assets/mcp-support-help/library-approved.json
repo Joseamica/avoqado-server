@@ -69,7 +69,7 @@
       ]
     },
     "android/clientes/agregar-cliente-a-la-venta": {
-      "sha256": "7344546f9862caa91adb53637814a2db13d77912dd0c7303a449f93664fc37a3",
+      "sha256": "e3d50f321d4eade0f5116abe54ea452ee329d96103df42bb0a82b4cbca3c24a3",
       "requiredPermissions": [
         "customers:read"
       ]
@@ -404,7 +404,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/pagar-mesa-con-varias-formas": {
-      "sha256": "9f55abad9b93d05d8137892c60a0b7e5e5197ebec4471d211ff6203e49ed879a",
+      "sha256": "a5ea683513bd9c7f09552a13b8e511ae5bbb9632e62e232b03d91aa076960c9a",
       "requiredPermissions": [
         "tables:read",
         "payments:create"
@@ -511,7 +511,7 @@
       ]
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "1b78d3dae3e17add4c7e0f054563d06810a634fdde2455d36cc3007ad344a5bb",
+      "sha256": "b0ba5075f4caa30cb9f50aafe28815bb337ba516bb77d962ad08eb6bbf1446de",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -1969,7 +1969,7 @@
       ]
     },
     "windows/clientes/agregar-cliente-a-la-venta": {
-      "sha256": "eda427c67823f3d86f3b7d093c9912ab1cb017c2a2471a4e7161b0fbc446f9c9",
+      "sha256": "54bc82f777ffecd342394094a04cf1628536982b2c3c5f475d747b222ffbf6fd",
       "requiredPermissions": [
         "customers:read"
       ]
@@ -2301,7 +2301,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/pagar-mesa-con-varias-formas": {
-      "sha256": "e4662b44a27ff013f57257e90d468990e62bd893158c64f13f0b2d74127834ed",
+      "sha256": "49a7fd6c9a4c9ad56ce62d2ee50247d9a0ffbb16bd3cbf1f4d7834a1d17477b7",
       "requiredPermissions": [
         "tables:read",
         "payments:create"
@@ -2411,7 +2411,7 @@
       ]
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "c8bc5ca4e1687d62bac9c3b7566f09b5de5b0951821e8c5e65c83e7a3757ce48",
+      "sha256": "0fb2ea40157d4ae38f89204573638798f252e84dec2a73b1c2f12336fdf55392",
       "requiredPermissions": [
         "reservations:update"
       ],
