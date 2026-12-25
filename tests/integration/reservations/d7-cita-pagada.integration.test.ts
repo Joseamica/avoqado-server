@@ -38,7 +38,12 @@ import { ReservationCheckoutSweepJob } from '@/jobs/reservation-checkout-sweep.j
 import { solicitudAJson } from '@/services/reservation/citaPorPagar.tipos'
 import { CATEGORIA_COBRO_EN_CANCELADA } from '@/services/payments/cobroDelDeposito'
 import { logAction } from '@/services/dashboard/activity-log.service'
-import { deleteEcommerceMerchant, updateEcommerceMerchant } from '@/services/dashboard/ecommerceMerchant.service'
+import {
+  createEcommerceMerchant,
+  deleteEcommerceMerchant,
+  toggleEcommerceMerchantStatus,
+  updateEcommerceMerchant,
+} from '@/services/dashboard/ecommerceMerchant.service'
 import { deleteEcommerceMerchant as borrarCanalDelSuperadmin } from '@/controllers/superadmin/ecommerceMerchants.superadmin.controller'
 
 const clave = `d7-pagada-${process.pid}-${Date.now()}`
@@ -581,11 +586,34 @@ describe('D7 · F1: el pago de una cita por pagar nunca queda sin salida', () =>
       code: 'ECOMMERCE_MERCHANT_HAS_RESERVATIONS',
     })
     // hz:0e9fdf20:D14: ni cambiarle la cuenta de Stripe; los datos de contacto sí.
+    const queCobro = { connectAccountId: 'acct_la_que_cobro' }
+    await prisma.ecommerceMerchant.update({ where: { id: comercioId }, data: { providerCredentials: queCobro } })
     await expect(
       updateEcommerceMerchant(comercioId, { providerCredentials: { connectAccountId: 'acct_otra_cuenta' } }, venueId),
     ).rejects.toMatchObject({ statusCode: 409, code: 'ECOMMERCE_MERCHANT_HAS_RESERVATIONS' })
-    await expect(updateEcommerceMerchant(comercioId, { contactPhone: '5550001122' }, venueId)).resolves.toMatchObject({ id: comercioId })
-    expect(await prisma.ecommerceMerchant.findUnique({ where: { id: comercioId } })).not.toBeNull()
+    await updateEcommerceMerchant(comercioId, { contactPhone: '5550001122' }, venueId)
+    const canal = () => prisma.ecommerceMerchant.findUniqueOrThrow({ where: { id: comercioId } })
+    expect(await canal()).toMatchObject({ providerCredentials: queCobro, contactPhone: '5550001122' })
+
+    // Y la salida que dice el aviso sirve: activo, el alta de Stripe regresa el mismo canal; desactivado, crea otro y éste conserva su cuenta.
+    const { providerId } = await canal()
+    const alta = () =>
+      createEcommerceMerchant({
+        venueId,
+        channelName: `${clave}-otra-cuenta`,
+        businessName: 'Otra cuenta de prueba',
+        contactEmail: `${clave}-otra@example.test`,
+        providerId,
+        providerCredentials: {},
+      })
+    expect((await alta()).id).toBe(comercioId)
+    await toggleEcommerceMerchantStatus(comercioId, false, venueId)
+    const nuevo = await alta()
+    expect(nuevo.id).not.toBe(comercioId)
+    expect(nuevo).toMatchObject({ active: true, channelName: `${clave}-otra-cuenta` })
+    expect(await canal()).toMatchObject({ active: false, providerCredentials: queCobro })
+    await prisma.ecommerceMerchant.delete({ where: { id: nuevo.id } })
+    await prisma.ecommerceMerchant.update({ where: { id: comercioId }, data: { active: true, providerCredentials: {} } })
   })
 
   it('J1: anticipo EXPIRED que tuvo liga → el panel NO borra el canal (pudo cobrarse); uno vencido que nunca tuvo liga → sí', async () => {

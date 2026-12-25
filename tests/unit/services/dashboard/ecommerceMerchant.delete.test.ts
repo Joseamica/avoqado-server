@@ -151,12 +151,12 @@ describe('D14 · cambiar la cuenta de un canal con reservas que cobraron por él
     await expect(updateEcommerceMerchant('m1', cambio as any, 'v1')).rejects.toMatchObject({
       statusCode: 409,
       code: 'ECOMMERCE_MERCHANT_HAS_RESERVATIONS',
-      message: expect.stringMatching(/2 reservaciones con anticipo en línea.*crea otro canal/),
+      message: expect.stringMatching(/2 reservaciones con anticipo en línea.*desactiva éste y crea otro canal/),
     })
     expect(prismaMock.ecommerceMerchant.update).not.toHaveBeenCalled()
   })
 
-  it('regresión: el nombre, los avisos o la misma cuenta se guardan igual', async () => {
+  it('regresión: el nombre, si está activo y la misma cuenta se guardan igual', async () => {
     prismaMock.ecommerceMerchant.findFirst.mockResolvedValue(null)
     await updateEcommerceMerchant(
       'm1',
@@ -168,6 +168,8 @@ describe('D14 · cambiar la cuenta de un canal con reservas que cobraron por él
       } as any,
       'v1',
     )
-    expect(prismaMock.ecommerceMerchant.update).toHaveBeenCalledTimes(1)
+    expect(prismaMock.ecommerceMerchant.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ channelName: 'Tienda 2', active: false }) }),
+    )
   })
 })

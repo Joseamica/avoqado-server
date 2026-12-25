@@ -115,13 +115,15 @@ export async function createEcommerceMerchant(data: CreateEcommerceMerchantData)
   // resumes the existing row via onboardingStatus). If one already exists,
   // return it instead of erroring so clicking "Activate Stripe" repeatedly
   // is idempotent and lands the wizard back on the resume view.
+  // hz:0e9fdf20:D14: sólo uno ACTIVO. El panel dice «desactiva la actual antes de onboardear una nueva»; con uno desactivado se regresaba
+  // ese mismo y nunca había forma de cobrar con otra cuenta.
   //
   // For other providers (Blumon, Mercado Pago, etc.) the venue MAY want
   // multiple channels with different names (different storefronts), so
   // we enforce unique channelName per venue.
   if (provider.code === 'STRIPE_CONNECT') {
     const existingStripe = await prisma.ecommerceMerchant.findFirst({
-      where: { venueId: data.venueId, providerId: data.providerId },
+      where: { venueId: data.venueId, providerId: data.providerId, active: true },
       include: {
         venue: { select: { id: true, name: true, slug: true } },
         provider: { select: { id: true, code: true, name: true } },
@@ -477,7 +479,7 @@ export async function updateEcommerceMerchant(merchantId: string, data: UpdateEc
     const reservas = await reservasDelCanal(merchantId)
     if (reservas > 0) {
       throw new ConflictError(
-        `No se puede cambiar la cuenta de cobro de este canal: tiene ${reservas} reservaci${reservas === 1 ? 'ón' : 'ones'} con anticipo en línea (se necesita para devolverlo). Para cobrar con otra cuenta, crea otro canal y desactiva éste.`,
+        `No se puede cambiar la cuenta de cobro de este canal: tiene ${reservas} reservaci${reservas === 1 ? 'ón' : 'ones'} con anticipo en línea (se necesita para devolverlo). Para cobrar con otra cuenta, desactiva éste y crea otro canal.`,
         'ECOMMERCE_MERCHANT_HAS_RESERVATIONS',
       )
     }
