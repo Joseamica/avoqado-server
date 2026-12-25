@@ -2267,6 +2267,10 @@ describe('refund.dashboard.service', () => {
         expect(prismaMock.payment.create).not.toHaveBeenCalled()
         expect(prismaMock.payment.update).not.toHaveBeenCalled()
       }
+      // Aquí y no en `setup.ts`: sólo estas pruebas leen la acción de línea.
+      beforeAll(() => {
+        prismaMock.deliveryLineAction = { findMany: jest.fn() }
+      })
       afterEach(() => {
         prismaMock.orderItem.findFirst.mockReset()
         prismaMock.deliveryLineAction.findMany.mockReset()
