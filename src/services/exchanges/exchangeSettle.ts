@@ -201,6 +201,7 @@ export async function prepareCardSettlementInTx(
           soldByWeight: current.product?.soldByWeight ?? false,
           remainingQtyOrder: current.quantity - (prior?.quantity ?? 0),
           serialized: current.serialized,
+          pagadoConPaquete: current.pagadoConPaquete,
         })
       ) {
         valid = false

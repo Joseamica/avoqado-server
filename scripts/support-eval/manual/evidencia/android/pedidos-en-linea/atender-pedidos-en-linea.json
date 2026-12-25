@@ -846,6 +846,31 @@
       "ruta": "Problema (DASHBOARD 50c0a8617): el que esta caja no enseña está en «Pagados en espera»",
       "archivo": "avoqado-web-dashboard/src/locales/es/onlineOrdering.json",
       "linea": 363
+    },
+    {
+      "ruta": "Nota «Pagado con paquete»",
+      "archivo": "avoqado-server/src/services/credits/paqueteDelPedido.ts",
+      "linea": 14
+    },
+    {
+      "ruta": "Aviso «Este pedido trae algo pagado con paquete…»",
+      "archivo": "avoqado-server/src/services/online-ordering/card/guards.ts",
+      "linea": 65
+    },
+    {
+      "ruta": "Un pedido en $0 queda pagado al aceptarlo",
+      "archivo": "avoqado-server/src/services/online-ordering/transitions.service.ts",
+      "linea": 640
+    },
+    {
+      "ruta": "*Cancelar pedido* sólo sale sin ningún pago",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/OnlineOrderCard.kt",
+      "linea": 44
+    },
+    {
+      "ruta": "En «Por pagar» la tarjeta dice cantidad y nombre, sin la nota del producto",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/FolioPorPagarCard.kt",
+      "linea": 150
     }
   ],
   "aparato": {

@@ -383,6 +383,21 @@
       "ruta": "*Ya llegó*, *Listo* y *Entregado* esperan medio segundo sin toques cuando la lista se mueve",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt",
       "linea": 969
+    },
+    {
+      "ruta": "Nota «Pagado con paquete»",
+      "archivo": "avoqado-server/src/services/credits/paqueteDelPedido.ts",
+      "linea": 14
+    },
+    {
+      "ruta": "Aviso «Este pedido trae algo pagado con paquete…»",
+      "archivo": "avoqado-server/src/services/online-ordering/card/guards.ts",
+      "linea": 65
+    },
+    {
+      "ruta": "En $0, *Ya llegó* lo deja pagado: ya no se cancela",
+      "archivo": "avoqado-server/src/services/online-ordering/alLlegar/yaLlego.service.ts",
+      "linea": 241
     }
   ],
   "aparato": {

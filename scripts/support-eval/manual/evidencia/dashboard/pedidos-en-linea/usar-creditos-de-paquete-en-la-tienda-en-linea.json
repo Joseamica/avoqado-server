@@ -1,0 +1,230 @@
+{
+  "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "b14187629dc4a67d32a9d39853c5074d9874786f",
+  "version": "develop del panel + ramas de hz:a5bfc2b4:D1 en SERVIDOR y WIDGET (sin publicar)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 181,
+      "cita": "\"creditPacks\": \"Paquetes de Créditos\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 43,
+      "cita": "\"usableFor\": \"Se puede usar en\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 44,
+      "cita": "\"quantity\": \"Cantidad\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 638,
+      "cita": "\"allowCreditRedemption\": \"Acepta paquetes de créditos\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Menu/Products/productId.tsx",
+      "linea": 1115,
+      "cita": "{t('products.detail.allowCreditRedemption')}"
+    },
+    {
+      "paso": 3,
+      "archivo": "avoqado-booking-widget/src/order/i18n/es.json (rama feat/hza5bfc2b4-d1, 12b4ed1)",
+      "linea": 157,
+      "cita": "\"all\": \"Con tu paquete · te quedarán {{n}}\","
+    },
+    {
+      "paso": 4,
+      "archivo": "avoqado-booking-widget/src/order/i18n/es.json (rama feat/hza5bfc2b4-d1, 12b4ed1)",
+      "linea": 162,
+      "cita": "\"aside\": \"Pagarlo aparte\","
+    },
+    {
+      "paso": 4,
+      "archivo": "avoqado-booking-widget/src/order/i18n/es.json (rama feat/hza5bfc2b4-d1, 12b4ed1)",
+      "linea": 164,
+      "cita": "\"use\": \"Usar mi paquete\","
+    },
+    {
+      "paso": 4,
+      "archivo": "avoqado-server/src/services/credits/paqueteDelPedido.ts",
+      "linea": 183,
+      "cita": "data: { remainingQuantity: { decrement: unidades } }"
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/src/services/credits/paqueteDelPedido.ts",
+      "linea": 14,
+      "cita": "export const NOTA_CON_PAQUETE = 'Pagado con paquete'"
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 234,
+      "cita": "\"transactions\": \"Transacciones\""
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 226,
+      "cita": "\"REDEEM\": \"Redimir\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/pages/CreditPacks/CreditPackTransactions.tsx",
+      "linea": 171,
+      "cita": "accessorKey: 'reason',"
+    },
+    {
+      "paso": 6,
+      "archivo": "avoqado-server/src/services/credits/paqueteDelPedido.ts",
+      "linea": 193,
+      "cita": "reason: `Pedido en línea ${i.folio}`,"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "creditPacks:read",
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 378
+    },
+    {
+      "permiso": "menu:update",
+      "archivo": "src/pages/Menu/Products/Products.tsx",
+      "linea": 969
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "ONLINE_ORDERING",
+      "archivo": "src/pages/OnlineOrdering/OnlineOrderingPage.tsx",
+      "linea": 71
+    }
+  ],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "Qué ve la clienta: cubre una parte («1 con tu paquete…»)",
+      "archivo": "avoqado-booking-widget/src/order/components/CartScreen.tsx (rama feat/hza5bfc2b4-d1, 12b4ed1)",
+      "linea": 306
+    },
+    {
+      "ruta": "Qué ve la clienta: todo cubierto, «No tienes que pagar nada»",
+      "archivo": "avoqado-booking-widget/src/order/i18n/es.json (rama feat/hza5bfc2b4-d1, 12b4ed1)",
+      "linea": 235
+    },
+    {
+      "ruta": "Qué ve la clienta: para la salida de su clase, «Dile tu folio a la barra al llegar»",
+      "archivo": "avoqado-booking-widget/src/order/i18n/es.json (rama feat/hza5bfc2b4-d1, 12b4ed1)",
+      "linea": 526
+    },
+    {
+      "ruta": "Qué ve la clienta: al entrar, «Tu paquete cubre parte de tu pedido…»",
+      "archivo": "avoqado-booking-widget/src/order/i18n/es.json (rama feat/hza5bfc2b4-d1, 12b4ed1)",
+      "linea": 271
+    },
+    {
+      "ruta": "Qué ve la clienta: «Tu paquete ya no alcanza para este pedido»",
+      "archivo": "avoqado-booking-widget/src/order/i18n/es.json (rama feat/hza5bfc2b4-d1, 12b4ed1)",
+      "linea": 294
+    },
+    {
+      "ruta": "Qué ve la clienta: primero el que vence antes",
+      "archivo": "avoqado-server/src/services/credits/paqueteDelPedido.ts",
+      "linea": 66
+    },
+    {
+      "ruta": "Regresa el crédito: «Pedido en línea … : no se pagó» o «: se devolvió»",
+      "archivo": "avoqado-server/src/services/credits/paqueteDelPedido.ts",
+      "linea": 266
+    },
+    {
+      "ruta": "Regresa el crédito: lo pagado que no recibió y se devolvió completo",
+      "archivo": "avoqado-server/src/services/online-ordering/card/devuelto.ts",
+      "linea": 63
+    },
+    {
+      "ruta": "Regresa el crédito: una compra reembolsada no recibe",
+      "archivo": "avoqado-server/src/services/credits/paqueteDelPedido.ts",
+      "linea": 237
+    },
+    {
+      "ruta": "Problema «No le sale»: sólo productos que aceptan créditos",
+      "archivo": "avoqado-server/src/services/credits/paqueteDelPedido.ts",
+      "linea": 92
+    },
+    {
+      "ruta": "Problema «No le sale»: «Ilimitado» no se usa en la tienda",
+      "archivo": "avoqado-server/src/services/credits/paqueteDelPedido.ts",
+      "linea": 101
+    },
+    {
+      "ruta": "Problema: el freno de la caja",
+      "archivo": "avoqado-server/src/services/online-ordering/card/guards.ts",
+      "linea": 65
+    },
+    {
+      "ruta": "Problema: un pedido en $0 no da sello",
+      "archivo": "avoqado-server/src/services/wallet/stampLedger.service.ts",
+      "linea": 449
+    },
+    {
+      "ruta": "Problema: la factura de un pedido en $0",
+      "archivo": "avoqado-server/src/services/fiscal/cfdi.service.ts",
+      "linea": 899
+    },
+    {
+      "ruta": "Paso 5: en «Se prepara al llegar», un pedido en $0 baja del inventario al cerrarse, cuando se toca *Ya llegó*",
+      "archivo": "avoqado-server/src/services/online-ordering/folios.service.ts",
+      "linea": 179
+    },
+    {
+      "ruta": "Regresa el crédito: uno que esperaba a que ella llegara y venció",
+      "archivo": "avoqado-server/src/jobs/online-order-acceptance-expiry.job.ts",
+      "linea": 224
+    },
+    {
+      "ruta": "Regresa el crédito: la salida pagada en la caja y devuelta antes de prepararse",
+      "archivo": "avoqado-server/src/services/online-ordering/transitions.service.ts",
+      "linea": 400
+    },
+    {
+      "ruta": "No regresa solo: devolver con tarjeta sólo cierra el pedido de «No, entran solos»",
+      "archivo": "avoqado-server/src/services/online-ordering/card/devuelto.ts",
+      "linea": 107
+    },
+    {
+      "ruta": "No regresa solo: en $0 entra ya pagado",
+      "archivo": "avoqado-server/src/services/online-ordering/order.service.ts",
+      "linea": 1429
+    },
+    {
+      "ruta": "No regresa solo: en $0 queda pagado al aceptarlo",
+      "archivo": "avoqado-server/src/services/online-ordering/transitions.service.ts",
+      "linea": 640
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "NO PROBADO EN NAVEGADOR",
+    "fotos": [],
+    "filasCreadas": [],
+    "nota": "Escrita desde el código. La cocina, el inventario, los sellos, los puntos y la comisión, con base real: tests/integration/online-ordering/paqueteEnElCarrito.loDeSiempre.integration.test.ts."
+  },
+  "codex": {
+    "lote": 18,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

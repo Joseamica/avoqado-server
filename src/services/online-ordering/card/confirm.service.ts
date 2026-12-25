@@ -13,6 +13,7 @@ import AppError from '@/errors/AppError'
 import { VENUE_SALES_DISABLED } from '@/utils/ventasApagadas'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
+import { PaqueteNoAlcanza } from '@/services/credits/paqueteDelPedido'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { getProvider } from '@/services/payments/provider-registry'
 import type { AuthorizationState, ProviderRequestLimits } from '@/services/payments/providers/provider.interface'
@@ -294,6 +295,9 @@ export async function confirmCardAuthorization(chargeId: string, now?: Date, lim
             requiresAcceptance: !nadie,
             channel: null,
             beneficios: customerId ? { customerId, eleccion: request.beneficios ?? null } : null,
+            // Créditos en el carrito (hz:a5bfc2b4:D1): lo que la foto traiga cubierto se gasta al confirmarse la tarjeta.
+            paquete: 'GASTAR',
+            ahora: reloj(),
           })
           // R2': con tarjeta el folio nace SÓLO si el total estricto = lo AUTORIZADO (la captura exige esa igualdad); si no, se revierte.
           if (customerId && !r.total.equals(new Prisma.Decimal(charge.amount))) throw new TotalDistintoDelAutorizado(r.total)
@@ -325,6 +329,14 @@ export async function confirmCardAuthorization(chargeId: string, now?: Date, lim
       if (error instanceof TotalDistintoDelAutorizado) {
         return releaseLate(charge, auth, 'PRICE_CHANGED', {
           precio: { motivo: 'PRICE_CHANGED', cual: null, totalEstricto: error.total, descartados: [] },
+          limites,
+        })
+      }
+      // hz:a5bfc2b4:D1: mientras pagaba se gastaron los créditos que vio. Sin total: el que vale es el de volver a cotizar. Suelto (no es
+      // un `AppError`), Stripe y el conciliador lo repetirían sin fin con la tarjeta apartada.
+      if (error instanceof PaqueteNoAlcanza) {
+        return releaseLate(charge, auth, 'PRICE_CHANGED', {
+          precio: { motivo: 'PRICE_CHANGED', cual: null, totalEstricto: null, descartados: [] },
           limites,
         })
       }

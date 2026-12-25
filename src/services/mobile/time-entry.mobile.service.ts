@@ -15,6 +15,7 @@ import { deletePrivateFile } from '../privateStorage.service'
 import { conCandadoDeEntrada } from '../tpv/candadoDeEntrada'
 import { anotarSalidaQueNoSeUso, cerrarOlvidadasAntesDeChecar } from '../shared/salidaOlvidada'
 import { logAction } from '../dashboard/activity-log.service'
+import { getRoleDisplayName } from '../dashboard/venueRoleConfig.dashboard.service'
 import logger from '../../config/logger'
 import { BadRequestError, ConflictError, UnauthorizedError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
@@ -95,6 +96,12 @@ export async function identifyByPin(venueId: string, pin: string, huella?: ParaL
   // «Foto de Entrada» del negocio: la app pide la selfie antes de marcar Entrada. Campo nuevo y opcional.
   const requireClockInPhoto = await negocioPideFotoDeEntrada(venueId)
 
+  // El puesto como lo llama el negocio (hz:2d212ea6:D3). Sólo se pinta: si no se pudo leer, la persona checa igual y la app dice el de siempre.
+  const roleDisplayName = await getRoleDisplayName(venueId, staffVenue.role).catch(error => {
+    logger.error('No se pudo leer el nombre del puesto para el checador', { venueId, error })
+    return undefined
+  })
+
   // «Salida olvidada» (hz:f0a89d19:D3): un turno de un día ya terminado no se ofrece como «salida».
   await cerrarOlvidadasAntesDeChecar(staffVenue.staffId, 'IDENTIFICAR')
 
@@ -167,6 +174,7 @@ export async function identifyByPin(venueId: string, pin: string, huella?: ParaL
       email: staffVenue.staff.email,
       photoUrl: staffVenue.staff.photoUrl,
       role: staffVenue.role,
+      roleDisplayName,
     },
     currentEntry: activeEntry
       ? {

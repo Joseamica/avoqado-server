@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client'
 
 import logger from '../../config/logger'
 import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
+import { regresarPaqueteEnTx } from '../credits/paqueteDelPedido'
 import { lockExistingOrderForPayment } from './paymentShiftClaim'
 import { instruccionesParaCancelarRappi } from '../delivery-channels/providers/rappi/rappi.cancellation'
 import { esCuentaDeFolioEnTx, findCardOnlineOrderInTx } from '../online-ordering/card/guards'
@@ -235,7 +236,8 @@ export interface CanjesDevueltos {
   stampRewardsReturned: string[]
   /**
    * Filas de canje que salieron de la venta (también las que ya no tenían qué devolver). En una cuenta de folio (S9) son las que se
-   * convirtieron en cortesía: no salen, pero la venta sí tenía beneficios (la limpieza de abandonadas la anula en vez de borrarla).
+   * convirtieron en cortesía, más los créditos de paquete que regresaron (hz:a5bfc2b4:D1): no salen, pero la venta sí tenía beneficios (la
+   * limpieza de abandonadas la anula en vez de borrarla).
    */
   filasQuitadas: number
   /** S9: las clientas con premio regresado en una cuenta de folio; quien anula despierta su pase después del commit. */
@@ -267,6 +269,8 @@ const PAGINA_DE_CANJES = 100
  * 🔴 Tienda híbrida (S9, P2-5): en una cuenta de FOLIO (toda cuenta con `OnlineOrder`) no se borra nada: los beneficios regresan y su
  * fila se queda como cortesía (`convertirBeneficiosEnCortesiaEnTx`), así la cuenta conserva el precio que vio la clienta si después
  * llega dinero. «Regresar el saldo y cancelar» también pasa por aquí (deuda P1, 31-oct): un folio convierte y otra cuenta devuelve.
+ * hz:a5bfc2b4:D1: y los créditos de su paquete regresan primero (saldos → compras → descuentos → premio → ficha). Si después llega
+ * dinero, el folio revive en lo que decía y esos créditos se quedan con ella (aceptado).
  */
 export async function devolverCanjesDeVentaAnuladaEnTx(
   tx: TxConReintento,
@@ -289,8 +293,14 @@ export async function devolverCanjesDeVentaAnuladaEnTx(
     // D662 parte 2 (v3): anular desde la caja, el panel o la TPV un pedido de «Mi equipo» por aceptar es contestarlo (pausa sola).
     if (anulacionEsDePersona(input.camino)) await sellarToqueDePersonaAlAnularEnTx(tx, input)
     await soltarMarcaDeFilasSinDescuentoEnTx(tx, input.venueId, input.orderId)
+    const creditos = await regresarPaqueteEnTx(tx, { venueId: input.venueId, orderId: input.orderId })
     const r = await convertirBeneficiosEnCortesiaEnTx(tx, input)
-    return { pointsRefunded: r.puntos, stampRewardsReturned: r.premios, filasQuitadas: r.filas, clientasConPremio: r.clientasConPremio }
+    return {
+      pointsRefunded: r.puntos,
+      stampRewardsReturned: r.premios,
+      filasQuitadas: r.filas + creditos,
+      clientasConPremio: r.clientasConPremio,
+    }
   }
   // 🔴 hz:e82938e1:D24 (DINERO, tope de usos): el descuento de cuenta del POS sumó su uso al aplicarse (D19); anular la cuenta sin
   // cobrar lo devuelve, igual que quitar la fila o borrar la cuenta vacía. Va ANTES de los canjes y de todo lo demás (también en

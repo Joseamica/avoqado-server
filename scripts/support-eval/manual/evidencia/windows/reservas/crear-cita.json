@@ -1,7 +1,7 @@
 {
   "pagina": "windows/reservas/crear-cita",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75",
+  "sourceRef": "34d9921851d12555a99acfda83eb5f9a06d0850f",
   "version": "2.25.76-escritorio",
   "pasos": [
     {
@@ -217,7 +217,7 @@
     {
       "ruta": "Antes: sin activar, «Más» ofrece «Reservaciones»",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 759
+      "linea": 761
     },
     {
       "ruta": "Antes: el botón «Activar reservas»",
@@ -287,7 +287,7 @@
     {
       "ruta": "Problema: «Quitar» en la fila de la lista de espera",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistScreen.kt",
-      "linea": 297
+      "linea": 281
     },
     {
       "ruta": "Problema: el SERVIDOR busca la misma ficha o teléfono, a la misma hora y con el mismo servicio",
@@ -342,7 +342,22 @@
     {
       "ruta": "Problema: el Calendario se pone al día solo cada 30 segundos, y con el PIN la recarga vuelve a dar «no»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarViewModel.kt",
-      "linea": 103
+      "linea": 106
+    },
+    {
+      "ruta": "Problema: con internet la búsqueda es de todo el negocio, y dice si hay más («… escribe más para afinar»)",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/domain/BusquedaDeClientes.kt",
+      "linea": 78
+    },
+    {
+      "ruta": "Problema: «Sin conexión: buscando sólo entre los clientes guardados en este aparato»",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/domain/BusquedaDeClientes.kt",
+      "linea": 17
+    },
+    {
+      "ruta": "Problema: «No se pudo buscar en el servidor: mostrando sólo los clientes guardados en este aparato»",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/domain/BusquedaDeClientes.kt",
+      "linea": 24
     }
   ],
   "aparato": {

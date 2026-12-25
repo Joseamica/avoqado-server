@@ -8,6 +8,7 @@
 import type { Request, Response, NextFunction } from 'express'
 
 import logger from '@/config/logger'
+import { mensajeSinFuncion } from '@/mcp/planGate'
 import {
   getSalesSummary,
   SalesSummaryFilters,
@@ -255,7 +256,7 @@ export async function salesSummaryExport(req: Request, res: Response, next: Next
         // FeatureGate/upsell + this dialog's catch read `featureCode` + `subscriptionRequired`.
         res.status(403).json({
           error: 'Feature not available',
-          message: `This venue does not have access to the TRANSACTION_EXPORT feature. Please subscribe to enable this feature.`,
+          message: await mensajeSinFuncion('TRANSACTION_EXPORT', venueId),
           featureCode: 'TRANSACTION_EXPORT',
           subscriptionRequired: true,
         })

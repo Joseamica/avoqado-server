@@ -196,7 +196,7 @@ export async function getMenu(req: Request, res: Response) {
 
 /**
  * POST /quote — S10: con sesión de la clienta, además sus beneficios (`req.body.beneficios` = lo que eligió usar). Con `salidaCodigo`
- * (hz:a5bfc2b4:D1), lo que se vende a la hora de su salida.
+ * (hz:a5bfc2b4:D1), lo que se vende a la hora de su salida; con `usarPaquetes`, lo que ya pagó con su paquete sale en $0.
  */
 export async function postQuote(req: Request, res: Response) {
   try {
@@ -206,6 +206,7 @@ export async function postQuote(req: Request, res: Response) {
     const q = await cotizarConBeneficios(venueOf(req).id, req.body.items, {
       customerId: clientaDeLaSesion(auth),
       eleccion: req.body.beneficios ?? null,
+      usarPaquetes: req.body.usarPaquetes,
       ...(codigo ? { now: await horaDeSuSalida(req, codigo) } : {}),
     })
     return res.json({ success: true, data: toPublicQuote(q) })

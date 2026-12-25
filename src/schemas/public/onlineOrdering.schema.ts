@@ -58,6 +58,9 @@ const cartItem = z.object({
     .max(30, 'Demasiadas opciones en un producto')
     .optional(),
   note,
+  // Créditos en el carrito (hz:a5bfc2b4:D1, aditivos): «págalo aparte», y cuántas unidades vio pagadas con su paquete.
+  aparte: z.boolean().optional(),
+  conPaquete: z.number().int('La cantidad debe ser un número entero').min(0).max(MAX_LINE_QUANTITY).optional(),
 })
 
 /** Un renglón: un producto o un paquete de la tienda (paquete en el folio, hz:433063d4:D18), nunca los dos; el paquete va de uno. */
@@ -67,6 +70,10 @@ const renglon = cartItem
     path: ['productId'],
   })
   .refine(i => i.creditPackId === undefined || i.quantity === 1, { message: 'Un paquete se compra de uno en uno', path: ['quantity'] })
+  .refine(i => i.conPaquete === undefined || (i.productId !== undefined && i.conPaquete <= i.quantity), {
+    message: 'Tu paquete no puede cubrir más de lo que pides',
+    path: ['conPaquete'],
+  })
 
 const items = z.array(renglon).min(1, 'Agrega al menos un producto').max(MAX_CART_LINES, `Máximo ${MAX_CART_LINES} renglones por pedido`)
 
@@ -92,7 +99,13 @@ export const menuSchema = z.object({ params: slugParams, query: z.object({ salid
 
 export const quoteSchema = z.object({
   params: slugParams,
-  body: z.object({ items, beneficios: beneficios.optional(), salidaCodigo: salidaCodigo.optional() }),
+  body: z.object({
+    items,
+    beneficios: beneficios.optional(),
+    salidaCodigo: salidaCodigo.optional(),
+    // hz:a5bfc2b4:D1: la tienda sabe enseñar lo que cubren sus paquetes. Sin él, la respuesta es la de siempre.
+    usarPaquetes: z.boolean().optional(),
+  }),
 })
 
 /** Pedir sin caja prendida: la hora que la tienda le enseñó a la clienta (la misma que dio `GET /info`, en ISO). */

@@ -98,6 +98,7 @@ Un pedido que dice «Para la salida de hoy, 09:00 · Yoga» lo pidió la clienta
 - «Necesitas conexión para pedir autorización»: sin internet no se puede pedir el código y no se guarda nada para después. Vuelve a tocar el botón cuando regrese la conexión.
 - «La autorización ya no sirve. Pide el PIN otra vez.» (o «La autorización ya no sirve para este pedido. Pide el PIN otra vez.»): el pedido cambió o el código ya no vale. Vuelve a tocar el botón y que un gerente ponga su código. Si se perdió la respuesta con el código ya puesto, tocar otra vez no lo pide de nuevo mientras siga en el aparato la misma persona.
 - Si la clienta dice que pidió de mañana y el POS dice «Cambió desde la noche», es el mismo aviso: el total cambió desde que pidió.
+- La nota «Pagado con paquete» en un producto quiere decir que la clienta lo pagó con los créditos de su paquete: el total del pedido ya es sólo lo que falta. Si dice $0.00, toca *Ya llegó*: no se cobra. Entrégalo cuando esté listo; el de la salida de una clase sale solo a su hora. Si no va a venir, toca *Cancelar pedido* antes: después de *Ya llegó* ya no se puede cancelar y su crédito no regresa solo. Si al agregar, quitar o regalar algo de ese pedido sale «Este pedido trae algo pagado con paquete: cóbralo o cancélalo completo.», cóbralo como está o cancélalo completo (su crédito regresa solo) y que lo pida otra vez.
 
 ## Sin internet
 

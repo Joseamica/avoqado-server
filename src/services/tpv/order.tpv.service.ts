@@ -4430,7 +4430,7 @@ export async function applyDiscount(
         throw new NotFoundError('Order not found')
       }
       // Pedidos en línea fase 2: un pedido de tarjeta sin cobrar tiene un total fijo (el de la tarjeta apartada).
-      await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId })
+      const enLinea = await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId }, { soloRebaja: true })
       // Fetch order with version check
       const order = await tx.order.findUnique({
         where: { id: orderId, venueId },
@@ -4535,9 +4535,10 @@ export async function applyDiscount(
       discountAmount = Math.min(discountAmount, remainingDiscountable)
       // hz:e0b12f00:D1 (founder, 6-nov): dejar en $0 lo que queda de los productos es una cortesía. Con este importe, en centavos;
       // aquí dos de 50 % sí pueden agotar la cuenta (cada % es sobre el subtotal: Codex r1, «bases»).
-      if (!input.puedeRegalar && remainingDiscountable > 0 && Math.round(discountAmount * 100) >= Math.round(remainingDiscountable * 100)) {
-        throw new RegaloSinPermisoError()
-      }
+      const regala = remainingDiscountable > 0 && Math.round(discountAmount * 100) >= Math.round(remainingDiscountable * 100)
+      // hz:a5bfc2b4:D1: y una cortesía se frena si el pedido trae algo del paquete.
+      if (regala && enLinea) await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId })
+      if (regala && !input.puedeRegalar) throw new RegaloSinPermisoError()
 
       logger.info(`  💰 Calculated discount: $${discountAmount} (disponible: $${remainingDiscountable})`)
 

@@ -83,7 +83,7 @@
       ]
     },
     "android/clientes/canjear-credito": {
-      "sha256": "2c9559a8ae65a55e7edc02f541cf17916de37c01098b12f41b1ece5165555290",
+      "sha256": "a9b8eea8e4083285e472d39b1056615d1e53d96c60364f5981d883843ee8a527",
       "requiredPermissions": [
         "customers:read",
         "creditPacks:read",
@@ -447,7 +447,7 @@
       ]
     },
     "android/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar": {
-      "sha256": "835626327246e39e9bd5229745a22d670a22b0ffe3a22143e7717d9b19bbfbb2",
+      "sha256": "ae9a51359fac4829b2dfe2407f6be347eba66f1ba27ce9cc01e91acd03cb9579",
       "requiredPermissions": [
         "payments:create",
         "orders:update"
@@ -528,7 +528,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/crear-cita": {
-      "sha256": "087a910eb9718e511eec5a409f4e89f60c7054b9c3426e8c35b69eecc9d97a7e",
+      "sha256": "7b2bf273983acbc72ae5bb88c0d5324dad14f505a1187a5943aeca579396900a",
       "requiredPermissions": [
         "reservations:read",
         "reservations:create",
@@ -539,7 +539,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/inscribir-a-una-clase": {
-      "sha256": "90352e3de134afee3d2c911fd395dd8d7cce8f858a0e3e6a6d076a51777f8a6f",
+      "sha256": "935fb373fb2b34732c651263ada57c1a75af5c695f70417b50b03a9b94bfea68",
       "requiredPermissions": [
         "reservations:read",
         "reservations:create",
@@ -549,7 +549,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/lista-de-espera": {
-      "sha256": "a3700e6ebd69ea474c39d9f98b61672a8a4db22deb204a80b6d880af8b55e544",
+      "sha256": "2cbfa8fa2dd63f82df83965f599e37ad546382391060e2db96e22ba820c8bd52",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1164,14 +1164,14 @@
       ]
     },
     "dashboard/menu/crear-o-editar-paquete-de-creditos": {
-      "sha256": "4d349d6ae171bdc67d524cac46d428b0d5aacf1f3e75c638a871372b240a87e5",
+      "sha256": "8cd43350c8e3221ffdab753e39d5c9f4d333008c8507d5759137b3cd4539d734",
       "requiredPermissions": [
         "menu:read",
         "creditPacks:read"
       ]
     },
     "dashboard/menu/crear-o-editar-servicio": {
-      "sha256": "cc985533cc26eec48ac505184cebb1fe7f358dd37454c513a23647ef2390d9e4",
+      "sha256": "3a0bde0d865943f7da383172da3c2ce531bf66b63e23badc2c77c25a2f9756c2",
       "requiredPermissions": [
         "menu:read"
       ]
@@ -1230,8 +1230,17 @@
         "orders:update"
       ]
     },
+    "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea": {
+      "sha256": "b980c74f324af348de3b5a4df5cff76120306caad7cffc47370aba1362e8d519",
+      "requiredPermissions": [
+        "creditPacks:read",
+        "menu:update"
+      ],
+      "featureCode": "ONLINE_ORDERING",
+      "gateKind": "FEATURE"
+    },
     "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea": {
-      "sha256": "3af7659b4de185944d01349badb88c4a187484b606c23bbd0d283599dfd970e1",
+      "sha256": "1e2892bb3474bd3c606144914da60ca5ca97986d42f65d4ed321f759bcc8d37f",
       "requiredPermissions": [
         "creditPacks:update"
       ],
@@ -1419,7 +1428,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/configurar-reservaciones-avanzadas": {
-      "sha256": "59542b7249f1e322165837837d83fb8073493f6c479c77d0c51d7096ba954bf8",
+      "sha256": "d0e490941e1dbb53de10778593eab2aa3e6ed7c6db2e6c39c877836fb232b1eb",
       "requiredPermissions": [
         "reservations:update"
       ],
@@ -1435,7 +1444,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/crear-cita": {
-      "sha256": "c2a22142e19d9624572f6b28a695899612b815a8468d5d307802d19c7e5897af",
+      "sha256": "0f76e572be263006f0971cb54e7b101470a847697d17bfb0b2f5b1680f23f89d",
       "requiredPermissions": [
         "reservations:read",
         "reservations:create"
@@ -1820,7 +1829,7 @@
       ]
     },
     "tpv/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar": {
-      "sha256": "8f9b1c535090f1d69440eaf868c3c9295627d6b9b63cfca1432f356cda7a3419",
+      "sha256": "47b6cee11d506796fbd167838d30f839c71981f34a8577ad4d238f2714c72beb",
       "requiredPermissions": [
         "payments:create",
         "orders:update"
@@ -1956,7 +1965,7 @@
       ]
     },
     "windows/clientes/canjear-credito": {
-      "sha256": "ab573ea41b002ecda8faaa5fe4dde4955d6c6b82d006538e647e741527d63aff",
+      "sha256": "f734c6748558e1d853f06a628d28d5f471ccf4358cb9a16d33286de4ae2994cd",
       "requiredPermissions": [
         "customers:read",
         "creditPacks:read",
@@ -2393,7 +2402,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/crear-cita": {
-      "sha256": "35e1d11c51f7e07fa981a04b1299ff8aa88e91e0af10aa9f28da17e2d8bc53fd",
+      "sha256": "0b3c1ef4bf6edc9d605534a5d8b3f107c81c9f17c24a8835df5188568ebd93b0",
       "requiredPermissions": [
         "reservations:create",
         "customers:read",
@@ -2403,7 +2412,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/inscribir-a-una-clase": {
-      "sha256": "e09ed04534391e726230ef2f8e64f465a5299aef479fcd5e2698e3f018b3b183",
+      "sha256": "5de94baa0b972688dae6054f8ceb8b78128e4aa1e624adbfd9a108b4d853bfdb",
       "requiredPermissions": [
         "reservations:read",
         "reservations:create",
@@ -2413,7 +2422,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/lista-de-espera": {
-      "sha256": "c5ad8f18abd9420f6bbcc6d36540629d74616d151224435e07c0a2a5a6220bfd",
+      "sha256": "0eb32157947bb4d4d79557ed6d41fddbaf33ab0a54ac2b7f1c99001d60109a0c",
       "requiredPermissions": [
         "reservations:read"
       ],

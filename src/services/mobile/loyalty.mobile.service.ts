@@ -379,7 +379,7 @@ export async function redeemPointsToOrderInTransaction(
   // quedó (la cuenta y su clienta ya la apuntan). Se resuelve bajo el candado de la cuenta, antes de decidir.
   customerId = (await fichaVigenteEnTx(tx, venueId, customerId)).id
   // Pedidos en línea fase 2: un pedido de tarjeta sin cobrar tiene un total fijo (el de la tarjeta apartada).
-  await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId })
+  await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId }, { soloRebaja: true })
   const order = await tx.order.findFirst({
     where: { id: orderId, venueId },
     select: {

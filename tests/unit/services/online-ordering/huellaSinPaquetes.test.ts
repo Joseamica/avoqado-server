@@ -42,4 +42,14 @@ describe('huella de un carrito sin paquetes', () => {
     expect(conPaquete('cpack00000000000000000001')).not.toBe(conPaquete('cpack00000000000000000002'))
     expect(conPaquete('cpack00000000000000000001')).not.toBe(onlineOrderRequestHash(entradaFija))
   })
+
+  it('hz:a5bfc2b4:D1: cuántas pagó con su paquete sí es parte del pedido; «págalo aparte» y un cero, no', () => {
+    const con = (extra: object) =>
+      onlineOrderRequestHash({ ...entradaFija, items: entradaFija.items.map((item, i) => (i === 0 ? { ...item, ...extra } : item)) })
+    expect(con({ conPaquete: 1 })).not.toBe(con({}))
+    expect(con({ conPaquete: 1 })).not.toBe(con({ conPaquete: 2 }))
+    for (const extra of [{ aparte: true }, { aparte: false }, { conPaquete: 0 }])
+      expect(con(extra)).toBe(onlineOrderRequestHash(entradaFija))
+    expect(con({ conPaquete: 1, aparte: true })).toBe(con({ conPaquete: 1 }))
+  })
 })

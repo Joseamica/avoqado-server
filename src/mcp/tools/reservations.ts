@@ -20,7 +20,13 @@ import {
   updateReservation,
   type UpdateReservationInput,
 } from '@/services/dashboard/reservation.dashboard.service'
-import { getReservationSettings, prendeCobroEnLinea, updateReservationSettings } from '@/services/dashboard/reservationSettings.service'
+import {
+  dejaDepositoSinMonto,
+  getReservationSettings,
+  MENSAJE_DEPOSITO_SIN_MONTO,
+  prendeCobroEnLinea,
+  updateReservationSettings,
+} from '@/services/dashboard/reservationSettings.service'
 import {
   checkInReservationAndOpenOrder,
   cuentaQueAbrioLaLlegada,
@@ -156,7 +162,7 @@ const RESERVATION_FIELD_LABELS: Record<string, string> = {
   waitlistEnabled: 'Lista de espera habilitada',
   waitlistMaxSize: 'Tamaño máximo de lista de espera',
   waitlistPriorityMode: 'Modo de prioridad de lista de espera',
-  waitlistNotifyWindow: 'Ventana de notificación (min)',
+  waitlistNotifyWindow: 'Ventana de notificación (min; hoy no se usa)',
   publicBookingEnabled: 'Reservaciones online habilitadas',
   requirePhone: 'Requerir teléfono',
   requireEmail: 'Requerir email',
@@ -1131,8 +1137,8 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
     {
       venueId: z.string().describe('Venue to configure (must be in your scope)'),
       // Scheduling
-      slotIntervalMin: z.number().int().positive().optional().describe('Minutes between bookable slots (e.g. 15, 30)'),
-      defaultDurationMin: z.number().int().positive().optional().describe('Default reservation/appointment length in minutes'),
+      slotIntervalMin: z.number().int().min(5).max(120).optional().describe('Minutes between bookable slots (e.g. 15, 30)'),
+      defaultDurationMin: z.number().int().min(15).max(480).optional().describe('Default reservation/appointment length in minutes'),
       autoConfirm: z.boolean().optional().describe('Auto-confirm new bookings instead of leaving them PENDING'),
       maxAdvanceDays: z.number().int().positive().optional().describe('How many days ahead guests can book'),
       minNoticeMin: z.number().int().min(0).optional().describe('Minimum minutes of notice before a booking start'),
@@ -1151,7 +1157,13 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
           "Nightly renewal reminder (kiosk Phase 9). OFF by default. When ON, customers whose pack is running out or about to expire get an email with a renewal link — but ONLY those who gave marketing consent. Messages go out in the venue name, so this is the venue owner's call.",
         ),
       pacingMaxPerSlot: z.number().int().positive().nullable().optional().describe('Max bookings per slot; null = no limit'),
-      onlineCapacityPercent: z.number().int().min(0).max(100).optional().describe('% of capacity exposed to online booking (e.g. 100, 50)'),
+      onlineCapacityPercent: z
+        .number()
+        .int()
+        .min(1)
+        .max(100)
+        .optional()
+        .describe('% of capacity exposed to online booking (1-100). To stop online booking use publicBookingEnabled:false'),
       capacityMode: z
         .enum(['pacing', 'per_staff'])
         .optional()
@@ -1162,7 +1174,9 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         // breaks every public/app booking (the service write-guard also rejects it).
         .enum(['none', 'deposit', 'prepaid'])
         .optional()
-        .describe('Deposit handling (needs Stripe for anything but none). card_hold no está disponible aún.'),
+        .describe(
+          'Deposit handling (needs Stripe for anything but none, and depositFixedAmount or depositPercentage; without one nothing is charged). card_hold no está disponible aún.',
+        ),
       depositFixedAmount: z.number().min(0).nullable().optional().describe('Fixed deposit amount in pesos (or null)'),
       depositPercentage: z.number().min(0).max(100).nullable().optional().describe('Deposit as % of total (or null)'),
       depositPartySizeGte: z
@@ -1189,10 +1203,18 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       creditLateRefundPercent: z.number().min(0).max(100).optional().describe('% credit refunded for a late cancel'),
       creditNoShowRefund: z.boolean().optional().describe('Refund credits on a no-show'),
       // Waitlist
-      waitlistEnabled: z.boolean().optional().describe('Enable the waitlist'),
+      waitlistEnabled: z
+        .boolean()
+        .optional()
+        .describe('Enable the waitlist (kept by the staff: no automatic notice is sent when a spot opens)'),
       waitlistMaxSize: z.number().int().positive().optional().describe('Max people on the waitlist'),
       waitlistPriorityMode: z.enum(['fifo', 'party_size', 'broadcast']).optional().describe('Waitlist priority strategy'),
-      waitlistNotifyWindow: z.number().int().positive().optional().describe('Minutes a notified guest has to claim a freed slot'),
+      waitlistNotifyWindow: z
+        .number()
+        .int()
+        .positive()
+        .optional()
+        .describe('Stored but NOT used today: Avoqado does not notify the waitlist when a spot opens; the staff contacts them'),
       // Public online booking
       publicBookingEnabled: z.boolean().optional().describe('Enable online (public) booking'),
       requirePhone: z.boolean().optional().describe('Require phone for online booking'),
@@ -1213,8 +1235,11 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       reminderChannels: z
         .array(z.enum(['email', 'sms', 'whatsapp']))
         .optional()
-        .describe('Reminder channels'),
-      reminderMinBefore: z.array(z.number().int().positive()).optional().describe('Minutes-before to send each reminder, e.g. [120, 1440]'),
+        .describe('Reminder channels. sms is NOT sent today (no SMS service): offer email or whatsapp'),
+      reminderMinBefore: z
+        .array(z.number().int().positive().max(10080))
+        .optional()
+        .describe('Minutes-before to send each reminder, e.g. [120, 1440]; max 10080 (1 week)'),
       confirm: z.boolean().optional().describe('Must be true to actually save; without it you get a preview of the changes'),
     },
     async ({ venueId, confirm, ...fields }) => {
@@ -1252,6 +1277,8 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
             'Este negocio no puede cobrar en línea todavía. Conecta Stripe en Configuración › Integraciones antes de activar depósitos o pago por adelantado en reservaciones (Mercado Pago aún no cobra reservaciones); mientras tanto usa «Pagar en el local».',
         })
       }
+
+      if (dejaDepositoSinMonto(current, update)) return text({ ok: false, error: MENSAJE_DEPOSITO_SIN_MONTO })
 
       if (!confirm) {
         // Show each change as label + CURRENT → NEW so the operator can catch a

@@ -16,7 +16,7 @@ let avisosEnCurso = false
 /**
  * Auto no-show worker.
  *
- * When a reservation passes its `startsAt + noShowGraceMin` deadline without a
+ * When a reservation passes its `max(startsAt, createdAt) + noShowGraceMin` deadline without a
  * check-in, mark it `NO_SHOW`. If the venue has `noShowFeePercent` configured
  * and the reservation has a paid deposit, the worker also records the fee
  * intent (`noShowFeeAmount` + future `noShowFeeCapturedAt`). Actual fund
@@ -104,7 +104,9 @@ export class ReservationAutoNoShowJob {
         const graceMin = settings.noShowGraceMin ?? 0
         if (graceMin <= 0) continue
 
-        const graceDeadline = new Date(reservation.startsAt.getTime() + graceMin * 60_000)
+        // Quien llegó sin cita se anota con una hora que ya pasó: la tolerancia cuenta desde que se creó (hz:0adff0ce:D14).
+        const desde = Math.max(reservation.startsAt.getTime(), reservation.createdAt.getTime())
+        const graceDeadline = new Date(desde + graceMin * 60_000)
         if (graceDeadline > now) continue // still inside the grace window
 
         try {

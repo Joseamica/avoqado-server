@@ -1,4 +1,5 @@
 import { OnlineOrderChargeStatus, Prisma, type OnlineOrderGuardado } from '@prisma/client'
+import { partesDelRenglon } from '@/services/credits/paqueteDelPedido'
 import prisma from '@/utils/prismaClient'
 import { AL_LLEGAR_CERRADOS_VISIBLES_MS, MAX_CART_LINES } from '../constants'
 import { plazosDeSalida, salidaALaVista, valeHastaDeHoy, type SalidaALaVista } from '../salida/proyeccion'
@@ -114,7 +115,10 @@ export function buscarPagadoWhere(q: string): Prisma.OnlineOrderWhereInput {
   }
 }
 
-/** Los renglones con nombre de varios guardados del MISMO negocio, con dos lecturas en total (nunca una por guardado). */
+/**
+ * Los renglones con nombre de varios guardados del MISMO negocio, con dos lecturas en total (nunca una por guardado). hz:a5bfc2b4:D1: lo que
+ * pagó su paquete sale en su propio renglón, igual que en la cuenta que nacerá al llegar.
+ */
 export async function renglonesDeGuardados(
   venueId: string,
   requests: Array<OnlineOrderGuardado['request']>,
@@ -137,12 +141,14 @@ export async function renglonesDeGuardados(
   ])
   const nombre = new Map<string, string>([...productos, ...extras].map(x => [x.id, x.name]))
   return porGuardado.map(lista =>
-    lista.map(i => ({
-      name: i.productId ? (nombre.get(i.productId) ?? null) : null,
-      quantity: i.quantity,
-      note: i.note ?? null,
-      modifiers: (i.modifiers ?? []).map(m => ({ name: nombre.get(m.modifierId) ?? null, quantity: m.quantity ?? 1 })),
-    })),
+    lista.flatMap(i =>
+      partesDelRenglon(i).map(({ quantity, note }) => ({
+        name: i.productId ? (nombre.get(i.productId) ?? null) : null,
+        quantity,
+        note,
+        modifiers: (i.modifiers ?? []).map(m => ({ name: nombre.get(m.modifierId) ?? null, quantity: m.quantity ?? 1 })),
+      })),
+    ),
   )
 }
 

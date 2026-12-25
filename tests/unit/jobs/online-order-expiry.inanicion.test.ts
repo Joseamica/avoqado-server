@@ -128,6 +128,7 @@ const pasada = () =>
     soltarSalidas: jest.fn().mockResolvedValue(0),
     marcarSinLlegada: jest.fn().mockResolvedValue(0),
     cerrarCobrosFallidos: jest.fn().mockResolvedValue(0),
+    regresarDeGuardadosMuertos: jest.fn().mockResolvedValue(0),
   }).checkNow()
 
 const sinDinero = (i: number, extra: Partial<Fila> = {}): Fila => ({

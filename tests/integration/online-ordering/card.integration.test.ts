@@ -501,6 +501,8 @@ describe('Pedidos en línea con tarjeta — borrador + sesión (integration, rea
         whatsappConsent: false,
         requiresAcceptance: true,
         channel: null,
+        paquete: 'GASTAR',
+        ahora: new Date(),
       })
       await tx.onlineOrderCharge.update({ where: { id: c.id }, data: { status: 'AUTHORIZED', onlineOrderId: created.onlineOrderId } })
     })
@@ -672,6 +674,8 @@ describe('Pedidos en línea con tarjeta — borrador + sesión (integration, rea
         whatsappConsent: false,
         requiresAcceptance: true,
         channel: null,
+        paquete: 'GASTAR',
+        ahora: new Date(),
       }),
     )
     authSpy.mockResolvedValue(authorized())
@@ -845,6 +849,8 @@ describe('Pedidos en línea con tarjeta — borrador + sesión (integration, rea
         whatsappConsent: false,
         requiresAcceptance: true,
         channel: null,
+        paquete: 'GASTAR',
+        ahora: new Date(),
       }),
     )
     await moveOrderToTable(venueId!, pickupOrder.orderId, mesa.id)

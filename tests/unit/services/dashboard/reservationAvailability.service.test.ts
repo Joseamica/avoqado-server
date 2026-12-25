@@ -432,6 +432,37 @@ describe('Reservation Availability Service', () => {
         const result = await getSlots({ ignoreMinNotice: true }, conAviso)
         expect(result[0].startsAt.toISOString()).toBe(`${TEST_DATE}T09:00:00.000Z`)
       })
+
+      it('«Crear cita» del panel: con `includePast`, la hora que ya empezó sale con las mesas libres de ese momento', async () => {
+        jest.setSystemTime(new Date(`${TEST_DATE}T11:02:00.000Z`))
+        const once = `${TEST_DATE}T11:00:00.000Z`
+        const horas = (slots: { startsAt: Date }[]) => slots.map(slot => slot.startsAt.toISOString())
+        expect(horas(await getSlots({ ignoreMinNotice: true }, conAviso))).not.toContain(once)
+
+        const result = await getSlots({ ignoreMinNotice: true, includePast: true }, conAviso)
+        expect(result[0].startsAt.toISOString()).toBe(`${TEST_DATE}T08:00:00.000Z`)
+        expect(result.find(slot => slot.startsAt.toISOString() === once)?.availableTables).toHaveLength(1)
+      })
+    })
+
+    it('con los turnos del día guardados al revés (primero la tarde), sigue viendo las citas que ya hay', async () => {
+      const ranges = [
+        { open: '16:00', close: '20:00' },
+        { open: '09:00', close: '13:00' },
+      ]
+      const operatingHours = Object.fromEntries(
+        Object.keys(defaultModuleConfig.operatingHours).map(dia => [dia, { enabled: true, ranges }]),
+      )
+      prismaMock.reservation.findMany.mockResolvedValue([])
+      prismaMock.table.findMany.mockResolvedValue([createMockTable()])
+      prismaMock.staff.findMany.mockResolvedValue([])
+
+      const result = await getSlots({}, { ...defaultModuleConfig, operatingHours })
+
+      expect(result[0].startsAt.toISOString()).toBe(`${TEST_DATE}T09:00:00.000Z`)
+      const { where } = prismaMock.reservation.findMany.mock.calls[0][0] as any
+      expect(where.blockedEndsAt.gt.toISOString()).toBe(`${TEST_DATE}T09:00:00.000Z`)
+      expect(where.startsAt.lt.toISOString()).toBe(`${TEST_DATE}T20:00:00.000Z`)
     })
 
     it('should use custom slot interval from module config', async () => {
