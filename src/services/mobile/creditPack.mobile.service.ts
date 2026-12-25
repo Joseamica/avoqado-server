@@ -82,7 +82,7 @@ export async function grantPackInTx(
     if (priorCount >= pack.maxPerCustomer) {
       if (!topeSoloAviso) throw new BadRequestError(`El cliente alcanzó el máximo de ${pack.maxPerCustomer} compra(s) de este paquete`)
       sobreElTope = pack.maxPerCustomer
-      note = [note, `Ya cobrado: entregado sobre el máximo de ${sobreElTope} por clienta`].filter(Boolean).join(' · ')
+      note = [note, `Ya cobrado: entregado sobre el máximo de ${sobreElTope} por cliente`].filter(Boolean).join(' · ')
     }
   }
 

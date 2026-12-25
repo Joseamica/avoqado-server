@@ -2031,7 +2031,7 @@ describe('Pedir sin caja prendida («al llegar») por el MCP', () => {
           total: 186,
           platillos: ['2 × Flautas'],
           efecto:
-            'Ya se cobraron $186.00 con tarjeta y venció el 22 dic a las 14:00 sin que nadie registrara la llegada de la clienta. Al confirmar dices que SÍ se lo llevó: queda como entregado y se descuenta del inventario. No manda comanda a la cocina, no mueve dinero y no se le avisa a la clienta.',
+            'Ya se cobraron $186.00 con tarjeta y venció el 22 dic a las 14:00 sin que nadie registrara la llegada del cliente. Al confirmar dices que SÍ se lo llevó: queda como entregado y se descuenta del inventario. No manda comanda a la cocina, no mueve dinero y no se le avisa al cliente.',
         },
         mensaje: 'Vuelve a llamar con confirm:true para aplicarlo.',
       })
@@ -2061,7 +2061,7 @@ describe('Pedir sin caja prendida («al llegar») por el MCP', () => {
       await seNiega('DELIVERED_NO_ARRIVAL', {
         status: 'ACCEPTED',
         error:
-          'Este pedido ya pagado todavía puede recogerse (vence a las 20:00): cuando llegue la clienta, la cajera toca «Ya llegó». No se aplicó nada.',
+          'Este pedido ya pagado todavía puede recogerse (vence a las 20:00): cuando llegue el cliente, la cajera toca «Ya llegó». No se aplicó nada.',
       })
       fila({ noArrivalAt: null })
       await seNiega('DELIVERED_NO_ARRIVAL', {
@@ -2089,7 +2089,7 @@ describe('Pedir sin caja prendida («al llegar») por el MCP', () => {
           await seNiega(action, {
             status: 'ACCEPTED',
             error:
-              'Este pedido ya se pagó y venció sin que se registrara la llegada. Si la clienta sí se lo llevó, usa DELIVERED_NO_ARRIVAL; si no, devuélvelo con online_order_card_refund. No se aplicó nada.',
+              'Este pedido ya se pagó y venció sin que se registrara la llegada. Si el cliente sí se lo llevó, usa DELIVERED_NO_ARRIVAL; si no, devuélvelo con online_order_card_refund. No se aplicó nada.',
           })
         }
       }
@@ -2098,7 +2098,7 @@ describe('Pedir sin caja prendida («al llegar») por el MCP', () => {
         await seNiega(action, {
           status: 'ACCEPTED',
           error:
-            'Este pedido ya se pagó y espera a que llegue la clienta: todavía no se prepara. Cuando llegue, la cajera toca «Ya llegó». No se aplicó nada.',
+            'Este pedido ya se pagó y espera a que llegue el cliente: todavía no se prepara. Cuando llegue, la cajera toca «Ya llegó». No se aplicó nada.',
         })
       }
     })
@@ -2107,12 +2107,12 @@ describe('Pedir sin caja prendida («al llegar») por el MCP', () => {
       await seNiega('CANCEL', {
         status: 'ACCEPTED',
         error:
-          'Este pedido con tarjeta no se cancela: para regresarle el dinero a la clienta usa online_order_card_refund, que también lo cierra. No se aplicó nada.',
+          'Este pedido con tarjeta no se cancela: para regresarle el dinero al cliente usa online_order_card_refund, que también lo cierra. No se aplicó nada.',
       })
       mockGetInboxOrder.mockResolvedValue({ ...pagado, refundRequestedAt: '2026-12-23T17:00:00.000Z' })
       await seNiega('CANCEL', {
         status: 'ACCEPTED',
-        error: 'Este pedido ya se está devolviendo a la clienta. No se aplicó nada.',
+        error: 'Este pedido ya se está devolviendo al cliente. No se aplicó nada.',
       })
       await seNiega('DELIVERED_NO_ARRIVAL', {
         status: 'ACCEPTED',
@@ -2171,7 +2171,7 @@ describe('Pedir sin caja prendida («al llegar») por el MCP', () => {
 
     it('la descripción no promete un aviso a la clienta, y «Ya llegó» no se puede marcar desde aquí', () => {
       const d = descriptions.get('online_order_respond')!
-      expect(d).toMatch(/DELIVERED_NO_ARRIVAL \(«Ya se entregó»\).*no se le avisa a la clienta/)
+      expect(d).toMatch(/DELIVERED_NO_ARRIVAL \(«Ya se entregó»\).*no se le avisa al cliente/)
       expect(d).toMatch(/«Ya llegó».*la caja/)
       const { action } = shapes.get('online_order_respond')!
       expect(action.options).toEqual(['ACCEPT', 'REJECT', 'READY', 'DELIVERED', 'CANCEL', 'PREPARE_NOW', 'DELIVERED_NO_ARRIVAL'])
@@ -2199,7 +2199,7 @@ describe('Pedir sin caja prendida («al llegar») por el MCP', () => {
       expect(prender).toMatchObject({ ok: false, requiresConfirmation: true })
       expect(prender.preview.cambios).toEqual([{ campo: 'cardAlLlegar', de: false, a: true, resumen: RESUMEN }])
       expect(prender.preview.efecto).toBe(
-        'Con la caja apagada, a la clienta se le cobra su tarjeta AL PEDIR y su pedido se prepara cuando llegue.',
+        'Con la caja apagada, al cliente se le cobra su tarjeta AL PEDIR y su pedido se prepara cuando llegue.',
       )
       expect(mockUpdateSettings).not.toHaveBeenCalled()
 

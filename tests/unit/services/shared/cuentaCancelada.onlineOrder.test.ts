@@ -1038,9 +1038,9 @@ describe('S9 v5 (U1) — notarDineroEnFolioCerradoEnTx: dinero que ENTRA a un fo
       staffId: GERENTE,
       ...extra,
     })
-  const S9 = 'Pedido #WK7QX: se cobró después de vencer y se respetó su precio; su beneficio de $85.00 ya había regresado a la clienta.'
+  const S9 = 'Pedido #WK7QX: se cobró después de vencer y se respetó su precio; su beneficio de $85.00 ya había regresado al cliente.'
   const D2 =
-    'Pedido #WK7QX: llegó un cobro después de cancelarse y la cuenta sigue cancelada; su beneficio de $85.00 ya había regresado a la clienta. Decide si lo devuelves o reabres la cuenta.'
+    'Pedido #WK7QX: llegó un cobro después de cancelarse y la cuenta sigue cancelada; su beneficio de $85.00 ya había regresado al cliente. Decide si lo devuelves o reabres la cuenta.'
 
   it('fuera de WEB: cero consultas (la ruta caliente de la terminal y el POS)', async () => {
     const { tx } = txNota({ cortesia: 85 })

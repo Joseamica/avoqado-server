@@ -249,10 +249,10 @@ type Retirada = { orderNumber: string; status: OnlineOrderStatus; arrivedAt: Dat
 
 /** Cómo queda el pedido si el banco no aceptó devolverlo. D661 (B3): un «No lo recogió» reservado por el papel sigue cerrado. */
 function comoQueda(r: Retirada): string {
-  if (r.efecto === 'EN_ESPERA') return 'sigue esperando a que llegue; si la clienta no lo quiere'
-  if (r.efecto === 'SIN_LLEGADA') return 'sigue como «Pagado · sin llegada registrada»; si la clienta lo reclama'
-  if (r.efecto === 'POR_ENTREGAR') return 'vuelve a «Por entregar»; si la clienta no lo quiere'
-  return `sigue como «${marcaDelCorte(r)}»; si la clienta lo reclama`
+  if (r.efecto === 'EN_ESPERA') return 'sigue esperando a que llegue; si el cliente no lo quiere'
+  if (r.efecto === 'SIN_LLEGADA') return 'sigue como «Pagado · sin llegada registrada»; si el cliente lo reclama'
+  if (r.efecto === 'POR_ENTREGAR') return 'vuelve a «Por entregar»; si el cliente no lo quiere'
+  return `sigue como «${marcaDelCorte(r)}»; si el cliente lo reclama`
 }
 
 /**
@@ -1045,7 +1045,7 @@ async function decidirDevolucionEnTx(tx: Prisma.TransactionClient, s: Solicitud)
     if (!borrador.customerId) {
       throw new GiftCardError(
         'STORE_CREDIT_CUSTOMER_REQUIRED',
-        'Este pedido no tiene una clienta con cuenta: no hay a quién abonarle el saldo a favor. Puedes devolverlo a su tarjeta; no se aplicó nada.',
+        'Este pedido no tiene un cliente con cuenta: no hay a quién abonarle el saldo a favor. Puedes devolverlo a su tarjeta; no se aplicó nada.',
         400,
       )
     }

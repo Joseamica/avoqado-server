@@ -39,7 +39,7 @@ export function itemNotReturnable(reason: LineBlockReason, orderItemId: string |
     NOTHING_LEFT_TO_REFUND: 'De esta venta ya no queda dinero por devolver para estos productos.',
     SERIALIZED_ITEM: 'Los productos con número de serie no se cambian.',
     ONLINE_CARD:
-      'Este pedido se pagó con tarjeta en línea y no admite Cambio. Para regresarle su dinero a la clienta, usa el reembolso del pedido.',
+      'Este pedido se pagó con tarjeta en línea y no admite Cambio. Para regresarle su dinero al cliente, usa el reembolso del pedido.',
     EN_ESPERA: 'Este pedido todavía no se prepara. Reembólsalo y cóbralo de nuevo con lo que quiere.',
   }
   // D661: el dinero de un pedido «Nadie» pagado con tarjeta en línea sólo regresa por la devolución del pedido; no es un renglón: 409.
