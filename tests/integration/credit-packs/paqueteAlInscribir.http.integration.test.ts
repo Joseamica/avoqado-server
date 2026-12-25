@@ -442,6 +442,25 @@ describe('D3 · nunca dos veces por la misma clase', () => {
     )
   })
 
+  it('le pidieron un anticipo y no lo ha pagado: su lugar no se libera solo, así que no se manda a darle otro (hz:0e9fdf20:D1)', async () => {
+    const ana = await nuevaClienta()
+    const clase = await nuevaClase()
+    const { id } = (await inscribir(clase, { customerId: ana })).body
+    const anticipo = (data: Prisma.ReservationUncheckedUpdateInput) => prisma.reservation.update({ where: { id }, data })
+    const pregunta = async () => (await inscribir(clase, { customerId: ana, usePackage: true })).body
+    await anticipo({ depositAmount: 100, depositStatus: 'PENDING', depositRequestedAt: new Date() })
+    const sinPago = {
+      code: 'ALREADY_ENROLLED',
+      message: 'Ya tiene lugar en esta clase y no se ve su pago. Si falta, cóbrala en «Cobrar».',
+    }
+    expect(await pregunta()).toMatchObject(sinPago)
+    await anticipo({ depositStatus: 'PAID', depositPaidAt: new Date() })
+    expect((await pregunta()).message).toBe('Ya tiene lugar en esta clase.')
+    // Devolviéndose, ese dinero ya no la paga.
+    await anticipo({ refundStatus: 'PENDING' })
+    expect(await pregunta()).toMatchObject(sinPago)
+  })
+
   it('su lugar vino de un pase: lo dice, y si quedó en «No se presentó» no manda a un botón que ahí no sale', async () => {
     const ana = await nuevaClienta()
     const clase = await nuevaClase()
