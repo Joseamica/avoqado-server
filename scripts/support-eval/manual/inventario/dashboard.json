@@ -6769,6 +6769,38 @@
       "paginas": ["dashboard/reservaciones/gestionar-reservaciones", "dashboard/reservaciones/confirmar-o-cancelar-reservacion"]
     },
     {
+      "id": "accion:ruta:venue/reservations/:reservationId/anticipo-sin-usar",
+      "tipo": "accion",
+      "nombre": "Anticipo sin usar: ¿Qué pasó en la caja?",
+      "origen": "src/pages/Reservations/components/PreguntaDelAnticipo.tsx:111",
+      "quienLaVe": "Permiso reservations:update; «Le cobramos todo» pide además reservations:cancel (src/pages/Reservations/components/PreguntaDelAnticipo.tsx:87). Quien no lo tiene ve «Pide a un gerente que conteste» (src/pages/Reservations/components/PreguntaDelAnticipo.tsx:119).",
+      "paginas": ["dashboard/reservaciones/anticipo-sin-usar"]
+    },
+    {
+      "id": "accion:ruta:venue/reservations/:reservationId/devolver-anticipo",
+      "tipo": "accion",
+      "nombre": "Devolver anticipo",
+      "origen": "src/pages/Reservations/components/AnticipoCard.tsx:171",
+      "quienLaVe": "Permiso reservations:cancel (src/pages/Reservations/components/AnticipoCard.tsx:113), con el anticipo pagado y sin usar.",
+      "paginas": ["dashboard/reservaciones/pedir-anticipo-de-una-cita"]
+    },
+    {
+      "id": "accion:ruta:venue/reservations/:reservationId/pedir-anticipo",
+      "tipo": "accion",
+      "nombre": "Pedir anticipo",
+      "origen": "src/pages/Reservations/components/AnticipoCard.tsx:230",
+      "quienLaVe": "Permiso reservations:update y una reservación pendiente o confirmada sin depósito (src/pages/Reservations/components/AnticipoCard.tsx:214). Incluye mandar o copiar la liga.",
+      "paginas": ["dashboard/reservaciones/pedir-anticipo-de-una-cita"]
+    },
+    {
+      "id": "accion:ruta:venue/reservations/:reservationId/quitar-anticipo",
+      "tipo": "accion",
+      "nombre": "Quitar anticipo",
+      "origen": "src/pages/Reservations/components/AnticipoCard.tsx:160",
+      "quienLaVe": "Permiso reservations:update, mientras no se ha pagado (src/pages/Reservations/components/AnticipoCard.tsx:152).",
+      "paginas": ["dashboard/reservaciones/pedir-anticipo-de-una-cita"]
+    },
+    {
       "id": "accion:ruta:venue/reservations/:reservationId/cancelar",
       "tipo": "accion",
       "nombre": "Cancelar",
@@ -8523,6 +8555,17 @@
       "origen": "src/components/AvisoDeImpresoraQueNoImprime.tsx:29",
       "quienLaVe": "Permiso printers:read (src/components/AvisoDeImpresoraQueNoImprime.tsx:38); por omisión MANAGER, ADMIN y OWNER. En todos los planes. Rama feat/impresora-que-no-imprime-gerente (ef000af21).",
       "paginas": ["dashboard/impresoras/aviso-de-impresora-que-no-imprime"]
+    },
+    {
+      "id": "accion:ruta:venue/reservations/pedir-anticipo-al-crear-cita",
+      "tipo": "accion",
+      "nombre": "Pedir anticipo — en el formulario de cita",
+      "origen": "src/pages/Reservations/CreateReservation.tsx:793",
+      "quienLaVe": "Quien abre Crear › Cita y tiene reservations:update, con un servicio de $10 o más (src/pages/Reservations/CreateReservation.tsx:614); sin cobros en línea sale en gris (src/pages/Reservations/CreateReservation.tsx:798).",
+      "paginas": [
+        "dashboard/reservaciones/pedir-anticipo-de-una-cita",
+        "dashboard/reservaciones/crear-cita"
+      ]
     }
   ]
 }

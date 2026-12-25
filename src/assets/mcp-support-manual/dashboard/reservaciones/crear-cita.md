@@ -10,7 +10,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: 16c55d520abcb0ff9d099c26d91875bc8790dca4
+sourceRef: 9b018c52b6c58a1fd94fd398b6d935bf48f42028
 keywords:
   - agendar cita
   - nueva reservación
@@ -18,6 +18,7 @@ keywords:
   - reservar a un cliente
   - la cita se quedó guardando
   - no sé si se guardó la cita
+  - pedir anticipo al agendar
 ---
 
 ## Antes de empezar
@@ -40,7 +41,9 @@ Reservaciones es para los negocios que tienen incluida esa función. Necesitas p
 - Si sale «No sabemos si la reserva se guardó», se cortó la conexión. Vuelve a tocar *Guardar* sin cambiar nada: si ya se había guardado, no se crea otra.
 - Si sale «Tu reserva anterior quizá ya se guardó», cambiaste algo después de un corte. Búscala en *Reservaciones* › *Resumen*; si no está, cierra la ventana y créala de nuevo.
 - Si sale «¿Sobre-agendar este horario?», ese horario ya está lleno y la cita todavía no se guarda. Confirma si la quieres de todos modos, o cancela y elige otra hora.
-- Si tu negocio pide depósito al reservar, sólo se pide en las reservas que el cliente hace en línea: la cita que creas aquí no lo pide ni se cancela por falta de pago.
+- Si no ves «Pedir anticipo», todavía no está disponible en tu panel: sale en una de las próximas actualizaciones.
+- El depósito de tus Ajustes sólo se pide en las reservas que el cliente hace en línea. En la cita que creas aquí lo pides tú: con el servicio elegido, prende *Pedir anticipo*. Si no lo paga, la cita no se cancela.
+- Si sale «La cita quedó guardada, pero no se pidió el anticipo…» o «…no supimos si se pidió el anticipo…», no la crees otra vez: ábrela y revísalo en *Anticipo*.
 - Si no puedes cambiar la *Duración*, tu negocio agenda por personal o deja que el cliente elija quién lo atiende: la pone el servicio o, si no tiene una, viene de tus Ajustes.
 - Si sale «Cambió la duración del servicio», la cita no se guardó: alguien cambió la duración del servicio mientras la creabas. Revisa la hora y toca *Guardar* otra vez.
 - Si el botón dice «Buscando horarios…», espera unos segundos: está revisando si la hora está libre.

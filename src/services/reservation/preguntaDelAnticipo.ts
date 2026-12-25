@@ -21,6 +21,16 @@ const PAGADO_EN_LINEA = {
   status: 'COMPLETED',
   tenderType: { is: { systemKind: 'RESERVATION_PREPAYMENT' } },
 } satisfies Prisma.PaymentWhereInput
+/** La cuenta ya trae descontado lo pagado en línea, y no se le ha quitado. */
+const LO_DESCUENTA = {
+  payments: { some: { ...PAGADO_EN_LINEA, type: { not: 'REFUND' } }, none: { ...PAGADO_EN_LINEA, type: 'REFUND' } },
+} satisfies Prisma.OrderWhereInput
+
+/** La cuenta viva que ya descuenta lo pagado en línea, lo haya pedido el personal o no: esa cita nunca trae un anticipo sin usar. */
+export const whereCuentaQueLoDescuenta = (): Prisma.OrderWhereInput => ({
+  status: { notIn: ALIVE_ORDER_EXCLUDED_STATUSES },
+  ...LO_DESCUENTA,
+})
 
 /** Pagado, sin contestar y sin una cuenta que ya lo descuente. Un «No asistió» puesto con el anticipo ya pagado es una respuesta. */
 export const whereTraeAnticipoSinUsar = (): Prisma.ReservationWhereInput => ({
@@ -33,7 +43,7 @@ export const whereTraeAnticipoSinUsar = (): Prisma.ReservationWhereInput => ({
   orders: {
     none: {
       OR: [{ status: { notIn: ALIVE_ORDER_EXCLUDED_STATUSES } }, { mergedIntoOrderId: { not: null } }],
-      payments: { some: { ...PAGADO_EN_LINEA, type: { not: 'REFUND' } }, none: { ...PAGADO_EN_LINEA, type: 'REFUND' } },
+      ...LO_DESCUENTA,
     },
   },
 })
