@@ -547,7 +547,8 @@ export function normalizeReservationSettingsUpdate(data: ReservationSettingsUpda
     if (data.deposits.fixedAmount !== undefined) normalized.depositFixedAmount = data.deposits.fixedAmount
     if (data.deposits.percentageOfTotal !== undefined) normalized.depositPercentage = data.deposits.percentageOfTotal
     if (data.deposits.requiredForPartySizeGte !== undefined) normalized.depositPartySizeGte = data.deposits.requiredForPartySizeGte
-    if (data.deposits.paymentWindowHrs !== undefined) normalized.depositPaymentWindow = data.deposits.paymentWindowHrs
+    // `null` no lo borra: el panel anterior a hz:0adff0ce:D5 lo mandaba en cada guardado. Para borrarlo, `depositPaymentWindow: null`.
+    if (data.deposits.paymentWindowHrs != null) normalized.depositPaymentWindow = data.deposits.paymentWindowHrs
   }
 
   if (data.publicBooking) {

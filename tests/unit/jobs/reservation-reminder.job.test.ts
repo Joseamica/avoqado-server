@@ -173,4 +173,34 @@ describe('recordatorios de reservaciones (hz:0ce0cab8:D13)', () => {
     expect(mockCorreo.mock.calls.map(([, d]) => d.confirmationCode)).toEqual(['RES-r1', 'RES-r2'])
     expect(enviados.upsert.mock.calls.map(([a]: any) => a.create.success)).toEqual([false, true])
   })
+
+  describe('la cita se movió después de avisar (hz:0adff0ce:D4)', () => {
+    const hace = (min: number) => ({ sentAt: new Date(AHORA.getTime() - min * MIN) })
+
+    it.each([
+      ['24 h antes, movida 3 días', 1_440, 3 * 1_440],
+      ['1 semana antes, movida un día', SEMANA, 1_440],
+      ['2 h antes, movida una hora', 120, 60],
+      ['2 h antes, movida 15 minutos', 120, 15],
+    ])('sale otra vez para la fecha nueva: %s', async (_nombre, minutos, avisadoHace) => {
+      enviados.findUnique.mockResolvedValue(hace(avisadoHace))
+      conReservas([reserva('r1', minutos, [minutos])])
+      await reservationReminderJob.runNow()
+      expect(mockCorreo).toHaveBeenCalledTimes(1)
+      // La marca pasa a la fecha nueva: la siguiente vuelta ya no lo repite.
+      expect(enviados.upsert.mock.calls[0][0].update).toEqual({ sentAt: AHORA, success: true, errorMessage: null })
+    })
+
+    it.each([
+      ['no se movió: salió en la vuelta anterior', 115, 5],
+      ['no se movió: salió al abrir su ventana y ésta es la última vuelta', 108, 14],
+      ['se movió 10 minutos', 122, 10],
+    ])('no manda dos seguidos: %s', async (_nombre, faltan, avisadoHace) => {
+      enviados.findUnique.mockResolvedValue(hace(avisadoHace))
+      conReservas([reserva('r1', faltan, [120])])
+      await reservationReminderJob.runNow()
+      expect(mockCorreo).not.toHaveBeenCalled()
+      expect(enviados.upsert).not.toHaveBeenCalled()
+    })
+  })
 })
