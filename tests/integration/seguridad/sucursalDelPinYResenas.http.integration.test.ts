@@ -198,6 +198,7 @@ describe('D25 · el PIN de «Perfil» es de la sucursal en pantalla', () => {
     const r = await Promise.all(dos.map(id => guardarPerfil(token(id, sur, 'CASHIER'), sur, { firstName: 'Nuevo', pin: '4567' }))).finally(
       () => espia.mockRestore(),
     )
+    expect(revisaron).toBe(2)
     expect(r.map(x => x.status).sort()).toEqual([200, 400])
     const pierde = r[0].status === 400 ? 0 : 1
     expect(r[pierde].body.message).toBe(OCUPADO[1])

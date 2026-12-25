@@ -5,6 +5,7 @@ import jwt from 'jsonwebtoken'
 import { esTokenDeLaApi } from '../../utils/tokenDeLaApi'
 import { ponerCookiesDeSesion } from '../../utils/cookiesDeSesion'
 import prisma from '../../utils/prismaClient' // Corrected import path
+import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { AuthenticationError, GoneError } from '../../errors/AppError'
 import { StaffRole, VenueStatus } from '@prisma/client'
 import { UpdateAccountDto, RequestPasswordResetDto, ResetPasswordDto } from '../../schemas/dashboard/auth.schema'
@@ -1250,26 +1251,30 @@ export async function updateAccountController(req: Request, res: Response, next:
     }
 
     // Los datos de la persona y su PIN (en StaffVenue) se guardan juntos: si alguien más ganó ese PIN, no queda nada a medias.
-    const updatedStaff = await prisma.$transaction(async tx => {
-      if (venueId && pinValue !== undefined && pinCambia) {
-        await tx.staffVenue.updateMany({ where: { staffId, venueId }, data: { pin: pinValue } })
-      }
-      return tx.staff.update({
-        where: { id: staffId },
-        data: updateFields,
-        select: {
-          id: true,
-          firstName: true,
-          lastName: true,
-          email: true,
-          phone: true,
-          emailVerified: true,
-          photoUrl: true,
-          createdAt: true,
-          updatedAt: true,
-        },
-      })
-    })
+    const updatedStaff = await withDeadlockRetry(
+      async tx => {
+        const guardado = await tx.staff.update({
+          where: { id: staffId },
+          data: updateFields,
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+            phone: true,
+            emailVerified: true,
+            photoUrl: true,
+            createdAt: true,
+            updatedAt: true,
+          },
+        })
+        if (venueId && pinValue !== undefined && pinCambia) {
+          await tx.staffVenue.updateMany({ where: { staffId, venueId }, data: { pin: pinValue } })
+        }
+        return guardado
+      },
+      { etiqueta: 'updateAccount' },
+    )
 
     // Contraseña cambiada: cerrar las demás sesiones y darle tokens NUEVOS a ésta, emitidos después
     // del corte, para no echar a la persona de la pantalla desde la que la cambió.
