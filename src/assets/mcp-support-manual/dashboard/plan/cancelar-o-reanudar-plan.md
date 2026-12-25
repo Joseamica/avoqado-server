@@ -10,7 +10,7 @@ requiredPermissions:
   - billing:subscriptions:manage
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 4c6ec234b8259c762678e46facce9adc00cd0a9f
+sourceRef: 760e4284efbf9b064bb0812462f35cb34c6a14c5
 browserTested: 2026-12-24
 keywords:
   - cancelar plan
@@ -25,6 +25,7 @@ keywords:
   - me siguen queriendo cobrar
   - quedarme sólo con una función
   - pasar a gratis y conservar funciones
+  - no me deja pasar a gratis
 ---
 
 ## Antes de empezar
@@ -45,8 +46,8 @@ keywords:
 - Si tienes permiso y no sale ninguno (ni *Cancelar renovación*), tu plan no se cobra solo (prueba, cortesía o sin tarjeta guardada) y termina el día que dice *Tu plan*. Un negocio fundador tampoco tiene botón.
 - Con *Cancelar renovación* no sale *Reanudar* después.
 - Si tu plan tiene un cobro pendiente y tocas *Cancelar plan*, Avoqado ya no intenta cobrarlo. *Plan* dice hasta cuándo lo conservas; si ya estaba suspendido, te quedas en Gratis. *Reanudar* no sale mientras debas: paga la factura pendiente en *Actualizar método de pago* y después toca *Reanudar*.
-- El plan no se puede pausar. Si cierras una temporada, cancélalo: en Gratis no se borra nada y puedes seguir cobrando. Ahí mismo vuelves a uno de pago.
-- Si sólo quieres quedarte con una o dos funciones, en la tabla *Planes*, bajo Gratis, toca *Pasar a Gratis y conservar funciones*. Termina tu plan al confirmarlo y descuenta lo que no usaste; si queda algo a tu favor, se usa solo en tus siguientes cobros y el correo te dice cuánto. Si sale apagado, debajo dice por qué.
+- El plan no se pausa. Si cierras una temporada, cancélalo: en Gratis no se borra nada y puedes seguir cobrando. Ahí mismo vuelves a uno de pago.
+- Si sólo quieres conservar una o dos funciones, en la tabla *Planes*, bajo Gratis, toca *Pasar a Gratis y conservar funciones*. Termina tu plan al confirmarlo y descuenta lo que no usaste; si queda algo a tu favor, se usa en tus siguientes cobros y el correo dice cuánto. Si sale apagado, debajo dice por qué: si es «Estamos cobrando tu …», espera cerca de una hora.
 - Si eliges «Es muy caro», puede salir una oferta: toca *Aceptar y quedarme* sólo si la quieres.
-- Los usuarios que no conservas no se borran: se desactivan. Si vuelves a un plan de pago no regresan solos: en *RH* › *Personas*, donde dice «N personas están apagadas por el límite de tu plan», toca *Volver a activarlas* (hasta 20 por toque). Si alguna no vuelve, una ventana dice por qué. Si tu plan está lleno, en su lugar sale *Mejora tu plan*. Si no los ves, pídeselo a quien administra el negocio. Si sale «No supimos si volvieron», revisa la lista en un momento.
+- Los usuarios que no conservas no se borran: se desactivan. Si vuelves a un plan de pago no regresan solos: en *RH* › *Personas*, donde dice «N personas están apagadas por el límite de tu plan», toca *Volver a activarlas* (hasta 20 por toque). Si alguna no vuelve, una ventana dice por qué. Si tu plan está lleno, sale *Mejora tu plan*. Si no los ves, pídeselo a quien administra. Si sale «No supimos si volvieron», revisa la lista en un momento.
 - Si sale un aviso en rojo con *Cancelar plan* o *Reanudar*, no lo repitas: el cambio pudo haber quedado aunque *Plan* no lo muestre. Pide que lo revise una persona del equipo de Avoqado.

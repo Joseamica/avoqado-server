@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/plan/tarjeta-del-plan",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "4c6ec234b8259c762678e46facce9adc00cd0a9f",
+  "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5",
   "version": "main",
   "pasos": [
     {
@@ -115,7 +115,7 @@
     {
       "paso": 3,
       "archivo": "src/pages/Settings/components/PaymentMethodsSection.tsx",
-      "linea": 203,
+      "linea": 208,
       "cita": "{t('paymentMethods.addButton')}"
     },
     {
@@ -127,7 +127,7 @@
     {
       "paso": 3,
       "archivo": "src/pages/Settings/components/PaymentMethodsSection.tsx",
-      "linea": 228,
+      "linea": 233,
       "cita": "? t('paymentMethods.setDefaultButton')"
     },
     {
@@ -169,7 +169,7 @@
     {
       "paso": 4,
       "archivo": "avoqado-server/src/services/planesLibres/avisosDelPlan.service.ts",
-      "linea": 92,
+      "linea": 93,
       "cita": "const VENCE_A_LOS: Record<number, TipoDeAviso> = { 7: 'VENCE_7D', 1: 'VENCE_1D', 0: 'VENCE_HOY' }"
     },
     {
@@ -249,7 +249,7 @@
     {
       "ruta": "Antes: esta «Tu plan» sale cuando el SERVIDOR dice que hay planes nuevos a la venta (modo LIBRES)",
       "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
-      "linea": 639
+      "linea": 645
     },
     {
       "ruta": "Antes: cada botón pide el permiso de su ruta",
@@ -259,7 +259,7 @@
     {
       "ruta": "Antes: un plan de los de antes trae Actualizar método de pago",
       "archivo": "src/pages/Settings/Billing/plan/EstadoDelPlanDeHoy.tsx",
-      "linea": 160
+      "linea": 161
     },
     {
       "ruta": "Antes: texto Actualizar método de pago",
@@ -304,7 +304,7 @@
     {
       "ruta": "Problema: la suscripción deja su tarjeta propia y cobra con la Predeterminada",
       "archivo": "avoqado-server/src/services/stripe.service.ts",
-      "linea": 2633
+      "linea": 2636
     },
     {
       "ruta": "Problema: el cobro rechazado y hasta cuándo se puede pagar",
@@ -359,7 +359,7 @@
     {
       "ruta": "Problema: se queda en la suscripción aunque su cuenta tenga otra Predeterminada",
       "archivo": "avoqado-server/src/services/stripe.service.ts",
-      "linea": 2835
+      "linea": 2838
     },
     {
       "ruta": "Problema: texto Pagar con tarjeta",
@@ -409,7 +409,7 @@
     {
       "ruta": "Paso 3 y problema: cuándo sale Usar ésta para mi plan",
       "archivo": "src/pages/Settings/components/PaymentMethodsSection.tsx",
-      "linea": 229
+      "linea": 234
     },
     {
       "ruta": "Conservar funciones: el botón, en la columna Gratis",
@@ -425,6 +425,46 @@
       "ruta": "Conservar funciones: en esos días se eligen (SERVIDOR)",
       "archivo": "avoqado-server/src/services/planesLibres/pasarAGratis.ts",
       "linea": 16
+    },
+    {
+      "ruta": "Correo: asunto «Falta una tarjeta para renovar tu plan», plan de antes (SERVIDOR)",
+      "archivo": "avoqado-server/src/services/email.service.ts",
+      "linea": 5940
+    },
+    {
+      "ruta": "Correo: dice el día y que guarde una antes, plan de antes (SERVIDOR)",
+      "archivo": "avoqado-server/src/services/email.service.ts",
+      "linea": 5935
+    },
+    {
+      "ruta": "Correo: el mismo asunto en un plan de la tabla (SERVIDOR)",
+      "archivo": "avoqado-server/src/services/planesLibres/avisosDelPlan.service.ts",
+      "linea": 431
+    },
+    {
+      "ruta": "Correo: dice el día y que guarde una antes, plan de la tabla (SERVIDOR)",
+      "archivo": "avoqado-server/src/services/planesLibres/avisosDelPlan.service.ts",
+      "linea": 433
+    },
+    {
+      "ruta": "Correo: sólo si Stripe confirma que no hay ninguna (SERVIDOR)",
+      "archivo": "avoqado-server/src/services/billing/tarjetaQueCobraria.ts",
+      "linea": 169
+    },
+    {
+      "ruta": "Correo: el botón Agregar Método de Pago",
+      "archivo": "src/pages/Settings/components/PaymentMethodsSection.tsx",
+      "linea": 208
+    },
+    {
+      "ruta": "Correo: la que se agrega queda de predeterminada (SERVIDOR)",
+      "archivo": "avoqado-server/src/services/stripe.webhook.service.ts",
+      "linea": 1685
+    },
+    {
+      "ruta": "Correo: texto Con ésta se paga tu plan",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 562
     }
   ],
   "aparato": {
@@ -462,7 +502,7 @@
       "docs/audit/2026-12-04-planes-libres/full-testing/ensayo/fila4-7-predeterminada.png"
     ],
     "filasCreadas": [],
-    "nota": "22-dic: qué botones salen en *Tu plan* en una prueba sin tarjeta (*Guardar tarjeta*, *Paga 12 meses*), en una prueba con tarjeta, en un plan pagado y con una cortesía encima (*Paga 12 meses*, *Quitar tarjeta*, *Cambiar tarjeta*); las ventanas de *Quitar tarjeta*, sólo leídas; y los dos avisos de un cobro que no se hizo: «No se hizo el cobro de tu plan del … Tienes hasta el … para pagarlo» con *Pagar ahora*, y «No pudimos cobrar tu tarjeta el … Tienes hasta el …» sin él, porque ese banco no tenía Stripe (sólo salió *Habla con nosotros*). 20-dic, con Stripe en modo de prueba y de principio a fin, también con 3 s de demora y dos toques: *Guardar tarjeta*, *Paga 12 meses* y *Quitar tarjeta* (con más personas de las que caben, antes salió *Elige quién se queda*). 23-dic (ensayo, antes de los últimos arreglos, con Stripe en modo de prueba): «No pudimos cobrar tu tarjeta…» con *Pagar ahora*, su ventana con otro *Pagar ahora* y *Abrir la página de pago*; *Cambiar tarjeta* de un plan ya pagado, en *Métodos de pago*, hasta *Establecer como Predeterminado*; y *Pagar con tarjeta* en los 3 días. SIN FOTO: que la tarjeta con la que se paga se quede para los siguientes cobros (el 23-dic se comprobó con Stripe en modo de prueba, sólo en el SERVIDOR) y los dos avisos de la tarjeta («No supimos…», «No pudimos cargar el formulario…»): su texto viene del código. 23-dic: *Usar ésta para mi plan*, el botón que sale en la predeterminada cuando el plan se paga con otra, se leyó en el código; no se ha tocado en un navegador. 24-dic (ensayo, panel e3007963d): la ventana de *Quitar tarjeta* dijo que una función comprada aparte se sigue cobrando y que se cancela en «Tus contratos», y ahí se canceló; el cobro del mes siguiente no se esperó."
+    "nota": "22-dic: qué botones salen en *Tu plan* en una prueba sin tarjeta (*Guardar tarjeta*, *Paga 12 meses*), en una prueba con tarjeta, en un plan pagado y con una cortesía encima (*Paga 12 meses*, *Quitar tarjeta*, *Cambiar tarjeta*); las ventanas de *Quitar tarjeta*, sólo leídas; y los dos avisos de un cobro que no se hizo: «No se hizo el cobro de tu plan del … Tienes hasta el … para pagarlo» con *Pagar ahora*, y «No pudimos cobrar tu tarjeta el … Tienes hasta el …» sin él, porque ese banco no tenía Stripe (sólo salió *Habla con nosotros*). 20-dic, con Stripe en modo de prueba y de principio a fin, también con 3 s de demora y dos toques: *Guardar tarjeta*, *Paga 12 meses* y *Quitar tarjeta* (con más personas de las que caben, antes salió *Elige quién se queda*). 23-dic (ensayo, antes de los últimos arreglos, con Stripe en modo de prueba): «No pudimos cobrar tu tarjeta…» con *Pagar ahora*, su ventana con otro *Pagar ahora* y *Abrir la página de pago*; *Cambiar tarjeta* de un plan ya pagado, en *Métodos de pago*, hasta *Establecer como Predeterminado*; y *Pagar con tarjeta* en los 3 días. SIN FOTO: que la tarjeta con la que se paga se quede para los siguientes cobros (el 23-dic se comprobó con Stripe en modo de prueba, sólo en el SERVIDOR) y los dos avisos de la tarjeta («No supimos…», «No pudimos cargar el formulario…»): su texto viene del código. 23-dic: *Usar ésta para mi plan*, el botón que sale en la predeterminada cuando el plan se paga con otra, se leyó en el código; no se ha tocado en un navegador. 24-dic (ensayo, panel e3007963d): la ventana de *Quitar tarjeta* dijo que una función comprada aparte se sigue cobrando y que se cancela en «Tus contratos», y ahí se canceló; el cobro del mes siguiente no se esperó. 24-dic (hz:e5b93316:D6), el correo «Falta una tarjeta para renovar tu plan»: su asunto se atrapó en el banco al borrar la única tarjeta de un plan de la tabla (docs/audit/2026-12-04-planes-libres/full-testing/ensayo/e-todo/resultado.txt); en un plan de antes se leyó en el código y en su prueba. Agregar una tarjeta después de ese correo no se recorrió en el navegador."
   },
   "codex": {
     "lote": 3,

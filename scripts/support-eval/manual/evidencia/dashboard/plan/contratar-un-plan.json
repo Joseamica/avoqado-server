@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/plan/contratar-un-plan",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "4c6ec234b8259c762678e46facce9adc00cd0a9f",
+  "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5",
   "version": "main",
   "pasos": [
     {
@@ -121,7 +121,7 @@
     {
       "paso": 3,
       "archivo": "src/pages/Settings/Billing/plan/ComprarPlan.tsx",
-      "linea": 383,
+      "linea": 384,
       "cita": "<p className=\"text-base font-semibold tabular-nums\">{t('tuPlan.d3b.compra.hoySeCobra', { amount: money(hoy) })}</p>"
     },
     {
@@ -133,7 +133,7 @@
     {
       "paso": 3,
       "archivo": "src/pages/Settings/Billing/plan/ComprarPlan.tsx",
-      "linea": 384,
+      "linea": 385,
       "cita": "{credito > 0 && <p className=\"text-muted-foreground\">{t('tuPlan.d3b.compra.credito', { amount: money(credito) })}</p>}"
     },
     {
@@ -145,7 +145,7 @@
     {
       "paso": 3,
       "archivo": "src/pages/Settings/Billing/plan/ComprarPlan.tsx",
-      "linea": 388,
+      "linea": 392,
       "cita": "{cotizacion.aviso && <p className=\"text-muted-foreground\">{cotizacion.aviso}</p>}"
     },
     {
@@ -157,7 +157,7 @@
     {
       "paso": 4,
       "archivo": "src/pages/Settings/Billing/plan/ComprarPlan.tsx",
-      "linea": 442,
+      "linea": 446,
       "cita": "{hoy > 0 ? t('tuPlan.d3b.compra.pagar', { amount: money(hoy) }) : t('tuPlan.d3b.compra.confirmar')}"
     },
     {
@@ -207,6 +207,18 @@
       "archivo": "src/locales/es/billing.json",
       "linea": 1034,
       "cita": "\"listo\": \"Listo: ya tienes {{plan}}.\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Settings/Billing/plan/ComprarPlan.tsx",
+      "linea": 387,
+      "cita": "<p className=\"text-muted-foreground\">{`${t(saldo < 0 ? 'hybrid.balance' : 'hybrid.balanceDue')}: ${money(Math.abs(saldo))}`}</p>"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/billing.json",
+      "linea": 843,
+      "cita": "\"balance\": \"Saldo a favor que ya tenías\","
     }
   ],
   "permisos": [
@@ -257,7 +269,7 @@
     {
       "ruta": "Antes: esta «Tu plan» sale cuando el SERVIDOR dice que hay planes nuevos a la venta (modo LIBRES)",
       "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
-      "linea": 639
+      "linea": 645
     },
     {
       "ruta": "Antes: sin permiso para gestionar suscripciones no se pinta el botón de compra",
@@ -287,7 +299,7 @@
     {
       "ruta": "Paso 4: Abrir la página de pago sale en la misma ventana",
       "archivo": "src/pages/Settings/Billing/plan/ComprarPlan.tsx",
-      "linea": 402
+      "linea": 406
     },
     {
       "ruta": "Paso 4: texto Confirmar cambio, si hoy no se cobra nada",
@@ -332,7 +344,7 @@
     {
       "ruta": "Problema: en un plan de los de antes arriba sale Cancelar plan",
       "archivo": "src/pages/Settings/Billing/plan/EstadoDelPlanDeHoy.tsx",
-      "linea": 149
+      "linea": 150
     },
     {
       "ruta": "Problema: texto Cancelar plan",
@@ -457,7 +469,7 @@
     {
       "ruta": "Problema: funciones que el plan no trae",
       "archivo": "src/pages/Settings/Billing/plan/ComprarPlan.tsx",
-      "linea": 361
+      "linea": 362
     },
     {
       "ruta": "Problema: texto Algunas de tus funciones no vienen en …",
@@ -517,7 +529,7 @@
     {
       "ruta": "Problema: no se pudieron leer los planes",
       "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
-      "linea": 636
+      "linea": 642
     },
     {
       "ruta": "Problema: texto No pudimos cargar tus planes.",
@@ -538,8 +550,8 @@
   "navegador": {
     "estado": "PROBADO",
     "herramienta": "playwright",
-    "servidor": "http://localhost:3016 (SERVIDOR y panel de la rama de los planes nuevos, base desechable, 22-dic) · http://localhost:3013 (base desechable, Stripe en modo de prueba, 20 y 21-dic) · http://localhost:3016 (ensayo del 23-dic, antes de los últimos arreglos de esta guía; base desechable, Stripe en modo de prueba)",
-    "fecha": "2026-12-22",
+    "servidor": "http://localhost:3016 (SERVIDOR y panel de la rama de los planes nuevos, base desechable, 22-dic) · http://localhost:3013 (base desechable, Stripe en modo de prueba, 20 y 21-dic) · http://localhost:3016 (ensayo del 23-dic, antes de los últimos arreglos de esta guía; base desechable, Stripe en modo de prueba) · banco propio con Stripe de prueba y sus relojes, con los planes nuevos prendidos (24-dic en la noche: ensayo final, SERVIDOR 1f29f7e99 y panel 6d5d8ec17)",
+    "fecha": "2026-12-24",
     "fotos": [
       "docs/audit/2026-12-04-planes-libres/full-testing/b4-p6/b4-prueba.png",
       "docs/audit/2026-12-04-planes-libres/full-testing/b4-p6/b4-al-dia.png",
@@ -562,7 +574,7 @@
       "docs/audit/2026-12-04-planes-libres/full-testing/ensayo/fila3e-1-dejaras.png"
     ],
     "filasCreadas": [],
-    "nota": "22-dic: la tabla *Planes* con precio, usuarios, funciones, *Mensual* y *Anual*, *Tu plan* y *Elegir*, en una prueba, una cortesía, un plan nuevo pagado y un plan de los de antes (en éste, *Elegir* abrió WhatsApp). 20-dic, desde Gratis y con Stripe en modo de prueba: *Elegir*, *Hoy se cobra*, *Pagar* (con dos toques y la respuesta retenida 3 s: una sola compra), «Falta pagar en la página de Stripe.» con *Abrir la página de pago*; sin pagarla, *Elegir* dice «Ya tienes una compra esperando el pago» con *Retomar el pago* y *Cancelarla*. 21-dic: pagar en la página de Stripe y regresar, en el alta, que usa la misma ventana. 23-dic (ensayo, antes de los últimos arreglos): «Listo: ya tienes …» después de pagar, «El plan … permite … usuarios» y «Algunas de tus funciones no vienen en …» con *Seguir*, y la ventana de otro plan durante la prueba («… empieza hoy y se cobra hoy», «Tu prueba de … termina»). SIN FOTO: *Elegir* justo debajo del precio; que abra la compra también en una prueba, una cortesía o un plan nuevo pagado; «Primero resuelve el cobro que no pasó…», «Estamos cobrando tu plan…» y «Primero toca «Quitar tarjeta»…»; «… tuvo un problema y la estamos revisando»; «El precio cambió…», «Tu plan pagado sigue hasta el…» y «Ya no se vende»: su texto viene del código."
+    "nota": "22-dic: la tabla *Planes* con precio, usuarios, funciones, *Mensual* y *Anual*, *Tu plan* y *Elegir*, en una prueba, una cortesía, un plan nuevo pagado y un plan de los de antes (en éste, *Elegir* abrió WhatsApp). 20-dic, desde Gratis y con Stripe en modo de prueba: *Elegir*, *Hoy se cobra*, *Pagar* (con dos toques y la respuesta retenida 3 s: una sola compra), «Falta pagar en la página de Stripe.» con *Abrir la página de pago*; sin pagarla, *Elegir* dice «Ya tienes una compra esperando el pago» con *Retomar el pago* y *Cancelarla*. 21-dic: pagar en la página de Stripe y regresar, en el alta, que usa la misma ventana. 23-dic (ensayo, antes de los últimos arreglos): «Listo: ya tienes …» después de pagar, «El plan … permite … usuarios» y «Algunas de tus funciones no vienen en …» con *Seguir*, y la ventana de otro plan durante la prueba («… empieza hoy y se cobra hoy», «Tu prueba de … termina»). SIN FOTO: *Elegir* justo debajo del precio; que abra la compra también en una prueba, una cortesía o un plan nuevo pagado; «Primero resuelve el cobro que no pasó…», «Estamos cobrando tu plan…» y «Primero toca «Quitar tarjeta»…»; «… tuvo un problema y la estamos revisando»; «El precio cambió…», «Tu plan pagado sigue hasta el…» y «Ya no se vende»: su texto viene del código. 24-dic en la noche (hz:e5b93316:D6), sólo el paso 3, a 1280 y 390 px: con saldo a favor, la ventana dijo «Saldo a favor que ya tenías: $…» y lo descontó de *Hoy se cobra*; sin saldo, ese renglón no salió. Lo demás no se repitió ese día. Las fotos de ese ensayo no se subieron; el detalle está en docs/audit/2026-12-04-planes-libres/full-testing/ensayo/e3/reporte-e3.md."
   },
   "codex": {
     "lote": 3,

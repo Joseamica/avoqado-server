@@ -1248,7 +1248,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/plan/cambiar-tarjeta-del-plan": {
-      "sha256": "71c2d04d46c4256cfceea01382c762f97214f7c0c63f39d2270fcb5c4ee9c178",
+      "sha256": "50cab0905bd65628acadf1362a2ba5875ae52f980bf12663e0160cceaded70ed",
       "requiredPermissions": [
         "billing:read",
         "billing:subscriptions:read",
@@ -1257,7 +1257,7 @@
       ]
     },
     "dashboard/plan/cancelar-o-reanudar-plan": {
-      "sha256": "cb11a0636f91fc24d65bd34146222a4cfde3a35f7d886df7fb92eefaedfc7e5e",
+      "sha256": "93fadb59a34593f8f38628c618e3d92e9dfe894f04d604b07f6ac760b4340328",
       "requiredPermissions": [
         "billing:read",
         "billing:subscriptions:read",
@@ -1265,7 +1265,7 @@
       ]
     },
     "dashboard/plan/contratar-un-plan": {
-      "sha256": "0b69e6720e778c5048bfafe7dc6154724687ccda6c22b1e7e33e7f383f412d11",
+      "sha256": "65914d961bf957b610c486ab1e7c77df5d37182604b81a0b5359a313a39633e1",
       "requiredPermissions": [
         "billing:read",
         "billing:subscriptions:read",
@@ -1273,7 +1273,7 @@
       ]
     },
     "dashboard/plan/contratar-una-funcion-suelta": {
-      "sha256": "c8eefac1a0f7045baa5797eb3a54f61f0ac8639c2579de0433a9fb84fcb34a08",
+      "sha256": "5ec25f216408d1fca87324928eb57f6f883a68ebb0f14ac547bd2a9366694beb",
       "requiredPermissions": [
         "billing:read",
         "billing:subscriptions:read",
@@ -1281,14 +1281,14 @@
       ]
     },
     "dashboard/plan/prueba-gratis-del-plan": {
-      "sha256": "91725cf2422623aef16d5ece3f1d0b1ae600aecad97217b393fae4ecddff7c04",
+      "sha256": "6c4f928d13b445c369961c1a6c8a5868053a71b7736c06f4b50a384321a2c41a",
       "requiredPermissions": [
         "billing:read",
         "billing:subscriptions:read"
       ]
     },
     "dashboard/plan/tarjeta-del-plan": {
-      "sha256": "28259d9e2daea7693c6d914b0187ebb038df3c2430ff203004fa1b2b70d20a34",
+      "sha256": "01992ac5c3d2771b9df7381e7d2f7ad0c067d207a4f06e9436d40415df317205",
       "requiredPermissions": [
         "billing:read",
         "billing:subscriptions:read",

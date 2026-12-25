@@ -10,7 +10,7 @@ requiredPermissions:
   - billing:subscriptions:manage
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 4c6ec234b8259c762678e46facce9adc00cd0a9f
+sourceRef: 760e4284efbf9b064bb0812462f35cb34c6a14c5
 browserTested: 2026-12-24
 keywords:
   - función suelta

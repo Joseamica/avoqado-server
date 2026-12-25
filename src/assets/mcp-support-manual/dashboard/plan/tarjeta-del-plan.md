@@ -10,20 +10,21 @@ requiredPermissions:
   - billing:subscriptions:manage
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 4c6ec234b8259c762678e46facce9adc00cd0a9f
+sourceRef: 760e4284efbf9b064bb0812462f35cb34c6a14c5
 browserTested: 2026-12-22
 keywords:
   - guardar tarjeta
   - cambiar tarjeta
+  - correo de que falta una tarjeta
   - quitar tarjeta
   - ya no quiero que me cobren
   - que no se renueve solo
   - no pudimos cobrar tu tarjeta
   - no se hizo el cobro de tu plan
   - pagar ahora
-  - cuántos días tengo para pagar
   - paga 12 meses
   - pagar por año
+  - cuántos días tengo para pagar
   - no supimos si tu tarjeta quedó guardada
 ---
 
@@ -43,6 +44,7 @@ Estos botones salen en *Tu plan* si contrataste en la tabla *Planes* o si tu pru
 
 - Si dice «No pudimos cobrar tu tarjeta el … Tienes hasta el …» o «No se hizo el cobro de tu plan del … Tienes hasta el …», toca *Pagar ahora*, otra vez *Pagar ahora* en la ventana y luego *Abrir la página de pago*: es la página segura de Stripe y ahí puedes pagar con otra tarjeta. La tarjeta con la que pagues se queda para los siguientes cobros. Hasta esa fecha conservas tu plan; si no se paga, pasas a Gratis y no se borra nada. Si con ese aviso no sale *Pagar ahora*, vuelve a entrar en unos minutos.
 - *Cambiar tarjeta* te lleva a *Métodos de pago* cuando tu plan ya se pagó con tarjeta: al tocar *Establecer como Predeterminado* o *Usar ésta para mi plan* en una, el siguiente cobro sale de ésa.
+- Si te llegó el correo «Falta una tarjeta para renovar tu plan», no hay con qué cobrarlo: antes del día que dice, toca *Cambiar tarjeta* y, en *Métodos de pago*, *Agregar Método de Pago*. Si la nueva no dice «Con ésta se paga tu plan», toca en ella *Establecer como Predeterminado*.
 - Si sale *Pagar con tarjeta* en lugar de *Guardar tarjeta*, los días de tu plan ya terminaron: se cobra hoy.
 - Quitar la tarjeta no corta el plan ese día. Al terminar tus días tienes 3 más para pagar o elegir qué funciones conservar; después pasas a Gratis. Las funciones que compraste aparte se siguen cobrando: cancélalas en *Tus contratos* › *Cancelar renovación*.
 - Si dice «No supimos si tu tarjeta quedó guardada», toca *Volver a revisar* antes de escribirla otra vez.

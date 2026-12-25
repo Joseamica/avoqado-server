@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/plan/prueba-gratis-del-plan",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "4c6ec234b8259c762678e46facce9adc00cd0a9f",
+  "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5",
   "version": "main",
   "pasos": [
     {
@@ -55,7 +55,7 @@
     {
       "paso": 1,
       "archivo": "src/pages/Settings/Billing/plan/EstadoDelPlanDeHoy.tsx",
-      "linea": 124,
+      "linea": 125,
       "cita": "{statusText}"
     },
     {
@@ -91,7 +91,7 @@
     {
       "paso": 2,
       "archivo": "src/pages/Settings/Billing/plan/EstadoDelPlanDeHoy.tsx",
-      "linea": 137,
+      "linea": 138,
       "cita": "{t(props.abriendoTarjeta ? 'plan.selection.addCardOpening' : 'plan.selection.addCard')}"
     },
     {
@@ -109,7 +109,7 @@
     {
       "paso": 3,
       "archivo": "avoqado-server/src/services/planesLibres/avisosDelPlan.service.ts",
-      "linea": 459,
+      "linea": 469,
       "cita": "lineas: ['Tu plan vence hoy.', `Tienes ${GRACIA_DIAS} días para pagarlo; después tu negocio pasa a ${gratis}.`, ...conservar],"
     }
   ],
@@ -151,7 +151,7 @@
     {
       "ruta": "Antes: esta «Tu plan» sale cuando el SERVIDOR dice que hay planes nuevos a la venta (modo LIBRES)",
       "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
-      "linea": 639
+      "linea": 645
     },
     {
       "ruta": "Antes: guardar la tarjeta pide gestionar suscripciones",
@@ -161,7 +161,7 @@
     {
       "ruta": "Antes: Poner mi tarjeta pide además Gestionar Métodos de Pago",
       "archivo": "src/pages/Settings/Billing/plan/EstadoDelPlanDeHoy.tsx",
-      "linea": 136
+      "linea": 137
     },
     {
       "ruta": "Antes: texto de los dos permisos",
@@ -196,7 +196,7 @@
     {
       "ruta": "Problema: si no la pones, ese día pasas a Gratis, dicho en Tu plan",
       "archivo": "src/pages/Settings/Billing/plan/EstadoDelPlanDeHoy.tsx",
-      "linea": 125
+      "linea": 126
     },
     {
       "ruta": "Problema: texto Si no pones tarjeta, ese día pasas a Gratis",
@@ -246,7 +246,7 @@
     {
       "ruta": "Problema: prueba con tarjeta, fecha del primer cobro",
       "archivo": "src/pages/Settings/Billing/plan/EstadoDelPlanDeHoy.tsx",
-      "linea": 82
+      "linea": 83
     },
     {
       "ruta": "Problema: texto Tu primer cobro será el …",

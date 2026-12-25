@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/plan/contratar-una-funcion-suelta",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "4c6ec234b8259c762678e46facce9adc00cd0a9f",
+  "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5",
   "version": "main",
   "pasos": [
     {
@@ -274,7 +274,7 @@
     {
       "ruta": "Antes: la sección sale en la pestaña Plan",
       "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
-      "linea": 758
+      "linea": 764
     },
     {
       "ruta": "Antes: con los planes nuevos la sección se llama Funciones y promociones",
@@ -434,7 +434,7 @@
     {
       "ruta": "Sin cobrar: el correo «No pudimos cobrar tu tarjeta» (SERVIDOR)",
       "archivo": "avoqado-server/src/services/planesLibres/avisosDelPlan.service.ts",
-      "linea": 302
+      "linea": 303
     },
     {
       "ruta": "Sin cobrar: dice hasta qué día la conserva",
@@ -474,7 +474,7 @@
     {
       "ruta": "Sin cobrar: la tarjeta con la que paga se queda para esa compra (SERVIDOR)",
       "archivo": "avoqado-server/src/services/planesLibres/avisosDelPlan.service.ts",
-      "linea": 603
+      "linea": 613
     },
     {
       "ruta": "Sin cobrar: texto Contrato terminado",
@@ -499,7 +499,7 @@
     {
       "ruta": "Sin cobrar: Reintentar Pago sólo si el cobro sigue abierto o incobrable",
       "archivo": "src/pages/Settings/Billing/History.tsx",
-      "linea": 452
+      "linea": 453
     },
     {
       "ruta": "Sin cobrar: texto Reintentar Pago",
@@ -614,7 +614,9 @@
       "docs/audit/2026-12-24-bajar-a-gratis-con-funciones/recorrido/capturas/f2r-1280-cancelada.png",
       "docs/audit/2026-12-24-bajar-a-gratis-con-funciones/recorrido/capturas/f2s-390-cancelar.png",
       "docs/audit/2026-12-24-bajar-a-gratis-con-funciones/recorrido/capturas/f2s-390-cancelada.png",
-      "docs/audit/2026-12-24-bajar-a-gratis-con-funciones/recorrido/capturas/nuevo-1280-1-columna.png"
+      "docs/audit/2026-12-24-bajar-a-gratis-con-funciones/recorrido/capturas/nuevo-1280-1-columna.png",
+      "docs/audit/2026-12-04-planes-libres/full-testing/ensayo/e3/facturas-1280-despues.png",
+      "docs/audit/2026-12-04-planes-libres/full-testing/ensayo/e3/facturas-390-despues.png"
     ],
     "filasCreadas": [],
     "nota": "24-dic, en 1280 y 390 px y con Stripe en modo de prueba: *Funciones y promociones*, *Ver ofertas y funciones*, marcar funciones y ver el total con IVA, *Revisar cotización*, *Total a pagar hoy*, aceptar, *Abrir pago seguro*, pagar en Stripe, «Tu compra está activa» y la función en *Tus contratos*. Cerrar sin pagar y volver: «Tu compra sigue en proceso», *Volver a comprobar* y entonces *Abrir pago seguro*, con un solo cobro. También *Cancelar este intento* (nada quedó por cobrar), *Cancelar renovación* (quedó «Renovación cancelada · termina …») y la ventana de *Quitar tarjeta*, que avisa que las funciones se siguen cobrando aparte. En los repasos del mismo día: el aviso de que un plan ya las trae, arriba del total, y su *Ver*, que deja la tabla *Planes* a la vista; *Quitar tarjeta* no nombra una sin pagar ni una ya cancelada, y sí la pagada; los dos avisos de una función que necesita otra, que se quitan al desmarcarla o al marcar la que pide (esto último, en 28aabde39). Las fotos sueltas-e-* son la misma pantalla en inglés; las de cada paso en español están en la misma carpeta. SIN PROBAR: «Pago recibido», «La cotización venció…» y el botón apagado sin permiso: su texto viene del código. Mismo día (hz:126035cb:D19, D20 y D21; repetido con los planes nuevos en hz:e5b93316:D6), a 1280 y 390 px: con la renovación rechazada, *Tus contratos* dijo «La conservas hasta el …» con *Pagar*; se pagó en la página de Stripe y quedó «Acceso pagado hasta …»; pasados los 3 días se vio «Mientras tanto, está apagada.» con *Pagar*; cancelada por Stripe, su cobro salió «Anulado» en *Facturas*, sin *Reintentar Pago*. Cancelar sin haberse cobrado la quitó ese día (sola y dos juntas, con sus nombres en la ventana); con el banco ya cobrado, el aviso dijo hasta qué día se conserva; y «Tu suscripción tiene un ajuste especial…» salió en rojo dentro de la ventana, sin cancelar nada. *Pasar a Gratis y conservar funciones* se vio en la columna Gratis (detalle en cancelar-o-reanudar-plan). El correo se atrapó en el banco, no salió. No se vio en navegador: pagar ya apagada y que se vuelva a prender, comprarla otra vez tras «Contrato terminado», «El banco todavía está procesando tu pago…» ni «Seguimos intentándolo…» (código y pruebas de integración)."

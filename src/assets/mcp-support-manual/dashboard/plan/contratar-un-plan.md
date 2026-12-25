@@ -10,8 +10,8 @@ requiredPermissions:
   - billing:subscriptions:manage
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 4c6ec234b8259c762678e46facce9adc00cd0a9f
-browserTested: 2026-12-22
+sourceRef: 760e4284efbf9b064bb0812462f35cb34c6a14c5
+browserTested: 2026-12-24
 keywords:
   - contratar un plan
   - contratar básico
@@ -34,7 +34,7 @@ keywords:
 
 1. En *Configuración* › *Plan y facturación* › *Plan*, baja a la tabla *Planes*: cada columna dice su precio, cuántos usuarios permite y sus funciones, con *Elegir* justo debajo del precio. La de tu negocio dice *Tu plan*.
 2. Si quieres pagar por año, toca *Anual* arriba de la tabla.
-3. Toca *Elegir* en el plan que quieres. La ventana dice *Hoy se cobra*, el total con IVA y, si tenías días pagados, cuánto se descuenta. Si la ventana se abre durante tu prueba, ese plan se cobra hoy y la prueba termina.
+3. Toca *Elegir* en el plan que quieres. La ventana dice *Hoy se cobra*, el total con IVA y, si tenías días pagados o saldo a favor, cuánto se descuenta. Si se abre en tu prueba, ese plan se cobra hoy y la prueba termina.
 4. Toca *Pagar* y luego *Abrir la página de pago*: pagas en la página segura de Stripe y la ventana del panel se actualiza sola. Si hoy no se cobra nada, toca *Confirmar cambio* y esa página no se abre.
 5. Cuando dice «Listo: ya tienes …», tu plan ya cambió.
 
