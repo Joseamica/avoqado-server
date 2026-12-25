@@ -510,6 +510,7 @@ describe('D6 · depósito devuelto desde el Stripe del negocio (integration, rea
       await correr(...stripe)
       expect(await leer(hoy.id)).toMatchObject({ depositStatus: 'REFUNDED' })
       expect(await abiertos(hoy.id)).toEqual([[DEVOLVIO, 300, expect.stringContaining('nadie dijo qué pasó en la caja')]])
+      expect((await abiertos(hoy.id))[0][2]).not.toMatch(/faltan/)
       expect(await casos(otroDia.id)).toHaveLength(0)
     })
 

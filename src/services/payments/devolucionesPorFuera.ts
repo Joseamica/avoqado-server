@@ -257,7 +257,7 @@ function casoSinRespuesta(cita: Cita, chargeAmountCents: number): CasoNuevo {
     category: CATEGORIA_DEVUELTO_POR_FUERA,
     key: llaveSinRespuesta(cita),
     amount: deposito,
-    motivo: `El negocio devolvió los ${enPesos(deposito)} del depósito desde su Stripe y nadie dijo qué pasó en la caja. Pregunta cuánto cobraron ahí: si le descontaron el depósito, faltan ${enPesos(deposito)}`,
+    motivo: `El negocio devolvió los ${enPesos(deposito)} del depósito desde su Stripe y nadie dijo qué pasó en la caja. Pregunta cuánto cobraron ahí, y revisa en Stripe si la devolución sigue en pie y si falta cobrarle algo`,
     visto: { deposito: deposito.toFixed(2), devuelto: deposito.toFixed(2) },
   })
 }

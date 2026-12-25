@@ -1486,7 +1486,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/pedir-anticipo-de-una-cita": {
-      "sha256": "bec38b0c5a273e2d3a341e24dc690029f7152217b7bf1ff2e56c1ff82f444d09",
+      "sha256": "c67cb618e0764c2d0c98492236f68682344d0bd56934d938170e647009ebeca5",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
