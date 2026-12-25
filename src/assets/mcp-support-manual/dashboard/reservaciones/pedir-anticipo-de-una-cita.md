@@ -36,13 +36,14 @@ El cliente paga con tarjeta desde una liga y ese dinero se descuenta de su cuent
 2. Si la cita ya existe, ábrela en *Reservaciones* › *Resumen*. En *Anticipo*, toca *Pedir anticipo*, escribe el *Importe* y toca otra vez *Pedir anticipo*.
 3. Si dejas prendido *Mandar la liga por WhatsApp*, le llega al cliente: sale «Anticipo pedido y enviado por WhatsApp». Si no, toca *Copiar liga* en la cita y mándasela tú.
 4. Para saber si ya pagó, abre la cita: en *Anticipo de $…* dice «Falta que lo pague» o «Pagado el …».
-5. Cuando llegue, toca *Marcar llegada*: su cuenta sale con el anticipo descontado y se cobra sólo lo que falta.
+5. Cuando llegue, toca *Marcar llegada*: su cuenta sale con el anticipo descontado y lo que falta se cobra en la tablet o en Windows.
 6. Para echarlo atrás, toca *Quitar anticipo* si no lo ha pagado, o *Devolver anticipo* si ya lo pagó, y confírmalo.
 
 ## Problemas frecuentes
 
 - *No lo ha pagado*: la cita sigue en pie, nadie la cancela sola. Puedes tocar *Volver a mandar*. Si llega sin pagarlo, se le cobra todo en su cuenta.
 - *No me deja pedir anticipo*: debajo del botón dice por qué. Al crear la cita, sale al elegir un servicio con precio de $10 o más; en gris, faltan los cobros en línea. Una reservación de mesa sin servicio no lleva anticipo.
+- *Sólo tengo terminal*. Esa cuenta no sale en la terminal: cóbrale ahí sólo lo que falta y, en su cita, contesta «Le cobramos sólo lo que faltaba».
 - Si dice «Sin teléfono: copia la liga y mándasela tú» o «No se pudo mandar por WhatsApp…», usa *Copiar liga*.
 - Si dice «No se puede pagar: es más de lo que cobra la reserva. Quítalo y pide otro», la cita ya cobra menos que el anticipo, por ejemplo porque bajó el precio del servicio.
 - Si cambias el servicio o las personas y la cita quedaría en menos que el anticipo, no se guarda. Sin pagar, quítalo y vuelve a pedirlo; pagado, devuélvelo y después cambia la cita.

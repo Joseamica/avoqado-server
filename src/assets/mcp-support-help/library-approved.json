@@ -1419,7 +1419,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/anticipo-sin-usar": {
-      "sha256": "dfb53e6fa6e6572b3c78f0efd6e81ab4ffd3ed192c22d20897265ab1d17865c2",
+      "sha256": "b557e28937fe7225e8ca67e6770bf4449a3498a4a7a4e3e451572553b2ebf356",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -1470,7 +1470,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/gestionar-reservaciones": {
-      "sha256": "aed4b0081aefe7e72d09be0928e4860b149c55671e5741943f97ab9c1d3b7edf",
+      "sha256": "7d692460cdd6716c28f5064f6040171280f65d19dc0b3bc7f0d447887230468b",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1486,7 +1486,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/pedir-anticipo-de-una-cita": {
-      "sha256": "57980db192da0b6f749d6576ecd5894ff28e6c5b93f9de29c7b716e34ef09894",
+      "sha256": "02d3e5d89e5da711abf2a4948755ade5086366fcd8dea6442146441c051f7d19",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -1901,7 +1901,7 @@
       "requiredPermissions": []
     },
     "tpv/ventas/vender-con-cobrar": {
-      "sha256": "f5bb328cf68998b96e96797be3ff678558168533092fd7b85e33b125e2672c82",
+      "sha256": "fcac930981fcb270f6c449a6bb972187a373b13728c7144c5b14893553b1eafe",
       "requiredPermissions": [
         "payments:create"
       ]

@@ -137,12 +137,12 @@
       "linea": 955
     },
     {
-      "ruta": "Problema (hz:0e9fdf20:D1): «No le cobres aquí…» junto al botón",
+      "ruta": "Problema (hz:0e9fdf20:D1): el aviso del anticipo junto al teclado",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt",
       "linea": 158
     },
     {
-      "ruta": "Problema (hz:0e9fdf20:D1): el mismo aviso, con la hora de su cita, en el detalle del carrito",
+      "ruta": "Problema (hz:0e9fdf20:D1): el mismo aviso, con la hora de su cita, en la hoja del carrito",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt",
       "linea": 159
     },
@@ -166,7 +166,7 @@
     "estado": "NO PROBADO EN APARATO",
     "fotos": [],
     "filasCreadas": [],
-    "nota": "hz:0e9fdf20:D1 (2026-12-25): sólo el aviso «No le cobres aquí» se probó en una PAX A910S con la app de la rama: con internet, sin internet, con el SERVIDOR mudo y cobrando con el aviso puesto. El resto de la página sigue sin probarse en un aparato. Fotos en docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/pax/."
+    "nota": "hz:0e9fdf20:D1 (2026-12-25): sólo el aviso del anticipo se probó en una PAX A910S con la app de la rama: con internet, sin internet, con el SERVIDOR mudo y cobrando con el aviso puesto. Después cambió su texto («No le cobres completo: …» y qué hacer con tablet o sólo con terminal), en la misma rama: falta mover sourceRef a ese commit. El resto de la página sigue sin probarse en un aparato. Fotos en docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/pax/."
   },
   "codex": {
     "lote": 5,

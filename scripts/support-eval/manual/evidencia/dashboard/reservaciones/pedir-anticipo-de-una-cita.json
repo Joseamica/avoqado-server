@@ -313,6 +313,11 @@
       "linea": 107
     },
     {
+      "ruta": "Problema: sólo con terminal, «Le cobramos sólo lo que faltaba»",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 262
+    },
+    {
       "ruta": "Problema: sin teléfono",
       "archivo": "src/locales/es/reservations.json",
       "linea": 215

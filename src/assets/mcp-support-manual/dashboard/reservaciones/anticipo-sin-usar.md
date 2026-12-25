@@ -30,7 +30,7 @@ Reservaciones es para los negocios que tienen incluida esa función. La pregunta
 ## Pasos
 
 1. En *Reservaciones* › *Resumen*, toca la cita. Arriba dice «Anticipo sin usar: $… · ¿Qué pasó en la caja?».
-2. Si ya llegó y falta cobrarle, toca *Todavía no le cobramos*: se marca su llegada y su cuenta sale con el anticipo descontado.
+2. Si ya llegó y falta cobrarle, toca *Todavía no le cobramos*: se marca su llegada y su cuenta sale con el anticipo descontado. Esa cuenta se cobra en la tablet o en Windows.
 3. Si en la caja ya le restaron el anticipo, toca *Le cobramos sólo lo que faltaba*: se marca su llegada y no se cobra ni se devuelve nada.
 4. Si en la caja pagó la cuenta completa, toca *Le cobramos todo* y confírmalo: su anticipo se le regresa a su tarjeta.
 5. Si no llegó, toca *No vino* y confírmalo: la cita queda en *No se presentó*.
@@ -38,6 +38,7 @@ Reservaciones es para los negocios que tienen incluida esa función. La pregunta
 ## Problemas frecuentes
 
 - *No sé cuál elegir*. Con un servicio de $800 y $300 de anticipo: si en la caja pagó $500, es *Le cobramos sólo lo que faltaba*; si pagó $800, es *Le cobramos todo*; si no ha pagado, es *Todavía no le cobramos*.
+- *Sólo tengo terminal*. La cuenta que se abre al marcar la llegada no sale en la terminal. No toques *Todavía no le cobramos*: cóbrale ahí sólo lo que falta y contesta *Le cobramos sólo lo que faltaba*.
 - Si falta más de una hora para la cita, *Todavía no le cobramos* pregunta antes: confírmalo sólo si el cliente ya está ahí.
 - Si dice «Pide a un gerente que conteste» o «Si ya le cobraron todo, pide a un gerente que conteste.», a tu usuario le falta ese permiso.
 - Si dice «Su cuenta … se abrió sin descontar el anticipo.» y todavía no le cobras, toca *Deshacer llegada* y vuelve a marcarla. Si ya le cobraste, contesta si fue sólo lo que faltaba o todo.
