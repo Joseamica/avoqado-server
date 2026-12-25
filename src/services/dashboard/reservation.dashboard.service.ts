@@ -13,7 +13,7 @@ import {
   textoPrimeroDi,
 } from '@/services/reservation/preguntaDelAnticipo'
 import { decidirDeposito, decisionAlCancelar, trasDecidir, type DecisionDelDeposito } from '@/services/reservation/decisionDelDeposito'
-import { totalDeLaLlegada } from '@/services/reservation/cuentaDeLaLlegada'
+import { cuentaPrevista, totalDeLaLlegada } from '@/services/reservation/cuentaDeLaLlegada'
 import { buscarCitaIgual, MENSAJE_CITA_DUPLICADA, POSSIBLE_DUPLICATE_RESERVATION } from '@/services/reservation/citaIgual'
 import { laCitaEsta } from '@/services/reservation/estadoDeCita'
 import {
@@ -1127,8 +1127,12 @@ export async function getReservationById(venueId: string, reservationId: string)
     },
   })
   if (!reservation) throw new NotFoundError('Reservacion no encontrada')
+  const conServicios = await conNombresEnElHistorial(await attachServices(reservation))
+  // hz:0e9fdf20:D8: cada servicio con el precio que le va a cobrar la llegada, no el de hoy.
+  const precios = (await cuentaPrevista(prisma, { venueId, reservationId }))?.precios
   const withServices = {
-    ...(await conNombresEnElHistorial(await attachServices(reservation))),
+    ...conServicios,
+    services: conServicios.services.map(s => ({ ...s, price: precios?.get(s.id) ?? s.price })),
     // hz:97e5caff:D1: la ficha dice si su cuenta sigue sin cobrar, también después de completarla.
     unpaidOrder: await cuentaSinCobrarDeLaReserva(prisma, { reservationId, venueId }),
     ...(await anticipoEnLaFicha(reservation)),
@@ -2331,6 +2335,8 @@ export async function updateReservation(
         ...(data.productId !== undefined && { productId: newProductId, productIds: newProductIds }),
         // hz:cf6cbc51:D1: con otros servicios o personas, lo que la clienta aceptó ya no es esta cita: se deja de enseñar.
         ...(cambiaLoAceptado && { cobroAceptado: Prisma.DbNull }),
+        // hz:0e9fdf20:D8: el servicio nuevo se cobra al precio de ahora, que es el que se vio al cambiarlo, no al de cuando reservó otro.
+        ...(productIdentity.changed && { servicesChangedAt: new Date() }),
         ...(data.assignedStaffId !== undefined && { assignedStaffId: data.assignedStaffId }),
         ...(data.specialRequests !== undefined && { specialRequests: data.specialRequests }),
         ...(data.internalNotes !== undefined && { internalNotes: data.internalNotes }),
