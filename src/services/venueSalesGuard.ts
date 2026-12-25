@@ -30,11 +30,14 @@ export async function assertVenueSalesEnabled(venueId: string, client: VenueRead
 export const ventasApagadasEn = (nombre: string) =>
   new AppError(`La sucursal "${nombre}" no está habilitada para registrar ventas`, 403, true, 'VENUE_SALES_DISABLED')
 
-const NO_RECIBE_PAGOS = 'Este negocio no está recibiendo pagos en línea por ahora. Comunícate con el negocio.'
-
 /** 400 si la sucursal está suspendida o cerrada, para quien ya leyó su estado. Es 400 porque la página de pago sólo enseña ese mensaje. */
 export function assertVenueOperational(status: VenueStatus | undefined): void {
-  if (status && NON_OPERATIONAL_VENUE_STATUSES.includes(status)) throw new BadRequestError(NO_RECIBE_PAGOS, 'VENUE_NOT_OPERATIONAL')
+  if (status && NON_OPERATIONAL_VENUE_STATUSES.includes(status)) {
+    throw new BadRequestError(
+      'Este negocio no está recibiendo pagos en línea por ahora. Comunícate con el negocio.',
+      'VENUE_NOT_OPERATIONAL',
+    )
+  }
 }
 
 /**
@@ -46,7 +49,11 @@ export function assertVenueOperational(status: VenueStatus | undefined): void {
  * dinero caería en la cuenta que quiso dejar. Se lee aquí, y no del que ya trae quien llama, porque pudo apagarse mientras tanto. Va con
  * `VENUE_NOT_OPERATIONAL` porque la página de pago ya lo entiende como «no se cobró». Registrar, conciliar y devolver no pasan por aquí.
  */
-export async function assertVenueTakesOnlinePayments(venueId: string, canalId?: string, siEstaApagado = NO_RECIBE_PAGOS): Promise<void> {
+export async function assertVenueTakesOnlinePayments(
+  venueId: string,
+  canalId?: string,
+  siEstaApagado = 'Este pago ya no está disponible. Vuelve a empezarlo o comunícate con el negocio.',
+): Promise<void> {
   await assertVenueSalesEnabled(venueId)
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { status: true } })
   assertVenueOperational(venue?.status)

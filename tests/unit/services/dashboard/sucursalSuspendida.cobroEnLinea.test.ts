@@ -35,6 +35,8 @@ jest.mock('@/services/sdk/blumon-ecommerce.service', () => ({ getBlumonEcommerce
 jest.mock('@/services/blumon/blumonAuth.service', () => ({ blumonAuthService: { isTokenExpired: () => false } }))
 jest.mock('@/services/superadmin/platformSettings.service', () => ({ getVatRateBps: jest.fn().mockResolvedValue(1600) }))
 jest.mock('@/services/payments/ecommerceCapability', () => ({ resolveChargeableStripeMerchant: jest.fn() }))
+const mandaWhatsapp = jest.fn()
+jest.mock('@/services/whatsapp.service', () => ({ sendReceiptWhatsApp: jest.fn(), sendPaymentLinkShareWhatsApp: mandaWhatsapp }))
 
 import { VenueStatus } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
@@ -49,8 +51,10 @@ import {
   createStripeCheckoutForPaymentLink,
   createStripePaymentIntentForPaymentLink,
   executeMercadoPagoPaymentForPaymentLink,
+  finalizeMercadoPagoCheckout,
   finalizePaymentLinkCheckout,
   getPaymentLinkByShortCode,
+  sharePaymentLinkViaWhatsapp,
 } from '@/services/dashboard/paymentLink.service'
 import {
   createMercadoPagoPaymentIntentForVenue,
@@ -263,10 +267,15 @@ describe.each(ENTRADAS)('%s', (_nombre, preparar, llamar, procesador) => {
 
 /** hz:5889992b:D1 · Las entradas que cobran con un canal YA guardado (en la liga o en la sesión). Las otras 3 buscan uno activo. */
 const LIGA_NO_DISPONIBLE = 'Esta liga de pago no está disponible'
+const PAGO_NO_DISPONIBLE = 'Este pago ya no está disponible. Vuelve a empezarlo o comunícate con el negocio.'
 const CANAL_GUARDADO = ENTRADAS.filter(([nombre]) => nombre.startsWith('liga') || /Mercado Pago cobra|SDK/.test(nombre))
 
 describe.each(CANAL_GUARDADO)('canal desactivado · %s', (nombre, preparar, llamar, procesador) => {
-  const ponCanal = (active: boolean) => prismaMock.ecommerceMerchant.findUnique.mockResolvedValue({ active } as any)
+  // Preguntar por otro canal contesta lo contrario: la prueba también comprueba POR CUÁL se pregunta.
+  const ponCanal = (active: boolean) =>
+    prismaMock.ecommerceMerchant.findUnique.mockImplementation(async ({ where }: any) => ({
+      active: where.id === 'em-1' ? active : !active,
+    }))
   beforeEach(() => {
     ponSucursal('ACTIVE')
     preparar()
@@ -277,7 +286,7 @@ describe.each(CANAL_GUARDADO)('canal desactivado · %s', (nombre, preparar, llam
     await expect(llamar()).rejects.toMatchObject({
       statusCode: 400,
       code: 'VENUE_NOT_OPERATIONAL',
-      message: nombre.startsWith('liga') ? LIGA_NO_DISPONIBLE : MENSAJE,
+      message: nombre.startsWith('liga') ? LIGA_NO_DISPONIBLE : PAGO_NO_DISPONIBLE,
     })
     expect(procesador).not.toHaveBeenCalled()
     expect(prismaMock.checkoutSession.create).not.toHaveBeenCalled()
@@ -345,6 +354,12 @@ describe('lo que el cliente ya pagó se registra aunque la sucursal esté suspen
     await finalizeVenueCheckout({ stripeSessionId: 'cs-1', paymentIntentId: 'pi_1', stripePaymentMethodType: 'card' })
     expect(prismaMock.payment.create).toHaveBeenCalledTimes(1)
   })
+
+  it('aviso de Mercado Pago de una liga', async () => {
+    ponSesion('MERCADO_PAGO', 'PENDING')
+    await finalizeMercadoPagoCheckout({ sessionId: 'cs-1', mpPaymentId: 777, paymentTypeId: 'credit_card' })
+    expect(prismaMock.payment.create).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('abrir la liga', () => {
@@ -379,6 +394,28 @@ describe('abrir la liga', () => {
       code: 'PAYMENT_LINK_ALREADY_PAID',
     })
     await expect(abrir('ACTIVE', { ...apagado, status: 'EXPIRED' })).rejects.toMatchObject({ message: 'Esta liga de pago ha expirado' })
+  })
+})
+
+describe('hz:5889992b:D1 · mandar la liga por WhatsApp', () => {
+  const mandar = (active: boolean) => {
+    prismaMock.paymentLink.findFirst.mockResolvedValue({
+      ...liga('STRIPE_CONNECT'),
+      venue: { name: 'Centro' },
+      ecommerceMerchant: { active },
+    } as any)
+    return sharePaymentLinkViaWhatsapp('v1', 'pl-1', '5500000000')
+  }
+  beforeEach(() => mandaWhatsapp.mockReset().mockResolvedValue(undefined))
+
+  it('🔴 con su canal desactivado no se manda: el cliente no podría pagarla', async () => {
+    await expect(mandar(false)).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('canal de cobro') })
+    expect(mandaWhatsapp).not.toHaveBeenCalled()
+  })
+
+  it('regresión · con su canal activo se manda', async () => {
+    await expect(mandar(true)).resolves.toEqual({ sent: true })
+    expect(mandaWhatsapp).toHaveBeenCalledTimes(1)
   })
 })
 

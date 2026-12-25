@@ -4513,6 +4513,7 @@ export async function sharePaymentLinkViaWhatsapp(venueId: string, linkId: strin
       paymentCount: true,
       expiresAt: true,
       venue: { select: { name: true } },
+      ecommerceMerchant: { select: { active: true } },
     },
   })
 
@@ -4526,6 +4527,10 @@ export async function sharePaymentLinkViaWhatsapp(venueId: string, linkId: strin
   }
   if (!link.isReusable && link.paymentCount > 0) {
     throw new BadRequestError('Esta liga de un solo uso ya fue pagada — crea una nueva')
+  }
+  // hz:5889992b:D1: la página tampoco la abre.
+  if (link.ecommerceMerchant.active === false) {
+    throw new BadRequestError('El canal de cobro de esta liga está desactivado — reactívalo antes de compartirla')
   }
 
   // Resolve customer-facing URL. CHECKOUT_BASE_URL is set per environment
