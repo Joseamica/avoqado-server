@@ -304,7 +304,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/canjear-puntos": {
-      "sha256": "49ab4561be76a0f5904d0476592501a28702cfe03bb149b328305f77fc69097a",
+      "sha256": "fa4c0e3da0a8e36f47dca8d16a201c9431ca49bc99be199f492d98b5ffdcfde0",
       "requiredPermissions": [
         "orders:update",
         "loyalty:read"
@@ -440,14 +440,14 @@
       "requiredPermissions": []
     },
     "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar": {
-      "sha256": "4f321a74a635f63e9a763ad539405c130cefcdea1e1879883d6d95357cde5b69",
+      "sha256": "4632cd722b6eae323801295c8c9f7d2a9821f0be27d9b6f80bde35a9368be0d0",
       "requiredPermissions": [
         "payments:create",
         "orders:update"
       ]
     },
     "android/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar": {
-      "sha256": "f483c4b5497a7645a0b53e27dfcb8b11897c2a4d67767b15c08f9f1d2701740e",
+      "sha256": "835626327246e39e9bd5229745a22d670a22b0ffe3a22143e7717d9b19bbfbb2",
       "requiredPermissions": [
         "payments:create",
         "orders:update"
@@ -724,7 +724,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/clientes/configurar-tarjeta-de-sellos": {
-      "sha256": "05ebf22d9680be5dad255c87fec98b6494021dc10918f928a118f8d0913e0178",
+      "sha256": "23c139f993e69266da9e2d9c003f78b33cac4d13334c48347d2f22dcc3a75d10",
       "requiredPermissions": [
         "loyalty:read",
         "loyalty:update"
@@ -1164,7 +1164,7 @@
       ]
     },
     "dashboard/menu/crear-o-editar-paquete-de-creditos": {
-      "sha256": "78b105d170acd22d035dccfe20db7525cb6e77aa51c9dc848c11c9783b65ad24",
+      "sha256": "4d349d6ae171bdc67d524cac46d428b0d5aacf1f3e75c638a871372b240a87e5",
       "requiredPermissions": [
         "menu:read",
         "creditPacks:read"
@@ -1211,13 +1211,13 @@
       ]
     },
     "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea": {
-      "sha256": "ca3f275ea3aa0d252ac010b29bcad5798d00f32abad788b799d7f70c6e02cf12",
+      "sha256": "b25eff145aa4e08e66079b56b32ac733151ba958631e142b6b8b471217e53e31",
       "requiredPermissions": [
         "payments:refund"
       ]
     },
     "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos": {
-      "sha256": "98497933e0b79ccea05586bcbe7e49303c83dfc846785206e319d39ab606eb7b",
+      "sha256": "960ecc5cfd5ee22a388297e13923ea07cd4eac2d3792e5bfd4390536f8b7d920",
       "requiredPermissions": [
         "online-orders:manage"
       ],
@@ -1225,7 +1225,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/pedidos-en-linea/pedidos-pagados-sin-llegada-registrada": {
-      "sha256": "5f352e42f64a86d4005faf2ebf54fdaae8a0164d19c9b97e8d16541801c7e9cf",
+      "sha256": "080b1f5c17873c30c1c0b56cfb61614904539836cd190b49206c79508d7f5751",
       "requiredPermissions": [
         "orders:update"
       ]
@@ -1272,7 +1272,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda": {
-      "sha256": "349441ee2b7173ac78674a1bd714a67a3359f1393bea51643cbff13491b600e4",
+      "sha256": "c3a9b096928cf9ae8274b4060d45c3b598cddc2d7153d3ee39fb4dc7f980e5ad",
       "requiredPermissions": [
         "payments:refund",
         "creditPacks:delete",
@@ -1286,7 +1286,7 @@
       ]
     },
     "dashboard/reembolsos/registrar-devolucion-de-paquete-hecha-por-fuera": {
-      "sha256": "97d76377e49fd0ddf87e46d1a36aa8e4de87feaf209fde06280bda15787ee315",
+      "sha256": "4bd204972a2bef1f8a1d4a53deb8a238d688baf6bcfb04c4a8f940abdac73363",
       "requiredPermissions": [
         "payments:refund",
         "creditPacks:delete",
@@ -1294,7 +1294,7 @@
       ]
     },
     "dashboard/reembolsos/retirar-paquete-devuelto-en-la-terminal": {
-      "sha256": "6b53ac0aa9cf4339c87dce64d36f4bf577fe1b8a0edbecb8d8358d3a82f9c745",
+      "sha256": "7b48f2521af24f16aaa1ee2ea8936a85781d8a09d8259cc1a2e14b72e22ff561",
       "requiredPermissions": [
         "creditPacks:delete",
         "orders:read"
@@ -1813,14 +1813,14 @@
       ]
     },
     "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar": {
-      "sha256": "08bdfcdbc496cb32a8faa077532af23f75135c11c77db1a0620a5fa22f69e7ff",
+      "sha256": "c8c97dd3b0912fdffad3bb0e2b41d7bfe0742f645ee40386058871398d99f6f1",
       "requiredPermissions": [
         "payments:create",
         "orders:update"
       ]
     },
     "tpv/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar": {
-      "sha256": "d6ca0f5399b147f9d494075a7e9faa8b6a7800437ba8c80406766305ad83eb36",
+      "sha256": "8f9b1c535090f1d69440eaf868c3c9295627d6b9b63cfca1432f356cda7a3419",
       "requiredPermissions": [
         "payments:create",
         "orders:update"

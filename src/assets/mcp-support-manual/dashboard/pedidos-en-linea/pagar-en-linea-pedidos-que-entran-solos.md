@@ -10,7 +10,7 @@ featureCode: ONLINE_ORDERING
 gateKind: FEATURE
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 50c0a86177b986222ea81e360a851f2b58a020cc
+sourceRef: 1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf
 browserTested: 2026-12-24
 keywords:
   - pagar en línea
@@ -64,7 +64,7 @@ Esa casilla pide cuatro cosas y sale en gris con la que falte:
 ## Pasos
 
 1. En *Ventas* › *Pedidos en línea* › *Configuración*, en «¿Alguien tiene que aceptar cada pedido?», elige *No, entran solos*.
-2. Prende *Pagar en línea*. Debajo dice «La clienta paga con tarjeta al pedir: su dinero se aparta y se cobra cuando una caja abre su pedido. Si nadie lo abre en 10 minutos, se libera y no se le cobra.»
+2. Prende *Pagar en línea*. Debajo dice «El cliente paga con tarjeta al pedir: su dinero se aparta y se cobra cuando una caja abre su pedido. Si nadie lo abre en 10 minutos, se libera y no se le cobra.»
 3. Toca *Guardar*. Si sale «Configuración guardada», ya quedó.
 4. Lee la línea debajo de *Pagar en línea*: «Ahora tus clientes ven «Pagar ahora».» quiere decir que ya se ofrece.
 5. Con la tienda abierta, deja al frente una terminal o un POS actualizados, con internet y la sesión de alguien que pueda abrir y cobrar pedidos (cocina no): es la caja que suena y abre los pedidos pagados.
@@ -92,7 +92,7 @@ Sin nadie en caja o fuera de horario, si prendiste *Cobrar con tarjeta aunque no
 Si tu negocio da clases, la clienta puede pedir algo de la barra al reservar y encontrarlo listo al salir. No necesita *Pagar en línea*: lo paga en caja al llegar y su comanda sale sola unos minutos antes de que termine su clase, según tu «Tiempo de preparación».
 
 - Se ofrece con «No, entran solos» y «Recibir pedidos aunque no haya nadie en caja» prendido. Entonces, en *Configuración*, junto a «Tiempo de preparación», sale «Bebidas por salida»: «Cuántas bebidas o alimentos aceptas para clases que terminan en los mismos 15 minutos.» Viene en 6 y acepta de 1 a 100.
-- Si debajo dice «Tus clientas todavía no lo ven: actualiza la terminal o el POS y ábrelo una vez con alguien que pueda cobrar.», haz eso: hace falta una caja actualizada que se haya abierto en los últimos 7 días.
+- Si debajo dice «Tus clientes todavía no lo ven: actualiza la terminal o el POS y ábrelo una vez con alguien que pueda cobrar.», haz eso: hace falta una caja actualizada que se haya abierto en los últimos 7 días.
 - En la *Bandeja*, los ya pagados que esperan su hora salen en «Por entregar», en «Salen solos a su hora», con «Pagado · sale sola a las …». Ahí no se marcan ni se devuelven, y *Preparar ya* sólo está en la terminal o el POS.
 
 ## Problemas frecuentes

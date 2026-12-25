@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "50c0a86177b986222ea81e360a851f2b58a020cc",
+  "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf",
   "version": "feat/hzbe9ff982-d1-tarjeta-al-llegar (DASHBOARD 50c0a8617, sin publicar)",
   "pasos": [
     {
@@ -43,7 +43,7 @@
     {
       "paso": 1,
       "archivo": "src/pages/OnlineOrdering/components/InboxTab.tsx",
-      "linea": 559,
+      "linea": 561,
       "cita": "<CardRefundButton"
     },
     {
@@ -85,7 +85,7 @@
     {
       "paso": 2,
       "archivo": "src/pages/OnlineOrdering/components/InboxTab.tsx",
-      "linea": 615,
+      "linea": 617,
       "cita": "<CardRefundButton venueId={venueId} order={order} onOpen={() => setDialog({ kind: 'reembolso', order })} />"
     },
     {
@@ -157,25 +157,25 @@
     {
       "paso": 5,
       "archivo": "src/locales/es/payment.json",
-      "linea": 846,
+      "linea": 903,
       "cita": "\"RETURNED_GOODS\": \"Productos devueltos\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/payment.json",
-      "linea": 847,
+      "linea": 904,
       "cita": "\"ACCIDENTAL_CHARGE\": \"Cargo accidental\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/payment.json",
-      "linea": 848,
+      "linea": 905,
       "cita": "\"CANCELLED_ORDER\": \"Pedido cancelado\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/payment.json",
-      "linea": 849,
+      "linea": 906,
       "cita": "\"FRAUDULENT_CHARGE\": \"Cargo fraudulento\","
     },
     {
@@ -376,7 +376,7 @@
       "linea": 961
     },
     {
-      "ruta": "Problema: «Este pedido no tiene una clienta con cuenta…»",
+      "ruta": "Problema: «Este pedido no tiene un cliente con cuenta…»",
       "archivo": "avoqado-server/src/services/online-ordering/card/refund.service.ts",
       "linea": 1048
     },
@@ -396,7 +396,7 @@
       "linea": 435
     },
     {
-      "ruta": "Problema: «El banco regresó el reembolso: se le debe a la clienta»",
+      "ruta": "Problema: «El banco regresó el reembolso: se le debe al cliente»",
       "archivo": "src/locales/es/onlineOrdering.json",
       "linea": 324
     },
@@ -471,7 +471,7 @@
       "linea": 395
     },
     {
-      "ruta": "Antes: el que se pagó sin nadie en caja ya está cobrado: «Ya pagaron con tarjeta. Se preparan cuando la clienta llega…»",
+      "ruta": "Antes: el que se pagó sin nadie en caja ya está cobrado: «Ya pagaron con tarjeta. Se preparan cuando el cliente llega…»",
       "archivo": "src/locales/es/onlineOrdering.json",
       "linea": 364
     },

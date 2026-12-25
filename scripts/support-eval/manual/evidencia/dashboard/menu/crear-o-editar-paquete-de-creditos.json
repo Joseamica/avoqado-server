@@ -1,13 +1,13 @@
 {
   "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d",
+  "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf",
   "version": "develop (sin publicar; hz:b32ef103:D3 y hz:b32ef103:D1 y hz:c222f6db:D2 y hz:c222f6db:D4 y hz:c417f868:D1 y hz:bc31488e:D1 y hz:cf6cbc51:D5 y hz:05efe1a4:D2 y hz:05efe1a4:D3)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1193,
+      "linea": 1202,
       "cita": "title: term('menu'),"
     },
     {
@@ -49,7 +49,7 @@
     {
       "paso": 2,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 345,
+      "linea": 347,
       "cita": "<FormLabel>{t('form.fields.name')}</FormLabel>"
     },
     {
@@ -61,7 +61,7 @@
     {
       "paso": 2,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 378,
+      "linea": 380,
       "cita": "<FormLabel>{t('form.fields.price')}</FormLabel>"
     },
     {
@@ -85,7 +85,7 @@
     {
       "paso": 3,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 515,
+      "linea": 517,
       "cita": "<h3 className=\"font-medium text-sm\">{t('form.badgeTitle')}</h3>"
     },
     {
@@ -97,7 +97,7 @@
     {
       "paso": 3,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 519,
+      "linea": 521,
       "cita": "<Label htmlFor=\"credit-pack-badge-text\">{t('form.fields.badgeText')}</Label>"
     },
     {
@@ -115,7 +115,7 @@
     {
       "paso": 3,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 523,
+      "linea": 525,
       "cita": "maxLength={BADGE_TEXT_MAX}"
     },
     {
@@ -127,7 +127,7 @@
     {
       "paso": 3,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 532,
+      "linea": 534,
       "cita": "{CREDIT_PACK_BADGE_ICONS.map(name => {"
     },
     {
@@ -139,7 +139,7 @@
     {
       "paso": 3,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 562,
+      "linea": 564,
       "cita": "<span>{t('form.badgePreview')}</span>"
     },
     {
@@ -151,7 +151,7 @@
     {
       "paso": 4,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 583,
+      "linea": 585,
       "cita": "<h3 className=\"font-medium text-sm\">{t('form.fields.items')}</h3>"
     },
     {
@@ -163,7 +163,7 @@
     {
       "paso": 4,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 625,
+      "linea": 627,
       "cita": "<FormLabel>{t('form.fields.usableFor')}</FormLabel>"
     },
     {
@@ -175,7 +175,7 @@
     {
       "paso": 4,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 670,
+      "linea": 672,
       "cita": "<FormLabel>{t('form.fields.quantity')}</FormLabel>"
     },
     {
@@ -187,7 +187,7 @@
     {
       "paso": 4,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 589,
+      "linea": 591,
       "cita": "onClick={() => append({ productIds: [], quantity: 1, unlimited: false })}"
     },
     {
@@ -199,7 +199,7 @@
     {
       "paso": 4,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 711,
+      "linea": 713,
       "cita": "<FormLabel>{t('form.fields.unlimited')}</FormLabel>"
     },
     {
@@ -211,7 +211,7 @@
     {
       "paso": 4,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 713,
+      "linea": 715,
       "cita": "{t('form.unlimitedHelp', palabrasDelPaquete(clases.map(c => c.type)).reserva)}"
     },
     {
@@ -223,7 +223,7 @@
     {
       "paso": 4,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 656,
+      "linea": 658,
       "cita": "{!ilimitado && ("
     },
     {
@@ -235,13 +235,13 @@
     {
       "paso": 4,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 627,
+      "linea": 629,
       "cita": "<MultiSelectCombobox"
     },
     {
       "paso": 5,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 312,
+      "linea": 314,
       "cita": "{mutation.isPending ? tCommon('saving') : t('actions.save')}"
     },
     {
@@ -253,7 +253,7 @@
     {
       "paso": 5,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 285,
+      "linea": 287,
       "cita": "title: isEditing ? t('toasts.updateSuccess') : t('toasts.createSuccess'),"
     },
     {
@@ -285,7 +285,7 @@
     {
       "permiso": "menu:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 213
+      "linea": 215
     },
     {
       "permiso": "creditPacks:read",
@@ -324,12 +324,12 @@
     {
       "ruta": "Antes: la ruta cuelga de menumaker (menu:read)",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 233
+      "linea": 235
     },
     {
       "ruta": "Problema: regla del nombre",
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 342
+      "linea": 344
     },
     {
       "ruta": "Problema: texto del nombre",
@@ -339,7 +339,7 @@
     {
       "ruta": "Problema: regla del precio",
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 373
+      "linea": 375
     },
     {
       "ruta": "Problema: texto del precio",
@@ -349,7 +349,7 @@
     {
       "ruta": "Problema: regla del producto",
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 622
+      "linea": 624
     },
     {
       "ruta": "Problema: texto del producto",
@@ -359,7 +359,7 @@
     {
       "ruta": "Problema: el error trae la razón del SERVIDOR",
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 293
+      "linea": 295
     },
     {
       "ruta": "Problema: texto por omisión",
@@ -369,17 +369,17 @@
     {
       "ruta": "Problema: título del error",
       "archivo": "src/locales/es/common.json",
-      "linea": 577
+      "linea": 579
     },
     {
       "ruta": "D6: un error de red no dice si llegó; el panel repite solo lo que no crea (crear un paquete no se repite)",
       "archivo": "src/api.ts",
-      "linea": 190
+      "linea": 197
     },
     {
       "ruta": "Ilimitado: con un renglón Ilimitado, Días de Validez es obligatorio (regla)",
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 430
+      "linea": 432
     },
     {
       "ruta": "Ilimitado: texto debajo de Días de Validez",
@@ -474,17 +474,17 @@
     {
       "ruta": "Destacado: tocar el ícono elegido lo quita; tocar otro lo cambia",
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 546
+      "linea": 548
     },
     {
       "ruta": "Destacado: borrar la etiqueta y guardar quita el destacado (texto e ícono)",
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 271
+      "linea": 273
     },
     {
       "ruta": "Problema: los íconos se apagan mientras no hay etiqueta",
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 543
+      "linea": 545
     },
     {
       "ruta": "Problema: texto «Escribe primero la etiqueta»",
@@ -549,12 +549,12 @@
     {
       "ruta": "Antes de empezar: nombre del ajuste en la ficha",
       "archivo": "src/locales/es/menu.json",
-      "linea": 635
+      "linea": 638
     },
     {
       "ruta": "Antes de empezar: «Disponible» de los servicios",
       "archivo": "src/locales/es/menu.json",
-      "linea": 868
+      "linea": 871
     },
     {
       "ruta": "Problema: «Sólo en caja» en la lista, si está a la venta y no dice «No se vende»",
@@ -574,7 +574,7 @@
     {
       "ruta": "Máximo por Cliente: vacío al editar se guarda como sin tope (null)",
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 269
+      "linea": 271
     },
     {
       "ruta": "Máximo por Cliente: texto «déjalo vacío para no poner límite»",
@@ -629,7 +629,7 @@
     {
       "ruta": "Desde la primera clase: el interruptor «Contar los días desde la primera clase reservada», debajo de Días de Validez",
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 486
+      "linea": 488
     },
     {
       "ruta": "Desde la primera clase: el texto del interruptor",
@@ -639,7 +639,7 @@
     {
       "ruta": "Desde la primera clase: sin días de validez el interruptor sale apagado",
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 500
+      "linea": 502
     },
     {
       "ruta": "Desde la primera clase: «Pon primero los días de validez»",
@@ -854,7 +854,7 @@
     {
       "ruta": "Total para varias clases (hz:cf6cbc51:D5): debajo del renglón sale su total cuando sirve para varias",
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 703
+      "linea": 705
     },
     {
       "ruta": "Total para varias clases (hz:cf6cbc51:D5): «8 en total, en cualquiera de estas 6.»",
@@ -872,12 +872,12 @@
       "linea": 72
     },
     {
-      "ruta": "Total para varias clases (hz:cf6cbc51:D5): al final sale «La clienta recibe: …»",
+      "ruta": "Total para varias clases (hz:cf6cbc51:D5): al final sale «El cliente recibe: …»",
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 733
+      "linea": 735
     },
     {
-      "ruta": "Total para varias clases (hz:cf6cbc51:D5): «La clienta recibe: 8 en Ashtanga, Hatha y 4 más.»",
+      "ruta": "Total para varias clases (hz:cf6cbc51:D5): «El cliente recibe: 8 en Ashtanga, Hatha y 4 más.»",
       "archivo": "src/locales/es/creditPacks.json",
       "linea": 74
     },
@@ -1044,7 +1044,7 @@
     {
       "ruta": "Problema: una clase que está en otro renglón sale en gris (hz:cf6cbc51:D5)",
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 634
+      "linea": 636
     },
     {
       "ruta": "Problema: texto «Ya está en otro renglón»",
@@ -1054,7 +1054,7 @@
     {
       "ruta": "Problema: el bote de basura borra un renglón",
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 695
+      "linea": 697
     },
     {
       "ruta": "Problema: 8 de cada clase, la compra ya vendida (hz:cf6cbc51:D5): lo de una compra reembolsada ya no regresa al cancelar",

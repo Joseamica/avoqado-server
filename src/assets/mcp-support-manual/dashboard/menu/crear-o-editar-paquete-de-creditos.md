@@ -8,7 +8,7 @@ requiredPermissions:
   - menu:read
   - creditPacks:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: 0171663fb58189c1e215345361e27713fc1a869d
+sourceRef: 1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf
 keywords:
   - crear paquete de clases
   - paquete para varias clases
@@ -89,8 +89,8 @@ En cada renglón del paquete, al menos una de sus clases, productos o servicios 
 
 ## Cómo funciona un total para varias clases
 
-- Para vender «8 clases para cualquiera de tus tipos», márcalas todas en *Se puede usar en* del mismo renglón y escribe 8 en *Cantidad*: debajo sale «8 en total, en cualquiera de estas 6.» y, al final, «La clienta recibe: 8 en Ashtanga, Hatha y 4 más.». Si incluyes algo que no es clase, dice «de estos 6».
-- Si pones cada clase en su propio renglón, la clienta recibe esa cantidad de CADA una: 6 renglones de 8 son 48. Antes de guardar, lee «La clienta recibe: 8 de Ashtanga, 8 de Hatha, 8 de Yin… (48)»: el número entre paréntesis es el total.
+- Para vender «8 clases para cualquiera de tus tipos», márcalas todas en *Se puede usar en* del mismo renglón y escribe 8 en *Cantidad*: debajo sale «8 en total, en cualquiera de estas 6.» y, al final, «El cliente recibe: 8 en Ashtanga, Hatha y 4 más.». Si incluyes algo que no es clase, dice «de estos 6».
+- Si pones cada clase en su propio renglón, la clienta recibe esa cantidad de CADA una: 6 renglones de 8 son 48. Antes de guardar, lee «El cliente recibe: 8 de Ashtanga, 8 de Hatha, 8 de Yin… (48)»: el número entre paréntesis es el total.
 - Cada lugar en una clase gasta 1 del mismo total, sea de la clase que sea; en una cita, cada servicio gasta 1 por persona (corte y barba son 2). Si cancela y tu política de cancelación se lo regresa, vuelve a ese mismo total. Para pasar una reserva de un tipo de clase a otro (de Hatha a Yin), sigue la guía de cambiar una reservación de clase.
 - En su cuenta, la clienta ve un solo saldo («Te quedan 5 clases», o «Te quedan 5 créditos» si incluye algo que no es clase) y abajo para cuáles sirve («Sirve para …»). En *Compras*, en la ficha de la clienta y en el POS sale un solo renglón con sus nombres («Hatha o Yin»); con cuatro o más dice, por ejemplo, «Ashtanga, Hatha y 4 más».
 - En *Transacciones*, lo que se movió por una reserva dice qué clase fue y su fecha; lo que se canjea a mano sale con los nombres juntos.

@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/pedidos-en-linea/pedidos-pagados-sin-llegada-registrada",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "50c0a86177b986222ea81e360a851f2b58a020cc",
+  "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf",
   "version": "feat/hzbe9ff982-d1-tarjeta-al-llegar (DASHBOARD 50c0a8617, sin publicar)",
   "pasos": [
     {
@@ -31,19 +31,19 @@
     {
       "paso": 1,
       "archivo": "src/pages/OnlineOrdering/components/InboxTab.tsx",
-      "linea": 525,
+      "linea": 527,
       "cita": "{t('inbox.enEspera.title')} <span className=\"text-muted-foreground\">({totalEnEspera})</span>"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/onlineOrdering.json",
       "linea": 369,
-      "cita": "\"notice_one\": \"{{count}} pedido pagado venció sin llegada registrada. Revísalo en «Pagados en espera»: si la clienta sí se lo llevó, márcalo como entregado; si no, reembólsalo.\","
+      "cita": "\"notice_one\": \"{{count}} pedido pagado venció sin llegada registrada. Revísalo en «Pagados en espera»: si el cliente sí se lo llevó, márcalo como entregado; si no, reembólsalo.\","
     },
     {
       "paso": 1,
       "archivo": "src/pages/OnlineOrdering/components/InboxTab.tsx",
-      "linea": 500,
+      "linea": 502,
       "cita": "{t(canRefund ? 'inbox.enEspera.notice' : 'inbox.enEspera.noticeSinPermiso', { count: sinLlegada })}"
     },
     {
@@ -73,7 +73,7 @@
     {
       "paso": 3,
       "archivo": "src/pages/OnlineOrdering/components/InboxTab.tsx",
-      "linea": 555,
+      "linea": 557,
       "cita": "{t(enCamino ? 'inbox.enEspera.delivering' : 'inbox.enEspera.delivered')}"
     },
     {
@@ -85,7 +85,7 @@
     {
       "paso": 3,
       "archivo": "src/pages/OnlineOrdering/components/InboxTab.tsx",
-      "linea": 364,
+      "linea": 366,
       "cita": "{t('inbox.enEspera.confirm.yes')}"
     },
     {
@@ -103,7 +103,7 @@
     {
       "paso": 4,
       "archivo": "src/pages/OnlineOrdering/components/InboxTab.tsx",
-      "linea": 558,
+      "linea": 560,
       "cita": "{puede.reembolsar && canRefund && ("
     },
     {
@@ -187,7 +187,7 @@
     {
       "ruta": "Antes: la sección no sale si no hay ninguno",
       "archivo": "src/pages/OnlineOrdering/components/InboxTab.tsx",
-      "linea": 522
+      "linea": 524
     },
     {
       "ruta": "Antes: «Pagado · se prepara al llegar»",

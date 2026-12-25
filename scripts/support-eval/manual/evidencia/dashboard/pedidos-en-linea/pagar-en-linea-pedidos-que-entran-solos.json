@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "50c0a86177b986222ea81e360a851f2b58a020cc",
+  "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf",
   "version": "feat/hzbe9ff982-d1-tarjeta-al-llegar (DASHBOARD 50c0a8617, sin publicar)",
   "pasos": [
     {
@@ -37,7 +37,7 @@
     {
       "paso": 1,
       "archivo": "src/pages/OnlineOrdering/components/SettingsTab.tsx",
-      "linea": 827,
+      "linea": 834,
       "cita": "{t(`settings.confirm.${k}.label`)}"
     },
     {
@@ -49,19 +49,19 @@
     {
       "paso": 2,
       "archivo": "src/pages/OnlineOrdering/components/SettingsTab.tsx",
-      "linea": 934,
+      "linea": 941,
       "cita": "<Label htmlFor=\"oo-card\">{t(noOne ? 'settings.confirm.cardNoOneLabel' : 'settings.cardOnline')}</Label>"
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/onlineOrdering.json",
       "linea": 156,
-      "cita": "\"cardNoOne\": \"La clienta paga con tarjeta al pedir: su dinero se aparta y se cobra cuando una caja abre su pedido. Si nadie lo abre en 10 minutos, se libera y no se le cobra.\","
+      "cita": "\"cardNoOne\": \"El cliente paga con tarjeta al pedir: su dinero se aparta y se cobra cuando una caja abre su pedido. Si nadie lo abre en 10 minutos, se libera y no se le cobra.\","
     },
     {
       "paso": 2,
       "archivo": "src/pages/OnlineOrdering/components/SettingsTab.tsx",
-      "linea": 980,
+      "linea": 987,
       "cita": "? t(cobraAlPedir ? 'settings.confirm.cardNoOneAlLlegar' : 'settings.confirm.cardNoOne')"
     },
     {
@@ -73,7 +73,7 @@
     {
       "paso": 3,
       "archivo": "src/pages/OnlineOrdering/components/SettingsTab.tsx",
-      "linea": 719,
+      "linea": 725,
       "cita": "{t('settings.save')}"
     },
     {
@@ -97,7 +97,7 @@
     {
       "paso": 4,
       "archivo": "src/pages/OnlineOrdering/components/SettingsTab.tsx",
-      "linea": 1013,
+      "linea": 1020,
       "cita": "{t(store?.status === 'OPEN' ? 'settings.confirm.cardNoOneOffered' : 'settings.confirm.cardNoOneStore.other')}"
     },
     {
@@ -127,7 +127,7 @@
     {
       "paso": 6,
       "archivo": "src/pages/OnlineOrdering/components/SettingsTab.tsx",
-      "linea": 1032,
+      "linea": 1039,
       "cita": "<Label htmlFor=\"oo-al-llegar\">{t('settings.alLlegar.label')}</Label>"
     },
     {
@@ -139,7 +139,7 @@
     {
       "paso": 6,
       "archivo": "src/pages/OnlineOrdering/components/SettingsTab.tsx",
-      "linea": 1076,
+      "linea": 1083,
       "cita": "<Label htmlFor=\"oo-card-al-llegar\">{t('settings.cardAlLlegar.label')}</Label>"
     },
     {
@@ -151,7 +151,7 @@
     {
       "paso": 6,
       "archivo": "src/pages/OnlineOrdering/components/SettingsTab.tsx",
-      "linea": 1099,
+      "linea": 1106,
       "cita": "{t('settings.cardAlLlegar.confirm.yes')}"
     },
     {
@@ -211,7 +211,7 @@
     {
       "ruta": "Antes: viene apagado y no copia el interruptor de cuando alguien del personal acepta",
       "archivo": "src/pages/OnlineOrdering/components/SettingsTab.tsx",
-      "linea": 933
+      "linea": 940
     },
     {
       "ruta": "Antes: el panel no abre ni cobra estos pedidos (OPEN_FROM_CAJA)",
@@ -241,12 +241,12 @@
     {
       "ruta": "Antes: el interruptor en gris sin Stripe",
       "archivo": "src/pages/OnlineOrdering/components/SettingsTab.tsx",
-      "linea": 948
+      "linea": 955
     },
     {
       "ruta": "Antes: la liga para conectar o revisar Stripe",
       "archivo": "src/pages/OnlineOrdering/components/SettingsTab.tsx",
-      "linea": 987
+      "linea": 994
     },
     {
       "ruta": "Antes: una caja que avisó en los últimos 7 días (NO_CARD_ALERT_DEVICE)",
@@ -406,7 +406,7 @@
     {
       "ruta": "Antes: la casilla sale en gris si falta algo",
       "archivo": "src/pages/OnlineOrdering/components/SettingsTab.tsx",
-      "linea": 1082
+      "linea": 1089
     },
     {
       "ruta": "Antes: «Falta poner la tienda en «No, entran solos».»",
@@ -506,7 +506,7 @@
     {
       "ruta": "Antes: cuál de las dos frases sale (`cobraAlPedir`)",
       "archivo": "src/pages/OnlineOrdering/components/SettingsTab.tsx",
-      "linea": 980
+      "linea": 987
     },
     {
       "ruta": "Clienta: mínimo 60 minutos para valer ese mismo día",
@@ -569,7 +569,7 @@
       "linea": 413
     },
     {
-      "ruta": "«Tus clientas todavía no lo ven…»",
+      "ruta": "«Tus clientes todavía no lo ven…»",
       "archivo": "src/locales/es/onlineOrdering.json",
       "linea": 91
     },
