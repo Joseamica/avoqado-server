@@ -9,6 +9,7 @@
  * `REGENERAR_CUENTAS=1 npx jest --selectProjects unit --testPathPattern cuentasCompartidas`, prettier al archivo y su copia a ANDROID en el
  * mismo cambio.
  */
+import crypto from 'crypto'
 import fs from 'fs'
 import path from 'path'
 import { Prisma } from '@prisma/client'
@@ -39,6 +40,8 @@ type Venta = {
 type Cuentas = { _leeme: string[]; descuentoDeCuenta: Calculo[]; descuentoDeRenglon: Calculo[]; ventas: Venta[] }
 
 const ARCHIVO = path.join(__dirname, 'descuentos-cuentas-compartidas.json')
+/** La misma que en `CuentasCompartidasDeDescuentosTest.kt` de ANDROID. */
+const HUELLA_DE_LAS_CUENTAS = 'd2b2e00d1b5fdc23ec4c62d4f6a40a37e451378fbbb897ecee19b2f25e22f25a'
 const D = (n: number) => new Prisma.Decimal(n)
 
 /** Como lo entrega Prisma: importes en Decimal, sin tope = null. */
@@ -167,6 +170,11 @@ if (process.env.REGENERAR_CUENTAS) {
       expect(cuentas.ventas.length).toBeGreaterThan(100)
       for (const llave of ['kg', 'extras', 'ajuste', 'cortesia', 'descuento'] as const)
         expect(cuentas.ventas.filter(v => v.renglones.some(r => r[llave] != null)).length).toBeGreaterThan(10)
+    })
+
+    // Sin esto, cada lado seguiría en verde con SU copia aunque ya no fueran las mismas cuentas.
+    it('son las mismas cuentas que las de la tablet: si cambian, copia el archivo a ANDROID y la huella a las dos pruebas', () => {
+      expect(crypto.createHash('sha256').update(fs.readFileSync(ARCHIVO)).digest('hex')).toBe(HUELLA_DE_LAS_CUENTAS)
     })
 
     it('descuento de toda la cuenta (la tablet, la terminal y las dos funciones del SERVIDOR)', () => {
