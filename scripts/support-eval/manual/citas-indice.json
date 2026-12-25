@@ -10914,7 +10914,7 @@
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt": [
@@ -11036,45 +11036,49 @@
       },
       {
         "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
-        "sourceRef": "9d6886c2202ab256dcbd7473279d064aa762e865"
+        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt": [
       {
         "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
-        "sourceRef": "9d6886c2202ab256dcbd7473279d064aa762e865"
+        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
+      },
+      {
+        "pagina": "tpv/ventas/vender-con-cobrar",
+        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/InputTab.kt": [
       {
         "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
-        "sourceRef": "9d6886c2202ab256dcbd7473279d064aa762e865"
+        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/NumericKeypadView.kt": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/ProductDetailSheet.kt": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/ShortcutsGridView.kt": [
       {
         "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
-        "sourceRef": "9d6886c2202ab256dcbd7473279d064aa762e865"
+        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CartDetailsSheet.kt": [
@@ -11088,17 +11092,17 @@
       },
       {
         "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
-        "sourceRef": "9d6886c2202ab256dcbd7473279d064aa762e865"
+        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CartPanelView.kt": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CustomerSelectorSheet.kt": [
@@ -11107,16 +11111,22 @@
         "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
       }
     ],
+    "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/DescuentoDelClienteUi.kt": [
+      {
+        "pagina": "tpv/ventas/vender-con-cobrar",
+        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
+      }
+    ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/shortcuts/CouponSubView.kt": [
       {
         "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
-        "sourceRef": "9d6886c2202ab256dcbd7473279d064aa762e865"
+        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/shortcuts/ManualDiscountSubView.kt": [
       {
         "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
-        "sourceRef": "9d6886c2202ab256dcbd7473279d064aa762e865"
+        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/messaging/presentation/TpvMessageViewModel.kt": [
@@ -11205,6 +11215,12 @@
         "sourceRef": "8c0f0216a97f908779c261fff336782340057d12"
       }
     ],
+    "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/ordering/data/api/CustomerApiService.kt": [
+      {
+        "pagina": "tpv/ventas/vender-con-cobrar",
+        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
+      }
+    ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/ordering/domain/OrderSyncCoordinator.kt": [
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
@@ -11214,7 +11230,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/data/api/PaymentApiService.kt": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/data/ledger/BlumonAttemptResolver.kt": [
@@ -12265,6 +12281,12 @@
         "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
       }
     ],
+    "avoqado-tpv:avoqado-server/src/routes/mobile.routes.ts": [
+      {
+        "pagina": "tpv/ventas/vender-con-cobrar",
+        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
+      }
+    ],
     "avoqado-tpv:avoqado-server/src/routes/tpv.routes.ts": [
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
@@ -12348,7 +12370,7 @@
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
       }
     ],
     "avoqado-tpv:avoqado-server/src/routes/tpv/onlineOrders.tpv.routes.ts": [
@@ -12778,7 +12800,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
-        "sourceRef": "2be5686e1983ad1413de6ad94fa9f4782b631910"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       }
     ],
     "avoqado-web-dashboard:avoqado-booking-widget/src/lib/credits.ts": [
@@ -12912,7 +12934,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
-        "sourceRef": "2be5686e1983ad1413de6ad94fa9f4782b631910"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
@@ -13217,8 +13239,12 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
       {
+        "pagina": "dashboard/reservaciones/anticipo-sin-usar",
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+      },
+      {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
-        "sourceRef": "2be5686e1983ad1413de6ad94fa9f4782b631910"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
@@ -13226,11 +13252,15 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       },
       {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
-        "sourceRef": "2be5686e1983ad1413de6ad94fa9f4782b631910"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+      },
+      {
+        "pagina": "dashboard/reservaciones/pedir-anticipo-de-una-cita",
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
@@ -13248,7 +13278,7 @@
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/classSession.routes.ts": [
       {
         "pagina": "dashboard/reservaciones/lista-de-una-clase",
-        "sourceRef": "39bd213260c7195a939f01ecd272f0d264fff3d9"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/creditPack.routes.ts": [
@@ -13387,8 +13417,12 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
       {
+        "pagina": "dashboard/reservaciones/anticipo-sin-usar",
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+      },
+      {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
-        "sourceRef": "2be5686e1983ad1413de6ad94fa9f4782b631910"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
@@ -13396,11 +13430,15 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       },
       {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
-        "sourceRef": "2be5686e1983ad1413de6ad94fa9f4782b631910"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+      },
+      {
+        "pagina": "dashboard/reservaciones/pedir-anticipo-de-una-cita",
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
@@ -13572,7 +13610,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/classSession.dashboard.service.ts": [
       {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
-        "sourceRef": "2be5686e1983ad1413de6ad94fa9f4782b631910"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/coupon.dashboard.service.ts": [
@@ -13751,12 +13789,20 @@
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/reservation.dashboard.service.ts": [
       {
+        "pagina": "dashboard/reservaciones/anticipo-sin-usar",
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+      },
+      {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
-        "sourceRef": "2be5686e1983ad1413de6ad94fa9f4782b631910"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
         "sourceRef": "f6b31b00c7291f81cf48d6b534ea275bab6763e2"
+      },
+      {
+        "pagina": "dashboard/reservaciones/pedir-anticipo-de-una-cita",
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/reservationAvailability.service.ts": [
@@ -13768,7 +13814,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/reservationSettings.service.ts": [
       {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
-        "sourceRef": "2be5686e1983ad1413de6ad94fa9f4782b631910"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/reservationWaitlist.service.ts": [
@@ -14237,6 +14283,20 @@
         "sourceRef": "e56ce2d10007840cec034d5cc3b89f0e1a64bcd9"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/services/reservation/anticipoDelPersonal.service.ts": [
+      {
+        "pagina": "dashboard/reservaciones/anticipo-sin-usar",
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+      },
+      {
+        "pagina": "dashboard/reservaciones/deshacer-llegada",
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+      },
+      {
+        "pagina": "dashboard/reservaciones/pedir-anticipo-de-una-cita",
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/checkIn.service.ts": [
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
@@ -14244,7 +14304,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
-        "sourceRef": "2be5686e1983ad1413de6ad94fa9f4782b631910"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/citaPagada.service.ts": [
@@ -14270,7 +14330,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
-        "sourceRef": "2be5686e1983ad1413de6ad94fa9f4782b631910"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/creditRedemption.service.ts": [
@@ -14283,6 +14343,12 @@
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
         "sourceRef": "f6b31b00c7291f81cf48d6b534ea275bab6763e2"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/reservation/noShowNotices.service.ts": [
+      {
+        "pagina": "dashboard/reservaciones/anticipo-sin-usar",
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/reservationPrepaymentPredicates.ts": [
@@ -14556,7 +14622,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       },
       {
         "pagina": "dashboard/turnos/editar-o-eliminar-turno",
@@ -14823,8 +14889,12 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
       {
+        "pagina": "dashboard/reservaciones/anticipo-sin-usar",
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+      },
+      {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
-        "sourceRef": "2be5686e1983ad1413de6ad94fa9f4782b631910"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
@@ -14832,11 +14902,15 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       },
       {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
-        "sourceRef": "2be5686e1983ad1413de6ad94fa9f4782b631910"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+      },
+      {
+        "pagina": "dashboard/reservaciones/pedir-anticipo-de-una-cita",
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
@@ -15062,7 +15136,7 @@
     "avoqado-web-dashboard:src/lib/respuestaDudosa.ts": [
       {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
-        "sourceRef": "2be5686e1983ad1413de6ad94fa9f4782b631910"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/availableBalance.json": [
@@ -15230,7 +15304,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
-        "sourceRef": "2be5686e1983ad1413de6ad94fa9f4782b631910"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/customers.json": [
@@ -15549,8 +15623,12 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
       {
+        "pagina": "dashboard/reservaciones/anticipo-sin-usar",
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+      },
+      {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
-        "sourceRef": "2be5686e1983ad1413de6ad94fa9f4782b631910"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
@@ -15558,15 +15636,19 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       },
       {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
-        "sourceRef": "2be5686e1983ad1413de6ad94fa9f4782b631910"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       },
       {
         "pagina": "dashboard/reservaciones/lista-de-una-clase",
-        "sourceRef": "39bd213260c7195a939f01ecd272f0d264fff3d9"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+      },
+      {
+        "pagina": "dashboard/reservaciones/pedir-anticipo-de-una-cita",
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
@@ -15863,8 +15945,12 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
       {
+        "pagina": "dashboard/reservaciones/anticipo-sin-usar",
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+      },
+      {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
-        "sourceRef": "2be5686e1983ad1413de6ad94fa9f4782b631910"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
@@ -15872,11 +15958,15 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       },
       {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
-        "sourceRef": "2be5686e1983ad1413de6ad94fa9f4782b631910"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+      },
+      {
+        "pagina": "dashboard/reservaciones/pedir-anticipo-de-una-cita",
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
@@ -16206,7 +16296,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       }
     ],
     "avoqado-web-dashboard:src/pages/Customers/components/ImportCustomersDialog.tsx": [
@@ -16968,13 +17058,17 @@
     "avoqado-web-dashboard:src/pages/Reservations/CreateReservation.tsx": [
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+      },
+      {
+        "pagina": "dashboard/reservaciones/pedir-anticipo-de-una-cita",
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/ReservationCalendar.tsx": [
       {
         "pagina": "dashboard/reservaciones/lista-de-una-clase",
-        "sourceRef": "39bd213260c7195a939f01ecd272f0d264fff3d9"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
@@ -16988,7 +17082,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
-        "sourceRef": "2be5686e1983ad1413de6ad94fa9f4782b631910"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
@@ -16996,7 +17090,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
-        "sourceRef": "2be5686e1983ad1413de6ad94fa9f4782b631910"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/ReservationSettings.tsx": [
@@ -17012,7 +17106,7 @@
     "avoqado-web-dashboard:src/pages/Reservations/Reservations.tsx": [
       {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
-        "sourceRef": "2be5686e1983ad1413de6ad94fa9f4782b631910"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
@@ -17020,11 +17114,11 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       },
       {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
-        "sourceRef": "2be5686e1983ad1413de6ad94fa9f4782b631910"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/Waitlist.tsx": [
@@ -17033,10 +17127,16 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       }
     ],
+    "avoqado-web-dashboard:src/pages/Reservations/components/AnticipoCard.tsx": [
+      {
+        "pagina": "dashboard/reservaciones/pedir-anticipo-de-una-cita",
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+      }
+    ],
     "avoqado-web-dashboard:src/pages/Reservations/components/CambiarDeClase.tsx": [
       {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
-        "sourceRef": "2be5686e1983ad1413de6ad94fa9f4782b631910"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/components/EditAvailabilityDialog.tsx": [
@@ -17048,7 +17148,13 @@
     "avoqado-web-dashboard:src/pages/Reservations/components/EditClassSessionDialog.tsx": [
       {
         "pagina": "dashboard/reservaciones/lista-de-una-clase",
-        "sourceRef": "39bd213260c7195a939f01ecd272f0d264fff3d9"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Reservations/components/PreguntaDelAnticipo.tsx": [
+      {
+        "pagina": "dashboard/reservaciones/anticipo-sin-usar",
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/components/ReservationStaffConfiguration.tsx": [
@@ -17060,7 +17166,7 @@
     "avoqado-web-dashboard:src/pages/Reservations/components/conQueEntro.ts": [
       {
         "pagina": "dashboard/reservaciones/lista-de-una-clase",
-        "sourceRef": "39bd213260c7195a939f01ecd272f0d264fff3d9"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/create-reservation-staff.ts": [
@@ -17605,8 +17711,12 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
       {
+        "pagina": "dashboard/reservaciones/anticipo-sin-usar",
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+      },
+      {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
-        "sourceRef": "2be5686e1983ad1413de6ad94fa9f4782b631910"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
@@ -17614,15 +17724,19 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       },
       {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
-        "sourceRef": "2be5686e1983ad1413de6ad94fa9f4782b631910"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       },
       {
         "pagina": "dashboard/reservaciones/lista-de-una-clase",
-        "sourceRef": "39bd213260c7195a939f01ecd272f0d264fff3d9"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+      },
+      {
+        "pagina": "dashboard/reservaciones/pedir-anticipo-de-una-cita",
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
@@ -17654,7 +17768,7 @@
     "avoqado-web-dashboard:src/services/classSession.service.ts": [
       {
         "pagina": "dashboard/reservaciones/lista-de-una-clase",
-        "sourceRef": "39bd213260c7195a939f01ecd272f0d264fff3d9"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       }
     ],
     "avoqado-web-dashboard:src/services/customerImport.service.ts": [
@@ -17686,7 +17800,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       }
     ],
     "avoqado-web-dashboard:src/services/permissionSet.service.ts": [
@@ -17710,7 +17824,7 @@
     "avoqado-web-dashboard:src/services/reservation.service.ts": [
       {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
-        "sourceRef": "2be5686e1983ad1413de6ad94fa9f4782b631910"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
@@ -17718,7 +17832,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
+        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       }
     ],
     "avoqado-web-dashboard:src/types/creditPack.ts": [
