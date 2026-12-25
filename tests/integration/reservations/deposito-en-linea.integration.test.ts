@@ -913,7 +913,10 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
         return prisma.moneyAnomaly.findFirst({ where: { reservationId, category: 'RESERVATION_PREPAYMENT_LEFTOVER' } })
       }
       const llego = async (id: string, ruta = '/check-in') => expect((await llamar('post', id, ruta)).status).toBe(200)
-      /** El DUEÑO baja el servicio de $800 a $200 después de que reservó. */
+      /**
+       * El DUEÑO baja el servicio de $800 a $200 después de que reservó. `mk` agenda ayer, antes de que haya historial de su precio: ahí se
+       * cobra el de hoy (hz:0e9fdf20:D8). Con historial, en «el DUEÑO cambia el precio después de que reservó».
+       */
       const bajaDePrecio = async (extra: Extra) => {
         const productId = await producto(`Baja-${alAzar()}`, 800)
         const { id } = await mk({ ...extra, productId })
@@ -960,6 +963,82 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
         const r = await llamar('put', c.id, '', { productId: await producto(`Corte-${alAzar()}`, 500) })
         expect(r).toMatchObject({ status: 409, body: { code: 'DEPOSIT_ABOVE_NEW_TOTAL' } })
         expect(await leer(c.id)).toEqual(c)
+      })
+    })
+
+    /**
+     * Con hz:0e9fdf20:D8: la llegada cobra el más bajo entre el precio de cuando reservó y el de hoy, y si pagó justo la cuenta de aquel día,
+     * sale a ése. Así «pagó todo» sigue siendo cierto aunque el precio cambie, y lo que sobra de un depósito abre su caso.
+     */
+    describe('el DUEÑO cambia el precio después de que reservó', () => {
+      /** El historial se fecha en milisegundos. */
+      const respiro = () => new Promise(listo => setTimeout(listo, 15))
+      const cambiaPrecio = async (id: string, precio: number) => {
+        await respiro()
+        await prisma.product.update({ where: { id }, data: { price: pesos(precio) } })
+        await respiro()
+      }
+      const claseDe = (productId: string, horas: number) => {
+        const [startsAt, endsAt] = [hace(-horas * HORA), hace(-(horas + 1) * HORA)]
+        return prisma.classSession.create({ data: { venueId: venueId!, productId, startsAt, endsAt, duration: 60, capacity: 5 } })
+      }
+      /** Reserva a $800 por persona para dentro de una hora, ya con historial. */
+      const reservaA800 = async (que: string, extra: Extra) => {
+        const esClase = que === 'la clase'
+        const productId = await producto(`Cambia-${alAzar()}`, 800, esClase ? 'CLASS' : 'APPOINTMENTS_SERVICE')
+        const classSessionId = esClase ? (await claseDe(productId, 1)).id : null
+        await respiro()
+        return mk({ ...extra, productId, classSessionId, createdAt: undefined })
+      }
+      const sobrante = async (reservationId: string) => {
+        await abrirCasosDeAnticiposSinRespuesta()
+        const caso = await prisma.moneyAnomaly.findFirst({ where: { reservationId, category: 'RESERVATION_PREPAYMENT_LEFTOVER' } })
+        return caso && Number(caso.amount)
+      }
+      const sinDecidir = (reservationId: string) => depositoSinDecidir(prisma, { venueId: venueId!, reservationId })
+
+      it.each<[string, string, number, () => Extra, object, number | null]>([
+        ['la cita', 'pagó los $800', 1000, PAGO_TODO, { total: 800, enLinea: 800, falta: 0 }, null],
+        ['la cita', 'pagó los $800', 600, PAGO_TODO, { total: 800, enLinea: 800, falta: 0 }, null],
+        ['la cita', 'dejó $300', 1000, EN_LINEA, { total: 800, enLinea: 300, falta: 500 }, null],
+        ['la cita', 'dejó $300', 600, EN_LINEA, { total: 600, enLinea: 300, falta: 300 }, null],
+        ['la cita', 'dejó $300', 200, EN_LINEA, { total: 200, enLinea: 200, falta: 0 }, 100],
+        ['la clase', 'pagó los $800', 1000, PAGO_TODO, { total: 800, enLinea: 800, falta: 0 }, null],
+        ['la clase', 'pagó los $800', 600, PAGO_TODO, { total: 800, enLinea: 800, falta: 0 }, null],
+        ['la clase', 'dejó $300 de anticipo', 1000, DEL_PERSONAL, { total: 800, enLinea: 300, falta: 500 }, null],
+        ['la clase', 'dejó $300 de anticipo', 600, DEL_PERSONAL, { total: 600, enLinea: 300, falta: 300 }, null],
+        ['la clase', 'dejó $300 de anticipo', 200, DEL_PERSONAL, { total: 200, enLinea: 200, falta: 0 }, 100],
+      ])('🔴 %s de $800: %s y hoy vale $%d', async (que, _cuanto, precio, extra, cuenta, sobra) => {
+        const { id, productId } = await reservaA800(que, extra())
+        await cambiaPrecio(productId!, precio)
+        // Quien pagó todo no tiene nada que decidir mientras no llega; quien debe, sí.
+        expect(await sinDecidir(id)).toBe(extra !== PAGO_TODO)
+
+        const { status, body } = await llamar('post', id, '/check-in')
+        expect([status, await cuentas(id)]).toEqual([200, [{ id: body.orderId, ...cuenta }]])
+        expect(await sinDecidir(id)).toBe(false)
+        expect(await sobrante(id)).toBe(sobra)
+      })
+
+      it('🔴 pagó una clase para dos, el precio subió y la cambian de horario: sigue sin deber nada', async () => {
+        const completa = { v: 1, total: '1600.00', hoy: '1600.00', enLaCita: '0.00', precioVariable: false }
+        const paraDos = { ...PAGO_TODO(), partySize: 2, depositAmount: pesos(1600), cobroAceptado: completa }
+        const { id, productId } = await reservaA800('la clase', paraDos)
+        await cambiaPrecio(productId!, 1000)
+        const { id: newClassSessionId } = await claseDe(productId!, 3)
+        await reservas.rescheduleClassReservation({ venueId: venueId!, reservationId: id, newClassSessionId, rescheduledBy: staffId! })
+        const nueva = (await leer(id)).changedToReservationId!
+        expect(await sinDecidir(nueva)).toBe(false)
+        expect((await llamar('post', nueva, '/check-in')).status).toBe(200)
+        expect(await cuentas(nueva)).toMatchObject([{ total: 1600, enLinea: 1600, falta: 0 }])
+      })
+
+      it('lo que le dice su página es lo que le cobran al llegar, aunque el precio haya subido', async () => {
+        const c = await reservaA800('la cita', EN_LINEA())
+        await cambiaPrecio(c.productId!, 1000)
+        expect((await suPagina(c)).aPagarEnLaCita).toBe(500)
+        await llamar('post', c.id, '/check-in')
+        expect(await cuentas(c.id)).toMatchObject([{ falta: 500 }])
       })
     })
 
