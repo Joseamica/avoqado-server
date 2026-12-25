@@ -57,4 +57,4 @@ Reservaciones es para los negocios que tienen incluida esa función. Para cancel
 - Con *Pago obligatorio al reservar*, el cliente paga en línea el precio del servicio más los extras que eligió para ese servicio, y en la cita ya no debe nada de eso. Lo de un servicio con *Pagar en el local* se paga en el negocio.
 - Si ya dice *Llegó*, antes de cancelar toca *Deshacer llegada*.
 - Si la cita ya empezó y trae un anticipo sin usar, contesta primero «¿Qué pasó en la caja?».
-- *Completar* no cobra: lo que falte sale en «Falta cobrar $…» y se cobra en el POS, en *Más* › *Cuentas* (o en *Mesas*).
+- *Completar* no cobra: lo que falte sale en «Falta cobrar $…» y se cobra en el POS, en *Más* › *Cuentas* (o en *Mesas*), o en la terminal, en *Cuentas por cobrar*.
