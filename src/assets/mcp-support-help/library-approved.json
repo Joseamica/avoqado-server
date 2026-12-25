@@ -83,7 +83,7 @@
       ]
     },
     "android/clientes/canjear-credito": {
-      "sha256": "2c9559a8ae65a55e7edc02f541cf17916de37c01098b12f41b1ece5165555290",
+      "sha256": "a9b8eea8e4083285e472d39b1056615d1e53d96c60364f5981d883843ee8a527",
       "requiredPermissions": [
         "customers:read",
         "creditPacks:read",
@@ -1157,7 +1157,7 @@
       ]
     },
     "dashboard/menu/crear-o-editar-paquete-de-creditos": {
-      "sha256": "78b105d170acd22d035dccfe20db7525cb6e77aa51c9dc848c11c9783b65ad24",
+      "sha256": "4aec18961722479e82b0a8bb571fe9c199dbd9f1987e30ec37aa38098388f00f",
       "requiredPermissions": [
         "menu:read",
         "creditPacks:read"
@@ -1217,8 +1217,17 @@
       "featureCode": "ONLINE_ORDERING",
       "gateKind": "FEATURE"
     },
+    "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea": {
+      "sha256": "b980c74f324af348de3b5a4df5cff76120306caad7cffc47370aba1362e8d519",
+      "requiredPermissions": [
+        "creditPacks:read",
+        "menu:update"
+      ],
+      "featureCode": "ONLINE_ORDERING",
+      "gateKind": "FEATURE"
+    },
     "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea": {
-      "sha256": "3af7659b4de185944d01349badb88c4a187484b606c23bbd0d283599dfd970e1",
+      "sha256": "1e2892bb3474bd3c606144914da60ca5ca97986d42f65d4ed321f759bcc8d37f",
       "requiredPermissions": [
         "creditPacks:update"
       ],
@@ -1936,7 +1945,7 @@
       ]
     },
     "windows/clientes/canjear-credito": {
-      "sha256": "ab573ea41b002ecda8faaa5fe4dde4955d6c6b82d006538e647e741527d63aff",
+      "sha256": "f734c6748558e1d853f06a628d28d5f471ccf4358cb9a16d33286de4ae2994cd",
       "requiredPermissions": [
         "customers:read",
         "creditPacks:read",

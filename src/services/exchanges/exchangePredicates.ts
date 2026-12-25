@@ -50,3 +50,5 @@ export type LineBlockReason =
   | 'SERIALIZED_ITEM'
   | 'ONLINE_CARD'
   | 'EN_ESPERA'
+  /** hz:a5bfc2b4:D1: las apps que no lo conocen dicen «Esta venta no se puede cambiar». */
+  | 'PAID_WITH_PACKAGE'

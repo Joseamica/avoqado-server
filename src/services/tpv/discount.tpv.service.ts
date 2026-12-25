@@ -349,7 +349,7 @@ export async function applyCouponCode(
         throw new NotFoundError('Order not found')
       }
       // Pedidos en línea fase 2: un pedido de tarjeta sin cobrar tiene un total fijo (el de la tarjeta apartada).
-      await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId })
+      const enLinea = await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId }, { soloRebaja: true })
       const order = await tx.order.findUnique({
         where: { id: orderId, venueId },
         // hz:b269897f:D16: los renglones, para medir la compra mínima como Mesas.
@@ -472,6 +472,8 @@ export async function applyCouponCode(
           error: 'Esta cuenta ya tiene un cupón. Quítalo antes de aplicar otro.',
         }
       }
+      // hz:a5bfc2b4:D1: un cupón que regala es una cortesía: la guarda de arriba, ahora sin `soloRebaja`.
+      if (discount.type === 'COMP' && enLinea) await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId })
       // D14: regalar la cuenta con un cupón pide el permiso de cortesía, igual que la venta de D5 (`order.tpv.service.ts`). Antes del apartado.
       if (discount.type === 'COMP' && !puedeRegalar) throw new ForbiddenError('No tienes permiso para dar cortesías')
       // D2 (Codex D1 r3 #1): un cupón no es la puerta de atrás de la «aprobación de gerente». Igual que el catálogo: una cortesía

@@ -69,6 +69,7 @@ import {
   totalSinPropinaDeLaCabecera,
 } from '../shared/cuentaConAbono'
 import { ACTOR_DE_LA_CORTESIA, endpointDeLaCortesiaDeMesa } from '../shared/llaveDelDescuentoDeMesa'
+import { pagadoConPaquete } from '../credits/paqueteDelPedido'
 import { esRenglonDePaquete } from '../shared/baseSinPaquete'
 import { CON_PAQUETE, baseSinPaqueteDeLaCuenta, baseSinPaqueteDeLaCuentaEnTx, libreSinPaquete } from '../shared/baseSinPaqueteTx'
 
@@ -113,6 +114,8 @@ interface OrderItemContext {
   regaladoPesos?: number
   /** hz:feb65e93:D1: lo que la base de un % de cuenta deja fuera de este renglón, en pesos. Ausente = lo regalado. */
   fueraDeCuentaPesos?: number
+  /** hz:a5bfc2b4:D1: lo pagó un paquete de la clienta (va en $0). Cuenta como comprado en un 2×1, pero nunca es lo regalado. Ausente = no. */
+  pagadoConPaquete?: boolean
   modifiers: Array<{
     id: string
     modifierGroupId: string
@@ -902,7 +905,8 @@ function calculateBOGO(
   }
 
   // Sort "get" items by price (cheapest first for standard BOGO)
-  const sortedGetItems = [...getItems].sort((a, b) => a.unitPrice - b.unitPrice)
+  // hz:a5bfc2b4:D1: lo que ya pagó su paquete contó arriba como comprado, pero el regalo cae en lo que falta por pagar.
+  const sortedGetItems = getItems.filter(i => !i.pagadoConPaquete).sort((a, b) => a.unitPrice - b.unitPrice)
 
   // Calculate discount for the cheapest qualifying items
   let remainingFree = freeItemCount
@@ -1031,6 +1035,7 @@ function contextoDeLaCuenta(order: EvaluationOrder): OrderContext {
         regalado: estaRegalado(item),
         regaladoPesos: (regalado.get(item.id) ?? 0) / 100,
         fueraDeCuentaPesos: (fueraDeCuenta.get(item.id) ?? 0) / 100,
+        pagadoConPaquete: pagadoConPaquete(order, item),
         modifiers: item.modifiers
           .filter(m => m.modifier) // Skip modifiers that were deleted
           .map(m => ({
@@ -1290,15 +1295,19 @@ function descuentosQueEntran(
  *
  * TPV callers pass the authoritative `venueId`. A legacy caller without it may resolve ONLY this Order's tenant
  * inside the transaction; that pre-lock read is discarded and everything that decides money is reread after the lock.
- * Returns the locked tenant, or null when the Order is missing or belongs to another venue.
+ * Returns the locked tenant (and whether it is an online order), or null when the Order is missing or belongs to another venue.
  */
-async function lockDiscountOrder(tx: Prisma.TransactionClient, orderId: string, venueId?: string): Promise<string | null> {
+async function lockDiscountOrder(
+  tx: Prisma.TransactionClient,
+  orderId: string,
+  venueId?: string,
+): Promise<{ tenant: string; enLinea: boolean } | null> {
   const tenant = venueId ?? (await tx.order.findUnique({ where: { id: orderId }, select: { venueId: true } }))?.venueId
   if (!tenant) return null
   if (!(await bloquearCuentaParaEditar(tx, { venueId: tenant, orderId }))) return null
   // Pedidos en línea fase 2: un pedido de tarjeta sin cobrar tiene un total fijo; ningún descuento lo toca.
-  await assertCardOrderMoneyFrozenInTx(tx, { venueId: tenant, orderId })
-  return tenant
+  const enLinea = await assertCardOrderMoneyFrozenInTx(tx, { venueId: tenant, orderId }, { soloRebaja: true })
+  return { tenant, enLinea }
 }
 
 /** TPV callers (authoritative venue) keep their 404; legacy callers keep the result object they always received. */
@@ -1335,9 +1344,9 @@ export async function applyDiscountToOrder(
     async tx => {
       const audits: LogActionParams[] = []
       const result = await (async () => {
-        const tenant = await lockDiscountOrder(tx, orderId, venueId)
-        const order = tenant
-          ? await tx.order.findUnique({ where: { id: orderId, venueId: tenant }, include: ORDER_EVALUATION_INCLUDE })
+        const suya = await lockDiscountOrder(tx, orderId, venueId)
+        const order = suya
+          ? await tx.order.findUnique({ where: { id: orderId, venueId: suya.tenant }, include: ORDER_EVALUATION_INCLUDE })
           : null
         if (!order) return orderNotFound(venueId)
         if (order.paymentStatus === 'PAID') throw new BadRequestError(CUENTA_PAGADA_SIN_DESCUENTOS)
@@ -1370,6 +1379,8 @@ export async function applyDiscountToOrder(
           return { success: false, amount: 0, newOrderTotal: Number(order.total), error: 'Este descuento no aplica a esta cuenta' }
         }
 
+        // hz:a5bfc2b4:D1: la del catálogo que regala es una cortesía: la guarda del candado, ahora sin `soloRebaja`.
+        if (fresh.type === 'COMP' && suya?.enLinea) await assertCardOrderMoneyFrozenInTx(tx, { venueId: order.venueId, orderId })
         // D1 (hz:f34960c5:D1): el tipo se lee aquí, bajo el candado; regalar la cuenta pide el permiso de cortesía, como D14 y `/comp`.
         if (fresh.type === 'COMP' && !puedeRegalar) throw new ForbiddenError('No tienes permiso para dar cortesías', 'PERMISSION_DENIED')
         // D2 (hz:f34960c5:D2): «requiere aprobación» sólo lo cumple una cortesía, aprobada con `orders:comp`. Para otro tipo no hay
@@ -1659,8 +1670,8 @@ export async function removeDiscountFromOrder(
       const audits: LogActionParams[] = []
       const result = await (async () => {
         // Lock first: the status, totals and the child row that decide the removal are all read under it.
-        const tenant = await lockDiscountOrder(tx, orderId, venueId)
-        const order = tenant ? await tx.order.findUnique({ where: { id: orderId, venueId: tenant } }) : null
+        const suya = await lockDiscountOrder(tx, orderId, venueId)
+        const order = suya ? await tx.order.findUnique({ where: { id: orderId, venueId: suya.tenant } }) : null
         if (!order) return orderNotFound(venueId)
         // R11 (Codex r5): la cabecera de una importada manda y sus renglones traen el IVA dentro y por pieza; rearmarla aquí cobraría
         // el IVA dos veces (P12). Esos cambios se hacen en el POS externo.
@@ -1837,9 +1848,9 @@ export async function applyAutomaticDiscounts(
   // R65 b: las bitácoras nacen DENTRO de cada intento y salen en el retorno; un intento abortado por 40P01 no deja las suyas.
   const { applied, audits } = await withDeadlockRetry(
     async tx => {
-      const tenant = await lockDiscountOrder(tx, orderId, venueId)
-      if (!tenant) throw new NotFoundError('Order not found')
-      return aplicarDescuentosDelMotorEnTx(tx, { venueId: tenant, orderId, appliedById })
+      const suya = await lockDiscountOrder(tx, orderId, venueId)
+      if (!suya) throw new NotFoundError('Order not found')
+      return aplicarDescuentosDelMotorEnTx(tx, { venueId: suya.tenant, orderId, appliedById })
     },
     { etiqueta: 'applyAutomaticDiscounts', ...ORDER_LOCK_WAIT_BUDGET },
   )
@@ -1982,9 +1993,11 @@ export async function applyManualDiscount(
 ): Promise<ApplyDiscountResult> {
   return prisma.$transaction(async tx => {
     // The remaining base below comes from THIS read, under the canonical Order lock.
-    const tenant = await lockDiscountOrder(tx, orderId, venueId)
+    const suya = await lockDiscountOrder(tx, orderId, venueId)
     // hz:433063d4:D18: en la misma consulta de la cuenta se lee si trae un renglón de paquete (sin él, ninguna lectura más).
-    const order = tenant ? await tx.order.findUnique({ where: { id: orderId, venueId: tenant }, include: { _count: CON_PAQUETE } }) : null
+    const order = suya
+      ? await tx.order.findUnique({ where: { id: orderId, venueId: suya.tenant }, include: { _count: CON_PAQUETE } })
+      : null
     if (!order) return orderNotFound(venueId)
     // R11 (Codex r5): la cabecera de una importada manda y sus renglones traen el IVA dentro y por pieza; rearmarla aquí cobraría
     // el IVA dos veces (P12). Esos cambios se hacen en el POS externo.
@@ -2101,6 +2114,8 @@ export async function applyManualDiscount(
     // propina y el cargo por servicio no cuentan (Codex r1 #2).
     const regala =
       (quedaSinPaquete === null ? aCentavos(subtotal) - aCentavos(descuento) : quedaSinPaquete - Math.max(0, falta)) <= 0 && type !== 'COMP'
+    // hz:a5bfc2b4:D1: y una cortesía se frena si el pedido trae algo del paquete.
+    if ((regala || cortesia) && suya?.enLinea) await assertCardOrderMoneyFrozenInTx(tx, { venueId: order.venueId, orderId })
     if (regala && !puedeRegalar) throw new RegaloSinPermisoError()
     // Codex r2 #2: en un regalo nunca queda el `authorizedById` del cliente; sin autorizador verificado, queda vacío.
     const autorizo = regala ? autorizadorSiRegala : authorizedById

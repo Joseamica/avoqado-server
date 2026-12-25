@@ -5403,7 +5403,11 @@
       "nombre": "Editar",
       "origen": "src/pages/CreditPacks/CreditPacks.tsx:275",
       "quienLaVe": "Permiso creditPacks:update (src/pages/CreditPacks/CreditPacks.tsx:272); por omisión MANAGER, ADMIN y OWNER.",
-      "paginas": ["dashboard/menu/crear-o-editar-paquete-de-creditos", "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea"]
+      "paginas": [
+        "dashboard/menu/crear-o-editar-paquete-de-creditos",
+        "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
+        "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea"
+      ]
     },
     {
       "id": "ruta:venue/menumaker/menus",

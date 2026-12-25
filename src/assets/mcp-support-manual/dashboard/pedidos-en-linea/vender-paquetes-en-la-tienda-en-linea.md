@@ -36,6 +36,8 @@ Los paquetes de clases salen en la tienda en línea sólo cuando el negocio elig
 
 Un paquete se paga siempre en la caja: la clienta pide en la tienda y paga en la caja. No se paga con tarjeta en línea ni con «Pedir y pagar al llegar». No se le puede dar descuento, cortesía ni precio a mano, ni el cupón o los puntos le restan: se cobra a su precio.
 
+Esta guía es para VENDER paquetes. Si la clienta ya tiene uno y quiere pagar con él un producto de la tienda (por ejemplo, un shake), ve la de pagar con su paquete en la tienda en línea.
+
 ## Pasos
 
 1. En *Ventas* › *Pedidos en línea* › *Configuración*, elige *No, entran solos* y toca *Guardar*: sólo en ese modo se venden paquetes.

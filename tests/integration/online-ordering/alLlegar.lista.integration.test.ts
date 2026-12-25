@@ -11,6 +11,7 @@ import request from 'supertest'
 import cuid from 'cuid'
 import { Prisma, type OnlineOrderChargeStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
+import { seguimientoPorToken } from '@/services/online-ordering/alLlegar/cancelar.service'
 import { listFolios } from '@/services/online-ordering/folios.service'
 import { INBOX_PAGE_SIZE } from '@/services/online-ordering/constants'
 import mobileRouter from '@/routes/mobile/onlineOrders.mobile.routes'
@@ -284,6 +285,66 @@ describe('pedir sin caja prendida · la lista de guardados en la caja y en el pa
     await prisma.onlineOrderingCajaSignal.deleteMany({ where: { venueId: m.venueId } })
     await panel()
     expect(await prisma.onlineOrderingCajaSignal.count({ where: { venueId: m.venueId } })).toBe(0)
+  })
+
+  describe('hz:a5bfc2b4:D1 · lo que pagó con su paquete, antes de que exista la cuenta', () => {
+    const verde = () => ({ modifiers: [{ modifierId: m.extraM1 }] })
+    const conVerde = [{ name: 'Verde', quantity: 1 }]
+    /** Lo que la cuenta ya nacida tiene escrito, con la forma de la lista. */
+    const enLaCuenta = async (orderId: string) => {
+      const { total, items } = await prisma.order.findUniqueOrThrow({
+        where: { id: orderId },
+        select: {
+          total: true,
+          items: {
+            select: { productName: true, quantity: true, notes: true, total: true, modifiers: { select: { name: true, quantity: true } } },
+            orderBy: [{ sequence: 'asc' }, { unitPrice: 'asc' }],
+          },
+        },
+      })
+      expect(items.reduce((s, i) => s + Number(i.total), 0)).toBe(Number(total))
+      return {
+        total: Number(total),
+        lines: items.map(i => ({ name: i.productName, quantity: i.quantity, note: i.notes, modifiers: i.modifiers })),
+      }
+    }
+
+    it('🔴 3 con extra y 1 con su paquete: dos renglones, el cubierto con su nota; al llegar, la cuenta nace con los MISMOS y por el mismo total', async () => {
+      const g = await m.guardado({
+        items: [
+          { productId: m.productoX, quantity: 3, conPaquete: 1, note: 'sin cebolla', ...verde() },
+          { productId: m.productoP, quantity: 1, conPaquete: 1 },
+          { productId: m.productoB, quantity: 2 },
+        ],
+        // 3 × $110 − $100, el de $100 cubierto y 2 × $100.
+        total: '430.00',
+      })
+      const { alLlegar } = (await porPagar(POS_NUEVO)).body.data
+      expect(alLlegar).toEqual([expect.objectContaining({ guardadoId: g.id, total: 430 })])
+      expect(alLlegar[0].lines).toEqual([
+        { name: 'Tacos', quantity: 1, note: 'Pagado con paquete · sin cebolla', modifiers: conVerde },
+        { name: 'Tacos', quantity: 2, note: 'sin cebolla', modifiers: conVerde },
+        { name: 'Flautas', quantity: 1, note: 'Pagado con paquete', modifiers: [] },
+        { name: 'Gorditas', quantity: 2, note: null, modifiers: [] },
+      ])
+
+      const r = await m.convertir(g.id)
+      expect(r).toMatchObject({ outcome: 'OK' })
+      expect(await enLaCuenta(r.orderId!)).toEqual({ total: 430, lines: alLlegar[0].lines })
+    })
+
+    it('la clienta ve lo mismo en su seguimiento', async () => {
+      const g = await m.guardado({ items: [{ productId: m.productoP, quantity: 2, conPaquete: 1 }], total: '100.00' })
+      expect(await seguimientoPorToken(m.venueId, g.trackingToken)).toMatchObject({
+        guardado: {
+          total: '100.00',
+          lines: [
+            { name: 'Flautas', quantity: 1, note: 'Pagado con paquete' },
+            { name: 'Flautas', quantity: 1, note: null },
+          ],
+        },
+      })
+    })
   })
 
   it('la caja vieja (sin la cabecera) recibe exactamente la respuesta de antes de que hubiera guardados', async () => {
