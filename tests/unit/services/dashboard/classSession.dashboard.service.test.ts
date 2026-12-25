@@ -454,6 +454,7 @@ describe('ClassSession Dashboard Service', () => {
 
   describe('getClassSessions', () => {
     const range = { dateFrom: new Date('2030-01-11'), dateTo: new Date('2030-01-11') } as any
+    beforeEach(() => prismaMock.reservation.groupBy.mockReset().mockResolvedValue([]))
 
     it('agrega passes por sesión cuando hay una conexión de pases activa (una sola llamada, sin N+1)', async () => {
       const spy = jest
@@ -539,6 +540,27 @@ describe('ClassSession Dashboard Service', () => {
       const out = await getClassSessions(VENUE_ID, range, 'America/Mexico_City')
 
       expect(out[0]).toMatchObject({ enrolled: 2, available: 8 })
+    })
+
+    it('hz:2d212ea6:D4 · las «Completada» van en `completedSeats`, con una sola consulta, sin tocar enrolled ni available', async () => {
+      jest.spyOn(passCapacity, 'passesForSessions').mockResolvedValueOnce(null)
+      const clase = { productId: PRODUCT_ID, status: 'SCHEDULED', capacity: 40, startsAt: new Date(), reservations: [] }
+      prismaMock.classSession.findMany.mockResolvedValueOnce([
+        { ...clase, id: 's1' },
+        { ...clase, id: 's2', reservations: [{ partySize: 1, aggregatorBooking: null }] },
+      ] as any)
+      prismaMock.reservation.groupBy.mockResolvedValueOnce([{ classSessionId: 's1', _sum: { partySize: 12 } }] as any)
+
+      const out = await getClassSessions(VENUE_ID, range, 'America/Mexico_City')
+
+      expect(out[0]).toMatchObject({ enrolled: 0, available: 40, completedSeats: 12 })
+      expect(out[1]).toMatchObject({ enrolled: 1, available: 39, completedSeats: 0 })
+      expect(prismaMock.reservation.groupBy).toHaveBeenCalledTimes(1)
+      expect(prismaMock.reservation.groupBy).toHaveBeenCalledWith({
+        by: ['classSessionId'],
+        where: { venueId: VENUE_ID, classSessionId: { in: ['s1', 's2'] }, status: 'COMPLETED' },
+        _sum: { partySize: true },
+      })
     })
 
     it('el include pide sólo reservas vivas y el id y proveedor de su reserva de pase', async () => {
