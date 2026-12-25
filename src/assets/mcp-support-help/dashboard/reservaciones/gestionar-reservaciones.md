@@ -52,6 +52,8 @@ Si una reservación no aparece, revisa fecha, sucursal, estado y canal. Si un cl
 
 ## Pedir un anticipo de una cita
 
+Si no ves **Pedir anticipo**, todavía no está disponible en tu panel: sale en una de las próximas actualizaciones.
+
 Tu equipo puede pedirle un anticipo a un cliente que agendó por teléfono o en persona, o que reservó en línea sin depósito. Necesitas tener conectados tus cobros en línea.
 
 - Al crear la cita, elige el servicio y prende **Pedir anticipo**. Si la cita ya existe, ábrela y toca **Pedir anticipo**. Escribe el importe y manda la liga por WhatsApp, o cópiala.
