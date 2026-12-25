@@ -1436,6 +1436,72 @@ describe('reconcileDeliveryOrderFromProvider (Tarea 13)', () => {
       expect(await importes(order.id)).toEqual(['-30', '-50'])
     })
 
+    // Codex r1 #1: cuando la app ya no va a registrar nada, negar la devolución dejaba el descuento sin quién lo registrara.
+    /** El pedido de «Q1bis»: al faltar el Agua (0 %) se pierde la promoción, el IVA no se puede repartir y ninguna pasada escribe el ajuste. */
+    const trabadoPorIva = async () => {
+      const venta = await sembrar(
+        [
+          { linea: 'a', nombre: 'Taco', precio: '100.00' },
+          { linea: 'b', nombre: 'Agua', precio: '100.00', tasa: 0 },
+        ],
+        pago('200.00', '50.00'),
+      )
+      await prisma.orderItem.update({ where: { id: venta.item.a.id }, data: { discountAmount: 50 } })
+      proveedorDevuelve(venta.foto(['a'], pago('100.00', '0.00')))
+      expect((await reconcileDeliveryOrderFromProvider(venta.order.id, { trigger: 'ROUTE' })).outcome).toBe('FISCAL_PENDING')
+      return venta
+    }
+    /** El retiro que Uber aceptó pero no aplicó: cerró el pedido con el producto dentro. */
+    const cerradoConElProducto = async () => {
+      const venta = await dosDe50()
+      await prisma.$transaction(tx =>
+        applyLineRemoval(tx as unknown as TxConReintento, { orderId: venta.order.id, orderItemId: venta.item.b.id, origin: 'STAFF' }),
+      )
+      proveedorDevuelve(venta.foto(['a', 'b'], pago('100.00', '0.00'), { providerClosed: true }))
+      expect((await reconcileDeliveryOrderFromProvider(venta.order.id, { trigger: 'JOB' })).outcome).toBe('PROVIDER_CLOSED')
+      expect((await accionDe(venta.order.id, 'b')).settlement).toBe('NO_DELTA')
+      return venta
+    }
+
+    it.each([
+      ['trabado por el IVA', trabadoPorIva],
+      ['cerrado por Uber con el producto dentro', cerradoConElProducto],
+    ])('pedido %s: el ajuste no se va a escribir solo ⇒ por importe pasa y el producto retirado pasa', async (_caso, preparar) => {
+      const uno = await preparar()
+      expect((await prisma.orderItem.findUniqueOrThrow({ where: { id: uno.item.b.id } })).removedAt).not.toBeNull()
+      expect(await devolver(uno.order.id, { amount: 5000 })).toMatchObject({ amount: 50 })
+      expect(await importes(uno.order.id)).toEqual(['-50'])
+
+      const otro = await preparar()
+      await devolver(otro.order.id, { items: [{ orderItemId: otro.item.b.id }] })
+      const [porProducto] = await reembolsos(otro.order.id)
+      expect(porProducto.processorData).toMatchObject({ refundedItems: [{ orderItemId: otro.item.b.id, quantity: 1 }] })
+    })
+
+    it('un ajuste ya escrito y un segundo retiro trabado: por importe se niega, el primero se niega y el segundo pasa', async () => {
+      const { order, item, foto } = await sembrar(
+        [
+          { linea: 'a', nombre: 'Taco', precio: '100.00' },
+          { linea: 'b', nombre: 'Agua', precio: '100.00', tasa: 0 },
+          { linea: 'c', nombre: 'Torta', precio: '50.00' },
+        ],
+        pago('250.00', '50.00'),
+      )
+      await prisma.orderItem.update({ where: { id: item.a.id }, data: { discountAmount: 50 } })
+      proveedorDevuelve(foto(['a', 'b'], pago('200.00', '50.00')))
+      expect((await reconcileDeliveryOrderFromProvider(order.id, { trigger: 'ROUTE' })).outcome).toBe('REFUNDED')
+      proveedorDevuelve(foto(['a'], pago('100.00', '0.00')))
+      expect((await reconcileDeliveryOrderFromProvider(order.id, { trigger: 'ROUTE' })).outcome).toBe('FISCAL_PENDING')
+
+      await expect(devolver(order.id, { amount: 5000 })).rejects.toMatchObject(POR_IMPORTE)
+      await expect(devolver(order.id, { items: [{ orderItemId: item.c.id }] })).rejects.toMatchObject(YA_RETIRADO)
+      expect(await importes(order.id)).toEqual(['-50'])
+
+      await devolver(order.id, { items: [{ orderItemId: item.b.id }] })
+      const [, segundo] = await reembolsos(order.id)
+      expect(segundo.processorData).toMatchObject({ provenance: 'MANUAL', refundedItems: [{ orderItemId: item.b.id, quantity: 1 }] })
+    })
+
     it('carrera: la devolución espera a un retiro que se está marcando, y al confirmarse se niega', async () => {
       const { order, item } = await dosDe50()
       const retiro = await retener(

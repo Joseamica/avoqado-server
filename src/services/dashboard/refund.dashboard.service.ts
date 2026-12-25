@@ -685,17 +685,48 @@ export async function centavosQueLeQuedanAlCobro(
 }
 
 /**
- * hz:4e5813dd:D4: lo que una app de reparto le quita a un pedido lo registra sola la conciliación. Si el pedido ya tiene un ajuste suyo, o
- * un producto que retiró y cuyo ajuste viene en camino, una devolución «por importe» no dice de qué producto es y registraría dos veces el
- * mismo dinero: se niega. La usan la confirmación (con el pedido apartado, el mismo candado del ajuste y del retiro) y la vista previa del
- * asistente (sin candado). Al revés, devolver a mano ANTES del ajuste, se deja pasar a propósito y se avisa (`deliveryReconciliation`, N-6).
+ * hz:4e5813dd:D4: los productos de un pedido de app de reparto cuyo retiro ya descontó la conciliación (`REFUNDED`) o va a descontar sola
+ * (`PENDING`/`ACCREDITED`, mientras el pedido no esté trabado). La señal es la acción de línea y no `removedAt`: con el pedido trabado
+ * (`deliveryReconcileBlocked`) o el retiro en `FISCAL_PENDING`/`NO_DELTA` nadie más lo va a registrar, y negarlo dejaría el descuento
+ * sin salida (Codex r1 #1); ahí decide una persona, como siempre.
+ */
+async function retirosQueRegistraLaApp(
+  db: Pick<Prisma.TransactionClient, 'order' | 'deliveryLineAction'>,
+  i: { venueId: string; orderId: string | null; source: string | null },
+): Promise<Set<string>> {
+  if (i.source !== PaymentSource.DELIVERY_PLATFORM || !i.orderId) return new Set()
+  const retiros = await db.deliveryLineAction.findMany({
+    where: {
+      venueId: i.venueId,
+      orderId: i.orderId,
+      action: 'REMOVE_ITEM',
+      status: 'CONFIRMED',
+      settlement: { in: ['PENDING', 'ACCREDITED', 'REFUNDED'] },
+    },
+    select: { orderItemId: true, settlement: true },
+    take: 500, // uno por renglón; la conciliación tampoco procesa pedidos con más renglones (`LIMITE_FILAS`)
+  })
+  if (retiros.length === 0) return new Set()
+  const pedido = await db.order.findUnique({
+    where: { id: i.orderId, venueId: i.venueId },
+    select: { deliveryReconcileBlocked: true },
+  })
+  return new Set(retiros.filter(r => r.settlement === 'REFUNDED' || !pedido?.deliveryReconcileBlocked).map(r => r.orderItemId))
+}
+
+/**
+ * hz:4e5813dd:D4: si la app ya ajustó el pedido, o su ajuste viene en camino, una devolución «por importe» no dice de qué producto es y
+ * registraría dos veces el mismo dinero: se niega. La usan la confirmación (con el pedido apartado, el mismo candado del ajuste y del
+ * retiro) y la vista previa del asistente (sin candado). Al revés, devolver a mano ANTES del ajuste, se deja pasar a propósito y se avisa
+ * (`deliveryReconciliation`, N-6).
  */
 export async function exigirImporteSinAjusteDeLaApp(
-  db: Pick<Prisma.TransactionClient, 'payment' | 'orderItem'>,
+  db: Pick<Prisma.TransactionClient, 'payment' | 'order' | 'deliveryLineAction'>,
   i: { venueId: string; orderId: string; source: string | null },
 ): Promise<void> {
   if (i.source !== PaymentSource.DELIVERY_PLATFORM) return
-  const tocadoPorLaApp =
+  const ajustado =
+    (await retirosQueRegistraLaApp(db, i)).size > 0 ||
     (await db.payment.findFirst({
       where: {
         venueId: i.venueId,
@@ -704,8 +735,8 @@ export async function exigirImporteSinAjusteDeLaApp(
         processorData: { path: ['provenance'], equals: 'PROVIDER_ADJUSTMENT' },
       },
       select: { id: true },
-    })) ?? (await db.orderItem.findFirst({ where: { orderId: i.orderId, removedAt: { not: null } }, select: { id: true } }))
-  if (tocadoPorLaApp) {
+    }))
+  if (ajustado) {
     throw new BadRequestError(
       'La app ya ajustó este pedido y ese descuento se registra solo. Si te descontó otro producto, elígelo en «Reembolsar productos».',
     )
@@ -1619,7 +1650,6 @@ export async function issueRefund(input: IssueRefundInput): Promise<IssueRefundR
               quantity: true,
               orderPromotionId: true,
               creditPackId: true,
-              removedAt: true,
             },
           })
 
@@ -1629,8 +1659,9 @@ export async function issueRefund(input: IssueRefundInput): Promise<IssueRefundR
           // hz:433063d4:D18: el renglón de un paquete sólo sale por «Devolver paquete». Va antes de las demás revisiones (promoción,
           // atribución, cantidades) para que el texto sea siempre el de la puerta.
           if (orderItems.some(o => o.creditPackId)) throw errorDePaquete('PACK_MONEY_RESERVED')
-          // hz:4e5813dd:D4: lo que retiró la app lo registra su ajuste, también si todavía no llega.
-          if (orderItems.some(o => o.removedAt)) {
+          // hz:4e5813dd:D4: lo que retiró la app lo registra su ajuste, también si todavía viene en camino.
+          const retirosDeLaApp = await retirosQueRegistraLaApp(tx, original)
+          if (orderItems.some(o => retirosDeLaApp.has(o.id))) {
             throw new BadRequestError('Ese producto ya lo retiró la app: su descuento se registra solo.')
           }
 
