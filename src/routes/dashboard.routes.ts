@@ -5476,7 +5476,7 @@ router.patch(
  *       - Requires 'tpv:update' permission
  *       - Codes expire (7 days; 30 for terminals bought online)
  *       - Single-use codes (cleared after activation)
- *       - Cannot generate code for already activated terminal
+ *       - Cannot generate code for an already activated or a retired terminal
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -5521,7 +5521,7 @@ router.patch(
  *                   type: string
  *                   description: Venue name
  *       400:
- *         description: Bad request (terminal already activated)
+ *         description: Bad request (terminal already activated or retired)
  *       401:
  *         description: Unauthorized
  *       403:
