@@ -127,3 +127,47 @@ describe('G1 · canal con reservas que cobraron por él', () => {
     expect(prismaMock.ecommerceMerchant.delete).not.toHaveBeenCalled()
   })
 })
+
+// hz:0e9fdf20:D14: con depósitos ya cobrados, cambiar la cuenta de Stripe del canal dejaba su devolución preguntándole a la cuenta nueva,
+// que no conoce ese pago. Misma regla que el borrado.
+describe('D14 · cambiar la cuenta de un canal con reservas que cobraron por él', () => {
+  beforeEach(() => {
+    prismaMock.ecommerceMerchant.findUnique.mockResolvedValue({
+      id: 'm1',
+      venueId: 'v1',
+      channelName: 'Tienda',
+      providerId: 'p1',
+      providerCredentials: { connectAccountId: 'acct_1' },
+    } as any)
+    prismaMock.ecommerceMerchant.update.mockResolvedValue({ id: 'm1' } as any)
+    prismaMock.reservation.count.mockResolvedValue(2 as any)
+  })
+
+  it.each([
+    ['otra cuenta de Stripe', { providerCredentials: { connectAccountId: 'acct_2' } }],
+    ['credenciales sin la cuenta', { providerCredentials: { businessType: 'company' } }],
+    ['otro proveedor', { providerId: 'p2' }],
+  ])('%s → 409 que dice qué hacer, sin tocar el canal', async (_caso, cambio) => {
+    await expect(updateEcommerceMerchant('m1', cambio as any, 'v1')).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'ECOMMERCE_MERCHANT_HAS_RESERVATIONS',
+      message: expect.stringMatching(/2 reservaciones con anticipo en línea.*crea otro canal/),
+    })
+    expect(prismaMock.ecommerceMerchant.update).not.toHaveBeenCalled()
+  })
+
+  it('regresión: el nombre, los avisos o la misma cuenta se guardan igual', async () => {
+    prismaMock.ecommerceMerchant.findFirst.mockResolvedValue(null)
+    await updateEcommerceMerchant(
+      'm1',
+      {
+        channelName: 'Tienda 2',
+        active: false,
+        providerId: 'p1',
+        providerCredentials: { connectAccountId: 'acct_1', businessType: 'company' },
+      } as any,
+      'v1',
+    )
+    expect(prismaMock.ecommerceMerchant.update).toHaveBeenCalledTimes(1)
+  })
+})

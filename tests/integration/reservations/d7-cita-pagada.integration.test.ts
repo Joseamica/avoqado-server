@@ -558,7 +558,7 @@ describe('D7 · F1: el pago de una cita por pagar nunca queda sin salida', () =>
     expect(await prisma.ecommerceMerchant.findUniqueOrThrow({ where: { id: comercioId } })).toMatchObject({ providerCredentials: {} })
   })
 
-  it('G1: una cita ya pagada por este canal → el panel tampoco lo puede borrar (su devolución lo necesita)', async () => {
+  it('G1: una cita ya pagada por este canal → el panel tampoco lo puede borrar ni cambiarle la cuenta (su devolución la necesita)', async () => {
     await prisma.reservation.create({
       data: {
         venueId,
@@ -580,6 +580,11 @@ describe('D7 · F1: el pago de una cita por pagar nunca queda sin salida', () =>
       statusCode: 409,
       code: 'ECOMMERCE_MERCHANT_HAS_RESERVATIONS',
     })
+    // hz:0e9fdf20:D14: ni cambiarle la cuenta de Stripe; los datos de contacto sí.
+    await expect(
+      updateEcommerceMerchant(comercioId, { providerCredentials: { connectAccountId: 'acct_otra_cuenta' } }, venueId),
+    ).rejects.toMatchObject({ statusCode: 409, code: 'ECOMMERCE_MERCHANT_HAS_RESERVATIONS' })
+    await expect(updateEcommerceMerchant(comercioId, { contactPhone: '5550001122' }, venueId)).resolves.toMatchObject({ id: comercioId })
     expect(await prisma.ecommerceMerchant.findUnique({ where: { id: comercioId } })).not.toBeNull()
   })
 
