@@ -456,31 +456,6 @@ export async function resetTpvToDefaults(req: Request<{ tpvId: string }>, res: R
 }
 
 /**
- * Activate a terminal by registering its hardware serial number
- * @permission tpv:update (MANAGER+)
- */
-export async function activateTerminal(
-  req: Request<{ venueId: string; tpvId: string }, {}, { serialNumber: string }>,
-  res: Response,
-  next: NextFunction,
-): Promise<void> {
-  try {
-    const { venueId, tpvId } = req.params
-    const { serialNumber } = req.body
-
-    if (!serialNumber || serialNumber.trim().length === 0) {
-      throw new BadRequestError('Serial number is required')
-    }
-
-    const activatedTpv = await tpvDashboardService.activateTerminal(venueId, tpvId, serialNumber.trim())
-
-    res.status(200).json(activatedTpv)
-  } catch (error) {
-    next(error)
-  }
-}
-
-/**
  * Get merchants assigned to a specific terminal
  * Used for kiosk default merchant dropdown in Dashboard
  * @permission tpv-settings:read (MANAGER+)

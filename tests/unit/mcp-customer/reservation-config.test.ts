@@ -291,3 +291,18 @@ describe('configure_reservations — un depósito sin monto (hz:0ce0cab8:D14)', 
     expect(mockUpdate).not.toHaveBeenCalled()
   })
 })
+
+describe('configure_reservations — el plazo para pagar el depósito va en minutos (hz:0adff0ce:D5)', () => {
+  const acepta = (depositPaymentWindow: number | null) =>
+    entradas.get('configure_reservations')!.safeParse({ venueId: 'v1', depositPaymentWindow }).success
+
+  it('24 horas son 1440; un «24» (pensado en horas) se rechaza en vez de dejar 35 minutos', () => {
+    expect([1440, 35, null].map(acepta)).toEqual([true, true, true])
+    expect([24, 34, 1441].map(acepta)).toEqual([false, false, false])
+  })
+
+  it('la vista previa dice la unidad', async () => {
+    const out = parse(await call('configure_reservations', { venueId: 'v1', depositPaymentWindow: 1440 }))
+    expect(out.message).toContain('Plazo para pagar el depósito (min): null → 1440')
+  })
+})

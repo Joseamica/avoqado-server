@@ -9,6 +9,7 @@ import { getVenueName } from '@/observability/venueNames'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { consumePermissionOverride, isManagerPinOverrideEnabled } from '@/services/mobile/permission-override.mobile.service'
 import { esDemoReiniciadoEnLaApp, RESPUESTA_DEMO_REINICIADO } from '@/services/demo/candadoDemo'
+import { ipDelCliente } from '@/utils/clientIp'
 
 /** Métodos que no cambian nada: un rebote aquí no dejó daño que auditar. */
 const METODOS_DE_LECTURA = new Set(['GET', 'HEAD', 'OPTIONS'])
@@ -477,7 +478,7 @@ export const checkPermission = (
                   method: req.method,
                   path: rutaSinQuery(req),
                 },
-                ipAddress: req.ip,
+                ipAddress: ipDelCliente(req),
                 userAgent: typeof req.get === 'function' ? req.get('user-agent') : undefined,
               })
             } catch (auditErr) {
@@ -501,7 +502,7 @@ export const checkPermission = (
               entity: 'permission',
               entityId: requiredPermission,
               data: { permission: requiredPermission, userRole, reason: 'token_invalido_o_consumido' },
-              ipAddress: req.ip,
+              ipAddress: ipDelCliente(req),
               userAgent: typeof req.get === 'function' ? req.get('user-agent') : undefined,
             })
           } catch (auditErr) {
@@ -576,7 +577,7 @@ export const checkPermission = (
               method: req.method,
               path: rutaSinQuery(req),
             },
-            ipAddress: req.ip,
+            ipAddress: ipDelCliente(req),
             userAgent: typeof req.get === 'function' ? req.get('user-agent') : undefined,
           })
         } catch (auditErr) {
@@ -677,7 +678,7 @@ export const checkPermission = (
                 path: rutaSinQuery(req),
                 hasPermissionSet: !!permissionSet,
               },
-              ipAddress: req.ip,
+              ipAddress: ipDelCliente(req),
               userAgent: typeof req.get === 'function' ? req.get('user-agent') : undefined,
             })
           } catch (auditErr) {

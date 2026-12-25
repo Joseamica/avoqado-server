@@ -147,7 +147,7 @@ const RESERVATION_FIELD_LABELS: Record<string, string> = {
   depositFixedAmount: 'Depósito fijo ($)',
   depositPercentage: 'Depósito (% del total)',
   depositPartySizeGte: 'Depósito si party ≥',
-  depositPaymentWindow: 'Ventana de pago del depósito (h)',
+  depositPaymentWindow: 'Plazo para pagar el depósito (min)',
   appointmentUpfrontDefault: 'Cobro adelantado en citas',
   classUpfrontDefault: 'Cobro adelantado en clases',
   allowCustomerCancel: 'Permitir cancelación por cliente',
@@ -1101,7 +1101,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'reservation_settings',
-    'Read the WHOLE reservation-engine configuration for a venue you can access — everything on the "Configuración de Reservaciones" screen: scheduling (slot interval, default duration, max advance days, min notice, no-show grace, auto-confirm), pacing (max per slot, online capacity %), deposits (mode + amount/percentage + party-size threshold + payment window), type-aware upfront payment defaults (appointments vs classes), cancellation policy (who can cancel/reschedule, min hours, forfeit deposit, no-show fee), class credit-refund policy, waitlist (size + priority mode + notify window), public online booking toggles, reminders (channels + when), and Google Calendar sync. Use this FIRST when an operator wants to change reservation settings: show them the current values, ask what they want, then call configure_reservations with ONLY the fields to change. Pass venueId. Plan-gated feature (RESERVATIONS): the plan that includes it comes from the current plan offer.',
+    'Read the WHOLE reservation-engine configuration for a venue you can access — everything on the "Configuración de Reservaciones" screen: scheduling (slot interval, default duration, max advance days, min notice, no-show grace, auto-confirm), pacing (max per slot, online capacity %), deposits (mode + amount/percentage + party-size threshold + payment window in MINUTES, returned as paymentWindowHrs), type-aware upfront payment defaults (appointments vs classes), cancellation policy (who can cancel/reschedule, min hours, forfeit deposit, no-show fee), class credit-refund policy, waitlist (size + priority mode + notify window), public online booking toggles, reminders (channels + when), and Google Calendar sync. Use this FIRST when an operator wants to change reservation settings: show them the current values, ask what they want, then call configure_reservations with ONLY the fields to change. Pass venueId. Plan-gated feature (RESERVATIONS): the plan that includes it comes from the current plan offer.',
     {
       venueId: z.string().describe('Venue whose reservation settings to read (must be in your scope)'),
     },
@@ -1186,7 +1186,16 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         .nullable()
         .optional()
         .describe('Only require a deposit when party size ≥ this (or null)'),
-      depositPaymentWindow: z.number().int().positive().nullable().optional().describe('Hours the guest has to pay the deposit (or null)'),
+      depositPaymentWindow: z
+        .number()
+        .int()
+        .min(35)
+        .max(1440)
+        .nullable()
+        .optional()
+        .describe(
+          'MINUTES the guest has to pay the deposit online before losing the slot: 35 to 1440 (24 hours = 1440); null = 35. reservation_settings returns it as deposits.paymentWindowHrs, also in minutes despite its name',
+        ),
       // Type-aware upfront payment
       // Sin 'optional': la clienta nunca pudo elegir, la página de reservas lo trata como 'at_venue' (hz:0adff0ce:D2).
       appointmentUpfrontDefault: z.enum(['required', 'at_venue']).optional().describe('Default upfront payment for appointments'),

@@ -25,6 +25,12 @@ export const VIDEO = {
     duracion: '1:07',
     imagen: 'https://i.ytimg.com/vi/d00_qdepldY/maxresdefault.jpg',
   },
+  primerCobro: {
+    url: 'https://youtu.be/cuK4dfVcVZ0',
+    titulo: 'Tu primer cobro con la terminal',
+    duracion: '1:02',
+    imagen: 'https://i.ytimg.com/vi/cuK4dfVcVZ0/maxresdefault.jpg',
+  },
   claude: {
     url: 'https://youtu.be/xYIjY46msiw',
     titulo: 'Conéctalo con Claude',

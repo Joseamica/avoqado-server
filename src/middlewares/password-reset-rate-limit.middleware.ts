@@ -19,6 +19,7 @@
 import rateLimit, { RateLimitRequestHandler } from 'express-rate-limit'
 import { Request, Response } from 'express'
 import logger from '@/config/logger'
+import { llavePorCorreoOIp } from '@/utils/clientIp'
 
 /**
  * Rate limit configuration
@@ -45,16 +46,11 @@ export const emailRateLimiter: RateLimitRequestHandler = rateLimit({
   max: RATE_LIMIT_CONFIG.EMAIL.max,
   standardHeaders: true, // Return rate limit info in `RateLimit-*` headers
   legacyHeaders: false, // Disable `X-RateLimit-*` headers
-  // Key generator: use email from request body (lowercase for consistency)
-  keyGenerator: (req: Request) => {
-    const email = req.body?.email
-    if (!email) return req.ip || 'unknown'
-    return email.toString().toLowerCase()
-  },
+  keyGenerator: llavePorCorreoOIp,
   // Skip if no email in body (let validation handle it)
   skip: (req: Request) => !req.body?.email,
   handler: (req: Request, res: Response) => {
-    const email = req.body?.email || 'unknown'
+    const email = llavePorCorreoOIp(req)
     const ipAddress = req.ip || req.socket.remoteAddress || 'unknown'
 
     logger.warn('🚨 Password reset rate limit exceeded (per email)', { email, ipAddress })

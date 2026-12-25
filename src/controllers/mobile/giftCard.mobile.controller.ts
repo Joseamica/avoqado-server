@@ -50,6 +50,7 @@ import { BadRequestError, ServiceUnavailableError } from '@/errors/AppError'
 import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 import { aparatoDe, origenDe, segunElAparato, staffDe } from '@/utils/giftCardRequest'
+import { ipDelCliente } from '@/utils/clientIp'
 
 export async function createOrder(req: Request, res: Response) {
   const { venueId } = req.params
@@ -440,7 +441,7 @@ function aparatoObligatorio(req: Request): string {
  */
 export async function phoneRequest(req: Request, res: Response) {
   const deviceId = aparatoObligatorio(req)
-  const data = await pedirCodigoDeTelefono(req.params.venueId, { phone: req.body.phone, deviceId, ip: req.ip })
+  const data = await pedirCodigoDeTelefono(req.params.venueId, { phone: req.body.phone, deviceId, ip: ipDelCliente(req) })
   res.json({ success: true, data })
 }
 

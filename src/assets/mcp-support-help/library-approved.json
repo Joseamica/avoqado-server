@@ -413,7 +413,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/separar-en-otra-cuenta": {
-      "sha256": "7d9df0d933fbec386752189d1950f97c0f62d270ec592103628276d44fa62e63",
+      "sha256": "59813f598aae3ed012d302ca079533e19666f144284f23de41f7e4372031d68e",
       "requiredPermissions": [
         "orders:update"
       ],
@@ -1342,7 +1342,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reportes/revisar-reportes-avanzados": {
-      "sha256": "1723d82039a38abbbf275adc004f05008f8f23bf958588e410e884020a221061",
+      "sha256": "081400349064e97c5ba02ab881404d04fa2592bae9ed662c6a49ee03c4cb65e0",
       "requiredPermissions": [
         "reports:read"
       ]
@@ -1415,7 +1415,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/configurar-reservaciones-avanzadas": {
-      "sha256": "d0e490941e1dbb53de10778593eab2aa3e6ed7c6db2e6c39c877836fb232b1eb",
+      "sha256": "05d278413919024f7269856beb27a0b8255c1185afae024aed1613b60ff14307",
       "requiredPermissions": [
         "reservations:update"
       ],
@@ -2272,7 +2272,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/separar-en-otra-cuenta": {
-      "sha256": "b2a7b5781967113dc16b047d17bdb3db2e9c439a0e170ffd77b1dfbebe58edf8",
+      "sha256": "03cee083c2948ef356c14701c56e94de2c67bae1e23f665382ba5f9a274fccde",
       "requiredPermissions": [
         "orders:update"
       ],

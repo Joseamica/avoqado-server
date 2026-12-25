@@ -6,6 +6,7 @@ import {
   migrateCancel,
   migrateDiscard,
 } from '@/services/dashboard/terminal-migration.service'
+import { ipDelCliente } from '@/utils/clientIp'
 
 /**
  * Preflight a terminal venue migration
@@ -49,7 +50,7 @@ export const execute = async (req: Request, res: Response, next: NextFunction) =
       toVenueId,
       {
         staffId: authContext?.userId,
-        ipAddress: req.ip,
+        ipAddress: ipDelCliente(req),
         userAgent: req.get('user-agent'),
       },
       assignedMerchantIds,
@@ -97,7 +98,7 @@ export const cancel = async (req: Request, res: Response, next: NextFunction) =>
     const authContext = (req as any).authContext
     const data = await migrateCancel(terminalId, {
       staffId: authContext?.userId,
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.get('user-agent'),
     })
     return res.status(200).json({ data, message: 'Migration cancelled' })
@@ -121,7 +122,7 @@ export const discard = async (req: Request, res: Response, next: NextFunction) =
     const authContext = (req as any).authContext
     const data = await migrateDiscard(terminalId, {
       staffId: authContext?.userId,
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.get('user-agent'),
     })
     return res.status(200).json({ data, message: 'Pending wipe discarded' })
