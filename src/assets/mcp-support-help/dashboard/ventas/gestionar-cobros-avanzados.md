@@ -1,6 +1,6 @@
 ---
 title: Gestionar cobros avanzados
-description: Revisa tus cuentas de cobro y sus reglas, terminal virtual y disputas.
+description: Revisa tus cuentas de cobro y sus reglas, terminal virtual y qué hacer si un cliente reclama un cobro a su banco.
 product: dashboard
 category: ventas
 featureCode: AVOQADO_PAYMENTS
@@ -11,7 +11,7 @@ dashboardRoutes:
 roles:
   - OWNER
   - ADMIN
-lastVerified: 2026-11-18
+lastVerified: 2026-12-25
 sourceRepo: avoqado-web-dashboard
 relatedArticles:
   - ver-pagos
@@ -25,6 +25,10 @@ keywords:
   - configuración de pagos
   - reglas de cobro
   - el cliente desconoce un cargo
+  - mi cliente reclamó un pago a su banco
+  - el banco me retiró dinero de una venta en línea
+  - me llegó un aviso de que reclamaron al banco
+  - quitarle las clases a un cliente que reclamó su paquete
 ---
 
 ## Antes de empezar
@@ -39,8 +43,24 @@ Antes de cambiar cualquier configuración, identifica si el objetivo es activar 
 2. Abre **Ventas > Reglas de cobro** (la pantalla dice **Reglas de cuentas de cobro**) para ver tus cuentas de cobro y decidir cuándo aparece cada una en la terminal: por **Horario**, **Ubicación**, **Monto del ticket**, **Tope de monto procesado** o **Quién cobra**. Depende de tu plan: https://avoqado.io/pricing.
 3. Si la pantalla dice «Este negocio aún no tiene cuentas de cobro configuradas. Contacta a soporte para agregarlas.», o te falta una cuenta, pídesela a soporte.
 4. **Terminal Virtual** todavía dice **Muy pronto**: aún no se cobra con ella desde el panel.
-5. **Disputas** también dice **Muy pronto**: si un cliente desconoce un cargo o hay un contracargo, pide ayuda a soporte.
+5. **Disputas** también dice **Muy pronto**: desde ahí todavía no se contesta un reclamo. Si un cliente desconoce un cobro en línea, Avoqado te avisa en la campana: sigue la sección de abajo. Si fue un cobro con la terminal, pide ayuda a soporte.
 6. Documenta cualquier cambio con fecha, usuario y motivo.
+
+## Si un cliente reclama a su banco un cobro en línea
+
+Aplica a los cobros con tarjeta que entran a tu cuenta de Stripe: un paquete de clases, una liga de pago o un pedido de tu página. El dueño y los gerentes ven el aviso en la campana del panel, a más tardar una hora después de que Stripe lo recibe.
+
+1. Abre la campana y lee el aviso: dice qué se vendió, cuánto y hasta qué día puedes contestar.
+   - **Reclamaron al banco los…**: el banco sólo pregunta. Todavía no te quitan el dinero.
+   - **El banco te retiró los…**: el dinero ya salió de tu cuenta mientras el banco decide.
+2. Contéstale al banco antes de esa fecha. No se hace en Avoqado: el enlace llega al correo con el que activaste tus cobros en línea. Manda el comprobante de lo que entregaste, la fecha y tus mensajes con el cliente.
+3. Si era un paquete, el aviso dice cuántas clases le quedan. Puede seguir usándolas mientras el banco decide: Avoqado no se las quita.
+4. Espera el aviso final:
+   - **Recuperaste los…** o **El banco cerró el reclamo…**: te quedas con el dinero. No tienes que hacer nada.
+   - **El banco le regresó al cliente los…**: ese dinero ya no regresa.
+5. Si el banco le regresó el dinero y todavía tiene clases, quítaselas en **Productos/Servicios > Paquetes de Créditos > Compras**: busca su compra, abre los tres puntos y toca **Reembolsar**. No le regreses dinero aunque esa ventana te lo pida: ya lo tiene. Las clases que ya reservó siguen en pie; si no las va a tomar, cancélalas aparte.
+
+No cambies la venta ni la canceles: tus reportes conservan lo que se vendió.
 
 ## Problemas frecuentes
 
