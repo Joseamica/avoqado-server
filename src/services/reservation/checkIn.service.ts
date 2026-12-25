@@ -1136,7 +1136,7 @@ const NO_SE_DEVUELVE_CON: Record<PorQueNoSeAnula, (palabra: string) => string> =
 }
 const porDevolver = (palabra: string): typeof POR_DESHACER => ({
   motivo: motivoDeDevolver(palabra),
-  nota: 'Anticipo pagado en línea anulado para devolverlo',
+  nota: `${palabra[0].toUpperCase()}${palabra.slice(1)} pagado en línea anulado para devolverlo`,
   camino: 'devolverAnticipo',
   rechazo: (orderId, porque) => new ConflictError(NO_SE_DEVUELVE_CON[porque](palabra), 'DEPOSIT_ORDER_HAS_PAYMENT', { orderId }),
 })

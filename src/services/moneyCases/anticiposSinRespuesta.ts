@@ -221,6 +221,7 @@ async function cerrarLosQueYaNoSon(db: Db): Promise<void> {
         venueId: true,
         startsAt: true,
         status: true,
+        depositStatus: true,
         refundStatus: true,
         depositRequestedAt: true,
         classSession: { select: { startsAt: true } },
@@ -251,8 +252,10 @@ async function cerrarLosQueYaNoSon(db: Db): Promise<void> {
         return c.stripeEventId === llaveDeAnticipoSinRespuesta(r.id, (r.classSession ?? r).startsAt) ? null : 'La cita cambió de horario.'
       const cancelada = r.status === 'CANCELLED'
       if (cancelada && r.refundStatus) return `La reserva se canceló. ${textoDeLaRespuesta('DEVUELTO', r)}`
+      // «No vino» no decide sobre el dinero (hz:0e9fdf20:D4): lo que cierra el caso es que el negocio se lo quede o que ya se devuelva.
+      // Cancelada, pudo retenerlo la política sin que nadie contestara, y en la fila no se distingue.
+      if (r.depositStatus === 'FORFEITED' && !r.refundStatus) return cancelada ? 'El negocio se lo quedó.' : textoDeLaRespuesta('KEPT', r)
       const respuesta = await respuestaDelAnticipo(db, { venueId: r.venueId, reservationId: r.id })
-      // «No vino» no decide sobre el dinero (hz:0e9fdf20:D4): si ya se devuelve, eso fue lo que cerró el caso.
       if (respuesta === 'DEVUELTO' || (respuesta === 'NO_SHOW' && r.refundStatus)) return textoDeLaRespuesta('DEVUELTO', r)
       if (respuesta && respuesta !== 'ABIERTA') return textoDeLaRespuesta(respuesta, r)
       return cancelada ? 'La reserva se canceló.' : `Esa reserva ya no trae un ${palabraDelDeposito(r)} pagado sin usar.`

@@ -825,7 +825,7 @@ describe('D1 · el anticipo que nadie ha contestado (integration, real DB)', () 
       await abrirCasosDeAnticiposSinRespuesta()
 
       const porReserva = new Map((await casos()).map(c => [c.reservationId, c]))
-      expect(porReserva.get(cancelada.id)).toMatchObject(cerradoSolo('Ya contestaron que el negocio se lo queda.'))
+      expect(porReserva.get(cancelada.id)).toMatchObject(cerradoSolo('El negocio se lo quedó.'))
       expect(porReserva.get(devuelta.id)).toMatchObject(cerradoSolo('Ya se pidió devolver su anticipo.'))
     })
 

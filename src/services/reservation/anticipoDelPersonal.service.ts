@@ -595,7 +595,7 @@ interface Devolver {
   staffId: string
   /**
    * Contesta «Le cobramos todo»: ella sí vino y pagó completo, así que también marca su llegada, sin cuenta (cancelada, no: hz:0e9fdf20:D4).
-   * Si ya contestaron otra cosa, 409; si fue esto mismo o ya se lo habían devuelto aparte, no se devuelve otra vez.
+   * Si ya contestaron otra cosa o no hay qué contestar, 409; si fue esto mismo o ya se lo habían devuelto, no se devuelve otra vez.
    */
   answersDepositQuestion?: boolean
   source?: CheckInCommand['source']
@@ -620,16 +620,19 @@ export async function devolverEnTx(tx: TxConReintento, a: Devolver) {
   if (refundStatus) throw yaSeDevuelve(vista)
   if (depositSettledAt) throw yaContestaron('CHARGED_REMAINDER', vista)
   // hz:0e9fdf20:D4: también lo retenido (perdonarlo) y lo de una cita cancelada, lo haya pedido el personal o no.
-  if ((depositStatus !== 'PAID' && depositStatus !== 'FORFEITED') || !depositProcessorRef)
-    throw new ConflictError(`Esta cita no tiene un ${palabra} pagado que se pueda devolver.`, 'DEPOSIT_NOT_REFUNDABLE')
+  const noSeDevuelve = () => new ConflictError(`Esta cita no tiene un ${palabra} pagado que se pueda devolver.`, 'DEPOSIT_NOT_REFUNDABLE')
+  if ((depositStatus !== 'PAID' && depositStatus !== 'FORFEITED') || !depositProcessorRef) throw noSeDevuelve()
+  // hz:0e9fdf20:D4: quien pagó todo no debía nada en la caja, así que esto lo contesta una ventana vieja: nunca es un «Devolver».
+  if (a.answersDepositQuestion && dicho !== 'ABIERTA') throw nadaPorContestar(vista)
 
   // La cuenta que lo descontaba se anula en la misma transacción que pide la devolución: nunca una sin la otra.
   const cuenta = await anularCuentaDelAnticipoEnTx(tx, { venueId, reservationId: id, actor: { type: 'HUMAN', staffId } }, palabra)
-  const { cita, correctionId } =
-    dicho === 'ABIERTA' && !cancelada
-      ? await cobradaEnLaCajaEnTx(tx, vista, { staffId, source }, devolucionPedida())
-      : { cita: (await decidirDeposito(tx, { venueId, reservationId: id, decision: 'REFUND' })).cita, correctionId: undefined }
-  return { cita, cuenta, hizo: 'DEVOLUCION' as const, correctionId }
+  if (dicho === 'ABIERTA' && !cancelada)
+    return { cuenta, hizo: 'DEVOLUCION' as const, ...(await cobradaEnLaCajaEnTx(tx, vista, { staffId, source }, devolucionPedida())) }
+  const { cita, resultado } = await decidirDeposito(tx, { venueId, reservationId: id, decision: 'REFUND' })
+  // Lo que se lance aquí deshace también la cuenta anulada.
+  if (resultado !== 'APLICADA') throw resultado === 'REPETIDA' ? yaSeDevuelve(cita) : noSeDevuelve()
+  return { cita, cuenta, hizo: 'DEVOLUCION' as const, correctionId: undefined }
 }
 
 /** hz:0e9fdf20:D1 y D4 · «Devolver», sin cancelar la cita: la única salida de ese dinero es `devolucionDelDeposito`, una vez por cita. */
@@ -648,7 +651,7 @@ export async function devolverAnticipo(a: Devolver & { procedencia?: Procedencia
     staffId,
     procedencia: a.procedencia,
     datos: {
-      ...(cita.depositSettledAt ? { answer: 'CHARGED_ALL' } : {}),
+      ...(a.answersDepositQuestion ? { answer: 'CHARGED_ALL' } : {}),
       ...(cuenta ? { cancelledOrderId: cuenta.orderId, cancelledOrderNumber: cuenta.orderNumber } : {}),
     },
   })
