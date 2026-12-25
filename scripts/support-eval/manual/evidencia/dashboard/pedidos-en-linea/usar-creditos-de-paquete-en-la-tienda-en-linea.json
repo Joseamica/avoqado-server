@@ -229,6 +229,21 @@
       "ruta": "*Ya se entregó* de uno «Pagado» baja del inventario",
       "archivo": "avoqado-server/src/services/online-ordering/alLlegar/entregadoSinLlegada.ts",
       "linea": 46
+    },
+    {
+      "ruta": "*Ya se entregó* sólo sale en uno «Pagado» que ya venció; antes, sólo *Reembolsar*",
+      "archivo": "src/pages/OnlineOrdering/lib/marcaDelPedido.ts",
+      "linea": 36
+    },
+    {
+      "ruta": "En la terminal, «Se prepara al llegar» no enseña la nota",
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt",
+      "linea": 477
+    },
+    {
+      "ruta": "En la terminal, la nota y el precio del renglón salen al abrir el folio",
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt",
+      "linea": 947
     }
   ],
   "aparato": {
