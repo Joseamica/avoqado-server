@@ -413,7 +413,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/separar-en-otra-cuenta": {
-      "sha256": "7d9df0d933fbec386752189d1950f97c0f62d270ec592103628276d44fa62e63",
+      "sha256": "59813f598aae3ed012d302ca079533e19666f144284f23de41f7e4372031d68e",
       "requiredPermissions": [
         "orders:update"
       ],
@@ -2272,7 +2272,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/separar-en-otra-cuenta": {
-      "sha256": "b2a7b5781967113dc16b047d17bdb3db2e9c439a0e170ffd77b1dfbebe58edf8",
+      "sha256": "03cee083c2948ef356c14701c56e94de2c67bae1e23f665382ba5f9a274fccde",
       "requiredPermissions": [
         "orders:update"
       ],

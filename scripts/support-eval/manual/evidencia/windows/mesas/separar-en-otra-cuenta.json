@@ -1,8 +1,8 @@
 {
   "pagina": "windows/mesas/separar-en-otra-cuenta",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "399be377279175997842c2b5526ab391ba98821d",
-  "version": "2.25.86",
+  "sourceRef": "35d0d59a656dd49c286d04e914c10df9e450d3b6",
+  "version": "2.25.87",
   "pasos": [
     {
       "paso": 1,
@@ -13,125 +13,103 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 2668,
+      "linea": 2699,
       "cita": "internal enum class PanelTab(val label: String) { CUENTA(\"Cuenta\"), ACCIONES(\"Acciones\"), CLIENTE(\"Cliente\") }"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 829,
+      "linea": 853,
       "cita": "text = \"Ver cuenta\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 2913,
+      "linea": 2953,
       "cita": "label = \"Separar en otra cuenta\","
     },
     {
-      "paso": 3,
+      "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 4227,
-      "cita": "description = \"Los productos elegidos se mueven a una cuenta NUEVA de esta mesa (debe quedar al menos uno).\","
+      "linea": 2932,
+      "cita": "label = \"Dividir la cuenta\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 3885,
+      "cita": "\"Por producto\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 4231,
-      "cita": "text = \"Separar (${selected.size})\","
+      "linea": 4426,
+      "cita": "Text(centsDisplay(item.parteCents ?: kotlin.math.round(item.total * 100).toInt()))"
     },
     {
       "paso": 3,
-      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 3172,
-      "cita": "\"Cuenta separada — ${com.avoqado.pos.core.util.Plurales.articulos(itemIds.size)} a la cuenta nueva\""
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 4389,
+      "cita": "falta ?: \"Con descuentos y servicio incluidos.\".takeIf { importe != null && seCobraAqui },"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 1796,
-      "cita": "text = \"Cuenta ${checkIndex + 1} de $checkCount\","
+      "linea": 4397,
+      "cita": "falta == null && importe != null -> \"Separar y cobrar ${centsDisplay(importe)}\""
     },
     {
       "paso": 4,
-      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 1246,
-      "cita": "title = \"Cuentas de la mesa\","
-    },
-    {
-      "paso": 4,
-      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 2084,
-      "cita": "else -> \"Pagar\""
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/domain/EtiquetaDeMesa.kt",
+      "linea": 113,
+      "cita": "* lugar, «Mesa 4 - 2», «Mesa 4 - 3» (nunca «Mesa 4 - 1»). La misma regla que la TPV."
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 2925,
-      "cita": "label = \"Fusionar cuentas\","
-    },
-    {
-      "paso": 5,
-      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 3767,
-      "cita": "title = \"Fusionar cuentas\","
-    },
-    {
-      "paso": 5,
-      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 3038,
-      "cita": "suspend fun cuentasParaFusionar(): List<Pair<com.avoqado.pos.tables.data.DiningTable, com.avoqado.pos.tables.data.OpenCheckSummary>> {"
+      "linea": 4372,
+      "cita": "items.size -> \"Deja al menos un producto en la cuenta original.\""
     }
   ],
   "permisos": [
     {
       "permiso": "orders:update",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 3868
+      "linea": 3889
     },
     {
       "permiso": "orders:update",
       "archivo": "app/src/main/java/com/avoqado/pos/core/data/network/ApiService.kt",
-      "linea": 535
+      "linea": 554
     },
     {
       "permiso": "orders:merge",
-      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 3884
+      "archivo": "avoqado-server/src/middlewares/permisoDeUnirCuentas.middleware.ts",
+      "linea": 8
     },
     {
       "permiso": "orders:merge",
       "archivo": "app/src/main/java/com/avoqado/pos/core/data/network/ApiService.kt",
-      "linea": 520
+      "linea": 538
     }
   ],
   "plan": [
     {
       "featureCode": "TABLE_SERVICE",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
-      "linea": 177
+      "linea": 180
     },
     {
       "featureCode": "TABLE_SERVICE",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 3867
+      "linea": 3888
     }
   ],
   "sinInternet": [
     {
       "afirmacion": "Sin red la acción se guarda en la cola del aparato y vuelve como éxito",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/data/TableServiceRepository.kt",
-      "linea": 79
-    },
-    {
-      "afirmacion": "Separar sin red: SPLIT_ORDER",
-      "archivo": "app/src/main/java/com/avoqado/pos/tables/data/TableServiceRepository.kt",
-      "linea": 1175
-    },
-    {
-      "afirmacion": "El aviso de la separación guardada",
-      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 3170
+      "linea": 90
     },
     {
       "afirmacion": "Con la separación sin subir, la cuenta no se cobra",
@@ -151,12 +129,37 @@
     {
       "afirmacion": "La sesión arranca la cola (outbox) del negocio, también en Windows",
       "archivo": "app/src/main/java/com/avoqado/pos/auth/presentation/AppState.kt",
-      "linea": 218
+      "linea": 219
     },
     {
       "afirmacion": "La cola reintenta sola cuando vuelve la conexión con el servidor",
       "archivo": "app/src/main/java/com/avoqado/pos/core/data/sync/SyncOutbox.kt",
-      "linea": 279
+      "linea": 299
+    },
+    {
+      "afirmacion": "Separar sin red: se guarda como SPLIT_ORDER",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/data/TableServiceRepository.kt",
+      "linea": 1298
+    },
+    {
+      "afirmacion": "Sin internet se cobra en efectivo",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 4391
+    },
+    {
+      "afirmacion": "Si falta el importe, se separa y se cobra después",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 4390
+    },
+    {
+      "afirmacion": "Una separación ya subida se deshace con internet",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/SepararYCobrar.kt",
+      "linea": 63
+    },
+    {
+      "afirmacion": "Si el servidor la rechaza, lo cobrado queda en la original",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/domain/EtiquetaDeMesa.kt",
+      "linea": 80
     }
   ],
   "rutas": [
@@ -173,7 +176,7 @@
     {
       "ruta": "Antes: sin el plan, la pantalla de Mesas pide el plan",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
-      "linea": 178
+      "linea": 181
     },
     {
       "ruta": "Antes: la pestaña no depende del plan (sólo del rol)",
@@ -196,44 +199,24 @@
       "linea": 30
     },
     {
-      "ruta": "Antes: debe quedar al menos un producto en la cuenta",
-      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 4233
-    },
-    {
-      "ruta": "La lista enseña el precio de cada producto sin el descuento de la cuenta",
-      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 4260
-    },
-    {
-      "ruta": "Problema: en gris porque falta enviar a cocina",
-      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 714
-    },
-    {
-      "ruta": "Problema: en gris porque sólo hay un producto",
-      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 716
-    },
-    {
       "ruta": "Problema: «Quitar» un descuento o una recompensa de «Aplicados»",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 3635
+      "linea": 3684
     },
     {
       "ruta": "Problema: «Quitar» un cobro por servicio puesto a mano",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 3982
+      "linea": 4030
     },
     {
       "ruta": "Problema: Unir, en Mesas, junta mesas",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
-      "linea": 852
+      "linea": 859
     },
     {
       "ruta": "Problema: con un cobro registrado no se separa",
       "archivo": "avoqado-server/src/services/shared/cuentaConAbono.ts",
-      "linea": 185
+      "linea": 187
     },
     {
       "ruta": "Problema: al devolver ese cobro la cuenta sigue como pagada en parte (paymentStatus no se toca)",
@@ -242,33 +225,33 @@
     },
     {
       "ruta": "Problema: con pago parcial (PARTIAL) separar se rechaza aunque el cobro se haya devuelto",
-      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 5570
+      "archivo": "avoqado-server/src/services/mobile/separarCuenta/noSePuedeSeparar.ts",
+      "linea": 63
     },
     {
       "ruta": "Con descuento: qué descuentos se parten por producto (de toda la cuenta) y cuáles no",
-      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 5819
+      "archivo": "avoqado-server/src/services/mobile/separarCuenta/noSePuedeSeparar.ts",
+      "linea": 76
     },
     {
       "ruta": "Problema: el texto de quitar los descuentos",
-      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 5431
+      "archivo": "avoqado-server/src/services/mobile/separarCuenta/noSePuedeSeparar.ts",
+      "linea": 16
     },
     {
       "ruta": "Problema: un cobro por servicio puesto a mano se quita antes",
-      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 5594
+      "archivo": "avoqado-server/src/services/mobile/separarCuenta/noSePuedeSeparar.ts",
+      "linea": 87
     },
     {
       "ruta": "Problema: una promoción se mueve completa",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 5625
+      "linea": 5674
     },
     {
       "ruta": "Con cobro por servicio: la app enseña «Quitar» si el SERVIDOR no lo manda como automático",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 3975
+      "linea": 4023
     },
     {
       "ruta": "Con cobro por servicio: el SERVIDOR nunca lo manda como «automático», así la app siempre deja quitarlo",
@@ -278,13 +261,94 @@
     {
       "ruta": "Problema: uno de los productos ya no está en la cuenta (otra persona lo movió o lo quitó): no se separa nada",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 5603
+      "linea": 5652
+    },
+    {
+      "ruta": "Antes: debe quedar al menos un producto en la cuenta",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 4372
+    },
+    {
+      "ruta": "Si sales del cobro: «Cuenta 1 de 2»",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 1823
+    },
+    {
+      "ruta": "Si sales del cobro: «Cuentas de la mesa»",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 1275
+    },
+    {
+      "ruta": "Problema: en gris porque falta enviar a cocina",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/SepararYCobrar.kt",
+      "linea": 52
+    },
+    {
+      "ruta": "Problema: en gris porque hay productos pendientes",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/SepararYCobrar.kt",
+      "linea": 14
+    },
+    {
+      "ruta": "Problema: en gris porque sólo hay un producto",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/SepararYCobrar.kt",
+      "linea": 53
+    },
+    {
+      "ruta": "Deshacer: el botón",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 2983
+    },
+    {
+      "ruta": "Deshacer: la cuenta cambió",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/domain/SepararCuenta.kt",
+      "linea": 16
+    },
+    {
+      "ruta": "Deshacer: hay cambios sin sincronizar",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/SepararYCobrar.kt",
+      "linea": 61
+    },
+    {
+      "ruta": "Deshacer: ya se cobró",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/SepararYCobrar.kt",
+      "linea": 60
+    },
+    {
+      "ruta": "Deshacer: la otra cuenta ya se cobró",
+      "archivo": "avoqado-server/src/services/mobile/separarCuenta/unirPartes.ts",
+      "linea": 51
+    },
+    {
+      "ruta": "Fusionar cuentas, si ya no se puede deshacer",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 2965
+    },
+    {
+      "ruta": "Problema: un combo se marca completo",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 4375
+    },
+    {
+      "ruta": "Problema: el cobro quedó en la otra cuenta",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/domain/SepararCuenta.kt",
+      "linea": 28
+    },
+    {
+      "ruta": "Problema: la cuenta ya se juntó con otra",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt",
+      "linea": 242
+    },
+    {
+      "ruta": "Problema: una de las dos cuentas ya tiene pagos",
+      "archivo": "avoqado-server/src/services/mobile/separarCuenta/unirPartes.ts",
+      "linea": 55
     }
   ],
   "aparato": {
     "estado": "NO PROBADO EN APARATO",
     "fotos": [],
-    "filasCreadas": []
+    "filasCreadas": [],
+    "nota": "Visto del 23 al 24-dic-2026 en una computadora con Windows con el POS de develop anterior a la 2.25.87 (no la publicada): separar y cobrar, deshacer y fusionar, con y sin internet, con el servidor lento o sin contestar y con otra caja cambiando la mesa; un solo pago por cobro (hz:14c40593:D4). No se vio la 2.25.87 ya instalada."
   },
   "codex": {
     "lote": 4,
