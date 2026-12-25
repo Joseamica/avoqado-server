@@ -4,7 +4,8 @@
  * Quién recibe qué (decisiones de D4 y contexto del bloque D, 6–9):
  *   - VENCE_7D / VENCE_1D / VENCE_HOY: un plan LOCAL termina su cobertura (sin la gracia) a 7, 1 o 0 días de calendario en la zona del
  *     negocio; también uno pagado con tarjeta que ya no se renueva (la quitó, o Stripe canceló la suscripción): ya nadie le va a cobrar.
- *     Con su suscripción viva sólo VENCE_7D, «Tu tarjeta se cobrará el <fecha>», y ni ése si su saldo a favor la paga toda. Con la
+ *     Con su suscripción viva sólo VENCE_7D, «Tu tarjeta se cobrará el <fecha>», y ni ése si su saldo a favor la paga toda; si borró su
+ *     única tarjeta, dice «Falta una tarjeta para renovar tu plan». Con la
  *     sucursal suspendida, ninguno: no se cobra y su panel no le enseña dónde pagar. Un negocio
  *     con un intento AVISADO (ya avisó que pagó) no recibe ninguno, y uno al que al perder la cobertura le sigue otro plan (un Pro
  *     clásico, una prueba que dura más) tampoco: no pierde su plan (Codex b1d r2 #5). Avisa sólo el plan que termina al último: si la prueba clásica termina
@@ -39,7 +40,7 @@ import { ofertaDeRespaldo, ofertaVigente } from '@/services/billing/planOffer'
 import { aV2, planDe, type PlanOfferDefinitionV2 } from '@/services/billing/planOfferV2'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { montoDelSiguienteCobro } from '@/services/billing/siguienteCobro'
-import { LECTURA_ACOTADA } from '@/services/billing/tarjetaQueCobraria'
+import { LECTURA_ACOTADA, sinConQueCobrarla } from '@/services/billing/tarjetaQueCobraria'
 import { conNegocio } from '@/services/demo/candadoDemo'
 import { fechaCorta, registroEstrenado } from '@/services/depositos/depositos.service'
 import emailService from '@/services/email.service'
@@ -417,6 +418,15 @@ async function armarCorreo(
   if (v.suscripcion) {
     // Su saldo a favor paga toda la renovación: ese día no se le cobra nada. Si Stripe no contesta, no se sabe, y se avisa.
     if ((await montoDelSiguienteCobro(stripe, v.suscripcion, LECTURA_ACOTADA)) === 0) return null
+    // Borró la única tarjeta con que se cobra: ese día no se cobraría nada y perdería el plan a los 3 días.
+    if (await sinConQueCobrarla(v.suscripcion))
+      return {
+        subject: 'Falta una tarjeta para renovar tu plan',
+        lineas: [
+          `Tu plan se renueva el ${fecha} y no tienes una tarjeta guardada para cobrarlo. Guarda una antes de ese día para no perderlo.`,
+        ],
+        botones: [{ label: 'Ver mi plan', url: liga() }],
+      }
     return {
       subject: `Tu tarjeta se cobrará el ${fecha}`,
       lineas: [`Tu tarjeta se cobrará el ${fecha} para renovar tu plan.`],
