@@ -1088,6 +1088,9 @@ router.post(
  * modelo y ESTADO de cualquier terminal (`status: 'ACTIVE'` sobre una nunca activada la ACTIVA; `RETIRED` /
  * `INACTIVE` la sacan de servicio). Ahora: supervisor o más (`requireOrgManager`), el piso de `/command` y
  * `/bulk-command`. Fijado en tests/unit/routes/organizationDashboard.terminalEdit.routes.test.ts.
+ *
+ * Y desde hz:7d798c6d:D3, sacar de `RETIRED` o activar sin código es sólo del superadmin comprobado en la base: por eso
+ * viaja el puesto de la sesión (`updateTerminal`).
  */
 router.patch(
   '/:orgId/terminals/:terminalId',
@@ -1102,9 +1105,9 @@ router.patch(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { orgId, terminalId } = req.params
-      const { userId } = (req as any).authContext
+      const { userId, role } = (req as any).authContext
 
-      const terminal = await orgTerminalsService.updateTerminalForOrg(orgId, terminalId, req.body, userId)
+      const terminal = await orgTerminalsService.updateTerminalForOrg(orgId, terminalId, req.body, userId, role)
 
       res.json({
         success: true,

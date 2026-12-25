@@ -1,6 +1,6 @@
 // services/tpv/tpv-health.service.ts
 
-import { TerminalStatus, TerminalType, TpvCommandType } from '@prisma/client'
+import { Prisma, TerminalStatus, TerminalType, TpvCommandType } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { ForbiddenError, NotFoundError, UnauthorizedError } from '../../errors/AppError'
@@ -8,6 +8,7 @@ import { looksLikeAndroidIdFallback, sameTerminalSerial } from '../../utils/term
 import { broadcastSuperadminTerminalUpdate, broadcastTpvStatusUpdate, broadcastTpvCommandStatusChanged } from '../../communication/sockets'
 // import { tpvCommandExecutionService } from './command-execution.service'
 import { tpvCommandQueueService } from './command-queue.service'
+import { SI_NO_ESTA_RETIRADA } from '../shared/terminalScopedWrites'
 import type { BoundTpvCommandTarget } from '../../middlewares/bindTpvCommandTarget.middleware'
 
 /**
@@ -228,17 +229,24 @@ export class TpvHealthService {
             }
           : terminal.systemInfo
 
-      const updatedTerminal = await prisma.terminal.update({
-        where: { id: terminal.id },
-        data: {
-          status: newStatus,
-          lastHeartbeat: heartbeatDate,
-          version: version || terminal.version,
-          systemInfo: mergedSystemInfo as any,
-          ipAddress: clientIp || terminal.ipAddress,
-          updatedAt: new Date(),
-        },
-      })
+      // `newStatus` sale de la lectura de arriba: si la retiraron mientras tanto, este latido no la regresa (hz:7d798c6d:D3).
+      const updatedTerminal = await prisma.terminal
+        .update({
+          where: { id: terminal.id, ...SI_NO_ESTA_RETIRADA },
+          data: {
+            status: newStatus,
+            lastHeartbeat: heartbeatDate,
+            version: version || terminal.version,
+            systemInfo: mergedSystemInfo as any,
+            ipAddress: clientIp || terminal.ipAddress,
+            updatedAt: new Date(),
+          },
+        })
+        .catch(error => {
+          if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025')
+            throw new UnauthorizedError('Terminal has been retired and cannot be used')
+          throw error
+        })
 
       // Broadcast status update to venue
       broadcastTpvStatusUpdate(terminal.id, terminal.venueId, {
@@ -805,12 +813,17 @@ export class TpvHealthService {
             logger.info(`Terminal ${command.terminal.id} remotely activated by ${command.requestedBy}`)
           }
 
-          if (shouldUpdate) {
-            await tx.terminal.update({
-              where: { id: command.terminal.id },
-              data: updateData,
-            })
-
+          // Una retirada no cambia de estado por contestar un comando que ya iba en camino (hz:7d798c6d:D3). `updateMany`, y no `update`:
+          // si no la encuentra no truena, el comando queda cerrado y la terminal no reintenta el acuse.
+          if (
+            shouldUpdate &&
+            (
+              await tx.terminal.updateMany({
+                where: { id: command.terminal.id, ...(updateData.status && SI_NO_ESTA_RETIRADA) },
+                data: updateData,
+              })
+            ).count === 1
+          ) {
             logger.info(`Terminal ${command.terminal.id} state updated after ${command.commandType}`, {
               terminalId: command.terminal.id,
               commandType: command.commandType,
@@ -869,12 +882,15 @@ export class TpvHealthService {
             logger.info(`State sync: UNLOCK rejected, terminal ${command.terminal.id} is not locked → syncing isLocked=false`)
           }
 
-          if (shouldSyncState) {
-            await tx.terminal.update({
-              where: { id: command.terminal.id },
-              data: syncUpdateData,
-            })
-
+          if (
+            shouldSyncState &&
+            (
+              await tx.terminal.updateMany({
+                where: { id: command.terminal.id, ...(syncUpdateData.status && SI_NO_ESTA_RETIRADA) },
+                data: syncUpdateData,
+              })
+            ).count === 1
+          ) {
             // Broadcast the corrected state to dashboard
             notifications.push(() =>
               broadcastTpvStatusUpdate(command.terminal.id, command.terminal.venueId, {
