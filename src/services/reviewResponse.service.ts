@@ -7,12 +7,14 @@ import logger from '@/config/logger'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { getContext } from '@/observability/executionContext'
 
+// El id de la reseña lo manda quien llama: se busca SIEMPRE con el negocio donde se revisó su permiso (hz:99e19f75:D26).
+
 /**
  * Generate AI-powered response draft for a review
  */
-export async function generateAIResponse(reviewId: string) {
-  const review = await prisma.review.findUnique({
-    where: { id: reviewId },
+export async function generateAIResponse(venueId: string, reviewId: string) {
+  const review = await prisma.review.findFirst({
+    where: { id: reviewId, venueId },
     include: {
       venue: {
         select: {
@@ -54,9 +56,9 @@ export async function generateAIResponse(reviewId: string) {
  * Submit approved review response
  * This will save to database and post to Google if applicable
  */
-export async function submitResponse(reviewId: string, responseText: string) {
-  const review = await prisma.review.findUnique({
-    where: { id: reviewId },
+export async function submitResponse(venueId: string, reviewId: string, responseText: string) {
+  const review = await prisma.review.findFirst({
+    where: { id: reviewId, venueId },
     select: {
       id: true,
       source: true,
@@ -118,11 +120,16 @@ export async function submitResponse(reviewId: string, responseText: string) {
  * Used for continuous improvement of AI model
  */
 export async function submitFeedback(
-  _reviewId: string,
+  venueId: string,
+  reviewId: string,
   _trainingDataId: string,
   _feedback: 'positive' | 'negative',
   _correctionText?: string,
 ) {
+  if (!(await prisma.review.findFirst({ where: { id: reviewId, venueId }, select: { id: true } }))) {
+    throw new AppError('Review not found', 404)
+  }
+
   // TODO: Update training data with feedback
   // await prisma.reviewResponseTrainingData.update({
   //   where: { id: _trainingDataId },

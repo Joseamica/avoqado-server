@@ -1170,8 +1170,13 @@ export async function updateAccountController(req: Request, res: Response, next:
     const pinValue = updateData.pin === '' || updateData.pin === null ? null : updateData.pin
     let pinCambia = pinValue !== undefined
     if (venueId && pinValue) {
-      const actual = await prisma.staffVenue.findFirst({ where: { staffId, venueId }, select: { pin: true } })
-      pinCambia = actual?.pin !== pinValue
+      const actual = await prisma.staffVenue.findFirst({ where: { staffId, venueId, active: true }, select: { pin: true } })
+      // La dueña ve sucursales donde no está en el equipo: ahí no hay dónde guardar su PIN y antes se le decía que quedó (hz:99e19f75:D25).
+      if (!actual) {
+        res.status(400).json({ success: false, message: 'Para tener un PIN aquí, primero agrégate al equipo de esta sucursal.' })
+        return
+      }
+      pinCambia = actual.pin !== pinValue
       let motivo = pinCambia ? motivoPinNuevoInvalido(pinValue) : null
       if (motivo) {
         // Una pestaña vieja abierta en OTRA sucursal reenvía el PIN que la persona tiene allá (la sucursal de la sesión pudo
