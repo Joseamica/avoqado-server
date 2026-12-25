@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client'
 import logger from '@/config/logger'
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
 import { getProvider } from '@/services/payments/provider-registry'
+import { aplicarReclamosDeVentas } from '@/services/payments/reclamoDeVenta'
 import { recorrerCuentasDeStripe } from '@/services/payments/recorrerCuentasDeStripe'
 import prisma from '@/utils/prismaClient'
 
@@ -33,7 +34,15 @@ export async function revisarReclamos(ahora = new Date()): Promise<void> {
   const desde = new Date(ahora.getTime() - VENTANA_MS)
   const { leidas, fallidas } = await recorrerCuentasDeStripe({
     where: cuentasConCobros(desde),
-    porCuenta: cuenta => getProvider(cuenta).listDisputes(cuenta, { createdSince: desde }, LIMITES),
+    porCuenta: async cuenta => {
+      const reclamos = await getProvider(cuenta).listDisputes(cuenta, { createdSince: desde }, LIMITES)
+      // Los de citas y clases los lleva hz:0e9fdf20:D5.
+      await aplicarReclamosDeVentas(
+        cuenta,
+        reclamos.filter(r => !r.metadata.reservationId),
+        ahora,
+      )
+    },
   })
   for (const { comercio, error } of fallidas)
     logger.error('❌ [RECLAMOS] No se pudieron revisar los reclamos de una cuenta', {

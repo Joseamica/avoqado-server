@@ -109,6 +109,8 @@ export interface DisputeState {
   status: string
   reason: string
   amountCents: number
+  /** ISO en mayúsculas («MXN»). */
+  currency: string
   chargeAmountCents: number
   /** Lo devuelto de ese cargo, también por fuera de Avoqado y aunque aquí siga «en camino». */
   amountRefundedCents: number

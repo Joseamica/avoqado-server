@@ -6,6 +6,8 @@ process.env.NODE_ENV = process.env.NODE_ENV || 'test'
 
 const listDisputes = jest.fn()
 jest.mock('@/services/payments/provider-registry', () => ({ __esModule: true, getProvider: () => ({ listDisputes }) }))
+// A quién se le avisa lo prueba `reclamoDeVenta.integration`; el de verdad arrastra los sockets y la terminal.
+jest.mock('@/services/tpv/avisoDeCobroTardio', () => ({ __esModule: true, duenosYGerentes: async () => [] }))
 
 import '../../__helpers__/integration-setup'
 import { Prisma } from '@prisma/client'
@@ -203,5 +205,28 @@ describe('revisarReclamos: qué cuentas se leen y qué pasa si una falla (integr
     const [otro] = await casos(cuentaId)
     expect(otro.id).not.toBe(primero.id)
     expect(otro.resolvedAt).toBeNull()
+  })
+
+  it('un reclamo de una venta deja su caso; el de una cita (hz:0e9fdf20:D5) se salta', async () => {
+    const { cuentaId, venueId } = await negocio({ cobro: 'pago' })
+    const { processorId } = await prisma.payment.findFirstOrThrow({ where: { venueId } })
+    const reclamo = (id: string, metadata: Record<string, string>) => ({
+      id: `${id}_${cuentaId}`,
+      status: 'needs_response',
+      reason: 'fraudulent',
+      amountCents: 50_000,
+      currency: 'MXN',
+      chargeAmountCents: 50_000,
+      amountRefundedCents: 0,
+      dueBy: null,
+      paymentIntentId: processorId,
+      metadata,
+    })
+    listDisputes.mockImplementation(async c =>
+      c.id === cuentaId ? [reclamo('du_venta', {}), reclamo('du_cita', { reservationId: 'x' })] : [],
+    )
+    await revisarReclamos()
+    const abiertos = await prisma.moneyAnomaly.findMany({ where: { venueId }, select: { stripeEventId: true } })
+    expect(abiertos).toEqual([{ stripeEventId: `reclamo-venta:du_venta_${cuentaId}` }])
   })
 })
