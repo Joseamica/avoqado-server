@@ -62,7 +62,7 @@ const REFUND_REASON_MAP: Record<string, RefundReason> = {
 /** hz:f240839f:D1: lo pagado con un paquete en un pedido en línea que se cobró en la caja: ¿vuelve solo? */
 export const QUE_PASA_CON_EL_CREDITO: Record<CreditoAlDevolver, string> = {
   REGRESA:
-    'Cuando toda la venta quede reembolsada antes de que se prepare, lo que pagó con su paquete regresa solo a su paquete; si falta una parte, no regresa. Un reembolso por importe se reparte entre la venta y la propina: para que la venta quede completa, reembolsa el cobro completo.',
+    'Cuando toda la venta quede reembolsada antes de que se prepare, lo que pagó con su paquete regresa solo a su paquete; si falta una parte, no regresa. Un reembolso por importe se reparte entre la venta y la propina: para que la venta quede completa, reembolsa completos todos sus cobros.',
   NO_REGRESA: 'Lo que pagó con su paquete NO regresa solo: si se le quiere devolver, se ajusta a mano su saldo en Paquetes de Créditos.',
 }
 

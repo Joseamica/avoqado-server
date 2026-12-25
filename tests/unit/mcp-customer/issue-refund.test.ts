@@ -461,7 +461,7 @@ describe('issue_refund (critical money write, confirm-gated)', () => {
     mockCredito.mockResolvedValue('REGRESA')
     expect(await dice()).toContain('Cuando toda la venta quede reembolsada antes de que se prepare')
     // Aquí no se elige la propina: por importe siempre se reparte, así que devolver sólo lo de la venta no la completa.
-    expect(await dice()).toContain('para que la venta quede completa, reembolsa el cobro completo.')
+    expect(await dice()).toContain('para que la venta quede completa, reembolsa completos todos sus cobros.')
     expect(await dice()).not.toContain('sin contar la propina')
     mockCredito.mockResolvedValue('NO_REGRESA')
     expect(await dice()).toContain('NO regresa solo')

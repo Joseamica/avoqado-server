@@ -1231,7 +1231,7 @@
       ]
     },
     "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea": {
-      "sha256": "77fb973e7f08cf49507b23a1dc613a7713e4cdefe7777278cc1480d1bde8b217",
+      "sha256": "7819cee2cf17818cec2dce8e46b27229e32739b2bf791f8e1b90bb5ef5496a34",
       "requiredPermissions": [
         "creditPacks:read",
         "menu:update"
