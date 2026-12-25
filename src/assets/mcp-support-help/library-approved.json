@@ -1211,7 +1211,7 @@
       ]
     },
     "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea": {
-      "sha256": "b25eff145aa4e08e66079b56b32ac733151ba958631e142b6b8b471217e53e31",
+      "sha256": "1d4c5a4d48ffbe73e748ba0d9eaeced1551da215c70eecbcb6aa4e3f454be9bd",
       "requiredPermissions": [
         "payments:refund"
       ]
@@ -1231,7 +1231,7 @@
       ]
     },
     "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea": {
-      "sha256": "3df085e7d035520d7cc8cd9c62079a93ddec8e1bdbd308790cca96653e43fe2d",
+      "sha256": "2f827b7dfd1e874d7e65a602739b7741b355294c732acba72f90abc410952e0c",
       "requiredPermissions": [
         "creditPacks:read",
         "menu:update"
@@ -1696,13 +1696,13 @@
       ]
     },
     "tpv/cobro/cobrar-con-tarjeta-pax": {
-      "sha256": "b4b5dfaf7427c7e9b81e41ea0a3f79c8e127bf609f146620ce90e651e64c5886",
+      "sha256": "6c0906126a9dcc587f5f5f590c438536f8141a5b5668acfacf96abccd74869cc",
       "requiredPermissions": [
         "payments:create"
       ]
     },
     "tpv/cobro/cobrar-en-efectivo": {
-      "sha256": "664a9fda80a1d4b4cf0c86d193861ea448b47e078e3ddbe214e9dd5c4ea77765",
+      "sha256": "ccd2f83c2f37479c8db248c1a20adbd3d520a576aec6c020e02f10cfb58a488d",
       "requiredPermissions": [
         "payments:create"
       ]

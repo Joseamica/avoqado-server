@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea",
+  "sourceRef": "6551027bc5674a1fd2a035f5879c005f550f9d4d",
   "version": "develop del panel + ramas de hz:a5bfc2b4:D1 en SERVIDOR y WIDGET (sin publicar)",
   "pasos": [
     {
@@ -244,6 +244,16 @@
       "ruta": "En la terminal, la nota y el precio del renglón salen al abrir el folio",
       "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt",
       "linea": 947
+    },
+    {
+      "ruta": "Cuándo regresa el crédito: «Lo que pagó con su paquete regresa solo a su paquete.»",
+      "archivo": "src/locales/es/onlineOrdering.json",
+      "linea": 412
+    },
+    {
+      "ruta": "Cuándo regresa el crédito: «Lo que pagó con su paquete no regresa solo…»",
+      "archivo": "src/locales/es/onlineOrdering.json",
+      "linea": 413
     }
   ],
   "aparato": {

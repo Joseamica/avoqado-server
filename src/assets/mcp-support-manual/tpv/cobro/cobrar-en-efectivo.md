@@ -17,6 +17,7 @@ keywords:
   - efectivo
   - cash
   - pago rápido
+  - terminal sin cuenta para tarjeta
 ---
 
 ## Pasos
@@ -30,6 +31,7 @@ keywords:
 ## Problemas frecuentes
 
 - Si tocaste *Efectivo* por error, en *Confirmar pago en efectivo* toca *Cancelar*.
+- Si en una PAX *Tarjeta* sale apagada y abajo dice «Esta terminal no tiene cuenta para cobrar con tarjeta. Cobra en efectivo.», el efectivo se cobra igual: toca *Efectivo*. Para cobrar con tarjeta, escribe a Avoqado para que le asignen su cuenta de cobro. En versiones anteriores salía primero *Error en el Pago*.
 
 ## Sin internet
 
