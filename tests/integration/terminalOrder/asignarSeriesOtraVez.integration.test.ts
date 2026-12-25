@@ -220,7 +220,7 @@ it('el código del pedido sólo lo recibe quien puede activar, y el de una retir
     await prisma.staff.delete({ where: { id: mesero.id } })
   }
 
-  const lista = await getTerminalsData(f.venueA, 1, 20)
+  const lista = await getTerminalsData(f.venueA, 1, 20, {})
   expect(lista.data.map(t => t.id)).toEqual(expect.arrayContaining([caja1.id, caja2.id]))
   for (const respuesta of [lista, await getTpvById(f.venueA, caja1.id)]) {
     const texto = JSON.stringify(respuesta)
