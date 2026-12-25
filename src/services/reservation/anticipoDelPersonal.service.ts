@@ -792,6 +792,14 @@ function noSeLoQueda(cita: Reservation) {
   )
 }
 
+export async function quedarseEnTx(tx: TxConReintento, { venueId, reservationId }: { venueId: string; reservationId: string }) {
+  const decidido = await decidirDeposito(tx, { venueId, reservationId, decision: 'KEEP' })
+  // Lo que se lance aquí deshace lo escrito.
+  if (decidido.cita.changedToReservationId) throw await reservaCambiada(venueId, reservationId, tx)
+  if (decidido.resultado === 'NO_APLICA') throw noSeLoQueda(decidido.cita)
+  return decidido
+}
+
 /** hz:0e9fdf20:D4 · «El negocio se lo queda», de quien no vino o canceló. Repetido es «listo»; con «Devolver» todavía se le perdona. */
 export async function quedarseConElDeposito(a: {
   venueId: string
@@ -799,17 +807,11 @@ export async function quedarseConElDeposito(a: {
   staffId: string
   procedencia?: Procedencia
 }): Promise<Reservation> {
-  const { venueId, reservationId, staffId, procedencia } = a
-  const { cita, resultado } = await withDeadlockRetry(
-    async tx => {
-      const decidido = await decidirDeposito(tx, { venueId, reservationId, decision: 'KEEP' })
-      // Lo que se lance aquí deshace lo escrito.
-      if (decidido.cita.changedToReservationId) throw await reservaCambiada(venueId, reservationId, tx)
-      if (decidido.resultado === 'NO_APLICA') throw noSeLoQueda(decidido.cita)
-      return decidido
-    },
-    { etiqueta: 'quedarseConElDeposito', ...ORDER_LOCK_WAIT_BUDGET },
-  )
+  const { staffId, procedencia } = a
+  const { cita, resultado } = await withDeadlockRetry(tx => quedarseEnTx(tx, a), {
+    etiqueta: 'quedarseConElDeposito',
+    ...ORDER_LOCK_WAIT_BUDGET,
+  })
   if (resultado === 'APLICADA') await trasDecidir({ cita, decision: 'KEEP', staffId, procedencia, avisar: true })
   return cita
 }

@@ -73,6 +73,14 @@ describe('customer tool catalog', () => {
     }
   })
 
+  it('las que preguntan por el depósito no suponen que el cliente es mujer ni dan por hecho que la de contestarlo ya sale (hz:0e9fdf20:D4)', () => {
+    const descs = new Map(customer.map(t => [t.name, t.desc]))
+    for (const name of ['cancel_reservation', 'set_reservation_status']) {
+      expect(descs.get(name)).toMatch(/^(?!.*\b(she|her)\b)/i)
+      expect(descs.get(name)).not.toMatch(/answer_reservation_deposit(?! \(if you have it\))/)
+    }
+  })
+
   it('registers list_exchanges only in the free catalog', () => {
     expect(customer.some(t => t.name === 'list_exchanges')).toBe(true)
     expect(DIRECTORY_TOOLS.has('list_exchanges')).toBe(false)

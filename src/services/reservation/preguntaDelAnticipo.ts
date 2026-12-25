@@ -92,14 +92,16 @@ export async function rechazarCambioSiEmpezo(db: Db, cita: Cita, startsAt: Date,
   if (await empezoConAnticipo(db, cita, startsAt, ahora)) throw new BadRequestError(CITA_EMPEZADA_CON_ANTICIPO, DEPOSIT_NEEDS_ANSWER)
 }
 
-/** Lo que contesta el personal que iba a cancelarla sin haber dicho qué pasó en la caja. */
-export const textoPrimeroDi = (cita: {
+type CitaConDeposito = {
   guestName: string | null
   customer: { firstName: string | null } | null
   depositAmount: Prisma.Decimal | null
   depositRequestedAt: Date | null
-}) =>
-  `${cita.guestName || cita.customer?.firstName || 'El cliente'} trae ${enPesos(cita.depositAmount!)} de ${palabraDelDeposito(cita)} y su cita ya empezó. Primero di qué pasó en la caja`
+}
+export const loQueTrae = (cita: CitaConDeposito) =>
+  `${cita.guestName || cita.customer?.firstName || 'El cliente'} trae ${enPesos(cita.depositAmount!)} de ${palabraDelDeposito(cita)}`
+/** Lo que contesta el personal que iba a cancelarla sin haber dicho qué pasó en la caja. */
+export const textoPrimeroDi = (cita: CitaConDeposito) => `${loQueTrae(cita)} y su cita ya empezó. Primero di qué pasó en la caja`
 
 /** `KEPT`: cancelada, y el negocio se lo queda (hz:0e9fdf20:D4). */
 export type Respuesta = 'NOT_CHARGED' | 'CHARGED_REMAINDER' | 'CHARGED_ALL' | 'NO_SHOW' | 'KEPT'

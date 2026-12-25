@@ -7,7 +7,7 @@ import logger from '@/config/logger'
 import { canVenueChargeOnline } from '@/services/payments/ecommerceCapability'
 import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
-import { cobradoEnTx, devolverEnTx, pedirEnTx } from './anticipoDelPersonal.service'
+import { cobradoEnTx, devolverEnTx, pedirEnTx, quedarseEnTx } from './anticipoDelPersonal.service'
 import { ensayarQueNoLeCobranEnTx, type CheckInCommand } from './checkIn.service'
 import type { UndoNoShowPlan } from './undoNoShow.service'
 
@@ -54,6 +54,8 @@ export const vistaPreviaDeDevolver = (a: Parameters<typeof devolverEnTx>[1]) =>
     const { hizo, cuenta, correctionId } = await devolverEnTx(tx, a)
     return { hizo, cuentaQueSeCancela: cuenta?.orderNumber ?? null, corrige: await loQueCorrige(tx, correctionId) }
   })
+
+export const vistaPreviaDeQuedarse = (a: Parameters<typeof quedarseEnTx>[1]) => sinGuardar(a, tx => quedarseEnTx(tx, a))
 
 export const vistaPreviaDeCobrado = (a: Parameters<typeof cobradoEnTx>[1]) =>
   sinGuardar(a, async tx => ({ corrige: await loQueCorrige(tx, (await cobradoEnTx(tx, a)).correctionId) }))

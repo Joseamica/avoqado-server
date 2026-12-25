@@ -17,6 +17,7 @@ import {
   mandarLigaDelAnticipo,
   nadaPorContestar,
   pedirAnticipo,
+  quedarseConElDeposito,
   quitarAnticipo,
   reenviarLigaDelAnticipo,
   todaviaNoEsElDia,
@@ -27,8 +28,10 @@ import { totalDeLaLlegada } from '@/services/reservation/cuentaDeLaLlegada'
 import { laCitaEsta } from '@/services/reservation/estadoDeCita'
 import { creditosDeLaReserva } from '@/services/reservation/loYaPagadoDeLaReserva'
 import {
+  DEPOSIT_ALREADY_ANSWERED,
   enPesos,
   loPidioElPersonal,
+  palabraDelDeposito,
   revisarRespuesta,
   textoDeLaRespuesta,
   type Respuesta,
@@ -39,6 +42,7 @@ import {
   vistaPreviaDeDevolver,
   vistaPreviaDeNoCobrado,
   vistaPreviaDePedir,
+  vistaPreviaDeQuedarse,
 } from '@/services/reservation/vistaPreviaDelAnticipo'
 import prisma from '@/utils/prismaClient'
 import { auditMcpWrite, mcpProvenance } from '../audit'
@@ -59,7 +63,7 @@ async function leer(where: Prisma.ReservationWhereInput) {
 type Leida = NonNullable<Awaited<ReturnType<typeof leer>>>
 type Cita = Leida['cita']
 
-const comoEsta = ({ cita, ficha: { depositPayable, depositPayUrl, depositQuestion: pregunta } }: Leida) => ({
+const comoEsta = ({ cita, ficha: { depositPayable, depositPayUrl, depositQuestion: pregunta, depositDecision: decision } }: Leida) => ({
   confirmationCode: cita.confirmationCode,
   status: cita.status,
   depositRequestedByStaff: loPidioElPersonal(cita),
@@ -73,6 +77,13 @@ const comoEsta = ({ cita, ficha: { depositPayable, depositPayUrl, depositQuestio
     amount: Number(pregunta.amount),
     sinceLocal: formatInTimeZone(pregunta.since, cita.venue.timezone, 'yyyy-MM-dd HH:mm'),
     orderWithoutDeposit: pregunta.orderWithoutDeposit?.orderNumber ?? null,
+  },
+  // Con las palabras de `answer`: en una cancelada, «ya se los descontamos» es charged_remainder. `cancelOptions`, con las de cancel_reservation.
+  depositDecision: decision && {
+    amount: Number(decision.amount),
+    options: decision.options.map(o => (o === 'SETTLED' ? 'charged_remainder' : o.toLowerCase())),
+    onCancel: decision.onCancel?.toLowerCase() ?? null,
+    cancelOptions: decision.cancelOptions.map(o => o.toLowerCase()),
   },
 })
 
@@ -92,12 +103,20 @@ const huella = ({ cita: c }: Leida) =>
 
 const yaLlego = ({ status }: Cita) => status === 'CHECKED_IN' || status === 'COMPLETED'
 const enSuHora = (cuando: Date, { venue }: Cita) => formatInTimeZone(cuando, venue.timezone, 'EEE d MMM, HH:mm', { locale: es })
+/** En «No asistió» o cancelada: ya no hay cita que cobrar, y al CLIENTE se le avisa lo que se decida. */
+const yaTermino = ({ status }: Cita) => status === 'NO_SHOW' || status === 'CANCELLED'
+const SE_LE_AVISA = 'Se le avisa por correo, si lo dejó.'
+/** hz:0e9fdf20:D4 · Qué pasó con el dinero de quien no vino: marcarlo no lo decide. */
+const suDineroSiNoVino = ({ depositAmount, depositStatus }: Cita) =>
+  depositStatus === 'FORFEITED'
+    ? `El negocio se quedó con sus ${enPesos(depositAmount!)}: si se los quieren regresar, contesta refund.`
+    : `Sus ${enPesos(depositAmount!)} quedan por decidir: después contesta refund o keep.`
 const YA_ESTABA = 'Eso ya estaba hecho; esta vez no se hizo nada nuevo'
 const alTelefono = (phone: string) => `por WhatsApp al teléfono que termina en ${phone.slice(-4)}`
 
 /** Lo que cambia por marcar su llegada; desde «No se presentó» es la corrección de «Sí llegó», con lo que revierte. */
 function suLlegada(cita: Cita, corrige: UndoNoShowPlan | null): string[] {
-  if (yaLlego(cita)) return []
+  if (yaLlego(cita) || cita.status === 'CANCELLED') return []
   if (!corrige) return ['Se marca su llegada.']
   const { creditToReconsume, clearFee, restoreDeposit, pending } = corrige
   const revierte = creditToReconsume > 0 || clearFee || restoreDeposit || pending.length > 0
@@ -149,6 +168,7 @@ const RESPUESTAS = {
 } as const
 
 // hz:0e9fdf20:D1 · El anticipo que pide el personal: las mismas operaciones y permisos que las rutas del panel. Sólo en el modo libre (`/mcp`).
+// Contestar qué pasó con el dinero sirve también para lo que se pagó al reservar (hz:0e9fdf20:D4).
 export function registerReservationDepositTools(server: McpServer, scope: McpScope): void {
   const guard = createGuard(scope)
   const { staffId } = scope
@@ -187,7 +207,9 @@ export function registerReservationDepositTools(server: McpServer, scope: McpSco
       const hoy = await releer()
       const niega = reservationToolError(error)
       const ya = token && hoy && yaHecho(error.code, hoy.cita)
-      return text({ ...(hoy ? comoEsta(hoy) : {}), ...(ya ? { ok: true, ...ya } : { ...niega, error: antes + niega.error }) })
+      const seLoQuedo = error.code === DEPOSIT_ALREADY_ANSWERED && hoy?.cita.status === 'NO_SHOW' && hoy.cita.depositStatus === 'FORFEITED'
+      const porque = antes + niega.error + (seLoQuedo ? ` ${suDineroSiNoVino(hoy.cita)}` : '')
+      return text({ ...(hoy ? comoEsta(hoy) : {}), ...(ya ? { ok: true, ...ya } : { ...niega, error: porque }) })
     }
 
     let paso: Paso
@@ -217,7 +239,7 @@ export function registerReservationDepositTools(server: McpServer, scope: McpSco
       })
     if (!validConfirmation(token, scope, tool, loQueLeyo))
       return otraVista(
-        `la confirmación venció (dura ${minutos} minutos) o ya no corresponde, porque cambió la cita, su anticipo o lo que pediste`,
+        `la confirmación venció (dura ${minutos} minutos) o ya no corresponde, porque cambió la cita, su ${palabraDelDeposito(cita)} o lo que pediste`,
       )
 
     let hecho: Hecho
@@ -327,16 +349,16 @@ export function registerReservationDepositTools(server: McpServer, scope: McpSco
 
   server.tool(
     'answer_reservation_deposit',
-    'Say what happened with a deposit the staff asked for, that the customer ALREADY PAID online and that nobody has deducted yet (depositQuestion), in a venue you can access. answer: "not_charged" = they came and have not been charged yet: marks their arrival and opens their bill with the deposit already deducted (that bill is charged on the tablet or Windows point of sale; it does not show on the payment terminal, so a venue with only a terminal charges what is missing there and answers "charged_remainder"); "charged_remainder" = at the register they were charged only what was missing: the deposit stays with the business; "charged_all" = at the register they were charged the full price: their deposit is REFUNDED to their card; "no_show" = they did not come: the venue policy decides whether the deposit is kept; "refund" = give the deposit back to their card without answering any of those and without cancelling the appointment. Ask the operator which one is true; never guess it. Only one answer counts: if someone already answered something else it is refused and says what they answered. Identify the reservation by confirmationCode. It works in TWO STEPS: first call WITHOUT confirmationToken — it WRITES NOTHING and returns in plain words what would happen to the money, plus a confirmationToken valid for 10 minutes; show it to the operator and, ONLY with their yes, call again with the SAME arguments plus that confirmationToken. If the deposit or the appointment changed in between, nothing is done and you must show a new preview. "refund" works any day; the other answers, only from the day of the appointment on. It does not apply to deposits paid while booking online. This WRITES and can move money — "charged_all" and "refund" require reservations:cancel, the others reservations:update. Plan-gated feature (RESERVATIONS): the plan that includes it comes from the current plan offer.',
+    'Say what happened with a deposit that the customer ALREADY PAID online (the staff asked for it, or they paid it while booking) and that nobody has deducted, refunded or kept yet, in a venue you can access. depositDecision.options in any answer lists what can be answered today. answer: "not_charged" = they came and have not been charged yet: marks their arrival and opens their bill with the deposit already deducted (that bill is charged on the tablet or Windows point of sale; it does not show on the payment terminal, so a venue with only a terminal charges what is missing there and answers "charged_remainder"); "charged_remainder" = at the register they were charged only what was missing: the deposit stays with the business (also when the appointment was cancelled after it started, but they did come); "charged_all" = at the register they were charged the full price: their deposit is REFUNDED to their card; "no_show" = they did not come: marks it, and the money stays undecided until someone answers "refund" or "keep"; "keep" = they did not come or the appointment was cancelled, and the business KEEPS the deposit; "refund" = give the deposit back to their card, without answering any of those and without cancelling the appointment, even if the business had already kept it. Ask the operator which one is true; never guess it. Only one answer counts: if someone already answered something else it is refused and says what they answered. Identify the reservation by confirmationCode. It works in TWO STEPS: first call WITHOUT confirmationToken — it WRITES NOTHING and returns in plain words what would happen to the money, plus a confirmationToken valid for 10 minutes; show it to the operator and, ONLY with their yes, call again with the SAME arguments plus that confirmationToken. If the deposit or the appointment changed in between, nothing is done and you must show a new preview. "refund" works any day; "keep", only after a no-show or a cancellation; the other answers, only from the day of the appointment on. This WRITES and can move money — "charged_all", "refund" and "keep" require reservations:cancel, the others reservations:update. Plan-gated feature (RESERVATIONS): the plan that includes it comes from the current plan offer.',
     {
       ...DE_LA_CITA,
       answer: z
-        .enum(['not_charged', 'charged_remainder', 'charged_all', 'no_show', 'refund'])
+        .enum(['not_charged', 'charged_remainder', 'charged_all', 'no_show', 'keep', 'refund'])
         .describe('What happened, as told by the operator'),
       confirmationToken: TOKEN,
     },
     async ({ answer, ...de }) => {
-      const permiso = answer === 'charged_all' || answer === 'refund' ? 'reservations:cancel' : 'reservations:update'
+      const permiso = ['charged_all', 'keep', 'refund'].includes(answer) ? 'reservations:cancel' : 'reservations:update'
       const yaHecho: YaHecho = (code, c) =>
         answer === 'refund' &&
         code === 'DEPOSIT_ALREADY_REFUNDED' &&
@@ -345,18 +367,32 @@ export function registerReservationDepositTools(server: McpServer, scope: McpSco
         yaSePidioDevolver(c, YA_ESTABA)
       return enDosPasos('answer_reservation_deposit', permiso, de, { answer }, yaHecho, async ({ cita, ficha }) => {
         const a = { venueId: cita.venueId, reservationId: cita.id, staffId, source: 'MCP' as const }
-        // hz:0e9fdf20:D4: lo que pagó al reservar y lo de una cancelada todavía no se deciden por aquí.
-        const noPorAqui = !loPidioElPersonal(cita) || cita.status === 'CANCELLED'
+
+        if (answer === 'keep') {
+          const { resultado } = await vistaPreviaDeQuedarse(a)
+          if (resultado === 'REPETIDA') return { contesta: { ok: true, alreadyDone: true, message: textoDeLaRespuesta('KEPT', cita) } }
+          const cuanto = enPesos(cita.depositAmount!)
+          return {
+            queSeHace: [`El negocio se queda con sus ${cuanto}: no se le devuelven.`, SE_LE_AVISA],
+            hacer: async () => {
+              await quedarseConElDeposito({ ...a, procedencia: await mcpProvenance(scope) })
+              return () => ({
+                message: `Listo: el negocio se queda con sus ${cuanto}. Si después se los quieren regresar, contesta refund.`,
+              })
+            },
+          }
+        }
 
         if (answer === 'refund') {
-          if (noPorAqui && !cita.refundStatus) throw nadaPorContestar(cita)
           const { cuentaQueSeCancela } = await vistaPreviaDeDevolver(a)
           const cuanto = enPesos(cita.depositAmount!)
           return {
             queSeHace: [
-              `Se le regresan ${cuanto} a su tarjeta.`,
+              cita.depositStatus === 'FORFEITED'
+                ? `El negocio se había quedado con sus ${cuanto}: se le regresan a su tarjeta.`
+                : `Se le regresan ${cuanto} a su tarjeta.`,
               ...(cuentaQueSeCancela ? [`Su cuenta ${cuentaQueSeCancela}, que ya los descontaba, se cancela.`] : []),
-              'La cita no se cancela, y lo que cueste se cobra completo en la caja.',
+              yaTermino(cita) ? SE_LE_AVISA : 'La cita no se cancela, y lo que cueste se cobra completo en la caja.',
             ],
             hacer: async () => {
               await devolverAnticipo({ ...a, procedencia: await mcpProvenance(scope) })
@@ -370,10 +406,14 @@ export function registerReservationDepositTools(server: McpServer, scope: McpSco
         if (dicho === 'CHARGED_ALL') return { contesta: yaSePidioDevolver(cita, 'Ya contestaron que en la caja le cobraron todo') }
         // hz:0e9fdf20:D4: «No vino» no decide sobre el dinero, así que repetirlo en «No asistió» no cambia nada, aunque siga sin decidirse.
         const yaNoVino = dicho === 'ABIERTA' && cita.status === 'NO_SHOW'
-        if (dicho === la || (yaNoVino && la === 'NO_SHOW'))
-          return { contesta: { ok: true, alreadyDone: true, message: textoDeLaRespuesta(la, cita) } }
-        if (!dicho || (dicho === 'ABIERTA' && noPorAqui)) throw nadaPorContestar(cita)
-        if (dicho === 'ABIERTA' && !yaNoVino && !ficha.depositQuestion) throw todaviaNoEsElDia()
+        if (dicho === la || (yaNoVino && la === 'NO_SHOW')) {
+          const suDinero = yaNoVino || (la === 'NO_SHOW' && cita.depositStatus === 'FORFEITED') ? ` ${suDineroSiNoVino(cita)}` : ''
+          return { contesta: { ok: true, alreadyDone: true, message: textoDeLaRespuesta(la, cita) + suDinero } }
+        }
+        if (!dicho) throw nadaPorContestar(cita)
+        // «Le cobramos sólo lo que faltaba» se puede contestar desde el día de la cita, lo haya pedido el personal o no.
+        const seCobraHoy = ficha.depositDecision?.options.includes('CHARGED_REMAINDER')
+        if (dicho === 'ABIERTA' && !yaTermino(cita) && !seCobraHoy) throw todaviaNoEsElDia()
         const anticipo = cita.depositAmount!
         const cuanto = enPesos(anticipo)
         // La bitácora del servicio dice qué se marcó; ésta, qué contestó la persona. Las otras dos ya lo dicen solas.
@@ -454,23 +494,21 @@ export function registerReservationDepositTools(server: McpServer, scope: McpSco
         }
 
         // hz:0e9fdf20:D1: la ruta también se niega, pero con el nombre interno del estado.
-        if (yaLlego(cita))
+        if (yaLlego(cita) || cita.status === 'CANCELLED')
           throw new BadRequestError(`No se puede poner que no vino: ${laCitaEsta(cita.status)}.`, 'RESERVATION_INVALID_TRANSITION')
         const { cancellation } = await getReservationSettings(cita.venueId)
         const regresaPaquete = cancellation.creditNoShowRefund && (await creditosDeLaReserva(prisma, a)).size > 0
         return {
           queSeHace: [
             'No vino: la cita se marca como «No se presentó».',
-            `Sus ${cuanto} no se le regresan solos: después puedes devolvérselos.`,
+            suDineroSiNoVino(cita),
             ...(regresaPaquete ? ['Se le regresa a su paquete lo que usó en esta cita.'] : []),
           ],
           hacer: async () => {
             await markNoShow(cita.venueId, cita.id, staffId, { answersDepositQuestion: true })
             await anotar()
             return despues => {
-              const dinero = despues
-                ? `Sus ${cuanto} siguen a su nombre: si quieres, después se los devuelves.`
-                : `Revisa en la ficha de la cita qué pasó con sus ${cuanto}.`
+              const dinero = despues ? suDineroSiNoVino(despues) : `Revisa en la ficha de la cita qué pasó con sus ${cuanto}.`
               return { message: `Listo: quedó como «No se presentó». ${dinero}` }
             }
           },

@@ -1762,7 +1762,7 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
         expect(await dice('not_charged')).toMatch(/Se marca su llegada y se abre su cuenta con los \$300 ya descontados/)
         for (const forfeitDeposit of [false, true]) {
           await ajustar({ forfeitDeposit })
-          expect(await dice('no_show')).toMatch(/Sus \$300 no se le regresan solos/)
+          expect(await dice('no_show')).toMatch(/Sus \$300 quedan por decidir: después contesta refund o keep\./)
         }
         expect(await dice('refund')).toContain('Se le regresan $300 a su tarjeta.')
         for (const cual of [...Object.values(COMO), 'refund']) expect(await dice(cual)).toContain(`Cita ${c.confirmationCode} de Ana`)
@@ -1774,7 +1774,7 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
         expect(await (await vistaDe(c, mas => contesta(c, 'no_show', mas))).si()).toMatchObject({
           ok: true,
           depositStatus: 'PAID',
-          message: 'Listo: quedó como «No se presentó». Sus $300 siguen a su nombre: si quieres, después se los devuelves.',
+          message: 'Listo: quedó como «No se presentó». Sus $300 quedan por decidir: después contesta refund o keep.',
         })
       })
 
@@ -1871,7 +1871,7 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
         expect(await contesta(yaEstabaAsi, 'no_show')).toMatchObject({
           ok: true,
           alreadyDone: true,
-          message: 'Ya contestaron que no vino.',
+          message: 'Ya contestaron que no vino. Sus $300 quedan por decidir: después contesta refund o keep.',
         })
         expect(await foto(yaEstabaAsi)).toEqual(antes)
         for (const cual of TODAS.filter(x => x !== 'NO_SHOW')) {
@@ -1884,20 +1884,10 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
       it.each<[string, () => Extra]>([
         ['sin pagar', SIN_PAGAR],
         ['sin depósito', () => SIN_DEPOSITO],
-        ['pagado al reservar en línea', () => EN_LINEA],
-        ['cancelada', () => ({ status: 'CANCELLED' })],
         ['de otro día', () => ({ startsAt: new Date(Date.now() + 48 * HORA), endsAt: new Date(Date.now() + 49 * HORA) })],
       ])('no hay nada que contestar, %s: se niega en las cuatro y la cita no cambia', async (_caso, extra) => {
         const c = await pagada({ ...EMPEZADA(), ...extra() })
         for (const cual of TODAS) await seNiega(c, () => contesta(c, COMO[cual]), { error: expect.any(String) })
-      })
-
-      it.each<[string, () => Extra]>([
-        ['lo pagado al reservar en línea', () => EN_LINEA],
-        ['lo de una cita cancelada', () => ({ status: 'CANCELLED' })],
-      ])('devolver %s todavía no se hace por aquí (hz:0e9fdf20:D4)', async (_caso, extra) => {
-        const c = await pagada({ ...EMPEZADA(), ...extra() })
-        await seNiega(c, () => contesta(c, 'refund'), { error: expect.stringMatching(/^Esta cita no tiene un (depósito|anticipo) pagado/) })
       })
 
       it('devolver: sin contestar la pregunta, una sola vez, y como la ruta', async () => {
