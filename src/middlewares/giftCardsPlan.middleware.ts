@@ -4,7 +4,7 @@
  * Cobrar con saldo, consultar, regresar el saldo, cancelar una venta, los reportes y el MCP NUNCA pasan por aquí: el saldo
  * ya vendido es una deuda del negocio con su cliente y se honra aunque el negocio baje de plan (spec §6).
  *
- * `checkFeatureAccess` niega con un 403 en inglés. Esto reescribe SÓLO ese cuerpo (el que trae `featureCode: GIFT_CARDS`) a
+ * `checkFeatureAccess` niega con un 403 de texto general. Esto reescribe SÓLO ese cuerpo (el que trae `featureCode: GIFT_CARDS`) a
  * uno que el POS y el dashboard muestran tal cual: qué falta, cómo se habilita y a quién pedírselo (molde: los pases,
  * `routes/dashboard/passIntegrations.routes.ts`). No reimplementa el candado: exentos, demos, superadmin y accesos sueltos
  * siguen resolviéndose donde siempre.
