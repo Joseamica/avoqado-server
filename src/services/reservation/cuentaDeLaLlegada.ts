@@ -38,7 +38,7 @@ interface ReservaParaSuCuenta {
 /**
  * hz:0e9fdf20:D8 · El precio que tenía cada servicio cuando la clienta reservó, del historial que escriben los disparadores de `Product`.
  * «Cuando reservó» es la hora en que aceptó (la cita que se paga en línea nace después, al entrar el pago) y, si se cambió de clase, la de la
- * primera reserva. Un servicio sin historial de esa fecha no sale: rige el de hoy.
+ * primera reserva. Si el negocio le cambió el servicio, es la hora de ese cambio. Un servicio sin historial de esa fecha no sale: rige el de hoy.
  */
 async function preciosAlReservar(
   tx: Prisma.TransactionClient,
@@ -46,11 +46,12 @@ async function preciosAlReservar(
 ): Promise<Map<string, Prisma.Decimal>> {
   const filas = await tx.$queryRaw<{ productId: string; price: Prisma.Decimal }[]>`
     WITH RECURSIVE cadena AS (
-      SELECT r."id", r."createdAt" FROM "Reservation" r WHERE r."id" = ${reservationId} AND r."venueId" = ${venueId}
+      SELECT r."id", r."createdAt", r."servicesChangedAt" FROM "Reservation" r WHERE r."id" = ${reservationId} AND r."venueId" = ${venueId}
       UNION
-      SELECT previa."id", previa."createdAt" FROM "Reservation" previa JOIN cadena c ON previa."changedToReservationId" = c."id"
+      SELECT previa."id", previa."createdAt", previa."servicesChangedAt" FROM "Reservation" previa JOIN cadena c ON previa."changedToReservationId" = c."id"
     ), acepto AS (
       SELECT COALESCE(
+        (SELECT max(c."servicesChangedAt") FROM cadena c),
         (SELECT k."createdAt" FROM "ReservationCheckout" k WHERE k."reservationId" = ${reservationId}),
         (SELECT min(c."createdAt") FROM cadena c)
       ) AS "el"

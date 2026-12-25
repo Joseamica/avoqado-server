@@ -2369,6 +2369,8 @@ export async function updateReservation(
         ...(data.productId !== undefined && { productId: newProductId, productIds: newProductIds }),
         // hz:cf6cbc51:D1: con otros servicios o personas, lo que la clienta aceptó ya no es esta cita: se deja de enseñar.
         ...(cambiaLoAceptado && { cobroAceptado: Prisma.DbNull }),
+        // hz:0e9fdf20:D8: el servicio nuevo se cobra al precio de ahora, que es el que se vio al cambiarlo, no al de cuando reservó otro.
+        ...(productIdentity.changed && { servicesChangedAt: new Date() }),
         ...(data.assignedStaffId !== undefined && { assignedStaffId: data.assignedStaffId }),
         ...(data.specialRequests !== undefined && { specialRequests: data.specialRequests }),
         ...(data.internalNotes !== undefined && { internalNotes: data.internalNotes }),

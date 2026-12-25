@@ -344,12 +344,12 @@
     {
       "ruta": "Problema (hz:0e9fdf20:D8): si el precio cambió después de reservar, la llegada cobra el más bajo",
       "archivo": "avoqado-server/src/services/reservation/cuentaDeLaLlegada.ts",
-      "linea": 202
+      "linea": 203
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D8): pagada completa en línea, la cuenta sale a los precios de cuando reservó: no debe nada",
       "archivo": "avoqado-server/src/services/reservation/cuentaDeLaLlegada.ts",
-      "linea": 201
+      "linea": 202
     }
   ],
   "aparato": {

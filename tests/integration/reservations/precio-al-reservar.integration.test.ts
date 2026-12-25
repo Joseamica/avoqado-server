@@ -8,7 +8,7 @@
  */
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
-import { getReservationById, rescheduleClassReservation } from '@/services/dashboard/reservation.dashboard.service'
+import { getReservationById, rescheduleClassReservation, updateReservation } from '@/services/dashboard/reservation.dashboard.service'
 import { checkInReservationAndOpenOrder } from '@/services/reservation/checkIn.service'
 import { totalDeLaLlegada } from '@/services/reservation/cuentaDeLaLlegada'
 import {
@@ -57,13 +57,14 @@ async function cambiaPrecio(id: string, price: number) {
 }
 async function reserva(productId: string, extra: Partial<Prisma.ReservationUncheckedCreateInput> = {}): Promise<string> {
   const startsAt = new Date(Date.now() + HORA)
+  const endsAt = new Date(startsAt.getTime() + HORA)
   const { id } = await prisma.reservation.create({
     data: {
       venueId: m.venueId,
       confirmationCode: `${m.key}-${++n}`,
       startsAt,
-      endsAt: startsAt,
-      blockedEndsAt: startsAt,
+      endsAt,
+      blockedEndsAt: endsAt,
       duration: 60,
       status: 'CONFIRMED',
       productId,
@@ -206,6 +207,35 @@ describe('la llegada cobra el precio con que se reservó (hz:0e9fdf20:D8)', () =
       id = (await prisma.reservation.findUniqueOrThrow({ where: { id } })).changedToReservationId!
     }
     expect(await llega(id)).toMatchObject({ total: '200.00' })
+  })
+
+  /** RECEPCIÓN abre la cita en el POS y toca «Editar». */
+  const edita = (id: string, cambio: { productId?: string; partySize?: number }) =>
+    updateReservation(m.venueId, id, cambio, { writeOrigin: 'DASHBOARD' }, m.owner)
+
+  it('🔴 en el POS le cambian el servicio por otro que ya había subido: paga el precio que se vio al cambiarlo', async () => {
+    const [corte, tinte] = [await servicio(300), await servicio(500)]
+    const id = await reserva(corte)
+    await cambiaPrecio(tinte, 600)
+    await edita(id, { productId: tinte })
+    await cambiaPrecio(tinte, 700)
+    expect(await llega(id)).toMatchObject({ total: '600.00', renglones: ['1 × 600.00'] })
+  })
+
+  it('🔴 pagó $500 en línea y le cambian el servicio por uno que ya había bajado a $300: la cuenta no sale a su precio viejo', async () => {
+    const [tinte, corte] = [await servicio(500), await servicio(450)]
+    const id = await reserva(tinte, pagado(500))
+    await cambiaPrecio(corte, 300)
+    await edita(id, { productId: corte })
+    expect(await llega(id)).toMatchObject({ total: '300.00' })
+  })
+
+  it('cambiarle las personas, o guardar el mismo servicio, no le quita el precio con que reservó', async () => {
+    const corte = await servicio(300)
+    const id = await reserva(corte)
+    await cambiaPrecio(corte, 350)
+    await edita(id, { productId: corte, partySize: 2 })
+    expect(await llega(id)).toMatchObject({ total: '600.00', renglones: ['2 × 300.00'] })
   })
 
   it('🔴 la cita que nace cuando se paga en línea: cuenta el precio de cuando la clienta aceptó, no el de cuando entró el pago', async () => {

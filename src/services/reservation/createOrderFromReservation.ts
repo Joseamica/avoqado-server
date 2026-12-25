@@ -433,7 +433,7 @@ export async function createOrderFromReservation(
     })
   }
 
-  // hz:0e9fdf20:D8 · como en Cobrar y en Mesas: un precio respetado nunca queda sin rastro, en ESTA transacción.
+  // hz:0e9fdf20:D8 · como en Cobrar y en Mesas: la cuenta que respeta un precio deja su rastro, en ESTA transacción.
   const preciosRespetados = lines.flatMap((l, i) =>
     l.precioDeHoy === null
       ? []
