@@ -377,6 +377,7 @@ describe('cobroAceptadoDe / enLaCitaAceptado', () => {
     })
     it.each([
       ['sin anticipo', { depositRequestedAt: null, depositStatus: null, depositAmount: null }, 250],
+      ['🔴 hz:0e9fdf20:D6: el que pagó al reservar, ya devuelto: debe todo', { depositRequestedAt: null, depositStatus: 'REFUNDED' }, 650],
       ['pendiente', { depositStatus: 'PENDING' }, 250],
       ['pagado', {}, 150],
       ['pagado, a centavos', { depositAmount: D('100.05') }, 149.95],
