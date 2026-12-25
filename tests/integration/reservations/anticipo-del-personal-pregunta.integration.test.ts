@@ -874,6 +874,30 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
         expect(await dondeQuedo(c)).toEqual(DONDE.CHARGED_ALL)
       })
 
+      it('en una clase, corregir su «No asistió» diciendo que ya pagó no manda a cobrarla en caja', async () => {
+        const pendientes = async (id: string) =>
+          (await prisma.reservationNoShowCorrection.findUniqueOrThrow({ where: { reservationId: id } })).pending
+        const enClase = async (): Promise<Extra> => {
+          const hora = EMPEZADA()
+          const { id } = await prisma.classSession.create({
+            data: { venueId: venueId!, productId, ...hora, duration: 30, capacity: 10 },
+          })
+          return { ...hora, classSessionId: id }
+        }
+        const devuelta = await pagada(await enClase())
+        expect((await devolver(devuelta.id)).status).toBe(200)
+        await reservationAutoNoShowJob.runNow()
+        expect(await leer(devuelta.id)).toMatchObject({ status: 'NO_SHOW' })
+        expect((await RESPUESTAS.CHARGED_ALL(devuelta.id)).status).toBe(200)
+        expect(await pendientes(devuelta.id)).toEqual([])
+
+        for (const cual of ['CHARGED_ALL', 'CHARGED_REMAINDER'] as const) {
+          const tarde = await pagoDespuesDeNoAsistio(await enClase())
+          expect((await RESPUESTAS[cual](tarde.id)).status).toBe(200)
+          expect([cual, await pendientes(tarde.id)]).toEqual([cual, []])
+        }
+      })
+
       it('la devolución aparte sigue en camino: «Le cobramos todo» no la manda otra vez', async () => {
         provider.refund.mockRejectedValue(new Error('no contestó'))
         const c = await devueltaAparte()
@@ -1011,6 +1035,23 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
         expect(await dondeQuedo(c)).toEqual(DONDE.NOT_CHARGED)
       })
 
+      it('«Todavía no le cobramos» sin nada que cobrar en una cuenta: dice que no se pudo abrir, no que se canceló', async () => {
+        const c = await pagada({ ...EMPEZADA(), productId: null })
+        for (const vez of ['primera', 'repetida'])
+          expect([vez, await RESPUESTAS.NOT_CHARGED(c.id)]).toMatchObject([
+            vez,
+            {
+              status: 409,
+              body: {
+                code: 'DEPOSIT_NOT_IN_ORDER',
+                message: 'No se pudo abrir su cuenta con el anticipo descontado. Di si ya le cobraron, o devuélvele el anticipo.',
+              },
+            },
+          ])
+        expect(await cuentas(c.id)).toEqual([])
+        await seguirAbierta(c.id)
+      })
+
       it('«No vino» no: ya llegó', async () => {
         const c = await sinCuenta()
         expect(await RESPUESTAS.NO_SHOW(c.id)).toMatchObject({ status: 400, body: { code: 'RESERVATION_INVALID_TRANSITION' } })
@@ -1108,6 +1149,29 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
       const { c, cuenta } = await cuentaSinDescontar()
       const cmd = { venueId: venueId!, reservationId: c.id, actor: { type: 'HUMAN' as const, staffId: staffId! }, now: new Date() }
       expect(await checkInReservationAndOpenOrder({ ...cmd, source: 'KIOSK' })).toMatchObject({ outcome: 'already', orderId: cuenta.id })
+    })
+
+    it('si «Deshacer llegada» se va a negar porque la cuenta trae algo más, manda a las dos salidas que sí hay', async () => {
+      const { c, cuenta } = await cuentaSinDescontar()
+      const agregar = (data: Partial<Prisma.OrderItemUncheckedCreateInput>) =>
+        prisma.orderItem.create({
+          data: { orderId: cuenta.id, productId, productName: 'Corte', quantity: 1, unitPrice: 350, taxAmount: 0, total: 350, ...data },
+        })
+      for (const deMas of [{}, { externalId: 'reserva:otra-cita:0' }]) {
+        const { id } = await agregar(deMas)
+        expect((await deshacer(c.id)).body.code).toBe('CHECK_IN_UNDO_ORDER_HAS_ITEMS')
+        for (const toca of [llego, RESPUESTAS.NOT_CHARGED])
+          expect(await toca(c.id)).toMatchObject({
+            status: 409,
+            body: {
+              code: 'DEPOSIT_NOT_IN_ORDER',
+              message: `Su cuenta ${cuenta.orderNumber} no trae el anticipo y ya no trae sólo lo de la reserva. Di si ya le cobraron, o devuélvele el anticipo.`,
+              details: { orderId: cuenta.id, orderNumber: cuenta.orderNumber },
+            },
+          })
+        await prisma.orderItem.delete({ where: { id } })
+      }
+      expect((await llego(c.id)).body.message).toContain('toca «Deshacer llegada»')
     })
 
     it('si su cuenta se juntó con otra, la pregunta enseña la que la recibió', async () => {

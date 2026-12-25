@@ -247,6 +247,8 @@ export interface UndoNoShowCommand {
   byStaffId?: string | null
   /** Id de la operación de una cola sin red (ver `CheckInCommand.opId`). */
   opId?: string
+  /** hz:0e9fdf20:D1: acaban de contestar que en la caja ya se cobró. */
+  yaCobrada?: boolean
 }
 
 export interface UndoNoShowResult {
@@ -302,7 +304,7 @@ export async function undoNoShow(tx: Prisma.TransactionClient, cmd: UndoNoShowCo
   await assertNotPassBooking(tx, reservationId)
 
   const { creditTxs, rows, balances } = await readCredits(tx, venueId, reservationId, true)
-  const paidOrder = await hasPaidOrder(tx, venueId, reservationId, current.classSessionId)
+  const paidOrder = cmd.yaCobrada || (await hasPaidOrder(tx, venueId, reservationId, current.classSessionId))
   const { plan, takes } = computePlan({ reservation: current, paidOrder, creditTxs, balances, now })
 
   // hz:ea4f509b:D2 (Codex r1 #3): mientras estuvo «No asistió», su lugar quedó libre y otra reserva pudo tomarlo (una reserva nueva de
