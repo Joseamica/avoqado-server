@@ -19,6 +19,7 @@ import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { venueHasFeatureAccess, venueIsExemptFromPlanGating } from '@/services/access/basePlan.service'
 import { daAcceso } from '@/services/access/ventanaDeAcceso'
+import { mensajeSinFuncion } from '@/mcp/planGate'
 import { resolveRequestVenueId } from './checkPermission.middleware'
 import { esSuperadminReal } from '@/services/access/rolVigente'
 
@@ -116,7 +117,7 @@ export function checkFeatureAccess(featureCode: string) {
 
         res.status(403).json({
           error: 'Feature not available',
-          message: `This venue does not have access to the ${featureCode} feature. Please subscribe to enable this feature.`,
+          message: await mensajeSinFuncion(featureCode, venueId),
           featureCode,
           subscriptionRequired: true,
         })
@@ -154,7 +155,7 @@ export function checkFeatureAccess(featureCode: string) {
 
         res.status(403).json({
           error: 'Feature trial expired',
-          message: `Your trial for ${venueFeature.feature.name} has expired. Please add a payment method to continue using this feature.`,
+          message: await mensajeSinFuncion(featureCode, venueId, 'PRUEBA_VENCIDA'),
           featureCode,
           featureName: venueFeature.feature.name,
           trialExpired: true,
@@ -176,7 +177,7 @@ export function checkFeatureAccess(featureCode: string) {
 
         res.status(403).json({
           error: 'Subscription suspended',
-          message: `Your subscription for ${venueFeature.feature.name} has been suspended due to payment failure. Please update your payment method to restore access.`,
+          message: await mensajeSinFuncion(featureCode, venueId, 'SUSPENDIDA'),
           featureCode,
           featureName: venueFeature.feature.name,
           suspended: true,
