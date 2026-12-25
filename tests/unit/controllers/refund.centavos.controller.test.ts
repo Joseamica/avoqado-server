@@ -7,6 +7,7 @@ jest.mock('@/services/storeCredit/storeCreditTender', () => ({
   storeCreditAvailable: () => true,
 }))
 
+import logger from '@/config/logger'
 import * as dashboardController from '@/controllers/dashboard/refund.dashboard.controller'
 import * as mobileController from '@/controllers/mobile/refund.mobile.controller'
 import * as tpvController from '@/controllers/tpv/refund.tpv.controller'
@@ -46,6 +47,24 @@ it('GET …/refunds dice qué pasa con el crédito de su paquete sólo si hay al
   expect(await pide()).toEqual({ success: true, data: [{ id: 'r1' }], credito: 'NO_REGRESA' })
   expect(creditoAlDevolverEnCaja).toHaveBeenCalledWith(expect.anything(), { venueId: 'venue-1', paymentId: 'payment-1' })
   expect(await pide()).toEqual({ success: true, data: [{ id: 'r1' }] })
+})
+
+it('GET …/refunds: si no se puede leer lo del crédito, contesta la lista como siempre; si falla la lista, es error (hz:f240839f:D1)', async () => {
+  const lista = dashboardService.listRefundsForPayment as jest.Mock
+  ;(creditoAlDevolverEnCaja as jest.Mock).mockRejectedValueOnce(new Error('no se pudo leer')).mockResolvedValueOnce(null)
+  lista.mockResolvedValueOnce([{ id: 'r1' }])
+  const avisa = jest.spyOn(logger, 'warn')
+  const [res, next] = [response(), jest.fn()]
+  await dashboardController.listRefunds(request({}), res, next)
+  expect(next).not.toHaveBeenCalled()
+  expect(res.status).toHaveBeenCalledWith(200)
+  expect(res.json).toHaveBeenCalledWith({ success: true, data: [{ id: 'r1' }] })
+  expect(avisa).toHaveBeenCalledWith(expect.any(String), { venueId: 'venue-1', paymentId: 'payment-1', error: 'no se pudo leer' })
+
+  const sinLista = new Error('sin base')
+  lista.mockRejectedValueOnce(sinLista)
+  await dashboardController.listRefunds(request({}), response(), next)
+  expect(next).toHaveBeenCalledWith(sinLista)
 })
 
 describe('controladores de refund — centavos enteros seguros', () => {

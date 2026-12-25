@@ -85,7 +85,11 @@ export async function listRefunds(req: Request, res: Response, next: NextFunctio
     // hz:f240839f:D1: `credito`, si es de un pedido en línea pagado en la caja y algo se pagó con un paquete: ¿vuelve solo?
     const [refunds, credito] = await Promise.all([
       refundService.listRefundsForPayment(venueId, paymentId),
-      creditoAlDevolverEnCaja(prisma, { venueId, paymentId }),
+      // Es sólo un aviso: si no se puede leer, se calla. Sin la lista, en cambio, el panel no deja reembolsar.
+      creditoAlDevolverEnCaja(prisma, { venueId, paymentId }).catch((error: Error) => {
+        logger.warn('[REEMBOLSO] No se pudo leer si regresa el crédito del paquete', { venueId, paymentId, error: error.message })
+        return null
+      }),
     ])
     return res.status(200).json({ success: true, data: refunds, ...(credito ? { credito } : {}) })
   } catch (error) {

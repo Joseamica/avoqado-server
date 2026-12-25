@@ -585,12 +585,13 @@ describe('Créditos en el carrito: el pedido muere (integración, base real)', (
     const cobroDe = async (orderId: string, cual = 0) =>
       (await prisma.payment.findMany({ where: { orderId, amount: { gt: 0 } }, orderBy: { createdAt: 'asc' }, select: { id: true } }))[cual]
         .id
-    const devolver = async (orderId: string, centavos: number, cual = 0) =>
+    /** Sin tocar la propina; con `propina` en `undefined`, el importe se reparte entre la venta y la propina (la casilla marcada, y el MCP). */
+    const devolver = async (orderId: string, centavos: number, cual = 0, propina: { tipRefundCents?: number } = { tipRefundCents: 0 }) =>
       issueRefund({
         venueId: m.venueId,
         paymentId: await cobroDe(orderId, cual),
         amount: centavos,
-        tipRefundCents: 0,
+        ...propina,
         reason: 'RETURNED_GOODS',
         staffId: m.staffId!,
       })
@@ -665,6 +666,21 @@ describe('Créditos en el carrito: el pedido muere (integración, base real)', (
       expect(await preparar(orderId, a(SALE))).toMatchObject({ outcome: 'OK', status: 'ACCEPTED' })
       expect(await seLeDice(orderId)).toBe('NO_REGRESA')
       await sigueGastado(suPaquete)
+    })
+
+    it.each<[string, number, boolean]>([
+      ['sólo lo que vale la venta: parte se va a la propina y falta venta → no regresa', 2_000, false],
+      ['el cobro completo → regresa', 2_250, true],
+    ])('🔴 con propina y repartido entre las dos, %s', async (_caso, centavos, regresa) => {
+      const g = await paraSuSalida()
+      const orderId = (await llega(g.id)).orderId!
+      await cobrar(orderId, 2_000, 250)
+      await preparar(orderId)
+      expect(await seLeDice(orderId)).toBe('REGRESA')
+      await devolver(orderId, centavos, 0, {})
+      expect((await preparar(orderId)).outcome).toBe(regresa ? 'OK' : 'STALE')
+      expect(await estado(orderId)).toBe(regresa ? 'COMPLETED' : 'AWAITING_ARRIVAL')
+      await (regresa ? regresado(suPaquete, { guardadoId: g.id }, 'se devolvió') : sigueGastado(suPaquete))
     })
 
     it.each<[string, (orderId: string) => Promise<unknown>]>([
