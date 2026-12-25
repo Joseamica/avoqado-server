@@ -7,6 +7,7 @@ import { BadRequestError } from '@/errors/AppError'
 import logger from '@/config/logger'
 import { ProviderCapabilityError } from './not-implemented.error'
 import {
+  AccountRefund,
   AuthorizeCardPaymentParams,
   AuthorizationState,
   AuthorizeCardPaymentResult,
@@ -657,6 +658,35 @@ export class StripeConnectProvider implements IEcommerceProvider {
     if (refunds.length >= 1000)
       throw new Error(`Stripe trae ${refunds.length} devoluciones de ${paymentIntentId}: la lista puede venir recortada`)
     return { amountRefundedCents: charge?.amount_refunded ?? 0, refunds }
+  }
+
+  /** hz:0e9fdf20:D6: las devoluciones de la cuenta conectada, con su cargo. Una lista que llega al tope lanza, como `getChargeRefunds`. */
+  async listAccountRefunds(
+    merchant: EcommerceMerchantWithProvider,
+    input: { createdSince: Date },
+    limits: ProviderRequestLimits,
+  ): Promise<AccountRefund[]> {
+    const connectAccountId = this.requireConnectAccountId(merchant)
+    const refunds = await acotada(
+      this.stripe.refunds
+        .list(
+          { created: { gte: Math.floor(input.createdSince.getTime() / 1000) }, limit: 100, expand: ['data.charge'] },
+          { stripeAccount: connectAccountId, ...opcionesDeLimite(limits) },
+        )
+        .autoPagingToArray({ limit: 1000 }),
+      limits,
+    )
+    if (refunds.length >= 1000) throw new Error(`Stripe trae ${refunds.length} devoluciones de la cuenta: la lista puede venir recortada`)
+    return refunds.map(r => {
+      const cargo = typeof r.charge === 'object' ? r.charge : null
+      return {
+        ...toRefundState(r),
+        createdAt: new Date(r.created * 1000),
+        paymentIntentId: typeof r.payment_intent === 'string' ? r.payment_intent : (r.payment_intent?.id ?? null),
+        chargeAmountCents: cargo?.amount ?? r.amount,
+        chargeRefundedCents: cargo?.amount_refunded ?? 0,
+      }
+    })
   }
 
   /** hz:0e9fdf20:D7: los reclamos de la cuenta conectada. Una lista que llega al tope no prueba nada: lanza, como `getChargeRefunds`. */

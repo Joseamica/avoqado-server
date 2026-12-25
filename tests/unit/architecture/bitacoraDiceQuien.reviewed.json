@@ -41,6 +41,7 @@
       "src/services/mobile/areaTicketV7.mobile.service.ts#'AREA_TICKET_CHECKOUT_CANCELLED'",
       "src/services/pos-sync/exclusionIva.ts#'POS_EXTERNO_RECHAZADO_POR_IVA'",
       "src/services/pos-sync/posSyncOrder.service.ts#'ORDER_DELETED_WITH_LIVE_TERMINAL_CHARGE'",
+      "src/services/payments/devolucionesPorFuera.ts#'RESERVATION_DEPOSIT_REFUNDED'",
       "src/services/referrals/referralQualification.service.ts#'REFERRAL_TIER_UNLOCKED'",
       "src/services/referrals/referralRefund.service.ts#'REFERRAL_TIER_REVERSED'",
       "src/services/reservation/createOrderFromReservation.ts#'RESERVATION_ORDER_PREPAID_APPLIED'",
