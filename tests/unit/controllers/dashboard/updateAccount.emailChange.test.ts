@@ -52,3 +52,13 @@ it('un correo que ya usa otra persona se rechaza sin pedir nada (regresión)', a
   expect(res.status).toHaveBeenCalledWith(400)
   expect(solicitar).not.toHaveBeenCalled()
 })
+
+it('🔴 con un PIN ocupado no sale el enlace del correo ni se guarda nada (hz:adc7c2e8:D1)', async () => {
+  p.staffVenue.findFirst
+    .mockReset()
+    .mockImplementation(({ where }: any) => Promise.resolve(where.staffId === 'staff-1' ? { pin: '1111' } : { id: 'sv-de-otra' }))
+  const { res } = await llamar({ email: 'nuevo@test.mx', firstName: 'Ana', pin: '4567' })
+  expect(res.status).toHaveBeenCalledWith(400)
+  expect(solicitar).not.toHaveBeenCalled()
+  expect(p.staff.update).not.toHaveBeenCalled()
+})

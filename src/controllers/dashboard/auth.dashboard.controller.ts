@@ -17,6 +17,7 @@ import { SELECT_FILA_DE_ROL, efectivosDeFilaParaLaSesionDelPanel } from '../../l
 import { resolveStaffVenuePermissions } from '../../lib/resolveEffectivePermissions'
 import { getRoleDisplayNamesForVenues, DEFAULT_ROLE_DISPLAY_NAMES } from '../../services/dashboard/venueRoleConfig.dashboard.service'
 import { logAction } from '../../services/dashboard/activity-log.service'
+import { esChoqueDePin } from '../../services/invitation.service'
 import { canjearBoletoDeAlta } from '../../services/onboarding/signup.service'
 import { renovarSesionConLaSucursal, sucursalParaSesionSinSucursal } from '../../services/onboarding/sesionTrasElAlta'
 import { buildAuthContextFromPayload } from '../../security'
@@ -1145,6 +1146,8 @@ export async function switchVenueController(req: Request, res: Response, next: N
   }
 }
 
+const PIN_OCUPADO = 'Este PIN ya está en uso por otro miembro del equipo.'
+
 export async function updateAccountController(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const updateData = req.body as UpdateAccountDto
@@ -1189,6 +1192,14 @@ export async function updateAccountController(req: Request, res: Response, next:
       }
       if (motivo) {
         res.status(400).json({ success: false, message: motivo })
+        return
+      }
+      // También cuentan las fichas apagadas: la base no deja repetir su PIN (@@unique([venueId, pin])).
+      if (
+        pinCambia &&
+        (await prisma.staffVenue.findFirst({ where: { venueId, pin: pinValue, staffId: { not: staffId } }, select: { id: true } }))
+      ) {
+        res.status(400).json({ success: false, message: PIN_OCUPADO })
         return
       }
     }
@@ -1238,21 +1249,26 @@ export async function updateAccountController(req: Request, res: Response, next:
       updateFields.lastPasswordReset = new Date()
     }
 
-    // Actualizar el staff
-    const updatedStaff = await prisma.staff.update({
-      where: { id: staffId },
-      data: updateFields,
-      select: {
-        id: true,
-        firstName: true,
-        lastName: true,
-        email: true,
-        phone: true,
-        emailVerified: true,
-        photoUrl: true,
-        createdAt: true,
-        updatedAt: true,
-      },
+    // Los datos de la persona y su PIN (en StaffVenue) se guardan juntos: si alguien más ganó ese PIN, no queda nada a medias.
+    const updatedStaff = await prisma.$transaction(async tx => {
+      if (venueId && pinValue !== undefined && pinCambia) {
+        await tx.staffVenue.updateMany({ where: { staffId, venueId }, data: { pin: pinValue } })
+      }
+      return tx.staff.update({
+        where: { id: staffId },
+        data: updateFields,
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          email: true,
+          phone: true,
+          emailVerified: true,
+          photoUrl: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      })
     })
 
     // Contraseña cambiada: cerrar las demás sesiones y darle tokens NUEVOS a ésta, emitidos después
@@ -1287,33 +1303,6 @@ export async function updateAccountController(req: Request, res: Response, next:
       }
     }
 
-    // Handle PIN update (stored on StaffVenue, not Staff). Sin cambio no se toca.
-    if (venueId && pinValue !== undefined && pinCambia) {
-      // Check PIN uniqueness in this venue (if setting a new PIN)
-      if (pinValue) {
-        const existingPinUser = await prisma.staffVenue.findFirst({
-          where: {
-            venueId,
-            pin: pinValue,
-            active: true,
-            staffId: { not: staffId },
-          },
-        })
-        if (existingPinUser) {
-          res.status(400).json({
-            success: false,
-            message: 'Este PIN ya está en uso por otro miembro del equipo.',
-          })
-          return
-        }
-      }
-
-      await prisma.staffVenue.updateMany({
-        where: { staffId, venueId },
-        data: { pin: pinValue },
-      })
-    }
-
     logger.info(`Staff profile updated successfully`, {
       staffId,
       updatedFields: Object.keys(updateFields),
@@ -1329,6 +1318,10 @@ export async function updateAccountController(req: Request, res: Response, next:
       emailChangePending: correoPendiente,
     })
   } catch (error) {
+    if (esChoqueDePin(error)) {
+      res.status(400).json({ success: false, message: PIN_OCUPADO })
+      return
+    }
     logger.error('Error updating staff profile:', error)
     next(error)
   }

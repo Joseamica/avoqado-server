@@ -1,7 +1,8 @@
 // tests/integration/seguridad/sucursalDelPinYResenas.http.integration.test.ts
 /**
- * Dos cosas de UNA sucursal que se escribían en otra, por la RUTA real (app + token) y contra Postgres REAL:
+ * Cosas de UNA sucursal que se escribían en otra, por la RUTA real (app + token) y contra Postgres REAL:
  * - hz:99e19f75:D25 · el PIN de «Perfil» se guardaba en la sucursal de la sesión, no en la que la persona tiene en pantalla.
+ * - hz:adc7c2e8:D1 · con el PIN ocupado, «Perfil» decía error pero lo demás ya se había guardado.
  * - hz:99e19f75:D26 · responder una reseña no revisaba que fuera del negocio de quien la responde.
  *
  * Correr: TZ=UTC TEST_DATABASE_URL="<base de prueba>" npx jest --selectProjects=integration \
@@ -153,6 +154,56 @@ describe('D25 · el PIN de «Perfil» es de la sucursal en pantalla', () => {
     ])
     expect((await guardarPerfil(token(ana, norte, 'WAITER', { origen: 'POS' }), sur, { pin: '4567' })).status).not.toBe(200)
     expect([await pinEn(ana, norte), await pinEn(ana, sur)]).toEqual(['1111', '2222'])
+  })
+
+  // hz:adc7c2e8:D1: si dice que no se guardó, no se guardó nada.
+  const OCUPADO = [400, 'Este PIN ya está en uso por otro miembro del equipo.']
+  it.each([
+    ['otra persona del equipo', true],
+    ['una ficha apagada (la base también la cuenta)', false],
+  ])('🔴 con un PIN que tiene %s, no se guarda ni el nombre ni el teléfono ni la contraseña', async (_, active) => {
+    const ana = await persona('ana', [{ venueId: sur, role: 'CASHIER', pin: '2222' }])
+    await persona('beto', [{ venueId: sur, role: 'WAITER', pin: '4567', active }])
+    const antes = await prisma.staff.findUniqueOrThrow({ where: { id: ana } })
+    const r = await guardarPerfil(token(ana, sur, 'CASHIER'), sur, {
+      firstName: 'Otra',
+      phone: '5512345678',
+      old_password: 'Vieja-1234',
+      password: 'Nueva-Clave-5678',
+      pin: '4567',
+    })
+    expect([r.status, r.body.message]).toEqual(OCUPADO)
+    expect(await prisma.staff.findUniqueOrThrow({ where: { id: ana } })).toEqual(antes)
+    expect(await pinEn(ana, sur)).toBe('2222')
+  })
+
+  it('🔴 dos personas ponen el mismo PIN a la vez: gana una y a la otra no se le guarda nada', async () => {
+    const dos = [
+      await persona('ana', [{ venueId: sur, role: 'CASHIER', pin: '2222' }]),
+      await persona('beto', [{ venueId: sur, role: 'CASHIER', pin: '3333' }]),
+    ]
+    // Las dos revisan antes de que cualquiera guarde: así la que decide es la base.
+    const buscar = prisma.staffVenue.findFirst.bind(prisma.staffVenue)
+    let revisaron = 0
+    let abrir: () => void
+    const ambas = new Promise<void>(listo => (abrir = listo))
+    const espia = jest.spyOn(prisma.staffVenue, 'findFirst').mockImplementation((async (args: any) => {
+      const fila = await buscar(args)
+      if (args?.where?.pin === '4567') {
+        if (++revisaron === 2) abrir()
+        await ambas
+      }
+      return fila
+    }) as any)
+    const r = await Promise.all(dos.map(id => guardarPerfil(token(id, sur, 'CASHIER'), sur, { firstName: 'Nuevo', pin: '4567' }))).finally(
+      () => espia.mockRestore(),
+    )
+    expect(r.map(x => x.status).sort()).toEqual([200, 400])
+    const pierde = r[0].status === 400 ? 0 : 1
+    expect(r[pierde].body.message).toBe(OCUPADO[1])
+    expect((await prisma.staff.findUnique({ where: { id: dos[pierde] } }))?.firstName).toBe(['ana', 'beto'][pierde])
+    expect(await pinEn(dos[pierde], sur)).toBe(['2222', '3333'][pierde])
+    expect(await pinEn(dos[1 - pierde], sur)).toBe('4567')
   })
 
   describe('regresión: lo que es de la persona no depende de la sucursal', () => {
