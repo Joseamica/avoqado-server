@@ -367,15 +367,24 @@ function sqlFiltroDeHoras(reloj: string, startHour?: string, endHour?: string): 
 }
 
 /**
- * Minutos que se recorre el rango para que un horario que pasa de medianoche quede entero en la fecha en que EMPIEZA (como Square) y no
- * tome la madrugada de la noche anterior. Con el corte a las 4:00: de 22:00 a 06:00 el día empieza 121 minutos después; de 03:00 a
- * 02:59, 60 antes; de 20:00 a 02:00 ya cabe y es 0. Un horario que no pasa de medianoche no lo mueve.
+ * Minutos que se recorre el rango para que un horario quede entero en una sola fecha. Con el corte a las 4:00:
+ * - Si pasa de medianoche, en la fecha en que EMPIEZA (como Square), sin tomar la madrugada de la noche anterior: de 22:00 a 06:00 el
+ *   día empieza 121 minutos después; de 03:00 a 02:59, 60 antes; de 20:00 a 02:00 ya cabe y es 0.
+ * - Si no pasa pero el corte le cae dentro (hz:08222a89:D3), donde cae su mayor parte; al empate, en su propia fecha: de 03:00 a 11:00,
+ *   60 antes (su mañana); de 01:00 a 05:00, 61 después (la noche anterior de un bar). «Desde las 00:00» es el inicio que trae la
+ *   pantalla, «desde que empieza el día», y no se mueve: de 00:00 a 23:59 suma lo mismo que «Todo el día».
+ * El panel hace la MISMA cuenta para decir qué día se lee (`AvisoDeHoras.tsx` de avoqado-web-dashboard): si cambia aquí, cambia allá.
  */
 export function recorridoDelHorario(startHour?: string, endHour?: string, diaDeNegocio = false): number {
   const horario = minutosDelHorario(startHour, endHour)
-  if (!horario || horario[0] <= horario[1]) return 0
+  if (!horario) return 0
+  const [desde, hasta] = horario
   const corte = diaDeNegocio ? HORA_DE_CORTE * 60 : 0
-  return Math.min(horario[0] - corte, Math.max(0, horario[1] + 1 - corte))
+  const atras = desde - corte
+  const adelante = hasta + 1 - corte
+  if (desde > hasta) return Math.min(atras, Math.max(0, adelante))
+  if (desde === 0 || desde >= corte || hasta < corte) return 0
+  return -atras <= adelante ? atras : adelante
 }
 
 /**
@@ -919,7 +928,7 @@ async function calculateTimePeriodItemMetrics(
   // as if it were local time: a 20:00 sale was bucketed on the next day, at hour 02.
   // D1 (tras D93 «B»): la hora REAL de la venta (la del aparato si se hizo sin internet; si no, la llegada), igual que el Resumen.
   const wall = localWallClockRaw(safeTz, sqlHoraReal('o'))
-  // Para saber de qué DÍA es: con un horario que pasa de medianoche, el de la fecha en que empezó (`recorridoDelHorario`).
+  // Para saber de qué DÍA es: con un horario que el corte partiría, el de su fecha (`recorridoDelHorario`).
   const recorrido = recorridoDelHorario(startHour, endHour, diaDeNegocio)
   const horaDelDia = recorrido ? `(${sqlHoraReal('o')} - INTERVAL '${recorrido} minutes')` : sqlHoraReal('o')
   const wallDelDia = localWallClockRaw(safeTz, horaDelDia)
@@ -999,10 +1008,11 @@ async function calculateTimePeriodItemMetrics(
   }
 
   // For summary report types (hourlySum, dailySum), fill in missing periods with zeros
-  // Las horas van desde el corte; con un horario que pasa de medianoche, desde la suya: 22, 23, 0… y no el final antes que el principio.
+  // Las horas van desde el corte; con un horario que pasa de medianoche o al que el corte le cae dentro, desde la suya: 22, 23, 0… o
+  // 3, 4, 5…, y no el final antes que el principio.
   const horario = minutosDelHorario(startHour, endHour)
-  const pasaDeMedianoche = horario !== null && horario[0] > horario[1]
-  const allPeriods = generateAllPeriods(reportType, pasaDeMedianoche ? Math.floor(horario[0] / 60) : diaDeNegocio ? HORA_DE_CORTE : 0)
+  const desdeLaSuya = horario !== null && (horario[0] > horario[1] || recorrido !== 0)
+  const allPeriods = generateAllPeriods(reportType, desdeLaSuya ? Math.floor(horario[0] / 60) : diaDeNegocio ? HORA_DE_CORTE : 0)
 
   if (allPeriods.length > 0) {
     // Create map for quick lookup

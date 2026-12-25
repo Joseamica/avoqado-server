@@ -1332,7 +1332,7 @@
       ]
     },
     "dashboard/reportes/dia-de-negocio": {
-      "sha256": "8268262b237e8ebabf9b39fa1ad3d4d82d55f448235c43a5db891bd16b79ad88",
+      "sha256": "d12dea6f967c098da6f8b04b22d9a319d482680562da2582de136e89f0d7d49c",
       "requiredPermissions": [
         "home:read",
         "reports:read"
@@ -1355,7 +1355,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reportes/revisar-reportes-avanzados": {
-      "sha256": "081400349064e97c5ba02ab881404d04fa2592bae9ed662c6a49ee03c4cb65e0",
+      "sha256": "be005eb8193a39a1d3e9cc50a5e7f15845f15a193e9c450cc2a698de918ccf15",
       "requiredPermissions": [
         "reports:read"
       ]
