@@ -5,6 +5,7 @@
 process.env.NODE_ENV = process.env.NODE_ENV || 'test'
 
 const provider = {
+  createCheckoutSession: jest.fn(),
   getPaymentStatus: jest.fn(),
   expireAuthorizationCheckout: jest.fn(),
   refund: jest.fn(),
@@ -62,10 +63,12 @@ import * as reservas from '@/services/dashboard/reservation.dashboard.service'
 import { sqlLateralDeLaCuenta } from '@/services/dashboard/salesSummaryPoblacion'
 import { abrirCasosDeAnticiposSinRespuesta } from '@/services/moneyCases/anticiposSinRespuesta'
 import { CATEGORIA_COBRO_EN_CANCELADA, registrarCobroDelDeposito } from '@/services/payments/cobroDelDeposito'
+import { processStripeConnectWebhookEvent } from '@/services/payments/reservation-deposit-webhook.service'
 import { checkInByIdentifier, consumeKioskCheckInChallenge, createKioskCheckInChallenge } from '@/services/reservation/kioskCheckIn.service'
 import { consumeKioskQr, issueKioskQrKey, kioskQrSecret, signKioskQr } from '@/services/reservation/kioskQr.service'
 import emailService from '@/services/email.service'
 import * as avisos from '@/services/reservation/avisosDeClase'
+import { soltarClasesSinLiga } from '@/services/reservation/claseSinLiga'
 import * as decisiones from '@/services/reservation/decisionDelDeposito'
 import { depositoSinDecidir } from '@/services/reservation/preguntaDelAnticipo'
 import { ETIQUETA_LLEGADA_DESHECHA } from '@/services/reservation/reservationPrepaymentPredicates'
@@ -396,7 +399,7 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
     ;(logAction as jest.Mock).mockClear()
     await ajustar(AJUSTES)
     // La liga por pagar: Stripe no contesta.
-    for (const f of [provider.getPaymentStatus, provider.expireAuthorizationCheckout])
+    for (const f of [provider.createCheckoutSession, provider.getPaymentStatus, provider.expireAuthorizationCheckout])
       f.mockReset().mockRejectedValue(new Error('no contestó'))
     provider.listRefunds.mockReset().mockImplementation(async (_comercio, pi: string) => [...(enStripe.get(pi)?.values() ?? [])])
     provider.getRefund.mockReset().mockImplementation(async (_comercio, refundId: string) => {
@@ -1990,6 +1993,83 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
 
       for (const { id } of [una, otra]) expect(await leer(id)).toMatchObject({ status: 'CANCELLED', refundStatus: 'FAILED' })
       expect(await leLlego()).toEqual({ corto: [], deCancelar: [undefined, undefined], whats: 2 })
+    })
+
+    describe('una clase que se quedó sin liga para pagarla (hz:0e9fdf20:D3)', () => {
+      const cancelarClase = (id: string) => pide('post', `/api/v1/dashboard/venues/${venueId}/class-sessions/${id}/cancel`)
+
+      it('Stripe falla y se suelta: nadie pregunta por un dinero que no entró, y cancelar la clase no le devuelve ni le escribe', async () => {
+        await ajustar({ publicBookingEnabled: true })
+        const { id: classSessionId } = await sesion(2)
+        const cuerpo = { classSessionId, guestName: 'Ana', ...CON_CORREO }
+        const alta = await request(server).post(`/api/v1/public/venues/itest-d4-${RUN}/reservations`).send(cuerpo)
+        expect(alta).toMatchObject({ status: 400, body: { code: 'CLASS_PAYMENT_UNAVAILABLE' } })
+
+        const { id: customerId } = await prisma.customer.create({ data: { venueId: venueId!, firstName: 'Ana' } })
+        const { id } = await prisma.reservation.findFirstOrThrow({ where: { classSessionId } })
+        // Lo que aceptó se queda escrito, pero sin pago no dice nada. Para hoy, que es cuando la caja avisa.
+        const soltada = await prisma.reservation.update({ where: { id }, data: { customerId, startsAt: new Date() } })
+        const SOLTADA = { status: 'CANCELLED', depositStatus: 'EXPIRED', depositPaidAt: null, refundStatus: null }
+        expect(soltada).toMatchObject({ ...SOLTADA, cobroAceptado: { hoy: '250.00', enLaCita: '0.00' } })
+
+        const nadieLaPregunta = async () => {
+          expect(await depositoSinDecidir(prisma, { venueId: venueId!, reservationId: id })).toBe(false)
+          expect((await llamar('get', id)).body).toMatchObject({ depositDecision: null, depositQuestion: null })
+          const caja = await pide('get', `/api/v1/mobile/venues/${venueId}/customers/${customerId}/unused-deposits`)
+          expect(caja).toMatchObject({ status: 200, body: { deposits: [], accounts: [] } })
+          await abrirCasosDeAnticiposSinRespuesta()
+          expect(await prisma.moneyAnomaly.count({ where: { reservationId: id } })).toBe(0)
+        }
+        await nadieLaPregunta()
+        expect(await suPagina(soltada)).toMatchObject({ status: 'CANCELLED', depositStatus: null })
+
+        expect(await cancelarClase(classSessionId)).toMatchObject({ status: 200, body: { depositRefunds: { count: 0 } } })
+        expect(await leer(id)).toMatchObject(SOLTADA)
+        await prisma.reservation.update({ where: { id }, data: { startsAt: hace(4 * DIA), endsAt: hace(4 * DIA) } })
+        await nadieLaPregunta()
+        expect(provider.refund).not.toHaveBeenCalled()
+        expect(await leLlego()).toEqual(NADA)
+      })
+
+      it.each([
+        ['la tarea la soltó antes de que se guardara la liga', true],
+        ['la liga se guardó antes de que pasara la tarea', false],
+      ])('el CLIENTE paga y %s', async (_caso, soltarPrimero) => {
+        const porPagar = {
+          ...CON_CORREO,
+          status: 'PENDING',
+          depositStatus: 'PENDING',
+          depositPaidAt: null,
+          depositProcessorRef: null,
+        } as const
+        const c = await clasePagada({ ...porPagar, createdAt: hace(HORA) })
+        const checkoutSessionId = `cs_d4_${RUN}_${alAzar()}`
+        const pasos = [soltarClasesSinLiga, () => prisma.reservation.update({ where: { id: c.id }, data: { checkoutSessionId } })]
+        for (const paso of soltarPrimero ? pasos : pasos.reverse()) await paso()
+
+        await processStripeConnectWebhookEvent({
+          id: `evt_d4_${RUN}_${alAzar()}`,
+          type: 'checkout.session.completed',
+          account: 'acct_d4',
+          data: {
+            id: checkoutSessionId,
+            payment_status: 'paid',
+            payment_intent: `pi_${checkoutSessionId}`,
+            metadata: { type: 'class_reservation' },
+          },
+        } as any)
+
+        const caso = await prisma.moneyAnomaly.findFirst({ where: { reservationId: c.id } })
+        if (soltarPrimero) {
+          expect(await leer(c.id)).toMatchObject({ status: 'CANCELLED', ...DEVUELTO })
+          expect(caso).toMatchObject({ category: CATEGORIA_COBRO_EN_CANCELADA, resolutionKind: 'DEVUELTO', resolvedAt: expect.any(Date) })
+        } else {
+          expect(await leer(c.id)).toMatchObject({ status: 'CONFIRMED', ...INTACTO })
+          expect(caso).toBeNull()
+        }
+        expect(provider.refund).toHaveBeenCalledTimes(soltarPrimero ? 1 : 0)
+        expect(await depositoSinDecidir(prisma, { venueId: venueId!, reservationId: c.id })).toBe(false)
+      })
     })
   })
 
