@@ -1,9 +1,15 @@
 {
   "pagina": "android/mesas/cobrar-mesa-con-un-cambio-rechazado",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "eae03a684d6b06530c6bc188fce4acfc5a286202",
-  "version": "2.25.78 · candidata; revisar contra la etiqueta de la app al publicar",
+  "sourceRef": "d023f712e6da00e18079c70337293f1ea1afc5b6",
+  "version": "2.25.78 · el paso 1 sirve en las dos: desde la versión siguiente a 2.25.87 el aviso dice «Revisar» (hz:0555ee15:D35); antes decía «Ver ventas»",
   "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/sync/presentation/SalesNoticesViewModel.kt",
+      "linea": 383,
+      "cita": "Con algo que no es un cobro, el aviso dice «Revisar» y abre «Operaciones por revisar»; con puros cobros dice «Ver ventas»."
+    },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/sync/presentation/SalesNoticesContent.kt",
@@ -13,19 +19,19 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineSheet.kt",
-      "linea": 445,
+      "linea": 449,
       "cita": "«Marcar resuelta» sale en «Operaciones rechazadas» para quien puede resolver."
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 1983,
+      "linea": 2121,
       "cita": "«Guardar» manda lo agregado a la cuenta."
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 1972,
+      "linea": 2131,
       "cita": "«Pagar» abre el cobro de la mesa."
     }
   ],
@@ -33,26 +39,26 @@
     {
       "permiso": "tables:read",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 3079
+      "linea": 3376
     }
   ],
   "plan": [
     {
       "featureCode": "TABLE_SERVICE",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
-      "linea": 158
+      "linea": 166
     }
   ],
   "sinInternet": [
     {
       "afirmacion": "Mientras el cambio no tiene respuesta, el aviso dice que hay cambios sin sincronizar; al llegar el rechazo cambia solo.",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 1631
+      "linea": 2280
     },
     {
       "afirmacion": "Lo que el servidor rechazó sale en rojo en la mesa y desaparece solo al marcarlo resuelto, sin salir al plano.",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 1666
+      "linea": 2315
     }
   ],
   "rutas": [
@@ -64,17 +70,17 @@
     {
       "ruta": "Aviso de pre-cuenta con un cambio rechazado.",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/SaldoSinRed.kt",
-      "linea": 19
+      "linea": 24
     },
     {
       "ruta": "Quién puede resolver una operación.",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 47
+      "linea": 414
     },
     {
       "ruta": "Texto en rojo de la ronda rechazada en la mesa.",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 2435
+      "linea": 2636
     }
   ],
   "aparato": {
@@ -90,12 +96,15 @@
       "docs/audit/2026-12-09-d1-mesa-cambio-rechazado/full-testing/6-cobrada-tras-resolver.png (workspace)",
       "docs/audit/2026-12-09-d1-mesa-cambio-rechazado/full-testing/8-vuelve-la-conexion-cambia-solo.png (workspace)",
       "docs/audit/2026-12-10-d3-ronda-rechazada/full-testing/3b-rechazada-en-rojo.png (workspace)",
-      "docs/audit/2026-12-10-d3-ronda-rechazada/full-testing/5-resuelta-se-quita-sola.png (workspace)"
+      "docs/audit/2026-12-10-d3-ronda-rechazada/full-testing/5-resuelta-se-quita-sola.png (workspace)",
+      "docs/audit/2026-12-25-franja-de-revision/full-testing/screenshots/05-rechazado.png (workspace)",
+      "docs/audit/2026-12-25-franja-de-revision/full-testing/screenshots/06-operaciones-por-revisar.png (workspace)",
+      "docs/audit/2026-12-25-franja-de-revision/full-testing/screenshots/11-ventas-pendientes.png (workspace)"
     ],
     "filasCreadas": [
       "Base desechable: una cuenta de mesa con un renglón rechazado, resuelto y cobrado en efectivo ($30, un solo pago)"
     ],
-    "nota": "Sin red, servidor colgado, respuesta perdida y red lenta. 10-dic (hz:61702e3d:D3): la ronda rechazada en rojo y quitada sola al «Marcar resuelta», en la CPad con el APK de QA de la rama fix/d3-ronda-rechazada-se-quita (commit 9880c5004); una cuenta con un café cobrada en efectivo ($30, un solo pago)."
+    "nota": "Sin red, servidor colgado, respuesta perdida y red lenta. 10-dic (hz:61702e3d:D3): la ronda rechazada en rojo y quitada sola al «Marcar resuelta», en la CPad con el APK de QA de la rama fix/d3-ronda-rechazada-se-quita (commit 9880c5004); una cuenta con un café cobrada en efectivo ($30, un solo pago). 25-dic (hz:0555ee15:D35): con una ronda rechazada el aviso dice «Revisar» y abre «Operaciones por revisar»; con sólo un cobro sin confirmar sigue «Ver ventas», en la CPad con el APK de QA del commit d023f712e."
   },
   "codex": {
     "lote": 4,

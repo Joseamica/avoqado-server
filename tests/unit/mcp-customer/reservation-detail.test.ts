@@ -3,6 +3,7 @@ import type { McpScope } from '../../../src/mcp/scope'
 
 const mockReservationFindFirst = jest.fn()
 const mockProductFindMany = jest.fn()
+const mockCuentaPrevista = jest.fn()
 
 jest.mock('@/mcp/planGate', () => ({ planGateMessage: jest.fn().mockResolvedValue(null) }))
 jest.mock('@/mcp/guard', () => ({
@@ -24,6 +25,7 @@ jest.mock('@/services/dashboard/reservation.dashboard.service', () => ({
   completeReservation: jest.fn(),
   markNoShow: jest.fn(),
 }))
+jest.mock('@/services/reservation/cuentaDeLaLlegada', () => ({ cuentaPrevista: (...a: unknown[]) => mockCuentaPrevista(...(a as [])) }))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: jest.fn() }))
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
@@ -173,5 +175,24 @@ describe('reservation_detail', () => {
     // Modifier surfaced, tagged to its service, price in pesos (major units)
     expect(out.reservation.modifiers).toEqual([{ name: 'Gel semipermanente', productId: 'p-manipedi', quantity: 1, price: 220 }])
     expect((mockProductFindMany.mock.calls[0][0] as { where: { id: { in: string[] } } }).where.id.in).toEqual(['p-baby', 'p-manipedi'])
+  })
+
+  // hz:0e9fdf20:D8: tras subir el precio, el asistente decía el de hoy y la ficha del panel el que va a cobrar la llegada.
+  it('🔴 dice el precio que va a cobrar la llegada, no el del catálogo de hoy', async () => {
+    mockReservationFindFirst.mockResolvedValueOnce({
+      id: 'r1',
+      confirmationCode: 'ABC123',
+      status: 'CONFIRMED',
+      startsAt: new Date('2026-07-14T15:30:00Z'),
+      endsAt: new Date('2026-07-14T16:30:00Z'),
+      createdAt: new Date('2026-07-11T21:45:00Z'),
+      productId: 'p-corte',
+      productIds: ['p-corte'],
+    })
+    mockProductFindMany.mockResolvedValueOnce([{ id: 'p-corte', name: 'Corte', price: 350, duration: 60 }])
+    mockCuentaPrevista.mockResolvedValueOnce({ precios: new Map([['p-corte', 300]]) })
+    const out = parse(await call({ venueId: 'v1', confirmationCode: 'ABC123' }))
+    expect(out.reservation.services).toEqual([{ name: 'Corte', price: 300, durationMin: 60 }])
+    expect(mockCuentaPrevista).toHaveBeenCalledWith(expect.anything(), { venueId: 'v1', reservationId: 'r1' })
   })
 })

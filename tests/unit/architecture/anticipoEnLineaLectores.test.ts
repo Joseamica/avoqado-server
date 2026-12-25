@@ -70,6 +70,8 @@ const LECTORES: Record<string, Decision> = {
   'services/superadmin/creditAssessment.service.ts': APARTE,
   'services/superadmin/dashboard.service.ts': APARTE,
   'services/tpv/refund.tpv.service.ts': APARTE,
+  'services/reservation/anticipoDelPersonal.service.ts':
+    'IGUAL: lo que falta cobrar de la cuenta de la cita; el anticipo baja el saldo y se dice aparte cuánto fue (hz:0e9fdf20:D1)',
   'services/reservation/createOrderFromReservation.ts':
     'IGUAL: lo que falta cobrar de la cuenta de la cita; el anticipo ya pagado baja el saldo (hz:97e5caff:D1)',
   // ── Sin PENDIENTE hoy (cuenta mal y está anotado: la prueba lo deja pasar, pero lo imprime). Los tres que lo fueron, decididos: ──

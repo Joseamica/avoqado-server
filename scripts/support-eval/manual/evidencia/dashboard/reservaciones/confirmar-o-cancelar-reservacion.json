@@ -1,49 +1,49 @@
 {
   "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "2be5686e1983ad1413de6ad94fa9f4782b631910",
-  "version": "develop + rama feat/deshacer-llegada (sin publicar)",
+  "sourceRef": "f6b31b00c7291f81cf48d6b534ea275bab6763e2",
+  "version": "develop + rama feat/hz0e9fdf20-d1c-anticipo-panel (sin publicar)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1230,
+      "linea": 1239,
       "cita": "title: t('sidebar:routes.reservations'),"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/sidebar.json",
-      "linea": 180,
+      "linea": 181,
       "cita": "\"reservations\": \"Reservaciones\","
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/sidebar.json",
-      "linea": 250,
+      "linea": 252,
       "cita": "\"overview\": \"Resumen\","
     },
     {
       "paso": 1,
       "archivo": "src/pages/Reservations/Reservations.tsx",
-      "linea": 354,
+      "linea": 364,
       "cita": "clickableRow={row => ({ to: row.id })}"
     },
     {
       "paso": 1,
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 671,
+      "linea": 681,
       "cita": "{ path: ':reservationId', element: <ReservationDetail /> },"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 401,
-      "cita": "const canConfirm = reservation.status === 'PENDING'"
+      "linea": 438,
+      "cita": "const canConfirm = puedeModificar && reservation.status === 'PENDING'"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 458,
+      "linea": 502,
       "cita": "{t('actions.confirm')}"
     },
     {
@@ -55,19 +55,19 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 836,
+      "linea": 969,
       "cita": "\"confirmSuccess\": \"Reservación confirmada\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 402,
-      "cita": "const canCheckIn = reservation.status === 'CONFIRMED'"
+      "linea": 439,
+      "cita": "const canCheckIn = puedeModificar && reservation.status === 'CONFIRMED'"
     },
     {
       "paso": 3,
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 464,
+      "linea": 508,
       "cita": "{t('actions.checkIn')}"
     },
     {
@@ -79,13 +79,13 @@
     {
       "paso": 3,
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 403,
-      "cita": "const canComplete = reservation.status === 'CHECKED_IN'"
+      "linea": 440,
+      "cita": "const canComplete = puedeModificar && reservation.status === 'CHECKED_IN'"
     },
     {
       "paso": 3,
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 470,
+      "linea": 514,
       "cita": "{t('actions.complete')}"
     },
     {
@@ -97,13 +97,13 @@
     {
       "paso": 4,
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 410,
-      "cita": "const canNoShow = reservation.status === 'CONFIRMED'"
+      "linea": 444,
+      "cita": "const canNoShow = puedeModificar && reservation.status === 'CONFIRMED'"
     },
     {
       "paso": 4,
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 905,
+      "linea": 958,
       "cita": "{noShowMutation.isPending ? t('detail.noShow.marking') : t('actions.markNoShow')}"
     },
     {
@@ -115,13 +115,13 @@
     {
       "paso": 5,
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 412,
-      "cita": "const canCancel = ['PENDING', 'CONFIRMED'].includes(reservation.status)"
+      "linea": 446,
+      "cita": "const canCancel = can('reservations:cancel') && ['PENDING', 'CONFIRMED'].includes(reservation.status)"
     },
     {
       "paso": 5,
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 532,
+      "linea": 581,
       "cita": "{t('actions.cancel')}"
     },
     {
@@ -133,19 +133,19 @@
     {
       "paso": 5,
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 882,
+      "linea": 935,
       "cita": "{cancelMutation.isPending ? t('detail.cancel.cancelling') : t('detail.cancel.confirm')}"
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 223,
+      "linea": 325,
       "cita": "\"confirm\": \"Confirmar Cancelación\""
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 835,
+      "linea": 968,
       "cita": "\"cancelSuccess\": \"Reservación cancelada\","
     }
   ],
@@ -153,61 +153,61 @@
     {
       "permiso": "reservations:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 645
+      "linea": 663
     },
     {
       "permiso": "reservations:update",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 203
+      "linea": 217
     },
     {
       "permiso": "reservations:update",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 206
+      "linea": 220
     },
     {
       "permiso": "reservations:update",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 230
+      "linea": 244
     },
     {
       "permiso": "reservations:update",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 231
+      "linea": 245
     },
     {
       "permiso": "reservations:cancel",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 199
+      "linea": 200
     }
   ],
   "plan": [
     {
       "featureCode": "RESERVATIONS",
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1225
+      "linea": 1239
     },
     {
       "featureCode": "RESERVATIONS",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4822
+      "linea": 4860
     }
   ],
   "sinInternet": [
     {
       "afirmacion": "Sin respuesta al cancelar cuenta como duda",
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 233
+      "linea": 288
     },
     {
       "afirmacion": "La ventana se cierra y la reservación se vuelve a cargar desde cero",
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 207
+      "linea": 235
     },
     {
       "afirmacion": "Sale «No supimos si el cambio quedó; puede tardar unos segundos en verse. Revisa la reserva antes de repetirlo.» arriba de la reservación",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 180
+      "linea": 282
     },
     {
       "afirmacion": "Si quedó, la reservación dice «Cancelada»",
@@ -217,64 +217,64 @@
     {
       "afirmacion": "Volver a cancelarla no devuelve ni descuenta nada dos veces: el SERVIDOR contesta «ya estaba cancelada»",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1581
+      "linea": 1585
     },
     {
       "afirmacion": "Otro error: la ventana sigue abierta y sale su mensaje",
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 135
+      "linea": 145
     }
   ],
   "rutas": [
     {
       "ruta": "Paso 5: cancelar llama a DELETE reservations/:id",
       "archivo": "src/services/reservation.service.ts",
-      "linea": 96
+      "linea": 108
     },
     {
       "ruta": "Problema: cancelar aplica la política de créditos",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1541
+      "linea": 1545
     },
     {
       "ruta": "Problema: y la del depósito",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1561
+      "linea": 1565
     },
     {
       "ruta": "Problema: el depósito puede perderse según la regla",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1625
+      "linea": 1629
     },
     {
       "ruta": "Problema: reglas de Cancelación del negocio (el depósito)",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 574
+      "linea": 704
     },
     {
       "ruta": "Problema: y las de los créditos, en su propia sección: «Reembolso de créditos al cancelar» (hz:cf6cbc51:D5)",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 784
+      "linea": 916
     },
     {
       "ruta": "Problema: o la devolución puede fallar",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1594
+      "linea": 1598
     },
     {
       "ruta": "Problema: el SERVIDOR cancela primero y después créditos y depósito",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1527
+      "linea": 1531
     },
     {
       "ruta": "Problema: sin respuesta, la ventana se cierra, la reservación se relee desde cero y sale el aviso de duda",
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 207
+      "linea": 235
     },
     {
       "ruta": "Problema: con otro error, la ventana sigue abierta y sale el texto del SERVIDOR",
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 135
+      "linea": 145
     },
     {
       "ruta": "Problema (D7, rama fix/d7-cita-nace-pagada @87d374b78): la cita con pago obligatorio nace ya CONFIRMED y con el depósito PAID, no PENDING",
@@ -324,22 +324,42 @@
     {
       "ruta": "Problema (hz:nube0000:na59c6c6): «Deshacer llegada» está en el detalle de la reservación",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 848
+      "linea": 983
     },
     {
       "ruta": "«Falta cobrar $… de su cuenta RES-….»",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 164
+      "linea": 188
     },
     {
       "ruta": "Falta cobrar: sale en el aviso de «Completar»",
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 174
+      "linea": 206
     },
     {
       "ruta": "Falta cobrar: la franja de la reservación, con «Ver cuenta»",
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 549
+      "linea": 612
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): ya empezada, no se cancela con el anticipo sin usar",
+      "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
+      "linea": 1686
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): la pregunta en la cita",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 253
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D8): si el precio cambió después de reservar, la llegada cobra el más bajo",
+      "archivo": "avoqado-server/src/services/reservation/cuentaDeLaLlegada.ts",
+      "linea": 203
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D8): pagada completa en línea, la cuenta sale a los precios de cuando reservó: no debe nada",
+      "archivo": "avoqado-server/src/services/reservation/cuentaDeLaLlegada.ts",
+      "linea": 202
     }
   ],
   "aparato": {
@@ -365,7 +385,8 @@
       "docs/audit/2026-11-11-soporte-whatsapp-ampliar/manual/lote-3b/fotos/confirmar-o-cancelar-reservacion/10.png",
       "docs/audit/2026-11-11-soporte-whatsapp-ampliar/manual/lote-3b/fotos/confirmar-o-cancelar-reservacion/11.png",
       "docs/audit/2026-12-06-reagendar-clase/full-testing/r16/fotos/p5a-cancelando.png",
-      "docs/audit/2026-12-06-reagendar-clase/full-testing/r16/fotos/p5b-cancelada-con-aviso.png"
+      "docs/audit/2026-12-06-reagendar-clase/full-testing/r16/fotos/p5b-cancelada-con-aviso.png",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/panel/hoja3.jpg"
     ],
     "filasCreadas": [
       "Reservation cmweh23k001ffwaldsc6ptcbm — QA soporte manual 1 (sin depósito): check-in y completada",
@@ -376,7 +397,7 @@
       "ActivityLog RESERVATION_CREATED cmweh245q01fhwald5vyy537n, cmweh247f01flwaldm575l0m4, cmweh249401fpwaldgi1wntw1, cmweh5amg01gdwaldedr6infw · CONFIRMED cmweh61mb01gfwaldp31n82vs · CHECKED_IN cmweh309j01ftwaldkykdti05, cmweh638e01ghwald499j6d7m · COMPLETED cmweh329601fvwaldjr8zkd9c, cmweh65dx01gjwald0zouptne · NO_SHOW cmweh37m601fxwaldwv5oiom9 · CANCELLED cmweh3ekk01fzwaldsw5hg1aw",
       "Una reserva de prueba (clienta ficticia con teléfono 55000000xx) cancelada desde el panel con la respuesta perdida, en la base desechable"
     ],
-    "nota": "Con red lenta (3 s): RECEPCIÓN toca «Cancelar» → «Confirmar Cancelación» (el botón dice «Cancelando…») y la respuesta se pierde (el SERVIDOR sí la canceló): la ventana se cierra, la reservación se vuelve a cargar con «No supimos si el cambio quedó; …» y dice «Cancelada»; un solo DELETE. Los pasos 1–4 son los de la vuelta del 12-nov contra develop."
+    "nota": "Con red lenta (3 s): RECEPCIÓN toca «Cancelar» → «Confirmar Cancelación» (el botón dice «Cancelando…») y la respuesta se pierde (el SERVIDOR sí la canceló): la ventana se cierra, la reservación se vuelve a cargar con «No supimos si el cambio quedó; …» y dice «Cancelada»; un solo DELETE. Los pasos 1–4 son los de la vuelta del 12-nov contra develop. · hz:0e9fdf20:D1 (2026-12-25): cancelar una cita empezada con el anticipo sin usar no deja (hoja3)."
   },
   "codex": {
     "lote": 10,
