@@ -510,8 +510,17 @@
         "payments:read"
       ]
     },
+    "android/reservas/anticipo-sin-usar": {
+      "sha256": "fcab5f0e22c7ff154b3abe4d90a220a277c85bb854300b4c6e543d63dbdac769",
+      "requiredPermissions": [
+        "reservations:read",
+        "reservations:update"
+      ],
+      "featureCode": "RESERVATIONS",
+      "gateKind": "FEATURE"
+    },
     "android/reservas/atender-una-cita": {
-      "sha256": "b0ba5075f4caa30cb9f50aafe28815bb337ba516bb77d962ad08eb6bbf1446de",
+      "sha256": "2e4b2062475b91b58afc79ac860ddfca644ecb08cbf19017751123883745298a",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -2410,8 +2419,17 @@
         "payments:read"
       ]
     },
+    "windows/reservas/anticipo-sin-usar": {
+      "sha256": "1cd28f3cd2b593a9a337e8557ceae862416e940c73e68653b1e3658feac62463",
+      "requiredPermissions": [
+        "reservations:read",
+        "reservations:update"
+      ],
+      "featureCode": "RESERVATIONS",
+      "gateKind": "FEATURE"
+    },
     "windows/reservas/atender-una-cita": {
-      "sha256": "0fb2ea40157d4ae38f89204573638798f252e84dec2a73b1c2f12336fdf55392",
+      "sha256": "6ee9250364ef216036de59a50181238a07b321ef2000252e40d14b3f60b02266",
       "requiredPermissions": [
         "reservations:update"
       ],

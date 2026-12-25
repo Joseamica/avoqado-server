@@ -485,7 +485,11 @@
       "docs/audit/2026-12-20-permisos-4e/full-testing-4e5/t-pin-girado-vertical.png",
       "docs/audit/2026-12-20-permisos-4e/full-testing-4e5/t-cargo-pin.png",
       "docs/audit/2026-12-20-permisos-4e/full-testing-4e5/t-cobro-guardado-sin-wifi.png",
-      "docs/audit/2026-12-20-permisos-4e/full-testing-4e5/t-aviso-cinco-segundos.jpg"
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e5/t-aviso-cinco-segundos.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/v4-13-mesa7-propina.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/v4-14-mesa7-efectivo.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/v4-15-mesa7-final.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/v4-16-ticket.txt"
     ],
     "filasCreadas": [
       "PermissionOverride atado mesa:abrir:<id local>, gastado una vez",
@@ -494,7 +498,7 @@
       "PermissionOverride atado cuenta:cargo:<cuenta>:<cargo>:<centavos>, gastado una vez",
       "ActivityLog de cada acción con quién autorizó"
     ],
-    "nota": "Con un mesero sin los permisos y el PIN de gerente prendido: abrir una cuenta sin mesa, mandar la ronda y cobrarla; sin WiFi después del PIN, dos rondas y el efectivo suben solos aunque la app se cerró a la fuerza; cobrar la mesa de otro mesero (el teclado dice lo que falta por cobrar) y su efectivo sin red; dar de cortesía la cuenta, y «La cuenta cambió mientras se autorizaba…» si otra caja agrega algo: no se regala nada. Cobro por servicio en el aparato: 8.3333 % con PIN, «Poner «…» de 8.3333 % a la cuenta: $7.92», +$7.92 en la cuenta y un PIN gastado; girar la tableta con el teclado abierto conserva la acción y el importe. Detalle: docs/audit/2026-12-20-permisos-4e/full-testing-4e5/report.md y recorrido-temprano.md (workspace). · Prueba anterior de esta guía: 2026-11-30, Tablet Sunmi CPad (laboratorio), 2.25.64-dev (72), copia qa_mesas_cierre de la rama codex/mesas-finalizar-cobro, commit 70376677 (el que se une). Commit final 70376677 en la CPad: el segundo efectivo se cobra con un toque tras una respuesta perdida, el recibo dice el cambio una vez y a quién, «Listo» no lo hace reaparecer y «Dividir cuenta» espera a «Listo». Antes (f1aea85f): con red, sin WiFi, SERVIDOR colgado, respuesta perdida y tarjeta en la PAX. · «Pagado en línea» se vio el 25-dic-2026 en la CPad (b5dcdbfaa): en Pagos, al final y en el ticket (impresora simulada); lo demás no se repitió. Detalle: docs/audit/2026-12-24-anticipo-al-agendar/full-testing/caja.md (workspace).",
+    "nota": "Con un mesero sin los permisos y el PIN de gerente prendido: abrir una cuenta sin mesa, mandar la ronda y cobrarla; sin WiFi después del PIN, dos rondas y el efectivo suben solos aunque la app se cerró a la fuerza; cobrar la mesa de otro mesero (el teclado dice lo que falta por cobrar) y su efectivo sin red; dar de cortesía la cuenta, y «La cuenta cambió mientras se autorizaba…» si otra caja agrega algo: no se regala nada. Cobro por servicio en el aparato: 8.3333 % con PIN, «Poner «…» de 8.3333 % a la cuenta: $7.92», +$7.92 en la cuenta y un PIN gastado; girar la tableta con el teclado abierto conserva la acción y el importe. Detalle: docs/audit/2026-12-20-permisos-4e/full-testing-4e5/report.md y recorrido-temprano.md (workspace). · Prueba anterior de esta guía: 2026-11-30, Tablet Sunmi CPad (laboratorio), 2.25.64-dev (72), copia qa_mesas_cierre de la rama codex/mesas-finalizar-cobro, commit 70376677 (el que se une). Commit final 70376677 en la CPad: el segundo efectivo se cobra con un toque tras una respuesta perdida, el recibo dice el cambio una vez y a quién, «Listo» no lo hace reaparecer y «Dividir cuenta» espera a «Listo». Antes (f1aea85f): con red, sin WiFi, SERVIDOR colgado, respuesta perdida y tarjeta en la PAX. · «Pagado en línea» se vio el 25-dic-2026 en la CPad (b5dcdbfaa, APK 000e0186a4182554aed2aee264f9119c5e44d48c929a81819020a38612058617; `v4-13` a `v4-16`): en Pagos, al final y en el ticket (impresora simulada); lo demás no se repitió. Detalle: docs/audit/2026-12-24-anticipo-al-agendar/full-testing/caja.md (workspace).",
     "fecha": "2026-12-23"
   },
   "codex": {

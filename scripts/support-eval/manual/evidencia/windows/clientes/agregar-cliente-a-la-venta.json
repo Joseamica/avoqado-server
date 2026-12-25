@@ -219,9 +219,13 @@
   ],
   "aparato": {
     "estado": "NO PROBADO EN APARATO",
-    "fotos": [],
+    "aparato": "POS de WINDOWS del laboratorio del Alien (escritorio)",
+    "version": "2.25.87-escritorio, copia de PRUEBA compilada en el Alien de 7d6ae5220 (el commit de esta guía), contra un SERVIDOR local de la misma rama, base desechable y Stripe simulado",
+    "apkSha256": "133153837e4af66601dab4c530c1f831cb5d5df67c2d1047bf1b67ab71d2b664",
+    "fecha": "2026-12-25",
+    "fotos": ["docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/w-23-aviso-nora.jpg"],
     "filasCreadas": [],
-    "nota": "Lo del anticipo se vio el 25-dic-2026 en el POS de WINDOWS de la PC del laboratorio, con el commit de esta guía, contra el SERVIDOR de su rama en una copia local de la base; el resto de la guía no se probó en aparato. Detalle: docs/audit/2026-12-24-anticipo-al-agendar/full-testing/caja.md (workspace)."
+    "nota": "apkSha256 es el de pos.jar (ZIP: 5121f5c6578fd512182d195f8306e47a4b5ff6b70bd54637be1e25d06c84fc50). La página completa no está probada. SÍ se vio el 25-dic-2026: el nombre del cliente arriba del carrito y el aviso «… trae $… de anticipo de su cita de hoy…» con *Abrir su cita*. NO PROBADO con este paquete: *Crear*, *Cambiar cliente*, *Quitar cliente*, los demás avisos y sin internet. Detalle: docs/audit/2026-12-24-anticipo-al-agendar/full-testing/caja.md (workspace), «WINDOWS, segunda vuelta con huella»."
   },
   "codex": {
     "lote": 4,

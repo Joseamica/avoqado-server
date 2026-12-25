@@ -11,8 +11,6 @@ gateKind: FEATURE
 sourceRepo: avoqado-android
 sourceRef: 7d6ae5220613c443e2a39336672e5baa336ab036
 keywords:
-  - anticipo sin usar
-  - qué pasó en la caja
   - la reserva ahora es de 2 personas
   - cambiaron las personas de la reserva
   - no se cobró la cita
@@ -67,12 +65,6 @@ keywords:
   - no me sale el botón de check-in
   - no me sale completar
   - la cita no trae botones
-  - todavía no le cobramos
-  - le cobramos sólo lo que faltaba
-  - le cobramos todo
-  - regresar el anticipo
-  - su cuenta se abrió sin descontar el anticipo
-  - el banco rechazó la devolución
 ---
 
 ## Antes de empezar
@@ -100,19 +92,7 @@ keywords:
 - La comanda de la llegada sale una sola vez, al tocar *Marcar llegada* con la cita abierta. Si no salió (la impresora estaba apagada o sin papel, o cerraste la cita antes de que terminara de guardar), no se vuelve a imprimir desde la cita: avísale a quien la va a atender.
 - Si la clienta pagó en línea al reservar, al tocar *Marcar llegada* su cuenta se abre con ese pago ya puesto («Pagado en línea»): cobra sólo lo que falta. En *Más*, *Cuentas*, la cuenta dice «Pagado en línea» debajo del total (una versión anterior no lo dice), y el botón *Cobrar* trae sólo lo que falta; si ya está todo pagado, no hay botón. Ese pago no lo cobró nadie en la caja ni entra a tu caja; en *Ventas* (si tu puesto tiene «Ventas») sale como «Pagado en línea» (en una versión anterior, «Otro»). Si lo pagado es más que la cuenta, la cuenta sólo toma lo que cubre: no devuelvas la diferencia por tu cuenta, pide que lo revise una persona del equipo de Avoqado.
 - Ese pago no se devuelve desde la caja: en *Ventas* (si tu puesto tiene «Ventas»), *Emitir reembolso* y *Cambio*, si te salen, están apagados (en una versión anterior, el aviso sale al intentarlo) y dice «Este pago se hizo en línea al reservar: se devuelve desde la reservación (deshaz la llegada y cancélala), no desde la caja.». Al cancelar, se regresa o no según la política de cancelación del negocio: no le prometas el dinero antes. En la cita, toca *Deshacer llegada* y después *Cancelar*. Si la cuenta ya tiene otro cobro, primero reembolsa ese cobro.
-- Desde la versión 2.25.88, si el cliente ya pagó el anticipo que le pidió tu equipo y nadie lo ha descontado, el día de su cita dice «Anticipo sin usar: $… · ¿Qué pasó en la caja?». Toca lo que de verdad pasó:
-  - *Todavía no le cobramos*: marca su llegada y abre su cuenta con el anticipo descontado. Si falta más de una hora para su cita, pregunta antes: confírmalo sólo si ya está ahí.
-  - *Le cobramos sólo lo que faltaba*: ya le cobraste restando el anticipo. Marca su llegada; no se cobra ni se devuelve nada.
-  - *Le cobramos todo*: ya le cobraste completo. Marca su llegada y, al confirmar, el anticipo se le regresa a su tarjeta.
-  - *No vino*: al confirmar, la cita queda en *No se presentó*.
-- Para saber cuál tocar, con un servicio de $800 y $300 de anticipo: si en la caja pagó $500, es *Le cobramos sólo lo que faltaba*; si pagó $800, es *Le cobramos todo*; si no ha pagado, es *Todavía no le cobramos*.
-- Si en esa pregunta dice «Pide a un gerente que conteste», a tu puesto le falta el permiso de editar reservaciones. Si dice «Si ya le cobraron todo, pide a un gerente que conteste.», le falta el de cancelarlas: las demás respuestas sí las puedes tocar.
-- Si dice «Su cuenta … se abrió sin descontar el anticipo.» y todavía no le cobras, toca *Deshacer llegada* y vuelve a marcarla. Si ya le cobraste, contesta si fue sólo lo que faltaba o todo.
-- Si dice «Su llegada quedó marcada, pero no se abrió su cuenta. Vuelve a tocar «Todavía no le cobramos»», hazlo así.
-- Si dice «Ya contestaron…», otra persona contestó antes y tu respuesta no cambió nada.
-- Si contestaste mal y sale *Deshacer llegada*, tócalo: la pregunta vuelve a salir. Una devolución ya no se deshace.
-- En *Anticipo*, el *Estado* dice cómo va: «Ya se descontó en la caja», «Devolución en proceso» o «Devuelto». Si dice «El banco rechazó la devolución. Avoqado ya lo está revisando: no le digas que ya la tiene», espera: no hace falta contestar otra vez.
-- Si el cliente está pagando su anticipo con su cita abierta en la pantalla, la pregunta sale sola en menos de un minuto. El anticipo no se pide desde la caja.
+- Si arriba de la cita dice «Anticipo sin usar: $… · ¿Qué pasó en la caja?» (desde la versión 2.25.88), sigue la guía de contestar «¿Qué pasó en la caja?» por un anticipo sin usar.
 - Si al cobrar sale «Esta reservación ya trae un anticipo pagado en línea. Marca su llegada («Llegó») y cobra su cuenta: ahí ya viene descontado.», no la cobres como venta nueva: toca *Marcar llegada* en la cita y cobra la cuenta que se abre.
 - Si al cobrar una cita sale «Esta cita ya tiene su cuenta …: cóbrala ahí.» o «La cuenta de esta cita ya se juntó con la cuenta …, donde va su servicio: cóbrala ahí.», no la cobres como venta nueva: en *Más*, *Cuentas*, abre la cuenta con ese número y cóbrala ahí, que ya trae el servicio. Si el aviso dice que ya se pagó, no se cobra otra vez: lo que vendas de más va en una venta nueva.
 - Ese aviso sale como «No se cobró» en cuanto tocas *Cobrar*, antes de elegir cómo pagar, y su único botón es *Volver al carrito*: no recibas el dinero ahí. Sin internet no sale y se cobra como siempre. En una versión anterior sale hasta después de elegir cómo pagar, como «Error en el pago».
@@ -133,7 +113,6 @@ keywords:
 
 - Desde la versión 2.25.76, confirmar, registrar la llegada (*Marcar llegada*), completar y marcar *No se presentó* necesitan internet: sin conexión sale, por ejemplo, «Sin conexión: para marcar la llegada necesitas internet. Inténtalo cuando regrese.» (o «… para confirmar la reserva…», «… para completar la reserva…», «… para marcar «No se presentó»…»). La cita no cambia y no se guarda nada en la computadora: hazlo otra vez cuando vuelva el internet.
 - *Deshacer llegada* también necesita internet: sin conexión sale apagado, con «Sin conexión: para deshacer la llegada necesitas internet. Inténtalo cuando regrese.». Si la conexión falla a media espera y la cita sigue *Llegó*, tócalo otra vez: no se deshace dos veces. Si sale «Esa llegada ya se deshizo. La de ahora es otra, más nueva: revísala.», alguien ya la volvió a registrar: mira la hora antes de tocar algo. Si al tocar *Marcar llegada* sale «Esa llegada ya se deshizo. Si ya llegó, márcala otra vez.», tócalo otra vez sólo si ya está ahí.
-- «¿Qué pasó en la caja?» también necesita internet: sin conexión las respuestas salen apagadas, con «Sin conexión: para contestar qué pasó con el anticipo necesitas internet. Inténtalo cuando regrese.». Si la conexión falla justo al contestar, sale «Sin conexión: no sabemos si se guardó. Revisa la reserva.»: al volver, la cita dice cómo quedó. Si la pregunta sigue ahí, contesta lo mismo otra vez: no se devuelve dos veces.
 - Mientras espera la respuesta, el botón dice «Guardando…» y los demás salen apagados. No se repite solo: aunque la app tenga que volver a mandarlo por dentro (por ejemplo, al renovar la sesión), Avoqado lo guarda una sola vez.
 - Si la conexión falla justo en ese momento, sale «Sin conexión: no sabemos si se guardó. Revisa la reserva.» y la cita como está en ese momento; al marcar la llegada agrega «Si ya dice «Llegó», puede que su comanda no haya salido: confírmalo con quien la atiende.». Si la cita ya dice *Llegó*, la llegada sí quedó. Si no cambió, cuando vuelva el internet toca el mismo botón otra vez: si el primero sí había llegado, no se aplica dos veces y la comanda sale una sola vez.
 - Si al marcar la llegada sale «Ya estaba así: no se cambió nada.», la llegada ya estaba marcada (otra computadora, una tablet, el kiosco o tu toque anterior): no sale otra comanda.

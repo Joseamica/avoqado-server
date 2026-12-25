@@ -102,16 +102,6 @@
       "permiso": "orders:void",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
       "linea": 4146
-    },
-    {
-      "permiso": "reservations:update",
-      "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 213
-    },
-    {
-      "permiso": "reservations:cancel",
-      "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 212
     }
   ],
   "plan": [
@@ -226,21 +216,6 @@
       "afirmacion": "«Agregar productos» sin respuesta: «No sabemos si se agregó. Toca «Agregar» otra vez: no se duplica.»",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/AgregarProductosACuenta.kt",
       "linea": 71
-    },
-    {
-      "afirmacion": "«¿Qué pasó en la caja?» sin internet: respuestas apagadas",
-      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
-      "linea": 107
-    },
-    {
-      "afirmacion": "… y «Sin conexión: para contestar qué pasó con el anticipo necesitas internet. Inténtalo cuando regrese.»",
-      "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 447
-    },
-    {
-      "afirmacion": "Al volver el internet la ficha se repasa sola, y cada 30 s mientras falte algo del anticipo",
-      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailViewModel.kt",
-      "linea": 162
     }
   ],
   "rutas": [
@@ -585,111 +560,20 @@
       "linea": 433
     },
     {
-      "ruta": "Problema (hz:0e9fdf20:D1): título «Anticipo sin usar: $… · ¿Qué pasó en la caja?»",
+      "ruta": "Problema (hz:0e9fdf20:D1): renglón que manda a la guía de contestar «¿Qué pasó en la caja?»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
       "linea": 109
-    },
-    {
-      "ruta": "Problema (hz:0e9fdf20:D1): la pregunta sólo sale con el anticipo que pidió el personal, desde el día de la cita (lo decide el SERVIDOR)",
-      "archivo": "avoqado-server/src/services/reservation/preguntaDelAnticipo.ts",
-      "linea": 17
-    },
-    {
-      "ruta": "Problema (hz:0e9fdf20:D1): «Todavía no le cobramos»",
-      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
-      "linea": 31
-    },
-    {
-      "ruta": "Problema (hz:0e9fdf20:D1): «Le cobramos sólo lo que faltaba»",
-      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
-      "linea": 32
-    },
-    {
-      "ruta": "Problema (hz:0e9fdf20:D1): «Le cobramos todo»",
-      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
-      "linea": 33
-    },
-    {
-      "ruta": "Problema (hz:0e9fdf20:D1): «No vino»",
-      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
-      "linea": 34
-    },
-    {
-      "ruta": "Problema (hz:0e9fdf20:D1): «Todavía no le cobramos» marca la llegada y abre su cuenta con el anticipo descontado",
-      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
-      "linea": 87
-    },
-    {
-      "ruta": "Problema (hz:0e9fdf20:D1): a más de una hora de la cita se confirma",
-      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
-      "linea": 96
-    },
-    {
-      "ruta": "Problema (hz:0e9fdf20:D1): «Le cobramos sólo lo que faltaba» marca la llegada; no se cobra ni se devuelve nada",
-      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
-      "linea": 88
-    },
-    {
-      "ruta": "Problema (hz:0e9fdf20:D1): «Le cobramos todo» confirma «… Sólo si ya pagó completo.» y lo regresa a su tarjeta",
-      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
-      "linea": 99
-    },
-    {
-      "ruta": "Problema (hz:0e9fdf20:D1): «No vino» se confirma y sólo sale si no ha llegado",
-      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
-      "linea": 52
-    },
-    {
-      "ruta": "Problema (hz:0e9fdf20:D1): sin reservations:update, «Pide a un gerente que conteste»",
-      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
-      "linea": 117
-    },
-    {
-      "ruta": "Problema (hz:0e9fdf20:D1): sin reservations:cancel, «Si ya le cobraron todo, pide a un gerente que conteste.»",
-      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
-      "linea": 135
-    },
-    {
-      "ruta": "Problema (hz:0e9fdf20:D1): «Su cuenta … se abrió sin descontar el anticipo.»",
-      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
-      "linea": 112
-    },
-    {
-      "ruta": "Problema (hz:0e9fdf20:D1): «Su llegada quedó marcada, pero no se abrió su cuenta…»",
-      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailViewModel.kt",
-      "linea": 418
-    },
-    {
-      "ruta": "Problema (hz:0e9fdf20:D1): «Ya contestaron…» cuando otra persona contestó antes",
-      "archivo": "avoqado-server/src/services/reservation/preguntaDelAnticipo.ts",
-      "linea": 69
-    },
-    {
-      "ruta": "Problema (hz:0e9fdf20:D1): al deshacer la llegada, la respuesta se borra",
-      "archivo": "avoqado-server/src/services/reservation/checkIn.service.ts",
-      "linea": 908
-    },
-    {
-      "ruta": "Problema (hz:0e9fdf20:D1): sección «Anticipo» con su «Estado»",
-      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 248
-    },
-    {
-      "ruta": "Problema (hz:0e9fdf20:D1): «Ya se descontó en la caja», «Devolución en proceso», «Devuelto»",
-      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 311
-    },
-    {
-      "ruta": "Problema (hz:0e9fdf20:D1): texto exacto «El banco rechazó la devolución. Avoqado ya lo está revisando…»",
-      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 308
     }
   ],
   "aparato": {
     "estado": "NO PROBADO EN APARATO",
-    "fotos": [],
+    "aparato": "POS de WINDOWS del laboratorio del Alien (escritorio)",
+    "version": "2.25.87-escritorio, copia de PRUEBA compilada en el Alien de 7d6ae5220 (el commit de esta guía), contra un SERVIDOR local de la misma rama, base desechable y Stripe simulado",
+    "apkSha256": "133153837e4af66601dab4c530c1f831cb5d5df67c2d1047bf1b67ab71d2b664",
+    "fecha": "2026-12-25",
+    "fotos": ["docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/w-22-llego-con-cuenta.jpg"],
     "filasCreadas": [],
-    "nota": "Lo del anticipo se vio el 25-dic-2026 en el POS de WINDOWS de la PC del laboratorio, con el commit de esta guía, contra el SERVIDOR de su rama en una copia local de la base; el resto de la guía no se probó en aparato. Detalle: docs/audit/2026-12-24-anticipo-al-agendar/full-testing/caja.md (workspace)."
+    "nota": "apkSha256 es el de pos.jar (ZIP: 5121f5c6578fd512182d195f8306e47a4b5ff6b70bd54637be1e25d06c84fc50). La página completa no está probada. SÍ se vio el 25-dic-2026: abrir la cita, «Llegó» (marcada al contestar *Todavía no le cobramos*) y «Falta cobrar $… de su cuenta RES-…» con *Cobrar $…*. NO PROBADO: cobrarla ahí con este paquete, *Confirmar*, *Marcar llegada* con su botón, *Completar*, *No se presentó*, *Deshacer llegada*, *Agregar productos*, *Cancelar producto* y el resto de los avisos. Lo de «¿Qué pasó en la caja?» se probó en su guía, windows/reservas/anticipo-sin-usar. Detalle: docs/audit/2026-12-24-anticipo-al-agendar/full-testing/caja.md (workspace), «WINDOWS, segunda vuelta con huella»."
   },
   "codex": {
     "lote": 4,
