@@ -93,6 +93,23 @@ export interface ChargeRefunds {
   refunds: Array<RefundState & { metadata: Record<string, string> }>
 }
 
+/** hz:0e9fdf20:D7: un reclamo al banco (dispute) como lo dice HOY el proveedor. Centavos: sólo en la frontera. */
+export interface DisputeState {
+  id: string
+  /** Tal cual de Stripe: la API trae estados que los tipos del SDK no (`appeal_*`). */
+  status: string
+  reason: string
+  amountCents: number
+  chargeAmountCents: number
+  /** Lo devuelto de ese cargo, también por fuera de Avoqado y aunque aquí siga «en camino». */
+  amountRefundedCents: number
+  /** `null`: sin fecha (vacío o 0). */
+  dueBy: Date | null
+  paymentIntentId: string | null
+  /** La del pago: el reclamo no trae la nuestra. */
+  metadata: Record<string, string>
+}
+
 export interface VerifiedWebhookEvent {
   id: string
   type: string
@@ -249,4 +266,10 @@ export interface IEcommerceProvider {
   ): Promise<number>
   /** D661: el cargo del PaymentIntent con lo ya devuelto y TODAS sus devoluciones (también las pendientes). El error sale tal cual. */
   getChargeRefunds(merchant: EcommerceMerchantWithProvider, paymentIntentId: string): Promise<ChargeRefunds>
+  /** Los reclamos al banco de la cuenta creados desde esa fecha, todas las páginas. Con 1,000 lanza: nunca recorta en silencio. */
+  listDisputes(
+    merchant: EcommerceMerchantWithProvider,
+    input: { createdSince: Date },
+    limits: ProviderRequestLimits,
+  ): Promise<DisputeState[]>
 }
