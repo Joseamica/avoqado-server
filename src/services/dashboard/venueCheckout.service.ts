@@ -364,7 +364,7 @@ export async function executeMercadoPagoPaymentForVenue(
     throw new BadRequestError('La sesión no pertenece a esta sucursal')
   }
   // hz:77a30fe8:D1: después de mirar la sesión: a quien ya pagó se le dice que ya pagó, no que el negocio no recibe pagos.
-  await assertVenueTakesOnlinePayments(venue.id)
+  await assertVenueTakesOnlinePayments(venue.id, session.ecommerceMerchant.id)
   if (session.ecommerceMerchant.provider?.code !== 'MERCADO_PAGO') {
     throw new BadRequestError('Esta sesión no usa Mercado Pago')
   }
