@@ -10914,7 +10914,7 @@
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "235babb49ea1ac2cccbdd376026cf9971d99f1c0"
+        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt": [
@@ -11036,49 +11036,49 @@
       },
       {
         "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
-        "sourceRef": "9d6886c2202ab256dcbd7473279d064aa762e865"
+        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "235babb49ea1ac2cccbdd376026cf9971d99f1c0"
+        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt": [
       {
         "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
-        "sourceRef": "9d6886c2202ab256dcbd7473279d064aa762e865"
+        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "235babb49ea1ac2cccbdd376026cf9971d99f1c0"
+        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/InputTab.kt": [
       {
         "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
-        "sourceRef": "9d6886c2202ab256dcbd7473279d064aa762e865"
+        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "235babb49ea1ac2cccbdd376026cf9971d99f1c0"
+        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/NumericKeypadView.kt": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "235babb49ea1ac2cccbdd376026cf9971d99f1c0"
+        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/ProductDetailSheet.kt": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "235babb49ea1ac2cccbdd376026cf9971d99f1c0"
+        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/ShortcutsGridView.kt": [
       {
         "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
-        "sourceRef": "9d6886c2202ab256dcbd7473279d064aa762e865"
+        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CartDetailsSheet.kt": [
@@ -11092,17 +11092,17 @@
       },
       {
         "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
-        "sourceRef": "9d6886c2202ab256dcbd7473279d064aa762e865"
+        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "235babb49ea1ac2cccbdd376026cf9971d99f1c0"
+        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CartPanelView.kt": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "235babb49ea1ac2cccbdd376026cf9971d99f1c0"
+        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CustomerSelectorSheet.kt": [
@@ -11111,16 +11111,22 @@
         "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
       }
     ],
+    "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/DescuentoDelClienteUi.kt": [
+      {
+        "pagina": "tpv/ventas/vender-con-cobrar",
+        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
+      }
+    ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/shortcuts/CouponSubView.kt": [
       {
         "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
-        "sourceRef": "9d6886c2202ab256dcbd7473279d064aa762e865"
+        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/shortcuts/ManualDiscountSubView.kt": [
       {
         "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
-        "sourceRef": "9d6886c2202ab256dcbd7473279d064aa762e865"
+        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/messaging/presentation/TpvMessageViewModel.kt": [
@@ -11212,7 +11218,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/ordering/data/api/CustomerApiService.kt": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "235babb49ea1ac2cccbdd376026cf9971d99f1c0"
+        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/ordering/domain/OrderSyncCoordinator.kt": [
@@ -11224,7 +11230,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/data/api/PaymentApiService.kt": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "235babb49ea1ac2cccbdd376026cf9971d99f1c0"
+        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/data/ledger/BlumonAttemptResolver.kt": [
@@ -12278,7 +12284,7 @@
     "avoqado-tpv:avoqado-server/src/routes/mobile.routes.ts": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "235babb49ea1ac2cccbdd376026cf9971d99f1c0"
+        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
       }
     ],
     "avoqado-tpv:avoqado-server/src/routes/tpv.routes.ts": [
@@ -12364,7 +12370,7 @@
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "235babb49ea1ac2cccbdd376026cf9971d99f1c0"
+        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
       }
     ],
     "avoqado-tpv:avoqado-server/src/routes/tpv/onlineOrders.tpv.routes.ts": [

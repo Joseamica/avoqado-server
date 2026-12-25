@@ -1702,7 +1702,7 @@
       ]
     },
     "tpv/cobro/aplicar-descuento-o-cupon": {
-      "sha256": "73670bba8cecb9482f2cf338e59ac8b002efc9038ce41bbbd67d8b755cea9fb3",
+      "sha256": "bcd0118c5613563f8b74c5461782d4f3e36500df4d5b48eac4b2b048cab9f2a8",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -1901,7 +1901,7 @@
       "requiredPermissions": []
     },
     "tpv/ventas/vender-con-cobrar": {
-      "sha256": "fcac930981fcb270f6c449a6bb972187a373b13728c7144c5b14893553b1eafe",
+      "sha256": "c8c70122c36deaf5bd8c54763e069144242ef5edda20b754fe22145ed4e8790e",
       "requiredPermissions": [
         "payments:create"
       ]

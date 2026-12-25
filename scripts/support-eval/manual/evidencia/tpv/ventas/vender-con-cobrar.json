@@ -1,13 +1,13 @@
 {
   "pagina": "tpv/ventas/vender-con-cobrar",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "235babb49ea1ac2cccbdd376026cf9971d99f1c0",
-  "version": "develop de 2.25.0 + rama feat/hz0e9fdf20-d1e-anticipo-aviso (sin publicar)",
+  "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30",
+  "version": "main de 2.25.0 en 880a5627 (#302, sin publicar)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 914,
+      "linea": 916,
       "cita": "label = \"Cobrar\","
     },
     {
@@ -110,7 +110,7 @@
     {
       "permiso": "payments:create",
       "archivo": "avoqado-server/src/routes/tpv.routes.ts",
-      "linea": 3241
+      "linea": 3280
     }
   ],
   "plan": [],
@@ -119,22 +119,22 @@
     {
       "ruta": "Antes: la tarjeta Cobrar la apaga la configuración de la terminal (showCheckout)",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 904
+      "linea": 906
     },
     {
       "ruta": "Si aparece «Abre la caja primero» en Cobrar: no hay caja abierta",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 685
+      "linea": 687
     },
     {
       "ruta": "Si aparece «Registra tu entrada» en Cobrar: falta registrar la entrada",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 907
+      "linea": 909
     },
     {
       "ruta": "Si aparece «Abre la caja primero»: la caja se abre en «Turnos de caja»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 955
+      "linea": 957
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D1): el aviso del anticipo junto al teclado",
@@ -145,6 +145,11 @@
       "ruta": "Problema (hz:0e9fdf20:D1): el mismo aviso, con la hora de su cita, en la hoja del carrito",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt",
       "linea": 159
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): qué hacer si también cobran en tablet o en Windows, y si sólo cobran con la terminal",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/DescuentoDelClienteUi.kt",
+      "linea": 79
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D1): se pinta en el detalle del carrito",
@@ -166,7 +171,7 @@
     "estado": "NO PROBADO EN APARATO",
     "fotos": [],
     "filasCreadas": [],
-    "nota": "hz:0e9fdf20:D1 (2026-12-25): sólo el aviso del anticipo se probó en una PAX A910S con la app de la rama: con internet, sin internet, con el SERVIDOR mudo y cobrando con el aviso puesto. Después cambió su texto («No le cobres completo: …» y qué hacer con tablet o sólo con terminal), en la misma rama: falta mover sourceRef a ese commit. El resto de la página sigue sin probarse en un aparato. Fotos en docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/pax/."
+    "nota": "hz:0e9fdf20:D1 (2026-12-25): sólo el aviso del anticipo se probó en una PAX A910S, con su texto de hoy: el del teclado, la hoja con las dos salidas (tablet o Windows, y sólo terminal), dos anticipos y cobrando con el aviso puesto. Sin internet, con red lenta y con el SERVIDOR mudo se probó con el texto anterior; la consulta no cambió después. El resto de la página sigue sin probarse en un aparato. Reporte y fotos en docs/audit/2026-12-24-anticipo-al-agendar/full-testing/ del workspace (tpv.md y evidencia/pax/)."
   },
   "codex": {
     "lote": 5,
