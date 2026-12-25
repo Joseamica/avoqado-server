@@ -8,8 +8,8 @@ requiredPermissions:
   - payments:refund
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 430c92545ce1ef99b1fef42c98b5b78c23c17e04
-browserTested: 2026-11-21
+sourceRef: 50c0a86177b986222ea81e360a851f2b58a020cc
+browserTested: 2026-12-24
 keywords:
   - devolver pedido en línea
   - reembolso pedido en línea
@@ -68,7 +68,7 @@ Se devuelve desde el panel: la terminal y el POS no devuelven estos pedidos, y e
   - Si sale «Registrado: ahora sí, dale $… al cliente» (o «Registrado: ahora sí, transfiérele $… al cliente»), ahora sí entrégale el dinero o transfiérelo. Antes de ese aviso no le des nada.
   - Si sale «Ya estaba registrada: revisa si ya se le entregó; no se lo des otra vez», alguien ya la registró: no le des el dinero otra vez.
   - Si sale «Este cobro ya tiene $… devueltos directo en Stripe, por fuera de Avoqado: no le des los $… otra vez. Revisa en Stripe si al cliente ya le llegó. Aquí no se pagó ni se registró nada.», no le des nada: ya se le devolvió desde Stripe.
-- Si dice «Ya no queda nada por reembolsar.», ya se reembolsó todo.
+- Si dice «Ya no queda nada por reembolsar.», ya se reembolsó todo; abajo, en «Reembolsos de este pedido», dice a dónde se fue. En los pedidos que entran solos, uno ya reembolsado trae *Ver reembolso* en lugar de *Reembolsar*.
 - En los pedidos que sí se aceptan («Sí, alguien del personal lo acepta») el botón es *Reembolsar a la tarjeta*: el dinero sólo regresa a la tarjeta y se puede reembolsar una parte.
 
 ## Sin internet

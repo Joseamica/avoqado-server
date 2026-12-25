@@ -9,6 +9,7 @@ requiredPermissions:
   - orders:update
 money: true
 versionMin: 2.25.72
+versionMax: 2.25.87
 sourceRepo: avoqado-android
 sourceRef: cbf6b96d234ecd0e8adf8925bc38817182809015
 deviceTested: 2026-12-05
