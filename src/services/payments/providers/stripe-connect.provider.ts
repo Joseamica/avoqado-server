@@ -660,7 +660,7 @@ export class StripeConnectProvider implements IEcommerceProvider {
     return { amountRefundedCents: charge?.amount_refunded ?? 0, refunds }
   }
 
-  /** hz:0e9fdf20:D6: las devoluciones de la cuenta conectada, con su cargo. Una lista que llega al tope lanza, como `getChargeRefunds`. */
+  /** hz:0e9fdf20:D6: las devoluciones de la cuenta conectada, con su cargo. Stripe las da de la más nueva a la más vieja. */
   async listAccountRefunds(
     merchant: EcommerceMerchantWithProvider,
     input: { createdSince: Date },
@@ -676,7 +676,8 @@ export class StripeConnectProvider implements IEcommerceProvider {
         .autoPagingToArray({ limit: 1000 }),
       limits,
     )
-    if (refunds.length >= 1000) throw new Error(`Stripe trae ${refunds.length} devoluciones de la cuenta: la lista puede venir recortada`)
+    if (refunds.length >= 1000)
+      logger.warn('⚠️ [STRIPE] La cuenta tiene 1,000 devoluciones o más en el periodo: se leen las más nuevas', { connectAccountId })
     return refunds.map(r => {
       const cargo = typeof r.charge === 'object' ? r.charge : null
       return {

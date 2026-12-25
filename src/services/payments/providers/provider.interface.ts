@@ -275,7 +275,7 @@ export interface IEcommerceProvider {
   ): Promise<number>
   /** D661: el cargo del PaymentIntent con lo ya devuelto y TODAS sus devoluciones (también las pendientes). El error sale tal cual. */
   getChargeRefunds(merchant: EcommerceMerchantWithProvider, paymentIntentId: string): Promise<ChargeRefunds>
-  /** Las devoluciones de la cuenta creadas desde esa fecha, la más nueva primero, también las hechas fuera de Avoqado. Con 1,000 lanza. */
+  /** Las devoluciones de la cuenta creadas desde esa fecha, también las hechas fuera de Avoqado: las 1,000 más nuevas, y avisa en el log. */
   listAccountRefunds(
     merchant: EcommerceMerchantWithProvider,
     input: { createdSince: Date },

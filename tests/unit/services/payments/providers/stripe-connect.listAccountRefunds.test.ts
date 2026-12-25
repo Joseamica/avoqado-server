@@ -3,6 +3,8 @@
  * verdad y un transporte de prueba (nada sale a la red).
  */
 import Stripe from 'stripe'
+import logger from '@/config/logger'
+import type { IEcommerceProvider } from '@/services/payments/providers/provider.interface'
 import { StripeConnectProvider } from '@/services/payments/providers/stripe-connect.provider'
 import { BlumonProvider } from '@/services/payments/providers/blumon.provider'
 import { MercadoPagoProvider } from '@/services/payments/providers/mercado-pago.provider'
@@ -85,14 +87,16 @@ describe('listAccountRefunds: las devoluciones de una cuenta de Stripe', () => {
     expect((await p.listAccountRefunds(merchant, DESDE, LIMITES)).map(d => d.refundId)).toEqual(['re_1', 're_2'])
   })
 
-  it('🔴 con 1,000 lanza: nunca recorta en silencio', async () => {
+  it('🔴 con 1,000 entrega las más nuevas y lo dice: una cuenta grande no se queda sin leer', async () => {
     const paginas = Array.from({ length: 10 }, (_, i) => Array.from({ length: 100 }, (_, j) => devolucion({ id: `re_${i}_${j}` })))
-    await expect(adaptador(paginas).p.listAccountRefunds(merchant, DESDE, LIMITES)).rejects.toThrow('recortada')
+    const leidas = await adaptador(paginas).p.listAccountRefunds(merchant, DESDE, LIMITES)
+    expect([leidas.length, leidas[0].refundId]).toEqual([1000, 're_0_0'])
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('1,000 devoluciones'), { connectAccountId: 'acct_x' })
   })
 
   it.each([
-    ['Blumon', () => new BlumonProvider()],
-    ['Mercado Pago', () => new MercadoPagoProvider()],
+    ['Blumon', (): IEcommerceProvider => new BlumonProvider()],
+    ['Mercado Pago', (): IEcommerceProvider => new MercadoPagoProvider()],
   ])('%s no las da', async (_, crear) => {
     await expect(crear().listAccountRefunds(merchant, DESDE, LIMITES)).rejects.toBeInstanceOf(ProviderCapabilityError)
   })

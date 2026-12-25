@@ -3,6 +3,7 @@ import logger from '@/config/logger'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { abrirCasos, type CasoNuevo } from '@/services/moneyCases/abrirCasos'
 import { CATEGORIA_ANTICIPO_SIN_APLICAR } from '@/services/moneyCases/anticiposSinAplicar'
+import { CATEGORIA_SOBRANTE_DEL_ANTICIPO } from '@/services/moneyCases/anticiposSinRespuesta'
 import { CATEGORIA_DEVOLUCION_RECHAZADA } from '@/services/moneyCases/depositosRechazados'
 import { CATEGORIA_COBRO_EN_CANCELADA } from '@/services/payments/cobroDelDeposito'
 import { CATEGORIA_DEVOLUCION_TARDA } from '@/services/payments/devolucionDelDeposito'
@@ -20,7 +21,8 @@ import { withSerializableRetry } from '@/utils/serializableRetry'
  *
  *  - Devuelto completo ⇒ la cita queda «Reembolsado» y su cuenta nace sin descuento. También si Avoqado ya no pudo devolverlo (`FAILED`,
  *    que no se reintenta). La devolución que Avoqado pidió y sigue en camino (`PENDING`) es de `devolucionDelDeposito.ts`: no se toca.
- *  - Devuelto en parte, o con una cuenta que ya se lo descontó ⇒ la cita no cambia y nace un caso de dinero.
+ *  - Devuelto en parte, o ya descontado en la caja (en su cuenta o cobrándole sólo lo que faltaba) ⇒ la cita no cambia y nace un caso de
+ *    dinero, si la clienta debe algo.
  *  - El banco rebotó una devolución que la cita ya daba por hecha ⇒ caso: Stripe dice primero «hecha» y días después «fallida».
  *
  * Lee Stripe en la tarea de cada hora, 30 días hacia atrás: una vuelta perdida la cubre la siguiente.
@@ -34,6 +36,8 @@ const POR_DEVOLVER = {
   depositStatus: { in: ['PAID', 'FORFEITED'] },
   OR: [{ refundStatus: null }, { refundStatus: 'FAILED' }],
 } satisfies Prisma.ReservationWhereInput
+/** «Le cobramos sólo lo que faltaba»: se lo descontaron en la caja, sin cuenta en Avoqado. Con la devolución pedida, le cobraron todo. */
+const LO_COBRARON_EN_LA_CAJA = { depositSettledAt: { not: null }, refundStatus: null } satisfies Prisma.ReservationWhereInput
 const REEMBOLSADA = { depositStatus: 'REFUNDED' } satisfies Prisma.ReservationWhereInput
 
 /** Una cuenta suya ya descontó el depósito y sigue contando: viva, o juntada con otra. */
@@ -58,6 +62,8 @@ const CITA = {
   status: true,
   depositStatus: true,
   depositProcessorRef: true,
+  depositSettledAt: true,
+  refundStatus: true,
 } satisfies Prisma.ReservationSelect
 type Cita = Prisma.ReservationGetPayload<{ select: typeof CITA }>
 
@@ -67,7 +73,8 @@ export async function registrarDevolucionesPorFuera(): Promise<number> {
   const { fallidas } = await recorrerCuentasDeStripe({
     where: { reservations: { some: { depositProcessorRef: { not: null }, OR: [POR_DEVOLVER, REEMBOLSADA] } } },
     porCuenta: async cuenta => {
-      devueltas += await revisarCuenta(cuenta)
+      const suyas = await revisarCuenta(cuenta)
+      devueltas += suyas
     },
   })
   if (fallidas.length > 0)
@@ -107,50 +114,43 @@ async function revisarCuenta(cuenta: CuentaDeStripe): Promise<number> {
 async function registrar(cita: Cita, devoluciones: AccountRefund[]): Promise<boolean> {
   const { chargeAmountCents, chargeRefundedCents } = devoluciones[0]
   const completa = chargeRefundedCents >= chargeAmountCents
+  const enCamino = devoluciones.some(d => d.status === 'PENDING')
 
   if (cita.depositStatus === 'REFUNDED') {
     const rebotada = devoluciones.find(d => d.status === 'FAILED')
     if (rebotada && !completa) await abrirCasos(prisma, [casoRebotada(cita, rebotada)])
+    // La devolvió otra vez, o Avoqado devolvió lo que faltaba: ya no se debe nada.
+    if (completa && !enCamino) await cerrarSusCasos(prisma, cita.id, SE_CIERRAN)
     return false
   }
   // Una pendiente ya cuenta en el cargo, pero todavía puede fallar: se decide cuando Stripe la termine.
-  if (chargeRefundedCents === 0 || devoluciones.some(d => d.status === 'PENDING')) return false
-  const caso = casoDevueltoPorFuera(cita, devoluciones[0])
-  if (!completa) {
-    await abrirCasos(prisma, [caso])
-    return false
-  }
+  if (chargeRefundedCents === 0 || enCamino) return false
 
   const { refundId, createdAt } = devoluciones.find(d => d.status === 'SUCCEEDED') ?? devoluciones[0]
   const { id, venueId } = cita
   // SERIALIZABLE, como la llegada que abre la cuenta con el descuento: si se cruzan, una de las dos se repite y ve a la otra.
   const quedo = await withSerializableRetry(
     async tx => {
-      const { count } = await tx.reservation.updateMany({
-        where: { AND: [{ id, venueId }, POR_DEVOLVER, { orders: { none: yaSeLoDescontaron() } }] },
-        data: {
-          depositStatus: 'REFUNDED',
-          depositRefundedAt: createdAt,
-          refundStatus: 'SUCCEEDED',
-          refundRequestedAt: createdAt,
-          refundProcessorRef: refundId,
-          refundFailedReason: null,
-        },
-      })
-      if (count === 1) {
-        await tx.moneyAnomaly.updateMany({
-          where: { reservationId: id, category: { in: SE_CIERRAN }, resolvedAt: null },
+      if (completa) {
+        const { count } = await tx.reservation.updateMany({
+          where: { AND: [{ id, venueId }, POR_DEVOLVER, { orders: { none: yaSeLoDescontaron() } }], NOT: LO_COBRARON_EN_LA_CAJA },
           data: {
-            resolvedAt: new Date(),
-            resolvedBy: 'SYSTEM',
-            resolution: 'El negocio lo devolvió completo desde su Stripe',
-            resolutionKind: 'DEVUELTO',
+            depositStatus: 'REFUNDED',
+            depositRefundedAt: createdAt,
+            refundStatus: 'SUCCEEDED',
+            refundRequestedAt: createdAt,
+            refundProcessorRef: refundId,
+            refundFailedReason: null,
           },
         })
-        return true
+        if (count === 1) {
+          await cerrarSusCasos(tx, id, SE_CIERRAN)
+          return true
+        }
       }
-      // No cambió: o ya se lo descontaron, o alguien pidió la devolución en este momento y ya tiene su dueño.
-      if (await tx.reservation.count({ where: { AND: [{ id, venueId }, POR_DEVOLVER] } })) await abrirCasos(tx, [caso])
+      // En parte, o ya se lo descontaron. Si alguien pidió la devolución en este momento, ya tiene su dueño.
+      const sigue = await tx.reservation.findFirst({ where: { AND: [{ id, venueId }, POR_DEVOLVER] }, select: CITA })
+      if (sigue) await abrirElCaso(tx, sigue, devoluciones[0])
       return false
     },
     { etiqueta: 'devolucionPorFuera' },
@@ -166,32 +166,75 @@ async function registrar(cita: Cita, devoluciones: AccountRefund[]): Promise<boo
   return quedo
 }
 
-function casoDevueltoPorFuera(cita: Cita, ultima: AccountRefund): CasoNuevo {
+const cerrarSusCasos = (
+  db: Pick<Prisma.TransactionClient, 'moneyAnomaly'>,
+  reservationId: string,
+  categorias: string[],
+  menosEl?: string,
+) =>
+  db.moneyAnomaly.updateMany({
+    where: { reservationId, category: { in: categorias }, resolvedAt: null, ...(menosEl ? { stripeEventId: { not: menosEl } } : {}) },
+    data: {
+      resolvedAt: new Date(),
+      resolvedBy: 'SYSTEM',
+      resolution: 'El negocio lo devolvió desde su Stripe',
+      resolutionKind: 'DEVUELTO',
+    },
+  })
+
+/** Lo devuelto por fuera que la cita no puede reflejar. Pide cobrar sólo lo que la clienta de verdad debe; si no debe nada, no hay caso. */
+async function abrirElCaso(tx: Prisma.TransactionClient, cita: Cita, ultima: AccountRefund): Promise<void> {
   const [cobrado, devuelto] = [fromStripeAmount(ultima.chargeAmountCents), fromStripeAmount(ultima.chargeRefundedCents)]
-  const queHacer =
-    cita.depositStatus === 'FORFEITED'
-      ? `Avoqado cuenta los ${enPesos(cobrado)} como retenidos: explica por qué se devolvió sólo una parte`
-      : `su cuenta le descuenta los ${enPesos(cobrado)}: pide que le cobren ${enPesos(devuelto)} en la caja, o explica por qué no`
-  return {
-    category: CATEGORIA_DEVUELTO_POR_FUERA,
-    // Con lo devuelto en la llave: si después devuelve otra parte, es otro caso.
-    key: `deposito-devuelto-por-fuera:${cita.depositProcessorRef}:${ultima.chargeRefundedCents}`,
-    venueId: cita.venueId,
-    amount: devuelto,
-    reservationId: cita.id,
-    expectedState: {
-      venueId: cita.venueId,
-      reservationId: cita.id,
-      confirmationCode: cita.confirmationCode,
-      motivo: `El negocio devolvió ${enPesos(devuelto)} de ${enPesos(cobrado)} desde su propio Stripe y ${queHacer}`,
+  const quedo = cobrado.minus(devuelto)
+  const { _sum } = await tx.payment.aggregate({
+    where: {
+      status: 'COMPLETED',
+      type: { not: 'REFUND' },
+      tenderType: { is: { systemKind: 'RESERVATION_PREPAYMENT' } },
+      order: { reservationId: cita.id, ...yaSeLoDescontaron() },
     },
-    observedState: {
-      estado: cita.status,
-      deposito: cobrado.toFixed(2),
-      devuelto: devuelto.toFixed(2),
-      devolucion: ultima.refundId,
-    },
+    _sum: { amount: true },
+  })
+  const descontado = _sum.amount ?? (cita.depositSettledAt && !cita.refundStatus ? cobrado : null)
+
+  let amount = devuelto
+  let queHacer = `su cuenta le descuenta los ${enPesos(cobrado)} completos: pide que le cobren ${enPesos(devuelto)} en la caja, o explica por qué no`
+  if (descontado) {
+    // El anticipo era más que la cuenta y lo devuelto fue lo que sobraba: su caso ya está atendido.
+    if (quedo.lte(descontado)) await cerrarSusCasos(tx, cita.id, [CATEGORIA_SOBRANTE_DEL_ANTICIPO])
+    amount = descontado.minus(quedo)
+    if (amount.lte(0)) return
+    queHacer = `en la caja ya le habían descontado ${enPesos(descontado)}: pide que le cobren ${enPesos(amount)}, o explica por qué no`
+  } else if (cita.refundStatus === 'FAILED') {
+    amount = quedo
+    queHacer = `Avoqado no pudo devolver el resto: devuélvele ${enPesos(quedo)}, o explica por qué no`
+  } else if (cita.depositStatus === 'FORFEITED' || cita.status === 'NO_SHOW' || cita.status === 'CANCELLED') {
+    queHacer = `se quedó con ${enPesos(quedo)}, pero Avoqado cuenta los ${enPesos(cobrado)} completos: explica por qué devolvió sólo una parte`
   }
+  // Con lo devuelto en la llave: si después devuelve otra parte, es otro caso y el de antes ya no vale.
+  const key = `deposito-devuelto-por-fuera:${cita.depositProcessorRef}:${ultima.chargeRefundedCents}`
+  await cerrarSusCasos(tx, cita.id, [CATEGORIA_DEVUELTO_POR_FUERA], key)
+  await abrirCasos(tx, [
+    {
+      category: CATEGORIA_DEVUELTO_POR_FUERA,
+      key,
+      venueId: cita.venueId,
+      amount,
+      reservationId: cita.id,
+      expectedState: {
+        venueId: cita.venueId,
+        reservationId: cita.id,
+        confirmationCode: cita.confirmationCode,
+        motivo: `El negocio devolvió ${enPesos(devuelto)} de ${enPesos(cobrado)} desde su propio Stripe y ${queHacer}`,
+      },
+      observedState: {
+        estado: cita.status,
+        deposito: cobrado.toFixed(2),
+        devuelto: devuelto.toFixed(2),
+        devolucion: ultima.refundId,
+      },
+    },
+  ])
 }
 
 function casoRebotada(cita: Cita, rebotada: AccountRefund): CasoNuevo {

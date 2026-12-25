@@ -19,7 +19,10 @@ import prisma from '@/utils/prismaClient'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { checkInReservationAndOpenOrder, undoCheckInConSello, type CheckInActor } from '@/services/reservation/checkIn.service'
 import { PRESUPUESTO_DEL_SELLO } from '@/services/wallet/stampLedger.service'
-import { withDeadlockRetry } from '@/utils/serializableRetry'
+import { withDeadlockRetry, withSerializableRetry } from '@/utils/serializableRetry'
+import { abrirCuentaDeLaLlegadaEnTx } from '@/services/reservation/createOrderFromReservation'
+import { ensureReservationPrepaymentTender } from '@/services/reservation/reservationPrepaymentTender'
+import { CATEGORIA_SOBRANTE_DEL_ANTICIPO } from '@/services/moneyCases/anticiposSinRespuesta'
 import { registrarDevolucionesPorFuera, CATEGORIA_DEVUELTO_POR_FUERA } from '@/services/payments/devolucionesPorFuera'
 import { CATEGORIA_DEVOLUCION_RECHAZADA, llaveDeDevolucionRechazada } from '@/services/moneyCases/depositosRechazados'
 import { devolucionPedida } from '@/services/payments/devolucionDelDeposito'
@@ -37,6 +40,7 @@ describe('D6 · depósito devuelto desde el Stripe del negocio (integration, rea
   let staffId: string | undefined
   let actor: CheckInActor
   let productId: string
+  let baratoId: string
   let merchantId: string
 
   beforeAll(async () => {
@@ -60,6 +64,11 @@ describe('D6 · depósito devuelto desde el Stripe del negocio (integration, rea
     productId = (
       await prisma.product.create({
         data: { venueId: venue.id, sku: `D6-${RUN}`, name: 'Masaje', categoryId: category.id, price: new Prisma.Decimal(800) },
+      })
+    ).id
+    baratoId = (
+      await prisma.product.create({
+        data: { venueId: venue.id, sku: `D6-B-${RUN}`, name: 'Cejas', categoryId: category.id, price: new Prisma.Decimal(200) },
       })
     ).id
     const stripe = await prisma.paymentProvider.upsert({
@@ -157,6 +166,17 @@ describe('D6 · depósito devuelto desde el Stripe del negocio (integration, rea
     })
   const pagosDeSusCuentas = (reservationId: string) =>
     prisma.payment.findMany({ where: { order: { reservationId, status: { notIn: ['CANCELLED', 'DELETED'] } } } })
+
+  /** Hasta que otra transacción quede formada detrás de la fila de una reserva. */
+  const esperarQueEspere = async () => {
+    for (const limite = Date.now() + 10_000; ; await new Promise(fin => setTimeout(fin, 25))) {
+      const [{ n }] = await prisma.$queryRaw<Array<{ n: number }>>`
+        SELECT count(*)::int AS n FROM pg_stat_activity
+        WHERE datname = current_database() AND wait_event_type = 'Lock' AND query ILIKE '%"Reservation"%'`
+      if (n > 0) return
+      if (Date.now() > limite) throw new Error('la tarea no llegó a formarse')
+    }
+  }
 
   beforeEach(() => provider.listAccountRefunds.mockReset())
 
@@ -323,6 +343,126 @@ describe('D6 · depósito devuelto desde el Stripe del negocio (integration, rea
         descontado ? { descontado: 1, depositStatus: 'PAID', casos: 1 } : { descontado: 0, depositStatus: 'REFUNDED', casos: 0 },
       )
     }
+  })
+
+  it('🔴 cruce forzado: la llegada ya descontó y no ha terminado; la tarea la espera, se repite y la ve', async () => {
+    const r = await pagada({ status: 'CHECKED_IN', checkedInAt: new Date() })
+    await ensureReservationPrepaymentTender(prisma, venueId!)
+    let tarea: Promise<number> | undefined
+    await withSerializableRetry(
+      async tx => {
+        await abrirCuentaDeLaLlegadaEnTx(tx, { reservationId: r.id, venueId: venueId!, createdByStaffId: staffId! })
+        tarea ??= correr(enStripe(r, [[300]]))
+        await esperarQueEspere()
+      },
+      { reintentarInterbloqueo: true, etiqueta: 'prueba' },
+    )
+    expect(await tarea).toBe(0)
+    expect(await leer(r.id)).toMatchObject({ depositStatus: 'PAID', refundStatus: null })
+    expect((await pagosDeSusCuentas(r.id)).map(p => Number(p.amount))).toEqual([300])
+    expect(await casos(r.id)).toHaveLength(1)
+  })
+
+  describe('el caso pide sólo lo que de verdad falta', () => {
+    const motivo = async (id: string) => (await casos(id)).map(c => [Number(c.amount), (c.expectedState as { motivo: string }).motivo])
+
+    it('🔴 en la caja le cobraron sólo lo que faltaba, sin cuenta: la cita no cambia y piden cobrarle los $300', async () => {
+      const r = await pagada({ status: 'CHECKED_IN', depositSettledAt: new Date() })
+      expect(await correr(enStripe(r, [[300]]))).toBe(0)
+      expect(await leer(r.id)).toMatchObject({ depositStatus: 'PAID', refundStatus: null })
+      expect(await motivo(r.id)).toEqual([[300, expect.stringContaining('ya le habían descontado $300: pide que le cobren $300')]])
+    })
+
+    it('en la caja le cobraron todo y Avoqado no pudo devolver: devuelto por fuera, «Reembolsado» y sin caso', async () => {
+      const r = await pagada({ status: 'CHECKED_IN', depositSettledAt: new Date(), ...devolucionPedida(), refundStatus: 'FAILED' })
+      expect(await correr(enStripe(r, [[300]]))).toBe(1)
+      expect(await casos(r.id)).toHaveLength(0)
+    })
+
+    it('🔴 Avoqado no pudo devolver y el dueño devolvió sólo una parte: falta devolverle el resto, no cobrarle', async () => {
+      const r = await pagada({ status: 'CANCELLED', ...devolucionPedida(), refundStatus: 'FAILED' })
+      expect(await correr(enStripe(r, [[100]]))).toBe(0)
+      expect(await motivo(r.id)).toEqual([[200, expect.stringContaining('devuélvele $200')]])
+    })
+
+    it('🔴 no llegó y le devolvieron la mitad: nadie manda a cobrarle', async () => {
+      const r = await pagada({ status: 'NO_SHOW', noShowAt: new Date() })
+      expect(await correr(enStripe(r, [[150]]))).toBe(0)
+      const [[monto, texto]] = await motivo(r.id)
+      expect(monto).toBe(150)
+      expect(texto).toContain('se quedó con $150')
+      expect(texto).not.toContain('caja')
+    })
+
+    it('🔴 el anticipo era más que la cuenta y devolvió justo lo que sobraba: no debe nada y el caso del sobrante se cierra', async () => {
+      const r = await pagada({ productId: baratoId })
+      await llegada(r.id)
+      expect((await pagosDeSusCuentas(r.id)).map(p => Number(p.amount))).toEqual([200])
+      await prisma.moneyAnomaly.create({
+        data: {
+          category: CATEGORIA_SOBRANTE_DEL_ANTICIPO,
+          stripeEventId: `sobrante-${r.id}`,
+          reservationId: r.id,
+          venueId,
+          expectedState: {},
+          observedState: {},
+        },
+      })
+      await correr(enStripe(r, [[100]]))
+      expect(await casos(r.id)).toEqual([
+        expect.objectContaining({ category: CATEGORIA_SOBRANTE_DEL_ANTICIPO, resolvedBy: 'SYSTEM', resolutionKind: 'DEVUELTO' }),
+      ])
+
+      await correr(enStripe(r, [[200], [100]]))
+      expect((await motivo(r.id))[1]).toEqual([200, expect.stringContaining('descontado $200: pide que le cobren $200')])
+    })
+
+    it('devolvió otra parte: queda abierto sólo el caso nuevo, con el total', async () => {
+      const r = await pagada()
+      await correr(enStripe(r, [[100]]))
+      await correr(enStripe(r, [[50], [100]]))
+      expect((await casos(r.id)).map(c => [Number(c.amount), c.resolvedAt === null])).toEqual([
+        [100, false],
+        [150, true],
+      ])
+    })
+
+    it('🔴 el banco la rebotó y el dueño la repitió bien: el caso «devuélvelo por otra vía» se cierra solo', async () => {
+      const r = await pagada()
+      await correr(enStripe(r, [[300]]))
+      await correr(enStripe(r, [[300, 'FAILED']], 0))
+      expect(await casos(r.id)).toEqual([expect.objectContaining({ resolvedAt: null })])
+      await correr(
+        enStripe(
+          r,
+          [
+            [300, 'PENDING'],
+            [300, 'FAILED'],
+          ],
+          300,
+        ),
+      )
+      expect(await casos(r.id)).toEqual([expect.objectContaining({ resolvedAt: null })])
+      await correr(enStripe(r, [[300], [300, 'FAILED']], 300))
+      expect(await casos(r.id)).toEqual([expect.objectContaining({ resolvedBy: 'SYSTEM', resolutionKind: 'DEVUELTO' })])
+    })
+
+    it('devolvió una parte y después Avoqado devolvió el resto: el caso se cierra solo', async () => {
+      const r = await pagada()
+      await correr(enStripe(r, [[100]]))
+      await prisma.reservation.update({
+        where: { id: r.id },
+        data: {
+          status: 'CANCELLED',
+          ...devolucionPedida(),
+          depositStatus: 'REFUNDED',
+          refundStatus: 'SUCCEEDED',
+          depositRefundedAt: new Date(),
+        },
+      })
+      expect(await correr(enStripe(r, [[200], [100]]))).toBe(0)
+      expect(await casos(r.id)).toEqual([expect.objectContaining({ resolvedBy: 'SYSTEM', resolutionKind: 'DEVUELTO' })])
+    })
   })
 
   it('un pedido en línea u otro cobro de la misma cuenta no mueve ninguna cita, y una cuenta que no contesta no tumba la vuelta', async () => {
