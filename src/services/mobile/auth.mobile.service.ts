@@ -132,6 +132,7 @@ export async function verifyPasskeyAssertion(
   challengeKey?: string,
   rememberMe?: boolean,
   deviceId?: string,
+  ipAddress?: string,
 ) {
   logger.info(`🔐 [PASSKEY] Verifying assertion for credential: ${credential.id.substring(0, 20)}...`)
 
@@ -320,6 +321,7 @@ export async function verifyPasskeyAssertion(
     entity: 'Staff',
     entityId: staff.id,
     data: { source: 'mobile', method: 'passkey', role: selectedVenue.role },
+    ipAddress,
   })
 
   // 9. Fetch custom role permissions
@@ -622,7 +624,14 @@ export type StaffDelLoginPos = Prisma.StaffGetPayload<{ select: typeof STAFF_DEL
  * @param rememberMe - Whether to extend token expiration (30 days vs 24 hours)
  * @returns Login result with tokens and user data
  */
-export async function loginWithEmail(email: string, password: string, rememberMe?: boolean, deviceId?: string, puedeElegir = false) {
+export async function loginWithEmail(
+  email: string,
+  password: string,
+  rememberMe?: boolean,
+  deviceId?: string,
+  puedeElegir = false,
+  ipAddress?: string,
+) {
   logger.info(`🔐 [MOBILE AUTH] Login attempt for: ${email}`)
 
   // 1. Find staff with all active venues
@@ -650,7 +659,7 @@ export async function loginWithEmail(email: string, password: string, rememberMe
     throw new ForbiddenError('Por favor verifica tu correo electrónico antes de iniciar sesión.')
   }
 
-  return emitirSesionDelPos(staff, 'password', rememberMe, deviceId, puedeElegir)
+  return emitirSesionDelPos(staff, 'password', rememberMe, deviceId, puedeElegir, ipAddress)
 }
 
 /**
@@ -667,6 +676,7 @@ export async function emitirSesionDelPos(
   rememberMe: boolean | undefined,
   deviceId: string | undefined,
   puedeElegir = false,
+  ipAddress?: string,
 ) {
   // 5. Check venue access
   const staff = { ...cuenta, venues: await ordenarSucursalesParaEntrar(cuenta.id, cuenta.venues, deviceId) }
@@ -713,6 +723,7 @@ export async function emitirSesionDelPos(
       entity: 'Staff',
       entityId: staff.id,
       data: { source: 'mobile', method: metodo, role: selectedVenue.role },
+      ipAddress,
     })
   }
 
@@ -888,7 +899,7 @@ export function pickOperationalVenueForLogin<T extends { venue: VenueConAlta }>(
  *   traía el refresh token.
  * @returns New access token and optionally new refresh token
  */
-export async function refreshAccessToken(refreshToken: string, requestedVenueId?: string, entrando = false) {
+export async function refreshAccessToken(refreshToken: string, requestedVenueId?: string, entrando = false, ipAddress?: string) {
   logger.info('🔐 [MOBILE AUTH] Token refresh attempt')
 
   // 1. Verify refresh token
@@ -1131,6 +1142,7 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
       entity: 'Staff',
       entityId: staff.id,
       data: { source: 'mobile', method: session?.authMethod.toLowerCase() ?? 'password', role: requested.role },
+      ipAddress,
     })
   }
 

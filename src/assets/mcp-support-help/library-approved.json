@@ -440,7 +440,14 @@
       "requiredPermissions": []
     },
     "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar": {
-      "sha256": "488e839386f30e80bc7bb19239e9cf44ec8d30cf92d80cfc44d6342aa4a848a8",
+      "sha256": "4f321a74a635f63e9a763ad539405c130cefcdea1e1879883d6d95357cde5b69",
+      "requiredPermissions": [
+        "payments:create",
+        "orders:update"
+      ]
+    },
+    "android/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar": {
+      "sha256": "0a38ab416316029c4fec0dc809175441a680b6150a6bbf8770681d9e25e9379a",
       "requiredPermissions": [
         "payments:create",
         "orders:update"
@@ -1204,21 +1211,27 @@
       ]
     },
     "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea": {
-      "sha256": "e58dbd43e3459652ab18fdca7953b95211f707e2a362974ce7152f1e53e574ca",
+      "sha256": "ce804ea0714f10ab24a0ba09f98a5012a6d9ba10db7d71b166ad5c5244ea1108",
       "requiredPermissions": [
         "payments:refund"
       ]
     },
     "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos": {
-      "sha256": "4861e71026649d6bf7f1e0bd6ed413ca8537acecfb231c9cf889f3711e29d5a1",
+      "sha256": "fa1d18078af5778fdce63a7a43743c61049420f6ec96493f7d7c7d703f5734e3",
       "requiredPermissions": [
         "online-orders:manage"
       ],
       "featureCode": "ONLINE_ORDERING",
       "gateKind": "FEATURE"
     },
+    "dashboard/pedidos-en-linea/pedidos-pagados-sin-llegada-registrada": {
+      "sha256": "ec2956e190829b220120707584ed1a8b225f7083bddc64015a5194849c2b5409",
+      "requiredPermissions": [
+        "orders:update"
+      ]
+    },
     "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea": {
-      "sha256": "b980c74f324af348de3b5a4df5cff76120306caad7cffc47370aba1362e8d519",
+      "sha256": "e478cebfa2ce98b60e1e09ee1abfcc2d96e5f37d967a1d16721e119ea1ac56ba",
       "requiredPermissions": [
         "creditPacks:read",
         "menu:update"
@@ -1319,7 +1332,7 @@
       ]
     },
     "dashboard/reportes/dia-de-negocio": {
-      "sha256": "8268262b237e8ebabf9b39fa1ad3d4d82d55f448235c43a5db891bd16b79ad88",
+      "sha256": "d12dea6f967c098da6f8b04b22d9a319d482680562da2582de136e89f0d7d49c",
       "requiredPermissions": [
         "home:read",
         "reports:read"
@@ -1342,7 +1355,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reportes/revisar-reportes-avanzados": {
-      "sha256": "081400349064e97c5ba02ab881404d04fa2592bae9ed662c6a49ee03c4cb65e0",
+      "sha256": "be005eb8193a39a1d3e9cc50a5e7f15845f15a193e9c450cc2a698de918ccf15",
       "requiredPermissions": [
         "reports:read"
       ]
@@ -1809,7 +1822,14 @@
       ]
     },
     "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar": {
-      "sha256": "3678d30d5ae2ca07cf24e9d2c1962b17f4a3288760f89c51313aaa7d8a08f7c6",
+      "sha256": "08bdfcdbc496cb32a8faa077532af23f75135c11c77db1a0620a5fa22f69e7ff",
+      "requiredPermissions": [
+        "payments:create",
+        "orders:update"
+      ]
+    },
+    "tpv/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar": {
+      "sha256": "205806a3665c506686603167f44bd348b56d1e3d821a8e3592d4708be756a416",
       "requiredPermissions": [
         "payments:create",
         "orders:update"
@@ -2297,6 +2317,13 @@
     "windows/ordenes/cambiar-o-quitar-articulos-del-carrito": {
       "sha256": "afcd642ba25cb4136fa10f0fc0b44dc425feceb8bd164bd92b743a14a02e81d1",
       "requiredPermissions": []
+    },
+    "windows/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar": {
+      "sha256": "6fc053ce6d9c0cfe5ba0859c54f47669e4e9d5429431a75d6d1764286e25baaf",
+      "requiredPermissions": [
+        "payments:create",
+        "orders:update"
+      ]
     },
     "windows/pedidos-en-linea/pedidos-para-la-salida-de-una-clase": {
       "sha256": "6ed38cf01acb569c5a8e665139d843bba7850f70e2631265ed36c66f9b15c98e",

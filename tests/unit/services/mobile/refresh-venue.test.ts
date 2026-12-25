@@ -23,6 +23,8 @@ import * as jwtService from '@/jwt.service'
 import * as grants from '@/services/auth/refreshGrant.service'
 import * as sessionService from '@/services/auth/session.service'
 import { refreshAccessToken } from '@/services/mobile/auth.mobile.service'
+import { logAction } from '@/services/dashboard/activity-log.service'
+import { refresh } from '@/controllers/mobile/auth.mobile.controller'
 
 jest.mock('@/services/auth/refreshGrant.service')
 
@@ -628,5 +630,31 @@ describe('refresco: la primera renovación de una sesión de relevo pendiente la
     await refreshAccessToken('refresh-viejo')
 
     expect(activar).not.toHaveBeenCalled()
+  })
+})
+
+// hz:3171ad3c:D2 · detrás de Cloudflare `req.ip` es el borde; la persona viaja en CF-Connecting-IP.
+const IP_DE_LA_PERSONA = '203.0.113.14'
+const peticion = (over: Record<string, unknown> = {}, cabeceras: Record<string, string> = {}) =>
+  ({
+    body: {},
+    params: {},
+    cookies: {},
+    ip: '172.70.0.1',
+    get: () => undefined,
+    ...over,
+    headers: { 'cf-connecting-ip': IP_DE_LA_PERSONA, ...cabeceras },
+  }) as any
+const respuesta = () => {
+  const res: any = {}
+  for (const k of ['status', 'json', 'cookie', 'clearCookie']) res[k] = jest.fn(() => res)
+  return res
+}
+
+describe('app · quien elige sucursal al entrar queda con su dirección', () => {
+  it('refresco con la sucursal elegida', async () => {
+    const req = peticion({ body: { refreshToken: 'refresh-viejo', venueId: 'otro_venue' } }, { 'x-puede-elegir-sucursal': '1' })
+    await refresh(req, respuesta(), jest.fn())
+    expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'STAFF_LOGIN', ipAddress: IP_DE_LA_PERSONA }))
   })
 })

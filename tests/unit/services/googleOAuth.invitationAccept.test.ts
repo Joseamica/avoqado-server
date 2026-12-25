@@ -127,6 +127,11 @@ jest.mock('../../../src/services/staffOrganization.service', () => ({
 }))
 
 import { loginWithGoogle } from '../../../src/services/dashboard/googleOAuth.service'
+import {
+  GOOGLE_OAUTH_STATE_COOKIE,
+  googleOAuthCallback,
+  googleOneTapLogin,
+} from '../../../src/controllers/dashboard/googleOAuth.controller'
 
 // Un servidor con Google configurado: sin GOOGLE_CLIENT_ID el panel rechaza todo token (hz:6bfcd3a1:D1).
 process.env.GOOGLE_CLIENT_ID = 'cliente-del-panel'
@@ -511,5 +516,41 @@ describe('loginWithGoogle — invitation acceptance parity with the password pat
       expect(logAction).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'INVITATION_ACCEPTED' }))
       expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'STAFF_LOGIN', staffId: 'new-staff-1' }))
     })
+  })
+})
+
+// hz:3171ad3c:D2 · detrás de Cloudflare `req.ip` es el borde; la persona viaja en CF-Connecting-IP.
+const IP_DE_LA_PERSONA = '203.0.113.12'
+const peticion = (over: Record<string, unknown> = {}, cabeceras: Record<string, string> = {}) =>
+  ({
+    body: {},
+    params: {},
+    cookies: {},
+    ip: '172.70.0.1',
+    get: () => undefined,
+    ...over,
+    headers: { 'cf-connecting-ip': IP_DE_LA_PERSONA, ...cabeceras },
+  }) as any
+const respuesta = () => {
+  const res: any = {}
+  for (const k of ['status', 'json', 'cookie', 'clearCookie']) res[k] = jest.fn(() => res)
+  return res
+}
+
+describe('panel con Google · la bitácora guarda la dirección de la persona', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    state.existingStaff = buildStaffAfterCreate(['venue-1'])
+  })
+
+  it('botón de Google', async () => {
+    const req = peticion({ cookies: { [GOOGLE_OAUTH_STATE_COOKIE]: 'estado' }, body: { token: 'id-token', state: 'estado' } })
+    await googleOAuthCallback(req, respuesta(), jest.fn())
+    expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'STAFF_LOGIN', ipAddress: IP_DE_LA_PERSONA }))
+  })
+
+  it('One Tap', async () => {
+    await googleOneTapLogin(peticion({ body: { credential: 'id-token' } }), respuesta(), jest.fn())
+    expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'STAFF_LOGIN', ipAddress: IP_DE_LA_PERSONA }))
   })
 })

@@ -39,6 +39,7 @@ import { registrarEntradaDeCampo, registrarSalidaDeCampo } from '@/services/tpv/
 import { registrarVentaDeCampo } from '@/services/tpv/campo/ventaDeCampo.service'
 import { recordPromoterPing } from '@/services/promoters/promoterLocation.service'
 import prisma from '@/utils/prismaClient'
+import { ipDelCliente } from '@/utils/clientIp'
 
 const router = Router()
 
@@ -133,7 +134,7 @@ router.post(
   autenticarCelular,
   porCelular,
   validateRequest(entrarConPinSchema),
-  conDatos((req, res) => entrarConPin(res.locals.celular, req.body)),
+  conDatos((req, res) => entrarConPin(res.locals.celular, req.body, ipDelCliente(req))),
 )
 
 /**

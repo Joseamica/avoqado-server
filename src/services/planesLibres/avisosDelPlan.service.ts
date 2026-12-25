@@ -44,7 +44,9 @@ import { conNegocio } from '@/services/demo/candadoDemo'
 import { fechaCorta, registroEstrenado } from '@/services/depositos/depositos.service'
 import emailService from '@/services/email.service'
 import { listaDeNombres } from '@/services/credits/coberturaDelSaldo'
+import { formatoPesos } from '@/services/giftCards/giftCardLimits'
 import { DE_LA_COMPRA, pagadoHasta } from '@/services/launchCampaigns/hybridCoverage'
+import type { HybridQuoteSnapshot } from '@/services/launchCampaigns/hybridPurchase.service'
 import { COMPRA_SIN_TERMINAR } from '@/services/launchCampaigns/launchCampaignEnums'
 import { guardarLaTarjetaConQuePague, stripe } from '@/services/stripe.service'
 import { billingPageUrl } from '@/utils/dashboardLinks'
@@ -317,7 +319,7 @@ async function correoDeGratisConFunciones(
     estadoDelPlan(venueId, new Date(Math.max(ahora.getTime(), Date.now()))),
     prisma.hybridContract.findMany({
       where: { venueId, planId: null, endedAt: null, purchase: { acceptedAt: aceptadaEn, status: 'COMPLETED' } },
-      select: { paidThrough: true, publication: { select: { name: true } } },
+      select: { paidThrough: true, publication: { select: { name: true } }, purchase: { select: { quote: true } } },
       orderBy: { id: 'asc' },
       take: 8,
     }),
@@ -325,11 +327,16 @@ async function correoDeGratisConFunciones(
   ])
   const pagadas = funciones[0]?.paidThrough
   if (manda.fuente !== 'NINGUNO' || !pagadas) return null
+  // Este correo es donde puede volver a ver cuánto le quedó: «Tu plan» no lo dice.
+  const aFavor = Number((funciones[0].purchase.quote as unknown as HybridQuoteSnapshot).creditBalanceAfter)
   return {
     subject: `Tu negocio pasó a ${gratis} y conserva tus funciones`,
     lineas: [
       `Tu plan terminó y tu negocio pasó a ${gratis}. Conservas ${listaDeNombres(funciones.map(c => c.publication.name))}.`,
-      `El siguiente cobro es el ${fechaCorta(pagadas, venue.zona)}. Si te quedó saldo a favor, se usa primero.`,
+      `El siguiente cobro es el ${fechaCorta(pagadas, venue.zona)}.`,
+      ...(aFavor > 0
+        ? [`Te quedan ${formatoPesos(aFavor)} a favor: se usan solos en tus siguientes cobros; no se regresan a tu tarjeta.`]
+        : []),
     ],
     botones: [{ label: 'Ver mis contratos', url: billingPageUrl(venue.slug) }],
   }

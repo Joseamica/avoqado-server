@@ -64,6 +64,7 @@ En **Ventas por categoría** y en **Ventas por producto** toca **Horas de los in
 - También cuentan las cuentas abiertas que todavía no se cobran, así que el número de un turno puede subir si a una de esas cuentas le agregan productos.
 - Estos dos reportes suman lo vendido con cualquier forma de pago. El efectivo esperado del corte de caja también cuenta el fondo, las entradas y los retiros, así que pueden ser distintos.
 - Un horario puede pasar de medianoche: de 20:00 a 02:00 trae la noche completa, hasta las 02:00 con 59 segundos, y la pantalla avisa **Termina al día siguiente.** Toda la noche sale en la fecha en que empieza, también si termina ya de mañana, como 22:00 a 06:00. Junto a la fecha, el panel cambia a **Días de 22:00 a 06:00 del día siguiente**. Por eso tus turnos juntos pueden no sumar lo mismo que **Todo el día**, que va de 4:00 a. m. a 4:00 a. m.
+- Si abres antes de las 4:00 a. m., escribe tu horario tal cual: de 03:00 a 11:00 trae esa mañana completa en su fecha, y junto a la fecha dice **Días de 03:00 a 11:00**. Si más de la mitad del horario es de antes de las 4:00 a. m., como 01:00 a 05:00, cuenta con la noche anterior y dice **Días de 01:00 a 05:00 de la madrugada siguiente**; para ver sólo el final de tu noche, pon como fin la hora a la que cierras. Si la hora de inicio es 00:00, el día sigue siendo de 4:00 a. m. a 4:00 a. m.
 - Si falta una de las dos horas, **Aplicar** se apaga y la pantalla dice **Escribe la hora de inicio y la de fin.**
 
 ## Cómo comparar reportes

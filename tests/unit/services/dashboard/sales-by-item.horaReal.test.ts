@@ -68,23 +68,50 @@ describe('getSalesByItem — la hora real de lo vendido sin internet (D1)', () =
     for (const sql of consultas()) expect(sql).not.toContain('BETWEEN 1200 AND 120')
   })
 
-  it('todo horario que pasa de medianoche cabe entero en el rango recorrido, con y sin día de negocio; los demás no lo mueven', () => {
+  it('todo horario cabe entero en el rango recorrido, en la fecha donde cae su mayor parte; sólo se mueve el que el corte partiría', () => {
     // Cada hora en punto con su minuto de antes y de después: todos los bordes del corte y del horario, contra todos.
     const minutos = Array.from({ length: 24 }, (_, h) => [h * 60, h * 60 + 1, h * 60 + 59]).flat()
     const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
-    const partidos: string[] = []
+    const malos: string[] = []
     for (const diaDeNegocio of [true, false]) {
+      const corte = diaDeNegocio ? 240 : 0
       for (const desde of minutos) {
         for (const hasta of minutos) {
-          const recorrido = recorridoDelHorario(hhmm(desde), hhmm(hasta), diaDeNegocio)
-          // El rango de una fecha son 24 h desde el corte; el horario va de `desde` de esa fecha a `hasta` de la siguiente.
-          const inicio = (diaDeNegocio ? 240 : 0) + recorrido
-          const bien = desde <= hasta ? recorrido === 0 : inicio <= desde && hasta < inicio
-          if (!bien) partidos.push(`${hhmm(desde)}-${hhmm(hasta)} ${diaDeNegocio}`)
+          // El rango de una fecha son 24 h desde el corte, más lo que se recorre.
+          const inicio = corte + recorridoDelHorario(hhmm(desde), hhmm(hasta), diaDeNegocio)
+          let bien: boolean
+          if (desde > hasta) {
+            // Pasa de medianoche: va de `desde` de esa fecha a `hasta` de la siguiente.
+            bien = inicio <= desde && hasta < inicio
+          } else if (desde > 0 && desde < corte && corte <= hasta) {
+            // El corte le cae dentro (hz:08222a89:D3): entero en su fecha o, si casi todo es de antes del corte, en la anterior.
+            const antesDelCorte = corte - desde
+            const despues = hasta + 1 - corte
+            bien = antesDelCorte <= despues ? inicio === desde : inicio === hasta + 1
+          } else {
+            // Ya cabe, o empieza a las 00:00 («desde que empieza el día»).
+            bien = inicio === corte
+          }
+          if (!bien) malos.push(`${hhmm(desde)}-${hhmm(hasta)} ${diaDeNegocio}`)
         }
       }
     }
-    expect(partidos).toEqual([])
+    expect(malos).toEqual([])
+  })
+
+  it.each([
+    ['03:00', '11:00', -60], // abre de madrugada: su propia mañana
+    ['01:00', '05:00', 61], // cierra de madrugada: la noche anterior, completa
+    ['02:00', '06:00', -120], // casi empate: 120 minutos antes del corte y 121 después
+    ['03:00', '04:59', -60], // empate exacto: su propia fecha
+    ['03:59', '04:00', -1],
+    ['00:01', '03:59', 0], // termina justo antes del corte: ya cabe
+    ['04:00', '11:00', 0],
+    ['00:00', '14:18', 0],
+    ['00:00', '23:59', 0],
+  ])('de %s a %s el rango se recorre %i minutos', (desde, hasta, minutos) => {
+    expect(recorridoDelHorario(desde, hasta, true)).toBe(minutos)
+    expect(recorridoDelHorario(desde, hasta)).toBe(0) // sin día de negocio, el corte es medianoche y no parte a ninguno
   })
 
   it('las cuatro consultas leen el MISMO rango recorrido (artículos, promociones, «Dentro de paquete» y barras)', async () => {
@@ -98,13 +125,16 @@ describe('getSalesByItem — la hora real de lo vendido sin internet (D1)', () =
     for (const c of llamadas) expect(c.slice(2, 4)).toEqual([recorrida(RANGO.startDate), recorrida(RANGO.endDate)])
   })
 
-  it('«Resumen por horas» empieza en la hora del horario si pasa de medianoche; si no, en el corte', async () => {
+  it('«Resumen por horas» empieza en la hora del horario si pasa de medianoche o el rango se recorre; si no, en el corte', async () => {
     const horas = async (startHour?: string, endHour?: string) =>
       (await getSalesByItem('venue-1', { ...RANGO, reportType: 'hourlySum', startHour, endHour, diaDeNegocio: true })).byPeriod?.map(
         p => p.period,
       )
     expect((await horas('22:00', '06:00'))?.slice(0, 9)).toEqual(['22', '23', '00', '01', '02', '03', '04', '05', '06'].map(h => `${h}:00`))
+    expect((await horas('03:00', '11:00'))?.slice(0, 3)).toEqual(['03:00', '04:00', '05:00'])
+    expect((await horas('01:00', '05:00'))?.slice(0, 5)).toEqual(['01:00', '02:00', '03:00', '04:00', '05:00'])
     expect((await horas('06:00', '14:18'))?.[0]).toBe('04:00')
+    expect((await horas('00:00', '14:18'))?.[0]).toBe('04:00')
     expect((await horas())?.[0]).toBe('04:00')
   })
 
