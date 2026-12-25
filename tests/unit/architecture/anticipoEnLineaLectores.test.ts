@@ -145,6 +145,7 @@ const LECTORES: Record<string, Decision> = {
   'services/online-ordering/card/guards.ts': 'NO-SUMA: lectura por id del PaymentIntent del pedido',
   'services/online-ordering/card/refund.service.ts': 'NO-SUMA: busca el cobro de Stripe del pedido por su PaymentIntent',
   'services/online-ordering/paidPickupSync.ts': 'NO-SUMA: existencia de REFUND en cuentas de pedidos para recoger',
+  'services/online-ordering/salida/enEspera.ts': 'NO-SUMA: busca el cobro por id para saber de qué pedido en línea es',
   'services/organization-dashboard/orgInventoryByResponsible.service.ts':
     'NO-SUMA: JOIN sólo para leer el estado de verificación de un SIM',
   'services/partner/partner.service.ts': 'NO-SUMA: método y estado del cobro principal, sin sumas',

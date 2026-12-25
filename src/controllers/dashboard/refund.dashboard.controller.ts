@@ -2,8 +2,10 @@ import { NextFunction, Request, Response } from 'express'
 import logger from '../../config/logger'
 import AppError from '../../errors/AppError'
 import * as refundService from '../../services/dashboard/refund.dashboard.service'
+import { creditoAlDevolverEnCaja } from '../../services/online-ordering/salida/enEspera'
 import { exigirSoloSaldoFueraDelPos } from '../../services/storeCredit/storeCreditRefund.service'
 import { permisoConcedidoDe } from '../../middlewares/permisoDeReembolso.middleware'
+import prisma from '../../utils/prismaClient'
 import { esCantidadNoNegativaEnCentavos, esCantidadPositivaEnCentavos, vieneAusente } from '../../services/shared/devueltoDeUnCobro'
 
 const MOTIVOS_DEL_PANEL = new Set<string>(['RETURNED_GOODS', 'ACCIDENTAL_CHARGE', 'CANCELLED_ORDER', 'FRAUDULENT_CHARGE', 'OTHER'])
@@ -80,8 +82,12 @@ export async function issueRefund(req: Request, res: Response, next: NextFunctio
 export async function listRefunds(req: Request, res: Response, next: NextFunction) {
   try {
     const { venueId, paymentId } = req.params
-    const refunds = await refundService.listRefundsForPayment(venueId, paymentId)
-    return res.status(200).json({ success: true, data: refunds })
+    // hz:f240839f:D1: `credito`, si es de un pedido en línea pagado en la caja y algo se pagó con un paquete: ¿vuelve solo?
+    const [refunds, credito] = await Promise.all([
+      refundService.listRefundsForPayment(venueId, paymentId),
+      creditoAlDevolverEnCaja(prisma, { venueId, paymentId }),
+    ])
+    return res.status(200).json({ success: true, data: refunds, ...(credito ? { credito } : {}) })
   } catch (error) {
     next(error)
   }

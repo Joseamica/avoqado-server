@@ -1,4 +1,5 @@
-jest.mock('@/services/dashboard/refund.dashboard.service', () => ({ issueRefund: jest.fn() }))
+jest.mock('@/services/dashboard/refund.dashboard.service', () => ({ issueRefund: jest.fn(), listRefundsForPayment: jest.fn() }))
+jest.mock('@/services/online-ordering/salida/enEspera', () => ({ creditoAlDevolverEnCaja: jest.fn() }))
 jest.mock('@/services/mobile/refund.mobile.service', () => ({ createRefund: jest.fn() }))
 jest.mock('@/services/tpv/refund.tpv.service', () => ({ recordRefund: jest.fn() }))
 jest.mock('@/services/storeCredit/storeCreditTender', () => ({
@@ -10,6 +11,7 @@ import * as dashboardController from '@/controllers/dashboard/refund.dashboard.c
 import * as mobileController from '@/controllers/mobile/refund.mobile.controller'
 import * as tpvController from '@/controllers/tpv/refund.tpv.controller'
 import * as dashboardService from '@/services/dashboard/refund.dashboard.service'
+import { creditoAlDevolverEnCaja } from '@/services/online-ordering/salida/enEspera'
 import * as mobileService from '@/services/mobile/refund.mobile.service'
 import * as tpvService from '@/services/tpv/refund.tpv.service'
 
@@ -32,6 +34,19 @@ function request(body: Record<string, unknown>) {
     header: jest.fn(),
   } as any
 }
+
+it('GET …/refunds dice qué pasa con el crédito de su paquete sólo si hay algo que decir (hz:f240839f:D1)', async () => {
+  ;(dashboardService.listRefundsForPayment as jest.Mock).mockResolvedValue([{ id: 'r1' }])
+  ;(creditoAlDevolverEnCaja as jest.Mock).mockResolvedValueOnce('NO_REGRESA').mockResolvedValueOnce(null)
+  const pide = async () => {
+    const res = response()
+    await dashboardController.listRefunds(request({}), res, jest.fn())
+    return res.json.mock.calls[0][0]
+  }
+  expect(await pide()).toEqual({ success: true, data: [{ id: 'r1' }], credito: 'NO_REGRESA' })
+  expect(creditoAlDevolverEnCaja).toHaveBeenCalledWith(expect.anything(), { venueId: 'venue-1', paymentId: 'payment-1' })
+  expect(await pide()).toEqual({ success: true, data: [{ id: 'r1' }] })
+})
 
 describe('controladores de refund — centavos enteros seguros', () => {
   beforeEach(() => {
