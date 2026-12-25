@@ -2405,7 +2405,7 @@
       "nombre": "Clase",
       "origen": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt:120",
       "quienLaVe": "Ruta en app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:754; el título es el nombre de la clase («Clase» mientras carga). Al tocar una clase en Calendario (app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:621); reservas prendidas y plan con featureCode RESERVATIONS (app/src/main/java/com/avoqado/pos/navigation/MainTabsPolicy.kt:37; app/src/main/java/com/avoqado/pos/settings/MoreMenuViewModel.kt:188-189).",
-      "paginas": []
+      "paginas": ["android/reservas/ver-quien-llego-a-una-clase"]
     },
     {
       "id": "nav:\"class-sessions/{sessionId}/edit\"",
@@ -2618,7 +2618,7 @@
       "nombre": "Agregar asistente",
       "origen": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt:256",
       "quienLaVe": "Quien ve Calendario: todos los roles, con reservas activadas y plan RESERVATIONS (Pro) (app/src/main/java/com/avoqado/pos/navigation/MainTabsPolicy.kt:37; app/src/main/java/com/avoqado/pos/auth/presentation/AppState.kt:518). Quien abre la clase, si no está llena («Sesión llena»); «Solo inscribir» (:453).",
-      "paginas": []
+      "paginas": ["android/reservas/inscribir-a-una-clase"]
     },
     {
       "id": "accion:nav:\"class-sessions/{sessionId}\"/inscribir-y-cobrar",
@@ -2626,7 +2626,7 @@
       "nombre": "Inscribir y cobrar",
       "origen": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt:440",
       "quienLaVe": "Quien ve Calendario: todos los roles, con reservas activadas y plan RESERVATIONS (Pro) (app/src/main/java/com/avoqado/pos/navigation/MainTabsPolicy.kt:37; app/src/main/java/com/avoqado/pos/auth/presentation/AppState.kt:518). Quien abre la clase; lleva a Cobrar con la venta lista (app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:762).",
-      "paginas": []
+      "paginas": ["android/reservas/inscribir-a-una-clase"]
     },
     {
       "id": "accion:nav:\"class-sessions/{sessionId}\"/quitar-asistente",
@@ -2634,7 +2634,7 @@
       "nombre": "Quitar",
       "origen": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt:200",
       "quienLaVe": "Quien ve Calendario: todos los roles, con reservas activadas y plan RESERVATIONS (Pro) (app/src/main/java/com/avoqado/pos/navigation/MainTabsPolicy.kt:37; app/src/main/java/com/avoqado/pos/auth/presentation/AppState.kt:518). Quien abre la clase; «¿Quitar a {nombre} de la clase?» (:195).",
-      "paginas": []
+      "paginas": ["android/reservas/inscribir-a-una-clase"]
     },
     {
       "id": "accion:nav:\"class-sessions/{sessionId}\"/deshacer-no-se-presento-en-clase",
@@ -2642,7 +2642,7 @@
       "nombre": "Sí llegó",
       "origen": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt:325",
       "quienLaVe": "permiso `reservations:update` (o `reservations:*`; sin respaldo por rol, app/src/main/java/com/avoqado/pos/reservations/domain/ReservationsCapability.kt:20) (app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailViewModel.kt:83).",
-      "paginas": []
+      "paginas": ["android/reservas/ver-quien-llego-a-una-clase"]
     },
     {
       "id": "accion:nav:\"class-sessions/{sessionId}\"/cancelar-sesion",
@@ -3070,6 +3070,16 @@
       "quienLaVe": "En *Más › Pedidos en línea*, sección «Se prepara al llegar · N» al final de la lista (app/src/main/java/com/avoqado/pos/onlineorders/presentation/FolioPorPagarCard.kt:401), con `orders:update` y `payments:create` (OnlineOrdersViewModel.kt:399; avoqado-server src/routes/mobile/onlineOrders.mobile.routes.ts:50-56); *Cancelar pedido* con `orders:cancel-unpaid` (:402). Sólo si el negocio prendió «Recibir pedidos aunque no haya nadie en caja». Las líneas son del commit 131bd63d8bd5506f0592378e32a631650aafe17d (PR #448 de ANDROID, 5-dic-2026), posterior a la ref de este inventario: su página lleva versionMin. El extractor no la ve: es una acción dentro de una pantalla.",
       "paginas": [
         "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar"
+      ]
+    },
+    {
+      "id": "extra:al-llegar-ya-llego-pagado",
+      "tipo": "accion",
+      "nombre": "Ya llegó de uno ya pagado en línea (Se prepara al llegar)",
+      "origen": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/GuardadoCard.kt:118",
+      "quienLaVe": "En *Más › Pedidos en línea*, sección «Se prepara al llegar · N» al final de la lista, en la tarjeta con «Pagado» (AlLlegar.kt:80); pide sólo `orders:update` (avoqado-server src/routes/mobile/onlineOrders.mobile.routes.ts:97) y no trae *Cancelar pedido* (:123). Las líneas son del commit 38e4eb1ee de ANDROID, posterior a la ref de este inventario. Sólo si el negocio prendió «Cobrar con tarjeta aunque no haya nadie en caja» en el panel, y sólo en la versión que lo traiga (su página lleva versionMin). El extractor no la ve: es una acción dentro de una pantalla.",
+      "paginas": [
+        "android/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar"
       ]
     },
     {

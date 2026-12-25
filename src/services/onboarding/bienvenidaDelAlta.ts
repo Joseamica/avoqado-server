@@ -12,6 +12,7 @@ export function mandarBienvenidaDelAlta(venue: { id: string; name?: string | nul
     .then(target =>
       target.email
         ? resendService.sendOnboardingWelcomeEmail({
+            venueId: venue.id,
             ownerEmail: target.email,
             ownerFirstName: target.ownerName ?? '',
             venueName: target.venueName ?? venue.name ?? '',

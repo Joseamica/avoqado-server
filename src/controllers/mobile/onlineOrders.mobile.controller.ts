@@ -17,7 +17,7 @@ import {
 } from '@/services/online-ordering/constants'
 import { CARD_ALERT_HEADER, apagarMarcaRapida, touchCardAlertPoll } from '@/services/online-ordering/cardAlertPresence'
 import { MENSAJE_ABRIR_DESDE_LA_CAJA, mensajeNoSeEntrega } from '@/services/online-ordering/card/guards'
-import { listInbox, type InboxFilter } from '@/services/online-ordering/inbox.service'
+import { listInbox, listPagadosEnEspera, type InboxFilter } from '@/services/online-ordering/inbox.service'
 import { listFolios, reclamarComanda, type FolioSection } from '@/services/online-ordering/folios.service'
 import { listDeliveryCashPending } from '@/services/delivery-channels/core/deliveryCashPending.service'
 import {
@@ -39,6 +39,8 @@ import {
 } from '@/services/online-ordering/transitions.service'
 import { confirmOnlineOrderPrinted } from '@/services/online-ordering/printClaim.service'
 import { yaLlego as convertirGuardado } from '@/services/online-ordering/alLlegar/yaLlego.service'
+import { yaLlegoPagado } from '@/services/online-ordering/alLlegar/yaLlegoPagado.service'
+import { entregadoSinLlegada, MENSAJE_YA_NO_ESTA_PAGADA } from '@/services/online-ordering/alLlegar/entregadoSinLlegada'
 import { autorizacionDelRequest } from '@/middlewares/conAutorizacionAtada.middleware'
 import { cancelarGuardado as cancelarElGuardado, type PuertaDeCancelar } from '@/services/online-ordering/alLlegar/cancelar.service'
 import { anotarSenalDeCaja, terminalDeLaCaja, type TipoDeSenal } from '@/services/online-ordering/alLlegar/cajaSignal.service'
@@ -74,15 +76,18 @@ function reply(res: Response, r: TransitionResult, accion: 'entregado' | 'listo'
       const { outcome: _o, status, ...marcas } = r
       const cerradoSinEntregar =
         status === OnlineOrderStatus.COMPLETED && Boolean(marcas.notPickedUpAt || marcas.refundRequestedAt || marcas.refundedAt)
+      // hz:be9ff982:D1: si llegó y el corte lo cerró, «no lo recogieron» es falso: se dice «Llegó · nadie marcó Entregado».
+      const llegoSinMarcar = Boolean(marcas.arrivedAt) && !marcas.refundRequestedAt && !marcas.refundedAt
       return res.status(409).json({
         success: false,
         code: cerradoSinEntregar ? 'ORDER_CLOSED_NOT_DELIVERED' : 'ORDER_STATE_CHANGED',
         status,
         ...marcas,
-        error: cerradoSinEntregar
-          ? CERRADO_SIN_ENTREGAR
-          : (mensajeNoSeEntrega(marcas, accion) ??
-            'El pedido ya cambió de estado (otro aparato, el cliente, la caja o el tiempo). Actualiza la bandeja.'),
+        error:
+          cerradoSinEntregar && !llegoSinMarcar
+            ? CERRADO_SIN_ENTREGAR
+            : (mensajeNoSeEntrega(marcas, accion) ??
+              'El pedido ya cambió de estado (otro aparato, el cliente, la caja o el tiempo). Actualiza la bandeja.'),
       })
     }
     case 'PAYMENT_REQUIRED':
@@ -172,13 +177,27 @@ async function anotarLaCaja(req: Request, venueId: string, tipo: TipoDeSenal | n
   }
 }
 
-export const inbox = async (req: Request, res: Response, next: NextFunction) => {
+const makeInbox = (delPanel: boolean) => async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { venueId } = req.params
     const filter = ((req.query.status as InboxFilter | undefined) ?? 'all') as InboxFilter
     // A8: el Zod de la ruta ya validó el cursor (y que sólo venga con `status=active`).
     const cursor = typeof req.query.cursor === 'string' ? req.query.cursor : undefined
-    const data = await listInbox({ venueId, filter, ...(cursor ? { activeCursor: cursor } : {}) })
+    // hz:be9ff982:D1: los pagados que esperan su llegada, sólo para el panel. La caja los pide por su lista («Se prepara al llegar»).
+    const cursorEnEspera = typeof req.query.cursorEnEspera === 'string' ? req.query.cursorEnEspera : undefined
+    const [data, enEspera] = await Promise.all([
+      listInbox({ venueId, filter, ...(cursor ? { activeCursor: cursor } : {}) }),
+      // En la siguiente página de los activos no se repite. Si falla sola, la Bandeja sigue y sus campos se omiten: vacíos dirían «no hay».
+      delPanel && !cursor
+        ? listPagadosEnEspera({ venueId, ...(cursorEnEspera ? { cursor: cursorEnEspera } : {}) }).catch(error => {
+            logger.error('[al-llegar] no se pudieron leer los pagados en espera; la Bandeja sale sin ellos', {
+              venueId,
+              error: error instanceof Error ? error.message : String(error),
+            })
+            return null
+          })
+        : null,
+    ])
     // R13: el latido va DESPUÉS de listar bien (una bandeja que falla no mantiene abierta la tienda) y sólo con la app a la vista
     // (D662: también el POS en cualquier pantalla). H3: y sólo de quien puede contestar; un lector mira sin mantener abierta la tienda. Nunca le
     // cuesta la lista al restaurante.
@@ -195,10 +214,12 @@ export const inbox = async (req: Request, res: Response, next: NextFunction) => 
       panelNuevo ? proximaHoraLimite(venueId, leidoEn).catch(() => null) : Promise.resolve(null),
     ])
     const store = state ? storeView(state, { pestanaVieja: !panelNuevo }) : null
+    const { sinLlegada, ...pagadosEnEspera } = enEspera ?? {}
     return res.json({
       success: true,
       data: {
         ...data,
+        ...(enEspera ? { counts: { ...data.counts, sinLlegada }, pagadosEnEspera } : {}),
         store,
         ...(panelNuevo
           ? {
@@ -213,6 +234,11 @@ export const inbox = async (req: Request, res: Response, next: NextFunction) => 
     return next(e)
   }
 }
+
+/** Apps (TPV y POS): su Bandeja, sin los pagados en espera. */
+export const inbox = makeInbox(false)
+/** Panel: la MISMA Bandeja, con la sección `pagadosEnEspera` y `counts.sinLlegada`. */
+export const inboxPanel = makeInbox(true)
 
 /**
  * Tienda híbrida (T12): «Por pagar» y «Por entregar». El latido (`x-online-orders-to-pay: 1`) dice a la tienda que hay una caja viva y
@@ -230,13 +256,15 @@ const makeToPay = (puedeLatir: boolean) => async (req: Request, res: Response, n
     // panel (que no manda cabeceras: el CORS no las deja pasar). La caja vieja recibe exactamente lo de hoy.
     const conGuardados = !puedeLatir || req.header(ONLINE_ORDERS_AL_LLEGAR_HEADER) === '1'
     const q = typeof req.query.q === 'string' ? req.query.q : undefined
+    // hz:be9ff982:D1: en esa sección, además los ya pagados con tarjeta: sólo la caja que sabe abrirlos (el panel los ve en su Bandeja).
+    const conPagados = puedeLatir && pideLosPagados(req)
     // Shake al salir (hz:a5bfc2b4:D1): lo ya pagado que espera su hora, sólo para la caja que sabe mostrarlo y el panel que lo pide.
     const conSalidas = puedeLatir ? pideLasSalidas(req) : req.query.salidas === '1'
     const data = await listFolios({
       venueId,
       ...(section ? { section } : {}),
       ...(cursor ? { cursor } : {}),
-      ...(conGuardados ? { alLlegar: q ? { q } : {} } : {}),
+      ...(conGuardados ? { alLlegar: { ...(q ? { q } : {}), ...(conPagados ? { pagados: true } : {}) } } : {}),
       ...(conSalidas ? { salidas: true } : {}),
     })
     // Pedir sin caja prendida (§3.9): la caja nueva (`x-online-orders-al-llegar: 1`) es CAPAZ si cobra y abre pedidos, si no SIN_PERMISO;
@@ -403,6 +431,18 @@ export const delivered = async (req: Request, res: Response, next: NextFunction)
   }
 }
 
+/** hz:be9ff982:D1: «Ya se entregó», sólo del panel: un pagado con tarjeta que venció sin que nadie marcara la llegada. */
+export const entregadoSinLlegadaPanel = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { venueId, orderId } = req.params
+    const r = await entregadoSinLlegada({ venueId, orderId, staffId: staffOf(req) })
+    if (r.outcome !== 'PAYMENT_REQUIRED') return reply(res, r)
+    return res.status(409).json({ success: false, code: 'PAYMENT_REQUIRED', error: MENSAJE_YA_NO_ESTA_PAGADA })
+  } catch (e) {
+    return next(e)
+  }
+}
+
 export const cancel = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { venueId, orderId } = req.params
@@ -443,6 +483,20 @@ export const yaLlego = async (req: Request, res: Response, next: NextFunction) =
       success: true,
       data: autorizacion ? { ...data, puedeCobrar: !(autorizacion.faltan ?? []).includes('payments:create') } : data,
     })
+  } catch (e) {
+    return next(e)
+  }
+}
+
+/**
+ * hz:be9ff982:D1: «Ya llegó» de un pedido que ya se pagó con tarjeta. Todo desenlace (también `VENCIDO_PAGADO`, `CONFIRMANDO_PAGO` y
+ * `CANCELADO`) es un 200 que la caja pinta; uno que no existe en esta sucursal es 404. Nunca manda a cobrar: no lleva `puedeCobrar`.
+ */
+export const yaLlegoDePagado = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { venueId, orderId } = req.params
+    const data = await yaLlegoPagado({ venueId, orderId, staffId: staffOf(req), autorizacion: autorizacionDelRequest(req) })
+    return res.json({ success: true, data })
   } catch (e) {
     return next(e)
   }

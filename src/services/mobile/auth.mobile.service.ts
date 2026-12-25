@@ -12,10 +12,10 @@ import { AuthMethod, type Prisma, type VenueStatus, type Session } from '@prisma
 import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import crypto from 'crypto'
-import bcrypt from 'bcryptjs'
 import { AuthenticationError, ForbiddenError } from '../../errors/AppError'
 import * as jwtService from '../../jwt.service'
 import { activarSiPendiente, codigoDeSesionCerrada, createSession, motivoDelCierre, revokeSession } from '@/services/auth/session.service'
+import { comprobarContrasena } from '@/services/auth/comprobarContrasena'
 import { invalidateSession } from '@/services/auth/sessionCache'
 import socketManager from '@/communication/sockets/managers/socketManager'
 import { issueGrant, rotateGrant } from '@/services/auth/refreshGrant.service'
@@ -132,6 +132,7 @@ export async function verifyPasskeyAssertion(
   challengeKey?: string,
   rememberMe?: boolean,
   deviceId?: string,
+  ipAddress?: string,
 ) {
   logger.info(`🔐 [PASSKEY] Verifying assertion for credential: ${credential.id.substring(0, 20)}...`)
 
@@ -320,6 +321,7 @@ export async function verifyPasskeyAssertion(
     entity: 'Staff',
     entityId: staff.id,
     data: { source: 'mobile', method: 'passkey', role: selectedVenue.role },
+    ipAddress,
   })
 
   // 9. Fetch custom role permissions
@@ -583,7 +585,6 @@ export const STAFF_DEL_LOGIN_POS = {
   photoUrl: true,
   phone: true,
   lockedUntil: true,
-  failedLoginAttempts: true,
   createdAt: true,
   lastLoginAt: true,
   venues: {
@@ -623,7 +624,14 @@ export type StaffDelLoginPos = Prisma.StaffGetPayload<{ select: typeof STAFF_DEL
  * @param rememberMe - Whether to extend token expiration (30 days vs 24 hours)
  * @returns Login result with tokens and user data
  */
-export async function loginWithEmail(email: string, password: string, rememberMe?: boolean, deviceId?: string, puedeElegir = false) {
+export async function loginWithEmail(
+  email: string,
+  password: string,
+  rememberMe?: boolean,
+  deviceId?: string,
+  puedeElegir = false,
+  ipAddress?: string,
+) {
   logger.info(`🔐 [MOBILE AUTH] Login attempt for: ${email}`)
 
   // 1. Find staff with all active venues
@@ -640,33 +648,9 @@ export async function loginWithEmail(email: string, password: string, rememberMe
     throw new AuthenticationError('Tu cuenta está desactivada')
   }
 
-  // 2. Check if account is locked
-  if (staff.lockedUntil && new Date() < staff.lockedUntil) {
-    const minutesLeft = Math.ceil((staff.lockedUntil.getTime() - Date.now()) / 60000)
-    throw new ForbiddenError(`Cuenta bloqueada temporalmente. Intenta de nuevo en ${minutesLeft} minuto${minutesLeft > 1 ? 's' : ''}.`)
-  }
-
-  // 3. Verify password
-  const passwordMatch = await bcrypt.compare(password, staff.password)
-  if (!passwordMatch) {
-    // Increment failed attempts
-    const newAttempts = staff.failedLoginAttempts + 1
-    const updates: any = { failedLoginAttempts: newAttempts }
-
-    // Lock account after 5 failed attempts (60 minute lockout)
-    if (newAttempts >= 5) {
-      updates.lockedUntil = new Date(Date.now() + 60 * 60 * 1000)
-      await prisma.staff.update({
-        where: { id: staff.id },
-        data: updates,
-      })
-      throw new ForbiddenError('Cuenta bloqueada por demasiados intentos fallidos. Intenta de nuevo en 60 minutos.')
-    }
-
-    await prisma.staff.update({
-      where: { id: staff.id },
-      data: updates,
-    })
+  // 2-3. Contraseña, con la cuenta de fallos y el bloqueo que comparten todas las entradas (hz:99e19f75:D13)
+  const cuenta = { id: staff.id, password: staff.password, lockedUntil: staff.lockedUntil }
+  if (!(await comprobarContrasena(cuenta, password, staff.venues[0]?.venueId ?? null))) {
     throw new AuthenticationError('Correo electrónico o contraseña incorrectos.')
   }
 
@@ -675,7 +659,7 @@ export async function loginWithEmail(email: string, password: string, rememberMe
     throw new ForbiddenError('Por favor verifica tu correo electrónico antes de iniciar sesión.')
   }
 
-  return emitirSesionDelPos(staff, 'password', rememberMe, deviceId, puedeElegir)
+  return emitirSesionDelPos(staff, 'password', rememberMe, deviceId, puedeElegir, ipAddress)
 }
 
 /**
@@ -692,6 +676,7 @@ export async function emitirSesionDelPos(
   rememberMe: boolean | undefined,
   deviceId: string | undefined,
   puedeElegir = false,
+  ipAddress?: string,
 ) {
   // 5. Check venue access
   const staff = { ...cuenta, venues: await ordenarSucursalesParaEntrar(cuenta.id, cuenta.venues, deviceId) }
@@ -726,15 +711,8 @@ export async function emitirSesionDelPos(
   // por sesión.
   await issueGrant(session.id, crypto.randomUUID(), refreshToken, refreshGrantExpiry(rememberMe))
 
-  // 7. Update last login and reset failed attempts
-  await prisma.staff.update({
-    where: { id: staff.id },
-    data: {
-      lastLoginAt: new Date(),
-      // Sólo la contraseña lleva cuenta de intentos fallidos.
-      ...(metodo === 'password' ? { failedLoginAttempts: 0, lockedUntil: null } : {}),
-    },
-  })
+  // 7. Update last login (la cuenta de fallos sólo la escribe `comprobarContrasena`)
+  await prisma.staff.update({ where: { id: staff.id }, data: { lastLoginAt: new Date() } })
 
   // 7.1. Owner-facing access log — see the note on the passkey sign-in above.
   if (!preguntar) {
@@ -745,6 +723,7 @@ export async function emitirSesionDelPos(
       entity: 'Staff',
       entityId: staff.id,
       data: { source: 'mobile', method: metodo, role: selectedVenue.role },
+      ipAddress,
     })
   }
 
@@ -920,7 +899,7 @@ export function pickOperationalVenueForLogin<T extends { venue: VenueConAlta }>(
  *   traía el refresh token.
  * @returns New access token and optionally new refresh token
  */
-export async function refreshAccessToken(refreshToken: string, requestedVenueId?: string, entrando = false) {
+export async function refreshAccessToken(refreshToken: string, requestedVenueId?: string, entrando = false, ipAddress?: string) {
   logger.info('🔐 [MOBILE AUTH] Token refresh attempt')
 
   // 1. Verify refresh token
@@ -1163,6 +1142,7 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
       entity: 'Staff',
       entityId: staff.id,
       data: { source: 'mobile', method: session?.authMethod.toLowerCase() ?? 'password', role: requested.role },
+      ipAddress,
     })
   }
 

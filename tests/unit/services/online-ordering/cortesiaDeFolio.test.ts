@@ -9,6 +9,12 @@ jest.mock('@/services/mobile/order.mobile.service', () => ({
   removeOrderDiscountInTransaction: (...a: unknown[]) => quitarComoHoy(...a),
 }))
 
+const mockRegresarPaquete = jest.fn()
+jest.mock('@/services/credits/paqueteDelPedido', () => ({
+  ...jest.requireActual('@/services/credits/paqueteDelPedido'),
+  regresarPaqueteEnTx: (...de: unknown[]) => mockRegresarPaquete(...de),
+}))
+
 import { Prisma } from '@prisma/client'
 import {
   MOTIVO_BENEFICIO_REGRESADO,
@@ -499,6 +505,8 @@ describe('convertirBeneficiosEnCortesiaEnTx (S9, P2-5)', () => {
   })
 })
 
+beforeEach(() => mockRegresarPaquete.mockReset().mockResolvedValue(0))
+
 describe('devolverCanjesDeVentaAnuladaEnTx con S9', () => {
   const devolver = (e: Estado) =>
     devolverCanjesDeVentaAnuladaEnTx(txSobre(e), { venueId: VENUE, orderId: ORDER, staffId: STAFF, camino: 'prueba' })
@@ -551,10 +559,22 @@ describe('devolverCanjesDeVentaAnuladaEnTx con S9', () => {
     expect(sinBeneficios.llamadas).toEqual([`sello:${ORDER}`, `toque:${ORDER}`, 'marca:0', 'leer'])
   })
 
-  it('S9: una cuenta que no es de folio no se sella', async () => {
+  it('hz:a5bfc2b4:D1: los créditos de su paquete regresan después del sello y antes que sus beneficios, y la cuenta se cancela, no se borra', async () => {
+    const e = estado()
+    mockRegresarPaquete.mockImplementation(async () => {
+      e.llamadas.push('creditos')
+      return 2
+    })
+    await expect(devolver(e)).resolves.toMatchObject({ filasQuitadas: 2 })
+    expect(mockRegresarPaquete).toHaveBeenCalledWith(expect.anything(), { venueId: VENUE, orderId: ORDER })
+    expect(e.llamadas).toEqual([`sello:${ORDER}`, `toque:${ORDER}`, 'marca:0', 'creditos', 'leer'])
+  })
+
+  it('S9: una cuenta que no es de folio no se sella ni busca créditos', async () => {
     const e = estado({ folio: false })
     await devolver(e)
     expect(e.llamadas.filter(l => l.startsWith('sello'))).toEqual([])
+    expect(mockRegresarPaquete).not.toHaveBeenCalled()
   })
 })
 

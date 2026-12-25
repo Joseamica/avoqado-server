@@ -16,6 +16,7 @@ import {
   fromStripeAmount,
   toStripeAmount,
 } from '@/services/payments/providers/money'
+import { repartir, saldosParaPedir } from '@/services/credits/paqueteDelPedido'
 import { getVatRateBps } from '@/services/superadmin/platformSettings.service'
 import { canonicalPhoneE164, phonesMatch } from '@/utils/phone'
 import {
@@ -26,6 +27,7 @@ import {
   apartadosNadieWhere,
   awaitingAcceptanceWhere,
   borradoresNadieWhere,
+  cobrosAlLlegarSinResolverWhere,
   liveCardDraftsWhere,
 } from '../constants'
 import { closesAt } from '../hours'
@@ -44,18 +46,24 @@ import {
   lockKey,
   modalidadCambio,
   onlineOrderRequestHash,
+  porCubrir,
   sinSesion,
   toQuoteSnapshot,
   type CreateOnlineOrderOptions,
   type PublicTracking,
 } from '../order.service'
-import { cedeLaSimulacion, simularBeneficios, type EleccionDeBeneficios } from '../beneficios.service'
-import { admisionAlLlegar } from '../alLlegar/admision'
+import { cedeLaSimulacion, cotizarConBeneficios, simularBeneficios, type EleccionDeBeneficios } from '../beneficios.service'
+import { admisionAlLlegar, estadoAlEscribir, mismaVentana } from '../alLlegar/admision'
 import { decisionDeLaLlave as decisionComunDeLaLlave } from '../alLlegar/decisionDeLaLlave'
+import { tarjetaAlLlegar } from '../alLlegar/tarjetaAlLlegar'
+import { exigirLugarAlLlegar } from '../alLlegar/tope'
 import { getAcceptingStatus } from '../presence.service'
-import { quoteCart, toPublicQuote, type CartItemInput } from '../quote.service'
+import { cubrir, loQueVio, quoteCart, toPublicQuote, type CartItemInput } from '../quote.service'
 import { rechazarSiTraePaquete } from '../paqueteDeLaTienda'
+import { getSettings } from '../settings.service'
 import { generateTrackingToken } from '../trackingToken'
+import type { AcceptingState } from '../types'
+import { ESTADO_PUBLICO_SELECT, estadoPublicoDeAlLlegar, type AlLlegarPublico } from './estadoPublico'
 import { cardOnlineAvailable, chargeMerchant, findCardMerchant, type MerchantSnapshot } from './merchant'
 
 export interface CreateCardDraftInput {
@@ -79,7 +87,10 @@ export interface CreateCardDraftInput {
   /** S11 (P2-4): lo que eligió usar; sin sesión es `PRICE_CHANGED` (`SIN_SESION`). */
   beneficios?: EleccionDeBeneficios | null
   /** Pedir sin caja prendida (§3.3): la tienda nueva manda `AHORA`; sin el campo (tienda vieja), como hoy. */
-  modalidad?: 'AHORA'
+  modalidad?: 'AHORA' | 'AL_LLEGAR'
+  /** hz:be9ff982:D1: con `AL_LLEGAR` (pagar al pedir con la caja apagada), la ventana que la tienda le enseñó. */
+  abrimosVisto?: string | null
+  valeHastaVisto?: string
 }
 
 export interface CardDraftResult {
@@ -89,6 +100,8 @@ export interface CardDraftResult {
   status: PublicTracking['status']
   total: string
   replay: boolean
+  /** hz:be9ff982:D1: sólo al repetir uno que ya se pagó y espera a que llegue, como en el seguimiento. Opcional. */
+  alLlegar?: AlLlegarPublico
 }
 
 /** Lo que el borrador guarda en `request`: con esto la tarea 5 arma la cuenta y la sesión se repite con los mismos datos. */
@@ -113,6 +126,8 @@ export interface CardDraftRequest {
    * horario, sin tope de franja. Ausente = borrador de antes del campo: la confirmación lo deriva del horario.
    */
   cierreDeFranja?: string | null
+  /** hz:be9ff982:D1: se paga al pedir y se prepara cuando llegue; hasta cuándo vale y cuándo abren (ISO), de la regla al crearlo. */
+  alLlegar?: { valeHasta: string; abrimos: string | null }
 }
 
 /** Codex r2 #4: 5 min de margen sobre los 30 que Stripe exige como mínimo para `expires_at`. */
@@ -152,20 +167,21 @@ const telefonoCanonico = (t: string) => canonicalPhoneE164(t) ?? `+${t.replace(/
 /**
  * D661 (r1 #12, r2 #12, r3 #12, r5, r6 #6): los topes de la tarjeta en «Nadie», bajo el candado de admisión. Cuentan lo de tarjeta de
  * «Nadie» que aún no se resuelve: borradores `PENDING_AUTH` (aunque su página ya venció: Stripe pudo autorizar; los libera el
- * conciliador) y apartados que ninguna caja ha abierto. Por clienta (no por número: hay clientas sin teléfono) y por sucursal. Los
- * folios de caja no cuentan aquí, y este cupo no cuenta en el de ellos ni en la saturación de la tienda.
+ * conciliador), apartados que ninguna caja ha abierto y pagados «al llegar» cuyo cobro no termina (hz:be9ff982:D1). Por clienta (no por
+ * número: hay clientas sin teléfono) y por sucursal. Los folios de caja no cuentan aquí, y este cupo no cuenta en el de ellos ni en la
+ * saturación de la tienda.
  */
 async function admitirTarjetaEnNadie(tx: Prisma.TransactionClient, venueId: string, clienta: string): Promise<void> {
+  const pedidos: Prisma.OnlineOrderWhereInput = { OR: [apartadosNadieWhere(venueId), cobrosAlLlegarSinResolverWhere(venueId)] }
   const deLaClienta =
     (await tx.onlineOrderCharge.count({
       where: { ...borradoresNadieWhere(venueId), request: { path: ['customerId'], equals: clienta } },
-    })) + (await tx.onlineOrder.count({ where: { ...apartadosNadieWhere(venueId), order: { customerId: clienta } } }))
+    })) + (await tx.onlineOrder.count({ where: { ...pedidos, order: { customerId: clienta } } }))
   if (deLaClienta >= MAX_PENDING_PER_PHONE) {
     throw new ConflictError('Ya tienes pedidos esperando respuesta en este negocio.', 'TOO_MANY_PENDING_ORDERS')
   }
   const enLaSucursal =
-    (await tx.onlineOrderCharge.count({ where: borradoresNadieWhere(venueId) })) +
-    (await tx.onlineOrder.count({ where: apartadosNadieWhere(venueId) }))
+    (await tx.onlineOrderCharge.count({ where: borradoresNadieWhere(venueId) })) + (await tx.onlineOrder.count({ where: pedidos }))
   if (enLaSucursal >= MAX_PENDING_PER_VENUE) throw tarjetaLlena()
 }
 /** S11 (R2'', R2'''): sin lugar para simular o con la base saturada: reintentable, nunca un precio inventado ni una decisión bajo la llave. */
@@ -231,11 +247,14 @@ export async function requestCardCheckout(charge: OnlineOrderCharge, now: Date, 
   return { ...charge, checkoutSessionId: session.id, checkoutUrl: session.url }
 }
 
+type EstadoPublico = Pick<PublicTracking, 'status' | 'alLlegar'>
+
 /** El estado que daría el seguimiento: el del pedido si ya nació, si no el del borrador. */
-async function trackingStatus(charge: OnlineOrderCharge): Promise<PublicTracking['status']> {
-  if (!charge.onlineOrderId) return cardDraftTrackingStatus(charge)
-  const order = await prisma.onlineOrder.findUnique({ where: { id: charge.onlineOrderId }, select: { status: true } })
-  return order?.status ?? cardDraftTrackingStatus(charge)
+async function trackingStatus(charge: OnlineOrderCharge, now: Date): Promise<EstadoPublico> {
+  const order = charge.onlineOrderId
+    ? await prisma.onlineOrder.findUnique({ where: { id: charge.onlineOrderId }, select: ESTADO_PUBLICO_SELECT })
+    : null
+  return order ? estadoPublicoDeAlLlegar(order, now) : { status: cardDraftTrackingStatus(charge) }
 }
 
 /**
@@ -245,17 +264,40 @@ async function trackingStatus(charge: OnlineOrderCharge): Promise<PublicTracking
 const checkoutExpired = (charge: OnlineOrderCharge, now: Date) =>
   charge.status === OnlineOrderChargeStatus.PENDING_AUTH && charge.checkoutExpiresAt.getTime() <= now.getTime()
 
-const toResult = (charge: OnlineOrderCharge, replay: boolean, status: PublicTracking['status'], now: Date): CardDraftResult => ({
+const toResult = (charge: OnlineOrderCharge, replay: boolean, estado: EstadoPublico, now: Date): CardDraftResult => ({
   trackingToken: charge.trackingToken,
   // ponytail: un borrador que el conciliador cerró sin sesión responde sin liga; la tienda sigue el seguimiento.
   checkoutUrl: checkoutExpired(charge, now) ? '' : (charge.checkoutUrl ?? ''),
-  status,
+  ...estado,
   total: new Prisma.Decimal(charge.amount).toFixed(2),
   replay,
 })
 
 const findCharge = (db: Prisma.TransactionClient, venueId: string, idempotencyKey: string) =>
   db.onlineOrderCharge.findUnique({ where: { venueId_idempotencyKey: { venueId, idempotencyKey } } })
+
+/**
+ * hz:a5bfc2b4:D1: el `PRICE_CHANGED` de una tienda que conoce los créditos: la cotización de hoy, con lo que su paquete cubre por renglón,
+ * y confirmar lo que trae abre el cobro (si salió sin beneficios por falta de lugar, antes hay otro 409; nunca se cobra otra cantidad).
+ * `sim` es el total ESTRICTO de lo que ella vio (`null` = sus créditos ya no alcanzan): sólo viaja si la cotización cubre lo mismo. Si
+ * cubre otra cosa, manda el total de la cotización: los dos juntos la dejarían sin poder confirmar.
+ */
+async function precioConCreditos(
+  { venueId, items }: CreateCardDraftInput,
+  customerId: string,
+  eleccion: EleccionDeBeneficios | null,
+  now: Date,
+  sim: Awaited<ReturnType<typeof simularBeneficios>>,
+): Promise<ConflictError> {
+  const quote = await cotizarConBeneficios(venueId, items, { customerId, eleccion, now, usarPaquetes: true })
+  const visto = loQueVio(items)
+  const estricto = sim && quote.lines.every((l, i) => (l.conPaquete ?? 0) === (visto.get(l.lineIndex ?? i) ?? 0)) ? sim : null
+  return new ConflictError('El precio de tu pedido cambió. Revisa el nuevo total antes de confirmar.', 'PRICE_CHANGED', {
+    quote: toPublicQuote(quote),
+    totalEstricto: estricto && Number(estricto.total.toFixed(2)),
+    descartados: estricto?.descartados ?? quote.descartados ?? sim?.descartados ?? [],
+  })
+}
 
 export async function createCardOnlineDraft(input: CreateCardDraftInput, opts: CreateOnlineOrderOptions): Promise<CardDraftResult> {
   // Paquete en el folio (hz:433063d4:D18): con paquete se paga en la caja, en los dos modos («Mi equipo» y «Pagar en línea» de
@@ -274,11 +316,13 @@ export async function createCardOnlineDraft(input: CreateCardDraftInput, opts: C
   const clientaDeLaSesion = input.customerId ?? null
   const telefonoVerificado = input.verifiedPhone ? telefonoCanonico(input.verifiedPhone) : null
   const eleccion = eleccionNormalizada(input.beneficios)
+  const alLlegar = input.modalidad === 'AL_LLEGAR'
   const huella = (cliente: string, telefono: string) =>
     onlineOrderRequestHash({
       venueId,
       customerId: cliente,
-      paymentMode: OnlineOrderPaymentMode.CARD_ONLINE,
+      // La modalidad es parte de la solicitud: la de ahora queda como siempre y nunca empata con la de «al llegar».
+      paymentMode: alLlegar ? 'CARD_AL_LLEGAR' : OnlineOrderPaymentMode.CARD_ONLINE,
       expectedTotal,
       items: input.items,
       customerName: input.customer.name,
@@ -309,6 +353,15 @@ export async function createCardOnlineDraft(input: CreateCardDraftInput, opts: C
   let enNadie = false
   /** D661 (Ruling 10): el cierre de la franja en que empieza un borrador de «Nadie»; `null` = sin horario. */
   let cierreDeFranja: string | null = null
+  /** hz:be9ff982:D1: el estado de la tienda y su zona al validar un «al llegar»; se decide otra vez al escribir. */
+  let alCotizar: { state: AcceptingState; zona: string } | null = null
+  /** hz:be9ff982:D1: la MISMA regla de `/info` y la ventana que ella vio. No se ofrece → el 400 de tarjeta; otra ventana → la nueva. */
+  const ventanaAlLlegar = async (state: AcceptingState, zona: string, ahora: Date, db: Prisma.TransactionClient) => {
+    const oferta = await tarjetaAlLlegar(state, venueId, zona, ahora, db, { alCrear: true })
+    if (!oferta.permitido) throw notAccepted()
+    if (!mismaVentana(oferta, input)) throw modalidadCambio(state, oferta)
+    return { valeHasta: oferta.valeHasta.toISOString(), abrimos: oferta.abrimos?.toISOString() ?? null }
+  }
   const clientaDelModo = () => (enNadie ? clientaDeLaSesion : customerId)
   const huellaDelModo = () => (enNadie && requestHashNadie ? requestHashNadie : requestHash)
   /**
@@ -357,10 +410,16 @@ export async function createCardOnlineDraft(input: CreateCardDraftInput, opts: C
       // «Nadie» sólo con `=== false` (como `getAcceptingStatus`): un ajuste sin el campo es «Mi equipo».
       enNadie = settings?.requiresAcceptance === false
       // «Mi equipo»: el teléfono primero, como cuando lo exigía el esquema (r1 #12).
-      if (!enNadie && !phone) throw faltaTelefono()
+      if (!enNadie && !alLlegar && !phone) throw faltaTelefono()
       await opts.assertCanCreate()
       const state = await getAcceptingStatus(venueId, now)
-      if (state.status !== 'OPEN') {
+      if (alLlegar) {
+        // Es de «Nadie» siempre; con la tienda en «Mi equipo» no hay «al llegar».
+        if (!enNadie) throw notAccepted()
+        const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
+        alCotizar = { state, zona: venue?.timezone || 'America/Mexico_City' }
+        await ventanaAlLlegar(state, alCotizar.zona, now, prisma)
+      } else if (state.status !== 'OPEN') {
         // Codex C5 (§3.3): `AHORA` sin caja y con «al llegar» admitido, el MISMO `MODALIDAD_CAMBIO` que el camino de caja.
         if (input.modalidad === 'AHORA') {
           const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
@@ -373,11 +432,12 @@ export async function createCardOnlineDraft(input: CreateCardDraftInput, opts: C
         })
       }
       // La MISMA regla que `paymentModes.cardOnline` de GET /info (en «Nadie», su propio interruptor y una caja que avise).
-      if (!settings || !(await cardOnlineAvailable(settings, prisma, venueId))) throw notAccepted()
+      if (!alLlegar && (!settings || !(await cardOnlineAvailable(settings, prisma, venueId)))) throw notAccepted()
       // D661: en «Nadie» la tarjeta es de la clienta de la sesión (su tope, su saldo a favor). Sin sesión, a entrar; nada se crea.
       if (enNadie && !clientaDeLaSesion) throw sinSesionEnNadie()
       // D661 (Ruling 10): con el MISMO horario con que la tienda se vio abierta, en la zona del negocio (como el plazo del folio, R23).
-      if (enNadie && state.config.hours) {
+      // «Al llegar» no lleva tope de franja: su tienda puede estar cerrada y su plazo es `alLlegar.valeHasta`.
+      if (enNadie && !alLlegar && state.config.hours) {
         const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
         cierreDeFranja = closesAt(state.config.hours, now, venue?.timezone || 'America/Mexico_City')?.toISOString() ?? null
       }
@@ -386,14 +446,33 @@ export async function createCardOnlineDraft(input: CreateCardDraftInput, opts: C
       const connectAccountId = (merchant?.providerCredentials as { connectAccountId?: unknown } | null)?.connectAccountId
       if (!merchant || typeof connectAccountId !== 'string' || !connectAccountId) throw notAccepted()
 
-      const quote = await quoteCart(venueId, input.items, { now })
+      let quote = await quoteCart(venueId, input.items, { now })
       if (!quote.ok) {
         throw new BadRequestError('Tu pedido tiene productos que ya no están disponibles o datos incompletos.', 'CART_INVALID', {
           issues: quote.issues,
         })
       }
+      const visto = loQueVio(input.items)
       let amount = quote.total
       if (clienta) {
+        if (visto.size > 0) {
+          // hz:a5bfc2b4:D1: se cobra EXACTAMENTE lo que ella vio. El crédito no se aparta mientras paga: se gasta al confirmarse la
+          // tarjeta, con la cuenta. Aquí sólo se comprueba que hoy alcanza, para no abrirle una página que ya nació perdida.
+          quote = cubrir(quote, visto)
+          const renglones = porCubrir(quote.lines)
+          const { saldos, aceptan } = await saldosParaPedir(prisma, {
+            venueId,
+            customerId: clienta,
+            productIds: [...new Set(renglones.map(r => r.productId))],
+            ahora: now,
+          })
+          const alcanza = repartir(
+            renglones.filter(r => aceptan.has(r.productId)),
+            saldos,
+          )
+          const suma = (xs: Array<{ unidades: number }>) => xs.reduce((n, x) => n + x.unidades, 0)
+          if (suma(alcanza) < suma(renglones)) throw await precioConCreditos(input, clienta, eleccion, now, null)
+        }
         // R2'' (S11): con sesión, el total que se autoriza es el ESTRICTO de la MISMA cadena, simulado y deshecho (R9), con su lugar
         // del semáforo de S10 (R2''') y sin su degradación. Termina antes de abrir la transacción del borrador.
         let sim: Awaited<ReturnType<typeof simularBeneficios>>
@@ -405,6 +484,8 @@ export async function createCardOnlineDraft(input: CreateCardDraftInput, opts: C
         }
         if (!sim) throw beneficiosOcupados()
         if (!sim.total.equals(expectedTotal) || sim.descartados.length > 0) {
+          // La tienda que conoce los créditos recibe el 409 con ellos; la de antes, el de siempre.
+          if (input.items.some(i => i.conPaquete || i.aparte)) throw await precioConCreditos(input, clienta, eleccion, now, sim)
           const conBeneficios = {
             ...quote,
             totalConBeneficios: sim.total,
@@ -424,7 +505,7 @@ export async function createCardOnlineDraft(input: CreateCardDraftInput, opts: C
         }
         amount = sim.total
       } else {
-        if (eleccion) throw sinSesion(quote)
+        if (eleccion || visto.size > 0) throw sinSesion(quote)
         if (!quote.total.equals(expectedTotal)) {
           throw new ConflictError('El precio de tu pedido cambió. Revisa el nuevo total antes de confirmar.', 'PRICE_CHANGED', {
             quote: toPublicQuote(quote),
@@ -460,23 +541,31 @@ export async function createCardOnlineDraft(input: CreateCardDraftInput, opts: C
       // decisión de precio (R1'), otra vez bajo el candado: un gemelo pudo decidir mientras éste validaba.
       const existing = await decisionDeLaLlave(tx)
       if (existing) return { charge: existing, replay: true }
-      if (rechazoGuardado) {
-        return {
-          rechazo: await guardarDecisionDePrecio(tx, {
-            venueId,
-            idempotencyKey,
-            requestHash: huellaDelModo(),
-            error: rechazoGuardado,
-            now,
-          }),
-        }
-      }
+      const rechazar = async (error: AppError) => ({
+        rechazo: await guardarDecisionDePrecio(tx, { venueId, idempotencyKey, requestHash: huellaDelModo(), error, now }),
+      })
+      if (rechazoGuardado) return rechazar(rechazoGuardado)
       const f = fresh
       if (!f) throw new Error('Borrador de tarjeta sin validar y sin repetición') // inalcanzable: no se borran borradores
       const clienta = clientaDelModo()
+      let ventana: CardDraftRequest['alLlegar']
 
       await lockAdmission(tx, venueId)
-      if (enNadie) {
+      if (alCotizar) {
+        // hz:be9ff982:D1: reloj y ajustes leídos otra vez con su fila tomada (`FOR UPDATE`; el guardado, `FOR SHARE`): una pausa, un
+        // horario o la casilla que cambiaron mientras se cotizaba ganan. Después, los DOS topes: el de «al llegar» (con los guardados) y el de cobros de «Nadie».
+        await tx.$queryRaw`SELECT 1 FROM "OnlineOrderingSettings" WHERE "venueId" = ${venueId} FOR UPDATE`
+        const ahora = input.now ?? new Date()
+        const estado = estadoAlEscribir(alCotizar.state, await getSettings(venueId, tx), ahora)
+        try {
+          ventana = await ventanaAlLlegar(estado, alCotizar.zona, ahora, tx)
+        } catch (error) {
+          if (isDefinitiveRejection(error) && seGuardaBajoLaLlave(error.code)) return rechazar(error)
+          throw error
+        }
+        await exigirLugarAlLlegar(tx, venueId, { customerId: clienta, telefono: telefonoVerificado }, ahora)
+        await admitirTarjetaEnNadie(tx, venueId, clienta!)
+      } else if (enNadie) {
         // D661 (Ruling 72): entre la revisión y esta escritura la única caja pudo recibir la respuesta lenta (que apaga su marca rápida)
         // o la tienda cambiar de modo. Bajo el candado de la fila que esos latidos escriben se repite la MISMA regla de `/info`: sigue en
         // «Nadie», con su tarjeta prendida y una caja que avisa a tiempo; si no, el 400 de siempre y no se escribe nada.
@@ -521,6 +610,7 @@ export async function createCardOnlineDraft(input: CreateCardDraftInput, opts: C
         customerId: clienta,
         beneficios: clienta ? eleccion : null,
         ...(enNadie ? { nadie: true as const, cierreDeFranja, ...(telefonoVerificado ? { telefonoVerificado } : {}) } : {}),
+        ...(ventana ? { alLlegar: ventana } : {}),
       }
       const merchantSnapshot: MerchantSnapshot = {
         connectAccountId: f.merchant.connectAccountId,
@@ -554,5 +644,5 @@ export async function createCardOnlineDraft(input: CreateCardDraftInput, opts: C
   const { charge, replay } = decided
   const ready =
     charge.checkoutUrl || charge.status !== OnlineOrderChargeStatus.PENDING_AUTH ? charge : await requestCardCheckout(charge, now)
-  return toResult(ready, replay, replay ? await trackingStatus(ready) : 'AWAITING_PAYMENT', now)
+  return toResult(ready, replay, replay ? await trackingStatus(ready, now) : { status: 'AWAITING_PAYMENT' }, now)
 }

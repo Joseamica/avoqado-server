@@ -1,7 +1,7 @@
 // src/services/online-ordering/printClaim.service.ts
 import { OnlineOrderPaymentMode, OnlineOrderStatus, type Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
-import { PRINT_CLAIM_TTL_MS } from './constants'
+import { AL_LLEGAR_MAX_HORAS, PRINT_CLAIM_TTL_MS } from './constants'
 import { esperasDeSalida } from './salida/tocaPreparar'
 
 const PRINTABLE: OnlineOrderStatus[] = [OnlineOrderStatus.ACCEPTED, OnlineOrderStatus.READY]
@@ -13,9 +13,18 @@ const CLOSED_BY_DAY_END: OnlineOrderStatus[] = [OnlineOrderStatus.COMPLETED]
 /** D661: pedido con tarjeta de «Nadie» (`CARD_ONLINE` sin aceptación). */
 const D661 = { paymentMode: OnlineOrderPaymentMode.CARD_ONLINE, requiresAcceptance: false } as const
 /**
+ * Los pedidos de «Nadie» que ninguna persona cobra en la caja, así que nadie sacaría su papel al cobrarlos: el de tarjeta (D661) y el que quedó
+ * en $0 por un paquete, un premio o un cupón (hz:a5bfc2b4:D1). El de salida en $0 no: ya va por `salidasDeLaCajaWhere`.
+ */
+const SIN_COBRO_EN_CAJA = {
+  requiresAcceptance: false,
+  OR: [{ paymentMode: D661.paymentMode }, { salidaDeReservaId: null, order: { total: 0 } }],
+} satisfies Prisma.OnlineOrderWhereInput
+/**
  * D661 (Ruling 2): lo que `comandasPorImprimir` mira hacia atrás, acotado al índice `[venueId, createdAt]`. Un pedido nacido justo
  * después de un corte lo cierra el corte siguiente y su papel de «No lo recogió» se admite 2 h más (~26 h desde que nació); las apps
  * vuelven a pedir por esta lista el papel que su guarda de 75 s les negó (ronda codex-r3: con 24 h ese borde se perdía).
+ * hz:be9ff982:D1: uno que se pagó y esperó a que ella llegara cuenta desde que llegó (`arrivedAt`); pudo esperar hasta `AL_LLEGAR_MAX_HORAS`.
  * ponytail: un pedido cuya comanda siga sin salir 48 h después ya no se lista (sigue reclamable); ampliar si una caja pasa días sin papel.
  */
 const VENTANA_DE_COMANDAS_MS = 48 * 3_600_000
@@ -90,15 +99,20 @@ export function onlineOrderNeedsPrint(o: PedidoDelPapel & { printClaimedAt: Date
 }
 
 /**
- * D661 (Ruling 2): `comandasPorImprimir` de la lista de la caja: los pedidos con tarjeta de «Nadie» ya cobrados cuya comanda nadie ha
+ * D661 (Ruling 2): `comandasPorImprimir` de la lista de la caja: los pedidos de «Nadie» ya cobrados con tarjeta o en $0 cuya comanda nadie ha
  * impreso (también los que el cierre del día pasó a COMPLETED), sin devolución. Independiente de la página de «Por entregar».
  */
-export const comandasPorImprimirWhere = (venueId: string, now: Date) => ({
-  venueId,
-  ...D661,
-  createdAt: { gte: new Date(now.getTime() - VENTANA_DE_COMANDAS_MS) },
-  ...comandaPendienteWhere(now),
-})
+export const comandasPorImprimirWhere = (venueId: string, now: Date) => {
+  const desde = new Date(now.getTime() - VENTANA_DE_COMANDAS_MS)
+  const pendiente = comandaPendienteWhere(now)
+  return {
+    venueId,
+    createdAt: { gte: new Date(desde.getTime() - AL_LLEGAR_MAX_HORAS * 3_600_000) }, // sólo para el índice
+    OR: [{ arrivedAt: { gte: desde } }, { arrivedAt: null, createdAt: { gte: desde } }],
+    ...pendiente,
+    AND: [...pendiente.AND, SIN_COBRO_EN_CAJA],
+  } satisfies Prisma.OnlineOrderWhereInput
+}
 
 /**
  * Shake al salir (hz:a5bfc2b4:D1): los otros pedidos de `comandasPorImprimir`. Uno de salida se paga antes y sale solo a su hora, cuando
@@ -120,7 +134,7 @@ export const salidasDeLaCajaWhere = (venueId: string, now: Date) =>
  * «Yo la imprimo.» Lee el reclamo vigente y gana con un CAS sobre ESE valor: si otro aparato lo tomó entre la lectura y la escritura,
  * pierde. Ruling 9 («al menos una vez»): si gana sobre un reclamo anterior que venció sin confirmarse, ese papel pudo haber salido:
  * `posibleRepetida: true` para que la caja lo marque. No se le pregunta nada a la cajera.
- * D661 (F1, Ruling 37): ese repetido de un pedido de «Nadie» sólo se concede a la caja que marca «POSIBLE REPETIDA»
+ * D661 (F1, Ruling 37): ese repetido de un pedido de «Nadie» que no se cobra en caja sólo se concede a la caja que marca «POSIBLE REPETIDA»
  * (`marcaRepetida`, la cabecera `x-online-orders-card-alert: 1`). Una app vieja sólo lee `claimed` e imprimiría un segundo papel sin
  * la marca: para ella la lectura y el CAS lo dejan fuera y contesta `{ claimed: false }`. Su primer reclamo y «Mi equipo», igual.
  * D661 (E, Ruling 40): sin la marca sólo se niega el reclamo vencido de OTRO aparato; el mismo aparato siempre puede repetir el suyo
@@ -139,7 +153,7 @@ export async function claimOnlineOrderPrint(
     orderId,
     venueId,
     ...comandaPendienteWhere(now),
-    ...(marcaRepetida ? {} : { NOT: { ...D661, printClaimedAt: { not: null }, printClaimedBy: { not: deviceId } } }),
+    ...(marcaRepetida ? {} : { NOT: { ...SIN_COBRO_EN_CAJA, printClaimedAt: { not: null }, printClaimedBy: { not: deviceId } } }),
   }
   const previo = await prisma.onlineOrder.findFirst({ where, select: { id: true, salidaDeReservaId: true, printClaimedAt: true } })
   if (!previo) return { claimed: false }

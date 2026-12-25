@@ -121,6 +121,7 @@ function buildClassSession(overrides: Record<string, any> = {}) {
 function mockPushEnabled(dualWrite = false) {
   prismaMock.reservationSettings.findUnique.mockResolvedValue({
     googleCalendarPushEnabled: true,
+    reminderChannels: ['EMAIL'],
     googleCalendarDualWrite: dualWrite,
   } as any)
 }
@@ -231,6 +232,7 @@ describe('Phase 2 push hooks integration', () => {
     it('NO-OP when ReservationSettings.googleCalendarPushEnabled=false', async () => {
       prismaMock.reservationSettings.findUnique.mockResolvedValue({
         googleCalendarPushEnabled: false,
+        reminderChannels: ['EMAIL'],
         googleCalendarDualWrite: false,
       } as any)
       // No connection lookup should even happen — but if it did, return none.
@@ -474,6 +476,7 @@ describe('Phase 2 push hooks integration', () => {
     it('NO-OP when push disabled', async () => {
       prismaMock.reservationSettings.findUnique.mockResolvedValue({
         googleCalendarPushEnabled: false,
+        reminderChannels: ['EMAIL'],
         googleCalendarDualWrite: false,
       } as any)
 

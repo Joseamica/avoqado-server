@@ -1287,6 +1287,61 @@ describe('Discount Engine Service', () => {
       })
     })
 
+    describe('hz:a5bfc2b4:D1: en un 2×1, lo que pagó un paquete cuenta como comprado y nunca es lo regalado', () => {
+      type Renglon = { externalId: string | null; sequence: number; quantity: number; unitPrice: number }
+      const evaluar = async (externalId: string | null, renglones: Renglon[]) => {
+        const items = renglones.map((r, i) => ({
+          ...r,
+          id: `item-${i}`,
+          productId: 'shake',
+          unitPrice: new Decimal(r.unitPrice),
+          total: new Decimal(r.unitPrice * r.quantity),
+          product: { id: 'shake', categoryId: 'c1', taxRate: new Decimal(0.16) },
+          modifiers: [],
+        }))
+        prismaMock.order.findUnique.mockResolvedValue({
+          id: 'order-123',
+          venueId: 'venue-123',
+          customerId: null,
+          externalId,
+          subtotal: new Decimal(renglones.reduce((s, r) => s + r.unitPrice * r.quantity, 0)),
+          items,
+          orderDiscounts: [],
+        } as any)
+        prismaMock.discount.findMany.mockResolvedValue([
+          createMockDbDiscount({ scope: 'QUANTITY', buyQuantity: 1, getQuantity: 1, getDiscountPercent: new Decimal(100) }),
+        ])
+        const [r] = await evaluateAutomaticDiscounts('order-123')
+        return { baja: r?.amount ?? 0, pesos: r?.pesosPorRenglon ?? {} }
+      }
+      const enCero = (externalId: string | null, quantity = 1): Renglon => ({ externalId, sequence: 0, quantity, unitPrice: 0 })
+      const de95 = (externalId: string | null, quantity = 1): Renglon => ({ externalId, sequence: 0, quantity, unitPrice: 95 })
+
+      it.each([
+        ['1 cubierto y 1 pagado: regala el pagado', 1, 1, 95],
+        ['2 y 2: regala los dos pagados', 2, 2, 190],
+        ['1 y 2: regala uno', 1, 2, 95],
+        ['3 cubiertos y 1 pagado: nunca más de los que paga', 3, 1, 95],
+      ])('%s', async (_caso, cubiertos, pagados, baja) => {
+        expect(await evaluar('web-1', [enCero('web-1-0p', cubiertos), de95('web-1-0', pagados)])).toEqual({
+          baja,
+          pesos: { 'item-1': baja },
+        })
+      })
+
+      it('todo cubierto: nada que regalar', async () => {
+        expect((await evaluar('web-1', [enCero('web-1-0p', 2)])).baja).toBe(0)
+      })
+
+      it.each([
+        ['de la caja', null, null],
+        ['de un pedido en línea, sin paquete', 'web-1', 'web-1-0'],
+        ['con la marca de otra cuenta', 'web-1', 'web-2-0p'],
+      ])('un producto normal de $0 sigue siendo el más barato, el que se regala · %s', async (_caso, cuenta, renglon) => {
+        expect((await evaluar(cuenta, [enCero(renglon), de95(null)])).baja).toBe(0)
+      })
+    })
+
     it('should throw NotFoundError for non-existent order', async () => {
       prismaMock.order.findUnique.mockResolvedValue(null)
 

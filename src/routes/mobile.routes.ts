@@ -142,6 +142,7 @@ import {
   pinScreenLockLearnRateLimiter,
   pinAltaDactilarRateLimiter,
 } from '../middlewares/pin-login-rate-limit.middleware'
+import { emailRateLimiter } from '../middlewares/password-reset-rate-limit.middleware'
 import * as dactilarMobileController from '../controllers/mobile/dactilar.mobile.controller'
 import {
   empezarAltaSchema,
@@ -664,9 +665,9 @@ router.delete('/account', authenticateTokenMiddleware, authMobileController.dele
 /**
  * POST /api/v1/mobile/auth/request-reset
  * Request a password reset email.
- * Always returns success (security: no user enumeration).
+ * Same answer whether or not the account exists; shares the dashboard's per-email limit (429).
  */
-router.post('/auth/request-reset', authMobileController.requestReset)
+router.post('/auth/request-reset', emailRateLimiter, authMobileController.requestReset)
 
 // ============================================================================
 // ORDER MANAGEMENT
@@ -1760,6 +1761,9 @@ router.delete(
  *                       type: string
  *                     role:
  *                       type: string
+ *                     roleDisplayName:
+ *                       type: string
+ *                       description: El puesto como lo llama el negocio; falta si no se pudo leer
  *                 currentEntry:
  *                   type: object
  *                   nullable: true
@@ -3631,6 +3635,10 @@ router.post('/venues/:venueId/inventory/waste/void', authenticateTokenMiddleware
  * GET /api/v1/mobile/venues/:venueId/inventory/stock-counts
  * List stock counts for a venue.
  */
+// hz:76b83345:D2: conteos, órdenes de compra y traslados piden el plan (`INVENTORY_TRACKING`, Premium) al crear, terminar,
+// enviar y recibir. Sin plan a propósito: LEER (sin Premium las apps dibujan la sección borrosa detrás de su aviso y piden la lista;
+// con un 403, el iPad abriría encima una ventana de error) y guardar el avance o descartar un conteo YA abierto: no mueven existencias
+// y la app los manda sola al volver la red, quizá con el plan recién vencido.
 router.get(
   '/venues/:venueId/inventory/stock-counts',
   authenticateTokenMiddleware,
@@ -3657,6 +3665,7 @@ router.get(
 router.post(
   '/venues/:venueId/inventory/stock-counts',
   authenticateTokenMiddleware,
+  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:create'),
   inventoryMobileController.createStockCount,
 )
@@ -3679,6 +3688,7 @@ router.put(
 router.post(
   '/venues/:venueId/inventory/stock-counts/:countId/confirm',
   authenticateTokenMiddleware,
+  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:adjust'),
   inventoryMobileController.confirmStockCount,
 )
@@ -4381,6 +4391,7 @@ router.get(
 router.post(
   '/venues/:venueId/purchase-orders',
   authenticateTokenMiddleware,
+  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:create'),
   purchaseOrderMobileController.createPurchaseOrder,
 )
@@ -4429,6 +4440,7 @@ router.get(
 router.put(
   '/venues/:venueId/purchase-orders/:poId/status',
   authenticateTokenMiddleware,
+  checkFeatureAccess('INVENTORY_TRACKING'),
   // D44 (hz:77bc0e80:D44): «editar», como el panel; con «crear» se aprobaba y se metían existencias.
   checkPermission('inventory:update'),
   purchaseOrderMobileController.updateStatus,
@@ -4441,6 +4453,7 @@ router.put(
 router.post(
   '/venues/:venueId/purchase-orders/:poId/email',
   authenticateTokenMiddleware,
+  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:update'),
   purchaseOrderMobileController.mandarPorCorreo,
 )
@@ -4453,6 +4466,7 @@ router.post(
 router.post(
   '/venues/:venueId/purchase-orders/:poId/receive',
   authenticateTokenMiddleware,
+  checkFeatureAccess('INVENTORY_TRACKING'),
   // D44 (hz:77bc0e80:D44): «editar», como el panel; con «crear» se aprobaba y se metían existencias.
   checkPermission('inventory:update'),
   purchaseOrderMobileController.receiveStock,
@@ -4484,6 +4498,7 @@ router.get(
 router.post(
   '/venues/:venueId/transfers',
   authenticateTokenMiddleware,
+  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:create'),
   transferMobileController.createTransfer,
 )
@@ -4507,6 +4522,7 @@ router.get(
 router.put(
   '/venues/:venueId/transfers/:id/status',
   authenticateTokenMiddleware,
+  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:create'),
   transferMobileController.updateStatus,
 )
@@ -4656,6 +4672,7 @@ router.get(
 router.post(
   '/venues/:venueId/estimates',
   authenticateTokenMiddleware,
+  conClave, // hz:40b5938b:D4: el POS repite solo un envío cuya respuesta se perdió; sin la llave quedaban dos iguales
   checkPermission('estimates:create'),
   estimateMobileController.createEstimate,
 )

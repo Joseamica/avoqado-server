@@ -115,6 +115,11 @@ export interface SlotOptions {
    * ya pasó se sigue escondiendo. Nunca se llena desde una consulta pública.
    */
   ignoreMinNotice?: boolean
+  /**
+   * hz:0ce0cab8:D9: «Crear cita» del panel sí puede agendar una hora que ya empezó (quien llegó sin cita), así que la pide con sus mesas
+   * y su personal. Nunca se llena desde una consulta pública.
+   */
+  includePast?: boolean
 }
 
 export interface AvailableSlot {
@@ -215,7 +220,7 @@ export async function getAvailableSlots(
   // debe OFRECERSE: antes solo createReservation lo validaba (422) y los
   // pickers mostraban horas imposibles que morían al confirmar.
   const minNoticeMin = options.ignoreMinNotice ? 0 : (moduleConfig?.scheduling?.minNoticeMin ?? 0)
-  const earliestBookable = new Date(checkedAt.getTime() + minNoticeMin * 60000)
+  const earliestBookable = options.includePast ? new Date(0) : new Date(checkedAt.getTime() + minNoticeMin * 60000)
 
   // For each time range, generate slot start times (converted to UTC)
   const slotStarts: Date[] = []
@@ -235,6 +240,8 @@ export async function getAvailableSlots(
   if (slotStarts.length === 0) {
     return []
   }
+  // Los turnos se guardan como se capturaron, y abajo el primero y el último son el inicio y el fin del día.
+  slotStarts.sort((a, b) => a.getTime() - b.getTime())
 
   // Use the full operating hours range for the reservation query
   const dayStart = slotStarts[0]

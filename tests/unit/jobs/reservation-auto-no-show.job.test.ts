@@ -24,6 +24,7 @@ const candidata = (id: string) => ({
   venueId: 'v1',
   confirmationCode: `RES-${id}`,
   startsAt: new Date(Date.now() - 60 * 60_000),
+  createdAt: new Date(Date.now() - 24 * 60 * 60_000),
   depositStatus: null,
   depositAmount: null,
   venue: { id: 'v1', reservationSettings: { noShowGraceMin: 10, noShowFeePercent: null } },
@@ -68,6 +69,18 @@ describe('reservation-auto-no-show — llegadas de pase por confirmar', () => {
     expect(mockMarkNoShow).toHaveBeenCalledTimes(2)
     expect(mockMarkNoShow).toHaveBeenLastCalledWith('v1', 'r2', 'SYSTEM', { startsAtVisto: expect.any(Date) })
     expect(error).not.toHaveBeenCalled()
+  })
+})
+
+describe('reservation-auto-no-show — recién inscrita en la puerta (hz:99e19f75:D3)', () => {
+  it('no toma una reserva creada hace menos de 15 minutos: da tiempo de quitar a quien se inscribió por error', async () => {
+    prismaMock.reservation.findMany.mockReset().mockResolvedValueOnce([])
+    const antes = Date.now()
+
+    await reservationAutoNoShowJob.runNow()
+
+    const { createdAt } = (prismaMock.reservation.findMany.mock.calls[0][0] as any).where
+    expect(Math.abs(antes - 15 * 60_000 - createdAt.lt.getTime())).toBeLessThan(5_000)
   })
 })
 
@@ -117,6 +130,28 @@ describe('reservation-auto-no-show — la multa sólo se anota si la reserva SIG
       expect.objectContaining({ where: expect.objectContaining({ status: 'NO_SHOW' }) }),
     )
     expect(prismaMock.reservation.update).not.toHaveBeenCalled()
+  })
+})
+
+describe('reservation-auto-no-show — quien llegó sin cita (hz:0adff0ce:D14)', () => {
+  beforeEach(() => mockMarkNoShow.mockReset().mockResolvedValue({ id: 'x' }))
+  const creadaHace = (id: string, minutos: number) => ({ ...candidata(id), createdAt: new Date(Date.now() - minutos * 60_000) })
+
+  it('creada para una hora que ya pasó, la tolerancia cuenta desde que se creó', async () => {
+    prismaMock.reservation.findMany.mockResolvedValueOnce([creadaHace('nueva', 9), creadaHace('vencida', 11)] as any)
+
+    await reservationAutoNoShowJob.runNow()
+
+    expect(mockMarkNoShow.mock.calls.map(c => c[1])).toEqual(['vencida'])
+  })
+
+  it('creada antes de su hora, sigue contando desde la hora de la cita', async () => {
+    const empezoHace = (id: string, minutos: number) => ({ ...candidata(id), startsAt: new Date(Date.now() - minutos * 60_000) })
+    prismaMock.reservation.findMany.mockResolvedValueOnce([empezoHace('dentro', 9), empezoHace('vencida', 11)] as any)
+
+    await reservationAutoNoShowJob.runNow()
+
+    expect(mockMarkNoShow.mock.calls.map(c => c[1])).toEqual(['vencida'])
   })
 })
 

@@ -15,6 +15,7 @@ import {
 } from '../../services/dashboard/terminals.superadmin.service'
 import { terminalPaymentService } from '../../services/terminal-payment.service'
 import { cambiarSdkPropioDeTerminal } from '../../services/superadmin/sdkPropioDeTerminal.service'
+import { ipDelCliente } from '@/utils/clientIp'
 
 /**
  * A6 · S6: support frees the TERMINAL (not the sale) stuck BUSY by an UNKNOWN POS→terminal charge — what the watchdog does
@@ -210,7 +211,7 @@ export const updateTerminal = async (req: Request, res: Response, next: NextFunc
       },
       {
         staffId: authContext?.userId,
-        ipAddress: req.ip,
+        ipAddress: ipDelCliente(req),
         userAgent: req.get('user-agent'),
       },
     )
@@ -263,7 +264,7 @@ export const deleteTerminal = async (req: Request, res: Response, next: NextFunc
     const authContext = (req as any).authContext
     await deleteTerminalService(terminalId, {
       staffId: authContext?.userId,
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.get('user-agent'),
     })
 
@@ -321,7 +322,7 @@ export const sendCommand = async (req: Request, res: Response, next: NextFunctio
       entity: 'Terminal',
       entityId: terminal.id,
       data: { command: req.body.command, commandId: result.commandId },
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.get('user-agent'),
     })
     res.json({ data: result })

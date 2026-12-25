@@ -69,6 +69,7 @@ import * as orderNumber from '@/services/online-ordering/orderNumber'
 import * as orderService from '@/services/online-ordering/order.service'
 import { soltarSalidas } from '@/services/online-ordering/salida/soltarSalidas'
 import { generateTrackingToken } from '@/services/online-ordering/trackingToken'
+import { getTransactionDetail, getTransactions } from '@/services/mobile/transaction.mobile.service'
 import { getOrder as abrirEnLaTerminal } from '@/services/tpv/order.tpv.service'
 import { getPayments } from '@/services/tpv/payment.tpv.service'
 import { ADMITE_SALIDAS, H, a, abierta, mundoDeSalida } from './salida.mundo'
@@ -685,6 +686,22 @@ describe('Shake al salir: en la caja (integración, base real)', () => {
 
       it('🔴 su detalle en «Pedidos» dice que está retenida mientras espera, para que nadie le reimprima la comanda antes; en lo demás, el campo no viene', async () => {
         const retenida = async (id: string) => (await getOrder(m.venueId, id)).retenidaHastaLlegada
+        /** La misma marca en la lista de «Pedidos» y en la terminal, donde también se reimprime. En Ventas y «Pagos» su cobro sale sin marca. */
+        const enLasDemas = async (id: string) => {
+          const fila = (await listOrders(m.venueId, { page: 1, pageSize: 500 })).data.find(o => o.id === id)
+          // «Pedidos» no lista un folio sin aceptar, tampoco el recién pagado: como hoy.
+          const { status } = await prisma.onlineOrder.findUniqueOrThrow({ where: { orderId: id } })
+          expect([id, !!fila]).toEqual([id, status !== 'PENDING_ACCEPTANCE'])
+          const pagos = (await getPayments(m.venueId, 500, 1)).data.filter(p => p.orderId === id)
+          const ventas = (await getTransactions(m.venueId, 1, 500)).data.filter(v => pagos.some(p => p.id === v.id))
+          expect(ventas).toHaveLength(pagos.length)
+          expect(pagos.length > 0).toBe(id !== porCobrar)
+          const detalles = await Promise.all(pagos.map(p => getTransactionDetail(m.venueId, p.id)))
+          for (const cobro of [...pagos, ...ventas, ...detalles]) expect(cobro).not.toHaveProperty('retenidaHastaLlegada')
+          return [...(fila ? [fila] : []), await abrirEnLaTerminal(m.venueId, id)].map(
+            fila => (fila as { retenidaHastaLlegada?: true }).retenidaHastaLlegada,
+          )
+        }
         const sesion = await clase(a('08:00'))
         const [orderId, devuelta] = [await esperando(), await esperando()]
         const [reciente, yaHabiaPagado] = [await pagado(), await pagado(sesion)]
@@ -696,10 +713,16 @@ describe('Shake al salir: en la caja (integración, base real)', () => {
         const conTarjeta = await normalPagado()
         await prisma.onlineOrder.update({ where: { orderId: conTarjeta }, data: { status: 'AWAITING_ARRIVAL' } }) // hz:be9ff982:D1
         await devolver(devuelta)
-        for (const id of [orderId, devuelta, reciente, yaHabiaPagado]) expect([id, await retenida(id)]).toEqual([id, true])
+        for (const id of [orderId, devuelta, reciente, yaHabiaPagado]) {
+          expect([id, await retenida(id)]).toEqual([id, true])
+          const marcas = await enLasDemas(id)
+          expect(marcas).toEqual(marcas.map(() => true))
+        }
         await suelta()
         for (const id of [orderId, devuelta, cancelada, porCobrar, deHoy, conTarjeta]) {
           expect(await getOrder(m.venueId, id)).not.toHaveProperty('retenidaHastaLlegada')
+          const marcas = await enLasDemas(id)
+          expect(marcas).toEqual(marcas.map(() => undefined))
         }
       })
 

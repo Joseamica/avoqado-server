@@ -6,6 +6,7 @@ import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { page, escapeHtml } from './publicHtml'
 import { verifyCustomerUnsubscribeToken, verifyBirthdateCaptureToken } from '../../utils/customerActionToken'
 import { revokeMarketingConsent } from '../../services/customer/consent.service'
+import { ipDelCliente } from '@/utils/clientIp'
 
 /**
  * Public, login-free pages for CUSTOMERS (not staff — see `unsubscribe.public.controller.ts`
@@ -87,7 +88,7 @@ export const postCustomerUnsubscribe = asyncHandler(async (req: Request, res: Re
     venueId: data.venueId,
     customerId: data.customerId,
     channel: 'ONE_CLICK_UNSUBSCRIBE',
-    ip: req.ip,
+    ip: ipDelCliente(req),
     userAgent: requestUserAgent(req),
   })
   logger.info('📧 Customer marketing unsubscribe processed', { customerId: data.customerId, venueId: data.venueId })

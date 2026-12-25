@@ -17,6 +17,7 @@ import { listaDelApunte } from './cobroAlVencer/tarjeta.service'
 import { fraseDelCobroSinHacer } from './cobroQueNoSeHizo'
 import { nombresDeLasObligaciones } from './obligacionPublica'
 import { cuentaParaTransferir, misIntentos, type IntentoParaLaDuena } from './pagoManual/intentos.service'
+import { pasarAGratis, type ParaPasarAGratis, type PasarAGratis } from './pasarAGratis'
 import { sugerenciaDeSubida } from './toques.service'
 import { estadoDelPlan, type ObligacionDeCobro, type PlanQueManda } from './planQueManda'
 
@@ -88,6 +89,8 @@ export interface LoDeLaTarjeta {
    * o sin cobertura. La columna Gratis de «Tu plan» lo dice tal cual, sin calcularlo.
    */
   pasaAGratisEl: string | null
+  /** hz:e5b93316:D6: «Pasar a Gratis y conservar funciones» (ver {@link pasarAGratis}); null si ya está en Gratis o no aplica. */
+  pasarAGratis: PasarAGratis | null
   /**
    * Ola E r4: lo que ella autorizó pagar (su suscripción o su tarjeta guardada), del estado común; null sin ninguna (una cortesía nunca lo
    * es). Fechas ISO. Para que el panel diga «Tu suscripción» aparte de lo que usa hoy (B2).
@@ -146,7 +149,7 @@ export async function loDeLaTarjeta(
   manda: PlanQueManda | undefined,
   origin: PlanOrigin | null,
   ahora: Date,
-  o: { stripeHasta?: number; conContratosNuevos?: boolean } = {},
+  o: { stripeHasta?: number; conContratosNuevos?: boolean } & Partial<Pick<ParaPasarAGratis, 'debe'>> = {},
 ): Promise<LoDeLaTarjeta> {
   // B (founder, 20-dic, «b»: al prender, sólo tarjeta): la transferencia existe para la dueña sólo con el registro de depósitos
   // estrenado. Sin él, ni «Transferencia», ni «Ya te pagué», ni el aviso de la tarjeta que dice cómo pagar por transferencia.
@@ -155,6 +158,7 @@ export async function loDeLaTarjeta(
   const clabe = conTransferencia ? cuentaParaTransferir() : null
   // §3.3 (E2 menor #8): con una suscripción clásica o un contrato de campaña v1 (sola, o bajo un plan local que termina antes que ella)
   // no se paga con tarjeta aquí: la compra del apunte chocaría con ese plan vivo (OBLIGACIONES_INCOMPATIBLES) y nunca cobraría (menor #11).
+  const deGratis = { ahora, manda, origin, debe: !!o.debe }
   const clasico = (origin?.kind === 'CLASSIC' || origin?.kind === 'CONTRACT') && (!manda || manda.fuente === 'LOCAL')
   if (clasico)
     return {
@@ -168,6 +172,12 @@ export async function loDeLaTarjeta(
       mensajeDelCobro: null,
       cobroFallido: null,
       pasaAGratisEl: null,
+      pasarAGratis: pasarAGratis({
+        ...deGratis,
+        estado: null,
+        reemplaza: null,
+        renovacionViva: null,
+      }),
       obligacion: null,
     }
 
@@ -205,6 +215,7 @@ export async function loDeLaTarjeta(
         })
       : null
   let tarjetaAutomatica = false
+  let viva: boolean | null = null
   let conTarjetaAutomatica: string | null = null
   let planDeLaTarjeta: { planId: string; planName: string } | null = null
   // Ola r5 (E, coherencia r3 #8 y revisión r4 Minor 3): ningún botón de tarjeta que el servidor rechazaría. En la gracia con una
@@ -258,7 +269,7 @@ export async function loDeLaTarjeta(
         // anula la factura y cancela la suscripción (como el corte); hasta entonces la transferencia no se mezcla con la tarjeta.
         // Ola r5 (A, revisión r4 Important 1): «No pudimos cobrar» sale de la obligación (la base ya dice que su periodo terminó sin
         // renovarse), también si Stripe no contesta a tiempo o si su cobranza ya la canceló; Stripe sólo decide los botones.
-        const viva = await renovacionViva(venueId, ob.stripeSubscriptionId as string, o.stripeHasta)
+        viva = await renovacionViva(venueId, ob.stripeSubscriptionId as string, o.stripeHasta)
         if (viva === true) {
           primero = 'PAGAR_AHORA'
           despues.push('QUITAR_TARJETA')
@@ -356,6 +367,7 @@ export async function loDeLaTarjeta(
     cobroFallido,
     pasaAGratisEl:
       !ob && !estado?.quedaClasico && estado?.accesoHasta && estado.accesoHasta > ahora ? estado.accesoHasta.toISOString() : null,
+    pasarAGratis: pasarAGratis({ ...deGratis, estado, reemplaza, renovacionViva: viva }),
     obligacion: ob && {
       tipo: ob.tipo,
       id: ob.id,

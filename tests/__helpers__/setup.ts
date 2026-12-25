@@ -714,6 +714,8 @@ prismaMock.orderItem.findFirst.mockResolvedValue(null)
 // sobres en caminos que muchas pruebas recorren sin saberlo. Sin sobres por default, igual que antes de la función.
 prismaMock.giftCard.findMany.mockResolvedValue([])
 prismaMock.giftCardActivity.findMany.mockResolvedValue([])
+// hz:a5bfc2b4:D1: anular la cuenta de un pedido en línea busca los créditos de paquete que gastó; por omisión, ninguno.
+prismaMock.creditTransaction.groupBy.mockResolvedValue([])
 // IVA por producto B2: los escritores de descuentos sincronizan los repartos leyendo las filas de la orden
 // (`sincronizarRepartos`). Mismo patrón que `orderItem`: una orden sin filas, salvo que la prueba diga otra cosa.
 prismaMock.orderDiscount.findMany.mockResolvedValue([])

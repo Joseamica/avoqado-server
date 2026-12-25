@@ -132,6 +132,8 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
         status: 'CONFIRMED',
         channel: 'DASHBOARD',
         guestName: 'Ana',
+        // Agendada ayer: la tolerancia de «No asistió» cuenta desde que se creó (hz:0adff0ce:D14).
+        createdAt: new Date(Date.now() - 24 * HORA),
         statusLog: [{ status: 'CONFIRMED', at: new Date().toISOString(), by: null }],
         depositAmount: pesos(300),
         depositStatus: 'PAID',

@@ -83,8 +83,7 @@ function checkChannelUpdatePermission(req: Request, res: Response, next: NextFun
  * cruzarlos "pasa" en silencio para casi todos los venues de prod, que están
  * grandfathered — ver `.claude/rules/feature-gating.md`). Esta envoltura NO reimplementa
  * ese candado: sólo reescribe el CUERPO del 403 cuando niega, porque el que produce hoy
- * `checkFeatureAccess` es inglés genérico ("Please subscribe to enable this feature"),
- * sin decir QUÉ plan hace falta ni CÓMO activarlo, y sin un `code` máquina-legible — y
+ * `checkFeatureAccess` es de texto general y sin un `code` máquina-legible — y
  * seis clientes distintos (dashboard, superadmin, TPV, Android, iOS, desktop) consumen
  * esta API, así que un 403 pelón obliga a cada uno a inventarse el texto.
  */

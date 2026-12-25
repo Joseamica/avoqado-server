@@ -15,6 +15,15 @@ export async function resolveConnectionByToken(provider: Provider, token: string
 }
 
 /**
+ * ¿Entra lo que llega a esta conexión? No cuando está en pausa o desconectada (REVOKED sin llave: `disconnectPassProvider` la borra).
+ * Si el proveedor RECHAZÓ la llave (REVOKED con llave, por un 401) sí entra: la llave sólo hace falta para contestar, y perder una
+ * cancelación o una llegada mientras el estudio pega la nueva deja un lugar ocupado o una visita sin registrar.
+ */
+export function receivesEvents(conn: Pick<AggregatorConnection, 'status' | 'credentialCiphertext'>): boolean {
+  return conn.status === 'ACTIVE' || conn.status === 'PENDING' || (conn.status === 'REVOKED' && conn.credentialCiphertext !== null)
+}
+
+/**
  * Guarda el webhook crudo ANTES de contestarle al proveedor. `dedupKey` es única: si el proveedor repite el
  * mismo evento, se devuelve el que ya estaba con `duplicate: true` y no se crea otro.
  */

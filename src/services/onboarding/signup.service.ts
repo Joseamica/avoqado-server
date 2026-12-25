@@ -703,7 +703,7 @@ const BOLETO_USADO = 'Este enlace ya se usó o venció. Inicia sesión con tu co
  * vencido, cuenta desactivada, contraseña restablecida o sesiones cerradas después de la emisión, segundo
  * canje— sale igual (410 `BOLETO_USADO`): no se le dan pistas a quien lo altere.
  */
-export async function canjearBoletoDeAlta(boleto: string): Promise<{ accessToken: string; refreshToken: string }> {
+export async function canjearBoletoDeAlta(boleto: string, ipAddress?: string): Promise<{ accessToken: string; refreshToken: string }> {
   const usado = () => new GoneError(BOLETO_USADO, 'BOLETO_USADO')
   let leido: ReturnType<typeof leerBoletoDeAlta>
   try {
@@ -757,6 +757,7 @@ export async function canjearBoletoDeAlta(boleto: string): Promise<{ accessToken
     action: 'LANDING_DIRECT_ENTRY',
     entity: 'Staff',
     entityId: staffId,
+    ipAddress,
   })
   const tokens = await tokensDeDuenoSinSucursal(staffId)
   // Los awaits de arriba dejan una ventana: un restablecimiento o «cerrar todas mis sesiones» que caiga ahí no debe

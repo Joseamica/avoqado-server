@@ -231,7 +231,7 @@
       "linea": 463
     },
     {
-      "ruta": "Vale hasta las …",
+      "ruta": "Vale hasta …",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
       "linea": 284
     },
@@ -268,7 +268,7 @@
     {
       "ruta": "Panel: «Recibir pedidos aunque no haya nadie en caja»",
       "archivo": "avoqado-web-dashboard/src/locales/es/onlineOrdering.json",
-      "linea": 177
+      "linea": 180
     },
     {
       "ruta": "Problema: «Ese PIN no autoriza «…»» con el nombre de la acción",
@@ -296,7 +296,7 @@
       "linea": 264
     },
     {
-      "ruta": "Uno de salida dice para cuándo es en lugar de «Vale hasta las …»",
+      "ruta": "Uno de salida dice para cuándo es en lugar de «Vale hasta …»",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/GuardadoCard.kt",
       "linea": 106
     },
@@ -329,6 +329,21 @@
       "ruta": "Su comanda sale unos minutos antes de que termine su clase",
       "archivo": "avoqado-server/src/services/online-ordering/salida/ventanaDeSalida.ts",
       "linea": 10
+    },
+    {
+      "ruta": "Problema: ya pagó con tarjeta y no sale aquí: la caja que no pide los pagados no los recibe",
+      "archivo": "avoqado-server/src/services/online-ordering/alLlegar/pagadosSenal.ts",
+      "linea": 12
+    },
+    {
+      "ruta": "Panel: «Entregado», en la tarjeta del pedido",
+      "archivo": "avoqado-web-dashboard/src/locales/es/onlineOrdering.json",
+      "linea": 313
+    },
+    {
+      "ruta": "Panel: «Reembolsado», en la tarjeta del pedido",
+      "archivo": "avoqado-web-dashboard/src/locales/es/onlineOrdering.json",
+      "linea": 320
     }
   ],
   "codex": {

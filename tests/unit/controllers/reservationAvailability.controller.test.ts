@@ -2639,6 +2639,7 @@ describe('reservation availability controller boundaries', () => {
         productIds: ['product-1,product-2', 'product-1'],
         includeFull: false,
         windowSemantics: 'base',
+        includePast: true,
       },
     }
     const res = responseMock()
@@ -2659,6 +2660,7 @@ describe('reservation availability controller boundaries', () => {
         productIds: ['product-1', 'product-2'],
         includeFull: false,
         windowSemantics: 'base',
+        includePast: true,
         ignoreMinNotice: true, // D110: el panel es el personal; el aviso mínimo es de las reservas en línea
       },
       settings,

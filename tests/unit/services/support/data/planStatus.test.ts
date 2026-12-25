@@ -107,6 +107,17 @@ it.each([
     'No pudimos cobrar tu plan. Actualiza tu método de pago antes del 16-nov-2026 para no perderlo.',
   ],
   ['past due without a date', base({ state: 'past_due' }), 'No pudimos cobrar tu plan. Actualiza tu método de pago para no perderlo.'],
+  // hz:126035cb:D22: ya canceló debiendo; pedirle la tarjeta «para no perderlo» la contradice
+  [
+    'canceled while owing',
+    base({ state: 'past_due', gracePeriodEndsAt: D('2026-11-16') }, { cancelAt: D('2026-12-02') }),
+    'Cancelaste tu plan Pro y ya no intentaremos cobrarlo. Lo conservas hasta el 16-nov-2026; después pasas a Gratis.',
+  ],
+  [
+    'canceled while owing, already suspended',
+    base({ state: 'suspended', gracePeriodEndsAt: D('2026-11-01') }, { cancelAt: D('2026-12-02') }),
+    'Cancelaste tu plan Pro y ya no intentaremos cobrarlo.',
+  ],
   [
     'contract in dispute',
     base({ state: 'none' }, { kind: 'CONTRACT', paymentIssue: 'DISPUTE' }),
@@ -231,8 +242,10 @@ it('the order of the panel: what blocks the plan is said before when it ends or 
   // fundador antes que todo, también con un pago pendiente
   expect(text(base({ grandfathered: true, state: 'suspended' }, ends))).toMatch(/es fundador/)
   expect(text(base({ grandfathered: true }, { kind: 'NONE', tier: null }))).toMatch(/es fundador/)
-  // un plan clásico en pausa o con el cobro fallido lo dice aunque iba a terminar o a renovarse
-  expect(text(base({ state: 'suspended' }, ends))).toMatch(/Tu pago está pendiente/)
+  // un plan clásico en pausa o con el cobro fallido lo dice aunque iba a renovarse. Si iba a terminar, dice que canceló (founder, 21-dic:
+  // cancelar debiendo detiene el cobro), nunca «sigue activo» hasta el fin de un periodo que no pagó
+  expect(text(base({ state: 'suspended' }, { currentPeriodEnd: D('2026-12-03') }))).toMatch(/Tu pago está pendiente/)
+  expect(text(base({ state: 'suspended' }, ends))).toBe(`${PLAN_LINE} Cancelaste tu plan Pro y ya no intentaremos cobrarlo.`)
   expect(text(base({ state: 'past_due', gracePeriodEndsAt: D('2026-11-16') }, { currentPeriodEnd: D('2026-12-03') }))).toMatch(
     /antes del 16-nov-2026/,
   )

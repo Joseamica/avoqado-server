@@ -25,6 +25,7 @@ import { esCuentaDeUnaLlegada } from '../reservation/reservationPrepaymentPredic
 import { esRenglonDeVale } from '../shared/renglonDeVale'
 import { seCocinaConElPrimerPago } from '../shared/porCobrar'
 import { FOLIO_CERRADO, cobradoATiempoEnTx } from '../shared/cuentaCancelada'
+import { retenidaHastaLlegada } from '../online-ordering/alLlegar/visibilidad'
 import { esperasDeSalida, notaDeSalida } from '../online-ordering/salida/tocaPreparar'
 
 export type KitchenTrigger = 'PAID' | 'ROUND' | 'LEGACY_POST' | 'SWEEP'
@@ -131,6 +132,7 @@ export async function authorKitchenTickets(params: {
             status: true,
             salidaDeReservaId: true,
             arrivedAt: true,
+            pickupDeadlineAt: true,
             requiresAcceptance: true,
             createdAt: true,
             expiredAt: true,
@@ -148,12 +150,13 @@ export async function authorKitchenTickets(params: {
     // la guarda de siempre. Si la devolución falla, la transacción que retira la reserva vuelve a dejar la marca y la cocina retoma.
     // Shake al salir (hz:a5bfc2b4:D1): uno de salida todavía sin soltar tampoco, aunque ya se haya pagado y ya toque: lo suelta «aceptar».
     // Ni el que se cerró sin soltarse: si un cobro tardío lo salda, también lo suelta «aceptar».
+    // hz:be9ff982:D1: ni NINGÚN `AWAITING_ARRIVAL`, sea de salida o pagado con tarjeta al llegar, aunque alguien haya puesto la marca. Ni el
+    // pagado que nunca llegó y el dueño cerró con «Ya se entregó» (`retenidaHastaLlegada`).
     const oo = vigente.onlineOrder
     const sinSoltar =
-      !!oo?.salidaDeReservaId &&
-      !oo.arrivedAt &&
-      (oo.status === 'PENDING_ACCEPTANCE' || oo.status === 'AWAITING_ARRIVAL' || FOLIO_CERRADO.includes(oo.status))
-    if (oo?.refundRequestedAt || oo?.refundedAt || sinSoltar) {
+      oo?.status === 'AWAITING_ARRIVAL' ||
+      (!!oo?.salidaDeReservaId && !oo.arrivedAt && (oo.status === 'PENDING_ACCEPTANCE' || FOLIO_CERRADO.includes(oo.status)))
+    if (oo?.refundRequestedAt || oo?.refundedAt || sinSoltar || retenidaHastaLlegada(oo)) {
       await tx.order.updateMany({
         where: { id: orderId, venueId, kitchenPendingAt: { lte: startedAt } },
         data: { kitchenPendingAt: null },
@@ -165,8 +168,9 @@ export async function authorKitchenTickets(params: {
     // cajera tocó algo (agregó, subió una cantidad, una cortesía), se arma exactamente como hoy, aunque repita lo viejo (deuda E, BASE).
     // Una edición después de T espera el candado de la orden que soltó la anulación; `@updatedAt` y T leen el mismo reloj (una instancia).
     // Regla C (founder, 10-nov): si la caja lo cobró ANTES de la fecha exacta de su cierre (`cobradoATiempoEnTx`), no es dinero tardío:
-    // se arma como un folio pagado a tiempo, sin preguntar por renglones. Al de salida que «aceptar» soltó no le cuenta un cierre de antes.
-    const soltadoEn = oo?.salidaDeReservaId ? oo.arrivedAt : null
+    // se arma como un folio pagado a tiempo, sin preguntar por renglones. Al que esperó y ya se soltó (a la salida de su clase, o
+    // porque la clienta llegó) no le cuenta un cierre de antes.
+    const soltadoEn = oo?.arrivedAt ?? null
     const fechas =
       oo?.requiresAcceptance === false
         ? [oo.expiredAt, oo.cancelledAt, oo.rejectedAt].filter((d): d is Date => d != null && !(soltadoEn && d <= soltadoEn))

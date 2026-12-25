@@ -5,6 +5,7 @@ import { BadRequestError } from '../../errors/AppError'
 import { AccountType } from '@prisma/client'
 import { logAction } from '../../services/dashboard/activity-log.service'
 import { leerConfirmaciones } from '../../services/shared/candadoDePosiciones'
+import { ipDelCliente } from '@/utils/clientIp'
 
 /**
  * VenuePricing Controller
@@ -93,7 +94,7 @@ export async function createVenuePaymentConfig(req: Request, res: Response, next
         preferredProcessor,
         positionChanges: config.positionChanges,
       },
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.headers?.['user-agent'],
     })
 
@@ -152,7 +153,7 @@ export async function deleteVenuePaymentConfig(req: Request, res: Response, next
       entity: 'VenuePaymentConfig',
       entityId: venueId,
       data: { venueId, positionChanges },
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.headers?.['user-agent'],
     })
 
@@ -202,7 +203,7 @@ export async function updateVenuePaymentConfig(req: Request, res: Response, next
         preferredProcessor,
         positionChanges: config.positionChanges,
       },
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.headers?.['user-agent'],
     })
 
@@ -372,7 +373,7 @@ export async function createVenuePricingStructure(req: Request, res: Response, n
         amexRate: pricingStructure.amexRate,
         internationalRate: pricingStructure.internationalRate,
       },
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.headers?.['user-agent'],
     })
 
@@ -495,7 +496,7 @@ export async function updateVenuePricingStructure(req: Request, res: Response, n
         amexRate: pricingStructure.amexRate,
         internationalRate: pricingStructure.internationalRate,
       },
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.headers?.['user-agent'],
     })
 

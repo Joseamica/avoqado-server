@@ -127,6 +127,11 @@ jest.mock('../../../src/services/staffOrganization.service', () => ({
 }))
 
 import { loginWithGoogle } from '../../../src/services/dashboard/googleOAuth.service'
+import {
+  GOOGLE_OAUTH_STATE_COOKIE,
+  googleOAuthCallback,
+  googleOneTapLogin,
+} from '../../../src/controllers/dashboard/googleOAuth.controller'
 
 // Un servidor con Google configurado: sin GOOGLE_CLIENT_ID el panel rechaza todo token (hz:6bfcd3a1:D1).
 process.env.GOOGLE_CLIENT_ID = 'cliente-del-panel'
@@ -381,6 +386,55 @@ describe('loginWithGoogle — invitation acceptance parity with the password pat
     })
   })
 
+  // hz:99e19f75:D15: se registró sola, no terminó su alta y otro negocio la invitó.
+  describe('quien no tiene una sucursal abierta se entera de su invitación', () => {
+    const viva = {
+      id: 'inv-9',
+      token: 'token-9',
+      role: StaffRole.WAITER,
+      venue: { id: 'venue-9', name: 'Otro negocio' },
+      organization: { id: 'org-9', name: 'Otra organización' },
+      expiresAt: new Date(Date.now() + 86_400_000),
+    }
+    const conSuAltaAMedias = (venueIds: string[], role: StaffRole = StaffRole.OWNER) => {
+      const staff: any = buildStaffAfterCreate(venueIds, role)
+      staff.organizations[0].organization = { ...ORG_VENUE.organization, email: staff.email, onboardingCompletedAt: null }
+      staff.venues.forEach((sv: any) => (sv.venue.status = 'ONBOARDING'))
+      return staff
+    }
+
+    it.each([
+      ['sin sucursal todavía', []],
+      ['con la sucursal provisional de su alta', ['provisional']],
+    ])('dueña con su alta a medias, %s', async (_caso, venueIds) => {
+      state.existingStaff = conSuAltaAMedias(venueIds)
+      state.pendingInvitations = [viva]
+
+      const result = await loginWithGoogle('id-token', false)
+
+      expect(result.pendingInvitations).toEqual([expect.objectContaining({ token: 'token-9', venueName: 'Otro negocio' })])
+    })
+
+    it('mesera cuya única sucursal cerró: también se entera (la contraseña ya la avisaba)', async () => {
+      const staff = buildStaffAfterCreate(['cerrada'])
+      staff.venues[0].venue.status = 'CLOSED'
+      state.existingStaff = staff
+      state.pendingInvitations = [viva]
+
+      expect((await loginWithGoogle('id-token', false)).pendingInvitations?.[0].token).toBe('token-9')
+    })
+
+    it.each([
+      ['ya tiene una sucursal abierta', () => buildStaffAfterCreate(['venue-1'], StaffRole.OWNER)],
+      ['es empleada de una sucursal que apenas se está dando de alta', () => conSuAltaAMedias(['venue-1'], StaffRole.WAITER)],
+    ])('no la desvía si %s', async (_caso, staff) => {
+      state.existingStaff = staff()
+      state.pendingInvitations = [viva]
+
+      expect((await loginWithGoogle('id-token', false)).pendingInvitations).toBeUndefined()
+    })
+  })
+
   describe('audit trail', () => {
     it('stamps acceptedById on the invitation', async () => {
       await loginWithGoogle('id-token', false)
@@ -462,5 +516,41 @@ describe('loginWithGoogle — invitation acceptance parity with the password pat
       expect(logAction).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'INVITATION_ACCEPTED' }))
       expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'STAFF_LOGIN', staffId: 'new-staff-1' }))
     })
+  })
+})
+
+// hz:3171ad3c:D2 · detrás de Cloudflare `req.ip` es el borde; la persona viaja en CF-Connecting-IP.
+const IP_DE_LA_PERSONA = '203.0.113.12'
+const peticion = (over: Record<string, unknown> = {}, cabeceras: Record<string, string> = {}) =>
+  ({
+    body: {},
+    params: {},
+    cookies: {},
+    ip: '172.70.0.1',
+    get: () => undefined,
+    ...over,
+    headers: { 'cf-connecting-ip': IP_DE_LA_PERSONA, ...cabeceras },
+  }) as any
+const respuesta = () => {
+  const res: any = {}
+  for (const k of ['status', 'json', 'cookie', 'clearCookie']) res[k] = jest.fn(() => res)
+  return res
+}
+
+describe('panel con Google · la bitácora guarda la dirección de la persona', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    state.existingStaff = buildStaffAfterCreate(['venue-1'])
+  })
+
+  it('botón de Google', async () => {
+    const req = peticion({ cookies: { [GOOGLE_OAUTH_STATE_COOKIE]: 'estado' }, body: { token: 'id-token', state: 'estado' } })
+    await googleOAuthCallback(req, respuesta(), jest.fn())
+    expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'STAFF_LOGIN', ipAddress: IP_DE_LA_PERSONA }))
+  })
+
+  it('One Tap', async () => {
+    await googleOneTapLogin(peticion({ body: { credential: 'id-token' } }), respuesta(), jest.fn())
+    expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'STAFF_LOGIN', ipAddress: IP_DE_LA_PERSONA }))
   })
 })

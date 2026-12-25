@@ -5428,7 +5428,10 @@ async function task8Bind(orderId: string, tableId: string, paymentStatus: 'PENDI
   await prisma.table.update({ where: { id: tableId }, data: { status: 'OCCUPIED', currentOrderId: orderId } })
 }
 async function task8WaiterGraph(holderPid: number, expected: number) {
-  return task8Eventually(async () => {
+  // La misma doble lectura de `task8ObserveBlockedBy`: la que DESCUBRE a los detenidos puede traer el texto de su consulta anterior (la
+  // espera se lee en vivo; el texto, de la foto). El primer candado lo sostiene la prueba, así que siguen detenidos: el texto sale de una
+  // foto tomada cuando ya esperaban.
+  const detenidos = async () => {
     const rows = await prisma.$queryRaw<Array<{ pid: number; blockers: number[]; query: string }>>`
       WITH RECURSIVE blocked AS (
         SELECT pid FROM pg_stat_activity WHERE ${holderPid}::int=ANY(pg_blocking_pids(pid))
@@ -5436,7 +5439,9 @@ async function task8WaiterGraph(holderPid: number, expected: number) {
       ) SELECT a.pid,pg_blocking_pids(a.pid) blockers,a.query FROM pg_stat_activity a JOIN blocked b ON b.pid=a.pid
       WHERE a.datname=current_database() AND a.wait_event_type='Lock'`
     return rows.length >= expected ? rows : undefined
-  })
+  }
+  await task8Eventually(detenidos)
+  return task8Eventually(detenidos)
 }
 async function task8HoldOrders(ids: string[]) {
   const holder = new PrismaClient({ datasources: { db: { url: testDatabaseUrl } } })

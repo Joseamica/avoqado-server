@@ -86,6 +86,7 @@ async function permisosQueRecibeLaApp(): Promise<string[]> {
 
 beforeEach(() => {
   jest.spyOn(bcrypt, 'compare').mockImplementation(() => Promise.resolve(true) as any)
+  prismaMock.$queryRaw.mockResolvedValue([{ fallos: 0 }]) // `comprobarContrasena`: entró y la cuenta quedó en cero
   jest.spyOn(jwtService, 'generateAccessToken').mockReturnValue('access')
   jest.spyOn(jwtService, 'generateRefreshToken').mockReturnValue('refresh')
   prismaMock.staff.update.mockResolvedValue({})

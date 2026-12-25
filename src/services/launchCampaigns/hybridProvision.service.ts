@@ -28,6 +28,16 @@ const desconocido = () =>
   new ConflictError('Aún no pudimos confirmar el resultado en Stripe. Conservamos el mismo intento.', 'HYBRID_PROVIDER_UNKNOWN')
 const NO_CUADRA = 'HYBRID_INVOICE_MISMATCH'
 
+/**
+ * hz:e5b93316:D6: el renglón de lo que se descuenta en la factura. Con el producto de una de las funciones compradas decía «Programa de
+ * lealtad −$598.08». El id es nuestro, así que hay uno por cuenta de Stripe y crearlo dos veces no hace otro.
+ */
+const PRODUCTO_DEL_DESCUENTO = { id: 'avoqado_descuento_no_usado', name: 'Descuento por lo que ya habías pagado y no usaste' }
+const asegurarProductoDelDescuento = () =>
+  stripe.products.create(PRODUCTO_DEL_DESCUENTO, STRIPE_DENTRO_DEL_CANDADO).catch(error => {
+    if ((error as { code?: string }).code !== 'resource_already_exists') throw error
+  })
+
 /** E6 (R41, R43, R45): el plazo de un apunte es el fin de su cobertura más los 3 días; sin cobertura ya pasó. */
 const dentroDelPlazo = (fin: Date | null, reloj = Date.now()) => !!fin && reloj < masGracia(fin).getTime()
 /**
@@ -121,6 +131,16 @@ export async function provisionHybridPurchase(venueId: string, purchaseId: strin
   )
   const metadata = { kind: 'HYBRID_PURCHASE', hybridPurchaseId: purchaseId, venueId, quoteHash: purchase.quoteHash }
   const credit = toStripeAmount(new Prisma.Decimal(quote.credit))
+  // Una compra que ya empezó manda el mismo producto que la primera vez: con otro, `recordedStripeWrite` la rechaza.
+  const empezada = credit
+    ? await prisma.hybridBillingOperation.findUnique({
+        where: { purchaseId_step: { purchaseId, step: 'SUBSCRIPTION' } },
+        select: { request: true },
+      })
+    : null
+  const productoDelDescuento =
+    (empezada?.request as { add_invoice_items?: { price_data: { product: string } }[] } | null)?.add_invoice_items?.[0]?.price_data
+      .product ?? PRODUCTO_DEL_DESCUENTO.id
   // The one-click Básico (Codex r4 #2): the card frozen in the stored snapshot, never re-read from the customer, so a
   // retry after a lost response builds the SAME request and `recordedStripeWrite` recovers the earlier charge.
   // 🔴 Creating the subscription never charges (final review #1): the invoice is certified against the accepted quote
@@ -140,7 +160,7 @@ export async function provisionHybridPurchase(venueId: string, purchaseId: strin
       ? {
           add_invoice_items: [
             {
-              price_data: { product: publications[0].stripeProductId!, currency: 'mxn', unit_amount: -credit, tax_behavior: 'inclusive' },
+              price_data: { product: productoDelDescuento, currency: 'mxn', unit_amount: -credit, tax_behavior: 'inclusive' },
               quantity: 1,
             },
           ],
@@ -212,6 +232,7 @@ export async function provisionHybridPurchase(venueId: string, purchaseId: strin
       }
       // r3: también con una operación anotada que nunca llegó a crear nada en Stripe (una consulta fallida).
       if (await cambioElPlan()) throw new ConflictError('La oferta cambió. No abrimos otro cobro.', 'HYBRID_QUOTE_STALE')
+      if (credit && productoDelDescuento === PRODUCTO_DEL_DESCUENTO.id) await asegurarProductoDelDescuento()
       // Codex r1 #1: lo de arriba pudo tardar; pasado el límite de la llave, el barrido ya pudo soltar el lugar.
       if (Date.now() >= limite) throw new ConflictError('Se acabó el tiempo para abrir el cobro.', 'HYBRID_QUOTE_STALE')
       return observar(await stripe.subscriptions.create(saved, { ...STRIPE_DENTRO_DEL_CANDADO, idempotencyKey }))

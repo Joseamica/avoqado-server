@@ -21,7 +21,7 @@ let avisosEnCurso = false
 /**
  * Auto no-show worker.
  *
- * When a reservation passes its `startsAt + noShowGraceMin` deadline without a
+ * When a reservation passes its `max(startsAt, createdAt) + noShowGraceMin` deadline without a
  * check-in, mark it `NO_SHOW`. If the venue has `noShowFeePercent` configured
  * and the reservation has a paid deposit, the worker also records the fee
  * intent (`noShowFeeAmount` + future `noShowFeeCapturedAt`). Actual fund
@@ -71,10 +71,13 @@ export class ReservationAutoNoShowJob {
       const candidates = await retry(
         () =>
           prisma.reservation.findMany({
+            take: 500,
             where: {
               status: { in: ['PENDING', 'CONFIRMED'] },
               checkedInAt: null,
               startsAt: { lt: now },
+              // hz:99e19f75:D3: a quien la inscribieron con la clase ya empezada, 15 min para corregir un error antes de ponerle una falta.
+              createdAt: { lt: new Date(now.getTime() - 15 * 60_000) },
               // Conector de pases: el socio ya marcó su llegada en el agregador y el estudio todavía puede confirmarla
               // (o vence sola). La transición lo vuelve a comprobar bajo candado (carrera con la ingesta).
               aggregatorVisits: { none: { status: 'PENDING', deadlineAt: { gt: now } } },
@@ -96,7 +99,6 @@ export class ReservationAutoNoShowJob {
                 },
               },
             },
-            take: 500,
           }),
         { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'reservation-auto-no-show.findCandidates' },
       )
@@ -109,7 +111,9 @@ export class ReservationAutoNoShowJob {
         const graceMin = settings.noShowGraceMin ?? 0
         if (graceMin <= 0) continue
 
-        const graceDeadline = new Date(reservation.startsAt.getTime() + graceMin * 60_000)
+        // Quien llegó sin cita se anota con una hora que ya pasó: la tolerancia cuenta desde que se creó (hz:0adff0ce:D14).
+        const desde = Math.max(reservation.startsAt.getTime(), reservation.createdAt.getTime())
+        const graceDeadline = new Date(desde + graceMin * 60_000)
         if (graceDeadline > now) continue // still inside the grace window
 
         try {

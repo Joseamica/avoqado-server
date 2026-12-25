@@ -46,6 +46,7 @@ import { isDeliverableRecipient } from '../utils/undeliverableEmail'
 import { conMiles } from '../utils/conMiles'
 import { fechaDeLaOrden } from '../utils/datetime'
 import { omitirPorDemo } from './demo/candadoDemo'
+import { ligaParaElCorreo } from './onboarding/ligaDeDocumentos'
 
 // Initialize Resend only if API key is available (skip in tests/dev without email)
 const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null
@@ -142,6 +143,10 @@ interface KycDocumentUploadedData {
   fileBuffer: Buffer
   mimeType: string
   downloadUrl: string
+  /** Llegó por la liga privada del correo, que cualquiera con ella puede usar: quien revisa lo debe saber (hz:7ec64f51:D4). */
+  porLiga?: boolean
+  /** Ya había uno guardado y éste lo cambia. */
+  reemplaza?: boolean
 }
 
 /** Resend rejects oversized payloads; past that, the email carries the link instead. */
@@ -232,6 +237,8 @@ export async function sendKycDocumentUploadedNotification(data: KycDocumentUploa
         ${row('Documento', escapeHtml(data.documentLabel))}
         ${row('Archivo', escapeHtml(data.fileName))}
         ${row('Estado del KYC', escapeHtml(data.kycStatus))}
+        ${data.porLiga ? row('Llegó por', 'La liga del correo, sin entrar al panel') : ''}
+        ${data.reemplaza ? row('Ojo', 'Cambia uno que ya estaba guardado: revisa que sea del mismo titular') : ''}
         ${row('Enlace', `<a href="${escapeHtml(data.downloadUrl)}" style="color: #000; text-decoration: underline;">Abrir documento</a>`)}
       </tbody>
     </table>
@@ -276,7 +283,7 @@ ${attachable ? 'El documento va adjunto en este correo.' : 'El documento pesa de
 Negocio: ${data.venueName}
 Documento: ${data.documentLabel}
 Archivo: ${data.fileName}
-Estado del KYC: ${data.kycStatus}
+Estado del KYC: ${data.kycStatus}${data.porLiga ? '\nLlego por: la liga del correo, sin entrar al panel' : ''}${data.reemplaza ? '\nOjo: cambia uno que ya estaba guardado' : ''}
 Enlace: ${data.downloadUrl}
 ${isOnboarding ? '' : `\nRevisar el KYC: ${dashboardUrl}\n`}
 ---
@@ -1002,6 +1009,7 @@ export async function sendDirectSignupNotice(data: DirectSignupNoticeData): Prom
 // ---------------------------------------------------------------------------
 
 interface OnboardingWelcomeData {
+  venueId: string
   ownerEmail: string
   ownerFirstName: string
   venueName: string
@@ -1057,9 +1065,11 @@ export async function sendOnboardingWelcomeEmail(data: OnboardingWelcomeData): P
         'De ahí tomamos tu RFC y tu CLABE, para que no los escribas a mano.',
         'Si tu negocio es una empresa (S.A., S. de R.L., S.C.…), agrega el acta constitutiva y el poder de quien firma.',
       ]
+  // La liga privada para subirlos sin contraseña (hz:7ec64f51:D4); si el correo no es el del dueño, al panel.
+  const liga = data.hasKycDocuments ? null : await ligaParaElCorreo(data.venueId, data.ownerEmail).catch(() => null)
   const cta = data.hasKycDocuments
     ? { label: 'Ir a mi panel', url: `${dashboardUrl}/venues/${data.venueSlug}/home` }
-    : { label: 'Activar mis cobros', url: `${dashboardUrl}/venues/${data.venueSlug}/activar-cobros` }
+    : { label: 'Activar mis cobros', url: liga ?? `${dashboardUrl}/venues/${data.venueSlug}/activar-cobros` }
   const video = VIDEO.productos
   const antesDelVideo = data.hasKycDocuments
     ? 'Mientras tanto, deja listos tus productos:'

@@ -228,7 +228,11 @@ export interface IEcommerceProvider {
     limits?: ProviderRequestLimits,
   ): Promise<AuthorizationState>
   /** S5: vence una página de pago abierta (el comensal la abandonó). El error del proveedor sale tal cual. */
-  expireAuthorizationCheckout(merchant: EcommerceMerchantWithProvider, checkoutSessionId: string): Promise<void>
+  expireAuthorizationCheckout(
+    merchant: EcommerceMerchantWithProvider,
+    checkoutSessionId: string,
+    limits?: ProviderRequestLimits,
+  ): Promise<void>
 
   getRefund(merchant: EcommerceMerchantWithProvider, refundId: string, limits?: ProviderRequestLimits): Promise<RefundState>
   /** Todas las devoluciones del PaymentIntent (todas las páginas, con tope), con su metadata. */

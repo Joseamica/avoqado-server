@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express'
 import * as classSessionService from '../../services/dashboard/classSession.dashboard.service'
 import { BadRequestError } from '../../errors/AppError'
+import { claseConPaquetes } from '../../services/credits/paqueteAlInscribir'
 import prisma from '../../utils/prismaClient'
 
 // ==========================================
@@ -69,7 +70,8 @@ export async function getClassSession(req: Request, res: Response, next: NextFun
     const venueId = resolveVenueId(req)
     const { sessionId } = req.params
     const session = await classSessionService.getClassSession(venueId, sessionId)
-    res.json(session)
+    // hz:99e19f75:D3: la tablet ofrece «Usar su paquete» sólo donde la clase se vende con paquetes.
+    res.json({ ...session, acceptsPackages: await claseConPaquetes(prisma, venueId, session.productId) })
   } catch (error) {
     next(error)
   }
@@ -120,10 +122,12 @@ export async function addAttendee(req: Request, res: Response, next: NextFunctio
     const { sessionId } = req.params
     const { userId } = (req as any).authContext
     const result = await classSessionService.addAttendee(venueId, sessionId, req.body, userId)
+    // hz:99e19f75:D3: qué pasó con su paquete, sólo a quien lo pidió (`usePackage`).
+    const conPaquete = result.packageUse ? { packageUse: result.packageUse } : {}
     if (req.body?.checkInImmediately) {
-      res.status(201).json({ reservation: result.reservation, orderId: result.orderId })
+      res.status(201).json({ reservation: result.reservation, orderId: result.orderId, ...conPaquete })
     } else {
-      res.status(201).json(result.reservation)
+      res.status(201).json({ ...result.reservation, ...conPaquete })
     }
   } catch (error) {
     next(error)

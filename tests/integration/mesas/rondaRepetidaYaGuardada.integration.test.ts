@@ -53,8 +53,7 @@ const fotoDe = async (orderId: string) => {
 /** Cuántas veces vive la llave en TODO el negocio. */
 const copias = (llave: string) => prisma.orderItem.count({ where: { externalId: llave, order: { venueId } } })
 
-const mesa = async () =>
-  (await prisma.table.create({ data: { venueId, number: randomUUID().slice(0, 6), capacity: 4, qrCode: randomUUID() } })).id
+const mesa = async () => (await prisma.table.create({ data: { venueId, number: randomUUID(), capacity: 4, qrCode: randomUUID() } })).id
 
 /**
  * La mesera abre una mesa y manda con red la ronda `r` (un café); el SERVIDOR la guarda y la respuesta se pierde. Sin combos va como el

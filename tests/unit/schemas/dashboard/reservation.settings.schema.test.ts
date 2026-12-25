@@ -30,4 +30,13 @@ describe('reservation settings staff-aware schema', () => {
   ])('rejects invalid flat or nested staff-aware values: %#', input => {
     expect(updateReservationSettingsBodySchema.safeParse(input).success).toBe(false)
   })
+
+  it('el plazo para pagar el depósito va en minutos: acepta 24 horas (1440) y no más (hz:0adff0ce:D5)', () => {
+    const acepta = (min: number) => [
+      updateReservationSettingsBodySchema.safeParse({ depositPaymentWindow: min }).success,
+      updateReservationSettingsBodySchema.safeParse({ deposits: { paymentWindowHrs: min } }).success,
+    ]
+    expect(acepta(1440)).toEqual([true, true])
+    expect(acepta(1441)).toEqual([false, false])
+  })
 })

@@ -52,7 +52,7 @@ import {
   limiteContactoPorIp,
   limiteEnviosDeCodigoEnContacto,
   contrasenaValidaEnAlta,
-  limiteIntentosDeCodigoEnAlta,
+  limiteIntentosDeCodigo,
   limiteDiarioDeIntentosDeCodigoEnAlta,
 } from '../middlewares/limitesDeCodigo'
 import { paymentLinkMpPaySchema } from '../schemas/public/mercadoPagoPaymentIntent.schema'
@@ -932,7 +932,7 @@ const altaReenviarSchema = z.object({ body: z.object({ email: z.string().trim().
 
 // Una prueba lee esta línea tal cual (límites del alta con código, la compuerta primero): que el formateador no la parta.
 // prettier-ignore
-router.post('/alta/verificar', soloConAltaConCodigo, contrasenaValidaEnAlta, limiteIntentosDeCodigoEnAlta, limiteDiarioDeIntentosDeCodigoEnAlta, validateRequest(altaVerificarSchema), verificarAlta)
+router.post('/alta/verificar', soloConAltaConCodigo, contrasenaValidaEnAlta, limiteIntentosDeCodigo, limiteDiarioDeIntentosDeCodigoEnAlta, validateRequest(altaVerificarSchema), verificarAlta)
 router.post('/alta/reenviar', soloConAltaConCodigo, limiteEnviosDeCodigoEnContacto, validateRequest(altaReenviarSchema), reenviarAlta)
 
 // Salto medido del magic link del correo de bienvenida: cuenta el clic y redirige
@@ -999,14 +999,14 @@ router.post(
 // Token-based, no session/Bearer auth. The signed JWT in `?token=...` proves
 // authorization and is verified inside each controller. Rate-limited like the
 // other mutating public endpoints.
-router.get('/tpv-orders/:id/approve', cancelLimit, tpvOrderPublicController.approveOrderHandler)
+router.post('/tpv-orders/:id/approve', cancelLimit, tpvOrderPublicController.approveOrderHandler)
 router.get('/tpv-orders/:id/approve/check', readLimit, tpvOrderPublicController.approveCheckHandler)
 router.post('/tpv-orders/:id/reject', cancelLimit, validateRequest(rejectSpeiSchema), tpvOrderPublicController.rejectOrderHandler)
 
 // ---- Public TerminalOrder Serial-Assignment Magic-Link Routes (Plan 3 · Task 4) ----
 // Same token-based pattern as approve/reject: the signed JWT in `?token=...`
-// (action: 'assign-serials') proves authorization. POST clears the token on
-// success so the magic link is single-use.
+// (action: 'assign-serials') proves authorization. The link keeps working after use:
+// repeating the same serials is a no-op (hz:710814b0:D2).
 router.get('/tpv-orders/:id/assign-serials/check', readLimit, tpvOrderPublicController.assignSerialsCheckHandler)
 router.post(
   '/tpv-orders/:id/assign-serials',

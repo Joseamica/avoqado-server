@@ -2522,7 +2522,7 @@ model Product {
   //                                       product type (class vs appointment).
   //                'required'           → cash payment captured before booking confirms.
   //                'at_venue'           → customer pays on arrival; reservation confirms instantly.
-  //                'optional'           → customer chooses at checkout.
+  //                'optional'           → legacy, no longer offered: never let the customer choose; no prepayment (hz:0adff0ce:D2).
   creditCost    Int? // null = follow legacy 1-credit-per-seat behavior
   upfrontPolicy String? @default("inherit")
 
@@ -7431,8 +7431,11 @@ model AvisoDelPlan {
   id           String    @id @default(cuid())
   venueId      String
   venue        Venue     @relation(fields: [venueId], references: [id], onDelete: Cascade)
-  tipo         String // VENCE_7D | VENCE_1D | VENCE_HOY | PASO_A_GRATIS | GRATIS_7D | COBRO_FALLIDO | IMPORTE_CAMBIO
-  paraFecha    DateTime // la fecha local que anuncia (fin de cobertura o día del evento), medianoche UTC de esa fecha de calendario
+  tipo         String // VENCE_7D | VENCE_1D | VENCE_HOY | PASO_A_GRATIS | GRATIS_7D | COBRO_FALLIDO | IMPORTE_CAMBIO | COBRO_FALLIDO_SUELTA | GRATIS_CON_FUNCIONES
+  /// La fecha local que anuncia (fin de cobertura o día del evento), medianoche UTC de esa fecha de calendario. En COBRO_FALLIDO_SUELTA, la
+  /// hora exacta en que terminó lo pagado: dos compras que vencen el mismo día son dos avisos. En GRATIS_CON_FUNCIONES, la hora en que se
+  /// aceptó la compra: uno por compra.
+  paraFecha    DateTime
   estado       String    @default("PENDIENTE") // PENDIENTE | ENVIADO | FALLIDO | DESCARTADO (ya no aplicaba al mandarlo)
   intentos     Int       @default(0)
   reclamadoEn  DateTime?
@@ -17364,11 +17367,14 @@ model AggregatorBooking {
   connection        AggregatorConnection      @relation(fields: [connectionId], references: [id], onDelete: Cascade)
   venueId           String
   provider          AggregatorProvider
-  /// Null cuando la reserva se rechazó (no se creó Reservation).
+  /// Null cuando no se creó Reservation: se rechazó, o se aceptó una clase que Avoqado no publicó (entonces `classSessionId` también es null).
   reservationId     String?                   @unique
   reservation       Reservation?              @relation(fields: [reservationId], references: [id], onDelete: SetNull)
   classSessionId    String?
   externalBookingId String
+  /// Ocurrencia del proveedor en la que reservó. Si no es la ligada a la clase (`AggregatorSessionLink`), fue una copia que el estudio tiene en
+  /// su portal: moverla o darla de baja no la alcanza. Null en lo anterior al 24-dic-2026, que siempre fue de la ligada.
+  externalOccurrenceId String?
   externalUserId    String
   externalPlanCode  String?
   decision          AggregatorBookingDecision
@@ -17820,6 +17826,10 @@ model CreditTransaction {
   orderId       String?
   order         Order?       @relation(fields: [orderId], references: [id], onDelete: SetNull)
 
+  /// El pedido guardado («se prepara al llegar») que gastó o regresó el crédito (hz:a5bfc2b4:D1).
+  guardadoId String?
+  guardado   OnlineOrderGuardado? @relation(fields: [guardadoId], references: [id], onDelete: SetNull)
+
   reason      String?     @db.Text
   createdById String?
   createdBy   StaffVenue? @relation("CreditTransactionCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
@@ -17835,6 +17845,7 @@ model CreditTransaction {
   @@index([customerId, createdAt])
   @@index([reservationId])
   @@index([orderId])
+  @@index([guardadoId])
 }
 
 enum CreditTransactionType {
@@ -23321,6 +23332,9 @@ model OnlineOrderGuardado {
   /// puede purgarse y el pedido sigue. «Mi cuenta» los busca con el índice parcial `(customerId) WHERE "salidaDeReservaId" IS NOT NULL`
   /// (CONCURRENTLY, sólo en la migración 20261222100100: Prisma no expresa índices parciales).
   salidaDeReservaId String?
+
+  /// Los créditos de paquete que gastó o regresó este pedido (hz:a5bfc2b4:D1).
+  creditTransactions CreditTransaction[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

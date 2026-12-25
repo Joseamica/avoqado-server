@@ -43,7 +43,7 @@ const open = (tableId: string, createdAtLocal: number | undefined, extra: Record
 const nueva = { visitaNueva: true }
 
 async function mesa(): Promise<string> {
-  return (await prisma.table.create({ data: { venueId, number: randomUUID().slice(0, 6), capacity: 4, qrCode: randomUUID() } })).id
+  return (await prisma.table.create({ data: { venueId, number: randomUUID(), capacity: 4, qrCode: randomUUID() } })).id
 }
 /** La cuenta A del SERVIDOR (abierta con red hace 10 min) con 2 renglones de $120 = $240; la mesa no ha cambiado desde entonces. */
 async function cuentaDelServidorConDeuda(t: string): Promise<string> {

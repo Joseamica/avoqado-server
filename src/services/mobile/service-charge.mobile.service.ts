@@ -92,7 +92,7 @@ export async function listOrderServiceCharges(venueId: string, orderId: string) 
 async function requireOpenOrder(tx: Prisma.TransactionClient, venueId: string, orderId: string) {
   if (!(await bloquearCuentaParaEditar(tx, { venueId, orderId }))) throw new NotFoundError('Orden no encontrada')
   // Pedidos en línea fase 2: un pedido de tarjeta sin cobrar tiene un total fijo (el de la tarjeta apartada).
-  await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId })
+  await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId }, { soloRebaja: true })
   const order = await tx.order.findFirst({
     where: { id: orderId, venueId },
     select: { id: true, subtotal: true, discountAmount: true, paymentStatus: true, paidAmount: true, covers: true, originSystem: true },

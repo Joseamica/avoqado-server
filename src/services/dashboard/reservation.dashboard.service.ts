@@ -1293,6 +1293,10 @@ async function transitionReservation(
       | 'checkoutSessionId'
       | 'refundStatus'
       | 'classTimeChangedAt'
+      | 'classSessionId'
+      | 'channel'
+      | 'createdById'
+      | 'confirmedAt'
     >,
   ) => Promise<void>,
   /** Cierre automático de faltas: la hora con la que el job calculó la tolerancia. */
@@ -1636,7 +1640,7 @@ export async function cancelReservation(
             // escritura: si no, una cancelación aceptada antes del corte se escribía después y perdía lo prometido.
             ahora: decididaEn,
             policy: {
-              creditRefundMode: politica.creditRefundMode,
+              creditRefundMode: recienInscrita(cancelada, cancelledBy, decididaEn) ? 'ALWAYS' : politica.creditRefundMode,
               creditFreeRefundHoursBefore: politica.creditFreeRefundHoursBefore,
               creditLateRefundPercent: politica.creditLateRefundPercent,
             },
@@ -1713,6 +1717,19 @@ export async function cancelReservation(
   if (cancelledBy !== 'CUSTOMER') void avisarClaseCancelada({ venueId, reservationIds: [updated.id], tipo: 'RESERVACION' })
 
   return Object.assign(updated, refundResult, { yaEstabaCancelada: false as const })
+}
+
+/**
+ * hz:99e19f75:D3: el negocio la inscribió hace 15 min o menos y él mismo la cancela: se corrige un error (la Ana equivocada) y su clase regresa
+ * completa. En la puerta siempre faltan menos de 12 h, y con la política de fábrica la perdería. Sólo la clase del paquete; el depósito, no.
+ */
+const MINUTOS_PARA_CORREGIR = 15
+type Inscrita = { classSessionId: string | null; channel: string; createdById: string | null; confirmedAt: Date | null }
+function recienInscrita(reserva: Inscrita, quien: string, ahora: Date): boolean {
+  if (quien === 'CUSTOMER' || quien === 'SYSTEM' || !reserva.classSessionId || reserva.channel !== 'DASHBOARD' || !reserva.createdById)
+    return false
+  // `confirmedAt` y no `createdAt`: cambiarla de clase crea otra reserva, y con ella no vuelven a empezar los 15 minutos.
+  return !!reserva.confirmedAt && ahora.getTime() - reserva.confirmedAt.getTime() <= MINUTOS_PARA_CORREGIR * 60_000
 }
 
 /** Lo del depósito que la respuesta de «Cancelar» lee al final, después del intento de devolución. */

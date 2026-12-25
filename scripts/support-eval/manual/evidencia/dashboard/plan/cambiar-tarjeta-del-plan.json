@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "87ede37ee0511d7aa7d160a897ffdacd0f0bff51",
+  "sourceRef": "5d497406963747f31c2f2f836f64d4c3c2e02fc9",
   "version": "main",
   "pasos": [
     {
@@ -19,7 +19,7 @@
     {
       "paso": 1,
       "archivo": "src/pages/Settings/SettingsLayout.tsx",
-      "linea": 93,
+      "linea": 94,
       "cita": "? [{ to: 'billing', label: t('hub.items.billing'), icon: CreditCard, dataTour: 'settings-nav-billing' }]"
     },
     {
@@ -43,31 +43,31 @@
     {
       "paso": 1,
       "archivo": "src/pages/Settings/Billing/plan/EstadoDelPlanDeHoy.tsx",
-      "linea": 144,
+      "linea": 151,
       "cita": "{t('currentPlan.actions.updatePayment')}"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/billing.json",
-      "linea": 416,
+      "linea": 424,
       "cita": "\"updatePayment\": \"Actualizar método de pago\""
     },
     {
       "paso": 1,
       "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
-      "linea": 663,
+      "linea": 695,
       "cita": "onUpdatePayment={() => ops.portal.mutate()}"
     },
     {
       "paso": 1,
       "archivo": "src/pages/Settings/Billing/plan/usePlanOperations.ts",
-      "linea": 132,
+      "linea": 155,
       "cita": "const { url } = await getBillingPortalUrl(venueId)"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Settings/Billing/plan/usePlanOperations.ts",
-      "linea": 138,
+      "linea": 161,
       "cita": "window.location.href = url"
     },
     {
@@ -81,27 +81,27 @@
     {
       "permiso": "billing:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 922
+      "linea": 923
     },
     {
       "permiso": "billing:read",
       "archivo": "src/pages/Settings/SettingsLayout.tsx",
-      "linea": 92
+      "linea": 93
     },
     {
       "permiso": "billing:subscriptions:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 930
+      "linea": 931
     },
     {
       "permiso": "billing:subscriptions:manage",
       "archivo": "src/pages/Settings/Billing/plan/EstadoDelPlanDeHoy.tsx",
-      "linea": 132
+      "linea": 147
     },
     {
       "permiso": "billing:subscriptions:manage",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 2336
+      "linea": 2354
     },
     {
       "permiso": "billing:payment-methods:manage",
@@ -111,12 +111,12 @@
     {
       "permiso": "billing:payment-methods:manage",
       "archivo": "src/pages/Settings/Billing/plan/EstadoDelPlanDeHoy.tsx",
-      "linea": 140
+      "linea": 147
     },
     {
       "permiso": "billing:payment-methods:manage",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 2336
+      "linea": 2354
     }
   ],
   "plan": [],
@@ -125,32 +125,32 @@
     {
       "ruta": "Antes: Plan y facturación se abre por permiso (Ver suscripciones, historial o métodos de pago)",
       "archivo": "src/pages/Settings/SettingsLayout.tsx",
-      "linea": 92
+      "linea": 93
     },
     {
       "ruta": "Antes: texto sin permiso de suscripciones",
       "archivo": "src/locales/es/billing.json",
-      "linea": 861
+      "linea": 884
     },
     {
       "ruta": "Paso 1: la página de pagos se abre fuera del panel",
       "archivo": "src/pages/Settings/Billing/plan/usePlanOperations.ts",
-      "linea": 138
+      "linea": 161
     },
     {
       "ruta": "Problema: pago pendiente con fecha (sólo plan clásico)",
       "archivo": "src/pages/Settings/Billing/plan/EstadoDelPlanDeHoy.tsx",
-      "linea": 31
+      "linea": 33
     },
     {
       "ruta": "Problema: texto con fecha",
       "archivo": "src/locales/es/billing.json",
-      "linea": 254
+      "linea": 256
     },
     {
       "ruta": "Problema: texto sin fecha",
       "archivo": "src/locales/es/billing.json",
-      "linea": 255
+      "linea": 257
     },
     {
       "ruta": "Problema: suspendido",
@@ -160,22 +160,22 @@
     {
       "ruta": "Problema: texto suspendido",
       "archivo": "src/locales/es/billing.json",
-      "linea": 253
+      "linea": 255
     },
     {
       "ruta": "Problema: Actualizar método de pago sólo en plan clásico",
       "archivo": "src/pages/Settings/Billing/plan/EstadoDelPlanDeHoy.tsx",
-      "linea": 141
+      "linea": 143
     },
     {
       "ruta": "Problema: en Gratis no hay renglón de estado",
       "archivo": "src/pages/Settings/Billing/plan/EstadoDelPlanDeHoy.tsx",
-      "linea": 87
+      "linea": 89
     },
     {
       "ruta": "Problema: fundador sin botones",
       "archivo": "src/pages/Settings/Billing/plan/EstadoDelPlanDeHoy.tsx",
-      "linea": 85
+      "linea": 87
     },
     {
       "ruta": "Problema: pestaña Métodos de pago",
@@ -190,17 +190,17 @@
     {
       "ruta": "Problema: texto Predeterminado",
       "archivo": "src/locales/es/billing.json",
-      "linea": 549
+      "linea": 558
     },
     {
       "ruta": "Problema: Predeterminado cambia también la de las suscripciones",
       "archivo": "avoqado-server/src/services/stripe.service.ts",
-      "linea": 2631
+      "linea": 2633
     },
     {
       "ruta": "Problema: la del cliente va en invoice_settings",
       "archivo": "avoqado-server/src/services/stripe.service.ts",
-      "linea": 2616
+      "linea": 2618
     },
     {
       "ruta": "Problema: la suscripción del plan nace con su propia tarjeta",
@@ -215,22 +215,22 @@
     {
       "ruta": "Antes: sin las dos casillas, Actualizar método de pago sale apagado con su aviso",
       "archivo": "src/pages/Settings/Billing/plan/EstadoDelPlanDeHoy.tsx",
-      "linea": 160
+      "linea": 167
     },
     {
       "ruta": "Antes: texto del aviso de los dos permisos",
       "archivo": "src/locales/es/billing.json",
-      "linea": 325
+      "linea": 332
     },
     {
       "ruta": "Problema: la tarjeta con la que paga se queda para el plan",
       "archivo": "avoqado-server/src/services/stripe.service.ts",
-      "linea": 2857
+      "linea": 2859
     },
     {
       "ruta": "Problema: 7 días de gracia, 4 tras una prueba",
       "archivo": "avoqado-server/src/services/stripe.service.ts",
-      "linea": 2707
+      "linea": 2709
     },
     {
       "ruta": "Problema: 7 días suspendido y se cancela",
@@ -245,22 +245,22 @@
     {
       "ruta": "Problema: texto Poner mi tarjeta",
       "archivo": "src/locales/es/billing.json",
-      "linea": 326
+      "linea": 333
     },
     {
       "ruta": "Problema: el recuadro Tu selección",
       "archivo": "src/locales/es/billing.json",
-      "linea": 291
+      "linea": 295
     },
     {
       "ruta": "Problema: dice cuánto se cobra y qué día, y nada antes",
       "archivo": "src/locales/es/billing.json",
-      "linea": 320
+      "linea": 327
     },
     {
       "ruta": "Problema: el botón lleva a la página segura de Stripe",
       "archivo": "src/locales/es/billing.json",
-      "linea": 324
+      "linea": 331
     },
     {
       "ruta": "Problema: al acabar la prueba sin tarjeta, Stripe la cancela sin cobrar",
@@ -275,7 +275,7 @@
     {
       "ruta": "Problema: texto de la marca",
       "archivo": "src/locales/es/billing.json",
-      "linea": 550
+      "linea": 559
     },
     {
       "ruta": "Problema: la marca de la tarjeta del plan",
@@ -285,12 +285,12 @@
     {
       "ruta": "Problema: texto Establecer como Predeterminado",
       "archivo": "src/locales/es/billing.json",
-      "linea": 547
+      "linea": 556
     },
     {
       "ruta": "Problema: texto Usar ésta para mi plan",
       "archivo": "src/locales/es/billing.json",
-      "linea": 548
+      "linea": 557
     },
     {
       "ruta": "Problema: cuándo sale Usar ésta para mi plan",
@@ -300,27 +300,27 @@
     {
       "ruta": "Problema: al eliminar la del plan, con cuál otra se cobrará",
       "archivo": "src/locales/es/billing.json",
-      "linea": 539
+      "linea": 547
     },
     {
       "ruta": "Problema: con cuál otra, sin el día",
       "archivo": "src/locales/es/billing.json",
-      "linea": 540
+      "linea": 548
     },
     {
       "ruta": "Problema: al eliminar la del plan, sin otra",
       "archivo": "src/locales/es/billing.json",
-      "linea": 537
+      "linea": 545
     },
     {
       "ruta": "Problema: sin otra y sin el día",
       "archivo": "src/locales/es/billing.json",
-      "linea": 538
+      "linea": 546
     },
     {
       "ruta": "Problema: texto Elegir otra",
       "archivo": "src/locales/es/billing.json",
-      "linea": 541
+      "linea": 549
     },
     {
       "ruta": "Problema: Elegir otra regresa a la lista, o abre Agregar si es la única",
@@ -330,7 +330,7 @@
     {
       "ruta": "Problema: texto Cambiarla en «Tu plan»",
       "archivo": "src/locales/es/billing.json",
-      "linea": 542
+      "linea": 550
     },
     {
       "ruta": "Problema: Cambiarla en «Tu plan» abre Plan",
@@ -340,7 +340,7 @@
     {
       "ruta": "Problema: texto Eliminar de todas formas",
       "archivo": "src/locales/es/billing.json",
-      "linea": 543
+      "linea": 551
     },
     {
       "ruta": "Problema: cuándo una tarjeta es la del plan, y con cuál se cobraría sin ella",
@@ -361,6 +361,111 @@
       "ruta": "Problema: con cuál otra se cobraría la guardada, si la misma tarjeta está dos veces",
       "archivo": "avoqado-server/src/services/planesLibres/cobroAlVencer/tarjeta.service.ts",
       "linea": 217
+    },
+    {
+      "ruta": "Función aparte: la conserva 3 días más mientras se cobra (SERVIDOR)",
+      "archivo": "avoqado-server/src/services/launchCampaigns/hybridCoverage.ts",
+      "linea": 79
+    },
+    {
+      "ruta": "Función aparte: cuántos días (SERVIDOR)",
+      "archivo": "avoqado-server/src/services/planesLibres/planQueManda.ts",
+      "linea": 39
+    },
+    {
+      "ruta": "Función aparte: el correo «No pudimos cobrar tu tarjeta» (SERVIDOR)",
+      "archivo": "avoqado-server/src/services/planesLibres/avisosDelPlan.service.ts",
+      "linea": 300
+    },
+    {
+      "ruta": "Función aparte: la sección sale en Plan",
+      "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
+      "linea": 758
+    },
+    {
+      "ruta": "Función aparte: texto Tus contratos",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 865
+    },
+    {
+      "ruta": "Función aparte: dice hasta qué día la conserva",
+      "archivo": "src/components/billing/HybridBillingPanel.tsx",
+      "linea": 227
+    },
+    {
+      "ruta": "Función aparte: texto La conservas hasta el…",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 875
+    },
+    {
+      "ruta": "Función aparte: texto Mientras tanto, está apagada",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 876
+    },
+    {
+      "ruta": "Función aparte: Pagar abre la página de esa factura",
+      "archivo": "src/components/billing/HybridBillingPanel.tsx",
+      "linea": 252
+    },
+    {
+      "ruta": "Función aparte: texto Pagar",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 877
+    },
+    {
+      "ruta": "Función aparte: Pagar sólo con la factura abierta y permiso de verla",
+      "archivo": "src/components/billing/HybridBillingPanel.tsx",
+      "linea": 82
+    },
+    {
+      "ruta": "Función aparte: ver las facturas pide su permiso (SERVIDOR)",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 3417
+    },
+    {
+      "ruta": "Función aparte: la tarjeta con la que paga se queda para esa compra (SERVIDOR)",
+      "archivo": "avoqado-server/src/services/planesLibres/avisosDelPlan.service.ts",
+      "linea": 596
+    },
+    {
+      "ruta": "Función aparte: texto Contrato terminado",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 883
+    },
+    {
+      "ruta": "Función aparte: si Stripe la canceló, su cobro se anula y el contrato termina (SERVIDOR)",
+      "archivo": "avoqado-server/src/services/launchCampaigns/hybridDelivery.service.ts",
+      "linea": 371
+    },
+    {
+      "ruta": "Función aparte: la pestaña Facturas",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 8
+    },
+    {
+      "ruta": "Función aparte: texto Anulado",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 486
+    },
+    {
+      "ruta": "Función aparte: Reintentar Pago sólo si el cobro sigue abierto o incobrable",
+      "archivo": "src/pages/Settings/Billing/History.tsx",
+      "linea": 451
+    },
+    {
+      "ruta": "Función aparte: texto Reintentar Pago",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 491
+    },
+    {
+      "ruta": "Función aparte: Ver ofertas y funciones",
+      "archivo": "src/components/billing/HybridBillingPanel.tsx",
+      "linea": 177
+    },
+    {
+      "ruta": "Función aparte: texto Ver ofertas y funciones",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 802
     }
   ],
   "aparato": {
@@ -371,8 +476,8 @@
   "navegador": {
     "estado": "PROBADO",
     "herramienta": "playwright",
-    "servidor": "http://localhost:3000 (develop)",
-    "fecha": "2026-12-21",
+    "servidor": "http://localhost:3000 (develop) · banco propio con Stripe de prueba y sus relojes (ramas de D19 y D20, 24-dic)",
+    "fecha": "2026-12-24",
     "fotos": [
       "docs/audit/2026-11-11-soporte-whatsapp-ampliar/manual/lote-3b/fotos/cambiar-tarjeta-del-plan/1.png",
       "docs/audit/2026-11-11-soporte-whatsapp-ampliar/manual/lote-3b/fotos/cambiar-tarjeta-del-plan/2.png",
@@ -380,10 +485,18 @@
       "docs/audit/2026-12-21-correo-mes-gratis/full-testing/2-plan-suspendido.png",
       "docs/audit/2026-12-21-correo-mes-gratis/full-testing/4-pagar-ahora.png",
       "docs/audit/2026-12-21-correo-mes-gratis/full-testing/5-pagada.png",
-      "docs/audit/2026-12-21-correo-mes-gratis/full-testing/7-plan-recuperado.png"
+      "docs/audit/2026-12-21-correo-mes-gratis/full-testing/7-plan-recuperado.png",
+      "docs/audit/2026-12-24-renovacion-de-funcion-suelta/recorrido/capturas/paga-1280-1-antes.png",
+      "docs/audit/2026-12-24-renovacion-de-funcion-suelta/recorrido/capturas/paga-1280-2-stripe.png",
+      "docs/audit/2026-12-24-renovacion-de-funcion-suelta/recorrido/capturas/paga-1280-4-pagada.png",
+      "docs/audit/2026-12-24-renovacion-de-funcion-suelta/recorrido/capturas/paga-1280-5-panel.png",
+      "docs/audit/2026-12-24-renovacion-de-funcion-suelta/recorrido/capturas/apagada-1280-1-antes.png",
+      "docs/audit/2026-12-24-renovacion-de-funcion-suelta/recorrido/capturas/apagada-lenta-390-1-antes.png",
+      "docs/audit/2026-12-24-renovacion-de-funcion-suelta/recorrido/capturas/d21fin-1280-1-historial.png",
+      "docs/audit/2026-12-24-renovacion-de-funcion-suelta/recorrido/capturas/d21fin-390-1-historial.png"
     ],
     "filasCreadas": ["Stripe en modo de prueba: una sesión del portal de pagos de Cafetería Prueba QA (no se cambió nada en el portal)"],
-    "nota": "Cafetería Prueba QA (SUPERADMIN del seed; plan Pro clásico). *Actualizar método de pago* (POST /billing-portal 200) llevó al portal de pagos del plan de Stripe, con la marca «Entorno de prueba» (el guion se detenía si no): «SUSCRIPCIÓN ACTUAL Plan Avoqado Pro», *MÉTODO DE PAGO* con *Agregar método de pago* (foto 3). No se cambió la tarjeta. En Avoqado Full, con plan de cortesía, el botón no sale (foto 1 de cancelar-o-reanudar-plan). La pestaña *Métodos de pago* truena en este panel local por la llave pública de Stripe (panel sin `.env`); el paso no la usa. 21-dic: con un plan suspendido y Stripe de prueba (panel local y base desechable), *Actualizar método de pago* abrió la página de pagos con la factura pendiente; pagada con otra tarjeta, el plan volvió solo. *Reintentar Pago* con la tarjeta nueva como predeterminada cobró la anterior y falló. 23-dic: el punto de *Poner mi tarjeta* (prueba sin tarjeta) se leyó en el código de la página de hoy; ese botón no se ha tocado en un navegador. 23-dic: los dos puntos de *Métodos de pago* (la marca, *Usar ésta para mi plan* y *Eliminar* la tarjeta del plan) se leyeron en el código y en sus pruebas; todavía no se han tocado en un navegador."
+    "nota": "Cafetería Prueba QA (SUPERADMIN del seed; plan Pro clásico). *Actualizar método de pago* (POST /billing-portal 200) llevó al portal de pagos del plan de Stripe, con la marca «Entorno de prueba» (el guion se detenía si no): «SUSCRIPCIÓN ACTUAL Plan Avoqado Pro», *MÉTODO DE PAGO* con *Agregar método de pago* (foto 3). No se cambió la tarjeta. En Avoqado Full, con plan de cortesía, el botón no sale (foto 1 de cancelar-o-reanudar-plan). La pestaña *Métodos de pago* truena en este panel local por la llave pública de Stripe (panel sin `.env`); el paso no la usa. 21-dic: con un plan suspendido y Stripe de prueba (panel local y base desechable), *Actualizar método de pago* abrió la página de pagos con la factura pendiente; pagada con otra tarjeta, el plan volvió solo. *Reintentar Pago* con la tarjeta nueva como predeterminada cobró la anterior y falló. 23-dic: el punto de *Poner mi tarjeta* (prueba sin tarjeta) se leyó en el código de la página de hoy; ese botón no se ha tocado en un navegador. 23-dic: los dos puntos de *Métodos de pago* (la marca, *Usar ésta para mi plan* y *Eliminar* la tarjeta del plan) se leyeron en el código y en sus pruebas; todavía no se han tocado en un navegador. 24-dic (hz:126035cb:D20 y D21), sólo el punto de una función comprada aparte: con la renovación rechazada, *Tus contratos* dijo «La conservas hasta el …» con *Pagar*; se pagó con otra tarjeta en la página de Stripe, el panel quedó en «Acceso pagado hasta …» y el mes siguiente se cobró solo con esa tarjeta. Pasados los 3 días se vio «Mientras tanto, está apagada.» con *Pagar* (1280 y 390 px). Cancelada por Stripe, su cobro salió «Anulado» en *Facturas*, sin *Reintentar Pago*. El correo se atrapó en el banco, no salió. No se vio en navegador: pagar ya apagada y que se vuelva a prender, ni comprarla otra vez tras «Contrato terminado» (código y pruebas de integración). Los pasos 1 y 2 no se repitieron ese día."
   },
   "codex": {
     "lote": 3,

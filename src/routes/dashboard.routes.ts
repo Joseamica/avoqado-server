@@ -6,7 +6,7 @@ import pagarAhoraRoutes from './dashboard/pagarAhora.routes'
 import serviceCourseRoutes from './dashboard/serviceCourse.routes'
 import express, { RequestHandler } from 'express'
 import { soloConAltaConCodigo } from '../config/altaLandingConCodigo'
-import { ipDelCliente } from '../utils/clientIp'
+import { ipDelCliente, llavePorCorreoOIp } from '../utils/clientIp'
 import { z } from 'zod'
 import {
   OrdersListQuerySchema,
@@ -495,10 +495,15 @@ const isDevelopment = process.env.NODE_ENV !== 'production'
 const loginRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: isDevelopment ? 100 : 10, // Dev: 100/15min, Prod: 10/15min
-  message: 'Too many login attempts from this account. Please try again later.',
+  // Con `message` en JSON: en texto plano el DASHBOARD enseñaba «Correo o contraseña incorrectos» a quien ya estaba bloqueado
+  message: {
+    success: false,
+    code: 'DEMASIADOS_INTENTOS',
+    message: 'Demasiados intentos con este correo. Espera 15 minutos y vuelve a intentarlo.',
+  },
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: req => req.body.email || req.ip || 'unknown',
+  keyGenerator: llavePorCorreoOIp,
   skipSuccessfulRequests: true, // Don't count successful logins against the limit
 })
 
@@ -5326,63 +5331,6 @@ router.put(
 
 /**
  * @openapi
- * /api/v1/dashboard/venues/{venueId}/tpvs/{tpvId}/activate:
- *   patch:
- *     tags: [TPV (Terminals)]
- *     summary: Activate a terminal by registering its hardware serial number
- *     description: |
- *       Activates a terminal by adding its physical hardware serial number.
- *       The terminal must be in PENDING_ACTIVATION status.
- *       Serial numbers must be unique across the system.
- *     security:
- *       - bearerAuth: []
- *     parameters:
- *       - in: path
- *         name: venueId
- *         required: true
- *         schema:
- *           type: string
- *         description: Venue ID
- *       - in: path
- *         name: tpvId
- *         required: true
- *         schema:
- *           type: string
- *         description: Terminal ID
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             required:
- *               - serialNumber
- *             properties:
- *               serialNumber:
- *                 type: string
- *                 description: The hardware serial number printed on the physical device
- *                 example: "PAX-A910S-12345678"
- *     responses:
- *       200:
- *         description: Terminal activated successfully
- *       400:
- *         description: Bad request (invalid status, duplicate serial number, etc.)
- *       401:
- *         description: Unauthorized
- *       403:
- *         description: Forbidden
- *       404:
- *         description: Terminal not found
- */
-router.patch(
-  '/venues/:venueId/tpvs/:tpvId/activate',
-  authenticateTokenMiddleware,
-  checkPermission('tpv:update'),
-  tpvController.activateTerminal,
-)
-
-/**
- * @openapi
  * /api/v1/dashboard/venues/{venueId}/tpv/{tpvId}:
  *   delete:
  *     tags: [TPV (Terminals)]
@@ -5518,14 +5466,14 @@ router.patch(
  *
  *       **Process:**
  *       1. Admin clicks "Generate Code" for a terminal in dashboard
- *       2. System generates secure 6-char code (e.g., A3F9K2)
- *       3. Code expires in 7 days
+ *       2. System returns the current code while it still works, or a new secure 6-char one (e.g., A3F9K2)
+ *       3. Code is good for at least 7 days
  *       4. Admin shares code with staff
  *       5. Staff enters code in Android app to activate terminal
  *
  *       **Security:**
  *       - Requires 'tpv:update' permission
- *       - Code expires after 7 days
+ *       - Codes expire (7 days; 30 for terminals bought online)
  *       - Single-use codes (cleared after activation)
  *       - Cannot generate code for already activated terminal
  *     security:
@@ -7904,6 +7852,7 @@ router.delete(
 router.get(
   '/venues/:venueId/modifiers/inventory/usage',
   authenticateTokenMiddleware,
+  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:read'),
   validateRequest(GetModifierUsageStatsSchema),
   modifierInventoryAnalyticsController.getModifierUsageStatsHandler,
@@ -7930,6 +7879,7 @@ router.get(
 router.get(
   '/venues/:venueId/modifiers/inventory/low-stock',
   authenticateTokenMiddleware,
+  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:read'),
   validateRequest(GetModifiersLowStockSchema),
   modifierInventoryAnalyticsController.getModifiersLowStockHandler,
@@ -7962,6 +7912,7 @@ router.get(
 router.get(
   '/venues/:venueId/modifiers/inventory/summary',
   authenticateTokenMiddleware,
+  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:read'),
   validateRequest(GetModifierInventorySummarySchema),
   modifierInventoryAnalyticsController.getModifierInventorySummaryHandler,
@@ -7994,6 +7945,7 @@ router.get(
 router.get(
   '/venues/:venueId/modifiers/inventory/list',
   authenticateTokenMiddleware,
+  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:read'),
   validateRequest(GetModifiersWithInventorySchema),
   modifierInventoryAnalyticsController.getModifiersWithInventoryHandler,

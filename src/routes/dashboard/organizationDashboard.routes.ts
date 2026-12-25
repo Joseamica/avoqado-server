@@ -51,6 +51,7 @@ import prisma from '../../utils/prismaClient'
 import celularesDeCampoRouter from './celularesDeCampo.routes'
 import { duplicateVenueSchema, venueDuplicationOptionsSchema } from '../../schemas/dashboard/venueDuplication.schema'
 import * as venueDuplicationService from '../../services/organization-dashboard/venueDuplication.service'
+import { ipDelCliente } from '@/utils/clientIp'
 
 const router = Router()
 
@@ -1376,7 +1377,7 @@ router.post(
 
       const actor = {
         staffId: authContext.userId,
-        ipAddress: req.ip,
+        ipAddress: ipDelCliente(req),
         userAgent: req.get('user-agent') ?? undefined,
       }
 
@@ -1438,7 +1439,7 @@ router.post(
 
       const actor = {
         staffId: authContext.userId,
-        ipAddress: req.ip,
+        ipAddress: ipDelCliente(req),
         userAgent: req.get('user-agent') ?? undefined,
       }
 
@@ -1475,7 +1476,7 @@ router.post(
 
       const actor = {
         staffId: authContext.userId,
-        ipAddress: req.ip,
+        ipAddress: ipDelCliente(req),
         userAgent: req.get('user-agent') ?? undefined,
       }
 
@@ -1535,7 +1536,7 @@ router.post(
 
       const actor = {
         staffId: authContext.userId,
-        ipAddress: req.ip,
+        ipAddress: ipDelCliente(req),
         userAgent: req.get('user-agent') ?? undefined,
       }
 

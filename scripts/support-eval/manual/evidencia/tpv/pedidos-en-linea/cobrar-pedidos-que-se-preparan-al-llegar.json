@@ -198,7 +198,7 @@
     {
       "ruta": "Panel: «Recibir pedidos aunque no haya nadie en caja»",
       "archivo": "avoqado-web-dashboard/src/locales/es/onlineOrdering.json",
-      "linea": 177
+      "linea": 180
     },
     {
       "ruta": "PIN de «Ya llegó»: «Ya llegó el pedido … · hasta $…»",
@@ -223,7 +223,7 @@
     {
       "ruta": "«El gerente que autorizó ya no puede autorizar esto. Pide el PIN a otro.»",
       "archivo": "avoqado-server/src/services/mobile/permission-override.mobile.service.ts",
-      "linea": 550
+      "linea": 557
     },
     {
       "ruta": "Cancelar con PIN y ya llegó: «Este pedido ya llegó a caja como folio …: búscalo en la lista»",
@@ -274,6 +274,21 @@
       "ruta": "Su comanda sale unos minutos antes de que termine su clase",
       "archivo": "avoqado-server/src/services/online-ordering/salida/ventanaDeSalida.ts",
       "linea": 10
+    },
+    {
+      "ruta": "Problema: ya pagó con tarjeta y no sale aquí: la caja que no pide los pagados no los recibe",
+      "archivo": "avoqado-server/src/services/online-ordering/alLlegar/pagadosSenal.ts",
+      "linea": 12
+    },
+    {
+      "ruta": "Panel: «Entregado», en la tarjeta del pedido",
+      "archivo": "avoqado-web-dashboard/src/locales/es/onlineOrdering.json",
+      "linea": 313
+    },
+    {
+      "ruta": "Panel: «Reembolsado», en la tarjeta del pedido",
+      "archivo": "avoqado-web-dashboard/src/locales/es/onlineOrdering.json",
+      "linea": 320
     }
   ],
   "aparato": {

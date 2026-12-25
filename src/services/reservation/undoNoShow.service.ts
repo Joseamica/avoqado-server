@@ -31,6 +31,7 @@ import {
 } from './checkIn.service'
 import { recalcularVigencia } from '@/services/credits/vigenciaDesdePrimeraClase'
 import { bloquearSaldosYComprasPorId } from './creditRedemption.service'
+import { conQueEntraron } from './conQueEntro'
 import { ALIVE_ORDER_EXCLUDED_STATUSES, cuentaUnidaDeLaLlegada } from './createOrderFromReservation'
 
 export const NO_SHOW_UNDO_NOT_APPLICABLE = 'NO_SHOW_UNDO_NOT_APPLICABLE'
@@ -71,7 +72,7 @@ type PlanInput = {
     /** Sin `depositAmount`: una clase cuyo producto cuesta $0 o menos hoy no se debe. Sin producto no se sabe ⇒ no es gratis. */
     product?: { price: unknown } | null
   }
-  /** Hay una venta VIVA ligada a la reserva ya cobrada (PAID o PARTIAL): «Inscribir y cobrar» del POS. */
+  /** Hay una venta VIVA ligada a la reserva ya cobrada (PAID o PARTIAL) y su clase no se devolvió: «Inscribir y cobrar» del POS. */
   paidOrder?: boolean
   creditTxs: PlanCreditTx[]
   balances: PlanBalance[]
@@ -94,6 +95,23 @@ function owedByBalance(creditTxs: PlanCreditTx[]): Map<string, number> {
 /** Decimal de Prisma (o número) → número con 2 decimales; null si no hay monto. Sólo para mostrar: nada se suma con esto. */
 const pesos = (v: unknown): number | null => (v == null ? null : Math.round(Number(v) * 100) / 100)
 
+/**
+ * Una clase se paga con paquete, con depósito o con una venta en caja; una de $0 no se debe. Si no, «cóbrala en caja».
+ * «De $0» lo dice primero lo que la reserva guardó al reservar (`depositAmount`, p. ej. «paga en sucursal» con
+ * `depositStatus` null), no el catálogo de hoy (Codex r4 #1).
+ * ponytail: sin monto guardado, el precio de HOY del producto es la única señal: un cambio de precio entre reservar y
+ * corregir puede equivocar el aviso. El arreglo de raíz es guardar el precio en la reserva al reservar.
+ */
+export function clasePagada(
+  r: Pick<PlanInput['reservation'], 'depositStatus' | 'depositAmount' | 'refundStatus' | 'product'>,
+  creditTxs: { type: string }[],
+  paidOrder?: boolean,
+): boolean {
+  const free = r.depositAmount != null ? Number(r.depositAmount) <= 0 : r.product != null && Number(r.product.price) <= 0
+  const deposito = PAID_DEPOSIT.includes(r.depositStatus ?? '') && r.refundStatus == null
+  return creditTxs.some(t => t.type === 'REDEEM') || deposito || !!paidOrder || free
+}
+
 function computePlan({ reservation: r, paidOrder, creditTxs, balances, now }: PlanInput) {
   // En orden de id de saldo: así «el primer paquete» no depende del orden de las transacciones.
   const takes = [...owedByBalance(creditTxs)]
@@ -105,15 +123,7 @@ function computePlan({ reservation: r, paidOrder, creditTxs, balances, now }: Pl
     })
   const pending: UndoNoShowPending[] = []
   if (takes.some(t => t.take < t.owed)) pending.push('CREDIT_NOT_RECONSUMED')
-  // Una clase se paga con paquete, con depósito o con una venta en caja; una de $0 no se debe. Si no, «cóbrala en caja».
-  // «De $0» lo dice primero lo que la reserva guardó al reservar (`depositAmount`, p. ej. «paga en sucursal» con
-  // `depositStatus` null), no el catálogo de hoy (Codex r4 #1).
-  // ponytail: sin monto guardado, el precio de HOY del producto es la única señal: un cambio de precio entre reservar y
-  // corregir puede equivocar el aviso. El arreglo de raíz es guardar el precio en la reserva al reservar.
-  const free = r.depositAmount != null ? Number(r.depositAmount) <= 0 : r.product != null && Number(r.product.price) <= 0
-  const deposito = PAID_DEPOSIT.includes(r.depositStatus ?? '') && r.refundStatus == null
-  const paid = creditTxs.some(t => t.type === 'REDEEM') || deposito || paidOrder || free
-  if (r.classSessionId && !paid) pending.push('CLASS_UNPAID')
+  if (r.classSessionId && !clasePagada(r, creditTxs, paidOrder)) pending.push('CLASS_UNPAID')
   if (r.noShowFeeCapturedAt) pending.push('FEE_CAPTURED')
   const clearFee = r.noShowFeeAmount != null && !r.noShowFeeCapturedAt
   const restoreDeposit = r.depositStatus === 'FORFEITED'
@@ -176,7 +186,7 @@ async function readCredits(client: Client, venueId: string, reservationId: strin
  * hay a lo más una) pagada o con abono. Si se juntó con otra, cuenta la que la recibió (hz:e1c9f36f:D3): ahí va su servicio. Sólo se
  * pregunta para una clase: lo demás no puede quedar «clase no pagada».
  */
-async function hasPaidOrder(client: Client, venueId: string, reservationId: string, classSessionId: string | null) {
+export async function hasPaidOrder(client: Client, venueId: string, reservationId: string, classSessionId: string | null) {
   if (!classSessionId) return false
   const unida = await cuentaUnidaDeLaLlegada(client, { reservationId, venueId })
   if (unida) {
@@ -188,6 +198,27 @@ async function hasPaidOrder(client: Client, venueId: string, reservationId: stri
     select: { id: true },
   })
   return order != null
+}
+
+/** Lo que `conQueEntraron` necesita de la reserva y de su clase. */
+const PARA_VER_SI_SE_DEVOLVIO = { id: true, price: true, requireCreditForBooking: true } satisfies Prisma.ProductSelect
+type ReservaDeClase = {
+  classSessionId: string | null
+  partySize: number
+  depositStatus: string | null
+  depositAmount: Prisma.Decimal | null
+  product: { id: string; price: Prisma.Decimal; requireCreditForBooking: boolean } | null
+}
+
+/**
+ * Pagada en caja y sin devolver. Una devolución no cambia `paymentStatus`: la cuenta sigue PAID y «Sí llegó» callaba «clase sin pagar»
+ * (hz:2d212ea6:D5). La regla de qué se devolvió es la de la lista de la clase. Una cortesía no se vuelve a cobrar: cuenta como pagada.
+ */
+async function claseCobradaEnCaja(client: Client, venueId: string, reservationId: string, r: ReservaDeClase) {
+  if (!(await hasPaidOrder(client, venueId, reservationId, r.classSessionId))) return false
+  if (!r.product) return true
+  const entro = await conQueEntraron(venueId, [{ ...r, id: reservationId, aggregatorBooking: null }], r.product, client)
+  return entro.get(reservationId)?.kind !== 'REFUNDED'
 }
 
 function notApplicable(status: string) {
@@ -212,12 +243,13 @@ export async function previewUndoNoShow(client: Client, venueId: string, reserva
     select: {
       status: true,
       classSessionId: true,
+      partySize: true,
       depositStatus: true,
       depositAmount: true,
       refundStatus: true,
       noShowFeeAmount: true,
       noShowFeeCapturedAt: true,
-      product: { select: { price: true } },
+      product: { select: PARA_VER_SI_SE_DEVOLVIO },
     },
   })
   if (!r) throw new NotFoundError('Reservacion no encontrada')
@@ -229,7 +261,7 @@ export async function previewUndoNoShow(client: Client, venueId: string, reserva
   }
   await assertNotPassBooking(client, reservationId)
   const { creditTxs, balances } = await readCredits(client, venueId, reservationId, false)
-  const paidOrder = await hasPaidOrder(client, venueId, reservationId, r.classSessionId)
+  const paidOrder = await claseCobradaEnCaja(client, venueId, reservationId, r)
   return planUndoNoShow({ reservation: r, paidOrder, creditTxs, balances, now })
 }
 
@@ -285,7 +317,7 @@ export async function undoNoShow(tx: Prisma.TransactionClient, cmd: UndoNoShowCo
 
   const current = await tx.reservation.findFirst({
     where: { id: reservationId, venueId },
-    include: { product: { select: { price: true } } },
+    include: { product: { select: PARA_VER_SI_SE_DEVOLVIO } },
   })
   if (!current) throw new NotFoundError('Reservacion no encontrada')
   const existing = await tx.reservationNoShowCorrection.findUnique({ where: { reservationId } })
@@ -304,7 +336,7 @@ export async function undoNoShow(tx: Prisma.TransactionClient, cmd: UndoNoShowCo
   await assertNotPassBooking(tx, reservationId)
 
   const { creditTxs, rows, balances } = await readCredits(tx, venueId, reservationId, true)
-  const paidOrder = cmd.yaCobrada || (await hasPaidOrder(tx, venueId, reservationId, current.classSessionId))
+  const paidOrder = cmd.yaCobrada || (await claseCobradaEnCaja(tx, venueId, reservationId, current))
   const { plan, takes } = computePlan({ reservation: current, paidOrder, creditTxs, balances, now })
 
   // hz:ea4f509b:D2 (Codex r1 #3): mientras estuvo «No asistió», su lugar quedó libre y otra reserva pudo tomarlo (una reserva nueva de

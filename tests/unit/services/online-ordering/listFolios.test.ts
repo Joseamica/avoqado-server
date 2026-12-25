@@ -68,7 +68,7 @@ const row = (n: number, o: { paymentStatus?: string; remaining?: string; status?
 const esLista = (a: any) => a.select?.order?.select?.items !== undefined
 /** D661 (3B): las dos listas de la caja que no dependen de la página (pedidos con tarjeta de «Nadie»). */
 const esTarjetas = (a: any) => a.where?.paymentMode === 'CARD_ONLINE' && a.where?.status === 'PENDING_ACCEPTANCE'
-const esComandas = (a: any) => a.where?.paymentMode === 'CARD_ONLINE' && a.where?.status === undefined
+const esComandas = (a: any) => a.where?.printedAt === null
 let POR_PAGAR: any[] = []
 let POR_ENTREGAR: any[] = []
 let TARJETAS: any[] = []
@@ -478,20 +478,23 @@ describe('D661 (3B): lo que lee la caja — tarjetasPorAbrir, comandasPorImprimi
     expect(consulta(esTarjetas)).toBeDefined()
   })
 
-  it('comandasPorImprimir: pedidos con tarjeta de «Nadie» ya cobrados con la comanda pendiente (también COMPLETED por el cierre del día), sin devolución, con tope 50; sólo lo que la caja necesita para leerlo e imprimirlo', async () => {
+  it('comandasPorImprimir: pedidos de «Nadie» ya cobrados con tarjeta o en $0 (hz:a5bfc2b4:D1) con la comanda pendiente (también COMPLETED por el cierre del día), sin devolución, con tope 50; sólo lo que la caja necesita para leerlo e imprimirlo', async () => {
     COMANDAS = [{ orderId: 'ord7', order: { orderNumber: 'T-7' } }]
     const r = await listFolios({ venueId: 'v1', now: NOW })
     expect(r.comandasPorImprimir).toEqual([{ orderId: 'ord7', orderNumber: 'T-7' }])
     const q = consulta(esComandas)
     expect(q.where).toMatchObject({
       venueId: 'v1',
-      paymentMode: 'CARD_ONLINE',
-      requiresAcceptance: false,
       printedAt: null,
       refundRequestedAt: null,
       refundedAt: null,
       // D661 (ronda codex-r3): 48 h: un pedido nacido justo después de un corte pide papel hasta ~26 h (el corte siguiente + 2 h).
-      createdAt: { gte: new Date(NOW.getTime() - 48 * 3_600_000) },
+      // hz:be9ff982:D1: el que esperó a que ella llegara (48 h a lo más) las cuenta desde que llegó; el piso de 96 h es para el índice.
+      createdAt: { gte: new Date(NOW.getTime() - 96 * 3_600_000) },
+      OR: [
+        { arrivedAt: { gte: new Date(NOW.getTime() - 48 * 3_600_000) } },
+        { arrivedAt: null, createdAt: { gte: new Date(NOW.getTime() - 48 * 3_600_000) } },
+      ],
     })
     expect(q.where.AND).toEqual([
       {
@@ -507,6 +510,7 @@ describe('D661 (3B): lo que lee la caja — tarjetasPorAbrir, comandasPorImprimi
         ],
       },
       { OR: [{ printClaimedAt: null }, { printClaimedAt: { lt: new Date(NOW.getTime() - 90_000) } }] },
+      { requiresAcceptance: false, OR: [{ paymentMode: 'CARD_ONLINE' }, { salidaDeReservaId: null, order: { total: 0 } }] },
     ])
     expect(q.orderBy).toEqual([{ createdAt: 'asc' }, { id: 'asc' }])
     expect(q.take).toBe(50)
@@ -733,6 +737,33 @@ describe('listFolios · sección al llegar (6b)', () => {
     expect(r.counts.alLlegar).toBe(1)
   })
 
+  it('hz:be9ff982:D1: los pagados se leen en la MISMA transacción, con tope; sin pedirlos, ni una lectura de ellos', async () => {
+    const lecturas: Array<{ enTx: boolean; args: any }> = []
+    const espiar = (enTx: boolean) => ({
+      findMany: jest.fn(async (args: any) => (lecturas.push({ enTx, args }), [])),
+      count: jest.fn(async (args: any) => (lecturas.push({ enTx, args }), 0)),
+      findFirst: jest.fn(async (args: any) => (lecturas.push({ enTx, args }), null)),
+    })
+    const deTx = espiar(true)
+    ;(prismaMock.$transaction as jest.Mock).mockImplementation(async (fn: any) => fn({ ...prismaMock, onlineOrder: deTx }))
+    const fuera = espiar(false)
+    prismaMock.onlineOrder.findMany.mockImplementation(fuera.findMany as any)
+    prismaMock.onlineOrder.count.mockImplementation(fuera.count as any)
+    const dePagados = () => lecturas.filter(l => JSON.stringify(l.args.where).includes('pickupDeadlineAt'))
+
+    await listFolios({ venueId: 'v1', now: NOW, alLlegar: { q: 'ana' } })
+    expect(dePagados()).toEqual([])
+    const deHoy = lecturas.length
+    lecturas.length = 0
+
+    await listFolios({ venueId: 'v1', now: NOW, alLlegar: { q: 'ana', pagados: true } })
+    // La página, los vivos, las coincidencias y si queda alguno en la lista: cuatro, sin importar cuántos haya.
+    expect(dePagados()).toHaveLength(4)
+    expect(lecturas).toHaveLength(deHoy + 4)
+    expect(dePagados().every(l => l.enTx)).toBe(true)
+    expect(deTx.findMany.mock.calls.find(([a]) => JSON.stringify(a.where).includes('pickupDeadlineAt'))![0].take).toBe(INBOX_PAGE_SIZE + 1)
+  })
+
   it('página llena: sigue por (createdAt, id) con section=alLlegar; las otras dos secciones vienen vacías y sin leer', async () => {
     GUARDADOS = Array.from({ length: INBOX_PAGE_SIZE + 1 }, (_, i) => guardadoRow(i + 1))
     VIVOS = INBOX_PAGE_SIZE + 1
@@ -790,6 +821,29 @@ describe('listFolios · sección al llegar (6b)', () => {
     expect(r.showTile).toBe(false)
     expect(r.pollSeconds).toBe(30)
     expect(prismaMock.onlineOrderGuardado.findFirst.mock.calls[0][0].where.OR).toHaveLength(3)
+  })
+
+  it.each([
+    ['vivo, pidiendo otra sección', { section: 'toPay' as const, vivos: 1, enPagina: false }],
+    ['ya sólo vencido, en la página', { section: undefined, vivos: 0, enPagina: true }],
+    ['ya sólo vencido, pidiendo otra sección', { section: 'toPay' as const, vivos: 0, enPagina: false }],
+  ])('hz:be9ff982:D1: tienda apagada, sin guardados y un pagado %s: el sondeo sigue en 30 s sin prender el mosaico', async (_, caso) => {
+    ;(getSettings as jest.Mock).mockResolvedValue({ enabled: false, requiresAcceptance: false })
+    const dePagados = (a: any) => JSON.stringify(a.where).includes('pickupDeadlineAt')
+    const vencido = {
+      id: 'oo1',
+      orderId: 'ord1',
+      createdAt: NOW,
+      pickupDeadlineAt: new Date(NOW.getTime() - 60_000),
+      charge: { status: 'CAPTURED', request: {} },
+      order: { orderNumber: 'F-1', customerName: 'Ana', total: new Prisma.Decimal('200.00'), items: [] },
+    }
+    prismaMock.onlineOrder.findMany.mockImplementation((async (a: any) => (dePagados(a) && caso.enPagina ? [vencido] : [])) as any)
+    prismaMock.onlineOrder.count.mockImplementation((async (a: any) => (dePagados(a) ? caso.vivos : 0)) as any)
+    prismaMock.onlineOrder.findFirst.mockImplementation((async (a: any) => (dePagados(a) ? { id: 'oo1' } : null)) as any)
+    const pedir = (alLlegar: { pagados?: boolean }) => listFolios({ venueId: 'v1', section: caso.section, now: NOW, alLlegar })
+    expect(await pedir({ pagados: true })).toMatchObject({ showTile: false, pollSeconds: 30 })
+    expect(await pedir({})).toMatchObject({ showTile: false, pollSeconds: 600 })
   })
 
   it('Codex plan2-r1 #7: «Mi equipo», cero folios y un guardado vivo: showTile false (el panel no enseña «Por pagar»/«Por entregar» vacíos), alLlegar trae 1 y el sondeo sigue en 30 s', async () => {

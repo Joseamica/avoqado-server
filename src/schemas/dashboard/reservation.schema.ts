@@ -235,6 +235,8 @@ export const getAvailabilityQuerySchema = z
     productId: bookedProductIdWireSchema.optional(),
     productIds: bookedProductIdsWireSchema.optional(),
     includeFull: availabilityBooleanSchema.optional(),
+    // Sólo la atiende el panel (`SlotOptions.includePast`).
+    includePast: availabilityBooleanSchema.optional(),
     windowSemantics: availabilityWindowSemanticsSchema.optional(),
     type: z.enum(['class', 'appointment']).optional(),
   })
@@ -538,7 +540,8 @@ export const updateReservationSettingsBodySchema = z
     depositFixedAmount: z.number().min(0).nullable().optional(),
     depositPercentage: z.number().int().min(0).max(100).nullable().optional(),
     depositPartySizeGte: z.number().int().min(1).max(1000).nullable().optional(),
-    depositPaymentWindow: z.number().int().min(1).max(168).nullable().optional(),
+    // En MINUTOS (tope 24 h), también `deposits.paymentWindowHrs` a pesar de su nombre: `minutosParaPagarElAnticipo`.
+    depositPaymentWindow: z.number().int().min(1).max(1440).nullable().optional(),
     waitlistEnabled: z.boolean().optional(),
     waitlistMaxSize: z.number().int().min(1).max(5000).optional(),
     waitlistPriorityMode: waitlistPriorityModeSchema.optional(),
@@ -581,7 +584,7 @@ export const updateReservationSettingsBodySchema = z
         percentageOfTotal: z.number().int().min(0).max(100).nullable().optional(),
         fixedAmount: z.number().min(0).nullable().optional(),
         requiredForPartySizeGte: z.number().int().min(1).max(1000).nullable().optional(),
-        paymentWindowHrs: z.number().int().min(1).max(168).nullable().optional(),
+        paymentWindowHrs: z.number().int().min(1).max(1440).nullable().optional(),
       })
       .optional(),
     cancellation: z

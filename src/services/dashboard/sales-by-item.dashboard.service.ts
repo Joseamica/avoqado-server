@@ -30,6 +30,7 @@ import { sqlHoraReal, sqlRangoHoraReal } from '@/services/shared/horaRealDelApar
 import { lineGrossSql, lineOrderDiscountSql, lineRevenueSql } from './lineRevenue'
 import { NOMBRE_DEL_CANAL, sqlCanalDeLaCuenta, type SalesChannel } from './salesSummaryCanales'
 import { sqlColumnasDelCosto, sqlJoinsDelCosto } from './costoDeLoVendido'
+import { DIAS_DE_LA_SEMANA } from './sales-summary.dashboard.service'
 
 // ============================================================
 // Types
@@ -340,6 +341,52 @@ export function juntarPorMarca(filas: readonly FilaDelReporte[]): FilaDelReporte
     }))
 }
 
+/** «HH:mm» de inicio y fin → minutos del día. `null` si falta una o no se entiende: el reporte sale sin filtro. */
+function minutosDelHorario(startHour?: string, endHour?: string): [desde: number, hasta: number] | null {
+  if (!startHour || !endHour) return null
+  const [desde, hasta] = [startHour, endHour].map(hhmm => {
+    const [hora, minuto = 0] = hhmm.split(':').map(Number)
+    return hora * 60 + minuto
+  })
+  return [desde, hasta].every(m => m >= 0 && m < 1440) ? [desde, hasta] : null
+}
+
+/**
+ * «Horas de los informes diarios», al MINUTO y con los dos extremos completos: de 06:00 a 14:18 llega hasta las 14:18:59, y de 00:00 a
+ * 23:59 es el día entero. Antes comparaba sólo la hora: «hasta las 14:18» contaba hasta las 14:59 y no cuadraba con el corte de caja.
+ * Si pasa de medianoche (20:00 a 02:00) son dos tramos. Los paréntesis son obligatorios: sin ellos el OR soltaría los demás filtros
+ * (negocio, rango, canceladas). `reloj` es la hora de la venta en la zona del negocio. Sólo números llegan al SQL.
+ */
+function sqlFiltroDeHoras(reloj: string, startHour?: string, endHour?: string): string {
+  const horario = minutosDelHorario(startHour, endHour)
+  if (!horario) return ''
+  const [desde, hasta] = horario
+  const minuto = `EXTRACT(HOUR FROM ${reloj}) * 60 + EXTRACT(MINUTE FROM ${reloj})`
+  if (desde > hasta) return `AND (${minuto} >= ${desde} OR ${minuto} <= ${hasta})`
+  return `AND ${minuto} BETWEEN ${desde} AND ${hasta}`
+}
+
+/**
+ * Minutos que se recorre el rango para que un horario quede entero en una sola fecha. Con el corte a las 4:00:
+ * - Si pasa de medianoche, en la fecha en que EMPIEZA (como Square), sin tomar la madrugada de la noche anterior: de 22:00 a 06:00 el
+ *   día empieza 121 minutos después; de 03:00 a 02:59, 60 antes; de 20:00 a 02:00 ya cabe y es 0.
+ * - Si no pasa pero el corte le cae dentro (hz:08222a89:D3), donde cae su mayor parte; al empate, en su propia fecha: de 03:00 a 11:00,
+ *   60 antes (su mañana); de 01:00 a 05:00, 61 después (la noche anterior de un bar). «Desde las 00:00» es el inicio que trae la
+ *   pantalla, «desde que empieza el día», y no se mueve: de 00:00 a 23:59 suma lo mismo que «Todo el día».
+ * El panel hace la MISMA cuenta para decir qué día se lee (`AvisoDeHoras.tsx` de avoqado-web-dashboard): si cambia aquí, cambia allá.
+ */
+export function recorridoDelHorario(startHour?: string, endHour?: string, diaDeNegocio = false): number {
+  const horario = minutosDelHorario(startHour, endHour)
+  if (!horario) return 0
+  const [desde, hasta] = horario
+  const corte = diaDeNegocio ? HORA_DE_CORTE * 60 : 0
+  const atras = desde - corte
+  const adelante = hasta + 1 - corte
+  if (desde > hasta) return Math.min(atras, Math.max(0, adelante))
+  if (desde === 0 || desde >= corte || hasta < corte) return 0
+  return -atras <= adelante ? atras : adelante
+}
+
 /**
  * Las órdenes y renglones que cuentan en este reporte: UNA definición para artículos, promociones, «Dentro de paquete» y barras,
  * para que ninguna consulta cuente órdenes distintas. Usa `o` (Order) y `oi` (OrderItem), y los parámetros $1 venue, $2/$3 rango.
@@ -390,6 +437,11 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
     throw new BadRequestError(`Invalid endDate: ${endDate}`)
   }
 
+  // El rango que se lee; el que se contesta (`dateRange`) sigue siendo el que se pidió.
+  const recorrido = recorridoDelHorario(startHour, endHour, filters.diaDeNegocio) * 60_000
+  const desde = new Date(parsedStartDate.getTime() + recorrido)
+  const hasta = new Date(parsedEndDate.getTime() + recorrido)
+
   logger.info('Calculating sales by item', { venueId, startDate, endDate, reportType, groupBy, startHour, endHour })
 
   // ============================================================
@@ -422,22 +474,7 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
   // para que las demás vistas lean exactamente lo de siempre.
   const brandJoin = groupBy === 'brand' ? 'LEFT JOIN "Product" pb ON pb.id = oi."productId" AND pb."venueId" = o."venueId"' : ''
 
-  // Build hour filter clause if custom hours are provided
-  // Filter by hour of day in the venue's timezone
-  let hourFilterClause = ''
-  if (startHour && endHour) {
-    // Parse hours from "HH:mm" format
-    const [startH] = startHour.split(':').map(Number)
-    const [endH] = endHour.split(':').map(Number)
-
-    if (!isNaN(startH) && !isNaN(endH)) {
-      // Filter by hour of day (0-23)
-      hourFilterClause = `
-        AND EXTRACT(HOUR FROM ${localWallClockRaw(timezone, sqlHoraReal('o'))}) >= ${startH}
-        AND EXTRACT(HOUR FROM ${localWallClockRaw(timezone, sqlHoraReal('o'))}) <= ${endH}
-      `
-    }
-  }
+  const hourFilterClause = sqlFiltroDeHoras(localWallClockRaw(timezone, sqlHoraReal('o')), startHour, endHour)
 
   // Main query: aggregate sales by product or grouped dimension
   // Uses denormalized fields (productName, productSku, categoryName) for reliability
@@ -465,7 +502,7 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
     ORDER BY ${orderByField} DESC
   `
 
-  const filasDelSql = await prisma.$queryRawUnsafe<FilaDelReporte[]>(itemSalesQuery, venueId, parsedStartDate, parsedEndDate)
+  const filasDelSql = await prisma.$queryRawUnsafe<FilaDelReporte[]>(itemSalesQuery, venueId, desde, hasta)
   // Por marca (hz:5fad4f26:D18) el SQL agrupa por la marca EXACTA y aquí se juntan las formas de la misma marca («Coca-Cola» y
   // «coca-cola») y los productos sin marca en «Sin marca». Los demás agrupados reciben las filas del SQL tal cual.
   const itemSalesResults = groupBy === 'brand' ? juntarPorMarca(filasDelSql) : filasDelSql
@@ -479,8 +516,8 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
   const [promotionAttribution, insidePackages] =
     groupBy === 'none'
       ? await Promise.all([
-          getPromotionAttribution(venueId, parsedStartDate, parsedEndDate, hourFilterClause),
-          incluirDentroDePaquete ? getUnitsInsidePackages(venueId, parsedStartDate, parsedEndDate, hourFilterClause) : null,
+          getPromotionAttribution(venueId, desde, hasta, hourFilterClause),
+          incluirDentroDePaquete ? getUnitsInsidePackages(venueId, desde, hasta, hourFilterClause) : null,
         ])
       : [new Map<string, Array<{ name: string; unitsSold: number; netSales: number }>>(), null]
 
@@ -641,16 +678,7 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
   let byPeriod: TimePeriodItemMetrics[] | undefined
 
   if (reportType !== 'summary') {
-    byPeriod = await calculateTimePeriodItemMetrics(
-      venueId,
-      parsedStartDate,
-      parsedEndDate,
-      reportType,
-      timezone,
-      startHour,
-      endHour,
-      filters.diaDeNegocio,
-    )
+    byPeriod = await calculateTimePeriodItemMetrics(venueId, desde, hasta, reportType, timezone, startHour, endHour, filters.diaDeNegocio)
   }
 
   logger.info('Sales by item calculated', {
@@ -900,6 +928,10 @@ async function calculateTimePeriodItemMetrics(
   // as if it were local time: a 20:00 sale was bucketed on the next day, at hour 02.
   // D1 (tras D93 «B»): la hora REAL de la venta (la del aparato si se hizo sin internet; si no, la llegada), igual que el Resumen.
   const wall = localWallClockRaw(safeTz, sqlHoraReal('o'))
+  // Para saber de qué DÍA es: con un horario que el corte partiría, el de su fecha (`recorridoDelHorario`).
+  const recorrido = recorridoDelHorario(startHour, endHour, diaDeNegocio)
+  const horaDelDia = recorrido ? `(${sqlHoraReal('o')} - INTERVAL '${recorrido} minutes')` : sqlHoraReal('o')
+  const wallDelDia = localWallClockRaw(safeTz, horaDelDia)
 
   // Time-based periods are returned as the INSTANT the bucket starts (midnight / hour on the
   // venue clock): formatPeriod/formatPeriodLabel and the dashboard format them in the venue zone.
@@ -910,20 +942,20 @@ async function calculateTimePeriodItemMetrics(
       break
     case 'days':
       groupByExpression = diaDeNegocio
-        ? truncarAlNegocioSqlRaw(safeTz, sqlHoraReal('o'), 'day')
-        : localInstantRaw(safeTz, `DATE_TRUNC('day', ${wall})`)
+        ? truncarAlNegocioSqlRaw(safeTz, horaDelDia, 'day')
+        : localInstantRaw(safeTz, `DATE_TRUNC('day', ${wallDelDia})`)
       orderByExpression = 'period'
       break
     case 'weeks':
       groupByExpression = diaDeNegocio
-        ? truncarAlNegocioSqlRaw(safeTz, sqlHoraReal('o'), 'week')
-        : localInstantRaw(safeTz, `DATE_TRUNC('week', ${wall})`)
+        ? truncarAlNegocioSqlRaw(safeTz, horaDelDia, 'week')
+        : localInstantRaw(safeTz, `DATE_TRUNC('week', ${wallDelDia})`)
       orderByExpression = 'period'
       break
     case 'months':
       groupByExpression = diaDeNegocio
-        ? truncarAlNegocioSqlRaw(safeTz, sqlHoraReal('o'), 'month')
-        : localInstantRaw(safeTz, `DATE_TRUNC('month', ${wall})`)
+        ? truncarAlNegocioSqlRaw(safeTz, horaDelDia, 'month')
+        : localInstantRaw(safeTz, `DATE_TRUNC('month', ${wallDelDia})`)
       orderByExpression = 'period'
       break
     case 'hourlySum':
@@ -933,25 +965,14 @@ async function calculateTimePeriodItemMetrics(
       break
     case 'dailySum':
       // Group by day of week (0=Sunday, 6=Saturday); con el día de negocio, la 1:30 del sábado es viernes (hz:117e7d39:D6)
-      groupByExpression = `EXTRACT(DOW FROM ${wall}${diaDeNegocio ? ` - INTERVAL '${HORA_DE_CORTE} hours'` : ''})`
+      groupByExpression = `EXTRACT(DOW FROM ${wallDelDia}${diaDeNegocio ? ` - INTERVAL '${HORA_DE_CORTE} hours'` : ''})`
       orderByExpression = 'period'
       break
     default:
       return []
   }
 
-  // Build hour filter clause if custom hours are provided
-  let hourFilterClause = ''
-  if (startHour && endHour) {
-    const [startH] = startHour.split(':').map(Number)
-    const [endH] = endHour.split(':').map(Number)
-    if (!isNaN(startH) && !isNaN(endH)) {
-      hourFilterClause = `
-        AND EXTRACT(HOUR FROM ${wall}) >= ${startH}
-        AND EXTRACT(HOUR FROM ${wall}) <= ${endH}
-      `
-    }
-  }
+  const hourFilterClause = sqlFiltroDeHoras(wall, startHour, endHour)
 
   // Query item sales grouped by period
   const periodMetricsQuery = `
@@ -987,7 +1008,11 @@ async function calculateTimePeriodItemMetrics(
   }
 
   // For summary report types (hourlySum, dailySum), fill in missing periods with zeros
-  const allPeriods = generateAllPeriods(reportType, diaDeNegocio)
+  // Las horas van desde el corte; con un horario que pasa de medianoche o al que el corte le cae dentro, desde la suya: 22, 23, 0… o
+  // 3, 4, 5…, y no el final antes que el principio.
+  const horario = minutosDelHorario(startHour, endHour)
+  const desdeLaSuya = horario !== null && (horario[0] > horario[1] || recorrido !== 0)
+  const allPeriods = generateAllPeriods(reportType, desdeLaSuya ? Math.floor(horario[0] / 60) : diaDeNegocio ? HORA_DE_CORTE : 0)
 
   if (allPeriods.length > 0) {
     // Create map for quick lookup
@@ -1036,11 +1061,11 @@ async function calculateTimePeriodItemMetrics(
 /**
  * Generate all periods for summary report types (to show $0 for missing periods)
  */
-function generateAllPeriods(reportType: ReportType, diaDeNegocio = false): number[] {
+function generateAllPeriods(reportType: ReportType, primeraHora: number): number[] {
   switch (reportType) {
     case 'hourlySum':
       // All 24 hours: 0-23; con el día de negocio (hz:117e7d39:D6), desde el corte: 4…23, 0…3
-      return horasDesdeElCorte(diaDeNegocio ? HORA_DE_CORTE : 0)
+      return horasDesdeElCorte(primeraHora)
     case 'dailySum':
       // All 7 days: 0=Sunday to 6=Saturday
       return Array.from({ length: 7 }, (_, i) => i)
@@ -1081,8 +1106,8 @@ function formatPeriodLabel(period: Date | number, reportType: ReportType, timezo
     return `${displayHour}:00 ${suffix}`
   }
   if (reportType === 'dailySum') {
-    const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-    return days[Number(period)] || String(period)
+    const dia = formatPeriod(period, reportType, timezone)
+    return DIAS_DE_LA_SEMANA[dia] ?? dia
   }
   if (period instanceof Date) {
     // Format based on report type

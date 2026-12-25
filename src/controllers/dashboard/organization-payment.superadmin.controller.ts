@@ -15,6 +15,7 @@ import logger from '@/config/logger'
 import { getOrganizationPaymentConfig, getOrganizationPricing, getVenueConfigSources } from '@/services/organization-payment-config.service'
 import { exigirConfirmacionDePosiciones, leerConfirmaciones, tomarCandado } from '@/services/shared/candadoDePosiciones'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { ipDelCliente } from '@/utils/clientIp'
 
 /**
  * GET /:orgId/payment-config
@@ -309,7 +310,7 @@ export async function setPricing(req: Request, res: Response, next: NextFunction
         includesTax: pricing.includesTax,
         taxRate: String(pricing.taxRate),
       },
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.headers?.['user-agent'],
     })
     return res.json(pricing)
