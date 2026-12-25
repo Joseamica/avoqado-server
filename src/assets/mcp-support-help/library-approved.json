@@ -1231,7 +1231,7 @@
       ]
     },
     "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea": {
-      "sha256": "e478cebfa2ce98b60e1e09ee1abfcc2d96e5f37d967a1d16721e119ea1ac56ba",
+      "sha256": "3df085e7d035520d7cc8cd9c62079a93ddec8e1bdbd308790cca96653e43fe2d",
       "requiredPermissions": [
         "creditPacks:read",
         "menu:update"
@@ -1829,7 +1829,7 @@
       ]
     },
     "tpv/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar": {
-      "sha256": "71cfd5d82a31d2b63781df186d8d638bfc3d7cbfac8e498a0e6efd7b46309703",
+      "sha256": "ae9525c56bc1f6b498a396fd882aee2ca7952b59327487c8e1c079c6c2231882",
       "requiredPermissions": [
         "payments:create",
         "orders:update"
