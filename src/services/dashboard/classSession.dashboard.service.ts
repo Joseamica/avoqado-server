@@ -999,7 +999,7 @@ export async function addAttendee(venueId: string, sessionId: string, pedido: Ad
   if (!guestName) throw new BadRequestError('Se requiere guestName o customerId')
 
   // Use serializable transaction to prevent race conditions on capacity
-  return withSerializableRetry(
+  const inscrita = await withSerializableRetry(
     async tx => {
       // Lock the ClassSession row and verify it exists + belongs to venue
       const session = await lockClassSession(tx, venueId, sessionId, 'Sesión no encontrada')
@@ -1118,6 +1118,17 @@ export async function addAttendee(venueId: string, sessionId: string, pedido: Ad
     },
     { reintentarInterbloqueo: true, etiqueta: 'addAttendee' },
   )
+
+  // Igual que una cita (`createReservation`): sin esto, nadie sabía quién la inscribió (hz:dfe25992:D15).
+  logAction({
+    staffId,
+    venueId,
+    action: 'RESERVATION_CREATED',
+    entity: 'Reservation',
+    entityId: inscrita.reservation.id,
+    data: { status: inscrita.reservation.status, confirmationCode: inscrita.reservation.confirmationCode },
+  })
+  return inscrita
 }
 
 // ---- Remove attendee ----

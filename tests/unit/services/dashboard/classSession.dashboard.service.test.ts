@@ -1615,6 +1615,23 @@ describe('ClassSession Dashboard Service', () => {
       }
     })
 
+    it('hz:dfe25992:D15: la bitácora dice quién la inscribió, igual que una cita', async () => {
+      mockSessionAndEnrolled(sessionRow, 3)
+      prismaMock.reservation.create.mockResolvedValue(makeReservation())
+
+      await addAttendee(VENUE_ID, SESSION_ID, addAttendeeDto as any, STAFF_ID)
+
+      expect(logActionMock).toHaveBeenCalledTimes(1)
+      expect(logActionMock).toHaveBeenCalledWith({
+        staffId: STAFF_ID,
+        venueId: VENUE_ID,
+        action: 'RESERVATION_CREATED',
+        entity: 'Reservation',
+        entityId: RESERVATION_ID,
+        data: { status: 'CONFIRMED', confirmationCode: 'RES-ABC123' },
+      })
+    })
+
     it('should default partySize to 1 when not specified', async () => {
       mockSessionAndEnrolled(sessionRow, 0)
       prismaMock.reservation.create.mockResolvedValue(makeReservation({ partySize: 1 }))
