@@ -20,6 +20,9 @@ const mockPlanGate = jest.fn()
 jest.mock('@/services/dashboard/reservationSettings.service', () => ({
   // La regla «¿prende un cobro?» es la REAL: la comparten el panel y la MCP (D18).
   prendeCobroEnLinea: jest.requireActual('@/services/dashboard/reservationSettings.service').prendeCobroEnLinea,
+  // Y «¿queda un depósito que no cobra nada?» también (hz:0ce0cab8:D14).
+  dejaDepositoSinMonto: jest.requireActual('@/services/dashboard/reservationSettings.service').dejaDepositoSinMonto,
+  MENSAJE_DEPOSITO_SIN_MONTO: jest.requireActual('@/services/dashboard/reservationSettings.service').MENSAJE_DEPOSITO_SIN_MONTO,
   getReservationSettings: (...a: unknown[]) => mockGet(...(a as [])),
   updateReservationSettings: (...a: unknown[]) => mockUpdate(...(a as [])),
 }))
@@ -147,6 +150,12 @@ describe('configure_reservations (write)', () => {
     expect(mockUpdate).toHaveBeenCalledWith('v1', { capacityMode: 'per_staff', showStaffPicker: true })
   })
 
+  it('la duración y el intervalo llevan los topes del panel: fuera de ellos «Crear cita» no podría guardar', () => {
+    const acepta = (campo: string, v: number) => entradas.get('configure_reservations')!.safeParse({ venueId: 'v1', [campo]: v }).success
+    expect([14, 15, 480, 481].map(v => acepta('defaultDurationMin', v))).toEqual([false, true, true, false])
+    expect([4, 5, 120, 121].map(v => acepta('slotIntervalMin', v))).toEqual([false, true, true, false])
+  })
+
   it('without confirm → human-readable preview (label + current→new), the service is NOT called', async () => {
     const out = parse(await call('configure_reservations', { venueId: 'v1', slotIntervalMin: 15 }))
     expect(out.requiresConfirmation).toBe(true)
@@ -261,7 +270,7 @@ describe('configure_reservations (write)', () => {
 
   it('allows enabling cobro when the venue CAN charge (proceeds to the normal preview)', async () => {
     mockCanCharge.mockResolvedValue(true)
-    const out = parse(await call('configure_reservations', { venueId: 'v1', depositMode: 'deposit' }))
+    const out = parse(await call('configure_reservations', { venueId: 'v1', depositMode: 'deposit', depositPercentage: 30 }))
     expect(out.requiresConfirmation).toBe(true)
     expect(mockUpdate).not.toHaveBeenCalled() // preview only
   })
@@ -271,5 +280,14 @@ describe('configure_reservations (write)', () => {
     await call('configure_reservations', { venueId: 'v1', slotIntervalMin: 15, confirm: true }) // ...can still tweak scheduling
     expect(mockCanCharge).not.toHaveBeenCalled()
     expect(mockUpdate).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('configure_reservations — un depósito sin monto (hz:0ce0cab8:D14)', () => {
+  it('lo dice desde la vista previa y no guarda', async () => {
+    const out = parse(await call('configure_reservations', { venueId: 'v1', depositMode: 'prepaid' }))
+    expect(out).toMatchObject({ ok: false, error: expect.stringContaining('monto fijo o un porcentaje') })
+    expect(out.requiresConfirmation).toBeUndefined()
+    expect(mockUpdate).not.toHaveBeenCalled()
   })
 })
