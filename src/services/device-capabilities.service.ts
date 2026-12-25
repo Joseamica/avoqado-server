@@ -152,8 +152,9 @@ export function resolveConfigurableSettings(type: TerminalType): DeviceSettingKe
   if (type === TerminalType.TPV_ANDROID || type === TerminalType.TPV_IOS) return [...TPV_CONFIGURABLE_SETTINGS]
   if (type === TerminalType.POS_ANDROID) return [...POS_CONFIGURABLE_SETTINGS, ...SCREEN_LOCK_SETTINGS]
   if (type === TerminalType.POS_IOS) return [...POS_CONFIGURABLE_SETTINGS]
-  // El POS de WINDOWS con ficha propia: sólo el bloqueo de pantalla (las pantallas del cobro no se midieron ahí).
-  if (type === TerminalType.POS_DESKTOP) return [...SCREEN_LOCK_SETTINGS]
+  // El POS de WINDOWS con ficha propia: el bloqueo de pantalla y «Pedir calificación», que según el giro puede nacer apagada
+  // (`calificacionAlNacer`) y sin esto no tendría dónde prenderse. Las demás pantallas del cobro no se midieron ahí.
+  if (type === TerminalType.POS_DESKTOP) return ['showReviewScreen', ...SCREEN_LOCK_SETTINGS]
   return []
 }
 

@@ -50,33 +50,24 @@ describe('canSubmitReview status extension', () => {
     expect(r.googleReviewUrl).toBeNull()
   })
 
-  it('falls back to the Avoqado default Google place when the venue has no VenueSettings row', async () => {
+  // Founder, 25-dic-2026: sin liga propia ya no se manda al Google de Avoqado (antes, 6-jul-2026).
+  it.each([
+    ['sin renglón de ajustes', null],
+    ['con la liga vacía', { googleReviewLink: null }],
+  ])('un negocio Pro %s no manda a ningún Google', async (_caso, ajustes) => {
     mockedPrisma.digitalReceipt.findUnique.mockResolvedValue({
       paymentId: 'p1',
-      payment: { venue: { id: 'v1', name: 'Alberto' }, review: null },
+      payment: { venue: { id: 'v1', name: 'Alberto', type: 'RESTAURANT' }, review: null },
     })
     mockedFeature.mockResolvedValue(true)
-    mockedPrisma.venueSettings.findUnique.mockResolvedValue(null)
+    mockedPrisma.venueSettings.findUnique.mockResolvedValue(ajustes)
 
     const r = await canSubmitReview('key-1')
     expect(r.reviewsEnabled).toBe(true)
-    expect(r.googleReviewUrl).toBe('https://search.google.com/local/writereview?placeid=ChIJV-djtwLq44MROF7nu5c5fUY')
+    expect(r.googleReviewUrl).toBeNull()
   })
 
-  it('falls back to the Avoqado default Google place when googleReviewLink is null/empty', async () => {
-    mockedPrisma.digitalReceipt.findUnique.mockResolvedValue({
-      paymentId: 'p1',
-      payment: { venue: { id: 'v1', name: 'Alberto' }, review: null },
-    })
-    mockedFeature.mockResolvedValue(true)
-    mockedPrisma.venueSettings.findUnique.mockResolvedValue({ googleReviewLink: null })
-
-    const r = await canSubmitReview('key-1')
-    expect(r.reviewsEnabled).toBe(true)
-    expect(r.googleReviewUrl).toBe('https://search.google.com/local/writereview?placeid=ChIJV-djtwLq44MROF7nu5c5fUY')
-  })
-
-  it('uses the venue own link over the Avoqado fallback when both could apply', async () => {
+  it('usa la liga del negocio', async () => {
     mockedPrisma.digitalReceipt.findUnique.mockResolvedValue({
       paymentId: 'p1',
       payment: { venue: { id: 'v1', name: 'Alberto' }, review: null },
@@ -86,19 +77,6 @@ describe('canSubmitReview status extension', () => {
 
     const r = await canSubmitReview('key-1')
     expect(r.googleReviewUrl).toBe('https://search.google.com/local/writereview?placeid=ChIJvenuepropio123')
-  })
-
-  it('never falls back when reviewsEnabled is false (FREE venue), regardless of missing link', async () => {
-    mockedPrisma.digitalReceipt.findUnique.mockResolvedValue({
-      paymentId: 'p1',
-      payment: { venue: { id: 'v1', name: 'Alberto' }, review: null },
-    })
-    mockedFeature.mockResolvedValue(false)
-    mockedPrisma.venueSettings.findUnique.mockResolvedValue(null)
-
-    const r = await canSubmitReview('key-1')
-    expect(r.reviewsEnabled).toBe(false)
-    expect(r.googleReviewUrl).toBeNull()
   })
 
   it('keeps canSubmit=false when a review already exists', async () => {
@@ -113,5 +91,43 @@ describe('canSubmitReview status extension', () => {
     expect(r.canSubmit).toBe(false)
     expect(r.reason).toBe('Review already submitted')
     expect(r.reviewsEnabled).toBe(true)
+  })
+
+  describe('lo que la pantalla necesita para preguntar', () => {
+    const ticket = (venue: object, review: object | null = null) =>
+      mockedPrisma.digitalReceipt.findUnique.mockResolvedValue({
+        paymentId: 'p1',
+        payment: { venue: { id: 'v1', name: 'Alberto', type: 'RESTAURANT', ...venue }, review },
+      })
+
+    it('con Pro, la pregunta del dueño', async () => {
+      ticket({})
+      mockedFeature.mockResolvedValue(true)
+      mockedPrisma.venueSettings.findUnique.mockResolvedValue({ googleReviewLink: null, reviewQuestion: '¿Qué tal tu mesa?' })
+      expect((await canSubmitReview('key-1')).question).toBe('¿Qué tal tu mesa?')
+    })
+
+    it('sin Pro, la pregunta guardada no sale (founder, 25-dic-2026: «En Pro»)', async () => {
+      ticket({})
+      mockedFeature.mockResolvedValue(false)
+      mockedPrisma.venueSettings.findUnique.mockResolvedValue({ googleReviewLink: null, reviewQuestion: '¿Qué tal tu mesa?' })
+      expect((await canSubmitReview('key-1')).question).toBeNull()
+    })
+
+    it('los motivos salen aunque el negocio esté en Gratis: el aparato pregunta igual', async () => {
+      ticket({ type: 'SALON' })
+      mockedFeature.mockResolvedValue(false)
+      mockedPrisma.venueSettings.findUnique.mockResolvedValue(null)
+      expect((await canSubmitReview('key-1')).reasons).toEqual(['Tiempo de espera', 'Atención', 'Servicio', 'Otro'])
+    })
+
+    it('dice con cuánto calificó, para ofrecerle Google a quien ya dio 5 en el aparato', async () => {
+      ticket({}, { id: 'r1', overallRating: 5 })
+      mockedFeature.mockResolvedValue(true)
+      mockedPrisma.venueSettings.findUnique.mockResolvedValue(null)
+      const r = await canSubmitReview('key-1')
+      expect(r.canSubmit).toBe(false)
+      expect(r.submittedRating).toBe(5)
+    })
   })
 })

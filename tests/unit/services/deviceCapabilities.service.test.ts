@@ -200,9 +200,10 @@ describe('resolveEffectiveDeviceCapabilities', () => {
     })
   })
 
-  // Bloqueo de pantalla (30-nov): la ficha POS_DESKTOP (POS de WINDOWS) sólo admite el candado; lo demás sigue sin soporte.
-  it('POS_DESKTOP is explicitly unsupported except for the screen lock', () => {
+  // La ficha POS_DESKTOP (POS de WINDOWS) sólo admite el candado (30-nov) y «Pedir calificación» (25-dic: en una tienda nace apagada).
+  it('POS_DESKTOP sólo admite el bloqueo de pantalla y pedir calificación', () => {
     expect(resolveEffectiveDeviceCapabilities(device(TerminalType.POS_DESKTOP), { now: NOW }).configurableSettings).toEqual([
+      'showReviewScreen',
       'screenLockEnabled',
       'screenLockMinutes',
     ])
@@ -370,6 +371,7 @@ describe('configurableSettings — qué ajustes admite cada tipo de aparato', ()
       'tipSuggestions',
     ])
     expect(resolveEffectiveDeviceCapabilities(device(TerminalType.POS_DESKTOP)).configurableSettings).toEqual([
+      'showReviewScreen',
       'screenLockEnabled',
       'screenLockMinutes',
     ])
