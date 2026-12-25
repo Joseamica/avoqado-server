@@ -833,6 +833,8 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
       expect(llegadas).toBe(cual === 'NO_SHOW' ? 0 : 1)
     })
 
+    /** La cita cambió mientras esperaba su turno. */
+    const LE_GANARON = 'La reservacion ya fue modificada por otro proceso. Recarga e intenta de nuevo.'
     const PAREJAS = TODAS.flatMap(a => TODAS.filter(b => b !== a).map(b => [a, b] as [Respuesta, Respuesta]))
 
     it.each(PAREJAS)('contestada %s, quien contesta %s recibe lo que contestó la primera', async (primera, segunda) => {
@@ -858,7 +860,7 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
       const [gano, si, no] = enMedio ? [segunda, otra, una] : [primera, una, otra]
       expect(si.status).toBe(200)
       if (gano === 'NOT_CHARGED' && segunda === 'NO_SHOW' && no.status === 400)
-        expect(no.body.code).toBe('RESERVATION_INVALID_TRANSITION') // todavía sin cuenta, pero ya llegó: no se puede decir que no vino
+        expect(['RESERVATION_INVALID_TRANSITION', LE_GANARON]).toContain(no.body.code ?? no.body.message) // sin cuenta aún, pero ya llegó
       else expect(no).toMatchObject(YA(gano))
       expect(await dondeQuedo(c)).toEqual(DONDE[gano])
     })
@@ -885,6 +887,22 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
 
         expect(enMedio.status).toBe(200)
         expect(await dondeQuedo(c)).toEqual(DONDE[cual])
+      })
+
+      it('NO_SHOW, que ya esperaba su turno, pierde: la cuenta nace con el anticipo descontado', async () => {
+        const c = await pagada(EMPEZADA())
+        let noVino!: Promise<any>
+        enMedioDeLlegar = () => noVino
+
+        const [llegada, no] = await formadas(
+          c.id,
+          () => RESPUESTAS.NOT_CHARGED(c.id),
+          () => (noVino = RESPUESTAS.NO_SHOW(c.id)),
+        )
+
+        expect(llegada.status).toBe(200)
+        expect(no).toMatchObject({ status: 400, body: { message: LE_GANARON } })
+        expect(await dondeQuedo(c)).toEqual(DONDE.NOT_CHARGED)
       })
 
       it.each<[Respuesta]>([['CHARGED_REMAINDER'], ['CHARGED_ALL']])('%s y un «Llegó» sin el campo: 200, sin cuenta', async cual => {
