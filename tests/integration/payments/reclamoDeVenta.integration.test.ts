@@ -313,6 +313,15 @@ describe('aplicarReclamosDeVentas (integration, real DB)', () => {
     await pasa(n, r)
     expect(await casoDe(r)).toMatchObject({ resolvedAt: null, dueAt: en(3) })
     expect(await avisos(n)).toEqual([])
+    // A la hora siguiente no lo reescribe; si luego dice algo que sí conocemos, sigue su camino.
+    await prisma.moneyAnomaly.updateMany({
+      where: { stripeEventId: llaveDelReclamo(r.id) },
+      data: { observedState: { ...((await casoDe(r))!.observedState as object), razon: 'intacta' } },
+    })
+    await pasa(n, r)
+    expect((await casoDe(r))!.observedState).toMatchObject({ razon: 'intacta' })
+    await pasa(n, { ...r, status: 'lost' })
+    expect(await avisos(n)).toHaveLength(2)
   })
 
   it('sin nadie a quién avisar se vuelve a intentar: el dueño que llega después sí se entera, una vez', async () => {
@@ -332,6 +341,36 @@ describe('aplicarReclamosDeVentas (integration, real DB)', () => {
     await Promise.all([pasa(n, r), pasa(n, r), pasa(n, r)])
     expect(await avisos(n)).toHaveLength(2)
     expect(await prisma.moneyAnomaly.count({ where: { stripeEventId: llaveDelReclamo(r.id) } })).toBe(1)
+    // Con el caso ya creado, lo único que los forma es el candado de su fila.
+    const perdido = { ...r, status: 'lost' }
+    await Promise.all([pasa(n, perdido), pasa(n, perdido), pasa(n, perdido)])
+    expect(await avisos(n)).toHaveLength(4)
+  })
+
+  it('el banco cambia de opinión (perdido y luego ganado): avisa y no pisa la nota de quien ya cerró el caso', async () => {
+    const n = await negocio()
+    const [cerrado, abierto] = [reclamo((await paquete(n)).pi, { status: 'lost' }), reclamo((await paquete(n)).pi, { status: 'lost' })]
+    await pasa(n, cerrado, abierto)
+    await prisma.moneyAnomaly.updateMany({
+      where: { stripeEventId: llaveDelReclamo(cerrado.id) },
+      data: { resolvedAt: new Date(), resolvedBy: 'persona', resolution: 'ya vi', resolutionKind: 'EXPLICADO' },
+    })
+    await pasa(n, { ...cerrado, status: 'won' }, { ...abierto, status: 'won' })
+    expect(await casoDe(cerrado)).toMatchObject({ resolvedBy: 'persona', resolution: 'ya vi' })
+    expect(await casoDe(abierto)).toMatchObject({ resolvedBy: 'SYSTEM', dueAt: null })
+    expect((await titulos(n)).at(-1)).toContain('Recuperaste los $1,200')
+  })
+
+  it('el que ya contestó no lee «contéstale»', async () => {
+    const n = await negocio()
+    await pasa(
+      n,
+      reclamo((await paquete(n)).pi, { status: 'under_review' }),
+      reclamo((await paquete(n)).pi, { status: 'warning_under_review' }),
+    )
+    const textos = (await avisos(n)).map(a => a.message)
+    expect(textos).toHaveLength(4)
+    for (const t of textos) expect(t).toMatch(/^(?!.*Contéstale).*Ya contestaste: el banco lo está revisando\./)
   })
 
   it.each([
@@ -374,13 +413,15 @@ describe('aplicarReclamosDeVentas (integration, real DB)', () => {
     )
   })
 
-  it('no es nuestra: cobro propio del negocio, de otra sucursal, sólo la devolución o sin pago; si la venta se registra tarde, a la hora avisa', async () => {
+  it('no es nuestra: cobro propio del negocio, de otra sucursal, de otro procesador, sólo la devolución o sin pago; si la venta se registra tarde, a la hora avisa', async () => {
     const [n, otro] = [await negocio(), await negocio()]
-    const ajena = await venta(otro)
+    const [ajena, paqueteAjeno] = [await venta(otro), await paquete(otro)]
+    const otroProcesador = await venta(n, { pago: { processor: 'mercadopago' } })
     const devolucion = await venta(n, { pago: { type: 'REFUND', amount: -500 } })
     const tarde = await venta(n, { pago: { processorId: null } })
     const rTarde = reclamo(tarde.pi)
-    await pasa(n, reclamo('pi_del_negocio'), reclamo(ajena.pi), reclamo(devolucion.pi), reclamo(null), rTarde)
+    const deNadie = ['pi_del_negocio', ajena.pi, paqueteAjeno.pi, otroProcesador.pi, devolucion.pi, null]
+    await pasa(n, ...deNadie.map(pi => reclamo(pi)), rTarde)
     expect(await avisos(n)).toEqual([])
     expect(await casoDe(rTarde)).toBeNull()
     await tarde.cobro()

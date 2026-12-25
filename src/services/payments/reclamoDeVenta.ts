@@ -199,6 +199,7 @@ async function aplicar(p: {
     moneda: r.currency,
     cargoCents: r.chargeAmountCents,
     devueltoCents: r.amountRefundedCents,
+    contestado: r.status.endsWith('under_review'),
     limite: r.dueBy,
     zona: p.zona,
     ahora,

@@ -2,7 +2,8 @@ import { avisoDelReclamoDeVenta, etapaDelReclamo, type DatosDelAviso } from '@/s
 
 // hz:0e9fdf20:D7: lo que lee el DUEÑO cuando le reclaman al banco un paquete, una liga de pago o un pedido en línea.
 const AHORA = new Date('2027-01-05T18:00:00Z')
-const CLASES = { restantes: 5, ilimitado: false, unidad: 'clases' as const, vence: new Date('2027-02-03T18:00:00Z') }
+type Saldo = NonNullable<DatosDelAviso['saldo']>
+const CLASES: Saldo = { restantes: 5, ilimitado: false, unidad: 'clases', vence: new Date('2027-02-03T18:00:00Z') }
 const aviso = (extra: Partial<DatosDelAviso> = {}) =>
   avisoDelReclamoDeVenta({
     etapa: 'CONSULTA',
@@ -12,6 +13,7 @@ const aviso = (extra: Partial<DatosDelAviso> = {}) =>
     moneda: 'MXN',
     cargoCents: 120_000,
     devueltoCents: 0,
+    contestado: false,
     limite: new Date('2027-01-14T23:59:59Z'),
     saldo: CLASES,
     zona: 'America/Mexico_City',
@@ -67,11 +69,52 @@ describe('avisoDelReclamoDeVenta: paquete', () => {
     expect(aviso({ etapa: 'CONSULTA_CERRADA', devueltoCents, saldo: null })?.message).toBe(
       'Ya le regresaste los $1,200. No tienes que hacer nada.',
     )
+    expect(aviso({ devueltoCents })?.message).toBe(
+      `Tú ya se lo habías devuelto: mándale al banco ese comprobante. ${CONTESTA} Si no contestas, lo más probable es que te lo quite otra vez. ${QUITAR}`,
+    )
+    // Por tipo de cambio el banco puede reclamar unos pesos más de lo cobrado: sigue siendo «ya se lo devolviste todo».
+    expect(aviso({ etapa: 'CONSULTA_CERRADA', devueltoCents, importeCents: 121_500 })?.message).toBe(
+      `Ya le regresaste los $1,200. ${QUITAR}`,
+    )
+  })
+
+  it('🔴 devolvió una parte y reclaman el resto: lo dice, y nunca «ya se lo devolviste» ni manda a quitar mientras el banco decide', () => {
+    const resto = { devueltoCents: 70_000, importeCents: 50_000 }
+    const YA = 'De los $1,200 que cobraste ya le devolviste $700.'
+    expect(aviso(resto)?.message).toBe(
+      `Todavía no te quitan el dinero. ${CONTESTA} Si no contestas, lo más probable es que te lo quite. ${YA} ${LAS_USA}`,
+    )
+    expect(aviso({ ...resto, etapa: 'RETIRADO' })?.message).toBe(`${CONTESTA} Si te da la razón, el dinero regresa. ${YA} ${LAS_USA}`)
+    expect(aviso({ ...resto, etapa: 'CONSULTA_CERRADA' })?.message).toBe(`${YA} El resto se queda contigo.`)
+    // Entre lo que devolvió y lo que perdió, la clienta ya tiene todo su dinero.
+    expect(aviso({ ...resto, etapa: 'PERDIDO' })?.message).toBe(`Ese dinero ya no regresa. ${QUITAR}`)
+  })
+
+  it('🔴 perdió sólo una parte: nunca manda a «Reembolsar», que le quita todas; el DUEÑO decide cuántas', () => {
+    const parte = { etapa: 'PERDIDO' as const, importeCents: 30_000 }
+    const LLEVA = 'Ese dinero ya no regresa. En total le han regresado $300 de los $1,200 que pagó.'
+    expect(aviso(parte)?.message).toBe(
+      `${LLEVA} Le quedan 5 clases: si quieres descontarle algo, busca «Ana» en Paquetes de Créditos › Compras, abre su compra y toca «Ajustar Balance».`,
+    )
+    expect(aviso({ ...parte, devueltoCents: 20_000 })?.message).toContain('En total le han regresado $500 de los $1,200 que pagó.')
+    expect(aviso({ ...parte, saldo: { ...CLASES, ilimitado: true } })?.message).toBe(
+      `${LLEVA} Todavía puede usar su paquete: acuerda con el cliente cómo queda.`,
+    )
+    expect(aviso({ ...parte, saldo: null })?.message).toBe(
+      'Ese dinero ya no regresa. Si ya recibió lo que compró, acuerda con el cliente cómo te lo paga.',
+    )
+  })
+
+  it('ya contestado: no le pide contestar otra vez, aunque sea el primer aviso', () => {
+    const CONTESTADO = 'Ya contestaste: el banco lo está revisando.'
+    expect(aviso({ contestado: true })?.message).toBe(`Todavía no te quitan el dinero. ${CONTESTADO} ${LAS_USA}`)
+    expect(aviso({ contestado: true, etapa: 'RETIRADO' })?.message).toBe(`${CONTESTADO} Si te da la razón, el dinero regresa. ${LAS_USA}`)
+    for (const etapa of ['CONSULTA', 'RETIRADO'] as const)
+      expect(aviso({ contestado: true, etapa, devueltoCents: 120_000 })?.message).not.toMatch(/mándale|Contéstale|Si no contestas/)
   })
 
   it('una sola clase, créditos, ilimitado o sin vencimiento: con su palabra', () => {
-    const perdido = (saldo: Partial<typeof CLASES> | { unidad: 'créditos' } | { vence: null }) =>
-      aviso({ etapa: 'PERDIDO', saldo: { ...CLASES, ...saldo } })?.message
+    const perdido = (saldo: Partial<Saldo>) => aviso({ etapa: 'PERDIDO', saldo: { ...CLASES, ...saldo } })?.message
     expect(aviso({ saldo: { ...CLASES, restantes: 1 } })?.message).toContain(
       'Le queda 1 clase: puede seguir usándola mientras el banco decide.',
     )
@@ -108,14 +151,9 @@ describe('avisoDelReclamoDeVenta: lo demás', () => {
     })
     expect(aviso({ etapa: 'CONSULTA_CERRADA' })).toEqual({
       title: 'El banco cerró el reclamo del paquete «8 clases» de Ana',
-      message: 'Te quedas con los $1,200. No tienes que hacer nada.',
+      message: 'Te quedas con el dinero. No tienes que hacer nada.',
     })
   })
-
-  it('devolvió una parte: se queda con el resto', () =>
-    expect(aviso({ etapa: 'CONSULTA_CERRADA', devueltoCents: 20_000 })?.message).toBe(
-      'Te quedas con los $1,000. No tienes que hacer nada.',
-    ))
 
   it('un estado que no conocemos no se avisa', () => expect(aviso({ etapa: 'REVISAR' })).toBeNull())
 

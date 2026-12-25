@@ -26,6 +26,8 @@ export interface DatosDelAviso {
   cargoCents: number
   /** Lo que ya se le devolvió de ese cargo, también desde la cuenta de Stripe del negocio. */
   devueltoCents: number
+  /** El negocio ya mandó su respuesta (`under_review`): se manda una sola vez, no se le vuelve a pedir. */
+  contestado: boolean
   limite: Date | null
   /** Lo que todavía puede usar de su paquete; `null` si ya nada. */
   saldo: { restantes: number; ilimitado: boolean; unidad: 'clases' | 'créditos'; vence: Date | null } | null
@@ -37,7 +39,8 @@ const CORREO = 'el enlace llegó al correo con el que activaste tus cobros en l�
 
 /**
  * hz:0e9fdf20:D7: lo que lee el DUEÑO en la campanita. Avoqado sólo dice cuántas clases quedan; no las quita, porque mientras el banco
- * decide el negocio puede ganar. El botón para quitarlas sale cuando la clienta ya tiene su dinero: se perdió o el negocio lo devolvió.
+ * decide el negocio puede ganar. Dice dónde quitarlas cuando la clienta ya tiene TODO su dinero (se perdió o el negocio lo devolvió); si
+ * sólo tiene una parte, el DUEÑO decide cuántas.
  */
 export function avisoDelReclamoDeVenta(d: DatosDelAviso): { title: string; message: string } | null {
   const dinero = (cents: number) => enPesos(new Prisma.Decimal(cents).div(100)) + (d.moneda === 'MXN' ? '' : ` ${d.moneda}`)
@@ -53,11 +56,16 @@ export function avisoDelReclamoDeVenta(d: DatosDelAviso): { title: string; messa
           ? `de «${nombre}»`
           : 'de un pago en línea'
   const deQue = d.quien ? `${cosa} de ${d.quien}` : cosa
-  const yaDevuelto = d.devueltoCents >= d.importeCents
-  const contesta =
-    d.limite && d.limite > d.ahora
+  // Contra lo cobrado, no contra lo reclamado: pudo devolver $700 de $1,200 y que le reclamen los otros $500.
+  const cargo = dinero(d.cargoCents)
+  const yaDevuelto = d.devueltoCents >= d.cargoCents
+  const devolvioParte = !yaDevuelto && d.devueltoCents > 0 && `De los ${cargo} que cobraste ya le devolviste ${dinero(d.devueltoCents)}.`
+  const contesta = d.contestado
+    ? 'Ya contestaste: el banco lo está revisando.'
+    : d.limite && d.limite > d.ahora
       ? `Contéstale al banco antes del ${dia(d.limite)}: ${CORREO}`
       : `Revisa si todavía se puede contestar: ${CORREO}`
+  const comprobante = yaDevuelto && `Tú ya se lo habías devuelto${d.contestado ? '.' : ': mándale al banco ese comprobante.'}`
 
   const s = d.saldo
   const una = s?.restantes === 1
@@ -68,9 +76,11 @@ export function avisoDelReclamoDeVenta(d: DatosDelAviso): { title: string; messa
     : s.ilimitado
       ? 'Puede seguir usando su paquete mientras el banco decide.'
       : `${queda}: puede seguir usándo${las} mientras el banco decide.`
+  const leQueda = s?.ilimitado ? 'Todavía puede usar su paquete' : queda
+  const busca = `busca ${d.quien ? `«${d.quien}»` : 'su compra'} en Paquetes de Créditos › Compras`
   const quitar =
     s &&
-    `${s.ilimitado ? 'Todavía puede usar su paquete' : queda}: para quitárse${las}, busca ${d.quien ? `«${d.quien}»` : 'su compra'} en Paquetes de Créditos › Compras${s.vence ? ` (vence el ${dia(s.vence)})` : ''} y toca «Reembolsar». No le regreses dinero aunque esa ventana te lo pida: ya lo tiene. Lo que ya reservó sigue en pie.`
+    `${leQueda}: para quitárse${las}, ${busca}${s.vence ? ` (vence el ${dia(s.vence)})` : ''} y toca «Reembolsar». No le regreses dinero aunque esa ventana te lo pida: ya lo tiene. Lo que ya reservó sigue en pie.`
   const junta = (...partes: Array<string | null | false>) => partes.filter(Boolean).join(' ')
 
   switch (d.etapa) {
@@ -78,35 +88,41 @@ export function avisoDelReclamoDeVenta(d: DatosDelAviso): { title: string; messa
       return {
         title: `Reclamaron al banco los ${pesos} ${deQue}`,
         message: junta(
-          'Todavía no te quitan el dinero.',
+          yaDevuelto ? comprobante : 'Todavía no te quitan el dinero.',
           contesta,
-          'Si no contestas, lo más probable es que te lo quite.',
+          !d.contestado && `Si no contestas, lo más probable es que te lo quite${yaDevuelto ? ' otra vez' : ''}.`,
+          devolvioParte,
           yaDevuelto ? quitar : usa,
         ),
       }
     case 'RETIRADO':
       return {
         title: `El banco te retiró los ${pesos} ${deQue}`,
-        message: junta(
-          contesta,
-          'Si te da la razón, el dinero regresa.',
-          yaDevuelto && 'Tú ya se lo habías devuelto: mándale al banco ese comprobante.',
-          yaDevuelto ? quitar : usa,
-        ),
+        message: junta(contesta, 'Si te da la razón, el dinero regresa.', comprobante || devolvioParte, yaDevuelto ? quitar : usa),
       }
-    case 'PERDIDO':
-      return {
-        title: `El banco le regresó al cliente los ${pesos} ${deQue}`,
-        message: junta('Ese dinero ya no regresa.', quitar ?? 'Si ya recibió lo que compró, acuerda con el cliente cómo te lo paga.'),
-      }
+    case 'PERDIDO': {
+      const regresado = d.devueltoCents + d.importeCents
+      const queHacer = !s
+        ? 'Si ya recibió lo que compró, acuerda con el cliente cómo te lo paga.'
+        : regresado >= d.cargoCents
+          ? quitar
+          : `En total le han regresado ${dinero(regresado)} de los ${cargo} que pagó. ${leQueda}: ${
+              s.ilimitado
+                ? 'acuerda con el cliente cómo queda.'
+                : `si quieres descontarle algo, ${busca}, abre su compra y toca «Ajustar Balance».`
+            }`
+      return { title: `El banco le regresó al cliente los ${pesos} ${deQue}`, message: junta('Ese dinero ya no regresa.', queHacer) }
+    }
     case 'GANADO':
       return { title: `Recuperaste los ${pesos} ${deQue}`, message: 'El banco te dio la razón y el dinero regresa a tu cuenta.' }
     case 'CONSULTA_CERRADA':
       return {
         title: `El banco cerró el reclamo ${deQue}`,
         message: yaDevuelto
-          ? junta(`Ya le regresaste los ${pesos}.`, quitar ?? 'No tienes que hacer nada.')
-          : `Te quedas con los ${dinero(Math.min(d.importeCents, d.cargoCents - d.devueltoCents))}. No tienes que hacer nada.`,
+          ? junta(`Ya le regresaste los ${cargo}.`, quitar ?? 'No tienes que hacer nada.')
+          : devolvioParte
+            ? `${devolvioParte} El resto se queda contigo.`
+            : 'Te quedas con el dinero. No tienes que hacer nada.',
       }
     case 'REVISAR':
       return null
