@@ -15,6 +15,12 @@ const provider = {
 let noAbreLaCuenta = false
 /** El servidor muere después de guardar la devolución pedida y antes de mandarla a Stripe. */
 let mueraAntesDeMandar = false
+/** Los plazos de verdad (10 s) aquí duran 300 ms. */
+let apurado = false
+jest.mock('@/utils/conPlazo', () => {
+  const real = jest.requireActual('@/utils/conPlazo')
+  return { ...real, conPlazo: (p: Promise<unknown>, ms: number) => real.conPlazo(p, apurado ? 300 : ms) }
+})
 jest.mock('@/services/payments/provider-registry', () => ({ __esModule: true, getProvider: () => provider }))
 jest.mock('@/services/payments/devolucionDelDeposito', () => {
   const real = jest.requireActual('@/services/payments/devolucionDelDeposito')
@@ -293,6 +299,7 @@ describe('D1 · devolver el anticipo que pidió el personal (integration, real D
   beforeEach(async () => {
     noAbreLaCuenta = false
     mueraAntesDeMandar = false
+    apurado = false
     enStripe.clear()
     await prisma.reservationSettings.update({ where: { venueId }, data: { forfeitDeposit: false } })
     provider.listRefunds.mockReset().mockImplementation(async (_comercio, pi: string) => [...(enStripe.get(pi)?.values() ?? [])])
@@ -715,6 +722,27 @@ describe('D1 · devolver el anticipo que pidió el personal (integration, real D
       await reintentarDevolucionesPedidas(new Date(Date.now() + HORA))
       expect(await leer(c.id)).toMatchObject(DEVUELTO)
       expect(devueltoEnStripe(c)).toHaveLength(1)
+    })
+
+    describe('no contesta nunca (hz:0e9fdf20:D1): RECEPCIÓN no se queda esperando, y su respuesta tardía se guarda sola', () => {
+      it.each([
+        ['devolver', (id: string) => devolver(id), 'CONFIRMED'],
+        ['cancelar la cita', (id: string) => cancelar(id), 'CANCELLED'],
+      ])('%s', async (_que, hacer, status) => {
+        const c = await pagada()
+        let soltar!: () => void
+        provider.listRefunds.mockImplementationOnce(() => new Promise(r => (soltar = () => r([]))))
+        apurado = true
+
+        const r = await Promise.race([hacer(c.id), new Promise<'COLGADA'>(x => setTimeout(() => x('COLGADA'), 5_000))])
+
+        expect(r).toMatchObject({ status: 200 })
+        expect(await leer(c.id)).toMatchObject({ status, depositStatus: 'PAID', refundStatus: 'PENDING' })
+        soltar()
+        for (let i = 0; i < 50 && (await leer(c.id)).refundStatus !== 'SUCCEEDED'; i++) await new Promise(x => setTimeout(x, 50))
+        expect(await leer(c.id)).toMatchObject({ status, depositStatus: 'REFUNDED', refundStatus: 'SUCCEEDED' })
+        expect(devueltoEnStripe(c)).toHaveLength(1)
+      })
     })
 
     it('el servidor muere entre guardar y mandarla: ya quedó pedida, sin cuenta que la descuente, y el reintento la manda una vez', async () => {

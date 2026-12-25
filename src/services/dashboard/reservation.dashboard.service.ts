@@ -25,6 +25,7 @@ import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '.
 import { exigirClienteVivo } from '@/services/customers/clienteVivo'
 import { fichaVigenteEnTx } from '@/services/customer/fichaVigente'
 import prisma from '../../utils/prismaClient'
+import { conPlazo } from '@/utils/conPlazo'
 import logger from '../../config/logger'
 import { logAction } from './activity-log.service'
 import { getReservationSettings, isStaffAware, type ReservationConfig } from './reservationSettings.service'
@@ -1703,7 +1704,10 @@ export async function cancelReservation(
   // intenta una vez (si no llega, lo termina el reintento) y la respuesta dice lo que quedó, leído al final.
   if (updated.depositStatus === 'PAID') {
     try {
-      await devolverDepositoPedido(updated.id, venueId)
+      // hz:0e9fdf20:D1: si Stripe no contesta en 10 s, la reserva dice «en proceso» y el intento sigue solo.
+      await conPlazo(devolverDepositoPedido(updated.id, venueId), 10_000).catch(err =>
+        logger.error(`❌ [RESERVATION DEPOSIT] Refund of ${updated.confirmationCode} requested, not confirmed yet`, err),
+      )
       const deposito = await prisma.reservation.findFirst({ where: { id: updated.id, venueId }, select: LECTURA_DEL_DEPOSITO })
       if (deposito) Object.assign(updated, deposito)
     } catch (err) {

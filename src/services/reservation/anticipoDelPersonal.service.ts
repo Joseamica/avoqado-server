@@ -646,9 +646,10 @@ export async function devolverAnticipo(a: Devolver & { procedencia?: Procedencia
   })
   // Ya quedó pedida: si esto falla, la manda el reintento (`reintentarDevolucionesPedidas`). Si ya se había devuelto, no hace nada.
   try {
-    await devolverDepositoPedido(id, venueId)
+    // hz:0e9fdf20:D1: si Stripe no contesta en 10 s, la ficha dice «en proceso» y el intento sigue solo.
+    await conPlazo(devolverDepositoPedido(id, venueId), 10_000)
   } catch (error) {
-    logger.error('[ANTICIPO] La devolución quedó pedida, pero no se pudo mandar', { reservationId: id, error })
+    logger.error('[ANTICIPO] La devolución quedó pedida, pero sin confirmar', { reservationId: id, error })
   }
   if (cuenta)
     try {
