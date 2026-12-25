@@ -9,7 +9,7 @@ requiredPermissions:
   - giftCards:manage
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 152d895b45f752d57ebc0d25656cb698422e66aa
+sourceRef: 239c07f49cdb4d680f0b7ce92ae339e4832c5d15
 browserTested: 2026-11-25
 keywords:
   - cancelar tarjeta de regalo
@@ -31,7 +31,7 @@ Cancelar la venta pide permiso para administrar tarjetas de regalo (de fábrica,
 1. En *Clientes* › *Tarjetas de regalo*, abre la tarjeta. En *Acciones del gerente*, toca *Cancelar la venta*.
 2. Lee el aviso (cuántas tarjetas y cuánto) y toca *Bloquear y empezar*: sale «Tarjetas bloqueadas. Ahora reembolsa desde la venta.».
 3. Toca *Ir a la venta* para ver sus cobros. Devuelve completo cada uno por donde se pagó; si fue con tarjeta, en la terminal.
-4. Si fue en efectivo u otro método, en *Ventas* › *Transacciones* abre ese pago, toca ⋯ › *Emitir reembolso*, márcalo todo, elige el *Motivo del reembolso* y toca *Reembolsar*.
+4. Si fue en efectivo u otro método, en *Ventas* › *Transacciones* abre ese pago, toca ⋯ › *Emitir reembolso*, márcalo todo, elige el *Motivo del reembolso* y toca *Reembolsar* (o *Anotar reembolso*).
 5. Al quedar devueltos todos sus cobros, las tarjetas se cancelan solas. Mientras tanto se quedan bloqueadas («Cancelación en curso»).
 6. Si comprobaste que la devolución NO se hizo, en la tarjeta toca *Ya no cancelar*, marca la casilla y toca *Ya no cancelar*: sale «Listo: las tarjetas se pueden usar otra vez.».
 

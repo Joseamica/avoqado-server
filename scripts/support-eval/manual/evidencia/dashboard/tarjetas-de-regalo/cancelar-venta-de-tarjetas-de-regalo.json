@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa",
+  "sourceRef": "239c07f49cdb4d680f0b7ce92ae339e4832c5d15",
   "version": "develop + rama fix/d2-fase2-dashboard (sin publicar)",
   "pasos": [
     {
@@ -13,7 +13,7 @@
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 800,
+      "linea": 806,
       "cita": "url: 'gift-cards',"
     },
     {
@@ -85,20 +85,26 @@
     {
       "paso": 4,
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 333,
+      "linea": 360,
       "cita": "{t('detail.actions.issueRefund', { defaultValue: 'Emitir reembolso' })}"
     },
     {
       "paso": 4,
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 262,
+      "linea": 325,
       "cita": "{ value: 'CANCELLED_ORDER', label: t('refund.reasons.CANCELLED_ORDER', { defaultValue: 'Pedido cancelado' }) },"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/payment.json",
-      "linea": 820,
+      "linea": 928,
       "cita": "\"confirm\": \"Reembolsar\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/payment.json",
+      "linea": 939,
+      "cita": "\"confirm\": \"Anotar reembolso\","
     },
     {
       "paso": 5,
@@ -141,7 +147,7 @@
     {
       "permiso": "giftCards:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 731
+      "linea": 751
     },
     {
       "permiso": "giftCards:manage",
@@ -155,7 +161,7 @@
     {
       "ruta": "Clientes › Tarjetas de regalo",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 730
+      "linea": 750
     },
     {
       "ruta": "Ir a la venta abre la venta en Ventas",
