@@ -18,6 +18,9 @@ const DIA_11 = { startDate: '2026-11-11T06:00:00.000Z', endDate: '2026-11-12T05:
 const DIA_15 = { startDate: '2026-11-15T06:00:00.000Z', endDate: '2026-11-16T05:59:59.999Z', timezone: TZ }
 // El 17 como día de negocio (4:00 a 4:00), que es lo que manda el panel: su madrugada es la del 18.
 const NOCHE_17 = { startDate: '2026-11-17T10:00:00.000Z', endDate: '2026-11-18T09:59:59.999Z', timezone: TZ, diaDeNegocio: true }
+// El 20 y el 21, dos mañanas seguidas de un negocio que abre antes del corte (hz:08222a89:D3).
+const MANANA_20 = { startDate: '2026-11-20T10:00:00.000Z', endDate: '2026-11-21T09:59:59.999Z', timezone: TZ, diaDeNegocio: true }
+const MANANA_21 = { ...MANANA_20, startDate: '2026-11-21T10:00:00.000Z', endDate: '2026-11-22T09:59:59.999Z' }
 const DIA_12 = { startDate: '2026-11-12T06:00:00.000Z', endDate: '2026-11-13T05:59:59.999Z', timezone: TZ }
 const suffix = `articulos-horareal-${Date.now()}`
 
@@ -26,7 +29,15 @@ let venueId: string
 let otroVenueId: string
 let seq = 0
 
-async function venta(p: { producto: string; monto: number; llegada: Date; delAparato?: Date; venue?: string; cancelada?: boolean }) {
+async function venta(p: {
+  producto: string
+  monto: number
+  llegada: Date
+  delAparato?: Date
+  venue?: string
+  cancelada?: boolean
+  promo?: string
+}) {
   seq += 1
   const order = await prisma.order.create({
     data: {
@@ -46,6 +57,21 @@ async function venta(p: { producto: string; monto: number; llegada: Date; delApa
     },
     select: { id: true },
   })
+  if (p.promo) {
+    const { id } = await prisma.orderPromotion.create({
+      data: {
+        orderId: order.id,
+        promotionId: p.promo,
+        instanceId: order.id,
+        snapshotJson: { name: 'Promo de la mañana' },
+        grossCents: p.monto * 100,
+        discountCents: 0,
+        netCents: p.monto * 100,
+      },
+      select: { id: true },
+    })
+    await prisma.orderItem.updateMany({ where: { orderId: order.id }, data: { orderPromotionId: id } })
+  }
   await prisma.payment.create({
     data: {
       venueId: p.venue ?? venueId,
@@ -125,6 +151,18 @@ beforeAll(async () => {
   await venta({ producto: 'Noche anterior 01:00', monto: 3, llegada: new Date('2026-11-17T07:00:00.000Z') })
   await venta({ producto: 'Cancelada 01:00', monto: 4, llegada: new Date('2026-11-18T07:00:00.000Z'), cancelada: true })
   await venta({ producto: 'Otro negocio 01:00', monto: 5, llegada: new Date('2026-11-18T07:00:00.000Z'), venue: otroVenueId })
+  // Dos mañanas seguidas, con una promoción. Cada monto es una cifra distinta (1 el 20, 2 el 21): el total dice qué ventas entraron.
+  const promo = await prisma.promotion.create({
+    data: { venueId, name: 'Promo de la mañana', type: 'COMBO', pricingMode: 'FIXED_TOTAL' },
+    select: { id: true },
+  })
+  const horas = ['02:59:00', '03:00:00', '03:59:00', '04:00:00', '11:00:30', '11:01:00']
+  for (const dia of [20, 21]) {
+    for (const [i, hora] of horas.entries()) {
+      const llegada = new Date(`2026-11-${dia}T${hora}.000-06:00`)
+      await venta({ producto: `Mañana ${dia} ${hora}`, monto: (dia - 19) * 10 ** i, llegada, promo: promo.id })
+    }
+  }
 })
 
 afterAll(async () => {
@@ -132,6 +170,7 @@ afterAll(async () => {
     await prisma.payment.deleteMany({ where: { venueId: id } })
     await prisma.orderItem.deleteMany({ where: { order: { venueId: id } } })
     await prisma.order.deleteMany({ where: { venueId: id } })
+    await prisma.promotion.deleteMany({ where: { venueId: id } })
     await prisma.venue.deleteMany({ where: { id } })
   }
   if (orgId) await prisma.organization.deleteMany({ where: { id: orgId } })
@@ -273,5 +312,62 @@ describe('Un horario que pasa de medianoche trae la noche completa (antes salía
     expect(r.totals.grossSales).toBeCloseTo(1343, 2)
     const porDia = await getSalesByItem(venueId, { ...NOCHE_17, startHour: '03:00', endHour: '02:59', reportType: 'days' })
     expect((porDia.byPeriod ?? []).map(p => [p.period, p.grossSales])).toEqual([['2026-11-17T10:00:00.000Z', 1343]])
+  })
+})
+
+describe('Un horario que empieza antes del corte de las 4:00 y no pasa de medianoche (hz:08222a89:D3)', () => {
+  const conVenta = (r: Awaited<ReturnType<typeof getSalesByItem>>) =>
+    (r.byPeriod ?? []).filter(p => p.grossSales > 0).map(p => [p.period, p.grossSales])
+  const LAS_DOS = { ...MANANA_20, endDate: MANANA_21.endDate }
+
+  it.each([
+    ['03:00', '11:00', 11_110, 22_220], // su propia mañana, desde las 3:00 en punto hasta las 11:00:59
+    ['02:00', '06:00', 1_111, 2_222], // empate: su propia fecha
+    ['01:00', '05:00', 2_222, 0], // el bar que cierra a las 5: la madrugada siguiente, completa
+    ['00:00', '23:59', 111_222, 222_000], // «desde que empieza el día»: lo mismo que «Todo el día»
+    ['00:00', '14:18', 111_222, 222_000],
+    [undefined, undefined, 111_222, 222_000],
+  ])(
+    'de %s a %s: cada mañana en su fecha, igual en la tabla, por categoría, por días y en las promociones',
+    async (startHour, endHour, el20, el21) => {
+      for (const [dia, total] of [
+        [MANANA_20, el20],
+        [MANANA_21, el21],
+      ] as const) {
+        const r = await getSalesByItem(venueId, { ...dia, startHour, endHour, reportType: 'summary' })
+        expect(r.totals.grossSales).toBeCloseTo(total, 2)
+        expect(r.items.reduce((s, i) => s + (i.promotions ?? []).reduce((n, p) => n + p.netSales, 0), 0)).toBeCloseTo(total, 2)
+        const porCategoria = await getSalesByItem(venueId, { ...dia, startHour, endHour, reportType: 'summary', groupBy: 'category' })
+        expect(porCategoria.totals.grossSales).toBeCloseTo(total, 2)
+      }
+      const porDia = await getSalesByItem(venueId, { ...LAS_DOS, startHour, endHour, reportType: 'days' })
+      expect(conVenta(porDia)).toEqual(
+        [
+          [MANANA_20.startDate, el20],
+          [MANANA_21.startDate, el21],
+        ].filter(([, total]) => total),
+      )
+      const porDiaDeLaSemana = await getSalesByItem(venueId, { ...LAS_DOS, startHour, endHour, reportType: 'dailySum' })
+      expect(new Map(conVenta(porDiaDeLaSemana) as [string, number][])).toEqual(
+        new Map(
+          (
+            [
+              ['friday', el20],
+              ['saturday', el21],
+            ] as const
+          ).filter(([, total]) => total),
+        ),
+      )
+    },
+  )
+
+  it('«Resumen por horas» de 03:00 a 11:00 empieza en las 3:00, con lo de esa mañana', async () => {
+    const r = await getSalesByItem(venueId, { ...MANANA_21, startHour: '03:00', endHour: '11:00', reportType: 'hourlySum' })
+    expect(r.byPeriod?.[0].period).toBe('03:00')
+    expect(conVenta(r)).toEqual([
+      ['03:00', 220],
+      ['04:00', 2_000],
+      ['11:00', 20_000],
+    ])
   })
 })
