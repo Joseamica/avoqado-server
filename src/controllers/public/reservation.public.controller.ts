@@ -311,7 +311,7 @@ export function cobroDeLaCita(e: {
 }
 
 /** La forma en que la página recibe el cobro: pesos como número, nunca texto (r2 #1: «250» + «400» se pegaba como «250400»). */
-function cobroParaLaPagina(c: CobroDeLaCita) {
+function cobroParaLaPagina(c: Omit<CobroDeLaCita, 'depositos'>) {
   const pesos = (d: Prisma.Decimal) => d.toDecimalPlaces(2).toNumber()
   return {
     aPagarHoy: pesos(c.hoy),
@@ -569,6 +569,24 @@ function getStripeChargeBounds() {
     min: Number(process.env.STRIPE_MIN_CHARGE_MXN_CENTS ?? 1000),
     max: Number(process.env.STRIPE_MAX_CHARGE_MXN_CENTS ?? 5000000),
   }
+}
+
+/** El depósito de una reservación sin cobro por servicio (una mesa) y con qué se cobra en línea: el alta y la cotización usan éste. */
+async function depositoDeLaMesa(venueId: string, body: any, settings: any) {
+  const { required, amount } = await previewDepositRequirement(venueId, body, settings)
+  const merchant = required ? await resolveActiveStripeMerchant(venueId) : null
+  // Stripe deposit bounds — only when we actually have a merchant to charge.
+  if (amount && merchant) {
+    const stripeAmount = toStripeAmount(amount)
+    const bounds = getStripeChargeBounds()
+    if (stripeAmount < bounds.min) {
+      throw new BadRequestError('El deposito es menor al minimo permitido por Stripe')
+    }
+    if (stripeAmount > bounds.max) {
+      throw new BadRequestError('El deposito excede el maximo permitido por transaccion')
+    }
+  }
+  return { required, amount, merchant }
 }
 
 /**
@@ -1522,10 +1540,10 @@ export async function createReservation(req: Request, res: Response, next: NextF
     if (cobroCita) {
       stripeMerchant = cobroCita.cobro.forma === 'EN_LINEA' ? cobroCita.merchant : null
     } else {
-      const depositPreview = await previewDepositRequirement(venue.id, req.body, { ...settings, deposits: effectiveDeposits })
-      stripeMerchant = depositPreview.required ? await resolveActiveStripeMerchant(venue.id) : null
+      const deposito = await depositoDeLaMesa(venue.id, req.body, { ...settings, deposits: effectiveDeposits })
+      stripeMerchant = deposito.merchant
 
-      if (depositPreview.required && !stripeMerchant) {
+      if (deposito.required && !stripeMerchant) {
         // No Stripe rail → we can't collect the deposit online. Don't hard-block the
         // booking (that left deposit-configured-but-Stripe-less venues unable to take
         // ANY reservation). Fall back to pay-at-venue: confirm the spot and record the
@@ -1533,24 +1551,12 @@ export async function createReservation(req: Request, res: Response, next: NextF
         // Stripe Connect channel, so this is the safety net for venues configured before
         // that gate (or via API/seed).
         appointmentOwesAtVenue = true
-        appointmentOwesAmount = depositPreview.amount ?? appointmentOwesAmount
+        appointmentOwesAmount = deposito.amount ?? appointmentOwesAmount
         effectiveDeposits = { ...(effectiveDeposits ?? {}), enabled: false, mode: 'none' }
         paymentPolicyOverride = { deposits: effectiveDeposits }
         logger.warn(
           `⚠️ [BOOKING] deposit required but venue ${venue.id} has no Stripe merchant — falling back to pay-at-venue (owes ${appointmentOwesAmount})`,
         )
-      }
-
-      // Stripe deposit bounds — only when we actually have a merchant to charge.
-      if (depositPreview.required && depositPreview.amount && stripeMerchant) {
-        const stripeAmount = toStripeAmount(depositPreview.amount)
-        const bounds = getStripeChargeBounds()
-        if (stripeAmount < bounds.min) {
-          throw new BadRequestError('El deposito es menor al minimo permitido por Stripe')
-        }
-        if (stripeAmount > bounds.max) {
-          throw new BadRequestError('El deposito excede el maximo permitido por transaccion')
-        }
       }
     }
 
@@ -1954,7 +1960,14 @@ export async function quoteAppointment(req: Request, res: Response, next: NextFu
       : normalizados.leadProductId
         ? [normalizados.leadProductId]
         : []
-    if (ids.length === 0) throw new BadRequestError('Elige al menos un servicio')
+    if (ids.length === 0) {
+      // hz:0e9fdf20:D4: una mesa. Sólo se sabe su depósito; `precioVariable`, porque lo que consuman no está en el total.
+      const { amount, merchant } = await depositoDeLaMesa(venue.id, req.body, settings)
+      const total = amount ?? new Prisma.Decimal(0)
+      const hoy = merchant ? total : new Prisma.Decimal(0)
+      const forma = total.isZero() ? 'SIN_COBRO' : merchant ? 'EN_LINEA' : 'EN_EL_LOCAL'
+      return res.json(cobroParaLaPagina({ hoy, enLaCita: total.minus(hoy), total, precioVariable: true, forma }))
+    }
     // r3 #7: sólo servicios activos de este negocio que la página de reservas enseña como cita (sin clases), y ANTES de leer
     // extras: un servicio archivado o ajeno no se cotiza.
     const aLaVenta = await prisma.product.count({

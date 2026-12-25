@@ -2608,4 +2608,71 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
       })
     })
   })
+
+  describe('T11 · una mesa sin servicio: lo que se cotiza es lo que se cobra', () => {
+    const DE_FABRICA = { depositMode: 'none', depositFixedAmount: null, depositPercentage: null, depositPartySizeGte: null }
+    afterEach(async () => {
+      await ajustar(DE_FABRICA)
+      await prisma.ecommerceMerchant.update({ where: { id: merchantId }, data: { chargesEnabled: true } })
+    })
+
+    let n = 0
+    // Cada petición, otro visitante: el tope público es por IP.
+    const enLaPagina = async (ruta: string, cuerpo: object) =>
+      request(server)
+        .post(`/api/v1/public/venues/itest-d4-${RUN}/reservations${ruta}`)
+        .set('cf-connecting-ip', `10.81.0.${++n}`)
+        .send(cuerpo)
+
+    it.each<[string, Partial<Prisma.ReservationSettingsUncheckedUpdateInput>, boolean, object, object]>([
+      ['$200 fijos', { depositFixedAmount: 200 }, true, { aPagarHoy: 200, forma: 'EN_LINEA' }, { status: 'PENDING', owesAtVenue: false }],
+      [
+        'desde 4 personas, y son 4',
+        { depositFixedAmount: 200, depositPartySizeGte: 4 },
+        true,
+        { aPagarHoy: 200, forma: 'EN_LINEA' },
+        { status: 'PENDING', owesAtVenue: false },
+      ],
+      [
+        'desde 5 personas, y son 4',
+        { depositFixedAmount: 200, depositPartySizeGte: 5 },
+        true,
+        { aPagarHoy: 0, aPagarEnLaCita: 0, forma: 'SIN_COBRO' },
+        { depositAmount: null, owesAtVenue: false },
+      ],
+      [
+        '50 %',
+        { depositPercentage: 50 },
+        true,
+        { aPagarHoy: 0, aPagarEnLaCita: 0, forma: 'SIN_COBRO' },
+        { depositAmount: null, owesAtVenue: false },
+      ],
+      [
+        'sin cobro en línea',
+        { depositFixedAmount: 200 },
+        false,
+        { aPagarHoy: 0, aPagarEnLaCita: 200, forma: 'EN_EL_LOCAL' },
+        { status: 'CONFIRMED', owesAtVenue: true },
+      ],
+    ])('%s', async (_caso, deposito, chargesEnabled, cotizado, reservado) => {
+      await ajustar({ ...DE_FABRICA, publicBookingEnabled: true, depositMode: 'deposit', ...deposito })
+      await prisma.ecommerceMerchant.update({ where: { id: merchantId }, data: { chargesEnabled } })
+      provider.createCheckoutSession.mockImplementation(async () => ({ id: `cs_d4_${RUN}_${alAzar()}`, url: 'https://pagar.test/mesa' }))
+
+      const cotizacion = await enLaPagina('/quote', { productIds: [], partySize: 4 })
+      expect(cotizacion).toMatchObject({ status: 200, body: cotizado })
+      expect((await enLaPagina('/quote', { partySize: 4 })).body).toEqual(cotizacion.body)
+
+      const [startsAt, endsAt] = [7, 8].map(h => `${formatInTimeZone(hace(-7 * DIA), ZONA, 'yyyy-MM-dd')}T${h + 12}:00:00-06:00`)
+      const alta = await enLaPagina('', { guestName: 'Ana', guestPhone: '5512345678', startsAt, endsAt, duration: 60, partySize: 4 })
+      expect(alta).toMatchObject({ status: 201, body: reservado })
+
+      const { aPagarHoy, aPagarEnLaCita } = cotizacion.body
+      expect(provider.createCheckoutSession.mock.calls.map(([, p]) => p.amount)).toEqual(aPagarHoy ? [aPagarHoy * 100] : [])
+      const { depositAmount } = await prisma.reservation.findFirstOrThrow({
+        where: { venueId, confirmationCode: alta.body.confirmationCode },
+      })
+      expect(Number(depositAmount)).toBe(aPagarHoy || aPagarEnLaCita)
+    })
+  })
 })

@@ -67,6 +67,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
     `cancelRefunds` en la ficha de la clase y `depositRefunds` al cancelar la clase.
   - La ficha también dice qué se contesta al marcar «No se presentó» (`depositDecision.noShowOptions`) y si «Devolver depósito» se ofrece
     aparte (`depositRefundable`). `POST .../no-show` acepta en `deposit` sólo lo que la ficha pregunta.
+  - `POST /public/venues/:slug/reservations/quote` acepta una mesa sin servicios: contesta en `aPagarHoy` el depósito que va a cobrar el alta, o
+    0 si no va a cobrar nada. Antes, 400. Con servicios contesta lo mismo.
   - MCP (modo libre): `cancel_reservation` y `set_reservation_status` reciben `deposit` y, si hace falta decidir y no viene, contestan
     `needsDepositAnswer` sin cambiar nada. `answer_reservation_deposit`, cuando se prenda, acepta `keep` y sirve también para lo pagado al
     reservar y para una cita cancelada. Las herramientas del catálogo certificado contestan lo mismo.

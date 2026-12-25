@@ -2065,6 +2065,57 @@ describe('reservation availability controller boundaries', () => {
         expect(res.json).toHaveBeenCalledWith({ aPagarHoy: 650, aPagarEnLaCita: 0, total: 650, precioVariable: false, forma: 'EN_LINEA' })
       })
 
+      describe('hz:0e9fdf20:D4 · una mesa, sin ningún servicio', () => {
+        const fijo200 = { ...sinDeposito, enabled: true, mode: 'deposit', fixedAmount: 200 }
+        const cotizar = async (deposits: object, body: object, conComercio = true) => {
+          jest.spyOn(settingsService, 'getReservationSettings').mockResolvedValue({ ...settings, deposits } as any)
+          jest
+            .spyOn(ecommerceCapability, 'resolveChargeableStripeMerchant')
+            .mockResolvedValue(conComercio ? ({ id: 'merchant-1', platformFeeBps: 500 } as any) : null)
+          const res = responseMock()
+          const next = jest.fn()
+          await publicController.quoteAppointment({ params: { venueSlug: 'venue' }, body } as any, res, next)
+          return { error: next.mock.calls[0]?.[0], cobro: res.json.mock.calls[0]?.[0] }
+        }
+        // Lo que van a consumir no se sabe: por eso `precioVariable`.
+        const HOY_200 = { aPagarHoy: 200, aPagarEnLaCita: 0, total: 200, precioVariable: true, forma: 'EN_LINEA' }
+        const NADA = { aPagarHoy: 0, aPagarEnLaCita: 0, total: 0, precioVariable: true, forma: 'SIN_COBRO' }
+
+        it.each<[string, object, object, boolean, object]>([
+          ['$200 fijos', fijo200, { partySize: 2 }, true, HOY_200],
+          ['$200 fijos, con la lista de servicios vacía', fijo200, { productIds: [], partySize: 2 }, true, HOY_200],
+          ['$200 fijos y 8 personas: es por reservación, no por persona', fijo200, { partySize: 8 }, true, HOY_200],
+          ['desde 6 personas, y son 5', { ...fijo200, requiredForPartySizeGte: 6 }, { partySize: 5 }, true, NADA],
+          ['desde 6 personas, y son 6', { ...fijo200, requiredForPartySizeGte: 6 }, { partySize: 6 }, true, HOY_200],
+          ['desde 2 personas, sin decir cuántas (cuenta 1)', { ...fijo200, requiredForPartySizeGte: 2 }, {}, true, NADA],
+          ['50 %: no hay precio de qué sacarlo', { ...fijo200, fixedAmount: null, percentageOfTotal: 50 }, { partySize: 2 }, true, NADA],
+          ['apagados', { ...fijo200, enabled: false }, { partySize: 2 }, true, NADA],
+          [
+            'sin cobro en línea: se paga en el local',
+            fijo200,
+            { partySize: 2 },
+            false,
+            { ...HOY_200, aPagarHoy: 0, aPagarEnLaCita: 200, forma: 'EN_EL_LOCAL' },
+          ],
+        ])('%s', async (_caso, deposits, body, conComercio, esperado) => {
+          expect(await cotizar(deposits, body, conComercio)).toEqual({ error: undefined, cobro: esperado })
+          expect(prismaMock.product.count).not.toHaveBeenCalled()
+        })
+
+        it.each<[string, number]>([
+          ['El deposito es menor al minimo permitido por Stripe', 5],
+          ['El deposito excede el maximo permitido por transaccion', 60_000],
+        ])('«%s»: lo mismo que contesta el alta', async (message, fixedAmount) => {
+          const { error, cobro } = await cotizar({ ...fijo200, fixedAmount }, { partySize: 2 })
+          expect(cobro).toBeUndefined()
+          expect(error).toMatchObject({ statusCode: 400, message })
+          const next = jest.fn()
+          const body = { startsAt, endsAt, duration: 60, partySize: 2 }
+          await publicController.createReservation({ params: { venueSlug: 'venue' }, headers: {}, body } as any, responseMock(), next)
+          expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 400, message }))
+        })
+      })
+
       it('un servicio de otro negocio → 400 y no contesta un importe', async () => {
         prismaMock.product.count.mockResolvedValue(0)
         const res = responseMock()
