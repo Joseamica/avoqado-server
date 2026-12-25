@@ -8,7 +8,9 @@ import { processStripeConnectWebhookEvent } from '../services/payments/reservati
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
 import { scheduleJob } from '../observability/jobContext'
 import { MOTIVO_PLAZO_VENCIDO } from '@/services/payments/cobroDelDeposito'
+import { soltarClasesSinLiga } from '@/services/reservation/claseSinLiga'
 import { reintentarDevolucionesPedidas } from '@/services/payments/devolucionDelDeposito'
+import { revisarReclamos } from '@/services/payments/reclamosAlBanco'
 
 export class ReservationDepositReconciliationJob {
   private job: CronJob | null = null
@@ -47,6 +49,26 @@ export class ReservationDepositReconciliationJob {
       await this.recoverOrphanCheckoutSessions()
     } catch (error) {
       logger.error('❌ [RESERVATION DEPOSIT RECONCILIATION] Job failed', error)
+    }
+    // hz:0e9fdf20:D3: aparte, para que un fallo de lo de arriba (o de esto) no frene lo demás.
+    try {
+      const sueltas = await soltarClasesSinLiga()
+      if (sueltas > 0)
+        logger.warn(`⏱️ [RESERVATION DEPOSIT RECONCILIATION] Soltó ${sueltas} lugar(es) de clase que nunca tuvieron liga de pago`)
+    } catch (error) {
+      logger.error('❌ [RESERVATION DEPOSIT RECONCILIATION] Clases sin liga: falló', error)
+    }
+    // hz:0e9fdf20:D7: los reclamos al banco, aparte para que ni lo de arriba los frene ni ellos frenen las devoluciones. Repetirlo entero
+    // es seguro: relee todo y sólo escribe lo que cambió.
+    try {
+      await retry(() => revisarReclamos(), {
+        retries: 2,
+        initialDelay: 1500,
+        shouldRetry: shouldRetryDbConnectionError,
+        context: 'deposit-reconciliation.disputes',
+      })
+    } catch (error) {
+      logger.error('❌ [RESERVATION DEPOSIT RECONCILIATION] Dispute check failed', error)
     }
     // hz:ea4f509b:D2 (dirección A): el reintento de las devoluciones de depósito pedidas, aparte para que un fallo de lo de arriba no
     // las frene. Repetirlo entero es seguro: cada fila se aparta con condición y respeta su espera.

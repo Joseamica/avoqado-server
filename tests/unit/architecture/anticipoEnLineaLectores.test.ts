@@ -264,6 +264,8 @@ const LECTORES: Record<string, Decision> = {
   'services/payments/deferredTransactionCost.service.ts': 'IGUAL: EXTERNAL_RECORDED ya no genera obligación',
   'services/payments/transactionCost.service.ts':
     'IGUAL: costo de UN cobro por id; EXTERNAL_RECORDED no genera costo ni, sin él, su reverso',
+  'services/payments/reclamoDeVenta.ts': 'NO-SUMA: busca de qué venta es un cobro de Stripe, por su PaymentIntent',
+  'services/payments/reclamosAlBanco.ts': 'NO-SUMA: sólo si la cuenta de Stripe cobró algo en 540 días',
   'services/payments/settlementCalculation.service.ts': 'IGUAL: exige transacción y costo; el anticipo no tiene ninguno',
   'services/pos-sync/posSyncOrder.service.ts': 'IGUAL: legacy: SoftRestaurant',
   'services/referrals/referralReversalPolicy.service.ts': 'IGUAL: deshacer la llegada anula la cuenta y eso revierte el referido',
