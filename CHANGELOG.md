@@ -37,6 +37,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   planes). Prendido, `GET /mobile/.../cash-drawer/tender-breakdown` le manda además al POS `porOrigen` (efectivo, lo que deposita Avoqado y
   otras formas de pago con su nombre) y la foto al firmar lo guarda. Apagado, la respuesta y la foto son las de antes. La terminal, el panel
   y el MCP certificado reciben lo mismo de siempre. Tool del MCP libre para verlo y cambiarlo.
+- Reclamos al banco de ventas en línea (hz:0e9fdf20:D7): cada hora se leen los reclamos de las cuentas de Stripe conectadas y el dueño y los gerentes
+  reciben en la campana un aviso por etapa (paquete, liga de pago o pedido en línea), con el importe, hasta cuándo contestar y cuántas clases quedan.
+  Avoqado no mueve dinero, no quita clases y no cambia la venta. En qué va cada reclamo se guarda en su caso `ONLINE_SALE_DISPUTED`, que sólo queda
+  abierto si se pierde; una cuenta que Stripe no deja leer abre `DISPUTES_NOT_CHECKED`, que se borra solo. Sin migración ni permisos nuevos.
 - Facturas de Avoqado (SUPERADMIN): `GET /superadmin/billing/invoices/:id/zip` baja el PDF y el XML en un solo .zip (`<serie><folio>.zip`); `GET /superadmin/billing/sat-catalog?type=product|unit&q=` busca en el catálogo del SAT con la llave de organización del emisor de Avoqado (sin llave guardada, la de pruebas; un fallo de Facturapi sale como 502); `GET /superadmin/billing/invoices` acepta `billingTaxProfileId` opcional (las facturas de un receptor suelto). Todo con `platform-billing:view`.
 - «ZIP del mes» (SUPERADMIN): `GET /superadmin/billing/invoices/month-zip?month=AAAA-MM` baja las facturas timbradas ese mes en hora de México (ingresos y complementos de pago) con su PDF y su XML, en `vigentes/` y `canceladas/`. Hasta 200 por descarga (más: 422 con el motivo). Una que Facturapi no entregue va listada en `NO-SE-PUDIERON-BAJAR.txt` y se cuenta en el encabezado `X-Cfdi-Faltantes` (expuesto en CORS); si no llega ninguna, 502.
 
