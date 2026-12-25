@@ -65,10 +65,12 @@ const mockResolveCardRefund = jest.fn()
 const mockRevisarStripe = jest.fn(async () => true)
 const mockPorDevolver = jest.fn()
 const mockEfecto = jest.fn()
+const mockCredito = jest.fn()
 jest.mock('@/services/online-ordering/card/refund.service', () => ({
   listCardRefunds: (...a: unknown[]) => mockListCardRefunds(...(a as [])),
   porDevolverDeUnPedido: (...a: unknown[]) => mockPorDevolver(...(a as [])),
   efectoDeDevolverUnPedido: (...a: unknown[]) => mockEfecto(...(a as [])),
+  creditoDeDevolverUnPedido: (...a: unknown[]) => mockCredito(...(a as [])),
   refundCardOnlineOrder: (...a: unknown[]) => mockRefundCard(...(a as [])),
   resolveReversedCardRefund: (...a: unknown[]) => mockResolveCardRefund(...(a as [])),
   revisarStripeAntesDeOtroMedio: (...a: unknown[]) => mockRevisarStripe(...(a as [])),
@@ -1556,6 +1558,7 @@ describe('devoluciones a la tarjeta de un pedido en línea', () => {
     mockResolveCardRefund.mockResolvedValue({ status: 'RESOLVED', replay: false })
     mockPorDevolver.mockResolvedValue(new Prisma.Decimal('250.00'))
     mockEfecto.mockResolvedValue(null)
+    mockCredito.mockResolvedValue(null)
   })
 
   it('D661 · C1: la vista previa pide lo que el servicio va a exigir (lo que QUEDA por devolver, no lo cobrado) y avisa la comisión de Stripe', async () => {
@@ -1747,6 +1750,18 @@ describe('devoluciones a la tarjeta de un pedido en línea', () => {
 
     // Destino sólo tarjeta: la herramienta no tiene con qué pedir otro.
     expect(Object.keys(shapes.get('online_order_card_refund')!)).not.toContain('destino')
+  })
+
+  it('hz:24d26862:D8: la vista previa dice si lo pagado con su paquete regresa; sin paquete, ni lo menciona', async () => {
+    mockGetInboxOrder.mockResolvedValue({ ...cobrado, requiresAcceptance: false, status: 'ACCEPTED' })
+    mockEfecto.mockResolvedValue('POR_ENTREGAR')
+    const args = { venueId: 'v1', orderId: 'ord1', amount: 250, reason: 'CANCELLED_ORDER' }
+    const dice = async () => parse(await call('online_order_card_refund', args)).preview.efecto
+    expect(await dice()).not.toContain('paquete')
+    mockCredito.mockResolvedValue('REGRESA')
+    expect(await dice()).toContain('regresa solo a su paquete')
+    mockCredito.mockResolvedValue('NO_REGRESA')
+    expect(await dice()).toContain('NO regresa solo')
   })
 
   it('hz:be9ff982:D1: devolver uno pagado que espera a que lleguen por él: la vista previa dice en qué va, y se confirma el efecto FIRMADO, no el de ahora', async () => {

@@ -80,6 +80,7 @@ import {
   EN_ESPERA_WHERE,
   YA_ENTREGADO,
   cerrarComoDevueltoEnTx,
+  creditoAlDevolver,
   efectoDeDevolucion,
   quedaDevuelto,
   regresarPaqueteAntesDeDevolverEnTx,
@@ -1240,6 +1241,9 @@ export async function efectoDeDevolverUnPedido(venueId: string, orderId: string)
   })
   return online && efectoDeDevolucion(online, new Date())
 }
+
+/** hz:24d26862:D8: y con el crédito de su paquete, si algo se pagó con él. */
+export const creditoDeDevolverUnPedido = (venueId: string, orderId: string) => creditoAlDevolver(prisma, { venueId, orderId })
 
 const NOTA_SALDO_A_FAVOR = 'Saldo a favor (pedido en línea)'
 
