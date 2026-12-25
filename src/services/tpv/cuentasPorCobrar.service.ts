@@ -35,25 +35,32 @@ export interface CuentaPorCobrar {
 const nombreCompleto = (c?: { firstName: string | null; lastName: string | null } | null): string | null =>
   [c?.firstName, c?.lastName].filter(Boolean).join(' ').trim() || null
 
-/** Folio, nombre escrito en la cuenta, o el cliente por nombre, correo o teléfono. Sin importar mayúsculas ni acentos. */
+/**
+ * Folio, nombre o teléfono escritos en la cuenta (quien reservó como invitada no tiene ficha), o el cliente por nombre, correo o teléfono.
+ * Sin importar mayúsculas ni acentos.
+ */
 async function filtroDeBusqueda(venueId: string, q: string): Promise<Prisma.OrderWhereInput> {
   const busqueda = interpretarBusquedaDeClientes(q)
   if (!busqueda) return {}
   const palabras = plegarTexto(q).split(/\s+/).filter(Boolean)
   const nombre = Prisma.sql`translate(lower("customerName"), ${TABLA_DE_PLEGADO_SQL.de}, ${TABLA_DE_PLEGADO_SQL.a})`
-  const [clientes, conEseNombre] = await Promise.all([
+  const enLaCuenta = [
+    Prisma.join(
+      palabras.map(p => Prisma.sql`${nombre} LIKE ${`%${escaparLike(p)}%`} ESCAPE '!'`),
+      ' AND ',
+    ),
+    ...(busqueda.kind === 'PHONE' ? [Prisma.sql`regexp_replace("customerPhone", '[^0-9]', '', 'g') LIKE ${`%${busqueda.digits}%`}`] : []),
+  ]
+  const [clientes, escritas] = await Promise.all([
     prisma.$queryRaw<{ id: string }[]>(sqlDeIdsDeClientes(venueId, busqueda)),
     prisma.$queryRaw<{ id: string }[]>`SELECT "id" FROM "Order"
       WHERE "venueId" = ${venueId} AND "paymentStatus" IN ('PENDING', 'PARTIAL') AND "tableId" IS NULL
-        AND ${Prisma.join(
-          palabras.map(p => Prisma.sql`${nombre} LIKE ${`%${escaparLike(p)}%`} ESCAPE '!'`),
-          ' AND ',
-        )}
+        AND ((${Prisma.join(enLaCuenta, ') OR (')}))
       ORDER BY "createdAt" DESC LIMIT 500`,
   ])
   const customerId = { in: clientes.map(c => c.id) }
   return {
-    OR: [filtroPorFolio(q), { id: { in: conEseNombre.map(o => o.id) } }, { customerId }, { orderCustomers: { some: { customerId } } }],
+    OR: [filtroPorFolio(q), { id: { in: escritas.map(o => o.id) } }, { customerId }, { orderCustomers: { some: { customerId } } }],
   }
 }
 
@@ -75,6 +82,7 @@ export async function cuentasPorCobrar(
     ...(filtro.orderId && { id: filtro.orderId }),
     tableId: null,
     paymentStatus: { in: ['PENDING', 'PARTIAL'] },
+    total: { gt: 0 }, // la de una clase pagada con paquete nace en $0 y nadie la cierra: una por reserva taparía a las que sí deben
     status: { notIn: ['CANCELLED', 'DELETED'] },
     source: { not: 'KIOSK' },
     thirdPartyCashDue: null,

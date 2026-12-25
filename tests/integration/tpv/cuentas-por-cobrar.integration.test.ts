@@ -157,6 +157,16 @@ describe('cuentas por cobrar en la terminal (hz:0e9fdf20:D11)', () => {
     await cuenta({ payLater: true, source: 'KIOSK' }, quien)
     await cuenta({ payLater: false }, quien) // la tarjeta falló en una venta del momento: no es deuda
     await cuenta() // una venta de «Cobrar» que nadie terminó
+    await prisma.onlineOrder.create({
+      data: {
+        venueId: m.venueId,
+        orderId: await cuenta({ payLater: true }, quien),
+        trackingToken: `${m.key}-folio`,
+        paymentMode: 'PAY_AT_PICKUP',
+        acceptDeadlineAt: new Date(),
+      },
+    }) // un pedido de la tienda: se cobra en «Pedidos por pagar»
+    await cuenta({ payLater: true, subtotal: 0, total: 0, remainingBalance: 0 }, quien) // la clase que pagó con su paquete nace en $0
     expect(await cuentasPorCobrar(m.venueId, {})).toEqual({ cuentas: [], total: 0 })
   })
 
@@ -178,6 +188,17 @@ describe('cuentas por cobrar en la terminal (hz:0e9fdf20:D11)', () => {
     expect(await ids({ q: 'lucía pérez' })).toEqual([lucia])
     expect(await ids({ q: folio.slice(-6) })).toEqual([lucia])
     expect(await ids({ orderId: ana })).toEqual([ana])
+  })
+
+  it('busca por teléfono a quien reservó como invitada y a la clienta registrada', async () => {
+    const { orderId: invitada } = await citaConLlegada({ guestName: 'Ana García', guestPhone: '+52 55 4000 1234' })
+    const registrada = await cuenta(
+      { payLater: true },
+      (await prisma.customer.create({ data: { venueId: m.venueId, firstName: 'Lucía', phone: '5540009876' } })).id,
+    )
+    expect(await ids({ q: '55 4000 1234' })).toEqual([invitada])
+    expect(await ids({ q: '1234' })).toEqual([invitada])
+    expect(await ids({ q: '5540009876' })).toEqual([registrada])
   })
 
   it('con más del tope trae las más nuevas y dice cuántas hay', async () => {
