@@ -16,6 +16,7 @@ import { getRealRole, getRealUserId, isImpersonatingRequest } from '../../securi
 import logger from '../../config/logger'
 import { exigirSesionDePersona } from '../../services/access/duenoDeEstaOrganizacion'
 import { esSuperadminDeLaSesion } from '../../services/access/rolVigente'
+import { ipDelCliente } from '@/utils/clientIp'
 
 const NODE_ENV = process.env.NODE_ENV
 const IS_SECURE_COOKIE_ENV = NODE_ENV === 'production' || NODE_ENV === 'staging'
@@ -162,7 +163,7 @@ export async function startHandler(req: Request, res: Response, _next: NextFunct
       targetUserId: body.targetUserId,
       targetRole: body.targetRole,
       reason: body.reason,
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.headers['user-agent'],
       currentJti: jti,
       currentTokenExp: exp,
@@ -210,7 +211,7 @@ export async function extendHandler(req: Request, res: Response, _next: NextFunc
       impersonation: ctx.impersonation,
       currentJti: jti,
       currentTokenExp: exp,
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.headers['user-agent'],
     })
 
@@ -257,7 +258,7 @@ export async function stopHandler(req: Request, res: Response, _next: NextFuncti
       impersonation: ctx.impersonation,
       currentJti: jti,
       currentTokenExp: exp,
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.headers['user-agent'],
     })
 

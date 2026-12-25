@@ -27,6 +27,7 @@ import {
 import { fullSetupAngelPayMerchant as fullSetupAngelPayMerchantService } from '../../services/superadmin/angelpayFullSetup.service'
 import { registrarAvisoAngelPay } from '../../services/superadmin/angelpayWebhookRegistration.service'
 import { angelPayIntegrationsApiClient, AngelPayIntegrationsApiError } from '../../services/integrations/angelpay-integrations-api.client'
+import { ipDelCliente } from '@/utils/clientIp'
 
 /**
  * MerchantAccount Controller
@@ -221,7 +222,7 @@ export async function createMerchantAccount(req: Request, res: Response, next: N
       entity: 'MerchantAccount',
       entityId: account.id,
       data: { externalMerchantId: account.externalMerchantId, providerId: account.providerId, active: account.active },
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.headers?.['user-agent'],
     })
 
@@ -305,7 +306,7 @@ export async function updateMerchantAccount(req: Request, res: Response, next: N
         bankName,
         accountHolder,
       },
-      { staffId: req.authContext?.userId, ipAddress: req.ip, userAgent: req.headers?.['user-agent'] },
+      { staffId: req.authContext?.userId, ipAddress: ipDelCliente(req), userAgent: req.headers?.['user-agent'] },
     )
 
     logger.info('Merchant account updated via API', {
@@ -344,7 +345,7 @@ export async function toggleMerchantAccountStatus(req: Request, res: Response, n
       entity: 'MerchantAccount',
       entityId: id,
       data: { active: account.active },
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.headers?.['user-agent'],
     })
 
@@ -393,7 +394,7 @@ export async function deleteMerchantAccount(req: Request, res: Response, next: N
       entity: 'MerchantAccount',
       entityId: id,
       data: {},
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.headers?.['user-agent'],
     })
 
@@ -469,7 +470,7 @@ export async function setTerminalServesMerchant(req: Request, res: Response, nex
       entity: 'Terminal',
       entityId: terminalId,
       data: { merchantAccountId: id, serves, assignedMerchantIds: data.assignedMerchantIds },
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.headers?.['user-agent'],
     })
 
@@ -2321,7 +2322,7 @@ export async function fullSetupBlumonMerchant(req: Request, res: Response, next:
       entity: 'MerchantAccount',
       entityId: merchantAccountId,
       data: { venueId: target?.id, serialNumber, accountSlot, environment, merchantCreated, positionChanges },
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.headers?.['user-agent'],
     })
 
@@ -2425,7 +2426,7 @@ export async function fullSetupAngelPayMerchant(req: Request, res: Response, nex
         webhookRegistered: result.webhookRegistered,
         positionChanges: result.positionChanges,
       },
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.headers?.['user-agent'],
     })
 
@@ -2458,7 +2459,7 @@ export async function registerAngelPayWebhook(req: Request, res: Response, next:
       merchantAccountId: id,
       apiKey,
       environment,
-      actor: { staffId: req.authContext?.userId, ipAddress: req.ip, userAgent: req.headers?.['user-agent'] },
+      actor: { staffId: req.authContext?.userId, ipAddress: ipDelCliente(req), userAgent: req.headers?.['user-agent'] },
     })
 
     res.status(200).json({ success: true, data: { merchantAccountId: id, webhookRegistered: true, alreadyRegistered } })

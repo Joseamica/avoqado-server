@@ -49,6 +49,7 @@ import {
 import prisma from '../../utils/prismaClient'
 import { tpvCommandQueueService } from '../../services/tpv/command-queue.service'
 import { nombreDeQuienManda } from '../../services/tpv/tpv-message.service'
+import { ipDelCliente } from '@/utils/clientIp'
 
 /**
  * Strip PIN material (`pin` plaintext + legacy `pinEncrypted`) from the
@@ -212,7 +213,7 @@ export async function getAngelPayUserAccountPinController(req: Request, res: Res
       entityId: id,
       // Nunca el PIN en la bitácora: sólo que alguien lo miró.
       data: { hasPin: pin !== null },
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.headers?.['user-agent'],
     })
 

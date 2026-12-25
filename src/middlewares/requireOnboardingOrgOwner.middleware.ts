@@ -18,6 +18,7 @@ import { ForbiddenError, UnauthorizedError } from '../errors/AppError'
 import { esSuperadminDeLaSesion } from '../services/access/rolVigente'
 import { logAction } from '../services/dashboard/activity-log.service'
 import { redactUrlSecrets } from './requestLogger'
+import { ipDelCliente } from '@/utils/clientIp'
 
 interface AuthContextShape {
   userId?: string
@@ -95,7 +96,7 @@ function auditarRechazo(req: Request, error: unknown, pedido: { organizationId?:
       entity: 'onboarding',
       entityId: pedido.organizationId ?? pedido.venueId,
       data: { reason: error.code ?? 'ORG_OWNER_REQUIRED', ...pedido, method: req.method, path: redactUrlSecrets(req.originalUrl) },
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: typeof req.get === 'function' ? req.get('user-agent') : undefined,
     })
   })().catch(() => undefined)

@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express'
 import * as paymentProviderService from '../../services/superadmin/paymentProvider.service'
 import logger from '../../config/logger'
 import { logAction } from '../../services/dashboard/activity-log.service'
+import { ipDelCliente } from '@/utils/clientIp'
 
 /**
  * GET /api/v1/superadmin/payment-providers
@@ -202,7 +203,7 @@ export async function deletePaymentProvider(req: Request, res: Response, next: N
         entity: 'PaymentProvider',
         entityId: id,
         data: { code: result.code },
-        ipAddress: req.ip,
+        ipAddress: ipDelCliente(req),
         userAgent: req.headers?.['user-agent'],
       })
     }
