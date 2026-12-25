@@ -42,7 +42,7 @@ keywords:
 - El importe del producto ya trae su parte del cobro por servicio en porcentaje ($300 con 10 % = $330). El de monto fijo se devuelve por importe; y si ya regresaste servicio por importe, lo demás también. En una cuenta dividida, lo que no quepa en ese cobro se devuelve por importe desde el otro. Si sale «El importe supera lo disponible», quita productos o hazlo por importe.
 - Si el botón no se prende, arriba de él dice qué falta (por ejemplo, «Elige el motivo del reembolso.»).
 - Si dice que sólo se registra («Esto sólo lo registra…» o «Tú le haces la transferencia; aquí sólo queda registrado.»), el POS no mueve el dinero: se lo devuelves tú por ese medio.
-- En un pedido de una app de reparto (Uber Eats), si sale «La app ya ajustó este pedido…» o «Ese producto ya lo retiró la app…», no se registró nada: ese descuento entra solo, no lo repitas. Si la app te descontó otro producto, elígelo en *Reembolsar productos*; si tampoco se puede, pide que lo revise una persona del equipo de Avoqado.
+- En un pedido de una app de reparto (Uber Eats), si sale «La app ya ajustó este pedido…» o «Ese producto ya lo retiró la app…», no se registró nada: ese descuento entra solo, no lo repitas. Si al día siguiente no aparece y la app sí te lo descontó, vuelve a intentarlo. Si la app te descontó otro producto, elígelo en *Reembolsar productos*; si tampoco se puede, pide que lo revise una persona del equipo de Avoqado.
 - Reembolsar en efectivo un cobro que no fue en efectivo pide otro permiso. Si no lo tienes, debajo de *Reembolsar con* dice si un gerente lo autoriza con su PIN o si tiene que hacerlo él desde su usuario.
 
 ## Sin internet
