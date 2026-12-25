@@ -5,8 +5,10 @@
  */
 import { NextFunction, Request, Response } from 'express'
 import { StaffRole } from '@prisma/client'
+import logger from '../../config/logger'
 import { rolEfectivoDeFicha } from '../../services/access/rangoEnLaSucursal'
 import { checkPermission } from '../../middlewares/checkPermission.middleware'
+import { getRoleDisplayNamesForVenues } from '../../services/dashboard/venueRoleConfig.dashboard.service'
 import * as servicio from '../../services/mobile/dactilar/plantillaDactilar.service'
 import { VERSION_VIGENTE_DEL_PERMISO } from '../../services/mobile/dactilar/textosDelPermiso'
 
@@ -137,13 +139,29 @@ export async function guardarAlta(req: Request, res: Response, next: NextFunctio
   }
 }
 
+/**
+ * Agrega `rolNombre`, el puesto como lo llama el negocio (hz:2d212ea6:D3), para «Lector de huellas» en Ajustes. Sólo se pinta: si no
+ * se pudo leer, las filas salen sin él y la caja dice el de siempre.
+ * ponytail: en la lista guardada en la caja, un puesto renombrado no se pone al día hasta que cambie alguna huella de la sucursal.
+ */
+async function conNombreDelPuesto<T extends { rol: string }>(venueId: string, filas: T[]): Promise<Array<T & { rolNombre?: string }>> {
+  try {
+    const roles = [...new Set(filas.map(f => f.rol as StaffRole))]
+    const nombres = await getRoleDisplayNamesForVenues(roles.map(role => ({ venueId, role })))
+    return filas.map(f => ({ ...f, rolNombre: nombres.get(`${venueId}:${f.rol}`) }))
+  } catch (error) {
+    logger.error('No se pudo leer el nombre de los puestos para la lista de huellas', { venueId, error })
+    return filas
+  }
+}
+
 /** @route GET /api/v1/mobile/venues/:venueId/dactilar?version=N */
 export async function huellas(req: Request, res: Response, next: NextFunction) {
   try {
     const version = (req.query as { version?: number }).version
-    res
-      .status(200)
-      .json(await servicio.huellasParaLaCaja({ venueId: req.params.venueId, sesionId: sesionId(req), secreto: secreto(req), version }))
+    const { venueId } = req.params
+    const lista = await servicio.huellasParaLaCaja({ venueId, sesionId: sesionId(req), secreto: secreto(req), version })
+    res.status(200).json('huellas' in lista ? { ...lista, huellas: await conNombreDelPuesto(venueId, lista.huellas) } : lista)
   } catch (error) {
     next(error)
   }
@@ -160,7 +178,7 @@ export async function personas(req: Request, res: Response, next: NextFunction) 
       buscar,
       pagina,
     })
-    res.status(200).json(r)
+    res.status(200).json({ ...r, personas: await conNombreDelPuesto(req.params.venueId, r.personas) })
   } catch (error) {
     next(error)
   }

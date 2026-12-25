@@ -1,7 +1,7 @@
 {
   "pagina": "android/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "53a71992b1af87e3fa16ee06056a00b7d6036920",
+  "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3",
   "version": "posterior a 2.25.87 (rama feat/hzbe9ff982-d1-tarjeta-al-llegar de ANDROID, 53a71992b); versionMin 2.25.88 es la primera que puede traerlo: la 2.25.87 ya está armada sin esto",
   "pasos": [
     {
@@ -450,6 +450,21 @@
       "ruta": "*Ya llegó*, *Listo* y *Entregado* esperan medio segundo sin toques cuando la lista se mueve",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/SinToqueRepetido.kt",
       "linea": 14
+    },
+    {
+      "ruta": "Nota «Pagado con paquete»",
+      "archivo": "avoqado-server/src/services/credits/paqueteDelPedido.ts",
+      "linea": 14
+    },
+    {
+      "ruta": "Aviso «Este pedido trae algo pagado con paquete…»",
+      "archivo": "avoqado-server/src/services/online-ordering/card/guards.ts",
+      "linea": 67
+    },
+    {
+      "ruta": "En $0, *Ya llegó* lo deja pagado: ya no se cancela",
+      "archivo": "avoqado-server/src/services/online-ordering/alLlegar/yaLlego.service.ts",
+      "linea": 241
     }
   ],
   "codex": {

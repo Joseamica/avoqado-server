@@ -420,7 +420,7 @@ export type TotalesDeOrden = Awaited<ReturnType<typeof recalculateOrderTotals>>
 async function leerElCanjeEnTx(tx: TxConReintento, venueId: string, orderId: string, rewardId: string, opciones: OpcionesDelCanje) {
   if (!(await bloquearCuentaParaEditar(tx, { venueId, orderId }))) throw new NotFoundError('Orden no encontrada')
   // Pedidos en línea fase 2: un pedido de tarjeta sin cobrar tiene un total fijo (el de la tarjeta apartada).
-  await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId })
+  await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId }, { soloRebaja: true })
   const order = await tx.order.findFirst({
     where: { id: orderId, venueId },
     select: {
@@ -775,7 +775,7 @@ export async function vistaPreviaDelCanjeEnTx(
 > {
   try {
     // Ronda 2 de Codex r1: la misma guarda que el canje, en el mismo orden: un pedido en línea con la tarjeta apartada tiene un total fijo.
-    await assertCardOrderMoneyFrozenInTx(db, { venueId, orderId })
+    await assertCardOrderMoneyFrozenInTx(db, { venueId, orderId }, { soloRebaja: true })
     const order = await db.order.findFirst({
       where: { id: orderId, venueId },
       select: {

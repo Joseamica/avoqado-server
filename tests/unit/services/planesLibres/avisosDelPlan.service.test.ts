@@ -392,8 +392,12 @@ describe('mandarAvisosDelDia: cuándo sale cada VENCE', () => {
       expect(enviado().lineas[1]).toBe(
         'Para seguir con él, págalo antes de esa fecha. Si no, tendrás 3 días más y después tu negocio pasará a Inicial.',
       )
+      // hz:e5b93316:D6: y le dice, con día y hora, cuándo puede quedarse sólo con algunas funciones.
+      const conservar =
+        'También puedes pasar a Inicial y conservar sólo algunas funciones: elígelas en «Tu plan» desde el 4 de enero a las 11:59 p.m. y hasta el 7 de enero a las 11:59 p.m.'
+      expect(enviado().lineas[2]).toBe(conservar)
       await pasada(alas920('2027-01-04'))
-      expect(enviado(1).lineas).toEqual(['Tu plan vence hoy.', 'Tienes 3 días para pagarlo; después tu negocio pasa a Inicial.'])
+      expect(enviado(1).lineas).toEqual(['Tu plan vence hoy.', 'Tienes 3 días para pagarlo; después tu negocio pasa a Inicial.', conservar])
     } finally {
       mockListos = false
     }
@@ -1272,6 +1276,7 @@ describe('COBRO_FALLIDO de la renovación de un plan v2 (E9: invoice.payment_fai
       id: CONTRATO,
       venueId: V,
       purchaseId: COMPRA,
+      planId: 'PRO',
       venue: { timezone: CDMX },
     } as never)
   })
@@ -1289,7 +1294,7 @@ describe('COBRO_FALLIDO de la renovación de un plan v2 (E9: invoice.payment_fai
     expect(mockConciliar.mock.calls).toEqual([[V, COMPRA]])
     expect(avisos).toEqual([expect.objectContaining({ tipo: 'COBRO_FALLIDO', paraFecha: PARA_EL_4_ENE, estado: 'ENVIADO' })])
     expect(prismaMock.hybridContract.findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { stripeSubscriptionId: 'sub_v2', endedAt: null, planId: { not: null } } }),
+      expect.objectContaining({ where: { stripeSubscriptionId: 'sub_v2', endedAt: null } }),
     )
     // La compra que se concilia es la de ESE contrato: el doble contesta lo mismo a cualquier `where`, así que se mira entero.
     expect(prismaMock.hybridContract.findFirst).toHaveBeenCalledWith({
@@ -1302,7 +1307,7 @@ describe('COBRO_FALLIDO de la renovación de un plan v2 (E9: invoice.payment_fai
     prismaMock.hybridContract.findFirst.mockResolvedValue(null as never)
     expect(await renovacion(TRAS_EL_FIN)).toBe(false)
 
-    prismaMock.hybridContract.findFirst.mockResolvedValue({ id: CONTRATO, venueId: V, venue: { timezone: CDMX } } as never)
+    prismaMock.hybridContract.findFirst.mockResolvedValue({ id: CONTRATO, venueId: V, planId: 'PRO', venue: { timezone: CDMX } } as never)
     fallo({ id: 'cotrocontrato00000000001' }) // la que cobra es otra suscripción
     expect(await renovacion(TRAS_EL_FIN)).toBe(false)
 

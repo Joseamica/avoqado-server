@@ -60,6 +60,7 @@ function unContratoPro(featureCodes: string[]) {
     startsAt: new Date('2026-10-01T06:00:00.000Z'),
     stripeSubscriptionId: 'sub_1',
     planTier: 'PRO',
+    publication: { definition: {} },
   })
   tx.hybridContractSelection.findUnique.mockResolvedValue(null)
   tx.hybridContractSelection.findFirst.mockResolvedValue(null)
@@ -98,6 +99,8 @@ describe('puesta al día de una función de plan en los contratos vivos', () => 
           sourceId: 'per1:k1',
           contractId: 'k1',
           paymentPeriodId: 'per1',
+          // hz:126035cb:D20: con los 3 días de espera del cobro, como la que ya tenía de ese periodo.
+          endsAt: new Date('2026-11-04T06:00:00.000Z'),
           revokedAt: null,
         }),
       ],

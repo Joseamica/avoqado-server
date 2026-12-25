@@ -1170,6 +1170,21 @@
       "ruta": "Ilimitado (hz:05efe1a4:D2): «un lugar por cita» en uno de citas",
       "archivo": "src/locales/es/creditPacks.json",
       "linea": 77
+    },
+    {
+      "ruta": "«¿Es otro?» › «Su pedido en línea ya descontó…»",
+      "archivo": "avoqado-server/src/services/credits/llaveDelMovimiento.ts",
+      "linea": 264
+    },
+    {
+      "ruta": "Transacciones › «Pedido en línea» y su folio",
+      "archivo": "avoqado-server/src/services/credits/paqueteDelPedido.ts",
+      "linea": 193
+    },
+    {
+      "ruta": "«¿Es otro?»: un pedido de otro día cuenta si sigue esperando o llegó hoy",
+      "archivo": "avoqado-server/src/services/credits/llaveDelMovimiento.ts",
+      "linea": 136
     }
   ],
   "aparato": {

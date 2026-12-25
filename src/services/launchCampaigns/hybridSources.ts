@@ -6,8 +6,23 @@ import { stripe, STRIPE_DENTRO_DEL_CANDADO } from '@/services/stripe.service'
 import { unusedPaidCredit } from './hybridQuote'
 import { hybridFundingReader } from './hybridFundingGraph'
 import { fromStripeAmount } from '@/services/payments/providers/money'
+import { fechaConHora } from '@/utils/datetime'
 
 const idOf = (value: string | { id: string } | null) => (typeof value === 'string' ? value : value?.id)
+
+/** De qué es esa suscripción y la zona del negocio, para decirle a la dueña qué hacer. Sólo se lee cuando hace falta. */
+async function deQueEs(venueId: string, stripeSubscriptionId: string) {
+  const [contrato, venue] = await Promise.all([
+    prisma.hybridContract.findFirst({ where: { venueId, stripeSubscriptionId }, select: { planId: true, planTier: true } }),
+    prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } }),
+  ])
+  return {
+    // Los planes nuevos conservan 3 días después de terminar; uno de antes (sin contrato, o con su tier) se apaga en ese momento.
+    planNuevo: !!contrato?.planId,
+    nombre: contrato && !contrato.planId && !contrato.planTier ? 'Esta suscripción' : 'Tu plan',
+    cuando: (segundos: number) => fechaConHora(new Date(segundos * 1000), venue?.timezone),
+  }
+}
 
 /** Called only for subscriptions already found in this venue's complete obligation inventory. */
 export async function readHybridCreditSource(
@@ -24,7 +39,12 @@ export async function readHybridCreditSource(
   if (!invoice || typeof invoice === 'string' || idOf(invoice.customer) !== customerId)
     throw new ConflictError('No pudimos verificar la factura de origen.', 'HYBRID_FUNDING_UNVERIFIED')
   if (invoice.status !== 'paid')
-    throw new ConflictError('Resuelve la factura pendiente antes de reemplazar esta suscripción.', 'HYBRID_SOURCE_UNPAID')
+    throw new ConflictError(
+      (await deQueEs(venueId, subscriptionId)).planNuevo
+        ? 'No pudimos cobrar tu plan. Págalo, o quita tu tarjeta, y después haz el cambio.'
+        : 'Paga primero la factura pendiente. Al hacer el cambio se te descuenta lo que no uses.',
+      'HYBRID_SOURCE_UNPAID',
+    )
   if (invoice.lines.has_more || sub.items.has_more || !sub.items.data.length)
     throw new ConflictError('La factura de origen requiere revisión.', 'HYBRID_FUNDING_UNVERIFIED')
   const periods = invoice.lines.data.filter(line => line.parent?.subscription_item_details?.subscription_item)
@@ -39,11 +59,28 @@ export async function readHybridCreditSource(
         line.period.start !== start || line.period.end !== end || line.amount < 0 || line.parent?.subscription_item_details?.proration,
     ) ||
     sub.items.data.some(item => item.current_period_start !== start || item.current_period_end !== end)
-  )
-    throw new ConflictError('La cobertura de la factura no coincide con la suscripción.', 'HYBRID_FUNDING_UNVERIFIED')
+  ) {
+    const { nombre, cuando } = await deQueEs(venueId, subscriptionId)
+    const siguiente = Math.max(...sub.items.data.map(item => item.current_period_end))
+    throw new ConflictError(
+      `${nombre} tuvo un ajuste este mes. Puedes hacer el cambio a partir del ${cuando(siguiente)}`,
+      'HYBRID_FUNDING_UNVERIFIED',
+    )
+  }
   // default_incomplete remains payable for up to 23h. Do not allow the source to renew while that confirmation is open.
-  if (end <= effectiveAt + 24 * 3600)
-    throw new ConflictError('Esta suscripción está por renovar. Haz el cambio después de resolver su renovación.', 'HYBRID_SOURCE_RENEWING')
+  if (end <= effectiveAt + 24 * 3600) {
+    const { planNuevo, nombre, cuando } = await deQueEs(venueId, subscriptionId)
+    const yaNoSeCobra = sub.status === 'canceled' || (!!sub.cancel_at && sub.cancel_at <= end)
+    // hz:e5b93316:D6: un plan nuevo con la baja puesta ya no se cobra (guardar otra tarjeta no lo reanuda): se puede dejar hasta el último
+    // minuto. Uno de antes sí se reanuda con un toque, y se cobraría con esta compra todavía por pagar: se le dice desde qué hora.
+    if (!(planNuevo && yaNoSeCobra))
+      throw new ConflictError(
+        yaNoSeCobra
+          ? `${nombre} termina el ${cuando(end)} Desde esa hora elige aquí tus funciones.`
+          : `${nombre} se cobra otra vez el ${cuando(end)} Haz el cambio después de ese cobro${planNuevo ? ', o quita tu tarjeta y hazlo cuando termine tu plan' : ''}.`,
+        'HYBRID_SOURCE_RENEWING',
+      )
+  }
   const [funding, previousCredits] = await Promise.all([
     hybridFundingReader(venueId).invoice(invoice),
     prisma.hybridCreditAllocation.aggregate({

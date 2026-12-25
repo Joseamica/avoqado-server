@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/pedidos-en-linea/pedidos-pagados-sin-llegada-registrada",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "50c0a86177b986222ea81e360a851f2b58a020cc",
+  "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea",
   "version": "feat/hzbe9ff982-d1-tarjeta-al-llegar (DASHBOARD 50c0a8617, sin publicar)",
   "pasos": [
     {
@@ -272,7 +272,7 @@
     {
       "ruta": "Problema: ya reembolsado directo en Stripe",
       "archivo": "avoqado-server/src/services/online-ordering/card/refund.service.ts",
-      "linea": 874
+      "linea": 879
     },
     {
       "ruta": "Antes: sin permiso de reembolsar, «Si no lo recogió, pídele a quien pueda reembolsar que lo haga.»",

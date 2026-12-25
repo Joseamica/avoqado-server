@@ -10,7 +10,7 @@ featureCode: ONLINE_ORDERING
 gateKind: FEATURE
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 50c0a86177b986222ea81e360a851f2b58a020cc
+sourceRef: 7af14d6370c9eea85d746b42d9ecd4790f5f8dea
 browserTested: 2026-12-24
 keywords:
   - pagar en línea

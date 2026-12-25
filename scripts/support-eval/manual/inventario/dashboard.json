@@ -5403,7 +5403,11 @@
       "nombre": "Editar",
       "origen": "src/pages/CreditPacks/CreditPacks.tsx:275",
       "quienLaVe": "Permiso creditPacks:update (src/pages/CreditPacks/CreditPacks.tsx:272); por omisión MANAGER, ADMIN y OWNER.",
-      "paginas": ["dashboard/menu/crear-o-editar-paquete-de-creditos", "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea"]
+      "paginas": [
+        "dashboard/menu/crear-o-editar-paquete-de-creditos",
+        "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
+        "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea"
+      ]
     },
     {
       "id": "ruta:venue/menumaker/menus",
@@ -8383,6 +8387,14 @@
       "origen": "src/pages/Settings/Billing/plan/PlanRow.tsx:225",
       "quienLaVe": "Permiso billing:subscriptions:manage (src/pages/Settings/Billing/plan/PlanRow.tsx:224, src/pages/Settings/Billing/Subscriptions.tsx:61); sólo en un plan por contratación sin cancelación pedida (PlanRow.tsx:223).",
       "paginas": ["dashboard/plan/cancelar-o-reanudar-plan"]
+    },
+    {
+      "id": "accion:ruta:venue/settings/billing/subscriptions/pagar-renovacion-de-funcion",
+      "tipo": "accion",
+      "nombre": "Pagar (la renovación de una función comprada aparte, en «Tus contratos»)",
+      "origen": "src/components/billing/HybridBillingPanel.tsx:252",
+      "quienLaVe": "Permisos billing:subscriptions:manage y billing:history:read, con la renovación sin cobrar y su factura abierta (src/components/billing/HybridBillingPanel.tsx:76-84, avoqado-server src/routes/dashboard.routes.ts:3417); por omisión ADMIN y OWNER. Las líneas son del commit 5d4974069, posterior a la ref de este inventario.",
+      "paginas": ["dashboard/plan/cambiar-tarjeta-del-plan"]
     },
     {
       "id": "accion:ruta:venue/settings/billing/subscriptions/oferta-para-quedarse",

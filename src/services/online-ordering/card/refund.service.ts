@@ -82,6 +82,7 @@ import {
   cerrarComoDevueltoEnTx,
   efectoDeDevolucion,
   quedaDevuelto,
+  regresarPaqueteAntesDeDevolverEnTx,
 } from './devuelto'
 import { chargeMerchant, isForeignStripeEvent } from './merchant'
 
@@ -308,11 +309,15 @@ async function retirarReservaEnTx(
 }
 
 /**
- * El cierre «Devuelto» en su propia transacción (con el presupuesto del candado de la orden) y, ya confirmado, el aviso a la bandeja.
+ * El cierre «Devuelto» en su propia transacción (con el presupuesto del candado de la orden; se repite si se traba, porque puede regresar el
+ * crédito de un paquete) y, ya confirmado, el aviso a la bandeja.
  * `true` si ESTA llamada lo cerró. Lo usan la devolución al anotarse y el barrido de cierres.
  */
 export async function cerrarComoDevuelto(i: { venueId: string; orderId: string; now: Date; staffId: string | null }): Promise<boolean> {
-  const cierre = await prisma.$transaction(tx => cerrarComoDevueltoEnTx(tx, i), ORDER_LOCK_WAIT_BUDGET)
+  const cierre = await withDeadlockRetry(tx => cerrarComoDevueltoEnTx(tx, i), {
+    etiqueta: 'cerrarComoDevuelto',
+    ...ORDER_LOCK_WAIT_BUDGET,
+  })
   if (!cierre.cerrado) return false
   emitOnlineOrderUpdated({
     venueId: i.venueId,
@@ -1267,7 +1272,8 @@ export async function porDevolverDeUnPedido(venueId: string, orderId: string): P
  * `REQUESTED`: el recorrido de Stripe no la toma), el renglón REFUND por `writeRefundInTx` (medio de sistema «Saldo a favor»: fuera
  * del cajón y del banco) con su abono al sobre de la clienta, sus efectos y el cierre «Devuelto»—. Si cualquier escritura falla, no
  * queda nada. Candados: «primer-sobre» primero (como exige `writeRefundInTx` con saldo a favor), después Order → Payment →
- * OnlineOrder (`decidirDevolucionEnTx`) → la clienta y su sobre (`prepararSobreDeSaldoAFavorEnTx`, dentro del núcleo).
+ * OnlineOrder (`decidirDevolucionEnTx`) → los créditos de su paquete (`regresarPaqueteAntesDeDevolverEnTx`) → la clienta y su sobre
+ * (`prepararSobreDeSaldoAFavorEnTx`, dentro del núcleo).
  *
  * D661 (C4): va por el núcleo (`writeRefundInTx`), no por `issueRefund`, y se salta A PROPÓSITO tres cosas de `issueRefund`:
  * - el gancho de tarjetas de regalo (`alRegistrarReembolsoEnTx`): el cobro de un pedido en línea es un cargo de Stripe, nunca un pago
@@ -1286,6 +1292,7 @@ async function devolverASaldoAFavor(s: Solicitud): Promise<CardRefundResult> {
       const d = await decidirDevolucionEnTx(tx, s)
       if (d.replay) return { replay: true as const, id: d.id }
       const clienta = d.saldo! // `decidirDevolucionEnTx` la exige con STORE_CREDIT
+      await regresarPaqueteAntesDeDevolverEnTx(tx, { venueId: s.venueId, orderId: s.orderId })
       const fila = await tx.onlineOrderCardRefund.create({
         data: {
           venueId: s.venueId,

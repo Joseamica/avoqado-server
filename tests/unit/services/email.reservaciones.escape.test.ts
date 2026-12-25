@@ -74,6 +74,14 @@ describe('correos de reservación: escapan lo que escribió una persona', () => 
     revisa(mandado())
   })
 
+  it.each([
+    [60, 'Tu cita es en 1 hora.'],
+    [120, 'Tu cita es en 2 horas.'],
+  ])('recordatorio de %i min: «%s»', async (offsetMinutes, frase) => {
+    await emailService.sendReservationReminderEmail('a@correo.mx', { ...base, cancelSecret: null, offsetMinutes })
+    expect(mandado().html).toContain(frase)
+  })
+
   // Regresión: lo normal sigue saliendo igual.
   it('un nombre sin HTML sale tal cual, con acentos', async () => {
     await emailService.sendReservationCancelledEmail('a@correo.mx', { ...base, customerName: 'Ana Núñez', venueName: 'Estudio Sol' })

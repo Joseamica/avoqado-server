@@ -1,7 +1,7 @@
 {
   "pagina": "tpv/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "f0e620994283b643e0016189b2c4ec244d10a851",
+  "sourceRef": "4ca84629a4762a70bd34523ea4c1ccac3f3890fa",
   "version": "posterior a 2.25.0 (rama feat/hzbe9ff982-d1-tarjeta-al-llegar de la TPV, f0e620994); versionMin 2.25.2 supone que la versión que sale antes, sin esto, es la 2.25.1: se confirma al publicar",
   "pasos": [
     {
@@ -383,6 +383,21 @@
       "ruta": "*Ya llegó*, *Listo* y *Entregado* esperan medio segundo sin toques cuando la lista se mueve",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt",
       "linea": 961
+    },
+    {
+      "ruta": "Nota «Pagado con paquete»",
+      "archivo": "avoqado-server/src/services/credits/paqueteDelPedido.ts",
+      "linea": 14
+    },
+    {
+      "ruta": "Aviso «Este pedido trae algo pagado con paquete…»",
+      "archivo": "avoqado-server/src/services/online-ordering/card/guards.ts",
+      "linea": 67
+    },
+    {
+      "ruta": "En $0, *Ya llegó* lo deja pagado: ya no se cancela",
+      "archivo": "avoqado-server/src/services/online-ordering/alLlegar/yaLlego.service.ts",
+      "linea": 241
     }
   ],
   "aparato": {

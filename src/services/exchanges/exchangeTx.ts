@@ -234,6 +234,7 @@ export async function prepareExchangeInTx(
       soldByWeight: line.product?.soldByWeight ?? false,
       remainingQtyOrder: left,
       serialized: line.serialized,
+      pagadoConPaquete: line.pagadoConPaquete,
     })
     if (reason) notReturnable(reason, line.id, left)
     if (!Number.isSafeInteger(r.quantity) || r.quantity < 1 || r.quantity > left) notReturnable('ALREADY_RETURNED', line.id, left)

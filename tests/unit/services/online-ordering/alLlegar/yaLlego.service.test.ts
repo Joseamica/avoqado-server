@@ -293,6 +293,9 @@ describe('yaLlego: la caja convierte el pedido guardado en el folio normal', () 
       requiresAcceptance: false,
       channel: 'QR',
       beneficios: { customerId: CLIENTA, eleccion: { premioId: PREMIO, puntos: 50, cupon: 'HOLA' } },
+      // hz:a5bfc2b4:D1: lo cubierto con su paquete se gastó al pedir.
+      paquete: 'YA_GASTADO',
+      ahora: LLEGA,
       validarTotal: expect.any(Function),
     })
     expect(opciones).toEqual({ cierreEnCero: CIERRE, reloj: expect.any(Function) })

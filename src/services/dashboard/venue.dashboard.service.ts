@@ -247,15 +247,23 @@ export async function getVenueById(
  * otros) antes de operar sobre un venue. Antes llamaban a `getVenueById`, que carga
  * el objeto completo con sus relaciones: pagar ese costo sólo para verificar
  * existencia fue la causa del incidente del 2026-09-01. Esto consulta UN campo.
+ *
+ * `oOperativa` (`esPanelConSucursal`): acepta además una sucursal operativa de OTRA organización; suspendida o cerrada, no: rumbo A
+ * del founder (hz:82a72277:D2), como `sinFiltroParaEscribir`, en la misma consulta (hz:76b83345:D3).
  */
-export async function assertVenueAccessible(orgId: string, venueId: string, options?: { skipOrgCheck?: boolean }): Promise<void> {
-  const whereClause: any = { id: venueId }
+export async function assertVenueAccessible(
+  orgId: string,
+  venueId: string,
+  options?: { skipOrgCheck?: boolean; oOperativa?: boolean },
+): Promise<void> {
+  const where: Prisma.VenueWhereInput = { id: venueId }
   if (!options?.skipOrgCheck) {
-    whereClause.organizationId = orgId
+    if (options?.oOperativa) where.OR = [{ organizationId: orgId }, { status: { in: OPERATIONAL_VENUE_STATUSES } }]
+    else where.organizationId = orgId
   }
 
   const venue = await prisma.venue.findFirst({
-    where: whereClause,
+    where,
     select: { id: true },
   })
   if (!venue) {

@@ -294,10 +294,20 @@ export type SuscripcionDelContrato = Pick<HibridoVencido, 'id' | 'purchaseId' | 
  * cancela sin cobrar nada más (`CANCELADA`). Una renovación cobrada a tiempo y sin entregar se entrega (antes de `endedAt`, que la dejaría
  * sin concesiones) y no se cancela (`ENTREGADA`); si no se puede entregar (no cuadra), se abre su caso de dinero y el error sigue: el log
  * solo no es un control. Con el cobro en proceso en Stripe, `EN_PROCESO`. Fuera de toda transacción; repetirlo no cancela dos veces.
+ * `hasta` (hz:126035cb:D19, cancelar una función suelta sin cobrar): el fin de lo pagado que leyó quien llama. Un mes posterior ya entregado
+ * también gana (`ENTREGADA`): sin él, el aviso de Stripe que se adelanta haría cancelar un mes pagado. El devuelto no: no cubre nada.
  */
-export async function cerrarLaSuscripcion(venueId: string, h: SuscripcionDelContrato): Promise<'CANCELADA' | 'ENTREGADA' | 'EN_PROCESO'> {
+export async function cerrarLaSuscripcion(
+  venueId: string,
+  h: SuscripcionDelContrato,
+  hasta?: Date,
+): Promise<'CANCELADA' | 'ENTREGADA' | 'EN_PROCESO'> {
   const periodos = await prisma.hybridPaymentPeriod.findMany({
-    where: { venueId, stripeSubscriptionId: h.stripeSubscriptionId },
+    where: {
+      venueId,
+      stripeSubscriptionId: h.stripeSubscriptionId,
+      ...(hasta ? { OR: [{ endsAt: { lte: hasta } }, { revertidoAt: { not: null } }] } : {}),
+    },
     select: { stripeInvoiceId: true },
     // Los más nuevos, como la página de facturas de Stripe: cada pagada de esa página encuentra aquí su periodo.
     orderBy: [{ endsAt: 'desc' }, { id: 'desc' }],
@@ -385,6 +395,15 @@ export async function abrirCasoDeFacturaSinEntregar(
 }
 
 /**
+ * La compra que, pagada y sin entregar, deja su caso y termina sola. La de un plan v2: va solo en su compra y se reconoce por su línea (ola
+ * r3 #2a: los contratos pueden no haberse guardado). Y hz:e5b93316:D6: la que reemplaza algo que ya pagaba (pasar a Gratis conservando
+ * funciones): pudo quedarse sin lo de antes y sin lo nuevo. Las demás de campaña, como siempre.
+ */
+const cambiaDePlan = async (quote: Prisma.JsonValue) =>
+  !!(quote as { replaces?: string[] } | null)?.replaces?.length ||
+  (await import('@/services/launchCampaigns/hybridLifecycle.service')).llevaPlanNuevo(quote)
+
+/**
  * Codex b1e r1 #4: la PRIMERA factura de una compra de un plan v2 (todavía sin entregar: no COMPLETED) que Stripe cobró y que, pasado su
  * plazo de pago + 1 h, sigue sin entregarse abre el mismo caso de dinero que una renovación pagada sin entregar (misma categoría y llave
  * por factura: uno solo por factura). Lo llama el conciliador de compras cuando su reintento falla; antes del plazo, sin la factura
@@ -410,9 +429,7 @@ export async function abrirCasoDeCompraPagadaSinEntregar(venueId: string, purcha
   }
   if (!compra?.paymentExpiresAt) return
   if (compra.paymentExpiresAt.getTime() + MARGEN_DEL_PLAZO_MS > Date.now()) return
-  // Un plan v2 va solo en su compra: se reconoce por su línea (ola r3 #2a: los contratos pueden no haberse guardado). Una campaña v1, no.
-  const lineas = (compra.quote as { lines?: Array<{ planId?: string | null }> } | null)?.lines ?? []
-  if (!lineas.some(linea => linea.planId)) return
+  if (!(await cambiaDePlan(compra.quote))) return
   // Ola r3 #2a: si la entrega nunca guardó su factura, se lee de la suscripción que anotó el paso de Stripe.
   const { initialInvoiceId, stripeSubscriptionId, stripeCustomerId } = compra
   const { factura: invoiceId, suscripcion } = initialInvoiceId
@@ -448,14 +465,14 @@ export async function abrirCasoDeCompraPagadaSinEntregar(venueId: string, purcha
  * nada.
  */
 export async function terminarCompraSinEntregar(venueId: string, purchaseId: string): Promise<void> {
-  const { cerrarIntentoEnLaBase, llevaPlanNuevo } = await import('@/services/launchCampaigns/hybridLifecycle.service')
+  const { cerrarIntentoEnLaBase } = await import('@/services/launchCampaigns/hybridLifecycle.service')
   const plazo = Date.now() - MARGEN_DEL_PLAZO_MS
   const laQueToca = async () => {
     const compra = await prisma.hybridPurchase.findFirst({
       where: { id: purchaseId, venueId, status: { in: COMPRA_SIN_TERMINAR }, paymentExpiresAt: { lte: new Date(plazo) } },
       select: { quote: true, stripeSubscriptionId: true, stripeCustomerId: true, paymentExpiresAt: true, cobroAlVencerId: true },
     })
-    return compra && llevaPlanNuevo(compra.quote) ? compra : null
+    return compra && (await cambiaDePlan(compra.quote)) ? compra : null
   }
   if (!(await laQueToca())) return
   await conCandadoDeLaEntrega(purchaseId, async assertLive => {

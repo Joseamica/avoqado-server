@@ -90,12 +90,13 @@ export function errorDejaFuera(desde: Date, timezone: string, audiencia: Audienc
 /**
  * hz:79185340:D6 (founder, «A», 17-dic) · un Ilimitado que cuenta desde la primera clase no se reserva al revés: una clase más temprana que
  * dejaría fuera del periodo otra que HOY cabe se rechaza (si no, 30 días darían más de 30). Es de la compra, no del renglón: frena también
- * el otro producto de un paquete con Ilimitado. `sinReserva` = la que se canjea o se mueve (no se cuenta a sí misma). Sin candado propio:
- * quien llama ya corre en SERIALIZABLE, y tomar la compra aquí invertiría el orden saldo → compra del cambio de clase.
+ * el otro producto de un paquete con Ilimitado. `sinReserva` = la que se canjea o se mueve (no se cuenta a sí misma); un pedido en línea no
+ * tiene. Sin candado propio: quien llama ya corre en SERIALIZABLE, o ya tiene la compra bajo candado (`gastarPaqueteEnTx`), y tomar la compra
+ * aquí invertiría el orden saldo → compra del cambio de clase.
  */
 export async function exigirPeriodo(
   tx: Prisma.TransactionClient,
-  args: { purchaseId: string; startsAt: Date; sinReserva: string; timezone: string; audiencia?: Audiencia },
+  args: { purchaseId: string; startsAt: Date; sinReserva?: string; timezone: string; audiencia?: Audiencia },
 ): Promise<void> {
   const compra = await tx.creditPackPurchase.findFirst({
     where: { id: args.purchaseId, daysFromFirstClass: { not: null }, itemBalances: { some: { unlimited: true } } },

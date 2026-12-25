@@ -2405,7 +2405,7 @@
       "nombre": "Clase",
       "origen": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt:120",
       "quienLaVe": "Ruta en app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:754; el título es el nombre de la clase («Clase» mientras carga). Al tocar una clase en Calendario (app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:621); reservas prendidas y plan con featureCode RESERVATIONS (app/src/main/java/com/avoqado/pos/navigation/MainTabsPolicy.kt:37; app/src/main/java/com/avoqado/pos/settings/MoreMenuViewModel.kt:188-189).",
-      "paginas": []
+      "paginas": ["android/reservas/ver-quien-llego-a-una-clase"]
     },
     {
       "id": "nav:\"class-sessions/{sessionId}/edit\"",
@@ -2642,7 +2642,7 @@
       "nombre": "Sí llegó",
       "origen": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt:325",
       "quienLaVe": "permiso `reservations:update` (o `reservations:*`; sin respaldo por rol, app/src/main/java/com/avoqado/pos/reservations/domain/ReservationsCapability.kt:20) (app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailViewModel.kt:83).",
-      "paginas": []
+      "paginas": ["android/reservas/ver-quien-llego-a-una-clase"]
     },
     {
       "id": "accion:nav:\"class-sessions/{sessionId}\"/cancelar-sesion",

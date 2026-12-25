@@ -1,5 +1,5 @@
 import crypto from 'crypto'
-import { Prisma } from '@prisma/client'
+import { AggregatorConnection, Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { utcTs } from '@/utils/sqlDates'
@@ -137,7 +137,10 @@ export async function claimPassOutbox(limit: number, now: Date): Promise<Array<{
 
 type OutboxRowWithConnection = Prisma.AggregatorOutboxGetPayload<{ include: { connection: true } }>
 
-function ctxOf(conn: OutboxRowWithConnection['connection']): ConnectionCtx {
+/** Lo que recibe el adaptador, con la llave ya descifrada (lanza si no se puede descifrar). */
+export function ctxOf(
+  conn: Pick<AggregatorConnection, 'id' | 'venueId' | 'provider' | 'externalPlaceId' | 'credentialCiphertext' | 'config'>,
+): ConnectionCtx {
   return {
     id: conn.id,
     venueId: conn.venueId,

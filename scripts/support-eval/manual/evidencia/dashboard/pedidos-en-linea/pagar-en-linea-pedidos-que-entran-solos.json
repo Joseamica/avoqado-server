@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "50c0a86177b986222ea81e360a851f2b58a020cc",
+  "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea",
   "version": "feat/hzbe9ff982-d1-tarjeta-al-llegar (DASHBOARD 50c0a8617, sin publicar)",
   "pasos": [
     {
@@ -199,7 +199,7 @@
     {
       "afirmacion": "Si la red no vuelve antes de los 10 min, ése se libera y no se cobra",
       "archivo": "avoqado-server/src/services/online-ordering/card/confirm.service.ts",
-      "linea": 229
+      "linea": 230
     },
     {
       "afirmacion": "El pagado sin nadie en caja ya está cobrado y espera en la sección de los pagados del panel",
@@ -226,7 +226,7 @@
     {
       "ruta": "Antes: o antes, si cierra la tienda",
       "archivo": "avoqado-server/src/services/online-ordering/card/confirm.service.ts",
-      "linea": 180
+      "linea": 181
     },
     {
       "ruta": "Antes: sin Stripe, «Para cobrar con tarjeta en línea, date de alta en Stripe.»",
