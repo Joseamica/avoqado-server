@@ -1,9 +1,10 @@
-import { NotificationPriority, NotificationType, Prisma } from '@prisma/client'
+import { NotificationPriority, NotificationType, Prisma, type Notification } from '@prisma/client'
 import logger from '@/config/logger'
 import { palabrasDelPaquete, tiposDe } from '@/services/credits/palabrasDelPaquete'
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
 import { avisoDelReclamoDeVenta, etapaDelReclamo, type DatosDelAviso, type Etapa } from '@/services/payments/avisoDelReclamoDeVenta'
 import type { DisputeState } from '@/services/payments/providers/provider.interface'
+import { centavosDevueltosDeclarados } from '@/services/shared/devueltoDeUnCobro'
 import { nombreDeLaClienta } from '@/utils/nombreDeLaClienta'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
@@ -26,13 +27,23 @@ const SIN_NADA_QUE_HACER: Partial<Record<Etapa, string>> = {
 /** Terminó sin que el negocio perdiera nada: sólo se avisa si antes se avisó del reclamo. */
 const terminoBien = (etapa: Etapa) => etapa === 'GANADO' || etapa === 'CONSULTA_CERRADA'
 
-type Visto = { estado: string | null; etapa: Etapa | null; avisada: Etapa | null }
-type Venta = Pick<DatosDelAviso, 'quien' | 'venta' | 'saldo'> & {
+/** `devueltoAvisado`: hz:866db0a4:D1, lo reembolsado (centavos) que ya contó el último aviso; así no sale otro por lo mismo. */
+type Visto = { estado: string | null; etapa: Etapa | null; avisada: Etapa | null; devueltoAvisado?: number | null }
+export type Venta = Pick<DatosDelAviso, 'quien' | 'venta' | 'saldo'> & {
   entityType: string
   entityId: string
   actionUrl: string
   actionLabel: string
+  moneda: string
+  /** El paquete ya está «Reembolsado» en Avoqado. */
+  cancelada: boolean
+  /** El cobro de una liga o un pedido, con lo que Avoqado ya tiene anotado como reembolsado. */
+  cobro: { id: string; processorData: unknown } | null
 }
+
+/** hz:866db0a4:D1: lo reembolsado de una liga de pago que Avoqado todavía no tiene anotado (centavos). */
+export const porRegistrar = (v: Venta, devueltoCents: number) =>
+  v.venta.tipo === 'PAGO' ? Math.max(0, devueltoCents - centavosDevueltosDeclarados(v.cobro?.processorData)) : 0
 
 const faltaAvisar = (etapa: Etapa, avisada: Etapa | null) =>
   etapa !== 'REVISAR' && etapa !== avisada && (avisada !== null || !terminoBien(etapa))
@@ -65,16 +76,13 @@ export async function aplicarReclamosDeVentas(
   )
   if (ventas.size === 0) return
 
-  // Import tardío, como en `devolucionDelDeposito.ts`: ese módulo arrastra los sockets y la reconciliación de la terminal.
-  const { duenosYGerentes } = await import('@/services/tpv/avisoDeCobroTardio')
-  const destinatarios = (await duenosYGerentes(cuenta.venueId)).map(d => d.staffId)
-  const { timezone } = await prisma.venue.findUniqueOrThrow({ where: { id: cuenta.venueId }, select: { timezone: true } })
+  const { destinatarios, zona } = await aQuienSeAvisa(cuenta.venueId)
   const fallas: unknown[] = []
   for (const reclamo of porVer) {
     const venta = reclamo.paymentIntentId ? ventas.get(reclamo.paymentIntentId) : undefined
     if (!venta) continue
     try {
-      await aplicar({ cuenta, reclamo, venta, destinatarios, zona: timezone, ahora })
+      await aplicar({ cuenta, reclamo, venta, destinatarios, zona, ahora })
     } catch (error) {
       logger.error('❌ [RECLAMOS] No se pudo aplicar un reclamo', { disputeId: reclamo.id, venueId: cuenta.venueId, error })
       fallas.push(error)
@@ -83,8 +91,17 @@ export async function aplicarReclamosDeVentas(
   if (fallas.length > 0) throw fallas[0]
 }
 
+/** El dueño y los gerentes, y la zona en que leen las fechas. */
+export async function aQuienSeAvisa(venueId: string): Promise<{ destinatarios: string[]; zona: string | null }> {
+  // Import tardío, como en `devolucionDelDeposito.ts`: ese módulo arrastra los sockets y la reconciliación de la terminal.
+  const { duenosYGerentes } = await import('@/services/tpv/avisoDeCobroTardio')
+  const destinatarios = (await duenosYGerentes(venueId)).map(d => d.staffId)
+  const { timezone } = await prisma.venue.findUniqueOrThrow({ where: { id: venueId }, select: { timezone: true } })
+  return { destinatarios, zona: timezone }
+}
+
 /** De qué venta es cada pago, por el PaymentIntent y nunca por la metadata: el paquete no la trae en el pago y el negocio la puede editar. */
-async function ventasDe(cuenta: { id: string; venueId: string }, pagos: string[], ahora: Date): Promise<Map<string, Venta>> {
+export async function ventasDe(cuenta: { id: string; venueId: string }, pagos: string[], ahora: Date): Promise<Map<string, Venta>> {
   const ventas = new Map<string, Venta>()
   if (pagos.length === 0) return ventas
   const cliente = { select: { firstName: true, lastName: true, phone: true, email: true } }
@@ -100,8 +117,10 @@ async function ventasDe(cuenta: { id: string; venueId: string }, pagos: string[]
     distinct: ['processorId'],
     take: pagos.length,
     select: {
+      id: true,
       processorId: true,
-      checkoutSessions: { select: { description: true }, take: 1 },
+      processorData: true,
+      checkoutSessions: { select: { description: true, currency: true }, take: 1 },
       order: {
         select: {
           id: true,
@@ -115,7 +134,7 @@ async function ventasDe(cuenta: { id: string; venueId: string }, pagos: string[]
       },
     },
   })
-  for (const { processorId, order, checkoutSessions } of cobros)
+  for (const { id, processorId, processorData, order, checkoutSessions } of cobros)
     ventas.set(processorId!, {
       quien:
         nombreDeLaClienta(order.customer) ||
@@ -133,6 +152,9 @@ async function ventasDe(cuenta: { id: string; venueId: string }, pagos: string[]
       entityId: order.id,
       actionUrl: `orders/${order.id}`,
       actionLabel: 'Ver venta',
+      moneda: (checkoutSessions[0]?.currency ?? 'MXN').toUpperCase(),
+      cancelada: false,
+      cobro: { id, processorData },
     })
 
   const compras = await prisma.creditPackPurchase.findMany({
@@ -142,9 +164,10 @@ async function ventasDe(cuenta: { id: string; venueId: string }, pagos: string[]
       id: true,
       stripePaymentIntentId: true,
       status: true,
+      currency: true,
       expiresAt: true,
       customer: cliente,
-      creditPack: { select: { name: true } },
+      creditPack: { select: { name: true, currency: true } },
       itemBalances: {
         select: {
           remainingQuantity: true,
@@ -175,6 +198,9 @@ async function ventasDe(cuenta: { id: string; venueId: string }, pagos: string[]
       entityId: c.id,
       actionUrl: 'menumaker/credit-packs#purchases',
       actionLabel: 'Ver compras',
+      moneda: (c.currency || c.creditPack.currency || 'MXN').toUpperCase(),
+      cancelada: c.status === 'REFUNDED',
+      cobro: null,
     })
   }
   return ventas
@@ -201,6 +227,7 @@ async function aplicar(p: {
     devueltoCents: r.amountRefundedCents,
     contestado: r.status.endsWith('under_review'),
     limite: r.dueBy,
+    porRegistrarCents: etapa === 'CONSULTA_CERRADA' ? porRegistrar(venta, r.amountRefundedCents) : 0,
     zona: p.zona,
     ahora,
   })
@@ -224,30 +251,14 @@ async function aplicar(p: {
       const antes = caso.observedState
       if (alDia(r, antes)) return []
 
-      const filas = []
       // Sin nadie a quién avisar no hay «ya se avisó»: se vuelve a probar a la hora.
-      if (texto && faltaAvisar(etapa, antes.avisada))
-        for (const recipientId of p.destinatarios)
-          filas.push(
-            await tx.notification.create({
-              data: {
-                recipientId,
-                venueId,
-                // Uno que ya existe: con uno nuevo, el POS de iOS pierde toda su lista de avisos.
-                type: NotificationType.PAYMENT_RECEIVED,
-                priority: NotificationPriority.HIGH,
-                ...texto,
-                entityType: venta.entityType,
-                entityId: venta.entityId,
-                actionUrl: venta.actionUrl,
-                actionLabel: venta.actionLabel,
-              },
-            }),
-          )
+      const filas = texto && faltaAvisar(etapa, antes.avisada) ? await crearAvisos(tx, { venueId, venta, texto, a: p.destinatarios }) : []
       const observedState = {
         estado: r.status,
         etapa,
         avisada: filas.length > 0 ? etapa : antes.avisada,
+        // «Recuperaste los $500» no habla de lo reembolsado: ése no cuenta.
+        devueltoAvisado: filas.length > 0 && etapa !== 'GANADO' ? r.amountRefundedCents : (antes.devueltoAvisado ?? null),
         limite: r.dueBy?.toISOString() ?? null,
         razon: r.reason,
       }
@@ -260,6 +271,39 @@ async function aplicar(p: {
     { etiqueta: 'aplicarReclamoDeVenta' },
   )
 
+  await emitirAvisos(venueId, venta, avisos)
+}
+
+type Destino = Pick<Venta, 'entityType' | 'entityId' | 'actionUrl' | 'actionLabel'>
+
+/** Un aviso en la campanita por persona, dentro de la transacción del caso. */
+export async function crearAvisos(
+  tx: Prisma.TransactionClient,
+  i: { venueId: string; venta: Destino; texto: { title: string; message: string }; a: string[] },
+): Promise<Notification[]> {
+  const filas = []
+  for (const recipientId of i.a)
+    filas.push(
+      await tx.notification.create({
+        data: {
+          recipientId,
+          venueId: i.venueId,
+          // Uno que ya existe: con uno nuevo, el POS de iOS pierde toda su lista de avisos.
+          type: NotificationType.PAYMENT_RECEIVED,
+          priority: NotificationPriority.HIGH,
+          ...i.texto,
+          entityType: i.venta.entityType,
+          entityId: i.venta.entityId,
+          actionUrl: i.venta.actionUrl,
+          actionLabel: i.venta.actionLabel,
+        },
+      }),
+    )
+  return filas
+}
+
+/** En vivo, ya guardados. */
+export async function emitirAvisos(venueId: string, venta: Destino, avisos: Notification[]): Promise<void> {
   if (avisos.length === 0) return
   const { default: socketManager } = await import('@/communication/sockets')
   for (const n of avisos) {
@@ -286,14 +330,22 @@ async function aplicar(p: {
 /** Sólo al cambiar de etapa: uno que ya cerró una persona no se reabre a la hora siguiente. */
 function comoQuedaElCaso(etapa: Etapa, loCerroAlguien: boolean, ahora: Date): Prisma.MoneyAnomalyUpdateInput {
   const resolution = SIN_NADA_QUE_HACER[etapa]
-  if (!resolution)
-    return {
-      resolvedAt: null,
-      resolvedBy: null,
-      resolution: null,
-      resolutionKind: null,
-      escalatedAt: null,
-      dueAt: new Date(ahora.getTime() + PLAZO_MS),
-    }
-  return loCerroAlguien ? {} : { resolvedAt: ahora, resolvedBy: 'SYSTEM', resolution, resolutionKind: 'EXPLICADO', dueAt: null }
+  if (!resolution) return casoAbierto(ahora)
+  return loCerroAlguien ? {} : casoCerrado(ahora, resolution)
 }
+
+export const casoAbierto = (ahora: Date) => ({
+  resolvedAt: null,
+  resolvedBy: null,
+  resolution: null,
+  resolutionKind: null,
+  escalatedAt: null,
+  dueAt: new Date(ahora.getTime() + PLAZO_MS),
+})
+export const casoCerrado = (ahora: Date, resolution: string) => ({
+  resolvedAt: ahora,
+  resolvedBy: 'SYSTEM',
+  resolution,
+  resolutionKind: 'EXPLICADO',
+  dueAt: null,
+})

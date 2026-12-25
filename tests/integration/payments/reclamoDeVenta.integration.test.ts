@@ -1,6 +1,7 @@
 /**
  * Integration (REAL DB) — un cliente reclama a su banco un paquete, una liga o un pedido en línea (hz:0e9fdf20:D7): de qué venta es, a quién
- * se le avisa y cómo queda su caso de dinero. Los reclamos llegan ya leídos de Stripe.
+ * se le avisa y cómo queda su caso de dinero. Los reclamos llegan ya leídos de Stripe. Al final, lo que el negocio reembolsó desde su propio
+ * Stripe (hz:866db0a4:D1), que comparte la venta, los avisos y el caso.
  */
 process.env.NODE_ENV = process.env.NODE_ENV || 'test'
 
@@ -13,7 +14,8 @@ jest.mock('@/communication/sockets', () => {
 import '../../__helpers__/integration-setup'
 import { Prisma, ProductType, StaffRole } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
-import type { DisputeState } from '@/services/payments/providers/provider.interface'
+import { aplicarDevolucionesDeVentas, CATEGORIA_DEVOLUCION_DE_VENTA, llaveDeLaDevolucion } from '@/services/payments/devolucionDeVenta'
+import type { AccountRefund, DisputeState } from '@/services/payments/providers/provider.interface'
 import { aplicarReclamosDeVentas, CATEGORIA_RECLAMO_DE_VENTA, llaveDelReclamo } from '@/services/payments/reclamoDeVenta'
 
 const RUN = Date.now()
@@ -215,6 +217,7 @@ describe('aplicarReclamosDeVentas (integration, real DB)', () => {
     await prisma.menuCategory.deleteMany({ where: venues })
     await prisma.customer.deleteMany({ where: venues })
     await prisma.checkoutSession.deleteMany({ where: { ecommerceMerchant: venues } })
+    await prisma.reservation.deleteMany({ where: venues })
     await prisma.payment.deleteMany({ where: venues })
     await prisma.order.deleteMany({ where: venues })
     await prisma.ecommerceMerchant.deleteMany({ where: venues })
@@ -445,5 +448,357 @@ describe('aplicarReclamosDeVentas (integration, real DB)', () => {
     expect(await casoDe(bueno)).not.toBeNull()
     await pasa(n, { ...malo, amountCents: 120_000 }, bueno)
     expect(await avisos(n)).toHaveLength(4)
+  })
+
+  // hz:866db0a4:D1: el DUEÑO reembolsa en su propio panel de Stripe. Las devoluciones llegan ya leídas de Stripe.
+  describe('reembolsado desde el Stripe del negocio, no en Avoqado', () => {
+    type Parte = [cents: number, status?: AccountRefund['status']]
+    /** Las devoluciones de UN cobro como las lee Stripe: lo devuelto del cargo ya trae las pendientes y ya no las que fallaron. */
+    const devuelto = (pi: string | null, partes: Parte[], cargo = 120_000): AccountRefund[] =>
+      partes.map(([amountCents, status = 'SUCCEEDED'], i) => ({
+        refundId: `re_${pi}_${i}`,
+        status,
+        amountCents,
+        failureReason: null,
+        createdAt: AHORA,
+        paymentIntentId: pi,
+        chargeAmountCents: cargo,
+        chargeRefundedCents: partes.filter(([, s]) => s !== 'FAILED' && s !== 'CANCELED').reduce((suma, [c]) => suma + c, 0),
+      }))
+    const TODO: Parte[] = [[120_000]]
+    const revisa = (n: Negocio, ...d: AccountRefund[][]) => aplicarDevolucionesDeVentas(n, d.flat(), AHORA)
+    const caso = (pi: string) =>
+      prisma.moneyAnomaly.findUnique({
+        where: { stripeEventId_category: { stripeEventId: llaveDeLaDevolucion(pi), category: CATEGORIA_DEVOLUCION_DE_VENTA } },
+      })
+    const cierra = (pi: string) =>
+      prisma.moneyAnomaly.updateMany({
+        where: { stripeEventId: llaveDeLaDevolucion(pi) },
+        data: { resolvedAt: new Date(), resolvedBy: 'persona', resolution: 'ya vi', resolutionKind: 'EXPLICADO' },
+      })
+    /** «Reembolsar» en Paquetes de Créditos › Compras. */
+    const reembolsaEnAvoqado = async (id: string) => {
+      await prisma.creditItemBalance.updateMany({ where: { creditPackPurchaseId: id }, data: { remainingQuantity: 0 } })
+      await prisma.creditPackPurchase.update({ where: { id }, data: { status: 'REFUNDED' } })
+    }
+    const ABIERTO = { resolvedAt: null, dueAt: en(3) }
+    const CERRADO = { resolvedBy: 'SYSTEM', resolutionKind: 'EXPLICADO', dueAt: null }
+
+    it('🔴 paquete completo con clases vivas: avisa al dueño y al gerente (no al mesero), en vivo, y abre su caso; no toca sus clases', async () => {
+      const n = await negocio()
+      const { pi, id } = await paquete(n)
+      await revisa(n, devuelto(pi, TODO))
+      const filas = await avisos(n)
+      expect(filas.map(f => f.recipientId).sort()).toEqual(n.gente)
+      expect(filas[0]).toMatchObject({
+        type: 'PAYMENT_RECEIVED',
+        priority: 'HIGH',
+        title: 'Se reembolsaron en Stripe los $1,200 del paquete «8 clases» de Ana',
+        message: expect.stringMatching(
+          /^Le quedan 5 clases: para quitárselas, busca «Ana» en Paquetes de Créditos › Compras .* «Reembolsar»/,
+        ),
+        entityType: 'CreditPackPurchase',
+        entityId: id,
+        actionUrl: 'menumaker/credit-packs#purchases',
+        actionLabel: 'Ver compras',
+      })
+      expect(emitir.mock.calls.map(([a]) => a.recipientId).sort()).toEqual(n.gente)
+      expect(await caso(pi)).toMatchObject({
+        ...ABIERTO,
+        venueId: n.venueId,
+        amount: new Prisma.Decimal(1200),
+        expectedState: { paymentIntentId: pi, merchantId: n.id, CreditPackPurchase: id },
+        observedState: { cobrado: '1200.00', devuelto: '1200.00', avisado: '1200.00', rechazado: '0.00' },
+      })
+      expect(await prisma.creditPackPurchase.findUnique({ where: { id }, include: { itemBalances: true } })).toMatchObject({
+        status: 'ACTIVE',
+        itemBalances: [expect.objectContaining({ remainingQuantity: 5 })],
+      })
+    })
+
+    it('🔴 la misma leída cada hora, y tres procesos a la vez: un solo aviso por persona y un solo caso', async () => {
+      const n = await negocio()
+      const { pi } = await paquete(n)
+      const parte = devuelto(pi, [[30_000]])
+      await Promise.all([revisa(n, parte), revisa(n, parte), revisa(n, parte)])
+      await revisa(n, parte)
+      expect(await avisos(n)).toHaveLength(2)
+      expect(await prisma.moneyAnomaly.count({ where: { stripeEventId: llaveDeLaDevolucion(pi) } })).toBe(1)
+      // Con el caso ya creado, lo único que los forma es el candado de su fila.
+      const entera = devuelto(pi, [[30_000], [90_000]])
+      await Promise.all([revisa(n, entera), revisa(n, entera), revisa(n, entera)])
+      expect(await avisos(n)).toHaveLength(4)
+    })
+
+    it('por partes: cada una avisa con el total que va, y sólo la que completa abre el caso', async () => {
+      const n = await negocio()
+      const { pi } = await paquete(n)
+      await revisa(n, devuelto(pi, [[30_000]]))
+      expect(await caso(pi)).toMatchObject({ ...CERRADO, amount: new Prisma.Decimal(300) })
+      await revisa(n, devuelto(pi, [[30_000], [20_000]]))
+      await revisa(n, devuelto(pi, [[30_000], [20_000], [70_000]]))
+      expect(await titulos(n)).toEqual([
+        'Se reembolsaron en Stripe $300 del paquete «8 clases» de Ana',
+        'Se reembolsaron en Stripe $500 del paquete «8 clases» de Ana',
+        'Se reembolsaron en Stripe los $1,200 del paquete «8 clases» de Ana',
+      ])
+      expect((await avisos(n))[0].message).toContain(
+        'Van $300 reembolsados de los $1,200 que pagó. Le quedan 5 clases: si quieres descontarle',
+      )
+      expect(await caso(pi)).toMatchObject({ ...ABIERTO, amount: new Prisma.Decimal(1200) })
+    })
+
+    it('🔴 pendiente: no dice nada hasta que el dinero sale, y con otra ya hecha sólo cuenta la hecha', async () => {
+      const n = await negocio()
+      const [sola, conOtra] = [await paquete(n), await paquete(n)]
+      await revisa(n, devuelto(sola.pi, [[120_000, 'PENDING']]))
+      expect(await avisos(n)).toEqual([])
+      expect(await caso(sola.pi)).toBeNull()
+      await revisa(
+        n,
+        devuelto(conOtra.pi, [
+          [90_000, 'PENDING'],
+          [30_000, 'SUCCEEDED'],
+        ]),
+      )
+      await revisa(n, devuelto(sola.pi, TODO))
+      expect(await titulos(n)).toEqual([
+        'Se reembolsaron en Stripe $300 del paquete «8 clases» de Ana',
+        'Se reembolsaron en Stripe los $1,200 del paquete «8 clases» de Ana',
+      ])
+    })
+
+    it.each(['FAILED', 'CANCELED'] as const)('%s sin haberse avisado: no dice ni guarda nada', async status => {
+      const n = await negocio()
+      const { pi } = await paquete(n)
+      await revisa(n, devuelto(pi, [[120_000, status]]))
+      expect(await avisos(n)).toEqual([])
+      expect(await caso(pi)).toBeNull()
+    })
+
+    it('🔴 Stripe la dio por hecha y días después el banco la rebotó: lo corrige, el caso sigue abierto, y si la repite vuelve a avisar', async () => {
+      const n = await negocio()
+      const { pi } = await paquete(n)
+      const rebotada = devuelto(pi, [[120_000, 'FAILED']])
+      await revisa(n, devuelto(pi, TODO))
+      await revisa(n, rebotada)
+      await revisa(n, rebotada)
+      const COMPLETA = 'Se reembolsaron en Stripe los $1,200 del paquete «8 clases» de Ana'
+      const REBOTADA = 'No se completó el reembolso de $1,200 del paquete «8 clases» de Ana'
+      expect((await avisos(n)).map(a => a.title)).toEqual([COMPLETA, COMPLETA, REBOTADA, REBOTADA])
+      expect(await caso(pi)).toMatchObject({
+        ...ABIERTO,
+        amount: new Prisma.Decimal(1200),
+        observedState: { devuelto: '0.00', avisado: '0.00', rechazado: '1200.00' },
+      })
+      await revisa(n, devuelto(pi, [[120_000], [120_000, 'FAILED']]))
+      expect((await avisos(n)).slice(4).map(a => a.title)).toEqual([COMPLETA, COMPLETA])
+      expect((await caso(pi))!.observedState).toMatchObject({ devuelto: '1200.00', rechazado: '0.00' })
+    })
+
+    it('🔴 el paquete ya estaba «Reembolsado» en Avoqado: no avisa ni deja pendiente; si el banco la rebota, eso sí lo dice', async () => {
+      const n = await negocio()
+      const { pi, id } = await paquete(n)
+      await reembolsaEnAvoqado(id)
+      await revisa(n, devuelto(pi, TODO))
+      expect(await avisos(n)).toEqual([])
+      expect(await caso(pi)).toMatchObject(CERRADO)
+      await revisa(n, devuelto(pi, [[120_000, 'FAILED']]))
+      expect(await titulos(n)).toEqual(['No se completó el reembolso de $1,200 del paquete «8 clases» de Ana'])
+      expect(await caso(pi)).toMatchObject(ABIERTO)
+    })
+
+    it('al quitarle las clases en Avoqado el caso se cierra solo; el que cerró una persona no se reabre sin algo nuevo', async () => {
+      const n = await negocio()
+      const [solo, persona] = [await paquete(n), await paquete(n)]
+      const lee = () => revisa(n, devuelto(solo.pi, TODO), devuelto(persona.pi, TODO))
+      await lee()
+      await reembolsaEnAvoqado(solo.id)
+      await cierra(persona.pi)
+      await lee()
+      expect(await caso(solo.pi)).toMatchObject(CERRADO)
+      expect(await caso(persona.pi)).toMatchObject({ resolvedBy: 'persona', resolution: 'ya vi' })
+      expect(await avisos(n)).toHaveLength(4)
+    })
+
+    it.each([
+      ['ya sin clases', { saldos: [{ queda: 0 }] }],
+      ['vencido', { compra: { expiresAt: en(-1) } }],
+    ])('paquete %s: lo dice sin mandar a quitar nada y no deja pendiente; si le regresa una clase, el caso se abre', async (_, o) => {
+      const n = await negocio()
+      const { pi, id } = await paquete(n, o)
+      await revisa(n, devuelto(pi, TODO))
+      expect((await avisos(n))[0].message).toBe('Ya no le queda nada por usar de ese paquete. Lo que ya reservó sigue en pie.')
+      expect(await caso(pi)).toMatchObject(CERRADO)
+      await prisma.creditPackPurchase.update({
+        where: { id },
+        data: { expiresAt: en(30), itemBalances: { updateMany: { where: {}, data: { remainingQuantity: 1 } } } },
+      })
+      await revisa(n, devuelto(pi, TODO))
+      expect(await caso(pi)).toMatchObject(ABIERTO)
+    })
+
+    it('ilimitado: completo abre su caso; en parte no se puede ajustar y lo dice', async () => {
+      const n = await negocio()
+      const ilimitado = { saldos: [{ queda: 99_999, ilimitado: true }] }
+      const [entero, parte] = [await paquete(n, ilimitado), await paquete(n, ilimitado)]
+      await revisa(n, devuelto(entero.pi, TODO))
+      await revisa(n, devuelto(parte.pi, [[30_000]]))
+      const textos = (await avisos(n)).map(a => a.message)
+      expect(textos[0]).toContain('Todavía puede usar su paquete: para quitárselo')
+      expect(textos[2]).toContain('Todavía puede usar su paquete: acuerda con el cliente cómo queda.')
+      expect(await caso(entero.pi)).toMatchObject(ABIERTO)
+      expect(await caso(parte.pi)).toMatchObject(CERRADO)
+    })
+
+    it('🔴 liga de pago: abre su pago y dice cómo anotarlo; anotado en Avoqado, el caso se cierra solo y no cambia la venta', async () => {
+      const n = await negocio()
+      const { pi, orderId } = await venta(n, { titulo: 'Anticipo pastel de boda', order: { customerName: 'Luz', paymentStatus: 'PAID' } })
+      const pago = await prisma.payment.findFirstOrThrow({ where: { processorId: pi } })
+      const todo = devuelto(pi, [[50_000]], 50_000)
+      await revisa(n, todo)
+      const [aviso] = await avisos(n)
+      expect(aviso).toMatchObject({
+        title: 'Se reembolsaron en Stripe los $500 de «Anticipo pastel de boda» de Luz',
+        message: expect.stringContaining('toca ⋯ › «Emitir reembolso» y pon $500.'),
+        actionUrl: `payments/${pago.id}`,
+        actionLabel: 'Ver pago',
+        entityType: 'Order',
+        entityId: orderId,
+      })
+      expect(await caso(pi)).toMatchObject(ABIERTO)
+      expect(await prisma.order.findUnique({ where: { id: orderId } })).toMatchObject({ paymentStatus: 'PAID' })
+      await prisma.payment.update({ where: { id: pago.id }, data: { processorData: { refundedAmountCents: 50_000, refundedAmount: 500 } } })
+      await revisa(n, todo)
+      expect(await caso(pi)).toMatchObject(CERRADO)
+      expect(await avisos(n)).toHaveLength(2)
+    })
+
+    it('🔴 la liga ya se había reembolsado en Avoqado («Emitir reembolso»): completa no avisa; en parte pide sólo lo que falta', async () => {
+      const n = await negocio()
+      const anotado = (cents: number) => ({ pago: { processorData: { refundedAmountCents: cents, refundedAmount: cents / 100 } } })
+      const [completa, falta] = [await venta(n, anotado(50_000)), await venta(n, anotado(20_000))]
+      await revisa(n, devuelto(completa.pi, [[50_000]], 50_000))
+      expect(await avisos(n)).toEqual([])
+      expect(await caso(completa.pi)).toMatchObject(CERRADO)
+      await revisa(n, devuelto(falta.pi, [[50_000]], 50_000))
+      expect((await avisos(n))[0].message).toContain('y pon $300.')
+    })
+
+    it('🔴 no es de aquí: pedido en línea, depósito de una cita, cobro propio del negocio o de otra sucursal; la venta que se registra tarde sí avisa', async () => {
+      const [n, otro] = [await negocio(), await negocio()]
+      const pedido = await venta(n, { enLinea: true })
+      const deposito = `pi_${alAzar()}`
+      await prisma.reservation.create({
+        data: {
+          venueId: n.venueId,
+          confirmationCode: `IT-${alAzar()}`,
+          cancelSecret: alAzar(),
+          startsAt: en(1),
+          endsAt: en(1.1),
+          blockedEndsAt: en(1.1),
+          duration: 60,
+          depositStatus: 'PAID',
+          depositAmount: 200,
+          depositProcessorRef: deposito,
+          ecommerceMerchantId: n.id,
+        },
+      })
+      const tarde = await venta(n, { pago: { processorId: null } })
+      const deNadie = [pedido.pi, deposito, 'pi_del_negocio', (await paquete(otro)).pi, null]
+      await revisa(n, ...deNadie.map(pi => devuelto(pi, TODO)), devuelto(tarde.pi, [[50_000]], 50_000))
+      expect(await avisos(n)).toEqual([])
+      expect(await prisma.moneyAnomaly.count({ where: { venueId: n.venueId } })).toBe(0)
+      await tarde.cobro()
+      await revisa(n, devuelto(tarde.pi, [[50_000]], 50_000))
+      expect(await avisos(n)).toHaveLength(2)
+    })
+
+    describe('con un reclamo al banco de por medio (D7)', () => {
+      const cerradaAlDevolver = { status: 'warning_closed', amountRefundedCents: 120_000 }
+
+      it('🔴 Stripe cerró la consulta al devolver y nunca se avisó del reclamo: avisa esta', async () => {
+        const n = await negocio()
+        const { pi } = await paquete(n)
+        await pasa(n, reclamo(pi, cerradaAlDevolver))
+        expect(await avisos(n)).toEqual([])
+        await revisa(n, devuelto(pi, TODO))
+        expect(await avisos(n)).toHaveLength(2)
+      })
+
+      it('🔴 el aviso del reclamo ya contó ese reembolso: no sale otro, pero el caso queda abierto mientras tenga clases', async () => {
+        const n = await negocio()
+        const { pi, id } = await paquete(n)
+        const r = reclamo(pi)
+        await pasa(n, r)
+        await pasa(n, { ...r, ...cerradaAlDevolver })
+        await revisa(n, devuelto(pi, TODO))
+        expect(await titulos(n)).toEqual([
+          'Reclamaron al banco los $1,200 del paquete «8 clases» de Ana',
+          'El banco cerró el reclamo del paquete «8 clases» de Ana',
+        ])
+        expect(await caso(pi)).toMatchObject(ABIERTO)
+        await reembolsaEnAvoqado(id)
+        await revisa(n, devuelto(pi, TODO))
+        expect(await caso(pi)).toMatchObject(CERRADO)
+        expect(await avisos(n)).toHaveLength(4)
+      })
+
+      it('🔴 reembolsó DESPUÉS del aviso del reclamo, o el aviso fue «Recuperaste los…», que no habla de reembolsos: avisa esta', async () => {
+        const n = await negocio()
+        const [despues, ganado] = [await paquete(n), await paquete(n)]
+        await pasa(n, reclamo(despues.pi))
+        await revisa(n, devuelto(despues.pi, [[30_000]]))
+        const g = reclamo(ganado.pi, { status: 'needs_response' })
+        await pasa(n, g)
+        await pasa(n, { ...g, status: 'won', amountRefundedCents: 30_000 })
+        await revisa(n, devuelto(ganado.pi, [[30_000]]))
+        expect((await avisos(n)).filter(a => a.title.startsWith('Se reembolsaron en Stripe $300'))).toHaveLength(4)
+      })
+
+      it('una liga reembolsada durante la consulta: el aviso del reclamo dice cómo anotarla, no «no tienes que hacer nada»', async () => {
+        const n = await negocio()
+        const { pi } = await venta(n)
+        const r = reclamo(pi, { amountCents: 50_000, chargeAmountCents: 50_000 })
+        await pasa(n, r)
+        await pasa(n, { ...r, status: 'warning_closed', amountRefundedCents: 50_000 })
+        await revisa(n, devuelto(pi, [[50_000]], 50_000))
+        const textos = (await avisos(n)).map(a => a.message)
+        expect(textos).toHaveLength(4)
+        expect(textos[2]).toContain('Ya le regresaste los $500. En Avoqado la venta sigue igual.')
+      })
+    })
+
+    it('sin nadie a quién avisar se vuelve a intentar: el dueño que llega después sí se entera, una vez', async () => {
+      const n = await negocio({ sinGente: true })
+      const { pi } = await paquete(n)
+      await revisa(n, devuelto(pi, TODO))
+      await cierra(pi)
+      const dueno = await persona(n.venueId, StaffRole.OWNER)
+      await revisa(n, devuelto(pi, TODO))
+      await revisa(n, devuelto(pi, TODO))
+      expect((await avisos(n)).map(a => a.recipientId)).toEqual([dueno])
+      expect(await caso(pi)).toMatchObject({ resolvedBy: 'persona' })
+    })
+
+    it('en otra moneda lo dice, y el caso no guarda el importe como si fueran pesos', async () => {
+      const n = await negocio()
+      const { pi } = await paquete(n, { compra: { currency: 'USD' } })
+      await revisa(n, devuelto(pi, TODO))
+      expect(await titulos(n)).toEqual(['Se reembolsaron en Stripe los $1,200 USD del paquete «8 clases» de Ana'])
+      expect((await caso(pi))!.amount).toBeNull()
+    })
+
+    it('una que truena no frena a las demás, y la cuenta sale como fallida; a la hora se completa', async () => {
+      const n = await negocio()
+      const [mala, buena] = [await venta(n, { pago: { processorData: { refundedAmountCents: 'x' } } }), await paquete(n)]
+      const lee = () => revisa(n, devuelto(mala.pi, [[50_000]], 50_000), devuelto(buena.pi, TODO))
+      await expect(lee()).rejects.toThrow()
+      expect(await caso(mala.pi)).toBeNull()
+      expect(await caso(buena.pi)).not.toBeNull()
+      await prisma.payment.updateMany({ where: { processorId: mala.pi }, data: { processorData: {} } })
+      await lee()
+      expect(await avisos(n)).toHaveLength(4)
+    })
   })
 })

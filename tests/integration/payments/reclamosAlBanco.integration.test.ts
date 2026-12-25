@@ -1,17 +1,19 @@
 /**
  * Integration (REAL DB) — la revisión de cada hora de los reclamos al banco, cuenta por cuenta de Stripe (hz:0e9fdf20:D7; las citas las
- * suma hz:0e9fdf20:D5). Stripe va simulado; la base es real.
+ * suma hz:0e9fdf20:D5), y la de lo que el negocio reembolsó desde su Stripe (hz:866db0a4:D1). Stripe va simulado; la base es real.
  */
 process.env.NODE_ENV = process.env.NODE_ENV || 'test'
 
 const listDisputes = jest.fn()
-jest.mock('@/services/payments/provider-registry', () => ({ __esModule: true, getProvider: () => ({ listDisputes }) }))
+const listAccountRefunds = jest.fn()
+jest.mock('@/services/payments/provider-registry', () => ({ __esModule: true, getProvider: () => ({ listDisputes, listAccountRefunds }) }))
 // A quién se le avisa lo prueba `reclamoDeVenta.integration`; el de verdad arrastra los sockets y la terminal.
 jest.mock('@/services/tpv/avisoDeCobroTardio', () => ({ __esModule: true, duenosYGerentes: async () => [] }))
 
 import '../../__helpers__/integration-setup'
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
+import { revisarDevolucionesDeVentas } from '@/services/payments/devolucionDeVenta'
 import { CATEGORIA_SIN_REVISAR, revisarReclamos } from '@/services/payments/reclamosAlBanco'
 
 const RUN = Date.now()
@@ -228,5 +230,37 @@ describe('revisarReclamos: qué cuentas se leen y qué pasa si una falla (integr
     await revisarReclamos()
     const abiertos = await prisma.moneyAnomaly.findMany({ where: { venueId }, select: { stripeEventId: true } })
     expect(abiertos).toEqual([{ stripeEventId: `reclamo-venta:du_venta_${cuentaId}` }])
+  })
+
+  it('hz:866db0a4:D1: los reembolsos se leen desde hace 75 días; la cuenta que falla no frena a las demás ni abre un caso', async () => {
+    const [mala, buena, nada] = [await negocio({ cobro: 'pago' }), await negocio({ cobro: 'pago' }), await negocio()]
+    const { processorId } = await prisma.payment.findFirstOrThrow({ where: { venueId: buena.venueId } })
+    const ahora = new Date()
+    listAccountRefunds.mockImplementation(async c => {
+      if (c.id === mala.cuentaId) throw new Error('account_invalid')
+      if (c.id !== buena.cuentaId) return []
+      return [
+        {
+          refundId: 're_1',
+          status: 'SUCCEEDED',
+          amountCents: 50_000,
+          failureReason: null,
+          createdAt: ahora,
+          paymentIntentId: processorId,
+          chargeAmountCents: 50_000,
+          chargeRefundedCents: 50_000,
+        },
+      ]
+    })
+    await revisarDevolucionesDeVentas(ahora)
+    const leida = (id: string) => listAccountRefunds.mock.calls.find(([c]) => c.id === id)
+    expect(leida(buena.cuentaId)!.slice(1)).toEqual([
+      { createdSince: new Date(ahora.getTime() - 75 * DIA) },
+      { timeoutMs: 10_000, maxNetworkRetries: 0 },
+    ])
+    expect(leida(nada.cuentaId)).toBeUndefined()
+    expect(await prisma.moneyAnomaly.findMany({ where: { venueId: { in: [mala.venueId, buena.venueId] } } })).toEqual([
+      expect.objectContaining({ venueId: buena.venueId, stripeEventId: `devolucion-venta:${processorId}`, resolvedAt: null }),
+    ])
   })
 })
