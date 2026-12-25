@@ -3078,6 +3078,7 @@ export async function createClassReservation(
 
   // Igual que una cita en línea: sin persona del negocio, porque la hizo la clienta (hz:dfe25992:D15).
   logAction({
+    staffId: null,
     venueId,
     action: 'RESERVATION_CREATED',
     entity: 'Reservation',
