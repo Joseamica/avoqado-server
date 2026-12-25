@@ -57,6 +57,8 @@ export interface PaymentStatus {
   pagado?: boolean
   /** D7: cuándo se cobró (la hora del cargo exitoso). Sin definir si no está pagado o el cargo no vino exitoso. */
   pagadoEn?: Date
+  /** hz:0e9fdf20:D1: la dirección para pagar, mientras la sesión siga abierta. */
+  url?: string
 }
 
 export interface RefundParams {

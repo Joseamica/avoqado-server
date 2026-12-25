@@ -454,6 +454,7 @@ async function processCheckoutExpired(event: VerifiedWebhookEvent) {
         where: {
           checkoutSessionId: session.id,
           depositStatus: 'PENDING',
+          depositRequestedAt: null,
           // D20 0b (Codex 0-r2 #1): una reserva que una persona ya canceló conserva quién la canceló; sólo vence su depósito.
           status: { not: ReservationStatus.CANCELLED },
         },
@@ -467,6 +468,18 @@ async function processCheckoutExpired(event: VerifiedWebhookEvent) {
       })
 
       if (updated.count === 1) return
+
+      // hz:0e9fdf20:D1: el anticipo lo pidió el personal ⇒ la cita no se cancela por no pagarlo: sólo se suelta la liga y sigue pendiente.
+      const pedidoPorElPersonal = await tx.reservation.updateMany({
+        where: {
+          checkoutSessionId: session.id,
+          depositStatus: 'PENDING',
+          depositRequestedAt: { not: null },
+          status: { not: ReservationStatus.CANCELLED },
+        },
+        data: { checkoutSessionId: null },
+      })
+      if (pedidoPorElPersonal.count === 1) return
 
       const yaCancelada = await tx.reservation.updateMany({
         where: { checkoutSessionId: session.id, depositStatus: 'PENDING', status: ReservationStatus.CANCELLED },

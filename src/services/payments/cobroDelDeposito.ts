@@ -17,6 +17,7 @@ import { Prisma, ReservationStatus } from '@prisma/client'
 import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 import { devolucionPedida, devolverDepositoPedido } from '@/services/payments/devolucionDelDeposito'
+import { loPidioElPersonal } from '@/services/reservation/preguntaDelAnticipo'
 
 export const CATEGORIA_COBRO_EN_CANCELADA = 'DEPOSIT_PAID_ON_CANCELLED_RESERVATION'
 
@@ -56,12 +57,13 @@ export async function registrarCobroDelDeposito(
     Array<{
       status: ReservationStatus
       depositStatus: string | null
+      depositRequestedAt: Date | null
       checkoutSessionId: string | null
       cancelledBy: string | null
       cancellationReason: string | null
       classSessionId: string | null
     }>
-  >`SELECT status, "depositStatus", "checkoutSessionId", "cancelledBy", "cancellationReason", "classSessionId"
+  >`SELECT status, "depositStatus", "depositRequestedAt", "checkoutSessionId", "cancelledBy", "cancellationReason", "classSessionId"
       FROM "Reservation" WHERE id = ${a.reservationId} FOR UPDATE`
   if (!r || r.checkoutSessionId !== a.checkoutSessionId || !a.desde.includes(r.depositStatus as 'PENDING' | 'EXPIRED')) {
     return 'SIN_CAMBIO'
@@ -80,7 +82,8 @@ export async function registrarCobroDelDeposito(
     where: { id: a.reservationId },
     data: {
       depositStatus: 'PAID',
-      depositPaidAt: a.paidAt,
+      // hz:0e9fdf20:D1: tras un «No asistió», la hora en que se registró y no la del procesador: así se ve que nadie decidió sobre ese dinero.
+      depositPaidAt: r.status === 'NO_SHOW' && loPidioElPersonal(r) ? new Date() : a.paidAt,
       depositProcessorRef: a.paymentIntentId,
       ...(confirmar ? { status: ReservationStatus.CONFIRMED, confirmedAt: new Date() } : {}),
     },

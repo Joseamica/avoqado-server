@@ -79,7 +79,12 @@ import { failCapture } from '@/services/online-ordering/card/capture.service'
 import { confirmCardAuthorization } from '@/services/online-ordering/card/confirm.service'
 import { createCardOnlineDraft } from '@/services/online-ordering/card/draft.service'
 import { reconcileCardCharges } from '@/services/online-ordering/card/reconcile.service'
-import { listCardRefunds, refundCardOnlineOrder, type CardRefundDestino } from '@/services/online-ordering/card/refund.service'
+import {
+  creditoDeDevolverUnPedido,
+  listCardRefunds,
+  refundCardOnlineOrder,
+  type CardRefundDestino,
+} from '@/services/online-ordering/card/refund.service'
 import { cerrarDevueltosPendientes } from '@/services/online-ordering/card/refund-reconciler.service'
 import type { EfectoDeDevolucion } from '@/services/online-ordering/constants'
 import { cerrarFoliosDelDiaTerminado, prepararFolioPagado } from '@/services/online-ordering/folios.service'
@@ -709,6 +714,8 @@ describe('Créditos en el carrito: con tarjeta en línea (integración, base rea
   /** La caja lo abre (o «Mi equipo» lo acepta): ahí se cobra la tarjeta. */
   const abrir = (p: Pedido) => acceptOnlineOrder({ venueId: m.venueId, orderId: p.orderId, staffId: null, abrirPagadoEnLinea: true })
   const pedidoDe = (p: Pedido) => prisma.onlineOrder.findUniqueOrThrow({ where: { id: p.onlineOrderId } })
+  /** Lo que la ventana de reembolso le dice al dueño ANTES de confirmar. */
+  const seLeDiceAlDueno = (p: Pedido) => creditoDeDevolverUnPedido(m.venueId, p.orderId)
   /** Lo que le dice su seguimiento. */
   const seLoDice = async (p: Pedido) => (await getTrackingByToken((await pedidoDe(p)).trackingToken))!.beneficioRegresado
   const porEntregar = async () => {
@@ -1019,12 +1026,14 @@ describe('Créditos en el carrito: con tarjeta en línea (integración, base rea
     ])('🔴 %s → regresa', async (_caso, nace, efecto) => {
       const p = await nace()
       await sigueGastado(p.suPaquete)
+      expect(await seLeDiceAlDueno(p)).toBe('REGRESA')
       await expect(devolver(p, destino, efecto)).resolves.toMatchObject({ status: 'RECORDED' })
       expect((await pedidoDe(p)).refundedAt).not.toBeNull()
       await regresado(p.suPaquete, { orderId: p.orderId }, 'se devolvió')
       await cerrarDevueltosPendientes({ venueId: m.venueId }, new Date())
       await regresado(p.suPaquete, { orderId: p.orderId }, 'se devolvió')
       expect(await seLoDice(p)).toBe(true)
+      expect(await seLeDiceAlDueno(p)).toBeNull() // ya regresó: no queda nada que decir
     })
 
     it.each<[string, () => Promise<Pedido>, EfectoDeDevolucion]>([
@@ -1043,11 +1052,38 @@ describe('Créditos en el carrito: con tarjeta en línea (integración, base rea
       ],
     ])('🔴 %s → no regresa: ya lo recibió', async (_caso, nace, efecto) => {
       const p = await nace()
+      expect(await seLeDiceAlDueno(p)).toBe('NO_REGRESA')
       await expect(devolver(p, destino, efecto)).resolves.toMatchObject({ status: 'RECORDED' })
       expect((await pedidoDe(p)).refundedAt).not.toBeNull()
       await sigueGastado(p.suPaquete)
       expect(await seLoDice(p)).toBe(false)
     })
+  })
+
+  it('🔴 «Mi equipo»: reembolsar su tarjeta no mueve el crédito, y la ventana dice que no regresa', async () => {
+    const p = await nace('MI_EQUIPO')
+    expect(await abrir(p)).toMatchObject({ outcome: 'OK' })
+    expect(await seLeDiceAlDueno(p)).toBe('NO_REGRESA')
+    await expect(
+      refundCardOnlineOrder({
+        venueId: m.venueId,
+        orderId: p.orderId,
+        amount: new Prisma.Decimal('100.00'),
+        reason: 'CANCELLED_ORDER',
+        staffId: m.cajeraA,
+        idempotencyKey: llave(),
+        note: null,
+        expectedLatestRefundId: null,
+      }),
+    ).resolves.toMatchObject({ status: 'RECORDED' })
+    await sigueGastado(p.suPaquete)
+  })
+
+  it('no dice nada de un paquete ya devuelto (nunca regresa) ni a otra sucursal', async () => {
+    const p = await pagado(true)
+    expect(await creditoDeDevolverUnPedido('otra-sucursal', p.orderId)).toBeNull()
+    await prisma.creditPackPurchase.update({ where: { id: p.suPaquete.purchaseId }, data: { status: 'REFUNDED' } })
+    expect(await seLeDiceAlDueno(p)).toBeNull()
   })
 
   it('🔴 si el cierre se cae, ni cerrado ni regresado; el barrido hace las dos cosas', async () => {

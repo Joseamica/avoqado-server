@@ -351,18 +351,42 @@ describe('cobroAceptadoDe / enLaCitaAceptado', () => {
   })
 
   it('r4 #1 · lee lo guardado aunque el precio del servicio haya cambiado después: $250, no $300', () => {
-    expect(enLaCitaAceptado(aceptado, 'PENDING')).toBe(250)
-    expect(enLaCitaAceptado(aceptado, 'CONFIRMED')).toBe(250)
+    expect(enLaCitaAceptado(aceptado, 'PENDING', null)).toBe(250)
+    expect(enLaCitaAceptado(aceptado, 'CONFIRMED', null)).toBe(250)
   })
 
   it('r4 #4 · una cita cancelada (o ya atendida) no dice «Pagas $250 en la cita»', () => {
-    for (const status of ['CANCELLED', 'NO_SHOW', 'COMPLETED', 'CHECKED_IN']) expect(enLaCitaAceptado(aceptado, status)).toBeNull()
+    for (const status of ['CANCELLED', 'NO_SHOW', 'COMPLETED', 'CHECKED_IN']) expect(enLaCitaAceptado(aceptado, status, null)).toBeNull()
   })
 
   it('sin nada guardado, sin saldo o con un valor raro → null (la página no enseña nada)', () => {
-    expect(enLaCitaAceptado(null, 'PENDING')).toBeNull()
-    expect(enLaCitaAceptado({ ...aceptado, enLaCita: '0.00' }, 'PENDING')).toBeNull()
-    expect(enLaCitaAceptado({ enLaCita: 250 }, 'PENDING')).toBeNull()
-    expect(enLaCitaAceptado({ enLaCita: 'abc' }, 'PENDING')).toBeNull()
+    expect(enLaCitaAceptado(null, 'PENDING', null)).toBeNull()
+    expect(enLaCitaAceptado({ ...aceptado, enLaCita: '0.00' }, 'PENDING', null)).toBeNull()
+    expect(enLaCitaAceptado({ enLaCita: 250 }, 'PENDING', null)).toBeNull()
+    expect(enLaCitaAceptado({ enLaCita: 'abc' }, 'PENDING', null)).toBeNull()
+  })
+
+  // hz:0e9fdf20:D1 (R10)
+  describe('con el anticipo que pidió el personal', () => {
+    const anticipo = (extra: Record<string, unknown>) => ({
+      depositRequestedAt: new Date(),
+      depositStatus: 'PAID' as const,
+      depositAmount: D(100),
+      refundStatus: null,
+      ...extra,
+    })
+    it.each([
+      ['sin anticipo', { depositRequestedAt: null, depositStatus: null, depositAmount: null }, 250],
+      ['pendiente', { depositStatus: 'PENDING' }, 250],
+      ['pagado', {}, 150],
+      ['pagado, a centavos', { depositAmount: D('100.05') }, 149.95],
+      ['pagado y cubre todo', { depositAmount: D(250) }, null],
+      ['pagado de más (el personal bajó la cita)', { depositAmount: D(300) }, null],
+      ['devuelto', { depositStatus: 'REFUNDED', refundStatus: 'SUCCEEDED' }, 250],
+      ['devolución en camino', { refundStatus: 'PENDING' }, 250],
+      ['pagado al reservar en línea: ya venía descontado', { depositRequestedAt: null }, 250],
+    ])('%s', (_caso, extra, esperado) => {
+      expect(enLaCitaAceptado(aceptado, 'CONFIRMED', anticipo(extra))).toBe(esperado)
+    })
   })
 })

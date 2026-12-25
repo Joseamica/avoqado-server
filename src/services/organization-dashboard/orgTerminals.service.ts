@@ -172,6 +172,8 @@ export async function updateTerminalForOrg(
     assignedMerchantIds?: string[]
   },
   staffId?: string,
+  /** El puesto de la sesión: sólo un superadmin saca de RETIRED o activa sin código (hz:7d798c6d:D3). */
+  role?: string,
 ) {
   const terminal = await validateTerminalInOrg(terminalId, orgId)
 
@@ -184,7 +186,7 @@ export async function updateTerminalForOrg(
 
   // Acotada a la organización: si la terminal pasó a otra entre la validación y la escritura, 404 (auditoría de
   // Codex del spec «pantalla del cliente», 4ª ronda, 2026-09-17). Lo mismo en borrar, asignar comercios y el código.
-  const result = await superadminUpdateTerminal(terminalId, data, { staffId }, { organizationId: orgId })
+  const result = await superadminUpdateTerminal(terminalId, data, { staffId, role }, { organizationId: orgId })
 
   logAction({
     staffId,

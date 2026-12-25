@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client'
 import { BadRequestError, NotFoundError, UnauthorizedError } from '@/errors/AppError'
 import { cardRefundKey } from '@/schemas/online-ordering.schema'
 import {
+  creditoDeDevolverUnPedido,
   efectoDeDevolverUnPedido,
   listCardRefunds,
   refundCardOnlineOrder,
@@ -106,8 +107,13 @@ export const listCardRefundsHandler = async (req: Request, res: Response, next: 
   try {
     const { venueId, orderId } = req.params
     // hz:be9ff982:D1: `efecto` es lo que la devolución le haría al pedido; el panel lo enseña y lo manda de regreso al confirmar.
-    const [data, efecto] = await Promise.all([listCardRefunds(venueId, orderId), efectoDeDevolverUnPedido(venueId, orderId)])
-    return res.json({ success: true, data, ...(efecto ? { efecto } : {}) })
+    // hz:24d26862:D8: `credito`, si algo se pagó con un paquete: ¿vuelve solo?
+    const [data, efecto, credito] = await Promise.all([
+      listCardRefunds(venueId, orderId),
+      efectoDeDevolverUnPedido(venueId, orderId),
+      creditoDeDevolverUnPedido(venueId, orderId),
+    ])
+    return res.json({ success: true, data, ...(efecto ? { efecto } : {}), ...(credito ? { credito } : {}) })
   } catch (e) {
     return next(e)
   }

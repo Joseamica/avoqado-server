@@ -63,6 +63,8 @@ export class ReservationDepositReconciliationJob {
     }
   }
 
+  // hz:0e9fdf20:D1: `depositRequestedAt: null` en todo lo que vence o recupera depósitos de esta tarea: un anticipo que pidió el
+  // personal no cancela la cita, aunque alguien le ponga un plazo.
   private async expirePastDueReservations(): Promise<void> {
     // Idempotent updateMany (the WHERE excludes already-EXPIRED rows), so retrying a
     // transient DB connection blip (P1001 during the cron stampede) is safe. See .claude/rules/cron-jobs.md
@@ -73,6 +75,7 @@ export class ReservationDepositReconciliationJob {
           where: {
             depositStatus: 'PENDING',
             depositExpiresAt: { lt: ahora },
+            depositRequestedAt: null,
             // D20 0b (Codex 0-r2 #1): una reserva que una persona ya canceló conserva QUIÉN la canceló (abajo sólo vence su
             // depósito). Si no, «cancelada por el sistema + vencido» dejaría de distinguir el vencimiento de una cancelación de
             // recepción, y la reconfirmación de la app la volvería a confirmar.
@@ -91,7 +94,7 @@ export class ReservationDepositReconciliationJob {
     await retry(
       () =>
         prisma.reservation.updateMany({
-          where: { depositStatus: 'PENDING', depositExpiresAt: { lt: ahora }, status: 'CANCELLED' },
+          where: { depositStatus: 'PENDING', depositExpiresAt: { lt: ahora }, depositRequestedAt: null, status: 'CANCELLED' },
           data: { depositStatus: 'EXPIRED' },
         }),
       { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'deposit-reconciliation.expireCancelled' },
@@ -174,6 +177,7 @@ export class ReservationDepositReconciliationJob {
             idempotencyKey: { not: null },
             createdAt: { lt: threshold },
             depositExpiresAt: { gt: new Date() },
+            depositRequestedAt: null,
             depositAmount: { not: null },
           },
           include: {
@@ -230,7 +234,7 @@ export class ReservationDepositReconciliationJob {
         })
 
         await prisma.reservation.updateMany({
-          where: { id: reservation.id, checkoutSessionId: null },
+          where: { id: reservation.id, checkoutSessionId: null, depositStatus: 'PENDING', depositRequestedAt: null },
           data: { checkoutSessionId: session.id, ecommerceMerchantId: merchant.id },
         })
       } catch (error) {
@@ -245,7 +249,7 @@ export class ReservationDepositReconciliationJob {
   /** Vence un depósito sin liga igual que `expirePastDueReservations` (conserva quién canceló si una persona ya lo hizo). */
   private async vencerSinLiga(reservationId: string): Promise<void> {
     const ahora = new Date()
-    const sinLiga = { id: reservationId, depositStatus: 'PENDING' as const, checkoutSessionId: null }
+    const sinLiga = { id: reservationId, depositStatus: 'PENDING' as const, checkoutSessionId: null, depositRequestedAt: null }
     const vencida = await prisma.reservation.updateMany({
       where: { ...sinLiga, status: { not: 'CANCELLED' } },
       data: {

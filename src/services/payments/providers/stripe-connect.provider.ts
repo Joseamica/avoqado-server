@@ -348,6 +348,7 @@ export class StripeConnectProvider implements IEcommerceProvider {
       amountPaid: fromStripeAmount(amountTotal).toNumber(),
       pagado,
       pagadoEn: cargoExitoso ? new Date(cargoExitoso.created * 1000) : undefined,
+      url: session.url ?? undefined,
     }
   }
 

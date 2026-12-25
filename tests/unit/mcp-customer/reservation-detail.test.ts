@@ -110,6 +110,25 @@ describe('reservation_detail', () => {
     expect(JSON.stringify(out)).not.toContain('depositProcessorRef')
   })
 
+  // hz:0e9fdf20:D1 (R10)
+  it('descuenta el anticipo que pidió el personal y ya se pagó', async () => {
+    mockReservationFindFirst.mockResolvedValueOnce({
+      confirmationCode: 'ABC123',
+      status: 'CONFIRMED',
+      startsAt: new Date('2026-06-10T20:00:00Z'),
+      endsAt: new Date('2026-06-10T22:00:00Z'),
+      createdAt: new Date('2026-06-01T10:00:00Z'),
+      depositRequestedAt: new Date('2026-06-02T10:00:00Z'),
+      depositAmount: 200,
+      depositStatus: 'PAID',
+      refundStatus: null,
+      cobroAceptado: { v: 1, total: '450.00', hoy: '0.00', enLaCita: '450.00', precioVariable: false },
+    })
+    const out = parse(await call({ venueId: 'v1', confirmationCode: 'ABC123' }))
+    expect(out.reservation.amountDueAtAppointment).toBe(250)
+    expect(mockReservationFindFirst.mock.calls[0][0].select).toMatchObject({ depositRequestedAt: true, refundStatus: true })
+  })
+
   it('returns the FULL ordered service list for a multi-service appointment (regression)', async () => {
     // The exact prod bug: booking of two services + a modifier on the 2nd.
     // The lead service is in productId; the full ordered list in productIds[].

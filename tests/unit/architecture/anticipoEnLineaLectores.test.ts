@@ -63,6 +63,7 @@ const LECTORES: Record<string, Decision> = {
   'services/organization/organization.service.ts': APARTE,
   'services/reservation/checkIn.service.ts': APARTE,
   'services/reservation/conQueEntro.ts': APARTE,
+  'services/reservation/preguntaDelAnticipo.ts': APARTE,
   'services/reservation/reservationPrepaymentMarks.ts': APARTE,
   'services/shared/destinoDelReembolso.ts': APARTE,
   'services/shared/reasignarCobro.ts': APARTE,

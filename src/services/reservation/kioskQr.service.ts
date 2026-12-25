@@ -29,10 +29,11 @@ import {
   enTxDelKiosco,
   evaluateKioskWindow,
   KIOSK_EARLY_CHECK_IN_MIN,
+  type LlegadaRegistrada,
   RESERVATION_NOT_CHECKINABLE,
   venueOrganizationId,
 } from './checkIn.service'
-import { CHECK_IN_CHALLENGE_EXPIRED, CHECK_IN_NOT_FOUND, consumeDurableAttempt } from './kioskCheckIn.service'
+import { CHECK_IN_CHALLENGE_EXPIRED, CHECK_IN_NOT_FOUND, conSuCuenta, consumeDurableAttempt } from './kioskCheckIn.service'
 import { undoNoShow } from './undoNoShow.service'
 import { afterNoShowCorrection } from './noShowNotices.service'
 
@@ -110,6 +111,8 @@ export interface KioskQrCheckInResult {
   reservationId: string
   /** El «No asistió» automático le había ganado mientras entraba a su cuenta, y se corrigió solo. */
   corrected?: boolean
+  orderId?: string
+  orderError?: string
 }
 
 /**
@@ -121,7 +124,10 @@ export interface KioskQrCheckInResult {
  * La hora de la llegada es la del QR (`ts`), no la de ahora: entrar con el código de WhatsApp tarda, y la alumna estaba
  * frente a la pantalla cuando lo escaneó. Nunca después de ahora.
  */
-export async function consumeKioskQr(args: {
+export const consumeKioskQr = async (args: Parameters<typeof llegadaPorQr>[0]): Promise<KioskQrCheckInResult> =>
+  conSuCuenta(args.venueId, await llegadaPorQr(args))
+
+async function llegadaPorQr(args: {
   venueId: string
   keyId: string
   ts: number
@@ -131,7 +137,7 @@ export async function consumeKioskQr(args: {
   sesion: SesionDeLlegada
   now: Date
   ip?: string
-}): Promise<KioskQrCheckInResult> {
+}): Promise<KioskQrCheckInResult & { llegada?: LlegadaRegistrada }> {
   const notFound = () => new NotFoundError('No encontramos ese código de llegada', CHECK_IN_NOT_FOUND)
 
   exigirSesionProbada(args.sesion)
@@ -215,7 +221,7 @@ export async function consumeKioskQr(args: {
         ),
       )
       logger.info('✅ [KIOSK QR] Llegada con celular', { venueId: args.venueId, reservationId: target.id, keyId: args.keyId })
-      return { outcome: out.outcome, reservationId: target.id }
+      return { outcome: out.outcome, reservationId: target.id, llegada: out }
     } catch (err) {
       if (err instanceof QrYaPresentado) return yaPresentado()
       // D1: en una clase cancelada no hay «No asistió» que corregir.
@@ -248,7 +254,7 @@ export async function consumeKioskQr(args: {
   }
   if (undone.outcome === 'UNDONE') void afterNoShowCorrection(undone.correction.id)
   logger.info('✅ [KIOSK QR] Llegada con celular que corrigió un «No asistió»', { venueId: args.venueId, reservationId: target.id })
-  return { outcome: 'CHECKED_IN', reservationId: target.id, corrected: true }
+  return { outcome: 'CHECKED_IN', reservationId: target.id, corrected: true, llegada: undone }
 }
 
 /** Otra presentación del MISMO QR por la MISMA alumna ya dejó su recibo. */

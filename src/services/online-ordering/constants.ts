@@ -52,6 +52,8 @@ export interface FolioCambiado {
  */
 export const EFECTOS_DE_DEVOLUCION = ['EN_ESPERA', 'SIN_LLEGADA', 'POR_ENTREGAR', 'ENTREGADO'] as const
 export type EfectoDeDevolucion = (typeof EFECTOS_DE_DEVOLUCION)[number]
+/** hz:24d26862:D8: si se devuelve, el crédito del paquete que cubrió algo de ese pedido vuelve solo al paquete, o se queda gastado. */
+export type CreditoAlDevolver = 'REGRESA' | 'NO_REGRESA'
 
 /** `cancelledBy` cuando la cuenta se canceló por otra vía: no sabemos quién, sí que fue el negocio y no el comensal. */
 export const CANCELLED_ELSEWHERE = 'ORDER_CANCELLED_ELSEWHERE'

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { StaffRole } from '@prisma/client'
+import { pesosPositivos } from '../common/giftCard.common.schema'
 import { rejectBodyCustomerId } from '../common/publicIdentity.schema'
 import { esFechaHoraValida, esHoraSinZona, fechaHoraDelNegocio } from '@/utils/fechaHoraDelNegocio'
 
@@ -440,6 +441,18 @@ export const cancelBodySchema = z.object({
   // hz:6ecaa6e1:D2 (Codex r5 #1): las clases que la página prometió devolver («Si cancelas ahora, te devolvemos N»). Si al confirmar
   // se devolverían menos (empezó la clase, cruzó un plazo), 409 REFUND_CHANGED y la página relee. Sin él, como siempre.
   expectedCreditsRefunded: z.number().int().min(0).max(10_000).optional(),
+})
+
+// hz:0e9fdf20:D1: la CLIENTA paga el anticipo que pidió el personal. Como al reservar, una dirección que no sirve se ignora.
+export const publicDepositCheckoutBodySchema = z.object({
+  successUrl: z.string().max(2048).optional(),
+  cancelUrl: z.string().max(2048).optional(),
+})
+
+// hz:0e9fdf20:D1: el tope (lo que va a cobrar la cita) lo pone el servicio.
+export const requestDepositBodySchema = z.object({
+  amount: pesosPositivos('el importe'),
+  sendWhatsApp: z.boolean({ invalid_type_error: 'Indica si quieres mandarlo por WhatsApp' }).optional(),
 })
 
 // D4 — «Sí llegó» y «Marcar resuelto». `nullish`: un POS que manda `null` no debe quedarse sin poder corregir.

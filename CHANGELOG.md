@@ -9,6 +9,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Added
 
+- Anticipo de una cita ya agendada (hz:0e9fdf20:D1, SERVIDOR): el personal lo pide, manda su liga por WhatsApp, lo quita o lo devuelve con
+  `/reservations/:id/deposit-request` (`/send`, `/refund`, `/settled`), y el cliente lo paga desde la página de su cita. Al llegar por cualquier
+  puerta, su cuenta nace con el anticipo descontado. Pagado y sin usar, el sistema ya no marca «No asistió» solo: pregunta «¿Qué pasó en la
+  caja?», avisa a los 15 minutos y a los 3 días abre un caso de dinero. La caja puede consultar `/customers/:id/unused-deposits`. El depósito que
+  se paga al reservar en línea no cambia. Las dos herramientas del MCP se prenden cuando salga el panel.
 - Cobro remoto con el motor propio de la TPV (hz:4583764e:D4, apagado en todas las terminales): si la terminal se queda muda, el aviso de Blumon
   decide por el folio que la terminal ligó. Aprobado: la tablet ya no lee «no se cobró» y a los 90 s el cobro se registra solo en su cuenta.
   Rechazado: la solicitud se cierra con el motivo del banco. Si Blumon lo reversa después de registrarlo, se devuelve solo y se avisa al dueño.

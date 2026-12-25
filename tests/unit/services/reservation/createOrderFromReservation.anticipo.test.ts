@@ -135,6 +135,18 @@ describe('la cuenta de la llegada nace con el anticipo pagado en línea', () => 
     })
   })
 
+  it('el que pidió el personal deja dicho cuándo lo pidió: con eso el rechazo del reembolso manda a «Devolver anticipo» (hz:0e9fdf20:D1)', async () => {
+    const pedidoEl = new Date('2026-11-30T18:00:00.000Z')
+    prismaMock.reservation.findFirst.mockResolvedValue(reserva({ depositRequestedAt: pedidoEl }) as any)
+    await abrir()
+    expect(pagoEscrito().processorData).toEqual({
+      reservationId: 'reservation-1',
+      depositProcessorRef: 'pi_123',
+      depositPaidAt: PAGADO_EL.toISOString(),
+      depositRequestedAt: pedidoEl.toISOString(),
+    })
+  })
+
   it('🔴 un anticipo mayor que la cuenta se aplica hasta el total (nunca un pago mayor que lo que se debe) y el rastro dice cuánto sobró', async () => {
     prismaMock.reservation.findFirst.mockResolvedValue(reserva({ depositAmount: new Prisma.Decimal(300) }) as any)
     await abrir()

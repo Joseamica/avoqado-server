@@ -50,6 +50,7 @@ function mkTx(row: Partial<any>, opts: { casCount?: number; rereadStatus?: strin
     $queryRaw: jest.fn(async () => [{ id: 'res-1', classSessionId: null }]),
     reservation: {
       findFirst: jest.fn(async () => reservation),
+      count: jest.fn(async () => 0),
       updateMany: jest.fn(async () => ({ count: opts.casCount ?? 1 })),
       findUniqueOrThrow: jest.fn(async () => ({ ...reservation, status: opts.rereadStatus ?? 'CHECKED_IN', checkedInAt: NOW })),
     },

@@ -24,7 +24,9 @@ jest.mock('@/utils/prismaClient', () => {
     // hz:575c6f3a:D1: el detector de fichas eliminadas con dinero (su consulta va por $queryRaw); aquí no encuentra nada.
     $queryRaw: jest.fn(() => Promise.resolve([])),
     $executeRawUnsafe: jest.fn(),
-    moneyAnomaly: { createMany: jest.fn() },
+    // hz:0e9fdf20:D1: el detector de anticipos sin respuesta lee la reserva y sus casos abiertos; aquí no hay ninguno.
+    moneyAnomaly: { createMany: jest.fn(), findMany: async () => [] },
+    reservation: { findMany: async () => [], fields: {} },
   }
   db.$transaction = jest.fn((fn: (tx: unknown) => unknown) => fn(db))
   return { __esModule: true, default: db }
@@ -64,6 +66,7 @@ const FUENTES_EN_CERO = {
   depositosRechazados: 0,
   cobrosEnSucursalSinVentas: 0,
   anticiposSinAplicar: 0,
+  anticiposSinRespuesta: 0,
   abonosSinAplicar: 0,
   clientesEliminadosConDinero: 0,
   pagadosSinLlegada: 0,
@@ -163,6 +166,7 @@ function responder(r: {
     if (sql.includes('SET "escalatedAt"') && sql.includes('RETURNING')) return valor(r.escaladoDelPaquete)
     if (sql.includes('FOR UPDATE OF m SKIP LOCKED')) return valor(r.vencidos)
     if (sql.includes("'sucursal-sin-ventas:'")) return valor(r.sucursal)
+    if (sql.includes('res."depositRequestedAt" IS NOT NULL')) return valor([])
     if (sql.includes('JOIN "Reservation" res')) return valor(r.anticipos)
     if (sql.includes('FROM "DepositoRecibido" d')) return valor(r.abonos)
     if (sql.includes('FROM "OnlineOrder" oo')) return valor(r.sinLlegada)
@@ -623,6 +627,7 @@ describe('detector de tarjetas tardías (hz:cf0cb7d8:D2)', () => {
       depositosRechazados: 0,
       cobrosEnSucursalSinVentas: 0,
       anticiposSinAplicar: 0,
+      anticiposSinRespuesta: 0,
       abonosSinAplicar: 0,
       clientesEliminadosConDinero: 0,
       pagadosSinLlegada: 0,
@@ -827,6 +832,10 @@ describe('detector de tarjetas tardías (hz:cf0cb7d8:D2)', () => {
     const orden = consultas()
     expect(orden.findIndex(q => q.includes("'sucursal-sin-ventas:'"))).toBeLessThan(
       orden.findIndex(q => q.includes('JOIN "Reservation" res')),
+    )
+    // El de los anticipos sin respuesta no abre lo que éste ya abrió: tiene que correr después (hz:0e9fdf20:D1).
+    expect(orden.findIndex(q => q.includes('JOIN "Reservation" res') && q.includes('"depositPaidAt"'))).toBeLessThan(
+      orden.findIndex(q => q.includes('res."depositRequestedAt" IS NOT NULL')),
     )
     expect(db.$executeRawUnsafe).toHaveBeenCalledWith(`SET LOCAL statement_timeout = ${LIMITE_DE_ANTICIPOS_SIN_APLICAR_MS}`)
   })

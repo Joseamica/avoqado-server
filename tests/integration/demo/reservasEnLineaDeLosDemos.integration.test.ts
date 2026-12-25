@@ -80,6 +80,8 @@ describe('la página de reservas de los negocios demo', () => {
     expect((await request(app).get(`/api/v1/public/venues/${despues.slug}/info`)).status).toBe(200)
 
     const boutique = await sembrar('lunaria')
-    expect((await request(app).get(`/api/v1/public/venues/${boutique.slug}/info`)).status).toBe(400)
+    // Contesta lo mínimo, sin catálogo (hz:0e9fdf20:D1): la página dice que no hay reservas en línea.
+    const sinPagina = await request(app).get(`/api/v1/public/venues/${boutique.slug}/info`)
+    expect(sinPagina.body).toMatchObject({ publicBooking: { enabled: false }, products: [] })
   })
 })

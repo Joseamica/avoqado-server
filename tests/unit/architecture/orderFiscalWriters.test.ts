@@ -1582,6 +1582,8 @@ const ORDER_LOCK_TRANSACTIONS: Record<string, number> = {
   'src/services/mobile/order.mobile.service.ts#splitOrderBySeat': 1,
   'src/services/promotions/promotion.service.ts#applyPromotionToOrder': 1,
   'src/services/promotions/promotion.service.ts#removePromotionFromOrder': 1,
+  // hz:0e9fdf20:D1: «Devolver anticipo» anula la cuenta que sólo trae ese pago con `anularAnticipoDeLaLlegadaEnTx`, el de «Deshacer llegada».
+  'src/services/reservation/anticipoDelPersonal.service.ts#devolverAnticipo': 1,
   'src/services/mobile/loyalty.mobile.service.ts#redeemPointsToOrder': 1,
   'src/services/wallet/redeemStampReward.service.ts#redeemStampReward': 1,
   // D1 (dirección A): la vista previa del MCP corre el MISMO canje en una transacción que siempre se deshace (ORDER_LOCK_WAIT_BUDGET).

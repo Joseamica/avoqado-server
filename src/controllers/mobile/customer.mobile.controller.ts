@@ -1,5 +1,6 @@
 import { NextFunction, Request, Response } from 'express'
 import * as customerService from '@/services/dashboard/customer.dashboard.service'
+import { anticiposSinUsarDeLaClienta } from '@/services/reservation/anticipoDelPersonal.service'
 import { descuentosDeLosClientes } from '@/services/shared/descuentoDelCliente.service'
 import logger from '@/config/logger'
 
@@ -70,6 +71,16 @@ export async function updateCustomerContact(req: Request, res: Response, next: N
         email: customer.email,
       },
     })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/** GET /api/v1/mobile/venues/:venueId/customers/:customerId/unused-deposits (hz:0e9fdf20:D1) */
+export async function getUnusedDeposits(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const { venueId, customerId } = req.params
+    res.json({ deposits: await anticiposSinUsarDeLaClienta({ venueId, customerId }) })
   } catch (error) {
     next(error)
   }

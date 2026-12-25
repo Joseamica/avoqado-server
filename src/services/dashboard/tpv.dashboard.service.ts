@@ -2,7 +2,13 @@ import logger from '@/config/logger'
 import { DeviceFormFactor, FulfillmentMode, Prisma, Terminal, TerminalStatus, TerminalType } from '@prisma/client'
 import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import { normalizeTerminalBrand } from '../../lib/providerDeviceCompatibility'
-import { countUpdatedTerminals, lockTerminalRow, scopedTerminalWhere, writeScopedTerminal } from '../shared/terminalScopedWrites'
+import {
+  countUpdatedTerminals,
+  lockTerminalRow,
+  scopedTerminalWhere,
+  writeScopedTerminal,
+  writeTerminalStatus,
+} from '../shared/terminalScopedWrites'
 import { CreateTpvBody, PaginatedTerminalsResponse, UpdateTpvBody } from '../../schemas/dashboard/tpv.schema'
 import { venueStartOfDay } from '../../utils/datetime'
 import { normalizeTerminalSerialNumber } from '../../utils/terminalSerial'
@@ -354,11 +360,9 @@ export async function updateTpv(venueId: string, tpvId: string, updateData: Upda
   // su propia ruta (terminals.superadmin.service). Sin esto la terminal decía «Activa» y seguía pidiendo código. Sólo el
   // superadmin: dueños y gerentes también entran aquí con `tpv:update`, y para ellos el código de activación es el candado.
   // hz:0817eb11:D6: «superadmin» lo confirma la base, no el token (24 h): quien ya no lo es no se salta el código.
-  if (
-    updateData.status === TerminalStatus.ACTIVE &&
-    !existingTerminal.activatedAt &&
-    (await esSuperadminDeLaSesion({ userId: actor.staffId, role: actor.role }))
-  ) {
+  // hz:7d798c6d:D3: y sólo él saca a una terminal de RETIRED (`writeTerminalStatus`, abajo).
+  const esSuperadmin = updateData.status !== undefined && (await esSuperadminDeLaSesion({ userId: actor.staffId, role: actor.role }))
+  if (updateData.status === TerminalStatus.ACTIVE && !existingTerminal.activatedAt && esSuperadmin) {
     data.activatedAt = new Date()
     data.activatedBy = actor.staffId ?? null
   }
@@ -385,23 +389,21 @@ export async function updateTpv(venueId: string, tpvId: string, updateData: Upda
   // sube en la MISMA transacción, como última escritura.
   const cambiaLaCaja = 'cashRegisterId' in data || 'sinCaja' in data
   try {
-    updatedTerminal = cambiaLaCaja
-      ? await prisma.$transaction(async tx => {
-          const t = await tx.terminal.update({ where: { id: tpvId, venueId }, data })
-          await subirVersionDeCajas(tx, venueId)
-          return t
-        })
-      : await prisma.terminal.update({
-          where: {
-            id: tpvId,
-            venueId,
-          },
-          data,
-        })
+    updatedTerminal = await writeTerminalStatus(
+      { id: tpvId, venueId },
+      updateData.status,
+      esSuperadmin,
+      where =>
+        cambiaLaCaja
+          ? prisma.$transaction(async tx => {
+              const t = await tx.terminal.update({ where, data })
+              await subirVersionDeCajas(tx, venueId)
+              return t
+            })
+          : prisma.terminal.update({ where, data }),
+      `Terminal con ID ${tpvId} no encontrada en la sucursal ${venueId}.`,
+    )
   } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
-      throw new NotFoundError(`Terminal con ID ${tpvId} no encontrada en la sucursal ${venueId}.`)
-    }
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
       throw new ConflictError('Ya existe otra terminal con esa serie.', 'TERMINAL_SERIAL_TAKEN')
     }

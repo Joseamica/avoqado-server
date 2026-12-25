@@ -11,7 +11,8 @@ import { SQL_LATERAL_DEL_ANTICIPO, sqlPaymentIsNotReservationPrepayment } from '
  * en esta fase: queda registrado aquí hasta que una persona lo cierra («Devuelto» o «Explicado»).
  *
  * Abre UN caso por cuenta cuando la reserva (de la misma sucursal) trae el anticipo por aplicar —la misma regla que la llegada,
- * `reservaTraeAnticipoPorAplicar`—, la cuenta no tiene «Pagado en línea» neto (la misma suma que el Resumen de ventas) y además:
+ * `reservaTraeAnticipoPorAplicar`, sin mirar `depositSettledAt`: esa cuenta sigue viva por el total (hz:0e9fdf20:D1)—, la cuenta no
+ * tiene «Pagado en línea» neto (la misma suma que el Resumen de ventas) y además:
  *  (a) el anticipo se pagó DESPUÉS de nacer la cuenta (el POS la ligó antes del pago, o el aviso del pago llegó tras la llegada),
  *      con una holgura: la fecha del pago se sella antes de que su escritura espere a la cuenta (o es la del procesador), así que
  *      puede quedar unos instantes ANTES de la cuenta que no lo vio; o

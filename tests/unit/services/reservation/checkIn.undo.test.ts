@@ -45,6 +45,7 @@ describe('Fase 5 · deshacer el check-in', () => {
       venue: { findUniqueOrThrow: jest.fn().mockResolvedValue({ organizationId: 'org-1' }) },
       activityLog: { create: jest.fn().mockResolvedValue({}) },
       reservationNoShowCorrection: { findUnique: jest.fn().mockResolvedValue(null) },
+      classSession: { count: jest.fn().mockResolvedValue(0) },
     }
   })
 

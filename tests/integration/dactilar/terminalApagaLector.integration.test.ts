@@ -7,6 +7,7 @@
  */
 import '../../__helpers__/integration-setup'
 import prisma from '@/utils/prismaClient'
+import { updateTerminal } from '@/services/dashboard/terminals.superadmin.service'
 import { updateTpv } from '@/services/dashboard/tpv.dashboard.service'
 
 const sello = `lector-${Date.now()}${Math.random().toString(36).slice(2, 6)}`
@@ -70,14 +71,16 @@ it('mudar la caja a otra sucursal apaga el lector', async () => {
   expect(await lector()).toEqual({ dactilarActivadaAt: null, dactilarActivadaPorStaffVenueId: null, dactilarSecretoHash: null })
 })
 
-it('el panel del negocio: pasar a «Retirado» lo apaga, y volver a «Activa» también', async () => {
+it('pasar a «Retirado» en el panel del negocio lo apaga, y que Avoqado la regrese a «Activa» también', async () => {
   await cajaActivada('ACTIVE')
   await updateTpv(venueId!, terminalId, { status: 'RETIRED' as any }, { staffId: 'x', role: 'OWNER' })
   expect(await lector()).toMatchObject({ dactilarActivadaAt: null, dactilarSecretoHash: null })
 
   // Una caja retirada que alguien dejó con la activación vieja (un escritor que no sabe del lector) no la recupera al volver.
   await cajaActivada('RETIRED')
-  await updateTpv(venueId!, terminalId, { status: 'ACTIVE' as any }, { staffId: 'x', role: 'OWNER' })
+  // De «Retirado» sólo la regresa Avoqado (hz:7d798c6d:D3): el dueño recibe un no, y el lector se apaga con la ruta del SUPERADMIN.
+  await expect(updateTpv(venueId!, terminalId, { status: 'ACTIVE' as any }, { staffId: 'x', role: 'OWNER' })).rejects.toThrow('retirada')
+  await updateTerminal(terminalId, { status: 'ACTIVE' })
   expect(await lector()).toEqual({ dactilarActivadaAt: null, dactilarActivadaPorStaffVenueId: null, dactilarSecretoHash: null })
 
   await cajaActivada('MAINTENANCE')

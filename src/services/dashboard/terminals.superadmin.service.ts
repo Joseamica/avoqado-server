@@ -4,7 +4,7 @@ import { assertDeviceActionSupported } from '../device-capabilities.service'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { BadRequestError, ConflictError, IncompatibleDeviceError, NotFoundError, TerminalBrandChangeBlocked } from '../../errors/AppError'
-import { generateActivationCode as generateActivationCodeUtil, TERMINAL_RETIRADA } from './terminal-activation.service'
+import { generateActivationCode as generateActivationCodeUtil } from './terminal-activation.service'
 import { notifyAffectedTerminals } from '../superadmin/merchantAccount.service'
 import { tpvCommandQueueService } from '../tpv/command-queue.service'
 import { updateTpvSettings, type TpvSettings } from './tpv.dashboard.service'
@@ -17,7 +17,14 @@ import { logAction } from './activity-log.service'
 import { normalizeTerminalSerialNumber, terminalIdentityKey } from '../../utils/terminalSerial'
 import { predicadoDeBloqueo } from '../terminal-payment.service'
 import { getVenuesEstrictos } from '../terminal-payment-strictness'
-import { type TerminalWriteScope, scopedTerminalWhere, writeScopedTerminal } from '../shared/terminalScopedWrites'
+import {
+  TERMINAL_RETIRADA,
+  type TerminalWriteScope,
+  scopedTerminalWhere,
+  writeScopedTerminal,
+  writeTerminalStatus,
+} from '../shared/terminalScopedWrites'
+import { esSuperadminDeLaSesion } from '../access/rolVigente'
 import { borrarDisenoAlCambiarDeNegocio, invalidateCustomerDisplayCache } from '@/services/customer-display/customerDisplayVenueChange'
 import { cajaPorDefectoDelNegocio } from '../shared/cajaPorDefecto'
 import { subirVersionDeCajas } from '@/services/shared/versionDeCajas'
@@ -31,6 +38,8 @@ import { olvidarCajasAbiertas } from '@/services/shared/cajasAbiertasEnMemoria'
 export interface TerminalActor {
   staffId?: string | null
   staffName?: string
+  /** El puesto de la sesión. Con ámbito de organización decide, confirmado en la base, si es superadmin (`updateTerminal`). */
+  role?: string
   ipAddress?: string
   userAgent?: string
 }
@@ -537,6 +546,12 @@ export async function updateTerminal(
     throw new NotFoundError('Terminal not found')
   }
 
+  // hz:7d798c6d:D3 — por la organización entra también un supervisor: sacar de RETIRED y activar sin código son sólo del superadmin
+  // comprobado en la base, igual que en la ruta del negocio (`updateTpv`). Sin ámbito quien llama ya es la ruta del superadmin.
+  const esSuperadmin =
+    !scope || (!!data.status && (await esSuperadminDeLaSesion({ userId: actor?.staffId ?? undefined, role: actor?.role })))
+  const activa = data.status === 'ACTIVE' && !terminal.activatedAt && esSuperadmin
+
   // ---------------------------------------------------------------------------
   // Task 54: venue-move guard.
   // ---------------------------------------------------------------------------
@@ -601,11 +616,14 @@ export async function updateTerminal(
           `Brand change for terminal ${terminalId} confirmed with forceUnassign — pruning ${incompatible.length} incompatible merchant(s): ${[...incompatibleIds].join(', ')}`,
         )
 
-        const updated = await writeScopedTerminal(
-          () =>
+        const updated = await writeTerminalStatus(
+          scopedTerminalWhere(terminalId, scope),
+          data.status,
+          esSuperadmin,
+          where =>
             prisma.$transaction(async tx => {
               return tx.terminal.update({
-                where: scopedTerminalWhere(terminalId, scope),
+                where,
                 data: {
                   ...(data.name && { name: data.name }),
                   ...(data.status && { status: data.status as any }),
@@ -706,9 +724,7 @@ export async function updateTerminal(
               ...(data.name !== undefined && { name: data.name }),
               ...(data.model !== undefined && { model: data.model }),
               ...(data.status && { status: data.status as TerminalStatus }),
-              ...(data.status === 'ACTIVE' && !terminal.activatedAt
-                ? { activatedAt: new Date(), activatedBy: actor?.staffId ?? null }
-                : {}),
+              ...(activa ? { activatedAt: new Date(), activatedBy: actor?.staffId ?? null } : {}),
             },
             include: { venue: { select: { id: true, name: true, slug: true } } },
           })
@@ -816,10 +832,13 @@ export async function updateTerminal(
   }
 
   // Update terminal (scoped to the organization when the org dashboard calls; see `scope`)
-  const updatedTerminal = await writeScopedTerminal(
-    () =>
+  const updatedTerminal = await writeTerminalStatus(
+    scopedTerminalWhere(terminalId, scope),
+    data.status,
+    esSuperadmin,
+    where =>
       prisma.terminal.update({
-        where: scopedTerminalWhere(terminalId, scope),
+        where,
         data: {
           ...(data.name && { name: data.name }),
           ...(data.status && { status: data.status as any }),
@@ -828,7 +847,7 @@ export async function updateTerminal(
           // heartbeat/login/payment layers treat it as a real activated terminal.
           // Without this the terminal logs "Heartbeat from unactivated terminal"
           // and login/payment endpoints stay blocked even though status=ACTIVE.
-          ...(data.status === 'ACTIVE' && !terminal.activatedAt ? { activatedAt: new Date(), activatedBy: actor?.staffId ?? null } : {}),
+          ...(activa ? { activatedAt: new Date(), activatedBy: actor?.staffId ?? null } : {}),
           ...(data.assignedMerchantIds !== undefined ? { assignedMerchantIds: data.assignedMerchantIds } : {}),
           ...(data.brand && { brand: data.brand }),
           ...(data.model && { model: data.model }),
@@ -850,7 +869,7 @@ export async function updateTerminal(
   for (const f of ['name', 'status', 'brand', 'model'] as const) {
     if (data[f] !== undefined) updatedFields.push(f)
   }
-  if (data.status === 'ACTIVE' && !terminal.activatedAt) updatedFields.push('activatedAt')
+  if (activa) updatedFields.push('activatedAt')
   const merchantsChanged = data.assignedMerchantIds !== undefined
   if (merchantsChanged) updatedFields.push('assignedMerchantIds')
 

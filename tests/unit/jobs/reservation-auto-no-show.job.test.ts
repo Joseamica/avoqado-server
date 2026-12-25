@@ -9,11 +9,14 @@ jest.mock('@/services/dashboard/reservation.dashboard.service', () => ({
 
 const mockFlush = jest.fn()
 const mockSummaries = jest.fn()
+const mockPreguntas = jest.fn()
 jest.mock('@/services/reservation/noShowNotices.service', () => ({
   flushPendingCorrectionNotices: (...a: unknown[]) => mockFlush(...a),
   sendClassNoShowSummaries: (...a: unknown[]) => mockSummaries(...a),
+  sendDepositQuestionNotices: (...a: unknown[]) => mockPreguntas(...a),
 }))
 
+import logger from '@/config/logger'
 import { reservationAutoNoShowJob } from '@/jobs/reservation-auto-no-show.job'
 
 const candidata = (id: string) => ({
@@ -39,16 +42,33 @@ describe('reservation-auto-no-show — llegadas de pase por confirmar', () => {
     expect(where.aggregatorVisits).toEqual({ none: { status: 'PENDING', deadlineAt: { gt: expect.any(Date) } } })
   })
 
-  it('si la visita entró en medio (la transición la rechaza), la salta y sigue con las demás', async () => {
+  it('ni una con el anticipo que pidió el personal pagado y sin usar: ocuparía su lugar en cada vuelta (hz:0e9fdf20:D1)', async () => {
+    prismaMock.reservation.findMany.mockClear().mockResolvedValueOnce([])
+
+    await reservationAutoNoShowJob.runNow()
+
+    const where = (prismaMock.reservation.findMany.mock.calls[0][0] as any).where
+    expect(where.NOT).toMatchObject({
+      depositRequestedAt: { not: null },
+      depositStatus: 'PAID',
+      depositSettledAt: null,
+      refundStatus: null,
+    })
+  })
+
+  it.each([
+    ['la visita entró en medio', 'PASS_ARRIVAL_PENDING'],
+    ['su anticipo se pagó en medio (hz:0e9fdf20:D1)', 'DEPOSIT_NEEDS_ANSWER'],
+  ])('si %s (la transición la rechaza), la salta sin gritar error y sigue con las demás', async (_que, code) => {
+    const error = jest.spyOn(logger, 'error').mockClear()
     prismaMock.reservation.findMany.mockResolvedValueOnce([candidata('r1'), candidata('r2')] as any)
-    mockMarkNoShow
-      .mockRejectedValueOnce(Object.assign(new Error('llegada por confirmar'), { code: 'PASS_ARRIVAL_PENDING' }))
-      .mockResolvedValueOnce({ id: 'r2' })
+    mockMarkNoShow.mockRejectedValueOnce(Object.assign(new Error('todavía no'), { code })).mockResolvedValueOnce({ id: 'r2' })
 
     await reservationAutoNoShowJob.runNow()
 
     expect(mockMarkNoShow).toHaveBeenCalledTimes(2)
     expect(mockMarkNoShow).toHaveBeenLastCalledWith('v1', 'r2', 'SYSTEM', { startsAtVisto: expect.any(Date) })
+    expect(error).not.toHaveBeenCalled()
   })
 })
 
@@ -86,6 +106,17 @@ describe('reservation-auto-no-show — la multa sólo se anota si la reserva SIG
       data: { noShowFeeAmount: 100 },
     })
     expect(prismaMock.reservation.update).not.toHaveBeenCalled()
+  })
+
+  it('un depósito que ya se mandó devolver no deja multa', async () => {
+    prismaMock.reservation.updateMany.mockClear()
+    prismaMock.reservation.findMany.mockResolvedValueOnce([{ ...conDeposito('r1'), refundStatus: 'PENDING' }] as any)
+    mockMarkNoShow.mockResolvedValueOnce({ id: 'r1' })
+
+    await reservationAutoNoShowJob.runNow()
+
+    expect(mockMarkNoShow).toHaveBeenCalledTimes(1)
+    expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
   })
 
   it('si la reserva ya se corrigió a CHECKED_IN entre el no-show y la multa, no escribe nada', async () => {
@@ -129,9 +160,10 @@ describe('reservation-auto-no-show — avisos de «No asistió» en cada tick (D
     mockMarkNoShow.mockReset()
     mockFlush.mockReset().mockResolvedValue(0)
     mockSummaries.mockReset().mockResolvedValue(0)
+    mockPreguntas.mockReset().mockResolvedValue(0)
   })
 
-  it('después de marcar, manda los avisos pendientes y luego los resúmenes por clase', async () => {
+  it('después de marcar, manda los avisos pendientes, luego los resúmenes por clase y al final los anticipos sin usar', async () => {
     prismaMock.reservation.findMany.mockResolvedValueOnce([candidata('r1')] as any)
     mockMarkNoShow.mockResolvedValueOnce({ id: 'r1' })
 
@@ -141,15 +173,19 @@ describe('reservation-auto-no-show — avisos de «No asistió» en cada tick (D
     expect(mockSummaries).toHaveBeenCalledWith(expect.any(Date))
     expect(mockMarkNoShow.mock.invocationCallOrder[0]).toBeLessThan(mockFlush.mock.invocationCallOrder[0])
     expect(mockFlush.mock.invocationCallOrder[0]).toBeLessThan(mockSummaries.mock.invocationCallOrder[0])
+    expect(mockPreguntas).toHaveBeenCalledWith(expect.any(Date))
+    expect(mockSummaries.mock.invocationCallOrder[0]).toBeLessThan(mockPreguntas.mock.invocationCallOrder[0])
   })
 
-  it('si el barrido de avisos truena, igual salen los resúmenes (y viceversa no tumba el tick)', async () => {
+  it('si el barrido de avisos y los resúmenes truenan, igual salen los anticipos (y si truenan ellos no tumban el tick)', async () => {
     prismaMock.reservation.findMany.mockResolvedValueOnce([] as any)
     mockFlush.mockRejectedValueOnce(new Error('resend caído'))
     mockSummaries.mockRejectedValueOnce(new Error('P1001'))
+    mockPreguntas.mockRejectedValueOnce(new Error('P1001'))
 
     await expect(reservationAutoNoShowJob.runNow()).resolves.toBeUndefined()
     expect(mockSummaries).toHaveBeenCalled()
+    expect(mockPreguntas).toHaveBeenCalled()
   })
 
   it('un tick que se encima mientras el anterior sigue mandando avisos: marca igual, pero NO vuelve a mandar avisos', async () => {
@@ -168,6 +204,7 @@ describe('reservation-auto-no-show — avisos de «No asistió» en cada tick (D
     expect(mockMarkNoShow).toHaveBeenLastCalledWith('v1', 'r2', 'SYSTEM', { startsAtVisto: expect.any(Date) })
     expect(mockFlush).toHaveBeenCalledTimes(1)
     expect(mockSummaries).not.toHaveBeenCalled()
+    expect(mockPreguntas).not.toHaveBeenCalled()
 
     soltar()
     await primero

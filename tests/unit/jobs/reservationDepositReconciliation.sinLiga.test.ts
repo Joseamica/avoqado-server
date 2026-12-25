@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client'
 import { ReservationDepositReconciliationJob } from '@/jobs/reservation-deposit-reconciliation.job'
 import * as providerRegistry from '@/services/payments/provider-registry'
 import { MOTIVO_PLAZO_VENCIDO } from '@/services/payments/cobroDelDeposito'
@@ -34,7 +35,7 @@ describe('recuperación de ligas de depósito · sin tiempo para una liga nueva'
     expect(getProvider).not.toHaveBeenCalled()
     expect(prismaMock.reservation.updateMany).toHaveBeenCalledTimes(1)
     expect(prismaMock.reservation.updateMany).toHaveBeenCalledWith({
-      where: { id: 'res-1', depositStatus: 'PENDING', checkoutSessionId: null, status: { not: 'CANCELLED' } },
+      where: { id: 'res-1', depositStatus: 'PENDING', checkoutSessionId: null, depositRequestedAt: null, status: { not: 'CANCELLED' } },
       data: expect.objectContaining({
         status: 'CANCELLED',
         cancelledBy: 'SYSTEM',
@@ -51,7 +52,7 @@ describe('recuperación de ligas de depósito · sin tiempo para una liga nueva'
     await recuperar()
 
     expect(prismaMock.reservation.updateMany).toHaveBeenLastCalledWith({
-      where: { id: 'res-1', depositStatus: 'PENDING', checkoutSessionId: null, status: 'CANCELLED' },
+      where: { id: 'res-1', depositStatus: 'PENDING', checkoutSessionId: null, depositRequestedAt: null, status: 'CANCELLED' },
       data: { depositStatus: 'EXPIRED' },
     })
   })
@@ -75,6 +76,22 @@ describe('recuperación de ligas de depósito · sin tiempo para una liga nueva'
     await recuperar()
 
     expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
+  })
+
+  // hz:0e9fdf20:D1: entre leerla y guardar la liga, la cita se canceló (su anticipo ya venció) o el personal pidió otro: esa liga no se le pone.
+  it('la liga nueva sólo se guarda si sigue pendiente, sin liga y no la pidió el personal', async () => {
+    prismaMock.reservation.findMany.mockResolvedValue([{ ...huerfana(60), depositAmount: new Prisma.Decimal(400) }] as any)
+    prismaMock.ecommerceMerchant.findFirst.mockResolvedValue({ id: 'm-1', platformFeeBps: 100 } as any)
+    prismaMock.reservation.updateMany.mockResolvedValue({ count: 0 })
+    const createCheckoutSession = jest.fn(async () => ({ id: 'cs_nueva' }))
+    jest.spyOn(providerRegistry, 'getProvider').mockReturnValue({ createCheckoutSession } as any)
+
+    await recuperar()
+
+    expect(createCheckoutSession).toHaveBeenCalledTimes(1)
+    expect(prismaMock.reservation.updateMany.mock.calls.map((c: any[]) => c[0].where)).toEqual([
+      { id: 'res-1', checkoutSessionId: null, depositStatus: 'PENDING', depositRequestedAt: null },
+    ])
   })
 
   it('regresión: le quedan 60 min → sigue intentando crear la liga, no la vence', async () => {

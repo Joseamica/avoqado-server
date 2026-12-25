@@ -1,0 +1,227 @@
+import { Prisma } from '@prisma/client'
+import prisma from '../../utils/prismaClient'
+import { ALIVE_ORDER_EXCLUDED_STATUSES } from '../reservation/createOrderFromReservation'
+import { enPesos, respuestaDelAnticipo, whereTraeAnticipoSinUsar, YA_CONTESTARON, YA_SE_DEVUELVE } from '../reservation/preguntaDelAnticipo'
+import { SQL_LATERAL_DEL_ANTICIPO } from '../reservation/reservationPrepaymentMarks'
+import { abrirCasos } from './abrirCasos'
+import { CATEGORIA_ANTICIPO_SIN_APLICAR } from './anticiposSinAplicar'
+
+/**
+ * Bandeja de casos de dinero (hz:0e9fdf20:D1, R9), sólo del anticipo que pidió el personal:
+ *  - SIN RESPUESTA: 3 días después de terminar la cita (o de pagarse, lo último) nadie ha dicho qué pasó en la caja. La llave lleva la
+ *    hora de la cita: con otro horario es otro caso. No se abre si esa reserva ya tiene el de «cuenta sin su anticipo»: es ese dinero.
+ *  - SOBRANTE: la cuenta de su llegada fue menor que el anticipo, y la diferencia no se le descontó a nadie.
+ * Los dos se cierran solos en la misma corrida cuando dejan de ser ciertos, y como «Explicado» aunque se haya pedido devolver: esa
+ * devolución puede fallar y abre su propio caso. Uno cerrado no se toca ni se reabre.
+ */
+export const CATEGORIA_ANTICIPO_SIN_RESPUESTA = 'RESERVATION_PREPAYMENT_UNANSWERED'
+export const CATEGORIA_SOBRANTE_DEL_ANTICIPO = 'RESERVATION_PREPAYMENT_LEFTOVER'
+export const llaveDeAnticipoSinRespuesta = (reservationId: string, startsAt: Date) =>
+  `anticipo-sin-respuesta:${reservationId}:${startsAt.toISOString()}`
+export const llaveDeSobranteDelAnticipo = (orderId: string) => `anticipo-sobrante:${orderId}`
+
+const DIA = 24 * 60 * 60_000
+const DIAS_PARA_CONTESTAR = 3
+/** Cuántos días atrás mira. Cubre un vigilante caído casi un mes. */
+const VENTANA_DIAS = 30
+const LECTURA_SIN_RESPUESTA = 500
+const LIMITE_DE_ANTICIPOS_SIN_RESPUESTA_MS = 20_000
+
+type Db = Pick<Prisma.TransactionClient, '$queryRawUnsafe' | 'moneyAnomaly' | 'reservation'>
+
+export async function abrirCasosDeAnticiposSinRespuesta(): Promise<number> {
+  return prisma.$transaction(
+    async db => {
+      await db.$executeRawUnsafe(`SET LOCAL statement_timeout = ${LIMITE_DE_ANTICIPOS_SIN_RESPUESTA_MS}`)
+      await cerrarLosQueYaNoSon(db)
+      return (await abrirSinRespuesta(db)) + (await abrirSobrantes(db))
+    },
+    { timeout: LIMITE_DE_ANTICIPOS_SIN_RESPUESTA_MS + 5_000, maxWait: 10_000 },
+  )
+}
+
+/** Todas las páginas de una lectura con tope: lo que ya tiene su caso nunca deja fuera a lo nuevo. */
+async function* paginas<T extends { id: string }>(leer: (despuesDe: { gt: string }) => Promise<T[]>) {
+  for (let ultima = ''; ; ) {
+    const filas = await leer({ gt: ultima })
+    if (filas.length > 0) yield filas
+    if (filas.length < LECTURA_SIN_RESPUESTA) return
+    ultima = filas[filas.length - 1].id
+  }
+}
+
+async function abrirSinRespuesta(db: Db): Promise<number> {
+  const lte = new Date(Date.now() - DIAS_PARA_CONTESTAR * DIA)
+  const gte = new Date(lte.getTime() - VENTANA_DIAS * DIA)
+  const termino = (endsAt: Prisma.DateTimeFilter): Prisma.ReservationWhereInput => ({
+    OR: [{ classSessionId: null, endsAt }, { classSession: { endsAt } }],
+  })
+  let nacieron = 0
+  for await (const filas of paginas(id =>
+    db.reservation.findMany({
+      where: {
+        AND: [
+          whereTraeAnticipoSinUsar(),
+          termino({ lte }),
+          { depositPaidAt: { lte } },
+          { OR: [termino({ gte }), { depositPaidAt: { gte } }] },
+          { id },
+        ],
+      },
+      select: {
+        id: true,
+        venueId: true,
+        confirmationCode: true,
+        status: true,
+        startsAt: true,
+        endsAt: true,
+        depositAmount: true,
+        depositPaidAt: true,
+        classSession: { select: { startsAt: true, endsAt: true } },
+      },
+      orderBy: { id: 'asc' },
+      take: LECTURA_SIN_RESPUESTA,
+    }),
+  )) {
+    const conSuCuenta = await db.moneyAnomaly.groupBy({
+      by: ['reservationId'],
+      where: { category: CATEGORIA_ANTICIPO_SIN_APLICAR, reservationId: { in: filas.map(r => r.id) } },
+    })
+    const yaTiene = new Set(conSuCuenta.map(c => c.reservationId))
+    nacieron += await abrirCasos(
+      db,
+      filas
+        .filter(r => !yaTiene.has(r.id))
+        .map(r => {
+          const { startsAt, endsAt } = r.classSession ?? r
+          return {
+            category: CATEGORIA_ANTICIPO_SIN_RESPUESTA,
+            key: llaveDeAnticipoSinRespuesta(r.id, startsAt),
+            venueId: r.venueId,
+            amount: r.depositAmount,
+            reservationId: r.id,
+            expectedState: {
+              venueId: r.venueId,
+              reservationId: r.id,
+              confirmationCode: r.confirmationCode,
+              motivo: `Pagó ${enPesos(r.depositAmount!)} de anticipo y nadie ha dicho qué pasó en la caja: pide que lo contesten en su reserva. Al contestar, el caso se cierra solo`,
+            },
+            observedState: {
+              estado: r.status,
+              deposito: r.depositAmount!.toFixed(2),
+              depositoPagado: r.depositPaidAt!.toISOString(),
+              empezo: startsAt.toISOString(),
+              termino: endsAt.toISOString(),
+            },
+          }
+        }),
+    )
+  }
+  return nacieron
+}
+
+/** Las cuentas vivas que descontaron menos que el anticipo de su reserva. `filtro` usa `$1`. */
+const sobrantes = (db: Db, filtro: string, $1: unknown) =>
+  db.$queryRawUnsafe<
+    Array<{ order_id: string; folio: string; venue_id: string; reservation_id: string; codigo: string; deposito: string; aplicado: string }>
+  >(
+    `SELECT "Order".id AS order_id, "Order"."orderNumber" AS folio, "Order"."venueId" AS venue_id, res.id AS reservation_id,
+            res."confirmationCode" AS codigo, res."depositAmount"::text AS deposito, anticipo.aplicado::text AS aplicado
+     FROM "Order"
+     JOIN "Reservation" res ON res.id = "Order"."reservationId" AND res."venueId" = "Order"."venueId"
+     ${SQL_LATERAL_DEL_ANTICIPO}
+     WHERE "Order"."reservationId" IS NOT NULL
+       AND "Order".status NOT IN (${ALIVE_ORDER_EXCLUDED_STATUSES.map(s => `'${s}'`).join(', ')})
+       AND res."depositRequestedAt" IS NOT NULL AND res."depositStatus" = 'PAID' AND res."refundStatus" IS NULL
+       AND anticipo.aplicado > 0 AND anticipo.aplicado < res."depositAmount"
+       AND ${filtro}
+     ORDER BY "Order"."createdAt", "Order".id
+     LIMIT ${LECTURA_SIN_RESPUESTA}`,
+    $1,
+  )
+
+async function abrirSobrantes(db: Db): Promise<number> {
+  const filas = await sobrantes(
+    db,
+    `"Order"."createdAt" >= (now() AT TIME ZONE 'utc') - make_interval(days => $1::int)
+       AND NOT EXISTS (SELECT 1 FROM "MoneyAnomaly" m
+                       WHERE m."stripeEventId" = '${llaveDeSobranteDelAnticipo('')}' || "Order".id AND m.category = '${CATEGORIA_SOBRANTE_DEL_ANTICIPO}')`,
+    VENTANA_DIAS,
+  )
+  return abrirCasos(
+    db,
+    filas.map(r => {
+      const [deposito, aplicado] = [new Prisma.Decimal(r.deposito), new Prisma.Decimal(r.aplicado)]
+      const sobra = deposito.minus(aplicado)
+      return {
+        category: CATEGORIA_SOBRANTE_DEL_ANTICIPO,
+        key: llaveDeSobranteDelAnticipo(r.order_id),
+        venueId: r.venue_id,
+        amount: sobra,
+        reservationId: r.reservation_id,
+        expectedState: {
+          venueId: r.venue_id,
+          orderId: r.order_id,
+          orderNumber: r.folio,
+          reservationId: r.reservation_id,
+          confirmationCode: r.codigo,
+          motivo: `Pagó ${enPesos(deposito)} de anticipo y su cuenta fue de ${enPesos(aplicado)}: devuélvele ${enPesos(sobra)} o explica por qué no`,
+        },
+        observedState: { folio: r.folio, deposito: deposito.toFixed(2), anticipoAplicado: aplicado.toFixed(2) },
+      }
+    }),
+  )
+}
+
+async function cerrarLosQueYaNoSon(db: Db): Promise<void> {
+  for await (const casos of paginas(id =>
+    db.moneyAnomaly.findMany({
+      where: { category: { in: [CATEGORIA_ANTICIPO_SIN_RESPUESTA, CATEGORIA_SOBRANTE_DEL_ANTICIPO] }, resolvedAt: null, id },
+      select: { id: true, category: true, stripeEventId: true, reservationId: true },
+      orderBy: { id: 'asc' },
+      take: LECTURA_SIN_RESPUESTA,
+    }),
+  )) {
+    const lasSuyas = { id: { in: casos.map(c => c.reservationId!) } }
+    const reservas = await db.reservation.findMany({
+      where: lasSuyas,
+      select: { id: true, venueId: true, startsAt: true, status: true, refundStatus: true, classSession: { select: { startsAt: true } } },
+      take: casos.length,
+    })
+    const sinContestar = await db.reservation.findMany({
+      where: { AND: [whereTraeAnticipoSinUsar(), lasSuyas] },
+      select: { id: true },
+      take: casos.length,
+    })
+    const abiertas = new Set(sinContestar.map(r => r.id))
+    const cuentas = casos
+      .filter(c => c.category === CATEGORIA_SOBRANTE_DEL_ANTICIPO)
+      .map(c => c.stripeEventId!.slice(llaveDeSobranteDelAnticipo('').length))
+    const siguen = cuentas.length > 0 ? await sobrantes(db, '"Order".id = ANY($1::text[])', cuentas) : []
+    const sobran = new Set(siguen.map(r => llaveDeSobranteDelAnticipo(r.order_id)))
+
+    const porque = async (c: (typeof casos)[number]): Promise<string | null> => {
+      if (sobran.has(c.stripeEventId!)) return null
+      const r = reservas.find(x => x.id === c.reservationId)
+      if (!r) return 'La reserva ya no existe.'
+      if (c.category === CATEGORIA_SOBRANTE_DEL_ANTICIPO)
+        return r.refundStatus ? YA_SE_DEVUELVE : 'Se deshizo la llegada o se canceló: esa cuenta ya no trae el anticipo.'
+      if (abiertas.has(r.id))
+        return c.stripeEventId === llaveDeAnticipoSinRespuesta(r.id, (r.classSession ?? r).startsAt) ? null : 'La cita cambió de horario.'
+      if (r.status === 'CANCELLED') return r.refundStatus ? `La reserva se canceló. ${YA_SE_DEVUELVE}` : 'La reserva se canceló.'
+      const respuesta = await respuestaDelAnticipo(db, { venueId: r.venueId, reservationId: r.id })
+      if (respuesta === 'DEVUELTO') return YA_SE_DEVUELVE
+      return respuesta && respuesta !== 'ABIERTA' ? YA_CONTESTARON[respuesta] : 'Esa reserva ya no trae un anticipo pagado sin usar.'
+    }
+    const cierres = new Map<string, string[]>()
+    for (const c of casos) {
+      const texto = await porque(c)
+      if (texto) cierres.set(texto, [...(cierres.get(texto) ?? []), c.id])
+    }
+    for (const [resolution, ids] of cierres)
+      await db.moneyAnomaly.updateMany({
+        where: { id: { in: ids }, resolvedAt: null },
+        data: { resolvedAt: new Date(), resolvedBy: 'SYSTEM', resolutionKind: 'EXPLICADO', resolution },
+      })
+  }
+}

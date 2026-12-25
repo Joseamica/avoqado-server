@@ -25,6 +25,7 @@ import {
 } from '@/services/reservation/resolveAppointmentWindow'
 import { resolveModifierSelections, type ModifierSelectionInput } from '@/services/reservation/resolveModifierSelections'
 import { enforceBookingWindow } from '@/services/reservation/bookingWindow.service'
+import { rechazarCambioSiEmpezo } from '@/services/reservation/preguntaDelAnticipo'
 import { withSerializableRetry } from '@/utils/serializableRetry'
 import prisma from '@/utils/prismaClient'
 import { assertCustomerCanCreateReservation } from '@/services/public/customerBookingAccess.service'
@@ -390,6 +391,7 @@ export async function mintRescheduleAppointmentHold(input: MintRescheduleAppoint
       throw new BadRequestError('Las clases se reagendan eligiendo otra sesión; no requieren reservar el horario.')
     }
     assertReschedulePolicy(reservation, settings, checkedAt)
+    await rechazarCambioSiEmpezo(tx, { venueId: input.venueId, reservationId: reservation.id }, reservation.startsAt, checkedAt)
     const productIds = reservationBookedProductIds(reservation)
     const derivedEndsAt = fixedReservationEndsAt(reservation, input.requestedStartsAt)
     if (input.requestedEndsAt && Math.abs(input.requestedEndsAt.getTime() - derivedEndsAt.getTime()) > 60_000) {
@@ -581,6 +583,7 @@ export async function lockAndValidateRescheduleAppointmentHold(
   } catch {
     throw invalidHold()
   }
+  await rechazarCambioSiEmpezo(tx, { venueId: args.venueId, reservationId: args.reservation.id }, args.reservation.startsAt, checkedAt)
 
   if (
     !hold ||
