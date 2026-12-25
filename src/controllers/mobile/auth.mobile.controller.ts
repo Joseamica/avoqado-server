@@ -15,6 +15,7 @@ import { requestPasswordReset } from '../../services/dashboard/auth.service'
 import { asegurarAparatoAlEntrar } from '../../middlewares/registerDevice.middleware'
 import { entrarAlPosConGoogle, type PaseDelPos } from '../../services/mobile/googleLogin.mobile.service'
 import { configDeGoogleParaElPos, guardarVuelta } from '../../services/auth/google/paseDeGoogleDelPos'
+import { ipDelCliente } from '../../utils/clientIp'
 
 /**
  * La app sabe preguntar «¿A qué sucursal vas a entrar?» (hz:23ae0a89:D3). Va en un encabezado y no en el cuerpo porque
@@ -50,7 +51,14 @@ export const login = async (req: Request, res: Response, next: NextFunction) => 
     // sesión sin aparato, y eso está bien: se guarda null y sigue funcionando como hoy.
     const deviceId = typeof req.headers['x-device-id'] === 'string' ? req.headers['x-device-id'] : undefined
 
-    const result = await authMobileService.loginWithEmail(email, password, rememberMe === true, deviceId, puedeElegirSucursal(req))
+    const result = await authMobileService.loginWithEmail(
+      email,
+      password,
+      rememberMe === true,
+      deviceId,
+      puedeElegirSucursal(req),
+      ipDelCliente(req),
+    )
 
     // El aparato existe ANTES de que la app haga su primera ráfaga (ver asegurarAparatoAlEntrar). Si falta elegir, lo hace el `refresh`.
     if (!result.elegirSucursalEntre) await asegurarAparatoAlEntrar(req, result.selectedVenueId, result.staff?.id)
@@ -82,7 +90,7 @@ export const googleLogin = async (req: Request, res: Response, next: NextFunctio
     const { rememberMe, ...pase } = req.body as { rememberMe?: boolean } & PaseDelPos
     const deviceId = typeof req.headers['x-device-id'] === 'string' ? req.headers['x-device-id'] : undefined
 
-    const result = await entrarAlPosConGoogle(pase as PaseDelPos, rememberMe, deviceId, puedeElegirSucursal(req))
+    const result = await entrarAlPosConGoogle(pase as PaseDelPos, rememberMe, deviceId, puedeElegirSucursal(req), ipDelCliente(req))
     if (!result.elegirSucursalEntre) await asegurarAparatoAlEntrar(req, result.selectedVenueId, result.staff?.id)
 
     res.status(200).json({
@@ -169,7 +177,7 @@ export const refresh = async (req: Request, res: Response, next: NextFunction) =
       })
     }
 
-    const result = await authMobileService.refreshAccessToken(refreshToken, venueId, puedeElegirSucursal(req))
+    const result = await authMobileService.refreshAccessToken(refreshToken, venueId, puedeElegirSucursal(req), ipDelCliente(req))
 
     // Cambio de local: el aparato se da de alta en el NUEVO antes de contestar. El refresco de cada 10 min
     // (sin `venueId`) no lo necesita: el aparato ya existe y lo mantiene el registro pasivo.
@@ -260,7 +268,13 @@ export const passkeyVerify = async (req: Request, res: Response, next: NextFunct
     // El aparato viaja igual que en el login por contraseña: sin él, la sesión biométrica nace sin
     // `deviceId` y «sacar esta tablet» desde el dashboard no la alcanza nunca.
     const deviceId = typeof req.headers['x-device-id'] === 'string' ? req.headers['x-device-id'] : undefined
-    const result = await authMobileService.verifyPasskeyAssertion(authCredential, challengeKey, rememberMe === true, deviceId)
+    const result = await authMobileService.verifyPasskeyAssertion(
+      authCredential,
+      challengeKey,
+      rememberMe === true,
+      deviceId,
+      ipDelCliente(req),
+    )
     await asegurarAparatoAlEntrar(req, result.selectedVenueId, result.staff?.id)
 
     // Set cookies (for web clients that might use these endpoints)

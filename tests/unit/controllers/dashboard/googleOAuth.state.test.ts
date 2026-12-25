@@ -104,7 +104,7 @@ describe('POST /auth/google/callback — sólo canjea el state de ESTE navegador
     const { res, next } = await b.volverDeGoogle({ code: 'c-1', state })
 
     expect(next).not.toHaveBeenCalled()
-    expect(login).toHaveBeenCalledWith('c-1', true, undefined)
+    expect(login).toHaveBeenCalledWith('c-1', true, undefined, undefined, undefined, '201.1.2.3')
     expect(res.cookie).toHaveBeenCalledWith('accessToken', 'a', expect.anything())
     expect(b.jar[GOOGLE_OAUTH_STATE_COOKIE]).toBeUndefined()
   })
@@ -184,7 +184,7 @@ describe('la invitación abierta viaja con su intento de Google', () => {
 
     await b.volverDeGoogle({ code: 'c-1', state })
 
-    expect(login).toHaveBeenCalledWith('c-1', true, undefined, undefined, 'ckinvitaciona0000000000000')
+    expect(login).toHaveBeenCalledWith('c-1', true, undefined, undefined, 'ckinvitaciona0000000000000', '201.1.2.3')
     expect(b.jar[GOOGLE_OAUTH_INVITE_COOKIE]).toBeUndefined()
   })
 
@@ -195,7 +195,7 @@ describe('la invitación abierta viaja con su intento de Google', () => {
     expect(b.jar[GOOGLE_OAUTH_INVITE_COOKIE]).toBeUndefined()
 
     await b.volverDeGoogle({ code: 'c-1', state })
-    expect(login).toHaveBeenCalledWith('c-1', true, undefined)
+    expect(login).toHaveBeenCalledWith('c-1', true, undefined, undefined, undefined, '201.1.2.3')
   })
 
   it('🔴 dos intentos cruzados: el que pasa la revisión del state lleva SU invitación, nunca la del otro', async () => {
@@ -217,7 +217,7 @@ describe('la invitación abierta viaja con su intento de Google', () => {
     const b = navegador()
     const { state } = await b.pedirUrl()
     await b.volverDeGoogle({ code: 'c-1', state, invitationToken: 'ckinvitaciona0000000000000' })
-    expect(login).toHaveBeenCalledWith('c-1', true, undefined)
+    expect(login).toHaveBeenCalledWith('c-1', true, undefined, undefined, undefined, '201.1.2.3')
   })
 
   it('un código con forma rara se ignora: login normal', async () => {
@@ -225,6 +225,6 @@ describe('la invitación abierta viaja con su intento de Google', () => {
     const { state } = await b.pedirUrl({ invitationToken: ['a', 'b'] })
     expect(b.jar[GOOGLE_OAUTH_INVITE_COOKIE]).toBeUndefined()
     await b.volverDeGoogle({ code: 'c-1', state })
-    expect(login).toHaveBeenCalledWith('c-1', true, undefined)
+    expect(login).toHaveBeenCalledWith('c-1', true, undefined, undefined, undefined, '201.1.2.3')
   })
 })

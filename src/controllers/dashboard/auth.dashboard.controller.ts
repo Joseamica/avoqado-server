@@ -1353,7 +1353,7 @@ export async function confirmEmailChange(req: Request, res: Response, next: Next
  */
 export async function entrarConBoleto(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const { accessToken, refreshToken } = await canjearBoletoDeAlta(req.body.boleto)
+    const { accessToken, refreshToken } = await canjearBoletoDeAlta(req.body.boleto, ipDelCliente(req))
     ponerCookiesDeSesion(res, accessToken, refreshToken)
     res.status(200).json({ success: true })
   } catch (error) {

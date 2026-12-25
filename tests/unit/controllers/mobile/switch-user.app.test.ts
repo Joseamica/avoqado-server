@@ -43,3 +43,8 @@ it.each([
     expect.objectContaining({ app: { plataforma: headers['x-device-platform'], version: headers['x-app-version'] } }),
   )
 })
+
+it('hz:3171ad3c:D2 · el candado le pasa al servicio la dirección de la persona', async () => {
+  await screenUnlock(peticion({ 'cf-connecting-ip': '203.0.113.20' }), respuesta(), jest.fn())
+  expect(screenUnlockService).toHaveBeenLastCalledWith(expect.objectContaining({ ipAddress: '203.0.113.20' }))
+})

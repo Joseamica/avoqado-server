@@ -41,17 +41,20 @@ it('🔴 el sobre del alta viaja al servicio con la campaña, los UTM limpios y 
     true,
     // el schema compartido lo sube a forma de código; `findClaimableByCodeOrSlug` lo vuelve a probar como slug
     expect.objectContaining({ legalVersion: 'v1-2026-09-17', launchCampaignCode: 'POS-22-MX', utm: { utm_source: 'google' } }),
+    undefined,
+    undefined,
+    '201.1.2.3',
   )
 })
 
 it('🔴 sin sobre, es un inicio de sesión normal (el servicio conserva el 403 para correos desconocidos)', async () => {
   await llamar({ code: 'c-1' })
-  expect(login).toHaveBeenCalledWith('c-1', true, undefined)
+  expect(login).toHaveBeenCalledWith('c-1', true, undefined, undefined, undefined, '201.1.2.3')
 })
 
 it('un sobre que no es un objeto se trata como ausente, nunca como alta', async () => {
   await llamar({ code: 'c-1', signup: 'crea-un-negocio' })
-  expect(login).toHaveBeenCalledWith('c-1', true, undefined)
+  expect(login).toHaveBeenCalledWith('c-1', true, undefined, undefined, undefined, '201.1.2.3')
 })
 
 it('un código de campaña basura se descarta sin tumbar el alta', async () => {

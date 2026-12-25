@@ -67,6 +67,7 @@ import * as jwtService from '../../../src/jwt.service'
 import { loginStaff } from '../../../src/services/dashboard/auth.service'
 import { logAction } from '../../../src/services/dashboard/activity-log.service' // globally mocked in tests/__helpers__/setup.ts
 import { MASTER_ADMIN_PRINCIPAL_ID } from '../../../src/lib/authPrincipals'
+import { dashboardLoginController } from '../../../src/controllers/dashboard/auth.dashboard.controller'
 
 // Type the mocks
 const mockPrisma = prisma as jest.Mocked<typeof prisma>
@@ -956,5 +957,43 @@ describe('Login Scenarios', () => {
         }),
       )
     })
+  })
+})
+
+// hz:3171ad3c:D2 · detrás de Cloudflare `req.ip` es el borde; la persona viaja en CF-Connecting-IP.
+const IP_DE_LA_PERSONA = '203.0.113.11'
+const peticion = (over: Record<string, unknown> = {}, cabeceras: Record<string, string> = {}) =>
+  ({
+    body: {},
+    params: {},
+    cookies: {},
+    ip: '172.70.0.1',
+    get: () => undefined,
+    ...over,
+    headers: { 'cf-connecting-ip': IP_DE_LA_PERSONA, ...cabeceras },
+  }) as any
+const respuesta = () => {
+  const res: any = {}
+  for (const k of ['status', 'json', 'cookie', 'clearCookie']) res[k] = jest.fn(() => res)
+  return res
+}
+
+describe('cuenta maestra del panel · la bitácora guarda la dirección de la persona', () => {
+  const entrar = () => {
+    process.env.TOTP_MASTER_SECRET = 'test-master-secret'
+    const body = { email: process.env.MASTER_LOGIN_EMAIL || 'master@avoqado.io', password: '00000000' }
+    return dashboardLoginController(peticion({ body }), respuesta(), jest.fn())
+  }
+
+  it('código equivocado', async () => {
+    await entrar()
+    expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'MASTER_LOGIN_FAILED', ipAddress: IP_DE_LA_PERSONA }))
+  })
+
+  it('código bueno', async () => {
+    ;(jest.requireMock('otplib').TOTP as jest.Mock).mockImplementationOnce(() => ({ verify: jest.fn().mockResolvedValue({ valid: true }) }))
+    ;(mockPrisma.venue.findFirst as jest.Mock) = jest.fn().mockResolvedValue({ id: 'venue-1', name: 'Sucursal', organizationId: 'org-1' })
+    await entrar()
+    expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'MASTER_LOGIN_SUCCESS', ipAddress: IP_DE_LA_PERSONA }))
   })
 })
