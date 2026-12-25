@@ -1437,7 +1437,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/configurar-reservaciones-avanzadas": {
-      "sha256": "7617789442a9f31ab404f46e65135c1a72a2fe330facde35486608b88e3426d6",
+      "sha256": "1bea7d65505f69c629137536933795a5404cf856cca7a06a764148888f57ed91",
       "requiredPermissions": [
         "reservations:update"
       ],
@@ -1453,7 +1453,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/crear-cita": {
-      "sha256": "d7c9ab2de57086496ee0b60613f28f1f2c57fc22e2c270d11bc024189f179665",
+      "sha256": "b5baad2acf4264d100eb871789bfd503dfb4d77ca3bda458d0c483110ab6a8ad",
       "requiredPermissions": [
         "reservations:read",
         "reservations:create"
@@ -1470,7 +1470,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/gestionar-reservaciones": {
-      "sha256": "7d692460cdd6716c28f5064f6040171280f65d19dc0b3bc7f0d447887230468b",
+      "sha256": "6a64742020eacdb453ea35dfa2647e7670507fac7efb9b281e9f9d27873160fb",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1486,7 +1486,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/pedir-anticipo-de-una-cita": {
-      "sha256": "02d3e5d89e5da711abf2a4948755ade5086366fcd8dea6442146441c051f7d19",
+      "sha256": "9750b0e5c7e6ad50c102d59d6c9391dfba5435fd850206d989d0ba3c6a9c4e2d",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
