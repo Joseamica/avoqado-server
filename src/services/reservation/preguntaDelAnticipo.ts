@@ -65,11 +65,24 @@ export const yaContestaron = (answer: Respuesta, texto = YA_CONTESTARON[answer])
 async function respuestaDelAnticipo(tx: Db, cita: Cita): Promise<Respuesta | 'ABIERTA' | 'DEVUELTO' | null> {
   const r = await tx.reservation.findFirst({
     where: { id: cita.reservationId, venueId: cita.venueId, ...LO_PIDIO_EL_PERSONAL, status: { not: 'CANCELLED' } },
-    select: { status: true, depositStatus: true, depositSettledAt: true, refundStatus: true },
+    select: {
+      status: true,
+      depositStatus: true,
+      depositSettledAt: true,
+      depositPaidAt: true,
+      refundStatus: true,
+      refundRequestedAt: true,
+      noShowAt: true,
+    },
   })
   if (!r) return null
-  if (r.refundStatus) return r.depositSettledAt ? 'CHARGED_ALL' : 'DEVUELTO'
-  if (r.depositSettledAt) return 'CHARGED_REMAINDER'
+  if (r.depositSettledAt) return r.refundStatus ? 'CHARGED_ALL' : 'CHARGED_REMAINDER'
+  if (r.refundStatus) {
+    // Se lo devolvieron después de contestar «No vino». Si la marcaron ya devuelto, nadie había contestado.
+    const { noShowAt, depositPaidAt, refundRequestedAt } = r
+    const noVino = r.status === 'NO_SHOW' && noShowAt && depositPaidAt && refundRequestedAt
+    return noVino && depositPaidAt < noShowAt && noShowAt <= refundRequestedAt ? 'NO_SHOW' : 'DEVUELTO'
+  }
   if (r.status === 'NO_SHOW' && r.depositStatus === 'FORFEITED') return 'NO_SHOW'
   if (r.depositStatus !== 'PAID') return null
   if (await traeAnticipoSinUsar(tx, cita)) return 'ABIERTA'
@@ -77,11 +90,14 @@ async function respuestaDelAnticipo(tx: Db, cita: Cita): Promise<Respuesta | 'AB
   return r.status === 'CHECKED_IN' || r.status === 'COMPLETED' ? 'NOT_CHARGED' : null
 }
 
-/** Quien contesta `la`, con la cita tomada: si ya contestaron OTRA cosa, 409 con lo que contestó la primera. */
+/**
+ * Quien contesta `la`, con la cita tomada: si ya contestaron OTRA cosa, 409 con lo que contestó la primera. `DEVUELTO` sólo le llega a
+ * «Le cobramos todo»: el dinero ya va de regreso y falta marcar su llegada.
+ */
 export async function revisarRespuesta(tx: Db, cita: Cita, la: Respuesta) {
   const visto = await respuestaDelAnticipo(tx, cita)
   const dicho = visto === 'DEVUELTO' ? 'CHARGED_ALL' : visto
   if (dicho && dicho !== 'ABIERTA' && dicho !== la)
     throw yaContestaron(dicho, visto === 'DEVUELTO' ? 'Ya se pidió devolver su anticipo.' : undefined)
-  return dicho
+  return visto
 }

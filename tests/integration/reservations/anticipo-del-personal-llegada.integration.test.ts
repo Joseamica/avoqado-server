@@ -53,6 +53,7 @@ import app from '@/app'
 import logger from '@/config/logger'
 import type { McpScope } from '@/mcp/scope'
 import { registerReservationTools } from '@/mcp/tools/reservations'
+import { venueEndOfDay } from '@/utils/datetime'
 import prisma from '@/utils/prismaClient'
 import { sqlLateralDeLaCuenta } from '@/services/dashboard/salesSummaryPoblacion'
 import { getReservationSettings } from '@/services/dashboard/reservationSettings.service'
@@ -97,7 +98,8 @@ describe('D1 · la llegada con el anticipo que pidió el personal (integration, 
   const cita = async (extra: Extra = {}): Promise<Cita> => {
     const telefono = `+52551234${String(++seq).padStart(4, '0')}`
     const { id: customerId } = await prisma.customer.create({ data: { venueId: venueId!, firstName: 'Ana', phone: telefono } })
-    const startsAt = new Date(Date.now() + 5 * MIN)
+    // Hoy mismo, aunque la prueba corra casi a medianoche: la pregunta no se contesta antes del día de la cita.
+    const startsAt = new Date(Math.min(Date.now() + 5 * MIN, venueEndOfDay('America/Mexico_City').getTime()))
     const endsAt = new Date(startsAt.getTime() + 60 * MIN)
     const r = await prisma.reservation.create({
       data: {

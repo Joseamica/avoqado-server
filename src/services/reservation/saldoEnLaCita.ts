@@ -45,6 +45,7 @@ export function enLaCitaAceptado(
   } catch {
     return null
   }
+  // `depositSettledAt: null`: aquí sólo llega una Pendiente o Confirmada, y contestar la pregunta la pone en «Llegó» (hz:0e9fdf20:D1).
   if (anticipo?.depositRequestedAt && reservaTraeAnticipoPorAplicar({ ...anticipo, depositSettledAt: null }))
     monto = monto.minus(anticipo.depositAmount!)
   return monto.isFinite() && monto.gt(0) ? monto.toDecimalPlaces(2).toNumber() : null

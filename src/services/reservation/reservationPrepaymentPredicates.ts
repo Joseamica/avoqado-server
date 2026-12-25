@@ -93,7 +93,7 @@ export const MENSAJE_LA_CITA_YA_SE_COBRO =
 export const DEPOSIT_ALREADY_SETTLED = 'DEPOSIT_ALREADY_SETTLED'
 /** Lo que revisa quien atiende su caso de dinero: la venta venía de la cola sin red y ese dinero ya se recibió. */
 export const MOTIVO_OTRO_COBRO_DE_LA_CITA =
-  'Esta cita ya se había marcado como cobrada en la caja y llegó otro cobro en efectivo hecho sin internet: si se le cobró dos veces, devuélvele'
+  'Esta cita ya se había marcado como cobrada en la caja y llegó otro cobro hecho sin internet: si se le cobró dos veces, devuélvele'
 
 export const RESERVATION_PREPAYMENT_REFUND_VIA_RESERVATION = 'RESERVATION_PREPAYMENT_REFUND_VIA_RESERVATION'
 export const RESERVATION_PREPAYMENT_TENDER_NOT_ALLOWED = 'RESERVATION_PREPAYMENT_TENDER_NOT_ALLOWED'

@@ -391,32 +391,48 @@ export async function checkInReservation(tx: Prisma.TransactionClient, cmd: Chec
   return finish(tx, cmd, 'CHECKED_IN')
 }
 
-/** hz:0e9fdf20:D1 · Ya llegó y su cuenta viva nació sin descontar el anticipo: repetir «Llegó» no lo arregla, y decir «listo» lo escondería. */
-async function avisarCuentaSinAnticipo(tx: Prisma.TransactionClient, { venueId, reservationId }: CheckInCommand): Promise<void> {
+const DEPOSIT_NOT_IN_ORDER = 'DEPOSIT_NOT_IN_ORDER'
+/**
+ * hz:0e9fdf20:D1 · Ya llegó y su cuenta viva no descuenta el anticipo: repetir «Llegó» no lo arregla, y decir «listo» lo escondería.
+ * `yaSeIntento`: tampoco si quedó sin cuenta.
+ */
+async function avisarCuentaSinAnticipo(
+  tx: Prisma.TransactionClient,
+  { venueId, reservationId }: CheckInCommand,
+  yaSeIntento = false,
+): Promise<void> {
   if (!(await traeAnticipoSinUsar(tx, { venueId, reservationId }))) return
   const id = await cuentaVivaDeLaLlegada(tx, { venueId, reservationId })
-  const cuenta = id && (await tx.order.findFirst({ where: { id, venueId }, select: { id: true, orderNumber: true } }))
-  if (!cuenta) return
+  const cuenta = id && (await tx.order.findFirst({ where: { id, venueId }, select: { id: true, orderNumber: true, reservationId: true } }))
+  const salidas = 'Di si ya le cobraron, o devuélvele el anticipo.'
+  if (!cuenta) {
+    if (!yaSeIntento) return
+    throw new ConflictError(`Su cuenta se canceló y no se pudo abrir otra con el anticipo descontado. ${salidas}`, DEPOSIT_NOT_IN_ORDER)
+  }
+  const { orderNumber } = cuenta
   throw new ConflictError(
-    `Su cuenta ${cuenta.orderNumber} se abrió sin descontar el anticipo. Si todavía no le cobras, toca «Deshacer llegada» y vuelve a marcarla`,
-    'DEPOSIT_NOT_IN_ORDER',
-    { orderId: cuenta.id, orderNumber: cuenta.orderNumber },
+    cuenta.reservationId === reservationId
+      ? `Su cuenta ${orderNumber} se abrió sin descontar el anticipo. Si todavía no le cobras, toca «Deshacer llegada» y vuelve a marcarla`
+      : `Su cuenta ${orderNumber} se juntó con otra y no trae el anticipo. ${salidas}`, // «Deshacer llegada» se niega con cuentas juntadas
+    DEPOSIT_NOT_IN_ORDER,
+    { orderId: cuenta.id, orderNumber },
   )
 }
 
 /**
  * hz:0e9fdf20:D1 · La llegada de quien contesta la pregunta, sin cuenta. Desde «No asistió» (su pago entró después) es la corrección de
- * «Sí llegó»: `correctionId` pide sus avisos después del commit.
+ * «Sí llegó»: `correctionId` pide sus avisos después del commit. `yaRevisada`: quien llama ya vio, con la cita tomada, que toca corregirla.
  */
 export async function registrarLlegada(
   tx: Prisma.TransactionClient,
   cmd: CheckInCommand,
+  yaRevisada = false,
 ): Promise<{ llegada: CheckInResult; correctionId?: string }> {
   const { venueId, reservationId } = cmd
   const vista = await tx.reservation.findFirst({ where: { id: reservationId, venueId }, select: { status: true } })
   if (vista?.status !== 'NO_SHOW') return { llegada: await checkInReservation(tx, cmd) }
   await bloquearClaseYReserva(tx, venueId, reservationId, { escribirClase: true })
-  if (!(await traeAnticipoSinUsar(tx, { venueId, reservationId }))) return { llegada: await checkInReservation(tx, cmd) }
+  if (!yaRevisada && !(await traeAnticipoSinUsar(tx, { venueId, reservationId }))) return { llegada: await checkInReservation(tx, cmd) }
   const { undoNoShow } = await import('./undoNoShow.service')
   const { outcome, correction } = await undoNoShow(tx, cmd)
   return outcome === 'UNDONE'
@@ -490,9 +506,12 @@ export async function abrirOrdenTrasLlegada(
   const anticipo = await cerrarLigaViva(cmd, result.reservation)
   if (anticipo) result = { ...result, reservation: { ...result.reservation, ...anticipo } }
   try {
-    return await abrirOrden(cmd, result)
+    const abierta = await abrirOrden(cmd, result)
+    // hz:0e9fdf20:D1: contestó «Todavía no le cobramos» y nadie descontó el anticipo. Si abrirla falló, eso ya lo dice `orderError`.
+    if (cmd.answersDepositQuestion && !abierta.orderError) await avisarCuentaSinAnticipo(prisma, cmd, true)
+    return abierta
   } catch (err: any) {
-    if (err?.code === DEPOSIT_ALREADY_ANSWERED) throw err
+    if (err?.code === DEPOSIT_ALREADY_ANSWERED || err?.code === DEPOSIT_NOT_IN_ORDER) throw err
     logger.error(`[CHECK_IN] after check-in of reservation ${cmd.reservationId}: ${err?.message}`, { source: cmd.source })
     return {
       ...result.reservation,

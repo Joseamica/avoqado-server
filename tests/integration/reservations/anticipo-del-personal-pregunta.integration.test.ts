@@ -819,8 +819,87 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
               details: { answer: 'CHARGED_ALL' },
             },
           })
+      })
+
+      const SUELTA = ['RESERVATION_DEPOSIT_REFUND_REQUESTED', 'RESERVATION_DEPOSIT_REFUNDED']
+      const devueltaAparte = async () => {
+        const c = await pagada(EMPEZADA())
+        expect((await devolver(c.id)).status).toBe(200)
+        return c
+      }
+
+      it('ya devuelto aparte, «Le cobramos todo» marca su llegada sin cuenta y no pide otra devolución', async () => {
+        const c = await devueltaAparte()
+        for (const vez of ['primera', 'repetida']) {
+          expect([vez, (await RESPUESTAS.CHARGED_ALL(c.id)).status]).toEqual([vez, 200])
+          expect(await dondeQuedo(c)).toEqual(DONDE.CHARGED_ALL)
+          expect(rastros(c.id).map(x => x.action)).toEqual([...SUELTA, 'RESERVATION_DEPOSIT_SETTLED'])
+        }
+        expect(rastros(c.id)[2]).toMatchObject({ venueId, staffId, data: { answer: 'CHARGED_ALL', amount: '300.00' } })
+        expect(provider.refund).toHaveBeenCalledTimes(1)
+
+        await reservationAutoNoShowJob.runNow()
+        expect((await llego(c.id)).body).toMatchObject({ orderId: null, orderCreated: false })
+        expect(await dondeQuedo(c)).toEqual(DONDE.CHARGED_ALL)
+        for (const otra of ['NOT_CHARGED', 'CHARGED_REMAINDER', 'NO_SHOW'] as const)
+          expect(await RESPUESTAS[otra](c.id)).toMatchObject(YA('CHARGED_ALL'))
+      })
+
+      it('ya devuelto aparte y dos personas contestan «Le cobramos todo» a la vez: una sola llegada', async () => {
+        const c = await devueltaAparte()
+        const dos = await formadas(
+          c.id,
+          () => RESPUESTAS.CHARGED_ALL(c.id),
+          () => RESPUESTAS.CHARGED_ALL(c.id),
+        )
+        expect(dos.map(x => x.status)).toEqual([200, 200])
+        expect(await dondeQuedo(c)).toEqual(DONDE.CHARGED_ALL)
+        expect(rastros(c.id).map(x => x.action)).toEqual([...SUELTA, 'RESERVATION_DEPOSIT_SETTLED'])
+      })
+
+      it('ya devuelto aparte y el sistema la marcó «No asistió»: «Le cobramos todo» la corrige, sin cuenta', async () => {
+        const c = await devueltaAparte()
+        await reservationAutoNoShowJob.runNow()
+        expect(await leer(c.id)).toMatchObject({ status: 'NO_SHOW' })
+        jest.mocked(afterNoShowCorrection).mockClear()
         expect((await RESPUESTAS.CHARGED_ALL(c.id)).status).toBe(200)
-        expect(await dondeQuedo(c)).toEqual({ ...DEVUELTO_APARTE, status: 'CONFIRMED' })
+        expect(await dondeQuedo(c)).toEqual(DONDE.CHARGED_ALL)
+        expect(afterNoShowCorrection).toHaveBeenCalledTimes(1)
+      })
+
+      it('su pago entró después de «No asistió» y se lo devolvieron aparte: «Le cobramos todo» también la corrige', async () => {
+        const c = await pagoDespuesDeNoAsistio()
+        expect((await devolver(c.id)).status).toBe(200)
+        expect((await RESPUESTAS.CHARGED_ALL(c.id)).status).toBe(200)
+        expect(await dondeQuedo(c)).toEqual(DONDE.CHARGED_ALL)
+      })
+
+      it('la devolución aparte sigue en camino: «Le cobramos todo» no la manda otra vez', async () => {
+        provider.refund.mockRejectedValue(new Error('no contestó'))
+        const c = await devueltaAparte()
+        const mandadas = provider.refund.mock.calls.length
+        expect((await RESPUESTAS.CHARGED_ALL(c.id)).status).toBe(200)
+        expect(await leer(c.id)).toMatchObject({ status: 'CHECKED_IN', refundStatus: 'PENDING', depositSettledAt: expect.any(Date) })
+        expect(provider.refund).toHaveBeenCalledTimes(mandadas)
+      })
+
+      it('contestaron «No vino» y luego se lo devolvieron: gana «No vino»', async () => {
+        const c = await pagada(EMPEZADA())
+        await RESPUESTAS.NO_SHOW(c.id)
+        expect((await devolver(c.id)).status).toBe(200)
+        for (const otra of ['NOT_CHARGED', 'CHARGED_REMAINDER', 'CHARGED_ALL'] as const)
+          expect(await RESPUESTAS[otra](c.id)).toMatchObject(YA('NO_SHOW'))
+        expect((await RESPUESTAS.NO_SHOW(c.id)).status).toBe(200)
+        expect(await dondeQuedo(c)).toEqual({ ...DEVUELTO_APARTE, status: 'NO_SHOW' })
+      })
+
+      it('ya devuelto aparte y con su cuenta por el total: «Le cobramos todo» no la toca', async () => {
+        const c = await devueltaAparte()
+        const { orderId } = (await llego(c.id)).body
+        const antes = await cuentaEntera(orderId)
+        expect((await RESPUESTAS.CHARGED_ALL(c.id)).status).toBe(200)
+        expect(await cuentaEntera(orderId)).toEqual(antes)
+        expect(await dondeQuedo(c)).toEqual({ ...DONDE.CHARGED_ALL, cuentas: [POR_EL_TOTAL] })
       })
 
       it('ya contestado, «Devolver anticipo» suelto es su 409 de siempre', async () => {
@@ -858,6 +937,46 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
       })
     })
 
+    describe('antes del día de la cita, en la hora del negocio', () => {
+      /** Una zona donde ahora son las `hora`: a las 23, lo de dentro de una hora ya es de mañana. */
+      const zonaALas = (hora: number) => {
+        const d = ((hora - new Date().getUTCHours() + 9 + 24) % 24) - 9
+        return `Etc/GMT${d > 0 ? '-' : '+'}${Math.abs(d)}`
+      }
+      const enLaZona = (timezone: string) => prisma.venue.update({ where: { id: venueId }, data: { timezone } })
+      afterEach(() => enLaZona('America/Mexico_City'))
+
+      it.each<[string, Respuesta, boolean]>([
+        ['«Le cobramos sólo lo que faltaba»', 'CHARGED_REMAINDER', false],
+        ['«Le cobramos todo»', 'CHARGED_ALL', false],
+        ['«Le cobramos todo», ya devuelto aparte', 'CHARGED_ALL', true],
+      ])('%s todavía no se contesta; ese día sí', async (_dicho, cual, aparte) => {
+        const c = await pagada() // dentro de una hora
+        if (aparte) expect((await devolver(c.id)).status).toBe(200)
+        const antes = await dondeQuedo(c)
+
+        await enLaZona(zonaALas(23))
+        expect(await pregunta(c.id)).toBeNull()
+        expect(await RESPUESTAS[cual](c.id)).toMatchObject({
+          status: 409,
+          body: { code: 'DEPOSIT_QUESTION_NOT_OPEN', message: 'Todavía no es el día de la cita.' },
+        })
+        expect(await dondeQuedo(c)).toEqual(antes)
+
+        await enLaZona(zonaALas(12))
+        if (!aparte) await seguirAbierta(c.id)
+        expect((await RESPUESTAS[cual](c.id)).status).toBe(200)
+        expect(await dondeQuedo(c)).toEqual(DONDE[cual])
+      })
+
+      it('«Devolver anticipo» suelto sí se puede cualquier día', async () => {
+        const c = await pagada()
+        await enLaZona(zonaALas(23))
+        expect((await devolver(c.id)).status).toBe(200)
+        expect(await dondeQuedo(c)).toEqual({ ...DEVUELTO_APARTE, status: 'CONFIRMED' })
+      })
+    })
+
     describe('ya llegó y quedó sin cuenta', () => {
       const sinCuenta = async () => {
         const c = await pagada(EMPEZADA())
@@ -877,6 +996,19 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
         expect((await RESPUESTAS[cual](c.id)).status).toBe(200)
         expect(await dondeQuedo(c)).toEqual(DONDE[cual])
         expect(await pregunta(c.id)).toBeNull()
+      })
+
+      it('«Todavía no le cobramos» y abrirla vuelve a fallar: contesta el fallo de siempre, que se puede reintentar', async () => {
+        const c = await sinCuenta()
+        noAbreLaCuenta = true
+        expect(await RESPUESTAS.NOT_CHARGED(c.id)).toMatchObject({
+          status: 200,
+          body: { orderId: null, orderError: 'ORDER_CREATION_FAILED' },
+        })
+        await seguirAbierta(c.id)
+        noAbreLaCuenta = false
+        expect((await RESPUESTAS.NOT_CHARGED(c.id)).body).toMatchObject({ orderCreated: true })
+        expect(await dondeQuedo(c)).toEqual(DONDE.NOT_CHARGED)
       })
 
       it('«No vino» no: ya llegó', async () => {
@@ -985,6 +1117,15 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
       })
       await prisma.order.update({ where: { id: cuenta.id }, data: { status: 'CANCELLED', mergedIntoOrderId: destino.id } })
       expect(await pregunta(c.id)).toMatchObject({ orderWithoutDeposit: { id: destino.id, orderNumber: destino.orderNumber } })
+      for (const toca of [llego, RESPUESTAS.NOT_CHARGED])
+        expect(await toca(c.id)).toMatchObject({
+          status: 409,
+          body: {
+            code: 'DEPOSIT_NOT_IN_ORDER',
+            message: `Su cuenta ${destino.orderNumber} se juntó con otra y no trae el anticipo. Di si ya le cobraron, o devuélvele el anticipo.`,
+            details: { orderId: destino.id, orderNumber: destino.orderNumber },
+          },
+        })
       expect((await RESPUESTAS.CHARGED_REMAINDER(c.id)).status).toBe(200)
       expect(await pregunta(c.id)).toBeNull()
     })
@@ -1000,8 +1141,48 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
     it('se deshizo la llegada y un cobro tardío revivió la cuenta, ya sin el anticipo: la pregunta sale', async () => {
       const { c, cuenta } = await conSuCuenta()
       expect((await deshacer(c.id)).status).toBe(200)
-      const { orderNumber } = await cuenta({ status: 'PENDING' })
+      const { id: orderId, orderNumber } = await cuenta({ status: 'PENDING' })
       expect(await pregunta(c.id)).toMatchObject({ amount: '300', orderWithoutDeposit: { orderNumber } })
+
+      // «Todavía no le cobramos» marca la llegada, pero no dice «listo» con una cuenta por el total.
+      expect(await RESPUESTAS.NOT_CHARGED(c.id)).toMatchObject({
+        status: 409,
+        body: {
+          code: 'DEPOSIT_NOT_IN_ORDER',
+          message: expect.stringContaining(`Su cuenta ${orderNumber} se abrió sin descontar el anticipo`),
+          details: { orderId, orderNumber },
+        },
+      })
+      expect(await leer(c.id)).toMatchObject({ status: 'CHECKED_IN', depositSettledAt: null })
+      await seguirAbierta(c.id)
+    })
+
+    it('«Llegó» sin el campo sobre esa misma cuenta contesta 200 con ella, como hoy', async () => {
+      const { c, cuenta } = await conSuCuenta()
+      await deshacer(c.id)
+      const { id: orderId } = await cuenta({ status: 'PENDING' })
+      expect(await llego(c.id)).toMatchObject({ status: 200, body: { orderId, orderCreated: false, outcome: 'applied' } })
+    })
+
+    it('el negocio la canceló: «Todavía no le cobramos» no abre otra y lo dice; las dos del cobro sí se contestan', async () => {
+      for (const cual of ['CHARGED_REMAINDER', 'CHARGED_ALL'] as const) {
+        const { c, cuenta } = await conSuCuenta()
+        await cuenta({ status: 'CANCELLED' })
+        const r = await RESPUESTAS.NOT_CHARGED(c.id)
+        expect(r).toMatchObject({
+          status: 409,
+          body: {
+            code: 'DEPOSIT_NOT_IN_ORDER',
+            message:
+              'Su cuenta se canceló y no se pudo abrir otra con el anticipo descontado. Di si ya le cobraron, o devuélvele el anticipo.',
+          },
+        })
+        expect(r.body.details).toBeUndefined()
+        expect((await llego(c.id)).body).toMatchObject({ orderId: null, orderCreated: false, outcome: 'already' }) // sin el campo, como hoy
+        await seguirAbierta(c.id)
+        expect((await RESPUESTAS[cual](c.id)).status).toBe(200)
+        expect(await pregunta(c.id)).toBeNull()
+      }
     })
 
     it('la cancelaron con el anticipo adentro: la pregunta sale; si se juntó con otra, no', async () => {
@@ -1078,7 +1259,7 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
           category: 'MONEY_ON_APPOINTMENT_WITH_ANOTHER_ORDER',
           expectedState: {
             motivo:
-              'Esta cita ya se había marcado como cobrada en la caja y llegó otro cobro en efectivo hecho sin internet: si se le cobró dos veces, devuélvele',
+              'Esta cita ya se había marcado como cobrada en la caja y llegó otro cobro hecho sin internet: si se le cobró dos veces, devuélvele',
           },
           observedState: expect.objectContaining({ externalId: deLaCola.externalId, metodoDePago: 'CASH' }),
         }),
