@@ -228,7 +228,7 @@ describe('PATCH sin cambiar comercios', () => {
     const res = await editarTerminal('gerente', 'MANAGER', body)
 
     expect(res.status).toBe(200)
-    expect(updateTerminalForOrgMock).toHaveBeenCalledWith(ORG, TERMINAL, body, 'gerente')
+    expect(updateTerminalForOrgMock).toHaveBeenCalledWith(ORG, TERMINAL, body, 'gerente', 'MANAGER')
   })
 
   it('🔴 un cajero ya NO edita nombre, estado, marca ni modelo (ronda 4: supervisor o más)', async () => {
@@ -242,7 +242,7 @@ describe('PATCH sin cambiar comercios', () => {
     const res = await editarTerminal('gerente', 'MANAGER', { name: 'Caja 2', assignedMerchantIds: [...COMERCIOS_ACTUALES] })
 
     expect(res.status).toBe(200)
-    expect(updateTerminalForOrgMock).toHaveBeenCalledWith(ORG, TERMINAL, { name: 'Caja 2' }, 'gerente')
+    expect(updateTerminalForOrgMock).toHaveBeenCalledWith(ORG, TERMINAL, { name: 'Caja 2' }, 'gerente', 'MANAGER')
   })
 
   it('🔴 los mismos comercios en OTRO ORDEN sí es un cambio (el orden decide el comercio principal)', async () => {
