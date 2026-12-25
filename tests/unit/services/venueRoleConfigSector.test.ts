@@ -130,7 +130,7 @@ describe('el nombre de UN puesto (invitación, sesión) es el mismo que enseña 
     cfgMock.mockResolvedValue([])
     const nombres = await getRoleDisplayNamesForVenues(['estudio', 'cine', 'fonda'].map(venueId => ({ venueId, role: StaffRole.CASHIER })))
     expect(Object.fromEntries(nombres)).toEqual({
-      'estudio:CASHIER': 'Recepcionista',
+      'estudio:CASHIER': 'Recepción y caja',
       'cine:CASHIER': 'Taquillero',
       'fonda:CASHIER': 'Cajero',
     })
