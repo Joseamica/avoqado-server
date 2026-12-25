@@ -14,6 +14,7 @@ import { formatInTimeZone } from 'date-fns-tz'
 import { es as esLocale } from 'date-fns/locale'
 import prisma from '../../utils/prismaClient'
 import { devolucionUsable } from './devolucionUsable'
+import { productIdsDeLaReserva } from './loYaPagadoDeLaReserva'
 import { enPesos, palabraDelDeposito } from './preguntaDelAnticipo'
 import logger from '../../config/logger'
 import emailService from '../email.service'
@@ -35,6 +36,8 @@ const SELECT_DEL_AVISO = {
   // Qué pasó con lo que pagó en línea (hz:0e9fdf20:D4).
   cancelledAt: true,
   classSessionId: true,
+  productId: true,
+  productIds: true,
   depositStatus: true,
   depositAmount: true,
   depositPaidAt: true,
@@ -209,9 +212,18 @@ const horasParaCancelar = (venueId: string) =>
     () => null,
   )
 
+/** Cómo le dice el CLIENTE a lo que reservó. Una mesa, que se reserva sin servicio, no es una «cita» (hz:0e9fdf20:D4). */
+function loQueReservo(r: Pick<Reservation, 'classSessionId' | 'productId' | 'productIds'>) {
+  if (r.classSessionId) return 'clase'
+  return productIdsDeLaReserva(r).length > 0 ? 'cita' : 'reservación'
+}
+
 /** Por qué se lo queda el negocio: sólo lo que dicen los hechos. Si ninguno lo explica, no se inventa. */
-function porQueSeLoQueda(r: Pick<Reservation, 'status' | 'startsAt' | 'cancelledAt' | 'classSessionId'>, minHoras: number | null) {
-  if (r.cancelledAt && r.startsAt <= r.cancelledAt) return ` porque la ${r.classSessionId ? 'clase' : 'cita'} ya había empezado`
+function porQueSeLoQueda(
+  r: Pick<Reservation, 'status' | 'startsAt' | 'cancelledAt' | 'classSessionId' | 'productId' | 'productIds'>,
+  minHoras: number | null,
+) {
+  if (r.cancelledAt && r.startsAt <= r.cancelledAt) return ` porque la ${loQueReservo(r)} ya había empezado`
   if (r.status === 'NO_SHOW') return ' porque no asististe'
   const tarde = minHoras && r.cancelledAt && r.startsAt.getTime() - r.cancelledAt.getTime() < minHoras * 3_600_000
   return tarde ? ` porque se canceló con menos de ${minHoras} h` : ''
@@ -228,6 +240,8 @@ export function loQuePasoConSuDeposito(
     | 'startsAt'
     | 'cancelledAt'
     | 'classSessionId'
+    | 'productId'
+    | 'productIds'
     | 'depositStatus'
     | 'depositAmount'
     | 'depositPaidAt'
@@ -263,7 +277,7 @@ export async function avisarDecisionDelDeposito({ venueId, reservationIds }: { v
       const seQueda = r.depositStatus === 'FORFEITED' && !r.refundStatus
       if (!email || !r.depositAmount || !(seRegresa || seQueda)) continue
       const dia = formatInTimeZone(r.startsAt, venue.timezone || 'America/Mexico_City', "EEEE d 'de' MMMM", { locale: esLocale })
-      const deQue = `los ${enPesos(r.depositAmount)} de tu ${r.classSessionId ? 'clase' : 'cita'} del ${dia}`
+      const deQue = `los ${enPesos(r.depositAmount)} de tu ${loQueReservo(r)} del ${dia}`
       try {
         await turnoDeCorreo()
         const enviado = await sinColgarse(

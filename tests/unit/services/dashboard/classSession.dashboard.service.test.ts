@@ -38,6 +38,13 @@ jest.mock('@/services/reservation/avisosDeClase', () => ({
   __esModule: true,
   avisarClaseMovida: jest.fn().mockResolvedValue(undefined),
   avisarClaseCancelada: jest.fn().mockResolvedValue(undefined),
+  avisarDecisionDelDeposito: jest.fn().mockResolvedValue(undefined),
+}))
+
+// La devolución se prueba contra la base real (integration/reservations/deposito-en-linea-clase); aquí, cuánto se le espera.
+jest.mock('@/services/payments/devolucionDelDeposito', () => ({
+  ...jest.requireActual('@/services/payments/devolucionDelDeposito'),
+  devolverDepositoPedido: jest.fn().mockResolvedValue(undefined),
 }))
 
 jest.mock('@/services/dashboard/appointmentStaffAssignment.service', () => ({
@@ -63,7 +70,8 @@ import { cancelReservation } from '@/services/dashboard/reservation.dashboard.se
 import { assertOrganizationStaffAvailability, lockAppointmentVenue } from '@/services/dashboard/appointmentStaffAssignment.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import * as passCapacity from '@/services/aggregators/passCapacity.service'
-import { avisarClaseCancelada, avisarClaseMovida } from '@/services/reservation/avisosDeClase'
+import { avisarClaseCancelada, avisarClaseMovida, avisarDecisionDelDeposito } from '@/services/reservation/avisosDeClase'
+import { devolverDepositoPedido } from '@/services/payments/devolucionDelDeposito'
 
 // ---- Constants ----
 
@@ -1495,6 +1503,72 @@ describe('ClassSession Dashboard Service', () => {
         data: { refundStatus: 'PENDING', refundFailedReason: null },
       })
       expect(depositRefunds).toEqual({ count: 2, total: new Prisma.Decimal(500) })
+    })
+
+    describe('hz:0e9fdf20:D4: a quien pagó se le avisa después de intentar su devolución', () => {
+      const devolver = jest.mocked(devolverDepositoPedido)
+      /** A quién se le ha avisado hasta ahora, en su orden. */
+      const avisados = () => ({
+        cancelada: jest.mocked(avisarClaseCancelada).mock.calls.flatMap(([a]) => a.reservationIds),
+        noAsistio: jest.mocked(avisarDecisionDelDeposito).mock.calls.flatMap(([a]) => a.reservationIds),
+      })
+      const unRato = () => new Promise(listo => setImmediate(listo))
+
+      beforeEach(() => {
+        jest.mocked(avisarClaseCancelada).mockClear()
+        jest.mocked(avisarDecisionDelDeposito).mockClear()
+        devolver.mockReset().mockResolvedValue(undefined as never)
+        const pagada = (id: string, status: string) => ({ id, status, depositAmount: new Prisma.Decimal(250) })
+        prismaMock.classSession.findFirst.mockResolvedValue(makeSession())
+        prismaMock.$executeRaw.mockResolvedValueOnce(1)
+        prismaMock.reservation.updateManyAndReturn
+          .mockResolvedValueOnce([pagada('res-b', 'CONFIRMED'), pagada('res-falta', 'NO_SHOW'), pagada('res-c', 'PENDING')])
+          .mockResolvedValueOnce([
+            { id: 'res-a', depositStatus: null },
+            { id: 'res-b', depositStatus: 'PAID' },
+            { id: 'res-c', depositStatus: 'PAID' },
+          ])
+        prismaMock.creditTransaction.findMany.mockResolvedValue([])
+        prismaMock.classSession.findUniqueOrThrow.mockResolvedValue(makeSession({ status: 'CANCELLED' }))
+        prismaMock.activityLog.create.mockResolvedValue({ id: 'log-1' })
+      })
+      afterEach(() => jest.useRealTimers())
+
+      it('quien no pagó se entera ya; cada quien que pagó, al terminar SU intento, también si falla', async () => {
+        const fin: Record<string, { resolve: () => void; reject: (e: Error) => void }> = {}
+        devolver.mockImplementation(id => new Promise((resolve, reject) => (fin[id] = { resolve: resolve as () => void, reject })))
+        const cancelar = cancelClassSession(VENUE_ID, SESSION_ID, STAFF_ID)
+
+        await unRato()
+        expect(avisados()).toEqual({ cancelada: ['res-a'], noAsistio: [] })
+        fin['res-b'].resolve()
+        await unRato()
+        expect(avisados()).toEqual({ cancelada: ['res-a', 'res-b'], noAsistio: [] })
+        fin['res-falta'].reject(new Error('sin base'))
+        await unRato()
+        expect(avisados()).toEqual({ cancelada: ['res-a', 'res-b'], noAsistio: ['res-falta'] })
+        fin['res-c'].resolve()
+
+        expect((await cancelar).status).toBe('CANCELLED')
+        expect(avisados()).toEqual({ cancelada: ['res-a', 'res-b', 'res-c'], noAsistio: ['res-falta'] })
+      })
+
+      it('🔴 con Stripe mudo contesta a los 10 s en total, no por persona; las que faltan quedan pedidas y sus avisos salen', async () => {
+        jest.useFakeTimers()
+        // La primera tarda 4 s; la segunda nunca contesta.
+        devolver.mockImplementationOnce(() => new Promise(listo => setTimeout(listo, 4_000)) as never)
+        devolver.mockImplementation(() => new Promise(() => undefined))
+        const contesto = jest.fn()
+        void cancelClassSession(VENUE_ID, SESSION_ID, STAFF_ID).then(contesto)
+
+        await jest.advanceTimersByTimeAsync(9_999)
+        expect(contesto).not.toHaveBeenCalled()
+        await jest.advanceTimersByTimeAsync(1)
+
+        expect(contesto).toHaveBeenCalledWith(expect.objectContaining({ status: 'CANCELLED' }))
+        expect(devolver.mock.calls.map(([id]) => id)).toEqual(['res-b', 'res-falta'])
+        expect(avisados()).toEqual({ cancelada: ['res-a', 'res-b', 'res-c'], noAsistio: ['res-falta'] })
+      })
     })
 
     // Codex r8 A#8 (como D1 «B · Como Stripe»): repetir «Cancelar clase» tras perder la respuesta, o perder la carrera contra otra

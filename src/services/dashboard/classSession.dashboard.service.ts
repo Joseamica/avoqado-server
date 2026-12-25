@@ -15,6 +15,7 @@ import type {
   CreateClassSessionBulkDto,
 } from '../../schemas/dashboard/classSession.schema'
 import { Prisma, ReservationStatus, type Reservation, AggregatorConfirmMode, AggregatorVisitStatus } from '@prisma/client'
+import { conPlazo } from '@/utils/conPlazo'
 import { withSerializableRetry } from '@/utils/serializableRetry'
 import { utcTs } from '@/utils/sqlDates'
 import { createOrderFromReservation } from '../reservation/createOrderFromReservation'
@@ -988,23 +989,26 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
   )
 
   // hz:6ecaa6e1:D2: cada clienta cuya reserva se canceló con la clase recibe el correo «canceló tu reservación». Ya guardado y
-  // sin esperarlo: un aviso que falla no deshace la cancelación, y no espera detrás de las devoluciones a Stripe (Codex r1 #1).
-  void avisarClaseCancelada({ venueId, reservationIds: canceladasIds })
+  // sin esperarlo: un aviso que falla no deshace la cancelación, y quien no espera dinero no espera a Stripe (Codex r1 #1).
+  const conDevolucion = new Set(porDevolver.map(r => r.id))
+  void avisarClaseCancelada({ venueId, reservationIds: canceladasIds.filter(id => !conDevolucion.has(id)) })
   // hz:fa9494ad:D1: el anticipo que seguía por pagar ya no se puede pagar: su liga se vence (sin esperar a Stripe), ANTES de esperar
   // las devoluciones de abajo (Codex r1 #1).
   vencerLigasAlCancelar(porPagar)
 
   // El depósito pasa por Stripe y no cabe en la transacción: la clase YA se canceló, un fallo aquí no puede contestar que no.
-  for (const { id } of porDevolver) {
-    try {
-      await devolverDepositoPedido(id, venueId)
-    } catch (err) {
-      logger.error(`❌ [RESERVATION DEPOSIT] Failed for reservation ${id} of cancelled class ${sessionId}`, err)
-    }
+  // hz:0e9fdf20:D4: se le esperan 10 s a TODAS juntas; las que no alcanzan ya quedaron pedidas y las termina el reintento de siempre.
+  const limite = Date.now() + 10_000
+  for (const { id, status } of porDevolver) {
+    const quedan = limite - Date.now()
+    if (quedan > 0)
+      await conPlazo(devolverDepositoPedido(id, venueId), quedan).catch(err =>
+        logger.error(`❌ [RESERVATION DEPOSIT] Failed for reservation ${id} of cancelled class ${sessionId}`, err),
+      )
+    // Después de SU intento: si el banco no la aceptó, no se le promete. Quien quedó en «No asistió» no recibe el aviso de cancelar.
+    if (status === 'NO_SHOW') void avisarDecisionDelDeposito({ venueId, reservationIds: [id] })
+    else void avisarClaseCancelada({ venueId, reservationIds: [id] })
   }
-  // hz:0e9fdf20:D4: quien quedó en «No asistió» no recibe el aviso de cancelar. Después de intentarlas, por si el banco no aceptó alguna.
-  const noAsistieron = porDevolver.filter(r => r.status === 'NO_SHOW').map(r => r.id)
-  if (noAsistieron.length > 0) void avisarDecisionDelDeposito({ venueId, reservationIds: noAsistieron })
 
   if (pushRowIds.length > 0) {
     publishPushNotification(pushRowIds).catch(err =>

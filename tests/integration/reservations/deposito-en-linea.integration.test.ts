@@ -1740,5 +1740,21 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
       expect((await pide('post', url)).status).toBe(200)
       expect((await leLlego()).corto).toHaveLength(1)
     })
+
+    it('cancelar la clase y el banco no acepta ninguna devolución: el correo de cancelar sale, sin decir que se les regresó', async () => {
+      provider.refund.mockResolvedValue({ refundId: `re_${alAzar()}`, status: 'FAILED' })
+      const una = await clasePagada({ ...CON_CORREO, status: 'CONFIRMED' })
+      const { classSessionId, startsAt, endsAt, productId } = una
+      const otra = await mk({
+        ...PAGO_TODO(),
+        ...CON_CORREO,
+        ...{ depositAmount: pesos(250), classSessionId, startsAt, endsAt, blockedEndsAt: endsAt, productId },
+      })
+
+      expect((await pide('post', `/api/v1/dashboard/venues/${venueId}/class-sessions/${classSessionId}/cancel`)).status).toBe(200)
+
+      for (const { id } of [una, otra]) expect(await leer(id)).toMatchObject({ status: 'CANCELLED', refundStatus: 'FAILED' })
+      expect(await leLlego()).toEqual({ corto: [], deCancelar: [undefined, undefined], whats: 2 })
+    })
   })
 })

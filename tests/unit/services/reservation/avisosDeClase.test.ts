@@ -450,6 +450,8 @@ describe('hz:0e9fdf20:D4 · qué pasó con lo que pagó en línea', () => {
       startsAt: CITA,
       cancelledAt: antesDeEmpezar(1),
       classSessionId: null,
+      productId: 'p1',
+      productIds: [],
       depositStatus: 'PAID',
       depositAmount: new Prisma.Decimal(300),
       depositPaidAt: antesDeEmpezar(48),
@@ -460,6 +462,8 @@ describe('hz:0e9fdf20:D4 · qué pasó con lo que pagó en línea', () => {
     }) as any
   const SIN_DEPOSITO = { depositStatus: null, depositAmount: null, depositPaidAt: null }
   const RETENIDO = { depositStatus: 'FORFEITED' }
+  /** Una mesa: reservó sin elegir servicio. */
+  const MESA = { productId: null }
   const SE_QUEDA = 'Tu reservación quedó cancelada. El negocio se queda con los $300'
   const REGRESA = 'Te regresamos los $300 a tu tarjeta.'
 
@@ -491,6 +495,22 @@ describe('hz:0e9fdf20:D4 · qué pasó con lo que pagó en línea', () => {
       { ...RETENIDO, cancelledAt: CITA, classSessionId: 'cs1' },
       {},
       `${SE_QUEDA} porque la clase ya había empezado.`,
+      true,
+      false,
+    ],
+    [
+      'se queda, ya empezada, una mesa sin servicio',
+      { ...RETENIDO, ...MESA, cancelledAt: CITA },
+      {},
+      `${SE_QUEDA} porque la reservación ya había empezado.`,
+      true,
+      false,
+    ],
+    [
+      'se queda, ya empezada, con varios servicios',
+      { ...RETENIDO, ...MESA, productIds: ['p1', 'p2'], cancelledAt: CITA },
+      {},
+      `${SE_QUEDA} porque la cita ya había empezado.`,
       true,
       false,
     ],
@@ -562,6 +582,12 @@ describe('hz:0e9fdf20:D4 · qué pasó con lo que pagó en línea', () => {
         'de una clase',
         { ...NO_ASISTIO, refundStatus: 'PENDING', classSessionId: 'cs1' },
         'Te regresamos los $300 de tu clase del martes 13 de mayo.',
+      ],
+      ['de una mesa sin servicio', { ...MESA, refundStatus: 'PENDING' }, 'Te regresamos los $300 de tu reservación del martes 13 de mayo.'],
+      [
+        'de una mesa, cancelada ya empezada',
+        { ...MESA, ...RETENIDO, cancelledAt: CITA },
+        'El negocio se queda con los $300 de tu reservación del martes 13 de mayo porque la reservación ya había empezado.',
       ],
     ])('%s', async (_caso, fila, mensaje) => {
       expect(await avisa(fila)).toEqual({
