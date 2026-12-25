@@ -55,7 +55,9 @@ const serverOnlyOmit = {
     revisionDeTarjeta: true,
     ...SIN_DOCUMENTOS_KYC,
   },
-  terminal: { deviceDiagnostics: true },
+  // El código de activación y el resumen de la llave de órdenes (hz:7d798c6d:D1): con serie + código cualquiera activa la terminal. Sólo
+  // salen para quien los pide por su nombre; la lista, con su razón, en tests/unit/architecture/codigoDeActivacionSoloPorSuNombre.test.ts.
+  terminal: { deviceDiagnostics: true, activationCode: true, commandTokenHash: true },
   // El PIN del personal (hz:d4e88578:D2): sólo sale para quien lo pide por su nombre (`select: { pin: true }` u `omit: { pin: false }`).
   staffVenue: { pin: true },
   // Huella en lugar del PIN (hz:45c542ef:D1): la plantilla cifrada sólo la lee quien la pide por nombre (el reparto a las cajas).

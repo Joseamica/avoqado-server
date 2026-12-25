@@ -15,6 +15,8 @@ import prisma from '@/utils/prismaClient'
 import { assignSerialsCheckHandler, assignSerialsPublicHandler } from '@/controllers/public/tpvOrder.public.controller'
 import { signSerialAssignmentToken } from '@/services/dashboard/terminalOrder/token.service'
 import { activateTerminal, generateActivationCode } from '@/services/dashboard/terminal-activation.service'
+import { getOrderHandler } from '@/controllers/dashboard/terminalOrder.controller'
+import { getTerminalsData, getTpvById } from '@/services/dashboard/tpv.dashboard.service'
 import { staffSignIn } from '@/services/tpv/auth.tpv.service'
 import { crearFixtureDeDepositos, type FixtureDeDepositos } from '../depositos/depositos.fixture'
 
@@ -73,7 +75,11 @@ async function pedidoPorAsignar() {
       where: { id: pedido.id },
       select: { fulfillmentStatus: true, serialsAssignedAt: true, serialsAssignedBy: true, serialAssignmentToken: true },
     }),
-    terminales: await prisma.terminal.findMany({ where: { terminalOrderId: pedido.id }, orderBy: { serialNumber: 'asc' } }),
+    terminales: await prisma.terminal.findMany({
+      where: { terminalOrderId: pedido.id },
+      orderBy: { serialNumber: 'asc' },
+      omit: { activationCode: false },
+    }),
   })
   return { ...pedido, abrir, tocar, foto }
 }
@@ -91,6 +97,9 @@ it('el segundo toque con lo mismo contesta éxito y la base queda idéntica: mis
   const antes = await p.foto()
   expect(antes.pedido).toMatchObject({ fulfillmentStatus: 'SERIALS_ASSIGNED', serialAssignmentToken: null })
   expect(antes.terminales).toHaveLength(2)
+  // El correo sí lleva los códigos (el omit global los esconde a los demás, hz:7d798c6d:D1).
+  const enElCorreo = mockCorreo.mock.calls[0][0].terminals.map((t: { activationCode?: string }) => t.activationCode)
+  expect(enElCorreo.sort()).toEqual(antes.terminales.map(t => t.activationCode).sort())
 
   // Ese toque no manda correo y no sabe qué pasó con el primero: no trae `clienteAvisado`.
   const segundo = await p.tocar(series('A').reverse())
@@ -175,6 +184,49 @@ it('«Activar» en el DASHBOARD enseña el código del correo: tocarlo dos veces
   await activateTerminal(caja1.serialNumber!, caja1.activationCode!)
   const quedo = await prisma.terminal.findUniqueOrThrow({ where: { id: caja1.id } })
   expect(quedo).toMatchObject({ status: 'ACTIVE', serialNumber: caja1.serialNumber, activatedAt: expect.any(Date) })
+})
+
+it('el código del pedido sólo lo recibe quien puede activar, y el de una retirada nadie; la lista y la ficha no lo traen (hz:7d798c6d:D1 y D2)', async () => {
+  const p = await pedidoPorAsignar()
+  await p.tocar(series('V'))
+  const [caja1, caja2] = (await p.foto()).terminales
+  await prisma.terminal.update({ where: { id: caja2.id }, data: { status: 'RETIRED' } })
+  const duena = await prisma.staffVenue.findFirstOrThrow({ where: { venueId: f.venueA, role: 'OWNER' } })
+  const mesero = await prisma.staff.create({
+    data: {
+      email: `mesero-${f.sufijo}@example.test`.toLowerCase(),
+      firstName: 'Mesero',
+      lastName: 'Prueba',
+      venues: { create: { venueId: f.venueA, role: 'WAITER' } },
+    },
+  })
+  const codigos = async (userId?: string) => {
+    let cuerpo: any
+    await getOrderHandler(
+      { params: { venueId: f.venueA, id: p.id }, authContext: userId && { userId } } as unknown as Request,
+      { json: (b: unknown) => (cuerpo = b) } as unknown as Response,
+      err => {
+        throw err
+      },
+    )
+    return Object.fromEntries(cuerpo.data.terminals.map((t: any) => [t.id, t.activationCode]))
+  }
+  try {
+    expect(await codigos(duena.staffId)).toEqual({ [caja1.id]: caja1.activationCode, [caja2.id]: null })
+    expect(await codigos(mesero.id)).toEqual({ [caja1.id]: null, [caja2.id]: null })
+    expect(await codigos()).toEqual({ [caja1.id]: null, [caja2.id]: null })
+  } finally {
+    await prisma.staffVenue.deleteMany({ where: { staffId: mesero.id } })
+    await prisma.staff.delete({ where: { id: mesero.id } })
+  }
+
+  const lista = await getTerminalsData(f.venueA, 1, 20)
+  expect(lista.data.map(t => t.id)).toEqual(expect.arrayContaining([caja1.id, caja2.id]))
+  for (const respuesta of [lista, await getTpvById(f.venueA, caja1.id)]) {
+    const texto = JSON.stringify(respuesta)
+    expect(texto).not.toContain(caja1.activationCode)
+    expect(texto).not.toContain('commandTokenHash')
+  }
 })
 
 it.each(['AVQD-', ''])(

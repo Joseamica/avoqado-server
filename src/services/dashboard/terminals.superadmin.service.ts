@@ -174,12 +174,13 @@ export async function getAllTerminals(filters?: { venueId?: string; status?: str
         },
       },
     },
+    omit: { activationCode: false },
     orderBy: {
       createdAt: 'desc',
     },
   })
 
-  const terminalsWithMigration = terminals.map(({ commandQueue, commandTokenHash: _credential, ...terminal }) => ({
+  const terminalsWithMigration = terminals.map(({ commandQueue, ...terminal }) => ({
     ...terminal,
     migration: computeTerminalMigration(commandQueue?.[0], terminal.lastActivationStatusCheckAt, terminal.commandSessionId),
   }))
@@ -200,6 +201,7 @@ export async function getTerminalById(terminalId: string) {
 
   const terminal = await prisma.terminal.findUnique({
     where: { id: terminalId },
+    omit: { activationCode: false },
     include: {
       venue: {
         select: {
@@ -233,9 +235,8 @@ export async function getTerminalById(terminalId: string) {
         select: { requestId: true, venueId: true, amountCents: true, status: true, createdAt: true },
       })
     : null
-  const { commandTokenHash: _credential, ...publicTerminal } = terminal
   return {
-    ...publicTerminal,
+    ...terminal,
     migration: computeTerminalMigration(command, terminal.lastActivationStatusCheckAt, terminal.commandSessionId),
     blockingPaymentRequest: bloqueo
       ? {
