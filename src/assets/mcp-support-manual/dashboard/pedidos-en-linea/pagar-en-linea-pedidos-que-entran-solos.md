@@ -10,8 +10,8 @@ featureCode: ONLINE_ORDERING
 gateKind: FEATURE
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 430c92545ce1ef99b1fef42c98b5b78c23c17e04
-browserTested: 2026-11-21
+sourceRef: 7af14d6370c9eea85d746b42d9ecd4790f5f8dea
+browserTested: 2026-12-24
 keywords:
   - pagar en línea
   - pagar ahora con tarjeta
@@ -29,6 +29,8 @@ keywords:
   - pagar con tarjeta con la tienda cerrada
   - cobrar pedidos de noche con tarjeta
   - no me deja prender cobrar con tarjeta
+  - ahora no se ofrece
+  - sin caja conectada
   - falta una caja que pueda recibir pedidos pagados
   - confirmando el pago
   - bebidas por salida
@@ -95,7 +97,14 @@ Si tu negocio da clases, la clienta puede pedir algo de la barra al reservar y e
 
 ## Problemas frecuentes
 
-- Con *Cobrar con tarjeta aunque no haya nadie en caja* prendida, «Ahora tus clientes pueden pagar con tarjeta aunque no haya nadie en caja.» quiere decir que ya se ofrece. «Se queda prendida, pero así no se ofrece.» dice al lado qué falta.
+- Con *Cobrar con tarjeta aunque no haya nadie en caja* prendida, la línea de abajo dice cómo va:
+  - «Ahora tus clientes pueden pagar con tarjeta aunque no haya nadie en caja.»: ya se ofrece.
+  - «Ahora hay una caja atendiendo: tus clientes usan «Pagar en línea» como siempre. Ésta se ofrece cuando no haya nadie.»: está bien, no hay que hacer nada.
+  - «Se queda prendida, pero así no se ofrece.»: al lado dice qué falta.
+  - «Ahora no se ofrece: la tienda está apagada.» o «Ahora no se ofrece: la tienda está en pausa.»: enciende la tienda o quita la pausa.
+  - «Ahora no se ofrece: falta una cuenta de Stripe que pueda cobrar.»: usa la liga *Conectar Stripe* o *Revisar Stripe*, debajo de *Pagar en línea*.
+  - «Ahora no se ofrece. Revisa que la tienda tenga horario para hoy o mañana y que el negocio tenga teléfono.»: pon el horario en *Configuración* o el teléfono del negocio.
+- Si arriba de la *Bandeja* dice «Sin caja conectada: la tienda sigue recibiendo pedidos y se preparan cuando el cliente llega. Si paga con tarjeta, se le cobra al pedir.», es normal con la caja apagada: la tienda sí está vendiendo.
 - Si la clienta dice «pagué y no me lo dan», busca su pedido en la *Bandeja*. Si sale en «Pagados en espera», ya está cobrado y se prepara hasta que en la terminal o el POS toquen *Ya llegó*, en «Se prepara al llegar». Si sale en «Por entregar», ya está cobrado y se le entrega; si ahí está en «Salen solos a su hora», falta que termine su clase. Si no sale ahí, revisa «Últimas 24 horas»: «No se cobró la tarjeta» quiere decir que no se le cobró. Si acaba de pagar y no sale en ninguna, búscalo en la terminal o el POS.
 - Si la clienta dice que no le sale pedir para su clase: sólo se ofrece con la tienda encendida y sin pausa, en clases que todavía no empiezan y terminan en las próximas 48 horas, con la barra abierta desde 10 minutos antes de su clase hasta 30 minutos después, y si la reserva está ligada a su cuenta (una hecha como invitada, no). Si le dice «La barra ya está llena para tu salida. Puedes pedir directo ahí.», se juntaron los de «Bebidas por salida»: sube el número o que pida en la barra.
 - Si al guardar sale «Actualiza la terminal o el POS para que avise los pedidos pagados», no se guardó nada y *Pagar en línea* regresa apagado: actualiza la terminal o el POS, ábrelo con sesión y vuelve a intentarlo.

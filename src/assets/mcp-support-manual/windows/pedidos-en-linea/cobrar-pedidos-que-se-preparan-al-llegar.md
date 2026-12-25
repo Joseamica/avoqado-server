@@ -42,7 +42,7 @@ Esto pasa cuando en el panel el negocio eligió «No, entran solos» y prendió 
 
 Se atiende en esta computadora con el POS Windows abierto y con sesión.
 
-Cada pedido muestra su folio, el nombre de la clienta, lo que pidió, el total y «Vale hasta las …» (el de la salida de una clase, en su lugar, dice para cuándo es). Arriba de la sección dice «Los pidieron antes de que abrieras caja. No van a cocina hasta que la clienta llegue y los cobres.».
+Cada pedido muestra su folio, el nombre de la clienta, lo que pidió, el total y «Vale hasta …» (el de la salida de una clase, en su lugar, dice para cuándo es). Arriba de la sección dice «Los pidieron antes de que abrieras caja. No van a cocina hasta que la clienta llegue y los cobres.».
 
 Desde la versión 2.25.87, un pedido que dice «Para la salida de hoy, 09:00 · Yoga» lo pidió la clienta al reservar su clase: se cobra igual, con *Ya llegó*, pero su comanda sale sola unos minutos antes de que termine su clase, no al cobrarlo. Con uno de esos, arriba de la sección dice «Los pidieron para cuando termine su clase: cóbralos cuando pasen y salen solos a su hora.»; si hay de los dos, salen las dos notas. Para lo demás, ve la guía de pedidos para la salida de una clase.
 
@@ -59,7 +59,7 @@ Desde la versión 2.25.87, un pedido que dice «Para la salida de hoy, 09:00 · 
 ## Problemas frecuentes
 
 - Si la clienta dice que ya pagó con tarjeta y su pedido no sale aquí, no la cobres todavía: búscalo por su folio en el panel, en *Ventas* › *Pedidos en línea* › *Bandeja*. Si ahí dice «No se cobró la tarjeta», no se le cobró: cóbralo como venta nueva. Si sale pagado, ya está cobrado: actualiza este POS para verlo. Si dice «Entregado» o «Reembolsado», o no sale en el panel, que lo revise un gerente antes de cobrar o entregar.
-- «Este pedido venció: cóbralo como venta nueva»: pasó la hora de «Vale hasta las …». Cobra lo que pida la clienta como una venta normal. En la tarjeta sale «Venció».
+- «Este pedido venció: cóbralo como venta nueva»: pasó la hora de «Vale hasta …». Cobra lo que pida la clienta como una venta normal. En la tarjeta sale «Venció».
 - «Ya no hay … : cóbralo como venta nueva»: un producto del pedido ya no se vende. El pedido se cierra solo; cobra lo que sí quiera como venta normal. Si no se sabe cuál, sale «Uno de los productos ya no está disponible».
 - «Cambió desde la noche: ahora $42.00 (era $35.00; cambió un precio). ¿Cobrar $42.00?»: el total cambió desde que pidió (un precio, o «sus puntos ya se usaron en otra compra», «su premio ya se usó», «su cupón ya no aplica»). Dile a la clienta el total nuevo y toca *Cobrar $42.00*, o *No cobrar*.
 - Lo cobraste y no salió su comanda: si dice «Pagado · sale sola a las …», es para la salida de una clase y todavía no es su hora. Está en «Por entregar», abajo, en «Salen solos a su hora». Si lo quiere antes, toca *Preparar ya* y confirma *Sí, preparar*.
