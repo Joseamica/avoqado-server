@@ -42,6 +42,8 @@ import { WHERE_ORDEN_DE_TARJETAS } from '@/services/giftCards/giftCardMarks'
 import { formatoPesos } from '@/services/giftCards/giftCardLimits'
 import AppError from '@/errors/AppError'
 import { assertCardRefundGoesThroughOnlineOrders } from '@/services/online-ordering/card/guards'
+import type { CreditoAlDevolver } from '@/services/online-ordering/constants'
+import { creditoAlDevolverEnCaja } from '@/services/online-ordering/salida/enEspera'
 // El carril del reembolso: la MISMA definición que usan los cuatro canales de
 // cobro, para que el MCP no pueda contradecir al saldo persistido.
 import { esVentaCerrada, summarizeRefunds } from '@/services/shared/orderBalance'
@@ -55,6 +57,13 @@ const REFUND_REASON_MAP: Record<string, RefundReason> = {
   cancelled_order: 'CANCELLED_ORDER',
   fraudulent_charge: 'FRAUDULENT_CHARGE',
   other: 'OTHER',
+}
+
+/** hz:f240839f:D1: lo pagado con un paquete en un pedido en línea que se cobró en la caja: ¿vuelve solo? */
+export const QUE_PASA_CON_EL_CREDITO: Record<CreditoAlDevolver, string> = {
+  REGRESA:
+    'Cuando toda la venta quede reembolsada antes de que se prepare, lo que pagó con su paquete regresa solo a su paquete; si falta una parte, no regresa. Un reembolso por importe se reparte entre la venta y la propina: para que la venta quede completa, reembolsa completos todos sus cobros.',
+  NO_REGRESA: 'Lo que pagó con su paquete NO regresa solo: si se le quiere devolver, se ajusta a mano su saldo en Paquetes de Créditos.',
 }
 
 // Friendly tool enums → Prisma enums for manual payments.
@@ -930,6 +939,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             }))
           )
             throw errorDePaquete('PACK_MONEY_RESERVED')
+          const credito = await creditoAlDevolverEnCaja(prisma, { venueId, paymentId })
           return text({
             ok: false,
             requiresConfirmation: true,
@@ -957,6 +967,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
               (saleDeCajonDeEfectivo
                 ? ` Saldrá en EFECTIVO: si el local tiene la caja abierta, se registrará la salida de $${amount} del cajón y alguien tendrá que entregarlo físicamente.`
                 : '') +
+              (credito ? ` ${QUE_PASA_CON_EL_CREDITO[credito]}` : '') +
               ' Vuelve a llamar con confirm:true para ejecutar.' +
               (esSaldoDeRegalo ? ' Regresa al saldo de donde se pagó (tarjeta de regalo o saldo a favor del cliente).' : ''),
           })

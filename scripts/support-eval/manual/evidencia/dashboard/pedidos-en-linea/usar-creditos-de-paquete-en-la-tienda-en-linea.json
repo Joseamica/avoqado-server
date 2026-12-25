@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "6551027bc5674a1fd2a035f5879c005f550f9d4d",
+  "sourceRef": "d4297b0fae792acaa0d39590f9f51ea4bfd071cc",
   "version": "develop del panel + ramas de hz:a5bfc2b4:D1 en SERVIDOR y WIDGET (sin publicar)",
   "pasos": [
     {
@@ -254,6 +254,31 @@
       "ruta": "Cuándo regresa el crédito: «Lo que pagó con su paquete no regresa solo…»",
       "archivo": "src/locales/es/onlineOrdering.json",
       "linea": 413
+    },
+    {
+      "ruta": "Cuándo regresa el crédito, pagado en la caja: «Cuando toda la venta quede reembolsada (sin contar la propina)…»",
+      "archivo": "src/locales/es/payment.json",
+      "linea": 898
+    },
+    {
+      "ruta": "Cuándo regresa el crédito, pagado en la caja: «Lo que pagó con su paquete no regresa solo…»",
+      "archivo": "src/locales/es/payment.json",
+      "linea": 900
+    },
+    {
+      "ruta": "Cuándo regresa el crédito, pagado en la caja y por importe con la propina: «Cuando toda la venta quede reembolsada, con la propina…»",
+      "archivo": "src/locales/es/payment.json",
+      "linea": 899
+    },
+    {
+      "ruta": "Cuándo regresa el crédito: la casilla *Incluir propina en el reembolso* de *Reembolsos por importe*",
+      "archivo": "src/locales/es/payment.json",
+      "linea": 959
+    },
+    {
+      "ruta": "Cuándo regresa el crédito, pagado en la caja: lo decide el SERVIDOR (hz:f240839f:D1)",
+      "archivo": "avoqado-server/src/services/online-ordering/salida/enEspera.ts",
+      "linea": 39
     }
   ],
   "aparato": {

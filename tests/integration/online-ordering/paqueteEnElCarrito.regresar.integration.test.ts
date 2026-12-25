@@ -91,6 +91,7 @@ import { cerrarFoliosDelDiaTerminado, prepararFolioPagado } from '@/services/onl
 import { ventanaAlLlegar } from '@/services/online-ordering/hours'
 import { getTrackingByToken } from '@/services/online-ordering/order.service'
 import { ajustarSalidas } from '@/services/online-ordering/salida/ajustarSalidas'
+import { creditoAlDevolverEnCaja } from '@/services/online-ordering/salida/enEspera'
 import {
   acceptOnlineOrder,
   cancelOnlineOrderByCustomer,
@@ -578,12 +579,26 @@ describe('Créditos en el carrito: el pedido muere (integración, base real)', (
   })
 
   describe('su salida, pagada en la barra y devuelta antes de prepararse', () => {
-    const cobrar = (orderId: string, centavos: number) =>
-      payCashOrder(m.venueId, orderId, { amount: centavos, tip: 0, staffId: m.staffId!, idempotencyKey: randomUUID() })
-    const devolver = async (orderId: string, centavos: number) => {
-      const { id: paymentId } = await prisma.payment.findFirstOrThrow({ where: { orderId, amount: { gt: 0 } }, select: { id: true } })
-      return issueRefund({ venueId: m.venueId, paymentId, amount: centavos, reason: 'RETURNED_GOODS', staffId: m.staffId! })
-    }
+    const cobrar = (orderId: string, centavos: number, tip = 0) =>
+      payCashOrder(m.venueId, orderId, { amount: centavos, tip, staffId: m.staffId!, idempotencyKey: randomUUID() })
+    /** Su cobro, o el segundo (`cual` = 1) si pagó en dos partes. */
+    const cobroDe = async (orderId: string, cual = 0) =>
+      (await prisma.payment.findMany({ where: { orderId, amount: { gt: 0 } }, orderBy: { createdAt: 'asc' }, select: { id: true } }))[cual]
+        .id
+    /** Sin tocar la propina; con `propina` en `undefined`, el importe se reparte entre la venta y la propina (la casilla marcada, y el MCP). */
+    const devolver = async (orderId: string, centavos: number, cual = 0, propina: { tipRefundCents?: number } = { tipRefundCents: 0 }) =>
+      issueRefund({
+        venueId: m.venueId,
+        paymentId: await cobroDe(orderId, cual),
+        amount: centavos,
+        ...propina,
+        reason: 'RETURNED_GOODS',
+        staffId: m.staffId!,
+      })
+    /** hz:f240839f:D1: lo que «Emitir reembolso» le dice al gerente en Transacciones, ANTES de confirmar. */
+    const seLeDice = async (orderId: string, venueId = m.venueId) =>
+      creditoAlDevolverEnCaja(prisma, { venueId, paymentId: await cobroDe(orderId) })
+    const estado = async (orderId: string) => (await prisma.onlineOrder.findUniqueOrThrow({ where: { orderId } })).status
     const preparar = (orderId: string, now = antesDeClase) => prepararFolioPagado({ venueId: m.venueId, orderId, staffId: null, now })
 
     it.each<[string, () => [object[], string], number, boolean]>([
@@ -604,11 +619,13 @@ describe('Créditos en el carrito: el pedido muere (integración, base real)', (
         await preparar(orderId)
         expect(await prisma.onlineOrder.findUniqueOrThrow({ where: { orderId } })).toMatchObject({ status: 'AWAITING_ARRIVAL' })
       }
+      expect(await seLeDice(orderId)).toBe('REGRESA')
       await devolver(orderId, centavos)
       await sigueGastado(suPaquete)
 
       expect(await preparar(orderId)).toMatchObject({ outcome: 'OK', status: 'COMPLETED', refundedAt: expect.any(String) })
       await regresado(suPaquete, { guardadoId: g.id }, 'se devolvió')
+      expect(await seLeDice(orderId)).toBeNull() // ya regresó: no queda nada que decir
       await preparar(orderId, a(SALE))
       await regresado(suPaquete, { guardadoId: g.id }, 'se devolvió')
     })
@@ -618,9 +635,87 @@ describe('Créditos en el carrito: el pedido muere (integración, base real)', (
       const orderId = (await llega(g.id)).orderId!
       await cobrar(orderId, 2_000)
       expect(await preparar(orderId, a(SALE))).toMatchObject({ outcome: 'OK', status: 'ACCEPTED' })
+      expect(await seLeDice(orderId)).toBe('NO_REGRESA')
       await devolver(orderId, 2_000)
       await preparar(orderId, a(SALE))
       await sigueGastado(suPaquete)
+    })
+
+    it('🔴 en dos cobros y con propina: con uno devuelto no regresa; con los dos sí, aunque la propina se quede', async () => {
+      const g = await paraSuSalida()
+      const orderId = (await llega(g.id)).orderId!
+      await cobrar(orderId, 1_000)
+      await cobrar(orderId, 1_000, 300)
+      await preparar(orderId)
+      await devolver(orderId, 1_000)
+      expect((await preparar(orderId)).outcome).toBe('STALE')
+      expect(await estado(orderId)).toBe('AWAITING_ARRIVAL')
+      await sigueGastado(suPaquete)
+      expect(await seLeDice(orderId)).toBe('REGRESA') // si además se devuelve lo que falta
+      await devolver(orderId, 1_000, 1)
+      expect(await preparar(orderId)).toMatchObject({ outcome: 'OK', status: 'COMPLETED' })
+      await regresado(suPaquete, { guardadoId: g.id }, 'se devolvió')
+    })
+
+    it('🔴 devuelta en parte: se prepara a su hora y no regresa', async () => {
+      const g = await paraSuSalida()
+      const orderId = (await llega(g.id)).orderId!
+      await cobrar(orderId, 2_000)
+      await preparar(orderId)
+      await devolver(orderId, 1_999)
+      expect(await preparar(orderId, a(SALE))).toMatchObject({ outcome: 'OK', status: 'ACCEPTED' })
+      expect(await seLeDice(orderId)).toBe('NO_REGRESA')
+      await sigueGastado(suPaquete)
+    })
+
+    it.each<[string, number, boolean]>([
+      ['sólo lo que vale la venta: parte se va a la propina y falta venta → no regresa', 2_000, false],
+      ['el cobro completo → regresa', 2_250, true],
+    ])('🔴 con propina y repartido entre las dos, %s', async (_caso, centavos, regresa) => {
+      const g = await paraSuSalida()
+      const orderId = (await llega(g.id)).orderId!
+      await cobrar(orderId, 2_000, 250)
+      await preparar(orderId)
+      expect(await seLeDice(orderId)).toBe('REGRESA')
+      await devolver(orderId, centavos, 0, {})
+      expect((await preparar(orderId)).outcome).toBe(regresa ? 'OK' : 'STALE')
+      expect(await estado(orderId)).toBe(regresa ? 'COMPLETED' : 'AWAITING_ARRIVAL')
+      await (regresa ? regresado(suPaquete, { guardadoId: g.id }, 'se devolvió') : sigueGastado(suPaquete))
+    })
+
+    it.each<[string, (orderId: string) => Promise<unknown>]>([
+      ['en la barra', async () => undefined],
+      ['ya entregado', orderId => markOnlineOrderDelivered({ venueId: m.venueId, orderId, staffId: m.staffId! })],
+    ])('🔴 un pedido de «ahora» pagado en la caja, %s → no regresa', async (_caso, avanza) => {
+      const { orderId } = await folio()
+      await cobrar(orderId, 2_000)
+      expect(await seLeDice(orderId)).toBe('NO_REGRESA')
+      await preparar(orderId)
+      await avanza(orderId)
+      expect(await seLeDice(orderId)).toBe('NO_REGRESA')
+      await devolver(orderId, 2_000)
+      await preparar(orderId)
+      await sigueGastado(suPaquete)
+    })
+
+    it('🔴 un abono no salda la cuenta: no dice nada, porque devuelto y vencido el crédito sí regresa', async () => {
+      const { orderId } = await folio()
+      await cobrar(orderId, 1_000)
+      expect(await seLeDice(orderId)).toBeNull()
+      await devolver(orderId, 1_000)
+      const now = new Date(Date.now() + 2 * H)
+      expect(await expireOnlineOrder({ venueId: m.venueId, orderId, now })).toMatchObject({ outcome: 'OK' })
+      await regresado(suPaquete, { orderId })
+    })
+
+    it('no dice nada sin créditos gastados, ni a otra sucursal', async () => {
+      const cubierto = await folio()
+      await cobrar(cubierto.orderId, 2_000)
+      expect(await seLeDice(cubierto.orderId, 'otra-sucursal')).toBeNull()
+      const { trackingToken } = await pedir([{ productId: jugo, quantity: 1 }], '80.00')
+      const { orderId } = await prisma.onlineOrder.findUniqueOrThrow({ where: { trackingToken } })
+      await cobrar(orderId, 8_000)
+      expect(await seLeDice(orderId)).toBeNull()
     })
 
     it('🔴 si cerrarla se cae, sigue esperando y con su crédito gastado', async () => {
@@ -1082,6 +1177,9 @@ describe('Créditos en el carrito: con tarjeta en línea (integración, base rea
   it('no dice nada de un paquete ya devuelto (nunca regresa) ni a otra sucursal', async () => {
     const p = await pagado(true)
     expect(await creditoDeDevolverUnPedido('otra-sucursal', p.orderId)).toBeNull()
+    // Su cobro con tarjeta en línea no se devuelve desde Transacciones: ahí no se dice nada.
+    const { id: paymentId } = await prisma.payment.findFirstOrThrow({ where: { orderId: p.orderId, amount: { gt: 0 } } })
+    expect(await creditoAlDevolverEnCaja(prisma, { venueId: m.venueId, paymentId })).toBeNull()
     await prisma.creditPackPurchase.update({ where: { id: p.suPaquete.purchaseId }, data: { status: 'REFUNDED' } })
     expect(await seLeDiceAlDueno(p)).toBeNull()
   })

@@ -12856,7 +12856,7 @@
     "avoqado-web-dashboard:avoqado-booking-widget/src/order/components/CartScreen.tsx (rama feat/hza5bfc2b4-d1, 12b4ed1)": [
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
-        "sourceRef": "6551027bc5674a1fd2a035f5879c005f550f9d4d"
+        "sourceRef": "d4297b0fae792acaa0d39590f9f51ea4bfd071cc"
       }
     ],
     "avoqado-web-dashboard:avoqado-booking-widget/src/order/components/TrackingScreen.tsx": [
@@ -12886,7 +12886,7 @@
     "avoqado-web-dashboard:avoqado-booking-widget/src/order/i18n/es.json (rama feat/hza5bfc2b4-d1, 12b4ed1)": [
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
-        "sourceRef": "6551027bc5674a1fd2a035f5879c005f550f9d4d"
+        "sourceRef": "d4297b0fae792acaa0d39590f9f51ea4bfd071cc"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/prisma/migrations/20261125190100_lealtad_vencimiento_apagado_en_configs_existentes/migration.sql": [
@@ -13012,7 +13012,7 @@
     "avoqado-web-dashboard:avoqado-server/src/jobs/online-order-acceptance-expiry.job.ts": [
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
-        "sourceRef": "6551027bc5674a1fd2a035f5879c005f550f9d4d"
+        "sourceRef": "d4297b0fae792acaa0d39590f9f51ea4bfd071cc"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/jobs/reservation-checkout-sweep.job.ts": [
@@ -13590,7 +13590,7 @@
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
-        "sourceRef": "6551027bc5674a1fd2a035f5879c005f550f9d4d"
+        "sourceRef": "d4297b0fae792acaa0d39590f9f51ea4bfd071cc"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/credits/paqueteVendible.ts": [
@@ -13974,7 +13974,7 @@
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
-        "sourceRef": "6551027bc5674a1fd2a035f5879c005f550f9d4d"
+        "sourceRef": "d4297b0fae792acaa0d39590f9f51ea4bfd071cc"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/fiscal/cfdiEmail.service.ts": [
@@ -14148,13 +14148,13 @@
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
-        "sourceRef": "6551027bc5674a1fd2a035f5879c005f550f9d4d"
+        "sourceRef": "d4297b0fae792acaa0d39590f9f51ea4bfd071cc"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/alLlegar/listaDeLaCaja.ts": [
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
-        "sourceRef": "6551027bc5674a1fd2a035f5879c005f550f9d4d"
+        "sourceRef": "d4297b0fae792acaa0d39590f9f51ea4bfd071cc"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/alLlegar/sinLlegada.ts": [
@@ -14164,7 +14164,7 @@
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
-        "sourceRef": "6551027bc5674a1fd2a035f5879c005f550f9d4d"
+        "sourceRef": "d4297b0fae792acaa0d39590f9f51ea4bfd071cc"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/alLlegar/tarjetaAlLlegar.ts": [
@@ -14192,7 +14192,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/card/devuelto.ts": [
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
-        "sourceRef": "6551027bc5674a1fd2a035f5879c005f550f9d4d"
+        "sourceRef": "d4297b0fae792acaa0d39590f9f51ea4bfd071cc"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/card/guards.ts": [
@@ -14202,7 +14202,7 @@
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
-        "sourceRef": "6551027bc5674a1fd2a035f5879c005f550f9d4d"
+        "sourceRef": "d4297b0fae792acaa0d39590f9f51ea4bfd071cc"
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
@@ -14238,7 +14238,7 @@
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
-        "sourceRef": "6551027bc5674a1fd2a035f5879c005f550f9d4d"
+        "sourceRef": "d4297b0fae792acaa0d39590f9f51ea4bfd071cc"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/inbox.service.ts": [
@@ -14250,7 +14250,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/order.service.ts": [
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
-        "sourceRef": "6551027bc5674a1fd2a035f5879c005f550f9d4d"
+        "sourceRef": "d4297b0fae792acaa0d39590f9f51ea4bfd071cc"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
@@ -14261,6 +14261,12 @@
       {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
         "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/salida/enEspera.ts": [
+      {
+        "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
+        "sourceRef": "d4297b0fae792acaa0d39590f9f51ea4bfd071cc"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/salida/oferta.ts": [
@@ -14278,7 +14284,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/transitions.service.ts": [
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
-        "sourceRef": "6551027bc5674a1fd2a035f5879c005f550f9d4d"
+        "sourceRef": "d4297b0fae792acaa0d39590f9f51ea4bfd071cc"
       },
       {
         "pagina": "dashboard/reportes/historial-de-cocina",
@@ -14540,7 +14546,7 @@
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
-        "sourceRef": "6551027bc5674a1fd2a035f5879c005f550f9d4d"
+        "sourceRef": "d4297b0fae792acaa0d39590f9f51ea4bfd071cc"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/utils/diaDeNegocio.ts": [
@@ -14582,7 +14588,7 @@
     "avoqado-web-dashboard:avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt": [
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
-        "sourceRef": "6551027bc5674a1fd2a035f5879c005f550f9d4d"
+        "sourceRef": "d4297b0fae792acaa0d39590f9f51ea4bfd071cc"
       }
     ],
     "avoqado-web-dashboard:avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt": [
@@ -14846,7 +14852,7 @@
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
-        "sourceRef": "6551027bc5674a1fd2a035f5879c005f550f9d4d"
+        "sourceRef": "d4297b0fae792acaa0d39590f9f51ea4bfd071cc"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
@@ -15324,7 +15330,7 @@
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
-        "sourceRef": "6551027bc5674a1fd2a035f5879c005f550f9d4d"
+        "sourceRef": "d4297b0fae792acaa0d39590f9f51ea4bfd071cc"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
@@ -15480,7 +15486,7 @@
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
-        "sourceRef": "6551027bc5674a1fd2a035f5879c005f550f9d4d"
+        "sourceRef": "d4297b0fae792acaa0d39590f9f51ea4bfd071cc"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
@@ -15502,7 +15508,7 @@
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
-        "sourceRef": "6551027bc5674a1fd2a035f5879c005f550f9d4d"
+        "sourceRef": "d4297b0fae792acaa0d39590f9f51ea4bfd071cc"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
@@ -15543,6 +15549,10 @@
       {
         "pagina": "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea",
         "sourceRef": "6551027bc5674a1fd2a035f5879c005f550f9d4d"
+      },
+      {
+        "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
+        "sourceRef": "d4297b0fae792acaa0d39590f9f51ea4bfd071cc"
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
@@ -15906,7 +15916,7 @@
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
-        "sourceRef": "6551027bc5674a1fd2a035f5879c005f550f9d4d"
+        "sourceRef": "d4297b0fae792acaa0d39590f9f51ea4bfd071cc"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
@@ -16244,7 +16254,7 @@
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
-        "sourceRef": "6551027bc5674a1fd2a035f5879c005f550f9d4d"
+        "sourceRef": "d4297b0fae792acaa0d39590f9f51ea4bfd071cc"
       }
     ],
     "avoqado-web-dashboard:src/pages/CreditPacks/CreditPacks.tsx": [
@@ -16710,7 +16720,7 @@
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
-        "sourceRef": "6551027bc5674a1fd2a035f5879c005f550f9d4d"
+        "sourceRef": "d4297b0fae792acaa0d39590f9f51ea4bfd071cc"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
@@ -16746,7 +16756,7 @@
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
-        "sourceRef": "6551027bc5674a1fd2a035f5879c005f550f9d4d"
+        "sourceRef": "d4297b0fae792acaa0d39590f9f51ea4bfd071cc"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
@@ -16782,7 +16792,7 @@
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
-        "sourceRef": "6551027bc5674a1fd2a035f5879c005f550f9d4d"
+        "sourceRef": "d4297b0fae792acaa0d39590f9f51ea4bfd071cc"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
@@ -16842,7 +16852,7 @@
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
-        "sourceRef": "6551027bc5674a1fd2a035f5879c005f550f9d4d"
+        "sourceRef": "d4297b0fae792acaa0d39590f9f51ea4bfd071cc"
       }
     ],
     "avoqado-web-dashboard:src/pages/Order/OrderDrawerContent.tsx": [
