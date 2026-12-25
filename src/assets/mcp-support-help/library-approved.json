@@ -1342,7 +1342,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reportes/revisar-reportes-avanzados": {
-      "sha256": "1723d82039a38abbbf275adc004f05008f8f23bf958588e410e884020a221061",
+      "sha256": "081400349064e97c5ba02ab881404d04fa2592bae9ed662c6a49ee03c4cb65e0",
       "requiredPermissions": [
         "reports:read"
       ]
