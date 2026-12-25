@@ -10,6 +10,7 @@ import { scheduleJob } from '../observability/jobContext'
 import { MOTIVO_PLAZO_VENCIDO } from '@/services/payments/cobroDelDeposito'
 import { reintentarDevolucionesPedidas } from '@/services/payments/devolucionDelDeposito'
 import { registrarDevolucionesPorFuera } from '@/services/payments/devolucionesPorFuera'
+import { revisarReclamos } from '@/services/payments/reclamosAlBanco'
 
 export class ReservationDepositReconciliationJob {
   private job: CronJob | null = null
@@ -48,6 +49,18 @@ export class ReservationDepositReconciliationJob {
       await this.recoverOrphanCheckoutSessions()
     } catch (error) {
       logger.error('❌ [RESERVATION DEPOSIT RECONCILIATION] Job failed', error)
+    }
+    // hz:0e9fdf20:D7: los reclamos al banco, aparte para que ni lo de arriba los frene ni ellos frenen las devoluciones. Repetirlo entero
+    // es seguro: relee todo y sólo escribe lo que cambió.
+    try {
+      await retry(() => revisarReclamos(), {
+        retries: 2,
+        initialDelay: 1500,
+        shouldRetry: shouldRetryDbConnectionError,
+        context: 'deposit-reconciliation.disputes',
+      })
+    } catch (error) {
+      logger.error('❌ [RESERVATION DEPOSIT RECONCILIATION] Dispute check failed', error)
     }
     // hz:ea4f509b:D2 (dirección A): el reintento de las devoluciones de depósito pedidas, aparte para que un fallo de lo de arriba no
     // las frene. Repetirlo entero es seguro: cada fila se aparta con condición y respeta su espera.

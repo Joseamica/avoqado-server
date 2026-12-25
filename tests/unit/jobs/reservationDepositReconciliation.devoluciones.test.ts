@@ -9,6 +9,9 @@ jest.mock('@/services/payments/devolucionesPorFuera', () => ({
   registrarDevolucionesPorFuera: (...a: unknown[]) => porFuera(...a),
 }))
 
+const revisar = jest.fn()
+jest.mock('@/services/payments/reclamosAlBanco', () => ({ __esModule: true, revisarReclamos: () => revisar() }))
+
 import { ReservationDepositReconciliationJob } from '@/jobs/reservation-deposit-reconciliation.job'
 
 // hz:ea4f509b:D2 (dirección A): la conciliación de cada hora es el reintento de las devoluciones de depósito pedidas.
@@ -18,6 +21,7 @@ describe('conciliación de depósitos · reintento de devoluciones', () => {
   beforeEach(() => {
     reintentar.mockReset().mockResolvedValue(0)
     porFuera.mockReset().mockResolvedValue(0)
+    revisar.mockReset().mockResolvedValue(undefined)
   })
 
   it('cada vuelta reintenta las devoluciones pedidas', async () => {
@@ -58,5 +62,26 @@ describe('conciliación de depósitos · reintento de devoluciones', () => {
     porFuera.mockRejectedValue(new Error('Stripe no contestó'))
 
     await expect(j.reconcileNow()).resolves.toBeUndefined()
+  })
+
+  // hz:0e9fdf20:D7: lo que el banco le regresa al negocio en una vuelta sigue su devolución en esa misma vuelta (hz:0e9fdf20:D5).
+  it('cada vuelta revisa los reclamos al banco, antes de las devoluciones y aunque falle lo de arriba', async () => {
+    const j = job()
+    jest.spyOn(j, 'expirePastDueReservations').mockRejectedValue(new Error('base caída'))
+
+    await j.reconcileNow()
+
+    expect(revisar).toHaveBeenCalledTimes(1)
+    expect(revisar.mock.invocationCallOrder[0]).toBeLessThan(reintentar.mock.invocationCallOrder[0])
+  })
+
+  it('🔴 si la revisión de reclamos truena, las devoluciones corren igual', async () => {
+    const j = job()
+    jest.spyOn(j, 'expirePastDueReservations').mockRejectedValue(new Error('base caída'))
+    revisar.mockRejectedValue(new Error('Stripe caído'))
+
+    await j.reconcileNow()
+
+    expect(reintentar).toHaveBeenCalledTimes(1)
   })
 })
