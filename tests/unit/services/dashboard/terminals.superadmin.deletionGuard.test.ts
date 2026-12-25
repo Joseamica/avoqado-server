@@ -34,7 +34,7 @@ describe('central terminal hard-delete guard', () => {
       await expect(deleteTerminal('terminal-1')).rejects.toMatchObject({
         statusCode: 409,
         code: 'POS_DEVICE_MUST_BE_RETIRED',
-        message: expect.stringMatching(/retirad[oa].*no eliminad[oa]/i),
+        message: expect.stringMatching(/^No se puede eliminar un dispositivo POS/),
       })
       expect(prismaMock.terminal.delete).not.toHaveBeenCalled()
     },

@@ -2,6 +2,8 @@ import { Prisma, TerminalStatus } from '@prisma/client'
 
 import { BadRequestError, NotFoundError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
+import { serieRetirada } from '../../utils/serieRetirada'
+import { terminalIdentityKey } from '../../utils/terminalSerial'
 
 /**
  * A qué negocio pertenece la terminal que se va a escribir.
@@ -65,6 +67,8 @@ export async function writeScopedTerminal<T>(write: () => Promise<T>, notFoundMe
 
 /** Lo lee el dueño tal cual: al pedir el código, al activar a distancia y al cambiarle el estado. */
 export const TERMINAL_RETIRADA = 'Esta terminal está retirada y ya no se puede activar. Si la vas a volver a usar, escríbenos a soporte.'
+const RETIRADA_NO_CAMBIA_DE_SERIE =
+  'Esta terminal está retirada y no se le puede cambiar la serie. Si la vas a volver a usar, escríbenos a soporte.'
 
 /**
  * 🔴 RETIRED es la marca de robo: sólo la quita un superadmin de Avoqado (hz:7d798c6d:D3). Quien escriba otro `status` lleva esta
@@ -73,8 +77,9 @@ export const TERMINAL_RETIRADA = 'Esta terminal está retirada y ya no se puede 
 export const SI_NO_ESTA_RETIRADA = { status: { not: TerminalStatus.RETIRED } }
 
 /**
- * `writeScopedTerminal` para una edición que puede traer `status`: si no la pide un superadmin comprobado, no saca de RETIRED y contesta
- * que está retirada. Sin `status`, o reenviando RETIRED, escribe como siempre.
+ * `writeScopedTerminal` para una edición que puede traer `status` o cambiar la serie: si no la pide un superadmin comprobado, no saca de
+ * RETIRED ni le cambia la serie a una retirada (hz:7d798c6d:D7), y contesta por qué. Sin ninguno de los dos, o reenviando RETIRED, escribe
+ * como siempre.
  */
 export async function writeTerminalStatus<T>(
   donde: ScopedTerminalWhere,
@@ -82,18 +87,70 @@ export async function writeTerminalStatus<T>(
   esSuperadmin: boolean,
   write: (where: Prisma.TerminalWhereUniqueInput) => Promise<T>,
   notFoundMessage: string,
+  cambiaLaSerie = false,
 ): Promise<T> {
-  const conGuarda = !!status && status !== TerminalStatus.RETIRED && !esSuperadmin
+  const conGuarda = !esSuperadmin && (cambiaLaSerie || (!!status && status !== TerminalStatus.RETIRED))
   try {
     return await writeScopedTerminal(() => write(conGuarda ? { ...donde, ...SI_NO_ESTA_RETIRADA } : donde), notFoundMessage)
   } catch (error) {
     if (conGuarda && error instanceof NotFoundError) {
       const retirada = await prisma.terminal.findFirst({ where: { ...donde, status: TerminalStatus.RETIRED }, select: { id: true } })
-      if (retirada) throw new BadRequestError(TERMINAL_RETIRADA)
+      if (retirada) throw new BadRequestError(cambiaLaSerie ? RETIRADA_NO_CAMBIA_DE_SERIE : TERMINAL_RETIRADA)
     }
     throw error
   }
 }
+
+/** El final del aviso de una que no se borra. A quien lo lee en el panel no le sirve «retírala»: el estado sólo lo cambia Avoqado. */
+export const comoDarDeBaja = (status: TerminalStatus): string =>
+  status === TerminalStatus.RETIRED ? '' : ' Para dar de baja este aparato, escríbenos a soporte: Avoqado lo marca como «Retirado».'
+
+/**
+ * El borrado de una terminal, acotado a su dueño. Si está RETIRED, un disparador (migración 20261225130000) guarda su serie como bloqueada
+ * al borrarla; aquí se anota quién la borró, en la misma transacción: si falla una cosa, no se hace la otra.
+ */
+// el dueño puede borrar una retirada, pero su serie queda bloqueada (founder, 25-dic): hz:7d798c6d:D7
+export function deleteScopedTerminal(
+  borrar: (tx: Prisma.TransactionClient) => Promise<{ id: string }>,
+  staffId: string | null | undefined,
+  notFoundMessage: string,
+): Promise<void> {
+  return writeScopedTerminal(
+    () =>
+      prisma.$transaction(async tx => {
+        const { id } = await borrar(tx)
+        await tx.retiredTerminalSerial.updateMany({ where: { terminalId: id }, data: { deletedById: staffId ?? null } })
+      }),
+    notFoundMessage,
+  )
+}
+
+/**
+ * ¿Cuál de `series` es de una terminal retirada, siga en la lista o ya la hayan borrado? La regla es de la base, que la niega de todos modos
+ * al escribir; esto sólo la adelanta donde el aviso debe decir cuál es, o salir antes que un «ya existe».
+ */
+export async function serieDeUnaRetirada(
+  series: string[],
+  db: Prisma.TransactionClient = prisma,
+  exceptoId: string | null = null,
+): Promise<string | undefined> {
+  if (!series.length) return undefined
+  const filas = await db.$queryRaw<{ serie: string }[]>`
+    SELECT s AS serie FROM unnest(${series}::text[]) AS s WHERE "esSerieDeTerminalRetirada"(s, ${exceptoId}::text) LIMIT 1`
+  return filas?.[0]?.serie
+}
+
+/** `serieDeUnaRetirada`, para quien da de alta o le cambia la serie a UNA terminal. */
+export async function exigirSerieNoRetirada(serie: string, exceptoId?: string): Promise<void> {
+  if (await serieDeUnaRetirada([serie], prisma, exceptoId)) throw serieRetirada()
+}
+
+/**
+ * El renglón de una serie bloqueada (la borraron estando retirada), o null. Un aparato que sigue prendido recibe por ella lo mismo que
+ * por una terminal RETIRED: borrarla no lo deja mejor que retirada.
+ */
+export const serieBloqueada = (serie: string) =>
+  prisma.retiredTerminalSerial.findUnique({ where: { serialKey: terminalIdentityKey(serie) } })
 
 /**
  * Cuántas terminales tocó un lote de `updateMany` acotados. Una terminal que se mudó entre la lectura y la escritura

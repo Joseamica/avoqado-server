@@ -1,5 +1,6 @@
 import { broadcastSuperadminTerminalUpdate, broadcastTpvCommand } from '../../communication/sockets'
 import { Prisma, TerminalStatus, type TerminalType } from '@prisma/client'
+import { formatInTimeZone } from 'date-fns-tz'
 import { assertDeviceActionSupported } from '../device-capabilities.service'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
@@ -14,13 +15,18 @@ import {
   isProviderCompatibleWithBrand,
 } from '../../lib/providerDeviceCompatibility'
 import { logAction } from './activity-log.service'
+import { DEFAULT_TIMEZONE } from '../../utils/datetime'
 import { normalizeTerminalSerialNumber, terminalIdentityKey } from '../../utils/terminalSerial'
 import { predicadoDeBloqueo } from '../terminal-payment.service'
 import { getVenuesEstrictos } from '../terminal-payment-strictness'
 import {
+  comoDarDeBaja,
   TERMINAL_RETIRADA,
   type TerminalWriteScope,
+  deleteScopedTerminal,
+  exigirSerieNoRetirada,
   scopedTerminalWhere,
+  serieBloqueada,
   writeScopedTerminal,
   writeTerminalStatus,
 } from '../shared/terminalScopedWrites'
@@ -286,6 +292,11 @@ export async function createTerminal(data: {
    * de SU organización (P1-1 de Codex, 15-oct).
    */
   comerciosAutoAdjuntables?: Prisma.MerchantAccountWhereInput | null
+  /**
+   * La serie de una terminal que borraron estando retirada (hz:7d798c6d:D7). Sólo la manda la consola de superadmin: `avisar` contesta 409
+   * con de quién era; `desbloquear`, tras confirmar, la libera y crea la terminal en la misma transacción. Sin el campo no entra.
+   */
+  serieBloqueada?: 'avisar' | 'desbloquear'
 }) {
   logger.info('Creating terminal:', {
     venueId: data.venueId,
@@ -305,6 +316,17 @@ export async function createTerminal(data: {
   // Check if serial number is unique (compare the normalized form so
   // "N860W173232" and "AVQD-N860W173232" are recognized as the same device)
   const normalizedSerialNumber = normalizeTerminalSerialNumber(data.serialNumber, data.type)
+  const bloqueada = data.serieBloqueada ? await serieBloqueada(normalizedSerialNumber) : null
+  if (!bloqueada) await exigirSerieNoRetirada(normalizedSerialNumber)
+  else if (data.serieBloqueada === 'avisar') {
+    const { serialNumber, venueName, deletedAt } = bloqueada
+    const cuando = formatInTimeZone(deletedAt, DEFAULT_TIMEZONE, 'dd/MM/yyyy')
+    throw new ConflictError(
+      `Esa serie está bloqueada: era de una terminal retirada de «${venueName ?? 'un negocio que ya no existe'}», borrada el ${cuando}.`,
+      'TERMINAL_SERIAL_BLOCKED',
+      { serialNumber, venueName, deletedAt },
+    )
+  }
   const existingTerminal = await prisma.terminal.findFirst({
     where: {
       serialNumber: {
@@ -349,28 +371,41 @@ export async function createTerminal(data: {
   }
 
   // Create terminal
-  const terminal = await prisma.terminal.create({
-    data: {
-      venueId: data.venueId,
-      serialNumber: normalizedSerialNumber,
-      name: data.name,
-      type: data.type as any,
-      sinCaja: (await cajaPorDefectoDelNegocio(prisma, data.venueId, data.type as TerminalType)).sinCaja,
-      brand: data.brand,
-      model: data.model,
-      status: 'INACTIVE', // Default status (will become ACTIVE after activation)
-      assignedMerchantIds: data.assignedMerchantIds || [],
-    },
-    include: {
-      venue: {
-        select: {
-          id: true,
-          name: true,
-          slug: true,
+  const terminal = await prisma.$transaction(async tx => {
+    if (bloqueada) await tx.retiredTerminalSerial.deleteMany({ where: { serialKey: bloqueada.serialKey } })
+    return tx.terminal.create({
+      data: {
+        venueId: data.venueId,
+        serialNumber: normalizedSerialNumber,
+        name: data.name,
+        type: data.type as any,
+        sinCaja: (await cajaPorDefectoDelNegocio(tx, data.venueId, data.type as TerminalType)).sinCaja,
+        brand: data.brand,
+        model: data.model,
+        status: 'INACTIVE', // Default status (will become ACTIVE after activation)
+        assignedMerchantIds: data.assignedMerchantIds || [],
+      },
+      include: {
+        venue: {
+          select: {
+            id: true,
+            name: true,
+            slug: true,
+          },
         },
       },
-    },
+    })
   })
+  if (bloqueada) {
+    await logAction({
+      staffId: data.staffId ?? null,
+      venueId: terminal.venueId,
+      action: 'TERMINAL_SERIAL_UNBLOCKED',
+      entity: 'Terminal',
+      entityId: terminal.id,
+      data: { ...bloqueada, deletedAt: bloqueada.deletedAt.toISOString() },
+    })
+  }
 
   logger.info(`Terminal created successfully: ${terminal.id}`)
 
@@ -913,7 +948,7 @@ export async function generateActivationCodeForTerminal(terminalId: string, staf
 /**
  * Delete Terminal
  *
- * Deletes a terminal (only if not activated or RETIRED status).
+ * Deletes a terminal (only if not activated or RETIRED status). La serie de una RETIRED queda bloqueada (hz:7d798c6d:D7).
  *
  * @param terminalId Terminal ID (CUID)
  */
@@ -931,16 +966,23 @@ export async function deleteTerminal(terminalId: string, actor?: TerminalActor, 
   const isPosDevice =
     terminal.selfRegistered || terminal.type === 'POS_ANDROID' || terminal.type === 'POS_IOS' || terminal.type === 'POS_DESKTOP'
   if (isPosDevice) {
-    throw new ConflictError('Los dispositivos POS auto-registrados deben ser retirados, no eliminados.', 'POS_DEVICE_MUST_BE_RETIRED')
+    throw new ConflictError(
+      `No se puede eliminar un dispositivo POS: se perdería su historial.${comoDarDeBaja(terminal.status)}`,
+      'POS_DEVICE_MUST_BE_RETIRED',
+    )
   }
 
   // Prevent deletion of ACTIVE terminals (must be retired first)
   if (terminal.status === 'ACTIVE' && terminal.activatedAt) {
-    throw new BadRequestError('Cannot delete active terminal. Set status to RETIRED first.')
+    throw new BadRequestError(`Esta terminal está activa y no se puede eliminar.${comoDarDeBaja(terminal.status)}`)
   }
 
   // Acotado a la organización cuando llama su dashboard: si la terminal pasó a otra en medio, 404 (ver `updateTerminal`).
-  await writeScopedTerminal(() => prisma.terminal.delete({ where: scopedTerminalWhere(terminalId, scope) }), 'Terminal not found')
+  await deleteScopedTerminal(
+    tx => tx.terminal.delete({ where: scopedTerminalWhere(terminalId, scope) }),
+    actor?.staffId,
+    'Terminal not found',
+  )
 
   logger.info(`Terminal ${terminalId} deleted successfully`)
 

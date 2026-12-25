@@ -4,7 +4,13 @@ import logger from '../../config/logger'
 import { BadRequestError, ConflictError, NotFoundError, UnauthorizedError } from '../../errors/AppError'
 import crypto from 'crypto'
 import { newCommandCredential } from '../tpv/command-credential.service'
-import { TERMINAL_RETIRADA, type TerminalWriteScope, scopedTerminalWhere, writeScopedTerminal } from '../shared/terminalScopedWrites'
+import {
+  TERMINAL_RETIRADA,
+  type TerminalWriteScope,
+  scopedTerminalWhere,
+  serieBloqueada,
+  writeScopedTerminal,
+} from '../shared/terminalScopedWrites'
 
 /**
  * Toggle the "AVQD-" prefix the Android TPV client always sends (see
@@ -144,13 +150,14 @@ export async function activateTerminal(serialNumber: string, activationCode: str
     })
   }
 
-  if (!terminal) {
+  // hz:7d798c6d:D7: borrada estando retirada contesta igual que retirada
+  if (!terminal && !(await serieBloqueada(serialNumber))) {
     throw new NotFoundError('Terminal not registered. Contact your administrator.')
   }
 
   // 🚨 SECURITY: Block activation of RETIRED terminals (stolen devices)
   // RETIRED terminals must be manually un-retired by SUPERADMIN before activation
-  if (terminal.status === 'RETIRED') {
+  if (!terminal || terminal.status === 'RETIRED') {
     logger.error(`Activation attempt blocked for RETIRED terminal ${serialNumber} - possible stolen device`)
     throw new UnauthorizedError('Terminal has been retired and cannot be activated. Contact support.')
   }
@@ -311,7 +318,16 @@ export async function checkTerminalActivationStatus(serialNumber: string) {
     })
   }
 
+  const retirada = {
+    isActivated: false, // Force re-activation (won't succeed due to RETIRED check)
+    status: 'RETIRED' as const,
+    venueId: null,
+    message: 'Terminal ha sido desactivado. Contacta soporte.',
+  }
+
   if (!terminal) {
+    // hz:7d798c6d:D7: borrada estando retirada contesta igual que retirada
+    if (await serieBloqueada(serialNumber)) return retirada
     logger.warn(`Terminal not found for serial: ${serialNumber}`)
     throw new NotFoundError('Terminal no registrado. Contacta a tu administrador.')
   }
@@ -329,12 +345,7 @@ export async function checkTerminalActivationStatus(serialNumber: string) {
   // 🚨 SECURITY: Return RETIRED status to force logout
   if (terminal.status === 'RETIRED') {
     logger.warn(`Activation check for RETIRED terminal ${serialNumber}`)
-    return {
-      isActivated: false, // Force re-activation (won't succeed due to RETIRED check)
-      status: terminal.status,
-      venueId: null,
-      message: 'Terminal ha sido desactivado. Contacta soporte.',
-    }
+    return retirada
   }
 
   if (!isActivated) {

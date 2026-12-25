@@ -34,6 +34,7 @@ const mockPrisma = {
     findMany: jest.fn(),
   },
   $transaction: jest.fn(),
+  $queryRaw: jest.fn(async () => []), // ninguna de esas series es de una terminal retirada
 }
 
 jest.mock('../../../../src/utils/prismaClient', () => ({
