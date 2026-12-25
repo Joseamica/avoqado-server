@@ -58,7 +58,7 @@ import type { McpScope } from '@/mcp/scope'
 import { registerReservationDepositTools } from '@/mcp/tools/reservationDeposits'
 import { registerReservationTools } from '@/mcp/tools/reservations'
 import { logAction } from '@/services/dashboard/activity-log.service'
-import { rescheduleClassReservation } from '@/services/dashboard/reservation.dashboard.service'
+import * as reservas from '@/services/dashboard/reservation.dashboard.service'
 import { sqlLateralDeLaCuenta } from '@/services/dashboard/salesSummaryPoblacion'
 import { abrirCasosDeAnticiposSinRespuesta } from '@/services/moneyCases/anticiposSinRespuesta'
 import { CATEGORIA_COBRO_EN_CANCELADA, registrarCobroDelDeposito } from '@/services/payments/cobroDelDeposito'
@@ -494,7 +494,7 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
     })
 
     const cambiar = async (reservationId: string, rescheduledBy = 'CUSTOMER') =>
-      rescheduleClassReservation({ venueId: venueId!, reservationId, newClassSessionId: (await sesion(3)).id, rescheduledBy })
+      reservas.rescheduleClassReservation({ venueId: venueId!, reservationId, newClassSessionId: (await sesion(3)).id, rescheduledBy })
 
     it('cambiarla de clase copia lo que aceptó; sin nada guardado, la nueva tampoco trae nada', async () => {
       for (const extra of [{}, { cobroAceptado: Prisma.DbNull }]) {
@@ -1827,6 +1827,18 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
       return r
     }
     const PIDE = (...options: string[]) => ({ needsDepositAnswer: true, code: 'DEPOSIT_NEEDS_ANSWER', options })
+    /** Lo que quedó en la Bitácora con esa acción, una por vez. */
+    const anotado = (c: Reservation, action: string) =>
+      (logAction as jest.Mock).mock.calls.flatMap(([r]) => (r.entityId === c.id && r.action === action ? [r.data] : []))
+    /** El renglón del asistente: el servicio deja además el suyo, sin la respuesta. */
+    const alMarcarla = (c: Reservation) => anotado(c, 'RESERVATION_NO_SHOW').filter(d => d.source === 'customer-mcp')
+    /** Lo que falta se contesta por aquí mismo: no manda a una herramienta que todavía no se ofrece. */
+    const QUEDA_POR_DECIDIR = /Sus \$300 quedan por decidir: .*vuelve a llamar con deposit, .*en la ficha de la cita, en el panel\.$/
+    /** Lo que el banco hizo con la devolución, y cómo se dice. */
+    const SIN_LLEGAR = [
+      ['PENDING', /La devolución de su depósito sigue en proceso/],
+      ['FAILED', /La devolución de su depósito falló/],
+    ] as const
 
     describe('cancel_reservation', () => {
       it.each([{}, { confirm: true }])('ya empezada y sin decir qué se hace con su dinero, %j: pregunta y no cancela', async args => {
@@ -1890,13 +1902,117 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
         expect(await sinDecidir(porMcp)).toBe(false)
       })
 
-      it('ya cancelada y sin decidir: dice que falta contestar qué se hace con su dinero, y dónde', async () => {
-        const [sin, retenida] = [await mk(CANCELADA()), await mk({ ...CANCELADA(), ...RETENIDO })]
-        const { message } = await cancela(sin)
-        expect(message).toMatch(
-          /ya estaba cancelada.*Sus \$300 quedan por decidir: contéstalo en la ficha de la cita, en el panel, o con answer_reservation_deposit si ya te sale/,
+      it('lo contestado dejó de aplicar mientras se escribía: se cancela, y dice que su dinero queda por decidir', async () => {
+        const c = await mk(EN_LINEA())
+        const { cancelReservation } = reservas
+        const enEseInstante = jest.spyOn(reservas, 'cancelReservation').mockImplementationOnce(async (...a) => {
+          await ajustar({ forfeitDeposit: false })
+          return cancelReservation(...a)
+        })
+        try {
+          expect(await cancela(c, { deposit: 'keep', confirm: true })).toMatchObject({
+            ok: true,
+            reservation: { status: 'CANCELLED', ...INTACTO },
+            message: expect.stringMatching(QUEDA_POR_DECIDIR),
+          })
+        } finally {
+          enEseInstante.mockRestore()
+        }
+        expect([await leer(c.id), await sinDecidir(c)]).toMatchObject([{ status: 'CANCELLED', ...INTACTO }, true])
+      })
+
+      it.each(SIN_LLEGAR)('la devolución queda %s: se cancela y lo dice', async (status, dice) => {
+        provider.refund.mockResolvedValue({ refundId: `re_${alAzar()}`, status })
+        const c = await empezada()
+        expect(await cancela(c, { deposit: 'refund', confirm: true })).toMatchObject({
+          ok: true,
+          reservation: { status: 'CANCELLED', refundStatus: status },
+          message: expect.stringMatching(dice),
+        })
+      })
+
+      describe('ya cancelada y sin decidir', () => {
+        const SIN_SU_COBRO = () => ({ ...CANCELADA(), depositProcessorRef: null })
+        it.each<[string, () => Extra, string[]]>([
+          ['antes de empezar', CANCELADA, ['refund', 'keep']],
+          ['ya empezada', CANCELADA_TARDE, ['refund', 'keep', 'settled']],
+          ['sin su cobro', SIN_SU_COBRO, ['keep']],
+        ])('%s, sin deposit: pregunta qué se hace con su dinero', async (_caso, extra, options) => {
+          const c = await mk(extra())
+          for (const confirm of [undefined, true]) await seNiega(c, () => cancela(c, { confirm }), PIDE(...options))
+        })
+
+        it.each<[string, () => Extra, string, string[]]>([
+          ['cancelada antes de empezar, settled', CANCELADA, 'settled', ['refund', 'keep']],
+          ['sin su cobro, refund', SIN_SU_COBRO, 'refund', ['keep']],
+        ])('%s: no aplica, y dice cuáles sí', async (_caso, extra, deposit, options) => {
+          const c = await mk(extra())
+          for (const confirm of [undefined, true])
+            await seNiega(c, () => cancela(c, { deposit, confirm }), { code: 'DEPOSIT_OPTION_NOT_AVAILABLE', options })
+        })
+
+        it.each<[string, string, string, object, RegExp]>([
+          ['refund', 'Se le devuelven $300 a su tarjeta.', 'REFUND_REQUESTED', DEVUELTO, /Su depósito ya se devolvió/],
+          ['keep', 'El negocio se queda con sus $300: no se le devuelven.', 'KEPT', SE_LO_QUEDA, /El negocio se quedó con su depósito/],
+          [
+            'settled',
+            'Sus $300 ya se le descontaron en la caja: no se le devuelve nada.',
+            'SETTLED',
+            YA_DESCONTADO,
+            /ya se le descontó en la caja/,
+          ],
+        ])(
+          'deposit %s: la vista previa habla de su dinero y con el «sí» se aplica; repetido, «listo»',
+          async (deposit, dinero, rastro, queda, hecho) => {
+            const c = await mk(CANCELADA_TARDE())
+            const { message } = await seNiega(c, () => cancela(c, { deposit }), { requiresConfirmation: true })
+            expect(message).toContain(dinero)
+            // Ya se canceló y ya se le avisó: ninguna de las dos cosas pasa otra vez.
+            expect(message).toMatch(/ya está cancelada/)
+            expect(message).not.toMatch(/Vas a CANCELAR|notifica/)
+            expect(/Se le avisa por correo, si lo dejó\./.test(message)).toBe(deposit !== 'settled')
+            for (let vez = 0; vez < 2; vez++)
+              expect(await cancela(c, { deposit, confirm: true })).toMatchObject({
+                ok: true,
+                alreadyCancelled: true,
+                message: expect.stringMatching(hecho),
+              })
+            expect(await leer(c.id)).toMatchObject({ status: 'CANCELLED', cancelledAt: c.cancelledAt, ...queda })
+            expect(devoluciones(c)).toHaveLength(deposit === 'refund' ? 1 : 0)
+            // Una sola vez, y dice que fue por el asistente.
+            expect(anotado(c, `RESERVATION_DEPOSIT_${rastro}`)).toEqual([expect.objectContaining({ source: 'customer-mcp' })])
+            expect(anotado(c, 'RESERVATION_CANCELLED')).toEqual([])
+          },
         )
-        expect((await cancela(retenida)).message).not.toMatch(/por decidir/)
+
+        it('por el catálogo: la respuesta va firmada; repetirla tras perder la respuesta también es «listo»', async () => {
+          const c = await mk(CANCELADA())
+          const catalogo = await conectarPorElCatalogo(s => registerReservationTools(s, alcanceDe(['*:*'])), alcanceDe(['*:*']))
+          try {
+            const args = { venueId: venueId!, confirmationCode: c.confirmationCode }
+            expect(await catalogo.call('cancel_reservation', args)).toMatchObject(PIDE('refund', 'keep'))
+            const { confirmationToken, confirmationArguments } = await catalogo.call('cancel_reservation', { ...args, deposit: 'refund' })
+            const si = (mas: object = {}) =>
+              catalogo.call('cancel_reservation', { ...confirmationArguments, ...mas, confirm: true, confirmationToken })
+            expect(await si({ deposit: 'keep' })).toMatchObject({ ok: false, field: 'confirmationToken' })
+            expect(await leer(c.id)).toEqual(c)
+            for (let vez = 0; vez < 2; vez++) expect(await si()).toMatchObject({ ok: true, alreadyCancelled: true, ...DEVUELTO })
+            expect(devoluciones(c)).toHaveLength(1)
+          } finally {
+            await catalogo.close()
+          }
+        })
+      })
+
+      it.each<[string, Extra, RegExp]>([
+        ['ya se lo había quedado el negocio', RETENIDO, /El negocio se quedó con su depósito/],
+        ['no tenía depósito', SIN_DEPOSITO, /no se canceló otra vez\.$/],
+      ])('ya cancelada y %s: «listo», sin mover nada', async (_caso, extra, dice) => {
+        const c = await mk({ ...CANCELADA(), ...extra })
+        for (const args of [{}, { deposit: 'refund' }, { deposit: 'refund', confirm: true }])
+          expect(await cancela(c, args)).toMatchObject({ ok: true, alreadyCancelled: true, message: expect.stringMatching(dice) })
+        expect(await leer(c.id)).toEqual(c)
+        expect(provider.refund).not.toHaveBeenCalled()
       })
 
       it('por el catálogo: la respuesta va firmada en la vista previa; con otra, no se hace', async () => {
@@ -1939,6 +2055,21 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
         }
         expect(await leer(c.id)).toMatchObject({ status: 'NO_SHOW', ...queda })
         expect(devoluciones(c)).toHaveLength(deposit === 'refund' ? 1 : 0)
+        expect(alMarcarla(c)).toEqual([
+          expect.objectContaining({ from: 'CONFIRMED', deposit }),
+          expect.objectContaining({ from: 'NO_SHOW', deposit }),
+        ])
+      })
+
+      it.each(SIN_LLEGAR)('con deposit refund y la devolución %s: la marca y lo dice; repetido, también', async (status, dice) => {
+        provider.refund.mockResolvedValue({ refundId: `re_${alAzar()}`, status })
+        const c = await empezada()
+        for (let vez = 0; vez < 2; vez++)
+          expect(await noVino(c, { deposit: 'refund' })).toMatchObject({
+            ok: true,
+            reservation: { status: 'NO_SHOW', refundStatus: status },
+            message: expect.stringMatching(dice),
+          })
       })
 
       it.each([undefined, 'keep'])('sin permiso para cancelar citas, deposit %s: la marca, no decide, y lo dice', async deposit => {
@@ -1946,7 +2077,9 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
         const r = await noVino(c, { deposit }, mesero)
         expect(r).toMatchObject({ ok: true, message: expect.stringMatching(/Sus \$300 quedan por decidir.*pueda cancelar citas/) })
         expect([await leer(c.id), await sinDecidir(c)]).toMatchObject([{ status: 'NO_SHOW', ...INTACTO }, true])
-        // Quien sí puede lo decide después por aquí mismo: `answer_reservation_deposit` puede no estar prendida.
+        // Lo que pidió y no se hizo tampoco se anota como hecho.
+        expect(alMarcarla(c)).toEqual([expect.not.objectContaining({ deposit: 'keep' })])
+        // Quien sí puede lo decide después por aquí mismo.
         expect(await noVino(c)).toMatchObject({ ok: false, needsDepositAnswer: true, options: ['refund', 'keep'] })
         expect(await noVino(c, { deposit: 'keep' })).toMatchObject({ ok: true, reservation: { status: 'NO_SHOW' } })
         expect(await leer(c.id)).toMatchObject({ status: 'NO_SHOW', ...SE_LO_QUEDA })

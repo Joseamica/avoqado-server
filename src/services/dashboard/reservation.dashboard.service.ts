@@ -1539,8 +1539,9 @@ async function hacerLoDecidido<T extends Reservation>(
   decision: DecisionDelDeposito,
   staffId: string,
   avisar: boolean,
+  procedencia?: Record<string, string>,
 ): Promise<T> {
-  await trasDecidir({ cita, decision, staffId, avisar })
+  await trasDecidir({ cita, decision, staffId, avisar, procedencia })
   // Si no se puede releer, la copia ya trae lo decidido.
   const deposito = await prisma.reservation
     .findFirst({ where: { id: cita.id, venueId: cita.venueId }, select: LECTURA_DEL_DEPOSITO })
@@ -1622,8 +1623,8 @@ export async function cancelReservation(
   reason?: string,
   // hz:6ecaa6e1:D2 (Codex r2 #1): el momento en que se admitió la cancelación (la liga lo manda); con él se decide si la clase movida
   // por el estudio todavía no empezaba. Así una cancelación aceptada antes del inicio no pierde lo prometido si se escribe después.
-  // `deposit` (hz:0e9fdf20:D4): lo que contestó quien canceló sobre el dinero que el CLIENTE ya pagó.
-  opciones: { decididaEn?: Date; deposit?: DecisionDelDeposito } = {},
+  // `deposit` (hz:0e9fdf20:D4): lo que contestó quien canceló sobre el dinero que el CLIENTE ya pagó. `procedencia`: para su bitácora.
+  opciones: { decididaEn?: Date; deposit?: DecisionDelDeposito; procedencia?: Record<string, string> } = {},
 ) {
   const decididaEn = opciones.decididaEn ?? new Date()
   // La clase del paquete se devuelve en la MISMA transacción que la cancelación (D13, 2-nov-2026): si falla, la reserva sigue
@@ -1724,7 +1725,7 @@ export async function cancelReservation(
           decidirDeposito(tx, { venueId, reservationId, decision: deposit, soloSinDecidir: true }),
         )
         Object.assign(ahora, cita)
-        if (resultado === 'APLICADA') await hacerLoDecidido(ahora, deposit, cancelledBy, true)
+        if (resultado === 'APLICADA') await hacerLoDecidido(ahora, deposit, cancelledBy, true, opciones.procedencia)
       }
       // Dirección A: repetir «Cancelar» a secas no llama a Stripe; contesta lo que hay. La devolución pedida la termina su dueño.
       return Object.assign(ahora, { creditsRefunded: 0, policyApplied: 'already-cancelled', yaEstabaCancelada: true as const })
@@ -1734,7 +1735,7 @@ export async function cancelReservation(
 
   // El depósito pasa por Stripe y no cabe en la transacción: la reserva YA se canceló, un fallo aquí no puede contestar que no. Se
   // intenta una vez (si no llega, lo termina el reintento) y la respuesta dice lo que quedó, leído al final.
-  if (decidida) await hacerLoDecidido(updated, decidida, cancelledBy, false)
+  if (decidida) await hacerLoDecidido(updated, decidida, cancelledBy, false, opciones.procedencia)
   else if (updated.depositStatus === 'PAID') {
     try {
       // hz:0e9fdf20:D1: si Stripe no contesta en 10 s, la reserva dice «en proceso» y el intento sigue solo.

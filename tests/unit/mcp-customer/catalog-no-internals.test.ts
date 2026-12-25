@@ -31,8 +31,19 @@ const FORBIDDEN: Array<[string, RegExp]> = [
 ]
 
 function catalogFor(scope: Partial<McpScope>) {
-  const tools: Array<{ name: string; desc: string }> = []
-  const server = { tool: (...a: unknown[]) => tools.push({ name: a[0] as string, desc: typeof a[1] === 'string' ? a[1] : '' }) } as never
+  const tools: Array<{ name: string; desc: string; params: string }> = []
+  const server = {
+    tool: (...a: unknown[]) =>
+      tools.push({
+        name: a[0] as string,
+        desc: typeof a[1] === 'string' ? a[1] : '',
+        params: a
+          .slice(1, -1)
+          .flatMap(x => (x && typeof x === 'object' ? Object.values(x as Record<string, { description?: string }>) : []))
+          .map(p => p?.description ?? '')
+          .join('\n'),
+      }),
+  } as never
   registerAllTools(server, { staffId: 's1', activeOrg: 'o1', allowedVenueIds: ['v1'], perVenueAccess: new Map(), ...scope } as McpScope, {
     serializedEnabled: true,
     whiteLabelEnabled: true,
@@ -75,12 +86,16 @@ describe('customer tool catalog', () => {
     }
   })
 
-  it('las que preguntan por el depósito no suponen que el cliente es mujer ni dan por hecho que la de contestarlo ya sale (hz:0e9fdf20:D4)', () => {
-    const descs = new Map(customer.map(t => [t.name, t.desc]))
-    for (const name of ['cancel_reservation', 'set_reservation_status']) {
-      expect(descs.get(name)).toMatch(/^(?!.*\b(she|her)\b)/i)
-      expect(descs.get(name)).not.toMatch(/answer_reservation_deposit(?! \(if you have it\))/)
+  it('ninguna manda a las del anticipo mientras no se ofrezcan (hz:0e9fdf20:D4)', () => {
+    for (const name of ['request_reservation_deposit', 'answer_reservation_deposit']) {
+      if (customer.some(t => t.name === name)) continue
+      expect(customer.filter(t => `${t.desc}\n${t.params}`.includes(name)).map(t => t.name)).toEqual([])
     }
+  })
+
+  it('las que preguntan por el depósito no suponen que el cliente es mujer (hz:0e9fdf20:D4)', () => {
+    const descs = new Map(customer.map(t => [t.name, t.desc]))
+    for (const name of ['cancel_reservation', 'set_reservation_status']) expect(descs.get(name)).toMatch(/^(?!.*\b(she|her)\b)/i)
   })
 
   it('registers list_exchanges only in the free catalog', () => {
