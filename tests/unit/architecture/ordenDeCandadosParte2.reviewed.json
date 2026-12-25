@@ -1293,6 +1293,11 @@
       "etiqueta": "revertQualifiedReferral",
       "cantidad": 1
     },
+    "src/services/payments/devolucionDeVenta.ts#aplicar": {
+      "etiqueta": "aplicarDevolucionDeVenta",
+      "cantidad": 1,
+      "nota": "hz:866db0a4:D1: toma la fila del caso (MoneyAnomaly FOR UPDATE), lee los casos de reclamo del mismo cobro, inserta los avisos y actualiza el caso. No toca tablas protegidas; el aviso en vivo sale después de guardar."
+    },
     "src/services/payments/reclamoDeVenta.ts#aplicar": {
       "etiqueta": "aplicarReclamoDeVenta",
       "cantidad": 1,
