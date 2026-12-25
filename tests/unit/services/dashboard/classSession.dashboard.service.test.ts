@@ -1513,12 +1513,12 @@ describe('ClassSession Dashboard Service', () => {
         noAsistio: jest.mocked(avisarDecisionDelDeposito).mock.calls.flatMap(([a]) => a.reservationIds),
       })
       const unRato = () => new Promise(listo => setImmediate(listo))
+      const pagada = (id: string, status: string) => ({ id, status, depositAmount: new Prisma.Decimal(250) })
 
       beforeEach(() => {
         jest.mocked(avisarClaseCancelada).mockClear()
         jest.mocked(avisarDecisionDelDeposito).mockClear()
         devolver.mockReset().mockResolvedValue(undefined as never)
-        const pagada = (id: string, status: string) => ({ id, status, depositAmount: new Prisma.Decimal(250) })
         prismaMock.classSession.findFirst.mockResolvedValue(makeSession())
         prismaMock.$executeRaw.mockResolvedValueOnce(1)
         prismaMock.reservation.updateManyAndReturn
@@ -1553,10 +1553,26 @@ describe('ClassSession Dashboard Service', () => {
         expect(avisados()).toEqual({ cancelada: ['res-a', 'res-b', 'res-c'], noAsistio: ['res-falta'] })
       })
 
-      it('🔴 con Stripe mudo contesta a los 10 s en total, no por persona; las que faltan quedan pedidas y sus avisos salen', async () => {
+      it('🔴 con Stripe sano se intentan todas, aunque juntas pasen de 10 s', async () => {
         jest.useFakeTimers()
-        // La primera tarda 4 s; la segunda nunca contesta.
-        devolver.mockImplementationOnce(() => new Promise(listo => setTimeout(listo, 4_000)) as never)
+        const doce = Array.from({ length: 12 }, (_, i) => `res-${i}`)
+        prismaMock.reservation.updateManyAndReturn
+          .mockReset()
+          .mockResolvedValueOnce(doce.map(id => pagada(id, 'CONFIRMED')))
+          .mockResolvedValueOnce(doce.map(id => ({ id, depositStatus: 'PAID' })))
+        devolver.mockImplementation(() => new Promise(listo => setTimeout(listo, 1_000)) as never)
+        const contesto = jest.fn()
+        void cancelClassSession(VENUE_ID, SESSION_ID, STAFF_ID).then(contesto)
+
+        await jest.advanceTimersByTimeAsync(12_000)
+
+        expect(devolver.mock.calls.map(([id]) => id)).toEqual(doce)
+        expect(contesto).toHaveBeenCalled()
+        expect(avisados()).toEqual({ cancelada: doce, noAsistio: [] })
+      })
+
+      it('🔴 con Stripe mudo sólo se espera a la primera, 10 s: las demás quedan pedidas y todos los avisos salen', async () => {
+        jest.useFakeTimers()
         devolver.mockImplementation(() => new Promise(() => undefined))
         const contesto = jest.fn()
         void cancelClassSession(VENUE_ID, SESSION_ID, STAFF_ID).then(contesto)
@@ -1566,7 +1582,7 @@ describe('ClassSession Dashboard Service', () => {
         await jest.advanceTimersByTimeAsync(1)
 
         expect(contesto).toHaveBeenCalledWith(expect.objectContaining({ status: 'CANCELLED' }))
-        expect(devolver.mock.calls.map(([id]) => id)).toEqual(['res-b', 'res-falta'])
+        expect(devolver.mock.calls.map(([id]) => id)).toEqual(['res-b'])
         expect(avisados()).toEqual({ cancelada: ['res-a', 'res-b', 'res-c'], noAsistio: ['res-falta'] })
       })
     })

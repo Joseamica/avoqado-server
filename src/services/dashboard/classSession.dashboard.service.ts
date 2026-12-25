@@ -15,7 +15,7 @@ import type {
   CreateClassSessionBulkDto,
 } from '../../schemas/dashboard/classSession.schema'
 import { Prisma, ReservationStatus, type Reservation, AggregatorConfirmMode, AggregatorVisitStatus } from '@prisma/client'
-import { conPlazo } from '@/utils/conPlazo'
+import { PlazoAgotado, conPlazo } from '@/utils/conPlazo'
 import { withSerializableRetry } from '@/utils/serializableRetry'
 import { utcTs } from '@/utils/sqlDates'
 import { createOrderFromReservation } from '../reservation/createOrderFromReservation'
@@ -997,14 +997,15 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
   vencerLigasAlCancelar(porPagar)
 
   // El depósito pasa por Stripe y no cabe en la transacción: la clase YA se canceló, un fallo aquí no puede contestar que no.
-  // hz:0e9fdf20:D4: se le esperan 10 s a TODAS juntas; las que no alcanzan ya quedaron pedidas y las termina el reintento de siempre.
-  const limite = Date.now() + 10_000
+  // hz:0e9fdf20:D4: 10 s por intento. Si uno se los pasa, Stripe está mudo: los que faltan ya no se intentan ni se esperan (quedaron
+  // pedidos y los termina el reintento de siempre). Un rechazo o un error que contesta no cuenta como mudo: sigue con el siguiente.
+  let stripeMudo = false
   for (const { id, status } of porDevolver) {
-    const quedan = limite - Date.now()
-    if (quedan > 0)
-      await conPlazo(devolverDepositoPedido(id, venueId), quedan).catch(err =>
-        logger.error(`❌ [RESERVATION DEPOSIT] Failed for reservation ${id} of cancelled class ${sessionId}`, err),
-      )
+    if (!stripeMudo)
+      await conPlazo(devolverDepositoPedido(id, venueId), 10_000).catch(err => {
+        stripeMudo = err instanceof PlazoAgotado
+        logger.error(`❌ [RESERVATION DEPOSIT] Failed for reservation ${id} of cancelled class ${sessionId}`, err)
+      })
     // Después de SU intento: si el banco no la aceptó, no se le promete. Quien quedó en «No asistió» no recibe el aviso de cancelar.
     if (status === 'NO_SHOW') void avisarDecisionDelDeposito({ venueId, reservationIds: [id] })
     else void avisarClaseCancelada({ venueId, reservationIds: [id] })

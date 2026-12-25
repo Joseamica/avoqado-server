@@ -262,6 +262,17 @@ describe('D4 · cancelar la clase le devuelve también a quien no se presentó y
     expect(enStripe).toEqual([B])
   })
 
+  it('si el banco no acepta la primera, la segunda sí se intenta', async () => {
+    const { id, apuntar } = await clase()
+    const citas = [await apuntar(PAGADA()), await apuntar(PAGADA())]
+    provider.refund.mockResolvedValueOnce({ refundId: `re_${alAzar()}`, status: 'FAILED' })
+
+    expect((await cancelar(id)).status).toBe(200)
+
+    expect(provider.refund).toHaveBeenCalledTimes(2)
+    expect((await Promise.all(citas.map(leer))).map(c => c.refundStatus).sort()).toEqual(['FAILED', 'SUCCEEDED'])
+  })
+
   it('repetir «Cancelar clase» contesta 200 y no devuelve otra vez', async () => {
     const { id, apuntar } = await clase()
     await apuntar({ ...PAGADA(), ...NO_ASISTIO })
