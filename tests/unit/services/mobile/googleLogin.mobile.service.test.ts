@@ -55,7 +55,7 @@ describe('entrarAlPosConGoogle', () => {
     prismaMock.staff.findUnique.mockResolvedValue(cuenta({ googleId: 'sub-A' }))
     await expect(entrarAlPosConGoogle(pase, true, 'dev')).resolves.toEqual({ ok: true })
     expect(prismaMock.staff.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { email: 'ana@gmail.com' } }))
-    expect(emitir).toHaveBeenCalledWith(expect.anything(), 'google', true, 'dev', false)
+    expect(emitir).toHaveBeenCalledWith(expect.anything(), 'google', true, 'dev', false, undefined)
   })
 
   it('con contraseña, sin googleId y gmail: se liga y entra', async () => {

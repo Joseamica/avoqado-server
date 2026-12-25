@@ -21,8 +21,13 @@ import bcrypt from 'bcryptjs'
 import { verifyAuthenticationResponse, generateAuthenticationOptions } from '@simplewebauthn/server'
 import type { AuthenticationResponseJSON } from '@simplewebauthn/server'
 import { loginWithEmail, verifyPasskeyAssertion, generatePasskeyChallenge } from '../../../../src/services/mobile/auth.mobile.service'
+import { logAction } from '../../../../src/services/dashboard/activity-log.service'
+import { googleLogin, login, passkeyVerify } from '../../../../src/controllers/mobile/auth.mobile.controller'
 
 jest.mock('@/services/auth/session.service')
+jest.mock('@/services/auth/google/paseDeGoogleDelPos', () => ({ leerPaseDeAndroid: jest.fn().mockResolvedValue({ sub: 'g-1' }) }))
+jest.mock('@/services/auth/google/cuentaDeGoogle', () => ({ cuentaDeGoogle: jest.fn() }))
+jest.mock('@/services/auth/google/ligarCuentaConGoogle', () => ({ ligarCuentaConGoogle: jest.fn().mockResolvedValue({ aplicada: true }) }))
 
 // El módulo real haría una petición WebAuthn de verdad. Sólo nos importa que
 // `verifyPasskeyAssertion` reciba una aserción "válida" — la criptografía de WebAuthn
@@ -231,5 +236,58 @@ describe('login por passkey — crea Session BIOMETRIC y emite sid', () => {
       pos: true,
     })
     expect(jwtService.generateRefreshToken).toHaveBeenCalledWith('staff_heidi', 'org_1', undefined, VENUE_ID, { sid: 'sess-passkey' })
+  })
+})
+
+// hz:3171ad3c:D2 · detrás de Cloudflare `req.ip` es el borde; la persona viaja en CF-Connecting-IP.
+const IP_DE_LA_PERSONA = '203.0.113.13'
+const peticion = (over: Record<string, unknown> = {}, cabeceras: Record<string, string> = {}) =>
+  ({
+    body: {},
+    params: {},
+    cookies: {},
+    ip: '172.70.0.1',
+    get: () => undefined,
+    ...over,
+    headers: { 'cf-connecting-ip': IP_DE_LA_PERSONA, ...cabeceras },
+  }) as any
+const respuesta = () => {
+  const res: any = {}
+  for (const k of ['status', 'json', 'cookie', 'clearCookie']) res[k] = jest.fn(() => res)
+  return res
+}
+
+describe('app · la bitácora guarda la dirección de la persona', () => {
+  it('contraseña', async () => {
+    prismaMock.staff.findUnique.mockResolvedValue(staffFixture())
+    await login(peticion({ body: { email: 'heidi@amaena.com', password: 'la-contraseña' } }), respuesta(), jest.fn())
+    expect(logAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'STAFF_LOGIN',
+        ipAddress: IP_DE_LA_PERSONA,
+        data: expect.objectContaining({ method: 'password' }),
+      }),
+    )
+  })
+
+  it('passkey', async () => {
+    ;(generateAuthenticationOptions as jest.Mock).mockResolvedValue({ challenge: 'challenge-ip', timeout: 300000 })
+    ;(verifyAuthenticationResponse as jest.Mock).mockResolvedValue({ verified: true, authenticationInfo: { newCounter: 1 } })
+    prismaMock.staffPasskey.findUnique.mockResolvedValue({ id: 'pk_1', publicKey: 'bGxhdmU=', counter: 0, staff: staffFixture() })
+    prismaMock.staffPasskey.update.mockResolvedValue({})
+    const { challengeKey } = await generatePasskeyChallenge()
+    const body = { credential: { id: 'cred-1', response: {} }, challengeKey }
+    await passkeyVerify(peticion({ body }), respuesta(), jest.fn())
+    expect(logAction).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'STAFF_LOGIN', ipAddress: IP_DE_LA_PERSONA, data: expect.objectContaining({ method: 'passkey' }) }),
+    )
+  })
+
+  it('Google', async () => {
+    ;(jest.requireMock('@/services/auth/google/cuentaDeGoogle').cuentaDeGoogle as jest.Mock).mockResolvedValue(staffFixture())
+    await googleLogin(peticion({ body: { state: 's', codeVerifier: 'v' } }), respuesta(), jest.fn())
+    expect(logAction).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'STAFF_LOGIN', ipAddress: IP_DE_LA_PERSONA, data: expect.objectContaining({ method: 'google' }) }),
+    )
   })
 })

@@ -5,6 +5,7 @@ import {
   staffLogout as staffLogoutService,
   masterSignIn as masterSignInService,
 } from '../../services/tpv/auth.tpv.service'
+import { ipDelCliente } from '../../utils/clientIp'
 
 /**
  * Staff sign-in controller using PIN for TPV access
@@ -18,7 +19,7 @@ export const staffSignIn = async (req: Request, res: Response, next: NextFunctio
     const { venueId } = req.params
     const { pin, serialNumber } = req.body
 
-    const staffData = await staffSignInService(venueId, pin, serialNumber)
+    const staffData = await staffSignInService(venueId, pin, serialNumber, ipDelCliente(req))
 
     return res.json(staffData)
   } catch (error) {
@@ -80,7 +81,7 @@ export const masterSignIn = async (req: Request, res: Response, next: NextFuncti
     const { venueId } = req.params
     const { totpCode, serialNumber } = req.body
 
-    const sessionData = await masterSignInService(venueId, totpCode, serialNumber)
+    const sessionData = await masterSignInService(venueId, totpCode, serialNumber, ipDelCliente(req))
 
     return res.json(sessionData)
   } catch (error) {

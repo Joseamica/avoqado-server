@@ -23,6 +23,7 @@ jest.mock('@/config/logger', () => ({
 import prisma from '../../../../src/utils/prismaClient'
 import * as sessionService from '@/services/auth/session.service'
 import { learnScreenLockPin, screenUnlock } from '../../../../src/services/mobile/screenUnlock.mobile.service'
+import { logAction } from '../../../../src/services/dashboard/activity-log.service' // mockeado global en setup.ts
 
 const mockPrisma = prisma as any
 const revokeSessionMock = sessionService.revokeSession as jest.Mock
@@ -118,6 +119,11 @@ describe('screenUnlock', () => {
 
   it('PIN de la titular con puedeRelevo=false también destapa', async () => {
     await expect(destapar('1111', false)).resolves.toEqual({ result: 'UNLOCKED', pinVersion: `sv_${TITULAR}:3` })
+  })
+
+  it('hz:3171ad3c:D2 · el relevo desde el candado guarda la dirección que llegó con la petición', async () => {
+    await destapar('2222', true, { ipAddress: '203.0.113.19' })
+    expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'POS_USER_SWITCHED', ipAddress: '203.0.113.19' }))
   })
 
   it('🔑 PIN de otra persona con puedeRelevo ⇒ SWITCHED con la forma de switch-user y la versión de quien entra', async () => {

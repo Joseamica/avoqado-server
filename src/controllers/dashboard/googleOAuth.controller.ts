@@ -126,14 +126,14 @@ export async function googleOAuthCallback(req: Request, res: Response, next: Nex
 
     const purpose = req.body?.purpose === 'support-whatsapp' ? ('support-whatsapp' as const) : undefined
 
-    const result = invitationToken
-      ? await googleOAuthService.loginWithGoogle(code || token, !!code, signup, purpose, invitationToken)
-      : await googleOAuthService.loginWithGoogle(
-          code || token,
-          !!code, // isCode = true if code is provided
-          signup,
-          ...(purpose ? ([purpose] as const) : ([] as const)),
-        )
+    const result = await googleOAuthService.loginWithGoogle(
+      code || token,
+      !!code, // isCode = true if code is provided
+      signup,
+      purpose,
+      invitationToken,
+      ipDelCliente(req),
+    )
 
     // Cookie maxAge must match JWT expiration (24h default for OAuth login)
     const accessTokenMaxAge = 24 * 60 * 60 * 1000 // 24 hours
@@ -183,7 +183,7 @@ export async function googleOneTapLogin(req: Request, res: Response, next: NextF
       throw new ValidationError('Google One Tap credential is required')
     }
 
-    const result = await googleOAuthService.loginWithGoogleOneTap(credential)
+    const result = await googleOAuthService.loginWithGoogleOneTap(credential, ipDelCliente(req))
 
     // Cookie maxAge must match JWT expiration (24h default for OAuth login)
     const accessTokenMaxAge = 24 * 60 * 60 * 1000 // 24 hours

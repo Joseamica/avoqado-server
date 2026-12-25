@@ -4,6 +4,8 @@ import { StaffRole, VenueStatus } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 import prisma from '../../../../src/utils/prismaClient'
 import * as security from '../../../../src/security'
+import { logAction } from '../../../../src/services/dashboard/activity-log.service'
+import * as tpvAuth from '../../../../src/controllers/tpv/auth.tpv.controller'
 
 // Mock dependencies
 jest.mock('../../../../src/utils/prismaClient', () => ({
@@ -377,4 +379,50 @@ describe('TPV Auth Service - Venue-Specific PIN', () => {
       expect(security.generateAccessToken).toHaveBeenCalled()
     })
   })
+
+  describe('la bitácora guarda la dirección de la persona', () => {
+    const venue = { ...mockStaffVenue.venue, slug: 'test', salesEnabled: true }
+    const req = (body: Record<string, unknown>) => peticion({ params: { venueId: 'venue-1' }, body })
+    beforeEach(() => {
+      process.env.TOTP_MASTER_SECRET = 'JBSWY3DPEHPK3PXP'
+      ;(prisma.venue.findUnique as jest.Mock).mockResolvedValue(venue)
+    })
+
+    it('PIN', async () => {
+      ;(prisma.staffVenue.findFirst as jest.Mock).mockResolvedValue(mockStaffVenue)
+      await tpvAuth.staffSignIn(req({ pin: '1234', serialNumber: 'SERIAL-001' }), respuesta(), jest.fn())
+      expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'STAFF_LOGIN', ipAddress: IP_DE_LA_PERSONA }))
+    })
+
+    it('cuenta maestra', async () => {
+      await tpvAuth.masterSignIn(req({ totpCode: '12345678', serialNumber: 'SERIAL-001' }), respuesta(), jest.fn())
+      expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'MASTER_LOGIN_SUCCESS', ipAddress: IP_DE_LA_PERSONA }))
+    })
+
+    it('cuenta maestra con código equivocado', async () => {
+      ;(jest.requireMock('otplib').TOTP as jest.Mock).mockImplementationOnce(() => ({
+        verify: jest.fn().mockResolvedValue({ valid: false }),
+      }))
+      await tpvAuth.masterSignIn(req({ totpCode: '12345678', serialNumber: 'SERIAL-001' }), respuesta(), jest.fn())
+      expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'MASTER_LOGIN_FAILED', ipAddress: IP_DE_LA_PERSONA }))
+    })
+  })
 })
+
+// hz:3171ad3c:D2 · detrás de Cloudflare `req.ip` es el borde; la persona viaja en CF-Connecting-IP.
+const IP_DE_LA_PERSONA = '203.0.113.15'
+const peticion = (over: Record<string, unknown> = {}, cabeceras: Record<string, string> = {}) =>
+  ({
+    body: {},
+    params: {},
+    cookies: {},
+    ip: '172.70.0.1',
+    get: () => undefined,
+    ...over,
+    headers: { 'cf-connecting-ip': IP_DE_LA_PERSONA, ...cabeceras },
+  }) as any
+const respuesta = () => {
+  const res: any = {}
+  for (const k of ['status', 'json', 'cookie', 'clearCookie']) res[k] = jest.fn(() => res)
+  return res
+}

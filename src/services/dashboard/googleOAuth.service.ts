@@ -248,6 +248,7 @@ export async function loginWithGoogle(
   purpose?: 'support-whatsapp',
   /** La invitación que la persona abrió en /invite/:token: si esta entrada acepta una, sólo puede ser ésa (hz:77148fd2:D2). */
   invitationToken?: string,
+  ipDeQuienEntra?: string,
 ): Promise<{
   accessToken: string
   refreshToken: string
@@ -683,6 +684,7 @@ export async function loginWithGoogle(
     entity: 'Staff',
     entityId: staff.id,
     data: { source: 'dashboard', method: 'google', role: selectedVenue.role },
+    ipAddress: ipDeQuienEntra,
   })
 
   // Format response
@@ -759,7 +761,10 @@ export async function checkInvitationStatus(email: string): Promise<{
  * Login or register staff using Google One Tap JWT credential
  * This is specifically for Google One Tap Sign-In which provides a JWT token directly
  */
-export async function loginWithGoogleOneTap(credential: string): Promise<{
+export async function loginWithGoogleOneTap(
+  credential: string,
+  ipDeQuienEntra?: string,
+): Promise<{
   accessToken: string
   refreshToken: string
   staff: any
@@ -780,5 +785,5 @@ export async function loginWithGoogleOneTap(credential: string): Promise<{
 
   // Reuse the same logic as loginWithGoogle
   // The rest of the logic is the same - checking for existing staff, invitations, etc.
-  return loginWithGoogle(credential, false)
+  return loginWithGoogle(credential, false, undefined, undefined, undefined, ipDeQuienEntra)
 }
