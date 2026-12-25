@@ -116,3 +116,120 @@ describe('requireOrgStockRole (exportación de inventario de la organización) �
     expect(pasa(await correr(requireOrgStockRole, superadminFalso))).toBe(true)
   })
 })
+
+// Con la sesión en su negocio A, el dueño de A y B recibía 403 en todas las pantallas de organización de B.
+describe('checkOrgAccess · dueño de otro negocio', () => {
+  const A = 'org-A'
+  const B = 'org-1' // la que pide `correr`
+  const sesionEnA = { userId: 'u', orgId: A, venueId: 'suc-A', role: 'OWNER' }
+
+  // La base en miniatura: cada consulta filtra con SUS condiciones, así que perder una (persona, organización, activa) se nota.
+  const base = (filas: {
+    persona?: boolean
+    organizaciones: { organizationId: string; role: string; isActive: boolean }[]
+    sucursales?: { organizationId: string; role: string }[]
+  }) => {
+    prismaMock.staff.findUnique.mockImplementation(async ({ where }: any) => (where.id === 'u' ? { active: filas.persona ?? true } : null))
+    prismaMock.staffOrganization.findUnique.mockImplementation(async ({ where: { staffId_organizationId: llave } }: any) =>
+      llave.staffId === 'u' ? (filas.organizaciones.find(f => f.organizationId === llave.organizationId) ?? null) : null,
+    )
+    prismaMock.staffVenue.findFirst.mockImplementation(async ({ where }: any) =>
+      where.staffId === 'u' && (filas.sucursales ?? []).some(f => f.role === where.role && f.organizationId === where.venue?.organizationId)
+        ? { id: 'sv' }
+        : null,
+    )
+  }
+  const duenoDeLosDos = {
+    organizaciones: [
+      { organizationId: A, role: 'OWNER', isActive: true },
+      { organizationId: B, role: 'OWNER', isActive: true },
+    ],
+  }
+
+  const esperaPasar = async (sesion: Record<string, unknown>) => expect(pasa(await correr(checkOrgAccess, sesion))).toBe(true)
+  const espera403 = async (sesion: Record<string, unknown>) => {
+    const { res, next } = await correr(checkOrgAccess, sesion)
+    expect(next).not.toHaveBeenCalled()
+    expect(res.status).toHaveBeenCalledWith(403)
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: 'access_denied' }))
+  }
+
+  it('dueño de B con la sesión en A: pasa a B', async () => {
+    base(duenoDeLosDos)
+    await esperaPasar(sesionEnA)
+  })
+
+  it('mesero en A y dueño de B: pasa a B', async () => {
+    base({
+      organizaciones: [
+        { organizationId: A, role: 'MEMBER', isActive: true },
+        { organizationId: B, role: 'OWNER', isActive: true },
+      ],
+      sucursales: [{ organizationId: A, role: 'WAITER' }],
+    })
+    await esperaPasar({ ...sesionEnA, role: 'WAITER' })
+  })
+
+  it('dueño de B de cuenta vieja (miembro, con ficha OWNER en una sucursal de B): pasa a B', async () => {
+    base({
+      organizaciones: [{ organizationId: B, role: 'MEMBER', isActive: true }],
+      sucursales: [{ organizationId: B, role: 'OWNER' }],
+    })
+    await esperaPasar(sesionEnA)
+  })
+
+  it('ADMIN en A, sin puesto en B: 403', async () => {
+    base({
+      organizaciones: [{ organizationId: A, role: 'ADMIN', isActive: true }],
+      sucursales: [{ organizationId: A, role: 'ADMIN' }],
+    })
+    await espera403({ ...sesionEnA, role: 'ADMIN' })
+  })
+
+  it('ADMIN en B (no dueño) con la sesión en A: 403, como hoy', async () => {
+    // Es dueño, pero de A: serlo en otro negocio no abre éste.
+    base({
+      organizaciones: [
+        { organizationId: A, role: 'OWNER', isActive: true },
+        { organizationId: B, role: 'ADMIN', isActive: true },
+      ],
+      sucursales: [
+        { organizationId: A, role: 'OWNER' },
+        { organizationId: B, role: 'ADMIN' },
+      ],
+    })
+    await espera403(sesionEnA)
+  })
+
+  it('dueño de B dado de baja en B: 403', async () => {
+    base({
+      organizaciones: [{ organizationId: B, role: 'OWNER', isActive: false }],
+      sucursales: [{ organizationId: B, role: 'OWNER' }],
+    })
+    await espera403(sesionEnA)
+  })
+
+  it('dueño de B cuya persona está desactivada (Staff.active = false), con token vivo: 403', async () => {
+    base({ ...duenoDeLosDos, persona: false })
+    await espera403(sesionEnA)
+  })
+
+  it.each([
+    ['una sesión de POS', { origen: 'POS' }],
+    ['una sesión de terminal', { terminalSerialNumber: 'SERIE-1' }],
+    ['la ayuda por WhatsApp', { venueId: 'support-personal' }],
+  ])('dueño de B desde %s: 403', async (_nombre, extra) => {
+    base(duenoDeLosDos)
+    await espera403({ ...sesionEnA, ...extra })
+  })
+
+  it('dueño de B en «Ver como»: 403, como hoy', async () => {
+    base(duenoDeLosDos)
+    await espera403({
+      ...sesionEnA,
+      isImpersonating: true,
+      realUserId: 'sa-real',
+      impersonation: { mode: 'user', impersonatedUserId: 'u', impersonatedRole: 'OWNER' },
+    })
+  })
+})
