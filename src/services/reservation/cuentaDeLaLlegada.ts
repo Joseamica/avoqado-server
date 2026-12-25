@@ -4,6 +4,7 @@
  */
 import { Prisma } from '@prisma/client'
 import { creditosDeLaReserva, NOTA_PAGADA_CON_PAQUETE, productIdsDeLaReserva, tramosPorCreditos } from './loYaPagadoDeLaReserva'
+import { reservaTraeAnticipoPorAplicar } from './reservationPrepaymentPredicates'
 
 /** Impuesto SEPARADO de la cuenta. Cero por definición: el IVA va dentro del precio. */
 export const SIN_IMPUESTO_SEPARADO = new Prisma.Decimal(0)
@@ -19,6 +20,8 @@ type LineDraft = {
   modifiers: Array<{ name: string; quantity: number; price: Prisma.Decimal; modifierId: string | null }>
   quantity: number
   notes: string | null
+  /** El del catálogo de hoy, si este renglón se cobra a otro (hz:0e9fdf20:D8). */
+  precioDeHoy: Prisma.Decimal | null
 }
 
 interface ReservaParaSuCuenta {
@@ -26,6 +29,36 @@ interface ReservaParaSuCuenta {
   productIds: string[]
   partySize: number | null
   modifiers: Array<{ productId: string; modifierId: string | null; name: string | null; quantity: number; price: Prisma.Decimal }>
+  depositStatus: string | null
+  depositAmount: Prisma.Decimal | null
+  refundStatus: string | null
+  depositSettledAt: Date | null
+}
+
+/**
+ * hz:0e9fdf20:D8 · El precio que tenía cada servicio cuando la clienta reservó, del historial que escriben los disparadores de `Product`.
+ * «Cuando reservó» es la hora en que aceptó (la cita que se paga en línea nace después, al entrar el pago) y, si se cambió de clase, la de la
+ * primera reserva. Un servicio sin historial de esa fecha no sale: rige el de hoy.
+ */
+async function preciosAlReservar(
+  tx: Prisma.TransactionClient,
+  { venueId, reservationId, productIds }: { venueId: string; reservationId: string; productIds: string[] },
+): Promise<Map<string, Prisma.Decimal>> {
+  const filas = await tx.$queryRaw<{ productId: string; price: Prisma.Decimal }[]>`
+    WITH RECURSIVE cadena AS (
+      SELECT r."id", r."createdAt" FROM "Reservation" r WHERE r."id" = ${reservationId} AND r."venueId" = ${venueId}
+      UNION
+      SELECT previa."id", previa."createdAt" FROM "Reservation" previa JOIN cadena c ON previa."changedToReservationId" = c."id"
+    ), acepto AS (
+      SELECT COALESCE(
+        (SELECT k."createdAt" FROM "ReservationCheckout" k WHERE k."reservationId" = ${reservationId}),
+        (SELECT min(c."createdAt") FROM cadena c)
+      ) AS "el"
+    )
+    SELECT h."productId", h."price" FROM "ProductPriceHistory" h CROSS JOIN acepto a
+    WHERE h."venueId" = ${venueId} AND h."productId" IN (${Prisma.join(productIds)})
+      AND h."validFrom" <= a."el" AND (h."validTo" IS NULL OR h."validTo" > a."el")`
+  return new Map(filas.map(f => [f.productId, f.price]))
 }
 
 /** `null`: la llegada no abre cuenta (sin servicio, o sus servicios ya no existen). */
@@ -85,81 +118,92 @@ export async function cuentaDeLaLlegada(
   // ⚠️ Cuando exista un discriminador explícito de intención del negocio (hoy no se
   // puede distinguir "el dueño eligió 16%" de "el schema lo rellenó"), ESTE es el
   // único sitio de esta función que hay que tocar para volver a sumar el impuesto.
-  let subtotal = new Prisma.Decimal(0)
-  const lines: LineDraft[] = []
 
   // D20 0a: los lugares de cada servicio ya pagados con créditos de esta reserva (sin créditos, un solo tramo: igual que antes).
   const tramosDe = tramosPorCreditos(productIds, seatCount, await creditosDeLaReserva(tx, { venueId, reservationId }))
-  let lugaresPagados = 0
 
-  for (const [indice, pid] of productIds.entries()) {
-    const product = productById.get(pid)
-    if (!product) continue
-    for (const tramo of tramosDe[indice]) {
-      if (tramo.pagado) lugaresPagados += tramo.quantity
-      const lugares = tramo.quantity
-      const unitPrice = tramo.pagado ? new Prisma.Decimal(0) : new Prisma.Decimal(product.price)
-      // Line subtotal scales with the seats of this line (all seats when nothing is prepaid): a partySize=3 walk-in charges
-      // 3× the class price in one transaction. seatCount=1 (the historical default) leaves the math identical.
-      const lineSubtotal = unitPrice.mul(lugares)
-      subtotal = subtotal.add(lineSubtotal)
+  type Servicio = (typeof products)[number]
+  const cuentaCon = (precioDe: (p: Servicio) => Prisma.Decimal) => {
+    let subtotal = new Prisma.Decimal(0)
+    const lines: LineDraft[] = []
+    let lugaresPagados = 0
 
-      const modRows = modifiersByProduct.get(pid) ?? []
-      const modLines: LineDraft['modifiers'] = []
-      for (const m of modRows) {
-        // Modifiers are per-seat add-ons: 1 "Esmalte de color" picked at
-        // booking time times a family of 3 means 3 esmaltes on the bill.
-        const lineTotalMod = new Prisma.Decimal(m.price).mul(m.quantity).mul(lugares)
-        subtotal = subtotal.add(lineTotalMod)
-        modLines.push({
-          name: m.name ?? '',
-          // `quantity` se queda PER-UNIT porque hay dos lectores que lo exigen: el analytics
-          // de inventario multiplica el mismo por la cantidad del renglon
-          // (`modifierInventoryAnalytics.service.ts`: `orderItemQty * modifierQty`), y el KDS
-          // imprime "Nx <nombre>" — en 3 manicures con un esmalte cada una, "3x Esmalte" le
-          // mentiria a quien prepara.
-          quantity: m.quantity,
-          // 🔴 …y por eso los lugares viajan en el PRECIO. El reporte de ingresos
-          // (`lineRevenue.ts`) suma `unitPrice x quantity + Sum(price x quantity)` y NO
-          // multiplica los modificadores por la cantidad del renglon. Sin los lugares aqui,
-          // 3 manicures con esmalte se COBRAN en $450 y se REPORTAN en $350: el duenio ve un
-          // numero y el banco otro. Es el mismo contrato que ya cumple el otro escritor de
-          // esta tabla, los canales de delivery (`core/types.ts`: «`price` ya viene
-          // multiplicado por la cantidad del padre»). D20 0a: con dos tramos, cada uno con SUS lugares.
-          price: new Prisma.Decimal(m.price).mul(lugares),
-          modifierId: m.modifierId,
+    for (const [indice, pid] of productIds.entries()) {
+      const product = productById.get(pid)
+      if (!product) continue
+      for (const tramo of tramosDe[indice]) {
+        if (tramo.pagado) lugaresPagados += tramo.quantity
+        const lugares = tramo.quantity
+        const unitPrice = tramo.pagado ? new Prisma.Decimal(0) : precioDe(product)
+        // Line subtotal scales with the seats of this line (all seats when nothing is prepaid): a partySize=3 walk-in charges
+        // 3× the class price in one transaction. seatCount=1 (the historical default) leaves the math identical.
+        const lineSubtotal = unitPrice.mul(lugares)
+        subtotal = subtotal.add(lineSubtotal)
+
+        const modRows = modifiersByProduct.get(pid) ?? []
+        const modLines: LineDraft['modifiers'] = []
+        for (const m of modRows) {
+          // Modifiers are per-seat add-ons: 1 "Esmalte de color" picked at
+          // booking time times a family of 3 means 3 esmaltes on the bill.
+          const lineTotalMod = new Prisma.Decimal(m.price).mul(m.quantity).mul(lugares)
+          subtotal = subtotal.add(lineTotalMod)
+          modLines.push({
+            name: m.name ?? '',
+            // `quantity` se queda PER-UNIT porque hay dos lectores que lo exigen: el analytics
+            // de inventario multiplica el mismo por la cantidad del renglon
+            // (`modifierInventoryAnalytics.service.ts`: `orderItemQty * modifierQty`), y el KDS
+            // imprime "Nx <nombre>" — en 3 manicures con un esmalte cada una, "3x Esmalte" le
+            // mentiria a quien prepara.
+            quantity: m.quantity,
+            // 🔴 …y por eso los lugares viajan en el PRECIO. El reporte de ingresos
+            // (`lineRevenue.ts`) suma `unitPrice x quantity + Sum(price x quantity)` y NO
+            // multiplica los modificadores por la cantidad del renglon. Sin los lugares aqui,
+            // 3 manicures con esmalte se COBRAN en $450 y se REPORTAN en $350: el duenio ve un
+            // numero y el banco otro. Es el mismo contrato que ya cumple el otro escritor de
+            // esta tabla, los canales de delivery (`core/types.ts`: «`price` ya viene
+            // multiplicado por la cantidad del padre»). D20 0a: con dos tramos, cada uno con SUS lugares.
+            price: new Prisma.Decimal(m.price).mul(lugares),
+            modifierId: m.modifierId,
+          })
+        }
+
+        lines.push({
+          productId: product.id,
+          productName: product.name,
+          productSku: product.sku,
+          categoryName: product.category?.name ?? null,
+          unitPrice,
+          taxAmount: SIN_IMPUESTO_SEPARADO,
+          // 🔴 DINERO (hz:e0a0a18d:D2): el total del renglón lleva SIEMPRE sus extras, como en la TPV y el POS. Todo recálculo de la cuenta
+          // (agregar, quitar, anular, descontar, regalar) la rehace sumando estos totales: con sólo el servicio, los extras dejaban de
+          // cobrarse. Vale igual para el renglón de $0 (pagado con paquete o gratis), que sin ellos la factura omitiría (D20 0a).
+          // `m.price` ya viene por todos los lugares del renglón. El IVA está contenido en el precio.
+          total: modLines.reduce((t, m) => t.add(m.price.mul(m.quantity)), lineSubtotal),
+          modifiers: modLines,
+          quantity: lugares,
+          notes: tramo.pagado ? NOTA_PAGADA_CON_PAQUETE : null,
+          precioDeHoy: tramo.pagado || unitPrice.equals(product.price) ? null : product.price,
         })
       }
-
-      lines.push({
-        productId: product.id,
-        productName: product.name,
-        productSku: product.sku,
-        categoryName: product.category?.name ?? null,
-        unitPrice,
-        taxAmount: SIN_IMPUESTO_SEPARADO,
-        // 🔴 DINERO (hz:e0a0a18d:D2): el total del renglón lleva SIEMPRE sus extras, como en la TPV y el POS. Todo recálculo de la cuenta
-        // (agregar, quitar, anular, descontar, regalar) la rehace sumando estos totales: con sólo el servicio, los extras dejaban de
-        // cobrarse. Vale igual para el renglón de $0 (pagado con paquete o gratis), que sin ellos la factura omitiría (D20 0a).
-        // `m.price` ya viene por todos los lugares del renglón. El IVA está contenido en el precio.
-        total: modLines.reduce((t, m) => t.add(m.price.mul(m.quantity)), lineSubtotal),
-        modifiers: modLines,
-        quantity: lugares,
-        notes: tramo.pagado ? NOTA_PAGADA_CON_PAQUETE : null,
-      })
     }
+
+    // El total de la cuenta ES la suma de precios de lista: el IVA ya está contenido.
+    const precios = new Map(products.map(p => [p.id, precioDe(p)]))
+    return { lines, subtotal, total: subtotal, lugaresPagados, seatCount, precios }
   }
 
-  // El total de la cuenta ES la suma de precios de lista: el IVA ya está contenido.
-  const total = subtotal
-  return { lines, subtotal, total, lugaresPagados, seatCount }
+  // hz:0e9fdf20:D8 · Se cobra el más bajo entre el precio de cuando reservó y el de hoy (founder, 17-oct: docs/proyectos/
+  // precio-que-vio-el-cliente.md del workspace). Si lo que ya pagó en línea cubre la cuenta a los precios de cuando reservó, sale a ésos:
+  // con uno que bajó después, la diferencia que pagó no quedaría en ninguna cuenta.
+  const alReservar = await preciosAlReservar(tx, { venueId, reservationId, productIds })
+  const aceptado = (p: Servicio) => alReservar.get(p.id) ?? p.price
+  const aceptada = cuentaCon(aceptado)
+  if (reservaTraeAnticipoPorAplicar(reservation) && reservation.depositAmount?.gte(aceptada.total)) return aceptada
+  return cuentaCon(p => Prisma.Decimal.min(aceptado(p), p.price))
 }
 
-/** Lo que cobraría la llegada de esta reserva. `null`: no abriría cuenta (sin servicio, o es de un pase: la visita la paga su app). */
-export async function totalDeLaLlegada(
-  tx: Prisma.TransactionClient,
-  { venueId, reservationId }: { venueId: string; reservationId: string },
-): Promise<Prisma.Decimal | null> {
+/** La cuenta que abriría la llegada de esta reserva. `null`: no abriría (sin servicio, o es de un pase: la visita la paga su app). */
+export async function cuentaPrevista(tx: Prisma.TransactionClient, { venueId, reservationId }: { venueId: string; reservationId: string }) {
   const reservation = await tx.reservation.findFirst({
     where: { id: reservationId, venueId },
     select: {
@@ -167,9 +211,19 @@ export async function totalDeLaLlegada(
       productIds: true,
       partySize: true,
       modifiers: { select: { productId: true, modifierId: true, name: true, quantity: true, price: true } },
+      depositStatus: true,
+      depositAmount: true,
+      refundStatus: true,
+      depositSettledAt: true,
       aggregatorBooking: { select: { id: true } },
     },
   })
   if (!reservation || reservation.aggregatorBooking) return null
-  return (await cuentaDeLaLlegada(tx, { venueId, reservationId, reservation }))?.total ?? null
+  return cuentaDeLaLlegada(tx, { venueId, reservationId, reservation })
 }
+
+/** Lo que cobraría la llegada de esta reserva. `null`: no abriría cuenta. */
+export const totalDeLaLlegada = async (
+  tx: Prisma.TransactionClient,
+  cita: { venueId: string; reservationId: string },
+): Promise<Prisma.Decimal | null> => (await cuentaPrevista(tx, cita))?.total ?? null

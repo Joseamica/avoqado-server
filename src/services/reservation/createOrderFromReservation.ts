@@ -1,6 +1,7 @@
 import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
 import { Prisma, OrderType, OrderSource, OrderStatus, PaymentStatus } from '@prisma/client'
 import { ConflictError } from '@/errors/AppError'
+import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
 import { cuentaDondeQuedo } from '@/services/shared/cuentaUnida'
 import { PAGO_PARA_SALDO_SELECT, saldoPorCobrar } from '@/services/shared/orderBalance'
@@ -431,6 +432,29 @@ export async function createOrderFromReservation(
       },
     })
   }
+
+  // hz:0e9fdf20:D8 · como en Cobrar y en Mesas: un precio respetado nunca queda sin rastro, en ESTA transacción.
+  const preciosRespetados = lines.flatMap((l, i) =>
+    l.precioDeHoy === null
+      ? []
+      : {
+          externalId: marcaDeLoReservado(reservationId, i),
+          productId: l.productId,
+          producto: l.productName,
+          cantidad: l.quantity,
+          precioRespetado: Number(l.unitPrice),
+          precioActual: Number(l.precioDeHoy),
+        },
+  )
+  if (preciosRespetados.length > 0)
+    await writeLegacyActivityAuditTx(tx, {
+      staffId: input.createdByStaffId,
+      venueId,
+      action: 'ORDER_PREVIOUS_PRICE_HONORED',
+      entity: 'Order',
+      entityId: created.id,
+      data: { orderNumber, source: OrderSource.TPV, reservationId, lineas: preciosRespetados },
+    })
 
   if (anticipo && medioDelAnticipo && conReintento) {
     const sinPropina = new Prisma.Decimal(0)

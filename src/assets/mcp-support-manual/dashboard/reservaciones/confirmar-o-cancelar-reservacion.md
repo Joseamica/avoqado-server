@@ -10,7 +10,7 @@ featureCode: RESERVATIONS
 gateKind: FEATURE
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 2be5686e1983ad1413de6ad94fa9f4782b631910
+sourceRef: f6b31b00c7291f81cf48d6b534ea275bab6763e2
 browserTested: 2026-12-07
 keywords:
   - cancelar reservación
@@ -32,11 +32,13 @@ keywords:
   - cuánto se cobra al reservar
   - cita pendiente esperando pago
   - deshacer llegada
+  - no me sale el botón cancelar
+  - subí el precio y ya había reservado
 ---
 
 ## Antes de empezar
 
-Reservaciones es para los negocios que tienen incluida esa función. Para cancelar necesitas permiso para cancelarlas; para lo demás, permiso para editar reservaciones. Cada botón sale según el estado de la reservación.
+Reservaciones es para los negocios que tienen incluida esa función. Para cancelar necesitas permiso para cancelarlas; para lo demás, permiso para editar reservaciones. Cada botón sale según tu permiso y el estado.
 
 ## Pasos
 
@@ -51,9 +53,10 @@ Reservaciones es para los negocios que tienen incluida esa función. Para cancel
 - *Cancelar* sale mientras la reservación está pendiente o confirmada.
 - Al cancelarla, el depósito sigue tus reglas de *Cancelación* y los créditos de un paquete, las de *Reembolso de créditos al cancelar*. No le prometas una devolución al cliente: si pregunta por ella, pide que lo revise una persona del equipo de Avoqado.
 - Si se va el internet al tocar *Confirmar Cancelación*, la ventana se cierra, la reservación se vuelve a cargar y sale «No supimos si el cambio quedó; puede tardar unos segundos en verse. Revisa la reserva antes de repetirlo.». Espera unos segundos y vuelve a abrir la reservación: si dice *Cancelada*, sí quedó. Si sigue igual, vuelve a cancelarla: no se devuelve ni se descuenta nada dos veces.
-- Si sale otro error, la ventana sigue abierta con su mensaje. Si no se resuelve, pide que lo revise una persona del equipo de Avoqado.
-- Si el depósito ya estaba pagado y se devuelve, en la reservación, en *Depósito*, sale *Reembolso*: «En proceso: se termina sola» quiere decir que el reembolso ya se pidió y se termina solo. Si dice «No se pudo reembolsar», debajo sale el motivo: pide que lo revise una persona del equipo de Avoqado. Si al dueño le llega el aviso «El reembolso del depósito de … está tardando», Avoqado la sigue intentando sola y la reservación dirá «Reembolsado» en cuanto quede: no la devuelvas por otro lado; si en un par de días sigue igual, pide que lo revise una persona del equipo de Avoqado. Si las reglas de *Cancelación* lo retienen, en *Estado* sale «Retenido».
+- Si sale otro error, la ventana sigue abierta con su mensaje. Si no se resuelve, pide ayuda al equipo de Avoqado.
+- Si el depósito ya estaba pagado y se devuelve, en la reservación, en *Depósito*, sale *Reembolso*: «En proceso: se termina sola» quiere decir que el reembolso ya se pidió y se termina solo. Si dice «No se pudo reembolsar», debajo sale el motivo: pide ayuda al equipo de Avoqado. Si al dueño le llega el aviso «El reembolso del depósito de … está tardando», Avoqado la sigue intentando sola y la reservación dirá «Reembolsado» en cuanto quede: no la devuelvas por otro lado; si en un par de días sigue igual, pide ayuda al equipo de Avoqado. Si las reglas de *Cancelación* lo retienen, en *Estado* sale «Retenido».
 - Si el servicio tiene *Pago obligatorio al reservar*, la cita de la página pública NO aparece en *Reservaciones* hasta que la clienta termina de pagar: mientras paga, el horario sale ocupado (35 minutos si no configuraste otra ventana). Al llegar el pago, la cita aparece sola *Confirmada* y con el depósito pagado; si lo deja a medias, no se agenda nada y el horario se libera solo. Si pagó y el horario ya no estaba, la cita sale *Cancelada* y su depósito se le devuelve solo.
-- Con *Pago obligatorio al reservar*, la clienta paga en línea el precio del servicio más los extras que eligió para ese servicio, y en la cita ya no debe nada de eso. Lo de un servicio con *Pagar en el local* se paga en el negocio.
+- Con *Pago obligatorio al reservar*, la clienta paga en línea el servicio y sus extras, y en la cita ya no debe nada de eso. Lo de un servicio con *Pagar en el local* se paga en el negocio.
+- Si cambiaste el precio después de que reservó, al llegar se cobra el más bajo; si ya pagó todo en línea, no debe nada.
 - Si ya marcaste la llegada (la reservación dice *Llegó*), antes de cancelar toca *Deshacer llegada*.
 - *Completar* no cobra: lo que falte sale en «Falta cobrar $…» y se cobra en el POS, en *Más* › *Cuentas* (o en *Mesas*).

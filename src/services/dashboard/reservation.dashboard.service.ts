@@ -11,7 +11,7 @@ import {
   traeAnticipoSinUsar,
   whereTraeAnticipoSinUsar,
 } from '@/services/reservation/preguntaDelAnticipo'
-import { totalDeLaLlegada } from '@/services/reservation/cuentaDeLaLlegada'
+import { cuentaPrevista, totalDeLaLlegada } from '@/services/reservation/cuentaDeLaLlegada'
 import { buscarCitaIgual, MENSAJE_CITA_DUPLICADA, POSSIBLE_DUPLICATE_RESERVATION } from '@/services/reservation/citaIgual'
 import { laCitaEsta } from '@/services/reservation/estadoDeCita'
 import {
@@ -1125,8 +1125,12 @@ export async function getReservationById(venueId: string, reservationId: string)
     },
   })
   if (!reservation) throw new NotFoundError('Reservacion no encontrada')
+  const conServicios = await conNombresEnElHistorial(await attachServices(reservation))
+  // hz:0e9fdf20:D8: cada servicio con el precio que le va a cobrar la llegada, no el de hoy.
+  const precios = (await cuentaPrevista(prisma, { venueId, reservationId }))?.precios
   const withServices = {
-    ...(await conNombresEnElHistorial(await attachServices(reservation))),
+    ...conServicios,
+    services: conServicios.services.map(s => ({ ...s, price: precios?.get(s.id) ?? s.price })),
     // hz:97e5caff:D1: la ficha dice si su cuenta sigue sin cobrar, también después de completarla.
     unpaidOrder: await cuentaSinCobrarDeLaReserva(prisma, { reservationId, venueId }),
     ...(await anticipoEnLaFicha(reservation)),
