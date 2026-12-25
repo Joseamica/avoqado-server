@@ -183,7 +183,8 @@ async function llegadaPorQr(args: {
       status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN', 'NO_SHOW'] },
       startsAt: { gt: new Date(at.getTime() - grace * 60_000), lte: new Date(at.getTime() + KIOSK_EARLY_CHECK_IN_MIN * 60_000) },
     },
-    orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
+    // A la misma hora, la Confirmada antes que la Pendiente: ésa es la que apartó en línea sin pagar y se libera sola (hz:0e9fdf20:D15).
+    orderBy: [{ startsAt: 'asc' }, { status: 'desc' }, { id: 'asc' }],
     take: 20,
     select: { id: true, status: true, startsAt: true },
   })

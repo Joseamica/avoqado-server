@@ -733,4 +733,25 @@ describe('D1 · la llegada con el anticipo que pidió el personal (integration, 
       })
     })
   })
+
+  // hz:0e9fdf20:D15 (auditoría r2 #1): apartó en línea sin pagar y RECEPCIÓN le dio otro lugar. Si el kiosco marcaba el que no pagó, ya no
+  // se soltaba al vencer su pago y ella ocupaba dos.
+  it.each(['el QR fijo', 'el QR de un solo uso'])(
+    'con dos lugares a la misma hora, %s marca el confirmado',
+    async puerta => {
+      const sinPagar = await cita({
+        status: 'PENDING',
+        channel: 'WEB',
+        depositAmount: pesos(350),
+        depositStatus: 'PENDING',
+        ...conLiga('PENDING'),
+      })
+      const { customerId, startsAt } = sinPagar
+      const suLugar = await cita({ customerId, startsAt })
+      await (
+        await PUERTAS[puerta].tocar(sinPagar)
+      )()
+      expect([(await leer(suLugar.id)).status, (await leer(sinPagar.id)).status]).toEqual(['CHECKED_IN', 'PENDING'])
+    },
+  )
 })
