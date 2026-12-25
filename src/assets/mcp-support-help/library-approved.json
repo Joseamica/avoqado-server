@@ -2318,6 +2318,13 @@
       "sha256": "afcd642ba25cb4136fa10f0fc0b44dc425feceb8bd164bd92b743a14a02e81d1",
       "requiredPermissions": []
     },
+    "windows/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar": {
+      "sha256": "6fc053ce6d9c0cfe5ba0859c54f47669e4e9d5429431a75d6d1764286e25baaf",
+      "requiredPermissions": [
+        "payments:create",
+        "orders:update"
+      ]
+    },
     "windows/pedidos-en-linea/pedidos-para-la-salida-de-una-clase": {
       "sha256": "6ed38cf01acb569c5a8e665139d843bba7850f70e2631265ed36c66f9b15c98e",
       "requiredPermissions": [

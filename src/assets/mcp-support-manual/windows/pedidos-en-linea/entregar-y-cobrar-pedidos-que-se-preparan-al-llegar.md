@@ -11,6 +11,7 @@ money: true
 versionMin: 2.25.88
 sourceRepo: avoqado-android
 sourceRef: 8933f3e8857a66c8e16dcfd542217742c1cbe5b3
+deviceTested: 2026-12-24
 keywords:
   - se prepara al llegar
   - pedí de noche
