@@ -30,7 +30,7 @@ const PIDEN: Record<string, Record<string, [veces: number, para: string]>> = {
 
 describe('el código de activación y el resumen de la llave sólo salen si se piden por su nombre', () => {
   const omitGlobal = /const serverOnlyOmit = (\{[\s\S]*?\n\}) as const/.exec(texto('src/utils/prismaClient.ts'))?.[1] ?? ''
-  const deTerminal = /\n  terminal:\s*\{([^}]*)\}/.exec(omitGlobal)?.[1] ?? ''
+  const deTerminal = /\n {2}terminal:\s*\{([^}]*)\}/.exec(omitGlobal)?.[1] ?? ''
 
   it.each(Object.keys(PIDEN))('%s: el omit global lo esconde y sólo lo piden estos archivos, las veces que dicen', campo => {
     expect(deTerminal).toMatch(new RegExp(`\\b${campo}:\\s*true\\b`))

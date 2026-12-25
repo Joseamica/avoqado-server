@@ -455,7 +455,7 @@ export async function createTerminal(data: {
   let activationCodeData = null
   if (data.generateActivationCode && data.staffId) {
     activationCodeData = await generateActivationCodeUtil(terminal.id, data.staffId)
-    logger.info(`Activation code generated for terminal ${terminal.id}: ${activationCodeData.activationCode}`)
+    logger.info(`Activation code generated for terminal ${terminal.id}`)
   }
 
   await logAction({
