@@ -20,12 +20,12 @@ export const sinReversoDelAnticipo = <P extends { type: string | null; tenderTyp
 
 /** Lo que ve quien intenta devolver, mover o cobrar con ese pago desde la caja, la terminal, el panel o el MCP. */
 export const MENSAJE_PAGO_EN_LINEA_SE_DEVUELVE_POR_LA_RESERVA =
-  'Este depósito se pagó en línea. Devuélvelo en el panel, desde su cita, con «Devolver depósito».'
+  'Este depósito se pagó en línea. Devuélvelo en el panel, desde su cita, con «Devolver depósito». Si su cuenta ya tiene otro cobro, primero reembolsa ese cobro.'
 
 /** El mensaje de ESE cobro, con la palabra de quien lo pidió: si fue el personal, su pago lo dice en `processorData` (hz:0e9fdf20:D1 y D4). */
 export const mensajeDelPagoEnLinea = (processorData: unknown): string =>
   (processorData as { depositRequestedAt?: unknown } | null | undefined)?.depositRequestedAt
-    ? 'Este anticipo se pagó en línea. Devuélvelo en el panel, desde su cita, con «Devolver anticipo».'
+    ? 'Este anticipo se pagó en línea. Devuélvelo en el panel, desde su cita, con «Devolver anticipo». Si su cuenta ya tiene otro cobro, primero reembolsa ese cobro.'
     : MENSAJE_PAGO_EN_LINEA_SE_DEVUELVE_POR_LA_RESERVA
 
 /**
@@ -84,7 +84,7 @@ export const esCuentaDeUnaLlegada = (o: { reservationId: string | null; source: 
   !!o.reservationId && o.source === 'TPV' && !o.tableId
 
 export const MENSAJE_LA_RESERVA_TRAE_ANTICIPO =
-  'Esta reservación ya trae un anticipo pagado en línea. Marca su llegada («Llegó») y cobra su cuenta: ahí ya viene descontado.'
+  'Esta reservación ya trae un pago en línea. Marca su llegada («Llegó») y cobra su cuenta: ahí ya viene descontado.'
 export const RESERVATION_PREPAYMENT_NEEDS_CHECK_IN = 'RESERVATION_PREPAYMENT_NEEDS_CHECK_IN'
 
 /** hz:0e9fdf20:D1 · Contestaron «¿Qué pasó en la caja?» con que ya se cobró: otra venta ligada a la cita se lo cobraría otra vez. */

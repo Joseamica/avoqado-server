@@ -33,7 +33,8 @@ describe('decidirDestinoDelReembolso · «Pagado en línea» sólo regresa por l
       expect(decision).toEqual({
         admitido: false,
         codigo: 'NO_ADMITIDO_EN_ESTA_ENTRADA',
-        mensaje: 'Este depósito se pagó en línea. Devuélvelo en el panel, desde su cita, con «Devolver depósito».',
+        mensaje:
+          'Este depósito se pagó en línea. Devuélvelo en el panel, desde su cita, con «Devolver depósito». Si su cuenta ya tiene otro cobro, primero reembolsa ese cobro.',
         dondeIr: [],
       })
     },
@@ -44,7 +45,8 @@ describe('decidirDestinoDelReembolso · «Pagado en línea» sólo regresa por l
     expect(decidirDestinoDelReembolso({ entrada, origen: 'ORDINARIO', medio: undefined, esCreditoDeCambio: false, cobro })).toEqual({
       admitido: false,
       codigo: 'NO_ADMITIDO_EN_ESTA_ENTRADA',
-      mensaje: 'Este anticipo se pagó en línea. Devuélvelo en el panel, desde su cita, con «Devolver anticipo».',
+      mensaje:
+        'Este anticipo se pagó en línea. Devuélvelo en el panel, desde su cita, con «Devolver anticipo». Si su cuenta ya tiene otro cobro, primero reembolsa ese cobro.',
       dondeIr: [],
     })
   })

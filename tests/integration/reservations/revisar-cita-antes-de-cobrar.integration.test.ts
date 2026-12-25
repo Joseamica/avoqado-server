@@ -251,7 +251,7 @@ describe('hz:62375354:D2 — ¿la cita del carrito todavía se puede cobrar? (in
 
   it('🔴 trae un anticipo pagado en línea sin aplicar: manda a marcar la llegada, igual que la venta', async () => {
     const r = await reserva({ depositStatus: 'PAID', depositAmount: 100, depositPaidAt: new Date() })
-    await diceLoMismoQueLaVenta(r.id, 'RESERVATION_PREPAYMENT_NEEDS_CHECK_IN', /trae un anticipo pagado en línea/)
+    await diceLoMismoQueLaVenta(r.id, 'RESERVATION_PREPAYMENT_NEEDS_CHECK_IN', /ya trae un pago en línea\. Marca su llegada/)
   })
 
   it('🔴 con la llegada ya marcada, el anticipo está aplicado en su cuenta: dice cuál es, no «marca su llegada» (Codex r3 #4)', async () => {
