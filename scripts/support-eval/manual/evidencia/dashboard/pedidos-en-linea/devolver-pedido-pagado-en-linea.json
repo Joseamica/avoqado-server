@@ -293,7 +293,7 @@
     {
       "ruta": "Antes: se reembolsa completo, nunca una parte (FULL_REFUND_ONLY)",
       "archivo": "avoqado-server/src/services/online-ordering/card/refund.service.ts",
-      "linea": 1096
+      "linea": 1101
     },
     {
       "ruta": "Antes: «Lo usa al pagar en caja en <tu negocio>; nunca se cambia por efectivo.»",
@@ -308,7 +308,7 @@
     {
       "ruta": "Antes: en Transacciones, «Devuelve este pago desde Pedidos en línea…»",
       "archivo": "avoqado-server/src/services/online-ordering/card/guards.ts",
-      "linea": 145
+      "linea": 179
     },
     {
       "ruta": "Antes: la terminal y el POS no reembolsan (sólo el panel tiene la ruta)",
@@ -348,7 +348,7 @@
     {
       "ruta": "Problema: «Hubo otro reembolso de este pedido. Revisa la lista antes de reembolsar.»",
       "archivo": "avoqado-server/src/services/online-ordering/card/refund.service.ts",
-      "linea": 1067
+      "linea": 1072
     },
     {
       "ruta": "Problema: «Hay un reembolso nuevo en la lista. Revísalo antes de reembolsar.»",
@@ -358,7 +358,7 @@
     {
       "ruta": "Problema: «Ya hay un reembolso en curso de este pedido; espera a que termine.»",
       "archivo": "avoqado-server/src/services/online-ordering/card/refund.service.ts",
-      "linea": 1074
+      "linea": 1079
     },
     {
       "ruta": "Problema: «Reembolsos de este pedido»",
@@ -368,27 +368,27 @@
     {
       "ruta": "Problema: «Se está imprimiendo la comanda; intenta en un momento»",
       "archivo": "avoqado-server/src/services/online-ordering/card/refund.service.ts",
-      "linea": 790
+      "linea": 795
     },
     {
       "ruta": "Problema: «El saldo a favor no está activo en Avoqado para este negocio…»",
       "archivo": "avoqado-server/src/services/online-ordering/card/refund.service.ts",
-      "linea": 961
+      "linea": 966
     },
     {
-      "ruta": "Problema: «Este pedido no tiene un cliente con cuenta…»",
+      "ruta": "Problema: «Este pedido no tiene una clienta con cuenta…»",
       "archivo": "avoqado-server/src/services/online-ordering/card/refund.service.ts",
-      "linea": 1048
+      "linea": 1053
     },
     {
       "ruta": "Problema: «Este cobro ya tiene un reembolso hecho fuera de Avoqado, directo en Stripe: termínalo desde Stripe…»",
       "archivo": "avoqado-server/src/services/online-ordering/card/refund.service.ts",
-      "linea": 874
+      "linea": 879
     },
     {
       "ruta": "Problema: «No pudimos revisar en Stripe si este cobro ya se devolvió por fuera de Avoqado…»",
       "archivo": "avoqado-server/src/services/online-ordering/card/refund.service.ts",
-      "linea": 902
+      "linea": 907
     },
     {
       "ruta": "Problema: «El banco no hizo el reembolso; no se anotó nada»",
@@ -458,7 +458,7 @@
     {
       "ruta": "Problema: el 409 del reembolso externo al pagar por otro medio: «Este cobro ya tiene $… devueltos directo en Stripe, por fuera de Avoqado…»",
       "archivo": "avoqado-server/src/services/online-ordering/card/refund.service.ts",
-      "linea": 1443
+      "linea": 1450
     },
     {
       "ruta": "Problema: «Ya no queda nada por reembolsar.»",

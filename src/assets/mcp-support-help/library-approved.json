@@ -447,7 +447,7 @@
       ]
     },
     "android/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar": {
-      "sha256": "ae9a51359fac4829b2dfe2407f6be347eba66f1ba27ce9cc01e91acd03cb9579",
+      "sha256": "f6126f71c8bc16d39e480a6808e1261a8afb4babaadfdf69ed170685f0253b3f",
       "requiredPermissions": [
         "payments:create",
         "orders:update"
@@ -1231,7 +1231,7 @@
       ]
     },
     "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea": {
-      "sha256": "b980c74f324af348de3b5a4df5cff76120306caad7cffc47370aba1362e8d519",
+      "sha256": "e478cebfa2ce98b60e1e09ee1abfcc2d96e5f37d967a1d16721e119ea1ac56ba",
       "requiredPermissions": [
         "creditPacks:read",
         "menu:update"
@@ -1829,7 +1829,7 @@
       ]
     },
     "tpv/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar": {
-      "sha256": "47b6cee11d506796fbd167838d30f839c71981f34a8577ad4d238f2714c72beb",
+      "sha256": "71cfd5d82a31d2b63781df186d8d638bfc3d7cbfac8e498a0e6efd7b46309703",
       "requiredPermissions": [
         "payments:create",
         "orders:update"
@@ -2317,6 +2317,13 @@
     "windows/ordenes/cambiar-o-quitar-articulos-del-carrito": {
       "sha256": "afcd642ba25cb4136fa10f0fc0b44dc425feceb8bd164bd92b743a14a02e81d1",
       "requiredPermissions": []
+    },
+    "windows/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar": {
+      "sha256": "7cce96d8e52be854749e28db5cb5c3433a072ab3e0a94c09cccf2e3aa1d7eebd",
+      "requiredPermissions": [
+        "payments:create",
+        "orders:update"
+      ]
     },
     "windows/pedidos-en-linea/pedidos-para-la-salida-de-una-clase": {
       "sha256": "6ed38cf01acb569c5a8e665139d843bba7850f70e2631265ed36c66f9b15c98e",

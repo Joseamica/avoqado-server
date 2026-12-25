@@ -272,7 +272,7 @@
     {
       "ruta": "Problema: ya reembolsado directo en Stripe",
       "archivo": "avoqado-server/src/services/online-ordering/card/refund.service.ts",
-      "linea": 874
+      "linea": 879
     },
     {
       "ruta": "Antes: sin permiso de reembolsar, «Si no lo recogió, pídele a quien pueda reembolsar que lo haga.»",

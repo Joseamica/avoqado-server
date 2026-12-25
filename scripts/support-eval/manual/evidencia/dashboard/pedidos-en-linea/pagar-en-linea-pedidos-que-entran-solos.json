@@ -199,7 +199,7 @@
     {
       "afirmacion": "Si la red no vuelve antes de los 10 min, ése se libera y no se cobra",
       "archivo": "avoqado-server/src/services/online-ordering/card/confirm.service.ts",
-      "linea": 229
+      "linea": 230
     },
     {
       "afirmacion": "El pagado sin nadie en caja ya está cobrado y espera en la sección de los pagados del panel",
@@ -226,7 +226,7 @@
     {
       "ruta": "Antes: o antes, si cierra la tienda",
       "archivo": "avoqado-server/src/services/online-ordering/card/confirm.service.ts",
-      "linea": 180
+      "linea": 181
     },
     {
       "ruta": "Antes: sin Stripe, «Para cobrar con tarjeta en línea, date de alta en Stripe.»",

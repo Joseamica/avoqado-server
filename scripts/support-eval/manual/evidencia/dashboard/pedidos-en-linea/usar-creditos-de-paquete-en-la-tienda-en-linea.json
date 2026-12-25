@@ -1,13 +1,13 @@
 {
   "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "b14187629dc4a67d32a9d39853c5074d9874786f",
+  "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea",
   "version": "develop del panel + ramas de hz:a5bfc2b4:D1 en SERVIDOR y WIDGET (sin publicar)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/locales/es/sidebar.json",
-      "linea": 181,
+      "linea": 182,
       "cita": "\"creditPacks\": \"Paquetes de Créditos\","
     },
     {
@@ -138,12 +138,12 @@
     {
       "ruta": "Qué ve la clienta: primero el que vence antes",
       "archivo": "avoqado-server/src/services/credits/paqueteDelPedido.ts",
-      "linea": 66
+      "linea": 67
     },
     {
       "ruta": "Regresa el crédito: «Pedido en línea … : no se pagó» o «: se devolvió»",
       "archivo": "avoqado-server/src/services/credits/paqueteDelPedido.ts",
-      "linea": 266
+      "linea": 273
     },
     {
       "ruta": "Regresa el crédito: lo pagado que no recibió y se devolvió completo",
@@ -153,7 +153,7 @@
     {
       "ruta": "Regresa el crédito: una compra reembolsada no recibe",
       "archivo": "avoqado-server/src/services/credits/paqueteDelPedido.ts",
-      "linea": 237
+      "linea": 244
     },
     {
       "ruta": "Problema «No le sale»: sólo productos que aceptan créditos",
@@ -168,7 +168,7 @@
     {
       "ruta": "Problema: el freno de la caja",
       "archivo": "avoqado-server/src/services/online-ordering/card/guards.ts",
-      "linea": 65
+      "linea": 67
     },
     {
       "ruta": "Problema: un pedido en $0 no da sello",
@@ -209,6 +209,26 @@
       "ruta": "No regresa solo: en $0 queda pagado al aceptarlo",
       "archivo": "avoqado-server/src/services/online-ordering/transitions.service.ts",
       "linea": 640
+    },
+    {
+      "ruta": "«Pagado» con algo de paquete: el total es lo que ya pagó con tarjeta",
+      "archivo": "avoqado-server/src/services/online-ordering/alLlegar/listaDeLaCaja.ts",
+      "linea": 238
+    },
+    {
+      "ruta": "«Pagado» con algo de paquete: devuelto antes de *Ya llegó* le regresa el crédito; después, no",
+      "archivo": "avoqado-server/src/services/online-ordering/card/devuelto.ts",
+      "linea": 64
+    },
+    {
+      "ruta": "Uno «Pagado» que venció no regresa nada solo: espera en «Pagados en espera»",
+      "archivo": "avoqado-server/src/services/online-ordering/alLlegar/sinLlegada.ts",
+      "linea": 10
+    },
+    {
+      "ruta": "*Ya se entregó* de uno «Pagado» baja del inventario",
+      "archivo": "avoqado-server/src/services/online-ordering/alLlegar/entregadoSinLlegada.ts",
+      "linea": 46
     }
   ],
   "aparato": {

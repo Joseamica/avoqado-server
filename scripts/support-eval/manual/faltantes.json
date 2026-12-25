@@ -597,7 +597,6 @@
     "fuera windows accion:nav:MainTab.MORE.route/rechazar-pedido-en-linea: windows/pedidos-en-linea/atender-pedidos-en-linea (NO PROBADO EN APARATO)",
     "fuera windows accion:nav:MainTab.MORE.route/reimprimir-pedido-en-linea: windows/pedidos-en-linea/atender-pedidos-en-linea (NO PROBADO EN APARATO)",
     "fuera windows accion:nav:MainTab.MORE.route/ver-pedido-nuevo-en-linea: windows/pedidos-en-linea/atender-pedidos-en-linea (NO PROBADO EN APARATO)",
-    "fuera windows extra:al-llegar-ya-llego-pagado: windows/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar (NO PROBADO EN APARATO)",
     "tpv accion:nav:AngelPayPayment/calificar: sin página",
     "tpv accion:nav:AngelPayPayment/cobrar-con-cripto: sin página",
     "tpv accion:nav:AngelPayPayment/enviar-recibo-por-correo: sin página",

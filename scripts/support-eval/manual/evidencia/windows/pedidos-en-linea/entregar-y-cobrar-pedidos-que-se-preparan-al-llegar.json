@@ -1,8 +1,8 @@
 {
   "pagina": "windows/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f",
-  "version": "SIN FIRMAR (hz:be9ff982:D1): posterior a 2.25.87 (rama feat/hzbe9ff982-d1-tarjeta-al-llegar de ANDROID, 53a71992b); versionMin 2.25.88 es la primera que puede traerlo: la 2.25.87 ya está armada sin esto",
+  "sourceRef": "6f12e45c52832fb3162dac5b880d68e93bef8b31",
+  "version": "posterior a 2.25.87 (develop de ANDROID, 0b90f0541, el commit que se probó) · escritorio; versionMin 2.25.88 es la primera que puede traerlo: WINDOWS toma su número de app/build.gradle.kts y la 2.25.87 ya está armada sin esto",
   "pasos": [
     {
       "paso": 1,
@@ -13,7 +13,7 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/FolioPorPagarCard.kt",
-      "linea": 483,
+      "linea": 487,
       "cita": "// «Se prepara al llegar» va al final: no suena ni va a cocina; espera a que la clienta llegue. Su número es el conteo del SERVIDOR."
     },
     {
@@ -262,9 +262,9 @@
       "linea": 7
     },
     {
-      "ruta": "Pedidos en línea › Se prepara al llegar · N (al final de la lista)",
+      "ruta": "Pedidos en línea › Se prepara al llegar · N (debajo de «Por entregar», arriba de «En preparación»)",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/FolioPorPagarCard.kt",
-      "linea": 483
+      "linea": 487
     },
     {
       "ruta": "Vale hasta …",
@@ -459,12 +459,22 @@
     {
       "ruta": "Aviso «Este pedido trae algo pagado con paquete…»",
       "archivo": "avoqado-server/src/services/online-ordering/card/guards.ts",
-      "linea": 65
+      "linea": 67
     },
     {
       "ruta": "En $0, *Ya llegó* lo deja pagado: ya no se cancela",
       "archivo": "avoqado-server/src/services/online-ordering/alLlegar/yaLlego.service.ts",
       "linea": 241
+    },
+    {
+      "ruta": "«Pagado» con algo de paquete: el total es lo que ya pagó con tarjeta",
+      "archivo": "avoqado-server/src/services/online-ordering/alLlegar/listaDeLaCaja.ts",
+      "linea": 238
+    },
+    {
+      "ruta": "«Pagado» con algo de paquete: devuelto antes de *Ya llegó* le regresa el crédito; después, no",
+      "archivo": "avoqado-server/src/services/online-ordering/card/devuelto.ts",
+      "linea": 64
     }
   ],
   "codex": {
@@ -473,9 +483,47 @@
     "veredicto": "PENDIENTE"
   },
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "fotos": [],
-    "filasCreadas": [],
-    "nota": "SIN FIRMAR (24-dic-2026). Nada de uno «Pagado» se ha probado en una PC con WINDOWS. El código de la pantalla es el mismo de ANDROID, probado ese día en una tableta: ver la evidencia de android/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar. Al firmar, en el mismo cambio: `deviceTested` aquí y `versionMax` en windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar (la última versión sin los pagados); sin él, un aparato nuevo recibe las dos."
+    "estado": "PROBADO",
+    "aparato": "Escritorio de Windows del laboratorio del Alien, a 1920 × 1080 y en una ventana chica de 1264 × 792",
+    "version": "2.25.86-escritorio más esta función, compilado en 0b90f0541, contra el SERVIDOR 11b1aeeba en un banco desechable, con un relevo de red para sin red, red lenta, respuesta perdida y SERVIDOR colgado, y una impresora simulada. La huella es la del ZIP de Windows. De 0b90f0541 al sourceRef no cambió nada de los pedidos en línea.",
+    "apkSha256": "4cc87837138753bd55af7114cff5c2f72e974c865e2e46b4890d36adfece168c",
+    "fecha": "2026-12-24",
+    "fotos": [
+      "docs/audit/2026-12-19-tarjeta-sin-caja/full-testing/capturas/win-A1-buscado.png",
+      "docs/audit/2026-12-19-tarjeta-sin-caja/full-testing/capturas/win-A2-ya-llego.png",
+      "docs/audit/2026-12-19-tarjeta-sin-caja/full-testing/capturas/win-A3-entregado.png",
+      "docs/audit/2026-12-19-tarjeta-sin-caja/full-testing/capturas/win-B1-sin-pagar.png",
+      "docs/audit/2026-12-19-tarjeta-sin-caja/full-testing/capturas/win-B2-cobro.png",
+      "docs/audit/2026-12-19-tarjeta-sin-caja/full-testing/capturas/win-B3-metodos.png",
+      "docs/audit/2026-12-19-tarjeta-sin-caja/full-testing/capturas/win-B4-cobrado.png",
+      "docs/audit/2026-12-19-tarjeta-sin-caja/full-testing/capturas/win-B5-comanda-no-salio.png",
+      "docs/audit/2026-12-19-tarjeta-sin-caja/full-testing/capturas/win-C1-ventana-chica.png",
+      "docs/audit/2026-12-19-tarjeta-sin-caja/full-testing/capturas/win-C2-colgado.png",
+      "docs/audit/2026-12-19-tarjeta-sin-caja/full-testing/capturas/win-C3-chica-dos-clics.png",
+      "docs/audit/2026-12-19-tarjeta-sin-caja/full-testing/capturas/win-K2-dos-enter.png",
+      "docs/audit/2026-12-19-tarjeta-sin-caja/full-testing/capturas/win-K4-ya-llego-enter.png",
+      "docs/audit/2026-12-19-tarjeta-sin-caja/full-testing/capturas/win-L1-2.png",
+      "docs/audit/2026-12-19-tarjeta-sin-caja/full-testing/capturas/win-L1-4.png",
+      "docs/audit/2026-12-19-tarjeta-sin-caja/full-testing/capturas/win-P1-1.png",
+      "docs/audit/2026-12-19-tarjeta-sin-caja/full-testing/capturas/win-P1-2.png",
+      "docs/audit/2026-12-19-tarjeta-sin-caja/full-testing/capturas/win-P1-d5.png",
+      "docs/audit/2026-12-19-tarjeta-sin-caja/full-testing/capturas/win-R1-1.png",
+      "docs/audit/2026-12-19-tarjeta-sin-caja/full-testing/capturas/win-R1-2.png",
+      "docs/audit/2026-12-19-tarjeta-sin-caja/full-testing/capturas/win-R1-d7.png",
+      "docs/audit/2026-12-19-tarjeta-sin-caja/full-testing/capturas/win-T2-entregado-2b.png",
+      "docs/audit/2026-12-19-tarjeta-sin-caja/full-testing/capturas/win-T3-ya-llego-2.png",
+      "docs/audit/2026-12-19-tarjeta-sin-caja/full-testing/capturas/win-T4-listo-2.png",
+      "docs/audit/2026-12-19-tarjeta-sin-caja/full-testing/capturas/win-U1-1.png",
+      "docs/audit/2026-12-19-tarjeta-sin-caja/full-testing/capturas/win-U1-3.png",
+      "docs/audit/2026-12-19-tarjeta-sin-caja/full-testing/capturas/win-U1-7.png",
+      "docs/audit/2026-12-19-tarjeta-sin-caja/full-testing/capturas/win-U1-d12.png",
+      "docs/audit/2026-12-19-tarjeta-sin-caja/full-testing/capturas/win-V1-1.png",
+      "docs/audit/2026-12-19-tarjeta-sin-caja/full-testing/capturas/win-V1-3.png",
+      "docs/audit/2026-12-19-tarjeta-sin-caja/full-testing/capturas/win-V1-6.png"
+    ],
+    "filasCreadas": [
+      "Todo en un Postgres desechable: pedidos pagados en línea con tarjeta de prueba y uno sin pagar, cobrado en efectivo. Los que se recibieron quedaron con 1 pago, 1 llegada y 1 salida de inventario, también con red lenta, respuesta perdida y SERVIDOR colgado."
+    ],
+    "nota": "Reporte: docs/audit/2026-12-19-tarjeta-sin-caja/full-testing/report-cajas.md, «Tercera vuelta». Visto en la PC el 24-dic: uno «Pagado» de «Ya llegó» a «Entregado», con «Avisando…», «Folio … · Ya está pagado: entrégalo» y *Entendido*; uno sin pagar, con su *Cancelar pedido* a la vista, cobrado en efectivo; las dos notas de la sección y «Vale hasta las …»; sin red, SERVIDOR colgado, respuesta perdida y red lenta («No se pudo confirmar si ya llegó… «Por entregar»», «Necesita conexión» y «Sin conexión: no llegan pedidos nuevos…»); «La comanda del pedido … no salió en esta caja…» entre 52 y 61 s después del toque, y se quitó sola al volver; y varios clics o Enter seguidos en *Ya llegó*, *Listo* y *Entregado*. NO se vio en WINDOWS, y la guía lo dice porque el código es el mismo de ANDROID: (1) lo que ese día se vio en la tableta (evidencia de android/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar): con y sin permiso, el PIN de gerente («Se necesita autorización», «Ese PIN no autoriza…»), uno pagado que venció, «Vale hasta mañana…» y «Ya es hora de preparar el pedido …»; (2) lo que sólo se vio en la terminal, con el mismo texto: «Confirmando el pago» el 24-dic y, de uno sin pagar, cancelar, «Este pedido venció…», «Ya no hay …», cambio de total y perder el permiso antes (evidencias de android y tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar); (3) lo que no se ha visto en ningún aparato: «La cuenta de este pedido cambió y le falta un pago…», «No sé cómo quedó el pedido …: no lo cobres…» y «Tu puesto ya no puede recibir pedidos en línea». En la PC nadie tocó *Cancelar pedido* ni se vio en gris: sin red sólo se vio uno «Pagado». Lo de la salida de una clase se vio en la PC el 23-dic: ver la evidencia de windows/pedidos-en-linea/pedidos-para-la-salida-de-una-clase. Lo de «Pagado con paquete» es de hz:a5bfc2b4:D1, que no probó WINDOWS (docs/audit/2026-12-21-creditos-en-el-carrito/full-testing/report.md); uno «Pagado» con tarjeta que además trae algo de paquete no se ha visto en ningún aparato: sale del código. NO PROBADO: una impresora física."
   }
 }
