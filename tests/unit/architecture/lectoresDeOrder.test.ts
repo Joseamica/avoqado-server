@@ -197,6 +197,7 @@ const LECTORES: Inventario = {
   'services/shared/usoDelDescuento.ts': 'FINANCIERO: usos de un descuento',
   'services/terminal-payment.service.ts': 'FINANCIERO: solicitudes de cobro a la terminal',
   'services/tpv/avisoDeCobroTardio.ts': 'FINANCIERO: avisos de dinero',
+  'services/tpv/cuentasPorCobrar.service.ts': 'CUBIERTO: excluye las cuentas con pedido en línea',
   'services/tpv/fichas.service.ts': 'NO-APLICA: cuentas con ficha de barra',
   'services/tpv/historical-reports.service.ts': 'FINANCIERO: reportes de la terminal',
   'services/tpv/no-instrument-resolution.service.ts': 'NO-APLICA: una cuenta por id, por su cobro con terminal',

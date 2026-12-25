@@ -29,7 +29,8 @@ export function cobroAceptadoDe(c: {
  * servicios o personas), si no queda saldo, o si la reserva ya no sigue viva (r4 #4: una cita cancelada no dice «Pagas $250 en la cita»).
  * El estado es obligatorio: también el correo del pago lo vuelve a leer al mandarlo (r5 #3).
  * hz:0e9fdf20:D1 (R10): el anticipo que el personal pidió después y ya se pagó se resta. El que se pagó al reservar ya viene descontado en
- * lo aceptado, así que es al revés: si ya no lo trae (se devolvió, se pidió devolver o está en disputa), se vuelve a deber (hz:0e9fdf20:D4).
+ * lo aceptado, así que es al revés: si ya no lo trae (se devolvió, se pidió devolver o está en disputa), se vuelve a deber (hz:0e9fdf20:D4);
+ * también si lo devolvió el negocio desde su Stripe con la cita en pie (hz:0e9fdf20:D6).
  */
 export function enLaCitaAceptado(
   cobro: unknown,

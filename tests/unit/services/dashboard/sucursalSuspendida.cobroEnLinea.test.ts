@@ -2,6 +2,8 @@
  * hz:77a30fe8:D1 · Una sucursal suspendida (SUSPENDED, ADMIN_SUSPENDED o CLOSED) seguía cobrando en línea: ninguna de las 11 entradas
  * que abren o cobran un pago miraba su estado. Aquí corre el candado DE VERDAD (no se simula `venueSalesGuard`): cada entrada contesta
  * 400 VENUE_NOT_OPERATIONAL sin tocar al procesador, y una sucursal en demo, en prueba o en alta sigue cobrando igual que hoy.
+ *
+ * hz:5889992b:D1 · Lo mismo con el CANAL que el dueño desactivó: sus ligas (y las sesiones que ya estaban abiertas) seguían cobrando.
  */
 const stripePi = jest.fn()
 const stripeHospedado = jest.fn()
@@ -33,6 +35,8 @@ jest.mock('@/services/sdk/blumon-ecommerce.service', () => ({ getBlumonEcommerce
 jest.mock('@/services/blumon/blumonAuth.service', () => ({ blumonAuthService: { isTokenExpired: () => false } }))
 jest.mock('@/services/superadmin/platformSettings.service', () => ({ getVatRateBps: jest.fn().mockResolvedValue(1600) }))
 jest.mock('@/services/payments/ecommerceCapability', () => ({ resolveChargeableStripeMerchant: jest.fn() }))
+const mandaWhatsapp = jest.fn()
+jest.mock('@/services/whatsapp.service', () => ({ sendReceiptWhatsApp: jest.fn(), sendPaymentLinkShareWhatsApp: mandaWhatsapp }))
 
 import { VenueStatus } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
@@ -47,8 +51,10 @@ import {
   createStripeCheckoutForPaymentLink,
   createStripePaymentIntentForPaymentLink,
   executeMercadoPagoPaymentForPaymentLink,
+  finalizeMercadoPagoCheckout,
   finalizePaymentLinkCheckout,
   getPaymentLinkByShortCode,
+  sharePaymentLinkViaWhatsapp,
 } from '@/services/dashboard/paymentLink.service'
 import {
   createMercadoPagoPaymentIntentForVenue,
@@ -259,6 +265,45 @@ describe.each(ENTRADAS)('%s', (_nombre, preparar, llamar, procesador) => {
   })
 })
 
+/** hz:5889992b:D1 · Las entradas que cobran con un canal YA guardado (en la liga o en la sesión). Las otras 3 buscan uno activo. */
+const LIGA_NO_DISPONIBLE = 'Esta liga de pago no está disponible'
+const PAGO_NO_DISPONIBLE = 'Este pago ya no está disponible. Vuelve a empezarlo o comunícate con el negocio.'
+const CANAL_GUARDADO = ENTRADAS.filter(([nombre]) => nombre.startsWith('liga') || /Mercado Pago cobra|SDK/.test(nombre))
+
+describe.each(CANAL_GUARDADO)('canal desactivado · %s', (nombre, preparar, llamar, procesador) => {
+  // Preguntar por otro canal contesta lo contrario: la prueba también comprueba POR CUÁL se pregunta.
+  const ponCanal = (active: boolean) =>
+    prismaMock.ecommerceMerchant.findUnique.mockImplementation(async ({ where }: any) => ({
+      active: where.id === 'em-1' ? active : !active,
+    }))
+  beforeEach(() => {
+    ponSucursal('ACTIVE')
+    preparar()
+  })
+
+  it('🔴 no llega al procesador ni reclama la sesión, y la página sabe que no se cobró', async () => {
+    ponCanal(false)
+    await expect(llamar()).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'VENUE_NOT_OPERATIONAL',
+      message: nombre.startsWith('liga') ? LIGA_NO_DISPONIBLE : PAGO_NO_DISPONIBLE,
+    })
+    expect(procesador).not.toHaveBeenCalled()
+    expect(prismaMock.checkoutSession.create).not.toHaveBeenCalled()
+    expect(prismaMock.checkoutSession.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('al reactivarlo vuelve a cobrar sin tocar la liga', async () => {
+    ponCanal(false)
+    await llamar().catch(() => undefined)
+    ponCanal(true)
+    await llamar().catch(() => undefined)
+    expect(procesador).toHaveBeenCalledTimes(1)
+  })
+})
+
+it('son 8 las entradas que cobran con un canal ya guardado', () => expect(CANAL_GUARDADO).toHaveLength(8))
+
 describe('un pago ya cobrado de una sucursal suspendida contesta que ya se procesó, no que el negocio no recibe pagos', () => {
   const sinLiga = { paymentLinkId: null, paymentLink: null }
   it.each([
@@ -290,9 +335,10 @@ describe('un pago ya cobrado de una sucursal suspendida contesta que ya se proce
   })
 })
 
-describe('lo que el cliente ya pagó se registra aunque la sucursal esté suspendida', () => {
+describe('lo que el cliente ya pagó se registra aunque la sucursal esté suspendida y el canal desactivado', () => {
   beforeEach(() => {
     ponSucursal('SUSPENDED')
+    prismaMock.ecommerceMerchant.findUnique.mockResolvedValue({ active: false } as any)
     prismaMock.order.create.mockResolvedValue({ id: 'o-1', items: [] } as any)
     prismaMock.payment.create.mockResolvedValue({ id: 'p-1' } as any)
   })
@@ -306,6 +352,12 @@ describe('lo que el cliente ya pagó se registra aunque la sucursal esté suspen
   it('aviso de Stripe del botón de pago', async () => {
     ponSesion('STRIPE_CONNECT', 'PENDING', { paymentLinkId: null, paymentLink: null, metadata: {} })
     await finalizeVenueCheckout({ stripeSessionId: 'cs-1', paymentIntentId: 'pi_1', stripePaymentMethodType: 'card' })
+    expect(prismaMock.payment.create).toHaveBeenCalledTimes(1)
+  })
+
+  it('aviso de Mercado Pago de una liga', async () => {
+    ponSesion('MERCADO_PAGO', 'PENDING')
+    await finalizeMercadoPagoCheckout({ sessionId: 'cs-1', mpPaymentId: 777, paymentTypeId: 'credit_card' })
     expect(prismaMock.payment.create).toHaveBeenCalledTimes(1)
   })
 })
@@ -330,6 +382,40 @@ describe('abrir la liga', () => {
 
   it('una liga de un solo uso ya pagada sigue enseñando su pago', async () => {
     await expect(abrir('SUSPENDED', { isReusable: false, paymentCount: 1 })).rejects.toMatchObject({ code: 'PAYMENT_LINK_ALREADY_PAID' })
+  })
+
+  const apagado = { ecommerceMerchant: { ...comercio('STRIPE_CONNECT'), active: false } }
+  it('🔴 hz:5889992b:D1 · con su canal desactivado dice «Esta liga de pago no está disponible»', async () => {
+    await expect(abrir('ACTIVE', apagado)).rejects.toMatchObject({ statusCode: 400, message: LIGA_NO_DISPONIBLE })
+  })
+
+  it('con su canal desactivado, la ya pagada enseña su pago y la vencida dice que expiró', async () => {
+    await expect(abrir('ACTIVE', { ...apagado, isReusable: false, paymentCount: 1 })).rejects.toMatchObject({
+      code: 'PAYMENT_LINK_ALREADY_PAID',
+    })
+    await expect(abrir('ACTIVE', { ...apagado, status: 'EXPIRED' })).rejects.toMatchObject({ message: 'Esta liga de pago ha expirado' })
+  })
+})
+
+describe('hz:5889992b:D1 · mandar la liga por WhatsApp', () => {
+  const mandar = (active: boolean) => {
+    prismaMock.paymentLink.findFirst.mockResolvedValue({
+      ...liga('STRIPE_CONNECT'),
+      venue: { name: 'Centro' },
+      ecommerceMerchant: { active },
+    } as any)
+    return sharePaymentLinkViaWhatsapp('v1', 'pl-1', '5500000000')
+  }
+  beforeEach(() => mandaWhatsapp.mockReset().mockResolvedValue(undefined))
+
+  it('🔴 con su canal desactivado no se manda: el cliente no podría pagarla', async () => {
+    await expect(mandar(false)).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('canal de cobro') })
+    expect(mandaWhatsapp).not.toHaveBeenCalled()
+  })
+
+  it('regresión · con su canal activo se manda', async () => {
+    await expect(mandar(true)).resolves.toEqual({ sent: true })
+    expect(mandaWhatsapp).toHaveBeenCalledTimes(1)
   })
 })
 

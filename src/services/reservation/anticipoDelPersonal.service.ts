@@ -213,7 +213,7 @@ export const todaviaNoEsElDia = () => new ConflictError('Todavía no es el día 
 export const nadaPorContestar = (cita: Pick<Reservation, 'depositRequestedAt'>) =>
   new ConflictError(`Esta cita no tiene un ${palabraDelDeposito(cita)} pagado por contestar.`, 'DEPOSIT_QUESTION_NOT_OPEN')
 /** Desde cuándo se pregunta: las 00:00 del día de la cita en la hora del negocio. */
-async function inicioDeLaPregunta(
+export async function inicioDeLaPregunta(
   db: Pick<Prisma.TransactionClient, 'venue'>,
   { venueId, startsAt }: Pick<Reservation, 'venueId' | 'startsAt'>,
 ) {

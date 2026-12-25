@@ -10831,6 +10831,10 @@
         "sourceRef": "29d612cc09fd1f27d399c9a201c22e5553b867f3"
       },
       {
+        "pagina": "tpv/cobro/cuentas-por-cobrar",
+        "sourceRef": "27dfdeef3121fd300c3b4e699297fe3d6f8984ea"
+      },
+      {
         "pagina": "tpv/cobro/no-sale-la-propina",
         "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
       },
@@ -10920,7 +10924,7 @@
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
+        "sourceRef": "27dfdeef3121fd300c3b4e699297fe3d6f8984ea"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt": [
@@ -11046,7 +11050,7 @@
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
+        "sourceRef": "27dfdeef3121fd300c3b4e699297fe3d6f8984ea"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt": [
@@ -11056,7 +11060,7 @@
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
+        "sourceRef": "27dfdeef3121fd300c3b4e699297fe3d6f8984ea"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/InputTab.kt": [
@@ -11066,19 +11070,19 @@
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
+        "sourceRef": "27dfdeef3121fd300c3b4e699297fe3d6f8984ea"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/NumericKeypadView.kt": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
+        "sourceRef": "27dfdeef3121fd300c3b4e699297fe3d6f8984ea"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/ProductDetailSheet.kt": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
+        "sourceRef": "27dfdeef3121fd300c3b4e699297fe3d6f8984ea"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/ShortcutsGridView.kt": [
@@ -11102,13 +11106,13 @@
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
+        "sourceRef": "27dfdeef3121fd300c3b4e699297fe3d6f8984ea"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CartPanelView.kt": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
+        "sourceRef": "27dfdeef3121fd300c3b4e699297fe3d6f8984ea"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CustomerSelectorSheet.kt": [
@@ -11120,7 +11124,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/DescuentoDelClienteUi.kt": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
+        "sourceRef": "27dfdeef3121fd300c3b4e699297fe3d6f8984ea"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/shortcuts/CouponSubView.kt": [
@@ -11133,6 +11137,18 @@
       {
         "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
         "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
+      }
+    ],
+    "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarScreen.kt": [
+      {
+        "pagina": "tpv/cobro/cuentas-por-cobrar",
+        "sourceRef": "27dfdeef3121fd300c3b4e699297fe3d6f8984ea"
+      }
+    ],
+    "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarViewModel.kt": [
+      {
+        "pagina": "tpv/cobro/cuentas-por-cobrar",
+        "sourceRef": "27dfdeef3121fd300c3b4e699297fe3d6f8984ea"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/messaging/presentation/TpvMessageViewModel.kt": [
@@ -11224,7 +11240,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/ordering/data/api/CustomerApiService.kt": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
+        "sourceRef": "27dfdeef3121fd300c3b4e699297fe3d6f8984ea"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/ordering/domain/OrderSyncCoordinator.kt": [
@@ -11236,7 +11252,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/data/api/PaymentApiService.kt": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
+        "sourceRef": "27dfdeef3121fd300c3b4e699297fe3d6f8984ea"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/data/ledger/BlumonAttemptResolver.kt": [
@@ -12290,7 +12306,7 @@
     "avoqado-tpv:avoqado-server/src/routes/mobile.routes.ts": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
+        "sourceRef": "27dfdeef3121fd300c3b4e699297fe3d6f8984ea"
       }
     ],
     "avoqado-tpv:avoqado-server/src/routes/tpv.routes.ts": [
@@ -12325,6 +12341,10 @@
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
         "sourceRef": "29d612cc09fd1f27d399c9a201c22e5553b867f3"
+      },
+      {
+        "pagina": "tpv/cobro/cuentas-por-cobrar",
+        "sourceRef": "27dfdeef3121fd300c3b4e699297fe3d6f8984ea"
       },
       {
         "pagina": "tpv/cobro/tarjeta-no-pasa-nexgo",
@@ -12376,7 +12396,7 @@
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
+        "sourceRef": "27dfdeef3121fd300c3b4e699297fe3d6f8984ea"
       }
     ],
     "avoqado-tpv:avoqado-server/src/routes/tpv/onlineOrders.tpv.routes.ts": [
@@ -12623,6 +12643,12 @@
       {
         "pagina": "tpv/sesion/pin-incorrecto",
         "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+      }
+    ],
+    "avoqado-tpv:avoqado-server/src/services/tpv/cuentasPorCobrar.service.ts": [
+      {
+        "pagina": "tpv/cobro/cuentas-por-cobrar",
+        "sourceRef": "27dfdeef3121fd300c3b4e699297fe3d6f8984ea"
       }
     ],
     "avoqado-tpv:avoqado-server/src/services/tpv/no-instrument-resolution.service.ts": [
@@ -13174,7 +13200,7 @@
       },
       {
         "pagina": "dashboard/ligas-de-pago/pausar-o-archivar-liga-de-pago",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "4c2697fc2053fe9fb6b9782a4bf537a16f6d90ef"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-categoria",
@@ -13380,7 +13406,7 @@
       },
       {
         "pagina": "dashboard/ligas-de-pago/pausar-o-archivar-liga-de-pago",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "4c2697fc2053fe9fb6b9782a4bf537a16f6d90ef"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/reports.routes.ts": [
@@ -13742,7 +13768,7 @@
       },
       {
         "pagina": "dashboard/ligas-de-pago/pausar-o-archivar-liga-de-pago",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "4c2697fc2053fe9fb6b9782a4bf537a16f6d90ef"
       },
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
@@ -14796,7 +14822,7 @@
       },
       {
         "pagina": "dashboard/ligas-de-pago/pausar-o-archivar-liga-de-pago",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "4c2697fc2053fe9fb6b9782a4bf537a16f6d90ef"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-categoria",
@@ -15240,7 +15266,7 @@
       },
       {
         "pagina": "dashboard/ligas-de-pago/pausar-o-archivar-liga-de-pago",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "4c2697fc2053fe9fb6b9782a4bf537a16f6d90ef"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
@@ -15538,7 +15564,7 @@
       },
       {
         "pagina": "dashboard/ligas-de-pago/pausar-o-archivar-liga-de-pago",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "4c2697fc2053fe9fb6b9782a4bf537a16f6d90ef"
       },
       {
         "pagina": "dashboard/ligas-de-pago/quitar-descuento-de-liga-de-pago",
@@ -15848,7 +15874,7 @@
       },
       {
         "pagina": "dashboard/ligas-de-pago/pausar-o-archivar-liga-de-pago",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "4c2697fc2053fe9fb6b9782a4bf537a16f6d90ef"
       },
       {
         "pagina": "dashboard/ligas-de-pago/quitar-descuento-de-liga-de-pago",
@@ -16043,6 +16069,10 @@
       {
         "pagina": "dashboard/caja/redondeo-de-efectivo",
         "sourceRef": "c1496d157bb199a6654ccdcac3b2dbaafdb1d005"
+      },
+      {
+        "pagina": "dashboard/ligas-de-pago/pausar-o-archivar-liga-de-pago",
+        "sourceRef": "4c2697fc2053fe9fb6b9782a4bf537a16f6d90ef"
       },
       {
         "pagina": "dashboard/sucursal/subir-tus-documentos",
@@ -16936,7 +16966,7 @@
       },
       {
         "pagina": "dashboard/ligas-de-pago/pausar-o-archivar-liga-de-pago",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "4c2697fc2053fe9fb6b9782a4bf537a16f6d90ef"
       },
       {
         "pagina": "dashboard/ligas-de-pago/quitar-descuento-de-liga-de-pago",
@@ -17285,6 +17315,10 @@
         "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
       },
       {
+        "pagina": "dashboard/ligas-de-pago/pausar-o-archivar-liga-de-pago",
+        "sourceRef": "4c2697fc2053fe9fb6b9782a4bf537a16f6d90ef"
+      },
+      {
         "pagina": "dashboard/mesas/crear-cobro-por-servicio",
         "sourceRef": "27ec5058e9454e4563514d2254631a801e656c85"
       },
@@ -17483,6 +17517,12 @@
         "sourceRef": "e56ce2d10007840cec034d5cc3b89f0e1a64bcd9"
       }
     ],
+    "avoqado-web-dashboard:src/pages/Venue/Edit/Integrations.tsx": [
+      {
+        "pagina": "dashboard/ligas-de-pago/pausar-o-archivar-liga-de-pago",
+        "sourceRef": "4c2697fc2053fe9fb6b9782a4bf537a16f6d90ef"
+      }
+    ],
     "avoqado-web-dashboard:src/pages/Venue/Edit/components/CashRoundingSetting.tsx": [
       {
         "pagina": "dashboard/caja/redondeo-de-efectivo",
@@ -17642,7 +17682,7 @@
       },
       {
         "pagina": "dashboard/ligas-de-pago/pausar-o-archivar-liga-de-pago",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "4c2697fc2053fe9fb6b9782a4bf537a16f6d90ef"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-categoria",

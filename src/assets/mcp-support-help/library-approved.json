@@ -1131,7 +1131,7 @@
       ]
     },
     "dashboard/ligas-de-pago/pausar-o-archivar-liga-de-pago": {
-      "sha256": "848ed1d26ad50bbf733c32b8c3903d5be6be127f07c9ab134ced6e9c0eb8af6a",
+      "sha256": "b36de3257ac3d3eca2846c91797f908d57bfd8b7fe7640f69af5d3bdc60b99b3",
       "requiredPermissions": [
         "payment-link:read",
         "payment-link:create",
@@ -1419,7 +1419,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/anticipo-sin-usar": {
-      "sha256": "b557e28937fe7225e8ca67e6770bf4449a3498a4a7a4e3e451572553b2ebf356",
+      "sha256": "7c35881c10e7b566d67b60f21940521a29f839979da95e02c6d0dd894c0bfe5f",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -1445,7 +1445,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/confirmar-o-cancelar-reservacion": {
-      "sha256": "50f02ef67ee299fab5b0766a00a204e6d1eb36a9b930b0015bff1e3dd9fd8db2",
+      "sha256": "741b47e232167f11caf3fffe6f6be88e39782fda8015c136c30cadb5d7b71462",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1486,7 +1486,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/pedir-anticipo-de-una-cita": {
-      "sha256": "9750b0e5c7e6ad50c102d59d6c9391dfba5435fd850206d989d0ba3c6a9c4e2d",
+      "sha256": "cb35483b7114bfccb29d43be8d0db737afd436a35b764ba9f6dc9c4b43d13892",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -1582,7 +1582,7 @@
       ]
     },
     "dashboard/ventas/gestionar-cobros-avanzados": {
-      "sha256": "9d7b5296b42c2d5c09e6aaf5476aea4168baed738099ce4b7de5b189571845c8",
+      "sha256": "4dc49d33ed021eef01617b2dec6f4a11b2699d4de1b40580329fbfbb2f63b5be",
       "requiredPermissions": [
         "payments:routing-read"
       ]
@@ -1728,6 +1728,13 @@
     "tpv/cobro/cobrar-sin-internet": {
       "sha256": "23b70bb7ecb9d0eeba0802e453d97327300a4ed86797db203c8c23f1e4e801fd",
       "requiredPermissions": [
+        "payments:create"
+      ]
+    },
+    "tpv/cobro/cuentas-por-cobrar": {
+      "sha256": "ff7a94126f43e1d87a5b78aaa1d2babffbeead2b0d6bcd4acf3f4e1367d4b55f",
+      "requiredPermissions": [
+        "orders:read",
         "payments:create"
       ]
     },
@@ -1901,7 +1908,7 @@
       "requiredPermissions": []
     },
     "tpv/ventas/vender-con-cobrar": {
-      "sha256": "c8c70122c36deaf5bd8c54763e069144242ef5edda20b754fe22145ed4e8790e",
+      "sha256": "c339f65d31a52adfe58519cea74efaed4c72a97e2baf329dae893ea5a12e2ccc",
       "requiredPermissions": [
         "payments:create"
       ]
