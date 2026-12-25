@@ -1,6 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import crypto from 'crypto'
 import { z } from 'zod'
+import { cuentaPrevista } from '@/services/reservation/cuentaDeLaLlegada'
 import { enLaCitaAceptado } from '@/services/reservation/saldoEnLaCita'
 import { StaffRole } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
@@ -970,6 +971,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       const r = await prisma.reservation.findFirst({
         where: { ...where, confirmationCode },
         select: {
+          id: true,
           confirmationCode: true,
           status: true,
           startsAt: true,
@@ -1014,10 +1016,12 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
           })
         : []
       const svcById = new Map(serviceProducts.map(p => [p.id, p]))
+      // hz:0e9fdf20:D8: el precio que va a cobrar la llegada, igual que la ficha del panel; no el del catálogo de hoy.
+      const precios = serviceProducts.length ? (await cuentaPrevista(prisma, { venueId, reservationId: r.id }))?.precios : undefined
       const services = serviceIds
         .map(id => svcById.get(id))
         .filter((p): p is NonNullable<typeof p> => Boolean(p))
-        .map(p => ({ name: p.name, price: p.price != null ? Number(p.price) : null, durationMin: p.duration ?? null }))
+        .map(p => ({ name: p.name, price: Number(precios?.get(p.id) ?? p.price), durationMin: p.duration ?? null }))
       return text({
         found: true,
         reservation: {

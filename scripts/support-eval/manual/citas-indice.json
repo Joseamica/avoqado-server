@@ -13012,7 +13012,7 @@
     "avoqado-web-dashboard:avoqado-server/src/jobs/reservation-checkout-sweep.job.ts": [
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "f6b31b00c7291f81cf48d6b534ea275bab6763e2"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/lib/permissions.ts": [
@@ -13274,7 +13274,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "f6b31b00c7291f81cf48d6b534ea275bab6763e2"
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
@@ -13452,7 +13452,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "f6b31b00c7291f81cf48d6b534ea275bab6763e2"
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
@@ -13824,7 +13824,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "f6b31b00c7291f81cf48d6b534ea275bab6763e2"
       },
       {
         "pagina": "dashboard/reservaciones/pedir-anticipo-de-una-cita",
@@ -14336,13 +14336,13 @@
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/citaPagada.service.ts": [
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "f6b31b00c7291f81cf48d6b534ea275bab6763e2"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/citaPorPagar.service.ts": [
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "f6b31b00c7291f81cf48d6b534ea275bab6763e2"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/createOrderFromReservation.ts": [
@@ -14363,6 +14363,12 @@
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
         "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/reservation/cuentaDeLaLlegada.ts": [
+      {
+        "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
+        "sourceRef": "f6b31b00c7291f81cf48d6b534ea275bab6763e2"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/noShowNotices.service.ts": [
@@ -14918,7 +14924,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "f6b31b00c7291f81cf48d6b534ea275bab6763e2"
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
@@ -15652,7 +15658,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "f6b31b00c7291f81cf48d6b534ea275bab6763e2"
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
@@ -15974,7 +15980,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "f6b31b00c7291f81cf48d6b534ea275bab6763e2"
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
@@ -17106,7 +17112,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "f6b31b00c7291f81cf48d6b534ea275bab6763e2"
       },
       {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
@@ -17130,7 +17136,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "f6b31b00c7291f81cf48d6b534ea275bab6763e2"
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
@@ -17740,7 +17746,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "f6b31b00c7291f81cf48d6b534ea275bab6763e2"
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
@@ -17848,7 +17854,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "f6b31b00c7291f81cf48d6b534ea275bab6763e2"
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",

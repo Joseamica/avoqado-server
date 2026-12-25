@@ -1445,7 +1445,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/confirmar-o-cancelar-reservacion": {
-      "sha256": "467853c20eb59d38ffbee0760f8f9cc4db90e85b2da547c243ab79af779566cd",
+      "sha256": "741b47e232167f11caf3fffe6f6be88e39782fda8015c136c30cadb5d7b71462",
       "requiredPermissions": [
         "reservations:read"
       ],
