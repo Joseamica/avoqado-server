@@ -178,7 +178,14 @@ describe('D1 · la caja se entera del anticipo sin usar (integration, real DB)',
     expect(status).toBe(200)
     expect(body).toEqual({
       deposits: [
-        { reservationId: suya.id, guestName: 'Ana López', startsAt: alas(16).toISOString(), serviceName: 'Corte + Tinte', amount: '300' },
+        {
+          reservationId: suya.id,
+          guestName: 'Ana López',
+          startsAt: alas(16).toISOString(),
+          serviceName: 'Corte + Tinte',
+          amount: '300',
+          isTableOrder: false,
+        },
       ],
       accounts: [],
     })
@@ -313,12 +320,15 @@ describe('D1 · la caja se entera del anticipo sin usar (integration, real DB)',
   describe('la cuenta de su cita ya está abierta con lo pagado en línea descontado', () => {
     it('al marcar su llegada: sale con lo descontado y lo que falta, y ya no como anticipo sin usar', async () => {
       const { ana, suya, orderId } = await conSuCuenta()
+      const { orderNumber } = await prisma.order.findUniqueOrThrow({ where: { id: orderId } })
       expect(await leer(ana)).toEqual({
         deposits: [],
         accounts: [
           {
             reservationId: suya.id,
             orderId,
+            orderNumber,
+            isTableOrder: false,
             guestName: 'Ana',
             startsAt: alas(16).toISOString(),
             serviceName: 'Peinado',
@@ -328,6 +338,18 @@ describe('D1 · la caja se entera del anticipo sin usar (integration, real DB)',
           },
         ],
       })
+    })
+
+    it('su cita tiene mesa: lo dice antes de llegar, y después lo dice su cuenta, aunque la cita ya no la tenga', async () => {
+      const { id: tableId } = await prisma.table.create({ data: { venueId, number: '1', capacity: 2, qrCode: `d1c-${RUN}` } })
+      const ana = await clienta()
+      const suya = await cita(alas(16), { customerId: ana, tableId })
+      expect(await leer(ana)).toMatchObject({ deposits: [{ reservationId: suya.id, isTableOrder: true }], accounts: [] })
+
+      const orderId = await llega(suya)
+      await prisma.reservation.update({ where: { id: suya.id }, data: { tableId: null } })
+      const { orderNumber } = await prisma.order.findUniqueOrThrow({ where: { id: orderId } })
+      expect(await leer(ana)).toMatchObject({ deposits: [], accounts: [{ orderId, orderNumber, isTableOrder: true }] })
     })
 
     it('con varios servicios: cada uno una vez, y descuenta sólo hasta lo que vale la cuenta', async () => {

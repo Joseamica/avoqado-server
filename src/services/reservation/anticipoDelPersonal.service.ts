@@ -738,12 +738,14 @@ const CITA_DEL_AVISO = {
   depositAmount: true,
   productId: true,
   productIds: true,
+  tableId: true,
   customer: { select: CONTACTO_DE_LA_FICHA },
 } satisfies Prisma.ReservationSelect
 
 /**
  * hz:0e9fdf20:D1 (R16) · Lo que la caja avisa al elegir a la clienta: sus anticipos de hoy que nadie le ha descontado (`deposits`) y las
  * cuentas de sus citas de hoy que ya descuentan lo pagado en línea (`accounts`): cobrarle aparte ese servicio sería cobrárselo dos veces.
+ * `isTableOrder`: se cobra en Mesas, no en «Cuentas». La cuenta ya abierta dice su mesa; la que falta por abrir nacerá en la de la cita.
  * Es un aviso y nunca frena un cobro: una clienta que no existe, de otra sucursal o sin teléfono contesta las listas vacías.
  */
 export async function anticiposSinUsarDeLaClienta({ venueId, customerId }: { venueId: string; customerId: string }) {
@@ -771,6 +773,8 @@ export async function anticiposSinUsarDeLaClienta({ venueId, customerId }: { ven
             where: whereCuentaQueLoDescuenta(),
             select: {
               id: true,
+              orderNumber: true,
+              tableId: true,
               status: true,
               paymentStatus: true,
               subtotal: true,
@@ -809,12 +813,18 @@ export async function anticiposSinUsarDeLaClienta({ venueId, customerId }: { ven
     }))
   }
   return {
-    deposits: (await avisos(sinUsar)).map(({ cita, aviso }) => ({ ...aviso, amount: cita.depositAmount })),
+    deposits: (await avisos(sinUsar)).map(({ cita, aviso }) => ({
+      ...aviso,
+      amount: cita.depositAmount,
+      isTableOrder: cita.tableId != null,
+    })),
     accounts: (await avisos(conCuenta)).map(({ cita, aviso }) => {
       const [cuenta] = cita.orders // la única: `Order_reservationId_alive_or_merged_key`
       return {
         ...aviso,
         orderId: cuenta.id,
+        orderNumber: cuenta.orderNumber,
+        isTableOrder: cuenta.tableId != null,
         productIds: [...new Set(reservationServiceIds(cita))],
         amount: cuenta.payments
           .filter(p => isReservationPrepaymentTenderKind(p.tenderType?.systemKind))
