@@ -4,12 +4,15 @@
 jest.mock('stripe', () =>
   jest.fn(() => ({
     subscriptions: {
-      retrieve: async (id: string) => ({
-        status: 'active',
-        items: {
-          data: [{ price: { unit_amount: Number(id.split('_').pop()) * 100, recurring: { interval: 'month', interval_count: 1 } } }],
-        },
-      }),
+      retrieve: async (id: string) => {
+        if (id === 'sub_sin_respuesta') throw new Error('Stripe no contestó')
+        return {
+          status: 'active',
+          items: {
+            data: [{ price: { unit_amount: Number(id.split('_').pop()) * 100, recurring: { interval: 'month', interval_count: 1 } } }],
+          },
+        }
+      },
     },
   })),
 )
@@ -147,9 +150,13 @@ describe('Suscripciones: buscar, filtrar, ordenar y paginar', () => {
     }
   })
 
-  it('el resumen cuenta a todas, también a las que no tienen plan, sin leerlas', async () => {
-    const { counts } = await getSubscriptionOverview()
-    expect(counts.total).toBe(await prisma.venue.count())
+  it('el resumen cuenta a todas, también a las que no tienen plan, sin leerlas; la que no se pudo leer, aparte', async () => {
+    // Otras pruebas del mismo proceso dejan sucursales con un plan que aquí no se puede leer: sin sumarlas, ésta fallaba según el orden.
+    await sucursal('Ilegible', { precio: 1 })
+    await prisma.venueFeature.updateMany({ where: { venueId: ids.venues.at(-1) }, data: { stripeSubscriptionId: 'sub_sin_respuesta' } })
+    const { counts, ilegibles } = await getSubscriptionOverview()
+    expect(ilegibles).toBeGreaterThanOrEqual(1)
+    expect(counts.total + ilegibles!).toBe(await prisma.venue.count())
     const { total, ...porEstado } = counts
     expect(Object.values(porEstado).reduce((a, b) => a + b, 0)).toBe(total)
   })

@@ -498,7 +498,7 @@
       ]
     },
     "android/reembolsos/reembolsar-venta": {
-      "sha256": "6003e271283f3fead30321027d063a871d019609b058e4bc5ff05897cbfb543e",
+      "sha256": "4bcbc6966f4637a2b092e958ff7256723cbe526e37c6af078e630e9100cce7c6",
       "requiredPermissions": [
         "payments:pos-section",
         "payments:refund"
@@ -1231,7 +1231,7 @@
       ]
     },
     "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea": {
-      "sha256": "e478cebfa2ce98b60e1e09ee1abfcc2d96e5f37d967a1d16721e119ea1ac56ba",
+      "sha256": "3df085e7d035520d7cc8cd9c62079a93ddec8e1bdbd308790cca96653e43fe2d",
       "requiredPermissions": [
         "creditPacks:read",
         "menu:update"
@@ -1312,7 +1312,7 @@
       ]
     },
     "dashboard/reembolsos/reembolsar-un-pago": {
-      "sha256": "1be3af0bae0ad9b4a5fa33ef03771c16a2ad434e110c62914dafea2e4f26740b",
+      "sha256": "6247d645e3232cb1801b9ef13c0de97c26e99548f9b0e9d8a861967ca8e6bf1b",
       "requiredPermissions": [
         "payments:refund"
       ]
@@ -1852,7 +1852,7 @@
       ]
     },
     "tpv/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar": {
-      "sha256": "71cfd5d82a31d2b63781df186d8d638bfc3d7cbfac8e498a0e6efd7b46309703",
+      "sha256": "ae9525c56bc1f6b498a396fd882aee2ca7952b59327487c8e1c079c6c2231882",
       "requiredPermissions": [
         "payments:create",
         "orders:update"
@@ -2403,7 +2403,7 @@
       ]
     },
     "windows/reembolsos/reembolsar-venta": {
-      "sha256": "3076f82e3ed9bd2a715001e1f4956f9418b5ed3563518007385f7106290e9c4b",
+      "sha256": "7428fd07118e3c320032645031963677ab4c6fc4f4673d5a576b95e9aa3585fe",
       "requiredPermissions": [
         "payments:pos-section",
         "payments:refund"

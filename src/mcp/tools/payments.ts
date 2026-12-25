@@ -17,7 +17,12 @@ import { text } from '../respond'
 import { auditMcpWrite } from '../audit'
 import { errorDePaquete } from '@/services/creditPacks/erroresDelPaquete'
 import { reembolsoTocaElPaquete } from '@/services/creditPacks/paqueteEnElFolio'
-import { centavosQueLeQuedanAlCobro, issueRefund, type RefundReason } from '@/services/dashboard/refund.dashboard.service'
+import {
+  centavosQueLeQuedanAlCobro,
+  exigirImporteSinAjusteDeLaApp,
+  issueRefund,
+  type RefundReason,
+} from '@/services/dashboard/refund.dashboard.service'
 import { exigirSoloSaldoFueraDelPos } from '@/services/storeCredit/storeCreditRefund.service'
 import { exigirCancelacionParaDevolverEnTerminal } from '@/services/giftCards/giftCardCancel.service'
 import { createManualPayment, MENSAJE_VENTA_YA_COBRADA } from '@/services/dashboard/manualPayment.service'
@@ -874,6 +879,10 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             error:
               'Con esta llave ya quedó registrado un movimiento. Si era esta devolución, ya está hecha: no entregues el dinero otra vez; llama con confirm:true y la misma llave para ver su registro. Si es otra devolución, usa una llave nueva.',
           })
+        }
+        // hz:4e5813dd:D4: un pedido que la app de reparto ya ajustó no se devuelve por importe; el mismo freno y texto de la confirmación.
+        if (!confirm && payment.orderId) {
+          await exigirImporteSinAjusteDeLaApp(prisma, { venueId, orderId: payment.orderId, source: payment.source })
         }
         if (quedanCents !== null && Math.round(amount * 100) > quedanCents) {
           return text({
