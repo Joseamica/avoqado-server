@@ -56,7 +56,7 @@ import { staffScheduleExceptionSchema, weeklyScheduleSchema } from '@/schemas/da
 import AppError, { NotFoundError } from '@/errors/AppError'
 import { huellaDelCambio, horaDeLaHuella } from '@/services/reservation/classBooking.service'
 
-const RESERVATIONS_GATE = ['RESERVATIONS', 'Las reservaciones'] as const
+export const RESERVATIONS_GATE = ['RESERVATIONS', 'Las reservaciones'] as const
 
 // Reservation statuses that occupy a seat in a class — mirrors classSession.dashboard.service
 // (a CANCELLED / NO_SHOW booking frees its seat, so it must NOT count toward enrolled).
@@ -76,7 +76,7 @@ const WAITLIST_STATUS_MAP: Record<string, WaitlistStatus> = {
   cancelled: WaitlistStatus.CANCELLED,
 }
 
-function reservationToolError(error: unknown): { ok: false; error: string; code?: string; details?: unknown } {
+export function reservationToolError(error: unknown): { ok: false; error: string; code?: string; details?: unknown } {
   const message = error instanceof Error ? error.message : 'No se pudo completar la reservación.'
   if (!(error instanceof AppError) || !error.isOperational) return { ok: false, error: message }
   return {
@@ -95,7 +95,7 @@ const mxn = (n: number) => `$${n.toLocaleString('es-MX', { minimumFractionDigits
  * `done = true` es el «Listo:» de después (lo que ya pasó). Con monto y nombre del paquete dice exactamente cuánto y de qué;
  * sin ellos (un plan guardado antes de que existieran) cae al texto genérico.
  */
-function describeNoShowUndo(plan: UndoNoShowPlan, done = false): string[] {
+export function describeNoShowUndo(plan: UndoNoShowPlan, done = false): string[] {
   const lines: string[] = []
   if (plan.creditToReconsume > 0) {
     const n = plan.creditToReconsume

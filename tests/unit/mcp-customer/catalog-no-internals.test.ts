@@ -59,6 +59,13 @@ describe('customer tool catalog', () => {
     expect(DIRECTORY_TOOLS.has('attach_customer_to_sale')).toBe(false)
   })
 
+  it('las dos del anticipo que pide el personal: sólo en el catálogo libre', () => {
+    for (const name of ['request_reservation_deposit', 'answer_reservation_deposit']) {
+      expect(customer.some(t => t.name === name)).toBe(true)
+      expect(DIRECTORY_TOOLS.has(name)).toBe(false)
+    }
+  })
+
   it('registers list_exchanges only in the free catalog', () => {
     expect(customer.some(t => t.name === 'list_exchanges')).toBe(true)
     expect(DIRECTORY_TOOLS.has('list_exchanges')).toBe(false)

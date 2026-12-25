@@ -17,6 +17,7 @@
  */
 import { type AnticipoDeLaCita, cerrarLigaViva } from '@/services/reservation/anticipoDelPersonal.service'
 import { laCitaEsta } from '@/services/reservation/estadoDeCita'
+import { totalDeLaLlegada } from '@/services/reservation/cuentaDeLaLlegada'
 import { DEPOSIT_ALREADY_ANSWERED, revisarRespuesta, traeAnticipoSinUsar } from '@/services/reservation/preguntaDelAnticipo'
 import { Prisma, type Reservation, ReservationCheckInMethod, ReservationStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
@@ -445,6 +446,20 @@ export async function registrarLlegada(
   return outcome === 'UNDONE'
     ? { llegada: await finish(tx, cmd, 'CHECKED_IN'), correctionId: correction.id }
     : { llegada: await finish(tx, cmd, 'ALREADY_CHECKED_IN') }
+}
+
+/**
+ * hz:0e9fdf20:D1 · Para la vista previa de «Todavía no le cobramos»: marca la llegada y se niega si con ella no se podría abrir su cuenta
+ * con el anticipo descontado. Quien llama deshace la transacción.
+ */
+export async function ensayarQueNoLeCobranEnTx(tx: TxConReintento, cmd: CheckInCommand) {
+  const { venueId, reservationId } = cmd
+  const { llegada, correctionId } = await registrarLlegada(tx, cmd)
+  const yaHuboCuenta =
+    llegada.outcome === 'ALREADY_CHECKED_IN' &&
+    (await tx.order.findFirst({ where: { reservationId, venueId, ...whereCuentaNoAnuladaPorElDeshacer }, select: { id: true } })) != null
+  await avisarCuentaSinAnticipo(tx, cmd, yaHuboCuenta || !(await totalDeLaLlegada(tx, { venueId, reservationId }))?.gt(0))
+  return { correctionId }
 }
 
 /** Los avisos de «Sí llegó»: después del commit y sin esperarlos. */

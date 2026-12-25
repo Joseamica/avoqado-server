@@ -726,6 +726,11 @@
       "cantidad": 1,
       "nota": "hz:0e9fdf20:D1: la fila de la reserva, la cuenta que sólo trae el anticipo (se anula como en «Deshacer llegada») y la devolución pedida, en una sola transacción. Stripe y el aviso a las cajas, después del commit."
     },
+    "src/services/reservation/vistaPreviaDelAnticipo.ts#sinGuardar": {
+      "etiqueta": "vistaPreviaDelAnticipo",
+      "cantidad": 1,
+      "nota": "hz:0e9fdf20:D1: la vista previa del MCP: la MISMA operación del anticipo en una transacción que siempre se deshace (SeDeshace). No escribe nada fuera de la base."
+    },
     "src/services/aggregators/core/bookingIngestion.service.ts#ingestBookingRequested": {
       "etiqueta": "ingestBookingRequested",
       "cantidad": 1,
