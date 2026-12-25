@@ -22,6 +22,7 @@ keywords:
   - reembolsar el depósito de una reservación
   - devolver el anticipo después del check-in
   - pagado en línea
+  - la app ya ajustó este pedido
 ---
 
 ## Antes de empezar
@@ -39,9 +40,10 @@ Necesitas permiso para reembolsar. Si el pago fue con tarjeta bancaria, el reemb
 ## Problemas frecuentes
 
 - El importe del producto ya trae su parte del cobro por servicio en porcentaje ($300 con 10 % = $330). El de monto fijo, o lo que no quepa en ese cobro, se devuelve por importe; y si ya regresaste servicio por importe, lo demás también.
-- *Emitir reembolso* sale apagado si el pago ya se reembolsó completo, o si no cargaron sus reembolsos (en el detalle sale «No pudimos cargar esta información. Inténtalo de nuevo.»).
+- *Emitir reembolso* sale apagado si el pago ya se reembolsó completo, o si no cargaron sus reembolsos (sale «No pudimos cargar esta información. Inténtalo de nuevo.»).
 - *Reembolsar* se prende hasta elegir el motivo. Por importe, además, el importe no puede pasar del máximo que dice junto a él; si te pasas, sale «El importe excede el máximo reembolsable».
 - Si después de tocar *Reembolsar* sale «Reembolso sin confirmar», «No tienes permiso para emitir reembolsos…» o cualquier otro error, no lo repitas ni le pidas a otra persona que lo haga: el reembolso pudo quedar en un primer intento. Pide que lo revise una persona del equipo de Avoqado.
 - Si el pago es de una venta con un paquete de la tienda, sale «Lo del paquete se devuelve en la venta, con «Devolver paquete»» y *Reembolsos por importe* sólo deja devolver lo demás. El dinero del paquete no se devuelve aquí: toca *Ir a la venta* (o ábrela en *Ventas* › *Historial de ventas*) y toca *Devolver paquete* en el renglón del paquete; pide los permisos «Realizar reembolsos» y «Eliminar paquetes y reembolsar compras». Si no ves *Ir a la venta* ni *Historial de ventas*, te falta el permiso «Ver pedidos»: pídeselo al dueño o a un administrador. Si se pagó con tarjeta en la terminal, se devuelve en la terminal y luego se toca *Retirar el paquete* (no devuelve dinero).
+- Si sale «La app ya ajustó este pedido…» o «…ya lo retiró la app…», espera un día: entra solo. Si no, repítelo.
 - Si sale «Devuelve este pago desde Pedidos en línea para que regrese a la tarjeta del cliente.», ese pago no se reembolsa aquí; *Ver la cuenta* abre su cuenta.
-- Si sale «Este pago se hizo en línea al reservar: se devuelve desde la reservación (deshaz la llegada y cancélala), no desde la caja.», es el depósito que la clienta pagó al reservar y que se puso en su cuenta al marcar su llegada (en *Transacciones* sale como «Otro», sin empleado ni dispositivo). No se reembolsa aquí. Con la llegada marcada, la reservación ya no ofrece *Cancelar*: ábrela y toca *Deshacer llegada* (si la cuenta ya tiene otro cobro, primero se reembolsa ese). Ya deshecha, la reservación vuelve a como estaba y se cancela con las reglas de *Cancelación* de tu negocio. Si el depósito era más que la cuenta, la cuenta sólo tomó lo que cubre: no devuelvas la diferencia por tu cuenta.
+- Si sale «Este pago se hizo en línea al reservar: se devuelve desde la reservación (deshaz la llegada y cancélala), no desde la caja.», es el depósito que la clienta pagó al reservar y pasó a su cuenta al marcar su llegada (en *Transacciones* es «Otro», sin empleado ni dispositivo). No se reembolsa aquí. Con la llegada marcada, la reservación ya no ofrece *Cancelar*: ábrela y toca *Deshacer llegada* (si la cuenta ya tiene otro cobro, primero se reembolsa ese). Ya deshecha, se cancela con las reglas de *Cancelación* de tu negocio. Si el depósito era más que la cuenta, no devuelvas la diferencia por tu cuenta.
