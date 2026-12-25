@@ -16,6 +16,7 @@ import {
 } from '../../lib/providerDeviceCompatibility'
 import { logAction } from './activity-log.service'
 import { DEFAULT_TIMEZONE } from '../../utils/datetime'
+import { serieRetirada } from '../../utils/serieRetirada'
 import { normalizeTerminalSerialNumber, terminalIdentityKey } from '../../utils/terminalSerial'
 import { predicadoDeBloqueo } from '../terminal-payment.service'
 import { getVenuesEstrictos } from '../terminal-payment-strictness'
@@ -24,9 +25,9 @@ import {
   TERMINAL_RETIRADA,
   type TerminalWriteScope,
   deleteScopedTerminal,
-  exigirSerieNoRetirada,
   scopedTerminalWhere,
   serieBloqueada,
+  serieDeUnaRetirada,
   writeScopedTerminal,
   writeTerminalStatus,
 } from '../shared/terminalScopedWrites'
@@ -317,8 +318,15 @@ export async function createTerminal(data: {
   // "N860W173232" and "AVQD-N860W173232" are recognized as the same device)
   const normalizedSerialNumber = normalizeTerminalSerialNumber(data.serialNumber, data.type)
   const bloqueada = data.serieBloqueada ? await serieBloqueada(normalizedSerialNumber) : null
-  if (!bloqueada) await exigirSerieNoRetirada(normalizedSerialNumber)
-  else if (data.serieBloqueada === 'avisar') {
+  if (!bloqueada && (await serieDeUnaRetirada([normalizedSerialNumber]))) {
+    // A Avoqado no le sirve «escríbenos a soporte».
+    if (!data.serieBloqueada) throw serieRetirada()
+    throw new ConflictError(
+      'Esa terminal sigue en la lista como «Retirada». Si la van a volver a usar, cámbiale el estado; si no, elimínala y regístrala otra vez.',
+      'TERMINAL_SERIAL_TAKEN',
+    )
+  }
+  if (bloqueada && data.serieBloqueada === 'avisar') {
     const { serialNumber, venueName, deletedAt } = bloqueada
     const cuando = formatInTimeZone(deletedAt, DEFAULT_TIMEZONE, 'dd/MM/yyyy')
     throw new ConflictError(
@@ -397,9 +405,9 @@ export async function createTerminal(data: {
     })
   })
   if (bloqueada) {
+    // Sin sucursal ni organización a propósito: trae de quién era, y la bitácora del negocio que la recibe no debe enseñarlo.
     await logAction({
       staffId: data.staffId ?? null,
-      venueId: terminal.venueId,
       action: 'TERMINAL_SERIAL_UNBLOCKED',
       entity: 'Terminal',
       entityId: terminal.id,

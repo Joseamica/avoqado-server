@@ -101,9 +101,9 @@ export async function writeTerminalStatus<T>(
   }
 }
 
-/** El final del aviso de una que no se borra. A quien lo lee en el panel no le sirve «retírala»: el estado sólo lo cambia Avoqado. */
+/** El final del aviso de una que no se borra. Lo leen la dueña, que no puede retirarla, y Avoqado, que sí: dice quién lo hace y cómo. */
 export const comoDarDeBaja = (status: TerminalStatus): string =>
-  status === TerminalStatus.RETIRED ? '' : ' Para dar de baja este aparato, escríbenos a soporte: Avoqado lo marca como «Retirado».'
+  status === TerminalStatus.RETIRED ? '' : ' Para dar de baja este aparato, Avoqado lo marca como «Retirado»: escríbenos a soporte.'
 
 /**
  * El borrado de una terminal, acotado a su dueño. Si está RETIRED, un disparador (migración 20261225130000) guarda su serie como bloqueada
@@ -117,10 +117,14 @@ export function deleteScopedTerminal(
 ): Promise<void> {
   return writeScopedTerminal(
     () =>
-      prisma.$transaction(async tx => {
-        const { id } = await borrar(tx)
-        await tx.retiredTerminalSerial.updateMany({ where: { terminalId: id }, data: { deletedById: staffId ?? null } })
-      }),
+      prisma.$transaction(
+        async tx => {
+          const { id } = await borrar(tx)
+          await tx.retiredTerminalSerial.updateMany({ where: { terminalId: id }, data: { deletedById: staffId ?? null } })
+        },
+        // Arrastra el historial del aparato (`TerminalHealth`, un renglón cada 5 min): con los 5 s de Prisma, una vieja no se borraría nunca.
+        { timeout: 30_000, maxWait: 5_000 },
+      ),
     notFoundMessage,
   )
 }

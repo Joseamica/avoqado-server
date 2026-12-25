@@ -175,6 +175,20 @@ it('una retirada de otra sucursal sigue siendo un 404', async () => {
   await expect(updateTpv(f.venueB, t.id, { serialNumber: serie() }, duena())).rejects.toMatchObject({ statusCode: 404 })
 })
 
+it('un borrado que espera más de 5 s no se deshace: una terminal con años de uso arrastra su historial', async () => {
+  const t = await terminal('RETIRED')
+  const barrera = await retenerTerminal(t.id)
+  const borrado = deleteTpv(f.venueA, t.id, f.duena)
+  borrado.catch(() => {})
+  await esperarBloqueado(barrera.pid, borrado)
+  await new Promise(r => setTimeout(r, 5_500))
+  barrera.soltar()
+  await barrera.transaccion
+  await borrado
+  expect(await enLaBase(t.id)).toBeNull()
+  expect(await bloqueada(t.serialNumber!)).toMatchObject({ deletedById: f.duena })
+}, 20_000)
+
 it('🔴 lo que no se borra dice cómo darlo de baja, sin mandar a la dueña a «retirarla» (no puede)', async () => {
   const activa = await terminal('ACTIVE', { activatedAt: new Date() })
   const pos = await terminal('ACTIVE', { type: 'POS_ANDROID', selfRegistered: true })
@@ -186,7 +200,7 @@ it('🔴 lo que no se borra dice cómo darlo de baja, sin mandar a la dueña a �
   ]) {
     await expect(borrar()).rejects.toMatchObject({
       message: expect.stringMatching(
-        /o se puede eliminar.*Para dar de baja este aparato, escríbenos a soporte: Avoqado lo marca como «Retirado»\.$/,
+        /o se puede eliminar.*Para dar de baja este aparato, Avoqado lo marca como «Retirado»: escríbenos a soporte\.$/,
       ),
     })
   }
@@ -210,6 +224,13 @@ describe('cambiar la serie de una retirada', () => {
     const t = await terminal('RETIRED')
     await updateTpv(f.venueA, t.id, { serialNumber: t.serialNumber!, name: 'Robada en enero' }, duena())
     expect(await enLaBase(t.id)).toEqual({ serialNumber: t.serialNumber, status: 'RETIRED', name: 'Robada en enero' })
+  })
+
+  it('la reenvía y estaba guardada con un espacio de más: guarda el nombre y no toca la serie', async () => {
+    const conEspacio = `${serie()} `
+    const t = await terminal('RETIRED', { serialNumber: conEspacio, type: 'KDS' })
+    await updateTpv(f.venueA, t.id, { serialNumber: conEspacio, name: 'Cocina' }, duena())
+    expect(await enLaBase(t.id)).toEqual({ serialNumber: conEspacio, status: 'RETIRED', name: 'Cocina' })
   })
 
   it('un superadmin de verdad sí, también para ponerle el prefijo que le falta', async () => {
@@ -431,20 +452,22 @@ describe('Avoqado la desbloquea desde el SUPERADMIN', () => {
     expect(await bloqueada(pelada)).not.toBeNull()
   })
 
-  it('confirmando, la desbloquea, la crea y queda en la bitácora', async () => {
+  it('🔴 confirmando, la desbloquea y la crea; de quién era queda en la bitácora de Avoqado, no en la del negocio que la recibe', async () => {
+    jest.mocked(logAction).mockClear()
     const pelada = await borrada()
     const { terminal: creada } = await alta(pelada, 'desbloquear')
     expect(await enLaBase(creada.id)).toMatchObject({ serialNumber: `AVQD-${pelada}`, status: 'INACTIVE' })
     expect(await bloqueada(pelada)).toBeNull()
-    expect(logAction).toHaveBeenCalledWith(
-      expect.objectContaining({
-        staffId: f.ana,
-        venueId: f.venueB,
-        action: 'TERMINAL_SERIAL_UNBLOCKED',
-        entityId: creada.id,
-        data: expect.objectContaining({ serialNumber: pelada, venueId: f.venueA, deletedById: f.duena }),
-      }),
-    )
+    const asientos = jest.mocked(logAction).mock.calls.map(([a]) => a)
+    const [desbloqueo, ...otros] = asientos.filter(a => a.action === 'TERMINAL_SERIAL_UNBLOCKED')
+    expect(desbloqueo).toMatchObject({
+      staffId: f.ana,
+      entityId: creada.id,
+      data: { serialNumber: pelada, venueId: f.venueA, deletedById: f.duena },
+    })
+    expect(desbloqueo.venueId ?? desbloqueo.organizationId ?? null).toBeNull()
+    expect(otros).toEqual([])
+    expect(JSON.stringify(asientos.filter(a => a.venueId === f.venueB))).not.toContain(f.venueA)
   })
 
   it('🔴 si el alta falla, la serie sigue bloqueada', async () => {
@@ -456,7 +479,13 @@ describe('Avoqado la desbloquea desde el SUPERADMIN', () => {
 
   it('🔴 confirmar no le quita la marca a una retirada que sigue ahí', async () => {
     const t = await terminal('RETIRED')
-    for (const como of ['avisar', 'desbloquear'] as const) await expect(alta(t.serialNumber!, como)).rejects.toThrow(SERIE_RETIRADA)
+    for (const como of ['avisar', 'desbloquear'] as const) {
+      // Quien lo lee es Avoqado: no le sirve «escríbenos a soporte».
+      await expect(alta(t.serialNumber!, como)).rejects.toMatchObject({
+        code: 'TERMINAL_SERIAL_TAKEN',
+        message: expect.stringMatching(/sigue en la lista como «Retirada».*cámbiale el estado.*elimínala/i),
+      })
+    }
     expect(await enLaBase(t.id)).toMatchObject({ status: 'RETIRED' })
   })
 

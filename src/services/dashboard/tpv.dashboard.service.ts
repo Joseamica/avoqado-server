@@ -379,7 +379,7 @@ export async function updateTpv(venueId: string, tpvId: string, updateData: Upda
     // El formulario reenvía la serie que ya tenía: ésa no se toca, ni siquiera para normalizarla, porque
     // la terminal se autentica con ella. Una serie NUEVA se normaliza igual que al crear la terminal.
     const requested = updateData.serialNumber.trim()
-    if (requested !== existingTerminal.serialNumber) {
+    if (requested !== existingTerminal.serialNumber?.trim()) {
       const normalized = normalizeTerminalSerialNumber(requested, updateData.type ?? existingTerminal.type)
       if (normalized !== existingTerminal.serialNumber) {
         await exigirSerieNoRetirada(normalized, tpvId)
