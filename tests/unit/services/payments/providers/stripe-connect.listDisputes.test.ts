@@ -24,6 +24,7 @@ const reclamo = (extra: Record<string, unknown> = {}) => ({
   status: 'needs_response',
   reason: 'fraudulent',
   amount: 30_000,
+  currency: 'mxn',
   evidence_details: { due_by: 1_800_000_000 },
   metadata: { reservationId: 'la-del-reclamo-no-cuenta' },
   payment_intent: { id: 'pi_1', object: 'payment_intent', metadata: { reservationId: 'r1' } },
