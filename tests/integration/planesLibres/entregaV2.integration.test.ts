@@ -2173,7 +2173,7 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
     const otra = await comprar(venueId, BASICO_P6)
     expect(otra.quote).toMatchObject({ credit: '578.83', dueNow: '0.00', seSumaAlSiguiente: '0.01', replaces: [primera.sub.id] })
     expect(otra.aviso).toBe(
-      `Tu Premium de hoy sigue hasta el ${fechaCorta(endDate, 'America/Mexico_City')}; Básico empieza hoy. Los $0.01 que faltan se suman a tu siguiente cobro`,
+      `Tu Premium de hoy sigue hasta el ${fechaCorta(endDate, 'America/Mexico_City')}; Básico empieza hoy. Los $0.01 que faltan se suman a tu siguiente cobro.`,
     )
     expect(otra.factura).toMatchObject({ status: 'paid', total: 1, amount_due: 0, ending_balance: 1 })
     await expect(otra.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
@@ -3589,7 +3589,7 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
       await antes(venueId)
       const nueva = await comprar(venueId, GRANDE_P6)
       expect(nueva.quote).toMatchObject({ credit: '5788.39', dueNow: '0.00', creditBalanceAfter: '4629.55' })
-      expect(nueva.aviso).toBe('Te quedan $4,629.55 a favor: se descuentan de tus siguientes cobros')
+      expect(nueva.aviso).toBe('Te quedan $4,629.55 a favor: se descuentan de tus siguientes cobros.')
       expect(nueva.sub.default_payment_method).toBeNull()
       const suya = vieja.sub.default_payment_method
       expect(suya).toMatch(/^pm_/)

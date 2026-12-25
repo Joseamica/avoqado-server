@@ -40,6 +40,8 @@ export interface ParaPasarAGratis {
   origin: PlanOrigin | null
   /** El plan clásico debe un cobro (`past_due`, o suspendido por no pagar). */
   debe: boolean
+  /** El plan clásico se está cobrando ahora (la factura de su renovación sigue en borrador). */
+  cobrando?: boolean
   /** El plan nuevo que manda hoy y su estado; sin ninguno, undefined y null. */
   manda?: PlanQueManda
   estado: Pick<EstadoDelPlan, 'alFin' | 'fin' | 'accesoHasta' | 'obligacion'> | null
@@ -83,6 +85,7 @@ export function pasarAGratis(p: ParaPasarAGratis): PasarAGratis | null {
     const suyo = { termina, seRenueva }
     const fin = termina ? new Date(termina) : null
     if (debe || deAntes.unpaidRenewal || (fin && fin <= ahora)) return caso('ESPERAR', 'PAGA_PRIMERO', suyo)
+    if (p.cobrando) return caso('ESPERAR', 'SE_ESTA_COBRANDO', suyo)
     const limite = fin && new Date(fin.getTime() - DIA_MS)
     if (limite && limite <= ahora) return caso('ESPERAR', seRenueva ? 'SE_VA_A_COBRAR' : 'CUANDO_TERMINE', suyo)
     return caso('CAMBIAR', null, { ...suyo, subscriptionId, cambiaHasta: iso(limite) })
