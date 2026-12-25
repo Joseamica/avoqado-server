@@ -539,19 +539,26 @@ export async function devolverAnticipo(a: {
   venueId: string
   reservationId: string
   staffId: string
-  /** Contesta «Le cobramos todo»: si ya contestaron otra cosa, 409; si fue esto mismo, no se devuelve otra vez. */
+  /**
+   * Contesta «Le cobramos todo»: ella sí vino y pagó completo, así que también marca su llegada, sin cuenta. Si ya contestaron otra cosa,
+   * 409; si fue esto mismo, no se devuelve otra vez.
+   */
   answersDepositQuestion?: boolean
+  source?: CheckInCommand['source']
 }) {
-  const { venueId, reservationId: id, staffId } = a
-  const { anularCuentaDelAnticipoEnTx, MOTIVO_ANTICIPO_DEVUELTO } = await import('./checkIn.service')
-  const { cita, cuenta, repetida } = await withDeadlockRetry(
+  const { venueId, reservationId: id, staffId, source = 'DASHBOARD' } = a
+  const { anularCuentaDelAnticipoEnTx, avisarLaCorreccion, bloquearClaseYReserva, MOTIVO_ANTICIPO_DEVUELTO } = await import(
+    './checkIn.service'
+  )
+  const { cita, cuenta, repetida, correctionId } = await withDeadlockRetry(
     async tx => {
-      await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${id} AND "venueId" = ${venueId} FOR UPDATE`
+      if (a.answersDepositQuestion) await bloquearClaseYReserva(tx, venueId, id)
+      else await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${id} AND "venueId" = ${venueId} FOR UPDATE`
       const vista = await tx.reservation.findFirst({ where: { id, venueId } })
       if (!vista) throw new NotFoundError('Reservacion no encontrada')
       if (vista.changedToReservationId) throw await reservaCambiada(venueId, id, tx)
-      if (a.answersDepositQuestion && (await revisarRespuesta(tx, a, 'CHARGED_ALL')) === 'CHARGED_ALL')
-        return { cita: vista, cuenta: null, repetida: true }
+      const dicho = a.answersDepositQuestion ? await revisarRespuesta(tx, a, 'CHARGED_ALL') : null
+      if (dicho === 'CHARGED_ALL') return { cita: vista, cuenta: null, repetida: true, correctionId: undefined }
       const { status, depositStatus, depositRequestedAt, depositProcessorRef, depositSettledAt, refundStatus } = vista
       if (depositRequestedAt && refundStatus)
         throw noSeDevuelve('Ya se pidió devolver este anticipo. Su estado está en la ficha de la cita.', 'DEPOSIT_ALREADY_REFUNDED')
@@ -564,11 +571,17 @@ export async function devolverAnticipo(a: {
 
       // La cuenta que lo descontaba se anula en la misma escritura que pide la devolución: nunca una sin la otra.
       const cuenta = await anularCuentaDelAnticipoEnTx(tx, { venueId, reservationId: id, actor: { type: 'HUMAN', staffId } })
-      return { cuenta, cita: await tx.reservation.update({ where: { id, venueId }, data: devolucionPedida() }), repetida: false }
+      const pedida = devolucionPedida()
+      const { cita, correctionId } =
+        dicho === 'ABIERTA'
+          ? await cobradaEnLaCajaEnTx(tx, vista, { staffId, source }, pedida)
+          : { cita: await tx.reservation.update({ where: { id, venueId }, data: pedida }), correctionId: undefined }
+      return { cita, cuenta, repetida: false, correctionId }
     },
     { etiqueta: 'devolverAnticipo', ...ORDER_LOCK_WAIT_BUDGET },
   )
   if (repetida) return cita
+  await avisarLaCorreccion(correctionId)
   void logAction({
     staffId,
     venueId,
@@ -578,6 +591,7 @@ export async function devolverAnticipo(a: {
     data: {
       confirmationCode: cita.confirmationCode,
       amount: cita.depositAmount?.toFixed(2),
+      ...(cita.depositSettledAt ? { answer: 'CHARGED_ALL' } : {}),
       ...(cuenta ? { cancelledOrderId: cuenta.orderId, cancelledOrderNumber: cuenta.orderNumber } : {}),
     },
   })
@@ -598,9 +612,23 @@ export async function devolverAnticipo(a: {
 }
 
 /**
- * hz:0e9fdf20:D1 · «Le cobramos sólo lo que faltaba»: en la caja ya le descontaron el anticipo. Marca la llegada, si faltaba, y nunca abre
- * ni toca una cuenta: abrirla se lo cobraría otra vez.
+ * hz:0e9fdf20:D1 · Contestaron que en la caja ya se cobró. Marca la llegada, si faltaba, y nunca abre ni toca una cuenta: abrirla se lo
+ * cobraría otra vez. Con la cita tomada y la pregunta abierta; `ademas` va en la misma escritura.
  */
+async function cobradaEnLaCajaEnTx(
+  tx: Prisma.TransactionClient,
+  { id, venueId, status }: Pick<Reservation, 'id' | 'venueId' | 'status'>,
+  { staffId, source }: { staffId: string; source: CheckInCommand['source'] },
+  ademas: Prisma.ReservationUpdateInput = {},
+) {
+  const { registrarLlegada } = await import('./checkIn.service')
+  const now = new Date()
+  const cmd = { venueId, reservationId: id, actor: { type: 'HUMAN' as const, staffId }, source, now }
+  const correctionId = status === 'CHECKED_IN' || status === 'COMPLETED' ? undefined : (await registrarLlegada(tx, cmd)).correctionId
+  return { cita: await tx.reservation.update({ where: { id, venueId }, data: { ...ademas, depositSettledAt: now } }), correctionId }
+}
+
+/** hz:0e9fdf20:D1 · «Le cobramos sólo lo que faltaba»: en la caja ya le descontaron el anticipo. */
 export async function cobradoSoloLoQueFaltaba(a: {
   venueId: string
   reservationId: string
@@ -608,23 +636,17 @@ export async function cobradoSoloLoQueFaltaba(a: {
   source: CheckInCommand['source']
 }) {
   const { venueId, reservationId: id, staffId, source } = a
-  const { avisarLaCorreccion, bloquearClaseYReserva, registrarLlegada } = await import('./checkIn.service')
+  const { avisarLaCorreccion, bloquearClaseYReserva } = await import('./checkIn.service')
   const { cita, repetida, correctionId } = await withDeadlockRetry(
     async tx => {
       await bloquearClaseYReserva(tx, venueId, id)
-      const leer = () => tx.reservation.findFirstOrThrow({ where: { id, venueId } })
-      const vista = await leer()
+      const vista = await tx.reservation.findFirstOrThrow({ where: { id, venueId } })
       if (vista.changedToReservationId) throw await reservaCambiada(venueId, id, tx)
       const dicho = await revisarRespuesta(tx, a, 'CHARGED_REMAINDER')
-      if (dicho === 'CHARGED_REMAINDER') return { cita: vista, repetida: true }
+      if (dicho === 'CHARGED_REMAINDER') return { cita: vista, repetida: true, correctionId: undefined }
       if (dicho !== 'ABIERTA')
         throw new ConflictError('Esta cita no tiene un anticipo pagado, pedido por el negocio, por contestar.', 'DEPOSIT_QUESTION_NOT_OPEN')
-      const now = new Date()
-      const yaLlego = vista.status === 'CHECKED_IN' || vista.status === 'COMPLETED'
-      const cmd = { venueId, reservationId: id, actor: { type: 'HUMAN' as const, staffId }, source, now }
-      const correctionId = yaLlego ? undefined : (await registrarLlegada(tx, cmd)).correctionId
-      await tx.reservation.update({ where: { id, venueId }, data: { depositSettledAt: now } })
-      return { cita: await leer(), repetida: false, correctionId }
+      return { repetida: false, ...(await cobradaEnLaCajaEnTx(tx, vista, { staffId, source })) }
     },
     { etiqueta: 'cobradoSoloLoQueFaltaba', ...ORDER_LOCK_WAIT_BUDGET },
   )

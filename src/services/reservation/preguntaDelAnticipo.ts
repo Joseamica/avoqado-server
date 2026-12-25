@@ -58,17 +58,18 @@ const YA_CONTESTARON: Record<Respuesta, string> = {
   NO_SHOW: 'Ya contestaron que no vino.',
 }
 export const DEPOSIT_ALREADY_ANSWERED = 'DEPOSIT_ALREADY_ANSWERED'
-export const yaContestaron = (answer: Respuesta) => new ConflictError(YA_CONTESTARON[answer], DEPOSIT_ALREADY_ANSWERED, { answer })
+export const yaContestaron = (answer: Respuesta, texto = YA_CONTESTARON[answer]) =>
+  new ConflictError(texto, DEPOSIT_ALREADY_ANSWERED, { answer })
 
-/** `null`: no hay pregunta (cancelada, sin anticipo del personal, sin pagar, en disputa). */
-async function respuestaDelAnticipo(tx: Db, cita: Cita): Promise<Respuesta | 'ABIERTA' | null> {
+/** `null`: no hay pregunta (cancelada, sin anticipo del personal, sin pagar, en disputa). `DEVUELTO`: «Devolver anticipo», sin contestarla. */
+async function respuestaDelAnticipo(tx: Db, cita: Cita): Promise<Respuesta | 'ABIERTA' | 'DEVUELTO' | null> {
   const r = await tx.reservation.findFirst({
     where: { id: cita.reservationId, venueId: cita.venueId, ...LO_PIDIO_EL_PERSONAL, status: { not: 'CANCELLED' } },
     select: { status: true, depositStatus: true, depositSettledAt: true, refundStatus: true },
   })
   if (!r) return null
+  if (r.refundStatus) return r.depositSettledAt ? 'CHARGED_ALL' : 'DEVUELTO'
   if (r.depositSettledAt) return 'CHARGED_REMAINDER'
-  if (r.refundStatus) return 'CHARGED_ALL'
   if (r.status === 'NO_SHOW' && r.depositStatus === 'FORFEITED') return 'NO_SHOW'
   if (r.depositStatus !== 'PAID') return null
   if (await traeAnticipoSinUsar(tx, cita)) return 'ABIERTA'
@@ -78,7 +79,9 @@ async function respuestaDelAnticipo(tx: Db, cita: Cita): Promise<Respuesta | 'AB
 
 /** Quien contesta `la`, con la cita tomada: si ya contestaron OTRA cosa, 409 con lo que contestó la primera. */
 export async function revisarRespuesta(tx: Db, cita: Cita, la: Respuesta) {
-  const dicho = await respuestaDelAnticipo(tx, cita)
-  if (dicho && dicho !== 'ABIERTA' && dicho !== la) throw yaContestaron(dicho)
+  const visto = await respuestaDelAnticipo(tx, cita)
+  const dicho = visto === 'DEVUELTO' ? 'CHARGED_ALL' : visto
+  if (dicho && dicho !== 'ABIERTA' && dicho !== la)
+    throw yaContestaron(dicho, visto === 'DEVUELTO' ? 'Ya se pidió devolver su anticipo.' : undefined)
   return dicho
 }

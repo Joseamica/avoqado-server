@@ -54,6 +54,7 @@ jest.mock('@/middlewares/checkFeatureAccess.middleware', () => ({
 
 import '../../__helpers__/integration-setup'
 import { formadasEnLaCita } from '../../__helpers__/candadosDePostgres'
+import { randomUUID } from 'crypto'
 import type { Server } from 'http'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
@@ -70,10 +71,12 @@ import { logAction } from '@/services/dashboard/activity-log.service'
 import { removeAttendee } from '@/services/dashboard/classSession.dashboard.service'
 import { handleNoShowDepositForfeit, markNoShow } from '@/services/dashboard/reservation.dashboard.service'
 import { sqlLateralDeLaCuenta } from '@/services/dashboard/salesSummaryPoblacion'
-import { rechazoDeCobrarLaCita } from '@/services/mobile/order.mobile.service'
+import { createOrderWithItems, rechazoDeCobrarLaCita } from '@/services/mobile/order.mobile.service'
+import { abrirCasosDeDepositosRechazados } from '@/services/moneyCases/depositosRechazados'
 import { registrarCobroDelDeposito } from '@/services/payments/cobroDelDeposito'
 import { mintRescheduleAppointmentHold } from '@/services/reservation/appointmentSlotHold.service'
 import { checkInReservationAndOpenOrder } from '@/services/reservation/checkIn.service'
+import { afterNoShowCorrection } from '@/services/reservation/noShowNotices.service'
 import { venueEndOfDay } from '@/utils/datetime'
 import prisma from '@/utils/prismaClient'
 
@@ -265,9 +268,23 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
   const DONDE: Record<Respuesta, object> = {
     NOT_CHARGED: { ...EN_EL_NEGOCIO, status: 'CHECKED_IN', cuentas: [DESCONTADA] },
     CHARGED_REMAINDER: { ...EN_EL_NEGOCIO, status: 'CHECKED_IN', saldado: true },
-    CHARGED_ALL: { ...EN_EL_NEGOCIO, ...DEVUELTO, status: 'CONFIRMED', devueltas: 1 },
+    CHARGED_ALL: { ...EN_EL_NEGOCIO, ...DEVUELTO, status: 'CHECKED_IN', saldado: true, devueltas: 1 },
     NO_SHOW: { ...EN_EL_NEGOCIO, status: 'NO_SHOW' },
   }
+  /** «Devolver anticipo» de la tarjeta, sin contestar la pregunta: no dice nada de la cita ni de la caja. */
+  const DEVUELTO_APARTE = { ...DONDE.CHARGED_ALL, saldado: false }
+
+  /** El carrito de la cita, por el total. */
+  const vender = (id: string, extra: object = {}) =>
+    createOrderWithItems(venueId!, {
+      staffId: staffId!,
+      source: 'AVOQADO_ANDROID',
+      orderType: 'TAKEOUT',
+      items: [{ productId, quantity: 1 }],
+      externalId: randomUUID(),
+      reservationId: id,
+      ...extra,
+    } as any)
 
   beforeAll(async () => {
     const org = await prisma.organization.create({
@@ -463,11 +480,15 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
       expect(await estados(citas)).toEqual(['CONFIRMED', 'CONFIRMED', 'CONFIRMED', 'CONFIRMED'])
     })
 
-    it('ya contestada (se pidió devolver) y no vino: sí la marca', async () => {
-      const c = await pagada(EMPEZADA())
-      expect((await devolver(c.id)).status).toBe(200)
+    it('ya contestada: a quien se le devolvió aparte y no llegó la marca; a quien le cobraron en la caja, no', async () => {
+      const [aparte, leCobraronTodo, leCobraronElResto] = [await pagada(EMPEZADA()), await pagada(EMPEZADA()), await pagada(EMPEZADA())]
+      expect((await devolver(aparte.id)).status).toBe(200)
+      await RESPUESTAS.CHARGED_ALL(leCobraronTodo.id)
+      await RESPUESTAS.CHARGED_REMAINDER(leCobraronElResto.id)
       await reservationAutoNoShowJob.runNow()
-      expect(await leer(c.id)).toMatchObject({ status: 'NO_SHOW', ...DEVUELTO })
+      expect(await dondeQuedo(aparte)).toEqual({ ...DEVUELTO_APARTE, status: 'NO_SHOW' })
+      expect(await dondeQuedo(leCobraronTodo)).toEqual(DONDE.CHARGED_ALL)
+      expect(await dondeQuedo(leCobraronElResto)).toEqual(DONDE.CHARGED_REMAINDER)
     })
 
     describe.each([[false], [true]])('paga justo cuando la tarea la marca (quedarse con el depósito: %s)', forfeitDeposit => {
@@ -702,7 +723,7 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
       // La primera es de quien contestó; la devolución ya hecha la anota el sistema.
       for (const r of rastros(c.id).slice(0, 1)) expect(r).toMatchObject({ venueId, staffId, entity: 'Reservation' })
       const llegadas = await prisma.activityLog.count({ where: { entityId: c.id, action: 'RESERVATION_CHECKED_IN' } })
-      expect(llegadas).toBe(cual === 'NOT_CHARGED' || cual === 'CHARGED_REMAINDER' ? 1 : 0)
+      expect(llegadas).toBe(cual === 'NO_SHOW' ? 0 : 1)
     })
 
     const PAREJAS = TODAS.flatMap(a => TODAS.filter(b => b !== a).map(b => [a, b] as [Respuesta, Respuesta]))
@@ -732,7 +753,7 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
       if (gano === 'NOT_CHARGED' && segunda === 'NO_SHOW' && no.status === 400)
         expect(no.body.code).toBe('RESERVATION_INVALID_TRANSITION') // todavía sin cuenta, pero ya llegó: no se puede decir que no vino
       else expect(no).toMatchObject(YA(gano))
-      expect(await dondeQuedo(c)).toEqual({ ...DONDE[gano], ...(enMedio && { status: 'CHECKED_IN' }) })
+      expect(await dondeQuedo(c)).toEqual(DONDE[gano])
     })
 
     it.each(TODAS)('dos personas contestan %s a la vez: las dos «listo» y se hace una sola vez', async cual => {
@@ -756,16 +777,16 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
         expect(await RESPUESTAS.NOT_CHARGED(c.id)).toMatchObject(YA(cual))
 
         expect(enMedio.status).toBe(200)
-        expect(await dondeQuedo(c)).toEqual({ ...DONDE[cual], status: 'CHECKED_IN' })
+        expect(await dondeQuedo(c)).toEqual(DONDE[cual])
       })
 
-      it('un «Llegó» sin el campo contesta 200 como hoy, sin cuenta', async () => {
+      it.each<[Respuesta]>([['CHARGED_REMAINDER'], ['CHARGED_ALL']])('%s y un «Llegó» sin el campo: 200, sin cuenta', async cual => {
         const c = await pagada(EMPEZADA())
-        enMedioDeLlegar = () => RESPUESTAS.CHARGED_REMAINDER(c.id)
+        enMedioDeLlegar = () => RESPUESTAS[cual](c.id)
         const r = await llego(c.id)
         expect(r).toMatchObject({ status: 200, body: { orderId: null, orderCreated: false, outcome: 'applied' } })
         expect(r.body.orderError).toBeUndefined()
-        expect(await dondeQuedo(c)).toEqual(DONDE.CHARGED_REMAINDER)
+        expect(await dondeQuedo(c)).toEqual(DONDE[cual])
       })
     })
 
@@ -780,6 +801,61 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
         expect((await RESPUESTAS.NOT_CHARGED(c.id)).body).toMatchObject({ orderCreated: true })
         expect((await cuentas(c.id)).filter(o => o.estado !== 'CANCELLED')).toEqual([DESCONTADA])
       }
+    })
+
+    describe('«Le cobramos todo» dice que sí vino; «Devolver anticipo» no', () => {
+      it('sin el campo la cita no cambia, y quien conteste otra cosa sabe que ya se pidió devolver', async () => {
+        const c = await pagada(EMPEZADA())
+        expect((await devolver(c.id)).status).toBe(200)
+        expect(rastros(c.id)[0].data).not.toHaveProperty('answer')
+        expect(await dondeQuedo(c)).toEqual({ ...DEVUELTO_APARTE, status: 'CONFIRMED' })
+
+        for (const otra of ['NOT_CHARGED', 'CHARGED_REMAINDER', 'NO_SHOW'] as const)
+          expect(await RESPUESTAS[otra](c.id)).toMatchObject({
+            status: 409,
+            body: {
+              code: 'DEPOSIT_ALREADY_ANSWERED',
+              message: 'Ya se pidió devolver su anticipo.',
+              details: { answer: 'CHARGED_ALL' },
+            },
+          })
+        expect((await RESPUESTAS.CHARGED_ALL(c.id)).status).toBe(200)
+        expect(await dondeQuedo(c)).toEqual({ ...DEVUELTO_APARTE, status: 'CONFIRMED' })
+      })
+
+      it('ya contestado, «Devolver anticipo» suelto es su 409 de siempre', async () => {
+        const c = await pagada(EMPEZADA())
+        await RESPUESTAS.CHARGED_ALL(c.id)
+        expect(rastros(c.id)[0]).toMatchObject({ action: 'RESERVATION_DEPOSIT_REFUND_REQUESTED', data: { answer: 'CHARGED_ALL' } })
+        expect((await devolver(c.id)).body.code).toBe('DEPOSIT_ALREADY_REFUNDED')
+        expect(await dondeQuedo(c)).toEqual(DONDE.CHARGED_ALL)
+      })
+
+      it('«Deshacer llegada»: la devolución sigue, la pregunta no vuelve y «Llegó» abre su cuenta por el total', async () => {
+        const c = await pagada(EMPEZADA())
+        await RESPUESTAS.CHARGED_ALL(c.id)
+        expect((await deshacer(c.id)).status).toBe(200)
+        expect(await dondeQuedo(c)).toEqual({ ...DEVUELTO_APARTE, status: 'CONFIRMED' })
+        expect(await pregunta(c.id)).toBeNull()
+
+        expect((await llego(c.id)).body).toMatchObject({ orderCreated: true })
+        expect(await dondeQuedo(c)).toEqual({ ...DEVUELTO_APARTE, cuentas: [POR_EL_TOTAL] })
+      })
+
+      it('su tarjeta rechaza la devolución: la llegada sigue en pie, sin cuenta, y nace su caso', async () => {
+        provider.refund.mockRejectedValue(
+          Object.assign(new Error('tarjeta cerrada'), { type: 'StripeInvalidRequestError', statusCode: 400 }),
+        )
+        const c = await pagada(EMPEZADA())
+        expect((await RESPUESTAS.CHARGED_ALL(c.id)).status).toBe(200)
+        expect(await dondeQuedo(c)).toEqual({ ...DONDE.CHARGED_REMAINDER, refundStatus: 'FAILED' })
+        await abrirCasosDeDepositosRechazados()
+        expect(await prisma.moneyAnomaly.findMany({ where: { reservationId: c.id }, select: { category: true } })).toEqual([
+          { category: 'DEPOSIT_REFUND_FAILED' },
+        ])
+        expect((await llego(c.id)).body).toMatchObject({ orderId: null, orderCreated: false })
+        expect(await cuentas(c.id)).toEqual([])
+      })
     })
 
     describe('ya llegó y quedó sin cuenta', () => {
@@ -799,7 +875,7 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
       it.each<[Respuesta]>([['NOT_CHARGED'], ['CHARGED_REMAINDER'], ['CHARGED_ALL']])('%s se contesta', async cual => {
         const c = await sinCuenta()
         expect((await RESPUESTAS[cual](c.id)).status).toBe(200)
-        expect(await dondeQuedo(c)).toEqual({ ...DONDE[cual], status: 'CHECKED_IN' })
+        expect(await dondeQuedo(c)).toEqual(DONDE[cual])
         expect(await pregunta(c.id)).toBeNull()
       })
 
@@ -811,20 +887,20 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
     })
 
     describe('el pago entró después de «No asistió»', () => {
-      const LUGAR: Record<Respuesta, object> = { ...DONDE, CHARGED_ALL: { ...DONDE.CHARGED_ALL, status: 'NO_SHOW' } }
-
       it.each(TODAS)('%s se contesta una vez, y las otras reciben lo que contestó', async cual => {
         const c = await pagoDespuesDeNoAsistio()
         await seguirAbierta(c.id)
+        jest.mocked(afterNoShowCorrection).mockClear()
 
         for (const vez of ['primera', 'repetida']) {
           expect([vez, (await RESPUESTAS[cual](c.id)).status]).toEqual([vez, 200])
-          expect(await dondeQuedo(c)).toEqual(LUGAR[cual])
+          expect(await dondeQuedo(c)).toEqual(DONDE[cual])
         }
         expect(rastros(c.id).map(x => x.action)).toEqual(BITACORA[cual])
         expect(await pregunta(c.id)).toBeNull()
         for (const otra of TODAS.filter(x => x !== cual)) expect(await RESPUESTAS[otra](c.id)).toMatchObject(YA(cual))
-        expect(await dondeQuedo(c)).toEqual(LUGAR[cual])
+        expect(afterNoShowCorrection).toHaveBeenCalledTimes(cual === 'NO_SHOW' ? 0 : 1) // los avisos de «Sí llegó», una vez
+        expect(await dondeQuedo(c)).toEqual(DONDE[cual])
       })
 
       it('«No vino» se queda con el anticipo si el negocio lo tiene así', async () => {
@@ -842,7 +918,7 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
         expect((await llamar('post', c.id, '/no-show')).body.code).toBe('RESERVATION_INVALID_TRANSITION')
         expect((await llego(c.id)).body.code).toBe('RESERVATION_NOT_CHECKINABLE')
         expect((await devolver(c.id)).status).toBe(200)
-        expect(await dondeQuedo(c)).toEqual(LUGAR.CHARGED_ALL)
+        expect(await dondeQuedo(c)).toEqual({ ...DEVUELTO_APARTE, status: 'NO_SHOW' })
       })
 
       it('un «No asistió» puesto con el anticipo ya pagado sí es respuesta', async () => {
@@ -886,7 +962,7 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
 
     it.each<[Respuesta, object]>([
       ['CHARGED_REMAINDER', { saldado: true, devueltas: 0 }],
-      ['CHARGED_ALL', { ...DEVUELTO, saldado: false, devueltas: 1 }],
+      ['CHARGED_ALL', { ...DEVUELTO, saldado: true, devueltas: 1 }],
     ])('%s se contesta y no toca la cuenta', async (cual, queda) => {
       const { c, cuenta } = await cuentaSinDescontar()
       const antes = await cuentaEntera(cuenta.id)
@@ -963,11 +1039,64 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
     })
   })
 
-  it('contestada «Le cobramos sólo lo que faltaba», la caja ya no pide marcar su llegada para cobrarle otra cosa', async () => {
-    const c = await pagada(EMPEZADA())
-    expect(await rechazoDeCobrarLaCita(venueId!, c.id)).toMatchObject({ code: 'RESERVATION_PREPAYMENT_NEEDS_CHECK_IN' })
-    await RESPUESTAS.CHARGED_REMAINDER(c.id)
-    expect(await rechazoDeCobrarLaCita(venueId!, c.id)).toBeNull()
+  describe.each<[Respuesta]>([['CHARGED_REMAINDER'], ['CHARGED_ALL']])('contestada %s, la caja no la cobra otra vez', cual => {
+    const NO = {
+      code: 'DEPOSIT_ALREADY_SETTLED',
+      message: 'Ya dijeron que esta cita se cobró en la caja. Si falta cobrar algo más, hazlo en una venta aparte, sin ligarla a la cita',
+    }
+    const contestada = async () => {
+      const c = await pagada(EMPEZADA())
+      expect(await rechazoDeCobrarLaCita(venueId!, c.id)).toMatchObject({ code: 'RESERVATION_PREPAYMENT_NEEDS_CHECK_IN' })
+      expect((await RESPUESTAS[cual](c.id)).status).toBe(200)
+      return c
+    }
+    const casos = (reservationId: string) => prisma.moneyAnomaly.findMany({ where: { reservationId } })
+
+    it('en línea: lo dice al abrir el cobro y al crear la venta, y sin ligarla sí se vende', async () => {
+      const c = await contestada()
+      expect(await rechazoDeCobrarLaCita(venueId!, c.id)).toEqual(NO)
+      await expect(vender(c.id)).rejects.toMatchObject({ statusCode: 409, ...NO })
+      expect(await dondeQuedo(c)).toEqual(DONDE[cual])
+      expect(await casos(c.id)).toEqual([])
+      expect(await vender(c.id, { reservationId: undefined })).toMatchObject({ id: expect.any(String) })
+    })
+
+    it('de la cola sin red y sin dinero («Pagar después»): se rechaza sin abrir un caso', async () => {
+      const c = await contestada()
+      await expect(vender(c.id, { isOfflineReplay: true, payLater: true })).rejects.toMatchObject({ statusCode: 400, ...NO })
+      expect(await dondeQuedo(c)).toEqual(DONDE[cual])
+      expect(await casos(c.id)).toEqual([])
+    })
+
+    it('de la cola con el dinero ya recibido: no nace otra cuenta y queda UN caso que dice qué revisar, aunque la mande dos veces', async () => {
+      const c = await contestada()
+      const deLaCola = { isOfflineReplay: true, payLater: false, metodoDePago: 'CASH', externalId: randomUUID() }
+      for (let i = 0; i < 2; i++) await expect(vender(c.id, deLaCola)).rejects.toMatchObject({ statusCode: 400, ...NO })
+      expect(await dondeQuedo(c)).toEqual(DONDE[cual])
+      expect(await casos(c.id)).toEqual([
+        expect.objectContaining({
+          category: 'MONEY_ON_APPOINTMENT_WITH_ANOTHER_ORDER',
+          expectedState: {
+            motivo:
+              'Esta cita ya se había marcado como cobrada en la caja y llegó otro cobro en efectivo hecho sin internet: si se le cobró dos veces, devuélvele',
+          },
+          observedState: expect.objectContaining({ externalId: deLaCola.externalId, metodoDePago: 'CASH' }),
+        }),
+      ])
+    })
+
+    it('tras «Deshacer llegada» vuelve a poderse cobrar', async () => {
+      const c = await contestada()
+      expect((await deshacer(c.id)).status).toBe(200)
+      const rechazo = await rechazoDeCobrarLaCita(venueId!, c.id)
+      // Con el anticipo en el negocio, por su llegada, que lo descuenta; ya devuelto, también desde el carrito y por el total.
+      if (cual === 'CHARGED_REMAINDER') expect(rechazo).toMatchObject({ code: 'RESERVATION_PREPAYMENT_NEEDS_CHECK_IN' })
+      else {
+        expect(rechazo).toBeNull()
+        await vender(c.id)
+        expect(await cuentas(c.id)).toMatchObject([{ total: 350, enLinea: 0, falta: 350 }])
+      }
+    })
   })
 
   describe('la ficha', () => {

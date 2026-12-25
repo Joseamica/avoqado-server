@@ -343,7 +343,8 @@ export async function refundDepositRequest(req: Request, res: Response, next: Ne
     const venueId = resolveVenueId(req)
     const { userId } = (req as any).authContext
     const answersDepositQuestion = contestaLaPregunta(req)
-    const guardada = await devolverAnticipo({ venueId, reservationId: req.params.id, staffId: userId, answersDepositQuestion })
+    const source = deriveCheckInSource(req.headers['x-device-platform'])
+    const guardada = await devolverAnticipo({ venueId, reservationId: req.params.id, staffId: userId, answersDepositQuestion, source })
     res.json({ reservation: await laFichaDespuesDe(guardada) })
   } catch (error) {
     next(error)

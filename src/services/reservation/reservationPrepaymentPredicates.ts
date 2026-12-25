@@ -87,5 +87,13 @@ export const MENSAJE_LA_RESERVA_TRAE_ANTICIPO =
   'Esta reservación ya trae un anticipo pagado en línea. Marca su llegada («Llegó») y cobra su cuenta: ahí ya viene descontado.'
 export const RESERVATION_PREPAYMENT_NEEDS_CHECK_IN = 'RESERVATION_PREPAYMENT_NEEDS_CHECK_IN'
 
+/** hz:0e9fdf20:D1 · Contestaron «¿Qué pasó en la caja?» con que ya se cobró: otra venta ligada a la cita se lo cobraría otra vez. */
+export const MENSAJE_LA_CITA_YA_SE_COBRO =
+  'Ya dijeron que esta cita se cobró en la caja. Si falta cobrar algo más, hazlo en una venta aparte, sin ligarla a la cita'
+export const DEPOSIT_ALREADY_SETTLED = 'DEPOSIT_ALREADY_SETTLED'
+/** Lo que revisa quien atiende su caso de dinero: la venta venía de la cola sin red y ese dinero ya se recibió. */
+export const MOTIVO_OTRO_COBRO_DE_LA_CITA =
+  'Esta cita ya se había marcado como cobrada en la caja y llegó otro cobro en efectivo hecho sin internet: si se le cobró dos veces, devuélvele'
+
 export const RESERVATION_PREPAYMENT_REFUND_VIA_RESERVATION = 'RESERVATION_PREPAYMENT_REFUND_VIA_RESERVATION'
 export const RESERVATION_PREPAYMENT_TENDER_NOT_ALLOWED = 'RESERVATION_PREPAYMENT_TENDER_NOT_ALLOWED'

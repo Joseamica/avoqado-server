@@ -152,11 +152,11 @@ describe('D1 · la llegada con el anticipo que pidió el personal (integration, 
     })
     return { Authorization: `Bearer ${token}` }
   }
-  const panel = (c: Cita, ruta: string, encabezados: Record<string, string> = {}) =>
+  const panel = (c: Cita, ruta: string, encabezados: Record<string, string> = {}, cuerpo: object = {}) =>
     request(server)
       .post(`/api/v1/dashboard/venues/${venueId}/reservations/${c.id}/${ruta}`)
       .set({ ...sesion(), ...encabezados })
-      .send({})
+      .send(cuerpo)
       .expect(200)
       .then(r => r.body)
   const porMcp = async (name: string, args: Record<string, unknown>) => {
@@ -468,17 +468,20 @@ describe('D1 · la llegada con el anticipo que pidió el personal (integration, 
       expect(await cuentas(c.id)).toEqual([])
     })
 
-    it('ya contestaron «Le cobramos sólo lo que faltaba»: la puerta no abre ninguna cuenta', async () => {
+    it.each([
+      ['Le cobramos sólo lo que faltaba', 'settled', 'PAID'],
+      ['Le cobramos todo', 'refund', 'REFUNDED'],
+    ])('ya contestaron «%s»: la puerta no abre ninguna cuenta', async (_dicho, ruta, depositStatus) => {
       const c = await cita({ ...pedido(), ...cobrado() })
       const tocar = await puerta.tocar(c)
-      await panel(c, 'deposit-request/settled')
+      await panel(c, `deposit-request/${ruta}`, {}, { answersDepositQuestion: true })
 
       for (const vez of [1, 2]) {
         const r = await tocar().catch(() => null) // «Sí llegó» contesta que no aplica
         expect([vez, r?.orderId ?? null, r?.orderError]).toEqual([vez, null, undefined])
         expect(await cuentas(c.id)).toEqual([])
       }
-      expect(await leer(c.id)).toMatchObject({ status: 'CHECKED_IN', depositStatus: 'PAID', depositSettledAt: expect.any(Date) })
+      expect(await leer(c.id)).toMatchObject({ status: 'CHECKED_IN', depositStatus, depositSettledAt: expect.any(Date) })
     })
 
     it('sin pagarlo: su liga ya no se puede pagar, y llega igual que antes', async () => {
