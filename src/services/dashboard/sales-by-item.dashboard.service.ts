@@ -30,6 +30,7 @@ import { sqlHoraReal, sqlRangoHoraReal } from '@/services/shared/horaRealDelApar
 import { lineGrossSql, lineOrderDiscountSql, lineRevenueSql } from './lineRevenue'
 import { NOMBRE_DEL_CANAL, sqlCanalDeLaCuenta, type SalesChannel } from './salesSummaryCanales'
 import { sqlColumnasDelCosto, sqlJoinsDelCosto } from './costoDeLoVendido'
+import { DIAS_DE_LA_SEMANA } from './sales-summary.dashboard.service'
 
 // ============================================================
 // Types
@@ -1081,8 +1082,8 @@ function formatPeriodLabel(period: Date | number, reportType: ReportType, timezo
     return `${displayHour}:00 ${suffix}`
   }
   if (reportType === 'dailySum') {
-    const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-    return days[Number(period)] || String(period)
+    const dia = formatPeriod(period, reportType, timezone)
+    return DIAS_DE_LA_SEMANA[dia] ?? dia
   }
   if (period instanceof Date) {
     // Format based on report type
