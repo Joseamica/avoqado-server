@@ -53,7 +53,6 @@ const stripeSub = (now: Date, over: Partial<StripeSub> = {}): StripeSub => ({
   sinTarjeta: false,
   trialEnd: null,
   noHabraCobro: false,
-  cobrando: false,
   ...over,
 })
 const stripeAnswers = (sub: StripeSub) => jest.spyOn(stripeService, 'retrievePlanSubscription').mockResolvedValue(sub)

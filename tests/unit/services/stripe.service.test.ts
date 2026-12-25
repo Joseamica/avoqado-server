@@ -1089,7 +1089,6 @@ describe('Stripe Service - Comprehensive Tests', () => {
         })
         expect(result).toEqual({
           status: 'active',
-          cobrando: false,
           cancelAtPeriodEnd: true,
           currentPeriodEnd: new Date(periodEndSec * 1000),
           createdAt: new Date(createdSec * 1000),
@@ -1128,9 +1127,9 @@ describe('Stripe Service - Comprehensive Tests', () => {
 
       it.each([
         ['draft', true],
-        ['open', false],
-        ['paid', false],
-        ['void', false],
+        ['open', undefined],
+        ['paid', undefined],
+        ['void', undefined],
       ])('cobrando: sólo con la factura en borrador (%s)', async (status, cobrando) => {
         mockStripeInstance.subscriptions.retrieve.mockResolvedValueOnce({
           id: 'sub_plan_pro',
@@ -1310,7 +1309,6 @@ describe('Stripe Service - Comprehensive Tests', () => {
           sinTarjeta: false,
           trialEnd: null,
           noHabraCobro: false,
-          cobrando: false,
         })
       })
 
