@@ -194,12 +194,12 @@ export async function cuentaDeLaLlegada(
   }
 
   // hz:0e9fdf20:D8 · Se cobra el más bajo entre el precio de cuando reservó y el de hoy (founder, 17-oct: docs/proyectos/
-  // precio-que-vio-el-cliente.md del workspace). Si lo que ya pagó en línea cubre la cuenta a los precios de cuando reservó, sale a ésos:
+  // precio-que-vio-el-cliente.md del workspace). Si ya pagó en línea justo la cuenta a los precios de cuando reservó, sale a ésos:
   // con uno que bajó después, la diferencia que pagó no quedaría en ninguna cuenta.
   const alReservar = await preciosAlReservar(tx, { venueId, reservationId, productIds })
   const aceptado = (p: Servicio) => alReservar.get(p.id) ?? p.price
   const aceptada = cuentaCon(aceptado)
-  if (reservaTraeAnticipoPorAplicar(reservation) && reservation.depositAmount?.gte(aceptada.total)) return aceptada
+  if (reservaTraeAnticipoPorAplicar(reservation) && reservation.depositAmount?.equals(aceptada.total)) return aceptada
   return cuentaCon(p => Prisma.Decimal.min(aceptado(p), p.price))
 }
 

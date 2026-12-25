@@ -230,6 +230,14 @@ describe('la llegada cobra el precio con que se reservó (hz:0e9fdf20:D8)', () =
     expect(await llega(id)).toMatchObject({ total: '300.00' })
   })
 
+  it('🔴 pagó $500 en línea, se la cambian por uno de $300 y ése baja a $250: paga el más bajo, porque de todos modos le sobra', async () => {
+    const [tinte, corte] = [await servicio(500), await servicio(300)]
+    const id = await reserva(tinte, pagado(500))
+    await edita(id, { productId: corte })
+    await cambiaPrecio(corte, 250)
+    expect(await llega(id)).toMatchObject({ total: '250.00', falta: '0.00' })
+  })
+
   it('cambiarle las personas, o guardar el mismo servicio, no le quita el precio con que reservó', async () => {
     const corte = await servicio(300)
     const id = await reserva(corte)
@@ -238,15 +246,15 @@ describe('la llegada cobra el precio con que se reservó (hz:0e9fdf20:D8)', () =
     expect(await llega(id)).toMatchObject({ total: '600.00', renglones: ['2 × 300.00'] })
   })
 
-  it('🔴 la cita que nace cuando se paga en línea: cuenta el precio de cuando la clienta aceptó, no el de cuando entró el pago', async () => {
-    const corte = await servicio(300)
+  /** La CLIENTA acepta y se va a pagar: la cita todavía no nace. Regresa el id que va a tener. */
+  const aceptaYVaAPagar = async () => {
     const reservationId = `c${`${Date.now()}${++n}`.padStart(24, '0')}`
     await prisma.reservationCheckout.create({
       data: {
         venueId: m.venueId,
         reservationId,
-        confirmationCode: `${m.key}-pp`,
-        cancelSecret: `${m.key}-pp`,
+        confirmationCode: `${m.key}-pp${n}`,
+        cancelSecret: `${m.key}-pp${n}`,
         solicitud: {},
         bloqueAceptado: {},
         depositAmount: 100,
@@ -254,9 +262,25 @@ describe('la llegada cobra el precio con que se reservó (hz:0e9fdf20:D8)', () =
         expiresAt: new Date(Date.now() + HORA),
       },
     })
+    return reservationId
+  }
+
+  it('🔴 la cita que nace cuando se paga en línea: cuenta el precio de cuando la clienta aceptó, no el de cuando entró el pago', async () => {
+    const corte = await servicio(300)
+    const id = await aceptaYVaAPagar()
     await cambiaPrecio(corte, 350)
-    await reserva(corte, { id: reservationId, ...pagado(100) })
-    expect(await llega(reservationId)).toMatchObject({ total: '300.00', falta: '200.00' })
+    await reserva(corte, { id, ...pagado(100) })
+    expect(await llega(id)).toMatchObject({ total: '300.00', falta: '200.00' })
+  })
+
+  it('🔴 pagada en línea y con el servicio cambiado después: cuenta el precio del cambio, no el de cuando aceptó el otro', async () => {
+    const [corte, tinte] = [await servicio(300), await servicio(500)]
+    const id = await aceptaYVaAPagar()
+    await reserva(corte, { id, ...pagado(100) })
+    await cambiaPrecio(tinte, 600)
+    await edita(id, { productId: tinte })
+    await cambiaPrecio(tinte, 700)
+    expect(await llega(id)).toMatchObject({ total: '600.00', falta: '500.00' })
   })
 
   it('la que reservó una clase sin costo no paga aunque hoy cueste $150', async () => {
