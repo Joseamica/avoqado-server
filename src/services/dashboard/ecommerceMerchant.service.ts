@@ -115,13 +115,15 @@ export async function createEcommerceMerchant(data: CreateEcommerceMerchantData)
   // resumes the existing row via onboardingStatus). If one already exists,
   // return it instead of erroring so clicking "Activate Stripe" repeatedly
   // is idempotent and lands the wizard back on the resume view.
+  // hz:0e9fdf20:D14: sólo uno ACTIVO. El panel dice «desactiva la actual antes de onboardear una nueva»; con uno desactivado se regresaba
+  // ese mismo y nunca había forma de cobrar con otra cuenta.
   //
   // For other providers (Blumon, Mercado Pago, etc.) the venue MAY want
   // multiple channels with different names (different storefronts), so
   // we enforce unique channelName per venue.
   if (provider.code === 'STRIPE_CONNECT') {
     const existingStripe = await prisma.ecommerceMerchant.findFirst({
-      where: { venueId: data.venueId, providerId: data.providerId },
+      where: { venueId: data.venueId, providerId: data.providerId, active: true },
       include: {
         venue: { select: { id: true, name: true, slug: true } },
         provider: { select: { id: true, code: true, name: true } },
@@ -434,8 +436,8 @@ export const RESERVA_QUE_ATA_EL_CANAL: Prisma.ReservationWhereInput = {
 
 /**
  * hz:ea4f509b:D7 G1/H2/J1: las reservas que atan este canal. Mientras exista una, el canal es historial: su devolución, su disputa o
- * su cobro tardío necesitan la cuenta que cobró. UNA regla para el borrado del panel, el del SUPERADMIN y la vista previa de
- * «Borrar provider»; junto con las citas por pagar en curso (`assertSinPagosDeReservasEnCurso`).
+ * su cobro tardío necesitan la cuenta que cobró. UNA regla para el borrado del panel, el cambio de su cuenta, el borrado del SUPERADMIN y
+ * la vista previa de «Borrar provider»; junto con las citas por pagar en curso (`assertSinPagosDeReservasEnCurso`).
  */
 export const reservasDelCanal = (merchantId: string) =>
   prisma.reservation.count({ where: { ecommerceMerchantId: merchantId, ...RESERVA_QUE_ATA_EL_CANAL } })
@@ -471,7 +473,17 @@ export async function updateEcommerceMerchant(merchantId: string, data: UpdateEc
   const cambiaDeCuenta =
     (data.providerId !== undefined && data.providerId !== existing.providerId) ||
     (data.providerCredentials !== undefined && cuentaDeStripe(data.providerCredentials) !== cuentaDeStripe(existing.providerCredentials))
-  if (cambiaDeCuenta) await assertSinPagosDeReservasEnCurso(merchantId, 'cambiar la cuenta de cobro de este canal')
+  if (cambiaDeCuenta) {
+    await assertSinPagosDeReservasEnCurso(merchantId, 'cambiar la cuenta de cobro de este canal')
+    // hz:0e9fdf20:D14: lo ya cobrado sólo se devuelve con la cuenta que cobró (la nueva no conoce esos pagos). Un canal desactivado sí devuelve.
+    const reservas = await reservasDelCanal(merchantId)
+    if (reservas > 0) {
+      throw new ConflictError(
+        `No se puede cambiar la cuenta de cobro de este canal: tiene ${reservas} reservaci${reservas === 1 ? 'ón' : 'ones'} con anticipo en línea (se necesita para devolverlo). Para cobrar con otra cuenta, desactiva éste y crea otro canal.`,
+        'ECOMMERCE_MERCHANT_HAS_RESERVATIONS',
+      )
+    }
+  }
 
   // 3. If changing channelName, check uniqueness
   if (data.channelName && data.channelName !== existing.channelName) {
