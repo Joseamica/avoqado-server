@@ -842,6 +842,7 @@ const CITA_DEL_AVISO = {
   guestEmail: true,
   startsAt: true,
   depositAmount: true,
+  depositRequestedAt: true,
   productId: true,
   productIds: true,
   tableId: true,
@@ -924,6 +925,8 @@ export async function anticiposSinUsarDeLaClienta({ venueId, customerId }: { ven
         guestName: contactoDeLaReserva(cita).name,
         startsAt: cita.startsAt,
         serviceName: cita.services.map(s => s.name).join(' + ') || null,
+        /** Es un «depósito», no un «anticipo» que pidió el personal (hz:0e9fdf20:D4). */
+        paidWhenBooking: !loPidioElPersonal(cita),
       },
     }))
   }

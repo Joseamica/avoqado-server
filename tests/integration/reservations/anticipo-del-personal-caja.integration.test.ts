@@ -189,6 +189,7 @@ describe('D1 · la caja se entera del anticipo sin usar (integration, real DB)',
           serviceName: 'Corte + Tinte',
           amount: '300',
           isTableOrder: false,
+          paidWhenBooking: false,
         },
       ],
       accounts: [],
@@ -332,6 +333,7 @@ describe('D1 · la caja se entera del anticipo sin usar (integration, real DB)',
             orderId,
             orderNumber,
             isTableOrder: false,
+            paidWhenBooking: false,
             guestName: 'Ana',
             startsAt: alas(16).toISOString(),
             serviceName: 'Peinado',
@@ -341,6 +343,17 @@ describe('D1 · la caja se entera del anticipo sin usar (integration, real DB)',
           },
         ],
       })
+    })
+
+    it.each<[string, Extra, boolean]>([
+      ['lo pagó al reservar', { depositRequestedAt: null }, true],
+      ['se lo pidió el personal', {}, false],
+    ])('dice si %s, antes de llegar y en su cuenta (hz:0e9fdf20:D4)', async (_caso, extra, paidWhenBooking) => {
+      const ana = await clienta()
+      const suya = await cita(alas(16), { customerId: ana, ...extra })
+      expect(await leer(ana)).toMatchObject({ deposits: [{ paidWhenBooking }], accounts: [] })
+      await llega(suya)
+      expect(await leer(ana)).toMatchObject({ deposits: [], accounts: [{ paidWhenBooking }] })
     })
 
     it('su cita tiene mesa: lo dice antes de llegar, y después lo dice su cuenta, aunque la cita ya no la tenga', async () => {

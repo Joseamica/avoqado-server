@@ -511,7 +511,7 @@
       ]
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "92efff85ffae3470ec4bbe7cbf64c253415c475288f3d4b09df2a449e7172e3e",
+      "sha256": "2dfb466fe1b1cfb60f772f1cf5306f80da3935c20ba8f0108de33f2266266365",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -1289,7 +1289,7 @@
       ]
     },
     "dashboard/reembolsos/reembolsar-un-pago": {
-      "sha256": "c0f7b0d061fdf1256512a08f8d399cfca071448734abba17d3f0308c02a127c2",
+      "sha256": "8a17aeceba2fe8b8f12dbe1a4a7baa4b7ece09ae213d40bda72859cba7c9176c",
       "requiredPermissions": [
         "payments:refund"
       ]
@@ -2411,7 +2411,7 @@
       ]
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "1fbb02cdc782cac3ea8e1df552a8b0bef27771b91f85d379e15351f77a8a2885",
+      "sha256": "79c920aa6a58fd5772a16d325215ede9a8b18cad7a9e9e216a7c4c507c99b94c",
       "requiredPermissions": [
         "reservations:update"
       ],

@@ -70,6 +70,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   - `POST /public/venues/:slug/reservations/quote` acepta una mesa sin servicios: contesta en `aPagarHoy` el depósito que va a cobrar el alta, o
     0 si no va a cobrar nada. Antes, 400. Con servicios contesta lo mismo. Si el alta de esa mesa manda `aPagarHoyEsperado` o
     `aPagarEnLaCitaEsperado` y el depósito ya cambió, contesta 409 `APPOINTMENT_AMOUNT_CHANGED` sin apartar nada, como la cita.
+  - `GET /mobile/.../customers/:id/unused-deposits` dice en `paidWhenBooking`, en las dos listas, si lo pagó al reservar (depósito) o se lo pidió
+    el personal (anticipo). Al intentar reembolsarlo en la caja, el aviso manda al panel, que es donde está el botón.
   - MCP (modo libre): `cancel_reservation` y `set_reservation_status` reciben `deposit` y, si hace falta decidir y no viene, contestan
     `needsDepositAnswer` sin cambiar nada. `answer_reservation_deposit`, cuando se prenda, acepta `keep` y sirve también para lo pagado al
     reservar y para una cita cancelada. Las herramientas del catálogo certificado contestan lo mismo.
