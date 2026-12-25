@@ -355,7 +355,7 @@ describe('aplicarReclamosDeVentas (integration, real DB)', () => {
     const textos = (await avisos(n)).map(a => a.message)
     expect(textos[0]).toContain('Le quedan 5 créditos: para quitárselos')
     expect(textos[2]).toContain('Todavía puede usar su paquete: para quitárselo')
-    expect(textos[4]).toContain('busca «+525512345678» en Paquetes › Compras')
+    expect(textos[4]).toContain('busca «+525512345678» en Paquetes de Créditos › Compras')
   })
 
   it('una liga dice su título, un pedido su folio y lo demás «un pago en línea»; los tres abren su venta', async () => {

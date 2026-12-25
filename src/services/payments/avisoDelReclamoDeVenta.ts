@@ -70,7 +70,7 @@ export function avisoDelReclamoDeVenta(d: DatosDelAviso): { title: string; messa
       : `${queda}: puede seguir usándo${las} mientras el banco decide.`
   const quitar =
     s &&
-    `${s.ilimitado ? 'Todavía puede usar su paquete' : queda}: para quitárse${las}, busca ${d.quien ? `«${d.quien}»` : 'su compra'} en Paquetes › Compras${s.vence ? ` (vence el ${dia(s.vence)})` : ''} y toca «Reembolsar». No le regreses dinero: ya lo tiene. Lo que ya reservó sigue en pie.`
+    `${s.ilimitado ? 'Todavía puede usar su paquete' : queda}: para quitárse${las}, busca ${d.quien ? `«${d.quien}»` : 'su compra'} en Paquetes de Créditos › Compras${s.vence ? ` (vence el ${dia(s.vence)})` : ''} y toca «Reembolsar». No le regreses dinero aunque esa ventana te lo pida: ya lo tiene. Lo que ya reservó sigue en pie.`
   const junta = (...partes: Array<string | null | false>) => partes.filter(Boolean).join(' ')
 
   switch (d.etapa) {

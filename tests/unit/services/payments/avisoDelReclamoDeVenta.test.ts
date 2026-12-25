@@ -20,7 +20,7 @@ const aviso = (extra: Partial<DatosDelAviso> = {}) =>
   })
 const CONTESTA = 'Contéstale al banco antes del 14 de enero: el enlace llegó al correo con el que activaste tus cobros en línea.'
 const QUITAR =
-  'Le quedan 5 clases: para quitárselas, busca «Ana» en Paquetes › Compras (vence el 3 de febrero) y toca «Reembolsar». No le regreses dinero: ya lo tiene. Lo que ya reservó sigue en pie.'
+  'Le quedan 5 clases: para quitárselas, busca «Ana» en Paquetes de Créditos › Compras (vence el 3 de febrero) y toca «Reembolsar». No le regreses dinero aunque esa ventana te lo pida: ya lo tiene. Lo que ya reservó sigue en pie.'
 const LAS_USA = 'Le quedan 5 clases: puede seguir usándolas mientras el banco decide.'
 
 describe('etapaDelReclamo', () => {
@@ -80,7 +80,7 @@ describe('avisoDelReclamoDeVenta: paquete', () => {
     expect(perdido({ unidad: 'créditos', restantes: 1 })).toContain('Le queda 1 crédito: para quitárselo, busca')
     expect(aviso({ saldo: { ...CLASES, ilimitado: true } })?.message).toContain('Puede seguir usando su paquete mientras el banco decide.')
     expect(perdido({ ilimitado: true })).toContain('Todavía puede usar su paquete: para quitárselo, busca')
-    expect(perdido({ vence: null })).toContain('en Paquetes › Compras y toca')
+    expect(perdido({ vence: null })).toContain('en Paquetes de Créditos › Compras y toca')
   })
 
   it('sin nada por usar: no habla de quitar', () => {
@@ -136,7 +136,7 @@ describe('avisoDelReclamoDeVenta: lo demás', () => {
 
   it('sin quién, centavos y otra moneda; nunca dice Stripe', () => {
     expect(aviso({ quien: null })?.title).toBe('Reclamaron al banco los $1,200 del paquete «8 clases»')
-    expect(aviso({ quien: null, etapa: 'PERDIDO' })?.message).toContain('busca su compra en Paquetes › Compras')
+    expect(aviso({ quien: null, etapa: 'PERDIDO' })?.message).toContain('busca su compra en Paquetes de Créditos › Compras')
     expect(aviso({ importeCents: 49_950 })?.title).toContain('los $499.50 del')
     expect(aviso({ importeCents: 5_000, moneda: 'USD' })?.title).toContain('los $50 USD del')
     for (const etapa of ['CONSULTA', 'RETIRADO', 'PERDIDO', 'GANADO', 'CONSULTA_CERRADA'] as const)
