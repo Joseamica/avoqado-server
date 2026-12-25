@@ -10,20 +10,20 @@ requiredPermissions:
 featureCode: ONLINE_ORDERING
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: 77aad163892d1b5b20ccd789f96304ae6c323bca
+sourceRef: d4297b0fae792acaa0d39590f9f51ea4bfd071cc
 keywords:
   - usar mi paquete en la tienda en línea
   - pagado con paquete
   - la tienda le cobró algo que ya tenía en su paquete
   - no le sale su paquete en la tienda
-  - con tu paquete te quedarán
+  - reembolsé el pedido y no le regresó su crédito
   - pagarlo aparte
   - no tienes que pagar nada
+  - con tu paquete te quedarán
   - cóbralo o cancélalo completo
   - no me deja quitar un producto del pedido en línea
   - pedido en línea en $0
   - no le regresó su crédito al cancelar
-  - reembolsé el pedido y no le regresó su crédito
   - se le descontó un crédito y no recogió
   - pedir su shake con su paquete
   - tu paquete ya no alcanza para este pedido
@@ -60,7 +60,7 @@ Esta guía es para USAR los créditos. Para que la tienda VENDA el paquete, ve l
 - Regresa solo si el pedido no se pagó ni quedó cerrado en $0: ella lo cancela, no pasa a pagar y se vence, el negocio lo rechaza o lo cancela, o se cancela la clase para la que lo pidió. En *Transacciones* sale *Reembolso* con «Pedido en línea» y su folio, «: no se pagó».
 - También regresa si pagó los extras con tarjeta en línea (con «No, entran solos»), no recibió su pedido y se le devuelve todo: sale «: se devolvió». Si en la caja ya tocaron *Ya llegó*, cuenta como recibido: regrésalo tú con *Ajustar Balance*. Igual con uno para la salida de su clase que pagó en la caja, si se le devuelve completo antes de que se prepare. En los demás pagados en la caja, y con «Sí, alguien del personal lo acepta», devolver el dinero no regresa el crédito: regrésalo tú con *Ajustar Balance*.
 - No regresa solo si el pedido ya se entregó. Tampoco si quedó en $0 y ya entró a prepararse o espera la salida de su clase (entró solo, lo aceptaste o tocaste *Ya llegó*): cuenta como pagado, y ni la caja ni ella lo pueden cancelar. Si no pasó por él o ya no lo quiere, el gerente lo regresa con *Ajustar Balance*. El de $0 que sigue en «Se prepara al llegar» sí regresa si se cancela o se vence.
-- En el panel, la ventana del reembolso te lo dice antes de confirmar. Si pagó con tarjeta en línea: «Lo que pagó con su paquete regresa solo a su paquete.» o «Lo que pagó con su paquete no regresa solo. Si quieres devolvérselo, usa «Ajustar Balance» en Paquetes de Créditos.». Si pagó en la caja, en *Emitir reembolso* de *Transacciones* sale ese mismo «no regresa solo…», o «Si reembolsas toda la venta (sin contar la propina) antes de que se prepare, lo que pagó con su paquete regresa solo a su paquete. Si reembolsas sólo una parte, no regresa.». Si lo reembolsas en la tablet o en la terminal, no lo dice: guíate por lo de arriba.
+- En el panel, la ventana del reembolso te lo dice antes de confirmar. Si pagó con tarjeta en línea: «Lo que pagó con su paquete regresa solo a su paquete.» o «Lo que pagó con su paquete no regresa solo. Si quieres devolvérselo, usa «Ajustar Balance» en Paquetes de Créditos.». Si pagó en la caja, en *Emitir reembolso* de *Transacciones* sale ese mismo «no regresa solo…», o «Cuando toda la venta quede reembolsada (sin contar la propina) antes de que se prepare, lo que pagó con su paquete regresa solo a su paquete. Si falta una parte, no regresa.». Ojo en *Reembolsos por importe*: con *Incluir propina en el reembolso* marcada, una parte de lo que escribas se va a la propina, y el aviso dice «Cuando toda la venta quede reembolsada, con la propina…». Para que regrese, reembolsa el cobro completo, con su propina, o desmarca la casilla y reembolsa toda la venta. Si lo reembolsas en la tablet o en la terminal, no lo dice: guíate por lo de arriba.
 - Para usar *Ajustar Balance*, abre su compra en *Compras* con la flecha (pide permiso para editar paquetes).
 - Si ese paquete ya se le reembolsó, su crédito no regresa.
 
