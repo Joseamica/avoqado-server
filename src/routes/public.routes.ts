@@ -221,6 +221,7 @@ const otpAccessLimit = rateLimit({ windowMs: 60_000, max: 60, keyGenerator: porV
 // Reservar (hz:a71fa74a:D2): apartar el horario y reservar gastaban de `writeLimit` (5 por IP), y la tercera clienta del minuto en el
 // mismo WiFi se quedaba sin cita. UN cupo para los tres pasos: apartar, soltar (cambiar de horario; con los 10 de `cancelLimit` la página
 // no la dejaba seguir) y reservar. 60 = dos pasos por persona, ~30 personas por minuto, como `otpAccessLimit`.
+// También pagar el anticipo que pidió el personal (hz:0e9fdf20:D1): en el WiFi del negocio comparten IP.
 const reservaLimit = rateLimit({
   windowMs: 60_000,
   max: 60,
@@ -395,7 +396,7 @@ router.post(
 // hz:0e9fdf20:D1: pagar el anticipo que pidió el personal. Sin exigir el plan, como ver y cancelar: la cita ya existe.
 router.post(
   '/venues/:venueSlug/reservations/:cancelSecret/deposit/checkout',
-  cancelLimit,
+  reservaLimit,
   validateRequest(z.object({ params: publicReservationParamsSchema, body: publicDepositCheckoutBodySchema })),
   reservationPublicController.payRequestedDeposit,
 )

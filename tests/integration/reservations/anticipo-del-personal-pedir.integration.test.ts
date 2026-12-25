@@ -769,6 +769,27 @@ describe('D1 · pedir un anticipo (integration, real DB)', () => {
       expect(pagina.reschedule).not.toHaveProperty('reason')
     })
 
+    describe('si se cancela, ¿el negocio se queda con el anticipo?', () => {
+      const politica = (data: { forfeitDeposit: boolean; minHoursBeforeCancel: number | null }) =>
+        prisma.reservationSettings.update({ where: { venueId }, data })
+      afterEach(() => politica({ forfeitDeposit: false, minHoursBeforeCancel: 2 }))
+
+      it.each<[string, boolean, number | null, Partial<Prisma.ReservationUncheckedCreateInput>, number | null]>([
+        ['sí, desde 24 h antes', true, 24, {}, 24],
+        ['sí, pero sin plazo: sólo si ya empezó', true, null, {}, 0],
+        ['no: se devuelve', false, 24, {}, null],
+        ['el estudio movió la clase: se devuelve', true, 24, { classTimeChangedAt: new Date() }, null],
+      ])('%s', async (_caso, forfeitDeposit, minHoursBeforeCancel, extra, esperado) => {
+        await politica({ forfeitDeposit, minHoursBeforeCancel })
+        expect((await laPagina((await pedida(extra)).cancelSecret)).depositForfeitHours).toBe(esperado)
+      })
+
+      it('sin anticipo del personal, el campo no viaja', async () => {
+        await politica({ forfeitDeposit: true, minHoursBeforeCancel: 24 })
+        expect(await laPagina((await pedida({ depositRequestedAt: null })).cancelSecret)).not.toHaveProperty('depositForfeitHours')
+      })
+    })
+
     describe('«Cambiar horario» en una clase', () => {
       const enUnaClase = async (extra: Partial<Prisma.ReservationUncheckedCreateInput>) => {
         const clase = await prisma.classSession.create({
