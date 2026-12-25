@@ -1124,6 +1124,19 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
   })
 
   describe('ya llegó y su cuenta se abrió sin descontar el anticipo', () => {
+    it('su servicio pasó a gratis después de pagarlo: no hay de dónde descontarlo, y se pregunta hasta que se devuelve', async () => {
+      const c = await pagada(EMPEZADA())
+      const precio = (price: number) => prisma.product.update({ where: { id: productId }, data: { price: pesos(price) } })
+      await precio(0)
+      expect((await llego(c.id)).status).toBe(200)
+      await precio(350)
+      expect(await cuentas(c.id)).toEqual([{ estado: 'PENDING', total: 0, enLinea: 0, falta: 0 }])
+      await seguirAbierta(c.id)
+      expect((await RESPUESTAS.CHARGED_ALL(c.id)).status).toBe(200)
+      expect(await leer(c.id)).toMatchObject(DEVUELTO)
+      expect(await pregunta(c.id)).toBeNull()
+    })
+
     it('la pregunta enseña su cuenta', async () => {
       const { c, cuenta } = await cuentaSinDescontar()
       expect(await pregunta(c.id)).toMatchObject({

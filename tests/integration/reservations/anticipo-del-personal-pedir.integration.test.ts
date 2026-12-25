@@ -33,7 +33,7 @@ import type { McpScope } from '@/mcp/scope'
 import { registerReservationTools } from '@/mcp/tools/reservations'
 import prisma from '@/utils/prismaClient'
 import { logAction } from '@/services/dashboard/activity-log.service'
-import { cancelClassSession } from '@/services/dashboard/classSession.dashboard.service'
+import { addAttendee, cancelClassSession } from '@/services/dashboard/classSession.dashboard.service'
 import * as reservas from '@/services/dashboard/reservation.dashboard.service'
 import { pedirAnticipo } from '@/services/reservation/anticipoDelPersonal.service'
 import { checkInReservationAndOpenOrder } from '@/services/reservation/checkIn.service'
@@ -53,6 +53,7 @@ describe('D1 · pedir un anticipo (integration, real DB)', () => {
   let packId: string
   let corteId: string
   let tinteId: string
+  let valoracionId: string
   let merchantId: string
   let miradorId: string
   let server: Server
@@ -188,6 +189,7 @@ describe('D1 · pedir un anticipo (integration, real DB)', () => {
       ).id
     corteId = await servicio('Corte', 350)
     tinteId = await servicio('Tinte', 1200.5)
+    valoracionId = await servicio('Valoración', 0)
     customerId = (await prisma.customer.create({ data: { venueId, firstName: 'Ana' }, select: { id: true } })).id
     packId = (
       await prisma.creditPack.create({
@@ -304,6 +306,17 @@ describe('D1 · pedir un anticipo (integration, real DB)', () => {
       const r = await cita({ productId: null })
 
       expect(await total(r.id)).toBeNull()
+      expect((await llegada(r.id)).orderId).toBeNull()
+    })
+
+    it('un servicio gratis: su llegada no abre cuenta, así que no se le puede pedir (hz:99e19f75:D2)', async () => {
+      const r = await cita({ productId: valoracionId })
+
+      expect((await total(r.id))?.toFixed(2)).toBe('0.00')
+      await expect(pedir(r.id)).rejects.toMatchObject({
+        code: 'DEPOSIT_NOT_DEDUCTIBLE',
+        message: 'Agrega un servicio con precio a la cita para poder descontarle el anticipo.',
+      })
       expect((await llegada(r.id)).orderId).toBeNull()
     })
 
@@ -449,6 +462,40 @@ describe('D1 · pedir un anticipo (integration, real DB)', () => {
       await expect(pedir(id, 700.01)).rejects.toMatchObject({ code: 'DEPOSIT_ABOVE_TOTAL' })
       await pedir(id, 700)
       expect((await leer(id)).depositAmount?.toFixed(2)).toBe('700.00')
+    })
+
+    it('inscrita a mano: con su paquete ya no debe nada y no se le pide; sin usarlo, sí (hz:99e19f75:D3)', async () => {
+      const startsAt = new Date(Date.now() + 48 * HORA)
+      const clase = await prisma.classSession.create({
+        data: { venueId: venueId!, productId: corteId, startsAt, endsAt: new Date(+startsAt + HORA), duration: 60, capacity: 5 },
+      })
+      await prisma.creditPackPurchase.create({
+        data: {
+          venueId: venueId!,
+          customerId,
+          creditPackId: packId,
+          amountPaid: 1000,
+          itemBalances: { create: { productId: corteId, originalQuantity: 5, remainingQuantity: 5 } },
+        },
+      })
+      const inscribir = async (usePackage: boolean) =>
+        (
+          await addAttendee(
+            venueId!,
+            clase.id,
+            { customerId, partySize: 1, checkInImmediately: false, usePackage, addAnother: true },
+            staffId!,
+          )
+        ).reservation
+
+      const conPaquete = await inscribir(true)
+      await expect(pedir(conPaquete.id)).rejects.toMatchObject({
+        code: 'DEPOSIT_NOT_DEDUCTIBLE',
+        message: 'Esta cita ya está pagada con su paquete.',
+      })
+      const sinPaquete = await inscribir(false)
+      await pedir(sinPaquete.id)
+      expect((await leer(sinPaquete.id)).depositStatus).toBe('PENDING')
     })
 
     it('dos a la vez: una gana y la otra dice que ya se pidió', async () => {
