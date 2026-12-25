@@ -207,6 +207,7 @@ type ReservaDeClase = {
   partySize: number
   depositStatus: string | null
   depositAmount: Prisma.Decimal | null
+  refundStatus: string | null
   product: { id: string; price: Prisma.Decimal; requireCreditForBooking: boolean } | null
 }
 

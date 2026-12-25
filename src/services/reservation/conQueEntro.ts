@@ -34,6 +34,7 @@ interface Persona {
   partySize: number
   depositStatus: string | null
   depositAmount: Prisma.Decimal | null
+  refundStatus: string | null
   aggregatorBooking: { provider: AggregatorProvider } | null
 }
 
@@ -41,6 +42,7 @@ interface Persona {
 export const PARA_SABER_CON_QUE_ENTRO = {
   depositStatus: true,
   depositAmount: true,
+  refundStatus: true,
   checkedInAt: true,
   statusLog: true,
 } satisfies Prisma.ReservationSelect
@@ -187,7 +189,8 @@ export async function conQueEntraron(
     const gratis = !clase.requireCreditForBooking && Number(p.depositAmount ?? clase.price) <= 0
     const cuenta = pago.get(p.id)
     if (cuenta && !(gratis && cuenta.kind === 'NO_CHARGE')) return cuenta
-    if (p.depositStatus === 'PAID' || p.depositStatus === 'FORFEITED')
+    // hz:0e9fdf20:D1: uno que ya se le está devolviendo no es su pago.
+    if (!p.refundStatus && (p.depositStatus === 'PAID' || p.depositStatus === 'FORFEITED'))
       return { kind: 'ONLINE_PAYMENT', amount: Number(p.depositAmount ?? 0) }
     return { kind: gratis ? 'FREE' : 'NONE' }
   }

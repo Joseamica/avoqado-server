@@ -243,6 +243,8 @@ beforeAll(async () => {
   await llega(await persona('Pagó en línea y ya llegó', enLinea))
   await persona('Anticipo que cubre una parte', { ...enLinea, depositAmount: 100 })
   await llega(await persona('Anticipo de una parte y ya llegó', { ...enLinea, depositAmount: 100 }))
+  // hz:0e9fdf20:D1: el anticipo que pidió el personal, devolviéndose con la reserva viva.
+  await persona('Anticipo que ya le devuelven', { ...enLinea, depositRequestedAt: enLinea.depositPaidAt, refundStatus: 'PENDING' })
   await persona('Tarjeta apartada', { depositStatus: 'CARD_HOLD', depositAmount: 250 })
   await persona('Gratis', { depositAmount: 0 })
   await persona('Nada', { status: 'PENDING' })
@@ -333,11 +335,14 @@ describe('la lista de una clase', () => {
       'Pagó en línea y ya llegó': { kind: 'ONLINE_PAYMENT', amount: 250 },
       'Anticipo que cubre una parte': { kind: 'ONLINE_PAYMENT', amount: 100 },
       'Anticipo de una parte y ya llegó': { kind: 'PARTIAL_ORDER' },
+      'Anticipo que ya le devuelven': { kind: 'NONE' },
       'Tarjeta apartada': { kind: 'NONE' },
       Gratis: { kind: 'FREE' },
       Nada: { kind: 'NONE' },
       Pase: { kind: 'PASS', provider: 'TOTALPASS' },
     })
+    // Lo que sólo sirve para decidirlo no sale en la respuesta.
+    expect(reservations.flatMap(r => Object.keys(r).filter(k => /^(deposit|refund)/.test(k)))).toEqual([])
   })
 
   it('trae a qué hora llegó, y a quien ya se marcó «Completada» aparte: el cupo de las apps viejas no cambia', async () => {

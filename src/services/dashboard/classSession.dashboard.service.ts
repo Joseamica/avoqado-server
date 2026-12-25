@@ -227,6 +227,7 @@ export async function getClassSession(venueId: string, sessionId: string) {
   const conAccess = <R extends Prisma.ReservationGetPayload<{ select: typeof PARA_SABER_CON_QUE_ENTRO & { id: true } }>>({
     depositStatus: _s,
     depositAmount: _a,
+    refundStatus: _f,
     checkedInAt,
     statusLog,
     ...r
