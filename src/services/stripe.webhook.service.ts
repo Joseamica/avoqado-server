@@ -1288,7 +1288,7 @@ function avisoEnLaAppDeLaPruebaSinTarjeta(args: {
  *   (`sendPlanFreeTrialEndingEmail`) and the in-app notice carries the same text. Without an amount it still goes out (it
  *   promises no charge), without the amount sentence. 🔴 If the card cannot be read, nothing says «sin tarjeta»: nothing is sent
  *   and the event FAILS (like a failed retrieve) so stripe-webhook-reconciliation replays it; nothing was sent, so a replay
- *   cannot duplicate. Without `sinTarjeta`, everything as today.
+ *   cannot duplicate. Without `sinTarjeta`, everything as today, except that a deleted only card is not promised a charge.
  */
 async function sendPlanTrialEndingNotifications(
   venueFeature: Prisma.VenueFeatureGetPayload<{ include: { feature: true; venue: true } }>,

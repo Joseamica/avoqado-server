@@ -352,19 +352,20 @@ describe('trial_will_end de la prueba sin tarjeta', () => {
     expect(ultimoEstadoDelEvento()).toBe('SUCCESS')
   })
 
-  it('una prueba con tarjeta de hoy (sin sinTarjeta): el aviso de hoy, con las mismas llamadas', async () => {
+  it('una prueba con tarjeta de hoy (sin sinTarjeta): el aviso de hoy; de más, sólo comprueba que la tarjeta siga', async () => {
     const deHoy = prueba({ default_payment_method: 'pm_1', metadata: { venueId: 'venue-1', featureCode: 'PLAN_PRO' } })
     mockSubRetrieve.mockResolvedValue(deHoy)
+    sdk.__paymentMethodsRetrieve.mockResolvedValue({ id: 'pm_1', type: 'card', customer: 'cus_1', card: { brand: 'visa', last4: '4242' } })
 
     await handleStripeWebhookEvent(evento(deHoy))
 
-    // Las mismas llamadas a Stripe: la suscripción vigente y la vista previa, con sus argumentos de hoy; nada del cliente.
+    // Las mismas llamadas a Stripe: la suscripción vigente y la vista previa, con sus argumentos de hoy; y con qué se cobraría.
     expect(mockSubRetrieve).toHaveBeenCalledTimes(1)
     expect(mockSubRetrieve).toHaveBeenCalledWith('sub_prueba')
     expect(mockPreview).toHaveBeenCalledTimes(1)
     expect(mockPreview).toHaveBeenCalledWith({ subscription: 'sub_prueba' })
-    expect(sdk.__customersRetrieve).not.toHaveBeenCalled()
-    expect(sdk.__paymentMethodsRetrieve).not.toHaveBeenCalled()
+    expect(sdk.__customersRetrieve).toHaveBeenCalledTimes(1)
+    expect(sdk.__paymentMethodsRetrieve).toHaveBeenCalledTimes(1)
     // El correo y el aviso de hoy.
     expect(correoSinTarjeta).not.toHaveBeenCalled()
     expect(correoDeHoy).toHaveBeenCalledTimes(1)
@@ -385,6 +386,18 @@ describe('trial_will_end de la prueba sin tarjeta', () => {
     expect(correoSinTarjeta).not.toHaveBeenCalled()
     expect(avisosEnLaApp()[0]).toBe(
       `Tu prueba de Avoqado Pro termina el ${FECHA}. Ese día se cobrará a tu tarjeta; cancela antes desde Facturación si no quieres continuar.`,
+    )
+  })
+
+  it('empezó con tarjeta y la dueña borró la única: el correo y el aviso dicen que falta una (hz:e5b93316:D6)', async () => {
+    const borrada = prueba({ metadata: { venueId: 'venue-1', featureCode: 'PLAN_PRO' } })
+    mockSubRetrieve.mockResolvedValue(borrada)
+
+    await handleStripeWebhookEvent(evento(borrada))
+
+    expect(correoDeHoy).toHaveBeenCalledWith('negocio@example.com', expect.objectContaining({ isTrialEnd: true, sinTarjeta: true }))
+    expect(avisosEnLaApp()[0]).toBe(
+      `Tu prueba de Avoqado Pro termina el ${FECHA} y no tienes una tarjeta guardada para seguir por $926.84. Guarda una antes de ese día para no perder tu plan.`,
     )
   })
 })
