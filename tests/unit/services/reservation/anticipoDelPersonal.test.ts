@@ -30,6 +30,7 @@ const cita = (extra: Record<string, unknown> = {}) => ({
   confirmationCode: 'RES-UNO',
   cancelSecret: 'secreto 1',
   status: 'CONFIRMED',
+  startsAt: new Date(),
   endsAt: new Date(Date.now() + HORA),
   changedToReservationId: null,
   depositAmount: null,

@@ -14,6 +14,7 @@ import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { reservaCambiada } from '@/services/dashboard/reservation.dashboard.service'
+import { getReservationSettings } from '@/services/dashboard/reservationSettings.service'
 import { devolucionPedida } from '@/services/payments/devolucionDelDeposito'
 import { canVenueChargeOnline, resolveChargeableStripeMerchant } from '@/services/payments/ecommerceCapability'
 import { getProvider } from '@/services/payments/provider-registry'
@@ -32,9 +33,10 @@ import { CONTACTO_DE_LA_FICHA, contactoDeLaReserva } from './contactoDeLaReserva
 import type { CheckInCommand } from './checkIn.service'
 import { cuentaVivaDeLaLlegada, rechazoPorLaCuentaDeLaCita } from './createOrderFromReservation'
 import { totalDeLaLlegada } from './cuentaDeLaLlegada'
-import { decidirDeposito, trasDecidir } from './decisionDelDeposito'
+import { decidirDeposito, opcionesAlCancelar, trasDecidir, type DecisionDelDeposito } from './decisionDelDeposito'
 import { laCitaEsta } from './estadoDeCita'
 import { creditosDeLaReserva } from './loYaPagadoDeLaReserva'
+import { politicaDeCancelacionDeLaReserva } from './politicaTrasCambioDelEstudio'
 import {
   depositoSinDecidir,
   enPesos,
@@ -209,32 +211,71 @@ async function inicioDeLaPregunta(
   return venueStartOfDay(venue?.timezone, startsAt)
 }
 
-/**
- * hz:0e9fdf20:D1 · «¿Qué pasó en la caja?»: sale desde el día de la cita, en la hora del negocio, mientras nadie conteste. En «No
- * asistió» y cancelada no, aunque su dinero siga sin decidir: una app sin D4 ofrecería ahí respuestas falsas (hz:0e9fdf20:D4).
- */
-async function preguntaDeLaCaja({
-  id,
-  venueId,
-  status,
-  startsAt,
-  depositAmount,
-}: Pick<Reservation, 'id' | 'venueId' | 'status' | 'startsAt' | 'depositAmount'>) {
-  const llave = { venueId, reservationId: id }
-  if (status === 'NO_SHOW' || status === 'CANCELLED' || !(await depositoSinDecidir(prisma, llave))) return null
-  const since = await inicioDeLaPregunta(prisma, { venueId, startsAt })
-  if (since > new Date()) return null
-  const cuenta = await cuentaVivaDeLaLlegada(prisma, llave)
-  return {
-    amount: depositAmount,
-    since,
-    orderWithoutDeposit: cuenta
-      ? await prisma.order.findFirst({ where: { id: cuenta, venueId }, select: { id: true, orderNumber: true } })
-      : null,
-  }
+/** Lo que hoy se puede contestar sobre lo que el CLIENTE pagó en línea. Sólo lo que el servidor va a aceptar (hz:0e9fdf20:D4). */
+export interface DepositDecision {
+  amount: Prisma.Decimal
+  /** Vacío: hoy no hay nada que preguntar. */
+  options: Array<'NOT_CHARGED' | 'CHARGED_REMAINDER' | 'CHARGED_ALL' | 'NO_SHOW' | DecisionDelDeposito>
+  /** Qué pasa con el dinero si la cancelan ahora. `null`: ya no se puede cancelar. */
+  onCancel: 'REFUND' | 'ASK' | null
+  /** Vacío, salvo con `onCancel: 'ASK'`. */
+  cancelOptions: DecisionDelDeposito[]
 }
 
-export async function anticipoEnLaFicha(cita: CitaConAnticipo & Pick<Reservation, 'cancelSecret' | 'startsAt'>) {
+/**
+ * hz:0e9fdf20:D4 · `depositDecision`, y `depositQuestion` («¿Qué pasó en la caja?», D1) para las apps que todavía no la conocen. La caja se
+ * pregunta desde el día de la cita, en la hora del negocio. `depositQuestion` no sale en «No asistió» ni cancelada, ni con lo pagado al
+ * reservar si no hay servicio que descontar: esas apps ofrecerían ahí respuestas falsas.
+ */
+async function loQueSePregunta(cita: Reservation) {
+  const { id, venueId, status, startsAt, cancelledAt, classSessionId, depositAmount: amount, depositProcessorRef } = cita
+  const nada = { depositDecision: null, depositQuestion: null }
+  if (!amount || cita.depositStatus !== 'PAID' || cita.refundStatus || cita.depositSettledAt) return nada
+  const llave = { venueId, reservationId: id }
+  const viva = status === 'PENDING' || status === 'CONFIRMED'
+  const sinDecidir = await depositoSinDecidir(prisma, llave)
+  // Quien pagó todo no tiene nada que contestar mientras su cita vive, pero cancelarla sí mueve su dinero.
+  if (!sinDecidir && !viva) return nada
+
+  const ahora = new Date()
+  const since = await inicioDeLaPregunta(prisma, { venueId, startsAt })
+  // «Sí vino» no se puede contestar si el negocio canceló su clase.
+  const sinClase =
+    status === 'NO_SHOW' &&
+    classSessionId != null &&
+    (await prisma.classSession.count({ where: { id: classSessionId, venueId, status: 'CANCELLED' } })) > 0
+  const seCobra = sinDecidir && status !== 'CANCELLED' && !sinClase && since <= ahora
+  const hayQueDescontar = seCobra && !!(await totalDeLaLlegada(prisma, llave))?.gt(0)
+  // Sin su cobro no hay por dónde devolverlo.
+  const devolverONo: DepositDecision['options'] = depositProcessorRef ? ['REFUND', 'KEEP'] : ['KEEP']
+  const options: DepositDecision['options'] = []
+  if (status === 'NO_SHOW' || status === 'CANCELLED') options.push(...devolverONo)
+  if (status === 'CANCELLED' && cancelledAt && startsAt <= cancelledAt) options.push('SETTLED')
+  if (hayQueDescontar) options.push('NOT_CHARGED')
+  if (seCobra) options.push('CHARGED_REMAINDER')
+  if (seCobra && depositProcessorRef) options.push('CHARGED_ALL')
+  if (seCobra && viva) options.push('NO_SHOW')
+
+  const cancelOptions = viva
+    ? opcionesAlCancelar(cita, politicaDeCancelacionDeLaReserva((await getReservationSettings(venueId)).cancellation, cita, ahora), ahora)
+    : []
+  const depositDecision: DepositDecision = {
+    amount,
+    options,
+    onCancel: viva ? (cancelOptions.length ? 'ASK' : 'REFUND') : null,
+    cancelOptions,
+  }
+  if (!seCobra || status === 'NO_SHOW' || !(hayQueDescontar || loPidioElPersonal(cita))) return { depositDecision, depositQuestion: null }
+  const cuenta = await cuentaVivaDeLaLlegada(prisma, llave)
+  const orderWithoutDeposit = cuenta
+    ? await prisma.order.findFirst({ where: { id: cuenta, venueId }, select: { id: true, orderNumber: true } })
+    : null
+  return { depositDecision, depositQuestion: { amount, since, orderWithoutDeposit } }
+}
+
+export const depositDecisionDe = async (cita: Reservation): Promise<DepositDecision | null> => (await loQueSePregunta(cita)).depositDecision
+
+export async function anticipoEnLaFicha(cita: Reservation) {
   const { venueId } = cita
   const { rechazo, total } = await revisarCita(prisma, {
     venueId,
@@ -254,7 +295,7 @@ export async function anticipoEnLaFicha(cita: CitaConAnticipo & Pick<Reservation
       min: total && topes.min,
       max: total && Prisma.Decimal.min(total, topes.max),
     },
-    depositQuestion: loPidioElPersonal(cita) ? await preguntaDeLaCaja(cita) : null,
+    ...(await loQueSePregunta(cita)),
   }
 }
 

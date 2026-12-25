@@ -399,6 +399,9 @@ export async function fichaPendiente(
     // hz:0e9fdf20:D1: el depósito de aquí es el de reservar en línea, no uno que pidió el personal.
     depositRequestedByStaff: false,
     depositPayable: { ok: false, motivo: 'NOT_REQUESTED' },
+    // hz:0e9fdf20:D4: lo mismo que dirá su página ya reservada; sin pagar no hay nada que decidir.
+    depositForfeitHours: settings.cancellation.forfeitDeposit ? (settings.cancellation.minHoursBeforeStart ?? 0) : null,
+    depositPendingDecision: false,
     aPagarEnLaCita: enLaCitaAceptado(contexto.cobroAceptado, status, null),
     cancellation: {
       allowed: espera,

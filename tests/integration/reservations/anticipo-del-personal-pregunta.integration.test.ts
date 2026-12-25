@@ -1613,7 +1613,6 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
     it.each<[string, () => Extra]>([
       ['sin pagar', SIN_PAGAR],
       ['sin depósito', () => SIN_DEPOSITO],
-      ['pagado al reservar en línea', () => EN_LINEA],
       ['en disputa', () => ({ depositStatus: 'DISPUTED' })],
       ['con su devolución pedida, aunque haya fallado', () => ({ refundStatus: 'FAILED' })],
       ['cancelada', () => ({ status: 'CANCELLED' })],

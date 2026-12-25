@@ -3188,6 +3188,7 @@ describe('reservation availability controller boundaries', () => {
     expect(res.json.mock.calls[0][0].cancellationPolicy).toEqual({
       allowCustomerCancel: true,
       minHoursBeforeStart: 12,
+      forfeitDeposit: true,
       creditRefundMode: 'TIME_BASED',
       creditFreeRefundHoursBefore: 24,
       creditLateRefundPercent: 0,

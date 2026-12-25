@@ -54,6 +54,7 @@ import { depositPayable, ligaParaPagarElAnticipo } from '@/services/reservation/
 import {
   CITA_EMPEZADA_CON_ANTICIPO,
   DEPOSIT_NEEDS_ANSWER,
+  depositoSinDecidir,
   empezoConAnticipo,
   rechazarCambioSiEmpezo,
 } from '@/services/reservation/preguntaDelAnticipo'
@@ -764,7 +765,7 @@ export async function getVenueInfo(req: Request, res: Response, next: NextFuncti
       // internet cada campo nuevo de la config — así se filtró
       // `customerApprovalNotificationRoles`. Ver `publicBookingPayload.ts`.
       publicBooking: toPublicBookingPayload(settings.publicBooking as Record<string, unknown>),
-      // Lista blanca de 5 llaves (sin cobros por no llegar ni ajustes internos). Ver `publicCancellationPolicy.ts`.
+      // Lista blanca (sin cobros por no llegar ni ajustes internos). Ver `publicCancellationPolicy.ts`.
       cancellationPolicy: toPublicCancellationPolicy(settings.cancellation),
       // Venue-chat availability. `canMessage` is the single gate the booking
       // surfaces use to decide whether to render a "message us" affordance, so
@@ -2153,10 +2154,15 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
     // hz:0e9fdf20:D1 (R11, campos nuevos): el anticipo que pidió el personal y si ella lo puede pagar ahora, o por qué no.
     depositRequestedByStaff: reservation.depositRequestedAt != null,
     depositPayable: await depositPayable(reservation),
-    // hz:0e9fdf20:D1 (campo nuevo): cancelar con menos horas que éstas pierde el anticipo; 0 = sólo no asistir; `null` = nunca lo pierde.
-    ...(reservation.depositRequestedAt && {
+    // hz:0e9fdf20:D1 y D4 (opcional): si cancela con menos horas que éstas, el negocio decide si se queda con su depósito; 0 = sólo si no
+    // asiste; `null` = cancelar se lo devuelve.
+    ...(reservation.depositAmount && {
       depositForfeitHours: settings.cancellation.forfeitDeposit ? (politica.minHoursBeforeStart ?? 0) : null,
     }),
+    // hz:0e9fdf20:D4 (campo nuevo): pagó, ya no va a ir y el negocio todavía no dice si se lo devuelve.
+    depositPendingDecision:
+      (reservation.status === 'CANCELLED' || reservation.status === 'NO_SHOW') &&
+      (await depositoSinDecidir(prisma, { venueId: reservation.venueId, reservationId: reservation.id })),
     // hz:cf6cbc51:D1 (campo nuevo, opcional): lo que la clienta aceptó pagar en la cita, tal cual se guardó al reservar.
     // También en una clase: si se le devolvió lo que pagó, vuelve a deberse (hz:0e9fdf20:D4).
     aPagarEnLaCita: enLaCitaAceptado(reservation.cobroAceptado, reservation.status, reservation),

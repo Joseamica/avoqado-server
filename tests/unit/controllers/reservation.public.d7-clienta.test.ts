@@ -223,6 +223,8 @@ afterEach(() => {
 describe('D7 · GET de la liga de la clienta con una cita por pagar', () => {
   it('GET de una cita por pagar responde PENDING/PENDING con las llaves de hoy, sin reschedule y con cancellation.allowed', async () => {
     // La forma de hoy: la misma cita ya nacida, por el camino de siempre.
+    const seLoQueda = { forfeitDeposit: true, minHoursBeforeStart: 1 }
+    getReservationSettings.mockResolvedValue(ajustes(seLoQueda))
     leerLaReserva.mockResolvedValueOnce(reservaReal())
     const hoy = llamar(publicController.getReservation)
     await hoy.promesa
@@ -231,7 +233,7 @@ describe('D7 · GET de la liga de la clienta con una cita por pagar', () => {
     delete deHoy.reschedule
 
     // La política no deja cancelar en línea: abandonar una liga sin pagar no depende de ella.
-    getReservationSettings.mockResolvedValue(ajustes({ allowCustomerCancel: false }))
+    getReservationSettings.mockResolvedValue(ajustes({ ...seLoQueda, allowCustomerCancel: false }))
     const { res, next, promesa } = llamar(publicController.getReservation)
     await promesa
     expect(next).not.toHaveBeenCalled()
@@ -243,6 +245,8 @@ describe('D7 · GET de la liga de la clienta con una cita por pagar', () => {
       status: 'PENDING',
       depositStatus: 'PENDING',
       depositAmount: '250',
+      depositForfeitHours: 1,
+      depositPendingDecision: false,
       startsAt: INICIO.toISOString(),
       endsAt: FIN.toISOString(),
       duration: 60,

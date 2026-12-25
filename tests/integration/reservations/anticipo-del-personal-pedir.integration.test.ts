@@ -785,9 +785,12 @@ describe('D1 · pedir un anticipo (integration, real DB)', () => {
         expect((await laPagina((await pedida(extra)).cancelSecret)).depositForfeitHours).toBe(esperado)
       })
 
-      it('sin anticipo del personal, el campo no viaja', async () => {
+      // hz:0e9fdf20:D4: también lo que se paga al reservar en línea.
+      it('viaja con cualquier depósito; sin depósito, no', async () => {
         await politica({ forfeitDeposit: true, minHoursBeforeCancel: 24 })
-        expect(await laPagina((await pedida({ depositRequestedAt: null })).cancelSecret)).not.toHaveProperty('depositForfeitHours')
+        expect(await laPagina((await pedida({ depositRequestedAt: null })).cancelSecret)).toMatchObject({ depositForfeitHours: 24 })
+        const sin = await pedida({ depositRequestedAt: null, depositAmount: null, depositStatus: null })
+        expect(await laPagina(sin.cancelSecret)).not.toHaveProperty('depositForfeitHours')
       })
     })
 

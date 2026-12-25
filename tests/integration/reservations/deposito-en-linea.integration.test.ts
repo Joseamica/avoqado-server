@@ -58,6 +58,7 @@ import { checkInByIdentifier, consumeKioskCheckInChallenge, createKioskCheckInCh
 import { consumeKioskQr, issueKioskQrKey, kioskQrSecret, signKioskQr } from '@/services/reservation/kioskQr.service'
 import * as decisiones from '@/services/reservation/decisionDelDeposito'
 import { depositoSinDecidir } from '@/services/reservation/preguntaDelAnticipo'
+import { venueStartOfDay } from '@/utils/datetime'
 import prisma from '@/utils/prismaClient'
 
 jest.setTimeout(60_000)
@@ -141,6 +142,8 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
     allowCustomerCancel: true,
     allowCustomerReschedule: true,
   }
+  /** Se queda con lo de quien cancela con menos de 2 horas. */
+  const PRENDIDO = { forfeitDeposit: true, minHoursBeforeCancel: 2 }
   const ajustar = (data: Partial<Prisma.ReservationSettingsUncheckedUpdateInput>) =>
     prisma.reservationSettings.update({ where: { venueId }, data })
 
@@ -166,6 +169,11 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
         ...extra,
       },
     })
+  }
+  /** Empieza dentro de `horas`; negativas, ya empezó. */
+  const EN = (horas: number): Extra => {
+    const [startsAt, endsAt] = [hace(-horas * HORA), hace(-(horas + 1) * HORA)]
+    return { startsAt, endsAt, blockedEndsAt: endsAt }
   }
   /** El dinero sigue ahí: ni retenido ni devolviéndose. */
   const INTACTO = { depositStatus: 'PAID', refundStatus: null, depositSettledAt: null }
@@ -202,6 +210,24 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
     const completa = { v: 1, total: '250.00', hoy: '250.00', enLaCita: '0.00', precioVariable: false }
     const enLinea = { ...PAGO_TODO(), depositAmount: pesos(250), cobroAceptado: completa }
     return mk({ ...enLinea, productId: claseId, classSessionId, startsAt, endsAt, blockedEndsAt: endsAt, ...extra })
+  }
+  /** Ya llegó, y su cuenta no trae lo que pagó en línea. */
+  const sinSuDeposito = async (extra: Extra) => {
+    const { id } = await mk({ ...extra, status: 'CHECKED_IN', checkedInAt: hace(HORA) })
+    const { id: orderId } = await prisma.order.create({
+      data: {
+        venueId: venueId!,
+        orderNumber: `D4-${alAzar()}`,
+        type: 'TAKEOUT',
+        source: 'TPV',
+        subtotal: 800,
+        taxAmount: 0,
+        total: 800,
+        remainingBalance: 800,
+        reservationId: id,
+      },
+    })
+    return { id, orderId }
   }
   const leer = (id: string) => prisma.reservation.findUniqueOrThrow({ where: { id } })
   /** Sus cuentas, también las canceladas: lo que valen, lo «Pagado en línea» que traen (neto) y lo que falta cobrar. */
@@ -786,24 +812,6 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
     })
 
     describe('ya llegó y su cuenta no trae lo que pagó en línea', () => {
-      const sinSuDeposito = async (extra: Extra) => {
-        const { id } = await mk({ ...extra, status: 'CHECKED_IN', checkedInAt: hace(HORA) })
-        const { id: orderId } = await prisma.order.create({
-          data: {
-            venueId: venueId!,
-            orderNumber: `D4-${alAzar()}`,
-            type: 'TAKEOUT',
-            source: 'TPV',
-            subtotal: 800,
-            taxAmount: 0,
-            total: 800,
-            remainingBalance: 800,
-            reservationId: id,
-          },
-        })
-        return { id, orderId }
-      }
-
       it('«Llegó» repetido de una app vieja: 200, como hoy, y nada cambia', async () => {
         const { id, orderId } = await sinSuDeposito(EN_LINEA())
         const antes = await leer(id)
@@ -1220,14 +1228,8 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
 
   describe('T5 · cancelar, quitar de la clase y «No se presentó» llevan la respuesta', () => {
     type Dice = decisiones.DecisionDelDeposito | undefined
-    const PRENDIDO = { forfeitDeposit: true, minHoursBeforeCancel: 2 }
     beforeEach(() => ajustar(PRENDIDO))
 
-    /** Empieza dentro de `horas`; negativas, ya empezó. */
-    const EN = (horas: number): Extra => {
-      const [startsAt, endsAt] = [hace(-horas * HORA), hace(-(horas + 1) * HORA)]
-      return { startsAt, endsAt, blockedEndsAt: endsAt }
-    }
     const cancelar = (c: Reservation, deposit?: unknown) => llamar('delete', c.id, '', { deposit })
     const quitar = (c: Reservation, deposit?: unknown) =>
       pide('delete', `/api/v1/dashboard/venues/${venueId}/class-sessions/${c.classSessionId}/attendees/${c.id}`, { deposit })
@@ -1412,6 +1414,136 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
         truena.mockRestore()
       }
       expect(await leer(c.id)).toEqual(c)
+    })
+  })
+
+  describe('T6 · la ficha y la página del CLIENTE dicen qué se puede contestar', () => {
+    // A mediodía: dentro de 5 horas sigue siendo hoy, y dentro de 24 ya no.
+    const enZona = (timezone: string) => prisma.venue.update({ where: { id: venueId }, data: { timezone } })
+    beforeAll(() => enZona(zonaALas(12)))
+    afterAll(() => enZona(ZONA))
+    beforeEach(() => ajustar(PRENDIDO))
+
+    const viva = (horas: number, mas: Extra = {}) => ({ ...EN_LINEA(), ...EN(horas), ...mas })
+    const LLEGO = (): Extra => viva(-1, { status: 'CHECKED_IN', checkedInAt: hace(HORA / 2) })
+    const NO_ASISTIO_SIN_CLASE = async (): Promise<Extra> => {
+      const { id: classSessionId } = await sesion(-1 / 24)
+      await prisma.classSession.update({ where: { id: classSessionId }, data: { status: 'CANCELLED' } })
+      return { ...NO_ASISTIO(), productId: claseId, classSessionId }
+    }
+    const ficha = async (c: Pick<Reservation, 'id'>) => (await llamar('get', c.id)).body
+    const CAJA = ['NOT_CHARGED', 'CHARGED_REMAINDER', 'CHARGED_ALL']
+    /** Cómo manda el panel cada respuesta. */
+    const CONTESTA: Record<string, [string, object?]> = {
+      NOT_CHARGED: ['/check-in', { answersDepositQuestion: true }],
+      CHARGED_REMAINDER: ['/deposit-request/settled'],
+      CHARGED_ALL: ['/deposit-request/refund', { answersDepositQuestion: true }],
+      NO_SHOW: ['/no-show', { answersDepositQuestion: true }],
+      REFUND: ['/deposit-request/refund'],
+      KEEP: ['/deposit-request/keep'],
+      SETTLED: ['/deposit-request/settled'],
+    }
+
+    it.each<[string, () => Extra | Promise<Extra>, string[], 'REFUND' | 'ASK' | null, string[]]>([
+      ['mañana', () => viva(24), [], 'REFUND', []],
+      ['hoy, antes de empezar', () => viva(5), [...CAJA, 'NO_SHOW'], 'REFUND', []],
+      ['falta 1 h, ajuste prendido', () => viva(1), [...CAJA, 'NO_SHOW'], 'ASK', ['REFUND', 'KEEP']],
+      ['ya empezada', () => viva(-1), [...CAJA, 'NO_SHOW'], 'ASK', ['REFUND', 'KEEP', 'SETTLED']],
+      ['pagó todo, ya empezada', () => ({ ...PAGO_TODO(), ...EN(-1) }), [], 'ASK', ['REFUND', 'KEEP', 'SETTLED']],
+      ['llegó sin su cuenta', LLEGO, CAJA, null, []],
+      [
+        'mesa sin servicio, ya empezada',
+        () => viva(-1, { productId: null }),
+        ['CHARGED_REMAINDER', 'CHARGED_ALL', 'NO_SHOW'],
+        'ASK',
+        ['REFUND', 'KEEP', 'SETTLED'],
+      ],
+      ['hoy, sin su cobro', () => viva(5, { depositProcessorRef: null }), ['NOT_CHARGED', 'CHARGED_REMAINDER', 'NO_SHOW'], 'ASK', ['KEEP']],
+      ['«No asistió»', NO_ASISTIO, ['REFUND', 'KEEP', ...CAJA], null, []],
+      ['«No asistió» y su clase se canceló', NO_ASISTIO_SIN_CLASE, ['REFUND', 'KEEP'], null, []],
+      ['cancelada antes de empezar', CANCELADA, ['REFUND', 'KEEP'], null, []],
+      ['cancelada ya empezada', CANCELADA_TARDE, ['REFUND', 'KEEP', 'SETTLED'], null, []],
+      ['cancelada sin su cobro', () => ({ ...CANCELADA(), depositProcessorRef: null }), ['KEEP'], null, []],
+    ])('depositDecision, %s; y cada respuesta que ofrece se acepta', async (_caso, extra, options, onCancel, cancelOptions) => {
+      const c = await mk(await extra())
+      expect((await ficha(c)).depositDecision).toEqual({ amount: c.depositAmount!.toString(), options, onCancel, cancelOptions })
+      for (const cual of options) {
+        const { id } = await mk(await extra())
+        expect([cual, (await llamar('post', id, ...CONTESTA[cual])).status]).toEqual([cual, 200])
+      }
+      for (const deposit of cancelOptions) {
+        const { id } = await mk(await extra())
+        expect((await llamar('delete', id, '', { deposit })).status).toBe(200)
+        expect(await depositoSinDecidir(prisma, { venueId: venueId!, reservationId: id })).toBe(false)
+      }
+    })
+
+    it.each<[string, () => Extra]>([
+      ['pagó todo y «No asistió»', () => ({ ...NO_ASISTIO(), ...PAGO_TODO(), status: 'NO_SHOW' })],
+      ['retenido', () => ({ ...NO_ASISTIO(), ...RETENIDO })],
+      ['devuelto', () => ({ ...CANCELADA(), depositStatus: 'REFUNDED', refundStatus: 'SUCCEEDED' })],
+      ['ya descontado', () => ({ ...viva(-1), ...DESCONTADO() })],
+      ['sin depósito', () => ({ ...viva(-1), ...SIN_DEPOSITO })],
+      ['por pagar', POR_PAGAR],
+    ])('%s: depositDecision null', async (_caso, extra) => {
+      expect(await ficha(await mk(extra()))).toMatchObject({ depositDecision: null, depositQuestion: null })
+    })
+
+    it('llegó con su cuenta descontada: depositDecision null', async () => {
+      const c = await mk(viva(-1))
+      expect((await llamar('post', c.id, '/check-in')).status).toBe(200)
+      expect(await ficha(c)).toMatchObject({ status: 'CHECKED_IN', depositDecision: null, depositQuestion: null })
+    })
+
+    it('una app con D1 y sin D4 recibe la pregunta del depósito en línea sólo si la puede contestar', async () => {
+      const pregunta = async (extra: Extra) => (await ficha(await mk(extra))).depositQuestion
+      expect(await pregunta(viva(-1))).toMatchObject({ amount: '300', orderWithoutDeposit: null })
+      for (const nada of [viva(24), NO_ASISTIO(), CANCELADA_TARDE(), viva(-1, { productId: null }), { ...PAGO_TODO(), ...EN(-1) }])
+        expect(await pregunta(nada)).toBeNull()
+    })
+
+    it('lo del personal conserva su depositQuestion, con `since` y `orderWithoutDeposit`', async () => {
+      const { id, orderId } = await sinSuDeposito({ ...DEL_PERSONAL(), ...EN(-1) })
+      const { depositQuestion, depositDecision } = await ficha({ id })
+      expect(depositQuestion).toEqual({
+        amount: '300',
+        since: venueStartOfDay(zonaALas(12)).toISOString(),
+        orderWithoutDeposit: { id: orderId, orderNumber: expect.any(String) },
+      })
+      expect(depositDecision).toMatchObject({ options: CAJA, onCancel: null })
+    })
+
+    describe('la página del CLIENTE', () => {
+      it.each<[string, object, number | null]>([
+        ['ajuste prendido, 2 h', PRENDIDO, 2],
+        ['prendido, sin plazo', { ...PRENDIDO, minHoursBeforeCancel: null }, 0],
+        ['apagado', { ...PRENDIDO, forfeitDeposit: false }, null],
+      ])('depositForfeitHours con depósito en línea, %s', async (_caso, ajustes, horas) => {
+        await ajustar(ajustes)
+        expect(await suPagina(await mk(viva(5)))).toMatchObject({ depositForfeitHours: horas })
+      })
+
+      it('sin depósito no trae depositForfeitHours', async () => {
+        expect(await suPagina(await mk(SIN_DEPOSITO))).not.toHaveProperty('depositForfeitHours')
+      })
+
+      it.each<[string, () => Extra, boolean]>([
+        ['cancelada sin decidir', CANCELADA, true],
+        ['«No asistió» sin decidir', NO_ASISTIO, true],
+        ['devuelta', () => ({ ...CANCELADA(), depositStatus: 'REFUNDED', refundStatus: 'SUCCEEDED' }), false],
+        ['retenida', () => ({ ...CANCELADA(), ...RETENIDO }), false],
+        ['cancelada, ya descontado', () => ({ ...CANCELADA_TARDE(), depositSettledAt: new Date() }), false],
+        ['viva', () => viva(-1), false],
+      ])('depositPendingDecision, %s', async (_caso, extra, falta) => {
+        expect(await suPagina(await mk(extra()))).toMatchObject({ depositPendingDecision: falta })
+      })
+
+      it('la información pública del negocio dice si se queda con el depósito, y no lo demás', async () => {
+        await ajustar({ ...PRENDIDO, publicBookingEnabled: true })
+        const { cancellationPolicy } = (await request(server).get(`/api/v1/public/venues/itest-d4-${RUN}/info`).expect(200)).body
+        expect(cancellationPolicy).toMatchObject({ forfeitDeposit: true, minHoursBeforeStart: 2 })
+        expect(cancellationPolicy).not.toHaveProperty('noShowFeePercent')
+      })
     })
   })
 })
