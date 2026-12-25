@@ -147,19 +147,54 @@ type Cur = { row: Row; alerted: boolean }
 
 const load = (id: string) => prisma.onlineOrderCardRefund.findUnique({ where: { id } })
 
-/** El cargo de la fila con su pedido (la foto del comercio va en el cargo) y si el pedido es de «Nadie» (D661). */
+/**
+ * hz:866db0a4:D5: las filas del MISMO cobro: el cargo de un pedido o el cobro de una liga. Nunca se filtra con `chargeId` suelto: en una
+ * liga es null y juntaría las de todas.
+ */
+const delMismoCobro = (row: Pick<Row, 'id' | 'chargeId' | 'paymentId'>): { chargeId: string } | { paymentId: string } => {
+  if (row.paymentId) return { paymentId: row.paymentId }
+  if (row.chargeId) return { chargeId: row.chargeId }
+  throw new Error(`devolución ${row.id} sin cargo ni cobro`)
+}
+
+type CobroOriginal = { id: string; feeAmount: Prisma.Decimal }
+
+/**
+ * De quién es la fila: su orden, su PaymentIntent, la cuenta de Stripe que cobró (la foto del cargo, o la de la fila en una liga), si el
+ * pedido es de «Nadie» (D661) y su cobro en el libro. El de una liga se busca por su id: una de monto se guarda `FAST`, no `REGULAR`.
+ */
 async function chargeOf(row: Row) {
+  if (row.paymentId) {
+    const pago = await prisma.payment.findUnique({
+      where: { id: row.paymentId },
+      select: { id: true, orderId: true, processorId: true, ecommerceMerchantId: true, feeAmount: true },
+    })
+    if (!pago?.orderId || !pago.processorId) throw new Error(`cobro ${row.paymentId} sin orden o sin PaymentIntent`)
+    return {
+      orderId: pago.orderId,
+      nadie: false,
+      paymentIntentId: pago.processorId,
+      merchant: chargeMerchant({ ecommerceMerchantId: pago.ecommerceMerchantId ?? '', merchantSnapshot: row.merchantSnapshot }),
+      cobro: async (): Promise<CobroOriginal | null> => pago,
+    }
+  }
   const charge = await prisma.onlineOrderCharge.findUnique({
-    where: { id: row.chargeId },
+    where: { id: row.chargeId! },
     include: { onlineOrder: { select: { orderId: true, requiresAcceptance: true } } },
   })
   if (!charge?.onlineOrder || !charge.paymentIntentId) throw new Error(`cargo ${row.chargeId} sin pedido o sin PaymentIntent`)
+  const { orderId, requiresAcceptance } = charge.onlineOrder
+  const { paymentIntentId } = charge
   return {
-    charge,
-    orderId: charge.onlineOrder.orderId,
-    nadie: charge.onlineOrder.requiresAcceptance === false,
-    paymentIntentId: charge.paymentIntentId,
+    orderId,
+    nadie: requiresAcceptance === false,
+    paymentIntentId,
     merchant: chargeMerchant(charge),
+    cobro: (): Promise<CobroOriginal | null> =>
+      prisma.payment.findFirst({
+        where: { venueId: row.venueId, orderId, processorId: paymentIntentId, type: PaymentType.REGULAR },
+        select: { id: true, feeAmount: true },
+      }),
   }
 }
 
@@ -200,7 +235,10 @@ async function terminarSinDevolver(
     }
     const cas = await tx.onlineOrderCardRefund.updateMany({ where: { id: row.id, status: row.status }, data: { ...data, status: to } })
     if (cas.count !== 1) return { won: false as const }
-    const retirada = await retirarReservaEnTx(tx, { venueId: row.venueId, orderId, chargeId: row.chargeId, cardRefundId: row.id, now })
+    // Una liga no aparta ningún pedido por entregar.
+    const retirada = row.chargeId
+      ? await retirarReservaEnTx(tx, { venueId: row.venueId, orderId, chargeId: row.chargeId, cardRefundId: row.id, now })
+      : null
     return { won: true as const, retirada }
   }, ORDER_LOCK_WAIT_BUDGET)
   cur.row = (await load(row.id))!
@@ -392,12 +430,9 @@ async function send(cur: Cur, now: Date, limites?: ProviderRequestLimits): Promi
  * codex-r3, Ruling 73): con `limites` (el recorrido), su plazo duro: si se cumple, la fila sigue `SENDING` y se busca/reenvía igual.
  */
 async function callStripeRefund(cur: Cur, now: Date, limites?: ProviderRequestLimits): Promise<void> {
-  const { orderId, paymentIntentId, merchant } = await chargeOf(cur.row)
+  const { orderId, paymentIntentId, merchant, cobro: elCobro } = await chargeOf(cur.row)
   // Codex r3 #3: un cobro hecho a mano en Stripe no trae comisión de la plataforma; no se pide devolver una que no existe.
-  const cobro = await prisma.payment.findFirst({
-    where: { venueId: cur.row.venueId, orderId, processorId: paymentIntentId, type: PaymentType.REGULAR },
-    select: { feeAmount: true },
-  })
+  const cobro = await elCobro()
   const params = {
     paymentIntentId,
     amount: cur.row.amountCents,
@@ -475,14 +510,14 @@ async function poll(cur: Cur, now: Date, limites?: ProviderRequestLimits): Promi
  * muere antes del CAS, la siguiente pasada recupera el MISMO renglón.
  */
 async function record(cur: Cur, now: Date, limites?: ProviderRequestLimits): Promise<void> {
-  const { orderId, nadie, paymentIntentId, merchant } = await chargeOf(cur.row)
+  const { orderId, nadie, paymentIntentId, merchant, cobro } = await chargeOf(cur.row)
   if (cur.row.feeRefundedCents == null) {
     const provider = getProvider(merchant)
     const total = await (limites
       ? provider.getApplicationFeeRefundedCents(merchant, paymentIntentId, limites)
       : provider.getApplicationFeeRefundedCents(merchant, paymentIntentId))
     const prior = await prisma.onlineOrderCardRefund.aggregate({
-      where: { chargeId: cur.row.chargeId, status: { in: WITH_LEDGER }, id: { not: cur.row.id } },
+      where: { ...delMismoCobro(cur.row), status: { in: WITH_LEDGER }, id: { not: cur.row.id } },
       _sum: { feeRefundedCents: true },
     })
     let fee = total - (prior._sum.feeRefundedCents ?? 0)
@@ -501,11 +536,8 @@ async function record(cur: Cur, now: Date, limites?: ProviderRequestLimits): Pro
     cur.row = (await load(cur.row.id))!
     if (cur.row.status !== R.SUCCEEDED) return
   }
-  const payment = await prisma.payment.findFirst({
-    where: { venueId: cur.row.venueId, orderId, processorId: paymentIntentId, type: PaymentType.REGULAR },
-    select: { id: true },
-  })
-  if (!payment) throw new Error(`no se encontró el cobro de Stripe ${paymentIntentId} del pedido ${orderId}`)
+  const payment = await cobro()
+  if (!payment) throw new Error(`no se encontró el cobro de Stripe ${paymentIntentId} de la orden ${orderId}`)
   const ledger = await issueRefund({
     venueId: cur.row.venueId,
     paymentId: payment.id,
@@ -612,11 +644,12 @@ async function reverseRecordedRefund(cur: Cur, s: { orderId: string; paymentInte
         detectedAt: now,
       },
     })
-    const [original] = await tx.$queryRaw<Array<{ id: string; processorData: Prisma.JsonValue }>>`
-      SELECT id, "processorData" FROM "Payment"
-      WHERE "venueId" = ${row.venueId} AND "orderId" = ${s.orderId} AND "processorId" = ${s.paymentIntentId}
-        AND type = CAST(${PaymentType.REGULAR} AS "PaymentType")
-      FOR UPDATE`
+    const suCobro = row.paymentId
+      ? Prisma.sql`id = ${row.paymentId}`
+      : Prisma.sql`"orderId" = ${s.orderId} AND "processorId" = ${s.paymentIntentId} AND type = CAST(${PaymentType.REGULAR} AS "PaymentType")`
+    const [original] = await tx.$queryRaw<Array<{ id: string; processorData: Prisma.JsonValue }>>(
+      Prisma.sql`SELECT id, "processorData" FROM "Payment" WHERE "venueId" = ${row.venueId} AND ${suCobro} FOR UPDATE`,
+    )
     if (original) {
       const data = (
         original.processorData && typeof original.processorData === 'object' && !Array.isArray(original.processorData)
@@ -876,6 +909,8 @@ export function hayDevolucionPorFuera(estado: ChargeRefunds, nuestras: ReadonlyM
   return devueltoPorFueraCents(estado, nuestras) > 0
 }
 
+type CargoEnStripe = { paymentIntentId: string; merchant: ReturnType<typeof chargeMerchant> }
+
 const MENSAJE_POR_FUERA =
   'Este cobro ya tiene un reembolso hecho fuera de Avoqado, directo en Stripe: termínalo desde Stripe. Aquí no se devolvió ni se abonó nada.'
 
@@ -886,22 +921,15 @@ const MENSAJE_POR_FUERA =
  * (`mensaje` recibe lo devuelto por fuera, en pesos).
  */
 async function exigirSinDevolucionPorFuera(
-  charge: {
-    id: string
-    venueId: string
-    paymentIntentId: string
-    ecommerceMerchantId: string
-    merchantSnapshot: Prisma.JsonValue
-  },
+  { chargeId, venueId, paymentIntentId, merchant }: CargoEnStripe & { chargeId: string; venueId: string },
   mensaje: (porFuera: string) => string = () => MENSAJE_POR_FUERA,
 ): Promise<void> {
-  const merchant = chargeMerchant(charge)
   let estado: ChargeRefunds
   try {
-    estado = await getProvider(merchant).getChargeRefunds(merchant, charge.paymentIntentId)
+    estado = await getProvider(merchant).getChargeRefunds(merchant, paymentIntentId)
   } catch (error) {
     logger.warn('⚠️ [OnlineOrderCardRefund] no se pudo leer el cargo en Stripe: no se devuelve sin saberlo', {
-      chargeId: charge.id,
+      chargeId,
       error: errorText(error),
     })
     throw new ServiceUnavailableError(
@@ -918,7 +946,7 @@ async function exigirSinDevolucionPorFuera(
   ]
   const nuestras = nombradas.length
     ? await prisma.onlineOrderCardRefund.findMany({
-        where: { venueId: charge.venueId, chargeId: charge.id, id: { in: nombradas } },
+        where: { venueId, chargeId, id: { in: nombradas } },
         select: { id: true, stripeRefundId: true },
         take: nombradas.length,
       })
@@ -926,8 +954,8 @@ async function exigirSinDevolucionPorFuera(
   const porFuera = devueltoPorFueraCents(estado, new Map(nuestras.map(r => [r.id, r.stripeRefundId])))
   if (!porFuera) return
   logger.error('🚨 [OnlineOrderCardRefund] el cargo ya tiene una devolución hecha fuera de Avoqado: no se devuelve otra vez', {
-    chargeId: charge.id,
-    venueId: charge.venueId,
+    chargeId,
+    venueId,
     amountRefunded: pesos(estado.amountRefundedCents),
     porFuera: pesos(porFuera),
   })
@@ -971,7 +999,12 @@ async function antesDeLosCandados(s: Solicitud): Promise<void> {
     )
   }
   if (cargo.status === OnlineOrderChargeStatus.CAPTURED && cargo.paymentIntentId) {
-    await exigirSinDevolucionPorFuera({ ...cargo, paymentIntentId: cargo.paymentIntentId })
+    await exigirSinDevolucionPorFuera({
+      chargeId: cargo.id,
+      venueId: cargo.venueId,
+      paymentIntentId: cargo.paymentIntentId,
+      merchant: chargeMerchant(cargo),
+    })
   }
   if (s.destino === 'STORE_CREDIT') await prepararMediosDeSaldoAFavor(s.venueId)
 }
@@ -1446,10 +1479,9 @@ const filaDeOtroMedio = (i: { venueId: string; orderId: string; cardRefundId: st
  */
 export async function revisarStripeAntesDeOtroMedio(i: { venueId: string; orderId: string; cardRefundId: string }): Promise<boolean> {
   const fila = await prisma.onlineOrderCardRefund.findFirst({ where: filaDeOtroMedio(i) })
-  if (fila?.status !== R.REVERSED) return false
-  const { charge, paymentIntentId } = await chargeOf(fila)
+  if (fila?.status !== R.REVERSED || !fila.chargeId) return false
   await exigirSinDevolucionPorFuera(
-    { ...charge, paymentIntentId },
+    { ...(await chargeOf(fila)), chargeId: fila.chargeId, venueId: fila.venueId },
     porFuera =>
       `Este cobro ya tiene $${porFuera} devueltos directo en Stripe, por fuera de Avoqado: no le des los $${pesos(fila.amountCents)} otra vez. Revisa en Stripe si al cliente ya le llegó. Aquí no se pagó ni se registró nada.`,
   )
@@ -1595,7 +1627,12 @@ export async function handleStripeRefundEvent(event: VerifiedWebhookEvent): Prom
     const row = id
       ? await prisma.onlineOrderCardRefund.findUnique({
           where: { id },
-          select: { id: true, charge: { select: { id: true, venueId: true, merchantSnapshot: true } } },
+          select: {
+            id: true,
+            venueId: true,
+            merchantSnapshot: true,
+            charge: { select: { id: true, venueId: true, merchantSnapshot: true } },
+          },
         })
       : null
     if (!row) {
@@ -1603,7 +1640,7 @@ export async function handleStripeRefundEvent(event: VerifiedWebhookEvent): Prom
       return
     }
     // Codex r1 C2: de otra cuenta o de otro modo no se avanza nada; `advanceCardRefund` relee Stripe con los ids de la FILA.
-    if (await isForeignStripeEvent(event, row.charge)) return
+    if (await isForeignStripeEvent(event, row.charge ?? row)) return
     await advanceCardRefund(row.id)
     return
   }
