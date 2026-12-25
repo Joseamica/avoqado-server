@@ -456,6 +456,23 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
     expect(await cuentas(c.id)).toEqual([POR_EL_TOTAL])
     return { c, cuenta: await prisma.order.findFirstOrThrow({ where: { reservationId: c.id, status: { not: 'CANCELLED' } } }) }
   }
+  /** La CAJERA cobró la cuenta entera en efectivo. */
+  const cobrarEnCaja = async (orderId: string) => {
+    await prisma.payment.create({
+      data: {
+        venueId: venueId!,
+        orderId,
+        amount: pesos(350),
+        tipAmount: pesos(0),
+        feePercentage: pesos(0),
+        feeAmount: pesos(0),
+        netAmount: pesos(350),
+        method: 'CASH',
+        status: 'COMPLETED',
+      },
+    })
+    await prisma.order.update({ where: { id: orderId }, data: { status: 'COMPLETED', paymentStatus: 'PAID' } })
+  }
   const formadas = (id: string, primera: () => Promise<any>, segunda: () => Promise<any>) =>
     formadasEnLaCita(prisma, id, primera, segunda).then(rs => rs.map(r => (r.status === 'fulfilled' ? r.value : r.reason)))
 
@@ -1173,6 +1190,48 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
         await prisma.orderItem.delete({ where: { id } })
       }
       expect((await llego(c.id)).body.message).toContain('toca «Deshacer llegada»')
+    })
+
+    /** «Llegó» y «Todavía no le cobramos» mandan a las dos salidas que sí hay, y ninguna a «Deshacer llegada». */
+    const mandaALasDosSalidas = async (id: string, { orderNumber, id: orderId }: { orderNumber: string; id: string }) => {
+      for (const toca of [llego, RESPUESTAS.NOT_CHARGED])
+        expect(await toca(id)).toMatchObject({
+          status: 409,
+          body: {
+            code: 'DEPOSIT_NOT_IN_ORDER',
+            message: `Su cuenta ${orderNumber} no trae el anticipo. Di si ya le cobraron, o devuélvele el anticipo.`,
+            details: { orderId, orderNumber },
+          },
+        })
+    }
+
+    it('si su cuenta ya se cobró en la caja, «Deshacer llegada» se va a negar: manda a las otras dos', async () => {
+      const { c, cuenta } = await cuentaSinDescontar()
+      await cobrarEnCaja(cuenta.id)
+      expect((await deshacer(c.id)).body.code).toBe('CHECK_IN_UNDO_HAS_PAYMENT')
+      await mandaALasDosSalidas(c.id, cuenta)
+      expect((await RESPUESTAS.CHARGED_REMAINDER(c.id)).status).toBe(200)
+    })
+
+    it('si la llegada corrigió un «No asistió», «Deshacer llegada» se va a negar: manda a las otras dos', async () => {
+      const c = await pagada({ ...EMPEZADA(), ...SIN_PAGAR() })
+      await markNoShow(venueId!, c.id, 'SYSTEM')
+      expect((await llamar('post', c.id, '/no-show/undo')).status).toBe(200)
+      expect((await llego(c.id)).body).toMatchObject({ orderCreated: true })
+      await paga(c.id)
+      const cuenta = await prisma.order.findFirstOrThrow({ where: { reservationId: c.id } })
+      expect(await deshacer(c.id)).toMatchObject({ status: 409, body: { code: 'CHECK_IN_UNDO_NOT_APPLICABLE' } })
+      await mandaALasDosSalidas(c.id, cuenta)
+      expect((await RESPUESTAS.CHARGED_ALL(c.id)).status).toBe(200)
+    })
+
+    it('si la cuenta la hizo la caja antes de que llegara, deshacer no la cambia: manda a las otras dos', async () => {
+      const c = await pagada({ ...EMPEZADA(), ...SIN_PAGAR() })
+      const { id } = await vender(c.id)
+      await paga(c.id)
+      const cuenta = await prisma.order.findUniqueOrThrow({ where: { id } })
+      await llego(c.id)
+      await mandaALasDosSalidas(c.id, cuenta)
     })
 
     it('si su cuenta se juntó con otra, la pregunta enseña la que la recibió', async () => {

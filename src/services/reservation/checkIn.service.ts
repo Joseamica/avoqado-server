@@ -403,12 +403,7 @@ async function avisarCuentaSinAnticipo(
 ): Promise<void> {
   if (!(await traeAnticipoSinUsar(tx, { venueId, reservationId }))) return
   const id = await cuentaVivaDeLaLlegada(tx, { venueId, reservationId })
-  const cuenta =
-    id &&
-    (await tx.order.findFirst({
-      where: { id, venueId },
-      select: { id: true, orderNumber: true, reservationId: true, paymentStatus: true },
-    }))
+  const cuenta = id && (await tx.order.findFirst({ where: { id, venueId }, select: { id: true, orderNumber: true, reservationId: true } }))
   const salidas = 'Di si ya le cobraron, o devuélvele el anticipo.'
   if (!cuenta) {
     if (!yaSeIntento) return
@@ -418,10 +413,13 @@ async function avisarCuentaSinAnticipo(
   }
   const { orderNumber } = cuenta
   let texto = `Su cuenta ${orderNumber} se abrió sin descontar el anticipo. Si todavía no le cobras, toca «Deshacer llegada» y vuelve a marcarla`
-  // «Deshacer llegada» se niega con cuentas juntadas y con las que ya traen algo más.
+  // Deshacerla sólo cambia la cuenta que abrió la llegada, no la que hizo la caja.
+  const suya = await cuentaQueAbrioLaLlegada(tx, { venueId, reservationId })
+  const freno = suya && (await frenoParaDeshacer(tx, { venueId, reservationId }, suya)).freno
   if (cuenta.reservationId !== reservationId) texto = `Su cuenta ${orderNumber} se juntó con otra y no trae el anticipo. ${salidas}`
-  else if (await yaNoTraeSoloLoReservado(tx, venueId, cuenta))
+  else if (freno?.code === CHECK_IN_UNDO_ORDER_HAS_ITEMS)
     texto = `Su cuenta ${orderNumber} no trae el anticipo y ya no trae sólo lo de la reserva. ${salidas}`
+  else if (freno || !suya) texto = `Su cuenta ${orderNumber} no trae el anticipo. ${salidas}`
   throw new ConflictError(texto, DEPOSIT_NOT_IN_ORDER, { orderId: cuenta.id, orderNumber })
 }
 
@@ -721,6 +719,62 @@ type CuentaDeLaLlegadaCancelada = Parameters<typeof publishCancelledOrder>[1] & 
 const MOTIVO_LLEGADA_DESHECHA = 'Se deshizo la llegada'
 
 /**
+ * Por lo que se niega «Deshacer llegada» (el error que contesta) o el anticipo que se anula con ella. `cuenta`: la que abrió la llegada.
+ * Lo pregunta también quien va a mandar a alguien a ese botón (hz:0e9fdf20:D1). Un cobro que la terminal no termina no va aquí: es esperar.
+ */
+async function frenoParaDeshacer(
+  tx: Prisma.TransactionClient,
+  cmd: Pick<UndoCheckInCommand, 'reservationId' | 'venueId'>,
+  cuenta: CuentaDeLaLlegada | null,
+): Promise<{ freno?: ConflictError; anticipo?: AnticipoDeLaLlegada }> {
+  // 🔴 D4: una llegada que corrigió un «No asistió» ya re-descontó la clase. Si volviera a CONFIRMED, una cancelación o
+  // un nuevo «No asistió» la devolvería otra vez. Aquí, y no en una ruta: lo comparten panel, POS, MCP y pases.
+  if (await tx.reservationNoShowCorrection.findUnique({ where: { reservationId: cmd.reservationId }, select: { id: true } })) {
+    return { freno: new ConflictError('Esta llegada corrigió un “No se presentó”: no se puede deshacer.', CHECK_IN_UNDO_NOT_APPLICABLE) }
+  }
+
+  // hz:e1c9f36f:D3: si su cuenta ya se juntó con otra, el servicio se cobra allá. Deshacer dejaría ese cobro colgando de una cita «sin
+  // llegada», y la llegada siguiente abría otra cuenta: la misma cita cobrada dos veces.
+  const unida = await cuentaUnidaDeLaLlegada(tx, { reservationId: cmd.reservationId, venueId: cmd.venueId })
+  if (unida) {
+    const texto = 'no se puede deshacer la llegada'
+    return {
+      freno: new ConflictError(textoDeCuentaUnida(unida.destino, { siSeCobraAhi: texto, siNo: texto }), CHECK_IN_UNDO_NOT_APPLICABLE, {
+        orderId: unida.destino?.id ?? null,
+      }),
+    }
+  }
+  // Lo separado se cobraría dos veces: ahí y en la llegada siguiente. El aviso dice dónde quedó y nada más: devolver o cancelar esa cuenta
+  // entera puede tocar lo de otra persona (Codex código r5 #1-#3).
+  const aparte = await loSuyoEnOtraCuenta(tx, cmd)
+  if (aparte)
+    return {
+      freno: new ConflictError(
+        `Su cuenta se separó o se juntó con otra (${aparte.orderNumber}): mientras siga así, la llegada no se puede deshacer.`,
+        CHECK_IN_UNDO_NOT_APPLICABLE,
+        { orderId: aparte.id, orderNumber: aparte.orderNumber },
+      ),
+    }
+  // 🔴 Dinero primero: si la llegada ya se cobró, esto no se deshace. hz:fa9494ad:D14: el anticipo «Pagado en línea» no es un cobro de la
+  // llegada (se anula abajo, sin mover dinero), y un cobro real ya devuelto completo tampoco frena.
+  const { cobroVivo, anticipos } = await cobrosDeLaLlegada(tx, cmd)
+  const anticipo = anticipos[0]
+  if (cobroVivo) return { freno: cobroRegistrado(cobroVivo) }
+  // Sin transacción con reintento (el rechazo de un pase), con dos anticipos o fuera de la cuenta viva (no deberían existir): el
+  // rechazo de siempre.
+  if (anticipo && (anticipos.length > 1 || anticipo.orderId !== cuenta?.id)) return { freno: cobroRegistrado(anticipo.orderId) }
+  if (cuenta && (await yaNoTraeSoloLoReservado(tx, cmd.venueId, cuenta, !!anticipo)))
+    return {
+      freno: new ConflictError(
+        `Su cuenta ${cuenta.orderNumber} ya no trae sólo lo de la reserva: mientras siga así, la llegada no se puede deshacer.`,
+        CHECK_IN_UNDO_ORDER_HAS_ITEMS,
+        { orderId: cuenta.id, orderNumber: cuenta.orderNumber },
+      ),
+    }
+  return { anticipo }
+}
+
+/**
  * D16 — deshacer un check-in.
  *
  * El kiosco es autoservicio: tarde o temprano alguien toca el nombre de al lado. Sin esto,
@@ -768,54 +822,15 @@ export async function undoCheckIn(
     throw new ConflictError('Esta reserva ya tiene otra llegada más nueva. Revísala y vuelve a intentar.', CHECK_IN_UNDO_NOT_APPLICABLE)
   }
 
-  // 🔴 D4: una llegada que corrigió un «No asistió» ya re-descontó la clase. Si volviera a CONFIRMED, una cancelación o
-  // un nuevo «No asistió» la devolvería otra vez. Aquí, y no en una ruta: lo comparten panel, POS, MCP y pases.
-  if (await tx.reservationNoShowCorrection.findUnique({ where: { reservationId: cmd.reservationId }, select: { id: true } })) {
-    throw new ConflictError('Esta llegada corrigió un “No se presentó”: no se puede deshacer.', CHECK_IN_UNDO_NOT_APPLICABLE)
-  }
-
   // Su cuenta se toma ANTES de leerla: su dinero, su unión y sus productos ya no cambian hasta guardar (Codex código r1 #7). Sin
   // transacción con reintento (el rechazo de un pase) no hay cuenta que cancelar: la llegada de un pase no abre ninguna.
   const cuenta = conReintento ? await tomarCuentaDeLaLlegadaEnTx(conReintento, cmd) : null
   if (cmd.cuentaVista !== undefined && cmd.cuentaVista !== (cuenta?.id ?? null))
     throw new ConflictError('La cuenta de esta llegada cambió. Revísala y vuelve a intentar.', CHECK_IN_UNDO_NOT_APPLICABLE)
 
-  // hz:e1c9f36f:D3: si su cuenta ya se juntó con otra, el servicio se cobra allá. Deshacer dejaría ese cobro colgando de una cita «sin
-  // llegada», y la llegada siguiente abría otra cuenta: la misma cita cobrada dos veces.
-  const unida = await cuentaUnidaDeLaLlegada(tx, { reservationId: cmd.reservationId, venueId: cmd.venueId })
-  if (unida) {
-    throw new ConflictError(
-      textoDeCuentaUnida(unida.destino, { siSeCobraAhi: 'no se puede deshacer la llegada', siNo: 'no se puede deshacer la llegada' }),
-      CHECK_IN_UNDO_NOT_APPLICABLE,
-      {
-        orderId: unida.destino?.id ?? null,
-      },
-    )
-  }
-  // Lo separado se cobraría dos veces: ahí y en la llegada siguiente. El aviso dice dónde quedó y nada más: devolver o cancelar esa cuenta
-  // entera puede tocar lo de otra persona (Codex código r5 #1-#3).
-  const aparte = await loSuyoEnOtraCuenta(tx, cmd)
-  if (aparte)
-    throw new ConflictError(
-      `Su cuenta se separó o se juntó con otra (${aparte.orderNumber}): mientras siga así, la llegada no se puede deshacer.`,
-      CHECK_IN_UNDO_NOT_APPLICABLE,
-      { orderId: aparte.id, orderNumber: aparte.orderNumber },
-    )
-  // 🔴 Dinero primero: si la llegada ya se cobró, esto no se deshace. hz:fa9494ad:D14: el anticipo «Pagado en línea» no es un cobro de la
-  // llegada (se anula abajo, sin mover dinero), y un cobro real ya devuelto completo tampoco frena.
-  const { cobroVivo, anticipos } = await cobrosDeLaLlegada(tx, cmd)
-  const anticipo = anticipos[0]
-  if (cobroVivo) throw cobroRegistrado(cobroVivo)
-  // Sin transacción con reintento (el rechazo de un pase), con dos anticipos o fuera de la cuenta viva (no deberían existir): el
-  // rechazo de siempre.
-  if (anticipo && (anticipos.length > 1 || anticipo.orderId !== cuenta?.id)) throw cobroRegistrado(anticipo.orderId)
+  const { freno, anticipo } = await frenoParaDeshacer(tx, cmd, cuenta)
+  if (freno) throw freno
   const cerrada = !!cuenta && seSuelta(cuenta, !!anticipo)
-  if (cuenta && (await yaNoTraeSoloLoReservado(tx, cmd.venueId, cuenta, !!anticipo)))
-    throw new ConflictError(
-      `Su cuenta ${cuenta.orderNumber} ya no trae sólo lo de la reserva: mientras siga así, la llegada no se puede deshacer.`,
-      CHECK_IN_UNDO_ORDER_HAS_ITEMS,
-      { orderId: cuenta.id, orderNumber: cuenta.orderNumber },
-    )
   // Una tarjeta que la terminal todavía cobra (o aprobó y falta registrar) es de ESTA cuenta: ni se cancela ni se suelta de la reserva.
   if (cuenta) {
     const { assertNoLiveTerminalCharge } = await import('@/services/shared/orderCancelGuard')

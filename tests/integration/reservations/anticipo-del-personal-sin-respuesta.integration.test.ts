@@ -24,7 +24,8 @@ jest.mock('@/communication/sockets/managers/socketManager', () => {
 import '../../__helpers__/integration-setup'
 import { listaExacta } from '../../__helpers__/listaExacta'
 import { Prisma, StaffRole, type Reservation } from '@prisma/client'
-import { formatInTimeZone } from 'date-fns-tz'
+import { es } from 'date-fns/locale'
+import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
 import { FRONTEND_URL } from '@/config/env'
 import { reservationAutoNoShowJob } from '@/jobs/reservation-auto-no-show.job'
 import { markNoShow } from '@/services/dashboard/reservation.dashboard.service'
@@ -52,6 +53,10 @@ const pesos = (n: number) => new Prisma.Decimal(n)
 const hace = (ms: number) => new Date(Date.now() - ms)
 const alAzar = () => Math.random().toString(36).slice(2, 9)
 const hora = (d: Date) => formatInTimeZone(d, TZ, 'HH:mm')
+const fecha = (d: Date) => formatInTimeZone(d, TZ, 'yyyy-MM-dd')
+/** «de las 16:00», o «del jueves 25 a las 16:00» si no es de hoy (la prueba puede correr pasada la medianoche). */
+const cuando = (d: Date, ahora = new Date()) =>
+  fecha(d) === fecha(ahora) ? `de las ${hora(d)}` : `del ${formatInTimeZone(d, TZ, 'EEEE d', { locale: es })} a las ${hora(d)}`
 
 describe('D1 · el anticipo que nadie ha contestado (integration, real DB)', () => {
   let orgId: string
@@ -283,7 +288,7 @@ describe('D1 · el anticipo que nadie ha contestado (integration, real DB)', () 
 
       expect(await avisar()).toBe(1)
 
-      const title = `Ana G. trae $300.50 de anticipo y su cita de las ${hora(c.startsAt)} ya empezó`
+      const title = `Ana G. trae $300.50 de anticipo y su cita ${cuando(c.startsAt)} ya empezó`
       expect(await campanitas()).toEqual([
         expect.objectContaining({
           recipientId: duenaId,
@@ -337,6 +342,22 @@ describe('D1 · el anticipo que nadie ha contestado (integration, real DB)', () 
       await avisar()
 
       expect(await avisados()).toEqual([duenaId, cajera, hostConConjunto].sort())
+    })
+
+    it('quien puede contestar pero no ver la reserva no lo recibe: la liga no le abriría', async () => {
+      await alguien('MANAGER')
+      await prisma.venueRolePermission.create({
+        data: { venueId, role: 'MANAGER', modifiedBy: duenaId, exactPermissions: ['reservations:update'], exactSince: new Date() },
+      })
+      const { id } = await prisma.permissionSet.create({
+        data: { venueId, name: 'Sólo contesta', permissions: ['reservations:update'], createdBy: duenaId },
+      })
+      await alguien('HOST', id)
+      await cita()
+
+      await avisar()
+
+      expect(await avisados()).toEqual([duenaId])
     })
 
     it('sin tolerancia (0) también sale, y el trabajo de cada 5 min es quien lo manda', async () => {
@@ -411,7 +432,7 @@ describe('D1 · el anticipo que nadie ha contestado (integration, real DB)', () 
       const startsAt = hace(16 * MIN)
       await prisma.reservation.update({ where: { id: c.id }, data: { startsAt } })
       expect(await avisar()).toBe(1)
-      expect(await titulos()).toEqual([expect.stringContaining(`de las ${hora(startsAt)} ya empezó`)])
+      expect(await titulos()).toEqual([expect.stringContaining(`${cuando(startsAt)} ya empezó`)])
     })
 
     it('si un correo falla se reintenta sólo a quien le faltó', async () => {
@@ -465,6 +486,16 @@ describe('D1 · el anticipo que nadie ha contestado (integration, real DB)', () 
     expect(await avisados()).toEqual([duenaId, gerente].sort())
   })
 
+  it('muchas cajeras tampoco dejan fuera a RECEPCIÓN, que de fábrica sí puede contestar', async () => {
+    await Promise.all(Array.from({ length: 51 }, () => alguien('CASHIER')))
+    const recepcion = await alguien('HOST')
+    await cita()
+
+    await avisar()
+
+    expect(await avisados()).toEqual([duenaId, recepcion].sort())
+  })
+
   it('más de 20 a la vez: salen en dos vueltas, sin repetir', async () => {
     const base = await cita()
     await prisma.reservation.createMany({
@@ -483,6 +514,38 @@ describe('D1 · el anticipo que nadie ha contestado (integration, real DB)', () 
     expect(await campanitas()).toHaveLength(21)
   })
 
+  describe('si no es de hoy en la zona del negocio, dice el día', () => {
+    /** Ayer a las 23:50 y hoy a las 00:10 en la zona del negocio: el mismo día en UTC. */
+    const PASADA_LA_MEDIANOCHE = fromZonedTime(`${fecha(new Date())}T00:10:00`, TZ)
+    const ANOCHE = new Date(PASADA_LA_MEDIANOCHE.getTime() - 20 * MIN)
+    const DIA_DE_ANOCHE = formatInTimeZone(ANOCHE, TZ, 'EEEE d', { locale: es })
+    const pagadaAntes = { depositPaidAt: new Date(ANOCHE.getTime() - HORA) }
+
+    it('una cita', async () => {
+      await cita({ startsAt: ANOCHE, ...pagadaAntes })
+      await avisar(PASADA_LA_MEDIANOCHE)
+      expect(await titulos()).toEqual([`Ana G. trae $300 de anticipo y su cita del ${DIA_DE_ANOCHE} a las 23:50 ya empezó`])
+    })
+
+    it('una clase, con una persona o con varias', async () => {
+      const [una, varias] = [await clase(ANOCHE), await clase(ANOCHE)]
+      await enClase(una, 'Ana Gómez', 300, pagadaAntes)
+      await enClase(varias, 'Beto Ruiz', 200, pagadaAntes)
+      await enClase(varias, 'Caro Díaz', 150, pagadaAntes)
+      await avisar(PASADA_LA_MEDIANOCHE)
+      expect((await titulos()).sort()).toEqual([
+        `2 personas traen anticipo sin usar en Yoga del ${DIA_DE_ANOCHE} a las 23:50`,
+        `Ana G. trae $300 de anticipo y Yoga del ${DIA_DE_ANOCHE} a las 23:50 ya empezó`,
+      ])
+    })
+
+    it('la de hoy sigue con la hora sola', async () => {
+      await cita({ startsAt: PASADA_LA_MEDIANOCHE, ...pagadaAntes })
+      await avisar(new Date(PASADA_LA_MEDIANOCHE.getTime() + 20 * MIN))
+      expect(await titulos()).toEqual(['Ana G. trae $300 de anticipo y su cita de las 00:10 ya empezó'])
+    })
+  })
+
   describe('en una clase', () => {
     it('dos con anticipo: un solo aviso con las dos, que lleva a la clase', async () => {
       const cs = await clase()
@@ -493,7 +556,7 @@ describe('D1 · el anticipo que nadie ha contestado (integration, real DB)', () 
 
       const [n, ...mas] = await campanitas()
       expect(mas).toEqual([])
-      expect(n.title).toBe(`2 personas traen anticipo sin usar en Yoga de las ${hora(cs.startsAt)}`)
+      expect(n.title).toBe(`2 personas traen anticipo sin usar en Yoga ${cuando(cs.startsAt)}`)
       expect(n.message).toMatch(
         /^(Ana G\. \(\$300\), Beto R\. \(\$200\)|Beto R\. \(\$200\), Ana G\. \(\$300\))\. Abre cada reserva y di qué pasó en la caja\.$/,
       )
@@ -511,7 +574,7 @@ describe('D1 · el anticipo que nadie ha contestado (integration, real DB)', () 
 
       expect(await campanitas()).toEqual([
         expect.objectContaining({
-          title: `Ana G. trae $300 de anticipo y Yoga de las ${hora(cs.startsAt)} ya empezó`,
+          title: `Ana G. trae $300 de anticipo y Yoga ${cuando(cs.startsAt)} ya empezó`,
           message: 'Abre su reserva y di qué pasó en la caja.',
           actionUrl: `reservations/${ana.id}`,
         }),
@@ -523,7 +586,7 @@ describe('D1 · el anticipo que nadie ha contestado (integration, real DB)', () 
       await enClase(cs, 'Ana Gómez', 300, { startsAt: hace(-DIA), endsAt: hace(-DIA - HORA) })
 
       expect(await avisar()).toBe(1)
-      expect(await titulos()).toEqual([expect.stringContaining(`Yoga de las ${hora(cs.startsAt)}`)])
+      expect(await titulos()).toEqual([expect.stringContaining(`Yoga ${cuando(cs.startsAt)}`)])
     })
 
     it('quien paga después de avisada su clase recibe el suyo, y nadie repite', async () => {
@@ -537,10 +600,10 @@ describe('D1 · el anticipo que nadie ha contestado (integration, real DB)', () 
 
       expect(await avisar()).toBe(1)
 
-      expect((await titulos()).filter(t => t.startsWith('Caro D. trae $150'))).toHaveLength(2)
+      const suyas = (await campanitas()).filter(n => n.title.startsWith('Caro D. trae $150'))
+      expect(suyas.map(n => n.recipientId).sort()).toEqual([duenaId, gerente].sort())
       expect(await campanitas()).toHaveLength(4)
       expect(mockCorreo).toHaveBeenCalledTimes(2)
-      expect(gerente).toBeTruthy()
     })
 
     it('entrega a medias, alguien contesta y otra paga: a cada quien sólo lo que no se le ha dicho', async () => {

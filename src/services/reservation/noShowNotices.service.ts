@@ -18,9 +18,11 @@
  * dueños activos de su organización (como OWNER, igual que `checkPermission`), con `reservations:read` EFECTIVO,
  * evaluado con el mismo resolver que `checkPermission` (antimeta del spec: que un correo llegue a quien no puede ver
  * reservaciones). Sin EMAIL en su preferencia (o dados de baja) reciben sólo la campanita. El del anticipo sin usar le llega
- * también a HOST y CASHIER, y de todos sólo a quien puede contestarlo (`reservations:update`).
+ * también a HOST y CASHIER, y de todos sólo a quien además puede contestarlo (`reservations:update`).
  */
 import { NotificationChannel, NotificationPriority, NotificationType, OrgRole, Prisma, StaffRole } from '@prisma/client'
+import { formatInTimeZone } from 'date-fns-tz'
+import { es } from 'date-fns/locale'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import socketManager from '@/communication/sockets'
@@ -30,7 +32,7 @@ import { sendNotificationEmail } from '@/services/resend.service'
 import { getReservationSettings } from '@/services/dashboard/reservationSettings.service'
 import { signUnsubscribeToken } from '@/utils/unsubscribeToken'
 import { classifyUndeliverable } from '@/utils/undeliverableEmail'
-import { formatInVenueTimezone, zonaValida } from '@/utils/datetime'
+import { formatInVenueTimezone, venueStartOfDay, zonaValida } from '@/utils/datetime'
 import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
 import { activityActorFields } from '@/services/reservation/checkIn.service'
 import { enPesos, whereTraeAnticipoSinUsar } from '@/services/reservation/preguntaDelAnticipo'
@@ -93,29 +95,33 @@ function nombreCorto(customer: { firstName: string | null; lastName: string | nu
 const sinEtiquetas = (s: string) => s.replace(/[<>]/g, '')
 
 const hora = (d: Date, timezone: string | null) => formatInVenueTimezone(d, zonaValida(timezone), 'HH:mm')
+/** «de las 16:00» y, si no es de hoy en la zona del negocio, «del jueves 25 a las 16:00». */
+function cuando(d: Date, timezone: string | null, ahora: Date): string {
+  const tz = zonaValida(timezone)
+  const deHoy = venueStartOfDay(tz, d).getTime() === venueStartOfDay(tz, ahora).getTime()
+  return deHoy ? `de las ${hora(d, tz)}` : `del ${formatInTimeZone(d, tz, 'EEEE d', { locale: es })} a las ${hora(d, tz)}`
+}
 
 /**
  * Quién se entera en esta sucursal de este tipo de aviso. `email` es null si no lo quiere por correo.
- * Fuera: sin `reservations:read` efectivo, o con el aviso apagado (`enabled: false` o sin canales). `ademas` suma puestos y `permiso`
- * cambia el que se exige.
+ * Fuera: sin `reservations:read` efectivo, o con el aviso apagado (`enabled: false` o sin canales). `ademas` suma puestos, en el orden en
+ * que entran al tope, y `permisos` cambia los que se exigen.
  */
 async function destinatarios(
   venueId: string,
   type: NotificationType,
-  { ademas = [], permiso = 'reservations:read' }: { ademas?: StaffRole[]; permiso?: string } = {},
+  { ademas = [], permisos = 'reservations:read' }: { ademas?: StaffRole[]; permisos?: string | string[] } = {},
 ): Promise<Destinatario[]> {
-  const deLaSucursal = await prisma.staffVenue.findMany({
-    where: {
-      venueId,
-      active: true,
-      role: { in: [StaffRole.OWNER, StaffRole.ADMIN, StaffRole.MANAGER, ...ademas] },
-      staff: { active: true },
-    },
-    select: { staffId: true, role: true, permissionSet: true, staff: { select: { email: true } } },
-    // Con más puestos, los de siempre van primero: muchas cajeras no dejan fuera a la gerente.
-    orderBy: ademas.length > 0 ? [{ role: 'asc' }, { staffId: 'asc' }] : { staffId: 'asc' },
-    take: MAX_DESTINATARIOS,
-  })
+  const leer = (role: StaffRole[], tope: number) =>
+    prisma.staffVenue.findMany({
+      where: { venueId, active: true, role: { in: role }, staff: { active: true } },
+      select: { staffId: true, role: true, permissionSet: true, staff: { select: { email: true } } },
+      orderBy: { staffId: 'asc' },
+      take: tope,
+    })
+  const deLaSucursal = await leer([StaffRole.OWNER, StaffRole.ADMIN, StaffRole.MANAGER], MAX_DESTINATARIOS)
+  // Un puesto a la vez: muchas cajeras no dejan fuera a la gerente ni a recepción.
+  for (const puesto of ademas) deLaSucursal.push(...(await leer([puesto], MAX_DESTINATARIOS - deLaSucursal.length)))
   // 🔴 El DUEÑO DE LA ORGANIZACIÓN opera como OWNER sin fila en la sucursal o con una menor (Codex r4 #2): la precedencia
   // de `resolverRolEnLaBase` (checkPermission), con su misma consulta pero para todos a la vez. Una fila SUPERADMIN activa
   // gana, y su Conjunto de Permisos es el de su fila en esta sucursal, aunque esté apagada.
@@ -144,8 +150,8 @@ async function destinatarios(
   // Sin Conjunto de Permisos, el permiso depende sólo del rol: una consulta por rol, no por persona.
   const porRol = new Map<StaffRole, Promise<boolean>>()
   const puede = (f: (typeof filas)[number]) => {
-    if (f.permissionSet) return evaluateRolePermission({ venueId, role: f.role, permissionSet: f.permissionSet, permission: permiso })
-    if (!porRol.has(f.role)) porRol.set(f.role, evaluateRolePermission({ venueId, role: f.role, permission: permiso }))
+    if (f.permissionSet) return evaluateRolePermission({ venueId, role: f.role, permissionSet: f.permissionSet, permission: permisos })
+    if (!porRol.has(f.role)) porRol.set(f.role, evaluateRolePermission({ venueId, role: f.role, permission: permisos }))
     return porRol.get(f.role)!
   }
   const conPermiso: typeof filas = []
@@ -675,11 +681,11 @@ const enSuHorario = (reservationId: string, startsAt: string) => `${reservationI
 const preguntaDe = (r: ReservaPorPreguntar) => enSuHorario(r.id, inicioDe(r).toISOString())
 
 /** Lo que ve cada quien: una cita o una persona de la clase con su nombre; varias, cuántas son y la lista. */
-function avisoDeLaPregunta(rs: ReservaPorPreguntar[]): Aviso {
+function avisoDeLaPregunta(rs: ReservaPorPreguntar[], ahora: Date): Aviso {
   const [r] = rs
   const { venue, classSessionId } = r
   const enPanel = `${FRONTEND_URL}/venues/${venue.slug}`
-  const aLas = `de las ${hora(inicioDe(r), venue.timezone)}`
+  const aLas = cuando(inicioDe(r), venue.timezone, ahora)
   const quien = (x: ReservaPorPreguntar) => nombreCorto(x.customer, x.guestName)
   const suyo = (x: ReservaPorPreguntar) => `${quien(x)} (${enPesos(x.depositAmount!)})`
   const base = {
@@ -814,7 +820,7 @@ export async function sendDepositQuestionNotices(now: Date): Promise<number> {
           venueId,
           await destinatarios(venueId, NotificationType.RESERVATION_NEEDS_REVIEW, {
             ademas: [StaffRole.HOST, StaffRole.CASHIER],
-            permiso: 'reservations:update',
+            permisos: ['reservations:read', 'reservations:update'],
           }),
         )
       const quienes = porNegocio.get(venueId)!
@@ -838,7 +844,7 @@ export async function sendDepositQuestionNotices(now: Date): Promise<number> {
         lotes.get(lote)!.para.push(d)
       }
       let completo = true
-      for (const { faltan, para } of lotes.values()) if (!(await entregar(avisoDeLaPregunta(faltan), para))) completo = false
+      for (const { faltan, para } of lotes.values()) if (!(await entregar(avisoDeLaPregunta(faltan, now), para))) completo = false
       if (!completo) continue
       await sellarPreguntas(vivas)
       avisadas++
