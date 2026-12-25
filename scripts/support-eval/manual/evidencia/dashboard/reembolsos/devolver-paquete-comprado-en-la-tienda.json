@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d",
+  "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf",
   "version": "develop + rama feat/d18-paquete-en-el-folio (sin publicar) + hz:05efe1a4:D2 y hz:05efe1a4:D3",
   "pasos": [
     {
@@ -25,55 +25,55 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/orders.json",
-      "linea": 354,
+      "linea": 355,
       "cita": "\"refund\": \"Devolver paquete\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/orders.json",
-      "linea": 388,
+      "linea": 389,
       "cita": "\"used_one\": \"Ya usó {{used}} de {{total}} clase\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/orders.json",
-      "linea": 409,
+      "linea": 410,
       "cita": "\"fromPayment\": \"Del cobro\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/orders.json",
-      "linea": 412,
+      "linea": 413,
       "cita": "\"to\": \"Se devuelve a\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/orders.json",
-      "linea": 433,
+      "linea": 434,
       "cita": "\"GAVETA\": \"Efectivo de la caja\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/orders.json",
-      "linea": 435,
+      "linea": 436,
       "cita": "\"TRANSFERENCIA\": \"Transferencia\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/orders.json",
-      "linea": 436,
+      "linea": 437,
       "cita": "\"SALDO_A_FAVOR\": \"Saldo a favor\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/orders.json",
-      "linea": 392,
+      "linea": 393,
       "cita": "\"amount\": \"Importe a devolver\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/orders.json",
-      "linea": 393,
+      "linea": 394,
       "cita": "\"suggested\": \"sugerido: {{amount}} · {{left}} de {{total}} clases sin usar\","
     },
     {
@@ -85,19 +85,19 @@
     {
       "paso": 5,
       "archivo": "src/locales/es/orders.json",
-      "linea": 416,
+      "linea": 417,
       "cita": "\"refundAndRetire_other\": \"Devolver {{amount}} y retirar {{count}} clases\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/orders.json",
-      "linea": 419,
+      "linea": 420,
       "cita": "\"refundAndRetirePack\": \"Devolver {{amount}} y retirar el paquete\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/orders.json",
-      "linea": 430,
+      "linea": 431,
       "cita": "\"success\": \"Se devolvió el paquete\""
     }
   ],
@@ -120,7 +120,7 @@
     {
       "permiso": "orders:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 285
+      "linea": 287
     }
   ],
   "plan": [],
@@ -149,7 +149,7 @@
     {
       "ruta": "Permiso para abrir la venta: «Ver pedidos» es el nombre de orders:read en «Roles y permisos»",
       "archivo": "src/locales/es/settings.json",
-      "linea": 478
+      "linea": 481
     },
     {
       "ruta": "Permiso para abrir la venta: sin orders:read, «Historial de ventas» no sale en el menú",
@@ -169,7 +169,7 @@
     {
       "ruta": "Permiso para abrir la venta: sin orders:read, la hoja de reembolso no trae «Ir a la venta»",
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 643
+      "linea": 694
     },
     {
       "ruta": "Permiso para abrir la venta: sin orders:read, «Tienda · folio …» sale sin liga",

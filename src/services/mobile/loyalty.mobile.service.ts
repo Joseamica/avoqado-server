@@ -416,7 +416,7 @@ export async function redeemPointsToOrderInTransaction(
   if (porDinero) throw negativa(porDinero.mensaje, porDinero.code)
   // D650: sólo los puntos de un cliente que está en la cuenta, leído bajo su candado (tomado arriba).
   if (!(await estaEnLaCuenta(tx, orderId, order.customerId, customerId))) throw negativa(CLIENTE_FUERA_DE_LA_CUENTA)
-  if (esperado?.deLaCabecera && order.customerId !== customerId) throw negativa('La clienta de esta cuenta ya es otra.')
+  if (esperado?.deLaCabecera && order.customerId !== customerId) throw negativa('El cliente de esta cuenta ya es otro.')
   if (esperado?.version !== undefined && order.version !== esperado.version) {
     throw new OfertaDeCanjeCambio('La cuenta cambió: vuelve a revisar los puntos.')
   }

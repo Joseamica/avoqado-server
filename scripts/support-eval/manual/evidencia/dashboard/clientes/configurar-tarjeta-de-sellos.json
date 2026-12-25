@@ -1,13 +1,13 @@
 {
   "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "89963b174b0a16e2402d95facebcce340dcabc76",
+  "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf",
   "version": "develop (rama feat/sellos-combo, sin publicar; hz:ca384958:D3)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1238,
+      "linea": 1262,
       "cita": "title: t('sidebar:customersMenu.title'),"
     },
     {
@@ -19,7 +19,7 @@
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 774,
+      "linea": 780,
       "cita": "title: t('sidebar:customersMenu.walletCard'),"
     },
     {
@@ -31,7 +31,7 @@
     {
       "paso": 1,
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 455,
+      "linea": 457,
       "cita": "<SectionHeader icon={Gift} title={t('card.program.title')} description={t('card.program.description')} />"
     },
     {
@@ -43,7 +43,7 @@
     {
       "paso": 1,
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 474,
+      "linea": 476,
       "cita": "aria-label={t('card.program.enabled')}"
     },
     {
@@ -55,7 +55,7 @@
     {
       "paso": 2,
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 480,
+      "linea": 482,
       "cita": "<Label className=\"text-sm\">{t('card.program.required')}</Label>"
     },
     {
@@ -67,7 +67,7 @@
     {
       "paso": 2,
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 496,
+      "linea": 498,
       "cita": "<Label className=\"text-sm\">{t('card.program.rewardLabel')}</Label>"
     },
     {
@@ -79,7 +79,7 @@
     {
       "paso": 3,
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 543,
+      "linea": 545,
       "cita": "<QueDaSello"
     },
     {
@@ -127,7 +127,7 @@
     {
       "paso": 4,
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 555,
+      "linea": 557,
       "cita": "<Label className=\"text-sm\">{t('card.program.rewardType')}</Label>"
     },
     {
@@ -157,19 +157,19 @@
     {
       "paso": 4,
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 573,
+      "linea": 575,
       "cita": "{programa.stampRewardType === 'FREE_PRODUCT' ? ("
     },
     {
       "paso": 4,
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 615,
+      "linea": 617,
       "cita": "max={programa.stampRewardType === 'PERCENTAGE' ? 100 : undefined}"
     },
     {
       "paso": 5,
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 576,
+      "linea": 578,
       "cita": "<QueSeRegala"
     },
     {
@@ -229,13 +229,13 @@
     {
       "paso": 6,
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 648,
+      "linea": 650,
       "cita": "void conCandado(() => guardarPrograma.mutateAsync().catch(() => undefined))"
     },
     {
       "paso": 6,
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 653,
+      "linea": 655,
       "cita": "{t('card.program.save')}"
     },
     {
@@ -261,12 +261,12 @@
     {
       "permiso": "loyalty:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 710
+      "linea": 730
     },
     {
       "permiso": "loyalty:update",
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 638
+      "linea": 640
     },
     {
       "permiso": "loyalty:update",
@@ -278,7 +278,7 @@
     {
       "featureCode": "LOYALTY_PROGRAM",
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 422
+      "linea": 424
     },
     {
       "featureCode": "LOYALTY_PROGRAM",
@@ -296,7 +296,7 @@
     {
       "ruta": "Problema: el botón de arriba guarda el diseño",
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 433
+      "linea": 435
     },
     {
       "ruta": "Problema: su texto",
@@ -341,7 +341,7 @@
     {
       "ruta": "Problema: con la tarjeta prendida no guarda sin elegirlo",
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 643
+      "linea": 645
     },
     {
       "ruta": "Problema: el SERVIDOR tampoco lo acepta",
@@ -386,7 +386,7 @@
     {
       "ruta": "Problema: el aviso de cajas sale con la tarjeta prendida y una regla nueva",
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 631
+      "linea": 633
     },
     {
       "ruta": "Problema: qué cuenta como regla nueva",
@@ -441,7 +441,7 @@
     {
       "ruta": "Problema: la línea de llegadas sólo sale si el negocio vende paquetes y la tarjeta está prendida",
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 551
+      "linea": 553
     },
     {
       "ruta": "Problema: el SERVIDOR dice si el negocio vende paquetes (un paquete activo)",

@@ -209,7 +209,7 @@ export function registerPaymentLinkTools(server: McpServer, scope: McpScope) {
         if (amount !== undefined || discount || purpose === 'donation') {
           return text({
             ok: false,
-            error: 'Una liga por prenda no lleva importe, descuento ni es donativo: el precio es el de la talla que elija la clienta',
+            error: 'Una liga por prenda no lleva importe, descuento ni es donativo: el precio es el de la talla que elija el cliente',
           })
         }
         if (productGroupId) {
@@ -252,7 +252,7 @@ export function registerPaymentLinkTools(server: McpServer, scope: McpScope) {
             reusable: true,
             expiresAt: expiresAt ?? null,
           },
-          message: `Voy a CREAR una liga pública por prenda (pay.avoqado.io): "${title}" — ${prenda.name}; la clienta elige la talla y paga su precio${expiresAt ? `, vence ${expiresAt}` : ', sin expiración'}. Cualquiera con el link podrá pagar. Vuelve a llamar con confirm:true para crearla.`,
+          message: `Voy a CREAR una liga pública por prenda (pay.avoqado.io): "${title}" — ${prenda.name}; el cliente elige la talla y paga su precio${expiresAt ? `, vence ${expiresAt}` : ', sin expiración'}. Cualquiera con el link podrá pagar. Vuelve a llamar con confirm:true para crearla.`,
         })
       }
       if (!confirm) {

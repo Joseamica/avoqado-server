@@ -1,7 +1,7 @@
 {
   "pagina": "windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "cbf6b96d234ecd0e8adf8925bc38817182809015",
+  "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f",
   "version": "posterior a 2.25.85; sale en 2.25.87 (rama feat/hza5bfc2b4-d1-shake-al-salir de ANDROID, cbf6b96d2) · escritorio",
   "pasos": [
     {
@@ -13,61 +13,61 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/FolioPorPagarCard.kt",
-      "linea": 463,
+      "linea": 483,
       "cita": "// «Se prepara al llegar» va al final: no suena ni va a cocina; espera a que la clienta llegue. Su número es el conteo del SERVIDOR."
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 258,
+      "linea": 261,
       "cita": "fun seccionAlLlegar(n: Int) = \"Se prepara al llegar · $n\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/AlLlegar.kt",
-      "linea": 64,
+      "linea": 67,
       "cita": "else -> TextosPedidosEnLinea.YA_LLEGO"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/AlLlegar.kt",
-      "linea": 62,
+      "linea": 65,
       "cita": "ocupado -> TextosPedidosEnLinea.ABRIENDO"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/OnlineOrdersViewModel.kt",
-      "linea": 557,
+      "linea": 575,
       "cita": "fun yaLlego(g: GuardadoParaCaja) {"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/OnlineOrdersViewModel.kt",
-      "linea": 451,
+      "linea": 463,
       "cita": "val muestraYaLlego: Boolean get() = puedeYaLlego || pinPrendido()"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 339,
+      "linea": 349,
       "cita": "fun motivoYaLlego(folio: String, hasta: String, sin: List<String>) ="
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 340,
+      "linea": 350,
       "cita": "\"Ya llegó el pedido $folio · hasta $hasta\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 328,
+      "linea": 337,
       "cita": "fun loCobraQuienPuede(folio: String) = \"El folio $folio ya está en «Por pagar»: lo cobra alguien con permiso de cobrar\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/OnlineOrdersViewModel.kt",
-      "linea": 659,
+      "linea": 682,
       "cita": "val abreAqui = r.puedeCobrar != false && permisoActualizar() && permisoCobrar()"
     },
     {
@@ -79,13 +79,13 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 259,
-      "cita": "const val NOTA_AL_LLEGAR = \"Los pidieron antes de que abrieras caja. No van a cocina hasta que la clienta llegue y los cobres.\""
+      "linea": 262,
+      "cita": "const val NOTA_AL_LLEGAR = \"Los pidieron antes de que abrieras caja. No van a cocina hasta que el cliente llegue y los cobres.\""
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 266,
+      "linea": 271,
       "cita": "const val SALEN_SOLOS = \"Salen solos a su hora\""
     },
     {
@@ -97,25 +97,25 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 290,
+      "linea": 299,
       "cita": "nombre?.trim()?.takeIf { it.isNotEmpty() }?.let { \"¿Cancelar el pedido $folio de $it? No se le cobra nada.\" }"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 292,
+      "linea": 301,
       "cita": "const val NO_CANCELAR = \"No cancelar\""
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/OnlineOrdersViewModel.kt",
-      "linea": 452,
+      "linea": 464,
       "cita": "val muestraCancelarGuardado: Boolean get() = puedeCancelarGuardado || pinPrendido()"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 338,
+      "linea": 348,
       "cita": "fun motivoDeCancelarPedido(folio: String) = \"Cancelar el pedido $folio\""
     }
   ],
@@ -128,32 +128,32 @@
     {
       "permiso": "payments:create",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/OnlineOrdersViewModel.kt",
-      "linea": 445
+      "linea": 454
     },
     {
       "permiso": "orders:update",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/OnlineOrdersViewModel.kt",
-      "linea": 444
+      "linea": 453
     },
     {
       "permiso": "orders:cancel-unpaid",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/OnlineOrdersViewModel.kt",
-      "linea": 447
+      "linea": 459
     },
     {
       "permiso": "orders:update",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/OnlineOrdersViewModel.kt",
-      "linea": 451
+      "linea": 463
     },
     {
       "permiso": "payments:create",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/OnlineOrdersViewModel.kt",
-      "linea": 445
+      "linea": 454
     },
     {
       "permiso": "orders:cancel-unpaid",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/OnlineOrdersViewModel.kt",
-      "linea": 452
+      "linea": 464
     },
     {
       "permiso": "orders:update",
@@ -191,22 +191,22 @@
     {
       "afirmacion": "«Ya llegó» va en gris con «Necesita conexión»",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/AlLlegar.kt",
-      "linea": 63
+      "linea": 66
     },
     {
       "afirmacion": "«Cancelar pedido» va en gris con «Necesita conexión»",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/GuardadoCard.kt",
-      "linea": 125
+      "linea": 137
     },
     {
       "afirmacion": "«Cobrar $…» del cambio de total se apaga sin internet",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/GuardadoCard.kt",
-      "linea": 190
+      "linea": 208
     },
     {
       "afirmacion": "«Ya llegó» y cancelar nunca se guardan para después",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/data/OnlineOrdersRepository.kt",
-      "linea": 445
+      "linea": 448
     },
     {
       "afirmacion": "Arriba sale «Sin conexión: no llegan pedidos nuevos…»",
@@ -216,7 +216,7 @@
     {
       "afirmacion": "El PIN del gerente necesita conexión: «Necesitas conexión para pedir autorización»",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 326
+      "linea": 335
     }
   ],
   "rutas": [
@@ -228,42 +228,42 @@
     {
       "ruta": "Pedidos en línea › Se prepara al llegar · N (al final de la lista)",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/FolioPorPagarCard.kt",
-      "linea": 463
+      "linea": 483
     },
     {
       "ruta": "Vale hasta …",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 284
+      "linea": 293
     },
     {
       "ruta": "Venció: «Este pedido venció: cóbralo como venta nueva»",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/AlLlegar.kt",
-      "linea": 95
+      "linea": 109
     },
     {
       "ruta": "Ya no hay: «Ya no hay …: cóbralo como venta nueva»",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 298
+      "linea": 307
     },
     {
       "ruta": "Cambio de total: «Cambió desde la noche…» con Cobrar $X y No cobrar",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 302
+      "linea": 311
     },
     {
       "ruta": "«No se pudo confirmar si ya llegó…»",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/AlLlegar.kt",
-      "linea": 101
+      "linea": 115
     },
     {
       "ruta": "«Tu puesto ya no puede cobrar pedidos en línea»",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/AlLlegar.kt",
-      "linea": 102
+      "linea": 116
     },
     {
       "ruta": "«Tu puesto ya no puede cancelar pedidos»",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 317
+      "linea": 326
     },
     {
       "ruta": "Panel: «Recibir pedidos aunque no haya nadie en caja»",
@@ -283,47 +283,47 @@
     {
       "ruta": "Problema: «La autorización ya no sirve. Pide el PIN otra vez.»",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 324
+      "linea": 333
     },
     {
       "ruta": "Problema: «Ya llegó» con el código de un gerente, la caja sin permiso de cobrar deja el folio en «Por pagar»",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 328
+      "linea": 337
     },
     {
       "ruta": "«Para la salida de hoy, 09:00 · Yoga»",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 264
+      "linea": 269
     },
     {
       "ruta": "Uno de salida dice para cuándo es en lugar de «Vale hasta …»",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/GuardadoCard.kt",
-      "linea": 106
+      "linea": 112
     },
     {
       "ruta": "Nota: «Los pidieron para cuando termine su clase…»",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 261
+      "linea": 266
     },
     {
       "ruta": "Las dos notas si hay de los dos",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/AlLlegar.kt",
-      "linea": 26
+      "linea": 29
     },
     {
       "ruta": "Por entregar › «Salen solos a su hora» · «Pagado · sale sola a las …»",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 263
+      "linea": 268
     },
     {
       "ruta": "El grupo va abajo de «Por entregar»",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/FolioPorPagarCard.kt",
-      "linea": 426
+      "linea": 443
     },
     {
       "ruta": "*Preparar ya* › *Sí, preparar*",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 271
+      "linea": 276
     },
     {
       "ruta": "Su comanda sale unos minutos antes de que termine su clase",

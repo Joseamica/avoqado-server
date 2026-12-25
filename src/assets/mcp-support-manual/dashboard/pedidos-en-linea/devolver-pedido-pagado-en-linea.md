@@ -8,7 +8,7 @@ requiredPermissions:
   - payments:refund
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 7af14d6370c9eea85d746b42d9ecd4790f5f8dea
+sourceRef: 1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf
 browserTested: 2026-12-24
 keywords:
   - devolver pedido en línea
@@ -59,11 +59,11 @@ Se devuelve desde el panel: la terminal y el POS no devuelven estos pedidos, y e
 - Si sale «No hubo respuesta. Vuelve a intentarlo: no se reembolsa dos veces.» o «La respuesta no fue definitiva. Reintenta con lo mismo: no se reembolsa dos veces.», toca *Reintentar*: sólo se puede repetir igual hasta saber qué pasó.
 - Si sale «Hubo otro reembolso de este pedido. Revisa la lista antes de reembolsar.», «Hay un reembolso nuevo en la lista. Revísalo antes de reembolsar.» o «Ya hay un reembolso en curso de este pedido; espera a que termine.», revisa «Reembolsos de este pedido» antes de hacer otro.
 - Si sale «Se está imprimiendo la comanda; intenta en un momento», espera unos segundos y vuelve a intentarlo.
-- Si sale «El saldo a favor no está activo en Avoqado para este negocio. Puedes devolverlo a su tarjeta; no se aplicó nada.» o «Este pedido no tiene una clienta con cuenta: no hay a quién abonarle el saldo a favor. Puedes devolverlo a su tarjeta; no se aplicó nada.», elige *A su tarjeta*.
+- Si sale «El saldo a favor no está activo en Avoqado para este negocio. Puedes devolverlo a su tarjeta; no se aplicó nada.» o «Este pedido no tiene un cliente con cuenta: no hay a quién abonarle el saldo a favor. Puedes devolverlo a su tarjeta; no se aplicó nada.», elige *A su tarjeta*.
 - Si sale «Este cobro ya tiene un reembolso hecho fuera de Avoqado, directo en Stripe: termínalo desde Stripe. Aquí no se devolvió ni se abonó nada.», alguien ya reembolsó desde Stripe: termínalo ahí.
 - Si sale «No pudimos revisar en Stripe si este cobro ya se devolvió por fuera de Avoqado. Intenta de nuevo en un momento; no se aplicó nada.», vuelve a intentarlo en un momento.
 - Si sale «El banco no hizo el reembolso; no se anotó nada», no se devolvió nada.
-- Si el pedido dice «El banco regresó el reembolso: se le debe a la clienta» o «El reembolso falló después: reembólsalo por otro medio», en «Reembolsar por otro medio:» toca *Efectivo de la caja* (pide el permiso de reembolsar en efectivo) o *Transferencia*. Primero se registra y después se entrega el dinero:
+- Si el pedido dice «El banco regresó el reembolso: se le debe al cliente» o «El reembolso falló después: reembólsalo por otro medio», en «Reembolsar por otro medio:» toca *Efectivo de la caja* (pide el permiso de reembolsar en efectivo) o *Transferencia*. Primero se registra y después se entrega el dinero:
   - Sale «Antes de darle el dinero: ¿registras que le devuelves $… en efectivo de la caja abierta? No se puede deshacer.» (o «Antes de transferir: ¿registras que le transfieres $… al cliente? No se puede deshacer.»). Toca *Sí, registrar*, o *Todavía no* si no quieres seguir.
   - Si sale «Registrado: ahora sí, dale $… al cliente» (o «Registrado: ahora sí, transfiérele $… al cliente»), ahora sí entrégale el dinero o transfiérelo. Antes de ese aviso no le des nada.
   - Si sale «Ya estaba registrada: revisa si ya se le entregó; no se lo des otra vez», alguien ya la registró: no le des el dinero otra vez.
