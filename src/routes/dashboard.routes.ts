@@ -81,6 +81,7 @@ import * as paymentController from '../controllers/dashboard/payment.dashboard.c
 import * as refundController from '../controllers/dashboard/refund.dashboard.controller'
 import * as exchangeController from '../controllers/dashboard/exchange.dashboard.controller'
 import { listExchangesSchema, reviewExchangeSchema, getExchangeSchema } from '../schemas/dashboard/exchange.dashboard.schema'
+import { cardRefundDelPagoSchema } from '../schemas/dashboard/refund.dashboard.schema'
 import * as productController from '../controllers/dashboard/product.dashboard.controller'
 import * as reviewController from '../controllers/dashboard/review.dashboard.controller'
 import * as rolePermissionController from '../controllers/dashboard/rolePermission.controller'
@@ -4222,6 +4223,14 @@ router.post(
   // `payments:refund`; devolver en efectivo una venta de la máquina pide `payments:refund-to-cash` (Codex r1 #14, decisión c).
   permisoDeReembolsoSegunElCobro({ paymentIdDe: req => req.params.paymentId, entrada: 'PANEL' }),
   refundController.issueRefund,
+)
+// hz:866db0a4:D5: el de arriba sólo anota; éste le pide a Stripe que regrese el dinero de una liga de pago a la tarjeta.
+router.post(
+  '/venues/:venueId/payments/:paymentId/card-refund',
+  authenticateTokenMiddleware,
+  checkPermission('payments:refund'),
+  validateRequest(cardRefundDelPagoSchema),
+  refundController.refundToCard,
 )
 router.get(
   '/venues/:venueId/payments/:paymentId/refunds',

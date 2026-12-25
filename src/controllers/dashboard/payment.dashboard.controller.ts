@@ -20,6 +20,7 @@ import { COBROS_COLUMNAS, COBROS_POR_DEFECTO, type FilaCobro } from '../../servi
 import { decidirCarril, MENSAJE_GET_VIEJO_GRANDE } from '../../services/exports/exportPolicy'
 import prisma from '../../utils/prismaClient'
 import { loadExchangeLinksForOrders } from '../../services/exchanges/exchangeDetail'
+import { cardRefundDelPago } from '../../services/online-ordering/card/refundDeLiga.service'
 import { NotFoundError } from '../../errors/AppError'
 import logger from '../../config/logger'
 
@@ -104,7 +105,9 @@ export async function getPayment(req: Request<{ venueId: string; paymentId: stri
     const exchange = payment.orderId
       ? (await loadExchangeLinksForOrders(prisma, venueId, [payment.orderId])).get(payment.orderId)
       : undefined
-    res.status(200).json({ ...cobroConAfiliacionPublica(payment), ...(exchange && { exchange }) })
+    // hz:866db0a4:D5: si es de una liga de Stripe, si puede regresar a la tarjeta y cómo van sus reembolsos.
+    const cardRefund = payment.processor === 'stripe' ? await cardRefundDelPago(venueId, paymentId) : undefined
+    res.status(200).json({ ...cobroConAfiliacionPublica(payment), ...(exchange && { exchange }), ...(cardRefund && { cardRefund }) })
   } catch (error) {
     next(error)
   }

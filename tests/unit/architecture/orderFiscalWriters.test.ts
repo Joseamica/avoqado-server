@@ -1689,6 +1689,8 @@ const ORDER_LOCK_TRANSACTIONS: Record<string, number> = {
   // D661 (ola final, C1): la vista previa del MCP lee lo que queda por devolver con el MISMO cálculo de la devolución
   // (`bloquearCobroParaReembolso`: la Order y su Payment), en una transacción corta que no escribe, con el presupuesto único.
   'src/services/online-ordering/card/refund.service.ts#porDevolverDeUnPedido': 1,
+  // hz:866db0a4:D5: guardar el reembolso a la tarjeta de una liga, con su Order y su Payment (`bloquearCobroParaReembolso`).
+  'src/services/online-ordering/card/refundDeLiga.service.ts#reembolsarLigaALaTarjeta': 1,
   // Tarjetas de regalo (B2): iniciar y liberar la cancelación de una venta toman la Order (abrirVentaDeTarjetasEnTx →
   // lockExistingOrderForPayment) y después sus sobres, con el presupuesto único.
   'src/services/giftCards/giftCardCancel.service.ts#iniciarCancelacionDeVenta': 1,

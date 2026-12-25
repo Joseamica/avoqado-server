@@ -5,7 +5,10 @@
  */
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
+import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
 import { advanceCardRefund } from '@/services/online-ordering/card/refund.service'
+import { cardRefundDelPago, reembolsarLigaALaTarjeta } from '@/services/online-ordering/card/refundDeLiga.service'
+import { devolucionesVistasEnElCobro } from '@/services/dashboard/refund.dashboard.service'
 import { borrarNegocioConLigas, ligaPagada, negocioConLigas, stripeEnMemoria, type Liga, type NegocioConLigas } from './ligaDeStripe'
 
 jest.setTimeout(120_000)
@@ -52,6 +55,53 @@ describe('Liga de pago — devolver a la tarjeta (integration, real DB)', () => 
   const reembolsosDe = (l: Liga) =>
     prisma.payment.findMany({ where: { orderId: l.orderId, type: 'REFUND' }, orderBy: { createdAt: 'asc' }, take: 20 })
   const laFila = (id: string) => prisma.onlineOrderCardRefund.findUniqueOrThrow({ where: { id }, include: { reversal: true } })
+
+  type Solicitud = Parameters<typeof reembolsarLigaALaTarjeta>[0]
+  /** Como lo manda el panel: con la lista de reembolsos que se ve al abrir la ventana. */
+  const pedir = (l: Liga, o: Partial<Solicitud> = {}) =>
+    reembolsarLigaALaTarjeta({
+      venueId: n.venueId,
+      paymentId: l.paymentId,
+      reason: 'OTHER',
+      staffId: n.duena,
+      idempotencyKey: llave(),
+      devolucionesVistas: [],
+      ...(o.items ? {} : { amount: 50_000 }),
+      ...o,
+    })
+  /** «Sólo anotarlo», como el controlador del panel. */
+  const anotar = (l: Liga, amount: number, vistas?: string[]) =>
+    issueRefund({
+      venueId: n.venueId,
+      paymentId: l.paymentId,
+      amount,
+      reason: 'OTHER',
+      staffId: n.duena,
+      idempotencyKey: llave(),
+      ...(vistas ? { reglasBajoCandado: async (_tx, cobro) => devolucionesVistasEnElCobro(cobro, vistas) } : {}),
+    })
+  const ids = async (l: Liga) => (await reembolsosDe(l)).map(r => r.id)
+  /** Todo lo que un reembolso puede dejar: si algo de esto cambia, el ensayo no se deshizo. */
+  const huella = async (l: Liga) => {
+    const v = { venueId: n.venueId }
+    return {
+      cuentas: await Promise.all([
+        prisma.payment.count({ where: v }),
+        prisma.onlineOrderCardRefund.count({ where: v }),
+        prisma.paymentEffect.count({ where: v }),
+        prisma.inventoryPosting.count({ where: v }),
+        prisma.venueTransaction.count({ where: v }),
+        prisma.cashDrawerEvent.count({ where: v }),
+        prisma.notification.count({ where: v }),
+        prisma.digitalReceipt.count({ where: { payment: v } }),
+        prisma.transactionCost.count({ where: { payment: v } }),
+        prisma.stampEvent.count({ where: v }),
+      ]),
+      cobro: await prisma.payment.findUniqueOrThrow({ where: { id: l.paymentId }, select: { processorData: true, updatedAt: true } }),
+      orden: await prisma.order.findUniqueOrThrow({ where: { id: l.orderId } }),
+      turnos: await prisma.shift.findMany({ where: v, take: 10 }),
+    }
+  }
 
   beforeAll(async () => {
     n = await negocioConLigas(RUN, 'a')
@@ -124,6 +174,252 @@ describe('Liga de pago — devolver a la tarjeta (integration, real DB)', () => 
       await expect(fila(l, 100, { merchantSnapshot: Prisma.DbNull })).rejects.toThrow()
       await fila(l, 100)
       await expect(fila(l, 100)).rejects.toThrow()
+    })
+  })
+
+  describe('decidir y enviar', () => {
+    it('una liga de monto regresa a la tarjeta por partes: importe, comisión en proporción, renglón y saldo', async () => {
+      const l = await liga({ ventaCents: 120_000 })
+      const r = await pedir(l, { amount: 50_000 })
+      expect(r).toMatchObject({ status: 'RECORDED', cardRefundStatus: 'RECORDED', replay: false })
+      expect(stripe.espias.refund).toHaveBeenCalledTimes(1)
+      expect(stripe.espias.refund.mock.calls[0][1]).toMatchObject({
+        paymentIntentId: l.pi,
+        amount: 50_000,
+        refundApplicationFee: true,
+        metadata: { type: 'online_order_refund', cardRefundId: r.cardRefundId, orderId: l.orderId, venueId: n.venueId },
+      })
+      const [renglon] = await reembolsosDe(l)
+      expect(renglon.id).toBe(r.refundId)
+      expect(renglon).toMatchObject({ idempotencyKey: `oocr_${r.cardRefundId}`, shiftId: null, method: 'CREDIT_CARD' })
+      expect([renglon.amount.toFixed(2), renglon.feeAmount.toFixed(2)]).toEqual(['-500.00', '-5.00'])
+
+      const resto = await pedir(l, { amount: 70_000, devolucionesVistas: [renglon.id] })
+      expect(resto.status).toBe('RECORDED')
+      expect((await reembolsosDe(l)).map(x => x.feeAmount.toFixed(2))).toEqual(['-5.00', '-7.00'])
+      await expect(pedir(l, { amount: 1, devolucionesVistas: await ids(l) })).rejects.toMatchObject({ statusCode: 400 })
+      expect(stripe.de(l.pi)).toHaveLength(2)
+    })
+
+    it('«Reembolsar productos»: el importe sale del ensayo, y el renglón conserva sus artículos y la propina', async () => {
+      const l = await liga({
+        propinaCents: 5_000,
+        items: [
+          { nombre: 'Blusa', cantidad: 2, totalCents: 80_000 },
+          { nombre: 'Falda', cantidad: 1, totalCents: 40_000 },
+        ],
+      })
+      const r = await pedir(l, { items: [{ orderItemId: l.items[0].id, quantity: 1 }], tipRefundCents: 2_000 })
+      expect(r.status).toBe('RECORDED')
+      expect(stripe.de(l.pi).map(d => d.amountCents)).toEqual([42_000])
+      const [renglon] = await reembolsosDe(l)
+      expect([renglon.amount.toFixed(2), renglon.tipAmount.toFixed(2)]).toEqual(['-400.00', '-20.00'])
+      expect(renglon.processorData).toMatchObject({ refundedItems: [expect.objectContaining({ orderItemId: l.items[0].id, quantity: 1 })] })
+      // La pieza que ya regresó no se devuelve otra vez.
+      await expect(
+        pedir(l, { items: [{ orderItemId: l.items[0].id, quantity: 2 }], devolucionesVistas: [renglon.id] }),
+      ).rejects.toMatchObject({ statusCode: 400 })
+      expect(stripe.de(l.pi)).toHaveLength(1)
+    })
+
+    it('doble toque con la misma llave: un solo reembolso y la misma respuesta; con otros datos, 409', async () => {
+      const l = await liga()
+      const idempotencyKey = llave()
+      const [a, b] = await Promise.all([pedir(l, { idempotencyKey }), pedir(l, { idempotencyKey })])
+      expect(a.cardRefundId).toBe(b.cardRefundId)
+      expect([a.replay, b.replay].sort()).toEqual([false, true])
+      expect(await pedir(l, { idempotencyKey })).toMatchObject({ status: 'RECORDED', replay: true, cardRefundId: a.cardRefundId })
+      expect(stripe.de(l.pi)).toHaveLength(1)
+      expect(await reembolsosDe(l)).toHaveLength(1)
+      await expect(pedir(l, { idempotencyKey, amount: 1_000 })).rejects.toMatchObject({ statusCode: 409, code: 'IDEMPOTENCY_KEY_REUSED' })
+    })
+
+    it('dos personas con la misma lista: una devuelve, la otra 409; con la lista de ahora sí sigue', async () => {
+      const l = await liga({ ventaCents: 120_000 })
+      const salidas = await Promise.allSettled([pedir(l), pedir(l)])
+      expect(salidas.filter(s => s.status === 'fulfilled')).toHaveLength(1)
+      const perdio = salidas.find(s => s.status === 'rejected') as PromiseRejectedResult
+      expect(perdio.reason).toMatchObject({ statusCode: 409, code: expect.stringMatching(/^(CARD_REFUND_IN_PROGRESS|PACK_NEW_REFUND)$/) })
+      expect(stripe.de(l.pi)).toHaveLength(1)
+      await expect(pedir(l)).rejects.toMatchObject({ statusCode: 409, code: 'PACK_NEW_REFUND' })
+      expect((await pedir(l, { devolucionesVistas: await ids(l) })).status).toBe('RECORDED')
+      expect(stripe.de(l.pi)).toHaveLength(2)
+    })
+
+    it('se pierde la respuesta: queda en camino, nadie lo anota otra vez, y al volver hay UN renglón', async () => {
+      const l = await liga({ ventaCents: 120_000 })
+      stripe.respuesta = 'perdida'
+      const r = await pedir(l)
+      expect(r).toMatchObject({ status: 'UNKNOWN', refundId: null })
+      expect(await reembolsosDe(l)).toEqual([])
+      // Cambia a «Sólo anotarlo», con la lista que vio y también desde una pantalla vieja que no la manda.
+      for (const vistas of [[], undefined])
+        await expect(anotar(l, 50_000, vistas)).rejects.toMatchObject({
+          statusCode: 409,
+          code: 'CARD_REFUND_IN_PROGRESS',
+          message: expect.stringContaining('$500.00 en camino a su tarjeta. No se lo des por otro lado: le llegaría dos veces'),
+        })
+      await expect(pedir(l)).rejects.toMatchObject({ statusCode: 409, code: 'CARD_REFUND_IN_PROGRESS' })
+      stripe.respuesta = 'llega'
+      await advanceCardRefund(r.cardRefundId)
+      expect(await laFila(r.cardRefundId)).toMatchObject({ status: 'RECORDED' })
+      expect(stripe.de(l.pi)).toHaveLength(1)
+      // Ya anotado: la lista que tenía enfrente ya no es la de ahora.
+      await expect(anotar(l, 50_000, [])).rejects.toMatchObject({ statusCode: 409, code: 'PACK_NEW_REFUND' })
+      expect(await reembolsosDe(l)).toHaveLength(1)
+      await anotar(l, 70_000, await ids(l))
+      expect(await reembolsosDe(l)).toHaveLength(2)
+    })
+
+    it('la repetición de un reembolso ya anotado contesta lo mismo aunque haya otro en camino', async () => {
+      const l = await liga({ ventaCents: 120_000 })
+      const llaveDelPos = llave()
+      const uno = { venueId: n.venueId, paymentId: l.paymentId, amount: 10_000, reason: 'OTHER' as const, staffId: n.duena }
+      const hecho = await issueRefund({ ...uno, idempotencyKey: llaveDelPos })
+      stripe.siguiente = 'PENDING'
+      expect((await pedir(l, { devolucionesVistas: [hecho.refundId] })).status).toBe('PENDING')
+      expect(await issueRefund({ ...uno, idempotencyKey: llaveDelPos })).toMatchObject({ refundId: hecho.refundId })
+      await expect(issueRefund({ ...uno, idempotencyKey: llave() })).rejects.toMatchObject({ code: 'CARD_REFUND_IN_PROGRESS' })
+    })
+
+    it('el ensayo que falla no mueve dinero ni deja nada; el que pasa tampoco si Stripe no contesta', async () => {
+      const l = await liga({ items: [{ nombre: 'Blusa', cantidad: 1, totalCents: 40_000 }] })
+      const antes = await huella(l)
+      await expect(pedir(l, { amount: 40_001 })).rejects.toMatchObject({ statusCode: 400 })
+      await expect(pedir(l, { items: [{ orderItemId: 'cno_es_de_esta_venta_00000' }] })).rejects.toMatchObject({ statusCode: 400 })
+      await expect(pedir(l, { amount: 40_000, tipRefundCents: 1 })).rejects.toMatchObject({ statusCode: 400 })
+      expect(stripe.espias.getChargeRefunds).not.toHaveBeenCalled()
+      stripe.alLeer = new Error('socket hang up')
+      await expect(pedir(l, { items: [{ orderItemId: l.items[0].id }], restockItemIds: [l.items[0].id] })).rejects.toMatchObject({
+        statusCode: 503,
+        code: 'STRIPE_UNAVAILABLE',
+      })
+      expect(await huella(l)).toEqual(antes)
+      expect(stripe.espias.refund).not.toHaveBeenCalled()
+    })
+
+    it('ya reembolsado desde su Stripe: 409 con cuánto; anotado, lo que queda sí va a la tarjeta', async () => {
+      const l = await liga({ ventaCents: 120_000 })
+      stripe.porFuera(l.pi, 30_000)
+      await expect(pedir(l)).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'EXTERNAL_REFUND_DETECTED',
+        message: 'Ya reembolsaste $300.00 desde tu Stripe. Sólo falta anotarlo.',
+      })
+      expect(stripe.espias.refund).not.toHaveBeenCalled()
+      await anotar(l, 30_000, [])
+      expect((await pedir(l, { amount: 90_000, devolucionesVistas: await ids(l) })).status).toBe('RECORDED')
+    })
+
+    it.each([
+      ['no existe en la cuenta de hoy', { type: 'StripeInvalidRequestError', code: 'resource_missing', statusCode: 404 }],
+      ['la cuenta ya no da acceso', { type: 'StripePermissionError', statusCode: 403 }],
+      ['la cuenta ya no es válida', { code: 'account_invalid', statusCode: 403 }],
+    ])('otra cuenta de Stripe (%s): 409 y nada se mueve', async (_caso, error) => {
+      const l = await liga()
+      stripe.alLeer = Object.assign(new Error('Stripe dijo que no'), error)
+      await expect(pedir(l)).rejects.toMatchObject({ statusCode: 409, code: 'CHARGED_WITH_OTHER_STRIPE_ACCOUNT' })
+      expect(await prisma.onlineOrderCardRefund.count({ where: { paymentId: l.paymentId } })).toBe(0)
+    })
+
+    it('un problema de NUESTRA llave (401) no se confunde con otra cuenta', async () => {
+      const l = await liga()
+      stripe.alLeer = Object.assign(new Error('Invalid API Key'), { type: 'StripeAuthenticationError', statusCode: 401 })
+      await expect(pedir(l)).rejects.toMatchObject({ statusCode: 503, code: 'STRIPE_UNAVAILABLE' })
+    })
+
+    it('la cuenta del canal cambió con uno en camino: se consulta y se anota con la que cobró', async () => {
+      const l = await liga()
+      stripe.siguiente = 'PENDING'
+      const r = await pedir(l)
+      expect(r.status).toBe('PENDING')
+      const conCuenta = (connectAccountId: string) =>
+        prisma.ecommerceMerchant.update({ where: { id: n.canalId }, data: { providerCredentials: { connectAccountId } } })
+      await conCuenta('acct_itest_B')
+      try {
+        stripe.de(l.pi)[0].status = 'SUCCEEDED'
+        await advanceCardRefund(r.cardRefundId)
+        const cuentas = stripe.espias.getRefund.mock.calls.map(c => (c[0] as any).providerCredentials.connectAccountId)
+        expect(new Set(cuentas)).toEqual(new Set(['acct_itest_A']))
+        expect((await laFila(r.cardRefundId)).status).toBe('RECORDED')
+      } finally {
+        await conCuenta('acct_itest_A')
+      }
+    })
+
+    it.each([
+      ['OXXO', { method: 'OTHER' }],
+      ['SPEI', { method: 'BANK_TRANSFER' }],
+      ['Mercado Pago', { processor: 'mercadopago' }],
+      ['sin canal', { ecommerceMerchantId: null }],
+      ['sin PaymentIntent', { processorId: 'cs_test_1' }],
+      ['no terminado', { status: 'PENDING' }],
+    ])('%s no va a la tarjeta: 409 y el detalle lo dice', async (_caso, pago) => {
+      const l = await liga({}, pago as never)
+      await expect(pedir(l)).rejects.toMatchObject({ statusCode: 409, code: 'NOT_REFUNDABLE_TO_CARD' })
+      expect((await cardRefundDelPago(n.venueId, l.paymentId))?.available ?? false).toBe(false)
+      expect(stripe.espias.getChargeRefunds).not.toHaveBeenCalled()
+    })
+
+    it('el banco no lo hizo en la misma petición: FAILED, sin renglón, y se puede otra vez', async () => {
+      const l = await liga()
+      stripe.siguiente = 'FAILED'
+      expect(await pedir(l)).toMatchObject({ status: 'FAILED', refundId: null })
+      expect(await reembolsosDe(l)).toEqual([])
+      stripe.siguiente = 'SUCCEEDED'
+      expect((await pedir(l)).status).toBe('RECORDED')
+    })
+
+    it('otra sucursal no lo ve ni lo devuelve', async () => {
+      const l = await liga()
+      const otra = await negocioConLigas(RUN, `b${++seq}`)
+      try {
+        await expect(pedir(l, { venueId: otra.venueId })).rejects.toMatchObject({ statusCode: 404 })
+        expect(await cardRefundDelPago(otra.venueId, l.paymentId)).toBeUndefined()
+      } finally {
+        await borrarNegocioConLigas(otra)
+      }
+    })
+
+    it('«Sólo saldo a favor» frena al decidir, y nunca al anotar lo que Stripe ya devolvió', async () => {
+      const l = await liga()
+      const soloSaldo = (storeCreditOnly: boolean) =>
+        prisma.venueSettings.upsert({
+          where: { venueId: n.venueId },
+          update: { storeCreditOnly },
+          create: { venueId: n.venueId, storeCreditOnly },
+        })
+      await soloSaldo(true)
+      try {
+        await expect(pedir(l)).rejects.toMatchObject({ statusCode: 400, code: 'STORE_CREDIT_ONLY' })
+        stripe.respuesta = 'perdida'
+        await soloSaldo(false)
+        const r = await pedir(l)
+        await soloSaldo(true)
+        stripe.respuesta = 'llega'
+        await advanceCardRefund(r.cardRefundId)
+        expect((await laFila(r.cardRefundId)).status).toBe('RECORDED')
+      } finally {
+        await soloSaldo(false)
+      }
+    })
+
+    it('el detalle del pago: si puede, sus últimos 4 y sus reembolsos, el más reciente primero', async () => {
+      const l = await liga()
+      expect(await cardRefundDelPago(n.venueId, l.paymentId)).toEqual({ available: true, last4: '4242', refunds: [] })
+      const a = await pedir(l, { amount: 10_000, note: '  Talla  ' })
+      const b = await pedir(l, { amount: 20_000, devolucionesVistas: await ids(l) })
+      const { refunds } = (await cardRefundDelPago(n.venueId, l.paymentId))!
+      expect(refunds.map(r => r.id)).toEqual([b.cardRefundId, a.cardRefundId])
+      expect(refunds[1]).toMatchObject({
+        status: 'RECORDED',
+        amount: '100.00',
+        reason: 'OTHER',
+        note: 'Talla',
+        refundPaymentId: a.refundId,
+        feeRefunded: '1.00',
+        reversal: null,
+      })
     })
   })
 })

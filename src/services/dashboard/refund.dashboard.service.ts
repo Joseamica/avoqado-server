@@ -199,6 +199,8 @@ export interface IssueRefundInput {
   excludeCardRefundId?: string
   /** hz:433063d4:D18: sólo lo arma la puerta del paquete (ver `DevolucionDelPaquete`). */
   paquete?: DevolucionDelPaquete
+  /** hz:866db0a4:D5: sólo lo pone `ensayarReembolso`: corre completo, con todas sus reglas, y deshace la transacción al final. */
+  ensayo?: true
 }
 
 export interface IssueRefundResult {
@@ -516,7 +518,26 @@ export interface CobroBloqueado {
   unclassifiedPriorRefundCents: number
   /** T10 fix r1: lo apartado por devoluciones a tarjeta de pedidos en línea que Stripe aún no confirma (sin renglón todavía). */
   reservedByCardRefundsCents: number
+  /**
+   * hz:866db0a4:D5: el reembolso a la tarjeta de ESTE cobro de liga que Stripe todavía no confirma. El candado sólo informa; contesta cada
+   * quien (`issueRefund` tras reconocer la repetición; el «Cambio» ya cobrado, sin tronar). Un pedido en línea no viene aquí: sólo aparta.
+   */
+  enCaminoALaTarjeta: { amountCents: number } | null
   remainingBeforeCents: number
+}
+
+/** hz:866db0a4:D5: con un reembolso de la liga en camino a la tarjeta nadie registra otro: al cliente le llegaría dos veces. */
+export const reembolsoEnCaminoALaTarjeta = ({ amountCents }: { amountCents: number }) =>
+  new ConflictError(
+    `Ya hay un reembolso de $${(amountCents / 100).toFixed(2)} en camino a su tarjeta. No se lo des por otro lado: le llegaría dos veces. Stripe lo está procesando; si a tu cuenta de Stripe le falta saldo, sale solo cuando entren más ventas. Si no sale, te avisamos y podrás devolverlo de otra forma.`,
+    'CARD_REFUND_IN_PROGRESS',
+  )
+
+/** hz:866db0a4:D5: quien confirma tiene que haber visto los reembolsos de ESTE cobro como están ahora (la misma regla que «Devolver paquete»). */
+export function devolucionesVistasEnElCobro(cobro: Pick<CobroBloqueado, 'existingRefunds'>, vistas: string[]): void {
+  const lista = new Set(vistas)
+  if (cobro.existingRefunds.length !== lista.size || cobro.existingRefunds.some(r => !lista.has(r.id)))
+    throw errorDePaquete('PACK_NEW_REFUND')
 }
 
 /**
@@ -622,13 +643,14 @@ export async function bloquearCobroParaReembolso(
   // T10 fix r1: una devolución a la tarjeta en curso (Stripe PENDING puede durar días) ya apartó su monto aunque no tenga renglón;
   // sin restarla, un «Cambio» o cualquier otro reembolso se lo come, Stripe devuelve después y `issueRefund` rechaza: el cliente
   // recibiría las dos. Bajo el MISMO candado del cobro, que es el que toma la devolución a la tarjeta al nacer.
-  const reservedByCardRefundsCents = original.processorId
-    ? await centavosApartadosPorDevolucionesATarjeta(tx, {
+  const { apartadoCents: reservedByCardRefundsCents, enCaminoALaTarjeta } = original.processorId
+    ? await devolucionesATarjetaSinRenglon(tx, {
         venueId: input.venueId,
+        paymentId: original.id,
         paymentIntentId: original.processorId,
         excludeCardRefundId: input.excludeCardRefundId,
       })
-    : 0
+    : { apartadoCents: 0, enCaminoALaTarjeta: null }
 
   // Tarjetas de regalo (B1): la marca del tender de sistema viaja con el cobro bloqueado. Se lee aparte y NO como JOIN en el
   // `FOR UPDATE` (bloquearía también la fila del tender, que comparten todos los cobros del negocio). Sin tender, ninguna consulta.
@@ -649,6 +671,7 @@ export async function bloquearCobroParaReembolso(
     refundedTipsCents,
     unclassifiedPriorRefundCents,
     reservedByCardRefundsCents,
+    enCaminoALaTarjeta,
     remainingBeforeCents: Math.max(0, totalOriginalCents - alreadyRefundedCents - reservedByCardRefundsCents),
   }
 }
@@ -677,9 +700,9 @@ export async function centavosQueLeQuedanAlCobro(
       AND type = CAST(${PaymentType.REFUND} AS "PaymentType")
       AND "processorData"->>'originalPaymentId' = ${i.paymentId}
   `)
-  const apartado = original.processorId
-    ? await centavosApartadosPorDevolucionesATarjeta(db, { venueId: i.venueId, paymentIntentId: original.processorId })
-    : 0
+  const { apartadoCents: apartado } = original.processorId
+    ? await devolucionesATarjetaSinRenglon(db, { ...i, paymentIntentId: original.processorId })
+    : { apartadoCents: 0 }
   const total = toCents(original.amount) + toCents(original.tipAmount)
   return Math.max(0, total - centavosYaDevueltos({ processorData: original.processorData, filas }) - apartado)
 }
@@ -753,25 +776,25 @@ export async function exigirImporteSinAjusteDeLaApp(
 const DEVOLUCION_A_TARJETA_SIN_RENGLON = ['REQUESTED', 'SENDING', 'PENDING', 'SUCCEEDED'] as const
 
 /**
- * Lo apartado por las devoluciones a la tarjeta de ese PaymentIntent que todavía no tienen su renglón en el libro (no existe el
- * `Payment` con la llave `oocr_<id>`; una SUCCEEDED que ya lo escribió lo cuenta `alreadyRefundedCents`). Un cargo real trae un
- * puñado: tope 50.
+ * Lo apartado por las devoluciones a la tarjeta de ese cobro (el PaymentIntent de un pedido en línea, o el cobro de una liga,
+ * hz:866db0a4:D5) que todavía no tienen su renglón en el libro (no existe el `Payment` con la llave `oocr_<id>`; una SUCCEEDED que ya
+ * lo escribió lo cuenta `alreadyRefundedCents`), y la de la liga en camino. Un cargo real trae un puñado: tope 50.
  */
-async function centavosApartadosPorDevolucionesATarjeta(
+async function devolucionesATarjetaSinRenglon(
   tx: Prisma.TransactionClient,
-  i: { venueId: string; paymentIntentId: string; excludeCardRefundId?: string },
-): Promise<number> {
+  i: { venueId: string; paymentId: string; paymentIntentId: string; excludeCardRefundId?: string },
+): Promise<{ apartadoCents: number; enCaminoALaTarjeta: CobroBloqueado['enCaminoALaTarjeta'] }> {
   const filas = await tx.onlineOrderCardRefund.findMany({
     where: {
       venueId: i.venueId,
       status: { in: [...DEVOLUCION_A_TARJETA_SIN_RENGLON] },
-      charge: { paymentIntentId: i.paymentIntentId },
+      OR: [{ charge: { paymentIntentId: i.paymentIntentId } }, { paymentId: i.paymentId }],
       ...(i.excludeCardRefundId ? { id: { not: i.excludeCardRefundId } } : {}),
     },
-    select: { id: true, amountCents: true },
+    select: { id: true, amountCents: true, paymentId: true },
     take: 50,
   })
-  if (filas.length === 0) return 0
+  if (filas.length === 0) return { apartadoCents: 0, enCaminoALaTarjeta: null }
   const llaves = filas.map(f => `oocr_${f.id}`)
   const conRenglon = new Set(
     (
@@ -782,7 +805,10 @@ async function centavosApartadosPorDevolucionesATarjeta(
       })
     ).map(p => p.idempotencyKey),
   )
-  return filas.filter(f => !conRenglon.has(`oocr_${f.id}`)).reduce((suma, f) => suma + f.amountCents, 0)
+  return {
+    apartadoCents: filas.filter(f => !conRenglon.has(`oocr_${f.id}`)).reduce((suma, f) => suma + f.amountCents, 0),
+    enCaminoALaTarjeta: filas.find(f => f.paymentId) ?? null,
+  }
 }
 
 /**
@@ -1436,6 +1462,27 @@ export async function writeRefundInTx(
   }
 }
 
+/** Lo que `issueRefund` lanza al terminar un ensayo: deshace su transacción y sale antes de cualquier efecto posterior. */
+class EnsayoTerminado extends Error {
+  constructor(readonly refundCents: number) {
+    super('Ensayo de reembolso: no se escribió nada')
+  }
+}
+
+/**
+ * hz:866db0a4:D5: `issueRefund` completo con la misma solicitud y sin escribir nada: todas sus reglas (paquetes, promociones, cantidades,
+ * propina, máximo) se revisan ANTES de mover dinero en Stripe, sin copiarlas. Devuelve cuánto saldría, en centavos.
+ */
+export async function ensayarReembolso(input: Omit<IssueRefundInput, 'idempotencyKey' | 'ensayo'>): Promise<number> {
+  try {
+    await issueRefund({ ...input, ensayo: true })
+  } catch (error) {
+    if (error instanceof EnsayoTerminado) return error.refundCents
+    throw error
+  }
+  throw new Error('El ensayo del reembolso no se detuvo')
+}
+
 export async function issueRefund(input: IssueRefundInput): Promise<IssueRefundResult> {
   if (input.idempotencyKey !== undefined && !/^[A-Za-z0-9_-]{8,64}$/.test(input.idempotencyKey)) {
     throw new BadRequestError('La llave de idempotencia debe tener de 8 a 64 caracteres alfanuméricos, guiones o guiones bajos')
@@ -1568,6 +1615,8 @@ export async function issueRefund(input: IssueRefundInput): Promise<IssueRefundR
         // Same original-payment lock as every refund channel: the second caller sees the first commit.
         const replayResult = await existingAttempt(tx)
         if (replayResult) return { replayResult }
+        // hz:866db0a4:D5: después de reconocer la repetición, para que un reembolso ya hecho siempre conteste lo suyo.
+        if (cobro.enCaminoALaTarjeta) throw reembolsoEnCaminoALaTarjeta(cobro.enCaminoALaTarjeta)
         // hz:433063d4:D18: antes que cualquier otra regla (así una segunda confirmación nunca entra como «Devolver más»).
         if (input.paquete)
           await exigirDevolucionesVistasEnTx(tx, {
@@ -1764,6 +1813,10 @@ export async function issueRefund(input: IssueRefundInput): Promise<IssueRefundR
             )
           }
           refundCents += propinaElegidaCents
+          // hz:866db0a4:D5: al anotar lo que Stripe ya devolvió, el renglón dice eso y ninguna otra cantidad (la fila avisa que se atoró).
+          if (input.excludeCardRefundId && refundCents !== input.amount) {
+            throw new ConflictError('Los productos ya no suman lo que Stripe devolvió', 'CARD_REFUND_AMOUNT_CHANGED')
+          }
         } else if (input.paquete) {
           // hz:433063d4:D18 (c): por centavos, no por unidades. Cabe lo que le queda al renglón (su total menos lo ya devuelto de él en
           // la cuenta), al cobro y a su venta; lo que no cabe, PACK_OVER_LINE con lo que sí.
@@ -2044,6 +2097,7 @@ export async function issueRefund(input: IssueRefundInput): Promise<IssueRefundR
                 reponerIds: new Set(input.restockItemIds ?? []),
               })
 
+        if (input.ensayo) throw new EnsayoTerminado(refundCents)
         return {
           regreso,
           refundPaymentId,

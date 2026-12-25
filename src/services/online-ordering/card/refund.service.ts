@@ -47,6 +47,7 @@ import {
   issueRefund,
   writeRefundInTx,
   type CobroBloqueado,
+  type IssueRefundInput,
   type RefundReason,
 } from '@/services/dashboard/refund.dashboard.service'
 import { abonarSaldoAFavorEnTx } from '@/services/giftCards/giftCardLedger'
@@ -67,7 +68,14 @@ import { tomarCandadoPrimerSobreSiHaceFaltaEnTx } from '@/services/storeCredit/p
 import { prepararMediosDeSaldoAFavor, resolveStoreCreditTenderInTx, storeCreditAvailable } from '@/services/storeCredit/storeCreditTender'
 import { enqueueRefundPaymentEffectsInTx } from '@/services/tpv/paymentEffects.service'
 import { reverseStampForOrder } from '@/services/wallet/stampLedger.service'
-import { MAX_CART_LINES, PRINT_CLAIM_TTL_MS, tienePreparables, type EfectoDeDevolucion } from '../constants'
+import {
+  CARD_REFUND_KEY_PATTERN,
+  CARD_REFUND_REASONS,
+  MAX_CART_LINES,
+  PRINT_CLAIM_TTL_MS,
+  tienePreparables,
+  type EfectoDeDevolucion,
+} from '../constants'
 import { comandaAdmitida } from '../printClaim.service'
 import { emitOnlineOrderUpdated } from '../traySocket'
 import { marcaDelCorte } from './guards'
@@ -86,9 +94,10 @@ import {
   regresarPaqueteAntesDeDevolverEnTx,
 } from './devuelto'
 import { chargeMerchant, isForeignStripeEvent } from './merchant'
+import { devueltoPorFueraCents } from './porFuera'
 
-/** Los motivos que el panel puede escoger (el de las apps de reparto no aplica aquí). */
-export const CARD_REFUND_REASONS = ['RETURNED_GOODS', 'ACCIDENTAL_CHARGE', 'CANCELLED_ORDER', 'FRAUDULENT_CHARGE', 'OTHER'] as const
+export { hayDevolucionPorFuera } from './porFuera'
+
 /** Sin renglón del libro todavía: su monto sigue reservado y bloquea otra devolución del mismo cargo. */
 const NO_LEDGER_YET: R[] = [R.REQUESTED, R.SENDING, R.PENDING, R.SUCCEEDED]
 /** Lo que el recorrido vuelve a mirar. */
@@ -105,7 +114,6 @@ const LATE_CHECKS_MS = [HOUR, DAY, 3 * DAY, 7 * DAY, 30 * DAY]
 /** «Ya no se revisa»: fuera de toda pasada del recorrido. */
 export const NEVER_AGAIN = new Date('9999-12-31T00:00:00.000Z')
 const PAYOUT_REASON = 'Reembolso de pedido en línea (falló la tarjeta)'
-const KEY_PATTERN = /^[A-Za-z0-9_-]{8,64}$/
 
 /** `SENDING`/`PENDING`: cada minuto los primeros 15, luego cada 15. */
 const nextPendingCheck = (createdAt: Date, now: Date) =>
@@ -141,6 +149,9 @@ const stripeRejected = (error: unknown) => {
   const e = error as { type?: string; statusCode?: number } | null
   return e?.type === 'StripeInvalidRequestError' && (e.statusCode === 400 || e.statusCode === 404)
 }
+
+/** hz:866db0a4:D5: lo que quien reembolsó una liga escogió además del importe; se anota igual cuando Stripe confirma. */
+export type DetalleDeLiga = Pick<IssueRefundInput, 'items' | 'restockItemIds' | 'tipRefundCents'>
 
 type Row = OnlineOrderCardRefund
 type Cur = { row: Row; alerted: boolean }
@@ -542,6 +553,7 @@ async function record(cur: Cur, now: Date, limites?: ProviderRequestLimits): Pro
     venueId: cur.row.venueId,
     paymentId: payment.id,
     amount: cur.row.amountCents,
+    ...(cur.row.detalle as DetalleDeLiga | null),
     reason: cur.row.reason as RefundReason,
     staffId: cur.row.staffId,
     note: `Stripe ${cur.row.stripeRefundId}`,
@@ -872,43 +884,6 @@ export interface CardRefundResult {
 type Solicitud = CardRefundRequest & { amountCents: number; note: string | null; requestHash: string; destino: CardRefundDestino }
 
 /** Una devolución que Stripe todavía cuenta: viva o hecha (una fallida o cancelada no devolvió nada). */
-const DEVOLUCION_VIVA_EN_STRIPE = new Set<RefundState['status']>(['PENDING', 'SUCCEEDED'])
-
-/**
- * D661 (Task 6, Ruling 28): cuánto devolvió Stripe de este cargo por fuera de Avoqado (directo en Stripe), en centavos: sus
- * devoluciones vivas (hechas o pendientes) que no son de las filas de ESTE cargo, más lo que `amount_refunded` traiga por encima de
- * TODAS las listadas (la lista viene completa). D668: «todas», también las fallidas y canceladas: Stripe no documenta si
- * `amount_refunded` descuenta una devolución que falló, y si la siguiera sumando cada devolución revertida se leería «por fuera».
- * `nuestras`: id de cada fila de este cargo → su `stripeRefundId` (null si aún no lo sabemos). Una devolución es nuestra si su metadata
- * nombra una fila Y es la que esa fila guardó (D668, Codex r1 #2: otra devolución con la metadata copiada de la fallida es de fuera).
- * Una fila sin id todavía es dueña de UNA sola: si dos devoluciones distintas la nombran, ninguna cuenta como nuestra (Codex r2 #2;
- * nuestros re-envíos usan la misma clave, así que Stripe nunca nos da dos).
- */
-const filaNombrada = (r: ChargeRefunds['refunds'][number]) =>
-  r.metadata?.type === 'online_order_refund' ? r.metadata.cardRefundId : undefined
-function devueltoPorFueraCents(estado: ChargeRefunds, nuestras: ReadonlyMap<string, string | null>): number {
-  const reclamos = new Map<string, Set<string>>()
-  for (const r of estado.refunds) {
-    const id = filaNombrada(r)
-    if (id !== undefined) reclamos.set(id, (reclamos.get(id) ?? new Set()).add(r.refundId))
-  }
-  let ajenasVivas = 0
-  let listadas = 0
-  for (const r of estado.refunds) {
-    listadas += r.amountCents
-    const id = filaNombrada(r)
-    const guardada = id === undefined ? undefined : nuestras.get(id)
-    const nuestra = guardada === r.refundId || (guardada === null && reclamos.get(id!)!.size === 1)
-    if (DEVOLUCION_VIVA_EN_STRIPE.has(r.status) && !nuestra) ajenasVivas += r.amountCents
-  }
-  return ajenasVivas + Math.max(0, estado.amountRefundedCents - listadas)
-}
-
-/** D661 (Task 6, Ruling 28): ¿alguien devolvió este cargo por fuera de Avoqado (directo en Stripe)? */
-export function hayDevolucionPorFuera(estado: ChargeRefunds, nuestras: ReadonlyMap<string, string | null>): boolean {
-  return devueltoPorFueraCents(estado, nuestras) > 0
-}
-
 type CargoEnStripe = { paymentIntentId: string; merchant: ReturnType<typeof chargeMerchant> }
 
 const MENSAJE_POR_FUERA =
@@ -1201,7 +1176,7 @@ async function decidirDevolucionEnTx(tx: Prisma.TransactionClient, s: Solicitud)
  * devolver un pedido «Nadie» a cualquier destino se revisa en Stripe que nadie lo haya devuelto por fuera (Ruling 28).
  */
 export async function refundCardOnlineOrder(i: CardRefundRequest): Promise<CardRefundResult> {
-  if (!KEY_PATTERN.test(i.idempotencyKey)) {
+  if (!CARD_REFUND_KEY_PATTERN.test(i.idempotencyKey)) {
     throw new BadRequestError('La llave de idempotencia debe tener de 8 a 64 caracteres alfanuméricos, guiones o guiones bajos')
   }
   if (!(CARD_REFUND_REASONS as readonly string[]).includes(i.reason)) throw new BadRequestError('Motivo inválido')
@@ -1248,21 +1223,26 @@ export async function refundCardOnlineOrder(i: CardRefundRequest): Promise<CardR
     })
   }
 
+  return avanzarYContestar(decided.id, decided.replay)
+}
+
+/** Con la fila ya guardada: habla con Stripe y contesta cómo va. Si avanzar truena, la termina el recorrido y se contesta `UNKNOWN`. */
+export async function avanzarYContestar(id: string, replay: boolean): Promise<CardRefundResult> {
   try {
-    await advanceCardRefund(decided.id)
+    await advanceCardRefund(id)
   } catch (error) {
     logger.warn('⚠️ [OnlineOrderCardRefund] la devolución quedó en duda; el recorrido la termina', {
-      cardRefundId: decided.id,
+      cardRefundId: id,
       error: errorText(error),
     })
   }
-  const row = (await load(decided.id))!
+  const row = (await load(id))!
   return {
     status: OUTCOME_OF[row.status],
     cardRefundStatus: row.status,
     cardRefundId: row.id,
     refundId: row.refundPaymentId,
-    replay: decided.replay,
+    replay,
   }
 }
 
@@ -1576,9 +1556,13 @@ export async function resolveReversedCardRefund(i: {
 }
 
 /** Las devoluciones a la tarjeta de un pedido (para el panel y el MCP), la más reciente primero; un pedido real trae un puñado. */
-export async function listCardRefunds(venueId: string, orderId: string) {
+export const listCardRefunds = (venueId: string, orderId: string) => listar({ venueId, charge: { onlineOrder: { orderId } } })
+/** hz:866db0a4:D5: las del cobro de una liga. */
+export const listLigaCardRefunds = (venueId: string, paymentId: string) => listar({ venueId, paymentId })
+
+async function listar(where: Prisma.OnlineOrderCardRefundWhereInput) {
   const rows = await prisma.onlineOrderCardRefund.findMany({
-    where: { venueId, charge: { onlineOrder: { orderId } } },
+    where,
     include: { reversal: true },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: 50,

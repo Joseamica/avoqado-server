@@ -1947,7 +1947,7 @@ const marcarIntentoCancelado = (holdId: string) =>
  * no da acceso (403 de permiso, `account_invalid`). 🔴 Un 401 (`StripeAuthenticationError`) NO entra: es nuestra llave de
  * plataforma, no la cuenta, y darlo por cancelado podría dejar sin revisar un intento ya cobrado.
  */
-function errorPermanenteDelIntento(err: unknown): boolean {
+export function errorPermanenteDelIntento(err: unknown): boolean {
   const e = err as { type?: string; code?: string } | null
   return e?.code === 'resource_missing' || e?.code === 'account_invalid' || e?.type === 'StripePermissionError'
 }
