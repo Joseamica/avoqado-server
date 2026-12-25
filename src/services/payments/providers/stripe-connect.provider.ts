@@ -14,6 +14,7 @@ import {
   CheckoutSession,
   CreateAuthorizationCheckoutParams,
   CreateCheckoutParams,
+  DisputeState,
   EcommerceMerchantWithProvider,
   IEcommerceProvider,
   OnboardingLink,
@@ -656,6 +657,45 @@ export class StripeConnectProvider implements IEcommerceProvider {
     if (refunds.length >= 1000)
       throw new Error(`Stripe trae ${refunds.length} devoluciones de ${paymentIntentId}: la lista puede venir recortada`)
     return { amountRefundedCents: charge?.amount_refunded ?? 0, refunds }
+  }
+
+  /** hz:0e9fdf20:D7: los reclamos de la cuenta conectada. Una lista que llega al tope no prueba nada: lanza, como `getChargeRefunds`. */
+  async listDisputes(
+    merchant: EcommerceMerchantWithProvider,
+    input: { createdSince: Date },
+    limits: ProviderRequestLimits,
+  ): Promise<DisputeState[]> {
+    const connectAccountId = this.requireConnectAccountId(merchant)
+    const disputes = await acotada(
+      this.stripe.disputes
+        .list(
+          {
+            created: { gte: Math.floor(input.createdSince.getTime() / 1000) },
+            limit: 100,
+            expand: ['data.payment_intent', 'data.charge'],
+          },
+          { stripeAccount: connectAccountId, ...opcionesDeLimite(limits) },
+        )
+        .autoPagingToArray({ limit: 1000 }),
+      limits,
+    )
+    if (disputes.length >= 1000) throw new Error(`Stripe trae ${disputes.length} reclamos de la cuenta: la lista puede venir recortada`)
+    return disputes.map(d => {
+      const pago = typeof d.payment_intent === 'object' ? d.payment_intent : null
+      const cargo = typeof d.charge === 'object' ? d.charge : null
+      return {
+        id: d.id,
+        status: d.status,
+        reason: d.reason,
+        amountCents: d.amount,
+        currency: d.currency.toUpperCase(),
+        chargeAmountCents: cargo?.amount ?? d.amount,
+        amountRefundedCents: cargo?.amount_refunded ?? 0,
+        dueBy: d.evidence_details?.due_by ? new Date(d.evidence_details.due_by * 1000) : null,
+        paymentIntentId: typeof d.payment_intent === 'string' ? d.payment_intent : (pago?.id ?? null),
+        metadata: (pago?.metadata ?? {}) as Record<string, string>,
+      }
+    })
   }
 
   /**
