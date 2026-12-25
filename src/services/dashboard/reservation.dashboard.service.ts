@@ -1574,7 +1574,8 @@ export async function markNoShow(
       // Junto con el estado: si decidir falla, la cita sigue como estaba y se repite.
       deposit &&
         (async (tx, marcada) => {
-          const decidido = await decidirDeposito(tx, { venueId, reservationId, decision: deposit })
+          // Sólo lo que la ficha pregunta (`noShowOptions`): lo de quien pagó todo sigue ahí, con «Devolver» aparte.
+          const decidido = await decidirDeposito(tx, { venueId, reservationId, decision: deposit, soloSinDecidir: true })
           Object.assign(marcada, decidido.cita)
           aplicada = decidido.resultado === 'APLICADA'
         }),

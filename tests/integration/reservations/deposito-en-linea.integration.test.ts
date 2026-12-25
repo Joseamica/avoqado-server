@@ -1503,7 +1503,13 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
     /** La ficha dice eso, y el servidor acepta cada respuesta que ofrece; «Todavía no le cobramos», si no la ofrece, la rechaza. */
     const ofreceSoloLoQueSeAcepta = async (nueva: () => Promise<Reservation>, { options, onCancel, cancelOptions }: Decision) => {
       const c = await nueva()
-      expect((await ficha(c)).depositDecision).toEqual({ amount: c.depositAmount!.toString(), options, onCancel, cancelOptions })
+      expect((await ficha(c)).depositDecision).toEqual({
+        amount: c.depositAmount!.toString(),
+        options,
+        onCancel,
+        cancelOptions,
+        noShowOptions: expect.any(Array),
+      })
       const deLaCaja = options.includes('CHARGED_REMAINDER')
       for (const cual of new Set([...(deLaCaja ? ['NOT_CHARGED'] : []), ...options])) {
         const { id } = await nueva()
@@ -1582,6 +1588,58 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
       ['por pagar', POR_PAGAR],
     ])('%s: depositDecision null', async (_caso, extra) => {
       expect(await ficha(await mk(extra()))).toMatchObject({ depositDecision: null, depositQuestion: null })
+    })
+
+    /** Qué se contesta al marcarla «No se presentó» (`null`: no hay decisión) y si «Devolver depósito» se ofrece aparte. */
+    const AMBAS = ['REFUND', 'KEEP']
+    it.each<[string, () => Extra, string[] | null, boolean]>([
+      ['viva, antes de su día', () => viva(24), AMBAS, true],
+      ['viva, en su día', () => viva(-1), AMBAS, true],
+      ['pagó todo', () => ({ ...PAGO_TODO(), ...EN(-1) }), [], true],
+      ['mesa sin servicio', () => viva(-1, { productId: null }), AMBAS, true],
+      ['sin su cobro', () => viva(-1, { depositProcessorRef: null }), ['KEEP'], false],
+      ['anticipo del personal', () => ({ ...DEL_PERSONAL(), ...EN(-1) }), AMBAS, true],
+      ['llegó sin su cuenta', LLEGO, [], true],
+      ['«No asistió»', NO_ASISTIO, [], false],
+      ['«No asistió», sin su cobro', () => ({ ...NO_ASISTIO(), depositProcessorRef: null }), [], false],
+      ['«No asistió», del personal', () => ({ ...NO_ASISTIO(), depositRequestedAt: hace(2 * DIA) }), [], false],
+      ['«No asistió» y pagó todo', () => ({ ...NO_ASISTIO(), ...PAGO_TODO(), status: 'NO_SHOW' }), null, true],
+      ['cancelada antes de empezar', CANCELADA, [], false],
+      ['cancelada ya empezada', CANCELADA_TARDE, [], false],
+      ['retenida en «No asistió»', () => ({ ...NO_ASISTIO(), ...RETENIDO }), null, true],
+      ['retenida y cancelada', () => ({ ...CANCELADA(), ...RETENIDO }), null, true],
+      ['en devolución', () => ({ ...CANCELADA(), ...PEDIDA() }), null, false],
+      ['devuelta', () => ({ ...CANCELADA(), ...DEVUELTO, refundStatus: 'SUCCEEDED', depositStatus: 'REFUNDED' }), null, false],
+      ['ya descontada', () => ({ ...viva(-1), ...DESCONTADO() }), null, false],
+      ['por pagar', POR_PAGAR, null, false],
+      ['sin depósito', () => ({ ...viva(-1), ...SIN_DEPOSITO }), null, false],
+    ])('noShowOptions y depositRefundable, %s: lo que el servidor acepta', async (_caso, extra, noShowOptions, refundable) => {
+      const c = await mk(extra())
+      const { depositDecision, depositRefundable } = await ficha(c)
+      expect([depositDecision?.noShowOptions ?? null, depositRefundable]).toEqual([noShowOptions, refundable])
+
+      // Al marcarla, decide exactamente con ésas, y sin contestar queda por decidir sólo si había algo que preguntar.
+      if (c.status === 'CONFIRMED' && noShowOptions)
+        for (const deposit of [...AMBAS, undefined]) {
+          const { id } = await mk(extra())
+          expect((await llamar('post', id, '/no-show', { deposit })).status).toBe(200)
+          const { status, depositStatus, refundStatus } = await leer(id)
+          const hizo = refundStatus ? 'REFUND' : depositStatus === 'FORFEITED' ? 'KEEP' : null
+          expect([deposit, status, hizo]).toEqual([deposit, 'NO_SHOW', deposit && noShowOptions.includes(deposit) ? deposit : null])
+          if (!deposit) expect(await depositoSinDecidir(prisma, { venueId: venueId!, reservationId: id })).toBe(noShowOptions.length > 0)
+        }
+
+      // «Devolver» se acepta si se ofrece: aparte, o en la pregunta abierta.
+      const seOfrece = refundable || !!depositDecision?.options.includes('REFUND')
+      expect((await llamar('post', c.id, '/deposit-request/refund')).status).toBe(seOfrece ? 200 : 409)
+    })
+
+    it('llegó con su cuenta descontada: «Devolver depósito» se ofrece, y la anula', async () => {
+      const c = await mk(viva(-1))
+      expect((await llamar('post', c.id, '/check-in')).status).toBe(200)
+      expect(await ficha(c)).toMatchObject({ depositDecision: null, depositRefundable: true })
+      expect((await llamar('post', c.id, '/deposit-request/refund')).status).toBe(200)
+      expect(await ficha(c)).toMatchObject({ depositDecision: null, depositRefundable: false })
     })
 
     it('llegó con su cuenta descontada: depositDecision null', async () => {
@@ -2043,6 +2101,15 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
         await seNiega(c, () => noVino(c), PIDE('refund', 'keep'))
       })
 
+      it.each<[string, () => Extra, string[]]>([
+        ['antes de su día', () => ({ ...EN_LINEA(), ...EN(48) }), ['refund', 'keep']],
+        ['sin su cobro', () => ({ ...EN_LINEA(), ...EMPEZADA(), depositProcessorRef: null }), ['keep']],
+        ['ya en «No asistió»', NO_ASISTIO, ['refund', 'keep']],
+      ])('%s: pregunta lo mismo que ofrece la ficha', async (_caso, extra, options) => {
+        const c = await mk(extra())
+        await seNiega(c, () => noVino(c), PIDE(...options))
+      })
+
       it.each<[string, object]>([
         ['refund', DEVUELTO],
         ['keep', SE_LO_QUEDA],
@@ -2098,7 +2165,8 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
       it('ya se había decidido otra cosa, o no hay nada que decidir: no dice que se hizo', async () => {
         const retenido = await mk({ ...NO_ASISTIO(), ...RETENIDO })
         const sinNada = await mk({ ...EN_LINEA(), ...EMPEZADA(), ...SIN_DEPOSITO })
-        for (const c of [retenido, sinNada])
+        const pagoTodo = await mk({ ...PAGO_TODO(), ...EMPEZADA() })
+        for (const c of [retenido, sinNada, pagoTodo])
           expect(await noVino(c, { deposit: 'refund' })).toMatchObject({
             ok: true,
             message: expect.stringMatching(/no se hizo lo que pediste/),

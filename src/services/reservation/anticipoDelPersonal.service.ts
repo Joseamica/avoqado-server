@@ -34,7 +34,14 @@ import { CONTACTO_DE_LA_FICHA, contactoDeLaReserva } from './contactoDeLaReserva
 import type { CheckInCommand } from './checkIn.service'
 import { cuentaVivaDeLaLlegada, rechazoPorLaCuentaDeLaCita } from './createOrderFromReservation'
 import { totalDeLaLlegada } from './cuentaDeLaLlegada'
-import { decidirDeposito, opcionesAlCancelar, trasDecidir, type DecisionDelDeposito } from './decisionDelDeposito'
+import {
+  decidirDeposito,
+  devolverONo,
+  opcionesAlCancelar,
+  sigueParaDevolver,
+  trasDecidir,
+  type DecisionDelDeposito,
+} from './decisionDelDeposito'
 import { laCitaEsta } from './estadoDeCita'
 import { creditosDeLaReserva } from './loYaPagadoDeLaReserva'
 import { politicaDeCancelacionDeLaReserva } from './politicaTrasCambioDelEstudio'
@@ -223,6 +230,8 @@ export interface DepositDecision {
   onCancel: 'REFUND' | 'ASK' | null
   /** Vacío, salvo con `onCancel: 'ASK'`. */
   cancelOptions: DecisionDelDeposito[]
+  /** Qué se contesta al marcarla «No se presentó». Vacío: se marca sin preguntar, o ya no se puede marcar (lo de una ya marcada va en `options`). */
+  noShowOptions: Array<'REFUND' | 'KEEP'>
 }
 
 /**
@@ -264,10 +273,8 @@ async function loQueSePregunta(cita: Reservation) {
       },
       select: { id: true },
     }))
-  // Sin su cobro no hay por dónde devolverlo.
-  const devolverONo: DepositDecision['options'] = depositProcessorRef ? ['REFUND', 'KEEP'] : ['KEEP']
   const options: DepositDecision['options'] = []
-  if (status === 'NO_SHOW' || status === 'CANCELLED') options.push(...devolverONo)
+  if (status === 'NO_SHOW' || status === 'CANCELLED') options.push(...devolverONo(cita))
   if (status === 'CANCELLED' && cancelledAt && startsAt <= cancelledAt) options.push('SETTLED')
   if (seLeAbre) options.push('NOT_CHARGED')
   if (seCobra) options.push('CHARGED_REMAINDER')
@@ -282,6 +289,7 @@ async function loQueSePregunta(cita: Reservation) {
     options,
     onCancel: viva ? (cancelOptions.length ? 'ASK' : 'REFUND') : null,
     cancelOptions,
+    noShowOptions: viva && sinDecidir ? devolverONo(cita) : [],
   }
   if (!seCobra || status === 'NO_SHOW' || !(hayQueDescontar || loPidioElPersonal(cita))) return { depositDecision, depositQuestion: null }
   const orderWithoutDeposit = cuenta
@@ -302,6 +310,7 @@ export async function anticipoEnLaFicha(cita: Reservation) {
   const pagable = await depositPayable(cita)
   const venue = pagable.ok ? await prisma.venue.findUnique({ where: { id: venueId }, select: { slug: true } }) : null
   const topes = topesDelCobro()
+  const pregunta = await loQueSePregunta(cita)
   return {
     depositPayUrl: venue ? ligaDeLaReserva(venue.slug, cita.cancelSecret) : null,
     depositPayable: pagable,
@@ -312,8 +321,16 @@ export async function anticipoEnLaFicha(cita: Reservation) {
       min: total && topes.min,
       max: total && Prisma.Decimal.min(total, topes.max),
     },
-    ...(await loQueSePregunta(cita)),
+    ...pregunta,
+    depositRefundable: !pregunta.depositDecision?.options.includes('REFUND') && (await sePuedeDevolver(cita)),
   }
+}
+
+/** Si `devolverEnTx` lo aceptaría hoy. No mira permisos: cada pantalla ofrece «Devolver» a quien puede cancelar citas. */
+async function sePuedeDevolver(cita: Reservation): Promise<boolean> {
+  if (!sigueParaDevolver(cita)) return false
+  const { seDejaAnularLaCuentaDelAnticipo } = await import('./checkIn.service')
+  return seDejaAnularLaCuentaDelAnticipo({ venueId: cita.venueId, reservationId: cita.id })
 }
 
 /** Por qué no puede pagarlo, dicho para la CLIENTA. */
@@ -673,13 +690,12 @@ export async function devolverEnTx(tx: TxConReintento, a: Devolver) {
     return { cita: vista, cuenta: null, hizo: 'NADA' as const, correctionId: undefined }
   if (dicho === 'DEVUELTO')
     return { cuenta: null, hizo: 'LLEGADA' as const, ...(await cobradaEnLaCajaEnTx(tx, vista, { staffId, source })) }
-  const { depositStatus, depositProcessorRef, depositSettledAt, refundStatus } = vista
   const palabra = palabraDelDeposito(vista)
-  if (refundStatus) throw yaSeDevuelve(vista)
-  if (depositSettledAt) throw yaContestaron('CHARGED_REMAINDER', vista)
+  if (vista.refundStatus) throw yaSeDevuelve(vista)
+  if (vista.depositSettledAt) throw yaContestaron('CHARGED_REMAINDER', vista)
   // hz:0e9fdf20:D4: también lo retenido (perdonarlo) y lo de una cita cancelada, lo haya pedido el personal o no.
   const noSeDevuelve = () => new ConflictError(`Esta cita no tiene un ${palabra} pagado que se pueda devolver.`, 'DEPOSIT_NOT_REFUNDABLE')
-  if ((depositStatus !== 'PAID' && depositStatus !== 'FORFEITED') || !depositProcessorRef) throw noSeDevuelve()
+  if (!sigueParaDevolver(vista)) throw noSeDevuelve()
   // hz:0e9fdf20:D4: quien pagó todo no debía nada en la caja, así que esto lo contesta una ventana vieja: nunca es un «Devolver».
   if (a.answersDepositQuestion && dicho !== 'ABIERTA') throw nadaPorContestar(vista)
 

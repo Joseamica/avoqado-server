@@ -60,6 +60,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
     nuevo: la cita se cancela o se marca igual y el depósito queda sin decidir.
   - Campos nuevos, opcionales: `depositDecision` en la ficha de la reserva, `depositPendingDecision` en la página del cliente,
     `cancelRefunds` en la ficha de la clase y `depositRefunds` al cancelar la clase.
+  - La ficha también dice qué se contesta al marcar «No se presentó» (`depositDecision.noShowOptions`) y si «Devolver depósito» se ofrece
+    aparte (`depositRefundable`). `POST .../no-show` acepta en `deposit` sólo lo que la ficha pregunta.
   - MCP (modo libre): `cancel_reservation` y `set_reservation_status` reciben `deposit` y, si hace falta decidir y no viene, contestan
     `needsDepositAnswer` sin cambiar nada. `answer_reservation_deposit`, cuando se prenda, acepta `keep` y sirve también para lo pagado al
     reservar y para una cita cancelada. Las herramientas del catálogo certificado contestan lo mismo.

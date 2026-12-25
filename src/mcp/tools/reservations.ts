@@ -820,9 +820,10 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
             // hz:0e9fdf20:D4: marcarla no decide sobre lo que ya pagó. Decidirlo pide el permiso de cancelar citas, como en el panel: sin
             // él, se marca y queda por decidir.
             const decide = (!!deposit || reservation.depositStatus === 'PAID') && guard.tienePermiso('reservations:cancel', venueId)
-            const sePuedeMarcar = ['PENDING', 'CONFIRMED', 'NO_SHOW'].includes(reservation.status)
-            if (decide && !deposit && sePuedeMarcar && (await sigueSinDecidirse(reservation)))
-              return text(preguntaPorSuDeposito(reservation, reservation.depositProcessorRef ? ['refund', 'keep'] : ['keep']))
+            const decision = decide && !deposit ? await depositDecisionDe(reservation) : null
+            const lasQueHay = (reservation.status === 'NO_SHOW' ? decision?.options : decision?.noShowOptions) ?? []
+            const options = (['refund', 'keep'] as const).filter(o => lasQueHay.some(hay => hay === DEPOSITO[o]))
+            if (options.length) return text(preguntaPorSuDeposito(reservation, options))
             if (decide) decidido = deposit
             // Lo pide una persona: no es el no-show automático (sólo ése espera a una visita de pase pendiente).
             const marcada = await markNoShow(reservation.venueId, reservation.id, scope.staffId, {

@@ -1141,6 +1141,22 @@ const porDevolver = (palabra: string): typeof POR_DESHACER => ({
   rechazo: (orderId, porque) => new ConflictError(NO_SE_DEVUELVE_CON[porque](palabra), 'DEPOSIT_ORDER_HAS_PAYMENT', { orderId }),
 })
 
+/** Lo que todavía no es dinero firme o ya se facturó frena igual que un cobro: un cobro por confirmar y una factura viva. */
+async function revisarQueNoTraigaNadaEnCurso(
+  db: Prisma.TransactionClient,
+  { venueId, orderId }: { venueId: string; orderId: string },
+  rechazo: typeof POR_DESHACER.rechazo,
+): Promise<void> {
+  const enCurso = await db.payment.count({ where: { venueId, orderId, status: { in: ['PENDING', 'PROCESSING'] } } })
+  const facturas = await db.cfdi.count({
+    where: { venueId, orderId, status: { notIn: ['CANCELLED', 'VALIDATION_FAILED', 'STAMP_FAILED'] } },
+  })
+  const enGlobal = await db.cfdiGlobalOrden.count({ where: { orderId, cfdi: { venueId } } })
+  if (enCurso > 0) throw rechazo(orderId, 'EN_CURSO')
+  if (enGlobal > 0) throw rechazo(orderId, 'GLOBAL')
+  if (facturas > 0) throw rechazo(orderId, 'FACTURA')
+}
+
 /**
  * hz:fa9494ad:D14 · Anula el anticipo «Pagado en línea» que la llegada aplicó a su cuenta y cancela esa cuenta, en la transacción del
  * deshacer. El dinero no sale ni toca caja: una devolución `INHERIT_ORIGINAL` del cobro (sin turno, `EXTERNAL_RECORDED`) que revierte sus
@@ -1166,15 +1182,7 @@ async function anularAnticipoDeLaLlegadaEnTx(
 
   const kdsOrderIds = await cuentasDeSusComandas(tx, venueId, orderId)
   const scope = await lockTableOrderScope(tx, { venueId, orderIds: [orderId], kdsOrderIds })
-  // Lo que todavía no es dinero firme o ya se facturó frena igual que un cobro: un cobro por confirmar y una factura viva.
-  const enCurso = await tx.payment.count({ where: { venueId, orderId, status: { in: ['PENDING', 'PROCESSING'] } } })
-  const facturas = await tx.cfdi.count({
-    where: { venueId, orderId, status: { notIn: ['CANCELLED', 'VALIDATION_FAILED', 'STAMP_FAILED'] } },
-  })
-  const enGlobal = await tx.cfdiGlobalOrden.count({ where: { orderId, cfdi: { venueId } } })
-  if (enCurso > 0) throw rechazo(orderId, 'EN_CURSO')
-  if (enGlobal > 0) throw rechazo(orderId, 'GLOBAL')
-  if (facturas > 0) throw rechazo(orderId, 'FACTURA')
+  await revisarQueNoTraigaNadaEnCurso(tx, { venueId, orderId }, rechazo)
 
   await retirarComandasDeVentaAnulada(tx, venueId, orderId, { staffId: staffId ?? undefined, reason: motivo })
   await assertNoLiveTerminalCharge(tx, { venueId, orderId })
@@ -1244,8 +1252,55 @@ async function anularAnticipoDeLaLlegadaEnTx(
 }
 
 /**
+ * La cuenta que hay que anular para devolver lo pagado en línea; lanza por lo que no se puede. `null` = ninguna cuenta viva lo trae
+ * (tampoco la que la recibió al juntarse). `cuenta`: la que abrió la llegada.
+ */
+async function cuentaPorAnular(
+  db: Prisma.TransactionClient,
+  { reservationId, venueId }: Pick<UndoCheckInCommand, 'reservationId' | 'venueId'>,
+  cuenta: CuentaDeLaLlegada | null,
+  palabra: string,
+): Promise<(AnticipoDeLaLlegada & { orderNumber: string }) | null> {
+  const orderId = await cuentaVivaDeLaLlegada(db, { reservationId, venueId })
+  if (!orderId) return null
+  const { payments } = await db.order.findFirstOrThrow({ where: { id: orderId, venueId }, select: { payments: COBROS_DE_LA_CUENTA } })
+  const cobros = cobrosConDinero(payments)
+  const anticipo = cobros.find(p => isReservationPrepaymentTenderKind(p.tenderType?.systemKind))
+  if (!anticipo) return null
+  if (cobros.length > 1 || orderId !== cuenta?.id) throw porDevolver(palabra).rechazo(orderId, 'COBRO')
+  if (!(await traeSoloLoReservado(db, { venueId, orderId })))
+    throw new ConflictError(
+      `Su cuenta ${cuenta.orderNumber} ya no trae sólo lo de la reserva: mientras siga así, el ${palabra} no se puede devolver.`,
+      'DEPOSIT_ORDER_HAS_ITEMS',
+      { orderId, orderNumber: cuenta.orderNumber },
+    )
+  return { orderId, paymentId: anticipo.id, orderNumber: cuenta.orderNumber }
+}
+
+/**
+ * hz:0e9fdf20:D4 · ¿`anularCuentaDelAnticipoEnTx` lo aceptaría hoy? Con sus mismas revisiones y sin candados: lo pregunta la ficha para
+ * ofrecer «Devolver». Falta una a propósito: puntos o un premio canjeados en una cuenta que el depósito cubrió entera (extremadamente
+ * raro). Ahí se ofrece, y al tocarlo contesta por qué no.
+ */
+export async function seDejaAnularLaCuentaDelAnticipo(cmd: Pick<UndoCheckInCommand, 'reservationId' | 'venueId'>): Promise<boolean> {
+  try {
+    const porAnular = await cuentaPorAnular(prisma, cmd, await cuentaQueAbrioLaLlegada(prisma, cmd), 'depósito')
+    if (porAnular) {
+      const { assertNoLiveTerminalCharge } = await import('@/services/shared/orderCancelGuard')
+      const cual = { venueId: cmd.venueId, orderId: porAnular.orderId }
+      await revisarQueNoTraigaNadaEnCurso(prisma, cual, porDevolver('depósito').rechazo)
+      await assertNoLiveTerminalCharge(prisma, cual)
+    }
+    return true
+  } catch (error) {
+    if (error instanceof ConflictError) return false
+    throw error
+  }
+}
+
+/**
  * hz:0e9fdf20:D1 · «Devolver» de una cita que ya llegó, con su fila ya tomada: la cuenta que sólo trae ese pago se anula como en
- * «Deshacer llegada», pero la llegada sigue. `null` = ninguna cuenta viva lo trae (tampoco la que la recibió al juntarse): no se toca nada.
+ * «Deshacer llegada», pero la llegada sigue. `null` = ninguna cuenta viva lo trae: no se toca nada.
  * A propósito sin `ETIQUETA_LLEGADA_DESHECHA`: con ella, otro toque de «Llegó» abriría otra cuenta.
  */
 export async function anularCuentaDelAnticipoEnTx(
@@ -1253,23 +1308,10 @@ export async function anularCuentaDelAnticipoEnTx(
   cmd: Pick<UndoCheckInCommand, 'reservationId' | 'venueId' | 'actor'>,
   palabra: string,
 ): Promise<CuentaDeLaLlegadaCancelada | null> {
-  const { reservationId, venueId } = cmd
-  const cuenta = await tomarCuentaDeLaLlegadaEnTx(tx, cmd)
-  const orderId = await cuentaVivaDeLaLlegada(tx, { reservationId, venueId })
-  if (!orderId) return null
-  const { payments } = await tx.order.findFirstOrThrow({ where: { id: orderId, venueId }, select: { payments: COBROS_DE_LA_CUENTA } })
-  const cobros = cobrosConDinero(payments)
-  const anticipo = cobros.find(p => isReservationPrepaymentTenderKind(p.tenderType?.systemKind))
-  if (!anticipo) return null
-  if (cobros.length > 1 || orderId !== cuenta?.id) throw porDevolver(palabra).rechazo(orderId, 'COBRO')
-  if (!(await traeSoloLoReservado(tx, { venueId, orderId })))
-    throw new ConflictError(
-      `Su cuenta ${cuenta.orderNumber} ya no trae sólo lo de la reserva: mientras siga así, el ${palabra} no se puede devolver.`,
-      'DEPOSIT_ORDER_HAS_ITEMS',
-      { orderId, orderNumber: cuenta.orderNumber },
-    )
-  const cancelada = await anularAnticipoDeLaLlegadaEnTx(tx, cmd, { orderId, paymentId: anticipo.id }, porDevolver(palabra))
-  return { ...cancelada, orderNumber: cuenta.orderNumber }
+  const porAnular = await cuentaPorAnular(tx, cmd, await tomarCuentaDeLaLlegadaEnTx(tx, cmd), palabra)
+  if (!porAnular) return null
+  const { orderNumber, ...anticipo } = porAnular
+  return { ...(await anularAnticipoDeLaLlegadaEnTx(tx, cmd, anticipo, porDevolver(palabra))), orderNumber }
 }
 
 /**

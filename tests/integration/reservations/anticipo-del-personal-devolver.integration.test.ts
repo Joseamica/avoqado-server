@@ -131,7 +131,7 @@ describe('D1 · devolver el anticipo que pidió el personal (integration, real D
     })
   }
 
-  const llamar = (metodo: 'post' | 'delete', id: string, ruta = '', o: { cuerpo?: object; llave?: string } = {}) => {
+  const llamar = (metodo: 'get' | 'post' | 'delete', id: string, ruta = '', o: { cuerpo?: object; llave?: string } = {}) => {
     const token = jwt.sign({ sub: staffId, orgId, venueId, role: 'OWNER' }, process.env.ACCESS_TOKEN_SECRET as string, { expiresIn: '15m' })
     const url = `/api/v1/dashboard/venues/${venueId}/reservations/${id}${ruta}`
     const req = request(server)[metodo](url).set('Authorization', `Bearer ${token}`)
@@ -523,6 +523,7 @@ describe('D1 · devolver el anticipo que pidió el personal (integration, real D
       await prisma.reservation.update({ where: { id: c.id }, data: { depositStatus: 'PAID' } })
       const antes = [await leer(c.id), await cuentaEntera(otra)]
 
+      expect((await llamar('get', c.id)).body.depositRefundable).toBe(false)
       expect((await devolver(c.id)).body).toMatchObject({ code: 'DEPOSIT_ORDER_HAS_PAYMENT' })
 
       expect([await leer(c.id), await cuentaEntera(otra)]).toEqual(antes)
@@ -603,6 +604,8 @@ describe('D1 · devolver el anticipo que pidió el personal (integration, real D
         const { orderId } = (await llego(c.id)).body
         await agregar(orderId)
         const antes = [await leer(c.id), await cuentaEntera(orderId)]
+        // hz:0e9fdf20:D4: la ficha no ofrece lo que se va a negar.
+        expect((await llamar('get', c.id)).body.depositRefundable).toBe(false)
 
         const r = await devolver(c.id)
 

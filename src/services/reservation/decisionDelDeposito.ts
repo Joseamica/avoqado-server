@@ -23,22 +23,34 @@ export type DecisionDelDeposito = keyof typeof ACCION
 export const leerDecision = (valor: unknown): DecisionDelDeposito | undefined =>
   valor === 'REFUND' || valor === 'KEEP' || valor === 'SETTLED' ? valor : undefined
 
+type CitaConSuCobro = Pick<Reservation, 'depositProcessorRef'>
+/** Se le devuelve o se lo queda el negocio. Sin su cobro (`depositProcessorRef`) no hay por dónde devolverlo. */
+export const devolverONo = (cita: CitaConSuCobro): Array<'REFUND' | 'KEEP'> => (cita.depositProcessorRef ? ['REFUND', 'KEEP'] : ['KEEP'])
+
+/** Se pagó y sigue ahí para devolvérselo al CLIENTE: también lo que el negocio ya se había quedado, para perdonarlo. */
+export const sigueParaDevolver = (
+  cita: CitaConSuCobro & Pick<Reservation, 'depositStatus' | 'refundStatus' | 'depositSettledAt'>,
+): boolean =>
+  (cita.depositStatus === 'PAID' || cita.depositStatus === 'FORFEITED') &&
+  !cita.refundStatus &&
+  !cita.depositSettledAt &&
+  cita.depositProcessorRef != null
+
 type PoliticaDelDeposito = { forfeitDeposit: boolean; minHoursBeforeStart: number | null }
 
 /**
  * Qué se le pregunta a una persona al cancelar una cita con depósito pagado; vacío, se devuelve sin preguntar. Se pregunta si ya empezó, o
- * si es tarde y el negocio prendió «Perder depósito al cancelar». Sin su cobro (`depositProcessorRef`) no hay por dónde devolverlo.
+ * si es tarde y el negocio prendió «Perder depósito al cancelar».
  */
 export function opcionesAlCancelar(
   cita: Pick<Reservation, 'startsAt' | 'depositProcessorRef'>,
   cancelacion: PoliticaDelDeposito,
   ahora: Date,
 ): DecisionDelDeposito[] {
-  const devolverONo: DecisionDelDeposito[] = cita.depositProcessorRef ? ['REFUND', 'KEEP'] : ['KEEP']
-  if (cita.startsAt <= ahora) return [...devolverONo, 'SETTLED']
+  if (cita.startsAt <= ahora) return [...devolverONo(cita), 'SETTLED']
   const horasQueFaltan = (cita.startsAt.getTime() - ahora.getTime()) / 3_600_000
   const tarde = cancelacion.forfeitDeposit && horasQueFaltan < (cancelacion.minHoursBeforeStart ?? 0)
-  return tarde || !cita.depositProcessorRef ? devolverONo : []
+  return tarde || !cita.depositProcessorRef ? devolverONo(cita) : []
 }
 
 /**
@@ -69,14 +81,13 @@ export async function decidirDeposito(
   await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${id} AND "venueId" = ${venueId} FOR UPDATE`
   const cita = await tx.reservation.findFirst({ where: { id, venueId } })
   if (!cita) throw new NotFoundError('Reservacion no encontrada')
-  const { status, startsAt, cancelledAt, depositStatus, depositProcessorRef, depositSettledAt, refundStatus } = cita
+  const { status, startsAt, cancelledAt, depositStatus, depositSettledAt, refundStatus } = cita
   const pagado = depositStatus === 'PAID' && !refundStatus && !depositSettledAt
 
   let repetida: boolean, sePuede: boolean, data: Prisma.ReservationUpdateInput
   if (decision === 'REFUND') {
     repetida = refundStatus != null
-    // También lo que el negocio ya se había quedado: perdonarlo.
-    sePuede = (pagado || (depositStatus === 'FORFEITED' && !depositSettledAt)) && depositProcessorRef != null
+    sePuede = sigueParaDevolver(cita)
     data = { depositStatus: 'PAID', ...devolucionPedida(now) }
   } else if (decision === 'KEEP') {
     repetida = depositStatus === 'FORFEITED'
