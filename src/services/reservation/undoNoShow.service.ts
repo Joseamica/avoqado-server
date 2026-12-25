@@ -66,7 +66,7 @@ type PlanInput = {
     /** Lo que la reserva guardó al reservar (también «paga en sucursal», con `depositStatus` null). Si existe, manda sobre el precio de hoy. */
     depositAmount?: unknown | null
     /** Con la devolución pedida, hecha o fallida, el depósito ya no paga la clase. */
-    refundStatus?: string | null
+    refundStatus: string | null
     noShowFeeAmount: unknown | null
     noShowFeeCapturedAt: Date | null
     /** Sin `depositAmount`: una clase cuyo producto cuesta $0 o menos hoy no se debe. Sin producto no se sabe ⇒ no es gratis. */
@@ -208,6 +208,7 @@ type ReservaDeClase = {
   depositStatus: string | null
   depositAmount: Prisma.Decimal | null
   refundStatus: string | null
+  depositSettledAt: Date | null
   product: { id: string; price: Prisma.Decimal; requireCreditForBooking: boolean } | null
 }
 
@@ -248,6 +249,7 @@ export async function previewUndoNoShow(client: Client, venueId: string, reserva
       depositStatus: true,
       depositAmount: true,
       refundStatus: true,
+      depositSettledAt: true,
       noShowFeeAmount: true,
       noShowFeeCapturedAt: true,
       product: { select: PARA_VER_SI_SE_DEVOLVIO },

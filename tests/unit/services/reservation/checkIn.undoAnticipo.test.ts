@@ -116,6 +116,7 @@ describe('D14 · deshacer la llegada con el anticipo pagado en línea', () => {
       activityLog: { create: jest.fn().mockResolvedValue({}) },
       idempotencyRequest: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
       reservationNoShowCorrection: { findUnique: jest.fn().mockResolvedValue(null) },
+      classSession: { count: jest.fn().mockResolvedValue(0) },
     }
     ;(cuentasDeSusComandas as jest.Mock).mockResolvedValue(['ord-1'])
     ;(lockTableOrderScope as jest.Mock).mockResolvedValue({ venueId: 'venue-1', tables: [], orders: [] })

@@ -9,6 +9,7 @@ import type { Prisma } from '@prisma/client'
 import { lookupCustomerCredits } from '@/services/dashboard/creditPack.public.service'
 import { cuentaSinCobrarDeLaReserva } from '@/services/reservation/createOrderFromReservation'
 import { redeemCreditsForReservation } from '@/services/reservation/creditRedemption.service'
+import { enPesos } from '@/services/reservation/preguntaDelAnticipo'
 import { clasePagada, hasPaidOrder } from '@/services/reservation/undoNoShow.service'
 import { ConflictError } from '@/errors/AppError'
 import { zonaValida } from '@/utils/datetime'
@@ -54,6 +55,7 @@ async function preguntarSiYaTieneLugar(tx: Prisma.TransactionClient, { venueId, 
       depositStatus: true,
       depositAmount: true,
       depositRequestedAt: true,
+      depositSettledAt: true,
       refundStatus: true,
       product: { select: { price: true } },
       aggregatorBooking: { select: { id: true } },
@@ -71,6 +73,8 @@ async function preguntarSiYaTieneLugar(tx: Prisma.TransactionClient, { venueId, 
     const paquete = vivo.creditTransactions[0]?.creditPackPurchase.creditPack.name
     if (paquete) throw yaEsta(`Ya tiene lugar en esta clase, con su paquete «${paquete}».`)
     if (vivo.aggregatorBooking) throw yaEsta(`Ya tiene lugar en esta clase, con su pase ${UN_PASE}.`)
+    // hz:0e9fdf20:D1: ya dijeron que en la caja se cobró, aunque su cuenta siga abierta por el total.
+    if (vivo.depositSettledAt) throw yaEsta('Ya tiene lugar en esta clase.')
     // Con «Inscribir y cobrar» esta pregunta la detiene antes de la caja: sin decirlo, parecería pagada. Y si su llegada (o «Pagar después») ya
     // le abrió una cuenta, se cobra ésa: venderla en «Cobrar» la dejaría debiendo.
     const cuenta = await cuentaSinCobrarDeLaReserva(tx, { reservationId: vivo.id, venueId })
@@ -79,6 +83,10 @@ async function preguntarSiYaTieneLugar(tx: Prisma.TransactionClient, { venueId, 
       throw yaEsta(`Ya tiene lugar en esta clase y su cuenta ${cuenta.orderNumber} sigue sin cobrar: cóbrala en ${donde}.`)
     }
     const pagada = clasePagada(vivo, vivo.creditTransactions, await hasPaidOrder(tx, venueId, vivo.id, clase.id))
+    if (!pagada && vivo.depositRequestedAt && vivo.depositStatus === 'PENDING' && vivo.depositAmount)
+      throw yaEsta(
+        `Ya tiene lugar en esta clase, con un anticipo de ${enPesos(vivo.depositAmount)} que todavía no paga. Si le cobras aquí, primero quítale el anticipo.`,
+      )
     throw yaEsta(`Ya tiene lugar en esta clase${pagada ? '.' : ' y no se ve su pago. Si falta, cóbrala en «Cobrar».'}`)
   }
   if (vivos.length) {

@@ -228,6 +228,7 @@ export async function getClassSession(venueId: string, sessionId: string) {
     depositStatus: _s,
     depositAmount: _a,
     refundStatus: _f,
+    depositSettledAt: _c,
     checkedInAt,
     statusLog,
     ...r

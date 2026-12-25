@@ -403,7 +403,8 @@ async function avisarCuentaSinAnticipo(
 ): Promise<void> {
   if (!(await traeAnticipoSinUsar(tx, { venueId, reservationId }))) return
   const id = await cuentaVivaDeLaLlegada(tx, { venueId, reservationId })
-  const cuenta = id && (await tx.order.findFirst({ where: { id, venueId }, select: { id: true, orderNumber: true, reservationId: true } }))
+  const cuenta =
+    id && (await tx.order.findFirst({ where: { id, venueId }, select: { id: true, orderNumber: true, reservationId: true, total: true } }))
   const salidas = 'Di si ya le cobraron, o devuélvele el anticipo.'
   if (!cuenta) {
     if (!yaSeIntento) return
@@ -419,7 +420,8 @@ async function avisarCuentaSinAnticipo(
   if (cuenta.reservationId !== reservationId) texto = `Su cuenta ${orderNumber} se juntó con otra y no trae el anticipo. ${salidas}`
   else if (freno?.code === CHECK_IN_UNDO_ORDER_HAS_ITEMS)
     texto = `Su cuenta ${orderNumber} no trae el anticipo y ya no trae sólo lo de la reserva. ${salidas}`
-  else if (freno || !suya) texto = `Su cuenta ${orderNumber} no trae el anticipo. ${salidas}`
+  // En $0 no hay de dónde descontarlo: la que abriera la siguiente llegada nacería igual.
+  else if (freno || !suya || cuenta.total.isZero()) texto = `Su cuenta ${orderNumber} no trae el anticipo. ${salidas}`
   throw new ConflictError(texto, DEPOSIT_NOT_IN_ORDER, { orderId: cuenta.id, orderNumber })
 }
 
@@ -727,6 +729,12 @@ async function frenoParaDeshacer(
   cmd: Pick<UndoCheckInCommand, 'reservationId' | 'venueId'>,
   cuenta: CuentaDeLaLlegada | null,
 ): Promise<{ freno?: ConflictError; anticipo?: AnticipoDeLaLlegada }> {
+  // Cancelar una clase ya no toca a quien llegó: deshacerla la dejaría «Confirmada» en una clase que no va a haber. El rechazo de un pase
+  // sí la regresa.
+  const suya = { some: { id: cmd.reservationId, venueId: cmd.venueId, aggregatorBooking: { is: null } } }
+  if (await tx.classSession.count({ where: { status: 'CANCELLED', reservations: suya } }))
+    return { freno: new ConflictError('La clase se canceló: esta llegada ya no se puede deshacer.', CHECK_IN_UNDO_NOT_APPLICABLE) }
+
   // 🔴 D4: una llegada que corrigió un «No asistió» ya re-descontó la clase. Si volviera a CONFIRMED, una cancelación o
   // un nuevo «No asistió» la devolvería otra vez. Aquí, y no en una ruta: lo comparten panel, POS, MCP y pases.
   if (await tx.reservationNoShowCorrection.findUnique({ where: { reservationId: cmd.reservationId }, select: { id: true } })) {
@@ -1255,14 +1263,8 @@ export async function undoCheckInConSello(tx: TxConReintento, cmd: UndoCheckInCo
         'Esta reserva es de un pase (TotalPass/Wellhub): su llegada no se deshace aquí.',
         CHECK_IN_UNDO_NOT_APPLICABLE,
       )
-    // Cancelar una clase ya no toca a quien llegó: deshacerla la dejaría «Confirmada» en una clase que no va a haber. Clase → ficha →
-    // reserva, como la cancelación: si va a la vez, esto la espera y la ve cancelada.
-    if (antes.classSessionId) {
-      const [clase] = await tx.$queryRaw<{ status: string }[]>`
-        SELECT status FROM "ClassSession" WHERE id = ${antes.classSessionId} FOR SHARE`
-      if (clase?.status === 'CANCELLED')
-        throw new ConflictError('La clase se canceló: esta llegada ya no se puede deshacer.', CHECK_IN_UNDO_NOT_APPLICABLE)
-    }
+    // Clase → ficha → reserva, como la cancelación: si va a la vez, esto la espera y `frenoParaDeshacer` la ve cancelada.
+    if (antes.classSessionId) await tx.$queryRaw`SELECT id FROM "ClassSession" WHERE id = ${antes.classSessionId} FOR SHARE`
   }
   // hz:95925cb6:D13: si la ficha se juntó con otra mientras se esperaba, la reserva ya es de la que quedó: ése es el candado.
   const cliente = antes?.customerId ? (await candadoDeFichaEnTx(tx, cmd.venueId, antes.customerId)).id : null

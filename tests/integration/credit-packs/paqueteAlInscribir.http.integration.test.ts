@@ -453,12 +453,33 @@ describe('D3 · nunca dos veces por la misma clase', () => {
       code: 'ALREADY_ENROLLED',
       message: 'Ya tiene lugar en esta clase y no se ve su pago. Si falta, cóbrala en «Cobrar».',
     }
-    expect(await pregunta()).toMatchObject(sinPago)
+    // Su liga sigue viva: cobrarle completo en la caja sería cobrarle dos veces.
+    expect(await pregunta()).toMatchObject({
+      code: 'ALREADY_ENROLLED',
+      message: 'Ya tiene lugar en esta clase, con un anticipo de $100 que todavía no paga. Si le cobras aquí, primero quítale el anticipo.',
+    })
     await anticipo({ depositStatus: 'PAID', depositPaidAt: new Date() })
     expect((await pregunta()).message).toBe('Ya tiene lugar en esta clase.')
     // Devolviéndose, ese dinero ya no la paga.
     await anticipo({ refundStatus: 'PENDING' })
     expect(await pregunta()).toMatchObject(sinPago)
+    // Salvo que ya dijeran que en la caja se cobró, aunque su cuenta siga abierta por el total.
+    await anticipo({ depositSettledAt: new Date() })
+    expect((await pregunta()).message).toBe('Ya tiene lugar en esta clase.')
+    await prisma.order.create({
+      data: {
+        venueId,
+        reservationId: id,
+        orderNumber: `D1-${RUN}-total`,
+        subtotal: 100,
+        taxAmount: 0,
+        total: 100,
+        paymentStatus: 'PENDING',
+      },
+    })
+    expect((await pregunta()).message).toBe('Ya tiene lugar en esta clase.')
+    await anticipo({ depositSettledAt: null })
+    expect((await pregunta()).message).toContain(`su cuenta D1-${RUN}-total sigue sin cobrar`)
   })
 
   it('su lugar vino de un pase: lo dice, y si quedó en «No se presentó» no manda a un botón que ahí no sale', async () => {

@@ -50,6 +50,7 @@ function mkTx(row: Partial<any> = {}) {
     aggregatorVisit: { findMany: jest.fn(async () => []) },
     order: { findFirst: jest.fn(async () => null), findMany: jest.fn(async () => []) },
     reservationNoShowCorrection: { findUnique: jest.fn(async () => null) },
+    classSession: { count: jest.fn(async () => 0) },
     payment: { findFirst: jest.fn(async () => null) },
     $executeRaw: jest.fn(async () => 1),
   } as any
