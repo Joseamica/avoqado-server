@@ -595,6 +595,48 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
     })
   })
 
+  describe('«No asistió» vence la liga que seguía abierta', () => {
+    const vencidas = () => provider.expireAuthorizationCheckout.mock.calls.map(([, sesion]) => sesion)
+    /** La orden a Stripe sale en segundo plano. */
+    const hasta = async (cuantas: number) => {
+      for (let i = 0; i < 40 && vencidas().length < cuantas; i++) await new Promise(r => setTimeout(r, 50))
+    }
+    const aMano = async (id: string) => expect((await llamar('post', id, '/no-show')).status).toBe(200)
+    const solo = () => reservationAutoNoShowJob.runNow()
+
+    it.each([
+      ['a mano', aMano],
+      ['solo', solo],
+    ])('marcada %s: ya no se puede pagar', async (_quien, marcar) => {
+      provider.expireAuthorizationCheckout.mockResolvedValue(undefined)
+      const c = await pagada({ ...EMPEZADA(), ...SIN_PAGAR() })
+      await marcar(c.id)
+      await hasta(1)
+      expect((await leer(c.id)).status).toBe('NO_SHOW')
+      expect(vencidas()).toEqual([c.checkoutSessionId])
+    })
+
+    it('el depósito que se paga al reservar en línea queda como hoy', async () => {
+      const [enLinea, suya] = [
+        await pagada({ ...EMPEZADA(), ...SIN_PAGAR(), ...EN_LINEA }),
+        await pagada({ ...EMPEZADA(), ...SIN_PAGAR() }),
+      ]
+      for (const c of [enLinea, suya]) await aMano(c.id)
+      await hasta(1)
+      expect((await leer(enLinea.id)).status).toBe('NO_SHOW')
+      expect(vencidas()).toEqual([suya.checkoutSessionId])
+    })
+
+    it('si Stripe falla al vencerla, «No asistió» queda marcado igual', async () => {
+      provider.expireAuthorizationCheckout.mockRejectedValue(new Error('no contestó'))
+      const c = await pagada({ ...EMPEZADA(), ...SIN_PAGAR() })
+      await aMano(c.id)
+      await hasta(1)
+      expect(vencidas()).toEqual([c.checkoutSessionId])
+      expect(await leer(c.id)).toMatchObject({ status: 'NO_SHOW', depositStatus: 'PENDING' })
+    })
+  })
+
   describe('empezada la cita, cancelar pide contestar primero', () => {
     const porMcp = async (c: Reservation) => {
       const args = { venueId, confirmationCode: c.confirmationCode, confirm: true }

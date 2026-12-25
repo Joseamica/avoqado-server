@@ -1570,6 +1570,9 @@ export async function markNoShow(
     throw error
   }
 
+  // hz:0e9fdf20:D1: la liga que pidió el personal ya no se paga. El depósito en línea sigue como estaba.
+  if (updated.depositRequestedAt) vencerLigasAlCancelar([updated])
+
   // Deposit forfeit (Escenario A) — when the venue keeps deposits on no-show
   // (`forfeitDeposit`), keep the already-captured deposit instead of leaving it
   // in limbo. Best-effort; never blocks the NO_SHOW transition.
