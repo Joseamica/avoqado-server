@@ -8,6 +8,7 @@ import { countAppointmentOccupancy, effectiveAppointmentPacing } from '../../ser
 import { getReservationSettings, isStaffAware, type OperatingHours } from '../../services/dashboard/reservationSettings.service'
 import { mergeReservationBranding } from '../../services/dashboard/reservationBranding.service'
 import { checkExternalBusyBlock } from '../../services/reservation/external-busy-block.service'
+import { logAction } from '../../services/dashboard/activity-log.service'
 import { BadRequestError, ConflictError, NotFoundError, ServiceUnavailableError, UnauthorizedError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
@@ -2824,7 +2825,7 @@ export async function createClassReservation(
   const autoConfirm = moduleConfig?.scheduling?.autoConfirm ?? true
   const initialStatus: ReservationStatus = autoConfirm ? 'CONFIRMED' : 'PENDING'
 
-  return withSerializableRetry(
+  const reservada = await withSerializableRetry(
     async tx => {
       // Fase 1: el gate va primero, dentro de la MISMA tx que aparta el lugar. Las clases
       // tienen su propia transacción (lock de la sesión) y no pasan por `createReservation`,
@@ -3092,6 +3093,17 @@ export async function createClassReservation(
     },
     { reintentarInterbloqueo: true, etiqueta: 'createClassReservation' },
   )
+
+  // Igual que una cita en línea: sin persona del negocio, porque la hizo la clienta (hz:dfe25992:D15).
+  logAction({
+    staffId: null,
+    venueId,
+    action: 'RESERVATION_CREATED',
+    entity: 'Reservation',
+    entityId: reservada.id,
+    data: { status: reservada.status, confirmationCode: reservada.confirmationCode },
+  })
+  return reservada
 }
 
 // ==========================================
