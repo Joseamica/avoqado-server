@@ -51,6 +51,8 @@ jest.mock('@/middlewares/checkPermission.middleware', () => ({
     }
     return next()
   },
+  // Las rutas de /google-calendar pasan por `enLaSucursalDeLaPantalla`, que la usa para saber en qué sucursal está la persona: va la de verdad.
+  resolveRequestVenueId: jest.requireActual('@/middlewares/checkPermission.middleware').resolveRequestVenueId,
 }))
 
 // Access service used by the connection-detail handler in google-calendar.controller.ts.
