@@ -170,6 +170,12 @@ jest.mock('@/services/billing/siguienteCobro', () => ({
   montoDelSiguienteCobro: jest.fn(),
 }))
 
+// hz:e5b93316:D6 · ¿Stripe no tiene con qué cobrar? Por default, sí tiene.
+jest.mock('@/services/billing/tarjetaQueCobraria', () => ({
+  ...jest.requireActual('@/services/billing/tarjetaQueCobraria'),
+  sinConQueCobrarla: jest.fn().mockResolvedValue(false),
+}))
+
 describe('Stripe Webhook Service - Critical Tests', () => {
   beforeEach(() => {
     jest.clearAllMocks()
@@ -1071,6 +1077,25 @@ describe('Stripe Webhook Service - Critical Tests', () => {
         }),
       )
       expect(emailService.sendTrialEndingEmail).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['con monto', 115884, 'termina el 20 de octubre de 2026 y no tienes una tarjeta guardada para seguir por $1,158.84.'],
+      ['sin monto', null, 'termina el 20 de octubre de 2026 y no tienes una tarjeta guardada para seguir.'],
+    ])('PLAN_PRO y la dueña borró su única tarjeta (%s): ningún aviso promete cobrarle a «tu tarjeta»', async (_caso, monto, texto) => {
+      const { sinConQueCobrarla } = jest.requireMock('@/services/billing/tarjetaQueCobraria') as { sinConQueCobrarla: jest.Mock }
+      sinConQueCobrarla.mockResolvedValueOnce(true)
+      montoDelSiguienteCobro.mockResolvedValue(monto)
+      givenFeature('PLAN_PRO', 'Avoqado Pro')
+
+      await trialWillEnd(buildSub())
+
+      expect(sinConQueCobrarla).toHaveBeenCalledTimes(1)
+      const { message } = createNotification.mock.calls[0][0]
+      expect(message).toBe(`Tu prueba de Avoqado Pro ${texto} Guarda una antes de ese día para no perder tu plan.`)
+      // Sin monto el correo no sale (como hoy); con monto dice que falta una tarjeta.
+      if (monto === null) expect(emailService.sendPlanRenewalReminderEmail).not.toHaveBeenCalled()
+      else expect(emailService.sendPlanRenewalReminderEmail.mock.calls[0][1]).toMatchObject({ isTrialEnd: true, sinTarjeta: true })
     })
 
     it('PLAN_PRO: el aviso en la app dice el cobro, con fecha en la zona del negocio, y no «Actualiza tu método de pago»', async () => {

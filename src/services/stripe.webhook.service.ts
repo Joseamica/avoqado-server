@@ -31,7 +31,7 @@ import {
   type FulfillPlanCheckoutResult,
 } from './stripe.service'
 import { montoDelSiguienteCobro, noHabraCobro } from './billing/siguienteCobro'
-import { avisoDeLaPruebaSinTarjeta, LECTURA_ACOTADA, type TarjetaVisible } from './billing/tarjetaQueCobraria'
+import { avisoDeLaPruebaSinTarjeta, LECTURA_ACOTADA, sinConQueCobrarla, type TarjetaVisible } from './billing/tarjetaQueCobraria'
 import { modalidadDePrueba } from './billing/modalidadDePrueba'
 import { nombreDeLaFeatureParaAvisos, nombresDeLosPlanes } from './billing/nombresDeLosPlanes'
 import { avisarPlanTerminado, ofertaDelBasico } from './billing/avisosDelBasico'
@@ -1288,7 +1288,7 @@ function avisoEnLaAppDeLaPruebaSinTarjeta(args: {
  *   (`sendPlanFreeTrialEndingEmail`) and the in-app notice carries the same text. Without an amount it still goes out (it
  *   promises no charge), without the amount sentence. 🔴 If the card cannot be read, nothing says «sin tarjeta»: nothing is sent
  *   and the event FAILS (like a failed retrieve) so stripe-webhook-reconciliation replays it; nothing was sent, so a replay
- *   cannot duplicate. Without `sinTarjeta`, everything as today.
+ *   cannot duplicate. Without `sinTarjeta`, everything as today, except that a deleted only card is not promised a charge.
  */
 async function sendPlanTrialEndingNotifications(
   venueFeature: Prisma.VenueFeatureGetPayload<{ include: { feature: true; venue: true } }>,
@@ -1338,6 +1338,8 @@ async function sendPlanTrialEndingNotifications(
       }
       tarjeta = leida
     }
+    // hz:e5b93316:D6 · Empezó con tarjeta y la dueña borró la única: no se le promete un cobro «a tu tarjeta».
+    const borroSuTarjeta = !sinTarjeta && (await sinConQueCobrarla(subscription))
 
     // OWNER/ADMIN of a venue are a handful; `take` is the cap the bounded-queries rule asks for.
     const staffMembers = await prisma.staffVenue.findMany({
@@ -1363,7 +1365,9 @@ async function sendPlanTrialEndingNotifications(
     const cobro = monto === null ? 'se cobrará' : `cobraremos ${monto}`
     const message = sinTarjeta
       ? avisoEnLaAppDeLaPruebaSinTarjeta({ plan: `Avoqado ${planName}`, fecha, monto, tarjeta })
-      : `Tu prueba de Avoqado ${planName} termina el ${fecha}. Ese día ${cobro} a tu tarjeta; cancela antes desde Facturación si no quieres continuar.`
+      : borroSuTarjeta
+        ? `Tu prueba de Avoqado ${planName} termina el ${fecha} y no tienes una tarjeta guardada para seguir${monto === null ? '' : ` por ${monto}`}. Guarda una antes de ese día para no perder tu plan.`
+        : `Tu prueba de Avoqado ${planName} termina el ${fecha}. Ese día ${cobro} a tu tarjeta; cancela antes desde Facturación si no quieres continuar.`
 
     for (const { staff } of staffMembers) {
       try {
@@ -1434,6 +1438,7 @@ async function sendPlanTrialEndingNotifications(
       isTrialEnd: true,
       timeZone,
       ...(basicOffer ? { basicOffer } : {}),
+      ...(borroSuTarjeta ? { sinTarjeta: true as const } : {}),
     })
     if (!emailSent) logger.warn('⚠️ Plan trial ending email failed to send', { venueId, subscriptionId: subscription.id })
   } catch (error) {
