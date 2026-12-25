@@ -2048,8 +2048,8 @@ export async function updateReservation(
     // hz:cf6cbc51:D1 r5 #2: con el anticipo en línea pendiente, la liga de Stripe cobra lo de la cita original (2 personas a $400
     // = $800). Cambiarle personas o servicios la dejaba viva para otra cita: se frena hasta que la clienta pague o venza su liga.
     // La fila ya está bajo candado (arriba): el anticipo no cambia entre esta lectura y la escritura.
-    // r6 #4: sólo una reserva EN LÍNEA: con liga, o hecha en la página mientras su liga se instala (r7 #3: clases y mesas no
-    // guardan lo aceptado). Una hecha en el panel con depósito fijo queda «pendiente» sin liga que la clienta pueda pagar, y se
+    // r6 #4: sólo una reserva EN LÍNEA: con liga, o hecha en la página mientras su liga se instala (r7 #3: una mesa no guarda lo
+    // aceptado; una clase pagada en línea, sí, desde hz:0e9fdf20:D4). Una hecha en el panel con depósito fijo queda «pendiente» sin liga que la clienta pueda pagar, y se
     // edita como antes. El anticipo que pidió el personal (hz:0e9fdf20:D1) se revisa abajo, ya con el total nuevo.
     if (cambiaLoAceptado) {
       const anticipo = await tx.reservation.findUnique({

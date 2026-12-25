@@ -13,7 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   `/reservations/:id/deposit-request` (`/send`, `/refund`, `/settled`), y el cliente lo paga desde la página de su cita. Al llegar por cualquier
   puerta, su cuenta nace con el anticipo descontado. Pagado y sin usar, el sistema ya no marca «No asistió» solo: pregunta «¿Qué pasó en la
   caja?», avisa a los 15 minutos y a los 3 días abre un caso de dinero. La caja puede consultar `/customers/:id/unused-deposits`. El depósito que
-  se paga al reservar en línea no cambia. Las dos herramientas del MCP se prenden cuando salga el panel.
+  se paga al reservar en línea: hz:0e9fdf20:D4, abajo en «Changed». Las dos herramientas del MCP se prenden cuando salga el panel.
 - Cobro remoto con el motor propio de la TPV (hz:4583764e:D4, apagado en todas las terminales): si la terminal se queda muda, el aviso de Blumon
   decide por el folio que la terminal ligó. Aprobado: la tablet ya no lee «no se cobró» y a los 90 s el cobro se registra solo en su cuenta.
   Rechazado: la solicitud se cierra con el motivo del banco. Si Blumon lo reversa después de registrarlo, se devuelve solo y se avisa al dueño.
@@ -43,6 +43,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - Reportes de la terminal (hz:3f3a16d1:D6): `GET /tpv/venues/:venueId/shifts-summary` acepta `soloCompletadasAlCorte=true`, opcional: «Órdenes»
   (`summary.ordersCount`) deja fuera las que se terminaron de cobrar después de `endTime`, para comparar hoy con ayer hasta la misma hora. Sin él,
   o sin `endTime`, contesta lo de siempre.
+
+### Changed
+
+- Depósito que el cliente paga al reservar en línea (hz:0e9fdf20:D4, SERVIDOR): el sistema ya no decide solo qué pasa con ese dinero.
+  - Al marcar «No asistió» y al cancelar una cita ya empezada, el depósito queda sin decidir hasta que una persona diga si se devuelve, se lo
+    queda el negocio o ya se le descontó en la caja. El cierre automático ya no marca «No asistió» si hay un depósito sin decidir: pregunta
+    qué pasó. Cancelar a tiempo lo sigue devolviendo solo.
+  - «Perder depósito al cancelar» (`forfeitDeposit`) ya no retiene solo: prendido, al cancelar tarde se pregunta.
+  - A quien pagó todo al reservar no se le pregunta mientras su cita sigue viva ni si no vino. Al llegar por cualquier puerta, su cuenta nace
+    con lo pagado ya descontado. Cancelar una clase devuelve también a quien ya estaba en «No asistió» y había pagado. El cliente recibe el
+    aviso de qué pasó con su depósito.
+  - Reciben la decisión en `deposit`, opcional: `DELETE .../reservations/:id` y `DELETE .../class-sessions/:sessionId/attendees/:reservationId`
+    (`REFUND`, `KEEP` o `SETTLED`) y `POST .../reservations/:id/no-show` (`REFUND` o `KEEP`). Nueva:
+    `POST .../reservations/:id/deposit-request/keep`. Decidir pide `reservations:cancel`. Una app que no manda nada no recibe ningún error
+    nuevo: la cita se cancela o se marca igual y el depósito queda sin decidir.
+  - Campos nuevos, opcionales: `depositDecision` en la ficha de la reserva, `depositPendingDecision` en la página del cliente,
+    `cancelRefunds` en la ficha de la clase y `depositRefunds` al cancelar la clase.
+  - MCP (modo libre): `cancel_reservation` y `set_reservation_status` reciben `deposit` y, si hace falta decidir y no viene, contestan
+    `needsDepositAnswer` sin cambiar nada. `answer_reservation_deposit`, cuando se prenda, acepta `keep` y sirve también para lo pagado al
+    reservar y para una cita cancelada. Las herramientas del catálogo certificado contestan lo mismo.
+  - Para quien publica: si esto no sale junto con hz:0e9fdf20:D1, cuenta antes los «No vino» que se contestaron con el ajuste apagado
+    (reservas en `NO_SHOW` con `depositStatus = PAID`, `depositRequestedAt` no nulo y `refundStatus` nulo): volverían a preguntar.
 
 ### Fixed
 

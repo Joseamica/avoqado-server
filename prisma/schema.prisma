@@ -16374,12 +16374,14 @@ model Reservation {
   depositRequestedAt  DateTime?
   /// Cuándo aceptó WhatsApp el envío de la liga de ese anticipo. Nulo = sin enviar.
   depositLinkSentAt   DateTime?
-  /// Cuándo dijo el personal que ese anticipo ya se descontó en la caja. Nulo = no se ha dicho.
+  /// Cuándo dijo el personal que lo pagado en línea ya se descontó en la caja, lo haya pedido el personal o se haya pagado al reservar
+  /// (hz:0e9fdf20:D4). Nulo = no se ha dicho.
   depositSettledAt    DateTime?
   idempotencyKey      String?        @unique
-  /// Lo que la clienta aceptó al reservar una cita en línea: { v, total, hoy, enLaCita, precioVariable } en pesos (texto
-  /// exacto). El correo y «Tu Reservación» lo leen tal cual, sin recalcular con precios que cambiaron después
-  /// (hz:cf6cbc51:D1, founder 6-dic). Nulo en reservas del panel, con créditos, de clase o si el personal cambió servicios.
+  /// Lo que el cliente aceptó al reservar en línea una cita o una clase pagada: { v, total, hoy, enLaCita, precioVariable } en
+  /// pesos (texto exacto). El correo y «Tu Reservación» lo leen tal cual, sin recalcular con precios que cambiaron después
+  /// (hz:cf6cbc51:D1, founder 6-dic). También dice si pagó todo al reservar (`pagoTodoAlReservar`, hz:0e9fdf20:D4). Nulo en
+  /// reservas del panel, con créditos, de mesa o si el personal cambió servicios.
   cobroAceptado       Json?
 
   // Stripe Connect routing — pinned at checkout-mint time so refunds and
