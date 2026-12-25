@@ -169,7 +169,11 @@ import {
 } from '../schemas/mobile/print.mobile.schema'
 import { setKitchenDisplaySchema } from '../schemas/dashboard/printStation.schema'
 import { MobileUpdateCustomerSchema } from '../schemas/dashboard/customer.schema'
-import { updateCustomerContact, getCustomers as getCustomersMobile } from '../controllers/mobile/customer.mobile.controller'
+import {
+  updateCustomerContact,
+  getCustomers as getCustomersMobile,
+  getUnusedDeposits,
+} from '../controllers/mobile/customer.mobile.controller'
 import * as announcementReadController from '../controllers/shared/announcement.read.controller'
 import { avisarSiLaVentaDeLaColaFalla } from '../services/mobile/avisoDeVentaSinRed'
 import {
@@ -2123,6 +2127,17 @@ router.put(
   fichaJuntadaTrasPermiso, // hz:95925cb6:D13: después del permiso (Codex r6 #4)
   validateRequest(MobileUpdateCustomerSchema),
   updateCustomerContact,
+)
+
+/**
+ * hz:0e9fdf20:D1 (R16): al elegir a la clienta, la caja pregunta si trae hoy un anticipo sin descontar. Es un aviso y siempre contesta una
+ * lista. `orders:create`, el mismo permiso con que se va a vender: quien no ve reservaciones también tiene que enterarse.
+ */
+router.get(
+  '/venues/:venueId/customers/:customerId/unused-deposits',
+  authenticateTokenMiddleware,
+  checkPermission('orders:create'),
+  getUnusedDeposits,
 )
 
 // ─── CREDIT PACKS (prepaid packages — sell in person / redeem at the POS) ───

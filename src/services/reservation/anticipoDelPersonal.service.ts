@@ -8,7 +8,8 @@ import logger from '@/config/logger'
 import type AppError from '@/errors/AppError'
 import { BadRequestError, ConflictError, NotFoundError, ServiceUnavailableError } from '@/errors/AppError'
 import { conPlazo } from '@/utils/conPlazo'
-import { venueStartOfDay } from '@/utils/datetime'
+import { venueEndOfDay, venueStartOfDay } from '@/utils/datetime'
+import { phonesMatch } from '@/utils/phone'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { logAction } from '@/services/dashboard/activity-log.service'
@@ -33,7 +34,15 @@ import { cuentaVivaDeLaLlegada, rechazoPorLaCuentaDeLaCita } from './createOrder
 import { totalDeLaLlegada } from './cuentaDeLaLlegada'
 import { laCitaEsta } from './estadoDeCita'
 import { creditosDeLaReserva } from './loYaPagadoDeLaReserva'
-import { enPesos, loPidioElPersonal, revisarRespuesta, traeAnticipoSinUsar, yaContestaron } from './preguntaDelAnticipo'
+import {
+  enPesos,
+  loPidioElPersonal,
+  revisarRespuesta,
+  traeAnticipoSinUsar,
+  whereTraeAnticipoSinUsar,
+  yaContestaron,
+} from './preguntaDelAnticipo'
+import { resolveServicesMany } from './reservation-services.resolver'
 
 const topesDelCobro = () => {
   const { min, max } = getStripeChargeBoundsCents()
@@ -672,4 +681,51 @@ export async function cobradoSoloLoQueFaltaba(a: {
     data: { confirmationCode: cita.confirmationCode, amount: cita.depositAmount?.toFixed(2) },
   })
   return cita
+}
+
+const ANTICIPOS_DEL_DIA = 500
+const ANTICIPOS_POR_CLIENTA = 20
+
+/**
+ * hz:0e9fdf20:D1 (R16) · Lo que la caja avisa al elegir a la clienta: sus anticipos de hoy que nadie le ha descontado. Es un aviso y nunca
+ * frena un cobro: una clienta que no existe, de otra sucursal o sin teléfono contesta una lista vacía.
+ */
+export async function anticiposSinUsarDeLaClienta({ venueId, customerId }: { venueId: string; customerId: string }) {
+  const [ficha, venue] = await Promise.all([
+    prisma.customer.findFirst({ where: { id: customerId, venueId }, select: { phone: true } }),
+    prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } }),
+  ])
+  if (!ficha || !venue) return []
+  const delDia = await prisma.reservation.findMany({
+    where: {
+      venueId,
+      startsAt: { gte: venueStartOfDay(venue.timezone), lte: venueEndOfDay(venue.timezone) },
+      ...whereTraeAnticipoSinUsar(),
+    },
+    select: {
+      id: true,
+      customerId: true,
+      guestName: true,
+      guestPhone: true,
+      guestEmail: true,
+      startsAt: true,
+      depositAmount: true,
+      productId: true,
+      productIds: true,
+      customer: { select: CONTACTO_DE_LA_FICHA },
+    },
+    orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
+    take: ANTICIPOS_DEL_DIA,
+  })
+  if (delDia.length === ANTICIPOS_DEL_DIA)
+    logger.warn('[ANTICIPOS EN LA CAJA] Más anticipos sin usar en un día de los que se leen', { venueId, leidos: ANTICIPOS_DEL_DIA })
+  // Casi ninguna cita trae ficha: también por teléfono, y antes de recortar, o la clienta 21 del día no saldría. hz:0e9fdf20:D1
+  const suyas = delDia.filter(r => r.customerId === customerId || phonesMatch(contactoDeLaReserva(r).phone, ficha.phone))
+  return (await resolveServicesMany(suyas.slice(0, ANTICIPOS_POR_CLIENTA))).map(r => ({
+    reservationId: r.id,
+    guestName: contactoDeLaReserva(r).name,
+    startsAt: r.startsAt,
+    serviceName: r.services.map(s => s.name).join(' + ') || null,
+    amount: r.depositAmount,
+  }))
 }
