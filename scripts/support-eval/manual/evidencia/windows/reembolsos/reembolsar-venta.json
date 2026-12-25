@@ -225,12 +225,12 @@
     {
       "ruta": "Problema (hz:4e5813dd:D4): pedido de una app de reparto que la app ya ajustó, rechazo del SERVIDOR por importe",
       "archivo": "avoqado-server/src/services/dashboard/refund.dashboard.service.ts",
-      "linea": 710
+      "linea": 741
     },
     {
       "ruta": "Problema (hz:4e5813dd:D4): producto que la app ya retiró, rechazo del SERVIDOR por productos",
       "archivo": "avoqado-server/src/services/dashboard/refund.dashboard.service.ts",
-      "linea": 1634
+      "linea": 1665
     }
   ],
   "aparato": {

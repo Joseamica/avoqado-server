@@ -491,7 +491,7 @@
       ]
     },
     "android/reembolsos/reembolsar-venta": {
-      "sha256": "fff2b1ef73665a885f2f344ede0bac4f69b1b3a32b1eae530f29f9ef3b5f02cf",
+      "sha256": "899b6ba2adb3b9f676929afdf27cbc849ca068b3efcf704cb7a38c060d9dbff6",
       "requiredPermissions": [
         "payments:pos-section",
         "payments:refund"
@@ -2353,7 +2353,7 @@
       ]
     },
     "windows/reembolsos/reembolsar-venta": {
-      "sha256": "432f1719aaddea9c498f312190795aa812c9663abb0a2af0cf9b0147309608fe",
+      "sha256": "3b0b13e2108fa0b9b17a50eca7c667fa9382d258c7c4f22521c7c2a704266a3a",
       "requiredPermissions": [
         "payments:pos-section",
         "payments:refund"
