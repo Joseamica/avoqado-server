@@ -1478,6 +1478,23 @@ describe('reconcileDeliveryOrderFromProvider (Tarea 13)', () => {
       expect(porProducto.processorData).toMatchObject({ refundedItems: [{ orderItemId: otro.item.b.id, quantity: 1 }] })
     })
 
+    it('retiro que Uber lleva más de 24 h sin reflejar: ya no se espera el ajuste y una persona lo registra; antes de 24 h se niega', async () => {
+      const { order, item } = await dosDe50()
+      await prisma.$transaction(tx =>
+        applyLineRemoval(tx as unknown as TxConReintento, { orderId: order.id, orderItemId: item.b.id, origin: 'STAFF' }),
+      )
+      const haceHoras = (h: number) =>
+        prisma.deliveryLineAction.updateMany({ where: { orderId: order.id }, data: { resolvedAt: new Date(Date.now() - h * 3_600_000) } })
+
+      await haceHoras(23)
+      await expect(devolver(order.id, { amount: 5000 })).rejects.toMatchObject(POR_IMPORTE)
+      await expect(devolver(order.id, { items: [{ orderItemId: item.b.id }] })).rejects.toMatchObject(YA_RETIRADO)
+
+      await haceHoras(25)
+      expect(await devolver(order.id, { items: [{ orderItemId: item.b.id }] })).toMatchObject({ amount: 50 })
+      expect(await importes(order.id)).toEqual(['-50'])
+    })
+
     it('un ajuste ya escrito y un segundo retiro trabado: por importe se niega, el primero se niega y el segundo pasa', async () => {
       const { order, item, foto } = await sembrar(
         [

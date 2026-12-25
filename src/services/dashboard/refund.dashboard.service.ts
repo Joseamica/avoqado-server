@@ -684,11 +684,15 @@ export async function centavosQueLeQuedanAlCobro(
   return Math.max(0, total - centavosYaDevueltos({ processorData: original.processorData, filas }) - apartado)
 }
 
+/** Cuánto se espera el ajuste de la app antes de dejar que una persona lo registre: lo mismo que tarda el aviso del barrido. */
+const ESPERA_DEL_AJUSTE_MS = 24 * 3_600_000
+
 /**
  * hz:4e5813dd:D4: los productos de un pedido de app de reparto cuyo retiro ya descontó la conciliación (`REFUNDED`) o va a descontar sola
  * (`PENDING`/`ACCREDITED`, mientras el pedido no esté trabado). La señal es la acción de línea y no `removedAt`: con el pedido trabado
  * (`deliveryReconcileBlocked`) o el retiro en `FISCAL_PENDING`/`NO_DELTA` nadie más lo va a registrar, y negarlo dejaría el descuento
- * sin salida (Codex r1 #1); ahí decide una persona, como siempre.
+ * sin salida (Codex r1 #1); ahí decide una persona, como siempre. Igual si el ajuste no llegó en 24 h (Uber dejó de contestar por ese
+ * pedido): es cuando el barrido avisa, y si el ajuste llega después, la conciliación avisa del posible doble registro (N-6).
  */
 async function retirosQueRegistraLaApp(
   db: Pick<Prisma.TransactionClient, 'order' | 'deliveryLineAction'>,
@@ -703,7 +707,7 @@ async function retirosQueRegistraLaApp(
       status: 'CONFIRMED',
       settlement: { in: ['PENDING', 'ACCREDITED', 'REFUNDED'] },
     },
-    select: { orderItemId: true, settlement: true },
+    select: { orderItemId: true, settlement: true, resolvedAt: true },
     take: 500, // uno por renglón; la conciliación tampoco procesa pedidos con más renglones (`LIMITE_FILAS`)
   })
   if (retiros.length === 0) return new Set()
@@ -711,7 +715,9 @@ async function retirosQueRegistraLaApp(
     where: { id: i.orderId, venueId: i.venueId },
     select: { deliveryReconcileBlocked: true },
   })
-  return new Set(retiros.filter(r => r.settlement === 'REFUNDED' || !pedido?.deliveryReconcileBlocked).map(r => r.orderItemId))
+  const enCamino = (r: (typeof retiros)[number]) =>
+    !pedido?.deliveryReconcileBlocked && r.resolvedAt !== null && r.resolvedAt.getTime() > Date.now() - ESPERA_DEL_AJUSTE_MS
+  return new Set(retiros.filter(r => r.settlement === 'REFUNDED' || enCamino(r)).map(r => r.orderItemId))
 }
 
 /**

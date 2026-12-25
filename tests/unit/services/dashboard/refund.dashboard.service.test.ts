@@ -2258,7 +2258,7 @@ describe('refund.dashboard.service', () => {
           a?.where?.removedAt && Object.keys(retiros).length ? { id: Object.keys(retiros)[0] } : null) as any)
         prismaMock.deliveryLineAction.findMany.mockImplementation((async (a: any) =>
           Object.entries(retiros)
-            .map(([orderItemId, settlement]) => ({ orderItemId, settlement }))
+            .map(([orderItemId, settlement]) => ({ orderItemId, settlement, resolvedAt: new Date() }))
             .filter(r => a.where.status === 'CONFIRMED' && a.where.settlement.in.includes(r.settlement))) as any)
       }
       const porImporte = (amount: number, over: Record<string, unknown> = {}) =>
