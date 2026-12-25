@@ -138,6 +138,7 @@ export async function createTerminalForOrg(
 
   const result = await superadminCreateTerminal({
     ...data,
+    serieBloqueada: undefined, // sólo la consola del superadmin desbloquea una serie (hz:7d798c6d:D7)
     staffId,
     // 🔴 Lo que el alta anexa SOLA por serial (P1-1, Codex, 15-oct): SIEMPRE acotado a los comercios de ESTA
     // organización —un serial virtual de Blumon de otra org no tiene fila `Terminal`, así que nada más lo frenaba—,

@@ -322,7 +322,7 @@ export async function createTerminal(data: {
     // A Avoqado no le sirve «escríbenos a soporte».
     if (!data.serieBloqueada) throw serieRetirada()
     throw new ConflictError(
-      'Esa terminal sigue en la lista como «Retirada». Si la van a volver a usar, cámbiale el estado; si no, elimínala y regístrala otra vez.',
+      'Esa terminal sigue en la lista como «Retirada». Si se queda en el mismo negocio, cámbiale el estado. Si va a otro, elimínala en el DASHBOARD (Superadmin › Terminales) y regístrala otra vez.',
       'TERMINAL_SERIAL_TAKEN',
     )
   }

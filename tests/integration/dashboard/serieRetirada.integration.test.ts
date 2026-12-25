@@ -29,7 +29,7 @@ import { createTerminal, deleteTerminal } from '@/services/dashboard/terminals.s
 import { createTpv, deleteTpv, updateTpv } from '@/services/dashboard/tpv.dashboard.service'
 import { deleteVenue } from '@/services/dashboard/venue.dashboard.service'
 import { ensureDeviceTerminal } from '@/services/mobile/deviceRegistry.service'
-import { deleteTerminalForOrg } from '@/services/organization-dashboard/orgTerminals.service'
+import { createTerminalForOrg, deleteTerminalForOrg } from '@/services/organization-dashboard/orgTerminals.service'
 import { bulkCreateVenues } from '@/services/superadmin/bulkVenueCreation.service'
 import { staffSignIn } from '@/services/tpv/auth.tpv.service'
 import { tpvHealthService } from '@/services/tpv/tpv-health.service'
@@ -251,6 +251,13 @@ describe('cambiar la serie de una retirada', () => {
     expect((await enLaBase(t.id))?.serialNumber).toBe(t.serialNumber)
   })
 
+  it('a una que no está retirada sí se le quita el espacio de más', async () => {
+    const limpia = serie()
+    const t = await terminal('ACTIVE', { serialNumber: `${limpia} `, type: 'KDS' })
+    await updateTpv(f.venueA, t.id, { serialNumber: limpia }, duena())
+    expect((await enLaBase(t.id))?.serialNumber).toBe(limpia)
+  })
+
   it('una que no está retirada la cambia igual que hoy', async () => {
     const t = await terminal('ACTIVE')
     const otra = serie()
@@ -470,6 +477,15 @@ describe('Avoqado la desbloquea desde el SUPERADMIN', () => {
     expect(JSON.stringify(asientos.filter(a => a.venueId === f.venueB))).not.toContain(f.venueA)
   })
 
+  it('🔴 desde la organización no se desbloquea aunque la petición lo pida', async () => {
+    const pelada = await borrada()
+    await prisma.venue.update({ where: { id: f.venueA }, data: { status: 'ACTIVE' } })
+    const pide = { venueId: f.venueA, serialNumber: pelada, name: 'Nueva', type: 'TPV_ANDROID', serieBloqueada: 'desbloquear' }
+    await expect(createTerminalForOrg(f.orgId, pide, f.duena, { puedeAsignarComercios: false })).rejects.toThrow(SERIE_RETIRADA)
+    expect(await bloqueada(pelada)).not.toBeNull()
+    expect(await cuantas(pelada)).toBe(0)
+  })
+
   it('🔴 si el alta falla, la serie sigue bloqueada', async () => {
     const pelada = await borrada()
     await expect(alta(pelada, 'desbloquear', '\u0000')).rejects.toThrow()
@@ -483,7 +499,7 @@ describe('Avoqado la desbloquea desde el SUPERADMIN', () => {
       // Quien lo lee es Avoqado: no le sirve «escríbenos a soporte».
       await expect(alta(t.serialNumber!, como)).rejects.toMatchObject({
         code: 'TERMINAL_SERIAL_TAKEN',
-        message: expect.stringMatching(/sigue en la lista como «Retirada».*cámbiale el estado.*elimínala/i),
+        message: expect.stringMatching(/sigue en la lista como «Retirada».*mismo negocio, cámbiale el estado.*otro, elimínala/i),
       })
     }
     expect(await enLaBase(t.id)).toMatchObject({ status: 'RETIRED' })
