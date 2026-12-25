@@ -20,7 +20,6 @@ jest.mock('@/services/venueSalesGuard', () => ({
 
 import { Prisma } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
-import { Prisma } from '@prisma/client'
 
 // Quitar a un asistente ES cancelar su reserva: el camino real se prueba en tests/integration/classSession/quitar-asistente.test.ts.
 jest.mock('@/services/dashboard/reservation.dashboard.service', () => ({
