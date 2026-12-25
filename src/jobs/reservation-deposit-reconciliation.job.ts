@@ -7,7 +7,7 @@ import { getVatRateBps } from '../services/superadmin/platformSettings.service'
 import { processStripeConnectWebhookEvent } from '../services/payments/reservation-deposit-webhook.service'
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
 import { scheduleJob } from '../observability/jobContext'
-import { MOTIVO_PLAZO_VENCIDO } from '@/services/payments/cobroDelDeposito'
+import { MOTIVO_PLAZO_VENCIDO, vencerDepositoSinPagar } from '@/services/payments/cobroDelDeposito'
 import { soltarClasesSinLiga } from '@/services/reservation/claseSinLiga'
 import { reintentarDevolucionesPedidas } from '@/services/payments/devolucionDelDeposito'
 import { revisarReclamos } from '@/services/payments/reclamosAlBanco'
@@ -88,42 +88,17 @@ export class ReservationDepositReconciliationJob {
   // hz:0e9fdf20:D1: `depositRequestedAt: null` en todo lo que vence o recupera depósitos de esta tarea: un anticipo que pidió el
   // personal no cancela la cita, aunque alguien le ponga un plazo.
   private async expirePastDueReservations(): Promise<void> {
-    // Idempotent updateMany (the WHERE excludes already-EXPIRED rows), so retrying a
+    // Idempotent (the WHERE excludes already-EXPIRED rows), so retrying a
     // transient DB connection blip (P1001 during the cron stampede) is safe. See .claude/rules/cron-jobs.md
-    const ahora = new Date()
-    const expired = await retry(
-      () =>
-        prisma.reservation.updateMany({
-          where: {
-            depositStatus: 'PENDING',
-            depositExpiresAt: { lt: ahora },
-            depositRequestedAt: null,
-            // D20 0b (Codex 0-r2 #1): una reserva que una persona ya canceló conserva QUIÉN la canceló (abajo sólo vence su
-            // depósito). Si no, «cancelada por el sistema + vencido» dejaría de distinguir el vencimiento de una cancelación de
-            // recepción, y la reconfirmación de la app la volvería a confirmar.
-            status: { not: 'CANCELLED' },
-          },
-          data: {
-            status: 'CANCELLED',
-            cancelledAt: ahora,
-            cancelledBy: 'SYSTEM',
-            cancellationReason: MOTIVO_PLAZO_VENCIDO,
-            depositStatus: 'EXPIRED',
-          },
-        }),
+    const { canceladas, soloSuDeposito } = await retry(
+      () => vencerDepositoSinPagar(prisma, { depositExpiresAt: { lt: new Date() } }, MOTIVO_PLAZO_VENCIDO),
       { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'deposit-reconciliation.expirePastDue' },
     )
-    await retry(
-      () =>
-        prisma.reservation.updateMany({
-          where: { depositStatus: 'PENDING', depositExpiresAt: { lt: ahora }, depositRequestedAt: null, status: 'CANCELLED' },
-          data: { depositStatus: 'EXPIRED' },
-        }),
-      { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'deposit-reconciliation.expireCancelled' },
-    )
 
-    if (expired.count > 0) {
-      logger.warn(`⏱️ [RESERVATION DEPOSIT RECONCILIATION] Expired ${expired.count} unpaid deposit reservation(s)`)
+    if (canceladas + soloSuDeposito > 0) {
+      logger.warn(
+        `⏱️ [RESERVATION DEPOSIT RECONCILIATION] Expired ${canceladas} unpaid deposit reservation(s); only the deposit of ${soloSuDeposito} more`,
+      )
     }
   }
 
@@ -268,22 +243,9 @@ export class ReservationDepositReconciliationJob {
     }
   }
 
-  /** Vence un depósito sin liga igual que `expirePastDueReservations` (conserva quién canceló si una persona ya lo hizo). */
+  /** Vence un depósito sin liga igual que `expirePastDueReservations` (una reserva que ya no espera a la clienta conserva su estado). */
   private async vencerSinLiga(reservationId: string): Promise<void> {
-    const ahora = new Date()
-    const sinLiga = { id: reservationId, depositStatus: 'PENDING' as const, checkoutSessionId: null, depositRequestedAt: null }
-    const vencida = await prisma.reservation.updateMany({
-      where: { ...sinLiga, status: { not: 'CANCELLED' } },
-      data: {
-        status: 'CANCELLED',
-        cancelledAt: ahora,
-        cancelledBy: 'SYSTEM',
-        cancellationReason: MOTIVO_PLAZO_VENCIDO,
-        depositStatus: 'EXPIRED',
-      },
-    })
-    if (vencida.count === 0)
-      await prisma.reservation.updateMany({ where: { ...sinLiga, status: 'CANCELLED' }, data: { depositStatus: 'EXPIRED' } })
+    await vencerDepositoSinPagar(prisma, { id: reservationId, checkoutSessionId: null }, MOTIVO_PLAZO_VENCIDO)
     logger.warn(`⏱️ [RESERVATION DEPOSIT RECONCILIATION] Reservation ${reservationId} expired: no checkout link and no time left for one`)
   }
 

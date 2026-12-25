@@ -22,7 +22,7 @@ jest.mock('@/services/payments/ecommerceCapability', () => ({
 jest.mock('@/services/superadmin/platformSettings.service', () => ({ __esModule: true, getVatRateBps: jest.fn(async () => 1600) }))
 
 import '../../__helpers__/integration-setup'
-import { Prisma, ReservationStatus } from '@prisma/client'
+import { Prisma, Reservation, ReservationStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { reservationDepositReconciliationJob as tarea } from '@/jobs/reservation-deposit-reconciliation.job'
 import { createDepositCheckoutForConsumer } from '@/services/consumer/reservation.consumer.service'
@@ -391,6 +391,50 @@ describe('D1 · el anticipo que pidió el personal no cancela la cita (integrati
       await cambiar(id)
 
       expect(await leer((await leer(id)).changedToReservationId!)).toMatchObject({ classSessionId: otraId, depositStatus: 'PAID' })
+    })
+  })
+
+  // hz:0e9fdf20:D15: reservó en línea, no terminó el pago, llegó y pagó en la caja. Al vencer su pago se le cancelaba la reserva con la
+  // persona adentro: salía de la lista de la clase y soltaba su lugar.
+  describe('el depósito de su reserva en línea vence y ella ya no lo espera: sólo vence el depósito', () => {
+    const sinLiga = (id: string) => (tarea as unknown as { vencerSinLiga(id: string): Promise<void> }).vencerSinLiga(id)
+    const puertas: Array<[string, Partial<Prisma.ReservationUncheckedCreateInput>, (r: Reservation) => Promise<unknown>]> = [
+      ['el aviso de Stripe', {}, r => processStripeConnectWebhookEvent(avisoVencida(r.checkoutSessionId!))],
+      ['el plazo', { depositExpiresAt: new Date(Date.now() - HORA) }, () => tarea.reconcileNow()],
+      ['la cita que nunca tuvo liga', { checkoutSessionId: null }, r => sinLiga(r.id)],
+    ]
+
+    describe.each(puertas)('por %s', (_puerta, extra, vencer) => {
+      it.each<ReservationStatus>(['CHECKED_IN', 'COMPLETED', 'NO_SHOW', 'CANCELLED'])('%s: sigue igual', async status => {
+        // La cancelada, por ella misma: conserva quién la canceló.
+        const cancelada = status === 'CANCELLED' ? { cancelledBy: 'CUSTOMER', cancelledAt: new Date(Date.now() - HORA) } : {}
+        const antes = await cita({ channel: 'WEB', status, ...cancelada, ...extra })
+
+        await vencer(antes)
+        await vencer(antes) // repetirlo no cambia nada
+
+        expect(await leer(antes.id)).toEqual({ ...antes, depositStatus: 'EXPIRED', updatedAt: expect.any(Date) })
+        expect(await prisma.moneyAnomaly.count({ where: { reservationId: antes.id } })).toBe(0)
+      })
+
+      it.each<ReservationStatus>(['PENDING', 'CONFIRMED'])('%s: se cancela, como siempre', async status => {
+        const r = await cita({ channel: 'WEB', status, ...extra })
+        await vencer(r)
+        expect(await leer(r.id)).toMatchObject({ status: 'CANCELLED', cancelledBy: 'SYSTEM', depositStatus: 'EXPIRED' })
+      })
+    })
+
+    it('si el pago entra tarde, se registra y su llegada no se mueve', async () => {
+      const r = await cita({ channel: 'WEB', status: 'CHECKED_IN' })
+      await processStripeConnectWebhookEvent(avisoVencida(r.checkoutSessionId!))
+
+      await processStripeConnectWebhookEvent({
+        ...avisoVencida(r.checkoutSessionId!),
+        type: 'checkout.session.completed',
+        data: { id: r.checkoutSessionId, payment_status: 'paid', payment_intent: 'pi_tarde', metadata: { type: 'reservation_deposit' } },
+      })
+
+      expect(await leer(r.id)).toMatchObject({ status: 'CHECKED_IN', depositStatus: 'PAID', depositProcessorRef: 'pi_tarde' })
     })
   })
 

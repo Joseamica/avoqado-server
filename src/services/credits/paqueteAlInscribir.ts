@@ -67,8 +67,8 @@ async function preguntarSiYaTieneLugar(tx: Prisma.TransactionClient, { venueId, 
   })
   const yaEsta = (message: string) => new ConflictError(message, 'ALREADY_ENROLLED')
   const vivos = lugares.filter(l => l.status !== 'NO_SHOW')
-  // hz:0e9fdf20:D1: el que pidió el personal no se libera solo.
-  const vivo = vivos.find(l => l.depositStatus !== 'PENDING' || l.depositRequestedAt)
+  // No se liberan solos: el que pidió el personal (hz:0e9fdf20:D1) ni el de quien ya llegó (D15: vence su depósito, no su lugar).
+  const vivo = vivos.find(l => l.depositStatus !== 'PENDING' || l.depositRequestedAt || ['CHECKED_IN', 'COMPLETED'].includes(l.status))
   if (vivo) {
     const paquete = vivo.creditTransactions[0]?.creditPackPurchase.creditPack.name
     if (paquete) throw yaEsta(`Ya tiene lugar en esta clase, con su paquete «${paquete}».`)

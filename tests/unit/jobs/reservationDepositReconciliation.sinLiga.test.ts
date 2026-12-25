@@ -33,9 +33,16 @@ describe('recuperación de ligas de depósito · sin tiempo para una liga nueva'
     await recuperar()
 
     expect(getProvider).not.toHaveBeenCalled()
-    expect(prismaMock.reservation.updateMany).toHaveBeenCalledTimes(1)
+    // hz:0e9fdf20:D15: sólo cancela la que sigue esperando; la segunda consulta vence el depósito de las demás, sin tocar su estado.
+    expect(prismaMock.reservation.updateMany).toHaveBeenCalledTimes(2)
     expect(prismaMock.reservation.updateMany).toHaveBeenCalledWith({
-      where: { id: 'res-1', depositStatus: 'PENDING', checkoutSessionId: null, depositRequestedAt: null, status: { not: 'CANCELLED' } },
+      where: {
+        id: 'res-1',
+        depositStatus: 'PENDING',
+        checkoutSessionId: null,
+        depositRequestedAt: null,
+        status: { in: ['PENDING', 'CONFIRMED'] },
+      },
       data: expect.objectContaining({
         status: 'CANCELLED',
         cancelledBy: 'SYSTEM',
@@ -45,14 +52,20 @@ describe('recuperación de ligas de depósito · sin tiempo para una liga nueva'
     })
   })
 
-  it('ya la había cancelado una persona → sólo vence el depósito y conserva quién la canceló', async () => {
+  it('ya no espera a la clienta (la canceló una persona, llegó…) → sólo vence el depósito y conserva quién la canceló', async () => {
     prismaMock.reservation.findMany.mockResolvedValue([huerfana(10)] as any)
     prismaMock.reservation.updateMany.mockResolvedValueOnce({ count: 0 }).mockResolvedValueOnce({ count: 1 })
 
     await recuperar()
 
     expect(prismaMock.reservation.updateMany).toHaveBeenLastCalledWith({
-      where: { id: 'res-1', depositStatus: 'PENDING', checkoutSessionId: null, depositRequestedAt: null, status: 'CANCELLED' },
+      where: {
+        id: 'res-1',
+        depositStatus: 'PENDING',
+        checkoutSessionId: null,
+        depositRequestedAt: null,
+        status: { notIn: ['PENDING', 'CONFIRMED'] },
+      },
       data: { depositStatus: 'EXPIRED' },
     })
   })
