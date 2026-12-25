@@ -8,7 +8,7 @@ requiredPermissions:
   - payments:refund
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf
+sourceRef: 6551027bc5674a1fd2a035f5879c005f550f9d4d
 browserTested: 2026-12-24
 keywords:
   - devolver pedido en línea
@@ -27,6 +27,7 @@ keywords:
   - reembolsar a la tarjeta
   - devolver pedido pagado
   - reembolsar un pedido que todavía no llega
+  - regresa el crédito del paquete al reembolsar
 ---
 
 ## Antes de empezar
@@ -51,6 +52,7 @@ Se devuelve desde el panel: la terminal y el POS no devuelven estos pedidos, y e
 
 ## Problemas frecuentes
 
+- Si dice «Lo que pagó con su paquete regresa solo a su paquete.», no hagas nada más: el crédito vuelve al terminar el reembolso. Si dice «Lo que pagó con su paquete no regresa solo. Si quieres devolvérselo, usa «Ajustar Balance» en Paquetes de Créditos.», el reembolso sólo devuelve el dinero: el crédito lo regresas tú con *Ajustar Balance* (pide permiso para editar paquetes).
 - El que sale en «Pagados en espera», reembolsado antes de que llegue la clienta, dice «No se va a preparar: el pedido se cierra como reembolsado.» y sale de «Pagados en espera». Si en la caja tocaron *Ya llegó* mientras tenías la ventana abierta, sale «El pedido cambió desde que abriste esta ventana. Revísalo y elige otra vez.»
 - Si uno de «Pagados en espera» dice «Pagado · sin llegada registrada» y la clienta sí se lo llevó (nadie tocó *Ya llegó*), no lo reembolses: ahí mismo toca *Ya se entregó* y *Sí, ya se entregó*. Se descuenta del inventario y no se mueve dinero.
 - Si la clienta dice «me cobraron y no recogí»: al terminar el día el pedido quedó como «No lo recogió», cobrado. Si el negocio decide devolverlo, sigue los pasos desde *Ventas* › *Historial de ventas* con *Reembolsar*.

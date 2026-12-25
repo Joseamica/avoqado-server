@@ -6,11 +6,11 @@
  * `FOLIO_CERRADO`, así que ni `syncPaidClosedFolios` ni `revivirFolioSaldadoEnTx` lo reviven.
  */
 import { OnlineOrderCardRefundStatus as R, OnlineOrderPaymentMode, OnlineOrderStatus, type OnlineOrder, type Prisma } from '@prisma/client'
-import { regresarPaqueteEnTx } from '@/services/credits/paqueteDelPedido'
+import { gastoCreditosDePaquete, regresarPaqueteEnTx } from '@/services/credits/paqueteDelPedido'
 import { lockExistingOrderForPayment } from '@/services/shared/paymentShiftClaim'
 import type { TxConReintento } from '@/utils/serializableRetry'
 import { esperaLlegada } from '../alLlegar/visibilidad'
-import type { EfectoDeDevolucion } from '../constants'
+import type { CreditoAlDevolver, EfectoDeDevolucion } from '../constants'
 
 /** Una devolución que YA tiene su renglón REFUND en el libro: a la tarjeta anotada, revertida o resuelta (y el saldo a favor nace RESOLVED). */
 export const DEVOLUCION_ANOTADA: R[] = [R.RECORDED, R.REVERSED, R.RESOLVED]
@@ -54,6 +54,7 @@ const ENTREGA_SELECT = {
   order: { select: { orderNumber: true } },
 } satisfies Prisma.OnlineOrderSelect
 type Entrega = Prisma.OnlineOrderGetPayload<{ select: typeof ENTREGA_SELECT }>
+const yaLoRecibio = (o: Entrega): boolean => !!o.arrivedAt || (YA_ENTREGADO.includes(o.status) && !o.notPickedUpAt)
 
 /**
  * hz:a5bfc2b4:D1: lo que ella nunca recibió y se le devuelve completo le regresa también el crédito de su paquete. «Entregado» y «Ya se
@@ -61,7 +62,7 @@ type Entrega = Prisma.OnlineOrderGetPayload<{ select: typeof ENTREGA_SELECT }>
  * de cerrarlo, bajo el candado de la orden.
  */
 async function regresarLoNoRecibidoEnTx(tx: TxConReintento, i: { venueId: string; orderId: string }, antes: Entrega): Promise<void> {
-  if (antes.arrivedAt || (YA_ENTREGADO.includes(antes.status) && !antes.notPickedUpAt)) return
+  if (yaLoRecibio(antes)) return
   await regresarPaqueteEnTx(tx, { venueId: i.venueId, orderId: i.orderId, folio: antes.order.orderNumber, porque: 'se devolvió' })
 }
 
@@ -72,6 +73,22 @@ async function regresarLoNoRecibidoEnTx(tx: TxConReintento, i: { venueId: string
 export async function regresarPaqueteAntesDeDevolverEnTx(tx: TxConReintento, i: { venueId: string; orderId: string }): Promise<void> {
   const antes = await tx.onlineOrder.findFirst({ where: { orderId: i.orderId, venueId: i.venueId }, select: ENTREGA_SELECT })
   if (antes) await regresarLoNoRecibidoEnTx(tx, i, antes)
+}
+
+/**
+ * hz:24d26862:D8: qué pasaría con el crédito de su paquete si se devuelve AHORA, para decirlo antes de confirmar; `null` si no gastó ninguno
+ * o ya regresó. «Mi equipo» (`requiresAcceptance`) no se cierra «Devuelto», así que ahí el crédito nunca regresa solo.
+ */
+export async function creditoAlDevolver(
+  db: Prisma.TransactionClient,
+  i: { venueId: string; orderId: string },
+): Promise<CreditoAlDevolver | null> {
+  const o = await db.onlineOrder.findFirst({
+    where: { ...i, paymentMode: OnlineOrderPaymentMode.CARD_ONLINE },
+    select: { requiresAcceptance: true, ...ENTREGA_SELECT },
+  })
+  if (!o || !(await gastoCreditosDePaquete(db, i.venueId, i.orderId))) return null
+  return o.requiresAcceptance || yaLoRecibio(o) ? 'NO_REGRESA' : 'REGRESA'
 }
 
 export type CierreDevuelto = { cerrado: false } | { cerrado: true; onlineOrderId: string; orderNumber: string; desde: OnlineOrderStatus }

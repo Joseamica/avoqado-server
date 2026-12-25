@@ -8,11 +8,13 @@ import { cardRefundSchema } from '@/schemas/online-ordering.schema'
 const mockRefund = jest.fn()
 const mockLista = jest.fn()
 const mockEfecto = jest.fn()
+const mockCredito = jest.fn()
 jest.mock('@/services/online-ordering/card/refund.service', () => ({
   __esModule: true,
   refundCardOnlineOrder: (...a: unknown[]) => mockRefund(...a),
   listCardRefunds: (...a: unknown[]) => mockLista(...a),
   efectoDeDevolverUnPedido: (...a: unknown[]) => mockEfecto(...a),
+  creditoDeDevolverUnPedido: (...a: unknown[]) => mockCredito(...a),
   resolveReversedCardRefund: jest.fn(),
 }))
 
@@ -161,6 +163,15 @@ describe('hz:be9ff982:D1 · el efecto de la devolución', () => {
     expect(con.body).toEqual({ success: true, data: [{ id: 'cr1' }], efecto: 'EN_ESPERA' })
     expect(mockEfecto).toHaveBeenCalledWith('cvenue000000000000000001', 'corder000000000000000001')
     expect((await request(app).get(`${URL_}s`)).body).toEqual({ success: true, data: [{ id: 'cr1' }] })
+  })
+
+  it('GET …/card-refunds: dice qué pasa con el crédito de su paquete sólo si gastó alguno (hz:24d26862:D8)', async () => {
+    mockLista.mockResolvedValue([])
+    mockEfecto.mockResolvedValue(null)
+    mockCredito.mockResolvedValueOnce('NO_REGRESA').mockResolvedValueOnce(null)
+    expect((await request(app).get(`${URL_}s`)).body).toEqual({ success: true, data: [], credito: 'NO_REGRESA' })
+    expect(mockCredito).toHaveBeenCalledWith('cvenue000000000000000001', 'corder000000000000000001')
+    expect((await request(app).get(`${URL_}s`)).body).toEqual({ success: true, data: [] })
   })
 
   it('POST …/card-refund: llega al servicio como lo que se vio; sin él (panel viejo) no se inventa', async () => {

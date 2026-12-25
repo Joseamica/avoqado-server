@@ -117,6 +117,16 @@
       "ruta": "Problema: «Cancelar» cierra la confirmación de efectivo",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/MerchantSelectionContent.kt",
       "linea": 586
+    },
+    {
+      "ruta": "Problema: «Esta terminal no tiene cuenta para cobrar con tarjeta. Cobra en efectivo.»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/domain/PaymentState.kt (hz:24d26862:D6, 3fe20fbc2)",
+      "linea": 14
+    },
+    {
+      "ruta": "Problema: sin cuenta, *Tarjeta* apagada con su motivo y *Efectivo* listo",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/domain/CobroSinRed.kt (hz:24d26862:D6, 3fe20fbc2)",
+      "linea": 38
     }
   ],
   "aparato": {

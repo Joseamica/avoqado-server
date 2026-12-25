@@ -213,6 +213,28 @@ export async function movimientosDeLaCuenta(
   return guardado ? { OR: [{ orderId }, { guardadoId: guardado.id }] } : { orderId }
 }
 
+/** Lo que esa cuenta gastó y no ha regresado: el NETO por saldo y origen. */
+const netoGastado = (
+  db: Pick<Prisma.TransactionClient, 'creditTransaction'>,
+  venueId: string,
+  origen: Prisma.CreditTransactionWhereInput,
+) =>
+  db.creditTransaction.groupBy({
+    by: ['creditItemBalanceId', 'creditPackPurchaseId', 'orderId', 'guardadoId'],
+    where: { venueId, type: { in: ['REDEEM', 'REFUND'] }, ...origen },
+    _sum: { quantity: true },
+    having: { quantity: { _sum: { lt: 0 } } },
+  })
+
+/** ¿Esa cuenta tiene créditos gastados que podrían regresar? La misma cuenta que `regresarPaqueteEnTx`, sin candados: sólo para decirlo. */
+export async function gastoCreditosDePaquete(db: Prisma.TransactionClient, venueId: string, orderId: string): Promise<boolean> {
+  const compras = (await netoGastado(db, venueId, await movimientosDeLaCuenta(db, orderId))).map(p => p.creditPackPurchaseId)
+  return (
+    compras.length > 0 &&
+    (await db.creditPackPurchase.count({ where: { id: { in: compras }, status: { not: CreditPurchaseStatus.REFUNDED } } })) > 0
+  )
+}
+
 /**
  * Regresa lo que gastó ese pedido y todavía no ha regresado; devuelve cuántas unidades. Con `orderId` encuentra también lo que gastó el pedido
  * guardado del que nació la cuenta. Repetirlo no hace nada: se regresa el NETO, vuelto a leer bajo candado. `porque` termina el motivo del
@@ -228,13 +250,7 @@ export async function regresarPaqueteEnTx(
 ): Promise<number> {
   const { venueId, porque = 'no se pagó' } = i
   const origen = 'orderId' in i ? await movimientosDeLaCuenta(tx, i.orderId) : { guardadoId: i.guardadoId }
-  const pendientes = () =>
-    tx.creditTransaction.groupBy({
-      by: ['creditItemBalanceId', 'creditPackPurchaseId', 'orderId', 'guardadoId'],
-      where: { venueId, type: { in: ['REDEEM', 'REFUND'] }, ...origen },
-      _sum: { quantity: true },
-      having: { quantity: { _sum: { lt: 0 } } },
-    })
+  const pendientes = () => netoGastado(tx, venueId, origen)
 
   const compras = await bloquearSaldosYComprasPorId(
     tx,

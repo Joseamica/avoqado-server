@@ -19,9 +19,10 @@ import { listFolios } from '@/services/online-ordering/folios.service'
 import { MENSAJE_ABRIR_DESDE_LA_CAJA, mensajeNoSeEntrega } from '@/services/online-ordering/card/guards'
 import type { CardMerchantStatus } from '@/services/online-ordering/card/merchant'
 import { esVentaCerrada } from '@/services/shared/orderBalance'
-import { EFECTOS_DE_DEVOLUCION, type EfectoDeDevolucion } from '@/services/online-ordering/constants'
+import { EFECTOS_DE_DEVOLUCION, type CreditoAlDevolver, type EfectoDeDevolucion } from '@/services/online-ordering/constants'
 import { quedaDevuelto } from '@/services/online-ordering/card/devuelto'
 import {
+  creditoDeDevolverUnPedido,
   efectoDeDevolverUnPedido,
   listCardRefunds,
   porDevolverDeUnPedido,
@@ -96,6 +97,11 @@ const EFFECT: Record<Exclude<Action, 'ACCEPT' | 'PREPARE_NOW' | 'DELIVERED_NO_AR
 const QUE_CIERRA: Partial<Record<EfectoDeDevolucion, string>> = {
   EN_ESPERA: ' (ya se pagó y todavía no llegan por él)',
   SIN_LLEGADA: ' (ya se pagó y nadie registró que llegaran por él)',
+}
+/** hz:24d26862:D8: lo que se pagó con un paquete no es dinero de la tarjeta; se dice si vuelve solo. */
+const QUE_PASA_CON_EL_CREDITO: Record<CreditoAlDevolver, string> = {
+  REGRESA: 'Lo que pagó con su paquete regresa solo a su paquete.',
+  NO_REGRESA: 'Lo que pagó con su paquete NO regresa solo: si se le quiere devolver, se ajusta a mano su saldo en Paquetes de Créditos.',
 }
 const AUDIT: Record<Action, string> = {
   ACCEPT: 'ONLINE_ORDER_ACCEPTED_VIA_MCP',
@@ -967,6 +973,7 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
           })
         }
         const efecto = await efectoDeDevolverUnPedido(venueId, orderId)
+        const credito = await creditoDeDevolverUnPedido(venueId, orderId)
         const cierra = quedaDevuelto(efecto)
         // Lo visto lo fija el servidor al hacer la vista previa y queda atado a la firma: confirmar no puede renovarlo. El efecto,
         // también: si al confirmar ya no es cierto (se entregó en medio), el servicio contesta 409 bajo el candado.
@@ -987,6 +994,7 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
             efecto:
               `Se devuelven $${monto.toFixed(2)} a la tarjeta del cliente.` +
               (cierra ? ` También lo cierra como «Devuelto»${QUE_CIERRA[efecto!] ?? ''}: ya no se entrega ni se prepara.` : '') +
+              (credito ? ` ${QUE_PASA_CON_EL_CREDITO[credito]}` : '') +
               ' Con tarjeta, el negocio no recupera la comisión de Stripe de este cobro.',
           },
           confirmationToken: issueConfirmation(scope, 'online_order_card_refund', {

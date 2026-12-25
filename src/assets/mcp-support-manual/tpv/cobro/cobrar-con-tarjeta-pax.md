@@ -30,6 +30,10 @@ keywords:
 5. Cuando diga *Acerca o inserta la tarjeta*, el cliente acerca o inserta su tarjeta. Si pide *Ingrese su PIN*, el cliente lo teclea en la terminal.
 6. Cuando el cobro pasa, se ve el recibo: toca *Nuevo Pago* para el siguiente cobro.
 
+## Problemas frecuentes
+
+- Si *Tarjeta* sale apagada y abajo dice «Esta terminal no tiene cuenta para cobrar con tarjeta. Cobra en efectivo.», la terminal todavía no tiene una cuenta de cobro: cobra en efectivo y escribe a Avoqado para que se la asignen.
+
 ## Sin internet
 
 Sin conexión, *Tarjeta* sale apagada y abajo dice «Necesita internet. Cobra en efectivo; la venta se guarda en la terminal.»: toca *Efectivo*. Si la conexión se cae justo al tocar *Tarjeta* y sale «Sin conexión a internet.» con «¿Cobrar en efectivo?», toca *Cobrar en Efectivo*.
