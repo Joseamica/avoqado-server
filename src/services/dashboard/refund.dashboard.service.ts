@@ -1990,7 +1990,10 @@ export async function issueRefund(input: IssueRefundInput): Promise<IssueRefundR
             : {}),
           tenderCommission: 'NONE',
           // T10: la devolución de un pedido en línea no le resta al turno vivo (el cobro de Stripe nunca entró a uno).
-          shift: input.viaOnlineOrders ? 'INHERIT_ORIGINAL' : 'CLAIM_LIVE',
+          // hz:866db0a4:D4: tampoco la de una liga u otro cobro en línea que nunca tuvo turno. Sólo aquí, NO en `writeRefundInTx` ni en
+          // `claimShiftForRefund`: por ahí pasa «Cambio», que resta la venta vieja y suma la nueva en el mismo turno; sin la resta, el
+          // corte quedaría inflado.
+          shift: input.viaOnlineOrders || (original.source === 'WEB' && !original.shiftId) ? 'INHERIT_ORIGINAL' : 'CLAIM_LIVE',
           provenance: 'MANUAL',
           bloqueado: cobro,
           ...(input.paquete ? { paquete: input.paquete } : {}),

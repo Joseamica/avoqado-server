@@ -155,6 +155,19 @@ describe('A5 · la comisión de una liga de pago se congela con el cobro (spec �
   })
 })
 
+describe('hz:866db0a4:D4 · devolver una liga con la caja abierta', () => {
+  it('🔴 cobrada por su camino real, la liga nace con su canal y sin turno, y su devolución deja el turno igual', async () => {
+    const turno = await prisma.shift.create({
+      data: { venueId: m.venueId, staffId: m.owner, startTime: new Date(), status: 'OPEN', startingCash: 0, totalSales: 1000 },
+    })
+    const pago = await ligaPagada([m.ana])
+    expect(pago).toMatchObject({ shiftId: null, ecommerceMerchantId: expect.any(String) })
+    const { refundId } = await issueRefund({ venueId: m.venueId, paymentId: pago.id, amount: 20_000, reason: 'OTHER', staffId: m.owner })
+    expect(await prisma.payment.findUniqueOrThrow({ where: { id: refundId } })).toMatchObject({ type: 'REFUND', shiftId: null })
+    expect(await prisma.shift.findUniqueOrThrow({ where: { id: turno.id } })).toEqual(turno)
+  })
+})
+
 describe('F1 · la espera acotada de la congelación no se queda en la transacción del cobro', () => {
   /** El commit de la terminal con su propia espera de candados (la de `candadoDeIntento`); devuelve la que quedó al final. */
   async function congelarConEspera(pagoId: string): Promise<string> {
