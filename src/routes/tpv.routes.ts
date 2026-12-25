@@ -81,6 +81,7 @@ import {
   compItemsSchema,
   createAndAddCustomerSchema,
   createOrderWithItemsSchema,
+  cuentasPorCobrarSchema,
   retirarVentaSinCobroSchema,
   createProofOfSaleSchema,
   setVerificationNumberSchema,
@@ -696,6 +697,16 @@ router.get(
   checkPermission('orders:read'), // Reuse existing permission
   validateRequest(venueIdParamSchema),
   orderController.getPayLaterOrders,
+)
+
+// hz:0e9fdf20:D11: las cuentas sin mesa que la terminal cobra (cita que ya llegó, «Pagar después»), con lo que falta de cada una.
+router.get(
+  '/venues/:venueId/cuentas-por-cobrar',
+  authenticateTokenMiddleware,
+  validateVenueAccess,
+  checkPermission('orders:read'),
+  validateRequest(cuentasPorCobrarSchema),
+  orderController.getCuentasPorCobrar,
 )
 
 /**

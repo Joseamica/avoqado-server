@@ -40,7 +40,7 @@ El cliente paga con tarjeta desde una liga y ese dinero se descuenta de su cuent
 2. Si la cita ya existe, ábrela en *Reservaciones* › *Resumen*. En *Anticipo*, toca *Pedir anticipo*, escribe el *Importe* y toca otra vez *Pedir anticipo*.
 3. Si dejas prendido *Mandar la liga por WhatsApp*, le llega al cliente: sale «Anticipo pedido y enviado por WhatsApp». Si no, toca *Copiar liga* en la cita y mándasela tú.
 4. Para saber si ya pagó, abre la cita: en *Anticipo de $…* dice «Falta que lo pague» o «Pagado el …».
-5. Cuando llegue, toca *Marcar llegada*: su cuenta sale con el anticipo descontado y lo que falta se cobra en la tablet o en Windows.
+5. Cuando llegue, toca *Marcar llegada*: su cuenta sale con el anticipo descontado y lo que falta se cobra en la tablet, en Windows o en la terminal, en *Cuentas por cobrar*.
 6. Para echarlo atrás, toca *Quitar anticipo* si no lo ha pagado, o *Devolver anticipo* si ya lo pagó, y confírmalo.
 
 ## Problemas frecuentes
