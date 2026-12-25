@@ -23,7 +23,6 @@ import { registerSettlementReportTools } from './tools/settlementReport'
 import { registerOrderTools } from './tools/orders'
 import { registerVoidedItemsTools } from './tools/voidedItems'
 import { registerTerminalTools } from './tools/terminals'
-import { registerReservationDepositTools } from './tools/reservationDeposits'
 import { registerReservationTools } from './tools/reservations'
 import { registerInventoryTools } from './tools/inventory'
 import { registerPurchaseIvaTools } from './tools/purchaseIva'
@@ -151,7 +150,7 @@ export function registerAllTools(server: McpServer, scope: McpScope, flags: Tool
   registerVoidedItemsTools(server, scope)
   registerTerminalTools(server, scope)
   registerReservationTools(server, scope)
-  registerReservationDepositTools(server, scope) // el anticipo que pide el personal: sólo /mcp libre
+  // `registerReservationDepositTools` se prende con la pantalla del panel que contesta el anticipo (hz:0e9fdf20:D1, fase 1c).
   registerInventoryTools(server, scope)
   registerPurchaseIvaTools(server, scope) // IVA de compra de un insumo (D8): sólo /mcp libre
   registerRecipeTools(server, scope)
