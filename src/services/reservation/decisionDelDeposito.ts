@@ -1,0 +1,90 @@
+/**
+ * hz:0e9fdf20:D4 · Qué pasa con el dinero que el CLIENTE pagó en línea: se le devuelve, se lo queda el negocio o ya se le descontó en la
+ * caja. `decidirDeposito` es la única que lo escribe, con la fila de la cita tomada: de dos ventanas gana la primera.
+ * No importa `reservation.dashboard.service` ni `anticipoDelPersonal.service`: los dos la usan.
+ */
+import { Prisma, type Reservation } from '@prisma/client'
+import logger from '@/config/logger'
+import { NotFoundError } from '@/errors/AppError'
+import { logAction } from '@/services/dashboard/activity-log.service'
+import { devolucionPedida, devolverDepositoPedido } from '@/services/payments/devolucionDelDeposito'
+import { conPlazo } from '@/utils/conPlazo'
+import { depositoSinDecidir } from './preguntaDelAnticipo'
+
+const ACCION = {
+  REFUND: 'RESERVATION_DEPOSIT_REFUND_REQUESTED',
+  KEEP: 'RESERVATION_DEPOSIT_KEPT',
+  SETTLED: 'RESERVATION_DEPOSIT_SETTLED',
+} as const
+export type DecisionDelDeposito = keyof typeof ACCION
+
+/** Lo que llega de una app o del panel. Cualquier otra cosa es «no dijo nada», como una app que no lo conoce. */
+export const leerDecision = (valor: unknown): DecisionDelDeposito | undefined =>
+  valor === 'REFUND' || valor === 'KEEP' || valor === 'SETTLED' ? valor : undefined
+
+/**
+ * `REPETIDA`: ya estaba decidido eso mismo. `NO_APLICA`: con la cita como está, no se puede. Ninguna de las dos escribe.
+ * `soloSinDecidir`: tampoco si ya se decidió otra cosa; así una ventana vieja no perdona lo que otra persona acaba de retener.
+ * La cuenta que lo descontaba la anula antes quien llama (`devolverEnTx`).
+ */
+export async function decidirDeposito(
+  tx: Prisma.TransactionClient,
+  a: { venueId: string; reservationId: string; decision: DecisionDelDeposito; now?: Date; soloSinDecidir?: boolean },
+): Promise<{ cita: Reservation; resultado: 'APLICADA' | 'REPETIDA' | 'NO_APLICA' }> {
+  const { venueId, reservationId: id, decision, now = new Date(), soloSinDecidir } = a
+  await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${id} AND "venueId" = ${venueId} FOR UPDATE`
+  const cita = await tx.reservation.findFirst({ where: { id, venueId } })
+  if (!cita) throw new NotFoundError('Reservacion no encontrada')
+  const { status, startsAt, cancelledAt, depositStatus, depositProcessorRef, depositSettledAt, refundStatus } = cita
+  const pagado = depositStatus === 'PAID' && !refundStatus && !depositSettledAt
+
+  let repetida: boolean, sePuede: boolean, data: Prisma.ReservationUpdateInput
+  if (decision === 'REFUND') {
+    repetida = refundStatus != null
+    // También lo que el negocio ya se había quedado: perdonarlo.
+    sePuede = (pagado || (depositStatus === 'FORFEITED' && !depositSettledAt)) && depositProcessorRef != null
+    data = { depositStatus: 'PAID', ...devolucionPedida(now) }
+  } else if (decision === 'KEEP') {
+    repetida = depositStatus === 'FORFEITED'
+    sePuede = pagado && (status === 'NO_SHOW' || status === 'CANCELLED')
+    data = { depositStatus: 'FORFEITED' }
+  } else {
+    repetida = depositSettledAt != null
+    // Cancelada antes de empezar, en la caja no pudo pasar nada. Si no se canceló, lo contesta `cobradoEnTx` con su llegada.
+    sePuede = pagado && status === 'CANCELLED' && cancelledAt != null && startsAt <= cancelledAt
+    data = { depositSettledAt: now }
+  }
+  if (repetida) return { cita, resultado: 'REPETIDA' }
+  if (!sePuede || (soloSinDecidir && !(await depositoSinDecidir(tx, { venueId, reservationId: id }))))
+    return { cita, resultado: 'NO_APLICA' }
+  return { cita: await tx.reservation.update({ where: { id, venueId }, data }), resultado: 'APLICADA' }
+}
+
+/** Lo que sigue a una decisión ya guardada: su bitácora y, si se devuelve, mandarla. Nunca lanza: lo decidido ya quedó. */
+export async function trasDecidir(a: {
+  cita: Reservation
+  decision: DecisionDelDeposito
+  staffId: string
+  procedencia?: Record<string, string>
+  /** Avisarle al CLIENTE. Todavía sin efecto: se conecta con su aviso (tarea 8 del plan). */
+  avisar?: boolean
+  datos?: Record<string, unknown>
+}): Promise<void> {
+  const { cita, decision, staffId } = a
+  void logAction({
+    staffId,
+    venueId: cita.venueId,
+    action: ACCION[decision],
+    entity: 'Reservation',
+    entityId: cita.id,
+    data: { confirmationCode: cita.confirmationCode, amount: cita.depositAmount?.toFixed(2), ...a.datos, ...a.procedencia },
+  })
+  if (decision !== 'REFUND') return
+  // Ya quedó pedida: si esto falla, la manda el reintento (`reintentarDevolucionesPedidas`).
+  try {
+    // hz:0e9fdf20:D1: si Stripe no contesta en 10 s, la ficha dice «en proceso» y el intento sigue solo.
+    await conPlazo(devolverDepositoPedido(cita.id, cita.venueId), 10_000)
+  } catch (error) {
+    logger.error('[ANTICIPO] La devolución quedó pedida, pero sin confirmar', { reservationId: cita.id, error })
+  }
+}

@@ -20,9 +20,9 @@ export const sinReversoDelAnticipo = <P extends { type: string | null; tenderTyp
 
 /** Lo que ve quien intenta devolver, mover o cobrar con ese pago desde la caja, la terminal, el panel o el MCP. */
 export const MENSAJE_PAGO_EN_LINEA_SE_DEVUELVE_POR_LA_RESERVA =
-  'Este pago se hizo en línea al reservar: se devuelve desde la reservación (deshaz la llegada y cancélala), no desde la caja.'
+  'Este depósito se pagó en línea. Devuélvelo desde la cita, con «Devolver depósito».'
 
-/** El mensaje de ESE cobro. hz:0e9fdf20:D1: el que pidió el personal (su pago lo dice en `processorData`) se devuelve sin deshacer nada. */
+/** El mensaje de ESE cobro, con la palabra de quien lo pidió: si fue el personal, su pago lo dice en `processorData` (hz:0e9fdf20:D1 y D4). */
 export const mensajeDelPagoEnLinea = (processorData: unknown): string =>
   (processorData as { depositRequestedAt?: unknown } | null | undefined)?.depositRequestedAt
     ? 'Este anticipo se pagó en línea. Devuélvelo desde la cita, con «Devolver anticipo».'

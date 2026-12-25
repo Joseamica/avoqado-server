@@ -5,7 +5,6 @@
 import prisma from '@/utils/prismaClient'
 import * as refundService from '@/services/dashboard/refund.dashboard.service'
 import { getTransactionDetail, getTransactions } from '@/services/mobile/transaction.mobile.service'
-import { MENSAJE_PAGO_EN_LINEA_SE_DEVUELVE_POR_LA_RESERVA } from '@/services/reservation/reservationPrepaymentPredicates'
 
 jest.mock('@/services/dashboard/refund.dashboard.service', () => ({ listRefundsForPayment: jest.fn() }))
 
@@ -50,7 +49,7 @@ describe('getTransactionDetail · «Pagado en línea»', () => {
       refundOnTerminal: false,
       refundToGiftCardBalance: false,
       storeCreditOption: { available: false },
-      refundBlockedReason: MENSAJE_PAGO_EN_LINEA_SE_DEVUELVE_POR_LA_RESERVA,
+      refundBlockedReason: 'Este depósito se pagó en línea. Devuélvelo desde la cita, con «Devolver depósito».',
       tenderLabel: 'Pagado en línea',
       esPagadoEnLinea: true,
     })

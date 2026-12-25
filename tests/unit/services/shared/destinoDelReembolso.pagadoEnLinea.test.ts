@@ -33,7 +33,7 @@ describe('decidirDestinoDelReembolso · «Pagado en línea» sólo regresa por l
       expect(decision).toEqual({
         admitido: false,
         codigo: 'NO_ADMITIDO_EN_ESTA_ENTRADA',
-        mensaje: MENSAJE_PAGO_EN_LINEA_SE_DEVUELVE_POR_LA_RESERVA,
+        mensaje: 'Este depósito se pagó en línea. Devuélvelo desde la cita, con «Devolver depósito».',
         dondeIr: [],
       })
     },

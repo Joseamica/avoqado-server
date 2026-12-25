@@ -5,6 +5,7 @@ import {
   devolverAnticipo,
   mandarLigaDelAnticipo,
   pedirAnticipo,
+  quedarseConElDeposito,
   quitarAnticipo,
   reenviarLigaDelAnticipo,
 } from '../../services/reservation/anticipoDelPersonal.service'
@@ -347,6 +348,21 @@ export async function refundDepositRequest(req: Request, res: Response, next: Ne
     const source = deriveCheckInSource(req.headers['x-device-platform'])
     const guardada = await devolverAnticipo({ venueId, reservationId: req.params.id, staffId: userId, answersDepositQuestion, source })
     res.json({ reservation: await laFichaDespuesDe(guardada) })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * POST /venues/:venueId/reservations/:id/deposit-request/keep (hz:0e9fdf20:D4) · «El negocio se lo queda»
+ */
+export async function keepDeposit(req: Request, res: Response, next: NextFunction) {
+  try {
+    const venueId = resolveVenueId(req)
+    const { userId } = (req as any).authContext
+    res.json({
+      reservation: await laFichaDespuesDe(await quedarseConElDeposito({ venueId, reservationId: req.params.id, staffId: userId })),
+    })
   } catch (error) {
     next(error)
   }

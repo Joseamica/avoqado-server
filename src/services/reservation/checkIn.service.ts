@@ -1125,20 +1125,21 @@ const POR_DESHACER = {
   camino: 'undoCheckIn',
   rechazo: (orderId: string, _porque: PorQueNoSeAnula): ConflictError => cobroRegistrado(orderId),
 }
-export const MOTIVO_ANTICIPO_DEVUELTO = 'Se devolvió el anticipo'
-const NO_SE_DEVUELVE_CON: Record<PorQueNoSeAnula, string> = {
-  COBRO: 'Esta cuenta ya tiene un cobro. Haz el reembolso desde la cuenta',
-  EN_CURSO: 'Esta cuenta tiene un cobro en curso. Espera a que termine',
-  FACTURA: 'Esta cuenta ya se facturó. Cancela la factura y vuelve a intentarlo',
+/** `palabra`: «anticipo» o «depósito», según quién lo pidió (hz:0e9fdf20:D4). */
+export const motivoDeDevolver = (palabra: string) => `Se devolvió el ${palabra}`
+const NO_SE_DEVUELVE_CON: Record<PorQueNoSeAnula, (palabra: string) => string> = {
+  COBRO: () => 'Esta cuenta ya tiene un cobro. Haz el reembolso desde la cuenta',
+  EN_CURSO: () => 'Esta cuenta tiene un cobro en curso. Espera a que termine',
+  FACTURA: () => 'Esta cuenta ya se facturó. Cancela la factura y vuelve a intentarlo',
   // hz:0e9fdf20:D1: la global sigue nombrando a la cuenta aunque se cancele (`cfdiGlobalOrden`): el negocio no tiene cómo soltarla.
-  GLOBAL: 'Esta cuenta ya va en una factura global. Escríbenos para devolver el anticipo',
+  GLOBAL: palabra => `Esta cuenta ya va en una factura global. Escríbenos para devolver el ${palabra}`,
 }
-const POR_DEVOLVER: typeof POR_DESHACER = {
-  motivo: MOTIVO_ANTICIPO_DEVUELTO,
+const porDevolver = (palabra: string): typeof POR_DESHACER => ({
+  motivo: motivoDeDevolver(palabra),
   nota: 'Anticipo pagado en línea anulado para devolverlo',
   camino: 'devolverAnticipo',
-  rechazo: (orderId, porque) => new ConflictError(NO_SE_DEVUELVE_CON[porque], 'DEPOSIT_ORDER_HAS_PAYMENT', { orderId }),
-}
+  rechazo: (orderId, porque) => new ConflictError(NO_SE_DEVUELVE_CON[porque](palabra), 'DEPOSIT_ORDER_HAS_PAYMENT', { orderId }),
+})
 
 /**
  * hz:fa9494ad:D14 · Anula el anticipo «Pagado en línea» que la llegada aplicó a su cuenta y cancela esa cuenta, en la transacción del
@@ -1243,13 +1244,14 @@ async function anularAnticipoDeLaLlegadaEnTx(
 }
 
 /**
- * hz:0e9fdf20:D1 · «Devolver anticipo» de una cita que ya llegó, con su fila ya tomada: la cuenta que sólo trae ese pago se anula como en
+ * hz:0e9fdf20:D1 · «Devolver» de una cita que ya llegó, con su fila ya tomada: la cuenta que sólo trae ese pago se anula como en
  * «Deshacer llegada», pero la llegada sigue. `null` = ninguna cuenta viva lo trae (tampoco la que la recibió al juntarse): no se toca nada.
  * A propósito sin `ETIQUETA_LLEGADA_DESHECHA`: con ella, otro toque de «Llegó» abriría otra cuenta.
  */
 export async function anularCuentaDelAnticipoEnTx(
   tx: TxConReintento,
   cmd: Pick<UndoCheckInCommand, 'reservationId' | 'venueId' | 'actor'>,
+  palabra: string,
 ): Promise<CuentaDeLaLlegadaCancelada | null> {
   const { reservationId, venueId } = cmd
   const cuenta = await tomarCuentaDeLaLlegadaEnTx(tx, cmd)
@@ -1259,14 +1261,14 @@ export async function anularCuentaDelAnticipoEnTx(
   const cobros = cobrosConDinero(payments)
   const anticipo = cobros.find(p => isReservationPrepaymentTenderKind(p.tenderType?.systemKind))
   if (!anticipo) return null
-  if (cobros.length > 1 || orderId !== cuenta?.id) throw POR_DEVOLVER.rechazo(orderId, 'COBRO')
+  if (cobros.length > 1 || orderId !== cuenta?.id) throw porDevolver(palabra).rechazo(orderId, 'COBRO')
   if (!(await traeSoloLoReservado(tx, { venueId, orderId })))
     throw new ConflictError(
-      `Su cuenta ${cuenta.orderNumber} ya no trae sólo lo de la reserva: mientras siga así, el anticipo no se puede devolver.`,
+      `Su cuenta ${cuenta.orderNumber} ya no trae sólo lo de la reserva: mientras siga así, el ${palabra} no se puede devolver.`,
       'DEPOSIT_ORDER_HAS_ITEMS',
       { orderId, orderNumber: cuenta.orderNumber },
     )
-  const cancelada = await anularAnticipoDeLaLlegadaEnTx(tx, cmd, { orderId, paymentId: anticipo.id }, POR_DEVOLVER)
+  const cancelada = await anularAnticipoDeLaLlegadaEnTx(tx, cmd, { orderId, paymentId: anticipo.id }, porDevolver(palabra))
   return { ...cancelada, orderNumber: cuenta.orderNumber }
 }
 

@@ -726,6 +726,11 @@
       "cantidad": 1,
       "nota": "hz:0e9fdf20:D1: la fila de la reserva, la cuenta que sólo trae el anticipo (se anula como en «Deshacer llegada») y la devolución pedida, en una sola transacción. Stripe y el aviso a las cajas, después del commit."
     },
+    "src/services/reservation/anticipoDelPersonal.service.ts#quedarseConElDeposito": {
+      "etiqueta": "quedarseConElDeposito",
+      "cantidad": 1,
+      "nota": "hz:0e9fdf20:D4: sólo toma y escribe la fila de la reserva (el negocio se queda con el depósito). La bitácora, después del commit."
+    },
     "src/services/reservation/vistaPreviaDelAnticipo.ts#sinGuardar": {
       "etiqueta": "vistaPreviaDelAnticipo",
       "cantidad": 1,

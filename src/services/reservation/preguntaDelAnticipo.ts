@@ -91,7 +91,8 @@ export const textoPrimeroDi = (cita: {
 }) =>
   `${cita.guestName || cita.customer?.firstName || 'El cliente'} trae ${enPesos(cita.depositAmount!)} de ${palabraDelDeposito(cita)} y su cita ya empezó. Primero di qué pasó en la caja`
 
-export type Respuesta = 'NOT_CHARGED' | 'CHARGED_REMAINDER' | 'CHARGED_ALL' | 'NO_SHOW'
+/** `KEPT`: cancelada, y el negocio se lo queda (hz:0e9fdf20:D4). */
+export type Respuesta = 'NOT_CHARGED' | 'CHARGED_REMAINDER' | 'CHARGED_ALL' | 'NO_SHOW' | 'KEPT'
 
 export function textoDeLaRespuesta(r: Respuesta | 'DEVUELTO', cita: Pick<Reservation, 'depositRequestedAt'>): string {
   const palabra = palabraDelDeposito(cita)
@@ -100,6 +101,7 @@ export function textoDeLaRespuesta(r: Respuesta | 'DEVUELTO', cita: Pick<Reserva
     CHARGED_REMAINDER: 'Ya contestaron que en la caja le cobraron sólo lo que faltaba.',
     CHARGED_ALL: `Ya contestaron que en la caja le cobraron todo: se pidió devolver su ${palabra}.`,
     NO_SHOW: 'Ya contestaron que no vino.',
+    KEPT: 'Ya contestaron que el negocio se lo queda.',
     DEVUELTO: `Ya se pidió devolver su ${palabra}.`,
   }[r]
 }
@@ -107,10 +109,10 @@ export const DEPOSIT_ALREADY_ANSWERED = 'DEPOSIT_ALREADY_ANSWERED'
 export const yaContestaron = (dicho: Respuesta | 'DEVUELTO', cita: Pick<Reservation, 'depositRequestedAt'>) =>
   new ConflictError(textoDeLaRespuesta(dicho, cita), DEPOSIT_ALREADY_ANSWERED, { answer: dicho === 'DEVUELTO' ? 'CHARGED_ALL' : dicho })
 
-/** `null`: no hay pregunta (cancelada, sin pagar, en disputa, pagó todo al reservar). `DEVUELTO`: se devolvió sin contestarla. */
+/** `null`: no hay pregunta (sin pagar, en disputa, pagó todo al reservar). `DEVUELTO`: se devolvió sin contestarla. */
 export async function respuestaDelAnticipo(tx: Db, cita: Cita): Promise<Respuesta | 'ABIERTA' | 'DEVUELTO' | null> {
   const r = await tx.reservation.findFirst({
-    where: { id: cita.reservationId, venueId: cita.venueId, status: { not: 'CANCELLED' } },
+    where: { id: cita.reservationId, venueId: cita.venueId },
     select: {
       depositRequestedAt: true,
       cobroAceptado: true,
@@ -131,7 +133,8 @@ export async function respuestaDelAnticipo(tx: Db, cita: Cita): Promise<Respuest
     const noVino = r.status === 'NO_SHOW' && noShowAt && depositPaidAt && refundRequestedAt
     return noVino && depositPaidAt < noShowAt && noShowAt <= refundRequestedAt ? 'NO_SHOW' : 'DEVUELTO'
   }
-  if (r.status === 'NO_SHOW' && r.depositStatus === 'FORFEITED') return 'NO_SHOW'
+  if (r.depositStatus === 'FORFEITED' && r.status === 'CANCELLED') return 'KEPT'
+  if (r.depositStatus === 'FORFEITED' && r.status === 'NO_SHOW') return 'NO_SHOW'
   if (r.depositStatus !== 'PAID') return null
   if (await depositoSinDecidir(tx, cita)) return 'ABIERTA'
   if (pagoTodoAlReservar(r)) return null

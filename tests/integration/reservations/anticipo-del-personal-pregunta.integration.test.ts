@@ -1633,7 +1633,8 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
       ]
       expect((await RESPUESTAS.NOT_CHARGED(llega.id)).body).toMatchObject({ outcome: 'applied', orderCreated: true })
       expect(await cuentas(llega.id)).toEqual([DESCONTADA])
-      expect((await RESPUESTAS.CHARGED_ALL(devuelve.id)).body.code).toBe('DEPOSIT_NOT_REFUNDABLE')
+      expect((await RESPUESTAS.CHARGED_ALL(devuelve.id)).status).toBe(200)
+      expect(await dondeQuedo(devuelve)).toEqual(DONDE.CHARGED_ALL)
       expect((await RESPUESTAS.NO_SHOW(falta.id)).status).toBe(200)
       // hz:0e9fdf20:D4: su dinero tampoco se había decidido.
       expect((await RESPUESTAS.CHARGED_REMAINDER(saldado.id)).status).toBe(200)
@@ -1890,6 +1891,14 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
       ])('no hay nada que contestar, %s: se niega en las cuatro y la cita no cambia', async (_caso, extra) => {
         const c = await pagada({ ...EMPEZADA(), ...extra() })
         for (const cual of TODAS) await seNiega(c, () => contesta(c, COMO[cual]), { error: expect.any(String) })
+      })
+
+      it.each<[string, () => Extra]>([
+        ['lo pagado al reservar en línea', () => EN_LINEA],
+        ['lo de una cita cancelada', () => ({ status: 'CANCELLED' })],
+      ])('devolver %s todavía no se hace por aquí (hz:0e9fdf20:D4)', async (_caso, extra) => {
+        const c = await pagada({ ...EMPEZADA(), ...extra() })
+        await seNiega(c, () => contesta(c, 'refund'), { error: expect.stringMatching(/^Esta cita no tiene un (depósito|anticipo) pagado/) })
       })
 
       it('devolver: sin contestar la pregunta, una sola vez, y como la ruta', async () => {

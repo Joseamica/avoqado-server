@@ -345,8 +345,11 @@ export function registerReservationDepositTools(server: McpServer, scope: McpSco
         yaSePidioDevolver(c, YA_ESTABA)
       return enDosPasos('answer_reservation_deposit', permiso, de, { answer }, yaHecho, async ({ cita, ficha }) => {
         const a = { venueId: cita.venueId, reservationId: cita.id, staffId, source: 'MCP' as const }
+        // hz:0e9fdf20:D4: lo que pagó al reservar y lo de una cancelada todavía no se deciden por aquí.
+        const noPorAqui = !loPidioElPersonal(cita) || cita.status === 'CANCELLED'
 
         if (answer === 'refund') {
+          if (noPorAqui && !cita.refundStatus) throw nadaPorContestar(cita)
           const { cuentaQueSeCancela } = await vistaPreviaDeDevolver(a)
           const cuanto = enPesos(cita.depositAmount!)
           return {
@@ -369,8 +372,7 @@ export function registerReservationDepositTools(server: McpServer, scope: McpSco
         const yaNoVino = dicho === 'ABIERTA' && cita.status === 'NO_SHOW'
         if (dicho === la || (yaNoVino && la === 'NO_SHOW'))
           return { contesta: { ok: true, alreadyDone: true, message: textoDeLaRespuesta(la, cita) } }
-        // hz:0e9fdf20:D4: lo que pagó al reservar todavía no se contesta por aquí.
-        if (!dicho || (dicho === 'ABIERTA' && !loPidioElPersonal(cita))) throw nadaPorContestar()
+        if (!dicho || (dicho === 'ABIERTA' && noPorAqui)) throw nadaPorContestar(cita)
         if (dicho === 'ABIERTA' && !yaNoVino && !ficha.depositQuestion) throw todaviaNoEsElDia()
         const anticipo = cita.depositAmount!
         const cuanto = enPesos(anticipo)

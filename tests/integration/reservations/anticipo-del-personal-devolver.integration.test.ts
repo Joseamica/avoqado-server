@@ -615,22 +615,23 @@ describe('D1 · devolver el anticipo que pidió el personal (integration, real D
     )
   })
 
+  // hz:0e9fdf20:D4: «Devolver» sirve también para lo pagado al reservar, lo retenido y una cita cancelada.
+  it.each<[string, Extra]>([
+    ['pagado al reservar en línea', { depositRequestedAt: null }],
+    ['retenido', { status: 'NO_SHOW', depositStatus: 'FORFEITED' }],
+    ['de una cita cancelada', { status: 'CANCELLED' }],
+    ['retenido de una cita cancelada tarde', { status: 'CANCELLED', depositStatus: 'FORFEITED' }],
+  ])('un anticipo %s: se devuelve una vez, y la cita sigue como estaba', async (_caso, extra) => {
+    const c = await pagada(extra)
+    expect((await devolver(c.id)).status).toBe(200)
+    expect(await leer(c.id)).toMatchObject({ status: c.status, checkedInAt: null, ...DEVUELTO })
+    expect(devueltoEnStripe(c)).toHaveLength(1)
+  })
+
   it.each([
-    [
-      'sin anticipo del personal (depósito de su reserva en línea)',
-      { depositRequestedAt: null },
-      'DEPOSIT_NOT_REFUNDABLE',
-      /no tiene un anticipo pagado/,
-    ],
     ['por pagar', { depositStatus: 'PENDING' }, 'DEPOSIT_NOT_REFUNDABLE', /no tiene un anticipo pagado/],
     ['pagado sin su cobro de Stripe', { depositProcessorRef: null }, 'DEPOSIT_NOT_REFUNDABLE', /no tiene un anticipo pagado/],
     ['en disputa', { depositStatus: 'DISPUTED' }, 'DEPOSIT_NOT_REFUNDABLE', /no tiene un anticipo pagado/],
-    [
-      'retenido',
-      { status: 'NO_SHOW', depositStatus: 'FORFEITED' },
-      'DEPOSIT_FORFEITED',
-      /^El negocio se queda con el anticipo cuando no asisten\. Si sí vino, toca «Sí llegó»\.$/,
-    ],
     [
       'con la devolución pedida',
       { refundStatus: 'PENDING', refundRetryCount: 1, refundRequestedAt: new Date() },
@@ -639,8 +640,6 @@ describe('D1 · devolver el anticipo que pidió el personal (integration, real D
     ],
     ['ya devuelto', { depositStatus: 'REFUNDED', refundStatus: 'SUCCEEDED' }, 'DEPOSIT_ALREADY_REFUNDED', /Ya se pidió devolver/],
     ['con la devolución rechazada', { refundStatus: 'FAILED' }, 'DEPOSIT_ALREADY_REFUNDED', /Ya se pidió devolver/],
-    ['de una cita cancelada', { status: 'CANCELLED' }, 'DEPOSIT_NOT_REFUNDABLE', /cancelada/],
-    ['retenido de una cita cancelada tarde', { status: 'CANCELLED', depositStatus: 'FORFEITED' }, 'DEPOSIT_NOT_REFUNDABLE', /cancelada/],
     [
       'que ya se descontó en la caja',
       { status: 'CHECKED_IN', checkedInAt: new Date(), depositSettledAt: new Date() },

@@ -14,7 +14,7 @@ import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { reservaCambiada } from '@/services/dashboard/reservation.dashboard.service'
-import { devolucionPedida, devolverDepositoPedido } from '@/services/payments/devolucionDelDeposito'
+import { devolucionPedida } from '@/services/payments/devolucionDelDeposito'
 import { canVenueChargeOnline, resolveChargeableStripeMerchant } from '@/services/payments/ecommerceCapability'
 import { getProvider } from '@/services/payments/provider-registry'
 import {
@@ -32,12 +32,14 @@ import { CONTACTO_DE_LA_FICHA, contactoDeLaReserva } from './contactoDeLaReserva
 import type { CheckInCommand } from './checkIn.service'
 import { cuentaVivaDeLaLlegada, rechazoPorLaCuentaDeLaCita } from './createOrderFromReservation'
 import { totalDeLaLlegada } from './cuentaDeLaLlegada'
+import { decidirDeposito, trasDecidir } from './decisionDelDeposito'
 import { laCitaEsta } from './estadoDeCita'
 import { creditosDeLaReserva } from './loYaPagadoDeLaReserva'
 import {
   depositoSinDecidir,
   enPesos,
   loPidioElPersonal,
+  palabraDelDeposito,
   revisarRespuesta,
   whereDepositoSinDecidir,
   yaContestaron,
@@ -196,8 +198,8 @@ export async function depositPayable(
 }
 
 export const todaviaNoEsElDia = () => new ConflictError('Todavía no es el día de la cita.', 'DEPOSIT_QUESTION_NOT_OPEN')
-export const nadaPorContestar = () =>
-  new ConflictError('Esta cita no tiene un anticipo pagado, pedido por el negocio, por contestar.', 'DEPOSIT_QUESTION_NOT_OPEN')
+export const nadaPorContestar = (cita: Pick<Reservation, 'depositRequestedAt'>) =>
+  new ConflictError(`Esta cita no tiene un ${palabraDelDeposito(cita)} pagado por contestar.`, 'DEPOSIT_QUESTION_NOT_OPEN')
 /** Desde cuándo se pregunta: las 00:00 del día de la cita en la hora del negocio. */
 async function inicioDeLaPregunta(
   db: Pick<Prisma.TransactionClient, 'venue'>,
@@ -581,15 +583,19 @@ export async function quitarAnticipo(a: { venueId: string; reservationId: string
   throw new ConflictError('La cita cambió mientras lo quitabas. Intenta de nuevo.', 'DEPOSIT_LINK_NOT_CLOSED')
 }
 
-const noSeDevuelve = (porque: string, code = 'DEPOSIT_NOT_REFUNDABLE') => new ConflictError(porque, code)
+const yaSeDevuelve = (cita: Reservation) =>
+  new ConflictError(
+    `Ya se pidió devolver este ${palabraDelDeposito(cita)}. Su estado está en la ficha de la cita.`,
+    'DEPOSIT_ALREADY_REFUNDED',
+  )
 
 interface Devolver {
   venueId: string
   reservationId: string
   staffId: string
   /**
-   * Contesta «Le cobramos todo»: ella sí vino y pagó completo, así que también marca su llegada, sin cuenta. Si ya contestaron otra cosa,
-   * 409; si fue esto mismo o ya se lo habían devuelto aparte, no se devuelve otra vez.
+   * Contesta «Le cobramos todo»: ella sí vino y pagó completo, así que también marca su llegada, sin cuenta (cancelada, no: hz:0e9fdf20:D4).
+   * Si ya contestaron otra cosa, 409; si fue esto mismo o ya se lo habían devuelto aparte, no se devuelve otra vez.
    */
   answersDepositQuestion?: boolean
   source?: CheckInCommand['source']
@@ -604,64 +610,52 @@ export async function devolverEnTx(tx: TxConReintento, a: Devolver) {
   if (!vista) throw new NotFoundError('Reservacion no encontrada')
   if (vista.changedToReservationId) throw await reservaCambiada(venueId, id, tx)
   const dicho = a.answersDepositQuestion ? await revisarRespuesta(tx, a, 'CHARGED_ALL') : null
-  if (dicho === 'CHARGED_ALL') return { cita: vista, cuenta: null, hizo: 'NADA' as const, correctionId: undefined }
+  const cancelada = vista.status === 'CANCELLED'
+  if (dicho === 'CHARGED_ALL' || (dicho === 'DEVUELTO' && cancelada))
+    return { cita: vista, cuenta: null, hizo: 'NADA' as const, correctionId: undefined }
   if (dicho === 'DEVUELTO')
     return { cuenta: null, hizo: 'LLEGADA' as const, ...(await cobradaEnLaCajaEnTx(tx, vista, { staffId, source })) }
-  const { status, depositStatus, depositRequestedAt, depositProcessorRef, depositSettledAt, refundStatus } = vista
-  if (depositRequestedAt && refundStatus)
-    throw noSeDevuelve('Ya se pidió devolver este anticipo. Su estado está en la ficha de la cita.', 'DEPOSIT_ALREADY_REFUNDED')
-  if (depositRequestedAt && depositSettledAt) throw yaContestaron('CHARGED_REMAINDER', vista)
-  if (depositRequestedAt && status === 'CANCELLED') throw noSeDevuelve(`No se puede devolver el anticipo: ${laCitaEsta(status)}.`)
-  if (depositRequestedAt && depositStatus === 'FORFEITED')
-    throw noSeDevuelve('El negocio se queda con el anticipo cuando no asisten. Si sí vino, toca «Sí llegó».', 'DEPOSIT_FORFEITED')
-  if (!depositRequestedAt || depositStatus !== 'PAID' || !depositProcessorRef)
-    throw noSeDevuelve('Esta cita no tiene un anticipo pagado, pedido por el negocio, que se pueda devolver.')
+  const { depositStatus, depositProcessorRef, depositSettledAt, refundStatus } = vista
+  const palabra = palabraDelDeposito(vista)
+  if (refundStatus) throw yaSeDevuelve(vista)
+  if (depositSettledAt) throw yaContestaron('CHARGED_REMAINDER', vista)
+  // hz:0e9fdf20:D4: también lo retenido (perdonarlo) y lo de una cita cancelada, lo haya pedido el personal o no.
+  if ((depositStatus !== 'PAID' && depositStatus !== 'FORFEITED') || !depositProcessorRef)
+    throw new ConflictError(`Esta cita no tiene un ${palabra} pagado que se pueda devolver.`, 'DEPOSIT_NOT_REFUNDABLE')
 
-  // La cuenta que lo descontaba se anula en la misma escritura que pide la devolución: nunca una sin la otra.
-  const cuenta = await anularCuentaDelAnticipoEnTx(tx, { venueId, reservationId: id, actor: { type: 'HUMAN', staffId } })
-  const pedida = devolucionPedida()
+  // La cuenta que lo descontaba se anula en la misma transacción que pide la devolución: nunca una sin la otra.
+  const cuenta = await anularCuentaDelAnticipoEnTx(tx, { venueId, reservationId: id, actor: { type: 'HUMAN', staffId } }, palabra)
   const { cita, correctionId } =
-    dicho === 'ABIERTA'
-      ? await cobradaEnLaCajaEnTx(tx, vista, { staffId, source }, pedida)
-      : { cita: await tx.reservation.update({ where: { id, venueId }, data: pedida }), correctionId: undefined }
+    dicho === 'ABIERTA' && !cancelada
+      ? await cobradaEnLaCajaEnTx(tx, vista, { staffId, source }, devolucionPedida())
+      : { cita: (await decidirDeposito(tx, { venueId, reservationId: id, decision: 'REFUND' })).cita, correctionId: undefined }
   return { cita, cuenta, hizo: 'DEVOLUCION' as const, correctionId }
 }
 
-/** hz:0e9fdf20:D1 · «Devolver anticipo» sin cancelar la cita: la única salida de ese dinero es `devolucionDelDeposito`, una vez por cita. */
+/** hz:0e9fdf20:D1 y D4 · «Devolver», sin cancelar la cita: la única salida de ese dinero es `devolucionDelDeposito`, una vez por cita. */
 export async function devolverAnticipo(a: Devolver & { procedencia?: Procedencia }) {
   const { venueId, reservationId: id, staffId } = a
-  const { avisarLaCorreccion, MOTIVO_ANTICIPO_DEVUELTO } = await import('./checkIn.service')
+  const { avisarLaCorreccion, motivoDeDevolver } = await import('./checkIn.service')
   const { cita, cuenta, hizo, correctionId } = await withDeadlockRetry(tx => devolverEnTx(tx, a), {
     etiqueta: 'devolverAnticipo',
     ...ORDER_LOCK_WAIT_BUDGET,
   })
   if (hizo === 'NADA') return cita
   await avisarLaCorreccion(correctionId)
-  void logAction({
+  await trasDecidir({
+    cita,
+    decision: hizo === 'LLEGADA' ? 'SETTLED' : 'REFUND',
     staffId,
-    venueId,
-    action: hizo === 'LLEGADA' ? 'RESERVATION_DEPOSIT_SETTLED' : 'RESERVATION_DEPOSIT_REFUND_REQUESTED',
-    entity: 'Reservation',
-    entityId: id,
-    data: {
-      confirmationCode: cita.confirmationCode,
-      amount: cita.depositAmount?.toFixed(2),
+    procedencia: a.procedencia,
+    datos: {
       ...(cita.depositSettledAt ? { answer: 'CHARGED_ALL' } : {}),
       ...(cuenta ? { cancelledOrderId: cuenta.orderId, cancelledOrderNumber: cuenta.orderNumber } : {}),
-      ...a.procedencia,
     },
   })
-  // Ya quedó pedida: si esto falla, la manda el reintento (`reintentarDevolucionesPedidas`). Si ya se había devuelto, no hace nada.
-  try {
-    // hz:0e9fdf20:D1: si Stripe no contesta en 10 s, la ficha dice «en proceso» y el intento sigue solo.
-    await conPlazo(devolverDepositoPedido(id, venueId), 10_000)
-  } catch (error) {
-    logger.error('[ANTICIPO] La devolución quedó pedida, pero sin confirmar', { reservationId: id, error })
-  }
   if (cuenta)
     try {
       const { publishCancelledOrder } = await import('@/services/mobile/order.mobile.service')
-      await publishCancelledOrder(venueId, cuenta, staffId, MOTIVO_ANTICIPO_DEVUELTO, { reservationId: id })
+      await publishCancelledOrder(venueId, cuenta, staffId, motivoDeDevolver(palabraDelDeposito(cita)), { reservationId: id })
     } catch (error) {
       logger.error('[ANTICIPO] Falló el aviso de la cuenta que se anuló', { reservationId: id, orderId: cuenta.orderId, error })
     }
@@ -702,13 +696,18 @@ export async function cobradoEnTx(tx: TxConReintento, a: Cobrado) {
   if (vista.changedToReservationId) throw await reservaCambiada(venueId, id, tx)
   const dicho = await revisarRespuesta(tx, a, 'CHARGED_REMAINDER')
   if (dicho === 'CHARGED_REMAINDER') return { cita: vista, repetida: true, correctionId: undefined }
-  if (dicho !== 'ABIERTA') throw nadaPorContestar()
+  if (dicho !== 'ABIERTA') throw nadaPorContestar(vista)
+  if (vista.status === 'CANCELLED') {
+    // hz:0e9fdf20:D4: se canceló ya empezada, y en la caja ya se lo habían descontado. Se anota sin marcar llegada.
+    const { cita, resultado } = await decidirDeposito(tx, { venueId, reservationId: id, decision: 'SETTLED' })
+    if (resultado === 'NO_APLICA') throw nadaPorContestar(vista)
+    return { cita, repetida: false, correctionId: undefined }
+  }
   return { repetida: false, ...(await cobradaEnLaCajaEnTx(tx, vista, { staffId, source })) }
 }
 
 /** hz:0e9fdf20:D1 · «Le cobramos sólo lo que faltaba»: en la caja ya le descontaron el anticipo. */
 export async function cobradoSoloLoQueFaltaba(a: Cobrado & { procedencia?: Procedencia }) {
-  const { venueId, reservationId: id, staffId } = a
   const { avisarLaCorreccion } = await import('./checkIn.service')
   const { cita, repetida, correctionId } = await withDeadlockRetry(tx => cobradoEnTx(tx, a), {
     etiqueta: 'cobradoSoloLoQueFaltaba',
@@ -716,14 +715,40 @@ export async function cobradoSoloLoQueFaltaba(a: Cobrado & { procedencia?: Proce
   })
   if (repetida) return cita
   await avisarLaCorreccion(correctionId)
-  void logAction({
-    staffId,
-    venueId,
-    action: 'RESERVATION_DEPOSIT_SETTLED',
-    entity: 'Reservation',
-    entityId: id,
-    data: { confirmationCode: cita.confirmationCode, amount: cita.depositAmount?.toFixed(2), ...a.procedencia },
-  })
+  await trasDecidir({ cita, decision: 'SETTLED', staffId: a.staffId, procedencia: a.procedencia })
+  return cita
+}
+
+/** Por qué el negocio no se lo puede quedar, con la cita como está. */
+function noSeLoQueda(cita: Reservation) {
+  if (cita.refundStatus) return yaSeDevuelve(cita)
+  if (cita.depositSettledAt) return yaContestaron('CHARGED_REMAINDER', cita)
+  if (cita.depositStatus !== 'PAID') return nadaPorContestar(cita)
+  return new ConflictError(
+    `El negocio sólo se queda con el ${palabraDelDeposito(cita)} si el cliente no vino o la cita se canceló.`,
+    'DEPOSIT_QUESTION_NOT_OPEN',
+  )
+}
+
+/** hz:0e9fdf20:D4 · «El negocio se lo queda», de quien no vino o canceló. Repetido es «listo»; con «Devolver» todavía se le perdona. */
+export async function quedarseConElDeposito(a: {
+  venueId: string
+  reservationId: string
+  staffId: string
+  procedencia?: Procedencia
+}): Promise<Reservation> {
+  const { venueId, reservationId, staffId, procedencia } = a
+  const { cita, resultado } = await withDeadlockRetry(
+    async tx => {
+      const decidido = await decidirDeposito(tx, { venueId, reservationId, decision: 'KEEP' })
+      // Lo que se lance aquí deshace lo escrito.
+      if (decidido.cita.changedToReservationId) throw await reservaCambiada(venueId, reservationId, tx)
+      if (decidido.resultado === 'NO_APLICA') throw noSeLoQueda(decidido.cita)
+      return decidido
+    },
+    { etiqueta: 'quedarseConElDeposito', ...ORDER_LOCK_WAIT_BUDGET },
+  )
+  if (resultado === 'APLICADA') await trasDecidir({ cita, decision: 'KEEP', staffId, procedencia })
   return cita
 }
 
