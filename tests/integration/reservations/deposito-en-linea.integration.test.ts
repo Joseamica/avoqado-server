@@ -928,15 +928,14 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
         return id
       }
 
-      it('el DUEÑO baja el servicio a $200 a quien pagó $800: 0 casos, aceptó pagarlos', async () => {
+      it('🔴 el DUEÑO baja el servicio a $200 a quien pagó $800, y no hay historial de ese precio: un caso por $600', async () => {
         const id = await bajaDePrecio(PAGO_TODO())
         expect(await cuentas(id)).toMatchObject([{ total: 200, enLinea: 200, falta: 0 }])
-        expect(await suSobrante(id)).toBeNull()
-      })
-
-      it('pagó todo, pero con un servicio de precio variable: lo que sobra sí se revisa', async () => {
-        const id = await bajaDePrecio({ ...PAGO_TODO(), cobroAceptado: cobro('800.00', '0.00', true) })
-        expect(await suSobrante(id)).toMatchObject({ amount: pesos(600) })
+        expect(await suSobrante(id)).toMatchObject({
+          amount: pesos(600),
+          resolvedAt: null,
+          expectedState: { motivo: 'Pagó $800 de depósito y su cuenta fue de $200: devuélvele $600 o explica por qué no' },
+        })
       })
 
       it('el DUEÑO baja el servicio a $200 a quien dejó $300: un caso por $100, y se cierra al deshacer su llegada', async () => {
@@ -1034,6 +1033,59 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
         expect(await sinDecidir(nueva)).toBe(false)
         expect((await llamar('post', nueva, '/check-in')).status).toBe(200)
         expect(await cuentas(nueva)).toMatchObject([{ total: 1600, enLinea: 1600, falta: 0 }])
+      })
+
+      /** Pagó todo y el servicio baja a $600: cada una llega y deja su última cuenta por lo que pagó, sin caso (hz:0e9fdf20:D4). */
+      it.each<[string, number, () => Promise<Reservation>, (id: string) => Promise<unknown>]>([
+        [
+          'una clase para dos',
+          1600,
+          () =>
+            reservaA800('la clase', {
+              ...PAGO_TODO(),
+              partySize: 2,
+              depositAmount: pesos(1600),
+              cobroAceptado: { v: 1, total: '1600.00', hoy: '1600.00', enLaCita: '0.00', precioVariable: false },
+            }),
+          async () => {},
+        ],
+        [
+          'dos servicios y un extra',
+          1200.5,
+          async () => {
+            const productId = await producto(`Extra-${alAzar()}`, 300)
+            const c = await reservaA800('la cita', { ...PAGO_TODO(), depositAmount: pesos(1200.5) })
+            const modifiers = { create: { productId: c.productId!, name: 'Esmalte', quantity: 1, price: pesos(100.5) } }
+            return prisma.reservation.update({ where: { id: c.id }, data: { productIds: [c.productId!, productId], modifiers } })
+          },
+          async () => {},
+        ],
+        [
+          'le deshacen la llegada, el precio vuelve a bajar y llega otra vez',
+          800,
+          () => reservaA800('la cita', PAGO_TODO()),
+          async id => {
+            expect((await llamar('post', id, '/check-in/undo')).status).toBe(200)
+            await cambiaPrecio((await leer(id)).productId!, 500)
+            expect((await llamar('post', id, '/check-in')).status).toBe(200)
+          },
+        ],
+        [
+          'a su cuenta le dan después una cortesía',
+          800,
+          () => reservaA800('la cita', PAGO_TODO()),
+          async id => {
+            const [{ id: orderId }] = await cuentas(id)
+            await prisma.order.update({ where: { id: orderId }, data: { discountAmount: pesos(800), total: pesos(0) } })
+          },
+        ],
+      ])('pagó todo (%s): su cuenta es por $%d, lo que pagó, y no hay caso', async (_caso, pagado, reservar, despues) => {
+        const { id, productId } = await reservar()
+        await cambiaPrecio(productId!, 600)
+        expect((await llamar('post', id, '/check-in')).status).toBe(200)
+        await despues(id)
+        expect((await cuentas(id)).at(-1)).toMatchObject({ enLinea: pagado })
+        expect(await sobrante(id)).toBeNull()
       })
 
       it('lo que le dice su página es lo que le cobran al llegar, aunque el precio haya subido', async () => {

@@ -943,17 +943,20 @@ describe('D1 · el anticipo que nadie ha contestado (integration, real DB)', () 
         expect(await casos()).toEqual([])
       })
 
-      it('no nace si se usó completo, si todavía debe, ni si aceptó pagar todo al reservar en línea', async () => {
+      it('no nace si se usó completo ni si todavía debe', async () => {
         await llega(350)
+        await llega(350, { depositRequestedAt: null, cobroAceptado: PAGO_TODO })
         await llega(300)
-        await llega(500, { depositRequestedAt: null, cobroAceptado: PAGO_TODO })
 
         expect(await abrirCasosDeAnticiposSinRespuesta()).toBe(0)
         expect(await sobrantes()).toEqual([])
       })
 
-      it('lo que sobró de un depósito que se pagó en línea sí abre el suyo, con su palabra (hz:0e9fdf20:D4)', async () => {
-        const { c } = await llega(500, { depositRequestedAt: null })
+      it.each<[string, Extra]>([
+        ['dejó un depósito', {}],
+        ['pagó todo', { cobroAceptado: PAGO_TODO }],
+      ])('lo que sobró de lo que pagó en línea abre el suyo, con su palabra: %s (hz:0e9fdf20:D4)', async (_caso, extra) => {
+        const { c } = await llega(500, { depositRequestedAt: null, ...extra })
 
         expect(await abrirCasosDeAnticiposSinRespuesta()).toBe(1)
 

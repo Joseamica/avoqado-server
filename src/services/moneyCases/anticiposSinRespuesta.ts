@@ -19,9 +19,9 @@ import { CATEGORIA_ANTICIPO_SIN_APLICAR } from './anticiposSinAplicar'
  *    dinero de quien no asistió o canceló; también lo que se pagó al reservar (hz:0e9fdf20:D4). La llave lleva la hora de la cita: con
  *    otro horario es otro caso. No se abre si esa reserva ya tiene el de «cuenta sin su anticipo», o abierto el de «pagó una cancelada»:
  *    es ese dinero.
- *  - SOBRANTE: la cuenta de su llegada fue menor que lo que pagó en línea, y la diferencia no se le descontó a nadie. No nace si pagó TODO
- *    al reservar (hz:0e9fdf20:D4): aceptó ese precio, y que el negocio baje el servicio después no le debe nada. Con precio variable, o si
- *    el personal le cambió el servicio, sí.
+ *  - SOBRANTE: la cuenta de su llegada fue menor que lo que pagó en línea, y la diferencia no se le descontó a nadie. También el de quien
+ *    pagó TODO al reservar (hz:0e9fdf20:D4). Que el negocio baje el precio no lo provoca: esa cuenta sale por lo que pagó
+ *    (`cuentaDeLaLlegada`, hz:0e9fdf20:D8), salvo que no haya historial de precios de cuando reservó.
  * Los dos se cierran solos en la misma corrida cuando dejan de ser ciertos, y como «Explicado» aunque se haya pedido devolver: esa
  * devolución puede fallar y abre su propio caso. Uno cerrado no se toca ni se reabre.
  */
@@ -162,8 +162,6 @@ const sobrantes = (db: Db, filtro: string, $1: unknown) =>
      WHERE "Order"."reservationId" IS NOT NULL
        AND "Order".status NOT IN (${ALIVE_ORDER_EXCLUDED_STATUSES.map(s => `'${s}'`).join(', ')})
        AND res."depositStatus" = 'PAID' AND res."refundStatus" IS NULL
-       AND (res."depositRequestedAt" IS NOT NULL OR res."cobroAceptado"->>'enLaCita' IS DISTINCT FROM '0.00'
-            OR res."cobroAceptado"->>'precioVariable' = 'true')
        AND anticipo.aplicado > 0 AND anticipo.aplicado < res."depositAmount"
        AND ${filtro}
      ORDER BY "Order"."createdAt", "Order".id
