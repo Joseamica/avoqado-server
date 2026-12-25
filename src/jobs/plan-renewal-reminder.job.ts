@@ -47,7 +47,7 @@ import { getPlanState } from '@/services/dashboard/planState.service'
 import { planQueManda } from '@/services/planesLibres/planQueManda'
 import { MARGEN_OFERTA_MS } from '@/services/billing/cobroDiferido'
 import { modalidadDePrueba } from '@/services/billing/modalidadDePrueba'
-import { avisoDeLaPruebaSinTarjeta, LECTURA_ACOTADA } from '@/services/billing/tarjetaQueCobraria'
+import { avisoDeLaPruebaSinTarjeta, LECTURA_ACOTADA, sinConQueCobrarla } from '@/services/billing/tarjetaQueCobraria'
 import { nombresDeLosPlanes, vigenteV2ParaMostrar } from '@/services/billing/nombresDeLosPlanes'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { avisarAlEquipoPruebaPorVencer, ligaDeWhatsApp, ofertaDelAnuncio } from '@/services/billing/anunciosConOferta'
@@ -577,6 +577,7 @@ export class PlanRenewalReminderJob {
             // An empty or non-IANA zone ("GMT-6") makes toLocaleDateString throw: fall back to CDMX instead of never sending.
             timeZone: zonaValida(vf.venue?.timezone),
             ...(basicOffer ? { basicOffer } : {}),
+            ...((await sinConQueCobrarla(sub)) ? { sinTarjeta: true as const } : {}),
           })
         }
         // Not delivered → no stamp, so the next daily run retries.

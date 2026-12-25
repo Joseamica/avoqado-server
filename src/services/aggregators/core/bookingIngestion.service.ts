@@ -456,8 +456,16 @@ export async function cancelCopiesOfMovedClass(
   classSessionId: string,
   now: Date,
 ): Promise<CopyBooking[]> {
+  const copies = await copyBookings(tx, venueId, classSessionId)
+  if (copies.length === 0) return []
+  // Las reservas de la clase antes que la bandeja, y en orden: cancelar una sola las toma así, y al revés las dos se trabarían.
+  await tx.$queryRaw`
+    SELECT id FROM "Reservation"
+     WHERE "classSessionId" = ${classSessionId} AND status IN ('PENDING', 'CONFIRMED', 'CHECKED_IN')
+     ORDER BY id
+       FOR UPDATE`
   const cancelled: CopyBooking[] = []
-  for (const b of await copyBookings(tx, venueId, classSessionId)) {
+  for (const b of copies) {
     const r = await cancelPassReservationTx(tx, { id: b.connectionId, venueId: b.venueId, provider: b.provider }, b, now, {
       cancelledBy: 'SYSTEM',
       reason: `La clase cambió de hora y la reserva era de la hora anterior en ${b.provider}`,

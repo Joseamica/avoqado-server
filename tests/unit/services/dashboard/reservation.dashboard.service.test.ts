@@ -4982,7 +4982,7 @@ describe('handleNoShowDepositForfeit (Escenario A — no-show keeps the deposit)
     prismaMock.reservation.findFirst.mockResolvedValue({ id: 'res-1', confirmationCode: 'RES-ABC', depositStatus: 'PAID' })
     // getReservationSettings reads reservationSettings.findUnique; a row with
     // forfeitDeposit:true maps to cancellation.forfeitDeposit = true.
-    prismaMock.reservationSettings.findUnique.mockResolvedValue({ venueId: VENUE_ID, forfeitDeposit: true } as any)
+    prismaMock.reservationSettings.findUnique.mockResolvedValue({ venueId: VENUE_ID, forfeitDeposit: true, reminderChannels: [] } as any)
     prismaMock.reservation.updateMany.mockResolvedValue({ count: 1 } as any)
 
     await handleNoShowDepositForfeit('res-1', VENUE_ID)
@@ -4997,7 +4997,7 @@ describe('handleNoShowDepositForfeit (Escenario A — no-show keeps the deposit)
 
   it('no retiene el depósito si la reserva ya no está en NO_SHOW (la corrigieron a CHECKED_IN antes)', async () => {
     prismaMock.reservation.findFirst.mockResolvedValue({ id: 'res-1', confirmationCode: 'RES-ABC', depositStatus: 'PAID' })
-    prismaMock.reservationSettings.findUnique.mockResolvedValue({ venueId: VENUE_ID, forfeitDeposit: true } as any)
+    prismaMock.reservationSettings.findUnique.mockResolvedValue({ venueId: VENUE_ID, forfeitDeposit: true, reminderChannels: [] } as any)
     // La reserva ya es CHECKED_IN: la condición no encuentra fila.
     prismaMock.reservation.updateMany.mockResolvedValue({ count: 0 } as any)
     const info = jest.spyOn(logger, 'info')

@@ -51,7 +51,7 @@ export function reiniciarFilaDeCorreos(): void {
 }
 
 /** Espera el envío hasta `ESPERA_POR_ENVIO_MS`; si no contesta, sigue sin él (el envío sigue solo). Un error sí se propaga. */
-async function sinColgarse<T>(envio: Promise<T>, que: string): Promise<T | 'SIN_RESPUESTA'> {
+export async function sinColgarse<T>(envio: Promise<T>, que: string): Promise<T | 'SIN_RESPUESTA'> {
   let reloj: NodeJS.Timeout | undefined
   const limite = new Promise<'SIN_RESPUESTA'>(resolve => {
     reloj = setTimeout(() => resolve('SIN_RESPUESTA'), ESPERA_POR_ENVIO_MS)

@@ -28,7 +28,7 @@ jest.mock('@/services/billing/planesLibresListos', () => ({
 jest.mock('@/services/access/repartosDeLaOferta', () => ({ repartoDeLaVigente: () => mockReparto() }))
 
 import { CODIGOS_EDITABLES } from '@/services/access/repartoDePlanes'
-import { fraseDelCandado, nombreDelPlanParaTexto, planQueLaTrae, textoDePlanRequerido } from '@/mcp/planGate'
+import { fraseDelCandado, mensajeSinFuncion, nombreDelPlanParaTexto, planQueLaTrae, textoDePlanRequerido } from '@/mcp/planGate'
 
 const CODIGO = 'INVENTORY_TRACKING'
 
@@ -261,5 +261,46 @@ describe('(B4 P5) fraseDelCandado con el nombre que cada candado dice hoy', () =
     d.planes[0].features.push(CODIGO)
     vigente(d)
     expect(await fraseDelCandado(CODIGO, 'venue-1', FRASES, 'PREMIUM')).toBe('del plan PREMIUM')
+  })
+})
+
+// hz:1e91f553:D6: el 403 que las apps y el panel enseñan tal cual salía en inglés y con la clave interna.
+describe('mensajeSinFuncion', () => {
+  const PEDIRLO = 'Pídele al dueño del negocio que la active desde el dashboard (Configuración → Plan).'
+  const FUNCION = 'La función «Inventario FIFO, recetas y costeo»'
+
+  it('con la v1 dice qué función falta, en qué plan viene y a quién pedírsela, sin la clave interna', async () => {
+    const texto = await mensajeSinFuncion(CODIGO, 'venue-1')
+    expect(texto).toBe(`${FUNCION} viene en el plan Premium. ${PEDIRLO}`)
+    expect(texto).not.toContain(CODIGO)
+  })
+
+  it('con una v2 donde ningún plan la trae, no recomienda subir de plan', async () => {
+    vigente(v2SinLaFuncion())
+    expect(await mensajeSinFuncion(CODIGO, 'venue-1')).toBe(`${FUNCION} ya no se incluye en los planes.`)
+  })
+
+  it('si ningún plan que ese negocio pueda contratar se la da: «Escríbenos», sin nombrar un plan', async () => {
+    const d = v2ConBasico()
+    d.planes.find(p => p.id === 'PREMIUM')!.estado = 'RETIRADO'
+    vigente(d)
+    mockTitular.mockReset().mockImplementation(async planId => (planId === 'BASICO_2' ? 3 : null))
+    mockPorNumero.mockReset().mockImplementation(async (n: number) => ({ number: n, definition: definicionV2DePrueba() }))
+    expect(await mensajeSinFuncion(CODIGO, 'venue-1')).toBe(`${FUNCION} no viene en tu plan. Escríbenos para agregarla.`)
+  })
+
+  it('prueba vencida o suspendida: qué pasó y quién lo arregla, sin leer la oferta', async () => {
+    expect(await mensajeSinFuncion(CODIGO, 'venue-1', 'PRUEBA_VENCIDA')).toBe(
+      `La prueba de la función «Inventario FIFO, recetas y costeo» ya terminó. ${PEDIRLO}`,
+    )
+    expect(await mensajeSinFuncion(CODIGO, 'venue-1', 'SUSPENDIDA')).toBe(
+      `${FUNCION} está suspendida por un pago fallido. Pídele al dueño del negocio que actualice el método de pago desde el dashboard (Configuración → Plan).`,
+    )
+  })
+
+  it('un código que el catálogo no conoce, o la oferta sin leer: texto corto y sin inventar un plan', async () => {
+    expect(await mensajeSinFuncion('NO_EXISTE', 'venue-1')).toBe(`Esta función no viene en tu plan. ${PEDIRLO}`)
+    mockReparto.mockRejectedValue(new Error('sin base'))
+    expect(await mensajeSinFuncion(CODIGO, 'venue-1')).toBe(`${FUNCION} no viene en tu plan. ${PEDIRLO}`)
   })
 })

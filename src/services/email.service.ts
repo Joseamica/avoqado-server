@@ -329,6 +329,8 @@ export interface PlanRenewalReminderEmailData {
    * el primero sin descuento); `TRIAL_ENDS` = fin de la prueba de un Pro normal (`trial_will_end`). Sin él, el correo de hoy.
    */
   basicOffer?: { priceWithoutTaxCents: number; reason: 'DISCOUNT_ENDS' | 'TRIAL_ENDS' }
+  /** La dueña borró la única tarjeta con que se cobra (`sinConQueCobrarla`): dice que falta una, no que «se cobra a tu tarjeta». */
+  sinTarjeta?: true
 }
 
 /** Baja en un clic de un aviso del plan que se puede apagar (categoría `PLAN` de `unsubscribeToken`). */
@@ -5388,7 +5390,8 @@ Servicios Tecnologicos Avo S.A. de C.V.`
     if (data.offsetMinutes >= 60 * 20 && data.offsetMinutes <= 60 * 28) {
       leadline = 'Tu cita es mañana.'
     } else if (data.offsetMinutes <= 60 * 3 && data.offsetMinutes >= 60) {
-      leadline = `Tu cita es en ${Math.round(data.offsetMinutes / 60)} horas.`
+      const horas = Math.round(data.offsetMinutes / 60)
+      leadline = `Tu cita es en ${horas} ${horas === 1 ? 'hora' : 'horas'}.`
     } else if (data.offsetMinutes < 60) {
       leadline = `Tu cita es en ${data.offsetMinutes} minutos.`
     }
@@ -5897,14 +5900,20 @@ Equipo de Avoqado`
     let text: string
     if (data.locale === 'en') {
       const greeting = 'Hi,'
-      const cuerpo = data.isTrialEnd
-        ? `Your Avoqado ${planName} trial ends on <strong>${dateFormatted}</strong>. On that day we'll charge <strong>${amount}</strong> to your card. If you don't want to continue, cancel before then from Billing.`
-        : `Your Avoqado ${planName} plan will renew on <strong>${dateFormatted}</strong> for <strong>${amount}</strong>. You don't need to do anything; it charges your card automatically.`
-      subject = data.isTrialEnd
-        ? `Your Avoqado ${planName} trial ends on ${dateFormatted}`
-        : data.basicOffer?.reason === 'DISCOUNT_ENDS'
-          ? `Your ${planName} discount ends on ${dateFormatted}`
-          : 'Your plan renews soon'
+      const cuerpo = data.sinTarjeta
+        ? data.isTrialEnd
+          ? `Your Avoqado ${planName} trial ends on <strong>${dateFormatted}</strong> and you have no saved card to continue for <strong>${amount}</strong>. Save one before that day to keep your plan.`
+          : `Your Avoqado ${planName} plan renews on <strong>${dateFormatted}</strong> for <strong>${amount}</strong> and you have no saved card to pay for it. Save one before that day to keep your plan.`
+        : data.isTrialEnd
+          ? `Your Avoqado ${planName} trial ends on <strong>${dateFormatted}</strong>. On that day we'll charge <strong>${amount}</strong> to your card. If you don't want to continue, cancel before then from Billing.`
+          : `Your Avoqado ${planName} plan will renew on <strong>${dateFormatted}</strong> for <strong>${amount}</strong>. You don't need to do anything; it charges your card automatically.`
+      subject = data.sinTarjeta
+        ? 'Your plan needs a card to renew'
+        : data.isTrialEnd
+          ? `Your Avoqado ${planName} trial ends on ${dateFormatted}`
+          : data.basicOffer?.reason === 'DISCOUNT_ENDS'
+            ? `Your ${planName} discount ends on ${dateFormatted}`
+            : 'Your plan renews soon'
       ctaLabel = data.isTrialEnd ? 'View billing' : 'Manage plan'
       bodyHtml = `
       <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">${greeting}</p>
@@ -5920,14 +5929,20 @@ ${ctaLabel}: ${data.billingPortalUrl}
 Avoqado Team`
     } else {
       const greeting = 'Hola,'
-      const cuerpo = data.isTrialEnd
-        ? `Tu prueba de Avoqado ${planName} termina el <strong>${dateFormatted}</strong>. Ese día cobraremos <strong>${amount}</strong> a tu tarjeta. Si no quieres continuar, cancela antes desde Facturación.`
-        : `Tu plan Avoqado ${planName} se renovará el <strong>${dateFormatted}</strong> por <strong>${amount}</strong>. No necesitas hacer nada; se cobra automáticamente a tu tarjeta.`
-      subject = data.isTrialEnd
-        ? `Tu prueba de Avoqado ${planName} termina el ${dateFormatted}`
-        : data.basicOffer?.reason === 'DISCOUNT_ENDS'
-          ? `Tu descuento de ${planName} termina el ${dateFormatted}`
-          : 'Tu plan se renueva pronto'
+      const cuerpo = data.sinTarjeta
+        ? data.isTrialEnd
+          ? `Tu prueba de Avoqado ${planName} termina el <strong>${dateFormatted}</strong> y no tienes una tarjeta guardada para seguir por <strong>${amount}</strong>. Guarda una antes de ese día para no perder tu plan.`
+          : `Tu plan Avoqado ${planName} se renueva el <strong>${dateFormatted}</strong> por <strong>${amount}</strong> y no tienes una tarjeta guardada para cobrarlo. Guarda una antes de ese día para no perderlo.`
+        : data.isTrialEnd
+          ? `Tu prueba de Avoqado ${planName} termina el <strong>${dateFormatted}</strong>. Ese día cobraremos <strong>${amount}</strong> a tu tarjeta. Si no quieres continuar, cancela antes desde Facturación.`
+          : `Tu plan Avoqado ${planName} se renovará el <strong>${dateFormatted}</strong> por <strong>${amount}</strong>. No necesitas hacer nada; se cobra automáticamente a tu tarjeta.`
+      subject = data.sinTarjeta
+        ? 'Falta una tarjeta para renovar tu plan'
+        : data.isTrialEnd
+          ? `Tu prueba de Avoqado ${planName} termina el ${dateFormatted}`
+          : data.basicOffer?.reason === 'DISCOUNT_ENDS'
+            ? `Tu descuento de ${planName} termina el ${dateFormatted}`
+            : 'Tu plan se renueva pronto'
       ctaLabel = data.isTrialEnd ? 'Ver facturación' : 'Administrar plan'
       bodyHtml = `
       <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">${greeting}</p>
