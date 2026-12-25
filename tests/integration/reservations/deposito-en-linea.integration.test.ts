@@ -43,6 +43,7 @@ import { formadasEnLaCita } from '../../__helpers__/candadosDePostgres'
 import { listaExacta } from '../../__helpers__/listaExacta'
 import type { Server } from 'http'
 import { Prisma, type Reservation, type StaffRole } from '@prisma/client'
+import { es } from 'date-fns/locale'
 import { formatInTimeZone } from 'date-fns-tz'
 import jwt from 'jsonwebtoken'
 import request from 'supertest'
@@ -56,9 +57,12 @@ import { abrirCasosDeAnticiposSinRespuesta } from '@/services/moneyCases/anticip
 import { CATEGORIA_COBRO_EN_CANCELADA, registrarCobroDelDeposito } from '@/services/payments/cobroDelDeposito'
 import { checkInByIdentifier, consumeKioskCheckInChallenge, createKioskCheckInChallenge } from '@/services/reservation/kioskCheckIn.service'
 import { consumeKioskQr, issueKioskQrKey, kioskQrSecret, signKioskQr } from '@/services/reservation/kioskQr.service'
+import emailService from '@/services/email.service'
+import * as avisos from '@/services/reservation/avisosDeClase'
 import * as decisiones from '@/services/reservation/decisionDelDeposito'
 import { depositoSinDecidir } from '@/services/reservation/preguntaDelAnticipo'
 import { ETIQUETA_LLEGADA_DESHECHA } from '@/services/reservation/reservationPrepaymentPredicates'
+import * as whatsapp from '@/services/whatsapp.service'
 import { venueStartOfDay } from '@/utils/datetime'
 import prisma from '@/utils/prismaClient'
 
@@ -1628,6 +1632,113 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
         expect(cancellationPolicy).toMatchObject({ forfeitDeposit: true, minHoursBeforeStart: 2 })
         expect(cancellationPolicy).not.toHaveProperty('noShowFeePercent')
       })
+    })
+  })
+
+  describe('T8 · el CLIENTE se entera de qué pasó con lo que pagó', () => {
+    const CON_CORREO: Extra = { guestEmail: 'ana@example.test', guestPhone: '+525500000000' }
+    let espias: jest.SpyInstance[]
+    beforeEach(async () => {
+      await ajustar(PRENDIDO)
+      espias = [
+        jest.spyOn(avisos, 'avisarDecisionDelDeposito'),
+        jest.spyOn(avisos, 'avisarClaseCancelada'),
+        jest.spyOn(emailService, 'sendDepositDecisionEmail').mockResolvedValue(true),
+        jest.spyOn(emailService, 'sendReservationCancelledEmail').mockResolvedValue(true),
+        jest.spyOn(whatsapp, 'sendReservationCancelledWhatsApp').mockResolvedValue(true),
+      ]
+    })
+    afterEach(() => espias.forEach(e => e.mockRestore()))
+
+    /** Lo que le llegó, ya terminados los avisos que nadie espera: el correo de lo decidido, el de cancelar y el WhatsApp. */
+    const leLlego = async () => {
+      const [decision, clase, corto, deCancelar, whats] = espias.map(e => e.mock)
+      await Promise.all([...decision.results, ...clase.results].map(r => r.value))
+      return {
+        corto: corto.calls.map(([, d]) => d.mensaje),
+        deCancelar: deCancelar.calls.map(([, d]) => d.intro),
+        whats: whats.calls.length,
+      }
+    }
+    const NADA = { corto: [], deCancelar: [], whats: 0 }
+    const viva = (): Extra => ({ ...EN_LINEA(), ...EMPEZADA() })
+    const noVino = (id: string, cuerpo: object) => llamar('post', id, '/no-show', cuerpo)
+    const quedarse = (id: string) => llamar('post', id, '/deposit-request/keep')
+    const devolver = (id: string, cuerpo = {}) => llamar('post', id, '/deposit-request/refund', cuerpo)
+    const cancelar = (id: string, deposit?: string) => llamar('delete', id, '', { deposit })
+    const elDia = (c: Reservation) => formatInTimeZone(c.startsAt, ZONA, "EEEE d 'de' MMMM", { locale: es })
+    const TE_REGRESAMOS = (c: Reservation) => `Te regresamos los $300 de tu cita del ${elDia(c)}.`
+    const SE_QUEDA = (porque: string) => (c: Reservation) => `El negocio se queda con los $300 de tu cita del ${elDia(c)} porque ${porque}.`
+
+    it.each<[string, () => Extra, (id: string) => Promise<{ status: number }>, (c: Reservation) => string]>([
+      ['«No se presentó» y se le devuelven', viva, id => noVino(id, { deposit: 'REFUND' }), TE_REGRESAMOS],
+      ['«No se presentó» y se los queda', viva, id => noVino(id, { deposit: 'KEEP' }), SE_QUEDA('no asististe')],
+      ['en «No asistió», «se los queda»', NO_ASISTIO, quedarse, SE_QUEDA('no asististe')],
+      ['en «No asistió», «Devolver»', NO_ASISTIO, devolver, TE_REGRESAMOS],
+      ['perdonar lo retenido', () => ({ ...NO_ASISTIO(), ...RETENIDO }), devolver, TE_REGRESAMOS],
+      ['cancelada, «se los queda»', CANCELADA, quedarse, SE_QUEDA('se canceló con menos de 2 h')],
+      ['cancelada ya empezada, «se los queda»', CANCELADA_TARDE, quedarse, SE_QUEDA('la cita ya había empezado')],
+      ['cancelada, «Devolver»', CANCELADA, devolver, TE_REGRESAMOS],
+      ['ya cancelada, y llega la respuesta', CANCELADA, id => cancelar(id, 'REFUND'), TE_REGRESAMOS],
+    ])('%s: un correo corto y ningún WhatsApp; repetirlo, ni uno más', async (_caso, extra, toca, mensaje) => {
+      const c = await mk({ ...extra(), ...CON_CORREO })
+      expect((await toca(c.id)).status).toBe(200)
+      const uno = { ...NADA, corto: [mensaje(c)] }
+      expect(await leLlego()).toEqual(uno)
+      await toca(c.id)
+      expect(await leLlego()).toEqual(uno)
+    })
+
+    it.each<[string, () => Extra, (id: string) => Promise<{ status: number }>]>([
+      ['«Devolver» en una cita viva', EN_LINEA, devolver],
+      ['la caja: «Le cobramos todo»', viva, id => devolver(id, { answersDepositQuestion: true })],
+      ['la caja: «Le cobramos todo», ya cancelada', CANCELADA_TARDE, id => devolver(id, { answersDepositQuestion: true })],
+      ['la caja: «Le cobramos sólo lo que faltaba», ya cancelada', CANCELADA_TARDE, id => llamar('post', id, '/deposit-request/settled')],
+      ['«No se presentó» sin decir qué se hace', viva, id => noVino(id, {})],
+    ])('%s: ninguno', async (_caso, extra, toca) => {
+      const c = await mk({ ...extra(), ...CON_CORREO })
+      expect((await toca(c.id)).status).toBe(200)
+      expect(await leLlego()).toEqual(NADA)
+    })
+
+    it('si el banco no acepta la devolución, no se le dice que se le regresó', async () => {
+      provider.refund.mockResolvedValue({ refundId: `re_${alAzar()}`, status: 'FAILED' })
+      const c = await mk({ ...viva(), ...CON_CORREO })
+      expect((await noVino(c.id, { deposit: 'REFUND' })).status).toBe(200)
+      expect(await leer(c.id)).toMatchObject({ refundStatus: 'FAILED' })
+      expect(await leLlego()).toEqual(NADA)
+    })
+
+    it.each<[string | undefined, string | null, number]>([
+      ['REFUND', 'ITEST D4 Venue canceló tu reservación. Te regresamos los $300 a tu tarjeta.', 1],
+      ['KEEP', 'Tu reservación quedó cancelada. El negocio se queda con los $300 porque la cita ya había empezado.', 0],
+      [undefined, 'ITEST D4 Venue canceló tu reservación. El negocio todavía no decide qué pasa con tus $300.', 1],
+      ['SETTLED', null, 0],
+    ])('cancelar ya empezada con %s: sólo el correo de cancelar', async (deposit, intro, whats) => {
+      const { id } = await mk({ ...viva(), ...CON_CORREO })
+      expect((await cancelar(id, deposit)).status).toBe(200)
+      expect(await leLlego()).toEqual({ corto: [], deCancelar: intro ? [intro] : [], whats })
+    })
+
+    it('cancelar la clase: a quien seguía, su correo de cancelar; a quien no asistió, el corto', async () => {
+      const seguia = await clasePagada({ ...CON_CORREO, status: 'CONFIRMED' }, 0)
+      const { classSessionId, startsAt, endsAt, productId } = seguia
+      const noAsistio = { ...PAGO_TODO(), depositAmount: pesos(250), status: 'NO_SHOW' as const, noShowAt: new Date(), ...CON_CORREO }
+      const enLaClase = { classSessionId, startsAt, endsAt, blockedEndsAt: endsAt, productId }
+      await mk({ ...noAsistio, ...enLaClase })
+      // Lo que ya se había quedado el negocio no cambia, y no se le vuelve a decir.
+      await mk({ ...noAsistio, ...enLaClase, ...RETENIDO })
+
+      const url = `/api/v1/dashboard/venues/${venueId}/class-sessions/${classSessionId}/cancel`
+      expect((await pide('post', url)).status).toBe(200)
+
+      expect(await leLlego()).toEqual({
+        corto: [`Te regresamos los $250 de tu clase del ${elDia(seguia)}.`],
+        deCancelar: ['ITEST D4 Venue canceló la clase. Te regresamos los $250 a tu tarjeta.'],
+        whats: 1,
+      })
+      expect((await pide('post', url)).status).toBe(200)
+      expect((await leLlego()).corto).toHaveLength(1)
     })
   })
 })

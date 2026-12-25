@@ -1534,8 +1534,13 @@ async function contestarNoVino(venueId: string, reservationId: string, decision?
 }
 
 /** Lo que una persona decidió ya quedó guardado: se hace, y la respuesta dice cómo quedó. */
-async function hacerLoDecidido<T extends Reservation>(cita: T, decision: DecisionDelDeposito, staffId: string): Promise<T> {
-  await trasDecidir({ cita, decision, staffId })
+async function hacerLoDecidido<T extends Reservation>(
+  cita: T,
+  decision: DecisionDelDeposito,
+  staffId: string,
+  avisar: boolean,
+): Promise<T> {
+  await trasDecidir({ cita, decision, staffId, avisar })
   // Si no se puede releer, la copia ya trae lo decidido.
   const deposito = await prisma.reservation
     .findFirst({ where: { id: cita.id, venueId: cita.venueId }, select: LECTURA_DEL_DEPOSITO })
@@ -1579,7 +1584,7 @@ export async function markNoShow(
     // Ya estaba en «No asistió», o contestaron otra cosa antes (409).
     const yaEstaba = (opts.answersDepositQuestion || deposit) && (await contestarNoVino(venueId, reservationId, deposit))
     if (!yaEstaba) throw error
-    return deposit && yaEstaba.aplicada ? hacerLoDecidido(yaEstaba.cita, deposit, markedBy) : yaEstaba.cita
+    return deposit && yaEstaba.aplicada ? hacerLoDecidido(yaEstaba.cita, deposit, markedBy, true) : yaEstaba.cita
   }
 
   // hz:0e9fdf20:D1: la liga que pidió el personal ya no se paga. El depósito en línea sigue como estaba.
@@ -1607,7 +1612,7 @@ export async function markNoShow(
     logger.error(`❌ [CREDIT REFUND] No-show refund failed for ${updated.confirmationCode}`, err)
   }
 
-  return deposit && aplicada ? hacerLoDecidido(updated, deposit, markedBy) : updated
+  return deposit && aplicada ? hacerLoDecidido(updated, deposit, markedBy, true) : updated
 }
 
 export async function cancelReservation(
@@ -1719,7 +1724,7 @@ export async function cancelReservation(
           decidirDeposito(tx, { venueId, reservationId, decision: deposit, soloSinDecidir: true }),
         )
         Object.assign(ahora, cita)
-        if (resultado === 'APLICADA') await hacerLoDecidido(ahora, deposit, cancelledBy)
+        if (resultado === 'APLICADA') await hacerLoDecidido(ahora, deposit, cancelledBy, true)
       }
       // Dirección A: repetir «Cancelar» a secas no llama a Stripe; contesta lo que hay. La devolución pedida la termina su dueño.
       return Object.assign(ahora, { creditsRefunded: 0, policyApplied: 'already-cancelled', yaEstabaCancelada: true as const })
@@ -1729,7 +1734,7 @@ export async function cancelReservation(
 
   // El depósito pasa por Stripe y no cabe en la transacción: la reserva YA se canceló, un fallo aquí no puede contestar que no. Se
   // intenta una vez (si no llega, lo termina el reintento) y la respuesta dice lo que quedó, leído al final.
-  if (decidida) await hacerLoDecidido(updated, decidida, cancelledBy)
+  if (decidida) await hacerLoDecidido(updated, decidida, cancelledBy, false)
   else if (updated.depositStatus === 'PAID') {
     try {
       // hz:0e9fdf20:D1: si Stripe no contesta en 10 s, la reserva dice «en proceso» y el intento sigue solo.

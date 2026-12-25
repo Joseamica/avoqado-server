@@ -706,6 +706,7 @@ export async function devolverAnticipo(a: Devolver & { procedencia?: Procedencia
     decision: hizo === 'LLEGADA' ? 'SETTLED' : 'REFUND',
     staffId,
     procedencia: a.procedencia,
+    avisar: !a.answersDepositQuestion,
     datos: {
       ...(a.answersDepositQuestion ? { answer: 'CHARGED_ALL' } : {}),
       ...(cuenta ? { cancelledOrderId: cuenta.orderId, cancelledOrderNumber: cuenta.orderNumber } : {}),
@@ -807,7 +808,7 @@ export async function quedarseConElDeposito(a: {
     },
     { etiqueta: 'quedarseConElDeposito', ...ORDER_LOCK_WAIT_BUDGET },
   )
-  if (resultado === 'APLICADA') await trasDecidir({ cita, decision: 'KEEP', staffId, procedencia })
+  if (resultado === 'APLICADA') await trasDecidir({ cita, decision: 'KEEP', staffId, procedencia, avisar: true })
   return cita
 }
 

@@ -9,10 +9,12 @@
  * cuenta; Codex r4 #3) y ninguno se espera más de `ESPERA_POR_ENVIO_MS`: uno que no contesta no frena a los demás (Codex r3 #4).
  * La socia de un pase (TotalPass, Wellhub) no los recibe: el cambio se lo comunica su app (Codex r1 #3).
  */
+import type { Reservation } from '@prisma/client'
 import { formatInTimeZone } from 'date-fns-tz'
 import { es as esLocale } from 'date-fns/locale'
 import prisma from '../../utils/prismaClient'
 import { devolucionUsable } from './devolucionUsable'
+import { enPesos, palabraDelDeposito } from './preguntaDelAnticipo'
 import logger from '../../config/logger'
 import emailService from '../email.service'
 import { sendReservationCancelledWhatsApp, sendReservationRescheduleWhatsApp } from '../whatsapp.service'
@@ -30,6 +32,15 @@ const SELECT_DEL_AVISO = {
   customer: { select: { email: true, phone: true } },
   product: { select: { name: true } },
   aggregatorBooking: { select: { id: true } },
+  // Qué pasó con lo que pagó en línea (hz:0e9fdf20:D4).
+  cancelledAt: true,
+  classSessionId: true,
+  depositStatus: true,
+  depositAmount: true,
+  depositPaidAt: true,
+  depositSettledAt: true,
+  depositRequestedAt: true,
+  refundStatus: true,
 } as const
 
 const ESPERA_POR_ENVIO_MS = 15_000
@@ -191,6 +202,90 @@ export async function avisarClaseMovida(args: {
   }
 }
 
+/** Con cuántas horas se cancela a tiempo. Si no se puede leer, el aviso sale sin ese motivo. */
+const horasParaCancelar = (venueId: string) =>
+  getReservationSettings(venueId).then(
+    s => s.cancellation.minHoursBeforeStart,
+    () => null,
+  )
+
+/** Por qué se lo queda el negocio: sólo lo que dicen los hechos. Si ninguno lo explica, no se inventa. */
+function porQueSeLoQueda(r: Pick<Reservation, 'status' | 'startsAt' | 'cancelledAt' | 'classSessionId'>, minHoras: number | null) {
+  if (r.cancelledAt && r.startsAt <= r.cancelledAt) return ` porque la ${r.classSessionId ? 'clase' : 'cita'} ya había empezado`
+  if (r.status === 'NO_SHOW') return ' porque no asististe'
+  const tarde = minHoras && r.cancelledAt && r.startsAt.getTime() - r.cancelledAt.getTime() < minHoras * 3_600_000
+  return tarde ? ` porque se canceló con menos de ${minHoras} h` : ''
+}
+
+/**
+ * hz:0e9fdf20:D4 · Al cancelar, qué se le dice al CLIENTE de lo que pagó en línea (`intro`; `null`: el aviso de siempre) y por dónde. La
+ * plantilla de WhatsApp no puede decir que el negocio se queda con su dinero: ése va sólo por correo.
+ */
+export function loQuePasoConSuDeposito(
+  r: Pick<
+    Reservation,
+    | 'status'
+    | 'startsAt'
+    | 'cancelledAt'
+    | 'classSessionId'
+    | 'depositStatus'
+    | 'depositAmount'
+    | 'depositPaidAt'
+    | 'depositSettledAt'
+    | 'refundStatus'
+  >,
+  { venueName, tipo, minHoras }: { venueName: string; tipo: 'CLASE' | 'RESERVACION'; minHoras: number | null },
+): { intro: string | null; correo: boolean; whatsApp: boolean } {
+  // «Sí vino»: se cancela para cerrarla, no se le canceló nada.
+  if (r.depositSettledAt) return { intro: null, correo: false, whatsApp: false }
+  const avisa = (intro: string | null, whatsApp = true) => ({ intro, correo: true, whatsApp })
+  // Si el banco no aceptó la devolución no se le promete: la termina una persona.
+  if (!r.depositPaidAt || !r.depositAmount || r.refundStatus === 'FAILED') return avisa(null)
+  const monto = enPesos(r.depositAmount)
+  const cancelo = `${venueName} canceló ${tipo === 'CLASE' ? 'la clase' : 'tu reservación'}.`
+  if (r.refundStatus) return avisa(`${cancelo} Te regresamos los ${monto} a tu tarjeta.`)
+  if (r.depositStatus === 'FORFEITED')
+    return avisa(`Tu reservación quedó cancelada. El negocio se queda con los ${monto}${porQueSeLoQueda(r, minHoras)}.`, false)
+  return avisa(r.depositStatus === 'PAID' ? `${cancelo} El negocio todavía no decide qué pasa con tus ${monto}.` : null)
+}
+
+/**
+ * hz:0e9fdf20:D4 · El CLIENTE se entera de lo que se decidió con lo que pagó, si se decidió después de cancelar o al marcarlo «No asistió»:
+ * un correo corto a cada uno. De mejor esfuerzo, como los demás: nunca lanza.
+ */
+export async function avisarDecisionDelDeposito({ venueId, reservationIds }: { venueId: string; reservationIds: string[] }): Promise<void> {
+  try {
+    const [{ venue, reservas }, minHoras] = await Promise.all([leer(venueId, reservationIds), horasParaCancelar(venueId)])
+    if (!venue) return
+    for (const r of reservas) {
+      const email = r.customer?.email || r.guestEmail
+      const seRegresa = r.refundStatus === 'PENDING' || r.refundStatus === 'SUCCEEDED'
+      const seQueda = r.depositStatus === 'FORFEITED' && !r.refundStatus
+      if (!email || !r.depositAmount || !(seRegresa || seQueda)) continue
+      const dia = formatInTimeZone(r.startsAt, venue.timezone || 'America/Mexico_City', "EEEE d 'de' MMMM", { locale: esLocale })
+      const deQue = `los ${enPesos(r.depositAmount)} de tu ${r.classSessionId ? 'clase' : 'cita'} del ${dia}`
+      try {
+        await turnoDeCorreo()
+        const enviado = await sinColgarse(
+          emailService.sendDepositDecisionEmail(email, {
+            customerName: r.guestName ?? 'Cliente',
+            venueName: venue.name,
+            confirmationCode: r.confirmationCode,
+            asunto: `Tu ${palabraDelDeposito(r)}`,
+            mensaje: seRegresa ? `Te regresamos ${deQue}.` : `El negocio se queda con ${deQue}${porQueSeLoQueda(r, minHoras)}.`,
+          }),
+          `[DEPÓSITO] El correo de ${r.confirmationCode}`,
+        )
+        if (enviado === false) logger.warn(`[DEPÓSITO] El correo de ${r.confirmationCode} no salió`)
+      } catch (err) {
+        logger.warn(`[DEPÓSITO] Falló el correo de ${r.confirmationCode}: ${(err as Error).message}`)
+      }
+    }
+  } catch (err) {
+    logger.error(`❌ [DEPÓSITO] No se pudo avisar lo que se decidió (venue ${venueId})`, err)
+  }
+}
+
 /**
  * El estudio canceló la clase (`tipo` CLASE) o una reservación suelta (`RESERVACION`): a cada reserva que se canceló por eso, correo
  * «canceló tu reservación» y WhatsApp (`reservation_cancelled`), cada uno si hay el dato (hz:cc60a312:D2): quien no tiene correo se
@@ -205,7 +300,7 @@ export async function avisarClaseCancelada(args: {
   const { venueId, reservationIds, tipo = 'CLASE' } = args
   if (reservationIds.length === 0) return
   try {
-    const { venue, reservas } = await leer(venueId, reservationIds)
+    const [{ venue, reservas }, minHoras] = await Promise.all([leer(venueId, reservationIds), horasParaCancelar(venueId)])
     if (!venue) return
     const tz = venue.timezone || 'America/Mexico_City'
     // Codex r4 #5 y r5 #4: «te devolvimos tu clase» sólo a quien de verdad la puede volver a usar.
@@ -219,12 +314,16 @@ export async function avisarClaseCancelada(args: {
         })
       ).map(t => t.reservationId),
     )
-    const canceladas = reservas.filter(r => r.status === 'CANCELLED')
+    const canceladas = reservas
+      .filter(r => r.status === 'CANCELLED')
+      .map(r => ({ ...r, aviso: loQuePasoConSuDeposito(r, { venueName: venue.name, tipo, minHoras }) }))
     const quePaso = tipo === 'CLASE' ? `${venue.name} canceló la clase.` : `${venue.name} canceló tu reservación.`
     const correoA = async (r: (typeof canceladas)[number]) => {
       const email = r.customer?.email || r.guestEmail
-      if (!email) return
+      if (!email || !r.aviso.correo) return
       const dia = formatInTimeZone(r.startsAt, tz, "EEEE d 'de' MMMM 'de' yyyy", { locale: esLocale })
+      // Con `intro` ya se dijo qué pasó: «Motivo» sólo lleva lo de su paquete.
+      const motivo = [r.aviso.intro ? '' : quePaso, devueltas.has(r.id) ? 'Ya regresamos la clase a tu paquete.' : '']
       try {
         await turnoDeCorreo()
         const enviado = await sinColgarse(
@@ -235,7 +334,8 @@ export async function avisarClaseCancelada(args: {
             confirmationCode: r.confirmationCode,
             dateLong: dia.charAt(0).toUpperCase() + dia.slice(1),
             time: formatInTimeZone(r.startsAt, tz, 'HH:mm'),
-            reason: devueltas.has(r.id) ? `${quePaso} Ya regresamos la clase a tu paquete.` : quePaso,
+            intro: r.aviso.intro ?? undefined,
+            reason: motivo.filter(Boolean).join(' ') || null,
             cancelledBy: 'STAFF',
             // «Reservar nuevo horario» va a la página del estudio, que enseña sus clases (la de citas las esconde; Codex r2 #6).
             bookAgainUrl: `${process.env.BOOKING_PUBLIC_URL || 'https://book.avoqado.io'}/${venue.slug}`,
@@ -250,7 +350,7 @@ export async function avisarClaseCancelada(args: {
     const whatsA = async (r: (typeof canceladas)[number]) => {
       // Primero la ficha (si cambió su número en «Mi cuenta», ése vale), como los avisos de cambio de hora.
       const phone = r.customer?.phone || r.guestPhone
-      if (!phone) return
+      if (!phone || !r.aviso.whatsApp) return
       const dia = formatInTimeZone(r.startsAt, tz, "EEEE d 'de' MMMM", { locale: esLocale })
       try {
         // Plantilla `reservation_cancelled`; su botón «Reservar otro horario» lleva a la página del estudio (slug).

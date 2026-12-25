@@ -14,7 +14,7 @@ import type {
   ListClassSessionsQuery,
   CreateClassSessionBulkDto,
 } from '../../schemas/dashboard/classSession.schema'
-import { Prisma, ReservationStatus, AggregatorConfirmMode, AggregatorVisitStatus } from '@prisma/client'
+import { Prisma, ReservationStatus, type Reservation, AggregatorConfirmMode, AggregatorVisitStatus } from '@prisma/client'
 import { withSerializableRetry } from '@/utils/serializableRetry'
 import { utcTs } from '@/utils/sqlDates'
 import { createOrderFromReservation } from '../reservation/createOrderFromReservation'
@@ -22,7 +22,7 @@ import { logAction } from './activity-log.service'
 import { writeLegacyActivityAuditTx } from '../activityAudit.service'
 import { buildSyncKey, collapseSupersededOps, enqueuePush, resolveClassSessionPushTargets } from '@/services/google-calendar/outbox.service'
 import { publishPushNotification } from '@/communication/rabbitmq/gcal-push-consumer'
-import { avisarClaseCancelada, avisarClaseMovida } from '@/services/reservation/avisosDeClase'
+import { avisarClaseCancelada, avisarClaseMovida, avisarDecisionDelDeposito } from '@/services/reservation/avisosDeClase'
 import logger from '../../config/logger'
 import { assertOrganizationStaffAvailability } from './appointmentStaffAssignment.service'
 import { enqueuePassSessionSync } from '@/services/aggregators/core/sessionSync.service'
@@ -829,7 +829,7 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
         return {
           cancelled: await tx.classSession.findUniqueOrThrow({ where: { id: sessionId }, include: SESSION_INCLUDE }),
           pushRowIds: [] as string[],
-          porDevolver: [] as { id: string; depositAmount: Prisma.Decimal | null }[],
+          porDevolver: [] as Pick<Reservation, 'id' | 'status' | 'depositAmount'>[],
           canceladasIds: [] as string[],
           porPagar: [] as ReservaConLiga[],
         }
@@ -854,7 +854,7 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
       const porDevolver = await tx.reservation.updateManyAndReturn({
         where: seDevuelveAlCancelar(venueId, sessionId),
         data: devolucionPedida(now),
-        select: { id: true, depositAmount: true },
+        select: { id: true, status: true, depositAmount: true },
       })
 
       // Cancel all active reservations for this session
@@ -1002,6 +1002,9 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
       logger.error(`❌ [RESERVATION DEPOSIT] Failed for reservation ${id} of cancelled class ${sessionId}`, err)
     }
   }
+  // hz:0e9fdf20:D4: quien quedó en «No asistió» no recibe el aviso de cancelar. Después de intentarlas, por si el banco no aceptó alguna.
+  const noAsistieron = porDevolver.filter(r => r.status === 'NO_SHOW').map(r => r.id)
+  if (noAsistieron.length > 0) void avisarDecisionDelDeposito({ venueId, reservationIds: noAsistieron })
 
   if (pushRowIds.length > 0) {
     publishPushNotification(pushRowIds).catch(err =>

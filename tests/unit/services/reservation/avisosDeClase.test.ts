@@ -7,16 +7,20 @@
  *  - Cancelar la clase o la reservación: correo Y WhatsApp (plantilla `reservation_cancelled`) a cada reserva que se canceló por eso,
  *    cada uno si hay el dato (hz:cc60a312:D2); si uno falla el otro sale igual.
  *  - Un aviso que falla no detiene a los demás ni lanza.
+ *  - hz:0e9fdf20:D4: a quien pagó en línea se le dice qué pasó con su dinero, al cancelar o cuando se decide después.
  */
+import { Prisma } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
 
 const mockReagendada = jest.fn()
 const mockCancelada = jest.fn()
+const mockDecision = jest.fn()
 jest.mock('@/services/email.service', () => ({
   __esModule: true,
   default: {
     sendReservationRescheduledEmail: (...a: unknown[]) => mockReagendada(...a),
     sendReservationCancelledEmail: (...a: unknown[]) => mockCancelada(...a),
+    sendDepositDecisionEmail: (...a: unknown[]) => mockDecision(...a),
   },
 }))
 const mockWhats = jest.fn()
@@ -28,7 +32,13 @@ jest.mock('@/services/whatsapp.service', () => ({
 const mockAjustes = jest.fn()
 jest.mock('@/services/dashboard/reservationSettings.service', () => ({ getReservationSettings: (...a: unknown[]) => mockAjustes(...a) }))
 
-import { avisarClaseCancelada, avisarClaseMovida, reiniciarFilaDeCorreos } from '@/services/reservation/avisosDeClase'
+import {
+  avisarClaseCancelada,
+  avisarClaseMovida,
+  avisarDecisionDelDeposito,
+  loQuePasoConSuDeposito,
+  reiniciarFilaDeCorreos,
+} from '@/services/reservation/avisosDeClase'
 
 const P = prismaMock
 const VENUE = { name: 'Estudio Uno', slug: 'estudio-uno', timezone: 'America/Mexico_City' }
@@ -36,7 +46,7 @@ const VENUE = { name: 'Estudio Uno', slug: 'estudio-uno', timezone: 'America/Mex
 const ANTES = new Date('2036-12-14T16:00:00Z')
 const AHORA = new Date('2036-12-14T18:00:00Z')
 const MARCA = new Date('2036-12-13T15:00:00Z')
-const DEJA_TODO = { cancellation: { allowCustomerCancel: true, allowCustomerReschedule: true } }
+const DEJA_TODO = { cancellation: { allowCustomerCancel: true, allowCustomerReschedule: true, minHoursBeforeStart: 2 } }
 
 const reserva = (over: Record<string, unknown> = {}) => ({
   id: 'r1',
@@ -58,6 +68,7 @@ beforeEach(() => {
   P.venue.findUnique.mockResolvedValue(VENUE as any)
   mockReagendada.mockResolvedValue(true)
   mockCancelada.mockResolvedValue(true)
+  mockDecision.mockResolvedValue(true)
   mockWhats.mockResolvedValue(true)
   mockWhatsCancelada.mockResolvedValue(true)
   mockAjustes.mockResolvedValue(DEJA_TODO)
@@ -423,5 +434,165 @@ describe('avisarClaseCancelada', () => {
       'ana@correo.mx',
       expect.objectContaining({ reason: 'Estudio Uno canceló tu reservación.', cancelledBy: 'STAFF' }),
     )
+  })
+})
+
+describe('hz:0e9fdf20:D4 · qué pasó con lo que pagó en línea', () => {
+  type Fila = Record<string, unknown>
+  const HORA = 3_600_000
+  // Martes 13 de mayo, 12:00 en Ciudad de México.
+  const CITA = new Date('2025-05-13T18:00:00Z')
+  const antesDeEmpezar = (horas: number) => new Date(CITA.getTime() - horas * HORA)
+  /** Dejó $300 al reservar y se canceló 1 h antes. */
+  const pagada = (over: Fila = {}) =>
+    reserva({
+      status: 'CANCELLED',
+      startsAt: CITA,
+      cancelledAt: antesDeEmpezar(1),
+      classSessionId: null,
+      depositStatus: 'PAID',
+      depositAmount: new Prisma.Decimal(300),
+      depositPaidAt: antesDeEmpezar(48),
+      depositSettledAt: null,
+      depositRequestedAt: null,
+      refundStatus: null,
+      ...over,
+    }) as any
+  const SIN_DEPOSITO = { depositStatus: null, depositAmount: null, depositPaidAt: null }
+  const RETENIDO = { depositStatus: 'FORFEITED' }
+  const SE_QUEDA = 'Tu reservación quedó cancelada. El negocio se queda con los $300'
+  const REGRESA = 'Te regresamos los $300 a tu tarjeta.'
+
+  it.each<[string, Fila, { tipo?: 'CLASE' | 'RESERVACION'; minHoras?: number | null }, string | null, boolean, boolean]>([
+    ['sin depósito', SIN_DEPOSITO, {}, null, true, true],
+    ['nunca lo pagó', { depositStatus: 'EXPIRED', depositPaidAt: null }, {}, null, true, true],
+    ['devolución pedida', { refundStatus: 'PENDING' }, {}, `Estudio Demo canceló tu reservación. ${REGRESA}`, true, true],
+    [
+      'devuelto',
+      { depositStatus: 'REFUNDED', refundStatus: 'SUCCEEDED' },
+      {},
+      `Estudio Demo canceló tu reservación. ${REGRESA}`,
+      true,
+      true,
+    ],
+    [
+      'clase entera',
+      { refundStatus: 'PENDING', classSessionId: 'cs1' },
+      { tipo: 'CLASE' },
+      `Estudio Demo canceló la clase. ${REGRESA}`,
+      true,
+      true,
+    ],
+    ['el banco no la aceptó', { refundStatus: 'FAILED' }, {}, null, true, true],
+    ['se queda, 1 h antes con plazo de 2', RETENIDO, {}, `${SE_QUEDA} porque se canceló con menos de 2 h.`, true, false],
+    ['se queda, ya empezada', { ...RETENIDO, cancelledAt: CITA }, {}, `${SE_QUEDA} porque la cita ya había empezado.`, true, false],
+    [
+      'se queda, ya empezada, en una clase',
+      { ...RETENIDO, cancelledAt: CITA, classSessionId: 'cs1' },
+      {},
+      `${SE_QUEDA} porque la clase ya había empezado.`,
+      true,
+      false,
+    ],
+    ['se queda, a tiempo', { ...RETENIDO, cancelledAt: antesDeEmpezar(2) }, {}, `${SE_QUEDA}.`, true, false],
+    ['se queda, sin plazo', RETENIDO, { minHoras: null }, `${SE_QUEDA}.`, true, false],
+    ['se queda, plazo en 0', RETENIDO, { minHoras: 0 }, `${SE_QUEDA}.`, true, false],
+    ['sin decidir', {}, {}, 'Estudio Demo canceló tu reservación. El negocio todavía no decide qué pasa con tus $300.', true, true],
+    ['«Sí vino»: ya se lo descontaron en la caja', { depositSettledAt: CITA }, {}, null, false, false],
+  ])('al cancelar, %s', (_caso, fila, { tipo = 'RESERVACION', minHoras = 2 }, intro, correo, whatsApp) => {
+    expect(loQuePasoConSuDeposito(pagada(fila), { venueName: 'Estudio Demo', tipo, minHoras })).toEqual({ intro, correo, whatsApp })
+  })
+
+  describe('avisarClaseCancelada', () => {
+    const avisa = async (...filas: Fila[]) => {
+      P.reservation.findMany.mockResolvedValue(filas.map(f => pagada(f)))
+      await avisarClaseCancelada({ venueId: 'v1', reservationIds: ['r1'], tipo: 'RESERVACION' })
+      return mockCancelada.mock.calls[0]?.[1]
+    }
+
+    it('devuelto: lo dice en los dos avisos, y «Motivo» sólo sale si regresó la clase a su paquete', async () => {
+      expect(await avisa({ refundStatus: 'PENDING' })).toMatchObject({
+        intro: `Estudio Uno canceló tu reservación. ${REGRESA}`,
+        reason: null,
+      })
+      expect(mockWhatsCancelada).toHaveBeenCalledTimes(1)
+
+      mockCancelada.mockClear()
+      P.creditTransaction.findMany.mockResolvedValue([{ reservationId: 'r1' }] as any)
+      expect(await avisa({ refundStatus: 'PENDING' })).toMatchObject({ reason: 'Ya regresamos la clase a tu paquete.' })
+    })
+
+    it('el negocio se queda con él: sólo correo', async () => {
+      expect(await avisa(RETENIDO)).toMatchObject({ intro: `${SE_QUEDA} porque se canceló con menos de 2 h.` })
+      expect(mockWhatsCancelada).not.toHaveBeenCalled()
+    })
+
+    it('«Sí vino»: ninguno', async () => {
+      expect(await avisa({ depositSettledAt: CITA })).toBeUndefined()
+      expect(mockWhatsCancelada).not.toHaveBeenCalled()
+    })
+
+    it('sin depósito, igual que siempre', async () => {
+      const datos = await avisa(SIN_DEPOSITO)
+      expect(datos).toMatchObject({ reason: 'Estudio Uno canceló tu reservación.' })
+      expect(datos.intro).toBeUndefined()
+    })
+
+    it('si no se pueden leer los ajustes, sale sin el motivo', async () => {
+      mockAjustes.mockRejectedValue(new Error('sin base'))
+      expect(await avisa(RETENIDO)).toMatchObject({ intro: `${SE_QUEDA}.` })
+    })
+  })
+
+  describe('avisarDecisionDelDeposito: se decidió después, o al marcar «No asistió»', () => {
+    const NO_ASISTIO = { status: 'NO_SHOW', cancelledAt: null }
+    const avisa = async (...filas: Fila[]) => {
+      P.reservation.findMany.mockResolvedValue(filas.map(f => pagada(f)))
+      await avisarDecisionDelDeposito({ venueId: 'v1', reservationIds: ['r1'] })
+      return mockDecision.mock.calls[0]?.[1]
+    }
+    const LO_SUYO = '$300 de tu cita del martes 13 de mayo'
+
+    it.each<[string, Fila, string]>([
+      ['devolución pedida', { refundStatus: 'PENDING' }, `Te regresamos los ${LO_SUYO}.`],
+      ['devuelto, no asistió', { ...NO_ASISTIO, depositStatus: 'REFUNDED', refundStatus: 'SUCCEEDED' }, `Te regresamos los ${LO_SUYO}.`],
+      ['se queda, no asistió', { ...NO_ASISTIO, ...RETENIDO }, `El negocio se queda con los ${LO_SUYO} porque no asististe.`],
+      ['se queda, cancelada tarde', RETENIDO, `El negocio se queda con los ${LO_SUYO} porque se canceló con menos de 2 h.`],
+      [
+        'de una clase',
+        { ...NO_ASISTIO, refundStatus: 'PENDING', classSessionId: 'cs1' },
+        'Te regresamos los $300 de tu clase del martes 13 de mayo.',
+      ],
+    ])('%s', async (_caso, fila, mensaje) => {
+      expect(await avisa(fila)).toEqual({
+        customerName: 'Ana',
+        venueName: 'Estudio Uno',
+        confirmationCode: 'RES-AAA111',
+        asunto: 'Tu depósito',
+        mensaje,
+      })
+      expect(mockDecision.mock.calls[0][0]).toBe('ana@correo.mx')
+      expect(mockWhatsCancelada).not.toHaveBeenCalled()
+    })
+
+    it('si lo pidió el personal, el asunto dice «Tu anticipo»', async () => {
+      expect(await avisa({ refundStatus: 'PENDING', depositRequestedAt: CITA })).toMatchObject({ asunto: 'Tu anticipo' })
+    })
+
+    it.each<[string, Fila]>([
+      ['el banco no la aceptó', { refundStatus: 'FAILED' }],
+      ['sigue sin decidir', {}],
+      ['ya se lo descontaron en la caja', { depositSettledAt: CITA }],
+      ['no tiene correo', { refundStatus: 'PENDING', guestEmail: null }],
+      ['reservó con un pase', { refundStatus: 'PENDING', aggregatorBooking: { id: 'ab1' } }],
+    ])('%s: no sale nada', async (_caso, fila) => {
+      expect(await avisa(fila)).toBeUndefined()
+    })
+
+    it('uno que falla no detiene a los demás ni lanza', async () => {
+      mockDecision.mockRejectedValueOnce(new Error('resend caído'))
+      await avisa({ refundStatus: 'PENDING' }, { id: 'r2', refundStatus: 'PENDING', guestEmail: 'b@correo.mx' })
+      expect(mockDecision.mock.calls.map(([correo]) => correo)).toEqual(['ana@correo.mx', 'b@correo.mx'])
+    })
   })
 })

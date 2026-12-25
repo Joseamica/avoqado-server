@@ -9,6 +9,7 @@ import { NotFoundError } from '@/errors/AppError'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { devolucionPedida, devolverDepositoPedido } from '@/services/payments/devolucionDelDeposito'
 import { conPlazo } from '@/utils/conPlazo'
+import { avisarDecisionDelDeposito } from './avisosDeClase'
 import { depositoSinDecidir } from './preguntaDelAnticipo'
 
 const ACCION = {
@@ -93,13 +94,13 @@ export async function decidirDeposito(
   return { cita: await tx.reservation.update({ where: { id, venueId }, data }), resultado: 'APLICADA' }
 }
 
-/** Lo que sigue a una decisión ya guardada: su bitácora y, si se devuelve, mandarla. Nunca lanza: lo decidido ya quedó. */
+/** Lo que sigue a una decisión ya guardada: su bitácora, mandar la devolución y avisarle al CLIENTE. Nunca lanza: lo decidido ya quedó. */
 export async function trasDecidir(a: {
   cita: Reservation
   decision: DecisionDelDeposito
   staffId: string
   procedencia?: Record<string, string>
-  /** Avisarle al CLIENTE. Todavía sin efecto: se conecta con su aviso (tarea 8 del plan). */
+  /** Avisarle al CLIENTE, si no vino o su cita ya estaba cancelada. No al cancelarla (su aviso ya lo dice) ni en lo que contesta la caja. */
   avisar?: boolean
   datos?: Record<string, unknown>
 }): Promise<void> {
@@ -112,12 +113,15 @@ export async function trasDecidir(a: {
     entityId: cita.id,
     data: { confirmationCode: cita.confirmationCode, amount: cita.depositAmount?.toFixed(2), ...a.datos, ...a.procedencia },
   })
-  if (decision !== 'REFUND') return
   // Ya quedó pedida: si esto falla, la manda el reintento (`reintentarDevolucionesPedidas`).
-  try {
-    // hz:0e9fdf20:D1: si Stripe no contesta en 10 s, la ficha dice «en proceso» y el intento sigue solo.
-    await conPlazo(devolverDepositoPedido(cita.id, cita.venueId), 10_000)
-  } catch (error) {
-    logger.error('[ANTICIPO] La devolución quedó pedida, pero sin confirmar', { reservationId: cita.id, error })
-  }
+  if (decision === 'REFUND')
+    try {
+      // hz:0e9fdf20:D1: si Stripe no contesta en 10 s, la ficha dice «en proceso» y el intento sigue solo.
+      await conPlazo(devolverDepositoPedido(cita.id, cita.venueId), 10_000)
+    } catch (error) {
+      logger.error('[ANTICIPO] La devolución quedó pedida, pero sin confirmar', { reservationId: cita.id, error })
+    }
+  // Después de intentarla: si el banco no la aceptó, no se le dice que se le regresó.
+  if (a.avisar && (cita.status === 'NO_SHOW' || cita.status === 'CANCELLED'))
+    void avisarDecisionDelDeposito({ venueId: cita.venueId, reservationIds: [cita.id] })
 }
