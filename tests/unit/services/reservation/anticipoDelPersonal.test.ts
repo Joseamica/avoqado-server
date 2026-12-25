@@ -239,10 +239,10 @@ describe('anticipoEnLaFicha', () => {
     mockCuenta.mockResolvedValue(null)
   })
 
-  it('se puede pedir: hasta cuánto, sin motivo ni liga', async () => {
+  it('se puede pedir: desde cuánto y hasta cuánto, sin motivo ni liga', async () => {
     const { depositPayUrl, depositRequestable } = await anticipoEnLaFicha(cita() as any)
     expect(depositPayUrl).toBeNull()
-    expect(depositRequestable).toEqual({ ok: true, motivo: null, max: pesos('350.5') })
+    expect(depositRequestable).toEqual({ ok: true, motivo: null, code: null, min: pesos(10), max: pesos('350.5') })
   })
 
   it('el máximo nunca pasa del tope del cobro en línea', async () => {
@@ -255,6 +255,8 @@ describe('anticipoEnLaFicha', () => {
     expect((await anticipoEnLaFicha(cita() as any)).depositRequestable).toEqual({
       ok: false,
       motivo: 'Para pedir anticipos conecta tus cobros en línea.',
+      code: 'DEPOSIT_ONLINE_CHARGES_REQUIRED',
+      min: null,
       max: null,
     })
   })
@@ -271,7 +273,13 @@ describe('anticipoEnLaFicha', () => {
 
     const r = await anticipoEnLaFicha(pedida as any)
     expect(r.depositPayUrl).toMatch(/\/mi-estudio\?manage=secreto%201$/)
-    expect(r.depositRequestable).toEqual({ ok: false, motivo: 'Ya se pidió un anticipo de $300 para esta cita.', max: null })
+    expect(r.depositRequestable).toEqual({
+      ok: false,
+      motivo: 'Ya se pidió un anticipo de $300 para esta cita.',
+      code: 'DEPOSIT_ALREADY_REQUESTED',
+      min: null,
+      max: null,
+    })
   })
 
   it('pedido, pero ya no se puede pagar en línea: no trae liga', async () => {

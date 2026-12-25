@@ -712,7 +712,7 @@ describe('D1 · pedir un anticipo (integration, real DB)', () => {
         depositRequestedAt: null,
         depositLinkSentAt: null,
         depositPayUrl: null,
-        depositRequestable: { ok: true, motivo: null, max: '1550.5' },
+        depositRequestable: { ok: true, motivo: null, code: null, min: '10', max: '1550.5' },
       })
     })
 

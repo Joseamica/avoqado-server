@@ -237,13 +237,16 @@ export async function anticipoEnLaFicha(cita: CitaConAnticipo & Pick<Reservation
   })
   const pagable = await depositPayable(cita)
   const venue = pagable.ok ? await prisma.venue.findUnique({ where: { id: venueId }, select: { slug: true } }) : null
+  const topes = topesDelCobro()
   return {
     depositPayUrl: venue ? ligaDeLaReserva(venue.slug, cita.cancelSecret) : null,
     depositPayable: pagable,
     depositRequestable: {
       ok: !rechazo,
       motivo: rechazo?.message ?? null,
-      max: total && Prisma.Decimal.min(total, topesDelCobro().max),
+      code: rechazo?.code ?? null,
+      min: total && topes.min,
+      max: total && Prisma.Decimal.min(total, topes.max),
     },
     depositQuestion: loPidioElPersonal(cita) ? await preguntaDeLaCaja(cita) : null,
   }
