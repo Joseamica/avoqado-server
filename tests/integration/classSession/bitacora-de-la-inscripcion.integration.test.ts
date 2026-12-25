@@ -7,6 +7,9 @@ import { createClassReservation } from '@/controllers/public/reservation.public.
 import { addAttendee, removeAttendee } from '@/services/dashboard/classSession.dashboard.service'
 import prisma from '@/utils/prismaClient'
 
+// El arranque de integración la sustituye por una de mentira; aquí es justo lo que se prueba.
+jest.mock('@/services/dashboard/activity-log.service', () => jest.requireActual('@/services/dashboard/activity-log.service'))
+
 const RUN = `bitacora-clase-${Date.now()}-${process.pid}`
 let orgId: string | undefined
 let venueId: string
