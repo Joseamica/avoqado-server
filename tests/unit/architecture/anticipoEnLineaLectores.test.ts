@@ -297,6 +297,8 @@ const LECTORES: Record<string, Decision> = {
   'services/tpv/avisoDeCobroTardio.ts': 'IGUAL: importe por id; repetidos sólo con tarjeta',
   'services/tpv/avisoDelBancoComprobado.ts': 'IGUAL: sólo cobros con tarjeta del comercio',
   'services/tpv/avisoDelMotor.ts': 'IGUAL: busca el cobro por el folio del motor',
+  'services/tpv/cuentasPorCobrar.service.ts':
+    'IGUAL: lo que falta de cada cuenta en la lista de la terminal; el anticipo ya pagado lo baja',
   'services/tpv/devolucionDelMotor.ts': 'IGUAL: busca la venta con tarjeta del motor por su folio o su autorización',
   'services/tpv/blumon-webhook.service.ts': 'IGUAL: empareja por operación, referencia y comercio',
   'services/tpv/evidenciaPositivaSql.ts': 'IGUAL: sólo cobros con tarjeta de la solicitud',
