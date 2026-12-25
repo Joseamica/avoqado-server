@@ -142,6 +142,7 @@ import {
   pinScreenLockLearnRateLimiter,
   pinAltaDactilarRateLimiter,
 } from '../middlewares/pin-login-rate-limit.middleware'
+import { emailRateLimiter } from '../middlewares/password-reset-rate-limit.middleware'
 import * as dactilarMobileController from '../controllers/mobile/dactilar.mobile.controller'
 import {
   empezarAltaSchema,
@@ -664,9 +665,9 @@ router.delete('/account', authenticateTokenMiddleware, authMobileController.dele
 /**
  * POST /api/v1/mobile/auth/request-reset
  * Request a password reset email.
- * Always returns success (security: no user enumeration).
+ * Same answer whether or not the account exists; shares the dashboard's per-email limit (429).
  */
-router.post('/auth/request-reset', authMobileController.requestReset)
+router.post('/auth/request-reset', emailRateLimiter, authMobileController.requestReset)
 
 // ============================================================================
 // ORDER MANAGEMENT
