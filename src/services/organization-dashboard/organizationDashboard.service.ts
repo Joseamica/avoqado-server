@@ -4203,7 +4203,7 @@ class OrganizationDashboardService {
         isLocked: (t as any).isLocked ?? false,
         assignedMerchantIds: (t as any).assignedMerchantIds ?? [],
         activatedAt: (t as any).activatedAt ?? null,
-        activationCode: (t as any).activationCode ?? null,
+        activationCode: null, // el código sale en «Generar código», no en la lista (hz:7d798c6d:D1); la llave se queda por contrato
         activationCodeExpiry: (t as any).activationCodeExpiry ?? null,
         // El identificador que el propio aparato reporta (`X-Device-Id`), no el serial impreso.
         // Es lo que ata una terminal a sus SESIONES, y por tanto lo que permite «sacar esta

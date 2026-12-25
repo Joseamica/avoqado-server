@@ -1004,11 +1004,11 @@
       },
       {
         "pagina": "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "cbf6b96d234ecd0e8adf8925bc38817182809015"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "android/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3"
+        "sourceRef": "6f12e45c52832fb3162dac5b880d68e93bef8b31"
       },
       {
         "pagina": "android/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo",
@@ -1040,11 +1040,11 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "cbf6b96d234ecd0e8adf8925bc38817182809015"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "windows/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3"
+        "sourceRef": "6f12e45c52832fb3162dac5b880d68e93bef8b31"
       },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
@@ -1872,11 +1872,11 @@
       },
       {
         "pagina": "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "cbf6b96d234ecd0e8adf8925bc38817182809015"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "android/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3"
+        "sourceRef": "6f12e45c52832fb3162dac5b880d68e93bef8b31"
       },
       {
         "pagina": "android/pedidos-en-linea/pedidos-para-la-salida-de-una-clase",
@@ -1920,11 +1920,11 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "cbf6b96d234ecd0e8adf8925bc38817182809015"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "windows/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3"
+        "sourceRef": "6f12e45c52832fb3162dac5b880d68e93bef8b31"
       },
       {
         "pagina": "windows/pedidos-en-linea/pedidos-para-la-salida-de-una-clase",
@@ -1946,7 +1946,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/designsystem/components/PlanGate.kt": [
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
@@ -1962,7 +1962,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
@@ -3672,7 +3672,7 @@
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
@@ -3724,7 +3724,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
@@ -3774,7 +3774,7 @@
       },
       {
         "pagina": "android/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3"
+        "sourceRef": "6f12e45c52832fb3162dac5b880d68e93bef8b31"
       },
       {
         "pagina": "android/pedidos-en-linea/pedidos-para-la-salida-de-una-clase",
@@ -3790,7 +3790,7 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3"
+        "sourceRef": "6f12e45c52832fb3162dac5b880d68e93bef8b31"
       },
       {
         "pagina": "windows/pedidos-en-linea/pedidos-para-la-salida-de-una-clase",
@@ -3804,11 +3804,11 @@
       },
       {
         "pagina": "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "cbf6b96d234ecd0e8adf8925bc38817182809015"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "android/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3"
+        "sourceRef": "6f12e45c52832fb3162dac5b880d68e93bef8b31"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
@@ -3816,11 +3816,11 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "cbf6b96d234ecd0e8adf8925bc38817182809015"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "windows/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3"
+        "sourceRef": "6f12e45c52832fb3162dac5b880d68e93bef8b31"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/onlineorders/data/VentanaALaVista.kt": [
@@ -3850,19 +3850,19 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/onlineorders/presentation/AlLlegar.kt": [
       {
         "pagina": "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "cbf6b96d234ecd0e8adf8925bc38817182809015"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "android/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3"
+        "sourceRef": "6f12e45c52832fb3162dac5b880d68e93bef8b31"
       },
       {
         "pagina": "windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "cbf6b96d234ecd0e8adf8925bc38817182809015"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "windows/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3"
+        "sourceRef": "6f12e45c52832fb3162dac5b880d68e93bef8b31"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/onlineorders/presentation/BannerDeComandaIncompleta.kt": [
@@ -3902,11 +3902,11 @@
       },
       {
         "pagina": "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "cbf6b96d234ecd0e8adf8925bc38817182809015"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "android/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3"
+        "sourceRef": "6f12e45c52832fb3162dac5b880d68e93bef8b31"
       },
       {
         "pagina": "android/pedidos-en-linea/pedidos-para-la-salida-de-una-clase",
@@ -3918,11 +3918,11 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "cbf6b96d234ecd0e8adf8925bc38817182809015"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "windows/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3"
+        "sourceRef": "6f12e45c52832fb3162dac5b880d68e93bef8b31"
       },
       {
         "pagina": "windows/pedidos-en-linea/pedidos-para-la-salida-de-una-clase",
@@ -3942,11 +3942,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/onlineorders/presentation/GuardadoCard.kt": [
       {
         "pagina": "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "cbf6b96d234ecd0e8adf8925bc38817182809015"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "android/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3"
+        "sourceRef": "6f12e45c52832fb3162dac5b880d68e93bef8b31"
       },
       {
         "pagina": "android/pedidos-en-linea/pedidos-para-la-salida-de-una-clase",
@@ -3954,11 +3954,11 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "cbf6b96d234ecd0e8adf8925bc38817182809015"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "windows/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3"
+        "sourceRef": "6f12e45c52832fb3162dac5b880d68e93bef8b31"
       },
       {
         "pagina": "windows/pedidos-en-linea/pedidos-para-la-salida-de-una-clase",
@@ -3992,11 +3992,11 @@
       },
       {
         "pagina": "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "cbf6b96d234ecd0e8adf8925bc38817182809015"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "android/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3"
+        "sourceRef": "6f12e45c52832fb3162dac5b880d68e93bef8b31"
       },
       {
         "pagina": "android/pedidos-en-linea/pedidos-para-la-salida-de-una-clase",
@@ -4008,11 +4008,11 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "cbf6b96d234ecd0e8adf8925bc38817182809015"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "windows/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3"
+        "sourceRef": "6f12e45c52832fb3162dac5b880d68e93bef8b31"
       },
       {
         "pagina": "windows/pedidos-en-linea/pedidos-para-la-salida-de-una-clase",
@@ -4022,11 +4022,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/onlineorders/presentation/SinToqueRepetido.kt": [
       {
         "pagina": "android/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3"
+        "sourceRef": "6f12e45c52832fb3162dac5b880d68e93bef8b31"
       },
       {
         "pagina": "windows/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3"
+        "sourceRef": "6f12e45c52832fb3162dac5b880d68e93bef8b31"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt": [
@@ -4056,11 +4056,11 @@
       },
       {
         "pagina": "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "cbf6b96d234ecd0e8adf8925bc38817182809015"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "android/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3"
+        "sourceRef": "6f12e45c52832fb3162dac5b880d68e93bef8b31"
       },
       {
         "pagina": "android/pedidos-en-linea/pedidos-para-la-salida-de-una-clase",
@@ -4104,11 +4104,11 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "cbf6b96d234ecd0e8adf8925bc38817182809015"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "windows/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3"
+        "sourceRef": "6f12e45c52832fb3162dac5b880d68e93bef8b31"
       },
       {
         "pagina": "windows/pedidos-en-linea/pedidos-para-la-salida-de-una-clase",
@@ -4530,7 +4530,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt": [
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "android/reservas/atender-una-cita",
@@ -4554,7 +4554,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
@@ -4744,7 +4744,7 @@
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
@@ -4832,7 +4832,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
@@ -5264,11 +5264,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/cart/AtajoDePuntos.kt": [
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/cart/CambiosDeVales.kt": [
@@ -5338,7 +5338,7 @@
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "android/lealtad/premio-de-sellos-sin-escanear",
@@ -5402,7 +5402,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "windows/lealtad/premio-de-sellos-sin-escanear",
@@ -5436,7 +5436,7 @@
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "android/lealtad/premio-de-sellos-sin-escanear",
@@ -5480,7 +5480,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "windows/lealtad/premio-de-sellos-sin-escanear",
@@ -5574,7 +5574,7 @@
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "android/lealtad/premio-de-sellos-sin-escanear",
@@ -5658,7 +5658,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "windows/lealtad/premio-de-sellos-sin-escanear",
@@ -5700,11 +5700,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CuentaDelAtajo.kt": [
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt": [
@@ -5776,7 +5776,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/checkout/UsarPuntosModal.kt": [
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
@@ -5784,7 +5784,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
@@ -7238,7 +7238,7 @@
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
@@ -7258,7 +7258,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
@@ -7458,7 +7458,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/data/TableModels.kt": [
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "android/mesas/colores-de-mesa-por-tiempo",
@@ -7466,7 +7466,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "windows/mesas/colores-de-mesa-por-tiempo",
@@ -7652,11 +7652,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/presentation/RewardsDialog.kt": [
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/presentation/SaldoSinRed.kt": [
@@ -7710,7 +7710,7 @@
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "android/mesas/abrir-cuenta-sin-mesa",
@@ -7766,7 +7766,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "windows/mesas/abrir-cuenta-sin-mesa",
@@ -7824,7 +7824,7 @@
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
@@ -7868,7 +7868,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
@@ -7898,7 +7898,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt": [
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "android/mesas/abrir-cuenta-sin-mesa",
@@ -7934,7 +7934,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "windows/mesas/abrir-cuenta-sin-mesa",
@@ -8454,7 +8454,7 @@
     "avoqado-android:avoqado-server/src/routes/dashboard.routes.ts": [
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "android/reservas/atender-una-cita",
@@ -8474,7 +8474,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "windows/maquina-de-efectivo/esperando-a-la-maquina",
@@ -8728,7 +8728,7 @@
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "android/lealtad/sello-que-no-se-sumo",
@@ -8944,7 +8944,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "windows/lealtad/sello-que-no-se-sumo",
@@ -9066,11 +9066,11 @@
       },
       {
         "pagina": "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "cbf6b96d234ecd0e8adf8925bc38817182809015"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "android/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3"
+        "sourceRef": "6f12e45c52832fb3162dac5b880d68e93bef8b31"
       },
       {
         "pagina": "android/pedidos-en-linea/pedidos-para-la-salida-de-una-clase",
@@ -9082,11 +9082,11 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "cbf6b96d234ecd0e8adf8925bc38817182809015"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "windows/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3"
+        "sourceRef": "6f12e45c52832fb3162dac5b880d68e93bef8b31"
       },
       {
         "pagina": "windows/pedidos-en-linea/pedidos-para-la-salida-de-una-clase",
@@ -9140,7 +9140,7 @@
       },
       {
         "pagina": "android/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3"
+        "sourceRef": "6f12e45c52832fb3162dac5b880d68e93bef8b31"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
@@ -9148,7 +9148,7 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3"
+        "sourceRef": "6f12e45c52832fb3162dac5b880d68e93bef8b31"
       }
     ],
     "avoqado-android:avoqado-server/src/services/dashboard/correoDeLaOrden.service.ts": [
@@ -9440,11 +9440,11 @@
     "avoqado-android:avoqado-server/src/services/mobile/loyalty.mobile.service.ts": [
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       }
     ],
     "avoqado-android:avoqado-server/src/services/mobile/order.mobile.service.ts": [
@@ -9454,7 +9454,7 @@
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "android/lealtad/sello-que-no-se-sumo",
@@ -9478,7 +9478,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "windows/lealtad/sello-que-no-se-sumo",
@@ -9604,31 +9604,31 @@
     "avoqado-android:avoqado-server/src/services/online-ordering/alLlegar/listaDeLaCaja.ts": [
       {
         "pagina": "android/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3"
+        "sourceRef": "6f12e45c52832fb3162dac5b880d68e93bef8b31"
       },
       {
         "pagina": "windows/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3"
+        "sourceRef": "6f12e45c52832fb3162dac5b880d68e93bef8b31"
       }
     ],
     "avoqado-android:avoqado-server/src/services/online-ordering/alLlegar/pagadosSenal.ts": [
       {
         "pagina": "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "cbf6b96d234ecd0e8adf8925bc38817182809015"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "cbf6b96d234ecd0e8adf8925bc38817182809015"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       }
     ],
     "avoqado-android:avoqado-server/src/services/online-ordering/alLlegar/yaLlego.service.ts": [
       {
         "pagina": "android/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3"
+        "sourceRef": "6f12e45c52832fb3162dac5b880d68e93bef8b31"
       },
       {
         "pagina": "windows/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3"
+        "sourceRef": "6f12e45c52832fb3162dac5b880d68e93bef8b31"
       }
     ],
     "avoqado-android:avoqado-server/src/services/online-ordering/card/confirm.service.ts": [
@@ -9644,11 +9644,11 @@
     "avoqado-android:avoqado-server/src/services/online-ordering/card/devuelto.ts": [
       {
         "pagina": "android/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3"
+        "sourceRef": "6f12e45c52832fb3162dac5b880d68e93bef8b31"
       },
       {
         "pagina": "windows/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3"
+        "sourceRef": "6f12e45c52832fb3162dac5b880d68e93bef8b31"
       }
     ],
     "avoqado-android:avoqado-server/src/services/online-ordering/card/guards.ts": [
@@ -9658,7 +9658,7 @@
       },
       {
         "pagina": "android/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3"
+        "sourceRef": "6f12e45c52832fb3162dac5b880d68e93bef8b31"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
@@ -9666,7 +9666,7 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3"
+        "sourceRef": "6f12e45c52832fb3162dac5b880d68e93bef8b31"
       }
     ],
     "avoqado-android:avoqado-server/src/services/online-ordering/card/merchant.ts": [
@@ -9790,11 +9790,11 @@
     "avoqado-android:avoqado-server/src/services/online-ordering/salida/ventanaDeSalida.ts": [
       {
         "pagina": "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "cbf6b96d234ecd0e8adf8925bc38817182809015"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "android/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3"
+        "sourceRef": "6f12e45c52832fb3162dac5b880d68e93bef8b31"
       },
       {
         "pagina": "android/pedidos-en-linea/pedidos-para-la-salida-de-una-clase",
@@ -9802,11 +9802,11 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "cbf6b96d234ecd0e8adf8925bc38817182809015"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "windows/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3"
+        "sourceRef": "6f12e45c52832fb3162dac5b880d68e93bef8b31"
       },
       {
         "pagina": "windows/pedidos-en-linea/pedidos-para-la-salida-de-una-clase",
@@ -10030,11 +10030,11 @@
     "avoqado-android:avoqado-server/src/services/terminal-payment.service.ts": [
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       }
     ],
     "avoqado-android:avoqado-web-dashboard/src/components/Sidebar/app-sidebar.tsx": [
@@ -10062,11 +10062,11 @@
       },
       {
         "pagina": "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "cbf6b96d234ecd0e8adf8925bc38817182809015"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "android/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3"
+        "sourceRef": "6f12e45c52832fb3162dac5b880d68e93bef8b31"
       },
       {
         "pagina": "android/pedidos-en-linea/pedidos-para-la-salida-de-una-clase",
@@ -10078,11 +10078,11 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "cbf6b96d234ecd0e8adf8925bc38817182809015"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "windows/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3"
+        "sourceRef": "6f12e45c52832fb3162dac5b880d68e93bef8b31"
       },
       {
         "pagina": "windows/pedidos-en-linea/pedidos-para-la-salida-de-una-clase",
@@ -10382,7 +10382,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
@@ -10762,11 +10762,11 @@
       },
       {
         "pagina": "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8c0f0216a97f908779c261fff336782340057d12"
+        "sourceRef": "c582981d2a5cade6e1763634326f9251ee914d0f"
       },
       {
         "pagina": "tpv/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "4ca84629a4762a70bd34523ea4c1ccac3f3890fa"
+        "sourceRef": "39cf1cfa8e32acb34e252b15f9eb8e0cb615215a"
       },
       {
         "pagina": "tpv/pedidos-en-linea/pedidos-para-la-salida-de-una-clase",
@@ -11146,7 +11146,7 @@
       },
       {
         "pagina": "tpv/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "4ca84629a4762a70bd34523ea4c1ccac3f3890fa"
+        "sourceRef": "39cf1cfa8e32acb34e252b15f9eb8e0cb615215a"
       },
       {
         "pagina": "tpv/pedidos-en-linea/pedidos-para-la-salida-de-una-clase",
@@ -11166,11 +11166,11 @@
       },
       {
         "pagina": "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8c0f0216a97f908779c261fff336782340057d12"
+        "sourceRef": "c582981d2a5cade6e1763634326f9251ee914d0f"
       },
       {
         "pagina": "tpv/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "4ca84629a4762a70bd34523ea4c1ccac3f3890fa"
+        "sourceRef": "39cf1cfa8e32acb34e252b15f9eb8e0cb615215a"
       },
       {
         "pagina": "tpv/pedidos-en-linea/pedidos-para-la-salida-de-una-clase",
@@ -11184,11 +11184,11 @@
       },
       {
         "pagina": "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8c0f0216a97f908779c261fff336782340057d12"
+        "sourceRef": "c582981d2a5cade6e1763634326f9251ee914d0f"
       },
       {
         "pagina": "tpv/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "4ca84629a4762a70bd34523ea4c1ccac3f3890fa"
+        "sourceRef": "39cf1cfa8e32acb34e252b15f9eb8e0cb615215a"
       },
       {
         "pagina": "tpv/pedidos-en-linea/pedidos-para-la-salida-de-una-clase",
@@ -12328,11 +12328,11 @@
       },
       {
         "pagina": "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8c0f0216a97f908779c261fff336782340057d12"
+        "sourceRef": "c582981d2a5cade6e1763634326f9251ee914d0f"
       },
       {
         "pagina": "tpv/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "4ca84629a4762a70bd34523ea4c1ccac3f3890fa"
+        "sourceRef": "39cf1cfa8e32acb34e252b15f9eb8e0cb615215a"
       },
       {
         "pagina": "tpv/pedidos-en-linea/pedidos-para-la-salida-de-una-clase",
@@ -12342,7 +12342,7 @@
     "avoqado-tpv:avoqado-server/src/services/credits/paqueteDelPedido.ts": [
       {
         "pagina": "tpv/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "4ca84629a4762a70bd34523ea4c1ccac3f3890fa"
+        "sourceRef": "39cf1cfa8e32acb34e252b15f9eb8e0cb615215a"
       }
     ],
     "avoqado-tpv:avoqado-server/src/services/dashboard/commission/commission-utils.ts": [
@@ -12376,11 +12376,11 @@
     "avoqado-tpv:avoqado-server/src/services/mobile/permission-override.mobile.service.ts": [
       {
         "pagina": "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8c0f0216a97f908779c261fff336782340057d12"
+        "sourceRef": "c582981d2a5cade6e1763634326f9251ee914d0f"
       },
       {
         "pagina": "tpv/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "4ca84629a4762a70bd34523ea4c1ccac3f3890fa"
+        "sourceRef": "39cf1cfa8e32acb34e252b15f9eb8e0cb615215a"
       }
     ],
     "avoqado-tpv:avoqado-server/src/services/mobile/separarCuenta/unirPartes.ts": [
@@ -12412,19 +12412,19 @@
     "avoqado-tpv:avoqado-server/src/services/online-ordering/alLlegar/listaDeLaCaja.ts": [
       {
         "pagina": "tpv/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "4ca84629a4762a70bd34523ea4c1ccac3f3890fa"
+        "sourceRef": "39cf1cfa8e32acb34e252b15f9eb8e0cb615215a"
       }
     ],
     "avoqado-tpv:avoqado-server/src/services/online-ordering/alLlegar/pagadosSenal.ts": [
       {
         "pagina": "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8c0f0216a97f908779c261fff336782340057d12"
+        "sourceRef": "c582981d2a5cade6e1763634326f9251ee914d0f"
       }
     ],
     "avoqado-tpv:avoqado-server/src/services/online-ordering/alLlegar/yaLlego.service.ts": [
       {
         "pagina": "tpv/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "4ca84629a4762a70bd34523ea4c1ccac3f3890fa"
+        "sourceRef": "39cf1cfa8e32acb34e252b15f9eb8e0cb615215a"
       }
     ],
     "avoqado-tpv:avoqado-server/src/services/online-ordering/card/confirm.service.ts": [
@@ -12436,13 +12436,13 @@
     "avoqado-tpv:avoqado-server/src/services/online-ordering/card/devuelto.ts": [
       {
         "pagina": "tpv/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "4ca84629a4762a70bd34523ea4c1ccac3f3890fa"
+        "sourceRef": "39cf1cfa8e32acb34e252b15f9eb8e0cb615215a"
       }
     ],
     "avoqado-tpv:avoqado-server/src/services/online-ordering/card/guards.ts": [
       {
         "pagina": "tpv/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "4ca84629a4762a70bd34523ea4c1ccac3f3890fa"
+        "sourceRef": "39cf1cfa8e32acb34e252b15f9eb8e0cb615215a"
       }
     ],
     "avoqado-tpv:avoqado-server/src/services/online-ordering/card/merchant.ts": [
@@ -12512,11 +12512,11 @@
     "avoqado-tpv:avoqado-server/src/services/online-ordering/salida/ventanaDeSalida.ts": [
       {
         "pagina": "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8c0f0216a97f908779c261fff336782340057d12"
+        "sourceRef": "c582981d2a5cade6e1763634326f9251ee914d0f"
       },
       {
         "pagina": "tpv/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "4ca84629a4762a70bd34523ea4c1ccac3f3890fa"
+        "sourceRef": "39cf1cfa8e32acb34e252b15f9eb8e0cb615215a"
       },
       {
         "pagina": "tpv/pedidos-en-linea/pedidos-para-la-salida-de-una-clase",
@@ -12600,11 +12600,11 @@
       },
       {
         "pagina": "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "8c0f0216a97f908779c261fff336782340057d12"
+        "sourceRef": "c582981d2a5cade6e1763634326f9251ee914d0f"
       },
       {
         "pagina": "tpv/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "4ca84629a4762a70bd34523ea4c1ccac3f3890fa"
+        "sourceRef": "39cf1cfa8e32acb34e252b15f9eb8e0cb615215a"
       },
       {
         "pagina": "tpv/pedidos-en-linea/pedidos-para-la-salida-de-una-clase",
@@ -12614,13 +12614,13 @@
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/articles/presentation/ArticlesViewModel.kt": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/articles/presentation/creditpacks/CreditPackFormSheet.kt": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/auth/presentation/AppState.kt": [
@@ -12650,13 +12650,13 @@
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsViewModel.kt": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/onlineorders/data/VigilanteDePedidosEnLinea.kt": [
       {
         "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt (origin/develop 5bb2ff5d1)": [
@@ -12708,31 +12708,31 @@
     "avoqado-web-dashboard:avoqado-booking-widget/src/components/BookingFlow.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-booking-widget/src/components/ConfirmarReserva.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-booking-widget/src/components/CustomerPortal.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-booking-widget/src/components/ui/PaqueteExtras.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-booking-widget/src/i18n/es.json": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
@@ -12742,19 +12742,19 @@
     "avoqado-web-dashboard:avoqado-booking-widget/src/lib/credits.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-booking-widget/src/lib/eleccionDePaquete.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-booking-widget/src/lib/palabras.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-booking-widget/src/order/components/CartScreen.tsx (rama feat/hza5bfc2b4-d1, 12b4ed1)": [
@@ -12772,15 +12772,15 @@
     "avoqado-web-dashboard:avoqado-booking-widget/src/order/i18n/es.json": [
       {
         "pagina": "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/pedidos-pagados-sin-llegada-registrada",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
@@ -12808,7 +12808,7 @@
     "avoqado-web-dashboard:avoqado-server/src/controllers/dashboard/creditPack.dashboard.controller.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/controllers/dashboard/financialConnection.controller.ts": [
@@ -12850,7 +12850,7 @@
     "avoqado-web-dashboard:avoqado-server/src/controllers/mobile/onlineOrders.mobile.controller.ts": [
       {
         "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/controllers/public/cfdi.public.controller.ts": [
@@ -12866,7 +12866,7 @@
     "avoqado-web-dashboard:avoqado-server/src/controllers/public/reservation.public.controller.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
@@ -12898,13 +12898,13 @@
     "avoqado-web-dashboard:avoqado-server/src/jobs/jobSchedules.ts": [
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "89963b174b0a16e2402d95facebcce340dcabc76"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/jobs/loyalty-reconciliation.job.ts": [
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "89963b174b0a16e2402d95facebcce340dcabc76"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/jobs/nightly-sales-summary.job.ts": [
@@ -12948,7 +12948,7 @@
       },
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
@@ -12956,11 +12956,11 @@
       },
       {
         "pagina": "dashboard/reembolsos/registrar-devolucion-de-paquete-hecha-por-fuera",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/reembolsos/retirar-paquete-devuelto-en-la-terminal",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/mcp/tools/payments.ts": [
@@ -13044,7 +13044,7 @@
       },
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "89963b174b0a16e2402d95facebcce340dcabc76"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/clientes/crear-o-editar-grupo-de-clientes",
@@ -13148,7 +13148,7 @@
       },
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
@@ -13156,11 +13156,11 @@
       },
       {
         "pagina": "dashboard/reembolsos/registrar-devolucion-de-paquete-hecha-por-fuera",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/reembolsos/retirar-paquete-devuelto-en-la-terminal",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
@@ -13222,7 +13222,7 @@
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/creditPack.routes.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/financialConnection.routes.ts": [
@@ -13294,15 +13294,15 @@
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/onlineOrdering.dashboard.routes.ts": [
       {
         "pagina": "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/pedidos-pagados-sin-llegada-registrada",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/paymentLink.routes.ts": [
@@ -13396,7 +13396,7 @@
     "avoqado-web-dashboard:avoqado-server/src/schemas/dashboard/creditPack.schema.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/schemas/dashboard/inventory.schema.ts": [
@@ -13454,31 +13454,31 @@
     "avoqado-web-dashboard:avoqado-server/src/services/creditPacks/erroresDelPaquete.ts": [
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/reembolsos/registrar-devolucion-de-paquete-hecha-por-fuera",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/creditPacks/puertaDelPaquete.ts": [
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/reembolsos/registrar-devolucion-de-paquete-hecha-por-fuera",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/reembolsos/retirar-paquete-devuelto-en-la-terminal",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/credits/coberturaDelSaldo.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -13488,19 +13488,19 @@
     "avoqado-web-dashboard:avoqado-server/src/services/credits/ilimitado.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/credits/llaveDelMovimiento.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/credits/paqueteDelPedido.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
@@ -13510,7 +13510,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/credits/paqueteVendible.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -13520,13 +13520,13 @@
     "avoqado-web-dashboard:avoqado-server/src/services/credits/saldosDeLaCompra.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/credits/vigenciaDesdePrimeraClase.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/customers/importar/importarClientas.ts": [
@@ -13568,13 +13568,13 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/creditPack.public.service.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -13650,7 +13650,7 @@
       },
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "89963b174b0a16e2402d95facebcce340dcabc76"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/manualPayment.service.ts": [
@@ -13698,7 +13698,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/product.dashboard.service.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -13854,7 +13854,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
@@ -14022,7 +14022,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/mobile/creditPack.mobile.service.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/mobile/end-of-day.mobile.service.ts": [
@@ -14076,13 +14076,13 @@
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/alLlegar/cajaSignal.service.ts": [
       {
         "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/alLlegar/entregadoSinLlegada.ts": [
       {
         "pagina": "dashboard/pedidos-en-linea/pedidos-pagados-sin-llegada-registrada",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
@@ -14098,7 +14098,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/alLlegar/sinLlegada.ts": [
       {
         "pagina": "dashboard/pedidos-en-linea/pedidos-pagados-sin-llegada-registrada",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
@@ -14108,23 +14108,23 @@
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/alLlegar/tarjetaAlLlegar.ts": [
       {
         "pagina": "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/beneficios.service.ts": [
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "89963b174b0a16e2402d95facebcce340dcabc76"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/card/confirm.service.ts": [
       {
         "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/card/devuelto.ts": [
@@ -14136,7 +14136,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/card/guards.ts": [
       {
         "pagina": "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
@@ -14150,29 +14150,29 @@
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/card/merchant.ts": [
       {
         "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/card/refund.service.ts": [
       {
         "pagina": "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/pedidos-pagados-sin-llegada-registrada",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/constants.ts": [
       {
         "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/folios.service.ts": [
       {
         "pagina": "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
@@ -14182,7 +14182,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/inbox.service.ts": [
       {
         "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/order.service.ts": [
@@ -14204,13 +14204,13 @@
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/salida/oferta.ts": [
       {
         "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/settings.service.ts": [
       {
         "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/transitions.service.ts": [
@@ -14338,7 +14338,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/public/customerPortal.public.service.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/resend.service.ts": [
@@ -14386,7 +14386,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/creditRedemption.service.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/reservationPrepaymentPredicates.ts": [
@@ -14546,19 +14546,19 @@
     "avoqado-web-dashboard:avoqado-server/src/services/wallet/redeemStampReward.service.ts": [
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "89963b174b0a16e2402d95facebcce340dcabc76"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/wallet/selloDeLlegada.service.ts": [
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "89963b174b0a16e2402d95facebcce340dcabc76"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/wallet/stampLedger.service.ts": [
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "89963b174b0a16e2402d95facebcce340dcabc76"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
@@ -14598,13 +14598,13 @@
     "avoqado-web-dashboard:avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/data/VigiaDeFolios.kt": [
       {
         "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt": [
       {
         "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt (origin/main d13a442f)": [
@@ -14642,7 +14642,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -14746,7 +14746,7 @@
       },
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "89963b174b0a16e2402d95facebcce340dcabc76"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/clientes/crear-o-editar-grupo-de-clientes",
@@ -14850,7 +14850,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -14898,7 +14898,7 @@
       },
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
@@ -14906,11 +14906,11 @@
       },
       {
         "pagina": "dashboard/reembolsos/registrar-devolucion-de-paquete-hecha-por-fuera",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/reembolsos/retirar-paquete-devuelto-en-la-terminal",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/reportes/asistencia-a-clases",
@@ -15090,7 +15090,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -15152,7 +15152,7 @@
     "avoqado-web-dashboard:src/hooks/use-online-ordering-status.ts": [
       {
         "pagina": "dashboard/pedidos-en-linea/pedidos-pagados-sin-llegada-registrada",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:src/hooks/useDashboardData.ts": [
@@ -15320,7 +15320,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -15366,7 +15366,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -15382,7 +15382,7 @@
       },
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
@@ -15496,7 +15496,7 @@
       },
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "89963b174b0a16e2402d95facebcce340dcabc76"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/menu.json": [
@@ -15518,7 +15518,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -15540,15 +15540,15 @@
     "avoqado-web-dashboard:src/locales/es/onlineOrdering.json": [
       {
         "pagina": "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/pedidos-pagados-sin-llegada-registrada",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
@@ -15562,15 +15562,15 @@
     "avoqado-web-dashboard:src/locales/es/orders.json": [
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/reembolsos/registrar-devolucion-de-paquete-hecha-por-fuera",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/reembolsos/retirar-paquete-devuelto-en-la-terminal",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
@@ -15588,7 +15588,7 @@
       },
       {
         "pagina": "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
@@ -15792,7 +15792,7 @@
       },
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
@@ -15800,11 +15800,11 @@
       },
       {
         "pagina": "dashboard/reembolsos/registrar-devolucion-de-paquete-hecha-por-fuera",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/reembolsos/retirar-paquete-devuelto-en-la-terminal",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/reportes/historial-de-cocina",
@@ -15868,7 +15868,7 @@
       },
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "89963b174b0a16e2402d95facebcce340dcabc76"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/clientes/crear-o-editar-grupo-de-clientes",
@@ -15940,7 +15940,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/pagos/enviar-recibo-por-correo",
@@ -15952,15 +15952,15 @@
       },
       {
         "pagina": "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/pedidos-pagados-sin-llegada-registrada",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
@@ -16000,7 +16000,7 @@
       },
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
@@ -16008,7 +16008,7 @@
       },
       {
         "pagina": "dashboard/reembolsos/retirar-paquete-devuelto-en-la-terminal",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/reportes/asistencia-a-clases",
@@ -16276,7 +16276,7 @@
     "avoqado-web-dashboard:src/pages/CreditPacks/CambiarVencimiento.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:src/pages/CreditPacks/CreditPackForm.tsx": [
@@ -16286,23 +16286,23 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:src/pages/CreditPacks/CreditPackPurchases.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:src/pages/CreditPacks/CreditPackTransactions.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
@@ -16312,7 +16312,7 @@
     "avoqado-web-dashboard:src/pages/CreditPacks/CreditPacks.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
@@ -16328,25 +16328,25 @@
     "avoqado-web-dashboard:src/pages/CreditPacks/PurchaseOrigin.tsx": [
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:src/pages/CreditPacks/contenidoDelPaquete.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:src/pages/CreditPacks/palabrasDelPaquete.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:src/pages/CreditPacks/paqueteVendible.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:src/pages/Customers/CustomerDetail.tsx": [
@@ -16360,7 +16360,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:src/pages/Customers/CustomerGroups.tsx": [
@@ -16674,19 +16674,19 @@
     "avoqado-web-dashboard:src/pages/Loyalty/WalletCardDesigner.tsx": [
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "89963b174b0a16e2402d95facebcce340dcabc76"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:src/pages/Loyalty/components/ReglasDeSellos.tsx": [
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "89963b174b0a16e2402d95facebcce340dcabc76"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:src/pages/Loyalty/components/useCatalogoDeSellos.ts": [
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "89963b174b0a16e2402d95facebcce340dcabc76"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:src/pages/Menu/Categories/Categories.tsx": [
@@ -16840,7 +16840,7 @@
     "avoqado-web-dashboard:src/pages/OnlineOrdering/OnlineOrderingPage.tsx": [
       {
         "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
@@ -16854,63 +16854,63 @@
     "avoqado-web-dashboard:src/pages/OnlineOrdering/components/CardRefundSheet.tsx": [
       {
         "pagina": "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/pedidos-pagados-sin-llegada-registrada",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:src/pages/OnlineOrdering/components/FolioSections.tsx": [
       {
         "pagina": "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:src/pages/OnlineOrdering/components/InboxTab.tsx": [
       {
         "pagina": "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/pedidos-pagados-sin-llegada-registrada",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:src/pages/OnlineOrdering/components/OrderCard.tsx": [
       {
         "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/pedidos-pagados-sin-llegada-registrada",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:src/pages/OnlineOrdering/components/SettingsTab.tsx": [
       {
         "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:src/pages/OnlineOrdering/lib/marcaDelPedido.ts": [
       {
         "pagina": "dashboard/pedidos-en-linea/pedidos-pagados-sin-llegada-registrada",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:src/pages/Order/OrderDrawerContent.tsx": [
       {
         "pagina": "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/pedidos-pagados-sin-llegada-registrada",
-        "sourceRef": "7af14d6370c9eea85d746b42d9ecd4790f5f8dea"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:src/pages/Order/Orders.tsx": [
@@ -16922,19 +16922,19 @@
     "avoqado-web-dashboard:src/pages/Order/components/PackCaseBanner.tsx": [
       {
         "pagina": "dashboard/reembolsos/retirar-paquete-devuelto-en-la-terminal",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:src/pages/Order/components/PackRefundSheet.tsx": [
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:src/pages/Order/components/sections/ItemsSection.tsx": [
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:src/pages/Organization/components/OrgTerminalDrawer.tsx": [
@@ -16970,7 +16970,7 @@
       },
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
@@ -17736,7 +17736,7 @@
       },
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "89963b174b0a16e2402d95facebcce340dcabc76"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/clientes/crear-o-editar-grupo-de-clientes",
@@ -17844,7 +17844,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -17888,15 +17888,15 @@
       },
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/reembolsos/registrar-devolucion-de-paquete-hecha-por-fuera",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/reembolsos/retirar-paquete-devuelto-en-la-terminal",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
@@ -18038,7 +18038,7 @@
     "avoqado-web-dashboard:src/types/creditPack.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+        "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
     "avoqado-web-dashboard:src/utils/dashboard-comparison.ts": [

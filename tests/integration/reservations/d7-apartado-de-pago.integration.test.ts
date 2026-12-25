@@ -211,7 +211,7 @@ describe('D7 · el apartado de una cita por pagar en el choque final de profesio
     const existente = await citaExistente(a(3, 7))
     await expect(moverA(existente.id, a(3, 10))).rejects.toMatchObject({
       statusCode: 409,
-      message: 'Este horario está apartado para este miembro del equipo: una clienta lo está pagando en línea.',
+      message: 'Este horario está apartado para este miembro del equipo: un cliente lo está pagando en línea.',
     })
 
     expect(await prisma.reservation.count({ where: { venueId } })).toBe(1)

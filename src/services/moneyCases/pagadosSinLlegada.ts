@@ -25,10 +25,10 @@ export const PAGADOS_SIN_LLEGADA_POR_CORRIDA = 200
 export const LIMITE_DE_PAGADOS_SIN_LLEGADA_MS = 20_000
 
 const MOTIVO =
-  'La clienta pagó un pedido en línea y nadie registró que llegara por él. Averigua con el negocio si se lo llevó o devuélvele su dinero, y ciérralo «Devuelto» con la referencia o «Explicado»'
+  'El cliente pagó un pedido en línea y nadie registró que llegara por él. Averigua con el negocio si se lo llevó o devuélvele su dinero, y ciérralo «Devuelto» con la referencia o «Explicado»'
 /** Con el cobro en duda no se sabe si pagó: primero Stripe, y devolver sólo si de verdad se cobró. */
 const MOTIVO_EN_DUDA =
-  'Todavía no se sabe si su tarjeta se cobró: revísalo primero en Stripe. Si no se cobró, ciérralo «Explicado». Si sí se cobró, averigua con el negocio si la clienta se llevó su pedido o devuélvele su dinero, y ciérralo «Devuelto» con la referencia o «Explicado»'
+  'Todavía no se sabe si su tarjeta se cobró: revísalo primero en Stripe. Si no se cobró, ciérralo «Explicado». Si sí se cobró, averigua con el negocio si el cliente se llevó su pedido o devuélvele su dinero, y ciérralo «Devuelto» con la referencia o «Explicado»'
 /** Si además hay otro dinero, se resuelve aquí: cerrado este caso, su llave ya no abre otro aunque la tarjeta termine fallando. */
 const motivoEnDuda = (pagado: string) =>
   Number(pagado) > 0

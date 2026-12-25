@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
+import { staffHasPermissionInVenue } from '@/middlewares/checkPermission.middleware'
 import { createOrder, uploadSpeiProof } from '@/services/dashboard/terminalOrder/terminalOrder.service'
 import { esperaDocumentos } from '@/services/dashboard/terminalOrder/puedeSalir'
 import { createCheckoutSessionForOrder } from '@/services/dashboard/terminalOrder/stripeCheckout.service'
@@ -145,6 +146,11 @@ export async function getOrderHandler(req: Request, res: Response, next: NextFun
       return
     }
 
+    // Con serie + código se activa la terminal: el código sólo a quien puede activarla, y el de una retirada ya no sirve (hz:7d798c6d).
+    const staffId = req.authContext?.userId
+    const puedeActivar = !!staffId && (await staffHasPermissionInVenue({ staffId, venueId, permission: 'tpv:update' }))
+    const terminals = order.terminals.map(t => (puedeActivar && t.status !== 'RETIRED' ? t : { ...t, activationCode: null }))
+
     // For SPEI orders, also expose bank-recipient details (Plan 1: returns empty strings if SPEI not configured yet).
     const speiRecipient =
       order.paymentMethod === 'SPEI'
@@ -156,7 +162,10 @@ export async function getOrderHandler(req: Request, res: Response, next: NextFun
           }
         : null
 
-    res.json({ success: true, data: { ...sinLlavesDeVentas(order), speiRecipient, waitsForDocuments: await esperaDocumentos(venueId) } })
+    res.json({
+      success: true,
+      data: { ...sinLlavesDeVentas(order), terminals, speiRecipient, waitsForDocuments: await esperaDocumentos(venueId) },
+    })
   } catch (error) {
     next(error)
   }

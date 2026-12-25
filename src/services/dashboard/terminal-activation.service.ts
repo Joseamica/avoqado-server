@@ -6,6 +6,9 @@ import crypto from 'crypto'
 import { newCommandCredential } from '../tpv/command-credential.service'
 import { type TerminalWriteScope, scopedTerminalWhere, writeScopedTerminal } from '../shared/terminalScopedWrites'
 
+/** Lo lee el dueño tal cual, al pedir el código y al activar a distancia. */
+export const TERMINAL_RETIRADA = 'Esta terminal está retirada y ya no se puede activar. Si la vas a volver a usar, escríbenos a soporte.'
+
 /**
  * Toggle the "AVQD-" prefix the Android TPV client always sends (see
  * src/utils/terminalSerial.ts). Used as a fallback lookup so a terminal
@@ -45,15 +48,21 @@ export async function generateActivationCode(terminalId: string, staffId: string
         select: { id: true, name: true },
       },
     },
+    omit: { activationCode: false },
   })
 
   if (!terminal) {
     throw new NotFoundError('Terminal not found in this venue')
   }
 
+  // The terminal would reject it: `activateTerminal` blocks RETIRED (stolen devices). Say so instead of handing out a dead code.
+  if (terminal.status === 'RETIRED') {
+    throw new BadRequestError(TERMINAL_RETIRADA)
+  }
+
   // Prevent generating code for already activated terminals
   if (terminal.activatedAt) {
-    throw new BadRequestError('Terminal already activated. To re-activate, contact support or deactivate first.')
+    throw new BadRequestError('Esta terminal ya está activada. Para volver a activarla, primero desactívala o escríbenos a soporte.')
   }
 
   const now = new Date()
@@ -110,7 +119,10 @@ export async function activateTerminal(serialNumber: string, activationCode: str
 
   // Find terminal by serial number (case-insensitive)
   // ✅ CASE-INSENSITIVE: Android may send lowercase, DB stores uppercase
-  const terminalInclude = { venue: { select: { id: true, name: true, slug: true } } } as const
+  const conSuCodigo = {
+    include: { venue: { select: { id: true, name: true, slug: true } } },
+    omit: { activationCode: false },
+  } as const
   let terminal = await prisma.terminal.findFirst({
     where: {
       serialNumber: {
@@ -118,7 +130,7 @@ export async function activateTerminal(serialNumber: string, activationCode: str
         mode: 'insensitive', // Case-insensitive matching
       },
     },
-    include: terminalInclude,
+    ...conSuCodigo,
   })
 
   // Fallback: tolerate a stored serial that's missing/has the "AVQD-" prefix
@@ -131,7 +143,7 @@ export async function activateTerminal(serialNumber: string, activationCode: str
           mode: 'insensitive',
         },
       },
-      include: terminalInclude,
+      ...conSuCodigo,
     })
   }
 

@@ -805,7 +805,7 @@ export async function devolverPaquete(
   if (!decision.admitido) throw errorDeNoAdmitido(decision)
   if (refundMethod === undefined && seDevuelveEnTerminal(cobro))
     throw destinoNoAdmitido(
-      'Este paquete se pagó con tarjeta: devuélvelo en la terminal con la tarjeta de la clienta y luego toca «Retirar el paquete» en el folio.',
+      'Este paquete se pagó con tarjeta: devuélvelo en la terminal con la tarjeta del cliente y luego toca «Retirar el paquete» en el folio.',
       ['TPV', 'SALDO_A_FAVOR'],
     )
   // Nunca sale por un lado distinto del que confirmó el gerente (el de la máquina sale de la gaveta, no «por el mismo medio»).

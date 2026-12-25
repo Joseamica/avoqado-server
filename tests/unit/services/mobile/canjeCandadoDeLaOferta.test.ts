@@ -236,7 +236,7 @@ describe('Candado de la oferta · la tablet sólo canjea exactamente lo que most
     const tablet = { monto: 50, puntos: 500, deLaCabecera: true }
     const rechazo = redeemPointsToOrderInTransaction(tx, 'v1', 'o1', 'c1', 500, undefined, config as any, tablet)
     await expect(rechazo).rejects.toMatchObject({ statusCode: 409, code: 'LOYALTY_OFFER_CHANGED' })
-    await expect(rechazo).rejects.toThrow('La cuenta cambió: La clienta de esta cuenta ya es otra.')
+    await expect(rechazo).rejects.toThrow('La cuenta cambió: El cliente de esta cuenta ya es otro.')
     nadaSeQuemo(tx)
     // Sin cabecera (sólo ligada) tampoco: la tablet nunca la enseña así.
     const sinCabecera = txFalso({ ...cuenta(500), customerId: null })

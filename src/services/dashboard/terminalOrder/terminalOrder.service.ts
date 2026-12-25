@@ -257,7 +257,7 @@ export async function assignSerials(input: AssignSerialsInput) {
           serialsAssignedAt: new Date(),
           serialsAssignedBy: input.assignedBy,
         },
-        include: { items: true, terminals: true },
+        include: { items: true, terminals: { omit: { activationCode: false } } }, // van en el correo al comprador
       })
     })
     .catch(siElPedidoCambio)

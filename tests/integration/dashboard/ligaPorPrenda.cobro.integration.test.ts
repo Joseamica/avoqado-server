@@ -264,6 +264,114 @@ describe('Task 6: cerrar y vencer', () => {
     ).resolves.toMatchObject({ paymentIntentId: expect.any(String) })
   })
 
+  /** hz:dfe25992:D5: lo que lee el cliente al recargar (`getSessionStatus`) cuando su apartado venció. */
+  describe('el cliente recarga después de que venció su apartado', () => {
+    const leer = async (id: string) => (await getSessionStatus(liga.shortCode, id)).status
+    const vencer = (id: string, haceMs = 1000) =>
+      prisma.paymentLinkStockHold.updateMany({
+        where: { stripePaymentIntentId: id },
+        data: { expiresAt: new Date(Date.now() - haceMs) },
+      })
+    const motivo = async (id: string) =>
+      (await prisma.paymentLinkStockHold.findFirstOrThrow({ where: { stripePaymentIntentId: id } })).releasedReason
+
+    it('el barrido cancela su intento → lee CANCELLED (antes, PENDING para siempre) y puede volver a comprar', async () => {
+      const m1 = await talla('D5A', 500, 1)
+      const r = await apartar(m1)
+      expect(await leer(r.paymentIntentId)).toBe('PENDING')
+      await vencer(r.paymentIntentId)
+      await barrido({
+        retrieve: jest.fn(async (id: string) => ({ id, status: 'requires_payment_method' })),
+        cancel: jest.fn(async (id: string) => ({ id, status: 'canceled' })),
+      }).runNow()
+      expect(await leer(r.paymentIntentId)).toBe('CANCELLED')
+
+      const otra = await apartar(m1)
+      expect(otra.paymentIntentId).not.toBe(r.paymentIntentId)
+      expect(await leer(otra.paymentIntentId)).toBe('PENDING')
+      expect(await leer(r.paymentIntentId)).toBe('CANCELLED')
+    })
+
+    it('Stripe lo canceló y se perdió la respuesta (o el proceso murió) → la siguiente pasada lo corrige', async () => {
+      const r = await apartar(await talla('D5B', 500, 1))
+      await vencer(r.paymentIntentId)
+      const stripe = {
+        retrieve: jest.fn(async (id: string) => ({ id, status: estados.get(id) ?? 'requires_payment_method' })),
+        cancel: jest.fn(async (id: string) => {
+          estados.set(id, 'canceled')
+          throw new Error('se perdió la respuesta')
+        }),
+      }
+      expect(await barrido(stripe).runNow()).toMatchObject({ errors: 1 })
+      expect([await leer(r.paymentIntentId), await motivo(r.paymentIntentId)]).toEqual(['PENDING', 'vencida'])
+
+      expect(await barrido(stripe).runNow()).toMatchObject({ canceled: 1, errors: 0 })
+      expect([await leer(r.paymentIntentId), await motivo(r.paymentIntentId)]).toEqual(['CANCELLED', 'intento_cancelado'])
+      // Ya cerrada con certeza: no se vuelve a preguntar por ella.
+      const consultas = stripe.retrieve.mock.calls.length
+      await barrido(stripe).runNow()
+      expect(stripe.retrieve.mock.calls.length).toBe(consultas)
+    })
+
+    it('Stripe dice que sí cobró → nunca CANCELLED; el cierre normal la deja COMPLETED', async () => {
+      const r = await apartar(await talla('D5C', 500, 1))
+      await vencer(r.paymentIntentId)
+      const cancel = jest.fn()
+      await barrido({ retrieve: jest.fn(async (id: string) => ({ id, status: 'succeeded' })), cancel }).runNow()
+      expect(cancel).not.toHaveBeenCalled()
+      expect(await leer(r.paymentIntentId)).toBe('PENDING')
+      await finalizePaymentLinkCheckout({ stripeSessionId: r.paymentIntentId, paymentIntentId: r.paymentIntentId, amountPaidCents: 50000 })
+      expect(await leer(r.paymentIntentId)).toBe('COMPLETED')
+    })
+
+    it('cobró justo al vencer y su cierre se atrasa → el barrido no apaga el «ya pagaste»: no nace otro cobro', async () => {
+      const m1 = await talla('D5E', 500, 2)
+      const r = await apartar(m1)
+      await vencer(r.paymentIntentId)
+      const retrieve = jest.fn(async (id: string) => ({ id, status: estados.get(id) as string }))
+      for (const estado of ['processing', 'succeeded']) {
+        estados.set(r.paymentIntentId, estado)
+        await barrido({ retrieve, cancel: jest.fn() }).runNow()
+        expect(await motivo(r.paymentIntentId)).toBe('vencida')
+      }
+      expect(await apartar(m1)).toMatchObject({ alreadyPaid: true, paymentIntentId: r.paymentIntentId })
+      expect(await prisma.paymentLinkStockHold.count({ where: { venueId: m.venueId } })).toBe(1)
+    })
+
+    it('ya se registró su venta → el barrido cierra la ficha y puede comprar otra', async () => {
+      const m1 = await talla('D5F', 500, 2)
+      const r = await apartar(m1)
+      await vencer(r.paymentIntentId)
+      await finalizePaymentLinkCheckout({ stripeSessionId: r.paymentIntentId, paymentIntentId: r.paymentIntentId, amountPaidCents: 50000 })
+      await prisma.paymentLinkStockHold.updateMany({
+        where: { stripePaymentIntentId: r.paymentIntentId },
+        data: { status: 'RELEASED', releasedReason: 'vencida' },
+      })
+      estados.set(r.paymentIntentId, 'succeeded')
+      await barrido({ retrieve: jest.fn(async (id: string) => ({ id, status: 'succeeded' })), cancel: jest.fn() }).runNow()
+      expect(await motivo(r.paymentIntentId)).toBe('intento_cobrado')
+      expect((await apartar(m1)).paymentIntentId).not.toBe(r.paymentIntentId)
+    })
+
+    it('una soltada hace más de 1 h ya no se retoma: el barrido no la persigue para siempre', async () => {
+      const r = await apartar(await talla('D5D', 500, 1))
+      await prisma.paymentLinkStockHold.updateMany({
+        where: { stripePaymentIntentId: r.paymentIntentId },
+        data: { status: 'RELEASED', releasedReason: 'vencida', expiresAt: new Date(Date.now() - 61 * 60_000) },
+      })
+      const retrieve = jest.fn(async (id: string) => ({ id, status: 'canceled' }))
+      await barrido({ retrieve, cancel: jest.fn() }).runNow()
+      expect(retrieve).not.toHaveBeenCalledWith(r.paymentIntentId, undefined, expect.anything())
+    })
+
+    it('cambia de talla: el intento de la talla que dejó queda CANCELLED y el nuevo sigue PENDING', async () => {
+      const rM = await apartar(await talla('D5M', 500, 1))
+      const rL = await apartar(await talla('D5L', 520, 1))
+      expect(await leer(rM.paymentIntentId)).toBe('CANCELLED')
+      expect(await leer(rL.paymentIntentId)).toBe('PENDING')
+    })
+  })
+
   it('el cobro llega con la ficha ya vencida y soltada → la venta se registra igual y la ficha no revive', async () => {
     const m1 = await talla('W', 500, 2)
     const r = await apartar(m1)

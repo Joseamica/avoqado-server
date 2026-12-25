@@ -109,7 +109,7 @@ describe('Terminal Activation System Integration', () => {
       expect(result).toHaveProperty('venueName', 'Test Venue for Activation')
 
       // Verify code was saved in database
-      const terminal = await prisma.terminal.findUnique({ where: { id: testTerminalId } })
+      const terminal = await prisma.terminal.findUnique({ where: { id: testTerminalId }, omit: { activationCode: false } })
       expect(terminal?.activationCode).toBe(result.activationCode)
       expect(terminal?.activationCodeExpiry).toBeTruthy()
       expect(terminal?.activatedBy).toBe(testStaffId)
@@ -127,7 +127,7 @@ describe('Terminal Activation System Integration', () => {
       })
 
       await expect(generateActivationCode(testTerminalId, testStaffId)).rejects.toThrow(BadRequestError)
-      await expect(generateActivationCode(testTerminalId, testStaffId)).rejects.toThrow('already activated')
+      await expect(generateActivationCode(testTerminalId, testStaffId)).rejects.toThrow('ya está activada')
     })
 
     it('should throw NotFoundError when terminal does not exist', async () => {
@@ -167,7 +167,7 @@ describe('Terminal Activation System Integration', () => {
       expect(result).toHaveProperty('activatedAt')
 
       // Verify terminal was activated in database
-      const terminal = await prisma.terminal.findUnique({ where: { id: testTerminalId } })
+      const terminal = await prisma.terminal.findUnique({ where: { id: testTerminalId }, omit: { activationCode: false } })
       expect(terminal?.activatedAt).toBeTruthy()
       expect(terminal?.status).toBe('ACTIVE')
       expect(terminal?.activationCode).toBeNull() // Code cleared after use (single-use)
@@ -193,7 +193,7 @@ describe('Terminal Activation System Integration', () => {
       }
 
       // Verify failed attempt was recorded
-      const terminal = await prisma.terminal.findUnique({ where: { id: testTerminalId } })
+      const terminal = await prisma.terminal.findUnique({ where: { id: testTerminalId }, omit: { activationCode: false } })
       expect(terminal?.activationAttempts).toBe(1)
       expect(terminal?.lastActivationAttempt).toBeTruthy()
     })
@@ -214,7 +214,7 @@ describe('Terminal Activation System Integration', () => {
       await expect(activateTerminal(testSerialNumber, activationCode)).rejects.toThrow('too many failed activation attempts')
 
       // Verify terminal is locked
-      const terminal = await prisma.terminal.findUnique({ where: { id: testTerminalId } })
+      const terminal = await prisma.terminal.findUnique({ where: { id: testTerminalId }, omit: { activationCode: false } })
       expect(terminal?.activationAttempts).toBe(5)
     })
 
@@ -272,7 +272,7 @@ describe('Terminal Activation System Integration', () => {
       expect(activationResult.terminalId).toBe(testTerminalId)
 
       // Step 3: Verify terminal is fully activated
-      const terminal = await prisma.terminal.findUnique({ where: { id: testTerminalId } })
+      const terminal = await prisma.terminal.findUnique({ where: { id: testTerminalId }, omit: { activationCode: false } })
       expect(terminal?.activatedAt).toBeTruthy()
       expect(terminal?.status).toBe('ACTIVE')
       expect(terminal?.activationCode).toBeNull() // Code cleared
@@ -280,7 +280,7 @@ describe('Terminal Activation System Integration', () => {
 
       // Step 4: Verify cannot generate new code after activation
       await expect(generateActivationCode(testTerminalId, testStaffId)).rejects.toThrow(BadRequestError)
-      await expect(generateActivationCode(testTerminalId, testStaffId)).rejects.toThrow('already activated')
+      await expect(generateActivationCode(testTerminalId, testStaffId)).rejects.toThrow('ya está activada')
 
       // Step 5: Verify activation again returns success (app reinstall handling)
       const reactivationResult = await activateTerminal(testSerialNumber, generatedData.activationCode)
@@ -326,7 +326,7 @@ describe('Terminal Activation System Integration', () => {
       await activateTerminal(testSerialNumber, activationCode)
 
       // Verify code is cleared
-      const terminal = await prisma.terminal.findUnique({ where: { id: testTerminalId } })
+      const terminal = await prisma.terminal.findUnique({ where: { id: testTerminalId }, omit: { activationCode: false } })
       expect(terminal?.activationCode).toBeNull()
       expect(terminal?.activationCodeExpiry).toBeNull()
     })
@@ -345,14 +345,14 @@ describe('Terminal Activation System Integration', () => {
       }
 
       // Verify 2 failed attempts recorded
-      let terminal = await prisma.terminal.findUnique({ where: { id: testTerminalId } })
+      let terminal = await prisma.terminal.findUnique({ where: { id: testTerminalId }, omit: { activationCode: false } })
       expect(terminal?.activationAttempts).toBe(2)
 
       // Successful activation
       await activateTerminal(testSerialNumber, activationCode)
 
       // Verify attempts reset to 0
-      terminal = await prisma.terminal.findUnique({ where: { id: testTerminalId } })
+      terminal = await prisma.terminal.findUnique({ where: { id: testTerminalId }, omit: { activationCode: false } })
       expect(terminal?.activationAttempts).toBe(0)
     })
 

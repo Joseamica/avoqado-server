@@ -65,6 +65,7 @@ import { mismoCorreo } from '@/utils/mismoNombre'
 import { fraseDelCandado } from '@/mcp/planGate'
 import {
   attachIntent,
+  cancelarSesionDelIntento,
   consumeHoldInTx,
   freezeIntentParams,
   releaseHold,
@@ -1930,6 +1931,7 @@ async function cerrarIntentoPrevio(
     await sigueViva()
     throw new ConflictError(EN_CURSO, 'PAYMENT_LINK_PAYMENT_IN_PROGRESS')
   }
+  await cancelarSesionDelIntento(h.id, id)
   await marcarIntentoCancelado(h.id)
   return null
 }
@@ -2129,6 +2131,7 @@ async function cobrarPrendaConApartado(args: {
         stripeAccount: hold.stripeAccountId as string,
       })
       if (pi.status === 'canceled') {
+        await cancelarSesionDelIntento(hold.id, pi.id)
         await releaseHold(hold.id, 'intento_cancelado')
         continue
       }
@@ -2194,13 +2197,18 @@ async function cobrarPrendaConApartado(args: {
       if (ahora?.status === 'CONSUMED' && ahora.stripePaymentIntentId === pi.id)
         return { alreadyPaid: true as const, paymentIntentId: pi.id }
       // Nadie más lo cancelaría: la ficha se soltó sin él.
-      await stripe.paymentIntents.cancel(pi.id, undefined, { stripeAccount: cuenta }).catch(e =>
-        logger.warn('No se pudo cancelar el intento de una ficha que ya no estaba activa', {
-          holdId: hold.id,
-          paymentIntentId: pi.id,
-          error: e instanceof Error ? e.message : String(e),
-        }),
-      )
+      await stripe.paymentIntents
+        .cancel(pi.id, undefined, { stripeAccount: cuenta })
+        .then(async c => {
+          if (c.status === 'canceled') await cancelarSesionDelIntento(hold.id, pi.id)
+        })
+        .catch(e =>
+          logger.warn('No se pudo cancelar el intento de una ficha que ya no estaba activa', {
+            holdId: hold.id,
+            paymentIntentId: pi.id,
+            error: e instanceof Error ? e.message : String(e),
+          }),
+        )
       throw new ConflictError(APARTADO_CAMBIO, 'PAYMENT_LINK_VARIANT_UNAVAILABLE')
     }
     logger.info('Stripe PaymentIntent created for payment link (talla apartada)', {
