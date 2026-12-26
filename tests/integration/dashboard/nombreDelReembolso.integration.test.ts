@@ -7,6 +7,7 @@ import { DeliveryProvider, Prisma } from '@prisma/client'
 import { setupTestData, teardownTestData } from '@tests/helpers/test-data-setup'
 import { generateAndStoreReceipt } from '@/services/dashboard/receipt.dashboard.service'
 import { issueRefund, type IssueRefundInput } from '@/services/dashboard/refund.dashboard.service'
+import { getShiftById } from '@/services/dashboard/shift.dashboard.service'
 import { applyDeliveryRefund } from '@/services/delivery-channels/core/applyDeliveryRefund.service'
 import { ensureDeliveryTenderType } from '@/services/delivery-channels/core/deliveryTenderProvisioning.service'
 import { getOrder } from '@/services/mobile/order.mobile.service'
@@ -119,6 +120,25 @@ describe('El nombre de un reembolso es el de su cobro (hz:801a9cf9:D6)', () => {
 
     expect(await nombres(id, order.id)).toEqual(['Uber Eats', 'Uber Eats', 'Uber Eats'])
     expect(((await generateDigitalReceipt(id)).dataSnapshot as any).payment.tenderLabel).toBe('Uber Eats')
+  })
+
+  it('🔴 hz:801a9cf9:D9: en el turno del panel, su reembolso baja el renglón de la tarjeta de otra terminal', async () => {
+    const turno = await prisma.shift.create({ data: { venueId, staffId, startTime: new Date(Date.now() - 60_000), status: 'OPEN' } })
+    const { pago } = await cobrar(OTRA_TERMINAL)
+    await prisma.payment.update({ where: { id: pago.id }, data: { shiftId: turno.id } })
+    const refundId = await reembolsar(pago.id)
+    expect((await prisma.payment.findUniqueOrThrow({ where: { id: refundId } })).shiftId).toBe(turno.id)
+
+    const { paymentMethodBreakdown } = await getShiftById(venueId, turno.id)
+    expect(paymentMethodBreakdown).toEqual([
+      expect.objectContaining({
+        method: 'OTHER',
+        total: 60,
+        count: 2,
+        children: [{ label: 'Tarjeta (otra terminal)', total: 60, tips: 0, count: 2 }],
+      }),
+    ])
+    await prisma.shift.update({ where: { id: turno.id }, data: { status: 'CLOSED', endTime: new Date() } })
   })
 
   it('devuelto por transferencia, no dice el nombre del cobro: el dinero salió por otro lado', async () => {

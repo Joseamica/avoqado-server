@@ -16,6 +16,7 @@ import { ventasDelTurnoSinTarjetas, ventasSinTarjetasPorTurno } from '../shared/
 import { efectivoFisicoDeCobros } from '../shared/efectivoFisico'
 import { paymentCountsAsDrawerCash } from '../shared/tenderSemantics'
 import { eventosDelCorte } from '../shared/eventosDelCorte'
+import { conNombreDelCobro, nombreDelPago } from '../shared/nombreDelPago'
 
 interface ShiftFilters {
   staffId?: string
@@ -488,7 +489,7 @@ export async function getShiftById(
         : []
       // Toda la lógica del desglose vive en `buildPaymentBreakdown` (función pura, con tests): desglosa por método REAL —débito y
       // crédito por separado— y calcula el porcentaje por marca contra la suma de tarjetas, no contra una cubeta 'CARD' que ya no existe.
-      const desglose = buildPaymentBreakdown(leido.payments as any, efectivoPorLugar)
+      const desglose = buildPaymentBreakdown((await conNombreDelCobro(tx, venueId, leido.payments)) as any, efectivoPorLugar)
       // El respaldo del total (R3, Codex #5 del cierre) sólo se usa si los cobros cargados no suman ventas en un turno sin cerrar.
       const respaldo = leido.status !== 'CLOSED' && desglose.totalSales <= 0 ? await ventasDelTurnoSinTarjetas(venueId, leido.id, tx) : null
       // H8 (Codex servidor r5): la gaveta (su conteo y su diferencia) también sale de ESTA foto. La corrección de conteo escribe turno y
@@ -1284,7 +1285,10 @@ export function buildPaymentBreakdown(
       methodMap.set(method, { total: amount, tips: tipAmount, count: 1 })
     }
 
-    const tenderLabel = payment.tenderLabel || payment.externalSource
+    // hz:801a9cf9:D9: el nombre que usa la caja («Tarjeta (otra terminal)»). Lo que no tiene nombre va al renglón de su método
+    // («Transferencia», «Otro»): sin él, un reembolso bajaba el total pero ningún renglón. Efectivo y tarjeta no: uno se parte por lugar
+    // (`efectivoPorLugarDelTurno`) y la otra por marca.
+    const tenderLabel = nombreDelPago(payment) || payment.externalSource || (kind === 'OTHER' ? METHOD_LABEL[method] : null)
     if (tenderLabel) {
       const byLabel = labelMap.get(method) ?? new Map()
       const le = byLabel.get(tenderLabel)

@@ -26,9 +26,8 @@ export const nombreDelPago = (p: PagoConNombre): string | null =>
  * cobro. Regresa los mismos pagos y, sólo a los reembolsos `OTHER` sin nombre, les pone el del cobro que devuelven o, si tampoco lo dice
  * (el contracargo de la app no guarda cuál fue), el de su forma de pago. Pásalos por aquí antes de `nombreDelPago` o `nombreEnElRecibo`.
  *
- * Se LEE en vez de escribirse en la fila: así también sale en los reembolsos viejos y no se parte el renglón de la app en el turno del
- * panel (`buildPaymentBreakdown` agrupa por el texto guardado). El cobro presta su nombre sólo si el dinero regresó por el MISMO medio
- * (mismo método y misma forma de pago). Una consulta, acotada por los pagos que recibe.
+ * Se LEE en vez de escribirse en la fila: así también sale en los reembolsos viejos. El cobro presta su nombre sólo si el dinero regresó
+ * por el MISMO medio (mismo método y misma forma de pago). Una consulta, acotada por los pagos que recibe.
  */
 export async function conNombreDelCobro<T extends PagoConNombre & { id: string; type: string | null }>(
   db: Pick<Prisma.TransactionClient, '$queryRaw'>,

@@ -150,3 +150,70 @@ describe('buildPaymentBreakdown — tarjetas de regalo (R3, Codex #5 del cierre)
     expect(r.paymentMethodBreakdown).toEqual([expect.objectContaining({ method: 'CASH', total: 1200, percentage: 100 })])
   })
 })
+
+// hz:801a9cf9:D9: la tarjeta de otra terminal salía con el texto que guarda la app, y un reembolso sin nombre bajaba el total del método
+// pero ningún renglón. Que `getShiftById` pase antes por `conNombreDelCobro` lo prueba `nombreDelReembolso.integration.test.ts`.
+describe('buildPaymentBreakdown — el nombre de cada forma de pago y sus reembolsos (hz:801a9cf9:D9)', () => {
+  const OTRA_TERMINAL = 'Tarjeta (terminal externa)'
+  const renglones = (pagos: Record<string, unknown>[], method: string) =>
+    buildPaymentBreakdown(pagos.map(p => ({ tipAmount: 0, ...p })) as any).paymentMethodBreakdown.find(r => r.method === method)!
+
+  it('🔴 la tarjeta de otra terminal se llama como en la caja, y su reembolso baja ESE renglón', () => {
+    const otro = renglones(
+      [
+        { amount: 300, method: 'OTHER', externalSource: OTRA_TERMINAL },
+        // Como lo deja `conNombreDelCobro`.
+        { amount: -100, method: 'OTHER', tenderLabel: 'Tarjeta (otra terminal)' },
+        { amount: 80, method: 'OTHER', tenderLabel: 'Uber Eats' },
+      ],
+      'OTHER',
+    )
+    expect(otro.total).toBe(280)
+    expect(otro.children).toEqual([
+      { label: 'Tarjeta (otra terminal)', total: 200, tips: 0, count: 2 },
+      { label: 'Uber Eats', total: 80, tips: 0, count: 1 },
+    ])
+  })
+
+  it.each([
+    ['BANK_TRANSFER', 'Transferencia', 'Transferencia'],
+    ['OTHER', 'Otro', 'Otro'],
+    ['OTHER', undefined, 'Otro'],
+  ])('🔴 %s sin catálogo (%s): el reembolso sin nombre baja el renglón «%s»', (method, externalSource, label) => {
+    const fila = renglones(
+      [
+        { amount: 500, tipAmount: 50, method, externalSource },
+        { amount: -200, tipAmount: -20, method },
+      ],
+      method,
+    )
+    expect(fila).toMatchObject({ total: 300, tips: 30, children: [{ label, total: 300, tips: 30, count: 2 }] })
+  })
+
+  it('🔴 un cobro con texto libre: los renglones siguen sumando el total de su método', () => {
+    const otro = renglones(
+      [
+        { amount: 250, method: 'OTHER', externalSource: 'Clip' },
+        { amount: -50, method: 'OTHER' },
+      ],
+      'OTHER',
+    )
+    expect(otro.children).toEqual([
+      { label: 'Clip', total: 250, tips: 0, count: 1 },
+      { label: 'Otro', total: -50, tips: 0, count: 1 },
+    ])
+    expect(otro.children!.reduce((s, h) => s + h.total, 0)).toBe(otro.total)
+  })
+
+  it.each(['CASH', 'CREDIT_CARD', 'DEBIT_CARD'])('%s no cambia: su reembolso sin nombre no inventa renglones', method => {
+    const fila = renglones(
+      [
+        { amount: 100, method },
+        { amount: -40, method },
+      ],
+      method,
+    )
+    expect(fila.total).toBe(60)
+    expect(fila.children).toBeUndefined()
+  })
+})
