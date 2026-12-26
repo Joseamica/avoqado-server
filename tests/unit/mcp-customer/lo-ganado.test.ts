@@ -1,5 +1,6 @@
 /** hz:39ee10e9:D2 (founder, 25-dic, «A»): por el MCP, usar o apagar lo YA ganado no pide el plan; configurar o usar sin haber ganado, sí. */
 import { registerLoyaltyTools } from '../../../src/mcp/tools/loyalty'
+import { ConflictError } from '../../../src/errors/AppError'
 import type { McpScope } from '../../../src/mcp/scope'
 
 const mockGano = jest.fn()
@@ -19,7 +20,7 @@ jest.mock('@/mcp/audit', () => ({ auditMcpWrite: jest.fn() }))
 jest.mock('@/services/loyalty/loGanado.service', () => ({
   tieneLealtadGanada: (...a: unknown[]) => mockGano(...(a as [])),
   premiosApagadosSinPlan: (...a: unknown[]) => mockApagados(...(a as [])),
-  leerLoGanado: (...a: unknown[]) => mockLeer(...(a as [])),
+  loGanadoPorCambiar: (...a: unknown[]) => mockLeer(...(a as [])),
   cambiarLoGanado: (...a: unknown[]) => mockCambiar(...(a as [])),
 }))
 jest.mock('@/services/mobile/loyalty.mobile.service', () => ({
@@ -87,27 +88,32 @@ describe('sin plan', () => {
     expect(mockGuardar).not.toHaveBeenCalled()
   })
 
-  // Auditoría r1 #2: antes contestaba «ok» y dejaba un programa «activo» que nunca da puntos.
-  it('«prende mi programa» sin nada ganado pide el plan y no guarda', async () => {
-    mockLeer.mockResolvedValue({ customersWithPoints: 0, pendingRewards: 0 })
-    expect(await llamar('configure_loyalty', { active: true, confirm: true })).toMatchObject({ ok: false, planRequired: true })
+  // Auditoría r1 #2 y r3 #1: los interruptores del programa nunca quieren decir «lo ya ganado»; eso es `set_earned_loyalty_use`.
+  it.each([{ active: true }, { stampsEnabled: false }])('configure_loyalty %j pide el plan y no guarda', async cambio => {
+    expect(await llamar('configure_loyalty', { ...cambio, confirm: true })).toMatchObject({ ok: false, planRequired: true })
     expect(mockGuardar).not.toHaveBeenCalled()
     expect(mockCambiar).not.toHaveBeenCalled()
   })
 
-  it('con algo ganado, los interruptores sólo cambian lo ya ganado y lo dicen; sin confirmar no guarda', async () => {
+  it('set_earned_loyalty_use: primero enseña cómo queda, sin guardar; al confirmar cambia sólo lo pedido', async () => {
     mockLeer.mockResolvedValue({ customersWithPoints: 2, pendingRewards: 1 })
     mockCambiar.mockResolvedValue({ stampsActive: false })
-    expect(await llamar('configure_loyalty', { stampsEnabled: false })).toMatchObject({
-      requiresConfirmation: true, // sin esto el catálogo no da la llave y nunca se puede confirmar
-      planRequired: true,
-    })
+    const previa = await llamar('set_earned_loyalty_use', { acceptStampRewards: false })
+    expect(previa).toMatchObject({ requiresConfirmation: true, earned: { pendingRewards: 1 } }) // sin esto el catálogo no da la llave
+    expect(previa.message).toMatch(/premios de sellos ya ganados ya no se aceptan.*nadie gana puntos ni sellos nuevos/)
     expect(mockCambiar).not.toHaveBeenCalled()
 
-    const r = await llamar('configure_loyalty', { stampsEnabled: false, confirm: true })
+    const r = await llamar('set_earned_loyalty_use', { acceptStampRewards: false, confirm: true })
     expect(r).toMatchObject({ ok: true, earned: { stampsActive: false } })
-    expect(r.message).toMatch(/nadie gana puntos ni sellos nuevos/)
     expect(mockCambiar).toHaveBeenCalledWith('v1', { pointsActive: undefined, stampsActive: false }, 's1')
-    expect(mockGuardar).not.toHaveBeenCalled()
+  })
+
+  it('set_earned_loyalty_use: si el plan volvió antes de confirmar, se rechaza; sin decir qué, también', async () => {
+    mockCambiar.mockRejectedValue(new ConflictError('Tu plan ya incluye la lealtad'))
+    expect(await llamar('set_earned_loyalty_use', { acceptPoints: false, confirm: true })).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('Tu plan ya incluye la lealtad'),
+    })
+    expect((await llamar('set_earned_loyalty_use', { confirm: true })).ok).toBe(false)
   })
 })

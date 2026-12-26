@@ -67,22 +67,27 @@ export async function leerLoGanado(venueId: string): Promise<LoGanado> {
 }
 
 /**
- * El dueño apaga o vuelve a prender lo ganado, con el mismo guardado y registro del programa. Sin nada por usar se rechaza: prenderlo dejaría
- * un programa «activo» que nunca da puntos.
+ * ¿Se puede cambiar lo ganado aquí? Sólo sin el plan: con él mandan los ajustes del programa y esto no apagaría nada en la caja (una pestaña
+ * abierta desde antes de contratar). Y sólo si alguien tiene algo por usar: prenderlo dejaría un programa «activo» que nunca da puntos.
  */
+export async function loGanadoPorCambiar(venueId: string): Promise<LoGanado> {
+  if (await venueHasFeatureAccess(venueId, 'LOYALTY_PROGRAM')) {
+    throw new ConflictError('Tu plan ya incluye la lealtad: recarga la página y cámbialo en los ajustes del programa.')
+  }
+  const ganado = await leerLoGanado(venueId)
+  if (ganado.customersWithPoints + ganado.pendingRewards === 0) {
+    throw new BadRequestError('Nadie tiene puntos ni premios por usar en este negocio.')
+  }
+  return ganado
+}
+
+/** El dueño apaga o vuelve a prender lo ganado, con el mismo guardado y registro del programa. */
 export async function cambiarLoGanado(
   venueId: string,
   datos: { pointsActive?: boolean; stampsActive?: boolean },
   staffId?: string,
 ): Promise<LoGanado> {
-  // Una pestaña que quedó abierta desde antes de contratar: con el plan mandan los ajustes del programa y esto no apagaría nada en la caja.
-  if (await venueHasFeatureAccess(venueId, 'LOYALTY_PROGRAM')) {
-    throw new ConflictError('Tu plan ya incluye la lealtad: recarga la página y cámbialo en los ajustes del programa.')
-  }
-  const antes = await leerLoGanado(venueId)
-  if (antes.customersWithPoints + antes.pendingRewards === 0) {
-    throw new BadRequestError('Nadie tiene puntos ni premios por usar en este negocio.')
-  }
+  await loGanadoPorCambiar(venueId)
   await updateLoyaltyConfig(
     venueId,
     {

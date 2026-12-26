@@ -506,6 +506,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   end_staff_assignment: 'write',
   change_staff_assignment: 'write',
   change_credit_pack_expiration: 'write',
+  set_earned_loyalty_use: 'write',
   change_reservation_class: 'write',
   stamp_card_status: 'read',
   stamp_payroll_receipts: 'write',
