@@ -381,6 +381,16 @@ describe('«Mandar por correo» la orden de compra (hz:99a60f18:D1, founder «A�
     expect(await envios(otra)).toHaveLength(0)
   })
 
+  it('hz:bac16d16:D1 (Codex r4 #1) repetir una confirmación de antes de un cambio: no manda y dice que lo enviado es de otra versión', async () => {
+    const n = await negocio()
+    const po = await enviada(n)
+    expect(await mandar(n, po)).toMatchObject({ estado: 'ENVIADO', ordenCambio: false })
+    expect(await mandar(n, po)).toMatchObject({ estado: 'ENVIADO', ordenCambio: false })
+    await prisma.purchaseOrder.update({ where: { id: po.id }, data: { total: D(220) } })
+    expect(await mandar(n, po)).toMatchObject({ estado: 'ENVIADO', ordenCambio: true })
+    expect(sellado).toHaveBeenCalledTimes(1)
+  })
+
   it('hz:bac16d16:D1 (Codex r1 #5) el alta del panel con una dirección que no se puede entregar: la ficha dice «no salió», no se calla', async () => {
     const n = await negocio('compras@example.com')
     const po = await createPurchaseOrder(n.venueId, dto(n), n.staffId)
