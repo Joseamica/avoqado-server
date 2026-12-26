@@ -29,6 +29,7 @@ jest.mock('@/utils/prismaClient', () => ({
   default: {
     rawMaterial: { findFirst: jest.fn(), update: jest.fn(), create: jest.fn() },
     rawMaterialMovement: { create: jest.fn() },
+    activityLog: { create: jest.fn() },
     lowStockAlert: { findFirst: jest.fn(), create: jest.fn() },
     $transaction: jest.fn(),
     $queryRaw: jest.fn(), // la clase de la venta del regreso (T8b): la lee dentro de la transacción

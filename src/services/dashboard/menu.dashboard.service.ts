@@ -1088,7 +1088,7 @@ export async function getMenuById(venueId: string, menuId: string): Promise<Menu
                     include: {
                       group: {
                         include: {
-                          modifiers: { where: { active: true } },
+                          modifiers: { where: { active: true }, orderBy: { id: 'asc' } },
                         },
                       },
                     },
@@ -1508,6 +1508,8 @@ export async function getModifierGroups(venueId: string, query: ModifierGroupQue
     orderBy: order as any,
     include: {
       modifiers: {
+        // El orden en que se capturaron, como en la tienda en línea: sin esto, editar un extra lo mandaba al final (hz:e6676f0f:D1).
+        orderBy: { id: 'asc' },
         include: {
           // ✅ WORLD-CLASS: Include raw material info for inventory tracking
           rawMaterial: {
@@ -1566,7 +1568,7 @@ export async function createModifierGroup(venueId: string, data: CreateModifierG
           }
         : {}),
     },
-    include: { modifiers: true },
+    include: { modifiers: { orderBy: { id: 'asc' } } },
   })
 
   logAction({
@@ -1586,6 +1588,8 @@ export async function getModifierGroupById(venueId: string, modifierGroupId: str
     where: { id: modifierGroupId, venueId, active: true },
     include: {
       modifiers: {
+        // El orden en que se capturaron, como en la tienda en línea: sin esto, editar un extra lo mandaba al final (hz:e6676f0f:D1).
+        orderBy: { id: 'asc' },
         include: {
           rawMaterial: {
             select: { id: true, name: true, unit: true, currentStock: true },
@@ -1662,7 +1666,11 @@ export async function updateModifierGroup(
           }
         })
       }
-      return tx.modifierGroup.update({ where: { id: modifierGroupId, active: true }, data: updateData, include: { modifiers: true } })
+      return tx.modifierGroup.update({
+        where: { id: modifierGroupId, active: true },
+        data: updateData,
+        include: { modifiers: { orderBy: { id: 'asc' } } },
+      })
     })
     .catch((e: unknown) => {
       if ((e as { code?: string }).code === 'P2025')

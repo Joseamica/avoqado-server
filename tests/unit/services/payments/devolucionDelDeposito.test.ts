@@ -240,7 +240,7 @@ describe('devolverDepositoPedido', () => {
     ['Stripe rechaza la solicitud (400)', stripeError('StripeInvalidRequestError', 400, 'resource_missing')],
     ['Stripe no encuentra el cobro (404)', stripeError('StripeInvalidRequestError', 404)],
     ['el comercio ya no da permiso (403)', stripeError('StripePermissionError', 403)],
-    ['la cuenta de Stripe no está configurada', new BadRequestError('La cuenta Stripe Connect no esta configurada para este negocio')],
+    ['la cuenta de Stripe no está configurada', new BadRequestError('La cuenta Stripe Connect no está configurada para este negocio')],
   ])('🔴 error permanente (%s) → FAILED con su motivo, sin reintento', async (_caso, error) => {
     provider.refund.mockRejectedValue(error)
 

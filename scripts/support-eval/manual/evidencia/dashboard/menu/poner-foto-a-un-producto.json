@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/menu/poner-foto-a-un-producto",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f",
+  "sourceRef": "98deb90084736127c1162e44ec94735643ccf9c9",
   "version": "main",
   "pasos": [
     {
@@ -25,7 +25,7 @@
     {
       "paso": 2,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1961,
+      "linea": 1971,
       "cita": "<SectionHeader icon={ImagePlus} title={t('wizard.step1.imageUrl')} />"
     },
     {
@@ -37,7 +37,7 @@
     {
       "paso": 2,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 2068,
+      "linea": 2075,
       "cita": "<p className=\"text-xs text-primary mt-1\">{t('wizard.step1.browseFile')}</p>"
     },
     {
@@ -49,7 +49,7 @@
     {
       "paso": 3,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1991,
+      "linea": 1998,
       "cita": "{t('wizard.step1.confirm')}"
     },
     {
@@ -61,19 +61,19 @@
     {
       "paso": 4,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1999,
-      "cita": "src={imageUrl || step1Form.watch('imageUrl')}"
+      "linea": 2006,
+      "cita": "src={step1Form.watch('imageUrl')"
     },
     {
       "paso": 4,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1688,
+      "linea": 1698,
       "cita": "{mode === 'edit' ? tCommon('save') : t('wizard.finish')}"
     },
     {
       "paso": 4,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1424,
+      "linea": 1433,
       "cita": "title: tMenu('products.detail.toasts.saved'),"
     },
     {
@@ -101,7 +101,7 @@
     {
       "ruta": "Antes: mínimo 320 × 320",
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 402
+      "linea": 403
     },
     {
       "ruta": "Caso: producto nuevo se guarda con Finalizar",
@@ -111,7 +111,7 @@
     {
       "ruta": "Caso: Sustituir",
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 2023
+      "linea": 2030
     },
     {
       "ruta": "Caso: texto Sustituir",
@@ -157,6 +157,16 @@
       "ruta": "Problema: sin permiso, el SERVIDOR no guarda",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
       "linea": 8140
+    },
+    {
+      "ruta": "Caso: quitar la foto con Eliminar",
+      "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
+      "linea": 2038
+    },
+    {
+      "ruta": "Problema: Guardar apagado al recortar o subir",
+      "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
+      "linea": 1658
     }
   ],
   "aparato": {

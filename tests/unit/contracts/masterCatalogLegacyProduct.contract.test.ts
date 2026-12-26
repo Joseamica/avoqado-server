@@ -160,7 +160,7 @@ const dashboardProductQuery = {
     inventory: true,
     ...variantInclude,
     modifierGroups: {
-      include: { group: { include: { modifiers: { where: { active: true } } } } },
+      include: { group: { include: { modifiers: { where: { active: true }, orderBy: { id: 'asc' } } } } },
       orderBy: { displayOrder: 'asc' },
     },
     recipe: {
@@ -194,7 +194,7 @@ const mobileProductQuery = {
     inventory: true,
     ...variantInclude,
     modifierGroups: {
-      include: { group: { include: { modifiers: { where: { active: true } } } } },
+      include: { group: { include: { modifiers: { where: { active: true }, orderBy: { id: 'asc' } } } } },
       orderBy: { displayOrder: 'asc' },
     },
     recipe: {

@@ -19,6 +19,7 @@ import {
 } from '@/services/payments/cobroDelDeposito'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { avisarCitaConfirmada } from '@/services/reservation/avisoDeCitaConfirmada'
+import { avisarMesaEnLinea } from '@/services/reservation/avisoDeMesaEnLinea'
 import {
   alertarCitaPorPagar,
   CATEGORIA_PAGO_SOBRE_CITA_POR_PAGAR_CERRADA,
@@ -355,7 +356,11 @@ async function processCheckoutCompleted(event: VerifiedWebhookEvent) {
 
   // After the status flip commits, fire the booking confirmation email OUTSIDE the transaction: a slow Resend round-trip
   // doesn't hold the row lock, and email failures NEVER roll back a paid booking.
-  if (justConfirmedReservationId) await avisarCitaConfirmada(justConfirmedReservationId)
+  if (justConfirmedReservationId) {
+    // hz:dfe25992:D34: su mesa con depósito ya existe para el negocio. Antes del correo de ella y sin esperarlo.
+    void avisarMesaEnLinea(justConfirmedReservationId, { tipo: 'NUEVA' })
+    await avisarCitaConfirmada(justConfirmedReservationId)
+  }
 }
 
 /**

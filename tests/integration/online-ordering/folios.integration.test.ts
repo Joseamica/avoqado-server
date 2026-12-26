@@ -17,7 +17,7 @@ import prisma from '@/utils/prismaClient'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { settleCustomerBalance } from '@/services/dashboard/customer.dashboard.service'
 import { createManualPayment } from '@/services/dashboard/manualPayment.service'
-import { updateOrder } from '@/services/dashboard/order.dashboard.service'
+import { settleOrder, updateOrder } from '@/services/dashboard/order.dashboard.service'
 import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
 import { armarComandasTrasCommit, authorKitchenTickets } from '@/services/kds/kitchenTicketAuthoring.service'
 import { mergeOrders, payCashOrder, splitOrderBySeat } from '@/services/mobile/order.mobile.service'
@@ -53,6 +53,7 @@ import { terminalPaymentService } from '@/services/terminal-payment.service'
 import { recordOrderPayment } from '@/services/tpv/payment.tpv.service'
 import socketManager from '@/communication/sockets/managers/socketManager'
 import { terminalRegistry } from '@/communication/sockets/terminal-registry'
+import { KitchenTicketsReconciliationJob } from '@/jobs/kitchen-tickets-reconciliation.job'
 import { OnlineOrderAcceptanceExpiryJob } from '@/jobs/online-order-acceptance-expiry.job'
 import { crearFixture, exigir, exigirBaseDesechable, type Fixture } from '../payments/webhookCheckpoint.fixture'
 
@@ -311,7 +312,7 @@ describe('T9 · por cada camino de dinero el folio queda «Por entregar» con UN
     expect(await comandas(orderId)).toBe(1)
   })
 
-  it('«Liquidar saldo» de Clientes: la cuenta pagada pasa de PENDING a CONFIRMED (no queda escondida) y el folio a «Por entregar»', async () => {
+  it('«Liquidar saldo» de Clientes: la cuenta queda cerrada, como al cobrarla, y el folio pasa a «Por entregar»', async () => {
     const { orderId, onlineOrderId } = await nuevoFolio()
     const cliente = await prisma.customer.create({
       data: { venueId: f.venueId, firstName: 'Fiado', phone: `+5255${Date.now() % 100_000_000}` },
@@ -320,12 +321,12 @@ describe('T9 · por cada camino de dinero el folio queda «Por entregar» con UN
 
     const r = await settleCustomerBalance(f.venueId, cliente.id, undefined, f.staffId)
     expect(r.settledOrderCount).toBe(1)
-    expect(await cuenta(orderId)).toMatchObject({ paymentStatus: 'PAID', status: 'PENDING' })
+    expect(await cuenta(orderId)).toMatchObject({ paymentStatus: 'PAID', status: 'COMPLETED' })
 
     await pasada()
 
     await porEntregar(onlineOrderId)
-    expect((await cuenta(orderId)).status).toBe('CONFIRMED')
+    expect((await cuenta(orderId)).status).toBe('COMPLETED')
     expect(await comandas(orderId)).toBe(1)
   })
 
@@ -375,6 +376,102 @@ describe('hz:1c2e2347:D5 · la comanda del folio que la caja acaba de cobrar', (
     expect(await cuentaPagadaDelPedido(f.venueId, orderId)).toBe(false)
     expect(await reclamarComanda(f.venueId, orderId, 'caja-d5')).toEqual({ claimed: false })
     expect((await pedido(onlineOrderId)).status).toBe('PENDING_ACCEPTANCE')
+  })
+})
+
+describe('hz:15ec4b14:D2 · «Mi equipo»: una cuenta que ya se cerró pagada llega a la cocina al aceptar el pedido', () => {
+  const aceptar = (orderId: string) => acceptOnlineOrder({ venueId: f.venueId, orderId, staffId: f.staffId })
+  /** El siguiente armado «después del commit» corre de verdad; devuelve cómo esperarlo (aceptar no lo espera). */
+  const armarDeVerdad = () => {
+    const armar = armarComandasTrasCommit as jest.Mock
+    armar.mockClear()
+    armar.mockImplementationOnce(jest.requireActual('@/services/kds/kitchenTicketAuthoring.service').armarComandasTrasCommit)
+    return () => Promise.all(armar.mock.results.map(r => r.value))
+  }
+  const enCocina = async (orderId: string) => ({
+    comandas: await prisma.kdsOrder.count({ where: { venueId: f.venueId, orderId } }),
+    platillos: await prisma.kdsOrderItem.findMany({
+      where: { kdsOrder: { venueId: f.venueId, orderId } },
+      select: { productName: true, quantity: true },
+    }),
+  })
+  const UNA = { comandas: 1, platillos: [{ productName: 'Flautas', quantity: 1 }] }
+  const cobros = (orderId: string) => prisma.payment.count({ where: { orderId } })
+
+  const caminos: Array<[string, (orderId: string) => Promise<unknown>]> = [
+    ['«Liquidar Orden»', orderId => settleOrder(f.venueId, orderId, undefined, f.staffId)],
+    [
+      '«Liquidar Saldo» de su cliente',
+      async orderId => {
+        const cliente = await prisma.customer.create({
+          data: { venueId: f.venueId, firstName: 'Ana', phone: `+5255${Date.now() % 100_000_000}` },
+        })
+        await prisma.orderCustomer.create({ data: { orderId, customerId: cliente.id, isPrimary: true } })
+        await settleCustomerBalance(f.venueId, cliente.id, undefined, f.staffId)
+      },
+    ],
+  ]
+
+  it.each(caminos)('%s y aceptar ⇒ UNA comanda con sus productos; la cuenta sigue cerrada y sin otro cobro', async (_camino, liquidar) => {
+    const { orderId, onlineOrderId } = await nuevoFolio({ equipo: true })
+    await liquidar(orderId)
+    const pagada = await cuenta(orderId)
+    expect(pagada).toMatchObject({ paymentStatus: 'PAID', status: 'COMPLETED', kitchenPendingAt: null })
+    expect(await cobros(orderId)).toBe(1)
+
+    const armado = armarDeVerdad()
+    expect(await aceptar(orderId)).toMatchObject({ outcome: 'OK', status: 'ACCEPTED' })
+    await armado()
+
+    await porEntregar(onlineOrderId)
+    expect(await enCocina(orderId)).toEqual(UNA)
+    expect(await cuenta(orderId)).toMatchObject({
+      paymentStatus: 'PAID',
+      status: 'COMPLETED',
+      completedAt: pagada.completedAt,
+      kitchenPendingAt: null,
+    })
+    expect(await cobros(orderId)).toBe(1)
+  })
+
+  it('si el armado de después del commit no alcanza a correr, la marca queda y el barrido arma la comanda', async () => {
+    const { orderId } = await nuevoFolio({ equipo: true })
+    await settleOrder(f.venueId, orderId, undefined, f.staffId)
+
+    expect(await aceptar(orderId)).toMatchObject({ outcome: 'OK' }) // el armado está simulado: no arma nada
+
+    expect((await enCocina(orderId)).comandas).toBe(0)
+    expect((await cuenta(orderId)).kitchenPendingAt).not.toBeNull()
+    await new KitchenTicketsReconciliationJob({ now: () => new Date(Date.now() + 60_000) }).runNow()
+    expect(await enCocina(orderId)).toEqual(UNA)
+    expect((await cuenta(orderId)).kitchenPendingAt).toBeNull()
+  })
+
+  it('la que cobró la TPV antes de aceptar ya tiene su comanda: aceptar no saca otra', async () => {
+    const { orderId, onlineOrderId } = await nuevoFolio({ equipo: true })
+    await tarjetaDeLaTpv(orderId)
+    expect(await comandas(orderId)).toBe(1) // la del cobro
+
+    const armado = armarDeVerdad()
+    expect(await aceptar(orderId)).toMatchObject({ outcome: 'OK', status: 'ACCEPTED' })
+    await armado()
+
+    await porEntregar(onlineOrderId)
+    expect(await comandas(orderId)).toBe(1)
+    expect(await enCocina(orderId)).toEqual(UNA)
+    expect(await cuenta(orderId)).toMatchObject({ status: 'COMPLETED', kitchenPendingAt: null })
+  })
+
+  it('una cuenta cancelada no saca comanda: el pedido se cierra con ella', async () => {
+    const { orderId, onlineOrderId } = await nuevoFolio({ equipo: true })
+    await updateOrder(f.venueId, orderId, { status: 'CANCELLED' } as any, { staffId: f.staffId })
+
+    expect(await aceptar(orderId)).toMatchObject({ outcome: 'STALE', status: 'CANCELLED_BY_STAFF' })
+
+    expect((await pedido(onlineOrderId)).status).toBe('CANCELLED_BY_STAFF')
+    expect(await cuenta(orderId)).toMatchObject({ status: 'CANCELLED', kitchenPendingAt: null })
+    expect(armarComandasTrasCommit).not.toHaveBeenCalled()
+    expect(await comandas(orderId)).toBe(0)
   })
 })
 

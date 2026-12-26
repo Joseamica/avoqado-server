@@ -179,7 +179,7 @@ export async function sendTestNotification(req: Request, res: Response, next: Ne
 
     return res.status(200).json({
       success: result.success,
-      message: result.success ? `Notificacion enviada a ${result.successCount} dispositivo(s)` : 'No se pudo enviar la notificacion',
+      message: result.success ? `Notificación enviada a ${result.successCount} dispositivo(s)` : 'No se pudo enviar la notificación',
       details: {
         staffName: `${staff.firstName} ${staff.lastName}`,
         successCount: result.successCount,

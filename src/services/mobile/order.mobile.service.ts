@@ -4428,7 +4428,7 @@ export async function updateOrderDetailsInTransaction(
     throw new BadRequestError('La cuenta ya está cerrada')
   }
   // 🔴 R4-2 (ronda 4 post-QA de sellos tardíos; decisión «A»): una venta YA COBRADA puede no estar COMPLETED (la liquidó el panel
-  // con `settleOrder`, que no cambia el estado, o el PUT del panel le cambió el estado). `Order.customerId` es el respaldo
+  // antes del 26-dic-2026, cuando no cambiaba el estado, o el PUT del panel se lo cambió). `Order.customerId` es el respaldo
   // heredado de la lealtad: cambiar el cliente de una venta cobrada sin `payments:create` ⇒ 403 y no se guarda nada (la misma
   // regla que el PUT del panel). Decidido bajo el candado de la venta, tomado arriba. `null` = «sin cambio» (ver abajo).
   if (input.customerId !== undefined && input.customerId !== null) {

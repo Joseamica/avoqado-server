@@ -290,15 +290,22 @@ describe('acceptOnlineOrder', () => {
     expect(logAction).not.toHaveBeenCalled()
   })
 
-  it('un pedido ya cobrado se acepta aunque haya pasado la hora, sin reabrir la Order ni armar otra comanda (R1)', async () => {
+  it('un pedido ya cobrado se acepta aunque haya pasado la hora, sin reabrir la Order, y la cocina se entera (R1, hz:15ec4b14:D2)', async () => {
     prismaMock.onlineOrder.findFirst.mockResolvedValue(row({ order: PAID, acceptDeadlineAt: new Date(NOW.getTime() - 60_000) }) as any)
     prismaMock.order.updateMany.mockResolvedValue({ count: 0 }) // la Order COMPLETED no está en `PENDING`
 
     await expect(acceptOnlineOrder(base)).resolves.toMatchObject({ outcome: 'OK', status: 'ACCEPTED' })
     const cas = prismaMock.onlineOrder.updateMany.mock.calls[0][0] as any
     expect(cas.where.acceptDeadlineAt).toBeUndefined()
-    expect((prismaMock.order.updateMany.mock.calls[0][0] as any).where.status).toEqual({ in: ['PENDING'] })
-    expect(armarComandasTrasCommit).not.toHaveBeenCalled()
+    const [intento, marca] = prismaMock.order.updateMany.mock.calls.map((c: any[]) => c[0])
+    expect(intento.where.status).toEqual({ in: ['PENDING'] })
+    // Sólo la marca de cocina, sin tocar su estado; lo que ya tenía comanda no se repite (`kitchenTicketAuthoring`).
+    expect(marca).toEqual({
+      where: { id: 'ord1', venueId: 'v1', status: { notIn: ['CANCELLED', 'DELETED'] } },
+      data: { kitchenPendingAt: NOW },
+    })
+    expect(armarComandasTrasCommit).toHaveBeenCalledTimes(1)
+    expect(armarComandasTrasCommit).toHaveBeenCalledWith('v1', 'ord1', 'ROUND')
   })
 
   it('si otro ganó (count 0) responde STALE con el estado vigente y NO toca la Order ni avisa', async () => {
