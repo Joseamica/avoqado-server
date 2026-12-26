@@ -3830,6 +3830,36 @@ describe('Reservation Dashboard Service', () => {
       )
     })
 
+    // hz:4088e050:D3: al alargarla, el cliente leía «cambió de horario» con la misma hora dos veces.
+    it('si sólo cambia el fin, el aviso dice a qué hora termina ahora', async () => {
+      const cita = { startsAt: new Date('2026-11-12T21:00:00.000Z'), endsAt: new Date('2026-11-12T22:00:00.000Z') }
+      const alargar = (notificationChannel: 'whatsapp' | 'email', customMessage?: string) =>
+        rescheduleReservation(
+          VENUE_ID,
+          'res-1',
+          { startsAt: '2026-11-12T21:00:00.000Z', endsAt: '2026-11-12T22:30:00.000Z', duration: 90, notificationChannel, customMessage },
+          DASHBOARD_WRITE,
+          STAFF_ID,
+        )
+      prepararReagendar({ ...cita, guestEmail: 'juan@example.com' })
+
+      await alargar('whatsapp')
+      await alargar('whatsapp', 'Te hacemos también el peinado.')
+      expect(jest.mocked(whatsappService.sendReservationRescheduleWhatsApp).mock.calls.map(c => c[1].message)).toEqual([
+        'Ahora termina a las 16:30.',
+        'Ahora termina a las 16:30. Te hacemos también el peinado.',
+      ])
+
+      await alargar('email')
+      expect(emailService.sendReservationRescheduledEmail).toHaveBeenCalledWith(
+        'juan@example.com',
+        expect.objectContaining({
+          oldDateTime: '12 de noviembre de 2026, 15:00 a 16:00',
+          newDateTime: '12 de noviembre de 2026, 15:00 a 16:30',
+        }),
+      )
+    })
+
     it('«push» sin teléfono avisa por correo', async () => {
       prepararReagendar({ guestPhone: null, guestEmail: 'juan@example.com' })
 

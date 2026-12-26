@@ -2557,6 +2557,20 @@ function canalesAIntentar(
   return []
 }
 
+/**
+ * hz:4088e050:D3: si sólo cambia el fin, el cliente leería «cambió de horario» con la misma hora dos veces: el aviso dice a qué hora termina
+ * ahora. Al moverla no se dice, como siempre.
+ */
+function finQueCambia(
+  antes: Pick<Reservation, 'startsAt' | 'endsAt'>,
+  ahora: Pick<Reservation, 'startsAt' | 'endsAt'>,
+  hora: (d: Date) => string,
+): { antes: string; ahora: string; nota?: string } {
+  const soloElFin = antes.startsAt.getTime() === ahora.startsAt.getTime() && antes.endsAt.getTime() !== ahora.endsAt.getTime()
+  if (!soloElFin) return { antes: '', ahora: '' }
+  return { antes: ` a ${hora(antes.endsAt)}`, ahora: ` a ${hora(ahora.endsAt)}`, nota: `Ahora termina a las ${hora(ahora.endsAt)}.` }
+}
+
 async function yaSeAvisoEsteMovimiento(venueId: string, reservationId: string, startsAt: Date, endsAt: Date): Promise<boolean> {
   const ultimo = await prisma.activityLog.findFirst({
     where: { venueId, entity: 'Reservation', entityId: reservationId, action: 'RESERVATION_RESCHEDULED' },
@@ -2643,6 +2657,7 @@ export async function rescheduleReservation(
       new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'long', year: 'numeric', timeZone: tz }).format(d)
     const formatTime = (d: Date) =>
       new Intl.DateTimeFormat('es-MX', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: tz }).format(d)
+    const fin = finQueCambia(original, rescheduled, formatTime)
 
     if (channel === 'sms') {
       logger.warn(`[RESERVATION] SMS reschedule requested for ${rescheduled.confirmationCode} but SMS infra is not configured — skipped`)
@@ -2665,7 +2680,7 @@ export async function rescheduleReservation(
             venueName,
             date: formatDate(newStartsAt),
             time: formatTime(newStartsAt),
-            message: data.customMessage,
+            message: [fin.nota, data.customMessage?.trim()].filter(Boolean).join(' ') || undefined,
           })
           notificationSentVia = 'whatsapp'
           logger.info(`✅ [RESERVATION] WhatsApp reschedule sent for ${rescheduled.confirmationCode} → ${phone}`)
@@ -2683,8 +2698,8 @@ export async function rescheduleReservation(
             customerName,
             venueName,
             serviceName: original.product?.name,
-            oldDateTime: `${formatDate(originalStartsAt)}, ${formatTime(originalStartsAt)}`,
-            newDateTime: `${formatDate(newStartsAt)}, ${formatTime(newStartsAt)}`,
+            oldDateTime: `${formatDate(originalStartsAt)}, ${formatTime(originalStartsAt)}${fin.antes}`,
+            newDateTime: `${formatDate(newStartsAt)}, ${formatTime(newStartsAt)}${fin.ahora}`,
             confirmationCode: rescheduled.confirmationCode,
             customMessage: data.customMessage,
           })
@@ -3062,6 +3077,7 @@ export async function rescheduleAppointmentReservation(args: {
   const fmtDate = (d: Date) => new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'long', year: 'numeric', timeZone: tz }).format(d)
   const fmtTime = (d: Date) =>
     new Intl.DateTimeFormat('es-MX', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: tz }).format(d)
+  const fin = finQueCambia(reservation, updated, fmtTime)
 
   if (phone) {
     try {
@@ -3070,6 +3086,7 @@ export async function rescheduleAppointmentReservation(args: {
         venueName,
         date: fmtDate(newStartsAt),
         time: fmtTime(newStartsAt),
+        message: fin.nota,
       })
     } catch (err) {
       logger.warn(`[RESERVATION] WhatsApp reschedule failed for ${updated.confirmationCode}: ${(err as Error).message}`)
@@ -3081,8 +3098,8 @@ export async function rescheduleAppointmentReservation(args: {
         customerName,
         venueName,
         serviceName: reservation.product?.name,
-        oldDateTime: `${fmtDate(originalStartsAt)}, ${fmtTime(originalStartsAt)}`,
-        newDateTime: `${fmtDate(newStartsAt)}, ${fmtTime(newStartsAt)}`,
+        oldDateTime: `${fmtDate(originalStartsAt)}, ${fmtTime(originalStartsAt)}${fin.antes}`,
+        newDateTime: `${fmtDate(newStartsAt)}, ${fmtTime(newStartsAt)}${fin.ahora}`,
         confirmationCode: updated.confirmationCode,
       })
     } catch (err) {

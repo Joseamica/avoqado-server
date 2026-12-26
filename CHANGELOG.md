@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   donde se agenda por profesionista, si está libre todo ese rato; sin ella dura lo mismo, como hoy. Y acepta `expectedStartsAt` y `expectedEndsAt`,
   el horario que enseñaba la pantalla: si alguien ya la movió, 409 `APPOINTMENT_TIME_CHANGED` con el de hoy, sin guardar ni avisar al cliente. Los
   tres son opcionales: las apps ya instaladas siguen igual. En el MCP, `reschedule_reservation` acepta `newDurationMinutes`.
+  Si sólo cambia el fin, el aviso al cliente dice a qué hora termina ahora.
 - Mesas en la terminal (hz:nube0000:na9926fa): `PATCH /tpv/venues/:id/orders/:orderId/items` acepta por renglón `displayedUnitPrice`,
   `displayedModifierPrices` y `catalogAt`, opcionales. El renglón nuevo con llave se cobra al más bajo entre lo que mostró la terminal, si fue
   real en las últimas 72 h, y lo de hoy, también en cada extra; lo que se cobró distinto viene en `priceChanges`. Un dato que no cuadre se
