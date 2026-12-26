@@ -1,0 +1,290 @@
+import { cupoDeMesas, type MesaDelSalon, type ReservaDeMesa } from '@/services/reservation/cupoDeMesas'
+
+/**
+ * hz:dfe25992:D22 · «¿caben todos a la vez?». Los casos con nombre son los de las dos auditorías de la promesa; las noches al azar se
+ * comparan contra una fuerza bruta escrita aparte (`sinMesa`), que prueba todas las formas de sentar a la gente.
+ */
+type Consulta = Omit<ReservaDeMesa, 'id'> & { id?: string }
+
+const cabe = (mesas: MesaDelSalon[], reservas: ReservaDeMesa[], nueva: Consulta) => cupoDeMesas(mesas, reservas)({ id: 'nueva', ...nueva })
+const seCruzan = (a: Consulta, b: Consulta) => a.inicio < b.fin && b.inicio < a.fin
+const MIN = 60_000
+
+let folio = 0
+beforeEach(() => {
+  folio = 0
+})
+/** Una reserva de `min` minutos que empieza a las `hhmm`. */
+const h = (hhmm: string, personas: number, extra: { mesa?: string } = {}, min = 60): ReservaDeMesa => {
+  const [hora, minuto] = hhmm.split(':').map(Number)
+  const inicio = (hora * 60 + minuto) * MIN
+  return { id: String(++folio).padStart(4, '0'), inicio, fin: inicio + min * MIN, personas, ...extra }
+}
+const mesas = (...capacidades: number[]): MesaDelSalon[] => capacidades.map((capacity, i) => ({ id: `m${i}`, capacity }))
+
+describe('cupoDeMesas · casos con nombre', () => {
+  const m24 = [
+    { id: 'dos', capacity: 2 },
+    { id: 'cuatro', capacity: 4 },
+  ]
+  const m44 = [
+    { id: 'a', capacity: 4 },
+    { id: 'b', capacity: 4 },
+  ]
+  const una = [{ id: 'x', capacity: 4 }]
+  const m446 = mesas(4, 4, 6)
+
+  const casos: Array<[string, MesaDelSalon[], () => ReservaDeMesa[], () => ReservaDeMesa, boolean]> = [
+    ['r1 #1 · quien se cambia a una hora en que caben todos, puede', m24, () => [h('19:30', 2), h('20:00', 4)], () => h('19:00', 2), true],
+    [
+      'r1 #1 · y el siguiente grupo ya no cabe a las 20:00',
+      m24,
+      () => [h('19:00', 2), h('19:30', 2), h('20:00', 4)],
+      () => h('20:00', 2),
+      false,
+    ],
+    [
+      'r1 #1 · se canceló la de las 19:00 y a las 20:30 no hay para uno más',
+      m24,
+      () => [h('19:30', 2), h('20:00', 2), h('20:30', 4)],
+      () => h('20:30', 2),
+      false,
+    ],
+    [
+      'r1 #1 · dos grupos de 2 que no se estorban no le quitan la mesa a 4',
+      m24,
+      () => [h('19:00', 2), h('19:30', 2)],
+      () => h('20:00', 4),
+      true,
+    ],
+    [
+      'r1 #3 · conservar la mesa de 4 dejaría fuera al grupo de 4',
+      m24,
+      () => [h('21:00', 4)],
+      () => h('21:00', 2, { mesa: 'cuatro' }),
+      false,
+    ],
+    ['r1 #3 · soltándola sí cabe', m24, () => [h('21:00', 4)], () => h('21:00', 2), true],
+    ['r1 #3 · si no estorba, la conserva', m24, () => [h('21:00', 2)], () => h('21:00', 2, { mesa: 'cuatro' }), true],
+    [
+      'r1 #7 · la mesa que le pusieron ya no existe: su grupo sigue contando',
+      una,
+      () => [h('20:00', 2, { mesa: 'archivada' })],
+      () => h('20:00', 2),
+      false,
+    ],
+    ['justo cuando se desocupa', una, () => [h('19:00', 2)], () => h('20:00', 4), true],
+    ['un minuto antes de que se desocupe, no', una, () => [h('19:01', 2)], () => h('20:00', 4), false],
+    ['12 personas toman las tres mesas', m446, () => [h('19:00', 12)], () => h('19:00', 2), false],
+    ['8 personas toman dos y queda una', m446, () => [h('19:00', 8)], () => h('19:00', 2), true],
+    ['40 personas en un salón de 14 no cierran la hora siguiente', m446, () => [h('19:00', 40)], () => h('20:00', 2), true],
+    ['en línea nadie junta mesas', m446, () => [], () => h('19:00', 7), false],
+    ['sin mesas no cabe nadie', [], () => [], () => h('19:00', 2), false],
+    [
+      'RECEPCIÓN sentó a uno de más: a las 20:00 queda una mesa',
+      m44,
+      () => [h('19:00', 4), h('19:00', 4), h('19:30', 4)],
+      () => h('20:00', 4),
+      true,
+    ],
+    ['… y con otra a las 20:00 ya no', m44, () => [h('19:00', 4), h('19:00', 4), h('19:30', 4), h('20:00', 4)], () => h('20:00', 4), false],
+    ['un mediodía pasado de gente no decide la noche', m44, () => [h('13:00', 4), h('13:00', 4), h('13:00', 4)], () => h('20:00', 4), true],
+    [
+      'una cena pasada de gente no cierra la comida',
+      m44,
+      () => [h('14:00', 4), h('20:00', 4), h('20:00', 4), h('20:00', 4)],
+      () => h('14:00', 4),
+      true,
+    ],
+    [
+      'r2 #1 · a las 22:00 serían tres grupos en dos mesas',
+      m44,
+      () => [h('19:30', 4, {}, 90), h('20:00', 4, {}, 90), h('20:00', 4), h('21:00', 2, {}, 90), h('22:00', 4, { mesa: 'a' })],
+      () => h('21:30', 4),
+      false,
+    ],
+    ['r2 #2 · 12 personas con UNA mesa puesta llenan el salón', m446, () => [h('20:00', 12, { mesa: 'm0' })], () => h('20:00', 4), false],
+    ['r2 #2 · 9 toman la suya y la de 6; queda una de 4', m446, () => [h('20:00', 9, { mesa: 'm0' })], () => h('20:00', 4), true],
+    ['5 en una mesa de 4 siguen siendo una mesa', m446, () => [h('20:00', 5, { mesa: 'm0' })], () => h('20:00', 6), true],
+    ['r2 #2 · un grupo más grande que toda mesa no se acomoda solo', m446, () => [], () => h('20:00', 12), false],
+    ['una mesa que ya no existe no se puede dar', una, () => [], () => h('20:00', 2, { mesa: 'archivada' }), false],
+  ]
+
+  it.each(casos)('%s', (_nombre, salon, reservas, nueva, esperado) => {
+    expect(cabe(salon, reservas(), nueva())).toBe(esperado)
+  })
+
+  it('r2 #1 · con RECEPCIÓN pasada a las 20:30, sólo se cierra el rato en que no caben', () => {
+    const panel = [h('20:00', 4), h('20:00', 4), h('20:30', 4, { mesa: 'a' })]
+    const horas = ['19:00', '19:15', '20:00', '20:30', '20:45', '21:00', '21:15']
+    expect(horas.map(x => cabe(m44, panel, h(x, 4)))).toEqual([true, false, false, false, false, true, true])
+  })
+})
+
+describe('cupoDeMesas · noches al azar contra fuerza bruta', () => {
+  let semilla = 11
+  const azar = () => (semilla = (semilla * 1103515245 + 12345) % 2147483648) / 2147483648
+  const de = <T>(lista: T[]): T => lista[Math.floor(azar() * lista.length)]
+  const TAMANOS = [1, 2, 2, 2, 2, 2, 3, 3, 4, 4, 4, 4, 5, 6, 6, 8]
+  const DURACIONES = [60, 90, 90, 120]
+  const SALON = mesas(2, 2, 2, 4, 4, 4, 6, 8)
+  const cuarto = (n: number) => (1080 + 15 * n) * MIN
+  const pide = (): ReservaDeMesa => {
+    const inicio = cuarto(Math.floor(azar() * 16))
+    return { id: String(++folio).padStart(4, '0'), inicio, fin: inicio + de(DURACIONES) * MIN, personas: de(TAMANOS) }
+  }
+
+  beforeEach(() => {
+    semilla = 11
+  })
+
+  /** La verdad: a cuántos grupos no se les puede dar mesa, probando todas las formas. No usa nada de la cuenta. */
+  function sinMesa(reservas: ReservaDeMesa[]): number {
+    const en = new Map(SALON.map(m => [m.id, reservas.filter(r => r.mesa === m.id)]))
+    const sueltas = reservas.filter(r => !r.mesa).sort((a, b) => a.inicio - b.inicio)
+    let mejor = sueltas.length
+    const ir = (i: number, fuera: number): void => {
+      if (fuera >= mejor) return
+      if (i === sueltas.length) {
+        mejor = fuera
+        return
+      }
+      const r = sueltas[i]
+      const vistas = new Set<string>()
+      for (const m of SALON) {
+        const suyas = en.get(m.id)!
+        const huella = `${m.capacity}:${suyas
+          .filter(o => o.fin > r.inicio)
+          .map(o => `${o.inicio}-${o.fin}`)
+          .sort()}`
+        if (m.capacity < r.personas || vistas.has(huella) || suyas.some(o => seCruzan(o, r))) continue
+        vistas.add(huella)
+        suyas.push(r)
+        ir(i + 1, fuera)
+        suyas.splice(suyas.indexOf(r), 1)
+        if (mejor <= fuera) return
+      }
+      ir(i + 1, fuera + 1)
+    }
+    ir(0, 0)
+    return mejor
+  }
+
+  /** Una noche llena: reservas en línea y llamadas que RECEPCIÓN sienta en una mesa que la lista del panel le enseñó libre. */
+  function noche(intentos: number, porTelefono: number): ReservaDeMesa[] {
+    const reservas: ReservaDeMesa[] = []
+    for (let i = 0; i < intentos; i++) {
+      const nueva = pide()
+      const queda = cupoDeMesas(SALON, reservas)
+      if (azar() < porTelefono) {
+        const mesa = SALON.find(m => m.capacity >= nueva.personas && queda({ ...nueva, mesa: m.id }))
+        if (mesa) reservas.push({ ...nueva, mesa: mesa.id })
+      } else if (queda(nueva)) reservas.push(nueva)
+    }
+    return reservas
+  }
+
+  it('si nadie se pasa, nadie se queda sin mesa: con cancelaciones, cambios de hora y mesas puestas a mano', () => {
+    let cambios = 0
+    for (let k = 0; k < 250; k++) {
+      let reservas: ReservaDeMesa[] = []
+      for (let i = 0; i < 30; i++) {
+        const nueva = pide()
+        if (cabe(SALON, reservas, nueva)) reservas.push(nueva)
+        const suerte = azar()
+        const r = reservas[Math.floor(azar() * reservas.length)]
+        const otras = reservas.filter(o => o !== r)
+        if (!r) continue
+        if (suerte < 0.08) reservas = otras
+        else if (suerte < 0.2) {
+          // «Cambiar horario»: conserva su mesa si puede; si no, la suelta
+          const inicio = cuarto(Math.floor(azar() * 16))
+          const movida = { ...r, inicio, fin: inicio + r.fin - r.inicio }
+          const conserva = !!movida.mesa && cabe(SALON, otras, movida)
+          const suelta = { ...movida, mesa: undefined }
+          if (conserva || cabe(SALON, otras, suelta)) {
+            reservas = [...otras, conserva ? movida : suelta]
+            cambios++
+          }
+        } else if (!r.mesa && suerte < 0.3) {
+          const queda = cupoDeMesas(SALON, otras)
+          const mesa = SALON.find(m => m.capacity >= r.personas && queda({ ...r, mesa: m.id }))
+          if (mesa) reservas = [...otras, { ...r, mesa: mesa.id }]
+        }
+      }
+      expect(sinMesa(reservas)).toBe(0)
+    }
+    expect(cambios).toBeGreaterThan(100)
+  })
+
+  it('ninguna hora ni mesa «de más», y casi ninguna de menos', () => {
+    let salen = 0
+    let caben = 0
+    for (let k = 0; k < 25; k++) {
+      const reservas = noche(20, 0.4)
+      expect(sinMesa(reservas)).toBe(0)
+      const queda = cupoDeMesas(SALON, reservas)
+      for (const personas of [2, 4]) {
+        for (let i = 0; i < 16; i += 2) {
+          const nueva: ReservaDeMesa = { id: 'zz', inicio: cuarto(i), fin: cuarto(i) + 90 * MIN, personas }
+          for (const mesa of [undefined, ...SALON.filter(m => m.capacity >= personas).map(m => m.id)]) {
+            const consulta = { ...nueva, mesa }
+            const verdad = !reservas.some(r => mesa && r.mesa === mesa && seCruzan(r, consulta)) && sinMesa([...reservas, consulta]) === 0
+            const dice = queda(consulta)
+            if (dice) expect(verdad).toBe(true)
+            salen += Number(dice)
+            caben += Number(verdad)
+          }
+        }
+      }
+    }
+    expect(caben).toBeGreaterThan(500)
+    expect(salen / caben).toBeGreaterThan(0.9)
+  })
+
+  it('una noche que sí cabe por construcción: a quien ya tiene lugar se le vuelve a dar', () => {
+    for (let k = 0; k < 60; k++) {
+      const reservas: ReservaDeMesa[] = []
+      for (const m of SALON) {
+        for (let cuartos = Math.floor(azar() * 6); cuartos < 16; ) {
+          const min = de(DURACIONES)
+          if (azar() < 0.8) {
+            const personas = Math.max(1, m.capacity - Math.floor(azar() * 2))
+            const inicio = cuarto(cuartos)
+            reservas.push({
+              id: String(++folio).padStart(4, '0'),
+              inicio,
+              fin: inicio + min * MIN,
+              personas,
+              ...(azar() < 0.2 ? { mesa: m.id } : {}),
+            })
+            cuartos += min / 15 + Math.floor(azar() * 2)
+          } else cuartos += 1 + Math.floor(azar() * 4)
+        }
+      }
+      const quien = de(reservas)
+      const otras = reservas.filter(r => r !== quien)
+      expect(cabe(SALON, otras, quien)).toBe(true)
+    }
+  })
+
+  it('la misma respuesta sin importar el orden en que llegan las filas', () => {
+    for (let k = 0; k < 60; k++) {
+      // La mitad de las noches, con RECEPCIÓN pasada: ahí también tiene que contestar igual
+      const reservas = [...noche(24, 0.3), ...(k % 2 ? [pide(), pide(), pide()] : [])]
+      const revueltas = [...reservas].map(r => [azar(), r] as const).sort((a, b) => a[0] - b[0])
+      const respuestas = (filas: ReservaDeMesa[], salon: MesaDelSalon[]) => {
+        const queda = cupoDeMesas(salon, filas)
+        return Array.from({ length: 16 }, (_, i) =>
+          [2, 4, 6].map(personas => queda({ id: 'zz', inicio: cuarto(i), fin: cuarto(i) + 90 * MIN, personas })),
+        )
+      }
+      expect(
+        respuestas(
+          revueltas.map(([, r]) => r),
+          [...SALON].reverse(),
+        ),
+      ).toEqual(respuestas(reservas, SALON))
+    }
+  })
+})
