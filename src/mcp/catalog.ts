@@ -757,6 +757,10 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
             // «Volver a activarlas» (`reactivate_seat_cap_suspended_users`, hz:4f44541a:D13, Codex c3 #2): vuelven SÓLO las personas
             // que la vista previa nombró, aunque después se libere más lugar. Sólo esa herramienta lo devuelve arriba.
             'staffVenueIds',
+            // Desconectar Rappi (`rappi_disconnect`, hz:39ee10e9:D7): se desconecta la conexión que se VIO; sin ella volvía a la vista previa.
+            'conexionId',
+            // Devolver productos (`refund_order_items`, hz:39ee10e9:D7): de cada cobro sale lo que se VIO; sin ellas nunca devolvía.
+            'parts',
           ]) {
             // `null` es un valor que se VIO (sin cartilla): esos campos se atan por presencia. Los demás siguen con `!= null`, para
             // no atar un `null` que el esquema de otra herramienta no acepta.

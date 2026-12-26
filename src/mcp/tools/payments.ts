@@ -1207,12 +1207,14 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             pagadoConSaldo: vista.parts!.every(parte => parte.refundToGiftCardBalance),
           })
           const credito = await creditoAlDevolverEnCaja(prisma, { venueId, paymentId })
+          const vistas = vista.parts!.map(({ paymentId: id, saleCents, tipCents }) => ({ paymentId: id, saleCents, tipCents }))
           return text({
             ok: false,
             requiresConfirmation: true,
+            parts: vistas, // arriba: el catálogo sólo copia a la confirmación lo de primer nivel (hz:39ee10e9:D7)
             preview: {
               total: vista.totalCents / 100,
-              parts: vista.parts!.map(({ paymentId: id, saleCents, tipCents }) => ({ paymentId: id, saleCents, tipCents })),
+              parts: vistas,
               detail: vista.parts!.map(parte => ({
                 paymentId: parte.paymentId,
                 method: parte.label ?? parte.method,
