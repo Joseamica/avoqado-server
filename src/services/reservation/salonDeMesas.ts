@@ -27,12 +27,12 @@ async function ofreceServicios(client: Cliente, venueId: string): Promise<boolea
 const productosDe = (r: { productId: string | null; productIds: string[] }): string[] =>
   r.productId ? [r.productId, ...r.productIds] : r.productIds
 
-/** De estos productos, los que hacen que su reserva no sea de mesa (la regla, en `esDeMesa`). */
-async function cualesPorServicio(client: Cliente, venueId: string, productos: string[]): Promise<Set<string>> {
+/** De estos productos, los que se reservan por servicio; con `activo`, sólo los que hoy se ofrecen. */
+async function porServicio(client: Cliente, venueId: string, productos: string[], activo?: true): Promise<Set<string>> {
   const ids = [...new Set(productos)]
-  if (ids.length === 0 || !(await ofreceServicios(client, venueId))) return new Set()
+  if (ids.length === 0) return new Set()
   const suyos = await client.product.findMany({
-    where: { venueId, id: { in: ids }, ...POR_SERVICIO },
+    where: { venueId, id: { in: ids }, ...(activo && { active: true }), ...POR_SERVICIO },
     select: { id: true },
     take: ids.length,
   })
@@ -40,13 +40,14 @@ async function cualesPorServicio(client: Cliente, venueId: string, productos: st
 }
 
 /**
- * ¿Una reserva con estos productos es de MESA? Quien llama ya sabe que el giro recibe mesas.
+ * ¿Una reserva con estos productos se guarda y se cambia como MESA? Quien llama ya sabe que el giro recibe mesas.
  * - Si el negocio no ofrece citas, clases ni eventos, siempre. No basta con «sin productos»: el POS obliga a RECEPCIÓN a elegir un
  *   servicio, y ahí sólo puede ser uno de los de antes (`SERVICE`) o una cita que el DUEÑO apagó para ofrecer mesas.
- * - Si ofrece alguno (un hotel con restaurante), las de esos tipos no lo son, tampoco si la suya está pausada.
+ * - Si ofrece alguno (un hotel con restaurante), las de esos tipos no lo son. Con la suya apagada no se sabe si era un masaje en pausa o la
+ *   «Reservación» con que se apuntaban mesas: se cambia como cita, para que no se encime con otra, y en `leerSalon` ocupa una mesa.
  */
 export async function esDeMesa(client: Cliente, venueId: string, productos: string[]): Promise<boolean> {
-  return (await cualesPorServicio(client, venueId, productos)).size === 0
+  return (await porServicio(client, venueId, productos)).size === 0 || !(await ofreceServicios(client, venueId))
 }
 
 /** Las que se reservan: activas y sin las fichas de barra (cuentas con nombre). Una con 0 personas no dice a quién se le puede dar. */
@@ -97,15 +98,15 @@ export async function leerSalon(
       classSessionId: true,
     },
   })
-  const porServicio = await cualesPorServicio(client, args.venueId, reservas.flatMap(productosDe))
+  const ofrecidos = await porServicio(client, args.venueId, reservas.flatMap(productosDe), true)
   const activas = reservas.map(r => ({
     id: r.id,
     inicio: r.startsAt.getTime(),
     fin: (r.blockedEndsAt ?? r.endsAt).getTime(),
     personas: r.partySize,
     mesa: r.tableId,
-    // Una cita, una clase o un evento sólo ocupan mesa si alguien se la puso (la misma regla que `esDeMesa`).
-    ocupaMesa: r.tableId !== null || (!r.classSessionId && !productosDe(r).some(p => porServicio.has(p))),
+    // Una sesión de clase, o una cita, clase o evento que hoy se ofrece, sólo ocupa mesa si alguien se la puso; lo demás, siempre.
+    ocupaMesa: r.tableId !== null || (!r.classSessionId && !productosDe(r).some(p => ofrecidos.has(p))),
   }))
   const cuenta = cupoDeMesas(
     mesas,

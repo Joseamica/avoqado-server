@@ -452,6 +452,19 @@ describe('una reserva de mesa guardada con un servicio sigue siendo de mesa', ()
     expect((await liga.apartar(iso(20))).status).toBe(409)
   })
 
+  it('… y sigue ocupando su mesa si después el DUEÑO empieza a vender un evento (ronda de dirección)', async () => {
+    await mesas([4])
+    const cita = await producto('APPOINTMENTS_SERVICE')
+    await recepcion(4, h(20), { productId: cita.id }) // «Sin mesa», la única del salón
+    await prisma.product.update({ where: { id: cita.id }, data: { active: false } })
+    const suya = await reservar(4, h(12))
+    await producto('EVENT')
+    const liga = cambiar(suya)
+    const salen = await liga.horas()
+    expect([salen.includes(iso(18)), salen.includes(iso(20))]).toEqual([true, false])
+    expect(motivo(await liga.apartar(iso(20)))).toEqual(NO_CABE)
+  })
+
   it('una petición armada a mano con un platillo tampoco se salta el tope', async () => {
     await mesas([4])
     const platillo = await producto('FOOD_AND_BEV')

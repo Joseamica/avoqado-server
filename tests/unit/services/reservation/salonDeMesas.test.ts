@@ -37,10 +37,11 @@ const rato = (inicio: string, personas: number, mesa?: string) => ({
 })
 const conMesas = (...capacidades: number[]) =>
   prismaMock.table.findMany.mockResolvedValue(capacidades.map((capacity, i) => ({ id: `m${i}`, capacity })) as any)
-/** ¿Ofrece hoy alguna cita, clase o evento? Y de los productos por los que se pregunta, los que son de esos tipos, activos o no. */
+/** ¿Ofrece hoy alguna cita, clase o evento? Y de los productos por los que se pregunta, los que son de esos tipos («apagada» no está activa). */
 const conServicios = (ofrece: boolean, ...ids: string[]) => {
   prismaMock.product.count.mockResolvedValue(ofrece ? 1 : 0)
-  prismaMock.product.findMany.mockResolvedValue(ids.map(id => ({ id })) as any)
+  prismaMock.product.findMany.mockImplementation((async ({ where }: any) =>
+    ids.filter(id => !where.active || id !== 'apagada').map(id => ({ id }))) as any)
 }
 const conReservas = (...filas: object[]) => prismaMock.reservation.findMany.mockResolvedValue(filas as any)
 const leer = (fecha: Date | string = '2027-01-15', sinContar?: string) =>
@@ -99,8 +100,9 @@ describe('leerSalon', () => {
     expect(await cabeCon({ productId: 'cita', tableId: 'm0' }, true, 'cita')).toBe(false)
     // El POS obliga a elegir un servicio: uno de los de antes (`SERVICE`) no la saca de la cuenta…
     expect(await cabeCon({ productId: 'reservacion' }, true)).toBe(false)
-    // … ni una cita que el DUEÑO apagó, si ya no ofrece ninguna
+    // … ni una cita que el DUEÑO apagó: pudo ser la «Reservación» con que se apuntaban mesas, ofrezca hoy otra cosa o no
     expect(await cabeCon({ productIds: ['apagada'] }, false, 'apagada')).toBe(false)
+    expect(await cabeCon({ productIds: ['apagada'] }, true, 'apagada')).toBe(false)
   })
 
   it('pregunta una sola vez por los productos de todas, y no pregunta si ninguna trae', async () => {
@@ -114,7 +116,7 @@ describe('leerSalon', () => {
     )
     await leer()
     expect(prismaMock.product.findMany.mock.calls.map((c: any[]) => c[0].where)).toEqual([
-      { venueId: VENUE, id: { in: ['p1', 'p2'] }, type: { in: ['APPOINTMENTS_SERVICE', 'EVENT', 'CLASS'] } },
+      { venueId: VENUE, id: { in: ['p1', 'p2'] }, active: true, type: { in: ['APPOINTMENTS_SERVICE', 'EVENT', 'CLASS'] } },
     ])
   })
 
