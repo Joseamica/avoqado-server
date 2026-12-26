@@ -193,10 +193,13 @@ function reabastecer(venueId: string): Promise<{ creadas: number; libres: number
 }
 
 /**
- * Los comensales con que nace la cuenta de una mesa. hz:0dc01bdd:D11: «Sin comensales» manda 0 y la cuenta queda SIN número (decía
- * «1 persona» y contaba como una en el promedio de comensales). Sin el dato, o con uno que no sirve, 1 como siempre.
+ * Los comensales con que nace la cuenta de una mesa. hz:0dc01bdd:D11: «Sin comensales» se guarda como 0 (decía «1 persona» y contaba como
+ * una en el promedio); `null` es otra cosa: nadie lo preguntó. Sin el dato, o con uno que no sirve, 1 como siempre.
  */
-export function comensalesDe(valor: unknown): number | null {
+export function comensalesDe(valor: unknown): number {
   const n = Number(valor ?? 1)
-  return n === 0 ? null : n > 0 ? n : 1
+  return n >= 0 ? n : 1
 }
+
+/** Lo que se le dice a las apps: «Sin comensales» va sin número, porque un 0 lo pintan como «0 personas». */
+export const comensalesParaLaApp = (covers: number | null | undefined): number | null => covers || null

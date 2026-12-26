@@ -239,7 +239,7 @@ import {
 } from './permission-override.mobile.service'
 import { llaveDeLaCuentaConSaldo } from './llaveDeLaCuentaConSaldo'
 import { membresiaDeQuienLlama } from '../tpv/discount.tpv.service'
-import { FICHA_SOLO_SE_ABRE, nombreDeFicha, rechazarSiEsFicha, rechazarUnionDePosViejo } from '../tpv/fichas.service'
+import { comensalesParaLaApp, FICHA_SOLO_SE_ABRE, nombreDeFicha, rechazarSiEsFicha, rechazarUnionDePosViejo } from '../tpv/fichas.service'
 import { exigirLugarEsperado, juzgarFalloDelCandado, type EsperadoDeAnular } from '../shared/lugarEsperado'
 import {
   apartarClientesDelFiado,
@@ -730,6 +730,7 @@ function flattenOrderModifiers(order: any): any {
 
   return {
     ...order,
+    ...(order.covers === 0 ? { covers: null } : {}), // «Sin comensales» (`comensalesParaLaApp`)
     items:
       order.items?.map((item: any) => ({
         ...item,
@@ -4260,7 +4261,7 @@ export async function getOrder(
     // hz:d8f737a3:D6 (visto en la SAMSUNG): tras «Cambiar cliente» la etiqueta seguía con la anterior; el panel lee esto.
     customerDisplayName: flattenedOrder.customerId ? nombreDeLaClienta(flattenedOrder.customer) : null,
     specialRequests: flattenedOrder.specialRequests,
-    covers: flattenedOrder.covers ?? null,
+    covers: comensalesParaLaApp(flattenedOrder.covers),
     orderType: flattenedOrder.type,
     // Applied ORDER-level discounts, for the check panel's Descuentos list.
     // D15: `congeladoPorVales` = la rebaja quedó fija al cobrar vales (Mesas pinta su «Quitar» en gris). Una app vieja lo ignora.
@@ -4501,7 +4502,7 @@ export async function updateOrderDetailsInTransaction(
     data: {
       name: updated.customerName,
       notes: updated.specialRequests,
-      covers: updated.covers,
+      covers: comensalesParaLaApp(updated.covers),
       customerId: updated.customerId,
       orderType: updated.type,
     },
@@ -6494,7 +6495,9 @@ export async function mergeOrdersInTransaction(
       contratoDePrecio: combinarContratos(freshTarget.contratoDePrecio, freshSource.contratoDePrecio),
       cobrosPorServicioQuitados: [...new Set([...target.cobrosPorServicioQuitados, ...source.cobrosPorServicioQuitados])],
       // Con el cargo del grupo grande va su número de personas: con el del destino, la siguiente ronda se lo quitaría.
-      ...(cargosQuePasan.length > 0 ? { covers: Math.max(target.covers ?? 0, source.covers ?? 0) || null } : {}),
+      ...(cargosQuePasan.length > 0
+        ? { covers: (target.covers ?? source.covers) === null ? null : Math.max(target.covers ?? 0, source.covers ?? 0) }
+        : {}),
       // Si una de las dos era fiado, lo que queda es fiado: la deuda no se esconde al juntar (`shared/porCobrar.ts`).
       payLater: combinarPayLater(freshTarget.payLater, freshSource.payLater),
       ...(duenoQueQueda && !freshTarget.customerId ? { customerId: duenoQueQueda } : {}),

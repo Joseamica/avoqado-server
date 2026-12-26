@@ -2609,7 +2609,7 @@ async function aplicarRondaTardia(p: {
     venueId,
     tableId: original.tableId,
     staffId,
-    covers: original.covers || null,
+    covers: comensalesDe(original.covers),
     cuentaPedida: original.id,
     aparato: aparatoDeLaRonda(p.deviceId, staffId),
     // D93: la hora del aparato de la ronda (sólo reportes), validada contra la llegada de este intent; sin ella, la llamada de hoy.

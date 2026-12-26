@@ -56,7 +56,7 @@ describe('openTable — nombre de la cuenta', () => {
 
   // hz:0dc01bdd:D11: «Sin comensales» manda 0 y la cuenta decía «1 persona».
   it.each([
-    [{ covers: 0 }, null],
+    [{ covers: 0 }, 0],
     [{}, 1],
     [{ covers: null }, 1],
     [{ covers: 'x' }, 1],
