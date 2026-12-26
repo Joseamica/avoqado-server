@@ -153,7 +153,7 @@ describe('el caso: 2 flanes con extra regalados desde el POS y otro flan vendido
     const rango = { fromDate: desde.toISOString(), toDate: hasta.toISOString() }
     const pmix = await getPMIXReport(venueId, desde, hasta)
     expect({
-      rentabilidad: (await getExtendedMetrics(venueId, 'product-profitability', rango)).map((p: any) => p.totalRevenue),
+      rentabilidad: ((await getExtendedMetrics(venueId, 'product-profitability', rango)) as any[]).map((p: any) => p.totalRevenue),
       pmix: [...pmix.products.map(p => p.revenue), pmix.summary.totalRevenue],
       variacionDeCosto: Number((await getCostVarianceReport(venueId, desde, hasta)).revenue),
       masVendidos: (await SharedQueryService.getTopProducts(venueId, periodo)).map(p => p.revenue),
