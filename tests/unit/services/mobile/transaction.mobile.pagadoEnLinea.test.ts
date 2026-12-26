@@ -10,6 +10,7 @@ import { MENSAJE_PAGO_EN_LINEA_SE_DEVUELVE_POR_LA_RESERVA } from '@/services/res
 jest.mock('@/services/dashboard/refund.dashboard.service', () => ({
   listRefundsForPayment: jest.fn(),
   devueltoParaElDetalle: jest.fn(async () => new Map()),
+  devolucionesDeLaCuentaEnTx: jest.fn(async () => []),
 }))
 jest.mock('@/services/exchanges/exchangeDetail', () => ({
   exchangeDetailFields: jest.fn(async () => ({ fields: {}, itemExtras: new Map() })),

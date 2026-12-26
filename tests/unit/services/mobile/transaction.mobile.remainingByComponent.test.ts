@@ -21,6 +21,7 @@ import { getTransactionDetail } from '@/services/mobile/transaction.mobile.servi
 jest.mock('@/services/dashboard/refund.dashboard.service', () => ({
   listRefundsForPayment: jest.fn(),
   devueltoParaElDetalle: jest.fn(async () => new Map()),
+  devolucionesDeLaCuentaEnTx: jest.fn(async () => []),
 }))
 
 const prismaMock = prisma as any

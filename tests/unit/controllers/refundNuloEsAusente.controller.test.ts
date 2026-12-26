@@ -199,8 +199,8 @@ describe('móvil · POST /mobile/venues/:venueId/payments/:paymentId/refund', ()
     ['defective no booleano', { defective: 'si' }, 'defective'],
     ['customerId no texto', { customerId: 12 }, 'customerId'],
     ['idempotencyKey no texto', { idempotencyKey: 12 }, 'idempotencyKey'],
-    ['devolucionesVistas no lista', { devolucionesVistas: 'r1' }, 'devolucionesVistas'],
-    ['devolucionesVistas con algo que no es id', { devolucionesVistas: [1] }, 'devolucionesVistas'],
+    ['devolucionesDelFolioVistas no lista', { devolucionesDelFolioVistas: 'r1' }, 'devolucionesDelFolioVistas'],
+    ['devolucionesDelFolioVistas con algo que no es id', { devolucionesDelFolioVistas: [1] }, 'devolucionesDelFolioVistas'],
   ])('%s ⇒ 400 sin llamar al servicio', async (_caso, extra, campo) => {
     const res = hacerRes()
     await mobileController.issueAssociatedRefund(reqMovil({ amount: 5000, reason: 'OTHER', ...extra }), res, jest.fn())
