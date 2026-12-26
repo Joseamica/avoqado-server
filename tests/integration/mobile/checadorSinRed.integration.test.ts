@@ -350,16 +350,28 @@ describe('un «regresé» guardado sin internet', () => {
     expect([ordenes, mal]).toEqual([24, []])
   })
 
-  it('Codex c7 #1: tocado sin estar en descanso y recibido unos segundos tarde, no recorta el que empezó justo después', async () => {
-    const e = await turno({ clockInTime: alas(12, 5) }, [alas(12, 10, 3), alas(12, 40, 3)])
+  // Un descanso empezó a segundos del toque y la caja no dice que es ése. Con la hora sola no se sabe cuál fue primero (la hora trae lo que tardó
+  // la petición): ni se recorta ni se da por terminado. Lo ve su gerente (Codex c7 #1, c9 #1 y revisión de dirección).
+  it.each<[string, [Date, Date?], Date, string | undefined]>([
+    ['tocó de más y empezó otro 3 s después, en otra caja', [alas(12, 10, 3), alas(12, 40, 3)], alas(12, 10), undefined],
+    ['lo mismo, y la petición tardó 40 s', [alas(12, 10, 3), alas(12, 40, 3)], alas(12, 10, 40), undefined],
+    ['lo terminó a los 20 s en otra caja, que no lo sabía', [alas(13)], alas(13, 0, 20), undefined],
+    ['la caja se quedó con la llave de otro intento', [alas(13)], alas(13, 0, 20), randomUUID()],
+    ['y el inicio se registró después de su regreso', [alas(13, 0, 15)], alas(13, 0, 5), randomUUID()],
+  ])('si no se sabe qué descanso terminó, no cambia nada y queda por revisar: %s', async (_caso, suyo, hora, descanso) => {
+    const e = await turno({ clockInTime: alas(9) }, [alas(10), alas(10, 30)], suyo)
     const antes = await lasDeAna()
-    const fila = { tipo: 'FIN_DESCANSO', llave: randomUUID(), timeEntryId: e.id, hora: alas(12, 10) }
-    // La hora sale de la llegada: con 1 o 7 segundos de red el SERVIDOR calcula 12:10:01 o 12:10:07 para el mismo toque.
-    for (const tardo of [1, 7]) {
-      const r = await registrar({ ...fila, edadMs: Date.now() - fila.hora.getTime() - tardo * 1000 })
-      expect(r.status).toBe(201)
-    }
+    const r = await registrar({ tipo: 'FIN_DESCANSO', timeEntryId: e.id, descanso, hora })
+    expect([r.status, r.body.code]).toEqual([409, 'DESCANSO_POR_REVISAR'])
     expect(await lasDeAna()).toEqual(antes)
+    expect(logAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'TIME_ENTRY_OFFLINE_REJECTED',
+        entityId: e.id,
+        staffId,
+        data: expect.objectContaining({ tipo: 'FIN_DESCANSO', razon: 'DESCANSO_POR_REVISAR' }),
+      }),
+    )
   })
 
   it('la caja que se quedó con un descanso anterior también termina el de ahora', async () => {
@@ -372,19 +384,16 @@ describe('un «regresé» guardado sin internet', () => {
   })
 
   it.each([
-    ['dice su id', 'id', 5],
-    ['dice la llave con que lo pidió, si se quedó sin respuesta (Codex c8 #1)', 'llave', 5],
-    ['dice la llave de otro intento (Codex c9 #1)', 'otra', 20],
-    ['no sabe de él, porque empezó en otra', undefined, 20],
-  ])('un descanso iniciado por error se termina a los segundos aunque suba tarde: la caja %s', async (_caso, cual, segundos) => {
+    ['su id', true],
+    ['la llave con que lo pidió, si se quedó sin respuesta (Codex c8 #1)', false],
+  ])('un descanso iniciado por error se termina a los segundos: la caja que lo inició dice %s', async (_caso, conId) => {
     const e = await turno({ clockInTime: alas(9) }, [alas(13)])
     const llaveInicio = randomUUID()
     await prisma.timeEntryBreak.update({ where: { id: e.breaks[0].id }, data: { llaveInicio } })
-    const descanso = cual && { id: e.breaks[0].id, llave: llaveInicio, otra: randomUUID() }[cual]
-    await registrar({ tipo: 'FIN_DESCANSO', timeEntryId: e.id, descanso, hora: alas(13, 0, segundos) })
+    await registrar({ tipo: 'FIN_DESCANSO', timeEntryId: e.id, descanso: conId ? e.breaks[0].id : llaveInicio, hora: alas(13, 0, 5) })
     const [ana] = await lasDeAna()
     expect(ana.status).toBe('CLOCKED_IN')
-    cercaDe(ana.breaks[0].endTime, alas(13, 0, segundos))
+    cercaDe(ana.breaks[0].endTime, alas(13, 0, 5))
   })
 
   it('Codex c9 #2: si el inicio se registró tarde, después de que lo terminó, queda en cero y no abierto', async () => {
@@ -399,10 +408,10 @@ describe('un «regresé» guardado sin internet', () => {
   })
 
   it('si a esa hora no estaba en descanso, contesta bien y no cambia nada (la hora extra ya autorizada sigue valiendo)', async () => {
-    const e = await turno({ clockInTime: alas(9) }, [alas(12, 30), alas(12, 59, 40)], [alas(13)])
+    const e = await turno({ clockInTime: alas(9) }, [alas(12, 30), alas(12, 55)], [alas(13)])
     const antes = await lasDeAna()
     // Antes de su primer descanso, y entre los dos: el de las 13:00 empezó después y sigue abierto (Codex c2 #4 y c3 #4).
-    for (const hora of [alas(11), alas(12, 59, 50)]) {
+    for (const hora of [alas(11), alas(12, 57)]) {
       const r = await registrar({ tipo: 'FIN_DESCANSO', timeEntryId: e.id, hora })
       expect([r.status, r.body.timeEntryId]).toEqual([201, e.id])
     }

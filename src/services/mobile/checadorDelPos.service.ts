@@ -41,6 +41,12 @@ interface Quien {
   staffId: string
 }
 
+/**
+ * La hora de un toque trae lo que tardó su petición: entre un regreso y un descanso que empezó a menos de esto no se sabe cuál fue primero. Si la
+ * caja no dice que es ése, no se adivina: queda por revisar (`docs/audit/2026-12-25-checador-y-relevo-sin-red/direccion.md`, workspace).
+ */
+const SIN_SABER_CUAL_FUE_PRIMERO_MS = 2 * 60_000
+
 /** Los rechazos que la caja reintenta (otra checada puede venir en camino); los demás van a «Por revisar» y a la bitácora. */
 const SE_REINTENTAN = new Set(['YA_TIENE_ENTRADA', 'ENTRADA_NO_ENCONTRADA', 'ENTRADA_SE_ENCIMA', 'CHECADA_EN_PROCESO'])
 
@@ -196,16 +202,17 @@ async function registrarRegreso(
     cerradas = await cerrarSalidasOlvidadasDe(tx, q.staffId, llegada, 'IDENTIFICAR')
 
     // El último descanso que empezó aquí antes de esa hora, sea del turno que sea: lo que la caja crea del turno puede ser viejo (Codex c6 #1).
-    // La hora trae los segundos que tardó la petición: uno que empezó hace menos de 10 pudo empezar después del toque, en otra caja (Codex c7 #1).
-    // Ése sólo lo termina la que lo nombra. Más margen deja abierto el que se inició por error (c8 #1, c9 #1). Sin ninguno no hay nada que
-    // terminar; la entrada es sólo para contestar.
-    const seguro = new Date(hora.getTime() - 10_000)
+    // Sin ninguno no hay nada que terminar; la entrada es sólo para contestar.
     const elNombrado = conocido ? [{ id: conocido }, { llaveInicio: conocido }] : []
     const descanso = await tx.timeEntryBreak.findFirst({
-      where: { timeEntry: q, OR: [...elNombrado, { startTime: { lte: seguro } }] },
+      where: { timeEntry: q, OR: [...elNombrado, { startTime: { lte: new Date(hora.getTime() + SIN_SABER_CUAL_FUE_PRIMERO_MS) } }] },
       orderBy: { startTime: 'desc' },
-      select: { id: true, timeEntryId: true },
+      select: { id: true, llaveInicio: true, startTime: true, timeEntryId: true },
     })
+    const loNombra = conocido && (descanso?.id === conocido || descanso?.llaveInicio === conocido)
+    if (descanso && !loNombra && hora.getTime() - descanso.startTime.getTime() < SIN_SABER_CUAL_FUE_PRIMERO_MS) {
+      throw new ConflictError('Toca otra vez «Terminar descanso».', 'DESCANSO_POR_REVISAR')
+    }
     const id =
       descanso?.timeEntryId ??
       (
