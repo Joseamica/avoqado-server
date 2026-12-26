@@ -300,6 +300,41 @@ describe('requestRefundOnTerminal — la marca «la terminal está devolviendo e
     expect(hayDevolucionEnTerminal('pay-marca')).toBe(true)
   })
 
+  // hz:801a9cf9:D2 (Codex r5 #2): la caja esperaba 3 minutos por una devolución que la terminal dijo que no abrió.
+  it('🔴 si la terminal contesta que NO la abrió, ese cobro queda libre en el momento', async () => {
+    prismaMock.payment.findUnique.mockResolvedValue({ ...cardPayment, id: 'pay-rechaza' })
+    ackWith('rejected', 'La app está en otra pantalla')
+
+    await terminalPaymentService.requestRefundOnTerminal(baseRequest({ paymentId: 'pay-rechaza' }))
+
+    expect(hayDevolucionEnTerminal('pay-rechaza')).toBe(false)
+  })
+
+  it('🔴 si la rechaza porque ya la tenía abierta de antes, la marca de la primera sigue', async () => {
+    prismaMock.payment.findUnique.mockResolvedValue({ ...cardPayment, id: 'pay-ya-abierta' })
+    ackWith('opened')
+    await terminalPaymentService.requestRefundOnTerminal(baseRequest({ paymentId: 'pay-ya-abierta' }))
+    ackWith('rejected', 'Ya hay una devolución abierta')
+    await terminalPaymentService.requestRefundOnTerminal(baseRequest({ paymentId: 'pay-ya-abierta' }))
+
+    expect(hayDevolucionEnTerminal('pay-ya-abierta')).toBe(true)
+  })
+
+  it('si no contesta, la marca sigue: pudo haberla abierto', async () => {
+    jest.useFakeTimers()
+    try {
+      prismaMock.payment.findUnique.mockResolvedValue({ ...cardPayment, id: 'pay-muda' })
+      const peticion = terminalPaymentService.requestRefundOnTerminal(baseRequest({ paymentId: 'pay-muda' }))
+      while (emit.mock.calls.length === 0) await Promise.resolve()
+      jest.advanceTimersByTime(60_000)
+
+      expect((await peticion).status).toBe('timeout')
+      expect(hayDevolucionEnTerminal('pay-muda')).toBe(true)
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
   it('si «sólo saldo» la rechaza antes de emitir, no deja marca', async () => {
     prismaMock.venueSettings.findUnique.mockResolvedValue({ storeCreditOnly: true })
     prismaMock.payment.findUnique.mockResolvedValue({ ...cardPayment, id: 'pay-sin-marca' })

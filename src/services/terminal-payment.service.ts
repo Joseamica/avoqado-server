@@ -359,6 +359,8 @@ interface PendingRefundRequest {
   venueId: string
   paymentId: string
   createdAt: Date
+  /** Quita la marca «la terminal está devolviendo» de ESTA apertura (`terminalRefundMarker.ts`). */
+  deshacerMarca: () => void
 }
 
 interface PendingReceiptPrint {
@@ -6847,11 +6849,11 @@ class TerminalPaymentService {
         venueId,
         paymentId,
         createdAt: new Date(),
+        // S7 (spec saldo a favor §5.5): la terminal devolverá al banco ANTES de avisar. Mientras tanto (3 min), el saldo a favor de este
+        // cobro se rechaza (`terminalRefundMarker.ts`); lo que se cuele igual lo congela el registro tardío.
+        deshacerMarca: marcarDevolucionEnTerminal(paymentId, terminalId),
       })
 
-      // S7 (spec saldo a favor §5.5): la terminal devolverá al banco ANTES de avisar. Mientras tanto (3 min), el saldo a favor de este
-      // cobro se rechaza (`terminalRefundMarker.ts`); lo que se cuele igual lo congela el registro tardío.
-      marcarDevolucionEnTerminal(paymentId)
       io.to(socketId).emit('terminal:refund_request', {
         requestId,
         terminalId,
@@ -6887,6 +6889,8 @@ class TerminalPaymentService {
       terminalId: pending.terminalId,
       paymentId: pending.paymentId,
     })
+    // Dijo que NO la abrió: nadie tiene por qué esperarla. Sin respuesta la marca sigue, porque pudo abrirla (hz:801a9cf9:D2).
+    if (result.status === 'rejected') pending.deshacerMarca()
 
     pending.resolve(result)
     return true

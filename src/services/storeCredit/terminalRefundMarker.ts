@@ -12,26 +12,41 @@
 import type { Prisma } from '@prisma/client'
 import { ConflictError } from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
+import { terminalIdentityKey } from '@/utils/terminalSerial'
 
 const VIGENCIA_MS = 3 * 60_000
-const marcas = new Map<string, number>()
+/** Por cobro Y terminal: lo que registra una no suelta lo que está abierto en otra (hz:801a9cf9:D2). */
+const marcas = new Map<string, { paymentId: string; vence: number }>()
+const llaveDe = (paymentId: string, terminal: string) => `${paymentId}|${terminalIdentityKey(terminal)}`
 
 /** Los cobros con la marca viva; de paso olvida las vencidas (el mapa no crece sin fin). */
 function marcadosVivos(): string[] {
   const ahora = Date.now()
-  for (const [paymentId, vence] of marcas) if (vence <= ahora) marcas.delete(paymentId)
-  return [...marcas.keys()]
+  for (const [llave, marca] of marcas) if (marca.vence <= ahora) marcas.delete(llave)
+  return [...new Set([...marcas.values()].map(m => m.paymentId))]
 }
 
-/** Al mandar el comando a la terminal. Volver a abrirla renueva los 3 minutos. */
-export function marcarDevolucionEnTerminal(paymentId: string): void {
+/**
+ * Al mandar el comando a la terminal. Volver a abrirla renueva los 3 minutos. Regresa cómo deshacerla si la terminal contesta que NO la
+ * abrió: queda la marca que ya había en esa terminal, si había una.
+ */
+export function marcarDevolucionEnTerminal(paymentId: string, terminal = ''): () => void {
   marcadosVivos()
-  marcas.set(paymentId, Date.now() + VIGENCIA_MS)
+  const llave = llaveDe(paymentId, terminal)
+  const anterior = marcas.get(llave)
+  const esta = { paymentId, vence: Date.now() + VIGENCIA_MS }
+  marcas.set(llave, esta)
+  return () => {
+    if (marcas.get(llave) !== esta) return
+    if (anterior) marcas.set(llave, anterior)
+    else marcas.delete(llave)
+  }
 }
 
-/** La terminal ya registró esa devolución: lo que queda por devolver ya la cuenta (hz:801a9cf9:D2). */
-export function olvidarDevolucionEnTerminal(paymentId: string): void {
-  marcas.delete(paymentId)
+/** Esa terminal ya registró la devolución: lo que queda por devolver ya la cuenta (hz:801a9cf9:D2). Sin saber cuál fue, suelta el cobro entero. */
+export function olvidarDevolucionEnTerminal(paymentId: string, terminal?: string | null): void {
+  if (terminal) marcas.delete(llaveDe(paymentId, terminal))
+  else for (const [llave, marca] of marcas) if (marca.paymentId === paymentId) marcas.delete(llave)
 }
 
 export function hayDevolucionEnTerminal(paymentId: string): boolean {

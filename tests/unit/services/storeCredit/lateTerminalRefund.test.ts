@@ -19,7 +19,11 @@ jest.mock('@/services/storeCredit/storeCreditTender', () => ({
 import { issueRefund, type IssueRefundInput } from '@/services/dashboard/refund.dashboard.service'
 import { prepararMediosDeSaldoAFavor } from '@/services/storeCredit/storeCreditTender'
 import { issuePosRefund, type PosRefundInput } from '@/services/storeCredit/storeCreditRefund.service'
-import { hayDevolucionEnTerminal, marcarDevolucionEnTerminal } from '@/services/storeCredit/terminalRefundMarker'
+import {
+  hayDevolucionEnTerminal,
+  marcarDevolucionEnTerminal,
+  olvidarDevolucionEnTerminal,
+} from '@/services/storeCredit/terminalRefundMarker'
 import { centavosQueNoPasaronPorElBanco, duplicadoCents } from '@/services/exchanges/exchangeTerminalRefund'
 import { prismaMock } from '../../../__helpers__/setup'
 
@@ -51,6 +55,36 @@ describe('la marca «la terminal está devolviendo este cobro»', () => {
     expect(hayDevolucionEnTerminal('cobro-renueva')).toBe(true)
     jest.advanceTimersByTime(60_000)
     expect(hayDevolucionEnTerminal('cobro-renueva')).toBe(false)
+  })
+
+  // hz:801a9cf9:D2 (Codex r5 #1): el registro de una devolución anterior llegaba tarde y soltaba la que otra terminal tiene abierta.
+  it('🔴 lo que registra una terminal no suelta lo que está abierto en otra', () => {
+    marcarDevolucionEnTerminal('cobro-dos', 'AVQD-ABC1')
+    marcarDevolucionEnTerminal('cobro-dos', 'xyz2')
+
+    olvidarDevolucionEnTerminal('cobro-dos', 'abc1') // el mismo número, sin el prefijo
+    expect(hayDevolucionEnTerminal('cobro-dos')).toBe(true)
+    olvidarDevolucionEnTerminal('cobro-dos', 'AVQD-XYZ2')
+    expect(hayDevolucionEnTerminal('cobro-dos')).toBe(false)
+  })
+
+  it('si no se sabe qué terminal la registró, ese cobro queda libre: su devolución ya cuenta', () => {
+    marcarDevolucionEnTerminal('cobro-sin-serie', 'abc1')
+    marcarDevolucionEnTerminal('cobro-ajeno', 'abc1')
+
+    olvidarDevolucionEnTerminal('cobro-sin-serie')
+    expect(hayDevolucionEnTerminal('cobro-sin-serie')).toBe(false)
+    expect(hayDevolucionEnTerminal('cobro-ajeno')).toBe(true)
+  })
+
+  it('🔴 deshacer una apertura que no se hizo devuelve la marca que había, no la quita', () => {
+    const primera = marcarDevolucionEnTerminal('cobro-reabre', 'abc1')
+    const segunda = marcarDevolucionEnTerminal('cobro-reabre', 'abc1')
+
+    segunda()
+    expect(hayDevolucionEnTerminal('cobro-reabre')).toBe(true)
+    primera()
+    expect(hayDevolucionEnTerminal('cobro-reabre')).toBe(false)
   })
 })
 
