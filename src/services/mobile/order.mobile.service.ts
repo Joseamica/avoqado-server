@@ -4323,19 +4323,23 @@ export async function getOrder(
     noSePuedeSeparar: porQueNo,
     separadaDe: salioDe,
     juntadaCon: quedoEn,
-    payments: (await conNombreDelCobro<any>(prisma, venueId, flattenedOrder.payments || []))
-      .filter((p: any) => !esAnticipoEnLinea(p))
-      .map((p: any) => ({
-        id: p.id,
-        amount: Number(p.amount),
-        tipAmount: Number(p.tipAmount),
-        method: p.method,
-        status: p.status,
-        createdAt: p.createdAt,
-        processedBy: p.processedBy ? `${p.processedBy.firstName} ${p.processedBy.lastName}`.trim() : null,
-        esSaldoDeTarjeta: isGiftCardTenderKind(p.tenderType?.systemKind),
-        tenderLabel: nombreDelPago(p),
-      })),
+    payments: (
+      await conNombreDelCobro<any>(
+        prisma,
+        venueId,
+        (flattenedOrder.payments || []).filter((p: any) => !esAnticipoEnLinea(p)),
+      )
+    ).map((p: any) => ({
+      id: p.id,
+      amount: Number(p.amount),
+      tipAmount: Number(p.tipAmount),
+      method: p.method,
+      status: p.status,
+      createdAt: p.createdAt,
+      processedBy: p.processedBy ? `${p.processedBy.firstName} ${p.processedBy.lastName}`.trim() : null,
+      esSaldoDeTarjeta: isGiftCardTenderKind(p.tenderType?.systemKind),
+      tenderLabel: nombreDelPago(p),
+    })),
     promotions: (flattenedOrder.promotions || []).map((p: any) => {
       const snapshot = (p.snapshotJson ?? {}) as { name?: string; type?: string; pricingMode?: string }
       return {
