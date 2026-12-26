@@ -18,6 +18,7 @@ import {
 } from '../../services/dashboard/listSummary.shared'
 
 import { COBROS_COLUMNAS, COBROS_POR_DEFECTO, type FilaCobro } from '../../services/exports/exportadores/cobros.exportador'
+import { str } from '../../services/exports/exportadores/comun' // la misma lectura que el archivo: sin espacios de más
 import { decidirCarril, MENSAJE_GET_VIEJO_GRANDE } from '../../services/exports/exportPolicy'
 import prisma from '../../utils/prismaClient'
 import { loadExchangeLinksForOrders } from '../../services/exchanges/exchangeDetail'
@@ -25,8 +26,6 @@ import { cardRefundDelPago } from '../../services/online-ordering/card/refundDeL
 import { NotFoundError } from '../../errors/AppError'
 import logger from '../../config/logger'
 
-/** Un valor de query como cadena no vacía, o undefined. */
-const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined)
 /** CSV o parámetro repetido (arreglo): los dos caminos llegan a parseCsv. */
 const list = (v: unknown): string[] | undefined => (Array.isArray(v) ? parseCsv(v.map(String)) : parseCsv(str(v)))
 

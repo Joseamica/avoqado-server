@@ -9,7 +9,8 @@ jest.mock('@/services/legacy/legacyPool', () => require('@tests/__helpers__/puen
 
 import { prismaMock } from '@tests/__helpers__/setup'
 import { MINDFORM, PUENTE_CAIDO, TAMANO_DE_PAGINA, cobrosLegacy, puenteContesta } from '@tests/__helpers__/puenteQrLegacy'
-import { getPaymentsData } from '@/services/dashboard/payment.dashboard.service'
+import { fetchPaymentsExportPage, getPaymentsData } from '@/services/dashboard/payment.dashboard.service'
+import { getPaymentsData as rutaDeLaLista } from '@/controllers/dashboard/payment.dashboard.controller'
 import { PaymentsListQuerySchema } from '@/schemas/dashboard/listSummary.schema'
 
 /** 600 cobros QR de $100 + $10; el 2.º, el 550.º y el 551.º valen $300 + $10. Van en dos páginas del puente. */
@@ -57,6 +58,17 @@ describe('negocio con cobros del sistema anterior de QR', () => {
     expect((await getPaymentsData(MINDFORM, 1, 2, { statusTab: 'completed', cardBrands: ['VISA'] })).meta.total).toBe(601)
   })
 
+  it('en «Reembolsadas» no se recorren los de QR: ninguno puede salir ahí', async () => {
+    puenteContesta(PUENTE_CAIDO)
+    expect((await getPaymentsData(MINDFORM, 1, 2, { statusTab: 'refunded' })).meta).not.toHaveProperty('legacyUnavailable')
+  })
+
+  it('🔴 elegir el origen «QR» trae los de QR y ninguno de Avoqado: ese origen no existe en Postgres y la lista tronaba', async () => {
+    puenteContesta(cobrosLegacy(2))
+    await getPaymentsData(MINDFORM, 1, 2, { sources: ['QR_LEGACY'] })
+    expect((prismaMock.payment.findMany as jest.Mock).mock.calls[0][0].where.source).toEqual({ in: [] })
+  })
+
   it('si el puente se cae a media lectura, lo dice', async () => {
     puenteContesta(historia().slice(0, TAMANO_DE_PAGINA), PUENTE_CAIDO)
     const r = await getPaymentsData(MINDFORM, 1, 2, CAROS)
@@ -83,7 +95,29 @@ describe('la ruta de la lista', () => {
   })
 })
 
+describe('el archivo', () => {
+  it('si borran un pago entre las dos lecturas, vuelve a leer la página: una más corta terminaría el archivo antes', async () => {
+    const leer = prismaMock.payment.findMany as jest.Mock
+    leer
+      .mockReset()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ ...NATIVO, venueId: 'venue-1' }])
+    const filas = await fetchPaymentsExportPage('venue-1', CAROS, new Date(), {}, 500)
+    expect(filas.map(f => f.id)).toEqual(['cnativo'])
+    expect(leer).toHaveBeenCalledTimes(2)
+  })
+})
+
 describe('sin esos filtros', () => {
+  it('🔴 un espacio en «Buscar» es no buscar: escondía los pagos sin tarjeta, referencia ni empleado, que el archivo sí traía', async () => {
+    ;(prismaMock.$transaction as jest.Mock).mockImplementation(async (ops: unknown[]) => Promise.all(ops))
+    const res: any = { status: () => res, json: jest.fn() }
+    await rutaDeLaLista({ params: { venueId: 'venue-1' }, query: { search: ' ' } } as any, res, e => {
+      throw e
+    })
+    expect((prismaMock.payment.findMany as jest.Mock).mock.calls[0][0].where).not.toHaveProperty('OR')
+  })
+
   it('la lista sigue por el camino de siempre: Prisma, sin SQL propio', async () => {
     ;(prismaMock.$transaction as jest.Mock).mockImplementation(async (ops: unknown[]) => Promise.all(ops))
     const r = await getPaymentsData('venue-1', 3, 20, { methods: ['CASH'], international: ['yes', 'no'], cardBrands: [] })

@@ -1,7 +1,7 @@
 // services/dashboard/payment.dashboard.service.ts
 
 import { COBROS_DE_VENTA } from '../shared/ticketTotals'
-import { Prisma, TransactionStatus, PaymentMethod, CardBrand, CardEntryMode } from '@prisma/client'
+import { Prisma, TransactionStatus, PaymentMethod, PaymentSource, CardBrand, CardEntryMode } from '@prisma/client'
 import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import { MOTIVO_EXCLUSION_DEL_PROTOCOLO, bloquearConSuOriginal, cobrosDelProtocolo } from '../shared/cobroDelProtocolo'
 import { exchangeProtectedPayments, paymentProtectedByExchange } from '../exchanges/exchangeMarks'
@@ -324,7 +324,8 @@ export async function getPaymentsData(
       const [llaves, totalNativos, { unavailable }] = await Promise.all([
         llavesEnSql(enSql, requestedEnd),
         contarEnSql(enSql),
-        shouldIncludeLegacyPayments(legacyFilter)
+        // Del puente sólo llegan cobros aceptados: en «Pendientes» y «Reembolsadas» no hay ninguno que leer.
+        shouldIncludeLegacyPayments(legacyFilter) && (!filters?.statusTab || filters.statusTab === 'completed')
           ? forEachLegacyPaymentPage(
               { startDate: filters?.startDate, endDate: filters?.endDate, search: filters?.search, methods: methodFilterValues },
               rows => {
@@ -467,7 +468,8 @@ export function buildPaymentsWhereClause(venueId: string, filters?: PaymentFilte
     whereClause.method = nativeMethods.length === 1 ? nativeMethods[0] : { in: nativeMethods }
   }
   if (filters.sources && filters.sources.length > 0) {
-    whereClause.source = { in: filters.sources }
+    // El origen de los cobros QR del sistema anterior no existe en este enum: Prisma tronaba. Esos los agrega `getPaymentsData`.
+    whereClause.source = { in: filters.sources.filter(s => (Object.values(PaymentSource) as string[]).includes(s)) }
   } else if (filters.source) {
     whereClause.source = filters.source
   }
@@ -576,14 +578,17 @@ export async function fetchPaymentsExportPage(
   limit: number,
 ) {
   filters = await conAparatosResueltos(venueId, filters)
+  const llaves = hasClientFilters(filters) ? await llavesEnSql(dondeEnSql(venueId, filters, corte, keyset), limit) : null
   const rows = await prisma.payment.findMany({
-    where: hasClientFilters(filters)
-      ? porLlaves(venueId, await llavesEnSql(dondeEnSql(venueId, filters, corte, keyset), limit))
+    where: llaves
+      ? porLlaves(venueId, llaves)
       : { AND: [buildPaymentsWhereClause(venueId, filters), { createdAt: { lte: corte } }, keyset] },
     select: PAYMENTS_EXPORT_SELECT,
     orderBy: ORDEN_DE_LA_LISTA,
     take: limit,
   })
+  // Borraron uno entre las dos lecturas: se lee otra vez, porque una página corta le dice al exporte que ya acabó.
+  if (llaves && rows.length < llaves.length) return fetchPaymentsExportPage(venueId, filters, corte, keyset, limit)
   return conAparato(venueId, rows)
 }
 
