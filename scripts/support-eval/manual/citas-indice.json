@@ -13574,7 +13574,7 @@
       },
       {
         "pagina": "dashboard/inventario/ver-existencias-y-movimientos",
-        "sourceRef": "3f98d4d0092942c0f869ac286bd88643d2910d7a"
+        "sourceRef": "442a081805a89c89dc772473aee29aa44abe72fe"
       },
       {
         "pagina": "dashboard/ligas-de-pago/pausar-o-archivar-liga-de-pago",
@@ -13594,7 +13594,7 @@
       },
       {
         "pagina": "dashboard/menu/poner-foto-a-un-producto",
-        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
+        "sourceRef": "98deb90084736127c1162e44ec94735643ccf9c9"
       },
       {
         "pagina": "dashboard/pagos/enviar-recibo-por-correo",
@@ -13768,7 +13768,7 @@
       },
       {
         "pagina": "dashboard/inventario/ver-existencias-y-movimientos",
-        "sourceRef": "3f98d4d0092942c0f869ac286bd88643d2910d7a"
+        "sourceRef": "442a081805a89c89dc772473aee29aa44abe72fe"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -15458,7 +15458,7 @@
       },
       {
         "pagina": "dashboard/inventario/ver-existencias-y-movimientos",
-        "sourceRef": "3f98d4d0092942c0f869ac286bd88643d2910d7a"
+        "sourceRef": "442a081805a89c89dc772473aee29aa44abe72fe"
       },
       {
         "pagina": "dashboard/inventario/ver-surtido-por-area",
@@ -15494,7 +15494,7 @@
       },
       {
         "pagina": "dashboard/menu/poner-foto-a-un-producto",
-        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
+        "sourceRef": "98deb90084736127c1162e44ec94735643ccf9c9"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
@@ -15990,7 +15990,7 @@
       },
       {
         "pagina": "dashboard/menu/poner-foto-a-un-producto",
-        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
+        "sourceRef": "98deb90084736127c1162e44ec94735643ccf9c9"
       },
       {
         "pagina": "dashboard/pagos/registrar-pago-manual",
@@ -16144,7 +16144,7 @@
       },
       {
         "pagina": "dashboard/inventario/ver-existencias-y-movimientos",
-        "sourceRef": "3f98d4d0092942c0f869ac286bd88643d2910d7a"
+        "sourceRef": "442a081805a89c89dc772473aee29aa44abe72fe"
       },
       {
         "pagina": "dashboard/inventario/ver-surtido-por-area",
@@ -16156,7 +16156,7 @@
       },
       {
         "pagina": "dashboard/menu/poner-foto-a-un-producto",
-        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
+        "sourceRef": "98deb90084736127c1162e44ec94735643ccf9c9"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/loyalty.json": [
@@ -16204,7 +16204,7 @@
       },
       {
         "pagina": "dashboard/menu/poner-foto-a-un-producto",
-        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
+        "sourceRef": "98deb90084736127c1162e44ec94735643ccf9c9"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
@@ -16652,7 +16652,7 @@
       },
       {
         "pagina": "dashboard/inventario/ver-existencias-y-movimientos",
-        "sourceRef": "3f98d4d0092942c0f869ac286bd88643d2910d7a"
+        "sourceRef": "442a081805a89c89dc772473aee29aa44abe72fe"
       },
       {
         "pagina": "dashboard/ligas-de-pago/cambiar-monto-de-liga-de-pago",
@@ -16872,7 +16872,7 @@
       },
       {
         "pagina": "dashboard/menu/poner-foto-a-un-producto",
-        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
+        "sourceRef": "98deb90084736127c1162e44ec94735643ccf9c9"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/venue.json": [
@@ -17266,13 +17266,13 @@
     "avoqado-web-dashboard:src/pages/Inventory/InventoryHistory.tsx": [
       {
         "pagina": "dashboard/inventario/ver-existencias-y-movimientos",
-        "sourceRef": "3f98d4d0092942c0f869ac286bd88643d2910d7a"
+        "sourceRef": "442a081805a89c89dc772473aee29aa44abe72fe"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/InventorySummary.tsx": [
       {
         "pagina": "dashboard/inventario/ver-existencias-y-movimientos",
-        "sourceRef": "3f98d4d0092942c0f869ac286bd88643d2910d7a"
+        "sourceRef": "442a081805a89c89dc772473aee29aa44abe72fe"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx": [
@@ -17398,7 +17398,7 @@
       },
       {
         "pagina": "dashboard/menu/poner-foto-a-un-producto",
-        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
+        "sourceRef": "98deb90084736127c1162e44ec94735643ccf9c9"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/components/RawMaterialDialog.tsx": [
@@ -17546,7 +17546,7 @@
       },
       {
         "pagina": "dashboard/menu/poner-foto-a-un-producto",
-        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
+        "sourceRef": "98deb90084736127c1162e44ec94735643ccf9c9"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
@@ -17564,7 +17564,7 @@
       },
       {
         "pagina": "dashboard/menu/poner-foto-a-un-producto",
-        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
+        "sourceRef": "98deb90084736127c1162e44ec94735643ccf9c9"
       }
     ],
     "avoqado-web-dashboard:src/pages/Menu/Products/components/MarcaDelProductoField.tsx": [
@@ -17582,7 +17582,7 @@
     "avoqado-web-dashboard:src/pages/Menu/Products/components/VariantRowActions.tsx": [
       {
         "pagina": "dashboard/menu/poner-foto-a-un-producto",
-        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
+        "sourceRef": "98deb90084736127c1162e44ec94735643ccf9c9"
       }
     ],
     "avoqado-web-dashboard:src/pages/Menu/Products/productId.tsx": [
@@ -18744,7 +18744,7 @@
       },
       {
         "pagina": "dashboard/inventario/ver-existencias-y-movimientos",
-        "sourceRef": "3f98d4d0092942c0f869ac286bd88643d2910d7a"
+        "sourceRef": "442a081805a89c89dc772473aee29aa44abe72fe"
       },
       {
         "pagina": "dashboard/inventario/ver-surtido-por-area",
@@ -18780,7 +18780,7 @@
       },
       {
         "pagina": "dashboard/menu/poner-foto-a-un-producto",
-        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
+        "sourceRef": "98deb90084736127c1162e44ec94735643ccf9c9"
       },
       {
         "pagina": "dashboard/mesas/crear-cobro-por-servicio",

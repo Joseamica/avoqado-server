@@ -127,7 +127,7 @@ async function sendTemplateMessage(
 
   if (!phoneNumberId || !accessToken) {
     logger.warn('WhatsApp Business API not configured. Set WHATSAPP_PHONE_NUMBER_ID and WHATSAPP_ACCESS_TOKEN.')
-    throw new Error('WhatsApp Business API no esta configurado')
+    throw new Error('WhatsApp Business API no está configurado')
   }
 
   const fullPhone = normalizePhone(phone)
@@ -598,7 +598,7 @@ export async function sendServiceMessage(
   const phoneNumberId = options.safeSupportLogs ? supportPhoneNumberId() : process.env.WHATSAPP_PHONE_NUMBER_ID
   const accessToken = options.safeSupportLogs ? supportWhatsappAccessToken() : process.env.WHATSAPP_ACCESS_TOKEN
   if (!phoneNumberId || !accessToken) {
-    throw new Error('WhatsApp Business API no esta configurado')
+    throw new Error('WhatsApp Business API no está configurado')
   }
 
   const fullPhone = normalizePhone(phone)

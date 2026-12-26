@@ -230,7 +230,7 @@ describe('D679 · el canje de una reserva con créditos (caracterización, base 
       const clase = await nuevaClase()
       const res = await reservarClase({ classSessionId: clase, creditItemBalanceId: balanceId, partySize: 2 })
       expect(res.status).toBe(400)
-      expect(res.body.message).toBe('No tienes suficientes creditos. Disponibles: 1, necesarios: 2. Compra mas creditos para continuar.')
+      expect(res.body.message).toBe('No tienes suficientes créditos. Disponibles: 1, necesarios: 2. Compra más créditos para continuar.')
       expect(await reservasDe(clase)).toBe(0)
       expect(await saldo(balanceId)).toBe(1)
     })
@@ -239,21 +239,21 @@ describe('D679 · el canje de una reserva con créditos (caracterización, base 
       const { balanceId } = await nuevoSaldo(5, { productId: pilates })
       const res = await reservarClase({ classSessionId: await nuevaClase(), creditItemBalanceId: balanceId })
       expect(res.status).toBe(400)
-      expect(res.body.message).toBe('El credito no corresponde al producto de esta clase')
+      expect(res.body.message).toBe('El crédito no corresponde al producto de esta clase')
     })
 
-    it('compra vencida → «Los creditos han expirado»', async () => {
+    it('compra vencida → «Los créditos han expirado»', async () => {
       const { balanceId } = await nuevoSaldo(5, { expiresAt: new Date(Date.now() - H) })
       const res = await reservarClase({ classSessionId: await nuevaClase(), creditItemBalanceId: balanceId })
       expect(res.status).toBe(400)
-      expect(res.body.message).toBe('Los creditos han expirado')
+      expect(res.body.message).toBe('Los créditos han expirado')
     })
 
-    it('compra no ACTIVE → «Los creditos ya no estan activos»', async () => {
+    it('compra no ACTIVE → «Los créditos ya no están activos»', async () => {
       const { balanceId } = await nuevoSaldo(5, { status: CreditPurchaseStatus.REFUNDED })
       const res = await reservarClase({ classSessionId: await nuevaClase(), creditItemBalanceId: balanceId })
       expect(res.status).toBe(400)
-      expect(res.body.message).toBe('Los creditos ya no estan activos')
+      expect(res.body.message).toBe('Los créditos ya no están activos')
     })
 
     it('último crédito: la compra pasa a EXHAUSTED', async () => {
@@ -298,7 +298,7 @@ describe('D679 · el canje de una reserva con créditos (caracterización, base 
           customerId: ana,
           expectedProductIds: [masaje],
         }),
-      ).rejects.toThrow('El credito no corresponde a los servicios reservados')
+      ).rejects.toThrow('El crédito no corresponde a los servicios reservados')
 
       await expect(
         citaConCanje({
@@ -308,7 +308,7 @@ describe('D679 · el canje de una reserva con créditos (caracterización, base 
           creditsPerBalance: 1,
           customerId: ana,
         }),
-      ).rejects.toThrow('Balance de credito no encontrado: no-existe')
+      ).rejects.toThrow('Balance de crédito no encontrado: no-existe')
 
       const poco = await nuevoSaldo(1, { productId: masaje })
       await expect(
@@ -320,11 +320,11 @@ describe('D679 · el canje de una reserva con créditos (caracterización, base 
           customerId: ana,
           expectedProductIds: [masaje],
         }),
-      ).rejects.toThrow(/^No tienes suficientes creditos\. Disponibles: 1, necesarios: 2\.$/)
+      ).rejects.toThrow(/^No tienes suficientes créditos\. Disponibles: 1, necesarios: 2\.$/)
       expect(await saldo(poco.balanceId)).toBe(1)
     })
 
-    it('2 créditos: saldo 5→3 y reason «Reserva de 2 creditos»', async () => {
+    it('2 créditos: saldo 5→3 y reason «Reserva de 2 créditos»', async () => {
       const { balanceId } = await nuevoSaldo(5, { productId: masaje })
       const cita = await nuevaCita()
       const r = await citaConCanje({
@@ -342,7 +342,7 @@ describe('D679 · el canje de una reserva con créditos (caracterización, base 
       })
       expect(await saldo(balanceId)).toBe(3)
       const [t] = await canjes(balanceId)
-      expect(t).toEqual(expect.objectContaining({ quantity: -2, reason: 'Reserva de 2 creditos', reservationId: cita.id }))
+      expect(t).toEqual(expect.objectContaining({ quantity: -2, reason: 'Reserva de 2 créditos', reservationId: cita.id }))
     })
   })
 
@@ -405,7 +405,7 @@ describe('D679 · el canje de una reserva con créditos (caracterización, base 
           customerId: ana,
           expectedProductIds: [masaje],
         }),
-      ).rejects.toThrow(/No tienes suficientes creditos/)
+      ).rejects.toThrow(/No tienes suficientes créditos/)
       expect((await marca(cita.id)).stampProcessedAt?.toISOString()).toBe(procesada.toISOString())
     })
   })
@@ -428,7 +428,7 @@ describe('D679 · el canje de una reserva con créditos (caracterización, base 
       const clase = await nuevaClase()
       await expect(
         createReservationForConsumer(consumerId!, venue!.slug, { classSessionId: clase, creditItemBalanceId: balanceId, partySize: 2 }),
-      ).rejects.toThrow('No tienes suficientes creditos. Disponibles: 1, necesarios: 2. Compra mas creditos para continuar.')
+      ).rejects.toThrow('No tienes suficientes créditos. Disponibles: 1, necesarios: 2. Compra más créditos para continuar.')
       expect(await reservasDe(clase)).toBe(0)
     })
   })

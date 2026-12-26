@@ -3263,7 +3263,7 @@ export async function rescheduleClassReservation(args: {
         }
         const tomados = await tomadosEnLaNueva(requestedSpotIds)
         if (tomados.length > 0) {
-          throw new ConflictError(`Los lugares ${[...new Set(tomados)].join(', ')} ya estan reservados`, 'SPOTS_TAKEN', {
+          throw new ConflictError(`Los lugares ${[...new Set(tomados)].join(', ')} ya están reservados`, 'SPOTS_TAKEN', {
             takenSpotIds: [...new Set(tomados)],
           })
         }

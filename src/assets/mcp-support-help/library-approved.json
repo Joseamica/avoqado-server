@@ -1121,7 +1121,7 @@
       "requiredPermissions": []
     },
     "dashboard/inventario/ver-existencias-y-movimientos": {
-      "sha256": "f736d308d89e9b1f70dbad67550bfb05f9b1b3e70fe170e10efcbabc5257df89",
+      "sha256": "3662ea0d96784348fcafd6f9d2dab328ca28a28332ed0262e2a8a9327a75b7e1",
       "requiredPermissions": [
         "inventory:read"
       ],
@@ -1206,7 +1206,7 @@
       ]
     },
     "dashboard/menu/poner-foto-a-un-producto": {
-      "sha256": "dd1a2df215dad7e6d8213dcfb72dc7c0292dc770d3ac81841fe8abf04a0cc964",
+      "sha256": "26417ed538b3603ed2ce1b41e93f9277487b4fd3a1bd30e83aa942ceb432f87f",
       "requiredPermissions": [
         "menu:read",
         "menu:update"

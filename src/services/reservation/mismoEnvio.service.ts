@@ -17,7 +17,7 @@ import { pedirLigaDeLaCita } from './citaPorPagar.service'
 import { bloqueDeJson, solicitudDeJson } from './citaPorPagar.tipos'
 import { soltarClaseSinLiga } from './claseSinLiga'
 import { anticipoVencido, noSePudoAbrir, pedirLiga, type ComercioDeLaLiga } from './ligaDePago'
-import { buildReservationCheckoutReturnUrls } from './reservationReturnUrl'
+import { bookingPublicUrl, buildReservationCheckoutReturnUrls } from './reservationReturnUrl'
 import type { ModifierSelectionInput } from './resolveModifierSelections'
 import { normalizeBookedProductIds, reservationBookedProductIds } from './resolveAppointmentWindow'
 import type { CobroAceptado } from './saldoEnLaCita'
@@ -77,7 +77,7 @@ export function pedirLigaDeLaReserva(a: {
     importe: depositAmount!,
     // Sin un sitio reconocido vuelve a la página pública (book.avoqado.io/{slug}); FRONTEND_URL es el panel, que la clienta no conoce.
     regreso: buildReservationCheckoutReturnUrls({
-      bookingPublicUrl: process.env.BOOKING_PUBLIC_URL || 'http://localhost:5174',
+      bookingPublicUrl: bookingPublicUrl(),
       venueSlug: a.venue.slug,
       venueWebsite: a.venue.website,
       requestedSuccessUrl: a.body.successUrl,

@@ -9,7 +9,7 @@ import { retry, shouldRetryDbConnectionError } from '../utils/retry'
 import { scheduleJob } from '../observability/jobContext'
 import { MOTIVO_PLAZO_VENCIDO, vencerDepositoSinPagar } from '@/services/payments/cobroDelDeposito'
 import { soltarClasesSinLiga } from '@/services/reservation/claseSinLiga'
-import { buildReservationCheckoutReturnUrls } from '@/services/reservation/reservationReturnUrl'
+import { bookingPublicUrl, buildReservationCheckoutReturnUrls } from '@/services/reservation/reservationReturnUrl'
 import { reintentarDevolucionesPedidas } from '@/services/payments/devolucionDelDeposito'
 import { registrarDevolucionesPorFuera } from '@/services/payments/devolucionesPorFuera'
 import { revisarDevolucionesDeVentas } from '@/services/payments/devolucionDeVenta'
@@ -240,7 +240,7 @@ export class ReservationDepositReconciliationJob {
         // hz:0f02ba7c:D8: la misma que arma el alta cuando no reconoce el sitio del negocio. Si lo reconoció, aquí no se sabe cuál mandó:
         // Stripe rechaza la misma llave con otra dirección y la reserva se vence sola (la clienta nunca recibió la liga).
         const { successUrl, cancelUrl } = buildReservationCheckoutReturnUrls({
-          bookingPublicUrl: process.env.BOOKING_PUBLIC_URL || 'http://localhost:5174',
+          bookingPublicUrl: bookingPublicUrl(),
           venueSlug: reservation.venue.slug,
           reservationId: reservation.id,
           cancelSecret: reservation.cancelSecret,

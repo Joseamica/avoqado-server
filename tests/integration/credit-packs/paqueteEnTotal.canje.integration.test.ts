@@ -45,10 +45,10 @@ const todoElDia = Object.fromEntries(
   ]),
 )
 
-const OTRA_CLASE = 'El credito no corresponde al producto de esta clase'
-const OTRO_SERVICIO = 'El credito no corresponde a los servicios reservados'
-const NO_ALCANZA = 'No tienes suficientes creditos. Disponibles: 0, necesarios: 1.'
-const NO_ALCANZA_EN_CLASE = `${NO_ALCANZA} Compra mas creditos para continuar.`
+const OTRA_CLASE = 'El crédito no corresponde al producto de esta clase'
+const OTRO_SERVICIO = 'El crédito no corresponde a los servicios reservados'
+const NO_ALCANZA = 'No tienes suficientes créditos. Disponibles: 0, necesarios: 1.'
+const NO_ALCANZA_EN_CLASE = `${NO_ALCANZA} Compra más créditos para continuar.`
 /** La respuesta de una clase pagada con el paquete. */
 const PAGADA = { creditRedeemed: true, creditsUsed: 1 }
 
@@ -109,7 +109,7 @@ describe('D5 · reservar gasta del mismo total (integración, base real)', () =>
     expect(await movimientos(balanceId)).toEqual(['REDEEM -1', 'REDEEM -1', 'REDEEM -1'])
   })
 
-  it('prenatal con un saldo que no la cubre: «El credito no corresponde al producto de esta clase» y sigue en 8', async () => {
+  it('prenatal con un saldo que no la cubre: «El crédito no corresponde al producto de esta clase» y sigue en 8', async () => {
     const { hatha, yin, prenatal } = estudio.clases
     const { balanceId } = await estudio.saldo({ cubre: [hatha, yin], cantidad: 8 })
     const res = await enClase(prenatal, balanceId)
@@ -126,7 +126,7 @@ describe('D5 · reservar gasta del mismo total (integración, base real)', () =>
     expect([await movimientos(balanceId), await reservas()]).toEqual([['REDEEM -1'], 1])
   })
 
-  it('cita de facial con un saldo de masaje: «El credito no corresponde a los servicios reservados»', async () => {
+  it('cita de facial con un saldo de masaje: «El crédito no corresponde a los servicios reservados»', async () => {
     const { masaje, facial } = estudio.servicios
     for (const cubre of [[masaje], [masaje, estudio.clases.hatha]]) {
       const { balanceId } = await estudio.saldo({ cubre, cantidad: 8 })
@@ -253,8 +253,8 @@ describe('D5 · reservar gasta del mismo total (integración, base real)', () =>
     const reembolsado = await estudio.saldo({ cubre, cantidad: 8, quedan: 0 }) // así lo deja el reembolso
     await prisma.creditPackPurchase.update({ where: { id: reembolsado.purchaseId }, data: { status: 'REFUNDED' } })
     for (const clase of cubre) {
-      expect((await enClase(clase, vencido.balanceId)).body.message).toBe('Los creditos han expirado')
-      expect((await enClase(clase, reembolsado.balanceId)).body.message).toBe('Los creditos ya no estan activos')
+      expect((await enClase(clase, vencido.balanceId)).body.message).toBe('Los créditos han expirado')
+      expect((await enClase(clase, reembolsado.balanceId)).body.message).toBe('Los créditos ya no están activos')
     }
     expect([await quedan(vencido.balanceId), await reservas()]).toEqual([8, 0])
   })

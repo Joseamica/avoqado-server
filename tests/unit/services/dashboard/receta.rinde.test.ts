@@ -136,7 +136,14 @@ describe('devolución que repone (restockItem, RECIPE)', () => {
       ],
     } as any)
     await restockItem({ venueId, productId: 'p2', quantity: 2, refundPaymentId: 'rf1' })
-    expect(rawMaterialService.adjustStock).toHaveBeenCalledWith(venueId, 'rm1', expect.objectContaining({ quantity: esperado }), undefined)
+    // `null`: lo regresó un reembolso, no es un ajuste a mano (hz:5b427945:D1)
+    expect(rawMaterialService.adjustStock).toHaveBeenCalledWith(
+      venueId,
+      'rm1',
+      expect.objectContaining({ quantity: esperado }),
+      undefined,
+      null,
+    )
   })
 
   it('Codex #4: renglón en kg e insumo en g ⇒ regresa los mismos 83.333 g que descontó la venta (antes 1 kg volvía como 1 g)', async () => {
@@ -155,7 +162,13 @@ describe('devolución que repone (restockItem, RECIPE)', () => {
       ],
     } as any)
     await restockItem({ venueId, productId: 'p2', quantity: 2, refundPaymentId: 'rf1' })
-    expect(rawMaterialService.adjustStock).toHaveBeenCalledWith(venueId, 'rm1', expect.objectContaining({ quantity: 83.333 }), undefined)
+    expect(rawMaterialService.adjustStock).toHaveBeenCalledWith(
+      venueId,
+      'rm1',
+      expect.objectContaining({ quantity: 83.333 }),
+      undefined,
+      null,
+    )
   })
 })
 

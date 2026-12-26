@@ -1,4 +1,5 @@
 import {
+  bookingPublicUrl,
   buildReservationCheckoutReturnUrls,
   buildReservationReturnUrl,
   sanitizeReservationReturnUrl,
@@ -148,4 +149,21 @@ describe('reservation return URL policy', () => {
       expect(successUrl + cancelUrl).not.toContain('clave-1')
     })
   })
+})
+
+// hz:0f02ba7c:D11: quien paga desde el botón depende de esta dirección: sin configurar, un negocio de verdad no manda a nadie a localhost.
+it.each([
+  ['production', undefined, 'https://book.avoqado.io'],
+  ['development', undefined, 'http://localhost:5174'],
+  ['production', 'https://otra.avoqado.io', 'https://otra.avoqado.io'],
+])('la página general en %s con BOOKING_PUBLIC_URL=%s es %s', (nodeEnv, configurada, esperada) => {
+  const antes = { ...process.env }
+  try {
+    process.env.NODE_ENV = nodeEnv
+    if (configurada) process.env.BOOKING_PUBLIC_URL = configurada
+    else delete process.env.BOOKING_PUBLIC_URL
+    expect(bookingPublicUrl()).toBe(esperada)
+  } finally {
+    process.env = antes
+  }
 })

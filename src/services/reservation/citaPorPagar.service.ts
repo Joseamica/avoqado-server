@@ -31,7 +31,7 @@ import { bloqueDeJson, solicitudAJson, solicitudDeJson, type SolicitudDeCita } f
 import { anticipoVencido, pedirLiga, type ComercioDeLaLiga } from '@/services/reservation/ligaDePago'
 import { enLaCitaAceptado } from '@/services/reservation/saldoEnLaCita'
 import { normalizeBookedProductIds } from '@/services/reservation/resolveAppointmentWindow'
-import { buildReservationCheckoutReturnUrls } from '@/services/reservation/reservationReturnUrl'
+import { bookingPublicUrl, buildReservationCheckoutReturnUrls } from '@/services/reservation/reservationReturnUrl'
 
 /** El apartado dura lo que la liga y 15 min más: la clienta que paga en el último minuto no pierde su horario mientras llega el aviso. */
 const MARGEN_DEL_APARTADO_MS = 15 * 60_000
@@ -156,7 +156,7 @@ export function pedirLigaDeLaCita(l: {
     comercio: l.comercio,
     importe: depositAmount,
     regreso: buildReservationCheckoutReturnUrls({
-      bookingPublicUrl: process.env.BOOKING_PUBLIC_URL || 'http://localhost:5174',
+      bookingPublicUrl: bookingPublicUrl(),
       venueSlug: l.venue.slug,
       venueWebsite: l.venue.website,
       requestedSuccessUrl: l.requestedSuccessUrl,

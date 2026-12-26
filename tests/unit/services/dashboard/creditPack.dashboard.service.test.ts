@@ -260,7 +260,7 @@ describe('Credit Pack Dashboard Service', () => {
       prismaMock.creditPack.findFirst.mockResolvedValue(null)
 
       await expect(getCreditPackById('venue-123', 'nonexistent')).rejects.toThrow(NotFoundError)
-      await expect(getCreditPackById('venue-123', 'nonexistent')).rejects.toThrow('Paquete de creditos no encontrado')
+      await expect(getCreditPackById('venue-123', 'nonexistent')).rejects.toThrow('Paquete de créditos no encontrado')
     })
 
     it('should throw NotFoundError when pack belongs to different venue', async () => {
@@ -371,7 +371,7 @@ describe('Credit Pack Dashboard Service', () => {
 
       await expect(createCreditPack('venue-123', createData)).rejects.toThrow(BadRequestError)
       await expect(createCreditPack('venue-123', createData)).rejects.toThrow(
-        'Uno o mas productos no existen o no estan activos en esta sucursal',
+        'Uno o más productos no existen o no están activos en esta sucursal',
       )
     })
 
@@ -389,7 +389,7 @@ describe('Credit Pack Dashboard Service', () => {
 
       await expect(createCreditPack('venue-123', dataWithDuplicates)).rejects.toThrow(BadRequestError)
       await expect(createCreditPack('venue-123', dataWithDuplicates)).rejects.toThrow(
-        'No se puede incluir el mismo producto mas de una vez en un paquete',
+        'No se puede incluir el mismo producto más de una vez en un paquete',
       )
     })
 
@@ -538,7 +538,7 @@ describe('Credit Pack Dashboard Service', () => {
       prismaMock.creditPack.findFirst.mockResolvedValue(null)
 
       await expect(updateCreditPack('venue-123', 'nonexistent', { name: 'Updated' })).rejects.toThrow(NotFoundError)
-      await expect(updateCreditPack('venue-123', 'nonexistent', { name: 'Updated' })).rejects.toThrow('Paquete de creditos no encontrado')
+      await expect(updateCreditPack('venue-123', 'nonexistent', { name: 'Updated' })).rejects.toThrow('Paquete de créditos no encontrado')
     })
 
     it('should create new Stripe price when price changes', async () => {
@@ -646,7 +646,7 @@ describe('Credit Pack Dashboard Service', () => {
         updateCreditPack('venue-123', 'pack-123', {
           items: [{ productId: 'nonexistent', quantity: 5 }],
         }),
-      ).rejects.toThrow('Uno o mas productos no existen o no estan activos en esta sucursal')
+      ).rejects.toThrow('Uno o más productos no existen o no están activos en esta sucursal')
     })
 
     it('should not create Stripe price when price does not change', async () => {
@@ -778,7 +778,7 @@ describe('Credit Pack Dashboard Service', () => {
       prismaMock.creditPack.findFirst.mockResolvedValue(null)
 
       await expect(deactivateCreditPack('venue-123', 'nonexistent')).rejects.toThrow(NotFoundError)
-      await expect(deactivateCreditPack('venue-123', 'nonexistent')).rejects.toThrow('Paquete de creditos no encontrado')
+      await expect(deactivateCreditPack('venue-123', 'nonexistent')).rejects.toThrow('Paquete de créditos no encontrado')
     })
 
     it('should scope lookup by venueId', async () => {
@@ -1179,7 +1179,7 @@ describe('Credit Pack Dashboard Service', () => {
       prismaMock.creditItemBalance.findUnique.mockResolvedValue(null)
 
       await expect(redeemItemManually('venue-123', 'nonexistent', 'staff-123')).rejects.toThrow(NotFoundError)
-      await expect(redeemItemManually('venue-123', 'nonexistent', 'staff-123')).rejects.toThrow('Balance de credito no encontrado')
+      await expect(redeemItemManually('venue-123', 'nonexistent', 'staff-123')).rejects.toThrow('Balance de crédito no encontrado')
     })
 
     it('should throw BadRequestError when venue does not match', async () => {
@@ -1196,7 +1196,7 @@ describe('Credit Pack Dashboard Service', () => {
 
       // The service throws NotFoundError when venueId doesn't match (to avoid leaking info)
       await expect(redeemItemManually('venue-123', 'balance-123', 'staff-123')).rejects.toThrow(NotFoundError)
-      await expect(redeemItemManually('venue-123', 'balance-123', 'staff-123')).rejects.toThrow('Balance de credito no encontrado')
+      await expect(redeemItemManually('venue-123', 'balance-123', 'staff-123')).rejects.toThrow('Balance de crédito no encontrado')
     })
 
     it('should throw BadRequestError when purchase is not ACTIVE', async () => {
@@ -1212,7 +1212,7 @@ describe('Credit Pack Dashboard Service', () => {
       prismaMock.creditItemBalance.findUnique.mockResolvedValue(mockBalance)
 
       await expect(redeemItemManually('venue-123', 'balance-123', 'staff-123')).rejects.toThrow(BadRequestError)
-      await expect(redeemItemManually('venue-123', 'balance-123', 'staff-123')).rejects.toThrow('La compra de creditos ya no esta activa')
+      await expect(redeemItemManually('venue-123', 'balance-123', 'staff-123')).rejects.toThrow('La compra de créditos ya no está activa')
     })
 
     // hz:b32ef103:D1 (Codex r1 #1): otra persona usó los últimos y la compra ya pasó a «Agotado»: se dice que no quedan, no «ya no está activa».
@@ -1230,7 +1230,7 @@ describe('Credit Pack Dashboard Service', () => {
       })
       prismaMock.creditItemBalance.findUnique.mockResolvedValue(mockBalance)
       await expect(redeemItemManually('venue-123', 'balance-123', 'staff-123', undefined, undefined, 3)).rejects.toThrow(
-        new BadRequestError('No hay creditos disponibles para canjear'),
+        new BadRequestError('No hay créditos disponibles para canjear'),
       )
     })
 
@@ -1247,7 +1247,7 @@ describe('Credit Pack Dashboard Service', () => {
       prismaMock.creditItemBalance.findUnique.mockResolvedValue(mockBalance)
 
       await expect(redeemItemManually('venue-123', 'balance-123', 'staff-123')).rejects.toThrow(BadRequestError)
-      await expect(redeemItemManually('venue-123', 'balance-123', 'staff-123')).rejects.toThrow('Los creditos han expirado')
+      await expect(redeemItemManually('venue-123', 'balance-123', 'staff-123')).rejects.toThrow('Los créditos han expirado')
     })
 
     it('should throw BadRequestError when remaining quantity is 0', async () => {
@@ -1264,7 +1264,7 @@ describe('Credit Pack Dashboard Service', () => {
       prismaMock.creditItemBalance.findUnique.mockResolvedValue(mockBalance)
 
       await expect(redeemItemManually('venue-123', 'balance-123', 'staff-123')).rejects.toThrow(BadRequestError)
-      await expect(redeemItemManually('venue-123', 'balance-123', 'staff-123')).rejects.toThrow('No hay creditos disponibles para canjear')
+      await expect(redeemItemManually('venue-123', 'balance-123', 'staff-123')).rejects.toThrow('No hay créditos disponibles para canjear')
     })
 
     it('si otro consumidor se llevó la última clase entre la lectura y la escritura, falla con el error de saldo y no escribe nada', async () => {
@@ -1285,7 +1285,7 @@ describe('Credit Pack Dashboard Service', () => {
       prismaMock.creditItemBalance.updateMany.mockResolvedValue({ count: 0 } as any)
 
       await expect(redeemItemManually('venue-123', 'balance-123', 'staff-123')).rejects.toThrow(
-        new BadRequestError('No hay creditos disponibles para canjear'),
+        new BadRequestError('No hay créditos disponibles para canjear'),
       )
       expect(prismaMock.creditItemBalance.update).not.toHaveBeenCalled()
       expect(prismaMock.creditTransaction.create).not.toHaveBeenCalled()
@@ -1486,7 +1486,7 @@ describe('Credit Pack Dashboard Service', () => {
 
       await expect(adjustItemBalance('venue-123', 'nonexistent', 1, 'reason', 'staff-123')).rejects.toThrow(NotFoundError)
       await expect(adjustItemBalance('venue-123', 'nonexistent', 1, 'reason', 'staff-123')).rejects.toThrow(
-        'Balance de credito no encontrado',
+        'Balance de crédito no encontrado',
       )
     })
 
