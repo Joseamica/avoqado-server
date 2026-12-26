@@ -43,15 +43,20 @@ export async function premiosParaLaTienda(venueId: string, config: Interruptores
 }
 
 export interface LoGanado {
+  /** El plan ya trae la lealtad: mandan los ajustes del programa y los dos interruptores de aquí no dicen lo que hace la caja. */
+  planIncludesLoyalty: boolean
   pointsActive: boolean
   stampsActive: boolean
   customersWithPoints: number
   pendingRewards: number
 }
 
+export type CambioDeLoGanado = { pointsActive?: boolean; stampsActive?: boolean }
+
 /** Lo que las clientas todavía tienen por usar y si se les deja. No crea la configuración de un negocio que nunca tuvo lealtad. */
 export async function leerLoGanado(venueId: string): Promise<LoGanado> {
-  const [config, customersWithPoints, pendingRewards] = await Promise.all([
+  const [planIncludesLoyalty, config, customersWithPoints, pendingRewards] = await Promise.all([
+    venueHasFeatureAccess(venueId, 'LOYALTY_PROGRAM'),
     prisma.loyaltyConfig.findUnique({ where: { venueId }, select: { active: true, earnedRewardsOff: true } }),
     prisma.customer.count({ where: { venueId, active: true, loyaltyPoints: { gt: 0 } } }),
     prisma.stampReward.count({
@@ -59,6 +64,7 @@ export async function leerLoGanado(venueId: string): Promise<LoGanado> {
     }),
   ])
   return {
+    planIncludesLoyalty,
     pointsActive: config?.active ?? false,
     stampsActive: config ? !config.earnedRewardsOff : false,
     customersWithPoints,
@@ -68,26 +74,26 @@ export async function leerLoGanado(venueId: string): Promise<LoGanado> {
 
 /**
  * ¿Se puede cambiar lo ganado aquí? Sólo sin el plan: con él mandan los ajustes del programa y esto no apagaría nada en la caja (una pestaña
- * abierta desde antes de contratar). Y sólo si alguien tiene algo por usar: prenderlo dejaría un programa «activo» que nunca da puntos.
+ * abierta desde antes de contratar). Y cada interruptor, sólo si alguien tiene de ESO por usar: prender los puntos porque hay un premio
+ * pendiente dejaría prendido un programa de puntos que el dueño tenía apagado, y daría puntos al volver el plan (auditoría r4 #1).
  */
-export async function loGanadoPorCambiar(venueId: string): Promise<LoGanado> {
-  if (await venueHasFeatureAccess(venueId, 'LOYALTY_PROGRAM')) {
+export async function loGanadoPorCambiar(venueId: string, datos: CambioDeLoGanado): Promise<LoGanado> {
+  const ganado = await leerLoGanado(venueId)
+  if (ganado.planIncludesLoyalty) {
     throw new ConflictError('Tu plan ya incluye la lealtad: recarga la página y cámbialo en los ajustes del programa.')
   }
-  const ganado = await leerLoGanado(venueId)
-  if (ganado.customersWithPoints + ganado.pendingRewards === 0) {
-    throw new BadRequestError('Nadie tiene puntos ni premios por usar en este negocio.')
+  if (datos.pointsActive !== undefined && ganado.customersWithPoints === 0) {
+    throw new BadRequestError('Nadie tiene puntos por usar en este negocio.')
+  }
+  if (datos.stampsActive !== undefined && ganado.pendingRewards === 0) {
+    throw new BadRequestError('Nadie tiene premios de sellos por usar en este negocio.')
   }
   return ganado
 }
 
 /** El dueño apaga o vuelve a prender lo ganado, con el mismo guardado y registro del programa. */
-export async function cambiarLoGanado(
-  venueId: string,
-  datos: { pointsActive?: boolean; stampsActive?: boolean },
-  staffId?: string,
-): Promise<LoGanado> {
-  await loGanadoPorCambiar(venueId)
+export async function cambiarLoGanado(venueId: string, datos: CambioDeLoGanado, staffId?: string): Promise<LoGanado> {
+  await loGanadoPorCambiar(venueId, datos)
   await updateLoyaltyConfig(
     venueId,
     {

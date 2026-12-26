@@ -103,6 +103,9 @@ describe('sin plan', () => {
     expect(previa.message).toMatch(/premios de sellos ya ganados ya no se aceptan.*nadie gana puntos ni sellos nuevos/)
     expect(mockCambiar).not.toHaveBeenCalled()
 
+    expect(mockLeer).toHaveBeenCalledWith('v1', { pointsActive: undefined, stampsActive: false }) // la vista previa pone las mismas negativas
+    expect((await llamar('set_earned_loyalty_use', { acceptPoints: true })).message).toMatch(/el programa de puntos queda prendido/)
+
     const r = await llamar('set_earned_loyalty_use', { acceptStampRewards: false, confirm: true })
     expect(r).toMatchObject({ ok: true, earned: { stampsActive: false } })
     expect(mockCambiar).toHaveBeenCalledWith('v1', { pointsActive: undefined, stampsActive: false }, 's1')

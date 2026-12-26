@@ -925,17 +925,18 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
           : []),
       ]
       if (cambios.length === 0) return text({ ok: false, error: 'Di si se aceptan los puntos, los premios de sellos o los dos.' })
+      const pedido = { pointsActive: acceptPoints, stampsActive: acceptStampRewards }
       try {
         if (!confirm) {
-          const earned = await loGanadoPorCambiar(venueId) // las mismas negativas que al guardar
+          const earned = await loGanadoPorCambiar(venueId, pedido) // las mismas negativas que al guardar
           return text({
             ok: false,
             requiresConfirmation: true,
             earned,
-            message: `Quedará así: ${cambios.join('; ')}. No se borra nada y nadie gana puntos ni sellos nuevos. Confirma con el operador; luego vuelve a llamar con confirm:true.`,
+            message: `Quedará así: ${cambios.join('; ')}. No se borra nada y nadie gana puntos ni sellos nuevos.${acceptPoints ? ' Si el negocio vuelve a contratar la lealtad, el programa de puntos queda prendido.' : ''} Confirma con el operador; luego vuelve a llamar con confirm:true.`,
           })
         }
-        const earned = await cambiarLoGanado(venueId, { pointsActive: acceptPoints, stampsActive: acceptStampRewards }, scope.staffId)
+        const earned = await cambiarLoGanado(venueId, pedido, scope.staffId)
         await auditMcpWrite(scope, {
           action: 'LOYALTY_CONFIG_UPDATED',
           entity: 'LoyaltyConfig',

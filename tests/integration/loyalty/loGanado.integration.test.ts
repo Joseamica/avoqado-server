@@ -288,6 +288,29 @@ describe('el PANEL de un negocio sin lealtad', () => {
     expect((await como(request(app).put(`/d/venues/${venueId}/loyalty/config`)).send({ active: true })).status).toBe(403)
   })
 
+  // Auditoría r4 #1: un negocio de sólo sellos; aceptar «todo lo ganado» no puede prenderle los puntos para cuando vuelva el plan.
+  it('cada interruptor pide que haya de eso por usar: un premio pendiente no deja prender los puntos', async () => {
+    const guardados = await prisma.customer.findMany({
+      where: { venueId, loyaltyPoints: { gt: 0 } },
+      select: { id: true, loyaltyPoints: true },
+    })
+    await prisma.customer.updateMany({ where: { venueId }, data: { loyaltyPoints: 0 } })
+    await prisma.loyaltyConfig.update({ where: { venueId }, data: { active: false } })
+    await premioPara((await clienta()).id)
+    try {
+      for (const cambio of [{ pointsActive: true }, { pointsActive: true, stampsActive: true }]) {
+        const r = await como(request(app).put(`/d/venues/${venueId}/loyalty/earned`)).send(cambio)
+        expect(r.status).toBe(400)
+        expect(r.body.message).toMatch(/puntos por usar/)
+      }
+      expect((await como(request(app).put(`/d/venues/${venueId}/loyalty/earned`)).send({ stampsActive: true })).status).toBe(200)
+      expect((await prisma.loyaltyConfig.findUniqueOrThrow({ where: { venueId } })).active).toBe(false)
+    } finally {
+      for (const g of guardados) await prisma.customer.update({ where: { id: g.id }, data: { loyaltyPoints: g.loyaltyPoints } })
+      await prisma.loyaltyConfig.update({ where: { venueId }, data: { active: true } })
+    }
+  })
+
   // Auditoría r2 #4: la pestaña que quedó abierta desde antes de contratar.
   it('con el plan de vuelta, esa puerta no cambia nada y lo dice', async () => {
     const c = await clienta({ loyaltyPoints: 100 })
@@ -300,6 +323,8 @@ describe('el PANEL de un negocio sin lealtad', () => {
       }
       const config = await prisma.loyaltyConfig.findUniqueOrThrow({ where: { venueId } })
       expect(config).toMatchObject({ active: true, earnedRewardsOff: false })
+      // Con esto el panel quita su tarjeta en vez de decir «Apagado» mientras la caja sí los acepta (auditoría r4 #2).
+      expect((await como(request(app).get(`/d/venues/${venueId}/loyalty/earned`))).body.planIncludesLoyalty).toBe(true)
     } finally {
       await prisma.venue.update({ where: { id: venueId }, data: { seatCapExempt: false } })
       await prisma.customer.delete({ where: { id: c.id } })
