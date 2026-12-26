@@ -685,12 +685,12 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
           )
         if (input.confirm === true && !reconoceLaRepeticion(name, intent)) {
           if (!vigente && !vencida) return pideOtraVistaPrevia()
-          const unaVez = await aplicarUnaVez({ token: confirmationToken, scope, tool: name, vigente }, async () =>
+          // Lo guardado pudo salir por el otro perfil: se filtra como todo lo de éste.
+          const filtrar = <T>(r: T) => (profile === 'directory' ? redactDirectoryResult(r, name) : r)
+          const unaVez = await aplicarUnaVez({ token: confirmationToken, scope, tool: name, vigente, filtrar }, async () =>
             structureToolResult(await run(input, ...args.slice(1))),
           )
-          if (!unaVez) return pideOtraVistaPrevia()
-          // Lo guardado pudo salir por el otro perfil: aquí se filtra como todo lo de éste.
-          return structureToolResult(profile === 'directory' ? redactDirectoryResult(unaVez, name) : unaVez)
+          return unaVez ? structureToolResult(unaVez) : pideOtraVistaPrevia()
         }
         // hz:39ee10e9:D3 (Codex r1 #1): con su propia llave, vencida sólo pasa donde la herramienta contesta su recibo y respeta
         // `confirmacionVencida` (no está en su esquema: nadie de fuera la manda).

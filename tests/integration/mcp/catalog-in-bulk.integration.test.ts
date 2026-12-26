@@ -223,7 +223,7 @@ describe('set_stock_by_code contra la base real', () => {
       await prisma.inventory.update({ where: { productId: a.id }, data: { currentStock: D(5) } })
       const otra = await c.call('set_stock_by_code', confirmacion)
       // hz:39ee10e9:D4: contesta lo de la primera vez y que ya estaba hecha, en vez de «la existencia cambió».
-      expect(otra).toMatchObject({ ok: true, applied: 1, alreadyConfirmed: true })
+      expect(otra).toMatchObject({ ok: true, alreadyConfirmed: true, primeraRespuesta: { applied: 1 } })
       expect(await stockDe(a.id)).toBe('5')
       expect(await prisma.stockCount.count({ where: { venueId } })).toBe(1)
     } finally {

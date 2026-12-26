@@ -6,8 +6,9 @@
  * respuesta se guarda al terminar; repetirla contesta lo guardado. No hay camino que la libere: inicia a lo más una vez, también si el
  * proceso murió a la mitad, y para intentarlo de nuevo se pide otra vista previa.
  *
- * Repetir contesta la primera respuesta ENTERA con un aviso encima, nunca un resumen: ahí van el folio, lo que faltó y las advertencias
- * que evitan hacerlo dos veces a mano (Codex r1 #4 y #5).
+ * 🔴 El recibo es historia, no el estado de hoy (Codex r2): la primera respuesta va ENTERA y aparte, en `primeraRespuesta`, con su
+ * antigüedad. Entera, porque ahí van el folio, lo que faltó y las advertencias; aparte, porque «ACTIVE», «falta devolver» o «requiere
+ * confirmación» eran ciertos entonces. Y por eso no interpreta qué quiso decir cada herramienta: sólo «salió bien» o «no lo dijo».
  *
  * Las herramientas que reconocen solas la repetición no pasan por aquí (ver `reconoceLaRepeticion` en catalog.ts).
  */
@@ -81,14 +82,21 @@ function descifrar(token: string, guardado: Uint8Array): Resultado | null {
  * El recibo es contabilidad, no trabajo de la herramienta: va fuera del freno de lecturas, para no contar como su primera escritura.
  */
 export async function aplicarUnaVez(
-  { token, scope, tool, vigente }: { token: string; scope: McpScope; tool: string; vigente: boolean },
+  {
+    token,
+    scope,
+    tool,
+    vigente,
+    filtrar,
+  }: { token: string; scope: McpScope; tool: string; vigente: boolean; filtrar: (guardada: Resultado) => Resultado },
   aplicar: () => Promise<Resultado>,
 ): Promise<Resultado | null> {
+  // La firma ya se revisó. Una de antes de publicar esto no trae `cambio` y pudo aplicarse sin dejar recibo: nunca se aplica, y vencida
+  // tampoco pide otra como si nada (Codex r1 #1, r2 #7).
+  const { cambio } = jwt.decode(token) as jwt.JwtPayload
+  if (!cambio) return noSeSabe()
   const deQuien = { tokenHash: huellaDe(token), staffId: scope.staffId, orgId: scope.activeOrg }
   if (vigente) {
-    // La firma ya se revisó. Una de antes de publicar esto no trae `cambio` y pudo aplicarse sin dejar recibo: no se aplica (Codex r1 #1).
-    const { cambio } = jwt.decode(token) as jwt.JwtPayload
-    if (!cambio) return noSeSabe()
     const { count } = await runWithoutCancellation(() =>
       prisma.mcpConfirmationReceipt.createMany({
         data: [{ ...deQuien, toolName: tool, changeHash: cambio }],
@@ -98,7 +106,7 @@ export async function aplicarUnaVez(
     if (count === 1) return aplicarYGuardar(token, tool, aplicar)
   }
   const recibo = await runWithoutCancellation(() => prisma.mcpConfirmationReceipt.findFirst({ where: deQuien }))
-  return recibo && contestar(token, recibo)
+  return recibo && contestar(token, recibo, filtrar)
 }
 
 async function aplicarYGuardar(token: string, tool: string, aplicar: () => Promise<Resultado>): Promise<Resultado> {
@@ -127,11 +135,7 @@ async function aplicarYGuardar(token: string, tool: string, aplicar: () => Promi
     else await guardar('threw', null)
     throw err
   }
-  const { error, outcomeUnknown, status } = (resultado.structuredContent?.data ?? {}) as Record<string, unknown>
-  // El texto interno que traiga lo limpia `instrument.ts` al contestar, igual que la primera vez.
-  const enDuda = outcomeUnknown === true || status === 'timeout' || (typeof error === 'string' && looksInternal(error))
-  if (enDuda) await guardar('threw', resultado)
-  else await guardar(resultado.structuredContent?.status === 'success' ? 'ok' : 'error', resultado)
+  await guardar(resultado.structuredContent?.status === 'success' ? 'ok' : 'error', resultado)
   return resultado
 }
 
@@ -142,20 +146,23 @@ const noSeSabe = () => text({ ok: false, outcomeUnknown: true, error: NO_SE_SABE
 function contestar(
   token: string,
   { outcome, response, createdAt }: { outcome: string | null; response: Uint8Array | null; createdAt: Date },
+  filtrar: (guardada: Resultado) => Resultado,
 ): Resultado {
   const guardada = response && descifrar(token, response)
-  if (outcome === 'ok') {
-    const avisoDeRepeticion = 'Esta confirmación ya estaba hecha: no se aplicó otra vez.'
-    if (guardada) return conAviso(guardada, avisoDeRepeticion)
-    return text({ ok: true, alreadyConfirmed: true, avisoDeRepeticion: `${avisoDeRepeticion} Consulta cómo quedó antes de pedir otra.` })
+  if (outcome === 'ok' || (outcome === 'error' && guardada)) {
+    const ok = outcome === 'ok'
+    return text({
+      ok,
+      alreadyConfirmed: true,
+      avisoDeRepeticion:
+        (ok
+          ? 'Esta confirmación ya estaba hecha: no se aplicó otra vez. '
+          : 'Esta confirmación ya se intentó y no se intentó otra vez: su respuesta no dijo que quedara. ') +
+        (guardada ? `Lo que contestó va en primeraRespuesta y es de hace ${haceCuanto(createdAt)}, no de ahora. ` : '') +
+        'Consulta cómo está hoy antes de decirle a la persona que falta algo, o de pedir otra vista previa.',
+      ...(guardada ? { primeraRespuesta: datosDe(filtrar(guardada)) } : {}),
+    })
   }
-  // No se dice «no se hizo nada»: alguna guarda una parte y lo cuenta en su respuesta.
-  if (outcome === 'error') {
-    const avisoDeRepeticion =
-      'Esto es lo que contestó la primera vez; no se intentó otra vez. Revisa cómo está hoy antes de pedir otra vista previa.'
-    return conAviso(guardada || text({ ok: false, error: 'Esta confirmación no se completó.' }), avisoDeRepeticion)
-  }
-  if (guardada) return conAviso(guardada, `${NO_SE_SABE} Esto es lo que contestó la primera vez.`, { outcomeUnknown: true })
   if (outcome === null && Date.now() - createdAt.getTime() < EN_CURSO_MS) {
     return text({
       ok: false,
@@ -167,22 +174,22 @@ function contestar(
   return noSeSabe()
 }
 
-/** Los campos de una respuesta guardada; un texto suelto va tal cual en `message`. */
-function datosDe(guardada: Resultado): Record<string, unknown> {
-  const crudo = guardada.content?.[0]?.text
-  if (crudo === undefined) return {}
-  try {
-    const data = JSON.parse(crudo)
-    if (data && typeof data === 'object' && !Array.isArray(data)) return data
-  } catch {
-    /* texto suelto */
-  }
-  return { message: crudo }
+function haceCuanto(cuando: Date): string {
+  const min = Math.max(1, Math.round((Date.now() - cuando.getTime()) / 60_000))
+  if (min < 60) return `${min} min`
+  return min < 48 * 60 ? `${Math.round(min / 60)} h` : `${Math.round(min / 1440)} días`
 }
 
-function conAviso(guardada: Resultado, avisoDeRepeticion: string, extra: { outcomeUnknown?: true } = {}): Resultado {
-  const [repetida] = text({ alreadyConfirmed: true, ...extra, avisoDeRepeticion, ...datosDe(guardada) }).content
-  return { ...guardada, content: [repetida, ...(guardada.content ?? []).slice(1)] }
+/** Lo que dijo la herramienta. El texto interno que traiga lo limpia `instrument.ts` sólo en el primer nivel: aquí, no se repite. */
+function datosDe(guardada: Resultado): unknown {
+  const crudo = guardada.content?.[0]?.text ?? ''
+  try {
+    const data = JSON.parse(crudo)
+    if (typeof data?.error === 'string' && looksInternal(data.error)) return { ...data, error: 'Error interno de Avoqado.' }
+    return data
+  } catch {
+    return crudo
+  }
 }
 
 /**
@@ -197,16 +204,14 @@ export async function avisoDeCambioRepetido(scope: McpScope, cambio: string): Pr
         staffId: scope.staffId,
         orgId: scope.activeOrg,
         createdAt: { gte: new Date(Date.now() - AVISO_MS) },
-        OR: [{ outcome: null }, { outcome: { in: ['ok', 'threw'] } }],
       },
       orderBy: { createdAt: 'desc' },
       select: { outcome: true, createdAt: true },
     })
     .catch(() => null)
   if (!anterior) return null
-  const min = Math.max(1, Math.round((Date.now() - anterior.createdAt.getTime()) / 60_000))
-  const hace = min < 60 ? `${min} min` : `${Math.round(min / 60)} h`
+  const hace = haceCuanto(anterior.createdAt)
   return anterior.outcome === 'ok'
     ? `Un cambio pedido con estos mismos datos ya se confirmó hace ${hace} con el asistente. Díselo a la persona: sólo si quiere hacerlo OTRA vez se confirma de nuevo.`
-    : `Un cambio pedido con estos mismos datos se confirmó hace ${hace} con el asistente y no se supo si quedó. Que la persona lo revise antes de confirmarlo otra vez.`
+    : `Un cambio pedido con estos mismos datos ya se intentó hace ${hace} con el asistente y la respuesta no dijo que quedara. Que la persona revise si quedó, o si quedó una parte, antes de confirmarlo otra vez.`
 }
