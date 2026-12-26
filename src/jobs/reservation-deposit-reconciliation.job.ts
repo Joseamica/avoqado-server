@@ -135,7 +135,8 @@ export class ReservationDepositReconciliationJob {
 
   /**
    * Todas, de 100 en 100: si se eligen cuáles, 100 que Stripe nunca resuelve dejan fuera a una pagada para siempre (hz:0f02ba7c:D5).
-   * ponytail: una por una; con miles por pagar a la vez no acabaría en la hora, y habría que consultarlas en paralelo.
+   * ponytail: una por una; con miles por pagar a la vez no acabaría en la hora, y habría que consultarlas en paralelo. Si dos vueltas
+   * se empalman, consultan doble; el pago no se aplica dos veces (lo deciden su sesión y su estado).
    */
   private async reconcileCheckoutSessions(): Promise<void> {
     for (let ultima = await this.reconcileCheckoutPage(); ultima; ultima = await this.reconcileCheckoutPage(ultima));
@@ -166,10 +167,9 @@ export class ReservationDepositReconciliationJob {
       // session — falling back to "latest active" here would query a
       // different account and return PENDING forever for venues that
       // swapped Stripe accounts.
-      const merchant = await this.resolveMerchantForReservation(reservation.venueId, reservation.ecommerceMerchantId)
-      if (!merchant || !reservation.checkoutSessionId) continue
-
       try {
+        const merchant = await this.resolveMerchantForReservation(reservation.venueId, reservation.ecommerceMerchantId)
+        if (!merchant || !reservation.checkoutSessionId) continue
         const provider = getProvider(merchant)
         const status = await conPlazo(provider.getPaymentStatus(merchant, reservation.checkoutSessionId), 10_000)
 

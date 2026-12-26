@@ -944,9 +944,10 @@ describe('«Pagar» en «Tu Reservación» de una reservada en línea', () => {
   }
   const reservada = async (tipo: string) => {
     const numero = miNumero()
-    const { body, status } = await reservar(await PEDIDOS[tipo](numero))
+    const pedido = await PEDIDOS[tipo](numero)
+    const { body, status } = await reservar(pedido)
     expect([status, body.checkoutUrl]).toEqual([201, enStripe.ligas[0].url])
-    return { numero, secreto: body.cancelSecret as string }
+    return { numero, pedido, secreto: body.cancelSecret as string }
   }
   const soloUna = () => expect(enStripe.ligas).toHaveLength(1)
 
@@ -990,13 +991,38 @@ describe('«Pagar» en «Tu Reservación» de una reservada en línea', () => {
     soloUna()
   })
 
-  // Codex r4 #1: Stripe todavía la cobraría, y el negocio ya no puede cumplirla.
-  it.each(TIPOS)('%s · ya terminó y su página de pago sigue abierta: ya no se paga', async tipo => {
-    const { secreto } = await reservada(tipo)
+  const yaTermino = async () => {
     await prisma.reservation.updateMany({ where: { venueId }, data: { endsAt: new Date(Date.now() - 1000) } })
     await prisma.$executeRaw`UPDATE "ReservationCheckout" SET "bloqueAceptado" = jsonb_set("bloqueAceptado", '{finalEndsAt}', to_jsonb(${new Date(Date.now() - 1000).toISOString()}::text)) WHERE "venueId" = ${venueId}`
+  }
+
+  // Codex r4 #1 y r5 #1: Stripe todavía la cobraría, y el negocio ya no puede cumplirla. Ni en su ficha ni volviendo a tocar «Reservar».
+  it.each(TIPOS)('%s · ya terminó y su página de pago sigue abierta: ya no se paga', async tipo => {
+    const { secreto, pedido } = await reservada(tipo)
+    await yaTermino()
     expect(await ficha(secreto)).toEqual(NO_SE_PAGA)
     expect(await pagar(secreto)).toEqual([409, 'DEPOSIT_NOT_PAYABLE'])
+    await rechazada(await reservar(pedido), [409, VENCIDA], [enStripe.ligas[0].url])
+    soloUna()
+  })
+
+  it.each(DE_RESERVA)('%s · ya terminó, pero la había pagado y el aviso no llegó: volver a tocar la reconoce', async tipo => {
+    const { pedido } = await reservada(tipo)
+    enStripe.ligas[0].status = 'paid'
+    await yaTermino()
+    const { status, body } = await reservar(pedido)
+    const { depositStatus } = await prisma.reservation.findFirstOrThrow({ where: { venueId } })
+    expect([status, body.checkoutUrl ?? null, depositStatus]).toEqual([201, null, 'PAID'])
+  })
+
+  it('mesa que se quedó sin página de pago y ya terminó: volver a tocar no hace una', async () => {
+    enStripe.falla = true
+    const pedido = await PEDIDOS.mesa(miNumero())
+    await reservar(pedido)
+    enStripe.falla = false
+    await yaTermino()
+    await rechazada(await reservar(pedido), [409, VENCIDA])
+    expect(enStripe.ligas).toHaveLength(0)
   })
 
   // Codex r4 #6: sin número, la llave es otra; su final no es la marca con que regresa.

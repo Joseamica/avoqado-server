@@ -259,16 +259,18 @@ export async function reservaDeEseNumero(e: EnvioConNumero, vuelta = 1): Promise
     cobroAceptado: r.cobroAceptado,
   })
 
+  const yaTermino = r.endsAt <= new Date()
   if (r.checkoutSessionId) {
     const liga = await estadoDeLaLiga(r, r.checkoutSessionId)
     // Ya pagada: `estadoDeLaLiga` la registró; se vuelve a leer la reserva.
     if (liga?.pagado && vuelta === 1) return reservaDeEseNumero(e, 2)
-    if (liga?.status === 'EXPIRED') throw anticipoVencido()
+    if (liga?.status === 'EXPIRED' || (liga?.status === 'PENDING' && yaTermino)) throw anticipoVencido()
     if (liga?.status === 'PENDING' && liga.url) return respuestaRepetida(r, liga.url)
     // Sin saber cómo va la guardada no se hace otra: podrían quedar dos que se pueden pagar.
     throw noSePudoAbrir()
   }
 
+  if (yaTermino) throw anticipoVencido()
   const comercio = await comercioParaOtraLiga(venue.id, venceLaLiga(r))
   const llave = `reservation:${r.id}:repetida:${randomUUID()}`
   const checkoutUrl = await pedirLigaDeLaReserva({ reserva: r, venue, comercio, body, llave })
@@ -355,14 +357,16 @@ async function citaPorPagarDeEseNumero(e: EnvioConNumero, c: ReservationCheckout
       checkoutUrl,
     )
 
+  const yaTermino = new Date(bloqueDeJson(c.bloqueAceptado).finalEndsAt) <= new Date()
   if (c.checkoutSessionId) {
     const liga = await leerLigaDeLaCita(c.id, 5_000)
-    if (liga === 'VENCIDA') throw anticipoVencido()
+    if (liga === 'VENCIDA' || (typeof liga === 'object' && 'url' in liga && yaTermino)) throw anticipoVencido()
     if (typeof liga === 'object' && 'url' in liga && liga.url) return conSuLiga(liga.url)
     // Pagada: la crea el aviso de Stripe (o su tarea), que tarda más que esta petición; en un momento ya está. Sin respuesta, no se sabe.
     throw noSePudoAbrir()
   }
 
+  if (yaTermino) throw anticipoVencido()
   const comercio = await comercioParaOtraLiga(venue.id, c.expiresAt)
   const checkoutUrl = await pedirLigaDeLaCita({
     checkout: c,
