@@ -1437,7 +1437,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reportes/ver-ventas-por-canal": {
-      "sha256": "94df380ab44b28a8b0d1d74e787ccf6e25d9d6d06bbd06ca4d707e89ed646022",
+      "sha256": "ffe41e3487fb4832f059a0fc94de5e83e64b3b9a967ded8f117788e87b5004a5",
       "requiredPermissions": [
         "reports:read"
       ]

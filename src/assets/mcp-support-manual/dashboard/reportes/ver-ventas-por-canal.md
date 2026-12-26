@@ -7,7 +7,7 @@ task: ver-ventas-por-canal
 requiredPermissions:
   - reports:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: ee9adc0fd6af0d8c859b483d00404379ef91d4c7
+sourceRef: 19a6f8c6686d3e674d7c2d664d18280525afd520
 keywords:
   - cuánto vendí por rappi
   - cuánto vendí en línea
@@ -16,6 +16,8 @@ keywords:
   - ventas de uber eats
   - para llevar
   - a domicilio
+  - ventas de entrega
+  - ventas para recoger
   - paquetes vendidos en línea
   - depósitos de reservas
   - no aparecen los paquetes
@@ -31,7 +33,7 @@ Necesitas permiso para ver reportes. *Ventas por canal* viene en todos los plane
 
 1. En *Reportes* › *Resumen de Ventas*, baja a *Ventas por canal*.
 2. En *Por canal* ves cuánto entró por *Mostrador*, *Mesas*, *Tienda en línea*, *Ligas de pago*, *Rappi*, *Uber Eats* y los demás, con ventas netas, propinas, comisiones y *Neto cobrado*.
-3. Toca *Por tipo de pedido* para verlo como *En el local*, *Para llevar*, *A domicilio*, *Para recoger*, *Registro directo* o *Cobro de un monto*.
+3. Toca *Por tipo de pedido* para verlo como *En el local*, *Para llevar*, *Entrega*, *Recoger*, *Registro directo* o *Cobro de un monto*.
 4. La fila *Total* da lo mismo que el resumen de arriba.
 5. Debajo de *Ganancia neta*, *Paquetes vendidos en línea* y *Depósitos de reservas* dicen lo que cobraste por adelantado en línea. No son venta ni entran a *Neto cobrado*.
 

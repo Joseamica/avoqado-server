@@ -1,13 +1,13 @@
 {
   "pagina": "dashboard/reportes/ver-ventas-por-canal",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "ee9adc0fd6af0d8c859b483d00404379ef91d4c7",
+  "sourceRef": "19a6f8c6686d3e674d7c2d664d18280525afd520",
   "version": "develop (rama fix/resumen-ventas-canales, sin publicar)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 914,
+      "linea": 920,
       "cita": "title: t('sidebar:reportsMenu.salesSummary'),"
     },
     {
@@ -19,7 +19,7 @@
     {
       "paso": 1,
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 2223,
+      "linea": 2682,
       "cita": "<SalesByChannelSection"
     },
     {
@@ -31,7 +31,7 @@
     {
       "paso": 1,
       "archivo": "src/locales/es/reports.json",
-      "linea": 912,
+      "linea": 941,
       "cita": "\"title\": \"Ventas por canal\","
     },
     {
@@ -43,31 +43,31 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/reports.json",
-      "linea": 915,
+      "linea": 944,
       "cita": "\"channel\": \"Por canal\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/reports.json",
-      "linea": 935,
+      "linea": 964,
       "cita": "\"COUNTER\": \"Mostrador\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/reports.json",
-      "linea": 936,
+      "linea": 965,
       "cita": "\"TABLES\": \"Mesas\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/reports.json",
-      "linea": 944,
+      "linea": 973,
       "cita": "\"RAPPI\": \"Rappi\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/reports.json",
-      "linea": 925,
+      "linea": 954,
       "cita": "\"totalCollected\": \"Neto cobrado\""
     },
     {
@@ -79,14 +79,26 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/reports.json",
-      "linea": 916,
+      "linea": 945,
       "cita": "\"orderType\": \"Por tipo de pedido\""
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reports.json",
-      "linea": 957,
+      "linea": 986,
       "cita": "\"QUICK_PAYMENT\": \"Cobro de un monto\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/reports.json",
+      "linea": 983,
+      "cita": "\"DELIVERY\": \"Entrega\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/reports.json",
+      "linea": 984,
+      "cita": "\"PICKUP\": \"Recoger\","
     },
     {
       "paso": 4,
@@ -97,7 +109,7 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/reports.json",
-      "linea": 927,
+      "linea": 956,
       "cita": "\"total\": \"Total\","
     },
     {
@@ -109,25 +121,25 @@
     {
       "paso": 5,
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 2174,
+      "linea": 2606,
       "cita": "label={t('salesSummary.rows.packagesSoldOnline')}"
     },
     {
       "paso": 5,
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 2192,
+      "linea": 2624,
       "cita": "label={t('salesSummary.rows.reservationDeposits')}"
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/reports.json",
-      "linea": 613,
+      "linea": 630,
       "cita": "\"packagesSoldOnline\": \"Paquetes vendidos en línea\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/reports.json",
-      "linea": 614,
+      "linea": 631,
       "cita": "\"reservationDeposits\": \"Depósitos de reservas\""
     }
   ],
@@ -135,7 +147,7 @@
     {
       "permiso": "reports:read",
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 917
+      "linea": 923
     },
     {
       "permiso": "reports:read",
@@ -154,7 +166,7 @@
     {
       "ruta": "Antes: con el plan Gratis el reporte enseña sólo hoy",
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 751
+      "linea": 865
     },
     {
       "ruta": "Antes: con el plan Gratis el reporte enseña sólo hoy",
