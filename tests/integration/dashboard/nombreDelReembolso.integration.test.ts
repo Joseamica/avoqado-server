@@ -145,9 +145,10 @@ describe('El nombre de un reembolso es el de su cobro (hz:801a9cf9:D6)', () => {
 
   // Codex r1 #2: el cobro conserva su texto libre («PayPal») y el reembolso caía en el renglón genérico, que quedaba en negativo.
   it.each([
-    ['DIGITAL_WALLET', 'PayPal', 'Cartera digital'],
-    ['OTHER', 'Clip', 'Otro'],
-  ] as const)('🔴 D9 · %s cobrado con «%s»: su reembolso baja ese renglón y no el de «%s»', async (method, fuente, generico) => {
+    ['DIGITAL_WALLET', 'PayPal', 'PayPal', 'Cartera digital'],
+    ['DIGITAL_WALLET', 'RAPPI', 'Rappi', 'Cartera digital'],
+    ['OTHER', 'Clip', 'Clip', 'Otro'],
+  ] as const)('🔴 D9 · %s cobrado con «%s»: su reembolso baja «%s» y no «%s»', async (method, fuente, nombre, generico) => {
     const turno = await prisma.shift.create({ data: { venueId, staffId, startTime: new Date(Date.now() - 60_000), status: 'OPEN' } })
     const { pago } = await cobrar(fuente)
     await prisma.payment.update({ where: { id: pago.id }, data: { method, shiftId: turno.id } })
@@ -159,7 +160,7 @@ describe('El nombre de un reembolso es el de su cobro (hz:801a9cf9:D6)', () => {
     expect(fila).toMatchObject({ method, total: 160, count: 3 })
     expect(fila.children).toEqual([
       { label: generico, total: 100, tips: 0, count: 1 },
-      { label: fuente, total: 60, tips: 0, count: 2 },
+      { label: nombre, total: 60, tips: 0, count: 2 },
     ])
     await prisma.shift.update({ where: { id: turno.id }, data: { status: 'CLOSED', endTime: new Date() } })
   })

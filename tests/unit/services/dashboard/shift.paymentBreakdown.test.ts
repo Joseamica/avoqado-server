@@ -190,6 +190,23 @@ describe('buildPaymentBreakdown — el nombre de cada forma de pago y sus reembo
     expect(fila).toMatchObject({ total: 300, tips: 30, children: [{ label, total: 300, tips: 30, count: 2 }] })
   })
 
+  // Codex r2 #1 y #2: el reembolso trae el `externalSource` de su cobro (`conNombreDelCobro`), así que los dos se nombran igual.
+  it('🔴 una cartera digital con el código de una app: el cobro y su reembolso caen en UN renglón, con el nombre de la caja', () => {
+    const cartera = renglones(
+      [
+        { amount: 100, method: 'DIGITAL_WALLET', externalSource: 'RAPPI' },
+        { amount: -40, method: 'DIGITAL_WALLET', externalSource: 'RAPPI' },
+      ],
+      'DIGITAL_WALLET',
+    )
+    expect(cartera.children).toEqual([{ label: 'Rappi', total: 60, tips: 0, count: 2 }])
+  })
+
+  it('🔴 una marca interna (`DASHBOARD_MANUAL`) nunca es el nombre de un renglón', () => {
+    const otro = renglones([{ amount: -40, method: 'OTHER', externalSource: 'DASHBOARD_MANUAL' }], 'OTHER')
+    expect(otro.children).toEqual([{ label: 'Otro', total: -40, tips: 0, count: 1 }])
+  })
+
   it('🔴 un cobro con texto libre: los renglones siguen sumando el total de su método', () => {
     const otro = renglones(
       [

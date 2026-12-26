@@ -68,7 +68,7 @@ const texto = (v: string | null | undefined) => (v && v.trim() ? v.trim() : null
 const NO_ES_NOMBRE = new Set(['DASHBOARD_MANUAL'])
 
 type ConNombre = Pick<FilaParaSeccion, 'tenderLabel' | 'externalSource' | 'tenderTypeName'>
-const nombrePropio = (f: ConNombre) => {
+export const nombrePropio = (f: ConNombre) => {
   const fuente = texto(f.externalSource)
   return (
     texto(f.tenderTypeName) ??

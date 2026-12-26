@@ -54,7 +54,7 @@ export async function conNombreDelCobro<T extends PagoConNombre & { id: string; 
     if (!cobro) return p
     return {
       ...p,
-      tenderLabel: nombreDelPago({ ...cobro, method: 'OTHER' }) ?? cobro.formaDePago ?? p.tenderLabel,
+      tenderLabel: nombreDelPago({ ...cobro, method: p.method }) ?? cobro.formaDePago ?? p.tenderLabel,
       ...(cobro.externalSource ? { externalSource: cobro.externalSource } : {}),
     }
   })
