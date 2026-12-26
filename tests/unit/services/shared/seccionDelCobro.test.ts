@@ -75,6 +75,10 @@ describe('seccionDelCobro', () => {
     )
   })
 
+  it('🔴 un proveedor escrito a mano como «constructor» sale con su texto', () => {
+    expect(seccionDelCobro(fila({ method: 'OTHER', externalSource: 'constructor' })).etiqueta).toBe('constructor')
+  })
+
   it('Uber Eats sale con su nombre bonito, no «UBER_EATS»', () => {
     const uber = fila({ method: 'OTHER', fundsFlow: 'EXTERNAL_RECORDED', externalSource: 'UBER_EATS', tenderTypeName: 'Uber Eats' })
     expect(seccionDelCobro(uber)).toEqual({ seccion: 'OTRAS', etiqueta: 'Uber Eats' })

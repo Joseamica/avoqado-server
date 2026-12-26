@@ -150,3 +150,110 @@ describe('buildPaymentBreakdown — tarjetas de regalo (R3, Codex #5 del cierre)
     expect(r.paymentMethodBreakdown).toEqual([expect.objectContaining({ method: 'CASH', total: 1200, percentage: 100 })])
   })
 })
+
+// hz:801a9cf9:D9: la tarjeta de otra terminal salía con el texto que guarda la app, y un reembolso sin nombre bajaba el total del método
+// pero ningún renglón. Que `getShiftById` pase antes por `conNombreDelCobro` lo prueba `nombreDelReembolso.integration.test.ts`.
+describe('buildPaymentBreakdown — el nombre de cada forma de pago y sus reembolsos (hz:801a9cf9:D9)', () => {
+  const OTRA_TERMINAL = 'Tarjeta (terminal externa)'
+  const renglones = (pagos: Record<string, unknown>[], method: string) =>
+    buildPaymentBreakdown(pagos.map(p => ({ tipAmount: 0, ...p })) as any).paymentMethodBreakdown.find(r => r.method === method)!
+
+  it('🔴 la tarjeta de otra terminal se llama como en la caja, y su reembolso baja ESE renglón', () => {
+    const otro = renglones(
+      [
+        { amount: 300, method: 'OTHER', externalSource: OTRA_TERMINAL },
+        // Como lo deja `conNombreDelCobro`.
+        { amount: -100, method: 'OTHER', tenderLabel: 'Tarjeta (otra terminal)' },
+        { amount: 80, method: 'OTHER', tenderLabel: 'Uber Eats' },
+      ],
+      'OTHER',
+    )
+    expect(otro.total).toBe(280)
+    expect(otro.children).toEqual([
+      { label: 'Tarjeta (otra terminal)', total: 200, tips: 0, count: 2 },
+      { label: 'Uber Eats', total: 80, tips: 0, count: 1 },
+    ])
+  })
+
+  it.each([
+    ['BANK_TRANSFER', 'Transferencia', 'Transferencia'],
+    ['OTHER', 'Otro', 'Otro'],
+    ['OTHER', undefined, 'Otro'],
+  ])('🔴 %s sin catálogo (%s): el reembolso sin nombre baja el renglón «%s»', (method, externalSource, label) => {
+    const fila = renglones(
+      [
+        { amount: 500, tipAmount: 50, method, externalSource },
+        { amount: -200, tipAmount: -20, method },
+      ],
+      method,
+    )
+    expect(fila).toMatchObject({ total: 300, tips: 30, children: [{ label, total: 300, tips: 30, count: 2 }] })
+  })
+
+  // Codex r2 #1 y #2: el reembolso trae el `externalSource` de su cobro (`conNombreDelCobro`), así que los dos se nombran igual.
+  it('🔴 una cartera digital con el código de una app: el cobro y su reembolso caen en UN renglón, con el nombre de la caja', () => {
+    const cartera = renglones(
+      [
+        { amount: 100, method: 'DIGITAL_WALLET', externalSource: 'RAPPI' },
+        { amount: -40, method: 'DIGITAL_WALLET', externalSource: 'RAPPI' },
+      ],
+      'DIGITAL_WALLET',
+    )
+    expect(cartera.children).toEqual([{ label: 'Rappi', total: 60, tips: 0, count: 2 }])
+  })
+
+  it('🔴 una marca interna (`DASHBOARD_MANUAL`) nunca es el nombre de un renglón', () => {
+    const otro = renglones([{ amount: -40, method: 'OTHER', externalSource: 'DASHBOARD_MANUAL' }], 'OTHER')
+    expect(otro.children).toEqual([{ label: 'Otro', total: -40, tips: 0, count: 1 }])
+  })
+
+  // Codex r3: la regla del corte sólo nombra lo que no es efectivo ni tarjeta, y un proveedor puede llamarse como sea.
+  it('🔴 «constructor» es un texto libre como cualquier otro', () => {
+    const otro = renglones([{ amount: 100, method: 'OTHER', externalSource: 'constructor' }], 'OTHER')
+    expect(otro.children).toEqual([{ label: 'constructor', total: 100, tips: 0, count: 1 }])
+  })
+
+  it.each(['CASH', 'CREDIT_CARD', 'DEBIT_CARD'])(
+    '🔴 %s conserva el texto de su cobro tal cual: no junta «UBER_EATS» con «Uber Eats»',
+    method => {
+      const fila = renglones(
+        [
+          { amount: 100, method, externalSource: 'UBER_EATS' },
+          { amount: 40, method, externalSource: 'Uber Eats' },
+        ],
+        method,
+      )
+      expect(fila.children).toEqual([
+        { label: 'UBER_EATS', total: 100, tips: 0, count: 1 },
+        { label: 'Uber Eats', total: 40, tips: 0, count: 1 },
+      ])
+    },
+  )
+
+  it('🔴 un cobro con texto libre: los renglones siguen sumando el total de su método', () => {
+    const otro = renglones(
+      [
+        { amount: 250, method: 'OTHER', externalSource: 'Clip' },
+        { amount: -50, method: 'OTHER' },
+      ],
+      'OTHER',
+    )
+    expect(otro.children).toEqual([
+      { label: 'Clip', total: 250, tips: 0, count: 1 },
+      { label: 'Otro', total: -50, tips: 0, count: 1 },
+    ])
+    expect(otro.children!.reduce((s, h) => s + h.total, 0)).toBe(otro.total)
+  })
+
+  it.each(['CASH', 'CREDIT_CARD', 'DEBIT_CARD'])('%s no cambia: su reembolso sin nombre no inventa renglones', method => {
+    const fila = renglones(
+      [
+        { amount: 100, method },
+        { amount: -40, method },
+      ],
+      method,
+    )
+    expect(fila.total).toBe(60)
+    expect(fila.children).toBeUndefined()
+  })
+})
