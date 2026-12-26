@@ -2216,6 +2216,95 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
       expect(await leLlego()).toEqual({ corto: [], deCancelar: [undefined, undefined], whats: 2 })
     })
 
+    /** La CAJERA decide sobre su dinero en una ventana que enseña una hora, y mientras tanto RECEPCIÓN la reagenda. */
+    describe('🔴 la reagendaron con la ventana de la CAJERA abierta (`expectedStartsAt`)', () => {
+      const CAMBIO_DE_HORA = {
+        status: 409,
+        body: { code: 'APPOINTMENT_TIME_CHANGED', message: 'La cita cambió de hora. Revísala antes de decir qué hacemos con su dinero.' },
+      }
+      const agendada = () => mk({ ...EN_LINEA(), ...CON_CORREO })
+      const reagendar = (id: string) => prisma.reservation.update({ where: { id }, data: EN(4) })
+      const viendo = (c: Reservation, deposit = 'KEEP') => ({ deposit, expectedStartsAt: c.startsAt.toISOString() })
+      const nadaCambio = async (c: Reservation) => {
+        expect([await leer(c.id), await leLlego(), rastros(c.id)]).toEqual([c, NADA, []])
+        expect(provider.refund).not.toHaveBeenCalled()
+      }
+
+      describe.each<[string, string, (id: string, cuerpo: object) => Promise<any>, () => Extra]>([
+        ['«No se presentó»', 'NO_SHOW', noVino, NO_ASISTIO],
+        ['cancelar', 'CANCELLED', (id, cuerpo) => llamar('delete', id, '', cuerpo), CANCELADA],
+      ])('%s', (_puerta, status, toca, yaMarcada) => {
+        it.each(['KEEP', 'REFUND'])('antes de que confirme %s: 409, y no se escribe nada', async deposit => {
+          const vista = await agendada()
+          const c = await reagendar(vista.id)
+          expect(await toca(c.id, viendo(vista, deposit))).toMatchObject(CAMBIO_DE_HORA)
+          await nadaCambio(c)
+        })
+
+        it('entre que el SERVIDOR la lee y la escribe: 409, y se queda con su hora nueva', async () => {
+          const c = await agendada()
+          const { startsAt, endsAt } = EN(4)
+          const rs = await formadas(
+            c.id,
+            () => llamar('put', c.id, '', { startsAt, endsAt }),
+            () => toca(c.id, viendo(c)),
+          )
+          expect(rs).toMatchObject([{ status: 200 }, CAMBIO_DE_HORA])
+          expect(await leer(c.id)).toMatchObject({ status: 'CONFIRMED', startsAt, ...INTACTO })
+          expect(await leLlego()).toEqual(NADA)
+        })
+
+        it('con su hora de hoy, se hace', async () => {
+          const c = await agendada()
+          expect((await toca(c.id, viendo(c))).status).toBe(200)
+          expect(await leer(c.id)).toMatchObject({ status, ...RETENIDO })
+        })
+
+        it('se perdió la respuesta y lo repite: contesta lo ya hecho, aunque la hora ya no sea ésa', async () => {
+          const vista = await agendada()
+          expect((await toca(vista.id, viendo(vista))).status).toBe(200)
+          const aviso = await leLlego()
+          const c = await reagendar(vista.id)
+          expect(await toca(c.id, viendo(vista))).toMatchObject({ status: 200, body: { status, ...RETENIDO } })
+          expect([await leer(c.id), await leLlego()]).toEqual([c, aviso])
+        })
+
+        it('otra persona ya la había marcado con su hora nueva, sin decidir su dinero: 409, y nada cambia', async () => {
+          const c = await mk({ ...yaMarcada(), ...CON_CORREO })
+          expect(await toca(c.id, { deposit: 'KEEP', expectedStartsAt: hace(3 * HORA).toISOString() })).toMatchObject(CAMBIO_DE_HORA)
+          await nadaCambio(c)
+        })
+
+        it.each<[string, object]>([
+          ['sin `deposit`, la hora no cuenta', { expectedStartsAt: hace(HORA).toISOString() }],
+          ['la hora en null es no mandarla', { deposit: 'KEEP', expectedStartsAt: null }],
+        ])('%s: como siempre', async (_caso, cuerpo) => {
+          const { id } = await agendada()
+          expect((await toca(id, cuerpo)).status).toBe(200)
+          expect(await leer(id)).toMatchObject({ status })
+        })
+
+        it.each([['ayer'], [10], [{}]])('%j no es una hora: 400, y nada cambia', async expectedStartsAt => {
+          const c = await agendada()
+          expect(await toca(c.id, { deposit: 'KEEP', expectedStartsAt })).toMatchObject({
+            status: 400,
+            body: { message: expect.stringContaining('La hora de la cita no es válida') },
+          })
+          await nadaCambio(c)
+        })
+      })
+
+      it('«No se presentó» de quien no puede cancelar citas: tampoco la marca', async () => {
+        const vista = await agendada()
+        const c = await reagendar(vista.id)
+        await conMesero(async mesero => {
+          const url = `/api/v1/dashboard/venues/${venueId}/reservations/${c.id}/no-show`
+          expect(await pide('post', url, viendo(vista), mesero, 'WAITER')).toMatchObject(CAMBIO_DE_HORA)
+        })
+        await nadaCambio(c)
+      })
+    })
+
     describe('una clase que se quedó sin liga para pagarla (hz:0e9fdf20:D3)', () => {
       const cancelarClase = (id: string) => pide('post', `/api/v1/dashboard/venues/${venueId}/class-sessions/${id}/cancel`)
 
@@ -2661,6 +2750,53 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
         const c = await empezada()
         await seNiega(c, () => noVino(c, { status: 'completed', deposit: 'refund' }), { error: expect.stringMatching(/no_show/) })
       })
+    })
+
+    const aQueHora = async (c: Reservation) =>
+      formatInTimeZone(c.startsAt, (await prisma.venue.findUniqueOrThrow({ where: { id: venueId } })).timezone, 'yyyy-MM-dd HH:mm')
+    /** Lo que decide el operador va con la hora que se le enseñó. */
+    describe.each<['cancel_reservation' | 'set_reservation_status', (c: Reservation, args?: object) => Promise<any>]>([
+      ['cancel_reservation', (c, args) => cancela(c, { confirm: true, ...args })],
+      ['set_reservation_status', (c, args) => noVino(c, args)],
+    ])('%s y la hora de la cita', (tool, toca) => {
+      const CAMBIO = { error: 'La cita cambió de hora. Revísala antes de decir qué hacemos con su dinero.' }
+      const reagendar = (c: Reservation) => prisma.reservation.update({ where: { id: c.id }, data: EN(1.5) })
+
+      it('pregunta diciendo a qué hora es; si la reagendan antes de que conteste, no cambia nada', async () => {
+        const c = await mk(EN_LINEA())
+        const { question, expectedStartsAt } = await toca(c)
+        expect(question).toContain(await aQueHora(c))
+        expect(expectedStartsAt).toBe(c.startsAt.toISOString())
+        const movida = await reagendar(c)
+        await seNiega(movida, () => toca(movida, { deposit: 'keep', expectedStartsAt }), CAMBIO)
+        expect(await toca(movida, { deposit: 'keep', expectedStartsAt: movida.startsAt.toISOString() })).toMatchObject({ ok: true })
+        expect(await leer(c.id)).toMatchObject(SE_LO_QUEDA)
+      })
+
+      it('sin esa hora, cuenta la que leyó la herramienta', async () => {
+        const c = await mk(EN_LINEA())
+        const nombre = tool === 'cancel_reservation' ? 'cancelReservation' : 'markNoShow'
+        const original = reservas[nombre] as (...a: unknown[]) => Promise<any>
+        const enEseInstante = jest.spyOn(reservas, nombre).mockImplementationOnce(async (...a: unknown[]) => {
+          await reagendar(c)
+          return original(...a)
+        })
+        try {
+          expect(await toca(c, { deposit: 'keep' })).toMatchObject({ ok: false, ...CAMBIO })
+        } finally {
+          enEseInstante.mockRestore()
+        }
+        expect(await leer(c.id)).toMatchObject({ status: 'CONFIRMED', ...INTACTO })
+      })
+    })
+
+    it('cancel_reservation: la vista previa dice a qué hora es', async () => {
+      const c = await mk(EN_LINEA())
+      const { message } = await seNiega(c, () => cancela(c, { deposit: 'keep' }), {
+        requiresConfirmation: true,
+        expectedStartsAt: c.startsAt.toISOString(),
+      })
+      expect(message).toContain(await aQueHora(c))
     })
 
     describe('answer_reservation_deposit', () => {

@@ -69,6 +69,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
     (`REFUND`, `KEEP` o `SETTLED`) y `POST .../reservations/:id/no-show` (`REFUND` o `KEEP`). Nueva:
     `POST .../reservations/:id/deposit-request/keep`. Decidir pide `reservations:cancel`. Una app que no manda nada no recibe ningún error
     nuevo: la cita se cancela o se marca igual y el depósito queda sin decidir.
+  - Junto con `deposit`, cancelar y `no-show` de una reserva aceptan `expectedStartsAt` (ISO, opcional): la hora de la cita que enseñaba la
+    pantalla. Si la reagendaron mientras tanto, 409 `APPOINTMENT_TIME_CHANGED` y no cambia nada: ni estado, ni dinero, ni correo. Repetir lo ya
+    hecho contesta lo ya hecho.
   - Campos nuevos, opcionales: `depositDecision` en la ficha de la reserva, `depositPendingDecision` en la página del cliente,
     `cancelRefunds` en la ficha de la clase y `depositRefunds` al cancelar la clase.
   - La ficha también dice qué se contesta al marcar «No se presentó» (`depositDecision.noShowOptions`) y si «Devolver depósito» se ofrece
@@ -81,8 +84,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   - `GET /mobile/.../customers/:id/unused-deposits` dice en `paidWhenBooking`, en las dos listas, si lo pagó al reservar (depósito) o se lo pidió
     el personal (anticipo). Al intentar reembolsarlo en la caja, el aviso manda al panel, que es donde está el botón.
   - MCP (modo libre): `cancel_reservation` y `set_reservation_status` reciben `deposit` y, si hace falta decidir y no viene, contestan
-    `needsDepositAnswer` sin cambiar nada. `answer_reservation_deposit`, cuando se prenda, acepta `keep` y sirve también para lo pagado al
-    reservar y para una cita cancelada. Las herramientas del catálogo certificado contestan lo mismo.
+    `needsDepositAnswer` sin cambiar nada. Dicen a qué hora es la cita y también reciben `expectedStartsAt`. `answer_reservation_deposit`,
+    cuando se prenda, acepta `keep` y sirve también para lo pagado al reservar y para una cita cancelada. Las herramientas del catálogo
+    certificado contestan lo mismo.
   - Para quien publica: si esto no sale junto con hz:0e9fdf20:D1, cuenta antes los «No vino» que se contestaron con el ajuste apagado
     (reservas en `NO_SHOW` con `depositStatus = PAID`, `depositRequestedAt` no nulo y `refundStatus` nulo): volverían a preguntar. Y siempre,
     las de los últimos 30 días en `CHECKED_IN` o `COMPLETED` con `depositStatus = PAID` y sin cuenta que lo descuente: la ficha y el caso de

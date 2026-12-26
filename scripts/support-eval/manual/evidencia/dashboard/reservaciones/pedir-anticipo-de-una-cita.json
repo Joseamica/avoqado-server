@@ -335,7 +335,7 @@
     {
       "ruta": "Problema: cambiar el servicio o las personas deja la cita en menos: no se guarda",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 2356
+      "linea": 2369
     },
     {
       "ruta": "Problema: devolver no se puede deshacer",

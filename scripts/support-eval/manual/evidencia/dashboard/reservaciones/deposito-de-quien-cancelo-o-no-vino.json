@@ -139,12 +139,12 @@
     {
       "ruta": "Paso 2: a tiempo, o con el ajuste apagado y antes de la hora, se devuelve sin preguntar",
       "archivo": "avoqado-server/src/services/reservation/decisionDelDeposito.ts",
-      "linea": 53
+      "linea": 59
     },
     {
       "ruta": "Paso 3: «Sí vino: ya se los descontamos» sólo si ya empezó",
       "archivo": "avoqado-server/src/services/reservation/decisionDelDeposito.ts",
-      "linea": 50
+      "linea": 56
     },
     {
       "ruta": "Paso 3: nada viene marcado",
@@ -159,12 +159,12 @@
     {
       "ruta": "Paso 5: la app que no pregunta cancela igual, y queda sin decidir",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1681
+      "linea": 1694
     },
     {
       "ruta": "Problema: sólo se pregunta tarde y con el ajuste prendido",
       "archivo": "avoqado-server/src/services/reservation/decisionDelDeposito.ts",
-      "linea": 52
+      "linea": 58
     },
     {
       "ruta": "Problema: «Horas mínimas antes»",
@@ -234,7 +234,7 @@
     {
       "ruta": "Problema: lo que el negocio se quedó todavía se puede devolver",
       "archivo": "avoqado-server/src/services/reservation/decisionDelDeposito.ts",
-      "linea": 34
+      "linea": 40
     },
     {
       "ruta": "Problema: la devolución no se deshace",
@@ -259,7 +259,7 @@
     {
       "ruta": "Problema: vale la primera respuesta",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1730
+      "linea": 1743
     },
     {
       "ruta": "Problema: «Sí vino»",

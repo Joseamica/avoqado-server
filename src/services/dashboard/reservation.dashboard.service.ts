@@ -12,7 +12,13 @@ import {
   revisarRespuesta,
   textoPrimeroDi,
 } from '@/services/reservation/preguntaDelAnticipo'
-import { decidirDeposito, decisionAlCancelar, trasDecidir, type DecisionDelDeposito } from '@/services/reservation/decisionDelDeposito'
+import {
+  decidirDeposito,
+  decisionAlCancelar,
+  revisarHoraVista,
+  trasDecidir,
+  type DecisionDelDeposito,
+} from '@/services/reservation/decisionDelDeposito'
 import { cuentaPrevista, totalDeLaLlegada } from '@/services/reservation/cuentaDeLaLlegada'
 import { buscarCitaIgual, MENSAJE_CITA_DUPLICADA, POSSIBLE_DUPLICATE_RESERVATION } from '@/services/reservation/citaIgual'
 import { laCitaEsta } from '@/services/reservation/estadoDeCita'
@@ -1306,7 +1312,7 @@ async function transitionReservation(
       | 'confirmedAt'
     >,
   ) => Promise<void>,
-  /** Cierre automático de faltas: la hora con la que el job calculó la tolerancia. */
+  /** La hora con la que se decidió: el cierre automático de faltas calculó con ella la tolerancia; una persona la veía en su pantalla. */
   startsAtVisto?: Date,
   /** Corre antes de escribir y con la cita tomada: si truena, no cambia nada. */
   antesDeEscribir?: (tx: Prisma.TransactionClient, tomada: { startsAt: Date } | undefined) => Promise<unknown>,
@@ -1365,10 +1371,13 @@ async function transitionReservation(
       if (await depositoSinDecidir(tx, { venueId, reservationId }))
         throw new ConflictError('Trae dinero pagado en línea: primero di qué pasó en la caja', DEPOSIT_NEEDS_ANSWER)
     }
-    if (antesDeEscribir) {
+    // Lo del cierre automático ya se revisó arriba.
+    const horaDeQuienDecide = by === 'SYSTEM' ? undefined : startsAtVisto
+    if (antesDeEscribir || horaDeQuienDecide) {
       const filas = await tx.$queryRaw<{ startsAt: Date }[]>`
         SELECT "startsAt" FROM "Reservation" WHERE id = ${reservationId} AND "venueId" = ${venueId} FOR UPDATE`
-      await antesDeEscribir(tx, filas?.[0])
+      if (filas?.[0]) revisarHoraVista(filas[0], horaDeQuienDecide)
+      await antesDeEscribir?.(tx, filas?.[0])
     }
     // RACE GUARD: only update if the row is still in the source status we just read.
     // Two concurrent cancel requests would both pass validateTransition above (since
@@ -1522,13 +1531,14 @@ export const NO_SHOW_REFUND_REASON_PREFIX = 'No-show refund'
 
 /**
  * «No vino» sobre una que ya está en «No asistió» (hz:0e9fdf20:D1): la contesta tal cual, sin mover su hora. Sobre su dinero sólo decide
- * si viene dicho y nadie había decidido (hz:0e9fdf20:D4). `null`: no está en «No asistió»; 409 si ya contestaron otra cosa.
+ * si viene dicho y nadie había decidido (hz:0e9fdf20:D4). `null`: no está en «No asistió»; 409 si ya contestaron otra cosa o cambió de hora.
  */
-async function contestarNoVino(venueId: string, reservationId: string, decision?: 'REFUND' | 'KEEP') {
+async function contestarNoVino(venueId: string, reservationId: string, decision?: 'REFUND' | 'KEEP', startsAtVisto?: Date) {
   return prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${reservationId} AND "venueId" = ${venueId} FOR UPDATE`
     const cita = await tx.reservation.findFirst({ where: { id: reservationId, venueId, status: 'NO_SHOW' }, include: RESERVATION_INCLUDE })
-    const decidido = cita && decision && (await decidirDeposito(tx, { venueId, reservationId, decision, soloSinDecidir: true }))
+    const decidido =
+      cita && decision && (await decidirDeposito(tx, { venueId, reservationId, decision, soloSinDecidir: true, startsAtVisto }))
     // Decidida ahora, o la misma respuesta otra vez: no choca con nadie.
     if (decidido && decidido.resultado !== 'NO_APLICA')
       return { cita: Object.assign(cita, decidido.cita), aplicada: decidido.resultado === 'APLICADA' }
@@ -1558,6 +1568,7 @@ export async function markNoShow(
   reservationId: string,
   markedBy: string,
   opts: {
+    /** La hora con la que se decidió marcarla. Si la cita ya es a otra, 409 y no cambia nada. */
     startsAtVisto?: Date
     answersDepositQuestion?: boolean
     /** Qué se hace con lo que ya pagó. Sin decirlo, queda sin decidir (hz:0e9fdf20:D4). */
@@ -1590,7 +1601,8 @@ export async function markNoShow(
     )
   } catch (error) {
     // Ya estaba en «No asistió», o contestaron otra cosa antes (409).
-    const yaEstaba = (opts.answersDepositQuestion || deposit) && (await contestarNoVino(venueId, reservationId, deposit))
+    const yaEstaba =
+      (opts.answersDepositQuestion || deposit) && (await contestarNoVino(venueId, reservationId, deposit, opts.startsAtVisto))
     if (!yaEstaba) throw error
     return deposit && yaEstaba.aplicada ? hacerLoDecidido(yaEstaba.cita, deposit, markedBy, true, procedencia) : yaEstaba.cita
   }
@@ -1630,8 +1642,9 @@ export async function cancelReservation(
   reason?: string,
   // hz:6ecaa6e1:D2 (Codex r2 #1): el momento en que se admitió la cancelación (la liga lo manda); con él se decide si la clase movida
   // por el estudio todavía no empezaba. Así una cancelación aceptada antes del inicio no pierde lo prometido si se escribe después.
-  // `deposit` (hz:0e9fdf20:D4): lo que contestó quien canceló sobre el dinero que el CLIENTE ya pagó. `procedencia`: para su bitácora.
-  opciones: { decididaEn?: Date; deposit?: DecisionDelDeposito; procedencia?: Record<string, string> } = {},
+  // `deposit` (hz:0e9fdf20:D4): lo que contestó quien canceló sobre el dinero que el CLIENTE ya pagó. `startsAtVisto`: la hora que veía al
+  // contestarlo; si la cita ya es a otra, 409 y no cambia nada. `procedencia`: para su bitácora.
+  opciones: { decididaEn?: Date; deposit?: DecisionDelDeposito; startsAtVisto?: Date; procedencia?: Record<string, string> } = {},
 ) {
   const decididaEn = opciones.decididaEn ?? new Date()
   // La clase del paquete se devuelve en la MISMA transacción que la cancelación (D13, 2-nov-2026): si falla, la reserva sigue
@@ -1696,7 +1709,7 @@ export async function cancelReservation(
           Object.assign(cancelada, vencido)
         }
       },
-      undefined,
+      opciones.startsAtVisto,
       // hz:0e9fdf20:D1: empezada la cita, cancelar devolvería lo que quizá ya le descontaron en la caja.
       async (tx, cita) => {
         if (!cita) return
@@ -1725,11 +1738,11 @@ export async function cancelReservation(
       .catch(() => null)
     if (ahora?.changedToReservationId) throw await reservaCambiada(venueId, reservationId)
     if (ahora?.status === 'CANCELLED') {
-      const { deposit } = opciones
+      const { deposit, startsAtVisto } = opciones
       if (deposit) {
         // hz:0e9fdf20:D4: lo que contestó vale si nadie había decidido; de dos ventanas gana la primera.
         const { cita, resultado } = await prisma.$transaction(tx =>
-          decidirDeposito(tx, { venueId, reservationId, decision: deposit, soloSinDecidir: true }),
+          decidirDeposito(tx, { venueId, reservationId, decision: deposit, soloSinDecidir: true, startsAtVisto }),
         )
         Object.assign(ahora, cita)
         if (resultado === 'APLICADA') await hacerLoDecidido(ahora, deposit, cancelledBy, true, opciones.procedencia)

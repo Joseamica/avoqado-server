@@ -204,13 +204,15 @@ export function parseReservationDateTime(input: string, venueTz: string): Date |
  */
 const DEPOSITO = { refund: 'REFUND', keep: 'KEEP', settled: 'SETTLED' } as const
 type RespuestaDelDeposito = keyof typeof DEPOSITO
+type ConSuHora = { startsAt: Date; venue: { timezone: string } }
 const QUE_SIGNIFICA: Record<RespuestaDelDeposito, string> = {
   refund: 'se le devuelven a su tarjeta',
   keep: 'el negocio se los queda',
   settled: 'sí vino, y en la caja ya se los descontaron',
 }
+const aQueHora = (cita: ConSuHora) => formatInTimeZone(cita.startsAt, cita.venue.timezone, 'yyyy-MM-dd HH:mm')
 const preguntaPorSuDeposito = (
-  cita: Parameters<typeof loQueTrae>[0],
+  cita: Parameters<typeof loQueTrae>[0] & ConSuHora,
   options: RespuestaDelDeposito[],
   error = `${loQueTrae(cita)}. Primero di qué hacemos con ellos`,
 ) => ({
@@ -221,8 +223,18 @@ const preguntaPorSuDeposito = (
   code: DEPOSIT_NEEDS_ANSWER,
   options,
   error,
-  question: `¿Qué hacemos con sus ${enPesos(cita.depositAmount!)}? ${options.map(o => `${o}: ${QUE_SIGNIFICA[o]}`).join('; ')}. Que lo diga el operador, nunca lo decidas tú; luego vuelve a llamar con deposit.`,
+  expectedStartsAt: cita.startsAt,
+  question: `Su cita es ${aQueHora(cita)}. ¿Qué hacemos con sus ${enPesos(cita.depositAmount!)}? ${options.map(o => `${o}: ${QUE_SIGNIFICA[o]}`).join('; ')}. Que lo diga el operador, nunca lo decidas tú; luego vuelve a llamar con deposit y este mismo expectedStartsAt.`,
 })
+/** La hora de la cita con que decidió el operador; si el asistente no la manda, la que se leyó ahora. Si ya es otra, no se cambia nada. */
+const horaQueSeLeEnseno = z
+  .string()
+  .datetime({ offset: true })
+  .optional()
+  .describe(
+    'With deposit: the expectedStartsAt this tool returned with its question or preview, i.e. the appointment time the operator saw when deciding. If the appointment was moved since, nothing changes and it says so: show the new time and ask again',
+  )
+const laHoraVista = (vista: string | undefined, leida: { startsAt: Date }) => (vista ? new Date(vista) : leida.startsAt)
 /** Lo que se le dice a la persona antes de cancelar. */
 const alCancelar = (deposit: RespuestaDelDeposito, cuanto: string) =>
   ({
@@ -691,16 +703,17 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         .describe(
           'What happens to the deposit they already paid online, as told by the operator: refund = back to their card, keep = the business keeps it, settled = they did come and the register already deducted it (only once the appointment has started). Send it only when needsDepositAnswer asked for it',
         ),
+      expectedStartsAt: horaQueSeLeEnseno,
       confirm: z.boolean().optional().describe('Required to actually cancel; without it you get a preview of what will be cancelled'),
     },
-    async ({ venueId, confirmationCode, reason, deposit, confirm }) => {
+    async ({ venueId, confirmationCode, reason, deposit, expectedStartsAt, confirm }) => {
       const where = guard.venueFilter(venueId) // throws if out of scope
       guard.requirePermission('reservations:cancel', venueId) // write gate (per-venue role)
       const gate = await planGateMessage(venueId, ...RESERVATIONS_GATE) // PRO tier
       if (gate) return text({ ok: false, planRequired: true, error: gate })
       const reservation = await prisma.reservation.findFirst({
         where: { ...where, confirmationCode },
-        include: { customer: { select: { firstName: true } } },
+        include: { customer: { select: { firstName: true } }, venue: { select: { timezone: true } } },
       })
       if (!reservation) {
         return text({ ok: false, error: `No encontré la reservación ${confirmationCode} en ese venue.` })
@@ -736,14 +749,16 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
           ok: false,
           requiresConfirmation: true,
           preview: { confirmationCode, currentStatus: reservation.status, reason: reason ?? null },
+          expectedStartsAt: reservation.startsAt,
           message: yaEstaba
             ? `La reservación ${confirmationCode} ya está cancelada; sólo falta su dinero.${suDinero}${deposit === 'settled' ? '' : ' Se le avisa por correo, si lo dejó.'} Confirma con confirm:true.`
-            : `Vas a CANCELAR la reservación ${confirmationCode} (estado actual: ${reservation.status}). Esto notifica al cliente al instante.${suDinero} Confirma con confirm:true.`,
+            : `Vas a CANCELAR la reservación ${confirmationCode}, de ${aQueHora(reservation)} (estado actual: ${reservation.status}). Esto notifica al cliente al instante.${suDinero} Confirma con confirm:true.`,
         })
       }
       try {
         const updated = await cancelReservation(reservation.venueId, reservation.id, scope.staffId, reason, {
           deposit: deposit && DEPOSITO[deposit],
+          startsAtVisto: deposit && laHoraVista(expectedStartsAt, reservation),
           // Lo decidido deja su propia bitácora en el servicio; si ya estaba cancelada, es la única.
           procedencia: deposit && (await mcpProvenance(scope)),
         })
@@ -779,8 +794,9 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         .describe(
           'Only with status no_show: what happens to the deposit they already paid online, as told by the operator. refund = back to their card, keep = the business keeps it. Send it only when needsDepositAnswer asked for it',
         ),
+      expectedStartsAt: horaQueSeLeEnseno,
     },
-    async ({ venueId, confirmationCode, status, deposit }) => {
+    async ({ venueId, confirmationCode, status, deposit, expectedStartsAt }) => {
       const where = guard.venueFilter(venueId) // throws ScopeError if out of scope
       guard.requirePermission('reservations:update', venueId) // write gate (per-venue role)
       const gate = await planGateMessage(venueId, ...RESERVATIONS_GATE) // PRO tier
@@ -788,7 +804,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       if (deposit && status !== 'no_show') return text({ ok: false, error: 'deposit sólo va con status no_show. No se cambió nada.' })
       const reservation = await prisma.reservation.findFirst({
         where: { ...where, confirmationCode },
-        include: { customer: { select: { firstName: true } } },
+        include: { customer: { select: { firstName: true } }, venue: { select: { timezone: true } } },
       })
       if (!reservation) {
         return text({ ok: false, error: `No encontré la reservación ${confirmationCode} en ese venue.` })
@@ -829,6 +845,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
             // Lo pide una persona: no es el no-show automático (sólo ése espera a una visita de pase pendiente).
             const marcada = await markNoShow(reservation.venueId, reservation.id, scope.staffId, {
               deposit: decidido && DEPOSITO[decidido],
+              startsAtVisto: deposit && laHoraVista(expectedStartsAt, reservation),
               procedencia: decidido && (await mcpProvenance(scope)),
             })
             updated = marcada

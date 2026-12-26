@@ -234,17 +234,17 @@
     {
       "ruta": "Problema: cancelar aplica la política de créditos",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1671
+      "linea": 1684
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D4): y qué pasa con el depósito, si nadie contestó, queda sin decidir",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1684
+      "linea": 1697
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D4): se pregunta si es tarde y el negocio prendió «Perder depósito al cancelar»; si no, se devuelve",
       "archivo": "avoqado-server/src/services/reservation/decisionDelDeposito.ts",
-      "linea": 52
+      "linea": 58
     },
     {
       "ruta": "Problema: reglas de Cancelación del negocio (el depósito)",
@@ -259,12 +259,12 @@
     {
       "ruta": "Problema: o la devolución puede fallar",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1750
+      "linea": 1763
     },
     {
       "ruta": "Problema: el SERVIDOR cancela primero y después créditos y depósito",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1651
+      "linea": 1664
     },
     {
       "ruta": "Problema: sin respuesta, la ventana se cierra, la reservación se relee desde cero y sale el aviso de duda",
@@ -279,12 +279,12 @@
     {
       "ruta": "Problema (D7, rama fix/d7-cita-nace-pagada @87d374b78): la cita con pago obligatorio nace ya CONFIRMED y con el depósito PAID, no PENDING",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 728
+      "linea": 734
     },
     {
       "ruta": "Problema (D7): la liga de pago dura el mínimo de 35 min si el negocio no configuró otra ventana",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 188
+      "linea": 194
     },
     {
       "ruta": "Problema (D7): la liga vence con esa ventana, mientras no hay cita sólo existe la cita por pagar",
@@ -344,7 +344,7 @@
     {
       "ruta": "Problema (hz:0e9fdf20:D4): una app que no pregunta sigue sin cancelar una cita empezada con el anticipo que pidió el personal",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1715
+      "linea": 1728
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D1): la pregunta en la cita",
