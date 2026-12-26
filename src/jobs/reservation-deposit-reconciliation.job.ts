@@ -9,6 +9,7 @@ import { retry, shouldRetryDbConnectionError } from '../utils/retry'
 import { scheduleJob } from '../observability/jobContext'
 import { MOTIVO_PLAZO_VENCIDO, vencerDepositoSinPagar } from '@/services/payments/cobroDelDeposito'
 import { soltarClasesSinLiga } from '@/services/reservation/claseSinLiga'
+import { buildReservationCheckoutReturnUrls } from '@/services/reservation/reservationReturnUrl'
 import { reintentarDevolucionesPedidas } from '@/services/payments/devolucionDelDeposito'
 import { registrarDevolucionesPorFuera } from '@/services/payments/devolucionesPorFuera'
 import { revisarDevolucionesDeVentas } from '@/services/payments/devolucionDeVenta'
@@ -236,13 +237,19 @@ export class ReservationDepositReconciliationJob {
         // Land the customer back on the public booking site (book.avoqado.io/{slug}),
         // not the dashboard's legacy /book/{slug} route. Orphan recovery has no
         // access to the original widget's successUrl, so this is the best default.
-        const bookingPublicUrl = process.env.BOOKING_PUBLIC_URL || 'http://localhost:5174'
+        // hz:0f02ba7c:D8: la misma dirección que arma el alta: con la misma llave y otra dirección, Stripe rechaza la liga.
+        const { successUrl, cancelUrl } = buildReservationCheckoutReturnUrls({
+          bookingPublicUrl: process.env.BOOKING_PUBLIC_URL || 'http://localhost:5174',
+          venueSlug: reservation.venue.slug,
+          reservationId: reservation.id,
+          cancelSecret: reservation.cancelSecret,
+        })
         const session = await provider.createCheckoutSession(merchant, {
           amount: stripeAmount,
           currency: 'mxn',
           applicationFeeAmount: calculateApplicationFeeWithVAT(stripeAmount, merchant.platformFeeBps, vatRateBps),
-          successUrl: `${bookingPublicUrl}/${reservation.venue.slug}?payment=success&reservationId=${reservation.id}&session_id={CHECKOUT_SESSION_ID}`,
-          cancelUrl: `${bookingPublicUrl}/${reservation.venue.slug}?payment=cancelled&reservationId=${reservation.id}`,
+          successUrl,
+          cancelUrl,
           expiresAt: reservation.depositExpiresAt,
           customerEmail: reservation.guestEmail ?? undefined,
           metadata: {
