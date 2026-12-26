@@ -1,0 +1,104 @@
+/** «Agregar checada» desde la IA conectada (hz:47a60776:D3): vista previa antes de escribir, sólo con escritura, y las horas en la zona del negocio. */
+import { registerStaffTools } from '@/mcp/tools/staff'
+import type { McpScope } from '@/mcp/scope'
+
+const mockRequirePermission = jest.fn()
+const mockPersona = jest.fn()
+const mockChecada = jest.fn()
+const mockAgregar = jest.fn()
+const mockQuitar = jest.fn()
+
+jest.mock('@/mcp/guard', () => ({
+  createGuard: () => ({
+    venueFilter: (venueId: string) => ({ venueId: { in: [venueId] } }),
+    requirePermission: (...a: unknown[]) => mockRequirePermission(...a),
+  }),
+}))
+jest.mock('@/utils/prismaClient', () => ({
+  __esModule: true,
+  default: {
+    staffVenue: { findUnique: (...a: unknown[]) => mockPersona(...a) },
+    timeEntry: { findFirst: (...a: unknown[]) => mockChecada(...a) },
+  },
+}))
+jest.mock('@/services/dashboard/checadaAgregada.service', () => ({
+  agregarChecada: (...a: unknown[]) => mockAgregar(...a),
+  quitarChecadaAgregada: (...a: unknown[]) => mockQuitar(...a),
+}))
+
+type Handler = (args: Record<string, unknown>, extra: unknown) => Promise<{ content: Array<{ text: string }> }>
+const montar = (scopes: string[]) => {
+  const handlers = new Map<string, Handler>()
+  const scope = { staffId: 'gerente-1', activeOrg: 'org-1', allowedVenueIds: ['v1'], perVenueAccess: new Map(), scopes } as McpScope
+  registerStaffTools({ tool: (...a: unknown[]) => handlers.set(a[0] as string, a[a.length - 1] as Handler) } as never, scope)
+  return async (n: string, args: Record<string, unknown>) => JSON.parse((await handlers.get(n)!(args, {})).content[0].text)
+}
+const ESCRITURA = ['mcp:read', 'mcp:write']
+const pedido = { venueId: 'v1', staffId: 's1', clockIn: '2026-12-18T22:00', clockOut: '2026-12-19T06:00', reason: 'Se le olvidó' }
+
+beforeEach(() => {
+  jest.clearAllMocks()
+  mockPersona.mockResolvedValue({ staff: { firstName: 'Ana', lastName: 'Martínez' }, venue: { timezone: 'America/Tijuana' } })
+  mockAgregar.mockResolvedValue({ timeEntryId: 'te1', totalHours: 8, repetida: false })
+})
+
+it('sin confirm enseña a quién y qué horas, y no escribe', async () => {
+  const r = await montar(ESCRITURA)('add_time_entry', pedido)
+  expect(r).toMatchObject({
+    requiresConfirmation: true,
+    preview: { persona: 'Ana Martínez', entrada: '18/12/2026 22:00', salida: '19/12/2026 06:00' },
+  })
+  expect(mockAgregar).not.toHaveBeenCalled()
+})
+
+it('con confirm guarda las horas en la zona del NEGOCIO, a nombre de quien está conectado', async () => {
+  const r = await montar(ESCRITURA)('add_time_entry', { ...pedido, confirm: true })
+  expect(r).toEqual({ ok: true, alreadyExisted: false, timeEntryId: 'te1', totalHours: 8 })
+  expect(mockRequirePermission).toHaveBeenCalledWith('attendance:manage', 'v1')
+  expect(mockAgregar).toHaveBeenCalledWith({
+    venueId: 'v1',
+    staffId: 's1',
+    clockInTime: new Date('2026-12-19T06:00:00.000Z'),
+    clockOutTime: new Date('2026-12-19T14:00:00.000Z'),
+    motivo: 'Se le olvidó',
+    actorStaffId: 'gerente-1',
+    source: 'customer-mcp',
+  })
+})
+
+it('una hora que no se entiende no se guarda', async () => {
+  expect(await montar(ESCRITURA)('add_time_entry', { ...pedido, clockOut: 'a las seis', confirm: true })).toMatchObject({ ok: false })
+  expect(mockAgregar).not.toHaveBeenCalled()
+})
+
+it('🔴 una conexión de sólo lectura no agrega ni quita', async () => {
+  const soloLee = montar(['mcp:read'])
+  await expect(soloLee('add_time_entry', { ...pedido, confirm: true })).rejects.toThrow(/solo lectura/i)
+  await expect(soloLee('remove_added_time_entry', { venueId: 'v1', timeEntryId: 'te1', confirm: true })).rejects.toThrow(/solo lectura/i)
+  expect(mockAgregar).not.toHaveBeenCalled()
+  expect(mockQuitar).not.toHaveBeenCalled()
+})
+
+it('quitar: enseña cuál es antes de quitarla, y no ofrece quitar la que marcó la persona', async () => {
+  const fila = {
+    clockInTime: new Date('2026-12-19T06:00:00.000Z'),
+    clockOutTime: new Date('2026-12-19T14:00:00.000Z'),
+    notes: 'Agregada a mano por Luis',
+    staff: { firstName: 'Ana', lastName: 'Martínez' },
+    venue: { timezone: 'America/Tijuana' },
+  }
+  const pide = montar(ESCRITURA)
+  mockChecada.mockResolvedValue({ ...fila, agregadaAMano: true })
+  expect(await pide('remove_added_time_entry', { venueId: 'v1', timeEntryId: 'te1' })).toMatchObject({
+    requiresConfirmation: true,
+    preview: { persona: 'Ana Martínez', entrada: '18/12/2026 22:00' },
+  })
+  mockChecada.mockResolvedValue({ ...fila, agregadaAMano: false })
+  expect(await pide('remove_added_time_entry', { venueId: 'v1', timeEntryId: 'te1' })).toMatchObject({
+    ok: false,
+    error: expect.any(String),
+  })
+  expect(mockQuitar).not.toHaveBeenCalled()
+  await pide('remove_added_time_entry', { venueId: 'v1', timeEntryId: 'te1', confirm: true })
+  expect(mockQuitar).toHaveBeenCalledWith({ venueId: 'v1', timeEntryId: 'te1', actorStaffId: 'gerente-1', source: 'customer-mcp' })
+})

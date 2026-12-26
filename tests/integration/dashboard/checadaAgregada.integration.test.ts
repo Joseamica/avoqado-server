@@ -1,0 +1,201 @@
+/**
+ * hz:47a60776:D3, contra Postgres REAL: el gerente agrega desde Asistencia la checada que faltó, y puede quitar la que agregó.
+ * Promesa: Avoqado/docs/audit/2026-12-26-asistencia-nomina/promesa-d3.md
+ */
+import prisma from '@/utils/prismaClient'
+import { agregarChecada, quitarChecadaAgregada } from '@/services/dashboard/checadaAgregada.service'
+import { getAttendanceReport } from '@/services/dashboard/attendance.dashboard.service'
+import { asegurarBaseDePrueba, borrarMundoComisiones, crearMundoComisiones, MundoComisiones } from '../commission/_mundoComisiones'
+
+// Martes 15-dic-2026 en la Ciudad de México (UTC-6). «Ahora» = miércoles 16 a las 12:00.
+const AHORA = new Date('2026-12-16T18:00:00Z')
+const cdmx = (h: string) => new Date(`${h}:00-06:00`)
+const ENTRADA = cdmx('2026-12-15T09:00')
+const SALIDA = cdmx('2026-12-15T18:00')
+
+let m: MundoComisiones
+
+beforeAll(asegurarBaseDePrueba)
+beforeEach(async () => {
+  m = await crearMundoComisiones('checada-agregada')
+  await prisma.staffVenue.updateMany({ where: { venueId: m.venueId }, data: { startDate: new Date('2026-12-01T12:00:00Z') } })
+})
+afterEach(async () => {
+  const mundo = m
+  m = undefined as unknown as MundoComisiones
+  await prisma.timeEntry.deleteMany({ where: { staffId: { in: [mundo.ana, mundo.bea, mundo.owner] } } })
+  await prisma.activityLog.deleteMany({ where: { staffId: { in: [mundo.ana, mundo.bea, mundo.owner] } } })
+  await borrarMundoComisiones(mundo)
+})
+
+const agregar = (cambios: Partial<Parameters<typeof agregarChecada>[0]> = {}) =>
+  agregarChecada({
+    venueId: m.venueId,
+    staffId: m.ana,
+    clockInTime: ENTRADA,
+    clockOutTime: SALIDA,
+    motivo: 'Se le olvidó checar',
+    actorStaffId: m.owner,
+    ahora: AHORA,
+    ...cambios,
+  })
+const suyas = (staffId = m.ana) => prisma.timeEntry.findMany({ where: { staffId }, orderBy: { clockInTime: 'asc' } })
+const checada = (data: { clockInTime: Date; clockOutTime?: Date | null } & Record<string, unknown>) =>
+  prisma.timeEntry.create({
+    data: {
+      staffId: m.ana,
+      venueId: m.venueId,
+      status: data.clockOutTime ? 'CLOCKED_OUT' : 'CLOCKED_IN',
+      ...data,
+    } as never,
+  })
+
+describe('agregar', () => {
+  it('queda cerrada, con sus horas, marcada a mano, con quién y por qué; y el día deja de ser falta', async () => {
+    const semana = Object.fromEntries(
+      ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'].map(d => [
+        d,
+        { enabled: d === 'tuesday', ranges: d === 'tuesday' ? [{ open: '09:00', close: '18:00' }] : [] },
+      ]),
+    )
+    const sv = await prisma.staffVenue.findFirstOrThrow({ where: { staffId: m.ana, venueId: m.venueId }, select: { id: true } })
+    await prisma.staffWorkSchedule.create({ data: { staffVenueId: sv.id, venueId: m.venueId, weekly: semana } })
+    const dia = async () => (await getAttendanceReport(m.venueId, '2026-12-15', '2026-12-15')).rows.find(r => r.staffId === m.ana)
+    expect((await dia())?.status).toBe('ABSENT')
+
+    const r = await agregar()
+
+    expect(r).toMatchObject({ clockInTime: ENTRADA.toISOString(), clockOutTime: SALIDA.toISOString(), totalHours: 9, repetida: false })
+    const [e] = await suyas()
+    expect(e).toMatchObject({ status: 'CLOCKED_OUT', agregadaAMano: true, editedBy: m.owner, breakMinutes: 0, autoClockOut: false })
+    expect(Number(e.totalHours)).toBe(9)
+    expect(e.notes).toBe('Agregada a mano por owner QA el 16/12/2026: Se le olvidó checar')
+    expect((await dia())?.status).toBe('ON_TIME')
+    const log = await prisma.activityLog.findFirstOrThrow({ where: { action: 'TIME_ENTRY_ADDED_BY_MANAGER', entityId: e.id } })
+    expect(log).toMatchObject({ staffId: m.owner, venueId: m.venueId })
+  })
+
+  it('mandarla dos veces (doble toque o respuesta perdida), también a la vez, deja una sola', async () => {
+    const [a, b] = await Promise.all([agregar(), agregar()])
+    const c = await agregar()
+    expect(new Set([a.timeEntryId, b.timeEntryId, c.timeEntryId]).size).toBe(1)
+    expect([a.repetida, b.repetida].sort()).toEqual([false, true])
+    expect(c.repetida).toBe(true)
+    expect(await suyas()).toHaveLength(1)
+    expect(await prisma.activityLog.count({ where: { action: 'TIME_ENTRY_ADDED_BY_MANAGER', venueId: m.venueId } })).toBe(1)
+  })
+
+  it('un turno que cruza la medianoche entra completo', async () => {
+    const r = await agregar({ clockInTime: cdmx('2026-12-14T22:00'), clockOutTime: cdmx('2026-12-15T06:00') })
+    expect(r.totalHours).toBe(8)
+  })
+
+  it('nadie agrega la suya', async () => {
+    await expect(agregar({ staffId: m.owner })).rejects.toMatchObject({ statusCode: 403, code: 'SELF_VALIDATION_FORBIDDEN' })
+  })
+
+  it.each([
+    ['la salida antes de la entrada', { clockOutTime: cdmx('2026-12-15T08:00') }, 'SALIDA_ANTES_DE_ENTRADA'],
+    ['la salida igual a la entrada', { clockOutTime: ENTRADA }, 'SALIDA_ANTES_DE_ENTRADA'],
+    ['la salida en el futuro', { clockInTime: cdmx('2026-12-16T09:00'), clockOutTime: cdmx('2026-12-16T18:00') }, 'SALIDA_EN_EL_FUTURO'],
+    ['un turno de días', { clockOutTime: cdmx('2026-12-16T09:30') }, 'SALIDA_DESPUES_DEL_DIA'],
+    ['antes de entrar al equipo', { clockInTime: cdmx('2026-11-30T09:00'), clockOutTime: cdmx('2026-11-30T18:00') }, 'FUERA_DEL_EQUIPO'],
+  ])('no deja: %s', async (_caso, cambios, code) => {
+    await expect(agregar(cambios)).rejects.toMatchObject({ statusCode: 400, code })
+    expect(await suyas()).toHaveLength(0)
+  })
+
+  it('ni después de su baja; a quien ya no trabaja aquí sí se le agrega un día que sí trabajó', async () => {
+    await prisma.staffVenue.updateMany({
+      where: { staffId: m.ana, venueId: m.venueId },
+      data: { active: false, endDate: cdmx('2026-12-14T20:00') },
+    })
+    await expect(agregar()).rejects.toMatchObject({ code: 'FUERA_DEL_EQUIPO' })
+    await agregar({ clockInTime: cdmx('2026-12-14T09:00'), clockOutTime: cdmx('2026-12-14T18:00') })
+    expect(await suyas()).toHaveLength(1)
+  })
+
+  it('una persona de otro negocio no existe aquí', async () => {
+    const otro = await crearMundoComisiones('checada-otro')
+    try {
+      await expect(agregar({ staffId: otro.ana })).rejects.toMatchObject({ statusCode: 404 })
+    } finally {
+      await borrarMundoComisiones(otro)
+    }
+  })
+})
+
+describe('no se encima', () => {
+  it.each([
+    ['una cerrada que la pisa', { clockInTime: cdmx('2026-12-15T17:00'), clockOutTime: cdmx('2026-12-15T20:00') }, 'de 17:00 a 20:00'],
+    ['una que la contiene', { clockInTime: cdmx('2026-12-15T08:00'), clockOutTime: cdmx('2026-12-15T19:00') }, 'de 08:00 a 19:00'],
+    ['una que sigue abierta', { clockInTime: cdmx('2026-12-15T08:00') }, 'sigue abierta desde las 08:00'],
+  ])('%s', async (_caso, data, dice) => {
+    await checada(data)
+    await expect(agregar()).rejects.toMatchObject({ statusCode: 409, code: 'CHECADA_SE_ENCIMA', message: expect.stringContaining(dice) })
+    expect(await suyas()).toHaveLength(1)
+  })
+
+  it('una «Salida olvidada» en 0 h ese día manda a corregir ésa, no a agregar otra', async () => {
+    await checada({ clockInTime: cdmx('2026-12-15T09:10'), clockOutTime: cdmx('2026-12-15T09:10'), salidaOlvidada: true, totalHours: 0 })
+    await expect(agregar()).rejects.toMatchObject({ code: 'CHECADA_SE_ENCIMA', message: expect.stringContaining('Salida olvidada') })
+  })
+
+  it('en otra sucursal también cuenta, sin decir sus horas', async () => {
+    const otro = await crearMundoComisiones('checada-suc2')
+    try {
+      await prisma.timeEntry.create({
+        data: { staffId: m.ana, venueId: otro.venueId, clockInTime: ENTRADA, clockOutTime: SALIDA, status: 'CLOCKED_OUT' },
+      })
+      const error = await agregar().catch(e => e)
+      expect(error).toMatchObject({ code: 'CHECADA_SE_ENCIMA', message: expect.stringContaining('otra sucursal') })
+      expect(error.message).not.toMatch(/\d\d:\d\d/)
+    } finally {
+      await prisma.timeEntry.deleteMany({ where: { venueId: otro.venueId } })
+      await borrarMundoComisiones(otro)
+    }
+  })
+
+  it('pegada a otra (una termina cuando empieza la siguiente) sí se puede, y una rechazada no estorba', async () => {
+    await checada({ clockInTime: SALIDA, clockOutTime: cdmx('2026-12-15T20:00') })
+    await checada({ clockInTime: ENTRADA, clockOutTime: SALIDA, validationStatus: 'REJECTED' })
+    await agregar()
+    expect((await suyas()).filter(e => e.agregadaAMano)).toHaveLength(1)
+  })
+
+  it('una entrada abierta que empezó DESPUÉS no estorba: es lo que faltó de la mañana', async () => {
+    await checada({ clockInTime: cdmx('2026-12-15T18:30') })
+    await agregar()
+    expect(await suyas()).toHaveLength(2)
+  })
+})
+
+describe('quitar la que se agregó', () => {
+  const quitar = (timeEntryId: string, actorStaffId = m.owner) => quitarChecadaAgregada({ venueId: m.venueId, timeEntryId, actorStaffId })
+
+  it('se va, y queda en la bitácora con sus horas y su motivo', async () => {
+    const { timeEntryId } = await agregar()
+    await quitar(timeEntryId)
+    expect(await suyas()).toHaveLength(0)
+    const log = await prisma.activityLog.findFirstOrThrow({ where: { action: 'TIME_ENTRY_ADDED_REMOVED', entityId: timeEntryId } })
+    expect(log.data).toMatchObject({ clockInTime: ENTRADA.toISOString(), clockOutTime: SALIDA.toISOString(), staffId: m.ana })
+  })
+
+  it('una checada que sí marcó la persona no se puede quitar', async () => {
+    const e = await checada({ clockInTime: ENTRADA, clockOutTime: SALIDA })
+    await expect(quitar(e.id)).rejects.toMatchObject({ statusCode: 409, code: 'NO_ES_AGREGADA' })
+    expect(await suyas()).toHaveLength(1)
+  })
+
+  it('ni la suya, ni la de otro negocio', async () => {
+    const { timeEntryId } = await agregar()
+    await expect(quitar(timeEntryId, m.ana)).rejects.toMatchObject({ code: 'SELF_VALIDATION_FORBIDDEN' })
+    await expect(quitarChecadaAgregada({ venueId: 'cotro', timeEntryId, actorStaffId: m.owner })).rejects.toMatchObject({ statusCode: 404 })
+  })
+
+  it('quitarla dos veces: la segunda dice que ya no está', async () => {
+    const { timeEntryId } = await agregar()
+    await quitar(timeEntryId)
+    await expect(quitar(timeEntryId)).rejects.toMatchObject({ statusCode: 404 })
+  })
+})
