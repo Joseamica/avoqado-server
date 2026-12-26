@@ -129,7 +129,7 @@ async function registrarEntrada(
       },
       select: { id: true },
     }))
-  const ruta = foto && !sobra ? await guardarSelfieDeEntrada({ ...q, foto }) : null
+  let ruta = foto && !sobra ? await guardarSelfieDeEntrada({ ...q, foto }) : null
   let nacio = false
   try {
     const r = await registrarEntradaDeCampo(q, { llave: v.llave, ...cuando, checkInPhotoUrl: ruta ?? undefined }, llegada, {
@@ -137,6 +137,11 @@ async function registrarEntrada(
     })
     nacio = !r.repetida
     if (!foto) return r
+    if (nacio && sobra) {
+      // El turno que la hacía sobrar se cerró mientras ésta esperaba el candado (Codex c5 #7).
+      ruta = await guardarSelfieDeEntrada({ ...q, foto })
+      if (ruta) await prisma.timeEntry.update({ where: { id: r.timeEntryId }, data: { checkInPhotoUrl: ruta } })
+    }
     // La caja suelta su copia de la foto cuando sabe que quedó guardada.
     const guardada = nacio
       ? ruta
@@ -215,10 +220,9 @@ async function registrarRegreso(
     const delSistema = suyo && cierre && e.autoClockOut && terminadoPorElSistema(suyo, cierre)
     if (suyo && (suyo.endTime === null || suyo.endTime > hora || delSistema)) {
       // Las horas que el gerente ya revisó no se mueven solas, ni las de un turno de otro día: queda «por revisar» en la caja y en la bitácora.
-      const yaNo = e.autoClockOut
-        ? cierre && tocada > limiteDeUnCierre(e.clockInTime, e.venue.timezone, cierre, e.limiteOlvidada)
-        : cierre && (e.editedBy !== null || e.validationStatus !== 'PENDING')
-      if (yaNo) throw yaTieneSalida(cierre)
+      const revisado = e.editedBy !== null || e.validationStatus !== 'PENDING'
+      const deOtroDia = e.autoClockOut && cierre && tocada > limiteDeUnCierre(e.clockInTime, e.venue.timezone, cierre, e.limiteOlvidada)
+      if (cierre && (revisado || deOtroDia)) throw yaTieneSalida(cierre)
       const corte = { endTime: hora, llaveFin: llave, horaDelAparato: delAparato }
       await guardarEnLaChecada(
         tx,

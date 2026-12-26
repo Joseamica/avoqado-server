@@ -74,12 +74,14 @@ export const yaTieneSalida = (clockOutTime: Date | null) =>
 /**
  * La entrada de la que habla una salida o un descanso del POS que no la nombra: la última de la persona en ESA sucursal que empezó antes de
  * esa hora, si sigue abierta o si la cerró el sistema y la hora todavía es del mismo turno. Si no, ninguna: puede venir en camino desde
- * otra caja, y adivinar estiraría el turno de otro día. (Un minuto de gracia: `marcaCreible`.)
+ * otra caja, y adivinar estiraría el turno de otro día. Una que empezó hasta un minuto DESPUÉS (`marcaCreible`) sólo si no hay otra que le
+ * quede: quien sale y vuelve a entrar enseguida no cierra el turno que empieza (Codex c5 #2).
  */
 export async function entradaDelTurno(tx: Prisma.TransactionClient, q: Quien, hora: Date): Promise<string | null> {
-  const e = await tx.timeEntry.findFirst({
+  const ultimas = await tx.timeEntry.findMany({
     where: { staffId: q.staffId, venueId: q.venueId, clockInTime: { lte: new Date(hora.getTime() + 60_000) } },
     orderBy: { clockInTime: 'desc' },
+    take: 2,
     select: {
       id: true,
       clockInTime: true,
@@ -89,9 +91,11 @@ export async function entradaDelTurno(tx: Prisma.TransactionClient, q: Quien, ho
       venue: { select: { timezone: true } },
     },
   })
-  if (!e) return null
-  if (!e.clockOutTime) return e.id
-  return e.autoClockOut && hora <= limiteDeUnCierre(e.clockInTime, e.venue.timezone, e.clockOutTime, e.limiteOlvidada) ? e.id : null
+  const leQueda = (e: (typeof ultimas)[number]) =>
+    !e.clockOutTime || (e.autoClockOut && hora <= limiteDeUnCierre(e.clockInTime, e.venue.timezone, e.clockOutTime, e.limiteOlvidada))
+  const yaEmpezada = ultimas.find(e => e.clockInTime <= hora)
+  const enSeguida = ultimas.find(e => e.clockInTime > hora)
+  return [yaEmpezada, enSeguida].find(e => e && leQueda(e))?.id ?? null
 }
 
 /**
@@ -159,8 +163,8 @@ export async function registrarEntradaDeCampo(q: Quien, v: EntradaDeCampoBody, a
       }
     }
     // En el POS, una Salida por error y su Entrada segundos después: si la petición de la Salida tardó más, quedó más tarde que ésta (Opus c4
-    // #2). La entrada empieza donde acabó ese turno.
-    const pegada = delPos && encimada ? marcaCreible(hora, encimada.clockOutTime!) : null
+    // #2). La entrada empieza donde acabó ese turno. Si ese turno empezó después de este toque, es la misma jornada marcada en otra caja (c5 #3).
+    const pegada = delPos && encimada && encimada.clockInTime <= hora ? marcaCreible(hora, encimada.clockOutTime!) : null
     if (pegada) hora = pegada
     else if (encimada) {
       // Conservador: también cuenta un turno que empieza DESPUÉS de esta hora (O5), así que el mensaje dice sólo lo cierto.

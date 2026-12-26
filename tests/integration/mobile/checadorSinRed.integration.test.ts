@@ -18,6 +18,7 @@ import { AutoClockOutJob } from '@/jobs/auto-clockout.job'
 import { organizationDashboardService } from '@/services/organization-dashboard/organizationDashboard.service'
 import { deletePrivateFile, savePrivateFile } from '@/services/privateStorage.service'
 import { cerrarSalidasOlvidadasDe, corregirSalidaOlvidada } from '@/services/shared/salidaOlvidada'
+import { candadoDeLaChecada } from '@/services/tpv/campo/checadaDeCampo.service'
 import { clockOut as salirEnLaPax, getTimeEntries } from '@/services/tpv/time-entry.tpv.service'
 import prisma from '@/utils/prismaClient'
 import { esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
@@ -357,6 +358,7 @@ describe('un «regresé» guardado sin internet', () => {
   it.each<[string, Prisma.TimeEntryUncheckedUpdateInput]>([
     ['ya aprobó', { validationStatus: 'APPROVED' }],
     ['ya corrigió', { editedBy: 'gerente' }],
+    ['ya aprobó tras cerrarlo el sistema (Codex c5 #1)', { validationStatus: 'APPROVED', autoClockOut: true }],
   ])('no cambia las horas de un turno que el gerente %s: queda por revisar y en la bitácora', async (_caso, revision) => {
     const e = await turno({ clockInTime: alas(9), clockOutTime: alas(18), status: 'CLOCKED_OUT', totalHours: 4 }, [alas(13), alas(18)])
     await prisma.timeEntry.update({ where: { id: e.id }, data: revision })
@@ -385,6 +387,24 @@ describe('una Salida o un descanso que no nombra su entrada (la caja no la conoc
     await elSistemaCierra()
     const r = await registrar({ tipo: 'SALIDA', hora: a(8) })
     expect([r.status, r.body.totalHours]).toEqual([201, 8])
+  })
+
+  it('Codex c5 #2: si volvió a entrar segundos después, la Salida es del turno que terminaba, no del que empieza', async () => {
+    const uno = await turno({
+      clockInTime: a(20),
+      clockOutTime: a(27.75),
+      status: 'CLOCKED_OUT',
+      totalHours: 7.75,
+      autoClockOut: true,
+      limiteOlvidada: a(29),
+    })
+    const dos = await turno({ clockInTime: new Date(a(28).getTime() + 20_000) })
+    const r = await registrar({ tipo: 'SALIDA', hora: new Date(a(28).getTime() - 10_000) })
+    expect([r.status, r.body.timeEntryId, r.body.totalHours]).toEqual([201, uno.id, 8])
+    expect((await lasDeAna()).map(e => [e.id, e.status])).toEqual([
+      [uno.id, 'CLOCKED_OUT'],
+      [dos.id, 'CLOCKED_IN'],
+    ])
   })
 
   it.each([
@@ -492,6 +512,23 @@ describe('lo que el SERVIDOR no acepta', () => {
     expect((await registrar({ tipo: 'ENTRADA', hora: a(27) })).body.code).toBe('ENTRADA_SE_ENCIMA')
   })
 
+  it('Codex c5 #3: una Entrada que esperaba en la fila no abre otro turno si todo el turno pasó después de ella', async () => {
+    const seg = (s: number) => new Date(a(20).getTime() + s * 1000)
+    await turno({ clockInTime: seg(5), clockOutTime: seg(25), status: 'CLOCKED_OUT', totalHours: 0 })
+    expect((await registrar({ tipo: 'ENTRADA', hora: seg(-10) })).body.code).toBe('ENTRADA_SE_ENCIMA')
+    expect(await lasDeAna()).toHaveLength(1)
+  })
+
+  it('Codex c5: la misma jornada marcada en dos cajas sin internet, con segundos de diferencia, no se cuenta dos veces', async () => {
+    const b = { tipo: 'ENTRADA', llave: randomUUID(), hora: new Date(a(0).getTime() + 20_000) }
+    await registrar(b)
+    await elSistemaCierra() // en 0 horas: la entrada de la otra caja es «segundos antes» de ese cierre
+    expect((await registrar({ tipo: 'ENTRADA', hora: a(0) })).status).toBe(409)
+    expect((await registrar({ tipo: 'SALIDA', llaveEntrada: b.llave, hora: a(8) })).status).toBe(201)
+    const suyas = await lasDeAna()
+    expect([suyas.length, Number(suyas[0].totalHours)]).toEqual([1, 7.99])
+  })
+
   it('un regreso de antes de la entrada, y uno con la llave de otra checada', async () => {
     const e = await turno({ clockInTime: a(20) }, [a(24)])
     expect((await registrar({ timeEntryId: e.id, tipo: 'FIN_DESCANSO', hora: a(19) })).body.code).toBe('DESCANSO_ANTES_DE_ENTRADA')
@@ -575,6 +612,31 @@ describe('la foto de entrada', () => {
       ['CLOCKED_OUT', false],
       ['CLOCKED_IN', true],
     ])
+  })
+
+  it('Codex c5 #7: su Salida de otra caja entra mientras ésta espera: la entrada nace con su foto', async () => {
+    const e = await turno({ clockInTime: a(20) })
+    let soltar = () => undefined as void
+    const puede = new Promise<void>(r => (soltar = r))
+    let avisar = (_pid: number) => undefined as void
+    const tomado = new Promise<number>(r => (avisar = r))
+    const salida = prisma.$transaction(
+      async tx => {
+        await candadoDeLaChecada(tx, staffId)
+        await tx.timeEntry.update({ where: { id: e.id }, data: { clockOutTime: a(23), status: 'CLOCKED_OUT' } })
+        avisar(Number((await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`)[0].pid))
+        await puede
+      },
+      { timeout: 30_000 },
+    )
+    const pid = await tomado
+    const entrada = registrar({ tipo: 'ENTRADA', checkInPhoto: FOTO, hora: a(25) }).then(r => r)
+    expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /pg_advisory/ })).not.toBeNull()
+    soltar()
+    await salida
+    const r = await entrada
+    expect([r.status, r.body.fotoGuardada]).toEqual([201, true])
+    expect((await lasDeAna())[1].checkInPhotoUrl).toMatch(/^private\//)
   })
 
   it('si el almacén falla la entrada queda sin foto y lo dice; si la entrada no nace, la foto se borra', async () => {
