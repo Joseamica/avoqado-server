@@ -192,17 +192,27 @@ async function porPaginas<T extends { id: string }>(
  * el cobro, como `CheckoutSession`.
  * Sumar en SQL es exacto aquí: es una suma de pesos ya guardados, no el motor no lineal de `computeRevenueSplit`.
  */
-const SQL_COBROS_DE_PEDIDOS_CON_TARJETA = Prisma.sql`
-  "Payment" p
-  JOIN "OnlineOrder" oo ON oo."orderId" = p."orderId"
-  JOIN "OnlineOrderCharge" c ON c."onlineOrderId" = oo.id`
 // Sólo el cobro DEL CARGO (su `processorId` es el PaymentIntent, como lo escribe la captura) y las devoluciones a la tarjeta de ese cargo
 // (`OnlineOrderCardRefund.refundPaymentId`). Codex r7: otro cobro de la misma cuenta —el de terminal que la captura registra como cobro
 // doble— no es dinero en línea: su margen ya lo cuenta la parte de terminales.
-const SQL_COBRO_O_DEVOLUCION = Prisma.sql`p.status = 'COMPLETED' AND (
-    (p.type = 'REGULAR' AND p."processorId" = c."paymentIntentId")
-    OR (p.type = 'REFUND' AND EXISTS (SELECT 1 FROM "OnlineOrderCardRefund" r WHERE r."refundPaymentId" = p.id AND r."chargeId" = c.id))
-  )`
+// hz:866db0a4:D5: de una liga de pago, sólo sus devoluciones a la tarjeta (la comisión que Stripe regresó); el cobro ya lo cuenta su
+// `CheckoutSession`.
+const SQL_COBROS_Y_DEVOLUCIONES_EN_LINEA = Prisma.sql`(
+    SELECT p."venueId", p."createdAt", p.type, p.amount, p."feeAmount", c."ecommerceMerchantId"
+    FROM "Payment" p
+    JOIN "OnlineOrder" oo ON oo."orderId" = p."orderId"
+    JOIN "OnlineOrderCharge" c ON c."onlineOrderId" = oo.id
+    WHERE p.status = 'COMPLETED' AND (
+      (p.type = 'REGULAR' AND p."processorId" = c."paymentIntentId")
+      OR (p.type = 'REFUND' AND EXISTS (SELECT 1 FROM "OnlineOrderCardRefund" r WHERE r."refundPaymentId" = p.id AND r."chargeId" = c.id))
+    )
+    UNION ALL
+    SELECT p."venueId", p."createdAt", p.type, p.amount, p."feeAmount", liga."ecommerceMerchantId"
+    FROM "OnlineOrderCardRefund" r
+    JOIN "Payment" p ON p.id = r."refundPaymentId"
+    JOIN "Payment" liga ON liga.id = r."paymentId"
+    WHERE p.status = 'COMPLETED'
+  ) p`
 
 const TX_INCLUDE = {
   payment: { select: { venue: { select: { id: true, name: true } } } },
@@ -296,7 +306,7 @@ export async function getEarningsSummary(range?: DateRange, filter?: EarningsFil
     onlineTxns = oTotals._count
     channelRows = cr
 
-    // D1: los pedidos en línea con tarjeta, por negocio y canal (comisión en pesos, ya neta de lo que Stripe regresó).
+    // D1: los pedidos en línea con tarjeta (y lo que Stripe regresó de las ligas), por negocio y canal (comisión en pesos, ya neta de lo que Stripe regresó).
     const pedidosVenueClause = filter?.venueId ? Prisma.sql`AND p."venueId" = ${filter.venueId}` : Prisma.empty
     const pedidos = await prisma.$queryRaw<
       Array<{
@@ -316,12 +326,11 @@ export async function getEarningsSummary(range?: DateRange, filter?: EarningsFil
              COALESCE(SUM(p."feeAmount"), 0) AS fees,
              COALESCE(SUM(p.amount) FILTER (WHERE p.type = 'REGULAR'), 0) AS volume,
              COUNT(*) FILTER (WHERE p.type = 'REGULAR') AS transactions
-      FROM ${SQL_COBROS_DE_PEDIDOS_CON_TARJETA}
-      JOIN "EcommerceMerchant" em ON em.id = c."ecommerceMerchantId"
+      FROM ${SQL_COBROS_Y_DEVOLUCIONES_EN_LINEA}
+      JOIN "EcommerceMerchant" em ON em.id = p."ecommerceMerchantId"
       JOIN "PaymentProvider" pp ON pp.id = em."providerId"
       JOIN "Venue" v ON v.id = p."venueId"
-      WHERE ${SQL_COBRO_O_DEVOLUCION}
-        AND p."createdAt" >= ${utcTs(startDate)} AND p."createdAt" <= ${utcTs(endDate)} ${pedidosVenueClause}
+      WHERE p."createdAt" >= ${utcTs(startDate)} AND p."createdAt" <= ${utcTs(endDate)} ${pedidosVenueClause}
       GROUP BY v.id, v.name, em.id, em."channelName", em."businessName", pp.code
     `)
     for (const fila of pedidos ?? []) {
@@ -598,15 +607,14 @@ export async function getEarningsTimeSeries(
       },
     )
 
-    // D1: los pedidos en línea con tarjeta, sumados por la misma cubeta UTC que `bucketKey` (lunes para la semana).
+    // D1: los pedidos en línea con tarjeta (y lo que Stripe regresó de las ligas), sumados por la misma cubeta UTC que `bucketKey` (lunes para la semana).
     const formato = granularity === 'monthly' ? 'YYYY-MM' : 'YYYY-MM-DD'
     const corte = granularity === 'monthly' ? 'month' : granularity === 'weekly' ? 'week' : 'day'
     const pedidosVenueClause = filter?.venueId ? Prisma.sql`AND p."venueId" = ${filter.venueId}` : Prisma.empty
     const pedidos = await prisma.$queryRaw<Array<{ bucket: string; fees: unknown }>>(Prisma.sql`
       SELECT to_char(date_trunc(${corte}, p."createdAt"), ${formato}) AS bucket, COALESCE(SUM(p."feeAmount"), 0) AS fees
-      FROM ${SQL_COBROS_DE_PEDIDOS_CON_TARJETA}
-      WHERE ${SQL_COBRO_O_DEVOLUCION}
-        AND p."createdAt" >= ${utcTs(startDate)} AND p."createdAt" <= ${utcTs(endDate)} ${pedidosVenueClause}
+      FROM ${SQL_COBROS_Y_DEVOLUCIONES_EN_LINEA}
+      WHERE p."createdAt" >= ${utcTs(startDate)} AND p."createdAt" <= ${utcTs(endDate)} ${pedidosVenueClause}
       GROUP BY 1
     `)
     for (const fila of pedidos ?? []) {

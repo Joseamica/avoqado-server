@@ -286,7 +286,7 @@ export async function createPurchaseOrder(input: CrearOrdenMovil) {
     } as CreatePurchaseOrderDto,
     staffId,
     'internal',
-    { rechazarUnidadIncompatible: true, correoAlProveedor: false, fuente: 'MOBILE' },
+    { rechazarUnidadIncompatible: true, fuente: 'MOBILE' },
   )
   // La fila recién leída (con sus renglones y nombres), no el valor del alta.
   return getPurchaseOrder(po.id, venueId)
