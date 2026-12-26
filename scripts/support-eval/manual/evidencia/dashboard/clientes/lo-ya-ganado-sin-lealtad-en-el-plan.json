@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/clientes/lo-ya-ganado-sin-lealtad-en-el-plan",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "44be2027414510a2b89c1b93e23668bc7ada8935",
+  "sourceRef": "86507868cf42e4ba77c979f8ca9262188fd64359",
   "version": "main",
   "pasos": [
     {
@@ -25,32 +25,32 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 12,
+      "linea": 14,
       "cita": "\"label\": \"Usar puntos\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 17,
+      "linea": 19,
       "cita": "\"label\": \"Usar premios de la tarjeta de sellos\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 23,
+      "linea": 25,
       "cita": "\"off\": \"Listo: ya no se aceptan\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 22,
+      "linea": 24,
       "cita": "\"on\": \"Listo: tus clientes ya los pueden usar\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Loyalty/components/LoGanadoCard.tsx",
-      "linea": 47,
-      "cita": "toast({ title: t((cambio.pointsActive ?? cambio.stampsActive) ? 'earned.toasts.on' : 'earned.toasts.off') })"
+      "linea": 42,
+      "cita": "!real.planIncludesLoyalty && toast({ title: t(real[campo] ? 'earned.toasts.on' : 'earned.toasts.off') })"
     }
   ],
   "permisos": [
@@ -62,7 +62,7 @@
     {
       "permiso": "loyalty:update",
       "archivo": "src/pages/Loyalty/components/LoGanadoCard.tsx",
-      "linea": 115
+      "linea": 123
     }
   ],
   "plan": [],
@@ -76,7 +76,7 @@
     {
       "ruta": "Problema: con el plan, o sin nada por usar, no sale",
       "archivo": "src/pages/Loyalty/components/LoGanadoCard.tsx",
-      "linea": 66
+      "linea": 62
     },
     {
       "ruta": "Problema: no se pudo leer",
