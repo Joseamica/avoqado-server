@@ -185,6 +185,8 @@ describe('la clienta y su mesa en línea', () => {
     const pronto = new Date(Math.ceil((Date.now() + 3 * 3_600_000) / 3_600_000) * 3_600_000)
     expect((await reservar(pronto)).status).toBe(201)
     await esperarAvisos(2)
+    // La campanita sale primero; los correos, uno tras otro después.
+    for (let i = 0; i < 50 && mockAviso.mock.calls.length < 2; i++) await new Promise(r => setTimeout(r, 100))
     expect(mockAviso).toHaveBeenCalledTimes(2)
     expect(mockAviso.mock.calls.map(c => c[0])).toContain(`host-${RUN}@negocio.com.mx`)
   })

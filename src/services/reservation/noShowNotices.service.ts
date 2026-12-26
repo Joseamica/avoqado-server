@@ -264,7 +264,14 @@ export async function entregar(aviso: Aviso, faltan?: Destinatario[], enProceso 
   let correos = 0
   const hasta = Date.now() + CORREO_TOPE_MS
   const { correoSi } = aviso
-  if (correoSi) for (const d of pendientes) await campanita(aviso, d.staffId)
+  if (correoSi) {
+    for (const d of pendientes) {
+      // La de una persona que no se pudo guardar no deja sin aviso a las demás.
+      await campanita(aviso, d.staffId).catch(e =>
+        logger.error(`[no-show-notices] no se guardó la campanita de ${d.staffId} (${aviso.entityType} ${aviso.entityId}): ${mensaje(e)}`),
+      )
+    }
+  }
 
   for (const d of pendientes) {
     if (hayCorreo && d.email && !classifyUndeliverable(d.email)) {

@@ -106,7 +106,8 @@ beforeEach(() => {
 /** Corre `p` con el reloj falso hasta que termine (los reintentos del correo esperan segundos de verdad). */
 const conReloj = async <T>(p: Promise<T>): Promise<T> => {
   let fin = false
-  void p.then(() => (fin = true))
+  const listo = () => (fin = true)
+  void p.then(listo, listo) // si truena, falla la prueba en vez de colgarse
   while (!fin) await jest.advanceTimersByTimeAsync(500)
   return p
 }
@@ -549,6 +550,14 @@ describe('entregar con `correoSi` (reserva de mesa en línea, hz:dfe25992:D34): 
     await conReloj(mandar(async () => true))
     expect(campanitas().map((d: any) => d.recipientId)).toEqual(['s-duena', 's-gerente'])
     expect(P.notification.create.mock.invocationCallOrder[1]).toBeLessThan(mockEmail.mock.invocationCallOrder[0])
+  })
+
+  it('si falla guardar la de una persona, las demás reciben la suya y salen los correos', async () => {
+    P.notification.create.mockRejectedValueOnce(new Error('sin base'))
+    await conReloj(mandar(async () => true))
+    expect(campanitas().map((d: any) => d.recipientId)).toEqual(['s-duena', 's-gerente'])
+    expect(emailsA()).toEqual(['ana.duena@gmail.com', 'luis.gerente@gmail.com'])
+    expect(logger.error).toHaveBeenCalledTimes(1)
   })
 
   it('si mientras se reintentaba dejó de ser cierto, ese correo ya no sale', async () => {

@@ -91,7 +91,9 @@ export async function avisarMesaEnLinea(reservationId: string, mov: MovimientoDe
 
     // Al moverla, también importa la hora que se liberó.
     const ahora = Date.now()
-    const pronto = [inicio, ...(mov.tipo === 'CAMBIO' ? [mov.antes] : [])].some(d => d.getTime() > ahora && d.getTime() - ahora < PRONTO_MS)
+    const esPronto = (d: Date) => d.getTime() > ahora && d.getTime() - ahora < PRONTO_MS
+    const seLiberoPronto = mov.tipo === 'CAMBIO' && esPronto(mov.antes)
+    const pronto = esPronto(inicio) || seLiberoPronto
     const para = await destinatarios(venueId, NotificationType.RESERVATION_ONLINE_TABLE, {
       ademas: [StaffRole.HOST, StaffRole.CASHIER],
       permisos: ['reservations:read', 'reservations:update'],
@@ -111,9 +113,12 @@ export async function avisarMesaEnLinea(reservationId: string, mov: MovimientoDe
         priority: pronto ? NotificationPriority.HIGH : NotificationPriority.NORMAL,
         metadata: { reservationId: r.id, movimiento: mov.tipo },
         correoSi: async () => {
-          if (mov.tipo === 'CANCELADA') return true
+          // La mesa que se liberó sigue libre aunque después muevan o cancelen la hora lejana, y eso ya no manda correo.
+          if (mov.tipo === 'CANCELADA' || (seLiberoPronto && !esPronto(inicio))) return true
           const hoy = await prisma.reservation.findUnique({ where: { id: r.id }, select: { status: true, startsAt: true } })
-          return !!hoy && VIVAS.includes(hoy.status) && hoy.startsAt.getTime() === inicio.getTime()
+          if (!hoy || !VIVAS.includes(hoy.status) || hoy.startsAt.getTime() !== inicio.getTime()) return false
+          // Pedía confirmarla y ya la confirmaron: alguien ya la atendió.
+          return !(porConfirmar && mov.tipo === 'NUEVA' && hoy.status !== 'PENDING')
         },
       },
       pronto ? para : para.map(d => ({ ...d, email: null })),

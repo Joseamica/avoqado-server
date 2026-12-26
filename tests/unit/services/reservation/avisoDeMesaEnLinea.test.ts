@@ -111,9 +111,10 @@ describe('avisarMesaEnLinea · a quién y por dónde', () => {
 
 describe('avisarMesaEnLinea · el correo que se atrasó', () => {
   const CAMBIO: MovimientoDeMesa = { tipo: 'CAMBIO', antes: EN_3_DIAS, nueva: HOY_20, llave: 'a' }
+  const SE_LIBERO_HOY: MovimientoDeMesa = { tipo: 'CAMBIO', antes: HOY_20, nueva: EN_3_DIAS, llave: 'a' }
   it.each<[string, MovimientoDeMesa, Record<string, unknown>, boolean]>([
     ['sigue igual', { tipo: 'NUEVA' }, {}, true],
-    ['RECEPCIÓN la confirmó mientras tanto', { tipo: 'NUEVA' }, { status: 'CONFIRMED' }, true],
+    ['se liberó la mesa de hoy y luego la cancelaron: hoy sigue libre', SE_LIBERO_HOY, { status: 'CANCELLED' }, true],
     ['ya la cancelaron', { tipo: 'NUEVA' }, { status: 'CANCELLED' }, false],
     ['ya la movieron', { tipo: 'NUEVA' }, { startsAt: EN_3_DIAS }, false],
     ['ya la movieron otra vez', CAMBIO, { startsAt: EN_3_DIAS }, false],
@@ -122,6 +123,13 @@ describe('avisarMesaEnLinea · el correo que se atrasó', () => {
     const [aviso] = (await avisar(reserva(mov.tipo === 'CANCELADA' ? { status: 'CANCELLED' } : {}), mov))!
     P.reservation.findUnique.mockResolvedValue(reserva(luego) as never)
     expect(await aviso.correoSi()).toBe(sale)
+  })
+
+  it('por confirmar, y RECEPCIÓN ya la confirmó: no le pide a nadie confirmarla', async () => {
+    const [aviso] = (await avisar(reserva({ status: 'PENDING' })))!
+    expect(await aviso.correoSi()).toBe(true)
+    P.reservation.findUnique.mockResolvedValue(reserva() as never)
+    expect(await aviso.correoSi()).toBe(false)
   })
 })
 
