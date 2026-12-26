@@ -121,14 +121,35 @@ export async function corregirAlPagarDeudaEnTx(
     guardada: await leer(tx, a.rawMaterialId),
   })
   await guardar(tx, a.rawMaterialId, deuda)
-  const correccion = real.sub(provisional)
+  await escribirCorreccionEnTx(tx, { ...a, saldo: a.saldoAntes, real, provisional })
+}
+
+/**
+ * La diferencia entre lo que de verdad costó lo vendido y lo que se había anotado, en el costo de ventas de hoy. `batchId` sólo al deshacer
+ * una producción que otro lote cubre: ese lote sale al costo anotado y esto completa lo que valía (su importe es la suma de SUS movimientos).
+ */
+export async function escribirCorreccionEnTx(
+  tx: Prisma.TransactionClient,
+  a: {
+    venueId: string
+    rawMaterialId: string
+    unit: Unit
+    saldo: Decimal
+    real: Decimal
+    provisional: Decimal
+    reference?: string
+    batchId?: string
+    createdBy?: string
+  },
+): Promise<void> {
+  const correccion = a.real.sub(a.provisional)
   if (correccion.isZero()) return
   if (correccion.abs().greaterThan(CORRECCION_MAXIMA)) {
     // No puede tumbar la entrada: la mercancía ya llegó. Queda a la vista aquí.
     logger.error('🚨 [Inventario] Corrección del costo de lo vendido sin existencia fuera de rango: no se escribe', {
       rawMaterialId: a.rawMaterialId,
-      real: real.toFixed(2),
-      provisional: provisional.toFixed(2),
+      real: a.real.toFixed(2),
+      provisional: a.provisional.toFixed(2),
     })
     return
   }
@@ -136,16 +157,18 @@ export async function corregirAlPagarDeudaEnTx(
     data: {
       venueId: a.venueId,
       rawMaterialId: a.rawMaterialId,
-      // USAGE es costo de lo vendido, y en cantidad 0 sólo mueve dinero. Sin lote: el importe de un lote es la suma de SUS movimientos.
+      batchId: a.batchId,
+      // USAGE es costo de lo vendido, y en cantidad 0 sólo mueve dinero.
       type: RawMaterialMovementType.USAGE,
       quantity: 0,
       unit: a.unit,
-      previousStock: a.saldoAntes,
-      newStock: a.saldoAntes,
+      previousStock: a.saldo,
+      newStock: a.saldo,
       costImpact: correccion.neg(),
       // El DASHBOARD traduce esta razón por su forma (`movementReason.ts`): si cambia aquí, cambia allá.
-      reason: `Corrección de costo: lo que salió sin existencia costó ${enPesos(real)}, no ${enPesos(provisional)}`,
+      reason: `Corrección de costo: lo que salió sin existencia costó ${enPesos(a.real)}, no ${enPesos(a.provisional)}`,
       reference: a.reference,
+      createdBy: a.createdBy,
     },
   })
 }

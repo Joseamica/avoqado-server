@@ -8,8 +8,8 @@ import { withDeadlockRetry, withSerializableRetry } from '../../utils/serializab
 import { retry, shouldRetryDbConnectionError } from '../../utils/retry'
 import { assertPostingFence, PostingFence } from '../inventory/postingFence'
 import { COSTO_POR_UNIDAD_MAXIMO, DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
-import { corregirAlPagarDeudaEnTx, sumarFaltanteEnTx } from '../inventory/deudaConValor'
-import { centavos, importeInicial, repartirEntrada, tomarDelLote } from '../inventory/importeDelLote'
+import { corregirAlPagarDeudaEnTx, escribirCorreccionEnTx, sumarFaltanteEnTx } from '../inventory/deudaConValor'
+import { centavos, importeInicial, proporcion, repartirEntrada, tomarDelLote } from '../inventory/importeDelLote'
 import { modoDeLotesEnTx } from '../inventory/modoDeLotes'
 import { TOPE_DEL_IMPORTE_A_CENTAVOS } from '../inventory/precisionDelInventario'
 import { formatMoney } from '../shared/receiptLayout/format'
@@ -936,10 +936,11 @@ export async function deductStockFIFOInTx(
     /** «Deshacer producción» (hz:ddfcd1d0:D4): sale primero de este lote (el que creó la corrida) y luego en el orden de siempre. */
     primeroElLote?: string
     /**
-     * «Deshacer producción»: el faltante se valúa con el costo con que entró la corrida, no con el del insumo de hoy. Exacto,
-     * también en $0 (un cero histórico no se vuelve «costo desconocido» que otro lector leería al precio de hoy; Codex r5 #6).
+     * «Deshacer producción»: de lo que sale, lo que ya se había usado de la corrida y a cuánto salió. Vuelve a deberse a ESE costo, no al
+     * de hoy; exacto, también en $0 (un cero histórico no se vuelve «costo desconocido» que otro lector leería al precio de hoy; Codex
+     * r5 #6). Si otro lote lo cubre, es como una entrada que paga lo que se debía: la diferencia corrige el costo de lo vendido (D41).
      */
-    costoDelFaltantePorUnidad?: Prisma.Decimal
+    loUsado?: { cantidad: Prisma.Decimal; valor: Prisma.Decimal }
     /**
      * El interruptor de los lotes con importe, si quien llama ya lo leyó para la misma operación (la merma valúa su reporte con el
      * mismo reparto antes de llamar aquí): así el reporte y sus movimientos nunca salen con reglas distintas. Si no viene, se lee aquí.
@@ -987,6 +988,7 @@ export async function deductStockFIFOInTx(
 
   const movements: DeductedBatchMovement[] = []
   let cumulativeStock = rawMaterial.currentStock
+  let usado = metadata.loUsado
 
   // 4. Process each allocation (update batches + create movements)
   for (const allocation of result.allocations) {
@@ -1006,6 +1008,15 @@ export async function deductStockFIFOInTx(
       },
     })
 
+    let costo = allocation.costImpact
+    if (usado && allocation.batchId !== primero) {
+      const q = allocation.quantityToDeduct
+      const anotado = prendido ? proporcion(usado.valor, usado.cantidad, q) : usado.valor.mul(q).div(usado.cantidad)
+      usado = { cantidad: usado.cantidad.sub(q), valor: usado.valor.sub(anotado) }
+      // Un lote en $0 no trae precio (founder, 5-dic): cubre sin corregir.
+      if (prendido && !allocation.costImpact.add(allocation.remainingValue ?? 0).isZero()) costo = anotado
+    }
+
     // Create movement record for this batch allocation
     const movement = await tx.rawMaterialMovement.create({
       data: {
@@ -1017,7 +1028,7 @@ export async function deductStockFIFOInTx(
         unit: rawMaterial.unit,
         previousStock,
         newStock,
-        costImpact: allocation.costImpact.neg(), // Negative cost impact for deductions
+        costImpact: costo.neg(), // Negative cost impact for deductions
         reason: metadata.reason,
         reference: metadata.reference,
         createdBy: metadata.createdBy,
@@ -1035,6 +1046,17 @@ export async function deductStockFIFOInTx(
     })
 
     movements.push(movement)
+    await escribirCorreccionEnTx(tx, {
+      venueId,
+      rawMaterialId,
+      unit: rawMaterial.unit,
+      saldo: newStock,
+      real: allocation.costImpact,
+      provisional: costo,
+      batchId: allocation.batchId,
+      reference: metadata.reference,
+      createdBy: metadata.createdBy,
+    })
   }
 
   // 4b. D14 — lo que los lotes no cubrieron (sólo la venta llega aquí con faltante): UN movimiento sin lote, encadenado al
@@ -1046,10 +1068,7 @@ export async function deductStockFIFOInTx(
       rawMaterialId,
       unit: rawMaterial.unit,
       costPerUnit: rawMaterial.costPerUnit,
-      costoExacto:
-        metadata.costoDelFaltantePorUnidad !== undefined
-          ? redondearCosto(faltante.mul(metadata.costoDelFaltantePorUnidad), prendido).neg()
-          : undefined,
+      costoExacto: usado ? redondearCosto(usado.valor, prendido).neg() : undefined,
       prendido,
       faltante,
       previousStock: cumulativeStock,

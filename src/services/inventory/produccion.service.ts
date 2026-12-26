@@ -550,44 +550,19 @@ export async function deshacerProduccion(
       }
 
       // El lote de la corrida, leído con el insumo ya bloqueado (la caducidad y la retención también lo bloquean para bajar su saldo).
-      // `fuera`: lo que la caducidad o una retención ya sacaron de la existencia y no regresó (sus movimientos llevan el lote como
-      // referencia: −caducado, −retenido, +liberado). No el remanente del lote: una cancelación puede regresar piezas a un lote ya
-      // caducado sin subir la existencia, y deshacer quitaba de menos (Codex código r3 #4).
-      const lotes = new Map<string, { costPerUnit: Prisma.Decimal; status: BatchStatus; fuera: Prisma.Decimal } | null>()
+      // 🔴 Lo que el lote todavía guarda es lo único que hay que mirar (hz:77bc0e80:D41, Codex código r2): lo que ya no está se usó, y salió
+      // por lo que valió la corrida, más lo que le cambiaron al costo de lo que quedaba, menos lo que el lote guarda. Vale igual si lo
+      // retuvieron y lo liberaron, si le regresó un pedido cancelado o si caducó con piezas adentro: sumar esas salidas una por una dejaba
+      // siempre una fuera. `caducado`: lo que sigue en un lote caducado ya no está en la existencia; no se vuelve a quitar ni se debe.
+      type DeLaCorrida = { caducado: Prisma.Decimal; loUsado?: { cantidad: Prisma.Decimal; valor: Prisma.Decimal } }
+      const lotes = new Map<string, DeLaCorrida>()
       for (const i of renglones) {
-        const leido = i.batchId
+        const lote = i.batchId
           ? await tx.stockBatch.findUnique({
               where: { id: i.batchId },
               select: { costPerUnit: true, status: true, remainingQuantity: true, remainingValue: true },
             })
           : null
-        const salidas = leido
-          ? await tx.rawMaterialMovement.aggregate({
-              where: { batchId: i.batchId, reference: i.batchId },
-              _sum: { quantity: true, costImpact: true },
-            })
-          : null
-        const lote = leido ? { ...leido, fuera: Prisma.Decimal.max(0, new Prisma.Decimal(salidas?._sum.quantity ?? 0).neg()) } : null
-        if (lote?.remainingValue) {
-          // hz:77bc0e80:D41 (Codex código r1 #2): lo usado se debe por los centavos con que salió: lo que valió la corrida, menos lo que
-          // sigue en su lote y lo que salió como caducado. A su costo por unidad se perdía el centavo del redondeo de cada venta. Un
-          // lote caducado conserva su remanente sólo como registro: ya salió.
-          const entrada = await tx.rawMaterialMovement.findFirst({
-            where: { batchId: i.batchId, reference: `produccion:${runId}`, quantity: { gt: 0 } },
-            select: { costImpact: true },
-          })
-          const sigue =
-            lote.status === BatchStatus.EXPIRED
-              ? { cantidad: 0, valor: 0 }
-              : { cantidad: lote.remainingQuantity, valor: lote.remainingValue }
-          const usado = new Prisma.Decimal(i.quantity).sub(lote.fuera).sub(sigue.cantidad)
-          if (entrada?.costImpact && usado.greaterThan(0)) {
-            lote.costPerUnit = entrada.costImpact
-              .add(salidas?._sum.costImpact ?? 0)
-              .sub(sigue.valor)
-              .div(usado)
-          }
-        }
         // Retenidas: su saldo ya salió, pero «Liberar» las regresaría después de deshacer (Codex r5 #5). Primero se libera.
         if (lote?.status === BatchStatus.QUARANTINED) {
           throw new ConflictError(
@@ -595,17 +570,36 @@ export async function deshacerProduccion(
             'PRODUCTION_BATCH_QUARANTINED',
           )
         }
-        lotes.set(i.rawMaterialId, lote)
+        if (!lote) continue
+        const cantidad = Prisma.Decimal.max(0, new Prisma.Decimal(i.quantity).sub(lote.remainingQuantity))
+        let valor = cantidad.mul(lote.costPerUnit)
+        if (lote.remainingValue) {
+          const { _sum } = await tx.rawMaterialMovement.aggregate({
+            where: {
+              batchId: i.batchId,
+              OR: [
+                { reference: `produccion:${runId}`, quantity: { gt: 0 } },
+                { type: RawMaterialMovementType.ADJUSTMENT, quantity: 0 }, // «Corrección de costo: lo que había…»
+              ],
+            },
+            _sum: { costImpact: true },
+          })
+          valor = Prisma.Decimal.max(0, new Prisma.Decimal(_sum.costImpact ?? 0).sub(lote.remainingValue))
+        }
+        lotes.set(i.rawMaterialId, {
+          caducado: lote.status === BatchStatus.EXPIRED ? Prisma.Decimal.min(lote.remainingQuantity, i.quantity) : new Prisma.Decimal(0),
+          loUsado: cantidad.isZero() ? undefined : { cantidad, valor },
+        })
       }
 
       const items: ResultadoDeDeshacer['items'] = []
       for (const i of renglones) {
-        // El costo con que entró: el del lote que creó la corrida (no cambia). Sin lote (corridas de antes del 7-dic), el de hoy.
+        // Sin lote (corridas de antes del 7-dic), lo que falte se debe al costo de hoy.
         const lote = lotes.get(i.rawMaterialId)
-        // Lo que ya salió como caducado no se vuelve a quitar; sólo lo que se usó o sigue en existencia (Codex r5 #5, código r3 #4).
-        const fuera = Prisma.Decimal.min(lote?.fuera ?? 0, i.quantity)
-        const aQuitar = new Prisma.Decimal(i.quantity).sub(fuera)
-        const yaCaducado = fuera.greaterThan(0) ? { alreadyExpired: fuera.toString() } : {}
+        // Lo que ya salió como caducado no se vuelve a quitar; sólo lo que se usó o sigue en existencia (Codex r5 #5).
+        const caducado = lote?.caducado ?? new Prisma.Decimal(0)
+        const aQuitar = new Prisma.Decimal(i.quantity).sub(caducado)
+        const yaCaducado = caducado.greaterThan(0) ? { alreadyExpired: caducado.toString() } : {}
         if (aQuitar.lessThanOrEqualTo(0)) {
           items.push({ rawMaterialId: i.rawMaterialId, name: i.name, unit: i.unit, quantity: i.quantity, ...yaCaducado })
           continue
@@ -617,7 +611,7 @@ export async function deshacerProduccion(
           createdBy: staffId,
           faltanteEnNegativo: true,
           primeroElLote: i.batchId,
-          costoDelFaltantePorUnidad: lote?.costPerUnit ?? porId.get(i.rawMaterialId)!.costPerUnit,
+          loUsado: lote?.loUsado,
         })
         const ultimo = movimientos[movimientos.length - 1]
         items.push({

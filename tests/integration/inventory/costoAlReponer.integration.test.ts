@@ -25,7 +25,7 @@ import {
 } from '@prisma/client'
 
 import prisma from '@/utils/prismaClient'
-import { quarantineBatch, releaseBatchFromQuarantine } from '@/services/dashboard/fifoBatch.service'
+import { markExpiredBatches, quarantineBatch, releaseBatchFromQuarantine } from '@/services/dashboard/fifoBatch.service'
 import { restockOrderItems } from '@/services/dashboard/inventoryRestock.service'
 import {
   createInterVenueTransfer,
@@ -33,7 +33,7 @@ import {
   receiveInterVenueTransfer,
 } from '@/services/dashboard/interVenueTransfer.service'
 import { receivePurchaseOrder, updatePurchaseOrderItemStatus } from '@/services/dashboard/purchaseOrder.service'
-import { adjustStock } from '@/services/dashboard/rawMaterial.service'
+import { adjustStock, updateRawMaterial } from '@/services/dashboard/rawMaterial.service'
 import { computePeriodCogsCents } from '@/services/fiscal/cogs.service'
 import { deudaViva } from '@/services/inventory/deudaConValor'
 import { applyCustomerReturnPosting, applySalePosting, createSalePostingInTx } from '@/services/inventory/inventoryPosting.service'
@@ -153,6 +153,24 @@ describe('el costo de lo vendido sin existencia, al reponerlo (D41 v6)', () => {
   /** El DUEÑO captura otro costo por unidad. */
   const costoNuevo = (rm: string, costo: string) =>
     prisma.rawMaterial.update({ where: { id: rm }, data: { costPerUnit: N(costo), avgCostPerUnit: N(costo) } })
+
+  /** Igual, por el panel: además le pone el costo nuevo a lo que hay en existencia. */
+  const corregirCosto = (rm: string, costo: string) => updateRawMaterial(venueId, rm, { costPerUnit: Number(costo) } as any, staffId)
+
+  /** Lo que se hace en la cocina: una producción de un solo insumo. */
+  async function producir(rm: string, quantity: number) {
+    const { lastProductionRunId } = await prisma.rawMaterial.findUniqueOrThrow({ where: { id: rm }, select: { lastProductionRunId: true } })
+    const { runId } = await registrarProduccion(venueId, staffId, {
+      idempotencyKey: randomUUID(),
+      items: [{ rawMaterialId: rm, quantity, lastSeenProductionRunId: lastProductionRunId }],
+    })
+    const { batchId } = await prisma.rawMaterialMovement.findFirstOrThrow({ where: { reference: `produccion:${runId}` } })
+    return { runId, batchId: batchId! }
+  }
+  const caducar = async (batchId: string) => {
+    await prisma.stockBatch.update({ where: { id: batchId }, data: { expirationDate: new Date(Date.now() - 60_000) } })
+    await markExpiredBatches(venueId)
+  }
 
   /** Vende un platillo que gasta `cantidad` del insumo, por el camino real de la venta. */
   async function vender(rm: string, cantidad: string, unidad: Unit = Unit.KILOGRAM) {
@@ -684,9 +702,228 @@ describe('el costo de lo vendido sin existencia, al reponerlo (D41 v6)', () => {
 
     await deshacerProduccion(venueId, staffId, corrida.runId)
 
-    // Salieron 2 kg de la corrida ($20); 0.5 los puso el otro lote y se deben 1.5 kg a $10.
-    expect(await deuda(rm)).toEqual(['1.5', '15.00'])
+    // Salieron 2 kg de la corrida ($20); 0.5 los puso el otro lote, que valía $8 y no $5, y se deben 1.5 kg a $10.
+    expect([await deuda(rm), await corregido(rm)]).toEqual([['1.5', '15.00'], ['3.00']])
+    await cuadra('8.00')
   })
+
+  it('🔴 código r2 #1: le cambian el costo a lo que queda y luego se deshace: lo vendido se debe a lo que costó al venderse', async () => {
+    const rm = await insumo('10', { hechoAqui: true })
+    const { runId } = await producir(rm, 2)
+    await vendida(rm, '1') // $10
+    await corregirCosto(rm, '30') // el kilo que queda pasa a $30
+
+    await deshacerProduccion(venueId, staffId, runId)
+    expect(await deuda(rm)).toEqual(['1', '10.00'])
+    await cuadra('0.00')
+  })
+
+  it('🔴 código r2 #2: un pedido se cancela con el lote retenido, se libera y se deshace: sólo se debe lo que sí se vendió', async () => {
+    const rm = await insumo('10', { hechoAqui: true })
+    const { runId, batchId } = await producir(rm, 3)
+    await vendida(rm, '1')
+    const pedido = await vendida(rm, '1')
+    await quarantineBatch(venueId, batchId, 'prueba', staffId)
+    await cancelar(pedido.orderId)
+    await releaseBatchFromQuarantine(venueId, batchId, 'prueba', staffId)
+
+    await deshacerProduccion(venueId, staffId, runId)
+    expect(await deuda(rm)).toEqual(['1', '10.00'])
+    await cuadra('0.00')
+  })
+
+  it('🔴 código r2 #3: otra producción cubre lo que usó la que se deshace: la diferencia va al costo de lo vendido', async () => {
+    const rm = await insumo('10', { hechoAqui: true })
+    await vendida(rm, '1')
+    await vendida(rm, '1')
+    const a = await producir(rm, 2) // paga los $20
+    await costoNuevo(rm, '16')
+    const b = await producir(rm, 1) // $16
+
+    await deshacerProduccion(venueId, staffId, a.runId)
+    // Un kilo lo puso la otra, que costó $16 y no $10; el otro se debe a $10.
+    expect([await corregido(rm), await deuda(rm), await costoDeVentas()]).toEqual([['6.00'], ['1', '10.00'], '26.00'])
+    await cuadra('16.00')
+
+    await deshacerProduccion(venueId, staffId, b.runId)
+    expect([await deuda(rm), await costoDeVentas()]).toEqual([['2', '26.00'], '26.00'])
+    await cuadra('0.00')
+
+    await costoNuevo(rm, '10')
+    await ajustar(rm, 2) // lo que de verdad costó: $20
+    expect([await deuda(rm), await costoDeVentas()]).toEqual([['0', '0.00'], '20.00'])
+  })
+
+  it('deshacer lo que usó $2.02 cuando otra producción de $10.05 el kilo lo cubre: no se pierde el centavo', async () => {
+    const rm = await insumo('10.05', { hechoAqui: true })
+    const a = await producir(rm, 0.3) // $3.02
+    await vendida(rm, '0.1')
+    await vendida(rm, '0.1')
+    const b = await producir(rm, 0.1) // $1.01
+    await deshacerProduccion(venueId, staffId, a.runId)
+    await cuadra('1.01')
+    await deshacerProduccion(venueId, staffId, b.runId)
+    expect([(await deuda(rm))[0], await costoDeVentas()]).toEqual(['0.2', (await deuda(rm))[1]])
+    await cuadra('0.00')
+  })
+
+  it('lo que quedaba ya caducó y se cancela una venta: al deshacer sólo se debe lo que se vendió de verdad', async () => {
+    const rm = await insumo('10', { hechoAqui: true })
+    const { runId, batchId } = await producir(rm, 4)
+    await vendida(rm, '2')
+    const pedido = await vendida(rm, '1')
+    await caducar(batchId)
+    await cancelar(pedido.orderId) // regresa al lote caducado: no vuelve a la venta
+
+    const r = await deshacerProduccion(venueId, staffId, runId)
+    expect(r.items[0]).toEqual(expect.objectContaining({ quantity: '4', alreadyExpired: '2' }))
+    expect(await deuda(rm)).toEqual(['2', '20.00'])
+    await cuadra('0.00')
+  })
+
+  const QUE_PASA =
+    'vender vender vender vender producir producir producir cancelar devolver costo costo retener liberar caducar ajustar merma deshacer'.split(
+      ' ',
+    )
+  /**
+   * La familia completa (código r2): se cocina, se vende, se cancela, se devuelve, se corrige el costo, se retiene, se libera, caduca, se
+   * ajusta, se tira y se deshace en
+   * cualquier orden. En cada paso, lo que sumaron los movimientos es lo que valen los lotes menos lo que se debe; y con TODO deshecho
+   * queda como si nunca se hubiera cocinado: el costo de ventas, lo que hay y lo que se debe cuadran con lo que entró por otro lado. `D41_AZAR=400` para más vueltas.
+   */
+  it('al azar: deshacer producciones deja todo como si nunca se hubieran hecho', async () => {
+    const vueltas = Number(process.env.D41_AZAR ?? 12)
+    for (let semilla = 1; semilla <= vueltas; semilla++) {
+      let x = semilla * 7919
+      const azar = (n: number) => (x = (x * 48271) % 2147483647) % n
+      const uno = <T>(de: T[]) => de[azar(de.length)]
+      venueId = await negocio()
+      const rm = await insumo(uno(['10', '10.05', '3.3333']), { hechoAqui: true })
+      const pasos: string[] = []
+      const ventas: Array<Awaited<ReturnType<typeof vendida>> & { kg: string }> = []
+      const corridas: Array<{ runId: string; batchId: string }> = []
+      /** Lo que no es de una producción y por eso no se deshace: ajustes, mermas y lo que el dueño corrigió de otros lotes. */
+      let suyo = N(0)
+      let kilos = N(0)
+      // Hueco conocido (`docs/audit/huecos-extremadamente-raros.md` del workspace): cancelar una venta DESPUÉS de deshacer una producción que
+      // ya había caducado regresa la pieza a ese lote caducado, y lo que se debía por ella se queda.
+      let sePuedeCancelar = true
+      const sumarLoSuyo = async (desde: Date, where: Prisma.RawMaterialMovementWhereInput) => {
+        const { _sum } = await prisma.rawMaterialMovement.aggregate({
+          where: { rawMaterialId: rm, createdAt: { gte: desde }, ...where },
+          _sum: { costImpact: true },
+        })
+        suyo = suyo.add(_sum.costImpact ?? 0)
+      }
+      const cuadraElInsumo = async () => {
+        const [movs, lotes] = [
+          await prisma.rawMaterialMovement.aggregate({ where: { rawMaterialId: rm }, _sum: { costImpact: true } }),
+          await prisma.stockBatch.aggregate({
+            where: { rawMaterialId: rm, status: { in: [BatchStatus.ACTIVE, BatchStatus.DEPLETED] } },
+            _sum: { remainingValue: true },
+          }),
+        ]
+        const [, debe] = await deuda(rm)
+        const caso = `${semilla}: ${pasos.join(' · ')}`
+        expect({ caso, suma: N(movs._sum.costImpact ?? 0).toFixed(2) }).toEqual({
+          caso,
+          suma: N(lotes._sum.remainingValue ?? 0)
+            .sub(debe)
+            .toFixed(2),
+        })
+      }
+      const deshacerUna = async () => {
+        const [c] = corridas.splice(azar(corridas.length), 1)
+        const lote = await prisma.stockBatch.findUniqueOrThrow({ where: { id: c.batchId } })
+        if (lote.status === BatchStatus.QUARANTINED) await releaseBatchFromQuarantine(venueId, c.batchId, 'prueba', staffId)
+        if (lote.status === BatchStatus.EXPIRED) sePuedeCancelar = false
+        pasos.push('deshacer')
+        await deshacerProduccion(venueId, staffId, c.runId)
+      }
+
+      for (let i = 0; i < 14; i++) {
+        const que = uno(QUE_PASA)
+        const lote = corridas.length ? await prisma.stockBatch.findUnique({ where: { id: uno(corridas).batchId } }) : null
+        if (que === 'vender') {
+          const kg = uno(['0.1', '0.25', '1', '1.333'])
+          pasos.push(`vender ${kg}`)
+          ventas.push({ ...(await vendida(rm, kg)), kg })
+        } else if (que === 'producir') {
+          const kg = uno([0.3, 1, 2, 3.7])
+          pasos.push(`producir ${kg}`)
+          corridas.push(await producir(rm, kg))
+        } else if (que === 'cancelar' && ventas.length && sePuedeCancelar) {
+          pasos.push('cancelar')
+          await cancelar(ventas.splice(azar(ventas.length), 1)[0].orderId)
+        } else if (que === 'devolver' && ventas.length) {
+          pasos.push('devolver')
+          await reembolsar(ventas.splice(azar(ventas.length), 1)[0])
+        } else if (que === 'costo') {
+          const costo = uno(['10.05', '16', '30', '0.37'])
+          pasos.push(`costo ${costo}`)
+          const desde = new Date()
+          await corregirCosto(rm, costo)
+          await sumarLoSuyo(desde, { type: 'ADJUSTMENT', quantity: 0, batchId: { notIn: corridas.map(c => c.batchId) } })
+        } else if (que === 'ajustar') {
+          const kg = uno([0.25, 1])
+          pasos.push(`ajustar ${kg}`)
+          const desde = new Date()
+          await ajustar(rm, kg)
+          kilos = kilos.add(kg)
+          await sumarLoSuyo(desde, { type: 'ADJUSTMENT' })
+        } else if (que === 'merma') {
+          const { currentStock } = await prisma.rawMaterial.findUniqueOrThrow({ where: { id: rm }, select: { currentStock: true } })
+          if (currentStock.lessThan(0.1)) continue
+          pasos.push('merma 0.1')
+          const desde = new Date()
+          await adjustStock(venueId, rm, { quantity: -0.1, type: RawMaterialMovementType.SPOILAGE, reason: 'prueba' } as any, staffId)
+          kilos = kilos.sub(0.1)
+          await sumarLoSuyo(desde, { type: 'SPOILAGE' })
+        } else if (que === 'retener' && lote?.status === BatchStatus.ACTIVE) {
+          pasos.push('retener')
+          await quarantineBatch(venueId, lote.id, 'prueba', staffId)
+        } else if (que === 'liberar' && lote?.status === BatchStatus.QUARANTINED) {
+          pasos.push('liberar')
+          await releaseBatchFromQuarantine(venueId, lote.id, 'prueba', staffId)
+        } else if (que === 'caducar' && lote?.status === BatchStatus.ACTIVE) {
+          pasos.push('caducar')
+          await caducar(lote.id)
+        } else if (que === 'deshacer' && corridas.length) await deshacerUna()
+        else continue
+        await cuadraElInsumo()
+      }
+      while (corridas.length) {
+        await deshacerUna()
+        await cuadraElInsumo()
+      }
+
+      const alFinal = async () => {
+        const [, debe] = await deuda(rm)
+        const lotes = await prisma.stockBatch.aggregate({
+          where: { rawMaterialId: rm, status: BatchStatus.ACTIVE },
+          _sum: { remainingValue: true },
+        })
+        const cuadre = N(await costoDeVentas())
+          .add(lotes._sum.remainingValue ?? 0)
+          .sub(debe)
+        const { currentStock } = await prisma.rawMaterial.findUniqueOrThrow({ where: { id: rm }, select: { currentStock: true } })
+        const caso = `${semilla}: ${pasos.join(' · ')}`
+        const vendido = ventas.reduce((kg, v) => kg.add(v.kg), N(0))
+        expect({ caso, saldo: currentStock.toFixed(3), cuadre: cuadre.toFixed(2) }).toEqual({
+          caso,
+          saldo: kilos.sub(vendido).toFixed(3),
+          cuadre: suyo.toFixed(2),
+        })
+      }
+      await alFinal()
+      while (ventas.length && sePuedeCancelar) {
+        pasos.push('cancelar')
+        await cancelar(ventas.splice(azar(ventas.length), 1)[0].orderId)
+        await cuadraElInsumo()
+      }
+      await alFinal()
+    }
+  }, 600_000)
 
   it('🔴 código r1 #4: «Uso» no puede sumar existencia: se rechaza y no escribe nada', async () => {
     const rm = await insumo('10')
