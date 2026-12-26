@@ -471,6 +471,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
           where: { ...where, active: true, isTabSlot: false },
           select: { id: true, number: true, capacity: true, area: { select: { name: true } } },
           orderBy: { number: 'asc' },
+          take: 1000, // ningún salón llega a mil mesas
         }),
       ])
       const tables = mesas.map(m => ({
