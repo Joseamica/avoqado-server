@@ -307,6 +307,7 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
           autoClockOut: true,
           salidaOlvidada: true,
           agregadaAMano: true,
+          notes: true,
           staff: { select: { firstName: true, lastName: true } },
         },
         orderBy: { clockInTime: 'desc' },
@@ -329,8 +330,9 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
           autoClosedBySystem: r.autoClockOut,
           // «Salida olvidada · revisar»: no marcó salida y el sistema la cerró (con la salida de su horario o en 0 h).
           forgottenClockOutNeedsReview: r.salidaOlvidada,
-          // La agregó un gerente (quién y por qué, en `notes`): la persona no la marcó en ningún aparato.
+          // La agregó un gerente: la persona no la marcó en ningún aparato. Quién, cuándo y por qué, en su nota.
           addedByManager: r.agregadaAMano,
+          ...(r.agregadaAMano ? { addedNote: r.notes } : {}),
           review: r.validationStatus,
         })),
       })

@@ -49,6 +49,7 @@ import { SQL_COBRO_ORIGINAL_DE_LA_DEVOLUCION, SQL_VENDEDOR_DEL_MOVIMIENTO } from
 import { computeTerminalMigration, migrationCommandWhere } from '../dashboard/terminals.superadmin.service'
 import { enmascararCorreo, enviarEnlaceDeRestablecimiento } from '../dashboard/enlaceDeRestablecimiento'
 import { sinLlaveReservada } from '@/lib/llaveReservadaSdkPropio'
+import { asegurarQueNoSeReemplazo } from '../dashboard/checadaAgregada.service'
 import { notasDeSalidasNoUsadas } from '../shared/salidaOlvidada'
 import { SIN_ALMACENES } from '../venueSalesGuard'
 import { getContext } from '@/observability/executionContext'
@@ -2500,6 +2501,8 @@ class OrganizationDashboardService {
           cashSales: teCashSales,
           isLate,
           salidaOlvidada: te.salidaOlvidada,
+          // La agregó un gerente: no trae foto ni ubicación a propósito (quién y por qué, sólo en Asistencia).
+          agregadaAMano: te.agregadaAMano,
           // Sólo la hora real de cada salida tardía, nunca las notas: esta bitácora la lee también quien no maneja la asistencia
           // (Codex D3 r1 #3), y una nota libre puede copiar el texto del sistema (D4).
           notaSalidaOlvidada: te.salidaOlvidada ? (notasOlvidadas.get(te.id) ?? null) : null,
@@ -2887,6 +2890,7 @@ class OrganizationDashboardService {
     // aprobación = $300. Ahora sólo se regresa si sigue en el mismo estado, con la misma fecha y el mismo autor de
     // validación; y el borrado de depósitos va DESPUÉS de ganar esa transición, en la misma transacción.
     const result = await prisma.$transaction(async tx => {
+      if (timeEntry.validationStatus === 'REJECTED') await asegurarQueNoSeReemplazo(tx, timeEntry)
       const transicion = await tx.timeEntry.updateMany({
         where: {
           id: timeEntryId,

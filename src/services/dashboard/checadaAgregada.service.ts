@@ -11,7 +11,7 @@ import { DateTime } from 'luxon'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import { DEFAULT_TIMEZONE } from '../../utils/datetime'
-import { limiteYSalidaDeSuHorario } from '../shared/salidaOlvidada'
+import { limiteDelTurno, limiteYSalidaDeSuHorario } from '../shared/salidaOlvidada'
 import { tomarCandadoDeEntrada } from '../tpv/candadoDeEntrada'
 
 export interface ChecadaAgregada {
@@ -112,17 +112,30 @@ export async function agregarChecada(params: {
     })
     if (misma) return respuesta(misma.id, Number(misma.totalHours), true)
 
-    const encimada = await tx.timeEntry.findFirst({
-      where: {
-        staffId,
-        validationStatus: { not: TimeEntryValidation.REJECTED },
-        clockInTime: { lt: salida },
-        // Empieza dentro de ésta (también una «Salida olvidada» en 0 h), sigue abierta o termina después de que ésta empieza.
-        OR: [{ clockInTime: { gte: entrada } }, { clockOutTime: null }, { clockOutTime: { gt: entrada } }],
-      },
-      orderBy: { clockInTime: 'asc' },
-      select: { id: true, venueId: true, clockInTime: true, clockOutTime: true, salidaOlvidada: true },
+    const datos = { id: true, venueId: true, clockInTime: true, clockOutTime: true, salidaOlvidada: true } as const
+    const noRechazada = { staffId, validationStatus: { not: TimeEntryValidation.REJECTED } }
+    // Una «Salida olvidada» en 0 h de ese mismo turno: nadie sabe hasta dónde llega, así que primero se corrige ésa.
+    const olvidadas = await tx.timeEntry.findMany({
+      where: { ...noRechazada, salidaOlvidada: true, clockInTime: { gte: new Date(entrada.getTime() - 24 * 3_600_000), lte: entrada } },
+      orderBy: { clockInTime: 'desc' },
+      take: 10,
+      select: datos,
     })
+    const enCero = olvidadas.find(
+      o => o.clockOutTime?.getTime() === o.clockInTime.getTime() && entrada < limiteDelTurno(o.clockInTime, zone),
+    )
+    const encimada =
+      enCero ??
+      (await tx.timeEntry.findFirst({
+        where: {
+          ...noRechazada,
+          clockInTime: { lt: salida },
+          // Empieza dentro de ésta (también una «Salida olvidada» en 0 h), sigue abierta o termina después de que ésta empieza.
+          OR: [{ clockInTime: { gte: entrada } }, { clockOutTime: null }, { clockOutTime: { gt: entrada } }],
+        },
+        orderBy: { clockInTime: 'asc' },
+        select: datos,
+      }))
     if (encimada) {
       const h = (d: Date) => local(d).toFormat('HH:mm')
       const elDia = local(encimada.clockInTime).toFormat('dd/MM')
@@ -177,6 +190,34 @@ export async function agregarChecada(params: {
   })
 }
 
+/**
+ * Antes de regresar a pendiente una checada RECHAZADA: si ya se agregó a mano la buena, revivirla contaría las mismas horas dos
+ * veces. Va dentro de la transacción de quien la regresa y toma los candados de la persona (un alta en curso espera).
+ */
+export async function asegurarQueNoSeReemplazo(
+  tx: Prisma.TransactionClient,
+  e: { staffId: string; venueId: string; clockInTime: Date; clockOutTime: Date | null },
+): Promise<void> {
+  await candadosDeSusChecadas(tx, e.staffId)
+  const nueva = await tx.timeEntry.findFirst({
+    where: {
+      staffId: e.staffId,
+      agregadaAMano: true,
+      validationStatus: { not: TimeEntryValidation.REJECTED },
+      clockInTime: { lt: e.clockOutTime ?? new Date() },
+      clockOutTime: { gt: e.clockInTime },
+    },
+    select: { venueId: true, clockInTime: true, clockOutTime: true, venue: { select: { timezone: true } } },
+  })
+  if (!nueva) return
+  const h = (d: Date, f: string) => DateTime.fromJSDate(d, { zone: nueva.venue.timezone || DEFAULT_TIMEZONE }).toFormat(f)
+  const cual =
+    nueva.venueId === e.venueId
+      ? `de ${h(nueva.clockInTime, 'HH:mm')} a ${h(nueva.clockOutTime!, 'HH:mm')} del ${h(nueva.clockInTime, 'dd/MM')}`
+      : 'en otra sucursal'
+  throw new ConflictError(`Ya se agregó a mano otra checada ${cual}: quítala antes de regresar ésta a pendiente.`, 'CHECADA_SE_ENCIMA')
+}
+
 /** Quita una checada que se agregó a mano. Su contenido queda en la bitácora. */
 export async function quitarChecadaAgregada(params: {
   venueId: string
@@ -201,7 +242,14 @@ export async function quitarChecadaAgregada(params: {
     if (!e.agregadaAMano) {
       throw new ConflictError('Sólo se pueden quitar las checadas que se agregaron a mano.', 'NO_ES_AGREGADA')
     }
-    await tx.timeEntry.delete({ where: { id: timeEntryId } })
+    // Aprobada en la bitácora de la organización: puede traer un depósito. Condición del borrado, no una lectura de antes: quien
+    // aprueba no toma los candados de la persona.
+    const { count } = await tx.timeEntry.deleteMany({
+      where: { id: timeEntryId, validationStatus: { not: TimeEntryValidation.APPROVED } },
+    })
+    if (count === 0) {
+      throw new ConflictError('Esa checada ya está aprobada: regrésala a pendiente antes de quitarla.', 'CHECADA_APROBADA')
+    }
     await tx.activityLog.create({
       data: {
         staffId: actorStaffId,

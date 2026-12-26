@@ -82,7 +82,8 @@ export const DEPENDENCIAS_DEL_EDITOR: Readonly<Record<string, readonly string[]>
   'teams:invite': ['teams:read'],
   'staff-documents:read': ['teams:read'],
   'staff-documents:write': ['staff-documents:read'],
-  'attendance:manage': ['attendance:read'],
+  // Ver el equipo: «Agregar checada» y los turnos eligen a la persona de esa lista.
+  'attendance:manage': ['attendance:read', 'teams:read'],
   'commissions:create': ['commissions:read'],
   'commissions:update': ['commissions:read'],
   'commissions:delete': ['commissions:read'],
