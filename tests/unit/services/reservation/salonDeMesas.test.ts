@@ -1,5 +1,6 @@
 import {
-  esDeMesa,
+  comoSeReserva,
+  duraSuMesa,
   leerSalon,
   mesaEnLinea,
   mesaLibre,
@@ -41,8 +42,7 @@ const conMesas = (...capacidades: number[]) =>
 /** ¿Ofrece hoy alguna cita, clase o evento? Y de los productos por los que se pregunta, los que son de esos tipos («apagada» no está activa). */
 const conServicios = (ofrece: boolean, ...ids: string[]) => {
   prismaMock.product.count.mockResolvedValue(ofrece ? 1 : 0)
-  prismaMock.product.findMany.mockImplementation((async ({ where }: any) =>
-    ids.filter(id => !where.active || id !== 'apagada').map(id => ({ id }))) as any)
+  prismaMock.product.findMany.mockResolvedValue(ids.map(id => ({ id, active: id !== 'apagada' })) as any)
 }
 const conReservas = (...filas: object[]) => prismaMock.reservation.findMany.mockResolvedValue(filas as any)
 const leer = (fecha: Date | string = '2027-01-15', sinContar?: string) =>
@@ -83,6 +83,10 @@ describe('minutosDeMesa', () => {
   it('los que puso el DUEÑO valen para todos los grupos', () => {
     expect([minutosDeMesa(45, 2), minutosDeMesa(45, 12)]).toEqual([45, 45])
   })
+})
+
+it('duraSuMesa: lo que apuntó RECEPCIÓN, y nunca menos de lo que suele quedarse un grupo así', () => {
+  expect([duraSuMesa(30, null, 2), duraSuMesa(60, 90, 2), duraSuMesa(240, null, 2)]).toEqual([120, 90, 240])
 })
 
 describe('leerSalon', () => {
@@ -133,7 +137,7 @@ describe('leerSalon', () => {
     )
     await leer()
     expect(prismaMock.product.findMany.mock.calls.map((c: any[]) => c[0].where)).toEqual([
-      { venueId: VENUE, id: { in: ['p1', 'p2'] }, active: true, type: { in: ['APPOINTMENTS_SERVICE', 'EVENT', 'CLASS'] } },
+      { venueId: VENUE, id: { in: ['p1', 'p2'] }, type: { in: ['APPOINTMENTS_SERVICE', 'EVENT', 'CLASS'] } },
     ])
   })
 
@@ -150,8 +154,8 @@ describe('leerSalon', () => {
 describe('leerSalon para la CLIENTA: también quién está sentado ahora', () => {
   const AHORA = '20:20' // y en este negocio cada mesa se queda 90 minutos
   const a = (hora: string) => new Date(`2027-01-15T${hora}:00Z`)
-  const enLinea = () =>
-    leerSalon(prismaMock as any, { venueId: VENUE, timezone: TZ, fecha: '2027-01-15', enLinea: { ahora: a(AHORA), minutos: 90 } })
+  const enLinea = (minutos: number | null = 90) =>
+    leerSalon(prismaMock as any, { venueId: VENUE, timezone: TZ, fecha: '2027-01-15', enLinea: { ahora: a(AHORA), minutos } })
   /** Mesas de 4: `{}` está libre. */
   const conSalon = (...mesas: object[]) =>
     prismaMock.table.findMany.mockResolvedValue(
@@ -256,6 +260,59 @@ describe('leerSalon para la CLIENTA: también quién está sentado ahora', () =>
     })
   })
 
+  describe('una cuenta sin reserva no se toma por la reserva que aún no llega (r3 #4)', () => {
+    it('son más de los que reservaron', async () => {
+      conSalon(cuenta('20:00', { covers: 4 }), {})
+      conReservas(reserva('r', '20:00'))
+      expect(await cabe('21:00')).toBe(false)
+      // Uno más sí: se les sumó alguien. Y menos también: la tablet abre con 2 y no siempre lo corrigen
+      for (const personas of [3, 6]) {
+        conSalon({ capacity: 6, ...cuenta('20:00', { covers: 4 }) }, {})
+        conReservas(reserva('r', '20:00', { partySize: personas }))
+        expect(await cabe('21:00')).toBe(true)
+      }
+    })
+
+    it('la reserva acaba de empezar: a los 15 minutos ya se cree que son ellos; antes, sólo si tocaron «Llegó»', async () => {
+      conSalon(cuenta('20:10'), {})
+      conReservas(reserva('r', '20:10'))
+      expect(await cabe('21:00')).toBe(false)
+      conReservas(reserva('r', '20:10', { status: 'CHECKED_IN' }))
+      expect(await cabe('21:00')).toBe(true)
+      conReservas(reserva('r', '20:05'))
+      expect(await cabe('21:00')).toBe(true)
+    })
+
+    it('si la cuenta no dice cuántos son, o la mesa sólo está marcada, no se comparan', async () => {
+      for (const mesa of [
+        cuenta('20:05', { covers: 0 }),
+        cuenta('20:05', { covers: null }),
+        { status: 'OCCUPIED', updatedAt: a('20:05') },
+      ]) {
+        conSalon({ capacity: 8, ...mesa }, {})
+        conReservas(reserva('r', '20:00'))
+        expect(await cabe('21:00')).toBe(true)
+      }
+    })
+  })
+
+  it('contesta lo mismo sin importar en qué orden lea la base dos reservas de la misma hora (r3 #5)', async () => {
+    const dos = [reserva('a', '20:00', { partySize: 2 }), reserva('b', '20:00', { partySize: 4 })]
+    const respuestas = []
+    for (const orden of [dos, [...dos].reverse()]) {
+      conSalon(cuenta('20:05', { covers: 2 }), {}, { capacity: 2 })
+      conReservas(...orden)
+      respuestas.push(quedaLugar(await enLinea(), null, rato(a('21:00').toISOString(), 4)))
+    }
+    expect(respuestas[0]).toBe(respuestas[1])
+  })
+
+  it('«Sin comensales» en la tablet es no saber cuántos son: se quedan lo de un grupo que llena su mesa', async () => {
+    conSalon({ capacity: 8, ...cuenta('20:05', { covers: 0 }) })
+    const salon = await enLinea(null)
+    expect(['22:45', '23:15'].map(hora => quedaLugar(salon, null, rato(a(hora).toISOString(), 2)))).toEqual([false, true])
+  })
+
   it('la que todavía no llega, y la que ya se sentó pero aún no tiene cuenta, siguen apartando la suya', async () => {
     // En m0 hay gente desde las 18:45: no puede ser el grupo de las 20:00
     conSalon(cuenta('18:45'), {})
@@ -273,6 +330,18 @@ describe('leerSalon para la CLIENTA: también quién está sentado ahora', () =>
     const a21 = rato(a('21:00').toISOString(), 2)
     expect(mesaLibre(await leer(), 'm0', a21)).toBe(true)
     expect((prismaMock.reservation.findMany.mock.calls[0][0] as any).where.status).toEqual({ in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] })
+  })
+
+  it('… pero si el negocio recibe mesas en línea, la que apuntó por menos dura para él lo mismo que para la página (r3 #1)', async () => {
+    const delPersonal = async (enLinea?: object) => {
+      conSalon(cuenta('20:10'), {}) // m0 está ocupada: no se le esconde
+      conReservas(fila('corta', a('20:30').toISOString(), 30, { tableId: 'm1' }))
+      const args = { venueId: VENUE, timezone: TZ, fecha: '2027-01-15', enLinea: enLinea as any }
+      const salon = await leerSalon(prismaMock as any, args)
+      return ['m0', 'm1'].map(m => mesaLibre(salon, m, rato(a('21:15').toISOString(), 2)))
+    }
+    expect(await delPersonal()).toEqual([true, true])
+    expect(await delPersonal({ minutos: 90, personal: true })).toEqual([true, false])
   })
 })
 
@@ -319,6 +388,17 @@ describe('mesaLibre', () => {
     expect([mesaLibre(salon, 'm0', a20), mesaLibre(salon, 'm1', a20)]).toEqual([true, false])
   })
 
+  it('si al grupo le falta más de una silla, ocupa además otra: ésa también tiene que quedar (r3 #10)', async () => {
+    conMesas(4, 6)
+    const libre = async () => {
+      const salon = await leer()
+      return [4, 5, 6].map(personas => mesaLibre(salon, 'm0', { ...a20, personas }))
+    }
+    expect(await libre()).toEqual([true, true, true])
+    conReservas(fila('r', '2027-01-15T20:00:00Z', 60, { partySize: 4 }))
+    expect(await libre()).toEqual([true, true, false])
+  })
+
   it('una que la cuenta no conoce: libre mientras nadie la tenga puesta en ese rato', async () => {
     conReservas(fila('r', '2027-01-15T20:30:00Z', 60, { tableId: 'vieja' }))
     const salon = await leer()
@@ -328,20 +408,24 @@ describe('mesaLibre', () => {
   })
 })
 
-describe('esDeMesa', () => {
-  const deMesa = (...productos: string[]) => esDeMesa(prismaMock as any, VENUE, productos)
+describe('comoSeReserva', () => {
+  const como = (...productos: string[]) => comoSeReserva(prismaMock as any, VENUE, productos)
 
-  it('si el negocio no ofrece citas, clases ni eventos, siempre: también la que se apuntó con una cita ya apagada', async () => {
+  it('si el negocio no ofrece citas, clases ni eventos, de mesa: también la que se apuntó con una cita ya apagada', async () => {
     conServicios(false, 'apagada')
-    expect([await deMesa(), await deMesa('apagada')]).toEqual([true, true])
+    expect([await como(), await como('apagada')]).toEqual(['mesa', 'mesa'])
   })
 
-  it('si ofrece alguno, no lo es la que trae uno de esos tipos (se pregunta sin mirar si está pausado); con cualquier otro, sí', async () => {
+  it('si ofrece alguno: la que lo trae es cita; con cualquier otro producto o sin ninguno, de mesa', async () => {
     conServicios(true, 'cita')
-    expect([await deMesa(), await deMesa('cita', 'otra')]).toEqual([true, false])
-    expect((prismaMock.product.findMany.mock.calls[0][0] as any).where).not.toHaveProperty('active')
+    expect([await como(), await como('cita', 'otra')]).toEqual(['mesa', 'cita'])
     conServicios(true)
-    expect(await deMesa('reservacion')).toBe(true)
+    expect(await como('reservacion')).toBe('mesa')
+  })
+
+  it('… y con el suyo apagado no se sabe: pudo ser un masaje en pausa o la «Reservación» con que se apuntaban mesas', async () => {
+    conServicios(true, 'apagada')
+    expect(await como('apagada')).toBe('duda')
   })
 })
 
@@ -359,6 +443,12 @@ describe('salonAlCambiar', () => {
     conMesas(4)
     expect(await cambiar('RESTAURANT', null)).not.toBeNull()
     expect(prismaMock.reservation.findMany.mock.calls[0][0]?.where).toMatchObject({ id: { not: 'r1' } })
+  })
+
+  it('en la duda (su servicio se apagó y se ofrece otro) también se cuentan las mesas (r3 #9)', async () => {
+    conMesas(4)
+    conServicios(true, 'apagada')
+    expect(await cambiar('RESTAURANT', null, { productId: 'apagada' })).not.toBeNull()
   })
 
   it('sin ningún tope, de otro giro o de una cita: manda la regla de las citas', async () => {

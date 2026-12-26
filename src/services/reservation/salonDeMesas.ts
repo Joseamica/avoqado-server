@@ -2,7 +2,7 @@ import { Prisma, type VenueType } from '@prisma/client'
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
 import prisma from '@/utils/prismaClient'
 import { categoryOfVenueType } from '@/utils/venueTypeCategory'
-import { cupoDeMesas, type MesaDelSalon, type ReservaDeMesa } from '@/services/reservation/cupoDeMesas'
+import { cupoDeMesas, porHora, type MesaDelSalon, type ReservaDeMesa } from '@/services/reservation/cupoDeMesas'
 import { ConflictError } from '@/errors/AppError'
 import { isStaffAware, type StaffAwareReservationSettings } from '@/services/reservation/reservationStaffMode'
 
@@ -27,27 +27,29 @@ async function ofreceServicios(client: Cliente, venueId: string): Promise<boolea
 const productosDe = (r: { productId: string | null; productIds: string[] }): string[] =>
   r.productId ? [r.productId, ...r.productIds] : r.productIds
 
-/** De estos productos, los que se reservan por servicio; con `activo`, sólo los que hoy se ofrecen. */
-async function porServicio(client: Cliente, venueId: string, productos: string[], activo?: true): Promise<Set<string>> {
+/** De estos productos, los que se reservan por servicio, y si hoy se ofrecen. */
+async function porServicio(client: Cliente, venueId: string, productos: string[]): Promise<{ id: string; active: boolean }[]> {
   const ids = [...new Set(productos)]
-  if (ids.length === 0) return new Set()
-  const suyos = await client.product.findMany({
-    where: { venueId, id: { in: ids }, ...(activo && { active: true }), ...POR_SERVICIO },
-    select: { id: true },
+  if (ids.length === 0) return []
+  return client.product.findMany({
+    where: { venueId, id: { in: ids }, ...POR_SERVICIO },
+    select: { id: true, active: true },
     take: ids.length,
   })
-  return new Set(suyos.map(p => p.id))
 }
 
 /**
- * ¿Una reserva con estos productos se guarda y se cambia como MESA? Quien llama ya sabe que el giro recibe mesas.
- * - Si el negocio no ofrece citas, clases ni eventos, siempre. No basta con «sin productos»: el POS obliga a RECEPCIÓN a elegir un
- *   servicio, y ahí sólo puede ser uno de los de antes (`SERVICE`) o una cita que el DUEÑO apagó para ofrecer mesas.
- * - Si ofrece alguno (un hotel con restaurante), las de esos tipos no lo son. Con la suya apagada no se sabe si era un masaje en pausa o la
- *   «Reservación» con que se apuntaban mesas: se cambia como cita, para que no se encime con otra, y en `leerSalon` ocupa una mesa.
+ * ¿Una reserva con estos productos es de MESA o es una cita? Quien llama ya sabe que el giro recibe mesas.
+ * - Si el negocio no ofrece citas, clases ni eventos, de mesa. No basta con «sin productos»: el POS obliga a RECEPCIÓN a elegir un servicio,
+ *   y ahí sólo puede ser uno de los de antes (`SERVICE`) o una cita que el DUEÑO apagó para ofrecer mesas.
+ * - Si ofrece alguno (un hotel con restaurante), las de esos tipos son citas.
+ * - `duda`: ofrece alguno, y el de la reserva está apagado. Pudo ser un masaje en pausa o la «Reservación» con que se apuntaban mesas. Al
+ *   cambiarla tiene que caber como las dos cosas, y en `leerSalon` ocupa una mesa.
  */
-export async function esDeMesa(client: Cliente, venueId: string, productos: string[]): Promise<boolean> {
-  return (await porServicio(client, venueId, productos)).size === 0 || !(await ofreceServicios(client, venueId))
+export async function comoSeReserva(client: Cliente, venueId: string, productos: string[]): Promise<'mesa' | 'cita' | 'duda'> {
+  const suyos = await porServicio(client, venueId, productos)
+  if (suyos.length === 0 || !(await ofreceServicios(client, venueId))) return 'mesa'
+  return suyos.some(p => p.active) ? 'cita' : 'duda'
 }
 
 /** Las que se reservan: activas y sin las fichas de barra (cuentas con nombre). Una con 0 personas no dice a quién se le puede dar. */
@@ -71,7 +73,9 @@ async function leerMesas(client: Cliente, venueId: string) {
       .map(({ id, capacity, updatedAt, currentOrder: cuenta }) => ({
         mesa: id,
         desde: (cuenta?.clientCreatedAt ?? cuenta?.createdAt ?? updatedAt).getTime(),
-        personas: cuenta?.covers ?? capacity,
+        /** 0 es «Sin comensales»: tampoco dice cuántos son. */
+        personas: cuenta?.covers || null,
+        capacity,
         reserva: cuenta?.reservationId ?? null,
       })),
     sinPersonas: todas.length - conLugares.length,
@@ -88,6 +92,10 @@ export function minutosDeMesa(fijos: number | null | undefined, personas: number
   return fijos ?? (personas <= 4 ? 120 : personas <= 6 ? 150 : 180)
 }
 
+/** La única definición de cuánto ocupa su mesa una reserva: lo que se apuntó, y nunca menos de lo que suele quedarse un grupo así. */
+export const duraSuMesa = (apuntados: number, fijos: number | null | undefined, personas: number): number =>
+  Math.max(apuntados, minutosDeMesa(fijos, personas))
+
 /** Al último grupo se le recibe una hora antes de cerrar aunque su mesa dure más, no a la hora en que ya se habría ido. */
 export const minutosAntesDeCerrar = (dura: number): number => Math.min(60, dura)
 
@@ -99,7 +107,7 @@ export interface Salon {
   mesas: MesaDelSalon[]
   /** Todas las reservas activas de esos días, de cualquier tipo: las que cuentan para «Máximo por horario». */
   activas: Array<Pick<ReservaDeMesa, 'inicio' | 'fin' | 'mesa'>>
-  /** Hasta cuándo ocupa su mesa. En línea, nunca menos de lo que suele quedarse un grupo así. */
+  /** Hasta cuándo ocupa su mesa. */
   hasta: (r: Nueva) => number
   /** ¿Se le puede dar mesa (o ESA mesa) sin quitársela a nadie? */
   seLePuedeDar: (nueva: Nueva) => boolean
@@ -112,16 +120,22 @@ type Ocupada = Awaited<ReturnType<typeof leerMesas>>['ocupadas'][number]
 /**
  * Quien tiene una mesa ahora la ocupa lo que suele quedarse un grupo así y, si ya se pasó, media hora más. Si es el grupo de una reserva,
  * cuenta donde está sentado y no otra vez por su reserva (`suyas`), y esa mesa es suya hasta que su reserva acaba. Cuál es la suya: la que le
- * dio origen a la cuenta, la que tiene puesta esa mesa o, si no, una que empezó alrededor de cuando se sentaron. Las reservas que sobran
- * siguen apartando mesa: quizá todavía no les abren la suya.
+ * dio origen a la cuenta, la que tiene puesta esa mesa o, si no, una que se le parece: se sentaron alrededor de su hora y no son más de los que
+ * reservaron y uno más (menos sí: la tablet abre con 2 y no siempre lo corrigen). Con esa última pista se esperan 15 minutos, que en ese rato
+ * suele ser gente sin reserva y el grupo aún no llega. Las reservas que sobran siguen apartando mesa: quizá todavía no les abren la suya.
  */
-function sentadosAhora(ocupadas: Ocupada[], empezadas: ReservaDeMesa[], hasta: Salon['hasta'], ahora: number) {
-  const porSentarse = new Set([...empezadas].sort((a, b) => a.inicio - b.inicio))
-  const suya = new Map<Ocupada, ReservaDeMesa>()
-  const pistas: Array<(r: ReservaDeMesa, o: Ocupada) => boolean> = [
+function sentadosAhora(ocupadas: Ocupada[], empezadas: Array<ReservaDeMesa & { llego: boolean }>, hasta: Salon['hasta'], ahora: number) {
+  type Empezada = (typeof empezadas)[number]
+  const porSentarse = new Set([...empezadas].sort(porHora))
+  const suya = new Map<Ocupada, Empezada>()
+  const pistas: Array<(r: Empezada, o: Ocupada) => boolean> = [
     (r, o) => r.id === o.reserva,
     (r, o) => r.mesa === o.mesa,
-    (r, o) => o.desde > r.inicio - MEDIA_HORA && o.desde < r.inicio + 1.5 * MEDIA_HORA,
+    (r, o) =>
+      (r.llego || ahora >= r.inicio + MEDIA_HORA / 2) &&
+      o.desde > r.inicio - MEDIA_HORA &&
+      o.desde < r.inicio + 1.5 * MEDIA_HORA &&
+      (o.personas === null || o.personas <= r.personas + 1),
   ]
   const porLlegada = [...ocupadas].sort((a, b) => a.desde - b.desde)
   for (const pista of pistas)
@@ -131,7 +145,7 @@ function sentadosAhora(ocupadas: Ocupada[], empezadas: ReservaDeMesa[], hasta: S
     }
   const sentados = porLlegada.map((o): ReservaDeMesa => {
     const r = suya.get(o)
-    const personas = Math.max(o.personas, r?.personas ?? 0)
+    const personas = Math.max(o.personas ?? o.capacity, r?.personas ?? 0)
     const fin = Math.max(hasta({ inicio: o.desde, fin: r?.fin ?? 0, personas }), ahora + MEDIA_HORA)
     return { id: `sentados ${o.mesa}`, inicio: ahora, fin, personas, mesa: o.mesa }
   })
@@ -142,9 +156,9 @@ function sentadosAhora(ocupadas: Ocupada[], empezadas: ReservaDeMesa[], hasta: S
  * La única lectura del salón, para ofrecer, guardar y cambiar de hora: si cada quien leyera su propio rango, la página ofrecería una hora
  * que el guardado rechaza. Es el día LOCAL de `fecha` con un día de margen a cada lado.
  *
- * `enLinea`: pregunta la CLIENTA, que no ve el salón. Cuenta además a quien está sentado ahora, y nadie suelta su mesa antes de lo que suele
- * quedarse (`minutos`, los de Ajustes) aunque RECEPCIÓN lo haya apuntado por menos o el sistema le haya puesto falta. Al personal se le
- * contesta con lo que dice su calendario.
+ * `enLinea`: el negocio recibe reservas de mesa en línea. Nadie suelta su mesa antes de lo que suele quedarse (`minutos`, los de Ajustes)
+ * aunque RECEPCIÓN lo haya apuntado por menos: si a ella se le contestara otra cosa, daría una mesa que la página cuenta ocupada. La CLIENTA
+ * no ve el salón: con ella cuenta además quien está sentado ahora y a quien el sistema le puso falta. Al `personal`, no.
  */
 export async function leerSalon(
   client: Cliente,
@@ -154,17 +168,18 @@ export async function leerSalon(
     fecha: Date | string
     /** La reserva que se está moviendo. */
     sinContar?: string
-    enLinea?: { minutos: number | null | undefined; ahora?: Date }
+    enLinea?: { minutos: number | null | undefined; ahora?: Date; personal?: boolean }
   },
 ): Promise<Salon> {
   const { enLinea } = args
+  const clienta = !!enLinea && !enLinea.personal
   const dia = typeof args.fecha === 'string' ? args.fecha : formatInTimeZone(args.fecha, args.timezone, 'yyyy-MM-dd')
   const medianoche = fromZonedTime(`${dia}T00:00:00`, args.timezone).getTime()
   const { mesas, ocupadas } = await leerMesas(client, args.venueId)
   const leidas = await client.reservation.findMany({
     where: {
       venueId: args.venueId,
-      status: { in: enLinea ? [...ACTIVAS, 'NO_SHOW'] : [...ACTIVAS] },
+      status: { in: clienta ? [...ACTIVAS, 'NO_SHOW'] : [...ACTIVAS] },
       startsAt: { lt: new Date(medianoche + 2 * UN_DIA) },
       blockedEndsAt: { gt: new Date(medianoche - UN_DIA) },
       ...(args.sinContar ? { id: { not: args.sinContar } } : {}),
@@ -184,8 +199,10 @@ export async function leerSalon(
     },
   })
   const reservas = leidas.filter(r => r.status !== 'NO_SHOW' || faltaDelSistema(r.statusLog))
-  const ofrecidos = await porServicio(client, args.venueId, reservas.flatMap(productosDe), true)
-  const hasta: Salon['hasta'] = r => (enLinea ? Math.max(r.fin, r.inicio + minutosDeMesa(enLinea.minutos, r.personas) * 60_000) : r.fin)
+  const deServicio = await porServicio(client, args.venueId, reservas.flatMap(productosDe))
+  const ofrecidos = new Set(deServicio.filter(p => p.active).map(p => p.id))
+  const hasta: Salon['hasta'] = r =>
+    enLinea ? r.inicio + duraSuMesa((r.fin - r.inicio) / 60_000, enLinea.minutos, r.personas) * 60_000 : r.fin
   const activas = reservas.map(r => {
     // Una sesión de clase, o una cita, clase o evento que hoy se ofrece, sólo ocupa mesa si alguien se la puso; lo demás, siempre.
     const deMesa = !r.classSessionId && !productosDe(r).some(p => ofrecidos.has(p))
@@ -202,7 +219,7 @@ export async function leerSalon(
   const conMesa = activas.filter(r => r.ocupaMesa)
   const ahora = (enLinea?.ahora ?? new Date()).getTime()
   const empezadas = conMesa.filter(r => (r.llego || r.inicio <= ahora) && r.fin > ahora)
-  const { sentados, suyas } = sentadosAhora(enLinea ? ocupadas : [], empezadas, hasta, ahora)
+  const { sentados, suyas } = sentadosAhora(clienta ? ocupadas : [], empezadas, hasta, ahora)
   const cuenta = cupoDeMesas(mesas, [...conMesa.filter(r => !suyas.has(r.id)), ...sentados])
   return { mesas, activas, hasta, seLePuedeDar: nueva => cuenta({ ...nueva, id: '' }) }
 }
@@ -230,9 +247,9 @@ export function mesaLibre(salon: Salon, mesa: string, pedida: Nueva): boolean {
 }
 
 /**
- * «Cambiar horario» de una reserva de MESA, que sólo lo hace la CLIENTA: el salón sin contarla a ella misma. `null` si no es de mesa o el
- * negocio no tiene ningún tope: entonces manda la regla de las citas. No pregunta si recibe reservas de mesa en línea: la que ya existe se
- * puede mover.
+ * «Cambiar horario» de una reserva de MESA, que sólo lo hace la CLIENTA: el salón sin contarla a ella misma. `null` si es una cita o el
+ * negocio no tiene ningún tope: entonces manda la regla de las citas (en la `duda`, las dos). No pregunta si recibe reservas de mesa en
+ * línea: la que ya existe se puede mover.
  */
 export async function salonAlCambiar(
   client: Cliente,
@@ -244,7 +261,7 @@ export async function salonAlCambiar(
   },
 ): Promise<Salon | null> {
   const { reserva, venue, fecha, scheduling } = args
-  if (!recibeMesas(venue.type) || !(await esDeMesa(client, reserva.venueId, productosDe(reserva)))) return null
+  if (!recibeMesas(venue.type) || (await comoSeReserva(client, reserva.venueId, productosDe(reserva))) === 'cita') return null
   const salon = await leerSalon(client, {
     venueId: reserva.venueId,
     timezone: venue.timezone,

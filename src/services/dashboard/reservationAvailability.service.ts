@@ -14,7 +14,18 @@ import {
   resolveBufferAfterMin,
   resolveCanonicalAppointmentDuration,
 } from '../reservation/resolveAppointmentWindow'
-import { esDeMesa, leerSalon, mesaLibre, minutosAntesDeCerrar, minutosDeMesa, quedaLugar, recibeMesas } from '../reservation/salonDeMesas'
+import {
+  comoSeReserva,
+  duraSuMesa,
+  leerSalon,
+  mesaEnLinea,
+  mesaLibre,
+  minutosAntesDeCerrar,
+  minutosDeMesa,
+  quedaLugar,
+  recibeMesas,
+  type Salon,
+} from '../reservation/salonDeMesas'
 
 // ==========================================
 // AVAILABILITY ENGINE — Slot calculation + conflict detection
@@ -111,9 +122,9 @@ export interface SlotOptions {
    */
   excludeReservationId?: string
   /**
-   * D110: el aviso mínimo (`minNoticeMin`) es regla de las reservas EN LÍNEA (como Square: «Appointments must be made in
-   * advance» vive en Online Booking). El panel lo pide para el personal, que sí puede agendar a quien llega «ya». Lo que
-   * ya pasó se sigue escondiendo. Nunca se llena desde una consulta pública.
+   * D110: el aviso mínimo (`minNoticeMin`) y el máximo de días son reglas de las reservas EN LÍNEA (como Square: «Appointments
+   * must be made in advance» vive en Online Booking). El panel lo pide para el personal, que sí puede agendar a quien llega
+   * «ya». Lo que ya pasó se sigue escondiendo. Nunca se llena desde una consulta pública.
    */
   ignoreMinNotice?: boolean
   /**
@@ -211,12 +222,17 @@ export async function getAvailableSlots(
   }
   // hz:dfe25992:D22: en un giro que recibe mesas, lo que no es una cita, clase o evento suyo pregunta por una MESA. A la CLIENTA, cuánto la
   // tendrá se lo dice el SERVIDOR y no su página, y la última hora que ve es una antes de cerrar.
-  const conMesas = recibeMesas((await prisma.venue.findUnique({ where: { id: venueId }, select: { type: true } }))?.type)
-  const deMesa = conMesas && (await esDeMesa(prisma, venueId, requestedProductIds))
+  const tipo = (await prisma.venue.findUnique({ where: { id: venueId }, select: { type: true } }))?.type
+  const conMesas = recibeMesas(tipo)
+  const como = conMesas ? await comoSeReserva(prisma, venueId, requestedProductIds) : 'cita'
+  const deMesa = como === 'mesa'
+  const clienta = options.personasDeLaClienta
   const minutos = moduleConfig?.scheduling?.tableDurationMin
-  const enLinea = deMesa && options.personasDeLaClienta !== undefined ? { minutos, ahora: checkedAt } : undefined
-  if (enLinea && options.fixedDurationMin === undefined) defaultDuration = minutosDeMesa(minutos, options.personasDeLaClienta!)
-  const antesDeCerrar = enLinea ? minutosAntesDeCerrar(defaultDuration) : defaultDuration
+  let antesDeCerrar = defaultDuration
+  if (deMesa && clienta !== undefined) {
+    if (options.fixedDurationMin === undefined) defaultDuration = minutosDeMesa(minutos, clienta)
+    antesDeCerrar = minutosAntesDeCerrar(duraSuMesa(defaultDuration, minutos, clienta))
+  }
 
   const requestedBufferAfterMin =
     canonicalBufferAfterMin ?? (await resolveBufferAfterMin(prisma, { venueId, productIds: canonicalProductIds }))
@@ -237,6 +253,9 @@ export async function getAvailableSlots(
   // pickers mostraban horas imposibles que morían al confirmar.
   const minNoticeMin = options.ignoreMinNotice ? 0 : (moduleConfig?.scheduling?.minNoticeMin ?? 0)
   const earliestBookable = options.includePast ? new Date(0) : new Date(checkedAt.getTime() + minNoticeMin * 60000)
+  // Y el último día, las horas de más tarde que ahora (`enforceBookingWindow` las rechaza al guardar).
+  const maxDias = options.ignoreMinNotice ? 0 : (moduleConfig?.scheduling?.maxAdvanceDays ?? 0)
+  const latestBookable = maxDias > 0 ? checkedAt.getTime() + maxDias * 86_400_000 : Infinity
 
   // For each time range, generate slot start times (converted to UTC)
   const slotStarts: Date[] = []
@@ -246,7 +265,7 @@ export async function getAvailableSlots(
 
     const cursor = new Date(rangeStart)
     while (cursor.getTime() + antesDeCerrar * 60000 <= rangeEnd.getTime()) {
-      if (cursor.getTime() >= earliestBookable.getTime()) {
+      if (cursor.getTime() >= earliestBookable.getTime() && cursor.getTime() <= latestBookable) {
         slotStarts.push(new Date(cursor))
       }
       cursor.setTime(cursor.getTime() + slotInterval * 60000)
@@ -319,10 +338,14 @@ export async function getAvailableSlots(
 
   // hz:dfe25992:D22: una reserva en línea no trae mesa puesta, así que «libre» no es «nadie la tiene puesta» sino «se le puede dar sin
   // quitársela a nadie». Al personal se le enseñan mesas también al apuntar una cita.
-  const salon =
-    deMesa || (conMesas && options.personasDeLaClienta === undefined)
-      ? await leerSalon(prisma, { venueId, timezone: venueTimezone, fecha: dateStr, sinContar: options.excludeReservationId, enLinea })
-      : null
+  let salon: Salon | null = null
+  if (conMesas && (como !== 'cita' || clienta === undefined)) {
+    const recibeEnLinea =
+      clienta !== undefined ||
+      (normalizedSettings.publicBooking.enabled && !!(await mesaEnLinea(prisma, { id: venueId, type: tipo }, normalizedSettings)))
+    const enLinea = recibeEnLinea ? { minutos, ahora: checkedAt, personal: clienta === undefined } : undefined
+    salon = await leerSalon(prisma, { venueId, timezone: venueTimezone, fecha: dateStr, sinContar: options.excludeReservationId, enLinea })
+  }
 
   // Get product capacity if productId specified
   let productCapacity: number | null = null
@@ -476,8 +499,8 @@ export async function getAvailableSlots(
     const enEsteRato = { inicio: slotStart.getTime(), fin: slotBlockedEnd.getTime(), personas: options.partySize ?? 1 }
     const bookedTableIds = new Set(overlapping.map(r => r.tableId).filter(Boolean))
     const estaLibre = (id: string) => (salon && deMesa ? mesaLibre(salon, id, enEsteRato) : !bookedTableIds.has(id))
-    if (salon && options.personasDeLaClienta !== undefined) {
-      if (!quedaLugar(salon, pacingMax, { ...enEsteRato, personas: options.personasDeLaClienta })) continue
+    if (salon && clienta !== undefined) {
+      if (!quedaLugar(salon, pacingMax, { ...enEsteRato, personas: clienta })) continue
       slotAvailableTables = [] // su página no enseña mesas
     } else if (options.tableId) {
       // Check specific table

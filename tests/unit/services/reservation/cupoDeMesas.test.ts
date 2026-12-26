@@ -102,6 +102,27 @@ describe('cupoDeMesas · casos con nombre', () => {
       () => h('20:00', 4),
       true,
     ],
+    [
+      'r3 #6 · la mesa de la reserva de las 19:30 sigue con otra gente hasta las 20:00: ese grupo necesita la otra',
+      m44,
+      () => [h('18:00', 4, { mesa: 'a' }, 120), h('19:30', 4, { mesa: 'a' }, 120)],
+      () => h('19:30', 4, {}, 120),
+      false,
+    ],
+    [
+      '… y a las 21:30, cuando ya se fueron todos, sí queda',
+      m44,
+      () => [h('18:00', 4, { mesa: 'a' }, 120), h('19:30', 4, { mesa: 'a' }, 120)],
+      () => h('21:30', 4, {}, 120),
+      true,
+    ],
+    [
+      '… ni se da la que RECEPCIÓN le puso, aunque mientras se siente en otra',
+      m44,
+      () => [h('18:00', 4, { mesa: 'a' }, 120), h('19:30', 4, { mesa: 'a' }, 120)],
+      () => h('20:30', 4, { mesa: 'a' }),
+      false,
+    ],
     ['un mediodía pasado de gente no decide la noche', m44, () => [h('13:00', 4), h('13:00', 4), h('13:00', 4)], () => h('20:00', 4), true],
     [
       'una cena pasada de gente no cierra la comida',
@@ -186,6 +207,13 @@ describe('cupoDeMesas · noches medidas (auditoría del código r2)', () => {
     expect(reservas.filter(r => seCruzan(r, tarde))).toHaveLength(1) // de 12 mesas
     expect(cabe(salon, reservas, tarde)).toBe(true)
   })
+})
+
+it('r3 #7 · en 108 mesas, un grupo de más a las 18:30 no cierra la noche: a las 20:00 ya se desocuparon', () => {
+  const salon = mesas(...Array(54).fill(2), ...Array(54).fill(4))
+  const turno = (hhmm: string, personas: number) => Array.from({ length: 54 }, () => h(hhmm, personas, {}, 120))
+  const panel = [...turno('17:00', 2), ...turno('18:00', 4), h('18:30', 4, {}, 120), h('20:00', 2, {}, 120), h('21:30', 2, {}, 120)]
+  expect(['19:00', '20:00', '20:30', '22:00'].map(x => cabe(salon, panel, h(x, 2, {}, 120)))).toEqual([false, true, true, true])
 })
 
 describe('cupoDeMesas · noches al azar contra fuerza bruta', () => {

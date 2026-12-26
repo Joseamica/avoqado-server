@@ -82,7 +82,8 @@ import { assertCustomerCanCreateReservation } from '@/services/public/customerBo
 import { fechaHoraDelNegocio, horaQueNoExiste } from '@/utils/fechaHoraDelNegocio'
 import { pasesDeLaReserva, redeemCreditsForReservation, revisarPase, zonaDelNegocio } from '@/services/reservation/creditRedemption.service'
 import {
-  esDeMesa,
+  comoSeReserva,
+  duraSuMesa,
   leerSalon,
   mesaEnLinea,
   mesaLibre,
@@ -651,7 +652,7 @@ export async function createReservation(
         esDelCliente && !noSeTopa
           ? await tx.venue.findUnique({ where: { id: venueId }, select: { id: true, type: true, timezone: true } })
           : null
-      if (negocio && recibeMesas(negocio.type) && (await esDeMesa(tx, venueId, bookedProductIds))) {
+      if (negocio && recibeMesas(negocio.type) && (await comoSeReserva(tx, venueId, bookedProductIds)) === 'mesa') {
         await lockAppointmentVenue(tx, venueId)
         if (!(await mesaEnLinea(tx, negocio, settings))) {
           throw new BadRequestError(
@@ -2877,14 +2878,17 @@ async function rescheduleAppointmentWithHold(args: {
       throw new ConflictError('El profesionista no está disponible en ese horario')
     }
 
-    // hz:dfe25992:D22: al cambiar una reserva de MESA se vuelve a hacer la cuenta (pudieron ganarle el lugar desde que apartó). Conserva la
-    // mesa que le puso RECEPCIÓN si sigue libre a esa hora; si no, la suelta: hay lugar en otra y RECEPCIÓN la vuelve a sentar.
+    // hz:dfe25992:D22: al cambiar una reserva de MESA se vuelve a hacer la cuenta (desde que apartó pudieron ganarle el lugar, o el DUEÑO
+    // cambiar su horario). Conserva la mesa que le puso RECEPCIÓN si sigue libre a esa hora; si no, la suelta: hay lugar en otra y RECEPCIÓN
+    // la vuelve a sentar.
     const { scheduling } = settings
     const salon = await salonAlCambiar(tx, { reserva: reservation, venue: original.venue, fecha: newStartsAt, scheduling })
     let mesaQuitada: string | null = null
     if (salon) {
       const nueva = { inicio: newStartsAt.getTime(), fin: rescheduledBlockedEndsAt.getTime(), personas: reservation.partySize }
-      if (!quedaLugar(salon, scheduling.pacingMaxPerSlot, nueva)) throw sinMesa()
+      const dura = duraSuMesa(reservation.duration, scheduling.tableDurationMin, reservation.partySize)
+      const recibe = recibeGrupoALas(newStartsAt, dura, settings, original.venue.timezone)
+      if (!recibe || !quedaLugar(salon, scheduling.pacingMaxPerSlot, nueva)) throw sinMesa()
       if (reservation.tableId && !mesaLibre(salon, reservation.tableId, nueva)) mesaQuitada = reservation.tableId
     } else if (reservation.tableId) {
       const tableConflicts = await tx.$queryRaw<{ id: string; confirmationCode: string }[]>`
@@ -3065,7 +3069,7 @@ export async function rescheduleAppointmentReservation(args: {
   if (
     writeOrigin === 'PUBLIC' &&
     recibeMesas(reservation.venue?.type) &&
-    (await esDeMesa(prisma, venueId, reservationBookedProductIds(reservation)))
+    (await comoSeReserva(prisma, venueId, reservationBookedProductIds(reservation))) !== 'cita'
   ) {
     throw new BadRequestError('Esta función es solo para citas. Las clases se reagendan por sesión.')
   }

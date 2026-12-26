@@ -24,7 +24,15 @@ import {
   resolveCanonicalAppointmentDuration,
 } from '@/services/reservation/resolveAppointmentWindow'
 import { resolveModifierSelections, type ModifierSelectionInput } from '@/services/reservation/resolveModifierSelections'
-import { esDeMesa, minutosAntesDeCerrar, quedaLugar, recibeMesas, salonAlCambiar, sinMesa } from '@/services/reservation/salonDeMesas'
+import {
+  comoSeReserva,
+  duraSuMesa,
+  minutosAntesDeCerrar,
+  quedaLugar,
+  recibeMesas,
+  salonAlCambiar,
+  sinMesa,
+} from '@/services/reservation/salonDeMesas'
 import { enforceBookingWindow } from '@/services/reservation/bookingWindow.service'
 import { rechazarCambioSiEmpezo } from '@/services/reservation/preguntaDelAnticipo'
 import { withSerializableRetry } from '@/utils/serializableRetry'
@@ -405,10 +413,13 @@ export async function mintRescheduleAppointmentHold(input: MintRescheduleAppoint
     if (input.requestedStartsAt.getTime() < checkedAt.getTime()) {
       throw new ConflictError('Ese horario ya pasó, elige otro.')
     }
-    const deMesa = recibeMesas(venue.type) && (await esDeMesa(tx, input.venueId, productIds))
-    const recibe = deMesa
-      ? recibeGrupoALas(input.requestedStartsAt, reservation.duration, settings, venue.timezone)
-      : targetFitsVenueGrid(input.requestedStartsAt, derivedEndsAt, settings, venue.timezone)
+    const { scheduling } = settings
+    const como = recibeMesas(venue.type) ? await comoSeReserva(tx, input.venueId, productIds) : 'cita'
+    const dura = duraSuMesa(reservation.duration, scheduling.tableDurationMin, reservation.partySize)
+    const recibe =
+      como === 'mesa'
+        ? recibeGrupoALas(input.requestedStartsAt, dura, settings, venue.timezone)
+        : targetFitsVenueGrid(input.requestedStartsAt, derivedEndsAt, settings, venue.timezone)
     if (!recibe) {
       throw new ConflictError('Ese horario ya no está disponible, elige otro.')
     }
@@ -456,7 +467,6 @@ export async function mintRescheduleAppointmentHold(input: MintRescheduleAppoint
     }
 
     // hz:dfe25992:D22: una reserva de MESA no se topa como una cita (una a la vez) sino con las mesas y con «Máximo por horario».
-    const { scheduling } = settings
     const salon = await salonAlCambiar(tx, { reserva: reservation, venue, fecha: input.requestedStartsAt, scheduling })
     if (salon) {
       const nueva = { inicio: input.requestedStartsAt.getTime(), fin: derivedEndsAt.getTime(), personas: reservation.partySize }
@@ -466,7 +476,7 @@ export async function mintRescheduleAppointmentHold(input: MintRescheduleAppoint
     const globalLimit = isStaffAware(settings)
       ? (settings.scheduling.pacingMaxPerSlot ?? null)
       : effectiveAppointmentPacing(settings.scheduling.pacingMaxPerSlot)
-    if (!salon && globalLimit !== null) {
+    if ((!salon || como === 'duda') && globalLimit !== null) {
       const { reservations, holds } = await countAppointmentOccupancy(tx, {
         venueId: input.venueId,
         startsAt: input.requestedStartsAt,
