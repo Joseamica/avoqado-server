@@ -660,13 +660,15 @@ export async function createReservation(
             'SIN_RESERVA_DE_MESA',
           )
         }
-        // Cuánto tendrá su mesa lo dice el SERVIDOR, no la página que la pide; y a una hora en que no se recibe a nadie, tampoco se guarda.
+        // Cuánto tendrá su mesa lo dice el SERVIDOR, no la página que la pide; y a una hora en que no se recibe a nadie, o que pasó mientras
+        // llenaba sus datos, tampoco se guarda.
         const limpieza = blockedEndsAt.getTime() - finalEndsAt.getTime()
         const { pacingMaxPerSlot, tableDurationMin: minutos } = settings.scheduling
         finalDuration = minutosDeMesa(minutos, requestedPartySize)
         finalEndsAt = new Date(data.startsAt.getTime() + finalDuration * 60_000)
         blockedEndsAt = new Date(finalEndsAt.getTime() + limpieza)
-        if (!recibeGrupoALas(data.startsAt, finalDuration, settings, negocio.timezone)) throw sinMesa()
+        const yaPaso = data.startsAt.getTime() < Date.now()
+        if (yaPaso || !recibeGrupoALas(data.startsAt, finalDuration, settings, negocio.timezone)) throw sinMesa()
         const salon = await leerSalon(tx, { venueId, timezone: negocio.timezone, fecha: data.startsAt, enLinea: { minutos } })
         const nueva = { inicio: data.startsAt.getTime(), fin: blockedEndsAt.getTime(), personas: requestedPartySize }
         if (!quedaLugar(salon, pacingMaxPerSlot, nueva)) throw sinMesa()
@@ -2884,12 +2886,17 @@ async function rescheduleAppointmentWithHold(args: {
     const { scheduling } = settings
     const salon = await salonAlCambiar(tx, { reserva: reservation, venue: original.venue, fecha: newStartsAt, scheduling })
     let mesaQuitada: string | null = null
+    const nueva = { inicio: newStartsAt.getTime(), fin: rescheduledBlockedEndsAt.getTime(), personas: reservation.partySize }
     if (salon) {
-      const nueva = { inicio: newStartsAt.getTime(), fin: rescheduledBlockedEndsAt.getTime(), personas: reservation.partySize }
       const dura = duraSuMesa(reservation.duration, scheduling.tableDurationMin, reservation.partySize)
       const recibe = recibeGrupoALas(newStartsAt, dura, settings, original.venue.timezone)
       if (!recibe || !quedaLugar(salon, scheduling.pacingMaxPerSlot, nueva)) throw sinMesa()
       if (reservation.tableId && !mesaLibre(salon, reservation.tableId, nueva)) mesaQuitada = reservation.tableId
+    } else if (reservation.tableId && recibeMesas(original.venue.type)) {
+      // Una cita en un negocio con mesas: también la suelta si ya le toca a otro. Las horas que vio y la que apartó no dependían de esa mesa.
+      const { timezone } = original.venue
+      const alCambiar = await leerSalon(tx, { venueId, timezone, fecha: newStartsAt, sinContar: reservation.id })
+      if (!mesaLibre(alCambiar, reservation.tableId, nueva)) mesaQuitada = reservation.tableId
     } else if (reservation.tableId) {
       const tableConflicts = await tx.$queryRaw<{ id: string; confirmationCode: string }[]>`
         SELECT id, "confirmationCode"
@@ -2902,11 +2909,7 @@ async function rescheduleAppointmentWithHold(args: {
         FOR UPDATE NOWAIT
       `
       if (tableConflicts.length > 0) {
-        // Una cita en un negocio con mesas: también la suelta. Las horas que vio y la que apartó no dependían de esa mesa.
-        if (!recibeMesas(original.venue.type)) {
-          throw new ConflictError(`Mesa tiene conflicto con reservación ${tableConflicts[0].confirmationCode}`)
-        }
-        mesaQuitada = reservation.tableId
+        throw new ConflictError(`Mesa tiene conflicto con reservación ${tableConflicts[0].confirmationCode}`)
       }
     }
 

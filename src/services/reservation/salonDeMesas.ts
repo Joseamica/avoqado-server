@@ -120,12 +120,11 @@ type Ocupada = Awaited<ReturnType<typeof leerMesas>>['ocupadas'][number]
  * Quien tiene una mesa ahora la ocupa lo que suele quedarse un grupo así y, si ya se pasó, media hora más. Si es el grupo de una reserva, lleva
  * su `id`, cuenta donde está sentado y no otra vez por su reserva, y esa mesa es suya hasta que su reserva acaba.
  *
- * Cuál es la suya: la que le dio origen a la cuenta o, si no, una que se le parece (se sentaron alrededor de su hora, o de la hora en que
- * tocaron «Llegó», y no son más de los que reservaron y uno más; menos sí: la tablet abre con 2 y no siempre lo corrigen), primero la que tiene
- * puesta esa mesa. Sin mesa puesta se
- * esperan 15 minutos: en ese rato suele ser gente sin reserva y el grupo aún no llega. Entre varias, la del tamaño más parecido. Eligen primero
- * los grupos grandes, que tienen menos de dónde, y con el mismo número las mesas chicas. Las reservas que sobran siguen apartando mesa: quizá
- * todavía no les abren la suya.
+ * Cuál es la suya: la que le dio origen a la cuenta (si ésa ya acabó, no se les busca otra) o, si la cuenta no lo dice, una que se le parece
+ * (se sentaron alrededor de su hora, o de la hora en que tocaron «Llegó», y no son más de los que reservaron y uno más; menos sí: la tablet
+ * abre con 2 y no siempre lo corrigen), primero la que tiene puesta esa mesa. Sin mesa puesta se esperan 15 minutos: en ese rato suele ser
+ * gente sin reserva y el grupo aún no llega. Entre varias, la del tamaño más parecido. Eligen primero los grupos grandes, que tienen menos de
+ * dónde, y con el mismo número las mesas chicas. Las reservas que sobran siguen apartando mesa: quizá todavía no les abren la suya.
  */
 function sentadosAhora(
   ocupadas: Ocupada[],
@@ -137,6 +136,7 @@ function sentadosAhora(
   const porSentarse = new Set(reservas)
   const suya = new Map<Ocupada, Reserva>()
   const seParece = (r: Reserva, o: Ocupada) =>
+    o.reserva === null &&
     [r.inicio, r.llego ?? r.inicio].some(hora => o.desde > hora - MEDIA_HORA && o.desde < hora + 1.5 * MEDIA_HORA) &&
     (o.personas ?? 0) <= r.personas + 1
   const pistas: Array<(r: Reserva, o: Ocupada) => boolean> = [

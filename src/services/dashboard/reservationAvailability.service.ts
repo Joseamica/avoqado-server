@@ -221,16 +221,23 @@ export async function getAvailableSlots(
     defaultDuration = canonicalBaseMin === null ? requested : Math.max(requested, canonicalBaseMin)
   }
   // hz:dfe25992:D22: en un giro que recibe mesas, lo que no es una cita, clase o evento suyo pregunta por una MESA. A la CLIENTA, cuánto la
-  // tendrá se lo dice el SERVIDOR y no su página, y la última hora que ve es una antes de cerrar.
+  // tendrá se lo dice el SERVIDOR y no su página, y la última hora que ve es una antes de cerrar. RECEPCIÓN ve también esas horas, aunque la
+  // reserva que apunta acabe después del cierre.
   const tipo = (await prisma.venue.findUnique({ where: { id: venueId }, select: { type: true } }))?.type
   const conMesas = recibeMesas(tipo)
   const deMesa = conMesas && (await esDeMesa(prisma, venueId, requestedProductIds))
   const clienta = options.personasDeLaClienta
   const minutos = moduleConfig?.scheduling?.tableDurationMin
+  const recibeEnLinea =
+    conMesas &&
+    (clienta !== undefined ||
+      (normalizedSettings.publicBooking.enabled && !!(await mesaEnLinea(prisma, { id: venueId, type: tipo }, normalizedSettings))))
   let antesDeCerrar = defaultDuration
   if (deMesa && clienta !== undefined) {
     if (options.fixedDurationMin === undefined) defaultDuration = minutosDeMesa(minutos, clienta)
     antesDeCerrar = minutosAntesDeCerrar(duraSuMesa(defaultDuration, minutos, clienta))
+  } else if (deMesa && recibeEnLinea) {
+    antesDeCerrar = Math.min(defaultDuration, minutosAntesDeCerrar(minutosDeMesa(minutos, options.partySize ?? 1)))
   }
 
   const requestedBufferAfterMin =
@@ -339,9 +346,6 @@ export async function getAvailableSlots(
   // quitársela a nadie». Al personal se le enseñan mesas también al apuntar una cita.
   let salon: Salon | null = null
   if (conMesas && (deMesa || clienta === undefined)) {
-    const recibeEnLinea =
-      clienta !== undefined ||
-      (normalizedSettings.publicBooking.enabled && !!(await mesaEnLinea(prisma, { id: venueId, type: tipo }, normalizedSettings)))
     const enLinea = recibeEnLinea ? { minutos, ahora: checkedAt, personal: clienta === undefined } : undefined
     salon = await leerSalon(prisma, { venueId, timezone: venueTimezone, fecha: dateStr, sinContar: options.excludeReservationId, enLinea })
   }
@@ -513,8 +517,8 @@ export async function getAvailableSlots(
       slotAvailableTables = tables.filter(t => t.capacity >= (options.partySize ?? 1) && estaLibre(t.id))
       // Tableless businesses (e.g. studios) should still be able to reserve by product capacity.
       // hz:dfe25992:D22: la hora que da la página también le sale a RECEPCIÓN, aunque no haya mesa que ponerle: se guarda sin mesa, igual.
-      const laDaLaPagina = salon && deMesa && quedaLugar(salon, null, enEsteRato)
-      if (tables.length > 0 && slotAvailableTables.length === 0 && !laDaLaPagina) continue
+      const laDaLaPagina = () => salon && deMesa && quedaLugar(salon, null, enEsteRato)
+      if (tables.length > 0 && slotAvailableTables.length === 0 && !laDaLaPagina()) continue
     } else {
       // No specific table or party size — still filter out booked tables
       slotAvailableTables = tables.filter(t => estaLibre(t.id))

@@ -234,6 +234,12 @@ describe('leerSalon para la CLIENTA: también quién está sentado ahora', () =>
       expect(await cabe('20:45')).toBe(true)
     })
 
+    it('… y si esa reserva ya acabó, siguen siendo ellos: no se toman por el grupo que sigue en esa mesa (r6 #1)', async () => {
+      conSalon(cuenta('20:05', { reservationId: 'antes' }), {})
+      conReservas(reserva('antes', '18:30', { tableId: 'm1' }), reserva('sigue', '20:30', { tableId: 'm0' }))
+      expect(await cabe('20:30')).toBe(false)
+    })
+
     it('dos reservas y dos cuentas: cada quien con la suya', async () => {
       conSalon(cuenta('19:35'), cuenta('20:10'), {})
       conReservas(reserva('tarde', '20:00'), reserva('temprano', '19:15'))
