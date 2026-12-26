@@ -64,4 +64,13 @@ describe('MCP technical audit retention', () => {
     await first
     expect(prismaMock.mcpToolCall.findMany).toHaveBeenCalledTimes(1)
   })
+
+  it('deletes only the confirmation receipts older than 7 days, apart from the audit rows (hz:39ee10e9:D4)', async () => {
+    prismaMock.mcpConfirmationReceipt.deleteMany.mockResolvedValue({ count: 3 })
+    expect(await new McpRetentionJob().purgeConfirmationReceipts(now)).toBe(3)
+    expect(prismaMock.mcpConfirmationReceipt.deleteMany).toHaveBeenCalledWith({
+      where: { createdAt: { lt: new Date(now.getTime() - 7 * 86400_000) } },
+    })
+    expect(prismaMock.mcpToolCall.deleteMany).not.toHaveBeenCalled()
+  })
 })

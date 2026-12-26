@@ -20006,6 +20006,24 @@ model McpToolCall {
   @@map("mcp_tool_calls")
 }
 
+/// Una confirmación del asistente (`/mcp`) se aplica una sola vez: la fila la aparta antes de aplicar y luego guarda su respuesta
+/// (hz:39ee10e9:D4). `response` va cifrada con una llave que sale de la propia confirmación, que aquí no se guarda. Se borra a los 7 días.
+model McpConfirmationReceipt {
+  id         String   @id @default(cuid())
+  tokenHash  String   @unique // sha256 de la confirmación, nunca la confirmación
+  staffId    String
+  orgId      String
+  toolName   String
+  changeHash String // el mismo cambio, sin lo que se VIO: avisa en una vista previa nueva que ya se hizo
+  outcome    String? // null = se está aplicando (o el proceso murió) · 'ok' | 'error' | 'threw', como McpToolCall
+  response   Bytes?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([changeHash, createdAt])
+  @@map("mcp_confirmation_receipts")
+}
+
 // Reporte que la IA del negocio manda, con el «sí» del usuario, cuando una herramienta del MCP le falla (hz:ef2024dc:D1).
 model McpFeedback {
   id        String   @id @default(cuid())

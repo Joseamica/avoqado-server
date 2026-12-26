@@ -1,0 +1,652 @@
+/**
+ * hz:39ee10e9:D4, contra Postgres REAL y con el catálogo, la firma y los permisos de verdad: una confirmación del asistente (`/mcp`) se
+ * aplica UNA vez, aunque se pierda la respuesta y la repita. El mecanismo vive en el catálogo, no en cada herramienta.
+ */
+import { randomUUID } from 'crypto'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { configureToolCatalog } from '@/mcp/catalog'
+import type { McpProfile } from '@/mcp/directory/catalog'
+import { ScopeError } from '@/mcp/errors'
+import { instrumentTools } from '@/mcp/instrument'
+import { text } from '@/mcp/respond'
+import type { McpScope } from '@/mcp/scope'
+import { registerCreditPackTools } from '@/mcp/tools/creditPacks'
+import { registerDiscountTools } from '@/mcp/tools/discounts'
+import { registerInventoryTools } from '@/mcp/tools/inventory'
+import { registerLoyaltyTools } from '@/mcp/tools/loyalty'
+import { registerLoyaltyPromotionTools } from '@/mcp/tools/loyaltyPromotions'
+import { registerPaymentLinkTools } from '@/mcp/tools/paymentLinks'
+import { registerProductVariantTools } from '@/mcp/tools/productVariants'
+import { registerPromotionTools } from '@/mcp/tools/promotions'
+import { registerServiceChargeTools } from '@/mcp/tools/service-charges'
+import { runWithContext, type RequestCancellation } from '@/observability/executionContext'
+import prisma from '@/utils/prismaClient'
+import { z } from 'zod'
+
+jest.setTimeout(60000)
+
+const venueId = `itest-d4-${randomUUID()}`
+const corePermissions = [
+  'inventory:adjust',
+  'loyalty:adjust',
+  'loyalty:update',
+  'creditPacks:sell',
+  'orders:update',
+  'discounts:create',
+  'payment-link:create',
+  'menu:create',
+  'customers:read',
+]
+let staffId: string
+let categoryId: string
+const abiertos: Array<{ close(): Promise<void> }> = []
+
+type Previa = { confirmationArguments: Record<string, unknown>; confirmationToken: string; [k: string]: unknown }
+type Llamar = (name: string, args: Record<string, unknown>) => Promise<any>
+
+/** Un asistente conectado por el catálogo de verdad, como en `server.ts`. */
+async function conectar(registrar: Array<(s: McpServer, scope: McpScope) => void>, quien: Partial<McpScope> = {}, perfil?: McpProfile) {
+  const scope = {
+    staffId,
+    activeOrg: venueId,
+    scopes: ['mcp:read', 'mcp:write'],
+    allowedVenueIds: [venueId],
+    perVenueAccess: new Map([[venueId, { corePermissions }]]),
+    ...quien,
+  } as unknown as McpScope
+  const server = new McpServer({ name: 'd4', version: '1' })
+  instrumentTools(server, { staffId: scope.staffId, org: scope.activeOrg })
+  configureToolCatalog(server, scope, perfil)
+  for (const r of registrar) r(server, scope)
+  const client = new Client({ name: 'd4', version: '1' })
+  const [a, b] = InMemoryTransport.createLinkedPair()
+  await Promise.all([server.connect(a), client.connect(b)])
+  abiertos.push(client, server)
+  const llamar: Llamar = async (name, args) => {
+    const r = await client.callTool({ name, arguments: args })
+    const texto = (r.content as Array<{ text: string }>)[0].text
+    try {
+      return JSON.parse(texto)
+    } catch {
+      return { ok: false, lanzado: texto }
+    }
+  }
+  return llamar
+}
+/** Lo que hace el asistente: los `confirmationArguments` tal cual, con confirm:true y su token. */
+const confirmar = (llamar: Llamar, name: string, p: Previa) =>
+  llamar(name, { ...p.confirmationArguments, confirm: true, confirmationToken: p.confirmationToken })
+/** Lo mismo, `minutos` después (la firma dura 10). */
+async function masTarde<T>(minutos: number, hacer: () => Promise<T>): Promise<T> {
+  const real = Date.now
+  const reloj = jest.spyOn(Date, 'now').mockImplementation(() => real() + minutos * 60_000)
+  try {
+    return await hacer()
+  } finally {
+    reloj.mockRestore()
+  }
+}
+
+let asistente: Llamar
+
+beforeAll(async () => {
+  const url = new URL(process.env.TEST_DATABASE_URL ?? '')
+  expect(['localhost', '127.0.0.1']).toContain(url.hostname)
+  expect(url.pathname).toMatch(/^\/avoqado_[a-z0-9_]+_test_/)
+  await prisma.organization.create({ data: { id: venueId, name: venueId, email: `${venueId}@test.example`, phone: '5500000000' } })
+  await prisma.venue.create({ data: { id: venueId, organizationId: venueId, name: venueId, slug: venueId, seatCapExempt: true } })
+  staffId = (await prisma.staff.create({ data: { email: `${venueId}@staff.test`, firstName: 'Gerente', lastName: 'X' } })).id
+  await prisma.staffVenue.create({ data: { venueId, staffId, role: 'MANAGER' } })
+  categoryId = (await prisma.menuCategory.create({ data: { venueId, name: 'Catálogo', slug: 'catalogo' } })).id
+  await prisma.loyaltyConfig.create({ data: { venueId, active: true, redemptionRate: 0.1, minPointsRedeem: 10 } })
+  const provider = await prisma.paymentProvider.upsert({
+    where: { code: 'MERCADO_PAGO' },
+    create: { code: 'MERCADO_PAGO', name: 'Mercado Pago', type: 'PAYMENT_PROCESSOR' },
+    update: {},
+  })
+  await prisma.ecommerceMerchant.create({
+    data: {
+      venueId,
+      businessName: 'Canal en línea',
+      contactEmail: `${venueId}@canal.test`,
+      publicKey: `pk_test_${venueId}`,
+      secretKeyHash: `hash-${venueId}`,
+      providerId: provider.id,
+      providerCredentials: {},
+      chargesEnabled: true,
+    },
+  })
+  asistente = await conectar([
+    registerInventoryTools,
+    registerLoyaltyTools,
+    registerCreditPackTools,
+    registerServiceChargeTools,
+    registerDiscountTools,
+    registerPromotionTools,
+    registerLoyaltyPromotionTools,
+    registerPaymentLinkTools,
+    registerProductVariantTools,
+  ])
+})
+
+afterAll(async () => {
+  for (const c of abiertos) await c.close()
+  await prisma.paymentLink.deleteMany({ where: { venueId } })
+  await prisma.ecommerceMerchant.deleteMany({ where: { venueId } })
+  await prisma.promotion.deleteMany({ where: { venueId } })
+  await prisma.loyaltyPromotion.deleteMany({ where: { venueId } })
+  await prisma.discount.deleteMany({ where: { venueId } })
+  await prisma.mcpConfirmationReceipt.deleteMany({ where: { orgId: venueId } })
+  await prisma.mcpToolCall.deleteMany({ where: { orgId: venueId } })
+  await prisma.creditTransaction.deleteMany({ where: { venueId } })
+  await prisma.creditPackPurchase.deleteMany({ where: { venueId } })
+  await prisma.creditPack.deleteMany({ where: { venueId } })
+  await prisma.order.deleteMany({ where: { venueId } })
+  await prisma.serviceCharge.deleteMany({ where: { venueId } })
+  await prisma.loyaltyTransaction.deleteMany({ where: { customer: { venueId } } })
+  await prisma.activityLog.deleteMany({ where: { venueId } })
+  await prisma.customer.deleteMany({ where: { venueId } })
+  await prisma.loyaltyConfig.deleteMany({ where: { venueId } })
+  await prisma.rawMaterial.deleteMany({ where: { venueId } })
+  await prisma.product.deleteMany({ where: { venueId } })
+  await prisma.productGroup.deleteMany({ where: { venueId } })
+  await prisma.menuCategory.deleteMany({ where: { venueId } })
+  await prisma.staffVenue.deleteMany({ where: { venueId } })
+  if (staffId) await prisma.staff.deleteMany({ where: { id: staffId } })
+  await prisma.venue.deleteMany({ where: { id: venueId } })
+  await prisma.organization.deleteMany({ where: { id: venueId } })
+})
+
+const unico = (prefijo: string) => `${prefijo}${randomUUID().slice(0, 8)}`
+const producto = (name = unico('Pan'), existencia = 0) =>
+  prisma.product.create({
+    data: {
+      venueId,
+      categoryId,
+      name,
+      sku: unico('S'),
+      price: 50,
+      trackInventory: true,
+      inventoryMethod: 'QUANTITY',
+      inventory: { create: { venueId, currentStock: existencia, minimumStock: 0 } },
+    },
+  })
+const clienta = (loyaltyPoints = 0) => prisma.customer.create({ data: { venueId, firstName: unico('Ana'), loyaltyPoints } })
+
+/** Cada una: cómo se pide y cuánto se movió en la base. */
+const CASOS: Array<[string, () => Promise<{ args: Record<string, unknown>; medir: () => Promise<number>; unaVez: number }>]> = [
+  [
+    'adjust_stock',
+    async () => {
+      const { id, name } = await producto()
+      return {
+        args: { venueId, name, delta: 10 },
+        medir: async () => Number((await prisma.inventory.findUniqueOrThrow({ where: { productId: id } })).currentStock),
+        unaVez: 10,
+      }
+    },
+  ],
+  [
+    'adjust_raw_material_stock',
+    async () => {
+      const { id } = await prisma.rawMaterial.create({
+        data: {
+          venueId,
+          name: unico('Harina'),
+          sku: unico('H'),
+          category: 'OTHER',
+          unit: 'KILOGRAM',
+          unitType: 'WEIGHT',
+          currentStock: 0,
+          minimumStock: 0,
+          reorderPoint: 0,
+          costPerUnit: 20,
+          avgCostPerUnit: 20,
+        },
+      })
+      return {
+        args: { venueId, rawMaterialId: id, delta: 10, unit: 'KILOGRAM', reason: 'llegó mercancía' },
+        medir: async () => Number((await prisma.rawMaterial.findUniqueOrThrow({ where: { id } })).currentStock),
+        unaVez: 10,
+      }
+    },
+  ],
+  [
+    'adjust_loyalty_points',
+    async () => {
+      const { id, firstName } = await clienta()
+      return {
+        args: { venueId, search: firstName, points: 10, reason: 'compensación' },
+        medir: async () => (await prisma.customer.findUniqueOrThrow({ where: { id } })).loyaltyPoints,
+        unaVez: 10,
+      }
+    },
+  ],
+  [
+    'sell_credit_pack',
+    async () => {
+      const { id, firstName } = await clienta()
+      const clase = await prisma.product.create({
+        data: { venueId, categoryId, name: unico('Clase'), sku: unico('C'), price: 200, type: 'CLASS', allowCreditRedemption: true },
+      })
+      const pack = await prisma.creditPack.create({
+        data: { venueId, name: unico('Paquete'), price: 1000, items: { create: { productId: clase.id, quantity: 10 } } },
+      })
+      return {
+        args: { venueId, customerSearch: firstName, packSearch: pack.name },
+        medir: () => prisma.creditPackPurchase.count({ where: { venueId, customerId: id } }),
+        unaVez: 1,
+      }
+    },
+  ],
+  [
+    'apply_service_charge',
+    async () => {
+      const { id: productId } = await producto()
+      const cargo = await prisma.serviceCharge.create({ data: { venueId, name: unico('Descorche'), type: 'FIXED_AMOUNT', value: 100 } })
+      const orden = await prisma.order.create({
+        data: {
+          venueId,
+          orderNumber: randomUUID(),
+          subtotal: 500,
+          discountAmount: 0,
+          taxAmount: 0,
+          total: 500,
+          remainingBalance: 500,
+          items: { create: [{ productId, productName: 'Corte', quantity: 1, unitPrice: 500, taxAmount: 0, total: 500 }] },
+        },
+      })
+      return {
+        args: { venueId, orderId: orden.id, serviceChargeId: cargo.id },
+        medir: async () => Number((await prisma.order.findUniqueOrThrow({ where: { id: orden.id } })).total),
+        unaVez: 600,
+      }
+    },
+  ],
+  [
+    'create_discount',
+    async () => {
+      const name = unico('Automático')
+      return {
+        args: { venueId, name, type: 'percentage', value: 10, automatic: true },
+        medir: () => prisma.discount.count({ where: { venueId, name } }),
+        unaVez: 1,
+      }
+    },
+  ],
+  [
+    'create_promotion',
+    async () => {
+      const { id: productId } = await producto()
+      const name = unico('Combo')
+      const options = [{ productId, quantity: 1, chargedQuantity: 1, priceDelta: 0 }]
+      return {
+        args: { venueId, name, type: 'BUNDLE', pricingMode: 'FIXED_TOTAL', price: 40, groups: [{ name: 'Elige', options }] },
+        medir: () => prisma.promotion.count({ where: { venueId, name } }),
+        unaVez: 1,
+      }
+    },
+  ],
+  [
+    'create_loyalty_promotion',
+    async () => {
+      const name = unico('Doble')
+      const startDate = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10)
+      return {
+        args: { venueId, name, kind: 'MULTIPLY', multiplier: 2, startDate, endDate: startDate },
+        medir: () => prisma.loyaltyPromotion.count({ where: { venueId, name } }),
+        unaVez: 1,
+      }
+    },
+  ],
+  [
+    'create_payment_link',
+    async () => {
+      const title = unico('Liga')
+      return {
+        args: { venueId, title, amount: 150 },
+        medir: () => prisma.paymentLink.count({ where: { venueId, title } }),
+        unaVez: 1,
+      }
+    },
+  ],
+  [
+    'create_customer_payment_link',
+    async () => {
+      const title = unico('Liga')
+      return {
+        args: { venueId, customerId: (await clienta()).id, title, amount: 150 },
+        medir: () => prisma.paymentLink.count({ where: { venueId, title } }),
+        unaVez: 1,
+      }
+    },
+  ],
+  [
+    'create_product_with_variants',
+    async () => {
+      const name = unico('Playera')
+      return {
+        args: { venueId, name, category: 'Catálogo', options: [{ name: 'Talla', values: ['S', 'M'] }], price: 200 },
+        medir: () => prisma.productGroup.count({ where: { venueId, name } }),
+        unaVez: 1,
+      }
+    },
+  ],
+]
+
+describe.each(CASOS)('%s: una confirmación se aplica una sola vez', (name, sembrar) => {
+  it('se pierde la respuesta y repite la misma confirmación', async () => {
+    const { args, medir, unaVez } = await sembrar()
+    const p = await asistente(name, args)
+    expect(p).toMatchObject({ requiresConfirmation: true, confirmationToken: expect.any(String) })
+    const primera = await confirmar(asistente, name, p)
+    expect(primera).toMatchObject({ ok: true })
+    expect(await medir()).toBe(unaVez)
+
+    const segunda = await confirmar(asistente, name, p)
+    expect({ movido: await medir(), segunda }).toEqual({
+      movido: unaVez,
+      segunda: { ...primera, alreadyConfirmed: true, avisoDeRepeticion: expect.stringContaining('no se aplicó otra vez') },
+    })
+  })
+
+  it('la misma confirmación dos veces al mismo tiempo', async () => {
+    const { args, medir, unaVez } = await sembrar()
+    const p = await asistente(name, args)
+    const r = await Promise.all([confirmar(asistente, name, p), confirmar(asistente, name, p)])
+    expect({ movido: await medir(), aplicaron: r.filter(x => x.ok && !x.alreadyConfirmed).length }).toEqual({
+      movido: unaVez,
+      aplicaron: 1,
+    })
+  })
+})
+
+/** Una herramienta de mentira (con un nombre real del catálogo) para lo que las de verdad no dejan provocar a la hora que se quiere. */
+function deMentira(hacer: (args: Record<string, unknown>) => unknown, previa: () => unknown = () => null, name = 'create_position') {
+  const hechas: Array<Record<string, unknown>> = []
+  const registrar = (s: McpServer) => {
+    s.tool(
+      name,
+      'De mentira',
+      { venueId: z.string(), nota: z.string().optional(), idempotencyKey: z.string().optional(), confirm: z.boolean().optional() },
+      async args => {
+        if (!args.confirm) return text(previa() ?? { ok: false, requiresConfirmation: true, message: 'Vista previa' })
+        hechas.push(args)
+        return hacer(args) as ReturnType<typeof text>
+      },
+    )
+  }
+  return { hechas, registrar }
+}
+const recibos = () => prisma.mcpConfirmationReceipt.findMany({ where: { orgId: venueId }, orderBy: { createdAt: 'desc' }, take: 50 })
+describe('lo que contesta una confirmación repetida', () => {
+  const nota = () => unico('nota ')
+
+  it('mientras la primera sigue corriendo dice que está en curso; si nunca terminó, que no se sabe: jamás la repite', async () => {
+    const { hechas, registrar } = deMentira(() => new Promise(() => {}))
+    const llamar = await conectar([registrar])
+    const p = await llamar('create_position', { venueId, nota: nota() })
+    void confirmar(llamar, 'create_position', p).catch(() => null)
+    while (!hechas.length) await new Promise(r => setTimeout(r, 5))
+    expect(await confirmar(llamar, 'create_position', p)).toMatchObject({ ok: false, inProgress: true })
+    const duda = {
+      ok: false,
+      outcomeUnknown: true,
+      error: expect.stringContaining('No se sabe si este cambio quedó. Revísalo antes de pedir'),
+    }
+    expect(await masTarde(3, () => confirmar(llamar, 'create_position', p))).toMatchObject(duda)
+    expect(await masTarde(11, () => confirmar(llamar, 'create_position', p))).toMatchObject(duda)
+    expect(hechas).toHaveLength(1)
+  })
+
+  it.each([
+    [
+      'lanza un error interno',
+      () => {
+        throw new Error('se cayó a la mitad')
+      },
+    ],
+    ['devuelve un error interno', () => text({ ok: false, error: 'Invalid `prisma.order.update()` invocation' })],
+  ])('truena después de empezar (%s): no se sabe si quedó, y no la repite', async (_como, hacer) => {
+    const { hechas, registrar } = deMentira(hacer)
+    const llamar = await conectar([registrar])
+    const pedido = { venueId, nota: nota() }
+    const p = await llamar('create_position', pedido)
+    const primera = await confirmar(llamar, 'create_position', p)
+    expect(JSON.stringify(primera)).toContain('error interno de Avoqado')
+    expect(await confirmar(llamar, 'create_position', p)).toMatchObject({ ok: false, outcomeUnknown: true })
+    expect(hechas).toHaveLength(1)
+    expect((await llamar('create_position', pedido)).avisoDeRepeticion).toContain('no se supo si quedó')
+  })
+
+  it.each([
+    ['un rechazo de negocio', () => text({ ok: false, code: 'OCUPADA', error: 'La terminal está ocupada' }), 'La terminal está ocupada'],
+    [
+      'un permiso que falta',
+      () => {
+        throw new ScopeError('Te falta el permiso X')
+      },
+      'Te falta el permiso X',
+    ],
+  ])('%s no deja atorada a la persona: dice qué pasó y cómo seguir, y otra vista previa sí aplica', async (_que, rechazar, motivo) => {
+    let rechaza = true
+    const { hechas, registrar } = deMentira(() => (rechaza ? rechazar() : text({ ok: true })))
+    const llamar = await conectar([registrar])
+    const pedido = { venueId, nota: nota() }
+    const p = await llamar('create_position', pedido)
+    expect(JSON.stringify(await confirmar(llamar, 'create_position', p))).toContain(motivo)
+    rechaza = false
+    // Venza o no, el motivo se cuenta como el de AQUEL intento, no como si describiera hoy.
+    const repetida = {
+      ok: false,
+      alreadyConfirmed: true,
+      error: `Esta confirmación ya se intentó, no se completó y no se intentó otra vez. El motivo en ese intento fue: «${motivo}» Si ya cambió, pide otra vista previa.`,
+    }
+    expect(await confirmar(llamar, 'create_position', p)).toEqual(repetida)
+    expect(await masTarde(11, () => confirmar(llamar, 'create_position', p))).toEqual(repetida)
+    expect(hechas).toHaveLength(1)
+
+    const otra = await llamar('create_position', pedido)
+    expect(otra).not.toHaveProperty('avisoDeRepeticion')
+    expect(await confirmar(llamar, 'create_position', otra)).toEqual({ ok: true })
+    expect(hechas).toHaveLength(2)
+  })
+
+  it('vencida: contesta lo que ya se hizo y nunca empieza nada', async () => {
+    const { hechas, registrar } = deMentira(() => text({ ok: true, folio: 'A1' }))
+    const llamar = await conectar([registrar])
+    const p = await llamar('create_position', { venueId, nota: nota() })
+    expect(await masTarde(11, () => confirmar(llamar, 'create_position', p))).toMatchObject({
+      needsInput: true,
+      field: 'confirmationToken',
+    })
+    expect(hechas).toHaveLength(0)
+    expect(await confirmar(llamar, 'create_position', p)).toEqual({ ok: true, folio: 'A1' })
+    expect(await masTarde(11, () => confirmar(llamar, 'create_position', p))).toMatchObject({
+      ok: true,
+      folio: 'A1',
+      alreadyConfirmed: true,
+    })
+    expect(hechas).toHaveLength(1)
+  })
+
+  it('dos vistas previas idénticas en el mismo segundo son dos cambios', async () => {
+    const { hechas, registrar } = deMentira(() => text({ ok: true }))
+    const llamar = await conectar([registrar])
+    const pedido = { venueId, nota: nota() }
+    const segundo = Date.now()
+    const reloj = jest.spyOn(Date, 'now').mockReturnValue(segundo)
+    const [a, b] = [await llamar('create_position', pedido), await llamar('create_position', pedido)]
+    reloj.mockRestore()
+    expect(a.confirmationToken).not.toBe(b.confirmationToken)
+    expect(await confirmar(llamar, 'create_position', a)).toEqual({ ok: true })
+    expect(await confirmar(llamar, 'create_position', b)).toEqual({ ok: true })
+    expect(hechas).toHaveLength(2)
+  })
+
+  it('la que trae su propia llave sigue contestando ella misma: aquí no se aparta ni se guarda nada', async () => {
+    const { hechas, registrar } = deMentira(() => text({ ok: true, alreadyDone: hechas.length > 1 }))
+    const llamar = await conectar([registrar])
+    const p = await llamar('create_position', { venueId, nota: nota(), idempotencyKey: randomUUID() })
+    const antes = (await recibos()).length
+    expect(await confirmar(llamar, 'create_position', p)).toEqual({ ok: true, alreadyDone: false })
+    expect(await confirmar(llamar, 'create_position', p)).toEqual({ ok: true, alreadyDone: true })
+    expect(await masTarde(11, () => confirmar(llamar, 'create_position', p))).toMatchObject({
+      needsInput: true,
+      field: 'confirmationToken',
+    })
+    expect((await recibos()).length).toBe(antes)
+    expect(await llamar('create_position', p.confirmationArguments)).not.toHaveProperty('avisoDeRepeticion')
+  })
+
+  it('ni otra persona ni otra organización leen lo que contestó, y la base no guarda la confirmación ni la respuesta en claro', async () => {
+    const secreto = `liga-${randomUUID()}`
+    const { hechas, registrar } = deMentira(() => text({ ok: true, liga: secreto }))
+    const llamar = await conectar([registrar])
+    const p = await llamar('create_position', { venueId, nota: nota() })
+    expect(await confirmar(llamar, 'create_position', p)).toMatchObject({ liga: secreto })
+    for (const quien of [{ staffId: 'otra-persona' }, { activeOrg: 'otra-organizacion' }]) {
+      const ajena = await confirmar(await conectar([registrar], quien), 'create_position', p)
+      expect(ajena).toMatchObject({ needsInput: true, field: 'confirmationToken' })
+      expect(JSON.stringify(ajena)).not.toContain(secreto)
+    }
+    expect(hechas).toHaveLength(1)
+    const [fila] = await recibos()
+    expect(fila.outcome).toBe('ok')
+    const guardado = JSON.stringify({ ...fila, response: Buffer.from(fila.response!).toString('latin1') })
+    expect(guardado).not.toContain(secreto)
+    expect(guardado).not.toContain(p.confirmationToken)
+  })
+
+  it('una respuesta enorme no se guarda, pero repetir sigue diciendo que ya se hizo', async () => {
+    const { hechas, registrar } = deMentira(() => text({ ok: true, lista: 'x'.repeat(70_000) }))
+    const llamar = await conectar([registrar])
+    const p = await llamar('create_position', { venueId, nota: nota() })
+    expect((await confirmar(llamar, 'create_position', p)).lista).toHaveLength(70_000)
+    expect((await recibos())[0]).toMatchObject({ outcome: 'ok', response: null })
+    expect(await confirmar(llamar, 'create_position', p)).toEqual({
+      ok: true,
+      alreadyConfirmed: true,
+      avisoDeRepeticion: expect.stringContaining('ya estaba hecha: no se aplicó otra vez. Consulta cómo quedó'),
+    })
+    expect(hechas).toHaveLength(1)
+  })
+
+  it('no poder guardar el recibo no convierte lo ya hecho en un error', async () => {
+    const { hechas, registrar } = deMentira(async () => {
+      await prisma.mcpConfirmationReceipt.delete({ where: { id: (await recibos())[0].id } })
+      return text({ ok: true, folio: 'B2' })
+    })
+    const llamar = await conectar([registrar])
+    const p = await llamar('create_position', { venueId, nota: nota() })
+    expect(await confirmar(llamar, 'create_position', p)).toEqual({ ok: true, folio: 'B2' })
+    expect(hechas).toHaveLength(1)
+  })
+
+  it('si el cliente cuelga cuando ya se aplicó, queda como hecho; si cuelga antes de escribir, queda claro que no se completó', async () => {
+    const conFreno = async (hacer: (llamar: Llamar) => Promise<unknown>, registrar: (s: McpServer) => void) => {
+      const corte = new AbortController()
+      const cancellation: RequestCancellation = { signal: corte.signal, hasWritten: false, refused: false }
+      const llamar = await conectar([registrar])
+      cortar = () => corte.abort()
+      return runWithContext({ correlationId: randomUUID(), source: 'http', entrypoint: 'POST /mcp', cancellation }, () => hacer(llamar))
+    }
+    let cortar = () => {}
+    const etiqueta = unico('E')
+    const aplicada = deMentira(async () => {
+      const { id } = await clienta(1)
+      cortar()
+      const { loyaltyPoints } = await prisma.customer.findUniqueOrThrow({ where: { id } })
+      return text({ ok: true, etiqueta, loyaltyPoints })
+    })
+    const p = (await conFreno(async llamar => {
+      const previa = await llamar('create_position', { venueId, nota: nota() })
+      expect(await confirmar(llamar, 'create_position', previa)).toEqual({ ok: true, etiqueta, loyaltyPoints: 1 })
+      return previa
+    }, aplicada.registrar)) as Previa
+    const llamar = await conectar([aplicada.registrar])
+    expect(await confirmar(llamar, 'create_position', p)).toMatchObject({ ok: true, etiqueta, alreadyConfirmed: true })
+    expect(aplicada.hechas).toHaveLength(1)
+
+    const cortada = deMentira(async () => {
+      cortar()
+      await prisma.customer.findFirst({ where: { venueId } })
+      return text({ ok: true })
+    })
+    const q = (await conFreno(async llamar => {
+      const previa = await llamar('create_position', { venueId, nota: nota() })
+      expect(JSON.stringify(await confirmar(llamar, 'create_position', previa))).toContain('se detuvo')
+      return previa
+    }, cortada.registrar)) as Previa
+    expect(await confirmar(await conectar([cortada.registrar]), 'create_position', q)).toMatchObject({
+      ok: false,
+      alreadyConfirmed: true,
+      error: expect.stringContaining('pide otra vista previa'),
+    })
+    expect(cortada.hechas).toHaveLength(1)
+  })
+
+  it('por el perfil certificado sale filtrado, también si se confirmó por el otro', async () => {
+    const { registrar } = deMentira(
+      () => text({ ok: true, rfc: 'XAXX010101000', proveedor: 'P' }),
+      () => null,
+      'create_supplier',
+    )
+    const manual = await conectar([registrar])
+    const directorio = await conectar([registrar], {}, 'directory')
+    const p = await manual('create_supplier', { venueId, nota: nota() })
+    expect(await confirmar(manual, 'create_supplier', p)).toEqual({ ok: true, rfc: 'XAXX010101000', proveedor: 'P' })
+    const repetida = await confirmar(directorio, 'create_supplier', p)
+    expect(repetida).toMatchObject({ ok: true, proveedor: 'P', alreadyConfirmed: true })
+    expect(repetida).not.toHaveProperty('rfc')
+    const q = await directorio('create_supplier', { venueId, nota: nota() })
+    expect(await confirmar(directorio, 'create_supplier', q)).toEqual({ ok: true, proveedor: 'P' })
+  })
+})
+
+describe('perdió la respuesta y pide otra vista previa', () => {
+  it('le dice que ese mismo cambio ya se hizo, también si por eso ya no se puede; no confunde otro cambio ni lo de hace días', async () => {
+    let sePuede = true
+    const { hechas, registrar } = deMentira(
+      () => text({ ok: true }),
+      () => (sePuede ? null : { ok: false, error: 'Ya no alcanza' }),
+    )
+    const llamar = await conectar([registrar])
+    const pedido = { venueId, nota: unico('nota ') }
+    const primera = await llamar('create_position', pedido)
+    expect(primera).not.toHaveProperty('avisoDeRepeticion')
+    await confirmar(llamar, 'create_position', primera)
+
+    const otra = await llamar('create_position', pedido)
+    expect(otra.avisoDeRepeticion).toBe(
+      'Este mismo cambio ya se hizo hace 1 min con el asistente. Díselo a la persona: sólo si quiere hacerlo OTRA vez se confirma de nuevo.',
+    )
+    expect(otra.confirmationInstruction).toContain(otra.avisoDeRepeticion)
+    expect((await masTarde(180, () => llamar('create_position', pedido))).avisoDeRepeticion).toContain('hace 3 h')
+    expect(await masTarde(13 * 60, () => llamar('create_position', pedido))).not.toHaveProperty('avisoDeRepeticion')
+    expect(await llamar('create_position', { ...pedido, nota: 'otra' })).not.toHaveProperty('avisoDeRepeticion')
+    sePuede = false
+    expect(await llamar('create_position', pedido)).toEqual({
+      ok: false,
+      error: 'Ya no alcanza',
+      avisoDeRepeticion: otra.avisoDeRepeticion,
+    })
+    // Avisar no es negar: si sí lo quiere dos veces, se hace.
+    expect(await confirmar(llamar, 'create_position', otra)).toEqual({ ok: true })
+    expect(hechas).toHaveLength(2)
+  })
+
+  it('con una herramienta de verdad, aunque su vista previa cambie al aplicarse; las existencias no avisan aquí', async () => {
+    const { firstName } = await clienta(5)
+    const puntos = { venueId, search: firstName, points: 10, reason: 'compensación' }
+    await confirmar(asistente, 'adjust_loyalty_points', await asistente('adjust_loyalty_points', puntos))
+    expect((await asistente('adjust_loyalty_points', puntos)).avisoDeRepeticion).toContain('ya se hizo hace 1 min')
+
+    const { name } = await producto()
+    const existencia = { venueId, name, delta: 10 }
+    await confirmar(asistente, 'adjust_stock', await asistente('adjust_stock', existencia))
+    expect(await asistente('adjust_stock', existencia)).not.toHaveProperty('avisoDeRepeticion')
+  })
+})

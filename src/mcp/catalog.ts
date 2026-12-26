@@ -4,6 +4,7 @@ import type { McpScope } from './scope'
 import { ScopeError } from './errors'
 import { text } from './respond'
 import { CONFIRMATION_TTL, issueConfirmation, validConfirmation } from './confirmation'
+import { aplicarUnaVez, avisoDeCambioRepetido, huellaDelCambio } from './confirmationReceipt'
 import { DIRECTORY_TOOLS, type McpProfile } from './directory/catalog'
 import { DIRECTORY_DESCRIPTIONS } from './directory/descriptions'
 import { redactDirectoryResult } from './directory/redact'
@@ -559,6 +560,13 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
 /** Herramientas que, con la confirmación ya vencida, sólo contestan el recibo de lo que esa confirmación hizo (nunca lo hacen). */
 const CONTESTAN_SU_RECIBO = new Set(['redeem_loyalty_on_check'])
 
+/**
+ * Con uno de estos campos en la confirmación, la herramienta reconoce la repetición por su cuenta (la base guarda esa llave con lo hecho) y
+ * conserva su comportamiento y sus mensajes. Sin ninguno, la confirmación se aplica una vez con `aplicarUnaVez` (hz:39ee10e9:D4).
+ */
+const LLAVES_PROPIAS = ['idempotencyKey', 'clientKey', 'creationKey']
+const traeSuLlave = (args: Record<string, unknown>) => LLAVES_PROPIAS.some(llave => args[llave] != null)
+
 /** Campos de concurrencia cuyo `null` es un valor visto (p. ej. `adjust_stamps` sin cartilla): se atan aunque valgan null. */
 const NULLABLE_CONFIRMATION_FIELDS = new Set(['expectedStampCardId'])
 
@@ -659,12 +667,11 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
         if (!needsPreview) return structureToolResult(await run(...args))
         const { confirmationToken, ...input } = args[0]
         const { confirm: _confirm, ...intent } = input
-        // hz:39ee10e9:D3 (Codex r1 #1): vencida, una confirmación ya no EMPIEZA nada, pero con su misma firma sí pregunta cómo terminó lo que
-        // empezó. Sólo donde la herramienta tiene recibo y lo respeta (`confirmacionVencida` no está en su esquema: nadie de fuera la manda).
         const vigente = input.confirm !== true || validConfirmation(confirmationToken, scope, name, intent)
-        const vencida = !vigente && CONTESTAN_SU_RECIBO.has(name) && validConfirmation(confirmationToken, scope, name, intent, true)
-        if (!vigente && !vencida) {
-          return structureToolResult(
+        // Vencida, una confirmación ya no EMPIEZA nada, pero con su misma firma sí pregunta cómo terminó lo que empezó.
+        const vencida = !vigente && validConfirmation(confirmationToken, scope, name, intent, true)
+        const pideOtraVistaPrevia = () =>
+          structureToolResult(
             text({
               ok: false,
               needsInput: true,
@@ -673,9 +680,27 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
                 'Solicita una vista previa vigente llamando sin confirm:true. Muéstrala al usuario y pide confirmar la operación antes de ejecutar.',
             }),
           )
+        if (input.confirm === true && !traeSuLlave(intent)) {
+          if (!vigente && !vencida) return pideOtraVistaPrevia()
+          const unaVez = await aplicarUnaVez({ token: confirmationToken, scope, tool: name, vigente }, async () =>
+            structureToolResult(await run(input, ...args.slice(1))),
+          )
+          if (!unaVez) return pideOtraVistaPrevia()
+          // Lo guardado pudo salir por el otro perfil: aquí se filtra como todo lo de éste.
+          return structureToolResult(profile === 'directory' ? redactDirectoryResult(unaVez, name) : unaVez)
         }
+        // hz:39ee10e9:D3 (Codex r1 #1): con su propia llave, vencida sólo pasa donde la herramienta contesta su recibo y respeta
+        // `confirmacionVencida` (no está en su esquema: nadie de fuera la manda).
+        if (!vigente && !(vencida && CONTESTAN_SU_RECIBO.has(name))) return pideOtraVistaPrevia()
         const result = structureToolResult(await run(vencida ? { ...input, confirmacionVencida: true } : input, ...args.slice(1)))
         const data = result.structuredContent.data as Record<string, unknown> | null
+        // Quien perdió la respuesta puede pedir otra vista previa en vez de repetir: se le dice que ese mismo cambio ya se confirmó, también si
+        // por eso mismo la vista previa ya no se puede (se acabó, ya no está…). Se lee DESPUÉS de la vista previa: antes, callaría lo que se
+        // aplicó mientras se armaba.
+        const cambio = huellaDelCambio(scope, name, intent)
+        const noAplico =
+          input.confirm !== true && result.structuredContent.status !== 'success' && data !== null && typeof data === 'object'
+        const avisoDeRepeticion = noAplico && !traeSuLlave({ ...data, ...intent }) ? await avisoDeCambioRepetido(scope, name, cambio) : null
         if (data?.requiresConfirmation === true && input.confirm !== true) {
           // Existing previews can supply concurrency fields that were unknown on the first call.
           // Bind those exact values as well, rather than invalidating an otherwise correct confirmation.
@@ -762,16 +787,18 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
           }
           return structureToolResult(
             text({
+              ...(avisoDeRepeticion ? { avisoDeRepeticion } : {}),
               ...data,
               confirmationArguments,
-              confirmationToken: issueConfirmation(scope, name, confirmationArguments),
+              confirmationToken: issueConfirmation(scope, name, confirmationArguments, cambio),
               expiresInSeconds: CONFIRMATION_TTL,
               confirmationInstruction:
+                (avisoDeRepeticion ? `${avisoDeRepeticion} ` : '') +
                 'Muestra el venue y el cambio al usuario, en palabras. No le muestres el confirmationToken ni los confirmationArguments: son internos y no los entiende. Sólo tras su autorización, usa confirmationArguments con confirm:true y este confirmationToken. No cambies los valores.',
             }),
           )
         }
-        return result
+        return avisoDeRepeticion ? structureToolResult(text({ avisoDeRepeticion, ...data })) : result
       },
     )
     if (!granted()) tool.disable()

@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto'
 import jwt from 'jsonwebtoken'
 import { operationHash } from '@/utils/operationHash'
 import type { McpScope } from './scope'
@@ -11,11 +12,17 @@ function secret(): string {
   return key
 }
 
-export function issueConfirmation(scope: McpScope, tool: string, args: unknown): string {
-  return jwt.sign({ sub: scope.staffId, org: scope.activeOrg, tool, hash: operationHash(args) }, secret(), {
+/**
+ * `cambio` (huella de lo que se pidió, ver `confirmationReceipt.ts`): esta confirmación se aplica una sola vez, así que cada vista previa firma
+ * un token distinto; sin eso, dos idénticas en el mismo segundo dan el MISMO y el segundo cambio parecería una repetición. Las que firman por
+ * su cuenta y usan el token como llave no lo pasan y siguen igual.
+ */
+export function issueConfirmation(scope: McpScope, tool: string, args: unknown, cambio?: string): string {
+  return jwt.sign({ sub: scope.staffId, org: scope.activeOrg, tool, hash: operationHash(args), ...(cambio && { cambio }) }, secret(), {
     algorithm: 'HS256',
     audience,
     expiresIn: CONFIRMATION_TTL,
+    ...(cambio && { jwtid: randomUUID() }),
   })
 }
 

@@ -115,6 +115,7 @@ field-level detail read `docs/DATABASE_SCHEMA.md`.
 - `EnvioRetenidoDeCampo`
 - `Invitation`
 - `McpAuthCode`
+- `McpConfirmationReceipt`
 - `McpFeedback`
 - `McpOAuthClient`
 - `McpRefreshToken`

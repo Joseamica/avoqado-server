@@ -203,8 +203,8 @@ describe('por el conector de IA', () => {
     expect(final).toMatchObject({ ok: true, imported: 2 })
     expect(await clientas()).toBe(antes + 2)
 
-    // Repetir la misma confirmación no duplica.
-    expect(await confirmar(c, segunda)).toMatchObject({ imported: 0 })
+    // Repetir la misma confirmación no duplica: contesta lo de la primera vez (hz:39ee10e9:D4).
+    expect(await confirmar(c, segunda)).toMatchObject({ imported: 2, alreadyConfirmed: true })
     expect(await clientas()).toBe(antes + 2)
     await c.close()
   })
