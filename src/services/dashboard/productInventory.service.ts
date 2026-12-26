@@ -105,8 +105,8 @@ export async function adjustInventoryStockInTx(
 
   // Update Product.cost if this is a PURCHASE with unitCost. A propósito un costo de 0 NO pisa el costo del producto:
   // una muestra gratis dejaría sus márgenes en 100 %.
-  // Si la cantidad se redondeó a 0 no entró nada: tampoco cambia el costo (hz:19f33a0b:D5).
-  if (data.type === 'PURCHASE' && unitCost?.gt(0) && !newStock.equals(previousStock)) {
+  // Sólo si entró algo: una cantidad que se redondeó a 0, o negativa, tampoco cambia el costo (hz:19f33a0b:D5).
+  if (data.type === 'PURCHASE' && unitCost?.gt(0) && newStock.gt(previousStock)) {
     await tx.product.update({
       where: { id: productId },
       data: {
