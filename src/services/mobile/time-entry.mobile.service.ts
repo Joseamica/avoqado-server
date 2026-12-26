@@ -424,6 +424,9 @@ export async function clockOut(params: ClockOutParams) {
   return updatedEntry
 }
 
+/** `TimeEntry.totalHours` es Decimal(5,2). */
+const MAX_HORAS = 999.99
+
 /** Lo que se necesita de una entrada abierta para cerrarla. */
 export interface EntradaPorCerrar {
   id: string
@@ -478,21 +481,23 @@ export async function cerrarEntrada(
     await db.timeEntryBreak.updateMany({ where: { id: b.id, endTime: null }, data: { endTime: fin } })
   }
   // 3. Las horas, con los descansos como quedaron.
-  // ponytail: un turno con más de 1,000 descansos no existe; si existiera, sus minutos de descanso saldrían cortos.
+  // ponytail: el tope sólo está porque ninguna lectura va sin él; para pasarlo harían falta 2,400 descansos al día durante 41 días.
   const breaks = await db.timeEntryBreak.findMany({
     where: { timeEntryId: entrada.id },
     select: { startTime: true, endTime: true },
-    take: 1000,
+    take: 100_000,
   })
-  // Cada descanso cuenta hasta min(su fin, la salida): un fin que otro POS escribió después de la hora de salida no suma minutos
-  // (código r4 #31).
+  // Cada descanso cuenta sólo lo que cae dentro del turno: ni lo que otro POS escribió después de la hora de salida (código r4 #31)
+  // ni lo anterior a una entrada que un celular adelantado dejó más tarde (hz:47a60776:D1).
   const breakMinutes = breaks.reduce((total, brk) => {
     const fin = Math.min((brk.endTime ?? clockOutTime).getTime(), clockOutTime.getTime())
-    return total + Math.max(0, fin - brk.startTime.getTime()) / 60_000
+    const inicio = Math.max(brk.startTime.getTime(), entrada.clockInTime.getTime())
+    return total + Math.max(0, fin - inicio) / 60_000
   }, 0)
   const totalMinutes = (clockOutTime.getTime() - entrada.clockInTime.getTime()) / 60_000
-  // Nunca negativas: un celular de campo puede mandar su entrada con la hora un poco adelantada.
-  const totalHours = Math.max(0, Number(((totalMinutes - breakMinutes) / 60).toFixed(2)))
+  // Nunca negativas (un celular de campo puede mandar su entrada un poco adelantada) ni más de lo que cabe en la columna: un turno
+  // abierto hace más de 41 días también se tiene que poder cerrar.
+  const totalHours = Math.min(MAX_HORAS, Math.max(0, Number(((totalMinutes - breakMinutes) / 60).toFixed(2))))
   await db.timeEntry.update({ where: { id: entrada.id }, data: { totalHours, breakMinutes: Math.round(breakMinutes) } })
   return true
 }
