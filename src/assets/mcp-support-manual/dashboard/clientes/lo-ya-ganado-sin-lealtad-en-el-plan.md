@@ -8,7 +8,7 @@ task: lo-ya-ganado-sin-lealtad-en-el-plan
 requiredPermissions:
   - loyalty:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: e144aa7e181bb30f973792ff8a4ec0e2c4bc874f
+sourceRef: 7baf36c0d78916f86bd88fc9e4754752187824ac
 keywords:
   - bajé de plan y mis clientes tienen puntos
   - se pierden los puntos si cambio de plan
@@ -40,6 +40,8 @@ Para ver esta parte necesitas permiso para ver la lealtad; para apagarla o prend
 
 - Apagar no borra nada: los puntos y los premios se guardan, y vuelven a servir al prenderlo.
 - Un premio que la caja ya había puesto en una venta se respeta en esa venta, aunque lo apagues en ese momento.
+- Apagar los premios aquí no cambia tu tarjeta de sellos: si vuelves a contratar un plan con lealtad, queda como la tenías.
+- Sale «No pudimos leer lo que tus clientes ya ganaron.»: falló la conexión; toca _Reintentar_.
 - _Lo que tus clientes ya ganaron_ no sale: el plan sí incluye la lealtad (se configura ahí mismo) o ningún cliente tiene puntos ni premios
   por usar.
 - En la caja sale «El programa de lealtad está apagado en esta sucursal. Se prende desde el panel web.»: el dueño apagó _Usar puntos_.

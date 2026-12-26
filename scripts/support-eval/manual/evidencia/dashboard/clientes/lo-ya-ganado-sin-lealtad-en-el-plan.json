@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/clientes/lo-ya-ganado-sin-lealtad-en-el-plan",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "e144aa7e181bb30f973792ff8a4ec0e2c4bc874f",
+  "sourceRef": "7baf36c0d78916f86bd88fc9e4754752187824ac",
   "version": "main",
   "pasos": [
     {
@@ -25,32 +25,32 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 10,
+      "linea": 12,
       "cita": "\"label\": \"Usar puntos\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 15,
+      "linea": 17,
       "cita": "\"label\": \"Usar premios de la tarjeta de sellos\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 21,
+      "linea": 23,
       "cita": "\"off\": \"Listo: ya no se aceptan\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 20,
+      "linea": 22,
       "cita": "\"on\": \"Listo: tus clientes ya los pueden usar\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Loyalty/components/LoGanadoCard.tsx",
-      "linea": 41,
-      "cita": "toast({ title: t(prendido ? 'earned.toasts.on' : 'earned.toasts.off') })"
+      "linea": 38,
+      "cita": "toast({ title: t((cambio.pointsActive ?? cambio.stampsActive) ? 'earned.toasts.on' : 'earned.toasts.off') })"
     }
   ],
   "permisos": [
@@ -62,7 +62,7 @@
     {
       "permiso": "loyalty:update",
       "archivo": "src/pages/Loyalty/components/LoGanadoCard.tsx",
-      "linea": 82
+      "linea": 102
     }
   ],
   "plan": [],
@@ -76,7 +76,12 @@
     {
       "ruta": "Problema: con el plan, o sin nada por usar, no sale",
       "archivo": "src/pages/Loyalty/components/LoGanadoCard.tsx",
-      "linea": 46
+      "linea": 53
+    },
+    {
+      "ruta": "Problema: no se pudo leer",
+      "archivo": "src/locales/es/loyalty.json",
+      "linea": 9
     },
     {
       "ruta": "Problema: quien nunca ganó recibe el aviso del plan",
@@ -86,7 +91,7 @@
     {
       "ruta": "Problema: apagado no se ofrecen los premios",
       "archivo": "avoqado-server/src/services/loyalty/loGanado.service.ts",
-      "linea": 26
+      "linea": 29
     }
   ],
   "aparato": {
@@ -98,7 +103,7 @@
     "estado": "PROBADO",
     "herramienta": "playwright",
     "servidor": "local, base de prueba propia",
-    "fecha": "2026-12-25",
+    "fecha": "2026-12-26",
     "fotos": [
       "docs/audit/2026-12-25-puntos-sin-plan/full-testing/screenshots/panel-01-prendido.png",
       "docs/audit/2026-12-25-puntos-sin-plan/full-testing/screenshots/panel-03-puntos-apagados.png"
