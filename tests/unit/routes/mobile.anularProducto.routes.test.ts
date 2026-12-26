@@ -20,8 +20,8 @@ import { StaffRole } from '@prisma/client'
 import type { NextFunction, Request, Response } from 'express'
 import mobileRouter from '@/routes/mobile.routes'
 import { authenticateTokenMiddleware } from '@/middlewares/authenticateToken.middleware'
-import { fabricaConcede } from '@/lib/permissions'
-import { filaConcede } from '@/lib/permisosDelRol'
+import { fabricaConcede, permisosDeFabrica } from '@/lib/permissions'
+import { filaConcede, listaTrasCambios } from '@/lib/permisosDelRol'
 import { listaExacta } from '@tests/__helpers__/listaExacta'
 import prisma from '@/utils/prismaClient'
 import { voidItems } from '@/services/tpv/order.tpv.service'
@@ -69,6 +69,12 @@ describe('Ruta POST …/items/:itemId/void', () => {
       expect(fabricaConcede(role, 'orders:void')).toBe(true)
     }
     expect(filaConcede(StaffRole.WAITER, listaExacta(StaffRole.WAITER, ['orders:void']), 'orders:void')).toBe(true)
+    // El nombre viejo por sí solo no arrastra al otro, y el editor no deja prenderlo sin lo que necesita.
+    expect(filaConcede(StaffRole.WAITER, listaExacta(StaffRole.WAITER, ['tpv-orders:void']), 'orders:void')).toBe(false)
+    const fabrica = [...permisosDeFabrica(StaffRole.WAITER)]
+    expect(listaTrasCambios(fabrica, { marcar: ['tpv-orders:void'], desmarcar: [] })).toMatchObject({ error: 'EDITOR_DESACTUALIZADO' })
+    const conLasDos = listaTrasCambios(fabrica, { marcar: ['tpv-orders:void', 'orders:void'], desmarcar: [] })
+    expect(filaConcede(StaffRole.WAITER, { exactPermissions: (conLasDos as { lista: string[] }).lista }, 'orders:void')).toBe(true)
   })
 })
 
