@@ -4633,6 +4633,14 @@ router.post(
   refundMobileController.issueAssociatedRefund,
 )
 
+/** De qué cobros de la cuenta saldría la devolución de unos productos (hz:801a9cf9:D2). Sólo lee. */
+router.post(
+  '/venues/:venueId/payments/:paymentId/refund/preview',
+  authenticateTokenMiddleware,
+  checkPermission('payments:read'),
+  refundMobileController.previewRefund,
+)
+
 router.post(
   '/venues/:venueId/exchanges',
   authenticateTokenMiddleware,

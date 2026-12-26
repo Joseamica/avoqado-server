@@ -4234,6 +4234,12 @@ router.post(
   permisoDeReembolsoSegunElCobro({ paymentIdDe: req => req.params.paymentId, entrada: 'PANEL' }),
   refundController.issueRefund,
 )
+router.post(
+  '/venues/:venueId/payments/:paymentId/refund/preview',
+  authenticateTokenMiddleware,
+  checkPermission('payments:read'),
+  refundController.previewRefund,
+)
 // hz:866db0a4:D5: el de arriba sólo anota; éste le pide a Stripe que regrese el dinero de una liga de pago a la tarjeta.
 router.post(
   '/venues/:venueId/payments/:paymentId/card-refund',

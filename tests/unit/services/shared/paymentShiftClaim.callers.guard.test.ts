@@ -80,7 +80,7 @@ const INVENTORY: Record<string, InventoryDecision> = {
     decision: 'include',
     lane: 'issueRefund',
     auditFunction: 'writeRefundInTx',
-    transactionPath: ['writeRefundInTx'],
+    transactionPath: ['writeRefundInTx', 'devolverUnCobroEnTx'],
   },
   'src/services/dashboard/sale-verification.org.dashboard.service.ts#editOrgSaleVerification#confirmation:update:1': {
     decision: 'exclude',
