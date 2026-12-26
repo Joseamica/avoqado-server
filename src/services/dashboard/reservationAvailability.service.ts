@@ -89,7 +89,7 @@ export async function countAppointmentOccupancy(
       },
     }),
   ])
-  return { reservations, holds: holdRows.filter(hold => isLiveSlotHold(hold, checkedAt)).length }
+  return { reservations, holds: holdRows.filter(hold => isLiveSlotHold(hold, checkedAt, args.excludeReservationId)).length }
 }
 
 export interface SlotOptions {
@@ -417,7 +417,7 @@ export async function getAvailableSlots(
     // buffer — dejaría vendible un horario realmente ocupado.
     const overlapping = existingReservations.filter(r => r.startsAt < slotBlockedEnd && (r.blockedEndsAt ?? r.endsAt) > slotStart)
     const overlappingHolds = activeHolds.filter(
-      hold => isLiveSlotHold(hold, checkedAt) && hold.startsAt < slotBlockedEnd && hold.endsAt > slotStart,
+      hold => isLiveSlotHold(hold, checkedAt, options.excludeReservationId) && hold.startsAt < slotBlockedEnd && hold.endsAt > slotStart,
     )
     const overlappingAppointments = overlapping.filter(reservation => reservation.product?.type === 'APPOINTMENTS_SERVICE')
 

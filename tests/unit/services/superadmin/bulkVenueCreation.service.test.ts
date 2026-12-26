@@ -13,6 +13,7 @@ const mockPrisma = {
   venue: {
     create: jest.fn(),
     findMany: jest.fn(),
+    findUnique: jest.fn().mockResolvedValue({ type: 'RESTAURANT' }),
   },
   venueSettings: {
     create: jest.fn(),

@@ -1,14 +1,15 @@
 // «Permisos como Square», fase 2 (hz:e255fb63:D3): el mapa de dependencias del editor.
 import { DEPENDENCIAS_DEL_EDITOR, loQueNecesita, losQueLoNecesitan } from '@/lib/dependenciasDelEditor'
-import { permisosConocidos } from '@/lib/permisosDelRol'
+import { listaTrasCambios, permisosConocidos } from '@/lib/permisosDelRol'
 
 const relaciones = Object.entries(DEPENDENCIAS_DEL_EDITOR).flatMap(([de, a]) => a.map(necesita => [de, necesita] as const))
 
 describe('mapa de dependencias del editor', () => {
   // Medido el 3-dic-2026 al nacer el mapa: 150 relaciones, 126 de ellas ya estaban en el mapa viejo y 24 son nuevas.
   // 18-dic-2026 (hz:30cef9bc:D1): −2 a propósito, «Programar comandos» y «Gestionar geovallas» dejaron de ser casilla.
-  it('trae al menos las 149 relaciones de la auditoría (una dependencia real nueva se agrega; ninguna se pierde sin querer)', () => {
-    expect(relaciones.length).toBeGreaterThanOrEqual(149)
+  // 25-dic-2026 (hz:828283a6:D8): −5 a propósito, casillas que nada revisaba y que salieron del editor.
+  it('trae al menos las 145 relaciones de la auditoría (una dependencia real nueva se agrega; ninguna se pierde sin querer)', () => {
+    expect(relaciones.length).toBeGreaterThanOrEqual(145)
   })
 
   it('ninguna casilla se necesita a sí misma, ni directo ni por cadena (sin ciclos)', () => {
@@ -53,7 +54,15 @@ describe('mapa de dependencias del editor', () => {
       'tables:manage-all',
       'tables:pay-any',
       'tables:update',
-      'tpv-tables:assign',
     ])
+  })
+
+  // hz:828283a6:D8: siguen guardadas en muchos puestos, sin casilla que las apague. Con una relación aquí, apagar la que manda
+  // se rechazaba («Es necesario para…») o, al elegir «Básico», se quedaba prendida.
+  it('una casilla que salió del editor porque nada la revisa no detiene a la que manda', () => {
+    const sinUso = ['tpv-orders:void', 'tpv-tables:assign', 'tpv-products:read', 'settlements:simulate', 'billing:tokens:read']
+    expect(sinUso.filter(p => loQueNecesita(p).length > 0)).toEqual([])
+    const r = listaTrasCambios(['orders:read', 'orders:void', 'tpv-orders:void'], { marcar: [], desmarcar: ['orders:void'] })
+    expect(r).toEqual({ lista: ['orders:read', 'tpv-orders:void'] })
   })
 })

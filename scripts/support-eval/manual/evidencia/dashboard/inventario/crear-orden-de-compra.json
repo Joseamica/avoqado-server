@@ -1,31 +1,31 @@
 {
   "pagina": "dashboard/inventario/crear-orden-de-compra",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83",
+  "sourceRef": "06106697aa4a9584fa1927c7977cb0071b0c0167",
   "version": "main",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 408,
+      "linea": 414,
       "cita": "url: 'inventory/purchase-orders',"
     },
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1190,
+      "linea": 1214,
       "cita": "title: t('sidebar:routes.inventory'),"
     },
     {
       "paso": 1,
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrdersPage.tsx",
-      "linea": 655,
+      "linea": 636,
       "cita": "<Button onClick={handleCreateClick} data-tour=\"po-new-btn\">"
     },
     {
       "paso": 1,
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrdersPage.tsx",
-      "linea": 657,
+      "linea": 638,
       "cita": "{t('create')}"
     },
     {
@@ -193,7 +193,7 @@
     {
       "paso": 4,
       "archivo": "src/pages/Inventory/components/RawMaterialDialog.tsx",
-      "linea": 1193,
+      "linea": 1222,
       "cita": "<FieldLabel htmlFor=\"ivaCompra\" label={t('rawMaterials.ivaCompra.label')} />"
     },
     {
@@ -219,35 +219,47 @@
       "archivo": "src/locales/es/purchaseOrders.json",
       "linea": 138,
       "cita": "\"saveDraft\": \"Guardar como Borrador\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/pages/Inventory/PurchaseOrders/components/POActions.tsx",
+      "linea": 493,
+      "cita": "{t('wizard.submit')}"
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/purchaseOrders.json",
+      "linea": 139,
+      "cita": "\"submit\": \"Crear Orden\","
     }
   ],
   "permisos": [
     {
       "permiso": "inventory:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 1009
+      "linea": 1044
     },
     {
       "permiso": "inventory:create",
       "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
-      "linea": 1052
+      "linea": 1063
     },
     {
       "permiso": "inventory:update",
       "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
-      "linea": 1054
+      "linea": 1065
     }
   ],
   "plan": [
     {
       "featureCode": "INVENTORY_TRACKING",
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrdersPage.tsx",
-      "linea": 629
+      "linea": 610
     },
     {
       "featureCode": "INVENTORY_TRACKING",
       "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
-      "linea": 252
+      "linea": 256
     }
   ],
   "sinInternet": [],
@@ -255,7 +267,7 @@
     {
       "ruta": "Antes: Crear Orden de Compra no tiene candado en la pantalla",
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrdersPage.tsx",
-      "linea": 362
+      "linea": 361
     },
     {
       "ruta": "Paso 5: Crear Orden la guarda ya confirmada, en el mismo guardado; Guardar como Borrador la guarda sin estado (queda en borrador)",
@@ -305,12 +317,12 @@
     {
       "ruta": "IVA: todo ingrediente arranca en 16 %",
       "archivo": "src/pages/Inventory/components/RawMaterialDialog.tsx",
-      "linea": 27
+      "linea": 28
     },
     {
       "ruta": "IVA: las tres opciones de la ficha del ingrediente",
       "archivo": "src/pages/Inventory/components/RawMaterialDialog.tsx",
-      "linea": 26
+      "linea": 27
     },
     {
       "ruta": "IVA: un artículo de reventa toma el IVA de venta de su producto",
@@ -365,22 +377,22 @@
     {
       "ruta": "Problema: texto de Editar tarifas en una orden por renglón",
       "archivo": "src/locales/es/purchaseOrders.json",
-      "linea": 252
+      "linea": 253
     },
     {
       "ruta": "Problema: texto de Editar tarifas en una orden antigua",
       "archivo": "src/locales/es/purchaseOrders.json",
-      "linea": 250
+      "linea": 251
     },
     {
       "ruta": "Detalle: la columna IVA sólo sale en una orden por renglón",
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx",
-      "linea": 834
+      "linea": 934
     },
     {
       "ruta": "Detalle: con dos tasas sale el desglose por tasa",
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx",
-      "linea": 1144
+      "linea": 1255
     },
     {
       "ruta": "Detalle: texto del desglose por tasa",
@@ -395,7 +407,7 @@
     {
       "ruta": "Problema: Dañado y No tramitado quitan el IVA con la tasa de ese renglón",
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx",
-      "linea": 1054
+      "linea": 1165
     },
     {
       "ruta": "Problema: Editar los renglones sólo en borrador o rechazada",
@@ -405,7 +417,7 @@
     {
       "ruta": "Problema: Duplicar",
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrdersPage.tsx",
-      "linea": 555
+      "linea": 536
     },
     {
       "ruta": "Problema: al editar o duplicar, el IVA vigente del artículo",
@@ -415,7 +427,7 @@
     {
       "ruta": "Problema: la orden guardada enseña el IVA que se guardó en cada renglón",
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx",
-      "linea": 882
+      "linea": 991
     },
     {
       "ruta": "Problema: sin permiso para confirmar",
@@ -430,7 +442,7 @@
     {
       "ruta": "Problema: una respuesta que no dice si se guardó deja el guardado sin confirmar",
       "archivo": "src/services/purchaseOrder.service.ts",
-      "linea": 707
+      "linea": 774
     },
     {
       "ruta": "Problema: aparece el aviso con Reintentar",
@@ -440,7 +452,7 @@
     {
       "ruta": "Problema: texto del guardado sin confirmar",
       "archivo": "src/locales/es/purchaseOrders.json",
-      "linea": 358
+      "linea": 404
     },
     {
       "ruta": "Problema: Reintentar repite el mismo envío",
@@ -455,12 +467,12 @@
     {
       "ruta": "Problema: texto del aviso de orden repetida",
       "archivo": "src/locales/es/purchaseOrders.json",
-      "linea": 362
+      "linea": 408
     },
     {
       "ruta": "Problema: texto Sí, crear otra",
       "archivo": "src/locales/es/purchaseOrders.json",
-      "linea": 366
+      "linea": 412
     },
     {
       "ruta": "Problema: cualquier otro error al crear",
@@ -470,7 +482,7 @@
     {
       "ruta": "Problema: texto del error al crear",
       "archivo": "src/locales/es/purchaseOrders.json",
-      "linea": 354
+      "linea": 400
     },
     {
       "ruta": "Problema: Editar sólo trabaja por renglón si la orden ya lo era; una orden antigua sigue en cabecera",
@@ -481,6 +493,16 @@
       "ruta": "Problema: el IVA vigente del artículo se carga sólo al editar una orden por renglón o al Duplicar",
       "archivo": "src/pages/Inventory/PurchaseOrders/components/PurchaseOrderWizard.tsx",
       "linea": 240
+    },
+    {
+      "ruta": "Paso 6: en un borrador, Crear Orden la confirma con la versión que se ve; sólo sale con el permiso de editar",
+      "archivo": "src/pages/Inventory/PurchaseOrders/components/POActions.tsx",
+      "linea": 491
+    },
+    {
+      "ruta": "Problema: texto cuando se pierde la respuesta al crear la orden desde un borrador",
+      "archivo": "src/locales/es/purchaseOrders.json",
+      "linea": 296
     }
   ],
   "aparato": {

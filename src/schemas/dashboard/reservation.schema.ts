@@ -291,6 +291,16 @@ export const reservationModifierSelectionsSchema = z
   )
   .max(100)
 
+/** hz:dfe25992:D27: qué mesas necesita otra reserva a esa hora exacta (o, al editar, en el rato de `reservationId`). */
+export const getReservedTablesQuerySchema = z
+  .object({
+    reservationId: z.string().min(1).optional(),
+    startsAt: z.string().datetime({ offset: true, message: 'La fecha de inicio no es válida' }).optional(),
+    duration: z.coerce.number().int().min(1, 'La duración mínima es 1 minuto').max(1440, 'La duración máxima es 1440 minutos').optional(),
+    productId: z.string().min(1).optional(),
+  })
+  .refine(q => q.reservationId || q.startsAt, { message: 'La fecha de inicio es requerida', path: ['startsAt'] })
+
 export const createReservationBodySchema = z
   .object({
     startsAt: z.coerce.date({ required_error: 'La fecha de inicio es requerida' }),

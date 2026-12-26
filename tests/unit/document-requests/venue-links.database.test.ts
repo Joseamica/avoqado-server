@@ -1,12 +1,9 @@
 /** Real Postgres, explicitly opt-in and restricted to this disposable database. */
 import cuid from 'cuid'
-const databaseUrl = process.env.TEST_DATABASE_URL
-if (databaseUrl) {
-  const url = new URL(databaseUrl)
-  if (!['localhost', '127.0.0.1'].includes(url.hostname) || url.pathname !== '/avoqado_document_links_test_20261018')
-    throw new Error('Unsafe document links database')
-}
-const describeDb = databaseUrl ? describe : describe.skip
+// Con otra base se salta en vez de tronar: «formar» le pone a toda su corrida la de integración. Nunca toca una que no sea la suya.
+const url = process.env.TEST_DATABASE_URL ? new URL(process.env.TEST_DATABASE_URL) : null
+const esLaSuya = !!url && ['localhost', '127.0.0.1'].includes(url.hostname) && url.pathname === '/avoqado_document_links_test_20261018'
+const describeDb = esLaSuya ? describe : describe.skip
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: new (require('@prisma/client').PrismaClient)({

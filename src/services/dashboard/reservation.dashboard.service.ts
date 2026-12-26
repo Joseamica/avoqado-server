@@ -302,6 +302,59 @@ async function validateLegacyStaffMembership(
 export const reservationOverlapSql = (startsAt: Date, blockedEndsAt: Date): Prisma.Sql =>
   Prisma.sql`"startsAt" < ${utcTs(blockedEndsAt)} AND "blockedEndsAt" > ${utcTs(startsAt)}`
 
+export interface RatoDeMesa {
+  /** Al editar: el rato es el de esa reserva, y ella misma no cuenta. Lo demás se ignora. */
+  reservationId?: string
+  startsAt?: Date
+  /** Sin ella, lo que el negocio aparta por omisión. */
+  duration?: number
+  productId?: string
+}
+
+/**
+ * hz:dfe25992:D27: las mesas que otra reserva necesita en ese rato, con la misma regla con la que crear y editar las rechazan, y las
+ * reservas de mesa que todavía no la tienen puesta (las que entran en línea): también van a necesitar una. «De mesa» es la que no es de una
+ * cita, clase o evento que el negocio ofrece hoy, como en el cupo en línea (hz:dfe25992:D22).
+ */
+export async function mesasReservadas(
+  venueId: string,
+  rato: RatoDeMesa,
+): Promise<{ tableIds: string[]; sinMesa: { reservas: number; personas: number } }> {
+  let startsAt = rato.startsAt
+  let blockedEndsAt: Date
+  if (rato.reservationId) {
+    const reserva = await prisma.reservation.findFirst({
+      where: { id: rato.reservationId, venueId },
+      select: { startsAt: true, blockedEndsAt: true },
+    })
+    if (!reserva) throw new NotFoundError('Reservacion no encontrada')
+    ;({ startsAt, blockedEndsAt } = reserva)
+  } else {
+    if (!startsAt) throw new BadRequestError('La fecha de inicio es requerida')
+    const minutos = rato.duration ?? (await getReservationSettings(venueId)).scheduling.defaultDurationMin
+    const buffer = rato.productId ? await resolveBufferAfterMin(prisma, { venueId, productIds: [rato.productId] }) : 0
+    blockedEndsAt = applyBufferToEndsAt(new Date(startsAt.getTime() + minutos * 60_000), buffer)
+  }
+  const porMesa = await prisma.$queryRaw<{ tableId: string | null; reservas: number; personas: number }[]>`
+    SELECT "tableId", COUNT(*)::int AS reservas, SUM("partySize")::int AS personas FROM "Reservation" r
+    WHERE "venueId" = ${venueId}
+      AND ("tableId" IS NOT NULL
+        OR ("classSessionId" IS NULL AND NOT EXISTS (
+          SELECT 1 FROM "Product" p
+          WHERE p."venueId" = r."venueId" AND p.active AND p.type IN ('APPOINTMENTS_SERVICE', 'EVENT', 'CLASS')
+            AND (p.id = r."productId" OR p.id = ANY(r."productIds")))))
+      AND status IN ('PENDING', 'CONFIRMED', 'CHECKED_IN')
+      AND ${reservationOverlapSql(startsAt, blockedEndsAt)}
+      AND id <> ${rato.reservationId ?? ''}
+    GROUP BY "tableId"
+  `
+  const sin = porMesa.find(m => m.tableId === null)
+  return {
+    tableIds: porMesa.flatMap(m => m.tableId ?? []),
+    sinMesa: { reservas: sin?.reservas ?? 0, personas: sin?.personas ?? 0 },
+  }
+}
+
 export interface CreateReservationInput {
   startsAt: Date
   endsAt: Date
@@ -484,8 +537,8 @@ export async function createReservation(
       // hz:fa9494ad:D9: ANTES de los rechazos de agenda (cupo, profesionista ocupada): con la misma cita ya creada, lo primero que
       // ve RECEPCIÓN es su folio, no «el horario está lleno» (Codex p1 #1).
       // Codex r3 #2: también el tipo viejo `SERVICE`, que el POS sigue ofreciendo; nunca las clases.
+      // hz:b0318b41:D1: y una mesa sin servicio.
       const esDeServicio =
-        bookedProductIds.length > 0 &&
         products.length === bookedProductIds.length &&
         products.every(selected => selected.type === 'APPOINTMENTS_SERVICE' || selected.type === 'SERVICE')
       if (context.checkDuplicates && !context.allowDuplicate && esDeServicio) {
@@ -2700,6 +2753,14 @@ async function rescheduleAppointmentWithHold(args: {
     })
     if (!original || original.venueId !== venueId) throw new NotFoundError('Reservacion no encontrada')
 
+    // hz:dfe25992:D31: el navegador puede mandar dos veces la misma confirmación si se cae la conexión. Si ESTE apartado ya la movió, es
+    // «listo» con la reserva de hoy, como al repetir un cambio de clase: no guarda, no avisa y no toca otro apartado. Que ya esté a esa
+    // hora no basta para decirlo: pudo moverla otra pestaña o RECEPCIÓN, con otro servicio. Ni es «listo» si ya la cancelaron o la marcaron.
+    const mismaHora = original.startsAt.getTime() === newStartsAt.getTime()
+    const { confirmationCode, status, startsAt, endsAt } = original
+    const viva = status === 'PENDING' || status === 'CONFIRMED'
+    if (viva && mismaHora && original.changeRequestKey === holdId) return { comoEsta: { confirmationCode, status, startsAt, endsAt } }
+
     const lockedHold = await lockAndValidateRescheduleAppointmentHold(tx, {
       venueId,
       holdId,
@@ -2707,6 +2768,13 @@ async function rescheduleAppointmentWithHold(args: {
       requestedStartsAt: newStartsAt,
       settings,
     })
+
+    // Apartó otra vez la hora que ya tiene (se perdió la respuesta y lo repitió): no hay nada que mover ni que volver a avisar.
+    if (mismaHora) {
+      await tx.slotHold.deleteMany({ where: { venueId, heldForReservationId: reservation.id } })
+      await tx.reservation.update({ where: { id: reservation.id }, data: { changeRequestKey: holdId } })
+      return { comoEsta: { confirmationCode, status, startsAt, endsAt } }
+    }
 
     if (isStaffAware(settings)) {
       if (!lockedHold.staffId) {
@@ -2812,6 +2880,7 @@ async function rescheduleAppointmentWithHold(args: {
         endsAt: lockedHold.endsAt,
         blockedEndsAt: rescheduledBlockedEndsAt,
         duration: reservation.duration,
+        changeRequestKey: holdId,
       },
       include: RESERVATION_INCLUDE,
     })
@@ -2841,6 +2910,8 @@ async function rescheduleAppointmentWithHold(args: {
 
     return { reservation, original, updated, pushRowIds }
   })
+
+  if (result.comoEsta) return result.comoEsta
 
   if (result.pushRowIds.length > 0) {
     publishPushNotification(result.pushRowIds).catch(err =>

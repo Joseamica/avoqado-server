@@ -31,6 +31,7 @@ import {
   createCampaign,
   enqueueCampaign,
   getCampaign,
+  listDeliveries,
   previewSend,
   sendCampaignTest,
   updateCampaign,
@@ -703,6 +704,62 @@ describe('encolar: una transacción con la fila bloqueada', () => {
       nextAttemptAt: null,
     })
     expect(await estado(pendiente.id)).toMatchObject({ status: 'OMITIDO', skipReason: 'campaña cancelada' })
+  })
+})
+
+describe('listDeliveries — a quién no le llegó', () => {
+  it('🔴 quien rebotó sale con su nombre, su negocio y su motivo; el contador y la lista dicen lo mismo', async () => {
+    const campaignId = await campanaEnviando()
+    await delivery(campaignId, 'llega')
+    await delivery(campaignId, 'rebota', { name: 'Ana', vars: { nombre: 'Ana', negocio: 'Estética Ana' } })
+    process.env.CRM_CORREO_PRUEBAS = `${correo('llega')},${correo('rebota')}`
+    send.mockImplementation(async ({ to }: { to: string }) => ({ ok: true, resendId: `re_${to}`, transient: false }))
+    await correrEnvioDeCampanas({ ahora: new Date(), pausaMs: 0 })
+    await procesarAvisoCrm({ type: 'email.bounced', data: { email_id: `re_${correo('rebota')}`, bounce: { type: 'Permanent' } } })
+
+    expect((await getCampaign(campaignId)).contadores).toEqual({ ENVIADO: 1, FALLIDO: 1 })
+    expect(await listDeliveries(campaignId, { estado: 'FALLIDO' })).toEqual({
+      rows: [
+        {
+          email: correo('rebota'),
+          nombre: 'Ana',
+          negocio: 'Estética Ana',
+          motivo: 'Rebotó: esa dirección no existe o no acepta correos',
+        },
+      ],
+      nextCursor: null,
+      hasMore: false,
+    })
+    expect((await listDeliveries(campaignId, { estado: 'OMITIDO' })).rows).toEqual([])
+  })
+
+  it('de página en página salen todas, una vez cada una, aunque el correo traiga puntos, guiones o números', async () => {
+    const campaignId = await campanaEnviando()
+    const alias = ['ana', 'ana.b', 'ana-b', 'ana_b', 'anab', '1ana', 'b+c', 'zoe']
+    for (const a of alias) await delivery(campaignId, a, { status: 'OMITIDO', skipReason: 'BAJA' })
+
+    const vistos: Array<string | null> = []
+    let cursor: string | undefined
+    for (let pagina = 0; pagina < alias.length; pagina++) {
+      const { rows, nextCursor, hasMore } = await listDeliveries(campaignId, { estado: 'OMITIDO', limit: 3, cursor })
+      vistos.push(...rows.map(r => r.email))
+      if (!hasMore) break
+      cursor = nextCursor!
+    }
+    expect(vistos).toHaveLength(alias.length)
+    expect(new Set(vistos)).toEqual(new Set(alias.map(correo)))
+  })
+
+  it('🔴 quien se eliminó del CRM después de encolar sale sin nombre ni correo', async () => {
+    const campaignId = await campanaEnviando()
+    const { id: accountId } = await prisma.crmAccount.create({ data: { name: `Se va ${suffix}`, source: 'MANUAL', stageId } })
+    await delivery(campaignId, 'seva', { status: 'FALLIDO', lastError: 'Rebote permanente', name: 'Se Va', accountId })
+    expect((await listDeliveries(campaignId, { estado: 'FALLIDO' })).rows[0].email).toBe(correo('seva'))
+
+    await prisma.crmAccount.delete({ where: { id: accountId } })
+    expect((await listDeliveries(campaignId, { estado: 'FALLIDO' })).rows).toEqual([
+      { email: null, nombre: null, negocio: null, motivo: 'Se eliminó del CRM' },
+    ])
   })
 })
 

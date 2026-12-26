@@ -19,7 +19,7 @@ import {
   versionDeFabrica,
   versionDelPuesto,
 } from '@/services/dashboard/rolePermission.service'
-import { getEffectiveRolePermissions, permissionListGrants } from '@/lib/permissions'
+import { permissionListGrants, permisosDeFabrica } from '@/lib/permissions'
 import { SIN_PERMISOS, efectivosDeFila, filaConcede, type FilaDeRol } from '@/lib/permisosDelRol'
 
 const VENUE_ID = 'venue-1'
@@ -27,13 +27,7 @@ type Fila = FilaDeRol & { updatedAt: Date }
 let filas: Partial<Record<StaffRole, Fila>> = {}
 let reloj = Date.parse('2026-12-04T10:00:00.000Z')
 
-const exacta = (lista: string[]): Fila => ({
-  permissions: [],
-  deniedPermissions: [],
-  exactPermissions: lista,
-  exactSince: new Date(reloj),
-  updatedAt: new Date(reloj),
-})
+const exacta = (lista: string[]): Fila => ({ exactPermissions: lista, updatedAt: new Date(reloj) })
 const version = (role: StaffRole) => versionDelPuesto(filas[role] ?? null, role)
 const persona = (corePermissions: string[], role: StaffRole = StaffRole.OWNER) => getUserAccess.mockResolvedValue({ role, corePermissions })
 
@@ -55,13 +49,13 @@ beforeEach(() => {
     reloj += 1000
     const datos = filas[role] ? args.update : args.create
     filas[role] = {
-      ...(filas[role] ?? { permissions: [], deniedPermissions: [] }),
+      ...filas[role],
       ...datos,
       updatedAt: new Date(reloj),
     } as Fila
     return { updatedAt: new Date(reloj) }
   })
-  persona(getEffectiveRolePermissions(StaffRole.OWNER, null))
+  persona(permisosDeFabrica(StaffRole.OWNER))
 })
 
 const escritos = () => prismaMock.venueRolePermission.upsert.mock.calls.length
@@ -80,17 +74,18 @@ describe('guardarCambiosDelPuesto', () => {
     const r = await guardar(StaffRole.WAITER, { marcar: [], desmarcar: ['tables:read'] })
     expect(r).toMatchObject({ role: StaffRole.WAITER, listaExacta: true, cambio: true })
     expect(filas.WAITER!.exactPermissions).toEqual(['menu:read', 'orders:read'])
-    expect(filas.WAITER!.exactSince).toBeInstanceOf(Date)
     expect(r.version).toBe(versionDelPuesto(filas.WAITER!, StaffRole.WAITER))
     expect(r.version.startsWith(filas.WAITER!.updatedAt.toISOString() + '|')).toBe(true)
   })
 
-  it('un puesto sin fila parte de lo que la fábrica concede hoy; las columnas viejas quedan en []', async () => {
+  it('un puesto sin fila parte de lo que la fábrica concede hoy; no nombra las columnas viejas', async () => {
     await guardar(StaffRole.VIEWER, { marcar: [], desmarcar: ['reviews:read'] }, versionDeFabrica(StaffRole.VIEWER))
     const args = prismaMock.venueRolePermission.upsert.mock.calls[0][0] as any
-    expect(args.create.permissions).toEqual([])
-    expect(args.create.deniedPermissions).toEqual([])
-    const antes = getEffectiveRolePermissions(StaffRole.VIEWER, null)
+    for (const vieja of ['permissions', 'deniedPermissions', 'exactSince']) {
+      expect(args.create).not.toHaveProperty(vieja)
+      expect(args.update).not.toHaveProperty(vieja)
+    }
+    const antes = permisosDeFabrica(StaffRole.VIEWER)
     const despues = efectivosDeFila(StaffRole.VIEWER, filas.VIEWER)
     expect(permissionListGrants(despues, 'reviews:read')).toBe(false)
     expect(antes.filter(p => p !== 'reviews:read').every(p => permissionListGrants(despues, p))).toBe(true)
@@ -229,7 +224,7 @@ describe('guardarCambiosDelPuesto', () => {
   })
 
   it('🔴 «Todos los permisos» sólo si quien edita lo tiene: un ADMIN sin *:* recibe 403', async () => {
-    persona(getEffectiveRolePermissions(StaffRole.ADMIN, null), StaffRole.ADMIN)
+    persona(permisosDeFabrica(StaffRole.ADMIN), StaffRole.ADMIN)
     filas.MANAGER = exacta(['orders:read'])
     await expect(guardar(StaffRole.MANAGER, { marcar: ['*:*'], desmarcar: [] }, undefined, StaffRole.ADMIN)).rejects.toMatchObject({
       statusCode: 403,
@@ -249,7 +244,7 @@ describe('guardarCambiosDelPuesto', () => {
   })
 
   it('un puesto con *:* que conserva lo sensible no pide tenerlo al quitarle una casilla', async () => {
-    persona(getEffectiveRolePermissions(StaffRole.OWNER, null))
+    persona(permisosDeFabrica(StaffRole.OWNER))
     filas.ADMIN = exacta(['*:*'])
     await guardar(StaffRole.ADMIN, { marcar: [], desmarcar: ['orders:merge'] })
     expect(filaConcede(StaffRole.ADMIN, filas.ADMIN, 'system:manage')).toBe(true)
@@ -280,7 +275,7 @@ describe('guardarCambiosDelPuesto', () => {
   })
 
   it('quien edita su propio puesto no se quita un permiso crítico', async () => {
-    persona(getEffectiveRolePermissions(StaffRole.ADMIN, null), StaffRole.ADMIN)
+    persona(permisosDeFabrica(StaffRole.ADMIN), StaffRole.ADMIN)
     filas.ADMIN = exacta(['settings:manage', 'settings:read', 'teams:read', 'teams:update', 'orders:merge', 'orders:read', 'tables:read'])
     await expect(guardar(StaffRole.ADMIN, { marcar: [], desmarcar: ['teams:update'] }, undefined, StaffRole.ADMIN)).rejects.toThrow(
       /teams:update/,

@@ -248,6 +248,7 @@ describe('revisarReclamos: qué cuentas se leen y qué pasa si una falla (integr
           amountCents: 50_000,
           failureReason: null,
           createdAt: ahora,
+          metadata: {},
           paymentIntentId: processorId,
           chargeAmountCents: 50_000,
           chargeRefundedCents: 50_000,

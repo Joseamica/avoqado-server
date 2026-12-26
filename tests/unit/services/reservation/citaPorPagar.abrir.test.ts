@@ -186,6 +186,9 @@ describe('D7 · abrirCitaPorPagar', () => {
     const ligas = createCheckoutSession.mock.calls[0][1]
     expect(ligas.successUrl).toContain(`reservationId=${abierta.checkout.reservationId}`)
     expect(ligas.cancelUrl).toContain(`reservationId=${abierta.checkout.reservationId}`)
+    // hz:0f02ba7c:D8: sin un sitio reconocido, al volver se abre esta cita con la clave que se guardó.
+    expect(new URL(ligas.successUrl).searchParams.get('manage')).toBe(abierta.checkout.cancelSecret)
+    expect(new URL(ligas.cancelUrl).searchParams.get('manage')).toBe(abierta.checkout.cancelSecret)
 
     expect(createCheckoutSession).toHaveBeenCalledWith(comercio, {
       amount: 25_000,
