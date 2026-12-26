@@ -13,6 +13,7 @@ jest.mock('@/services/email.service', () => ({
 }))
 jest.mock('@/services/dashboard/terminalOrder/puedeSalir', () => ({ porQueNoSale: jest.fn(async () => null) }))
 jest.mock('@/services/shared/cajaPorDefecto', () => ({ cajaPorDefectoDelNegocio: jest.fn(async () => ({ sinCaja: false })) }))
+jest.mock('@/utils/calificacion', () => ({ calificacionAlNacer: jest.fn(async () => ({})) }))
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
 
 import prisma from '@/utils/prismaClient'

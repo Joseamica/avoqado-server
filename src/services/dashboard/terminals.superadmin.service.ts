@@ -34,6 +34,7 @@ import {
 import { esSuperadminDeLaSesion } from '../access/rolVigente'
 import { borrarDisenoAlCambiarDeNegocio, invalidateCustomerDisplayCache } from '@/services/customer-display/customerDisplayVenueChange'
 import { cajaPorDefectoDelNegocio } from '../shared/cajaPorDefecto'
+import { calificacionAlNacer } from '../../utils/calificacion'
 import { subirVersionDeCajas } from '@/services/shared/versionDeCajas'
 import { olvidarCajasAbiertas } from '@/services/shared/cajasAbiertasEnMemoria'
 
@@ -392,6 +393,7 @@ export async function createTerminal(data: {
         model: data.model,
         status: 'INACTIVE', // Default status (will become ACTIVE after activation)
         assignedMerchantIds: data.assignedMerchantIds || [],
+        ...(await calificacionAlNacer(tx, data.venueId)),
       },
       include: {
         venue: {

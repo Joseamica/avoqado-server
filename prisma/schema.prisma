@@ -1424,6 +1424,8 @@ model VenueSettings {
   badReviewThreshold  Int      @default(3)
   badReviewAlertRoles String[] @default(["OWNER", "ADMIN", "MANAGER"])
   googleReviewLink    String? // Raw: full Google review URL OR bare Place ID (normalized to a writereview URL on read)
+  /// Lo que se le pregunta al cliente ya pagado, en la segunda pantalla y en su ticket (Pro). null = la de fábrica de cada pantalla.
+  reviewQuestion      String?
 
   // Inventory
   trackInventory    Boolean       @default(false)

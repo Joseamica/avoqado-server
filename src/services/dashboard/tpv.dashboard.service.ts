@@ -19,6 +19,7 @@ import { ACTIVATABLE_TERMINAL_TYPES, type DeviceManagementDto, toDeviceManagemen
 import emailService from '../email.service'
 import { logAction } from './activity-log.service'
 import { cajaPorDefectoDelNegocio } from '../shared/cajaPorDefecto'
+import { calificacionAlNacer } from '../../utils/calificacion'
 import { subirVersionDeCajas } from '../shared/versionDeCajas'
 import { olvidarCajasAbiertas } from '../shared/cajasAbiertasEnMemoria'
 import { extrasDeLaFicha, type ExtrasDeLaFicha } from './tpvDetailExtras'
@@ -465,6 +466,7 @@ export async function createTpv(venueId: string, payload: CreateTpvBody): Promis
       sinCaja: (await cajaPorDefectoDelNegocio(prisma, venueId, terminalType)).sinCaja,
       status: (status as any) || TerminalStatus.INACTIVE,
       config: configSinLlaveReservada(payload.config) as any,
+      ...(await calificacionAlNacer(prisma, venueId, configSinLlaveReservada(payload.config))),
     },
   })
 

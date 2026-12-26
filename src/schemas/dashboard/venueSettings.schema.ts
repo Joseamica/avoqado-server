@@ -2,6 +2,7 @@
 
 import { z } from 'zod'
 import { validateGoogleReviewLink } from '../../utils/googleReviewLink'
+import { PREGUNTA_DE_CALIFICACION_MAX } from '../../utils/calificacion'
 
 /**
  * Schema for TPV settings update
@@ -106,6 +107,15 @@ export const UpdateVenueSettingsSchema = z.object({
     notifyBadReviews: z.boolean().optional(),
     badReviewThreshold: z.number().int().min(1).max(5).optional(),
     badReviewAlertRoles: z.array(z.enum(['OWNER', 'ADMIN', 'MANAGER', 'CASHIER', 'WAITER', 'KITCHEN', 'HOST', 'VIEWER'])).optional(),
+    reviewQuestion: z
+      .string({ invalid_type_error: 'La pregunta debe ser texto.' })
+      .transform(v => v.replace(/\s+/g, ' ').trim() || null)
+      .refine(
+        v => !v || v.length <= PREGUNTA_DE_CALIFICACION_MAX,
+        `La pregunta puede tener hasta ${PREGUNTA_DE_CALIFICACION_MAX} caracteres.`,
+      )
+      .nullable()
+      .optional(),
     googleReviewLink: z
       .union([
         z.literal('').transform(() => null),
