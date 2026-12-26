@@ -13496,7 +13496,7 @@
       },
       {
         "pagina": "dashboard/menu/poner-foto-a-un-producto",
-        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
+        "sourceRef": "98deb90084736127c1162e44ec94735643ccf9c9"
       },
       {
         "pagina": "dashboard/pagos/enviar-recibo-por-correo",
@@ -15362,7 +15362,7 @@
       },
       {
         "pagina": "dashboard/menu/poner-foto-a-un-producto",
-        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
+        "sourceRef": "98deb90084736127c1162e44ec94735643ccf9c9"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
@@ -15854,7 +15854,7 @@
       },
       {
         "pagina": "dashboard/menu/poner-foto-a-un-producto",
-        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
+        "sourceRef": "98deb90084736127c1162e44ec94735643ccf9c9"
       },
       {
         "pagina": "dashboard/pagos/registrar-pago-manual",
@@ -16020,7 +16020,7 @@
       },
       {
         "pagina": "dashboard/menu/poner-foto-a-un-producto",
-        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
+        "sourceRef": "98deb90084736127c1162e44ec94735643ccf9c9"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/loyalty.json": [
@@ -16068,7 +16068,7 @@
       },
       {
         "pagina": "dashboard/menu/poner-foto-a-un-producto",
-        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
+        "sourceRef": "98deb90084736127c1162e44ec94735643ccf9c9"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
@@ -16724,7 +16724,7 @@
       },
       {
         "pagina": "dashboard/menu/poner-foto-a-un-producto",
-        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
+        "sourceRef": "98deb90084736127c1162e44ec94735643ccf9c9"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/venue.json": [
@@ -17250,7 +17250,7 @@
       },
       {
         "pagina": "dashboard/menu/poner-foto-a-un-producto",
-        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
+        "sourceRef": "98deb90084736127c1162e44ec94735643ccf9c9"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/components/RawMaterialDialog.tsx": [
@@ -17398,7 +17398,7 @@
       },
       {
         "pagina": "dashboard/menu/poner-foto-a-un-producto",
-        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
+        "sourceRef": "98deb90084736127c1162e44ec94735643ccf9c9"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
@@ -17416,7 +17416,7 @@
       },
       {
         "pagina": "dashboard/menu/poner-foto-a-un-producto",
-        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
+        "sourceRef": "98deb90084736127c1162e44ec94735643ccf9c9"
       }
     ],
     "avoqado-web-dashboard:src/pages/Menu/Products/components/MarcaDelProductoField.tsx": [
@@ -17434,7 +17434,7 @@
     "avoqado-web-dashboard:src/pages/Menu/Products/components/VariantRowActions.tsx": [
       {
         "pagina": "dashboard/menu/poner-foto-a-un-producto",
-        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
+        "sourceRef": "98deb90084736127c1162e44ec94735643ccf9c9"
       }
     ],
     "avoqado-web-dashboard:src/pages/Menu/Products/productId.tsx": [
@@ -18594,7 +18594,7 @@
       },
       {
         "pagina": "dashboard/menu/poner-foto-a-un-producto",
-        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
+        "sourceRef": "98deb90084736127c1162e44ec94735643ccf9c9"
       },
       {
         "pagina": "dashboard/mesas/crear-cobro-por-servicio",
