@@ -1,8 +1,16 @@
-import { OnlineOrderStatus, OrderSource, PaymentStatus, type Prisma } from '@prisma/client'
+import { OnlineOrderPaymentMode, OnlineOrderStatus, OrderSource, PaymentStatus, type Prisma } from '@prisma/client'
+import { gastoCreditosDePaquete } from '@/services/credits/paqueteDelPedido'
 import { esVentaCerrada } from '@/services/shared/orderBalance'
 import { comandaRetenida, esperaLlegada } from '../alLlegar/visibilidad'
+import type { CreditoAlDevolver } from '../constants'
 import { salidaALaVista, type SalidaALaVista } from './proyeccion'
 import { esperasDeSalida, tocaAlPagar, type EsperaDeSalida } from './tocaPreparar'
+
+/** El de salida ya pagado que todavía no sale a la barra: si se devuelve completo, «aceptar» lo cierra sin prepararlo. */
+const pagadoSinSalir = (f: { status: OnlineOrderStatus; arrivedAt: Date | null; paymentStatus: PaymentStatus }): boolean =>
+  !f.arrivedAt &&
+  (f.status === OnlineOrderStatus.AWAITING_ARRIVAL ||
+    (f.status === OnlineOrderStatus.PENDING_ACCEPTANCE && esVentaCerrada(f.paymentStatus)))
 
 /**
  * Shake al salir (hz:a5bfc2b4:D1): en qué va, para quien lo mira, un pedido de salida que todavía no sale a la barra. Trae `salida` si está
@@ -15,12 +23,40 @@ export function enEspera(
   e: EsperaDeSalida | undefined,
   ahora: Date,
 ): { salida?: SalidaALaVista; devuelto?: true } {
-  if (!e || f.arrivedAt) return {}
+  if (!e || !pagadoSinSalir(f)) return {}
   const yaEspera = f.status === OnlineOrderStatus.AWAITING_ARRIVAL
-  if (!yaEspera && !(f.status === OnlineOrderStatus.PENDING_ACCEPTANCE && esVentaCerrada(f.paymentStatus))) return {}
   if (e.devuelta) return { devuelto: true }
   if (!e.hoy || !e.sale || (!yaEspera && tocaAlPagar(e, ahora))) return {}
   return { salida: { ...salidaALaVista(e.hoy), sale: e.sale.toISOString() } }
+}
+
+/**
+ * hz:f240839f:D1: al reembolsar en Transacciones un cobro de la CAJA, ¿vuelve solo a su paquete lo que se pagó con él? `REGRESA` tiene
+ * condición, y quien lo enseña la dice: que la VENTA quede devuelta completa (`ventaDevuelta`, sin contar la propina) antes de que se
+ * prepare. `null` si no hay nada que decir: no es un pedido en línea, no gastó créditos o ya regresaron; se pagó con tarjeta en línea (eso lo
+ * contesta `creditoAlDevolver`); o la cuenta tiene un abono y sigue por pagar: devuelto el abono, el pedido vence y su crédito sí regresa.
+ */
+export async function creditoAlDevolverEnCaja(
+  db: Prisma.TransactionClient,
+  i: { venueId: string; paymentId: string },
+): Promise<CreditoAlDevolver | null> {
+  const cobro = await db.payment.findFirst({
+    where: { id: i.paymentId, venueId: i.venueId },
+    select: {
+      order: {
+        select: {
+          id: true,
+          paymentStatus: true,
+          onlineOrder: { select: { paymentMode: true, status: true, arrivedAt: true, salidaDeReservaId: true } },
+        },
+      },
+    },
+  })
+  const venta = cobro?.order
+  const pedido = venta?.onlineOrder
+  if (!pedido || pedido.paymentMode !== OnlineOrderPaymentMode.PAY_AT_PICKUP || !esVentaCerrada(venta.paymentStatus)) return null
+  if (!(await gastoCreditosDePaquete(db, i.venueId, venta.id))) return null
+  return pedido.salidaDeReservaId && pagadoSinSalir({ ...pedido, paymentStatus: venta.paymentStatus }) ? 'REGRESA' : 'NO_REGRESA'
 }
 
 /** Los estados del que ya salió a la barra. «Entregado» es también el que la pasada cerró devuelto. */

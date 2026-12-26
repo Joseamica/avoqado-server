@@ -149,6 +149,7 @@ const LECTORES: Record<string, Decision> = {
   'services/online-ordering/card/refund.service.ts': 'NO-SUMA: busca el cobro de Stripe del pedido por su PaymentIntent',
   'services/online-ordering/card/refundDeLiga.service.ts': 'NO-SUMA: lee por id el cobro de una liga para saber si regresa a la tarjeta',
   'services/online-ordering/paidPickupSync.ts': 'NO-SUMA: existencia de REFUND en cuentas de pedidos para recoger',
+  'services/online-ordering/salida/enEspera.ts': 'NO-SUMA: busca el cobro por id para saber de qué pedido en línea es',
   'services/organization-dashboard/orgInventoryByResponsible.service.ts':
     'NO-SUMA: JOIN sólo para leer el estado de verificación de un SIM',
   'services/partner/partner.service.ts': 'NO-SUMA: método y estado del cobro principal, sin sumas',
@@ -299,6 +300,8 @@ const LECTORES: Record<string, Decision> = {
   'services/tpv/avisoDeCobroTardio.ts': 'IGUAL: importe por id; repetidos sólo con tarjeta',
   'services/tpv/avisoDelBancoComprobado.ts': 'IGUAL: sólo cobros con tarjeta del comercio',
   'services/tpv/avisoDelMotor.ts': 'IGUAL: busca el cobro por el folio del motor',
+  'services/tpv/cuentasPorCobrar.service.ts':
+    'IGUAL: lo que falta de cada cuenta en la lista de la terminal; el anticipo ya pagado lo baja',
   'services/tpv/devolucionDelMotor.ts': 'IGUAL: busca la venta con tarjeta del motor por su folio o su autorización',
   'services/tpv/blumon-webhook.service.ts': 'IGUAL: empareja por operación, referencia y comercio',
   'services/tpv/evidenciaPositivaSql.ts': 'IGUAL: sólo cobros con tarjeta de la solicitud',

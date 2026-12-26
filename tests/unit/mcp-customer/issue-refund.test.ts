@@ -20,6 +20,8 @@ const mockQuedan = jest.fn()
 const mockSinAjuste = jest.fn()
 const mockPaymentFindUnique = jest.fn()
 const mockTarjeta = jest.fn()
+/** hz:f240839f:D1: si lo pagado con un paquete en ese pedido en línea vuelve solo. */
+const mockCredito = jest.fn()
 /** hz:eb3cbbf7:D2: la regla de la venta de tarjetas de regalo (la misma que la terminal). */
 const mockExigirCancelacion = jest.fn()
 
@@ -40,6 +42,7 @@ jest.mock('@/services/giftCards/giftCardCancel.service', () => ({
   ...jest.requireActual('@/services/giftCards/giftCardCancel.service'),
   exigirCancelacionParaDevolverEnTerminal: (...a: unknown[]) => mockExigirCancelacion(...(a as [])),
 }))
+jest.mock('@/services/online-ordering/salida/enEspera', () => ({ creditoAlDevolverEnCaja: (...a: unknown[]) => mockCredito(...(a as [])) }))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...a: unknown[]) => mockAudit(...(a as [])) }))
 jest.mock('@/services/online-ordering/card/refundDeLiga.service', () => ({
   cardRefundDelPago: (...a: unknown[]) => mockTarjeta(...(a as [])),
@@ -106,6 +109,7 @@ beforeEach(() => {
   mockQuedan.mockResolvedValue(45000)
   mockPaymentFindUnique.mockResolvedValue(null)
   mockExigirCancelacion.mockResolvedValue(undefined)
+  mockCredito.mockResolvedValue(null)
 })
 
 describe('hz:3a184f5b:D4: la vista previa mide lo que LE QUEDA al cobro, no su total original', () => {
@@ -453,6 +457,21 @@ describe('issue_refund (critical money write, confirm-gated)', () => {
     const out = parse(await call(base))
     expect(out.preview.saleDeCajonDeEfectivo).toBe(true)
     expect(out.message).toMatch(/cajón/i)
+  })
+
+  it('hz:f240839f:D1: dice si lo pagado con su paquete regresa, con su condición; sin paquete, ni lo menciona', async () => {
+    mockPaymentFindFirst.mockResolvedValue({ ...completedPayment, orderId: 'o1' })
+    const dice = async () => parse(await call(base)).message
+    expect(await dice()).not.toContain('paquete')
+    mockCredito.mockResolvedValue('REGRESA')
+    expect(await dice()).toContain('Cuando toda la venta quede reembolsada antes de que se prepare')
+    // Aquí no se elige la propina: por importe siempre se reparte, así que devolver sólo lo de la venta no la completa.
+    expect(await dice()).toContain('para que la venta quede completa, reembolsa completos todos sus cobros.')
+    expect(await dice()).not.toContain('sin contar la propina')
+    mockCredito.mockResolvedValue('NO_REGRESA')
+    expect(await dice()).toContain('NO regresa solo')
+    expect(mockCredito).toHaveBeenCalledWith(expect.anything(), { venueId: 'v1', paymentId: 'pay-1' })
+    mockPaymentFindFirst.mockReset()
   })
 
   it('un cobro que NO estaba en el cajón (transferencia) no promete mover efectivo', async () => {

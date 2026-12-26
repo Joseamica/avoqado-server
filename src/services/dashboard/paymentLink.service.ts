@@ -1621,7 +1621,7 @@ async function prendaDeLaLiga(link: { id: string; venueId: string; productGroupI
       },
     },
   })
-  if (!grupo || grupo.deletedAt) throw new BadRequestError('Esta liga de pago no está disponible')
+  if (!grupo || grupo.deletedAt) throw new BadRequestError(LIGA_NO_DISPONIBLE)
 
   const conPlan = await venueHasFeatureAccess(link.venueId, 'PRODUCT_VARIANTS')
   const disponibles = conPlan
@@ -1683,6 +1683,7 @@ export async function getPaymentLinkByShortCode(shortCode: string, browserToken?
       // the customer to Stripe-hosted checkout.
       ecommerceMerchant: {
         select: {
+          active: true,
           provider: { select: { code: true } },
         },
       },
@@ -1706,8 +1707,10 @@ export async function getPaymentLinkByShortCode(shortCode: string, browserToken?
 
   // Check if link is active
   if (paymentLink.status !== 'ACTIVE') {
-    throw new BadRequestError(paymentLink.status === 'EXPIRED' ? 'Esta liga de pago ha expirado' : 'Esta liga de pago no está disponible')
+    throw new BadRequestError(paymentLink.status === 'EXPIRED' ? 'Esta liga de pago ha expirado' : LIGA_NO_DISPONIBLE)
   }
+  // hz:5889992b:D1: el dueño desactivó el canal con el que se creó la liga. Se avisa al abrir y no hasta teclear la tarjeta.
+  if (paymentLink.ecommerceMerchant.active === false) throw new BadRequestError(LIGA_NO_DISPONIBLE)
 
   // Check if link has expired
   if (paymentLink.expiresAt && new Date() > paymentLink.expiresAt) {
@@ -1837,6 +1840,7 @@ interface FotoDeCobro {
 
 /** Los caminos que no son Stripe Elements no saben apartar una talla: rechazan la liga por prenda antes de crear nada. */
 const SOLO_EN_SU_PAGINA = 'Esta liga sólo se paga con tarjeta desde su página de pago'
+const LIGA_NO_DISPONIBLE = 'Esta liga de pago no está disponible'
 
 /** Un intento en estos estados todavía se puede confirmar desde la página: recargar devuelve ese mismo. */
 const INTENTO_REUSABLE = new Set(['requires_payment_method', 'requires_confirmation', 'requires_action'])
@@ -2260,8 +2264,8 @@ export async function createStripePaymentIntentForPaymentLink(
   })
 
   if (!paymentLink) throw new NotFoundError('Liga de pago no encontrada')
-  await assertVenueTakesOnlinePayments(paymentLink.venueId)
-  if (paymentLink.status !== 'ACTIVE') throw new BadRequestError('Esta liga de pago no está disponible')
+  await assertVenueTakesOnlinePayments(paymentLink.venueId, paymentLink.ecommerceMerchant.id, LIGA_NO_DISPONIBLE)
+  if (paymentLink.status !== 'ACTIVE') throw new BadRequestError(LIGA_NO_DISPONIBLE)
   if (paymentLink.expiresAt && new Date() > paymentLink.expiresAt) {
     await prisma.paymentLink.update({ where: { id: paymentLink.id }, data: { status: 'EXPIRED' } })
     throw new BadRequestError('Esta liga de pago ha expirado')
@@ -3355,8 +3359,8 @@ export async function createStripeCheckoutForPaymentLink(
 
   if (!paymentLink) throw new NotFoundError('Liga de pago no encontrada')
   if (paymentLink.productGroupId) throw new BadRequestError(SOLO_EN_SU_PAGINA)
-  await assertVenueTakesOnlinePayments(paymentLink.venueId)
-  if (paymentLink.status !== 'ACTIVE') throw new BadRequestError('Esta liga de pago no está disponible')
+  await assertVenueTakesOnlinePayments(paymentLink.venueId, paymentLink.ecommerceMerchant.id, LIGA_NO_DISPONIBLE)
+  if (paymentLink.status !== 'ACTIVE') throw new BadRequestError(LIGA_NO_DISPONIBLE)
   if (paymentLink.expiresAt && new Date() > paymentLink.expiresAt) {
     await prisma.paymentLink.update({ where: { id: paymentLink.id }, data: { status: 'EXPIRED' } })
     throw new BadRequestError('Esta liga de pago ha expirado')
@@ -3545,10 +3549,10 @@ export async function createCheckoutSession(
     throw new NotFoundError('Liga de pago no encontrada')
   }
   if (paymentLink.productGroupId) throw new BadRequestError(SOLO_EN_SU_PAGINA)
-  await assertVenueTakesOnlinePayments(paymentLink.venueId)
+  await assertVenueTakesOnlinePayments(paymentLink.venueId, paymentLink.ecommerceMerchant.id, LIGA_NO_DISPONIBLE)
 
   if (paymentLink.status !== 'ACTIVE') {
-    throw new BadRequestError('Esta liga de pago no está disponible')
+    throw new BadRequestError(LIGA_NO_DISPONIBLE)
   }
 
   // Check expiration
@@ -3732,7 +3736,7 @@ export async function completeCharge(shortCode: string, sessionId: string, _thre
     )
   }
   // hz:77a30fe8:D1: después de mirar la sesión: a quien ya pagó se le dice que ya pagó, no que el negocio no recibe pagos.
-  await assertVenueTakesOnlinePayments(session.paymentLink.venueId)
+  await assertVenueTakesOnlinePayments(session.paymentLink.venueId, session.ecommerceMerchant.id, LIGA_NO_DISPONIBLE)
 
   // Valida el snapshot antes de autorizar en el banco; nunca sustituye al cliente elegido por el pagador.
   const loyaltyCustomerId = await resolvePaymentLinkCustomerId(
@@ -4500,6 +4504,7 @@ export async function sharePaymentLinkViaWhatsapp(venueId: string, linkId: strin
       paymentCount: true,
       expiresAt: true,
       venue: { select: { name: true } },
+      ecommerceMerchant: { select: { active: true } },
     },
   })
 
@@ -4513,6 +4518,10 @@ export async function sharePaymentLinkViaWhatsapp(venueId: string, linkId: strin
   }
   if (!link.isReusable && link.paymentCount > 0) {
     throw new BadRequestError('Esta liga de un solo uso ya fue pagada — crea una nueva')
+  }
+  // hz:5889992b:D1: la página tampoco la abre.
+  if (link.ecommerceMerchant.active === false) {
+    throw new BadRequestError('El canal de cobro de esta liga está desactivado — reactívalo antes de compartirla')
   }
 
   // Resolve customer-facing URL. CHECKOUT_BASE_URL is set per environment
@@ -4585,8 +4594,8 @@ export async function createMercadoPagoPaymentIntentForPaymentLink(
 
   if (!paymentLink) throw new NotFoundError('Liga de pago no encontrada')
   if (paymentLink.productGroupId) throw new BadRequestError(SOLO_EN_SU_PAGINA)
-  await assertVenueTakesOnlinePayments(paymentLink.venueId)
-  if (paymentLink.status !== 'ACTIVE') throw new BadRequestError('Esta liga de pago no está disponible')
+  await assertVenueTakesOnlinePayments(paymentLink.venueId, paymentLink.ecommerceMerchant.id, LIGA_NO_DISPONIBLE)
+  if (paymentLink.status !== 'ACTIVE') throw new BadRequestError(LIGA_NO_DISPONIBLE)
   if (paymentLink.expiresAt && new Date() > paymentLink.expiresAt) {
     await prisma.paymentLink.update({ where: { id: paymentLink.id }, data: { status: 'EXPIRED' } })
     throw new BadRequestError('Esta liga de pago ha expirado')
@@ -4745,7 +4754,7 @@ export async function executeMercadoPagoPaymentForPaymentLink(
     throw new BadRequestError('La sesión no pertenece a esta liga de pago')
   }
   if (session.paymentLink.productGroupId) throw new BadRequestError(SOLO_EN_SU_PAGINA)
-  await assertVenueTakesOnlinePayments(session.paymentLink.venueId)
+  await assertVenueTakesOnlinePayments(session.paymentLink.venueId, session.ecommerceMerchant.id, LIGA_NO_DISPONIBLE)
   if (session.ecommerceMerchant.provider?.code !== 'MERCADO_PAGO') {
     throw new BadRequestError('Esta sesión no usa Mercado Pago')
   }

@@ -2058,6 +2058,20 @@
       "paginas": [
         "tpv/pedidos-en-linea/pedidos-para-la-salida-de-una-clase"
       ]
+    },
+    {
+      "id": "pantalla:cuentas-por-cobrar",
+      "tipo": "pantalla",
+      "nombre": "Cuentas por cobrar",
+      "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarScreen.kt:68",
+      "quienLaVe": "En el inicio, junto a «Cobrar» y con su misma condición (app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt:930); la lista pide `orders:read` y «Cobrar», `payments:create`. Las líneas son del commit 27dfdeef3121fd300c3b4e699297fe3d6f8984ea (hz:0e9fdf20:D11), posterior a la ref de este inventario: su página lleva versionMin.",
+      "equipos": [
+        "PAX",
+        "NEXGO"
+      ],
+      "paginas": [
+        "tpv/cobro/cuentas-por-cobrar"
+      ]
     }
   ]
 }

@@ -598,6 +598,16 @@ export async function toggleEcommerceMerchantStatus(merchantId: string, active: 
     active,
   })
 
+  // hz:5889992b:D1: apagar un canal detiene sus ligas de pago; que quede quién lo hizo.
+  logAction({
+    staffId: getContext()?.userId,
+    venueId: existing.venueId,
+    action: 'ECOMMERCE_MERCHANT_UPDATED',
+    entity: 'EcommerceMerchant',
+    entityId: merchantId,
+    data: { activeBefore: existing.active, active },
+  })
+
   return updated
 }
 
