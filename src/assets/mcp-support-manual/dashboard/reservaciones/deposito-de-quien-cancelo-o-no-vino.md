@@ -10,7 +10,7 @@ featureCode: RESERVATIONS
 gateKind: FEATURE
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 6d4b55f05366307e73883001a49fee0ef5917a98
+sourceRef: 8f05d36681478d5ab11a4d3c81976390c35f5c65
 browserTested: 2026-12-26
 keywords:
   - qué hacemos con sus $300
@@ -57,7 +57,7 @@ Reservaciones es para los negocios que tienen incluida esa función. Decidir sob
 - Si dice «Ya habían contestado…», vale lo que otra persona ya contestó.
 - Si dice «La cita cambió de hora. Revísala antes de decir qué hacemos con su dinero.», no se guardó nada: vuelve a abrirla y contesta con la hora nueva.
 - *Sí vino, pero marqué «No se presentó»*: si la pregunta sigue arriba, toca *Sí vino* y di qué pasó en la caja. Si no, toca *Sí llegó*; si ya se le devolvió, cóbrale completo.
-- *Cancelé la clase*: se les devuelve solo a quienes pagaron en línea, también a quien no se presentó si no te lo quedaste. A quien ya llegó, no. Al cancelarla dice «Devolución en proceso: $… en total de N reservas pagadas en línea.». Si dice «En esta cancelación no se pidió ninguna devolución: revisa cómo quedó cada reserva.», otra persona pudo cancelarla antes. Al quitar a una persona pregunta igual.
+- *Cancelé la clase*: se les devuelve solo a quienes pagaron en línea, también a quien no se presentó si no te lo quedaste. A quien ya llegó, no. Al cancelarla dice «Se pidió devolver $… en total de N reservas pagadas en línea.». Si dice «En esta cancelación no se pidió ninguna devolución: revisa cómo quedó cada reserva.», otra persona pudo cancelarla antes. Al quitar a una persona pregunta igual.
 - En la tablet y en Windows no pregunta al cancelar: si queda sin decidir, contesta aquí.
 
 ## Lo que ve el cliente

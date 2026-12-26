@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98",
+  "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65",
   "version": "develop + rama feat/hz0e9fdf20-d4-deposito (sin publicar)",
   "pasos": [
     {
@@ -292,7 +292,7 @@
       "linea": 458
     },
     {
-      "ruta": "Problema: al terminar de cancelar la clase, «Devolución en proceso…»",
+      "ruta": "Problema: al terminar de cancelar la clase, «Se pidió devolver…»",
       "archivo": "src/locales/es/reservations.json",
       "linea": 460
     },
@@ -390,7 +390,7 @@
   "navegador": {
     "estado": "PROBADO",
     "herramienta": "playwright",
-    "servidor": "SERVIDOR (c74a9d4bc3) y panel (6d4b55f05) de hz:0e9fdf20:D4, y su página de reservas (d0e5943), sobre una base desechable",
+    "servidor": "SERVIDOR (c74a9d4bc3) y panel (6d4b55f05; cancelar la clase y quitar a una persona, otra vez con 8f05d3668) de hz:0e9fdf20:D4, y su página de reservas (d0e5943), sobre una base desechable",
     "fecha": "2026-12-26",
     "fotos": [
       "docs/audit/2026-12-24-deposito-en-linea/full-testing/evidencia/panel/2-pregunta.png",

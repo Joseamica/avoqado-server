@@ -444,17 +444,17 @@
       "linea": 28
     },
     {
-      "ruta": "Problema (hz:0e9fdf20:D4, panel 6d4b55f05): «Devolver depósito» en la reservación",
+      "ruta": "Problema (hz:0e9fdf20:D4, panel 8f05d3668): «Devolver depósito» en la reservación",
       "archivo": "src/locales/es/reservations.json",
       "linea": 203
     },
     {
-      "ruta": "Problema (hz:0e9fdf20:D4, panel 6d4b55f05): pide el permiso de cancelar",
+      "ruta": "Problema (hz:0e9fdf20:D4, panel 8f05d3668): pide el permiso de cancelar",
       "archivo": "src/pages/Reservations/components/DevolverDeposito.tsx",
       "linea": 52
     },
     {
-      "ruta": "Problema (hz:0e9fdf20:D4, panel 6d4b55f05): su cuenta se cancela",
+      "ruta": "Problema (hz:0e9fdf20:D4, panel 8f05d3668): su cuenta se cancela",
       "archivo": "src/locales/es/reservations.json",
       "linea": 248
     },

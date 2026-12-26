@@ -13070,7 +13070,7 @@
     "avoqado-web-dashboard:avoqado-booking-widget/src/components/ManageBooking.tsx": [
       {
         "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       }
     ],
     "avoqado-web-dashboard:avoqado-booking-widget/src/components/ui/PaqueteExtras.tsx": [
@@ -13090,7 +13090,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       }
     ],
     "avoqado-web-dashboard:avoqado-booking-widget/src/lib/credits.ts": [
@@ -13114,7 +13114,7 @@
     "avoqado-web-dashboard:avoqado-booking-widget/src/lib/politica.ts": [
       {
         "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       }
     ],
     "avoqado-web-dashboard:avoqado-booking-widget/src/order/components/CartScreen.tsx (rama feat/hza5bfc2b4-d1, 12b4ed1)": [
@@ -13234,7 +13234,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
@@ -13286,13 +13286,13 @@
     "avoqado-web-dashboard:avoqado-server/src/jobs/reservation-auto-no-show.job.ts": [
       {
         "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/jobs/reservation-checkout-sweep.job.ts": [
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/lib/permissions.ts": [
@@ -13562,7 +13562,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/anticipo-sin-usar",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
@@ -13570,7 +13570,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
@@ -13578,15 +13578,15 @@
       },
       {
         "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/pedir-anticipo-de-una-cita",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
@@ -13746,7 +13746,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/anticipo-sin-usar",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
@@ -13754,7 +13754,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
@@ -13762,11 +13762,11 @@
       },
       {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/pedir-anticipo-de-una-cita",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
@@ -14138,15 +14138,15 @@
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/pedir-anticipo-de-una-cita",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/reservationAvailability.service.ts": [
@@ -14784,25 +14784,25 @@
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/anticipoDelPersonal.service.ts": [
       {
         "pagina": "dashboard/reservaciones/anticipo-sin-usar",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/pedir-anticipo-de-una-cita",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/avisosDeClase.ts": [
       {
         "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/checkIn.service.ts": [
@@ -14812,19 +14812,19 @@
       },
       {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/citaPagada.service.ts": [
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/citaPorPagar.service.ts": [
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/createOrderFromReservation.ts": [
@@ -14850,37 +14850,37 @@
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/cuentaDeLaLlegada.ts": [
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/decisionDelDeposito.ts": [
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/noShowNotices.service.ts": [
       {
         "pagina": "dashboard/reservaciones/anticipo-sin-usar",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/preguntaDelAnticipo.ts": [
       {
         "pagina": "dashboard/reservaciones/anticipo-sin-usar",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/reservationPrepaymentPredicates.ts": [
@@ -15444,7 +15444,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/anticipo-sin-usar",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
@@ -15452,7 +15452,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
@@ -15460,15 +15460,15 @@
       },
       {
         "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/pedir-anticipo-de-una-cita",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
@@ -16228,7 +16228,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/anticipo-sin-usar",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
@@ -16236,7 +16236,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
@@ -16244,11 +16244,11 @@
       },
       {
         "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/lista-de-una-clase",
@@ -16256,7 +16256,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/pedir-anticipo-de-una-cita",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
@@ -16594,7 +16594,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/anticipo-sin-usar",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
@@ -16602,7 +16602,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
@@ -16610,15 +16610,15 @@
       },
       {
         "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/pedir-anticipo-de-una-cita",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
@@ -17746,7 +17746,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/pedir-anticipo-de-una-cita",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/ReservationCalendar.tsx": [
@@ -17766,15 +17766,15 @@
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/ReservationSettings.tsx": [
@@ -17794,7 +17794,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
@@ -17802,7 +17802,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/Waitlist.tsx": [
@@ -17814,7 +17814,7 @@
     "avoqado-web-dashboard:src/pages/Reservations/components/AnticipoCard.tsx": [
       {
         "pagina": "dashboard/reservaciones/pedir-anticipo-de-una-cita",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/components/CambiarDeClase.tsx": [
@@ -17826,7 +17826,7 @@
     "avoqado-web-dashboard:src/pages/Reservations/components/DestinoDelDeposito.tsx": [
       {
         "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/components/DevolverDeposito.tsx": [
@@ -17836,11 +17836,11 @@
       },
       {
         "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/pedir-anticipo-de-una-cita",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/components/EditAvailabilityDialog.tsx": [
@@ -17852,7 +17852,7 @@
     "avoqado-web-dashboard:src/pages/Reservations/components/EditClassSessionDialog.tsx": [
       {
         "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/lista-de-una-clase",
@@ -17862,11 +17862,11 @@
     "avoqado-web-dashboard:src/pages/Reservations/components/PreguntaDelAnticipo.tsx": [
       {
         "pagina": "dashboard/reservaciones/anticipo-sin-usar",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/components/ReservationStaffConfiguration.tsx": [
@@ -17890,11 +17890,11 @@
     "avoqado-web-dashboard:src/pages/Reservations/destinoDelDeposito.ts": [
       {
         "pagina": "dashboard/reservaciones/anticipo-sin-usar",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       }
     ],
     "avoqado-web-dashboard:src/pages/Settings/Billing/History.tsx": [
@@ -18574,7 +18574,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/anticipo-sin-usar",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
@@ -18582,7 +18582,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
@@ -18590,11 +18590,11 @@
       },
       {
         "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/lista-de-una-clase",
@@ -18602,7 +18602,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/pedir-anticipo-de-una-cita",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
@@ -18694,7 +18694,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
-        "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
