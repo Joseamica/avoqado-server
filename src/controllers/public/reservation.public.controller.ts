@@ -418,9 +418,9 @@ const ocupadoAlGuardar = () =>
   new ServiceUnavailableError('Había mucho movimiento al guardar tu cita y no se guardó. Inténtalo de nuevo.', 'APPOINTMENT_BUSY_RETRY')
 
 /** El 409 de «lo que pagas hoy cambió», con la cotización nueva para que la página vuelva a preguntar (r2 #6; hz:ea4f509b:D7 A12). */
-function importeCambiado(cobro: LoQueSeCotiza): ConflictError {
+function importeCambiado(cobro: LoQueSeCotiza, queHacer = 'Revisa el resumen y vuelve a tocar «Reservar cita».'): ConflictError {
   return new ConflictError(
-    `Lo que pagas hoy cambió: ahora son $${cobro.hoy.toDecimalPlaces(2).toFixed(2)}. Revisa el resumen y vuelve a tocar «Reservar cita».`,
+    `Lo que pagas hoy cambió: ahora son $${cobro.hoy.toDecimalPlaces(2).toFixed(2)}. ${queHacer}`,
     'APPOINTMENT_AMOUNT_CHANGED',
     { cobro: cobroParaLaPagina(cobro) },
   )
@@ -430,10 +430,12 @@ function importeCambiado(cobro: LoQueSeCotiza): ConflictError {
  * La clienta confirmó viendo otro «A pagar hoy» (la dueña cambió la regla o un precio con la página abierta, r2 #6): no se guarda nada y
  * la página vuelve a preguntar. Una página vieja no lo manda y sigue como antes.
  */
-function revisarLoQueVio(body: any, cobro: LoQueSeCotiza): void {
-  const otro = (visto: unknown, hoy: Prisma.Decimal) => typeof visto === 'number' && !hoy.toDecimalPlaces(2).equals(visto)
+function revisarLoQueVio(body: any, cobro: LoQueSeCotiza, queHacer?: string): void {
+  // En centavos: precio × lugares llega con basura si la página no lo redondea (325.1 × 3 = 975.3000000000001).
+  const otro = (visto: unknown, hoy: Prisma.Decimal) =>
+    typeof visto === 'number' && !hoy.toDecimalPlaces(2).equals(new Prisma.Decimal(visto).toDecimalPlaces(2))
   // r3 #2: si sólo cambió lo de la cita (p. ej. el precio de un servicio que se paga en el local), también se avisa.
-  if (otro(body.aPagarHoyEsperado, cobro.hoy) || otro(body.aPagarEnLaCitaEsperado, cobro.enLaCita)) throw importeCambiado(cobro)
+  if (otro(body.aPagarHoyEsperado, cobro.hoy) || otro(body.aPagarEnLaCitaEsperado, cobro.enLaCita)) throw importeCambiado(cobro, queHacer)
 }
 
 /**
@@ -2841,6 +2843,8 @@ export async function createClassReservation(
     spotIds?: string[]
     specialRequests?: string
     creditItemBalanceId?: string
+    /** Lo que el CLIENTE leyó que paga hoy por todos sus lugares; si ya es otro, 409 APPOINTMENT_AMOUNT_CHANGED. */
+    aPagarHoyEsperado?: number
   },
   moduleConfig: any,
   hasStripeMerchant: boolean,
@@ -2936,6 +2940,8 @@ export async function createClassReservation(
       // policy resolves to 'required' — the most honest behavior is "your spot is
       // held, you owe $X at the venue" rather than 400'ing the customer.
       const requiresUpfrontCash = policyDemandsUpfrontCash && hasStripeMerchant
+      const total = new Prisma.Decimal(cashPrice).mul(requestedPartySize)
+      const laClaseCompleta = { total, hoy: total, enLaCita: new Prisma.Decimal(0), precioVariable: false }
       const owesAtVenue = policyDemandsUpfrontCash && !hasStripeMerchant
       if (owesAtVenue) {
         logger.warn(
@@ -2992,6 +2998,8 @@ export async function createClassReservation(
         const limites = getStripeChargeBounds()
         if (centavos < limites.min) throw new BadRequestError('El monto es menor al minimo permitido por Stripe')
         if (centavos > limites.max) throw new BadRequestError('El monto excede el maximo permitido por transaccion')
+        // hz:0e9fdf20:D4: como la cita: si el precio cambió con la página abierta, se le avisa y no se aparta nada.
+        revisarLoQueVio(body, { ...laClaseCompleta, forma: 'EN_LINEA' }, 'Revisa el importe y vuelve a confirmar tu reserva.')
       }
 
       const confirmationCode = reservationService.generateConfirmationCode()
@@ -3052,12 +3060,7 @@ export async function createClassReservation(
           depositStatus: requiresUpfrontCash ? 'PENDING' : null,
           // hz:0e9fdf20:D4: la clase se paga completa. `upfrontAmount` no sirve: también se llena con «paga en el estudio».
           ...(requiresUpfrontCash && {
-            cobroAceptado: cobroAceptadoDe({
-              total: new Prisma.Decimal(cashPrice).mul(requestedPartySize),
-              hoy: new Prisma.Decimal(cashPrice).mul(requestedPartySize),
-              enLaCita: new Prisma.Decimal(0),
-              precioVariable: false,
-            }) as unknown as Prisma.InputJsonValue,
+            cobroAceptado: cobroAceptadoDe(laClaseCompleta) as unknown as Prisma.InputJsonValue,
           }),
           confirmedAt: requiresUpfrontCash ? null : autoConfirm ? new Date() : null,
           statusLog: [

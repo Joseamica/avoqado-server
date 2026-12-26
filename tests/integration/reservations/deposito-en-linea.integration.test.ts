@@ -279,6 +279,13 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
   const publica = (c: Pick<Reservation, 'cancelSecret'>, ruta = '') =>
     `/api/v1/public/venues/itest-d4-${RUN}/reservations/${c.cancelSecret}${ruta}`
   const suPagina = async (c: Pick<Reservation, 'cancelSecret'>) => (await request(server).get(publica(c)).expect(200)).body
+  let visitante = 0
+  /** Lo que el CLIENTE manda desde la página. Cada petición, otro visitante: el tope público es por IP. */
+  const enLaPagina = async (ruta: string, cuerpo: object) =>
+    request(server)
+      .post(`/api/v1/public/venues/itest-d4-${RUN}/reservations${ruta}`)
+      .set('cf-connecting-ip', `10.81.0.${++visitante}`)
+      .send(cuerpo)
   const pide = (
     metodo: 'get' | 'post' | 'put' | 'delete',
     url: string,
@@ -480,9 +487,12 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
 
   describe('T1 · lo que el CLIENTE ya pagó completo se sabe, también en una clase', () => {
     /** El alta pública, para 2 personas. */
-    const reservar = async (o: { ajustes?: object; conComercio?: boolean; saldo?: { id: string; customerId: string } } = {}) => {
+    const reservar = async (
+      o: { ajustes?: object; conComercio?: boolean; saldo?: { id: string; customerId: string }; aPagarHoyEsperado?: number } = {},
+    ) => {
       const { id: classSessionId } = await sesion(2)
-      const cuerpo = { classSessionId, guestName: 'Ana', guestPhone: '5512345678', partySize: 2, creditItemBalanceId: o.saldo?.id }
+      const datos = { guestName: 'Ana', guestPhone: '5512345678', partySize: 2, aPagarHoyEsperado: o.aPagarHoyEsperado }
+      const cuerpo = { classSessionId, ...datos, creditItemBalanceId: o.saldo?.id }
       const { id } = await createClassReservation(venueId!, cuerpo, o.ajustes ?? {}, o.conComercio ?? true, o.saldo?.customerId ?? null)
       return leer(id)
     }
@@ -516,6 +526,72 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
       ['política «al llegar»', () => reservar({ ajustes: { payments: { classUpfrontDefault: 'at_venue' } } }), { depositAmount: null }],
     ])('clase «%s»: no guarda nada, porque en línea no pagó', async (_caso, alta, queda) => {
       expect(await alta()).toMatchObject({ depositStatus: null, cobroAceptado: null, ...queda })
+    })
+
+    describe('el DUEÑO cambia el precio con la página abierta', () => {
+      const lugares = { spots: ['t1', 't2'].map(id => ({ id, enabled: true })) }
+      beforeEach(async () => {
+        await ajustar({ publicBookingEnabled: true })
+        provider.createCheckoutSession.mockImplementation(async () => ({ id: `cs_d4_${RUN}_${alAzar()}`, url: 'https://pagar.test/clase' }))
+      })
+      afterEach(() => prisma.product.update({ where: { id: claseId }, data: { price: pesos(250), layoutConfig: Prisma.DbNull } }))
+
+      it.each<[string, object, number, number]>([
+        ['una persona', { partySize: 1 }, 325, 400],
+        ['dos lugares del mapa', { spotIds: ['t1', 't2'] }, 650, 800],
+        ['dos lugares, y vio el precio de uno', { spotIds: ['t1', 't2'] }, 400, 800],
+        ['y su página todavía decía «Pagas en el estudio»', { partySize: 1 }, 0, 400],
+      ])('🔴 de $325 a $400, %s: se le avisa y no se aparta nada; con lo que ya vio, pasa', async (_caso, cuantos, vio, hoy) => {
+        await prisma.product.update({ where: { id: claseId }, data: { price: pesos(400), layoutConfig: lugares } })
+        const { id: classSessionId } = await sesion(2)
+        const pedir = (aPagarHoyEsperado: number) =>
+          enLaPagina('', { classSessionId, guestName: 'Ana', guestPhone: '5512345678', ...cuantos, aPagarHoyEsperado })
+        const suyas = () => prisma.reservation.findMany({ where: { classSessionId }, select: { depositAmount: true } })
+
+        expect(await pedir(vio)).toMatchObject({
+          status: 409,
+          body: {
+            code: 'APPOINTMENT_AMOUNT_CHANGED',
+            message: `Lo que pagas hoy cambió: ahora son $${hoy}.00. Revisa el importe y vuelve a confirmar tu reserva.`,
+            details: { cobro: { aPagarHoy: hoy, aPagarEnLaCita: 0, total: hoy, precioVariable: false, forma: 'EN_LINEA' } },
+          },
+        })
+        expect(await suyas()).toEqual([])
+        expect(provider.createCheckoutSession).not.toHaveBeenCalled()
+
+        expect(await pedir(hoy)).toMatchObject({ status: 201, body: { checkoutUrl: 'https://pagar.test/clase' } })
+        expect(await suyas()).toEqual([{ depositAmount: pesos(hoy) }])
+        expect(provider.createCheckoutSession.mock.calls.map(([, p]) => p.amount)).toEqual([hoy * 100])
+      })
+
+      it.each<[string, number, object]>([
+        ['el mismo precio', 325, { aPagarHoyEsperado: 975 }],
+        ['el mismo precio, con centavos', 110.1, { aPagarHoyEsperado: 330.3 }],
+        // 325.1 × 3 sin redondear: 975.3000000000001.
+        ['el mismo precio, multiplicado sin redondear', 325.1, { aPagarHoyEsperado: 325.1 * 3 }],
+        ['la página publicada hoy no lo manda', 400, {}],
+      ])('%s: reserva como siempre', async (_caso, precio, loQueVio) => {
+        await prisma.product.update({ where: { id: claseId }, data: { price: pesos(precio) } })
+        const { id: classSessionId } = await sesion(2)
+        const alta = await enLaPagina('', { classSessionId, guestName: 'Ana', guestPhone: '5512345678', partySize: 3, ...loQueVio })
+        expect(alta).toMatchObject({ status: 201, body: { checkoutUrl: 'https://pagar.test/clase' } })
+        expect(provider.createCheckoutSession.mock.calls.map(([, p]) => p.amount)).toEqual([Math.round(precio * 300)])
+      })
+
+      it.each<[string, () => Promise<Reservation>, object]>([
+        ['paga en el estudio', () => reservar({ conComercio: false, aPagarHoyEsperado: 325 }), { depositAmount: pesos(500) }],
+        ['con paquete', async () => reservar({ saldo: await paquete(), aPagarHoyEsperado: 325 }), { depositAmount: null }],
+        [
+          'gratis',
+          async () => {
+            await prisma.product.update({ where: { id: claseId }, data: { price: 0 } })
+            return reservar({ aPagarHoyEsperado: 325 })
+          },
+          { depositAmount: null },
+        ],
+      ])('%s: hoy no paga nada en línea y no se compara', async (_caso, alta, queda) => {
+        expect(await alta()).toMatchObject({ status: 'CONFIRMED', depositStatus: null, ...queda })
+      })
     })
 
     const cambiar = async (reservationId: string, rescheduledBy = 'CUSTOMER') =>
@@ -2836,14 +2912,6 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
       await ajustar(DE_FABRICA)
       await prisma.ecommerceMerchant.update({ where: { id: merchantId }, data: { chargesEnabled: true } })
     })
-
-    let n = 0
-    // Cada petición, otro visitante: el tope público es por IP.
-    const enLaPagina = async (ruta: string, cuerpo: object) =>
-      request(server)
-        .post(`/api/v1/public/venues/itest-d4-${RUN}/reservations${ruta}`)
-        .set('cf-connecting-ip', `10.81.0.${++n}`)
-        .send(cuerpo)
 
     const reservarMesa = (loQueVio: object = {}) => {
       const [startsAt, endsAt] = [7, 8].map(h => `${formatInTimeZone(hace(-7 * DIA), ZONA, 'yyyy-MM-dd')}T${h + 12}:00:00-06:00`)
