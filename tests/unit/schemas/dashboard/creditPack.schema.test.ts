@@ -252,7 +252,7 @@ describe('transactionsQuerySchema', () => {
 })
 
 // hz:0f02ba7c:D10: una dirección de regreso que no sirve se cambia por la página general; nunca impide la compra.
-it.each([[{}], [{ successUrl: '/gracias', cancelUrl: '' }]])('la compra pasa con las direcciones de regreso %j', regreso => {
+it.each([[{}], [{ successUrl: '/gracias', cancelUrl: '' }], [{ successUrl: null, cancelUrl: 7 }]])('la compra pasa con las direcciones de regreso %j', regreso => {
   const pedido = { params: { venueSlug: 'estudio', packId: 'p1' }, body: { phone: '+525511111111', ...regreso } }
   expect(publicCheckoutSchema.safeParse(pedido).success).toBe(true)
 })
