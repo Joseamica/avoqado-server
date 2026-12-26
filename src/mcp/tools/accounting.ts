@@ -1745,7 +1745,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
         recibosTimbrados: r.stamped,
         yaTimbrados: r.alreadyStamped,
         errores: r.errors.length > 0 ? r.errors : undefined,
-        nota: 'Idempotente: re-correr no re-timbra. Requiere el CSD activo y la clave de entidad federativa de cada empleado.',
+        nota: 'Re-correr salta los que ya quedaron timbrados. Requiere el CSD activo y la clave de entidad federativa de cada empleado.',
       })
     },
   )

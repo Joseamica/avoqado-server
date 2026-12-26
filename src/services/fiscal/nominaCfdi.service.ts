@@ -2,6 +2,7 @@ import { type Employee, type PayrollLine, type PayrollPeriodicity, type PayrollR
 
 import { BadRequestError } from '../../errors/AppError'
 import logger from '../../config/logger'
+import { looksInternal } from '../../mcp/errors'
 import prisma from '../../utils/prismaClient'
 import { logAction } from '../dashboard/activity-log.service'
 import { resolveScopeOrNull } from './chartOfAccounts.service'
@@ -107,6 +108,19 @@ export function buildPayrollReceiptParams(
   }
 }
 
+const SIN_CONFIRMAR =
+  'No pudimos confirmar si este recibo quedó timbrado, por una falla de conexión. Antes de repetirlo, revísalo en el portal del SAT: podría salir doble.'
+
+/**
+ * Lo que lee la persona (hz:39ee10e9:D8). El rechazo de Facturapi llega como un `Error` a secas y dice qué dato corregir: pasa tal cual.
+ * Lo demás (`fetch` caído, la base, la página de error de un proxy) es técnico y no dice si se alcanzó a timbrar: queda en el log.
+ */
+function errorParaLaPersona(err: unknown): string {
+  const rechazo =
+    err instanceof Error && err.constructor === Error && !looksInternal(err.message) && !err.message.trimStart().startsWith('<')
+  return rechazo ? err.message : SIN_CONFIRMAR
+}
+
 export interface StampPayrollResult {
   needsFiscalSetup: boolean
   needsCsd: boolean
@@ -177,8 +191,9 @@ export async function stampPayrollReceipts(
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err)
       logger.error(`[nomina-cfdi] stamp failed for line ${line.id}: ${msg}`)
-      await prisma.payrollLine.update({ where: { id: line.id }, data: { cfdiStatus: 'ERROR', cfdiError: msg.slice(0, 500) } })
-      base.errors.push({ employeeId: employee.id, nombre: employee.nombre, error: msg.slice(0, 200) })
+      const leido = errorParaLaPersona(err)
+      await prisma.payrollLine.update({ where: { id: line.id }, data: { cfdiStatus: 'ERROR', cfdiError: leido.slice(0, 500) } })
+      base.errors.push({ employeeId: employee.id, nombre: employee.nombre, error: leido.slice(0, 200) })
     }
   }
 
