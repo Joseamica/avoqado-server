@@ -2911,7 +2911,7 @@ async function rescheduleAppointmentWithHold(args: {
     return { reservation, original, updated, pushRowIds }
   })
 
-  if ('comoEsta' in result) return result.comoEsta
+  if (result.comoEsta) return result.comoEsta
 
   if (result.pushRowIds.length > 0) {
     publishPushNotification(result.pushRowIds).catch(err =>
