@@ -13064,7 +13064,7 @@
     "avoqado-web-dashboard:avoqado-booking-widget/src/order/i18n/es.json": [
       {
         "pagina": "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea",
-        "sourceRef": "6551027bc5674a1fd2a035f5879c005f550f9d4d"
+        "sourceRef": "4a30a4bcf321ac07ba1aecbcd6a9111a66cbec54"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
@@ -13290,6 +13290,10 @@
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/middlewares/permisoDeReembolso.middleware.ts": [
+      {
+        "pagina": "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea",
+        "sourceRef": "4a30a4bcf321ac07ba1aecbcd6a9111a66cbec54"
+      },
       {
         "pagina": "dashboard/reembolsos/devolver-liga-de-pago-a-la-tarjeta",
         "sourceRef": "868d9046809f93024510814cd7b13ee8a354601d"
@@ -13602,7 +13606,7 @@
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/onlineOrdering.dashboard.routes.ts": [
       {
         "pagina": "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea",
-        "sourceRef": "6551027bc5674a1fd2a035f5879c005f550f9d4d"
+        "sourceRef": "4a30a4bcf321ac07ba1aecbcd6a9111a66cbec54"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
@@ -14432,7 +14436,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/alLlegar/tarjetaAlLlegar.ts": [
       {
         "pagina": "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea",
-        "sourceRef": "6551027bc5674a1fd2a035f5879c005f550f9d4d"
+        "sourceRef": "4a30a4bcf321ac07ba1aecbcd6a9111a66cbec54"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
@@ -14466,7 +14470,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/card/guards.ts": [
       {
         "pagina": "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea",
-        "sourceRef": "6551027bc5674a1fd2a035f5879c005f550f9d4d"
+        "sourceRef": "4a30a4bcf321ac07ba1aecbcd6a9111a66cbec54"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
@@ -14492,7 +14496,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/card/refund.service.ts": [
       {
         "pagina": "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea",
-        "sourceRef": "6551027bc5674a1fd2a035f5879c005f550f9d4d"
+        "sourceRef": "4a30a4bcf321ac07ba1aecbcd6a9111a66cbec54"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/pedidos-pagados-sin-llegada-registrada",
@@ -14518,7 +14522,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/folios.service.ts": [
       {
         "pagina": "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea",
-        "sourceRef": "6551027bc5674a1fd2a035f5879c005f550f9d4d"
+        "sourceRef": "4a30a4bcf321ac07ba1aecbcd6a9111a66cbec54"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
@@ -15930,7 +15934,7 @@
     "avoqado-web-dashboard:src/locales/es/onlineOrdering.json": [
       {
         "pagina": "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea",
-        "sourceRef": "6551027bc5674a1fd2a035f5879c005f550f9d4d"
+        "sourceRef": "4a30a4bcf321ac07ba1aecbcd6a9111a66cbec54"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
@@ -15982,7 +15986,7 @@
       },
       {
         "pagina": "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea",
-        "sourceRef": "6551027bc5674a1fd2a035f5879c005f550f9d4d"
+        "sourceRef": "4a30a4bcf321ac07ba1aecbcd6a9111a66cbec54"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
@@ -16366,7 +16370,7 @@
       },
       {
         "pagina": "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea",
-        "sourceRef": "6551027bc5674a1fd2a035f5879c005f550f9d4d"
+        "sourceRef": "4a30a4bcf321ac07ba1aecbcd6a9111a66cbec54"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
@@ -17288,7 +17292,7 @@
     "avoqado-web-dashboard:src/pages/OnlineOrdering/components/CardRefundSheet.tsx": [
       {
         "pagina": "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea",
-        "sourceRef": "6551027bc5674a1fd2a035f5879c005f550f9d4d"
+        "sourceRef": "4a30a4bcf321ac07ba1aecbcd6a9111a66cbec54"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/pedidos-pagados-sin-llegada-registrada",
@@ -17298,7 +17302,7 @@
     "avoqado-web-dashboard:src/pages/OnlineOrdering/components/FolioSections.tsx": [
       {
         "pagina": "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea",
-        "sourceRef": "6551027bc5674a1fd2a035f5879c005f550f9d4d"
+        "sourceRef": "4a30a4bcf321ac07ba1aecbcd6a9111a66cbec54"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
@@ -17308,7 +17312,7 @@
     "avoqado-web-dashboard:src/pages/OnlineOrdering/components/InboxTab.tsx": [
       {
         "pagina": "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea",
-        "sourceRef": "6551027bc5674a1fd2a035f5879c005f550f9d4d"
+        "sourceRef": "4a30a4bcf321ac07ba1aecbcd6a9111a66cbec54"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/pedidos-pagados-sin-llegada-registrada",
@@ -17344,7 +17348,7 @@
     "avoqado-web-dashboard:src/pages/Order/OrderDrawerContent.tsx": [
       {
         "pagina": "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea",
-        "sourceRef": "6551027bc5674a1fd2a035f5879c005f550f9d4d"
+        "sourceRef": "4a30a4bcf321ac07ba1aecbcd6a9111a66cbec54"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/pedidos-pagados-sin-llegada-registrada",

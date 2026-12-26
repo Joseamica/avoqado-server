@@ -1857,6 +1857,11 @@ describe('reservation availability controller boundaries', () => {
         expect(next).not.toHaveBeenCalled()
         expect(provider.expireAuthorizationCheckout).not.toHaveBeenCalled()
         expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ checkoutUrl: 'https://pagar/cs_1' }))
+        // hz:0f02ba7c:D8: sin un sitio reconocido, pagar y regresar la llevan a esta reserva, no al calendario.
+        const { successUrl, cancelUrl } = provider.createCheckoutSession.mock.calls[0][1]
+        for (const regreso of [successUrl, cancelUrl]) {
+          expect(new URL(regreso).searchParams.get('manage')).toBe(conAnticipo().cancelSecret)
+        }
       })
 
       // r6 #2: la cancelación cayó justo después de instalar la liga → no se le da a la clienta algo que pagar sobre una cancelada.

@@ -1319,6 +1319,7 @@ export async function createReservation(req: Request, res: Response, next: NextF
           requestedSuccessUrl: req.body.successUrl,
           requestedCancelUrl: req.body.cancelUrl,
           reservationId: reservation.id,
+          cancelSecret: reservation.cancelSecret,
         })
 
         try {
@@ -1733,6 +1734,7 @@ export async function createReservation(req: Request, res: Response, next: NextF
         requestedSuccessUrl: req.body.successUrl,
         requestedCancelUrl: req.body.cancelUrl,
         reservationId: reservation.id,
+        cancelSecret: reservation.cancelSecret,
       })
       const session = await provider.createCheckoutSession(stripeMerchant, {
         amount: stripeAmount,

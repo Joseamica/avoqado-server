@@ -159,6 +159,10 @@ const POR_QUE_NO_LO_ALCANZA: Array<[prefijo: string, razon: string]> = [
     'inicio de sesión de la app del cliente final (verifica con Google); no parte de un negocio',
   ],
   ['mcp/oauth/loginPage.ts', 'la página de login del MCP llama a NUESTRA API'],
+  [
+    'services/dashboard/zonaHoraria.dashboard.service.ts',
+    'zona horaria de una dirección (Google Maps): manda coordenadas y sólo recibe el nombre de la zona; no le escribe a nadie',
+  ],
 ]
 
 describe('candado demo: cada salida al exterior está clasificada (pasada exhaustiva, Codex r6)', () => {

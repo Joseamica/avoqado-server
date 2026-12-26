@@ -10,6 +10,7 @@ import { deshacerCancelaCuentaAjena } from '../../services/reservation/checkIn.s
 import {
   getReservationsQuerySchema,
   getAvailabilityQuerySchema,
+  getReservedTablesQuerySchema,
   getWaitlistQuerySchema,
   getStatsQuerySchema,
   getCalendarQuerySchema,
@@ -62,6 +63,13 @@ router.get(
   checkPermission('reservations:read'),
   validateRequest(z.object({ query: getAvailabilityQuerySchema })),
   controller.getAvailability,
+)
+
+router.get(
+  '/reserved-tables',
+  checkPermission('reservations:read'),
+  validateRequest(z.object({ query: getReservedTablesQuerySchema })),
+  controller.getReservedTables,
 )
 
 // ---- Settings (MUST be before /:id to avoid shadowing) ----
