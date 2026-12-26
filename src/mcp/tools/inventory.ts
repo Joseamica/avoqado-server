@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { Decimal } from '@prisma/client/runtime/library'
 import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
-import { hastaDecimales } from '../decimales'
+import { hastaDecimales, sinRuido } from '../decimales'
 import { createGuard } from '../guard'
 import { text } from '../respond'
 import { operationHash } from '@/utils/operationHash'
@@ -34,6 +34,7 @@ const MOVEMENT_TYPE = {
 } as const
 
 const round2 = (n: number): number => Math.round(n * 100) / 100
+const URGENCIA = { LOW: 'baja', MEDIUM: 'media', HIGH: 'alta', CRITICAL: 'crítica' } as const
 /** Las existencias se guardan con 3 decimales (0.435 kg). */
 const round3 = (n: number): number => Math.round(n * 1000) / 1000
 
@@ -204,14 +205,24 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
       if (entitled.length === 0) {
         return text({ ok: false, planRequired: true, error: await textoDePlanRequerido('AUTO_REORDER', 'El re-orden automático', venueId) })
       }
+      // Lo que se omite se conserva: se enseña cómo QUEDA todo, y si alguien lo movió se vuelve a enseñar (hz:39ee10e9:D4, Codex r12 #9).
+      const current = await getAutoReorderConfig(venueId)
+      const otro = cayoEnOtro(current)
+      if (otro) return otro
       if (!confirm) {
-        const current = await getAutoReorderConfig(venueId)
+        const queda = {
+          dailyCapMxn: dailyCapMxn === undefined ? current.dailyCapMxn : dailyCapMxn,
+          minUrgency: minUrgency ?? current.minUrgency,
+        }
+        const tope = (n: number | null) => (n === null ? 'sin tope' : `$${n} al día`)
         // High-impact: turning this ON makes the nightly job prepare purchase orders. Never on a vague request.
         return text({
           ok: false,
           requiresConfirmation: true,
           change: { label: 'Auto-reorden', from: current.enabled ? 'ON' : 'OFF', to: enabled ? 'ON' : 'OFF' },
-          message: `Esto ${enabled ? 'ENCENDERÁ' : 'apagará'} el re-orden automático${enabled ? ' — el reorden preparará órdenes de compra para que el gerente las revise y envíe' : ''}. Confirma con el operador; luego vuelve a llamar con confirm:true.`,
+          dailyCap: { from: current.dailyCapMxn, to: queda.dailyCapMxn },
+          minUrgencyChange: { from: current.minUrgency, to: queda.minUrgency },
+          message: `Esto ${enabled ? 'ENCENDERÁ' : 'apagará'} el re-orden automático${enabled ? ' — el reorden preparará órdenes de compra para que el gerente las revise y envíe' : ''}. Tope de gasto: ${tope(current.dailyCapMxn)} → ${tope(queda.dailyCapMxn)}. Urgencia mínima: ${URGENCIA[current.minUrgency]} → ${URGENCIA[queda.minUrgency]}. Confirma con el operador; luego vuelve a llamar con confirm:true.`,
         })
       }
       try {
@@ -236,6 +247,7 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
       name: z.string().min(1).describe('Product name or part of it'),
       delta: z
         .number()
+        .transform(sinRuido)
         .refine(...hastaDecimales(3))
         .describe('Stock CHANGE: positive adds (50 received), negative subtracts (-10 waste). NOT the new total.'),
       type: z
@@ -960,11 +972,13 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
             factorToBase: z
               .number()
               .positive()
+              .transform(sinRuido)
               .refine(...hastaDecimales(6))
               .describe('Cuántas unidades BASE hay en 1 de esta presentación'),
             tareWeight: z
               .number()
               .min(0)
+              .transform(sinRuido)
               .refine(...hastaDecimales(6))
               .nullable()
               .optional()
@@ -1158,6 +1172,10 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
       // D14: con el insumo en negativo (una venta por receta restó sin existencia), lo liberado paga primero esa deuda.
       const deuda = Math.max(0, -Number(batch.rawMaterial.currentStock ?? 0))
       const paraDeuda = Math.min(deuda, remaining)
+      // Sólo un lote en venta sale del disponible; el caducado o agotado ya no contaba (`quarantineBatch`; hz:39ee10e9:D4, Codex r12 #6).
+      const sale = batch.status === 'ACTIVE' && remaining > 0
+      const otro = cayoEnOtro([batch.status, sale])
+      if (otro) return otro
       if (!confirm) {
         return text({
           ok: false,
@@ -1170,7 +1188,7 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
             to: isQuarantine ? 'Retenido' : 'Se resuelve según caducidad y remanente',
           },
           message: isQuarantine
-            ? `Esto RETIENE el lote ${batch.batchNumber} de "${batch.rawMaterial.name}" y descuenta ${remaining} ${batch.unit} del disponible. Confirma con el operador; luego vuelve a llamar con confirm:true.`
+            ? `Esto RETIENE el lote ${batch.batchNumber} de "${batch.rawMaterial.name}" y ${sale ? `descuenta del disponible lo que le quede (hoy, ${remaining} ${batch.unit})` : 'no cambia el disponible: ese lote ya no contaba'}. Confirma con el operador; luego vuelve a llamar con confirm:true.`
             : paraDeuda > 0
               ? `Esto LIBERA el lote ${batch.batchNumber} de "${batch.rawMaterial.name}" y regresa ${remaining} ${batch.unit}: ${paraDeuda} ${batch.unit} cubren lo que se vendió sin existencia (el insumo está en ${Number(batch.rawMaterial.currentStock)} ${batch.unit}) y ${remaining - paraDeuda} ${batch.unit} quedan disponibles (salvo que ya haya caducado, en cuyo caso queda como caducado y no regresa). Confirma con el operador; luego vuelve a llamar con confirm:true.`
               : `Esto LIBERA el lote ${batch.batchNumber} de "${batch.rawMaterial.name}" y regresa ${remaining} ${batch.unit} al disponible (salvo que ya haya caducado, en cuyo caso queda como caducado y no regresa). Confirma con el operador; luego vuelve a llamar con confirm:true.`,

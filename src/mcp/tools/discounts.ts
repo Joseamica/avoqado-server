@@ -2,7 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
-import { hastaDecimales } from '../decimales'
+import { hastaDecimales, sinRuido } from '../decimales'
 import { createGuard } from '../guard'
 import { text } from '../respond'
 import { auditMcpWrite } from '../audit'
@@ -140,11 +140,24 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
       value: z
         .number()
         .min(0)
+        .transform(sinRuido)
         .refine(...hastaDecimales(4))
         .describe('For percentage: 0–100. For fixed_amount: money off. For comp: ignored.'),
       description: z.string().optional().describe('Description'),
-      minPurchase: z.number().min(0).refine(isWholeCents, 'Hasta 2 decimales').optional().describe('Minimum purchase amount to qualify'),
-      maxDiscount: z.number().min(0).refine(isWholeCents, 'Hasta 2 decimales').optional().describe('Maximum discount amount (cap)'),
+      minPurchase: z
+        .number()
+        .min(0)
+        .transform(sinRuido)
+        .refine(isWholeCents, 'Hasta 2 decimales')
+        .optional()
+        .describe('Minimum purchase amount to qualify'),
+      maxDiscount: z
+        .number()
+        .min(0)
+        .transform(sinRuido)
+        .refine(isWholeCents, 'Hasta 2 decimales')
+        .optional()
+        .describe('Maximum discount amount (cap)'),
       automatic: z.boolean().optional().describe('Apply automatically when conditions are met'),
       confirm: z.boolean().optional().describe('Required to actually create an AUTOMATIC discount; without it you get a preview'),
     },
@@ -226,7 +239,13 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
       code: z.string().min(2).describe('The coupon code customers will type, e.g. "VERANO20"'),
       maxUses: limiteDeUsos.optional().describe('Total redemptions allowed, 1 or more (omit = unlimited)'),
       maxUsesPerCustomer: limiteDeUsos.optional().describe('Redemptions allowed per customer, 1 or more'),
-      minPurchase: z.number().min(0).refine(isWholeCents, 'Hasta 2 decimales').optional().describe('Minimum purchase to redeem'),
+      minPurchase: z
+        .number()
+        .min(0)
+        .transform(sinRuido)
+        .refine(isWholeCents, 'Hasta 2 decimales')
+        .optional()
+        .describe('Minimum purchase to redeem'),
       validFrom: z.string().optional().describe('Valid from — AAAA-MM-DD (venue-local start of day) or full ISO 8601'),
       validUntil: z.string().optional().describe('Valid until — AAAA-MM-DD (venue-local end of day) or full ISO 8601'),
       confirm: z.boolean().optional().describe('Required to actually create the coupon; without it you get a preview'),
@@ -299,10 +318,11 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
             discount: matches[0].name,
             maxUses: maxUses ?? null,
             maxUsesPerCustomer: maxUsesPerCustomer ?? null,
+            minPurchase: minPurchase ?? null,
             validFrom: vf?.toISOString() ?? null,
             validUntil: vu?.toISOString() ?? null,
           },
-          message: `Vas a crear el cupón "${normalizedCode}" sobre el descuento "${matches[0].name}" — los clientes podrán canjearlo de inmediato. Confirma con confirm:true.`,
+          message: `Vas a crear el cupón "${normalizedCode}" sobre el descuento "${matches[0].name}"${minPurchase ? `, con compra mínima de $${minPurchase.toFixed(2)}` : ''} — los clientes podrán canjearlo de inmediato. Confirma con confirm:true.`,
         })
       }
 

@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { ReferralRewardType, ReferralRewardRecurrence } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
-import { hastaDecimales } from '../decimales'
+import { hastaDecimales, sinRuido } from '../decimales'
 import { createGuard } from '../guard'
 import { cayoEnOtro } from '../loQueSeVio'
 import { text } from '../respond'
@@ -34,6 +34,7 @@ const tierRewardShape = {
     .number()
     .min(0)
     .max(100)
+    .transform(sinRuido)
     .refine(...hastaDecimales(2))
     .optional()
     .describe('Porcentaje del premio (0-100). Requerido para PERCENT_COUPON / PERMANENT_DISCOUNT'),
@@ -212,6 +213,7 @@ export function registerReferralTools(server: McpServer, scope: McpScope) {
         .number()
         .min(0)
         .max(100)
+        .transform(sinRuido)
         .refine(...hastaDecimales(2))
         .optional()
         .describe('% de descuento que recibe el nuevo cliente referido en su primera compra'),

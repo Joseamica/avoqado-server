@@ -4,7 +4,7 @@ import { Unit } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
-import { hastaDecimales } from '../decimales'
+import { hastaDecimales, sinRuido } from '../decimales'
 import { createGuard } from '../guard'
 import { text } from '../respond'
 import { planGateMessage } from '../planGate'
@@ -414,6 +414,7 @@ export function registerRecipeTools(server: McpServer, scope: McpScope) {
             quantity: z
               .number()
               .positive()
+              .transform(sinRuido)
               .refine(...hastaDecimales(3))
               .describe(`How much of it PER RECIPE (min ${MIN_STORABLE_RECIPE_QUANTITY}, up to 3 decimals)`),
             unit: z

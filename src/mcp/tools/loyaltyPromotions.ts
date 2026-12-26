@@ -13,8 +13,9 @@ import {
   listLoyaltyPromotions,
   validarNuevaPromocion,
   type NewLoyaltyPromotionInput,
+  productosDeCategorias,
 } from '@/services/loyalty/promotions/loyaltyPromotion.service'
-import { siSeRepite } from '../loQueSeVio'
+import { cayoEnOtro, siSeRepite } from '../loQueSeVio'
 
 /**
  * Promociones de lealtad (días de sellos/puntos dobles). Sólo el MCP libre: NO están en src/mcp/directory/catalog.ts.
@@ -143,19 +144,23 @@ export function registerLoyaltyPromotionTools(server: McpServer, scope: McpScope
       if (gate) return text({ ok: false, planRequired: true, error: gate })
       const input = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined)) as unknown as NewLoyaltyPromotionInput
 
+      // Lectura directa (nunca get-or-create): la vista previa no debe prender nada.
+      let validado
+      try {
+        validado = await validarNuevaPromocion(venueId, input) // las mismas reglas que el alta: no se promete lo que se rechazaría
+      } catch (err) {
+        return text({ ok: false, error: (err as Error).message })
+      }
+      const cfg = await prisma.loyaltyConfig.findFirst({
+        where,
+        select: { active: true, stampsEnabled: true, pointsPerDollar: true, pointsPerVisit: true },
+      })
+      const preview = vistaPrevia(validado.v, input.startDate, input.endDate ?? null, cfg)
+      // Lo que da hoy (sellos, puntos) y los productos que guarda de cada categoría se atan: si alguien los movió, es otra promoción
+      // (hz:39ee10e9:D4, Codex r12 #8).
+      const otro = cayoEnOtro([preview, await productosDeCategorias(prisma, venueId, validado.v.categoryIds)])
+      if (otro) return otro
       if (!confirm) {
-        // Lectura directa (nunca get-or-create): la vista previa no debe prender nada.
-        let validado
-        try {
-          validado = await validarNuevaPromocion(venueId, input) // las mismas reglas que el alta: no se promete lo que se rechazaría
-        } catch (err) {
-          return text({ ok: false, error: (err as Error).message })
-        }
-        const cfg = await prisma.loyaltyConfig.findFirst({
-          where,
-          select: { active: true, stampsEnabled: true, pointsPerDollar: true, pointsPerVisit: true },
-        })
-        const preview = vistaPrevia(validado.v, input.startDate, input.endDate ?? null, cfg)
         siSeRepite()
         return text({
           ok: false,

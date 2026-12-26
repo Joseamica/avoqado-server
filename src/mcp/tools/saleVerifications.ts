@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { hasPermission } from '@/services/access/access.service'
 import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
+import { sinRuido } from '../decimales'
 import { ScopeError, enforceWriteScope } from '../guard'
 import { cayoEnOtro } from '../loQueSeVio'
 import { text } from '../respond'
@@ -404,6 +405,7 @@ export function registerSaleVerificationTools(server: McpServer, scope: McpScope
       amount: z
         .number()
         .min(0)
+        .transform(sinRuido)
         .refine(isWholeCents, 'Hasta 2 decimales')
         .optional()
         .describe('New amount in PESOS (major units), e.g. 250'),

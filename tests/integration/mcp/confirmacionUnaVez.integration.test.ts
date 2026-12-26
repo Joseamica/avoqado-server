@@ -22,6 +22,7 @@ import { registerLoyaltyTools } from '@/mcp/tools/loyalty'
 import { registerLoyaltyPromotionTools } from '@/mcp/tools/loyaltyPromotions'
 import { registerOrderTools } from '@/mcp/tools/orders'
 import { registerPaymentLinkTools } from '@/mcp/tools/paymentLinks'
+import { registerPassIntegrationTools } from '@/mcp/tools/passIntegrations'
 import { registerPaymentTools } from '@/mcp/tools/payments'
 import { registerProductVariantTools } from '@/mcp/tools/productVariants'
 import { registerPromotionTools } from '@/mcp/tools/promotions'
@@ -30,6 +31,7 @@ import { registerReferralTools } from '@/mcp/tools/referrals'
 import { registerReservationTools } from '@/mcp/tools/reservations'
 import { registerScreenLockTools } from '@/mcp/tools/screenLock'
 import { registerServiceChargeTools } from '@/mcp/tools/service-charges'
+import { registerStaffTools } from '@/mcp/tools/staff'
 import { runWithContext, type RequestCancellation } from '@/observability/executionContext'
 import prisma from '@/utils/prismaClient'
 import jwt from 'jsonwebtoken'
@@ -46,6 +48,7 @@ const corePermissions = [
   'creditPacks:sell',
   'orders:update',
   'discounts:create',
+  'coupons:create',
   'payment-link:create',
   'payment-link:update',
   'payment:create-manual',
@@ -59,6 +62,9 @@ const corePermissions = [
   'tpv-settings:update',
   'reservations:update',
   'referral:configure',
+  'reservations:cancel',
+  'reservations:manage-passes',
+  'attendance:manage',
 ]
 let staffId: string
 let categoryId: string
@@ -160,6 +166,9 @@ afterAll(async () => {
   await prisma.paymentLink.deleteMany({ where: { venueId } })
   await prisma.ecommerceMerchant.deleteMany({ where: { venueId } })
   await prisma.promotion.deleteMany({ where: { venueId } })
+  await prisma.reservation.deleteMany({ where: { venueId } })
+  await prisma.timeEntry.deleteMany({ where: { venueId } })
+  await prisma.aggregatorCapacityRule.deleteMany({ where: { venueId } })
   await prisma.loyaltyPromotion.deleteMany({ where: { venueId } })
   await prisma.discount.deleteMany({ where: { venueId } })
   await prisma.mcpConfirmationReceipt.deleteMany({ where: { orgId: venueId } })
@@ -1157,6 +1166,9 @@ describe('perdió la respuesta y pide otra vista previa', () => {
     ['configure_loyalty', { redemptionRate: 0.00015 }, { redemptionRate: 0.0015 }],
     ['configure_loyalty', { stampRewardValue: 10.075 }, { stampRewardValue: 10.07 }],
     ['configure_reservations', { depositFixedAmount: 10.075 }, { depositFixedAmount: 1.1 }],
+    ['configure_reservations', { depositPercentage: 12.5 }, { depositPercentage: 12 }],
+    ['configure_reservations', { noShowFeePercent: 12.5 }, { noShowFeePercent: 12 }],
+    ['configure_reservations', { creditLateRefundPercent: 12.5 }, { creditLateRefundPercent: 12 }],
     ['configure_referral', { newCustomerDiscountPercent: 12.345 }, { newCustomerDiscountPercent: 12.34 }],
     ['configure_referral', { tiers: [{ tier: 1, rewardType: 'PERCENT_COUPON', rewardPercent: 12.345 }] }, null],
     ['create_discount', { name: 'Tercio', type: 'percentage', value: 100 / 3, automatic: true }, { value: 33.3333 }],
@@ -1179,6 +1191,201 @@ describe('perdió la respuesta y pide otra vista previa', () => {
     ])
     expect((await todas(tool, { venueId, ...mal })).lanzado).toContain('decimales')
     if (bien) expect((await todas(tool, { venueId, ...mal, ...bien })).lanzado ?? '').not.toContain('decimales')
+  })
+
+  it('1.2 − 0.9 es 0.3, no «demasiados decimales»: se enseña y se guarda 0.3 (Codex r12 #4)', async () => {
+    const { id: productId, name } = await producto()
+    const vista = await asistente('adjust_stock', { venueId, name, delta: 1.2 - 0.9 })
+    expect(vista.change).toMatchObject({ from: 0, to: 0.3 })
+    expect(await confirmar(asistente, 'adjust_stock', vista)).toMatchObject({ ok: true })
+    expect(Number((await prisma.inventory.findUniqueOrThrow({ where: { productId } })).currentStock)).toBe(0.3)
+  })
+
+  it('la cita se cancela a la hora que se VIO: si la movieron, no (Codex r12 #2)', async () => {
+    const recepcion = await conectar([registerReservationTools])
+    const startsAt = new Date(Date.now() + 3 * 86_400_000)
+    const endsAt = new Date(startsAt.getTime() + 3_600_000)
+    const confirmationCode = unico('RES-')
+    const cita = await prisma.reservation.create({
+      data: { venueId, confirmationCode, status: 'CONFIRMED', startsAt, endsAt, blockedEndsAt: endsAt, duration: 60, guestName: 'Ana' },
+    })
+    const vista = await recepcion('cancel_reservation', { venueId, confirmationCode })
+    expect(vista).toMatchObject({ requiresConfirmation: true })
+    const otroDia = (d: Date) => new Date(d.getTime() + 86_400_000)
+    await prisma.reservation.update({
+      where: { id: cita.id },
+      data: { startsAt: otroDia(startsAt), endsAt: otroDia(endsAt), blockedEndsAt: otroDia(endsAt) },
+    })
+    expect(await confirmar(recepcion, 'cancel_reservation', vista)).toMatchObject({ ok: false, stale: true })
+    expect((await prisma.reservation.findUniqueOrThrow({ where: { id: cita.id } })).status).toBe('CONFIRMED')
+    const otra = await recepcion('cancel_reservation', { venueId, confirmationCode })
+    expect(await confirmar(recepcion, 'cancel_reservation', otra)).toMatchObject({ ok: true })
+    expect((await prisma.reservation.findUniqueOrThrow({ where: { id: cita.id } })).status).toBe('CANCELLED')
+    // Se perdió la respuesta y repite la misma: contesta lo de antes, aunque la cita ya esté cancelada.
+    expect(await confirmar(recepcion, 'cancel_reservation', otra)).toMatchObject({ ok: true })
+  })
+
+  it('la checada agregada por error se quita con su confirmación; si cambió su revisión, no (Codex r12 #5)', async () => {
+    const gerente = await conectar([registerStaffTools])
+    const persona = await prisma.staff.create({ data: { email: `${unico('p')}@staff.test`, firstName: 'Ana', lastName: 'Y' } })
+    const checada = () =>
+      prisma.timeEntry.create({
+        data: {
+          venueId,
+          staffId: persona.id,
+          clockInTime: new Date('2026-12-19T15:00:00Z'),
+          clockOutTime: new Date('2026-12-19T23:00:00Z'),
+          status: 'CLOCKED_OUT',
+          agregadaAMano: true,
+        },
+      })
+    const pedir = (timeEntryId: string) => gerente('remove_added_time_entry', { venueId, timeEntryId })
+    const queda = (id: string) => prisma.timeEntry.count({ where: { id } })
+    try {
+      const cambiada = await checada()
+      const vista = await pedir(cambiada.id)
+      expect(vista.confirmationArguments).toMatchObject({ revision: 'PENDING' })
+      await prisma.timeEntry.update({ where: { id: cambiada.id }, data: { validationStatus: 'REJECTED' } })
+      expect((await confirmar(gerente, 'remove_added_time_entry', vista)).ok).toBe(false)
+      expect(await queda(cambiada.id)).toBe(1)
+      const buena = await checada()
+      expect(await confirmar(gerente, 'remove_added_time_entry', await pedir(buena.id))).toMatchObject({ ok: true })
+      expect(await queda(buena.id)).toBe(0)
+    } finally {
+      await prisma.timeEntry.deleteMany({ where: { staffId: persona.id } })
+      await prisma.staff.delete({ where: { id: persona.id } })
+    }
+  })
+
+  it('retener un lote caducado no anuncia que baja el disponible; si caducó mientras tanto, se vuelve a enseñar (Codex r12 #6)', async () => {
+    const insumo = await prisma.rawMaterial.create({
+      data: {
+        venueId,
+        name: unico('Leche'),
+        sku: unico('L'),
+        unit: 'KILOGRAM',
+        unitType: 'WEIGHT',
+        currentStock: 5,
+        minimumStock: 0,
+        reorderPoint: 0,
+        costPerUnit: 20,
+        avgCostPerUnit: 20,
+      },
+    })
+    const { id: batchId } = await prisma.stockBatch.create({
+      data: {
+        venueId,
+        rawMaterialId: insumo.id,
+        batchNumber: unico('LOTE-'),
+        initialQuantity: 5,
+        remainingQuantity: 5,
+        unit: 'KILOGRAM',
+        costPerUnit: 20,
+        receivedDate: new Date(),
+      },
+    })
+    const pedido = { venueId, batchId, accion: 'retener', motivo: 'olor raro' }
+    const vista = await asistente('quarantine_batch', pedido)
+    expect(vista.message).toContain('5 KILOGRAM')
+    await prisma.stockBatch.update({ where: { id: batchId }, data: { status: 'EXPIRED' } })
+    expect(await confirmar(asistente, 'quarantine_batch', vista)).toMatchObject({ ok: false, stale: true })
+    const otra = await asistente('quarantine_batch', pedido)
+    expect(otra.message).toContain('no cambia el disponible')
+    expect(await confirmar(asistente, 'quarantine_batch', otra)).toMatchObject({ ok: true })
+    expect(Number((await prisma.rawMaterial.findUniqueOrThrow({ where: { id: insumo.id } })).currentStock)).toBe(5)
+  })
+
+  it('quitar el tope de una hora dice el que queda de verdad, el de ese día; si lo movieron, no se aplica (Codex r12 #7)', async () => {
+    const estudio = await conectar([registerPassIntegrationTools])
+    const regla = (startMinute: number | null, maxSpots: number) => ({
+      venueId,
+      scope: 'WEEKLY' as const,
+      weekday: 1,
+      startMinute,
+      maxSpots,
+    })
+    await prisma.aggregatorCapacityRule.create({ data: { venueId, scope: 'DEFAULT', maxSpots: 8 } })
+    const delDia = await prisma.aggregatorCapacityRule.create({ data: regla(null, 3) })
+    const deLas9 = await prisma.aggregatorCapacityRule.create({ data: regla(540, 1) })
+    const pedido = { venueId, scope: 'WEEKLY', weekday: 1, startTime: '09:00', maxSpots: null }
+    const vista = await estudio('set_aggregator_capacity_rule', pedido)
+    expect(vista.preview.nuevo).toContain('3 lugar(es)')
+    await prisma.aggregatorCapacityRule.update({ where: { id: delDia.id }, data: { maxSpots: 5 } })
+    expect(await confirmar(estudio, 'set_aggregator_capacity_rule', vista)).toMatchObject({ ok: false, stale: true })
+    expect(await prisma.aggregatorCapacityRule.count({ where: { id: deLas9.id } })).toBe(1)
+    const otra = await estudio('set_aggregator_capacity_rule', pedido)
+    expect(await confirmar(estudio, 'set_aggregator_capacity_rule', otra)).toMatchObject({ ok: true })
+    expect(await prisma.aggregatorCapacityRule.count({ where: { id: deLas9.id } })).toBe(0)
+  })
+
+  it('la promoción se crea con los productos y beneficios que se VIERON; lo que ya no da puntos no es «lo mismo» (Codex r12 #8)', async () => {
+    const [, preparar] = CASOS.find(([n]) => n === 'create_loyalty_promotion')!
+    const { args, medir } = await preparar()
+    const categoria = await prisma.menuCategory.create({ data: { venueId, name: unico('Postres'), slug: unico('postres-') } })
+    const pedido = { ...args, categoryIds: [categoria.id] }
+    const vista = await asistente('create_loyalty_promotion', pedido)
+    const { id } = await producto()
+    await prisma.product.update({ where: { id }, data: { categoryId: categoria.id } })
+    expect(await confirmar(asistente, 'create_loyalty_promotion', vista)).toMatchObject({ ok: false, stale: true })
+    expect(await medir()).toBe(0)
+    expect(await confirmar(asistente, 'create_loyalty_promotion', await asistente('create_loyalty_promotion', pedido))).toMatchObject({
+      ok: true,
+    })
+    expect((await asistente('create_loyalty_promotion', pedido)).avisoDeRepeticion).toContain('ya se confirmó')
+    const config = { where: { venueId } }
+    const { stampsEnabled } = await prisma.loyaltyConfig.findUniqueOrThrow(config)
+    await prisma.loyaltyConfig.update({ ...config, data: { stampsEnabled: !stampsEnabled } })
+    try {
+      expect(await asistente('create_loyalty_promotion', pedido)).not.toHaveProperty('avisoDeRepeticion')
+    } finally {
+      await prisma.loyaltyConfig.update({ ...config, data: { stampsEnabled } })
+    }
+  })
+
+  it('el reorden automático enseña el tope y la urgencia con que se queda; si alguien los movió, no se prende (Codex r12 #9)', async () => {
+    const config = (autoReorderConfig: object) =>
+      prisma.venue.update({ where: { id: venueId }, data: { address: 'Calle 1', autoReorderConfig } })
+    await config({ enabled: false, dailyCapMxn: 500, minUrgency: 'HIGH' })
+    const pedido = { venueId, enabled: true, minUrgency: 'LOW' }
+    const vista = await asistente('configure_auto_reorder', pedido)
+    expect(vista.message).toContain('$500 al día')
+    expect(vista.message).toContain('alta → baja')
+    await config({ enabled: false, dailyCapMxn: null, minUrgency: 'HIGH' })
+    expect(await confirmar(asistente, 'configure_auto_reorder', vista)).toMatchObject({ ok: false, stale: true })
+    expect((await asistente('configure_auto_reorder', pedido)).message).toContain('sin tope')
+  })
+
+  it('la vista previa dice las condiciones de dinero que se guardan (Codex r12 #9)', async () => {
+    const { id: customerId, firstName } = await clienta()
+    const pago = await asistente('record_manual_payment', {
+      venueId,
+      idempotencyKey: unico('pago-'),
+      amount: 100,
+      method: 'cash',
+      customerId,
+      waiterId: staffId,
+    })
+    expect(pago.message).toContain(firstName)
+    expect(pago.message).toContain('Gerente X')
+    const liga = await asistente('create_customer_payment_link', {
+      venueId,
+      customerId,
+      title: 'Boda',
+      amount: 100,
+      currency: 'USD',
+      purpose: 'donation',
+      expiresAt: '2030-01-01T00:00:00.000Z',
+    })
+    for (const dice of ['donativo', '$100.00 USD', '2030-01-01']) expect(liga.message).toContain(dice)
+    const { name } = await prisma.discount.create({ data: { venueId, name: unico('Cupón'), type: 'PERCENTAGE', value: 10 } })
+    const cupon = await asistente('create_coupon', { venueId, discountName: name, code: unico('C'), minPurchase: 300 })
+    expect(cupon.message).toContain('compra mínima de $300.00')
+    const { args } = await CASOS.find(([n]) => n === 'create_promotion')![1]()
+    const promo = await asistente('create_promotion', {
+      ...args,
+      groups: [{ name: 'Elige', options: [{ ...(args.groups as any)[0].options[0], priceDelta: 15 }] }],
+    })
+    expect(promo.message).toContain('(+$15.00)')
   })
 
   it('una compra y una corrección de la misma cantidad son dos movimientos (Codex r8 #6)', async () => {

@@ -5,10 +5,11 @@ import type { McpScope } from '../scope'
 import { ScopeError, enforceWriteScope } from '../guard'
 import { text } from '../respond'
 import { auditMcpWrite } from '../audit'
-import { resolveIccid, resolveStaffByCode, resolveVenue } from '@/services/dashboard/manualSale.resolvers'
+import { mapPaymentForm, parseAmount, resolveIccid, resolveStaffByCode, resolveVenue } from '@/services/dashboard/manualSale.resolvers'
 import { createOneManualSale } from '@/services/dashboard/manualSale.service'
 import prisma from '@/utils/prismaClient'
 import { cayoEnOtro } from '../loQueSeVio'
+import { sinRuido } from '../decimales'
 import { isLinkingNumberEnabledForOrg } from '@/services/playtelecom/linkingNumber.flag'
 import type { ManualSaleRowInput } from '@/schemas/dashboard/manualSale.schema'
 
@@ -109,6 +110,18 @@ export function registerManualSaleTools(server: McpServer, scope: McpScope) {
         return text({ ok: false, error: 'Necesito promoterCode o promoterName para identificar al vendedor.' })
       }
 
+      // El importe que de verdad queda: el mismo cálculo del servicio. «No aplica» registra $0 aunque traiga precio, y se enseñaba $250
+      // (hz:39ee10e9:D4, Codex r12 #1).
+      const { amountApplies } = mapPaymentForm(paymentForm)
+      let monto
+      try {
+        monto = parseAmount(typeof amount === 'number' ? sinRuido(amount) : amount, amountApplies)
+      } catch {
+        monto = null
+      }
+      if (!monto?.isFinite() || monto.isNegative() || monto.decimalPlaces() > 2)
+        return text({ ok: false, error: `El importe «${amount}» no es válido: va en pesos, de 0 en adelante y con hasta 2 decimales.` })
+
       // Lo mismo que resuelve el servicio al registrar (el código manda sobre el nombre), para enseñar a quién y dónde quedará.
       const [sim, vendedor, tienda, porNombre] = await Promise.all([
         resolveIccid(scope.activeOrg, iccid, prisma),
@@ -124,7 +137,8 @@ export function registerManualSaleTools(server: McpServer, scope: McpScope) {
       if (otro) return otro
 
       const seller = `${vendedor.staff.firstName} ${vendedor.staff.lastName}`.trim()
-      const amountLabel = typeof amount === 'number' ? amount.toFixed(2) : amount
+      const amountLabel = monto.toFixed(2)
+      const comoSePago = amountApplies ? ` (${paymentForm})` : ` (forma de pago «${paymentForm}»: no se registra dinero)`
       const isRejected = saleStatus === 'Rechazada'
       const statusLabel = isRejected ? 'RECHAZADA (venta perdida)' : 'Aprobada'
       const numbersLabel = [linkingNumber && `vinculación ${linkingNumber}`, portedNumber && `portado ${portedNumber}`]
@@ -140,14 +154,17 @@ export function registerManualSaleTools(server: McpServer, scope: McpScope) {
             seller,
             storeName: tienda.venue.name,
             saleDate,
+            saleType,
+            simType,
+            paymentForm,
             amount: amountLabel,
             saleStatus: statusLabel,
             linkingNumber,
             portedNumber,
           },
           message: isRejected
-            ? `Voy a registrar como RECHAZADA la venta del SIM ${iccid} de ${seller} en ${tienda.venue.name} por $${amountLabel}${numbersLabel ? ` (${numbersLabel})` : ''}: el SIM sale del inventario pero la venta NO cuenta como buena${rejectionNote ? ` (motivo: ${rejectionNote})` : ''}. Vuelve a llamar con confirm:true para confirmar.`
-            : `Voy a registrar la venta del SIM ${iccid} de ${seller} en ${tienda.venue.name} por $${amountLabel}${numbersLabel ? ` (${numbersLabel})` : ''}. Vuelve a llamar con confirm:true para confirmar.`,
+            ? `Voy a registrar como RECHAZADA la venta del SIM ${iccid} de ${seller} en ${tienda.venue.name} por $${amountLabel}${comoSePago}, ${saleType}${numbersLabel ? ` (${numbersLabel})` : ''}: el SIM sale del inventario pero la venta NO cuenta como buena${rejectionNote ? ` (motivo: ${rejectionNote})` : ''}. Vuelve a llamar con confirm:true para confirmar.`
+            : `Voy a registrar la venta del SIM ${iccid} de ${seller} en ${tienda.venue.name} por $${amountLabel}${comoSePago}, ${saleType}${numbersLabel ? ` (${numbersLabel})` : ''}. Vuelve a llamar con confirm:true para confirmar.`,
         })
       }
 
@@ -159,7 +176,7 @@ export function registerManualSaleTools(server: McpServer, scope: McpScope) {
         saleDate,
         saleType,
         paymentForm,
-        amount,
+        amount: amountLabel,
         simType,
         saleStatus,
         rejectionNote,

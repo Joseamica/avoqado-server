@@ -417,7 +417,9 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
       revision: z
         .enum(['PENDING', 'APPROVED', 'REJECTED'])
         .optional()
-        .describe('The revision shown in the preview, required with confirm:true. If it changed meanwhile, nothing is removed'),
+        .describe(
+          'Do not send it on the first call: the preview returns it inside confirmationArguments. If it changed meanwhile, nothing is removed',
+        ),
     },
     async ({ venueId, timeEntryId, confirm, revision }) => {
       const where = guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
@@ -445,8 +447,9 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
         return text({
           ok: false,
           requiresConfirmation: true,
+          revision: e.validationStatus, // el catálogo la ata a la confirmación: sin ella, confirmar no quitaba nada (hz:39ee10e9:D4, Codex r12 #5)
           preview: { persona: nombre, entrada: f(e.clockInTime), salida: f(e.clockOutTime), nota: e.notes, revision: e.validationStatus },
-          message: `Vas a quitar la checada que se agregó a mano a ${nombre} (${f(e.clockInTime)} a ${f(e.clockOutTime)}). ${e.validationStatus === 'REJECTED' ? 'Está rechazada: sus horas ya no cuentan.' : 'Sus horas dejan de contar en la nómina.'} Confirma con confirm:true y revision:'${e.validationStatus}'.`,
+          message: `Vas a quitar la checada que se agregó a mano a ${nombre} (${f(e.clockInTime)} a ${f(e.clockOutTime)}). ${e.validationStatus === 'REJECTED' ? 'Está rechazada: sus horas ya no cuentan.' : 'Sus horas dejan de contar en la nómina.'} Confirma con confirm:true.`,
         })
       }
       const { quitarChecadaAgregada } = await import('../../services/dashboard/checadaAgregada.service')

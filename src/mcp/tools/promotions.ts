@@ -3,6 +3,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
+import { sinRuido } from '../decimales'
 import { createGuard } from '../guard'
 import { text } from '../respond'
 import { planGateMessage } from '../planGate'
@@ -182,7 +183,12 @@ export function registerPromotionTools(server: McpServer, scope: McpScope) {
       name: z.string().min(1).describe('Nombre visible, ej. "Combo del día"'),
       type: z.enum(['BUNDLE', 'COMBO']).describe('BUNDLE = grupo fijo; COMBO = el cliente elige'),
       pricingMode: z.enum(['FIXED_TOTAL', 'PER_UNIT']).describe('FIXED_TOTAL = cuesta un precio fijo; PER_UNIT = 2x1'),
-      price: z.number().min(0).refine(isWholeCents, 'Hasta 2 decimales').describe('Precio de la promoción en PESOS. 0 en PER_UNIT.'),
+      price: z
+        .number()
+        .min(0)
+        .transform(sinRuido)
+        .refine(isWholeCents, 'Hasta 2 decimales')
+        .describe('Precio de la promoción en PESOS. 0 en PER_UNIT.'),
       groups: z
         .array(
           z.object({
@@ -195,6 +201,7 @@ export function registerPromotionTools(server: McpServer, scope: McpScope) {
                 priceDelta: z
                   .number()
                   .min(0)
+                  .transform(sinRuido)
                   .refine(isWholeCents, 'Hasta 2 decimales')
                   .default(0)
                   .describe('Sobreprecio en pesos (sólo FIXED_TOTAL)'),
@@ -248,11 +255,18 @@ export function registerPromotionTools(server: McpServer, scope: McpScope) {
 
       if (!confirm) {
         siSeRepite()
+        const lleva = groups.map(g => ({
+          grupo: g.name,
+          opciones: g.options.map(o => {
+            const cobra = o.chargedQuantity !== o.quantity ? `, se cobran ${o.chargedQuantity}` : ''
+            return `${o.quantity} × ${products.find(p => p.id === o.productId)?.name}${cobra}${o.priceDelta ? ` (+$${o.priceDelta.toFixed(2)})` : ''}`
+          }),
+        }))
         return text({
           ok: false,
           requiresConfirmation: true,
-          preview: { name, type, pricingMode, price, groups: groups.length },
-          message: `Esto creará la promoción "${name}" en DRAFT (apagada). Vuelve a llamar con confirm:true para crearla.`,
+          preview: { name, type, pricingMode, price, groups: groups.length, lleva },
+          message: `Esto creará la promoción "${name}" en DRAFT (apagada): ${lleva.map(g => `${g.grupo}: ${g.opciones.join(' o ')}`).join('; ')}. Vuelve a llamar con confirm:true para crearla.`,
         })
       }
 

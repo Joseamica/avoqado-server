@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { PaymentLinkStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
+import { sinRuido } from '../decimales'
 import { createGuard } from '../guard'
 import { text } from '../respond'
 import { isWholeCents } from '@/services/product-variants/variantNaming'
@@ -184,6 +185,7 @@ export function registerPaymentLinkTools(server: McpServer, scope: McpScope) {
       amount: z
         .number()
         .positive()
+        .transform(sinRuido)
         .refine(isWholeCents, 'Hasta 2 decimales')
         .optional()
         .describe('Fixed amount to charge in PESOS (e.g. 150.50); omit for an OPEN amount the payer chooses'),
@@ -266,9 +268,10 @@ export function registerPaymentLinkTools(server: McpServer, scope: McpScope) {
             garment: prenda.name,
             productGroupId: prenda.id,
             reusable: true,
+            currency: currency ?? 'MXN',
             expiresAt: expiresAt ?? null,
           },
-          message: `Voy a CREAR una liga pública por prenda (pay.avoqado.io): "${title}" — ${prenda.name}; el cliente elige la talla y paga su precio${expiresAt ? `, vence ${expiresAt}` : ', sin expiración'}. Cualquiera con el link podrá pagar. Vuelve a llamar con confirm:true para crearla.`,
+          message: `Voy a CREAR una liga pública por prenda (pay.avoqado.io): "${title}" — ${prenda.name}; el cliente elige la talla y paga su precio en ${currency ?? 'MXN'}${expiresAt ? `, vence ${expiresAt}` : ', sin expiración'}. Cualquiera con el link podrá pagar. Vuelve a llamar con confirm:true para crearla.`,
         })
       }
       if (!confirm) {
@@ -346,7 +349,13 @@ export function registerPaymentLinkTools(server: McpServer, scope: McpScope) {
       venueId: z.string(),
       customerId: z.string().cuid('ID de cliente inválido'),
       title: z.string().min(1).max(100),
-      amount: z.number().positive().refine(isWholeCents, 'Hasta 2 decimales').optional().describe('Amount in PESOS; omit for open amount'),
+      amount: z
+        .number()
+        .positive()
+        .transform(sinRuido)
+        .refine(isWholeCents, 'Hasta 2 decimales')
+        .optional()
+        .describe('Amount in PESOS; omit for open amount'),
       purpose: z.enum(['payment', 'donation']).optional(),
       description: z.string().max(400).optional(),
       currency: z.string().optional(),
@@ -410,10 +419,13 @@ export function registerPaymentLinkTools(server: McpServer, scope: McpScope) {
             customer,
             title,
             amount: amount ?? null,
+            currency: currency ?? 'MXN',
+            purpose: purpose === 'donation' ? 'DONATION' : 'PAYMENT',
+            expiresAt: expiresAt ?? null,
             isReusable,
             ...(descuento ? { discount: descuento.detalle } : {}),
           },
-          message: `Confirma crear la liga${descuento ? ` (${descuento.resumen})` : ''}. Todos sus pagos se atribuirán a este cliente.`,
+          message: `Confirma crear la liga de ${purpose === 'donation' ? 'donativo' : 'pago'} «${title}» por ${amount === undefined ? `un importe abierto en ${currency ?? 'MXN'}` : `$${amount.toFixed(2)} ${currency ?? 'MXN'}`}${descuento ? ` (${descuento.resumen})` : ''}, ${isReusable ? 'reutilizable' : 'de un solo pago'}, ${expiresAt ? `vence ${expiresAt}` : 'sin vencimiento'}. Todos sus pagos se atribuirán a este cliente.`,
         })
       }
       try {

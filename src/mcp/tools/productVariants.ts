@@ -34,6 +34,7 @@ import { finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio } from '@/utils
 import { addCivilDays } from '@/utils/venueDateKeys'
 import { operationHash } from '@/utils/operationHash'
 import type { McpScope } from '../scope'
+import { sinRuido } from '../decimales'
 import { ScopeError, createGuard } from '../guard'
 import { text } from '../respond'
 import { planGateMessage } from '../planGate'
@@ -273,6 +274,7 @@ export function registerProductVariantTools(server: McpServer, scope: McpScope) 
         .number()
         .positive()
         .max(10_000_000)
+        .transform(sinRuido)
         .refine(isWholeCents, 'Hasta 2 decimales')
         .describe('Price of every variant in pesos, tax included, more than 0 and up to 2 decimals (e.g. 299 for $299.00)'),
       trackInventory: z.boolean().optional().describe('true = count stock per variant (each starts at 0)'),

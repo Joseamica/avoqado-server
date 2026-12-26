@@ -3,7 +3,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
-import { hastaDecimales } from '../decimales'
+import { hastaDecimales, sinRuido } from '../decimales'
 import { createGuard } from '../guard'
 import { personSearchWhere } from '../personSearch'
 import { text } from '../respond'
@@ -669,6 +669,7 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
       pointsPerDollar: z
         .number()
         .min(0)
+        .transform(sinRuido)
         .refine(...hastaDecimales(2))
         .optional()
         .describe('Points earned per $1 spent'),
@@ -676,6 +677,7 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
       redemptionRate: z
         .number()
         .min(0)
+        .transform(sinRuido)
         .refine(...hastaDecimales(4))
         .optional()
         .describe('Money value of 1 point (e.g. 0.05)'),
@@ -697,6 +699,7 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
       stampRewardValue: z
         .number()
         .min(0)
+        .transform(sinRuido)
         .refine(...hastaDecimales(2))
         .nullable()
         .optional()

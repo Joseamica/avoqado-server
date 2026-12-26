@@ -797,6 +797,8 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
             'devolucionesVistas',
             // Precio de un proveedor (`set_supplier_price`, hz:b3f543f2:D2, Codex r1 #1): se cambia la tarifa que se VIO.
             'expectedPricingId',
+            // Quitar una checada agregada a mano (`remove_added_time_entry`, Codex r12 #5): con la revisión que se VIO.
+            'revision',
             // «Volver a activarlas» (`reactivate_seat_cap_suspended_users`, hz:4f44541a:D13, Codex c3 #2): vuelven SÓLO las personas
             // que la vista previa nombró, aunque después se libere más lugar. Sólo esa herramienta lo devuelve arriba.
             'staffVenueIds',
@@ -825,7 +827,7 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
               expiresInSeconds: CONFIRMATION_TTL,
               confirmationInstruction:
                 (avisoDeRepeticion ? `${avisoDeRepeticion} ` : '') +
-                'Muestra el venue y el cambio al usuario, en palabras. No le muestres el confirmationToken ni los confirmationArguments: son internos y no los entiende. Sólo tras su autorización, usa confirmationArguments con confirm:true y este confirmationToken. No cambies los valores.',
+                'Muestra el venue y el cambio al usuario, en palabras, y además todo dato que se vaya a guardar y no salga en el mensaje (moneda, vencimiento, topes, forma de pago, a nombre de quién). No le muestres el confirmationToken ni los confirmationArguments: son internos y no los entiende. Sólo tras su autorización, usa confirmationArguments con confirm:true y este confirmationToken. No cambies los valores.',
             }),
           )
         }

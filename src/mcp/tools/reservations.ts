@@ -6,10 +6,11 @@ import { enLaCitaAceptado } from '@/services/reservation/saldoEnLaCita'
 import { StaffRole } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
-import { hastaDecimales } from '../decimales'
+import { hastaDecimales, sinRuido } from '../decimales'
 import { createGuard } from '../guard'
 import { personSearchWhere } from '../personSearch'
 import { text } from '../respond'
+import { cayoEnOtro } from '../loQueSeVio'
 import {
   createReservation,
   rescheduleAppointmentReservation,
@@ -788,6 +789,10 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         return text(preguntaPorSuDeposito(reservation, options, yaEmpezo ? textoPrimeroDi(reservation) : undefined))
       }
       const suDinero = decision && (deposit || decision.onCancel) ? ` ${alCancelar(deposit ?? 'refund', enPesos(decision.amount))}` : ''
+      // Se cancela la cita que se VIO, a esa hora y con lo que se dijo de su dinero: si la movieron o pagó mientras tanto, se vuelve a enseñar
+      // (hz:39ee10e9:D4, Codex r12 #2).
+      const otro = cayoEnOtro([reservation.id, reservation.startsAt, reservation.status, suDinero])
+      if (otro) return otro
       // Confirm-gate (M3): cancelling notifies the customer immediately and can move their deposit —
       // hard to reverse once the notification goes out. Preview first.
       if (!confirm) {
@@ -804,7 +809,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       try {
         const updated = await cancelReservation(reservation.venueId, reservation.id, scope.staffId, reason, {
           deposit: deposit && DEPOSITO[deposit],
-          startsAtVisto: deposit && laHoraVista(expectedStartsAt, reservation),
+          startsAtVisto: laHoraVista(expectedStartsAt, reservation),
           // Lo decidido deja su propia bitácora en el servicio; si ya estaba cancelada, es la única.
           procedencia: deposit && (await mcpProvenance(scope)),
         })
@@ -1355,11 +1360,19 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       depositFixedAmount: z
         .number()
         .min(0)
+        .transform(sinRuido)
         .refine(...hastaDecimales(2))
         .nullable()
         .optional()
         .describe('Fixed deposit amount in pesos (or null)'),
-      depositPercentage: z.number().min(0).max(100).nullable().optional().describe('Deposit as % of total (or null)'),
+      depositPercentage: z
+        .number()
+        .int('El porcentaje va sin decimales')
+        .min(0)
+        .max(100)
+        .nullable()
+        .optional()
+        .describe('Deposit as % of total (or null)'),
       depositPartySizeGte: z
         .number()
         .int()
@@ -1391,11 +1404,24 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         .describe(
           'When on, cancelling late (closer to the start than minHoursBeforeCancel) ASKS whether the business keeps the deposit already paid online; nothing is kept by itself. When off, a cancellation before the start gives it back',
         ),
-      noShowFeePercent: z.number().min(0).max(100).nullable().optional().describe('No-show fee as % (or null = no fee)'),
+      noShowFeePercent: z
+        .number()
+        .int('El porcentaje va sin decimales')
+        .min(0)
+        .max(100)
+        .nullable()
+        .optional()
+        .describe('No-show fee as % (or null = no fee)'),
       // Class credit refunds
       creditRefundMode: z.enum(['NEVER', 'ALWAYS', 'TIME_BASED']).optional().describe('How class credits are refunded on cancel'),
       creditFreeRefundHoursBefore: z.number().int().min(0).optional().describe('Full credit refund if cancelled ≥ this many hours before'),
-      creditLateRefundPercent: z.number().min(0).max(100).optional().describe('% credit refunded for a late cancel'),
+      creditLateRefundPercent: z
+        .number()
+        .int('El porcentaje va sin decimales')
+        .min(0)
+        .max(100)
+        .optional()
+        .describe('% credit refunded for a late cancel'),
       creditNoShowRefund: z.boolean().optional().describe('Refund credits on a no-show'),
       // Waitlist
       waitlistEnabled: z

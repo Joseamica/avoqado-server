@@ -29,6 +29,7 @@ jest.mock('@/services/dashboard/manualSale.service', () => ({
 const mockResolveStaff = jest.fn()
 const mockResolveIccid = jest.fn()
 jest.mock('@/services/dashboard/manualSale.resolvers', () => ({
+  ...jest.requireActual('@/services/dashboard/manualSale.resolvers'), // el importe, con el cálculo de verdad
   resolveIccid: (...a: unknown[]) => mockResolveIccid(...(a as [])),
   resolveStaffByCode: (...a: unknown[]) => mockResolveStaff(...(a as [])),
   resolveVenue: async (_org: string, name: string) => ({ venue: { id: 'v1', name, slug: 'bae' } }),
@@ -146,7 +147,7 @@ describe('record_serialized_sale — confirm:true executes + audits', () => {
       saleDate: baseInput.saleDate,
       saleType: baseInput.saleType,
       paymentForm: baseInput.paymentForm,
-      amount: baseInput.amount, // pesos 1:1, NOT cents
+      amount: '250.00', // pesos 1:1, NOT cents
     })
 
     expect(out.ok).toBe(true)
@@ -276,5 +277,25 @@ describe('record_serialized_sale — número de vinculación', () => {
     registerManualSaleTools({ tool: (...a: unknown[]) => descs.push(a[1] as string) } as never, buildScope([['v1', access('org-1')]]))
     expect(descs[0]).toMatch(/número de vinculación/i)
     expect(descs[0]).toMatch(/portedNumber/)
+  })
+})
+
+describe('record_serialized_sale — el importe que se enseña es el que se guarda (hz:39ee10e9:D4, Codex r12 #1)', () => {
+  it.each([
+    ['No aplica', 250, '0.00'],
+    ['Efectivo', 1.2 - 0.9, '0.30'],
+    ['Tarjeta', '250', '250.00'],
+  ])('%s con %s: enseña y entrega $%s', async (paymentForm, amount, queda) => {
+    mockCreateOneManualSale.mockResolvedValue({ ok: true, orderId: 'o1', verificationId: 'ver1', venueId: 'v1', saleStatus: 'Aprobada' })
+    const vista = parse(await call({ ...baseInput, paymentForm, amount }))
+    expect(vista.change).toMatchObject({ amount: queda, paymentForm })
+    expect(vista.message).toContain(`$${queda}`)
+    expect(vista.message).toContain(paymentForm)
+    await call({ ...baseInput, paymentForm, amount, confirm: true })
+    expect(mockCreateOneManualSale.mock.calls.at(-1)![2]).toMatchObject({ amount: queda })
+  })
+
+  it.each([-1, 10.075, 'mucho'])('no ofrece confirmar %s', async amount => {
+    expect(parse(await call({ ...baseInput, amount }))).toMatchObject({ ok: false, error: expect.stringContaining('no es válido') })
   })
 })
