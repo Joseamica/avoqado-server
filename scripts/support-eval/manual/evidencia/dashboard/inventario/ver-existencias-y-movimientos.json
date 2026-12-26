@@ -207,6 +207,11 @@
       "ruta": "Problema: «Corrección de costo: lo que salió sin existencia…» en Historial",
       "archivo": "src/locales/es/inventory.json",
       "linea": 1897
+    },
+    {
+      "ruta": "Problema: «No supimos si se guardó el ajuste» y qué hacer",
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 193
     }
   ],
   "aparato": {

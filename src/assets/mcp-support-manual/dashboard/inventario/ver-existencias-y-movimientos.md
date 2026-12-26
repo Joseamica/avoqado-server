@@ -19,6 +19,7 @@ keywords:
   - inventario en negativo
   - corrección de costo lo que salió sin existencia
   - el costo de ventas cambió al recibir la compra
+  - no supimos si se guardó el ajuste
 ---
 
 ## Antes de empezar
@@ -38,3 +39,4 @@ El inventario es para los negocios que tienen incluida la función de inventario
 - Los conteos se hacen en el POS: en el panel se revisan.
 - Un ingrediente en negativo quiere decir que se vendió más de lo registrado: la venta lo descuenta igual. Registra la compra o haz un conteo, y lo que entre cubre primero lo que faltaba.
 - ¿Qué es «Corrección de costo: lo que salió sin existencia costó $6.00, no $5.00» en *Historial*? Esa venta se descontó cuando ya no había existencia de ese ingrediente, con el costo que tenía su ficha. Al entrar costó distinto, y la diferencia se suma o se resta al costo de ventas del día en que entró. No cambia cuánto tienes ni lo que cobraste.
+- ¿Te salió «No supimos si se guardó el ajuste»? Se perdió la conexión y el panel no sabe si tu ajuste entró. En esa misma ventana toca *Guardar* otra vez: no se suma dos veces. Mientras tanto no te deja cambiar lo que escribiste. Si ya la cerraste, revisa cuánto tienes o el *Historial* antes de volver a ajustar.
