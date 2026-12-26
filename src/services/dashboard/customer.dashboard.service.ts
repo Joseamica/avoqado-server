@@ -996,7 +996,7 @@ export async function settleCustomerBalance(
   // abortado por 40P01 no deja nada a medias y lo de después del commit lee sólo lo del ganador.
   const { settled, postingIds, sesionesDeValesCerradas } = await withDeadlockRetry(
     async tx => {
-      const settled: Array<{ orderId: string; amount: number; paymentId?: string; baseParaLealtad: number }> = []
+      const settled: Array<{ orderId: string; amount: number; paymentId?: string; baseParaLealtad: number; tableId: string | null }> = []
       const postingIds: string[] = []
       let sesionesDeValesCerradas = 0
       // El mismo cerco de borrado de demo que el cobro individual, antes de reclamar cualquier fila de su unidad.
@@ -1021,7 +1021,16 @@ export async function settleCustomerBalance(
         // fencing se releen bajo lock y con alcance tenant+cliente.
         const fresh = await tx.order.findFirst({
           where: { id: orderId, venueId, orderCustomers: { some: { customerId } }, ...NO_ES_COBRO_DEL_MOMENTO },
-          select: { total: true, tipAmount: true, remainingBalance: true, paymentStatus: true, version: true, thirdPartyCashDue: true },
+          select: {
+            total: true,
+            tipAmount: true,
+            remainingBalance: true,
+            paymentStatus: true,
+            version: true,
+            thirdPartyCashDue: true,
+            status: true,
+            tableId: true,
+          },
         })
         if (!fresh || fresh.paymentStatus === 'PAID' || fresh.remainingBalance.lte(0)) continue
         // Rappi 2b (T7): el barrido no liquida un pedido de Rappi en efectivo (no sabe repartir venta, propina y lo de Rappi).
@@ -1053,6 +1062,8 @@ export async function settleCustomerBalance(
             paidAmount: fresh.total,
             remainingBalance: 0,
             version: { increment: 1 },
+            // Queda cerrada, como al cobrarla en la caja (hz:15ec4b14:D2). Una cancelada no llega aquí: la excluye el `where`.
+            ...(fresh.status !== 'COMPLETED' && { status: 'COMPLETED' as const, completedAt: new Date() }),
             // 🔴 Liquidar ES el momento en que la orden queda PAGADA: elegibilidad de lealtad como en
             // la PAX y el efectivo móvil (revisión del 5-sep-2026). Todo lo que este camino liquida
             // tiene cliente por construcción — era el sello que más seguro se perdía.
@@ -1069,7 +1080,12 @@ export async function settleCustomerBalance(
         // monto reportado es la suma exacta de los pagos creados, no un recálculo
         // que pueda divergir de ellos.
         const remainingBalancePesos = remainingBalance.toNumber()
-        settled.push({ orderId, amount: remainingBalancePesos, baseParaLealtad: Math.max(0, orderTotalSansTips.toNumber()) })
+        settled.push({
+          orderId,
+          amount: remainingBalancePesos,
+          baseParaLealtad: Math.max(0, orderTotalSansTips.toNumber()),
+          tableId: fresh.tableId,
+        })
 
         const shiftAmount = remainingBalance
         const shiftTip = new Prisma.Decimal(0)
@@ -1206,6 +1222,12 @@ export async function settleCustomerBalance(
       })
     }
   }
+
+  const { liberarMesasLiquidadas } = await import('../tpv/table.tpv.service')
+  await liberarMesasLiquidadas(
+    venueId,
+    settled.flatMap(s => s.tableId ?? []),
+  )
 
   // 🔴 Lealtad por cada orden liquidada: la MISMA regla que todos los canales de cobro. El cliente
   // es el de esta liquidación (todas sus órdenes lo llevan por construcción); `OrderCustomer` manda
