@@ -98,3 +98,21 @@ export function buildReservationCheckoutReturnUrls(input: ReservationCheckoutRet
     }),
   }
 }
+
+/**
+ * hz:0f02ba7c:D10: a dónde vuelve quien compra un paquete en línea. Mismo candado que las reservas; sin un sitio reconocido no se rechaza la
+ * compra: vuelve a la página general, que con `avq_credits` ya le dice cómo quedó.
+ */
+export function buildPackCheckoutReturnUrls(input: {
+  venueSlug: string
+  venueWebsite?: string | null
+  requestedSuccessUrl?: unknown
+  requestedCancelUrl?: unknown
+}): { successUrl: string; cancelUrl: string } {
+  const base = (process.env.BOOKING_PUBLIC_URL || 'https://book.avoqado.io').replace(/\/+$/, '')
+  const regreso = (pedida: unknown, resultado: 'success' | 'cancel') =>
+    sanitizeReservationReturnUrl(pedida, { venueWebsite: input.venueWebsite }) ??
+    `${base}/${encodeURIComponent(input.venueSlug)}?avq_credits=${resultado}`
+
+  return { successUrl: regreso(input.requestedSuccessUrl, 'success'), cancelUrl: regreso(input.requestedCancelUrl, 'cancel') }
+}
