@@ -145,7 +145,8 @@ export async function corregirDescanso(params: {
     if (count !== 1) throw new ConflictError('La checada cambió mientras la corregías. Vuelve a abrirla.', 'CHECADA_EN_PROCESO')
     await tx.timeEntryBreak.update({
       where: { id: breakId },
-      data: { ...(nuevo ?? { endTime: actual.startTime }), corregidoAt: ahora },
+      // Sus horas ya son las que puso el gerente, no las del reloj del aparato (hz:45c542ef:D4): Asistencia deja de avisar «sin confirmar».
+      data: { ...(nuevo ?? { endTime: actual.startTime }), corregidoAt: ahora, horaDelAparato: false },
     })
 
     const asiento = (t: Tramo) => ({ startTime: t.startTime.toISOString(), endTime: t.endTime?.toISOString() ?? null })

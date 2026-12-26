@@ -15,6 +15,7 @@ import type { Prisma } from '@prisma/client'
 import app from '@/app'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { AutoClockOutJob } from '@/jobs/auto-clockout.job'
+import { corregirDescanso } from '@/services/dashboard/descansoCorregido.service'
 import { organizationDashboardService } from '@/services/organization-dashboard/organizationDashboard.service'
 import { deletePrivateFile, savePrivateFile } from '@/services/privateStorage.service'
 import { cerrarSalidasOlvidadasDe, corregirSalidaOlvidada } from '@/services/shared/salidaOlvidada'
@@ -438,6 +439,28 @@ describe('un «regresé» guardado sin internet', () => {
       expect([r.status, r.body.code]).toEqual([201, undefined])
     }
     expect((await lasDeAna())[0]).toEqual(antes)
+  })
+
+  it('un descanso que corrigió el gerente ya no dice que su hora es la del aparato: es la que él puso', async () => {
+    const e = await turno({ clockInTime: alas(9) }, [alas(14), alas(14, 30)])
+    await prisma.timeEntryBreak.updateMany({ where: { timeEntryId: e.id }, data: { horaDelAparato: true } })
+    const { id: breakId, updatedAt: visto } = await prisma.timeEntryBreak.findFirstOrThrow({ where: { timeEntryId: e.id } })
+    const actorStaffId = (
+      await prisma.staff.create({ data: { email: `gerente-${randomUUID()}@prueba.local`, firstName: 'Gerente', lastName: 'Prueba' } })
+    ).id
+    await corregirDescanso({
+      venueId,
+      timeEntryId: e.id,
+      breakId,
+      visto,
+      despues: { startTime: alas(14), endTime: alas(14, 45) },
+      motivo: 'Se le olvidó',
+      actorStaffId,
+    })
+    const [b] = await prisma.timeEntryBreak.findMany({ where: { timeEntryId: e.id } })
+    await prisma.activityLog.deleteMany({ where: { staffId: actorStaffId } })
+    await prisma.staff.delete({ where: { id: actorStaffId } })
+    expect([b.endTime, b.horaDelAparato]).toEqual([alas(14, 45), false])
   })
 
   it('Codex c9 #2: si el inicio se registró tarde, después de que lo terminó, queda en cero y no abierto', async () => {
