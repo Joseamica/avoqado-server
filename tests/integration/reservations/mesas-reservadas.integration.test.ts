@@ -99,11 +99,7 @@ describe('mesasReservadas', () => {
 
   it('las reservas de mesa que nadie ha sentado se cuentan aparte; una cita con servicio no ocupa mesa', async () => {
     const sinMesa = (partySize: number, productId?: string) =>
-      createReservation(
-        venueId,
-        { startsAt: a(0), endsAt: a(60), duration: 60, partySize, productId, allowOverCapacity: true },
-        { writeOrigin: 'DASHBOARD' },
-      )
+      createReservation(venueId, { startsAt: a(0), endsAt: a(60), duration: 60, partySize, productId }, { writeOrigin: 'DASHBOARD' })
     await sinMesa(2)
     await sinMesa(5)
     await sinMesa(1, conBuffer)
