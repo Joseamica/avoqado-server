@@ -126,10 +126,10 @@ const sinConexion = (s: SucursalDelPanel, terminalName: string, hora: string): P
 
 const ONCE = ['11:40', '12:00', '12:30', '13:00', '13:30', '14:00', '14:30', '15:00', '15:15', '15:30', '16:00']
 /** Hoy cobró por última vez a las 11:40; los dos viernes anteriores llevaba 11 cobros entre esa hora y las 16:00. */
-async function callada(datos: Parameters<typeof sucursal>[0] = {}) {
+async function callada(datos: Parameters<typeof sucursal>[0] = {}, hoy = ['10:15', '11:40']) {
   const s = await sucursal(datos)
   await enLasDos(s, ['10:00', '11:39', ...ONCE, '16:01'])
-  await cobros(s, HOY, ['10:15', '11:40'])
+  await cobros(s, HOY, hoy)
   return s
 }
 /** Los dos viernes anteriores ya llevaba 5 a esta hora, y hoy sigue cobrando. */
@@ -340,13 +340,40 @@ describe('NO_SALES', () => {
     await cobros(cuatroHaceDos, HACE_DOS, CUATRO)
     const ajenas = [cuatroAntes, cuatroHaceDos, await callada({ status: 'SUSPENDED' }), await sucursal()]
 
-    const juntas = (count: number, of: number) => son({ type: 'MANY_NO_SALES', count, of })
+    const juntas = (count: number, of: number) => {
+      // Todas callan desde la misma hora: el orden lo decide su id.
+      const suyas = calladas
+        .slice(0, count)
+        .map(s => s.id)
+        .sort()
+      const since = reloj('11:40').toISOString()
+      return son({ type: 'MANY_NO_SALES', count, of, venues: suyas.map(venueId => ({ venueId, since })) })
+    }
     const de = (callan: number, venden: number) => avisos(...calladas.slice(0, callan), ...vendiendoHoy.slice(0, venden), ...ajenas)
     expect(await de(9, 3)).toEqual(juntas(9, 12))
     expect((await de(2, 1)).items.map(a => a.type)).toEqual(['NO_SALES', 'NO_SALES'])
     // La orilla: 3 son la mitad de 6 y menos de la mitad de 7.
     expect(await de(3, 3)).toEqual(juntas(3, 6))
     expect((await de(3, 4)).items.map(a => a.type)).toEqual(['NO_SALES', 'NO_SALES', 'NO_SALES'])
+  })
+
+  it('juntas dice cuáles son, de la que lleva más sin vender a la que menos; la que sigue trabajando no está, aunque cobró antes que todas', async () => {
+    const [a, enCancun, c, d] = [
+      await callada({}, ['10:15']),
+      await callada({ timezone: CANCUN }), // las 11:40 de allá son las 10:40 de aquí
+      await callada({}, ['10:15', '11:00']),
+      await callada(),
+    ]
+    const trabajando = await callada({}, ['09:00'])
+    await cuenta(trabajando, '12:30')
+
+    const venues = [
+      { venueId: a.id, since: reloj('10:15').toISOString() },
+      { venueId: enCancun.id, since: reloj('10:40').toISOString() },
+      { venueId: c.id, since: reloj('11:00').toISOString() },
+      { venueId: d.id, since: reloj('11:40').toISOString() },
+    ]
+    expect(await avisos(d, trabajando, c, enCancun, a)).toEqual(son({ type: 'MANY_NO_SALES', count: 4, of: 5, venues }))
   })
 
   it('cada sucursal con el día y la hora de su zona', async () => {

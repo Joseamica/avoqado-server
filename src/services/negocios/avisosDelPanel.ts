@@ -26,7 +26,8 @@ const TOPE_DE_AVISOS = 100
 
 export type PanelAlert =
   | { type: 'NO_SALES'; venueId: string; since: string; expected: number }
-  | { type: 'MANY_NO_SALES'; count: number; of: number }
+  /** `venues`: las `count` que callan, de la que lleva más tiempo sin vender a la que menos. */
+  | { type: 'MANY_NO_SALES'; count: number; of: number; venues: { venueId: string; since: string }[] }
   | { type: 'TERMINAL_OFFLINE'; venueId: string; terminalName: string; since: string }
 
 export interface PanelAlerts {
@@ -164,7 +165,10 @@ export async function avisosDelPanel(sucursales: SucursalDelPanel[], rangos: Map
   // «9 de 12 sucursales sin ventas»: las 12 son las que en las dos semanas anteriores ya llevaban 5 cobros a esta hora.
   const count = sinVentas.length
   const juntar = count >= AVISOS.juntarDesde && count * 2 >= yaVendian
-  const deVentas: PanelAlert[] = juntar ? [{ type: 'MANY_NO_SALES', count, of: yaVendian }] : deLaMasAntigua(sinVentas)
+  const calladas = deLaMasAntigua(sinVentas)
+  const deVentas: PanelAlert[] = juntar
+    ? [{ type: 'MANY_NO_SALES', count, of: yaVendian, venues: calladas.map(({ venueId, since }) => ({ venueId, since })) }]
+    : calladas
   const todos = [...deVentas, ...deLaMasAntigua(sinConexion)]
   return { items: todos.slice(0, TOPE_DE_AVISOS), total: todos.length }
 }

@@ -33,8 +33,8 @@ const custom = (from: string, to = from): PeriodoPedido => ({ period: 'custom', 
 
 const suffix = `panel-${Date.now()}`
 const cents = (n: number) => Math.round(n * 100)
-const EN_CERO: Cifras = { netSales: 0, grossSales: 0, discounts: 0, refunds: 0, unpaid: 0, transactions: 0, averageSale: 0 }
-const CAMPOS = ['netSales', 'grossSales', 'discounts', 'refunds', 'unpaid', 'transactions'] as const
+const EN_CERO: Cifras = { netSales: 0, grossSales: 0, discounts: 0, refunds: 0, unpaid: 0, transactions: 0, averageSale: 0, collected: 0 }
+const CAMPOS = ['netSales', 'grossSales', 'discounts', 'refunds', 'unpaid', 'transactions', 'collected'] as const
 
 let orgA: { id: string; name: string }
 let orgB: { id: string; name: string }
@@ -200,8 +200,9 @@ describe('las sumas', () => {
           unpaid: 140,
           transactions: 7,
           averageSale: 44.16,
+          collected: 309.13,
         },
-        compare: { ...EN_CERO, grossSales: 82.41, netSales: 82.41, transactions: 2, averageSale: 41.21 },
+        compare: { ...EN_CERO, grossSales: 82.41, netSales: 82.41, transactions: 2, averageSale: 41.21, collected: 82.41 },
       },
     ])
     expect(panel.series).toHaveLength(1)
@@ -218,7 +219,16 @@ describe('las sumas', () => {
       currency: 'MXN',
       timezone: MX,
       state: 'open',
-      current: { grossSales: 80.2, discounts: 0, refunds: 20.5, netSales: 59.7, unpaid: 140, transactions: 3, averageSale: 46.73 },
+      current: {
+        grossSales: 80.2,
+        discounts: 0,
+        refunds: 20.5,
+        netSales: 59.7,
+        unpaid: 140,
+        transactions: 3,
+        averageSale: 46.73,
+        collected: 140.2,
+      },
       compare: EN_CERO,
       lastSaleAt: reloj('2025-06-12T22:00').toISOString(),
     })
@@ -261,7 +271,7 @@ describe('las sumas', () => {
   })
 
   it('si fallan avisos o productos: null, y lo demás sale', async () => {
-    const unAviso = { items: [{ type: 'MANY_NO_SALES' as const, count: 3, of: 4 }], total: 1 }
+    const unAviso = { items: [{ type: 'MANY_NO_SALES' as const, count: 3, of: 4, venues: [] }], total: 1 }
     const unProducto = [{ organizationId: orgA.id, name: 'Café', venues: 2, quantity: 3, revenue: 90, currency: 'MXN' }]
     const leerAvisos = jest.spyOn(avisos, 'avisosDelPanel').mockResolvedValue(unAviso)
     const leerProductos = jest.spyOn(productos, 'topProductos').mockResolvedValue(unProducto)
@@ -488,8 +498,8 @@ describe('el QR anterior', () => {
     const panel = await armarPanel([conQr, vecina], HOY, T)
     expect(renglon(panel, conQr)).toMatchObject({
       state: 'open', // vendió, aunque no haya un solo cobro en esta base
-      current: { ...EN_CERO, grossSales: 300, netSales: 300, transactions: 3, averageSale: 100 },
-      compare: { ...EN_CERO, grossSales: 100, netSales: 100, transactions: 1, averageSale: 100 },
+      current: { ...EN_CERO, grossSales: 300, netSales: 300, transactions: 3, averageSale: 100, collected: 300 },
+      compare: { ...EN_CERO, grossSales: 100, netSales: 100, transactions: 1, averageSale: 100, collected: 100 },
     })
     expect(barra(panel, '09')).toEqual({ key: '09', current: 230, compare: 0 })
     expect(barra(panel, '13')).toEqual({ key: '13', current: 100, compare: 100 })

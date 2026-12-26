@@ -32,6 +32,7 @@ const cifras = (netSales: number, o: Partial<Cifras> = {}): Cifras => ({
   unpaid: 0,
   transactions: 4,
   averageSale: netSales / 4,
+  collected: netSales,
   ...o,
 })
 const renglon = (venueId: string, netSales: number | null, o: Partial<RenglonDeSucursal> = {}): RenglonDeSucursal => ({
@@ -292,11 +293,20 @@ describe('avisos', () => {
   it('dicen qué sucursal y desde cuándo, a su hora', async () => {
     mockArmarPanel.mockResolvedValue(
       panel({
+        venues: [renglon('v1', 100), renglon('v2', 200, { timezone: 'America/Tijuana' })],
         alerts: {
           total: 3,
           items: [
             { type: 'NO_SALES', venueId: 'v1', since: '2026-06-13T17:40:00.000Z', expected: 9 },
-            { type: 'MANY_NO_SALES', count: 9, of: 12 },
+            {
+              type: 'MANY_NO_SALES',
+              count: 2,
+              of: 3,
+              venues: [
+                { venueId: 'v2', since: '2026-06-13T17:05:00.000Z' },
+                { venueId: 'v1', since: '2026-06-13T17:40:00.000Z' },
+              ],
+            },
             { type: 'TERMINAL_OFFLINE', venueId: 'v2', terminalName: 'Caja 2', since: '2026-06-13T18:10:00.000Z' },
           ],
         },
@@ -308,15 +318,35 @@ describe('avisos', () => {
       expect.stringMatching(
         /^Sucursal v1: no nos ha llegado ninguna venta hecha después del 13 de junio a las 11:40 a\.\s?m\.; la semana pasada, en ese rato, llevaba 9/,
       ),
-      '9 de las 12 sucursales que en las dos semanas anteriores ya vendían a esta hora llevan 2 horas o más sin vender. Puede ser un día feriado.',
       expect.stringMatching(
-        /^Sucursal v2: la terminal «Caja 2» no se conecta desde el 13 de junio a las 12:10 p\.\s?m\., y la sucursal siguió cobrando/,
+        /^2 de las 3 sucursales que en las dos semanas anteriores ya vendían a esta hora llevan 2 horas o más sin vender: Sucursal v2 \(desde el 13 de junio a las 10:05 a\.\s?m\.\), Sucursal v1 \(desde el 13 de junio a las 11:40 a\.\s?m\.\)\. Puede ser un día feriado\.$/,
+      ),
+      expect.stringMatching(
+        /^Sucursal v2: la terminal «Caja 2» no se conecta desde el 13 de junio a las 11:10 a\.\s?m\., y la sucursal siguió cobrando/,
       ),
     ])
   })
 
+  it.each([
+    [20, /Sucursal v20 \([^)]*\)\. Puede ser/],
+    [21, /Sucursal v20 \([^)]*\) y 1 más\. Puede ser/],
+  ])('de %i que callan dice hasta 20 y cuántas más hay', async (count, final) => {
+    const ids = Array.from({ length: count }, (_, i) => `v${i + 1}`)
+    const venues = ids.map(venueId => ({ venueId, since: '2026-06-13T17:40:00.000Z' }))
+    const items = [{ type: 'MANY_NO_SALES' as const, count, of: count, venues }]
+    mockArmarPanel.mockResolvedValue(panel({ venues: ids.map(id => renglon(id, 100)), venuesTotal: count, alerts: { items, total: 1 } }))
+    const [frase] = (await conDos()()).alerts.items
+    expect(frase).toMatch(final)
+    expect(frase).not.toContain('v21')
+  })
+
   it('con 100 avisos viajan 50 y el total dice 100', async () => {
-    const items = Array.from({ length: 100 }, () => ({ type: 'MANY_NO_SALES' as const, count: 9, of: 12 }))
+    const items = Array.from({ length: 100 }, () => ({
+      type: 'NO_SALES' as const,
+      venueId: 'v1',
+      since: '2026-06-13T17:40:00.000Z',
+      expected: 9,
+    }))
     mockArmarPanel.mockResolvedValue(panel({ alerts: { items, total: 100 } }))
     const { alerts } = await conDos()()
     expect([alerts.items.length, alerts.total]).toEqual([50, 100])

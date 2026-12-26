@@ -41,8 +41,10 @@ export interface Cifras {
   /** «Sin cobrar»: lo que deben las cuentas abiertas. */
   unpaid: number
   transactions: number
-  /** Lo cobrado, sin propina, entre las transacciones. */
+  /** `collected` entre las transacciones, ya redondeada: la de varias sucursales sale de sumar `collected`, no de estas medias. */
   averageSale: number
+  /** Lo cobrado en pesos, sin propina y sin restar reembolsos. */
+  collected: number
 }
 
 export interface RenglonDeSucursal {
@@ -95,8 +97,8 @@ type Lectura = Record<'actual' | 'comparado', FilaDeVentas[]>
 const centavos = (pesos: number) => Math.round(pesos * 100)
 
 function cifrasDe(filas: FilaDeVentas[]): Cifras {
-  const { charged, ...total } = sumarFilas(filas)
-  return { ...total, averageSale: total.transactions > 0 ? Math.round(centavos(charged) / total.transactions) / 100 : 0 }
+  const { charged: collected, ...total } = sumarFilas(filas)
+  return { ...total, collected, averageSale: total.transactions > 0 ? Math.round(centavos(collected) / total.transactions) / 100 : 0 }
 }
 
 /** Falso si no se pudo leer: no se sabe. */

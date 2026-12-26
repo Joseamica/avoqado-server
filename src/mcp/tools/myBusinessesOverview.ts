@@ -17,6 +17,8 @@ import type { McpScope } from '../scope'
 
 /** De cada lista viajan éstos y se dice cuántos hay: 500 renglones no caben en una plática. */
 const TOPE = 50
+/** Cuántas sucursales caben por nombre en la frase de un aviso. */
+const TOPE_EN_LA_FRASE = 20
 
 /** El nombre de cada cifra como la ve el dueño en su panel. */
 const NOMBRES: Record<keyof Cifras, string> = {
@@ -27,6 +29,7 @@ const NOMBRES: Record<keyof Cifras, string> = {
   unpaid: 'Sin cobrar',
   transactions: 'Transacciones',
   averageSale: 'Venta media',
+  collected: 'Cobrado sin propina',
 }
 
 /** El mismo instante en el reloj de esa zona, con su desfase. */
@@ -38,10 +41,19 @@ function ultimaVenta({ lastSaleAt, timezone }: RenglonDeSucursal): string | null
 }
 
 function frase(aviso: PanelAlert, sucursal: (id: string) => RenglonDeSucursal | undefined): string {
-  if (aviso.type === 'MANY_NO_SALES')
-    return `${aviso.count} de las ${aviso.of} sucursales que en las dos semanas anteriores ya vendían a esta hora llevan ${AVISOS.horasSinVender} horas o más sin vender. Puede ser un día feriado.`
-  const { name, timezone } = sucursal(aviso.venueId) ?? { name: 'Una sucursal', timezone: null }
-  const desde = fechaConHora(new Date(aviso.since), timezone)
+  const deQuien = ({ venueId, since }: { venueId: string; since: string }) => {
+    const { name, timezone } = sucursal(venueId) ?? { name: 'Una sucursal', timezone: null }
+    return { name, desde: fechaConHora(new Date(since), timezone) }
+  }
+  if (aviso.type === 'MANY_NO_SALES') {
+    const cuales = aviso.venues
+      .slice(0, TOPE_EN_LA_FRASE)
+      .map(deQuien)
+      .map(({ name, desde }) => `${name} (desde el ${desde})`)
+    const mas = aviso.venues.length - cuales.length
+    return `${aviso.count} de las ${aviso.of} sucursales que en las dos semanas anteriores ya vendían a esta hora llevan ${AVISOS.horasSinVender} horas o más sin vender: ${cuales.join(', ')}${mas > 0 ? ` y ${mas} más` : ''}. Puede ser un día feriado.`
+  }
+  const { name, desde } = deQuien(aviso)
   return aviso.type === 'NO_SALES'
     ? `${name}: no nos ha llegado ninguna venta hecha después del ${desde}; la semana pasada, en ese rato, llevaba ${aviso.expected}. Puede estar vendiendo sin internet.`
     : `${name}: la terminal «${aviso.terminalName}» no se conecta desde el ${desde}, y la sucursal siguió cobrando.`
