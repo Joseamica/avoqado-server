@@ -551,7 +551,7 @@ export async function assignTable(
     return { order: newOrder, isNewOrder: true, table, staffVenue }
   }, ORDER_LOCK_WAIT_BUDGET)
 
-  if (!result.isNewOrder) return { order: result.order, isNewOrder: false }
+  if (!result.isNewOrder) return { order: result.order.covers === 0 ? { ...result.order, covers: null } : result.order, isNewOrder: false }
   const { order: newOrder, table, staffVenue } = result
 
   void logAction({
@@ -560,7 +560,7 @@ export async function assignTable(
     entityId: table.id,
     staffId,
     venueId,
-    data: { orderId: newOrder.id, covers },
+    data: { orderId: newOrder.id, covers: comensalesParaLaApp(covers) },
   })
 
   // Ficha de barra ocupada: reponer el surtido de libres fuera de la transacción, sin esperar ni propagar su error.
@@ -577,7 +577,7 @@ export async function assignTable(
       status: 'OCCUPIED',
       orderId: newOrder.id,
       orderNumber: newOrder.orderNumber,
-      covers,
+      covers: comensalesParaLaApp(covers),
       waiter: {
         id: staffVenue.staffId,
         name: `${staffVenue.staff.firstName} ${staffVenue.staff.lastName}`,
@@ -586,7 +586,7 @@ export async function assignTable(
   }
 
   return {
-    order: newOrder,
+    order: covers === 0 ? { ...newOrder, covers: null } : newOrder,
     isNewOrder: true,
   }
 }
@@ -778,7 +778,7 @@ export async function cuentaAparteParaRondaTardia(p: {
       status: 'OCCUPIED',
       orderId: result.orderId,
       orderNumber: result.orderNumber,
-      covers: p.covers,
+      covers: comensalesParaLaApp(p.covers),
       waiter: { id: staffId, name: result.staff ? `${result.staff.firstName} ${result.staff.lastName}`.trim() : '' },
     })
   }
@@ -1049,7 +1049,7 @@ export async function publishMovedOrder(
       status: 'OCCUPIED',
       orderId: order.id,
       orderNumber: order.orderNumber,
-      covers: order.covers,
+      covers: comensalesParaLaApp(order.covers),
       waiter,
     })
   }
@@ -1194,7 +1194,7 @@ export async function publishOrderWaiterAssignment(
           status: 'OCCUPIED',
           orderId: order.id,
           orderNumber: order.orderNumber,
-          covers: order.covers,
+          covers: comensalesParaLaApp(order.covers),
           waiter: { id: staff.id, name: staffName },
         })
       }

@@ -9,7 +9,7 @@ import prisma from '@/utils/prismaClient'
 import { syncAutomaticServiceCharges } from '@/services/mobile/service-charge.mobile.service'
 import { getOrder, mergeOrders } from '@/services/mobile/order.mobile.service'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
-import { getTablesWithStatus } from '@/services/tpv/table.tpv.service'
+import { assignTable, getTablesWithStatus } from '@/services/tpv/table.tpv.service'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: () => null } }))
 jest.setTimeout(60_000)
@@ -110,6 +110,9 @@ describe('Cargo por grupo en una cuenta de barra abierta desde la TPV', () => {
     expect((await getOrder(venueId, String(sinRegla.result!.orderId))).covers).toBeNull()
     const enElPlano = (await getTablesWithStatus(venueId)).flatMap(m => m.openOrders ?? [])
     expect(enElPlano.find(o => o.id === sinRegla.result!.orderId)?.covers).toBeNull()
+    const nueva = await prisma.table.create({ data: { venueId, number: `Lugar 0 ${fixture}`, capacity: 2, qrCode: randomUUID() } })
+    for (const vez of ['al abrir', 'al volver a entrar'])
+      expect([vez, (await assignTable(venueId, nueva.id, staffId, 0)).order.covers]).toEqual([vez, null])
     expect(await cuenta(sinRegla.result!.orderId)).toMatchObject({ cargos: 0 })
 
     await prisma.serviceCharge.create({
