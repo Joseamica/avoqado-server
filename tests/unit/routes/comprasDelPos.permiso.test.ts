@@ -59,6 +59,12 @@ describe('D44 · compras del POS: el mismo permiso que el panel', () => {
     expect(ordenDe(mobileRouter, `${POS}/:poId/receive`, 'post').slice(-2)).toEqual(['inventory:update', comprasDelPos.receiveStock])
   })
 
+  it('hz:bac16d16:D1 · mandar la orden por correo pide «editar inventario», igual en el POS y en el panel, y antes de mandar', () => {
+    expect(permisosDe(mobileRouter, `${POS}/:poId/email`, 'post')).toEqual(['inventory:update'])
+    expect(permisosDe(inventarioDelPanel, `${PANEL}/:purchaseOrderId/email`, 'post')).toEqual(['inventory:update'])
+    expect(ordenDe(inventarioDelPanel, `${PANEL}/:purchaseOrderId/email`, 'post')[0]).toBe('inventory:update')
+  })
+
   it('leer sigue pidiendo «ver inventario»', () => {
     expect(permisosDe(mobileRouter, POS, 'get')).toEqual(['inventory:read'])
     expect(permisosDe(mobileRouter, `${POS}/:poId`, 'get')).toEqual(['inventory:read'])

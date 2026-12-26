@@ -166,7 +166,15 @@ describe('«Mandar por correo» la orden de compra (hz:99a60f18:D1, founder «A�
 
     expect(r).toMatchObject({
       status: 'SENT',
-      correoAlProveedor: { correo: PROVEEDOR, puedeMandar: true, motivo: null, revision: 0, ultimo: null, pudoLlegar: null },
+      correoAlProveedor: {
+        correo: PROVEEDOR,
+        puedeMandar: true,
+        motivo: null,
+        revision: 0,
+        ultimo: null,
+        pudoLlegar: null,
+        enCamino: false,
+      },
     })
     await new Promise(res => setTimeout(res, 300))
     expect(sellado).not.toHaveBeenCalled()
@@ -313,7 +321,15 @@ describe('«Mandar por correo» la orden de compra (hz:99a60f18:D1, founder «A�
     await expect(mandar(n, po)).rejects.toThrow('se cayó el proceso')
 
     const f = await ficha(n, po)
-    expect(f).toMatchObject({ ultimo: { estado: 'EN_DUDA', correo: PROVEEDOR }, pudoLlegar: { estado: 'EN_DUDA' } })
+    expect(f).toMatchObject({
+      ultimo: { estado: 'EN_DUDA', correo: PROVEEDOR },
+      pudoLlegar: { estado: 'EN_DUDA' },
+      enCamino: true,
+      porSaberse: true,
+    })
+    // hz:bac16d16:D1: recién empezado «va en camino»; pasado un rato sin respuesta, ya es una duda.
+    await prisma.purchaseOrderEmail.updateMany({ where: { purchaseOrderId: po.id }, data: { changedAt: new Date(Date.now() - 31_000) } })
+    expect(await ficha(n, po)).toMatchObject({ ultimo: { estado: 'EN_DUDA' }, enCamino: false, porSaberse: false })
     // Volver a mandarlo termina ESE envío.
     expect(await mandar(n, po, { revision: f.revision })).toMatchObject({ estado: 'ENVIADO' })
     expect(new Set(llaves()).size).toBe(1)
@@ -334,6 +350,58 @@ describe('«Mandar por correo» la orden de compra (hz:99a60f18:D1, founder «A�
     expect(correoDelPanel.mock.calls[0][1]).toBe(llaveDe(antes[0]))
     expect(log.data).toEqual({ source: 'DASHBOARD', emailId: antes[0].id, to: PROVEEDOR })
     expect(await ficha(n, po)).toMatchObject({ ultimo: { estado: 'ENVIADO', correo: PROVEEDOR } })
+  })
+
+  it('hz:bac16d16:D1 (Codex r2) recién guardada y sin ningún correo anotado: conviene volver a leer; pasado un rato, ya no', async () => {
+    const n = await negocio()
+    const po = await orden(n, { status: 'CONFIRMED' })
+    expect(await ficha(n, po)).toMatchObject({ ultimo: null, enCamino: false, porSaberse: true })
+    await prisma.$executeRaw`UPDATE "PurchaseOrder" SET "updatedAt" = now() - interval '31 seconds' WHERE id = ${po.id}`
+    expect(await ficha(n, po)).toMatchObject({ ultimo: null, porSaberse: false })
+  })
+
+  it('hz:bac16d16:D1 (Codex r3 #2 y #3) el correo del alta cruzado con uno a mano o con la cancelación: nunca dos ni con datos viejos', async () => {
+    const n = await negocio()
+    const po = await orden(n, { status: 'CONFIRMED' })
+    await mandar(n, po)
+    expect(await sendPurchaseOrderEmailAsync(n.venueId, po.id, n.staffId)).toBe(false)
+    expect(correoDelPanel).not.toHaveBeenCalled()
+    expect(await envios(po)).toHaveLength(1)
+
+    // La cancelan con la orden bloqueada: el del alta espera y ya la lee cancelada.
+    const otra = await orden(n, { status: 'CONFIRMED' })
+    let alta: Promise<boolean> | undefined
+    await prisma.$transaction(async tx => {
+      await tx.purchaseOrder.update({ where: { id: otra.id }, data: { status: 'CANCELLED' } })
+      alta = sendPurchaseOrderEmailAsync(n.venueId, otra.id, n.staffId)
+      await new Promise(res => setTimeout(res, 300))
+    })
+    expect(await alta).toBe(false)
+    expect(correoDelPanel).not.toHaveBeenCalled()
+    expect(await envios(otra)).toHaveLength(0)
+  })
+
+  it('hz:bac16d16:D1 (Codex r4 a r6) repetir una confirmación no manda otro y dice que ése ya estaba, cambie lo que cambie después', async () => {
+    const n = await negocio()
+    const po = await enviada(n)
+    expect(await mandar(n, po)).not.toHaveProperty('yaEstaba')
+    expect(await mandar(n, po)).toMatchObject({ estado: 'ENVIADO', yaEstaba: true })
+    await prisma.purchaseOrder.update({ where: { id: po.id }, data: { total: D(220) } })
+    expect(await mandar(n, po)).toMatchObject({ estado: 'ENVIADO', yaEstaba: true })
+    expect(sellado).toHaveBeenCalledTimes(1)
+  })
+
+  it('hz:bac16d16:D1 (Codex r1 #5) el alta del panel con una dirección que no se puede entregar: la ficha dice «no salió», no se calla', async () => {
+    const n = await negocio('compras@example.com')
+    const po = await createPurchaseOrder(n.venueId, dto(n), n.staffId)
+    await bitacoraTrasEsperar(n, po.id, 'PURCHASE_ORDER_EMAIL_NOT_SENT', 1)
+
+    expect(correoDelPanel).not.toHaveBeenCalled()
+    expect(await ficha(n, po)).toMatchObject({
+      ultimo: { estado: 'NO_SALIO', correo: 'compras@example.com' },
+      pudoLlegar: null,
+      enCamino: false,
+    })
   })
 
   it('P1 (Codex r18 #4) si el alta del panel no puede guardar su envío, no lo manda: la ficha nunca calla un correo que salió', async () => {
@@ -498,7 +566,7 @@ describe('«Mandar por correo» la orden de compra (hz:99a60f18:D1, founder «A�
 
     const primero = await mandar(n, po)
     expect(primero).toMatchObject({ estado: 'NO_SALIO', mensaje: expect.stringContaining('Vuelve a intentarlo') })
-    expect(await mandar(n, po)).toEqual(primero)
+    expect(await mandar(n, po)).toEqual({ ...primero, yaEstaba: true })
     expect(sellado).toHaveBeenCalledTimes(1)
 
     // Ya lo vio y lo manda otra vez: es otro envío y sí sale. La copia tardía del primero contesta por el primero y no manda un tercero.
@@ -623,7 +691,7 @@ describe('«Mandar por correo» la orden de compra (hz:99a60f18:D1, founder «A�
 
     const primero = await mandar(n, po)
     expect(primero).toMatchObject({ estado: 'NO_SALIO', mensaje: expect.stringContaining('no es válido') })
-    expect(await mandar(n, po)).toEqual(primero)
+    expect(await mandar(n, po)).toEqual({ ...primero, yaEstaba: true })
   })
 
   it('P1 (mercado, 15-dic) volver a mandar con uno en duda (cerró la app, es su otra tablet) TERMINA ése; confirmado, otro sí es otro', async () => {
