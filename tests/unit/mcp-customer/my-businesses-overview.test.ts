@@ -128,8 +128,9 @@ describe('qué sucursales suma', () => {
   })
 
   it('la que no es de la conexión no se suma, aunque sea del mismo negocio', async () => {
-    await conectar({ v1: ['reports:read'] }, [V1, V2])()
+    const out = await conectar({ v1: ['reports:read'] }, [V1, V2])()
     expect(sumadas()).toEqual(['v1'])
+    expect(out.coverage.withoutPermission).toBe(0) // ni se cuenta: a esa sucursal no tiene acceso
   })
 
   it.each([
