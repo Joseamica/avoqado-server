@@ -325,8 +325,8 @@ export async function getPaymentsData(
       const leerQr = async (): Promise<{ unavailable?: boolean }> => {
         // Del puente sólo llegan cobros aceptados: en «Pendientes» y «Reembolsadas» no hay ninguno que leer…
         if (!shouldIncludeLegacyPayments(legacyFilter) || (filters?.statusTab && filters.statusTab !== 'completed')) return {}
-        // …y en «Completadas», sin otro filtro, pasan todos: basta la ventana, como en «Todas».
-        if (!hasClientFilters({ ...filters, statusTab: undefined })) {
+        // …y en «Completadas», sin otro filtro, pasan todos: basta la ventana, como en «Todas» (el puente da 1,000 por lectura).
+        if (requestedEnd <= 1000 && !hasClientFilters({ ...filters, statusTab: undefined })) {
           const ventana = await getLegacyPayments({ ...pedido, limit: requestedEnd })
           deQr.push(...filterLegacyRowsByMethodSource(ventana.rows, legacyFilter))
           totalDeQr = ventana.total
@@ -538,6 +538,7 @@ export async function fetchPaymentsForExport(venueId: string, filters: PaymentFi
       order: { include: { table: { select: { number: true } } } },
       merchantAccount: { select: { displayName: true, externalMerchantId: true } },
       ecommerceMerchant: { select: { channelName: true } },
+      tenderType: MEDIO_DE_SISTEMA, // «Saldo a favor», como en la pantalla
       terminal: APARATO_DE_LA_FILA,
     },
     orderBy: llaves ? ORDEN_DE_LA_LISTA : { createdAt: 'desc' },
