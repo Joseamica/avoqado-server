@@ -181,6 +181,7 @@ const venueFindFirst = (prisma as any).venue.findFirst as jest.Mock // slug → 
 const venueFindUnique = (prisma as any).venue.findUnique as jest.Mock // id → exemption (seatCapExempt + status)
 const vfFindFirst = (prisma as any).venueFeature.findFirst as jest.Mock
 const vfFindMany = (prisma as any).venueFeature.findMany as jest.Mock
+const capabilityGrantFindFirst = (prisma as any).capabilityGrant.findFirst as jest.Mock
 
 const VENUE_ID = 'venue_pub_1'
 const SLUG = 'la-trattoria'
@@ -200,6 +201,7 @@ const C = `/api/v1/consumer`
 
 beforeEach(() => {
   jest.clearAllMocks()
+  capabilityGrantFindFirst.mockResolvedValue(null)
   venueFindFirst.mockResolvedValue({ id: VENUE_ID }) // known, active slug by default
   venueFindUnique.mockResolvedValue({ seatCapExempt: false, status: 'ACTIVE' }) // not exempt
   vfFindFirst.mockResolvedValue(null) // no own VenueFeature grant by default
@@ -327,6 +329,14 @@ describe('tarjeta de sellos del celular — sigue al programa de lealtad (LOYALT
   it.each(RUTAS)('GET %s · sin plan, con el programa de lealtad suelto → 200', async url => {
     vfFindFirst.mockImplementation(async ({ where }: any) =>
       where.feature.code === 'LOYALTY_PROGRAM' ? { active: true, endDate: null, suspendedAt: null, gracePeriodEndsAt: null } : null,
+    )
+
+    expect((await request(server).get(url)).status).toBe(200)
+  })
+
+  it.each(RUTAS)('GET %s · por contrato, como el Básico → 200', async url => {
+    capabilityGrantFindFirst.mockImplementation(async ({ where }: any) =>
+      where.featureCode === 'LOYALTY_PROGRAM' ? { id: 'grant_1' } : null,
     )
 
     expect((await request(server).get(url)).status).toBe(200)
