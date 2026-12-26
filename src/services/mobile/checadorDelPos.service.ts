@@ -179,6 +179,9 @@ async function registrarEntrada(
   }
 }
 
+/** El inicio de un descanso puede venir atrás de su propio regreso: la caja lo reintenta en vez de darlo por hecho. */
+const descansoEnCamino = () => new NotFoundError('No encontramos ese descanso.', 'DESCANSO_NO_ENCONTRADO')
+
 /**
  * «Regresé» del descanso, a su hora. Iniciar uno pide internet (founder, 26-dic: workspace `docs/audit/2026-12-25-checador-y-relevo-sin-red/
  * direccion.md`), así que cuando éste sube el SERVIDOR ya conoce todos los que empezaron antes: termina el de esa hora si sigue abierto, si lo
@@ -218,9 +221,12 @@ async function registrarRegreso(
       orderBy: { startTime: 'desc' },
       select,
     })
-    const descanso = nombrado && (!ultimo || nombrado.startTime > ultimo.startTime) ? nombrado : ultimo
-    // El que ya corrigió el gerente se queda como él lo dejó (hz:47a60776:D8).
-    if (descanso?.corregidoAt) return { timeEntryId: descanso.timeEntryId, repetida: false, hora: hora.toISOString() }
+    // El que corrigió el gerente (hz:47a60776:D8) se queda como él lo dejó, y como ya no empieza cuando la caja cree, no se elige por su nombre.
+    const descanso = nombrado && !nombrado.corregidoAt && (!ultimo || nombrado.startTime > ultimo.startTime) ? nombrado : ultimo
+    if (descanso?.corregidoAt) {
+      if (conocido && !nombrado) throw descansoEnCamino()
+      return { timeEntryId: descanso.timeEntryId, repetida: false, hora: hora.toISOString() }
+    }
     if (descanso && descanso.id !== nombrado?.id && hora.getTime() - descanso.startTime.getTime() < SIN_SABER_CUAL_FUE_PRIMERO_MS) {
       throw new ConflictError('Toca otra vez «Terminar descanso».', 'DESCANSO_POR_REVISAR')
     }
@@ -269,8 +275,7 @@ async function registrarRegreso(
       )
       await tx.timeEntryBreak.update({ where: { id: suyo.id }, data: corte })
     } else if (conocido && !nombrado) {
-      // Su inicio puede venir atrás de su propio regreso: la caja lo reintenta en vez de darlo por hecho.
-      throw new NotFoundError('No encontramos ese descanso.', 'DESCANSO_NO_ENCONTRADO')
+      throw descansoEnCamino()
     }
     return { timeEntryId: e.id, repetida: false, hora: hora.toISOString() }
   })

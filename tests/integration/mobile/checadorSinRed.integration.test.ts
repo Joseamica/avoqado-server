@@ -441,6 +441,31 @@ describe('un «regresé» guardado sin internet', () => {
     expect((await lasDeAna())[0]).toEqual(antes)
   })
 
+  it('junta #1: el corregido no se traga el regreso de otro cuyo inicio viene en camino: la caja lo reintenta', async () => {
+    const e = await turno({ clockInTime: alas(9) }, [alas(10), alas(10, 30)])
+    await prisma.timeEntryBreak.updateMany({ where: { timeEntryId: e.id }, data: { corregidoAt: alas(11) } })
+    const [descanso, llave] = [randomUUID(), randomUUID()]
+    const regreso = () => registrar({ tipo: 'FIN_DESCANSO', llave, timeEntryId: e.id, descanso, hora: alas(13, 0, 20) })
+    const antes = await regreso()
+    expect([antes.status, antes.body.code]).toEqual([404, 'DESCANSO_NO_ENCONTRADO'])
+    await prisma.timeEntryBreak.create({ data: { timeEntryId: e.id, startTime: alas(13, 0, 25), llaveInicio: descanso } })
+    await prisma.timeEntry.update({ where: { id: e.id }, data: { status: 'ON_BREAK' } })
+    expect((await regreso()).status).toBe(201)
+    await registrar({ tipo: 'SALIDA', timeEntryId: e.id, hora: alas(17) })
+    const [ana] = await lasDeAna()
+    expect([ana.breakMinutes, Number(ana.totalHours)]).toEqual([30, 7.5])
+  })
+
+  it('junta #2: la caja nombra un descanso viejo que el gerente movió a más tarde: el regreso es del que tenía a esa hora', async () => {
+    const e = await turno({ clockInTime: alas(9) }, [alas(16, 15), alas(16, 45)], [alas(13), alas(16)])
+    const viejo = e.breaks.find(b => +b.startTime === +alas(16, 15))!
+    await prisma.timeEntryBreak.update({ where: { id: viejo.id }, data: { corregidoAt: alas(17) } })
+    await registrar({ tipo: 'FIN_DESCANSO', timeEntryId: e.id, descanso: viejo.id, hora: alas(13, 30) })
+    await registrar({ tipo: 'SALIDA', timeEntryId: e.id, hora: alas(18) })
+    const [ana] = await lasDeAna()
+    expect([ana.breakMinutes, Number(ana.totalHours)]).toEqual([60, 8])
+  })
+
   it('un descanso que corrigió el gerente ya no dice que su hora es la del aparato: es la que él puso', async () => {
     const e = await turno({ clockInTime: alas(9) }, [alas(14), alas(14, 30)])
     await prisma.timeEntryBreak.updateMany({ where: { timeEntryId: e.id }, data: { horaDelAparato: true } })
@@ -579,6 +604,33 @@ describe('una Salida o un descanso que no nombra su entrada (la caja no la conoc
     const dos = await registrar({ tipo: 'SALIDA', llave, hora: a(28) })
     expect([uno.status, uno.body.timeEntryId, uno.body.totalHours]).toEqual([201, abierta.id, 7])
     expect([dos.status, dos.body.timeEntryId, dos.body.repetida]).toEqual([200, abierta.id, true])
+  })
+
+  describe('junta #3: el gerente agregó sus horas en otra sucursal antes de que subieran las de verdad', () => {
+    const agregada = (clockInTime: Date, clockOutTime: Date) =>
+      prisma.timeEntry.create({
+        data: { staffId, venueId: otraId, clockInTime, clockOutTime, status: 'CLOCKED_OUT', totalHours: 8, agregadaAMano: true },
+      })
+
+    it('la entrada que cae dentro no se registra otra vez', async () => {
+      await agregada(a(20), a(28))
+      const r = await registrar({ tipo: 'ENTRADA', hora: a(20) })
+      expect([r.status, r.body.code]).toEqual([409, 'ENTRADA_SE_ENCIMA'])
+    })
+
+    it('si la entrada fue unos minutos antes, su salida no cierra otra jornada encima', async () => {
+      await agregada(a(20.05), a(28))
+      const { body } = await registrar({ tipo: 'ENTRADA', hora: a(20) })
+      const r = await registrar({ tipo: 'SALIDA', timeEntryId: body.timeEntryId, hora: a(28) })
+      expect([r.status, r.body.code]).toEqual([409, 'SALIDA_SE_ENCIMA'])
+    })
+
+    it('si fueron horas distintas del mismo día, las dos cuentan', async () => {
+      await agregada(a(25), a(28))
+      const { body } = await registrar({ tipo: 'ENTRADA', hora: a(20) })
+      const r = await registrar({ tipo: 'SALIDA', timeEntryId: body.timeEntryId, hora: a(24) })
+      expect([r.status, r.body.totalHours]).toEqual([201, 4])
+    })
   })
 
   it('una que agregó el gerente y se rechazó no cuenta: toma la que ella marcó (hz:47a60776:D3)', async () => {

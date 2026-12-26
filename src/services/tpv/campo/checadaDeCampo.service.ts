@@ -151,7 +151,13 @@ export async function registrarEntradaDeCampo(q: Quien, v: EntradaDeCampoBody, a
 
     // Un turno ya cerrado que termina después de esta hora: la entrada caería dentro de él (horas contadas dos veces).
     const encimada = await tx.timeEntry.findFirst({
-      where: { staffId: q.staffId, ...soloAqui, clockOutTime: { gt: hora }, ...SIN_AGREGADAS_RECHAZADAS },
+      where: {
+        staffId: q.staffId,
+        // El POS sólo mira su sucursal, salvo las horas que el gerente agregó en otra: son las mismas, no otras (hz:47a60776:D3).
+        ...(delPos && { OR: [{ venueId: q.venueId }, { agregadaAMano: true, clockInTime: { lte: hora } }] }),
+        clockOutTime: { gt: hora },
+        ...SIN_AGREGADAS_RECHAZADAS,
+      },
       select: { id: true, venueId: true, clockInTime: true, clockOutTime: true, salidaOlvidada: true, limiteOlvidada: true },
       orderBy: { clockOutTime: 'desc' },
     })
@@ -376,7 +382,7 @@ export async function registrarSalidaDeCampo(q: Quien, v: SalidaDeCampoBody, aho
       const siguiente = await tx.timeEntry.findFirst({
         where: {
           staffId: q.staffId,
-          ...(delPos && { venueId: q.venueId }),
+          ...(delPos && { OR: [{ venueId: q.venueId }, { agregadaAMano: true }] }),
           clockInTime: { gt: e.clockInTime, lt: hora },
           ...SIN_AGREGADAS_RECHAZADAS,
         },
