@@ -2,6 +2,8 @@
  * hz:801a9cf9:D2: una devolución por productos que se pagó entre varios cobros de la misma cuenta. Puras, en centavos enteros. La vista
  * previa y el escritor llaman a las DOS: lo que se enseña es lo que se escribe.
  */
+import { BadRequestError } from '@/errors/AppError'
+
 export interface CobroQueAporta {
   paymentId: string
   /** Lo que todavía se le puede devolver, de venta y de propina. */
@@ -13,6 +15,25 @@ export interface ParteDeLaDevolucion {
   paymentId: string
   saleCents: number
   tipCents: number
+}
+
+/** Una cuenta con más cobros que esto no se reparte desde una pantalla. */
+const TOPE_DE_PARTES = 50
+const centavos = (valor: unknown): valor is number => Number.isSafeInteger(valor) && (valor as number) >= 0
+
+/** Las `parts` del cuerpo de la petición: lo que la persona vio y confirmó. Ausentes, la devolución de siempre. */
+export function partesDeLaPeticion(parts: unknown): ParteDeLaDevolucion[] | undefined {
+  if (parts === undefined || parts === null) return undefined
+  const validas =
+    Array.isArray(parts) &&
+    parts.length > 0 &&
+    parts.length <= TOPE_DE_PARTES &&
+    parts.every(
+      p => p && typeof p.paymentId === 'string' && p.paymentId && centavos(p.saleCents) && p.saleCents > 0 && centavos(p.tipCents),
+    ) &&
+    new Set(parts.map(p => p.paymentId)).size === parts.length
+  if (!validas) throw new BadRequestError('parts debe traer cada cobro una vez, con saleCents y tipCents en centavos enteros')
+  return (parts as ParteDeLaDevolucion[]).map(({ paymentId, saleCents, tipCents }) => ({ paymentId, saleCents, tipCents }))
 }
 
 /**

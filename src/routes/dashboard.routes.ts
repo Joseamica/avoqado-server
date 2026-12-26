@@ -4223,6 +4223,12 @@ router.post(
   permisoDeReembolsoSegunElCobro({ paymentIdDe: req => req.params.paymentId, entrada: 'PANEL' }),
   refundController.issueRefund,
 )
+router.post(
+  '/venues/:venueId/payments/:paymentId/refund/preview',
+  authenticateTokenMiddleware,
+  checkPermission('payments:read'),
+  refundController.previewRefund,
+)
 router.get(
   '/venues/:venueId/payments/:paymentId/refunds',
   authenticateTokenMiddleware,

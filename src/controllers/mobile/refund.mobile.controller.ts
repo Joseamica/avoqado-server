@@ -9,6 +9,7 @@ import logger from '../../config/logger'
 import AppError from '../../errors/AppError'
 import * as refundService from '../../services/mobile/refund.mobile.service'
 import type { RefundReason } from '../../services/dashboard/refund.dashboard.service'
+import { partesDeLaPeticion } from '../../services/shared/repartirDevolucion'
 import { issuePosRefund } from '../../services/storeCredit/storeCreditRefund.service'
 import { permisoConcedidoDe } from '../../middlewares/permisoDeReembolso.middleware'
 import { esPosSinSoloSaldo } from '../../services/storeCredit/posSinSoloSaldo'
@@ -65,7 +66,8 @@ export const createRefund = async (req: Request, res: Response, next: NextFuncti
  * Body: { amount?: number (cents), items?: [{ orderItemId, quantity? }],
  *         restockItemIds?: string[], reason: RefundReason, note?: string,
  *         tipRefundCents?: number (cents), refundMethod?: 'CASH' | 'BANK_TRANSFER' | 'STORE_CREDIT',
- *         customerId?: string, idempotencyKey?: string, defective?: boolean }
+ *         customerId?: string, idempotencyKey?: string, defective?: boolean,
+ *         parts?: [{ paymentId, saleCents, tipCents }] (las de `refund/preview`; exige `items` y `idempotencyKey`) }
  *
  * Saldo a favor (spec 2026-10-30-saldo-a-favor §5.5, campos nuevos y opcionales): `STORE_CREDIT` abona lo devuelto al sobre de
  * `customerId`, con `idempotencyKey` obligatoria; la respuesta trae `storeCredit`. `defective` sólo cuenta con «Sólo saldo a favor».
@@ -73,7 +75,7 @@ export const createRefund = async (req: Request, res: Response, next: NextFuncti
 export const issueAssociatedRefund = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { venueId, paymentId } = req.params
-    const { amount, items, restockItemIds, reason, note, tipRefundCents, refundMethod, customerId, idempotencyKey, defective } =
+    const { amount, items, restockItemIds, reason, note, tipRefundCents, refundMethod, customerId, idempotencyKey, defective, parts } =
       req.body ?? {}
 
     const hasItems = Array.isArray(items) && items.length > 0
@@ -123,6 +125,7 @@ export const issueAssociatedRefund = async (req: Request, res: Response, next: N
       customerId: vieneAusente(customerId) ? undefined : customerId,
       idempotencyKey: vieneAusente(idempotencyKey) ? undefined : idempotencyKey,
       defective: defective === true,
+      parts: partesDeLaPeticion(parts),
       posSinSoloSaldo: esPosSinSoloSaldo(req.headers),
     })
 
@@ -134,3 +137,6 @@ export const issueAssociatedRefund = async (req: Request, res: Response, next: N
     next(error)
   }
 }
+
+/** La misma del panel: de qué cobros saldría la devolución de estos productos (hz:801a9cf9:D2). */
+export { previewRefund } from '../dashboard/refund.dashboard.controller'

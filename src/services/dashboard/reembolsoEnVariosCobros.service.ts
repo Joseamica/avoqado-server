@@ -53,7 +53,7 @@ export type SinReparto = 'NOT_PAID' | 'NEEDS_TERMINAL' | 'NOT_ENOUGH'
 export interface VistaPreviaDelReembolso {
   totalCents: number
   /** `label`: el nombre propio de la forma de pago, si tiene; sin él, la pantalla traduce `method`. */
-  parts: Array<ParteDeLaDevolucion & { method: string; label: string | null }> | null
+  parts: Array<ParteDeLaDevolucion & { method: string; label: string | null; refundToGiftCardBalance: boolean }> | null
   reason?: SinReparto
   missingCents?: number
   /** La propina que regresaría con «Incluir propina», y si arranca marcada (sólo al devolver toda la venta que le queda a la cuenta). */
@@ -212,7 +212,12 @@ export async function previewRefund(p: {
     parts:
       parts?.map(parte => {
         const { original } = cobros.get(parte.paymentId)!
-        return { ...parte, method: original.method, label: nombreDelPago(original) }
+        return {
+          ...parte,
+          method: original.method,
+          label: nombreDelPago(original),
+          refundToGiftCardBalance: isGiftCardTenderKind(original.tenderSystemKind),
+        }
       }) ?? null,
   }
 }
@@ -360,15 +365,22 @@ export async function refundPayment({ parts, ...input }: RefundPaymentInput): Pr
   if ('repetido' in hecho) return hecho.repetido
 
   const refunds: NonNullable<RefundPaymentResult['refunds']> = []
+  let abono: IssueRefundResult['abono']
   for (const [i, fila] of hecho.filas.entries()) {
-    const { refundId, originalPaymentId, amount } = await trasDevolverUnCobro(fila.input, fila.result, {
+    const {
+      abono: suyo,
+      refundId,
+      originalPaymentId,
+      amount,
+    } = await trasDevolverUnCobro(fila.input, fila.result, {
       totalCents: hecho.grupo.totalCents,
       parts,
       anota: i === 0,
     })
     refunds.push({ refundId, originalPaymentId, amount })
+    abono = suyo ?? abono
   }
-  return respuesta(hecho.grupo, refunds)
+  return { ...respuesta(hecho.grupo, refunds), ...(abono ? { abono } : {}) }
 }
 
 /** Las gavetas de las partes que sacan billetes por una venta de la máquina de efectivo, todas antes del primer turno y en un solo orden. */

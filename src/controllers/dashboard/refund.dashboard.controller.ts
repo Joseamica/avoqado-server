@@ -1,6 +1,8 @@
 import { NextFunction, Request, Response } from 'express'
 import logger from '../../config/logger'
 import AppError from '../../errors/AppError'
+import { previewRefund as previewRefundService, refundPayment } from '../../services/dashboard/reembolsoEnVariosCobros.service'
+import { partesDeLaPeticion } from '../../services/shared/repartirDevolucion'
 import * as refundService from '../../services/dashboard/refund.dashboard.service'
 import { exigirSoloSaldoFueraDelPos } from '../../services/storeCredit/storeCreditRefund.service'
 import { permisoConcedidoDe } from '../../middlewares/permisoDeReembolso.middleware'
@@ -17,7 +19,7 @@ const MOTIVOS_DEL_PANEL = new Set<string>(['RETURNED_GOODS', 'ACCIDENTAL_CHARGE'
 export async function issueRefund(req: Request, res: Response, next: NextFunction) {
   try {
     const { venueId, paymentId } = req.params
-    const { amount, items, restockItemIds, reason, note, tipRefundCents, idempotencyKey } = req.body ?? {}
+    const { amount, items, restockItemIds, reason, note, tipRefundCents, idempotencyKey, parts } = req.body ?? {}
 
     const hasItems = Array.isArray(items) && items.length > 0
     if (!vieneAusente(amount) && !esCantidadPositivaEnCentavos(amount)) {
@@ -46,7 +48,7 @@ export async function issueRefund(req: Request, res: Response, next: NextFunctio
       return res.status(400).json({ success: false, message: 'idempotencyKey debe ser texto' })
     }
 
-    const result = await refundService.issueRefund({
+    const result = await refundPayment({
       // Codex r2 #3: el permiso que concedió la ruta para ESTE destino (el panel no escoge medio; ver `destinoDelReembolso`).
       permisoConcedido: permisoConcedidoDe(req),
       idempotencyKey: vieneAusente(idempotencyKey) ? undefined : idempotencyKey,
@@ -59,6 +61,7 @@ export async function issueRefund(req: Request, res: Response, next: NextFunctio
       staffId: req.authContext?.userId,
       note: typeof note === 'string' ? note : null,
       tipRefundCents: typeof tipRefundCents === 'number' ? tipRefundCents : undefined,
+      parts: partesDeLaPeticion(parts),
       reglasBajoCandado: (tx, cobro) =>
         exigirSoloSaldoFueraDelPos(tx, { venueId, reason, pagadoConSaldo: cobro.original.tenderSystemKind === 'GIFT_CARD' }),
     })
@@ -69,6 +72,35 @@ export async function issueRefund(req: Request, res: Response, next: NextFunctio
     // servidor: se anota como aviso. Sólo lo inesperado va como error y dispara alertas.
     if (error instanceof AppError && error.statusCode < 500) logger.warn(`Refund rejected (dashboard): ${error.message}`)
     else logger.error('Error issuing refund (dashboard):', error)
+    next(error)
+  }
+}
+
+/**
+ * De qué cobros saldría la devolución de estos productos (hz:801a9cf9:D2). No escribe: al confirmar se mandan sus `parts` a `/refund`.
+ * @route POST /api/v1/{dashboard,mobile}/venues/:venueId/payments/:paymentId/refund/preview
+ *
+ * Body: { items: [{ orderItemId, quantity? }], includeTip?: boolean, refundMethod?: 'STORE_CREDIT' }
+ */
+export async function previewRefund(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { items, includeTip, refundMethod } = req.body ?? {}
+    const validos =
+      Array.isArray(items) &&
+      items.length > 0 &&
+      items.length <= 500 &&
+      items.every(i => typeof i?.orderItemId === 'string' && (vieneAusente(i.quantity) || typeof i.quantity === 'number'))
+    if (!validos) return res.status(400).json({ success: false, message: '`items` debe traer los productos que se devuelven' })
+
+    const data = await previewRefundService({
+      venueId: req.params.venueId,
+      paymentId: req.params.paymentId,
+      items: items.map(i => ({ orderItemId: i.orderItemId, quantity: i.quantity ?? undefined })),
+      includeTip: includeTip === true,
+      toStoreCredit: refundMethod === 'STORE_CREDIT',
+    })
+    return res.status(200).json({ success: true, data })
+  } catch (error) {
     next(error)
   }
 }

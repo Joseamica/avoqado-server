@@ -1,5 +1,5 @@
 /** hz:801a9cf9:D2: de qué cobro sale cada peso de una devolución por productos, y qué producto dice cada fila. */
-import { repartirDevolucion, repartirRenglones } from '@/services/shared/repartirDevolucion'
+import { partesDeLaPeticion, repartirDevolucion, repartirRenglones } from '@/services/shared/repartirDevolucion'
 
 const cobro = (paymentId: string, ventaCents: number, propinaCents = 0) => ({ paymentId, ventaCents, propinaCents })
 const renglon = (orderItemId: string, quantity: number, amountCents: number, serviceChargeCents?: number) => ({
@@ -94,5 +94,31 @@ describe('repartirRenglones', () => {
 
   it('si las filas no suman lo de los productos, no reparte', () => {
     expect(() => repartirRenglones([renglon('x', 1, 80000)], [50000])).toThrow('REFUND_SPLIT_MISMATCH')
+  })
+})
+
+describe('las partes que manda la app al confirmar', () => {
+  const buena = { paymentId: 'p1', saleCents: 30000, tipCents: 0 }
+
+  it('ausentes, es la devolución de siempre; buenas, pasan sin nada de más', () => {
+    expect(partesDeLaPeticion(undefined)).toBeUndefined()
+    expect(partesDeLaPeticion(null)).toBeUndefined()
+    expect(partesDeLaPeticion([{ ...buena, method: 'CASH' }])).toEqual([buena])
+  })
+
+  it.each([
+    ['vacías', []],
+    ['no son lista', { ...buena }],
+    ['un cobro dos veces', [buena, buena]],
+    ['venta en 0', [{ ...buena, saleCents: 0 }]],
+    ['venta negativa', [{ ...buena, saleCents: -1 }]],
+    ['centavos partidos', [{ ...buena, saleCents: 1.5 }]],
+    ['propina negativa', [{ ...buena, tipCents: -1 }]],
+    ['importe en texto', [{ ...buena, saleCents: '30000' }]],
+    ['sin cobro', [{ saleCents: 1, tipCents: 0 }]],
+    ['un hueco', [null]],
+    ['demasiadas', Array.from({ length: 51 }, (_, i) => ({ ...buena, paymentId: `p${i}` }))],
+  ])('%s: 400', (_caso, parts) => {
+    expect(() => partesDeLaPeticion(parts)).toThrow(expect.objectContaining({ statusCode: 400 }))
   })
 })

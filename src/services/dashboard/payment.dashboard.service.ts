@@ -1,5 +1,6 @@
 // services/dashboard/payment.dashboard.service.ts
 
+import { COBROS_DE_VENTA } from '../shared/ticketTotals'
 import { Prisma, TransactionStatus, PaymentMethod, CardBrand, CardEntryMode } from '@prisma/client'
 import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import { MOTIVO_EXCLUSION_DEL_PROTOCOLO, bloquearConSuOriginal, cobrosDelProtocolo } from '../shared/cobroDelProtocolo'
@@ -620,7 +621,9 @@ export async function getPaymentById(venueId: string, paymentId: string) {
             reason: 'No se pudo revisar si se puede quitar el cliente. Cierra y vuelve a abrir el pago.',
           }
         })
-  return { ...conMedio, order: { ...conMedio.order, items }, ...(customerUnlink && { customerUnlink }) }
+  // hz:801a9cf9:D2 (aditivo): la cuenta tiene otro cobro, así que lo que se devuelve puede salir de los dos (`refund/preview`).
+  const cobros = await prisma.payment.count({ where: { venueId, orderId: conMedio.order.id, ...COBROS_DE_VENTA } })
+  return { ...conMedio, order: { ...conMedio.order, items }, hasOtherPayments: cobros > 1, ...(customerUnlink && { customerUnlink }) }
 }
 
 /**

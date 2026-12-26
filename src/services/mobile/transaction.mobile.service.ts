@@ -475,6 +475,8 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
     // Aditivo (30-sep-2026): ¿la devolución se abre en la terminal? Sólo la tarjeta que cobró NUESTRA terminal;
     // todo lo demás se reembolsa como el efectivo. Misma regla que acepta `refund-request` (`seDevuelveEnTerminal`).
     refundOnTerminal: seDevuelveEnTerminal(payment),
+    // Aditivo (hz:801a9cf9:D2): la cuenta tiene otro cobro, así que lo que se devuelve puede salir de los dos (`refund/preview`).
+    hasOtherPayments: (payment.order?._count.payments ?? 0) > 1,
     // Aditivo (30-sep-2026): ¿el cajero puede escoger con qué devolver? Misma regla que valida el reembolso.
     canChooseRefundMethod: sePuedeEscogerComoDevolver(cobroParaDevolver),
     // Aditivo (tarjetas de regalo, 1a): la devolución de este cobro regresa al saldo de la tarjeta (las apps 1b lo dicen así).

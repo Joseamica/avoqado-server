@@ -1994,7 +1994,7 @@ export async function devolverUnCobroEnTx(
   // bajo el candado de la orden; el elegido para reponer vuelve al estante (topado por lo que falta) y el otro no. Antes se
   // reponía fuera de la transacción sin mirar lo que ya había regresado por la terminal o por un cambio.
   const regreso =
-    replay || !original.orderId || !refundedItems.some(item => item.quantity > 0)
+    replay || !original.orderId || refundedItems.length === 0
       ? null
       : await anotarRegresoDeArticulosEnTx(tx, {
           venueId: input.venueId,
