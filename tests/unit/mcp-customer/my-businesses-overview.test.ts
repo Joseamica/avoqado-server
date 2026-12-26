@@ -1,0 +1,329 @@
+/**
+ * `my_businesses_overview`: el panel de varias sucursales para quien pregunta desde Claude o ChatGPT. Lo que cuida: sólo suma donde esa
+ * persona puede ver reportes, nunca enseña un total parcial como completo y nunca calla lo que no se pudo leer.
+ * Las cifras las prueba `tests/integration/negocios/`; aquí `armarPanel` es de mentira.
+ */
+import { BadRequestError, ServiceUnavailableError } from '../../../src/errors/AppError'
+import { TOOL_EFFECTS } from '../../../src/mcp/catalog'
+import { DIRECTORY_TOOLS } from '../../../src/mcp/directory/catalog'
+import type { McpScope } from '../../../src/mcp/scope'
+import { registerMyBusinessesOverviewTool } from '../../../src/mcp/tools/myBusinessesOverview'
+import type { Cifras, PanelDeNegocios, RenglonDeSucursal } from '../../../src/services/negocios/panelDeNegocios.service'
+import { SIN_ALMACENES } from '../../../src/services/venueSalesGuard'
+
+const mockArmarPanel = jest.fn()
+const mockVenueFind = jest.fn()
+
+jest.mock('@/services/negocios/panelDeNegocios.service', () => ({ armarPanel: (...a: unknown[]) => mockArmarPanel(...a) }))
+jest.mock('@/utils/prismaClient', () => ({
+  __esModule: true,
+  default: { venue: { findMany: (...a: unknown[]) => mockVenueFind(...a) } },
+}))
+
+const AVISO = 'Sólo incluye el negocio de esta conexión'
+type Sucursal = { id: string; name: string; operationalRole?: 'CEDIS' }
+
+const cifras = (netSales: number, o: Partial<Cifras> = {}): Cifras => ({
+  netSales,
+  grossSales: netSales,
+  discounts: 0,
+  refunds: 0,
+  unpaid: 0,
+  transactions: 4,
+  averageSale: netSales / 4,
+  ...o,
+})
+const renglon = (venueId: string, netSales: number | null, o: Partial<RenglonDeSucursal> = {}): RenglonDeSucursal => ({
+  venueId,
+  slug: venueId,
+  name: `Sucursal ${venueId}`,
+  organizationId: 'o1',
+  currency: 'MXN',
+  timezone: 'America/Mexico_City',
+  state: 'open',
+  current: netSales === null ? null : cifras(netSales),
+  compare: netSales === null ? null : cifras(100),
+  lastSaleAt: '2026-06-13T17:40:00.000Z',
+  ...o,
+})
+const panel = (o: Partial<PanelDeNegocios> = {}): PanelDeNegocios => ({
+  asOf: '2026-06-13T22:00:00.000Z',
+  period: {
+    kind: 'today',
+    from: '2026-06-13',
+    to: '2026-06-13',
+    untilSameTime: true,
+    compareFrom: '2026-06-06',
+    compareTo: '2026-06-06',
+    compareMode: 'same_weekday',
+  },
+  totals: [{ currency: 'MXN', current: cifras(300), compare: cifras(200) }],
+  series: [{ unit: 'hour', currency: 'MXN', points: [{ key: '04', current: 300, compare: 200 }] }],
+  organizations: [{ id: 'o1', name: 'Negocio Uno' }],
+  venues: [renglon('v1', 100), renglon('v2', 200)],
+  venuesTotal: 2,
+  truncated: false,
+  incomplete: [],
+  alerts: { items: [], total: 0 },
+  topProducts: [{ organizationId: 'o1', name: 'Café', venues: 2, quantity: 9, revenue: 270, currency: 'MXN' }],
+  ...o,
+})
+
+/** La conexión: qué permisos tiene en cada sucursal. */
+function conectar(permisos: Record<string, string[]>, sucursales: Sucursal[]) {
+  // Como la base: la lista sale filtrada por lo que pide la lectura.
+  mockVenueFind.mockImplementation(async ({ where }: { where: unknown }) => {
+    const pide = JSON.stringify(where)
+    if (!pide.includes('"organizationId":"o1"')) return []
+    return sucursales
+      .filter(s => s.operationalRole !== 'CEDIS' || !pide.includes(JSON.stringify(SIN_ALMACENES)))
+      .map(s => ({
+        ...s,
+        slug: s.id,
+        organizationId: 'o1',
+        organization: { name: 'Negocio Uno' },
+        timezone: 'America/Mexico_City',
+        currency: 'MXN',
+        status: 'ACTIVE',
+      }))
+  })
+  const scope = {
+    staffId: 's1',
+    activeOrg: 'o1',
+    scopes: ['mcp:read'],
+    allowedVenueIds: Object.keys(permisos),
+    perVenueAccess: new Map(
+      Object.entries(permisos).map(([id, corePermissions]) => [id, { venueId: id, role: 'MANAGER', corePermissions }]),
+    ),
+  } as unknown as McpScope
+  let handler!: (a: Record<string, unknown>) => Promise<{ content: Array<{ text: string }> }>
+  registerMyBusinessesOverviewTool({ tool: (...a: unknown[]) => (handler = a[a.length - 1] as never) } as never, scope)
+  return async (args: Record<string, unknown> = {}) => JSON.parse((await handler(args)).content[0].text)
+}
+const V1: Sucursal = { id: 'v1', name: 'Sucursal v1' }
+const V2: Sucursal = { id: 'v2', name: 'Sucursal v2' }
+const conDos = () => conectar({ v1: ['reports:read'], v2: ['reports:read'] }, [V1, V2])
+const sumadas = () => (mockArmarPanel.mock.calls[0][0] as Sucursal[]).map(s => s.id)
+
+beforeEach(() => {
+  jest.clearAllMocks()
+  mockArmarPanel.mockResolvedValue(panel())
+})
+
+describe('qué sucursales suma', () => {
+  it('una sucursal sin reports:read no se suma', async () => {
+    const out = await conectar({ v1: ['reports:read'], v2: ['orders:read'] }, [V1, V2])()
+    expect(sumadas()).toEqual(['v1'])
+    expect(out.coverage).toMatchObject({ complete: false, withoutPermission: 1 })
+    expect(out.notes.join(' ')).toMatch(/1 sucursal .*no puedes ver reportes/)
+  })
+
+  it('el almacén no se suma, aunque tenga el permiso', async () => {
+    const out = await conectar({ v1: ['reports:read'], bodega: ['reports:read'] }, [
+      V1,
+      { id: 'bodega', name: 'Bodega', operationalRole: 'CEDIS' },
+    ])()
+    expect(sumadas()).toEqual(['v1'])
+    expect(out.coverage.withoutPermission).toBe(0)
+  })
+
+  it('la que no es de la conexión no se suma, aunque sea del mismo negocio', async () => {
+    await conectar({ v1: ['reports:read'] }, [V1, V2])()
+    expect(sumadas()).toEqual(['v1'])
+  })
+
+  it.each([
+    ['sin permiso en ninguna', { v1: ['orders:read'] }, [V1]],
+    ['sin ninguna sucursal', {}, [V1]],
+    ['sólo un almacén', { bodega: ['reports:read'] }, [{ id: 'bodega', name: 'Bodega', operationalRole: 'CEDIS' as const }]],
+  ])('sin ninguna sucursal con permiso: ok false, sin cifras (%s)', async (_caso, permisos, sucursales) => {
+    const out = await conectar(permisos as Record<string, string[]>, sucursales)()
+    expect(Object.keys(out).sort()).toEqual(['error', 'ok', 'permissionDenied'])
+    expect(out).toMatchObject({ ok: false, permissionDenied: true })
+    expect(mockArmarPanel).not.toHaveBeenCalled()
+  })
+})
+
+describe('qué contesta', () => {
+  it('dice que sólo incluye el negocio de esta conexión, con su nombre; va en pesos y sin las barras', async () => {
+    const out = await conDos()()
+    expect(out.notes[0]).toContain(AVISO)
+    expect(out.business).toBe('Negocio Uno')
+    expect(out).not.toHaveProperty('series')
+    expect(out.period).toEqual(panel().period)
+    expect(out.totals).toEqual([
+      { currency: 'MXN', current: cifras(300), compare: cifras(200), netSalesChange: { difference: 100, percent: 50, isNew: false } },
+    ])
+    expect(out.topProducts).toEqual([{ name: 'Café', venues: 2, quantity: 9, revenue: 270, currency: 'MXN' }])
+    expect(out.coverage).toEqual({ complete: true, venuesTotal: 2, venuesRead: 2, venuesShown: 2, withoutPermission: 0 })
+    expect(out.labels).toMatchObject({ netSales: 'Ventas netas', refunds: 'Reembolsos', unpaid: 'Sin cobrar', averageSale: 'Venta media' })
+  })
+
+  it('primero la que más vendió; su última venta, a la hora de la sucursal', async () => {
+    mockArmarPanel.mockResolvedValue(
+      panel({ venues: [renglon('v1', 100), renglon('v2', 200, { timezone: 'America/Tijuana' }), renglon('v3', -5, { lastSaleAt: null })] }),
+    )
+    const out = await conDos()()
+    expect(out.venues.map((v: { name: string }) => v.name)).toEqual(['Sucursal v2', 'Sucursal v1', 'Sucursal v3'])
+    expect(out.venues[0]).toEqual({
+      venueId: 'v2',
+      name: 'Sucursal v2',
+      state: 'open',
+      currency: 'MXN',
+      current: cifras(200),
+      compareNetSales: 100,
+      netSalesChange: { difference: 100, percent: 100, isNew: false },
+      lastSaleAt: '2026-06-13T10:40:00-07:00',
+    })
+    expect(out.venues[2].lastSaleAt).toBe('Nunca ha vendido')
+  })
+
+  it('con 120 sucursales viajan 50, las que más vendieron, y dice cuántas hay y cómo ver las demás; el total es de todas', async () => {
+    const venues = Array.from({ length: 120 }, (_, i) => renglon(`v${i}`, i))
+    mockArmarPanel.mockResolvedValue(panel({ venues, venuesTotal: 120 }))
+    const out = await conDos()()
+    expect(out.venues).toHaveLength(50)
+    expect(out.venues[0].venueId).toBe('v119')
+    expect(out.venues[49].venueId).toBe('v70')
+    expect(out.coverage).toMatchObject({ complete: true, venuesTotal: 120, venuesRead: 120, venuesShown: 50 })
+    expect(out.notes.join(' ')).toMatch(/50 de 120/)
+  })
+
+  it('más sucursales de las que se leen: dice que el total no las trae todas', async () => {
+    mockArmarPanel.mockResolvedValue(panel({ truncated: true, venuesTotal: 612 }))
+    const out = await conDos()()
+    expect(out.coverage).toMatchObject({ complete: false, venuesTotal: 612, venuesRead: 2 })
+    expect(out.notes.join(' ')).toMatch(/sólo se leyeron 2 de 612/i)
+  })
+})
+
+describe('lo que no se pudo leer se dice', () => {
+  it('una sucursal sin leer: sale en null, el total dice que está incompleto y no da el cambio', async () => {
+    mockArmarPanel.mockResolvedValue(panel({ venues: [renglon('v1', 100), renglon('v2', null)], incomplete: ['v2'] }))
+    const out = await conDos()()
+    expect(out.coverage).toMatchObject({ complete: false, venuesRead: 1, venuesTotal: 2 })
+    expect(out.notes.join(' ')).toMatch(/no están completos.*Sucursal v2/)
+    expect(out.totals[0].netSalesChange).toBeNull()
+    expect(out.venues.find((v: { venueId: string }) => v.venueId === 'v2')).toMatchObject({
+      current: null,
+      compareNetSales: null,
+      netSalesChange: null,
+    })
+  })
+
+  it('una moneda sin leer no le quita el cambio a la otra', async () => {
+    mockArmarPanel.mockResolvedValue(
+      panel({
+        venues: [renglon('v1', 100), renglon('v2', null, { currency: 'USD' })],
+        incomplete: ['v2'],
+        totals: [
+          { currency: 'MXN', current: cifras(100), compare: cifras(100) },
+          { currency: 'USD', current: null, compare: null },
+        ],
+      }),
+    )
+    const out = await conDos()()
+    expect(out.totals).toMatchObject([
+      { currency: 'MXN', netSalesChange: { difference: 0, percent: 0 } },
+      { currency: 'USD', current: null, compare: null, netSalesChange: null },
+    ])
+    expect(out.notes.join(' ')).toMatch(/no hay comparación.*USD/i)
+  })
+
+  it('productos y avisos que no se leyeron van en null y se dicen: no es «no hubo»', async () => {
+    mockArmarPanel.mockResolvedValue(panel({ topProducts: null, alerts: null }))
+    const out = await conDos()()
+    expect(out).toMatchObject({ topProducts: null, alerts: null })
+    expect(out.notes.join(' ')).toMatch(/no se pudieron leer los productos/i)
+    expect(out.notes.join(' ')).toMatch(/no se pudieron leer los avisos/i)
+  })
+
+  it('la última venta que no se pudo leer no se confunde con «nunca ha vendido»', async () => {
+    mockArmarPanel.mockResolvedValue(panel({ venues: [renglon('v1', 100, { lastSaleAt: undefined })] }))
+    expect((await conDos()()).venues[0].lastSaleAt).toBe('No se pudo saber')
+  })
+
+  it.each([
+    new ServiceUnavailableError('No se pudieron leer las ventas. Intenta de nuevo.'),
+    new BadRequestError('Ese periodo todavía no empieza.'),
+  ])('si el panel se niega, ok false con su frase y sin cifras: %s', async error => {
+    mockArmarPanel.mockRejectedValue(error)
+    expect(await conDos()()).toEqual({ ok: false, error: error.message })
+  })
+
+  it('un error que no es para la persona se deja pasar (lo tapa quien envuelve las herramientas)', async () => {
+    mockArmarPanel.mockRejectedValue(new Error('interno'))
+    await expect(conDos()()).rejects.toThrow('interno')
+  })
+})
+
+describe('avisos', () => {
+  it('fuera de hoy no viajan', async () => {
+    const deAyer = panel()
+    delete deAyer.alerts
+    mockArmarPanel.mockResolvedValue(deAyer)
+    expect(await conDos()({ period: 'yesterday' })).not.toHaveProperty('alerts')
+  })
+
+  it('dicen qué sucursal y desde cuándo, a su hora', async () => {
+    mockArmarPanel.mockResolvedValue(
+      panel({
+        alerts: {
+          total: 3,
+          items: [
+            { type: 'NO_SALES', venueId: 'v1', since: '2026-06-13T17:40:00.000Z', expected: 9 },
+            { type: 'MANY_NO_SALES', count: 9, of: 12 },
+            { type: 'TERMINAL_OFFLINE', venueId: 'v2', terminalName: 'Caja 2', since: '2026-06-13T18:10:00.000Z' },
+          ],
+        },
+      }),
+    )
+    const { alerts } = await conDos()()
+    expect(alerts.total).toBe(3)
+    expect(alerts.items).toEqual([
+      expect.stringMatching(
+        /^Sucursal v1: no nos ha llegado ninguna venta hecha después del 13 de junio a las 11:40 a\.\s?m\.; la semana pasada, en ese rato, llevaba 9/,
+      ),
+      expect.stringMatching(/^9 de las 12 sucursales/),
+      expect.stringMatching(
+        /^Sucursal v2: la terminal «Caja 2» no se conecta desde el 13 de junio a las 12:10 p\.\s?m\., y la sucursal siguió cobrando/,
+      ),
+    ])
+  })
+
+  it('con 100 avisos viajan 50 y el total dice 100', async () => {
+    const items = Array.from({ length: 100 }, () => ({ type: 'MANY_NO_SALES' as const, count: 9, of: 12 }))
+    mockArmarPanel.mockResolvedValue(panel({ alerts: { items, total: 100 } }))
+    const { alerts } = await conDos()()
+    expect([alerts.items.length, alerts.total]).toEqual([50, 100])
+  })
+})
+
+describe('el periodo', () => {
+  it.each([
+    [{}, { period: 'today' }],
+    [{ period: 'yesterday' }, { period: 'yesterday' }],
+    [
+      { fromDate: '2026-06-01', toDate: '2026-06-30' },
+      { period: 'custom', from: '2026-06-01', to: '2026-06-30' },
+    ],
+  ])('%j', async (args, pedido) => {
+    await conDos()(args)
+    expect(mockArmarPanel.mock.calls[0][1]).toEqual(pedido)
+  })
+
+  it.each([
+    { period: 'custom' },
+    { period: 'custom', fromDate: '2026-06-01' },
+    { toDate: '2026-06-01' },
+    { period: 'today', fromDate: '2026-06-01', toDate: '2026-06-30' },
+  ])('fechas que no cuadran con el periodo no se ignoran: %j', async args => {
+    expect(await conDos()(args)).toMatchObject({ ok: false, error: expect.stringMatching(/fromDate y toDate/) })
+    expect(mockArmarPanel).not.toHaveBeenCalled()
+  })
+})
+
+it('no está en el catálogo certificado', () => {
+  expect(DIRECTORY_TOOLS.has('my_businesses_overview')).toBe(false)
+  expect(TOOL_EFFECTS.my_businesses_overview).toBe('read')
+})

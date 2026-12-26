@@ -80,6 +80,11 @@ describe('customer tool catalog', () => {
     expect(DIRECTORY_TOOLS.has('list_exchanges')).toBe(false)
   })
 
+  it('my_businesses_overview (varias sucursales juntas) está en el catálogo libre y no en el certificado', () => {
+    expect(customer.some(t => t.name === 'my_businesses_overview')).toBe(true)
+    expect(DIRECTORY_TOOLS.has('my_businesses_overview')).toBe(false)
+  })
+
   it('registers review_exchange only in the free catalog', () => {
     expect(customer.some(t => t.name === 'review_exchange')).toBe(true)
     expect(DIRECTORY_TOOLS.has('review_exchange')).toBe(false)

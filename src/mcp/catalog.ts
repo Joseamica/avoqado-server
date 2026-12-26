@@ -307,6 +307,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   menu_item_detail: 'read',
   merge_table_check: 'write',
   move_table_check: 'write',
+  my_businesses_overview: 'read',
   my_class_now: 'read',
   online_order_card_refund: 'write',
   online_order_card_refund_resolve: 'write',
