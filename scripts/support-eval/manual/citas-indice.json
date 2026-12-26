@@ -4,21 +4,21 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/areatickets/data/AreaTicketRepository.kt": [
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/areatickets/presentation/AreaTicketOperationsViewModel.kt": [
       {
         "pagina": "android/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/articles/data/ArticlesRepository.kt": [
@@ -120,7 +120,7 @@
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
-        "sourceRef": "589f6ccea8790ac555b3de97aef2d1d25997ec0b"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "android/personal/iniciar-sesion",
@@ -140,7 +140,7 @@
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "589f6ccea8790ac555b3de97aef2d1d25997ec0b"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
@@ -172,7 +172,7 @@
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
-        "sourceRef": "589f6ccea8790ac555b3de97aef2d1d25997ec0b"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
@@ -196,7 +196,7 @@
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "589f6ccea8790ac555b3de97aef2d1d25997ec0b"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/auth/presentation/SignInFlowScreen.kt": [
@@ -706,7 +706,7 @@
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "589f6ccea8790ac555b3de97aef2d1d25997ec0b"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
@@ -840,7 +840,7 @@
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/cobro/sucursal-que-no-vende",
@@ -914,7 +914,7 @@
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",
@@ -940,7 +940,7 @@
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
-        "sourceRef": "589f6ccea8790ac555b3de97aef2d1d25997ec0b"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/cobro/redondeo-de-efectivo",
@@ -968,7 +968,7 @@
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "589f6ccea8790ac555b3de97aef2d1d25997ec0b"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/domain/LlavesDeCuenta.kt": [
@@ -1024,7 +1024,7 @@
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/lealtad/ajustar-sellos",
@@ -1722,7 +1722,7 @@
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "589f6ccea8790ac555b3de97aef2d1d25997ec0b"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
@@ -1740,7 +1740,7 @@
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "589f6ccea8790ac555b3de97aef2d1d25997ec0b"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
@@ -1774,7 +1774,7 @@
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "589f6ccea8790ac555b3de97aef2d1d25997ec0b"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
@@ -1980,11 +1980,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/designsystem/components/SwitchUserSheet.kt": [
       {
         "pagina": "android/personal/cambiar-de-usuario",
-        "sourceRef": "589f6ccea8790ac555b3de97aef2d1d25997ec0b"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "589f6ccea8790ac555b3de97aef2d1d25997ec0b"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
@@ -2004,7 +2004,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/giftcards/data/CobroConSaldoCoordinator.kt": [
       {
         "pagina": "android/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
@@ -2012,7 +2012,7 @@
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
@@ -3248,7 +3248,7 @@
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
-        "sourceRef": "589f6ccea8790ac555b3de97aef2d1d25997ec0b"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "android/reservas/lista-de-espera",
@@ -3276,7 +3276,7 @@
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/cobro/sucursal-que-no-vende",
@@ -3292,7 +3292,7 @@
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/pedidos-en-linea/pedidos-para-la-salida-de-una-clase",
@@ -3304,7 +3304,7 @@
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "589f6ccea8790ac555b3de97aef2d1d25997ec0b"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/reservas/lista-de-espera",
@@ -3314,11 +3314,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/navigation/BarraDeAbajo.kt": [
       {
         "pagina": "android/personal/cambiar-de-usuario",
-        "sourceRef": "589f6ccea8790ac555b3de97aef2d1d25997ec0b"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "589f6ccea8790ac555b3de97aef2d1d25997ec0b"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/navigation/MainTab.kt": [
@@ -3424,7 +3424,7 @@
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
-        "sourceRef": "589f6ccea8790ac555b3de97aef2d1d25997ec0b"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "android/personal/checar-entrada-y-salida",
@@ -3584,7 +3584,7 @@
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "589f6ccea8790ac555b3de97aef2d1d25997ec0b"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
@@ -4292,7 +4292,7 @@
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/lealtad/sello-que-no-se-sumo",
@@ -4328,7 +4328,7 @@
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
-        "sourceRef": "589f6ccea8790ac555b3de97aef2d1d25997ec0b"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
@@ -4348,7 +4348,7 @@
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "589f6ccea8790ac555b3de97aef2d1d25997ec0b"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/data/TerminalPaymentService.kt": [
@@ -4392,7 +4392,7 @@
       },
       {
         "pagina": "android/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "android/lealtad/aplicar-premio-de-sellos",
@@ -4416,7 +4416,7 @@
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/lealtad/aplicar-premio-de-sellos",
@@ -4736,7 +4736,7 @@
       },
       {
         "pagina": "android/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "android/cobro/dividir-la-cuenta",
@@ -4776,7 +4776,7 @@
       },
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "android/reservas/atender-una-cita",
@@ -4820,7 +4820,7 @@
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/cobro/dividir-la-cuenta",
@@ -4868,7 +4868,7 @@
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
@@ -5236,11 +5236,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/data/model/Discount.kt": [
       {
         "pagina": "android/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/data/model/PrecioQueVioElCliente.kt": [
@@ -5298,11 +5298,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/cart/CambiosDeVales.kt": [
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartCreditsCard.kt": [
@@ -5350,7 +5350,7 @@
       },
       {
         "pagina": "android/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "android/cobro/dividir-la-cuenta",
@@ -5374,7 +5374,7 @@
       },
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/clientes/agregar-cliente-a-la-venta",
@@ -5414,7 +5414,7 @@
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/cobro/dividir-la-cuenta",
@@ -5442,7 +5442,7 @@
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt": [
@@ -5452,7 +5452,7 @@
       },
       {
         "pagina": "android/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "android/cobro/dividir-la-cuenta",
@@ -5476,7 +5476,7 @@
       },
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "android/personal/bloqueo-de-pantalla",
@@ -5484,7 +5484,7 @@
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
-        "sourceRef": "589f6ccea8790ac555b3de97aef2d1d25997ec0b"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "android/reservas/atender-una-cita",
@@ -5496,7 +5496,7 @@
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/cobro/dividir-la-cuenta",
@@ -5520,7 +5520,7 @@
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
@@ -5528,7 +5528,7 @@
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "589f6ccea8790ac555b3de97aef2d1d25997ec0b"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
@@ -5538,21 +5538,21 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/cart/OrderDiscountSheet.kt": [
       {
         "pagina": "android/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/cart/VentanaDelRenglonDeVale.kt": [
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/checkout/AnticipoDelCliente.kt": [
@@ -5596,7 +5596,7 @@
       },
       {
         "pagina": "android/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "android/cobro/dividir-la-cuenta",
@@ -5624,11 +5624,11 @@
       },
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
-        "sourceRef": "589f6ccea8790ac555b3de97aef2d1d25997ec0b"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "android/reservas/atender-una-cita",
@@ -5680,7 +5680,7 @@
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/cobro/dividir-la-cuenta",
@@ -5708,11 +5708,11 @@
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "589f6ccea8790ac555b3de97aef2d1d25997ec0b"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
@@ -5752,7 +5752,7 @@
       },
       {
         "pagina": "android/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
@@ -5760,7 +5760,7 @@
       },
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "android/reservas/atender-una-cita",
@@ -5784,7 +5784,7 @@
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
@@ -5792,7 +5792,7 @@
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
@@ -5848,7 +5848,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/product/ProductDetailPanel.kt": [
       {
         "pagina": "android/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
@@ -5860,11 +5860,11 @@
       },
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
@@ -5876,7 +5876,7 @@
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/product/TextosMenuDelAparato.kt": [
@@ -6878,11 +6878,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/settings/CambiarUsuario.kt": [
       {
         "pagina": "android/personal/cambiar-de-usuario",
-        "sourceRef": "589f6ccea8790ac555b3de97aef2d1d25997ec0b"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "589f6ccea8790ac555b3de97aef2d1d25997ec0b"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt": [
@@ -6980,7 +6980,7 @@
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
-        "sourceRef": "589f6ccea8790ac555b3de97aef2d1d25997ec0b"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "android/personal/checar-entrada-y-salida",
@@ -7124,7 +7124,7 @@
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "589f6ccea8790ac555b3de97aef2d1d25997ec0b"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
@@ -7178,7 +7178,7 @@
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
-        "sourceRef": "589f6ccea8790ac555b3de97aef2d1d25997ec0b"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "android/reservas/lista-de-espera",
@@ -7190,7 +7190,7 @@
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "589f6ccea8790ac555b3de97aef2d1d25997ec0b"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/reservas/lista-de-espera",
@@ -7526,7 +7526,7 @@
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
-        "sourceRef": "589f6ccea8790ac555b3de97aef2d1d25997ec0b"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/cobro/cancelar-cobro-en-la-terminal",
@@ -7534,7 +7534,7 @@
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "589f6ccea8790ac555b3de97aef2d1d25997ec0b"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineViewModel.kt": [
@@ -7548,7 +7548,7 @@
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
-        "sourceRef": "589f6ccea8790ac555b3de97aef2d1d25997ec0b"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "android/reservas/atender-una-cita",
@@ -7572,7 +7572,7 @@
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "589f6ccea8790ac555b3de97aef2d1d25997ec0b"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
@@ -7786,11 +7786,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/presentation/RebajaFija.kt": [
       {
         "pagina": "android/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/presentation/RewardsDialog.kt": [
@@ -7846,7 +7846,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt": [
       {
         "pagina": "android/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
@@ -7902,7 +7902,7 @@
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
@@ -7956,7 +7956,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt": [
       {
         "pagina": "android/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
@@ -8000,7 +8000,7 @@
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
@@ -8530,11 +8530,11 @@
     "avoqado-android:avoqado-server/src/errors/AppError.ts": [
       {
         "pagina": "android/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       }
     ],
     "avoqado-android:avoqado-server/src/jobs/cash-drawer-reconciler.job.ts": [
@@ -8554,7 +8554,7 @@
       },
       {
         "pagina": "android/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
@@ -8566,7 +8566,7 @@
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/maquina-de-efectivo/emparejar-la-maquina-de-efectivo",
@@ -8584,11 +8584,11 @@
     "avoqado-android:avoqado-server/src/middlewares/cortesiaPidePermiso.middleware.ts": [
       {
         "pagina": "android/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       }
     ],
     "avoqado-android:avoqado-server/src/middlewares/permisoDeUnirCuentas.middleware.ts": [
@@ -8856,7 +8856,7 @@
       },
       {
         "pagina": "android/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "android/cobro/dividir-la-cuenta",
@@ -8952,7 +8952,7 @@
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
-        "sourceRef": "589f6ccea8790ac555b3de97aef2d1d25997ec0b"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "android/personal/checar-en-el-kiosco",
@@ -9072,7 +9072,7 @@
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/cobro/dividir-la-cuenta",
@@ -9180,7 +9180,7 @@
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "589f6ccea8790ac555b3de97aef2d1d25997ec0b"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/personal/checar-en-el-kiosco",
@@ -9272,11 +9272,11 @@
     "avoqado-android:avoqado-server/src/schemas/mobile/manualOrderDiscount.mobile.schema.ts": [
       {
         "pagina": "android/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       }
     ],
     "avoqado-android:avoqado-server/src/services/credits/coberturaDelSaldo.ts": [
@@ -9570,7 +9570,7 @@
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "589f6ccea8790ac555b3de97aef2d1d25997ec0b"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
@@ -9636,7 +9636,7 @@
     "avoqado-android:avoqado-server/src/services/mobile/order.mobile.service.ts": [
       {
         "pagina": "android/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
@@ -9660,7 +9660,7 @@
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
@@ -10134,29 +10134,29 @@
     "avoqado-android:avoqado-server/src/services/shared/cuentaConVales.ts": [
       {
         "pagina": "android/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       }
     ],
     "avoqado-android:avoqado-server/src/services/shared/descuentoConTopeEnVales.ts": [
       {
         "pagina": "android/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       }
     ],
     "avoqado-android:avoqado-server/src/services/shared/desgloseAlFirmar.ts": [
@@ -10182,11 +10182,11 @@
     "avoqado-android:avoqado-server/src/services/shared/discount.service.ts": [
       {
         "pagina": "android/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       }
     ],
     "avoqado-android:avoqado-server/src/services/shared/loyaltyOnLateCustomer.ts": [
@@ -10202,11 +10202,11 @@
     "avoqado-android:avoqado-server/src/services/shared/orderCancelGuard.ts": [
       {
         "pagina": "android/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       }
     ],
     "avoqado-android:avoqado-server/src/services/shared/redondeoDeEfectivo.ts": [
@@ -10232,11 +10232,11 @@
     "avoqado-android:avoqado-server/src/services/shared/usoDelDescuento.ts": [
       {
         "pagina": "android/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       }
     ],
     "avoqado-android:avoqado-server/src/services/terminal-payment.service.ts": [
@@ -10392,7 +10392,7 @@
     "avoqado-android:desktop/plataforma/src/main/java/androidx/security/crypto/EncryptedSharedPreferences.java": [
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "589f6ccea8790ac555b3de97aef2d1d25997ec0b"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
@@ -10488,7 +10488,7 @@
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       }
     ],
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/auth/data/EntrarConGoogle.kt": [
@@ -10590,7 +10590,7 @@
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
@@ -10602,7 +10602,7 @@
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/reembolsos/hacer-cambio",
@@ -10664,7 +10664,7 @@
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
+        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",

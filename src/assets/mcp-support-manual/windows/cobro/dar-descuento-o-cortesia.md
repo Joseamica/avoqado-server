@@ -8,7 +8,7 @@ requiredPermissions:
   - discounts:apply
 money: true
 sourceRepo: avoqado-android
-sourceRef: fix/descuento-con-parte-cobrada
+sourceRef: aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4
 deviceTested: 2026-11-18
 keywords:
   - el descuento de la cuenta salió menos

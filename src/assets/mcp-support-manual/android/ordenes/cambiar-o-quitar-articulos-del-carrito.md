@@ -6,7 +6,7 @@ category: ordenes
 task: cambiar-o-quitar-articulos-del-carrito
 requiredPermissions: []
 sourceRepo: avoqado-android
-sourceRef: fix/descuento-con-parte-cobrada
+sourceRef: aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4
 keywords:
   - cambiar cantidad
   - quitar producto del carrito
