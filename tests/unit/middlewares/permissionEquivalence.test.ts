@@ -20,6 +20,7 @@ jest.mock('@/config/logger', () => ({
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
 
 import { checkPermission } from '@/middlewares/checkPermission.middleware'
+import { listaExacta } from '@tests/__helpers__/listaExacta'
 import {
   checkTodosLosPermisos,
   marcarPermiso,
@@ -49,7 +50,7 @@ function armar(caso: Caso) {
   }
   ;(prismaMock as any).venueRolePermission = {
     findUnique: jest.fn(async () =>
-      caso.custom || caso.denegados ? { permissions: caso.custom ?? [], deniedPermissions: caso.denegados ?? [] } : null,
+      caso.custom || caso.denegados ? listaExacta(caso.rol as StaffRole, caso.custom ?? [], caso.denegados ?? []) : null,
     ),
   }
   ;(prismaMock as any).venue = { findUnique: jest.fn(async () => ({ organizationId: 'org-1' })) }

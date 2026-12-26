@@ -23,7 +23,6 @@ import {
   candadoDelPuesto,
   efectivosDeFila,
   esComodin,
-  esListaExacta,
   esPermisoConocido,
   abrirComodines,
   escrituraAbierta,
@@ -32,9 +31,7 @@ import {
   listaTrasCambios,
   permisosConocidos,
   type CambiosDeCasillas,
-  type FilaDeRol,
 } from '../../lib/permisosDelRol'
-import { listaDeMigracion } from '../../lib/migracionListaExacta'
 import { logAction } from './activity-log.service'
 import { getUserAccess, hasPermission as accesoConcede } from '../access/access.service'
 import { DEFAULT_ROLE_SORT_ORDER, nombreDeFabrica } from './venueRoleConfig.dashboard.service'
@@ -134,7 +131,7 @@ export async function getRolePermissions(venueId: string, role: StaffRole) {
 function camposDelEditor(role: StaffRole, fila: Parameters<typeof efectivosDeFila>[1], escrituraAbierta: boolean) {
   const efectivos = efectivosDeFila(role, fila).filter(p => p !== SIN_PERMISOS)
   return {
-    listaExacta: esListaExacta(fila),
+    listaExacta: !!fila,
     admiteCambios: escrituraAbierta && role !== StaffRole.SUPERADMIN,
     accesoTotal: efectivos.includes('*:*'),
     /** Los comodines ya abiertos en permisos concretos: con esto el editor pinta las casillas (`*:refund` marca «Reembolsar»). */
@@ -143,19 +140,20 @@ function camposDelEditor(role: StaffRole, fila: Parameters<typeof efectivosDeFil
 }
 
 /**
- * La ruta individual del panel: igual que `getRolePermissions` más los campos del editor. Una fila de lista exacta devuelve sus
- * EFECTIVOS en `permissions` (no las columnas viejas congeladas). La TPV sigue leyendo `getRolePermissions`, sin cambios.
+ * La ruta individual del panel: la fila más los campos del editor. Los nombres viejos (`permissions`, `deniedPermissions`,
+ * `exactSince`) siguen en la respuesta aunque el SERVIDOR ya no lea esas columnas: nunca se quita un campo a un panel instalado.
  */
 export async function getRolePermissionsParaElEditor(venueId: string, role: StaffRole) {
   // Antes que la fila: ver «getAllRolePermissions».
   const abierta = await escrituraAbierta(prisma)
   const fila = await getRolePermissions(venueId, role)
   if (!fila) return fila
-  const campos = camposDelEditor(role, fila, abierta)
   return {
     ...fila,
-    ...(campos.listaExacta ? { permissions: efectivosDeFila(role, fila).filter(p => p !== SIN_PERMISOS) } : {}),
-    ...campos,
+    permissions: efectivosDeFila(role, fila).filter(p => p !== SIN_PERMISOS),
+    deniedPermissions: [] as string[],
+    exactSince: fila.updatedAt, // toda escritura del puesto avanzaba las dos fechas juntas
+    ...camposDelEditor(role, fila, abierta),
     version: versionDelPuesto(fila, role),
   }
 }
@@ -225,16 +223,7 @@ export async function getAllRolePermissions(venueId: string, opciones: { verApar
   return roles.map(role => {
     const custom = customPermissions.find(cp => cp.role === role)
 
-    // 🔴 Se devuelven los permisos EFECTIVOS, no la lista cruda guardada.
-    //
-    // Antes esto mandaba `custom.permissions` tal cual cuando el venue tenía fila propia. Y
-    // como ese campo es ADITIVO —se suma a los de fábrica, no los reemplaza—, la pantalla
-    // mentía: un venue que guardó `['menu:read']` veía UNA casilla marcada mientras su rol
-    // tenía en realidad los ~50 de fábrica más ésa. El admin creía haber recortado el rol y
-    // no había recortado nada.
-    //
-    // `getEffectiveRolePermissions` es la MISMA función con la que el backend autoriza, así
-    // que lo que se pinta es exactamente lo que el rol puede hacer — exclusiones incluidas.
+    // Se devuelven los permisos EFECTIVOS con la MISMA función con la que el backend autoriza: lo que se pinta es lo que puede.
     const rawPermissions = efectivosDeFila(role, custom).filter(p => p !== SIN_PERMISOS)
 
     // Expand wildcards to individual permissions for frontend display
@@ -243,9 +232,8 @@ export async function getAllRolePermissions(venueId: string, opciones: { verApar
     return {
       role,
       permissions: expandedPermissions,
-      // Lo que este venue QUITÓ explícitamente. La pantalla lo necesita para distinguir
-      // "nunca lo tuvo" de "se lo quitaron", y para no re-mandarlo como si fuera nuevo.
-      deniedPermissions: (custom?.deniedPermissions as string[] | undefined) ?? [],
+      // Campo de compatibilidad: con lista exacta no hay negados, pero el panel ya instalado lo lee.
+      deniedPermissions: [] as string[],
       isCustom: !!custom,
       modifiedBy: custom?.modifier || null,
       modifiedAt: custom?.updatedAt || null,
@@ -445,21 +433,17 @@ export async function guardarCambiosDelPuesto(p: {
     const igual = lista.length === new Set(antes).size && lista.every(x => antes.includes(x))
     let versionNueva = version
     if (!igual) {
-      const ahora = new Date()
       const updatedAt = siguienteVersion(fila)
       const escrita = await tx.venueRolePermission.upsert({
         where: { venueId_role: { venueId, role } },
         create: {
           venueId,
           role,
-          permissions: [],
-          deniedPermissions: [],
           exactPermissions: lista,
-          exactSince: ahora,
           modifiedBy: modifiedById,
           updatedAt,
         },
-        update: { exactPermissions: lista, exactSince: ahora, modifiedBy: modifiedById, updatedAt },
+        update: { exactPermissions: lista, modifiedBy: modifiedById, updatedAt },
         select: { updatedAt: true },
       })
       versionNueva = versionDelPuesto(escrita, role)
@@ -527,7 +511,7 @@ export async function guardarCambiosDelPuesto(p: {
     })
   }
 
-  const efectivos = efectivosDeFila(role, { permissions: [], deniedPermissions: [], exactPermissions: r.lista, exactSince: new Date() })
+  const efectivos = efectivosDeFila(role, { exactPermissions: r.lista })
   return {
     role,
     permissions: expandWildcards(efectivos.filter(x => x !== SIN_PERMISOS)),
@@ -541,42 +525,21 @@ export async function guardarCambiosDelPuesto(p: {
 }
 
 /**
- * Update permissions for a specific role in a venue
- * Includes validation for hierarchy and self-lockout protection
+ * El guardado del panel VIEJO (la lista completa, sin `cambios`). Escribía «agregados y quitados», que ya no existen: contesta lo que
+ * corresponde a quien pregunta y, si todo está bien, «Recarga la página». Nunca escribe.
  */
 export async function updateRolePermissions(
   venueId: string,
   role: StaffRole,
-  permissions: string[],
   modifiedById: string,
   modifierRole: StaffRole,
-  /**
-   * Lo que este venue QUITA. Va aparte de `permissions` porque ese campo es ADITIVO a
-   * propósito —así un venue que personalizó hace meses sigue recibiendo los permisos que
-   * la plataforma agregue después—, y con él solo era IMPOSIBLE quitar: el dashboard
-   * prometía reemplazo y el backend hacía suma. Ver `getEffectiveRolePermissions`.
-   */
-  deniedPermissions: string[] = [],
-) {
-  // 1. Verify venue exists
-  const venue = await prisma.venue.findUnique({
-    where: { id: venueId },
-  })
+): Promise<never> {
+  const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { id: true } })
+  if (!venue) throw new NotFoundError('Venue not found')
 
-  if (!venue) {
-    throw new NotFoundError('Venue not found')
-  }
+  const modifier = await prisma.staff.findUnique({ where: { id: modifiedById }, select: { id: true } })
+  if (!modifier) throw new NotFoundError('Modifier staff not found')
 
-  // 2. Verify modifier exists
-  const modifier = await prisma.staff.findUnique({
-    where: { id: modifiedById },
-  })
-
-  if (!modifier) {
-    throw new NotFoundError('Modifier staff not found')
-  }
-
-  // 3. Check hierarchy: can modifier modify target role?
   if (!canModifyRole(modifierRole, role)) {
     throw new ForbiddenError(
       `${modifierRole} cannot modify permissions for ${role}. ` +
@@ -584,239 +547,14 @@ export async function updateRolePermissions(
     )
   }
 
-  // 3a. «Permisos como Square» (hz:e255fb63:D3): si el puesto ya es lista exacta, el panel viejo recibe «Recarga» ANTES de que
-  // se revise lo que manda (Codex f1-r3 #2: antes podía salirle un 403 por `*:*` y un mensaje que no ayuda). Se vuelve a
-  // revisar bajo el candado al escribir.
-  const destino = await prisma.venueRolePermission.findUnique({
-    where: { venueId_role: { venueId, role } },
-    select: SELECT_FILA_DE_ROL,
-  })
-  const yaAbierta = await escrituraAbierta(prisma)
-  if (yaAbierta && role === StaffRole.SUPERADMIN) throw puestoNoEditable()
-  if (esListaExacta(destino) || yaAbierta) throw puestoConListaExacta()
-
-  // 3b. Privilege-escalation guard: a modifier may not GRANT an elevated permission
-  // they do not themselves hold. Scoped to the escalation-sensitive tier — the
-  // global wildcard `*:*` and the `system:*` namespace that gates
-  // /dashboard/superadmin/* — because ordinary role defaults are NOT strict
-  // supersets of one another (e.g. MANAGER holds `tpv-payments:pay-later` that
-  // OWNER's defaults omit), so a blanket subset check would wrongly block
-  // legitimate edits. Without this an ADMIN could add `system:manage`/`*:*` to a
-  // role and then reach the superadmin API. Only SUPERADMIN holds `*:*`, so only
-  // they can grant these. NOTE: `modifierRole` MUST be the caller's role resolved
-  // for THIS venue (controller passes req.resolvedRole), not their raw JWT role.
-  // 🔴 Con lo que el negocio le QUITÓ al rol del que edita (`deniedPermissions`), igual que `checkPermission`: un
-  // permiso retirado ya no es suyo y no lo puede otorgar (hermano del P1 #2 de Codex en B3b, el PIN que lo ignoraba).
-  const modifierPermRow = await prisma.venueRolePermission.findUnique({
-    where: { venueId_role: { venueId, role: modifierRole } },
-    select: SELECT_FILA_DE_ROL,
-  })
-  const isEscalationSensitive = (p: string) => p === '*:*' || p.startsWith('system:')
-  const escalatedPermissions = permissions.filter(p => isEscalationSensitive(p) && !filaConcede(modifierRole, modifierPermRow, p))
-  if (escalatedPermissions.length > 0) {
-    throw new ForbiddenError(`No puedes otorgar permisos que tú no posees: ${escalatedPermissions.join(', ')}`)
-  }
-
-  // 4. Self-lockout protection: if modifying own role, ensure critical permissions remain
-  if (modifierRole === role) {
-    const hasCriticalPermissions = CRITICAL_PERMISSIONS.every(cp => permissions.includes(cp) || permissions.includes('*:*'))
-
-    if (!hasCriticalPermissions) {
-      const missingCritical = CRITICAL_PERMISSIONS.filter(cp => !permissions.includes(cp) && !permissions.includes('*:*'))
-
-      throw new BadRequestError(
-        `Cannot remove critical permissions from your own role: ${missingCritical.join(', ')}. ` +
-          `This would lock you out of the settings.`,
-      )
-    }
-  }
-
-  // 5. Override mode protection: prevent privilege escalation
-  // If target role is wildcard (OWNER/ADMIN/SUPERADMIN) and permissions are being restricted,
-  // ensure modifier has sufficient hierarchy level
-  const defaultPerms = DEFAULT_PERMISSIONS[role] || []
-  const isWildcardRole = defaultPerms.includes('*:*')
-  const isOverrideMode = isWildcardRole && !permissions.includes('*:*')
-
-  if (isOverrideMode) {
-    // Verify modifier can handle override mode for this role
-    const modifierLevel = ROLE_HIERARCHY[modifierRole] || 0
-    const targetLevel = ROLE_HIERARCHY[role] || 0
-
-    // Extra validation: ensure modifier is same level or higher
-    if (modifierLevel < targetLevel) {
-      throw new ForbiddenError(
-        `${modifierRole} cannot use override mode to restrict ${role} permissions. ` +
-          `Override mode for wildcard roles requires equal or higher hierarchy level.`,
-      )
-    }
-
-    // Log override mode usage for audit trail
-    logger.info(`Override mode activated for ${role} in venue ${venueId}`, {
-      venueId,
-      role,
-      modifiedById,
-      modifierRole,
-      permissionsCount: permissions.length,
-      message: 'Wildcard role permissions replaced with custom permissions (override mode)',
-    })
-  }
-
-  // 6. Validate permission format and detect unknown permissions
-  const invalidPermissions: string[] = []
-  const unknownPermissions: string[] = []
-
-  permissions.forEach(p => {
-    const validationError = validatePermissionFormat(p)
-    if (validationError) {
-      // Check if it's a format error or just unknown permission
-      // Valid formats: "resource:action" (2 parts) or "resource:action:subaction" (3 parts)
-      const parts = p.split(':')
-      const hasValidFormat = (parts.length === 2 || parts.length === 3) && parts.every(part => part.length > 0)
-      if (!hasValidFormat) {
-        invalidPermissions.push(p)
-      } else {
-        unknownPermissions.push(p)
-      }
-    }
-  })
-
-  // Block invalid formats (critical error)
-  if (invalidPermissions.length > 0) {
-    throw new BadRequestError(
-      `Invalid permission format: ${invalidPermissions.join(', ')}. Expected format: "resource:action" or "resource:action:subaction"`,
-    )
-  }
-
-  // Warn about unknown permissions (may be typos, but don't block)
-  if (unknownPermissions.length > 0) {
-    logger.warn(`Unknown permissions detected for role ${role} in venue ${venueId}`, {
-      venueId,
-      role,
-      unknownPermissions,
-      modifiedById,
-      message: 'These permissions may be typos or deprecated. Please verify.',
-    })
-  }
-
-  // 7. Check if reverting to defaults (same as default permissions)
-  const defaultPermissions = DEFAULT_PERMISSIONS[role] || []
-  const isSameAsDefault = permissions.length === defaultPermissions.length && permissions.every(p => defaultPermissions.includes(p))
-
-  // 🔴 «Permisos como Square» (hz:e255fb63:D3): el panel VIEJO escribe por aquí. Bajo el candado del puesto, y nunca sobre una
-  // fila que ya es lista exacta (la guardó el editor nuevo): la reescribiría con la regla vieja y el dueño perdería lo que vio.
-  const escribirComoAntes = <T>(escribir: (tx: Prisma.TransactionClient) => Promise<T>) =>
-    prisma.$transaction(async tx => {
-      await candadoDelPuesto(tx, venueId, role)
-      // Después del script sólo existe la lista exacta: el panel viejo nunca escribe una heredada, tampoco en un puesto sin fila.
-      if (await escrituraAbierta(tx)) throw role === StaffRole.SUPERADMIN ? puestoNoEditable() : puestoConListaExacta()
-      const actual = await tx.venueRolePermission.findUnique({ where: { venueId_role: { venueId, role } }, select: SELECT_FILA_DE_ROL })
-      if (esListaExacta(actual)) {
-        throw puestoConListaExacta()
-      }
-      return escribir(tx)
-    })
-
-  // If same as default, delete custom permissions (revert to defaults)
-  if (isSameAsDefault) {
-    await escribirComoAntes(tx =>
-      tx.venueRolePermission.deleteMany({
-        where: {
-          venueId,
-          role,
-        },
-      }),
-    )
-
-    logAction({
-      staffId: modifiedById,
-      venueId,
-      action: 'ROLE_PERMISSIONS_UPDATED',
-      entity: 'VenueRolePermission',
-      data: { role, permissionCount: permissions.length },
-    })
-
-    logger.info(`Reverted ${role} permissions to defaults for venue ${venueId}`, {
-      venueId,
-      role,
-      modifiedById,
-    })
-
-    return {
-      role,
-      permissions: expandWildcards(defaultPermissions),
-      isCustom: false,
-    }
-  }
-
-  // 8. Upsert custom permissions
-  const rolePermission = await escribirComoAntes(tx =>
-    tx.venueRolePermission.upsert({
-      where: {
-        venueId_role: {
-          venueId,
-          role,
-        },
-      },
-      create: {
-        venueId,
-        role,
-        permissions,
-        deniedPermissions,
-        modifiedBy: modifiedById,
-      },
-      update: {
-        permissions,
-        deniedPermissions,
-        modifiedBy: modifiedById,
-      },
-      include: {
-        modifier: {
-          select: {
-            id: true,
-            firstName: true,
-            lastName: true,
-            email: true,
-          },
-        },
-      },
-    }),
-  )
-
-  logAction({
-    staffId: modifiedById,
-    venueId,
-    action: 'ROLE_PERMISSIONS_UPDATED',
-    entity: 'VenueRolePermission',
-    data: { role, permissionCount: permissions.length },
-  })
-
-  logger.info(`Updated ${role} permissions for venue ${venueId}`, {
-    venueId,
-    role,
-    permissionsCount: permissions.length,
-    modifiedById,
-  })
-
-  return {
-    role: rolePermission.role,
-    permissions: rolePermission.permissions,
-    isCustom: true,
-    modifiedBy: rolePermission.modifier,
-    modifiedAt: rolePermission.updatedAt,
-  }
+  throw role === StaffRole.SUPERADMIN ? puestoNoEditable() : puestoConListaExacta()
 }
 
-/** Una fila heredada sin nada propio: lo que la fábrica del puesto concede hoy (con sus dependencias). */
-const FILA_DE_FABRICA: FilaDeRol = { permissions: [], deniedPermissions: [], exactPermissions: [], exactSince: null }
-
 /**
- * «Restablecer» (revert to defaults).
- * - Sin `version` (panel viejo): antes del script borra la fila heredada como hoy; después, 409 `PUESTO_CON_LISTA_EXACTA`.
- * - Con `version` (la del GET): si cambió, 409 `EDITOR_DESACTUALIZADO`. Antes del script borra como hoy; después NO borra:
- *   escribe como lista exacta lo que la fábrica del puesto concede HOY (`listaDeMigracion` sobre una fila sin nada propio, y las
- *   casillas del catálogo de sucursal como las contesta su ruta para un puesto sin fila), así la versión avanza y un guardado
- *   viejo recibe 409. Pasa por la misma revisión de lo sensible que el guardado del editor.
+ * «Restablecer» (revert to defaults): NO borra la fila, escribe como lista exacta lo que la fábrica del puesto concede HOY. Así la
+ * versión avanza y un guardado viejo recibe 409. Pasa por la misma revisión de lo sensible que el guardado del editor.
+ * - Sin `version` (panel viejo): 409 `PUESTO_CON_LISTA_EXACTA`.
+ * - Con `version` (la del GET): si cambió, 409 `EDITOR_DESACTUALIZADO`.
  */
 export async function deleteRolePermissions(
   venueId: string,
@@ -835,16 +573,14 @@ export async function deleteRolePermissions(
   // Bajo el candado del puesto, como todo escritor (hz:e255fb63:D3): la marca y la fila que se leen son las que se escriben.
   const escrita = await prisma.$transaction(async tx => {
     await candadoDelPuesto(tx, venueId, role)
-    const abierta = await escrituraAbierta(tx)
-    if (abierta && version === undefined) throw puestoConListaExacta()
-    if (abierta && role === StaffRole.SUPERADMIN) {
-      throw puestoNoEditable()
-    }
+    if (version === undefined) throw puestoConListaExacta()
+    if (role === StaffRole.SUPERADMIN) throw puestoNoEditable()
+    if (!(await escrituraAbierta(tx))) throw editorDesactualizado()
     const fila = await tx.venueRolePermission.findUnique({
       where: { venueId_role: { venueId, role } },
       select: { ...SELECT_FILA_DE_ROL, updatedAt: true },
     })
-    if (version !== undefined && versionDelPuesto(fila, role) !== version) throw editorDesactualizado()
+    if (versionDelPuesto(fila, role) !== version) throw editorDesactualizado()
     if (versionApariencia !== undefined) {
       const filaApariencia = await tx.venueRoleConfig.findUnique({
         where: { venueId_role: { venueId, role } },
@@ -853,74 +589,46 @@ export async function deleteRolePermissions(
       if (versionDeFila(filaApariencia) !== versionApariencia) throw editorDesactualizado()
     }
 
-    if (!abierta) {
-      // Antes del script, como hoy. Nunca borra una lista exacta (otra persona la guardó con el editor nuevo; Codex v6-r1 C1).
-      if (esListaExacta(fila)) throw puestoConListaExacta()
-      await tx.venueRolePermission.deleteMany({ where: { venueId, role } })
-      return null
-    }
-
     if (!performedBy) throw new ForbiddenError('Falta quién restablece el puesto.')
-    const catalogo = {
-      read: filaConcedeElCatalogoDeSucursal(role, null, 'catalog-venue:read'),
-      requestOverride: filaConcedeElCatalogoDeSucursal(role, null, 'catalog-venue:request-override'),
-    }
-    const lista = listaDeMigracion(role, FILA_DE_FABRICA, catalogo).sort()
+    const lista = efectivosDeFila(role, null).sort()
     const antes = efectivosDeFila(role, fila).filter(x => x !== SIN_PERMISOS)
     // Ya es su fábrica como lista exacta: nada que escribir ni que auditar (Codex f3-código r1). Contesta éxito con su versión.
-    const yaEsLaFabrica = esListaExacta(fila) && new Set(antes).size === lista.length && lista.every(x => antes.includes(x))
+    const yaEsLaFabrica = fila !== null && new Set(antes).size === lista.length && lista.every(x => antes.includes(x))
     if (yaEsLaFabrica) return { lista, version: versionDelPuesto(fila, role), cambio: false }
     await exigirQueQuienEditaTengaLoSensible(tx, performedBy, venueId, antes, lista)
-    const ahora = new Date()
     const updatedAt = siguienteVersion(fila)
     const r = await tx.venueRolePermission.upsert({
       where: { venueId_role: { venueId, role } },
       create: {
         venueId,
         role,
-        permissions: [],
-        deniedPermissions: [],
         exactPermissions: lista,
-        exactSince: ahora,
         modifiedBy: performedBy,
         updatedAt,
       },
-      update: { exactPermissions: lista, exactSince: ahora, modifiedBy: performedBy, updatedAt },
+      update: { exactPermissions: lista, modifiedBy: performedBy, updatedAt },
       select: { updatedAt: true },
     })
     return { lista, version: versionDelPuesto(r, role), cambio: true }
   })
 
-  if (escrita?.cambio !== false)
+  if (escrita.cambio)
     logAction({
       staffId: performedBy ?? null, // quién restableció el rol — sin esto el asiento no tenía autor
       venueId,
       action: 'ROLE_PERMISSIONS_RESET',
       entity: 'VenueRolePermission',
-      data: escrita ? { role, listaExacta: true, despues: escrita.lista.length } : { role },
+      data: { role, listaExacta: true, despues: escrita.lista.length },
     })
 
-  logger.info(`Reset ${role} permissions to defaults for venue ${venueId}`, {
-    venueId,
-    role,
-    listaExacta: !!escrita,
-    cambio: escrita?.cambio ?? true,
-  })
+  logger.info(`Reset ${role} permissions to defaults for venue ${venueId}`, { venueId, role, cambio: escrita.cambio })
 
-  if (escrita) {
-    const efectivos = efectivosDeFila(role, { ...FILA_DE_FABRICA, exactPermissions: escrita.lista, exactSince: new Date() })
-    return {
-      role,
-      permissions: expandWildcards(efectivos.filter(x => x !== SIN_PERMISOS)),
-      isCustom: true,
-      listaExacta: true as const,
-      version: escrita.version,
-    }
-  }
   return {
     role,
-    permissions: expandWildcards(DEFAULT_PERMISSIONS[role]),
-    isCustom: false,
+    permissions: expandWildcards(escrita.lista),
+    isCustom: true,
+    listaExacta: true as const,
+    version: escrita.version,
   }
 }
 

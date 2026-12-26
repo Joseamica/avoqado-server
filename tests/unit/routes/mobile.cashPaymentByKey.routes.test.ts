@@ -5,7 +5,8 @@ import prisma from '@/utils/prismaClient'
 import mobileRouter from '@/routes/mobile.routes'
 import { authenticateTokenMiddleware } from '@/middlewares/authenticateToken.middleware'
 import { validateVenueAccess } from '@/middlewares/validateVenueAccess.middleware'
-import { hasPermission } from '@/lib/permissions'
+import { filaConcede } from '@/lib/permisosDelRol'
+import { listaExacta } from '@tests/__helpers__/listaExacta'
 import { StaffRole } from '@prisma/client'
 
 jest.mock('@/utils/passwordChangeGuard', () => ({
@@ -142,6 +143,6 @@ describe('GET cash payment by exact key — real HTTP/router/auth/permission cha
     expect(handlers[0]).toBe(authenticateTokenMiddleware)
     expect(handlers).toContain(validateVenueAccess)
     expect(handlers.some((handler: any) => handler.requiredPermission === 'payments:read')).toBe(true)
-    expect(hasPermission(StaffRole.CASHIER, ['payments:create'], 'payments:read')).toBe(true)
+    expect(filaConcede(StaffRole.CASHIER, listaExacta(StaffRole.CASHIER, ['payments:create']), 'payments:read')).toBe(true)
   })
 })

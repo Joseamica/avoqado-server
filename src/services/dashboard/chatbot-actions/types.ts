@@ -80,17 +80,8 @@ export interface ActionContext {
   venueId: string
   userId: string
   role: StaffRole
+  /** Los permisos efectivos de la persona en esta sucursal (`getUserAccess`). `null` o vacía no concede nada. */
   permissions: string[] | null
-  /**
-   * True when `permissions` already contains the centralized, effective permission
-   * list for this user in this venue (including PermissionSet + white-label filtering).
-   * In that mode the Action Engine must not merge role defaults again.
-   */
-  permissionsAreEffective?: boolean
-  /** True si `permissions` viene de una fila exacta del rol: se evalúa sin volver a sumar dependencias. */
-  permissionsAreExact?: boolean
-  /** `UserAccess.apagadosPorMarcaBlanca` (sólo con «Todos los permisos»): una dependencia nunca lo devuelve. */
-  apagadosPorMarcaBlanca?: string[]
   ipAddress?: string
 }
 

@@ -107,7 +107,7 @@ export function legacyFlags(keys: LlavesSueltas): { campanas: boolean; admin: bo
 const asScope = (value: string | null): CrmScope | null => (value === 'propios' || value === 'todos' ? value : null)
 
 /**
- * What a row really grants, like `getEffectiveRolePermissions` for venue roles (L1): `editar`, `contactar`, `exportar` and
+ * What a row really grants, like `efectivosDeFila` for venue roles (L1): `editar`, `contactar`, `exportar` and
  * `ventas` only count on top of `ver`, and `cerrar` on top of `editar`; `preparar` and `mandar` bring `verCampanas`; the rest
  * stand alone. Las columnas viejas `campanas`/`admin` no se leen: el espejo sale de las finas (sin reconciliar al leer,
  * L11). The guard, the scope filter, the console and the «who may give which key» check all read this one answer.

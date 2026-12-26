@@ -1,13 +1,10 @@
 /**
- * «Permisos como Square», fase 3c (hz:e255fb63:D3): la base ya no acepta filas heredadas de `VenueRolePermission`.
- *
- * `CHECK ("exactSince" IS NOT NULL)` en dos migraciones (`…_vrp_solo_listas_exactas_agregar` lo pone NOT VALID, `…_validar` lo
- * valida). La de agregar pone además la marca `PlatformSettings.listasExactasDesde` si faltaba: una base con el CHECK y sin la
- * marca dejaría «Roles y permisos» sin camino para guardar (el editor nuevo espera la marca y el panel viejo escribiría una
- * heredada que la base rechaza). Cómo se comportan las dos migraciones (heredadas, candado, repetirlas):
- * `migracionSoloListasExactas.integration.test.ts`.
+ * «Permisos como Square», fases 3c y 6 (hz:e255fb63:D3, hz:a3cf9914:D29): la base no acepta un puesto sin su fecha
+ * (`CHECK ("exactSince" IS NOT NULL)`) y, desde `20261226100000_vrp_columnas_viejas_se_llenan_solas`, la pone ella sola: el SERVIDOR ya
+ * no nombra las columnas viejas. `escrituraAbierta` depende de la marca `PlatformSettings.listasExactasDesde`, que puso la fase 3c.
  */
 import '../../__helpers__/integration-setup'
+import cuid from 'cuid'
 import prisma from '@/utils/prismaClient'
 import { StaffRole } from '@prisma/client'
 
@@ -55,37 +52,62 @@ afterAll(async () => {
 })
 
 describe('la base sólo acepta listas exactas (fase 3c)', () => {
-  it('🔴 una fila heredada (sin exactSince) no entra', async () => {
-    await expect(
-      prisma.venueRolePermission.create({
-        data: { venueId: venueId!, role: StaffRole.WAITER, permissions: ['menu:read'], deniedPermissions: [], modifiedBy: staffId! },
-      }),
-    ).rejects.toThrow(CHECK)
-    expect(await prisma.venueRolePermission.count({ where: { venueId: venueId! } })).toBe(0)
+  type Viejas = { permissions: string[]; deniedPermissions: string[]; exactSince: Date | null }
+  const viejas = async (role: StaffRole) =>
+    (
+      await prisma.$queryRaw<Viejas[]>`
+        SELECT permissions, "deniedPermissions", "exactSince" FROM "VenueRolePermission"
+        WHERE "venueId" = ${venueId} AND role = ${role}::"StaffRole"`
+    )[0]
+
+  it('🔴 una fila que Prisma crea sin nombrar las columnas viejas entra, y la base las llena', async () => {
+    const [{ antes }] = await prisma.$queryRaw<Array<{ antes: Date }>>`SELECT CURRENT_TIMESTAMP::timestamp AS antes`
+    await prisma.venueRolePermission.create({
+      data: { venueId: venueId!, role: StaffRole.CASHIER, exactPermissions: ['menu:read'], modifiedBy: staffId! },
+    })
+    const fila = await viejas(StaffRole.CASHIER)
+    expect(fila).toMatchObject({ permissions: [], deniedPermissions: [] })
+    expect(fila.exactSince!.getTime()).toBeGreaterThanOrEqual(antes.getTime())
   })
 
-  it('🔴 una lista exacta entra, y no se puede volver heredada', async () => {
-    await prisma.venueRolePermission.create({
-      data: {
-        venueId: venueId!,
-        role: StaffRole.CASHIER,
-        permissions: [],
-        exactPermissions: ['menu:read'],
-        exactSince: new Date(),
-        modifiedBy: staffId!,
-      },
+  it('🔴 `createMany` y `upsert` (duplicar una sucursal, guardar un puesto) también', async () => {
+    await prisma.venueRolePermission.createMany({
+      data: [{ venueId: venueId!, role: StaffRole.HOST, exactPermissions: ['menu:read'], modifiedBy: staffId! }],
     })
-    await expect(
-      prisma.venueRolePermission.update({
-        where: { venueId_role: { venueId: venueId!, role: StaffRole.CASHIER } },
-        data: { exactSince: null },
-      }),
-    ).rejects.toThrow(CHECK)
-    const fila = await prisma.venueRolePermission.findUniqueOrThrow({
+    const datos = { exactPermissions: ['orders:read'], modifiedBy: staffId! }
+    await prisma.venueRolePermission.upsert({
+      where: { venueId_role: { venueId: venueId!, role: StaffRole.VIEWER } },
+      create: { venueId: venueId!, role: StaffRole.VIEWER, ...datos },
+      update: datos,
+    })
+    for (const role of [StaffRole.HOST, StaffRole.VIEWER]) expect((await viejas(role)).exactSince).toBeInstanceOf(Date)
+  })
+
+  it('🔴 cambiar la lista no toca las columnas viejas: el SERVIDOR anterior sigue leyendo una lista exacta', async () => {
+    const antes = await viejas(StaffRole.CASHIER)
+    await prisma.venueRolePermission.update({
       where: { venueId_role: { venueId: venueId!, role: StaffRole.CASHIER } },
+      data: { exactPermissions: ['menu:read', 'orders:read'] },
     })
-    expect(fila.exactSince).toBeInstanceOf(Date)
-    expect(fila.exactPermissions).toEqual(['menu:read'])
+    expect(await viejas(StaffRole.CASHIER)).toEqual(antes)
+  })
+
+  it('🔴 lo que escribe el SERVIDOR anterior (las seis columnas) sigue entrando', async () => {
+    const lista = ['menu:read']
+    await prisma.$executeRaw`
+      INSERT INTO "VenueRolePermission" (id, "venueId", role, permissions, "deniedPermissions", "exactPermissions", "exactSince", "modifiedBy", "createdAt", "updatedAt")
+      VALUES (${cuid()}, ${venueId}, 'KITCHEN', ARRAY[]::text[], ARRAY[]::text[], ${lista}, CURRENT_TIMESTAMP, ${staffId}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`
+    const fila = await prisma.venueRolePermission.findUniqueOrThrow({
+      where: { venueId_role: { venueId: venueId!, role: StaffRole.KITCHEN } },
+    })
+    expect(fila.exactPermissions).toEqual(lista)
+    expect(Object.keys(fila)).not.toEqual(expect.arrayContaining(['exactSince']))
+  })
+
+  it('🔴 dejar un puesto sin fecha a propósito no entra', async () => {
+    await expect(
+      prisma.$executeRaw`UPDATE "VenueRolePermission" SET "exactSince" = NULL WHERE "venueId" = ${venueId} AND role = 'CASHIER'`,
+    ).rejects.toThrow(CHECK)
   })
 
   it('la restricción quedó validada (no sólo NOT VALID)', async () => {

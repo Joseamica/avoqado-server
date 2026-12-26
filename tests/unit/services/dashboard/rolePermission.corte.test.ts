@@ -1,9 +1,8 @@
 /**
  * «Permisos como Square», fase 3 (hz:e255fb63:D3, dirección A): el corte en un solo paso.
  *
- * Antes del script (`PlatformSettings.listasExactasDesde` nulo) los escritores viejos hacen lo de hoy. Después sólo existe la lista
- * exacta: el PUT viejo y el «Restablecer» sin versión reciben 409, y «Restablecer» con versión escribe como lista exacta lo que
- * la fábrica del puesto concede hoy, con la misma validación de lo sensible que el PUT nuevo.
+ * El PUT viejo y el «Restablecer» sin versión reciben 409; con versión, «Restablecer» escribe lo que la fábrica del puesto concede
+ * hoy, con la misma validación de lo sensible que el PUT nuevo. Sin la marca `PlatformSettings.listasExactasDesde` nadie escribe.
  */
 const getUserAccess = jest.fn()
 jest.mock('@/services/access/access.service', () => ({
@@ -12,25 +11,17 @@ jest.mock('@/services/access/access.service', () => ({
 }))
 
 import { StaffRole } from '@prisma/client'
+import { listaExacta } from '@tests/__helpers__/listaExacta'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import {
   deleteRolePermissions,
   guardarCambiosDelPuesto,
-  updateRolePermissions,
   versionDeFabrica,
   versionDelPuesto,
 } from '@/services/dashboard/rolePermission.service'
-import { CRITICAL_PERMISSIONS, getEffectiveRolePermissions, permissionListGrants } from '@/lib/permissions'
-import {
-  esListaExacta,
-  escrituraAbierta,
-  filaConcede,
-  filaConcedeElCatalogoDeSucursal,
-  filaConcedeSinQueQuitarConceda,
-  permisosConocidos,
-  type FilaDeRol,
-} from '@/lib/permisosDelRol'
+import { CRITICAL_PERMISSIONS, permissionListGrants, permisosDeFabrica } from '@/lib/permissions'
+import { escrituraAbierta, filaConcede, filaConcedeElCatalogoDeSucursal, permisosConocidos, type FilaDeRol } from '@/lib/permisosDelRol'
 
 const VENUE_ID = 'venue-1'
 type Fila = FilaDeRol & { updatedAt: Date }
@@ -38,28 +29,12 @@ let filas: Partial<Record<StaffRole, Fila>> = {}
 let reloj = Date.parse('2026-12-04T10:00:00.000Z')
 let abierta = true
 
-const heredada = (permissions: string[], deniedPermissions: string[] = []): Fila => ({
-  permissions,
-  deniedPermissions,
-  exactPermissions: [],
-  exactSince: null,
-  updatedAt: new Date(reloj),
-})
-const exacta = (lista: string[]): Fila => ({
-  permissions: [],
-  deniedPermissions: [],
-  exactPermissions: lista,
-  exactSince: new Date(reloj),
-  updatedAt: new Date(reloj),
-})
+const exacta = (lista: string[]): Fila => ({ exactPermissions: lista, updatedAt: new Date(reloj) })
 const version = (role: StaffRole) => versionDelPuesto(filas[role] ?? null, role)
 const persona = (corePermissions: string[], role: StaffRole = StaffRole.OWNER) => getUserAccess.mockResolvedValue({ role, corePermissions })
 
 const restablecer = (role: StaffRole, v?: string, modifierRole: StaffRole = StaffRole.OWNER) =>
   deleteRolePermissions(VENUE_ID, role, modifierRole, 'quien-edita', v)
-const putViejo = (role: StaffRole, permissions: string[]) =>
-  updateRolePermissions(VENUE_ID, role, permissions, 'quien-edita', StaffRole.OWNER)
-
 beforeEach(() => {
   filas = {}
   abierta = true
@@ -74,7 +49,7 @@ beforeEach(() => {
     const role = args.where.venueId_role.role as StaffRole
     reloj += 1000
     const datos = filas[role] ? args.update : args.create
-    filas[role] = { ...(filas[role] ?? { permissions: [], deniedPermissions: [] }), ...datos, updatedAt: new Date(reloj) } as Fila
+    filas[role] = { ...filas[role], ...datos, updatedAt: new Date(reloj) } as Fila
     return { ...filas[role], role, modifier: null }
   })
   prismaMock.venueRolePermission.deleteMany.mockImplementation(async (args: any) => {
@@ -82,7 +57,7 @@ beforeEach(() => {
     delete filas[args.where.role as StaffRole]
     return { count: habia }
   })
-  persona(getEffectiveRolePermissions(StaffRole.OWNER, null))
+  persona(permisosDeFabrica(StaffRole.OWNER))
 })
 
 const escrituras = () =>
@@ -98,61 +73,8 @@ describe('escrituraAbierta', () => {
   })
 })
 
-describe('PUT viejo (lista completa)', () => {
-  it('antes del script escribe como hoy (fila heredada)', async () => {
-    abierta = false
-    await putViejo(StaffRole.WAITER, ['menu:read'])
-    expect(filas.WAITER).toMatchObject({ permissions: ['menu:read'] })
-    expect(esListaExacta(filas.WAITER)).toBe(false)
-  })
-
-  it.each([
-    ['con fila heredada', () => (filas.WAITER = heredada(['orders:read']))],
-    ['sin fila', () => undefined],
-  ])('después del script responde 409 PUESTO_CON_LISTA_EXACTA y no escribe (%s)', async (_caso, preparar) => {
-    preparar()
-    await expect(putViejo(StaffRole.WAITER, ['menu:read'])).rejects.toMatchObject({
-      statusCode: 409,
-      code: 'PUESTO_CON_LISTA_EXACTA',
-      message: 'Recarga la página: este puesto ya se guardó con la versión nueva de «Roles y permisos».',
-    })
-    expect(escrituras()).toBe(0)
-  })
-
-  it('🔴 el script corre entre la primera revisión y el candado: lo que manda es la marca leída bajo el candado', async () => {
-    abierta = false
-    prismaMock.$executeRaw.mockImplementation((async () => {
-      abierta = true // el script confirmó mientras el escritor esperaba la tabla
-      return 1
-    }) as any)
-    await expect(putViejo(StaffRole.WAITER, ['menu:read'])).rejects.toMatchObject({ statusCode: 409, code: 'PUESTO_CON_LISTA_EXACTA' })
-    expect(escrituras()).toBe(0)
-  })
-
-  it('después del script, SUPERADMIN por el PUT viejo responde 400 PUESTO_NO_EDITABLE (como el PUT nuevo), no 409', async () => {
-    const viejo = () => updateRolePermissions(VENUE_ID, StaffRole.SUPERADMIN, ['*:*'], 'quien-edita', StaffRole.SUPERADMIN)
-    await expect(viejo()).rejects.toMatchObject({
-      statusCode: 400,
-      code: 'PUESTO_NO_EDITABLE',
-      message: 'Este puesto no se edita desde «Roles y permisos».',
-    })
-    // También si el script confirma mientras espera el candado.
-    abierta = false
-    prismaMock.$executeRaw.mockImplementation((async () => {
-      abierta = true
-      return 1
-    }) as any)
-    await expect(viejo()).rejects.toMatchObject({ statusCode: 400, code: 'PUESTO_NO_EDITABLE' })
-    expect(escrituras()).toBe(0)
-  })
-
-  it('antes del script, SUPERADMIN por el PUT viejo no cambia (no responde PUESTO_NO_EDITABLE)', async () => {
-    abierta = false
-    const r = await updateRolePermissions(VENUE_ID, StaffRole.SUPERADMIN, ['*:*'], 'quien-edita', StaffRole.SUPERADMIN).catch(e => e)
-    expect(r?.code).not.toBe('PUESTO_NO_EDITABLE')
-  })
-
-  it('PUT con cambios antes del script responde 409 EDITOR_DESACTUALIZADO y no escribe', async () => {
+describe('sin la marca de escritura', () => {
+  it('guardar cambios responde 409 EDITOR_DESACTUALIZADO y no escribe', async () => {
     abierta = false
     await expect(
       guardarCambiosDelPuesto({
@@ -166,18 +88,19 @@ describe('PUT viejo (lista completa)', () => {
     ).rejects.toMatchObject({ statusCode: 409, code: 'EDITOR_DESACTUALIZADO' })
     expect(escrituras()).toBe(0)
   })
+
+  it('«Restablecer» también, con la versión vigente', async () => {
+    abierta = false
+    await expect(restablecer(StaffRole.WAITER, versionDeFabrica(StaffRole.WAITER))).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'EDITOR_DESACTUALIZADO',
+    })
+    expect(escrituras()).toBe(0)
+  })
 })
 
 describe('«Restablecer» (DELETE)', () => {
-  it('sin versión, antes del script: borra la fila heredada como hoy', async () => {
-    abierta = false
-    filas.WAITER = heredada(['menu:read'])
-    await restablecer(StaffRole.WAITER)
-    expect(filas.WAITER).toBeUndefined()
-    expect(prismaMock.venueRolePermission.upsert).not.toHaveBeenCalled()
-  })
-
-  it('sin versión, después del script: 409 PUESTO_CON_LISTA_EXACTA y no escribe', async () => {
+  it('sin versión (panel viejo): 409 PUESTO_CON_LISTA_EXACTA y no escribe', async () => {
     filas.WAITER = exacta(['menu:read'])
     await expect(restablecer(StaffRole.WAITER)).rejects.toMatchObject({ statusCode: 409, code: 'PUESTO_CON_LISTA_EXACTA' })
     await expect(restablecer(StaffRole.CASHIER)).rejects.toMatchObject({ statusCode: 409, code: 'PUESTO_CON_LISTA_EXACTA' })
@@ -189,7 +112,7 @@ describe('«Restablecer» (DELETE)', () => {
     const vista = version(StaffRole.WAITER)
     const r = await restablecer(StaffRole.WAITER, vista)
     expect(prismaMock.venueRolePermission.deleteMany).not.toHaveBeenCalled()
-    expect(filas.WAITER!.exactSince).toBeInstanceOf(Date)
+    expect(filas.WAITER).toBeDefined()
     expect(r).toMatchObject({ role: StaffRole.WAITER, listaExacta: true, version: version(StaffRole.WAITER) })
     expect(r.version).not.toBe(vista)
     for (const p of permisosConocidos()) {
@@ -207,7 +130,7 @@ describe('«Restablecer» (DELETE)', () => {
 
   it('🔴 guardado viejo tras Restablecer recibe 409 (puesto que empezó sin fila)', async () => {
     await restablecer(StaffRole.VIEWER, versionDeFabrica(StaffRole.VIEWER))
-    expect(filas.VIEWER!.exactSince).toBeInstanceOf(Date)
+    expect(filas.VIEWER).toBeDefined()
     await expect(
       guardarCambiosDelPuesto({
         venueId: VENUE_ID,
@@ -223,7 +146,7 @@ describe('«Restablecer» (DELETE)', () => {
   it('🔴 Restablecer que devolvería orders:delete a quien edita sin él responde 403 y no escribe', async () => {
     filas.ADMIN = exacta(['orders:read', 'settings:read'])
     persona(['orders:read', 'settings:manage', 'settings:read'])
-    expect(permissionListGrants(getEffectiveRolePermissions(StaffRole.ADMIN, null), 'orders:delete')).toBe(true)
+    expect(permissionListGrants(permisosDeFabrica(StaffRole.ADMIN), 'orders:delete')).toBe(true)
     await expect(restablecer(StaffRole.ADMIN, version(StaffRole.ADMIN))).rejects.toMatchObject({
       statusCode: 403,
       message: expect.stringContaining('orders:delete'),
@@ -244,15 +167,13 @@ describe('«Restablecer» (DELETE)', () => {
   })
 
   it('Restablecer de GERENTE concede lo mismo que la fábrica de hoy: regla general, cortesía del POS (orders:comp), PIN y catálogo', async () => {
-    filas.MANAGER = heredada([], ['orders:comp', 'catalog-venue:read'])
+    filas.MANAGER = { ...listaExacta(StaffRole.MANAGER, [], ['orders:comp', 'catalog-venue:read']), updatedAt: new Date(reloj) }
     await restablecer(StaffRole.MANAGER, version(StaffRole.MANAGER))
     const fila = filas.MANAGER!
-    expect(esListaExacta(fila)).toBe(true)
     for (const p of permisosConocidos()) {
       expect([p, filaConcede(StaffRole.MANAGER, fila, p)]).toEqual([p, filaConcede(StaffRole.MANAGER, null, p)])
     }
     expect(filaConcede(StaffRole.MANAGER, fila, 'orders:comp')).toBe(true)
-    expect(filaConcedeSinQueQuitarConceda(StaffRole.MANAGER, fila, 'orders:comp')).toBe(true)
     for (const p of ['catalog-venue:read', 'catalog-venue:request-override']) {
       expect([p, filaConcedeElCatalogoDeSucursal(StaffRole.MANAGER, fila, p)]).toEqual([
         p,
@@ -264,7 +185,6 @@ describe('«Restablecer» (DELETE)', () => {
   it('Restablecer de DUEÑO conserva settings:read', async () => {
     filas.OWNER = exacta(['orders:read'])
     await restablecer(StaffRole.OWNER, version(StaffRole.OWNER), StaffRole.SUPERADMIN)
-    expect(esListaExacta(filas.OWNER)).toBe(true)
     expect(filaConcede(StaffRole.OWNER, filas.OWNER, 'settings:read')).toBe(true)
   })
 
@@ -274,40 +194,17 @@ describe('«Restablecer» (DELETE)', () => {
   ])('Restablecer de %s hecho por %s conserva los permisos críticos (nadie se queda fuera de Ajustes)', async (role, quien) => {
     filas[role] = exacta(['orders:read'])
     await restablecer(role, version(role), quien)
-    expect(esListaExacta(filas[role])).toBe(true)
     for (const critico of CRITICAL_PERMISSIONS) expect([critico, filaConcede(role, filas[role], critico)]).toEqual([critico, true])
   })
 
-  it('Restablecer de la última fila heredada no abre la escritura (la marca sólo la pone el script)', async () => {
-    abierta = false
-    filas.WAITER = heredada(['menu:read'])
-    await restablecer(StaffRole.WAITER)
-    expect(filas).toEqual({})
-    expect(prismaMock.platformSettings.upsert).not.toHaveBeenCalled()
-    expect(prismaMock.platformSettings.update).not.toHaveBeenCalled()
-    expect(await escrituraAbierta(prismaMock as any)).toBe(false)
-  })
-
-  it.each([
-    ['después del script', true],
-    ['antes del script', false],
-  ])('DELETE con versión vieja: 409 EDITOR_DESACTUALIZADO y no escribe (%s)', async (_caso, a) => {
-    abierta = a
-    filas.WAITER = a ? exacta(['menu:read']) : heredada(['menu:read'])
+  it('DELETE con versión vieja: 409 EDITOR_DESACTUALIZADO y no escribe', async () => {
+    filas.WAITER = exacta(['menu:read'])
     await expect(restablecer(StaffRole.WAITER, '2026-01-01T00:00:00.000Z')).rejects.toMatchObject({
       statusCode: 409,
       code: 'EDITOR_DESACTUALIZADO',
       message: 'Recarga la página: los permisos cambiaron desde que la abriste.',
     })
     expect(escrituras()).toBe(0)
-  })
-
-  it('DELETE con versión vigente antes del script borra la fila heredada como hoy', async () => {
-    abierta = false
-    filas.WAITER = heredada(['menu:read'])
-    await restablecer(StaffRole.WAITER, version(StaffRole.WAITER))
-    expect(filas.WAITER).toBeUndefined()
-    expect(prismaMock.venueRolePermission.upsert).not.toHaveBeenCalled()
   })
 
   it('SUPERADMIN no se restablece como lista exacta: 400 PUESTO_NO_EDITABLE', async () => {
@@ -340,9 +237,7 @@ describe('«Restablecer» (DELETE)', () => {
 
     const antes = Date.now()
     // Un permiso que el puesto no tiene de fábrica y quien edita sí: el guardado cambia algo y escribe.
-    const nuevoPermiso = getEffectiveRolePermissions(StaffRole.OWNER, null).find(
-      x => !x.includes('*') && !filaConcede(StaffRole.HOST, null, x),
-    )!
+    const nuevoPermiso = permisosDeFabrica(StaffRole.OWNER).find(x => !x.includes('*') && !filaConcede(StaffRole.HOST, null, x))!
     await guardarCambiosDelPuesto({
       venueId: VENUE_ID,
       role: StaffRole.HOST,

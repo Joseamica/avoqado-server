@@ -4,6 +4,7 @@
  * adivinaba con el puesto de la sucursal activa y se equivocaba en los cuatro casos de abajo.
  */
 import { prismaMock } from '@tests/__helpers__/setup'
+import { listaExacta } from '@tests/__helpers__/listaExacta'
 import { OrgRole, StaffRole } from '@prisma/client'
 import {
   accionesSobreMiembro,
@@ -178,10 +179,7 @@ describe('rolesParaCambiarAlEquipo (quien mira, una vez por sucursal, con la cad
       {
         venueId: A,
         role: StaffRole.MANAGER,
-        permissions: [],
-        deniedPermissions: ['teams:update'],
-        exactPermissions: [],
-        exactSince: null,
+        ...listaExacta(StaffRole.MANAGER, [], ['teams:update']),
       },
     ] as any)
     const roles = await rolesParaCambiarAlEquipo({ userId: YO }, ORG, [A, B])

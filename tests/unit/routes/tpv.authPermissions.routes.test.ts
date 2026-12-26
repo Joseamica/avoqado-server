@@ -255,17 +255,11 @@ describe('GET /tpv/auth/permissions · identidades autorizadas sin membresía (C
   })
 })
 
-// «Permisos como Square» (hz:e255fb63:D3, Codex f1-r3 #4): con una LISTA EXACTA, la terminal recibe esa lista y nunca las
-// columnas viejas de la fila (que aquí conceden otra cosa a propósito).
+// «Permisos como Square» (hz:e255fb63:D3, Codex f1-r3 #4): con una LISTA EXACTA, la terminal recibe esa lista.
 describe('GET /tpv/auth/permissions · puesto guardado como lista exacta', () => {
-  it('recibe la lista exacta, no lo que dirían las columnas viejas', async () => {
+  it('recibe la lista del puesto', async () => {
     staffVenueFindUnique.mockResolvedValue(miembro(StaffRole.CASHIER))
-    venueRolePermissionFindUnique.mockResolvedValue({
-      permissions: ['menu:read'],
-      deniedPermissions: [PERMISO],
-      exactPermissions: [PERMISO, 'orders:read'],
-      exactSince: new Date('2026-12-02'),
-    })
+    venueRolePermissionFindUnique.mockResolvedValue({ exactPermissions: [PERMISO, 'orders:read'] })
 
     const r = await conTokenDe(StaffRole.CASHIER)
 
@@ -275,12 +269,7 @@ describe('GET /tpv/auth/permissions · puesto guardado como lista exacta', () =>
 
   it('lista exacta vacía: viaja como sin-permisos:ninguno (una lista vacía la terminal la lee como «no llegó»)', async () => {
     staffVenueFindUnique.mockResolvedValue(miembro(StaffRole.CASHIER))
-    venueRolePermissionFindUnique.mockResolvedValue({
-      permissions: [PERMISO],
-      deniedPermissions: [],
-      exactPermissions: [],
-      exactSince: new Date('2026-12-02'),
-    })
+    venueRolePermissionFindUnique.mockResolvedValue({ exactPermissions: [] })
 
     const r = await conTokenDe(StaffRole.CASHIER)
 
@@ -289,16 +278,11 @@ describe('GET /tpv/auth/permissions · puesto guardado como lista exacta', () =>
   })
 
   // Codex f1-r4 #4: el DUEÑO de la organización sin asignación personal también recibe la lista exacta del puesto OWNER (no la
-  // de fábrica ni las columnas viejas), sin la declaración «no se presentó tarjeta».
+  // de fábrica), sin la declaración «no se presentó tarjeta».
   it('el OWNER de la organización sin asignación recibe la lista exacta de OWNER', async () => {
     staffVenueFindUnique.mockResolvedValue(null)
     staffOrganizationFindUnique.mockResolvedValue({ role: 'OWNER', isActive: true })
-    venueRolePermissionFindUnique.mockResolvedValue({
-      permissions: ['*:*'],
-      deniedPermissions: [],
-      exactPermissions: ['orders:read', PERMISO],
-      exactSince: new Date('2026-12-02'),
-    })
+    venueRolePermissionFindUnique.mockResolvedValue({ exactPermissions: ['orders:read', PERMISO] })
 
     const r = await conTokenDe(StaffRole.OWNER)
 

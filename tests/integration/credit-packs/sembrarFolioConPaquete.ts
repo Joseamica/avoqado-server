@@ -65,7 +65,7 @@ export async function sembrarTienda(prefijo: string) {
   async function persona(role: StaffRole = 'MANAGER', exactPermissions?: string[]) {
     if (exactPermissions)
       await prisma.venueRolePermission.create({
-        data: { venueId, role, permissions: [], exactPermissions, exactSince: new Date(), modifiedBy: staffId },
+        data: { venueId, role, exactPermissions, modifiedBy: staffId },
       })
     const { id, venues } = await prisma.staff.create({
       data: {

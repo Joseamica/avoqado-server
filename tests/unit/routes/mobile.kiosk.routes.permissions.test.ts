@@ -11,7 +11,9 @@
 import { StaffRole } from '@prisma/client'
 import mobileRouter from '@/routes/mobile.routes'
 import { authenticateTokenMiddleware } from '@/middlewares/authenticateToken.middleware'
-import { evaluatePermissionList, hasPermission } from '@/lib/permissions'
+import { evaluatePermissionList, hasPermission, fabricaConcede } from '@/lib/permissions'
+import { filaConcede } from '@/lib/permisosDelRol'
+import { listaExacta } from '@tests/__helpers__/listaExacta'
 
 function inspectRoute(router: any, method: string, path: string) {
   for (const layer of router.stack ?? []) {
@@ -53,24 +55,24 @@ describe('mobile.routes — kiosco: checkPermission(self-service:check-in)', () 
 describe('self-service:check-in — quién lo tiene', () => {
   it('viene de fábrica en MANAGER, ADMIN y OWNER', () => {
     for (const role of [StaffRole.MANAGER, StaffRole.ADMIN, StaffRole.OWNER]) {
-      expect(hasPermission(role, null, KIOSK)).toBe(true)
+      expect(fabricaConcede(role, KIOSK)).toBe(true)
     }
   })
 
   it('HOST lo tiene POR IMPLICACIÓN: sus defaults traen reservations:update (hoy ya hace check-in)', () => {
-    expect(hasPermission(StaffRole.HOST, null, 'reservations:update')).toBe(true)
-    expect(hasPermission(StaffRole.HOST, null, KIOSK)).toBe(true)
+    expect(fabricaConcede(StaffRole.HOST, 'reservations:update')).toBe(true)
+    expect(fabricaConcede(StaffRole.HOST, KIOSK)).toBe(true)
   })
 
   it('WAITER y CASHIER de fábrica NO lo tienen: tampoco traen reservations:update', () => {
     for (const role of [StaffRole.WAITER, StaffRole.CASHIER]) {
-      expect(hasPermission(role, null, 'reservations:update')).toBe(false)
-      expect(hasPermission(role, null, KIOSK)).toBe(false)
+      expect(fabricaConcede(role, 'reservations:update')).toBe(false)
+      expect(fabricaConcede(role, KIOSK)).toBe(false)
     }
   })
 
   it('un rol a la medida (VenueRolePermission de WAITER) con sólo reservations:update lo pasa', () => {
-    expect(hasPermission(StaffRole.WAITER, ['reservations:update'], KIOSK)).toBe(true)
+    expect(filaConcede(StaffRole.WAITER, listaExacta(StaffRole.WAITER, ['reservations:update']), KIOSK)).toBe(true)
   })
 
   // hz:58b9ff48:D2: un Conjunto de Permisos es lista exacta. El check-in del kiosco es su propia casilla («Autoservicio»): pasa quien
@@ -85,24 +87,24 @@ describe('self-service:check-in — quién lo tiene', () => {
   })
 
   it('un rol a la medida con `reservations:*` crudo lo pasa', () => {
-    expect(hasPermission(StaffRole.WAITER, ['reservations:*'], KIOSK)).toBe(true)
+    expect(filaConcede(StaffRole.WAITER, listaExacta(StaffRole.WAITER, ['reservations:*']), KIOSK)).toBe(true)
   })
 
   // Codex, código r1 #5: `*:update` es un comodín válido y antes abría la ruta (pedía `reservations:update`).
   it('un rol a la medida con `*:update` lo pasa (como antes); un Conjunto con `*:update`, no (lista exacta, D2)', () => {
-    expect(hasPermission(StaffRole.WAITER, ['*:update'], KIOSK)).toBe(true)
+    expect(filaConcede(StaffRole.WAITER, listaExacta(StaffRole.WAITER, ['*:update']), KIOSK)).toBe(true)
     expect(evaluatePermissionList(['*:update'], KIOSK)).toBe(false)
   })
 
   // Codex, código r2 #4: lo implicado se va con lo que lo implicaba.
   it('quitar `reservations:update` (o el comodín que lo daba) quita también el check-in implícito', () => {
     expect(hasPermission(StaffRole.VIEWER, ['*:update'], KIOSK, ['*:update'])).toBe(false)
-    expect(hasPermission(StaffRole.HOST, null, KIOSK, ['reservations:update'])).toBe(false)
+    expect(filaConcede(StaffRole.HOST, listaExacta(StaffRole.HOST, [], ['reservations:update']), KIOSK)).toBe(false)
   })
 
   it('pero si el negocio lo escribió o el rol lo trae escrito, se queda', () => {
     expect(hasPermission(StaffRole.HOST, ['self-service:check-in'], KIOSK, ['reservations:update'])).toBe(true)
-    expect(hasPermission(StaffRole.MANAGER, null, KIOSK, ['reservations:update'])).toBe(true)
+    expect(filaConcede(StaffRole.MANAGER, listaExacta(StaffRole.MANAGER, [], ['reservations:update']), KIOSK)).toBe(true)
   })
 
   it('un comodín que no concede editar reservas no lo regala', () => {

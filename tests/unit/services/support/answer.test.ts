@@ -6,7 +6,6 @@ import {
   supportWarnings,
   AVISO_DE_PERMISO,
 } from '@/services/support/answer.service'
-import { resolvePermissions } from '@/lib/permissions'
 import { LUNA_SUPPORT_PRICING as pricing } from '@/config/supportWhatsapp'
 import { SUPPORT_GUIDE_TOO_LONG, SUPPORT_LINK, SUPPORT_LITERAL_CAP, SUPPORT_NO_COVERAGE } from '@/services/support/texts'
 import type { VerifiedSection } from '@/services/support/knowledge.service'
@@ -228,11 +227,8 @@ describe('invitation to link the phone (free text)', () => {
   })
 })
 
-it('warns when the already-resolved permission list lacks the permission, without expanding it twice', () => {
-  // goals:org-manage implica commissions:read; expandir la lista YA resuelta otra vez daría payments:read, que el panel niega.
-  const permissions = Array.from(resolvePermissions(['goals:org-manage']))
-  expect(permissions).toContain('commissions:read')
-  expect(permissions).not.toContain('payments:read')
+it('warns when the already-resolved permission list lacks the permission, without expanding it', () => {
+  const permissions = ['goals:org-manage', 'commissions:read']
   const access: HelpAccess = { permissions, features: {}, activations: {}, fingerprint: 'fixture', role: 'MANAGER' }
   expect(supportWarnings({ requiredPermissions: ['payments:read'] }, access)).toContain('pide acceso a tu administrador')
   expect(supportWarnings({ requiredPermissions: ['commissions:read'] }, access)).toBe('')

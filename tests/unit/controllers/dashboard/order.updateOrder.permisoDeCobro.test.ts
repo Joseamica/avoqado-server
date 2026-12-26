@@ -3,6 +3,7 @@
  * y permiso de recibo por separado. No confía en rol viejo del JWT ni en staffId del body.
  */
 import type { NextFunction, Request, Response } from 'express'
+import { listaExacta } from '@tests/__helpers__/listaExacta'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { updateOrder } from '@/controllers/dashboard/order.dashboard.controller'
 import * as orderDashboardService from '@/services/dashboard/order.dashboard.service'
@@ -10,19 +11,17 @@ import * as orderDashboardService from '@/services/dashboard/order.dashboard.ser
 const VENUE = 'v1'
 const ORDER = 'o1'
 const STAFF = 'staff-1'
-/** Quitarle `payments:create` a un CASHIER desde el editor de roles: también lo que lo IMPLICA, o vuelve. */
-const SIN_COBRAR = ['payments:create', 'area-tickets:checkout', 'tpv-payments:pay-later']
+/** El puesto al que el negocio le apagó «Procesar pagos»: basta esa casilla, nada la revive. */
+const SIN_COBRAR = ['payments:create']
 
-function quienEdita(rol: string | null, personalizado?: { permissions?: string[]; deniedPermissions?: string[] }) {
+function quienEdita(rol: string | null, personalizado?: { agrega?: string[]; quita?: string[] }) {
   prismaMock.staff.findUnique.mockResolvedValue({ active: true } as any)
   prismaMock.staffVenue.findFirst.mockResolvedValue(null) // no es superadmin
   prismaMock.staffVenue.findUnique.mockResolvedValue(
     rol ? ({ role: rol, active: true, permissionSetId: null, permissionSet: null } as any) : null,
   )
   prismaMock.venueRolePermission.findUnique.mockResolvedValue(
-    personalizado
-      ? ({ permissions: personalizado.permissions ?? [], deniedPermissions: personalizado.deniedPermissions ?? [] } as any)
-      : null,
+    personalizado ? (listaExacta(rol as StaffRole, personalizado.agrega, personalizado.quita) as any) : null,
   )
   prismaMock.venue.findUnique.mockResolvedValue({ organizationId: 'org-1' } as any)
   prismaMock.staffOrganization.findUnique.mockResolvedValue(null)
@@ -91,7 +90,7 @@ describe('PUT del panel — actor y permisos efectivos de atribución', () => {
   })
 
   it('🔴 el negocio le QUITÓ payments:create al CASHIER (editor de roles) ⇒ false: manda el resolvedor efectivo', async () => {
-    quienEdita('CASHIER', { deniedPermissions: SIN_COBRAR })
+    quienEdita('CASHIER', { quita: SIN_COBRAR })
     await editar({ customerId: 'cust-K' }, 'CASHIER')
     expect(espia).toHaveBeenCalledWith(VENUE, ORDER, expect.any(Object), {
       puedeCambiarClienteEnVentaCobrada: false,
@@ -111,7 +110,7 @@ describe('PUT del panel — actor y permisos efectivos de atribución', () => {
   })
 
   it('CASHIER con permiso nuevo explícito no alcanza el piso de gerente', async () => {
-    quienEdita('CASHIER', { permissions: ['orders:attach-customer'] })
+    quienEdita('CASHIER', { agrega: ['orders:attach-customer'] })
     await editar({ customerId: 'cust-K', staffId: 'manager-spoof' }, 'MANAGER')
     expect(espia).toHaveBeenCalledWith(
       VENUE,
@@ -125,7 +124,7 @@ describe('PUT del panel — actor y permisos efectivos de atribución', () => {
   })
 
   it('MANAGER con el permiso histórico quitado tampoco obtiene autoridad', async () => {
-    quienEdita('MANAGER', { deniedPermissions: ['orders:attach-customer'] })
+    quienEdita('MANAGER', { quita: ['orders:attach-customer'] })
     await editar({ customerId: 'cust-K' }, 'MANAGER')
     expect(espia).toHaveBeenCalledWith(
       VENUE,

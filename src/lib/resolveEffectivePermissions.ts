@@ -34,7 +34,7 @@ export function getEffectivePermissions(
  */
 export function resolveStaffVenuePermissions(
   staffVenue: { role: StaffRole; permissionSetId?: string | null; permissionSet?: PermissionSet | null },
-  /** La fila del rol leída con `SELECT_FILA_DE_ROL` (heredada o lista exacta), o nada si el venue no la tiene. */
+  /** La fila del rol leída con `SELECT_FILA_DE_ROL` o nada si el venue no la tiene. */
   filaDelRol?: FilaDeRol | null,
 ): string[] {
   if (staffVenue.permissionSetId && staffVenue.permissionSet) {

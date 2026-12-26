@@ -1444,7 +1444,7 @@ router.get(
 // no administrar turnos ajenos desde el back-office. Con `shifts:create` el CASHIER y el
 // WAITER no podían abrirlo —y con turnos activos el POS deja Cobrar/Órdenes/Mesas
 // apagados—, así que un gerente tenía que venir físicamente. MANAGER+ no pierde nada:
-// `shifts:create` implica `tpv-shifts:create` (puente en PERMISSION_DEPENDENCIES).
+// sus puestos de fábrica traen `tpv-shifts:create`.
 // hz:14c40593:D7: la caja abierta sin red la sube quien está adentro; si no puede abrir caja, vale el permiso de quien la abrió (su firma).
 router.post(
   '/venues/:venueId/shifts/open',
@@ -2996,14 +2996,14 @@ router.get('/auth/permissions', authenticateTokenMiddleware, async (req: Request
         resolveStaffVenuePermissions({ role, permissionSetId: staffVenue.permissionSetId, permissionSet: staffVenue.permissionSet }),
       )
     } else {
-      // Sin Conjunto: los permisos del ROL con lo que el local AGREGÓ y lo que QUITÓ (`deniedPermissions`), por la regla
+      // Sin Conjunto: los permisos del ROL como los guardó el local, por la regla
       // canónica `resolveStaffVenuePermissions` — la MISMA con la que el servidor autoriza.
       // 🔴 Codex r7 (P2-1, 22-sep): esta ruta tenía su propia copia de la regla, que SUMABA base + agregados sin restar lo
       // quitado ni aplicar el reemplazo de los roles con comodín. La terminal mostraba botones que el servidor rechazaba,
       // y el respaldo SIN RED de «no se presentó tarjeta» —que no pasa por el servidor— depende de esta lista para decidir
       // quién puede declarar: un permiso negado en el dashboard tenía que seguir negado sin conexión.
       const customPerms = await rolePermissionService.getRolePermissions(venueId, role)
-      // Nombres literales: en una fila de lista exacta también se abren los `*:acción` (`listaDeLaTpv`, Task 8).
+      // Nombres literales: también se abren los `*:acción` (`listaDeLaTpv`).
       expandedPermissions = listaDeLaTpv(role, customPerms)
     }
 

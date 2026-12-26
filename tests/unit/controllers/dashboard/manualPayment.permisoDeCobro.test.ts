@@ -9,26 +9,25 @@
  * Controller REAL; la base es el prismaMock y el servicio se espía.
  */
 import type { NextFunction, Request, Response } from 'express'
+import { listaExacta } from '@tests/__helpers__/listaExacta'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { createManualPayment, getEligibleWaiters, getExternalSources } from '@/controllers/dashboard/manualPayment.controller'
 import * as manualPaymentService from '@/services/dashboard/manualPayment.service'
 
 const VENUE = 'v1'
 const STAFF = 'staff-1'
-/** Quitarle `payments:create` a un rol desde el editor de roles: también lo que lo IMPLICA, o vuelve. */
-const SIN_COBRAR = ['payments:create', 'area-tickets:checkout', 'tpv:create', 'tpv-payments:pay-later']
+/** El puesto al que el negocio le apagó «Procesar pagos»: basta esa casilla, nada la revive. */
+const SIN_COBRAR = ['payments:create']
 const LIGAR = { orderId: 'o1', customerId: 'cust-K', amount: '20.00', method: 'CASH', source: 'POS' }
 
-function quienRegistra(rol: string | null, personalizado?: { permissions?: string[]; deniedPermissions?: string[] }) {
+function quienRegistra(rol: string | null, personalizado?: { agrega?: string[]; quita?: string[] }) {
   prismaMock.staff.findUnique.mockResolvedValue({ active: true } as any)
   prismaMock.staffVenue.findFirst.mockResolvedValue(null) // no es superadmin
   prismaMock.staffVenue.findUnique.mockResolvedValue(
     rol ? ({ role: rol, active: true, permissionSetId: null, permissionSet: null } as any) : null,
   )
   prismaMock.venueRolePermission.findUnique.mockResolvedValue(
-    personalizado
-      ? ({ permissions: personalizado.permissions ?? [], deniedPermissions: personalizado.deniedPermissions ?? [] } as any)
-      : null,
+    personalizado ? (listaExacta(rol as StaffRole, personalizado.agrega, personalizado.quita) as any) : null,
   )
   prismaMock.venue.findUnique.mockResolvedValue({ organizationId: 'org-1' } as any)
   prismaMock.staffOrganization.findUnique.mockResolvedValue(null)
@@ -63,7 +62,7 @@ afterEach(() => espia.mockRestore())
 
 describe('🔴 R8-3a: el pago manual del panel ya no pregunta payments:create', () => {
   it('🔴 ligar un cliente a una venta ⇒ el servicio recibe (venueId, staffId, body) y NO se consulta ningún permiso de más', async () => {
-    quienRegistra('ADMIN', { deniedPermissions: SIN_COBRAR })
+    quienRegistra('ADMIN', { quita: SIN_COBRAR })
     const { status, next } = await registrar(LIGAR)
     expect(next).not.toHaveBeenCalled()
     expect(status).toBe(201)

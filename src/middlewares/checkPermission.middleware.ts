@@ -298,7 +298,7 @@ export async function evaluateRolePermission(p: {
   permission: string | readonly string[]
   db?: Prisma.TransactionClient
 }): Promise<boolean> {
-  // La fila del rol en el venue, por el lector único (heredada o lista exacta). Con lista propia no hace falta.
+  // La fila del rol en el venue, por el lector único. Con lista propia no hace falta.
   const fila = p.permissionSet
     ? null
     : await (p.db ?? prisma).venueRolePermission.findUnique({

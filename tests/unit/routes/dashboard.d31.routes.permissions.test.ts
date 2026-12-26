@@ -12,7 +12,7 @@ import { StaffRole } from '@prisma/client'
 import dashboardRouter from '@/routes/dashboard.routes'
 import { authenticateTokenMiddleware } from '@/middlewares/authenticateToken.middleware'
 import { permisoDelGuardadoDeLaSucursal, verLaSucursal } from '@/middlewares/permisoDelGuardadoDeLaSucursal.middleware'
-import { hasPermission, INDIVIDUAL_PERMISSIONS_BY_RESOURCE } from '@/lib/permissions'
+import { INDIVIDUAL_PERMISSIONS_BY_RESOURCE, fabricaConcede } from '@/lib/permissions'
 import { DEPENDENCIAS_DEL_EDITOR } from '@/lib/dependenciasDelEditor'
 import { filaConcede, type FilaDeRol } from '@/lib/permisosDelRol'
 
@@ -34,7 +34,7 @@ const permisosDe = (capas: any[]) =>
         : []
   })
 
-const exacta = (lista: string[]): FilaDeRol => ({ permissions: [], deniedPermissions: [], exactPermissions: lista, exactSince: new Date() })
+const exacta = (lista: string[]): FilaDeRol => ({ exactPermissions: lista })
 
 describe('Portal de Stripe de la tarjeta del plan (hz:abdd85a0:D1)', () => {
   it('🔴 pide «Gestionar Suscripciones» y «Gestionar Métodos de Pago»', () => {
@@ -55,8 +55,8 @@ describe('Portal de Stripe de la tarjeta del plan (hz:abdd85a0:D1)', () => {
   })
 
   it.each([StaffRole.OWNER, StaffRole.ADMIN])('%s de fábrica sigue abriendo el portal', role => {
-    expect(hasPermission(role, null, 'billing:subscriptions:manage')).toBe(true)
-    expect(hasPermission(role, null, 'billing:payment-methods:manage')).toBe(true)
+    expect(fabricaConcede(role, 'billing:subscriptions:manage')).toBe(true)
+    expect(fabricaConcede(role, 'billing:payment-methods:manage')).toBe(true)
   })
 })
 
@@ -90,10 +90,10 @@ describe('Guardar la sucursal (hz:b82ca1b7:D3)', () => {
   })
 
   it('de fábrica: la traen DUEÑO y ADMIN (por venues:*); GERENTE y los demás, no (hoy tampoco guardan la sucursal)', () => {
-    expect(hasPermission(StaffRole.OWNER, null, 'venues:edit-info')).toBe(true)
-    expect(hasPermission(StaffRole.ADMIN, null, 'venues:edit-info')).toBe(true)
+    expect(fabricaConcede(StaffRole.OWNER, 'venues:edit-info')).toBe(true)
+    expect(fabricaConcede(StaffRole.ADMIN, 'venues:edit-info')).toBe(true)
     for (const role of [StaffRole.MANAGER, StaffRole.CASHIER, StaffRole.WAITER, StaffRole.KITCHEN, StaffRole.HOST, StaffRole.VIEWER]) {
-      expect(hasPermission(role, null, 'venues:edit-info')).toBe(false)
+      expect(fabricaConcede(role, 'venues:edit-info')).toBe(false)
     }
   })
 

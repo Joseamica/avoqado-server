@@ -54,17 +54,13 @@ const mockPrisma = prisma as unknown as {
 }
 
 // ---------------------------------------------------------------------------
-// Mock hasPermission — control permission results per test
+// Mock permissionListGrants — control permission results per test
 // ---------------------------------------------------------------------------
 
-jest.mock('@/lib/permissions', () => ({
-  hasPermission: jest.fn(),
-  evaluatePermissionList: jest.fn(),
-}))
+jest.mock('@/lib/permissions', () => ({ permissionListGrants: jest.fn() }))
 
-import { evaluatePermissionList, hasPermission } from '@/lib/permissions'
-const mockHasPermission = hasPermission as jest.Mock
-const mockEvaluatePermissionList = evaluatePermissionList as jest.Mock
+import { permissionListGrants } from '@/lib/permissions'
+const mockHasPermission = permissionListGrants as unknown as jest.Mock
 
 jest.mock('@/services/dashboard/activity-log.service', () => ({
   logAction: jest.fn(),
@@ -170,7 +166,6 @@ describe('Chatbot Action Engine — Inventory CRUD Flow (Integration)', () => {
 
     // Default: permission granted
     mockHasPermission.mockReturnValue(true)
-    mockEvaluatePermissionList.mockReturnValue(true)
 
     // Default: prisma.$transaction passthrough (calls the callback with no tx arg)
     mockPrisma.$transaction.mockImplementation((fn: (tx: unknown) => unknown) => fn({}))

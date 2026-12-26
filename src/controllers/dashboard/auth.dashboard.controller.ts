@@ -14,7 +14,7 @@ import logger from '../../config/logger'
 import * as authService from '../../services/dashboard/auth.service'
 import bcrypt from 'bcrypt'
 import { DEFAULT_PERMISSIONS } from '../../lib/permissions'
-import { SELECT_FILA_DE_ROL, efectivosDeFilaParaLaSesionDelPanel } from '../../lib/permisosDelRol'
+import { SELECT_FILA_DE_ROL, efectivosDeFila } from '../../lib/permisosDelRol'
 import { resolveStaffVenuePermissions } from '../../lib/resolveEffectivePermissions'
 import { getRoleDisplayNamesForVenues, DEFAULT_ROLE_DISPLAY_NAMES } from '../../services/dashboard/venueRoleConfig.dashboard.service'
 import { logAction } from '../../services/dashboard/activity-log.service'
@@ -762,11 +762,11 @@ export const getAuthStatus = async (req: Request, res: Response) => {
       const customPerms = customRolePermissions.find(crp => crp.venueId === venue.id && crp.role === venue.role)
 
       // Un Conjunto de Permisos es su lista exacta, la misma con la que autoriza el servidor (hz:58b9ff48:D2). Sin conjunto, por el
-      // lector único: una lista exacta se lee como es; una fila heredada, como siempre (hz:e255fb63:D3).
+      // lector único (hz:e255fb63:D3).
       const asignacion = staff.venues.find(sv => sv.venue.id === venue.id)
       const permissions = asignacion?.permissionSet
         ? resolveStaffVenuePermissions(asignacion)
-        : efectivosDeFilaParaLaSesionDelPanel(venue.role as StaffRole, customPerms)
+        : efectivosDeFila(venue.role as StaffRole, customPerms)
 
       return {
         ...venue,

@@ -11,7 +11,7 @@
 import { Request, Response, NextFunction } from 'express'
 import { StaffRole } from '@prisma/client'
 import { checkPermission, checkAnyPermission, checkAllPermissions } from '@/middlewares/checkPermission.middleware'
-import * as permissionsLib from '@/lib/permissions'
+import * as permisosDelRol from '@/lib/permisosDelRol'
 import prisma from '@/utils/prismaClient'
 import { logAction } from '@/services/dashboard/activity-log.service'
 
@@ -51,15 +51,12 @@ jest.mock('@/utils/prismaClient', () => ({
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
 
 jest.mock('@/lib/permissions', () => ({
-  hasPermission: jest.fn(),
   evaluatePermissionList: jest.fn(),
 }))
 
-// Desde hz:e255fb63:D3 la fila del rol se evalúa por el lector único; aquí se enruta al `hasPermission` simulado.
 jest.mock('@/lib/permisosDelRol', () => ({
-  SELECT_FILA_DE_ROL: { permissions: true, deniedPermissions: true, exactPermissions: true, exactSince: true },
-  filaConcede: (rol: string, fila: any, permiso: string) =>
-    jest.requireMock('@/lib/permissions').hasPermission(rol, fila?.permissions ?? null, permiso, fila?.deniedPermissions ?? null),
+  SELECT_FILA_DE_ROL: { exactPermissions: true },
+  filaConcede: jest.fn(),
 }))
 
 jest.mock('@/config/logger', () => ({
@@ -72,14 +69,6 @@ jest.mock('@/config/logger', () => ({
   },
 }))
 
-/**
- * NOTA sobre el 4º argumento `null` en las aserciones de `hasPermission`:
- * desde 2026-08-18 la firma es `(role, custom, required, denied)`. `denied` sale de
- * `VenueRolePermission.deniedPermissions` — el campo que hace posible QUITARLE un permiso
- * a un rol, cosa que antes era imposible: `permissions` es ADITIVO a propósito (para que
- * un venue que personalizó hace meses siga recibiendo lo nuevo), así que con un solo campo
- * el dashboard prometía reemplazo y el backend hacía suma. Ver `getEffectiveRolePermissions`.
- */
 describe('checkPermission Middleware', () => {
   let mockReq: Partial<Request>
   let mockRes: Partial<Response>
@@ -189,24 +178,24 @@ describe('checkPermission Middleware', () => {
       await middleware(mockReq as Request, mockRes as Response, mockNext)
 
       expect(mockNext).toHaveBeenCalledWith()
-      expect(permissionsLib.hasPermission).not.toHaveBeenCalled()
+      expect(permisosDelRol.filaConcede).not.toHaveBeenCalled()
     })
   })
 
   describe('Permission Checks', () => {
     it('should allow access when user has permission', async () => {
-      ;(permissionsLib.hasPermission as jest.Mock).mockReturnValue(true)
+      ;(permisosDelRol.filaConcede as jest.Mock).mockReturnValue(true)
 
       const middleware = checkPermission('menu:read')
 
       await middleware(mockReq as Request, mockRes as Response, mockNext)
 
-      expect(permissionsLib.hasPermission).toHaveBeenCalledWith(StaffRole.MANAGER, null, 'menu:read', null)
+      expect(permisosDelRol.filaConcede).toHaveBeenCalledWith(StaffRole.MANAGER, null, 'menu:read')
       expect(mockNext).toHaveBeenCalledWith()
     })
 
     it('should deny access when user lacks permission', async () => {
-      ;(permissionsLib.hasPermission as jest.Mock).mockReturnValue(false)
+      ;(permisosDelRol.filaConcede as jest.Mock).mockReturnValue(false)
 
       const middleware = checkPermission('admin:delete')
 
@@ -226,19 +215,19 @@ describe('checkPermission Middleware', () => {
       ;(prisma.venueRolePermission.findUnique as jest.Mock).mockResolvedValue({
         permissions: customPerms,
       })
-      ;(permissionsLib.hasPermission as jest.Mock).mockReturnValue(true)
+      ;(permisosDelRol.filaConcede as jest.Mock).mockReturnValue(true)
 
       const middleware = checkPermission('custom:read')
 
       await middleware(mockReq as Request, mockRes as Response, mockNext)
 
-      expect(permissionsLib.hasPermission).toHaveBeenCalledWith(StaffRole.MANAGER, customPerms, 'custom:read', null)
+      expect(permisosDelRol.filaConcede).toHaveBeenCalledWith(StaffRole.MANAGER, { exactPermissions: customPerms }, 'custom:read')
     })
   })
 
   // hz:14c40593:D7: lo que otra persona hizo sin red (abrir la caja) lo sube la terminal con la sesión de quien está adentro.
   describe('loHizoQuienPuede (hz:14c40593:D7)', () => {
-    const tiene = (si: boolean) => (permissionsLib.hasPermission as jest.Mock).mockReturnValue(si)
+    const tiene = (si: boolean) => (permisosDelRol.filaConcede as jest.Mock).mockReturnValue(si)
     const pedir = (loHizoQuienPuede: jest.Mock) =>
       checkPermission('tpv-shifts:create', { loHizoQuienPuede })(mockReq as Request, mockRes as Response, mockNext)
 
@@ -277,7 +266,7 @@ describe('checkPermission Middleware', () => {
   // hz:1c2e2347:D5: la comanda de un pedido ya pagado: si falta «orders:update», basta «payments:create» cuando la ruta lo confirma.
   describe('otroPermiso (hz:1c2e2347:D5)', () => {
     const tiene = (...perms: string[]) =>
-      (permissionsLib.hasPermission as jest.Mock).mockImplementation((_rol: string, _c: unknown, p: string) => perms.includes(p))
+      (permisosDelRol.filaConcede as jest.Mock).mockImplementation((_rol: string, _c: unknown, p: string) => perms.includes(p))
 
     it('con el permiso de la ruta pasa sin preguntar el caso', async () => {
       tiene('orders:update')
@@ -363,7 +352,7 @@ describe('checkPermission Middleware', () => {
     it('should use venueId from URL params when different from token', async () => {
       mockReq.params = { venueId: 'different_venue_456' }
       ;(prisma.staffVenue.findUnique as jest.Mock).mockResolvedValue({ role: StaffRole.ADMIN, active: true })
-      ;(permissionsLib.hasPermission as jest.Mock).mockReturnValue(true)
+      ;(permisosDelRol.filaConcede as jest.Mock).mockReturnValue(true)
 
       const middleware = checkPermission('menu:read')
 
@@ -378,7 +367,7 @@ describe('checkPermission Middleware', () => {
         },
         select: { role: true, active: true, permissionSetId: true, permissionSet: true },
       })
-      expect(permissionsLib.hasPermission).toHaveBeenCalledWith(StaffRole.ADMIN, null, 'menu:read', null)
+      expect(permisosDelRol.filaConcede).toHaveBeenCalledWith(StaffRole.ADMIN, null, 'menu:read')
     })
 
     it('should allow org OWNER fallback when no direct StaffVenue exists', async () => {
@@ -389,13 +378,13 @@ describe('checkPermission Middleware', () => {
         role: 'OWNER',
         isActive: true,
       })
-      ;(permissionsLib.hasPermission as jest.Mock).mockReturnValue(true)
+      ;(permisosDelRol.filaConcede as jest.Mock).mockReturnValue(true)
 
       const middleware = checkPermission('menu:read')
 
       await middleware(mockReq as Request, mockRes as Response, mockNext)
 
-      expect(permissionsLib.hasPermission).toHaveBeenCalledWith(StaffRole.OWNER, null, 'menu:read', null)
+      expect(permisosDelRol.filaConcede).toHaveBeenCalledWith(StaffRole.OWNER, null, 'menu:read')
       expect(mockNext).toHaveBeenCalledWith()
     })
 
@@ -429,7 +418,7 @@ describe('checkPermission Middleware', () => {
           permissionSetId: null,
           permissionSet: null,
         })
-        ;(permissionsLib.hasPermission as jest.Mock).mockReturnValue(true)
+        ;(permisosDelRol.filaConcede as jest.Mock).mockReturnValue(true)
 
         const middleware = checkPermission('sim-custody:collect-from-promoter')
         await middleware(mockReq as Request, mockRes as Response, mockNext)
@@ -450,7 +439,7 @@ describe('checkPermission Middleware', () => {
           permissionSetId: null,
           permissionSet: null,
         })
-        ;(permissionsLib.hasPermission as jest.Mock).mockReturnValue(true)
+        ;(permisosDelRol.filaConcede as jest.Mock).mockReturnValue(true)
 
         const middleware = checkPermission('menu:read')
         await middleware(mockReq as Request, mockRes as Response, mockNext)
@@ -465,13 +454,13 @@ describe('checkPermission Middleware', () => {
       it('falls back to JWT venueId when neither URL param nor header is present', async () => {
         mockReq.params = {}
         ;(mockReq as any).headers = {}
-        ;(permissionsLib.hasPermission as jest.Mock).mockReturnValue(true)
+        ;(permisosDelRol.filaConcede as jest.Mock).mockReturnValue(true)
 
         const middleware = checkPermission('menu:read')
         await middleware(mockReq as Request, mockRes as Response, mockNext)
 
         // venue_123 comes from authContext.venueId in beforeEach
-        expect(permissionsLib.hasPermission).toHaveBeenCalledWith(StaffRole.MANAGER, null, 'menu:read', null)
+        expect(permisosDelRol.filaConcede).toHaveBeenCalledWith(StaffRole.MANAGER, null, 'menu:read')
       })
 
       it('SECURITY: client cannot grant itself a role by sending an arbitrary x-venue-id', async () => {
@@ -494,13 +483,13 @@ describe('checkPermission Middleware', () => {
       it('empty x-venue-id header is ignored (falls back to JWT)', async () => {
         mockReq.params = {}
         ;(mockReq as any).headers = { 'x-venue-id': '' }
-        ;(permissionsLib.hasPermission as jest.Mock).mockReturnValue(true)
+        ;(permisosDelRol.filaConcede as jest.Mock).mockReturnValue(true)
 
         const middleware = checkPermission('menu:read')
         await middleware(mockReq as Request, mockRes as Response, mockNext)
 
         // Falls back to JWT venue_123 → uses token role MANAGER directly
-        expect(permissionsLib.hasPermission).toHaveBeenCalledWith(StaffRole.MANAGER, null, 'menu:read', null)
+        expect(permisosDelRol.filaConcede).toHaveBeenCalledWith(StaffRole.MANAGER, null, 'menu:read')
       })
     })
   })
@@ -527,7 +516,7 @@ describe('checkPermission Middleware', () => {
       // Por default: el switch APAGADO y sin token en el header.
       ;(prisma.venueSettings.findUnique as jest.Mock).mockResolvedValue({ managerPinOverrideEnabled: false })
       ;(prisma.permissionOverride.updateMany as jest.Mock).mockResolvedValue({ count: 0 })
-      ;(permissionsLib.hasPermission as jest.Mock).mockReturnValue(false)
+      ;(permisosDelRol.filaConcede as jest.Mock).mockReturnValue(false)
       ;(mockReq as any).headers = {}
       ;(mockReq as any).method = 'POST'
       ;(mockReq as any).originalUrl = '/api/v1/mobile/venues/venue_123/orders/o1/merge'
@@ -755,7 +744,7 @@ describe('checkPermission Middleware', () => {
 
     // 2. REGRESIÓN
     it('con permiso, el override ni se consulta', async () => {
-      ;(permissionsLib.hasPermission as jest.Mock).mockReturnValue(true)
+      ;(permisosDelRol.filaConcede as jest.Mock).mockReturnValue(true)
 
       await checkPermission('orders:merge')(mockReq as Request, mockRes as Response, mockNext)
 
@@ -811,7 +800,7 @@ describe('checkAnyPermission Middleware', () => {
   })
 
   it('should allow access if user has ANY of the permissions', async () => {
-    ;(permissionsLib.hasPermission as jest.Mock)
+    ;(permisosDelRol.filaConcede as jest.Mock)
       .mockReturnValueOnce(false) // First permission
       .mockReturnValueOnce(true) // Second permission
 
@@ -823,7 +812,7 @@ describe('checkAnyPermission Middleware', () => {
   })
 
   it('should deny access if user has NONE of the permissions', async () => {
-    ;(permissionsLib.hasPermission as jest.Mock).mockReturnValue(false)
+    ;(permisosDelRol.filaConcede as jest.Mock).mockReturnValue(false)
 
     const middleware = checkAnyPermission(['admin:delete', 'admin:nuclear'])
 
@@ -869,18 +858,18 @@ describe('checkAllPermissions Middleware', () => {
   })
 
   it('should allow access if user has ALL of the permissions', async () => {
-    ;(permissionsLib.hasPermission as jest.Mock).mockReturnValue(true)
+    ;(permisosDelRol.filaConcede as jest.Mock).mockReturnValue(true)
 
     const middleware = checkAllPermissions(['menu:read', 'orders:read'])
 
     await middleware(mockReq as Request, mockRes as Response, mockNext)
 
     expect(mockNext).toHaveBeenCalledWith()
-    expect(permissionsLib.hasPermission).toHaveBeenCalledTimes(2)
+    expect(permisosDelRol.filaConcede).toHaveBeenCalledTimes(2)
   })
 
   it('should deny access if user is missing ANY of the permissions', async () => {
-    ;(permissionsLib.hasPermission as jest.Mock)
+    ;(permisosDelRol.filaConcede as jest.Mock)
       .mockReturnValueOnce(true) // First permission
       .mockReturnValueOnce(false) // Second permission
 

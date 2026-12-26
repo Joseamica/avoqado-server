@@ -5,7 +5,7 @@
  * una que otras necesitan, «También se apagará Y». Nada se prende ni se apaga sin que el dueño lo vea.
  *
  * 🔴 Este mapa NO decide lo que hoy concede nadie. El cálculo vigente («fábrica + agregados − quitados») sigue usando
- * `PERMISSION_DEPENDENCIES` de `permissions.ts` hasta que la fase 6 lo borre; esta fase no lo toca.
+ * el mapa viejo de `permissions.ts`, que sumaba permisos al evaluar y se borró en la fase 6 (hz:a3cf9914:D29).
  * Aquél regala permisos de más (crear pedidos daba crear cotizaciones; configurar vales llegaba hasta cobrar): por eso el
  * editor no puede usarlo en cadena.
  *

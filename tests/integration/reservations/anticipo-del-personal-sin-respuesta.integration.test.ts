@@ -347,7 +347,7 @@ describe('D1 · el anticipo que nadie ha contestado (integration, real DB)', () 
     it('quien puede contestar pero no ver la reserva no lo recibe: la liga no le abriría', async () => {
       await alguien('MANAGER')
       await prisma.venueRolePermission.create({
-        data: { venueId, role: 'MANAGER', modifiedBy: duenaId, exactPermissions: ['reservations:update'], exactSince: new Date() },
+        data: { venueId, role: 'MANAGER', modifiedBy: duenaId, exactPermissions: ['reservations:update'] },
       })
       const { id } = await prisma.permissionSet.create({
         data: { venueId, name: 'Sólo contesta', permissions: ['reservations:update'], createdBy: duenaId },

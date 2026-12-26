@@ -62,7 +62,7 @@
 import { StaffRole } from '@prisma/client'
 import mobileRouter from '@/routes/mobile.routes'
 import { authenticateTokenMiddleware } from '@/middlewares/authenticateToken.middleware'
-import { hasPermission, resolvePermissions } from '@/lib/permissions'
+import { fabricaConcede } from '@/lib/permissions'
 
 function permissionOf(router: any, method: string, path: string): string | undefined {
   for (const layer of router.stack ?? []) {
@@ -106,18 +106,14 @@ describe('POST /mobile/.../estimates/:estimateId/convert — cerrar el ciclo de 
     ]
     expect(new Set(gates).size).toBe(1)
     for (const gate of gates) {
-      expect(hasPermission(StaffRole.HOST, null, gate!)).toBe(true)
+      expect(fabricaConcede(StaffRole.HOST, gate!)).toBe(true)
     }
   })
 })
 
 describe('Nadie pierde convertir (el cambio es un ensanchamiento estricto)', () => {
-  it('orders:create implica estimates:create — el puente que ya existía', () => {
-    expect(Array.from(resolvePermissions(['orders:create']))).toContain('estimates:create')
-  })
-
   it.each([StaffRole.WAITER, StaffRole.CASHIER, StaffRole.MANAGER, StaffRole.ADMIN, StaffRole.OWNER])('%s conserva convertir', role => {
-    expect(hasPermission(role, null, permissionOf(mobileRouter, 'post', CONVERT)!)).toBe(true)
+    expect(fabricaConcede(role, permissionOf(mobileRouter, 'post', CONVERT)!)).toBe(true)
   })
 })
 
@@ -125,25 +121,18 @@ describe('🔴 Convertir NO regala el resto del POS — la contención de la dec
   it('el HOST sigue SIN poder crear órdenes ni agregar renglones a una cuenta abierta', () => {
     // `orders:create` es el gate de POST /orders Y de POST /orders/:orderId/items.
     // Es justo lo que NO se le entrega al HOST por dejarlo cerrar su cotización.
-    expect(hasPermission(StaffRole.HOST, null, 'orders:create')).toBe(false)
+    expect(fabricaConcede(StaffRole.HOST, 'orders:create')).toBe(false)
   })
 
   it('el HOST sigue SIN poder cobrar, descontar, comp-ear ni anular la orden que nació', () => {
     for (const perm of ['payments:create', 'discounts:apply', 'orders:comp', 'orders:void', 'orders:update']) {
-      expect(hasPermission(StaffRole.HOST, null, perm)).toBe(false)
+      expect(fabricaConcede(StaffRole.HOST, perm)).toBe(false)
     }
-  })
-
-  it('🔴 convertir NO va al revés: cotizar no expande a crear órdenes', () => {
-    const desdeCotizar = Array.from(resolvePermissions(['estimates:create']))
-    expect(desdeCotizar).not.toContain('orders:create')
-    expect(desdeCotizar).not.toContain('orders:update')
-    expect(desdeCotizar).not.toContain('payments:create')
   })
 
   it('KITCHEN y VIEWER siguen fuera de cotizaciones por completo', () => {
     for (const role of [StaffRole.KITCHEN, StaffRole.VIEWER]) {
-      expect(hasPermission(role, null, 'estimates:create')).toBe(false)
+      expect(fabricaConcede(role, 'estimates:create')).toBe(false)
     }
   })
 })

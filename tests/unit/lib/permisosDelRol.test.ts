@@ -1,66 +1,26 @@
 /**
- * El lector único de `VenueRolePermission` («Permisos como Square», tarjeta hz:e255fb63:D3), fase 1 = sólo lectura.
+ * El lector único de `VenueRolePermission` («Permisos como Square», tarjetas hz:e255fb63:D3 y hz:a3cf9914:D29).
  *
- * - Una fila HEREDADA (todas las de hoy) se evalúa idéntico a como se evaluaba antes, lector por lector: publicar no le cambia
- *   nada a nadie.
- * - Una fila en LISTA EXACTA concede lo que la lista dice, sin dependencias, sin negaciones y sin lo que la fábrica agregue.
+ * - Un puesto sin fila recibe la fábrica.
+ * - Una fila concede lo que la lista dice, sin dependencias, sin negaciones y sin lo que la fábrica agregue.
  */
 import { StaffRole } from '@prisma/client'
-import { getEffectiveRolePermissions, hasPermission } from '@/lib/permissions'
+import { DEFAULT_PERMISSIONS } from '@/lib/permissions'
 import {
   SIN_PERMISOS,
   candadoDelPuesto,
   candadosDePuestos,
   efectivosDeFila,
-  efectivosDeFilaParaLaSesionDelPanel,
-  esListaExacta,
   escrituraAbierta,
   filaConcede,
-  filaConcedeSinQueQuitarConceda,
   type FilaDeRol,
 } from '@/lib/permisosDelRol'
 
-const heredada = (permissions: string[], deniedPermissions: string[] = []): FilaDeRol => ({
-  permissions,
-  deniedPermissions,
-  exactPermissions: [],
-  exactSince: null,
-})
-const exacta = (lista: string[], restos: Partial<FilaDeRol> = {}): FilaDeRol => ({
-  permissions: [],
-  deniedPermissions: [],
-  exactPermissions: lista,
-  exactSince: new Date('2026-12-02'),
-  ...restos,
-})
+const exacta = (exactPermissions: string[]): FilaDeRol => ({ exactPermissions })
 
-describe('lector único: fila heredada = como antes', () => {
-  const casos: [StaffRole, FilaDeRol | null][] = [
-    [StaffRole.WAITER, null],
-    [StaffRole.WAITER, heredada([], ['inventory:read'])],
-    [StaffRole.VIEWER, heredada(['orders:update'], ['inventory:read'])],
-    [StaffRole.ADMIN, heredada(['*:*'], ['payments:create'])],
-    [StaffRole.MANAGER, heredada([], ['sale-verifications:approve'])],
-  ]
-
-  it.each(casos)('%s: los mismos permisos que getEffectiveRolePermissions', (rol, fila) => {
-    expect(efectivosDeFila(rol, fila)).toEqual(getEffectiveRolePermissions(rol, fila?.permissions ?? null, fila?.deniedPermissions ?? null))
-    expect(esListaExacta(fila)).toBe(false)
-  })
-
-  it('la sesión del panel ignora las negaciones en una heredada, como siempre (deuda anotada, no cambia al publicar)', () => {
-    const fila = heredada([], ['inventory:read'])
-    expect(efectivosDeFilaParaLaSesionDelPanel(StaffRole.WAITER, fila)).toEqual(getEffectiveRolePermissions(StaffRole.WAITER, []))
-  })
-
-  it('el PIN de gerente exige las dos lecturas en una heredada, como siempre', () => {
-    const fila = heredada(['scale:*'], ['scale:use'])
-    for (const p of ['scale:use', 'scale:configure', 'tpv-settings:update']) {
-      expect(filaConcedeSinQueQuitarConceda(StaffRole.VIEWER, fila, p)).toBe(
-        hasPermission(StaffRole.VIEWER, fila.permissions, p) &&
-          hasPermission(StaffRole.VIEWER, fila.permissions, p, fila.deniedPermissions),
-      )
-    }
+describe('lector único: un puesto sin fila recibe la fábrica', () => {
+  it.each(Object.values(StaffRole))('%s: su lista de fábrica, tal cual está escrita', rol => {
+    expect(efectivosDeFila(rol, null)).toEqual(rol === StaffRole.SUPERADMIN ? ['*:*'] : DEFAULT_PERMISSIONS[rol])
   })
 })
 
@@ -75,11 +35,6 @@ describe('lector único: lista exacta = lo que dice la lista', () => {
     expect(filaConcede(StaffRole.WAITER, exacta(['orders:read']), 'menu:read')).toBe(false)
   })
 
-  it('no lee las columnas viejas: ni las líneas ni las negaciones', () => {
-    const fila = exacta(['orders:read'], { permissions: ['menu:read'], deniedPermissions: ['orders:read'] })
-    expect(efectivosDeFila(StaffRole.WAITER, fila)).toEqual(['orders:read'])
-  })
-
   it('vacía viaja como SIN_PERMISOS (el POS lee [] como «no llegó nada» y cae a su lista por rol); nadie la concede', () => {
     expect(efectivosDeFila(StaffRole.WAITER, exacta([]))).toEqual([SIN_PERMISOS])
     expect(filaConcede(StaffRole.WAITER, exacta([]), 'orders:read')).toBe(false)
@@ -90,13 +45,6 @@ describe('lector único: lista exacta = lo que dice la lista', () => {
     expect(filaConcede(StaffRole.ADMIN, exacta(['*:*']), 'orders:delete')).toBe(true)
   })
 
-  it('la sesión del panel y el PIN leen la lista tal cual', () => {
-    const fila = exacta(['orders:read'])
-    expect(efectivosDeFilaParaLaSesionDelPanel(StaffRole.WAITER, fila)).toEqual(['orders:read'])
-    expect(filaConcedeSinQueQuitarConceda(StaffRole.WAITER, fila, 'orders:read')).toBe(true)
-    expect(filaConcedeSinQueQuitarConceda(StaffRole.WAITER, fila, 'menu:read')).toBe(false)
-  })
-
   it('SUPERADMIN siempre todo, aunque tenga fila', () => {
     expect(efectivosDeFila(StaffRole.SUPERADMIN, exacta([]))).toEqual(['*:*'])
   })
@@ -105,7 +53,7 @@ describe('lector único: lista exacta = lo que dice la lista', () => {
 describe('la escritura de listas exactas y el candado del puesto', () => {
   const conMarca = (fila: unknown) => ({ platformSettings: { findUnique: jest.fn().mockResolvedValue(fila) } }) as never
 
-  it('la escritura se abre sólo con la marca `listasExactasDesde` (la pone el script de la fase 3)', async () => {
+  it('la escritura se abre sólo con la marca `listasExactasDesde` ', async () => {
     expect(await escrituraAbierta(conMarca(null))).toBe(false)
     expect(await escrituraAbierta(conMarca({ listasExactasDesde: null }))).toBe(false)
     expect(await escrituraAbierta(conMarca({ listasExactasDesde: new Date() }))).toBe(true)

@@ -28,12 +28,10 @@ const quitarCobrar = () =>
     create: {
       venueId: f.venueId,
       role: StaffRole.CASHIER,
-      permissions: [],
       exactPermissions: ['menu:read', 'orders:read'],
-      exactSince: new Date(),
       modifiedBy: f.duenoId,
     },
-    update: { exactPermissions: ['menu:read', 'orders:read'], exactSince: new Date() },
+    update: { exactPermissions: ['menu:read', 'orders:read'] },
   })
 const devolverCobrar = () => prisma.venueRolePermission.deleteMany({ where: { venueId: f.venueId, role: StaffRole.CASHIER } })
 

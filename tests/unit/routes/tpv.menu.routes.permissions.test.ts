@@ -14,7 +14,7 @@
 import { StaffRole } from '@prisma/client'
 import tpvRouter from '@/routes/tpv.routes'
 import { validateVenueAccess } from '@/middlewares/validateVenueAccess.middleware'
-import { hasPermission } from '@/lib/permissions'
+import { fabricaConcede } from '@/lib/permissions'
 
 interface RouteInspection {
   hasValidateVenueAccess: boolean
@@ -74,10 +74,10 @@ describe('tpv.routes — menú / productos / categorías (Plan B Task 5)', () =>
   // (DEFAULT_PERMISSIONS), sin mocks — prueba que el gate no es phantom para el rol
   // mínimo que opera una TPV.
   it('WAITER SÍ puede satisfacer menu:read (necesita ver el catálogo para vender)', () => {
-    expect(hasPermission(StaffRole.WAITER, null, 'menu:read')).toBe(true)
+    expect(fabricaConcede(StaffRole.WAITER, 'menu:read')).toBe(true)
   })
 
   it('CASHIER SÍ puede satisfacer menu:read', () => {
-    expect(hasPermission(StaffRole.CASHIER, null, 'menu:read')).toBe(true)
+    expect(fabricaConcede(StaffRole.CASHIER, 'menu:read')).toBe(true)
   })
 })

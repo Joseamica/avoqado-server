@@ -11,6 +11,7 @@
  * plan (`checkFeatureAccess`) y el controlador van simulados — el controlador tiene sus propias pruebas.
  */
 import express, { type NextFunction, type Request, type Response } from 'express'
+import { listaExacta } from '@tests/__helpers__/listaExacta'
 import request from 'supertest'
 
 import { prismaMock } from '@tests/__helpers__/setup'
@@ -63,7 +64,7 @@ function enLaBase(role: string, permisosPersonalizados: string[] | null = null, 
   prismaMock.staffVenue.findUnique.mockResolvedValue({ role, active: true, permissionSetId: null, permissionSet: null })
   prismaMock.venueRolePermission.findUnique.mockResolvedValue(
     permisosPersonalizados || permisosQuitados.length > 0
-      ? { permissions: permisosPersonalizados ?? [], deniedPermissions: permisosQuitados }
+      ? listaExacta(role as StaffRole, permisosPersonalizados ?? [], permisosQuitados)
       : null,
   )
 }
@@ -149,7 +150,7 @@ describe('POST …/orders/:orderId/price-contract/confirm — quién puede confi
   })
 
   /**
-   * 🔴 Codex (B3b, código r1, P1 #2): el dueño le QUITÓ `cfdi:configure` al rol ADMIN (`deniedPermissions`).
+   * 🔴 Codex (B3b, código r1, P1 #2): el dueño le QUITÓ `cfdi:configure` al rol ADMIN.
    * `checkPermission` lo respeta (403 sin PIN), pero la emisión del token por PIN no lo miraba: el mismo ADMIN
    * tecleaba su propio PIN, obtenía un token de `cfdi:configure` y pasaba el middleware presentándolo.
    */

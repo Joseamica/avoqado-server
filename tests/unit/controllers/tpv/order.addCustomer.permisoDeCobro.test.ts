@@ -21,6 +21,7 @@ jest.mock('@/services/shared/loyaltyOnLateCustomer', () => ({
 }))
 
 import type { NextFunction, Request, Response } from 'express'
+import { listaExacta } from '@tests/__helpers__/listaExacta'
 import { prismaMock } from '@tests/__helpers__/setup'
 import {
   addCustomerToOrder,
@@ -36,16 +37,13 @@ const ORDER = 'o1'
 const STAFF = 'staff-1'
 const LISTA = [{ id: 'oc-1', orderId: ORDER, customerId: 'cust-1', isPrimary: true, customer: { id: 'cust-1' } }]
 const SELLO = { stampsEnabled: true, stamped: true, reason: null, stampsEarned: 1, stampsRequired: 3, rewardReady: false }
-/**
- * Quitarle `payments:create` a un CASHIER desde el editor de roles: también hay que quitar lo que lo IMPLICA, o vuelve
- * (`getEffectiveRolePermissions`, decisión del founder del 18-ago: «lo incluido no se quita por separado»).
- */
-const SIN_COBRAR = ['payments:create', 'area-tickets:checkout', 'tpv-payments:pay-later']
+/** El CAJERO al que el negocio le apagó «Procesar pagos»: basta esa casilla, nada la revive. */
+const SIN_COBRAR = ['payments:create']
 
 interface Rol {
   rol: string | null
   /** `VenueRolePermission` del negocio para ese rol (lo que agrega / lo que QUITA). */
-  personalizado?: { permissions?: string[]; deniedPermissions?: string[] }
+  personalizado?: { agrega?: string[]; quita?: string[] }
   /** Conjunto de permisos propio del empleado (`StaffVenue.permissionSet`): reemplaza a los del rol. */
   conjunto?: string[]
 }
@@ -65,9 +63,7 @@ function quienLiga({ rol, personalizado, conjunto }: Rol) {
       : null,
   )
   prismaMock.venueRolePermission.findUnique.mockResolvedValue(
-    personalizado
-      ? ({ permissions: personalizado.permissions ?? [], deniedPermissions: personalizado.deniedPermissions ?? [] } as any)
-      : null,
+    personalizado ? (listaExacta(rol as StaffRole, personalizado.agrega, personalizado.quita) as any) : null,
   )
   prismaMock.venue.findUnique.mockResolvedValue({ organizationId: 'org-1' } as any)
   prismaMock.staffOrganization.findUnique.mockResolvedValue(null)
@@ -177,8 +173,8 @@ describe('🔴 MEDIO-1: TPV orders/:orderId/customers — el sello tardío exige
     expect(await elPosLoDejaria()).toBe(true)
   })
 
-  it('🔴 el negocio le QUITÓ payments:create al CASHIER (VenueRolePermission.deniedPermissions): liga, pero sin sello', async () => {
-    quienLiga({ rol: 'CASHIER', personalizado: { deniedPermissions: SIN_COBRAR } })
+  it('🔴 el negocio le QUITÓ payments:create al CASHIER: liga, pero sin sello', async () => {
+    quienLiga({ rol: 'CASHIER', personalizado: { quita: SIN_COBRAR } })
     const { status, cuerpo } = await ligarExistente()
     expect(status).toBe(201)
     expect(cuerpo.loyalty).toBeNull()
@@ -188,15 +184,8 @@ describe('🔴 MEDIO-1: TPV orders/:orderId/customers — el sello tardío exige
     expect(await elPosLoDejaria()).toBe(false)
   })
 
-  it('regresión de la regla del resolvedor: quitar SÓLO payments:create no lo quita mientras el rol conserve lo que lo implica — sella, igual que el POS', async () => {
-    quienLiga({ rol: 'CASHIER', personalizado: { deniedPermissions: ['payments:create'] } })
-    const { cuerpo } = await ligarExistente()
-    expect(cuerpo.loyalty).toEqual(SELLO)
-    expect(await elPosLoDejaria()).toBe(true)
-  })
-
   it('el negocio le DIO payments:create al KITCHEN (personalización que agrega): sí sella', async () => {
-    quienLiga({ rol: 'KITCHEN', personalizado: { permissions: ['payments:create'] } })
+    quienLiga({ rol: 'KITCHEN', personalizado: { agrega: ['payments:create'] } })
     const { cuerpo } = await ligarExistente()
     expect(cuerpo.loyalty).toEqual(SELLO)
     expect(mockLate).toHaveBeenCalled()
@@ -271,7 +260,7 @@ describe('🔴 MEDIO-1: TPV orders/:orderId/customers/create — lo mismo con el
   })
 
   it('🔴 override que QUITA payments:create: sin sello', async () => {
-    quienLiga({ rol: 'CASHIER', personalizado: { deniedPermissions: SIN_COBRAR } })
+    quienLiga({ rol: 'CASHIER', personalizado: { quita: SIN_COBRAR } })
     const { cuerpo } = await crear()
     expect(cuerpo.loyalty).toBeNull()
     expect(mockLate).not.toHaveBeenCalled()
@@ -317,7 +306,7 @@ describe('🔴 Ronda 2: TPV DELETE orders/:orderId/customers/:customerId — pro
   })
 
   it('🔴 override que QUITA payments:create al CASHIER: no promueve', async () => {
-    quienLiga({ rol: 'CASHIER', personalizado: { deniedPermissions: SIN_COBRAR } })
+    quienLiga({ rol: 'CASHIER', personalizado: { quita: SIN_COBRAR } })
     await quitar()
     expect(prismaMock.orderCustomer.update).not.toHaveBeenCalled()
   })

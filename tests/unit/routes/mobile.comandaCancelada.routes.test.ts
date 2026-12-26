@@ -4,7 +4,7 @@ jest.mock('@/services/mobile/comandaCancelada.mobile.service', () => ({ llavesCa
 import { StaffRole } from '@prisma/client'
 import mobileRouter from '@/routes/mobile.routes'
 import { authenticateTokenMiddleware } from '@/middlewares/authenticateToken.middleware'
-import { hasPermission } from '@/lib/permissions'
+import { fabricaConcede } from '@/lib/permissions'
 import { comandasCanceladas } from '@/controllers/mobile/order.mobile.controller'
 import { comandaCanceladaSchema } from '@/schemas/mobile/comandaCancelada.mobile.schema'
 import { llavesCanceladas } from '@/services/mobile/comandaCancelada.mobile.service'
@@ -17,7 +17,7 @@ describe('comandas canceladas', () => {
     expect(h[0]).toBe(authenticateTokenMiddleware)
     expect(h.map((x: any) => x.requiredPermission).filter(Boolean)).toEqual(['orders:read'])
     for (const role of [StaffRole.WAITER, StaffRole.CASHIER, StaffRole.MANAGER]) {
-      expect(hasPermission(role, null, 'orders:read')).toBe(true)
+      expect(fabricaConcede(role, 'orders:read')).toBe(true)
     }
   })
 

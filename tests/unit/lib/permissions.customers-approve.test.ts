@@ -1,4 +1,6 @@
-import { hasPermission } from '@/lib/permissions'
+import { fabricaConcede } from '@/lib/permissions'
+import { filaConcede } from '@/lib/permisosDelRol'
+import { listaExacta } from '@tests/__helpers__/listaExacta'
 import { StaffRole } from '@prisma/client'
 
 /**
@@ -16,36 +18,36 @@ import { StaffRole } from '@prisma/client'
  */
 describe('customers:approve — sólo OWNER y ADMIN', () => {
   it('🔴 OWNER puede aprobar', () => {
-    expect(hasPermission(StaffRole.OWNER, [], 'customers:approve')).toBe(true)
+    expect(fabricaConcede(StaffRole.OWNER, 'customers:approve')).toBe(true)
   })
 
   it('🔴 ADMIN puede aprobar', () => {
-    expect(hasPermission(StaffRole.ADMIN, [], 'customers:approve')).toBe(true)
+    expect(fabricaConcede(StaffRole.ADMIN, 'customers:approve')).toBe(true)
   })
 
   it('🔴 MANAGER NO puede aprobar (su comodín `customers:*` no debe alcanzarlo)', () => {
-    expect(hasPermission(StaffRole.MANAGER, [], 'customers:approve')).toBe(false)
+    expect(fabricaConcede(StaffRole.MANAGER, 'customers:approve')).toBe(false)
   })
 
   it('🔴 CASHIER, WAITER y HOST tampoco', () => {
     for (const role of [StaffRole.CASHIER, StaffRole.WAITER, StaffRole.HOST] as const) {
-      expect(hasPermission(role, [], 'customers:approve')).toBe(false)
+      expect(fabricaConcede(role, 'customers:approve')).toBe(false)
     }
   })
 
   it('SUPERADMIN sí, por su comodín global', () => {
-    expect(hasPermission(StaffRole.SUPERADMIN, [], 'customers:approve')).toBe(true)
+    expect(fabricaConcede(StaffRole.SUPERADMIN, 'customers:approve')).toBe(true)
   })
 
   // ---- Regresión: quitarle el comodín a MANAGER no le quita nada de lo que ya hacía ----
   it('🔴 regresión: MANAGER conserva sus cinco permisos de clientes', () => {
     for (const perm of ['customers:read', 'customers:create', 'customers:update', 'customers:delete', 'customers:settle-balance']) {
-      expect(hasPermission(StaffRole.MANAGER, [], perm)).toBe(true)
+      expect(fabricaConcede(StaffRole.MANAGER, perm)).toBe(true)
     }
   })
 
   it('regresión: un venue que le concedió `customers:approve` a MANAGER a mano sí lo tiene', () => {
     // Los permisos personalizados por venue siguen mandando sobre el default del rol.
-    expect(hasPermission(StaffRole.MANAGER, ['customers:approve'], 'customers:approve')).toBe(true)
+    expect(filaConcede(StaffRole.MANAGER, listaExacta(StaffRole.MANAGER, ['customers:approve']), 'customers:approve')).toBe(true)
   })
 })
