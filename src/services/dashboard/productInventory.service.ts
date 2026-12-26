@@ -82,6 +82,8 @@ export async function adjustInventoryStockInTx(
     )
   }
 
+  // A centavos, como lo guarda la columna: $0.004 queda en $0.00 y se trata como regalo (hz:5b427945:D3).
+  const unitCost = data.unitCost != null ? new Prisma.Decimal(data.unitCost).toDecimalPlaces(2) : undefined
   await tx.inventoryMovement.create({
     data: {
       inventoryId: inventory.id,
@@ -92,7 +94,7 @@ export async function adjustInventoryStockInTx(
       reason: data.reason,
       reference: data.reference,
       // El 0 es un dato (hz:b269897f:D10): una entrada sin costo (muestra, regalo) guarda $0, no «sin costo».
-      unitCost: waste ? waste.unitCostSnapshot : data.unitCost != null ? new Prisma.Decimal(data.unitCost) : undefined,
+      unitCost: waste ? waste.unitCostSnapshot : unitCost,
       supplier: data.supplier,
       createdBy: staffId,
       // Sólo la merma agrega estas llaves: sin `waste` el objeto queda idéntico
@@ -103,11 +105,11 @@ export async function adjustInventoryStockInTx(
 
   // Update Product.cost if this is a PURCHASE with unitCost. A propósito un costo de 0 NO pisa el costo del producto:
   // una muestra gratis dejaría sus márgenes en 100 %.
-  if (data.type === 'PURCHASE' && data.unitCost) {
+  if (data.type === 'PURCHASE' && unitCost?.gt(0)) {
     await tx.product.update({
       where: { id: productId },
       data: {
-        cost: new Prisma.Decimal(data.unitCost),
+        cost: unitCost,
       },
     })
   }

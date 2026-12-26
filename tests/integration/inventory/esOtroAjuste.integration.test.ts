@@ -463,5 +463,8 @@ describe('«¿Es otro?» al ajustar existencias a mano (hz:5b427945:D1 y D2)', (
     // El Historial la valúa a lo que costó, no a los $12 de la ficha (Codex código r1 #6).
     const historial = await getGlobalMovements(venueId, { page: 1, limit: 20, search: a.nombre })
     expect(historial.data.map(m => [m.type, m.cost, m.unitCost, m.totalCost])).toContainEqual(['PURCHASE', 0, 0, 0])
+    // $0.004 se guarda en $0.00: tampoco pisa el costo de la ficha (Codex código r4 #2).
+    expect((await ajustar(a, nueva({ type: 'PURCHASE', quantity: 1000, unitCost: 0.004 }))).status).toBe(200)
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: a.id } })).cost?.toNumber()).toBe(12)
   })
 })
