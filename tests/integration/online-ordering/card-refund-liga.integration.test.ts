@@ -4,6 +4,9 @@
  * línea. Stripe es de memoria (`ligaDeStripe.ts`); el libro, los candados y las filas son los de verdad.
  */
 import { Prisma } from '@prisma/client'
+import jwt from 'jsonwebtoken'
+import request from 'supertest'
+import app from '@/app'
 import prisma from '@/utils/prismaClient'
 import * as cambios from '@/services/exchanges/exchange.service'
 import { devolucionesVistasEnElCobro, issueRefund } from '@/services/dashboard/refund.dashboard.service'
@@ -329,6 +332,28 @@ describe('Liga de pago — devolver a la tarjeta (integration, real DB)', () => 
       expect(stripe.espias.refund).not.toHaveBeenCalled()
       await anotar(l, 30_000, [])
       expect((await pedir(l, { amount: 90_000, devolucionesVistas: await ids(l) })).status).toBe('RECORDED')
+    })
+
+    it('🔴 por la ruta real, ese 409 trae `details.sinAnotarCents`: el panel deja puesto lo que falta anotar y no lo que se iba a mandar', async () => {
+      const l = await liga({ ventaCents: 120_000 })
+      stripe.porFuera(l.pi, 40_000)
+      const sesion = jwt.sign({ sub: n.duena, orgId: n.orgId, venueId: n.venueId, role: 'OWNER' }, process.env.ACCESS_TOKEN_SECRET!, {
+        expiresIn: '15m',
+      })
+      const r = await request(app)
+        .post(`/api/v1/dashboard/venues/${n.venueId}/payments/${l.paymentId}/card-refund`)
+        .set('Authorization', `Bearer ${sesion}`)
+        .send({ amount: 100_000, reason: 'OTHER', idempotencyKey: llave(), devolucionesVistas: [] })
+      expect({ status: r.status, body: r.body }).toMatchObject({
+        status: 409,
+        body: {
+          code: 'EXTERNAL_REFUND_DETECTED',
+          message: 'Ya reembolsaste $400.00 desde tu Stripe. Sólo falta anotarlo.',
+          details: { sinAnotarCents: 40_000 },
+        },
+      })
+      expect(stripe.espias.refund).not.toHaveBeenCalled()
+      expect(await prisma.onlineOrderCardRefund.count({ where: { paymentId: l.paymentId } })).toBe(0)
     })
 
     it.each([

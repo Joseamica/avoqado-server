@@ -135,7 +135,10 @@ async function revisarReembolsoDeLiga(
   })
   const { sinAnotarCents } = await porFueraSegunStripe(cobro, estado)
   if (sinAnotarCents > 0) {
-    throw new ConflictError(`Ya reembolsaste $${pesos(sinAnotarCents)} desde tu Stripe. Sólo falta anotarlo.`, 'EXTERNAL_REFUND_DETECTED')
+    // El panel deja puesto `sinAnotarCents` en «Sólo anotarlo», no lo que se iba a mandar.
+    throw new ConflictError(`Ya reembolsaste $${pesos(sinAnotarCents)} desde tu Stripe. Sólo falta anotarlo.`, 'EXTERNAL_REFUND_DETECTED', {
+      sinAnotarCents,
+    })
   }
   return { amountCents, quedanCents, devolucionesVistas, merchantSnapshot }
 }
