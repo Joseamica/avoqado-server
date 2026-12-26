@@ -114,7 +114,7 @@ import * as shiftController from '../controllers/dashboard/shift.dashboard.contr
 import * as cashDrawerController from '../controllers/dashboard/cashDrawer.dashboard.controller'
 // Máquina de efectivo (fase 1a, R4-4): los «Cobros en duda» se listan y resuelven igual en el panel y en el POS del mostrador.
 import * as cashMachineMobileController from '../controllers/mobile/cashMachine.mobile.controller'
-import { permisoDeReembolsoSegunElCobro } from '../middlewares/permisoDeReembolso.middleware'
+import { permisoDeReembolsoSegunElCobro, permisoParaCerrarUnRebote } from '../middlewares/permisoDeReembolso.middleware'
 import {
   listarDudasDeLaMaquinaSchema,
   resolverDudaDeLaMaquinaSchema,
@@ -4235,7 +4235,7 @@ router.post(
 router.post(
   '/venues/:venueId/payments/:paymentId/card-refunds/:cardRefundId/resolve',
   authenticateTokenMiddleware,
-  checkPermission('payments:refund'),
+  permisoParaCerrarUnRebote,
   validateRequest(cerrarReboteSchema),
   refundController.resolveCardRefund,
 )
