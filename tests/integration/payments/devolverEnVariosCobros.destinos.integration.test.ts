@@ -71,7 +71,11 @@ it('🔴 la prenda regresa UNA vez al inventario aunque el dinero salga de dos c
   expect(r.refunds).toHaveLength(2)
   const despues = await prisma.inventory.findFirstOrThrow({ where: { productId: s.products[0].id } })
   expect(Number(despues.currentStock) - Number(antes.currentStock)).toBe(1)
-  expect(await getTransactionDetail(s.venueId, s.payments[1].id)).toMatchObject({ hasOtherPayments: true, remainingRefundable: 0 })
+  expect(await getTransactionDetail(s.venueId, s.payments[1].id)).toMatchObject({
+    orderId: s.order.id,
+    hasOtherPayments: true,
+    remainingRefundable: 0,
+  })
 })
 
 it('🔴 con la tarjeta ya devuelta en la terminal: la prenda regresa UNA vez y el efectivo sólo saca lo que falta', async () => {

@@ -2330,19 +2330,13 @@ export async function issueRefund(input: IssueRefundInput): Promise<IssueRefundR
       throw new BadRequestError('«Devolver paquete» va por su importe, sin productos ni propina.')
     }
   }
-  // Saldo a favor (spec §5.5, Codex r2 h1): la huella NO lleva a la cajera. Si la app muere tras el commit y reenvía OTRA cajera con la
-  // misma llave, se reconoce el reembolso original (que conserva a quien lo hizo) en vez de responder IDEMPOTENCY_KEY_REUSED. Fuera del
-  // saldo a favor sigue como siempre. `abonar` (una función) no entra al JSON; `customerId` sí: otra clienta no es repetición.
+  // Saldo a favor (spec §5.5, Codex r2 h1) y, desde hz:801a9cf9:D2, todo reembolso: la huella NO lleva a la cajera. El POS guarda el envío
+  // y, si se perdió la respuesta, lo confirma quien esté: se reconoce el reembolso original (que conserva a quien lo hizo) en vez de
+  // responder IDEMPOTENCY_KEY_REUSED. `abonar` (una función) no entra al JSON; `customerId` sí: otra clienta no es repetición.
   // 🔴 D5 (Codex servidor r3 #4): tampoco `permisoConcedido`. Lo añade la autorización (no es la operación): con él en la huella, una
   // devolución guardada antes de que existiera perdía su acuse al reintentarse (409 en vez del reembolso ya hecho).
-  const requestHash = input.idempotencyKey
-    ? operationHash({
-        ...input,
-        idempotencyKey: undefined,
-        permisoConcedido: undefined,
-        ...(input.aSaldoAFavor ? { staffId: undefined } : {}),
-      })
-    : null
+  const huella = (staffId?: string | null) => operationHash({ ...input, idempotencyKey: undefined, permisoConcedido: undefined, staffId })
+  const requestHash = input.idempotencyKey ? huella() : null
   const existingAttempt = async (db: Pick<Prisma.TransactionClient, 'payment'>): Promise<IssueRefundResult | null> => {
     if (!input.idempotencyKey) return null
     const previous = await db.payment.findUnique({
@@ -2354,7 +2348,8 @@ export async function issueRefund(input: IssueRefundInput): Promise<IssueRefundR
     if (
       previous.type !== PaymentType.REFUND ||
       data.originalPaymentId !== input.paymentId ||
-      data.idempotencyRequestHash !== requestHash ||
+      // La segunda es la de antes del 26-dic-2026, con la cajera: un registro de la TPV o de un pedido en línea puede cruzar la publicación.
+      ![requestHash, huella(input.staffId)].includes(data.idempotencyRequestHash as string) ||
       !Number.isSafeInteger(data.remainingAfterCents)
     ) {
       throw new ConflictError('La llave de idempotencia ya pertenece a otra operación', 'IDEMPOTENCY_KEY_REUSED')

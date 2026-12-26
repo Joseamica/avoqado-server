@@ -351,7 +351,7 @@ export async function refundPayment({ parts, covers = [], ...input }: RefundPaym
     covers,
     idempotencyKey: undefined,
     permisoConcedido: undefined,
-    ...(input.aSaldoAFavor ? { staffId: undefined } : {}),
+    staffId: undefined, // quien confirma lo que se quedó sin respuesta puede ser otra persona (issueRefund)
   })
   const orderId = await cuentaDelCobro(input.venueId, input.paymentId)
 

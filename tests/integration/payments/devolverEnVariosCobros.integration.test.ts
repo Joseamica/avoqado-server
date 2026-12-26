@@ -137,6 +137,34 @@ describe('un producto pagado en dos cobros se devuelve en una sola devolución',
     })
   })
 
+  it('🔴 se perdió la respuesta y la confirma OTRA persona con la misma llave: el mismo reembolso, a nombre de quien lo pidió', async () => {
+    m = await crearMundoComisiones('grupo-otra-persona')
+    // Repartido entre dos cobros.
+    const { orderId, pagos, ids } = await cuenta([{ precio: 800 }], [{ monto: 300 }, { monto: 500, ...TRANSFERENCIA }])
+    const { parts } = await ver(pagos[0], ids[0])
+    const primero = await confirmar(pagos[0], ids[0], parts!, { staffId: m.ana })
+    expect(await confirmar(pagos[0], ids[0], parts!, { staffId: m.bea })).toEqual(primero)
+    const filas = await devoluciones(orderId)
+    expect(filas).toHaveLength(2)
+    expect(filas.map(f => f.processedById)).toEqual([m.ana, m.ana])
+
+    // De un solo cobro y por importe: aquí nada más lo frenaba, porque todavía queda qué devolver.
+    const otra = await cuenta([{ precio: 800 }], [{ monto: 800 }])
+    const porImporte = (staffId: string) =>
+      refundPayment({
+        venueId: m.venueId,
+        paymentId: otra.pagos[0],
+        amount: 30000,
+        idempotencyKey: 'llave-por-importe-1',
+        reason: 'OTHER',
+        staffId,
+      })
+    const uno = await porImporte(m.ana)
+    expect(uno).toMatchObject({ amount: 300, remainingRefundable: 500 })
+    expect(await porImporte(m.bea)).toMatchObject({ refundId: uno.refundId, amount: 300, remainingRefundable: 500 })
+    expect(await devoluciones(otra.orderId)).toHaveLength(1)
+  })
+
   it('🔴 dos cajas a la vez, desde cobros distintos: una gana y la otra no escribe nada', async () => {
     m = await crearMundoComisiones('grupo-dos-cajas')
     const { orderId, pagos, ids } = await cuenta([{ precio: 800 }], [{ monto: 300 }, { monto: 500 }])

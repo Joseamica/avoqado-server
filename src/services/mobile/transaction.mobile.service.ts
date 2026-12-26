@@ -465,6 +465,8 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
     referenceNumber: payment.referenceNumber,
     authorizationNumber: payment.authorizationNumber,
     createdAt: payment.createdAt.toISOString(),
+    // Aditivo (hz:801a9cf9:D2): con él, la caja sabe que un reembolso sin confirmar de otro cobro es de esta misma cuenta.
+    orderId: payment.orderId,
     orderNumber: payment.order?.orderNumber ?? null,
     staffName: payment.processedBy ? `${payment.processedBy.firstName ?? ''} ${payment.processedBy.lastName ?? ''}`.trim() : null,
     // Aditivos (D4, mesas40): opcionales; sin orden o sin mesa, null.
