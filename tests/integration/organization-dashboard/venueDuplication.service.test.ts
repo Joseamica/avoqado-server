@@ -264,16 +264,12 @@ beforeAll(async () => {
   await prisma.venueRolePermission.create({
     data: { venueId: modeloId, role: 'WAITER', ...listaExacta('WAITER', ['orders:read']), modifiedBy: s.owner },
   })
-  // Un puesto en LISTA EXACTA (hz:e255fb63:D3, Codex f1-r4 #7): la lista y su fecha son distintas de las columnas viejas, así se
-  // nota si la copia las pierde (perder la fecha devolvería el puesto al cálculo viejo).
   await prisma.venueRolePermission.create({
     data: {
       venueId: modeloId,
       role: 'MANAGER',
-      permissions: ['menu:read'],
       // El nombre viejo de la cortesía de la terminal no se copia (4d-1, Codex 4d código r5 #2).
       exactPermissions: ['orders:read', 'menu:update', 'tpv-orders:comp'],
-      exactSince: new Date('2026-12-02T00:00:00Z'),
       modifiedBy: s.owner,
     },
   })
@@ -403,7 +399,7 @@ describe('duplicateVenue — qué copia', () => {
     const sinViejo = (f: (typeof permisos)[0][0]) => ({ ...f, exactPermissions: f.exactPermissions.filter(p => p !== 'tpv-orders:comp') })
     expect(permisos[1].map(f => sinLlaves(f))).toEqual(permisos[0].map(f => sinLlaves(sinViejo(f))))
     const exacta = permisos[1].find(f => f.role === 'MANAGER')
-    expect(exacta).toMatchObject({ exactPermissions: ['orders:read', 'menu:update'], exactSince: new Date('2026-12-02T00:00:00Z') })
+    expect(exacta).toMatchObject({ exactPermissions: ['orders:read', 'menu:update'] })
   })
 
   it('no copia conexiones, suscripciones ni comisiones', async () => {
@@ -812,14 +808,12 @@ describe('getVenueDuplicationOptions', () => {
 })
 
 // «Permisos como Square», fase 3 (hz:e255fb63:D3): el corte en un solo paso. Si el script de la lista exacta corre mientras se
-// duplica una tienda, la copia espera su candado de tabla y lee los permisos de la modelo YA convertidos; nunca deja en la tienda
-// nueva una fila heredada vieja después de que el script decidió que no quedaba ninguna.
-describe('duplicateVenue — con el script de la lista exacta corriendo a la vez', () => {
-  it('🔴 espera al script y copia la fila de la modelo ya convertida a lista exacta', async () => {
+// duplica una tienda, la copia espera su candado de tabla y lee los permisos de la modelo ya cambiados.
+describe('duplicateVenue — con una migración de permisos corriendo a la vez', () => {
+  it('🔴 espera a la migración y copia la lista de la modelo ya cambiada', async () => {
     jest.spyOn(notificationService, 'sendNotification').mockResolvedValue(null)
     const waiter = { venueId_role: { venueId: modeloId, role: 'WAITER' as const } }
-    // Desde la fase 3c la modelo ya es lista exacta (la base no acepta heredadas): el «script» la reescribe con otra lista y otra
-    // fecha, y la copia debe traer las de DESPUÉS del candado.
+    // El «script» (una migración de permisos) reescribe la lista de la modelo: la copia debe traer la de DESPUÉS del candado.
     const sembrada = await prisma.venueRolePermission.findUniqueOrThrow({ where: waiter })
     let soltar: () => void = () => undefined
     const puedeSoltar = new Promise<void>(r => (soltar = r))
@@ -831,7 +825,7 @@ describe('duplicateVenue — con el script de la lista exacta corriendo a la vez
         await tx.$executeRaw`LOCK TABLE "VenueRolePermission" IN EXCLUSIVE MODE`
         await tx.venueRolePermission.update({
           where: waiter,
-          data: { exactPermissions: ['orders:read', 'orders:create'], exactSince: new Date('2026-12-04T00:00:00Z') },
+          data: { exactPermissions: ['orders:read', 'orders:create'] },
         })
         const [{ pid }] = await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`
         avisar(Number(pid))
@@ -854,16 +848,12 @@ describe('duplicateVenue — con el script de la lista exacta corriendo a la vez
       await aTiempo(script, 10_000, 'el script no terminó')
       const { venueId } = await aTiempo(duplicada!, 15_000, 'la duplicación no terminó')
       const copia = await prisma.venueRolePermission.findUniqueOrThrow({ where: { venueId_role: { venueId, role: 'WAITER' } } })
-      expect(copia).toMatchObject({
-        permissions: ['orders:read'],
-        exactPermissions: ['orders:read', 'orders:create'],
-        exactSince: new Date('2026-12-04T00:00:00Z'),
-      })
+      expect(copia.exactPermissions).toEqual(['orders:read', 'orders:create'])
     } finally {
       // La modelo vuelve a la lista que se sembró (por si alguna prueba la lee después).
       await prisma.venueRolePermission.update({
         where: waiter,
-        data: { exactPermissions: sembrada.exactPermissions, exactSince: sembrada.exactSince },
+        data: { exactPermissions: sembrada.exactPermissions },
       })
       jest.restoreAllMocks()
     }

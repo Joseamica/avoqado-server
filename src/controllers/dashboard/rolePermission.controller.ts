@@ -184,37 +184,13 @@ export async function updateRolePermissions(req: Request, res: Response, next: N
       return
     }
 
-    // `deniedPermissions` es OPCIONAL a propósito: un cliente viejo que no lo manda
-    // sigue funcionando igual que antes (sin exclusiones) en vez de romperse — regla
-    // del workspace: los campos nuevos son opcionales con default.
     if (deniedPermissions !== undefined && !Array.isArray(deniedPermissions)) {
       res.status(400).json({ error: 'deniedPermissions must be an array when provided' })
       return
     }
 
-    const result = await rolePermissionService.updateRolePermissions(
-      venueId,
-      role as StaffRole,
-      permissions,
-      modifiedById,
-      modifierRole as StaffRole,
-      (deniedPermissions as string[] | undefined) ?? [],
-    )
-
-    logger.info(`Role permissions updated`, {
-      venueId,
-      role,
-      modifiedById,
-      modifierRole,
-      permissionsCount: permissions.length,
-      isCustom: result.isCustom,
-    })
-
-    res.status(200).json({
-      success: true,
-      message: 'Role permissions updated successfully',
-      data: result,
-    })
+    // El guardado del panel viejo ya no escribe: contesta «Recarga la página» (409) o lo que corresponda a quien pregunta.
+    await rolePermissionService.updateRolePermissions(venueId, role as StaffRole, modifiedById, modifierRole as StaffRole)
   } catch (error) {
     next(error)
   }

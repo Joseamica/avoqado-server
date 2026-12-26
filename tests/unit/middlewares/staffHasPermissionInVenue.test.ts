@@ -1,5 +1,6 @@
 /** `staffHasPermissionInVenue`: la decisión de los servicios (p. ej. `sale-verifications:approve`) contra la tienda de la venta. */
 import { OrgRole, StaffRole } from '@prisma/client'
+import { listaExacta } from '@tests/__helpers__/listaExacta'
 import { staffHasPermissionInVenue } from '@/middlewares/checkPermission.middleware'
 import prisma from '@/utils/prismaClient'
 
@@ -55,7 +56,7 @@ describe('staffHasPermissionInVenue', () => {
 
   it('MANAGER con approve negado en esa tienda: false', async () => {
     fila(StaffRole.MANAGER)
-    m.venueRolePermission.findUnique.mockResolvedValue({ permissions: [], deniedPermissions: [APPROVE] })
+    m.venueRolePermission.findUnique.mockResolvedValue(listaExacta(StaffRole.MANAGER, [], [APPROVE]))
     await expect(ask()).resolves.toBe(false)
   })
 
@@ -80,7 +81,7 @@ describe('staffHasPermissionInVenue', () => {
       },
       venue: { findUnique: jest.fn() },
       staffOrganization: { findUnique: jest.fn(), findFirst: jest.fn().mockResolvedValue(null) },
-      venueRolePermission: { findUnique: jest.fn().mockResolvedValue({ permissions: [], deniedPermissions: [APPROVE] }) },
+      venueRolePermission: { findUnique: jest.fn().mockResolvedValue(listaExacta(StaffRole.MANAGER, [], [APPROVE])) },
     }
     await expect(staffHasPermissionInVenue({ staffId: 's1', venueId: 'v1', permission: APPROVE }, tx as never)).resolves.toBe(false)
     expect(tx.venueRolePermission.findUnique).toHaveBeenCalled()

@@ -1,14 +1,4 @@
-/**
- * Role Permission Service — privilege-escalation guard (SECURITY)
- *
- * Regression for the permission-editor escalation: updateRolePermissions validated
- * hierarchy (canModifyRole) and self-lockout, but did NOT verify that the granted
- * permissions were a subset of the MODIFIER's own. An ADMIN (who can modify the
- * ADMIN role) could therefore add `system:manage` / `*:*` to the ADMIN role and
- * reach the /dashboard/superadmin/* namespace (gated by system:manage).
- *
- * The guard: a modifier can only grant permissions they themselves already hold.
- */
+/** Servicio de permisos por puesto: lo que contesta al panel viejo y lo que el GET le dice al editor. */
 import {
   deleteRolePermissions,
   getAllRolePermissions,
@@ -18,194 +8,55 @@ import {
 } from '@/services/dashboard/rolePermission.service'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { StaffRole } from '@prisma/client'
-import { DEFAULT_PERMISSIONS } from '@/lib/permissions'
 import { DEPENDENCIAS_DEL_EDITOR } from '@/lib/dependenciasDelEditor'
 
 const VENUE_ID = 'venue-1'
 
-describe('updateRolePermissions — grant-subset guard', () => {
+/** El panel viejo manda la lista completa: ya no se escribe así. Siempre contesta «recarga», nunca escribe. */
+describe('panel viejo (PUT con la lista completa y «Restablecer» sin versión)', () => {
+  const guardar = (role: StaffRole, quien: StaffRole) => updateRolePermissions(VENUE_ID, role, 'quien-edita', quien)
   beforeEach(() => {
     prismaMock.venue.findUnique.mockResolvedValue({ id: VENUE_ID } as any)
-    prismaMock.staff.findUnique.mockResolvedValue({ id: 'modifier-staff' } as any)
-    // No custom row for the modifier's own role → falls back to DEFAULT_PERMISSIONS.
-    prismaMock.venueRolePermission.findUnique.mockResolvedValue(null as any)
-    prismaMock.venueRolePermission.deleteMany.mockResolvedValue({ count: 0 } as any)
-  })
-
-  it('blocks an ADMIN from granting system:manage (superadmin-namespace escalation)', async () => {
-    await expect(
-      updateRolePermissions(VENUE_ID, StaffRole.ADMIN, ['teams:read', 'system:manage'], 'modifier-staff', StaffRole.ADMIN),
-    ).rejects.toThrow(/No puedes otorgar permisos que tú no posees/i)
-  })
-
-  it('blocks an ADMIN from granting the *:* wildcard', async () => {
-    await expect(updateRolePermissions(VENUE_ID, StaffRole.ADMIN, ['*:*'], 'modifier-staff', StaffRole.ADMIN)).rejects.toThrow(
-      /No puedes otorgar permisos que tú no posees/i,
-    )
-  })
-
-  it('allows an OWNER (holds *:*) to edit a lower role without the escalation error', async () => {
-    // OWNER holds *:* so any grant is within their own set. Using the MANAGER
-    // defaults hits the deterministic "revert to defaults" branch (deleteMany),
-    // proving the subset guard did not over-block a legitimate edit.
-    const result = await updateRolePermissions(
-      VENUE_ID,
-      StaffRole.MANAGER,
-      [...DEFAULT_PERMISSIONS[StaffRole.MANAGER]],
-      'owner-staff',
-      StaffRole.OWNER,
-    )
-    expect(result.isCustom).toBe(false)
-  })
-
-  /**
-   * 🔴 Hermano del P1 #2 de Codex (B3b, código r1): la guarda leía los permisos PROPIOS del que edita sin
-   * `deniedPermissions`. Si el negocio le dio `system:manage` al rol ADMIN y después se lo QUITÓ, `checkPermission`
-   * ya no se lo reconoce — pero aquí seguía contando como suyo, y ese ADMIN podía otorgárselo a otro rol.
-   */
-  it('🔴 un permiso que el negocio le QUITÓ al rol del que edita ya no cuenta como suyo: no lo puede otorgar', async () => {
-    prismaMock.venueRolePermission.findUnique.mockResolvedValue({
-      permissions: ['system:manage'],
-      deniedPermissions: ['system:manage'],
-    } as any)
-    await expect(
-      updateRolePermissions(VENUE_ID, StaffRole.MANAGER, ['teams:read', 'system:manage'], 'modifier-staff', StaffRole.ADMIN),
-    ).rejects.toThrow(/No puedes otorgar permisos que tú no posees: system:manage/i)
-    expect(prismaMock.venueRolePermission.upsert).not.toHaveBeenCalled()
-  })
-
-  it('control: con el mismo permiso SIN quitar, la guarda lo reconoce como suyo y deja guardar', async () => {
-    prismaMock.venueRolePermission.findUnique.mockResolvedValue({ permissions: ['system:manage'], deniedPermissions: [] } as any)
-    prismaMock.venueRolePermission.upsert.mockResolvedValue({
-      role: StaffRole.MANAGER,
-      permissions: ['teams:read', 'system:manage'],
-      deniedPermissions: [],
-      modifier: null,
-    } as any)
-    await expect(
-      updateRolePermissions(VENUE_ID, StaffRole.MANAGER, ['teams:read', 'system:manage'], 'modifier-staff', StaffRole.ADMIN),
-    ).resolves.toBeDefined()
-    expect(prismaMock.venueRolePermission.upsert).toHaveBeenCalledTimes(1)
-  })
-})
-
-/**
- * «Permisos como Square» (hz:e255fb63:D3): el panel VIEJO (manda la lista completa) escribe bajo el candado del puesto, y nunca
- * sobre un puesto que el editor nuevo ya guardó como lista exacta: lo reescribiría con la regla vieja.
- */
-describe('updateRolePermissions — panel viejo y lista exacta', () => {
-  const filaExacta = { permissions: [], deniedPermissions: [], exactPermissions: ['orders:read'], exactSince: new Date('2026-12-02') }
-  beforeEach(() => {
-    prismaMock.venue.findUnique.mockResolvedValue({ id: VENUE_ID } as any)
-    prismaMock.staff.findUnique.mockResolvedValue({ id: 'owner-staff' } as any)
+    prismaMock.staff.findUnique.mockResolvedValue({ id: 'quien-edita' } as any)
     prismaMock.$executeRaw.mockResolvedValue(1 as any)
-    prismaMock.venueRolePermission.findUnique.mockImplementation(((args: any) =>
-      Promise.resolve(args.where.venueId_role.role === StaffRole.WAITER ? filaExacta : null)) as any)
+    prismaMock.venueRolePermission.findUnique.mockResolvedValue(null as any)
   })
-
-  it('409 y no escribe si el puesto ya es lista exacta', async () => {
-    await expect(
-      updateRolePermissions(VENUE_ID, StaffRole.WAITER, ['orders:read', 'menu:read'], 'owner-staff', StaffRole.OWNER),
-    ).rejects.toMatchObject({ statusCode: 409, code: 'PUESTO_CON_LISTA_EXACTA' })
+  afterEach(() => {
     expect(prismaMock.venueRolePermission.upsert).not.toHaveBeenCalled()
     expect(prismaMock.venueRolePermission.deleteMany).not.toHaveBeenCalled()
   })
 
-  it('toma el candado del puesto antes de leer y escribir', async () => {
-    prismaMock.venueRolePermission.findUnique.mockResolvedValue(null as any)
-    prismaMock.venueRolePermission.upsert.mockResolvedValue({ role: StaffRole.WAITER, permissions: ['menu:read'], modifier: null } as any)
-    await updateRolePermissions(VENUE_ID, StaffRole.WAITER, ['menu:read'], 'owner-staff', StaffRole.OWNER)
-    expect(prismaMock.$executeRaw).toHaveBeenCalled()
-    // primero aparta la tabla (ROW EXCLUSIVE), luego el candado del puesto
-    expect(prismaMock.$executeRaw.mock.calls[0][0].join('?')).toContain('LOCK TABLE "VenueRolePermission"')
-    expect(prismaMock.$executeRaw.mock.calls[1][1]).toEqual([`puesto:${VENUE_ID}:WAITER`])
-  })
-
-  it('«Restablecer» (panel viejo, sin versión) tampoco borra una lista exacta: 409', async () => {
-    await expect(deleteRolePermissions(VENUE_ID, StaffRole.WAITER, StaffRole.OWNER, 'owner-staff')).rejects.toMatchObject({
+  it('409 PUESTO_CON_LISTA_EXACTA, con el texto que pide recargar', async () => {
+    await expect(guardar(StaffRole.WAITER, StaffRole.OWNER)).rejects.toMatchObject({
       statusCode: 409,
       code: 'PUESTO_CON_LISTA_EXACTA',
+      message: 'Recarga la página: este puesto ya se guardó con la versión nueva de «Roles y permisos».',
     })
-    expect(prismaMock.venueRolePermission.deleteMany).not.toHaveBeenCalled()
   })
 
-  it('con una lista exacta el panel viejo recibe 409 aunque mande `*:*` (no un 403 que no explica nada)', async () => {
-    await expect(updateRolePermissions(VENUE_ID, StaffRole.WAITER, ['*:*'], 'owner-staff', StaffRole.ADMIN)).rejects.toMatchObject({
+  it('SUPERADMIN: 400 PUESTO_NO_EDITABLE, como el PUT nuevo', async () => {
+    await expect(guardar(StaffRole.SUPERADMIN, StaffRole.SUPERADMIN)).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'PUESTO_NO_EDITABLE',
+      message: 'Este puesto no se edita desde «Roles y permisos».',
+    })
+  })
+
+  it('un puesto que quien edita no puede modificar: 403, no 409', async () => {
+    await expect(guardar(StaffRole.OWNER, StaffRole.ADMIN)).rejects.toMatchObject({ statusCode: 403 })
+  })
+
+  it('«Restablecer» sin versión: 409 y no borra', async () => {
+    await expect(deleteRolePermissions(VENUE_ID, StaffRole.WAITER, StaffRole.OWNER, 'quien-edita')).rejects.toMatchObject({
       statusCode: 409,
       code: 'PUESTO_CON_LISTA_EXACTA',
-    })
-  })
-
-  it('el orden al escribir: candado → relee la fila → escribe, en la misma transacción', async () => {
-    prismaMock.venueRolePermission.findUnique.mockResolvedValue(null as any)
-    prismaMock.venueRolePermission.upsert.mockResolvedValue({ role: StaffRole.WAITER, permissions: ['menu:read'], modifier: null } as any)
-    await updateRolePermissions(VENUE_ID, StaffRole.WAITER, ['menu:read'], 'owner-staff', StaffRole.OWNER)
-    const candado = prismaMock.$executeRaw.mock.invocationCallOrder[0]
-    const lecturas = prismaMock.venueRolePermission.findUnique.mock.invocationCallOrder
-    const escritura = prismaMock.venueRolePermission.upsert.mock.invocationCallOrder[0]
-    expect(lecturas.some((l: number) => l > candado && l < escritura)).toBe(true)
-  })
-
-  // Codex f1-r4 #3: la revisión BAJO candado es la que manda. Fuera de la transacción la fila parece heredada; dentro (otro
-  // cliente) ya es lista exacta: 409 y cero escrituras, en el guardado y en «Restablecer».
-  describe('la fila cambió a lista exacta entre la primera lectura y el candado', () => {
-    const conTransaccionQueVeExacta = () => {
-      // La fila «se vuelve» exacta justo cuando se toma el candado: si el servicio leyera ANTES del candado vería una heredada y
-      // escribiría; así la prueba fija el orden candado → relee → decide (Codex f1-r5 #2).
-      let candadoTomado = false
-      const tx = {
-        $executeRaw: jest.fn(async () => {
-          candadoTomado = true
-          return 1
-        }),
-        // antes del script (la marca de la fase 3 sin poner): manda lo que se lee de la fila bajo el candado
-        platformSettings: { findUnique: jest.fn(async () => null) },
-        venueRolePermission: {
-          findUnique: jest.fn(async () => (candadoTomado ? filaExacta : null)),
-          upsert: jest.fn(),
-          deleteMany: jest.fn(),
-        },
-      }
-      prismaMock.venueRolePermission.findUnique.mockResolvedValue(null as any) // fuera: heredada (sin fila)
-      ;(prismaMock.$transaction as jest.Mock).mockImplementationOnce((cb: any) => cb(tx))
-      return tx
-    }
-
-    it('guardar: 409, candado tomado y nada escrito', async () => {
-      const tx = conTransaccionQueVeExacta()
-      await expect(updateRolePermissions(VENUE_ID, StaffRole.WAITER, ['menu:read'], 'owner-staff', StaffRole.OWNER)).rejects.toMatchObject({
-        statusCode: 409,
-        code: 'PUESTO_CON_LISTA_EXACTA',
-      })
-      expect(tx.$executeRaw).toHaveBeenCalled()
-      expect(tx.venueRolePermission.upsert).not.toHaveBeenCalled()
-      expect(tx.venueRolePermission.deleteMany).not.toHaveBeenCalled()
-      expect(prismaMock.venueRolePermission.upsert).not.toHaveBeenCalled()
-    })
-
-    it('restablecer: 409, candado tomado y nada borrado', async () => {
-      const tx = conTransaccionQueVeExacta()
-      await expect(deleteRolePermissions(VENUE_ID, StaffRole.WAITER, StaffRole.OWNER, 'owner-staff')).rejects.toMatchObject({
-        statusCode: 409,
-        code: 'PUESTO_CON_LISTA_EXACTA',
-      })
-      expect(tx.$executeRaw).toHaveBeenCalled()
-      expect(tx.venueRolePermission.deleteMany).not.toHaveBeenCalled()
-      expect(prismaMock.venueRolePermission.deleteMany).not.toHaveBeenCalled()
     })
   })
 })
 
 /** «Permisos como Square» (hz:e255fb63:D3), fase 3: lo que el GET le dice al editor nuevo. */
 describe('GET de «Roles y permisos» — lo que el editor necesita saber', () => {
-  const filaExacta = (lista: string[]) => ({
-    permissions: [],
-    deniedPermissions: [],
-    exactPermissions: lista,
-    exactSince: new Date('2026-12-02'),
-    updatedAt: new Date('2026-12-03T10:00:00.000Z'),
-    modifier: null,
-  })
+  const filaExacta = (lista: string[]) => ({ exactPermissions: lista, updatedAt: new Date('2026-12-03T10:00:00.000Z') })
   const marca = (abierta: boolean) =>
     prismaMock.platformSettings.findUnique.mockResolvedValue(abierta ? { listasExactasDesde: new Date('2026-12-01') } : null)
   const todos = async () => {
@@ -253,37 +104,19 @@ describe('GET de «Roles y permisos» — lo que el editor necesita saber', () =
     expect(abiertos).not.toContain('*:refund')
   })
 
-  it('la ruta individual de una fila exacta no devuelve las columnas viejas', async () => {
+  it('la ruta individual conserva los campos que ya leía el panel (permissions, deniedPermissions, exactSince)', async () => {
     marca(true)
     prismaMock.venueRolePermission.findUnique.mockResolvedValue({
       ...filaExacta(['orders:read']),
       role: StaffRole.WAITER,
-      permissions: ['viejo:congelado'],
+      modifier: null,
     } as any)
     const r: any = await getRolePermissionsParaElEditor(VENUE_ID, StaffRole.WAITER)
     expect(r.permissions).toEqual(['orders:read'])
+    expect(r.deniedPermissions).toEqual([])
+    expect(r.exactSince).toEqual(new Date('2026-12-03T10:00:00.000Z'))
     expect(r.listaExacta).toBe(true)
     expect(r.admiteCambios).toBe(true)
-    expect(r.version).toMatch(/^2026-12-03T10:00:00\.000Z\|[0-9a-f]{12}$/) // fecha de la fila + huella del catálogo (4c, Codex r3)
-  })
-
-  it('la ruta individual de una fila heredada conserva sus permissions guardados y su modifier', async () => {
-    marca(false)
-    const modifier = { id: 'm-1', firstName: 'Ana', lastName: 'López', email: 'a@example.test' }
-    prismaMock.venueRolePermission.findUnique.mockResolvedValue({
-      role: StaffRole.WAITER,
-      permissions: ['menu:read'],
-      deniedPermissions: ['orders:create'],
-      exactPermissions: [],
-      exactSince: null,
-      updatedAt: new Date('2026-12-03T10:00:00.000Z'),
-      modifier,
-    } as any)
-    const r: any = await getRolePermissionsParaElEditor(VENUE_ID, StaffRole.WAITER)
-    expect(r.permissions).toEqual(['menu:read'])
-    expect(r.modifier).toEqual(modifier)
-    expect(r.listaExacta).toBe(false)
-    expect(r.admiteCambios).toBe(false)
     expect(r.version).toMatch(/^2026-12-03T10:00:00\.000Z\|[0-9a-f]{12}$/) // fecha de la fila + huella del catálogo (4c, Codex r3)
   })
 

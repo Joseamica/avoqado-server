@@ -26,16 +26,15 @@ jest.mock('@/middlewares/checkPermission.middleware', () => ({
     (perm: string, opciones: any = {}) =>
     async (req: any, res: any, next: any) => {
       req.perms = [...(req.perms ?? []), perm]
-      // Con `x-test-permisos` decide el `hasPermission` REAL para un rol a la medida (VIEWER + esa lista): 403 si no alcanza.
+      // Con `x-test-permisos` decide la evaluación REAL de un puesto guardado con la fábrica de VIEWER más esa lista: 403 si no alcanza.
       const lista = req.headers['x-test-permisos']
       if (typeof lista === 'string') {
-        const { hasPermission } = jest.requireActual('@/lib/permissions')
-        const permisos = lista.split(',').filter(Boolean)
+        const { permissionListGrants, permisosDeFabrica } = jest.requireActual('@/lib/permissions')
+        const permisos = [...permisosDeFabrica('VIEWER'), ...lista.split(',').filter(Boolean)]
         // hz:1c2e2347:D5: el `otroPermiso` de la ruta, como el middleware real (su `basta` es el de la ruta, sin simular).
         const otro = opciones.otroPermiso
-        const bastaOtro = async () =>
-          !!otro && hasPermission('VIEWER', permisos, otro.permiso) && (await otro.basta(req, req.params.venueId))
-        if (!hasPermission('VIEWER', permisos, perm) && !(await bastaOtro()))
+        const bastaOtro = async () => !!otro && permissionListGrants(permisos, otro.permiso) && (await otro.basta(req, req.params.venueId))
+        if (!permissionListGrants(permisos, perm) && !(await bastaOtro()))
           return res.status(403).json({ error: 'Forbidden', required: perm })
       }
       next()

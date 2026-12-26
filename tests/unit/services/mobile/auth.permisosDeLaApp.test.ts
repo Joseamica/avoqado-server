@@ -4,7 +4,7 @@
  * El bug: el negocio arma un "Conjunto de permisos" a la medida de una persona
  * —o le QUITA permisos a un rol— y la TERMINAL le hace caso mientras el iPad y
  * el Android siguen igual. No es que la app desobedezca: es que el login móvil
- * calculaba la lista con `getEffectiveRolePermissions(role, custom)` a secas,
+ * calculaba la lista sólo con el puesto,
  * sin mirar el `permissionSet` de la persona y sin pasar las exclusiones. La
  * lista llegaba mal calculada desde el servidor.
  *
@@ -13,9 +13,10 @@
  *
  * 🔴 Los dos tests de FORMA DE LA CONSULTA no son ceremonia: con un mock, los
  * campos llegan gratis. En producción, si el `include` no pide `permissionSet`
- * y el `select` no pide `deniedPermissions`, llegan `undefined` y el cálculo
+ * y el `select` no pide `exactPermissions`, llegan `undefined` y el cálculo
  * vuelve a ser el de antes — en verde y sin que nadie se entere.
  */
+import { listaExacta } from '@tests/__helpers__/listaExacta'
 import prisma from '../../../../src/utils/prismaClient'
 import * as jwtService from '../../../../src/jwt.service'
 import bcrypt from 'bcryptjs'
@@ -125,19 +126,14 @@ describe('loginWithEmail — la lista de permisos que reciben iPad y Android', (
       {
         venueId: VENUE_ID,
         role: 'WAITER',
-        permissions: [],
-        // 🔴 Van los DOS a propósito. `home:read` IMPLICA `analytics:read`
-        // (PERMISSION_DEPENDENCIES), y la resta se vuelve a resolver después
-        // — decisión del founder del 2026-08-18: lo que un permiso conservado
-        // implica, regresa. Excluir sólo `analytics:read` no lo quita mientras
-        // el rol conserve `home:read`, y este test lo deja fijado.
-        deniedPermissions: ['home:read', 'analytics:read'],
+        ...listaExacta('WAITER', [], ['analytics:read']),
       },
     ])
 
     const permisos = await permisosQueRecibeLaApp()
 
     expect(permisos).not.toContain('analytics:read')
+    expect(permisos).toContain('home:read') // quitar una casilla no arrastra a otra ni la revive
   })
 
   it('pide el conjunto de permisos en la consulta, no sólo su id', async () => {
@@ -149,13 +145,13 @@ describe('loginWithEmail — la lista de permisos que reciben iPad y Android', (
     expect(consulta.select.venues.include).toMatchObject({ permissionSet: true })
   })
 
-  it('pide las exclusiones del rol en la consulta', async () => {
+  it('pide la lista del puesto en la consulta', async () => {
     prismaMock.staff.findUnique.mockResolvedValue(staffConVenue({}))
 
     await permisosQueRecibeLaApp()
 
     const consulta = prismaMock.venueRolePermission.findMany.mock.calls.at(-1)![0]
-    expect(consulta.select).toMatchObject({ deniedPermissions: true })
+    expect(consulta.select).toMatchObject({ exactPermissions: true })
   })
 
   it('sin conjunto ni exclusiones sigue mandando los permisos del rol', async () => {
