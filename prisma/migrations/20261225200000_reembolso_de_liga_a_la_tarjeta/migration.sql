@@ -1,5 +1,6 @@
 -- hz:866db0a4:D5: un cobro de liga de pago también se devuelve a la tarjeta, con la misma tabla que los pedidos en línea.
 -- Aditiva: las filas de pedidos quedan exactamente igual (chargeId puesto; lo nuevo, en null).
+SET LOCAL lock_timeout = '5s';
 
 ALTER TABLE "OnlineOrderCardRefund" ALTER COLUMN "chargeId" DROP NOT NULL;
 ALTER TABLE "OnlineOrderCardRefund" ADD COLUMN "paymentId" TEXT,
