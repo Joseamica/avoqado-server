@@ -3267,6 +3267,10 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt": [
       {
+        "pagina": "android/ayuda/avisos-y-notificaciones",
+        "sourceRef": "130d6976233f2a7862f348fb289f2165c471fe7f"
+      },
+      {
         "pagina": "android/cobro/cancelar-cobro-en-la-terminal",
         "sourceRef": "6c203c85a84d83b5d749b8500bd9cd5806e45df5"
       },
@@ -3293,6 +3297,10 @@
       {
         "pagina": "android/reservas/lista-de-espera",
         "sourceRef": "34d9921851d12555a99acfda83eb5f9a06d0850f"
+      },
+      {
+        "pagina": "windows/ayuda/avisos-y-notificaciones",
+        "sourceRef": "130d6976233f2a7862f348fb289f2165c471fe7f"
       },
       {
         "pagina": "windows/clientes/agregar-cliente-a-la-venta",
@@ -3369,6 +3377,10 @@
       {
         "pagina": "android/ayuda/ajustes-de-este-aparato",
         "sourceRef": "440dfac2453b074f3500b39765d36147b608401a"
+      },
+      {
+        "pagina": "android/ayuda/avisos-y-notificaciones",
+        "sourceRef": "130d6976233f2a7862f348fb289f2165c471fe7f"
       },
       {
         "pagina": "android/ayuda/cambiar-modo-del-aparato",
@@ -3521,6 +3533,10 @@
       {
         "pagina": "windows/ayuda/ajustes-de-este-aparato",
         "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
+      },
+      {
+        "pagina": "windows/ayuda/avisos-y-notificaciones",
+        "sourceRef": "130d6976233f2a7862f348fb289f2165c471fe7f"
       },
       {
         "pagina": "windows/ayuda/cambiar-modo-del-aparato",
@@ -3817,6 +3833,46 @@
       {
         "pagina": "windows/reservas/ver-quien-llego-a-una-clase",
         "sourceRef": "cbd44b201daf4bf94a71a3c795022669ba6bbaa7"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/notifications/data/NotificationsRepository.kt": [
+      {
+        "pagina": "android/ayuda/avisos-y-notificaciones",
+        "sourceRef": "130d6976233f2a7862f348fb289f2165c471fe7f"
+      },
+      {
+        "pagina": "windows/ayuda/avisos-y-notificaciones",
+        "sourceRef": "130d6976233f2a7862f348fb289f2165c471fe7f"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/notifications/data/VigilanteDeAvisos.kt": [
+      {
+        "pagina": "android/ayuda/avisos-y-notificaciones",
+        "sourceRef": "130d6976233f2a7862f348fb289f2165c471fe7f"
+      },
+      {
+        "pagina": "windows/ayuda/avisos-y-notificaciones",
+        "sourceRef": "130d6976233f2a7862f348fb289f2165c471fe7f"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/notifications/presentation/FranjaDeReservaDeMesa.kt": [
+      {
+        "pagina": "android/ayuda/avisos-y-notificaciones",
+        "sourceRef": "130d6976233f2a7862f348fb289f2165c471fe7f"
+      },
+      {
+        "pagina": "windows/ayuda/avisos-y-notificaciones",
+        "sourceRef": "130d6976233f2a7862f348fb289f2165c471fe7f"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/notifications/presentation/NotificationsScreen.kt": [
+      {
+        "pagina": "android/ayuda/avisos-y-notificaciones",
+        "sourceRef": "130d6976233f2a7862f348fb289f2165c471fe7f"
+      },
+      {
+        "pagina": "windows/ayuda/avisos-y-notificaciones",
+        "sourceRef": "130d6976233f2a7862f348fb289f2165c471fe7f"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/onlineorders/data/ImpresionDePedidoEnLinea.kt": [
@@ -10121,6 +10177,16 @@
       {
         "pagina": "windows/reservas/anticipo-sin-usar",
         "sourceRef": "7d6ae5220613c443e2a39336672e5baa336ab036"
+      }
+    ],
+    "avoqado-android:avoqado-server/src/services/reservation/avisoDeMesaEnLinea.ts": [
+      {
+        "pagina": "android/ayuda/avisos-y-notificaciones",
+        "sourceRef": "130d6976233f2a7862f348fb289f2165c471fe7f"
+      },
+      {
+        "pagina": "windows/ayuda/avisos-y-notificaciones",
+        "sourceRef": "130d6976233f2a7862f348fb289f2165c471fe7f"
       }
     ],
     "avoqado-android:avoqado-server/src/services/reservation/checkIn.service.ts": [
