@@ -115,6 +115,8 @@ export async function resolveAttendancePenaltyRate(
     const localTime = day.toFormat('HH:mm')
     const prevExpected = expectedFor(prevIso)
     const prevOvernight = !prevExpected.isDayOff && !!prevExpected.start && !!prevExpected.end && prevExpected.end <= prevExpected.start
+    // Una venta hecha DESPUÉS de la hora de salida del turno nocturno no lleva el castigo, y se deja así a propósito (founder, 26-dic-2026):
+    // docs/decisiones-de-producto/precedentes.md del workspace, «Bajar la comisión de quien llegó tarde».
     if (prevOvernight && localTime < prevExpected.end!) {
       scheduleDate = prevIso
       expected = prevExpected
