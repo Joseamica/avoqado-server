@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express'
 import * as classSessionService from '../../services/dashboard/classSession.dashboard.service'
 import { BadRequestError } from '../../errors/AppError'
 import { claseConPaquetes } from '../../services/credits/paqueteAlInscribir'
+import { leerDecision } from '../../services/reservation/decisionDelDeposito'
 import prisma from '../../utils/prismaClient'
 
 // ==========================================
@@ -142,7 +143,7 @@ export async function removeAttendee(req: Request, res: Response, next: NextFunc
     const venueId = resolveVenueId(req)
     const { sessionId, reservationId } = req.params
     const { userId } = (req as any).authContext
-    await classSessionService.removeAttendee(venueId, sessionId, reservationId, userId)
+    await classSessionService.removeAttendee(venueId, sessionId, reservationId, userId, leerDecision(req.body?.deposit))
     res.status(204).send()
   } catch (error) {
     next(error)

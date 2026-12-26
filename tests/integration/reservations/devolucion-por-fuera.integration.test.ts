@@ -7,7 +7,7 @@
  */
 process.env.NODE_ENV = process.env.NODE_ENV || 'test'
 
-const provider = { listAccountRefunds: jest.fn() }
+const provider = { listAccountRefunds: jest.fn(), listRefunds: jest.fn(), refund: jest.fn() }
 jest.mock('@/services/payments/provider-registry', () => ({ __esModule: true, getProvider: () => provider }))
 jest.mock('@/communication/sockets/managers/socketManager', () => {
   const sm = { getServer: jest.fn(), getBroadcastingService: jest.fn(() => null), broadcastToVenue: jest.fn() }
@@ -23,10 +23,18 @@ import { PRESUPUESTO_DEL_SELLO } from '@/services/wallet/stampLedger.service'
 import { withDeadlockRetry, withSerializableRetry } from '@/utils/serializableRetry'
 import { abrirCuentaDeLaLlegadaEnTx } from '@/services/reservation/createOrderFromReservation'
 import { ensureReservationPrepaymentTender } from '@/services/reservation/reservationPrepaymentTender'
-import { CATEGORIA_SOBRANTE_DEL_ANTICIPO } from '@/services/moneyCases/anticiposSinRespuesta'
+import {
+  abrirCasosDeAnticiposSinRespuesta,
+  CATEGORIA_ANTICIPO_SIN_RESPUESTA,
+  CATEGORIA_SOBRANTE_DEL_ANTICIPO,
+} from '@/services/moneyCases/anticiposSinRespuesta'
 import { registrarDevolucionesPorFuera, CATEGORIA_DEVUELTO_POR_FUERA } from '@/services/payments/devolucionesPorFuera'
 import { CATEGORIA_DEVOLUCION_RECHAZADA, llaveDeDevolucionRechazada } from '@/services/moneyCases/depositosRechazados'
-import { devolucionPedida } from '@/services/payments/devolucionDelDeposito'
+import { devolucionPedida, devolverDepositoPedido } from '@/services/payments/devolucionDelDeposito'
+import { depositDecisionDe, devolverAnticipo, quedarseConElDeposito } from '@/services/reservation/anticipoDelPersonal.service'
+import { cobroAceptadoDe } from '@/services/reservation/saldoEnLaCita'
+import { decidirDeposito, sigueParaDevolver } from '@/services/reservation/decisionDelDeposito'
+import { depositoSinDecidir } from '@/services/reservation/preguntaDelAnticipo'
 
 jest.setTimeout(60_000)
 
@@ -169,14 +177,14 @@ describe('D6 · depósito devuelto desde el Stripe del negocio (integration, rea
   const pagosDeSusCuentas = (reservationId: string) =>
     prisma.payment.findMany({ where: { order: { reservationId, status: { notIn: ['CANCELLED', 'DELETED'] } } } })
 
-  /** Hasta que otra transacción quede formada detrás de la fila de una reserva. */
-  const esperarQueEspere = async () => {
+  /** Hasta que otra transacción quede formada detrás de una fila de esa tabla. */
+  const esperarQueEspere = async (tabla: 'Reservation' | 'MoneyAnomaly' = 'Reservation') => {
     for (const limite = Date.now() + 10_000; ; await new Promise(fin => setTimeout(fin, 25))) {
       const [{ n }] = await prisma.$queryRaw<Array<{ n: number }>>`
         SELECT count(*)::int AS n FROM pg_stat_activity
-        WHERE datname = current_database() AND wait_event_type = 'Lock' AND query ILIKE '%"Reservation"%'`
+        WHERE datname = current_database() AND wait_event_type = 'Lock' AND query ILIKE ${`%"${tabla}"%`}`
       if (n > 0) return
-      if (Date.now() > limite) throw new Error('la tarea no llegó a formarse')
+      if (Date.now() > limite) throw new Error(`nadie llegó a formarse en ${tabla}`)
     }
   }
 
@@ -549,6 +557,155 @@ describe('D6 · depósito devuelto desde el Stripe del negocio (integration, rea
       })
       expect(await correr(enStripe(r, [[200], [100]]))).toBe(0)
       expect(await casos(r.id)).toEqual([expect.objectContaining({ resolvedBy: 'SYSTEM', resolutionKind: 'DEVUELTO' })])
+    })
+  })
+
+  describe('junto con lo que decide el personal (hz:0e9fdf20:D4)', () => {
+    const DIA = 24 * HORA
+    const hace = (ms: number) => new Date(Date.now() - ms)
+    const TERMINO = { startsAt: hace(3 * DIA + 3 * HORA), endsAt: hace(3 * DIA + 2 * HORA), depositPaidAt: hace(5 * DIA) }
+    const NO_VINO = { ...TERMINO, status: 'NO_SHOW', noShowAt: hace(3 * DIA + 2 * HORA) } as const
+    const CANCELADA = { ...TERMINO, status: 'CANCELLED', cancelledAt: hace(3 * DIA + 2 * HORA) } as const
+    const EMPEZADA = { startsAt: hace(HORA), endsAt: hace(0) }
+    const DEL_PERSONAL = { depositRequestedAt: hace(50 * HORA) }
+
+    it.each<[string, Extra]>([
+      ['«No asistió»', NO_VINO],
+      ['«Cancelada» ya empezada', CANCELADA],
+      ['«Cancelada» antes de empezar', { ...CANCELADA, cancelledAt: hace(4 * DIA) }],
+      ['«No asistió», del personal', { ...NO_VINO, ...DEL_PERSONAL }],
+    ])(
+      '🔴 %s sin decidir: devolverlo ya es la decisión. Deja de preguntar, su caso se cierra solo y no nace otro',
+      async (_caso, extra) => {
+        const r = await pagada(extra)
+        const cita = { venueId: venueId!, reservationId: r.id }
+        expect((await depositDecisionDe(r))?.options).toEqual(expect.arrayContaining(['REFUND', 'KEEP']))
+        await abrirCasosDeAnticiposSinRespuesta()
+        expect(await casos(r.id)).toEqual([expect.objectContaining({ category: CATEGORIA_ANTICIPO_SIN_RESPUESTA, resolvedAt: null })])
+
+        expect(await correr(enStripe(r, [[300]]))).toBe(1)
+        const quedo = await leer(r.id)
+        expect(quedo).toMatchObject({ status: r.status, depositStatus: 'REFUNDED', refundStatus: 'SUCCEEDED' })
+        expect(await depositoSinDecidir(prisma, cita)).toBe(false)
+        expect(await depositDecisionDe(quedo)).toBeNull()
+        await abrirCasosDeAnticiposSinRespuesta()
+        expect(await casos(r.id)).toEqual([
+          expect.objectContaining({ category: CATEGORIA_ANTICIPO_SIN_RESPUESTA, resolvedBy: 'SYSTEM', resolvedAt: expect.any(Date) }),
+        ])
+      },
+    )
+
+    it.each<[string, Extra]>([
+      ['«No asistió»', NO_VINO],
+      ['«Cancelada»', CANCELADA],
+    ])('%s y el negocio ya se lo había quedado: «Reembolsado», y ya no ofrece devolverlo', async (_caso, extra) => {
+      const r = await pagada({ ...extra, depositStatus: 'FORFEITED' })
+      expect(sigueParaDevolver(r)).toBe(true)
+      expect(await correr(enStripe(r, [[300]]))).toBe(1)
+      const quedo = await leer(r.id)
+      expect(quedo).toMatchObject({ depositStatus: 'REFUNDED', refundStatus: 'SUCCEEDED' })
+      expect([sigueParaDevolver(quedo), await depositDecisionDe(quedo), await casos(r.id)]).toEqual([false, null, []])
+    })
+
+    const PAGO_TODO = cobroAceptadoDe({
+      total: new Prisma.Decimal(300),
+      hoy: new Prisma.Decimal(300),
+      enLaCita: new Prisma.Decimal(0),
+      precioVariable: false,
+    }) as unknown as Prisma.InputJsonObject
+    it.each<[string, Extra, boolean]>([
+      ['Confirmada, hoy antes de su hora: todavía no hay nada que preguntar', {}, false],
+      ['Confirmada, hoy antes de su hora, del personal', DEL_PERSONAL, false],
+      ['Confirmada y ya empezó', EMPEZADA, true],
+      ['Confirmada y ya empezó, del personal', { ...EMPEZADA, ...DEL_PERSONAL }, true],
+      ['Confirmada y ya empezó, pagó todo: no debía nada en la caja', { ...EMPEZADA, cobroAceptado: PAGO_TODO }, false],
+      ['«Llegó» antes de su hora, sin su cuenta', { status: 'CHECKED_IN', checkedInAt: hace(0) }, true],
+      ['«Llegó» antes de su hora, sin su cuenta, del personal', { ...DEL_PERSONAL, status: 'CHECKED_IN', checkedInAt: hace(0) }, true],
+      ['Terminada sin su cuenta', { ...EMPEZADA, status: 'COMPLETED', checkedInAt: hace(HORA) }, true],
+    ])('🔴 nadie dijo qué pasó en la caja · %s', async (_caso, extra, quedaSuCaso) => {
+      const r = await pagada(extra)
+      const stripe = enStripe(r, [[300]])
+      expect(await correr(stripe)).toBe(1)
+      await correr(stripe)
+      expect(await leer(r.id)).toMatchObject({ depositStatus: 'REFUNDED' })
+      const suyos = (await casos(r.id)).map(c => [c.category, c.resolvedAt, (c.expectedState as { motivo: string }).motivo])
+      expect(suyos).toEqual(
+        quedaSuCaso ? [[CATEGORIA_DEVUELTO_POR_FUERA, null, expect.stringContaining('nadie dijo qué pasó en la caja')]] : [],
+      )
+    })
+
+    describe('a la vez que RECEPCIÓN decide', () => {
+      const decidir = { REFUND: devolverAnticipo, KEEP: quedarseConElDeposito }
+      beforeEach(() => {
+        provider.listRefunds.mockReset().mockResolvedValue([])
+        // El negocio ya devolvió ese cobro: Stripe no lo devuelve dos veces.
+        provider.refund.mockReset().mockRejectedValue(Object.assign(new Error('already refunded'), { code: 'charge_already_refunded' }))
+      })
+
+      it.each(['REFUND', 'KEEP'] as const)('🔴 RECEPCIÓN escribe primero (%s) y la tarea la espera: no la pisa', async decision => {
+        const r = await pagada(NO_VINO)
+        let tarea: Promise<number> | undefined
+        await prisma.$transaction(
+          async tx => {
+            await decidirDeposito(tx, { venueId: venueId!, reservationId: r.id, decision })
+            tarea = correr(enStripe(r, [[300]]))
+            await esperarQueEspere()
+          },
+          { timeout: 20_000 },
+        )
+        if (decision === 'REFUND') {
+          // Pedida por RECEPCIÓN: la termina su dueño, que encuentra en Stripe la que ya hizo el negocio.
+          expect(await tarea).toBe(0)
+          expect(await leer(r.id)).toMatchObject({ depositStatus: 'PAID', refundStatus: 'PENDING' })
+          await devolverDepositoPedido(r.id, venueId!)
+          expect(provider.refund).toHaveBeenCalledTimes(1)
+        } else {
+          // Se lo quedaba, pero el dinero ya regresó: manda lo que pasó.
+          expect(await tarea).toBe(1)
+          expect(provider.refund).not.toHaveBeenCalled()
+        }
+        expect(await leer(r.id)).toMatchObject({ depositStatus: 'REFUNDED', refundStatus: 'SUCCEEDED' })
+        expect(await casos(r.id)).toEqual([])
+      })
+
+      it.each(['REFUND', 'KEEP'] as const)(
+        '🔴 la tarea escribe primero y RECEPCIÓN (%s) la espera: ni la pisa ni manda otra',
+        async decision => {
+          const r = await pagada(NO_VINO)
+          // Un caso abierto que la tarea cierra DESPUÉS de escribir la cita: con él tomado, se queda a medias.
+          const { id: suCaso } = await prisma.moneyAnomaly.create({
+            data: {
+              category: CATEGORIA_DEVOLUCION_RECHAZADA,
+              stripeEventId: llaveDeDevolucionRechazada(r.id),
+              reservationId: r.id,
+              venueId,
+              expectedState: {},
+              observedState: {},
+            },
+          })
+          let tarea: Promise<number> | undefined
+          let recepcion: Promise<unknown> | undefined
+          await prisma.$transaction(
+            async tx => {
+              await tx.$queryRaw`SELECT id FROM "MoneyAnomaly" WHERE id = ${suCaso} FOR UPDATE`
+              tarea = correr(enStripe(r, [[300]]))
+              await esperarQueEspere('MoneyAnomaly')
+              recepcion = decidir[decision]({ venueId: venueId!, reservationId: r.id, staffId: staffId! }).catch(e => e)
+              await esperarQueEspere('Reservation')
+            },
+            { timeout: 25_000 },
+          )
+          expect(await tarea).toBe(1)
+          expect(await recepcion).toMatchObject({ code: 'DEPOSIT_ALREADY_REFUNDED' })
+          expect(provider.refund).not.toHaveBeenCalled()
+          expect(await leer(r.id)).toMatchObject({
+            depositStatus: 'REFUNDED',
+            refundStatus: 'SUCCEEDED',
+            refundProcessorRef: `re_${r.depositProcessorRef}_0`,
+          })
+          expect(await casos(r.id)).toEqual([expect.objectContaining({ id: suCaso, resolvedBy: 'SYSTEM', resolutionKind: 'DEVUELTO' })])
+        },
+      )
     })
   })
 

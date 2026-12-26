@@ -73,7 +73,7 @@ import prisma from '@/utils/prismaClient'
 import { sqlLateralDeLaCuenta } from '@/services/dashboard/salesSummaryPoblacion'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
-import { handleNoShowDepositForfeit, rescheduleClassReservation } from '@/services/dashboard/reservation.dashboard.service'
+import { rescheduleClassReservation } from '@/services/dashboard/reservation.dashboard.service'
 import { createOrderWithItems, mergeOrders, payCashOrder } from '@/services/mobile/order.mobile.service'
 import { abrirCasosDeDepositosRechazados } from '@/services/moneyCases/depositosRechazados'
 import { reintentarDevolucionesPedidas } from '@/services/payments/devolucionDelDeposito'
@@ -131,7 +131,7 @@ describe('D1 · devolver el anticipo que pidió el personal (integration, real D
     })
   }
 
-  const llamar = (metodo: 'post' | 'delete', id: string, ruta = '', o: { cuerpo?: object; llave?: string } = {}) => {
+  const llamar = (metodo: 'get' | 'post' | 'delete', id: string, ruta = '', o: { cuerpo?: object; llave?: string } = {}) => {
     const token = jwt.sign({ sub: staffId, orgId, venueId, role: 'OWNER' }, process.env.ACCESS_TOKEN_SECRET as string, { expiresIn: '15m' })
     const url = `/api/v1/dashboard/venues/${venueId}/reservations/${id}${ruta}`
     const req = request(server)[metodo](url).set('Authorization', `Bearer ${token}`)
@@ -523,6 +523,7 @@ describe('D1 · devolver el anticipo que pidió el personal (integration, real D
       await prisma.reservation.update({ where: { id: c.id }, data: { depositStatus: 'PAID' } })
       const antes = [await leer(c.id), await cuentaEntera(otra)]
 
+      expect((await llamar('get', c.id)).body.depositRefundable).toBe(false)
       expect((await devolver(c.id)).body).toMatchObject({ code: 'DEPOSIT_ORDER_HAS_PAYMENT' })
 
       expect([await leer(c.id), await cuentaEntera(otra)]).toEqual(antes)
@@ -603,6 +604,8 @@ describe('D1 · devolver el anticipo que pidió el personal (integration, real D
         const { orderId } = (await llego(c.id)).body
         await agregar(orderId)
         const antes = [await leer(c.id), await cuentaEntera(orderId)]
+        // hz:0e9fdf20:D4: la ficha no ofrece lo que se va a negar.
+        expect((await llamar('get', c.id)).body.depositRefundable).toBe(false)
 
         const r = await devolver(c.id)
 
@@ -615,22 +618,23 @@ describe('D1 · devolver el anticipo que pidió el personal (integration, real D
     )
   })
 
+  // hz:0e9fdf20:D4: «Devolver» sirve también para lo pagado al reservar, lo retenido y una cita cancelada.
+  it.each<[string, Extra]>([
+    ['pagado al reservar en línea', { depositRequestedAt: null }],
+    ['retenido', { status: 'NO_SHOW', depositStatus: 'FORFEITED' }],
+    ['de una cita cancelada', { status: 'CANCELLED' }],
+    ['retenido de una cita cancelada tarde', { status: 'CANCELLED', depositStatus: 'FORFEITED' }],
+  ])('un anticipo %s: se devuelve una vez, y la cita sigue como estaba', async (_caso, extra) => {
+    const c = await pagada(extra)
+    expect((await devolver(c.id)).status).toBe(200)
+    expect(await leer(c.id)).toMatchObject({ status: c.status, checkedInAt: null, ...DEVUELTO })
+    expect(devueltoEnStripe(c)).toHaveLength(1)
+  })
+
   it.each([
-    [
-      'sin anticipo del personal (depósito de su reserva en línea)',
-      { depositRequestedAt: null },
-      'DEPOSIT_NOT_REFUNDABLE',
-      /no tiene un anticipo pagado/,
-    ],
     ['por pagar', { depositStatus: 'PENDING' }, 'DEPOSIT_NOT_REFUNDABLE', /no tiene un anticipo pagado/],
     ['pagado sin su cobro de Stripe', { depositProcessorRef: null }, 'DEPOSIT_NOT_REFUNDABLE', /no tiene un anticipo pagado/],
     ['en disputa', { depositStatus: 'DISPUTED' }, 'DEPOSIT_NOT_REFUNDABLE', /no tiene un anticipo pagado/],
-    [
-      'retenido',
-      { status: 'NO_SHOW', depositStatus: 'FORFEITED' },
-      'DEPOSIT_FORFEITED',
-      /^El negocio se queda con el anticipo cuando no asisten\. Si sí vino, toca «Sí llegó»\.$/,
-    ],
     [
       'con la devolución pedida',
       { refundStatus: 'PENDING', refundRetryCount: 1, refundRequestedAt: new Date() },
@@ -639,8 +643,6 @@ describe('D1 · devolver el anticipo que pidió el personal (integration, real D
     ],
     ['ya devuelto', { depositStatus: 'REFUNDED', refundStatus: 'SUCCEEDED' }, 'DEPOSIT_ALREADY_REFUNDED', /Ya se pidió devolver/],
     ['con la devolución rechazada', { refundStatus: 'FAILED' }, 'DEPOSIT_ALREADY_REFUNDED', /Ya se pidió devolver/],
-    ['de una cita cancelada', { status: 'CANCELLED' }, 'DEPOSIT_NOT_REFUNDABLE', /cancelada/],
-    ['retenido de una cita cancelada tarde', { status: 'CANCELLED', depositStatus: 'FORFEITED' }, 'DEPOSIT_NOT_REFUNDABLE', /cancelada/],
     [
       'que ya se descontó en la caja',
       { status: 'CHECKED_IN', checkedInAt: new Date(), depositSettledAt: new Date() },
@@ -804,33 +806,15 @@ describe('D1 · devolver el anticipo que pidió el personal (integration, real D
       expect(devueltoEnStripe(c)).toHaveLength(1)
     })
 
-    const DEVUELTA = { status: 'NO_SHOW', ...DEVUELTO, devueltas: 1 }
-    const RETENIDA = { status: 'NO_SHOW', depositStatus: 'FORFEITED', refundStatus: null, devueltas: 0 }
-    const dondeQuedo = async (c: Reservation) => {
-      const { status, depositStatus, refundStatus } = await leer(c.id)
-      return { status, depositStatus, refundStatus, devueltas: devueltoEnStripe(c).length }
-    }
-
-    it.each(ORDENES)('con «No asistió» y el depósito retenible, %s: o se devuelve o se retiene', async orden => {
+    it.each(ORDENES)('con «No asistió» y el depósito retenible, %s: se devuelve, y nada se retiene solo (hz:0e9fdf20:D4)', async orden => {
       await prisma.reservationSettings.update({ where: { venueId }, data: { forfeitDeposit: true } })
       const c = await pagada({ startsAt: new Date(Date.now() - HORA), endsAt: new Date(Date.now() - HORA / 2) })
 
       const [d, n] = await enOrden(orden, c.id, () => noAsistio(c.id))
 
-      expect(n.status).toBe(200)
-      if (orden === 'devolver primero') expect(d.status).toBe(200)
-      // «No asistió» se guarda antes de retener: la que llega después puede entrar en medio, y entonces ya no hay nada que retener.
-      expect(await dondeQuedo(c)).toEqual(d.status === 200 ? DEVUELTA : RETENIDA)
-    })
-
-    it.each(ORDENES)('con la retención de un «No asistió» ya guardado, %s', async orden => {
-      await prisma.reservationSettings.update({ where: { venueId }, data: { forfeitDeposit: true } })
-      const c = await pagada({ status: 'NO_SHOW', noShowAt: new Date() })
-
-      const [d] = await enOrden(orden, c.id, () => handleNoShowDepositForfeit(c.id, venueId!))
-
-      expect(d.body.code ?? d.status).toBe(orden === 'devolver primero' ? 200 : 'DEPOSIT_FORFEITED')
-      expect(await dondeQuedo(c)).toEqual(orden === 'devolver primero' ? DEVUELTA : RETENIDA)
+      expect([d.status, n.status]).toEqual([200, 200])
+      expect(await leer(c.id)).toMatchObject({ status: 'NO_SHOW', ...DEVUELTO })
+      expect(devueltoEnStripe(c)).toHaveLength(1)
     })
 
     it.each(ORDENES)('con cancelar la cita, %s: una sola devolución', async orden => {
@@ -896,7 +880,7 @@ describe('D1 · devolver el anticipo que pidió el personal (integration, real D
     })
   })
 
-  it('«No asistió» con una devolución pedida no la retiene; sin ella, un depósito pagado en línea se retiene como siempre', async () => {
+  it('«No asistió» no retiene nada solo: ni con una devolución pedida, ni un depósito pagado en línea (hz:0e9fdf20:D4)', async () => {
     await prisma.reservationSettings.update({ where: { venueId }, data: { forfeitDeposit: true } })
     const paso = { startsAt: new Date(Date.now() - HORA), endsAt: new Date(Date.now() - HORA / 2) }
     const [enProceso, enLinea] = [await pagada(paso), await pagada({ ...paso, depositRequestedAt: null })]
@@ -906,6 +890,6 @@ describe('D1 · devolver el anticipo que pidió el personal (integration, real D
     for (const { id } of [enProceso, enLinea]) expect((await noAsistio(id)).status).toBe(200)
 
     expect(await leer(enProceso.id)).toMatchObject({ status: 'NO_SHOW', depositStatus: 'PAID', refundStatus: 'PENDING' })
-    expect(await leer(enLinea.id)).toMatchObject({ status: 'NO_SHOW', depositStatus: 'FORFEITED', refundStatus: null })
+    expect(await leer(enLinea.id)).toMatchObject({ status: 'NO_SHOW', depositStatus: 'PAID', refundStatus: null })
   })
 })

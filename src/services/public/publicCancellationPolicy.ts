@@ -3,12 +3,13 @@ import type { ReservationConfig } from '../dashboard/reservationSettings.service
 /**
  * Lista BLANCA de `reservationSettings.cancellation` para respuestas **anónimas**
  * (`GET /api/v1/public/venues/:slug/info`). Misma idea que `publicBookingPayload.ts`: lo que no
- * está aquí, NO sale. Se publica lo que la clienta necesita para saber si recupera su crédito;
+ * está aquí, NO sale. Se publica lo que el cliente necesita para saber si recupera su crédito o su depósito;
  * los cobros por no llegar y los demás ajustes internos se quedan en el servidor.
  */
 export const PUBLIC_CANCELLATION_KEYS = [
   'allowCustomerCancel',
   'minHoursBeforeStart',
+  'forfeitDeposit',
   'creditRefundMode',
   'creditFreeRefundHoursBefore',
   'creditLateRefundPercent',
@@ -17,6 +18,7 @@ export const PUBLIC_CANCELLATION_KEYS = [
 export type PublicCancellationPolicy = {
   allowCustomerCancel: boolean
   minHoursBeforeStart: number | null
+  forfeitDeposit: boolean
   creditRefundMode: 'NEVER' | 'ALWAYS' | 'TIME_BASED'
   creditFreeRefundHoursBefore: number
   creditLateRefundPercent: number
@@ -33,6 +35,7 @@ export function toPublicCancellationPolicy(
   return {
     allowCustomerCancel: c.allowCustomerCancel,
     minHoursBeforeStart: c.minHoursBeforeStart ?? null,
+    forfeitDeposit: c.forfeitDeposit as boolean,
     creditRefundMode: c.creditRefundMode as PublicCancellationPolicy['creditRefundMode'],
     creditFreeRefundHoursBefore: c.creditFreeRefundHoursBefore as number,
     creditLateRefundPercent: c.creditLateRefundPercent as number,

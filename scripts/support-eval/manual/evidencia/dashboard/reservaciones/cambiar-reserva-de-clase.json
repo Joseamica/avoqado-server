@@ -134,7 +134,7 @@
     {
       "permiso": "reservations:update",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 270
+      "linea": 279
     }
   ],
   "plan": [

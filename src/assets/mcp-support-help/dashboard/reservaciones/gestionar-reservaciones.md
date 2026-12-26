@@ -15,7 +15,7 @@ roles:
   - ADMIN
   - MANAGER
   - HOST
-lastVerified: 2026-05-20
+lastVerified: 2026-12-25
 sourceRepo: avoqado-web-dashboard
 popular: true
 relatedArticles:
@@ -29,6 +29,8 @@ keywords:
   - el cliente no puede reservar en línea
   - sobrecupo
   - pedir anticipo de una cita
+  - no llegó y ya había pagado al reservar
+  - qué hacemos con sus $300
 ---
 
 ## Antes de empezar
@@ -59,7 +61,11 @@ Tu equipo puede pedirle un anticipo a un cliente que agendó por teléfono o en 
 - Al crear la cita, elige el servicio y prende **Pedir anticipo**. Si la cita ya existe, ábrela y toca **Pedir anticipo**. Escribe el importe y manda la liga por WhatsApp, o cópiala.
 - Cuando el cliente lo paga, se descuenta de su cuenta al tocar **Marcar llegada**. Esa cuenta se cobra en la tablet o en Windows; si sólo tienes terminal, cobra ahí lo que falta y, en la cita, contesta «Le cobramos sólo lo que faltaba». Si no lo paga, la cita sigue en pie: nadie la cancela sola.
 - En la misma cita están **Quitar anticipo** (si no lo ha pagado) y **Devolver anticipo** (si ya lo pagó).
-- Si arriba de la cita sale «Anticipo sin usar… ¿Qué pasó en la caja?», el cliente ya pagó y todavía no se le descuenta. Contesta si falta cobrarle, si le cobraste sólo lo que faltaba, si le cobraste todo (su anticipo se le regresa) o si no vino.
+
+## Si el cliente ya pagó en línea
+
+- Si arriba de la cita dice «… sin usar · ¿Qué pasó en la caja?», todavía no se le descuenta. Contesta si falta cobrarle, si le cobraste sólo lo que faltaba, si le cobraste todo (se le regresa) o si no vino.
+- Al tocar **Cancelar** o **No se presentó**, el panel dice si se le devuelve o te pregunta «¿Qué hacemos con sus $300?». El detalle está en **Configurar reservaciones avanzadas**.
 
 ## Operación diaria recomendada
 

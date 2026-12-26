@@ -91,7 +91,7 @@
     {
       "permiso": "reservations:update",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 206
+      "linea": 214
     },
     {
       "permiso": "orders:cancel-unpaid",
@@ -123,7 +123,7 @@
     {
       "featureCode": "RESERVATIONS",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4821
+      "linea": 4889
     },
     {
       "featureCode": "TABLE_SERVICE",
@@ -215,7 +215,7 @@
     {
       "afirmacion": "Repetir el toque de una llegada que ya se deshizo no la marca: «Esa llegada ya se deshizo. Si ya llegó, márcala otra vez.»",
       "archivo": "avoqado-server/src/services/reservation/checkIn.service.ts",
-      "linea": 293
+      "linea": 300
     },
     {
       "afirmacion": "«Agregar productos» sin red sale apagado, con su texto",
@@ -280,9 +280,9 @@
       "linea": 117
     },
     {
-      "ruta": "Problema (D14, hz:nube0000:na59c6c6): el anticipo se regresa deshaciendo la llegada en la cita y cancelándola",
+      "ruta": "Problema (hz:0e9fdf20:D4): se devuelve en el panel, en su cita, con el permiso de cancelar",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 211
+      "linea": 220
     },
     {
       "ruta": "Problema (D14): un cobro real sin devolver frena el deshacer; uno ya devuelto completo no",
@@ -558,6 +558,11 @@
       "ruta": "Problema (hz:0e9fdf20:D1): renglón que manda a la guía de contestar «¿Qué pasó en la caja?»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
       "linea": 109
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D4): si ya llegó, al devolverlo su cuenta se cancela",
+      "archivo": "avoqado-web-dashboard/src/locales/es/reservations.json",
+      "linea": 248
     }
   ],
   "aparato": {

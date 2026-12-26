@@ -5,6 +5,7 @@ import {
   devolverAnticipo,
   mandarLigaDelAnticipo,
   pedirAnticipo,
+  quedarseConElDeposito,
   quitarAnticipo,
   reenviarLigaDelAnticipo,
 } from '../../services/reservation/anticipoDelPersonal.service'
@@ -14,6 +15,8 @@ import {
   deriveCheckInSource,
   deshacerLlegada,
 } from '../../services/reservation/checkIn.service'
+import { leerDecision } from '../../services/reservation/decisionDelDeposito'
+import { horaDeLaCitaVista } from '../../schemas/dashboard/reservation.schema'
 import * as availabilityService from '../../services/dashboard/reservationAvailability.service'
 import { getReservationSettings, isStaffAware, updateReservationSettings } from '../../services/dashboard/reservationSettings.service'
 import * as reservationBrandingService from '../../services/dashboard/reservationBranding.service'
@@ -22,6 +25,7 @@ import * as productStaffService from '../../services/dashboard/productStaff.serv
 import { canVenueChargeOnline } from '../../services/payments/ecommerceCapability'
 import logger from '../../config/logger'
 import prisma from '../../utils/prismaClient'
+import { staffHasPermissionInVenue } from '../../middlewares/checkPermission.middleware'
 import { BadRequestError, NotFoundError } from '../../errors/AppError'
 import { fromZonedTime } from 'date-fns-tz'
 import { DEFAULT_TIMEZONE } from '../../utils/datetime'
@@ -282,7 +286,24 @@ export async function updateReservation(req: Request, res: Response, next: NextF
 }
 
 /**
+ * hz:0e9fdf20:D4: `expectedStartsAt`, la hora de la cita que veía quien dijo qué se hace con su dinero. Sólo cuenta junto con `deposit`; sin
+ * ella (apps de antes), como siempre.
+ */
+function horaQueVeia(req: Request): Date | undefined {
+  const { deposit, expectedStartsAt } = req.body ?? {}
+  if (expectedStartsAt == null || !leerDecision(deposit)) return undefined
+  const hora = horaDeLaCitaVista.safeParse(expectedStartsAt)
+  if (!hora.success) throw new BadRequestError(hora.error.issues[0].message)
+  return new Date(hora.data)
+}
+
+/**
  * DELETE /venues/:venueId/reservations/:id → CANCELLED
+ *
+ * hz:0e9fdf20:D4, los dos opcionales:
+ * - `deposit` (`REFUND`, `KEEP` o `SETTLED`): qué se hace con lo que el CLIENTE ya pagó. Sin él, se cancela y queda sin decidir.
+ * - `expectedStartsAt` (ISO): la hora de la cita que enseñaba la pantalla al decidirlo. Si la reagendaron, 409 `APPOINTMENT_TIME_CHANGED`
+ *   y no cambia nada. Repetir lo ya hecho contesta lo ya hecho.
  */
 export async function deleteReservation(req: Request, res: Response, next: NextFunction) {
   try {
@@ -293,7 +314,10 @@ export async function deleteReservation(req: Request, res: Response, next: NextF
     // razón demasiado larga se recorta, para que cancelar nunca falle por una nota.
     const razon = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 1000) : ''
 
-    const reservation = await reservationService.cancelReservation(venueId, id, userId, razon || 'Cancelada por staff')
+    const reservation = await reservationService.cancelReservation(venueId, id, userId, razon || 'Cancelada por staff', {
+      deposit: leerDecision(req.body?.deposit),
+      startsAtVisto: horaQueVeia(req),
+    })
     res.json(reservation)
   } catch (error) {
     next(error)
@@ -365,6 +389,21 @@ export async function refundDepositRequest(req: Request, res: Response, next: Ne
     const source = deriveCheckInSource(req.headers['x-device-platform'])
     const guardada = await devolverAnticipo({ venueId, reservationId: req.params.id, staffId: userId, answersDepositQuestion, source })
     res.json({ reservation: await laFichaDespuesDe(guardada) })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * POST /venues/:venueId/reservations/:id/deposit-request/keep (hz:0e9fdf20:D4) · «El negocio se lo queda»
+ */
+export async function keepDeposit(req: Request, res: Response, next: NextFunction) {
+  try {
+    const venueId = resolveVenueId(req)
+    const { userId } = (req as any).authContext
+    res.json({
+      reservation: await laFichaDespuesDe(await quedarseConElDeposito({ venueId, reservationId: req.params.id, staffId: userId })),
+    })
   } catch (error) {
     next(error)
   }
@@ -477,6 +516,8 @@ export async function completeReservation(req: Request, res: Response, next: Nex
 
 /**
  * POST /venues/:venueId/reservations/:id/no-show
+ *
+ * hz:0e9fdf20:D4: recibe `deposit` (`REFUND` o `KEEP`) y `expectedStartsAt`, igual que al cancelar.
  */
 export async function markNoShow(req: Request, res: Response, next: NextFunction) {
   try {
@@ -484,7 +525,18 @@ export async function markNoShow(req: Request, res: Response, next: NextFunction
     const { userId } = (req as any).authContext
     const { id } = req.params
 
-    const reservation = await reservationService.markNoShow(venueId, id, userId, { answersDepositQuestion: contestaLaPregunta(req) })
+    // hz:0e9fdf20:D4: decidir sobre su dinero pide el permiso de cancelar citas. Quien no lo tiene la marca, y queda sin decidir.
+    const dicho = leerDecision(req.body?.deposit)
+    const deposit =
+      dicho && dicho !== 'SETTLED' && (await staffHasPermissionInVenue({ staffId: userId, venueId, permission: 'reservations:cancel' }))
+        ? dicho
+        : undefined
+
+    const reservation = await reservationService.markNoShow(venueId, id, userId, {
+      answersDepositQuestion: contestaLaPregunta(req),
+      deposit,
+      startsAtVisto: horaQueVeia(req),
+    })
     res.json(reservation)
   } catch (error) {
     next(error)

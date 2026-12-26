@@ -22,6 +22,7 @@ describe('toPublicCancellationPolicy — lista blanca del payload anónimo', () 
     expect(toPublicCancellationPolicy(CANCEL)).toEqual({
       allowCustomerCancel: true,
       minHoursBeforeStart: 12,
+      forfeitDeposit: true,
       creditRefundMode: 'TIME_BASED',
       creditFreeRefundHoursBefore: 24,
       creditLateRefundPercent: 0,
@@ -30,7 +31,7 @@ describe('toPublicCancellationPolicy — lista blanca del payload anónimo', () 
 
   it('🔴 no publica cobros por no llegar ni ajustes internos', () => {
     const p = toPublicCancellationPolicy(CANCEL)!
-    for (const k of ['forfeitDeposit', 'noShowFeePercent', 'creditNoShowRefund', 'allowCustomerReschedule']) {
+    for (const k of ['noShowFeePercent', 'creditNoShowRefund', 'allowCustomerReschedule']) {
       expect(p).not.toHaveProperty(k)
     }
     expect(Object.keys(p).sort()).toEqual([...PUBLIC_CANCELLATION_KEYS].sort())

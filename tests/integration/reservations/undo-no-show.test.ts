@@ -2,7 +2,8 @@
  * Integración (base REAL desechable) — D4, Task 1: «Sí llegó» revierte exactamente lo que hizo el «No asistió».
  *
  * Paquete de 5 clases, una reserva pagada con una (saldo 4) y depósito pagado. `markNoShow` real con «devolver la clase»
- * y «retener el depósito» encendidos ⇒ saldo 5 y depósito FORFEITED. `undoNoShow` lo deja como si hubiera llegado.
+ * y «retener el depósito» encendidos ⇒ saldo 5; el depósito sigue PAID, porque el sistema ya no lo retiene solo
+ * (hz:0e9fdf20:D4). `undoNoShow` lo deja como si hubiera llegado, y a uno retenido lo regresa a PAID.
  *
  * Las carreras son deterministas: una tercera transacción toma el candado de la fila de la reserva, cada llamada se
  * suelta en orden y no se arranca la siguiente hasta que la anterior ya ESPERA ese candado (medido en Postgres con
@@ -216,7 +217,12 @@ describe('D4 · «Sí llegó» deshace un «No asistió» (integración, base re
     await step(() => prisma.creditTransaction.deleteMany({ where: { venueId } }))
     await step(() => prisma.creditItemBalance.deleteMany({ where: { creditPackPurchase: { venueId } } }))
     await step(() => prisma.creditPackPurchase.deleteMany({ where: { venueId } }))
+    await step(() => prisma.paymentEffect.deleteMany({ where: { venueId } }))
+    await step(() => prisma.paymentAllocation.deleteMany({ where: { order: { venueId } } }))
+    await step(() => prisma.payment.deleteMany({ where: { venueId } }))
     await step(() => prisma.order.deleteMany({ where: { venueId } }))
+    await step(() => prisma.venueTenderTypeRevision.deleteMany({ where: { tenderType: { venueId } } }))
+    await step(() => prisma.venueTenderType.deleteMany({ where: { venueId } }))
     await step(() => prisma.reservation.deleteMany({ where: { venueId } }))
     await step(() => prisma.classSession.deleteMany({ where: { venueId } }))
     await step(() => prisma.creditPackItem.deleteMany({ where: { creditPack: { venueId } } }))
@@ -236,14 +242,18 @@ describe('D4 · «Sí llegó» deshace un «No asistió» (integración, base re
     await prisma.$disconnect()
   })
 
-  it('🔴 markNoShow (devuelve la clase, retiene el depósito, multa anotada) ⇒ «Sí llegó» deja saldo 4, PAID, CHECKED_IN y una corrección; repetirlo no cambia nada', async () => {
+  it('🔴 markNoShow (devuelve la clase, multa anotada) con el depósito retenido ⇒ «Sí llegó» deja saldo 4, PAID, CHECKED_IN y una corrección; repetirlo no cambia nada', async () => {
     const { reservationId, balanceId } = await reservaPagada()
     expect(await saldo(balanceId)).toBe(4)
 
     await markNoShow(venueId!, reservationId, staffId!)
-    await prisma.reservation.update({ where: { id: reservationId }, data: { noShowFeeAmount: new Prisma.Decimal(50) } }) // lo que anota el trabajo
     expect(await saldo(balanceId)).toBe(5)
-    expect(await reserva(reservationId)).toMatchObject({ status: 'NO_SHOW', depositStatus: 'FORFEITED' })
+    expect(await reserva(reservationId)).toMatchObject({ status: 'NO_SHOW', depositStatus: 'PAID' }) // no se retiene solo (hz:0e9fdf20:D4)
+    // Lo que anota el trabajo, y un depósito retenido como los de antes de D4.
+    await prisma.reservation.update({
+      where: { id: reservationId },
+      data: { noShowFeeAmount: new Prisma.Decimal(50), depositStatus: 'FORFEITED' },
+    })
     expect(await devoluciones(reservationId)).toBe(1)
 
     const primera = await deshacer(reservationId)
@@ -294,7 +304,8 @@ describe('D4 · «Sí llegó» deshace un «No asistió» (integración, base re
 
     const primera = await llegada()
 
-    expect(primera).toMatchObject({ reservationId, orderId: null, correction: { id: expect.any(String), pending: [] } })
+    // hz:0e9fdf20:D4: trae un depósito pagado en línea, así que su llegada abre su cuenta, como en cualquier otra puerta.
+    expect(primera).toMatchObject({ reservationId, orderId: expect.any(String), correction: { id: expect.any(String), pending: [] } })
     expect(await reserva(reservationId)).toMatchObject({
       status: 'CHECKED_IN',
       depositStatus: 'PAID',
@@ -315,12 +326,12 @@ describe('D4 · «Sí llegó» deshace un «No asistió» (integración, base re
     })
     expect(afterNoShowCorrection).toHaveBeenCalledTimes(1)
     expect(afterNoShowCorrection).toHaveBeenCalledWith(correccion.id)
-    expect(await prisma.order.count({ where: { reservationId } })).toBe(0) // una corrección nunca abre cuenta
 
     // Se perdió la respuesta: el aparato repite la MISMA llegada.
     const repetida = await llegada()
 
     expect(repetida).toEqual(primera)
+    expect(await prisma.order.count({ where: { reservationId } })).toBe(1)
     expect(await reDescuentos(reservationId)).toBe(1)
     expect(await prisma.reservationNoShowCorrection.count({ where: { reservationId } })).toBe(1)
     expect(afterNoShowCorrection).toHaveBeenCalledTimes(1)
@@ -408,7 +419,7 @@ describe('D4 · «Sí llegó» deshace un «No asistió» (integración, base re
     expect(await saldo(balanceId)).toBe(5) // la falta devolvió la clase («devolver la clase» encendido)
 
     await cancelClassSession(venueId!, sesion.id, staffId!)
-    expect(await reserva(reservationId)).toMatchObject({ status: 'NO_SHOW', depositStatus: 'FORFEITED' })
+    expect(await reserva(reservationId)).toMatchObject({ status: 'NO_SHOW', depositStatus: 'PAID' })
     expect(await saldo(balanceId)).toBe(5)
 
     await expect(previewUndoNoShow(prisma, venueId!, reservationId, new Date())).rejects.toMatchObject({
@@ -451,7 +462,7 @@ describe('D4 · «Sí llegó» deshace un «No asistió» (integración, base re
 
     expect(await saldo(balanceId)).toBe(5)
     expect(await reDescuentos(reservationId)).toBe(0)
-    expect(await reserva(reservationId)).toMatchObject({ status: 'NO_SHOW', depositStatus: 'FORFEITED' })
+    expect(await reserva(reservationId)).toMatchObject({ status: 'NO_SHOW', depositStatus: 'PAID' })
     expect(await prisma.reservationNoShowCorrection.count({ where: { reservationId } })).toBe(0)
   })
 
@@ -532,7 +543,7 @@ describe('D4 · «Sí llegó» deshace un «No asistió» (integración, base re
     expect(esperando).toBe(2)
     expect(resultados[0]).toMatchObject({ status: 'rejected', reason: { code: 'NO_SHOW_UNDO_NOT_APPLICABLE' } })
     expect(resultados[1].status).toBe('fulfilled')
-    expect(await reserva(reservationId)).toMatchObject({ status: 'NO_SHOW', depositStatus: 'FORFEITED' })
+    expect(await reserva(reservationId)).toMatchObject({ status: 'NO_SHOW', depositStatus: 'PAID' })
     expect(await devoluciones(reservationId)).toBe(1)
     expect(await saldo(balanceId)).toBe(5)
     expect(await prisma.reservationNoShowCorrection.count({ where: { reservationId } })).toBe(0)

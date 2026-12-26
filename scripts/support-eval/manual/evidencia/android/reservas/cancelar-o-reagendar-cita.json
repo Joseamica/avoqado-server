@@ -130,7 +130,7 @@
     {
       "featureCode": "RESERVATIONS",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4822
+      "linea": 4889
     }
   ],
   "sinInternet": [
@@ -284,12 +284,32 @@
     {
       "ruta": "Problema: la cita ya tiene cuenta y se cambian las personas o el servicio",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1834
+      "linea": 1847
     },
     {
       "ruta": "Problema (hz:b7281909:D1): sólo salen los botones que aplican a como va la cita y al permiso",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
       "linea": 318
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D4): si hay algo que preguntar y nadie lo contestó, se cancela igual y queda sin decidir",
+      "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
+      "linea": 1747
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D4): a tiempo, se devuelve solo",
+      "archivo": "avoqado-server/src/services/reservation/decisionDelDeposito.ts",
+      "linea": 73
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D4): ya empezada con el anticipo que pidió el personal, no se cancela",
+      "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
+      "linea": 1781
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D4): texto exacto de ese aviso",
+      "archivo": "avoqado-server/src/services/reservation/preguntaDelAnticipo.ts",
+      "linea": 105
     }
   ],
   "aparato": {

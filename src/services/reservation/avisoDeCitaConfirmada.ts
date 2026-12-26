@@ -29,6 +29,7 @@ export async function avisarCitaConfirmada(reservationId: string): Promise<void>
         productId: true,
         productIds: true,
         depositAmount: true,
+        depositPaidAt: true,
         depositRequestedAt: true,
         refundStatus: true,
         customer: { select: CONTACTO_DE_LA_FICHA },

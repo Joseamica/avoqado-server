@@ -374,24 +374,9 @@
       "linea": 117
     },
     {
-      "ruta": "Problema (D14, hz:nube0000:na59c6c6): el anticipo se regresa deshaciendo la llegada en la cita y cancelándola",
-      "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 211
-    },
-    {
       "ruta": "Problema (D14): un cobro real sin devolver frena el deshacer; uno ya devuelto completo no",
       "archivo": "avoqado-server/src/services/reservation/checkIn.service.ts",
-      "linea": 941
-    },
-    {
-      "ruta": "Problema (D14): al deshacer, la reservación vuelve al estado de antes de la llegada",
-      "archivo": "avoqado-server/src/services/reservation/checkIn.service.ts",
-      "linea": 736
-    },
-    {
-      "ruta": "Problema (D14): el panel sólo ofrece Cancelar con la reservación pendiente o confirmada (a788542b)",
-      "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 446
+      "linea": 795
     },
     {
       "ruta": "Problema (hz:433063d4:D18): en el pago de una venta con paquete, el aviso «Lo del paquete se devuelve en la venta, con «Devolver paquete»»",
@@ -457,6 +442,21 @@
       "ruta": "Problema (hz:0e9fdf20:D1): el anticipo que pidió el equipo se devuelve desde la cita",
       "archivo": "avoqado-server/src/services/reservation/reservationPrepaymentPredicates.ts",
       "linea": 28
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D4, panel 8f05d3668): «Devolver depósito» en la reservación",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 203
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D4, panel 8f05d3668): pide el permiso de cancelar",
+      "archivo": "src/pages/Reservations/components/DevolverDeposito.tsx",
+      "linea": 52
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D4, panel 8f05d3668): su cuenta se cancela",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 248
     },
     {
       "ruta": "Antes (hz:866db0a4:D2): cuándo avisa que sólo se anota; el efectivo y lo que lleva Avoqado no avisan",

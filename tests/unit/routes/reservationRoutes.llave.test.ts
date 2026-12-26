@@ -59,6 +59,7 @@ describe('D6 · B — las rutas que escriben una reserva pasan por la llave', ()
     ['post', '/r1/deposit-request/send', 'sendDepositLink'],
     ['delete', '/r1/deposit-request', 'removeDepositRequest'],
     ['post', '/r1/deposit-request/refund', 'refundDepositRequest'],
+    ['post', '/r1/deposit-request/keep', 'keepDeposit'],
     ['post', '/r1/deposit-request/settled', 'settleDepositRequest'],
   ])('%s %s lleva la llave hasta %s', async (method, path, handler) => {
     const r = await (request(app()) as any)[method](`/venues/v1/reservations${path}`).set('Idempotency-Key', 'k-1').send({})
@@ -67,10 +68,13 @@ describe('D6 · B — las rutas que escriben una reserva pasan por la llave', ()
     expect(mockLlaves).toEqual([`${method.toUpperCase()} ${path} k-1`])
   })
 
-  it('devolver el anticipo pide el permiso de cancelar, no el de editar (hz:0e9fdf20:D1)', async () => {
-    await request(app()).post('/venues/v1/reservations/r1/deposit-request/refund').send({})
-    expect(mockPermisos).toEqual(['reservations:cancel'])
-  })
+  it.each(['refund', 'keep'])(
+    'decidir sobre su dinero (%s) pide el permiso de cancelar, no el de editar (hz:0e9fdf20:D1 y D4)',
+    async ruta => {
+      await request(app()).post(`/venues/v1/reservations/r1/deposit-request/${ruta}`).send({})
+      expect(mockPermisos).toEqual(['reservations:cancel'])
+    },
+  )
 
   it('🔴 «Llegó» no: una respuesta guardada seguiría diciendo «registrada» de una llegada que ya se deshizo', async () => {
     const r = await request(app()).post('/venues/v1/reservations/r1/check-in').set('Idempotency-Key', 'k-1').send({})

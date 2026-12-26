@@ -5006,6 +5006,8 @@ Servicios Tecnologicos Avo S.A. de C.V.`
       reason?: string | null
       /** Who triggered the cancellation — used to soften the copy. */
       cancelledBy?: 'CUSTOMER' | 'STAFF' | 'SYSTEM'
+      /** Lo primero que se le dice, si pagó en línea (hz:0e9fdf20:D4). Sin él, lo de siempre según `cancelledBy`. */
+      intro?: string
       /** «Reservar nuevo horario»; por defecto, la página de citas. Una clase cancelada manda la del estudio (hz:6ecaa6e1:D2). */
       bookAgainUrl?: string
     },
@@ -5017,11 +5019,12 @@ Servicios Tecnologicos Avo S.A. de C.V.`
     const subject = `Reservación cancelada: ${data.venueName} – ${data.confirmationCode}`
 
     const intro =
-      data.cancelledBy === 'STAFF'
+      data.intro ??
+      (data.cancelledBy === 'STAFF'
         ? `${data.venueName} canceló tu reservación.`
         : data.cancelledBy === 'SYSTEM'
           ? 'Tu reservación fue cancelada automáticamente.'
-          : 'Tu reservación fue cancelada exitosamente.'
+          : 'Tu reservación fue cancelada exitosamente.')
 
     const reasonBlock = data.reason
       ? `
@@ -5106,6 +5109,80 @@ ${data.reason ? `\nMotivo: ${data.reason}\n` : ''}
 Reservar nuevo horario: ${bookAgainUrl}
 
 Si esto fue un error o tienes preguntas, contacta directamente con ${data.venueName}.
+
+---
+Servicios Tecnologicos Avo S.A. de C.V.`
+
+    return this.sendEmail({ to: email, subject, html, text })
+  }
+
+  /** hz:0e9fdf20:D4 · Qué decidió el negocio con lo que el CLIENTE pagó en línea, ya cancelada su cita o en «No asistió». */
+  async sendDepositDecisionEmail(
+    email: string,
+    data: {
+      customerName: string
+      venueName: string
+      confirmationCode: string
+      /** «Tu depósito» o «Tu anticipo». */
+      asunto: string
+      mensaje: string
+    },
+  ): Promise<boolean> {
+    const h = escaparTextos(data) // lo que va al HTML, escapado; el texto plano usa `data`
+    const logoUrl = 'https://avoqado.io/isotipo.svg'
+    const subject = `${data.asunto}: ${data.venueName} – ${data.confirmationCode}`
+
+    const html = `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${escapeHtml(subject)}</title>
+</head>
+<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; margin: 0; padding: 0; background-color: #ffffff; color: #000000;">
+  <div style="max-width: 600px; margin: 0 auto; padding: 32px 24px;">
+
+    <div style="padding-bottom: 32px;">
+      <img src="${logoUrl}" alt="Avoqado" width="32" height="32" style="display: inline-block; vertical-align: middle;">
+      <span style="font-size: 18px; font-weight: 700; color: #000; vertical-align: middle; margin-left: 8px;">Avoqado</span>
+    </div>
+
+    <div style="padding-bottom: 24px;">
+      <h1 style="margin: 0 0 8px 0; font-size: 32px; font-weight: 400; color: #000; line-height: 1.2;">${h.asunto}</h1>
+      <p style="font-size: 15px; color: #666; margin: 0;">${h.venueName} · ${h.confirmationCode}</p>
+    </div>
+
+    <div style="padding-bottom: 16px;">
+      <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Hola ${h.customerName},</p>
+      <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">${h.mensaje}</p>
+    </div>
+
+    <p style="font-size: 14px; color: #666; margin: 0 0 24px 0;">
+      Si tienes preguntas, contacta directamente con ${h.venueName}.
+    </p>
+
+    <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 32px 0;" />
+
+    <p style="margin: 0 0 8px 0; font-size: 12px; color: #999;">
+      Servicios Tecnologicos Avo S.A. de C.V.
+    </p>
+    <p style="margin: 0; font-size: 12px; color: #999;">
+      Recibiste este correo porque tenías una reservación en ${h.venueName}.
+    </p>
+
+  </div>
+</body>
+</html>`
+
+    const text = `${data.asunto}
+${data.venueName} · ${data.confirmationCode}
+
+Hola ${data.customerName},
+
+${data.mensaje}
+
+Si tienes preguntas, contacta directamente con ${data.venueName}.
 
 ---
 Servicios Tecnologicos Avo S.A. de C.V.`

@@ -5,7 +5,6 @@
 import prisma from '@/utils/prismaClient'
 import * as refundService from '@/services/dashboard/refund.dashboard.service'
 import { getTransactionDetail, getTransactions } from '@/services/mobile/transaction.mobile.service'
-import { MENSAJE_PAGO_EN_LINEA_SE_DEVUELVE_POR_LA_RESERVA } from '@/services/reservation/reservationPrepaymentPredicates'
 
 jest.mock('@/services/dashboard/refund.dashboard.service', () => ({ listRefundsForPayment: jest.fn() }))
 jest.mock('@/services/exchanges/exchangeDetail', () => ({
@@ -53,7 +52,8 @@ describe('getTransactionDetail · «Pagado en línea»', () => {
       refundOnTerminal: false,
       refundToGiftCardBalance: false,
       storeCreditOption: { available: false },
-      refundBlockedReason: MENSAJE_PAGO_EN_LINEA_SE_DEVUELVE_POR_LA_RESERVA,
+      refundBlockedReason:
+        'Este depósito se pagó en línea. Devuélvelo en el panel, desde su cita, con «Devolver depósito». Si su cuenta ya tiene otro cobro, primero reembolsa ese cobro.',
       tenderLabel: 'Pagado en línea',
       esPagadoEnLinea: true,
     })
@@ -62,7 +62,8 @@ describe('getTransactionDetail · «Pagado en línea»', () => {
   it('el que pidió el personal manda a la cita, con «Devolver anticipo» (hz:0e9fdf20:D1)', async () => {
     prismaMock.payment.findFirst.mockResolvedValue(cobro({ processorData: { depositRequestedAt: '2026-12-24T18:00:00.000Z' } }))
     expect(await getTransactionDetail('venue_1', 'pay_linea')).toMatchObject({
-      refundBlockedReason: 'Este anticipo se pagó en línea. Devuélvelo desde la cita, con «Devolver anticipo».',
+      refundBlockedReason:
+        'Este anticipo se pagó en línea. Devuélvelo en el panel, desde su cita, con «Devolver anticipo». Si su cuenta ya tiene otro cobro, primero reembolsa ese cobro.',
     })
   })
 

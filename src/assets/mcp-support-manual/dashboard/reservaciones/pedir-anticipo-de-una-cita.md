@@ -11,7 +11,7 @@ featureCode: RESERVATIONS
 gateKind: FEATURE
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 9b018c52b6c58a1fd94fd398b6d935bf48f42028
+sourceRef: 8f05d36681478d5ab11a4d3c81976390c35f5c65
 browserTested: 2026-12-25
 keywords:
   - pedir anticipo de una cita
@@ -54,5 +54,5 @@ El cliente paga con tarjeta desde una liga y ese dinero se descuenta de su cuent
 - *Devolver anticipo* regresa el dinero a su tarjeta y no se puede deshacer. Si ya marcaste la llegada, su cuenta se cancela. Después ya no se le puede pedir otro en esa cita: agenda una nueva.
 - «Devolución en proceso» se termina sola. Si dice «El banco rechazó la devolución…», Avoqado ya lo está revisando: no le digas que ya la tiene.
 - *Lo devolví desde mi Stripe*: si lo regresaste completo, en una hora como máximo desde que Stripe la termina la cita lo dice («Devuelto» o «Reembolsado») y su cuenta ya no lo descuenta. Si devolviste sólo una parte, o en la caja ya se lo habían descontado, la cita no cambia: si todavía te debe la diferencia, cóbrasela en la caja. Para que se vea al momento, usa *Devolver anticipo*.
-- Si cancelas la cita con el anticipo pagado, se devuelve o se queda según tus reglas de *Cancelación*.
+- Si cancelas la cita con el anticipo pagado, la ventana dice si se le devuelve o te pregunta «¿Qué hacemos con sus $…?».
 - Si arriba de la cita sale «Anticipo sin usar», contesta «¿Qué pasó en la caja?».
