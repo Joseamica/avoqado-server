@@ -31,22 +31,15 @@ const recibeMesas = (tipo: VenueType) =>
  * (founder, 26-dic-2026: «a», docs/audit/2026-12-26-aviso-reserva-de-mesa/direccion.md del workspace). En memoria: corre una instancia.
  */
 const enFila = new Map<string, Promise<unknown>>()
-/** Un correo que no contesta detiene a los siguientes de su reserva a lo más esto (Node lo corta solo hasta los 5 min). */
-const TOPE_DEL_TURNO_MS = 60_000
-const conTope = (anterior: Promise<unknown>) => {
-  let reloj: NodeJS.Timeout
-  const tope = new Promise(r => (reloj = setTimeout(r, TOPE_DEL_TURNO_MS)))
-  return Promise.race([anterior, tope]).finally(() => clearTimeout(reloj))
-}
 
 /**
  * Se llama ya guardado y sin esperarlo (`void`): nunca lanza y no atrasa la respuesta a la clienta.
  * ponytail: si el proceso muere en ese segundo, el aviso se pierde (la reserva sigue en el calendario). Si pasa, una fila que el barrido retome.
  */
 export function avisarMesaEnLinea(reservationId: string, mov: MovimientoDeMesa): Promise<void> {
-  const anterior = enFila.get(reservationId)
-  const este = avisar(reservationId, mov, anterior ? conTope(anterior) : Promise.resolve())
-  const fin = Promise.all([anterior, este]).then(() => {
+  const turno = enFila.get(reservationId) ?? Promise.resolve()
+  const este = avisar(reservationId, mov, turno)
+  const fin = Promise.all([turno, este]).then(() => {
     if (enFila.get(reservationId) === fin) enFila.delete(reservationId)
   })
   enFila.set(reservationId, fin)

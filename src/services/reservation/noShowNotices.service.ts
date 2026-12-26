@@ -69,6 +69,8 @@ const PAUSA_ENTRE_CORREOS_MS = 500
 const CORREO_INTENTOS = 3
 const CORREO_ESPERA_MS = 2_000
 const CORREO_TOPE_MS = 15_000
+/** Con `turno`: un correo que en esto no contesta se da por hecho (pudo salir: no se repite) y sigue el que venga. */
+const CORREO_SIN_RESPUESTA_MS = 15_000
 /** La marca de «el resumen de esta clase ya les llegó a todos» (r3 #3), con el actor del trabajo automático. */
 const RESUMEN_ENVIADO = 'RESERVATION_NO_SHOW_SUMMARY_SENT'
 /** hz:0e9fdf20:D1: lo que ya se avisó de «¿Qué pasó en la caja?», por reserva y con la hora de su cita en `data`. */
@@ -197,6 +199,18 @@ interface Aviso {
   turno?: Promise<unknown>
 }
 
+/** Espera el envío a lo más `CORREO_SIN_RESPUESTA_MS`, para que un lote siempre termine y no detenga al siguiente. */
+function sinEsperarDeMas(envio: Promise<boolean>): Promise<boolean> {
+  let reloj: NodeJS.Timeout
+  const tope = new Promise<boolean>(r => {
+    reloj = setTimeout(() => {
+      logger.warn('[no-show-notices] el correo no contestó a tiempo; pudo salir, no se repite')
+      r(true)
+    }, CORREO_SIN_RESPUESTA_MS)
+  })
+  return Promise.race([envio, tope]).finally(() => clearTimeout(reloj))
+}
+
 const pausa = (ms: number) => new Promise(r => setTimeout(r, ms))
 
 /** El correo con `retry` (espera creciente con jitter); ningún reintento empieza después de `hasta`. `false` si no salió. */
@@ -291,7 +305,7 @@ export async function entregar(aviso: Aviso, faltan?: Destinatario[], enProceso 
             { unsubscribeUrl: `${apiBase}/api/v1/public/unsubscribe?token=${token}` },
           ),
         )
-      const ok = enProceso ? await conReintento(enviar, hasta) : await enviar()
+      const ok = enProceso ? await conReintento(aviso.turno ? () => sinEsperarDeMas(enviar()) : enviar, hasta) : await enviar()
       if (!ok && !enProceso) {
         // Sin campanita: es la marca de «ya se mandó». El siguiente tick lo reintenta.
         completo = false

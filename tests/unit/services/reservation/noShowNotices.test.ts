@@ -560,6 +560,17 @@ describe('entregar con `turno` (reserva de mesa en línea, hz:dfe25992:D34): la 
     expect(logger.error).toHaveBeenCalledTimes(1)
   })
 
+  it('un correo que no contesta se suelta a los 15 s, sin repetirlo, y siguen los demás: el lote siempre termina', async () => {
+    mockEmail.mockReturnValueOnce(new Promise(() => {})).mockResolvedValue(true)
+    let fin = false
+    void mandar().then(() => (fin = true))
+    await jest.advanceTimersByTimeAsync(14_000)
+    expect(emailsA()).toEqual(['ana.duena@gmail.com'])
+    await jest.advanceTimersByTimeAsync(3_000)
+    expect(emailsA()).toEqual(['ana.duena@gmail.com', 'luis.gerente@gmail.com'])
+    expect(fin).toBe(true)
+  })
+
   it('la campanita sale ya; el correo espera su turno y conserva completos sus reintentos', async () => {
     mockEmail.mockResolvedValueOnce(false).mockResolvedValue(true)
     const fin = mandar(new Promise(r => setTimeout(r, 40_000)))
