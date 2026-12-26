@@ -8,7 +8,7 @@
 
 import { PaymentMethod, Prisma, TransactionStatus } from '@prisma/client'
 import { filtroPorFolio } from '@/services/shared/filtroPorFolio'
-import { nombreDelPago } from '@/services/shared/nombreDelPago'
+import { conNombreDelCobro, nombreDelPago } from '@/services/shared/nombreDelPago'
 import { NotFoundError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import { etiquetaDeFicha } from '../../utils/etiquetaDeCuenta'
@@ -118,6 +118,7 @@ export async function getTransactions(venueId: string, page: number, pageSize: n
         amount: true,
         tipAmount: true,
         method: true,
+        type: true,
         // hz:9509ef76:D6: con qué se pagó un `OTHER` (`nombreDelPago`).
         tenderLabel: true,
         externalSource: true,
@@ -161,7 +162,7 @@ export async function getTransactions(venueId: string, page: number, pageSize: n
   )
 
   return {
-    data: payments.map(p => ({
+    data: (await conNombreDelCobro(prisma, venueId, payments)).map(p => ({
       id: p.id,
       amount: Number(p.amount),
       tipAmount: Number(p.tipAmount),
@@ -510,7 +511,7 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
     // Aditivo: en la devolución a saldo, a quién se abonó (reimpresión del ticket).
     ...reimpresionDeSaldo(saldo),
     // El mismo nombre que la lista, la cuenta y el recibo: lo pagado dentro de una app o en otra terminal no guarda `tenderLabel`.
-    tenderLabel: nombreDelPago(payment),
+    tenderLabel: nombreDelPago((await conNombreDelCobro(prisma, venueId, [payment]))[0]),
     // Aditivo (IVA por producto, plan 7a, D3; r1 #1, #2, #9; r2 R2-6, R2-9; r3 R3-11): el comprobante COMPLETO —subtotal, cargo,
     // IVA agregado, propina, total y si es devolución—, el mismo que el recibo digital. La reimpresión lo usa tal cual y no vuelve
     // a leer `amount`/`tipAmount` (que siguen aquí arriba, vivos, como siempre).

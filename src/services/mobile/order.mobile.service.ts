@@ -359,7 +359,7 @@ import {
 import { capturadaAntesDeLlegar, conHoraRealDelAparato, horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
 import { cajaDelCobroDeLaPeticion, prepararCajaDelCobro } from '../shared/cajaDelCobro'
 import { cajaDelPago } from '../shared/cajaDelAparato'
-import { nombreDelPago } from '../shared/nombreDelPago'
+import { conNombreDelCobro, nombreDelPago } from '../shared/nombreDelPago'
 import { fichaVigenteEnTx, idVigente } from '../customer/fichaVigente'
 import {
   CUENTA_CON_ABONO,
@@ -4323,7 +4323,7 @@ export async function getOrder(
     noSePuedeSeparar: porQueNo,
     separadaDe: salioDe,
     juntadaCon: quedoEn,
-    payments: (flattenedOrder.payments || [])
+    payments: (await conNombreDelCobro<any>(prisma, venueId, flattenedOrder.payments || []))
       .filter((p: any) => !esAnticipoEnLinea(p))
       .map((p: any) => ({
         id: p.id,

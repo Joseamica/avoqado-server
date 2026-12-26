@@ -47,7 +47,7 @@ import { creditoAlDevolverEnCaja } from '@/services/online-ordering/salida/enEsp
 // El carril del reembolso: la MISMA definición que usan los cuatro canales de
 // cobro, para que el MCP no pueda contradecir al saldo persistido.
 import { esVentaCerrada, summarizeRefunds } from '@/services/shared/orderBalance'
-import { mesesEnElRecibo, nombreEnElRecibo } from '@/services/shared/nombreDelPago'
+import { conNombreDelCobro, mesesEnElRecibo, nombreEnElRecibo } from '@/services/shared/nombreDelPago'
 import { getCashPaymentByKey } from '@/services/mobile/order.mobile.service'
 
 // Maps the tool's friendly reasons to the service's RefundReason values.
@@ -506,7 +506,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             : {}),
         },
         count: payments.length,
-        payments: payments.map(p => ({
+        payments: (await conNombreDelCobro(prisma, venueId, payments)).map(p => ({
           id: p.id,
           ...(isReservationPrepaymentTenderKind(p.tenderType?.systemKind) ? { prepaidOnline: true } : {}),
           status: p.status, // COMPLETED | REFUNDED | FAILED | PENDING | PROCESSING

@@ -55,6 +55,17 @@ describe('getOrder · nombre de la forma de pago de cada cobro', () => {
     expect((await getOrder('v1', 'o1')).payments[0].tenderLabel).toBe(esperado)
   })
 
+  it('🔴 hz:801a9cf9:D6: el reembolso de un pedido de app se llama como su cobro', async () => {
+    prismaMock.order.findUnique.mockResolvedValue(orden({ type: 'REFUND', amount: -100 }))
+    // `getOrder` hace otras lecturas con `$queryRaw`: ésta sólo contesta la del nombre.
+    prismaMock.$queryRaw.mockImplementation((sql: unknown) =>
+      Promise.resolve(
+        String(sql).includes('formaDePago') ? [{ id: 'p1', tenderLabel: null, externalSource: 'RAPPI', formaDePago: 'Rappi' }] : [],
+      ),
+    )
+    expect((await getOrder('v1', 'o1')).payments[0]).toMatchObject({ amount: -100, tenderLabel: 'Rappi' })
+  })
+
   it('los pide a la base en la misma consulta', async () => {
     prismaMock.order.findUnique.mockResolvedValue(orden({}))
     await getOrder('v1', 'o1')
