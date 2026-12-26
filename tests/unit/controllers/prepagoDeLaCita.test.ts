@@ -236,7 +236,7 @@ describe('cobroDeLaCita', () => {
         servicios: [servicio('a', 250)],
         ajustes: { payments, deposits: { ...sinDeposito, enabled: true, mode: 'deposit', fixedAmount: 5 } },
       }),
-    ).toThrow('El deposito es menor al minimo permitido por Stripe')
+    ).toThrow('El depósito es menor al mínimo permitido por Stripe')
   })
 
   it('depósito general sin Stripe → se paga en el local, todo lo de la cita', () => {
@@ -315,7 +315,7 @@ describe('cobroDeLaCita', () => {
         servicios: [servicio('a', 250)],
         ajustes: { payments, deposits: { ...sinDeposito, enabled: true, mode: 'deposit', fixedAmount: 5 } },
       }),
-    ).toThrow('El deposito es menor al minimo permitido por Stripe')
+    ).toThrow('El depósito es menor al mínimo permitido por Stripe')
   })
 
   it('regresión r4 #8 · depósito fijo de $50 sobre $250 no cambia: hoy $50, en la cita $200', () => {
