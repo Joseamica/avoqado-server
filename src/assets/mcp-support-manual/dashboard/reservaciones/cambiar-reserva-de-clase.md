@@ -12,7 +12,7 @@ featureCode: RESERVATIONS
 gateKind: FEATURE
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 2be5686e1983ad1413de6ad94fa9f4782b631910
+sourceRef: 9b018c52b6c58a1fd94fd398b6d935bf48f42028
 browserTested: 2026-12-07
 keywords:
   - cambiar de clase
@@ -43,6 +43,8 @@ _Reagendar_ sale mientras la reservación está pendiente o confirmada.
 
 - La reservación de antes queda _Cancelada_, con «Esta reserva se cambió a otra clase.» y _Ver la reserva nueva_. No hay multa: sus clases
   del paquete y su depósito pasan a la nueva.
+- Con un anticipo pedido y sin pagar no se puede cambiar: que lo pague o toca _Quitar anticipo_. Ya pagado, pasa a la clase nueva; ya
+  devuelto, cancela esta reservación y reserva la otra clase.
 - Si la reservación ya estaba confirmada, a la clienta le llega por WhatsApp y por correo el aviso del cambio, con su código y su liga
   nuevos. Su liga de antes también abre la reservación nueva.
 - Si sale «La reserva cambió: ahora es … Revisa y vuelve a intentarlo.», la clienta u otra persona ya la cambió o la canceló mientras la

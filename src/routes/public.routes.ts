@@ -715,7 +715,7 @@ router.get('/venues/:venueSlug/checkout-info', readLimit, validateRequest(venueC
 //
 // El mensaje es para el CLIENTE FINAL: el plan es del negocio, no suyo, asi que
 // nunca menciona planes ni mejoras de suscripcion.
-const requireWalletPlan = checkPublicVenueFeature('LOYALTY_WALLET', 'Este negocio todavia no tiene tarjeta digital disponible.')
+const requireWalletPlan = checkPublicVenueFeature('LOYALTY_WALLET', 'Este negocio todavía no tiene tarjeta digital disponible.')
 
 router.get('/venues/:venueSlug/wallet/apple/:customerId', readLimit, requireWalletPlan, walletPassController.downloadApplePass)
 

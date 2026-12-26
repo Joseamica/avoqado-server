@@ -242,10 +242,11 @@ describe('money-integrity-watchdog · la forma de las consultas', () => {
     expect(r).toMatch(/o\."discountAmount" > o\.subtotal/)
   })
 
-  it('regresión: las 7 invariantes siguen ahí y con el filtro de venues reales', () => {
+  it('regresión: las 8 invariantes siguen ahí y con el filtro de venues reales', () => {
     for (const nombre of [
       'TOTAL NEGATIVO',
       'DESCUENTO EXCEDE EL CONSUMO',
+      'DESCUENTO MAL REPARTIDO',
       'PROPINA NO CUADRA',
       'SOBREPAGO',
       'ORDEN PAGADA SIN COBRO',

@@ -942,6 +942,9 @@ router.patch(
   '/:venueId/account',
   authenticateTokenMiddleware,
   validateRequest(updateAccountSchema),
+  // Sólo el PIN es de la sucursal en pantalla (hz:99e19f75:D25). Nombre, teléfono, correo y contraseña son de la persona: se guardan
+  // aunque esa sucursal ya no abra.
+  (req, res, next) => (req.body.pin === undefined ? next() : enLaSucursalDeLaPantalla(req, res, next)),
   authDashboardController.updateAccountController,
 )
 

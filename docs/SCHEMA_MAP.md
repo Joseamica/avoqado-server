@@ -553,6 +553,7 @@ field-level detail read `docs/DATABASE_SCHEMA.md`.
 - `PosAppVersionPolicy`
 - `PosCommand`
 - `PosConnectionStatus`
+- `RetiredTerminalSerial`
 - `ScaleProfile`
 - `ScheduledCommand`
 - `Terminal`

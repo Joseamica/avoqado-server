@@ -80,7 +80,7 @@ export async function updateCustomerContact(req: Request, res: Response, next: N
 export async function getUnusedDeposits(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const { venueId, customerId } = req.params
-    res.json({ deposits: await anticiposSinUsarDeLaClienta({ venueId, customerId }) })
+    res.json(await anticiposSinUsarDeLaClienta({ venueId, customerId }))
   } catch (error) {
     next(error)
   }

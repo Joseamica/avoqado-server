@@ -7,6 +7,7 @@ import { BadRequestError } from '@/errors/AppError'
 import logger from '@/config/logger'
 import { ProviderCapabilityError } from './not-implemented.error'
 import {
+  AccountRefund,
   AuthorizeCardPaymentParams,
   AuthorizationState,
   AuthorizeCardPaymentResult,
@@ -14,6 +15,7 @@ import {
   CheckoutSession,
   CreateAuthorizationCheckoutParams,
   CreateCheckoutParams,
+  DisputeState,
   EcommerceMerchantWithProvider,
   IEcommerceProvider,
   OnboardingLink,
@@ -656,6 +658,75 @@ export class StripeConnectProvider implements IEcommerceProvider {
     if (refunds.length >= 1000)
       throw new Error(`Stripe trae ${refunds.length} devoluciones de ${paymentIntentId}: la lista puede venir recortada`)
     return { amountRefundedCents: charge?.amount_refunded ?? 0, refunds }
+  }
+
+  /** hz:0e9fdf20:D6: las devoluciones de la cuenta conectada, con su cargo. Stripe las da de la más nueva a la más vieja. */
+  async listAccountRefunds(
+    merchant: EcommerceMerchantWithProvider,
+    input: { createdSince: Date },
+    limits: ProviderRequestLimits,
+  ): Promise<AccountRefund[]> {
+    const connectAccountId = this.requireConnectAccountId(merchant)
+    const refunds = await acotada(
+      this.stripe.refunds
+        .list(
+          { created: { gte: Math.floor(input.createdSince.getTime() / 1000) }, limit: 100, expand: ['data.charge'] },
+          { stripeAccount: connectAccountId, ...opcionesDeLimite(limits) },
+        )
+        .autoPagingToArray({ limit: 1000 }),
+      limits,
+    )
+    if (refunds.length >= 1000)
+      logger.warn('⚠️ [STRIPE] La cuenta tiene 1,000 devoluciones o más en el periodo: se leen las más nuevas', { connectAccountId })
+    return refunds.map(r => {
+      const cargo = typeof r.charge === 'object' ? r.charge : null
+      return {
+        ...toRefundState(r),
+        createdAt: new Date(r.created * 1000),
+        paymentIntentId: typeof r.payment_intent === 'string' ? r.payment_intent : (r.payment_intent?.id ?? null),
+        chargeAmountCents: cargo?.amount ?? r.amount,
+        chargeRefundedCents: cargo?.amount_refunded ?? 0,
+      }
+    })
+  }
+
+  /** hz:0e9fdf20:D7: los reclamos de la cuenta conectada. Una lista que llega al tope no prueba nada: lanza, como `getChargeRefunds`. */
+  async listDisputes(
+    merchant: EcommerceMerchantWithProvider,
+    input: { createdSince: Date },
+    limits: ProviderRequestLimits,
+  ): Promise<DisputeState[]> {
+    const connectAccountId = this.requireConnectAccountId(merchant)
+    const disputes = await acotada(
+      this.stripe.disputes
+        .list(
+          {
+            created: { gte: Math.floor(input.createdSince.getTime() / 1000) },
+            limit: 100,
+            expand: ['data.payment_intent', 'data.charge'],
+          },
+          { stripeAccount: connectAccountId, ...opcionesDeLimite(limits) },
+        )
+        .autoPagingToArray({ limit: 1000 }),
+      limits,
+    )
+    if (disputes.length >= 1000) throw new Error(`Stripe trae ${disputes.length} reclamos de la cuenta: la lista puede venir recortada`)
+    return disputes.map(d => {
+      const pago = typeof d.payment_intent === 'object' ? d.payment_intent : null
+      const cargo = typeof d.charge === 'object' ? d.charge : null
+      return {
+        id: d.id,
+        status: d.status,
+        reason: d.reason,
+        amountCents: d.amount,
+        currency: d.currency.toUpperCase(),
+        chargeAmountCents: cargo?.amount ?? d.amount,
+        amountRefundedCents: cargo?.amount_refunded ?? 0,
+        dueBy: d.evidence_details?.due_by ? new Date(d.evidence_details.due_by * 1000) : null,
+        paymentIntentId: typeof d.payment_intent === 'string' ? d.payment_intent : (pago?.id ?? null),
+        metadata: (pago?.metadata ?? {}) as Record<string, string>,
+      }
+    })
   }
 
   /**

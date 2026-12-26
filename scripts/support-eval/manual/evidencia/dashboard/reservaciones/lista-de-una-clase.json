@@ -1,73 +1,73 @@
 {
   "pagina": "dashboard/reservaciones/lista-de-una-clase",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "39bd213260c7195a939f01ecd272f0d264fff3d9",
-  "version": "develop (rama feat/hz99e19f75-d14-lista-de-la-clase, sin publicar; hz:99e19f75:D14)",
+  "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028",
+  "version": "develop + rama feat/hz0e9fdf20-d1c-anticipo-panel (sin publicar)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/pages/Reservations/ReservationCalendar.tsx",
-      "linea": 1642,
+      "linea": 1652,
       "cita": "<EditClassSessionDialog open={!!editSessionId}"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 332,
+      "linea": 434,
       "cita": "\"attendees\": \"Asistentes\""
     },
     {
       "paso": 2,
       "archivo": "src/pages/Reservations/components/EditClassSessionDialog.tsx",
-      "linea": 560,
+      "linea": 573,
       "cita": "<ReservationStatusBadge status={a.status}"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Reservations/components/EditClassSessionDialog.tsx",
-      "linea": 561,
+      "linea": 574,
       "cita": "{formatTime(a.arrivedAt)}"
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 924,
+      "linea": 1032,
       "cita": "\"rosterTitle\": \"No se presentó\""
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 338,
+      "linea": 440,
       "cita": "\"PAID_ORDER\": \"Clase pagada\""
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 339,
+      "linea": 441,
       "cita": "\"PARTIAL_ORDER\": \"Con abono, falta el resto\""
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 341,
+      "linea": 443,
       "cita": "\"NO_CHARGE\": \"Cortesía o descuento: $0\""
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 342,
+      "linea": 444,
       "cita": "\"FREE\": \"Clase gratis\""
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 343,
+      "linea": 445,
       "cita": "\"REFUNDED\": \"Pago devuelto\""
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 344,
+      "linea": 446,
       "cita": "\"NONE\": \"Sin pago registrado\""
     },
     {
@@ -79,13 +79,13 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 333,
+      "linea": 435,
       "cita": "\"downloadList\": \"Descargar lista\""
     },
     {
       "paso": 4,
       "archivo": "src/pages/Reservations/components/EditClassSessionDialog.tsx",
-      "linea": 309,
+      "linea": 310,
       "cita": "await descargarLista(t, session, [...attendees, ...noShows]"
     }
   ],
@@ -93,7 +93,7 @@
     {
       "permiso": "reservations:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 654
+      "linea": 663
     },
     {
       "permiso": "reservations:read",
@@ -105,7 +105,7 @@
     {
       "featureCode": "RESERVATIONS",
       "archivo": "src/pages/Reservations/ReservationCalendar.tsx",
-      "linea": 1281
+      "linea": 1290
     }
   ],
   "sinInternet": [],
@@ -113,17 +113,22 @@
     {
       "ruta": "Problema: Sin pago registrado, con su explicación",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 335
+      "linea": 437
     },
     {
       "ruta": "Problema: el paquete cubre 1 de 2 lugares",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 337
+      "linea": 439
     },
     {
       "ruta": "Problema: Llegó sin hora",
       "archivo": "src/services/classSession.service.ts",
-      "linea": 71
+      "linea": 73
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): el nombre abre su reservación en otra pestaña",
+      "archivo": "src/pages/Reservations/components/EditClassSessionDialog.tsx",
+      "linea": 321
     }
   ],
   "aparato": {

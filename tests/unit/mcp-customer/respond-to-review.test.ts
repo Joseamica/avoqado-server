@@ -44,7 +44,7 @@ describe('respond_to_review', () => {
     mockReviewFindFirst.mockResolvedValueOnce({ venueId: 'v1' })
     const out = parse(await call({ reviewId: 'rev-1', responseText: 'Gracias!', confirm: true }))
 
-    expect(mockSubmit).toHaveBeenCalledWith('rev-1', 'Gracias!')
+    expect(mockSubmit).toHaveBeenCalledWith('v1', 'rev-1', 'Gracias!')
     expect(out.ok).toBe(true)
     expect(mockLogAction.mock.calls[0][0]).toMatchObject({
       action: 'REVIEW_RESPONDED',

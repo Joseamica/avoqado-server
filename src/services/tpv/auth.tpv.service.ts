@@ -10,9 +10,11 @@ import { TOTP, NobleCryptoPlugin, ScureBase32Plugin } from 'otplib'
 import { MASTER_ADMIN_PRINCIPAL_ID } from '@/lib/authPrincipals'
 import { mensajeDeCorte, motivoDeSesionInvalidada } from '@/utils/passwordChangeGuard'
 import { esTokenDeLaApi } from '../../utils/tokenDeLaApi'
+import { serieBloqueada } from '../shared/terminalScopedWrites'
 import { ventasApagadasEn } from '../venueSalesGuard'
 
 const TPV_ACCESS_TOKEN_EXPIRES_IN_SECONDS = 60 * 60 * 24 * 30 // 30 days
+const TERMINAL_DESACTIVADA = 'Terminal ha sido desactivado y no puede ser utilizado. Contacta soporte.'
 
 /**
  * Staff sign-in using PIN for TPV access
@@ -105,6 +107,8 @@ export async function staffSignIn(venueId: string, pin: string, serialNumber: st
   })
 
   if (!terminal) {
+    // hz:7d798c6d:D7: borrada estando retirada contesta igual que retirada
+    if (await serieBloqueada(serialNumber)) throw new UnauthorizedError(TERMINAL_DESACTIVADA)
     throw new NotFoundError('Terminal no encontrado')
   }
 
@@ -122,7 +126,7 @@ export async function staffSignIn(venueId: string, pin: string, serialNumber: st
   // INACTIVE is temporary (no heartbeats) and terminal can recover automatically
   // When user logs in → app starts → HeartbeatWorker runs → status becomes ACTIVE
   if (terminal.status === 'RETIRED') {
-    throw new UnauthorizedError('Terminal ha sido desactivado y no puede ser utilizado. Contacta soporte.')
+    throw new UnauthorizedError(TERMINAL_DESACTIVADA)
   }
 
   // ⚠️ DO NOT block login for INACTIVE status - this creates a deadlock:

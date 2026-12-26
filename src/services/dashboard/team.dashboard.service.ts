@@ -24,7 +24,7 @@ import {
   rolEfectivo,
 } from '../access/rangoEnLaSucursal'
 import { assertCanAddSeat, lockSeatCap } from '../access/seatCap.service'
-import { retenerSucursales } from '../invitation.service'
+import { esChoqueDePin, retenerSucursales } from '../invitation.service'
 import { withSerializableRetry } from '@/utils/serializableRetry'
 import { isLiveSlotHold } from './appointmentStaffAssignment.service'
 import { AsignacionDto, asignacionesVigentes } from './rh/asignaciones.service'
@@ -973,6 +973,8 @@ export async function inviteTeamMember(
   }
 }
 
+const PIN_OCUPADO = 'PIN no disponible. Por favor, elige otro diferente.'
+
 /**
  * Update team member role or status
  */
@@ -1071,18 +1073,17 @@ export async function updateTeamMember(venueId: string, teamMemberId: string, up
         throw new BadRequestError(motivoPin)
       }
 
-      // Check if PIN is already used by another team member in this venue
+      // También las fichas apagadas: conservan su PIN y @@unique([venueId, pin]) las cuenta.
       const existingPinMember = await prisma.staffVenue.findFirst({
         where: {
           venueId,
-          active: true,
           pin: updates.pin,
           id: { not: teamMemberId },
         },
       })
 
       if (existingPinMember) {
-        throw new BadRequestError('PIN no disponible. Por favor, elige otro diferente.')
+        throw new BadRequestError(PIN_OCUPADO)
       }
 
       pinToStore = updates.pin
@@ -1138,6 +1139,8 @@ export async function updateTeamMember(venueId: string, teamMemberId: string, up
       if (updates.expectedState && error?.code === 'P2025')
         throw new ConflictError('El miembro cambió desde la vista previa. Revisa y confirma de nuevo.')
       if (updates.callerRole && error?.code === 'P2025') throw new ConflictError(CAMBIO_MIENTRAS_GUARDABAS)
+      // Otra persona ganó ese PIN entre la revisión y el guardado.
+      if (esChoqueDePin(error)) throw new BadRequestError(PIN_OCUPADO)
       throw error
     })
 
