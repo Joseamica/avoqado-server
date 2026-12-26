@@ -8,7 +8,7 @@ import prisma from '@/utils/prismaClient'
 import * as cambios from '@/services/exchanges/exchange.service'
 import { devolucionesVistasEnElCobro, issueRefund } from '@/services/dashboard/refund.dashboard.service'
 import { advanceCardRefund, resolveReversedCardRefund } from '@/services/online-ordering/card/refund.service'
-import { cardRefundDelPago, reembolsarLigaALaTarjeta } from '@/services/online-ordering/card/refundDeLiga.service'
+import { cardRefundDelPago, reembolsarLigaALaTarjeta, vistaPreviaDeLiga } from '@/services/online-ordering/card/refundDeLiga.service'
 import { aplicarDevolucionesDeVentas, CATEGORIA_DEVOLUCION_DE_VENTA, llaveDeLaDevolucion } from '@/services/payments/devolucionDeVenta'
 import { aplicarReclamosDeVentas } from '@/services/payments/reclamoDeVenta'
 import { seedCardSale } from '../exchanges/seedExchange'
@@ -297,6 +297,22 @@ describe('Liga de pago — devolver a la tarjeta (integration, real DB)', () => 
         statusCode: 503,
         code: 'STRIPE_UNAVAILABLE',
       })
+      expect(await huella(l)).toEqual(antes)
+      expect(stripe.espias.refund).not.toHaveBeenCalled()
+    })
+
+    it('la vista previa del asistente corre las mismas reglas, dice qué queda y qué reembolsos vio, y no escribe nada', async () => {
+      const l = await liga({ ventaCents: 100_000 })
+      const previo = (await pedir(l, { amount: 25_000 })).refundId
+      stripe.espias.refund.mockClear()
+      const antes = await huella(l)
+      const ver = (o: { amount?: number; venueId?: string } = {}) =>
+        vistaPreviaDeLiga({ venueId: n.venueId, paymentId: l.paymentId, amount: 50_000, reason: 'OTHER', staffId: n.duena, ...o })
+      expect(await ver()).toMatchObject({ amountCents: 50_000, quedanCents: 75_000, last4: '4242', devolucionesVistas: [previo] })
+      await expect(ver({ amount: 75_001 })).rejects.toMatchObject({ statusCode: 400 })
+      await expect(ver({ venueId: 'otra-sucursal' })).rejects.toMatchObject({ statusCode: 404 })
+      stripe.porFuera(l.pi, 10_000)
+      await expect(ver()).rejects.toMatchObject({ statusCode: 409, code: 'EXTERNAL_REFUND_DETECTED' })
       expect(await huella(l)).toEqual(antes)
       expect(stripe.espias.refund).not.toHaveBeenCalled()
     })

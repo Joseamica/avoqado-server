@@ -379,6 +379,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   redeem_stamp_reward: 'write',
   referral_status: 'read',
   refund_card_on_terminal: 'write',
+  refund_payment_link_to_card: 'write',
   register_expense: 'write',
   register_fixed_asset: 'write',
   register_production: 'write',
@@ -731,6 +732,8 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
             // insumo que se VIO: si ya hay otra, no se suma y se pregunta «¿Es otra tanda?» (dirección A, 7-dic; Codex r5 #9).
             'idempotencyKey',
             'expectedLastProductions',
+            // Liga de pago a la tarjeta (`refund_payment_link_to_card`, hz:866db0a4:D5): con los reembolsos del cobro que se VIERON.
+            'devolucionesVistas',
             // Precio de un proveedor (`set_supplier_price`, hz:b3f543f2:D2, Codex r1 #1): se cambia la tarifa que se VIO.
             'expectedPricingId',
             // «Volver a activarlas» (`reactivate_seat_cap_suspended_users`, hz:4f44541a:D13, Codex c3 #2): vuelven SÓLO las personas

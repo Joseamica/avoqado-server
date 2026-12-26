@@ -62,13 +62,15 @@ export const puedeIrALaTarjeta = (p: Cobro): boolean =>
   !!p.orderId &&
   p.processorId?.startsWith('pi_') === true
 
+const ultimos4 = (p: Cobro) => p.maskedPan?.match(/\d{4}$/)?.[0] ?? null
+
 /** Lo que el detalle del pago agrega (`cardRefund`); `undefined` si el cobro no es de una liga de Stripe. */
 export async function cardRefundDelPago(venueId: string, paymentId: string) {
   const cobro = await buscarCobro(venueId, paymentId)
   if (!cobro || !esDeLiga(cobro)) return undefined
   return {
     available: puedeIrALaTarjeta(cobro),
-    last4: cobro.maskedPan?.match(/\d{4}$/)?.[0] ?? null,
+    last4: ultimos4(cobro),
     refunds: await listLigaCardRefunds(venueId, paymentId),
   }
 }
@@ -91,6 +93,59 @@ export interface ReembolsoDeLiga extends DetalleDeLiga {
   idempotencyKey: string
   /** Los reembolsos del cobro que tenía enfrente quien confirma. */
   devolucionesVistas: string[]
+}
+
+/**
+ * Todo lo que se revisa antes de mover dinero, sin escribir nada: el ensayo completo de `issueRefund` y lo que Stripe ya devolvió por
+ * fuera. Sin `devolucionesVistas` (la vista previa del MCP) no se comparan: se dicen las que hay.
+ */
+async function revisar(
+  cobro: Cobro,
+  i: Omit<ReembolsoDeLiga, 'idempotencyKey' | 'devolucionesVistas'> & { devolucionesVistas?: string[] },
+) {
+  const { venueId, paymentId } = i
+  if (!puedeIrALaTarjeta(cobro)) {
+    throw new ConflictError('Este cobro no se puede reembolsar a la tarjeta desde Avoqado: aquí sólo se anota.', 'NOT_REFUNDABLE_TO_CARD')
+  }
+  const reason = i.reason as RefundReason
+  let quedanCents = 0
+  let devolucionesVistas: string[] = []
+  const amountCents = await ensayarReembolso({
+    venueId,
+    paymentId,
+    amount: i.items?.length ? undefined : i.amount,
+    items: i.items,
+    restockItemIds: i.restockItemIds,
+    tipRefundCents: i.tipRefundCents,
+    reason,
+    note: i.note,
+    staffId: i.staffId,
+    reglasBajoCandado: async (tx, bloqueado) => {
+      quedanCents = bloqueado.remainingBeforeCents
+      devolucionesVistas = bloqueado.existingRefunds.map(r => r.id)
+      if (i.devolucionesVistas) devolucionesVistasEnElCobro(bloqueado, i.devolucionesVistas)
+      await exigirSoloSaldoFueraDelPos(tx, { venueId, reason, pagadoConSaldo: false })
+    },
+  })
+  const merchantSnapshot = cuentaQueCobro(cobro) as unknown as Prisma.InputJsonValue
+  const estado = await leerCargoDeLiga({
+    paymentId,
+    paymentIntentId: cobro.processorId!,
+    merchant: chargeMerchant({ ecommerceMerchantId: cobro.ecommerceMerchantId!, merchantSnapshot: merchantSnapshot as Prisma.JsonValue }),
+  })
+  const { sinAnotarCents } = await porFueraSegunStripe(cobro, estado)
+  if (sinAnotarCents > 0) {
+    throw new ConflictError(`Ya reembolsaste $${pesos(sinAnotarCents)} desde tu Stripe. Sólo falta anotarlo.`, 'EXTERNAL_REFUND_DETECTED')
+  }
+  return { amountCents, quedanCents, devolucionesVistas, merchantSnapshot }
+}
+
+/** Lo que el asistente (MCP) enseña antes de confirmar: las mismas reglas que la devolución, sin mover ni guardar nada. */
+export async function vistaPreviaDeLiga(i: Omit<ReembolsoDeLiga, 'idempotencyKey' | 'devolucionesVistas'>) {
+  const cobro = await buscarCobro(i.venueId, i.paymentId)
+  if (!cobro) throw new NotFoundError('Pago no encontrado')
+  const { amountCents, quedanCents, devolucionesVistas } = await revisar(cobro, i)
+  return { amountCents, quedanCents, devolucionesVistas, last4: ultimos4(cobro) }
 }
 
 /**
@@ -122,36 +177,13 @@ export async function reembolsarLigaALaTarjeta(i: ReembolsoDeLiga): Promise<Card
   }
   const antes = await repetida()
   if (antes) return antes
-  if (!puedeIrALaTarjeta(cobro)) {
-    throw new ConflictError('Este cobro no se puede reembolsar a la tarjeta desde Avoqado: aquí sólo se anota.', 'NOT_REFUNDABLE_TO_CARD')
-  }
 
   let id: string
   let amountCents: number
   try {
-    amountCents = await ensayarReembolso({
-      venueId,
-      paymentId,
-      amount,
-      ...detalle,
-      reason,
-      note,
-      staffId: i.staffId,
-      reglasBajoCandado: async (tx, bloqueado) => {
-        devolucionesVistasEnElCobro(bloqueado, i.devolucionesVistas)
-        await exigirSoloSaldoFueraDelPos(tx, { venueId, reason, pagadoConSaldo: false })
-      },
-    })
-    const merchantSnapshot = cuentaQueCobro(cobro) as unknown as Prisma.InputJsonValue
-    const estado = await leerCargoDeLiga({
-      paymentId,
-      paymentIntentId: cobro.processorId!,
-      merchant: chargeMerchant({ ecommerceMerchantId: cobro.ecommerceMerchantId!, merchantSnapshot: merchantSnapshot as Prisma.JsonValue }),
-    })
-    const { sinAnotarCents } = await porFueraSegunStripe(cobro, estado)
-    if (sinAnotarCents > 0) {
-      throw new ConflictError(`Ya reembolsaste $${pesos(sinAnotarCents)} desde tu Stripe. Sólo falta anotarlo.`, 'EXTERNAL_REFUND_DETECTED')
-    }
+    const revisado = await revisar(cobro, { ...i, note })
+    const { merchantSnapshot } = revisado
+    amountCents = revisado.amountCents
     id = await prisma.$transaction(async tx => {
       const bloqueado = await bloquearCobroParaReembolso(tx, { venueId, paymentId, expectedOrderId: cobro.orderId })
       if (bloqueado.enCaminoALaTarjeta) throw reembolsoEnCaminoALaTarjeta(bloqueado.enCaminoALaTarjeta)

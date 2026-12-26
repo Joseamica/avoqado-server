@@ -11,6 +11,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { configureToolCatalog } from '@/mcp/catalog'
 import { registerProcurementTools } from '@/mcp/tools/procurement'
 import type { McpScope } from '@/mcp/scope'
+import { ConflictError } from '@/errors/AppError'
 
 const mockEmailReview = jest.fn()
 const mockResend = jest.fn()
@@ -23,6 +24,14 @@ jest.mock('@/mcp/planGate', () => ({ planGateMessage: async () => null }))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: jest.fn(), mcpProvenance: async () => ({ source: 'customer-mcp' }) }))
 jest.mock('@/mcp/guard', () => ({
   createGuard: () => ({ venueFilter: () => ({ venueId: { in: ['cvenue00000000000000000001'] } }), requirePermission: jest.fn() }),
+}))
+
+const mockVistaPrevia = jest.fn()
+const mockLiga = jest.fn()
+jest.mock('@/services/online-ordering/card/refundDeLiga.service', () => ({
+  vistaPreviaDeLiga: (...a: unknown[]) => mockVistaPrevia(...a),
+  reembolsarLigaALaTarjeta: (...a: unknown[]) => mockLiga(...a),
+  cardRefundDelPago: jest.fn(),
 }))
 
 const V1 = 'cvenue00000000000000000001'
@@ -199,4 +208,84 @@ it('«Devolver a la tarjeta» (dinero) por el catálogo real: vista previa → c
     expect.anything(),
     expect.objectContaining({ data: expect.objectContaining({ replay: true }) }),
   )
+})
+
+/** hz:866db0a4:D5: devolver una liga de pago a la tarjeta, por el catálogo real. */
+describe('refund_payment_link_to_card', () => {
+  const datos = { venueId: V1, paymentId: 'cpago00000000000000000001', amount: 120.5, reason: 'returned_goods' }
+  const enCentavos = { venueId: V1, paymentId: datos.paymentId, amount: 12_050, reason: 'RETURNED_GOODS', note: null, staffId: 'staff-1' }
+  const conectar = async () => {
+    const { registerPaymentTools } = await import('@/mcp/tools/payments')
+    await connect(s => registerPaymentTools(s, scope))
+  }
+  beforeEach(() => {
+    mockVistaPrevia.mockResolvedValue({ amountCents: 12_050, quedanCents: 30_000, last4: '4242', devolucionesVistas: ['r0'] })
+    mockLiga.mockResolvedValue({ status: 'RECORDED', cardRefundStatus: 'RECORDED', cardRefundId: 'cr1', refundId: 'r1', replay: false })
+  })
+
+  it('vista previa → confirmar devuelve UNA vez, en centavos y con los reembolsos que se vieron; repetirla lleva la misma llave', async () => {
+    await conectar()
+    const vista = await call('refund_payment_link_to_card', datos)
+    expect(vista).toMatchObject({
+      requiresConfirmation: true,
+      preview: { devolver: 120.5, quedan: 300, tarjeta: '4242' },
+      confirmationArguments: { devolucionesVistas: ['r0'], idempotencyKey: expect.stringMatching(/^mcp_[A-Za-z0-9-]{36}$/) },
+    })
+    expect(vista.message).toContain('$120.50')
+    expect(vista.message).toContain('comisión de Stripe')
+    expect(mockVistaPrevia).toHaveBeenCalledWith(enCentavos)
+    expect(mockLiga).not.toHaveBeenCalled()
+
+    const confirmar = { ...vista.confirmationArguments, confirm: true, confirmationToken: vista.confirmationToken }
+    for (const cambio of [
+      { amount: 200 },
+      { devolucionesVistas: [] },
+      { idempotencyKey: 'otra-llave-0001' },
+      { confirmationToken: undefined },
+    ])
+      expect(await call('refund_payment_link_to_card', { ...confirmar, ...cambio })).toMatchObject({ ok: false, needsInput: true })
+    expect(mockLiga).not.toHaveBeenCalled()
+
+    expect(await call('refund_payment_link_to_card', confirmar)).toMatchObject({ ok: true, status: 'RECORDED', cardRefundId: 'cr1' })
+    const { idempotencyKey } = vista.confirmationArguments
+    expect(mockLiga).toHaveBeenCalledWith({ ...enCentavos, idempotencyKey, devolucionesVistas: ['r0'] })
+    await call('refund_payment_link_to_card', confirmar)
+    expect(mockLiga.mock.calls[1][0].idempotencyKey).toBe(idempotencyKey)
+    expect(jest.requireMock('@/mcp/audit').auditMcpWrite).toHaveBeenCalledWith(
+      scope,
+      expect.objectContaining({ action: 'PAYMENT_LINK_CARD_REFUND_VIA_MCP', entity: 'Payment', entityId: datos.paymentId, venueId: V1 }),
+    )
+  })
+
+  it.each([
+    ['PENDING', true, 'en camino'],
+    ['UNKNOWN', true, 'en camino'],
+    ['FAILED', false, 'no salió'],
+  ])('si queda %s lo dice, sin anunciarlo como hecho', async (status, ok, mensaje) => {
+    await conectar()
+    const vista = await call('refund_payment_link_to_card', datos)
+    mockLiga.mockResolvedValue({ status, cardRefundStatus: status, cardRefundId: 'cr1', refundId: null, replay: false })
+    const r = await call('refund_payment_link_to_card', {
+      ...vista.confirmationArguments,
+      confirm: true,
+      confirmationToken: vista.confirmationToken,
+    })
+    expect(r).toMatchObject({ ok, status, message: expect.stringContaining(mensaje) })
+  })
+
+  it('lo que no se puede se dice desde la vista previa, con su código, y no ofrece confirmar', async () => {
+    await conectar()
+    mockVistaPrevia.mockRejectedValue(new ConflictError('Ya reembolsaste $300.00 desde tu Stripe.', 'EXTERNAL_REFUND_DETECTED'))
+    const r = await call('refund_payment_link_to_card', datos)
+    expect(r).toMatchObject({ ok: false, code: 'EXTERNAL_REFUND_DETECTED', error: expect.stringContaining('$300.00') })
+    expect(r.requiresConfirmation).toBeUndefined()
+  })
+
+  it('una conexión de sólo lectura no llega ni a la vista previa', async () => {
+    const { registerPaymentTools } = await import('@/mcp/tools/payments')
+    await connect(s => registerPaymentTools(s, { ...scope, scopes: ['mcp:read'] } as McpScope))
+    const r = await client.callTool({ name: 'refund_payment_link_to_card', arguments: datos })
+    expect(r).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('mcp:write') }] })
+    expect(mockVistaPrevia).not.toHaveBeenCalled()
+  })
 })
