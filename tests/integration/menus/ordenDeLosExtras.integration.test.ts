@@ -44,7 +44,10 @@ it('editar un extra no lo mueve de lugar en ninguna lectura del menú', async ()
   const menu = await prisma.menu.create({ data: { venueId, name: 'Menú', categories: { create: { categoryId: producto.categoryId } } } })
 
   await updateModifier(venueId, creado.id, creado.modifiers[0].id, { price: 12 })
-  // Sin esto la prueba no probaría nada: la fila editada sí quedó hasta el final de la tabla.
+  // Postgres puede leer por la tabla o por el índice de `groupId`, y un cambio de precio a veces no mueve el índice. Cambiar esa columna
+  // y regresarla mueve los dos: sin el orden en la consulta, la prueba falla lea como lea.
+  const otro = await prisma.modifierGroup.create({ data: { venueId, name: 'Otro', active: false } })
+  for (const groupId of [otro.id, creado.id]) await prisma.modifier.update({ where: { id: creado.modifiers[0].id }, data: { groupId } })
   const fisico = await prisma.$queryRaw<{ name: string }[]>`SELECT name FROM "Modifier" WHERE "groupId" = ${creado.id} ORDER BY ctid`
   expect(fisico.map(f => f.name)).toEqual(['BBQ', 'Chipotle', 'Ranch'])
 
