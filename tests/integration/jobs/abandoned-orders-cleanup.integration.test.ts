@@ -150,6 +150,19 @@ describe('limpieza de órdenes abandonadas', () => {
     }
   })
 
+  it('🔴 hz:0dc01bdd:D2: una MESA vacía marcada «Para llevar» en la tablet no se borra; la misma sin mesa, sí', async () => {
+    // La mesa nace PENDING y DINE_IN; «Acciones › Cumplimiento» la pasa a TAKEOUT sin quitarle la mesa (`updateOrderDetails`).
+    const mesa = await prisma.table.create({ data: { venueId, number: 'D2-L', capacity: 4, qrCode: randomUUID() } })
+    const hace31 = new Date(Date.now() - 31 * 60 * 1000)
+    const deMesa = await orden('d2-mesa-para-llevar', { tableId: mesa.id, createdAt: hace31, updatedAt: hace31 })
+    const sinMesa = await orden('d2-sin-mesa', { createdAt: hace31, updatedAt: hace31 })
+
+    await job.cleanupNow()
+
+    expect(await existe(deMesa)).toBe(true)
+    expect(await existe(sinMesa)).toBe(false)
+  })
+
   it('🔴 hz:0dc01bdd:D2: la venta de Cobrar «En el local» que quedó vacía se borra como la de antes; una mesa vacía, con mesa o zafada, no', async () => {
     const deCobrar = await orden('d2-cobrar', { type: 'DINE_IN', payLater: false, externalId: randomUUID() })
     const paraRecoger = await orden('d2-recoger', { type: 'PICKUP', payLater: false, externalId: randomUUID() })
