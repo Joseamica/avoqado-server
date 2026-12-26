@@ -904,6 +904,12 @@
         "customers:settle-balance"
       ]
     },
+    "dashboard/equipo/agregar-checada": {
+      "sha256": "6296c21b80e8ddebc887ee64ea0e4160a2dae6caf2bf4585fbedb87cb1765ff9",
+      "requiredPermissions": [
+        "attendance:manage"
+      ]
+    },
     "dashboard/equipo/configurar-comisiones": {
       "sha256": "d1c86bec6f5b06efd4defc9ff2902884182f6eb5cd67a00afcecabe50ac0c4e9",
       "requiredPermissions": [

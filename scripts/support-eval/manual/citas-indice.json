@@ -13433,6 +13433,10 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
       {
+        "pagina": "dashboard/equipo/agregar-checada",
+        "sourceRef": "60b3d034749d00180a989ea6c7a4d272f6083e4c"
+      },
+      {
         "pagina": "dashboard/equipo/editar-persona",
         "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
       },
@@ -13947,6 +13951,12 @@
       {
         "pagina": "dashboard/reportes/ver-cuando-cae-el-dinero",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/dashboard/checadaAgregada.service.ts": [
+      {
+        "pagina": "dashboard/equipo/agregar-checada",
+        "sourceRef": "60b3d034749d00180a989ea6c7a4d272f6083e4c"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/classSession.dashboard.service.ts": [
@@ -15245,6 +15255,10 @@
         "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
       },
       {
+        "pagina": "dashboard/equipo/agregar-checada",
+        "sourceRef": "60b3d034749d00180a989ea6c7a4d272f6083e4c"
+      },
+      {
         "pagina": "dashboard/equipo/editar-persona",
         "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
       },
@@ -15703,6 +15717,12 @@
       {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
         "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+      }
+    ],
+    "avoqado-web-dashboard:src/locales/es/attendance.json": [
+      {
+        "pagina": "dashboard/equipo/agregar-checada",
+        "sourceRef": "60b3d034749d00180a989ea6c7a4d272f6083e4c"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/availableBalance.json": [
@@ -16717,6 +16737,24 @@
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
         "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Attendance/AgregarChecada.tsx": [
+      {
+        "pagina": "dashboard/equipo/agregar-checada",
+        "sourceRef": "60b3d034749d00180a989ea6c7a4d272f6083e4c"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Attendance/Attendance.tsx": [
+      {
+        "pagina": "dashboard/equipo/agregar-checada",
+        "sourceRef": "60b3d034749d00180a989ea6c7a4d272f6083e4c"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Attendance/PunctualityReport.tsx": [
+      {
+        "pagina": "dashboard/equipo/agregar-checada",
+        "sourceRef": "60b3d034749d00180a989ea6c7a4d272f6083e4c"
       }
     ],
     "avoqado-web-dashboard:src/pages/AvailableBalance/AvailableBalance.tsx": [
