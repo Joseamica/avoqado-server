@@ -84,8 +84,8 @@ it('🔴 una hora que ese día no existió no se cambia por otra: se dice', asyn
 })
 
 // El 1-nov-2026 las 01:30 pasan dos veces: con su desfase se dice cuál (Codex r2 #5).
-it('una hora que ese día pasó dos veces se puede precisar con su desfase', async () => {
-  const noche = { ...pedido, clockIn: '2026-11-01T01:30-08:00', clockOut: '2026-11-01T05:30', confirm: true }
+it.each(['-08:00', '-0800', '-08'])('una hora que ese día pasó dos veces se puede precisar con su desfase (%s)', async desfase => {
+  const noche = { ...pedido, clockIn: `2026-11-01T01:30${desfase}`, clockOut: '2026-11-01T05:30', confirm: true }
   expect(await montar(ESCRITURA)('add_time_entry', noche)).toMatchObject({ ok: true })
   expect(mockAgregar).toHaveBeenCalledWith(expect.objectContaining({ clockInTime: new Date('2026-11-01T09:30:00.000Z') }))
 })

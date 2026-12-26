@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/equipo/agregar-checada",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "4c53a610327d9fc6d9ffaa3181d096a09d5ef902",
+  "sourceRef": "2a41e651a94c806f0c4e8b33ef6bb22a6af63b74",
   "version": "develop (rama feat/hz47a60776-d3-agregar-checada, sin publicar; hz:47a60776:D3)",
   "pasos": [
     {
@@ -69,7 +69,7 @@
     {
       "permiso": "attendance:manage",
       "archivo": "src/pages/Attendance/Attendance.tsx",
-      "linea": 230
+      "linea": 234
     },
     {
       "permiso": "attendance:manage",

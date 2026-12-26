@@ -367,8 +367,8 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
       const zone = persona.venue.timezone || 'America/Mexico_City'
       // Sin desfase, una hora que pasó dos veces es siempre la primera: Luxon la elige según la hora de ahora, y repetir guardaba otra.
       const [entrada, salida] = [clockIn, clockOut].map(h => {
-        const d = DateTime.fromISO(h, { zone })
-        return /(Z|[+-]\d\d:?\d\d)$/i.test(h) ? d : d.getPossibleOffsets()[0]
+        const d = DateTime.fromISO(h, { zone, setZone: true }) // con desfase escrito, su zona es ese desfase
+        return d.zone.isUniversal ? d.setZone(zone) : d.getPossibleOffsets()[0]
       })
       if (!entrada.isValid || !salida.isValid) return text({ ok: false, error: 'Escribe las horas como AAAA-MM-DDTHH:mm.' })
       // La noche en que se adelanta el reloj, Luxon cambia la hora que no existió por otra: se dice, no se guarda.
