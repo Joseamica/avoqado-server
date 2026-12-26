@@ -187,14 +187,19 @@
       "linea": 68
     },
     {
-      "ruta": "Problema (hz:0e9fdf20:D1): «trae … de anticipo» es sólo el que pidió el personal; el depósito de la reserva en línea no sale ahí",
-      "archivo": "avoqado-server/src/services/reservation/preguntaDelAnticipo.ts",
-      "linea": 17
+      "ruta": "Problema (hz:0e9fdf20:D4): el aviso también sale por lo que el cliente pagó al reservar; estas versiones le dicen «anticipo»",
+      "archivo": "avoqado-server/src/services/reservation/anticipoDelPersonal.service.ts",
+      "linea": 876
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D1): «Le cobramos todo» lo regresa a la tarjeta y pide reservations:cancel",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
       "linea": 51
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D4): a quien pagó todo al reservar no se le avisa",
+      "archivo": "avoqado-server/src/services/reservation/preguntaDelAnticipo.ts",
+      "linea": 26
     }
   ],
   "aparato": {

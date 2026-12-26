@@ -306,6 +306,8 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
           validationStatus: true,
           autoClockOut: true,
           salidaOlvidada: true,
+          agregadaAMano: true,
+          notes: true,
           staff: { select: { firstName: true, lastName: true } },
         },
         orderBy: { clockInTime: 'desc' },
@@ -328,9 +330,128 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
           autoClosedBySystem: r.autoClockOut,
           // «Salida olvidada · revisar»: no marcó salida y el sistema la cerró (con la salida de su horario o en 0 h).
           forgottenClockOutNeedsReview: r.salidaOlvidada,
+          // La agregó un gerente: la persona no la marcó en ningún aparato. Quién, cuándo y por qué, en su nota.
+          addedByManager: r.agregadaAMano,
+          ...(r.agregadaAMano ? { addedNote: r.notes } : {}),
           review: r.validationStatus,
         })),
       })
+    },
+  )
+
+  server.tool(
+    'add_time_entry',
+    'Add the workday ONE person forgot to clock (or could not clock because the device was down): clock-in, clock-out and the reason. It counts in punctuality and payroll like any other record, and it is stored as added by hand, with who added it and why. It does NOT replace the clock and does NOT edit an existing record: if the person already has a record that overlaps, the request is refused and says which one. Nobody can add their own. Answers "a Ana se le olvidó checar el viernes, trabajó de 9 a 6". Two-step: the first call returns a preview, confirm:true writes it. Sending the same hours twice does not create a second record.',
+    {
+      venueId: z.string().describe('Venue where the person worked (must be in your scope)'),
+      staffId: z.string().describe('Staff id, from list_staff'),
+      clockIn: z
+        .string()
+        .describe(
+          'Clock-in, venue-local: YYYY-MM-DDTHH:mm. Add the offset (e.g. -08:00) only for an hour that happened twice (clocks went back)',
+        ),
+      clockOut: z.string().describe('Clock-out, venue-local: YYYY-MM-DDTHH:mm (the next day if the shift crosses midnight)'),
+      reason: z.string().trim().min(3).max(200).describe('Why it is being added by hand; kept with the record'),
+      confirm: z.boolean().optional().describe('Set true to actually write; without it you get a preview'),
+    },
+    async ({ venueId, staffId, clockIn, clockOut, reason, confirm }) => {
+      guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
+      guard.requirePermission('attendance:manage', venueId)
+      requireWriteScopeAlways(scope, 'attendance:manage', 'cambia las horas que se pagan en nómina')
+
+      const persona = await prisma.staffVenue.findUnique({
+        where: { staffId_venueId: { staffId, venueId } },
+        select: { staff: { select: { firstName: true, lastName: true } }, venue: { select: { timezone: true } } },
+      })
+      if (!persona) return text({ ok: false, error: 'Esa persona no es del equipo de este negocio.' })
+      const zone = persona.venue.timezone || 'America/Mexico_City'
+      // Sólo lo que se pide: una zona entre corchetes se confirmaba en ESA zona y se guardaba otra hora; los segundos no se enseñaban.
+      const formato = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:00(\.0+)?)?(Z|[+-]\d\d(:?\d\d)?)?$/
+      if (![clockIn, clockOut].every(h => formato.test(h))) return text({ ok: false, error: 'Escribe las horas como AAAA-MM-DDTHH:mm.' })
+      // Sin desfase, una hora que pasó dos veces es siempre la primera: Luxon la elige según la hora de ahora, y repetir guardaba otra.
+      const [entrada, salida] = [clockIn, clockOut].map(h => {
+        const d = DateTime.fromISO(h, { zone, setZone: true }) // con desfase escrito, su zona es ese desfase
+        return d.zone.isUniversal ? d.setZone(zone) : d.getPossibleOffsets()[0]
+      })
+      if (!entrada.isValid || !salida.isValid) return text({ ok: false, error: 'Escribe las horas como AAAA-MM-DDTHH:mm.' })
+      // La noche en que se adelanta el reloj, Luxon cambia la hora que no existió por otra: se dice, no se guarda.
+      const noEs = [clockIn, clockOut].find((h, i) => !h.startsWith([entrada, salida][i].toFormat("yyyy-MM-dd'T'HH:mm")))
+      if (noEs) {
+        return text({
+          ok: false,
+          error: `${noEs}: esa hora no existe en el reloj del negocio (la noche en que se adelanta, una hora no pasa). ¿Qué hora fue?`,
+        })
+      }
+
+      if (!confirm) {
+        const nombre = `${persona.staff.firstName} ${persona.staff.lastName}`.trim()
+        const f = 'dd/MM/yyyy HH:mm'
+        return text({
+          ok: false,
+          requiresConfirmation: true,
+          preview: { persona: nombre, entrada: entrada.toFormat(f), salida: salida.toFormat(f), motivo: reason },
+          message: `Vas a agregar a mano una checada de ${nombre}: entrada ${entrada.toFormat(f)}, salida ${salida.toFormat(f)}. Cuenta en su puntualidad y en la nómina. Confirma con confirm:true.`,
+        })
+      }
+      const { agregarChecada } = await import('../../services/dashboard/checadaAgregada.service')
+      const { repetida, ...checada } = await agregarChecada({
+        venueId,
+        staffId,
+        clockInTime: entrada.toJSDate(),
+        clockOutTime: salida.toJSDate(),
+        motivo: reason,
+        actorStaffId: scope.staffId,
+        source: 'customer-mcp',
+      })
+      return text({ ok: true, alreadyExisted: repetida, ...checada })
+    },
+  )
+
+  server.tool(
+    'remove_added_time_entry',
+    'Remove a time record that a manager ADDED BY HAND by mistake (addedByManager: true in venue_attendance). Records the person clocked themselves can never be removed. What it contained stays in the audit trail. Two-step: the first call returns a preview, confirm:true removes it.',
+    {
+      venueId: z.string().describe('Venue of the record (must be in your scope)'),
+      timeEntryId: z.string().describe('timeEntryId from venue_attendance'),
+      confirm: z.boolean().optional().describe('Set true to actually remove it; without it you get a preview'),
+      revision: z
+        .enum(['PENDING', 'APPROVED', 'REJECTED'])
+        .optional()
+        .describe('The revision shown in the preview, required with confirm:true. If it changed meanwhile, nothing is removed'),
+    },
+    async ({ venueId, timeEntryId, confirm, revision }) => {
+      const where = guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
+      guard.requirePermission('attendance:manage', venueId)
+      requireWriteScopeAlways(scope, 'attendance:manage', 'cambia las horas que se pagan en nómina')
+
+      if (!confirm || !revision) {
+        const e = await prisma.timeEntry.findFirst({
+          where: { ...where, id: timeEntryId },
+          select: {
+            clockInTime: true,
+            clockOutTime: true,
+            agregadaAMano: true,
+            validationStatus: true,
+            notes: true,
+            staff: { select: { firstName: true, lastName: true } },
+            venue: { select: { timezone: true } },
+          },
+        })
+        if (!e) return text({ ok: false, error: 'Esa checada ya no está.' })
+        if (!e.agregadaAMano) return text({ ok: false, error: 'Sólo se pueden quitar las checadas que se agregaron a mano.' })
+        const f = (d: Date | null) =>
+          d && DateTime.fromJSDate(d, { zone: e.venue.timezone || 'America/Mexico_City' }).toFormat('dd/MM/yyyy HH:mm')
+        const nombre = `${e.staff.firstName} ${e.staff.lastName}`.trim()
+        return text({
+          ok: false,
+          requiresConfirmation: true,
+          preview: { persona: nombre, entrada: f(e.clockInTime), salida: f(e.clockOutTime), nota: e.notes, revision: e.validationStatus },
+          message: `Vas a quitar la checada que se agregó a mano a ${nombre} (${f(e.clockInTime)} a ${f(e.clockOutTime)}). ${e.validationStatus === 'REJECTED' ? 'Está rechazada: sus horas ya no cuentan.' : 'Sus horas dejan de contar en la nómina.'} Confirma con confirm:true y revision:'${e.validationStatus}'.`,
+        })
+      }
+      const { quitarChecadaAgregada } = await import('../../services/dashboard/checadaAgregada.service')
+      await quitarChecadaAgregada({ venueId, timeEntryId, actorStaffId: scope.staffId, vista: revision, source: 'customer-mcp' })
+      return text({ ok: true })
     },
   )
 

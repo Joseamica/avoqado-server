@@ -25,7 +25,7 @@ primero que el local activo sea el correcto.
 
 ## Pasos
 
-1. Entra al Dashboard y abre **Inicio**.
+1. Entra al Dashboard y abre **Inicio**. Si eres Propietario de varias sucursales, abre primero la sucursal.
 2. Confirma la sucursal activa.
 3. Revisa los indicadores principales del periodo: ventas, pedidos, pagos recientes y actividad operativa.
 4. Usa acciones rapidas para ir a ventas, menu, terminales o configuracion.

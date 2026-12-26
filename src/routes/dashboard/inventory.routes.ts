@@ -118,6 +118,7 @@ import {
   QuarantineBatchSchema,
   ReleaseBatchSchema,
 } from '../../schemas/dashboard/inventory.schema'
+import { MandarCorreoDeLaOrdenSchema } from '../../schemas/mobile/purchaseOrder.mobile.schema'
 
 const router = Router({ mergeParams: true })
 
@@ -1144,6 +1145,14 @@ router.post(
     }),
   ),
   purchaseOrderController.resendAutoReorder,
+)
+
+// hz:bac16d16:D1: el cuerpo trae lo que enseñaba la ficha, igual que en la tablet (`/mobile/…/purchase-orders/:poId/email`).
+router.post(
+  '/purchase-orders/:purchaseOrderId/email',
+  checkPermission('inventory:update'),
+  validateRequest(PurchaseOrderIdParamsSchema.extend({ body: MandarCorreoDeLaOrdenSchema })),
+  purchaseOrderController.mandarPorCorreo,
 )
 
 router.post('/purchase-orders/:purchaseOrderId/approve', checkPermission('inventory:update'), purchaseOrderController.approvePurchaseOrder)

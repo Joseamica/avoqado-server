@@ -234,6 +234,7 @@ describe('isReadOnlySql — lecturas reales del repo (no deben perder el freno)'
       'búsqueda por similitud (pg_trgm)',
       'SELECT id FROM "Product" WHERE similarity(lower(name), lower($1)) > 0.3 ORDER BY similarity(name, $1) DESC',
     ],
+    ['texto en su forma Unicode compuesta', 'SELECT lower(normalize(p.name, NFC)) FROM "Product" p'],
     ['función de pg_catalog calificada', 'SELECT pg_catalog.lower($1)'],
     ['punto y coma final', 'SELECT 1;'],
   ])('%s ⇒ es lectura', (_caso, sql) => {

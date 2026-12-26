@@ -36,6 +36,8 @@ import {
   deshacerCancelaCuentaAjena,
   deshacerLlegada,
 } from '@/services/reservation/checkIn.service'
+import { depositDecisionDe } from '@/services/reservation/anticipoDelPersonal.service'
+import { DEPOSIT_NEEDS_ANSWER, depositoSinDecidir, enPesos, loQueTrae, textoPrimeroDi } from '@/services/reservation/preguntaDelAnticipo'
 import { previewUndoNoShow, undoNoShow, type UndoNoShowPlan } from '@/services/reservation/undoNoShow.service'
 import { afterNoShowCorrection, PENDING_TEXT } from '@/services/reservation/noShowNotices.service'
 import { getMyClassNow } from '@/services/reservation/coachClass.service'
@@ -49,7 +51,7 @@ import { venuesWithFeatureAccess } from '@/services/access/basePlan.service'
 import { CONFIRMATION_TTL, issueConfirmation, validConfirmation } from '../confirmation'
 import { hasPermission } from '@/services/access/access.service'
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
-import { ClassSessionStatus, WaitlistStatus, type ReservationStatus } from '@prisma/client'
+import { ClassSessionStatus, WaitlistStatus, type Reservation, type ReservationStatus } from '@prisma/client'
 import { isStaffAware } from '@/services/reservation/reservationStaffMode'
 import { resolveCanonicalAppointmentDuration } from '@/services/reservation/resolveAppointmentWindow'
 import { getStaffSchedule, replaceStaffSchedule } from '@/services/dashboard/staffSchedule.service'
@@ -198,25 +200,83 @@ export function parseReservationDateTime(input: string, venueTz: string): Date |
 }
 
 /**
- * Cancelar una reserva que ya estaba cancelada (sin cambio de clase): «listo», nada que confirmar ni devolver otra vez
- * (hz:ea4f509b:D2). Dice en qué va la devolución del depósito, si hubo.
+ * hz:0e9fdf20:D4 · Qué se hace con lo que el CLIENTE ya pagó en línea. Lo dice una persona: si hace falta y no lo dijo, la herramienta
+ * pregunta y no cambia nada.
  */
-function yaCancelada(confirmationCode: string, r: { depositStatus?: string | null; refundStatus?: string | null }) {
-  const deposito =
-    r.depositStatus === 'REFUNDED' || r.refundStatus === 'SUCCEEDED'
-      ? ' Su depósito ya se devolvió.'
-      : r.refundStatus === 'PENDING'
-        ? ' La devolución de su depósito sigue en proceso; se termina sola.'
-        : r.refundStatus === 'FAILED'
-          ? ' La devolución de su depósito falló: revísala en el panel, en el detalle de la reservación.'
-          : ''
+const DEPOSITO = { refund: 'REFUND', keep: 'KEEP', settled: 'SETTLED' } as const
+type RespuestaDelDeposito = keyof typeof DEPOSITO
+type ConSuHora = { startsAt: Date; venue: { timezone: string } }
+const QUE_SIGNIFICA: Record<RespuestaDelDeposito, string> = {
+  refund: 'se le devuelven a su tarjeta',
+  keep: 'el negocio se los queda',
+  settled: 'sí vino, y en la caja ya se los descontaron',
+}
+const aQueHora = (cita: ConSuHora) => formatInTimeZone(cita.startsAt, cita.venue.timezone, 'yyyy-MM-dd HH:mm')
+const preguntaPorSuDeposito = (
+  cita: Parameters<typeof loQueTrae>[0] & ConSuHora,
+  options: RespuestaDelDeposito[],
+  error = `${loQueTrae(cita)}. Primero di qué hacemos con ellos`,
+) => ({
+  ok: false,
+  needsInput: true,
+  field: 'deposit',
+  needsDepositAnswer: true,
+  code: DEPOSIT_NEEDS_ANSWER,
+  options,
+  error,
+  expectedStartsAt: cita.startsAt,
+  question: `Su cita es ${aQueHora(cita)}. ¿Qué hacemos con sus ${enPesos(cita.depositAmount!)}? ${options.map(o => `${o}: ${QUE_SIGNIFICA[o]}`).join('; ')}. Que lo diga el operador, nunca lo decidas tú; luego vuelve a llamar con deposit y este mismo expectedStartsAt.`,
+})
+/** La hora de la cita con que decidió el operador; si el asistente no la manda, la que se leyó ahora. Si ya es otra, no se cambia nada. */
+const horaQueSeLeEnseno = z
+  .string()
+  .datetime({ offset: true })
+  .optional()
+  .describe(
+    'With deposit: the expectedStartsAt this tool returned with its question or preview, i.e. the appointment time the operator saw when deciding. If the appointment was moved since, nothing changes and it says so: show the new time and ask again',
+  )
+const laHoraVista = (vista: string | undefined, leida: { startsAt: Date }) => (vista ? new Date(vista) : leida.startsAt)
+/** Lo que se le dice a la persona antes de cancelar. */
+const alCancelar = (deposit: RespuestaDelDeposito, cuanto: string) =>
+  ({
+    refund: `Se le devuelven ${cuanto} a su tarjeta.`,
+    keep: `El negocio se queda con sus ${cuanto}: no se le devuelven.`,
+    settled: `Sus ${cuanto} ya se le descontaron en la caja: no se le devuelve nada.`,
+  })[deposit]
+
+type ConDeposito = Pick<Reservation, 'id' | 'venueId' | 'depositAmount' | 'depositStatus' | 'depositSettledAt' | 'refundStatus'>
+const sigueSinDecidirse = async (r: ConDeposito) =>
+  r.depositStatus === 'PAID' && !r.refundStatus && (await depositoSinDecidir(prisma, { venueId: r.venueId, reservationId: r.id }))
+/**
+ * Lo que falta con lo que pagó en línea, para que nadie crea que ya quedó: que lo decidan (`puede`, quien pregunta) o que el banco lo
+ * devuelva. Vacío si no falta nada.
+ */
+async function loQueFalta(r: ConDeposito, puede = true): Promise<string> {
+  if (r.refundStatus === 'PENDING') return 'La devolución de su depósito sigue en proceso; se termina sola.'
+  if (r.refundStatus === 'FAILED') return 'La devolución de su depósito falló: revísala en el panel, en el detalle de la reservación.'
+  if (!(await sigueSinDecidirse(r))) return ''
+  const quien = puede
+    ? 'pregunta al operador qué se hace con ellos y vuelve a llamar con deposit, o que lo conteste en la ficha de la cita, en el panel'
+    : 'lo contesta alguien que pueda cancelar citas'
+  return `Sus ${enPesos(r.depositAmount!)} quedan por decidir: ${quien}.`
+}
+
+/**
+ * Cancelar una reserva que ya estaba cancelada (sin cambio de clase): «listo», nada que confirmar ni devolver otra vez
+ * (hz:ea4f509b:D2). Dice qué pasó con el depósito, si hubo.
+ */
+async function yaCancelada(confirmationCode: string, r: ConDeposito) {
+  const devuelto = r.depositStatus === 'REFUNDED' || r.refundStatus === 'SUCCEEDED'
+  const quedo = r.depositStatus === 'FORFEITED' ? 'El negocio se quedó con su depósito.' : ''
+  const saldado = r.depositSettledAt ? 'Su depósito ya se le descontó en la caja.' : ''
+  const deposito = devuelto ? 'Su depósito ya se devolvió.' : (await loQueFalta(r)) || quedo || saldado
   return {
     ok: true,
     alreadyCancelled: true,
     confirmationCode,
     depositStatus: r.depositStatus ?? null,
     refundStatus: r.refundStatus ?? null,
-    message: `La reservación ${confirmationCode} ya estaba cancelada; no se canceló otra vez.${deposito}`,
+    message: `La reservación ${confirmationCode} ya estaba cancelada; no se canceló otra vez.${deposito && ` ${deposito}`}`,
   }
 }
 
@@ -677,21 +737,28 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'cancel_reservation',
-    'Cancel a reservation in a venue you can access. Identify it by confirmationCode (e.g. RES-PK6JHD); optionally pass a reason. This WRITES — it cancels the booking (the service handles status transition + notifications); requires reservations:cancel.',
+    'Cancel a reservation in a venue you can access. Identify it by confirmationCode (e.g. RES-PK6JHD); optionally pass a reason. If the customer already paid a deposit online, the preview says in plain words what happens to that money. When a person has to decide it, it answers needsDepositAnswer with the options that apply and cancels NOTHING: ask the operator which one is true, never guess it, and call again with deposit. If the booking was already cancelled and nobody has decided that money yet, it asks the same and deposit only decides the money: nothing is cancelled again. This WRITES — it cancels the booking (the service handles status transition + notifications); requires reservations:cancel.',
     {
       venueId: z.string().describe('Venue that owns the reservation (must be in your scope)'),
       confirmationCode: z.string().min(1).describe('Reservation confirmation code, e.g. RES-PK6JHD'),
       reason: z.string().optional().describe('Optional cancellation reason'),
+      deposit: z
+        .enum(['refund', 'keep', 'settled'])
+        .optional()
+        .describe(
+          'What happens to the deposit they already paid online, as told by the operator: refund = back to their card, keep = the business keeps it, settled = they did come and the register already deducted it (only once the appointment has started). Send it only when needsDepositAnswer asked for it',
+        ),
+      expectedStartsAt: horaQueSeLeEnseno,
       confirm: z.boolean().optional().describe('Required to actually cancel; without it you get a preview of what will be cancelled'),
     },
-    async ({ venueId, confirmationCode, reason, confirm }) => {
+    async ({ venueId, confirmationCode, reason, deposit, expectedStartsAt, confirm }) => {
       const where = guard.venueFilter(venueId) // throws if out of scope
       guard.requirePermission('reservations:cancel', venueId) // write gate (per-venue role)
       const gate = await planGateMessage(venueId, ...RESERVATIONS_GATE) // PRO tier
       if (gate) return text({ ok: false, planRequired: true, error: gate })
       const reservation = await prisma.reservation.findFirst({
         where: { ...where, confirmationCode },
-        select: { id: true, venueId: true, status: true, changedToReservationId: true, depositStatus: true, refundStatus: true },
+        include: { customer: { select: { firstName: true } }, venue: { select: { timezone: true } } },
       })
       if (!reservation) {
         return text({ ok: false, error: `No encontré la reservación ${confirmationCode} en ese venue.` })
@@ -700,29 +767,57 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       if (reservation.changedToReservationId) {
         return text(reservationToolError(await reservaCambiada(reservation.venueId, reservation.id)))
       }
-      // hz:ea4f509b:D2 (Codex r5 #4, founder 7-dic «como D1»): repetir la cancelación tras perder la respuesta es «listo».
-      if (reservation.status === 'CANCELLED') return text(yaCancelada(confirmationCode, reservation))
-      // Confirm-gate (M3): cancelling notifies the customer immediately and can release/forfeit their
-      // deposit — hard to reverse once the notification goes out. Preview first.
+      // hz:0e9fdf20:D4: qué pasa con lo que ya pagó se dice antes de cancelar. Si alguien lo tiene que decidir, se pregunta y no se cancela.
+      const decision = await depositDecisionDe(reservation)
+      const yaEstaba = reservation.status === 'CANCELLED'
+      // hz:ea4f509b:D2 (Codex r5 #4, founder 7-dic «como D1»): repetir la cancelación tras perder la respuesta es «listo». Si su dinero
+      // quedó sin decidir, todavía falta eso: se pregunta, y la respuesta se aplica sin cancelar otra vez.
+      if (yaEstaba && !decision) return text(await yaCancelada(confirmationCode, reservation))
+      const lasQueHay = (yaEstaba ? decision?.options : decision?.cancelOptions) ?? []
+      const options: RespuestaDelDeposito[] =
+        decision?.onCancel === 'REFUND' ? ['refund'] : lasQueHay.map(o => o.toLowerCase() as RespuestaDelDeposito)
+      if (deposit && !options.includes(deposit)) {
+        const cuales = options.length
+          ? `hoy sólo se puede contestar ${options.join(' o ')}`
+          : 'no hay nada que decidir; vuelve a llamar sin deposit'
+        return text({ ok: false, code: 'DEPOSIT_OPTION_NOT_AVAILABLE', options, error: `Sobre lo que pagó en línea, ${cuales}.` })
+      }
+      if (!deposit && (yaEstaba || decision?.onCancel === 'ASK')) {
+        const yaEmpezo = !yaEstaba && reservation.startsAt <= new Date()
+        return text(preguntaPorSuDeposito(reservation, options, yaEmpezo ? textoPrimeroDi(reservation) : undefined))
+      }
+      const suDinero = decision && (deposit || decision.onCancel) ? ` ${alCancelar(deposit ?? 'refund', enPesos(decision.amount))}` : ''
+      // Confirm-gate (M3): cancelling notifies the customer immediately and can move their deposit —
+      // hard to reverse once the notification goes out. Preview first.
       if (!confirm) {
         return text({
           ok: false,
           requiresConfirmation: true,
           preview: { confirmationCode, currentStatus: reservation.status, reason: reason ?? null },
-          message: `Vas a CANCELAR la reservación ${confirmationCode} (estado actual: ${reservation.status}). Esto notifica al cliente al instante y puede liberar o penalizar su depósito. Confirma con confirm:true.`,
+          expectedStartsAt: reservation.startsAt,
+          message: yaEstaba
+            ? `La reservación ${confirmationCode} ya está cancelada; sólo falta su dinero.${suDinero}${deposit === 'settled' ? '' : ' Se le avisa por correo, si lo dejó.'} Confirma con confirm:true.`
+            : `Vas a CANCELAR la reservación ${confirmationCode}, de ${aQueHora(reservation)} (estado actual: ${reservation.status}). Esto notifica al cliente al instante.${suDinero} Confirma con confirm:true.`,
         })
       }
       try {
-        const updated = await cancelReservation(reservation.venueId, reservation.id, scope.staffId, reason)
-        if (updated.yaEstabaCancelada) return text(yaCancelada(confirmationCode, updated))
+        const updated = await cancelReservation(reservation.venueId, reservation.id, scope.staffId, reason, {
+          deposit: deposit && DEPOSITO[deposit],
+          startsAtVisto: deposit && laHoraVista(expectedStartsAt, reservation),
+          // Lo decidido deja su propia bitácora en el servicio; si ya estaba cancelada, es la única.
+          procedencia: deposit && (await mcpProvenance(scope)),
+        })
+        if (updated.yaEstabaCancelada) return text(await yaCancelada(confirmationCode, updated))
         await auditMcpWrite(scope, {
           action: 'RESERVATION_CANCELLED',
           entity: 'Reservation',
           entityId: reservation.id,
           venueId: reservation.venueId,
-          data: { confirmationCode, reason },
+          data: { confirmationCode, reason, deposit },
         })
-        return text({ ok: true, reservation: updated })
+        // También si lo contestado dejó de aplicar mientras se escribía: se canceló igual y su dinero sigue sin decidir.
+        const falta = await loQueFalta(updated)
+        return text({ ok: true, reservation: updated, ...(falta ? { message: `La reservación quedó cancelada. ${falta}` } : {}) })
       } catch (err) {
         return text(reservationToolError(err))
       }
@@ -731,22 +826,30 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'set_reservation_status',
-    'Advance a reservation through its lifecycle in a venue you can access: confirm it, check it in (guest arrived/seated), complete it, or mark a no-show. Identify it by confirmationCode (e.g. RES-PK6JHD). This WRITES — it changes the reservation status (the service validates the transition + handles notifications); requires reservations:update. To cancel, use cancel_reservation instead.',
+    'Advance a reservation through its lifecycle in a venue you can access: confirm it, check it in (guest arrived/seated), complete it, or mark a no-show. Identify it by confirmationCode (e.g. RES-PK6JHD). This WRITES — it changes the reservation status (the service validates the transition + handles notifications); requires reservations:update. Marking a no-show never decides by itself what happens to a deposit already paid online: it answers needsDepositAnswer and marks NOTHING until the operator says it (deposit; deciding it also requires reservations:cancel). Without that permission the no-show is marked, the deposit stays undecided and the answer says so. It can be decided afterwards on the reservation page of the dashboard, or by calling this again with no_show and deposit. To cancel, use cancel_reservation instead.',
     {
       venueId: z.string().describe('Venue that owns the reservation (must be in your scope)'),
       confirmationCode: z.string().min(1).describe('Reservation confirmation code, e.g. RES-PK6JHD'),
       status: z
         .enum(['confirmed', 'checked_in', 'completed', 'no_show'])
         .describe("New status: 'confirmed', 'checked_in' (guest arrived/seated), 'completed' (service delivered), or 'no_show'"),
+      deposit: z
+        .enum(['refund', 'keep'])
+        .optional()
+        .describe(
+          'Only with status no_show: what happens to the deposit they already paid online, as told by the operator. refund = back to their card, keep = the business keeps it. Send it only when needsDepositAnswer asked for it',
+        ),
+      expectedStartsAt: horaQueSeLeEnseno,
     },
-    async ({ venueId, confirmationCode, status }) => {
+    async ({ venueId, confirmationCode, status, deposit, expectedStartsAt }) => {
       const where = guard.venueFilter(venueId) // throws ScopeError if out of scope
       guard.requirePermission('reservations:update', venueId) // write gate (per-venue role)
       const gate = await planGateMessage(venueId, ...RESERVATIONS_GATE) // PRO tier
       if (gate) return text({ ok: false, planRequired: true, error: gate })
+      if (deposit && status !== 'no_show') return text({ ok: false, error: 'deposit sólo va con status no_show. No se cambió nada.' })
       const reservation = await prisma.reservation.findFirst({
         where: { ...where, confirmationCode },
-        select: { id: true, venueId: true, status: true },
+        include: { customer: { select: { firstName: true } }, venue: { select: { timezone: true } } },
       })
       if (!reservation) {
         return text({ ok: false, error: `No encontré la reservación ${confirmationCode} en ese venue.` })
@@ -755,6 +858,8 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         // The connected staff signs the change (statusLog and Bitácora); the service validates the
         // transition and throws on an illegal one.
         let updated
+        let suDinero = ''
+        let decidido: 'refund' | 'keep' | undefined
         switch (status) {
           case 'confirmed':
             updated = await confirmReservation(reservation.venueId, reservation.id, scope.staffId)
@@ -773,19 +878,38 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
           case 'completed':
             updated = await completeReservation(reservation.venueId, reservation.id, scope.staffId)
             break
-          case 'no_show':
+          case 'no_show': {
+            // hz:0e9fdf20:D4: marcarla no decide sobre lo que ya pagó. Decidirlo pide el permiso de cancelar citas, como en el panel: sin
+            // él, se marca y queda por decidir.
+            const decide = (!!deposit || reservation.depositStatus === 'PAID') && guard.tienePermiso('reservations:cancel', venueId)
+            const decision = decide && !deposit ? await depositDecisionDe(reservation) : null
+            const lasQueHay = (reservation.status === 'NO_SHOW' ? decision?.options : decision?.noShowOptions) ?? []
+            const options = (['refund', 'keep'] as const).filter(o => lasQueHay.some(hay => hay === DEPOSITO[o]))
+            if (options.length) return text(preguntaPorSuDeposito(reservation, options))
+            if (decide) decidido = deposit
             // Lo pide una persona: no es el no-show automático (sólo ése espera a una visita de pase pendiente).
-            updated = await markNoShow(reservation.venueId, reservation.id, scope.staffId)
+            const marcada = await markNoShow(reservation.venueId, reservation.id, scope.staffId, {
+              deposit: decidido && DEPOSITO[decidido],
+              startsAtVisto: deposit && laHoraVista(expectedStartsAt, reservation),
+              procedencia: decidido && (await mcpProvenance(scope)),
+            })
+            updated = marcada
+            const seHizo = deposit === 'refund' ? marcada.refundStatus != null : marcada.depositStatus === 'FORFEITED'
+            suDinero = await loQueFalta(marcada, decide)
+            if (!suDinero && deposit && !seHizo)
+              suDinero =
+                'Con su dinero no se hizo lo que pediste: no tenía nada por decidir o ya se había decidido otra cosa. Revísalo en la ficha de la cita.'
             break
+          }
         }
         await auditMcpWrite(scope, {
           action: `RESERVATION_${status.toUpperCase()}`,
           entity: 'Reservation',
           entityId: reservation.id,
           venueId: reservation.venueId,
-          data: { confirmationCode, from: reservation.status, to: status },
+          data: { confirmationCode, from: reservation.status, to: status, deposit: decidido },
         })
-        return text({ ok: true, reservation: updated })
+        return text({ ok: true, reservation: updated, ...(suDinero ? { message: `Quedó como «No se presentó». ${suDinero}` } : {}) })
       } catch (err) {
         return text({ ok: false, error: (err as Error).message })
       }
@@ -910,7 +1034,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
   // token de confirmation.ts atado a {local, código, motivo}. Sólo en el modo libre (`/mcp`): no está en el catálogo certificado.
   server.tool(
     'undo_no_show',
-    'Undo a «No asistió» (no-show) that was recorded by mistake — the guest DID attend — in a venue you can access. Identify the reservation by confirmationCode. It works in TWO STEPS: first call WITHOUT confirmationToken — it WRITES NOTHING and returns exactly what would be reverted (the class credit that was given back is taken again, a no-show fee that was only noted is cleared, a forfeited deposit goes back to paid, and any pending item left for a person) plus a confirmationToken valid for 10 minutes; show it to the operator and, ONLY with their yes, call again with the SAME venueId, confirmationCode and reason plus that confirmationToken. The reservation ends as CHECKED_IN. The marked arrival follows the stamp-card rules of any check-in (see loyalty_status). If the guest had already paid online a deposit the staff asked for, their order is opened with it applied (orderId). It NEVER refunds money to a card: a fee already charged to the card, or a class that cannot be taken again, is left as a pending item for a person. It refuses reservations that came from a pass (TotalPass/Wellhub), reservations that are not NO_SHOW, and reservations of a class the venue cancelled. This WRITES — requires reservations:update. Plan-gated feature (RESERVATIONS): the plan that includes it comes from the current plan offer.',
+    'Undo a «No asistió» (no-show) that was recorded by mistake — the guest DID attend — in a venue you can access. Identify the reservation by confirmationCode. It works in TWO STEPS: first call WITHOUT confirmationToken — it WRITES NOTHING and returns exactly what would be reverted (the class credit that was given back is taken again, a no-show fee that was only noted is cleared, a forfeited deposit goes back to paid, and any pending item left for a person) plus a confirmationToken valid for 10 minutes; show it to the operator and, ONLY with their yes, call again with the SAME venueId, confirmationCode and reason plus that confirmationToken. The reservation ends as CHECKED_IN. The marked arrival follows the stamp-card rules of any check-in (see loyalty_status). If the guest had already paid a deposit online (while booking, or because the staff asked for it), their order is opened with it applied (orderId). It NEVER refunds money to a card: a fee already charged to the card, or a class that cannot be taken again, is left as a pending item for a person. It refuses reservations that came from a pass (TotalPass/Wellhub), reservations that are not NO_SHOW, and reservations of a class the venue cancelled. This WRITES — requires reservations:update. Plan-gated feature (RESERVATIONS): the plan that includes it comes from the current plan offer.',
     {
       venueId: z.string().describe('Venue that owns the reservation (must be in your scope)'),
       confirmationCode: z.string().min(1).describe('Reservation confirmation code, e.g. RES-PK6JHD'),
@@ -1254,7 +1378,12 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       allowCustomerCancel: z.boolean().optional().describe('Allow the guest to cancel'),
       allowCustomerReschedule: z.boolean().optional().describe('Allow the guest to reschedule'),
       minHoursBeforeCancel: z.number().int().min(0).nullable().optional().describe('Min hours before start to cancel/reschedule (or null)'),
-      forfeitDeposit: z.boolean().optional().describe('Forfeit the deposit when the guest cancels'),
+      forfeitDeposit: z
+        .boolean()
+        .optional()
+        .describe(
+          'When on, cancelling late (closer to the start than minHoursBeforeCancel) ASKS whether the business keeps the deposit already paid online; nothing is kept by itself. When off, a cancellation before the start gives it back',
+        ),
       noShowFeePercent: z.number().min(0).max(100).nullable().optional().describe('No-show fee as % (or null = no fee)'),
       // Class credit refunds
       creditRefundMode: z.enum(['NEVER', 'ALWAYS', 'TIME_BASED']).optional().describe('How class credits are refunded on cancel'),

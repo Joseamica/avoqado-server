@@ -19,9 +19,10 @@
   There is NO real test database in this harness.
 
   The org route has no `:venueId` param, so resolveRequestVenueId() falls back to
-  the token's venueId; with tokenVenueId === targetVenueId the permission
-  middleware resolves the token role directly (no staffVenue lookup), so the token
-  role drives access. checkOrgAccess additionally requires token.orgId === :orgId.
+  the token's venueId, and the permission middleware reads the role from StaffVenue
+  (mirrored from the token in makeToken). checkOrgAccess runs first: these tokens
+  belong to :orgId and pass on their active membership; it also lets in the OWNER of
+  :orgId whose session is in another organization (candadosDeOrganizacion.test.ts).
 */
 
 import { api, startApiServer } from '@tests/__helpers__/apiServer'

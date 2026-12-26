@@ -59,7 +59,7 @@ export function marcaCanonica(pedida: string | null | undefined, existentes: rea
  * para juntar y buscar en SQL sin traer todas las marcas del negocio. Sin la extensión `unaccent` (no está en local ni en pruebas):
  * `translate` con la tabla generada de `customerSearch.ts`, que pliega todo el latino (U+00C0–U+017F) igual que el lado JS.
  */
-function sqlClave(expr: Prisma.Sql): Prisma.Sql {
+export function sqlClave(expr: Prisma.Sql): Prisma.Sql {
   return Prisma.sql`btrim(regexp_replace(translate(lower(${expr}), ${TABLA_DE_PLEGADO_SQL.de}, ${TABLA_DE_PLEGADO_SQL.a}), '[[:space:]]+', ' ', 'g'))`
 }
 
