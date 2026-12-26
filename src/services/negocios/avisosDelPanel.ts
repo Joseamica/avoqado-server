@@ -38,8 +38,8 @@ const ES_COBRO = `p.status = 'COMPLETED' AND p.type IS DISTINCT FROM 'REFUND'`
 const cobroEn = ([desde, hasta]: readonly [string, string]) => `${ES_COBRO} AND ${sqlRangoHoraReal('p', desde, hasta)}`
 
 /**
- * Las que la semana pasada ya llevaban sus cobros a esta hora, y si hoy están calladas `desde` entonces. El minuto de gracia es del último
- * cobro: un abono mueve su propia cuenta un instante después.
+ * Una fila por cada sucursal que la semana pasada ya llevaba sus cobros a esta hora. `callada`: hoy no ha vendido ni atendido a nadie después
+ * de `desde`. El minuto de gracia es del último cobro: un abono mueve su propia cuenta un instante después.
  */
 const SIN_VENTAS = `
   SELECT v.id AS "venueId", rato.desde, antes.esperados,
