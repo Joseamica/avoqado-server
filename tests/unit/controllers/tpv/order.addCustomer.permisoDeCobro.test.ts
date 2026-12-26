@@ -21,6 +21,7 @@ jest.mock('@/services/shared/loyaltyOnLateCustomer', () => ({
 }))
 
 import type { NextFunction, Request, Response } from 'express'
+import type { StaffRole } from '@prisma/client'
 import { listaExacta } from '@tests/__helpers__/listaExacta'
 import { prismaMock } from '@tests/__helpers__/setup'
 import {

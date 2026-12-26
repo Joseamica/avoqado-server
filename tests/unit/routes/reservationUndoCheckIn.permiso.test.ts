@@ -7,13 +7,13 @@
 import express from 'express'
 import request from 'supertest'
 
-// El `hasPermission` REAL con los permisos de fábrica del puesto; `otroPermiso` se resuelve como en el middleware real.
+// La fábrica REAL del puesto; `otroPermiso` se resuelve como en el middleware real.
 jest.mock('@/middlewares/checkPermission.middleware', () => ({
   checkPermission:
     (permiso: string, { otroPermiso }: any = {}) =>
     async (req: any, res: any, next: any) => {
-      const { hasPermission } = jest.requireActual('@/lib/permissions')
-      const puede = (p: string) => hasPermission(req.headers['x-puesto'], null, p)
+      const { fabricaConcede } = jest.requireActual('@/lib/permissions')
+      const puede = (p: string) => fabricaConcede(req.headers['x-puesto'], p)
       req.authContext = { userId: 'yo', venueId: 'v1' }
       if (puede(permiso) || (otroPermiso && puede(otroPermiso.permiso) && (await otroPermiso.basta(req, req.params.venueId)))) return next()
       res.status(403).json({ error: 'Forbidden', required: permiso })

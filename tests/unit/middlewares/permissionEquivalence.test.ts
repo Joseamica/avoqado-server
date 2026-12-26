@@ -19,6 +19,7 @@ jest.mock('@/config/logger', () => ({
 }))
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
 
+import type { StaffRole } from '@prisma/client'
 import { checkPermission } from '@/middlewares/checkPermission.middleware'
 import { listaExacta } from '@tests/__helpers__/listaExacta'
 import {

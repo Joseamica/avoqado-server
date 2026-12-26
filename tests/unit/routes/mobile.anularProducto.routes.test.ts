@@ -68,7 +68,7 @@ describe('Ruta POST …/items/:itemId/void', () => {
     for (const role of [StaffRole.MANAGER, StaffRole.ADMIN, StaffRole.OWNER]) {
       expect(fabricaConcede(role, 'orders:void')).toBe(true)
     }
-    expect(filaConcede(StaffRole.WAITER, listaExacta(StaffRole.WAITER, ['tpv-orders:void']), 'orders:void')).toBe(true)
+    expect(filaConcede(StaffRole.WAITER, listaExacta(StaffRole.WAITER, ['orders:void']), 'orders:void')).toBe(true)
   })
 })
 

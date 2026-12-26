@@ -9,6 +9,7 @@
  * Controller REAL; la base es el prismaMock y el servicio se espía.
  */
 import type { NextFunction, Request, Response } from 'express'
+import type { StaffRole } from '@prisma/client'
 import { listaExacta } from '@tests/__helpers__/listaExacta'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { createManualPayment, getEligibleWaiters, getExternalSources } from '@/controllers/dashboard/manualPayment.controller'

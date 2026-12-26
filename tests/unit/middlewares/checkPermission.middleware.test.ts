@@ -212,9 +212,7 @@ describe('checkPermission Middleware', () => {
 
     it('should use custom permissions from VenueRolePermission', async () => {
       const customPerms = ['custom:read', 'custom:write']
-      ;(prisma.venueRolePermission.findUnique as jest.Mock).mockResolvedValue({
-        permissions: customPerms,
-      })
+      ;(prisma.venueRolePermission.findUnique as jest.Mock).mockResolvedValue({ exactPermissions: customPerms })
       ;(permisosDelRol.filaConcede as jest.Mock).mockReturnValue(true)
 
       const middleware = checkPermission('custom:read')

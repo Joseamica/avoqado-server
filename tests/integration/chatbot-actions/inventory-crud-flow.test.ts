@@ -57,7 +57,7 @@ const mockPrisma = prisma as unknown as {
 // Mock permissionListGrants — control permission results per test
 // ---------------------------------------------------------------------------
 
-jest.mock('@/lib/permissions', () => ({ permissionListGrants: jest.fn() }))
+jest.mock('@/lib/permissions', () => ({ ...jest.requireActual('@/lib/permissions'), permissionListGrants: jest.fn() }))
 
 import { permissionListGrants } from '@/lib/permissions'
 const mockHasPermission = permissionListGrants as unknown as jest.Mock

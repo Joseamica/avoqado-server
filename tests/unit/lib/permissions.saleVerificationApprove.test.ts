@@ -16,7 +16,7 @@ describe('sale-verifications:approve', () => {
 
   it('la negación del negocio lo quita aunque el rol lo traiga', () => {
     expect(filaConcede('MANAGER', listaExacta('MANAGER', [], [APPROVE]), APPROVE)).toBe(false)
-    expect(fabricaConcede('MANAGER', APPROVE, null)).toBe(true)
+    expect(fabricaConcede('MANAGER', APPROVE)).toBe(true)
   })
 
   it('negar approve no quita review (ver la pantalla)', () => {

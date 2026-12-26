@@ -4,11 +4,22 @@
  * no nombra las columnas viejas. `escrituraAbierta` depende de la marca `PlatformSettings.listasExactasDesde`, que puso la fase 3c.
  */
 import '../../__helpers__/integration-setup'
+import fs from 'fs'
+import path from 'path'
 import cuid from 'cuid'
 import prisma from '@/utils/prismaClient'
 import { StaffRole } from '@prisma/client'
 
-import { escrituraAbierta } from '@/lib/permisosDelRol'
+import { permisosDeFabrica } from '@/lib/permissions'
+import { efectivosDeFila, escrituraAbierta } from '@/lib/permisosDelRol'
+import {
+  deleteRolePermissions,
+  getAllRolePermissions,
+  getRolePermissionsParaElEditor,
+  guardarCambiosDelPuesto,
+} from '@/services/dashboard/rolePermission.service'
+
+const MIGRACION = path.join(__dirname, '../../../prisma/migrations/20261226100000_vrp_columnas_viejas_se_llenan_solas/migration.sql')
 
 const CHECK = 'VenueRolePermission_exactSince_not_null'
 const sello = `${Date.now()}${Math.random().toString(36).slice(2, 6)}`
@@ -35,6 +46,7 @@ beforeAll(async () => {
   staffId = (
     await prisma.staff.create({ data: { email: `itest-solo-exactas-${sello}@example.test`, firstName: 'Solo', lastName: 'Exactas' } })
   ).id
+  await prisma.staffVenue.create({ data: { staffId, venueId, role: StaffRole.OWNER } })
 })
 
 afterAll(async () => {
@@ -42,6 +54,8 @@ afterAll(async () => {
     // 🔴 Sin fixture no se limpia NADA: un filtro con venueId undefined borraría tablas enteras.
     if (venueId) {
       await prisma.venueRolePermission.deleteMany({ where: { venueId } })
+      await prisma.staffVenue.deleteMany({ where: { venueId } })
+      await prisma.activityLog.deleteMany({ where: { venueId } })
       await prisma.venue.deleteMany({ where: { id: venueId } })
     }
     if (orgId) await prisma.organization.deleteMany({ where: { id: orgId } })
@@ -102,6 +116,35 @@ describe('la base sólo acepta listas exactas (fase 3c)', () => {
     })
     expect(fila.exactPermissions).toEqual(lista)
     expect(Object.keys(fila)).not.toEqual(expect.arrayContaining(['exactSince']))
+  })
+
+  it('🔴 guardar y restablecer con el servicio de verdad: sólo cambia lo que se tocó, y restablecer deja la fábrica', async () => {
+    const role = StaffRole.WAITER
+    const version = async () => (await getAllRolePermissions(venueId!)).find(x => x.role === role)!.version
+    const guardada = async () => (await prisma.venueRolePermission.findUnique({ where: { venueId_role: { venueId: venueId!, role } } }))!
+    const quien = { venueId: venueId!, role, modifiedById: staffId!, modifierRole: StaffRole.OWNER }
+
+    await guardarCambiosDelPuesto({ ...quien, cambios: { marcar: [], desmarcar: ['teams:read'] }, version: await version() })
+    const fabrica = permisosDeFabrica(role)
+    expect(fabrica).toContain('teams:read')
+    expect([...efectivosDeFila(role, await guardada())].sort()).toEqual(fabrica.filter(p => p !== 'teams:read').sort())
+    expect(await viejas(role)).toMatchObject({ permissions: [], deniedPermissions: [], exactSince: expect.any(Date) })
+
+    // Guardar OTRA casilla no revive la apagada.
+    await guardarCambiosDelPuesto({ ...quien, cambios: { marcar: ['orders:comp'], desmarcar: [] }, version: await version() })
+    expect((await guardada()).exactPermissions).toContain('orders:comp')
+    expect((await guardada()).exactPermissions).not.toContain('teams:read')
+    expect(await getRolePermissionsParaElEditor(venueId!, role)).toMatchObject({ deniedPermissions: [], exactSince: expect.any(Date) })
+
+    await deleteRolePermissions(venueId!, role, StaffRole.OWNER, staffId!, await version())
+    expect([...(await guardada()).exactPermissions].sort()).toEqual([...fabrica].sort())
+  })
+
+  it('la migración se puede repetir: no cambia ninguna fila', async () => {
+    const todas = () => prisma.$queryRaw`SELECT * FROM "VenueRolePermission" WHERE "venueId" = ${venueId} ORDER BY role`
+    const antes = await todas()
+    await prisma.$executeRawUnsafe(fs.readFileSync(MIGRACION, 'utf8'))
+    expect(await todas()).toEqual(antes)
   })
 
   it('🔴 dejar un puesto sin fecha a propósito no entra', async () => {

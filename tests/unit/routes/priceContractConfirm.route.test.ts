@@ -11,6 +11,7 @@
  * plan (`checkFeatureAccess`) y el controlador van simulados — el controlador tiene sus propias pruebas.
  */
 import express, { type NextFunction, type Request, type Response } from 'express'
+import type { StaffRole } from '@prisma/client'
 import { listaExacta } from '@tests/__helpers__/listaExacta'
 import request from 'supertest'
 

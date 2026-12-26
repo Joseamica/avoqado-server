@@ -104,7 +104,7 @@ describe('El override que se le pasa es el que se evalúa', () => {
   it('un rol personalizado al que se le dio tables:pay-any liquida cheques ajenos', async () => {
     // El editor de roles guarda la lista EXPANDIDA sin wildcard.
     ;(prisma.venueRolePermission.findUnique as jest.Mock).mockResolvedValue({
-      permissions: ['payments:create', 'payments:read', 'orders:read', 'tables:read', 'tables:pay-any'],
+      exactPermissions: ['payments:create', 'payments:read', 'orders:read', 'tables:read', 'tables:pay-any'],
     })
     await expect(puedeSaltarse(StaffRole.WAITER, PAYMENT_OWNERSHIP_OVERRIDES)).resolves.toBe(true)
     await expect(puedeSaltarse(StaffRole.WAITER, DEFAULT_OWNERSHIP_OVERRIDES)).resolves.toBe(false)

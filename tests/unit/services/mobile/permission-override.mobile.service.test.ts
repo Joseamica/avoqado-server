@@ -1,5 +1,6 @@
 import { StaffRole } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
+import { listaExacta } from '@tests/__helpers__/listaExacta'
 import {
   createPermissionOverride,
   consumePermissionOverride,
@@ -212,7 +213,7 @@ describe('createPermissionOverride', () => {
     // luego la acción haría lo contrario.
     ;(prisma.staffVenue.findFirst as jest.Mock).mockResolvedValue(waiterStaffVenue)
     ;(prisma.venueRolePermission.findUnique as jest.Mock).mockResolvedValue({
-      permissions: ['orders:read', 'orders:update', 'orders:merge'],
+      exactPermissions: ['orders:read', 'orders:update', 'orders:merge'],
     })
     const result = await createPermissionOverride({ venueId: VENUE, pin: '1234', permission: 'orders:merge', now: NOW })
     expect(result.authorizedBy.id).toBe('sv_waiter')
@@ -241,8 +242,8 @@ describe('createPermissionOverride', () => {
   })
 
   /**
-   * 🔴 Codex (B3b, código r1, P1 #2): el negocio le puede QUITAR a un rol un permiso de fábrica
-   * . `checkPermission` respeta esa exclusión, así que el ADMIN recibe 403
+   * 🔴 Codex (B3b, código r1, P1 #2): el negocio le puede QUITAR a un rol un permiso de fábrica.
+   * `checkPermission` respeta esa exclusión, así que el ADMIN recibe 403
    * sin PIN. Si aquí se ignorara, ese mismo ADMIN tecleaba SU PROPIO PIN, obtenía un token del permiso que le
    * quitaron y pasaba el middleware con él: el PIN devolvía lo que el dueño retiró a propósito.
    */

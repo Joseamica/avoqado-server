@@ -2865,9 +2865,9 @@ router.post('/auth/logout', validateRequest(logoutSchema), authController.staffL
  *       Retrieves the complete list of resolved permissions for the authenticated staff member.
  *
  *       **Permission Resolution:** the EFFECTIVE permissions the server itself enforces
- *       (`resolveStaffVenuePermissions`): the assigned PermissionSet if any; otherwise the role
- *       defaults plus what the venue added and minus what it denied, with implicit dependencies
- *       resolved and wildcards expanded.
+ *       (`resolveStaffVenuePermissions`): the assigned PermissionSet if any; otherwise the exact
+ *       list the venue saved for the role, or the factory defaults if it never saved one, with
+ *       wildcards expanded.
  *
  *       **Use Cases:**
  *       - TPV UI: Show/hide features based on permissions
@@ -2903,7 +2903,7 @@ router.post('/auth/logout', validateRequest(logoutSchema), authController.staffL
  *                       type: array
  *                       items:
  *                         type: string
- *                       description: Resolved permissions array (includes base, custom, and implicit dependencies)
+ *                       description: Resolved permissions array (exactly what the server enforces)
  *                       example: ["home:read", "orders:read", "orders:create", "payments:read", "tpv-terminal:settings", "tpv-orders:comp"]
  *       401:
  *         description: Unauthorized - Missing or invalid access token

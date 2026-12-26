@@ -3,6 +3,7 @@
  * y permiso de recibo por separado. No confía en rol viejo del JWT ni en staffId del body.
  */
 import type { NextFunction, Request, Response } from 'express'
+import type { StaffRole } from '@prisma/client'
 import { listaExacta } from '@tests/__helpers__/listaExacta'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { updateOrder } from '@/controllers/dashboard/order.dashboard.controller'
