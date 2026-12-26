@@ -130,7 +130,7 @@ describe('ensureVenueForOnboarding', () => {
 
   it('also returns null when getV2SetupDataForCompletion throws (no progress)', async () => {
     prisma.venue.findFirst.mockResolvedValue(null)
-    onboardingProgress.getV2SetupDataForCompletion.mockRejectedValue(new Error('No se encontro el progreso de onboarding'))
+    onboardingProgress.getV2SetupDataForCompletion.mockRejectedValue(new Error('No se encontró el progreso de onboarding'))
 
     const result = await ensureVenueForOnboarding('org-1', 'staff-1')
     expect(result).toBeNull()

@@ -249,7 +249,7 @@ export class StripeConnectProvider implements IEcommerceProvider {
   async createCheckoutSession(merchant: EcommerceMerchantWithProvider, params: CreateCheckoutParams): Promise<CheckoutSession> {
     const connectAccountId = this.getCredentials(merchant).connectAccountId
     if (!connectAccountId) {
-      throw new BadRequestError('La cuenta Stripe Connect no esta configurada para este negocio')
+      throw new BadRequestError('La cuenta Stripe Connect no está configurada para este negocio')
     }
 
     if (!params.idempotencyKey) {
@@ -261,7 +261,7 @@ export class StripeConnectProvider implements IEcommerceProvider {
     }
 
     if (params.applicationFeeAmount < 0 || params.applicationFeeAmount > params.amount) {
-      throw new BadRequestError('La comision de plataforma no puede exceder el monto de pago')
+      throw new BadRequestError('La comisión de plataforma no puede exceder el monto de pago')
     }
 
     const metadata = Object.fromEntries(Object.entries(params.metadata).map(([key, value]) => [key, String(value)]))
@@ -306,7 +306,7 @@ export class StripeConnectProvider implements IEcommerceProvider {
     )
 
     if (!session.url) {
-      throw new BadRequestError('Stripe no devolvio URL de Checkout')
+      throw new BadRequestError('Stripe no devolvió URL de Checkout')
     }
 
     return {
@@ -319,7 +319,7 @@ export class StripeConnectProvider implements IEcommerceProvider {
   async getPaymentStatus(merchant: EcommerceMerchantWithProvider, sessionId: string): Promise<PaymentStatus> {
     const connectAccountId = this.getCredentials(merchant).connectAccountId
     if (!connectAccountId) {
-      throw new BadRequestError('La cuenta Stripe Connect no esta configurada para este negocio')
+      throw new BadRequestError('La cuenta Stripe Connect no está configurada para este negocio')
     }
 
     const session = await this.stripe.checkout.sessions.retrieve(
@@ -358,7 +358,7 @@ export class StripeConnectProvider implements IEcommerceProvider {
   async refund(merchant: EcommerceMerchantWithProvider, params: RefundParams, limits?: ProviderRequestLimits): Promise<RefundResult> {
     const connectAccountId = this.getCredentials(merchant).connectAccountId
     if (!connectAccountId) {
-      throw new BadRequestError('La cuenta Stripe Connect no esta configurada para este negocio')
+      throw new BadRequestError('La cuenta Stripe Connect no está configurada para este negocio')
     }
 
     const refund = await acotada(
@@ -435,7 +435,7 @@ export class StripeConnectProvider implements IEcommerceProvider {
 
     const bounds = getStripeChargeBoundsCents()
     if (!Number.isInteger(params.amountCents) || params.amountCents < bounds.min || params.amountCents > bounds.max) {
-      throw new BadRequestError('El monto a apartar esta fuera de los limites permitidos')
+      throw new BadRequestError('El monto a apartar está fuera de los límites permitidos')
     }
 
     const metadata = Object.fromEntries(Object.entries(params.metadata).map(([key, value]) => [key, String(value)]))
@@ -472,7 +472,7 @@ export class StripeConnectProvider implements IEcommerceProvider {
     )
 
     if (!session.url) {
-      throw new BadRequestError('Stripe no devolvio URL de Checkout')
+      throw new BadRequestError('Stripe no devolvió URL de Checkout')
     }
 
     return {
@@ -523,7 +523,7 @@ export class StripeConnectProvider implements IEcommerceProvider {
       params.applicationFeeCents < 0 ||
       params.applicationFeeCents > params.amountCents
     ) {
-      throw new BadRequestError('La comision de plataforma no puede exceder el monto a cobrar')
+      throw new BadRequestError('La comisión de plataforma no puede exceder el monto a cobrar')
     }
 
     try {
@@ -803,7 +803,7 @@ export class StripeConnectProvider implements IEcommerceProvider {
   private requireConnectAccountId(merchant: EcommerceMerchantWithProvider): string {
     const connectAccountId = this.getCredentials(merchant).connectAccountId
     if (!connectAccountId) {
-      throw new BadRequestError('La cuenta Stripe Connect no esta configurada para este negocio')
+      throw new BadRequestError('La cuenta Stripe Connect no está configurada para este negocio')
     }
     return connectAccountId
   }
