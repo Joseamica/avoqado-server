@@ -62,7 +62,7 @@ import type {
 } from '@/services/payments/providers/provider.interface'
 import { cajaAbiertaBloqueadaEnTx, postPayOutInTx } from '@/services/shared/cashDrawerPosting'
 import { cajaDelCobroDeLaPeticion } from '@/services/shared/cajaDelCobro'
-import { ajustarRepartoAComponentesRestantes } from '@/services/shared/devueltoDeUnCobro'
+import { ajustarRepartoAComponentesRestantes, centavosDevueltosDeclarados } from '@/services/shared/devueltoDeUnCobro'
 import { ORDER_LOCK_WAIT_BUDGET, lockExistingOrderForPayment } from '@/services/shared/paymentShiftClaim'
 import { tomarCandadoPrimerSobreSiHaceFaltaEnTx } from '@/services/storeCredit/primerSobreLock'
 import { prepararMediosDeSaldoAFavor, resolveStoreCreditTenderInTx, storeCreditAvailable } from '@/services/storeCredit/storeCreditTender'
@@ -141,7 +141,7 @@ function nextCheckAfterError(row: Row, now: Date): Date {
   const late = nextLateCheck(ledgerBase(row), now)
   return late < soon ? late : soon
 }
-const pesos = (cents: number) => fromStripeAmount(cents).toFixed(2)
+export const pesos = (cents: number) => fromStripeAmount(cents).toFixed(2)
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 500)
 /**
  * Stripe contestó «no» a la solicitud: la devolución NO existe (evidencia, no silencio). Sólo un 400/404: un 409
@@ -1509,7 +1509,10 @@ const filaDeOtroMedio = (i: RebotePorCerrar) => ({
  * Si ya lo repitió en su Stripe, no se registra que además se lo dio por otro lado; y «directo en mi Stripe» sólo si de verdad está ahí.
  */
 async function exigirMedioDelRebote(db: Prisma.TransactionClient, row: Row, method: MedioDelRebote, estado: ChargeRefunds): Promise<void> {
-  const cobro = await db.payment.findUniqueOrThrow({ where: { id: row.paymentId! }, select: { id: true, processorData: true } })
+  const cobro = await db.payment.findUniqueOrThrow({
+    where: { id: row.paymentId! },
+    select: { id: true, processorData: true, amount: true, tipAmount: true },
+  })
   const { libreCents } = await porFueraSegunStripe(cobro, estado, db)
   const loCubre = libreCents >= row.amountCents
   if (method === 'STRIPE') {
@@ -1520,9 +1523,15 @@ async function exigirMedioDelRebote(db: Prisma.TransactionClient, row: Row, meth
     )
   }
   if (libreCents > 0) {
+    const porAnotarCents = toStripeAmount(cobro.amount.add(cobro.tipAmount)) - centavosDevueltosDeclarados(cobro.processorData)
+    const queHacer = loCubre
+      ? 'Si es éste, elige «Directo en mi Stripe».'
+      : libreCents <= porAnotarCents
+        ? 'Anota primero ésos en el pago.'
+        : `Completa ahí los $${pesos(row.amountCents - libreCents)} que faltan y elige «Directo en mi Stripe».`
     throw new ConflictError(
-      `Este cobro ya tiene $${pesos(libreCents)} reembolsados directo en tu Stripe: no le des los $${pesos(row.amountCents)} otra vez. ${loCubre ? 'Si es éste, elige «Directo en mi Stripe».' : 'Anota primero ésos en el pago.'}`,
-      'EXTERNAL_REFUND_DETECTED',
+      `Este cobro ya tiene $${pesos(libreCents)} reembolsados directo en tu Stripe: no le des los $${pesos(row.amountCents)} otra vez. ${queHacer}`,
+      'REVERSAL_ALREADY_IN_STRIPE',
     )
   }
 }
@@ -1531,15 +1540,19 @@ async function exigirMedioDelRebote(db: Prisma.TransactionClient, row: Row, meth
  * D668: lo que se le pregunta a Stripe ANTES de pagarle otra vez al cliente por otro medio, fuera de toda transacción. Sólo si la
  * devolución está `REVERSED`: con una devolución hecha por fuera de Avoqado → 409 `EXTERNAL_REFUND_DETECTED`; sin respuesta → 503.
  * `null` si no se le preguntó (bajo el candado, una `REVERSED` que no se preguntó no se paga). La usan la resolución y la vista previa
- * del MCP. De una liga regresa lo que Stripe contestó, para decidir con eso otra vez bajo el candado.
+ * del MCP. De una liga regresa lo que Stripe contestó, para decidir con eso otra vez bajo el candado; `estado: null` si la cuenta que
+ * cobró ya no está conectada: no hay a quién preguntarle, y quien dice que lo dio en efectivo o por transferencia sí puede cerrarlo.
  */
 export async function revisarStripeAntesDeOtroMedio(i: RebotePorCerrar): Promise<{ estado: ChargeRefunds | null } | null> {
   const fila = await prisma.onlineOrderCardRefund.findFirst({ where: filaDeOtroMedio(i) })
   if (fila?.status !== R.REVERSED) return null
   const cargo = await chargeOf(fila)
   if ('paymentId' in i) {
-    const estado = await leerCargoDeLiga({ ...cargo, paymentId: i.paymentId })
-    await exigirMedioDelRebote(prisma, fila, i.method, estado)
+    const estado = await leerCargoDeLiga({ ...cargo, paymentId: i.paymentId }).catch(error => {
+      if (i.method !== 'STRIPE' && (error as AppError).code === 'CHARGED_WITH_OTHER_STRIPE_ACCOUNT') return null
+      throw error
+    })
+    if (estado) await exigirMedioDelRebote(prisma, fila, i.method, estado)
     return { estado }
   }
   await exigirSinDevolucionPorFuera(

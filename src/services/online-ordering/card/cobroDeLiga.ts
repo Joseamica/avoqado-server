@@ -5,7 +5,7 @@
  */
 import { PaymentMethod, PaymentType, Prisma, TransactionStatus } from '@prisma/client'
 
-const STRIPE_CONNECT = 'STRIPE_CONNECT'
+export const STRIPE_CONNECT = 'STRIPE_CONNECT'
 
 export const COBRO_DE_LIGA_SELECT = {
   id: true,

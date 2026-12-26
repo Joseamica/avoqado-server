@@ -19,13 +19,10 @@ import { exigirSoloSaldoFueraDelPos } from '@/services/storeCredit/storeCreditRe
 import { operationHash } from '@/utils/operationHash'
 import prisma from '@/utils/prismaClient'
 import { CARD_REFUND_KEY_PATTERN, CARD_REFUND_REASONS } from '../constants'
-import { COBRO_DE_LIGA_SELECT, esDeLiga, puedeIrALaTarjeta, type CobroDeLiga } from './cobroDeLiga'
+import { COBRO_DE_LIGA_SELECT, STRIPE_CONNECT, esDeLiga, puedeIrALaTarjeta, type CobroDeLiga } from './cobroDeLiga'
 import { leerCargoDeLiga, otraCuentaDeStripe, porFueraSegunStripe } from './leerPorFuera'
 import { chargeMerchant, type MerchantSnapshot } from './merchant'
-import { avanzarYContestar, listLigaCardRefunds, type CardRefundResult, type DetalleDeLiga } from './refund.service'
-
-const STRIPE_CONNECT = 'STRIPE_CONNECT'
-const pesos = (cents: number) => (cents / 100).toFixed(2)
+import { avanzarYContestar, listLigaCardRefunds, pesos, type CardRefundResult, type DetalleDeLiga } from './refund.service'
 
 const buscarCobro = (venueId: string, paymentId: string) =>
   prisma.payment.findFirst({ where: { id: paymentId, venueId }, select: COBRO_DE_LIGA_SELECT })
@@ -36,11 +33,22 @@ const ultimos4 = (p: CobroDeLiga) => p.maskedPan?.match(/\d{4}$/)?.[0] ?? null
 export async function cardRefundDelPago(venueId: string, paymentId: string) {
   const cobro = await buscarCobro(venueId, paymentId)
   if (!cobro || !esDeLiga(cobro)) return undefined
+  const refunds = await listLigaCardRefunds(venueId, paymentId)
   return {
-    available: puedeIrALaTarjeta(cobro),
+    available: puedeIrALaTarjeta(cobro) && !refunds.some(r => r.status === 'REVERSED'),
     last4: ultimos4(cobro),
-    refunds: await listLigaCardRefunds(venueId, paymentId),
+    refunds,
   }
+}
+
+/** Con un rebote sin cerrar no sale otro: primero se dice cómo se le devolvió aquél. «Sólo anotarlo» sigue abierto. Bajo el candado del cobro. */
+async function exigirSinReboteAbierto(tx: Prisma.TransactionClient, paymentId: string) {
+  const rebote = await tx.onlineOrderCardRefund.findFirst({ where: { paymentId, status: 'REVERSED' }, select: { amountCents: true } })
+  if (!rebote) return
+  throw new ConflictError(
+    `El banco regresó un reembolso de $${pesos(rebote.amountCents)} de este cobro. Di primero, en el pago, cómo se lo devolviste.`,
+    'CARD_REFUND_REVERSAL_OPEN',
+  )
 }
 
 /** La cuenta de Stripe que cobró, como la dice hoy el canal; se guarda en la fila y ya no cambia. */
@@ -89,6 +97,7 @@ async function revisarReembolsoDeLiga(
     note: i.note,
     staffId: i.staffId,
     reglasBajoCandado: async (tx, bloqueado) => {
+      await exigirSinReboteAbierto(tx, paymentId)
       quedanCents = bloqueado.remainingBeforeCents
       devolucionesVistas = bloqueado.existingRefunds.map(r => r.id)
       if (i.devolucionesVistas) devolucionesVistasEnElCobro(bloqueado, i.devolucionesVistas)
@@ -158,6 +167,7 @@ export async function reembolsarLigaALaTarjeta(i: ReembolsoDeLiga): Promise<Card
     id = await prisma.$transaction(async tx => {
       const bloqueado = await bloquearCobroParaReembolso(tx, { venueId, paymentId, expectedOrderId: cobro.orderId })
       if (bloqueado.enCaminoALaTarjeta) throw reembolsoEnCaminoALaTarjeta(bloqueado.enCaminoALaTarjeta)
+      await exigirSinReboteAbierto(tx, paymentId)
       devolucionesVistasEnElCobro(bloqueado, i.devolucionesVistas)
       if (amountCents > bloqueado.remainingBeforeCents) {
         throw new BadRequestError(`De este cobro sólo quedan $${pesos(bloqueado.remainingBeforeCents)} por devolver.`)

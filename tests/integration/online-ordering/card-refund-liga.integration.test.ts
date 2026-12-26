@@ -42,6 +42,7 @@ jest.mock('@/services/dashboard/receipt.dashboard.service', () => ({
 }))
 
 const RUN = `${Date.now()}${Math.floor(Math.random() * 1e4)}`
+const SIN_ACCESO = Object.assign(new Error('la cuenta ya no da acceso'), { type: 'StripePermissionError', statusCode: 403 })
 const FOTO = { connectAccountId: 'acct_itest_A', sandboxMode: true, providerCode: 'STRIPE_CONNECT' }
 
 describe('Liga de pago — devolver a la tarjeta (integration, real DB)', () => {
@@ -637,6 +638,46 @@ describe('Liga de pago — devolver a la tarjeta (integration, real DB)', () => 
     })
   })
 
+  describe('con un rebote sin cerrar no sale otro reembolso a la tarjeta', () => {
+    const ABIERTO = {
+      statusCode: 409,
+      code: 'CARD_REFUND_REVERSAL_OPEN',
+      message: 'El banco regresó un reembolso de $500.00 de este cobro. Di primero, en el pago, cómo se lo devolviste.',
+    }
+    const disponible = async (l: Liga) => (await cardRefundDelPago(n.venueId, l.paymentId))!.available
+
+    it('🔴 ni se ofrece, ni en la vista previa, ni al confirmar; «Sólo anotarlo» sí, y al cerrarlo vuelve a salir', async () => {
+      const l = await liga()
+      const id = await rebote(l)
+      expect(await disponible(l)).toBe(false)
+      const solicitud = { venueId: n.venueId, paymentId: l.paymentId, amount: 10_000, reason: 'OTHER', staffId: n.duena }
+      await expect(vistaPreviaDeLiga(solicitud)).rejects.toMatchObject(ABIERTO)
+      await expect(pedir(l, { amount: 10_000, devolucionesVistas: await ids(l) })).rejects.toMatchObject(ABIERTO)
+      expect(await ids(l)).toHaveLength(1)
+      expect(await prisma.onlineOrderCardRefund.count({ where: { paymentId: l.paymentId } })).toBe(1)
+      expect(stripe.espias.refund).toHaveBeenCalledTimes(1)
+
+      await anotar(l, 10_000)
+      await cerrar(l, id, 'BANK_TRANSFER')
+      expect(await disponible(l)).toBe(true)
+      expect(await pedir(l, { amount: 10_000, devolucionesVistas: await ids(l) })).toMatchObject({ status: 'RECORDED' })
+    })
+
+    it('🔴 el banco lo regresa mientras se revisa el siguiente: bajo el candado tampoco sale', async () => {
+      const l = await liga()
+      const { cardRefundId } = await pedir(l)
+      const devolucionesVistas = await ids(l)
+      const leer = stripe.espias.getChargeRefunds.getMockImplementation()!
+      stripe.espias.getChargeRefunds.mockImplementationOnce(async (...a) => {
+        const estado = await leer(...a)
+        await rebotar(cardRefundId)
+        return estado
+      })
+      await expect(pedir(l, { amount: 10_000, devolucionesVistas })).rejects.toMatchObject(ABIERTO)
+      expect(stripe.espias.refund).toHaveBeenCalledTimes(1)
+    })
+  })
+
   describe('cerrar un rebote: «Ya se lo devolví en…»', () => {
     const salidas = (id: string) =>
       prisma.cashDrawerEvent.findMany({ where: { venueId: n.venueId, localId: `oocr-payout:${id}` }, take: 5 })
@@ -713,14 +754,46 @@ describe('Liga de pago — devolver a la tarjeta (integration, real DB)', () => 
         stripe.porFuera(l.pi, 30_000)
         await expect(cerrar(l, id, method)).rejects.toMatchObject({
           statusCode: 409,
-          code: 'EXTERNAL_REFUND_DETECTED',
-          message: expect.stringContaining('$300.00'),
+          code: 'REVERSAL_ALREADY_IN_STRIPE',
+          message:
+            'Este cobro ya tiene $300.00 reembolsados directo en tu Stripe: no le des los $500.00 otra vez. Anota primero ésos en el pago.',
         })
         expect(await laFila(id)).toMatchObject({ status: 'REVERSED', reversal: { resolvedAt: null } })
         await anotar(l, 30_000)
         expect(await cerrar(l, id, method)).toEqual({ status: 'RESOLVED', replay: false })
       },
     )
+
+    it('🔴 lo que hizo en su Stripe no cubre el rebote y ya no cabe anotarlo: dice que lo complete ahí, no que lo anote', async () => {
+      const l = await liga({ ventaCents: 120_000 })
+      const id = await rebote(l, 100_000)
+      await anotar(l, 20_000)
+      stripe.porFuera(l.pi, 60_000)
+      await expect(cerrar(l, id, 'CASH')).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'REVERSAL_ALREADY_IN_STRIPE',
+        message:
+          'Este cobro ya tiene $400.00 reembolsados directo en tu Stripe: no le des los $1000.00 otra vez. Completa ahí los $600.00 que faltan y elige «Directo en mi Stripe».',
+      })
+      stripe.porFuera(l.pi, 60_000)
+      await expect(cerrar(l, id, 'CASH')).rejects.toMatchObject({
+        message: expect.stringContaining('Si es éste, elige «Directo en mi Stripe».'),
+      })
+      expect(await cerrar(l, id, 'STRIPE')).toEqual({ status: 'RESOLVED', replay: false })
+    })
+
+    it('🔴 el Stripe con que se cobró ya no está conectado: en efectivo o transferencia sí se cierra; «directo en mi Stripe», no', async () => {
+      for (const method of ['CASH', 'BANK_TRANSFER'] as const) {
+        const l = await liga()
+        const id = await rebote(l)
+        stripe.alLeer = SIN_ACCESO
+        await expect(cerrar(l, id, 'STRIPE')).rejects.toMatchObject({ statusCode: 409, code: 'CHARGED_WITH_OTHER_STRIPE_ACCOUNT' })
+        expect((await laFila(id)).status).toBe('REVERSED')
+        expect(await cerrar(l, id, method)).toEqual({ status: 'RESOLVED', replay: false })
+        expect(await laFila(id)).toMatchObject({ status: 'RESOLVED', reversal: { resolvedMethod: method } })
+        stripe.normal()
+      }
+    })
 
     it('🔴 sin respuesta de Stripe no se cierra nada; ni el de otra liga, otra sucursal o uno que no rebotó', async () => {
       const [l, otra] = [await liga(), await liga()]
