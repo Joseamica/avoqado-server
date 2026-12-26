@@ -211,13 +211,13 @@
     {
       "paso": 5,
       "archivo": "avoqado-server/src/services/reservation/salonDeMesas.ts",
-      "linea": 254,
-      "cita": "return salon.mesas.some(m => m.capacity >= nueva.personas) && salon.seLePuedeDar(nueva)"
+      "linea": 259,
+      "cita": "return salon.mesas.some(m => m.capacity >= pedida.personas) && salon.seLePuedeDar({ ...pedida, fin: salon.hasta(pedida) })"
     },
     {
       "paso": 6,
       "archivo": "avoqado-server/src/controllers/public/reservation.public.controller.ts",
-      "linea": 962,
+      "linea": 966,
       "cita": "const classSlots = await availabilityService.getClassSessionSlots(venue.id, leadProductId, date!, onlinePercent, tz)"
     },
     {
@@ -266,12 +266,12 @@
     {
       "ruta": "Paso 1: con la reserva en línea apagada el SERVIDOR no la ofrece",
       "archivo": "avoqado-server/src/controllers/public/reservation.public.controller.ts",
-      "linea": 835
+      "linea": 839
     },
     {
       "ruta": "Paso 1: texto",
       "archivo": "avoqado-server/src/controllers/public/reservation.public.controller.ts",
-      "linea": 836
+      "linea": 840
     },
     {
       "ruta": "Paso 2: día cerrado = sin horarios",
@@ -296,7 +296,7 @@
     {
       "ruta": "Paso 3 (T11-7): la consulta de clases por día y servicio no usa el aviso mínimo, por eso la frase dice «de cita»",
       "archivo": "avoqado-server/src/controllers/public/reservation.public.controller.ts",
-      "linea": 962
+      "linea": 966
     },
     {
       "ruta": "Paso 4: cuándo se cuenta el personal",
