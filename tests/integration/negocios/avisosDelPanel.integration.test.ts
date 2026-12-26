@@ -97,9 +97,9 @@ const terminal = (s: SucursalDelPanel, name: string, datos: Terminal = {}) =>
     select: { id: true, name: true },
   })
 
-function rangosDe(sucursales: SucursalDelPanel[]): Map<string, RangoDeZona> {
+function rangosDe(sucursales: SucursalDelPanel[], ahora = T): Map<string, RangoDeZona> {
   const zonas = new Set(sucursales.map(s => s.timezone))
-  return new Map([...zonas].map(zona => [zona, periodoDelPanel({ period: 'today' }, zona, T)!]))
+  return new Map([...zonas].map(zona => [zona, periodoDelPanel({ period: 'today' }, zona, ahora)!]))
 }
 const avisos = (...sucursales: SucursalDelPanel[]) => avisosDelPanel(sucursales, rangosDe(sucursales), T)
 const son = (...items: PanelAlert[]) => ({ items, total: items.length })
@@ -271,6 +271,17 @@ describe('NO_SALES', () => {
     await cobros(enCancun, HOY, ['04:30']) // 3:30 en la CDMX, y allá ya es viernes
     // De más antiguo a más reciente: las 4:30 de Cancún y las 9:10 de Tijuana.
     expect(await avisos(enTijuana, enCancun)).toEqual(son(sinVentas(enCancun, '04:30', 5), sinVentas(enTijuana, '09:10', 5)))
+  })
+
+  it('si en la semana cambió el horario, compara por la hora del reloj', async () => {
+    const [lunes, elAnterior] = ['2025-03-10', '2025-03-03'] // en la frontera el reloj se adelantó el domingo 9
+    const [vendio, sinCobros] = [await sucursal({ timezone: TIJUANA }), await sucursal({ timezone: TIJUANA })]
+    for (const s of [vendio, sinCobros]) await cobros(s, elAnterior, ['11:00', '11:40', '12:00', '13:00', '14:00', '15:00'])
+    await cobros(vendio, lunes, ['11:40'])
+    const ahora = reloj('16:00', lunes, TIJUANA)
+    const { items } = await avisosDelPanel([vendio, sinCobros], rangosDe([vendio, sinCobros], ahora), ahora)
+    const aviso = { type: 'NO_SALES', venueId: sinCobros.id, since: reloj('11:00', lunes, TIJUANA).toISOString(), expected: 6 }
+    expect(items).toEqual([aviso, { ...aviso, venueId: vendio.id, since: reloj('11:40', lunes, TIJUANA).toISOString(), expected: 5 }])
   })
 })
 
