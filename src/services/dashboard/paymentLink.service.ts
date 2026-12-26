@@ -3342,9 +3342,6 @@ export async function createStripeCheckoutForPaymentLink(
     customerEmail?: string
     /** Custom field responses (validated against link.customFields). */
     customFieldResponses?: Record<string, string>
-    /** Base URL the customer returns to after Stripe checkout. Comes from the
-     *  public checkout site (avoqado-checkout / pay.avoqado.io). */
-    returnUrl?: string
   },
 ) {
   const paymentLink = await prisma.paymentLink.findUnique({
@@ -3413,11 +3410,10 @@ export async function createStripeCheckoutForPaymentLink(
 
   // 5. Build return URLs. Stripe substitutes {CHECKOUT_SESSION_ID} server-side
   //    so the success page can fetch session status from our API.
-  const checkoutBaseUrl = (input.returnUrl || process.env.CHECKOUT_BASE_URL || 'https://pay.avoqado.io').replace(/\/$/, '')
-  const sep = (u: string) => (u.includes('?') ? '&' : '?')
-  const baseReturn = `${checkoutBaseUrl}/${shortCode}`
-  const successUrl = `${baseReturn}${sep(baseReturn)}status=success&session_id={CHECKOUT_SESSION_ID}`
-  const cancelUrl = `${baseReturn}${sep(baseReturn)}status=cancelled`
+  //    hz:8c06746c:D1: la base la pone el SERVIDOR, nunca quien llama: la ruta es pública y podría mandar a un sitio falso a quien ya pagó.
+  const baseReturn = `${(process.env.CHECKOUT_BASE_URL || 'https://pay.avoqado.io').replace(/\/$/, '')}/${shortCode}`
+  const successUrl = `${baseReturn}?status=success&session_id={CHECKOUT_SESSION_ID}`
+  const cancelUrl = `${baseReturn}?status=cancelled`
 
   // 6. Create the Stripe checkout session via the provider
   const provider = getProvider(paymentLink.ecommerceMerchant)
