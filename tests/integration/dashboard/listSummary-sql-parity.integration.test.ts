@@ -873,6 +873,28 @@ describe('filter-options: valores distintos del venue, mismo alcance base que el
     expect(o.waiters.map(w => w.id).sort()).toEqual([ana, bruno].sort())
   })
 
+  // hz:0dc01bdd:D2 (Codex r2 #1): las canceladas no cuentan para las opciones. Sin el tipo del pago rápido, «Para llevar» no salía y una
+  // venta «Para llevar» cancelada no se podía filtrar.
+  it('un pago rápido deja «Para llevar» entre las opciones', async () => {
+    const rapida = await prisma.order.create({
+      data: {
+        venueId: otherVenueId,
+        orderNumber: `FAST-B-${suffix}`,
+        type: 'TAKEOUT',
+        status: 'COMPLETED',
+        subtotal: 1,
+        taxAmount: 0,
+        total: 1,
+      },
+      select: { id: true },
+    })
+    try {
+      expect(await getOrderFilterOptions(otherVenueId)).toMatchObject({ types: ['DINE_IN', 'TAKEOUT'], hasFastSales: true })
+    } finally {
+      await prisma.order.delete({ where: { id: rapida.id } })
+    }
+  })
+
   it('un venue sin órdenes: todo vacío y sin FAST', async () => {
     const o = await getOrderFilterOptions(otherVenueId)
     expect(o).toEqual({ statuses: ['COMPLETED'], types: ['DINE_IN'], hasFastSales: false, tables: [], waiters: [] })

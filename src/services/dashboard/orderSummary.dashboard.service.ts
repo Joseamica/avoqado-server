@@ -206,7 +206,7 @@ export async function getOrderFilterOptions(venueId: string): Promise<OrderFilte
     Array<{ statuses: string[] | null; types: string[] | null; fast: boolean | null; tableIds: string[] | null; staffIds: string[] | null }>
   >`
     SELECT array_agg(DISTINCT o."status"::text) AS "statuses",
-           array_agg(DISTINCT o."type"::text) FILTER (WHERE o."orderNumber" NOT LIKE 'FAST-%') AS "types",
+           array_agg(DISTINCT o."type"::text) AS "types",
            bool_or(o."orderNumber" LIKE 'FAST-%') AS "fast",
            array_agg(DISTINCT o."tableId") FILTER (WHERE o."tableId" IS NOT NULL) AS "tableIds",
            array_agg(DISTINCT COALESCE(o."servedById", o."createdById")) FILTER (WHERE COALESCE(o."servedById", o."createdById") IS NOT NULL) AS "staffIds"
