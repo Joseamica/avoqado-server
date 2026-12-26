@@ -2,6 +2,7 @@ import prisma from '../../utils/prismaClient'
 import { assertAttendanceEnabled } from '../dashboard/attendanceGate'
 import { assertFotoNoPrivada } from '../dashboard/fotoDeEntrada'
 import { conCandadoDeEntrada } from './candadoDeEntrada'
+import { cerrarEntrada } from '../mobile/time-entry.mobile.service'
 import { anotarSalidaQueNoSeUso, cerrarOlvidadasAntesDeChecar } from '../shared/salidaOlvidada'
 import { TimeEntryStatus } from '@prisma/client'
 import { BadRequestError, UnauthorizedError } from '../../errors/AppError'
@@ -160,28 +161,6 @@ export async function identifyByPin(venueId: string, pin: string) {
 }
 
 /**
- * Calculate total hours and break minutes for a time entry
- */
-function calculateHours(clockInTime: Date, clockOutTime: Date, breakMinutes: number): number {
-  const totalMinutes = (clockOutTime.getTime() - clockInTime.getTime()) / (1000 * 60)
-  const workMinutes = totalMinutes - breakMinutes
-  return Number((workMinutes / 60).toFixed(2))
-}
-
-/**
- * Calculate total break minutes from break records
- */
-function calculateTotalBreakMinutes(breaks: Array<{ startTime: Date; endTime: Date | null }>): number {
-  return breaks.reduce((total, brk) => {
-    if (brk.endTime) {
-      const minutes = (brk.endTime.getTime() - brk.startTime.getTime()) / (1000 * 60)
-      return total + minutes
-    }
-    return total
-  }, 0)
-}
-
-/**
  * Clock in a staff member
  */
 export async function clockIn(params: ClockInParams) {
@@ -264,83 +243,33 @@ export async function clockOut(params: ClockOutParams) {
   // «Salida olvidada»: el turno de un día ya terminado se cierra con su regla, no con la hora de hoy (los turnos de 267 h).
   await cerrarOlvidadasAntesDeChecar(staffId, 'SALIDA')
 
-  // Find active time entry
-  const timeEntry = await prisma.timeEntry.findFirst({
-    where: {
-      staffId,
-      venueId,
-      status: {
-        in: [TimeEntryStatus.CLOCKED_IN, TimeEntryStatus.ON_BREAK],
+  // La MISMA cuenta y el mismo candado del POS (hz:47a60776:D1): primero toma la checada y sólo entonces termina el descanso y suma las
+  // horas. Antes terminaba el descanso por fuera y, si el cierre automático ganaba, su hora ya había cambiado.
+  // Y sólo ESE turno: el que estaba abierto al llegar. Si mientras espera el candado se cerró y la persona ya entró otra vez, el nuevo no
+  // se toca (la TPV no dice cuál quería cerrar).
+  const abiertaAhora = { staffId, venueId, status: { in: [TimeEntryStatus.CLOCKED_IN, TimeEntryStatus.ON_BREAK] } }
+  const pedida = await prisma.timeEntry.findFirst({ where: abiertaAhora, select: { id: true } })
+  const cierre = await conCandadoDeEntrada(venueId, staffId, async tx => {
+    const abierta = pedida && (await tx.timeEntry.findFirst({ where: { ...abiertaAhora, id: pedida.id } }))
+    if (!abierta) return null
+    if (!(await cerrarEntrada(tx, abierta, { clockOutTime: new Date(), checkOutPhotoUrl, latitude, longitude, accuracy }))) return null
+    await tx.timeEntry.update({
+      where: { id: abierta.id },
+      data: {
+        depositPhotoUrl: depositPhotoUrl || null, // Bank deposit voucher at clock-out
+        checkoutSkipReason: skipReason || null, // Reason for skipping checkout photos
       },
-    },
-    include: {
-      breaks: true,
-    },
+    })
+    return abierta.id
   })
 
-  if (!timeEntry) {
-    // La regla la acababa de cerrar: la evidencia de esta salida se anota en esa checada y se dice qué pasó (Codex r1 #8).
+  if (!cierre) {
+    // La cerró la regla o el cierre automático (Codex r1 #8 y r2 #6): la evidencia de esta salida se anota en esa checada y se dice qué pasó.
     const yaOlvidada = await anotarSalidaQueNoSeUso({
       staffId,
       venueId,
       origen: 'PAX',
-      checkOutPhotoUrl,
-      depositPhotoUrl,
-      skipReason,
-      latitude,
-      longitude,
-      accuracy,
-    })
-    if (yaOlvidada) throw new BadRequestError(yaOlvidada, 'SALIDA_OLVIDADA')
-    throw new BadRequestError('El empleado no tiene entrada registrada')
-  }
-
-  // End any active break
-  const activeBreak = timeEntry.breaks.find(brk => brk.endTime === null)
-  if (activeBreak) {
-    await prisma.timeEntryBreak.update({
-      where: { id: activeBreak.id },
-      data: { endTime: new Date() },
-    })
-  }
-
-  // Refresh breaks to get updated data
-  const updatedBreaks = await prisma.timeEntryBreak.findMany({
-    where: { timeEntryId: timeEntry.id },
-  })
-
-  const totalBreakMinutes = calculateTotalBreakMinutes(updatedBreaks)
-  const clockOutTime = new Date()
-  const rawHours = calculateHours(timeEntry.clockInTime, clockOutTime, totalBreakMinutes)
-
-  // Decimal(5,2) in DB → max 999.99 hours (~41 days).
-  // If exceeded, the clock-in is corrupted/stale — cap it so the employee
-  // can still clock out and the entry is marked for admin review.
-  const MAX_HOURS = 999.99
-  const totalHours = Math.min(rawHours, MAX_HOURS)
-
-  // Update time entry with photo and GPS data. Condicional (Codex r2 #6): si el cierre automático («salida olvidada») la
-  // cerró mientras esta salida leía, no se pisa su cierre: la evidencia se anota en esa checada y se dice qué pasó.
-  const { count } = await prisma.timeEntry.updateMany({
-    where: { id: timeEntry.id, clockOutTime: null },
-    data: {
-      clockOutTime,
-      totalHours,
-      breakMinutes: Math.round(totalBreakMinutes),
-      status: TimeEntryStatus.CLOCKED_OUT,
-      checkOutPhotoUrl, // Store anti-fraud photo URL if provided
-      clockOutLatitude: latitude, // GPS latitude
-      clockOutLongitude: longitude, // GPS longitude
-      clockOutAccuracy: accuracy, // GPS accuracy in meters
-      depositPhotoUrl: depositPhotoUrl || null, // Bank deposit voucher at clock-out
-      checkoutSkipReason: skipReason || null, // Reason for skipping checkout photos
-    },
-  })
-  if (count !== 1) {
-    const yaOlvidada = await anotarSalidaQueNoSeUso({
-      staffId,
-      venueId,
-      origen: 'PAX',
+      timeEntryId: pedida?.id,
       checkOutPhotoUrl,
       depositPhotoUrl,
       skipReason,
@@ -352,7 +281,7 @@ export async function clockOut(params: ClockOutParams) {
   }
 
   return prisma.timeEntry.findUniqueOrThrow({
-    where: { id: timeEntry.id },
+    where: { id: cierre },
     include: {
       staff: {
         select: {
