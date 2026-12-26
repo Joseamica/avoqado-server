@@ -69,7 +69,7 @@
       ]
     },
     "android/clientes/agregar-cliente-a-la-venta": {
-      "sha256": "e3d50f321d4eade0f5116abe54ea452ee329d96103df42bb0a82b4cbca3c24a3",
+      "sha256": "b4780de01194078850dcb03b6e5bb93da9c9c248a7135db305d3d06c0e2a5c6b",
       "requiredPermissions": [
         "customers:read"
       ]
@@ -529,7 +529,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/cancelar-o-reagendar-cita": {
-      "sha256": "052ffb7349afe4714e3d5883d13c62f11f1ddb17687f4774188e42d2b4352452",
+      "sha256": "4e832318b41d4cb46e7ebed6cea063cb10c4fe9553118c408ccefc871bfec683",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -537,7 +537,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/crear-cita": {
-      "sha256": "86f92c623fe8574d539639fde7962594b392362b442a0fbc9346584e9e824331",
+      "sha256": "ae87df4c2a0f03f8bc5414d0bb64a55ef96b64a41173ca4ff7ad95771155e8c9",
       "requiredPermissions": [
         "reservations:read",
         "reservations:create",
@@ -2034,7 +2034,7 @@
       ]
     },
     "windows/clientes/agregar-cliente-a-la-venta": {
-      "sha256": "54bc82f777ffecd342394094a04cf1628536982b2c3c5f475d747b222ffbf6fd",
+      "sha256": "33b3558e6cc1c9fad0820f84f5ad333052106cf7d715fdbd81d22cdbeed0271f",
       "requiredPermissions": [
         "customers:read"
       ]
@@ -2493,7 +2493,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/cancelar-o-reagendar-cita": {
-      "sha256": "ca43288308a6663284ff7a51eebc77703f2e68d828db0cdab61eca3a5f7f92d9",
+      "sha256": "fea6a9867fe333f723ed77d711653061996daeebbc2de1cb28bbbd56738e9fb0",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -2501,7 +2501,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/crear-cita": {
-      "sha256": "b11a348a69396c8675687b29d24697991c5425b21a3223d93e0d23ca468b846f",
+      "sha256": "0df4305ee84e2bfb41c17826c0f736e9325867ae45046ee2ee842b435467b218",
       "requiredPermissions": [
         "reservations:create",
         "customers:read",
