@@ -8,7 +8,7 @@ import { withDeadlockRetry, withSerializableRetry } from '../../utils/serializab
 import { retry, shouldRetryDbConnectionError } from '../../utils/retry'
 import { assertPostingFence, PostingFence } from '../inventory/postingFence'
 import { COSTO_POR_UNIDAD_MAXIMO, DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
-import { corregirAlPagarDeudaEnTx, escribirCorreccionEnTx, sumarFaltanteEnTx } from '../inventory/deudaConValor'
+import { corregirAlPagarDeudaEnTx, escribirCorreccionEnTx, sumarFaltanteEnTx, valerLoQueCubreEnTx } from '../inventory/deudaConValor'
 import { centavos, importeInicial, proporcion, repartirEntrada, tomarDelLote } from '../inventory/importeDelLote'
 import { modoDeLotesEnTx } from '../inventory/modoDeLotes'
 import { TOPE_DEL_IMPORTE_A_CENTAVOS } from '../inventory/precisionDelInventario'
@@ -185,6 +185,17 @@ export async function leerSaldoConCandado(tx: Prisma.TransactionClient, venueId:
   return filas.length > 0 ? new Decimal(filas[0].currentStock) : null
 }
 
+/** El candado de `bloquearLotesSinEsperar`, con el 55P03 tal cual: para una transacción que se repite sola ante un lote ocupado. */
+export async function tomarLotesSinEsperar(tx: Prisma.TransactionClient, venueId: string, batchIds: string[]): Promise<void> {
+  if (batchIds.length === 0) return
+  await tx.$queryRaw`
+    SELECT id FROM "StockBatch"
+    WHERE id IN (${Prisma.join([...batchIds].sort())}) AND "venueId" = ${venueId}
+    ORDER BY id
+    FOR NO KEY UPDATE NOWAIT
+  `
+}
+
 /**
  * Regla de candados del inventario para quien toca lotes YA EXISTENTES fuera de la venta (Codex D14 r4 #1): primero el insumo
  * (`leerSaldoConCandado`, que puede esperar porque todavía no tiene nada tomado) y DESPUÉS los lotes, sin esperar. La venta va
@@ -193,14 +204,8 @@ export async function leerSaldoConCandado(tx: Prisma.TransactionClient, venueId:
  * no choca con la llave foránea del movimiento de una reversa (el `FOR KEY SHARE` de Codex D14 r3 #1).
  */
 export async function bloquearLotesSinEsperar(tx: Prisma.TransactionClient, venueId: string, batchIds: string[]): Promise<void> {
-  if (batchIds.length === 0) return
   try {
-    await tx.$queryRaw`
-      SELECT id FROM "StockBatch"
-      WHERE id IN (${Prisma.join([...batchIds].sort())}) AND "venueId" = ${venueId}
-      ORDER BY id
-      FOR NO KEY UPDATE NOWAIT
-    `
+    await tomarLotesSinEsperar(tx, venueId, batchIds)
   } catch (error) {
     const texto = error instanceof Error ? error.message : String(error)
     const codigo = (error as { meta?: { code?: unknown } } | null)?.meta?.code
@@ -623,7 +628,8 @@ export async function crearLoteEnTx(venueId: string, rawMaterialId: string, data
       pagado,
       importe: conImporte.valorPagado.add(conImporte.remainingValue),
       valorPagado: conImporte.valorPagado,
-      esRegreso: data.esRegreso,
+      traePrecio: data.esRegreso,
+      lote: batch.id,
       reference: batchNumber,
     })
   }
@@ -807,18 +813,27 @@ export function calculateFIFOAllocations(
   }
 }
 
-/** El lote nació de una venta cancelada, un reembolso o un vale cancelado: si vale $0 es porque así salió, no porque falte capturar su precio. */
-async function nacioDeUnRegreso(tx: Prisma.TransactionClient, rawMaterialId: string, batchId: string): Promise<boolean> {
-  const [{ si }] = await tx.$queryRaw<Array<{ si: boolean }>>`
-    SELECT EXISTS (
-      SELECT 1 FROM "RawMaterialMovement" m
-      WHERE m."rawMaterialId" = ${rawMaterialId} AND m."batchId" = ${batchId} AND m.quantity > 0
-        AND (EXISTS (SELECT 1 FROM "Order" o WHERE o.id = m.reference)
-          OR EXISTS (SELECT 1 FROM "Payment" p WHERE p.id = m.reference)
-          OR EXISTS (SELECT 1 FROM "AreaTicketInventoryReservation" r WHERE r."reversalMovementId" = m.id))
-    ) AS si
+/**
+ * Al lote le falta capturar su precio (founder, 5-dic: $0 es costo no capturado). La única definición, para deshacer y para liberar. No le
+ * falta al que trae precio y el redondeo dejó en $0.00, ni al que NACIÓ de una venta cancelada, un reembolso o un vale cancelado: vale $0
+ * porque así salió. Lo dice su PRIMER movimiento: uno sin precio también recibe cancelaciones después (Codex código r4 #2).
+ */
+async function leFaltaPrecio(
+  tx: Prisma.TransactionClient,
+  lote: { id: string; costPerUnit: Decimal; remainingValue?: Decimal | null },
+): Promise<boolean> {
+  if (!lote.costPerUnit.isZero() || !lote.remainingValue?.isZero()) return false
+  const [primero] = await tx.$queryRaw<Array<{ esRegreso: boolean }>>`
+    SELECT m.quantity > 0
+       AND (EXISTS (SELECT 1 FROM "Order" o WHERE o.id = m.reference)
+         OR EXISTS (SELECT 1 FROM "Payment" p WHERE p.id = m.reference)
+         OR EXISTS (SELECT 1 FROM "AreaTicketInventoryReservation" r WHERE r."reversalMovementId" = m.id)) AS "esRegreso"
+      FROM "RawMaterialMovement" m
+     WHERE m."batchId" = ${lote.id}
+     ORDER BY m."createdAt", m.id
+     LIMIT 1
   `
-  return si
+  return !primero?.esRegreso
 }
 
 /**
@@ -1023,15 +1038,26 @@ export async function deductStockFIFOInTx(
     })
 
     let costo = allocation.costImpact
+    let real = allocation.costImpact
     if (usado && allocation.batchId !== primero) {
       const q = allocation.quantityToDeduct
       const anotado = prendido ? proporcion(usado.valor, usado.cantidad, q) : usado.valor.mul(q).div(usado.cantidad)
       usado = { cantidad: usado.cantidad.sub(q), valor: usado.valor.sub(anotado) }
-      // Un lote que entró en $0 no trae precio (founder, 5-dic): cubre sin corregir. Uno con precio que hoy vale $0 sí corrige: lo dejó así
-      // el redondeo, o lo que tiene regresó de una venta sin costo (Codex código r3 #1).
-      const lote = lockedBatches.find(b => b.id === allocation.batchId)!
-      const sinPrecio = lote.costPerUnit.isZero() && lote.remainingValue?.isZero() && !(await nacioDeUnRegreso(tx, rawMaterialId, lote.id))
-      if (prendido && !sinPrecio) costo = anotado
+      if (prendido) {
+        costo = anotado
+        if (await leFaltaPrecio(tx, lockedBatches.find(b => b.id === allocation.batchId)!)) {
+          real = anotado
+          await valerLoQueCubreEnTx(tx, {
+            venueId,
+            rawMaterialId,
+            unit: rawMaterial.unit,
+            lote: allocation.batchId,
+            saldo: previousStock,
+            valor: anotado,
+            createdBy: metadata.createdBy,
+          })
+        }
+      }
     }
 
     // Create movement record for this batch allocation
@@ -1068,7 +1094,7 @@ export async function deductStockFIFOInTx(
       rawMaterialId,
       unit: rawMaterial.unit,
       saldo: newStock,
-      real: allocation.costImpact,
+      real,
       provisional: costo,
       batchId: allocation.batchId,
       reference: metadata.reference,
@@ -1593,6 +1619,8 @@ export async function releaseBatchFromQuarantine(venueId: string, batchId: strin
               pagado,
               importe: partes.valorPagado.add(partes.valorDelLote),
               valorPagado: partes.valorPagado,
+              traePrecio: !(await leFaltaPrecio(tx, { id: batchId, costPerUnit: batch.costPerUnit, remainingValue: importe })),
+              lote: batchId,
               reference: batch.batchNumber,
             })
           }

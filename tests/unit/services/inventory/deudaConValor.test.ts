@@ -18,14 +18,14 @@ const pago = (
   pagado: string,
   valorPagado: string,
   g: ReturnType<typeof guardada>,
-  { esRegreso = false, importe = valorPagado } = {},
+  { traePrecio = false, importe = valorPagado } = {},
 ) => {
   const r = pagarConValor({
     saldoAntes: N(saldoAntes),
     pagado: N(pagado),
     importe: N(importe),
     valorPagado: N(valorPagado),
-    esRegreso,
+    traePrecio,
     guardada: g,
   })
   return { queda: deuda(r.deuda), real: r.real.toFixed(2), provisional: r.provisional.toFixed(2) }
@@ -100,7 +100,7 @@ describe('lo que salió sin existencia, con su valor (D41 v6)', () => {
     })
 
     it('el regreso de una venta que salió a $0 sí vale $0', () => {
-      expect(pago('-2', '1', '0', guardada('2', '25'), { esRegreso: true })).toEqual({
+      expect(pago('-2', '1', '0', guardada('2', '25'), { traePrecio: true })).toEqual({
         queda: ['1', '12.50'],
         real: '0.00',
         provisional: '12.50',
@@ -127,7 +127,7 @@ describe('lo que salió sin existencia, con su valor (D41 v6)', () => {
       if (saldo.isNegative() ? azar(3) : !azar(3)) {
         const pagado = Prisma.Decimal.min(Prisma.Decimal.max(saldo.neg(), 0), cantidad)
         const { valorPagado, valorDelLote } = repartirEntrada(importe, cantidad, pagado)
-        const r = pagarConValor({ saldoAntes: saldo, pagado, importe, valorPagado, esRegreso: false, guardada: g })
+        const r = pagarConValor({ saldoAntes: saldo, pagado, importe, valorPagado, traePrecio: false, guardada: g })
         // Una entrada a $0.00 no trae precio: paga y no corrige, así que lo pagado se queda en el costo de ventas.
         if (importe.isZero()) entro = entro.add(r.provisional)
         costoDeVentas = costoDeVentas.add(r.real).sub(r.provisional)

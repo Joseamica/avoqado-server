@@ -380,9 +380,23 @@ export async function reverseSalePostingEnTx(
       cantidadSinCosto: Prisma.Decimal
     }
   >()
+  // Los lotes se toman aquí, en el orden en que los toman la venta y la salida de traslados (fecha de recepción, luego id).
+  // Prendido, el mismo candado trae lo que hace falta para sumarle su importe (apagado, `Prisma.empty`: el SQL de hoy).
+  const susLotes = [...new Set(devolver.materia.flatMap(m => m.batchId ?? []))]
+  const estadoDelLote = new Map<string, LoteBloqueado>()
+  if (susLotes.length > 0) {
+    const importeDelLote = prendido ? Prisma.sql`, "remainingQuantity", "costPerUnit", "remainingValue"` : Prisma.empty
+    const bloqueados = await tx.$queryRaw<LoteBloqueado[]>`
+      SELECT id, status, "expirationDate", "batchNumber"${importeDelLote} FROM "StockBatch"
+      WHERE id IN (${Prisma.join(susLotes)}) AND "venueId" = ${venueId}
+      ORDER BY "receivedDate" ASC, id ASC
+      FOR UPDATE
+    `
+    for (const b of bloqueados) estadoDelLote.set(b.id, b)
+  }
   // El lote de una producción DESHECHA no recibe nada: esa tanda no se hizo, y lo que se vendió de ella ya se debe o ya lo cubrió otro lote.
-  // Regresa como lo que salió sin lote. Al suyo, si ya venció, se perdía la pieza (Codex código r3 #2 de hz:77bc0e80:D41).
-  const susLotes = devolver.materia.flatMap(m => m.batchId ?? [])
+  // Regresa como lo que salió sin lote. Al suyo, si ya venció, se perdía la pieza (Codex código r3 #2 de hz:77bc0e80:D41). 🔴 Se pregunta
+  // con los lotes ya tomados: «Deshacer producción» toma el suyo, así que ya terminó o espera a ésta (Codex código r4 #1).
   const deshechos = susLotes.length
     ? await tx.$queryRaw<Array<{ batchId: string }>>`
         SELECT i->>'batchId' AS "batchId" FROM "InventoryProductionRun" r, jsonb_array_elements(r.result->'items') i
@@ -416,20 +430,7 @@ export async function reverseSalePostingEnTx(
     a.rawMaterialId === b.rawMaterialId ? (a.batchId ?? '').localeCompare(b.batchId ?? '') : a.rawMaterialId.localeCompare(b.rawMaterialId),
   )
   const lotes = devoluciones.filter(d => d.batchId)
-  const estadoDelLote = new Map<string, LoteBloqueado>()
   const fueraDeLaVenta = new Map<string, { batchNumber: string; estado: 'retenido' | 'caducado' }>()
-  if (lotes.length > 0) {
-    // Se toman en el orden en que los toman la venta y la salida de traslados (fecha de recepción, luego id).
-    // Prendido, el mismo candado trae lo que hace falta para sumarle su importe (apagado, `Prisma.empty`: el SQL de hoy).
-    const importeDelLote = prendido ? Prisma.sql`, "remainingQuantity", "costPerUnit", "remainingValue"` : Prisma.empty
-    const bloqueados = await tx.$queryRaw<LoteBloqueado[]>`
-      SELECT id, status, "expirationDate", "batchNumber"${importeDelLote} FROM "StockBatch"
-      WHERE id IN (${Prisma.join(lotes.map(d => d.batchId!))}) AND "venueId" = ${venueId}
-      ORDER BY "receivedDate" ASC, id ASC
-      FOR UPDATE
-    `
-    for (const b of bloqueados) estadoDelLote.set(b.id, b)
-  }
   for (const d of lotes) {
     const lote = estadoDelLote.get(d.batchId!)
     const destino = lote ? destinoDeLoDevuelto(lote) : 'A_LA_VENTA'
@@ -529,7 +530,7 @@ export async function reverseSalePostingEnTx(
         pagado,
         importe,
         valorPagado,
-        esRegreso: true,
+        traePrecio: true,
       })
     }
 

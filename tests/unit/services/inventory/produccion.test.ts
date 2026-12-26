@@ -17,7 +17,11 @@ import {
 } from '@/services/inventory/produccion.service'
 
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
-jest.mock('@/services/dashboard/fifoBatch.service', () => ({ crearLoteEnTx: jest.fn(), deductStockFIFOInTx: jest.fn() }))
+jest.mock('@/services/dashboard/fifoBatch.service', () => ({
+  crearLoteEnTx: jest.fn(),
+  deductStockFIFOInTx: jest.fn(),
+  tomarLotesSinEsperar: jest.fn(),
+}))
 jest.mock('@/config/logger', () => ({ __esModule: true, default: { info: jest.fn(), warn: jest.fn(), error: jest.fn() } }))
 
 const tx = {

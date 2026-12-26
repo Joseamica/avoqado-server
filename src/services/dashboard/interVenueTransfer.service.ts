@@ -1348,6 +1348,7 @@ export async function receiveInterVenueTransfer(
                 pagado,
                 importe: entrada.valor,
                 valorPagado: entrada.valor.sub(valorDelLote ?? 0),
+                lote: destinationBatchId,
                 reference: destinationBatchNumber(transfer.number, item.id, allocation.allocationOrder),
               })
             }

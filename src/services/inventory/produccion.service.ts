@@ -12,7 +12,7 @@ import { createHash } from 'crypto'
 import { BatchStatus, Prisma, RawMaterialMovementType, Unit } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import AppError, { ConflictError, NotFoundError } from '@/errors/AppError'
-import { crearLoteEnTx, deductStockFIFOInTx } from '@/services/dashboard/fifoBatch.service'
+import { crearLoteEnTx, deductStockFIFOInTx, tomarLotesSinEsperar } from '@/services/dashboard/fifoBatch.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { withDeadlockRetry, withSerializableRetry } from '@/utils/serializableRetry'
 import { centavos } from '@/services/inventory/importeDelLote'
@@ -556,6 +556,13 @@ export async function deshacerProduccion(
       // siempre una fuera. `caducado`: lo que sigue en un lote caducado ya no está en la existencia; no se vuelve a quitar ni se debe.
       type DeLaCorrida = { caducado: Prisma.Decimal; loUsado?: { cantidad: Prisma.Decimal; valor: Prisma.Decimal } }
       const lotes = new Map<string, DeLaCorrida>()
+      // 🔴 También el agotado o caducado, que el FIFO no toma: una cancelación que ya iba a regresarle su pieza termina antes, o ve esta
+      // producción deshecha (Codex código r4 #1). Ocupado, la transacción se repite completa.
+      await tomarLotesSinEsperar(
+        tx,
+        venueId,
+        renglones.flatMap(i => i.batchId ?? []),
+      )
       for (const i of renglones) {
         const lote = i.batchId
           ? await tx.stockBatch.findUnique({

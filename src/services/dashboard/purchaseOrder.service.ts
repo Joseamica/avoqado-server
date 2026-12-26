@@ -3133,6 +3133,7 @@ export async function applyItemReceiveStatusInTx(
         pagado,
         importe: conImporte.valorPagado.add(conImporte.remainingValue),
         valorPagado: conImporte.valorPagado,
+        lote: newBatch.id,
         reference: batchNumber,
       })
     }
