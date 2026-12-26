@@ -167,12 +167,7 @@ async function registrarEntrada(
  * terminó el sistema al cerrar el turno o si alguien marcó un regreso más tarde en otro aparato (vale el primero). Si a esa hora no estaba en
  * descanso, contesta bien y no cambia nada. Por eso da lo mismo en qué orden suban dos aparatos.
  */
-async function registrarRegreso(
-  q: Quien,
-  llave: string,
-  { hora, delAparato }: { hora: Date; delAparato: boolean },
-  llegada: Date,
-) {
+async function registrarRegreso(q: Quien, llave: string, { hora, delAparato }: { hora: Date; delAparato: boolean }, llegada: Date) {
   let cerradas: SalidaOlvidadaCerrada[] = []
   const resultado = await prisma.$transaction(async tx => {
     await candadoDeLaChecada(tx, q.staffId)
@@ -198,7 +193,13 @@ async function registrarRegreso(
     })
     const id =
       descanso?.timeEntryId ??
-      (await tx.timeEntry.findFirst({ where: { ...q, clockInTime: { lte: hora } }, orderBy: { clockInTime: 'desc' }, select: { id: true } }))?.id
+      (
+        await tx.timeEntry.findFirst({
+          where: { ...q, clockInTime: { lte: hora } },
+          orderBy: { clockInTime: 'desc' },
+          select: { id: true },
+        })
+      )?.id
     if (!id) throw new NotFoundError('No tienes entrada registrada.', 'ENTRADA_NO_ENCONTRADA')
     // La checada primero y el descanso después, como todos los que cierran un turno. Con su fila tomada, la PAX y el cierre automático
     // (que no usan el candado de la persona) esperan, y lo que se lee aquí ya no cambia.
