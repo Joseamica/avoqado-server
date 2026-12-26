@@ -342,14 +342,11 @@ export class AutoClockOutJob {
   ): Promise<boolean> {
     const now = new Date()
 
-    // Calculate break minutes (only completed breaks)
-    const breakMinutes = entry.breaks.reduce((total, b) => {
-      if (b.endTime) {
-        const breakDuration = (b.endTime.getTime() - b.startTime.getTime()) / (1000 * 60)
-        return total + breakDuration
-      }
-      return total
-    }, 0)
+    // Calculate break minutes. A break still open ends with this clock-out, so it counts until `now` (never negative).
+    const breakMinutes = entry.breaks.reduce(
+      (total, b) => total + Math.max(0, (b.endTime ?? now).getTime() - b.startTime.getTime()) / (1000 * 60),
+      0,
+    )
 
     // Calculate total hours worked (clock out - clock in - breaks)
     const totalMinutes = (now.getTime() - entry.clockInTime.getTime()) / (1000 * 60) - breakMinutes

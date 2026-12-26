@@ -321,6 +321,63 @@ describe('AutoClockOutJob', () => {
     })
   })
 
+  // El descanso que sigue abierto termina con la salida automática: cuenta hasta esa hora, como en el POS y en «salida
+  // olvidada» (hz:47a60776:D1). Antes se guardaba 22:00–23:00 pero esa hora se pagaba.
+  describe('Descanso abierto al cerrar', () => {
+    const hora = (hhmm: string) => new Date(`2026-08-24T${hhmm}:00.000-06:00`)
+    const venue = { id: 'venue-1', name: 'Negocio de prueba', timezone: 'America/Mexico_City' }
+    const horaFija = [{ autoClockOutEnabled: true, autoClockOutTime: '23:00', venue }]
+    const maximoDeHoras = [{ maxShiftDurationEnabled: true, maxShiftDurationHours: 7, venue }]
+
+    beforeEach(() => jest.useFakeTimers({ now: hora('23:00') }))
+    afterEach(() => jest.useRealTimers())
+
+    const casos: Array<[string, Array<[string, string | null]>, number, number]> = [
+      ['uno abierto cuenta hasta la salida', [['22:00', null]], 60, 7],
+      [
+        'uno terminado más uno abierto',
+        [
+          ['18:00', '18:30'],
+          ['22:00', null],
+        ],
+        90,
+        6.5,
+      ],
+      ['uno terminado, igual que antes', [['18:00', '18:30']], 30, 7.5],
+      ['sin descansos, igual que antes', [], 0, 8],
+      ['uno que empieza después de la salida nunca suma horas', [['23:05', null]], 0, 8],
+    ]
+
+    describe.each([
+      ['hora fija', horaFija, []],
+      ['máximo de horas', [], maximoDeHoras],
+    ])('por %s', (_regla, fija, maximo) => {
+      it.each(casos)('%s', async (_caso, descansos, minutosDeDescanso, horas) => {
+        prismaMock.venueSettings.findMany.mockResolvedValueOnce(fija).mockResolvedValueOnce(maximo)
+        prismaMock.timeEntry.findMany.mockResolvedValueOnce([
+          {
+            id: 'entry-1',
+            clockInTime: hora('15:00'),
+            staff: { firstName: 'Ana', lastName: 'Prueba' },
+            breaks: descansos.map(([inicio, fin], i) => ({ id: `break-${i}`, startTime: hora(inicio), endTime: fin && hora(fin) })),
+          },
+        ])
+        prismaMock.timeEntry.updateMany.mockResolvedValue({ count: 1 })
+        prismaMock.timeEntryBreak.updateMany.mockResolvedValue({ count: 1 })
+
+        await job.runNow()
+
+        expect(prismaMock.timeEntry.updateMany).toHaveBeenCalledTimes(1)
+        const { data } = prismaMock.timeEntry.updateMany.mock.calls[0][0] as any
+        expect(data.clockOutTime).toEqual(hora('23:00'))
+        expect({ breakMinutes: data.breakMinutes, totalHours: Number(data.totalHours) }).toEqual({
+          breakMinutes: minutosDeDescanso,
+          totalHours: horas,
+        })
+      })
+    })
+  })
+
   describe('isWithinClockOutWindow', () => {
     it('should return true when current time is within 15 minutes of configured time', () => {
       // Create a job instance and test the private method
