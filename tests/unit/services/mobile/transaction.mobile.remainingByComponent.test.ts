@@ -18,7 +18,10 @@ import prisma from '@/utils/prismaClient'
 import * as refundService from '@/services/dashboard/refund.dashboard.service'
 import { getTransactionDetail } from '@/services/mobile/transaction.mobile.service'
 
-jest.mock('@/services/dashboard/refund.dashboard.service', () => ({ listRefundsForPayment: jest.fn() }))
+jest.mock('@/services/dashboard/refund.dashboard.service', () => ({
+  listRefundsForPayment: jest.fn(),
+  devueltoParaElDetalle: jest.fn(async () => new Map()),
+}))
 
 const prismaMock = prisma as any
 const listRefunds = refundService.listRefundsForPayment as jest.Mock
@@ -160,6 +163,8 @@ describe('getTransactionDetail · saldo reembolsable por componente', () => {
       processorData: { originalPaymentId: 'pay_1', refundedItems: [{ orderItemId: 'oi_1', quantity: 1, amountCents: 5000 }] },
     }
     listRefunds.mockResolvedValue([fallido])
+    // Qué cuenta como devuelto lo decide `refundedItemsOfOrder` (con base real: `devolverDesdeOtroCobro.integration.test.ts`).
+    ;(refundService.devueltoParaElDetalle as jest.Mock).mockResolvedValueOnce(new Map([['oi_1', { quantity: 1, amountCents: 5000 }]]))
     const detalle = await getTransactionDetail('venue_1', 'pay_1')
     expect(detalle.remainingRefundable).toBe(220) // el dinero: el FAILED no cuenta
     expect(detalle.items[0]).toMatchObject({ refundedQty: 1, remainingQty: 2 }) // la pieza: el FAILED sí reserva

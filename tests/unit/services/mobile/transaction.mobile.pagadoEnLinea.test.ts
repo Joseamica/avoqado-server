@@ -7,7 +7,10 @@ import * as refundService from '@/services/dashboard/refund.dashboard.service'
 import { getTransactionDetail, getTransactions } from '@/services/mobile/transaction.mobile.service'
 import { MENSAJE_PAGO_EN_LINEA_SE_DEVUELVE_POR_LA_RESERVA } from '@/services/reservation/reservationPrepaymentPredicates'
 
-jest.mock('@/services/dashboard/refund.dashboard.service', () => ({ listRefundsForPayment: jest.fn() }))
+jest.mock('@/services/dashboard/refund.dashboard.service', () => ({
+  listRefundsForPayment: jest.fn(),
+  devueltoParaElDetalle: jest.fn(async () => new Map()),
+}))
 jest.mock('@/services/exchanges/exchangeDetail', () => ({
   exchangeDetailFields: jest.fn(async () => ({ fields: {}, itemExtras: new Map() })),
 }))

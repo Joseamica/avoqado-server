@@ -1,5 +1,5 @@
 // src/services/shared/nombreDelPago.ts
-import { DeliveryProvider } from '@prisma/client'
+import { DeliveryProvider, type Prisma } from '@prisma/client'
 import { deliveryTenderLabel } from '../delivery-channels/core/deliveryTenderLabels'
 
 type PagoConNombre = { method: string; tenderLabel?: string | null; externalSource?: string | null }
@@ -20,6 +20,33 @@ function nombreDeLaFuente(fuente: string | null | undefined): string | null {
  */
 export const nombreDelPago = (p: PagoConNombre): string | null =>
   p.tenderLabel?.trim() || (p.method === 'OTHER' ? nombreDeLaFuente(p.externalSource) : null)
+
+/**
+ * hz:801a9cf9:D6: el reembolso de un pedido de app, o de la tarjeta de otra terminal, decía «Otro»: su fila no guarda de dónde vino el
+ * cobro. Regresa los mismos pagos y, sólo a los reembolsos `OTHER` sin nombre, les pone el del cobro que devuelven o, si tampoco lo dice
+ * (el contracargo de la app no guarda cuál fue), el de su forma de pago. Pásalos por aquí antes de `nombreDelPago` o `nombreEnElRecibo`.
+ *
+ * Se LEE en vez de escribirse en la fila: así también sale en los reembolsos viejos y no se parte el renglón de la app en el turno del
+ * panel (`buildPaymentBreakdown` agrupa por el texto guardado). El cobro presta su nombre sólo si el dinero regresó por el MISMO medio
+ * (mismo método y misma forma de pago). Una consulta, acotada por los pagos que recibe.
+ */
+export async function conNombreDelCobro<T extends PagoConNombre & { id: string; type: string | null }>(
+  db: Pick<Prisma.TransactionClient, '$queryRaw'>,
+  venueId: string,
+  pagos: T[],
+): Promise<T[]> {
+  const sinNombre = pagos.filter(p => p.type === 'REFUND' && p.method === 'OTHER' && !nombreDelPago(p)).map(p => p.id)
+  if (sinNombre.length === 0) return pagos
+  const filas = await db.$queryRaw<{ id: string; tenderLabel: string | null; externalSource: string | null; formaDePago: string | null }[]>`
+    SELECT r.id, o."tenderLabel", o."externalSource", t.name AS "formaDePago"
+    FROM "Payment" r
+    LEFT JOIN "Payment" o ON o.id = r."processorData" ->> 'originalPaymentId' AND o."venueId" = r."venueId"
+      AND o.method = r.method AND o."tenderTypeId" IS NOT DISTINCT FROM r."tenderTypeId"
+    LEFT JOIN "VenueTenderType" t ON t.id = r."tenderTypeId" AND t."venueId" = r."venueId"
+    WHERE r."venueId" = ${venueId} AND r.id = ANY(${sinNombre}::text[])`
+  const nombres = new Map(filas.map(f => [f.id, nombreDelPago({ ...f, method: 'OTHER' }) ?? f.formaDePago]))
+  return pagos.map(p => ({ ...p, tenderLabel: nombres.get(p.id) ?? p.tenderLabel }))
+}
 
 /**
  * hz:86fd7984:D1: el nombre que congela el recibo digital, o nada. Sólo cuando el método es `OTHER`, que por sí solo no le dice nada al

@@ -11,10 +11,13 @@ jest.mock('@/services/email.service', () => ({
 
 import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
+import { logAction } from '@/services/dashboard/activity-log.service'
+import { rescheduleReservation as publicRescheduleReservation } from '@/controllers/public/reservation.public.controller'
 import { createReservation, rescheduleAppointmentReservation, updateReservation } from '@/services/dashboard/reservation.dashboard.service'
 import { countAppointmentOccupancy, getAvailableSlots } from '@/services/dashboard/reservationAvailability.service'
-import { getReservationSettings } from '@/services/dashboard/reservationSettings.service'
+import * as reservationSettingsService from '@/services/dashboard/reservationSettings.service'
 import { mintRescheduleAppointmentHold } from '@/services/reservation/appointmentSlotHold.service'
+import { sendReservationRescheduleWhatsApp } from '@/services/whatsapp.service'
 
 const fixtureKey = `slot-holds-${process.pid}-${Date.now()}`
 const inspector = new PrismaClient()
@@ -322,28 +325,217 @@ describe('reschedule SlotHold PostgreSQL contract', () => {
     expect(stored.heldForReservationId).toBe(reservation.id)
   })
 
-  it('allows exactly one winner when two consumers race for the same tagged hold', async () => {
-    const reservation = await createAppointmentReservation()
-    const target = futureWindow(27)
-    const hold = await mintRescheduleAppointmentHold({
-      venueId,
-      reservationId: reservation.id,
-      requestedStartsAt: target.startsAt,
+  // hz:dfe25992:D31: la clienta confirma, se cae la conexión y la confirmación llega dos veces (Chrome la repite solo) o la repite ella.
+  describe('a confirmation that repeats', () => {
+    const appointmentWithPhone = async (window?: Window) => {
+      const reservation = await createAppointmentReservation({ window })
+      return prisma.reservation.update({ where: { id: reservation.id }, data: { guestPhone: '+5215500000000' } })
+    }
+    const mint = (reservationId: string, startsAt: Date) =>
+      mintRescheduleAppointmentHold({ venueId, reservationId, requestedStartsAt: startsAt })
+    const isLive = async (holdId: string) => (await inspector.slotHold.count({ where: { id: holdId } })) === 1
+    // `xmin` cambia con cada escritura de la fila: igual = nadie la volvió a guardar.
+    const rowVersion = async (id: string) =>
+      (await inspector.$queryRaw<{ v: string }[]>`SELECT xmin::text AS v FROM "Reservation" WHERE id = ${id}`)[0].v
+    /** Avisos a la clienta y renglones de bitácora (en integración, `logAction` está simulado). */
+    const sideEffects = (reservationId: string) => ({
+      notices: jest.mocked(sendReservationRescheduleWhatsApp).mock.calls.length,
+      logRows: jest.mocked(logAction).mock.calls.filter(([c]) => c.action === 'RESERVATION_RESCHEDULED' && c.entityId === reservationId)
+        .length,
+    })
+    /** Como la manda la página: por la liga de la clienta. */
+    const confirmThroughLink = async (cancelSecret: string, body: { startsAt: string; holdId?: string }) => {
+      const res = { json: jest.fn() }
+      const next = jest.fn()
+      await publicRescheduleReservation({ params: { venueSlug: fixtureKey, cancelSecret }, body } as any, res as any, next)
+      return { answer: res.json.mock.calls[0]?.[0], error: next.mock.calls[0]?.[0] }
+    }
+
+    it('moves, logs and notifies once when it arrives twice at the same time, and both get the answer', async () => {
+      const reservation = await appointmentWithPhone()
+      const target = futureWindow(27)
+      const hold = await mint(reservation.id, target.startsAt)
+
+      const results = await Promise.all([
+        consume(reservation.id, hold.id, target.startsAt),
+        consume(reservation.id, hold.id, target.startsAt),
+      ])
+
+      const moved = expect.objectContaining({ status: 'CONFIRMED', startsAt: target.startsAt, endsAt: target.endsAt })
+      expect(results).toEqual([moved, moved])
+      expect(sideEffects(reservation.id)).toEqual({ notices: 1, logRows: 1 })
+      expect(await inspector.slotHold.count({ where: { heldForReservationId: reservation.id } })).toBe(0)
+      expect(await inspector.reservation.findUniqueOrThrow({ where: { id: reservation.id } })).toMatchObject({
+        startsAt: target.startsAt,
+        endsAt: target.endsAt,
+        duration: 60,
+      })
     })
 
-    const results = await Promise.allSettled([
-      consume(reservation.id, hold.id, target.startsAt),
-      consume(reservation.id, hold.id, target.startsAt),
-    ])
+    it('arriving late writes nothing and leaves the slot she is holding now alone', async () => {
+      const reservation = await appointmentWithPhone()
+      const [first, second] = [futureWindow(27), futureWindow(28)]
+      const firstHold = await mint(reservation.id, first.startsAt)
+      await consume(reservation.id, firstHold.id, first.startsAt)
+      const version = await rowVersion(reservation.id)
+      const secondHold = await mint(reservation.id, second.startsAt)
 
-    expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1)
-    const rejected = results.find(result => result.status === 'rejected') as PromiseRejectedResult
-    expect(rejected.reason).toMatchObject({ statusCode: 409 })
-    expect(await inspector.slotHold.count({ where: { id: hold.id } })).toBe(0)
-    expect(await inspector.reservation.findUniqueOrThrow({ where: { id: reservation.id } })).toMatchObject({
-      startsAt: target.startsAt,
-      endsAt: target.endsAt,
-      duration: 60,
+      await expect(consume(reservation.id, firstHold.id, first.startsAt)).resolves.toMatchObject({
+        status: 'CONFIRMED',
+        startsAt: first.startsAt,
+      })
+      expect(await rowVersion(reservation.id)).toBe(version)
+      expect(sideEffects(reservation.id)).toEqual({ notices: 1, logRows: 1 })
+      expect(await isLive(secondHold.id)).toBe(true)
+
+      await expect(consume(reservation.id, secondHold.id, second.startsAt)).resolves.toMatchObject({ startsAt: second.startsAt })
+      // Ya va en otro cambio: la confirmación vieja no la regresa.
+      await expect(consume(reservation.id, firstHold.id, first.startsAt)).rejects.toMatchObject({ statusCode: 409 })
+      expect((await inspector.reservation.findUniqueOrThrow({ where: { id: reservation.id } })).startsAt).toEqual(second.startsAt)
+      expect(sideEffects(reservation.id)).toEqual({ notices: 2, logRows: 2 })
+    })
+
+    it('picking again the time it already has does not log or notify again', async () => {
+      const reservation = await appointmentWithPhone()
+      const target = futureWindow(27)
+      await consume(reservation.id, (await mint(reservation.id, target.startsAt)).id, target.startsAt)
+      const again = await mint(reservation.id, target.startsAt)
+
+      // Dos veces: también esta segunda confirmación puede llegar repetida.
+      for (let i = 0; i < 2; i++) {
+        await expect(consume(reservation.id, again.id, target.startsAt)).resolves.toMatchObject({
+          status: 'CONFIRMED',
+          startsAt: target.startsAt,
+          endsAt: target.endsAt,
+        })
+      }
+      expect(sideEffects(reservation.id)).toEqual({ notices: 1, logRows: 1 })
+      expect(await inspector.slotHold.count({ where: { heldForReservationId: reservation.id } })).toBe(0)
+    })
+
+    it('an old tab that confirms the current time does not cost the newer tab its slot', async () => {
+      const current = futureWindow(26)
+      const other = futureWindow(28)
+      const reservation = await appointmentWithPhone(current)
+      const oldTab = await mint(reservation.id, current.startsAt)
+      const newTab = await mint(reservation.id, other.startsAt)
+
+      await expect(consume(reservation.id, oldTab.id, current.startsAt)).rejects.toMatchObject({ statusCode: 409 })
+      expect(await isLive(newTab.id)).toBe(true)
+      await expect(consume(reservation.id, newTab.id, other.startsAt)).resolves.toMatchObject({ startsAt: other.startsAt })
+      expect(sideEffects(reservation.id)).toEqual({ notices: 1, logRows: 1 })
+    })
+
+    it('is refused when the staff changed the service meanwhile, even if they moved it to that same time', async () => {
+      const reservation = await appointmentWithPhone()
+      const target = futureWindow(28)
+      const hold = await mint(reservation.id, target.startsAt)
+      await prisma.product.update({ where: { id: productB }, data: { duration: 60 } })
+      await updateReservation(
+        venueId,
+        reservation.id,
+        { productId: productB, startsAt: target.startsAt, endsAt: target.endsAt },
+        { writeOrigin: 'DASHBOARD' },
+        'integration-actor',
+      )
+
+      await expect(consume(reservation.id, hold.id, target.startsAt)).rejects.toMatchObject({ statusCode: 409 })
+      expect(await inspector.reservation.findUniqueOrThrow({ where: { id: reservation.id } })).toMatchObject({
+        productId: productB,
+        startsAt: target.startsAt,
+      })
+    })
+
+    it('another customer cannot confirm with a slot that is not hers', async () => {
+      const [mine, hers] = [await appointmentWithPhone(futureWindow(30)), await appointmentWithPhone(futureWindow(31))]
+      const target = futureWindow(33)
+      const hold = await mint(hers.id, target.startsAt)
+
+      await expect(consume(mine.id, hold.id, target.startsAt)).rejects.toMatchObject({ statusCode: 409 })
+      await expect(consume(hers.id, hold.id, target.startsAt)).resolves.toMatchObject({ startsAt: target.startsAt })
+      // Ni siquiera después de que a ella ya la movió.
+      await expect(consume(mine.id, hold.id, target.startsAt)).rejects.toMatchObject({ statusCode: 409 })
+      expect(sideEffects(mine.id)).toEqual({ notices: 1, logRows: 0 })
+    })
+
+    // El plazo para cambiar se mide contra la hora de la cita: al quedar más cerca, la confirmación repetida se rechazaba aunque la primera sí guardó.
+    it('is answered through her link even if the new time is already inside the notice period, and a new change is not', async () => {
+      await prisma.reservationSettings.update({ where: { venueId }, data: { minHoursBeforeCancel: 48 } })
+      const { cancelSecret, id } = await appointmentWithPhone(futureWindow(10))
+      const target = futureWindow(1) // a menos de 36 h
+      const hold = await mint(id, target.startsAt)
+      const confirm = (body: { startsAt: string; holdId?: string }) => confirmThroughLink(cancelSecret, body)
+      const body = { startsAt: target.startsAt.toISOString(), holdId: hold.id }
+
+      expect(await confirm(body)).toMatchObject({ answer: { startsAt: target.startsAt }, error: undefined })
+      expect(await confirm(body)).toMatchObject({ answer: { status: 'CONFIRMED', startsAt: target.startsAt }, error: undefined })
+      expect(sideEffects(id)).toEqual({ notices: 1, logRows: 1 })
+
+      for (const other of [{ ...body, holdId: 'otro-apartado' }, { startsAt: body.startsAt }]) {
+        expect(await confirm(other)).toMatchObject({
+          answer: undefined,
+          error: { statusCode: 400, message: expect.stringMatching(/menos de 48 horas/) },
+        })
+      }
+      // La misma llave con otra hora no abre la puerta: ese apartado ya se gastó.
+      expect(await confirm({ ...body, startsAt: futureWindow(5).startsAt.toISOString() })).toMatchObject({
+        answer: undefined,
+        error: { statusCode: 400, message: expect.stringMatching(/menos de 48 horas/) },
+      })
+      expect((await inspector.reservation.findUniqueOrThrow({ where: { id } })).startsAt).toEqual(target.startsAt)
+    })
+
+    // Codex r6: la copia leyó la hora de antes, la primera la movió y el plazo alcanzó a esa hora antes de que la copia lo revisara. Aquí se
+    // alarga el plazo en vez de esperar al reloj: es la misma revisión y no depende de qué tan rápida sea la máquina.
+    it('is answered even if the notice period catches up between the two copies, and a confirmation that did not move it is not', async () => {
+      const notice = (hours: number) => prisma.reservationSettings.update({ where: { venueId }, data: { minHoursBeforeCancel: hours } })
+      await notice(2)
+      const [moved, late] = [await appointmentWithPhone(futureWindow(3)), await appointmentWithPhone(futureWindow(4))]
+      const [target, other] = [futureWindow(27), futureWindow(28)]
+      const body = { startsAt: target.startsAt.toISOString(), holdId: (await mint(moved.id, target.startsAt)).id }
+      const lateBody = { startsAt: other.startsAt.toISOString(), holdId: (await mint(late.id, other.startsAt)).id }
+
+      const settings = reservationSettingsService.getReservationSettings
+      let copyHasRead!: () => void
+      let letItGo!: () => void
+      const read = new Promise<void>(resolve => (copyHasRead = resolve))
+      const go = new Promise<void>(resolve => (letItGo = resolve))
+      const spy = jest.spyOn(reservationSettingsService, 'getReservationSettings').mockImplementationOnce(async (...args) => {
+        copyHasRead()
+        await go
+        return settings(...args)
+      })
+      const copy = confirmThroughLink(moved.cancelSecret, body)
+      await read
+      expect(await confirmThroughLink(moved.cancelSecret, body)).toMatchObject({ answer: { startsAt: target.startsAt }, error: undefined })
+      await notice(24 * 7)
+      letItGo()
+
+      expect(await copy).toMatchObject({ answer: { status: 'CONFIRMED', startsAt: target.startsAt }, error: undefined })
+      spy.mockRestore()
+      expect(sideEffects(moved.id)).toEqual({ notices: 1, logRows: 1 })
+
+      expect(await confirmThroughLink(late.cancelSecret, lateBody)).toMatchObject({
+        answer: undefined,
+        error: { statusCode: 400, message: 'No puedes cambiar el horario con menos de 168 horas de anticipación.' },
+      })
+      expect((await inspector.reservation.findUniqueOrThrow({ where: { id: late.id } })).startsAt).toEqual(late.startsAt)
+    })
+
+    // Si entre las dos copias RECEPCIÓN la canceló o la marcó, «listo» ya no es cierto: contesta lo de siempre.
+    it.each(['CANCELLED', 'NO_SHOW', 'CHECKED_IN', 'COMPLETED'] as const)('is refused once the reservation is %s', async status => {
+      const { cancelSecret, id } = await appointmentWithPhone()
+      const target = futureWindow(27)
+      const hold = await mint(id, target.startsAt)
+      const body = { startsAt: target.startsAt.toISOString(), holdId: hold.id }
+      expect(await confirmThroughLink(cancelSecret, body)).toMatchObject({ answer: { startsAt: target.startsAt }, error: undefined })
+      await prisma.reservation.update({ where: { id }, data: { status } })
+
+      expect(await confirmThroughLink(cancelSecret, body)).toMatchObject({
+        answer: undefined,
+        error: { statusCode: 400, message: 'Esta reservación ya no se puede cambiar.' },
+      })
+      expect(sideEffects(id)).toEqual({ notices: 1, logRows: 1 })
     })
   })
 
@@ -638,7 +830,10 @@ describe('reschedule SlotHold PostgreSQL contract', () => {
       reservationId: otherReservation.id,
       requestedStartsAt: target.startsAt,
     })
-    await expect(consume(reservation.id, hold.id, target.startsAt)).rejects.toMatchObject({ statusCode: 409 })
+    await expect(consume(reservation.id, hold.id, target.startsAt)).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'Esta reservación ya no se puede cambiar.',
+    })
     expect(await inspector.slotHold.count({ where: { id: hold.id } })).toBe(1)
     expect(await inspector.slotHold.count({ where: { id: otherHold.id } })).toBe(1)
   })
@@ -654,7 +849,7 @@ describe('hz:dfe25992:D30: el apartado de la misma cita no cuenta contra ella', 
         venueId,
         hora.slice(0, 10),
         { productId: productA, productIds: [productA], excludeReservationId, fixedDurationMin: 60 },
-        await getReservationSettings(venueId),
+        await reservationSettingsService.getReservationSettings(venueId),
         'UTC',
       )
     ).map(slot => slot.startsAt.toISOString())

@@ -1,8 +1,8 @@
 {
   "pagina": "android/personal/cambiar-de-usuario",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "589f6ccea8790ac555b3de97aef2d1d25997ec0b",
-  "version": "2.25.42",
+  "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4",
+  "version": "sin publicar; sale en 2.25.88 o después",
   "pasos": [
     {
       "paso": 1,
@@ -13,13 +13,13 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1630,
+      "linea": 1652,
       "cita": "text = \"Cambiar usuario\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1622,
+      "linea": 1644,
       "cita": ".clickable(onClick = onSwitchUser)"
     },
     {
@@ -31,7 +31,7 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt",
-      "linea": 700,
+      "linea": 702,
       "cita": "onUserTap = { showSwitchUser = true }"
     },
     {
@@ -85,19 +85,19 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/CambiarUsuario.kt",
-      "linea": 48,
+      "linea": 43,
       "cita": "onSuccess = { onCerrar(); onEntro() }"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1650,
+      "linea": 1672,
       "cita": "text = \"Cerrar sesión\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1642,
+      "linea": 1664,
       "cita": ".clickable(onClick = onLogout)"
     }
   ],
@@ -119,7 +119,7 @@
     {
       "ruta": "Antes: «Cambiar usuario» en Más para todos",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1606
+      "linea": 1628
     },
     {
       "ruta": "Paso 3: la venta pasa a nombre de quien entra",
@@ -139,22 +139,22 @@
     {
       "ruta": "Si aparece: operaciones sin enviar bloquean el cambio",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuViewModel.kt",
-      "linea": 424
+      "linea": 427
     },
     {
       "ruta": "Si aparece: operaciones sin enviar bloquean el cambio (varias)",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuViewModel.kt",
-      "linea": 426
+      "linea": 429
     },
     {
       "ruta": "Si aparece: el bloqueo suma lo pendiente y lo retenido de la cola, no lo rechazado",
       "archivo": "app/src/main/java/com/avoqado/pos/core/data/sync/SyncOutbox.kt",
-      "linea": 972
+      "linea": 1002
     },
     {
       "ruta": "Si aparece: y los cobros sin subir, no los fallidos",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/PaymentSyncService.kt",
-      "linea": 1643
+      "linea": 1678
     },
     {
       "ruta": "Si aparece: lo rechazado sale en Operaciones por revisar",
@@ -174,27 +174,37 @@
     {
       "ruta": "Problema: la pantalla sólo se rehace si entró otra persona o cambió algo que ella no escucha",
       "archivo": "app/src/main/java/com/avoqado/pos/auth/presentation/AppState.kt",
-      "linea": 749
+      "linea": 757
     },
     {
       "ruta": "Problema: la venta a medias conserva su vendedor y la siguiente sale a nombre de quien entró",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 4562
+      "linea": 4711
     },
     {
       "ruta": "Problema: sin venta a medias, «Vendiendo» vuelve a ser quien entró al abrir la venta",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 215
+      "linea": 224
     },
     {
       "ruta": "Problema: entra otra persona con su PIN y la venta a medias de «Cobrar» queda en «Carritos guardados» con su aviso",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 765
+      "linea": 778
     },
     {
       "ruta": "Problema: con un cobro parcial, «Cambiar usuario» dice «Venta a medias» antes del PIN",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/CambiarUsuario.kt",
       "linea": 30
+    },
+    {
+      "ruta": "Problema: con una venta a medio cobrar, *Cerrar sesión* no sale y dice por qué",
+      "archivo": "app/src/main/java/com/avoqado/pos/auth/presentation/AppState.kt",
+      "linea": 824
+    },
+    {
+      "ruta": "Problema: con una venta a medio cobrar tampoco se cambia de sucursal",
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 1421
     }
   ],
   "aparato": {

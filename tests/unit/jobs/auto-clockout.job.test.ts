@@ -2,10 +2,21 @@
 
 import { prismaMock } from '@tests/__helpers__/setup'
 import { TimeEntryStatus } from '@prisma/client'
-import { Decimal } from '@prisma/client/runtime/library'
 
 // Import the job class (not the singleton) to test
 import { AutoClockOutJob } from '@/jobs/auto-clockout.job'
+
+/** Los descansos que hay en la base al cerrar: el proceso los lee ahí, no de los turnos que buscó. */
+function descansosGuardados(descansos: { id: string; startTime: Date; endTime: Date | null }[]) {
+  prismaMock.timeEntryBreak.findMany.mockImplementation(async ({ where }: any) =>
+    descansos.filter(d => where.endTime !== null || d.endTime === null).map(d => ({ ...d })),
+  )
+  prismaMock.timeEntryBreak.updateMany.mockImplementation(async ({ where, data }: any) => {
+    const abiertos = descansos.filter(d => d.id === where.id && d.endTime === null)
+    abiertos.forEach(d => (d.endTime = data.endTime))
+    return { count: abiertos.length }
+  })
+}
 
 describe('AutoClockOutJob', () => {
   let job: AutoClockOutJob
@@ -13,6 +24,7 @@ describe('AutoClockOutJob', () => {
   beforeEach(() => {
     job = new AutoClockOutJob()
     jest.clearAllMocks()
+    descansosGuardados([])
   })
 
   afterEach(() => {
@@ -93,6 +105,7 @@ describe('AutoClockOutJob', () => {
       prismaMock.timeEntry.updateMany.mockResolvedValue({ count: 1 })
       prismaMock.timeEntryBreak.updateMany.mockResolvedValue({ count: 1 })
 
+      descansosGuardados(mockOpenEntries[1].breaks)
       // Mock the time window check by making it always return true for this test
       ;(job as any).isWithinClockOutWindow = jest.fn().mockReturnValue(true)
 
@@ -108,9 +121,12 @@ describe('AutoClockOutJob', () => {
           where: { id: 'entry-1', clockOutTime: null },
           data: expect.objectContaining({
             status: TimeEntryStatus.CLOCKED_OUT,
-            autoClockOut: true,
-            autoClockOutNote: expect.stringContaining('Hora de cierre programada'),
           }),
+        }),
+      )
+      expect(prismaMock.timeEntry.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: { autoClockOut: true, autoClockOutNote: expect.stringContaining('Hora de cierre programada') },
         }),
       )
 
@@ -218,9 +234,12 @@ describe('AutoClockOutJob', () => {
           where: { id: 'entry-1', clockOutTime: null },
           data: expect.objectContaining({
             status: TimeEntryStatus.CLOCKED_OUT,
-            autoClockOut: true,
-            autoClockOutNote: expect.stringContaining('Turno excedi'),
           }),
+        }),
+      )
+      expect(prismaMock.timeEntry.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: { autoClockOut: true, autoClockOutNote: expect.stringContaining('Turno excedi') },
         }),
       )
     })
@@ -305,19 +324,77 @@ describe('AutoClockOutJob', () => {
       prismaMock.venueSettings.findMany.mockResolvedValue(mockVenueSettings)
       prismaMock.timeEntry.findMany.mockResolvedValue([mockEntry])
       prismaMock.timeEntry.updateMany.mockResolvedValue({ count: 1 })
+      descansosGuardados(mockEntry.breaks)
       ;(job as any).isWithinClockOutWindow = jest.fn().mockReturnValue(true)
 
       await job.runNow()
 
       // Verify that breakMinutes was calculated (30 minutes)
-      expect(prismaMock.timeEntry.updateMany).toHaveBeenCalledWith(
+      expect(prismaMock.timeEntry.update).toHaveBeenCalledWith(
         expect.objectContaining({
-          data: expect.objectContaining({
+          data: {
             breakMinutes: 30,
-            totalHours: expect.any(Decimal),
-          }),
+            totalHours: expect.any(Number),
+          },
         }),
       )
+    })
+  })
+
+  // El descanso que sigue abierto termina con la salida automática: cuenta hasta esa hora, como en el POS y en «salida
+  // olvidada» (hz:47a60776:D1). Antes se guardaba 22:00–23:00 pero esa hora se pagaba.
+  describe('Descanso abierto al cerrar', () => {
+    const hora = (h: string) => new Date(`2026-08-24T${h.length === 5 ? `${h}:00` : h}.000-06:00`)
+    const venue = { id: 'venue-1', name: 'Negocio de prueba', timezone: 'America/Mexico_City' }
+    const horaFija = [{ autoClockOutEnabled: true, autoClockOutTime: '23:00', venue }]
+    const maximoDeHoras = [{ maxShiftDurationEnabled: true, maxShiftDurationHours: 7, venue }]
+
+    beforeEach(() => jest.useFakeTimers({ now: hora('23:00') }))
+    afterEach(() => jest.useRealTimers())
+
+    const casos: Array<[string, Array<[string, string | null]>, number, number]> = [
+      ['uno abierto cuenta hasta la salida', [['22:00', null]], 60, 7],
+      [
+        'uno terminado más uno abierto',
+        [
+          ['18:00', '18:30'],
+          ['22:00', null],
+        ],
+        90,
+        6.5,
+      ],
+      ['uno terminado, igual que antes', [['18:00', '18:30']], 30, 7.5],
+      ['sin descansos, igual que antes', [], 0, 8],
+      ['uno que empieza después de la salida nunca suma horas', [['23:05', null]], 0, 8],
+      // 460.5 min = 7.675 h: el POS y el panel guardan 7.67 (`toFixed`); con `Decimal` este cierre guardaba 7.68.
+      ['las centésimas se redondean como en el POS', [['22:40:30', null]], 20, 7.67],
+    ]
+
+    describe.each([
+      ['hora fija', horaFija, []],
+      ['máximo de horas', [], maximoDeHoras],
+    ])('por %s', (_regla, fija, maximo) => {
+      it.each(casos)('%s', async (_caso, descansos, minutosDeDescanso, horas) => {
+        prismaMock.venueSettings.findMany.mockResolvedValueOnce(fija).mockResolvedValueOnce(maximo)
+        prismaMock.timeEntry.findMany.mockResolvedValueOnce([
+          {
+            id: 'entry-1',
+            clockInTime: hora('15:00'),
+            staff: { firstName: 'Ana', lastName: 'Prueba' },
+          },
+        ])
+        prismaMock.timeEntry.updateMany.mockResolvedValue({ count: 1 })
+        descansosGuardados(
+          descansos.map(([inicio, fin], i) => ({ id: `break-${i}`, startTime: hora(inicio), endTime: fin ? hora(fin) : null })),
+        )
+
+        await job.runNow()
+
+        expect(prismaMock.timeEntry.updateMany).toHaveBeenCalledTimes(1)
+        expect((prismaMock.timeEntry.updateMany.mock.calls[0][0] as any).data.clockOutTime).toEqual(hora('23:00'))
+        const escrito = Object.assign({}, ...prismaMock.timeEntry.update.mock.calls.map(([a]: any) => a.data))
+        expect(escrito).toMatchObject({ breakMinutes: minutosDeDescanso, totalHours: horas, autoClockOut: true })
+      })
     })
   })
 

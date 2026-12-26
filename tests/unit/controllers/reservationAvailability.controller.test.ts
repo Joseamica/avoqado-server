@@ -854,6 +854,37 @@ describe('reservation availability controller boundaries', () => {
     })
   })
 
+  // hz:dfe25992:D31: aquí se lee la reserva sin candado y puede traer la hora de antes: con apartado decide el servicio, que sabe si es la misma
+  // confirmación repetida. Sin apartado no hay quien lo revise después.
+  it.each([
+    ['con apartado decide el servicio', 'hold-1'],
+    ['sin apartado se rechaza aquí', undefined],
+  ])('su cita ya está a menos del plazo: %s', async (_caso, holdId) => {
+    jest.spyOn(reservationService, 'getReservationByCancelSecret').mockResolvedValue({
+      id: 'reservation-1',
+      venueId: 'venue-1',
+      status: 'CONFIRMED',
+      startsAt: new Date(Date.now() + 30 * 60_000),
+      classSessionId: null,
+    } as any)
+    jest
+      .spyOn(settingsService, 'getReservationSettings')
+      .mockResolvedValue({ ...settings, cancellation: { ...settings.cancellation, allowCustomerReschedule: true, minHoursBeforeStart: 2 } })
+    const mover = jest.spyOn(reservationService, 'rescheduleAppointmentReservation').mockResolvedValue({ confirmationCode: 'RES-1' } as any)
+    const next = jest.fn()
+
+    await publicController.rescheduleReservation(
+      { params: { venueSlug: 'venue', cancelSecret: fijo('secret') }, body: { startsAt: startsAt.toISOString(), holdId } } as any,
+      responseMock(),
+      next,
+    )
+
+    expect(mover).toHaveBeenCalledTimes(holdId ? 1 : 0)
+    expect(next.mock.calls).toEqual(
+      holdId ? [] : [[expect.objectContaining({ message: 'No puedes cambiar el horario con menos de 2 horas de anticipación.' })]],
+    )
+  })
+
   it('delegates startsAt-only reschedule holds to the neutral transaction without an availability scan', async () => {
     const reservation = {
       id: 'reservation-1',
