@@ -6,6 +6,7 @@ import { getStampCardStatus } from './stampLedger.service'
 import { leerPartes } from './partesDelPremio'
 import { premioEsComboSql } from './ventaConCombo'
 import { descuentosDeLosClientes, type DescuentoDelCliente } from '../shared/descuentoDelCliente.service'
+import { premiosApagadosSinPlan } from '@/services/loyalty/loGanado.service'
 
 /**
  * Resuelve el QR de la tarjeta de un cliente, escaneado desde la terminal.
@@ -210,7 +211,10 @@ export async function tarjetaParaLaCaja(
       select: { id: true, firstName: true, lastName: true },
     }),
     getStampCardStatus(venueId, customerId),
-    premiosParaLaCaja(venueId, customerId, opciones.aceptaCombos === true),
+    // hz:39ee10e9:D2 (founder, 25-dic): sin plan y con los premios apagados por el dueño, la caja ya no los ofrece.
+    premiosApagadosSinPlan(venueId).then(apagados =>
+      apagados ? { premios: [], total: 0 } : premiosParaLaCaja(venueId, customerId, opciones.aceptaCombos === true),
+    ),
     // La regla de «qué da sello» no depende del pronóstico (que tiene plazo): la caja la necesita aunque salga `UNCHECKED`.
     // Codex código r1 · H5: es una lectura secundaria: si falla o tarda, el escaneo identifica al cliente igual y `earnRule` no viaja.
     conPlazo(

@@ -792,6 +792,12 @@
         "customers:create"
       ]
     },
+    "dashboard/clientes/lo-ya-ganado-sin-lealtad-en-el-plan": {
+      "sha256": "f22518514f34c8d3ffcf976082a8c8b30453e388293e2d23dab70763a75694f5",
+      "requiredPermissions": [
+        "loyalty:read"
+      ]
+    },
     "dashboard/clientes/prender-y-configurar-tarjetas-de-regalo": {
       "sha256": "6139195e930d25283313d7370a80ce3bb8dcc0e35e29448ab4d8de5e98394699",
       "requiredPermissions": [

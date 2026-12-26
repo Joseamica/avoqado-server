@@ -174,15 +174,16 @@ describe('El asistente canjea puntos en una cuenta', () => {
     expect((await previa(c)).message).not.toMatch(/ya trae un canje/)
   })
 
-  it('el negocio perdió la lealtad: repetir lo ya hecho contesta que quedó; confirmar uno nuevo pide el plan y no descuenta', async () => {
+  it('el negocio perdió la lealtad: repetir lo ya hecho contesta que quedó, y lo ya ganado se sigue pudiendo canjear una vez (hz:39ee10e9:D2)', async () => {
     const [hecho, nuevo] = [await clientaConCuenta(), await clientaConCuenta()]
     const [p, q] = [await previa(hecho), await previa(nuevo)]
     await confirmar(p)
     await prisma.venue.update({ where: { id: venueId }, data: { seatCapExempt: false } })
     try {
       expect(await confirmar(p)).toMatchObject({ ok: true, alreadyRedeemed: true })
-      expect(await confirmar(q)).toMatchObject({ ok: false, planRequired: true, error: expect.stringMatching(/lealtad/) })
-      expect(await estado(nuevo)).toEqual({ puntos: 300, canjes: 0, total: 500 })
+      expect(await confirmar(q)).toMatchObject({ ok: true, pointsRedeemed: 100 })
+      expect(await confirmar(q)).toMatchObject({ ok: true, alreadyRedeemed: true })
+      expect(await estado(nuevo)).toEqual({ puntos: 200, canjes: 1, total: 490 })
     } finally {
       await prisma.venue.update({ where: { id: venueId }, data: { seatCapExempt: true } })
     }
@@ -242,7 +243,14 @@ describe('El asistente canjea puntos en una cuenta', () => {
     await prisma.customer.delete({ where: { id: tocaya.id } })
     await prisma.venue.update({ where: { id: venueId }, data: { seatCapExempt: false } })
     try {
-      expect(await previa(c)).toMatchObject({ ...dice, planRequired: true })
+      // Sin el plan, la clienta que ya ganó puede usar lo suyo (D2): se ofrece, con el aviso.
+      expect(await previa(c)).toMatchObject({
+        requiresConfirmation: true,
+        message: expect.stringMatching(/ya trae un canje de 100 puntos/),
+      })
+      // Quien nunca ganó nada recibe el aviso del plan, también con lo que la cuenta ya trae.
+      const sinNada = await prisma.customer.create({ data: { venueId, firstName: `Nadie${randomUUID().slice(0, 8)}` } })
+      expect(await previa({ firstName: sinNada.firstName as string, orderId: c.orderId })).toMatchObject({ ...dice, planRequired: true })
     } finally {
       await prisma.venue.update({ where: { id: venueId }, data: { seatCapExempt: true } })
     }

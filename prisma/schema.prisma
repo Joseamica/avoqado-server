@@ -9854,6 +9854,9 @@ model LoyaltyConfig {
   stampRewardParts Json?
   /// Lo que lee el cliente en su tarjeta.
   stampRewardLabel     String          @default("Un producto gratis")
+  /// hz:39ee10e9:D2: SIN el plan, el dueño ya no acepta los premios ganados. Aparte de `stampsEnabled`, que es «no dar sellos nuevos»: quien
+  /// los apagó con plan no le quita sus premios a nadie al perderlo. Con el plan no se mira.
+  earnedRewardsOff     Boolean         @default(false)
 
   /// Qué da sello (fase 1): una venta suma sello si trae AL MENOS un renglón de estos productos o categorías.
   /// Las dos listas vacías = la regla de siempre (toda venta con cliente suma). Hasta 200 ids en cada una.

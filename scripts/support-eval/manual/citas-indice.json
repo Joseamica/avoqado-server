@@ -13355,6 +13355,12 @@
         "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/middlewares/lealtadOLoGanado.middleware.ts": [
+      {
+        "pagina": "dashboard/clientes/lo-ya-ganado-sin-lealtad-en-el-plan",
+        "sourceRef": "052fdfda028bb8f3106ecda011250379669ca6d9"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/middlewares/permisoDeReembolso.middleware.ts": [
       {
         "pagina": "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea",
@@ -13419,6 +13425,10 @@
       {
         "pagina": "dashboard/clientes/importar-clientes",
         "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
+      },
+      {
+        "pagina": "dashboard/clientes/lo-ya-ganado-sin-lealtad-en-el-plan",
+        "sourceRef": "052fdfda028bb8f3106ecda011250379669ca6d9"
       },
       {
         "pagina": "dashboard/clientes/ver-o-ajustar-puntos-de-un-cliente",
@@ -14407,6 +14417,12 @@
       {
         "pagina": "dashboard/plan/contratar-un-plan",
         "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/loyalty/loGanado.service.ts": [
+      {
+        "pagina": "dashboard/clientes/lo-ya-ganado-sin-lealtad-en-el-plan",
+        "sourceRef": "052fdfda028bb8f3106ecda011250379669ca6d9"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/loyalty/vencimientoDePuntos.ts": [
@@ -16015,6 +16031,10 @@
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
         "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
+      },
+      {
+        "pagina": "dashboard/clientes/lo-ya-ganado-sin-lealtad-en-el-plan",
+        "sourceRef": "052fdfda028bb8f3106ecda011250379669ca6d9"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/menu.json": [
@@ -16433,6 +16453,10 @@
       {
         "pagina": "dashboard/clientes/crear-o-editar-grupo-de-clientes",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      },
+      {
+        "pagina": "dashboard/clientes/lo-ya-ganado-sin-lealtad-en-el-plan",
+        "sourceRef": "052fdfda028bb8f3106ecda011250379669ca6d9"
       },
       {
         "pagina": "dashboard/clientes/ver-o-ajustar-puntos-de-un-cliente",
@@ -17261,12 +17285,22 @@
       {
         "pagina": "dashboard/clientes/configurar-puntos-de-lealtad",
         "sourceRef": "5902b8c1f1583e3c9c9445ff0f1a78b6bd245517"
+      },
+      {
+        "pagina": "dashboard/clientes/lo-ya-ganado-sin-lealtad-en-el-plan",
+        "sourceRef": "052fdfda028bb8f3106ecda011250379669ca6d9"
       }
     ],
     "avoqado-web-dashboard:src/pages/Loyalty/WalletCardDesigner.tsx": [
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
         "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Loyalty/components/LoGanadoCard.tsx": [
+      {
+        "pagina": "dashboard/clientes/lo-ya-ganado-sin-lealtad-en-el-plan",
+        "sourceRef": "052fdfda028bb8f3106ecda011250379669ca6d9"
       }
     ],
     "avoqado-web-dashboard:src/pages/Loyalty/components/ReglasDeSellos.tsx": [
