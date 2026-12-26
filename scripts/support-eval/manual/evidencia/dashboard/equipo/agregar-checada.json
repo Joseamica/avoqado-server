@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/equipo/agregar-checada",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "60b3d034749d00180a989ea6c7a4d272f6083e4c",
+  "sourceRef": "f8babe995fcbbec4699da77a51c67fd8e5b88560",
   "version": "develop (rama feat/hz47a60776-d3-agregar-checada, sin publicar; hz:47a60776:D3)",
   "pasos": [
     {
@@ -25,43 +25,43 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/attendance.json",
-      "linea": 226,
+      "linea": 227,
       "cita": "\"day\": \"Día de la entrada\""
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/attendance.json",
-      "linea": 227,
+      "linea": 228,
       "cita": "\"in\": \"Entrada\""
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/attendance.json",
-      "linea": 228,
+      "linea": 229,
       "cita": "\"out\": \"Salida\""
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/attendance.json",
-      "linea": 229,
+      "linea": 230,
       "cita": "\"overnight\": \"La salida es del día siguiente.\""
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/attendance.json",
-      "linea": 230,
+      "linea": 232,
       "cita": "\"reason\": \"Motivo\""
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/attendance.json",
-      "linea": 233,
+      "linea": 235,
       "cita": "\"save\": \"Agregar\""
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/attendance.json",
-      "linea": 234,
+      "linea": 236,
       "cita": "\"saved\": \"Checada de {{name}} agregada el {{date}}\""
     }
   ],
@@ -83,47 +83,62 @@
     {
       "ruta": "Problema: «Agregar» no se prende",
       "archivo": "src/pages/Attendance/AgregarChecada.tsx",
-      "linea": 129
+      "linea": 133
     },
     {
       "ruta": "Problema: se encima, agrega sólo las horas que faltan",
       "archivo": "avoqado-server/src/services/dashboard/checadaAgregada.service.ts",
-      "linea": 148
+      "linea": 172
     },
     {
       "ruta": "Problema: ya tiene una «Salida olvidada»",
       "archivo": "avoqado-server/src/services/dashboard/checadaAgregada.service.ts",
-      "linea": 146
+      "linea": 170
     },
     {
       "ruta": "Problema: la salida no puede estar en el futuro",
       "archivo": "avoqado-server/src/services/dashboard/checadaAgregada.service.ts",
-      "linea": 51
+      "linea": 98
     },
     {
       "ruta": "Problema: hasta 30 días atrás",
       "archivo": "src/pages/Attendance/AgregarChecada.tsx",
-      "linea": 82
+      "linea": 83
+    },
+    {
+      "ruta": "Problema: no puede ver al equipo",
+      "archivo": "src/locales/es/attendance.json",
+      "linea": 226
+    },
+    {
+      "ruta": "Problema: una hora que no existió",
+      "archivo": "src/locales/es/attendance.json",
+      "linea": 231
+    },
+    {
+      "ruta": "Problema: dos iguales, una rechazada",
+      "archivo": "src/locales/es/attendance.json",
+      "linea": 39
     },
     {
       "ruta": "Problema: ese día no puede tener checadas",
       "archivo": "avoqado-server/src/services/dashboard/checadaAgregada.service.ts",
-      "linea": 73
+      "linea": 120
     },
     {
       "ruta": "Problema: no hubo respuesta",
       "archivo": "src/locales/es/attendance.json",
-      "linea": 235
+      "linea": 237
     },
     {
       "ruta": "Problema: quitar la agregada por error",
       "archivo": "src/locales/es/attendance.json",
-      "linea": 240
+      "linea": 243
     },
     {
       "ruta": "Problema: lo que marcó la persona no se quita",
       "archivo": "avoqado-server/src/services/dashboard/checadaAgregada.service.ts",
-      "linea": 243
+      "linea": 271
     }
   ],
   "aparato": {
