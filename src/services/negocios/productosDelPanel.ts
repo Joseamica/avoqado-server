@@ -50,8 +50,8 @@ function sqlVendidoEnLaZona(venueIds: string[], { actual }: RangoDeZona): Prisma
  * primeros de cada zona se perdería el que va sexto en dos y primero en la suma.
  *
  * Es el mismo producto si está ligado al mismo artículo del catálogo maestro o si se llama igual sin mayúsculas, acentos ni espacios de
- * sobra. El que no está ligado va con el artículo de su homónimo; si dos artículos se llaman igual, con el de menor id: uno, siempre el
- * mismo, y ellos siguen separados.
+ * sobra. El que no está ligado va con el artículo de su homónimo, de los vendidos en el periodo; si dos artículos se llaman igual, con el
+ * de menor id: uno, siempre el mismo, y ellos siguen separados.
  */
 export async function topProductos(sucursales: SucursalDelPanel[], rangos: Map<string, RangoDeZona>): Promise<TopProduct[]> {
   const zonas: Prisma.Sql[] = []

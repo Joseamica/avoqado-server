@@ -52,7 +52,10 @@ function sqlCubeta(cubeta: Cubeta, zona: string, alias: string): string {
   return `to_char(${diaDeNegocioSqlRaw(zona, hora)}, '${cubeta === 'day' ? 'YYYY-MM-DD' : 'YYYY-MM'}')`
 }
 
-/** `zona` es la de todas las sucursales de la lectura; `desde` y `hasta` van incluidos. Una cubeta sin movimientos no trae fila. */
+/**
+ * `zona` es la de todas las sucursales de la lectura; `desde` y `hasta` van incluidos. Una cubeta sin movimientos no trae fila. Sin orden:
+ * lo pone quien llama.
+ */
 export async function ventasPorSucursal(
   venueIds: string[],
   zona: string,
@@ -92,7 +95,8 @@ export async function ventasPorSucursal(
     ),
     // Copia de `refundsResult` de `getSalesSummary` (vista de ventas: cualquier estado del pago); los compara
     // `ventasPorSucursal.integration.test.ts`. Lo que volvió a deberse se resta en cada fila, como en su «Por periodo», para que las
-    // barras sumen el total.
+    // barras sumen el total. Una excepción: un REFUND guardado en positivo aquí suma como los demás, y en la cabecera del Resumen, que
+    // suma con signo, les resta. Medido en producción (26-dic-2026): 0 de 79.
     prisma.$queryRawUnsafe<Array<Llave & { reembolsos: Suma }>>(
       `
       SELECT p."venueId", ${sqlCubeta(cubeta, tz, 'p')} AS cubeta,
@@ -146,11 +150,10 @@ export async function ventasPorSucursal(
       Number(r.promos_centavos ?? 0),
       Number(r.cortesias ?? 0),
     )
-    Object.assign(fila(r), {
-      grossSales: centavos(grossSales) / 100,
-      discounts: centavos(discounts) / 100,
-      unpaid: centavos(r.sin_cobrar) / 100,
-    })
+    const f = fila(r)
+    f.grossSales = centavos(grossSales) / 100
+    f.discounts = centavos(discounts) / 100
+    f.unpaid = centavos(r.sin_cobrar) / 100
   }
   for (const r of reembolsos) fila(r).refunds = centavos(r.reembolsos) / 100
   for (const r of cobros) Object.assign(fila(r), { charged: centavos(r.cobrado) / 100, transactions: r.cobros })

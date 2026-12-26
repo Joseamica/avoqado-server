@@ -616,7 +616,7 @@ export const getAuthStatus = async (req: Request, res: Response) => {
       const ownerOrgIds = organizacionesDelDueno(staff.organizations, staff.venues)
 
       if (ownerOrgIds.length === 0) {
-        // Sin ninguna membresía activa que lo respalde: la organización de su primera ficha OWNER, para no quitarle a nadie lo que ya ve.
+        // Ni membresía OWNER ni ficha OWNER con membresía activa: la organización de su primera ficha OWNER.
         const ownerVenue = staff.venues.find(sv => sv.role === StaffRole.OWNER)
         if (ownerVenue?.venue.organizationId) {
           ownerOrgIds.push(ownerVenue.venue.organizationId)
