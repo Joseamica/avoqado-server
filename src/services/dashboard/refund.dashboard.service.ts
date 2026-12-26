@@ -427,6 +427,24 @@ export async function refundedItemsOfOrder(
 }
 
 /**
+ * Lo mismo, para PINTAR el detalle de un cobro (hz:801a9cf9:D2): en una cuenta pagada con varios cobros, lo devuelto desde otro también
+ * cuenta. Pasado el tope no hay lectura de toda la cuenta: quedan las devoluciones de ese cobro, y el escritor las rechaza por artículos.
+ */
+export async function devueltoParaElDetalle(
+  venueId: string,
+  orderId: string | null,
+  delCobro: () => Promise<Array<{ processorData: Prisma.JsonValue | null }>>,
+): Promise<Map<string, ExistingRefundedItem>> {
+  if (!orderId) return new Map()
+  try {
+    return await refundedItemsOfOrder(prisma, venueId, orderId)
+  } catch (error) {
+    if (!(error instanceof BadRequestError)) throw error
+    return collectExistingRefundedItems(await delCobro())
+  }
+}
+
+/**
  * hz:433063d4:D18: los ids de las devoluciones de TODA la cuenta (de todos sus cobros y de cualquier pantalla), con la cuenta ya
  * bloqueada. Es lo que la hoja de la puerta vio (`devolucionesDelFolioVistas`).
  */
