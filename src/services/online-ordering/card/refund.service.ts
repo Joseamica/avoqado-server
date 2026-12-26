@@ -297,9 +297,11 @@ async function terminarSinDevolver(
       'No salió un reembolso a la tarjeta',
       data.lastError === YA_HECHO_EN_STRIPE
         ? `Ese cobro ya tiene un reembolso hecho directo en tu Stripe: para no devolverlo dos veces, estos $${pesos(row.amountCents)} no se mandaron. Abre el pago y anota ahí el que hiciste; no le regreses el dinero otra vez.`
-        : cur.row.stripeRefundId
-          ? `Stripe no pudo regresar $${pesos(row.amountCents)} a la tarjeta del cliente y ya no deja mandar otro a esa tarjeta: no se movió dinero ni se anotó nada. Devuélveselo de otra forma y anótalo en el pago.`
-          : `Stripe no pudo regresar $${pesos(row.amountCents)} a la tarjeta del cliente: no se movió dinero ni se anotó nada. Abre el pago para intentarlo otra vez o devolverlo de otra forma.`,
+        : data.lastError === EL_CLIENTE_RECLAMO
+          ? `El cliente reclamó este cobro a su banco y Stripe detuvo el reembolso de $${pesos(row.amountCents)}: no se movió dinero ni se anotó nada. No se lo des por otro lado, le podría llegar dos veces: contesta el reclamo en tu Stripe.`
+          : to === 'FAILED' && cur.row.stripeRefundId
+            ? `Stripe no pudo regresar $${pesos(row.amountCents)} a la tarjeta del cliente y ya no deja mandar otro a esa tarjeta: no se movió dinero ni se anotó nada. Devuélveselo de otra forma y anótalo en el pago.`
+            : `Stripe no pudo regresar $${pesos(row.amountCents)} a la tarjeta del cliente: no se movió dinero ni se anotó nada. Abre el pago para intentarlo otra vez o devolverlo de otra forma.`,
       orderId,
     )
   }
@@ -308,6 +310,8 @@ async function terminarSinDevolver(
 
 /** `lastError` de una liga que no se re-envió porque el negocio ya la había reembolsado en su Stripe. */
 const YA_HECHO_EN_STRIPE = 'reembolsado directo en Stripe mientras no llegaba'
+/** `failure_reason` de Stripe: seguía en camino cuando el cliente reclamó el cobro a su banco. */
+const EL_CLIENTE_RECLAMO = 'charge_for_pending_refund_disputed'
 
 /** Campana al dueño y a los gerentes, sin esperarla y sin tumbar nada si falla. En una liga, con enlace al pago. */
 function avisarAlNegocio(row: Row, title: string, message: string, orderId?: string): void {
@@ -1569,7 +1573,7 @@ async function exigirMedioDelRebote(db: Prisma.TransactionClient, row: Row, meth
   if (libreCents > 0) {
     const porAnotarCents = toStripeAmount(cobro.amount.add(cobro.tipAmount)) - centavosDevueltosDeclarados(cobro.processorData)
     const queHacer = loCubre
-      ? 'Si es éste, elige «Ya lo hice en mi Stripe».'
+      ? 'Si es éste, elige «Ya lo hice en mi Stripe»; si es otro, anótalo primero en el pago.'
       : libreCents <= porAnotarCents
         ? 'Anota primero ésos en el pago.'
         : `Completa ahí los $${pesos(row.amountCents - libreCents)} que faltan y elige «Ya lo hice en mi Stripe».`

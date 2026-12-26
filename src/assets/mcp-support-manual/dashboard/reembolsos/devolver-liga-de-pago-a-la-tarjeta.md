@@ -17,7 +17,8 @@ keywords:
   - a su tarjeta
   - reembolso en camino
   - el banco regresó el reembolso
-  - ya se lo devolví en
+  - cómo se lo vas a devolver
+  - no deja mandar otro a esa tarjeta
   - cuánto tarda en llegar el reembolso
   - ya lo reembolsé desde mi stripe
   - sólo falta anotarlo
@@ -42,15 +43,16 @@ Necesitas el permiso «Realizar reembolsos».
 ## Si no quedó a la primera
 
 - «Reembolso en camino»: Stripe lo está procesando. Si a tu Stripe le falta saldo, sale solo cuando entren más ventas. No se lo des por otro lado, porque le llegaría dos veces. Mientras tanto no se puede hacer otro reembolso de ese pago.
-- «El banco regresó el reembolso de…»: a tu cliente no le llegó y el dinero volvió a tu Stripe. El dueño y los gerentes reciben un aviso en la campana. Devuélveselo de otra forma, abre el pago y en *Ya se lo devolví en:* toca *Efectivo*, *Transferencia* o *Directo en mi Stripe*, y luego *Sí, anotarlo*. No se puede deshacer. *Efectivo* sólo sale con el permiso «Reembolsar en efectivo un cobro que no fue en efectivo».
+- «El banco regresó el reembolso de…»: a tu cliente no le llegó y el dinero volvió a tu Stripe. El dueño y los gerentes reciben un aviso en la campana. Stripe ya no deja mandar otro a esa tarjeta. Antes de darle el dinero, abre el pago y en *¿Cómo se lo vas a devolver?* toca *Efectivo* (sale de la caja abierta), *Transferencia* o *Ya lo hice en mi Stripe*, y luego *Sí, registrar*. No se puede deshacer. Cuando diga «Registrado: ahora sí…», dáselo. *Efectivo* sólo sale con el permiso «Reembolsar en efectivo un cobro que no fue en efectivo».
 - «No se hizo el reembolso»: el dinero no salió y no se anotó nada. Inténtalo otra vez, o devuélveselo de otra forma y elige *Sólo anotarlo*.
 
 ## Problemas frecuentes
 
 - No sale *A su tarjeta*: ese pago no es una liga cobrada con tarjeta en tu Stripe. Sólo se anota; devuelve el dinero por donde pagó.
 - «Ya reembolsaste $… desde tu Stripe. Sólo falta anotarlo.»: el dinero ya salió desde tu Stripe. Toca *Anotar* con ese importe; no sale otra vez.
+- No sale *A su tarjeta* y dice que Stripe «no deja mandar otro a esa tarjeta»: un reembolso anterior no se completó. Devuélveselo de otra forma y anótalo.
 - «Se cobró con otra cuenta de Stripe…»: cambiaste de cuenta después de esa venta. Reembólsalo en la cuenta anterior y aquí elige *Sólo anotarlo*.
 - «Stripe no contestó: no se movió dinero ni se anotó nada…»: inténtalo otra vez en un momento.
 - «Todavía no sabemos si quedó el último reembolso…»: se cortó el internet. Mándalo otra vez igual en esa ventana: no se duplica.
-- «No encontramos en tu Stripe un reembolso de $…»: elegiste *Directo en mi Stripe* y allá todavía no está. Hazlo allá primero o elige cómo se lo devolviste.
-- «Este cobro ya tiene $… reembolsados directo en tu Stripe…»: no le des el dinero otra vez. Si es ese reembolso, elige *Directo en mi Stripe*.
+- «No encontramos en tu Stripe un reembolso de $…»: elegiste *Ya lo hice en mi Stripe* y allá no está. Elige *Efectivo* o *Transferencia*.
+- «Este cobro ya tiene $… reembolsados directo en tu Stripe…»: no le des el dinero otra vez. Si es ese reembolso, elige *Ya lo hice en mi Stripe*.

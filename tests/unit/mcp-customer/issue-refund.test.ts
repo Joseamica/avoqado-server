@@ -771,7 +771,7 @@ describe('resolve_payment_link_card_refund (hz:866db0a4:D5)', () => {
   beforeEach(() => void (scope.scopes = ['mcp:write']))
   afterEach(() => void delete scope.scopes)
 
-  it('🔴 si otra persona ya lo había registrado, dice que no le den el dinero otra vez y no deja otra bitácora', async () => {
+  it('🔴 si otra persona ya lo había registrado, pide revisar si ya se le entregó el dinero y no deja otra bitácora', async () => {
     const cerrar = () =>
       handlers.get('resolve_payment_link_card_refund')!(
         { venueId: 'v1', paymentId: 'pay-1', refundId: 'cr1', method: 'CASH', confirm: true },
@@ -779,7 +779,7 @@ describe('resolve_payment_link_card_refund (hz:866db0a4:D5)', () => {
       )
     mockCerrarRebote.mockResolvedValueOnce({ status: 'RESOLVED', replay: true })
     const repetido = parse(await cerrar())
-    expect(repetido).toMatchObject({ ok: true, replay: true, message: expect.stringContaining('No le den el dinero otra vez') })
+    expect(repetido).toMatchObject({ ok: true, replay: true, message: expect.stringContaining('Revisen si ya se le entregó el dinero') })
     expect(mockAudit).not.toHaveBeenCalled()
 
     mockCerrarRebote.mockResolvedValueOnce({ status: 'RESOLVED', replay: false })

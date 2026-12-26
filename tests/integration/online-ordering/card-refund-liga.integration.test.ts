@@ -855,7 +855,7 @@ describe('Liga de pago — devolver a la tarjeta (integration, real DB)', () => 
       })
       stripe.porFuera(l.pi, 60_000)
       await expect(cerrar(l, id, 'CASH')).rejects.toMatchObject({
-        message: expect.stringContaining('Si es éste, elige «Ya lo hice en mi Stripe».'),
+        message: expect.stringContaining('Si es éste, elige «Ya lo hice en mi Stripe»; si es otro, anótalo primero en el pago.'),
       })
       expect(await cerrar(l, id, 'STRIPE')).toEqual({ status: 'RESOLVED', replay: false })
     })
@@ -963,6 +963,30 @@ describe('Liga de pago — devolver a la tarjeta (integration, real DB)', () => 
           'Stripe no pudo regresar $500.00 a la tarjeta del cliente y ya no deja mandar otro a esa tarjeta: no se movió dinero ni se anotó nada. Devuélveselo de otra forma y anótalo en el pago.',
       })
       expect((await cardRefundDelPago(n.venueId, l.paymentId))!.available).toBe(false)
+    })
+
+    it.each([
+      [
+        '🔴 el cliente ya reclamó a su banco: dice que NO se lo dé por otro lado',
+        { status: 'FAILED' as const, failureReason: 'charge_for_pending_refund_disputed' },
+        'El cliente reclamó este cobro a su banco y Stripe detuvo el reembolso de $500.00: no se movió dinero ni se anotó nada. No se lo des por otro lado, le podría llegar dos veces: contesta el reclamo en tu Stripe.',
+        false,
+      ],
+      [
+        'lo cancelaron en su Stripe: se puede intentar otra vez, y el pago lo sigue ofreciendo',
+        { status: 'CANCELED' as const, failureReason: null },
+        'Stripe no pudo regresar $500.00 a la tarjeta del cliente: no se movió dinero ni se anotó nada. Abre el pago para intentarlo otra vez o devolverlo de otra forma.',
+        true,
+      ],
+    ])('en camino y después no salió · %s', async (_caso, comoQuedo, message, seOfrece) => {
+      const l = await liga()
+      stripe.siguiente = 'PENDING'
+      const r = await pedir(l)
+      const { stripeRefundId } = await laFila(r.cardRefundId)
+      Object.assign(stripe.devueltos.find(d => d.refundId === stripeRefundId)!, comoQuedo)
+      await advanceCardRefund(r.cardRefundId)
+      expect(unoPorCabeza(l, await esperar(r.cardRefundId))).toMatchObject({ title: 'No salió un reembolso a la tarjeta', message })
+      expect((await cardRefundDelPago(n.venueId, l.paymentId))!.available).toBe(seOfrece)
     })
 
     it('si el rechazo sale al momento lo ve quien lo pidió: no se avisa', async () => {

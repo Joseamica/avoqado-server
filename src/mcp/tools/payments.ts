@@ -1186,7 +1186,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             ok: true,
             ...r,
             ...(r.replay
-              ? { message: 'Ya estaba registrado cómo se le devolvió. No le den el dinero otra vez: revisen en el pago cómo quedó.' }
+              ? { message: 'Ya estaba registrado cómo se le devuelve. Revisen si ya se le entregó el dinero: no se lo den otra vez.' }
               : {}),
           })
         }
