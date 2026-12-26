@@ -24,6 +24,7 @@ import {
   payCashOrder,
   splitOrderItems,
 } from '@/services/mobile/order.mobile.service'
+import * as cuentas from '@/services/mobile/order.mobile.service'
 import * as casosDeDinero from '@/services/moneyCases/abrirCasos'
 import { itemsSinResolver } from '@/services/mobile/separarCuenta/separarEnLaCola'
 import { processIntents, type SyncIntentAck, type SyncIntentInput } from '@/services/mobile/sync.mobile.service'
@@ -1284,13 +1285,51 @@ describe('Cobraron la cuenta completa sin saber que otro aparato ya la había se
       expect((await casos(m)).map(c => [c.category, c.amount?.toFixed(2)])).toEqual([['WATCHDOG_OVERPAYMENT', '128.70']])
     })
 
-    it.each(COLAS)('cambiaron la separada: se funde entera y el caso lleva lo que hoy vale (%s)', async (_c, paga) => {
+    /** Lo que lee quien revisa: `[la principal antes de juntar, lo que valía la que se juntó, sus productos]`. */
+    const loQueDice = async (m: Mesa) =>
+      (await prisma.moneyAnomaly.findMany({ where: { venueId: m.venueId }, orderBy: { detectedAt: 'asc' }, take: 10 })).map(c => {
+        const [antes, visto] = [c.expectedState, c.observedState] as Array<Record<string, string>>
+        expect(visto.totalSeparado).toBe(c.amount?.toFixed(2))
+        return [antes.total, visto.totalSeparado, visto.productos]
+      })
+
+    it.each(COLAS)('con dos, cada caso dice cómo estaban las cuentas al juntar ÉSA (%s)', async (_c, paga) => {
+      const m = await mesa()
+      await llevarse(m, m.refresco)
+      await llevarse(m, m.pozole)
+      await paga(m, 24_750)
+      // De la última a la primera: a $118.80 le suma $89.10, y a $207.90, $39.60.
+      expect(await loQueDice(m)).toEqual([
+        ['118.80', '89.10', '1 × Pozole'],
+        ['207.90', '39.60', '1 × Refresco'],
+      ])
+    })
+
+    it.each(COLAS)(
+      'le agregan algo a la separada justo antes de juntarla: el caso lleva lo que de verdad se juntó (%s)',
+      async (_c, paga) => {
+        const m = await mesa()
+        const nueva = await separarDirecto(m)
+        const juntar = cuentas.mergeOrders
+        jest.spyOn(cuentas, 'mergeOrders').mockImplementationOnce(async (...lo) => {
+          await ronda(m.venueId, nueva, ['Café', 35])
+          return juntar(...lo)
+        })
+        await paga(m, 24_750)
+        expect(await quedo(nueva)).toBe('juntada')
+        expect(await cobros(m)).toEqual([[m.orderId, 247.5]])
+        expect(await loQueDice(m)).toEqual([['118.80', '163.35', '1 × Refresco, 1 × Pozole, 1 × Café']])
+      },
+    )
+
+    it('una lista muy larga dice cuántos productos no caben', async () => {
       const m = await mesa()
       const nueva = await separarDirecto(m)
-      await prisma.orderItem.updateMany({ where: { orderId: nueva }, data: { notes: 'sin hielo' } })
-      await paga(m, 24_750)
-      expect(await quedo(nueva)).toBe('juntada')
-      expect(await dudas(m)).toEqual([await duda(nueva, '128.70')])
+      await ronda(m.venueId, nueva, ...Array.from({ length: 31 }, (_, i): [string, number] => [`Taco ${i}`, 1]))
+      await porLaCola(m, 24_750)
+      const [[, , productos]] = await loQueDice(m)
+      expect(productos.split(', ')).toHaveLength(30)
+      expect(productos).toMatch(/ y 3 más$/)
     })
 
     it.each(COLAS)(
