@@ -1610,7 +1610,7 @@
       ]
     },
     "dashboard/turnos/ver-turnos-de-caja": {
-      "sha256": "c3e34bf9631dedab281d1a2ff6b53fe834ee8882bdb8c44779ba7baf0ed17777",
+      "sha256": "e928f9d1b0c43f035f319a3352a1cb060266b14f2427d6890b8b0ccfcfb7477d",
       "requiredPermissions": [
         "shifts:read"
       ]

@@ -15478,7 +15478,7 @@
       },
       {
         "pagina": "dashboard/turnos/ver-turnos-de-caja",
-        "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa"
+        "sourceRef": "0527d65c4617a431ce99fbdb47da3ab7226070dd"
       }
     ],
     "avoqado-web-dashboard:src/components/alert-dialog.tsx": [
@@ -16388,7 +16388,7 @@
       },
       {
         "pagina": "dashboard/turnos/ver-turnos-de-caja",
-        "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa"
+        "sourceRef": "0527d65c4617a431ce99fbdb47da3ab7226070dd"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/sidebar.json": [
@@ -16646,7 +16646,7 @@
       },
       {
         "pagina": "dashboard/turnos/ver-turnos-de-caja",
-        "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa"
+        "sourceRef": "0527d65c4617a431ce99fbdb47da3ab7226070dd"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/team.json": [
@@ -18184,7 +18184,7 @@
       },
       {
         "pagina": "dashboard/turnos/ver-turnos-de-caja",
-        "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa"
+        "sourceRef": "0527d65c4617a431ce99fbdb47da3ab7226070dd"
       }
     ],
     "avoqado-web-dashboard:src/pages/Shift/Shifts.tsx": [
@@ -18198,7 +18198,7 @@
       },
       {
         "pagina": "dashboard/turnos/ver-turnos-de-caja",
-        "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa"
+        "sourceRef": "0527d65c4617a431ce99fbdb47da3ab7226070dd"
       }
     ],
     "avoqado-web-dashboard:src/pages/Shift/components/CashDrawerSection.tsx": [
@@ -18222,7 +18222,7 @@
       },
       {
         "pagina": "dashboard/turnos/ver-turnos-de-caja",
-        "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa"
+        "sourceRef": "0527d65c4617a431ce99fbdb47da3ab7226070dd"
       }
     ],
     "avoqado-web-dashboard:src/pages/Shift/components/CorrectCashCountDialog.tsx": [
@@ -18660,7 +18660,7 @@
       },
       {
         "pagina": "dashboard/turnos/ver-turnos-de-caja",
-        "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa"
+        "sourceRef": "0527d65c4617a431ce99fbdb47da3ab7226070dd"
       }
     ],
     "avoqado-web-dashboard:src/services/cfdi.service.ts": [
