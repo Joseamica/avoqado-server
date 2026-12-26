@@ -119,7 +119,7 @@ export interface ResultadoDelCorreo {
   estado: EstadoDelCorreo
   correo: string
   mensaje?: string
-  /** Ese correo llevaba otra versión de la orden: la cambiaron después y al proveedor le falta la de ahora (hz:bac16d16:D1, Codex r4 #1). */
+  /** Ese correo llevaba otra versión de la orden: la cambiaron después y la de ahora no ha salido (hz:bac16d16:D1, Codex r4 #1 y r5 #1). */
   ordenCambio: boolean
   correoAlProveedor: CorreoDeLaOrden
 }
@@ -141,7 +141,14 @@ export async function mandarCorreoDeLaOrden(
     // Va antes que la versión: si la respuesta se perdió y la orden cambió después, el reintento sabe cómo terminó.
     const propio = await envioDeEstaConfirmacion(tx, args)
     if (propio && propio.status !== PurchaseOrderEmailStatus.SENDING) {
-      return { po, envio: propio, sealedRequest: null, ordenCambio: propio.requestHash !== requestHash }
+      const laDeAhora = {
+        purchaseOrderId: id,
+        status: PurchaseOrderEmailStatus.SENT,
+        OR: [{ requestHash }, { orderVersion: po.updatedAt }],
+      }
+      const ordenCambio =
+        propio.requestHash !== requestHash && !(await tx.purchaseOrderEmail.findFirst({ where: laDeAhora, select: { id: true } }))
+      return { po, envio: propio, sealedRequest: null, ordenCambio }
     }
 
     const motivo = await motivoSinCorreo(tx, po)
