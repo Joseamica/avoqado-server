@@ -378,6 +378,9 @@ const INVENTARIO: Record<string, number> = {
   'src/services/mobile/sync.mobile.service.ts': 1,
   'src/services/mobile/transaction.mobile.service.ts': 1,
   'src/services/modules/module.service.ts': 9,
+  // Las sucursales de UN dueño (o de UNA organización), con 8 columnas: las mismas que el login ya lee sin tope. No se corta aquí para
+  // que quien suma pueda decir «son 501 y ves 500»: el tope de 500 es de la lectura de ventas.
+  'src/services/negocios/sucursalesDelDueno.ts': 1,
   'src/services/notifications/emailUnsubscribe.service.ts': 1,
   'src/services/onboarding/demoCleanup.service.ts': 5,
   'src/services/onboarding/demoSeed.service.ts': 1,

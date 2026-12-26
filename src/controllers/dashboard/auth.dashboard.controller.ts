@@ -42,6 +42,7 @@ import { MASTER_ADMIN_PRINCIPAL_ID } from '@/lib/authPrincipals'
 import { SUSPENDED_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import { zonaValida } from '@/utils/datetime'
 import { resolveMasterCatalogAccess } from '@/services/master-catalog/masterCatalogAccess.service'
+import { organizacionesDelDueno, panelDeLaSesion, type BusinessPanel } from '@/services/negocios/sucursalesDelDueno'
 
 /**
  * Simple deep merge for module config objects.
@@ -612,10 +613,10 @@ export const getAuthStatus = async (req: Request, res: Response) => {
     } else if (isOwner) {
       // For OWNER, fetch all venues from organizations where user has OWNER role
       // This fixes the bug where primary org was used instead of the org where user is OWNER
-      const ownerOrgIds = staff.organizations.filter(so => so.role === 'OWNER').map(so => so.organizationId)
+      const ownerOrgIds = organizacionesDelDueno(staff.organizations, staff.venues)
 
       if (ownerOrgIds.length === 0) {
-        // Fallback: if no OrgRole.OWNER, use the org from their OWNER StaffVenue
+        // Sin ninguna membresía activa que lo respalde: la organización de su primera ficha OWNER, para no quitarle a nadie lo que ya ve.
         const ownerVenue = staff.venues.find(sv => sv.role === StaffRole.OWNER)
         if (ownerVenue?.venue.organizationId) {
           ownerOrgIds.push(ownerVenue.venue.organizationId)
@@ -842,6 +843,23 @@ export const getAuthStatus = async (req: Request, res: Response) => {
       }),
     )
 
+    // «Todos mis negocios». Tres formas en la respuesta: sin el campo = no le toca; null = no se pudo leer; objeto = leído.
+    let businessPanel: BusinessPanel | null | undefined
+    if (highestRole === StaffRole.OWNER && !sesion.isImpersonating && directVenues.length >= 2) {
+      try {
+        const conMarcaBlanca = new Set<string>()
+        for (const venue of directVenues) {
+          if (venue.organizationId && venue.modules?.some(m => m.enabled && m.module?.code === 'WHITE_LABEL_DASHBOARD')) {
+            conMarcaBlanca.add(venue.organizationId)
+          }
+        }
+        businessPanel = await panelDeLaSesion(staff.id, conMarcaBlanca)
+      } catch (error) {
+        logger.warn('[AUTH] 📊 No se pudo leer el panel de varios negocios', { userId: staff.id, error })
+        businessPanel = null
+      }
+    }
+
     // Formatear respuesta
     const userPayload = {
       id: staff.id,
@@ -859,6 +877,7 @@ export const getAuthStatus = async (req: Request, res: Response) => {
       lastLogin: staff.lastLoginAt,
       venues: enrichedVenues, // Use enriched venues with permissions
       organizationMemberships,
+      ...(businessPanel !== undefined && { businessPanel }),
     }
 
     // Disable caching for sensitive auth status data
