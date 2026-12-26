@@ -100,7 +100,7 @@ describe('set_prices_by_code', () => {
       'Esto cambiará el precio de 1 producto(s): lo que paga el cliente, con IVA. Quedaron fuera: sin encontrar 1 (ver esas listas). Muéstrale la lista al operador; con su autorización vuelve a llamar con confirm:true.',
     )
     // `message` antes de `changes` y de las listas: un cliente que recorte una respuesta larga no pierde el aviso.
-    expect(Object.keys(out).slice(0, 6)).toEqual(['ok', 'requiresConfirmation', 'sobre', 'expectedSourceFingerprint', 'message', 'changes'])
+    expect(Object.keys(out).slice(0, 5)).toEqual(['ok', 'requiresConfirmation', 'expectedSourceFingerprint', 'message', 'changes'])
     expect(typeof out.expectedSourceFingerprint).toBe('string')
     expect(mockUpdateProduct).not.toHaveBeenCalled()
     expect(mockLogAction).not.toHaveBeenCalled()

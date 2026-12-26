@@ -17,6 +17,7 @@ import { createCouponCode } from '@/services/dashboard/coupon.dashboard.service'
 import { planGateMessage } from '../planGate'
 import { DiscountType } from '@prisma/client'
 import { fromZonedTime } from 'date-fns-tz'
+import { cayoEnOtro, siSeRepite } from '../loQueSeVio'
 
 const DISCOUNT_TYPE_MAP: Record<string, DiscountType> = {
   percentage: DiscountType.PERCENTAGE,
@@ -158,6 +159,7 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
       // pick them per order) are benign config and execute directly.
       if (automatic === true && !confirm) {
         const human = type === 'percentage' ? `${value}%` : type === 'comp' ? 'cortesía total' : `$${value}`
+        siSeRepite([name.trim().toLowerCase(), type, value, minPurchase ?? null, maxDiscount ?? null])
         return text({
           ok: false,
           requiresConfirmation: true,
@@ -278,11 +280,12 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
 
       const normalizedCode = code.trim().toUpperCase()
       // M3: confirm-gate — a coupon is an immediately-live, customer-redeemable money-off code.
+      const otro = cayoEnOtro(matches[0].id)
+      if (otro) return otro
       if (!confirm) {
         return text({
           ok: false,
           requiresConfirmation: true,
-          sobre: matches[0].id,
           preview: {
             code: normalizedCode,
             discount: matches[0].name,

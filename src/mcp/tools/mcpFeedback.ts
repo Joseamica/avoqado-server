@@ -6,6 +6,7 @@ import emailService from '@/services/email.service'
 import type { McpScope } from '../scope'
 import { ScopeError, createGuard } from '../guard'
 import { text } from '../respond'
+import { siSeRepite } from '../loQueSeVio'
 
 /*
  * Reportes de fallas (hz:ef2024dc:D1). Free mode only (`/mcp`): not in the certified directory catalog.
@@ -142,6 +143,7 @@ export function registerMcpFeedbackTools(server: McpServer, scope: McpScope): vo
         const sucursal = reporte.venueId
           ? ((await prisma.venue.findUnique({ where: { id: reporte.venueId }, select: { name: true } }))?.name ?? reporte.venueId)
           : null
+        siSeRepite(reporte)
         return text({
           ok: false,
           requiresConfirmation: true,

@@ -13,6 +13,7 @@ import {
 } from '@/services/document-requests/documentRequests.service'
 
 import * as venueLinks from '@/services/document-requests/venueLinks.service'
+import { siSeRepite } from '../loQueSeVio'
 
 const previewTarget = z.union([
   z.object({ requestId: z.string().cuid(), documentId: z.string().cuid() }).strict(),
@@ -151,6 +152,7 @@ export function registerDocumentRequestTools(server: McpServer, scope: McpScope)
       requireWriteScopeAlways(scope, `document-requests:${action}`, 'cambia el acceso a un expediente personal')
       if (!confirm) {
         const { request } = await getAdminRequest(id)
+        if (action === 'renew') siSeRepite(id)
         return text({
           ok: false,
           requiresConfirmation: true,

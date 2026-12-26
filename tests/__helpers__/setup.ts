@@ -878,7 +878,6 @@ jest.mock('@/services/shared/versionDeCajas', () => ({
 jest.mock('@/mcp/confirmationReceipt', () => ({
   aplicarUnaVez: async ({ vigente }: { vigente: boolean }, aplicar: () => Promise<unknown>) => (vigente ? aplicar() : null),
   avisoDeCambioRepetido: async () => null,
-  huellaDelCambio: () => 'cambio',
 }))
 
 console.log('Jest global setup file loaded.')

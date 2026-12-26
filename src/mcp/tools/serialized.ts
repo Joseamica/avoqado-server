@@ -14,6 +14,7 @@ import { stockDashboardService } from '@/services/stock-dashboard/stockDashboard
 import { orgInventoryByResponsibleService } from '@/services/organization-dashboard/orgInventoryByResponsible.service'
 import { simRegistrationService } from '@/services/serialized-inventory/simRegistration.service'
 import { hasPermission } from '@/services/access/access.service'
+import { cayoEnOtro } from '../loQueSeVio'
 
 const SERIALIZED_OFF_MSG = 'El inventario serializado no está activo en este local (módulo SERIALIZED_INVENTORY apagado).'
 
@@ -312,6 +313,8 @@ export function registerSerializedTools(server: McpServer, scope: McpScope) {
         })
       }
 
+      const otro = cayoEnOtro(target.id)
+      if (otro) return otro
       if (!confirm) {
         return text({
           ok: false,
@@ -426,11 +429,12 @@ export function registerSerializedTools(server: McpServer, scope: McpScope) {
       }
       const [toSupervisorStaffId, toSupervisorFullName] = matches[0]
 
+      const otro = cayoEnOtro(toSupervisorStaffId)
+      if (otro) return otro
       if (!confirm) {
         return text({
           ok: false,
           requiresConfirmation: true,
-          sobre: toSupervisorStaffId,
           change: { serialCount: serialNumbers.length, toSupervisor: toSupervisorFullName },
           message:
             `Esto pasará ${serialNumbers.length} SIM(s) a "${toSupervisorFullName}". Solo se mueven los que su supervisor actual ` +
@@ -605,11 +609,12 @@ export function registerSerializedTools(server: McpServer, scope: McpScope) {
       }
       const [toPromoterStaffId, toPromoterFullName] = matches[0]
 
+      const otro = cayoEnOtro(toPromoterStaffId)
+      if (otro) return otro
       if (!confirm) {
         return text({
           ok: false,
           requiresConfirmation: true,
-          sobre: toPromoterStaffId,
           change: { serialCount: serialNumbers.length, toPromoter: toPromoterFullName },
           message:
             `Esto pasará ${serialNumbers.length} SIM(s) a "${toPromoterFullName}". Solo se mueven los que un promotor ya trae ` +

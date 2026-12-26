@@ -27,6 +27,7 @@ import { permisoDeUnir } from '@/services/mobile/separarCuenta/unirPartes'
 // Módulo LIGERO (sólo Prisma): el `.service` arrastra sockets y candados que el MCP no necesita para leer.
 import { getFloorPlan } from '@/services/dashboard/floorPlan/floorPlan.read'
 import { getTableTimeColors, setTableTimeColors } from '@/services/dashboard/floorPlan/tableTimeColors.service'
+import { siSeRepite } from '../loQueSeVio'
 
 const STATUS_MAP: Record<string, TableStatus> = {
   available: TableStatus.AVAILABLE,
@@ -581,10 +582,10 @@ export function registerTableTools(server: McpServer, scope: McpScope) {
       if (folio && !esLlaveDeRonda(linea.externalId))
         return text({ ok: false, error: LO_DE_LA_CITA_NO_SE_CANCELA, code: VOID_ITEM_RESERVED })
       if (!confirm) {
+        siSeRepite([orderId, linea.productName, linea.quantity])
         return text({
           ok: false,
           requiresConfirmation: true,
-          sobre: orderId,
           resolvedOrderItemId: linea.id,
           // La confirmación anula sobre la cuenta tal como se VIO (Codex r2 #4): si otra caja la cambió (p. ej. regaló ese mismo
           // renglón), el SERVIDOR contesta que cambió y hay que pedir otra vista previa.

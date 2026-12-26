@@ -17,6 +17,7 @@ import {
   resumenDeDescuento,
 } from '@/services/dashboard/paymentLinkDiscount'
 import type { EntradaDescuento } from '@/services/dashboard/paymentLinkDiscount'
+import { cayoEnOtro, siSeRepite } from '../loQueSeVio'
 
 const STATUS_MAP: Record<string, PaymentLinkStatus> = {
   active: PaymentLinkStatus.ACTIVE,
@@ -240,11 +241,22 @@ export function registerPaymentLinkTools(server: McpServer, scope: McpScope) {
       // A payment link is a PUBLIC, shareable checkout carrying a money amount —
       // a wrong-magnitude amount (150 vs 150000) from a vague request would mint
       // a live link anyone could pay. Preview before creating (confirm-gate).
+      const otro = cayoEnOtro(prenda?.id ?? null)
+      if (otro) return otro
+      if (!confirm)
+        siSeRepite([
+          title.trim().toLowerCase(),
+          amount ?? null,
+          prenda?.id ?? null,
+          purpose ?? null,
+          currency ?? null,
+          expiresAt ?? null,
+          discount ?? null,
+        ])
       if (!confirm && prenda) {
         return text({
           ok: false,
           requiresConfirmation: true,
-          sobre: prenda.id,
           preview: {
             title,
             purpose: 'ITEM',
@@ -380,6 +392,16 @@ export function registerPaymentLinkTools(server: McpServer, scope: McpScope) {
             return text({ ok: false, error: (error as Error).message })
           }
         }
+        siSeRepite([
+          customerId,
+          title.trim().toLowerCase(),
+          amount ?? null,
+          purpose ?? null,
+          currency ?? null,
+          expiresAt ?? null,
+          isReusable,
+          discount ?? null,
+        ])
         return text({
           requiresConfirmation: true,
           preview: {

@@ -19,6 +19,7 @@ import {
 } from '@/services/dashboard/recipe-cost-calculator'
 import { areUnitsCompatible } from '@/utils/unitConversion'
 import { recipeInventoryFingerprint, setProductInventoryMethod } from '@/services/dashboard/productInventoryIntegration.service'
+import { cayoEnOtro } from '../loQueSeVio'
 
 /** Never return an unbounded pantry to the model — a large venue would blow the context. */
 const RAW_MATERIAL_PAGE_CAP = 100
@@ -576,12 +577,13 @@ export function registerRecipeTools(server: McpServer, scope: McpScope) {
       // 6. Preview unless confirmed. A recipe changes what EVERY future sale deducts from
       //    stock, so the operator gets to see which ingredient each name resolved to — and in
       //    which unit it is stored — before that becomes true.
+      const otro = cayoEnOtro([resolvedProduct.product.id, ...resolvedLines.map(l => l.rawMaterialId)])
+      if (otro) return otro
       if (!confirm) {
         return text({
           ok: true,
           preview: true,
           requiresConfirmation: true,
-          sobre: [resolvedProduct.product.id, ...resolvedLines.map(l => l.rawMaterialId)],
           mensaje: `Así quedaría la receta de "${receta.producto}": ${receta.ingredientes
             .map(i => `${i.cantidad} ${i.unidad} de ${i.insumo}`)
             .join(

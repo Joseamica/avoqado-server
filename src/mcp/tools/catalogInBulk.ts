@@ -571,7 +571,6 @@ export function registerCatalogInBulkTools(server: McpServer, scope: McpScope) {
         return text({
           ok: false,
           requiresConfirmation: true,
-          sobre: cambios.map(c => c.product.id),
           expectedSourceFingerprint: fingerprint,
           message:
             `Esto cambiará el precio de ${cambios.length} producto(s): lo que paga el cliente, con IVA.` +
@@ -716,7 +715,6 @@ export function registerCatalogInBulkTools(server: McpServer, scope: McpScope) {
         return text({
           ok: false,
           requiresConfirmation: true,
-          sobre: ready.map(a => a.row),
           expectedSourceFingerprint: fingerprint,
           ready: listos,
           ...resueltos,
@@ -939,7 +937,6 @@ export function registerCatalogInBulkTools(server: McpServer, scope: McpScope) {
         return text({
           ok: false,
           requiresConfirmation: true,
-          sobre: contables.map(c => c.product.id),
           expectedSourceFingerprint: fingerprint,
           message:
             `Esto guardará un conteo de ${contables.length} producto(s) (${cambios.length} ${ligados.size ? 'cambian o los ajusta Shopify' : 'cambian'}).` +

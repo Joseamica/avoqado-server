@@ -3,8 +3,9 @@ import { z } from 'zod'
 import type { McpScope } from './scope'
 import { ScopeError } from './errors'
 import { text } from './respond'
-import { CONFIRMATION_TTL, issueConfirmation, validConfirmation } from './confirmation'
-import { aplicarUnaVez, avisoDeCambioRepetido, huellaDelCambio } from './confirmationReceipt'
+import { CONFIRMATION_TTL, issueConfirmation, loFirmado, validConfirmation } from './confirmation'
+import { aplicarUnaVez, avisoDeCambioRepetido } from './confirmationReceipt'
+import { conVista } from './loQueSeVio'
 import { DIRECTORY_TOOLS, type McpProfile } from './directory/catalog'
 import { DIRECTORY_DESCRIPTIONS } from './directory/descriptions'
 import { redactDirectoryResult } from './directory/redact'
@@ -695,14 +696,17 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
           const filtrar = <T extends Parameters<typeof redactDirectoryResult>[0]>(r: T) =>
             profile === 'directory' ? redactDirectoryResult(r, name) : r
           const unaVez = await aplicarUnaVez({ token: confirmationToken, scope, tool: name, vigente, filtrar }, async () =>
-            structureToolResult(await run(input, ...args.slice(1))),
+            structureToolResult(await conVista({ visto: loFirmado(confirmationToken)?.cae }, () => run(input, ...args.slice(1)))),
           )
           return unaVez ? structureToolResult(unaVez) : pideOtraVistaPrevia()
         }
         // hz:39ee10e9:D3 (Codex r1 #1): con su propia llave, vencida sólo pasa donde la herramienta contesta su recibo y respeta
         // `confirmacionVencida` (no está en su esquema: nadie de fuera la manda).
         if (!vigente && !(vencida && CONTESTAN_SU_RECIBO.has(name))) return pideOtraVistaPrevia()
-        const result = structureToolResult(await run(vencida ? { ...input, confirmacionVencida: true } : input, ...args.slice(1)))
+        const vista: Parameters<typeof conVista>[0] = { venueId: intent.venueId }
+        const result = structureToolResult(
+          await conVista(vista, () => run(vencida ? { ...input, confirmacionVencida: true } : input, ...args.slice(1))),
+        )
         const data = result.structuredContent.data as Record<string, unknown> | null
         if (data?.requiresConfirmation === true && input.confirm !== true) {
           // Existing previews can supply concurrency fields that were unknown on the first call.
@@ -788,18 +792,17 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
             // Con la entrada de ESTE perfil: lo que el certificado no acepta se descarta al confirmar y la firma ya no casaría (hz:5e629f81:D4).
             if (inputSchema?.[field] && presente) confirmationArguments[field] = data[field]
           }
-          // Quien perdió la respuesta puede pedir otra vista previa en vez de repetir: se le dice que ese mismo cambio ya se confirmó. Se lee
-          // DESPUÉS de la vista previa: antes, callaría lo que se aplicó mientras se armaba.
-          // `sobre` lo da la herramienta sólo para esto: no sale en la respuesta (ni en la certificada).
-          const { sobre, ...vista } = data
-          const cambio = huellaDelCambio(scope, name, confirmationArguments, sobre)
-          const avisoDeRepeticion = reconoceLaRepeticion(name, confirmationArguments) ? null : await avisoDeCambioRepetido(scope, cambio)
+          // Quien perdió la respuesta puede pedir otra vista previa en vez de repetir: donde eso suma, cobra, manda o crea otra vez, se le dice
+          // que ese mismo cambio ya se confirmó. Se lee DESPUÉS de la vista previa: antes, callaría lo que se aplicó mientras se armaba.
+          const { cae, repite } = vista
+          const avisoDeRepeticion =
+            repite && !reconoceLaRepeticion(name, confirmationArguments) ? await avisoDeCambioRepetido(scope, name, repite) : null
           return structureToolResult(
             text({
               ...(avisoDeRepeticion ? { avisoDeRepeticion } : {}),
-              ...vista,
+              ...data,
               confirmationArguments,
-              confirmationToken: issueConfirmation(scope, name, confirmationArguments, cambio),
+              confirmationToken: issueConfirmation(scope, name, confirmationArguments, { cae, repite }),
               expiresInSeconds: CONFIRMATION_TTL,
               confirmationInstruction:
                 (avisoDeRepeticion ? `${avisoDeRepeticion} ` : '') +

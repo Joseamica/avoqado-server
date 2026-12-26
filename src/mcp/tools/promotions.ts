@@ -12,6 +12,7 @@ import { validatePromotionForPublish } from '@/services/promotions/validatePromo
 import { getPromotionSales, type PromotionReportType } from '@/services/dashboard/promotion-sales.dashboard.service'
 import { DIA_DE_NEGOCIO_EN_LA_SALIDA, finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio } from '@/utils/diaDeNegocio'
 import { addCivilDays } from '@/utils/venueDateKeys'
+import { siSeRepite } from '../loQueSeVio'
 
 /**
  * Promociones del POS (combos, bundles, 2x1) — tier PRO, código PROMOTIONS.
@@ -240,6 +241,7 @@ export function registerPromotionTools(server: McpServer, scope: McpScope) {
       }
 
       if (!confirm) {
+        siSeRepite([name.trim().toLowerCase(), type, pricingMode, price, groups])
         return text({
           ok: false,
           requiresConfirmation: true,

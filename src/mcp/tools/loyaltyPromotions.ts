@@ -14,6 +14,7 @@ import {
   validarNuevaPromocion,
   type NewLoyaltyPromotionInput,
 } from '@/services/loyalty/promotions/loyaltyPromotion.service'
+import { siSeRepite } from '../loQueSeVio'
 
 /**
  * Promociones de lealtad (días de sellos/puntos dobles). Sólo el MCP libre: NO están en src/mcp/directory/catalog.ts.
@@ -155,6 +156,7 @@ export function registerLoyaltyPromotionTools(server: McpServer, scope: McpScope
           select: { active: true, stampsEnabled: true, pointsPerDollar: true, pointsPerVisit: true },
         })
         const preview = vistaPrevia(validado.v, input.startDate, input.endDate ?? null, cfg)
+        siSeRepite(input)
         return text({
           ok: false,
           requiresConfirmation: true,

@@ -26,6 +26,7 @@ import { previaDelCanjeEnCuenta } from '@/services/mobile/loyalty.mobile.service
 import { cambiarLoGanado, loGanadoPorCambiar, premiosApagadosSinPlan, tieneLealtadGanada } from '@/services/loyalty/loGanado.service'
 import { planGateMessage } from '../planGate'
 import { runWithoutCancellation } from '@/utils/requestCancellation'
+import { cayoEnOtro, siSeRepite } from '../loQueSeVio'
 
 /** El recibo del canje guarda de qué aparato salió la llave; las del asistente no salen de ninguno: éste, siempre el mismo. */
 const APARATO_DEL_ASISTENTE = 'a51573e7-0000-4000-8000-000000000001'
@@ -213,9 +214,8 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
       points: z.number().int().describe('Point CHANGE: positive adds (e.g. 100), negative removes (e.g. -50). NOT the new total.'),
       reason: z.string().min(1).describe('Why — required for the audit trail (e.g. "compensación por demora")'),
       confirm: z.boolean().optional().describe('Must be true to actually apply; without it you get a preview'),
-      expectedCustomerId: z.string().optional().describe('With confirm: the customer shown in the preview'),
     },
-    async ({ venueId, search, points, reason, confirm, expectedCustomerId }) => {
+    async ({ venueId, search, points, reason, confirm }) => {
       const base = guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       guard.requirePermission('loyalty:adjust', venueId) // write gate (per-venue role)
       const gate = await planGateMessage(venueId, 'LOYALTY_PROGRAM', 'El programa de lealtad') // PRO tier
@@ -246,19 +246,18 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
 
       const c = matches[0]
       const name = `${c.firstName ?? ''} ${c.lastName ?? ''}`.trim() || '(sin nombre)'
-      // La búsqueda pudo caer en otra persona desde la vista previa: los puntos van a quien se VIO.
-      if (confirm && expectedCustomerId && expectedCustomerId !== c.id)
-        return text({ ok: false, error: `"${search}" ya no es el cliente de la vista previa. Pide otra vista previa.` })
+      const otro = cayoEnOtro(c.id)
+      if (otro) return otro
       const newBalance = c.loyaltyPoints + points
       if (newBalance < 0) {
         return text({ ok: false, error: `No se puede: dejaría el balance en ${newBalance} (tiene ${c.loyaltyPoints} puntos).` })
       }
 
       if (!confirm) {
+        siSeRepite([c.id, points])
         return text({
           ok: false,
           requiresConfirmation: true,
-          expectedCustomerId: c.id,
           preview: { customer: name, currentPoints: c.loyaltyPoints, change: points, newBalance, reason },
           message: `Esto ${points > 0 ? 'AGREGARÁ' : 'QUITARÁ'} ${Math.abs(points)} puntos a ${name} (${c.loyaltyPoints} → ${newBalance}). Vuelve a llamar con confirm:true para aplicar.`,
         })

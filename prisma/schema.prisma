@@ -20016,8 +20016,8 @@ model McpConfirmationReceipt {
   staffId    String
   orgId      String
   toolName   String
-  changeHash String // el mismo cambio, sin lo que se VIO: avisa en una vista previa nueva que ya se intentó
-  outcome    String? // null = se está aplicando (o el proceso murió) · 'ok' | 'error' | 'threw', como McpToolCall
+  changeHash String? // con qué se reconoce si se pide otra vez; null = repetirlo no hace daño y no se avisa
+  outcome    String? // null = se está aplicando (o el proceso murió) · 'ok' | 'error' | 'unsure' (dijo que no, pero pudo quedar) | 'threw'
   response   Bytes?
   createdAt  DateTime @default(now())
 

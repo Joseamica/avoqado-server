@@ -14,11 +14,10 @@
  * Las herramientas que reconocen solas la repetición no pasan por aquí (ver `reconoceLaRepeticion` en catalog.ts).
  */
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'crypto'
-import jwt from 'jsonwebtoken'
 import logger from '@/config/logger'
-import { operationHash } from '@/utils/operationHash'
 import prisma from '@/utils/prismaClient'
 import { pendingCancellation, runWithoutCancellation } from '@/utils/requestCancellation'
+import { loFirmado } from './confirmation'
 import { looksInternal } from './errors'
 import { isUserFacingError } from './instrument'
 import { text } from './respond'
@@ -27,7 +26,7 @@ import type { McpScope } from './scope'
 /** Pasado este tiempo sin respuesta guardada, ya no se pide esperar: «no se sabe si quedó». */
 const EN_CURSO_MS = 2 * 60_000
 /** Cuánto atrás avisa una vista previa nueva que ese mismo cambio ya se confirmó. */
-const AVISO_MS = 12 * 3_600_000
+const AVISO_MS = 3_600_000
 const TOPE_DE_RESPUESTA = 512 * 1024 // cabe la lista de 500 códigos de `set_stock_by_code`
 
 type Resultado = {
@@ -37,23 +36,6 @@ type Resultado = {
 }
 
 const huellaDe = (token: string) => createHash('sha256').update(token).digest('hex')
-
-/** Lo que cambia justo porque el cambio ya se aplicó: versiones, existencias, la cartilla que sigue, el renglón que queda. */
-const LO_VISTO = /^(expected(?!CustomerId$|Items$)[A-Z]|lastSeen|resolvedOrderItemId$)/
-
-/**
- * El cambio que se va a confirmar (los argumentos ya completos: a quién lo encontró la vista previa y qué se escribe), sin lo que se VIO,
- * para reconocerlo en otra vista previa. `sobre`: en qué cae hoy (la ficha, la cuenta, los renglones que sí entran), cuando los argumentos
- * sólo traen una búsqueda o una lista (Codex r6). Sólo la búsqueda ignora mayúsculas: lo que se escribe, no. Viaja firmada en la confirmación.
- */
-export function huellaDelCambio(scope: McpScope, tool: string, confirmado: Record<string, unknown>, sobre?: unknown): string {
-  const cambio = Object.fromEntries(
-    Object.entries(confirmado)
-      .filter(([k]) => !LO_VISTO.test(k))
-      .map(([k, v]) => [k, k === 'search' && typeof v === 'string' ? v.trim().toLowerCase() : v]),
-  )
-  return operationHash([scope.activeOrg, scope.staffId, tool, cambio, ...(sobre === undefined ? [] : [sobre])])
-}
 
 /**
  * La respuesta se guarda cifrada con una llave que sale de la propia confirmación, de la que la base sólo tiene la huella: la lee quien la
@@ -95,15 +77,15 @@ export async function aplicarUnaVez(
   }: { token: string; scope: McpScope; tool: string; vigente: boolean; filtrar: (guardada: Resultado) => Resultado },
   aplicar: () => Promise<Resultado>,
 ): Promise<Resultado | null> {
-  // La firma ya se revisó. Una de antes de publicar esto no trae `cambio` y pudo aplicarse sin dejar recibo: nunca se aplica, y vencida
+  // La firma ya se revisó. Una de antes de publicar esto no es de las que se aplican una vez y pudo aplicarse sin dejar recibo: nunca se aplica, y vencida
   // tampoco pide otra como si nada (Codex r1 #1, r2 #7).
-  const { cambio } = jwt.decode(token) as jwt.JwtPayload
-  if (!cambio) return noSeSabe()
+  const firmado = loFirmado(token)
+  if (!firmado) return noSeSabe()
   const deQuien = { tokenHash: huellaDe(token), staffId: scope.staffId, orgId: scope.activeOrg }
   if (vigente) {
     const { count } = await runWithoutCancellation(() =>
       prisma.mcpConfirmationReceipt.createMany({
-        data: [{ ...deQuien, toolName: tool, changeHash: cambio }],
+        data: [{ ...deQuien, toolName: tool, changeHash: firmado.repite }],
         skipDuplicates: true,
       }),
     )
@@ -115,7 +97,7 @@ export async function aplicarUnaVez(
 
 async function aplicarYGuardar(token: string, tool: string, aplicar: () => Promise<Resultado>): Promise<Resultado> {
   // Lo que ya se aplicó nunca se vuelve un error por no poder guardar su recibo: se queda «en curso» y al repetir dirá «no se sabe».
-  const guardar = async (outcome: 'ok' | 'error' | 'threw', resultado: Resultado | null) => {
+  const guardar = async (outcome: 'ok' | 'error' | 'unsure' | 'threw', resultado: Resultado | null) => {
     try {
       const response = resultado && cifrar(token, resultado)
       await runWithoutCancellation(() =>
@@ -139,8 +121,14 @@ async function aplicarYGuardar(token: string, tool: string, aplicar: () => Promi
     else await guardar('threw', null)
     throw err
   }
-  await guardar(resultado.structuredContent?.status === 'success' ? 'ok' : 'error', resultado)
+  await guardar(resultado.structuredContent?.status === 'success' ? 'ok' : enDuda(resultado) ? 'unsure' : 'error', resultado)
   return resultado
+}
+
+/** Contestó que no, pero pudo quedar: no hubo respuesta a tiempo o el error es interno (p. ej. la base se cortó al guardar). */
+function enDuda(resultado: Resultado): boolean {
+  const d = resultado.structuredContent?.data as { outcomeUnknown?: unknown; status?: unknown; error?: unknown } | null
+  return d?.outcomeUnknown === true || d?.status === 'timeout' || (typeof d?.error === 'string' && looksInternal(d.error))
 }
 
 const noSeSabe = (yaSeUso = '') =>
@@ -156,7 +144,7 @@ function contestar(
   filtrar: (guardada: Resultado) => Resultado,
 ): Resultado {
   const guardada = response && descifrar(token, response)
-  if (outcome === 'ok' || (outcome === 'error' && guardada)) {
+  if (outcome === 'ok' || (outcome && guardada)) {
     return text({
       ok: outcome === 'ok',
       alreadyConfirmed: true,
@@ -201,16 +189,19 @@ function datosDe(guardada: Resultado): unknown {
 
 /**
  * Quien perdió la respuesta puede pedir otra vista previa en vez de repetir: que la persona sepa que eso mismo ya se confirmó. Es una
- * ayuda: puede faltar, pero no sale con otra ficha ni opina cómo quedó (Codex r5). No bloquea y, si no se puede leer, lo dice.
+ * ayuda: no bloquea, no opina cómo quedó (Codex r5) y sólo sale donde repetir hace daño (`siSeRepite`). Si no se puede leer, lo dice.
  */
-export async function avisoDeCambioRepetido(scope: McpScope, cambio: string): Promise<string | null> {
+export async function avisoDeCambioRepetido(scope: McpScope, tool: string, repite: string): Promise<string | null> {
   try {
     const anterior = await prisma.mcpConfirmationReceipt.findFirst({
       where: {
-        changeHash: cambio,
+        changeHash: repite,
+        toolName: tool,
         staffId: scope.staffId,
         orgId: scope.activeOrg,
         createdAt: { gte: new Date(Date.now() - AVISO_MS) },
+        // Si contestó que no se aplicó, pedirlo otra vez es lo correcto: avisar ahí sólo frena.
+        OR: [{ outcome: null }, { outcome: { not: 'error' } }],
       },
       orderBy: { createdAt: 'desc' },
       select: { createdAt: true },

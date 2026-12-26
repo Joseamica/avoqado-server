@@ -20,6 +20,7 @@ import { createGuard } from '../guard'
 import { planGateMessage } from '../planGate'
 import { text } from '../respond'
 import type { McpScope } from '../scope'
+import { cayoEnOtro } from '../loQueSeVio'
 
 const GATE_CAPABILITY = 'Reglas de enrutamiento de cobro (mostrar/ocultar merchants en la TPV)'
 
@@ -175,6 +176,8 @@ export function registerMerchantRoutingTools(server: McpServer, scope: McpScope)
         })
       }
 
+      const otro = cayoEnOtro(target.merchantAccountId)
+      if (otro) return otro
       const current = target.rule ? { active: target.rule.active, conditions: target.rule.conditions as Record<string, any> } : null
 
       // ── Borrado ──────────────────────────────────────────────────────────
@@ -184,7 +187,6 @@ export function registerMerchantRoutingTools(server: McpServer, scope: McpScope)
           return text({
             ok: false,
             requiresConfirmation: true,
-            sobre: target.merchantAccountId,
             preview: {
               merchant: target.displayName,
               actual: conditionsToSpanish(current.conditions),
@@ -223,7 +225,6 @@ export function registerMerchantRoutingTools(server: McpServer, scope: McpScope)
         return text({
           ok: false,
           requiresConfirmation: true,
-          sobre: target.merchantAccountId,
           preview: {
             merchant: target.displayName,
             actual: current ? [`activa: ${current.active}`, ...conditionsToSpanish(current.conditions)] : ['(sin regla — siempre visible)'],

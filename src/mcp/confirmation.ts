@@ -15,17 +15,23 @@ function secret(): string {
 }
 
 /**
- * `cambio` (huella de lo que se pidió, ver `confirmationReceipt.ts`): esta confirmación se aplica una sola vez, así que cada vista previa firma
- * un token distinto; sin eso, dos idénticas en el mismo segundo dan el MISMO y el segundo cambio parecería una repetición. Las que firman por
- * su cuenta y usan el token como llave no lo pasan y siguen igual.
+ * `unaVez`: esta confirmación se aplica una sola vez, así que cada vista previa firma un token distinto; sin eso, dos idénticas en el mismo
+ * segundo dan el MISMO y el segundo cambio parecería una repetición. Lleva en quién cayó (`cae`) y con qué se reconoce si se repite (`repite`,
+ * ver `loQueSeVio.ts`). Las que firman por su cuenta y usan el token como llave no lo pasan y siguen igual.
  */
-export function issueConfirmation(scope: McpScope, tool: string, args: unknown, cambio?: string): string {
-  return jwt.sign({ sub: scope.staffId, org: scope.activeOrg, tool, hash: operationHash(args), ...(cambio && { cambio }) }, secret(), {
+export function issueConfirmation(scope: McpScope, tool: string, args: unknown, unaVez?: { cae?: string; repite?: string }): string {
+  return jwt.sign({ sub: scope.staffId, org: scope.activeOrg, tool, hash: operationHash(args), ...unaVez }, secret(), {
     algorithm: 'HS256',
-    audience: cambio ? audienceUnaVez : audience,
+    audience: unaVez ? audienceUnaVez : audience,
     expiresIn: CONFIRMATION_TTL,
-    ...(cambio && { jwtid: randomUUID() }),
+    ...(unaVez && { jwtid: randomUUID() }),
   })
+}
+
+/** Lo que firmó una vista previa ya revisada; `null` si no es de las que se aplican una sola vez. */
+export function loFirmado(token: string): { cae?: string; repite?: string } | null {
+  const p = jwt.decode(token) as jwt.JwtPayload | null
+  return p?.aud === audienceUnaVez ? p : null
 }
 
 /** `aunqueVenza`: sólo para terminar una operación que YA empezó (la firma se revisa igual). */

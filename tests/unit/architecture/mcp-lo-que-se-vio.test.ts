@@ -1,0 +1,52 @@
+import { readdirSync, readFileSync } from 'fs'
+import { join } from 'path'
+
+/**
+ * hz:39ee10e9:D4. Una confirmación se aplica a lo que mostró la vista previa. La herramienta que busca por texto vuelve a buscar al confirmar:
+ * debe decir en quién cayó (`cayoEnOtro`, ver `loQueSeVio.ts`) o atar la ficha que se VIO (`resolved…`, `expectedCustomerId`, `purchaseId`).
+ */
+const TOOLS = join(__dirname, '../../../src/mcp/tools')
+const BUSCA =
+  /personSearchWhere\(|name: \{ contains:|resolveProductV1\(|normalize\(m\.displayName|norm\(to(Supervisor|Promoter)Name|q: promoterName|categoryName\)/
+const ATA_LO_QUE_SE_VIO = /cayoEnOtro\(|\n\s+(resolved\w+Id: |expectedCustomerId: \w+\.id|purchaseId: )/
+
+const herramientas = readdirSync(TOOLS, { recursive: true, encoding: 'utf8' })
+  .filter(f => f.endsWith('.ts'))
+  .flatMap(f =>
+    readFileSync(join(TOOLS, f), 'utf8')
+      .split(/\n\s+server\.tool\(\n\s+'/)
+      .slice(1)
+      .map(codigo => ({ nombre: codigo.slice(0, codigo.indexOf("'")), codigo })),
+  )
+const buscan = herramientas.filter(({ codigo }) => codigo.includes('requiresConfirmation: true') && BUSCA.test(codigo))
+
+it('encuentra las que buscan por texto', () => {
+  expect(buscan.map(h => h.nombre)).toEqual(expect.arrayContaining(['adjust_stock', 'sell_credit_pack', 'adjust_loyalty_points']))
+})
+
+it.each(buscan)('$nombre confirma sobre lo que se VIO', ({ codigo }) => {
+  expect(codigo.slice(codigo.indexOf('async ('))).toMatch(ATA_LO_QUE_SE_VIO)
+})
+
+// El aviso «ya se confirmó» sale sólo donde pedirlo otra vez suma, resta, cobra, manda o crea de nuevo. Donde se fija un valor o la base ya
+// rechaza la segunda, un aviso de más hace que alguien deje de hacer un cambio bueno (Codex r7). Si agregas una que repite, ponla aquí.
+it('avisan de una repetición sólo las que hacen daño al repetirse', () => {
+  const avisan = herramientas.filter(h => h.codigo.includes('siSeRepite(')).map(h => h.nombre)
+  expect(avisan.sort()).toEqual([
+    'adjust_loyalty_points',
+    'adjust_raw_material_stock',
+    'adjust_stock',
+    'create_customer_payment_link',
+    'create_discount',
+    'create_loyalty_promotion',
+    'create_payment_link',
+    'create_percent_promotion',
+    'create_promotion',
+    'manage_document_request',
+    'refund_card_on_terminal',
+    'sell_credit_pack',
+    'send_avoqado_feedback',
+    'send_cfdi_email',
+    'void_table_check_item',
+  ])
+})

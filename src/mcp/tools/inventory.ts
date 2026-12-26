@@ -24,6 +24,7 @@ import { venuesWithFeatureAccess } from '@/services/access/basePlan.service'
 import { venueStartOfDay, venueEndOfDay } from '@/utils/datetime'
 import { BatchStatus, MovementType, RawMaterialMovementType, RawMaterialCategory, Unit } from '@prisma/client'
 import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../../services/inventory/decimalesDelCosto'
+import { cayoEnOtro, siSeRepite } from '../loQueSeVio'
 
 const MOVEMENT_TYPE = {
   adjustment: MovementType.ADJUSTMENT,
@@ -275,11 +276,13 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
         })
       }
       const currentStock = Number(matches[0].inventory?.currentStock ?? 0)
+      const otro = cayoEnOtro(matches[0].id)
+      if (otro) return otro
       if (!confirm) {
+        siSeRepite([matches[0].id, delta])
         return text({
           ok: false,
           requiresConfirmation: true,
-          sobre: matches[0].id,
           change: { product: matches[0].name, label: 'Stock', from: currentStock, delta, to: round2(currentStock + delta) },
           message: `Esto ajustará el stock de "${matches[0].name}": ${currentStock} ${delta >= 0 ? '+' : ''}${delta} → ${round2(currentStock + delta)}. Confirma con el operador; luego vuelve a llamar con confirm:true.`,
         })
@@ -357,7 +360,8 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
       // receta restó sin insumo, D14) se acepta, igual que en el panel.
       if ((quantity.lessThan(0) && next.lessThan(0)) || next.greaterThanOrEqualTo(1_000_000_000))
         return text({ ok: false, error: 'El ajuste dejaría existencias negativas o excedería el máximo permitido. Revisa la cantidad.' })
-      if (!confirm)
+      if (!confirm) {
+        siSeRepite([rawMaterialId, delta])
         return text({
           ok: false,
           requiresConfirmation: true,
@@ -365,6 +369,7 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
           change: { rawMaterialId, ingredient: ingredient.name, unit, from: current.toNumber(), delta, to: next.toNumber() },
           message: `En esta sucursal, "${ingredient.name}": ${current} ${unit}, cambio ${delta >= 0 ? '+' : ''}${delta} ${unit}, resultado previsto ${next} ${unit}. Confirma este cambio de cantidad con el operador.`,
         })
+      }
       try {
         // The shared dashboard service owns FIFO, atomic increments, movements and the actor's audit.
         const updated = await adjustRawMaterialStock(

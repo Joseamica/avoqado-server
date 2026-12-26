@@ -12,6 +12,7 @@ import { listarCelularesDeCampo } from '@/services/tpv/campo/celular/celularesDe
 import { generarCodigos } from '@/services/tpv/campo/celular/codigoDeCelular.service'
 import { desvincularCelular } from '@/services/tpv/campo/celular/desvincularCelular.service'
 import { listarRetenidos, resolverRetenido } from '@/services/tpv/campo/celular/graciaDelCelular.service'
+import { cayoEnOtro } from '../loQueSeVio'
 
 const SERIALIZED_OFF_MSG = 'El inventario serializado no está activo en este local (módulo SERIALIZED_INVENTORY apagado).'
 const NO_SUPERVISOR_MSG = 'Se requiere rol de supervisor o superior en la organización.'
@@ -163,6 +164,8 @@ export function registerCelularesDeCampoTools(server: McpServer, scope: McpScope
           }
           personaId = items[0].staffId
           personaNombre = items[0].nombre
+          const otro = cayoEnOtro(personaId)
+          if (otro) return otro
         }
 
         if (accion === 'GENERAR_CODIGO') {
@@ -170,7 +173,6 @@ export function registerCelularesDeCampoTools(server: McpServer, scope: McpScope
             return text({
               ok: false,
               requiresConfirmation: true,
-              sobre: personaId,
               change: { accion, staffId: personaId, promoter: personaNombre },
               message: `Esto generará un código nuevo de activación de celular para ${personaNombre ?? 'el promotor'} (vale 7 días; si ya tenía uno sin usar, se reemplaza). Confirma con el operador; luego vuelve a llamar con confirm:true.`,
             })
@@ -201,7 +203,6 @@ export function registerCelularesDeCampoTools(server: McpServer, scope: McpScope
           return text({
             ok: false,
             requiresConfirmation: true,
-            sobre: celular,
             change: { accion, celularId: celular, promoter: personaNombre, perdidoORobado: !!perdidoORobado },
             message: `Esto desvinculará el celular${personaNombre ? ` de ${personaNombre}` : ''}: dejará de entrar${
               perdidoORobado

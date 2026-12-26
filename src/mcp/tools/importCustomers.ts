@@ -120,7 +120,6 @@ export function registerImportCustomersTool(server: McpServer, scope: McpScope) 
         return text({
           ok: false,
           requiresConfirmation: true,
-          sobre: entran.map(r => r.fila),
           expectedSourceFingerprint: huella,
           message:
             `Se importarán ${entran.length} renglón(es). No se cobra nada ni se avisa a los clientes.` +
@@ -136,6 +135,8 @@ export function registerImportCustomersTool(server: McpServer, scope: McpScope) 
           stale: true,
           needsInput: true,
           error: 'Algo cambió desde la vista previa: no se guardó nada. Pide una vista previa nueva y confírmala.',
+          imported: 0,
+          ...listas,
         })
 
       const vista = new Map(entran.map(r => [r.fila, r]))

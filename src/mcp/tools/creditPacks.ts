@@ -28,6 +28,7 @@ import { ultimoMovimiento, yaMovido } from '@/services/credits/llaveDelMovimient
 import { formatInTimeZone } from 'date-fns-tz'
 import { es } from 'date-fns/locale'
 import { aceptaPaquetes, clasesQueNoAceptanPaquetes } from '@/services/credits/paqueteVendible'
+import { cayoEnOtro, siSeRepite } from '../loQueSeVio'
 
 // Credit packs ("paquete de 10 clases / 10 masajes" — buy N, redeem over time): core to the
 // appointment-services ICP. Gated by creditPacks:read (mirrors the dashboard route). Money PESOS.
@@ -586,6 +587,8 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
         })
       }
       const pack = packs[0]
+      const otro = cayoEnOtro([c.id, pack.id])
+      if (otro) return otro
       const items = pack.items.map(i => conTodasSusClases(i, aceptaPaquetes))
       // hz:3a184f5b:D5: SÓLO en la vista previa: con ella la cajera cobra por fuera (Codex D5 r1 #4). Al confirmar ya cobró:
       // se entrega aunque la clase se haya apagado entre medias (Codex D5 r2 #1), como toda entrega de lo cobrado.
@@ -619,10 +622,10 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
         // hz:79185340:D6 (Codex código r1 H8): con el interruptor la compra nace sin estrenar; sus días corren desde su primera clase.
         const vigencia =
           pack.validityStartsOnFirstClass && pack.validityDays ? ` (vigencia: ${dias(pack.validityDays)} desde su ${primeraDe(items)})` : ''
+        siSeRepite([c.id, pack.id])
         return text({
           ok: false,
           requiresConfirmation: true,
-          sobre: [c.id, pack.id, price],
           preview: {
             customer: customerName,
             pack: pack.name,
