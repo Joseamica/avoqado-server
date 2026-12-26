@@ -442,6 +442,19 @@ describe('D3 · nunca dos veces por la misma clase', () => {
     )
   })
 
+  // hz:0e9fdf20:D15 (auditoría r1 #1): al vencer su pago ya no se le quita el lugar a quien llegó, así que no se manda a darle otro.
+  it.each(['CHECKED_IN', 'COMPLETED'] as const)(
+    'apartó en línea sin pagar y ya está adentro (%s): su lugar no se libera solo',
+    async status => {
+      const ana = await nuevaClienta()
+      const clase = await nuevaClase()
+      await inscribir(clase, { customerId: ana })
+      await prisma.reservation.updateMany({ where: { customerId: ana }, data: { status, depositStatus: 'PENDING' } })
+      const r = await inscribir(clase, { customerId: ana, usePackage: true })
+      expect([r.status, r.body.message]).toEqual([409, 'Ya tiene lugar en esta clase y no se ve su pago. Si falta, cóbrala en «Cobrar».'])
+    },
+  )
+
   it('le pidieron un anticipo y no lo ha pagado: su lugar no se libera solo, así que no se manda a darle otro (hz:0e9fdf20:D1)', async () => {
     const ana = await nuevaClienta()
     const clase = await nuevaClase()

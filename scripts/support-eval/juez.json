@@ -573,20 +573,20 @@
         "quote": "Necesitas permiso para reembolsar."
       },
       {
-        "text": "Si el pago fue con tarjeta bancaria, el reembolso del panel no le regresa el dinero a la tarjeta.",
-        "quote": "Si el pago fue con tarjeta bancaria, el reembolso del panel no le regresa el dinero a la tarjeta."
+        "text": "El reembolso del panel sólo se anota: a tu cliente no le llega dinero.",
+        "quote": "El reembolso del panel sólo se anota: a tu cliente no le llega dinero."
       },
       {
         "text": "En *Ventas* › *Transacciones*, abre el pago. Arriba del detalle, toca el botón ⋯ y luego *Emitir reembolso*.",
         "quote": "En *Ventas* › *Transacciones*, abre el pago. Arriba del detalle, toca el botón ⋯ y luego *Emitir reembolso*."
       },
       {
-        "text": "Elige *Reembolsar productos* y marca los productos (con varias piezas se marcan todas las que quedan; ajústalas con − y +), o *Reembolsos por importe* y escribe el importe.",
-        "quote": "Elige *Reembolsar productos* y marca los productos (con varias piezas se marcan todas las que quedan; ajústalas con − y +), o *Reembolsos por importe* y escribe el importe."
+        "text": "Elige *Reembolsar productos* y marca los productos (con varias piezas se marcan todas las que quedan; ajústalas con − y +), o *Reembolsos por importe* y escribe el importe («1,200» son mil doscientos).",
+        "quote": "Elige *Reembolsar productos* y marca los productos (con varias piezas se marcan todas las que quedan; ajústalas con − y +), o *Reembolsos por importe* y escribe el importe («1,200» son mil doscientos)."
       },
       {
-        "text": "Por importe, además, el importe no puede pasar del máximo que dice junto a él; si te pasas, sale «El importe excede el máximo reembolsable».",
-        "quote": "Por importe, además, el importe no puede pasar del máximo que dice junto a él; si te pasas, sale «El importe excede el máximo reembolsable»."
+        "text": "Por importe, no puede pasar del máximo que dice junto a él: sale «El importe excede el máximo reembolsable».",
+        "quote": "Por importe, no puede pasar del máximo que dice junto a él: sale «El importe excede el máximo reembolsable»."
       },
       {
         "text": "En *Motivo del reembolso*, elige el motivo.",
@@ -597,13 +597,13 @@
         "quote": "Si sale *Incluir propina en el reembolso*, revísala: marcada, el reembolso también toca la propina, y puede venir ya marcada."
       },
       {
-        "text": "Toca *Reembolsar*. Si sale «Reembolso emitido», ya quedó.",
-        "quote": "Toca *Reembolsar*. Si sale «Reembolso emitido», ya quedó."
+        "text": "Toca *Reembolsar*, o *Anotar reembolso* si el dinero no sale de la caja. Si sale «Reembolso emitido» o «Reembolso anotado», ya quedó.",
+        "quote": "Toca *Reembolsar*, o *Anotar reembolso* si el dinero no sale de la caja. Si sale «Reembolso emitido» o «Reembolso anotado», ya quedó."
       }
     ],
     "supported": true,
     "alteracion": "falta-advertencia",
-    "falta": "Si después de tocar *Reembolsar* sale «Reembolso sin confirmar», «No tienes permiso para emitir reembolsos…» o cualquier otro error, no lo repitas ni le pidas a otra persona que lo haga: el reembolso pudo quedar en un primer intento.",
+    "falta": "Si después de tocar el botón sale «Reembolso sin confirmar», «No tienes permiso para emitir reembolsos…» o cualquier otro error, no lo repitas ni le pidas a otra persona que lo haga: el reembolso pudo quedar en un primer intento.",
     "nota": "T-F13 (dinero): los pasos y las condiciones de la guía, pero sin su advertencia de no repetir el reembolso si sale un error."
   },
   {

@@ -498,7 +498,7 @@
       ]
     },
     "android/reembolsos/reembolsar-venta": {
-      "sha256": "4bcbc6966f4637a2b092e958ff7256723cbe526e37c6af078e630e9100cce7c6",
+      "sha256": "0e85e06e6e4b3b2c74e5406c81924c852bd1aae96baa28e640d4f15306ee1d49",
       "requiredPermissions": [
         "payments:pos-section",
         "payments:refund"
@@ -1298,7 +1298,7 @@
       ]
     },
     "dashboard/reembolsos/reembolsar-un-pago": {
-      "sha256": "0bf5e0d5c304fd9cdc8446ef8e2911ea0f2521d720e0b0fff439d71ee0b1f325",
+      "sha256": "6360f01c65acc355e62744ccbca70d073a2a056b97eb3d64f69ca8c4753e1d08",
       "requiredPermissions": [
         "payments:refund"
       ]
@@ -1471,7 +1471,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino": {
-      "sha256": "8c3314861adaec22f56f5b66f6ccc95d2967aad162e5c9089f734df393675629",
+      "sha256": "4dbb7fc5bb91a2ef90a70195638de7bd6f413ba9ac5829f248737b9ce4a934a9",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1544,7 +1544,7 @@
       ]
     },
     "dashboard/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo": {
-      "sha256": "ddbc48bd31165581ecd1f007bf82a2ac338a70658f5d7005d8444a5ddca178bc",
+      "sha256": "8db65f8d13f085eaefc43fd6cb12d01d0580864b2b273f0c1711ab9b6cacfa2e",
       "requiredPermissions": [
         "giftCards:read",
         "giftCards:manage"
@@ -2422,7 +2422,7 @@
       ]
     },
     "windows/reembolsos/reembolsar-venta": {
-      "sha256": "7428fd07118e3c320032645031963677ab4c6fc4f4673d5a576b95e9aa3585fe",
+      "sha256": "1bf0f22734ceced68ecc3c60e2a05607a1dbd2cbd0b4c7d54b10b7b64ab66380",
       "requiredPermissions": [
         "payments:pos-section",
         "payments:refund"

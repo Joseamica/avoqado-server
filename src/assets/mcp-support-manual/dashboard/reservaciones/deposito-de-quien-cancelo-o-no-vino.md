@@ -29,6 +29,7 @@ keywords:
   - quedan sin decidir
   - el cliente sabe que puede perder su depósito
   - el negocio puede quedarse con los $300
+  - le devolví una parte desde mi stripe
 ---
 
 ## Antes de empezar
@@ -62,3 +63,4 @@ Reservaciones es para los negocios que tienen incluida esa función. Decidir qu�
 - Pasado tu plazo no puede cancelar ahí: lo haces tú.
 - Después lee «El negocio se quedó con tu depósito de $300.», «Devolución del depósito en proceso» o «El negocio todavía no decide qué pasa con tus $300.».
 - También se le avisa por correo si se le devuelve o te lo quedas. Si no dejó correo, avísale tú.
+- Si ya le regresaste una parte desde tu Stripe, a él se le dice sólo lo que te queda: de $300, si le devolviste $150, lee $150. En tu panel la reservación sigue diciendo $300.

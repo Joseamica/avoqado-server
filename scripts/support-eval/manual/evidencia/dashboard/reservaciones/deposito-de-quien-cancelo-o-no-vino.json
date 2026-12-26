@@ -304,7 +304,7 @@
     {
       "ruta": "Lo que ve el cliente: pasado el plazo no puede cancelar",
       "archivo": "avoqado-server/src/controllers/public/reservation.public.controller.ts",
-      "linea": 2712
+      "linea": 2717
     },
     {
       "ruta": "Lo que ve el cliente: «El negocio se quedó con tu depósito de $….»",
@@ -324,17 +324,22 @@
     {
       "ruta": "Lo que ve el cliente: el correo si se decidió al marcarlo o después de cancelar",
       "archivo": "avoqado-server/src/services/reservation/avisosDeClase.ts",
-      "linea": 274
+      "linea": 282
     },
     {
       "ruta": "Lo que ve el cliente: y el aviso de la cancelación, sólo por correo si el negocio se lo queda",
       "archivo": "avoqado-server/src/services/reservation/avisosDeClase.ts",
-      "linea": 240
+      "linea": 248
     },
     {
       "ruta": "Lo que ve el cliente: sin correo, «avísale tú»",
       "archivo": "src/locales/es/reservations.json",
       "linea": 264
+    },
+    {
+      "ruta": "Lo que ve el cliente: con una parte ya devuelta desde el Stripe del negocio, sólo lo que le queda",
+      "archivo": "avoqado-server/src/services/payments/devolucionesPorFuera.ts",
+      "linea": 157
     }
   ],
   "aparato": {
@@ -361,7 +366,9 @@
       "docs/audit/2026-12-24-deposito-en-linea/recorrido/fotos/panel-11-gerente-listo.jpg",
       "docs/audit/2026-12-24-deposito-en-linea/recorrido/fotos/pagina-webkit-1-cita-320.jpg"
     ],
-    "filasCreadas": ["Un negocio de prueba con clientes ficticios en la base desechable; ninguna fila en la base compartida"],
+    "filasCreadas": [
+      "Un negocio de prueba con clientes ficticios en la base desechable; ninguna fila en la base compartida"
+    ],
     "nota": "Cancelar con la pregunta, cuando otra persona contestó antes, cancelada y ya empezada, cancelar la clase, quitar a una persona, «No se presentó» sin permiso de cancelar, y lo que lee el cliente. Stripe simulado."
   }
 }
