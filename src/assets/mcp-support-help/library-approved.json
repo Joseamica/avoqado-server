@@ -304,7 +304,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/canjear-puntos": {
-      "sha256": "fa4c0e3da0a8e36f47dca8d16a201c9431ca49bc99be199f492d98b5ffdcfde0",
+      "sha256": "601f9c40672aa5149f9b1d45af3e2ab69618d43375dcc6af46ad1db1211b0b31",
       "requiredPermissions": [
         "orders:update",
         "loyalty:read"
@@ -461,7 +461,7 @@
       ]
     },
     "android/personal/bloqueo-de-pantalla": {
-      "sha256": "9962f03d40d09a5d10b2c62e883259366ee8915f8f96e6d89d424f1e56d3c51d",
+      "sha256": "4e45f4b933e630289301c296159d6ad6585c0c1bf52062439ba248c25244e5f7",
       "requiredPermissions": []
     },
     "android/personal/cambiar-de-usuario": {
@@ -2416,7 +2416,7 @@
       ]
     },
     "windows/personal/bloqueo-de-pantalla": {
-      "sha256": "4e07bb94faf4e89f8597473816d6edf0f31df6135c70b96ad7fb9bdf7f93608a",
+      "sha256": "b79bd32d40b1ede01a19e7ba3fc983eafa2990e9ae145e3024e086d6658d222a",
       "requiredPermissions": []
     },
     "windows/personal/cambiar-de-usuario": {
