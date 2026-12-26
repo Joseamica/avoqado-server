@@ -11,9 +11,9 @@ import { minutosParaPagarElAnticipo } from '@/services/dashboard/reservation.das
 import { depositoParaLaClienta } from '@/services/payments/cobroDelDeposito'
 import { resolveChargeableStripeMerchant } from '@/services/payments/ecommerceCapability'
 import { estadoDeLaLiga } from './anticipoDelPersonal.service'
-import { llaveDelApartado } from './appointmentSlotHold.service'
+import { llaveDelApartado, marcaDelEnvio } from './appointmentSlotHold.service'
 import { leerLigaDeLaCita } from './citaPagada.service'
-import { pedirLigaDeLaCita } from './citaPorPagar.service'
+import { citaSePaga, pedirLigaDeLaCita } from './citaPorPagar.service'
 import { bloqueDeJson, solicitudDeJson } from './citaPorPagar.tipos'
 import { soltarClaseSinLiga } from './claseSinLiga'
 import { anticipoVencido, noSePudoAbrir, pedirLiga, type ComercioDeLaLiga } from './ligaDePago'
@@ -275,6 +275,45 @@ export async function reservaDeEseNumero(e: EnvioConNumero, vuelta = 1): Promise
   if (checkoutUrl) return respuestaRepetida(r, checkoutUrl)
   if (vuelta > 1) throw noSePudoAbrir()
   return reservaDeEseNumero(e, 2)
+}
+
+type DeSuFicha = Pick<
+  Reservation,
+  'id' | 'venueId' | 'status' | 'depositStatus' | 'depositRequestedAt' | 'checkoutSessionId' | 'ecommerceMerchantId' | 'idempotencyKey'
+>
+
+/**
+ * ¿«Tu Reservación» ofrece pagar esta reservada en línea? Mientras espere su pago y ya tenga su página. Si RECEPCIÓN la confirmó o registró
+ * su llegada, no (hz:0f02ba7c:D7): lo que falte se arregla en el negocio.
+ */
+export const sePagaDesdeSuFicha = (r: DeSuFicha) =>
+  r.status === 'PENDING' && r.depositStatus === 'PENDING' && !r.depositRequestedAt && r.checkoutSessionId !== null
+
+/**
+ * «Pagar» en esa ficha: la MISMA página de pago con que nació, desde cualquier aparato. Nunca hace otra. `envio` es la marca con que
+ * regresa, para que el navegador reconozca su vuelta.
+ */
+export async function paginaDePagoDeSuFicha(
+  de: { reservation: DeSuFicha } | { citaPorPagar: ReservationCheckout },
+): Promise<{ checkoutUrl: string; envio: string | null } | { paid: true }> {
+  const vencida = () =>
+    new ConflictError('Se terminó el tiempo para pagar esta reserva. Si todavía la quieres, reserva otra vez.', 'DEPOSIT_NOT_PAYABLE')
+  if ('citaPorPagar' in de) {
+    const c = de.citaPorPagar
+    if (!citaSePaga(c)) throw vencida()
+    const liga = await leerLigaDeLaCita(c.id, 5_000)
+    if (liga === 'VENCIDA') throw vencida()
+    if (typeof liga === 'string') throw noSePudoAbrir()
+    if (!('url' in liga)) return { paid: true }
+    if (!liga.url) throw noSePudoAbrir()
+    return { checkoutUrl: liga.url, envio: marcaDelEnvio(c.id) }
+  }
+  const r = de.reservation
+  const liga = await estadoDeLaLiga(r, r.checkoutSessionId!)
+  if (liga?.pagado) return { paid: true }
+  if (liga?.status === 'EXPIRED') throw vencida()
+  if (liga?.status !== 'PENDING' || !liga.url) throw noSePudoAbrir()
+  return { checkoutUrl: liga.url, envio: marcaDelEnvio(r.idempotencyKey) }
 }
 
 /** Lo mismo con una cita que todavía no nace: sólo existe su cita por pagar (hz:ea4f509b:D7). */

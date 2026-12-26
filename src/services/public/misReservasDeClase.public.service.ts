@@ -16,6 +16,7 @@ import { LUGAR_DEL_PASE } from '@/services/credits/ilimitado'
 import { fromActiveCursor, toActiveCursor } from '@/services/online-ordering/inbox.service'
 import { filtroDeReservasDeLaClienta } from '@/services/public/customerPortal.public.service'
 import { DIAS_TOPE, leerRangoDelHorario, type MotivoDeRangoInvalido } from '@/services/reservation/rangoDelHorario'
+import { marcaDelEnvio } from '@/services/reservation/appointmentSlotHold.service'
 
 /** El servidor impone el tamaño de la página; la petición no lo elige. */
 export const PAGINA_DE_RESERVAS_DE_CLASE = 100
@@ -46,6 +47,8 @@ export interface MiReservaDeClase {
   depositStatus: string | null
   /** La reserva se pagó con un saldo Ilimitado. */
   usedUnlimited: boolean
+  /** De qué envío de la página es (`marcaDelEnvio`); `null` si se mandó sin número (hz:0f02ba7c:D5). */
+  envio: string | null
 }
 
 export interface MisReservasDeClase {
@@ -116,6 +119,7 @@ export async function listarMisReservasDeClase(
         cancelSecret: true,
         status: true,
         depositStatus: true,
+        idempotencyKey: true,
         classSession: { select: { startsAt: true } },
         // Igual que `pasesDeLaReserva`: un canje de un saldo Ilimitado sobre esta reserva.
         creditTransactions: { where: { venueId, type: 'REDEEM', creditItemBalance: { unlimited: true } }, select: { id: true }, take: 1 },
@@ -159,6 +163,7 @@ export async function listarMisReservasDeClase(
       status: r.status as MiReservaDeClase['status'],
       depositStatus: r.depositStatus ?? null,
       usedUnlimited: r.creditTransactions.length > 0,
+      envio: marcaDelEnvio(r.idempotencyKey),
     })),
     total,
     nextCursor:

@@ -56,7 +56,13 @@ import {
 } from '@/services/reservation/citaPorPagar.service'
 import { depositPayable, ligaParaPagarElAnticipo } from '@/services/reservation/anticipoDelPersonal.service'
 import { anticipoVencido } from '@/services/reservation/ligaDePago'
-import { pedirLigaDeLaReserva, reservaDeEseNumero, VIVA } from '@/services/reservation/mismoEnvio.service'
+import {
+  paginaDePagoDeSuFicha,
+  pedirLigaDeLaReserva,
+  reservaDeEseNumero,
+  sePagaDesdeSuFicha,
+  VIVA,
+} from '@/services/reservation/mismoEnvio.service'
 import {
   CITA_EMPEZADA_CON_ANTICIPO,
   DEPOSIT_NEEDS_ANSWER,
@@ -1882,12 +1888,16 @@ export async function getReservation(req: Request, res: Response, next: NextFunc
 /**
  * POST /public/venues/:venueSlug/reservations/:cancelSecret/deposit/checkout
  * hz:0e9fdf20:D1: la CLIENTA paga el anticipo que pidió el personal → `{ checkoutUrl }`, o `{ paid: true }` si ya estaba pagado.
+ * hz:0f02ba7c:D5: o lo que dejó sin pagar al reservar en línea → además `envio`, la marca con que regresa.
  */
 export async function payRequestedDeposit(req: Request, res: Response, next: NextFunction) {
   try {
     const { venueSlug, cancelSecret } = req.params
     const venue = await resolveVenueBySlug(venueSlug)
-    const reservation = await reservationService.getReservationByCancelSecret(venueSlug, cancelSecret)
+    const leida = await leerLaLiga(venueSlug, cancelSecret)
+    // hz:0f02ba7c:D5: la que reservó en línea paga con la página con que nació.
+    if ('citaPorPagar' in leida || sePagaDesdeSuFicha(leida.reservation)) return res.json(await paginaDePagoDeSuFicha(leida))
+    const { reservation } = leida
     const { successUrl, cancelUrl } = buildReservationCheckoutReturnUrls({
       bookingPublicUrl: bookingPublicUrl(),
       venueSlug,
@@ -2062,7 +2072,8 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
     refundStatus: reservation.refundStatus ?? null,
     // hz:0e9fdf20:D1 (R11, campos nuevos): el anticipo que pidió el personal y si ella lo puede pagar ahora, o por qué no.
     depositRequestedByStaff: reservation.depositRequestedAt != null,
-    depositPayable: await depositPayable(reservation),
+    // hz:0f02ba7c:D5: lo mismo para la que reservó en línea y no terminó de pagar.
+    depositPayable: sePagaDesdeSuFicha(reservation) ? { ok: true, motivo: null } : await depositPayable(reservation),
     // hz:0e9fdf20:D1 y D4 (opcional): si cancela con menos horas que éstas, el negocio decide si se queda con su depósito; 0 = sólo si no
     // asiste; `null` = cancelar se lo devuelve.
     ...(reservation.depositAmount && {

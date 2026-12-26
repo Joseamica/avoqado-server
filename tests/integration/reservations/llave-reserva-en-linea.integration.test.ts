@@ -926,3 +926,83 @@ describe('una clase: lo que pudo pasar entre los dos envíos', () => {
     expect(await porPagar()).toHaveLength(1)
   })
 })
+
+// Rumbo A del founder (26-dic): la página no adivina ni recuerda la dirección de pago; se la pide al SERVIDOR con la clave de su reserva.
+describe('«Pagar» en «Tu Reservación» de una reservada en línea', () => {
+  const NO_SE_PAGA = expect.objectContaining({ ok: false })
+  const ruta = (secreto: string) => `/api/v1/public/venues/${slug}/reservations/${secreto}`
+  const ficha = async (secreto: string) => (await request(app).get(ruta(secreto)).set('cf-connecting-ip', visitante())).body.depositPayable
+  const pagar = async (secreto: string) => {
+    const r = await request(app)
+      .post(`${ruta(secreto)}/deposit/checkout`)
+      .set('cf-connecting-ip', visitante())
+      .send({ cancelUrl: `http://localhost:5174/${slug}?avq_ref=otra` })
+    return [r.status, r.status === 200 ? r.body : r.body.code]
+  }
+  const reservada = async (tipo: string) => {
+    const numero = miNumero()
+    const { body, status } = await reservar(await PEDIDOS[tipo](numero))
+    expect([status, body.checkoutUrl]).toEqual([201, enStripe.ligas[0].url])
+    return { numero, secreto: body.cancelSecret as string }
+  }
+  const soloUna = () => expect(enStripe.ligas).toHaveLength(1)
+
+  it.each(TIPOS)('%s · su misma página de pago, con la marca de su envío; nunca se hace otra', async tipo => {
+    const { numero, secreto } = await reservada(tipo)
+    expect(await ficha(secreto)).toEqual({ ok: true, motivo: null })
+    expect(await pagar(secreto)).toEqual([200, { checkoutUrl: enStripe.ligas[0].url, envio: numero.slice(-10) }])
+    soloUna()
+  })
+
+  it.each(TIPOS)('%s · ya la pagó y el aviso no ha llegado: se le dice que ya está pagada', async tipo => {
+    const { secreto } = await reservada(tipo)
+    enStripe.ligas[0].status = 'paid'
+    expect(await pagar(secreto)).toEqual([200, { paid: true }])
+    await avisoDePago(enStripe.ligas[0])
+    expect(await ficha(secreto)).toEqual(NO_SE_PAGA)
+    expect(await pagar(secreto)).toEqual([409, 'DEPOSIT_NOT_PAYABLE'])
+  })
+
+  it.each(TIPOS)('%s · Stripe no dice cómo va: 503, y al volver la misma', async tipo => {
+    const { secreto } = await reservada(tipo)
+    enStripe.mudo = true
+    expect(await pagar(secreto)).toEqual([503, 'DEPOSIT_LINK_UNAVAILABLE'])
+    enStripe.mudo = false
+    expect((await pagar(secreto))[0]).toBe(200)
+    soloUna()
+  })
+
+  it.each(TIPOS)('%s · se le pasó el tiempo, o la canceló: ya no se paga', async tipo => {
+    const { secreto } = await reservada(tipo)
+    enStripe.ligas[0].status = 'expired'
+    expect(await pagar(secreto)).toEqual([409, 'DEPOSIT_NOT_PAYABLE'])
+    enStripe.ligas[0].status = 'open'
+    const cancelar = await request(app)
+      .post(`${ruta(secreto)}/cancel`)
+      .set('cf-connecting-ip', visitante())
+      .send({})
+    expect(cancelar.status).toBe(200)
+    expect(await ficha(secreto)).toEqual(NO_SE_PAGA)
+    expect(await pagar(secreto)).toEqual([409, 'DEPOSIT_NOT_PAYABLE'])
+    soloUna()
+  })
+
+  // hz:0f02ba7c:D7: con RECEPCIÓN de por medio ya no se paga desde su liga.
+  it.each(DE_RESERVA)('%s · RECEPCIÓN la confirmó o registró su llegada: no se ofrece', async tipo => {
+    const { secreto } = await reservada(tipo)
+    for (const status of ['CONFIRMED', 'CHECKED_IN'] as const) {
+      await prisma.reservation.updateMany({ where: { venueId }, data: { status } })
+      expect(await ficha(secreto)).toEqual(NO_SE_PAGA)
+      expect(await pagar(secreto)).toEqual([409, 'DEPOSIT_NOT_PAYABLE'])
+    }
+  })
+
+  it('mesa sin página de pago (Stripe falló): no se ofrece y no se hace una aquí', async () => {
+    enStripe.falla = true
+    await reservar(await PEDIDOS.mesa(miNumero()))
+    const { cancelSecret } = await prisma.reservation.findFirstOrThrow({ where: { venueId } })
+    expect(await ficha(cancelSecret)).toEqual(NO_SE_PAGA)
+    expect(await pagar(cancelSecret)).toEqual([409, 'DEPOSIT_NOT_PAYABLE'])
+    expect(enStripe.ligas).toHaveLength(0)
+  })
+})

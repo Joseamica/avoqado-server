@@ -369,6 +369,9 @@ export async function buscarCitaPorPagar(venueSlug: string, cancelSecret: string
 }
 
 export type CitaPorPagarDeLaLiga = NonNullable<Awaited<ReturnType<typeof buscarCitaPorPagar>>>
+/** ¿Se puede pagar desde su ficha? Mientras espere su pago y ya tenga su página (hz:0f02ba7c:D5). */
+export const citaSePaga = (c: Pick<ReservationCheckout, 'status' | 'checkoutSessionId'>) =>
+  c.status === 'ESPERANDO_PAGO' && c.checkoutSessionId !== null
 
 /**
  * La respuesta del GET de la liga mientras la cita no nace: las MISMAS llaves y tipos que la de una reserva (la página publicada no
@@ -424,7 +427,7 @@ export async function fichaPendiente(
     refundStatus: null,
     // hz:0e9fdf20:D1: el depósito de aquí es el de reservar en línea, no uno que pidió el personal.
     depositRequestedByStaff: false,
-    depositPayable: { ok: false, motivo: 'NOT_REQUESTED' },
+    depositPayable: citaSePaga(c) ? { ok: true, motivo: null } : { ok: false, motivo: 'NOT_REQUESTED' },
     // hz:0e9fdf20:D4: lo mismo que dirá su página ya reservada; sin pagar no hay nada que decidir.
     depositForfeitHours: settings.cancellation.forfeitDeposit ? (settings.cancellation.minHoursBeforeStart ?? 0) : null,
     depositPendingDecision: false,

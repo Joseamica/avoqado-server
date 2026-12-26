@@ -76,6 +76,7 @@ interface Reserva {
   spotIds: string[]
   depositStatus: string | null
   startsAt: Date
+  idempotencyKey: string | null
   creditTransactions: Canje[]
 }
 
@@ -224,6 +225,7 @@ function reserva(s: Sesion | null, extra: Partial<Reserva> = {}): Reserva {
     spotIds: [],
     depositStatus: null,
     startsAt: s?.startsAt ?? new Date('2026-12-01T17:00:00Z'),
+    idempotencyKey: null,
     creditTransactions: [],
     ...extra,
   }
@@ -369,6 +371,17 @@ describe(`misReservasDeClase · zona del proceso: ${ZONA}`, () => {
         startsAt: '2026-12-01T17:00:00.000Z',
         spotIds: [],
       })
+    })
+
+    // hz:0f02ba7c:D5: con esto la página reconoce la reserva de SU envío, en vez de comparar clase y lugares.
+    it('envio: el final del número con que se mandó; sin número, null', async () => {
+      const s = sesion('2026-12-01T17:00:00Z')
+      const conNumero = reserva(s, { idempotencyKey: `apartado:${VENUE}:cmj1abcdefghijklmno123456` })
+      const sinNumero = reserva(s)
+      const { body } = await misReservas({ dateFrom: '2026-12-01', dateTo: '2026-12-01' })
+      const envio = (r: Reserva) => body.reservations.find((x: any) => x.confirmationCode === r.confirmationCode).envio
+      expect([envio(conNumero), envio(sinNumero)]).toEqual(['lmno123456', null])
+      expect(JSON.stringify(body)).not.toContain('cmj1abcdefghijklmno123456')
     })
 
     it('usedUnlimited verdadero sólo si canjeó un Ilimitado; depositStatus tal cual', async () => {
