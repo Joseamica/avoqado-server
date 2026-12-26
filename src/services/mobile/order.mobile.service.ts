@@ -361,6 +361,7 @@ import { cajaDelCobroDeLaPeticion, prepararCajaDelCobro } from '../shared/cajaDe
 import { cajaDelPago } from '../shared/cajaDelAparato'
 import { nombreDelPago } from '../shared/nombreDelPago'
 import { fichaVigenteEnTx, idVigente } from '../customer/fichaVigente'
+import { CUENTA_YA_POR_PUESTO } from './yaEstabaHecho'
 import {
   CUENTA_CON_ABONO,
   CUENTA_CON_ABONO_SIN_DESCUENTOS,
@@ -6025,7 +6026,11 @@ export async function splitOrderBySeatInTransaction(tx: TxConReintento, venueId:
 
   const seats = [...bySeat.keys()].sort((a, b) => a - b)
   if (seats.length < 2) {
-    throw new BadRequestError('Se necesitan al menos dos asientos con productos para dividir por puesto')
+    // Con uno solo no queda nada que dividir: casi siempre, la cola repite una división que ya entró (hz:dcc82294:D6).
+    throw new BadRequestError(
+      'Se necesitan al menos dos asientos con productos para dividir por puesto',
+      seats.length === 1 ? CUENTA_YA_POR_PUESTO : undefined,
+    )
   }
 
   // El asiento más bajo se queda en la cuenta original.

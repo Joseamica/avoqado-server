@@ -20,6 +20,7 @@ import {
   markNoShow,
   updateReservation,
   type UpdateReservationInput,
+  mesasReservadas,
 } from '@/services/dashboard/reservation.dashboard.service'
 import {
   dejaDepositoSinMonto,
@@ -442,6 +443,50 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         take: limit,
       })
       return text({ count: reservations.length, upcoming: !includePast, reservations, ...(excludedByPlan ? { excludedByPlan } : {}) })
+    },
+  )
+
+  server.tool(
+    'reserved_tables',
+    'Which tables of a venue you can access already have a reservation at an exact date/time: every active table with its number, area, capacity and `reserved` (true/false). Answers "¿qué mesas me quedan libres mañana a las 8?". IMPORTANT: `reservationsWithoutTable` counts parties booked for that time that nobody has assigned a table yet (online bookings arrive like that). They will need one too, so subtract them before saying how many tables are left. It does not include bookings for an appointment, class or event the venue offers. Pass venueId + startsAt; durationMinutes defaults to the venue reservation length. Only looks at reservations: for who is sitting right now use tables_status.',
+    {
+      venueId: z.string().describe('Venue whose tables to check (must be in your scope)'),
+      startsAt: z
+        .string()
+        .min(1)
+        .describe('Date/time to check, ISO 8601; without a zone it is the venue local time (e.g. 2026-06-06T19:00:00)'),
+      durationMinutes: z.number().int().positive().max(1440).optional().describe('How long the table is needed, in minutes'),
+    },
+    async ({ venueId, startsAt, durationMinutes }) => {
+      const where = guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
+      guard.requirePermission('reservations:read', venueId)
+      const gate = await planGateMessage(venueId, ...RESERVATIONS_GATE) // PRO tier
+      if (gate) return text({ ok: false, planRequired: true, error: gate })
+      const tz = (await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } }))?.timezone || 'America/Mexico_City'
+      const start = parseReservationDateTime(startsAt, tz)
+      if (!start) return text({ ok: false, error: 'startsAt inválido. Usa ISO 8601 (ej. 2026-06-06T19:00:00).' })
+      const [{ tableIds, sinMesa }, mesas] = await Promise.all([
+        mesasReservadas(venueId, { startsAt: start, duration: durationMinutes }),
+        prisma.table.findMany({
+          where: { ...where, active: true, isTabSlot: false },
+          select: { id: true, number: true, capacity: true, area: { select: { name: true } } },
+          orderBy: { number: 'asc' },
+          take: 1000, // ningún salón llega a mil mesas
+        }),
+      ])
+      const tables = mesas.map(m => ({
+        number: m.number,
+        area: m.area?.name ?? null,
+        capacity: m.capacity,
+        reserved: tableIds.includes(m.id),
+      }))
+      return text({
+        startsAt: start.toISOString(),
+        total: tables.length,
+        notReserved: tables.filter(t => !t.reserved).length,
+        reservationsWithoutTable: { count: sinMesa.reservas, people: sinMesa.personas },
+        tables,
+      })
     },
   )
 
