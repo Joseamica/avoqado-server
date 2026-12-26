@@ -2046,7 +2046,7 @@ export async function trasDevolverUnCobro(
   input: IssueRefundInput,
   result: RefundTransactionResult,
   /** De una devolución repartida: su primera fila la anota completa en la bitácora; las demás no la repiten. */
-  grupo?: { totalCents: number; parts: RefundGroup['parts']; anota: boolean },
+  grupo?: { totalCents: number; parts: RefundGroup['parts']; renglones: number; anota: boolean },
 ): Promise<IssueRefundResult> {
   // D649 segunda vuelta: la sesión de vales estaba tomada por otra caja al reabrir el saldo; se sube ahora, ya sin la cuenta. Sin
   // `await`: espera a que esa otra transacción termine. No lanza.
@@ -2187,7 +2187,7 @@ export async function trasDevolverUnCobro(
         reason: input.reason,
         originalPaymentId: result.originalPaymentId,
         note: input.note ?? null,
-        refundedItemCount: result.refundedItems.length,
+        refundedItemCount: grupo?.renglones ?? result.refundedItems.length,
         refundMethod: input.aSaldoAFavor ? 'STORE_CREDIT' : (input.refundMethod ?? null),
         originalMethod: result.originalMethod,
         ...(result.rootPaymentId ? { rootPaymentId: result.rootPaymentId } : {}),

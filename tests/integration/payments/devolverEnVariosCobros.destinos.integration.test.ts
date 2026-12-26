@@ -6,7 +6,10 @@
  * Correr (en la nube, con su propia base): npx jest --selectProjects integration \
  *   --testPathPattern tests/integration/payments/devolverEnVariosCobros.destinos.integration.test.ts --ci
  */
+import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
+import type { TxConReintento } from '@/utils/serializableRetry'
+import { abonarSaldoAFavorEnTx, prepararSobreDeSaldoAFavorEnTx } from '@/services/giftCards/giftCardLedger'
 import { previewRefund, type VistaPreviaDelReembolso } from '@/services/dashboard/reembolsoEnVariosCobros.service'
 import { issuePosRefund, type PosRefundInput } from '@/services/storeCredit/storeCreditRefund.service'
 import { marcarDevolucionEnTerminal, olvidarDevolucionEnTerminal } from '@/services/storeCredit/terminalRefundMarker'
@@ -123,17 +126,37 @@ it('🔴 la parte de la máquina de efectivo sale de la caja en la misma transac
 })
 
 describe('pagada con tarjeta de regalo y efectivo', () => {
-  async function cuenta() {
+  /** Con `suSaldo`, el sobre con que pagó es el saldo a favor de la clienta (nació de una devolución). */
+  async function cuenta(suSaldo = false) {
     const { organizationId, venueId, staffId } = await crearNegocioDePrueba('grupo-regalo')
     limpiezas.push(() => limpiarNegocioDePrueba(venueId))
-    const { giftCardIds } = await sembrarVentaDeTarjetas({ venueId, organizationId, staffId, montos: [500], metodo: 'CASH' })
+    const vendida = await sembrarVentaDeTarjetas({ venueId, organizationId, staffId, montos: [500], metodo: 'CASH' })
+    const clienta = await prisma.customer.create({
+      data: { venueId, firstName: 'Clienta', phone: `5588${process.pid}${n++}`.slice(0, 10).padEnd(10, '1') },
+    })
+    const giftCardIds = suSaldo
+      ? [
+          await prisma.$transaction(async tx => {
+            const conReintento = tx as unknown as TxConReintento
+            const abono = await abonarSaldoAFavorEnTx(conReintento, {
+              preparado: await prepararSobreDeSaldoAFavorEnTx(conReintento, { venueId, customerId: clienta.id }),
+              monto: new Prisma.Decimal(500),
+              staffId,
+              origen: { orderId: vendida.orderId, refundPaymentId: `previo-${venueId}` },
+              folio: 'PREVIO',
+              tipo: 'REEMBOLSO',
+            })
+            return abono.giftCardId
+          }),
+        ]
+      : vendida.giftCardIds
     const canje = await sembrarCanje({ venueId, staffId, giftCardIds, total: 800, conSaldo: 500, restoEnEfectivo: 300 })
     const item = await prisma.orderItem.findFirstOrThrow({ where: { orderId: canje.orderId }, select: { id: true } })
     const paymentId = canje.pagoEnEfectivo!.id
     const items = [{ orderItemId: item.id, quantity: 1 }]
     const base = { venueId, paymentId, items, idempotencyKey: `regalo-${venueId}`, reason: 'RETURNED_GOODS' as const, staffId }
     const saldo = async () => Number((await prisma.giftCard.findUniqueOrThrow({ where: { id: giftCardIds[0] } })).balance)
-    return { ...canje, venueId, paymentId, items, base, saldo }
+    return { ...canje, clienta, venueId, paymentId, items, base, saldo }
   }
 
   it('🔴 lo de la tarjeta regresa a SU tarjeta y lo de efectivo, en efectivo', async () => {
@@ -149,14 +172,31 @@ describe('pagada con tarjeta de regalo y efectivo', () => {
   })
 
   it('🔴 a saldo a favor: sólo lo de efectivo va al saldo de la clienta; lo de la tarjeta, a su tarjeta', async () => {
-    const c = await cuenta()
-    const clienta = await prisma.customer.create({
-      data: { venueId: c.venueId, firstName: 'Clienta', phone: `5588${process.pid}${n++}`.slice(0, 10).padEnd(10, '1') },
-    })
+    const { clienta, ...c } = await cuenta()
     const v = await previewRefund({ venueId: c.venueId, paymentId: c.paymentId, items: c.items, toStoreCredit: true })
     const antes = await c.saldo()
     const r = await issuePosRefund({ ...c.base, parts: partes(v), refundMethod: 'STORE_CREDIT', customerId: clienta.id })
     expect((await c.saldo()) - antes).toBe(500)
     expect(r).toMatchObject({ amount: 800, storeCredit: { customerId: clienta.id, amountCents: 30000 } })
   })
+
+  it.each(['efectivo', 'saldo'] as const)(
+    '🔴 pagó con SU propio saldo a favor y se le devuelve a ese mismo saldo (abierta desde el %s): «saldo nuevo» es lo que de verdad quedó',
+    async desde => {
+      const { clienta, ...c } = await cuenta(true)
+      const paymentId = desde === 'efectivo' ? c.paymentId : c.pagoConSaldo.id
+      const v = await previewRefund({ venueId: c.venueId, paymentId, items: c.items, toStoreCredit: true })
+      const pedir = () => issuePosRefund({ ...c.base, paymentId, parts: partes(v), refundMethod: 'STORE_CREDIT', customerId: clienta.id })
+      const antes = await c.saldo()
+      const r = await pedir()
+      expect((await c.saldo()) - antes).toBe(800)
+      expect(r.storeCredit).toMatchObject({
+        customerId: clienta.id,
+        amountCents: 30000,
+        newBalanceCents: Math.round((await c.saldo()) * 100),
+      })
+      // La respuesta se perdió: el reenvío contesta lo mismo.
+      expect(await pedir()).toEqual(r)
+    },
+  )
 })

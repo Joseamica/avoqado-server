@@ -15,6 +15,7 @@ import prisma from '@/utils/prismaClient'
 import type { CobroBloqueado, IssueRefundInput } from '../dashboard/refund.dashboard.service'
 import { refundPayment, type RefundPaymentInput, type RefundPaymentResult } from '../dashboard/reembolsoEnVariosCobros.service'
 import { logAction } from '../dashboard/activity-log.service'
+import { aCentavos } from '../shared/repartoDescuento'
 import { abonarSaldoAFavorEnTx } from '../giftCards/giftCardLedger'
 import { GiftCardError } from '../giftCards/giftCardErrors'
 import { sinSaldoAFavorPorque, type CobroParaDevolver, type DevolverCon } from '../tpv/terminalRefundTarget'
@@ -210,12 +211,24 @@ async function reembolsoDelPos(
   // Lo abonado se lee de la libreta: la misma respuesta para el envío y para una repetición (que no trae `abono`).
   const filas = result.refunds?.map(fila => fila.refundId) ?? [result.refundId]
   const abonos = [...(await saldosAFavorDeReembolsos(input.venueId, filas)).values()]
-  // Repartida, todos los abonos van al mismo sobre: lo que se dio es la suma y el saldo, el del último.
+  // Repartida, todos los abonos van al mismo sobre y lo que se dio es la suma. El saldo es el mayor que dejó CUALQUIER fila de esta
+  // devolución en ese sobre: si la clienta había pagado con él, esa parte también regresa ahí, sin ser un abono (auditoría r1 #1).
+  const saldoFinal =
+    abonos.length && result.refunds
+      ? await prisma.giftCardActivity.aggregate({
+          where: {
+            venueId: input.venueId,
+            refundPaymentId: { in: filas },
+            giftCard: { activities: { some: { operationKey: { in: filas.map(id => `saldo-a-favor:${id}`) } } } },
+          },
+          _max: { balanceAfter: true },
+        })
+      : null
   const storeCredit = abonos.length
     ? {
         ...abonos[0],
         amountCents: abonos.reduce((suma, a) => suma + a.amountCents, 0),
-        newBalanceCents: Math.max(...abonos.map(a => a.newBalanceCents)),
+        newBalanceCents: saldoFinal?._max.balanceAfter ? aCentavos(saldoFinal._max.balanceAfter) : abonos[0].newBalanceCents,
       }
     : undefined
   if (abono && storeCredit) {

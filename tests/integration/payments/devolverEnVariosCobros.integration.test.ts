@@ -8,6 +8,7 @@
  */
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
+import { logAction } from '@/services/dashboard/activity-log.service'
 import { previewRefund, refundPayment } from '@/services/dashboard/reembolsoEnVariosCobros.service'
 import { getTransactionDetail } from '@/services/mobile/transaction.mobile.service'
 import { postCashRefundToDrawer } from '@/services/shared/cashDrawerPosting'
@@ -249,6 +250,27 @@ describe('lo que no entra en el grupo', () => {
     const LIGA = { method: 'CREDIT_CARD' as const, source: 'WEB' as const }
     const { pagos, ids } = await cuenta([{ precio: 800 }], [{ monto: 300 }, { monto: 500, ...LIGA }])
     expect(await ver(pagos[0], ids[0])).toMatchObject({ parts: null, reason: 'NOT_ENOUGH', missingCents: 50000 })
+  })
+
+  it('un cobro viejo sin `type` también es de la cuenta, y la bitácora cuenta todos los productos devueltos', async () => {
+    m = await crearMundoComisiones('grupo-viejo')
+    const c = await cuenta([{ precio: 300 }, { precio: 500 }], [{ monto: 300 }, { monto: 500, ...TRANSFERENCIA }])
+    await prisma.payment.updateMany({ where: { id: { in: c.pagos } }, data: { type: null } })
+    const items = c.ids.map(orderItemId => ({ orderItemId, quantity: 1 }))
+    const v = await previewRefund({ venueId: m.venueId, paymentId: c.pagos[0], items })
+    expect(v.parts?.map(p => p.saleCents)).toEqual([30000, 50000])
+    await refundPayment({
+      venueId: m.venueId,
+      paymentId: c.pagos[0],
+      items,
+      parts: v.parts!.map(({ paymentId, saleCents, tipCents }) => ({ paymentId, saleCents, tipCents })),
+      idempotencyKey: `viejo-${m.venueId}`,
+      reason: 'RETURNED_GOODS',
+      staffId: m.owner,
+    })
+    expect(logAction).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'REFUND_CREATED', data: expect.objectContaining({ amount: 800, refundedItemCount: 2 }) }),
+    )
   })
 
   it('una cuenta que todavía debe no se devuelve en grupo', async () => {

@@ -120,7 +120,13 @@ async function repartirEnTx(
 ): Promise<Reparto> {
   if (!(await lockExistingOrderForPayment(tx, { venueId: p.venueId, orderId: p.orderId }))) throw cambioElReparto()
   const filas = await tx.payment.findMany({
-    where: { venueId: p.venueId, orderId: p.orderId, status: 'COMPLETED', type: { not: PaymentType.REFUND } },
+    // `type` es NULL en cobros viejos: un `not` a secas los dejaría fuera.
+    where: {
+      venueId: p.venueId,
+      orderId: p.orderId,
+      status: 'COMPLETED',
+      OR: [{ type: null }, { type: { not: PaymentType.REFUND } }],
+    },
     select: { id: true, createdAt: true },
     orderBy: { id: 'asc' },
     take: TOPES_POR_ORDEN.movimientos,
@@ -375,6 +381,7 @@ export async function refundPayment({ parts, ...input }: RefundPaymentInput): Pr
     } = await trasDevolverUnCobro(fila.input, fila.result, {
       totalCents: hecho.grupo.totalCents,
       parts,
+      renglones: new Set(hecho.filas.flatMap(f => f.result.refundedItems.map(item => item.orderItemId))).size,
       anota: i === 0,
     })
     refunds.push({ refundId, originalPaymentId, amount })
