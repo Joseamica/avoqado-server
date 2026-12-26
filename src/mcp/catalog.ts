@@ -730,8 +730,10 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
             // Publicar una campaña (`set_launch_campaign_status`): con el precio de lista que se VIO, en pesos; si cambió, 409.
             'expectedListPrice',
             // Canjear un premio de sellos (`redeem_stamp_reward`, Codex código r1 · H6): con el descuento que se VIO, en pesos; si la
-            // cuenta cambió, el canje no se aplica. `redeem_loyalty_on_check` no lo devuelve arriba en su vista previa: no la cambia.
+            // cuenta cambió, el canje no se aplica. Y canjear puntos (`redeem_loyalty_on_check`, hz:39ee10e9:D3): con el descuento y los
+            // puntos que se VIERON, y su `idempotencyKey` de abajo para que repetir la confirmación no los descuente otra vez.
             'expectedDiscount',
+            'expectedPoints',
             // «Canjear crédito» y «Registrar producción» (`register_production`, hz:ddfcd1d0:D4): se confirma con la clave que se VIO; repetir la
             // confirmación devuelve lo guardado en vez de sumar otra vez (Codex r3 #12 y r4 #6). Y con la última producción de cada
             // insumo que se VIO: si ya hay otra, no se suma y se pregunta «¿Es otra tanda?» (dirección A, 7-dic; Codex r5 #9).
