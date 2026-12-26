@@ -33,28 +33,20 @@ interface Lugar {
   puestas: PorMesa
   sueltas: ReservaDeMesa[]
 }
-/** Lo que le queda a una búsqueda, para que una página de horas nunca frene al SERVIDOR; en la duda, no cabe. */
-interface Gasto {
-  quedan: number
-}
 interface Tramo extends Lugar, Rato {
   en: PorMesa
   /** Ratos en que ya no se ofrece ninguna mesa. */
   cerrados: Rato[]
 }
 
-const PASOS = 3000
-/** Para acomodar a los que ya están, una vez por consulta: si no lo logra, cierra el tramo completo. */
-const PASOS_DEL_TRAMO = 30_000
+/** Topes para que una página de horas nunca frene al SERVIDOR. */
+const PASOS = 300
+const VUELTAS_DEL_TRAMO = 300
+const VUELTAS_POR_HORA = 30
 /** Para la lista de mesas del personal, que pregunta mesa por mesa y hora por hora. Con más casi no encuentra más (medido con 20, 40 y 60). */
 const PASOS_POR_MESA = 100
 const seCruzan = (a: Rato, b: Rato) => a.inicio < b.fin && b.inicio < a.fin
 const porHora = (a: ReservaDeMesa, b: ReservaDeMesa) => a.inicio - b.inicio || b.personas - a.personas || (a.id < b.id ? -1 : 1)
-const ORDENES = [
-  porHora,
-  (a: ReservaDeMesa, b: ReservaDeMesa) => b.fin - a.fin || porHora(a, b),
-  (a: ReservaDeMesa, b: ReservaDeMesa) => b.personas - a.personas || porHora(a, b),
-]
 const libre = (en: PorMesa, m: MesaDelSalon, r: ReservaDeMesa) => !en.get(m.id)!.some(o => seCruzan(o, r))
 
 /** Un grupo más grande que cualquier mesa (sólo lo apunta RECEPCIÓN) ocupa varias: un renglón por cada mesa que le falta, de la más grande a la más chica. */
@@ -83,7 +75,14 @@ function repartir(mesas: MesaDelSalon[], reservas: ReservaDeMesa[]): Lugar {
 }
 
 /** Sienta a `r` en la mesa libre más chica; si no hay, pasa a otra mesa a quienes le estorban y tampoco tienen mesa puesta. Cada quien se mueve una vez. */
-function sentar(mesas: MesaDelSalon[], puestas: PorMesa, en: PorMesa, r: ReservaDeMesa, gasto: Gasto, movidos = new Set([r])): boolean {
+function sentar(
+  mesas: MesaDelSalon[],
+  puestas: PorMesa,
+  en: PorMesa,
+  r: ReservaDeMesa,
+  gasto: { quedan: number },
+  movidos = new Set([r]),
+): boolean {
   if (--gasto.quedan < 0) return false
   const sirven = mesas.filter(m => m.capacity >= r.personas && libre(puestas, m, r))
   const sola = sirven.find(m => libre(en, m, r))
@@ -104,47 +103,28 @@ function sentar(mesas: MesaDelSalon[], puestas: PorMesa, en: PorMesa, r: Reserva
   return false
 }
 
-/** Prueba todas las formas, por hora: si alguien no cabe, regresa al último que le estorba. `false`: seguro que no caben todos. `null`: se le acabaron los pasos. */
-function todasLasFormas(mesas: MesaDelSalon[], { puestas, sueltas }: Lugar, gasto: Gasto): PorMesa | false | null {
-  const en: PorMesa = new Map(puestas)
-  const conPuestas = new Set(mesas.filter(m => puestas.get(m.id)!.length))
-  /** `true`: todos sentados. `null`: sin pasos. Si no, quiénes estorban al que no cupo. */
-  const seguir = (i: number): true | null | Set<ReservaDeMesa> => {
-    if (i === sueltas.length) return true
-    if (--gasto.quedan < 0) return null
-    const r = sueltas[i]
-    const estorban = new Set<ReservaDeMesa>()
-    let probada = 0
-    for (const m of mesas) {
-      if (m.capacity < r.personas || (m.capacity === probada && !conPuestas.has(m))) continue // dos mesas iguales y libres dan lo mismo
-      const suyas = en.get(m.id)!
-      const choca = suyas.find(o => seCruzan(o, r))
-      if (choca) {
-        estorban.add(choca)
-        continue
-      }
-      if (!conPuestas.has(m)) probada = m.capacity
-      en.set(m.id, [...suyas, r])
-      const v = seguir(i + 1)
-      if (v === true) return true
-      en.set(m.id, suyas)
-      if (v === null || !v.has(r)) return v // se acabaron los pasos, o mover a éste no arregla nada
-      for (const o of v) if (o !== r) estorban.add(o)
-    }
-    return estorban
+/**
+ * Sienta en `en` a los de `fuera`. Al que ni moviendo gente le toca se le da la mesa de quienes menos veces se han quedado sin una, y ésos
+ * buscan otra. `false`: en esas vueltas no salió, que no prueba que no quepan.
+ */
+function acomodar(mesas: MesaDelSalon[], puestas: PorMesa, en: PorMesa, fuera: ReservaDeMesa[], vueltas: number): boolean {
+  const porSentar = [...fuera]
+  const veces = new Map<ReservaDeMesa, number>()
+  while (porSentar.length) {
+    const r = porSentar.shift()!
+    if (sentar(mesas, puestas, en, r, { quedan: PASOS })) continue
+    if (--vueltas < 0) return false
+    veces.set(r, (veces.get(r) ?? 0) + 1)
+    const opciones = mesas
+      .filter(m => m.capacity >= r.personas && libre(puestas, m, r))
+      .map(m => ({ m, estorban: en.get(m.id)!.filter(o => seCruzan(o, r)) }))
+    if (!opciones.length) return false
+    const costo = (o: { estorban: ReservaDeMesa[] }) => o.estorban.reduce((suma, x) => suma + 1 + (veces.get(x) ?? 0), 0)
+    const { m, estorban } = opciones.reduce((mejor, o) => (costo(o) < costo(mejor) ? o : mejor))
+    en.set(m.id, [...en.get(m.id)!.filter(o => !estorban.includes(o)), r])
+    porSentar.push(...estorban)
   }
-  const v = seguir(0)
-  return v === true ? en : v && false
-}
-
-/** Una mesa para cada quien durante todo su rato. `false`: seguro que no caben todos. `null`: no lo supo a tiempo (en un salón chico, casi nunca). */
-function acomodo(mesas: MesaDelSalon[], lugar: Lugar, gasto: Gasto): PorMesa | false | null {
-  for (const orden of ORDENES) {
-    const en: PorMesa = new Map(lugar.puestas)
-    const suyo = { quedan: PASOS }
-    if ([...lugar.sueltas].sort(orden).every(r => sentar(mesas, lugar.puestas, en, r, suyo))) return en
-  }
-  return todasLasFormas(mesas, { ...lugar, sueltas: [...lugar.sueltas].sort(porHora) }, gasto)
+  return true
 }
 
 /** ¿En algún momento de `rato` hay más grupos que mesas donde quepan? Entonces es seguro que no caben todos. */
@@ -175,12 +155,12 @@ function tramos(reservas: ReservaDeMesa[]): Array<Rato & { reservas: ReservaDeMe
   return lista
 }
 
-/** RECEPCIÓN apuntó de más en este tramo: quien no cabe espera, y ocupa mesa desde que se le desocupa una. Si nunca se le desocupa, su rato se cierra. */
+/** Alguien no cabe en este tramo (casi siempre, porque RECEPCIÓN apuntó de más): espera, y ocupa mesa desde que se le desocupa una. Si nunca se le desocupa, su rato se cierra. */
 function conEspera(mesas: MesaDelSalon[], { puestas, sueltas }: Lugar): Pick<Tramo, 'en' | 'sueltas' | 'cerrados'> {
   const en: PorMesa = new Map(puestas)
   const dentro: ReservaDeMesa[] = []
   const cerrados: ReservaDeMesa[] = []
-  const gasto = { quedan: PASOS }
+  const gasto = { quedan: 10 * PASOS }
   for (const r of sueltas) {
     const ratos = [...en.values()]
       .flat()
@@ -201,15 +181,15 @@ function conEspera(mesas: MesaDelSalon[], { puestas, sueltas }: Lugar): Pick<Tra
  */
 export function cupoDeMesas(todas: MesaDelSalon[], reservas: ReservaDeMesa[]): (nueva: ReservaDeMesa) => boolean {
   const mesas = [...todas].sort((a, b) => a.capacity - b.capacity || (a.id < b.id ? -1 : 1))
-  const gastoDelDia = { quedan: PASOS }
   const dia = (mesas.length ? tramos(reservas) : []).map((x): Tramo => {
     const lugar = repartir(mesas, x.reservas)
     const rato = { inicio: x.inicio, fin: x.fin }
-    const en = !sobran(mesas, lugar, rato) && acomodo(mesas, lugar, { quedan: PASOS_DEL_TRAMO })
-    if (en) return { ...rato, ...lugar, en, cerrados: [] }
-    // Seguro que no caben todos: alguien del personal se pasó. No se supo: en la duda, ese tramo no se ofrece.
-    if (en === null) logger.warn(`[MESAS] En la duda se cierra un tramo: ${x.reservas.length} reservas en ${mesas.length} mesas`)
-    return { ...rato, ...lugar, ...(en === false ? conEspera(mesas, lugar) : { en: lugar.puestas, cerrados: [rato] }) }
+    const en: PorMesa = new Map(lugar.puestas)
+    const deMas = sobran(mesas, lugar, rato)
+    if (!deMas && acomodar(mesas, lugar.puestas, en, lugar.sueltas, VUELTAS_DEL_TRAMO)) return { ...rato, ...lugar, en, cerrados: [] }
+    // Si no es seguro que alguien se pasó, queda anotado: a uno que sí cabía lo estaríamos dejando en espera.
+    if (!deMas) logger.warn(`[MESAS] No se halló mesa para todos: ${x.reservas.length} reservas en ${mesas.length} mesas`)
+    return { ...rato, ...lugar, ...conEspera(mesas, lugar) }
   })
   const deEsasMesas = new Map<string, boolean>()
   return nueva => {
@@ -239,8 +219,9 @@ export function cupoDeMesas(todas: MesaDelSalon[], reservas: ReservaDeMesa[]): (
       return deEsasMesas.get(llave)!
     }
     const puestas = juntas('puestas')
-    if (sentar(mesas, puestas, juntas('en'), nueva, { quedan: PASOS })) return true
-    const lugar = { puestas, sueltas: [...toca.flatMap(x => x.sueltas), nueva] }
-    return !sobran(mesas, lugar, nueva) && !!acomodo(mesas, lugar, gastoDelDia)
+    const en = juntas('en')
+    if (sentar(mesas, puestas, en, nueva, { quedan: PASOS })) return true
+    const conElla = { puestas, sueltas: [...toca.flatMap(x => x.sueltas), nueva] }
+    return !sobran(mesas, conElla, nueva) && acomodar(mesas, puestas, en, [nueva], VUELTAS_POR_HORA)
   }
 }

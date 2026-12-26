@@ -121,6 +121,44 @@ describe('cupoDeMesas · casos con nombre', () => {
   })
 })
 
+describe('cupoDeMesas · noches medidas (auditoría del código r2)', () => {
+  const idMesa = (i: number | string) => `m${String(i).padStart(2, '0')}`
+  const salonDe = (...capacidades: number[]) => capacidades.map((capacity, i) => ({ id: idMesa(i), capacity }))
+  /** `cuarto/cuartos/personas/mesa`: el cuarto de hora en que empieza desde las 16:00, cuántos dura, y su mesa puesta o `-`. */
+  const deLaNoche = (filas: string): ReservaDeMesa[] =>
+    filas.split(' ').map((fila, i) => {
+      const [cuarto, dura, personas, mesa] = fila.split('/')
+      const inicio = (960 + 15 * +cuarto) * MIN
+      return {
+        id: `r${100 + i}`,
+        inicio,
+        fin: inicio + 15 * +dura * MIN,
+        personas: +personas,
+        ...(mesa === '-' ? {} : { mesa: idMesa(mesa) }),
+      }
+    })
+
+  it('#5 · una hora contesta lo mismo sola que en la lista del día', () => {
+    const salon = salonDe(2, 4, 4, 6, 2, 4, 4, 6)
+    const reservas = deLaNoche(
+      '2/6/1/3 3/6/2/0 8/6/3/1 8/6/4/2 10/6/3/7 16/6/2/5 3/6/4/- 6/6/1/- 7/6/2/- 8/6/4/- 9/6/3/- 12/6/1/- 13/6/1/- 14/6/4/- 15/6/3/- 16/6/4/- 17/6/2/- 18/6/6/-',
+    )
+    const lista = cupoDeMesas(salon, reservas)
+    expect(lista({ ...h('20:15', 4, {}, 90), id: '' })).toBe(false)
+    expect(lista({ ...h('20:30', 4, {}, 90), id: '' })).toBe(true) // antes: false, porque la de las 20:15 se había gastado los intentos
+  })
+
+  it('#6 · con 26 reservas en la tarde, la hora en que ya sólo queda un grupo sigue saliendo', () => {
+    const salon = salonDe(6, 2, 2, 4, 2, 2, 4, 4, 4, 6, 6, 4)
+    const reservas = deLaNoche(
+      '6/6/5/- 7/8/1/- 19/8/5/- 10/6/1/- 1/8/1/- 3/6/6/- 17/6/4/- 6/6/5/- 12/8/1/- 17/8/1/0 10/8/1/- 14/6/2/- 19/6/6/- 13/8/2/- 1/8/2/- 11/8/1/- 2/6/4/3 16/8/3/- 6/8/1/- 12/6/4/- 14/6/3/- 19/6/2/- 6/6/4/6 14/6/1/- 17/6/2/- 10/6/2/7',
+    )
+    const tarde = h('22:15', 2, {}, 90)
+    expect(reservas.filter(r => seCruzan(r, tarde))).toHaveLength(1) // de 12 mesas
+    expect(cabe(salon, reservas, tarde)).toBe(true)
+  })
+})
+
 describe('cupoDeMesas · noches al azar contra fuerza bruta', () => {
   let semilla = 11
   const azar = () => (semilla = (semilla * 1103515245 + 12345) % 2147483648) / 2147483648
