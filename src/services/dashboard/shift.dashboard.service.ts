@@ -1151,6 +1151,29 @@ export interface PaymentMethodBreakdownRow {
    * que existía antes del catálogo.
    */
   children?: Array<{ label: string; total: number; tips: number; count: number }>
+  /** hz:801a9cf9:D10: sólo en tarjeta, las marcas de ESTE método (`percentage`, contra su total). `cardBrandBreakdown` las junta todas. */
+  cardBrands?: CardBrandRow[]
+}
+
+type CardBrandRow = { brand: string; total: number; count: number; percentage: number }
+type TotalesPorMarca = Map<string, { total: number; count: number }>
+
+function sumarMarca(marcas: TotalesPorMarca, brand: string, amount: number): void {
+  const e = marcas.get(brand)
+  marcas.set(brand, { total: (e?.total ?? 0) + amount, count: (e?.count ?? 0) + 1 })
+}
+
+/** Las marcas con su % de `total`. Con un total de 0 (cobrado y devuelto entero) no hay de qué sacar porcentaje: 0, nunca 10000 %. */
+function filasDeMarcas(marcas: TotalesPorMarca, total: number): CardBrandRow[] {
+  const denominador = Number(total.toFixed(2))
+  return Array.from(marcas.entries())
+    .map(([brand, data]) => ({
+      brand,
+      total: Number(data.total.toFixed(2)),
+      count: data.count,
+      percentage: denominador === 0 ? 0 : Number(((data.total / denominador) * 100).toFixed(1)),
+    }))
+    .sort((a, b) => b.total - a.total)
 }
 
 /** R3: ¿el cobro es de una cuenta de tarjetas? La misma lectura que el cierre (`aggregateShiftPayments`). */
@@ -1251,7 +1274,7 @@ export function buildPaymentBreakdown(
   efectivoPorLugar: Map<string, TotalesDelLugar> | null = null,
 ): {
   paymentMethodBreakdown: PaymentMethodBreakdownRow[]
-  cardBrandBreakdown: Array<{ brand: string; total: number; count: number; percentage: number }>
+  cardBrandBreakdown: CardBrandRow[]
   totalSales: number
   totalTips: number
 } {
@@ -1259,7 +1282,9 @@ export function buildPaymentBreakdown(
   // método → etiqueta → totales. La etiqueta viene del snapshot del tender (congelado
   // al cobrar) y, para lo histórico, del `externalSource` de texto libre.
   const labelMap = new Map<string, Map<string, { total: number; tips: number; count: number }>>()
-  const cardBrandMap = new Map<string, { total: number; count: number }>()
+  const conNombre = new Set<string>()
+  const cardBrandMap: TotalesPorMarca = new Map()
+  const marcasPorMetodo = new Map<string, TotalesPorMarca>()
   let totalSales = 0
   // Todo el dinero cobrado: el denominador de los % por método (una carga de tarjetas sí entró, aunque no sea venta).
   let totalCobrado = 0
@@ -1287,23 +1312,23 @@ export function buildPaymentBreakdown(
     }
 
     // hz:801a9cf9:D9: el nombre congelado al cobrar o, sin él, el de su fuente como en el corte de la caja («Tarjeta (otra terminal)»).
-    // Lo que no tiene nombre va al renglón de su método («Transferencia», «Otro»): sin él, un reembolso bajaba el total pero ningún
-    // renglón. Efectivo y tarjeta, como siempre: uno se parte por lugar (`efectivoPorLugarDelTurno`) y la otra por marca.
+    // Lo que no tiene nombre va al renglón de su método («Transferencia», «Otro», «Efectivo»): sin él, un reembolso bajaba el total pero
+    // ningún renglón. Efectivo y tarjeta, como siempre: si NADA tiene nombre no llevan renglones; uno se parte por lugar
+    // (`efectivoPorLugarDelTurno`) y la otra por marca.
     const deLaFuente = nombrePropio({ tenderLabel: null, tenderTypeName: null, externalSource: payment.externalSource ?? null })
-    const tenderLabel =
-      kind === 'OTHER' ? payment.tenderLabel?.trim() || deLaFuente || METHOD_LABEL[method] : payment.tenderLabel || payment.externalSource
-    if (tenderLabel) {
-      const byLabel = labelMap.get(method) ?? new Map()
-      const le = byLabel.get(tenderLabel)
-      if (le) {
-        le.total += amount
-        le.tips += tipAmount
-        le.count += 1
-      } else {
-        byLabel.set(tenderLabel, { total: amount, tips: tipAmount, count: 1 })
-      }
-      labelMap.set(method, byLabel)
+    const nombre = kind === 'OTHER' ? payment.tenderLabel?.trim() || deLaFuente : payment.tenderLabel || payment.externalSource
+    if (nombre || kind === 'OTHER') conNombre.add(method)
+    const tenderLabel = nombre || (METHOD_LABEL[method] ?? method)
+    const byLabel = labelMap.get(method) ?? new Map()
+    const le = byLabel.get(tenderLabel)
+    if (le) {
+      le.total += amount
+      le.tips += tipAmount
+      le.count += 1
+    } else {
+      byLabel.set(tenderLabel, { total: amount, tips: tipAmount, count: 1 })
     }
+    labelMap.set(method, byLabel)
 
     // Marcas: SÓLO de pagos con tarjeta real.
     if (kind === 'CARD') {
@@ -1311,21 +1336,20 @@ export function buildPaymentBreakdown(
       const processorData = payment.processorData as any
       const brand = payment.cardBrand || processorData?.cardBrand || processorData?.card_brand || 'OTHER'
       const normalizedBrand = String(brand).toUpperCase()
-      const brandEntry = cardBrandMap.get(normalizedBrand)
-      if (brandEntry) {
-        brandEntry.total += amount
-        brandEntry.count += 1
-      } else {
-        cardBrandMap.set(normalizedBrand, { total: amount, count: 1 })
-      }
+      const delMetodo = marcasPorMetodo.get(method) ?? new Map()
+      marcasPorMetodo.set(method, delMetodo)
+      sumarMarca(cardBrandMap, normalizedBrand, amount)
+      sumarMarca(delMetodo, normalizedBrand, amount)
     }
   }
 
   // Máquina de efectivo: con ventas de la máquina, los hijos de Efectivo son los de Postgres (un turno sin ella responde lo de hoy).
-  if (efectivoPorLugar) labelMap.set('CASH', efectivoPorLugar)
+  if (efectivoPorLugar) {
+    labelMap.set('CASH', efectivoPorLugar)
+    conNombre.add('CASH')
+  }
 
   const salesDenominator = totalCobrado || 1
-  const cardDenominator = cardTotal || 1
 
   return {
     paymentMethodBreakdown: Array.from(methodMap.entries())
@@ -1337,7 +1361,8 @@ export function buildPaymentBreakdown(
         tips: Number(data.tips.toFixed(2)),
         count: data.count,
         percentage: Number(((data.total / salesDenominator) * 100).toFixed(1)),
-        ...(labelMap.has(method)
+        ...(marcasPorMetodo.has(method) ? { cardBrands: filasDeMarcas(marcasPorMetodo.get(method)!, data.total) } : {}),
+        ...(conNombre.has(method)
           ? {
               children: Array.from(labelMap.get(method)!.entries())
                 .map(([label, d]) => ({
@@ -1351,14 +1376,7 @@ export function buildPaymentBreakdown(
           : {}),
       }))
       .sort((a, b) => b.total - a.total),
-    cardBrandBreakdown: Array.from(cardBrandMap.entries())
-      .map(([brand, data]) => ({
-        brand,
-        total: Number(data.total.toFixed(2)),
-        count: data.count,
-        percentage: Number(((data.total / cardDenominator) * 100).toFixed(1)),
-      }))
-      .sort((a, b) => b.total - a.total),
+    cardBrandBreakdown: filasDeMarcas(cardBrandMap, cardTotal),
     totalSales,
     totalTips,
   }

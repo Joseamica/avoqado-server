@@ -257,3 +257,53 @@ describe('buildPaymentBreakdown — el nombre de cada forma de pago y sus reembo
     expect(fila.children).toBeUndefined()
   })
 })
+
+// hz:801a9cf9:D10: la lista de marcas era una sola para todas las tarjetas, y el panel la pintaba igual bajo Crédito y bajo Débito
+// («Débito $35» con «VISA $724» debajo).
+describe('buildPaymentBreakdown — los renglones de cada método suman SU método (hz:801a9cf9:D10)', () => {
+  const suma = (hijos: Array<{ total: number }>) => hijos.reduce((s, h) => s + h.total, 0)
+
+  it('🔴 cada tarjeta trae sus propias marcas, con su % contra ESE método', () => {
+    const { paymentMethodBreakdown, cardBrandBreakdown } = buildPaymentBreakdown([
+      pago('CREDIT_CARD', 700, 0, 'VISA'),
+      pago('CREDIT_CARD', 300, 0, 'MASTERCARD'),
+      pago('DEBIT_CARD', 30, 0, 'VISA'),
+      pago('DEBIT_CARD', 10),
+      pago('DEBIT_CARD', -5, 0, 'VISA'),
+      pago('CASH', 50),
+    ])
+    const fila = (m: string) => paymentMethodBreakdown.find(r => r.method === m)!
+
+    expect(fila('CREDIT_CARD').cardBrands).toEqual([
+      { brand: 'VISA', total: 700, count: 1, percentage: 70 },
+      { brand: 'MASTERCARD', total: 300, count: 1, percentage: 30 },
+    ])
+    expect(fila('DEBIT_CARD').cardBrands).toEqual([
+      { brand: 'VISA', total: 25, count: 2, percentage: 71.4 },
+      { brand: 'OTHER', total: 10, count: 1, percentage: 28.6 },
+    ])
+    for (const m of ['CREDIT_CARD', 'DEBIT_CARD']) expect(suma(fila(m).cardBrands!)).toBe(fila(m).total)
+    expect(fila('CASH').cardBrands).toBeUndefined()
+    // La lista junta que leen los clientes de hoy no cambia.
+    expect(cardBrandBreakdown.find(b => b.brand === 'VISA')).toEqual({ brand: 'VISA', total: 725, count: 3, percentage: 70 })
+  })
+
+  it('🔴 una tarjeta cobrada y devuelta entera con otra marca: 0 %, nunca 10000 %', () => {
+    const { paymentMethodBreakdown } = buildPaymentBreakdown([pago('DEBIT_CARD', 100, 0, 'VISA'), pago('DEBIT_CARD', -100)])
+    expect(paymentMethodBreakdown[0].cardBrands!.map(b => b.percentage)).toEqual([0, 0])
+  })
+
+  it('🔴 efectivo con nombre y efectivo sin nombre: el que no tiene va a «Efectivo», y suman el método', () => {
+    const { paymentMethodBreakdown } = buildPaymentBreakdown([
+      { amount: 100, tipAmount: 10, method: 'CASH', externalSource: 'Bazar' },
+      { amount: -40, tipAmount: 0, method: 'CASH' },
+    ])
+    expect(paymentMethodBreakdown[0]).toMatchObject({
+      total: 60,
+      children: [
+        { label: 'Bazar', total: 100, tips: 10, count: 1 },
+        { label: 'Efectivo', total: -40, tips: 0, count: 1 },
+      ],
+    })
+  })
+})
