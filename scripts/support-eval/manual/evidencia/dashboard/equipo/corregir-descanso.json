@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/equipo/corregir-descanso",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "598a632814e9132769a183b1b357a31879ea2aca",
+  "sourceRef": "6bb766a5ce77557bb866a510e561942a459dfcb7",
   "version": "develop (rama feat/hz47a60776-d8-corregir-descanso, sin publicar; hz:47a60776:D8)",
   "pasos": [
     {
@@ -83,7 +83,7 @@
     {
       "ruta": "Problema: «Guardar» no se prende",
       "archivo": "src/pages/Attendance/Descansos.tsx",
-      "linea": 147
+      "linea": 149
     },
     {
       "ruta": "Problema: fuera de su turno",
