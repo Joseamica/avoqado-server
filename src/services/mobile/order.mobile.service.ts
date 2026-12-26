@@ -6494,7 +6494,7 @@ export async function mergeOrdersInTransaction(
       contratoDePrecio: combinarContratos(freshTarget.contratoDePrecio, freshSource.contratoDePrecio),
       cobrosPorServicioQuitados: [...new Set([...target.cobrosPorServicioQuitados, ...source.cobrosPorServicioQuitados])],
       // Con el cargo del grupo grande va su número de personas: con el del destino, la siguiente ronda se lo quitaría.
-      ...(cargosQuePasan.length > 0 ? { covers: Math.max(target.covers ?? 0, source.covers ?? 0) } : {}),
+      ...(cargosQuePasan.length > 0 ? { covers: Math.max(target.covers ?? 0, source.covers ?? 0) || null } : {}),
       // Si una de las dos era fiado, lo que queda es fiado: la deuda no se esconde al juntar (`shared/porCobrar.ts`).
       payLater: combinarPayLater(freshTarget.payLater, freshSource.payLater),
       ...(duenoQueQueda && !freshTarget.customerId ? { customerId: duenoQueQueda } : {}),

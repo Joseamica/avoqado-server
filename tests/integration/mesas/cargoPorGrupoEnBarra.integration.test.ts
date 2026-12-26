@@ -7,6 +7,7 @@
 import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
 import { syncAutomaticServiceCharges } from '@/services/mobile/service-charge.mobile.service'
+import { mergeOrders } from '@/services/mobile/order.mobile.service'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: () => null } }))
@@ -124,6 +125,16 @@ describe('Cargo por grupo en una cuenta de barra abierta desde la TPV', () => {
     // Subió tarde (sin `edadMs`): entra sin el cargo y lo toma en la siguiente ronda con red, igual que una mesa con número (Codex r1 #1).
     const [tarde] = await subir([await abrir(60_000, 0)])
     expect(await cuenta(tarde.result!.orderId)).toMatchObject({ cargos: 0 })
+
+    // Al fusionar, el cargo pasa a la otra cuenta sin inventarle «0 personas» (Codex ANDROID r1 #2).
+    const [destino] = await subir([await abrir(60_000, 0)])
+    const origen = await abrir(400, 0)
+    const [abiertaConCargo] = await subir([origen, pedirYPagar(origen.payload.localOrderId, 0)[0]])
+    await mergeOrders(venueId, String(destino.result!.orderId), String(abiertaConCargo.result!.orderId), staffId)
+    expect(await cuenta(destino.result!.orderId)).toMatchObject({ cargos: 1 })
+    const unida = await prisma.order.findUniqueOrThrow({ where: { id: String(destino.result!.orderId) }, select: { covers: true } })
+    expect(unida.covers).toBeNull()
+
     await syncAutomaticServiceCharges(venueId, String(tarde.result!.orderId))
     expect(await cuenta(tarde.result!.orderId)).toMatchObject({ cargos: 1 })
   })
