@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/reembolsos/reembolsar-un-pago",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "cc958facaffcdd763fd673d859520dee193acca5",
+  "sourceRef": "46781b70f21b80f6dfa70aeaa9eff5e6293ec819",
   "version": "main",
   "pasos": [
     {
@@ -31,7 +31,7 @@
     {
       "paso": 1,
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 362,
+      "linea": 363,
       "cita": "{t('detail.actions.issueRefund', { defaultValue: 'Emitir reembolso' })}"
     },
     {
@@ -206,7 +206,7 @@
     {
       "ruta": "Problema: Emitir reembolso apagado sin saldo por reembolsar",
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 353
+      "linea": 354
     },
     {
       "ruta": "Problema: Reembolsar se prende con motivo e importe que cabe",
@@ -286,17 +286,17 @@
     {
       "ruta": "Problema: la liga lleva a la cuenta del pago",
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 676
+      "linea": 677
     },
     {
       "ruta": "Problema: sin leer los reembolsos, Emitir reembolso queda apagado",
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 353
+      "linea": 354
     },
     {
       "ruta": "Problema: el aviso de carga de los reembolsos",
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 396
+      "linea": 397
     },
     {
       "ruta": "Problema: texto del aviso sin datos",
@@ -326,7 +326,7 @@
     {
       "ruta": "Problema: cada reembolso sale como tarjeta arriba del pago",
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 398
+      "linea": 399
     },
     {
       "ruta": "T11-10: tras un error de red el panel repite una vez, sólo lo que se puede repetir sin duplicar",
@@ -356,7 +356,7 @@
     {
       "ruta": "T11-12: la tarjeta del reembolso muestra la hora sólo al minuto; dos reembolsos iguales no se distinguen",
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 766
+      "linea": 767
     },
     {
       "ruta": "Problema (D14, rama fix/d14-pagado-en-linea, 14-dic con Codex c2): con el depósito pagado, la llegada abre la cuenta con el anticipo como pago; toma a lo más el total de la cuenta",
@@ -436,7 +436,7 @@
     {
       "ruta": "Problema (hz:433063d4:D18): sin orders:read, la hoja de reembolso no trae «Ir a la venta»",
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 676
+      "linea": 677
     },
     {
       "ruta": "Problema: el importe del producto ya trae su parte del cobro por servicio en %; el de monto fijo no es de ningún producto",
@@ -491,12 +491,17 @@
     {
       "ruta": "Problema (hz:866db0a4:D7): sin «Realizar reembolsos», Emitir reembolso no sale en el menú",
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 351
+      "linea": 352
     },
     {
       "ruta": "Problema (hz:866db0a4:D7): «Realizar reembolsos» es el nombre de payments:refund en «Roles y permisos»",
       "archivo": "src/locales/es/settings.json",
       "linea": 489
+    },
+    {
+      "ruta": "Problema (hz:866db0a4:D7): la venta de la máquina de efectivo pide «Reembolsar en efectivo un cobro que no fue en efectivo» (payments:refund-to-cash)",
+      "archivo": "avoqado-server/src/services/shared/destinoDelReembolso.ts",
+      "linea": 153
     }
   ],
   "aparato": {
