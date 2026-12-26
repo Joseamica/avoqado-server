@@ -401,13 +401,13 @@ export async function removeServiceCharge(venueId: string, orderId: string, orde
  * condiciones). Y la que una persona quitó de la cuenta no vuelve (`Order.cobrosPorServicioQuitados`).
  * Se llama al abrir la mesa y al cambiar el conteo de comensales.
  */
-export async function syncAutomaticServiceCharges(venueId: string, orderId: string, tx?: Prisma.TransactionClient) {
+export async function syncAutomaticServiceCharges(venueId: string, orderId: string, tx?: Prisma.TransactionClient, alAbrir = false) {
   // A supplied tx already owns the Order lock (covers/merge). Standalone
   // controller calls are a separate atomic operation from prior addItems.
   if (tx) return syncAutomaticServiceChargesInTransaction(tx, venueId, orderId)
   const totals = await prisma.$transaction(async db => {
     if (!(await bloquearCuentaParaEditar(db, { venueId, orderId }))) return null
-    return syncAutomaticServiceChargesInTransaction(db, venueId, orderId)
+    return syncAutomaticServiceChargesInTransaction(db, venueId, orderId, undefined, true, alAbrir)
   }, ORDER_LOCK_WAIT_BUDGET)
   // D2 (Codex r4 #2): la ronda o la mesa ya avisaron ANTES de este guardado; si puso o quitó el cargo, se avisa otra vez.
   if (totals) avisarQueCambioLaCuenta(venueId, orderId)
@@ -423,6 +423,8 @@ export async function syncAutomaticServiceChargesInTransaction(
   capture?: AutomaticServiceChargeCapture,
   /** «Fusionar» la pasa en false: revisa UNA vez el total final contra el de antes de juntar (Codex r7 #1). */
   conPuerta = true,
+  /** La cuenta acaba de nacer en su mesa. */
+  alAbrir = false,
 ) {
   await rechazarSiCuentaAnuladaEnTx(tx, { venueId, orderId })
   async function capturedAmounts() {
@@ -469,8 +471,7 @@ export async function syncAutomaticServiceChargesInTransaction(
   if (esOrdenImportada(order) || esPedidoDePlataforma(order)) return null
   if (await esCuentaDeTarjetasEnTx(tx, orderId)) return null
 
-  // hz:0dc01bdd:D11: una mesa abierta «Sin comensales» no trae número, pero alguien se sentó: una regla «desde 1 persona» sigue entrando.
-  const covers = Math.max(order.covers ?? 0, order.tableId ? 1 : 0)
+  const covers = order.covers ?? 0
   const rules = await tx.serviceCharge.findMany({
     where: { venueId, active: true, autoApplyMinCovers: { not: null }, updatedAt: { lte: horaDeApertura(order) } },
   })
@@ -483,7 +484,10 @@ export async function syncAutomaticServiceChargesInTransaction(
   for (const rule of rules) {
     const min = rule.autoApplyMinCovers as number
     const existing = applied.find(a => a.serviceChargeId === rule.id)
-    const qualifies = covers >= min
+    // hz:0dc01bdd:D11: «Sin comensales» deja la mesa sin número, y una regla «desde 1 persona» es la de toda mesa: entra al abrirla y no se
+    // retira sola. A las demás cuentas sin número (una que se juntó o se pasó a una mesa) no se les pone nada.
+    const enTodaMesa = min <= 1 && order.covers === null && order.tableId !== null
+    const qualifies = covers >= min || (enTodaMesa && alAbrir)
 
     if (qualifies && !existing) {
       if (order.cobrosPorServicioQuitados.includes(rule.id)) continue
@@ -513,7 +517,7 @@ export async function syncAutomaticServiceChargesInTransaction(
       }
       // ON CONFLICT preserves manual rows and never aborts the caller's tx.
       changed = created.count > 0 || changed
-    } else if (!qualifies && existing && seRetiraSolo(existing)) {
+    } else if (!qualifies && !enTodaMesa && existing && seRetiraSolo(existing)) {
       // Bajaron los comensales: el cargo automático deja de corresponder (el de una cuenta ya separada se queda, `seRetiraSolo`).
       await tx.orderServiceCharge.delete({ where: { id: existing.id } })
       if (capture) capture.deletedIds.push(existing.id)

@@ -122,7 +122,11 @@ describe('Cargo por grupo en una cuenta de barra abierta desde la TPV', () => {
     const [conRegla] = await subir([await abrir(400, 0)])
     expect(await cuenta(conRegla.result!.orderId)).toMatchObject({ cargos: 1 })
 
-    // Subió tarde (sin `edadMs`): entra sin el cargo y lo toma en la siguiente ronda con red, igual que una mesa con número (Codex r1 #1).
+    // Ya puesto, no se retira solo aunque la cuenta no tenga número.
+    await syncAutomaticServiceCharges(venueId, String(conRegla.result!.orderId))
+    expect(await cuenta(conRegla.result!.orderId)).toMatchObject({ cargos: 1 })
+
+    // Subió tarde (sin `edadMs`): entra sin el cargo, porque puede venir ya cobrada sin él, y nadie se lo pone después.
     const [tarde] = await subir([await abrir(60_000, 0)])
     expect(await cuenta(tarde.result!.orderId)).toMatchObject({ cargos: 0 })
 
@@ -136,6 +140,6 @@ describe('Cargo por grupo en una cuenta de barra abierta desde la TPV', () => {
     expect(unida.covers).toBeNull()
 
     await syncAutomaticServiceCharges(venueId, String(tarde.result!.orderId))
-    expect(await cuenta(tarde.result!.orderId)).toMatchObject({ cargos: 1 })
+    expect(await cuenta(tarde.result!.orderId)).toMatchObject({ cargos: 0 })
   })
 })

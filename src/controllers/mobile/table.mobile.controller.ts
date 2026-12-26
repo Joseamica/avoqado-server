@@ -146,7 +146,7 @@ export async function openTable(req: Request, res: Response): Promise<void> {
       const orderId = (result as { order?: { id?: string } })?.order?.id
       if (orderId) {
         const { syncAutomaticServiceCharges } = await import('../../services/mobile/service-charge.mobile.service')
-        await syncAutomaticServiceCharges(venueId, orderId)
+        await syncAutomaticServiceCharges(venueId, orderId, undefined, result.isNewOrder)
       }
     } catch (syncError: any) {
       logger.warn(`[TABLE MOBILE] auto service-charge sync failed (non-fatal): ${syncError.message}`)
