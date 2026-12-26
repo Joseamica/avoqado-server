@@ -436,6 +436,7 @@ describe('reschedule SlotHold PostgreSQL contract', () => {
         reservation.id,
         { productId: productB, startsAt: target.startsAt, endsAt: target.endsAt },
         { writeOrigin: 'DASHBOARD' },
+        'integration-actor',
       )
 
       await expect(consume(reservation.id, hold.id, target.startsAt)).rejects.toMatchObject({ statusCode: 409 })
