@@ -58,6 +58,13 @@ describe('negocio con cobros del sistema anterior de QR', () => {
     expect((await getPaymentsData(MINDFORM, 1, 2, { statusTab: 'completed', cardBrands: ['VISA'] })).meta.total).toBe(601)
   })
 
+  it('en «Completadas» sin otro filtro pasan todos: se pide sólo la ventana, sin recorrer su historial en cada página', async () => {
+    puenteContesta(historia().slice(0, TAMANO_DE_PAGINA), PUENTE_CAIDO) // la segunda página de su historial no se pide
+    const r = await getPaymentsData(MINDFORM, 1, 2, { statusTab: 'completed' })
+    expect(r.data.map((p: any) => p.id)).toEqual(['legacy-pi_00000', 'legacy-pi_00001'])
+    expect(r.meta).not.toHaveProperty('legacyUnavailable')
+  })
+
   it('en «Reembolsadas» no se recorren los de QR: ninguno puede salir ahí', async () => {
     puenteContesta(PUENTE_CAIDO)
     expect((await getPaymentsData(MINDFORM, 1, 2, { statusTab: 'refunded' })).meta).not.toHaveProperty('legacyUnavailable')

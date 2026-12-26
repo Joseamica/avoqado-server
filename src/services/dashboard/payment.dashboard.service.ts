@@ -321,21 +321,24 @@ export async function getPaymentsData(
     if (enSql) {
       const deQr: LegacyPayment[] = []
       let totalDeQr = 0
-      const [llaves, totalNativos, { unavailable }] = await Promise.all([
-        llavesEnSql(enSql, requestedEnd),
-        contarEnSql(enSql),
-        // Del puente sólo llegan cobros aceptados: en «Pendientes» y «Reembolsadas» no hay ninguno que leer.
-        shouldIncludeLegacyPayments(legacyFilter) && (!filters?.statusTab || filters.statusTab === 'completed')
-          ? forEachLegacyPaymentPage(
-              { startDate: filters?.startDate, endDate: filters?.endDate, search: filters?.search, methods: methodFilterValues },
-              rows => {
-                const pasan = filterLegacyRowsByMethodSource(rows, legacyFilter).filter(r => paymentRowPassesClientFilters(r, filters))
-                totalDeQr += pasan.length
-                deQr.push(...pasan.slice(0, requestedEnd - deQr.length))
-              },
-            )
-          : { unavailable: false },
-      ])
+      const pedido = { startDate: filters?.startDate, endDate: filters?.endDate, search: filters?.search, methods: methodFilterValues }
+      const leerQr = async (): Promise<{ unavailable?: boolean }> => {
+        // Del puente sólo llegan cobros aceptados: en «Pendientes» y «Reembolsadas» no hay ninguno que leer…
+        if (!shouldIncludeLegacyPayments(legacyFilter) || (filters?.statusTab && filters.statusTab !== 'completed')) return {}
+        // …y en «Completadas», sin otro filtro, pasan todos: basta la ventana, como en «Todas».
+        if (!hasClientFilters({ ...filters, statusTab: undefined })) {
+          const ventana = await getLegacyPayments({ ...pedido, limit: requestedEnd })
+          deQr.push(...filterLegacyRowsByMethodSource(ventana.rows, legacyFilter))
+          totalDeQr = ventana.total
+          return ventana
+        }
+        return forEachLegacyPaymentPage(pedido, rows => {
+          const pasan = filterLegacyRowsByMethodSource(rows, legacyFilter).filter(r => paymentRowPassesClientFilters(r, filters))
+          totalDeQr += pasan.length
+          deQr.push(...pasan.slice(0, requestedEnd - deQr.length))
+        })
+      }
+      const [llaves, totalNativos, { unavailable }] = await Promise.all([llavesEnSql(enSql, requestedEnd), contarEnSql(enSql), leerQr()])
       const pagina = [...llaves, ...deQr].sort(comparaLista).slice(skip, skip + take)
       const nativos = await prisma.payment.findMany({
         where: porLlaves(
