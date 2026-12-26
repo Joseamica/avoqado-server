@@ -16,7 +16,7 @@ jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBr
 jest.setTimeout(60_000)
 
 import app from '@/app'
-import { getGlobalMovements } from '@/services/dashboard/productInventory.service'
+import { adjustInventoryStock, getGlobalMovements } from '@/services/dashboard/productInventory.service'
 import { adjustStock } from '@/services/dashboard/rawMaterial.service'
 import prisma from '@/utils/prismaClient'
 import { ponerModoDeLotes } from '@tests/__helpers__/modoDeLotes'
@@ -231,6 +231,26 @@ describe('«¿Es otro?» al ajustar existencias a mano (hz:5b427945:D1 y D2)', (
       expect(await a.existencia()).toBe(16)
     })
 
+    it('🔴 una pérdida que ya se registró por el MCP (sin folio) también se pregunta al registrar la merma (código r6 #1)', async () => {
+      const a = await crear()
+      const type = a.ruta === 'products' ? 'LOSS' : 'SPOILAGE'
+      const porMcp = a.ruta === 'products' ? adjustInventoryStock : adjustStock
+      await porMcp(venueId, a.id, { type, quantity: -2 } as never, personas.duena)
+
+      const merma = () => ({ type, quantity: -2, reasonCode: 'EXPIRED', idempotencyKey: randomUUID() })
+      const otra = await ajustar(a, nueva(merma()))
+      expect([otra.status, otra.body.details]).toEqual([
+        409,
+        expect.objectContaining({ quantity: -2, count: 1, createdByName: 'Rosa Ruiz' }),
+      ])
+      expect(await a.existencia()).toBe(18)
+
+      const si = await ajustar(a, { ...merma(), lastSeenMovementId: otra.body.details.lastMovementId })
+      expect([si.status, await a.existencia()]).toEqual([200, 16])
+      // La siguiente cuenta las dos, la de la bitácora y la del folio.
+      expect((await ajustar(a, nueva(merma()))).body.details).toMatchObject({ count: 2, createdByName: 'Lupita Ruiz' })
+    })
+
     it('el mismo recuento (la misma diferencia) también pregunta', async () => {
       const a = await crear()
       await ajustar(a, nueva({ type: 'COUNT', quantity: 2 }))
@@ -299,6 +319,13 @@ describe('«¿Es otro?» al ajustar existencias a mano (hz:5b427945:D1 y D2)', (
     const regreso = { type: 'ADJUSTMENT', quantity: 5, reference: categoryId, reason: 'Devolución' } as const
     await adjustStock(venueId, i.id, regreso, personas.gerente, null)
     expect((await ajustar(i, nueva({ type: 'ADJUSTMENT', quantity: 5 }))).status).toBe(200)
+  })
+
+  it('🔴 un conteo sin diferencia no se queda a medias: si no se puede anotar, tampoco queda la fecha del conteo (código r6 #4)', async () => {
+    const { id } = await ingrediente()
+    await expect(adjustStock(venueId, id, { type: 'COUNT', quantity: 0 }, 'cnoexisteestapersona00000')).rejects.toThrow()
+    const { lastCountAt } = await prisma.rawMaterial.findUniqueOrThrow({ where: { id } })
+    expect([lastCountAt, await prisma.activityLog.count({ where: { venueId, entityId: id } })]).toEqual([null, 0])
   })
 
   it('🔴 una llave cuyo primer intento no ha terminado no afirma que se guardó, aunque ahora traiga otra cantidad (código r5 #5)', async () => {

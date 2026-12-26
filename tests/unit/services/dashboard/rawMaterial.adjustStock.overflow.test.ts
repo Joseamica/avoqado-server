@@ -162,7 +162,7 @@ describe('adjustStock — adición válida es atómica', () => {
     )
     // El ajuste sí se anota en su transacción: «¿Es otro?» compara contra ese renglón (`esOtroAjuste.ts`).
     expect(prisma.activityLog.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ action: 'STOCK_ADJUSTED', entityId: RM_ID, data: expect.objectContaining({ manual: true }) }),
+      data: expect.objectContaining({ action: 'STOCK_ADJUSTED', entityId: RM_ID, data: expect.objectContaining({ manualAdjustment: true }) }),
     })
   })
 })
