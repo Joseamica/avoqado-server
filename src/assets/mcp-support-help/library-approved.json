@@ -1220,7 +1220,7 @@
       ]
     },
     "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea": {
-      "sha256": "03e2872c1439ed135c880257492e2edf12490b6227a4d5ef100a1ccf8122003a",
+      "sha256": "9c7961970037be41beba3589674005d516db17c01f077abe785baf7837a3c967",
       "requiredPermissions": [
         "payments:refund"
       ]
