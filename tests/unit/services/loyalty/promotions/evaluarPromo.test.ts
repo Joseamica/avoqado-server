@@ -178,6 +178,27 @@ describe('evaluarPromo', () => {
   })
 })
 
+// hz:dffff673:D1 (Codex r2 #2): por peso, el importe se redondea a centavos y el descuento del 100 % también; al rearmar el neto queda a
+// lo más medio centavo que nadie pagó. 333 g a $100.01/kg dejan $0.00333, y 570 g a $100.50/kg (cobrados en $57.28), $0.005 justo.
+describe('🔴 un renglón que no cobró nada no califica por la fracción de centavo que deja su peso', () => {
+  const jamon = (neto: string) => ({ productId: 'jamon', categoryIdActual: 'carnes', categoryName: 'Carnes', neto: D(neto) })
+  const agua = { productId: 'agua', categoryIdActual: 'bebidas', categoryName: 'Bebidas', neto: D(10) }
+  const delJamon = promo({ id: 'jamon', productIds: ['jamon'], kind: 'ADD', multiplier: null, extraPoints: 5 })
+  const general = promo({ id: 'general', kind: 'ADD', multiplier: null, extraPoints: 10, createdAt: new Date('2026-10-01T00:00:00Z') })
+
+  it.each(['0.00333', '0.005'])('neto $%s: ni promo ni sello, y la general de antes sí entra', neto => {
+    const v = venta({ amount: 10, lineas: [jamon(neto), agua] })
+    expect(evaluarPromo([delJamon], v)).toBeNull()
+    expect(evaluarPromo([delJamon, general], v)).toMatchObject({ promotionId: 'general', extraPoints: 10 })
+    expect(lineaCoincide(delJamon, jamon(neto))).toBe(false)
+  })
+
+  it('vendido en $0.01 sí cuenta', () => {
+    expect(lineaCoincide(delJamon, jamon('0.01'))).toBe(true)
+    expect(evaluarPromo([delJamon], venta({ amount: 10.01, lineas: [jamon('0.01'), agua] }))?.montoQueCalifica.toFixed(2)).toBe('0.01')
+  })
+})
+
 describe('lineaCoincide (la comparación que comparten las promos y la regla de «qué da sello»)', () => {
   /** La comparación tal como vivía dentro de `evaluar` antes de exportarse (evaluarPromo.ts:59-66). */
   const antes = (p: PromoCandidata, l: VentaParaPromo['lineas'][number]) =>

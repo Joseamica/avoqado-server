@@ -199,38 +199,6 @@ describe('decidirPromoDeLaVentaEnTx (Postgres real)', () => {
     },
   )
 
-  // hz:dffff673:D1 (Codex r1 #2): 333 g a $100.01/kg son $33.30333 y se regalaron $33.30; ese residuo hacía calificar a lo regalado.
-  it('🔴 un producto por peso ya regalado no da la promo; vendido, sí', async () => {
-    const { venueId, customerId } = await negocio()
-    const jamon = await categoriaYProducto(venueId, 'Carnes', 'Jamón')
-    const flan = await categoriaYProducto(venueId, 'Postres', 'Flan')
-    const agua = await categoriaYProducto(venueId, 'Bebidas', 'Agua')
-    await promo(venueId, { productIds: [jamon.productId], kind: 'ADD', multiplier: null, extraPoints: 5 })
-    const soldAt = new Date('2026-11-12T18:00:00Z')
-    const kilos = { productId: jamon.productId, categoryName: 'Carnes', quantity: 1, unitPrice: 100.01, weightQuantity: 0.333 }
-    const pagada: Renglon = { productId: agua.productId, categoryName: 'Bebidas', quantity: 1, unitPrice: 10, total: 10 }
-
-    const regalado = await venta(venueId, customerId, [
-      { ...kilos, total: 0, discountAmount: 33.3, isCortesia: true },
-      {
-        productId: flan.productId,
-        categoryName: 'Postres',
-        quantity: 2,
-        unitPrice: 50,
-        total: 0,
-        discountAmount: 140,
-        isCortesia: true,
-        modifiers: { create: [{ price: 20 }] },
-      },
-      pagada,
-    ])
-    expect(await decidir({ venueId, customerId, orderId: regalado, soldAt, amount: 10 })).toBeNull()
-
-    const vendido = await venta(venueId, customerId, [{ ...kilos, total: 33.3 }, pagada])
-    const d = await decidir({ venueId, customerId, orderId: vendido, soldAt, amount: 43.3 })
-    expect([d?.extraPoints, d?.montoQueCalifica.toFixed(2)]).toEqual([5, '33.30'])
-  })
-
   it('promo de categoría: califica por la categoría ACTUAL del producto y por el nombre guardado en el renglón', async () => {
     const { venueId, customerId } = await negocio()
     const cafe = await categoriaYProducto(venueId, 'Bebidas', 'Café')

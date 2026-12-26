@@ -60,12 +60,13 @@ const enFoto = (p: ListasDeRenglon, id: string) => {
 }
 
 /**
- * ¿El renglón es de la lista? Sólo si cobró algo (neto > 0) y su producto está en la lista, su categoría de hoy está en la lista, su
+ * ¿El renglón es de la lista? Sólo si cobró algo (más de medio centavo: por peso, lo regalado o con 100 % de descuento deja hasta
+ * $0.005 que nadie pagó; hz:dffff673:D1) y su producto está en la lista, su categoría de hoy está en la lista, su
  * producto estaba en la foto de esas categorías o el nombre de categoría que guardó el renglón está en la lista. La comparten las
  * promos (`evaluar`) y la regla de «qué da sello» (`ventaCalificaParaSello`).
  */
 export const lineaCoincide = (p: ListasDeRenglon, l: VentaParaPromo['lineas'][number]): boolean =>
-  l.neto.gt(0) &&
+  l.neto.gt(0.005) &&
   ((l.productId !== null && p.productIds.includes(l.productId)) ||
     (l.categoryIdActual !== null && p.categoryIds.includes(l.categoryIdActual)) ||
     // Codex código r1 #2: el producto estaba en la categoría al guardar la promo (una venta sin red que sincroniza tras moverlo)

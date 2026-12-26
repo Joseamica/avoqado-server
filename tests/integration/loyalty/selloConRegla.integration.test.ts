@@ -155,6 +155,23 @@ describe('qué da sello (Postgres real)', () => {
     expect(await asientos(t.venueId, orderId)).toEqual([{ part: 0, quantity: 1 }])
   })
 
+  it('🔴 hz:dffff673:D1: un café por peso con 100 % de descuento no sella aunque se pague otra cosa; vendido, sí', async () => {
+    const t = await negocio()
+    await prisma.loyaltyConfig.update({ where: { venueId: t.venueId }, data: reglaDeCafe(t.cafe.id, [t.americano.id, t.latte.id]) })
+    const orderId = await venta(t.venueId, [
+      { productId: t.americano.id, categoryName: 'Café' },
+      { productId: t.concha.id, categoryName: 'Pan' },
+    ])
+    const cafe = await prisma.orderItem.findFirstOrThrow({ where: { orderId, productId: t.americano.id } })
+    const porPeso = (discountAmount: number) =>
+      prisma.orderItem.update({ where: { id: cafe.id }, data: { unitPrice: 100.01, weightQuantity: 0.333, total: 33.3, discountAmount } })
+
+    await porPeso(33.3)
+    expect(await grantStamp(t.venueId, t.customerId, orderId)).toEqual({ granted: false, reason: 'NOT_QUALIFYING' })
+    await porPeso(0)
+    expect(await grantStamp(t.venueId, t.customerId, orderId)).toMatchObject({ granted: true, stampsAdded: 1 })
+  })
+
   it('sin regla todo da sello como hoy', async () => {
     const t = await negocio()
     const orderId = await venta(t.venueId, [{ productId: t.concha.id, categoryName: 'Pan' }])

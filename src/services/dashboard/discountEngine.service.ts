@@ -108,7 +108,7 @@ interface OrderItemContext {
   orderPromotionId?: string | null
   /** D16: el impuesto registrado del renglón (lo que se cobró aparte por él). Ausente = 0. */
   taxAmount?: number
-  /** R8: ya regalado (`estaRegalado`). Lo dejan fuera la base de un % y la de un descuento a un extra; lo demás lo ve. Ausente = no. */
+  /** R8: ya regalado (`estaRegalado`). Sólo la base de un % lo deja fuera; lo demás lo sigue viendo. Ausente = no. */
   regalado?: boolean
   /** D1 (hz:6d7988af): lo ya regalado del renglón en pesos (R8 entero, o la pieza de un premio de sellos). Ausente = según `regalado`. */
   regaladoPesos?: number
@@ -716,8 +716,8 @@ export function calculateDiscountAmount(discount: DiscountCandidate['discount'],
 /**
  * R8 (founder, 2-oct; acotado por Codex r3 V6): la base de un % por artículo o categoría, sin lo ya regalado. Un % de CUENTA, desde
  * hz:feb65e93:D1 (founder: D6 27-oct, 6-dic), sobre lo ya rebajado de cada renglón: sin su descuento propio ni lo dirigido, la misma
- * regla que el recálculo (`importesDeLasFilas`). SÓLO la base del %: la elegibilidad, el mínimo de compra, el fijo, la cortesía y el
- * 2×1 siguen con la base de hoy. El de extras no resta aquí: lo ya regalado ni entra a su base (`getApplicableBase`).
+ * regla que el recálculo (`importesDeLasFilas`). SÓLO la base del %: la elegibilidad, el mínimo de compra, el fijo, la cortesía, los
+ * extras y el 2×1 siguen con la base de hoy.
  */
 function baseDelPorcentaje(
   discount: DiscountCandidate['discount'],
@@ -810,7 +810,6 @@ function getApplicableBase(
       // Lo que se cobró por cada extra elegido, sin mirar los demás descuentos (hz:a9657299:D2: qué le cabe a cada uno lo decide el reparto).
       const extras: ExtrasPorRenglon = {}
       for (const item of context.items) {
-        if (item.regalado) continue // hz:dffff673:D1: R8, también aquí; contaba y desplazaba a otro descuento que sí cabía
         for (const m of item.modifiers) {
           const elegido =
             discount.scope === 'MODIFIER'
@@ -996,9 +995,8 @@ export async function evaluateAutomaticDiscounts(
 function contextoDeLaCuenta(order: EvaluationOrder): OrderContext {
   // Build order context
   // Note: productId and product can be null if the product was deleted (Toast/Square pattern)
-  // R8 (founder, 2-oct; acotado por Codex r3 V6): se MARCA lo ya regalado, no se quita. Lo dejan fuera la base de un %
-  // (`baseDelPorcentaje`) y la de un descuento a un extra (`getApplicableBase`); la elegibilidad, el mínimo de compra, el fijo, la
-  // cortesía y el 2×1 lo siguen viendo como hoy.
+  // R8 (founder, 2-oct; acotado por Codex r3 V6): se MARCA lo ya regalado, no se quita. Sólo la base de un % lo deja fuera
+  // (`baseDelPorcentaje`); la elegibilidad, el mínimo de compra, el fijo, la cortesía y el 2×1 lo siguen viendo como hoy.
   // D1 (hz:6d7988af): la pieza que regaló un premio de sellos también está regalada (su fila no marca el renglón), con la MISMA regla
   // que el recálculo (`regaladoPorRenglon`): el premio va antes que los %.
   const regalado = regaladoPorRenglon(order.items, order.orderDiscounts)
@@ -1045,7 +1043,8 @@ function contextoDeLaCuenta(order: EvaluationOrder): OrderContext {
             modifierGroupId: m.modifier!.groupId,
             // Lo COBRADO por ese extra (guardado en la línea), no su precio de hoy: pudo respetarse el que vio el cliente.
             // hz:a9657299:D2: en todo el renglón, con sus veces y sus piezas (2 cafés con leche = 2 leches).
-            price: Number(m.price) * (m.quantity ?? 1) * piezasDelExtra(item),
+            // hz:dffff673:D1: sin `discountAmount`, como siempre: el arreglo del reporte con lo regalado no mueve el motor (deuda-encontrada.md).
+            price: Number(m.price) * (m.quantity ?? 1) * piezasDelExtra({ ...item, discountAmount: 0 }),
           })),
       })),
     // Tarjeta na24531d (Codex r6 #1): una fila marcada de un cobro de vales es sólo reporte; no cuenta como «ya aplicado».

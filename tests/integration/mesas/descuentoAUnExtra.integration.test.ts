@@ -223,7 +223,7 @@ describe('con otro descuento o una cortesía en la cuenta', () => {
     expect(await filaDe(orderId, id)).toEqual({ total: 30, fila: 30, reparte: 30 })
   })
 
-  // hz:dffff673:D1: la cortesía del POS deja el renglón en $0 y ahora cuenta su extra por pieza; el descuento sigue sin darle parte.
+  // hz:dffff673:D1: la cortesía del POS deja el renglón en $0; el descuento no le da parte, igual que a la de la terminal.
   it.each([
     ['fijo de $45', { type: 'FIXED_AMOUNT', value: 45 }, 30],
     ['50 %', {}, 15],
