@@ -3,9 +3,9 @@ import { DateTime } from 'luxon'
 
 import logger from '../../../config/logger'
 import prisma from '../../../utils/prismaClient'
-import { overnightSameDayThreshold } from '../attendance.dashboard.service'
+import { limiteYSalidaDeSuHorario } from '../../shared/salidaOlvidada'
+import { diaDeLaChecada, llegadaDe, selectDeSusTurnos, turnosDeLaPersona } from '../attendance.dashboard.service'
 import { evaluateAttendance } from '../attendanceEvaluator'
-import { resolveExpectedDay, type WeeklyWorkSchedule, type WorkScheduleException } from '../workSchedule.service'
 
 /**
  * Asistencia → comisiones (decisión del founder, 2026-08-26).
@@ -62,7 +62,9 @@ export async function resolveAttendancePenaltyRate(
       where: { id: venueId },
       select: {
         timezone: true,
-        settings: { select: { attendanceEnabled: true, attendanceGraceMinutes: true, rotatingShiftsEnabled: true } },
+        settings: {
+          select: { attendanceEnabled: true, attendanceGraceMinutes: true, rotatingShiftsEnabled: true, salidaOlvidadaCorte: true },
+        },
       },
     })
     if (!venue) return null
@@ -71,79 +73,60 @@ export async function resolveAttendancePenaltyRate(
 
     const timezone = venue.timezone || 'America/Mexico_City'
     const graceMinutes = venue.settings?.attendanceGraceMinutes ?? 10
+    const rotativos = venue.settings?.rotatingShiftsEnabled === true
     const day = DateTime.fromJSDate(at).setZone(timezone)
-    const dateIso = day.toISODate()!
-
-    const rotating = (venue.settings as any)?.rotatingShiftsEnabled === true
-    const prevIso = day.minus({ days: 1 }).toISODate()!
+    const dia = (n: number) => day.plus({ days: n }).toISODate()!
     const membership = await db.staffVenue.findFirst({
       where: { staffId, venueId },
-      select: {
-        workSchedule: { select: { weekly: true } },
-        workScheduleExceptions: {
-          where: { startDate: { lte: dateIso }, endDate: { gte: prevIso } },
-          select: { startDate: true, endDate: true, kind: true, startTime: true, endTime: true },
-        },
-        ...(rotating
-          ? {
-              workShiftAssignments: {
-                where: { date: { in: [dateIso, prevIso] }, status: 'PUBLISHED' },
-                select: { date: true, startTime: true, endTime: true, status: true },
-              },
-            }
-          : {}),
-      },
+      select: selectDeSusTurnos(dia(-3), dia(1), rotativos),
     })
     if (!membership) return null
-    const weekly = (membership.workSchedule?.weekly as unknown as WeeklyWorkSchedule) ?? null
-    const exceptions = membership.workScheduleExceptions as unknown as WorkScheduleException[]
-    const assignments = ((membership as any).workShiftAssignments ?? []) as Array<{
-      date: string
-      startTime: string
-      endTime: string
-      status: string
-    }>
-    const expectedFor = (iso: string) => resolveExpectedDay(weekly, exceptions, iso, assignments.find(a => a.date === iso) ?? null)
+    const { turnoDe } = turnosDeLaPersona(membership, timezone)
 
-    // 🔴 Misma regla que el reporte de asistencia (Codex 27-ago: divergían). Una venta de madrugada
-    // pertenece al turno NOCTURNO del día anterior si ese turno cruza la medianoche y la venta cae
-    // antes de su hora de salida; si no, al turno del día. Y para el turno nocturno cuenta la
-    // checada de la TARDE (≥ 12:00) de su día o, si no la hay, la de la madrugada siguiente antes
-    // de la salida.
-    let scheduleDate = dateIso
-    let expected = expectedFor(dateIso)
-    const localTime = day.toFormat('HH:mm')
-    const prevExpected = expectedFor(prevIso)
-    const prevOvernight = !prevExpected.isDayOff && !!prevExpected.start && !!prevExpected.end && prevExpected.end <= prevExpected.start
-    if (prevOvernight && localTime < prevExpected.end!) {
-      scheduleDate = prevIso
-      expected = prevExpected
-    }
-    if (expected.isDayOff || !expected.start || !expected.end) return null
-    const shiftDay = DateTime.fromISO(scheduleDate, { zone: timezone })
-    const overnight = expected.end <= expected.start
+    // Sólo lo que había al cobrar: una entrada posterior a la venta no decide su comisión.
     const entries = await db.timeEntry.findMany({
       where: {
         venueId,
         staffId,
-        clockInTime: {
-          gte: shiftDay.startOf('day').toJSDate(),
-          lte: shiftDay.plus({ days: 1 }).endOf('day').toJSDate(),
-        },
+        clockInTime: { gte: day.minus({ days: 2 }).toJSDate(), lte: at },
         validationStatus: { not: 'REJECTED' },
       },
       orderBy: { clockInTime: 'asc' },
-      select: { clockInTime: true },
+      select: { clockInTime: true, clockOutTime: true },
     })
-    const withLocal = entries.map(e => {
+    // 🔴 La llegada que se juzga es la de Puntualidad: el mismo reparto, no una copia (founder, 26-dic: «B»; antes divergían).
+    // La venta es de la jornada que estaba ABIERTA al cobrar, y ésa es del turno del que sería si saliera en ese instante. Así
+    // todas las de una jornada se tratan igual. Una salida olvidada deja de contar en su límite, corra o no el cierre.
+    const ultima = entries[entries.length - 1]
+    const abierta =
+      !!ultima &&
+      at <
+        (ultima.clockOutTime ??
+          (
+            await limiteYSalidaDeSuHorario(db, {
+              staffId,
+              venueId,
+              clockInTime: ultima.clockInTime,
+              timezone,
+              rotativos,
+              corte: venue.settings?.salidaOlvidadaCorte,
+            })
+          ).limite)
+    const checadas = entries.map(e => {
       const local = DateTime.fromJSDate(e.clockInTime).setZone(timezone)
-      return { clockInTime: e.clockInTime, dateIso: local.toISODate()!, localTime: local.toFormat('HH:mm') }
+      const checada = { ...e, localDate: local.toISODate()!, localTime: local.toFormat('HH:mm') }
+      return { ...checada, dia: diaDeLaChecada(checada, turnoDe, abierta && e === ultima ? at : null) }
     })
-    const entry = overnight
-      ? (withLocal.find(e => e.dateIso === scheduleDate && e.localTime >= overnightSameDayThreshold(expected.start!)) ??
-        withLocal.find(e => e.dateIso !== scheduleDate && e.localTime < expected.end!) ??
-        null)
-      : (withLocal.find(e => e.dateIso === scheduleDate) ?? null)
+    // Sin ninguna abierta (cobró después de salir): la madrugada es del turno de anoche hasta su salida; lo demás, del de hoy.
+    const finDeAnoche = turnoDe(dia(-1)).tramos.at(-1)?.[1] ?? 0
+    const scheduleDate = abierta ? checadas[checadas.length - 1].dia : at.getTime() < finDeAnoche ? dia(-1) : dia(0)
+    const turno = turnoDe(scheduleDate)
+    const { expected } = turno
+    const entry = llegadaDe(
+      checadas.filter(e => e.dia === scheduleDate),
+      scheduleDate,
+      turno,
+    )
     if (!entry) return null
     const evaluation = evaluateAttendance({
       expectedStart: expected.start,

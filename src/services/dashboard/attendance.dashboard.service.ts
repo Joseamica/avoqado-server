@@ -229,7 +229,7 @@ export function turnoReal(date: string, expected: ExpectedDay, timezone: string)
 const cruzaLaMedianoche = ({ start, end }: ExpectedDay) => !!start && !!end && end <= start
 
 /** Milisegundos de la checada que caen dentro de esos tramos. Sin salida, cero: todavía no se puede probar. */
-function msCubiertos(e: ChecadaDelDia, { tramos }: TurnoReal): number {
+function msCubiertos(e: Pick<ChecadaDelDia, 'clockInTime' | 'clockOutTime'>, { tramos }: TurnoReal): number {
   const [entra, sale] = [e.clockInTime.getTime(), e.clockOutTime?.getTime() ?? 0]
   return tramos.reduce((suma, [inicio, fin]) => suma + Math.max(0, Math.min(sale, fin) - Math.max(entra, inicio)), 0)
 }
@@ -241,11 +241,12 @@ const DOS_HORAS_MS = 2 * 60 * 60_000
  * (founder, 26-dic: «a»). Si cubrió lo mismo de dos, el que empezó primero; si no cubrió ninguno, del día en que se marcó. Sin
  * salida todavía no se sabe cuánto va a cubrir: decide la entrada más cercana de los turnos en curso o que empiezan en dos horas,
  * y se corrige sola al salir. Es la ÚNICA definición, y sólo depende de la checada y de los horarios: contesta lo mismo se pida
- * el rango que se pida (hz:47a60776:D4).
+ * el rango que se pida (hz:47a60776:D4). [hasta]: de quién sería una abierta si saliera en ese instante (la venta que se cobra).
  */
-export function diaDeLaChecada(e: ChecadaDelDia, turnoDe: (dia: string) => TurnoReal): string {
+export function diaDeLaChecada(e: ChecadaDelDia, turnoDe: (dia: string) => TurnoReal, hasta: Date | null = null): string {
   const entra = e.clockInTime.getTime()
-  const sale = e.clockOutTime?.getTime() ?? 0
+  const salida = e.clockOutTime ?? hasta
+  const sale = salida?.getTime() ?? 0
   const fechaA = (n: number) => new Date(Date.parse(e.localDate) + n * 24 * 60 * 60_000).toISOString().slice(0, 10)
   // El de ayer sólo puede ser dueño de la madrugada si termina hoy.
   const terminaHoy = cruzaLaMedianoche(turnoDe(fechaA(-1)).expected)
@@ -257,11 +258,10 @@ export function diaDeLaChecada(e: ChecadaDelDia, turnoDe: (dia: string) => Turno
   const turnos = (terminaHoy ? [-1, 0, 1] : [0, 1])
     .map(n => ({ fecha: fechaA(n), turno: turnoDe(fechaA(n)) }))
     .filter(({ turno }) => turno.tramos.length > 0)
-  if (sale > entra) {
-    const cubrio = turnos.map(({ turno }) => msCubiertos(e, turno))
-    const mas = Math.max(0, ...cubrio)
-    return mas > 0 ? turnos[cubrio.indexOf(mas)].fecha : e.localDate
-  }
+  const cubrio = turnos.map(({ turno }) => msCubiertos({ clockInTime: e.clockInTime, clockOutTime: salida }, turno))
+  const mas = Math.max(0, ...cubrio)
+  if (mas > 0) return turnos[cubrio.indexOf(mas)].fecha
+  if (e.clockOutTime && sale > entra) return e.localDate
   const distancia = ({ turno }: { turno: TurnoReal }) => Math.abs(turno.tramos[0][0] - entra)
   const cercanos = turnos.filter(({ turno: { tramos: t } }) => t[0][0] - entra <= DOS_HORAS_MS && entra < t[t.length - 1][1])
   return cercanos.sort((a, b) => distancia(a) - distancia(b))[0]?.fecha ?? e.localDate
@@ -272,10 +272,64 @@ export function diaDeLaChecada(e: ChecadaDelDia, turnoDe: (dia: string) => Turno
  * (`overnightSameDayThreshold`), la de la madrugada siguiente (llegó tarde) o la que cubrió parte del turno; quien sólo cubrió la
  * mañana, faltó a su noche. En los demás, la primera.
  */
-function llegadaDe<T extends ChecadaDelDia>(suyas: T[], date: string, turno: TurnoReal): T | null {
+export function llegadaDe<T extends ChecadaDelDia>(suyas: T[], date: string, turno: TurnoReal): T | null {
   if (!cruzaLaMedianoche(turno.expected)) return suyas[0] ?? null
   const desde = overnightSameDayThreshold(turno.expected.start!)
   return suyas.find(e => e.localDate > date || e.localTime >= desde || msCubiertos(e, turno) > 0) ?? null
+}
+
+/** Lo que hay que leer de una persona para saber sus turnos entre esas fechas. */
+export const selectDeSusTurnos = (desde: string, hasta: string, rotating: boolean) =>
+  ({
+    startDate: true,
+    endDate: true,
+    workSchedule: { select: { weekly: true } },
+    workScheduleExceptions: {
+      where: { startDate: { lte: hasta }, endDate: { gte: desde } },
+      // Orden fijo: el desempate final vive en `resolveExpectedDay`, pero la entrada no debe
+      // depender del plan de Postgres (Codex P2-6).
+      orderBy: [{ startDate: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+      select: { startDate: true, endDate: true, kind: true, startTime: true, endTime: true, type: true },
+    },
+    // Turnos rotativos: sólo cuentan las PUBLICADAS, y sólo si el venue los prendió.
+    workShiftAssignments: rotating
+      ? {
+          where: { date: { gte: desde, lte: hasta }, status: 'PUBLISHED' },
+          select: { date: true, startTime: true, endTime: true, status: true },
+        }
+      : false,
+  }) satisfies Prisma.StaffVenueSelect
+
+/** Los turnos de una persona, día por día: los mismos para el reporte, la nómina y las comisiones (hz:47a60776:D4). */
+export function turnosDeLaPersona(
+  m: {
+    startDate: Date
+    endDate?: Date | null
+    workSchedule: { weekly: unknown } | null
+    workScheduleExceptions: unknown[]
+    workShiftAssignments?: Array<{ date: string; startTime: string; endTime: string; status: string }>
+  },
+  timezone: string,
+) {
+  const weekly = (m.workSchedule?.weekly as WeeklyWorkSchedule) ?? null
+  const exceptions = m.workScheduleExceptions as WorkScheduleException[]
+  // Ventana de pertenencia en fechas del negocio: fuera de ella no se juzga a nadie.
+  const joinedIso = DateTime.fromJSDate(m.startDate).setZone(timezone).toISODate()!
+  const leftIso = m.endDate ? DateTime.fromJSDate(m.endDate).setZone(timezone).toISODate()! : null
+  const delEquipo = (dia: string) => dia >= joinedIso && !(leftIso && dia > leftIso)
+  const turnos = new Map<string, TurnoReal>()
+  const turnoDe = (dia: string): TurnoReal => {
+    let turno = turnos.get(dia)
+    if (!turno) {
+      const expected = delEquipo(dia)
+        ? resolveExpectedDay(weekly, exceptions, dia, m.workShiftAssignments?.find(a => a.date === dia) ?? null)
+        : { start: null, end: null, isDayOff: false }
+      turno = turnoReal(dia, expected, timezone)
+      turnos.set(dia, turno)
+    }
+    return turno
+  }
+  return { leftIso, delEquipo, turnoDe }
 }
 
 /**
@@ -355,8 +409,6 @@ export async function buildAttendanceGrid(
       id: true,
       staffId: true,
       role: true,
-      startDate: true,
-      endDate: true,
       staff: {
         select: {
           firstName: true,
@@ -367,21 +419,7 @@ export async function buildAttendanceGrid(
           },
         },
       },
-      workSchedule: { select: { weekly: true } },
-      workScheduleExceptions: {
-        where: { startDate: { lte: ultimoDia }, endDate: { gte: primerDia } },
-        // Orden fijo: el desempate final vive en `resolveExpectedDay`, pero la entrada no debe
-        // depender del plan de Postgres (Codex P2-6).
-        orderBy: [{ startDate: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
-        select: { startDate: true, endDate: true, kind: true, startTime: true, endTime: true, type: true },
-      },
-      // Turnos rotativos: sólo cuentan las PUBLICADAS, y sólo si el venue los prendió.
-      workShiftAssignments: rotating
-        ? {
-            where: { date: { gte: primerDia, lte: ultimoDia }, status: 'PUBLISHED' },
-            select: { date: true, startTime: true, endTime: true, status: true },
-          }
-        : false,
+      ...selectDeSusTurnos(primerDia, ultimoDia, rotating),
     },
   })
 
@@ -451,30 +489,7 @@ export async function buildAttendanceGrid(
   const rows: AttendanceGridCell[] = []
   const workedTotalsByStaff = new Map<string, AttendanceWorkedTotals>()
   for (const membership of memberships) {
-    const weekly = (membership.workSchedule?.weekly as unknown as WeeklyWorkSchedule) ?? null
-    const exceptions = membership.workScheduleExceptions as unknown as WorkScheduleException[]
-    // Ventana de pertenencia en fechas del negocio: fuera de ella no se juzga a nadie.
-    const joinedIso = DateTime.fromJSDate(membership.startDate).setZone(timezone).toISODate()!
-    const leftIso = membership.endDate ? DateTime.fromJSDate(membership.endDate).setZone(timezone).toISODate()! : null
-
-    const delEquipo = (dia: string) => dia >= joinedIso && !(leftIso && dia > leftIso)
-    const resolver = (dia: string): ExpectedDay => {
-      if (!delEquipo(dia)) return { start: null, end: null, isDayOff: false }
-      const asignacion = rotating
-        ? ((
-            (membership as any).workShiftAssignments as
-              | Array<{ date: string; startTime: string; endTime: string; status: string }>
-              | undefined
-          )?.find(a => a.date === dia) ?? null)
-        : null
-      return resolveExpectedDay(weekly, exceptions, dia, asignacion)
-    }
-    const turnos = new Map<string, TurnoReal>()
-    const turnoDe = (dia: string): TurnoReal => {
-      const ya = turnos.get(dia) ?? turnoReal(dia, resolver(dia), timezone)
-      turnos.set(dia, ya)
-      return ya
-    }
+    const { leftIso, delEquipo, turnoDe } = turnosDeLaPersona(membership, timezone)
 
     // 🔴 Cada checada es de UN día, y se decide aquí, antes de juzgar nada. Por eso los días sueltos suman lo mismo que el rango y
     // ninguna checada sale en dos periodos ni en ninguno (hz:47a60776:D4).
