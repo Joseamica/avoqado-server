@@ -47,6 +47,8 @@ export interface ReservationConfig {
   scheduling: {
     slotIntervalMin: number
     defaultDurationMin: number
+    /** Las reservas de MESA en línea (hz:dfe25992:D22). `null` = automático, según cuántas personas son. */
+    tableDurationMin: number | null
     autoConfirm: boolean
     maxAdvanceDays: number
     minNoticeMin: number
@@ -141,6 +143,7 @@ export interface ReservationConfig {
 type ReservationSettingsUpdateInput = Partial<{
   slotIntervalMin: number
   defaultDurationMin: number
+  tableDurationMin: number | null
   autoConfirm: boolean
   maxAdvanceDays: number
   minNoticeMin: number
@@ -219,6 +222,7 @@ export async function getReservationSettings(
     scheduling: {
       slotIntervalMin: settings.slotIntervalMin,
       defaultDurationMin: settings.defaultDurationMin,
+      tableDurationMin: settings.tableDurationMin,
       autoConfirm: settings.autoConfirm,
       maxAdvanceDays: settings.maxAdvanceDays,
       minNoticeMin: settings.minNoticeMin,
@@ -489,6 +493,7 @@ export function normalizeReservationSettingsUpdate(data: ReservationSettingsUpda
   // Flat payload support (legacy)
   if (data.slotIntervalMin !== undefined) normalized.slotIntervalMin = data.slotIntervalMin
   if (data.defaultDurationMin !== undefined) normalized.defaultDurationMin = data.defaultDurationMin
+  if (data.tableDurationMin !== undefined) normalized.tableDurationMin = data.tableDurationMin
   if (data.autoConfirm !== undefined) normalized.autoConfirm = data.autoConfirm
   if (data.maxAdvanceDays !== undefined) normalized.maxAdvanceDays = data.maxAdvanceDays
   if (data.minNoticeMin !== undefined) normalized.minNoticeMin = data.minNoticeMin
@@ -538,6 +543,7 @@ export function normalizeReservationSettingsUpdate(data: ReservationSettingsUpda
   if (data.scheduling) {
     if (data.scheduling.slotIntervalMin !== undefined) normalized.slotIntervalMin = data.scheduling.slotIntervalMin
     if (data.scheduling.defaultDurationMin !== undefined) normalized.defaultDurationMin = data.scheduling.defaultDurationMin
+    if (data.scheduling.tableDurationMin !== undefined) normalized.tableDurationMin = data.scheduling.tableDurationMin
     if (data.scheduling.autoConfirm !== undefined) normalized.autoConfirm = data.scheduling.autoConfirm
     if (data.scheduling.maxAdvanceDays !== undefined) normalized.maxAdvanceDays = data.scheduling.maxAdvanceDays
     if (data.scheduling.minNoticeMin !== undefined) normalized.minNoticeMin = data.scheduling.minNoticeMin
@@ -634,6 +640,7 @@ function getDefaultConfig(): ReservationConfig {
     scheduling: {
       slotIntervalMin: 15,
       defaultDurationMin: 60,
+      tableDurationMin: null,
       autoConfirm: true,
       maxAdvanceDays: 60,
       minNoticeMin: 60,

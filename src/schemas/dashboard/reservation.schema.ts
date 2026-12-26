@@ -533,11 +533,21 @@ export const promoteWaitlistBodySchema = z.object({
   reservationId: z.string().min(1, 'reservationId es requerido'),
 })
 
+/** `null` = automática, según cuántas personas son (hz:dfe25992:D22). */
+const duracionDeMesaSchema = z
+  .number()
+  .int('La duración de la mesa va en minutos enteros')
+  .min(15, 'La duración mínima de una mesa es 15 minutos')
+  .max(480, 'La duración máxima de una mesa es 8 horas (480 minutos)')
+  .nullable()
+  .optional()
+
 export const updateReservationSettingsBodySchema = z
   .object({
     // Flat payload support
     slotIntervalMin: z.number().int().min(5).max(480).optional(),
     defaultDurationMin: z.number().int().min(5).max(480).optional(),
+    tableDurationMin: duracionDeMesaSchema,
     autoConfirm: z.boolean().optional(),
     maxAdvanceDays: z.number().int().min(0).max(365).optional(),
     minNoticeMin: z.number().int().min(0).max(10080).optional(),
@@ -578,6 +588,7 @@ export const updateReservationSettingsBodySchema = z
       .object({
         slotIntervalMin: z.number().int().min(5).max(480).optional(),
         defaultDurationMin: z.number().int().min(5).max(480).optional(),
+        tableDurationMin: duracionDeMesaSchema,
         autoConfirm: z.boolean().optional(),
         maxAdvanceDays: z.number().int().min(0).max(365).optional(),
         minNoticeMin: z.number().int().min(0).max(10080).optional(),

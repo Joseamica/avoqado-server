@@ -138,6 +138,7 @@ export function describeNoShowUndo(plan: UndoNoShowPlan, done = false): string[]
 const RESERVATION_FIELD_LABELS: Record<string, string> = {
   slotIntervalMin: 'Intervalo de slots (min)',
   defaultDurationMin: 'Duración predeterminada (min)',
+  tableDurationMin: 'Duración de la mesa en línea (min; null = automática, según el grupo)',
   autoConfirm: 'Confirmar automáticamente',
   maxAdvanceDays: 'Días máximos de anticipación',
   minNoticeMin: 'Aviso mínimo (min)',
@@ -1189,6 +1190,16 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       // Scheduling
       slotIntervalMin: z.number().int().min(5).max(120).optional().describe('Minutes between bookable slots (e.g. 15, 30)'),
       defaultDurationMin: z.number().int().min(15).max(480).optional().describe('Default reservation/appointment length in minutes'),
+      tableDurationMin: z
+        .number()
+        .int()
+        .min(15)
+        .max(480)
+        .nullable()
+        .optional()
+        .describe(
+          'Restaurants and bars: minutes each party keeps its table when it books online. null = automatic by party size (120 up to 4 people, 150 up to 6, 180 from 7). Bookings entered by staff and appointments keep defaultDurationMin',
+        ),
       autoConfirm: z.boolean().optional().describe('Auto-confirm new bookings instead of leaving them PENDING'),
       maxAdvanceDays: z.number().int().positive().optional().describe('How many days ahead guests can book'),
       minNoticeMin: z.number().int().min(0).optional().describe('Minimum minutes of notice before a booking start'),
