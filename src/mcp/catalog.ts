@@ -381,6 +381,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   redeem_stamp_reward: 'write',
   referral_status: 'read',
   refund_card_on_terminal: 'write',
+  refund_order_items: 'write',
   refund_payment_link_to_card: 'write',
   register_expense: 'write',
   register_fixed_asset: 'write',

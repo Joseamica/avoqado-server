@@ -12,9 +12,10 @@
 import { Prisma } from '@prisma/client'
 import AppError, { BadRequestError } from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
-import * as refundDashboardService from '../dashboard/refund.dashboard.service'
-import type { CobroBloqueado, IssueRefundInput, IssueRefundResult } from '../dashboard/refund.dashboard.service'
+import type { CobroBloqueado, IssueRefundInput } from '../dashboard/refund.dashboard.service'
+import { refundPayment, type RefundPaymentInput, type RefundPaymentResult } from '../dashboard/reembolsoEnVariosCobros.service'
 import { logAction } from '../dashboard/activity-log.service'
+import { aCentavos } from '../shared/repartoDescuento'
 import { abonarSaldoAFavorEnTx } from '../giftCards/giftCardLedger'
 import { GiftCardError } from '../giftCards/giftCardErrors'
 import { sinSaldoAFavorPorque, type CobroParaDevolver, type DevolverCon } from '../tpv/terminalRefundTarget'
@@ -38,6 +39,9 @@ export type PosRefundInput = Omit<IssueRefundInput, 'refundMethod' | 'aSaldoAFav
   defective?: boolean
   /** D1: la ruta del POS lo prende para una app publicada que no sabe de «Sólo saldo a favor» (`posSinSoloSaldo.ts`). */
   posSinSoloSaldo?: boolean
+  /** hz:801a9cf9:D2: la devolución repartida entre los cobros de la cuenta, como la enseñó la vista previa. */
+  parts?: RefundPaymentInput['parts']
+  covers?: RefundPaymentInput['covers']
 }
 
 /** ¿Puede la cajera escoger «Saldo a favor» para este cobro? El POS lo pinta en gris con `reason` cuando no. */
@@ -108,7 +112,7 @@ const cobroParaDevolver = (venueId: string, paymentId: string) =>
 
 export async function issuePosRefund(
   input: PosRefundInput,
-): Promise<Omit<IssueRefundResult, 'abono'> & { storeCredit?: StoreCreditDelReembolso }> {
+): Promise<Omit<RefundPaymentResult, 'abono'> & { storeCredit?: StoreCreditDelReembolso }> {
   try {
     return await reembolsoDelPos(input)
   } catch (error) {
@@ -119,7 +123,7 @@ export async function issuePosRefund(
 
 async function reembolsoDelPos(
   input: PosRefundInput,
-): Promise<Omit<IssueRefundResult, 'abono'> & { storeCredit?: StoreCreditDelReembolso }> {
+): Promise<Omit<RefundPaymentResult, 'abono'> & { storeCredit?: StoreCreditDelReembolso }> {
   const { refundMethod, customerId, defective, posSinSoloSaldo, ...base } = input
   const aSaldo = refundMethod === 'STORE_CREDIT'
   if (aSaldo && !input.idempotencyKey) {
@@ -137,7 +141,8 @@ async function reembolsoDelPos(
   // bloqueado y DESPUÉS de reconocer la llave (`reglasBajoCandado`): una repetición siempre contesta lo escrito, nunca un rechazo
   // `STORE_CREDIT_` mientras la primera petición todavía espera el candado y luego abona.
   if (aSaldo) {
-    const cobro = await cobroParaDevolver(input.venueId, input.paymentId)
+    // Repartida, cada cobro se mira bajo el candado: lo pagado con tarjeta de regalo regresa a su tarjeta y lo demás va al sobre.
+    const cobro = input.parts ? null : await cobroParaDevolver(input.venueId, input.paymentId)
     const motivo = cobro ? sinSaldoAFavorPorque({ ...cobro, tenderSystemKind: cobro.tenderType?.systemKind ?? null }) : null
     if (motivo) throw new AppError(motivo, 422, true, 'STORE_CREDIT_NOT_ALLOWED')
     // Con el cliente global y FUERA de la transacción de dinero (S1): un P2002 adentro la abortaría entera. Sin llaves no hace falta
@@ -151,7 +156,11 @@ async function reembolsoDelPos(
     if (aSaldo) {
       if (!storeCreditAvailable()) throw new AppError(SIN_LLAVES, 422, true, 'STORE_CREDIT_UNAVAILABLE')
       // S7: la terminal está devolviendo este cobro (o la raíz de su crédito) al banco → 409 sin escribir.
-      await rechazarSiLaTerminalEstaDevolviendo(input.venueId, { paymentId: input.paymentId }, tx)
+      await rechazarSiLaTerminalEstaDevolviendo(
+        input.venueId,
+        input.parts ? { orderId: cobro.original.orderId } : { paymentId: input.paymentId },
+        tx,
+      )
       return
     }
     // D1: un POS publicado que no sabe del interruptor (ANDROID/WINDOWS ≤ 95, iOS ≤ 41, o sin cabeceras) no ofrece saldo a favor ni
@@ -174,7 +183,7 @@ async function reembolsoDelPos(
     }
   }
 
-  const { abono, ...result } = await refundDashboardService.issueRefund({
+  const { abono, ...result } = await refundPayment({
     ...base,
     reglasBajoCandado,
     ...(refundMethod === 'STORE_CREDIT'
@@ -201,7 +210,28 @@ async function reembolsoDelPos(
   if (!aSaldo) return result
 
   // Lo abonado se lee de la libreta: la misma respuesta para el envío y para una repetición (que no trae `abono`).
-  const storeCredit = (await saldosAFavorDeReembolsos(input.venueId, [result.refundId])).get(result.refundId)
+  const filas = result.refunds?.map(fila => fila.refundId) ?? [result.refundId]
+  const abonos = [...(await saldosAFavorDeReembolsos(input.venueId, filas)).values()]
+  // Repartida, todos los abonos van al mismo sobre y lo que se dio es la suma. El saldo es el mayor que dejó CUALQUIER fila de esta
+  // devolución en ese sobre: si la clienta había pagado con él, esa parte también regresa ahí, sin ser un abono (auditoría r1 #1).
+  const saldoFinal =
+    abonos.length && result.refunds
+      ? await prisma.giftCardActivity.aggregate({
+          where: {
+            venueId: input.venueId,
+            refundPaymentId: { in: filas },
+            giftCard: { activities: { some: { operationKey: { in: filas.map(id => `saldo-a-favor:${id}`) } } } },
+          },
+          _max: { balanceAfter: true },
+        })
+      : null
+  const storeCredit = abonos.length
+    ? {
+        ...abonos[0],
+        amountCents: abonos.reduce((suma, a) => suma + a.amountCents, 0),
+        newBalanceCents: saldoFinal?._max.balanceAfter ? aCentavos(saldoFinal._max.balanceAfter) : abonos[0].newBalanceCents,
+      }
+    : undefined
   if (abono && storeCredit) {
     void logAction({
       staffId: input.staffId ?? null,

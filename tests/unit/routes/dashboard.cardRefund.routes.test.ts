@@ -130,7 +130,7 @@ describe('POST …/payments/:paymentId/refund («Sólo anotarlo») con lo que vi
       .send({ amount: 100, reason: 'OTHER', ...o })
   const regla = () => mockAnotar.mock.calls[0][0].reglasBajoCandado
   const tx = { venueSettings: { findUnique: jest.fn().mockResolvedValue(null) } }
-  const cobro = { original: { tenderSystemKind: null }, existingRefunds: [{ id: 'uno' }] }
+  const cobro = { original: { id: 'pago-1', tenderSystemKind: null }, existingRefunds: [{ id: 'uno' }] }
 
   it('la lista cambió → 409; es la de ahora → pasa', async () => {
     expect((await anotar({ devolucionesVistas: [] })).status).toBe(201)
@@ -138,6 +138,12 @@ describe('POST …/payments/:paymentId/refund («Sólo anotarlo») con lo que vi
     mockAnotar.mockClear()
     await anotar({ devolucionesVistas: ['uno'] })
     await expect(regla()(tx, cobro)).resolves.toBeUndefined()
+  })
+
+  it('hz:801a9cf9:D2: repartida entre varios cobros, sólo se compara el que tenía enfrente', async () => {
+    await anotar({ devolucionesVistas: ['uno'] })
+    const otro = { original: { id: 'pago-2', tenderSystemKind: null }, existingRefunds: [{ id: 'de-otro-cobro' }] }
+    await expect(regla()(tx, otro)).resolves.toBeUndefined()
   })
 
   it('sin ella (paneles viejos y apps) todo sigue igual', async () => {

@@ -29,13 +29,18 @@ export function marcarDevolucionEnTerminal(paymentId: string): void {
   marcas.set(paymentId, Date.now() + VIGENCIA_MS)
 }
 
+/** La terminal ya registró esa devolución: lo que queda por devolver ya la cuenta (hz:801a9cf9:D2). */
+export function olvidarDevolucionEnTerminal(paymentId: string): void {
+  marcas.delete(paymentId)
+}
+
 export function hayDevolucionEnTerminal(paymentId: string): boolean {
   return marcadosVivos().includes(paymentId)
 }
 
 /**
  * Rechaza (409, sin escribir) si la terminal está devolviendo el cobro —o la RAÍZ de un crédito de cambio, de donde salió su dinero—.
- * `paymentId` para el Reembolso; `orderId` para el Cambio (sus cobros pagan la diferencia). Sin marcas vivas, ni una consulta; con
+ * `paymentId` para el Reembolso; `orderId` para el Cambio (sus cobros pagan la diferencia) y el reembolso repartido entre varios cobros. Sin marcas vivas, ni una consulta; con
  * marcas, dos conteos acotados por ellas.
  * 🔴 S10 (I1): se llama DENTRO de la transacción de dinero, bajo su candado y DESPUÉS de reconocer la llave (`db` = esa transacción):
  * una repetición contesta lo que la primera escribió, nunca este 409 mientras la primera todavía puede abonar.

@@ -141,13 +141,15 @@ describe('exchange transaction detail', () => {
     expect(one['payment.findFirst']).toBe(1)
   })
 
-  it('RF3: returnedQtyOrder counts a unit refunded through ANOTHER payment while legacy refundedQty stays per payment', async () => {
+  // hz:801a9cf9:D2: `refundedQty` también cuenta toda la cuenta. Se había quedado por cobro (T14, sólo aditivo) mientras el escritor ya
+  // contaba por cuenta: la hoja ofrecía piezas que el servidor rechazaba.
+  it('RF3: a unit refunded through ANOTHER payment counts in returnedQtyOrder and in refundedQty', async () => {
     const s = await seed({ quantity: 2, payments: [500, 500] })
     await refund(s, s.payments[1].id, 1, 50000)
     const d = await detail(s)
     expect(d.items[0]).toMatchObject({
-      refundedQty: 0,
-      remainingQty: 2,
+      refundedQty: 1,
+      remainingQty: 1,
       returnedQtyOrder: 1,
       remainingQtyOrder: 1,
       returnedCentsOrder: 50000,
