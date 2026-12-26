@@ -56,30 +56,42 @@ async function lasDeEseAparato(venueId: string, llaves: string[], aparato: strin
 }
 
 /**
- * Las últimas rondas que le rechazaron a ese aparato desde [desde]: su pantalla las sumó y la cuenta no las tiene. Fuera las que nombran una
- * cuenta que no es de [cuentas] (la original y sus separadas); si no se guardó cuál nombraban, cuentan. En el mismo milisegundo cuenta como
- * después: ante la duda no se junta (hz:1122f93f:D3).
+ * Una ronda que no entró cuenta como posterior a la separación desde este rato antes. Las dos horas se toman antes de escribirse y no en el
+ * mismo lugar: la que se guardó después puede traer la hora menor (una se redondea, la otra esperó conexión hasta 10 s). Y la que llegó
+ * justo antes todavía estaba en la pantalla de quien cobró (hz:1122f93f:D3).
  */
-async function rondasRechazadasDe(
+const MARGEN_DE_LA_RONDA_MS = 60_000
+
+/**
+ * Cuándo fue la última ronda de ese aparato que no entró, desde [desde]: su pantalla la sumó y la cuenta no la tiene. Fuera las que nombran
+ * una cuenta que no es de [cuentas] (la original y sus separadas); si no se guardó cuál nombraban, cuentan. También la que sigue en curso:
+ * `intentarRetomar` la rechaza sin cerrar su fila, a propósito, y ante la duda no se junta (hz:60432651:D1). Una fila por aparato y sin
+ * tope: con uno, los rechazos de los demás tapaban el suyo.
+ */
+async function ultimaRondaQueNoEntro(
   venueId: string,
   aparato: string | null | undefined,
   desde: Date | undefined,
   cuentas: string[],
-): Promise<Date[]> {
-  if (!aparato || !desde) return []
-  const rondas = await prisma.posSyncIntent.findMany({
+): Promise<Date | null> {
+  if (!aparato || !desde) return null
+  const porAparato = await prisma.posSyncIntent.groupBy({
+    by: ['deviceId'],
     where: {
       venueId,
       type: 'ADD_ITEMS',
-      status: 'REJECTED',
-      createdAt: { gte: desde },
+      status: { in: ['REJECTED', 'PROCESSING'] },
+      createdAt: { gte: new Date(desde.getTime() - MARGEN_DE_LA_RONDA_MS) },
       OR: [{ origenOrderId: null }, { origenOrderId: { in: cuentas } }],
     },
-    select: { deviceId: true, createdAt: true },
-    orderBy: { createdAt: 'desc' },
-    take: SEPARACIONES_MAX * 5,
+    _max: { createdAt: true },
   })
-  return rondas.filter(r => terminalIdentityKey(r.deviceId) === terminalIdentityKey(aparato)).map(r => r.createdAt)
+  // La misma serie puede estar guardada con y sin «AVQD-».
+  const suyas = porAparato.filter(a => terminalIdentityKey(a.deviceId) === terminalIdentityKey(aparato))
+  return suyas.reduce<Date | null>(
+    (ultima, { _max: { createdAt } }) => (createdAt && (!ultima || createdAt > ultima) ? createdAt : ultima),
+    null,
+  )
 }
 
 /**
@@ -124,11 +136,12 @@ export async function juntarLoQueNoVioElCobro(
   const vio = (cents: number) => Math.abs(cents - loQueVio.cents) <= 1
   // Una separada con internet no dice de qué aparato es. Con una ronda rechazada en medio, que el importe sea justo el de antes puede ser
   // casualidad ($60 separados y $60 rechazados): no se toca nada y queda con su caso.
-  const rechazadas = await rondasRechazadasDe(venueId, loQueVio.aparato, separaciones.at(-1)?.createdAt, [
+  const noEntro = await ultimaRondaQueNoEntro(venueId, loQueVio.aparato, separaciones.at(-1)?.createdAt, [
     orderId,
     ...separaciones.map(s => s.newOrderId),
   ])
-  const leRechazaronAlgoDespues = (s: (typeof separaciones)[number]) => rechazadas.some(cuando => cuando >= s.createdAt)
+  const leRechazaronAlgoDespues = (s: (typeof separaciones)[number]) =>
+    noEntro != null && noEntro.getTime() >= s.createdAt.getTime() - MARGEN_DE_LA_RONDA_MS
 
   // Hasta cuál no conocía (quien conoce una conoce las de antes). Sin la versión sólo se sabe si lo que vio es, al centavo, la cuenta de
   // antes de separar o la de hoy más lo que se llevaron las ajenas, y sólo si pidieron algo después (pudo pedirlo sin saberlo). Si no es

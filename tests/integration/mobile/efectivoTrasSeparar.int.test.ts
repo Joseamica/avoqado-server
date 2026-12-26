@@ -46,23 +46,7 @@ jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBr
 jest.mock('@/services/wallet/notifyPassUpdated.service', () => ({ notifyCustomerPassUpdated: jest.fn() }))
 jest.setTimeout(120_000)
 
-afterEach(() => {
-  jest.useRealTimers()
-  jest.restoreAllMocks()
-})
-/** Lo que `jest.useFakeTimers` no toca, para parar sólo `Date`. */
-const TODO_MENOS_LA_HORA: FakeableAPI[] = [
-  'hrtime',
-  'nextTick',
-  'performance',
-  'queueMicrotask',
-  'setImmediate',
-  'clearImmediate',
-  'setInterval',
-  'clearInterval',
-  'setTimeout',
-  'clearTimeout',
-]
+afterEach(() => jest.restoreAllMocks())
 const negocios: string[] = []
 afterAll(async () => {
   await prisma.moneyAnomaly.deleteMany({ where: { venueId: { in: negocios } } })
@@ -1251,10 +1235,11 @@ describe('Cobraron la cuenta completa sin saber que otro aparato ya la había se
     },
   )
 
-  it('lo que a esa caja le rechazaron ANTES de la separación no estorba: se junta', async () => {
+  it('lo que a esa caja le rechazaron ANTES de la separación (más de un minuto) no estorba: se junta', async () => {
     const m = await mesa()
     const items = [{ productId: `c${'0'.repeat(24)}`, quantity: 1 }]
     expect((await mandar(m, 'caja', intento('ADD_ITEMS', { orderId: m.orderId, items })))[0].status).toBe('REJECTED')
+    await prisma.posSyncIntent.updateMany({ where: { venueId: m.venueId }, data: { createdAt: new Date(Date.now() - 70_000) } })
     const nueva = await separarDirecto(m)
     await porLaCola(m, 24_750, {}, { aparato: 'caja' })
     expect([await quedo(m.orderId), await quedo(nueva)]).toEqual([pagada(247.5), 'juntada'])
@@ -1390,14 +1375,52 @@ describe('Cobraron la cuenta completa sin saber que otro aparato ya la había se
       await sigueSeparada(m, nueva, 247.5)
     })
 
-    it.each(COLAS)('🔴 y aunque la separación y lo rechazado caigan en el mismo milisegundo (%s)', async (_c, paga) => {
+    it.each(COLAS)('🔴 y aunque la hora de lo rechazado haya quedado un poco antes que la de separar (%s)', async (_c, paga) => {
       const m = await mesa()
-      // Con el reloj del SERVIDOR parado. Si la hora de una la pusiera otro reloj (Prisma, que redondea), la ronda saldría antes que la
-      // separación (hz:1122f93f:D3). Sólo se para `Date`: Prisma y los candados usan los temporizadores.
-      jest.useFakeTimers({ now: Date.now(), doNotFake: TODO_MENOS_LA_HORA })
       const nueva = await separarDirecto(m)
       await pidioAlgoQueYaNoExiste(m)
-      jest.useRealTimers()
+      // Se guardó después, pero su hora se tomó antes y esperó conexión.
+      const { createdAt } = await prisma.separacionDeCuenta.findUniqueOrThrow({ where: { newOrderId: nueva } })
+      await prisma.posSyncIntent.updateMany({
+        where: { venueId: m.venueId, status: 'REJECTED' },
+        data: { createdAt: new Date(createdAt.getTime() - 10_000) },
+      })
+      await paga(m, 24_750, {}, { aparato: 'tableta-1' })
+      await sigueSeparada(m, nueva, 247.5)
+    })
+
+    it.each(COLAS)('🔴 y aunque a otra tablet le hayan rechazado 50 rondas después (%s)', async (_c, paga) => {
+      const m = await mesa()
+      const nueva = await separarDirecto(m)
+      await pidioAlgoQueYaNoExiste(m)
+      const deOtra = { venueId: m.venueId, deviceId: 'tableta-2', type: 'ADD_ITEMS', status: 'REJECTED' }
+      await prisma.posSyncIntent.createMany({ data: Array.from({ length: 50 }, () => ({ ...deOtra, idempotencyKey: randomUUID() })) })
+      await paga(m, 24_750, {}, { aparato: 'tableta-1' })
+      await sigueSeparada(m, nueva, 247.5)
+    })
+
+    it.each(COLAS)('🔴 y aunque el rechazo se haya contestado sin cerrar su fila (%s)', async (_c, paga) => {
+      const m = await mesa()
+      const nueva = await separarDirecto(m)
+      const hace = (segundos: number) => new Date(Date.now() - segundos * 1000)
+      await prisma.separacionDeCuenta.update({ where: { newOrderId: nueva }, data: { createdAt: hace(180) } })
+      // El SERVIDOR se cayó a media ronda; al reenviarla ya no tiene permiso: se le rechaza y su fila se queda en curso.
+      const suya = intento('ADD_ITEMS', { orderId: m.orderId, items: [linea('Café', 35)] })
+      await prisma.posSyncIntent.create({
+        data: {
+          venueId: m.venueId,
+          deviceId: 'tableta-1',
+          staffId: m.staffId,
+          type: 'ADD_ITEMS',
+          idempotencyKey: suya.id,
+          status: 'PROCESSING',
+          origenOrderId: m.orderId,
+          createdAt: hace(90),
+          resultJson: { protocolo: 'huella-v1', retomable: true },
+        },
+      })
+      expect((await subir(m, [suya], i => i.type !== 'ADD_ITEMS'))[0]).toMatchObject({ status: 'REJECTED', errorCode: 'PERMISSION_DENIED' })
+      expect((await reserva(m, suya.id))?.status).toBe('PROCESSING')
       await paga(m, 24_750, {}, { aparato: 'tableta-1' })
       await sigueSeparada(m, nueva, 247.5)
     })
