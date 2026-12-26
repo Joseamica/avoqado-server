@@ -56,6 +56,7 @@ import { registerExchangeTools } from './tools/exchanges'
 import { registerKitchenHistoryTools } from './tools/kitchenHistory'
 import { registerStoreCreditTools } from './tools/storeCredit'
 import { registerCorteQueCuadraTools } from './tools/corteQueCuadra'
+import { registerReviewSettingsTools } from './tools/reviewSettings'
 import { registerUpsellTools } from './tools/upsell'
 import { registerPromotionTools } from './tools/promotions'
 import { registerServiceChargeTools } from './tools/service-charges'
@@ -185,6 +186,7 @@ export function registerAllTools(server: McpServer, scope: McpScope, flags: Tool
   registerExchangeTools(server, scope) // Exchange reads, review and settings: free mode only, outside the certified catalog.
   registerStoreCreditTools(server, scope) // Saldo a favor: ajuste, saldo del cliente y teléfono. Sólo modo libre; no entra al catálogo certificado.
   registerCorteQueCuadraTools(server, scope) // hz:80ad6cb1:D1 corte que cuadra con el banco. Sólo modo libre.
+  registerReviewSettingsTools(server, scope) // La pregunta del dueño y su liga de Google. Sólo modo libre.
   registerUpsellTools(server, scope)
   registerPromotionTools(server, scope)
   registerServiceChargeTools(server, scope)
