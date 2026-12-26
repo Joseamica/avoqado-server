@@ -212,7 +212,6 @@ describe('el traslado se lleva las invitaciones pendientes', () => {
   })
 })
 
-// Quien invita leyó la organización del negocio antes del traslado y escribe después (Codex r1 #1 y #3).
 // Quien ya se fue (`leftAt`) no es dueño aunque su membresía esté activa: si el traslado la vuelve a prender, tiene que borrar esa fecha.
 it('quien ya se había ido de la organización nueva vuelve a ella con su sucursal, y sigue siendo su dueño', async () => {
   const { B, principal, duena } = await escenario()
@@ -222,6 +221,27 @@ it('quien ya se había ido de la organización nueva vuelve a ella con su sucurs
   expect(await esDuenoDeLaOrganizacion(duena, B)).toBe(true)
 })
 
+it.each([
+  ['se fue', { isActive: false, leftAt: new Date() }, OrgRole.MEMBER],
+  ['se fue, con la membresía todavía activa', { isActive: true, leftAt: new Date() }, OrgRole.MEMBER],
+  ['tiene la membresía apagada, sin fecha', { isActive: false }, OrgRole.MEMBER],
+  ['sigue activo', {}, OrgRole.OWNER],
+])('un dueño de la organización nueva que en la sucursal es mesero, si %s', async (_caso, membresia, role) => {
+  const { B, principal } = await escenario()
+  const { id: staffId } = await prisma.staff.create({ data: { email: correo(), firstName: 'P', lastName: 'X' } })
+  await prisma.staffOrganization.create({ data: { staffId, organizationId: B, role: OrgRole.OWNER, ...membresia } })
+  await prisma.staffVenue.create({ data: { staffId, venueId: principal, role: StaffRole.WAITER } })
+
+  expect(await trasladar(principal, B)).toMatchObject(LISTO)
+  expect(await prisma.staffOrganization.findUnique({ where: { staffId_organizationId: { staffId, organizationId: B } } })).toMatchObject({
+    role,
+    isActive: true,
+    leftAt: null,
+  })
+  expect(await esDuenoDeLaOrganizacion(staffId, B)).toBe(role === OrgRole.OWNER)
+})
+
+// Quien invita leyó la organización del negocio antes del traslado y escribe después (Codex r1 #1 y #3).
 describe('trasladan el negocio mientras «Equipo» agrega a alguien', () => {
   /** El traslado, ya con el negocio tomado, espera su commit; `agregar` se queda esperando detrás; luego el traslado termina. */
   async function agregarDetrasDelTraslado(principal: string, B: string, agregar: () => Promise<unknown>) {
