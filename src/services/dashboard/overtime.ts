@@ -146,7 +146,7 @@ export function minutosExtraDelDia({ turno, intervalos, descansos, timezone }: M
  * noche entera saldría como hora extra — el mismo error que ya costó caro en el evaluador de
  * retardos, anclado al día del TURNO y no al del reloj.
  */
-function instanteDeSalidaEsperada(turno: TurnoDelDia, timezone: string): DateTime | null {
+export function instanteDeSalidaEsperada(turno: TurnoDelDia, timezone: string): DateTime | null {
   const cruzaMedianoche = turno.expectedEnd! <= turno.expectedStart!
   const dia = cruzaMedianoche
     ? DateTime.fromISO(turno.date, { zone: timezone }).plus({ days: 1 })
