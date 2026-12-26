@@ -237,7 +237,8 @@ export class ReservationDepositReconciliationJob {
         // Land the customer back on the public booking site (book.avoqado.io/{slug}),
         // not the dashboard's legacy /book/{slug} route. Orphan recovery has no
         // access to the original widget's successUrl, so this is the best default.
-        // hz:0f02ba7c:D8: la misma dirección que arma el alta: con la misma llave y otra dirección, Stripe rechaza la liga.
+        // hz:0f02ba7c:D8: la misma que arma el alta cuando no reconoce el sitio del negocio. Si lo reconoció, aquí no se sabe cuál mandó:
+        // Stripe rechaza la misma llave con otra dirección y la reserva se vence sola (la clienta nunca recibió la liga).
         const { successUrl, cancelUrl } = buildReservationCheckoutReturnUrls({
           bookingPublicUrl: process.env.BOOKING_PUBLIC_URL || 'http://localhost:5174',
           venueSlug: reservation.venue.slug,
