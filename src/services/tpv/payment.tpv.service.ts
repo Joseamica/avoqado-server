@@ -2955,8 +2955,7 @@ export async function getPayments(
             status: true,
             total: true,
             table: true,
-            // «Origen» en la TPV: `source` TPV + `type` TAKEOUT es una venta de «Cobrar»; sin ellos la app no lo sabe. Desde
-            // hz:0dc01bdd:D2 Cobrar guarda DINE_IN, y la distingue de otra cuenta sin mesa por su llave (`shared/ventaDeCobrar.ts`).
+            // «Origen» en la TPV: con esto reconoce una venta de «Cobrar» (`shared/ventaDeCobrar.ts`).
             source: true,
             type: true,
             externalId: true,
