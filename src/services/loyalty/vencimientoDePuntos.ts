@@ -157,7 +157,11 @@ export async function vencerPuntosDelNegocio(venueId: string, reloj: Reloj = rel
   if (!config?.active || !config.pointsExpireDays || config.pointsExpireDays < 1) return resultado
   // Sin el plan no vence nada: lo ya ganado se usa hasta que se acaba (founder, 25-dic, hz:39ee10e9:D2) y el dueño no puede abrir Lealtad
   // para cambiar la expiración.
-  if (!(await venueHasFeatureAccess(venueId, 'LOYALTY_PROGRAM'))) return { ...resultado, sinPlan: true }
+  if (!(await venueHasFeatureAccess(venueId, 'LOYALTY_PROGRAM'))) {
+    // El reloj no corre sin el plan: se borra, y al volver arranca de cero (abajo). Si siguiera, los puntos vencerían de golpe ese día.
+    if (config.pointsExpireSince) await prisma.loyaltyConfig.updateMany({ where: { venueId }, data: { pointsExpireSince: null } })
+    return { ...resultado, sinPlan: true }
+  }
   // Suspendido o cerrado: no vence nada (si lo reactivan, la siguiente vuelta lo revisa).
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true, status: true } })
   if (!venue || NON_OPERATIONAL_VENUE_STATUSES.includes(venue.status)) return resultado
