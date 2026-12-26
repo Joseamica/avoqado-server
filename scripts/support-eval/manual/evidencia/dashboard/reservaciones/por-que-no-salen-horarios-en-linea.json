@@ -211,7 +211,7 @@
     {
       "paso": 5,
       "archivo": "avoqado-server/src/services/reservation/salonDeMesas.ts",
-      "linea": 241,
+      "linea": 254,
       "cita": "return salon.mesas.some(m => m.capacity >= nueva.personas) && salon.seLePuedeDar(nueva)"
     },
     {
@@ -306,12 +306,12 @@
     {
       "ruta": "Paso 4: sin personal libre el horario no sale",
       "archivo": "avoqado-server/src/services/dashboard/reservationAvailability.service.ts",
-      "linea": 527
+      "linea": 529
     },
     {
       "ruta": "Paso 6: clases salen de las sesiones creadas",
       "archivo": "avoqado-server/src/services/dashboard/reservationAvailability.service.ts",
-      "linea": 620
+      "linea": 622
     },
     {
       "ruta": "Problema: el personal y su horario están en la pestaña Citas de Ajustes › General",
@@ -361,12 +361,12 @@
     {
       "ruta": "Problema: al llegar al máximo la hora deja de salir",
       "archivo": "avoqado-server/src/services/reservation/salonDeMesas.ts",
-      "linea": 238
+      "linea": 251
     },
     {
       "ruta": "Problema: «Este negocio no recibe reservas en línea por ahora.»: sin mesas y sin máximo",
       "archivo": "avoqado-server/src/services/reservation/salonDeMesas.ts",
-      "linea": 296
+      "linea": 309
     },
     {
       "ruta": "Paso 4: pestaña Citas",
@@ -401,17 +401,17 @@
     {
       "ruta": "Problema: servicios, clases, eventos o por personal",
       "archivo": "avoqado-server/src/services/reservation/salonDeMesas.ts",
-      "linea": 293
+      "linea": 306
     },
     {
       "ruta": "Problema: otro grupo ganó la última mesa",
       "archivo": "avoqado-server/src/services/reservation/salonDeMesas.ts",
-      "linea": 282
+      "linea": 295
     },
     {
       "ruta": "Problema: al cambiar de hora sin su mesa libre, queda sin mesa",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 2936
+      "linea": 2940
     },
     {
       "ruta": "Problema: 2 h hasta 4, 2 h 30 hasta 6 y 3 h de 7 en adelante, o los minutos de «Duración de la mesa»",
@@ -426,7 +426,7 @@
     {
       "ruta": "Problema: cuenta la gente sentada con su cuenta abierta",
       "archivo": "avoqado-server/src/services/reservation/salonDeMesas.ts",
-      "linea": 224
+      "linea": 232
     }
   ],
   "aparato": {
