@@ -272,6 +272,10 @@ export async function cleanDemoData(
       await tx.exchangeCreditLink.deleteMany({ where: { venueId } })
       await tx.exchange.deleteMany({ where: { venueId } })
 
+      // Reembolsos a la tarjeta (hz:866db0a4:D5): la reversa → su fila → el cobro de la liga o el cargo del pedido, los dos con RESTRICT.
+      await tx.onlineOrderCardRefundReversal.deleteMany({ where: { venueId } })
+      await tx.onlineOrderCardRefund.deleteMany({ where: { venueId } })
+
       // 1. Delete Payments (must delete before orders due to FK)
       const deletedPayments = await tx.payment.deleteMany({
         where: { venueId },

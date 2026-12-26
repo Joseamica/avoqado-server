@@ -27,6 +27,7 @@ jest.mock('@/services/planesLibres/contratoLocal.service', () => ({
 jest.mock('@/services/planesLibres/avisosDelPlan.service', () => ({ registrarAvisoDelDia: jest.fn().mockResolvedValue(undefined) }))
 import { sincronizarTierDelNegocio } from '@/services/planesLibres/contratoLocal.service'
 import { registrarAvisoDelDia } from '@/services/planesLibres/avisosDelPlan.service'
+import * as interruptor from '@/services/billing/planesLibresListos'
 
 import {
   activateVenuePlan,
@@ -349,8 +350,10 @@ describe('igual que antes: sin contratos locales', () => {
     expect(prismaMock.venueFeature.create).toHaveBeenCalledTimes(3)
   })
 
-  // Codex b1b r31 #1: hoy ningún negocio tiene la marca; si la consulta de contratos fallara, fallaría lo que ya funciona.
-  it('🔴 sin la marca, ninguna puerta consulta contratos: aunque esa consulta fallara, todo concede y quita como hoy', async () => {
+  // Codex b1b r31 #1: si la consulta de contratos fallara, fallaría lo que ya funciona. Con el interruptor apagado: prendido,
+  // `grantTrialForVenue` pregunta siempre, a propósito.
+  it('🔴 con el interruptor apagado y sin la marca, ninguna puerta consulta contratos: aunque esa consulta fallara, todo concede y quita como hoy', async () => {
+    const apagado = jest.replaceProperty(interruptor, 'PLANES_LIBRES_LISTOS', false)
     marcado(false)
     prismaMock.contratoLocal.findMany.mockRejectedValue(new Error('P2024') as never)
     prismaMock.contratoLocal.findFirst.mockRejectedValue(new Error('P2024') as never)
@@ -362,5 +365,6 @@ describe('igual que antes: sin contratos locales', () => {
     await adjustVenuePlanEndDate('cven1', 15, 'sa-1')
     expect(prismaMock.venueFeature.create).toHaveBeenCalledTimes(3)
     prismaMock.contratoLocal.findFirst.mockReset().mockResolvedValue(null as never)
+    apagado.restore()
   })
 })

@@ -8,12 +8,15 @@
 jest.mock('@/services/wallet/stampLedger.service', () => ({
   getStampCardStatus: jest.fn(),
 }))
+jest.mock('@/services/access/basePlan.service', () => ({ venueHasFeatureAccess: jest.fn() }))
 
 import { getCustomerPortal } from '@/services/public/customerPortal.public.service'
+import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { getStampCardStatus } from '@/services/wallet/stampLedger.service'
 import { prismaMock } from '../../../__helpers__/setup'
 
 const estado = getStampCardStatus as jest.Mock
+const conPlan = venueHasFeatureAccess as jest.Mock
 
 function sembrar(stampsEnabled: boolean | null) {
   prismaMock.customer.findFirst.mockResolvedValue({ id: 'c1', firstName: 'Ana', email: 'a@b.c', phone: null } as any)
@@ -24,7 +27,10 @@ function sembrar(stampsEnabled: boolean | null) {
 }
 
 describe('getCustomerPortal — tarjeta de sellos', () => {
-  beforeEach(() => jest.clearAllMocks())
+  beforeEach(() => {
+    jest.clearAllMocks()
+    conPlan.mockResolvedValue(true)
+  })
 
   it('devuelve el avance cuando el negocio tiene sellos prendidos', async () => {
     sembrar(true)
@@ -34,7 +40,23 @@ describe('getCustomerPortal — tarjeta de sellos', () => {
       stampsEarned: 3,
       stampsRequired: 7,
       rewardLabel: 'Un café gratis',
+      canSave: true,
     })
+    expect(conPlan).toHaveBeenCalledWith('v1', 'LOYALTY_PROGRAM')
+  })
+
+  it('sin plan con lealtad: sigue diciendo sus sellos, pero que la tarjeta no se puede guardar', async () => {
+    sembrar(true)
+    conPlan.mockResolvedValue(false)
+    const r: any = await getCustomerPortal('v1', 'c1')
+    expect(r.stampCard).toEqual({ enabled: true, stampsEarned: 3, stampsRequired: 7, rewardLabel: 'Un café gratis', canSave: false })
+  })
+
+  it('si no se pudo leer el plan, ofrece guardarla: la ruta del pase también deja pasar en ese caso', async () => {
+    sembrar(true)
+    conPlan.mockRejectedValue(new Error('DB caida'))
+    const r: any = await getCustomerPortal('v1', 'c1')
+    expect(r.stampCard).toMatchObject({ enabled: true, stampsEarned: 3, canSave: true })
   })
 
   it('dice enabled:false cuando el negocio NO tiene sellos', async () => {

@@ -14,7 +14,12 @@ import { cajaAbiertaBloqueadaEnTx, cajaParaDevolverEnTx, salidaDelReembolsoEnTx 
 import { cajaDelPago } from '../shared/cajaDelAparato'
 import { keptMarkdownDiscountRow } from '../shared/discount.service'
 import { sincronizarRepartos } from '../shared/repartoDescuentoTx'
-import { assertRefundableLines, assertPromotionLineFullQuantity, bloquearCobroParaReembolso } from '../dashboard/refund.dashboard.service'
+import {
+  assertRefundableLines,
+  assertPromotionLineFullQuantity,
+  bloquearCobroParaReembolso,
+  reembolsoEnCaminoALaTarjeta,
+} from '../dashboard/refund.dashboard.service'
 import type { AbonarSaldoAFavor, RefundMoneySemantics } from '../dashboard/refund.dashboard.service'
 import { writeRefundInTx } from '../shared/writeRefundInTx'
 import { anotarRegresoEnTx, enElAlmacen, faltaPorReponerEnTx, quedaTodaDevueltaEnTx } from '../inventory/reponerLoQueFalta'
@@ -501,6 +506,7 @@ export async function prepareExchangeInTx(
   for (const id of lockIds) {
     const p = await tx.payment.findFirst({ where: { venueId, id }, select: { orderId: true } })
     const locked = await bloquearCobroParaReembolso(tx, { venueId, paymentId: id, expectedOrderId: p?.orderId ?? null })
+    if (locked.enCaminoALaTarjeta) throw reembolsoEnCaminoALaTarjeta(locked.enCaminoALaTarjeta) // hz:866db0a4:D5
     const portion = slices.filter(s => s.paymentId === id).reduce((sum, s) => sum + s.cents, 0)
     if (
       slices.some(s => s.paymentId === id) &&

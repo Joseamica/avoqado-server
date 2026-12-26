@@ -1,6 +1,6 @@
 ---
 title: Cobrar con el teclado en el POS Windows
-description: Teclas del cobro en el POS Windows: F12 cobra, F5 es efectivo, F4 manda a la terminal y Esc regresa.
+description: Teclas del cobro en el POS Windows: F3 busca, F12 cobra, F5 es efectivo, F4 manda a la terminal y Esc regresa.
 product: windows
 category: cobro
 task: cobrar-con-el-teclado
@@ -9,11 +9,14 @@ requiredPermissions:
 money: true
 versionMin: 2.25.32
 sourceRepo: avoqado-android
-sourceRef: c07a2bbebf453598963bf96f3208f66193dd5efb
+sourceRef: 4a6294cd43344f9d73d2fa4b9a6fd0ccc66b86f1
 deviceTested: 2026-11-18
 keywords:
   - atajos de teclado
   - teclas
+  - F3
+  - buscar con el teclado
+  - F3 no hace nada
   - F12
   - F5
   - F4
@@ -32,6 +35,8 @@ keywords:
 
 ## Problemas frecuentes
 
+- Para buscar un producto en *Cobrar*, aprieta F3 y escribe; Esc cierra la búsqueda.
+- Si diste clic en otra parte y ya no escribe en la búsqueda, aprieta F3 otra vez: regresa sin borrar lo escrito (desde la versión 2.25.88; en una anterior, da clic en el campo).
 - F12 sólo cobra con productos en la venta y sin nada abierto encima (una búsqueda, *¿Algo más?*, un aviso o una ventana).
 - En *Monto recibido*, Enter no cobra: aprieta F5 o toca *Confirmar*.
 - F4 no hace nada si dice «No hay terminales conectadas».

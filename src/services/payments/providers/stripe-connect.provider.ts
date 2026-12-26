@@ -683,6 +683,7 @@ export class StripeConnectProvider implements IEcommerceProvider {
       return {
         ...toRefundState(r),
         createdAt: new Date(r.created * 1000),
+        metadata: (r.metadata ?? {}) as Record<string, string>,
         paymentIntentId: typeof r.payment_intent === 'string' ? r.payment_intent : (r.payment_intent?.id ?? null),
         chargeAmountCents: cargo?.amount ?? r.amount,
         chargeRefundedCents: cargo?.amount_refunded ?? 0,
