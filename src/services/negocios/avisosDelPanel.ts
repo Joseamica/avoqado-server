@@ -1,6 +1,8 @@
 /**
- * «Necesita tu atención»: qué sucursal dejó de vender y qué terminal dejó de conectarse, comparadas con ellas mismas la semana pasada a esta
- * hora. Un aviso falso enseña a no mirar la tarjeta: en la duda, no sale.
+ * «Necesita tu atención»: qué sucursal dejó de vender y qué terminal dejó de conectarse, comparadas con ellas mismas la semana pasada. Un
+ * aviso falso enseña a no mirar la tarjeta: en la duda, no sale. Por eso cerrar a su hora no avisa:
+ * - la sucursal que calla, la semana pasada seguía vendiendo 2 horas después de esa misma hora;
+ * - la terminal que se fue, la semana pasada seguía cobrando 30 minutos después.
  */
 import { NON_OPERATIONAL_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import { sumsLegacyQrPayments } from '@/services/legacy/qrPayments.legacy.service'
@@ -39,12 +41,13 @@ const cobroEn = ([desde, hasta]: readonly [string, string]) => `${ES_COBRO} AND 
 
 /**
  * Una fila por cada sucursal que la semana pasada ya llevaba sus cobros a esta hora. `callada`: hoy no ha vendido ni atendido a nadie después
- * de `desde`. El minuto de gracia es del último cobro: un abono mueve su propia cuenta un instante después.
+ * de `desde`, y entonces seguía vendiendo 2 horas más tarde (como sólo se lee hasta esta hora, eso también dice que hoy ya pasaron). El
+ * minuto de gracia es del último cobro: un abono mueve su propia cuenta un instante después.
  */
 const SIN_VENTAS = `
   SELECT v.id AS "venueId", rato.desde, antes.esperados,
-         rato.desde <= ${HOY[1]} - INTERVAL '${AVISOS.horasSinVender} hours'
-         AND antes.esperados >= ${AVISOS.cobrosMinimos}
+         antes.esperados >= ${AVISOS.cobrosMinimos}
+         AND antes.ultimo >= rato.desde - ${DESFASE} + INTERVAL '${AVISOS.horasSinVender} hours'
          AND NOT EXISTS (
            SELECT 1 FROM "Order" o
            WHERE o."venueId" = v.id AND o."createdAt" > rato.desde AND ${sqlHoraReal('o')} > rato.desde
@@ -62,14 +65,18 @@ const SIN_VENTAS = `
   CROSS JOIN LATERAL (
     SELECT COUNT(*) AS cobros,
            COUNT(*) FILTER (WHERE hoy.ultimo IS NULL OR ${HORA_DEL_COBRO} >= hoy.ultimo - ${DESFASE})::int AS esperados,
-           MIN(${HORA_DEL_COBRO}) AS primero
+           MIN(${HORA_DEL_COBRO}) AS primero,
+           MAX(${HORA_DEL_COBRO}) AS ultimo
     FROM "Payment" p WHERE p."venueId" = v.id AND ${cobroEn(SEMANA_PASADA)}
   ) antes
   CROSS JOIN LATERAL (SELECT COALESCE(hoy.ultimo, antes.primero + ${DESFASE}) AS desde) rato
   WHERE antes.cobros >= ${AVISOS.cobrosMinimos}
   ORDER BY rato.desde, v.id`
 
-/** Terminales que cobraron hoy y no han vuelto a conectarse, aunque la caja siguió cobrando y la semana pasada a esa hora ellas también. */
+/**
+ * Terminales que cobraron hoy y ya no se conectan, aunque su sucursal cobró en caja 30 minutos o más después; la semana pasada, ellas también.
+ * `LIMIT 1` y no `EXISTS`: con muchas sucursales, Postgres volvía el `EXISTS` una lectura de toda la tabla de cobros.
+ */
 const SIN_CONEXION = `
   SELECT t."venueId", t.name AS "terminalName", conexion.ultima
   FROM "Terminal" t
@@ -78,18 +85,20 @@ const SIN_CONEXION = `
     WHERE p."terminalId" = t.id AND p."venueId" = t."venueId" AND ${cobroEn(HOY)}
     HAVING COUNT(*) > 0
   ) conexion
+  CROSS JOIN LATERAL (
+    SELECT 1 FROM "Payment" p
+    WHERE p."terminalId" = t.id AND p."venueId" = t."venueId" AND ${cobroEn(SEMANA_PASADA)}
+      AND ${HORA_DEL_COBRO} >= conexion.ultima - ${DESFASE} + INTERVAL '${AVISOS.minutosSinConexion} minutes'
+    LIMIT 1
+  ) ella_entonces
+  CROSS JOIN LATERAL (
+    SELECT 1 FROM "Payment" p
+    WHERE p."venueId" = t."venueId" AND (p."terminalId" IS NOT NULL OR p."createdByDeviceUid" IS NOT NULL) AND ${cobroEn(HOY)}
+      AND ${HORA_DEL_COBRO} >= conexion.ultima + INTERVAL '${AVISOS.minutosSinConexion} minutes'
+    LIMIT 1
+  ) la_caja_hoy
   WHERE t."venueId" = ANY($1::text[])
     AND t.type IN (${enTexto(TIPOS_DE_TERMINAL_DE_COBRO)}) AND t.status = 'ACTIVE' AND NOT t."isLocked"
-    AND EXISTS (
-      SELECT 1 FROM "Payment" p
-      WHERE p."venueId" = t."venueId" AND (p."terminalId" IS NOT NULL OR p."createdByDeviceUid" IS NOT NULL) AND ${cobroEn(HOY)}
-        AND ${HORA_DEL_COBRO} >= conexion.ultima + INTERVAL '${AVISOS.minutosSinConexion} minutes'
-    )
-    AND EXISTS (
-      SELECT 1 FROM "Payment" p
-      WHERE p."terminalId" = t.id AND p."venueId" = t."venueId" AND ${cobroEn(SEMANA_PASADA)}
-        AND ${HORA_DEL_COBRO} > conexion.ultima - ${DESFASE}
-    )
   ORDER BY conexion.ultima, t.id`
 
 type AvisoDeSucursal = Exclude<PanelAlert, { type: 'MANY_NO_SALES' }>

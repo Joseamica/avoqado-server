@@ -101,7 +101,8 @@ function rangosDe(sucursales: SucursalDelPanel[], ahora = T): Map<string, RangoD
   const zonas = new Set(sucursales.map(s => s.timezone))
   return new Map([...zonas].map(zona => [zona, periodoDelPanel({ period: 'today' }, zona, ahora)!]))
 }
-const avisos = (...sucursales: SucursalDelPanel[]) => avisosDelPanel(sucursales, rangosDe(sucursales), T)
+const avisosALas = (ahora: Date, ...sucursales: SucursalDelPanel[]) => avisosDelPanel(sucursales, rangosDe(sucursales, ahora), ahora)
+const avisos = (...sucursales: SucursalDelPanel[]) => avisosALas(T, ...sucursales)
 const son = (...items: PanelAlert[]) => ({ items, total: items.length })
 
 const sinVentas = (s: SucursalDelPanel, hora: string, expected: number): PanelAlert => ({
@@ -172,10 +173,45 @@ describe('NO_SALES', () => {
 
   it('hace 1 h 59 min: no sale; a las 2 horas, sí', async () => {
     const [falta, justo] = [await sucursal(), await sucursal()]
-    for (const s of [falta, justo]) await cobros(s, SEMANA_PASADA, ['14:05', '14:30', '15:00', '15:20', '15:40'])
+    for (const s of [falta, justo]) await cobros(s, SEMANA_PASADA, ['14:05', '14:30', '15:00', '15:20', '16:00'])
     await cobros(falta, HOY, ['14:01'])
     await cobros(justo, HOY, ['14:00'])
     expect(await avisos(falta, justo)).toEqual(son(sinVentas(justo, '14:00', 5)))
+  })
+
+  describe('la semana pasada seguía vendiendo 2 horas después', () => {
+    /** Cierra a las 18:00: el viernes pasado cobró 5 veces entre 17:20 y 18:00; hoy, por última vez a las 17:20. */
+    async function cerroASuHora() {
+      const s = await sucursal()
+      await cobros(s, SEMANA_PASADA, ['17:20', '17:30', '17:40', '17:50', '18:00'])
+      await cobros(s, HOY, ['12:00', '17:20'])
+      return s
+    }
+
+    it('cerró a su hora, como la semana pasada: no sale en toda la noche', async () => {
+      const s = await cerroASuHora()
+      for (const ahora of [reloj('19:20'), reloj('23:00'), reloj('03:59', '2025-06-14')]) expect(await avisosALas(ahora, s)).toEqual(son())
+    })
+
+    it('el bar que la semana pasada cobró sus últimas cuentas entre 4:05 y 4:40, y hoy cerró a las 3:50: no sale', async () => {
+      const s = await sucursal()
+      await cobros(s, SEMANA_PASADA, ['04:05', '04:12', '04:20', '04:28', '04:35', '04:40'])
+      await cobros(s, HOY, ['03:50'])
+      expect(await avisosALas(reloj('06:05'), s)).toEqual(son())
+    })
+
+    it('todas cerraron a su hora: tampoco sale el renglón que las junta', async () => {
+      const cerradas = await Promise.all(Array.from({ length: 4 }, () => cerroASuHora()))
+      expect(await avisosALas(reloj('20:00'), ...cerradas)).toEqual(son())
+    })
+
+    it('su último cobro de entonces, 1 h 59 min después: no sale; a las 2 horas, sí', async () => {
+      const [antes, justo] = [await sucursal(), await sucursal()]
+      await cobros(antes, SEMANA_PASADA, ['11:45', '12:00', '12:30', '13:00', '13:39'])
+      await cobros(justo, SEMANA_PASADA, ['11:45', '12:00', '12:30', '13:00', '13:40'])
+      for (const s of [antes, justo]) await cobros(s, HOY, ['11:40'])
+      expect(await avisos(antes, justo)).toEqual(son(sinVentas(justo, '11:40', 5)))
+    })
   })
 
   it('llegó una cuenta nueva, o cambió una abierta, en ese rato: no sale', async () => {
@@ -279,7 +315,7 @@ describe('NO_SALES', () => {
     for (const s of [vendio, sinCobros]) await cobros(s, elAnterior, ['11:00', '11:40', '12:00', '13:00', '14:00', '15:00'])
     await cobros(vendio, lunes, ['11:40'])
     const ahora = reloj('16:00', lunes, TIJUANA)
-    const { items } = await avisosDelPanel([vendio, sinCobros], rangosDe([vendio, sinCobros], ahora), ahora)
+    const { items } = await avisosALas(ahora, vendio, sinCobros)
     const aviso = { type: 'NO_SALES', venueId: sinCobros.id, since: reloj('11:00', lunes, TIJUANA).toISOString(), expected: 6 }
     expect(items).toEqual([aviso, { ...aviso, venueId: vendio.id, since: reloj('11:40', lunes, TIJUANA).toISOString(), expected: 5 }])
   })
@@ -287,10 +323,10 @@ describe('NO_SALES', () => {
 
 describe('TERMINAL_OFFLINE', () => {
   /** «Caja 2» cobró hoy a las 10:00 y se fue a las 12:10; la semana pasada cobró a las 13:30. Falta decir qué pasó después. */
-  async function seFue(datos: Terminal = {}) {
+  async function seFue(datos: Terminal = {}, laSemanaPasada = '13:30') {
     const s = await sucursal()
     const caja2 = await terminal(s, 'Caja 2', datos)
-    await cobros(s, SEMANA_PASADA, ['13:30'], { terminalId: caja2.id })
+    await cobros(s, SEMANA_PASADA, [laSemanaPasada], { terminalId: caja2.id })
     await cobros(s, HOY, ['10:00'], { terminalId: caja2.id })
     return { s, caja2 }
   }
@@ -331,6 +367,18 @@ describe('TERMINAL_OFFLINE', () => {
     expect(await avisos(s)).toEqual(son())
   })
 
+  it('la apagaron 5 minutos antes que la semana pasada y la otra caja siguió: no sale', async () => {
+    const { s } = await seFue({ lastHeartbeat: reloj('14:05') }, '14:10')
+    await otraCobra(s, '14:40', '15:30')
+    expect(await avisos(s)).toEqual(son())
+  })
+
+  it('la semana pasada cobró 29 minutos después de esa hora: no sale; a los 30, sí', async () => {
+    const [antes, justo] = [(await seFue({}, '12:39')).s, (await seFue({}, '12:40')).s]
+    for (const s of [antes, justo]) await otraCobra(s, '13:00')
+    expect(await avisos(antes, justo)).toEqual(son(sinConexion(justo, 'Caja 2', '12:10')))
+  })
+
   it('sólo entró una venta en línea después: no sale', async () => {
     const { s } = await seFue()
     await cobros(s, HOY, ['13:00', '15:00'])
@@ -353,7 +401,7 @@ describe('TERMINAL_OFFLINE', () => {
     const [sigue, seFueALas14, sinLatido] = [await seFue(), await seFue(), await seFue({ lastHeartbeat: null })]
     for (const { s, caja2 } of [sigue, seFueALas14]) {
       await cobros(s, HOY, ['14:00'], { terminalId: caja2.id })
-      await cobros(s, SEMANA_PASADA, ['14:10'], { terminalId: caja2.id })
+      await cobros(s, SEMANA_PASADA, ['14:30'], { terminalId: caja2.id })
     }
     await otraCobra(sigue.s, '14:20')
     await otraCobra(seFueALas14.s, '14:30')
