@@ -105,7 +105,8 @@ export const terminadoPorElSistema = (b: { startTime: Date; endTime: Date | null
 
 /** POST …/checadas/entrada. */
 export async function registrarEntradaDeCampo(q: Quien, v: EntradaDeCampoBody, ahora = new Date(), delPos?: DelPos) {
-  const { hora, origen } = horaDe(v, ahora)
+  const { hora: tocada, origen } = horaDe(v, ahora)
+  let hora = tocada
   const soloAqui = delPos ? { venueId: q.venueId } : {}
   let cerradas: SalidaOlvidadaCerrada[] = []
   const resultado = await prisma.$transaction(async tx => {
@@ -157,7 +158,11 @@ export async function registrarEntradaDeCampo(q: Quien, v: EntradaDeCampoBody, a
         })
       }
     }
-    if (encimada) {
+    // En el POS, una Salida por error y su Entrada segundos después: si la petición de la Salida tardó más, quedó más tarde que ésta (Opus c4
+    // #2). La entrada empieza donde acabó ese turno.
+    const pegada = delPos && encimada ? marcaCreible(hora, encimada.clockOutTime!) : null
+    if (pegada) hora = pegada
+    else if (encimada) {
       // Conservador: también cuenta un turno que empieza DESPUÉS de esta hora (O5), así que el mensaje dice sólo lo cierto.
       const sucursal = await tx.venue.findUnique({ where: { id: encimada.venueId }, select: { name: true, timezone: true } })
       const zona = sucursal?.timezone ?? 'America/Mexico_City'

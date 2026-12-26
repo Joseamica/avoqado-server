@@ -181,6 +181,7 @@ const ENTRADA_SELECT = {
   venueId: true,
   clockInTime: true,
   status: true,
+  updatedAt: true,
   notes: true,
   breaks: { select: { id: true, startTime: true, endTime: true } },
   venue: {
@@ -409,8 +410,9 @@ async function cerrarSiOlvidada(db: Db, e: EntradaAbierta, ahora: Date, disparad
     : `${NOTA_SALIDA_OLVIDADA}: no marcó salida y no tiene horario ese día; quedó en 0 horas hasta que el gerente la corrija.`
 
   const { count } = await db.timeEntry.updateMany({
-    // También el estado leído (Codex r2 #12): un descanso que empezó después de leer cambia el estado y se relee después.
-    where: { id: e.id, clockOutTime: null, status: e.status },
+    // También el estado leído (Codex r2 #12): un descanso que empezó después de leer cambia el estado y se relee después. Y su última
+    // escritura: un regreso que el POS sube tarde puede acortar un descanso sin cambiar el estado (hz:45c542ef:D4, Codex c4 #5).
+    where: { id: e.id, clockOutTime: null, status: e.status, updatedAt: e.updatedAt },
     data: {
       clockOutTime: salida,
       status: TimeEntryStatus.CLOCKED_OUT,

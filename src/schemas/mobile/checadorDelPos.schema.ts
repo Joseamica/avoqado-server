@@ -6,7 +6,7 @@ import { z } from 'zod'
  */
 const checadaDelPosBodySchema = z
   .object({
-    tipo: z.enum(['ENTRADA', 'SALIDA', 'INICIO_DESCANSO', 'FIN_DESCANSO'], {
+    tipo: z.enum(['ENTRADA', 'SALIDA', 'FIN_DESCANSO'], {
       errorMap: () => ({ message: 'El tipo de checada no es válido.' }),
     }),
     llave: z.string().uuid({ message: 'La llave de la checada debe ser un UUID.' }),
@@ -16,8 +16,6 @@ const checadaDelPosBodySchema = z
     // La entrada de la que habla: su id si la caja la conoce, o su llave si sigue en la fila. Sin ninguno, la del turno.
     timeEntryId: z.string().min(1).max(64).nullish(),
     llaveEntrada: z.string().uuid({ message: 'La llave de la entrada debe ser un UUID.' }).nullish(),
-    // En el fin de un descanso: cuál, por su id o por la llave con que la caja mandó su inicio.
-    descanso: z.string().min(1).max(64).nullish(),
     nota: z.string().max(500, { message: 'La nota es demasiado larga.' }).nullish(),
     checkInPhoto: z.string().nullish(), // base64 (JPEG); su tamaño lo revisa `decodificarSelfie`
   })

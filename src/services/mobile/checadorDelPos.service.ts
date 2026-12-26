@@ -1,10 +1,10 @@
 /**
  * El reloj checador del POS sin internet (hz:45c542ef:D4). ANDROID y WINDOWS guardan cada checada en el aparato ANTES de mandarla, con su
  * llave (UUID), su hora y la firma de quien se identificó, y la suben aquí: al momento si hay red, o días después. Una sola puerta para las
- * cuatro (entrada, salida, inicio y fin de descanso). La persona sale de la firma, no de lo que diga la app, y no hace falta sesión.
+ * tres (entrada, salida y regreso del descanso; iniciarlo pide internet y va por `break/start`). La persona sale de la firma, no de lo que diga la app, y no hace falta sesión.
  *
  * - La hora es la del toque. Si no se puede saber, se rechaza (HORA_FUERA_DE_RANGO): nunca se guarda con la hora en que llegó.
- * - Entrada y salida son las de la App de campo (`checadaDeCampo.service.ts`) con `delPos`; los descansos van aquí, con el mismo candado.
+ * - Entrada y salida son las de la App de campo (`checadaDeCampo.service.ts`) con `delPos`; el regreso va aquí, con el mismo candado.
  * - Un rechazo que la caja ya no reintenta queda en la bitácora: la persona trabajó y su gerente tiene que poder verlo.
  *
  * Promesa y mapa de entradas: workspace `docs/audit/2026-12-25-checador-y-relevo-sin-red/promesa.md`.
@@ -76,7 +76,7 @@ export async function registrarChecadaDelPos(venueId: string, v: ChecadaDelPosBo
       case 'SALIDA':
         return await registrarSalidaDeCampo(q, { llave: v.llave, ...cuando, ...deCual }, llegada, { nota: v.nota ?? undefined })
       default:
-        return await registrarDescanso(q, v, deCual, { tocada: hora, delAparato: !porEdad }, llegada)
+        return await registrarRegreso(q, v.llave, deCual, { tocada: hora, delAparato: !porEdad }, llegada)
     }
   } catch (error) {
     if (error instanceof AppError && error.statusCode < 500 && !SE_REINTENTAN.has(error.code ?? '')) {
@@ -157,37 +157,30 @@ async function registrarEntrada(
 }
 
 /**
- * Inicio y fin de un descanso, a su hora. Sirven también en un turno que ya cerró el sistema (la caja se quedó sin internet y a las 4:00 el
- * turno se dio por olvidado): ahí el descanso queda como lo dejaría ese cierre, para que el fin y la salida de verdad lo encuentren, y las
- * horas del turno se recalculan. Un turno que cerró una persona no se toca.
- *
- * Son una línea de tiempo de «me fui» y «regresé», no parejas: la misma persona marca en dos tablets sin internet, en la PAX o dos veces, y
- * suben en cualquier orden. Por eso ninguno se rechaza ni se descarta por lo que haya subido antes (Codex c1 a c3):
- * - «me fui» parte el descanso en el que cae (la segunda mitad se queda con el regreso que ya tenía) o empieza uno hasta la siguiente marca;
- * - «regresé» termina el descanso en el que cae; si no cae en ninguno, o si ése ya tenía un regreso más tarde, la marca que sobra se guarda como
- *   un descanso de cero minutos a esa hora: ahí termina un «me fui» que suba después.
+ * «Regresé» del descanso, a su hora. Iniciar uno pide internet (founder, 26-dic: workspace `docs/audit/2026-12-25-checador-y-relevo-sin-red/
+ * direccion.md`), así que cuando éste sube el SERVIDOR ya conoce todos los que empezaron antes: termina el de esa hora si sigue abierto, si lo
+ * terminó el sistema al cerrar el turno o si alguien marcó un regreso más tarde en otro aparato (vale el primero). Si a esa hora no estaba en
+ * descanso, contesta bien y no cambia nada. Por eso da lo mismo en qué orden suban dos aparatos.
  */
-async function registrarDescanso(
+async function registrarRegreso(
   q: Quien,
-  { tipo, llave, descanso }: Pick<ChecadaDelPosBody, 'tipo' | 'llave' | 'descanso'>,
+  llave: string,
   deCual: { timeEntryId?: string; llaveEntrada?: string },
   { tocada, delAparato }: { tocada: Date; delAparato: boolean },
   llegada: Date,
 ) {
-  const esInicio = tipo === 'INICIO_DESCANSO'
   let cerradas: SalidaOlvidadaCerrada[] = []
   const resultado = await prisma.$transaction(async tx => {
     await candadoDeLaChecada(tx, q.staffId)
 
-    const mismo = await tx.timeEntryBreak.findFirst({
-      where: esInicio ? { llaveInicio: llave } : { llaveFin: llave },
-      select: { startTime: true, endTime: true, timeEntry: { select: { id: true, staffId: true, venueId: true, llaveEntrada: true } } },
+    // La misma otra vez. Una petición que se quedó atorada llega con una hora más tarde que la de su toque: no termina el descanso siguiente.
+    const mismo = await tx.timeEntryBreak.findUnique({
+      where: { llaveFin: llave },
+      select: { endTime: true, timeEntry: { select: { id: true, staffId: true, venueId: true } } },
     })
     if (mismo) {
-      const { timeEntry: e } = mismo
-      const esLaNombrada = deCual.timeEntryId ? e.id === deCual.timeEntryId : !deCual.llaveEntrada || e.llaveEntrada === deCual.llaveEntrada
-      if (e.staffId !== q.staffId || e.venueId !== q.venueId || !esLaNombrada) throw llaveReusada()
-      return { timeEntryId: e.id, repetida: true, hora: (esInicio ? mismo.startTime : mismo.endTime!).toISOString() }
+      if (mismo.timeEntry.staffId !== q.staffId || mismo.timeEntry.venueId !== q.venueId) throw llaveReusada()
+      return { timeEntryId: mismo.timeEntry.id, repetida: true, hora: mismo.endTime!.toISOString() }
     }
 
     cerradas = await cerrarSalidasOlvidadasDe(tx, q.staffId, llegada, 'IDENTIFICAR')
@@ -209,63 +202,38 @@ async function registrarDescanso(
         clockOutTime: true,
         autoClockOut: true,
         limiteOlvidada: true,
+        editedBy: true,
+        validationStatus: true,
         venue: { select: { timezone: true } },
-        breaks: { select: { id: true, startTime: true, endTime: true, llaveInicio: true, llaveFin: true }, orderBy: { startTime: 'asc' } },
+        breaks: { select: { id: true, startTime: true, endTime: true, llaveFin: true }, orderBy: { startTime: 'asc' } },
       },
     })
+    const hora = marcaCreible(tocada, e.clockInTime)
+    if (!hora) throw new ValidationError('El regreso es antes que la entrada.', 'DESCANSO_ANTES_DE_ENTRADA')
     const cierre = e.clockOutTime
-    if (cierre && (!e.autoClockOut || tocada > limiteDeUnCierre(e.clockInTime, e.venue.timezone, cierre, e.limiteOlvidada))) {
-      throw yaTieneSalida(cierre)
+    const suyo = e.breaks.filter(b => b.startTime <= hora).pop()
+    const delSistema = suyo && cierre && e.autoClockOut && terminadoPorElSistema(suyo, cierre)
+    if (suyo && (suyo.endTime === null || suyo.endTime > hora || delSistema)) {
+      // Las horas que el gerente ya revisó no se mueven solas, ni las de un turno de otro día: queda «por revisar» en la caja y en la bitácora.
+      const yaNo = e.autoClockOut
+        ? cierre && tocada > limiteDeUnCierre(e.clockInTime, e.venue.timezone, cierre, e.limiteOlvidada)
+        : cierre && (e.editedBy !== null || e.validationStatus !== 'PENDING')
+      if (yaNo) throw yaTieneSalida(cierre)
+      const corte = { endTime: hora, llaveFin: llave, horaDelAparato: delAparato }
+      await guardarEnLaChecada(
+        tx,
+        e,
+        e.breaks.map(b => (b === suyo ? { ...b, ...corte } : b)),
+      )
+      await tx.timeEntryBreak.update({ where: { id: suyo.id }, data: corte })
     }
-    // Sin regreso: nadie lo terminó, o lo terminó el sistema al cerrar el turno.
-    const abierto = (b: Descanso) => b.endTime === null || (cierre !== null && terminadoPorElSistema(b, cierre))
-    // Con la red lenta, el fin de un descanso de segundos se calcula antes que su propio inicio: no termina el de antes.
-    const suInicio = !esInicio && descanso ? e.breaks.find(b => b.id === descanso || b.llaveInicio === descanso)?.startTime : undefined
-    const hora = marcaCreible(suInicio && suInicio > tocada ? suInicio : tocada, e.clockInTime)
-    if (!hora) throw new ValidationError('El descanso es antes que la entrada.', 'DESCANSO_ANTES_DE_ENTRADA')
-
-    const antes = e.breaks.filter(b => b.startTime <= hora).pop()
-    const dentro = antes && (abierto(antes) || antes.endTime! > hora) ? antes : undefined
-    const siguiente = e.breaks.find(b => b.startTime > hora)?.startTime
-    /** El «regresé» con que terminaba el descanso que esta hora parte. No se pierde: el de la PAX, que no trae llave, lleva la de su fila. */
-    const regreso =
-      dentro && !abierto(dentro) && dentro.endTime!.getTime() !== siguiente?.getTime()
-        ? { endTime: dentro.endTime!, llaveFin: dentro.llaveFin ?? dentro.id }
-        : undefined
-    const nuevos: { startTime: Date; endTime: Date | null; llaveInicio?: string; llaveFin?: string }[] = []
-    let corte: { endTime: Date; llaveFin: string | null } | undefined
-    if (esInicio) {
-      corte = dentro && { endTime: hora, llaveFin: null }
-      const fin = regreso ?? { endTime: siguiente ?? (cierre && (cierre > hora ? cierre : hora)) }
-      nuevos.push({ startTime: hora, llaveInicio: llave, ...fin })
-    } else {
-      corte = dentro && { endTime: hora, llaveFin: llave }
-      if (!dentro) nuevos.push({ startTime: hora, endTime: hora, llaveFin: llave })
-      if (regreso) nuevos.push({ startTime: regreso.endTime, ...regreso })
-    }
-    await guardarEnLaChecada(tx, e, [...e.breaks.map(b => (b === dentro ? { ...b, ...corte } : b)), ...nuevos])
-    if (dentro) {
-      await tx.timeEntryBreak.update({
-        where: { id: dentro.id },
-        data: { ...corte, ...(!esInicio && delAparato && { horaDelAparato: true }) },
-      })
-    }
-    for (const n of nuevos) await tx.timeEntryBreak.create({ data: { timeEntryId: e.id, horaDelAparato: delAparato, ...n } })
     return { timeEntryId: e.id, repetida: false, hora: hora.toISOString() }
   })
   anotarCierres(cerradas)
   return resultado
 }
 
-interface Descanso {
-  id: string
-  startTime: Date
-  endTime: Date | null
-  llaveInicio: string | null
-  llaveFin: string | null
-}
-
-/** El turno abierto dice si está en descanso; el que cerró el sistema recalcula sus horas (cada descanso, hasta la salida). */
+/** El turno abierto dice si está en descanso; el que ya se cerró recalcula sus horas (cada descanso, hasta la salida). */
 async function guardarEnLaChecada(
   tx: Prisma.TransactionClient,
   e: { id: string; clockInTime: Date; clockOutTime: Date | null },
