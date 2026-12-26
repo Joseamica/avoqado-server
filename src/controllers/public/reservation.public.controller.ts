@@ -8,6 +8,7 @@ import { countAppointmentOccupancy, effectiveAppointmentPacing } from '../../ser
 import { getReservationSettings, isStaffAware, type OperatingHours } from '../../services/dashboard/reservationSettings.service'
 import { mergeReservationBranding } from '../../services/dashboard/reservationBranding.service'
 import { checkExternalBusyBlock } from '../../services/reservation/external-busy-block.service'
+import { logAction } from '../../services/dashboard/activity-log.service'
 import { BadRequestError, ConflictError, NotFoundError, ServiceUnavailableError, UnauthorizedError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
@@ -69,6 +70,8 @@ import {
 } from '@/services/reservation/creditRedemption.service'
 import { porcentajeDeDevolucion } from '@/services/dashboard/creditPack.public.service'
 import { enqueuePassSessionSync } from '@/services/aggregators/core/sessionSync.service'
+import { soltarClaseSinLiga } from '@/services/reservation/claseSinLiga'
+import { conPlazo } from '@/utils/conPlazo'
 import { leerRangoDelHorario, type MotivoDeRangoInvalido } from '@/services/reservation/rangoDelHorario'
 import { politicaDeCancelacionDeLaReserva } from '@/services/reservation/politicaTrasCambioDelEstudio'
 import { devolucionUsable } from '@/services/reservation/devolucionUsable'
@@ -1318,33 +1321,49 @@ export async function createReservation(req: Request, res: Response, next: NextF
           reservationId: reservation.id,
         })
 
-        const session = await provider.createCheckoutSession(stripeMerchant, {
-          amount: stripeAmount,
-          currency: 'mxn',
-          applicationFeeAmount,
-          successUrl,
-          cancelUrl,
-          expiresAt: new Date(Date.now() + 30 * 60_000),
-          customerEmail: reservation.guestEmail ?? undefined,
-          metadata: {
-            type: 'class_reservation',
-            reservationId: reservation.id,
-            venueId: venue.id,
-            confirmationCode: reservation.confirmationCode,
-          },
-          description: `Reserva ${venue.name}`,
-          statementDescriptorSuffix: 'RESERVA',
-          idempotencyKey: `reservation:${reservation.id}:upfront:v1`,
-          paymentMethodTypes: ['card'],
-        })
+        try {
+          // hz:0e9fdf20:D3: 10 s y no los ~4 min del SDK: la página se rinde a los 20 y diría que su lugar sí quedó.
+          const session = await conPlazo(
+            provider.createCheckoutSession(stripeMerchant, {
+              amount: stripeAmount,
+              currency: 'mxn',
+              applicationFeeAmount,
+              successUrl,
+              cancelUrl,
+              // hz:0e9fdf20:D3: 35 min, como la cita: con 30 justos, un reintento del SDK ya queda abajo del mínimo de Stripe.
+              expiresAt: new Date(Date.now() + reservationService.minutosParaPagarElAnticipo({}) * 60_000),
+              customerEmail: reservation.guestEmail ?? undefined,
+              metadata: {
+                type: 'class_reservation',
+                reservationId: reservation.id,
+                venueId: venue.id,
+                confirmationCode: reservation.confirmationCode,
+              },
+              description: `Reserva ${venue.name}`,
+              statementDescriptorSuffix: 'RESERVA',
+              idempotencyKey: `reservation:${reservation.id}:upfront:v1`,
+              paymentMethodTypes: ['card'],
+            }),
+            10_000,
+          )
 
-        // Pin the EcommerceMerchant alongside the session id so refunds and
-        // reconciliation always route through the same connected account.
-        await prisma.reservation.update({
-          where: { id: reservation.id },
-          data: { checkoutSessionId: session.id, ecommerceMerchantId: stripeMerchant.id },
-        })
-        checkoutUrl = session.url
+          // Pin the EcommerceMerchant alongside the session id so refunds and
+          // reconciliation always route through the same connected account.
+          await prisma.reservation.update({
+            where: { id: reservation.id },
+            data: { checkoutSessionId: session.id, ecommerceMerchantId: stripeMerchant.id },
+          })
+          checkoutUrl = session.url
+        } catch (error) {
+          // hz:0e9fdf20:D3: sin liga nadie puede pagar este lugar (si Stripe la hizo tarde, nadie recibió su dirección y vence sola). Se
+          // suelta ya. Un 400 y no un 5xx: la página toma el 5xx como «quizá sí quedó» y aquí se sabe que no.
+          logger.error(`❌ [CLASS BOOKING] No se pudo abrir el pago de ${reservation.confirmationCode}`, { venueId: venue.id, error })
+          if (!(await soltarClaseSinLiga({ id: reservation.id, venueId: venue.id, classSessionId: req.body.classSessionId }))) throw error
+          throw new BadRequestError(
+            'No pudimos abrir el pago, así que tu lugar no quedó apartado. Inténtalo otra vez.',
+            'CLASS_PAYMENT_UNAVAILABLE',
+          )
+        }
       }
 
       // Burn the slot hold now that the class reservation exists.
@@ -2806,7 +2825,7 @@ export async function createClassReservation(
   const autoConfirm = moduleConfig?.scheduling?.autoConfirm ?? true
   const initialStatus: ReservationStatus = autoConfirm ? 'CONFIRMED' : 'PENDING'
 
-  return withSerializableRetry(
+  const reservada = await withSerializableRetry(
     async tx => {
       // Fase 1: el gate va primero, dentro de la MISMA tx que aparta el lugar. Las clases
       // tienen su propia transacción (lock de la sesión) y no pasan por `createReservation`,
@@ -3074,6 +3093,17 @@ export async function createClassReservation(
     },
     { reintentarInterbloqueo: true, etiqueta: 'createClassReservation' },
   )
+
+  // Igual que una cita en línea: sin persona del negocio, porque la hizo la clienta (hz:dfe25992:D15).
+  logAction({
+    staffId: null,
+    venueId,
+    action: 'RESERVATION_CREATED',
+    entity: 'Reservation',
+    entityId: reservada.id,
+    data: { status: reservada.status, confirmationCode: reservada.confirmationCode },
+  })
+  return reservada
 }
 
 // ==========================================

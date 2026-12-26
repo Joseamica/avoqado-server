@@ -8,7 +8,10 @@ import { processStripeConnectWebhookEvent } from '../services/payments/reservati
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
 import { scheduleJob } from '../observability/jobContext'
 import { MOTIVO_PLAZO_VENCIDO } from '@/services/payments/cobroDelDeposito'
+import { soltarClasesSinLiga } from '@/services/reservation/claseSinLiga'
 import { reintentarDevolucionesPedidas } from '@/services/payments/devolucionDelDeposito'
+import { registrarDevolucionesPorFuera } from '@/services/payments/devolucionesPorFuera'
+import { revisarDevolucionesDeVentas } from '@/services/payments/devolucionDeVenta'
 import { revisarReclamos } from '@/services/payments/reclamosAlBanco'
 
 export class ReservationDepositReconciliationJob {
@@ -49,6 +52,14 @@ export class ReservationDepositReconciliationJob {
     } catch (error) {
       logger.error('❌ [RESERVATION DEPOSIT RECONCILIATION] Job failed', error)
     }
+    // hz:0e9fdf20:D3: aparte, para que un fallo de lo de arriba (o de esto) no frene lo demás.
+    try {
+      const sueltas = await soltarClasesSinLiga()
+      if (sueltas > 0)
+        logger.warn(`⏱️ [RESERVATION DEPOSIT RECONCILIATION] Soltó ${sueltas} lugar(es) de clase que nunca tuvieron liga de pago`)
+    } catch (error) {
+      logger.error('❌ [RESERVATION DEPOSIT RECONCILIATION] Clases sin liga: falló', error)
+    }
     // hz:0e9fdf20:D7: los reclamos al banco, aparte para que ni lo de arriba los frene ni ellos frenen las devoluciones. Repetirlo entero
     // es seguro: relee todo y sólo escribe lo que cambió.
     try {
@@ -60,6 +71,18 @@ export class ReservationDepositReconciliationJob {
       })
     } catch (error) {
       logger.error('❌ [RESERVATION DEPOSIT RECONCILIATION] Dispute check failed', error)
+    }
+    // hz:866db0a4:D1: paquetes y ligas que el negocio reembolsó desde su propio Stripe. Va DESPUÉS de los reclamos: si su aviso ya contó
+    // ese reembolso, éste no lo repite.
+    try {
+      await retry(() => revisarDevolucionesDeVentas(), {
+        retries: 2,
+        initialDelay: 1500,
+        shouldRetry: shouldRetryDbConnectionError,
+        context: 'deposit-reconciliation.outsideRefunds',
+      })
+    } catch (error) {
+      logger.error('❌ [RESERVATION DEPOSIT RECONCILIATION] Outside refund check failed', error)
     }
     // hz:ea4f509b:D2 (dirección A): el reintento de las devoluciones de depósito pedidas, aparte para que un fallo de lo de arriba no
     // las frene. Repetirlo entero es seguro: cada fila se aparta con condición y respeta su espera.
@@ -73,6 +96,19 @@ export class ReservationDepositReconciliationJob {
       if (tomadas > 0) logger.info(`💳 [RESERVATION DEPOSIT RECONCILIATION] Reintentó ${tomadas} devolución(es) de depósito`)
     } catch (error) {
       logger.error('❌ [RESERVATION DEPOSIT RECONCILIATION] Refund retry failed', error)
+    }
+    // hz:0e9fdf20:D6: lo que el negocio devolvió desde su propio Stripe. Repetirla entera es seguro: cada cita se escribe con condición.
+    try {
+      const devueltas = await retry(() => registrarDevolucionesPorFuera(), {
+        retries: 2,
+        initialDelay: 1500,
+        shouldRetry: shouldRetryDbConnectionError,
+        context: 'deposit-reconciliation.externalRefunds',
+      })
+      if (devueltas > 0)
+        logger.info(`💳 [RESERVATION DEPOSIT RECONCILIATION] ${devueltas} depósito(s) devueltos desde el Stripe del negocio`)
+    } catch (error) {
+      logger.error('❌ [RESERVATION DEPOSIT RECONCILIATION] External refunds check failed', error)
     }
   }
 

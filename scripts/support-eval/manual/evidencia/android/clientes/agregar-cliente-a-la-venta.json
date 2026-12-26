@@ -1,31 +1,31 @@
 {
   "pagina": "android/clientes/agregar-cliente-a-la-venta",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7",
-  "version": "2.25.42",
+  "sourceRef": "7d6ae5220613c443e2a39336672e5baa336ab036",
+  "version": "sin publicar; sale en 2.25.88 o después",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 539,
+      "linea": 643,
       "cita": "text = customerName ?: \"Agregar cliente\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 527,
+      "linea": 631,
       "cita": "if (customerName == null) onCustomerTap() else showCustomerMenu = true"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3070,
+      "linea": 3846,
       "cita": "text = \"Ver carrito\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomersView.kt",
-      "linea": 150,
+      "linea": 177,
       "cita": "placeholder = \"Buscar cliente\","
     },
     {
@@ -37,61 +37,61 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomersView.kt",
-      "linea": 273,
+      "linea": 304,
       "cita": "onClick = { onCustomerSelected(customer) },"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2236,
+      "linea": 2942,
       "cita": "cartViewModel.setSelectedCustomer(customer.id, customer.fullName)"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomersView.kt",
-      "linea": 130,
+      "linea": 157,
       "cita": "text = \"Crear\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomersView.kt",
-      "linea": 119,
-      "cita": "onClick = { onCreateCustomer(searchText) },"
+      "linea": 94,
+      "cita": "onCreateCustomer(searchText)"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2273,
+      "linea": 2977,
       "cita": "canCreateCustomer = roleManager?.canManageCustomers ?: true,"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/data/CustomersRepository.kt",
-      "linea": 146,
-      "cita": ".url(\"$baseUrl/mobile/venues/$venueId/customers\")"
+      "linea": 215,
+      "cita": "val desenlace = envio.post(\"$baseUrl/mobile/venues/$venueId/customers\", cuerpo, confirma = { clienteCreado(it) != null }) {"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CreateCustomerView.kt",
-      "linea": 234,
+      "linea": 313,
       "cita": "text = \"Guardar\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 555,
+      "linea": 659,
       "cita": "contentDescription = \"Opciones del cliente\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 575,
+      "linea": 679,
       "cita": "text = { Text(\"Cambiar cliente\") },"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 586,
+      "linea": 690,
       "cita": "\"Quitar cliente\","
     }
   ],
@@ -105,42 +105,134 @@
       "permiso": "customers:create",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
       "linea": 1626
+    },
+    {
+      "permiso": "orders:create",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 2139
+    },
+    {
+      "permiso": "reservations:read",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/domain/ReservationsCapability.kt",
+      "linea": 18
     }
   ],
   "plan": [],
   "sinInternet": [
     {
-      "afirmacion": "Si aparece «Sin conexión: buscando sólo entre los clientes guardados en la tablet»: busca en lo guardado",
+      "afirmacion": "Si aparece «Sin conexión: buscando sólo entre los clientes guardados en este aparato»: busca en lo guardado",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/domain/BusquedaDeClientes.kt",
       "linea": 17
     },
     {
       "afirmacion": "Si aparece el aviso: la hoja lo pinta",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomersView.kt",
-      "linea": 167
+      "linea": 194
+    },
+    {
+      "afirmacion": "El aviso del anticipo no se pide sin internet; con el mismo cliente, el que ya estaba se queda",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/AnticipoDelCliente.kt",
+      "linea": 108
+    },
+    {
+      "afirmacion": "Al volver el internet se pide solo, y también al cerrar «Clientes»",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 545
     }
   ],
   "rutas": [
     {
       "ruta": "Problema: «Quitar cliente» apagado cuando la venta ya se cobra",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 591
+      "linea": 695
     },
     {
-      "ruta": "Problema: «Crear» sólo con canManageCustomers",
+      "ruta": "Problema: «Crear» sólo con customers:create (canManageCustomers), desde la 2.25.81",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 149
+      "linea": 211
     },
     {
       "ruta": "Problema: el alta exige teléfono o correo",
       "archivo": "avoqado-server/src/services/dashboard/customer.dashboard.service.ts",
       "linea": 394
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): texto exacto «… trae $… de anticipo de su cita de hoy…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/AnticipoDelCliente.kt",
+      "linea": 140
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): «Abrir su cita» sólo con reservations:read; sin él, pide que marquen su llegada",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/AnticipoDelCliente.kt",
+      "linea": 162
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): texto exacto «La cuenta de la cita de … ya está abierta, con su anticipo descontado: faltan $…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/AnticipoDelCliente.kt",
+      "linea": 147
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): texto exacto «La cita de … ya se cobró…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/AnticipoDelCliente.kt",
+      "linea": 145
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): dónde se cobra: en Más › Cuentas (con su folio), en Mesas o en un aparato que esté en ese modo",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/AnticipoDelCliente.kt",
+      "linea": 130
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): la ya cobrada sólo sale si la venta trae un producto de esa cita o un importe tecleado",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/AnticipoDelCliente.kt",
+      "linea": 68
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): «trae … de anticipo» es sólo el que pidió el personal; el depósito de la reserva en línea no sale ahí",
+      "archivo": "avoqado-server/src/services/reservation/preguntaDelAnticipo.ts",
+      "linea": 17
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): «Le cobramos todo» lo regresa a la tarjeta y pide reservations:cancel",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
+      "linea": 51
     }
   ],
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "fotos": [],
-    "filasCreadas": []
+    "estado": "PROBADO",
+    "aparato": "Tableta CPAD y SAMSUNG del laboratorio del Alien",
+    "version": "2.25.87-dev, copia de PRUEBA compilada de b5dcdbfaa, contra un SERVIDOR local de la misma rama, base desechable, Stripe simulado y Toxiproxy delante",
+    "apkSha256": "000e0186a4182554aed2aee264f9119c5e44d48c929a81819020a38612058617",
+    "fecha": "2026-12-25",
+    "fotos": [
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/r2-03-vacio-aviso.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/r2-07-muchos.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/r2-19-retomado.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/r2-21-cuenta-abierta.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/r2-22-cuenta-abierta-con-corte.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/r2-43-sin-red-lista.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/r2-44-sin-red-elegida.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/r2-45-volvio.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/v3-04-menu-cliente.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/v3-13-cuenta-eli.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/v4-06-rosa-clase-y-corte.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/v4-09-rosa-aviso-tras-llegar.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/v4-17-cajera-mostrador-mesa.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/v4-18-cajera-cambiar-cliente.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/v4-19-rosa-importe-tecleado.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/v4-20-beto-nada.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/v4-23-rosa-tras-reembolso.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/v4-31-samsung-aviso-largo.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/v4-32-samsung-sin-red.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/v4-34-samsung-sin-red-mismo.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/v4-35-samsung-sin-red-otro.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/v4-36-samsung-vuelve.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/v4-37-samsung-lenta-0.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/v4-38-samsung-lenta-5.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/v4-41-samsung-saldo-pendiente.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/v4-42-samsung-final-nora.jpg"
+    ],
+    "filasCreadas": ["Un negocio de prueba con clientes ficticios en la base desechable; ninguna fila en la base compartida"],
+    "nota": "Huella por captura: `v4-06` a `v4-38`, la de arriba; `v4-41` y `v4-42`, 7d6ae5220 (87f17d7a8ad59648a03a4a37241a8a07a9c8f22af26a7baae3c986f71df36557); `r2-…`, c1bddb76d (f5dc1d00e7296614693308e694d5fbb46d21f77c121a9378e4a72f595b140604); `v3-…`, 8abeda6e5 (c974ec7b6622b16379be95ad2891148e36caf420554edad89ec90d9aed298874). Se vio: elegir a un cliente, *Cambiar cliente*, *Quitar cliente* y cada aviso del anticipo (sin llegar, cuenta abierta, ya cobrada, en Mesas, en un aparato sin *Mesas*), con WiFi apagado de verdad y con red lenta. NO PROBADO: *Crear* un cliente desde la venta, «La venta ya se está cobrando con este cliente», «Sin conexión: buscando sólo entre los clientes guardados…», el depósito pagado al reservar en línea y el teléfono con *Ver carrito*. Detalle: docs/audit/2026-12-24-anticipo-al-agendar/full-testing/caja.md (workspace)."
   },
   "codex": {
     "lote": 4,

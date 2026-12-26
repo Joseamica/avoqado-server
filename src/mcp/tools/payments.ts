@@ -48,6 +48,8 @@ import { WHERE_ORDEN_DE_TARJETAS } from '@/services/giftCards/giftCardMarks'
 import { formatoPesos } from '@/services/giftCards/giftCardLimits'
 import AppError from '@/errors/AppError'
 import { assertCardRefundGoesThroughOnlineOrders } from '@/services/online-ordering/card/guards'
+import type { CreditoAlDevolver } from '@/services/online-ordering/constants'
+import { creditoAlDevolverEnCaja } from '@/services/online-ordering/salida/enEspera'
 // El carril del reembolso: la MISMA definición que usan los cuatro canales de
 // cobro, para que el MCP no pueda contradecir al saldo persistido.
 import { esVentaCerrada, summarizeRefunds } from '@/services/shared/orderBalance'
@@ -68,6 +70,13 @@ const SIN_REPARTO: Record<SinReparto, string> = {
   NEEDS_TERMINAL:
     'Parte de esos productos se pagó con TARJETA en la terminal: esa parte se devuelve ahí, con la tarjeta presente (refund_card_on_terminal). No se registró nada.',
   NOT_ENOUGH: 'Lo que queda por devolver en los cobros de esa cuenta no alcanza para esos productos.',
+}
+
+/** hz:f240839f:D1: lo pagado con un paquete en un pedido en línea que se cobró en la caja: ¿vuelve solo? */
+export const QUE_PASA_CON_EL_CREDITO: Record<CreditoAlDevolver, string> = {
+  REGRESA:
+    'Cuando toda la venta quede reembolsada antes de que se prepare, lo que pagó con su paquete regresa solo a su paquete; si falta una parte, no regresa. Un reembolso por importe se reparte entre la venta y la propina: para que la venta quede completa, reembolsa completos todos sus cobros.',
+  NO_REGRESA: 'Lo que pagó con su paquete NO regresa solo: si se le quiere devolver, se ajusta a mano su saldo en Paquetes de Créditos.',
 }
 
 // Friendly tool enums → Prisma enums for manual payments.
@@ -943,6 +952,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             }))
           )
             throw errorDePaquete('PACK_MONEY_RESERVED')
+          const credito = await creditoAlDevolverEnCaja(prisma, { venueId, paymentId })
           return text({
             ok: false,
             requiresConfirmation: true,
@@ -970,6 +980,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
               (saleDeCajonDeEfectivo
                 ? ` Saldrá en EFECTIVO: si el local tiene la caja abierta, se registrará la salida de $${amount} del cajón y alguien tendrá que entregarlo físicamente.`
                 : '') +
+              (credito ? ` ${QUE_PASA_CON_EL_CREDITO[credito]}` : '') +
               ' Vuelve a llamar con confirm:true para ejecutar.' +
               (esSaldoDeRegalo ? ' Regresa al saldo de donde se pagó (tarjeta de regalo o saldo a favor del cliente).' : ''),
           })
@@ -1111,6 +1122,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             reason: motivo,
             pagadoConSaldo: vista.parts!.every(parte => parte.refundToGiftCardBalance),
           })
+          const credito = await creditoAlDevolverEnCaja(prisma, { venueId, paymentId })
           return text({
             ok: false,
             requiresConfirmation: true,
@@ -1125,7 +1137,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
               })),
               tipAvailable: vista.tipAvailableCents / 100,
             },
-            message: `Esto DEVOLVERÁ $${(vista.totalCents / 100).toFixed(2)}, cada parte por el medio con que se pagó. Lo que fue en efectivo sale de la caja del local y alguien tiene que entregarlo. Vuelve a llamar con confirm:true, la misma llave y estas \`parts\`.`,
+            message: `Esto DEVOLVERÁ $${(vista.totalCents / 100).toFixed(2)}, cada parte por el medio con que se pagó. Lo que fue en efectivo sale de la caja del local y alguien tiene que entregarlo.${credito ? ` ${QUE_PASA_CON_EL_CREDITO[credito]}` : ''} Vuelve a llamar con confirm:true, la misma llave y estas \`parts\`.`,
           })
         }
 
