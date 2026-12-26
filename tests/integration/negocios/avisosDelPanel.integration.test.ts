@@ -359,10 +359,12 @@ describe('NO_SALES', () => {
     expect(await avisos(enTijuana, enCancun)).toEqual(son(sinVentas(enCancun, '04:30', 10), sinVentas(enTijuana, '09:10', 10)))
   })
 
-  // En la frontera el reloj se adelantó el domingo 9 de marzo de 2025: entre hoy y la semana pasada, o entre la semana pasada y hace dos.
+  // En la frontera el reloj se adelantó el domingo 9 de marzo de 2025: entre hoy y la semana pasada, o entre la semana pasada y hace dos. Y se
+  // atrasó el domingo 2 de noviembre.
   it.each([
     ['la semana pasada', '2025-03-10', '2025-03-03', '2025-02-24'],
     ['hace dos semanas', '2025-03-17', '2025-03-10', '2025-03-03'],
+    ['la semana pasada, en otoño', '2025-11-03', '2025-10-27', '2025-10-20'],
   ])('si el horario cambió después de %s, compara por la hora del reloj', async (_cual, hoy, antes, haceDos) => {
     const [vendio, sinCobros] = [await sucursal({ timezone: TIJUANA }), await sucursal({ timezone: TIJUANA })]
     for (const s of [vendio, sinCobros]) for (const dia of [antes, haceDos]) await cobros(s, dia, ['11:00', ...ONCE.slice(1)])

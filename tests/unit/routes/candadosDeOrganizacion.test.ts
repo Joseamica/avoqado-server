@@ -127,17 +127,21 @@ describe('checkOrgAccess · dueño de otro negocio', () => {
   const base = (filas: {
     persona?: boolean
     organizaciones: { organizationId: string; role: string; isActive: boolean }[]
-    sucursales?: { organizationId: string; role: string }[]
+    sucursales?: { organizationId: string; role: string; active?: boolean }[]
   }) => {
     prismaMock.staff.findUnique.mockImplementation(async ({ where }: any) => (where.id === 'u' ? { active: filas.persona ?? true } : null))
     prismaMock.staffOrganization.findUnique.mockImplementation(async ({ where: { staffId_organizationId: llave } }: any) =>
       llave.staffId === 'u' ? (filas.organizaciones.find(f => f.organizationId === llave.organizationId) ?? null) : null,
     )
-    prismaMock.staffVenue.findFirst.mockImplementation(async ({ where }: any) =>
-      where.staffId === 'u' && (filas.sucursales ?? []).some(f => f.role === where.role && f.organizationId === where.venue?.organizationId)
-        ? { id: 'sv' }
-        : null,
-    )
+    prismaMock.staffVenue.findFirst.mockImplementation(async ({ where }: any) => {
+      const cumple = (filas.sucursales ?? []).some(
+        ({ active = true, ...f }) =>
+          f.role === where.role &&
+          f.organizationId === where.venue?.organizationId &&
+          (where.active === undefined || active === where.active),
+      )
+      return where.staffId === 'u' && cumple ? { id: 'sv' } : null
+    })
   }
   const duenoDeLosDos = {
     organizaciones: [
@@ -176,6 +180,14 @@ describe('checkOrgAccess · dueño de otro negocio', () => {
       sucursales: [{ organizationId: B, role: 'OWNER' }],
     })
     await esperaPasar(sesionEnA)
+  })
+
+  it('miembro de B cuya ficha OWNER ya se dio de baja: 403', async () => {
+    base({
+      organizaciones: [{ organizationId: B, role: 'MEMBER', isActive: true }],
+      sucursales: [{ organizationId: B, role: 'OWNER', active: false }],
+    })
+    await espera403(sesionEnA)
   })
 
   it('ADMIN en A, sin puesto en B: 403', async () => {

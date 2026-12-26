@@ -427,8 +427,9 @@ afterAll(async () => {
   await prisma.venueTenderType.deleteMany({ where: deEstas })
   await prisma.venue.deleteMany({ where: { id: { in: venues } } })
   await prisma.organization.deleteMany({ where: { id: orgId } })
-  await prisma.$disconnect()
 })
+// Aparte: se desconecta aunque la preparación o la limpieza fallen.
+afterAll(() => prisma.$disconnect())
 
 describe.each(ZONAS)('%s · iguales al centavo que el Inicio y el Resumen', zona => {
   it.each(CASOS.map(c => [c.nombre, c] as const))('%s', async (_nombre, caso) => {
@@ -473,6 +474,35 @@ describe.each(ZONAS)('%s · iguales al centavo que el Inicio y el Resumen', zona
       const filas = await lee(v, v.desde, hasta, cubeta)
       expect(Object.fromEntries(filas.map(f => [f.cubeta, f.grossSales]))).toEqual(barras[cubeta])
       expect(Object.fromEntries(filas.map(f => [f.cubeta, f.charged]))).toEqual(barras[cubeta])
+      expect(enCentavos(sumarFilas(filas))).toEqual(hoy)
+    }
+  })
+
+  it('un reembolso y una cuenta abierta de la madrugada del cambio de mes son del último día del mes anterior', async () => {
+    const v = await venue(zona)
+    const julio = inicioDelDiaDeNegocio('2025-07-01', zona)
+    const a = (n: number) => new Date(julio.getTime() + n * HORA) // −2.5 ⇒ 1-jul, 1:30, todavía 30-jun
+    const conReembolso = (at: Date, reembolso: number, reembolsado: Date) =>
+      cuenta(v, { subtotal: 100, at, pagos: [{ amount: 100 }, { amount: -reembolso, type: 'REFUND', at: reembolsado }] })
+    const abierta = (subtotal: number, at: Date) => cuenta(v, { subtotal, at, status: 'CONFIRMED', paymentStatus: 'PENDING' })
+    await conReembolso(a(-10), 20, a(-2.5))
+    await abierta(70, a(-2))
+    await conReembolso(a(6), 5, a(7))
+    await abierta(9, a(8))
+    const hasta = finDelDiaDeNegocio('2025-07-01', zona)
+    const hoy = await deHoy(v, v.desde, hasta)
+    const [junio, primeroDeJulio] = [
+      { grossSales: 100, refunds: 20, netSales: 80, unpaid: 70 },
+      { grossSales: 100, refunds: 5, netSales: 95, unpaid: 9 },
+    ]
+    const barras = {
+      day: { '2025-06-30': junio, '2025-07-01': primeroDeJulio },
+      month: { '2025-06': junio, '2025-07': primeroDeJulio },
+    }
+    for (const cubeta of ['day', 'month'] as const) {
+      const filas = await lee(v, v.desde, hasta, cubeta)
+      const porBarra = filas.map(({ cubeta: c, grossSales, refunds, netSales, unpaid }) => [c, { grossSales, refunds, netSales, unpaid }])
+      expect(Object.fromEntries(porBarra)).toEqual(barras[cubeta])
       expect(enCentavos(sumarFilas(filas))).toEqual(hoy)
     }
   })

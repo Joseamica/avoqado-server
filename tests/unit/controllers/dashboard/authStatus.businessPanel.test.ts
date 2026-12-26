@@ -148,7 +148,7 @@ describe('user.businessPanel', () => {
     expect(panel).not.toHaveBeenCalled()
   })
 
-  it.each(['MANAGER', 'ADMIN', 'SUPERADMIN'] as const)('un gerente no lo recibe (%s)', async rol => {
+  it.each(['MANAGER', 'ADMIN', 'SUPERADMIN'] as const)('quien no es dueño no lo recibe (%s)', async rol => {
     const r = await sesionDe([ficha(rol), ficha(rol, sucursal('v2'))])
     expect(r.authenticated).toBe(true)
     expect(r.user).not.toHaveProperty('businessPanel')
