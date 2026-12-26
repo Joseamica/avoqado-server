@@ -113,12 +113,15 @@ export async function avisarMesaEnLinea(reservationId: string, mov: MovimientoDe
         priority: pronto ? NotificationPriority.HIGH : NotificationPriority.NORMAL,
         metadata: { reservationId: r.id, movimiento: mov.tipo },
         correoSi: async () => {
-          // La mesa que se liberó sigue libre aunque después muevan o cancelen la hora lejana, y eso ya no manda correo.
-          if (mov.tipo === 'CANCELADA' || (seLiberoPronto && !esPronto(inicio))) return true
+          if (mov.tipo === 'CANCELADA') return true
           const hoy = await prisma.reservation.findUnique({ where: { id: r.id }, select: { status: true, startsAt: true } })
-          if (!hoy || !VIVAS.includes(hoy.status) || hoy.startsAt.getTime() !== inicio.getTime()) return false
+          const sigueEn = (d: Date) => !!hoy && VIVAS.includes(hoy.status) && hoy.startsAt.getTime() === d.getTime()
+          // La mesa que se liberó sigue libre aunque después muevan o cancelen la hora lejana (y eso ya no manda correo), salvo
+          // que la clienta la haya recuperado.
+          if (mov.tipo === 'CAMBIO' && seLiberoPronto && !esPronto(inicio)) return !sigueEn(mov.antes)
+          if (!sigueEn(inicio)) return false
           // Pedía confirmarla y ya la confirmaron: alguien ya la atendió.
-          return !(porConfirmar && mov.tipo === 'NUEVA' && hoy.status !== 'PENDING')
+          return !(porConfirmar && mov.tipo === 'NUEVA' && hoy?.status !== 'PENDING')
         },
       },
       pronto ? para : para.map(d => ({ ...d, email: null })),

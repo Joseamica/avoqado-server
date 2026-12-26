@@ -115,6 +115,7 @@ describe('avisarMesaEnLinea · el correo que se atrasó', () => {
   it.each<[string, MovimientoDeMesa, Record<string, unknown>, boolean]>([
     ['sigue igual', { tipo: 'NUEVA' }, {}, true],
     ['se liberó la mesa de hoy y luego la cancelaron: hoy sigue libre', SE_LIBERO_HOY, { status: 'CANCELLED' }, true],
+    ['se liberó la mesa de hoy y la clienta la recuperó', SE_LIBERO_HOY, { startsAt: HOY_20 }, false],
     ['ya la cancelaron', { tipo: 'NUEVA' }, { status: 'CANCELLED' }, false],
     ['ya la movieron', { tipo: 'NUEVA' }, { startsAt: EN_3_DIAS }, false],
     ['ya la movieron otra vez', CAMBIO, { startsAt: EN_3_DIAS }, false],
