@@ -4111,12 +4111,12 @@ router.get(
 
 /**
  * GET /api/v1/mobile/venues/:venueId/customers/:customerId/stamp-card
- * Cartilla de sellos del cliente (avance, `version` y `stampsEnabled`) para el ajuste manual.
+ * Cartilla de sellos del cliente (avance, `version` y `stampsEnabled`) para el ajuste manual y para saber si tiene premios por usar.
  */
 router.get(
   '/venues/:venueId/customers/:customerId/stamp-card',
   authenticateTokenMiddleware,
-  checkFeatureAccess('LOYALTY_PROGRAM'),
+  lealtadOLoGanado(req => req.params.customerId),
   checkPermission('loyalty:read'),
   loyaltyDashboardController.getStampCardHandler,
 )

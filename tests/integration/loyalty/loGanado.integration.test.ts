@@ -153,6 +153,7 @@ describe('la CAJA de un negocio sin lealtad', () => {
 
     for (const r of [
       await caja(`/customers/${c.id}/loyalty`),
+      await caja(`/customers/${c.id}/stamp-card`),
       await caja(`/customers/${c.id}/stamp-card/checkout`),
       await canjear(o.id, c.id),
     ]) {
@@ -184,6 +185,9 @@ describe('la CAJA de un negocio sin lealtad', () => {
     expect(antes.status).toBe(200)
     expect(antes.body.rewardsToClaim.map((p: { id: string }) => p.id)).toEqual([premio.id])
     expect(antes.body.stampThisSale.willStamp).toBe(false)
+    // Lo primero que pregunta la tablet al elegir a la clienta: con esto pinta «Premio por usar» (lo encontró la SAMSUNG).
+    const cartilla = () => caja(`/customers/${c.id}/stamp-card`)
+    expect((await cartilla()).body).toMatchObject({ stampsEnabled: false, pendingRewards: 1, rewardsToClaim: [{ id: premio.id }] })
 
     const apagar = await como(request(app).put(`/d/venues/${venueId}/loyalty/earned`)).send({ stampsActive: false })
     expect(apagar.status).toBe(200)
@@ -191,6 +195,7 @@ describe('la CAJA de un negocio sin lealtad', () => {
 
     const despues = await leer()
     expect(despues.body).toMatchObject({ rewardsToClaim: [], pendingRewardsTotal: 0 })
+    expect((await cartilla()).body).toMatchObject({ stampsEnabled: false, pendingRewards: 0, rewardsToClaim: [] })
     expect((await prisma.stampReward.findUniqueOrThrow({ where: { id: premio.id } })).status).toBe('PENDING')
   })
 

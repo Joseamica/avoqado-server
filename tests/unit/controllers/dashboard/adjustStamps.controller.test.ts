@@ -16,7 +16,13 @@ jest.mock('@/services/wallet/stampLedger.service', () => ({
   getStampCardStatus: jest.fn(),
 }))
 
+jest.mock('@/services/access/basePlan.service', () => ({
+  ...jest.requireActual('@/services/access/basePlan.service'),
+  venueHasFeatureAccess: jest.fn(),
+}))
+
 import prisma from '@/utils/prismaClient'
+import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { adjustStamps, contarVersionDeCartilla, getStampCardStatus } from '@/services/wallet/stampLedger.service'
 import { adjustStampsHandler, getStampCardHandler } from '@/controllers/dashboard/loyalty.dashboard.controller'
 
@@ -78,6 +84,22 @@ describe('getStampCardHandler', () => {
     m(getStampCardStatus).mockResolvedValue({ stampCardId: 'c1', stampsEarned: 3 })
     m(contarVersionDeCartilla).mockResolvedValue(4)
     p.stampReward.findMany.mockResolvedValue([])
+    m(venueHasFeatureAccess).mockResolvedValue(true)
+  })
+  // hz:39ee10e9:D2 (founder, 25-dic): con el plan, apagar los sellos no esconde lo ganado; sin el plan, es el «apagar» del dueño.
+  it.each([
+    ['con plan y sellos apagados', true, false, 1],
+    ['sin plan y sellos prendidos', false, true, 1],
+    ['sin plan y sellos apagados', false, false, 0],
+  ])('%s: nadie gana y dice los premios que se pueden usar', async (_n, conPlan, stampsEnabled, premios) => {
+    m(venueHasFeatureAccess).mockResolvedValue(conPlan)
+    m(getStampCardStatus).mockResolvedValue({ stampCardId: null, stampsEarned: 0, pendingRewards: 1 })
+    p.loyaltyConfig.findUnique.mockResolvedValue({ active: true, stampsEnabled })
+    p.stampReward.findMany.mockResolvedValue([{ id: 'r1', rewardLabel: 'Café gratis', parts: null }])
+    const r = res()
+    await getStampCardHandler(req('st1'), r)
+    expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ stampsEnabled: false, pendingRewards: premios }))
+    expect(r.json.mock.calls[0][0].rewardsToClaim).toHaveLength(premios)
   })
   it('incluye version', async () => {
     p.loyaltyConfig.findUnique.mockResolvedValue({ active: true, stampsEnabled: true })
@@ -108,7 +130,14 @@ describe('getStampCardHandler', () => {
     p.loyaltyConfig.findUnique.mockResolvedValue({ active: true, stampsEnabled: true })
     p.stampReward.findMany.mockResolvedValue([
       { id: 'r1', rewardLabel: 'Café gratis', parts: [{ tipo: 'PRODUCTO', productId: 'p1' }] },
-      { id: 'r2', rewardLabel: 'Bebida + Flan', parts: [{ tipo: 'CATEGORIA', categoryId: 'c1' }, { tipo: 'PRODUCTO', productId: 'p2' }] },
+      {
+        id: 'r2',
+        rewardLabel: 'Bebida + Flan',
+        parts: [
+          { tipo: 'CATEGORIA', categoryId: 'c1' },
+          { tipo: 'PRODUCTO', productId: 'p2' },
+        ],
+      },
       { id: 'r3', rewardLabel: 'Premio de antes', parts: null },
     ])
     const r = res()
