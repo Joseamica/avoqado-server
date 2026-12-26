@@ -20,6 +20,9 @@ interface Tramo {
   endTime: Date | null
 }
 
+/** El que quitó el gerente sigue en la base en cero minutos (`TimeEntryBreak.corregidoAt`): no se enseña. */
+export const descansoQuitado = (b: Tramo & { corregidoAt: Date | null }) => !!b.corregidoAt && +b.startTime === +(b.endTime ?? 0)
+
 export interface DescansoCorregido {
   timeEntryId: string
   /** null = sigue en turno: sus horas se calculan al salir. */
@@ -33,8 +36,8 @@ export async function corregirDescanso(params: {
   venueId: string
   timeEntryId: string
   breakId: string
-  /** Lo que el gerente tenía enfrente: si ya cambió, no se pisa. */
-  antes: Tramo
+  /** La versión (`updatedAt`) que el gerente tenía enfrente: si el descanso ya cambió, no se pisa. */
+  visto: Date
   /** null = quitarlo. */
   despues: { startTime: Date; endTime: Date } | null
   motivo: string
@@ -43,7 +46,7 @@ export async function corregirDescanso(params: {
   source?: string
   ahora?: Date
 }): Promise<DescansoCorregido> {
-  const { venueId, timeEntryId, breakId, antes, despues, actorStaffId } = params
+  const { venueId, timeEntryId, breakId, despues, actorStaffId } = params
   const ahora = params.ahora ?? new Date()
   const motivo = params.motivo.replace(/\s+/g, ' ').trim()
 
@@ -65,7 +68,7 @@ export async function corregirDescanso(params: {
         breakMinutes: true,
         notes: true,
         salidaOlvidada: true,
-        breaks: { select: { id: true, startTime: true, endTime: true } },
+        breaks: { select: { id: true, startTime: true, endTime: true, corregidoAt: true, updatedAt: true } },
         venue: { select: { timezone: true } },
       },
     })
@@ -74,13 +77,21 @@ export async function corregirDescanso(params: {
     if (!actual) throw new NotFoundError('Ese descanso ya no está en la checada.', 'DESCANSO_NO_ENCONTRADO')
 
     const hasta = e.clockOutTime ?? ahora
-    // Con un minuto de margen: la pantalla no enseña los segundos de la entrada, ni (abajo) los del descanso de al lado.
-    const casiEnLaEntrada = !!despues && despues.startTime < e.clockInTime && +e.clockInTime - +despues.startTime < MINUTO
-    const nuevo = despues && { ...despues, ...(casiEnLaEntrada && { startTime: e.clockInTime }) }
-    const igual = (a: Tramo, b: Tramo) => +a.startTime === +b.startTime && (a.endTime && +a.endTime) === (b.endTime && +b.endTime)
-    if (nuevo && igual(actual, nuevo))
-      return { timeEntryId, totalHours: horas, breakMinutes: e.clockOutTime && e.breakMinutes, repetida: true }
-    if (!igual(actual, antes)) {
+    const otros = e.breaks.filter(b => b.id !== breakId)
+    // La pantalla no enseña los segundos: si por ellos pisa menos de un minuto la entrada o la orilla de otro descanso, empieza o
+    // termina ahí. Nunca se guardan dos encimados: Nómina restaría ese pedazo dos veces.
+    const nuevo = despues && { ...despues }
+    if (nuevo) {
+      if (nuevo.startTime < e.clockInTime && +e.clockInTime - +nuevo.startTime < MINUTO) nuevo.startTime = e.clockInTime
+      for (const b of otros) {
+        const fin = b.endTime ?? hasta
+        if (b.startTime <= nuevo.startTime && fin > nuevo.startTime && +fin - +nuevo.startTime < MINUTO) nuevo.startTime = fin
+        if (fin >= nuevo.endTime && b.startTime < nuevo.endTime && +nuevo.endTime - +b.startTime < MINUTO) nuevo.endTime = b.startTime
+      }
+    }
+    const yaEsta = nuevo ? +actual.startTime === +nuevo.startTime && +(actual.endTime ?? 0) === +nuevo.endTime : descansoQuitado(actual)
+    if (yaEsta) return { timeEntryId, totalHours: horas, breakMinutes: e.clockOutTime && e.breakMinutes, repetida: true }
+    if (+actual.updatedAt !== +params.visto) {
       throw new ConflictError('Ese descanso cambió mientras lo veías. Revísalo otra vez antes de corregirlo.', 'DESCANSO_CAMBIO')
     }
     if (e.salidaOlvidada) {
@@ -90,7 +101,6 @@ export async function corregirDescanso(params: {
     const zone = e.venue.timezone || DEFAULT_TIMEZONE
     const local = (d: Date, f = 'HH:mm') => DateTime.fromJSDate(d, { zone }).toFormat(f)
     const texto = (t: Tramo) => `${local(t.startTime)} a ${t.endTime ? local(t.endTime) : 'sin terminar'}`
-    const otros = e.breaks.filter(b => b.id !== breakId)
     if (nuevo) {
       if (nuevo.endTime <= nuevo.startTime) {
         throw new BadRequestError('El fin del descanso tiene que ser después de su inicio.', 'FIN_ANTES_DEL_INICIO')
@@ -101,7 +111,7 @@ export async function corregirDescanso(params: {
           'DESCANSO_FUERA_DEL_TURNO',
         )
       }
-      const encima = otros.find(b => Math.min(+nuevo.endTime, +(b.endTime ?? hasta)) - Math.max(+nuevo.startTime, +b.startTime) >= MINUTO)
+      const encima = otros.find(b => Math.min(+nuevo.endTime, +(b.endTime ?? hasta)) > Math.max(+nuevo.startTime, +b.startTime))
       if (encima) throw new ConflictError(`Se encima con otro descanso, de ${texto(encima)}.`, 'DESCANSO_SE_ENCIMA')
     }
 
@@ -131,8 +141,10 @@ export async function corregirDescanso(params: {
       },
     })
     if (count !== 1) throw new ConflictError('La checada cambió mientras la corregías. Vuelve a abrirla.', 'CHECADA_EN_PROCESO')
-    if (nuevo) await tx.timeEntryBreak.update({ where: { id: breakId }, data: nuevo })
-    else await tx.timeEntryBreak.delete({ where: { id: breakId } })
+    await tx.timeEntryBreak.update({
+      where: { id: breakId },
+      data: { ...(nuevo ?? { endTime: actual.startTime }), corregidoAt: ahora },
+    })
 
     const asiento = (t: Tramo) => ({ startTime: t.startTime.toISOString(), endTime: t.endTime?.toISOString() ?? null })
     // Dentro de la transacción: el registro original es parte de la corrección, no un aviso.

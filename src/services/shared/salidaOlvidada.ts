@@ -631,7 +631,7 @@ export async function corregirSalidaOlvidada(params: {
         salidaOlvidada: true,
         llaveSalida: true,
         notes: true,
-        breaks: { select: { id: true, startTime: true, endTime: true } },
+        breaks: { select: { id: true, startTime: true, endTime: true, corregidoAt: true } },
         limiteOlvidada: true,
         venue: { select: { timezone: true } },
       },
@@ -677,6 +677,7 @@ export async function corregirSalidaOlvidada(params: {
     const cierre = e.clockOutTime
     const descansos = e.breaks.map(b => {
       const delSistema =
+        !b.corregidoAt && // el que corrigió el gerente no lo terminó el sistema, aunque coincida la hora
         b.endTime !== null &&
         (b.endTime.getTime() === cierre.getTime() || (b.endTime.getTime() === b.startTime.getTime() && b.startTime >= cierre))
       const cambia = b.endTime === null || b.endTime > salida || delSistema

@@ -4756,6 +4756,10 @@ model TimeEntryBreak {
   startTime DateTime
   endTime   DateTime?
 
+  /// Lo corrigió el gerente desde Asistencia (hz:47a60776:D8): ni un aparato ni un cierre automático mueven sus horas. «Quitado» =
+  /// corregido y en cero minutos: la fila se queda, para que un envío repetido del aparato no lo abra otra vez.
+  corregidoAt DateTime?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 

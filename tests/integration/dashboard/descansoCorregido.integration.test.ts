@@ -5,6 +5,7 @@
 import prisma from '@/utils/prismaClient'
 import { corregirDescanso } from '@/services/dashboard/descansoCorregido.service'
 import { getPayrollSummary } from '@/services/dashboard/attendancePayroll.service'
+import { corregirSalidaOlvidada } from '@/services/shared/salidaOlvidada'
 import { cerrarEntrada } from '@/services/mobile/time-entry.mobile.service'
 import * as tpv from '@/services/tpv/time-entry.tpv.service'
 import { asegurarBaseDePrueba, borrarMundoComisiones, crearMundoComisiones, MundoComisiones } from '../commission/_mundoComisiones'
@@ -47,7 +48,7 @@ async function jornada(descansos: Tramo[], cambios: Record<string, unknown> = {}
     } as never,
     include: { breaks: { orderBy: { startTime: 'asc' } } },
   })
-  return { id: e.id, breaks: (e as unknown as { breaks: { id: string; startTime: Date; endTime: Date | null }[] }).breaks }
+  return { id: e.id, breaks: (e as unknown as { breaks: { id: string; startTime: Date; endTime: Date | null; updatedAt: Date }[] }).breaks }
 }
 const OLVIDADO: Tramo = [cdmx('14:00'), cdmx('18:00')]
 
@@ -61,7 +62,7 @@ const corregir = (
     venueId: m.venueId,
     timeEntryId: e.id,
     breakId: e.breaks[cual].id,
-    antes: { startTime: e.breaks[cual].startTime, endTime: e.breaks[cual].endTime },
+    visto: e.breaks[cual].updatedAt,
     despues: despues && { startTime: despues[0], endTime: despues[1]! },
     motivo: 'Olvidó terminarlo',
     actorStaffId: m.owner,
@@ -106,7 +107,7 @@ describe('turno cerrado', () => {
     const r = await corregir(e, null, { motivo: 'Lo marcó por error' })
     expect(r).toMatchObject({ totalHours: 9, breakMinutes: 0 })
     const quedo = await leer(e.id)
-    expect(quedo.breaks).toEqual([])
+    expect(quedo.breaks).toMatchObject([{ startTime: cdmx('14:00'), endTime: cdmx('14:00'), corregidoAt: AHORA }]) // en cero, no borrado
     expect(quedo.notes).toBe('Llegó en bici\nDescanso quitado por owner QA el 15/12/2026: 14:00 a 18:00. Lo marcó por error')
     expect((await bitacora())[0].data).toMatchObject({ antes: { startTime: cdmx('14:00').toISOString() }, despues: { totalHours: 9 } })
   })
@@ -165,7 +166,7 @@ describe('con la persona en turno', () => {
     await corregir(e, [cdmx('11:00'), cdmx('11:10')])
     expect(await leer(e.id)).toMatchObject({ status: 'ON_BREAK' })
     await corregir(e, null, {}, 1)
-    expect(await leer(e.id)).toMatchObject({ status: 'CLOCKED_IN', breaks: [{ endTime: cdmx('11:10') }] })
+    expect(await leer(e.id)).toMatchObject({ status: 'CLOCKED_IN', breaks: [{ endTime: cdmx('11:10') }, { endTime: cdmx('14:00') }] })
   })
 
   it('el fin no puede quedar en el futuro', async () => {
@@ -192,7 +193,11 @@ describe('no deja', () => {
     const e = await jornada([[cdmx('09:00'), new Date(cdmx('09:20').getTime() + 40_000)], OLVIDADO], {
       clockInTime: new Date(cdmx('09:00').getTime() + 30_000),
     })
-    await corregir(e, [cdmx('09:20'), cdmx('09:40')], {}, 1)
+    const pedido: Tramo = [cdmx('09:20'), cdmx('09:40')]
+    await corregir(e, pedido, {}, 1)
+    // Empieza donde termina el de al lado: encimados, Nómina restaba esos segundos dos veces y las horas extra una.
+    expect((await leer(e.id)).breaks[1].startTime).toEqual(new Date(cdmx('09:20').getTime() + 40_000))
+    expect(await corregir(e, pedido, {}, 1)).toMatchObject({ repetida: true })
     await corregir(e, [cdmx('09:00'), cdmx('09:15')])
     expect((await leer(e.id)).breaks[0].startTime).toEqual(new Date(cdmx('09:00').getTime() + 30_000))
   })
@@ -229,10 +234,72 @@ describe('dos veces, o dos personas', () => {
     expect((await leer(e.id)).breaks[0].endTime).toEqual(cdmx('14:30'))
   })
 
-  it('quitar uno que ya se quitó contesta que ya no está', async () => {
+  it('quitarlo dos veces lo quita una, y ya quitado no se corrige desde una pantalla vieja', async () => {
     const e = await jornada([OLVIDADO])
-    await corregir(e, null)
-    await expect(corregir(e, null)).rejects.toMatchObject({ statusCode: 404, code: 'DESCANSO_NO_ENCONTRADO' })
+    const rs = await Promise.all([1, 2].map(() => corregir(e, null)))
+    expect(rs.map(r => r.repetida).sort()).toEqual([false, true])
+    await expect(corregir(e, [cdmx('14:00'), cdmx('14:30')])).rejects.toMatchObject({ code: 'DESCANSO_CAMBIO' })
     expect(await bitacora()).toHaveLength(1)
+  })
+
+  it('🔴 A lo corrige y pierde la respuesta, B lo regresa como estaba y llega el reintento de A: no pisa a B', async () => {
+    const e = await jornada([OLVIDADO])
+    await corregir(e, [cdmx('14:00'), cdmx('14:30')])
+    const visto = (await leer(e.id)).breaks[0].updatedAt
+    await corregir(e, [cdmx('14:00'), cdmx('18:00')], { visto })
+    await expect(corregir(e, [cdmx('14:00'), cdmx('14:30')])).rejects.toMatchObject({ code: 'DESCANSO_CAMBIO' })
+    expect((await leer(e.id)).breaks[0].endTime).toEqual(cdmx('18:00'))
+  })
+})
+
+describe('lo que otros escriben después no deshace la corrección', () => {
+  it('🔴 corregido hasta las 18:00, el sistema cierra a las 18:00 y el gerente pone la salida a las 19:00: sigue siendo de una hora', async () => {
+    const e = await jornada([[cdmx('17:00'), null]], { clockOutTime: null, status: 'ON_BREAK', totalHours: null, breakMinutes: 0 })
+    await corregir(e, [cdmx('17:00'), cdmx('18:00')])
+    await prisma.timeEntry.update({
+      where: { id: e.id },
+      data: {
+        clockOutTime: cdmx('18:00'),
+        status: 'CLOCKED_OUT',
+        totalHours: 8,
+        breakMinutes: 60,
+        autoClockOut: true,
+        salidaOlvidada: true,
+      },
+    })
+    const r = await corregirSalidaOlvidada({
+      venueId: m.venueId,
+      timeEntryId: e.id,
+      clockOutTime: cdmx('19:00'),
+      actorStaffId: m.owner,
+      ahora: AHORA,
+    } as never)
+    expect(r.totalHours).toBe(9)
+    expect((await leer(e.id)).breaks[0].endTime).toEqual(cdmx('18:00'))
+  })
+
+  it('🔴 la salida automática del negocio y la corrección en el mismo instante: gane quien gane, las horas cuadran con los descansos', async () => {
+    for (let vuelta = 0; vuelta < 6; vuelta++) {
+      const e = await jornada([[cdmx('14:00'), null]], {
+        clockOutTime: null,
+        status: 'ON_BREAK',
+        totalHours: null,
+        breakMinutes: 0,
+        clockInTime: cdmx('09:00', `2026-12-0${vuelta + 1}`),
+        breaks: { create: [{ startTime: cdmx('14:00', `2026-12-0${vuelta + 1}`) }] },
+      })
+      const dia = `2026-12-0${vuelta + 1}`
+      const abierta = await leer(e.id)
+      const [cierre, correccion] = await Promise.allSettled([
+        prisma.$transaction(tx => cerrarEntrada(tx, abierta, { clockOutTime: cdmx('18:00', dia) })),
+        corregir(e, [cdmx('14:00', dia), cdmx('14:30', dia)]),
+      ])
+      expect(cierre.status).toBe('fulfilled')
+      const quedo = await leer(e.id)
+      const minutos = quedo.breaks.reduce((t, b) => t + (+b.endTime! - +b.startTime) / 60_000, 0)
+      expect([Number(quedo.totalHours), quedo.breakMinutes, quedo.status]).toEqual([9 - minutos / 60, minutos, 'CLOCKED_OUT'])
+      if (correccion.status === 'fulfilled') expect(minutos).toBe(30)
+      else expect(correccion.reason).toMatchObject({ statusCode: 409 })
+    }
   })
 })

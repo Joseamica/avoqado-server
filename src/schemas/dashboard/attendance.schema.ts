@@ -216,8 +216,8 @@ const horaDelDescanso = z.string().datetime({ message: 'La hora del descanso deb
 export const CorregirDescansoSchema = z.object({
   params: z.object({ venueId: z.string().cuid(), timeEntryId: z.string().cuid(), breakId: z.string().cuid() }),
   body: z.object({
-    /** Lo que tenía enfrente: si ya cambió, no se pisa. `endTime: null` = sin terminar. */
-    antes: z.object({ startTime: horaDelDescanso, endTime: horaDelDescanso.nullable() }),
+    /** La versión del descanso que tenía enfrente (su `updatedAt`): si ya cambió, no se pisa. */
+    visto: horaDelDescanso,
     /** null = quitarlo. */
     despues: z.object({ startTime: horaDelDescanso, endTime: horaDelDescanso }).nullable(),
     motivo: z

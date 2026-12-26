@@ -29,12 +29,14 @@ const montar = (scopes = ['mcp:read', 'mcp:write']) => {
 const INICIO = new Date('2026-12-15T20:00:20.000Z')
 const pedido = { venueId: 'v1', timeEntryId: 'te1', breakId: 'b1', end: '2026-12-15T14:30', reason: 'Olvidó terminarlo' }
 const FIN = new Date('2026-12-15T20:30:00.000Z')
+const VISTO = new Date('2026-12-15T20:00:21.123Z')
 
 beforeEach(() => {
   jest.clearAllMocks()
   mockDescanso.mockResolvedValue({
     startTime: INICIO,
     endTime: null,
+    updatedAt: VISTO,
     timeEntry: { staff: { firstName: 'Raúl', lastName: 'Prueba' }, venue: { timezone: 'America/Mexico_City' } },
   })
   mockCorregir.mockResolvedValue({ timeEntryId: 'te1', totalHours: 8.5, breakMinutes: 30, repetida: false })
@@ -57,7 +59,7 @@ it('primero enseña de quién, cómo estaba y cómo queda; al confirmar se escri
     venueId: 'v1',
     timeEntryId: 'te1',
     breakId: 'b1',
-    antes: { startTime: INICIO, endTime: null },
+    visto: VISTO,
     despues: { startTime: INICIO, endTime: FIN }, // el inicio que no se tocó conserva sus segundos
     motivo: 'Olvidó terminarlo',
     actorStaffId: 'gerente-1',
@@ -71,7 +73,7 @@ it('quitar manda null; y con horas a la vez, o sin decir nada, no se adivina', a
   const { preview } = await pide(quitar)
   expect(preview.despues).toBe('sin ese descanso')
   await pide({ ...quitar, confirm: true, revision: preview.revision })
-  expect(mockCorregir).toHaveBeenCalledWith(expect.objectContaining({ despues: null, antes: { startTime: INICIO, endTime: null } }))
+  expect(mockCorregir).toHaveBeenCalledWith(expect.objectContaining({ despues: null, visto: VISTO }))
   for (const mal of [
     { ...pedido, remove: true },
     { ...pedido, end: undefined },

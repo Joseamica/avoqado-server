@@ -206,12 +206,12 @@ export async function corregirSalidaOlvidada(req: Request, res: Response, next: 
 export async function corregirDescanso(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const { userId } = (req as any).authContext
-    const { antes, despues, motivo } = req.body
+    const { visto, despues, motivo } = req.body
     const result = await descansoCorregidoService.corregirDescanso({
       venueId: req.params.venueId,
       timeEntryId: req.params.timeEntryId,
       breakId: req.params.breakId,
-      antes: { startTime: new Date(antes.startTime), endTime: antes.endTime && new Date(antes.endTime) },
+      visto: new Date(visto),
       despues: despues && { startTime: new Date(despues.startTime), endTime: new Date(despues.endTime) },
       motivo,
       actorStaffId: userId,

@@ -328,13 +328,14 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
           salidaOlvidada: true,
           agregadaAMano: true,
           notes: true,
-          breaks: { select: { id: true, startTime: true, endTime: true }, orderBy: { startTime: 'asc' }, take: 50 },
+          breaks: { select: { id: true, startTime: true, endTime: true, corregidoAt: true }, orderBy: { startTime: 'asc' }, take: 50 },
           staff: { select: { firstName: true, lastName: true } },
         },
         orderBy: { clockInTime: 'desc' },
         take: limit ?? 100,
       })
 
+      const { descansoQuitado } = await import('../../services/dashboard/descansoCorregido.service')
       return text({
         venueId,
         // A qué hora se da por olvidada una salida en esta sucursal (la elige en Equipo → Asistencia; de fábrica, 04:00).
@@ -347,7 +348,7 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
           clockOut: r.clockOutTime,
           hours: r.totalHours == null ? null : Number(r.totalHours),
           breakMinutes: r.breakMinutes ?? 0,
-          breaks: r.breaks.map(b => ({ breakId: b.id, start: b.startTime, end: b.endTime })), // end null = sin terminar
+          breaks: r.breaks.filter(b => !descansoQuitado(b)).map(b => ({ breakId: b.id, start: b.startTime, end: b.endTime })), // end null = sin terminar
           stillIn: r.clockOutTime === null,
           autoClosedBySystem: r.autoClockOut,
           // «Salida olvidada · revisar»: no marcó salida y el sistema la cerró (con la salida de su horario o en 0 h).
@@ -442,6 +443,7 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
         select: {
           startTime: true,
           endTime: true,
+          updatedAt: true,
           timeEntry: { select: { staff: { select: { firstName: true, lastName: true } }, venue: { select: { timezone: true } } } },
         },
       })
@@ -459,10 +461,10 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
       const fin = end ? horas.fechas[horas.fechas.length - 1].toJSDate() : b.endTime
       if (!remove && !fin) return text({ ok: false, error: 'Ese descanso sigue sin terminar: di a qué hora terminó (end).' })
 
-      const vista = `${b.startTime.toISOString()}/${b.endTime?.toISOString() ?? ''}`
+      const vista = b.updatedAt.toISOString()
       // Se escribe contra lo que se confirmó, no contra lo de ahora: el servicio dice si ya estaba hecho o si cambió.
-      const [vioInicio, vioFin] = (revision ?? '').split('/').map(d => new Date(d))
-      if (!confirm || !revision || Number.isNaN(+vioInicio)) {
+      const visto = new Date(revision ?? '')
+      if (!confirm || Number.isNaN(+visto)) {
         const nombre = `${b.timeEntry.staff.firstName} ${b.timeEntry.staff.lastName}`.trim()
         const f = (d: Date | null) => (d ? DateTime.fromJSDate(d, { zone }).toFormat('dd/MM/yyyy HH:mm') : 'sin terminar')
         const antes = `${f(b.startTime)} a ${f(b.endTime)}`
@@ -479,7 +481,7 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
         venueId,
         timeEntryId,
         breakId,
-        antes: { startTime: vioInicio, endTime: vioFin && !Number.isNaN(+vioFin) ? vioFin : null },
+        visto,
         despues: remove ? null : { startTime: inicio, endTime: fin! },
         motivo: reason,
         actorStaffId: scope.staffId,
