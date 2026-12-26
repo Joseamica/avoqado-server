@@ -1690,7 +1690,7 @@
       ]
     },
     "dashboard/ventas/ver-pedidos": {
-      "sha256": "54f5f66ce33b8005093ee68915f0fb5dea49009881e5f87c3ab5a29d1d4ad40f",
+      "sha256": "f39e09889c6459b8eab13091c38651a7851ceca4dfe43ce16172d146489afe20",
       "requiredPermissions": [
         "orders:read"
       ]

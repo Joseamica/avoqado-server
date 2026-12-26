@@ -38,6 +38,8 @@ keywords:
   - cuentas abiertas
   - mesas abiertas
   - cuentas sin cobrar
+  - lista en pausa
+  - no salen las ventas nuevas
 ---
 
 ## Antes de empezar
@@ -75,7 +77,7 @@ Qué entra y qué no en **Con productos cancelados**:
 
 ## Problemas frecuentes
 
-Si falta una venta, revisa el local activo, el rango de fechas y filtros aplicados. Si es una cuenta que nadie ha cobrado, búscala en **Activos**. Si el total no coincide con pagos, verifica descuentos, cargo por servicio, propina, impuestos o cancelaciones. Si una venta aparece sin pago, puede estar pendiente, cancelado o provenir de un flujo que todavía no cerró cobro.
+Si falta una venta, revisa el local activo, el rango de fechas y filtros aplicados. Si es una cuenta que nadie ha cobrado, búscala en **Activos**. Si no salen las ventas nuevas y arriba de la lista dice **Lista en pausa mientras la revisas: no salen ventas nuevas ni cambios**, toca **Actualizar y volver arriba**: la lista deja de moverse sola en cuanto bajas, para que no se te pierda ninguna venta. Si el total no coincide con pagos, verifica descuentos, cargo por servicio, propina, impuestos o cancelaciones. Si una venta aparece sin pago, puede estar pendiente, cancelado o provenir de un flujo que todavía no cerró cobro.
 
 ## Cómo interpretar el detalle
 
