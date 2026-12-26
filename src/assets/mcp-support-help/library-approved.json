@@ -1327,7 +1327,7 @@
       ]
     },
     "dashboard/reembolsos/reembolsar-un-pago": {
-      "sha256": "1e657f4bd49b4c2669215a42d9cfa358d7fcda76dcbbe3ac312d878fbb175ac4",
+      "sha256": "11bd1cf96840d4c1877872ade0dd48f9b9e3a9618325afeab443d40c07512412",
       "requiredPermissions": [
         "payments:refund"
       ]
