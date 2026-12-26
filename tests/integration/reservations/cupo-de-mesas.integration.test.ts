@@ -599,6 +599,16 @@ describe('quién está sentado ahora', () => {
     expect(motivo(await reservar(2, h(20, 45)))).toEqual(NO_CABE)
   })
 
+  it('… y si llegaron menos y el MESERO lo corrigió, son los que dijo él: la otra mesa se ofrece', async () => {
+    const [a, b] = await mesas([4, 6, 2])
+    await ajustes({ tableDurationMin: null })
+    const suya = await fila(await reservar(6, h(18)))
+    await ponerMesa(await reservar(6, h(20, 30)), b.id)
+    son(20, 31)
+    await sentar(a.id, h(18, 5), 4, suya.id)
+    expect(await horas(2)).toContain(iso(20, 45))
+  })
+
   it('… y al revés: una pareja en la mesa de 8 no se cuenta como 8 (r7 #1)', async () => {
     const [grande] = await mesas([8, 2])
     const suya = await fila(await reservar(2, h(18)))

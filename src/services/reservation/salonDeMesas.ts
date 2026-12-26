@@ -75,7 +75,7 @@ async function leerMesas(client: Cliente, venueId: string) {
         mesa: id,
         desde: (cuenta?.clientCreatedAt ?? cuenta?.createdAt ?? updatedAt).getTime(),
         /** 0 es «Sin comensales»: no dice cuántos son. La que abre «Llegó» tampoco, pero sí de qué reserva es. */
-        personas: Math.max(cuenta?.covers ?? 0, cuenta?.reservation?.partySize ?? 0) || null,
+        personas: cuenta?.covers || cuenta?.reservation?.partySize || null,
         capacity,
         reserva: cuenta?.reservationId ?? null,
       })),
