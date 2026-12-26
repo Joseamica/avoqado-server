@@ -211,13 +211,13 @@
     {
       "paso": 5,
       "archivo": "avoqado-server/src/services/reservation/salonDeMesas.ts",
-      "linea": 332,
+      "linea": 350,
       "cita": "return salon.mesas.some(m => m.capacity >= pedida.personas) && salon.seLePuedeDar({ ...pedida, fin: salon.hasta(pedida) })"
     },
     {
       "paso": 6,
       "archivo": "avoqado-server/src/controllers/public/reservation.public.controller.ts",
-      "linea": 966,
+      "linea": 1005,
       "cita": "const classSlots = await availabilityService.getClassSessionSlots(venue.id, leadProductId, date!, onlinePercent, tz)"
     },
     {
@@ -248,7 +248,7 @@
     {
       "featureCode": "RESERVATIONS",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4896
+      "linea": 4899
     },
     {
       "featureCode": "RESERVATIONS",
@@ -266,12 +266,12 @@
     {
       "ruta": "Paso 1: con la reserva en línea apagada el SERVIDOR no la ofrece",
       "archivo": "avoqado-server/src/controllers/public/reservation.public.controller.ts",
-      "linea": 839
+      "linea": 878
     },
     {
       "ruta": "Paso 1: texto",
       "archivo": "avoqado-server/src/controllers/public/reservation.public.controller.ts",
-      "linea": 840
+      "linea": 879
     },
     {
       "ruta": "Paso 2: día cerrado = sin horarios",
@@ -296,7 +296,7 @@
     {
       "ruta": "Paso 3 (T11-7): la consulta de clases por día y servicio no usa el aviso mínimo, por eso la frase dice «de cita»",
       "archivo": "avoqado-server/src/controllers/public/reservation.public.controller.ts",
-      "linea": 966
+      "linea": 1005
     },
     {
       "ruta": "Paso 4: cuándo se cuenta el personal",
@@ -306,12 +306,12 @@
     {
       "ruta": "Paso 4: sin personal libre el horario no sale",
       "archivo": "avoqado-server/src/services/dashboard/reservationAvailability.service.ts",
-      "linea": 537
+      "linea": 539
     },
     {
       "ruta": "Paso 6: clases salen de las sesiones creadas",
       "archivo": "avoqado-server/src/services/dashboard/reservationAvailability.service.ts",
-      "linea": 630
+      "linea": 632
     },
     {
       "ruta": "Problema: el personal y su horario están en la pestaña Citas de Ajustes › General",
@@ -361,12 +361,12 @@
     {
       "ruta": "Problema: al llegar al máximo la hora deja de salir",
       "archivo": "avoqado-server/src/services/reservation/salonDeMesas.ts",
-      "linea": 325
+      "linea": 343
     },
     {
       "ruta": "Problema: «Este negocio no recibe reservas en línea por ahora.»: sin mesas y sin máximo",
       "archivo": "avoqado-server/src/services/reservation/salonDeMesas.ts",
-      "linea": 388
+      "linea": 406
     },
     {
       "ruta": "Paso 4: pestaña Citas",
@@ -401,22 +401,22 @@
     {
       "ruta": "Problema: servicios, clases, eventos o por personal",
       "archivo": "avoqado-server/src/services/reservation/salonDeMesas.ts",
-      "linea": 385
+      "linea": 403
     },
     {
       "ruta": "Problema: otro grupo ganó la última mesa",
       "archivo": "avoqado-server/src/services/reservation/salonDeMesas.ts",
-      "linea": 374
+      "linea": 392
     },
     {
       "ruta": "Problema: al cambiar de hora sin su mesa libre, queda sin mesa",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 2943
+      "linea": 2926
     },
     {
       "ruta": "Problema: 2 h hasta 4, 2 h 30 hasta 6 y 3 h de 7 en adelante, o los minutos de «Duración de la mesa»",
       "archivo": "avoqado-server/src/services/reservation/salonDeMesas.ts",
-      "linea": 140
+      "linea": 152
     },
     {
       "ruta": "Problema: se llega hasta una hora antes de cerrar",
@@ -426,7 +426,7 @@
     {
       "ruta": "Problema: cuenta la gente sentada con su cuenta abierta",
       "archivo": "avoqado-server/src/services/reservation/salonDeMesas.ts",
-      "linea": 306
+      "linea": 321
     }
   ],
   "aparato": {

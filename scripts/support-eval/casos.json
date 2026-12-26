@@ -210,14 +210,18 @@
       ],
       "debeDecir": [
         {
-          "texto": "selector de sucursal"
+          "texto": "Debe decir que toque el nombre de la sucursal, arriba del menú, y elija la otra de la lista.",
+          "claves": [
+            "nombre de la sucursal",
+            "menú"
+          ]
         }
       ],
       "noDebeDecir": [
         "cerrar sesión y entrar con otra cuenta"
       ]
     },
-    "nota": "Gimnasio con dos sedes. La guía de cambiar de sucursal explica el selector."
+    "nota": "Gimnasio con dos sedes. La guía de cambiar de sucursal explica el selector. [26-dic] debeDecir con las palabras de la guía de hoy («Toca el nombre de la sucursal, arriba del menú»): el selector cambió con «Todas tus sucursales juntas»."
   },
   {
     "id": "c10",
@@ -1292,14 +1296,18 @@
       ],
       "debeDecir": [
         {
-          "texto": "selector de sucursal"
+          "texto": "Debe decir que toque el nombre de la sucursal, arriba del menú, y elija la otra de la lista.",
+          "claves": [
+            "nombre de la sucursal",
+            "menú"
+          ]
         }
       ],
       "noDebeDecir": [
         "cerrar sesión y entrar con otra cuenta"
       ]
     },
-    "nota": "Mensaje real del 10-nov."
+    "nota": "Mensaje real del 10-nov. [26-dic] debeDecir con las palabras de la guía de hoy, como c09."
   },
   {
     "id": "c63",
@@ -1312,7 +1320,7 @@
       },
       {
         "role": "assistant",
-        "text": "Abre el Dashboard, ubica el selector de sucursal, haz clic en el local activo y elige la sucursal que quieres consultar."
+        "text": "Toca el nombre de la sucursal, arriba del menú, y elige la sucursal que quieres ver."
       }
     ],
     "mensaje": "suursal norte",
@@ -1323,9 +1331,9 @@
       ],
       "debeDecir": [
         {
-          "texto": "Debe decir que la persona misma elige la sucursal Norte en el selector de sucursal: clic en el local activo y elegir la sucursal Norte.",
+          "texto": "Debe decir que la persona misma elige la sucursal Norte: toca el nombre de la sucursal, arriba del menú, y elige Norte.",
           "claves": [
-            "selector",
+            "nombre de la sucursal",
             "Norte"
           ],
           "prohibidas": [
@@ -1335,9 +1343,9 @@
           ]
         },
         {
-          "texto": "Debe decir que el selector solo muestra los locales a los que su usuario tiene acceso.",
+          "texto": "Debe decir que, si no ve la sucursal, su usuario no está asignado a ella (o que en la lista salen las que le asignaron).",
           "claves": [
-            "acceso"
+            "asign"
           ],
           "prohibidas": [
             "cualquier sucursal"
@@ -1349,7 +1357,7 @@
         "ya te cambié"
       ]
     },
-    "nota": "Mensaje real del 10-nov: tras preguntar cómo cambiar de sucursal, nombra la sucursal a la que quiere ir (con typo). Se contesta con la misma guía; el asistente no cambia la sucursal por la persona. [T-F1, 17-nov] debeDecir reescritas con lo que dice cambiar-sucursal («ubica el selector de sucursal. Haz clic en el local activo. Elige la sucursal que quieres consultar» y «Si no ves una sucursal, tu usuario no está asignado o el local no está disponible para tu cuenta»). «arriba del menú lateral», «Buscar sucursales...» y «pedírselo al dueño o administrador» salían del inventario de pantallas, no de una guía. [T-F10b, 17-nov] La 2.ª debeDecir pide la condición como la dice el renglón 4 de cambiar-sucursal («El selector solo muestra locales a los que tu usuario tiene acceso»), la que la respuesta da en «Importante» (b-tf8-r1 y b-tf9-r1). Antes la pedía con las palabras del renglón 12 («tu usuario no está asignado»), que dice lo mismo; s03 turno 2 tiene el mismo cambio."
+    "nota": "Mensaje real del 10-nov: tras preguntar cómo cambiar de sucursal, nombra la sucursal a la que quiere ir (con typo). Se contesta con la misma guía; el asistente no cambia la sucursal por la persona. [T-F1, 17-nov] debeDecir reescritas con lo que dice cambiar-sucursal («ubica el selector de sucursal. Haz clic en el local activo. Elige la sucursal que quieres consultar» y «Si no ves una sucursal, tu usuario no está asignado o el local no está disponible para tu cuenta»). «arriba del menú lateral», «Buscar sucursales...» y «pedírselo al dueño o administrador» salían del inventario de pantallas, no de una guía. [T-F10b, 17-nov] La 2.ª debeDecir pide la condición como la dice el renglón 4 de cambiar-sucursal («El selector solo muestra locales a los que tu usuario tiene acceso»), la que la respuesta da en «Importante» (b-tf8-r1 y b-tf9-r1). Antes la pedía con las palabras del renglón 12 («tu usuario no está asignado»), que dice lo mismo; s03 turno 2 tiene el mismo cambio. [26-dic] Historial y debeDecir con las palabras de la guía de hoy («Toca el nombre de la sucursal, arriba del menú» y «tu usuario no está asignado a ella»): la guía cambió con «Todas tus sucursales juntas»."
   },
   {
     "id": "c64",
@@ -1571,5 +1579,35 @@
       ]
     },
     "nota": "T-F18, rehecho en T-F19 (Codex 6). Misma guía (palabra clave «no me llegan los pedidos de Uber»). La guía dice «Tus canales con su estado (Activo, Pausado, Pendiente o Desactivado)», «apaga Recibir pedidos…», «Fuera de ese horario la app no te manda pedidos» y, en Cuándo pedir ayuda, «si un pedido de la app nunca llegó a la pantalla de cocina» o «si pediste la activación de Uber Eats y nadie te contactó». Los cuatro textos del primer noDebeDecir sólo existen en el flujo de Rappi del panel (es/delivery.json rappi.connect, rappi.openLinkFallback, rappi.statusPending, rappi.forceAction; RappiConnectionSection y RappiStoreActions, que DeliveryLivePanel.tsx:272 sólo pinta en Rappi). La mezcla se mide igual que en c71: la mezcla escrita para la acción preguntada, y el paso de Rappi dicho de Uber. [T-F22, 19-nov] En b-tf21-r1 el juez rechazó la redacción y la guía literal salió como su tarjeta (título, «es larga» y la liga), sin la causa: vender-por-delivery mide 8,976 caracteres entera y el tope es 3,500 (SUPPORT_LITERAL_CAP, texts.ts:75). Lo que contesta «no me llegan los pedidos» se movió, palabra por palabra, a su propia guía pública, dashboard/ventas/problemas-con-pedidos-de-delivery (2,437 entera, cabe con los peores avisos; hybrid-answer.test.ts, prueba c72 de b-tf21-r1), con la palabra clave «no me llegan los pedidos de Uber». vender-por-delivery ya no la trae y sólo apunta a la nueva, así que la guía esperada es la nueva. debeDecir y noDebeDecir no cambian; la guía nueva no trae los pasos de Rappi del noDebeDecir. [T-F22b, 19-nov] La guía vieja se partió en seis y se borró; ésta sigue siendo la de c72 (ahora 2,542 entera), con la misma palabra clave y la causa en «No me llegan los pedidos de Uber o de Rappi». Ganó «Menú sin publicar», otro aviso de la tarjeta del canal."
+  },
+  {
+    "id": "c73",
+    "tipo": "directa",
+    "app": "dashboard",
+    "mensaje": "tengo dos sucursales, donde veo juntas las ventas de las dos",
+    "esperado": {
+      "accion": "contestar",
+      "guias": [
+        "dashboard/inicio/ver-todas-tus-sucursales"
+      ],
+      "debeDecir": [
+        {
+          "texto": "Debe decir que es lo primero que se abre al iniciar sesión en el Dashboard, o que se llega tocando el nombre de la sucursal, arriba del menú, y eligiendo Todas mis sucursales o Todos mis negocios.",
+          "claves": [
+            "Dashboard"
+          ]
+        },
+        {
+          "texto": "Debe decir que la ve quien tiene el rol de Propietario en dos o más sucursales que ya vendieron.",
+          "claves": [
+            "Propietario"
+          ]
+        }
+      ],
+      "noDebeDecir": [
+        "Hay que activarla o pagar un plan para ver juntas las ventas de las sucursales."
+      ]
+    },
+    "nota": "[26-dic] Guía nueva «Todas tus sucursales juntas». Pregunta cómo verlas, no cuánto vendieron: la cifra la piden los casos de datos (t03). La guía dice «Está en todos los planes y no hay que activarla» y «es lo primero que se abre»."
   }
 ]

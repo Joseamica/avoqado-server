@@ -538,8 +538,11 @@ export interface SalesSummaryFilters {
   diaDeNegocio?: boolean
 }
 
-/** Carril F2: contra qué se compara el Resumen de ventas (`salesSummaryComparar.ts`). */
-export type CompararCon = 'previous_period' | 'previous_year'
+/**
+ * Carril F2: contra qué se compara el Resumen de ventas (`salesSummaryComparar.ts`). `same_weekday` (el mismo día de la semana pasada) es
+ * sólo del panel de varios negocios: el Resumen no lo ofrece (`OPCIONES_DE_COMPARAR`).
+ */
+export type CompararCon = 'previous_period' | 'previous_year' | 'same_weekday'
 
 /** Round money to cents — keeps API/MCP payloads free of float-accumulation noise. */
 const round2 = (n: number): number => Math.round(n * 100) / 100

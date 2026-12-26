@@ -10071,6 +10071,24 @@
         "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3"
       }
     ],
+    "avoqado-android:avoqado-server/src/services/reservation/anticipoDelPersonal.service.ts": [
+      {
+        "pagina": "android/clientes/agregar-cliente-a-la-venta",
+        "sourceRef": "7d6ae5220613c443e2a39336672e5baa336ab036"
+      },
+      {
+        "pagina": "android/reservas/anticipo-sin-usar",
+        "sourceRef": "7d6ae5220613c443e2a39336672e5baa336ab036"
+      },
+      {
+        "pagina": "windows/clientes/agregar-cliente-a-la-venta",
+        "sourceRef": "7d6ae5220613c443e2a39336672e5baa336ab036"
+      },
+      {
+        "pagina": "windows/reservas/anticipo-sin-usar",
+        "sourceRef": "7d6ae5220613c443e2a39336672e5baa336ab036"
+      }
+    ],
     "avoqado-android:avoqado-server/src/services/reservation/checkIn.service.ts": [
       {
         "pagina": "android/reservas/anticipo-sin-usar",
@@ -10109,6 +10127,16 @@
         "sourceRef": "094e738c935dfe792709d1f05b594a8602719e2a"
       }
     ],
+    "avoqado-android:avoqado-server/src/services/reservation/decisionDelDeposito.ts": [
+      {
+        "pagina": "android/reservas/cancelar-o-reagendar-cita",
+        "sourceRef": "094e738c935dfe792709d1f05b594a8602719e2a"
+      },
+      {
+        "pagina": "windows/reservas/cancelar-o-reagendar-cita",
+        "sourceRef": "094e738c935dfe792709d1f05b594a8602719e2a"
+      }
+    ],
     "avoqado-android:avoqado-server/src/services/reservation/preguntaDelAnticipo.ts": [
       {
         "pagina": "android/clientes/agregar-cliente-a-la-venta",
@@ -10119,12 +10147,20 @@
         "sourceRef": "7d6ae5220613c443e2a39336672e5baa336ab036"
       },
       {
+        "pagina": "android/reservas/cancelar-o-reagendar-cita",
+        "sourceRef": "094e738c935dfe792709d1f05b594a8602719e2a"
+      },
+      {
         "pagina": "windows/clientes/agregar-cliente-a-la-venta",
         "sourceRef": "7d6ae5220613c443e2a39336672e5baa336ab036"
       },
       {
         "pagina": "windows/reservas/anticipo-sin-usar",
         "sourceRef": "7d6ae5220613c443e2a39336672e5baa336ab036"
+      },
+      {
+        "pagina": "windows/reservas/cancelar-o-reagendar-cita",
+        "sourceRef": "094e738c935dfe792709d1f05b594a8602719e2a"
       }
     ],
     "avoqado-android:avoqado-server/src/services/reservation/reservationPrepaymentPredicates.ts": [
@@ -10364,6 +10400,16 @@
       }
     ],
     "avoqado-android:avoqado-web-dashboard/src/locales/es/reports.json": [
+      {
+        "pagina": "android/reservas/atender-una-cita",
+        "sourceRef": "094e738c935dfe792709d1f05b594a8602719e2a"
+      },
+      {
+        "pagina": "windows/reservas/atender-una-cita",
+        "sourceRef": "094e738c935dfe792709d1f05b594a8602719e2a"
+      }
+    ],
+    "avoqado-android:avoqado-web-dashboard/src/locales/es/reservations.json": [
       {
         "pagina": "android/reservas/atender-una-cita",
         "sourceRef": "094e738c935dfe792709d1f05b594a8602719e2a"
@@ -12879,6 +12925,12 @@
         "sourceRef": "8c0f0216a97f908779c261fff336782340057d12"
       }
     ],
+    "avoqado-tpv:avoqado-server/src/services/reservation/anticipoDelPersonal.service.ts": [
+      {
+        "pagina": "tpv/ventas/vender-con-cobrar",
+        "sourceRef": "27dfdeef3121fd300c3b4e699297fe3d6f8984ea"
+      }
+    ],
     "avoqado-tpv:avoqado-server/src/services/shared/cargoPorRenglones.ts": [
       {
         "pagina": "tpv/mesas/descuento-en-la-cuenta-de-la-mesa",
@@ -13000,7 +13052,7 @@
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/auth/presentation/AppState.kt": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt": [
@@ -13018,7 +13070,7 @@
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/core/data/local/SecureStorage.kt": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsViewModel.kt": [
@@ -13052,13 +13104,13 @@
       },
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt": [
@@ -13070,7 +13122,7 @@
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/settings/MoreMenuViewModel.kt": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/tpvsettings/data/TpvSettingsRepository.kt": [
@@ -13097,6 +13149,12 @@
         "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
+    "avoqado-web-dashboard:avoqado-booking-widget/src/components/ManageBooking.tsx": [
+      {
+        "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-booking-widget/src/components/ui/PaqueteExtras.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
@@ -13111,6 +13169,10 @@
       {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
         "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+      },
+      {
+        "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       }
     ],
     "avoqado-web-dashboard:avoqado-booking-widget/src/lib/credits.ts": [
@@ -13129,6 +13191,12 @@
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
         "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-booking-widget/src/lib/politica.ts": [
+      {
+        "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       }
     ],
     "avoqado-web-dashboard:avoqado-booking-widget/src/order/components/CartScreen.tsx (rama feat/hza5bfc2b4-d1, 12b4ed1)": [
@@ -13247,6 +13315,10 @@
         "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       },
       {
+        "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
+      },
+      {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
         "sourceRef": "6ad4470016d0de60d787f8f3adb207e6409441dc"
       }
@@ -13254,7 +13326,7 @@
     "avoqado-web-dashboard:avoqado-server/src/controllers/tpv/heartbeat.tpv.controller.ts": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/controllers/tpv/sync.tpv.controller.ts": [
@@ -13293,10 +13365,16 @@
         "sourceRef": "d4297b0fae792acaa0d39590f9f51ea4bfd071cc"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/jobs/reservation-auto-no-show.job.ts": [
+      {
+        "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/jobs/reservation-checkout-sweep.job.ts": [
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
-        "sourceRef": "f6b31b00c7291f81cf48d6b534ea275bab6763e2"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/lib/permissions.ts": [
@@ -13463,6 +13541,10 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
       {
+        "pagina": "dashboard/equipo/agregar-checada",
+        "sourceRef": "1ef56c1379d28800c4dd5262b2c9906c88b5db55"
+      },
+      {
         "pagina": "dashboard/equipo/editar-persona",
         "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
       },
@@ -13584,7 +13666,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/anticipo-sin-usar",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
@@ -13592,19 +13674,23 @@
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
-        "sourceRef": "f6b31b00c7291f81cf48d6b534ea275bab6763e2"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
         "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       },
       {
+        "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
+      },
+      {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/pedir-anticipo-de-una-cita",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
@@ -13612,7 +13698,7 @@
       },
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       },
       {
         "pagina": "dashboard/turnos/editar-o-eliminar-turno",
@@ -13662,7 +13748,7 @@
       },
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "06106697aa4a9584fa1927c7977cb0071b0c0167"
+        "sourceRef": "56518a2cb8b0baaa1007348002ff260795156a37"
       },
       {
         "pagina": "dashboard/inventario/crear-receta",
@@ -13765,16 +13851,12 @@
     ],
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/reservation.routes.ts": [
       {
-        "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "8121e3dd714bbb5ffaa12bc7dc9ec61fb0a0ff9f"
-      },
-      {
         "pagina": "dashboard/reservaciones/agregar-a-lista-de-espera",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
       {
         "pagina": "dashboard/reservaciones/anticipo-sin-usar",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
@@ -13782,7 +13864,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
-        "sourceRef": "f6b31b00c7291f81cf48d6b534ea275bab6763e2"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
@@ -13790,11 +13872,11 @@
       },
       {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/pedir-anticipo-de-una-cita",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
@@ -13979,6 +14061,12 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/services/dashboard/checadaAgregada.service.ts": [
+      {
+        "pagina": "dashboard/equipo/agregar-checada",
+        "sourceRef": "1ef56c1379d28800c4dd5262b2c9906c88b5db55"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/classSession.dashboard.service.ts": [
       {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
@@ -14112,7 +14200,7 @@
       },
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/planState.service.ts": [
@@ -14167,20 +14255,20 @@
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/reservation.dashboard.service.ts": [
       {
-        "pagina": "dashboard/reservaciones/anticipo-sin-usar",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
-      },
-      {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
         "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
-        "sourceRef": "f6b31b00c7291f81cf48d6b534ea275bab6763e2"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
+      },
+      {
+        "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/pedir-anticipo-de-una-cita",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
@@ -14316,7 +14404,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/exchanges/exchangeTx.ts": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/financial-connections/financialConnection.service.ts": [
@@ -14464,7 +14552,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/mobile/auth.mobile.service.ts": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/mobile/cash-drawer.mobile.service.ts": [
@@ -14832,15 +14920,25 @@
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/anticipoDelPersonal.service.ts": [
       {
         "pagina": "dashboard/reservaciones/anticipo-sin-usar",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
+      },
+      {
+        "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/pedir-anticipo-de-una-cita",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/reservation/avisosDeClase.ts": [
+      {
+        "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/checkIn.service.ts": [
@@ -14850,19 +14948,19 @@
       },
       {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/citaPagada.service.ts": [
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
-        "sourceRef": "f6b31b00c7291f81cf48d6b534ea275bab6763e2"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/citaPorPagar.service.ts": [
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
-        "sourceRef": "f6b31b00c7291f81cf48d6b534ea275bab6763e2"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/createOrderFromReservation.ts": [
@@ -14888,13 +14986,37 @@
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/cuentaDeLaLlegada.ts": [
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
-        "sourceRef": "f6b31b00c7291f81cf48d6b534ea275bab6763e2"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/reservation/decisionDelDeposito.ts": [
+      {
+        "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
+      },
+      {
+        "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/noShowNotices.service.ts": [
       {
         "pagina": "dashboard/reservaciones/anticipo-sin-usar",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/reservation/preguntaDelAnticipo.ts": [
+      {
+        "pagina": "dashboard/reservaciones/anticipo-sin-usar",
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
+      },
+      {
+        "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
+      },
+      {
+        "pagina": "dashboard/reservaciones/deshacer-llegada",
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/reservationPrepaymentPredicates.ts": [
@@ -15058,19 +15180,19 @@
     "avoqado-web-dashboard:avoqado-server/src/services/terminal-payment.service.ts": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/tpv/auth.tpv.service.ts": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/venueSalesGuard.ts": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/wallet/redeemStampReward.service.ts": [
@@ -15116,7 +15238,7 @@
     "avoqado-web-dashboard:avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/core/data/repository/HeartbeatRepository.kt": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt (origin/main d13a442f)": [
@@ -15152,7 +15274,7 @@
     "avoqado-web-dashboard:avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/permissions/presentation/PermisoDeCobrar.kt": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:src/api.ts": [
@@ -15291,6 +15413,10 @@
         "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
       },
       {
+        "pagina": "dashboard/equipo/agregar-checada",
+        "sourceRef": "1ef56c1379d28800c4dd5262b2c9906c88b5db55"
+      },
+      {
         "pagina": "dashboard/equipo/editar-persona",
         "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
       },
@@ -15324,7 +15450,7 @@
       },
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "06106697aa4a9584fa1927c7977cb0071b0c0167"
+        "sourceRef": "56518a2cb8b0baaa1007348002ff260795156a37"
       },
       {
         "pagina": "dashboard/inventario/crear-receta",
@@ -15484,7 +15610,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/anticipo-sin-usar",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
@@ -15492,19 +15618,23 @@
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
-        "sourceRef": "f6b31b00c7291f81cf48d6b534ea275bab6763e2"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
         "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       },
       {
+        "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
+      },
+      {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/pedir-anticipo-de-una-cita",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
@@ -15524,7 +15654,7 @@
       },
       {
         "pagina": "dashboard/turnos/ver-turnos-de-caja",
-        "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa"
+        "sourceRef": "0527d65c4617a431ce99fbdb47da3ab7226070dd"
       }
     ],
     "avoqado-web-dashboard:src/components/alert-dialog.tsx": [
@@ -15656,7 +15786,7 @@
     "avoqado-web-dashboard:src/context/AuthContext.tsx": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:src/dashboard.tsx": [
@@ -15666,7 +15796,7 @@
       },
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:src/features/master-catalog/errors.ts": [
@@ -15759,6 +15889,12 @@
       {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
         "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+      }
+    ],
+    "avoqado-web-dashboard:src/locales/es/attendance.json": [
+      {
+        "pagina": "dashboard/equipo/agregar-checada",
+        "sourceRef": "1ef56c1379d28800c4dd5262b2c9906c88b5db55"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/availableBalance.json": [
@@ -16228,7 +16364,7 @@
     "avoqado-web-dashboard:src/locales/es/purchaseOrders.json": [
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "06106697aa4a9584fa1927c7977cb0071b0c0167"
+        "sourceRef": "56518a2cb8b0baaa1007348002ff260795156a37"
       },
       {
         "pagina": "dashboard/inventario/recibir-mercancia",
@@ -16289,6 +16425,10 @@
     ],
     "avoqado-web-dashboard:src/locales/es/reservations.json": [
       {
+        "pagina": "dashboard/reembolsos/reembolsar-un-pago",
+        "sourceRef": "8121e3dd714bbb5ffaa12bc7dc9ec61fb0a0ff9f"
+      },
+      {
         "pagina": "dashboard/reportes/asistencia-a-clases",
         "sourceRef": "832984e877159bf3d1325f1bd9f403b28d0063ac"
       },
@@ -16298,7 +16438,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/anticipo-sin-usar",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
@@ -16306,15 +16446,19 @@
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
-        "sourceRef": "f6b31b00c7291f81cf48d6b534ea275bab6763e2"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
         "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       },
       {
+        "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
+      },
+      {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/lista-de-una-clase",
@@ -16322,7 +16466,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/pedir-anticipo-de-una-cita",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
@@ -16428,7 +16572,7 @@
       },
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/shifts.json": [
@@ -16458,7 +16602,7 @@
       },
       {
         "pagina": "dashboard/turnos/ver-turnos-de-caja",
-        "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa"
+        "sourceRef": "0527d65c4617a431ce99fbdb47da3ab7226070dd"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/sidebar.json": [
@@ -16676,7 +16820,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/anticipo-sin-usar",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
@@ -16684,19 +16828,23 @@
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
-        "sourceRef": "f6b31b00c7291f81cf48d6b534ea275bab6763e2"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
         "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       },
       {
+        "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
+      },
+      {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/pedir-anticipo-de-una-cita",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
@@ -16720,7 +16868,7 @@
       },
       {
         "pagina": "dashboard/turnos/ver-turnos-de-caja",
-        "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa"
+        "sourceRef": "0527d65c4617a431ce99fbdb47da3ab7226070dd"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/team.json": [
@@ -16790,7 +16938,25 @@
       },
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Attendance/AgregarChecada.tsx": [
+      {
+        "pagina": "dashboard/equipo/agregar-checada",
+        "sourceRef": "1ef56c1379d28800c4dd5262b2c9906c88b5db55"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Attendance/Attendance.tsx": [
+      {
+        "pagina": "dashboard/equipo/agregar-checada",
+        "sourceRef": "1ef56c1379d28800c4dd5262b2c9906c88b5db55"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Attendance/PunctualityReport.tsx": [
+      {
+        "pagina": "dashboard/equipo/agregar-checada",
+        "sourceRef": "1ef56c1379d28800c4dd5262b2c9906c88b5db55"
       }
     ],
     "avoqado-web-dashboard:src/pages/AvailableBalance/AvailableBalance.tsx": [
@@ -16827,6 +16993,12 @@
       {
         "pagina": "dashboard/bancos/enviar-spei",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Businesses/components/PanelTable.tsx": [
+      {
+        "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:src/pages/Cfdi/CfdiConfiguracion.tsx": [
@@ -17174,7 +17346,7 @@
       },
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "06106697aa4a9584fa1927c7977cb0071b0c0167"
+        "sourceRef": "56518a2cb8b0baaa1007348002ff260795156a37"
       },
       {
         "pagina": "dashboard/inventario/recibir-mercancia",
@@ -17184,7 +17356,7 @@
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/PurchaseOrdersPage.tsx": [
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "06106697aa4a9584fa1927c7977cb0071b0c0167"
+        "sourceRef": "56518a2cb8b0baaa1007348002ff260795156a37"
       },
       {
         "pagina": "dashboard/inventario/recibir-mercancia",
@@ -17194,19 +17366,25 @@
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/components/CampoNumero.tsx": [
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "06106697aa4a9584fa1927c7977cb0071b0c0167"
+        "sourceRef": "56518a2cb8b0baaa1007348002ff260795156a37"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/components/CorreoAlProveedor.tsx": [
+      {
+        "pagina": "dashboard/inventario/crear-orden-de-compra",
+        "sourceRef": "56518a2cb8b0baaa1007348002ff260795156a37"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/components/EditPurchaseOrderFees.tsx": [
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "06106697aa4a9584fa1927c7977cb0071b0c0167"
+        "sourceRef": "56518a2cb8b0baaa1007348002ff260795156a37"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/components/POActions.tsx": [
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "06106697aa4a9584fa1927c7977cb0071b0c0167"
+        "sourceRef": "56518a2cb8b0baaa1007348002ff260795156a37"
       },
       {
         "pagina": "dashboard/inventario/recibir-mercancia",
@@ -17216,7 +17394,7 @@
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/components/PurchaseOrderSave.tsx": [
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "06106697aa4a9584fa1927c7977cb0071b0c0167"
+        "sourceRef": "56518a2cb8b0baaa1007348002ff260795156a37"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/components/PurchaseOrderWizard.tsx": [
@@ -17226,19 +17404,19 @@
       },
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "06106697aa4a9584fa1927c7977cb0071b0c0167"
+        "sourceRef": "56518a2cb8b0baaa1007348002ff260795156a37"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/duplicarOrden.ts": [
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "06106697aa4a9584fa1927c7977cb0071b0c0167"
+        "sourceRef": "56518a2cb8b0baaa1007348002ff260795156a37"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/impuestoDeLaOrden.ts": [
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "06106697aa4a9584fa1927c7977cb0071b0c0167"
+        "sourceRef": "56518a2cb8b0baaa1007348002ff260795156a37"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/RawMaterials.tsx": [
@@ -17300,7 +17478,7 @@
       },
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "06106697aa4a9584fa1927c7977cb0071b0c0167"
+        "sourceRef": "56518a2cb8b0baaa1007348002ff260795156a37"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/components/WasteLogDialog.tsx": [
@@ -17624,7 +17802,7 @@
     "avoqado-web-dashboard:src/pages/Organization/components/OrgTerminalDrawer.tsx": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:src/pages/Payment/AutofacturaPanel.tsx": [
@@ -17860,7 +18038,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/pedir-anticipo-de-una-cita",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
@@ -17879,20 +18057,20 @@
     ],
     "avoqado-web-dashboard:src/pages/Reservations/ReservationDetail.tsx": [
       {
-        "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "8121e3dd714bbb5ffaa12bc7dc9ec61fb0a0ff9f"
-      },
-      {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
         "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
-        "sourceRef": "f6b31b00c7291f81cf48d6b534ea275bab6763e2"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
+      },
+      {
+        "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/ReservationSettings.tsx": [
@@ -17912,7 +18090,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
-        "sourceRef": "f6b31b00c7291f81cf48d6b534ea275bab6763e2"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
@@ -17920,7 +18098,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/Waitlist.tsx": [
@@ -17932,13 +18110,33 @@
     "avoqado-web-dashboard:src/pages/Reservations/components/AnticipoCard.tsx": [
       {
         "pagina": "dashboard/reservaciones/pedir-anticipo-de-una-cita",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/components/CambiarDeClase.tsx": [
       {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
         "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Reservations/components/DestinoDelDeposito.tsx": [
+      {
+        "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Reservations/components/DevolverDeposito.tsx": [
+      {
+        "pagina": "dashboard/reembolsos/reembolsar-un-pago",
+        "sourceRef": "8121e3dd714bbb5ffaa12bc7dc9ec61fb0a0ff9f"
+      },
+      {
+        "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
+      },
+      {
+        "pagina": "dashboard/reservaciones/pedir-anticipo-de-una-cita",
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/components/EditAvailabilityDialog.tsx": [
@@ -17949,6 +18147,10 @@
     ],
     "avoqado-web-dashboard:src/pages/Reservations/components/EditClassSessionDialog.tsx": [
       {
+        "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
+      },
+      {
         "pagina": "dashboard/reservaciones/lista-de-una-clase",
         "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       }
@@ -17956,7 +18158,11 @@
     "avoqado-web-dashboard:src/pages/Reservations/components/PreguntaDelAnticipo.tsx": [
       {
         "pagina": "dashboard/reservaciones/anticipo-sin-usar",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
+      },
+      {
+        "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/components/ReservationStaffConfiguration.tsx": [
@@ -17975,6 +18181,16 @@
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
         "sourceRef": "6ad4470016d0de60d787f8f3adb207e6409441dc"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Reservations/destinoDelDeposito.ts": [
+      {
+        "pagina": "dashboard/reservaciones/anticipo-sin-usar",
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
+      },
+      {
+        "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       }
     ],
     "avoqado-web-dashboard:src/pages/Settings/Billing/History.tsx": [
@@ -18282,7 +18498,7 @@
       },
       {
         "pagina": "dashboard/turnos/ver-turnos-de-caja",
-        "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa"
+        "sourceRef": "0527d65c4617a431ce99fbdb47da3ab7226070dd"
       }
     ],
     "avoqado-web-dashboard:src/pages/Shift/Shifts.tsx": [
@@ -18296,7 +18512,7 @@
       },
       {
         "pagina": "dashboard/turnos/ver-turnos-de-caja",
-        "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa"
+        "sourceRef": "0527d65c4617a431ce99fbdb47da3ab7226070dd"
       }
     ],
     "avoqado-web-dashboard:src/pages/Shift/components/CashDrawerSection.tsx": [
@@ -18320,7 +18536,7 @@
       },
       {
         "pagina": "dashboard/turnos/ver-turnos-de-caja",
-        "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa"
+        "sourceRef": "0527d65c4617a431ce99fbdb47da3ab7226070dd"
       }
     ],
     "avoqado-web-dashboard:src/pages/Shift/components/CorrectCashCountDialog.tsx": [
@@ -18432,7 +18648,7 @@
       },
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:src/pages/Venue/Edit/ContactImages.tsx": [
@@ -18574,7 +18790,7 @@
       },
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "06106697aa4a9584fa1927c7977cb0071b0c0167"
+        "sourceRef": "56518a2cb8b0baaa1007348002ff260795156a37"
       },
       {
         "pagina": "dashboard/inventario/crear-receta",
@@ -18710,7 +18926,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/anticipo-sin-usar",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
@@ -18718,15 +18934,19 @@
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
-        "sourceRef": "f6b31b00c7291f81cf48d6b534ea275bab6763e2"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
         "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
       },
       {
+        "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
+      },
+      {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/lista-de-una-clase",
@@ -18734,7 +18954,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/pedir-anticipo-de-una-cita",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
@@ -18758,7 +18978,7 @@
       },
       {
         "pagina": "dashboard/turnos/ver-turnos-de-caja",
-        "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa"
+        "sourceRef": "0527d65c4617a431ce99fbdb47da3ab7226070dd"
       }
     ],
     "avoqado-web-dashboard:src/services/cfdi.service.ts": [
@@ -18808,7 +19028,7 @@
     "avoqado-web-dashboard:src/services/purchaseOrder.service.ts": [
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "06106697aa4a9584fa1927c7977cb0071b0c0167"
+        "sourceRef": "56518a2cb8b0baaa1007348002ff260795156a37"
       }
     ],
     "avoqado-web-dashboard:src/services/reports/salesSummary.service.ts": [
@@ -18824,7 +19044,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
-        "sourceRef": "f6b31b00c7291f81cf48d6b534ea275bab6763e2"
+        "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",

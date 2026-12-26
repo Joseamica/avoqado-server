@@ -235,7 +235,7 @@ const PURE_FUNCTIONS: ReadonlySet<string> = words(
     // conditional
     'coalesce nullif greatest least ' +
     // text
-    'lower upper initcap trim ltrim rtrim btrim length char_length character_length octet_length ' +
+    'lower upper initcap normalize trim ltrim rtrim btrim length char_length character_length octet_length ' +
     'bit_length substring substr left right concat concat_ws replace regexp_replace regexp_match ' +
     'regexp_matches regexp_split_to_array regexp_split_to_table split_part position strpos lpad rpad ' +
     'repeat reverse translate starts_with format overlay quote_ident quote_literal quote_nullable ' +

@@ -371,14 +371,19 @@ describe('cobroAceptadoDe / enLaCitaAceptado', () => {
     const anticipo = (extra: Record<string, unknown>) => ({
       depositRequestedAt: new Date(),
       depositStatus: 'PAID' as const,
+      depositPaidAt: new Date(),
       depositAmount: D(100),
       refundStatus: null,
       ...extra,
     })
     it.each([
-      ['sin anticipo', { depositRequestedAt: null, depositStatus: null, depositAmount: null }, 250],
-      ['🔴 hz:0e9fdf20:D6: el que pagó al reservar, ya devuelto: debe todo', { depositRequestedAt: null, depositStatus: 'REFUNDED' }, 650],
-      ['pendiente', { depositStatus: 'PENDING' }, 250],
+      ['sin anticipo', { depositRequestedAt: null, depositStatus: null, depositPaidAt: null, depositAmount: null }, 250],
+      [
+        '🔴 hz:0e9fdf20:D6: el que pagó al reservar, ya devuelto: debe todo',
+        { depositRequestedAt: null, depositStatus: 'REFUNDED', depositAmount: D(400) },
+        650,
+      ],
+      ['pendiente', { depositStatus: 'PENDING', depositPaidAt: null }, 250],
       ['pagado', {}, 150],
       ['pagado, a centavos', { depositAmount: D('100.05') }, 149.95],
       ['pagado y cubre todo', { depositAmount: D(250) }, null],

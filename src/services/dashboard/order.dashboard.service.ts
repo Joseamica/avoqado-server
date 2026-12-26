@@ -1156,12 +1156,13 @@ export async function settleOrder(
     '@/services/mobile/areaTicketV7.mobile.service'
   )
   // R65 b: lo que el cuerpo deja para después del commit nace DENTRO de cada intento y sale en el retorno.
-  const { settledAmount, postingId, settlementPaymentId, baseParaLealtad, sesionDeValesCerrada } = await withDeadlockRetry(
+  const { settledAmount, postingId, settlementPaymentId, baseParaLealtad, sesionDeValesCerrada, tableId } = await withDeadlockRetry(
     async tx => {
       let postingId: string | null = null
       let settlementPaymentId: string | null = null
       let baseParaLealtad = 0
       let sesionDeValesCerrada = false
+      let tableId: string | null = null
       const settledAmount = await (async () => {
         // 🔴 R11-8: PRIMERA sentencia, la jerarquía de vales (sesión → vales → venta; `null` sin sesión), antes del candado de la venta:
         // el orden de la finalización y del registrador de la terminal.
@@ -1182,6 +1183,7 @@ export async function settleOrder(
             status: true,
             thirdPartyCashDue: true,
             mergedIntoOrderId: true,
+            tableId: true,
           },
         })
         if (!fresh) return null
@@ -1234,6 +1236,8 @@ export async function settleOrder(
             paidAmount: fresh.total,
             remainingBalance: 0,
             version: { increment: 1 },
+            // Queda cerrada, como al cobrarla en la caja (hz:15ec4b14:D2): el barrido de pagadas-abiertas no alcanza una de más de 30 días.
+            ...(fresh.status !== 'COMPLETED' && { status: 'COMPLETED' as const, completedAt: new Date() }),
             // 🔴 Liquidar ES el momento en que la orden queda PAGADA: marca la elegibilidad de lealtad
             // igual que la PAX y el efectivo móvil (revisión del 5-sep-2026). Sin esta columna el
             // reconciliador (`loyalty-reconciliation.job`) nunca vería esta orden, y si la acreditación
@@ -1331,6 +1335,7 @@ export async function settleOrder(
         // R8 / Review Focus 3: liquidar desde el dashboard activa los sobres de una cuenta de tarjetas en esta transacción.
         await alQuedarPagadaEnTx(tx, { venueId, orderId, staffId: actorStaffId, items: itemsParaPosting })
         settlementPaymentId = settlementPayment.id
+        tableId = fresh.tableId
         // 🔴 R11-8: este vale ya tomó todos los renglones (también los del vale v7): la sesión deja de presentarse cobrable.
         if (vales) sesionDeValesCerrada = await cerrarSesionDeValesAlCerrarLaVenta(tx, vales.session, { venueId, orderId })
         // FT-GRAVES T2: el MISMO gancho de comisión que la terminal, con el dinero. El esquema decide a quién; sin persona, nada.
@@ -1338,7 +1343,7 @@ export async function settleOrder(
 
         return toSettle
       })()
-      return { settledAmount, postingId, settlementPaymentId, baseParaLealtad, sesionDeValesCerrada }
+      return { settledAmount, postingId, settlementPaymentId, baseParaLealtad, sesionDeValesCerrada, tableId }
     },
     { etiqueta: 'settleOrder', ...ORDER_LOCK_WAIT_BUDGET },
   )
@@ -1389,6 +1394,11 @@ export async function settleOrder(
       settledAmount: 0,
       message: 'Order has no pending balance to settle',
     }
+  }
+
+  if (tableId) {
+    const { liberarMesasLiquidadas } = await import('../tpv/table.tpv.service')
+    await liberarMesasLiquidadas(venueId, [tableId])
   }
 
   // 🔴 Lealtad: la MISMA regla que todos los canales de cobro (`awardLoyaltyForPaidOrder`), después

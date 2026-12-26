@@ -115,6 +115,8 @@ export async function getInvitationByToken(token: string) {
     roleDisplayName, // Custom role name from venue settings (if configured)
     organizationName: invitation.organization.name,
     venueName: invitation.venue?.name || null,
+    /** Dos sucursales del mismo negocio pueden llamarse igual: el panel abre ésta. */
+    venueId: invitation.venue?.id ?? null,
     inviterName: `${invitation.invitedBy.firstName} ${invitation.invitedBy.lastName}`,
     expiresAt: invitation.expiresAt.toISOString(),
     status: invitation.status,
