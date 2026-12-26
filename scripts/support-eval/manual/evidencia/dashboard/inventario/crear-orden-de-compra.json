@@ -221,43 +221,43 @@
       "cita": "\"saveDraft\": \"Guardar como Borrador\","
     },
     {
-      "paso": 6,
+      "paso": 5,
       "archivo": "src/pages/Inventory/PurchaseOrders/components/POActions.tsx",
       "linea": 475,
       "cita": "{t('wizard.submit')}"
     },
     {
-      "paso": 6,
+      "paso": 5,
       "archivo": "src/locales/es/purchaseOrders.json",
       "linea": 139,
       "cita": "\"submit\": \"Crear Orden\","
     },
     {
-      "paso": 7,
+      "paso": 6,
       "archivo": "src/pages/Inventory/PurchaseOrders/components/CorreoAlProveedor.tsx",
       "linea": 161,
       "cita": "{t('correo.mandarPorCorreo')}"
     },
     {
-      "paso": 7,
+      "paso": 6,
       "archivo": "src/locales/es/purchaseOrders.json",
       "linea": 171,
       "cita": "\"mandarPorCorreo\": \"Mandar por correo\","
     },
     {
-      "paso": 7,
+      "paso": 6,
       "archivo": "src/pages/Inventory/PurchaseOrders/components/CorreoAlProveedor.tsx",
       "linea": 191,
       "cita": "{sinTerminar ? t('correo.mandar') : t('common:retry')}"
     },
     {
-      "paso": 7,
+      "paso": 6,
       "archivo": "src/locales/es/purchaseOrders.json",
       "linea": 174,
       "cita": "\"mandar\": \"Mandar\","
     },
     {
-      "paso": 7,
+      "paso": 6,
       "archivo": "src/locales/es/purchaseOrders.json",
       "linea": 176,
       "cita": "\"enviado\": \"Correo enviado a {{correo}}\","
@@ -525,7 +525,7 @@
       "linea": 240
     },
     {
-      "ruta": "Paso 6: en un borrador, Crear Orden la confirma con la versión que se ve; sólo sale con el permiso de editar",
+      "ruta": "Paso 5: en un borrador, Crear Orden la confirma con la versión que se ve; sólo sale con el permiso de editar",
       "archivo": "src/pages/Inventory/PurchaseOrders/components/POActions.tsx",
       "linea": 473
     },
@@ -535,7 +535,7 @@
       "linea": 320
     },
     {
-      "ruta": "hz:bac16d16:D1 · Paso 7: cuándo sale el botón",
+      "ruta": "hz:bac16d16:D1 · Paso 6: cuándo sale el botón",
       "archivo": "src/pages/Inventory/PurchaseOrders/components/CorreoAlProveedor.tsx",
       "linea": 122
     },

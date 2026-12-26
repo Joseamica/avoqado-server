@@ -43,9 +43,8 @@ El inventario es para los negocios que tienen incluida la función de inventario
 2. En *Nombre de proveedor*, toca *Seleccionar proveedor* y elige uno. Si no existe, escribe su nombre, toca *Crear "…"*, llena sus datos y toca *Guardar Proveedor*.
 3. En *Productos e insumos de la orden*, toca *Agregar producto o insumo*, elige qué pides y llena la *Cantidad* y el *Precio Unitario*. Repite por cada producto.
 4. Mira la columna *IVA* de cada renglón (*16 %*, *Tasa 0 %* o *Exento*) y, abajo, el *IVA estimado* y el *Total estimado*. Tú no eliges el impuesto: lo trae cada producto.
-5. Toca *Crear Orden*: queda confirmada y, si el proveedor tiene correo en su ficha, le llega por correo. Si todavía no está lista, toca *Guardar como Borrador*: al proveedor no le llega nada, aunque la edites.
-6. Para pedir un borrador, ábrelo en *Inventario* › *Órdenes de compra* y toca *Crear Orden*: ahí le llega el correo.
-7. Para mandársela otra vez, ábrela, toca *Mandar por correo*, abajo del correo del proveedor, y confirma con *Mandar*. Ahí mismo dice «Correo enviado a…» con la fecha y la hora.
+5. Toca *Crear Orden*: queda confirmada y, si el proveedor tiene correo en su ficha, le llega. Si no está lista, toca *Guardar como Borrador*: no le llega nada hasta que abras el borrador y toques *Crear Orden*.
+6. Para mandársela otra vez, ábrela, toca *Mandar por correo*, abajo del correo del proveedor, y confirma con *Mandar*. Ahí mismo dice «Correo enviado a…» con la fecha y la hora.
 
 ## Cómo se calcula el IVA
 
