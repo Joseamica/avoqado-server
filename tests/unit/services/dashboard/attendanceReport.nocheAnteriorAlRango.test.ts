@@ -58,11 +58,12 @@ interface Escena {
   excepciones?: Array<{ startDate: string; endDate: string; kind: string; startTime: string | null; endTime: string | null; type: null }>
   asignaciones?: Array<{ date: string; startTime: string; endTime: string; status: string }>
   entroAlEquipo?: Date
+  zona?: string
 }
 
-function montar({ weekly = descanso, checadas, excepciones = [], asignaciones, entroAlEquipo }: Escena) {
+function montar({ weekly = descanso, checadas, excepciones = [], asignaciones, entroAlEquipo, zona = 'America/Mexico_City' }: Escena) {
   db.venue.findUnique.mockResolvedValue({
-    timezone: 'America/Mexico_City',
+    timezone: zona,
     settings: { attendanceGraceMinutes: 10, rotatingShiftsEnabled: !!asignaciones },
   })
   db.staffVenue.findMany.mockImplementation(async ({ select }: any) => {
@@ -202,6 +203,102 @@ describe('una checada de madrugada sale en un solo periodo', () => {
   })
 })
 
+// Codex r1 (26-dic): casos en los que una checada no salía en ningún periodo o cambiaba de día.
+describe('cada checada cuenta exactamente una vez', () => {
+  it('🔴 r1 #6: trabaja de noche y ese día cubrió también la mañana: las dos jornadas cuentan', async () => {
+    montar({
+      weekly: { ...descanso, saturday: noche },
+      checadas: [checada(mx(SAB, '08:00'), mx(SAB, '11:30')), checada(mx(SAB, '22:00'), mx(DOM, '06:00'))],
+    })
+    expect(await nomina(SAB, SAB)).toEqual({ horas: 11.5, dias: 1 })
+    expect((await celda(SAB)).clockInTime).toEqual(mx(SAB, '22:00')) // la llegada que se juzga sigue siendo la de la noche
+    expect(await nomina(DOM, DOM)).toEqual({ horas: 0, dias: 0 })
+  })
+
+  it('🔴 r1 #6: entró al equipo el sábado 00:10, checó dos veces en el mismo minuto y su turno es a las 22:00: sus horas cuentan', async () => {
+    montar({
+      weekly: { ...descanso, friday: noche, saturday: noche },
+      entroAlEquipo: mx(SAB, '00:10'),
+      checadas: [checada(mx(SAB, '00:30:01'), mx(SAB, '00:30:20')), checada(mx(SAB, '00:30:40'), mx(SAB, '06:00'))],
+    })
+    expect((await nomina(SAB, SAB)).horas).toBeCloseTo(5.5, 1)
+    expect((await nomina(VIE, SAB)).horas).toBeCloseTo(5.5, 1)
+  })
+
+  it('🔴 r1 #1: la noche en que el reloj salta de 00:00 a 01:00 (Santiago) no borra el último día del rango', async () => {
+    const scl = (iso: string) => new Date(iso)
+    montar({
+      zona: 'America/Santiago',
+      weekly: { ...descanso, monday: noche },
+      checadas: [checada(scl('2026-09-08T00:30:00-03:00'), scl('2026-09-08T06:30:00-03:00'))],
+    })
+    expect((await buildAttendanceGrid(V, '2026-09-05', '2026-09-07')).cells.map(c => c.date).sort()).toEqual([
+      '2026-09-05',
+      '2026-09-06',
+      '2026-09-07',
+    ])
+    expect(await nomina('2026-09-05', '2026-09-07')).toEqual({ horas: 6, dias: 1 })
+    expect(await nomina('2026-09-08', '2026-09-08')).toEqual({ horas: 0, dias: 0 })
+  })
+
+  it('🔴 r1 #7: el regreso después del cambio de horario (Tijuana, 02:00→03:00) cuenta, una sola vez', async () => {
+    const tij = (iso: string) => new Date(iso)
+    montar({
+      zona: 'America/Tijuana',
+      weekly: { ...descanso, saturday: turno('22:00', '02:30'), sunday: noche },
+      checadas: [
+        checada(tij('2026-03-07T22:00:00-08:00'), tij('2026-03-08T01:50:00-08:00')),
+        checada(tij('2026-03-08T03:05:00-07:00'), tij('2026-03-08T04:00:00-07:00')),
+      ],
+    })
+    const [sab, dom, los2] = [
+      await nomina('2026-03-07', '2026-03-07'),
+      await nomina('2026-03-08', '2026-03-08'),
+      await nomina('2026-03-07', '2026-03-08'),
+    ]
+    expect(los2.horas).toBe(4.75)
+    expect(Number((sab.horas + dom.horas).toFixed(2))).toBe(4.75)
+  })
+
+  it('🔴 r1 #2: llegó 00:20 a su turno de 23:30–01:00 y volvió para el de 02:15: la de las 00:20 es del viernes', async () => {
+    montar({
+      weekly: { ...descanso, friday: turno('23:30', '01:00'), saturday: turno('02:15', '10:00') },
+      checadas: [checada(mx(SAB, '00:20'), mx(SAB, '01:15')), checada(mx(SAB, '02:55'), mx(SAB, '10:00'))],
+    })
+    const vie = await celda(VIE, VIE, SAB)
+    expect(vie).toMatchObject({ status: 'LATE', overtimeMinutes: 15 })
+    expect(await celda(SAB, VIE, SAB)).toMatchObject({ status: 'LATE', lateMinutes: 40, clockInTime: mx(SAB, '02:55') })
+    expect(await celda(SAB)).toMatchObject({ status: 'LATE', lateMinutes: 40 })
+  })
+
+  it('el orden de dos cambios de horario del mismo día no depende de Postgres (r1 #8)', async () => {
+    montar({ checadas: [] })
+    await nomina(VIE, VIE)
+    expect(db.staffVenue.findMany.mock.calls[0][0].select.workScheduleExceptions.orderBy).toEqual([
+      { startDate: 'asc' },
+      { createdAt: 'asc' },
+      { id: 'asc' },
+    ])
+  })
+
+  it('con cualquier mezcla de turnos y checadas, los días sueltos suman lo mismo que el rango y que las checadas', async () => {
+    const turnos = [off, turno('09:00', '18:00'), turno('05:00', '13:00'), noche, turno('18:00', '02:00'), turno('21:00', '13:00')]
+    const horas = ['00:20', '02:30', '04:10', '05:40', '08:00', '12:05', '17:00', '21:50']
+    for (const vie of turnos)
+      for (const sab of turnos)
+        for (const a of horas) {
+          const [b, c] = [horas[(horas.indexOf(a) + 3) % horas.length], horas[(horas.indexOf(a) + 5) % horas.length]]
+          const de = (dia: string, h: string) => checada(mx(dia, h), new Date(mx(dia, h).getTime() + 45 * 60_000))
+          const checadas = [de(VIE, b), de(SAB, a), de(SAB, c)].sort((x, y) => +x.clockInTime - +y.clockInTime)
+          montar({ weekly: { ...descanso, friday: vie, saturday: sab }, checadas })
+          const total = (await nomina('2026-08-20', DOM)).horas
+          const sueltos = await Promise.all(['2026-08-20', VIE, SAB, DOM].map(d => nomina(d, d)))
+          const suma = Number(sueltos.reduce((s, d) => s + d.horas, 0).toFixed(2))
+          expect({ vie, sab, a, b, c, total, suma }).toEqual({ vie, sab, a, b, c, total: 2.25, suma: 2.25 })
+        }
+  })
+})
+
 describe('dos entradas en el mismo minuto', () => {
   it('🔴 09:00:01–09:00:20 y 09:00:40–19:00 → la jornada termina a las 19:00 con su hora extra', async () => {
     montar({
@@ -227,6 +324,22 @@ describe('esDelTurnoDeAnoche (la regla que comparten el reporte, la nómina y la
     ['ayer libre', '00:30', libre, libre, false],
     ['hoy abre a las 05:00: desde las 03:00 es de hoy', '03:00', de('22:00', '06:00'), de('05:00', '13:00'), false],
     ['hoy abre a las 05:00: 02:59 sigue siendo de anoche', '02:59', de('22:00', '06:00'), de('05:00', '13:00'), true],
+    [
+      'r1 #2: a 50 min de su entrada de anoche y a 115 de la de hoy, es de anoche',
+      '00:20',
+      de('23:30', '01:00'),
+      de('02:15', '10:00'),
+      true,
+    ],
+    [
+      'r1 #2: volvió a las 12:05 a su turno que termina a las 13:00; hoy entra hasta las 22:00',
+      '12:05',
+      de('21:00', '13:00'),
+      de('22:00', '06:00'),
+      true,
+    ],
+    ['r1 #2: turnos de 24 h seguidos, a las 12:00 sigue el de ayer', '12:00', de('18:00', '18:00'), de('18:00', '18:00'), true],
+    ['el turno de hoy ya empezó: es de hoy', '05:40', de('22:00', '06:00'), de('05:00', '13:00'), false],
   ])('%s', (_caso, hora, ayer, hoy, esperado) => {
     expect(esDelTurnoDeAnoche(hora as string, ayer as any, hoy as any)).toBe(esperado)
   })

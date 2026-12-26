@@ -76,18 +76,21 @@ export async function resolveAttendancePenaltyRate(
 
     const rotating = (venue.settings as any)?.rotatingShiftsEnabled === true
     const prevIso = day.minus({ days: 1 }).toISODate()!
+    const nextIso = day.plus({ days: 1 }).toISODate()!
     const membership = await db.staffVenue.findFirst({
       where: { staffId, venueId },
       select: {
+        startDate: true,
         workSchedule: { select: { weekly: true } },
         workScheduleExceptions: {
-          where: { startDate: { lte: dateIso }, endDate: { gte: prevIso } },
+          where: { startDate: { lte: nextIso }, endDate: { gte: prevIso } },
+          orderBy: [{ startDate: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
           select: { startDate: true, endDate: true, kind: true, startTime: true, endTime: true },
         },
         ...(rotating
           ? {
               workShiftAssignments: {
-                where: { date: { in: [dateIso, prevIso] }, status: 'PUBLISHED' },
+                where: { date: { in: [prevIso, dateIso, nextIso] }, status: 'PUBLISHED' },
                 select: { date: true, startTime: true, endTime: true, status: true },
               },
             }
@@ -103,11 +106,16 @@ export async function resolveAttendancePenaltyRate(
       endTime: string
       status: string
     }>
-    const expectedFor = (iso: string) => resolveExpectedDay(weekly, exceptions, iso, assignments.find(a => a.date === iso) ?? null)
+    // Antes de entrar al equipo no tenía turno, como en el reporte: si no, la madrugada de su primer día se iba al de ayer.
+    const joinedIso = DateTime.fromJSDate(membership.startDate).setZone(timezone).toISODate()!
+    const expectedFor = (iso: string) =>
+      iso < joinedIso
+        ? { start: null, end: null, isDayOff: false }
+        : resolveExpectedDay(weekly, exceptions, iso, assignments.find(a => a.date === iso) ?? null)
 
     // 🔴 Misma regla que el reporte de asistencia (Codex 27-ago: divergían). Una venta de madrugada
     // pertenece al turno NOCTURNO del día anterior si ese turno cruza la medianoche y la venta cae
-    // antes de su hora de salida; si no, al turno del día. Y para el turno nocturno cuenta la
+    // antes de su hora de salida y de que empiece el de hoy; si no, al turno del día. Y para el turno nocturno cuenta la
     // checada de la TARDE (≥ 12:00) de su día o, si no la hay, la de la madrugada siguiente antes
     // de la salida.
     let scheduleDate = dateIso
@@ -115,13 +123,15 @@ export async function resolveAttendancePenaltyRate(
     const localTime = day.toFormat('HH:mm')
     const prevExpected = expectedFor(prevIso)
     const prevOvernight = !prevExpected.isDayOff && !!prevExpected.start && !!prevExpected.end && prevExpected.end <= prevExpected.start
-    if (prevOvernight && localTime < prevExpected.end!) {
+    const yaEmpezoElDeHoy = !expected.isDayOff && !!expected.start && localTime >= expected.start
+    if (prevOvernight && localTime < prevExpected.end! && !yaEmpezoElDeHoy) {
       scheduleDate = prevIso
       expected = prevExpected
     }
     if (expected.isDayOff || !expected.start || !expected.end) return null
     const shiftDay = DateTime.fromISO(scheduleDate, { zone: timezone })
     const overnight = expected.end <= expected.start
+    const elDeManana = expectedFor(shiftDay.plus({ days: 1 }).toISODate()!)
     const entries = await db.timeEntry.findMany({
       where: {
         venueId,
@@ -141,7 +151,7 @@ export async function resolveAttendancePenaltyRate(
     })
     const entry = overnight
       ? (withLocal.find(e => e.dateIso === scheduleDate && e.localTime >= overnightSameDayThreshold(expected.start!)) ??
-        withLocal.find(e => e.dateIso !== scheduleDate && e.localTime < expected.end!) ??
+        withLocal.find(e => e.dateIso !== scheduleDate && esDelTurnoDeAnoche(e.localTime, expected, elDeManana)) ??
         null)
       : // La madrugada que era del turno de ANOCHE no es la llegada de hoy: tapaba el retardo (hz:47a60776:D4).
         (withLocal.find(e => e.dateIso === scheduleDate && !esDelTurnoDeAnoche(e.localTime, prevExpected, expected)) ?? null)

@@ -30,6 +30,7 @@ import { resolveAttendancePenaltyRate } from '@/services/dashboard/commission/co
 const db = prisma as any
 const TZ = 'America/Mexico_City' // UTC-6 en agosto
 const weekly = { wednesday: { enabled: true, ranges: [{ open: '09:00', close: '18:00' }] } }
+const ALTA = new Date('2026-01-01T12:00:00.000Z') // cuándo entró al equipo
 const AT = new Date('2026-08-26T20:30:00.000Z') // mié 14:30 local
 
 const base = { staffId: 'staff-1', venueId: 'venue-1', at: AT }
@@ -41,7 +42,7 @@ function primeHappyPath(clockInIso: string | null, over: Record<string, unknown>
     settings: { attendanceEnabled: true, attendanceGraceMinutes: 10 },
     ...over,
   })
-  db.staffVenue.findFirst.mockResolvedValue({ id: 'sv-1', workSchedule: { weekly }, workScheduleExceptions: [] })
+  db.staffVenue.findFirst.mockResolvedValue({ id: 'sv-1', startDate: ALTA, workSchedule: { weekly }, workScheduleExceptions: [] })
   db.timeEntry.findMany.mockResolvedValue(clockInIso ? [{ clockInTime: new Date(clockInIso) }] : [])
 }
 
@@ -74,7 +75,7 @@ describe('resolveAttendancePenaltyRate', () => {
 
   it('sin cuadrante → null: nadie está obligado a llenar horarios para cobrar comisiones', async () => {
     primeHappyPath('2026-08-26T15:25:00.000Z')
-    db.staffVenue.findFirst.mockResolvedValue({ id: 'sv-1', workSchedule: null, workScheduleExceptions: [] })
+    db.staffVenue.findFirst.mockResolvedValue({ id: 'sv-1', startDate: ALTA, workSchedule: null, workScheduleExceptions: [] })
     expect(await resolveAttendancePenaltyRate({ config: linked(), ...base })).toBeNull()
   })
 
@@ -82,6 +83,7 @@ describe('resolveAttendancePenaltyRate', () => {
     primeHappyPath('2026-08-26T15:25:00.000Z')
     db.staffVenue.findFirst.mockResolvedValue({
       id: 'sv-1',
+      startDate: ALTA,
       workSchedule: { weekly },
       workScheduleExceptions: [{ startDate: '2026-08-26', endDate: '2026-08-26', kind: 'OFF', startTime: null, endTime: null }],
     })
@@ -140,7 +142,12 @@ describe('turno nocturno (22:00–06:00) — la venta de madrugada pertenece al 
   const SALE_THU_0100 = new Date('2026-08-27T07:00:00.000Z') // jue 01:00 local
   function primeNight(entries: string[]) {
     db.venue.findUnique.mockResolvedValue({ timezone: TZ, settings: { attendanceEnabled: true, attendanceGraceMinutes: 10 } })
-    db.staffVenue.findFirst.mockResolvedValue({ id: 'sv-1', workSchedule: { weekly: nightWeekly }, workScheduleExceptions: [] })
+    db.staffVenue.findFirst.mockResolvedValue({
+      id: 'sv-1',
+      startDate: ALTA,
+      workSchedule: { weekly: nightWeekly },
+      workScheduleExceptions: [],
+    })
     db.timeEntry.findMany.mockResolvedValue(entries.map(iso => ({ clockInTime: new Date(iso) })))
   }
   it('🔴 checó el miércoles 22:25 (25 min tarde) y vendió el jueves 01:00 → se castiga contra el turno del MIÉRCOLES', async () => {
@@ -166,6 +173,7 @@ describe('turno rotativo asignado', () => {
     })
     db.staffVenue.findFirst.mockResolvedValue({
       id: 'sv-1',
+      startDate: ALTA,
       workSchedule: { weekly },
       workScheduleExceptions: [],
       workShiftAssignments: enabled ? [{ date: '2026-08-26', startTime: '11:00', endTime: '19:00', status }] : undefined,
@@ -196,7 +204,7 @@ describe('trabajó anoche hasta las 06:00 y hoy entra a las 09:00', () => {
   }
   function prime(entries: string[], semana: Record<string, unknown> = dosTurnos) {
     primeHappyPath(null)
-    db.staffVenue.findFirst.mockResolvedValue({ id: 'sv-1', workSchedule: { weekly: semana }, workScheduleExceptions: [] })
+    db.staffVenue.findFirst.mockResolvedValue({ id: 'sv-1', startDate: ALTA, workSchedule: { weekly: semana }, workScheduleExceptions: [] })
     db.timeEntry.findMany.mockResolvedValue(entries.map(iso => ({ clockInTime: new Date(iso) })))
   }
   it('🔴 checó 00:30 (turno de anoche) y 09:40 (hoy) → hoy llegó TARDE, aunque su primera checada del día sea la de las 00:30', async () => {
@@ -207,8 +215,51 @@ describe('trabajó anoche hasta las 06:00 y hoy entra a las 09:00', () => {
     prime(['2026-08-26T06:30:00.000Z', '2026-08-26T14:55:00.000Z'])
     expect(await resolveAttendancePenaltyRate({ config: linked(0.25), ...base })).toBeNull()
   })
+  it('🔴 r1 #3: entró al equipo HOY 00:10: el turno de anoche no era suyo, su llegada es la de las 00:30 → null', async () => {
+    prime(['2026-08-26T06:30:00.000Z', '2026-08-26T15:40:00.000Z'])
+    db.staffVenue.findFirst.mockResolvedValue({
+      id: 'sv-1',
+      startDate: new Date('2026-08-26T06:10:00.000Z'),
+      workSchedule: { weekly: dosTurnos },
+      workScheduleExceptions: [],
+    })
+    expect(await resolveAttendancePenaltyRate({ config: linked(0.25), ...base })).toBeNull()
+  })
   it('sin turno anoche, quien abre a las 05:30 llegó temprano y no se castiga', async () => {
     prime(['2026-08-26T11:30:00.000Z', '2026-08-26T15:40:00.000Z'], { wednesday: dosTurnos.wednesday })
     expect(await resolveAttendancePenaltyRate({ config: linked(0.25), ...base })).toBeNull()
+  })
+})
+
+// ─── Anoche 22:00–06:00 y hoy 05:00–13:00: desde las 05:00 la venta ya es del turno de hoy (Codex r1 #4) ───
+describe('el turno de hoy empieza antes de que acabe el de anoche', () => {
+  const encimados = {
+    tuesday: { enabled: true, ranges: [{ open: '22:00', close: '06:00' }] },
+    wednesday: { enabled: true, ranges: [{ open: '05:00', close: '13:00' }] },
+  }
+  const mie = (hora: string) => new Date(`2026-08-26T${hora}:00.000-06:00`)
+  const castigo = (entradas: Date[], venta: string) => {
+    primeHappyPath(null)
+    db.staffVenue.findFirst.mockResolvedValue({
+      id: 'sv-1',
+      startDate: ALTA,
+      workSchedule: { weekly: encimados },
+      workScheduleExceptions: [],
+    })
+    db.timeEntry.findMany.mockResolvedValue(entradas.map(clockInTime => ({ clockInTime })))
+    return resolveAttendancePenaltyRate({ config: linked(0.25), ...base, at: mie(venta) })
+  }
+  const NOCHE = new Date('2026-08-25T22:00:00.000-06:00')
+
+  it('🔴 trabajó la noche y llegó 05:40 al de hoy: la venta de las 05:50 se castiga igual que la de las 06:01', async () => {
+    expect(await castigo([NOCHE, mie('05:40')], '05:50')).toBe(0.25)
+    expect(await castigo([NOCHE, mie('05:40')], '06:01')).toBe(0.25)
+  })
+  it('🔴 faltó a la noche y abrió puntual: ni la venta de las 05:30 ni una de las 04:55 se castigan', async () => {
+    expect(await castigo([mie('05:00')], '05:30')).toBeNull()
+    expect(await castigo([mie('04:50')], '04:55')).toBeNull()
+  })
+  it('la venta de las 03:00 sigue siendo del turno de anoche', async () => {
+    expect(await castigo([new Date('2026-08-25T22:40:00.000-06:00')], '03:00')).toBe(0.25)
   })
 })
