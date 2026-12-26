@@ -665,7 +665,7 @@ export async function corregirSalidaOlvidada(params: {
     const descansos = e.breaks.map(b => {
       const delSistema =
         b.endTime !== null &&
-        b.llaveFin === null &&
+        !b.llaveFin &&
         (b.endTime.getTime() === cierre.getTime() || (b.endTime.getTime() === b.startTime.getTime() && b.startTime >= cierre))
       const cambia = b.endTime === null || b.endTime > salida || delSistema
       const fin = cambia ? new Date(Math.max(b.startTime.getTime(), salida.getTime())) : b.endTime!

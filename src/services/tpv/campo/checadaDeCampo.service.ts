@@ -100,7 +100,7 @@ export async function entradaDelTurno(tx: Prisma.TransactionClient, q: Quien, ho
  */
 export const terminadoPorElSistema = (b: { startTime: Date; endTime: Date | null; llaveFin: string | null }, cierreAutomatico: Date) =>
   b.endTime !== null &&
-  b.llaveFin === null &&
+  !b.llaveFin &&
   (b.endTime.getTime() === cierreAutomatico.getTime() || (b.endTime.getTime() === b.startTime.getTime() && b.startTime > cierreAutomatico))
 
 /** POST …/checadas/entrada. */
