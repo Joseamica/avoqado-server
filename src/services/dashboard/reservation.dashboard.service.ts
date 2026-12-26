@@ -3027,8 +3027,6 @@ export async function rescheduleAppointmentReservation(args: {
     { fixedDuration: 'always', requireAppointment: true, enforceLegacyAppointmentPacing: true },
   )
 
-  if (rescheduledBy === 'CUSTOMER') void avisarMesaEnLinea(updated.id, { tipo: 'CAMBIO', antes: originalStartsAt })
-
   // Notify the customer of the new time — WhatsApp + email, both best-effort.
   const customerName =
     [reservation.customer?.firstName, reservation.customer?.lastName].filter(Boolean).join(' ').trim() || updated.guestName || 'cliente'

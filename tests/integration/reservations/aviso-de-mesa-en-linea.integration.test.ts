@@ -122,7 +122,7 @@ afterAll(async () => {
 })
 
 describe('la clienta y su mesa en línea', () => {
-  it('reserva, cambia y cancela: un aviso por persona y por movimiento, a quien recibe a los clientes', async () => {
+  it('reserva y cancela: un aviso por persona y por movimiento, a quien recibe a los clientes', async () => {
     const r = await reservar(hora(7, 20))
     expect([r.status, r.body.status]).toEqual([201, 'CONFIRMED'])
     const nuevas = await esperarAvisos(2)
@@ -133,27 +133,17 @@ describe('la clienta y su mesa en línea', () => {
     const { id } = await prisma.reservation.findFirstOrThrow({ where: { venueId } })
     expect(nuevas[0].actionUrl).toContain(`reservations/${id}`)
 
-    const c = await request(app)
-      .post(api(`/${r.body.cancelSecret}/reschedule`))
-      .set('cf-connecting-ip', visitante())
-      .send({ startsAt: hora(7, 21).toISOString() })
-    expect(c.status).toBe(200)
-    const cambios = (await esperarAvisos(4)).filter(a => a.title.startsWith('Cambió'))
-    expect(cambios).toHaveLength(2)
-    expect(cambios[0].title).toContain('a las 21:00')
-    expect(cambios[0].message).toMatch(/Antes era el .* a las 20:00\.$/)
-
     const cancelar = () =>
       request(app)
         .post(api(`/${r.body.cancelSecret}/cancel`))
         .set('cf-connecting-ip', visitante())
         .send({})
     expect((await cancelar()).status).toBe(200)
-    expect((await esperarAvisos(6)).filter(a => a.title.startsWith('Cancelaron'))).toHaveLength(2)
+    expect((await esperarAvisos(4)).filter(a => a.title.startsWith('Cancelaron'))).toHaveLength(2)
     // La página repite su cancelación al perder la respuesta: nada nuevo.
     expect((await cancelar()).status).toBe(200)
     await unRato()
-    expect(await avisos()).toHaveLength(6)
+    expect(await avisos()).toHaveLength(4)
     // Faltan 7 días: nunca por correo.
     expect(mockAviso).not.toHaveBeenCalled()
   })
@@ -181,7 +171,10 @@ describe('la clienta y su mesa en línea', () => {
         .send({ startsAt: inicio.toISOString(), holdId: hold.id })
     const primera = await mover()
     expect([primera.status, primera.body.message]).toEqual([200, undefined])
-    await esperarAvisos(4)
+    const cambios = (await esperarAvisos(4)).filter(a => a.title.startsWith('Cambió'))
+    expect(cambios).toHaveLength(2)
+    expect(cambios[0].title).toContain('a las 18:00')
+    expect(cambios[0].message).toMatch(/Antes era el .* a las 20:00\.$/)
     expect((await mover()).status).toBe(200)
     await unRato()
     expect(await avisos()).toHaveLength(4)
