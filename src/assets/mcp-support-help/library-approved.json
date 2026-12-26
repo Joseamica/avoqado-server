@@ -1208,9 +1208,9 @@
       "gateKind": "FEATURE"
     },
     "dashboard/pagos/enviar-recibo-por-correo": {
-      "sha256": "4943e70904d699bded6cda19ca3fa201d542b86d82eac6ad081e9e217d151e4f",
+      "sha256": "3a5c16f9f44f6ce980feb1dd981cec73558debc7bae8c41636a1e4ac81f48ef7",
       "requiredPermissions": [
-        "payments:refund"
+        "payments:read"
       ]
     },
     "dashboard/pagos/registrar-pago-manual": {
