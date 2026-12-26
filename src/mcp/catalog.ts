@@ -398,6 +398,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   reservations: 'read',
   reset_customer_display_design: 'write',
   resolve_inter_venue_transfer_variance: 'write',
+  resolve_payment_link_card_refund: 'write',
   resolve_pending_plan_offer: 'write',
   respond_to_review: 'write',
   resume_hybrid_purchase: 'write',

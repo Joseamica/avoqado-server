@@ -23,15 +23,17 @@ jest.mock('@/services/dashboard/autoReorderDispatch.service', () => ({
 jest.mock('@/mcp/planGate', () => ({ planGateMessage: async () => null }))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: jest.fn(), mcpProvenance: async () => ({ source: 'customer-mcp' }) }))
 jest.mock('@/mcp/guard', () => ({
-  createGuard: () => ({ venueFilter: () => ({ venueId: { in: ['cvenue00000000000000000001'] } }), requirePermission: jest.fn() }),
+  createGuard: () => ({ venueFilter: () => ({ venueId: { in: ['cvenue00000000000000000001'] } }), requirePermission: mockPermiso }),
 }))
 
+const mockPermiso = jest.fn()
 const mockVistaPrevia = jest.fn()
 const mockLiga = jest.fn()
+const mockDelPago = jest.fn()
 jest.mock('@/services/online-ordering/card/refundDeLiga.service', () => ({
   vistaPreviaDeLiga: (...a: unknown[]) => mockVistaPrevia(...a),
   reembolsarLigaALaTarjeta: (...a: unknown[]) => mockLiga(...a),
-  cardRefundDelPago: jest.fn(),
+  cardRefundDelPago: (...a: unknown[]) => mockDelPago(...a),
 }))
 
 const V1 = 'cvenue00000000000000000001'
@@ -158,6 +160,8 @@ it.each(['online_order_card_refund', 'online_saved_order_cancel', 'supplier_invo
 
 const mockInboxOrder = jest.fn()
 const mockRefund = jest.fn()
+const mockCerrar = jest.fn()
+const mockRevisar = jest.fn()
 jest.mock('@/services/online-ordering/inbox.service', () => ({
   getInboxOrder: (...a: unknown[]) => mockInboxOrder(...a),
   listInbox: jest.fn(),
@@ -168,8 +172,8 @@ jest.mock('@/services/online-ordering/card/refund.service', () => ({
   creditoDeDevolverUnPedido: async () => null,
   porDevolverDeUnPedido: async () => new (jest.requireActual('@prisma/client').Prisma.Decimal)(300),
   refundCardOnlineOrder: (...a: unknown[]) => mockRefund(...a),
-  resolveReversedCardRefund: jest.fn(),
-  revisarStripeAntesDeOtroMedio: jest.fn(),
+  resolveReversedCardRefund: (...a: unknown[]) => mockCerrar(...a),
+  revisarStripeAntesDeOtroMedio: (...a: unknown[]) => mockRevisar(...a),
 }))
 
 it('«Devolver a la tarjeta» (dinero) por el catálogo real: vista previa → confirmar devuelve UNA vez; con otro monto, nada', async () => {
@@ -287,5 +291,106 @@ describe('refund_payment_link_to_card', () => {
     const r = await client.callTool({ name: 'refund_payment_link_to_card', arguments: datos })
     expect(r).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('mcp:write') }] })
     expect(mockVistaPrevia).not.toHaveBeenCalled()
+  })
+})
+
+/** hz:866db0a4:D5: el banco regresó un reembolso ya anotado; el asistente lo ve y dice cómo se le devolvió al cliente. */
+describe('resolve_payment_link_card_refund', () => {
+  const pago = { venueId: V1, paymentId: 'cpago00000000000000000001' }
+  const fila = (id: string, status: string, resolvedAt: string | null = null) => ({
+    id,
+    status,
+    amount: '120.50',
+    reversal: status === 'RECORDED' ? null : { detectedAt: '2026-12-20T18:00:00.000Z', resolvedAt },
+  })
+  const abierto = { refundId: 'cr1', monto: 120.5, rebotoEl: '2026-12-20T18:00:00.000Z' }
+  const conectar = async () => {
+    const { registerPaymentTools } = await import('@/mcp/tools/payments')
+    await connect(s => registerPaymentTools(s, scope))
+  }
+  beforeEach(() => {
+    mockDelPago.mockResolvedValue({
+      available: false,
+      refunds: [fila('cr1', 'REVERSED'), fila('cr0', 'RECORDED'), fila('crx', 'RESOLVED', '2026-12-21T18:00:00.000Z')],
+    })
+    mockRevisar.mockResolvedValue({ estado: null })
+    mockCerrar.mockResolvedValue({ status: 'RESOLVED', replay: false })
+  })
+
+  it('sin decir cuál o cómo, enseña los rebotes abiertos y pregunta; no cierra nada', async () => {
+    await conectar()
+    for (const falta of [{}, { refundId: 'cr1' }, { method: 'CASH' }, { confirm: undefined }])
+      expect(await call('resolve_payment_link_card_refund', { ...pago, ...falta })).toMatchObject({
+        ok: false,
+        needsInput: true,
+        rebotesAbiertos: [abierto],
+      })
+    expect(mockRevisar).not.toHaveBeenCalled()
+    expect(mockCerrar).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['CASH', 'payments:refund-to-cash', 'en efectivo'],
+    ['BANK_TRANSFER', 'payments:refund', 'transfieres'],
+    ['STRIPE', 'payments:refund', 'directo en tu Stripe'],
+  ])('%s: pide %s, revisa Stripe en la vista previa y al confirmar lo cierra una vez', async (method, permiso, texto) => {
+    await conectar()
+    const vista = await call('resolve_payment_link_card_refund', { ...pago, refundId: 'cr1', method, note: 'con recibo' })
+    expect(mockPermiso.mock.calls).toEqual([[permiso, V1]])
+    expect(vista).toMatchObject({ requiresConfirmation: true, rebotesAbiertos: [abierto], preview: { monto: 120.5, metodo: method } })
+    expect(vista.message).toContain(texto)
+    expect(mockRevisar).toHaveBeenCalledWith({ ...pago, cardRefundId: 'cr1', method })
+    expect(mockCerrar).not.toHaveBeenCalled()
+
+    const confirmar = { ...vista.confirmationArguments, confirm: true, confirmationToken: vista.confirmationToken }
+    const otro = method === 'CASH' ? 'STRIPE' : 'CASH'
+    for (const cambio of [{ method: otro }, { refundId: 'cr0' }, { confirmationToken: undefined }])
+      expect(await call('resolve_payment_link_card_refund', { ...confirmar, ...cambio })).toMatchObject({ ok: false, needsInput: true })
+    expect(mockCerrar).not.toHaveBeenCalled()
+
+    expect(await call('resolve_payment_link_card_refund', confirmar)).toMatchObject({ ok: true, status: 'RESOLVED' })
+    expect(mockCerrar.mock.calls).toEqual([[{ ...pago, cardRefundId: 'cr1', method, staffId: 'staff-1', note: 'con recibo' }]])
+    const { auditMcpWrite } = jest.requireMock('@/mcp/audit')
+    expect(auditMcpWrite).toHaveBeenCalledTimes(1)
+    expect(auditMcpWrite).toHaveBeenCalledWith(
+      scope,
+      expect.objectContaining({ action: 'PAYMENT_LINK_CARD_REFUND_RESOLVED_VIA_MCP', entityId: 'cr1', venueId: V1 }),
+    )
+    // Repetir la confirmación no lo cierra dos veces ni deja otra bitácora.
+    mockCerrar.mockResolvedValue({ status: 'RESOLVED', replay: true })
+    expect(await call('resolve_payment_link_card_refund', confirmar)).toMatchObject({ ok: true, replay: true })
+    expect(auditMcpWrite).toHaveBeenCalledTimes(1)
+  })
+
+  it('lo que Stripe ya tiene se dice en la vista previa, con su código, y no ofrece confirmar', async () => {
+    await conectar()
+    mockRevisar.mockRejectedValue(new ConflictError('Este cobro ya tiene $120.50 reembolsados.', 'REVERSAL_ALREADY_IN_STRIPE'))
+    const r = await call('resolve_payment_link_card_refund', { ...pago, refundId: 'cr1', method: 'CASH' })
+    expect(r).toMatchObject({ ok: false, code: 'REVERSAL_ALREADY_IN_STRIPE', error: expect.stringContaining('$120.50') })
+    expect(r.requiresConfirmation).toBeUndefined()
+  })
+
+  it('un reembolso sin rebote, uno ya cerrado o un pago sin rebotes: lo dice y no ofrece nada', async () => {
+    await conectar()
+    for (const refundId of ['cr0', 'crx'])
+      expect(await call('resolve_payment_link_card_refund', { ...pago, refundId, method: 'CASH' })).toMatchObject({
+        needsInput: true,
+        rebotesAbiertos: [abierto],
+      })
+    for (const refunds of [[fila('cr0', 'RECORDED')], null]) {
+      mockDelPago.mockResolvedValue(refunds && { available: true, refunds })
+      const r = await call('resolve_payment_link_card_refund', { ...pago, refundId: 'cr0', method: 'CASH' })
+      expect(r).toMatchObject({ ok: false, error: expect.stringContaining('ningún reembolso') })
+      expect(r.requiresConfirmation).toBeUndefined()
+    }
+    expect(mockCerrar).not.toHaveBeenCalled()
+  })
+
+  it('una conexión de sólo lectura no lo cierra', async () => {
+    const { registerPaymentTools } = await import('@/mcp/tools/payments')
+    await connect(s => registerPaymentTools(s, { ...scope, scopes: ['mcp:read'] } as McpScope))
+    const r = await client.callTool({ name: 'resolve_payment_link_card_refund', arguments: { ...pago, refundId: 'cr1', method: 'CASH' } })
+    expect(r).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('mcp:write') }] })
+    expect(mockDelPago).not.toHaveBeenCalled()
   })
 })
