@@ -629,7 +629,8 @@ export function datosDelCorreoDeLaOrden(
  */
 export async function sendPurchaseOrderEmailAsync(venueId: string, purchaseOrderId: string, staffId?: string): Promise<boolean> {
   // Declared outside try so it is accessible in the catch block for the email-failure audit log
-  let po: OrdenParaElCorreo | null = null
+  // `as`: se asigna dentro de la transacción y TypeScript, si no, la da por `null` en el catch.
+  let po = null as OrdenParaElCorreo | null
   const conLaOrden = <T>(id: string, escribir: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> =>
     prisma.$transaction(async tx => {
       await bloquearParaElCorreo(tx, venueId, id)
