@@ -2902,7 +2902,11 @@ async function rescheduleAppointmentWithHold(args: {
         FOR UPDATE NOWAIT
       `
       if (tableConflicts.length > 0) {
-        throw new ConflictError(`Mesa tiene conflicto con reservación ${tableConflicts[0].confirmationCode}`)
+        // Una cita en un negocio con mesas: también la suelta. Las horas que vio y la que apartó no dependían de esa mesa.
+        if (!recibeMesas(original.venue.type)) {
+          throw new ConflictError(`Mesa tiene conflicto con reservación ${tableConflicts[0].confirmationCode}`)
+        }
+        mesaQuitada = reservation.tableId
       }
     }
 

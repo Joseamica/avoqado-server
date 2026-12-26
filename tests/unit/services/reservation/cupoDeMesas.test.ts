@@ -178,6 +178,11 @@ describe('cupoDeMesas · casos con nombre', () => {
   })
 })
 
+it('r5 #5 · quien no alcanza mesa sólo cierra hasta la hora en que ya se habría ido', () => {
+  const cabeDos = cupoDeMesas(mesas(4, 2), [h('18:00', 4, {}, 120), h('19:00', 4, { mesa: 'm0' }, 120)])
+  expect(['19:45', '20:00', '20:30'].map(hora => cabeDos({ ...h(hora, 2), id: '' }))).toEqual([false, true, true])
+})
+
 describe('cupoDeMesas · noches medidas (auditoría del código r2)', () => {
   const idMesa = (i: number | string) => `m${String(i).padStart(2, '0')}`
   const salonDe = (...capacidades: number[]) => capacidades.map((capacity, i) => ({ id: idMesa(i), capacity }))

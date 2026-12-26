@@ -382,6 +382,35 @@ describe('leerSalon para la CLIENTA: también quién está sentado ahora', () =>
     expect(['m0', 'm1'].map(m => mesaLibre(salon, m, rato(a('20:15').toISOString(), 3)))).toEqual([true, false])
   })
 
+  it('la mesa con gente es de esa gente: quien la tenía puesta y no ha llegado va a otra, no ellos (r5 #1)', async () => {
+    conSalon({ capacity: 8, ...cuenta('18:10', { covers: 5 }) }, { capacity: 6 }, { capacity: 2 })
+    conReservas(fila('r', a('18:00').toISOString(), 60, { tableId: 'm0', status: 'CONFIRMED', statusLog: null }))
+    const salon = await enLinea(null, '18:11')
+    const a20 = (personas: number) => rato(a('20:00').toISOString(), personas)
+    expect(quedaLugar(salon, null, a20(8))).toBe(false)
+    expect(['m0', 'm1'].map(m => mesaLibre(salon, m, a20(6)))).toEqual([false, true])
+  })
+
+  it('llegaron casi una hora antes, tocaron «Llegó» y los sentaron: son un grupo, no dos', async () => {
+    const cabeA = async (extra: object) => {
+      conSalon(cuenta('19:12'), {})
+      conReservas(reserva('r', '20:00', extra))
+      return quedaLugar(await enLinea(null), null, rato(a('21:00').toISOString(), 2))
+    }
+    expect(await cabeA({ status: 'CHECKED_IN', checkedInAt: a('19:10') })).toBe(true)
+    expect(await cabeA({})).toBe(false) // nadie dijo que llegaron: pueden ser otros
+  })
+
+  it('RECEPCIÓN edita la de un grupo que se sentó antes de su hora: su mesa le sale libre, antes y después de la hora (r5 #3)', async () => {
+    for (const ahora of ['18:50', '19:01']) {
+      conSalon(cuenta('18:45', { covers: 4 }), { capacity: 2 })
+      conReservas(reserva('r', '19:00', { tableId: 'm0', partySize: 4 }))
+      const enLinea = { minutos: 90, ahora: a(ahora), personal: true }
+      const salon = await leerSalon(prismaMock as any, { venueId: VENUE, timezone: TZ, fecha: '2027-01-15', sinContar: 'r', enLinea })
+      expect(mesaLibre(salon, 'm0', rato(a('19:15').toISOString(), 4))).toBe(true)
+    }
+  })
+
   it('… menos la falta que puso el sistema: él sí ve si esa mesa está vacía', async () => {
     conSalon({})
     conReservas()

@@ -120,29 +120,36 @@ type Ocupada = Awaited<ReturnType<typeof leerMesas>>['ocupadas'][number]
  * Quien tiene una mesa ahora la ocupa lo que suele quedarse un grupo así y, si ya se pasó, media hora más. Si es el grupo de una reserva, lleva
  * su `id`, cuenta donde está sentado y no otra vez por su reserva, y esa mesa es suya hasta que su reserva acaba.
  *
- * Cuál es la suya: la que le dio origen a la cuenta o, si no, una que se le parece (se sentaron alrededor de su hora y no son más de los que
- * reservaron y uno más; menos sí: la tablet abre con 2 y no siempre lo corrigen), primero la que tiene puesta esa mesa. Sin mesa puesta se
+ * Cuál es la suya: la que le dio origen a la cuenta o, si no, una que se le parece (se sentaron alrededor de su hora, o de la hora en que
+ * tocaron «Llegó», y no son más de los que reservaron y uno más; menos sí: la tablet abre con 2 y no siempre lo corrigen), primero la que tiene
+ * puesta esa mesa. Sin mesa puesta se
  * esperan 15 minutos: en ese rato suele ser gente sin reserva y el grupo aún no llega. Entre varias, la del tamaño más parecido. Eligen primero
  * los grupos grandes, que tienen menos de dónde, y con el mismo número las mesas chicas. Las reservas que sobran siguen apartando mesa: quizá
  * todavía no les abren la suya.
  */
-function sentadosAhora(ocupadas: Ocupada[], empezadas: Array<ReservaDeMesa & { llego: boolean }>, hasta: Salon['hasta'], ahora: number) {
-  type Empezada = (typeof empezadas)[number]
-  const porSentarse = new Set(empezadas)
-  const suya = new Map<Ocupada, Empezada>()
-  const seParece = (r: Empezada, o: Ocupada) =>
-    o.desde > r.inicio - MEDIA_HORA && o.desde < r.inicio + 1.5 * MEDIA_HORA && (o.personas ?? 0) <= r.personas + 1
-  const pistas: Array<(r: Empezada, o: Ocupada) => boolean> = [
+function sentadosAhora(
+  ocupadas: Ocupada[],
+  reservas: Array<ReservaDeMesa & { llego: number | null }>,
+  hasta: Salon['hasta'],
+  ahora: number,
+) {
+  type Reserva = (typeof reservas)[number]
+  const porSentarse = new Set(reservas)
+  const suya = new Map<Ocupada, Reserva>()
+  const seParece = (r: Reserva, o: Ocupada) =>
+    [r.inicio, r.llego ?? r.inicio].some(hora => o.desde > hora - MEDIA_HORA && o.desde < hora + 1.5 * MEDIA_HORA) &&
+    (o.personas ?? 0) <= r.personas + 1
+  const pistas: Array<(r: Reserva, o: Ocupada) => boolean> = [
     (r, o) => r.id === o.reserva,
     (r, o) => r.mesa === o.mesa && seParece(r, o),
-    (r, o) => (r.llego || ahora >= r.inicio + MEDIA_HORA / 2) && seParece(r, o),
+    (r, o) => (r.llego !== null || ahora >= r.inicio + MEDIA_HORA / 2) && seParece(r, o),
   ]
   const grandesPrimero = [...ocupadas].sort(
     (a, b) => (b.personas ?? 0) - (a.personas ?? 0) || a.capacity - b.capacity || a.desde - b.desde || (a.mesa < b.mesa ? -1 : 1),
   )
   for (const pista of pistas)
     for (const o of grandesPrimero.filter(x => !suya.has(x))) {
-      const lejos = (r: Empezada) => Math.abs(r.personas - (o.personas ?? o.capacity))
+      const lejos = (r: Reserva) => Math.abs(r.personas - (o.personas ?? o.capacity))
       const [r] = [...porSentarse].filter(x => pista(x, o)).sort((a, b) => lejos(a) - lejos(b) || porHora(a, b))
       if (r && porSentarse.delete(r)) suya.set(o, r)
     }
@@ -197,6 +204,7 @@ export async function leerSalon(
       classSessionId: true,
       status: true,
       statusLog: true,
+      checkedInAt: true,
     },
   })
   const reservas = leidas.filter(r => r.status !== 'NO_SHOW' || faltaDelSistema(r.statusLog))
@@ -215,17 +223,22 @@ export async function leerSalon(
       finApuntado: suRato.fin,
       mesa: r.tableId,
       ocupaMesa: deMesa || r.tableId !== null,
-      llego: r.status === 'CHECKED_IN',
+      llego: r.status === 'CHECKED_IN' ? (r.checkedInAt ?? r.startsAt).getTime() : null,
     }
   })
   const conMesa = activas.filter(r => r.ocupaMesa)
   const ahora = (enLinea?.ahora ?? new Date()).getTime()
-  const empezadas = conMesa.filter(r => (r.llego || r.inicio <= ahora) && r.fin > ahora)
-  const sentados = sentadosAhora(enLinea ? ocupadas : [], empezadas, hasta, ahora)
+  const sinAcabar = conMesa.filter(r => r.fin > ahora)
+  const sentados = sentadosAhora(enLinea ? ocupadas : [], sinAcabar, hasta, ahora)
   const yaSentados = new Set(sentados.map(r => r.id))
+  // La mesa con gente es de esa gente: a quien se la habían puesto y no ha llegado, a su hora se le busca otra
+  const conGente = new Set(sentados.map(r => r.mesa))
+  const porLlegar = conMesa
+    .filter(r => !yaSentados.has(r.id))
+    .map(r => (r.inicio <= ahora && conGente.has(r.mesa) ? { ...r, mesa: null } : r))
   // La que se mueve se quita hasta aquí: si su grupo ya está sentado, tampoco cuenta su mesa
   const quedan = <T extends { id: string }>(lista: T[]) => lista.filter(r => r.id !== sinContar)
-  const cuenta = cupoDeMesas(mesas, quedan([...conMesa.filter(r => !yaSentados.has(r.id)), ...sentados]))
+  const cuenta = cupoDeMesas(mesas, quedan([...porLlegar, ...sentados]))
   return { mesas, activas: quedan(activas), hasta, seLePuedeDar: nueva => cuenta({ ...nueva, id: '' }) }
 }
 

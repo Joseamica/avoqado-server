@@ -195,7 +195,7 @@ function conEspera(mesas: MesaDelSalon[], { puestas, sueltas }: Lugar): Pick<Tra
       .map(m => ({ m, inicio: seDesocupa(m) }))
       .sort((a, b) => a.inicio - b.inicio)
     // Sin pasos no se buscó mover a nadie, y puede haber una libre desde el principio
-    if (primera.inicio > r.inicio) cerrados.push({ inicio: r.inicio, fin: primera.inicio })
+    if (primera.inicio > r.inicio) cerrados.push({ inicio: r.inicio, fin: Math.min(primera.inicio, r.fin) })
     if (primera.inicio >= r.fin) continue
     const quien = { ...r, inicio: primera.inicio }
     en.set(primera.m.id, [...en.get(primera.m.id)!, quien])

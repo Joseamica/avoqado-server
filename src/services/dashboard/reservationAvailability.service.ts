@@ -512,7 +512,9 @@ export async function getAvailableSlots(
       // Find tables with sufficient capacity that aren't booked
       slotAvailableTables = tables.filter(t => t.capacity >= (options.partySize ?? 1) && estaLibre(t.id))
       // Tableless businesses (e.g. studios) should still be able to reserve by product capacity.
-      if (tables.length > 0 && slotAvailableTables.length === 0) continue
+      // hz:dfe25992:D22: la hora que da la página también le sale a RECEPCIÓN, aunque no haya mesa que ponerle: se guarda sin mesa, igual.
+      const laDaLaPagina = salon && deMesa && quedaLugar(salon, null, enEsteRato)
+      if (tables.length > 0 && slotAvailableTables.length === 0 && !laDaLaPagina) continue
     } else {
       // No specific table or party size — still filter out booked tables
       slotAvailableTables = tables.filter(t => estaLibre(t.id))
