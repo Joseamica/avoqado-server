@@ -8,22 +8,22 @@ import type { ChargeRefunds } from '@/services/payments/providers/provider.inter
 import { centavosDevueltosDeclarados } from '@/services/shared/devueltoDeUnCobro'
 import prisma from '@/utils/prismaClient'
 import type { Prisma } from '@prisma/client'
+import type { CobroDeLiga } from './cobroDeLiga'
 import type { chargeMerchant } from './merchant'
 import { FILA_DE_LIGA_SELECT, devueltoPorFueraCents, porFueraDeUnaLiga } from './porFuera'
 
 /** Un cobro real trae un puñado de reembolsos. */
 const TOPE_DE_FILAS = 200
 
-interface CobroDeLiga {
-  id: string
-  processorData: unknown
-}
-
 export const otraCuentaDeStripe = () =>
   new ConflictError('Se cobró con otra cuenta de Stripe: devuélvelo allá y aquí sólo anótalo.', 'CHARGED_WITH_OTHER_STRIPE_ACCOUNT')
 
 /** Con lo que Stripe acaba de contestar; bajo un candado, con su transacción. */
-export async function porFueraSegunStripe(cobro: CobroDeLiga, estado: ChargeRefunds, db: Prisma.TransactionClient = prisma) {
+export async function porFueraSegunStripe(
+  cobro: Pick<CobroDeLiga, 'id' | 'processorData'>,
+  estado: ChargeRefunds,
+  db: Prisma.TransactionClient = prisma,
+) {
   const filas = await db.onlineOrderCardRefund.findMany({
     where: { paymentId: cobro.id },
     select: FILA_DE_LIGA_SELECT,

@@ -4,7 +4,7 @@
  * misma máquina de los pedidos en línea (`refund.service.ts`); aquí sólo vive lo propio de una liga: qué cobro puede, cómo se decide y qué
  * enseña el detalle del pago. Antes de mover dinero corre `issueRefund` completo como ensayo, para que ninguna de sus reglas truene después.
  */
-import { PaymentMethod, PaymentType, Prisma, TransactionStatus } from '@prisma/client'
+import type { Prisma } from '@prisma/client'
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import {
@@ -19,6 +19,7 @@ import { exigirSoloSaldoFueraDelPos } from '@/services/storeCredit/storeCreditRe
 import { operationHash } from '@/utils/operationHash'
 import prisma from '@/utils/prismaClient'
 import { CARD_REFUND_KEY_PATTERN, CARD_REFUND_REASONS } from '../constants'
+import { COBRO_DE_LIGA_SELECT, esDeLiga, puedeIrALaTarjeta, type CobroDeLiga } from './cobroDeLiga'
 import { leerCargoDeLiga, otraCuentaDeStripe, porFueraSegunStripe } from './leerPorFuera'
 import { chargeMerchant, type MerchantSnapshot } from './merchant'
 import { avanzarYContestar, listLigaCardRefunds, type CardRefundResult, type DetalleDeLiga } from './refund.service'
@@ -26,43 +27,10 @@ import { avanzarYContestar, listLigaCardRefunds, type CardRefundResult, type Det
 const STRIPE_CONNECT = 'STRIPE_CONNECT'
 const pesos = (cents: number) => (cents / 100).toFixed(2)
 
-const COBRO_SELECT = {
-  id: true,
-  orderId: true,
-  status: true,
-  type: true,
-  method: true,
-  processor: true,
-  processorId: true,
-  processorData: true,
-  maskedPan: true,
-  ecommerceMerchantId: true,
-  ecommerceMerchant: { select: { providerCredentials: true, sandboxMode: true, provider: { select: { code: true } } } },
-  order: { select: { onlineOrder: { select: { id: true } } } },
-} satisfies Prisma.PaymentSelect
-type Cobro = Prisma.PaymentGetPayload<{ select: typeof COBRO_SELECT }>
-
 const buscarCobro = (venueId: string, paymentId: string) =>
-  prisma.payment.findFirst({ where: { id: paymentId, venueId }, select: COBRO_SELECT })
+  prisma.payment.findFirst({ where: { id: paymentId, venueId }, select: COBRO_DE_LIGA_SELECT })
 
-/** Un cobro en línea del Stripe del negocio que no es de un pedido (ésos llevan su propia pantalla) ni un reembolso. */
-const esDeLiga = (p: Cobro) =>
-  p.processor === 'stripe' &&
-  p.type !== PaymentType.REFUND &&
-  p.ecommerceMerchant?.provider.code === STRIPE_CONNECT &&
-  !p.order?.onlineOrder
-
-const A_TARJETA: ReadonlySet<PaymentMethod> = new Set([PaymentMethod.CREDIT_CARD, PaymentMethod.DEBIT_CARD, PaymentMethod.DIGITAL_WALLET])
-
-/** LA regla de qué cobro puede ir «A su tarjeta»: el detalle la enseña, el panel obedece y la ruta rechaza lo demás. OXXO y SPEI, no. */
-export const puedeIrALaTarjeta = (p: Cobro): boolean =>
-  esDeLiga(p) &&
-  p.status === TransactionStatus.COMPLETED &&
-  A_TARJETA.has(p.method) &&
-  !!p.orderId &&
-  p.processorId?.startsWith('pi_') === true
-
-const ultimos4 = (p: Cobro) => p.maskedPan?.match(/\d{4}$/)?.[0] ?? null
+const ultimos4 = (p: CobroDeLiga) => p.maskedPan?.match(/\d{4}$/)?.[0] ?? null
 
 /** Lo que el detalle del pago agrega (`cardRefund`); `undefined` si el cobro no es de una liga de Stripe. */
 export async function cardRefundDelPago(venueId: string, paymentId: string) {
@@ -76,7 +44,7 @@ export async function cardRefundDelPago(venueId: string, paymentId: string) {
 }
 
 /** La cuenta de Stripe que cobró, como la dice hoy el canal; se guarda en la fila y ya no cambia. */
-function cuentaQueCobro(cobro: Cobro): MerchantSnapshot {
+function cuentaQueCobro(cobro: CobroDeLiga): MerchantSnapshot {
   const { connectAccountId } = (cobro.ecommerceMerchant!.providerCredentials ?? {}) as { connectAccountId?: unknown }
   if (typeof connectAccountId !== 'string' || !connectAccountId) throw otraCuentaDeStripe()
   return { connectAccountId, sandboxMode: cobro.ecommerceMerchant!.sandboxMode, providerCode: STRIPE_CONNECT }
@@ -100,7 +68,7 @@ export interface ReembolsoDeLiga extends DetalleDeLiga {
  * fuera. Sin `devolucionesVistas` (la vista previa del MCP) no se comparan: se dicen las que hay.
  */
 async function revisarReembolsoDeLiga(
-  cobro: Cobro,
+  cobro: CobroDeLiga,
   i: Omit<ReembolsoDeLiga, 'idempotencyKey' | 'devolucionesVistas'> & { devolucionesVistas?: string[] },
 ) {
   const { venueId, paymentId } = i
