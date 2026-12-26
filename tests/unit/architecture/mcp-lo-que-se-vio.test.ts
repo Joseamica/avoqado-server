@@ -58,3 +58,9 @@ it('avisan de una repetición sólo las que hacen daño al repetirse', () => {
     'send_cfdi_email',
   ])
 })
+
+it('lo que se deja fuera por ser sólo la búsqueda está atado con lo que encontró', () => {
+  const sin = herramientas.filter(h => h.codigo.includes('siSeRepite({ sin:'))
+  expect(sin.length).toBeGreaterThan(3)
+  for (const h of sin) expect([h.nombre, h.codigo.includes('cayoEnOtro(')]).toEqual([h.nombre, true])
+})

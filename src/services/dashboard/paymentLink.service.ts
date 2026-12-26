@@ -612,6 +612,8 @@ export async function createPaymentLink(
   staffId: string,
   creationKey?: string,
   onCreated?: (link: { id: string; discount: Prisma.JsonValue }) => Promise<void>,
+  /** El descuento que la persona autorizó: si al guardar ya es otro, la liga no se crea (hz:39ee10e9:D4). */
+  descuentoVisto?: DescuentoDeLiga,
 ) {
   if (creationKey !== undefined && (!creationKey.trim() || creationKey.length > 128)) {
     throw new BadRequestError('La clave de creación debe tener entre 1 y 128 caracteres')
@@ -732,6 +734,9 @@ export async function createPaymentLink(
     isReusable: data.isReusable ?? false,
     base: createBase,
   })
+  if (descuentoVisto && canonicalJson(descuentoVisto) !== canonicalJson(discountFoto)) {
+    throw new ConflictError('El descuento cambió desde la vista previa: no se creó la liga. Pide otra vista previa.')
+  }
 
   // 3. Validate every attributedStaffId belongs to this venue and is active.
   // Prevents misattribution across organizations. Dedupe + drop falsy values

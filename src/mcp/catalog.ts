@@ -4,8 +4,8 @@ import type { McpScope } from './scope'
 import { ScopeError } from './errors'
 import { text } from './respond'
 import { CONFIRMATION_TTL, issueConfirmation, loFirmado, validConfirmation } from './confirmation'
-import { anotarYAplicar, aplicarUnaVez, avisoDeCambioRepetido, huellaDeLlavePropia } from './confirmationReceipt'
-import { conVista } from './loQueSeVio'
+import { aplicarUnaVez, aplicarYAnotar, avisoDeCambioRepetido, huellaDeLlavePropia } from './confirmationReceipt'
+import { cambioPedido, conVista, LLAVES_PROPIAS } from './loQueSeVio'
 import { DIRECTORY_TOOLS, type McpProfile } from './directory/catalog'
 import { DIRECTORY_DESCRIPTIONS } from './directory/descriptions'
 import { redactDirectoryResult } from './directory/redact'
@@ -567,7 +567,6 @@ const CONTESTAN_SU_RECIBO = new Set(['redeem_loyalty_on_check'])
  * (hz:39ee10e9:D4). La reconocen las que confirman con uno de estos campos (la base guarda esa llave con lo hecho) y las de
  * `RECONOCEN_POR_ESTADO`, que al repetir leen cómo está hoy: «no se lo den otra vez», «ya estaba cancelada» (Codex r1 #3 y r3 #3).
  */
-const LLAVES_PROPIAS = ['idempotencyKey', 'clientKey', 'creationKey']
 const RECONOCEN_POR_ESTADO = new Set([
   'online_order_card_refund_resolve',
   'resolve_payment_link_card_refund',
@@ -705,14 +704,14 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
         // `confirmacionVencida` (no está en su esquema: nadie de fuera la manda).
         if (!vigente && !(vencida && CONTESTAN_SU_RECIBO.has(name))) return pideOtraVistaPrevia()
         const firmado = input.confirm === true ? loFirmado(confirmationToken) : null
-        const vista: Parameters<typeof conVista>[0] = { venueId: intent.venueId, visto: firmado?.cae }
+        const vista: Parameters<typeof conVista>[0] = { visto: firmado?.cae }
         const correr = async () =>
           structureToolResult(await conVista(vista, () => run(vencida ? { ...input, confirmacionVencida: true } : input, ...args.slice(1))))
         const suLlave = llavePropia(intent)
         const result =
           vigente && firmado?.repite && suLlave !== undefined
             ? structureToolResult(
-                await anotarYAplicar(
+                await aplicarYAnotar(
                   { huella: huellaDeLlavePropia(scope, name, suLlave), repite: firmado.repite, scope, tool: name },
                   correr,
                 ),
@@ -789,6 +788,8 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
             // insumo que se VIO: si ya hay otra, no se suma y se pregunta «¿Es otra tanda?» (dirección A, 7-dic; Codex r5 #9).
             'idempotencyKey',
             'expectedLastProductions',
+            // Devolver productos (`refund_order_items`, hz:39ee10e9:D4, Codex r9 #1): se devuelve el reparto que se VIO, no uno anterior.
+            'parts',
             // Liga de pago a la tarjeta (`refund_payment_link_to_card`, hz:866db0a4:D5): con los reembolsos del cobro que se VIERON.
             'devolucionesVistas',
             // Precio de un proveedor (`set_supplier_price`, hz:b3f543f2:D2, Codex r1 #1): se cambia la tarifa que se VIO.
@@ -805,7 +806,8 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
           }
           // Quien perdió la respuesta puede pedir otra vista previa en vez de repetir: donde eso suma, cobra, manda o crea otra vez, se le dice
           // que ese mismo cambio ya se confirmó. Se lee DESPUÉS de la vista previa: antes, callaría lo que se aplicó mientras se armaba.
-          const { cae, repite } = vista
+          const { cae } = vista
+          const repite = cambioPedido(vista, intent)
           // Con la MISMA llave propia no se repite: la herramienta contesta lo que ya hizo.
           const suya = llavePropia(confirmationArguments)
           const avisoDeRepeticion =

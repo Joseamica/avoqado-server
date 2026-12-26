@@ -1138,7 +1138,7 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
 
       if (!confirm) {
         const credito = await creditoAlDevolverEnCaja(prisma, { venueId, paymentId })
-        siSeRepite([paymentId, terminalId])
+        siSeRepite()
         return text({
           ok: false,
           requiresConfirmation: true,

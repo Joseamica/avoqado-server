@@ -1,4 +1,8 @@
 /** hz:801a9cf9:D2 · `refund_order_items`: la vista previa enseña de qué cobro sale cada peso y sólo se confirma eso mismo. */
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { configureToolCatalog } from '../../../src/mcp/catalog'
 import { registerPaymentTools } from '../../../src/mcp/tools/payments'
 import type { McpScope } from '../../../src/mcp/scope'
 import { ConflictError } from '../../../src/errors/AppError'
@@ -94,6 +98,28 @@ it('confirmar manda exactamente esas partes, con su llave, y queda en la auditor
     }),
   )
   expect(mockAudit).toHaveBeenCalledTimes(1)
+})
+
+it('🔴 por el catálogo se devuelve el reparto que se VIO, no uno anterior que siga en los argumentos (hz:39ee10e9:D4, Codex r9 #1)', async () => {
+  const scope = { staffId: 'dueño', activeOrg: 'org', scopes: ['mcp:read', 'mcp:write'] } as unknown as McpScope
+  const server = new McpServer({ name: 'd4', version: '1' })
+  configureToolCatalog(server, scope)
+  registerPaymentTools(server, scope)
+  const client = new Client({ name: 'd4', version: '1' })
+  const [a, b] = InMemoryTransport.createLinkedPair()
+  await Promise.all([server.connect(a), client.connect(b)])
+  const llamar = async (args: Record<string, unknown>) =>
+    JSON.parse(((await client.callTool({ name: 'refund_order_items', arguments: { ...base, ...args } })) as any).content[0].text)
+  // Antes había visto el reparto con propina ($880) y ahora la quita: la vista previa dice $800.
+  const conPropina = parts.map(p => ({ ...p, tipCents: 4000 }))
+  for (const args of [{ includeTip: false, parts: conPropina }, {}]) {
+    const vista = await llamar(args)
+    expect(vista.message).toContain('$800.00')
+    const { confirmationArguments, confirmationToken } = vista
+    expect(await llamar({ ...confirmationArguments, confirm: true, confirmationToken })).toMatchObject({ ok: true })
+    expect(mockRefund).toHaveBeenLastCalledWith(expect.objectContaining({ parts }))
+  }
+  await Promise.all([client.close(), server.close()])
 })
 
 const tarjeta = (id: string, state: string, cents: number, fits: boolean) => ({

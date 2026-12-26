@@ -874,7 +874,7 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
       const folio = [cfdi.serie, cfdi.folio].filter(Boolean).join('-') || cfdi.uuid
       const destino = email ?? 'el correo del receptor registrado al facturar'
       if (!confirm) {
-        siSeRepite([cfdiId, email?.trim().toLowerCase() ?? null])
+        siSeRepite()
         return text({
           ok: false,
           requiresConfirmation: true,

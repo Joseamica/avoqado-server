@@ -254,7 +254,7 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
       }
 
       if (!confirm) {
-        siSeRepite([c.id, points])
+        siSeRepite({ sin: ['search'] })
         return text({
           ok: false,
           requiresConfirmation: true,
@@ -346,11 +346,26 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
       const c = matches[0]
       const name = `${c.firstName ?? ''} ${c.lastName ?? ''}`.trim() || '(sin nombre)'
 
+      // El premio que se enseñó: el dueño puede cambiarlo sin mover la meta, y completar la cartilla lo congela.
+      const premio = await prisma.loyaltyConfig.findUnique({
+        where: { venueId },
+        select: {
+          stampRewardType: true,
+          stampRewardValue: true,
+          stampRewardProductId: true,
+          stampRewardCategoryId: true,
+          stampRewardParts: true,
+          stampRewardLabel: true,
+        },
+      })
+      const otro = cayoEnOtro([c.id, premio && { ...premio, stampRewardValue: String(premio.stampRewardValue) }])
+      if (otro) return otro
+
       if (!confirm) {
         const estado = await getStampCardStatus(venueId, c.id)
         const version = await contarVersionDeCartilla(estado.stampCardId)
         // Completarla da un premio y abre otra: pedirlo otra vez da otro premio. Lo demás sólo deja el mismo número.
-        if (stampsEarned >= estado.stampsRequired) siSeRepite([c.id, stampsEarned])
+        if (stampsEarned >= estado.stampsRequired) siSeRepite({ sin: ['search'] })
         return text({
           ok: false,
           requiresConfirmation: true,

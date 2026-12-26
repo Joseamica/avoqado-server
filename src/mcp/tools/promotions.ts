@@ -241,7 +241,7 @@ export function registerPromotionTools(server: McpServer, scope: McpScope) {
       }
 
       if (!confirm) {
-        siSeRepite([name.trim().toLowerCase(), type, pricingMode, price, groups])
+        siSeRepite()
         return text({
           ok: false,
           requiresConfirmation: true,

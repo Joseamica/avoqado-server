@@ -152,7 +152,7 @@ export function registerDocumentRequestTools(server: McpServer, scope: McpScope)
       requireWriteScopeAlways(scope, `document-requests:${action}`, 'cambia el acceso a un expediente personal')
       if (!confirm) {
         const { request } = await getAdminRequest(id)
-        if (action === 'renew') siSeRepite(id)
+        if (action === 'renew') siSeRepite()
         return text({
           ok: false,
           requiresConfirmation: true,

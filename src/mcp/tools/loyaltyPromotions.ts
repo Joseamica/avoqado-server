@@ -156,7 +156,7 @@ export function registerLoyaltyPromotionTools(server: McpServer, scope: McpScope
           select: { active: true, stampsEnabled: true, pointsPerDollar: true, pointsPerVisit: true },
         })
         const preview = vistaPrevia(validado.v, input.startDate, input.endDate ?? null, cfg)
-        siSeRepite(input)
+        siSeRepite()
         return text({
           ok: false,
           requiresConfirmation: true,

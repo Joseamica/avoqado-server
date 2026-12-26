@@ -48,6 +48,7 @@ async function previewDeDescuento(venueId: string, discount: EntradaDescuento, a
         ? `descuento "${foto.name}": ${mxn(d.base)} − ${mxn(d.descuento)} = ${mxn(d.neto)}`
         : `descuento "${foto.name}" (${valor}) NO aplica hoy (${d.motivo ?? 'sin motivo'}): se cobrarían ${mxn(d.base)}`
   return {
+    foto,
     resumen,
     detalle: {
       name: foto.name,
@@ -57,20 +58,6 @@ async function previewDeDescuento(venueId: string, discount: EntradaDescuento, a
     },
   }
 }
-
-/** Lo que se enseña del descuento («$1,000 − $150 = $850»): si lo cambiaron desde la vista previa, la liga no se crea con otro. */
-const loQueDescuenta = async (
-  venueId: string,
-  discount: EntradaDescuento | null | undefined,
-  amount: number | undefined,
-  reusable: boolean,
-) =>
-  discount
-    ? previewDeDescuento(venueId, discount, amount, reusable).then(
-        d => d?.resumen ?? null,
-        () => null, // si ya no se puede, lo dice quien lo usa
-      )
-    : null
 
 /** El descuento exige permisos propios: estas tools llaman al servicio directo y se saltan las rutas que los revisan. */
 function exigirPermisosDeDescuento(guard: ReturnType<typeof createGuard>, venueId: string, discount: EntradaDescuento | null | undefined) {
@@ -255,20 +242,18 @@ export function registerPaymentLinkTools(server: McpServer, scope: McpScope) {
       // A payment link is a PUBLIC, shareable checkout carrying a money amount —
       // a wrong-magnitude amount (150 vs 150000) from a vague request would mint
       // a live link anyone could pay. Preview before creating (confirm-gate).
-      const descuenta = await loQueDescuenta(venueId, discount, amount, false)
-      const otro = cayoEnOtro([prenda?.id ?? null, descuenta])
+      let descuento: Awaited<ReturnType<typeof previewDeDescuento>> = null
+      if (discount && !prenda) {
+        try {
+          rechazarDescuentoEnDonacion(purpose === 'donation' ? 'DONATION' : 'PAYMENT', discount)
+          descuento = await previewDeDescuento(venueId, discount, amount, false)
+        } catch (err) {
+          return text({ ok: false, error: (err as Error).message })
+        }
+      }
+      const otro = cayoEnOtro([prenda, descuento])
       if (otro) return otro
-      if (!confirm)
-        siSeRepite([
-          title.trim().toLowerCase(),
-          amount ?? null,
-          description?.trim() || null,
-          prenda?.id ?? null,
-          purpose ?? null,
-          currency ?? null,
-          expiresAt ?? null,
-          descuenta,
-        ])
+      if (!confirm) siSeRepite({ sin: ['garment', 'productGroupId'] })
       if (!confirm && prenda) {
         return text({
           ok: false,
@@ -288,15 +273,6 @@ export function registerPaymentLinkTools(server: McpServer, scope: McpScope) {
         const amountLabel =
           amount !== undefined ? `monto fijo $${amount.toFixed(2)} ${currency ?? 'MXN'}` : 'monto ABIERTO (el pagador elige cuánto)'
         const purposeLabel = purpose === 'donation' ? 'donativo' : 'pago'
-        let descuento: Awaited<ReturnType<typeof previewDeDescuento>> = null
-        if (discount) {
-          try {
-            rechazarDescuentoEnDonacion(purpose === 'donation' ? 'DONATION' : 'PAYMENT', discount)
-            descuento = await previewDeDescuento(venueId, discount, amount, false)
-          } catch (err) {
-            return text({ ok: false, error: (err as Error).message })
-          }
-        }
         return text({
           ok: false,
           requiresConfirmation: true,
@@ -328,6 +304,9 @@ export function registerPaymentLinkTools(server: McpServer, scope: McpScope) {
             ...(discount ? { discount } : {}),
           },
           scope.staffId,
+          undefined,
+          undefined,
+          descuento?.foto,
         )
         await auditMcpWrite(scope, {
           action: 'PAYMENT_LINK_CREATED',
@@ -393,21 +372,21 @@ export function registerPaymentLinkTools(server: McpServer, scope: McpScope) {
       guard.requirePermission('payment-link:create', venueId)
       guard.requirePermission('customers:read', venueId)
       exigirPermisosDeDescuento(guard, venueId, discount) // antes del preview y del confirm
-      const descuenta = await loQueDescuenta(venueId, discount, amount, isReusable)
-      const otro = cayoEnOtro(descuenta)
-      // Con su llave, la liga que ya se creó se contesta aunque el descuento haya cambiado después.
+      // Con su llave, la liga que ya se creó se contesta tal cual aunque el descuento o la ficha hayan cambiado después.
       const yaCreada =
-        otro &&
+        confirm &&
         creationKey &&
         (await prisma.paymentLink.findFirst({ where: { venueId, createdById: scope.staffId, creationKey }, select: { id: true } }))
-      if (otro && !yaCreada) return otro
-      if (!confirm) {
-        const customer = await prisma.customer.findFirst({
+      let descuento: Awaited<ReturnType<typeof previewDeDescuento>> = null
+      let customer: { id: string; firstName: string | null; lastName: string | null; email: string | null; phone: string | null } | null =
+        null
+      if (!yaCreada) {
+        // También al confirmar: si se juntó con otra ficha, la liga quedaría en la otra (Codex r9 #4).
+        customer = await prisma.customer.findFirst({
           where: { ...where, id: customerId, active: true },
           select: { id: true, firstName: true, lastName: true, email: true, phone: true },
         })
         if (!customer) return text({ ok: false, error: 'El cliente no existe, está inactivo o no pertenece al negocio' })
-        let descuento: Awaited<ReturnType<typeof previewDeDescuento>> = null
         if (discount) {
           try {
             rechazarDescuentoEnDonacion(purpose === 'donation' ? 'DONATION' : 'PAYMENT', discount)
@@ -416,17 +395,11 @@ export function registerPaymentLinkTools(server: McpServer, scope: McpScope) {
             return text({ ok: false, error: (error as Error).message })
           }
         }
-        siSeRepite([
-          customerId,
-          title.trim().toLowerCase(),
-          amount ?? null,
-          purpose ?? null,
-          currency ?? null,
-          expiresAt ?? null,
-          isReusable,
-          description?.trim() || null,
-          descuenta,
-        ])
+        const otro = cayoEnOtro([customer.id, descuento])
+        if (otro) return otro
+      }
+      if (!confirm) {
+        siSeRepite()
         return text({
           requiresConfirmation: true,
           preview: {
@@ -466,6 +439,7 @@ export function registerPaymentLinkTools(server: McpServer, scope: McpScope) {
               venueId,
               data: { customerId, title, amount: amount ?? null, isReusable, discount: resumenDeDescuento(created.discount) },
             }),
+          descuento?.foto,
         )
         return text({
           ok: true,

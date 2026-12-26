@@ -143,7 +143,7 @@ export function registerMcpFeedbackTools(server: McpServer, scope: McpScope): vo
         const sucursal = reporte.venueId
           ? ((await prisma.venue.findUnique({ where: { id: reporte.venueId }, select: { name: true } }))?.name ?? reporte.venueId)
           : null
-        siSeRepite(reporte)
+        siSeRepite()
         return text({
           ok: false,
           requiresConfirmation: true,

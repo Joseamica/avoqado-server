@@ -279,7 +279,7 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
       const otro = cayoEnOtro(matches[0].id)
       if (otro) return otro
       if (!confirm) {
-        siSeRepite([matches[0].id, delta, type ?? 'adjustment'])
+        siSeRepite({ sin: ['name'] })
         return text({
           ok: false,
           requiresConfirmation: true,
@@ -361,7 +361,7 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
       if ((quantity.lessThan(0) && next.lessThan(0)) || next.greaterThanOrEqualTo(1_000_000_000))
         return text({ ok: false, error: 'El ajuste dejaría existencias negativas o excedería el máximo permitido. Revisa la cantidad.' })
       if (!confirm) {
-        siSeRepite([rawMaterialId, delta, type ?? 'ADJUSTMENT'])
+        siSeRepite()
         return text({
           ok: false,
           requiresConfirmation: true,

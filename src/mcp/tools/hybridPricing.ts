@@ -199,7 +199,7 @@ export function registerHybridPricingTools(server: McpServer, scope: McpScope) {
       try {
         if (!approved) {
           const { rows, creatable } = await previewPercentPromotion(input)
-          siSeRepite(input)
+          siSeRepite()
           return text({
             ok: false,
             requiresConfirmation: true,

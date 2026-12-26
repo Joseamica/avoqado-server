@@ -170,7 +170,7 @@ export function registerCelularesDeCampoTools(server: McpServer, scope: McpScope
           const otro = cayoEnOtro(personaId)
           if (otro) return otro
           if (!confirm) {
-            siSeRepite(personaId)
+            siSeRepite({ sin: ['staffId', 'promoterName'] })
             return text({
               ok: false,
               requiresConfirmation: true,

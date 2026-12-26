@@ -7,6 +7,7 @@ import { createGuard } from '../guard'
 import { personSearchWhere } from '../personSearch'
 import { text } from '../respond'
 import { getCreditPacks, getCustomerPurchases, redeemItemManually } from '@/services/dashboard/creditPack.dashboard.service'
+import { buildCreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrder'
 import { sellPackInPerson } from '@/services/mobile/creditPack.mobile.service'
 import { auditMcpWrite, mcpProvenance } from '../audit'
 import { CreditPurchaseStatus, Prisma } from '@prisma/client'
@@ -22,6 +23,7 @@ import {
   conNombreJunto,
   conTodasSusClases,
   enOrden,
+  otrasClases,
 } from '@/services/credits/coberturaDelSaldo'
 import { palabrasDelPaquete, tiposDe, type Tipo } from '@/services/credits/palabrasDelPaquete'
 import { ultimoMovimiento, yaMovido } from '@/services/credits/llaveDelMovimiento'
@@ -86,6 +88,22 @@ async function canjeHecho(where: Prisma.CreditTransactionWhereUniqueInput) {
     transactionId: tx.id,
   }
 }
+
+/** Lo que se vende, como lo guarda la venta del carrito. `null`: hoy no se podría armar (p. ej. Ilimitado sin vigencia) y decide el servicio. */
+function fotoDelPaquete(pack: Omit<Parameters<typeof buildCreditPackSnapshot>[0], 'items'> & { items: PaqueteLeido[] }) {
+  try {
+    const items = pack.items.map(i => ({
+      productId: i.product.id,
+      quantity: i.quantity,
+      unlimited: i.unlimited,
+      alsoProductIds: otrasClases(i),
+    }))
+    return buildCreditPackSnapshot({ ...pack, items: items.sort((a, b) => a.productId.localeCompare(b.productId)) })
+  } catch {
+    return null
+  }
+}
+type PaqueteLeido = { product: { id: string }; quantity: number; unlimited: boolean; alsoCovers: { productId: string }[] }
 
 export function registerCreditPackTools(server: McpServer, scope: McpScope) {
   const guard = createGuard(scope)
@@ -570,6 +588,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
           id: true,
           name: true,
           price: true,
+          currency: true,
           maxPerCustomer: true,
           validityDays: true,
           validityStartsOnFirstClass: true,
@@ -587,16 +606,9 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
         })
       }
       const pack = packs[0]
-      // Las condiciones que se enseñaron (y ya se cobraron): si el dueño las cambió, no se entregan otras. Que una clase se apague no cuenta.
-      const loQueSeVende = [
-        c.id,
-        pack.id,
-        String(pack.price),
-        pack.validityDays,
-        pack.validityStartsOnFirstClass,
-        pack.items.map(i => [i.product.id, i.quantity, i.unlimited, ...(i.alsoCovers ?? []).map(o => o.productId).sort()].join()).sort(),
-      ]
-      const otro = cayoEnOtro(loQueSeVende)
+      // Las condiciones que se enseñaron (y ya se cobraron), en la misma foto con que se entrega: si el dueño las cambió, no se entregan otras.
+      const foto = fotoDelPaquete(pack)
+      const otro = cayoEnOtro([c.id, pack.id, foto])
       if (otro) return otro
       const items = pack.items.map(i => conTodasSusClases(i, aceptaPaquetes))
       // hz:3a184f5b:D5: SÓLO en la vista previa: con ella la cajera cobra por fuera (Codex D5 r1 #4). Al confirmar ya cobró:
@@ -631,7 +643,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
         // hz:79185340:D6 (Codex código r1 H8): con el interruptor la compra nace sin estrenar; sus días corren desde su primera clase.
         const vigencia =
           pack.validityStartsOnFirstClass && pack.validityDays ? ` (vigencia: ${dias(pack.validityDays)} desde su ${primeraDe(items)})` : ''
-        siSeRepite(loQueSeVende)
+        siSeRepite({ sin: ['customerSearch', 'packSearch'] })
         return text({
           ok: false,
           requiresConfirmation: true,
@@ -650,7 +662,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
       if (!sv) return text({ ok: false, error: 'No pude resolver tu asignación a este local para registrar la venta.' })
 
       try {
-        const purchase = await sellPackInPerson(venueId, pack.id, c.id, sv.id, { note })
+        const purchase = await sellPackInPerson(venueId, pack.id, c.id, sv.id, { note, foto })
         await auditMcpWrite(scope, {
           action: 'CREDIT_PACK_SOLD',
           entity: 'CreditPackPurchase',

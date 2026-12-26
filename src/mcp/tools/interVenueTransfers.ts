@@ -336,7 +336,7 @@ export function registerInterVenueTransferTools(server: McpServer, scope: McpSco
       guard.venueFilter(venueId)
       guard.requirePermission('inventory-transfers:receive', venueId)
       if (!confirm) {
-        siSeRepite([transferId, items])
+        siSeRepite()
         return text({
           ok: false,
           requiresConfirmation: true,

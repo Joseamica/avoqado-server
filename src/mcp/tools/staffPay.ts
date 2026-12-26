@@ -516,7 +516,7 @@ export function registerStaffPayTools(server: McpServer, scope: McpScope) {
               error: `El periodo del ${diaLegible(pv.periodo.start)} al ${diaLegible(pv.periodo.end)} ya está cerrado: elige una fecha del periodo abierto.`,
             })
           }
-          siSeRepite([sede ?? venueId, staffId, amount, reason.trim().toLowerCase(), pv.periodo.start])
+          siSeRepite()
           return text({
             ok: false,
             requiresConfirmation: true,

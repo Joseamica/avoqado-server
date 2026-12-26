@@ -969,6 +969,7 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
         // cobrado: tras otra devolución, la vista previa ya no promete lo que se rechazaría al confirmar.
         const nadie = order.requiresAcceptance === false
         const queda = await porDevolverDeUnPedido(venueId, orderId)
+        const cobrado = new Prisma.Decimal(order.card.capturedAmount ?? 0)
         if (monto.gt(queda)) {
           return text({
             ok: false,
@@ -1008,9 +1009,7 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
             efecto:
               `Se devuelven $${monto.toFixed(2)} a la tarjeta del cliente.` +
               // Repetir una parcial la devuelve otra vez: que se vea que ya hubo una (hz:39ee10e9:D4).
-              (queda.lt(order.card.capturedAmount)
-                ? ` OJO: de este pedido ya se devolvieron o van en camino $${new Prisma.Decimal(order.card.capturedAmount).minus(queda).toFixed(2)}.`
-                : '') +
+              (cobrado.gt(queda) ? ` OJO: de este pedido ya se devolvieron o van en camino $${cobrado.minus(queda).toFixed(2)}.` : '') +
               (cierra ? ` También lo cierra como «Devuelto»${QUE_CIERRA[efecto!] ?? ''}: ya no se entrega ni se prepara.` : '') +
               (credito ? ` ${QUE_PASA_CON_EL_CREDITO[credito]}` : '') +
               ' Con tarjeta, el negocio no recupera la comisión de Stripe de este cobro.',

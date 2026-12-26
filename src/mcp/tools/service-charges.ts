@@ -78,7 +78,7 @@ export function registerServiceChargeTools(server: McpServer, scope: McpScope) {
 
       // La misma fórmula que el alta y el recálculo (Codex r4 #2): lo que se aprueba es lo que se cobra.
       const amount = importeDeCargo(charge.type, charge.value, baseDeCargos(order.subtotal, order.discountAmount)).toNumber()
-      const otro = cayoEnOtro([orderId, charge.id, amount, String(order.total)])
+      const otro = cayoEnOtro([orderId, charge.id, charge.name, charge.type, String(charge.value), amount, String(order.total)])
       if (otro) return otro
       if (!confirm) {
         return text({

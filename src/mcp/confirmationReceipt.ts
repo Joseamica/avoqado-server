@@ -89,7 +89,7 @@ export async function aplicarUnaVez(
         skipDuplicates: true,
       }),
     )
-    if (count === 1) return aplicarYGuardar(deQuien.tokenHash, tool, aplicar, r => cifrar(token, r))
+    if (count === 1) return aplicarYGuardar(token, tool, aplicar)
   }
   const recibo = await runWithoutCancellation(() => prisma.mcpConfirmationReceipt.findFirst({ where: deQuien }))
   return recibo && contestar(token, recibo, filtrar)
@@ -100,40 +100,43 @@ export const huellaDeLlavePropia = (scope: McpScope, tool: string, llave: unknow
   huellaDe(JSON.stringify(['llave', scope.staffId, scope.activeOrg, tool, llave]))
 
 /**
- * La que reconoce la repetición por su propia llave no se frena aquí, pero pedir lo mismo con OTRA llave sí lo repite: se anota que se
- * confirmó, para que esa vista previa lo diga. Sin la respuesta (la herramienta ya guarda lo suyo), y si no se puede anotar, se aplica igual.
+ * La que reconoce la repetición por su propia llave no pasa por el recibo, pero pedir lo mismo con OTRA llave sí lo repite: ya que contestó,
+ * se anota que se confirmó para que esa vista previa lo diga. No espera a la base ni guarda la respuesta: el aviso es una ayuda y nunca
+ * retrasa ni frena lo que se pidió (Codex r9 #7). Si contestó que no se aplicó, no se anota (#9).
  */
-export async function anotarYAplicar(
+export async function aplicarYAnotar(
   { huella, repite, scope, tool }: { huella: string; repite: string; scope: McpScope; tool: string },
   aplicar: () => Promise<Resultado>,
 ): Promise<Resultado> {
-  try {
-    await runWithoutCancellation(() =>
-      prisma.mcpConfirmationReceipt.createMany({
-        data: [{ tokenHash: huella, staffId: scope.staffId, orgId: scope.activeOrg, toolName: tool, changeHash: repite }],
-        skipDuplicates: true,
-      }),
+  const anotar = (outcome: Desenlace) => {
+    if (outcome === 'error') return
+    const data = [{ tokenHash: huella, staffId: scope.staffId, orgId: scope.activeOrg, toolName: tool, changeHash: repite, outcome }]
+    void runWithoutCancellation(() => prisma.mcpConfirmationReceipt.createMany({ data, skipDuplicates: true })).catch(err =>
+      logger.warn('mcp.confirmation own-key change not noted', { mcp: true, tool, error: (err as Error).message }),
     )
-  } catch (err) {
-    logger.warn('mcp.confirmation own-key change not noted', { mcp: true, tool, error: (err as Error).message })
   }
-  return aplicarYGuardar(huella, tool, aplicar, () => null)
+  let resultado: Resultado
+  try {
+    resultado = await aplicar()
+  } catch (err) {
+    anotar(isUserFacingError(err) ? 'error' : 'threw')
+    throw err
+  }
+  anotar(desenlaceDe(resultado))
+  return resultado
 }
 
-async function aplicarYGuardar(
-  tokenHash: string,
-  tool: string,
-  aplicar: () => Promise<Resultado>,
-  sellar: (r: Resultado) => Buffer | null,
-): Promise<Resultado> {
+type Desenlace = 'ok' | 'error' | 'unsure' | 'threw'
+const desenlaceDe = (r: Resultado): Desenlace => (r.structuredContent?.status === 'success' ? 'ok' : enDuda(r) ? 'unsure' : 'error')
+
+async function aplicarYGuardar(token: string, tool: string, aplicar: () => Promise<Resultado>): Promise<Resultado> {
   // Lo que ya se aplicó nunca se vuelve un error por no poder guardar su recibo: se queda «en curso» y al repetir dirá «no se sabe».
-  const guardar = async (outcome: 'ok' | 'error' | 'unsure' | 'threw', resultado: Resultado | null) => {
+  const guardar = async (outcome: Desenlace, resultado: Resultado | null) => {
     try {
-      const response = resultado && sellar(resultado)
+      const response = resultado && cifrar(token, resultado)
       await runWithoutCancellation(() =>
-        prisma.mcpConfirmationReceipt.updateMany({
-          // Con llave propia puede haber otro intento: lo que ya quedó no se vuelve un «no» porque la repetición conteste distinto.
-          where: { tokenHash, OR: [{ outcome: null }, { outcome: { not: 'ok' } }] },
+        prisma.mcpConfirmationReceipt.update({
+          where: { tokenHash: huellaDe(token) },
           data: { outcome, response: response && new Uint8Array(response) },
         }),
       )
@@ -152,7 +155,7 @@ async function aplicarYGuardar(
     else await guardar('threw', null)
     throw err
   }
-  await guardar(resultado.structuredContent?.status === 'success' ? 'ok' : enDuda(resultado) ? 'unsure' : 'error', resultado)
+  await guardar(desenlaceDe(resultado), resultado)
   return resultado
 }
 
@@ -245,10 +248,10 @@ export async function avisoDeCambioRepetido(scope: McpScope, tool: string, repit
     })
     return (
       anterior &&
-      `Este mismo cambio ya se confirmó hace ${haceCuanto(anterior.createdAt)} con el asistente. Que la persona revise cómo quedó, aunque sea una parte, antes de confirmarlo otra vez.`
+      `Un cambio igual ya se confirmó hace ${haceCuanto(anterior.createdAt)} con el asistente (el motivo o la nota pueden ser otros). Que la persona revise si es el mismo y cómo quedó, aunque sea una parte, antes de confirmarlo otra vez.`
     )
   } catch (err) {
     logger.warn('mcp.confirmation repeat check failed', { mcp: true, error: (err as Error).message })
-    return 'No se pudo revisar si este mismo cambio ya se había confirmado con el asistente. Si la persona cree que ya lo pidió, que lo revise antes de confirmar.'
+    return 'No se pudo revisar si un cambio igual ya se había confirmado con el asistente. Si la persona cree que ya lo pidió, que lo revise antes de confirmar.'
   }
 }

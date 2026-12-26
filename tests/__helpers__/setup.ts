@@ -878,7 +878,7 @@ jest.mock('@/services/shared/versionDeCajas', () => ({
 jest.mock('@/mcp/confirmationReceipt', () => ({
   aplicarUnaVez: async ({ vigente }: { vigente: boolean }, aplicar: () => Promise<unknown>) => (vigente ? aplicar() : null),
   avisoDeCambioRepetido: async () => null,
-  anotarYAplicar: async (_de: unknown, aplicar: () => Promise<unknown>) => aplicar(),
+  aplicarYAnotar: async (_de: unknown, aplicar: () => Promise<unknown>) => aplicar(),
   huellaDeLlavePropia: () => 'llave',
   haceCuanto: () => '1 min',
 }))

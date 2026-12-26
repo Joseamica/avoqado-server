@@ -1000,7 +1000,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           )
             throw errorDePaquete('PACK_MONEY_RESERVED')
           const credito = await creditoAlDevolverEnCaja(prisma, { venueId, paymentId })
-          siSeRepite([paymentId, amount])
+          siSeRepite()
           return text({
             ok: false,
             requiresConfirmation: true,
@@ -1209,13 +1209,15 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             pagadoConSaldo: vista.parts!.every(parte => parte.refundToGiftCardBalance),
           })
           const credito = await creditoAlDevolverEnCaja(prisma, { venueId, paymentId })
-          siSeRepite([paymentId, items, vista.totalCents])
+          siSeRepite()
+          const reparto = vista.parts!.map(({ paymentId: id, saleCents, tipCents }) => ({ paymentId: id, saleCents, tipCents }))
           return text({
             ok: false,
             requiresConfirmation: true,
+            parts: reparto, // el catálogo lo ata a la confirmación
             preview: {
               total: vista.totalCents / 100,
-              parts: vista.parts!.map(({ paymentId: id, saleCents, tipCents }) => ({ paymentId: id, saleCents, tipCents })),
+              parts: reparto,
               detail: vista.parts!.map(parte => ({
                 paymentId: parte.paymentId,
                 method: parte.label ?? parte.method,
@@ -1306,7 +1308,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
       try {
         if (!confirm) {
           const v = await vistaPreviaDeLiga(solicitud)
-          siSeRepite([paymentId, solicitud.amount])
+          siSeRepite()
           return text({
             ok: false,
             requiresConfirmation: true,
@@ -1512,7 +1514,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           const venta = await prisma.order.findFirst({ where: { id: orderId, venueId }, select: { paymentStatus: true } })
           if (venta && esVentaCerrada(venta.paymentStatus)) return text({ ok: false, error: MENSAJE_VENTA_YA_COBRADA })
         }
-        siSeRepite([orderId ?? null, amount, tipAmount ?? 0, method, src, externalSource ?? null])
+        siSeRepite()
         return text({
           ok: false,
           requiresConfirmation: true,

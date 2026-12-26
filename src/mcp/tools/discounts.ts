@@ -159,7 +159,7 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
       // pick them per order) are benign config and execute directly.
       if (automatic === true && !confirm) {
         const human = type === 'percentage' ? `${value}%` : type === 'comp' ? 'cortesía total' : `$${value}`
-        siSeRepite([name.trim().toLowerCase(), type, value, minPurchase ?? null, maxDiscount ?? null])
+        siSeRepite()
         return text({
           ok: false,
           requiresConfirmation: true,
