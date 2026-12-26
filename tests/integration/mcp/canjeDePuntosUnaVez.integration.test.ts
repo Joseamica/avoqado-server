@@ -262,6 +262,49 @@ describe('El asistente canjea puntos en una cuenta', () => {
     expect(await estado(c)).toEqual({ puntos: 300, canjes: 0, total: 500 })
   })
 
+  /** Otra persona hace `algo` mientras la vista previa ya empezó y todavía no lee los puntos. */
+  const mientrasSeArma = async (c: { firstName: string; orderId: string }, algo: () => Promise<unknown>) => {
+    const buscar = prisma.customer.findMany.bind(prisma.customer)
+    const espia = jest.spyOn(prisma.customer, 'findMany').mockImplementationOnce((async (args: any) => {
+      await algo()
+      return buscar(args)
+    }) as any)
+    try {
+      return await previa(c)
+    } finally {
+      espia.mockRestore()
+    }
+  }
+
+  it('otra persona canjea, o quita el canje, mientras se arma la vista previa: el aviso dice lo de ahora (auditoría r3 #2)', async () => {
+    const c = await clientaConCuenta()
+    const suya = await previa(c)
+    const mia = await mientrasSeArma(c, () => confirmar(suya))
+    expect(mia).toMatchObject({ requiresConfirmation: true, preview: { currentPoints: 200 } })
+    expect(mia.message).toMatch(/ya trae un canje de 100 puntos.*¿Es otro\?/)
+
+    const { id } = await prisma.orderDiscount.findFirstOrThrow({ where: { orderId: c.orderId } })
+    const luego = await mientrasSeArma(c, () => removeOrderDiscount(venueId, c.orderId, id, staffId))
+    expect(luego).toMatchObject({ requiresConfirmation: true, preview: { currentPoints: 300 } })
+    expect(luego.message).not.toMatch(/ya trae un canje/)
+  })
+
+  it('se rechazó, los puntos volvieron y repite antes de que venza: cuenta el rechazo como de aquel intento (auditoría r3 #3)', async () => {
+    const c = await clientaConCuenta()
+    const p = await previa(c)
+    await prisma.customer.update({ where: { id: c.customerId }, data: { loyaltyPoints: 0 } })
+    await confirmar(p)
+    await prisma.customer.update({ where: { id: c.customerId }, data: { loyaltyPoints: 300 } })
+    expect(await confirmar(p)).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(
+        /^No se canjeó nada\. El motivo en ese intento fue: «.*insuficientes.*» Si ya cambió, pide otra vista previa\.$/,
+      ),
+    })
+    expect(await previa(c)).toMatchObject({ requiresConfirmation: true, preview: { currentPoints: 300 } })
+    expect(await estado(c)).toEqual({ puntos: 300, canjes: 0, total: 500 })
+  })
+
   it('la cuenta ya se cobró: la vista previa nueva también lo dice', async () => {
     const c = await clientaConCuenta()
     await confirmar(await previa(c))

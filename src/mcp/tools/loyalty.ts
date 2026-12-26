@@ -521,7 +521,13 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
             // Vencida, el rechazo guardado ya no dice cómo está la cuenta hoy: no se canjeó nada y se pide otra vista previa.
             if (vencida) return text({ ok: false, needsInput: true, code: vencida.code, error: vencida.message })
             const { code, message } = recibo.rejection
-            return text({ ok: false, code, ...(code === PLAN_SIN_LEALTAD ? { planRequired: true } : {}), error: message })
+            return text({
+              ok: false,
+              code,
+              ...(code === PLAN_SIN_LEALTAD ? { planRequired: true } : {}),
+              // Al repetir, el recibo contesta el rechazo de aquel intento: se cuenta así, no como si siguiera igual.
+              error: `No se canjeó nada. El motivo en ese intento fue: «${message}» Si ya cambió, pide otra vista previa.`,
+            })
           }
           if (recibo.action !== 'redeemLoyaltyPoints') return text({ ok: false, error: 'Esa confirmación es de otra operación.' })
           const { pointsRedeemed, discountAmount, newBalance, order } = recibo.originalResponse.body.data
@@ -554,15 +560,18 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
 
       // Perdió la respuesta y, en vez de repetir, pide otra vista previa: que la persona sepa que la cuenta ya trae un canje, también si ya no
       // se puede otro (sin puntos, en $0, pagada, sin plan) o si la búsqueda ya no da con la misma clienta. No dice de quién es.
-      const anterior = await prisma.orderDiscount.findFirst({
-        where: { orderId, order: { venueId }, loyaltyTransactionId: { not: null } },
-        orderBy: { createdAt: 'desc' },
-        select: { amount: true, loyaltyTransaction: { select: { points: true } } },
-      })
-      const yaTrae = anterior
-        ? `Esta cuenta ya trae un canje de ${Math.abs(anterior.loyaltyTransaction?.points ?? 0)} puntos ($${Number(anterior.amount).toFixed(2)}). `
-        : ''
-      if (gate) return text({ ok: false, planRequired: true, error: yaTrae + gate })
+      // Se lee al contestar, DESPUÉS de lo que acompaña: leído antes, callaba el canje que otra persona hizo mientras se armaba.
+      const yaTrae = async () => {
+        const anterior = await prisma.orderDiscount.findFirst({
+          where: { orderId, order: { venueId }, loyaltyTransactionId: { not: null } },
+          orderBy: { createdAt: 'desc' },
+          select: { amount: true, loyaltyTransaction: { select: { points: true } } },
+        })
+        return anterior
+          ? `Esta cuenta ya trae un canje de ${Math.abs(anterior.loyaltyTransaction?.points ?? 0)} puntos ($${Number(anterior.amount).toFixed(2)}). `
+          : ''
+      }
+      if (gate) return text({ ok: false, planRequired: true, error: (await yaTrae()) + gate })
 
       const matches = await prisma.customer.findMany({
         where: {
@@ -575,13 +584,13 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
         take: 5,
       })
       if (matches.length === 0) {
-        return text({ ok: false, error: `${yaTrae}No encontré ningún cliente que coincida con "${search}" en este local.` })
+        return text({ ok: false, error: `${await yaTrae()}No encontré ningún cliente que coincida con "${search}" en este local.` })
       }
       if (matches.length > 1) {
         return text({
           ok: false,
           ambiguous: true,
-          error: `${yaTrae}"${search}" coincide con varios clientes — sé más específico.`,
+          error: `${await yaTrae()}"${search}" coincide con varios clientes — sé más específico.`,
           matches: matches.map(m => `${m.firstName ?? ''} ${m.lastName ?? ''}`.trim() || '(sin nombre)'),
         })
       }
@@ -593,9 +602,10 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
         // D18: la previa es lo que el canje hará con ESTOS `points` (los que se mandan al confirmar): su misma regla, su base y
         // sus negativas.
         const previa = await previaDelCanjeEnCuenta(venueId, c.id, orderId, points)
-        if (!previa.ok) return text({ ok: false, error: yaTrae + previa.error })
+        if (!previa.ok) return text({ ok: false, error: (await yaTrae()) + previa.error })
         const { balance, minPointsRedeem } = previa.vista
-        const aviso = yaTrae && `${yaTrae}¿Es otro? Pregúntaselo a la persona antes de confirmar. `
+        const canjeAnterior = await yaTrae()
+        const aviso = canjeAnterior && `${canjeAnterior}¿Es otro? Pregúntaselo a la persona antes de confirmar. `
         return text({
           ok: false,
           requiresConfirmation: true,
@@ -611,10 +621,10 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
             newBalance: balance - previa.puntos,
             minPointsRedeem,
           },
-          message: `${aviso}Esto canjeará ${previa.puntos} puntos de ${name} por $${previa.monto.toFixed(2)} de descuento en la cuenta (quedaría con ${balance - previa.puntos}). Vuelve a llamar con los confirmationArguments y confirm:true para aplicar exactamente esto (si la cuenta cambió, no se canjea y te dice la oferta nueva).`,
+          message: `${aviso}Esto canjeará ${previa.puntos} puntos de ${name} por $${previa.monto.toFixed(2)} de descuento en la cuenta (quedaría con ${balance - previa.puntos}). Vuelve a llamar con los confirmationArguments y confirm:true para aplicar exactamente esto (si ese descuento ya no es el mismo, no se canjea y te dice la oferta nueva).`,
         })
       } catch (err) {
-        return text({ ok: false, error: (err as Error).message })
+        return text({ ok: false, error: (await yaTrae().catch(() => '')) + (err as Error).message })
       }
     },
   )
