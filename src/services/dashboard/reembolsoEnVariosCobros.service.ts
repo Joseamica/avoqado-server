@@ -269,7 +269,7 @@ async function repartirEnTx(
   if (!cerrada && !unaSola) return { ...base, parts: null, reason: 'NOT_PAID' }
   if (quedaVentaCents === 0) return { ...base, parts: null, reason: 'ALL_RETURNED', terminalCards: [] }
   if (faltanCents > 0) {
-    const enLaTerminal = enTerminalCents >= faltanCents || base.terminalCards.some(t => t.fits && !t.covered)
+    const enLaTerminal = enTerminalCents >= faltanCents || base.terminalCards.some(t => t.state === 'OPEN')
     return { ...base, parts: null, reason: enLaTerminal ? 'NEEDS_TERMINAL' : 'NOT_ENOUGH', missingCents: faltanCents }
   }
   return { ...base, parts }

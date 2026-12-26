@@ -120,7 +120,8 @@ describe('un producto pagado en parte con tarjeta de la terminal', () => {
     // 2. Ya devuelta, la hoja la sigue viendo y pregunta (r3 #1); no entra sola.
     const deTerminal = await enLaTerminal(pagos[1], 550)
     const sinContestar = await ver(pagos[0], ids)
-    expect(sinContestar).toMatchObject({ parts: null, reason: 'NEEDS_TERMINAL', coveredCents: 0 })
+    // Ya no hay tarjeta por abrir: mandarla otra vez a la terminal sería mentira.
+    expect(sinContestar).toMatchObject({ parts: null, reason: 'NOT_ENOUGH', coveredCents: 0 })
     expect(sinContestar.terminalCards).toMatchObject([
       {
         paymentId: pagos[1],
