@@ -17,8 +17,8 @@ import { zonaValida } from '@/utils/datetime'
 /** Medio día, como en los paquetes: cubre «no supe si quedó, lo capturo al rato». */
 const HORAS_PARA_PREGUNTAR = 12
 const desde = () => new Date(Date.now() - HORAS_PARA_PREGUNTAR * 3_600_000)
-/** De lo más nuevo a lo más viejo. Cien iguales de un artículo en medio día no pasan: el tope sólo evita una lectura abierta. */
-const RECIENTES = { orderBy: [{ createdAt: 'desc' as const }, { id: 'desc' as const }], take: 100 }
+/** Cien iguales de un artículo en medio día no pasan: sólo evita una lectura abierta. */
+const TOPE = 100
 
 export type Visto = string | null | undefined
 type Igual = { id: string; createdAt: Date; createdBy: string | null }
@@ -48,7 +48,8 @@ export async function anotarAjusteAMano(
         createdAt: { gt: desde() },
         AND: Object.entries({ manualAdjustment: true, type, quantity }).map(([dato, equals]) => ({ data: { path: [dato], equals } })),
       },
-      ...RECIENTES,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: TOPE,
       select: { id: true, createdAt: true, staffId: true },
     })
     await preguntar(
@@ -71,7 +72,8 @@ export async function preguntarSiEsOtraMerma(
   const declaredQuantity = new Prisma.Decimal(cantidad)
   const folios = await tx.inventoryWasteReport.findMany({
     where: { ...articulo, venueId, status: 'APPLIED', declaredQuantity, createdAt: { gt: desde() } },
-    ...RECIENTES,
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take: TOPE,
     select: { id: true, createdAt: true, reportedByStaffId: true },
   })
   const iguales = folios.map(({ reportedByStaffId: createdBy, ...f }) => ({ ...f, createdBy }))
