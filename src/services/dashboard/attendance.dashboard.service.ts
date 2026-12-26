@@ -88,7 +88,8 @@ export async function getVenueStaffTimeSummary(venueId: string, staffId: string,
   // Aquí se acota a este venue y se interpreta el rango en SU zona horaria.
   const { from, to } = await venueDateRange(venueId, startDate, endDate)
   const entries = await prisma.timeEntry.findMany({
-    where: { staffId, venueId, clockInTime: { gte: from, lte: to } },
+    // Una RECHAZADA no cuenta como trabajada, igual que en el reporte y en la nómina (hz:47a60776:D4).
+    where: { staffId, venueId, clockInTime: { gte: from, lte: to }, validationStatus: { not: 'REJECTED' } },
     select: { totalHours: true, breakMinutes: true },
   })
 
@@ -189,6 +190,17 @@ export function overnightSameDayThreshold(start: string): string {
 }
 
 /**
+ * ¿Esta checada de la madrugada es del turno NOCTURNO de AYER? Sí, si ayer cruzaba la medianoche y empieza antes de su hora de
+ * salida, salvo que ya caiga en la ventana de entrada del turno de hoy (dos horas antes, `overnightSameDayThreshold`): entonces
+ * es de hoy. Es la ÚNICA definición de «es de anoche»: la usan la rejilla (llegada tarde, continuación y primer día del rango) y
+ * las comisiones. Sólo depende de los dos horarios, así que contesta lo mismo se pida el rango que se pida (hz:47a60776:D4).
+ */
+export function esDelTurnoDeAnoche(localTime: string, ayer: ExpectedDay, hoy: ExpectedDay): boolean {
+  if (!ayer.start || !ayer.end || ayer.end > ayer.start || localTime >= ayer.end) return false
+  return hoy.isDayOff || !hoy.start || localTime < overnightSameDayThreshold(hoy.start)
+}
+
+/**
  * Una celda por persona-día de TODO el rango, sin esconder nada: la rejilla es la única
  * verdad que comparten el reporte de puntualidad (que filtra los días sin novedad) y el
  * resumen de nómina de la fase 3 (que necesita también vacaciones, permisos y descansos).
@@ -246,6 +258,8 @@ export async function buildAttendanceGrid(
    * clasificaba correctamente (4ª auditoría de Codex, 31-ago-2026, P1 #1).
    */
   const diaSiguienteAlRango = end.plus({ days: 1 }).toISODate()!
+  // Y el horario de un día ANTES: el turno de la noche anterior puede ser dueño de la primera madrugada del rango (hz:47a60776:D4).
+  const diaAnteriorAlRango = start.minus({ days: 1 }).toISODate()!
   // Puestos vigentes HOY, con la misma definición que la lista de Personas (asignacionesVigentes): deciden quién sale.
   const hoyDb = fechaComoDbDate(DateTime.now().setZone(timezone).toISODate()!)
 
@@ -283,7 +297,7 @@ export async function buildAttendanceGrid(
       //
       // Las CELDAS siguen acotadas al rango original; esto sólo amplía lo que se consulta.
       workScheduleExceptions: {
-        where: { startDate: { lte: diaSiguienteAlRango }, endDate: { gte: startDate } },
+        where: { startDate: { lte: diaSiguienteAlRango }, endDate: { gte: diaAnteriorAlRango } },
         // Orden fijo: el desempate final vive en `resolveExpectedDay`, pero la entrada no debe
         // depender del plan de Postgres (Codex P2-6).
         orderBy: [{ startDate: 'asc' }, { createdAt: 'asc' }],
@@ -294,7 +308,7 @@ export async function buildAttendanceGrid(
         ? {
             // Igual que las excepciones: un día más, para poder preguntar por el turno del
             // día siguiente sin depender de dónde termine el rango consultado.
-            where: { date: { gte: startDate, lte: diaSiguienteAlRango }, status: 'PUBLISHED' },
+            where: { date: { gte: diaAnteriorAlRango, lte: diaSiguienteAlRango }, status: 'PUBLISHED' },
             select: { date: true, startTime: true, endTime: true, status: true },
           }
         : false,
@@ -357,12 +371,11 @@ export async function buildAttendanceGrid(
    * A qué DÍA pertenece cada checada (turnos nocturnos, decisión del founder 2026-08-26):
    * en un día con turno que cruza la medianoche cuenta la checada de la TARDE (≥ 12:00) de
    * ese día o, si no la hay, la de la MADRUGADA del día siguiente ANTES de la hora de salida
-   * — la llegada tarde después de medianoche. El tope por la hora de salida evita robarle su
-   * checada de las 08:55 a un turno diurno del día siguiente cuando el nocturno quedó en
-   * falta. Una checada usada por un día no se reusa (`consumed`).
+   * — la llegada tarde después de medianoche (`esDelTurnoDeAnoche`, que no le roba su checada
+   * al turno del día siguiente). Una checada usada por un día no se reusa (`consumed`).
    */
   const consumed = new Set<DayEntry>()
-  const pickEntryForDay = (staffId: string, date: string, expected: ExpectedDay): DayEntry | null => {
+  const pickEntryForDay = (staffId: string, date: string, expected: ExpectedDay, siguiente: ExpectedDay): DayEntry | null => {
     const overnight = !!expected.start && !!expected.end && expected.end <= expected.start
     const dayList = byStaffAndDay.get(`${staffId}|${date}`) ?? []
     if (!overnight) return dayList.find(e => !consumed.has(e)) ?? null
@@ -370,7 +383,7 @@ export async function buildAttendanceGrid(
     if (evening) return evening
     const nextDate = DateTime.fromISO(date, { zone: timezone }).plus({ days: 1 }).toISODate()!
     const nextList = byStaffAndDay.get(`${staffId}|${nextDate}`) ?? []
-    return nextList.find(e => !consumed.has(e) && e.localTime < expected.end!) ?? null
+    return nextList.find(e => !consumed.has(e) && esDelTurnoDeAnoche(e.localTime, expected, siguiente)) ?? null
   }
 
   // Hoy en la zona del negocio. Un día que aún no termina NO puede ser falta: la persona
@@ -395,20 +408,34 @@ export async function buildAttendanceGrid(
     const joinedIso = DateTime.fromJSDate(membership.startDate).setZone(timezone).toISODate()!
     const leftIso = membership.endDate ? DateTime.fromJSDate(membership.endDate).setZone(timezone).toISODate()! : null
 
+    const turnoDe = (dia: string) => {
+      const asignacion = rotating
+        ? ((
+            (membership as any).workShiftAssignments as
+              | Array<{ date: string; startTime: string; endTime: string; status: string }>
+              | undefined
+          )?.find(a => a.date === dia) ?? null)
+        : null
+      return resolveExpectedDay(weekly, exceptions, dia, asignacion)
+    }
+
+    // 🔴 La madrugada del PRIMER día puede ser del turno de la noche anterior, que ya la contó en SU periodo: sin quitarla,
+    // quien pagaba viernes y sábado en periodos distintos pagaba dos veces las mismas horas (hz:47a60776:D4).
+    if (diaAnteriorAlRango >= joinedIso) {
+      const primerDia = `${membership.staffId}|${days[0]}`
+      const [ayer, hoy] = [turnoDe(diaAnteriorAlRango), turnoDe(days[0])]
+      byStaffAndDay.set(
+        primerDia,
+        (byStaffAndDay.get(primerDia) ?? []).filter(e => !esDelTurnoDeAnoche(e.localTime, ayer, hoy)),
+      )
+    }
+
     for (const date of days) {
       if (date < joinedIso || (leftIso && date > leftIso)) continue
-      const turnoDe = (dia: string) => {
-        const asignacion = rotating
-          ? ((
-              (membership as any).workShiftAssignments as
-                | Array<{ date: string; startTime: string; endTime: string; status: string }>
-                | undefined
-            )?.find(a => a.date === dia) ?? null)
-          : null
-        return resolveExpectedDay(weekly, exceptions, dia, asignacion)
-      }
       const expected = turnoDe(date)
-      const picked = pickEntryForDay(membership.staffId, date, expected)
+      const nextDate = DateTime.fromISO(date, { zone: timezone }).plus({ days: 1 }).toISODate()!
+      const turnoSiguiente = turnoDe(nextDate)
+      const picked = pickEntryForDay(membership.staffId, date, expected, turnoSiguiente)
       let actual: {
         clockInTime: Date
         clockOutTime: Date | null
@@ -444,7 +471,9 @@ export async function buildAttendanceGrid(
 
         if (pickedDate === date) {
           for (const sib of byStaffAndDay.get(`${membership.staffId}|${pickedDate}`) ?? []) {
-            if (sib === picked || consumed.has(sib) || sib.localTime <= picked.localTime) continue
+            // Por INSTANTE, no por minuto: quien marca Entrada, Salida por error y Entrada otra vez en el mismo minuto
+            // perdía la segunda, que es la jornada entera (hz:47a60776:D4).
+            if (sib === picked || consumed.has(sib) || sib.clockInTime.getTime() <= picked.clockInTime.getTime()) continue
             tomarContinuacion(sib)
           }
         }
@@ -454,33 +483,16 @@ export async function buildAttendanceGrid(
         // 02:00 y vuelve a checar a las 02:30 hasta las 07:30 perdía sus 90 minutos de extra:
         // ese segundo tramo vive en el 25, no en el 24 (2ª auditoría de Codex, 30-ago, P1 #4).
         //
-        // El tope es el MISMO que usa `pickEntryForDay` para no robarle su checada al turno
-        // del día siguiente: sólo cuenta lo que empieza ANTES de la hora de salida.
+        // Qué madrugada es suya lo dice `esDelTurnoDeAnoche`, la misma regla que elige la llegada: sólo lo que empieza ANTES
+        // de su hora de salida y no cae en la entrada del turno de mañana. Sin eso, un nocturno 22:00–06:00 se comía la
+        // jornada de un turno 05:00–13:00 (3ª auditoría de Codex, 31-ago-2026, P1 #3).
         // ⚠️ Consecuencia declarada: un reingreso que empieza DESPUÉS del fin del turno no se
         // le atribuye. Es el lado conservador —se paga de menos antes que quitarle su jornada
         // a otro día—, y a esa distancia la pertenencia es genuinamente ambigua.
-        const overnight = !!expected.start && !!expected.end && expected.end <= expected.start
-        if (overnight) {
-          const nextDate = DateTime.fromISO(date, { zone: timezone }).plus({ days: 1 }).toISODate()!
-          // 🔴 El día siguiente puede tener SU PROPIO turno de madrugada, y entonces esa checada
-          // es suya, no una continuación de anoche. Sin esto, un nocturno 22:00–06:00 se comía
-          // la jornada completa de un turno 05:00–13:00: reclamaba 7 h de extra que no trabajó
-          // ESE día y dejaba al siguiente en falta (3ª auditoría de Codex, 31-ago-2026, P1 #3).
-          //
-          // El límite es el MISMO que usa `pickEntryForDay` para decidir si una checada de la
-          // tarde abre un nocturno: dos horas antes de la entrada. Reusarlo mantiene una sola
-          // definición de «esta checada pertenece a este turno».
-          const turnoSiguiente = turnoDe(nextDate)
-          const abreElSiguiente = !turnoSiguiente.isDayOff && turnoSiguiente.start ? overnightSameDayThreshold(turnoSiguiente.start) : null
-
-          for (const sib of byStaffAndDay.get(`${membership.staffId}|${nextDate}`) ?? []) {
-            if (sib === picked || consumed.has(sib)) continue
-            if (sib.clockInTime.getTime() <= picked.clockInTime.getTime()) continue
-            if (sib.localTime >= expected.end!) continue
-            // Cae dentro de la ventana de entrada del turno de MAÑANA ⇒ es de él.
-            if (abreElSiguiente !== null && sib.localTime >= abreElSiguiente) continue
-            tomarContinuacion(sib)
-          }
+        for (const sib of byStaffAndDay.get(`${membership.staffId}|${nextDate}`) ?? []) {
+          if (sib === picked || consumed.has(sib)) continue
+          if (sib.clockInTime.getTime() <= picked.clockInTime.getTime()) continue
+          if (esDelTurnoDeAnoche(sib.localTime, expected, turnoSiguiente)) tomarContinuacion(sib)
         }
         actual = { clockInTime: picked.clockInTime, clockOutTime, breaks, intervalos }
       }

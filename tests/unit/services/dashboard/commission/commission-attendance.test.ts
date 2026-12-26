@@ -187,3 +187,28 @@ describe('turno rotativo asignado', () => {
     expect(db.staffVenue.findFirst.mock.calls[0][0].select.workShiftAssignments).toBeUndefined()
   })
 })
+
+// ─── La madrugada de ANOCHE no es la llegada de HOY: misma regla que el reporte (hz:47a60776:D4) ───
+describe('trabajó anoche hasta las 06:00 y hoy entra a las 09:00', () => {
+  const dosTurnos = {
+    tuesday: { enabled: true, ranges: [{ open: '22:00', close: '06:00' }] },
+    wednesday: { enabled: true, ranges: [{ open: '09:00', close: '18:00' }] },
+  }
+  function prime(entries: string[], semana: Record<string, unknown> = dosTurnos) {
+    primeHappyPath(null)
+    db.staffVenue.findFirst.mockResolvedValue({ id: 'sv-1', workSchedule: { weekly: semana }, workScheduleExceptions: [] })
+    db.timeEntry.findMany.mockResolvedValue(entries.map(iso => ({ clockInTime: new Date(iso) })))
+  }
+  it('🔴 checó 00:30 (turno de anoche) y 09:40 (hoy) → hoy llegó TARDE, aunque su primera checada del día sea la de las 00:30', async () => {
+    prime(['2026-08-26T06:30:00.000Z', '2026-08-26T15:40:00.000Z'])
+    expect(await resolveAttendancePenaltyRate({ config: linked(0.25), ...base })).toBe(0.25)
+  })
+  it('checó 00:30 y 08:55 → a tiempo → null', async () => {
+    prime(['2026-08-26T06:30:00.000Z', '2026-08-26T14:55:00.000Z'])
+    expect(await resolveAttendancePenaltyRate({ config: linked(0.25), ...base })).toBeNull()
+  })
+  it('sin turno anoche, quien abre a las 05:30 llegó temprano y no se castiga', async () => {
+    prime(['2026-08-26T11:30:00.000Z', '2026-08-26T15:40:00.000Z'], { wednesday: dosTurnos.wednesday })
+    expect(await resolveAttendancePenaltyRate({ config: linked(0.25), ...base })).toBeNull()
+  })
+})

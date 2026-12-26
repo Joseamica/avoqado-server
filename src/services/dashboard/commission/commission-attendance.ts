@@ -3,7 +3,7 @@ import { DateTime } from 'luxon'
 
 import logger from '../../../config/logger'
 import prisma from '../../../utils/prismaClient'
-import { overnightSameDayThreshold } from '../attendance.dashboard.service'
+import { esDelTurnoDeAnoche, overnightSameDayThreshold } from '../attendance.dashboard.service'
 import { evaluateAttendance } from '../attendanceEvaluator'
 import { resolveExpectedDay, type WeeklyWorkSchedule, type WorkScheduleException } from '../workSchedule.service'
 
@@ -143,7 +143,8 @@ export async function resolveAttendancePenaltyRate(
       ? (withLocal.find(e => e.dateIso === scheduleDate && e.localTime >= overnightSameDayThreshold(expected.start!)) ??
         withLocal.find(e => e.dateIso !== scheduleDate && e.localTime < expected.end!) ??
         null)
-      : (withLocal.find(e => e.dateIso === scheduleDate) ?? null)
+      : // La madrugada que era del turno de ANOCHE no es la llegada de hoy: tapaba el retardo (hz:47a60776:D4).
+        (withLocal.find(e => e.dateIso === scheduleDate && !esDelTurnoDeAnoche(e.localTime, prevExpected, expected)) ?? null)
     if (!entry) return null
     const evaluation = evaluateAttendance({
       expectedStart: expected.start,
