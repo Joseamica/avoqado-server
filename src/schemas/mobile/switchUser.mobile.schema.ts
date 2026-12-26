@@ -29,10 +29,19 @@ export const switchUserSchema = z.object({
     .object({
       // 4-10 dígitos: el MISMO rango que el resto de la casa (tpv, invitación, alta por superadmin).
       // Un rango distinto aquí rechazaría PINs que ya existen y funcionan en la PAX.
-      pin: z.string().regex(PIN_REGEX, { message: 'El PIN debe tener entre 4 y 10 dígitos.' }),
+      pin: z.string().regex(PIN_REGEX, { message: 'El PIN debe tener entre 4 y 10 dígitos.' }).nullish(),
+      // hz:45c542ef:D4: en lugar del PIN, lo que la caja guardó de quien entró sin internet. Sólo la forma: si vale lo decide el servicio.
+      credencial: z.string().min(1).max(2_000).nullish(),
       ...camposDeLaHuella,
     })
+    .refine(b => (b.pin == null) !== (b.credencial == null), { message: 'El PIN debe tener entre 4 y 10 dígitos.', path: ['pin'] })
     .refine(revisionConLaPersona, SIN_REVISION_DE_LA_HUELLA),
+})
+
+/** hz:45c542ef:D4: las personas que la caja recuerda, con la versión del PIN que les conoce. Hasta 50 por petición; la caja las parte. */
+export const relevoVigentesSchema = z.object({
+  params: z.object({ venueId: z.string().min(1, { message: 'El ID de la sucursal es requerido.' }) }),
+  body: z.object({ personas: z.array(z.object({ staffId: z.string().min(1), pinVersion: z.string().min(1).max(80) })).max(50) }),
 })
 
 const venueParams = z.object({

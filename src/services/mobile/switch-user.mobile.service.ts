@@ -27,11 +27,11 @@
  * vendedor, no da permisos, es libre y **sigue siendo libre** (decisión del founder: cambiar de
  * vendedor rápido no puede pedir PIN). Son dos velocidades a propósito.
  */
-import { AuthMethod } from '@prisma/client'
+import { AuthMethod, Prisma } from '@prisma/client'
 
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
-import { AuthenticationError, ForbiddenError } from '../../errors/AppError'
+import { AuthenticationError, ForbiddenError, ValidationError } from '../../errors/AppError'
 import { OPERATIONAL_VENUE_STATUSES, venueStatusMessage } from '../../lib/venueStatus.constants'
 import { ALTA_DEL_ASISTENTE, ALTA_SIN_TERMINAR, altaSinTerminar } from './altaSinTerminar'
 import { createSession, MOTIVO_RELEVO, revokeSession, tomarCandadoDelAparato } from '@/services/auth/session.service'
@@ -43,6 +43,7 @@ import { resolveStaffVenuePermissions } from '../../lib/resolveEffectivePermissi
 import { SELECT_FILA_DE_ROL } from '../../lib/permisosDelRol'
 import { getRoleDisplayNamesForVenues } from '../dashboard/venueRoleConfig.dashboard.service'
 import * as jwtService from '../../jwt.service'
+import { firmarCredencialDeRelevo, leerCredencialDeRelevo } from '../../security'
 import { logAction } from '../dashboard/activity-log.service'
 import { ParaLaHuella, revisarPinDeLaHuella } from './dactilar/pinDeLaHuella'
 import { versionAlMenos } from '../dashboard/receiptLayout/readiness.service'
@@ -66,9 +67,19 @@ export class PinIncorrectoError extends AuthenticationError {
   }
 }
 
+/** hz:45c542ef:D4 · 422 y no 401: la sesión de la caja sigue viva; lo que ya no vale es lo que guardaba de esa persona. */
+function credencialYaNoVale(venueId: string) {
+  logger.warn(`🔐 [SWITCH-USER] Credencial rechazada | venue=${venueId}`)
+  return new ValidationError('Escribe tu PIN para entrar.', 'CREDENCIAL_YA_NO_VALE')
+}
+
 export interface SwitchUserParams {
   venueId: string
-  pin: string
+  /** Lo que se tecleó. Va éste o `credencial`, nunca los dos. */
+  pin?: string | null
+  /** hz:45c542ef:D4 · en lugar del PIN: la credencial que ESTE aparato guardó de alguien que ya había entrado aquí con su PIN. La caja la
+   *  manda al volver la red, cuando esa persona entró sin internet. Si ya no vale: 422 `CREDENCIAL_YA_NO_VALE`. */
+  credencial?: string | null
   /** `sid` de la sesión que está abierta AHORA en este aparato. Sin ella no se cambia de usuario. */
   sesionActualId?: string | null
   /** Quién estaba operando, sólo para la bitácora. */
@@ -173,8 +184,96 @@ export async function validarSesionDelAparato(p: {
   return { sesionId: sesionActualId, aparato: saliente.deviceId, saliente: { staffId: saliente.staffId, venueId: saliente.venueId } }
 }
 
+/** Lo que se lee de quien entra: con esto se arma la respuesta del login ([usuarioDeLaCaja]) y se decide si su negocio opera. */
+const QUIEN_ENTRA = {
+  permissionSet: true,
+  staff: { select: { id: true, firstName: true, lastName: true, email: true, photoUrl: true, phone: true, createdAt: true } },
+  venue: {
+    select: {
+      id: true,
+      name: true,
+      slug: true,
+      logo: true,
+      type: true,
+      status: true,
+      kycStatus: true,
+      organizationId: true,
+      timezone: true,
+      // hz:ddfcd1d0:D5: quien entra por PIN en un almacén tampoco vende sin red.
+      operationalRole: true,
+      salesEnabled: true,
+      organization: ALTA_DEL_ASISTENTE,
+    },
+  },
+} satisfies Prisma.StaffVenueInclude
+
+type QuienEntra = Prisma.StaffVenueGetPayload<{ include: typeof QUIEN_ENTRA }>
+
+/** El `user` de la respuesta del login para una caja: la persona y SÓLO esta sucursal, con sus permisos de hoy. */
+const usuarioDeLaCaja = (staffVenue: QuienEntra, permissions: string[], roleDisplayNames: Map<string, string>) => ({
+  id: staffVenue.staff.id,
+  email: staffVenue.staff.email,
+  firstName: staffVenue.staff.firstName,
+  lastName: staffVenue.staff.lastName,
+  organizationId: staffVenue.venue.organizationId,
+  photoUrl: staffVenue.staff.photoUrl,
+  phone: staffVenue.staff.phone,
+  createdAt: staffVenue.staff.createdAt,
+  // 🔴 SÓLO este negocio, aunque la forma sea la del login: el relevo es de ESTE mostrador y
+  // no tiene por qué revelar en qué otras sucursales trabaja la persona que acaba de entrar.
+  venues: [
+    {
+      id: staffVenue.venue.id,
+      name: staffVenue.venue.name,
+      slug: staffVenue.venue.slug,
+      logo: staffVenue.venue.logo,
+      type: staffVenue.venue.type,
+      role: staffVenue.role,
+      roleDisplayName: roleDisplayNames.get(`${staffVenue.venueId}:${staffVenue.role}`),
+      status: staffVenue.venue.status,
+      kycStatus: staffVenue.venue.kycStatus,
+      timezone: staffVenue.venue.timezone,
+      operationalRole: staffVenue.venue.operationalRole,
+      salesEnabled: staffVenue.venue.salesEnabled,
+      permissions,
+      // Esta lista es la efectiva de ESTE servidor e incluye los permisos nuevos (las apps la distinguen de una guardada vieja).
+      permisosVigentes: true,
+    },
+  ],
+})
+
+/** «<id de StaffVenue>:<versión>», como la ve el POS, en condiciones de búsqueda; `null` si no tiene esa forma. */
+function filaDelPin(pinVersion: string): { id: string; pinVersion: number } | null {
+  const [id, version, sobra] = pinVersion.split(':')
+  return id && /^\d{1,9}$/.test(version ?? '') && sobra === undefined ? { id, pinVersion: Number(version) } : null
+}
+
+const PERSONA_ACTIVA = { active: true, pin: { not: null }, staff: { active: true } } satisfies Prisma.StaffVenueWhereInput
+
+/**
+ * hz:45c542ef:D4 · De las personas que una caja recuerda (para dejarlas entrar sin internet), las que HOY siguen pudiendo entrar con ese mismo
+ * PIN, con su puesto y sus permisos de hoy. La que falta en la respuesta ya no entra sin internet.
+ */
+export async function personasVigentes(venueId: string, personas: { staffId: string; pinVersion: string }[]) {
+  const pedidas = personas.flatMap(p => {
+    const fila = filaDelPin(p.pinVersion)
+    return fila ? [{ ...fila, staffId: p.staffId }] : []
+  })
+  if (pedidas.length === 0) return []
+  const filas = await prisma.staffVenue.findMany({ where: { venueId, ...PERSONA_ACTIVA, OR: pedidas }, include: QUIEN_ENTRA })
+  const roles = [...new Set(filas.map(f => f.role))]
+  const [propios, nombres] = await Promise.all([
+    prisma.venueRolePermission.findMany({ where: { venueId, role: { in: roles } }, select: { ...SELECT_FILA_DE_ROL, role: true } }),
+    getRoleDisplayNamesForVenues(roles.map(role => ({ venueId, role }))),
+  ])
+  return filas.map(f => ({
+    pinVersion: `${f.id}:${f.pinVersion}`,
+    user: usuarioDeLaCaja(f, resolveStaffVenuePermissions(f, propios.find(p => p.role === f.role) ?? null), nombres),
+  }))
+}
+
 export async function switchUserByPin(params: SwitchUserParams) {
-  const { venueId, pin, staffSalienteId, excluirStaffId, huella } = params
+  const { venueId, pin, credencial, staffSalienteId, excluirStaffId, huella } = params
   const { sesionId: sesionActualId, aparato, saliente } = await validarSesionDelAparato(params)
 
   // Si el relevo cruza de sucursal (sesión de contraseña que nació en otra), quien entrega la tablet tiene que estar
@@ -194,42 +293,29 @@ export async function switchUserByPin(params: SwitchUserParams) {
   // Mismo patrón que el checador (`identifyByPin`): acotado a ESTE venue, con el acceso y la
   // persona activos. Comprobar `staff.active` aquí no es adorno — `validateStaffVenue()` no lo
   // hace, y sin él alguien dado de baja sigue entrando mientras su StaffVenue siga activo.
+  //
+  // Con `credencial` (hz:45c542ef:D4) la persona sale de lo que firmó el SERVIDOR y su PIN tiene que seguir siendo el mismo (`pinVersion`).
+  const de = credencial ? leerCredencialDeRelevo(credencial, { venueId, deviceUid: aparato }) : null
+  const suFila = de && filaDelPin(de.pinVersion)
+  if (credencial && !suFila) throw credencialYaNoVale(venueId)
+  // Sin PIN ni credencial no se busca: un `pin` ausente encontraría a cualquiera.
+  if (!suFila && !pin) throw new PinIncorrectoError()
   const staffVenue = await prisma.staffVenue.findFirst({
     where: {
       venueId,
-      pin,
-      active: true,
-      staff: { active: true },
+      ...PERSONA_ACTIVA,
+      ...(suFila ? { ...suFila, staffId: de!.staffId } : { pin: pin! }),
       ...(excluirStaffId ? { staffId: { not: excluirStaffId } } : {}),
       // Con huella, el PIN sólo vale si es de ESA persona: la búsqueda ya no encuentra a otra con el mismo PIN.
       ...(huella ? { id: huella.paraStaffVenueId } : {}),
     },
-    include: {
-      permissionSet: true,
-      staff: { select: { id: true, firstName: true, lastName: true, email: true, photoUrl: true, phone: true, createdAt: true } },
-      venue: {
-        select: {
-          id: true,
-          name: true,
-          slug: true,
-          logo: true,
-          type: true,
-          status: true,
-          kycStatus: true,
-          organizationId: true,
-          timezone: true,
-          // hz:ddfcd1d0:D5: quien entra por PIN en un almacén tampoco vende sin red.
-          operationalRole: true,
-          salesEnabled: true,
-          organization: ALTA_DEL_ASISTENTE,
-        },
-      },
-    },
+    include: QUIEN_ENTRA,
   })
 
   // Huella en lugar del PIN: el MISMO rechazo para el PIN ajeno, el inexistente, la huella quitada y la revisión vieja.
   if (huella) await revisarPinDeLaHuella({ venueId, ...huella, encontrado: staffVenue ? { staffVenueId: staffVenue.id } : null })
 
+  if (!staffVenue && credencial) throw credencialYaNoVale(venueId)
   if (!staffVenue) {
     logger.warn(`🔐 [SWITCH-USER] PIN rechazado | venue=${venueId}`)
     throw new PinIncorrectoError()
@@ -368,7 +454,7 @@ export async function switchUserByPin(params: SwitchUserParams) {
       entityId: session.id,
       staffId: staffVenue.staffId,
       venueId,
-      data: { sesionSaliente: sesionActualId, staffSaliente: staffSalienteId ?? null, method: 'pin' },
+      data: { sesionSaliente: sesionActualId, staffSaliente: staffSalienteId ?? null, method: credencial ? 'credencial' : 'pin' },
       ipAddress: params.ipAddress,
     })
 
@@ -385,6 +471,7 @@ export async function switchUserByPin(params: SwitchUserParams) {
   // se cumple si el cliente puede reusar EXACTAMENTE su camino de guardado del login.
   const roleDisplayNames = await getRoleDisplayNamesForVenues([{ venueId, role: staffVenue.role }])
 
+  const pinVersion = `${staffVenue.id}:${staffVenue.pinVersion}`
   return {
     success: true,
     message: 'Usuario cambiado',
@@ -392,38 +479,9 @@ export async function switchUserByPin(params: SwitchUserParams) {
     refreshToken,
     // Bloqueo de pantalla (aditivo y opcional): la versión del PIN de quien entra, «<id de StaffVenue>:<versión>», la misma forma que
     // `sessionPinVersion` de `/settings`. El POS escribe con ella su verificador local en el mismo paso que instala la sesión.
-    pinVersion: `${staffVenue.id}:${staffVenue.pinVersion}`,
-    user: {
-      id: staffVenue.staff.id,
-      email: staffVenue.staff.email,
-      firstName: staffVenue.staff.firstName,
-      lastName: staffVenue.staff.lastName,
-      organizationId: staffVenue.venue.organizationId,
-      photoUrl: staffVenue.staff.photoUrl,
-      phone: staffVenue.staff.phone,
-      createdAt: staffVenue.staff.createdAt,
-      lastLogin: new Date(),
-      // 🔴 SÓLO este negocio, aunque la forma sea la del login: el relevo es de ESTE mostrador y
-      // no tiene por qué revelar en qué otras sucursales trabaja la persona que acaba de entrar.
-      venues: [
-        {
-          id: staffVenue.venue.id,
-          name: staffVenue.venue.name,
-          slug: staffVenue.venue.slug,
-          logo: staffVenue.venue.logo,
-          type: staffVenue.venue.type,
-          role: staffVenue.role,
-          roleDisplayName: roleDisplayNames.get(`${venueId}:${staffVenue.role}`),
-          status: staffVenue.venue.status,
-          kycStatus: staffVenue.venue.kycStatus,
-          timezone: staffVenue.venue.timezone,
-          operationalRole: staffVenue.venue.operationalRole,
-          salesEnabled: staffVenue.venue.salesEnabled,
-          permissions,
-          // Esta lista es la efectiva de ESTE servidor e incluye los permisos nuevos (las apps la distinguen de una guardada vieja).
-          permisosVigentes: true,
-        },
-      ],
-    },
+    pinVersion,
+    // hz:45c542ef:D4 · con ésta la caja abre su sesión otra vez si entra sin internet. Las apps viejas la ignoran.
+    credencialDeRelevo: firmarCredencialDeRelevo({ staffId: staffVenue.staffId, venueId, deviceUid: aparato, pinVersion }),
+    user: { ...usuarioDeLaCaja(staffVenue, permissions, roleDisplayNames), lastLogin: new Date() },
   }
 }

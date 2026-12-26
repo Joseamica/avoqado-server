@@ -111,14 +111,18 @@ const destapar = (pin: string, puedeRelevo: boolean, over: Record<string, unknow
 describe('screenUnlock', () => {
   it('🔑 PIN de la titular ⇒ UNLOCKED con su versión, SIN tocar la sesión', async () => {
     const r = await destapar('1111', true)
-    expect(r).toEqual({ result: 'UNLOCKED', pinVersion: `sv_${TITULAR}:3` })
+    expect(r).toEqual({ result: 'UNLOCKED', pinVersion: `sv_${TITULAR}:3`, credencialDeRelevo: expect.any(String) })
     expect(revokeSessionMock).not.toHaveBeenCalled()
     expect(createSessionMock).not.toHaveBeenCalled()
     expect(mockPrisma.staffVenue.findFirst).not.toHaveBeenCalled() // ni siquiera busca a otra persona
   })
 
   it('PIN de la titular con puedeRelevo=false también destapa', async () => {
-    await expect(destapar('1111', false)).resolves.toEqual({ result: 'UNLOCKED', pinVersion: `sv_${TITULAR}:3` })
+    await expect(destapar('1111', false)).resolves.toEqual({
+      result: 'UNLOCKED',
+      pinVersion: `sv_${TITULAR}:3`,
+      credencialDeRelevo: expect.any(String),
+    })
   })
 
   it('hz:3171ad3c:D2 · el relevo desde el candado guarda la dirección que llegó con la petición', async () => {
@@ -236,7 +240,7 @@ describe('screenUnlock — con huella', () => {
 
   it('🔑 la titular con su huella vigente ⇒ UNLOCKED, y se revisó SU huella', async () => {
     const r = await destapar('1111', true, { huella: huellaDe(TITULAR) })
-    expect(r).toEqual({ result: 'UNLOCKED', pinVersion: `sv_${TITULAR}:3` })
+    expect(r).toEqual({ result: 'UNLOCKED', pinVersion: `sv_${TITULAR}:3`, credencialDeRelevo: expect.any(String) })
     expect(mockPrisma.plantillaDactilar.findUnique).toHaveBeenCalledWith(
       expect.objectContaining({ where: { staffVenueId: `sv_${TITULAR}` } }),
     )

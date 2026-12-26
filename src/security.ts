@@ -508,6 +508,43 @@ export function leerFirmaDelChecador(firma: string, venueId: string, hora: Date)
   }
 }
 
+const AUDIENCIA_DEL_RELEVO = 'avoqado-relevo-pos'
+
+/**
+ * hz:45c542ef:D4 — la credencial con que una caja abre, al volver la red, la sesión de alguien que entró ahí con su PIN sin internet. La caja
+ * la recibe cada vez que el SERVIDOR comprueba ese PIN y la guarda en lugar del PIN. No es una sesión (`type` y audiencia propios): sólo la
+ * canjea `switch-user`, encima de una sesión viva de ESE aparato, y deja de valer si le cambian el PIN o la dan de baja.
+ */
+export function firmarCredencialDeRelevo(de: { staffId: string; venueId: string; deviceUid: string; pinVersion: string }): string {
+  const secret = process.env.ACCESS_TOKEN_SECRET
+  if (!secret) throw new Error('ACCESS_TOKEN_SECRET environment variable is not set')
+  return jwt.sign(
+    { sub: de.staffId, venueId: de.venueId, deviceUid: de.deviceUid, pinVersion: de.pinVersion, type: 'relevo-pos' },
+    secret,
+    { algorithm: 'HS256', issuer: 'avoqado-api', audience: AUDIENCIA_DEL_RELEVO, expiresIn: VIGENCIA_DEL_AUTOR_TPV },
+  )
+}
+
+/** De quién es, o `null` si no vale para ESTE negocio y ESTE aparato. Si la persona sigue pudiendo entrar lo dice la base, no esto. */
+export function leerCredencialDeRelevo(
+  credencial: string,
+  en: { venueId: string; deviceUid: string },
+): { staffId: string; pinVersion: string } | null {
+  const secret = process.env.ACCESS_TOKEN_SECRET
+  if (!secret) return null
+  try {
+    const de = jwt.verify(credencial, secret, {
+      algorithms: ['HS256'],
+      issuer: 'avoqado-api',
+      audience: AUDIENCIA_DEL_RELEVO,
+    }) as jwt.JwtPayload
+    const vale = de.type === 'relevo-pos' && de.venueId === en.venueId && de.deviceUid === en.deviceUid
+    return vale && de.sub && typeof de.pinVersion === 'string' ? { staffId: de.sub, pinVersion: de.pinVersion } : null
+  } catch {
+    return null
+  }
+}
+
 /**
  * Verify and decode a JWT token
  * @param token JWT token string
