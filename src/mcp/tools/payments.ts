@@ -1137,7 +1137,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             ok: false,
             alreadyRecorded: true,
             error:
-              'Con esta llave ya quedó registrado un movimiento: no entregues el dinero otra vez. Llama con confirm:true, la misma llave y sus `parts` para ver su resultado.',
+              'Con esta llave ya quedó registrado un movimiento: no entregues el dinero otra vez. Llama con confirm:true, la misma llave, sus `parts` y los `covers` que llevaba para ver su resultado.',
           })
 
         const cubiertas = cubiertasDeLaPeticion(covers)
@@ -1204,7 +1204,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
               ...(vista.coveredCents > 0 ? { alreadyReturnedOnTerminal: vista.coveredCents / 100 } : {}),
               ...(terminalCards?.length ? { terminalCards } : {}),
             },
-            message: `Esto DEVOLVERÁ $${(vista.totalCents / 100).toFixed(2)}, cada parte por el medio con que se pagó. Lo que fue en efectivo sale de la caja del local y alguien tiene que entregarlo.${tarjetas.texto}${credito ? ` ${QUE_PASA_CON_EL_CREDITO[credito]}` : ''} Vuelve a llamar con confirm:true, la misma llave y estas \`parts\`.`,
+            message: `Esto DEVOLVERÁ $${(vista.totalCents / 100).toFixed(2)}, cada parte por el medio con que se pagó. Lo que fue en efectivo sale de la caja del local y alguien tiene que entregarlo.${tarjetas.texto}${credito ? ` ${QUE_PASA_CON_EL_CREDITO[credito]}` : ''} Vuelve a llamar con confirm:true, la misma llave, estas \`parts\`${cubiertas?.length ? ' y los mismos `covers`' : ''}.`,
           })
         }
 
