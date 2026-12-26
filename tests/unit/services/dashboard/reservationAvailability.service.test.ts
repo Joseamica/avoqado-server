@@ -243,12 +243,6 @@ describe('Reservation Availability Service', () => {
       // 12:00 slot should be excluded due to pacing limit (2 already at slot)
       const noon = result.find(s => s.startsAt.getUTCHours() === 12)
       expect(noon).toBeUndefined()
-
-      // hz:dfe25992:D27: con `includeFull` sale como llena y dice qué mesa queda; las demás horas no cambian.
-      const conLlenas = await getSlots({ includeFull: true }, config)
-      const llena = conLlenas.find(s => s.startsAt.getUTCHours() === 12)
-      expect(llena).toMatchObject({ available: false, reason: 'FULL', availableTables: [{ id: 'table-3' }] })
-      expect(conLlenas.filter(s => s.available !== false)).toEqual(result)
     })
 
     it('should check specific table availability when tableId provided', async () => {

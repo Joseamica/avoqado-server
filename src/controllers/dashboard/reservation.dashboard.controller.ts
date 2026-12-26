@@ -193,7 +193,6 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
         productIds: storedProductIds,
         excludeReservationId: reservation.id,
         includeFull,
-        includePast,
         windowSemantics,
         ignoreMinNotice: true, // D110: el panel es el personal
       }
