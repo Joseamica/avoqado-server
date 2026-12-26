@@ -70,11 +70,10 @@ Tu pregunta sale en la pantalla del cliente y en el ticket digital; la terminal 
 
 Si no salen las estrellas, revisa en este orden:
 
-- Que ese aparato tenga prendido **Pedir calificación**. Los aparatos nuevos de tiendas, cafeterías y otros giros de mostrador nacen sin preguntar: préndelo en cada uno.
-- En la caja, que tenga pantalla para el cliente y que en **Más > Ajustes > Pantalla del cliente** esté prendido **El cliente elige propina y calificación**. Con una sola pantalla no se pregunta.
+- Que ese aparato tenga prendido **Pedir calificación** (en la caja: **Más > Ajustes > Cobro > Propinas**). Los aparatos nuevos de tiendas, cafeterías y otros giros de mostrador nacen sin preguntar: préndelo en cada uno.
+- En la caja, que tenga pantalla para el cliente y que en **Más > Pantalla del cliente** esté prendido **El cliente elige propina y calificación**. Con una sola pantalla no se pregunta.
 - Que hubiera internet al cobrar: una venta guardada sin conexión no pide estrellas.
 - En el ticket digital, que tu plan sea Pro o mayor.
-
 
 Si no aparecen reseñas o faltan algunas, revisa primero las fechas de arriba, los filtros (**Resetear** los quita) y la sucursal. Si la que falta viene de una fuente externa, espera la sincronización o revísala ahí. Por ahora el panel no tiene botón para responder reseñas: contesta al cliente por otro canal. Si una reseña negativa se repite, documenta el patrón y revisa operación antes de responder de forma genérica.
 

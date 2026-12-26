@@ -112,7 +112,7 @@
       ]
     },
     "android/clientes/pantalla-del-cliente": {
-      "sha256": "cffe061c02cef2df0cb27607573339998c48b0ae46bc84bf33700cc128d4d2cd",
+      "sha256": "03517b40fda857e25a553c47b1a9c461cca1db1e7bb66a86c9c127aed8e1e2a9",
       "requiredPermissions": []
     },
     "android/cobro/agregar-propina": {
@@ -806,7 +806,7 @@
       ]
     },
     "dashboard/clientes/revisar-resenas": {
-      "sha256": "017578b132b8cfeb7c53c8d66aebf867e2084a510e60dd7bd7adf1c27c1d84cf",
+      "sha256": "36c055b0f5130a9826c364099027b0d2dd84d7b1e8e8c1358c97d4dc0b8d4b71",
       "requiredPermissions": [
         "reviews:read"
       ]
@@ -2012,7 +2012,7 @@
       ]
     },
     "windows/clientes/pantalla-del-cliente": {
-      "sha256": "c0c540301048928b58008051a0942288c34c9bbf8a9f51710609b1da17ddd17b",
+      "sha256": "6d24890dc45323fa4c929b1fc4aeed67bc80cfd1023f30ac7eb8cb6f58fcff00",
       "requiredPermissions": []
     },
     "windows/cobro/agregar-propina": {
