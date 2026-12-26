@@ -918,6 +918,12 @@
       "featureCode": "COMMISSIONS",
       "gateKind": "COMMISSIONS"
     },
+    "dashboard/equipo/corregir-descanso": {
+      "sha256": "dbee77092f16b47388b7e353a251cf5f27fef5f0e8d1caa998024781228a92fd",
+      "requiredPermissions": [
+        "attendance:manage"
+      ]
+    },
     "dashboard/equipo/editar-persona": {
       "sha256": "eed873b10b2f4bf7715676dc03b5d09a06e871470ac81a1ab6261276d7dc9ea3",
       "requiredPermissions": [

@@ -3291,6 +3291,14 @@
       "paginas": ["dashboard/equipo/agregar-checada"]
     },
     {
+      "id": "accion:ruta:venue/asistencia/corregir-descanso",
+      "tipo": "accion",
+      "nombre": "Corregir descanso",
+      "origen": "src/pages/Attendance/Descansos.tsx:54",
+      "quienLaVe": "Permiso attendance:manage (src/pages/Attendance/Attendance.tsx:270); por omisión MANAGER, ADMIN y OWNER.",
+      "paginas": ["dashboard/equipo/corregir-descanso"]
+    },
+    {
       "id": "accion:ruta:venue/asistencia/crear-turno",
       "tipo": "accion",
       "nombre": "Nuevo turno",
