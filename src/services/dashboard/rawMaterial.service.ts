@@ -954,7 +954,7 @@ async function ajustarUnaVez(
           where: { id: rawMaterialId },
           data: {
             currentStock: { increment: data.quantity },
-            lastCountAt: data.type === RawMaterialMovementType.COUNT ? new Date() : ficha.lastCountAt,
+            lastCountAt: data.type === RawMaterialMovementType.COUNT ? new Date() : undefined,
           },
         })
 
@@ -1016,7 +1016,8 @@ async function ajustarUnaVez(
         await anotar(tx)
         return tx.rawMaterial.update({
           where: { id: rawMaterialId },
-          data: { lastCountAt: data.type === RawMaterialMovementType.COUNT ? new Date() : rawMaterial.lastCountAt },
+          // `undefined` = no se toca: reescribir la que se leyó antes del candado borraba la de un conteo recién hecho (Codex código r3 #3).
+          data: { lastCountAt: data.type === RawMaterialMovementType.COUNT ? new Date() : undefined },
         })
       },
       { etiqueta: 'adjustStock' },

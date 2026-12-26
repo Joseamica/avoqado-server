@@ -428,6 +428,28 @@ describe('«¿Es otro?» al ajustar existencias a mano (hz:5b427945:D1 y D2)', (
     expect((await ajustar(b, { type: 'ADJUSTMENT', quantity: -3 })).status).toBe(200)
     expect((await ajustar(b, { type: 'COUNT', quantity: -3, expectedStock: 20 })).status).toBe(409)
     expect(await fecha(b.id)).toBeNull()
+
+    // Un ajuste de 0 que ya había leído la ficha no borra la fecha del conteo que entró antes que él (Codex código r3 #3).
+    const c = await ingrediente()
+    let cero!: ReturnType<typeof ajustar>
+    await prisma.$transaction(
+      async tx => {
+        await tx.$queryRaw`SELECT id FROM "RawMaterial" WHERE id = ${c.id} FOR UPDATE`
+        cero = ajustar(c, { type: 'ADJUSTMENT', quantity: 0 })
+        void cero.then(() => {})
+        const formado = async () =>
+          (
+            await prisma.$queryRaw<Array<{ n: number }>>`
+            SELECT count(*)::int AS n FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%"RawMaterial"%'`
+          )[0].n > 0
+        while (!(await formado())) await new Promise(r => setTimeout(r, 50))
+        await tx.rawMaterial.update({ where: { id: c.id }, data: { lastCountAt: new Date() } })
+      },
+      { timeout: 30_000 },
+    )
+    expect((await cero).status).toBe(200)
+    expect(await fecha(c.id)).not.toBeNull()
   })
 
   it('🔴 una entrada de producto con costo 0 (regalo) se guarda en $0 y no pisa el costo del producto (hz:5b427945:D3)', async () => {
