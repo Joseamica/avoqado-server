@@ -347,6 +347,19 @@ describe('«Mandar por correo» la orden de compra (hz:99a60f18:D1, founder «A�
     expect(await ficha(n, po)).toMatchObject({ ultimo: { estado: 'ENVIADO', correo: PROVEEDOR } })
   })
 
+  it('hz:bac16d16:D1 (Codex r1 #5) el alta del panel con una dirección que no se puede entregar: la ficha dice «no salió», no se calla', async () => {
+    const n = await negocio('compras@example.com')
+    const po = await createPurchaseOrder(n.venueId, dto(n), n.staffId)
+    await bitacoraTrasEsperar(n, po.id, 'PURCHASE_ORDER_EMAIL_NOT_SENT', 1)
+
+    expect(correoDelPanel).not.toHaveBeenCalled()
+    expect(await ficha(n, po)).toMatchObject({
+      ultimo: { estado: 'NO_SALIO', correo: 'compras@example.com' },
+      pudoLlegar: null,
+      enCamino: false,
+    })
+  })
+
   it('P1 (Codex r18 #4) si el alta del panel no puede guardar su envío, no lo manda: la ficha nunca calla un correo que salió', async () => {
     const n = await negocio()
     const po = await enviada(n)

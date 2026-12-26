@@ -52,7 +52,15 @@ import logger from '@/config/logger'
 import PDFDocument from 'pdfkit'
 import { renderLabelsPdf, getUnitAbbreviation, type LabelItem } from '../labels/labelPdfRenderer'
 import { logAction, type LogActionParams } from './activity-log.service'
-import { SE_MANDA, bloquearParaElCorreo, empezarEnvio, llaveDeResend, motivoSinCorreo, terminarEnvio } from './envioDelCorreoDeLaOrden'
+import {
+  DIRECCION_NO_VALIDA,
+  SE_MANDA,
+  bloquearParaElCorreo,
+  empezarEnvio,
+  llaveDeResend,
+  motivoSinCorreo,
+  terminarEnvio,
+} from './envioDelCorreoDeLaOrden'
 import { operationHash } from '../../utils/operationHash'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { ordenCambio, renglonCerradoSinMercancia } from '../shared/llaveDeLaRecepcion'
@@ -479,7 +487,7 @@ async function savePurchaseOrder<T extends { id: string }>(
   identity: SaveIdentity,
   { operationId, ...payload }: { operationId?: string },
   write: (tx: Prisma.TransactionClient) => Promise<SaveResult<T>>,
-  afterCommit?: (order: T) => void,
+  afterCommit?: (order: T) => void | Promise<void>,
 ): Promise<T> {
   const { venueId } = identity
   const result = await prisma.$transaction(
@@ -530,7 +538,7 @@ async function savePurchaseOrder<T extends { id: string }>(
   if (!('replayed' in result)) {
     if (!operationId) result.audit.forEach(entry => void logAction(entry))
     if (result.autoOrderChanged) broadcastPurchaseOrder(venueId, result.order.id)
-    afterCommit?.(result.order)
+    await afterCommit?.(result.order)
   }
   return result.order
 }
@@ -617,9 +625,21 @@ export function datosDelCorreoDeLaOrden(
 }
 
 /**
- * Helper function to send Purchase Order email (async, non-blocking)
+ * El correo del alta sale por detrás, pero se contesta cuando ya quedó anotado (o se supo que no va): si no, la ficha que se abre
+ * enseguida no encontraba ningún envío y no volvía a preguntar (hz:bac16d16:D1, Codex r1 #5). Nunca falla: la orden ya se guardó.
  */
-export async function sendPurchaseOrderEmailAsync(venueId: string, purchaseOrderId: string, staffId?: string): Promise<boolean> {
+const correoPorDetras = (venueId: string, purchaseOrderId: string, staffId?: string) =>
+  new Promise<void>(anotado => void sendPurchaseOrderEmailAsync(venueId, purchaseOrderId, staffId, anotado).finally(anotado))
+
+/**
+ * Helper function to send Purchase Order email (async, non-blocking). `anotado` avisa que el envío ya está guardado, antes de Resend.
+ */
+export async function sendPurchaseOrderEmailAsync(
+  venueId: string,
+  purchaseOrderId: string,
+  staffId?: string,
+  anotado?: () => void,
+): Promise<boolean> {
   // Declared outside try so it is accessible in the catch block for the email-failure audit log
   let po: OrdenParaElCorreo | null = null
   const conLaOrden = <T>(id: string, escribir: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> =>
@@ -647,12 +667,6 @@ export async function sendPurchaseOrderEmailAsync(venueId: string, purchaseOrder
       ? await prisma.staff.findUnique({ where: { id: staffId }, select: { firstName: true, lastName: true, email: true } })
       : null
 
-    // A supplier email is free text typed by the venue, so it can be garbage.
-    // Guarded at the caller so the legacy template in resend.service stays untouched.
-    if (!isDeliverableRecipient(po.supplier?.email ?? '', 'sendPurchaseOrderEmail', { orderNumber: po.orderNumber })) {
-      return false
-    }
-
     // hz:99a60f18:D1: el mismo registro que «Mandar por correo» de la tablet y el MCP, guardado ANTES de mandarlo: la ficha lo enseña y,
     // si quedó en duda, quien la creó lo termina desde ahí sin que al proveedor le llegue otro. Un `false` pudo salir: se queda en duda.
     // Si no se puede guardar, no sale (Codex r18 #4): la ficha dice que no se ha mandado y ahí se manda.
@@ -672,6 +686,15 @@ export async function sendPurchaseOrderEmailAsync(venueId: string, purchaseOrder
         { source: 'DASHBOARD' },
       ),
     )
+    // A supplier email is free text typed by the venue, so it can be garbage.
+    // Guarded at the caller so the legacy template in resend.service stays untouched. Queda anotado «no salió» para que la ficha lo diga.
+    if (!isDeliverableRecipient(datos.supplierEmail, 'sendPurchaseOrderEmail', { orderNumber: orden.orderNumber })) {
+      await conLaOrden(orden.id, tx =>
+        terminarEnvio(tx, venueId, envio.id, { salio: false, motivo: DIRECCION_NO_VALIDA }, { source: 'DASHBOARD' }),
+      )
+      return false
+    }
+    anotado?.()
     const emailSent = await sendPurchaseOrderEmail(datos, llaveDeResend(envio))
     if (emailSent) {
       // Ya salió: si esto falla, la fila se queda en duda.
@@ -1206,7 +1229,7 @@ export async function createPurchaseOrder(
     },
     // Un borrador todavía no es un pedido: su correo sale al volverse orden (`updatePurchaseOrder`, hz:77bc0e80:D45).
     order => {
-      if (data.status === PurchaseOrderStatus.CONFIRMED) void sendPurchaseOrderEmailAsync(venueId, order.id, staffId)
+      if (data.status === PurchaseOrderStatus.CONFIRMED) return correoPorDetras(venueId, order.id, staffId)
     },
   )
 }
@@ -1440,7 +1463,7 @@ export async function updatePurchaseOrder(
     }
   }
   return savePurchaseOrder({ venueId, kind: 'edit', orderId: purchaseOrderId }, data, guardar, order => {
-    if (seVolvioPedido) void sendPurchaseOrderEmailAsync(venueId, order.id, staffId)
+    if (seVolvioPedido) return correoPorDetras(venueId, order.id, staffId)
   })
 }
 
