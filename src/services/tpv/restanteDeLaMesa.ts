@@ -58,5 +58,8 @@ export function restanteDeLaMesa(orden: CuentaParaElRestante, pagos: readonly Pa
     .reduce((suma, p) => suma.plus(Prisma.Decimal.max(0, new Prisma.Decimal(p.amount ?? 0))), new Prisma.Decimal(0))
 
   const restante = saldo.minus(enCurso)
+  // Pagada con un centavo de menos (la tolerancia del cobro): la TPV pinta «Continuar pagando $0.01» con este número, sin mirar si
+  // la cuenta ya está pagada (hz:nube0000:na386bd5).
+  if (orden.paymentStatus === 'PAID' && restante.lessThanOrEqualTo('0.01')) return 0
   return restante.isNegative() ? 0 : restante.toDecimalPlaces(2).toNumber()
 }

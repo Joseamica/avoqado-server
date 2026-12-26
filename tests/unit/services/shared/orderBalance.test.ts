@@ -472,6 +472,11 @@ describe('con pesos `number`, la misma regla que computeOrderBalance (hz:nube000
     expect(diferenciaEnCentavos(a, b)).toBeCloseTo(centavos, 10)
   })
 
+  it('con un tercer decimal, cada importe se redondea por separado antes de restar', () => {
+    expect(diferenciaEnCentavos(4.995, 4.98)).toBe(2)
+    expect(diferenciaEnCentavos(20.085, 20.1)).toBe(-1)
+  })
+
   it('para cada total de $0.05 a $300.00, contesta igual que computeOrderBalance de 3 centavos de menos a 3 de más', () => {
     const distintos: string[] = []
     for (let total = 5; total <= 30000; total += 7) {

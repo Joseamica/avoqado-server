@@ -56,11 +56,11 @@ import { esRenglonDeVale } from './renglonDeVale'
 export const FULL_PAYMENT_TOLERANCE = new Prisma.Decimal('0.01')
 
 /**
- * `a − b` en centavos ENTEROS, para quien trae los importes en pesos `number`. La resta se redondea ANTES de compararla:
+ * `a − b` en centavos ENTEROS, para quien trae los importes en pesos `number`. Cada importe se pasa a centavos ANTES de restar:
  * en flotante `20 − 19.99` da 0.010000000000001563, y contra 0.01 un centavo exacto cuenta como más de uno.
  */
 export function diferenciaEnCentavos(a: number, b: number): number {
-  return Math.round((a - b) * 100)
+  return Math.round(a * 100) - Math.round(b * 100)
 }
 
 /** ¿Lo pagado cubre el total? La regla de `computeOrderBalance().isFullyPaid` (`FULL_PAYMENT_TOLERANCE`), con pesos `number`. */

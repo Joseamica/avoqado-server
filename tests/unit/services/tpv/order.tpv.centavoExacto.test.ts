@@ -89,3 +89,23 @@ describe('dos centavos de diferencia siguen sin pasar, y el aviso va en español
     expect(prismaMock.order.create).not.toHaveBeenCalled()
   })
 })
+
+// Sin cupón, la TPV decide con SU total si la venta es gratis: con $0.00 dice «completada como cortesía» y no cobra. Si el
+// servidor calcula $0.01, la cuenta se quedaría pendiente sin que nadie lo vea; y al revés, se cobraría $0.01 de una ya cerrada.
+describe('un centavo entre $0.00 y $0.01 no pasa: ahí cambia si la venta se cobra o es cortesía', () => {
+  it.each<[string, number, Record<string, unknown>, string]>([
+    ['la TPV la da por gratis', 20, { subtotal: 19.99, discount: 19.99, total: 0 }, 'el total es $0.01 y llegó $0.00'],
+    ['la TPV quiere cobrar un centavo', 19.99, { subtotal: 20, discount: 19.99, total: 0.01 }, 'el total es $0.00 y llegó $0.01'],
+  ])('%s', async (_nombre, precio, extra, detalle) => {
+    await expect(createOrderWithItems('venue-1', venta(precio, extra))).rejects.toMatchObject({
+      statusCode: 400,
+      message: `La cuenta no cuadra con la terminal: ${detalle}. Vuelve a armarla.`,
+    })
+    expect(prismaMock.order.create).not.toHaveBeenCalled()
+  })
+
+  it('una cuenta de $0.01 en los dos lados sí se crea', async () => {
+    await createOrderWithItems('venue-1', venta(20, { discount: 19.99, total: 0.01 }))
+    expect(Number(datosDeLaOrden().total)).toBe(0.01)
+  })
+})

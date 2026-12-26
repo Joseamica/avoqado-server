@@ -1137,8 +1137,16 @@ function difiere(enviado: number, delServidor: number): boolean {
   return Math.abs(diferenciaEnCentavos(enviado, delServidor)) > 1
 }
 
+/**
+ * Entre $0.00 y $0.01 no hay tolerancia: sin cupón, la TPV decide con SU total si la venta es cortesía (no cobra) o se cobra, y la
+ * cuenta quedaría pendiente sin que nadie lo vea, o cobrada después de cerrada.
+ */
+function cambiaSiSeCobra(enviado: number, delServidor: number): boolean {
+  return (roundPesos(enviado) === 0) !== (roundPesos(delServidor) === 0)
+}
+
 function assertClosePesos(importe: 'subtotal' | 'descuento' | 'total', enviado: number, delServidor: number): void {
-  if (difiere(enviado, delServidor)) {
+  if (difiere(enviado, delServidor) || (importe === 'total' && cambiaSiSeCobra(enviado, delServidor))) {
     throw new BadRequestError(
       `La cuenta no cuadra con la terminal: el ${importe} es $${delServidor.toFixed(2)} y llegó $${enviado.toFixed(2)}. Vuelve a armarla.`,
     )
