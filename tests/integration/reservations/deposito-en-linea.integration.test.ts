@@ -2020,7 +2020,11 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
         jest.spyOn(whatsapp, 'sendReservationCancelledWhatsApp').mockResolvedValue(true),
       ]
     })
-    afterEach(() => espias.forEach(e => e.mockRestore()))
+    // Un aviso que nadie esperó no debe caer en la prueba que sigue.
+    afterEach(async () => {
+      await leLlego()
+      espias.forEach(e => e.mockRestore())
+    })
 
     /** Lo que le llegó, ya terminados los avisos que nadie espera: el correo de lo decidido, el de cancelar y el WhatsApp. */
     const leLlego = async () => {
