@@ -96,6 +96,8 @@ export interface ChargeRefunds {
 /** hz:0e9fdf20:D6: una devolución leída por cuenta, con lo que HOY dice su cargo. Centavos: sólo en la frontera. */
 export interface AccountRefund extends RefundState {
   createdAt: Date
+  /** hz:866db0a4:D5: con ella se reconocen los que mandó Avoqado. */
+  metadata: Record<string, string>
   paymentIntentId: string | null
   chargeAmountCents: number
   /** Lo devuelto del cargo entre todas sus devoluciones; cuenta también las pendientes y descuenta las que fallaron. */
@@ -277,13 +279,10 @@ export interface IEcommerceProvider {
   ): Promise<number>
   /** D661: el cargo del PaymentIntent con lo ya devuelto y TODAS sus devoluciones (también las pendientes). El error sale tal cual. */
   getChargeRefunds(merchant: EcommerceMerchantWithProvider, paymentIntentId: string): Promise<ChargeRefunds>
-  /**
-   * Las devoluciones de la cuenta creadas desde esa fecha, también las hechas fuera de Avoqado: las 1,000 más nuevas, y avisa en el log.
-   * Con `paymentIntentId`, sólo las de ese cobro.
-   */
+  /** Las devoluciones de la cuenta creadas desde esa fecha, también las hechas fuera de Avoqado: las 1,000 más nuevas, y avisa en el log. */
   listAccountRefunds(
     merchant: EcommerceMerchantWithProvider,
-    input: { createdSince: Date; paymentIntentId?: string },
+    input: { createdSince: Date },
     limits: ProviderRequestLimits,
   ): Promise<AccountRefund[]>
   /** Los reclamos al banco de la cuenta creados desde esa fecha, todas las páginas. Con 1,000 lanza: nunca recorta en silencio. */

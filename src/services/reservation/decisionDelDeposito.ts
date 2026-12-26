@@ -5,7 +5,7 @@
  */
 import { Prisma, type Reservation } from '@prisma/client'
 import logger from '@/config/logger'
-import { NotFoundError } from '@/errors/AppError'
+import { ConflictError, NotFoundError } from '@/errors/AppError'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { devolucionPedida, devolverDepositoPedido } from '@/services/payments/devolucionDelDeposito'
 import { conPlazo } from '@/utils/conPlazo'
@@ -22,6 +22,12 @@ export type DecisionDelDeposito = keyof typeof ACCION
 /** Lo que llega de una app o del panel. Cualquier otra cosa es «no dijo nada», como una app que no lo conoce. */
 export const leerDecision = (valor: unknown): DecisionDelDeposito | undefined =>
   valor === 'REFUND' || valor === 'KEEP' || valor === 'SETTLED' ? valor : undefined
+
+/** Con la cita tomada: si la reagendaron mientras una persona decidía, no se escribe nada. Sin la hora que veía (apps de antes), pasa. */
+export function revisarHoraVista(cita: Pick<Reservation, 'startsAt'>, startsAtVisto?: Date): void {
+  if (startsAtVisto && cita.startsAt.getTime() !== startsAtVisto.getTime())
+    throw new ConflictError('La cita cambió de hora. Revísala antes de decir qué hacemos con su dinero.', 'APPOINTMENT_TIME_CHANGED')
+}
 
 type CitaConSuCobro = Pick<Reservation, 'depositProcessorRef'>
 /** Se le devuelve o se lo queda el negocio. Sin su cobro (`depositProcessorRef`) no hay por dónde devolverlo. */
@@ -71,11 +77,19 @@ export function decisionAlCancelar(
 /**
  * `REPETIDA`: ya estaba decidido eso mismo. `NO_APLICA`: con la cita como está, no se puede. Ninguna de las dos escribe.
  * `soloSinDecidir`: tampoco si ya se decidió otra cosa; así una ventana vieja no perdona lo que otra persona acaba de retener.
+ * `startsAtVisto`: la hora que veía quien decidió. Se compara después de `REPETIDA`: repetir lo ya hecho nunca choca.
  * La cuenta que lo descontaba la anula antes quien llama (`devolverEnTx`).
  */
 export async function decidirDeposito(
   tx: Prisma.TransactionClient,
-  a: { venueId: string; reservationId: string; decision: DecisionDelDeposito; now?: Date; soloSinDecidir?: boolean },
+  a: {
+    venueId: string
+    reservationId: string
+    decision: DecisionDelDeposito
+    now?: Date
+    soloSinDecidir?: boolean
+    startsAtVisto?: Date
+  },
 ): Promise<{ cita: Reservation; resultado: 'APLICADA' | 'REPETIDA' | 'NO_APLICA' }> {
   const { venueId, reservationId: id, decision, now = new Date(), soloSinDecidir } = a
   await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${id} AND "venueId" = ${venueId} FOR UPDATE`
@@ -102,6 +116,7 @@ export async function decidirDeposito(
   if (repetida) return { cita, resultado: 'REPETIDA' }
   if (!sePuede || (soloSinDecidir && !(await depositoSinDecidir(tx, { venueId, reservationId: id }))))
     return { cita, resultado: 'NO_APLICA' }
+  revisarHoraVista(cita, a.startsAtVisto)
   return { cita: await tx.reservation.update({ where: { id, venueId }, data }), resultado: 'APLICADA' }
 }
 

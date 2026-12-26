@@ -66,7 +66,7 @@ export const localDateStringSchema = z
     const [year, month, day] = value.split('-').map(Number)
     const parsed = new Date(Date.UTC(year, month - 1, day))
     return parsed.getUTCFullYear() === year && parsed.getUTCMonth() === month - 1 && parsed.getUTCDate() === day
-  }, 'Fecha invalida')
+  }, 'Fecha inválida')
 
 export const staffScheduleExceptionSchema = z
   .object(
@@ -163,7 +163,7 @@ export const getReservationsQuerySchema = z.object({
       const valid = ['PENDING', 'CONFIRMED', 'CHECKED_IN', 'COMPLETED', 'CANCELLED', 'NO_SHOW']
       for (const v of values) {
         if (!valid.includes(v)) {
-          ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Estado invalido: ${v}` })
+          ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Estado inválido: ${v}` })
           return z.NEVER
         }
       }
@@ -291,6 +291,16 @@ export const reservationModifierSelectionsSchema = z
   )
   .max(100)
 
+/** hz:dfe25992:D27: qué mesas necesita otra reserva a esa hora exacta (o, al editar, en el rato de `reservationId`). */
+export const getReservedTablesQuerySchema = z
+  .object({
+    reservationId: z.string().min(1).optional(),
+    startsAt: z.string().datetime({ offset: true, message: 'La fecha de inicio no es válida' }).optional(),
+    duration: z.coerce.number().int().min(1, 'La duración mínima es 1 minuto').max(1440, 'La duración máxima es 1440 minutos').optional(),
+    productId: z.string().min(1).optional(),
+  })
+  .refine(q => q.reservationId || q.startsAt, { message: 'La fecha de inicio es requerida', path: ['startsAt'] })
+
 export const createReservationBodySchema = z
   .object({
     startsAt: z.coerce.date({ required_error: 'La fecha de inicio es requerida' }),
@@ -393,6 +403,12 @@ const fechaHoraDeReagendar = (requerido: string) =>
 // hz:ea4f509b:D2 (Codex r5 #6): la hora de la clase nueva que enseñó la pantalla al elegirla. Si la movieron, 409 CLASS_TIME_CHANGED.
 // Opcional: las pantallas ya publicadas no la mandan.
 const horaDeLaClaseVista = z.string().datetime({ offset: true, message: 'La hora de la clase no es válida' }).optional()
+
+// hz:0e9fdf20:D4: la hora de la cita que enseñaba la pantalla (la que mandó el SERVIDOR, tal cual) cuando una persona dijo qué se hace con su
+// depósito. La lee el controlador, no la ruta: cancelar y «No se presentó» aceptan cualquier cuerpo.
+export const horaDeLaCitaVista = z
+  .string({ invalid_type_error: 'La hora de la cita no es válida' })
+  .datetime({ offset: true, message: 'La hora de la cita no es válida' })
 
 // hz:ea4f509b:D2 (dirección B, 7-dic): la llave de ESTE cambio de clase. La pantalla manda una por cambio y la repite sólo al reintentar.
 // Opcional: las pantallas ya publicadas no la mandan.

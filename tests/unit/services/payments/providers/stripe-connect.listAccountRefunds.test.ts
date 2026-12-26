@@ -27,6 +27,7 @@ const devolucion = (extra: Record<string, unknown> = {}) => ({
   created: 1_800_000_000,
   payment_intent: 'pi_1',
   charge: { id: 'ch_1', object: 'charge', amount: 30_000, amount_refunded: 10_000 },
+  metadata: { type: 'online_order_refund', cardRefundId: 'cr_1' },
   ...extra,
 })
 
@@ -63,14 +64,6 @@ describe('listAccountRefunds: las devoluciones de una cuenta de Stripe', () => {
     expect(cuenta).toBe('acct_x')
   })
 
-  it('de un solo cobro: sólo las suyas; sin decirlo, las de toda la cuenta', async () => {
-    const { p, envios } = adaptador([[devolucion()]])
-    await p.listAccountRefunds(merchant, { ...DESDE, paymentIntentId: 'pi_1' }, LIMITES)
-    const cuenta = adaptador([[devolucion()]])
-    await cuenta.p.listAccountRefunds(merchant, DESDE, LIMITES)
-    expect([envios[0], cuenta.envios[0]].map(({ url }) => url.searchParams.get('payment_intent'))).toEqual(['pi_1', null])
-  })
-
   it('trae el cobro, cuándo se hizo y lo que el cargo dice devuelto', async () => {
     expect(await uno({})).toEqual({
       refundId: 're_1',
@@ -78,6 +71,7 @@ describe('listAccountRefunds: las devoluciones de una cuenta de Stripe', () => {
       amountCents: 10_000,
       failureReason: null,
       createdAt: new Date(1_800_000_000_000),
+      metadata: { type: 'online_order_refund', cardRefundId: 'cr_1' },
       paymentIntentId: 'pi_1',
       chargeAmountCents: 30_000,
       chargeRefundedCents: 10_000,
@@ -87,7 +81,7 @@ describe('listAccountRefunds: las devoluciones de una cuenta de Stripe', () => {
   it('sin cobro no truena, y sin cargo cuenta como nada devuelto', async () => {
     expect(await uno({ payment_intent: null })).toMatchObject({ paymentIntentId: null })
     expect(await uno({ payment_intent: { id: 'pi_9', object: 'payment_intent' } })).toMatchObject({ paymentIntentId: 'pi_9' })
-    expect(await uno({ charge: null })).toMatchObject({ chargeAmountCents: 10_000, chargeRefundedCents: 0 })
+    expect(await uno({ charge: null, metadata: null })).toMatchObject({ chargeAmountCents: 10_000, chargeRefundedCents: 0, metadata: {} })
   })
 
   it('lee todas las páginas', async () => {

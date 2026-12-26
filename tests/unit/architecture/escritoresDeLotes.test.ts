@@ -7,7 +7,7 @@
  * de la lista de abajo:
  *  - un `stockBatch.create|createMany|update|updateMany|upsert|delete|deleteMany(…)` (también sus variantes `…AndReturn`), o la
  *    misma escritura ANIDADA en otro modelo por una de sus relaciones con el lote (`batches: { create: … }`);
- *  - una escritura de `remainingValue`, `valueDispatched`, `cogsCredit`, `cogsCreditQuantity`, `cogsCreditAfterReversal` o
+ *  - una escritura de `remainingValue`, `priceMissing`, `valueDispatched`, `cogsCredit`, `cogsCreditQuantity`, `cogsCreditAfterReversal` o
  *    `valuedAtLineRate`;
  *  - SQL crudo que escriba `"StockBatch"` (`INSERT INTO`, `UPDATE`, `DELETE FROM`).
  * Si agregas un escritor, conéctalo a las reglas y agrégalo aquí con su porqué.
@@ -35,6 +35,7 @@ const sinComentarios = (t: string) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace
 const ESCRITORES = new Set([
   // las reglas puras: nombran las columnas en sus tipos y resultados
   'src/services/inventory/importeDelLote.ts',
+  'src/services/inventory/deudaConValor.ts',
   // la carga del encendido (T11): calcula el importe de todos los lotes
   'src/services/inventory/cargaDelEncendido.ts',
   // FIFO: altas de lote por compra o ajuste, salidas por venta, merma, caducidad, cuarentena y liberación
@@ -64,7 +65,15 @@ const ESCRITORES = new Set([
   'scripts/recover-cost-per-unit.ts',
 ])
 
-const COLUMNAS = ['remainingValue', 'valueDispatched', 'cogsCredit', 'cogsCreditQuantity', 'cogsCreditAfterReversal', 'valuedAtLineRate']
+const COLUMNAS = [
+  'remainingValue',
+  'priceMissing',
+  'valueDispatched',
+  'cogsCredit',
+  'cogsCreditQuantity',
+  'cogsCreditAfterReversal',
+  'valuedAtLineRate',
+]
 
 /** Las llaves bajo las que `columna: true|false` es leer: un `select`/`omit` y la forma del `omit` global por modelo (T2). */
 const LLAVES_DE_LECTURA = new Set([
@@ -140,6 +149,32 @@ describe('escritores de los lotes de insumo y de su importe', () => {
   it('🔴 nadie calcula con el modo que hay en memoria', () => {
     const lectores = FUENTES.filter(({ texto }) => /\binterruptorDeLotes\b/.test(sinComentarios(texto))).map(({ f }) => f)
     expect(lectores.sort()).toEqual(['src/app.ts', 'src/services/inventory/importeDelLote.ts', 'src/services/inventory/modoDeLotes.ts'])
+  })
+
+  // Lo vendido sin existencia se registra a un costo provisional y la entrada que lo repone lo corrige. Una entrada nueva que baje la
+  // deuda sin corregirla deja dinero fuera del costo de ventas y del inventario, en silencio.
+  it('🔴 toda entrada que paga lo vendido sin existencia corrige su costo (`corregirAlPagarDeudaEnTx`)', () => {
+    const llamadas = (funcion: string) =>
+      Object.fromEntries(
+        FUENTES.map(({ f, texto }) => [
+          f.replace('src/services/', ''),
+          [...sinComentarios(texto).matchAll(new RegExp(`(?<!function )\\b${funcion}\\(`, 'g'))].length,
+        ]).filter(([, n]) => n),
+      )
+    const corrigen = {
+      'dashboard/fifoBatch.service.ts': 2, // `crearLoteEnTx` (ajuste, conteo, producción, compra…) y liberar un lote retenido
+      'dashboard/purchaseOrder.service.ts': 1, // corregir lo recibido de una orden
+      'dashboard/interVenueTransfer.service.ts': 1, // recibir un traslado
+      'inventory/reverseSalePosting.service.ts': 1, // cancelar una venta
+    }
+    expect(llamadas('corregirAlPagarDeudaEnTx')).toEqual(corrigen)
+    // Una más en `fifoBatch`: `costoPromedioAlEntrar`, que sólo pregunta cuánto quedaría en el lote y no paga nada.
+    expect(llamadas('pagarDeudaAlEntrar')).toEqual({ ...corrigen, 'dashboard/fifoBatch.service.ts': 3 })
+  })
+
+  it('sólo `deudaConValor.ts` escribe lo que se debe', () => {
+    const nombran = FUENTES.filter(({ texto }) => /\bnegativeStock(Quantity|Value)\b/.test(sinComentarios(texto))).map(({ f }) => f)
+    expect(nombran.sort()).toEqual(['src/services/inventory/deudaConValor.ts', 'src/utils/prismaClient.ts'])
   })
 
   it('control: ve un escritor de Prisma, de SQL y de cada columna nueva, e ignora comentarios y lecturas', () => {

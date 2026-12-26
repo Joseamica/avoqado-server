@@ -87,6 +87,53 @@ beforeEach(() => {
   mockLinkFindFirst.mockResolvedValue(null)
 })
 
+describe('hz:801a9cf9:D2: repartida entre varios cobros, UN permiso: el más alto de sus partes', () => {
+  const parts = [
+    { paymentId: 'p1', saleCents: 30000, tipCents: 0 },
+    { paymentId: 'maquina', saleCents: 50000, tipCents: 0 },
+  ]
+  beforeEach(() =>
+    mockPaymentFindFirst.mockImplementation(async (q: any) => ({
+      cashMachineRef: q.where.id === 'maquina' ? 'QP-1' : null,
+      method: 'CASH',
+    })),
+  )
+
+  it('🔴 una parte de la máquina de efectivo, aunque no sea el cobro de la ruta ⇒ payments:refund-to-cash', async () => {
+    const out = await correr(StaffRole.CASHIER, { parts })
+    expect(out.json).toMatchObject({ required: 'payments:refund-to-cash', overridable: true })
+    expect(await correr(StaffRole.MANAGER, { parts })).toEqual({ next: true })
+  })
+
+  it('con el código del encargado, un solo consumo', async () => {
+    mockConsumeOverride.mockResolvedValue({ authorizedById: 'sv-gerente' })
+    expect((await correr(StaffRole.CASHIER, { parts }, { 'x-permission-override': 'tok' })).next).toBe(true)
+    expect(mockConsumeOverride).toHaveBeenCalledTimes(1)
+  })
+
+  it('sin máquina ⇒ payments:refund', async () => {
+    expect(await correr(StaffRole.CASHIER, { parts: parts.slice(0, 1) })).toEqual({ next: true })
+    expect((await correr(StaffRole.WAITER, { parts: parts.slice(0, 1) })).json).toMatchObject({ required: 'payments:refund' })
+  })
+
+  it('una parte pagada en línea ⇒ no se admite, y no pasa al controlador', async () => {
+    mockPaymentFindFirst.mockImplementation(async (q: any) => ({
+      cashMachineRef: null,
+      method: 'OTHER',
+      tenderType: q.where.id === 'maquina' ? { systemKind: 'RESERVATION_PREPAYMENT' } : null,
+    }))
+    const out = await correr(StaffRole.MANAGER, { parts })
+    expect(out.next).toBe(false)
+    expect(out.error).toMatchObject({ code: 'NO_ADMITIDO_EN_ESTA_ENTRADA' })
+  })
+
+  it('partes mal formadas ⇒ 400 sin leer ningún cobro', async () => {
+    const out = await correr(StaffRole.MANAGER, { parts: [{ paymentId: 'p1', saleCents: -5, tipCents: 0 }] })
+    expect(out.error).toMatchObject({ statusCode: 400 })
+    expect(mockPaymentFindFirst).not.toHaveBeenCalled()
+  })
+})
+
 describe('el reembolso móvil revisa UN permiso según «Devolver con»', () => {
   it('🔴 CASHIER con refundMethod CASH ⇒ 403 con el permiso nuevo (overridable por el código del encargado)', async () => {
     const out = await correr(StaffRole.CASHIER, { amount: 5000, refundMethod: 'CASH' })

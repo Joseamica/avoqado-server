@@ -52,25 +52,14 @@ router.post('/endpoint', authenticateTokenMiddleware, checkAllPermissions(['perm
 
 ---
 
-## Override vs Merge Mode
+## Una sola lista por puesto
 
-**Wildcard roles** (ADMIN, OWNER, SUPERADMIN) use **Override Mode**:
+- Con fila en `VenueRolePermission`: `exactPermissions` es la lista **completa** de ese puesto en esa sucursal. Nada se suma ni se resta.
+- Sin fila: los permisos de fábrica (`DEFAULT_PERMISSIONS`, escritos completos).
+- `SUPERADMIN`: siempre `*:*`. Un comodín sólo cuenta si está escrito en la lista.
 
-- If custom permissions exist in `VenueRolePermission` -> ONLY those permissions apply
-- Default `*:*` is completely replaced
-
-**Non-wildcard roles** (WAITER, CASHIER, etc.) use **Merge Mode**:
-
-- Custom permissions are ADDED to defaults (additive)
-- Default permissions are never removed
-
-**Per-venue customization** via `VenueRolePermission` table:
-
-```typescript
-// Same role, different permissions per venue
-VenueRolePermission { venueId: 'venue_B', role: 'WAITER', permissions: ['inventory:read'] }
-// WAITER in venue_B gets: all default WAITER perms + inventory:read
-```
+Se lee con `efectivosDeFila` / `filaConcede` (`src/lib/permisosDelRol.ts`). Reglas para un permiso nuevo:
+`.claude/rules/permissions-policy.md`.
 
 ---
 
@@ -120,7 +109,7 @@ router.get('/reports', authenticateTokenMiddleware, verifyAccess({ permission: '
 | `src/middlewares/verifyAccess.middleware.ts`       | Route protection (combines permission + feature check)             |
 | `src/middlewares/checkPermission.middleware.ts`    | Permission-only middleware (3 variants)                            |
 | `src/middlewares/checkFeatureAccess.middleware.ts` | Subscription/feature-gating middleware                             |
-| `prisma/schema.prisma` -> `VenueRolePermission`    | Per-venue role permission overrides                                |
+| `prisma/schema.prisma` -> `VenueRolePermission`    | Lista exacta del puesto en cada sucursal                           |
 
 ---
 

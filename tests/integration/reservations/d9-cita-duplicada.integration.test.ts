@@ -283,6 +283,16 @@ describe('D9 · Puede que esta cita ya exista', () => {
     expect(await inspector.reservation.count({ where: { venueId } })).toBe(5)
   })
 
+  it('una mesa sin servicio también avisa (hz:b0318b41:D1)', async () => {
+    const w = nextWindow()
+    await createReservation(venueId, { ...w, duration: 60, customerId }, conBandera)
+    const e = await errorDe(createReservation(venueId, { ...w, duration: 60, customerId }, conBandera))
+    expect(e).toMatchObject({ statusCode: 409, code: POSSIBLE_DUPLICATE_RESERVATION })
+    // Con un servicio es otra cosa: no es la misma reserva.
+    await createReservation(venueId, { ...w, duration: 60, productId: productA, customerId }, conBandera)
+    expect(await inspector.reservation.count({ where: { venueId } })).toBe(2)
+  })
+
   it('«Crear otra» (allowDuplicate) la crea igual', async () => {
     const w = nextWindow()
     await createReservation(venueId, { ...w, duration: 60, productId: productA, customerId }, conBandera)

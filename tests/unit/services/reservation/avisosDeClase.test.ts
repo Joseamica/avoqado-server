@@ -74,7 +74,6 @@ beforeEach(() => {
   mockAjustes.mockResolvedValue(DEJA_TODO)
   P.reservation.findFirst.mockResolvedValue({ status: 'CONFIRMED', classTimeChangedAt: MARCA } as any)
   P.creditTransaction.findMany.mockResolvedValue([])
-  P.moneyAnomaly.groupBy.mockResolvedValue([])
 })
 
 describe('avisarClaseMovida', () => {
@@ -465,16 +464,12 @@ describe('hz:0e9fdf20:D4 · qué pasó con lo que pagó en línea', () => {
   const RETENIDO = { depositStatus: 'FORFEITED' }
   /** Una mesa: reservó sin elegir servicio. */
   const MESA = { productId: null }
-  const SE_QUEDA = 'Tu reservación quedó cancelada. El negocio se queda con los $300'
+  const PEDIDO_POR_EL_PERSONAL = { depositRequestedAt: antesDeEmpezar(72) }
+  const SE_QUEDA = 'Tu reservación quedó cancelada. El negocio se queda con el depósito que pagaste'
+  const SIN_DECIDIR = 'Estudio Demo canceló tu reservación. El negocio todavía no decide qué pasa con el'
   const REGRESA = 'Te regresamos los $300 a tu tarjeta.'
   const YA_PEDIDA = 'Ya pedimos que te regresen los $300 a tu tarjeta.'
   const DEVUELTO = { depositStatus: 'REFUNDED', refundStatus: 'SUCCEEDED' }
-  /** Lo que el negocio ya devolvió desde su Stripe, según sus casos de dinero. */
-  const DEVOLVIO = (monto: number) => ({
-    reservationId: 'r1',
-    category: 'DEPOSIT_REFUNDED_OUTSIDE_AVOQADO',
-    _sum: { amount: new Prisma.Decimal(monto) },
-  })
 
   it.each<[string, Fila, { tipo?: 'CLASE' | 'RESERVACION'; minHoras?: number | null }, string | null, boolean, boolean]>([
     ['sin depósito', SIN_DEPOSITO, {}, null, true, true],
@@ -512,7 +507,16 @@ describe('hz:0e9fdf20:D4 · qué pasó con lo que pagó en línea', () => {
     ['se queda, a tiempo', { ...RETENIDO, cancelledAt: antesDeEmpezar(2) }, {}, `${SE_QUEDA}.`, true, false],
     ['se queda, sin plazo', RETENIDO, { minHoras: null }, `${SE_QUEDA}.`, true, false],
     ['se queda, plazo en 0', RETENIDO, { minHoras: 0 }, `${SE_QUEDA}.`, true, false],
-    ['sin decidir', {}, {}, 'Estudio Demo canceló tu reservación. El negocio todavía no decide qué pasa con tus $300.', true, true],
+    [
+      'se queda, lo pidió el personal',
+      { ...RETENIDO, ...PEDIDO_POR_EL_PERSONAL },
+      { minHoras: null },
+      `${SE_QUEDA.replace('depósito', 'anticipo')}.`,
+      true,
+      false,
+    ],
+    ['sin decidir', {}, {}, `${SIN_DECIDIR} depósito que pagaste.`, true, true],
+    ['sin decidir, lo pidió el personal', PEDIDO_POR_EL_PERSONAL, {}, `${SIN_DECIDIR} anticipo que pagaste.`, true, true],
     ['«Sí vino»: ya se lo descontaron en la caja', { depositSettledAt: CITA }, {}, null, false, false],
   ])('al cancelar, %s', (_caso, fila, { tipo = 'RESERVACION', minHoras = 2 }, intro, correo, whatsApp) => {
     expect(loQuePasoConSuDeposito(pagada(fila), { venueName: 'Estudio Demo', tipo, minHoras })).toEqual({ intro, correo, whatsApp })
@@ -553,13 +557,6 @@ describe('hz:0e9fdf20:D4 · qué pasó con lo que pagó en línea', () => {
       expect(datos.intro).toBeUndefined()
     })
 
-    it('ya no le queda nada al negocio y todavía no sale «Reembolsado»: el aviso de siempre', async () => {
-      P.moneyAnomaly.groupBy.mockResolvedValue([DEVOLVIO(300)] as any)
-      const datos = await avisa(RETENIDO)
-      expect(datos).toMatchObject({ reason: 'Estudio Uno canceló tu reservación.' })
-      expect(datos.intro).toBeUndefined()
-    })
-
     it('si no se pueden leer los ajustes, sale sin el motivo', async () => {
       mockAjustes.mockRejectedValue(new Error('sin base'))
       expect(await avisa(RETENIDO)).toMatchObject({ intro: `${SE_QUEDA}.` })
@@ -574,18 +571,19 @@ describe('hz:0e9fdf20:D4 · qué pasó con lo que pagó en línea', () => {
       return mockDecision.mock.calls[0]?.[1]
     }
     const LO_SUYO = '$300 de tu cita del martes 13 de mayo'
+    const SE_LO_QUEDA = 'El negocio se queda con el depósito que pagaste por tu'
 
     it.each<[string, Fila, string]>([
       ['devolución pedida', { refundStatus: 'PENDING' }, `Ya pedimos que te regresen los ${LO_SUYO}.`],
       ['devuelto, no asistió', { ...NO_ASISTIO, ...DEVUELTO }, `Te regresamos los ${LO_SUYO}.`],
-      ['se queda, no asistió', { ...NO_ASISTIO, ...RETENIDO }, `El negocio se queda con los ${LO_SUYO} porque no asististe.`],
-      ['se queda, cancelada tarde', RETENIDO, `El negocio se queda con los ${LO_SUYO} porque se canceló con menos de 2 h.`],
+      ['se queda, no asistió', { ...NO_ASISTIO, ...RETENIDO }, `${SE_LO_QUEDA} cita del martes 13 de mayo porque no asististe.`],
+      ['se queda, cancelada tarde', RETENIDO, `${SE_LO_QUEDA} cita del martes 13 de mayo porque se canceló con menos de 2 h.`],
       ['de una clase', { ...NO_ASISTIO, ...DEVUELTO, classSessionId: 'cs1' }, 'Te regresamos los $300 de tu clase del martes 13 de mayo.'],
       ['de una mesa sin servicio', { ...MESA, ...DEVUELTO }, 'Te regresamos los $300 de tu reservación del martes 13 de mayo.'],
       [
         'de una mesa, cancelada ya empezada',
         { ...MESA, ...RETENIDO, cancelledAt: CITA },
-        'El negocio se queda con los $300 de tu reservación del martes 13 de mayo porque la reservación ya había empezado.',
+        `${SE_LO_QUEDA} reservación del martes 13 de mayo porque la reservación ya había empezado.`,
       ],
     ])('%s', async (_caso, fila, mensaje) => {
       expect(await avisa(fila)).toEqual({
@@ -599,8 +597,11 @@ describe('hz:0e9fdf20:D4 · qué pasó con lo que pagó en línea', () => {
       expect(mockWhatsCancelada).not.toHaveBeenCalled()
     })
 
-    it('si lo pidió el personal, el asunto dice «Tu anticipo»', async () => {
-      expect(await avisa({ refundStatus: 'PENDING', depositRequestedAt: CITA })).toMatchObject({ asunto: 'Tu anticipo' })
+    it('si lo pidió el personal, dice «anticipo»', async () => {
+      expect(await avisa({ ...NO_ASISTIO, ...RETENIDO, ...PEDIDO_POR_EL_PERSONAL })).toMatchObject({
+        asunto: 'Tu anticipo',
+        mensaje: 'El negocio se queda con el anticipo que pagaste por tu cita del martes 13 de mayo porque no asististe.',
+      })
     })
 
     it.each<[string, Fila]>([
@@ -611,16 +612,6 @@ describe('hz:0e9fdf20:D4 · qué pasó con lo que pagó en línea', () => {
       ['reservó con un pase', { refundStatus: 'PENDING', aggregatorBooking: { id: 'ab1' } }],
     ])('%s: no sale nada', async (_caso, fila) => {
       expect(await avisa(fila)).toBeUndefined()
-    })
-
-    it('ya no le queda nada al negocio y todavía no sale «Reembolsado»: no se dice que se lo queda', async () => {
-      P.moneyAnomaly.groupBy.mockResolvedValue([DEVOLVIO(300)] as any)
-      expect(await avisa(RETENIDO)).toBeUndefined()
-    })
-
-    it('Avoqado devolvió el resto: le dice los $300, no lo que faltaba', async () => {
-      P.moneyAnomaly.groupBy.mockResolvedValue([DEVOLVIO(150)] as any)
-      expect(await avisa(DEVUELTO)).toMatchObject({ mensaje: `Te regresamos los ${LO_SUYO}.` })
     })
 
     it('uno que falla no detiene a los demás ni lanza', async () => {

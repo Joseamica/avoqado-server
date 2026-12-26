@@ -333,20 +333,20 @@ describe('renglones de la cuenta bajo /tpv — poner y quitar bajo la misma regl
     // el VIEWER habría pasado y el test seguía verde (lo cazó la auditoría de Codex,
     // 2026-08-18). Ahora se afirma el nombre EXACTO y, sobre todo, se evalúa el
     // permiso con la función real del backend para los roles que NO deben poder.
-    const { hasPermission } = require('@/lib/permissions')
+    const { fabricaConcede } = require('@/lib/permissions')
     const poner = inspectRoute(tpvRouter, 'patch', PATCH_PATH)!.permission
     const quitar = inspectRoute(tpvRouter, 'delete', DELETE_PATH)!.permission
     expect(poner).toBe('orders:create')
     expect(quitar).toBe('orders:update')
 
     for (const rol of ['VIEWER', 'HOST']) {
-      expect(hasPermission(rol, null, poner)).toBe(false)
-      expect(hasPermission(rol, null, quitar)).toBe(false)
+      expect(fabricaConcede(rol, poner)).toBe(false)
+      expect(fabricaConcede(rol, quitar)).toBe(false)
     }
     // Y los que SÍ trabajan el piso siguen pudiendo poner — si esto se pone rojo,
     // el arreglo le quitó la captura a un rol real, que sería un P0 en producción.
     for (const rol of ['WAITER', 'CASHIER', 'MANAGER', 'ADMIN', 'OWNER']) {
-      expect(hasPermission(rol, null, poner)).toBe(true)
+      expect(fabricaConcede(rol, poner)).toBe(true)
     }
   })
 })

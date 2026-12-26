@@ -482,7 +482,7 @@ const INVENTARIO: Record<string, number> = {
   'src/services/tpv/shift.tpv.service.ts': 4,
   // Mesas Task6 replaces the third unbounded clear read with the paginated topology scope; two unrelated reads remain.
   'src/services/tpv/table.tpv.service.ts': 2,
-  'src/services/tpv/time-entry.tpv.service.ts': 4,
+  'src/services/tpv/time-entry.tpv.service.ts': 3,
   'src/services/tpv/tpv-health.service.ts': 1,
   'src/services/tpv/tpv-message.service.ts': 4,
   'src/services/tpv/uncharged-reconciliation.service.ts': 2,

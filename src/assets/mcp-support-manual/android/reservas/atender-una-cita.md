@@ -10,7 +10,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 7d6ae5220613c443e2a39336672e5baa336ab036
+sourceRef: 094e738c935dfe792709d1f05b594a8602719e2a
 keywords:
   - la reserva ahora es de 2 personas
   - cambiaron las personas de la reserva
@@ -119,6 +119,6 @@ keywords:
 - Mientras espera la respuesta, el botón dice «Guardando…» y los demás salen apagados. No se repite solo: aunque la app tenga que volver a mandarlo por dentro (por ejemplo, al renovar la sesión), Avoqado lo guarda una sola vez.
 - Si la conexión falla justo en ese momento, sale «Sin conexión: no sabemos si se guardó. Revisa la reserva.» y la cita como está en ese momento; al marcar la llegada agrega «Si ya dice «Llegó», puede que su comanda no haya salido: confírmalo con quien la atiende.». Si la cita ya dice *Llegó*, la llegada sí quedó. Si no cambió, cuando vuelva el internet toca el mismo botón otra vez: si el primero sí había llegado, no se aplica dos veces y la comanda sale una sola vez.
 - Si al marcar la llegada sale «Ya estaba así: no se cambió nada.», la llegada ya estaba marcada (otra tablet, la computadora, el kiosco o tu toque anterior): no sale otra comanda.
-- Si al marcar la llegada sale «Se registró la llegada, pero no se abrió su cuenta. Revisa la cita antes de cobrarla.», la llegada sí quedó pero su cuenta no se abrió sola: revisa la cita antes de cobrar nada. Si la visita ya está pagada (con un pase como TotalPass o Wellhub, o con créditos de un paquete), no se cobra.
+- Si al marcar la llegada sale «Se registró la llegada, pero no se abrió su cuenta. Revisa la reserva antes de cobrarla.» (en una versión anterior a la 2.25.88, «Revisa la cita…»), la llegada sí quedó pero su cuenta no se abrió sola: revisa la cita antes de cobrar nada. Si la visita ya está pagada (con un pase como TotalPass o Wellhub, o con créditos de un paquete), no se cobra.
 - Si marcas la llegada de una cita de otra sucursal (no la que tienes abierta), la comanda no sale en las impresoras de la tuya: avísale a quien la va a atender.
 - En una versión anterior a la 2.25.76, sin internet sale «Sin conexión: … al volver el internet.» (o «Guardado sin conexión» al crear o editar): el cambio quedó guardado en el aparato para mandarse después. Al actualizar, lo que haya quedado guardado así ya no se manda solo: sale en *Operaciones por revisar* con «Se guardó sin internet en una versión anterior: revisa la reserva y repítelo si hace falta.» (o «Pudo haber llegado al servidor: revisa la reserva antes de repetirla.»). Abre la cita en *Calendario*, hazlo otra vez sólo si no quedó, y descarta la fila.

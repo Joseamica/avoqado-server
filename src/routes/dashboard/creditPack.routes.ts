@@ -58,8 +58,7 @@ router.get('/transactions', checkPermission('creditPacks:read'), validateRequest
 // ---- Balances (MUST be before /:packId to avoid shadowing) ----
 
 // Canjear una sesión es OPERAR, no administrar el catálogo — mismo permiso acotado que
-// usa el POS (`creditPacks:redeem`). Nadie pierde acceso: `creditPacks:update` lo implica
-// vía PERMISSION_DEPENDENCIES, y MANAGER+ entra por el wildcard `creditPacks:*`.
+// usa el POS (`creditPacks:redeem`); MANAGER+ entra por el wildcard `creditPacks:*`.
 // El `adjust` de abajo SÍ se queda en `:update`: corregir un saldo a mano es administrar.
 // `loSuyoYaHecho` va antes del permiso en los dos: repetir lo que uno ya hizo no lo vuelve a pedir.
 router.post(

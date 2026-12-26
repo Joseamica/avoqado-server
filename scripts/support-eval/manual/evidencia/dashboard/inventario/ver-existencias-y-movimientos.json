@@ -1,122 +1,152 @@
 {
   "pagina": "dashboard/inventario/ver-existencias-y-movimientos",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83",
+  "sourceRef": "3f98d4d0092942c0f869ac286bd88643d2910d7a",
   "version": "main",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1190,
+      "linea": 1214,
       "cita": "title: t('sidebar:routes.inventory'),"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/sidebar.json",
-      "linea": 157,
+      "linea": 159,
       "cita": "\"inventory\": \"Inventario\","
     },
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 394,
-      "cita": "title: 'Resumen de existencias',"
+      "linea": 395,
+      "cita": "title: t('sidebar:inventoryMenu.stockOverview'),"
     },
     {
       "paso": 1,
       "archivo": "src/pages/Inventory/InventorySummary.tsx",
       "linea": 723,
-      "cita": "<h1 className=\"text-2xl font-bold text-foreground\">Resumen de Existencias</h1>"
+      "cita": "<h1 className=\"text-2xl font-bold text-foreground\">{tInventory('stockOverview.title')}</h1>"
     },
     {
       "paso": 1,
       "archivo": "src/pages/Inventory/InventorySummary.tsx",
       "linea": 754,
-      "cita": "Productos e insumos"
+      "cita": "{tInventory('stockOverview.tabs.physical')}"
     },
     {
       "paso": 1,
       "archivo": "src/pages/Inventory/InventorySummary.tsx",
       "linea": 768,
-      "cita": "Basados en Receta"
+      "cita": "{tInventory('stockOverview.tabs.recipes')}"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 286,
+      "cita": "\"stockOverview\": \"Resumen de existencias\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 2230,
+      "cita": "\"physical\": \"Productos e insumos\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 2231,
+      "cita": "\"recipes\": \"Basados en Receta\""
     },
     {
       "paso": 2,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 399,
-      "cita": "{ title: 'Historial', url: 'inventory/history', permission: 'inventory:read', keywords: ['movimientos', 'registro'] },"
+      "linea": 401,
+      "cita": "title: t('sidebar:inventoryMenu.history'),"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Inventory/InventoryHistory.tsx",
-      "linea": 425,
+      "linea": 344,
       "cita": "header: t('history.date', { defaultValue: 'Fecha' }),"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Inventory/InventoryHistory.tsx",
-      "linea": 431,
+      "linea": 350,
       "cita": "header: t('history.name', { defaultValue: 'Nombre' }),"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Inventory/InventoryHistory.tsx",
-      "linea": 505,
+      "linea": 425,
       "cita": "header: t('history.adjustment', { defaultValue: 'Ajuste' }),"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 287,
+      "cita": "\"history\": \"Historial\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Inventory/InventoryHistory.tsx",
-      "linea": 741,
+      "linea": 660,
       "cita": "onClick={() => setIsSearchOpen(true)}"
     },
     {
       "paso": 3,
       "archivo": "src/pages/Inventory/InventoryHistory.tsx",
-      "linea": 180,
+      "linea": 103,
       "cita": "search: debouncedSearch || undefined,"
     },
     {
       "paso": 3,
       "archivo": "src/pages/Inventory/InventoryHistory.tsx",
-      "linea": 863,
+      "linea": 783,
       "cita": "onRowClick={(movement) => {"
     },
     {
       "paso": 3,
       "archivo": "src/pages/Inventory/InventoryHistory.tsx",
-      "linea": 864,
+      "linea": 784,
       "cita": "setSelectedMovement(movement)"
     },
     {
       "paso": 4,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 401,
+      "linea": 407,
       "cita": "title: t('inventory:wasteReports.navTitle', { defaultValue: 'Mermas' }),"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 1753,
+      "linea": 1984,
       "cita": "\"navTitle\": \"Mermas\","
     },
     {
       "paso": 4,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 444,
-      "cita": "title: 'Conteos de inventario',"
+      "linea": 450,
+      "cita": "title: t('sidebar:inventoryMenu.stockCounts'),"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 292,
+      "cita": "\"stockCounts\": \"Conteos de inventario\","
     }
   ],
   "permisos": [
     {
       "permiso": "inventory:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 990
+      "linea": 1044
     },
     {
       "permiso": "inventory:read",
       "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
-      "linea": 1580
+      "linea": 1836
     },
     {
       "permiso": "menu:read",
@@ -126,7 +156,7 @@
     {
       "permiso": "menu:read",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 7742
+      "linea": 8003
     }
   ],
   "plan": [
@@ -138,7 +168,7 @@
     {
       "featureCode": "INVENTORY_TRACKING",
       "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
-      "linea": 118
+      "linea": 256
     }
   ],
   "sinInternet": [],
@@ -146,32 +176,37 @@
     {
       "ruta": "Paso 2: el historial junta productos e ingredientes",
       "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
-      "linea": 1576
+      "linea": 1835
     },
     {
       "ruta": "Problema: Fecha filtra en el panel la página cargada",
       "archivo": "src/pages/Inventory/InventoryHistory.tsx",
-      "linea": 170
+      "linea": 112
     },
     {
       "ruta": "Problema: el filtro de fecha corre sobre los movimientos cargados",
       "archivo": "src/pages/Inventory/InventoryHistory.tsx",
-      "linea": 215
+      "linea": 142
     },
     {
       "ruta": "Problema: rama de fecha",
       "archivo": "src/pages/Inventory/InventoryHistory.tsx",
-      "linea": 217
+      "linea": 145
     },
     {
       "ruta": "Problema: los conteos se hacen en el POS",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 1003
+      "linea": 1058
     },
     {
       "ruta": "Problema: el SERVIDOR no tiene alta de conteos en el panel",
       "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
-      "linea": 1591
+      "linea": 1877
+    },
+    {
+      "ruta": "Problema: «Corrección de costo: lo que salió sin existencia…» en Historial",
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 1897
     }
   ],
   "aparato": {

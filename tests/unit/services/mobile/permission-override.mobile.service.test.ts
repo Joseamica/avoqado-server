@@ -1,6 +1,6 @@
 import { StaffRole } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
-import * as permisos from '@/lib/permissions'
+import { listaExacta } from '@tests/__helpers__/listaExacta'
 import {
   createPermissionOverride,
   consumePermissionOverride,
@@ -213,7 +213,7 @@ describe('createPermissionOverride', () => {
     // luego la acción haría lo contrario.
     ;(prisma.staffVenue.findFirst as jest.Mock).mockResolvedValue(waiterStaffVenue)
     ;(prisma.venueRolePermission.findUnique as jest.Mock).mockResolvedValue({
-      permissions: ['orders:read', 'orders:update', 'orders:merge'],
+      exactPermissions: ['orders:read', 'orders:update', 'orders:merge'],
     })
     const result = await createPermissionOverride({ venueId: VENUE, pin: '1234', permission: 'orders:merge', now: NOW })
     expect(result.authorizedBy.id).toBe('sv_waiter')
@@ -242,12 +242,12 @@ describe('createPermissionOverride', () => {
   })
 
   /**
-   * 🔴 Codex (B3b, código r1, P1 #2): el negocio le puede QUITAR a un rol un permiso de fábrica
-   * (`VenueRolePermission.deniedPermissions`). `checkPermission` respeta esa exclusión, así que el ADMIN recibe 403
+   * 🔴 Codex (B3b, código r1, P1 #2): el negocio le puede QUITAR a un rol un permiso de fábrica.
+   * `checkPermission` respeta esa exclusión, así que el ADMIN recibe 403
    * sin PIN. Si aquí se ignorara, ese mismo ADMIN tecleaba SU PROPIO PIN, obtenía un token del permiso que le
    * quitaron y pasaba el middleware con él: el PIN devolvía lo que el dueño retiró a propósito.
    */
-  describe('respeta lo que el negocio le QUITÓ al rol (deniedPermissions)', () => {
+  describe('respeta lo que el negocio le QUITÓ al rol', () => {
     const adminStaffVenue = {
       ...managerStaffVenue,
       id: 'sv_admin',
@@ -257,7 +257,7 @@ describe('createPermissionOverride', () => {
 
     it('🔴 un ADMIN al que le quitaron cfdi:configure NO emite un token de ese permiso con su propio PIN', async () => {
       ;(prisma.staffVenue.findFirst as jest.Mock).mockResolvedValue(adminStaffVenue)
-      ;(prisma.venueRolePermission.findUnique as jest.Mock).mockResolvedValue({ permissions: [], deniedPermissions: ['cfdi:configure'] })
+      ;(prisma.venueRolePermission.findUnique as jest.Mock).mockResolvedValue(listaExacta(StaffRole.ADMIN, [], ['cfdi:configure']))
 
       await expect(createPermissionOverride({ venueId: VENUE, pin: '4321', permission: 'cfdi:configure', now: NOW })).rejects.toMatchObject(
         { code: 'OVERRIDE_INSUFFICIENT', authorizer: { staffVenueId: 'sv_admin', role: StaffRole.ADMIN } },
@@ -267,7 +267,7 @@ describe('createPermissionOverride', () => {
 
     it('la exclusión de UN permiso no le quita al ADMIN los demás: su PIN sigue autorizando lo que conserva', async () => {
       ;(prisma.staffVenue.findFirst as jest.Mock).mockResolvedValue(adminStaffVenue)
-      ;(prisma.venueRolePermission.findUnique as jest.Mock).mockResolvedValue({ permissions: [], deniedPermissions: ['cfdi:configure'] })
+      ;(prisma.venueRolePermission.findUnique as jest.Mock).mockResolvedValue(listaExacta(StaffRole.ADMIN, [], ['cfdi:configure']))
 
       const result = await createPermissionOverride({ venueId: VENUE, pin: '4321', permission: 'cfdi:issue', now: NOW })
       expect(result.authorizedBy.id).toBe('sv_admin')
@@ -275,7 +275,7 @@ describe('createPermissionOverride', () => {
 
     it('un ADMIN SIN exclusiones sí emite el token de cfdi:configure (control: el rechazo de arriba es la exclusión)', async () => {
       ;(prisma.staffVenue.findFirst as jest.Mock).mockResolvedValue(adminStaffVenue)
-      ;(prisma.venueRolePermission.findUnique as jest.Mock).mockResolvedValue({ permissions: [], deniedPermissions: [] })
+      ;(prisma.venueRolePermission.findUnique as jest.Mock).mockResolvedValue(listaExacta(StaffRole.ADMIN, []))
 
       const result = await createPermissionOverride({ venueId: VENUE, pin: '4321', permission: 'cfdi:configure', now: NOW })
       expect(result.authorizedBy.id).toBe('sv_admin')
@@ -284,61 +284,13 @@ describe('createPermissionOverride', () => {
       })
     })
 
-    /**
-     * 🔴 Codex (B3b, código r2, N1): aplicar exclusiones re-resuelve dependencias, así que la lectura CON exclusiones
-     * podía conceder algo que la lectura SIN ellas negaba. El caso real: excluir `scale:use` abría el comodín `scale:*`
-     * del ADMIN y la dependencia de `scale:configure` le AGREGABA `tpv-settings:*`, que entonces no tenía.
-     *
-     * Ese camino ya no existe en el catálogo: desde el 15-oct el ADMIN trae `tpv-settings` de fábrica (decisión del
-     * founder), y `tests/unit/lib/permissions.tpvSettingsAdmin.test.ts` cuida que ninguna exclusión vuelva a habilitar
-     * nada en ningún rol. Pero el PIN sigue exigiendo las DOS lecturas (sin y con exclusiones), y esa defensa se prueba
-     * aquí simulando que divergen: si un cambio futuro del catálogo reabre un camino así, el PIN no lo convierte en token.
-     */
-    describe('el PIN exige las dos lecturas (sin y con exclusiones)', () => {
-      afterEach(() => jest.restoreAllMocks())
-
-      it('🔴 si sólo la lectura CON exclusiones concede, NO se emite token', async () => {
-        ;(prisma.staffVenue.findFirst as jest.Mock).mockResolvedValue(adminStaffVenue)
-        ;(prisma.venueRolePermission.findUnique as jest.Mock).mockResolvedValue({ permissions: [], deniedPermissions: ['scale:use'] })
-        const leeConExclusiones = jest
-          .spyOn(permisos, 'hasPermission')
-          .mockImplementation((_rol, _custom, _permiso, excluidos) => Boolean(excluidos && excluidos.length > 0))
-
-        await expect(
-          createPermissionOverride({ venueId: VENUE, pin: '4321', permission: 'cfdi:configure', now: NOW }),
-        ).rejects.toBeInstanceOf(OverrideInsufficientError)
-        expect(leeConExclusiones).toHaveBeenCalledWith(StaffRole.ADMIN, [], 'cfdi:configure')
-        expect(prisma.permissionOverride.create).not.toHaveBeenCalled()
-      })
-
-      it('🔴 si sólo la lectura SIN exclusiones concede, tampoco', async () => {
-        ;(prisma.staffVenue.findFirst as jest.Mock).mockResolvedValue(adminStaffVenue)
-        ;(prisma.venueRolePermission.findUnique as jest.Mock).mockResolvedValue({ permissions: [], deniedPermissions: ['scale:use'] })
-        jest.spyOn(permisos, 'hasPermission').mockImplementation((_rol, _custom, _permiso, excluidos) => !excluidos)
-
-        await expect(
-          createPermissionOverride({ venueId: VENUE, pin: '4321', permission: 'cfdi:configure', now: NOW }),
-        ).rejects.toBeInstanceOf(OverrideInsufficientError)
-        expect(prisma.permissionOverride.create).not.toHaveBeenCalled()
-      })
-
-      it('control: si las dos conceden, se emite', async () => {
-        ;(prisma.staffVenue.findFirst as jest.Mock).mockResolvedValue(adminStaffVenue)
-        ;(prisma.venueRolePermission.findUnique as jest.Mock).mockResolvedValue({ permissions: [], deniedPermissions: ['scale:use'] })
-        jest.spyOn(permisos, 'hasPermission').mockReturnValue(true)
-
-        const result = await createPermissionOverride({ venueId: VENUE, pin: '4321', permission: 'cfdi:configure', now: NOW })
-        expect(result.authorizedBy.id).toBe('sv_admin')
-      })
-    })
-
     it.each(['tpv-settings:read', 'tpv-settings:update'])(
       'el ADMIN ya trae %s de fábrica (15-oct): su PIN lo autoriza, con o sin la exclusión de scale:use',
       async permiso => {
-        for (const deniedPermissions of [[], ['scale:use']]) {
+        for (const quitados of [[], ['scale:use']]) {
           jest.clearAllMocks()
           ;(prisma.staffVenue.findFirst as jest.Mock).mockResolvedValue(adminStaffVenue)
-          ;(prisma.venueRolePermission.findUnique as jest.Mock).mockResolvedValue({ permissions: [], deniedPermissions })
+          ;(prisma.venueRolePermission.findUnique as jest.Mock).mockResolvedValue(listaExacta(StaffRole.ADMIN, [], quitados))
           ;(prisma.venueSettings.findUnique as jest.Mock).mockResolvedValue({ managerPinOverrideEnabled: true })
           ;(prisma.permissionOverride.create as jest.Mock).mockImplementation(async ({ data }: any) => data)
 

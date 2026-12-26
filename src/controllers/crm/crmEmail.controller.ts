@@ -89,6 +89,12 @@ export async function listRecipients(req: Request, res: Response): Promise<void>
   res.json({ data: rows, meta: { nextCursor, hasMore } })
 }
 
+/** GET /api/v1/crm/campaigns/:id/deliveries?estado= — a quién no le llegó y por qué: una página, sin total (la pantalla usa sus contadores). */
+export async function listDeliveries(req: Request, res: Response): Promise<void> {
+  const { rows, nextCursor, hasMore } = await campaigns.listDeliveries(req.params.id, req.query as unknown as campaigns.ListDeliveriesQuery)
+  res.json({ data: rows, meta: { nextCursor, hasMore } })
+}
+
 /** GET /api/v1/crm/campaign-people?q= — «Agregar»: personas del CRM (visibles) con su permiso y su baja; siempre a lo más 20. */
 export async function searchCampaignPeople(req: Request, res: Response): Promise<void> {
   const { rows, hayMas } = await audience.buscarPersonasParaCampana((req.query as { q: string }).q)

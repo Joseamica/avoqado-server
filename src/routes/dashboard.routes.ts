@@ -81,7 +81,9 @@ import * as paymentController from '../controllers/dashboard/payment.dashboard.c
 import * as refundController from '../controllers/dashboard/refund.dashboard.controller'
 import * as exchangeController from '../controllers/dashboard/exchange.dashboard.controller'
 import { listExchangesSchema, reviewExchangeSchema, getExchangeSchema } from '../schemas/dashboard/exchange.dashboard.schema'
+import { cardRefundDelPagoSchema, cerrarReboteSchema } from '../schemas/dashboard/refund.dashboard.schema'
 import * as productController from '../controllers/dashboard/product.dashboard.controller'
+import { getTimezoneByLocation } from '../controllers/dashboard/zonaHoraria.dashboard.controller'
 import * as reviewController from '../controllers/dashboard/review.dashboard.controller'
 import * as rolePermissionController from '../controllers/dashboard/rolePermission.controller'
 import * as permissionSetController from '../controllers/dashboard/permissionSet.controller'
@@ -113,7 +115,7 @@ import * as shiftController from '../controllers/dashboard/shift.dashboard.contr
 import * as cashDrawerController from '../controllers/dashboard/cashDrawer.dashboard.controller'
 // Máquina de efectivo (fase 1a, R4-4): los «Cobros en duda» se listan y resuelven igual en el panel y en el POS del mostrador.
 import * as cashMachineMobileController from '../controllers/mobile/cashMachine.mobile.controller'
-import { permisoDeReembolsoSegunElCobro } from '../middlewares/permisoDeReembolso.middleware'
+import { permisoDeReembolsoSegunElCobro, permisoParaCerrarUnRebote } from '../middlewares/permisoDeReembolso.middleware'
 import {
   listarDudasDeLaMaquinaSchema,
   resolverDudaDeLaMaquinaSchema,
@@ -303,6 +305,7 @@ import {
   GetModifiersWithInventorySchema,
 } from '../schemas/dashboard/modifierInventoryAnalytics.schema'
 import {
+  UpdateLoGanadoSchema,
   UpdateLoyaltyConfigSchema,
   CalculatePointsSchema,
   CalculateDiscountSchema,
@@ -360,6 +363,7 @@ import {
 } from '../schemas/dashboard/team.schema'
 import { createTestPaymentSchema, getTestPaymentsSchema } from '../schemas/dashboard/testing.schema'
 import { generateActivationCodeSchema } from '../schemas/activation.schema'
+import { zonaHorariaQuerySchema } from '../schemas/dashboard/zonaHoraria.schema'
 import {
   createVenueSchema,
   listVenuesQuerySchema,
@@ -437,6 +441,7 @@ import fiscalProfileRoutes from './dashboard/fiscalProfile.routes'
 import areaTicketRoutes from './dashboard/areaTicket.routes'
 import * as areaTicketController from '../controllers/dashboard/areaTicket.dashboard.controller'
 import { updateAreaSettlementRouteSchema } from '../schemas/dashboard/areaTicket.schema'
+import { sendReceiptBodySchema } from '../schemas/tpv.schema'
 import classSessionRoutes from './dashboard/classSession.routes'
 import staffPayRoutes from './dashboard/staffPay.routes'
 import rhRoutes from './dashboard/rh.routes'
@@ -4162,28 +4167,34 @@ router.put(
  *     parameters:
  *       - { name: paymentId, in: path, required: true, schema: { type: string, format: cuid } }
  *     requestBody:
- *       required: false
+ *       required: true
  *       content:
  *         application/json:
  *           schema:
  *             type: object
+ *             required: [recipientEmail]
  *             properties:
  *               recipientEmail:
  *                 type: string
  *                 format: email
  *     responses:
  *       201:
- *         description: Receipt created successfully
+ *         description: Receipt created and email accepted for delivery
+ *       400:
+ *         description: Missing or malformed recipientEmail
  *       401: { $ref: '#/components/responses/UnauthorizedError' }
  *       403: { $ref: '#/components/responses/ForbiddenError' }
  *       404:
  *         description: Payment not found
+ *       500:
+ *         description: The email could not be sent
  */
 router.post(
   '/venues/:venueId/payments/:paymentId/send-receipt',
   authenticateTokenMiddleware,
   // Quien ve el pago manda su ticket, igual que en la tablet; no mueve dinero (founder, 25-dic, hz:828283a6:D2).
   checkPermission('payments:read'),
+  validateRequest(sendReceiptBodySchema),
   paymentController.sendPaymentReceipt,
 )
 
@@ -4223,6 +4234,27 @@ router.post(
   // `payments:refund`; devolver en efectivo una venta de la máquina pide `payments:refund-to-cash` (Codex r1 #14, decisión c).
   permisoDeReembolsoSegunElCobro({ paymentIdDe: req => req.params.paymentId, entrada: 'PANEL' }),
   refundController.issueRefund,
+)
+router.post(
+  '/venues/:venueId/payments/:paymentId/refund/preview',
+  authenticateTokenMiddleware,
+  checkPermission('payments:read'),
+  refundController.previewRefund,
+)
+// hz:866db0a4:D5: el de arriba sólo anota; éste le pide a Stripe que regrese el dinero de una liga de pago a la tarjeta.
+router.post(
+  '/venues/:venueId/payments/:paymentId/card-refund',
+  authenticateTokenMiddleware,
+  checkPermission('payments:refund'),
+  validateRequest(cardRefundDelPagoSchema),
+  refundController.refundToCard,
+)
+router.post(
+  '/venues/:venueId/payments/:paymentId/card-refunds/:cardRefundId/resolve',
+  authenticateTokenMiddleware,
+  permisoParaCerrarUnRebote,
+  validateRequest(cerrarReboteSchema),
+  refundController.resolveCardRefund,
 )
 router.get(
   '/venues/:venueId/payments/:paymentId/refunds',
@@ -8286,6 +8318,38 @@ router.get(
  */
 router.get('/product-types', authenticateTokenMiddleware, productController.getAllProductTypesHandler)
 
+// Cada consulta le cuesta a Avoqado (Google): tope por persona, no por IP.
+const timezoneRateLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: req => `timezone:${(req as any).authContext?.userId ?? req.ip ?? 'unknown'}`,
+})
+
+/**
+ * @openapi
+ * /api/v1/dashboard/timezone:
+ *   get:
+ *     tags: [Venues]
+ *     summary: Zona horaria IANA de unas coordenadas (al elegir una dirección)
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - { in: query, name: latitude, required: true, schema: { type: number, minimum: -90, maximum: 90 } }
+ *       - { in: query, name: longitude, required: true, schema: { type: number, minimum: -180, maximum: 180 } }
+ *     responses:
+ *       200:
+ *         description: La zona, o null si no se pudo saber
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 timezone: { type: string, nullable: true, example: America/Tijuana }
+ *       401: { $ref: '#/components/responses/UnauthorizedError' }
+ */
+router.get('/timezone', authenticateTokenMiddleware, timezoneRateLimiter, validateRequest(zonaHorariaQuerySchema), getTimezoneByLocation)
+
 // ==========================================
 // TEAM MANAGEMENT ROUTES
 // ==========================================
@@ -11556,6 +11620,38 @@ router.post(
 // ============================================================================
 // Loyalty Program Routes (Phase 1b: Loyalty System)
 // ============================================================================
+
+// Lo ganado se respeta (founder, 25-dic, hz:39ee10e9:D2): ver y apagar lo que las clientas ya ganaron NO pide el plan, para que el dueño
+// que perdió la lealtad lo pueda cerrar. Van ANTES del candado de abajo a propósito.
+/**
+ * @openapi
+ * /api/v1/dashboard/venues/{venueId}/loyalty/earned:
+ *   get:
+ *     tags: [Loyalty Program]
+ *     summary: Puntos y premios que los clientes ya ganaron, y si se les deja usar (sin candado de plan)
+ *     security: [{ bearerAuth: [] }]
+ *     parameters: [{ name: venueId, in: path, required: true, schema: { type: string } }]
+ *     responses: { 200: { description: 'pointsActive, stampsActive, customersWithPoints y pendingRewards' } }
+ *   put:
+ *     tags: [Loyalty Program]
+ *     summary: Apagar o prender el uso de lo ya ganado (sin candado de plan)
+ *     security: [{ bearerAuth: [] }]
+ *     parameters: [{ name: venueId, in: path, required: true, schema: { type: string } }]
+ *     responses: { 200: { description: 'Lo mismo que el GET, ya actualizado' } }
+ */
+router.get(
+  '/venues/:venueId/loyalty/earned',
+  authenticateTokenMiddleware,
+  checkPermission('loyalty:read'),
+  loyaltyController.getLoGanadoHandler,
+)
+router.put(
+  '/venues/:venueId/loyalty/earned',
+  authenticateTokenMiddleware,
+  checkPermission('loyalty:update'),
+  validateRequest(UpdateLoGanadoSchema),
+  loyaltyController.updateLoGanadoHandler,
+)
 
 // Plan-tier gate for the WHOLE loyalty group (both URL shapes): Pro feature LOYALTY_PROGRAM.
 // Registered BEFORE the loyalty routes below so every one of them passes through it.

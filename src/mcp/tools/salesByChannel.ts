@@ -18,8 +18,8 @@ export { NOMBRE_DEL_CANAL }
 export const NOMBRE_DEL_TIPO: Record<string, string> = {
   DINE_IN: 'En el local',
   TAKEOUT: 'Para llevar',
-  DELIVERY: 'A domicilio',
-  PICKUP: 'Para recoger',
+  DELIVERY: 'Entrega',
+  PICKUP: 'Recoger',
   MANUAL_ENTRY: 'Registro directo',
   QUICK_PAYMENT: 'Cobro de un monto',
   QR_LEGACY: 'QR (sistema anterior), sin tipo',

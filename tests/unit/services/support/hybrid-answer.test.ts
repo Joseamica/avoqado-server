@@ -1588,11 +1588,8 @@ describe('T-F10c: the literal guide goes whole up to SUPPORT_LITERAL_CAP', () =>
   // 2,868 whole: the longest real guide under the cap.
   const liga = real('dashboard/ventas/crear-liga-pago')
   const sucursal = real('dashboard/inicio/cambiar-sucursal')
-  const over = [
-    'general/facturacion-y-contabilidad',
-    'dashboard/configuracion/conectar-avoqado-con-claude-o-chatgpt',
-    'general/overview',
-  ].map(real)
+  // general/facturacion-y-contabilidad left this list on 26-dic: rewritten, it fits whole.
+  const over = ['dashboard/configuracion/conectar-avoqado-con-claude-o-chatgpt', 'general/overview'].map(real)
   const OLD = `${supportOldVersion('2.25.10')}\n\n${SUPPORT_HANDOFF_OFFER}`
 
   // T-F13: the 2,000 of T-F8.3 for an answer with «Importante» is gone with the block: a drafted answer is 1,500 everywhere.
@@ -1636,7 +1633,7 @@ describe('T-F10c: the literal guide goes whole up to SUPPORT_LITERAL_CAP', () =>
     expect(literalSupportAnswer([liga, sucursal], null)).toBe(`${whole(liga)}\n\n${card(sucursal)}`)
     expect(literalSupportAnswer([sucursal, liga], null)).toBe(`${whole(sucursal)}\n\n${card(liga)}`)
     // The first one, the one that answers best, does not fit whole: both as cards, although the second alone would.
-    expect(literalSupportAnswer([over[1], liga], null)).toBe(`${card(over[1])}\n\n${card(liga)}`)
+    expect(literalSupportAnswer([over[0], liga], null)).toBe(`${card(over[0])}\n\n${card(liga)}`)
   })
 
   it('every real guide alone, with the worst notices and any access: within the cap, and whole whenever its whole fits', () => {

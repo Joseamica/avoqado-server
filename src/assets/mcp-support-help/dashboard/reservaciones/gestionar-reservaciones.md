@@ -31,6 +31,9 @@ keywords:
   - pedir anticipo de una cita
   - no llegó y ya había pagado al reservar
   - qué hacemos con sus $300
+  - me avisan cuando reservan una mesa
+  - no me llegó aviso de una reserva
+  - avisos de reservas de mesa en línea
 ---
 
 ## Antes de empezar
@@ -66,6 +69,16 @@ Tu equipo puede pedirle un anticipo a un cliente que agendó por teléfono o en 
 
 - Si arriba de la cita dice «… sin usar · ¿Qué pasó en la caja?», todavía no se le descuenta. Contesta si falta cobrarle, si le cobraste sólo lo que faltaba, si le cobraste todo (se le regresa) o si no vino.
 - Al tocar **Cancelar** o **No se presentó**, el panel dice si se le devuelve o te pregunta «¿Qué hacemos con sus $300?». El detalle está en **Configurar reservaciones avanzadas**.
+
+## Aviso cuando reservan, cambian o cancelan una mesa en línea
+
+Aplica a restaurantes, bares, cafeterías y otros negocios que reservan mesas.
+
+- Cuando un cliente reserva mesa en tu página, cambia la hora o la cancela desde su liga, te llega a la campana del panel con cuántas personas son, el día y la hora. En la tablet sale en **Notificaciones** al abrirla. Si es para las próximas 24 horas, también llega por correo.
+- Les llega al dueño, administradores, gerentes, recepción y cajeros que pueden ver y cambiar reservaciones.
+- Si pides depósito, el aviso sale cuando el cliente ya lo pagó.
+- Las citas, las clases y lo que hace tu propio equipo no mandan este aviso.
+- Cada persona lo cambia en **Configuración** > **Notificaciones** > **Reservaciones** > **Reservas de mesa en línea**: puede apagarlo completo o sólo el correo.
 
 ## Operación diaria recomendada
 

@@ -9,6 +9,17 @@
 import { z } from 'zod'
 import { LoyaltyTransactionType } from '@prisma/client'
 
+/** hz:39ee10e9:D2: sólo los dos interruptores de lo ganado; cualquier otro campo del programa pide el plan (y se rechaza aquí). */
+export const UpdateLoGanadoSchema = z.object({
+  body: z
+    .object({
+      pointsActive: z.boolean({ invalid_type_error: 'Los puntos deben estar prendidos o apagados' }).optional(),
+      stampsActive: z.boolean({ invalid_type_error: 'Los premios deben estar prendidos o apagados' }).optional(),
+    })
+    .strict('Sin el programa de lealtad sólo se puede apagar o prender lo ya ganado')
+    .refine(b => b.pointsActive !== undefined || b.stampsActive !== undefined, 'Elige qué apagar o prender'),
+})
+
 /**
  * Update Loyalty Config Schema
  */

@@ -6,11 +6,17 @@ interface ReservationReturnUrlOptions {
 const LOCAL_DEVELOPMENT_HOSTNAMES = new Set(['localhost', '127.0.0.1'])
 const STRIPE_CHECKOUT_SESSION_PLACEHOLDER = '{CHECKOUT_SESSION_ID}'
 
+/** `www.negocio.com` y `negocio.com` son el mismo sitio. Sólo un `www.`, y ningún otro subdominio. */
+const sinWww = (hostname: string) => hostname.replace(/^www\./, '')
+
+/** El dominio del «Sitio web» como lo tecleó el negocio, con o sin `https://` (hz:0f02ba7c:D8). Un correo no es un sitio. */
 function hostnameFromWebsite(website?: string | null): string | null {
-  if (!website) return null
+  const texto = website?.trim()
+  if (!texto) return null
 
   try {
-    return new URL(website).hostname.toLowerCase()
+    const url = new URL(/^https?:/i.test(texto) ? texto : `https://${texto}`)
+    return url.username ? null : sinWww(url.hostname.toLowerCase())
   } catch {
     return null
   }
@@ -45,7 +51,7 @@ export function sanitizeReservationReturnUrl(candidate: unknown, options: Reserv
 
   const isAvoqadoHostname = hostname === 'avoqado.io' || hostname.endsWith('.avoqado.io')
   const venueHostname = hostnameFromWebsite(options.venueWebsite)
-  if (!isAvoqadoHostname && hostname !== venueHostname) return undefined
+  if (!isAvoqadoHostname && sinWww(hostname) !== venueHostname) return undefined
 
   return candidate
 }
@@ -66,13 +72,16 @@ interface ReservationCheckoutReturnUrlsInput extends ReservationReturnUrlOptions
   requestedSuccessUrl?: unknown
   requestedCancelUrl?: unknown
   reservationId: string
+  /** La clave de su reserva: sin un sitio reconocido vuelve a «Tu Reservación» y no al calendario (hz:0f02ba7c:D8). */
+  cancelSecret?: string
 }
 
 export function buildReservationCheckoutReturnUrls(input: ReservationCheckoutReturnUrlsInput): {
   successUrl: string
   cancelUrl: string
 } {
-  const defaultReturnUrl = `${input.bookingPublicUrl.replace(/\/+$/, '')}/${encodeURIComponent(input.venueSlug)}`
+  const manage = input.cancelSecret ? `?manage=${encodeURIComponent(input.cancelSecret)}` : ''
+  const defaultReturnUrl = `${input.bookingPublicUrl.replace(/\/+$/, '')}/${encodeURIComponent(input.venueSlug)}${manage}`
   const policy = { venueWebsite: input.venueWebsite, nodeEnv: input.nodeEnv }
   const baseSuccess = sanitizeReservationReturnUrl(input.requestedSuccessUrl, policy) ?? defaultReturnUrl
   const baseCancel = sanitizeReservationReturnUrl(input.requestedCancelUrl, policy) ?? baseSuccess

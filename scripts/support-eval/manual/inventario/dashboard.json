@@ -5180,7 +5180,7 @@
       "nombre": "Programa de Lealtad",
       "origen": "src/pages/Loyalty/LoyaltySettings.tsx:104",
       "quienLaVe": "Permiso loyalty:read (src/routes/venueRoutes.tsx:693); por omisión VIEWER, HOST, WAITER, CASHIER, MANAGER, ADMIN y OWNER. Plan: <FeatureGate feature=\"LOYALTY_PROGRAM\"> (src/pages/Loyalty/LoyaltySettings.tsx:238). En marca blanca, canWL('AVOQADO_LOYALTY') (src/components/Sidebar/app-sidebar.tsx:744).",
-      "paginas": ["dashboard/clientes/configurar-lealtad", "dashboard/clientes/configurar-puntos-de-lealtad"]
+      "paginas": ["dashboard/clientes/configurar-lealtad", "dashboard/clientes/configurar-puntos-de-lealtad", "dashboard/clientes/lo-ya-ganado-sin-lealtad-en-el-plan"]
     },
     {
       "id": "accion:ruta:venue/loyalty/guardar-lealtad",
@@ -5615,7 +5615,7 @@
       "nombre": "Activo / inactivo (interruptor de la fila)",
       "origen": "src/pages/Menu/Products/Products.tsx:906",
       "quienLaVe": "Todos los que ven Productos (menu:read): el interruptor de la columna no tiene candado propio (src/pages/Menu/Products/Products.tsx:906).",
-      "paginas": []
+      "paginas": ["dashboard/menu/gestionar-productos"]
     },
     {
       "id": "accion:ruta:venue/menumaker/products/agrupar-existentes",
@@ -5663,7 +5663,7 @@
       "nombre": "Editar",
       "origen": "src/pages/Menu/Products/Products.tsx:964",
       "quienLaVe": "Permiso menu:update (src/pages/Menu/Products/Products.tsx:975); por omisión MANAGER, ADMIN y OWNER. En un producto con variantes dice «Editar producto con variantes» (src/pages/Menu/Products/Products.tsx:936).",
-      "paginas": []
+      "paginas": ["dashboard/menu/gestionar-productos", "dashboard/menu/poner-foto-a-un-producto"]
     },
     {
       "id": "accion:ruta:venue/menumaker/products/eliminar-producto",
@@ -5688,7 +5688,7 @@
       "nombre": "Sustituir / Eliminar (imagen)",
       "origen": "src/pages/Menu/Products/productId.tsx:816",
       "quienLaVe": "Todos los que abren el producto (menu:read): sin candado propio (src/pages/Menu/Products/productId.tsx:244).",
-      "paginas": []
+      "paginas": ["dashboard/menu/poner-foto-a-un-producto"]
     },
     {
       "id": "accion:ruta:venue/menumaker/products/:productId/configurar-inventario",
@@ -6231,6 +6231,7 @@
       "quienLaVe": "Todos los que abren el pago (payments:read): el botón no tiene candado de permiso en la pantalla; sale deshabilitado si ya no queda nada por devolver (src/pages/Payment/PaymentDrawerContent.tsx:288).",
       "paginas": [
         "dashboard/reembolsos/reembolsar-un-pago",
+        "dashboard/reembolsos/devolver-liga-de-pago-a-la-tarjeta",
         "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
         "dashboard/reembolsos/retirar-paquete-devuelto-en-la-terminal",
         "dashboard/reembolsos/registrar-devolucion-de-paquete-hecha-por-fuera"
@@ -7733,7 +7734,7 @@
       "nombre": "Logo (subir / quitar)",
       "origen": "src/pages/Venue/Edit/ContactImages.tsx:289",
       "quienLaVe": "Los que entran (ADMIN o más): sin candado propio (src/pages/Venue/Edit/ContactImages.tsx:203).",
-      "paginas": []
+      "paginas": ["dashboard/sucursal/poner-logo-en-el-ticket"]
     },
     {
       "id": "ruta:venue/settings/local/documents",
@@ -7921,7 +7922,7 @@
       "nombre": "Diseño del ticket",
       "origen": "src/pages/Settings/ReceiptLayout.tsx:38",
       "quienLaVe": "Permiso receipt-layout:read (src/routes/venueRoutes.tsx:949); por omisión ADMIN y OWNER. Gratis (src/routes/venueRoutes.tsx:940-941).",
-      "paginas": []
+      "paginas": ["dashboard/sucursal/poner-logo-en-el-ticket"]
     },
     {
       "id": "accion:ruta:venue/settings/receipt-layout/disenar-ticket",
@@ -7929,7 +7930,7 @@
       "nombre": "Diseñar",
       "origen": "src/pages/Settings/ReceiptLayout.tsx:120",
       "quienLaVe": "Permiso receipt-layout:manage (src/pages/Settings/ReceiptLayout.tsx:42); sin él dice «Ver el diseño»; por omisión ADMIN y OWNER. Incluye «Plantillas» (src/pages/Settings/ReceiptLayout.tsx:132).",
-      "paginas": []
+      "paginas": ["dashboard/sucursal/poner-logo-en-el-ticket"]
     },
     {
       "id": "accion:ruta:venue/settings/receipt-layout/restablecer-ticket",
@@ -8140,7 +8141,7 @@
       "nombre": "Activo / inactivo (interruptor de la fila)",
       "origen": "src/pages/Team/Teams.tsx:685",
       "quienLaVe": "Permiso teams:update y que no sea un OWNER o SUPERADMIN (src/pages/Team/Teams.tsx:493-501, src/pages/Team/Teams.tsx:687).",
-      "paginas": []
+      "paginas": ["dashboard/equipo/editar-persona"]
     },
     {
       "id": "accion:ruta:venue/team/ajustes-asistencia",
@@ -8164,7 +8165,7 @@
       "nombre": "Desactivar",
       "origen": "src/pages/Team/Teams.tsx:750",
       "quienLaVe": "Permiso teams:delete (src/pages/Team/Teams.tsx:743); por omisión MANAGER, ADMIN y OWNER.",
-      "paginas": []
+      "paginas": ["dashboard/equipo/editar-persona"]
     },
     {
       "id": "accion:ruta:venue/team/editar-miembro",
@@ -8205,7 +8206,7 @@
       "nombre": "Desactivar",
       "origen": "src/pages/Team/TeamId.tsx:357",
       "quienLaVe": "Permiso teams:delete (src/pages/Team/TeamId.tsx:353); por omisión MANAGER, ADMIN y OWNER; nunca a un OWNER o SUPERADMIN (src/pages/Team/TeamId.tsx:242).",
-      "paginas": []
+      "paginas": ["dashboard/equipo/editar-persona"]
     },
     {
       "id": "accion:ruta:venue/team/:memberId/descargar-reporte",
@@ -8229,7 +8230,7 @@
       "nombre": "Eliminar Permanentemente",
       "origen": "src/pages/Team/TeamId.tsx:696",
       "quienLaVe": "Rol OWNER o SUPERADMIN (canHardDelete, src/pages/Team/TeamId.tsx:246, src/pages/Team/TeamId.tsx:361).",
-      "paginas": []
+      "paginas": ["dashboard/equipo/editar-persona"]
     },
     {
       "id": "ruta:venue/tpv",

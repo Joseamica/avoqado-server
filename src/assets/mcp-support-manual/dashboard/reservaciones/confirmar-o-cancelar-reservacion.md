@@ -10,7 +10,7 @@ featureCode: RESERVATIONS
 gateKind: FEATURE
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: a9564b7ae61d17c94b9ccd43181f144b722efa41
+sourceRef: 8f05d36681478d5ab11a4d3c81976390c35f5c65
 browserTested: 2026-12-07
 keywords:
   - cancelar reservación

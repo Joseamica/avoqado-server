@@ -1,6 +1,7 @@
 import crypto from 'crypto'
 import { vencerLigasAlCancelar } from '@/services/reservation/vencerLigasAlCancelar'
 import { avisarClaseCancelada } from '@/services/reservation/avisosDeClase'
+import { avisarMesaEnLinea } from '@/services/reservation/avisoDeMesaEnLinea'
 import { anticipoEnLaFicha } from '@/services/reservation/anticipoDelPersonal.service'
 import {
   CITA_EMPEZADA_CON_ANTICIPO,
@@ -12,7 +13,13 @@ import {
   revisarRespuesta,
   textoPrimeroDi,
 } from '@/services/reservation/preguntaDelAnticipo'
-import { decidirDeposito, decisionAlCancelar, trasDecidir, type DecisionDelDeposito } from '@/services/reservation/decisionDelDeposito'
+import {
+  decidirDeposito,
+  decisionAlCancelar,
+  revisarHoraVista,
+  trasDecidir,
+  type DecisionDelDeposito,
+} from '@/services/reservation/decisionDelDeposito'
 import { cuentaPrevista, totalDeLaLlegada } from '@/services/reservation/cuentaDeLaLlegada'
 import { buscarCitaIgual, MENSAJE_CITA_DUPLICADA, POSSIBLE_DUPLICATE_RESERVATION } from '@/services/reservation/citaIgual'
 import { laCitaEsta } from '@/services/reservation/estadoDeCita'
@@ -304,6 +311,59 @@ async function validateLegacyStaffMembership(
 export const reservationOverlapSql = (startsAt: Date, blockedEndsAt: Date): Prisma.Sql =>
   Prisma.sql`"startsAt" < ${utcTs(blockedEndsAt)} AND "blockedEndsAt" > ${utcTs(startsAt)}`
 
+export interface RatoDeMesa {
+  /** Al editar: el rato es el de esa reserva, y ella misma no cuenta. Lo demás se ignora. */
+  reservationId?: string
+  startsAt?: Date
+  /** Sin ella, lo que el negocio aparta por omisión. */
+  duration?: number
+  productId?: string
+}
+
+/**
+ * hz:dfe25992:D27: las mesas que otra reserva necesita en ese rato, con la misma regla con la que crear y editar las rechazan, y las
+ * reservas de mesa que todavía no la tienen puesta (las que entran en línea): también van a necesitar una. «De mesa» es la que no es de una
+ * cita, clase o evento que el negocio ofrece hoy, como en el cupo en línea (hz:dfe25992:D22).
+ */
+export async function mesasReservadas(
+  venueId: string,
+  rato: RatoDeMesa,
+): Promise<{ tableIds: string[]; sinMesa: { reservas: number; personas: number } }> {
+  let startsAt = rato.startsAt
+  let blockedEndsAt: Date
+  if (rato.reservationId) {
+    const reserva = await prisma.reservation.findFirst({
+      where: { id: rato.reservationId, venueId },
+      select: { startsAt: true, blockedEndsAt: true },
+    })
+    if (!reserva) throw new NotFoundError('Reservación no encontrada')
+    ;({ startsAt, blockedEndsAt } = reserva)
+  } else {
+    if (!startsAt) throw new BadRequestError('La fecha de inicio es requerida')
+    const minutos = rato.duration ?? (await getReservationSettings(venueId)).scheduling.defaultDurationMin
+    const buffer = rato.productId ? await resolveBufferAfterMin(prisma, { venueId, productIds: [rato.productId] }) : 0
+    blockedEndsAt = applyBufferToEndsAt(new Date(startsAt.getTime() + minutos * 60_000), buffer)
+  }
+  const porMesa = await prisma.$queryRaw<{ tableId: string | null; reservas: number; personas: number }[]>`
+    SELECT "tableId", COUNT(*)::int AS reservas, SUM("partySize")::int AS personas FROM "Reservation" r
+    WHERE "venueId" = ${venueId}
+      AND ("tableId" IS NOT NULL
+        OR ("classSessionId" IS NULL AND NOT EXISTS (
+          SELECT 1 FROM "Product" p
+          WHERE p."venueId" = r."venueId" AND p.active AND p.type IN ('APPOINTMENTS_SERVICE', 'EVENT', 'CLASS')
+            AND (p.id = r."productId" OR p.id = ANY(r."productIds")))))
+      AND status IN ('PENDING', 'CONFIRMED', 'CHECKED_IN')
+      AND ${reservationOverlapSql(startsAt, blockedEndsAt)}
+      AND id <> ${rato.reservationId ?? ''}
+    GROUP BY "tableId"
+  `
+  const sin = porMesa.find(m => m.tableId === null)
+  return {
+    tableIds: porMesa.flatMap(m => m.tableId ?? []),
+    sinMesa: { reservas: sin?.reservas ?? 0, personas: sin?.personas ?? 0 },
+  }
+}
+
 export interface CreateReservationInput {
   startsAt: Date
   endsAt: Date
@@ -486,8 +546,8 @@ export async function createReservation(
       // hz:fa9494ad:D9: ANTES de los rechazos de agenda (cupo, profesionista ocupada): con la misma cita ya creada, lo primero que
       // ve RECEPCIÓN es su folio, no «el horario está lleno» (Codex p1 #1).
       // Codex r3 #2: también el tipo viejo `SERVICE`, que el POS sigue ofreciendo; nunca las clases.
+      // hz:b0318b41:D1: y una mesa sin servicio.
       const esDeServicio =
-        bookedProductIds.length > 0 &&
         products.length === bookedProductIds.length &&
         products.every(selected => selected.type === 'APPOINTMENTS_SERVICE' || selected.type === 'SERVICE')
       if (context.checkDuplicates && !context.allowDuplicate && esDeServicio) {
@@ -769,7 +829,7 @@ export async function createReservation(
         FOR UPDATE NOWAIT
       `
         if (tableConflicts.length > 0) {
-          throw new ConflictError('Este horario ya esta reservado para esta mesa')
+          throw new ConflictError('Este horario ya está reservado para esta mesa')
         }
       }
 
@@ -1126,7 +1186,7 @@ export async function getReservationById(venueId: string, reservationId: string)
       noShowCorrection: { select: { pending: true, resolvedAt: true, source: true, createdAt: true, actorStaffId: true } },
     },
   })
-  if (!reservation) throw new NotFoundError('Reservacion no encontrada')
+  if (!reservation) throw new NotFoundError('Reservación no encontrada')
   const conServicios = await conNombresEnElHistorial(await attachServices(reservation))
   // hz:0e9fdf20:D8: cada servicio con el precio que le va a cobrar la llegada, no el de hoy.
   const precios = (await cuentaPrevista(prisma, { venueId, reservationId }))?.precios
@@ -1161,7 +1221,7 @@ export async function getReservationByCancelSecret(venueId: string, cancelSecret
     where: { cancelSecret, venue: { slug: venueId } }, // venueId here is actually venueSlug for public routes
     include,
   })
-  if (!abierta) throw new NotFoundError('Reservacion no encontrada')
+  if (!abierta) throw new NotFoundError('Reservación no encontrada')
   // hz:ea4f509b:D2: la liga de una reserva que se cambió de clase abre la reserva VIGENTE (la vieja quedó cancelada apuntándole, y la
   // nueva pudo cambiarse otra vez). Así la liga del correo viejo y la página de reservas ya publicada siguen en su reserva de hoy.
   let reservation = abierta
@@ -1306,7 +1366,7 @@ async function transitionReservation(
       | 'confirmedAt'
     >,
   ) => Promise<void>,
-  /** Cierre automático de faltas: la hora con la que el job calculó la tolerancia. */
+  /** La hora con la que se decidió: el cierre automático de faltas calculó con ella la tolerancia; una persona la veía en su pantalla. */
   startsAtVisto?: Date,
   /** Corre antes de escribir y con la cita tomada: si truena, no cambia nada. */
   antesDeEscribir?: (tx: Prisma.TransactionClient, tomada: { startsAt: Date } | undefined) => Promise<unknown>,
@@ -1314,7 +1374,7 @@ async function transitionReservation(
   const reservation = await prisma.reservation.findFirst({
     where: { id: reservationId, venueId },
   })
-  if (!reservation) throw new NotFoundError('Reservacion no encontrada')
+  if (!reservation) throw new NotFoundError('Reservación no encontrada')
   // hz:ea4f509b:D2 (Codex r4 #1): quien la ve todavía enseña la reserva de antes de un cambio de clase.
   if (reservation.changedToReservationId) throw await reservaCambiada(venueId, reservationId)
 
@@ -1365,10 +1425,13 @@ async function transitionReservation(
       if (await depositoSinDecidir(tx, { venueId, reservationId }))
         throw new ConflictError('Trae dinero pagado en línea: primero di qué pasó en la caja', DEPOSIT_NEEDS_ANSWER)
     }
-    if (antesDeEscribir) {
+    // Lo del cierre automático ya se revisó arriba.
+    const horaDeQuienDecide = by === 'SYSTEM' ? undefined : startsAtVisto
+    if (antesDeEscribir || horaDeQuienDecide) {
       const filas = await tx.$queryRaw<{ startsAt: Date }[]>`
         SELECT "startsAt" FROM "Reservation" WHERE id = ${reservationId} AND "venueId" = ${venueId} FOR UPDATE`
-      await antesDeEscribir(tx, filas?.[0])
+      if (filas?.[0]) revisarHoraVista(filas[0], horaDeQuienDecide)
+      await antesDeEscribir?.(tx, filas?.[0])
     }
     // RACE GUARD: only update if the row is still in the source status we just read.
     // Two concurrent cancel requests would both pass validateTransition above (since
@@ -1381,7 +1444,7 @@ async function transitionReservation(
       data: updateData as any, // updateMany accepts the same scalar fields as update
     })
     if (guarded.count === 0) {
-      throw new BadRequestError('La reservacion ya fue modificada por otro proceso. Recarga e intenta de nuevo.')
+      throw new BadRequestError('La reservación ya fue modificada por otro proceso. Recarga e intenta de nuevo.')
     }
 
     const updated = await tx.reservation.findUniqueOrThrow({
@@ -1522,13 +1585,14 @@ export const NO_SHOW_REFUND_REASON_PREFIX = 'No-show refund'
 
 /**
  * «No vino» sobre una que ya está en «No asistió» (hz:0e9fdf20:D1): la contesta tal cual, sin mover su hora. Sobre su dinero sólo decide
- * si viene dicho y nadie había decidido (hz:0e9fdf20:D4). `null`: no está en «No asistió»; 409 si ya contestaron otra cosa.
+ * si viene dicho y nadie había decidido (hz:0e9fdf20:D4). `null`: no está en «No asistió»; 409 si ya contestaron otra cosa o cambió de hora.
  */
-async function contestarNoVino(venueId: string, reservationId: string, decision?: 'REFUND' | 'KEEP') {
+async function contestarNoVino(venueId: string, reservationId: string, decision?: 'REFUND' | 'KEEP', startsAtVisto?: Date) {
   return prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${reservationId} AND "venueId" = ${venueId} FOR UPDATE`
     const cita = await tx.reservation.findFirst({ where: { id: reservationId, venueId, status: 'NO_SHOW' }, include: RESERVATION_INCLUDE })
-    const decidido = cita && decision && (await decidirDeposito(tx, { venueId, reservationId, decision, soloSinDecidir: true }))
+    const decidido =
+      cita && decision && (await decidirDeposito(tx, { venueId, reservationId, decision, soloSinDecidir: true, startsAtVisto }))
     // Decidida ahora, o la misma respuesta otra vez: no choca con nadie.
     if (decidido && decidido.resultado !== 'NO_APLICA')
       return { cita: Object.assign(cita, decidido.cita), aplicada: decidido.resultado === 'APLICADA' }
@@ -1558,6 +1622,7 @@ export async function markNoShow(
   reservationId: string,
   markedBy: string,
   opts: {
+    /** La hora con la que se decidió marcarla. Si la cita ya es a otra, 409 y no cambia nada. */
     startsAtVisto?: Date
     answersDepositQuestion?: boolean
     /** Qué se hace con lo que ya pagó. Sin decirlo, queda sin decidir (hz:0e9fdf20:D4). */
@@ -1590,7 +1655,8 @@ export async function markNoShow(
     )
   } catch (error) {
     // Ya estaba en «No asistió», o contestaron otra cosa antes (409).
-    const yaEstaba = (opts.answersDepositQuestion || deposit) && (await contestarNoVino(venueId, reservationId, deposit))
+    const yaEstaba =
+      (opts.answersDepositQuestion || deposit) && (await contestarNoVino(venueId, reservationId, deposit, opts.startsAtVisto))
     if (!yaEstaba) throw error
     return deposit && yaEstaba.aplicada ? hacerLoDecidido(yaEstaba.cita, deposit, markedBy, true, procedencia) : yaEstaba.cita
   }
@@ -1630,8 +1696,9 @@ export async function cancelReservation(
   reason?: string,
   // hz:6ecaa6e1:D2 (Codex r2 #1): el momento en que se admitió la cancelación (la liga lo manda); con él se decide si la clase movida
   // por el estudio todavía no empezaba. Así una cancelación aceptada antes del inicio no pierde lo prometido si se escribe después.
-  // `deposit` (hz:0e9fdf20:D4): lo que contestó quien canceló sobre el dinero que el CLIENTE ya pagó. `procedencia`: para su bitácora.
-  opciones: { decididaEn?: Date; deposit?: DecisionDelDeposito; procedencia?: Record<string, string> } = {},
+  // `deposit` (hz:0e9fdf20:D4): lo que contestó quien canceló sobre el dinero que el CLIENTE ya pagó. `startsAtVisto`: la hora que veía al
+  // contestarlo; si la cita ya es a otra, 409 y no cambia nada. `procedencia`: para su bitácora.
+  opciones: { decididaEn?: Date; deposit?: DecisionDelDeposito; startsAtVisto?: Date; procedencia?: Record<string, string> } = {},
 ) {
   const decididaEn = opciones.decididaEn ?? new Date()
   // La clase del paquete se devuelve en la MISMA transacción que la cancelación (D13, 2-nov-2026): si falla, la reserva sigue
@@ -1696,7 +1763,7 @@ export async function cancelReservation(
           Object.assign(cancelada, vencido)
         }
       },
-      undefined,
+      opciones.startsAtVisto,
       // hz:0e9fdf20:D1: empezada la cita, cancelar devolvería lo que quizá ya le descontaron en la caja.
       async (tx, cita) => {
         if (!cita) return
@@ -1725,11 +1792,11 @@ export async function cancelReservation(
       .catch(() => null)
     if (ahora?.changedToReservationId) throw await reservaCambiada(venueId, reservationId)
     if (ahora?.status === 'CANCELLED') {
-      const { deposit } = opciones
+      const { deposit, startsAtVisto } = opciones
       if (deposit) {
         // hz:0e9fdf20:D4: lo que contestó vale si nadie había decidido; de dos ventanas gana la primera.
         const { cita, resultado } = await prisma.$transaction(tx =>
-          decidirDeposito(tx, { venueId, reservationId, decision: deposit, soloSinDecidir: true }),
+          decidirDeposito(tx, { venueId, reservationId, decision: deposit, soloSinDecidir: true, startsAtVisto }),
         )
         Object.assign(ahora, cita)
         if (resultado === 'APLICADA') await hacerLoDecidido(ahora, deposit, cancelledBy, true, opciones.procedencia)
@@ -2119,13 +2186,13 @@ export async function updateReservation(
     }
     const effectiveIntervalMs = newEndsAt.getTime() - newStartsAt.getTime()
     if (!Number.isInteger(finalDuration) || finalDuration < 1 || finalDuration > 1_440) {
-      throw new BadRequestError('La duracion debe estar entre 1 y 1440 minutos')
+      throw new BadRequestError('La duración debe estar entre 1 y 1440 minutos')
     }
     if (effectiveIntervalMs > 1_440 * 60_000) {
       throw new BadRequestError('El rango de fechas no puede exceder 1440 minutos')
     }
     if (Math.abs(effectiveIntervalMs - finalDuration * 60_000) > 60_000) {
-      throw new BadRequestError('La duracion no coincide con el rango de fechas')
+      throw new BadRequestError('La duración no coincide con el rango de fechas')
     }
 
     const identityChanged = !sameReservationHoldIdentity(
@@ -2150,7 +2217,7 @@ export async function updateReservation(
 
     const maxAllowed = isAppointmentReservation && staffAware ? 1_440 : Math.max(480, reservation.duration)
     if (finalDuration > maxAllowed) {
-      throw new BadRequestError(`La duracion no puede exceder ${maxAllowed} minutos`)
+      throw new BadRequestError(`La duración no puede exceder ${maxAllowed} minutos`)
     }
 
     const windowChanged =
@@ -2256,7 +2323,7 @@ export async function updateReservation(
         FOR UPDATE NOWAIT
       `
       if (tableConflicts.length > 0) {
-        throw new ConflictError(`Mesa tiene conflicto con reservacion ${tableConflicts[0].confirmationCode}`)
+        throw new ConflictError(`Mesa tiene conflicto con reservación ${tableConflicts[0].confirmationCode}`)
       }
     }
 
@@ -2272,7 +2339,7 @@ export async function updateReservation(
         FOR UPDATE NOWAIT
       `
       if (staffConflicts.length > 0) {
-        throw new ConflictError(`Staff tiene conflicto con reservacion ${staffConflicts[0].confirmationCode}`)
+        throw new ConflictError(`Staff tiene conflicto con reservación ${staffConflicts[0].confirmationCode}`)
       }
       // hz:ea4f509b:D7: mover una cita (con su preparación) sobre el apartado de una cita por pagar se rechaza como contra una cita.
       if (
@@ -2493,7 +2560,7 @@ export async function rescheduleReservation(
       venue: { select: { name: true, timezone: true } },
     },
   })
-  if (!original) throw new NotFoundError('Reservacion no encontrada')
+  if (!original) throw new NotFoundError('Reservación no encontrada')
   const originalStartsAt = original.startsAt
   const tz = original.venue?.timezone || 'America/Mexico_City'
 
@@ -2667,7 +2734,15 @@ async function rescheduleAppointmentWithHold(args: {
         venue: { select: { name: true, timezone: true } },
       },
     })
-    if (!original || original.venueId !== venueId) throw new NotFoundError('Reservacion no encontrada')
+    if (!original || original.venueId !== venueId) throw new NotFoundError('Reservación no encontrada')
+
+    // hz:dfe25992:D31: el navegador puede mandar dos veces la misma confirmación si se cae la conexión. Si ESTE apartado ya la movió, es
+    // «listo» con la reserva de hoy, como al repetir un cambio de clase: no guarda, no avisa y no toca otro apartado. Que ya esté a esa
+    // hora no basta para decirlo: pudo moverla otra pestaña o RECEPCIÓN, con otro servicio. Ni es «listo» si ya la cancelaron o la marcaron.
+    const mismaHora = original.startsAt.getTime() === newStartsAt.getTime()
+    const { confirmationCode, status, startsAt, endsAt } = original
+    const viva = status === 'PENDING' || status === 'CONFIRMED'
+    if (viva && mismaHora && original.changeRequestKey === holdId) return { comoEsta: { confirmationCode, status, startsAt, endsAt } }
 
     const lockedHold = await lockAndValidateRescheduleAppointmentHold(tx, {
       venueId,
@@ -2676,6 +2751,13 @@ async function rescheduleAppointmentWithHold(args: {
       requestedStartsAt: newStartsAt,
       settings,
     })
+
+    // Apartó otra vez la hora que ya tiene (se perdió la respuesta y lo repitió): no hay nada que mover ni que volver a avisar.
+    if (mismaHora) {
+      await tx.slotHold.deleteMany({ where: { venueId, heldForReservationId: reservation.id } })
+      await tx.reservation.update({ where: { id: reservation.id }, data: { changeRequestKey: holdId } })
+      return { comoEsta: { confirmationCode, status, startsAt, endsAt } }
+    }
 
     if (isStaffAware(settings)) {
       if (!lockedHold.staffId) {
@@ -2750,7 +2832,7 @@ async function rescheduleAppointmentWithHold(args: {
         FOR UPDATE NOWAIT
       `
       if (tableConflicts.length > 0) {
-        throw new ConflictError(`Mesa tiene conflicto con reservacion ${tableConflicts[0].confirmationCode}`)
+        throw new ConflictError(`Mesa tiene conflicto con reservación ${tableConflicts[0].confirmationCode}`)
       }
     }
 
@@ -2781,6 +2863,7 @@ async function rescheduleAppointmentWithHold(args: {
         endsAt: lockedHold.endsAt,
         blockedEndsAt: rescheduledBlockedEndsAt,
         duration: reservation.duration,
+        changeRequestKey: holdId,
       },
       include: RESERVATION_INCLUDE,
     })
@@ -2811,6 +2894,8 @@ async function rescheduleAppointmentWithHold(args: {
     return { reservation, original, updated, pushRowIds }
   })
 
+  if (result.comoEsta) return result.comoEsta
+
   if (result.pushRowIds.length > 0) {
     publishPushNotification(result.pushRowIds).catch(err =>
       logger.warn('gcal push publish failed after rescheduleAppointmentReservation (sweeper will retry)', {
@@ -2819,6 +2904,10 @@ async function rescheduleAppointmentWithHold(args: {
         reservationId: result.updated.id,
       }),
     )
+  }
+
+  if (rescheduledBy === 'CUSTOMER') {
+    void avisarMesaEnLinea(result.updated.id, { tipo: 'CAMBIO', antes: result.reservation.startsAt, nueva: newStartsAt, llave: holdId })
   }
 
   const customerName =
@@ -2907,7 +2996,7 @@ export async function rescheduleAppointmentReservation(args: {
       venue: { select: { name: true, timezone: true } },
     },
   })
-  if (!reservation) throw new NotFoundError('Reservacion no encontrada')
+  if (!reservation) throw new NotFoundError('Reservación no encontrada')
 
   const originalStartsAt = reservation.startsAt
 
@@ -3054,10 +3143,10 @@ export async function rescheduleClassReservation(args: {
     async tx => {
       // Candados en el orden del alta y de la cancelación de una clase: primero la clase, luego la reserva. Dos cambios de la misma
       // reserva se forman en la fila y el segundo ve al primero.
-      const newSession = await lockClassSession(tx, venueId, newClassSessionId, 'La nueva sesion no existe')
+      const newSession = await lockClassSession(tx, venueId, newClassSessionId, 'La nueva sesión no existe')
       await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${reservationId} AND "venueId" = ${venueId} FOR UPDATE`
       const reservation = await tx.reservation.findFirst({ where: { id: reservationId, venueId } })
-      if (!reservation) throw new NotFoundError('Reservacion no encontrada')
+      if (!reservation) throw new NotFoundError('Reservación no encontrada')
       // hz:575c6f3a:D1 (Codex código r3 #2): mover una reserva vieja de una ficha eliminada no le crea una reserva nueva.
       if (reservation.customerId) await exigirClienteVivo(tx, venueId, reservation.customerId)
       if (!reservation.classSessionId) {
@@ -3121,7 +3210,7 @@ export async function rescheduleClassReservation(args: {
       }
 
       if (newSession.status !== 'SCHEDULED') {
-        throw new BadRequestError('Esta sesion ya no acepta reservaciones')
+        throw new BadRequestError('Esta sesión ya no acepta reservaciones')
       }
       // Mismo servicio: mismo precio, mismo depósito y los mismos créditos sirven.
       if (newSession.productId !== reservation.productId) {
@@ -3170,7 +3259,7 @@ export async function rescheduleClassReservation(args: {
           .filter(id => ids.includes(id))
       if (requestedSpotIds.length > 0 && conMapa) {
         for (const spotId of requestedSpotIds) {
-          if (!enabledSpotIds.has(spotId)) throw new BadRequestError(`Lugar "${spotId}" no es valido`)
+          if (!enabledSpotIds.has(spotId)) throw new BadRequestError(`Lugar "${spotId}" no es válido`)
         }
         const tomados = await tomadosEnLaNueva(requestedSpotIds)
         if (tomados.length > 0) {
@@ -3242,7 +3331,7 @@ export async function rescheduleClassReservation(args: {
         },
       })
       if (guarded.count === 0) {
-        throw new BadRequestError('La reservacion ya fue modificada por otro proceso. Recarga e intenta de nuevo.')
+        throw new BadRequestError('La reservación ya fue modificada por otro proceso. Recarga e intenta de nuevo.')
       }
 
       // 2) La nueva: misma clienta, mismas personas, la clase elegida y el depósito de la vieja.

@@ -73,7 +73,7 @@ const CON_CLIENTE_PROPIO = [...archivos('src'), ...archivos('scripts'), ...archi
 describe('procesos con cliente de Prisma propio y las columnas nuevas del importe', () => {
   it('el omit global sigue escondiendo las columnas de F1 de los cuatro modelos', () => {
     expect(Object.fromEntries(Object.keys(MODELOS).map(m => [m, llavesGlobales(m)]))).toEqual({
-      stockBatch: ['remainingValue'],
+      stockBatch: ['priceMissing', 'remainingValue'],
       rawMaterialMovement: ['cogsCredit', 'cogsCreditAfterReversal', 'cogsCreditQuantity'],
       purchaseOrderItem: ['valuedAtLineRate'],
       interVenueTransferAllocation: ['valueDispatched'],
@@ -102,7 +102,7 @@ describe('procesos con cliente de Prisma propio y las columnas nuevas del import
     expect(modelosQueNombra('async function f(batch: T[]) {}')).toEqual([])
     const sinOmit = 'const prisma = new PrismaClient()\nprisma.stockBatch.findMany()'
     expect(sinSuOmit(sinOmit, modelosQueNombra(sinOmit))).toEqual(['stockBatch'])
-    const conOmit = 'new PrismaClient({ omit: { stockBatch: { remainingValue: true } } }).stockBatch.findMany()'
+    const conOmit = 'new PrismaClient({ omit: { stockBatch: { priceMissing: true, remainingValue: true } } }).stockBatch.findMany()'
     expect(sinSuOmit(conOmit, modelosQueNombra(conOmit))).toEqual([])
     const otraLlave = 'new PrismaClient({ omit: { stockBatch: { costPerUnit: true } } }).stockBatch.findMany()'
     expect(sinSuOmit(otraLlave, modelosQueNombra(otraLlave))).toEqual(['stockBatch'])

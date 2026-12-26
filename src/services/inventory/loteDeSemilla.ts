@@ -18,10 +18,10 @@ import { modoDeLotesEnTx } from './modoDeLotes'
 
 type Tx = Pick<Prisma.TransactionClient, 'stockBatch' | 'rawMaterialMovement'>
 
-/** El lote tal como lo escribe la semilla hoy; `remainingValue` lo decide `prendido`, nunca quien llama. */
+/** El lote tal como lo escribe la semilla hoy; `remainingValue` y `priceMissing` los decide `prendido`, nunca quien llama. */
 export type LoteDeSemilla = Omit<
   Prisma.StockBatchUncheckedCreateInput,
-  'remainingValue' | 'initialQuantity' | 'remainingQuantity' | 'costPerUnit'
+  'remainingValue' | 'priceMissing' | 'initialQuantity' | 'remainingQuantity' | 'costPerUnit'
 > & {
   initialQuantity: number
   remainingQuantity: number
@@ -43,7 +43,7 @@ export type MovimientoDeSemilla = Omit<Prisma.RawMaterialMovementUncheckedCreate
  * global de `src/utils/prismaClient.ts`, y el RETURNING las traería. Son las MISMAS llaves de ese omit (no se importa: crearía el
  * cliente); `loteDeSemilla.test.ts` las compara contra su texto.
  */
-const SIN_EL_IMPORTE_DEL_LOTE = { remainingValue: true } as const
+const SIN_EL_IMPORTE_DEL_LOTE = { remainingValue: true, priceMissing: true } as const
 const SIN_EL_CREDITO_DEL_MOVIMIENTO = { cogsCredit: true, cogsCreditQuantity: true, cogsCreditAfterReversal: true } as const
 
 export async function sembrarLote(
@@ -62,7 +62,7 @@ export async function sembrarLote(
   }
 
   const importe = importeInicial(lote, ligado ? [{ quantity: datos.quantity, costImpact: datos.costImpact ?? null }] : [])
-  const batch = await tx.stockBatch.create({ data: { ...lote, remainingValue: importe } })
+  const batch = await tx.stockBatch.create({ data: { ...lote, remainingValue: importe, priceMissing: lote.costPerUnit === 0 } })
   // Toda la entrada del lote (su movimiento liga el lote y trae su cantidad restante): el movimiento lleva el importe del lote.
   const entrada = ligado && new Decimal(datos.quantity).equals(lote.remainingQuantity)
   await tx.rawMaterialMovement.create({

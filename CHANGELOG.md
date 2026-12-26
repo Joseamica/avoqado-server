@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Added
 
+- Mesas en la terminal (hz:nube0000:na9926fa): `PATCH /tpv/venues/:id/orders/:orderId/items` acepta por renglón `displayedUnitPrice`,
+  `displayedModifierPrices` y `catalogAt`, opcionales. El renglón nuevo con llave se cobra al más bajo entre lo que mostró la terminal, si fue
+  real en las últimas 72 h, y lo de hoy, también en cada extra; lo que se cobró distinto viene en `priceChanges`. Un dato que no cuadre se
+  ignora. Quien no los manda (terminales viejas, «Órdenes», kiosco) sigue igual.
 - Anticipo de una cita ya agendada (hz:0e9fdf20:D1, SERVIDOR): el personal lo pide, manda su liga por WhatsApp, lo quita o lo devuelve con
   `/reservations/:id/deposit-request` (`/send`, `/refund`, `/settled`), y el cliente lo paga desde la página de su cita. Al llegar por cualquier
   puerta, su cuenta nace con el anticipo descontado. Pagado y sin usar, el sistema ya no marca «No asistió» solo: pregunta «¿Qué pasó en la
@@ -63,13 +67,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
     Cancelar una clase devuelve también a quien ya estaba en «No asistió» y había pagado. El cliente recibe el aviso de qué pasó con su
     depósito.
   - Si el negocio lo devuelve desde su propio Stripe (hz:0e9fdf20:D6), eso ya es la decisión: queda «Reembolsado» y se deja de preguntar. Sólo
-    abre caso de dinero si la cita ya había empezado o ya llegó y nadie dijo qué pasó en la caja. Si devolvió sólo una parte, al cliente se le
-    dice lo que le queda al negocio, en los avisos y en `depositAmount` de su página; el personal sigue viendo el depósito completo. Antes de
-    escribirle que el negocio se lo queda o no ha decidido, se lee ese cobro en Stripe, sin que nadie espere.
+    abre caso de dinero si la cita ya había empezado o ya llegó y nadie dijo qué pasó en la caja. Pudo devolver sólo una parte: por eso, al
+    decirle al cliente que el negocio se lo queda o que todavía no decide, los avisos no dicen cuánto.
   - Reciben la decisión en `deposit`, opcional: `DELETE .../reservations/:id` y `DELETE .../class-sessions/:sessionId/attendees/:reservationId`
     (`REFUND`, `KEEP` o `SETTLED`) y `POST .../reservations/:id/no-show` (`REFUND` o `KEEP`). Nueva:
     `POST .../reservations/:id/deposit-request/keep`. Decidir pide `reservations:cancel`. Una app que no manda nada no recibe ningún error
     nuevo: la cita se cancela o se marca igual y el depósito queda sin decidir.
+  - Junto con `deposit`, cancelar y `no-show` de una reserva aceptan `expectedStartsAt` (ISO, opcional): la hora de la cita que enseñaba la
+    pantalla. Si la reagendaron mientras tanto, 409 `APPOINTMENT_TIME_CHANGED` y no cambia nada: ni estado, ni dinero, ni correo. Repetir lo ya
+    hecho contesta lo ya hecho.
   - Campos nuevos, opcionales: `depositDecision` en la ficha de la reserva, `depositPendingDecision` en la página del cliente,
     `cancelRefunds` en la ficha de la clase y `depositRefunds` al cancelar la clase.
   - La ficha también dice qué se contesta al marcar «No se presentó» (`depositDecision.noShowOptions`) y si «Devolver depósito» se ofrece
@@ -82,8 +88,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   - `GET /mobile/.../customers/:id/unused-deposits` dice en `paidWhenBooking`, en las dos listas, si lo pagó al reservar (depósito) o se lo pidió
     el personal (anticipo). Al intentar reembolsarlo en la caja, el aviso manda al panel, que es donde está el botón.
   - MCP (modo libre): `cancel_reservation` y `set_reservation_status` reciben `deposit` y, si hace falta decidir y no viene, contestan
-    `needsDepositAnswer` sin cambiar nada. `answer_reservation_deposit`, cuando se prenda, acepta `keep` y sirve también para lo pagado al
-    reservar y para una cita cancelada. Las herramientas del catálogo certificado contestan lo mismo.
+    `needsDepositAnswer` sin cambiar nada. Dicen a qué hora es la cita y también reciben `expectedStartsAt`. `answer_reservation_deposit`,
+    cuando se prenda, acepta `keep` y sirve también para lo pagado al reservar y para una cita cancelada. Las herramientas del catálogo
+    certificado contestan lo mismo.
   - Para quien publica: si esto no sale junto con hz:0e9fdf20:D1, cuenta antes los «No vino» que se contestaron con el ajuste apagado
     (reservas en `NO_SHOW` con `depositStatus = PAID`, `depositRequestedAt` no nulo y `refundStatus` nulo): volverían a preguntar. Y siempre,
     las de los últimos 30 días en `CHECKED_IN` o `COMPLETED` con `depositStatus = PAID` y sin cuenta que lo descuente: la ficha y el caso de

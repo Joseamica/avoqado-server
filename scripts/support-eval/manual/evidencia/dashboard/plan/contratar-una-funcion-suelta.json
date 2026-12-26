@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/plan/contratar-una-funcion-suelta",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5",
+  "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb",
   "version": "main",
   "pasos": [
     {
@@ -85,7 +85,7 @@
     {
       "paso": 2,
       "archivo": "src/components/billing/HybridCheckout.tsx",
-      "linea": 987,
+      "linea": 990,
       "cita": "? t('plan.selection.netPlusIva', { net: money(String(sinIva(total))), gross: money(String(total)) })"
     },
     {
@@ -109,7 +109,7 @@
     {
       "paso": 3,
       "archivo": "src/components/billing/HybridCheckout.tsx",
-      "linea": 724,
+      "linea": 727,
       "cita": "{t('hybrid.consent')}"
     },
     {
@@ -121,7 +121,7 @@
     {
       "paso": 3,
       "archivo": "src/components/billing/HybridCheckout.tsx",
-      "linea": 746,
+      "linea": 749,
       "cita": ": 'hybrid.accept',"
     },
     {
@@ -245,7 +245,7 @@
     {
       "permiso": "billing:subscriptions:manage",
       "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
-      "linea": 96
+      "linea": 97
     },
     {
       "permiso": "billing:subscriptions:manage",
@@ -265,7 +265,7 @@
     {
       "permiso": "billing:history:read",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 3422
+      "linea": 3430
     }
   ],
   "plan": [],
@@ -274,7 +274,7 @@
     {
       "ruta": "Antes: la sección sale en la pestaña Plan",
       "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
-      "linea": 764
+      "linea": 766
     },
     {
       "ruta": "Antes: con los planes nuevos la sección se llama Funciones y promociones",
@@ -314,7 +314,7 @@
     {
       "ruta": "Problema: arriba del total, el plan más barato que ya trae todo lo que marcó",
       "archivo": "src/components/billing/HybridCheckout.tsx",
-      "linea": 995
+      "linea": 998
     },
     {
       "ruta": "Problema: ese aviso va en la barra fija, junto al total",
@@ -364,7 +364,7 @@
     {
       "ruta": "Problema: quitar la tarjeta del plan avisa que las sueltas se siguen cobrando aparte",
       "archivo": "src/locales/es/billing.json",
-      "linea": 1008
+      "linea": 1009
     },
     {
       "ruta": "Problema: al contratar un plan que ya la trae, la suelta se reemplaza",
@@ -564,17 +564,32 @@
     {
       "ruta": "Conservar funciones: el botón, en la columna Gratis",
       "archivo": "src/pages/Settings/Billing/plan/TuPlanLibre.tsx",
-      "linea": 492
+      "linea": 589
     },
     {
       "ruta": "Conservar funciones: texto Pasar a Gratis y conservar funciones",
       "archivo": "src/locales/es/billing.json",
-      "linea": 1085
+      "linea": 1086
     },
     {
       "ruta": "Conservar funciones: la tabla se llama Planes",
       "archivo": "src/locales/es/billing.json",
       "linea": 966
+    },
+    {
+      "ruta": "Problema: la lista completa va debajo de la tabla Planes",
+      "archivo": "src/pages/Settings/Billing/plan/TuPlanLibre.tsx",
+      "linea": 647
+    },
+    {
+      "ruta": "Problema: el botón que la abre",
+      "archivo": "src/components/billing/PlanComparison.tsx",
+      "linea": 106
+    },
+    {
+      "ruta": "Problema: texto Ver todo lo que incluye cada plan",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 171
     }
   ],
   "aparato": {
@@ -585,7 +600,7 @@
   "navegador": {
     "estado": "PROBADO",
     "herramienta": "playwright",
-    "servidor": "http://localhost:3016 (ensayo del 24-dic: SERVIDOR 9998b442a y panel 238d6e58c, 25a9782ab, e3007963d y 28aabde39, base desechable, Stripe en modo de prueba) · banco propio con Stripe de prueba y sus relojes (24-dic: ramas de D19 y D20, y panel 1b0ce57dd con los planes nuevos prendidos)",
+    "servidor": "http://localhost:3016 (ensayo del 24-dic: SERVIDOR 9998b442a y panel 238d6e58c, 25a9782ab, e3007963d y 28aabde39, base desechable, Stripe en modo de prueba) · banco propio con Stripe de prueba y sus relojes (24-dic: ramas de D19 y D20, y panel 1b0ce57dd con los planes nuevos prendidos) · http://localhost:3016 y panel 5197 con las tarjetas nuevas de la tabla *Planes* (26-dic, base desechable, Stripe en modo de prueba)",
     "fecha": "2026-12-24",
     "fotos": [
       "docs/audit/2026-12-04-planes-libres/full-testing/ensayo/d2/guias/funciones-sueltas.png",
@@ -616,10 +631,11 @@
       "docs/audit/2026-12-24-bajar-a-gratis-con-funciones/recorrido/capturas/f2s-390-cancelada.png",
       "docs/audit/2026-12-24-bajar-a-gratis-con-funciones/recorrido/capturas/nuevo-1280-1-columna.png",
       "docs/audit/2026-12-04-planes-libres/full-testing/ensayo/e3/facturas-1280-despues.png",
-      "docs/audit/2026-12-04-planes-libres/full-testing/ensayo/e3/facturas-390-despues.png"
+      "docs/audit/2026-12-04-planes-libres/full-testing/ensayo/e3/facturas-390-despues.png",
+      "docs/audit/2026-12-04-planes-libres/full-testing/tu-plan-tarjetas/v-basico-gratis-1440-oscuro-anual-tabla.png"
     ],
     "filasCreadas": [],
-    "nota": "24-dic, en 1280 y 390 px y con Stripe en modo de prueba: *Funciones y promociones*, *Ver ofertas y funciones*, marcar funciones y ver el total con IVA, *Revisar cotización*, *Total a pagar hoy*, aceptar, *Abrir pago seguro*, pagar en Stripe, «Tu compra está activa» y la función en *Tus contratos*. Cerrar sin pagar y volver: «Tu compra sigue en proceso», *Volver a comprobar* y entonces *Abrir pago seguro*, con un solo cobro. También *Cancelar este intento* (nada quedó por cobrar), *Cancelar renovación* (quedó «Renovación cancelada · termina …») y la ventana de *Quitar tarjeta*, que avisa que las funciones se siguen cobrando aparte. En los repasos del mismo día: el aviso de que un plan ya las trae, arriba del total, y su *Ver*, que deja la tabla *Planes* a la vista; *Quitar tarjeta* no nombra una sin pagar ni una ya cancelada, y sí la pagada; los dos avisos de una función que necesita otra, que se quitan al desmarcarla o al marcar la que pide (esto último, en 28aabde39). Las fotos sueltas-e-* son la misma pantalla en inglés; las de cada paso en español están en la misma carpeta. SIN PROBAR: «Pago recibido», «La cotización venció…» y el botón apagado sin permiso: su texto viene del código. Mismo día (hz:126035cb:D19, D20 y D21; repetido con los planes nuevos en hz:e5b93316:D6), a 1280 y 390 px: con la renovación rechazada, *Tus contratos* dijo «La conservas hasta el …» con *Pagar*; se pagó en la página de Stripe y quedó «Acceso pagado hasta …»; pasados los 3 días se vio «Mientras tanto, está apagada.» con *Pagar*; cancelada por Stripe, su cobro salió «Anulado» en *Facturas*, sin *Reintentar Pago*. Cancelar sin haberse cobrado la quitó ese día (sola y dos juntas, con sus nombres en la ventana); con el banco ya cobrado, el aviso dijo hasta qué día se conserva; y «Tu suscripción tiene un ajuste especial…» salió en rojo dentro de la ventana, sin cancelar nada. *Pasar a Gratis y conservar funciones* se vio en la columna Gratis (detalle en cancelar-o-reanudar-plan). El correo se atrapó en el banco, no salió. No se vio en navegador: pagar ya apagada y que se vuelva a prender, comprarla otra vez tras «Contrato terminado», «El banco todavía está procesando tu pago…» ni «Seguimos intentándolo…» (código y pruebas de integración)."
+    "nota": "24-dic, en 1280 y 390 px y con Stripe en modo de prueba: *Funciones y promociones*, *Ver ofertas y funciones*, marcar funciones y ver el total con IVA, *Revisar cotización*, *Total a pagar hoy*, aceptar, *Abrir pago seguro*, pagar en Stripe, «Tu compra está activa» y la función en *Tus contratos*. Cerrar sin pagar y volver: «Tu compra sigue en proceso», *Volver a comprobar* y entonces *Abrir pago seguro*, con un solo cobro. También *Cancelar este intento* (nada quedó por cobrar), *Cancelar renovación* (quedó «Renovación cancelada · termina …») y la ventana de *Quitar tarjeta*, que avisa que las funciones se siguen cobrando aparte. En los repasos del mismo día: el aviso de que un plan ya las trae, arriba del total, y su *Ver*, que deja la tabla *Planes* a la vista; *Quitar tarjeta* no nombra una sin pagar ni una ya cancelada, y sí la pagada; los dos avisos de una función que necesita otra, que se quitan al desmarcarla o al marcar la que pide (esto último, en 28aabde39). Las fotos sueltas-e-* son la misma pantalla en inglés; las de cada paso en español están en la misma carpeta. SIN PROBAR: «Pago recibido», «La cotización venció…» y el botón apagado sin permiso: su texto viene del código. Mismo día (hz:126035cb:D19, D20 y D21; repetido con los planes nuevos en hz:e5b93316:D6), a 1280 y 390 px: con la renovación rechazada, *Tus contratos* dijo «La conservas hasta el …» con *Pagar*; se pagó en la página de Stripe y quedó «Acceso pagado hasta …»; pasados los 3 días se vio «Mientras tanto, está apagada.» con *Pagar*; cancelada por Stripe, su cobro salió «Anulado» en *Facturas*, sin *Reintentar Pago*. Cancelar sin haberse cobrado la quitó ese día (sola y dos juntas, con sus nombres en la ventana); con el banco ya cobrado, el aviso dijo hasta qué día se conserva; y «Tu suscripción tiene un ajuste especial…» salió en rojo dentro de la ventana, sin cancelar nada. *Pasar a Gratis y conservar funciones* se vio en la columna Gratis (detalle en cancelar-o-reanudar-plan). El correo se atrapó en el banco, no salió. No se vio en navegador: pagar ya apagada y que se vuelva a prender, comprarla otra vez tras «Contrato terminado», «El banco todavía está procesando tu pago…» ni «Seguimos intentándolo…» (código y pruebas de integración). 26-dic (hz:e5b93316:D6): sólo se vio *Ver todo lo que incluye cada plan*, debajo de la tabla *Planes*; comprar, pagar y cancelar funciones no se repitió ese día."
   },
   "codex": {
     "lote": 3,

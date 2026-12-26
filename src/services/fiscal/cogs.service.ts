@@ -43,15 +43,18 @@ export interface CogsResult {
 type PiezaVendida = { quantity: Prisma.Decimal; unitCost: Prisma.Decimal | null }
 
 type Suma = Array<{ total: Prisma.Decimal | null }>
+type SalidasDeInsumos = Array<{ total: Prisma.Decimal | null; correccion: Prisma.Decimal | null }>
 
 /**
  * La cuenta de siempre, para las dos lecturas: insumos (costImpact negativo → costo, redondeado una vez) + piezas (|qty| × costo,
  * redondeado por movimiento). En Decimal, a medio centavo hacia arriba: en Number, 0.5 × 2.01 × 100 = 100.4999… daba 100 (Codex D1 r1 #4).
  * Las salidas no bajan de 0 por sí solas (como siempre); lo que regresó por un reembolso se resta aparte, redondeado una vez por
- * tipo, y puede dejar el periodo en negativo: es inventario que volvió (hz:fadcb147:D30).
+ * tipo, y puede dejar el periodo en negativo: es inventario que volvió (hz:fadcb147:D30). Igual la corrección de lo vendido sin
+ * existencia (hz:77bc0e80:D41): si se repuso más barato en un mes sin ventas, ese mes baja.
  */
 function enCentavos(
   costImpact: Prisma.Decimal | null | undefined,
+  correccion: Prisma.Decimal | null | undefined,
   piezas: PiezaVendida[],
   regresoDeInsumos: Prisma.Decimal | null | undefined,
   regresoDePiezas: Prisma.Decimal | null | undefined,
@@ -61,7 +64,7 @@ function enCentavos(
   const recipeCents = centavos(new Prisma.Decimal(costImpact ?? 0).neg())
   const quantityCents = piezas.reduce((s, m) => s + centavos(new Prisma.Decimal(m.quantity).abs().mul(m.unitCost ?? 0)), 0)
   const regresoCents = centavos(new Prisma.Decimal(regresoDeInsumos ?? 0)) + centavos(new Prisma.Decimal(regresoDePiezas ?? 0))
-  return Math.max(0, recipeCents + quantityCents) - regresoCents
+  return Math.max(0, recipeCents + quantityCents) + centavos(new Prisma.Decimal(correccion ?? 0).neg()) - regresoCents
 }
 
 /**
@@ -132,8 +135,10 @@ export async function computePeriodCogsCents(venueId: string, from: Date, to: Da
   // entre ellas ya no deja el costo de insumos de antes con las piezas de después.
   const [rm, inv, rmDevuelto, invDevuelto, rmGuardado, invGuardado, ...rmCredito] = await prisma.$transaction(
     [
-      prisma.$queryRaw<Suma>`
-      SELECT SUM(rmm."costImpact") AS total
+      // En cantidad 0 sólo mueve dinero: es la corrección de lo vendido sin existencia (`corregirAlPagarDeudaEnTx`).
+      prisma.$queryRaw<SalidasDeInsumos>`
+      SELECT SUM(rmm."costImpact") FILTER (WHERE rmm.quantity <> 0) AS total,
+             SUM(rmm."costImpact") FILTER (WHERE rmm.quantity = 0) AS correccion
         FROM "RawMaterialMovement" rmm
        WHERE rmm."venueId" = ${venueId}
          AND rmm.type = 'USAGE'
@@ -406,7 +411,7 @@ export async function computePeriodCogsCents(venueId: string, from: Date, to: Da
   const suma = (a: Suma, b: Suma) => new Prisma.Decimal(a[0]?.total ?? 0).add(b[0]?.total ?? 0)
   // Los créditos ya vienen en centavos: se suman a los regresos de insumos de hoy y el total se redondea una sola vez, como siempre.
   const regresoDeInsumos = suma(rmDevuelto, rmGuardado).add(rmCredito[0]?.[0]?.total ?? 0)
-  return enCentavos(rm[0]?.total, inv, regresoDeInsumos, suma(invDevuelto, invGuardado))
+  return enCentavos(rm[0]?.total, rm[0]?.correccion, inv, regresoDeInsumos, suma(invDevuelto, invGuardado))
 }
 
 /**
@@ -495,7 +500,7 @@ export async function generateCogsPolicyForVenue(venueId: string, period: string
           idempotencyKey: `${prefijo}n${llaves}`,
           concept: sube
             ? `Costo de ventas ${period}`
-            : `Ajuste de costo de ventas ${period} (inventario devuelto por cancelaciones o reembolsos)`,
+            : `Ajuste de costo de ventas ${period} (inventario devuelto, o repuesto a otro costo)`,
           lines: sube ? [costo, inventario] : [inventario, costo],
         },
         { staffId: actorStaffId },

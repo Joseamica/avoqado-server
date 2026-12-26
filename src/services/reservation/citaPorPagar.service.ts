@@ -185,6 +185,7 @@ async function guardarCitaPorPagar(a: AbrirCitaPorPagar, holdId: string) {
     requestedSuccessUrl: a.requestedSuccessUrl,
     requestedCancelUrl: a.requestedCancelUrl,
     reservationId: ensayo.reservationId,
+    cancelSecret: ensayo.cancelSecret,
   })
 
   // 4. Apartar, en el orden de candados del alta: primero la agenda del negocio, luego el apartado.

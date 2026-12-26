@@ -23,6 +23,7 @@ import { recalcularRecetasDeInsumosSinEsperar } from '@/services/dashboard/costR
 import { destinoDeLoDevuelto } from '@/services/inventory/destinoDeLoDevuelto'
 import { COSTO_POR_UNIDAD_MAXIMO, DECIMALES_DEL_COSTO_POR_UNIDAD } from '@/services/inventory/decimalesDelCosto'
 import { rechazarSiExcedeLaPrecision } from '@/services/inventory/precisionDelInventario'
+import { corregirAlPagarDeudaEnTx } from '@/services/inventory/deudaConValor'
 import { centavos, importeInicial, tomarDelLote, valorAcumulado } from '@/services/inventory/importeDelLote'
 import { modoDeLotesEnTx } from '../inventory/modoDeLotes'
 import {
@@ -1331,11 +1332,27 @@ export async function receiveInterVenueTransfer(
                   expirationDate: allocation.expirationDate,
                   status: agotado ? BatchStatus.DEPLETED : BatchStatus.ACTIVE,
                   depletedAt: agotado ? new Date() : undefined,
-                  ...(valorDelLote ? { remainingValue: valorDelLote } : {}),
+                  ...(valorDelLote ? { remainingValue: valorDelLote, priceMissing: !loteConCosto } : {}),
                 },
               })
               destinationBatchId = batch.id
               await tx.interVenueTransferAllocation.update({ where: { id: allocation.id }, data: { destinationBatchId } })
+            }
+            // hz:77bc0e80:D41: lo que este tramo pagó de lo vendido sin existencia, a lo que de verdad costó.
+            if (entrada) {
+              await corregirAlPagarDeudaEnTx(tx, {
+                venueId: destinationVenueId,
+                rawMaterialId: item.destinationRawMaterialId,
+                unit: item.unit,
+                saldoAntes: previousStock,
+                pagado,
+                importe: entrada.valor,
+                valorPagado: entrada.valor.sub(valorDelLote ?? 0),
+                // El envío traía precio aunque a este tramo le toquen $0.00 (código r5 #1).
+                traePrecio: loteConCosto,
+                lote: destinationBatchId,
+                reference: destinationBatchNumber(transfer.number, item.id, allocation.allocationOrder),
+              })
             }
           }
 

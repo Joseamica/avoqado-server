@@ -1,0 +1,123 @@
+{
+  "pagina": "dashboard/clientes/lo-ya-ganado-sin-lealtad-en-el-plan",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "052fdfda028bb8f3106ecda011250379669ca6d9",
+  "version": "main",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 16,
+      "cita": "\"loyalty\": \"Programa de Lealtad\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/loyalty.json",
+      "linea": 5,
+      "cita": "\"title\": \"Lo que tus clientes ya ganaron\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Loyalty/LoyaltySettings.tsx",
+      "linea": 669,
+      "cita": "<LoGanadoCard />"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/loyalty.json",
+      "linea": 13,
+      "cita": "\"label\": \"Usar puntos\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/loyalty.json",
+      "linea": 18,
+      "cita": "\"label\": \"Usar premios de la tarjeta de sellos\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/loyalty.json",
+      "linea": 24,
+      "cita": "\"off\": \"Listo: ya no se aceptan\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/loyalty.json",
+      "linea": 23,
+      "cita": "\"on\": \"Listo: tus clientes ya los pueden usar\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Loyalty/components/LoGanadoCard.tsx",
+      "linea": 56,
+      "cita": "} else if (!error || real[campo] === valor) toast({ title: t(real[campo] ? 'earned.toasts.on' : 'earned.toasts.off') })"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "loyalty:read",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 11643
+    },
+    {
+      "permiso": "loyalty:update",
+      "archivo": "src/pages/Loyalty/components/LoGanadoCard.tsx",
+      "linea": 123
+    }
+  ],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "Problema: apagar no borra",
+      "archivo": "src/locales/es/loyalty.json",
+      "linea": 8
+    },
+    {
+      "ruta": "Problema: con el plan, o sin nada por usar, no sale",
+      "archivo": "src/pages/Loyalty/components/LoGanadoCard.tsx",
+      "linea": 65
+    },
+    {
+      "ruta": "Problema: no se pudo leer",
+      "archivo": "src/locales/es/loyalty.json",
+      "linea": 9
+    },
+    {
+      "ruta": "Problema: el plan se acaba de reactivar",
+      "archivo": "src/locales/es/loyalty.json",
+      "linea": 10
+    },
+    {
+      "ruta": "Problema: quien nunca ganó recibe el aviso del plan",
+      "archivo": "avoqado-server/src/middlewares/lealtadOLoGanado.middleware.ts",
+      "linea": 17
+    },
+    {
+      "ruta": "Problema: apagado no se ofrecen los premios",
+      "archivo": "avoqado-server/src/services/loyalty/loGanado.service.ts",
+      "linea": 29
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "local, base de prueba propia",
+    "fecha": "2026-12-26",
+    "fotos": [
+      "docs/audit/2026-12-25-puntos-sin-plan/full-testing/screenshots/panel-01-prendido.png",
+      "docs/audit/2026-12-25-puntos-sin-plan/full-testing/screenshots/panel-03-puntos-apagados.png"
+    ],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 10,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}
