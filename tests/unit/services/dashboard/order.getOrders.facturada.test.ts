@@ -130,7 +130,7 @@ describe('getOrders · conFactura', () => {
     const res = await getOrders(VENUE, 2, 20, undefined, { conFactura: true })
 
     expect(res.data[0]).toMatchObject({ refundState: 'NONE', refundedAmount: 0 })
-    expect(res.meta).toEqual({ total: 41, page: 2, pageSize: 20, pageCount: 3, nextCursor: null })
+    expect(res.meta).toEqual({ total: 41, page: 2, pageSize: 20, pageCount: 3 })
     const args = (prismaMock.order.findMany as jest.Mock).mock.calls[0][0]
     expect(args.skip).toBe(20)
     expect(args.take).toBe(21) // una de más: dice si hay más (hz:15ec4b14:D2)

@@ -78,7 +78,10 @@ export async function getOrdersData(req: Request<{ venueId: string }>, res: Resp
     // `<fecha ISO>_<id>`: el `nextCursor` de la página anterior (la ruta ya comprobó su forma).
     const [, createdAt, id] = str(q.despuesDe)?.match(/^([^_]+)_(.+)$/) ?? []
     const despuesDe = id ? construirWhereKeyset({ createdAt, id }) : undefined
-    const ordersData = await orderDashboardService.getOrders(venueId, page, pageSize, filtrosDeLaLista(q), { conFactura, despuesDe })
+    const ordersData = await orderDashboardService.getOrders(venueId, page, pageSize, filtrosDeLaLista(q), {
+      conFactura,
+      ...((q.orden === 'creacion' || despuesDe) && { porCreacion: true, despuesDe }),
+    })
 
     res.status(200).json({
       ...ordersData,

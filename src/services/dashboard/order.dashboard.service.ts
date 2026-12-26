@@ -144,6 +144,9 @@ export interface OrderListOptions {
    * página (`paginated-v1`); el listado legado (hasta 10,000) y los demás llamadores no pagan la consulta extra.
    */
   conFactura?: boolean
+  /** Por la fecha que enseña la lista, en vez de la última modificación. La pide el panel nuevo: uno que ya estaba abierto al publicar
+   *  seguía con la página 2 de OTRO orden, y perdía una venta (hz:15ec4b14:D2, Codex r8 #7). */
+  porCreacion?: boolean
   /**
    * Lo que sigue después de la última venta que ya se tiene (`construirWhereKeyset`); con él, `page` no salta filas. Por número de
    * página, una venta que entra mientras el dueño baja recorría a las demás: se repetían o no salían (hz:15ec4b14:D2).
@@ -214,9 +217,9 @@ export async function getOrders(
         // una venta trae una o dos (con sustitución).
         ...(options.conFactura ? { cfdis: { where: FACTURAS_QUE_CUENTAN_DE_LA_VENTA, select: CAMPOS_DE_LA_REGLA } } : {}),
       },
-      // Por la fecha que enseña la lista, como Pagos y el archivo: no cambia, así que una venta no se mueve de lugar mientras se baja
-      // (por última modificación, sí). Desempate por id: con el tope de 100 el cliente pagina de verdad (ver payment.dashboard.service).
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      // La fecha de creación no cambia, como en Pagos y el archivo: una venta no se mueve de lugar mientras se baja (por última
+      // modificación, sí). Desempate por id: con el tope de 100 el cliente pagina de verdad (ver payment.dashboard.service).
+      orderBy: [options.porCreacion ? { createdAt: 'desc' } : { updatedAt: 'desc' }, { id: 'desc' }],
       skip,
       take: pageSize + 1, // una de más: dice si hay más sin otra consulta
     }),
@@ -248,7 +251,7 @@ export async function getOrders(
       page,
       pageSize,
       pageCount: Math.ceil(total / pageSize),
-      nextCursor: hayMas && ultima ? `${ultima.createdAt.toISOString()}_${ultima.id}` : null,
+      ...(options.porCreacion && { nextCursor: hayMas && ultima ? `${ultima.createdAt.toISOString()}_${ultima.id}` : null }),
     },
   }
 }

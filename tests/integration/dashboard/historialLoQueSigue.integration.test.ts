@@ -55,7 +55,7 @@ async function pedir(query: Record<string, string>): Promise<Pagina> {
   const res: any = { status: jest.fn().mockReturnThis(), json: jest.fn() }
   const next = jest.fn()
   await getOrdersData(
-    { params: { venueId: m.venueId }, query: { responseMode: 'paginated-v1', pageSize: '3', ...query } } as any,
+    { params: { venueId: m.venueId }, query: { responseMode: 'paginated-v1', pageSize: '3', orden: 'creacion', ...query } } as any,
     res,
     next,
   )
@@ -103,8 +103,19 @@ describe('Historial de ventas · lo que sigue después de la última', () => {
     expect(ids(delFuturo)).toEqual([])
   })
 
-  it('sin `despuesDe` sigue por número de página, como lo piden los paneles ya abiertos', async () => {
+  it('sin `despuesDe` sigue por número de página', async () => {
     const [, , , d, e, f] = await sembrar()
     expect(ids(await pedir({ page: '2' }))).toEqual([d, e, f])
+  })
+
+  it('un panel ya abierto, que no pide el orden, recibe lo mismo que antes: por última modificación y sin `nextCursor` (Codex r8 #7)', async () => {
+    const [a, b, , , , , g] = await sembrar()
+    await prisma.order.update({ where: { id: g }, data: { customerName: 'Editada hoy' } })
+    const una = await pedir({ page: '1', orden: '' })
+    expect(ids(una)[0]).toBe(g)
+    expect(una.meta).not.toHaveProperty('nextCursor')
+    const todas = [una, await pedir({ page: '2', orden: '' }), await pedir({ page: '3', orden: '' })].flatMap(ids)
+    expect(new Set(todas).size).toBe(7)
+    expect(todas).toEqual(expect.arrayContaining([a, b]))
   })
 })

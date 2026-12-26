@@ -14,8 +14,9 @@ export type PaginatedOrdersResponse = {
     page: number
     pageSize: number
     pageCount: number
-    /** Hasta dónde llegó esta página, para pedir lo que sigue (`despuesDe`); null si ya no hay más (hz:15ec4b14:D2). */
-    nextCursor: string | null
+    /** Sólo por fecha de creación: hasta dónde llegó esta página, para pedir lo que sigue (`despuesDe`); null si ya no hay más
+     *  (hz:15ec4b14:D2). */
+    nextCursor?: string | null
   }
 }
 
