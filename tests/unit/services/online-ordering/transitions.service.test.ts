@@ -297,7 +297,7 @@ describe('acceptOnlineOrder', () => {
     await expect(acceptOnlineOrder(base)).resolves.toMatchObject({ outcome: 'OK', status: 'ACCEPTED' })
     const cas = prismaMock.onlineOrder.updateMany.mock.calls[0][0] as any
     expect(cas.where.acceptDeadlineAt).toBeUndefined()
-    const [intento, marca] = prismaMock.order.updateMany.mock.calls.map(c => c[0] as any)
+    const [intento, marca] = prismaMock.order.updateMany.mock.calls.map((c: any[]) => c[0])
     expect(intento.where.status).toEqual({ in: ['PENDING'] })
     // Sólo la marca de cocina, sin tocar su estado; lo que ya tenía comanda no se repite (`kitchenTicketAuthoring`).
     expect(marca).toEqual({
