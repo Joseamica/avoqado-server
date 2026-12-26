@@ -326,7 +326,7 @@ beforeAll(async () => {
     // órdenes en estados que el listado excluye por default, y una FAST
     { key: 'cancelled', at: INSIDE, order: { status: 'CANCELLED', total: 60, tip: 0, number: `ORD-C-${suffix}` } },
     { key: 'deleted', at: INSIDE, order: { status: 'DELETED', total: 61, tip: 0, number: `ORD-D-${suffix}` } },
-    { key: 'fast', at: INSIDE, order: { status: 'COMPLETED', total: 25, tip: 2, number: `FAST-${suffix}` } },
+    { key: 'fast', at: INSIDE, order: { status: 'COMPLETED', type: 'TAKEOUT', total: 25, tip: 2, number: `FAST-${suffix}` } },
     {
       key: 'ready',
       at: INSIDE,
@@ -735,6 +735,15 @@ describe('el filtro «Venta sin productos» (types=FAST) — cerrado el 2026-09-
     expect(r.total).toBe(2) // FAST-… + la READY de tipo DELIVERY
     const soloDelivery = await getOrdersSummary(venueId, { ...RANGE, types: ['DELIVERY'] })
     expect(soloDelivery.total).toBe(1)
+  })
+
+  // hz:0dc01bdd:D2 (Codex r1 #2): un pago rápido se guarda TAKEOUT, pero la lista le dice «Venta sin productos».
+  it('«Para llevar» no trae los pagos rápidos, ni en la lista ni en las tarjetas', async () => {
+    const lista = await getOrders(venueId, 1, 50, { ...RANGE, types: ['TAKEOUT'] })
+    expect(lista.data.map((o: { orderNumber: string }) => o.orderNumber)).not.toContain(`FAST-${suffix}`)
+    expect((await getOrdersSummary(venueId, { ...RANGE, types: ['TAKEOUT'] })).total).toBe(lista.meta.total)
+    const conAmbos = await getOrdersSummary(venueId, { ...RANGE, types: ['FAST', 'TAKEOUT'] })
+    expect(conAmbos.total).toBe(lista.meta.total + 1)
   })
 })
 

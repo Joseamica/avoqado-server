@@ -71,6 +71,7 @@ export function ordersSqlScope(venueId: string, filters?: OrderFilters): Prisma.
     const realTypes = filters.types.filter(t => t !== FAST_TYPE_FILTER)
     if (realTypes.length === filters.types.length) {
       parts.push(Prisma.sql`${O}."type"::text IN (${Prisma.join(filters.types)})`)
+      parts.push(Prisma.sql`${O}."orderNumber" NOT LIKE ${`${FAST_ORDER_NUMBER_PREFIX}%`}`)
     } else {
       const or: Prisma.Sql[] = [Prisma.sql`${O}."orderNumber" LIKE ${`${FAST_ORDER_NUMBER_PREFIX}%`}`]
       if (realTypes.length > 0) or.push(Prisma.sql`${O}."type"::text IN (${Prisma.join(realTypes)})`)
@@ -205,7 +206,7 @@ export async function getOrderFilterOptions(venueId: string): Promise<OrderFilte
     Array<{ statuses: string[] | null; types: string[] | null; fast: boolean | null; tableIds: string[] | null; staffIds: string[] | null }>
   >`
     SELECT array_agg(DISTINCT o."status"::text) AS "statuses",
-           array_agg(DISTINCT o."type"::text) AS "types",
+           array_agg(DISTINCT o."type"::text) FILTER (WHERE o."orderNumber" NOT LIKE 'FAST-%') AS "types",
            bool_or(o."orderNumber" LIKE 'FAST-%') AS "fast",
            array_agg(DISTINCT o."tableId") FILTER (WHERE o."tableId" IS NOT NULL) AS "tableIds",
            array_agg(DISTINCT COALESCE(o."servedById", o."createdById")) FILTER (WHERE COALESCE(o."servedById", o."createdById") IS NOT NULL) AS "staffIds"

@@ -151,7 +151,7 @@ it('pide el desglose y lo cobrado por adelantado, y devuelve cada renglón con s
   const out = parse(await call({ venueId: 'v1', fromDate: '2026-11-01', toDate: '2026-11-07' }))
   expect(mockGetSalesSummary).toHaveBeenCalledWith('v1', expect.objectContaining({ includeChannelBreakdown: true, includePrepaid: true }))
   expect(out.byChannel.map((f: { label: string }) => f.label)).toEqual(['Rappi', 'Mesas'])
-  expect(out.byOrderType.map((f: { label: string }) => f.label)).toEqual(['A domicilio', 'Cobro de un monto'])
+  expect(out.byOrderType.map((f: { label: string }) => f.label)).toEqual(['Entrega', 'Cobro de un monto'])
   expect(out.headline).toMatchObject({ netSales: 300, transactionCount: 2, refundCount: 0 })
   expect(out.collectedInAdvanceNotSales).toMatchObject({
     packagesSoldOnline: { amount: 1200, count: 1 },

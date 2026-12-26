@@ -148,7 +148,7 @@ it('PENDING and PARTIAL count; PAID, CANCELLED and DELETED do not; oldest first;
       'Mesa 7 · desde el mar 10-nov a las 21:15',
       'Para llevar · hoy 12:40',
       'Mesa 2 · hoy 13:05',
-      'A domicilio · hoy 13:30',
+      'Entrega · hoy 13:30',
       'y 1 más. Los montos están en el panel.',
     ].join('\n'),
   )

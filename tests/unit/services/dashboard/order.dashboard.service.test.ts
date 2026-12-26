@@ -619,6 +619,15 @@ describe('buildOrdersWhereClause — withVoids («Con productos anulados»)', ()
     expect(Array.isArray(where.AND)).toBe(true)
   })
 
+  // hz:0dc01bdd:D2 (Codex r1 #2): el pago rápido se guarda TAKEOUT y la lista le dice «Venta sin productos».
+  it('«Para llevar» no trae los pagos rápidos; con «Venta sin productos» también elegida, sí', () => {
+    const where = buildOrdersWhereClause('v1', { types: ['TAKEOUT'], search: 'ana' })
+    expect(where.type).toEqual({ in: ['TAKEOUT'] })
+    expect(where.orderNumber).toEqual({ not: { startsWith: 'FAST-' } })
+    expect(Array.isArray(where.OR)).toBe(true)
+    expect(buildOrdersWhereClause('v1', { types: ['FAST', 'TAKEOUT'] }).orderNumber).toBeUndefined()
+  })
+
   it('sin el filtro queda como hoy: sin `actions` y sin PENDING/CANCELLED/DELETED', () => {
     for (const filters of [undefined, {}, { withVoids: false }, { withVoids: undefined, search: 'x' }]) {
       const where = buildOrdersWhereClause('v1', filters as any)
