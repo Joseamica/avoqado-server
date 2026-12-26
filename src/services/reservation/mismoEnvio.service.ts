@@ -4,7 +4,7 @@
  * El número son 24 caracteres al azar que sólo conoce esa página.
  */
 import { randomUUID } from 'crypto'
-import { Prisma, type Reservation, type ReservationStatus } from '@prisma/client'
+import { Prisma, type Reservation, type ReservationCheckout, type ReservationStatus } from '@prisma/client'
 import { ConflictError } from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
 import { minutosParaPagarElAnticipo } from '@/services/dashboard/reservation.dashboard.service'
@@ -12,6 +12,9 @@ import { depositoParaLaClienta } from '@/services/payments/cobroDelDeposito'
 import { resolveChargeableStripeMerchant } from '@/services/payments/ecommerceCapability'
 import { estadoDeLaLiga } from './anticipoDelPersonal.service'
 import { llaveDelApartado } from './appointmentSlotHold.service'
+import { leerLigaDeLaCita } from './citaPagada.service'
+import { pedirLigaDeLaCita } from './citaPorPagar.service'
+import { bloqueDeJson, solicitudDeJson } from './citaPorPagar.tipos'
 import { anticipoVencido, noSePudoAbrir, pedirLiga, type ComercioDeLaLiga } from './ligaDePago'
 import { buildReservationCheckoutReturnUrls } from './reservationReturnUrl'
 import type { ModifierSelectionInput } from './resolveModifierSelections'
@@ -189,10 +192,18 @@ function respuestaRepetida(
  */
 export async function reservaDeEseNumero(e: EnvioConNumero, vuelta = 1): Promise<ReturnType<typeof respuestaRepetida> | null> {
   const { venue, numero, body } = e
-  const r = await prisma.reservation.findUnique({
+  let r = await prisma.reservation.findUnique({
     where: { idempotencyKey: llaveDelApartado(venue.id, numero) },
     include: DE_LA_REPETIDA,
   })
+  if (!r) {
+    const porPagar = await prisma.reservationCheckout.findFirst({ where: { id: numero, venueId: venue.id } })
+    if (porPagar && porPagar.status !== 'CREADA') return citaPorPagarDeEseNumero(e, porPagar, vuelta)
+    // Ya pagada, la cita nació con el id que le tenía apartado.
+    r =
+      porPagar &&
+      (await prisma.reservation.findFirst({ where: { id: porPagar.reservationId, venueId: venue.id }, include: DE_LA_REPETIDA }))
+  }
   if (!r) return null
   if (r.startsAt.getTime() !== new Date(body.startsAt).getTime()) throw horarioTomado()
   if (r.status === 'CANCELLED' || r.status === 'NO_SHOW')
@@ -222,6 +233,60 @@ export async function reservaDeEseNumero(e: EnvioConNumero, vuelta = 1): Promise
   const llave = `reservation:${r.id}:repetida:${randomUUID()}`
   const checkoutUrl = await pedirLigaDeLaReserva({ reserva: r, venue, comercio, body, llave })
   if (checkoutUrl) return respuestaRepetida(r, checkoutUrl)
+  if (vuelta > 1) throw noSePudoAbrir()
+  return reservaDeEseNumero(e, 2)
+}
+
+/** Lo mismo con una cita que todavía no nace: sólo existe su cita por pagar (hz:ea4f509b:D7). */
+async function citaPorPagarDeEseNumero(e: EnvioConNumero, c: ReservationCheckout, vuelta: number) {
+  const { venue, body } = e
+  const { data, contexto } = solicitudDeJson(c.solicitud)
+  if (data.startsAt.getTime() !== new Date(body.startsAt).getTime()) throw horarioTomado()
+  if (c.status !== 'ESPERANDO_PAGO') throw c.status === 'VENCIDA' ? anticipoVencido() : horarioTomado()
+  exigirElMismoPedido(e, {
+    productIds: normalizeBookedProductIds({ productId: data.productId, productIds: data.productIds }).productIds,
+    partySize: data.partySize ?? 1,
+    staffId: data.assignedStaffId,
+    extras: data.modifierSelections ?? [],
+    importe: c.depositAmount,
+  })
+  const conSuLiga = (checkoutUrl: string) =>
+    respuestaRepetida(
+      {
+        confirmationCode: c.confirmationCode,
+        cancelSecret: c.cancelSecret,
+        startsAt: data.startsAt,
+        endsAt: new Date(bloqueDeJson(c.bloqueAceptado).finalEndsAt),
+        status: 'PENDING',
+        depositStatus: 'PENDING',
+        depositRequestedAt: null,
+        depositAmount: c.depositAmount,
+        cobroAceptado: contexto.cobroAceptado as Prisma.JsonValue,
+        creditTransactions: [],
+      },
+      checkoutUrl,
+    )
+
+  if (c.checkoutSessionId) {
+    const liga = await leerLigaDeLaCita(c.id, 5_000)
+    if (liga === 'VENCIDA') throw anticipoVencido()
+    if (typeof liga === 'object' && 'url' in liga && liga.url) return conSuLiga(liga.url)
+    // Pagada: la crea el aviso de Stripe (o su tarea), que tarda más que esta petición; en un momento ya está. Sin respuesta, no se sabe.
+    throw noSePudoAbrir()
+  }
+
+  const comercio = await comercioParaOtraLiga(venue.id, c.expiresAt)
+  const checkoutUrl = await pedirLigaDeLaCita({
+    checkout: c,
+    venue,
+    comercio,
+    correo: data.guestEmail,
+    requestedSuccessUrl: body.successUrl,
+    requestedCancelUrl: body.cancelUrl,
+    descripcion: `Reserva ${venue.name}`,
+    llave: `reservation-checkout:${c.id}:repetida:${randomUUID()}`,
+  })
+  if (checkoutUrl) return conSuLiga(checkoutUrl)
   if (vuelta > 1) throw noSePudoAbrir()
   return reservaDeEseNumero(e, 2)
 }

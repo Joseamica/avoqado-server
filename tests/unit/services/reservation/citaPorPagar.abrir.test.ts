@@ -217,7 +217,7 @@ describe('D7 · abrirCitaPorPagar', () => {
         status: 'ESPERANDO_PAGO',
         OR: [{ checkoutSessionId: null }, { checkoutSessionId: 'cs_d7' }],
       },
-      data: { checkoutSessionId: 'cs_d7' },
+      data: { checkoutSessionId: 'cs_d7', ecommerceMerchantId: comercio.id },
     })
     expect(abierta).toMatchObject({
       checkout: { id: 'cita-por-pagar-d7' },

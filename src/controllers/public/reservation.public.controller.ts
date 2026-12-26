@@ -1599,6 +1599,7 @@ export async function createReservation(req: Request, res: Response, next: NextF
               ...(req.body.windowSemantics === 'base' ? { windowSemantics: 'base' as const } : {}),
             },
             holdId: normalAppointmentHold?.id ?? null,
+            numero: numeroDeApartado,
             customerId: req.body.customerId,
             fingerprint: null,
             merchant: comercio,
