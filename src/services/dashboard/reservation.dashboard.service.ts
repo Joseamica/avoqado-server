@@ -2702,10 +2702,11 @@ async function rescheduleAppointmentWithHold(args: {
 
     // hz:dfe25992:D31: el navegador puede mandar dos veces la misma confirmación si se cae la conexión. Si ESTE apartado ya la movió, es
     // «listo» con la reserva de hoy, como al repetir un cambio de clase: no guarda, no avisa y no toca otro apartado. Que ya esté a esa
-    // hora no basta para decirlo: pudo moverla otra pestaña o RECEPCIÓN, con otro servicio.
+    // hora no basta para decirlo: pudo moverla otra pestaña o RECEPCIÓN, con otro servicio. Ni es «listo» si ya la cancelaron o la marcaron.
     const mismaHora = original.startsAt.getTime() === newStartsAt.getTime()
     const { confirmationCode, status, startsAt, endsAt } = original
-    if (mismaHora && original.changeRequestKey === holdId) return { comoEsta: { confirmationCode, status, startsAt, endsAt } }
+    const viva = status === 'PENDING' || status === 'CONFIRMED'
+    if (viva && mismaHora && original.changeRequestKey === holdId) return { comoEsta: { confirmationCode, status, startsAt, endsAt } }
 
     const lockedHold = await lockAndValidateRescheduleAppointmentHold(tx, {
       venueId,

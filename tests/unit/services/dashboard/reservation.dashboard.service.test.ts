@@ -5596,13 +5596,24 @@ describe('rescheduleAppointmentReservation', () => {
       )
     })
 
-    it('la misma confirmación: contesta como está, sin guardar, avisar ni tocar otro apartado', async () => {
-      laReservaEs({ ...yaMovida, changeRequestKey: 'h1' })
-      elApartadoYaNoVale() // la primera ya lo gastó
+    it.each(['CONFIRMED', 'PENDING'])(
+      'la misma confirmación (%s): contesta como está, sin guardar, avisar ni tocar otro apartado',
+      async status => {
+        laReservaEs({ ...yaMovida, changeRequestKey: 'h1', status })
+        elApartadoYaNoVale() // la primera ya lo gastó
 
-      await expect(confirmar('h1')).resolves.toEqual(comoEsta)
-      expect(prismaMock.reservation.update).not.toHaveBeenCalled()
-      expect(prismaMock.slotHold.deleteMany).not.toHaveBeenCalled()
+        await expect(confirmar('h1')).resolves.toEqual({ ...comoEsta, status })
+        expect(prismaMock.reservation.update).not.toHaveBeenCalled()
+        expect(prismaMock.slotHold.deleteMany).not.toHaveBeenCalled()
+        nadieRecibeOtroAviso()
+      },
+    )
+
+    it.each(['CANCELLED', 'NO_SHOW', 'CHECKED_IN', 'COMPLETED'])('si mientras tanto quedó %s, repetirla ya no es «listo»', async status => {
+      laReservaEs({ ...yaMovida, changeRequestKey: 'h1', status })
+      elApartadoYaNoVale()
+
+      await expect(confirmar('h1')).rejects.toMatchObject({ statusCode: 409 })
       nadieRecibeOtroAviso()
     })
 

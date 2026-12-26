@@ -2365,8 +2365,16 @@ async function reservaParaCambiarHorario(venueSlug: string, cancelSecret: string
 }
 
 async function assertCanReschedule(
-  reservation: { id: string; venueId: string; status: string; startsAt: Date; classTimeChangedAt?: Date | null },
+  reservation: {
+    id: string
+    venueId: string
+    status: string
+    startsAt: Date
+    classTimeChangedAt?: Date | null
+    changeRequestKey?: string | null
+  },
   settings: Awaited<ReturnType<typeof getReservationSettings>>,
+  holdId?: string,
 ) {
   if (!settings.cancellation.allowCustomerReschedule) {
     throw new BadRequestError('Este negocio no permite cambiar horarios en línea. Contacta al negocio directamente.')
@@ -2374,6 +2382,9 @@ async function assertCanReschedule(
   if (reservation.status !== 'CONFIRMED' && reservation.status !== 'PENDING') {
     throw new BadRequestError('Esta reservación ya no se puede cambiar.')
   }
+  // hz:dfe25992:D31: la misma confirmación, repetida, no es otro cambio: el plazo no le toca a la hora que ella misma acaba de dejar.
+  // No abre la puerta a otro: esa llave sólo existe si su apartado ya se gastó, y sin apartado el servicio no mueve nada.
+  if (holdId && reservation.changeRequestKey === holdId) return
   await rechazarCambioSiEmpezo(prisma, { venueId: reservation.venueId, reservationId: reservation.id }, reservation.startsAt)
   // hz:6ecaa6e1:D2: si el estudio movió la clase, el plazo se estira hasta que empiece.
   const { minHoursBeforeStart } = politicaDeCancelacionDeLaReserva(settings.cancellation, reservation)
@@ -2529,14 +2540,7 @@ export async function rescheduleReservation(req: Request, res: Response, next: N
 
     // ── Appointment reschedule (new) ──────────────────────────────────────
     const { startsAt: startsAtRaw, holdId } = req.body as { startsAt?: string; holdId?: string }
-    await assertCanReschedule(reservation, settings).catch(async rechazo => {
-      // hz:dfe25992:D31: la misma confirmación, repetida, no es otro cambio: el plazo no le toca a la hora que ella misma acaba de dejar.
-      // No abre la puerta a otro: esa llave sólo existe si su apartado ya se gastó, y sin apartado el servicio no mueve nada.
-      const yaLaMovio =
-        !!holdId &&
-        (await prisma.reservation.count({ where: { id: reservation.id, venueId: reservation.venueId, changeRequestKey: holdId } })) > 0
-      if (!yaLaMovio) throw rechazo
-    })
+    await assertCanReschedule(reservation, settings, holdId)
     if (!startsAtRaw) {
       throw new BadRequestError('startsAt es requerido')
     }

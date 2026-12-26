@@ -342,6 +342,13 @@ describe('reschedule SlotHold PostgreSQL contract', () => {
       logRows: jest.mocked(logAction).mock.calls.filter(([c]) => c.action === 'RESERVATION_RESCHEDULED' && c.entityId === reservationId)
         .length,
     })
+    /** Como la manda la página: por la liga de la clienta. */
+    const confirmThroughLink = async (cancelSecret: string, body: { startsAt: string; holdId?: string }) => {
+      const res = { json: jest.fn() }
+      const next = jest.fn()
+      await publicRescheduleReservation({ params: { venueSlug: fixtureKey, cancelSecret }, body } as any, res as any, next)
+      return { answer: res.json.mock.calls[0]?.[0], error: next.mock.calls[0]?.[0] }
+    }
 
     it('moves, logs and notifies once when it arrives twice at the same time, and both get the answer', async () => {
       const reservation = await appointmentWithPhone()
@@ -455,12 +462,7 @@ describe('reschedule SlotHold PostgreSQL contract', () => {
       const { cancelSecret, id } = await appointmentWithPhone(futureWindow(10))
       const target = futureWindow(1) // a menos de 36 h
       const hold = await mint(id, target.startsAt)
-      const confirm = async (body: { startsAt: string; holdId?: string }) => {
-        const res = { json: jest.fn() }
-        const next = jest.fn()
-        await publicRescheduleReservation({ params: { venueSlug: fixtureKey, cancelSecret }, body } as any, res as any, next)
-        return { answer: res.json.mock.calls[0]?.[0], error: next.mock.calls[0]?.[0] }
-      }
+      const confirm = (body: { startsAt: string; holdId?: string }) => confirmThroughLink(cancelSecret, body)
       const body = { startsAt: target.startsAt.toISOString(), holdId: hold.id }
 
       expect(await confirm(body)).toMatchObject({ answer: { startsAt: target.startsAt }, error: undefined })
@@ -479,6 +481,24 @@ describe('reschedule SlotHold PostgreSQL contract', () => {
         error: { statusCode: 409 },
       })
       expect((await inspector.reservation.findUniqueOrThrow({ where: { id } })).startsAt).toEqual(target.startsAt)
+    })
+
+    // Si entre las dos copias RECEPCIÓN la canceló o la marcó, «listo» ya no es cierto: contesta lo de siempre.
+    it.each(['CANCELLED', 'NO_SHOW', 'CHECKED_IN', 'COMPLETED'] as const)('is refused once the reservation is %s', async status => {
+      const { cancelSecret, id } = await appointmentWithPhone()
+      const target = futureWindow(27)
+      const hold = await mint(id, target.startsAt)
+      const body = { startsAt: target.startsAt.toISOString(), holdId: hold.id }
+      expect(await confirmThroughLink(cancelSecret, body)).toMatchObject({ answer: { startsAt: target.startsAt }, error: undefined })
+      await prisma.reservation.update({ where: { id }, data: { status } })
+
+      expect(await confirmThroughLink(cancelSecret, body)).toMatchObject({
+        answer: undefined,
+        error: { statusCode: 400, message: 'Esta reservación ya no se puede cambiar.' },
+      })
+      // Y si el estado cambia después de que el controlador la leyó, lo ve el servicio bajo candado.
+      await expect(consume(id, hold.id, target.startsAt)).rejects.toMatchObject({ statusCode: 409 })
+      expect(sideEffects(id)).toEqual({ notices: 1, logRows: 1 })
     })
   })
 
