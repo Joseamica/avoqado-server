@@ -5,6 +5,7 @@ import { categoryOfVenueType } from '@/utils/venueTypeCategory'
 import { cupoDeMesas, porHora, type MesaDelSalon, type ReservaDeMesa } from '@/services/reservation/cupoDeMesas'
 import { ConflictError } from '@/errors/AppError'
 import { isStaffAware, type StaffAwareReservationSettings } from '@/services/reservation/reservationStaffMode'
+import { CUENTA_VIVA_SIN_PAGAR } from '@/services/shared/cuentaEnLaMesa'
 
 type Cliente = Prisma.TransactionClient | typeof prisma
 
@@ -55,32 +56,50 @@ export async function esDeMesa(client: Cliente, venueId: string, productos: stri
 async function leerMesas(client: Cliente, venueId: string) {
   const todas = await client.table.findMany({
     where: { venueId, active: true, isTabSlot: false },
-    select: {
-      id: true,
-      capacity: true,
-      status: true,
-      updatedAt: true,
-      currentOrder: {
-        select: { createdAt: true, clientCreatedAt: true, covers: true, reservationId: true, reservation: { select: { partySize: true } } },
-      },
-    },
+    select: { id: true, capacity: true, status: true, updatedAt: true, currentOrder: { select: DE_LA_CUENTA } },
   })
   const conLugares = todas.filter(m => m.capacity > 0)
   return {
     mesas: conLugares.map(({ id, capacity }): MesaDelSalon => ({ id, capacity })),
-    /** Con gente: desde que se abrió su cuenta en el aparato o, si sólo la marcaron ocupada, desde entonces. */
-    ocupadas: conLugares
-      .filter(m => m.status === 'OCCUPIED')
-      .map(({ id, capacity, updatedAt, currentOrder: cuenta }) => ({
-        mesa: id,
-        desde: (cuenta?.clientCreatedAt ?? cuenta?.createdAt ?? updatedAt).getTime(),
-        /** 0 es «Sin comensales»: no dice cuántos son. La que abre «Llegó» tampoco, pero sí de qué reserva es. */
-        personas: cuenta?.covers || cuenta?.reservation?.partySize || null,
-        capacity,
-        reserva: cuenta?.reservationId ?? null,
-      })),
+    conLugares,
     sinPersonas: todas.length - conLugares.length,
   }
+}
+
+const DE_LA_CUENTA = {
+  createdAt: true,
+  clientCreatedAt: true,
+  covers: true,
+  reservationId: true,
+  reservation: { select: { partySize: true } },
+} satisfies Prisma.OrderSelect
+
+/**
+ * Las mesas con gente, con el mismo criterio que el plano del POS: la marcada ocupada y la que tiene una cuenta viva sin pagar aunque nadie la
+ * haya marcado (la que abre «Llegó» sólo se liga a la mesa). Una mesa cuenta una vez, aunque tenga varias cuentas.
+ */
+async function leerOcupadas(client: Cliente, venueId: string, conLugares: Awaited<ReturnType<typeof leerMesas>>['conLugares']) {
+  const cuentas = await client.order.findMany({
+    where: { venueId, tableId: { in: conLugares.map(m => m.id) }, ...CUENTA_VIVA_SIN_PAGAR },
+    select: { tableId: true, ...DE_LA_CUENTA },
+    // De varias en una mesa, la que dice de qué reserva es; si ninguna, la más nueva.
+    orderBy: [{ reservationId: { sort: 'asc', nulls: 'last' } }, { createdAt: 'desc' }],
+    take: 500,
+  })
+  return conLugares.flatMap(({ id, capacity, status, updatedAt, currentOrder }) => {
+    const viva = cuentas.find(c => c.tableId === id)
+    if (status !== 'OCCUPIED' && !viva) return []
+    const cuenta = (status === 'OCCUPIED' && currentOrder) || viva
+    return {
+      mesa: id,
+      /** Desde que se abrió su cuenta en el aparato o, si sólo la marcaron ocupada, desde entonces. */
+      desde: (cuenta?.clientCreatedAt ?? cuenta?.createdAt ?? updatedAt).getTime(),
+      /** 0 es «Sin comensales»: no dice cuántos son. La que abre «Llegó» tampoco, pero sí de qué reserva es. */
+      personas: cuenta?.covers || cuenta?.reservation?.partySize || null,
+      capacity,
+      reserva: cuenta?.reservationId ?? null,
+    }
+  })
 }
 
 const MEDIA_HORA = 30 * 60_000
@@ -110,13 +129,15 @@ export interface Salon {
   activas: Array<Pick<ReservaDeMesa, 'inicio' | 'fin' | 'mesa'> & { finApuntado: number }>
   /** Hasta cuándo ocupa su mesa. */
   hasta: (r: Nueva) => number
+  /** ¿Se cruza con un rato que el DUEÑO bloqueó en su calendario conectado, contando lo que dura su mesa? */
+  bloqueado: (r: Nueva) => boolean
   /** ¿Se le puede dar mesa (o ESA mesa) sin quitársela a nadie? */
   seLePuedeDar: (nueva: Nueva) => boolean
 }
 /** Lo que se pregunta. Sin `id`: la cuenta desempata por él, y la página y el guardado tienen que preguntar lo mismo. */
 type Nueva = Omit<ReservaDeMesa, 'id'>
 
-type Ocupada = Awaited<ReturnType<typeof leerMesas>>['ocupadas'][number]
+type Ocupada = Awaited<ReturnType<typeof leerOcupadas>>[number]
 
 /**
  * Quien tiene una mesa ahora la ocupa lo que suele quedarse un grupo así y, si ya se pasó, media hora más. Si es el grupo de una reserva, lleva
@@ -157,7 +178,8 @@ function sentadosAhora(
     }
   return ocupadas.map((o): ReservaDeMesa => {
     const r = suya.get(o)
-    const personas = Math.max(o.personas ?? o.capacity, r?.personas ?? 0)
+    // Si la cuenta dice de qué reserva es, ya dijo cuántos son: los que reservaron o los que corrigió el MESERO.
+    const personas = o.personas !== null && o.reserva ? o.personas : Math.max(o.personas ?? o.capacity, r?.personas ?? 0)
     const fin = Math.max(hasta({ inicio: o.desde, fin: r?.fin ?? 0, personas }), ahora + MEDIA_HORA)
     return { id: r?.id ?? `sentados ${o.mesa}`, inicio: ahora, fin, personas, mesa: o.mesa }
   })
@@ -186,13 +208,23 @@ export async function leerSalon(
   const clienta = !!enLinea && !enLinea.personal
   const dia = typeof args.fecha === 'string' ? args.fecha : formatInTimeZone(args.fecha, args.timezone, 'yyyy-MM-dd')
   const medianoche = fromZonedTime(`${dia}T00:00:00`, args.timezone).getTime()
-  const { mesas, ocupadas } = await leerMesas(client, args.venueId)
+  const enEsosDias = { startsAt: { lt: new Date(medianoche + 2 * UN_DIA) }, endsAt: { gt: new Date(medianoche - UN_DIA) } }
+  const { mesas, conLugares } = await leerMesas(client, args.venueId)
+  const ocupadas = enLinea ? await leerOcupadas(client, args.venueId, conLugares) : []
+  const bloqueos = enLinea
+    ? await client.externalBusyBlock.findMany({
+        where: { venueId: args.venueId, ...enEsosDias },
+        select: { startsAt: true, endsAt: true },
+        orderBy: { startsAt: 'asc' },
+        take: 500,
+      })
+    : []
   const leidas = await client.reservation.findMany({
     where: {
       venueId: args.venueId,
       status: { in: clienta ? [...ACTIVAS, 'NO_SHOW'] : [...ACTIVAS] },
-      startsAt: { lt: new Date(medianoche + 2 * UN_DIA) },
-      blockedEndsAt: { gt: new Date(medianoche - UN_DIA) },
+      startsAt: enEsosDias.startsAt,
+      blockedEndsAt: enEsosDias.endsAt,
     },
     select: {
       id: true,
@@ -231,7 +263,7 @@ export async function leerSalon(
   const conMesa = activas.filter(r => r.ocupaMesa)
   const ahora = (enLinea?.ahora ?? new Date()).getTime()
   const sinAcabar = conMesa.filter(r => r.fin > ahora)
-  const sentados = sentadosAhora(enLinea ? ocupadas : [], sinAcabar, hasta, ahora)
+  const sentados = sentadosAhora(ocupadas, sinAcabar, hasta, ahora)
   const yaSentados = new Set(sentados.map(r => r.id))
   // La mesa con gente es de esa gente: a quien se la habían puesto y no ha llegado, a su hora se le busca otra
   const conGente = new Set(sentados.map(r => r.mesa))
@@ -241,7 +273,8 @@ export async function leerSalon(
   // La que se mueve se quita hasta aquí: si su grupo ya está sentado, tampoco cuenta su mesa
   const quedan = <T extends { id: string }>(lista: T[]) => lista.filter(r => r.id !== sinContar)
   const cuenta = cupoDeMesas(mesas, quedan([...porLlegar, ...sentados]))
-  return { mesas, activas: quedan(activas), hasta, seLePuedeDar: nueva => cuenta({ ...nueva, id: '' }) }
+  const bloqueado: Salon['bloqueado'] = r => bloqueos.some(b => b.startsAt.getTime() < hasta(r) && r.inicio < b.endsAt.getTime())
+  return { mesas, activas: quedan(activas), hasta, bloqueado, seLePuedeDar: nueva => cuenta({ ...nueva, id: '' }) }
 }
 
 /** Sin mesas dadas de alta ni «Máximo por horario» no hay con qué topar. */
@@ -253,7 +286,7 @@ export const alMaximo = (salon: Salon, maximo: number | null | undefined, pedida
 
 /** ¿Queda lugar para una CLIENTA? La misma pregunta al ofrecer, al guardar y al cambiar de hora. El personal no se topa. */
 export function quedaLugar(salon: Salon, maximo: number | null | undefined, pedida: Nueva): boolean {
-  if (alMaximo(salon, maximo, pedida)) return false
+  if (alMaximo(salon, maximo, pedida) || salon.bloqueado(pedida)) return false
   if (salon.mesas.length === 0) return true
   // Un grupo más grande que toda mesa sólo lo acomoda RECEPCIÓN, juntando mesas.
   return salon.mesas.some(m => m.capacity >= pedida.personas) && salon.seLePuedeDar({ ...pedida, fin: salon.hasta(pedida) })
@@ -264,6 +297,7 @@ export function quedaLugar(salon: Salon, maximo: number | null | undefined, pedi
  * mesa». Una que la cuenta no conoce (no dice para cuántas personas es, o ya no está activa) está libre mientras nadie la tenga puesta.
  */
 export function mesaLibre(salon: Salon, mesa: string, pedida: Nueva): boolean {
+  if (salon.bloqueado(pedida)) return false
   const nueva = { ...pedida, fin: salon.hasta(pedida) }
   const suyas = salon.activas.filter(r => r.mesa === mesa)
   if (!salon.mesas.some(m => m.id === mesa)) return !suyas.some(r => r.inicio < nueva.fin && nueva.inicio < r.fin)

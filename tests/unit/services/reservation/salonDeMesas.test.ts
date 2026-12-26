@@ -57,6 +57,8 @@ beforeEach(() => {
   conMesas()
   conReservas()
   conServicios(false)
+  prismaMock.order.findMany.mockResolvedValue([])
+  prismaMock.externalBusyBlock.findMany.mockResolvedValue([])
 })
 
 describe('recibeMesas', () => {
@@ -209,6 +211,20 @@ describe('leerSalon para la CLIENTA: también quién está sentado ahora', () =>
   it('una mesa marcada «ocupada» sin cuenta cuenta desde que la marcaron', async () => {
     conSalon({ status: 'OCCUPIED', updatedAt: a('20:10') })
     expect([await cabe('21:30'), await cabe('21:45')]).toEqual([false, true])
+  })
+
+  it('varias cuentas sin pagar en una mesa que nadie marcó ocupan una sola, la suya (r8 #1)', async () => {
+    conSalon({}, {})
+    const viva = (hora: string) => ({ tableId: 'm0', createdAt: a(hora), clientCreatedAt: null, covers: 2, reservationId: null })
+    prismaMock.order.findMany.mockResolvedValue([viva('20:10'), viva('20:15')] as any)
+    const salon = await enLinea()
+    expect(['m0', 'm1'].map(m => mesaLibre(salon, m, rato(a('21:00').toISOString(), 2)))).toEqual([false, true])
+    expect((prismaMock.order.findMany.mock.calls[0][0] as any).where).toEqual({
+      venueId: VENUE,
+      tableId: { in: ['m0', 'm1'] },
+      status: { notIn: ['COMPLETED', 'CANCELLED', 'DELETED'] },
+      paymentStatus: { not: 'PAID' },
+    })
   })
 
   it('no son reservas: no gastan «Máximo por horario»', async () => {
