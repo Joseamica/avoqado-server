@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Added
 
+- Mesas en la terminal (hz:nube0000:na9926fa): `PATCH /tpv/venues/:id/orders/:orderId/items` acepta por renglón `displayedUnitPrice`,
+  `displayedModifierPrices` y `catalogAt`, opcionales. El renglón nuevo con llave se cobra al más bajo entre lo que mostró la terminal, si fue
+  real en las últimas 72 h, y lo de hoy, también en cada extra; lo que se cobró distinto viene en `priceChanges`. Un dato que no cuadre se
+  ignora. Quien no los manda (terminales viejas, «Órdenes», kiosco) sigue igual.
 - Anticipo de una cita ya agendada (hz:0e9fdf20:D1, SERVIDOR): el personal lo pide, manda su liga por WhatsApp, lo quita o lo devuelve con
   `/reservations/:id/deposit-request` (`/send`, `/refund`, `/settled`), y el cliente lo paga desde la página de su cita. Al llegar por cualquier
   puerta, su cuenta nace con el anticipo descontado. Pagado y sin usar, el sistema ya no marca «No asistió» solo: pregunta «¿Qué pasó en la

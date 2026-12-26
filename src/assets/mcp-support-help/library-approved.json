@@ -1821,7 +1821,7 @@
       "requiredPermissions": []
     },
     "tpv/mesas/abrir-mesa-y-enviar-ronda": {
-      "sha256": "5b6a9b1aabc238d298277340fe55e1858e4013e5c75b8dcfe0947e907afe66d6",
+      "sha256": "ddab3046ce2b8605724dfd0cdc1f4c4ff2ec8d7c4128245a2362c48f083fc55f",
       "requiredPermissions": [
         "tables:update",
         "orders:create"
