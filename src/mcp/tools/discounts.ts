@@ -2,6 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
+import { hastaDecimales } from '../decimales'
 import { createGuard } from '../guard'
 import { text } from '../respond'
 import { auditMcpWrite } from '../audit'
@@ -136,7 +137,11 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
       venueId: z.string().describe('Venue to create the discount in (must be in your scope)'),
       name: z.string().min(1).describe('Promotion name, e.g. "2x1 martes"'),
       type: z.enum(['percentage', 'fixed_amount', 'comp']).describe('How the discount works'),
-      value: z.number().min(0).describe('For percentage: 0–100. For fixed_amount: money off. For comp: ignored.'),
+      value: z
+        .number()
+        .min(0)
+        .refine(...hastaDecimales(4))
+        .describe('For percentage: 0–100. For fixed_amount: money off. For comp: ignored.'),
       description: z.string().optional().describe('Description'),
       minPurchase: z.number().min(0).refine(isWholeCents, 'Hasta 2 decimales').optional().describe('Minimum purchase amount to qualify'),
       maxDiscount: z.number().min(0).refine(isWholeCents, 'Hasta 2 decimales').optional().describe('Maximum discount amount (cap)'),

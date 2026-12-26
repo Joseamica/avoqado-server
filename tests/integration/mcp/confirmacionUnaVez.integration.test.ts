@@ -25,6 +25,10 @@ import { registerPaymentLinkTools } from '@/mcp/tools/paymentLinks'
 import { registerPaymentTools } from '@/mcp/tools/payments'
 import { registerProductVariantTools } from '@/mcp/tools/productVariants'
 import { registerPromotionTools } from '@/mcp/tools/promotions'
+import { registerRecipeTools } from '@/mcp/tools/recipes'
+import { registerReferralTools } from '@/mcp/tools/referrals'
+import { registerReservationTools } from '@/mcp/tools/reservations'
+import { registerScreenLockTools } from '@/mcp/tools/screenLock'
 import { registerServiceChargeTools } from '@/mcp/tools/service-charges'
 import { runWithContext, type RequestCancellation } from '@/observability/executionContext'
 import prisma from '@/utils/prismaClient'
@@ -51,6 +55,10 @@ const corePermissions = [
   'discounts:read',
   'menu:create',
   'customers:read',
+  'inventory:create',
+  'tpv-settings:update',
+  'reservations:update',
+  'referral:configure',
 ]
 let staffId: string
 let categoryId: string
@@ -167,6 +175,8 @@ afterAll(async () => {
   await prisma.activityLog.deleteMany({ where: { venueId } })
   await prisma.customer.deleteMany({ where: { venueId } })
   await prisma.loyaltyConfig.deleteMany({ where: { venueId } })
+  await prisma.recipe.deleteMany({ where: { product: { venueId } } })
+  await prisma.terminal.deleteMany({ where: { venueId } })
   await prisma.rawMaterial.deleteMany({ where: { venueId } })
   await prisma.product.deleteMany({ where: { venueId } })
   await prisma.productGroup.deleteMany({ where: { venueId } })
@@ -1068,6 +1078,107 @@ describe('perdió la respuesta y pide otra vista previa', () => {
     expect(await confirmar(asistente, 'sell_credit_pack', vista)).toMatchObject({ ok: false, notSellable: true })
     expect(await asistente('sell_credit_pack', args)).toMatchObject({ ok: false, notSellable: true })
     expect(await medir()).toBe(0)
+  })
+
+  it('la receta se crea con el costo que se VIO: si una compra lo cambió, no (Codex r11 #1)', async () => {
+    const chef = await conectar([registerRecipeTools])
+    const { id: productId, name: product } = await producto(unico('Frasco'))
+    const name = unico('Miel')
+    const insumo = await prisma.rawMaterial.create({
+      data: {
+        venueId,
+        name,
+        sku: unico('I'),
+        unit: 'KILOGRAM',
+        unitType: 'WEIGHT',
+        currentStock: 5,
+        minimumStock: 0,
+        reorderPoint: 0,
+        costPerUnit: 100,
+        avgCostPerUnit: 100,
+      },
+    })
+    const pedido = { venueId, product, lines: [{ ingredient: name, quantity: 0.1, unit: 'KILOGRAM' }] }
+    const vista = await chef('create_recipe', pedido)
+    expect(vista.receta).toMatchObject({ costoPorPorcion: 10 })
+    await prisma.rawMaterial.update({ where: { id: insumo.id }, data: { costPerUnit: 150, avgCostPerUnit: 150 } })
+    expect(await confirmar(chef, 'create_recipe', vista)).toMatchObject({ ok: false, stale: true })
+    expect(await prisma.recipe.count({ where: { productId } })).toBe(0)
+    const otra = await chef('create_recipe', pedido)
+    expect(otra.receta).toMatchObject({ costoPorPorcion: 15 })
+    expect(await confirmar(chef, 'create_recipe', otra)).toMatchObject({ ok: true, receta: { costoPorPorcion: 15 } })
+  })
+
+  it('la lealtad se prende con las condiciones que se VIERON: si alguien las movió, no (Codex r11 #2)', async () => {
+    const config = { where: { venueId } }
+    await prisma.loyaltyConfig.update({ ...config, data: { active: false, pointsExpireDays: 365 } })
+    try {
+      const vista = await asistente('configure_loyalty', { venueId, active: true })
+      expect(vista.message).toContain('365 días')
+      await prisma.loyaltyConfig.update({ ...config, data: { pointsExpireDays: 1 } })
+      expect(await confirmar(asistente, 'configure_loyalty', vista)).toMatchObject({ ok: false, stale: true })
+      expect(await prisma.loyaltyConfig.findUniqueOrThrow(config)).toMatchObject({ active: false, pointsExpireDays: 1 })
+      const otra = await asistente('configure_loyalty', { venueId, active: true })
+      expect(await confirmar(asistente, 'configure_loyalty', otra)).toMatchObject({
+        ok: true,
+        program: { active: true, pointsExpireDays: 1 },
+      })
+      // La misma confirmación otra vez contesta lo de antes, aunque ella misma haya cambiado la configuración.
+      expect(await confirmar(asistente, 'configure_loyalty', otra)).toMatchObject({ ok: true })
+    } finally {
+      await prisma.loyaltyConfig.update({ ...config, data: { active: true, pointsExpireDays: null } })
+    }
+  })
+
+  it('el bloqueo de la caja se prende con los minutos que se VIERON (Codex r11 #2)', async () => {
+    const dueno = await conectar([registerScreenLockTools], {
+      perVenueAccess: new Map([[venueId, { role: 'OWNER', corePermissions }]]),
+    } as unknown as Partial<McpScope>)
+    const { id: terminalId } = await prisma.terminal.create({
+      data: { venueId, name: 'Caja 1', type: 'POS_ANDROID', screenLockEnabled: false, screenLockMinutes: 1 },
+    })
+    const vista = await dueno('set_device_screen_lock', { venueId, terminalId, enabled: true })
+    expect(vista.preview.new).toEqual({ enabled: true, minutes: 1 })
+    await prisma.terminal.update({ where: { id: terminalId }, data: { screenLockMinutes: 10 } })
+    expect(await confirmar(dueno, 'set_device_screen_lock', vista)).toMatchObject({ ok: false, stale: true })
+    expect(await prisma.terminal.findUniqueOrThrow({ where: { id: terminalId } })).toMatchObject({ screenLockEnabled: false })
+  })
+
+  it('las existencias se enseñan con los 3 decimales con que se guardan (Codex r11 #4)', async () => {
+    const { id: productId, name } = await producto()
+    const vista = await asistente('adjust_stock', { venueId, name, delta: 0.435 })
+    expect(vista.change).toMatchObject({ from: 0, to: 0.435 })
+    expect(await confirmar(asistente, 'adjust_stock', vista)).toMatchObject({ ok: true })
+    expect(Number((await prisma.inventory.findUniqueOrThrow({ where: { productId } })).currentStock)).toBe(0.435)
+  })
+
+  it.each([
+    ['configure_loyalty', { pointsPerDollar: 0.005 }, { pointsPerDollar: 0.01 }],
+    ['configure_loyalty', { redemptionRate: 0.00015 }, { redemptionRate: 0.0015 }],
+    ['configure_loyalty', { stampRewardValue: 10.075 }, { stampRewardValue: 10.07 }],
+    ['configure_reservations', { depositFixedAmount: 10.075 }, { depositFixedAmount: 1.1 }],
+    ['configure_referral', { newCustomerDiscountPercent: 12.345 }, { newCustomerDiscountPercent: 12.34 }],
+    ['configure_referral', { tiers: [{ tier: 1, rewardType: 'PERCENT_COUPON', rewardPercent: 12.345 }] }, null],
+    ['create_discount', { name: 'Tercio', type: 'percentage', value: 100 / 3, automatic: true }, { value: 33.3333 }],
+    ['adjust_stock', { name: 'Pan', delta: 0.0015 }, { delta: 0.001 }],
+    ['create_recipe', { product: 'x', lines: [{ ingredient: 'x', quantity: 0.0015, unit: 'KILOGRAM' }] }, null],
+    ['set_raw_material_presentations', { rawMaterialId: 'x', presentations: [{ name: 'Caja', factorToBase: 0.1234567 }] }, null],
+    [
+      'set_raw_material_presentations',
+      { rawMaterialId: 'x', presentations: [{ name: 'Caja', factorToBase: 1, tareWeight: 0.1234567 }] },
+      null,
+    ],
+  ])('%s no ofrece confirmar %j: la base guardaría otro número (Codex r11 #3 y #4)', async (tool, mal, bien) => {
+    const todas = await conectar([
+      registerLoyaltyTools,
+      registerReservationTools,
+      registerReferralTools,
+      registerDiscountTools,
+      registerInventoryTools,
+      registerRecipeTools,
+    ])
+    expect((await todas(tool, { venueId, ...mal })).lanzado).toContain('decimales')
+    if (bien) expect((await todas(tool, { venueId, ...mal, ...bien })).lanzado ?? '').not.toContain('decimales')
   })
 
   it('una compra y una corrección de la misma cantidad son dos movimientos (Codex r8 #6)', async () => {

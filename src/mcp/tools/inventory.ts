@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { Decimal } from '@prisma/client/runtime/library'
 import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
+import { hastaDecimales } from '../decimales'
 import { createGuard } from '../guard'
 import { text } from '../respond'
 import { operationHash } from '@/utils/operationHash'
@@ -33,6 +34,8 @@ const MOVEMENT_TYPE = {
 } as const
 
 const round2 = (n: number): number => Math.round(n * 100) / 100
+/** Las existencias se guardan con 3 decimales (0.435 kg). */
+const round3 = (n: number): number => Math.round(n * 1000) / 1000
 
 /** The operator speaks Spanish; the Prisma enum does not. Keys stay Spanish — they are the values the operator passes in. */
 const BATCH_STATUS_BY_INPUT = {
@@ -231,7 +234,10 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
     {
       venueId: z.string().describe('Venue that owns the product (must be in your scope)'),
       name: z.string().min(1).describe('Product name or part of it'),
-      delta: z.number().describe('Stock CHANGE: positive adds (50 received), negative subtracts (-10 waste). NOT the new total.'),
+      delta: z
+        .number()
+        .refine(...hastaDecimales(3))
+        .describe('Stock CHANGE: positive adds (50 received), negative subtracts (-10 waste). NOT the new total.'),
       type: z
         .enum(['adjustment', 'purchase', 'loss'])
         .optional()
@@ -283,8 +289,8 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
         return text({
           ok: false,
           requiresConfirmation: true,
-          change: { product: matches[0].name, label: 'Stock', from: currentStock, delta, to: round2(currentStock + delta) },
-          message: `Esto ajustará el stock de "${matches[0].name}": ${currentStock} ${delta >= 0 ? '+' : ''}${delta} → ${round2(currentStock + delta)}. Confirma con el operador; luego vuelve a llamar con confirm:true.`,
+          change: { product: matches[0].name, label: 'Stock', from: currentStock, delta, to: round3(currentStock + delta) },
+          message: `Esto ajustará el stock de "${matches[0].name}": ${currentStock} ${delta >= 0 ? '+' : ''}${delta} → ${round3(currentStock + delta)}. Confirma con el operador; luego vuelve a llamar con confirm:true.`,
         })
       }
       try {
@@ -951,10 +957,15 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
         .array(
           z.object({
             name: z.string().min(1).describe('Nombre de la presentación, ej. "caja"'),
-            factorToBase: z.number().positive().describe('Cuántas unidades BASE hay en 1 de esta presentación'),
+            factorToBase: z
+              .number()
+              .positive()
+              .refine(...hastaDecimales(6))
+              .describe('Cuántas unidades BASE hay en 1 de esta presentación'),
             tareWeight: z
               .number()
               .min(0)
+              .refine(...hastaDecimales(6))
               .nullable()
               .optional()
               .describe(

@@ -3,6 +3,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
+import { hastaDecimales } from '../decimales'
 import { createGuard } from '../guard'
 import { personSearchWhere } from '../personSearch'
 import { text } from '../respond'
@@ -665,9 +666,19 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
     {
       venueId: z.string().describe('Venue whose program to configure (must be in your scope)'),
       active: z.boolean().optional().describe('Turn the program on/off'),
-      pointsPerDollar: z.number().min(0).optional().describe('Points earned per $1 spent'),
+      pointsPerDollar: z
+        .number()
+        .min(0)
+        .refine(...hastaDecimales(2))
+        .optional()
+        .describe('Points earned per $1 spent'),
       pointsPerVisit: z.number().int().min(0).optional().describe('Points earned per visit'),
-      redemptionRate: z.number().min(0).optional().describe('Money value of 1 point (e.g. 0.05)'),
+      redemptionRate: z
+        .number()
+        .min(0)
+        .refine(...hastaDecimales(4))
+        .optional()
+        .describe('Money value of 1 point (e.g. 0.05)'),
       minPointsToRedeem: z.number().int().min(0).optional().describe('Minimum points required to redeem'),
       pointsExpireDays: z
         .number()
@@ -683,7 +694,13 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
         .enum(['FREE_PRODUCT', 'FIXED_AMOUNT', 'PERCENTAGE'])
         .optional()
         .describe('What a full card wins: FREE_PRODUCT (priciest item on the check), FIXED_AMOUNT or PERCENTAGE'),
-      stampRewardValue: z.number().min(0).nullable().optional().describe('Amount ($) or percentage (0-100) of the reward'),
+      stampRewardValue: z
+        .number()
+        .min(0)
+        .refine(...hastaDecimales(2))
+        .nullable()
+        .optional()
+        .describe('Amount ($) or percentage (0-100) of the reward'),
       // Codex código r1 · H9: el esquema y la descripción de develop, tal cual (la tool está en el catálogo certificado). '' lo
       // convierte en null el servicio; «nunca junto con la categoría» lo dice la descripción de `stampRewardCategoryId` (sólo libre).
       stampRewardProductId: z.string().nullable().optional().describe('Product the reward refers to; must belong to the venue'),
@@ -756,33 +773,36 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
       }
       if (Object.keys(data).length === 0) return text({ ok: false, error: 'No pasaste ningún campo para configurar.' })
 
+      // Money economics change → preview current → new so a typo (e.g. redemptionRate 0.05 → 100) is caught.
+      // Read DIRECTLY (not getLoyaltyConfig, which get-or-CREATEs an active program) so a PREVIEW
+      // never writes/activates a live loyalty program on a venue that has none. Mirrors loyalty_status.
+      const cur = (await prisma.loyaltyConfig.findFirst({
+        where,
+        select: {
+          active: true,
+          pointsPerDollar: true,
+          pointsPerVisit: true,
+          redemptionRate: true,
+          minPointsRedeem: true,
+          pointsExpireDays: true,
+          stampsEnabled: true,
+          stampsRequired: true,
+          maxStampsPerDay: true,
+          stampRewardType: true,
+          stampRewardValue: true,
+          stampRewardProductId: true,
+          stampRewardCategoryId: true,
+          stampRewardParts: true,
+          stampRewardLabel: true,
+          stampEarnProductIds: true,
+          stampEarnCategoryIds: true,
+        },
+      })) as Record<string, unknown> | null
+      // Lo que no se pidió cambiar también decide qué queda (los días de vencimiento, qué da sello, si el premio es $ o %): si alguien movió la
+      // configuración desde la vista previa, se vuelve a enseñar (hz:39ee10e9:D4, Codex r11 #2).
+      const otro = cayoEnOtro(cur)
+      if (otro) return otro
       if (!confirm) {
-        // Money economics change → preview current → new so a typo (e.g. redemptionRate 0.05 → 100) is caught.
-        // Read DIRECTLY (not getLoyaltyConfig, which get-or-CREATEs an active program) so a PREVIEW
-        // never writes/activates a live loyalty program on a venue that has none. Mirrors loyalty_status.
-        const cur = (await prisma.loyaltyConfig.findFirst({
-          where,
-          select: {
-            active: true,
-            pointsPerDollar: true,
-            pointsPerVisit: true,
-            redemptionRate: true,
-            minPointsRedeem: true,
-            pointsExpireDays: true,
-            stampsEnabled: true,
-            stampsRequired: true,
-            maxStampsPerDay: true,
-            stampRewardType: true,
-            stampRewardValue: true,
-            stampRewardProductId: true,
-            stampRewardCategoryId: true,
-            stampRewardParts: true,
-            stampRewardLabel: true,
-            stampEarnProductIds: true,
-            stampEarnCategoryIds: true,
-          },
-        })) as Record<string, unknown> | null
-
         // Las MISMAS reglas que al guardar (producto o categoría, no los dos; «Elige qué se regala»; ids de este negocio; tope de 200):
         // así la vista previa no ofrece confirmar algo que el guardado va a rechazar. Lee la configuración de arriba, nunca la crea.
         let comboDespues: ParteDeConfig[] | null | undefined

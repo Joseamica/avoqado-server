@@ -4,6 +4,7 @@ import { Unit } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
+import { hastaDecimales } from '../decimales'
 import { createGuard } from '../guard'
 import { text } from '../respond'
 import { planGateMessage } from '../planGate'
@@ -410,7 +411,11 @@ export function registerRecipeTools(server: McpServer, scope: McpScope) {
         .array(
           z.object({
             ingredient: z.string().min(1).describe('Ingredient name (or id) exactly as it appears in list_raw_materials'),
-            quantity: z.number().positive().describe(`How much of it PER RECIPE (min ${MIN_STORABLE_RECIPE_QUANTITY})`),
+            quantity: z
+              .number()
+              .positive()
+              .refine(...hastaDecimales(3))
+              .describe(`How much of it PER RECIPE (min ${MIN_STORABLE_RECIPE_QUANTITY}, up to 3 decimals)`),
             unit: z
               .string()
               .min(1)
@@ -577,7 +582,12 @@ export function registerRecipeTools(server: McpServer, scope: McpScope) {
       // 6. Preview unless confirmed. A recipe changes what EVERY future sale deducts from
       //    stock, so the operator gets to see which ingredient each name resolved to — and in
       //    which unit it is stored — before that becomes true.
-      const otro = cayoEnOtro([resolvedProduct.product.id, ...resolvedLines.map(l => l.rawMaterialId)])
+      // Con su costo: una compra a otro precio mientras se revisa la guardaría en $15 habiendo enseñado $10 (hz:39ee10e9:D4, Codex r11 #1).
+      const otro = cayoEnOtro([
+        resolvedProduct.product.id,
+        resolvedLines.map(l => [l.rawMaterialId, l.rawMaterialUnit, l.costPerUnit]),
+        receta.costoPorPorcion,
+      ])
       if (otro) return otro
       if (!confirm) {
         return text({

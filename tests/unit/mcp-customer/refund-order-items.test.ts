@@ -145,6 +145,37 @@ it('🔴 devolver $120 con propina y después $100 sin ella son dos cambios; el 
   expect(await cambio({ ...pedido, parts, reason: 'other', idempotencyKey: 'llave-mcp-0002' }, 12000)).toBe(primera)
 })
 
+it('🔴 devolver $100 en efectivo y después $50 en efectivo y $50 por transferencia son dos devoluciones (hz:39ee10e9:D4, Codex r11 #5)', async () => {
+  const cambio = async (partes: Array<[string, number]>, args = {}) => {
+    mockPreview.mockResolvedValueOnce({
+      totalCents: 10000,
+      tipAvailableCents: 0,
+      tipDefault: false,
+      coveredCents: 0,
+      terminalCards: [],
+      parts: partes.map(([paymentId, saleCents]) => ({
+        paymentId,
+        saleCents,
+        tipCents: 0,
+        method: 'CASH',
+        label: null,
+        refundToGiftCardBalance: false,
+      })),
+    })
+    const vista: Parameters<typeof conVista>[0] = {}
+    expect(await conVista(vista, () => correr(args))).toMatchObject({ requiresConfirmation: true })
+    return cambioPedido(vista, { ...base, ...args })
+  }
+  const primera = await cambio([['p1', 10000]])
+  expect(await cambio([['p1', 10000]], { parts })).toBe(primera)
+  expect(
+    await cambio([
+      ['p1', 5000],
+      ['p2', 5000],
+    ]),
+  ).not.toBe(primera)
+})
+
 const tarjeta = (id: string, state: string, cents: number, fits: boolean) => ({
   paymentId: id,
   state,

@@ -6,6 +6,7 @@ import { enLaCitaAceptado } from '@/services/reservation/saldoEnLaCita'
 import { StaffRole } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
+import { hastaDecimales } from '../decimales'
 import { createGuard } from '../guard'
 import { personSearchWhere } from '../personSearch'
 import { text } from '../respond'
@@ -1227,7 +1228,13 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         .describe(
           'Deposit handling (needs Stripe for anything but none, and depositFixedAmount or depositPercentage; without one nothing is charged). card_hold no está disponible aún.',
         ),
-      depositFixedAmount: z.number().min(0).nullable().optional().describe('Fixed deposit amount in pesos (or null)'),
+      depositFixedAmount: z
+        .number()
+        .min(0)
+        .refine(...hastaDecimales(2))
+        .nullable()
+        .optional()
+        .describe('Fixed deposit amount in pesos (or null)'),
       depositPercentage: z.number().min(0).max(100).nullable().optional().describe('Deposit as % of total (or null)'),
       depositPartySizeGte: z
         .number()
