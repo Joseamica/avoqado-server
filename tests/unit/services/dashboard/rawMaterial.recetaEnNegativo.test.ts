@@ -32,6 +32,7 @@ jest.mock('@/utils/prismaClient', () => ({
     rawMaterial: { findFirst: jest.fn(), findUnique: jest.fn(), findUniqueOrThrow: jest.fn(), update: jest.fn() },
     stockBatch: { update: jest.fn() },
     rawMaterialMovement: { create: jest.fn() },
+    activityLog: { create: jest.fn() },
     lowStockAlert: { findFirst: jest.fn(), create: jest.fn() },
     $transaction: jest.fn(),
     $queryRaw: jest.fn(),

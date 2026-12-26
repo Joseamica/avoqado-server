@@ -349,8 +349,9 @@ describe('Bad Review Notification Service', () => {
           type: NotificationType.BAD_REVIEW,
           priority: NotificationPriority.HIGH,
           channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
-          actionUrl: '/reviews?highlight=review-123',
-          actionLabel: 'Ver Review',
+          // Sin «/»: el DASHBOARD la abre en la sucursal del aviso (hz:dffff673:D2).
+          actionUrl: 'reviews?highlight=review-123',
+          actionLabel: 'Ver reseña',
           entityType: 'Review',
           entityId: 'review-123',
         }),

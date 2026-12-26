@@ -38,6 +38,7 @@ import { computeStoredOrderTotal } from '@/services/shared/orderBalance'
 import { devolverUsoDelDescuentoEnTx } from '@/services/shared/usoDelDescuento'
 import type { LogActionParams } from '@/services/dashboard/activity-log.service'
 import { cubreElProducto } from '@/services/credits/coberturaDelSaldo'
+import { premiosParaLaTienda } from '@/services/loyalty/loGanado.service'
 import { repartir, saldosParaPedir } from '@/services/credits/paqueteDelPedido'
 import { crearCuentaDelPedidoEnTx, toQuoteSnapshot } from './order.service'
 import { cubrir, quoteCart, type CartItemInput, type CreditosDelRenglon, type QuoteResult } from './quote.service'
@@ -389,7 +390,7 @@ export async function aplicarBeneficiosEnTx(
     const premioId = eleccion.premioId
     const r = await canjear(tx, 'PREMIO', simulacion, async () => {
       // hz:be99f328:D42: sólo la tarjeta de sellos; el interruptor de PUNTOS (`active`) no la apaga.
-      if (!config?.stampsEnabled) throw new BadRequestError('La tarjeta de sellos no está activa en este negocio.')
+      if (!(await premiosParaLaTienda(venueId, config))) throw new BadRequestError('La tarjeta de sellos no está activa en este negocio.')
       try {
         return await canjearPremioEnTx(tx, venueId, orderId, premioId, { origen: { tipo: 'TIENDA' } })
       } catch (error) {
@@ -616,12 +617,13 @@ async function leerOferta(
     status: StampRewardStatus.PENDING,
     OR: [{ expiresAt: null }, { expiresAt: { gt: ahora } }],
   }
+  const ofrecePremios = await premiosParaLaTienda(venueId, config)
   // S4 (hz:ca384958:D3): la tienda trata a todo combo como una caja vieja: no se ofrece. Se excluye EN la consulta, antes del tope.
   // H8 (Codex código r1): hasta 100 candidatos, evaluados con una sola lectura por lote: con 20, el único que aplicaba podía quedar
   // fuera. ponytail: tope de 100 (el mismo del escaneo); pasado 100, los más nuevos no se OFRECEN hasta cobrar los viejos, pero el
   // ELEGIDO siempre entra (abajo). Para subirlo, paginar con un cursor (createdAt, id) en vez de crecer el tope.
   // hz:be99f328:D42: el premio de sellos sólo depende de la tarjeta de sellos, no del interruptor de PUNTOS.
-  const filas: Array<{ id: string; rewardLabel: string; rewardType: StampRewardType }> = config?.stampsEnabled
+  const filas: Array<{ id: string; rewardLabel: string; rewardType: StampRewardType }> = ofrecePremios
     ? await prisma.$queryRaw<Array<{ id: string; rewardLabel: string; rewardType: StampRewardType }>>`
         SELECT sr.id, sr."rewardLabel", sr."rewardType" FROM "StampReward" sr
         WHERE sr."venueId" = ${venueId} AND sr."customerId" = ${customerId} AND sr.status = 'PENDING'
@@ -631,7 +633,7 @@ async function leerOferta(
         LIMIT 100`
     : []
   // Ronda 3 · R7: si quedaba fuera, la simulación sí lo canjeaba (el total traía el descuento) y `oferta.premio` salía vacío.
-  if (config?.stampsEnabled && premioElegidoId && !filas.some(f => f.id === premioElegidoId)) {
+  if (ofrecePremios && premioElegidoId && !filas.some(f => f.id === premioElegidoId)) {
     const elegido = await prisma.stampReward.findFirst({
       where: { ...pendienteYVigente, id: premioElegidoId },
       select: { id: true, rewardLabel: true, rewardType: true, parts: true },

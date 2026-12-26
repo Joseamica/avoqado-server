@@ -3,6 +3,7 @@ import planesLibresRoutes from './dashboard/planesLibres.routes'
 import compraDePlanRoutes from './dashboard/compraDePlan.routes'
 import tarjetaDelPlanRoutes from './dashboard/tarjetaDelPlan.routes'
 import pagarAhoraRoutes from './dashboard/pagarAhora.routes'
+import panelDeNegociosRoutes from './dashboard/panelDeNegocios.routes'
 import serviceCourseRoutes from './dashboard/serviceCourse.routes'
 import express, { RequestHandler } from 'express'
 import { soloConAltaConCodigo } from '../config/altaLandingConCodigo'
@@ -308,6 +309,7 @@ import {
   GetModifiersWithInventorySchema,
 } from '../schemas/dashboard/modifierInventoryAnalytics.schema'
 import {
+  UpdateLoGanadoSchema,
   UpdateLoyaltyConfigSchema,
   CalculatePointsSchema,
   CalculateDiscountSchema,
@@ -4987,6 +4989,8 @@ router.use('/venues/:venueId/org-item-categories', orgItemCategoryRoutes)
 // organization dashboard router so no future `/:orgId/:resource` can swallow it.
 router.use('/venues/:venueId/master-catalog', masterCatalogVenueRoutes)
 router.use('/organizations/:orgId/master-catalog', masterCatalogRoutes)
+// Antes que `/organizations`: su `/organizations/:orgId/panel` no debe caer en una ruta de comodín.
+router.use(panelDeNegociosRoutes)
 router.use('/organizations', organizationDashboardRoutes)
 router.use(serviceCourseRoutes)
 
@@ -11649,6 +11653,38 @@ router.post(
 // ============================================================================
 // Loyalty Program Routes (Phase 1b: Loyalty System)
 // ============================================================================
+
+// Lo ganado se respeta (founder, 25-dic, hz:39ee10e9:D2): ver y apagar lo que las clientas ya ganaron NO pide el plan, para que el dueño
+// que perdió la lealtad lo pueda cerrar. Van ANTES del candado de abajo a propósito.
+/**
+ * @openapi
+ * /api/v1/dashboard/venues/{venueId}/loyalty/earned:
+ *   get:
+ *     tags: [Loyalty Program]
+ *     summary: Puntos y premios que los clientes ya ganaron, y si se les deja usar (sin candado de plan)
+ *     security: [{ bearerAuth: [] }]
+ *     parameters: [{ name: venueId, in: path, required: true, schema: { type: string } }]
+ *     responses: { 200: { description: 'pointsActive, stampsActive, customersWithPoints y pendingRewards' } }
+ *   put:
+ *     tags: [Loyalty Program]
+ *     summary: Apagar o prender el uso de lo ya ganado (sin candado de plan)
+ *     security: [{ bearerAuth: [] }]
+ *     parameters: [{ name: venueId, in: path, required: true, schema: { type: string } }]
+ *     responses: { 200: { description: 'Lo mismo que el GET, ya actualizado' } }
+ */
+router.get(
+  '/venues/:venueId/loyalty/earned',
+  authenticateTokenMiddleware,
+  checkPermission('loyalty:read'),
+  loyaltyController.getLoGanadoHandler,
+)
+router.put(
+  '/venues/:venueId/loyalty/earned',
+  authenticateTokenMiddleware,
+  checkPermission('loyalty:update'),
+  validateRequest(UpdateLoGanadoSchema),
+  loyaltyController.updateLoGanadoHandler,
+)
 
 // Plan-tier gate for the WHOLE loyalty group (both URL shapes): Pro feature LOYALTY_PROGRAM.
 // Registered BEFORE the loyalty routes below so every one of them passes through it.

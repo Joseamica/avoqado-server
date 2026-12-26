@@ -3,6 +3,7 @@ jest.mock('@/services/access/basePlan.service', () => ({
   venueIsExemptFromPlanGating: jest.fn(async () => false),
 }))
 
+import { Prisma } from '@prisma/client'
 import { prismaMock } from '../../../__helpers__/setup'
 import { venueHasFeatureAccess, venueIsExemptFromPlanGating } from '@/services/access/basePlan.service'
 import { historialInventario, HISTORIAL_INVENTARIO_COLUMNAS } from '@/services/exports/exportadores/historialInventario.exportador'
@@ -16,7 +17,7 @@ import { construirWhereKeyset } from '@/services/exports/exportadores/comun'
  * repite ni pierde renglones, y que lo cuida el mismo candado de plan de la pantalla.
  */
 
-const dec = (n: number) => ({ toNumber: () => n })
+const dec = (n: number) => new Prisma.Decimal(n)
 
 const movProducto = (id: string, iso: string, over: Partial<any> = {}) => ({
   id,

@@ -19,6 +19,11 @@ jest.mock('@/services/creditPacks/entregaDelFolio', () => ({
     paquetes: null,
   }),
 }))
+// Este negocio tiene el plan con lealtad: manda `stampsEnabled`. Sin plan: loGanado.integration.test.ts (hz:39ee10e9:D2).
+jest.mock('@/services/access/basePlan.service', () => ({
+  ...jest.requireActual('@/services/access/basePlan.service'),
+  venueHasFeatureAccess: jest.fn(async () => true),
+}))
 jest.mock('@/services/dashboard/discountEngine.service', () => ({ aplicarDescuentosDelMotorEnTx: jest.fn() }))
 jest.mock('@/services/shared/cuponDeLaVenta', () => ({
   ...jest.requireActual('@/services/shared/cuponDeLaVenta'),

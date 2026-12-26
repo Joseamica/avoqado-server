@@ -113,6 +113,7 @@ import { authenticateTokenMiddleware } from '../middlewares/authenticateToken.mi
 import { httpOperationGuard } from '../middlewares/httpOperation.middleware'
 import * as httpOperationMobileController from '../controllers/mobile/http-operation.mobile.controller'
 import { checkFeatureAccess } from '../middlewares/checkFeatureAccess.middleware'
+import { lealtadOLoGanado } from '../middlewares/lealtadOLoGanado.middleware'
 import onlineOrdersMobileRoutes from './mobile/onlineOrders.mobile.routes'
 import { checkAnyPermission, checkPermission } from '../middlewares/checkPermission.middleware'
 import { conAutorizacionAtada } from '../middlewares/conAutorizacionAtada.middleware'
@@ -4147,19 +4148,19 @@ router.delete(
 router.get(
   '/venues/:venueId/customers/:customerId/loyalty',
   authenticateTokenMiddleware,
-  checkFeatureAccess('LOYALTY_PROGRAM'),
+  lealtadOLoGanado(req => req.params.customerId),
   checkPermission('loyalty:read'),
   loyaltyMobileController.getCustomerLoyalty,
 )
 
 /**
  * GET /api/v1/mobile/venues/:venueId/customers/:customerId/stamp-card
- * Cartilla de sellos del cliente (avance, `version` y `stampsEnabled`) para el ajuste manual.
+ * Cartilla de sellos del cliente (avance, `version` y `stampsEnabled`) para el ajuste manual y para saber si tiene premios por usar.
  */
 router.get(
   '/venues/:venueId/customers/:customerId/stamp-card',
   authenticateTokenMiddleware,
-  checkFeatureAccess('LOYALTY_PROGRAM'),
+  lealtadOLoGanado(req => req.params.customerId),
   checkPermission('loyalty:read'),
   loyaltyDashboardController.getStampCardHandler,
 )
@@ -4172,7 +4173,7 @@ router.get(
 router.get(
   '/venues/:venueId/customers/:customerId/stamp-card/checkout',
   authenticateTokenMiddleware,
-  checkFeatureAccess('LOYALTY_PROGRAM'),
+  lealtadOLoGanado(req => req.params.customerId),
   checkPermission('loyalty:read'),
   loyaltyMobileController.getStampCardForCheckout,
 )
@@ -4209,7 +4210,7 @@ router.post(
   '/venues/:venueId/orders/:orderId/loyalty/redeem',
   authenticateTokenMiddleware,
   httpOperationGuard(true),
-  checkFeatureAccess('LOYALTY_PROGRAM'),
+  lealtadOLoGanado(req => req.body?.customerId),
   checkPermission('orders:update'),
   checkTableOwnership('order'),
   loyaltyMobileController.redeemPoints,

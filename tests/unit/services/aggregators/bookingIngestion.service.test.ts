@@ -399,7 +399,7 @@ describe('ingestBookingRequested', () => {
   // nuevo — la sesión se borró entre leer la liga y tomar el candado
   it('la sesión ya no existe al tomar el candado ⇒ DENIED OTHER, sin Reservation', async () => {
     arrange()
-    lockSpy.mockReset().mockRejectedValueOnce(new NotFoundError('Sesion de clase no encontrada'))
+    lockSpy.mockReset().mockRejectedValueOnce(new NotFoundError('Sesión de clase no encontrada'))
     await expect(ingestBookingRequested(conn, ev, NOW)).resolves.toMatchObject({ decision: 'DENIED', reason: 'OTHER' })
     expect(prismaMock.reservation.create).not.toHaveBeenCalled()
     expect(prismaMock.aggregatorBooking.create.mock.calls[0][0].data).toMatchObject({ classSessionId: null, denyReason: 'OTHER' })

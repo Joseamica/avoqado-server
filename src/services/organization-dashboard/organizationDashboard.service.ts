@@ -53,6 +53,7 @@ import { asegurarQueNoSeReemplazo } from '../dashboard/checadaAgregada.service'
 import { notasDeSalidasNoUsadas } from '../shared/salidaOlvidada'
 import { SIN_ALMACENES } from '../venueSalesGuard'
 import { getContext } from '@/observability/executionContext'
+import { minutosDeDescansoDeLaPersona } from './descansoDeLaPersona'
 
 /**
  * Las sucursales agrupadas por su zona (inválida o vacía → CDMX): una lectura por grupo, cada una con SU día (D6). El orden de los
@@ -2360,6 +2361,7 @@ class OrganizationDashboardService {
             clockInOrigenHora: true,
             clockOutOrigenHora: true,
             _count: { select: { breaks: { where: { horaDelAparato: true } } } },
+            breaks: { select: { startTime: true, endTime: true } },
           },
         })
 
@@ -2517,19 +2519,8 @@ class OrganizationDashboardService {
         }
       })
 
-      // Calculate break time (time between clock out of one entry and clock in of next)
-      let breakMinutes = 0
-      const sortedEntriesAsc = [...staffTimeEntries].reverse() // Oldest first for break calculation
-      for (let i = 0; i < sortedEntriesAsc.length - 1; i++) {
-        const currentEntry = sortedEntriesAsc[i]
-        const nextEntry = sortedEntriesAsc[i + 1]
-        if (currentEntry.clockOutTime && nextEntry.clockInTime) {
-          const breakMs = nextEntry.clockInTime.getTime() - currentEntry.clockOutTime.getTime()
-          if (breakMs > 0) {
-            breakMinutes += Math.round(breakMs / 60000) // Convert to minutes
-          }
-        }
-      }
+      // Descanso marcado con el botón + lo que salió y volvió el mismo día (hz:47a60776:D6).
+      const breakMinutes = minutosDeDescansoDeLaPersona(staffTimeEntries, venueTz)
 
       return {
         id: sv.staffId,

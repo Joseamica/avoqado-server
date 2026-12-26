@@ -115,7 +115,7 @@ export async function restockItem(args: {
     const regreso =
       lineaDelVale?.posting.orderId && args.orderItemId
         ? { postingLineId: lineaDelVale.id, orderId: lineaDelVale.posting.orderId, orderItemId: args.orderItemId }
-        : undefined
+        : null
 
     for (const line of recipe.lines) {
       if (line.isOptional) continue
@@ -136,8 +136,7 @@ export async function restockItem(args: {
           reason: args.reason ?? `${args.origen ?? 'Devolución'}: ${product.name} regresa al inventario`,
           reference: refundPaymentId,
         }
-        if (regreso) await adjustStock(venueId, line.rawMaterialId, ajuste, staffId, regreso)
-        else await adjustStock(venueId, line.rawMaterialId, ajuste, staffId)
+        await adjustStock(venueId, line.rawMaterialId, ajuste, staffId, regreso)
       } catch (err: any) {
         logger.warn('[INVENTORY RESTOCK] Failed to restock raw material', {
           rawMaterialId: line.rawMaterialId,

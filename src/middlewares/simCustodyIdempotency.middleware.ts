@@ -101,7 +101,9 @@ export function simCustodyIdempotency(opts: IdempotencyOptions = { required: tru
     })
 
     if (existing) {
-      if (existing.requestHash !== requestHash) {
+      // Sólo si ya terminó: con el primer intento sin terminar no se sabe si se guardó, y las pantallas leen este código como «sí se guardó»
+      // (hz:5b427945:D1, Codex código r5 #5).
+      if (existing.requestHash !== requestHash && existing.responseStatus > 0) {
         const entry = SIM_CUSTODY_ERROR_CODES.IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY
         res.status(entry.httpStatus).json({
           error: entry.code,

@@ -477,14 +477,13 @@ export const publicStripeCheckoutSchema = z.object({
     customerEmail: z.string().email('Email inválido').optional(),
     customFieldResponses: z.record(z.string()).optional(),
     expectedTotal: z.number().positive().optional(),
-    returnUrl: z.string().url('URL de retorno inválida').optional(),
   }),
 })
 
 /**
  * Body schema for `POST /payment-links/:shortCode/payment-intent` (Stripe
- * Elements / inline flow). Same body as the checkout variant minus the
- * returnUrl — the Elements flow stays on our domain, no redirect needed.
+ * Elements / inline flow). Same body as the checkout variant — the Elements
+ * flow stays on our domain, no redirect needed.
  */
 export const publicStripePaymentIntentSchema = z.object({
   params: z.object({
