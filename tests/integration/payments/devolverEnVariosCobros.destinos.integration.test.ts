@@ -14,6 +14,7 @@ import { previewRefund, type VistaPreviaDelReembolso } from '@/services/dashboar
 import { issuePosRefund, type PosRefundInput } from '@/services/storeCredit/storeCreditRefund.service'
 import { recordRefund } from '@/services/tpv/refund.tpv.service'
 import { marcarDevolucionEnTerminal, olvidarDevolucionEnTerminal } from '@/services/storeCredit/terminalRefundMarker'
+import { snapshotDeLaMaquina } from '@/services/mobile/order.mobile.service'
 import { getTransactionDetail } from '@/services/mobile/transaction.mobile.service'
 import { seedClothingSale } from '../exchanges/seedExchange'
 import { crearNegocioDePrueba, limpiarNegocioDePrueba, sembrarCanje, sembrarVentaDeTarjetas } from '../giftCards/sembrarTarjetasDeRegalo'
@@ -139,8 +140,13 @@ it('si el reparto cambió, a saldo a favor lo dice con el prefijo que las apps r
 
 it('🔴 la parte de la máquina de efectivo sale de la caja en la misma transacción; sin caja abierta no se devuelve nada', async () => {
   const s = await venta()
-  await prisma.payment.update({ where: { id: s.payments[0].id }, data: { cashMachineRef: `QP-${s.venueId}` } })
+  await prisma.payment.update({ where: { id: s.payments[0].id }, data: snapshotDeLaMaquina(`QP-${s.venueId}`) })
   const v = await ver(s)
+  // Codex r9 #3: el dinero entró a la máquina, pero sale de la gaveta; la vista previa dice de dónde sale.
+  expect(v.parts).toMatchObject([
+    { paymentId: s.payments[0].id, label: 'Efectivo · máquina', fromDrawer: true },
+    { paymentId: s.payments[1].id, fromDrawer: true },
+  ])
   // El permiso que concedió la ruta no alcanza para sacar billetes de la caja: no se escribe nada.
   await expect(devolver(s, v, { permisoConcedido: 'payments:refund' })).rejects.toMatchObject({ code: 'REFUND_NEEDS_REFUND_TO_CASH' })
   await prisma.cashDrawerSession.update({ where: { id: s.drawer.id }, data: { status: 'CLOSED' } })
