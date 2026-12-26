@@ -159,7 +159,7 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "cd3d5ddfa9c3bd7c997e802adbb3a84a79d24836d2ddc378f0d2bc50a3e509b3",
+      "sha256": "0a2fca718e877ecf12564e09d6c457f1209d454aadffcc6a32ac126393435f55",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -436,7 +436,7 @@
       ]
     },
     "android/ordenes/cambiar-o-quitar-articulos-del-carrito": {
-      "sha256": "de8ef9f28065f81d83d835fe4c6a2b67d837fb222bcf26851a5a55041cbf5502",
+      "sha256": "bc46182022319abdd704ee2bec18645ce374d84ec86578aad23ce3d58d297dce",
       "requiredPermissions": []
     },
     "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar": {
@@ -465,7 +465,7 @@
       "requiredPermissions": []
     },
     "android/personal/cambiar-de-usuario": {
-      "sha256": "deb247b07eacd0cc360ab9003d50e5241f1862167303a4071ce7f2c4d83b421c",
+      "sha256": "8e2f0091694b8cf005bac91ccb94ad84b8b953cb77e4aa7047f37f806b4bb485",
       "requiredPermissions": []
     },
     "android/personal/checar-en-el-kiosco": {
@@ -2104,7 +2104,7 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "92c8f034134043e60d5d682c91021538f35f835938f63dc2bab7bc3e37676ee0",
+      "sha256": "9a10db30a1cb8edc6c6078d090693eaba0673313f3024441338b413fdb4d15e4",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -2378,7 +2378,7 @@
       ]
     },
     "windows/ordenes/cambiar-o-quitar-articulos-del-carrito": {
-      "sha256": "afcd642ba25cb4136fa10f0fc0b44dc425feceb8bd164bd92b743a14a02e81d1",
+      "sha256": "b8c804fbf437015939e0e98be0bba5e64f895957f67b8ba1a4d7250cb9fdf57b",
       "requiredPermissions": []
     },
     "windows/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar": {
@@ -2400,7 +2400,7 @@
       "requiredPermissions": []
     },
     "windows/personal/cambiar-de-usuario": {
-      "sha256": "37288babbcafc4da42c60816255230edf11b7e1982ee38262299fb5e30175bf6",
+      "sha256": "59754b79639e781635f43ef3219399f1a696c744ec655a92e023f93209c53074",
       "requiredPermissions": []
     },
     "windows/personal/checar-en-el-kiosco": {
