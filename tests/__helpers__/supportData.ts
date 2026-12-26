@@ -1148,11 +1148,10 @@ const planStatusFixture: CapabilityFixture = {
   request: { capability: 'plan_status', day: null, amount: null, time: null, otherVenue: false },
   message: '¿Cómo está mi plan de Avoqado?',
   /**
-   * El puesto de la pantalla (ADMIN) y sólo `billing:subscriptions:read`: trae `billing:read` consigo (`permissions.ts`, y quitarlo no
-   * lo quita: lo implicado por lo que se conserva vuelve). Con los dos aquí, la pierna «sin `billing:read`» del barrido pediría un
-   * acceso que no existe. Que sin `billing:subscriptions:read` (o sin el puesto) no contesta lo prueban el barrido y la de C5.
+   * El puesto de la pantalla (ADMIN) y los dos permisos que pide: la lista del puesto es exacta (fase 6 de «Permisos como Square») y
+   * ninguno trae al otro. Que sin cualquiera de los dos, o sin el puesto, no contesta lo prueban el barrido y la de C5.
    */
-  grant: { permissions: ['billing:subscriptions:read'], role: 'ADMIN' },
+  grant: { permissions: ['billing:read', 'billing:subscriptions:read'], role: 'ADMIN' },
   /**
    * Sin `other`: una cortesía Pro hasta dentro de 20 días ($1,234.56 al mes, que nunca sale). Con `other`, una cortesía Premium hasta
    * dentro de 40 o 50 días. Sin Stripe: es una fila sin suscripción. Lo que imprime es el nivel y la fecha.
