@@ -5,6 +5,7 @@ import { Prisma, MovementType, RawMaterialMovementType } from '@prisma/client'
 import logger from '../../config/logger'
 import { logAction } from './activity-log.service'
 import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
+import { preguntarSiEsOtroAjuste, type Visto } from '../inventory/esOtroAjuste'
 
 /**
  * Product Inventory Service
@@ -26,6 +27,7 @@ export interface AdjustInventoryStockDto {
   reference?: string
   unitCost?: number // Cost per unit for this movement (for PURCHASE)
   supplier?: string // Supplier name for this movement (for PURCHASE)
+  lastSeenMovementId?: Visto // «¿Es otro?» (`esOtroAjuste.ts`): lo que la ventana ya enseñó
 }
 
 /**
@@ -160,6 +162,15 @@ export async function adjustInventoryStock(
   // sólo escribe en la base; la bitácora va después.
   const { previousStock, newStock } = await withDeadlockRetry(
     async tx => {
+      if (data.lastSeenMovementId !== undefined) {
+        // Con su fila tomada, el gemelo que se estaba guardando ya se ve.
+        await tx.$queryRaw`SELECT id FROM "Inventory" WHERE id = ${inventory.id} FOR UPDATE`
+        await preguntarSiEsOtroAjuste(
+          tx,
+          { inventoryId: inventory.id, type: data.type },
+          { venueId, nombre: product.name, cantidad: ajuste.quantity, visto: data.lastSeenMovementId },
+        )
+      }
       // D2 (Codex r3 #6): si el asistente pasó el producto a receta y BORRÓ la fila entre la primera lectura y aquí, la escritura no
       // encuentra la fila (P2025): es el mismo «ya no cuenta piezas» (400), no un error del servidor que el panel trataría como «en duda».
       const resultado = await adjustInventoryStockInTx(tx, productId, inventory, ajuste, staffId).catch((error: unknown) => {

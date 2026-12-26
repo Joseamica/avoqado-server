@@ -1,0 +1,292 @@
+/**
+ * 🔴 «¿Es otro?» al ajustar existencias a mano (hz:5b427945:D1 y D2), contra PostgreSQL real y por la RUTA real.
+ *
+ * La GERENTE agrega 5, se pierde la respuesta, cierra la ventana, la vuelve a abrir y captura lo mismo: esa ventana trae otra llave, así
+ * que `conClave` no la reconoce y entraban 10. Ahora el SERVIDOR ve que ya hay uno igual hecho a mano hace poco, no escribe nada y contesta
+ * 409 con quién, cuánto y a qué hora; «Sí, es otro» regresa lo que esa pregunta enseñó. Sin `lastSeenMovementId` (paneles viejos, MCP) no
+ * se pregunta.
+ */
+import { randomUUID } from 'node:crypto'
+import type { Server } from 'node:http'
+import { FeatureCategory, Prisma, Unit, UnitType } from '@prisma/client'
+import jwt from 'jsonwebtoken'
+import request from 'supertest'
+
+jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: () => null } }))
+jest.setTimeout(60_000)
+
+import app from '@/app'
+import prisma from '@/utils/prismaClient'
+import { ponerModoDeLotes } from '@tests/__helpers__/modoDeLotes'
+
+const N = (v: Prisma.Decimal.Value) => new Prisma.Decimal(v)
+const run = `es-otro-ajuste-${Date.now()}`
+const HORA = 3_600_000
+
+describe('«¿Es otro?» al ajustar existencias a mano (hz:5b427945:D1 y D2)', () => {
+  let server: Server
+  let orgId = ''
+  let venueId = ''
+  let categoryId = ''
+  const personas: Record<'gerente' | 'duena', string> = { gerente: '', duena: '' }
+
+  beforeAll(async () => {
+    orgId = (await prisma.organization.create({ data: { name: run, email: `${run}@example.test`, phone: '5500000000' } })).id
+    venueId = (await prisma.venue.create({ data: { organizationId: orgId, name: run, slug: run, status: 'ACTIVE', seatCapExempt: true } }))
+      .id
+    for (const [quien, nombre] of [
+      ['gerente', 'Lupita'],
+      ['duena', 'Rosa'],
+    ] as const) {
+      personas[quien] = (
+        await prisma.staff.create({ data: { email: `${quien}-${run}@example.test`, firstName: nombre, lastName: 'Ruiz' } })
+      ).id
+      await prisma.staffVenue.create({ data: { staffId: personas[quien], venueId, role: 'MANAGER', active: true } })
+    }
+    const feature = await prisma.feature.upsert({
+      where: { code: 'INVENTORY_TRACKING' },
+      update: {},
+      create: { code: 'INVENTORY_TRACKING', name: 'Inventario', category: FeatureCategory.OPERATIONS, monthlyPrice: 0 },
+    })
+    await prisma.venueFeature.create({ data: { venueId, featureId: feature.id, monthlyPrice: 0 } })
+    categoryId = (await prisma.menuCategory.create({ data: { venueId, name: run, slug: run } })).id
+    await ponerModoDeLotes(new Date(Date.now() - HORA))
+    server = app.listen(0, '127.0.0.1')
+    await new Promise<void>(listo => server.once('listening', () => listo()))
+  })
+  afterAll(async () => {
+    if (server) await new Promise<void>(listo => server.close(() => listo()))
+    await ponerModoDeLotes(null)
+    // Sin ids no se borra nada: Prisma ignora un filtro undefined y vaciaría la tabla.
+    if (!orgId || !venueId || !personas.gerente || !personas.duena) return
+    await prisma.idempotencyRequest.deleteMany({ where: { organizationId: orgId } })
+    await prisma.rawMaterialMovement.deleteMany({ where: { venueId } })
+    await prisma.inventoryMovement.deleteMany({ where: { inventory: { venueId } } })
+    await prisma.inventoryWasteReport.deleteMany({ where: { venueId } })
+    await prisma.lowStockAlert.deleteMany({ where: { venueId } })
+    await prisma.stockBatch.deleteMany({ where: { venueId } })
+    await prisma.rawMaterial.deleteMany({ where: { venueId } })
+    await prisma.inventory.deleteMany({ where: { venueId } })
+    await prisma.product.deleteMany({ where: { venueId } })
+    await prisma.menuCategory.deleteMany({ where: { venueId } })
+    await prisma.notification.deleteMany({ where: { venueId } })
+    await prisma.activityLog.deleteMany({ where: { venueId } })
+    await prisma.venueFeature.deleteMany({ where: { venueId } })
+    await prisma.staffVenue.deleteMany({ where: { venueId } })
+    await prisma.staff.deleteMany({ where: { id: { in: Object.values(personas) } } })
+    await prisma.venue.deleteMany({ where: { id: venueId } })
+    await prisma.organization.deleteMany({ where: { id: orgId } })
+  })
+
+  type Articulo = { ruta: string; id: string; nombre: string; existencia: () => Promise<number> }
+
+  /** Un ingrediente con dos lotes de 10: una salida grande escribe dos movimientos. */
+  async function ingrediente(): Promise<Articulo> {
+    const nombre = `Harina ${randomUUID()}`
+    const { id } = await prisma.rawMaterial.create({
+      data: {
+        venueId,
+        name: nombre,
+        sku: randomUUID(),
+        unit: Unit.KILOGRAM,
+        unitType: UnitType.WEIGHT,
+        currentStock: N(20),
+        minimumStock: N(0),
+        reorderPoint: N(0),
+        costPerUnit: N(10),
+        avgCostPerUnit: N(10),
+      },
+    })
+    for (const dia of [2, 1])
+      await prisma.stockBatch.create({
+        data: {
+          venueId,
+          rawMaterialId: id,
+          batchNumber: `L${dia}-${randomUUID()}`,
+          initialQuantity: N(10),
+          remainingQuantity: N(10),
+          remainingValue: N(100),
+          unit: Unit.KILOGRAM,
+          costPerUnit: N(10),
+          receivedDate: new Date(Date.now() - dia * 24 * HORA),
+        },
+      })
+    const existencia = async () => (await prisma.rawMaterial.findUniqueOrThrow({ where: { id } })).currentStock.toNumber()
+    return { ruta: 'raw-materials', id, nombre, existencia }
+  }
+
+  async function producto(): Promise<Articulo> {
+    const nombre = `Croissant ${randomUUID()}`
+    const { id } = await prisma.product.create({
+      data: {
+        venueId,
+        categoryId,
+        name: nombre,
+        sku: randomUUID(),
+        price: N(40),
+        trackInventory: true,
+        inventoryMethod: 'QUANTITY',
+        inventory: { create: { venueId, currentStock: N(20), minimumStock: N(0) } },
+      },
+    })
+    const existencia = async () => (await prisma.inventory.findUniqueOrThrow({ where: { productId: id } })).currentStock.toNumber()
+    return { ruta: 'products', id, nombre, existencia }
+  }
+
+  const ajustar = (a: Articulo, cuerpo: object, { llave = randomUUID() as string, quien = personas.gerente } = {}) =>
+    request(server)
+      .post(`/api/v1/dashboard/venues/${venueId}/inventory/${a.ruta}/${a.id}/adjust-stock`)
+      .set(
+        'Authorization',
+        `Bearer ${jwt.sign({ sub: quien, orgId, venueId, role: 'MANAGER' }, process.env.ACCESS_TOKEN_SECRET as string, { expiresIn: '15m' })}`,
+      )
+      .set('Idempotency-Key', llave)
+      .send(cuerpo)
+  /** Lo que manda una ventana recién abierta: todavía no ha enseñado nada. */
+  const nueva = (cuerpo: object) => ({ lastSeenMovementId: null, ...cuerpo })
+
+  const deCadaUno = [
+    ['un ingrediente', ingrediente],
+    ['un producto', producto],
+  ] as const
+
+  describe.each(deCadaUno)('%s', (_n, crear) => {
+    const entrada = { type: 'PURCHASE', quantity: 5 }
+
+    it('🔴 la misma entrada desde otra ventana: no entra y contesta quién, cuánto y a qué hora', async () => {
+      const a = await crear()
+      expect((await ajustar(a, nueva(entrada))).status).toBe(200)
+
+      const otra = await ajustar(a, nueva(entrada), { quien: personas.duena })
+
+      expect([otra.status, otra.body.code]).toEqual([409, 'STOCK_ADJUST_LOOKS_REPEATED'])
+      expect(otra.body.details).toMatchObject({ quantity: 5, count: 1, createdByName: 'Lupita Ruiz', itemName: a.nombre })
+      expect(Date.now() - Date.parse(otra.body.details.createdAt)).toBeLessThan(60_000)
+      expect(otra.body.message).toContain('Lupita Ruiz')
+      expect(await a.existencia()).toBe(25)
+    })
+
+    it('«Sí, es otro» entra con la misma llave, y repetir ese «Sí» (respuesta perdida) no lo suma otra vez', async () => {
+      const a = await crear()
+      await ajustar(a, nueva(entrada))
+      const llave = randomUUID()
+      const { lastMovementId } = (await ajustar(a, nueva(entrada), { llave })).body.details
+
+      const si = await ajustar(a, { ...entrada, lastSeenMovementId: lastMovementId }, { llave })
+      const repetido = await ajustar(a, { ...entrada, lastSeenMovementId: lastMovementId }, { llave })
+
+      expect([si.status, repetido.status]).toEqual([200, 200])
+      expect(await a.existencia()).toBe(30)
+    })
+
+    it('🔴 el «Sí» sólo vale para lo que enseñó: si mientras tanto entró otro igual, vuelve a preguntar por los dos', async () => {
+      const a = await crear()
+      await ajustar(a, nueva(entrada))
+      const primera = (await ajustar(a, nueva(entrada))).body.details.lastMovementId
+      await ajustar(a, { ...entrada, lastSeenMovementId: primera }, { quien: personas.duena })
+
+      const otra = await ajustar(a, { ...entrada, lastSeenMovementId: primera })
+
+      expect([otra.status, otra.body.details?.count, otra.body.details?.createdByName]).toEqual([409, 2, 'Rosa Ruiz'])
+      expect(await a.existencia()).toBe(30)
+      expect((await ajustar(a, { ...entrada, lastSeenMovementId: otra.body.details.lastMovementId })).status).toBe(200)
+    })
+
+    it('🔴 dos ventanas a la vez con lo mismo: entra una y la otra pregunta', async () => {
+      const a = await crear()
+      const dos = await Promise.all([ajustar(a, nueva(entrada)), ajustar(a, nueva(entrada), { quien: personas.duena })])
+      expect(dos.map(r => r.status).sort()).toEqual([200, 409])
+      expect(dos.find(r => r.status === 409)?.body.code).toBe('STOCK_ADJUST_LOOKS_REPEATED')
+      expect(await a.existencia()).toBe(25)
+    })
+
+    it('🔴 dos salidas iguales a la vez: sale una y la otra pregunta', async () => {
+      const a = await crear()
+      const salida = nueva({ type: 'ADJUSTMENT', quantity: -5 })
+      const dos = await Promise.all([ajustar(a, salida), ajustar(a, salida)])
+      expect(dos.map(r => r.status).sort()).toEqual([200, 409])
+      expect(await a.existencia()).toBe(15)
+    })
+
+    it('🔴 la misma merma con otro folio: no descuenta y pregunta; «Sí» descuenta', async () => {
+      const a = await crear()
+      const merma = () => ({
+        type: a.ruta === 'products' ? 'LOSS' : 'SPOILAGE',
+        quantity: -2,
+        reasonCode: 'EXPIRED',
+        idempotencyKey: randomUUID(),
+      })
+      const primera = merma()
+      expect((await ajustar(a, nueva(primera))).status).toBe(200)
+      // El mismo folio es la misma merma: se contesta la que ya quedó, sin preguntar.
+      expect((await ajustar(a, nueva(primera))).status).toBe(200)
+
+      const otra = await ajustar(a, nueva(merma()))
+      expect([otra.status, otra.body.code, otra.body.details?.quantity]).toEqual([409, 'STOCK_ADJUST_LOOKS_REPEATED', -2])
+      expect(await a.existencia()).toBe(18)
+
+      expect((await ajustar(a, { ...merma(), lastSeenMovementId: otra.body.details.lastMovementId })).status).toBe(200)
+      expect(await a.existencia()).toBe(16)
+    })
+
+    it('el mismo recuento (la misma diferencia) también pregunta', async () => {
+      const a = await crear()
+      await ajustar(a, nueva({ type: 'COUNT', quantity: 2 }))
+      expect((await ajustar(a, nueva({ type: 'COUNT', quantity: 2 }))).status).toBe(409)
+      expect(await a.existencia()).toBe(22)
+    })
+
+    // ── lo que no pregunta ──────────────────────────────────────────────────
+
+    it('otra cantidad, otro tipo o al revés: entran sin preguntar', async () => {
+      const a = await crear()
+      await ajustar(a, nueva(entrada))
+      for (const cuerpo of [
+        { type: 'PURCHASE', quantity: 6 },
+        { type: 'ADJUSTMENT', quantity: 5 },
+        { type: 'ADJUSTMENT', quantity: -5 },
+      ])
+        expect((await ajustar(a, nueva(cuerpo))).status).toBe(200)
+      expect(await a.existencia()).toBe(31)
+    })
+
+    it('uno igual de hace más de 12 horas no cuenta', async () => {
+      const a = await crear()
+      await ajustar(a, nueva(entrada))
+      const createdAt = new Date(Date.now() - 12 * HORA - 60_000)
+      await prisma.rawMaterialMovement.updateMany({ where: { rawMaterialId: a.id }, data: { createdAt } })
+      await prisma.inventoryMovement.updateMany({ where: { inventory: { productId: a.id } }, data: { createdAt } })
+      expect((await ajustar(a, nueva(entrada))).status).toBe(200)
+      expect(await a.existencia()).toBe(30)
+    })
+
+    it('lo que movió otra operación (una compra, una venta, un reembolso) no cuenta: no se hizo a mano', async () => {
+      const a = await crear()
+      await ajustar(a, nueva(entrada))
+      const reference = (await prisma.menuCategory.findUniqueOrThrow({ where: { id: categoryId } })).id // un id del sistema, como el de una orden
+      await prisma.rawMaterialMovement.updateMany({ where: { rawMaterialId: a.id }, data: { reference } })
+      await prisma.inventoryMovement.updateMany({ where: { inventory: { productId: a.id } }, data: { reference } })
+      expect((await ajustar(a, nueva(entrada))).status).toBe(200)
+    })
+
+    it('sin `lastSeenMovementId` (paneles viejos, MCP) no se pregunta: no sabrían contestar', async () => {
+      const a = await crear()
+      expect((await ajustar(a, entrada)).status).toBe(200)
+      expect((await ajustar(a, entrada)).status).toBe(200)
+      expect(await a.existencia()).toBe(30)
+    })
+  })
+
+  it('🔴 una salida que tomó de dos lotes (dos movimientos) también se reconoce', async () => {
+    const a = await ingrediente()
+    const salida = nueva({ type: 'ADJUSTMENT', quantity: -12 })
+    expect((await ajustar(a, salida)).status).toBe(200)
+    await ajustar(a, nueva({ type: 'PURCHASE', quantity: 30 }))
+    expect(await prisma.rawMaterialMovement.count({ where: { rawMaterialId: a.id, quantity: { lt: 0 } } })).toBe(2)
+
+    const otra = await ajustar(a, salida)
+
+    expect([otra.status, otra.body.details?.quantity, otra.body.details?.count]).toEqual([409, -12, 1])
+    expect(await a.existencia()).toBe(38)
+  })
+})

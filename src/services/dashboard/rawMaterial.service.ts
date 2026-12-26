@@ -33,6 +33,7 @@ import {
 import { acquireRecipeCostGraphVenueLockV1, lockRecipeCostGraphsForRawMaterialUpdateV1 } from './recipe-cost-graph-lock'
 import type { PostingFence } from '../inventory/postingFence'
 import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
+import { preguntarSiEsOtroAjuste } from '../inventory/esOtroAjuste'
 import { centavos } from '../inventory/importeDelLote'
 import { modoDeLotesEnTx, repetirSiCambioElModo } from '../inventory/modoDeLotes'
 import { TOPE_DEL_IMPORTE_A_CENTAVOS, cantidadDelInventario, rechazarSiExcedeLaPrecision } from '../inventory/precisionDelInventario'
@@ -820,6 +821,13 @@ async function ajustarUnaVez(
 
   let updatedRawMaterial: RawMaterial
 
+  const esOtro = (tx: Prisma.TransactionClient) =>
+    preguntarSiEsOtroAjuste(
+      tx,
+      { rawMaterialId, type: movementType },
+      { venueId, nombre: rawMaterial.name, cantidad: data.quantity, visto: data.lastSeenMovementId },
+    )
+
   // Handle stock deductions using FIFO
   if (data.quantity < 0) {
     const deductionAmount = Math.abs(data.quantity)
@@ -830,6 +838,7 @@ async function ajustarUnaVez(
       reference: data.reference,
       createdBy: staffId,
       alRevisar: revisar,
+      antes: esOtro,
     })
     // La salida ya quedó guardada: si releer falla, se contesta con lo que ella dijo. Un 500 haría que la repitieran y saliera dos veces
     // (hz:5b427945:D1, Codex código r1 #1).
@@ -873,6 +882,7 @@ async function ajustarUnaVez(
         // renglón no acreditan dos veces (D33), ni dos regresos de la misma venta pasan de su fondo (E15/E16).
         // Y toda entrada, para leer abajo la ficha vigente.
         await leerSaldoConCandado(tx, venueId, rawMaterialId)
+        await esOtro(tx)
         // La venta nueva tiene una sola autoridad, su fondo; la de antes de la carga sigue con la regla de hoy.
         const credito =
           ventaDelRegreso && loadedAt && (await claseDeLaVenta(tx, { venueId, orderId: ventaDelRegreso, loadedAt })) === 'NUEVA'

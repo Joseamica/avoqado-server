@@ -886,10 +886,15 @@ export async function deductStockFIFO(
     prendido?: boolean
     /** El modo con que quien llama revisó lo capturado antes de abrir esta transacción: si ya es otro, no se escribe nada. */
     alRevisar?: boolean
+    /** Lo que se revisa antes de escribir, en la misma transacción («¿Es otro?», `esOtroAjuste.ts`): si lanza, no sale nada. */
+    antes?: (tx: Prisma.TransactionClient) => Promise<void>
   },
 ): Promise<any[]> {
   return await withSerializableRetry(
-    async tx => deductStockFIFOInTx(tx, venueId, rawMaterialId, quantityToDeduct, movementType, metadata),
+    async tx => {
+      await metadata.antes?.(tx)
+      return deductStockFIFOInTx(tx, venueId, rawMaterialId, quantityToDeduct, movementType, metadata)
+    },
     {
       // Serializable lo fija withSerializableRetry — no se pasa aquí.
       timeoutMs: 10_000, // 10s max (evita transacciones largas)
