@@ -3,10 +3,12 @@ import { DeviceFormFactor, FulfillmentMode, Prisma, Terminal, TerminalStatus, Te
 import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import { normalizeTerminalBrand } from '../../lib/providerDeviceCompatibility'
 import {
+  comoDarDeBaja,
   countUpdatedTerminals,
+  deleteScopedTerminal,
+  exigirSerieNoRetirada,
   lockTerminalRow,
   scopedTerminalWhere,
-  writeScopedTerminal,
   writeTerminalStatus,
 } from '../shared/terminalScopedWrites'
 import { CreateTpvBody, PaginatedTerminalsResponse, UpdateTpvBody } from '../../schemas/dashboard/tpv.schema'
@@ -17,6 +19,7 @@ import { ACTIVATABLE_TERMINAL_TYPES, type DeviceManagementDto, toDeviceManagemen
 import emailService from '../email.service'
 import { logAction } from './activity-log.service'
 import { cajaPorDefectoDelNegocio } from '../shared/cajaPorDefecto'
+import { calificacionAlNacer } from '../../utils/calificacion'
 import { subirVersionDeCajas } from '../shared/versionDeCajas'
 import { olvidarCajasAbiertas } from '../shared/cajasAbiertasEnMemoria'
 import { extrasDeLaFicha, type ExtrasDeLaFicha } from './tpvDetailExtras'
@@ -336,7 +339,7 @@ export async function updateTpv(venueId: string, tpvId: string, updateData: Upda
       id: tpvId,
       venueId: venueId,
     },
-    select: { id: true, type: true, serialNumber: true, activatedAt: true },
+    select: { id: true, type: true, status: true, serialNumber: true, activatedAt: true },
   })
 
   if (!existingTerminal) {
@@ -360,8 +363,10 @@ export async function updateTpv(venueId: string, tpvId: string, updateData: Upda
   // su propia ruta (terminals.superadmin.service). Sin esto la terminal decía «Activa» y seguía pidiendo código. Sólo el
   // superadmin: dueños y gerentes también entran aquí con `tpv:update`, y para ellos el código de activación es el candado.
   // hz:0817eb11:D6: «superadmin» lo confirma la base, no el token (24 h): quien ya no lo es no se salta el código.
-  // hz:7d798c6d:D3: y sólo él saca a una terminal de RETIRED (`writeTerminalStatus`, abajo).
-  const esSuperadmin = updateData.status !== undefined && (await esSuperadminDeLaSesion({ userId: actor.staffId, role: actor.role }))
+  // hz:7d798c6d:D3/D7: y sólo él saca a una terminal de RETIRED o le cambia la serie estando así (`writeTerminalStatus`, abajo).
+  const esSuperadmin =
+    (updateData.status !== undefined || updateData.serialNumber !== undefined) &&
+    (await esSuperadminDeLaSesion({ userId: actor.staffId, role: actor.role }))
   if (updateData.status === TerminalStatus.ACTIVE && !existingTerminal.activatedAt && esSuperadmin) {
     data.activatedAt = new Date()
     data.activatedBy = actor.staffId ?? null
@@ -375,9 +380,13 @@ export async function updateTpv(venueId: string, tpvId: string, updateData: Upda
     // El formulario reenvía la serie que ya tenía: ésa no se toca, ni siquiera para normalizarla, porque
     // la terminal se autentica con ella. Una serie NUEVA se normaliza igual que al crear la terminal.
     const requested = updateData.serialNumber.trim()
-    if (requested !== existingTerminal.serialNumber) {
+    const actual = existingTerminal.status === 'RETIRED' ? existingTerminal.serialNumber?.trim() : existingTerminal.serialNumber
+    if (requested !== actual) {
       const normalized = normalizeTerminalSerialNumber(requested, updateData.type ?? existingTerminal.type)
-      if (normalized !== existingTerminal.serialNumber) data.serialNumber = normalized
+      if (normalized !== existingTerminal.serialNumber) {
+        await exigirSerieNoRetirada(normalized, tpvId)
+        data.serialNumber = normalized
+      }
     }
   }
   const updatedFields = Object.keys(data).sort()
@@ -402,6 +411,7 @@ export async function updateTpv(venueId: string, tpvId: string, updateData: Upda
             })
           : prisma.terminal.update({ where, data }),
       `Terminal con ID ${tpvId} no encontrada en la sucursal ${venueId}.`,
+      data.serialNumber !== undefined,
     )
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
@@ -440,6 +450,7 @@ export async function createTpv(venueId: string, payload: CreateTpvBody): Promis
 
   // If serial number is provided, ensure it's unique
   if (normalizedSerialNumber) {
+    await exigirSerieNoRetirada(normalizedSerialNumber)
     const existing = await prisma.terminal.findUnique({ where: { serialNumber: normalizedSerialNumber } })
     if (existing) {
       throw new NotFoundError(`Ya existe un terminal con número de serie ${normalizedSerialNumber}`)
@@ -455,6 +466,7 @@ export async function createTpv(venueId: string, payload: CreateTpvBody): Promis
       sinCaja: (await cajaPorDefectoDelNegocio(prisma, venueId, terminalType)).sinCaja,
       status: (status as any) || TerminalStatus.INACTIVE,
       config: configSinLlaveReservada(payload.config) as any,
+      ...(await calificacionAlNacer(prisma, venueId, configSinLlaveReservada(payload.config))),
     },
   })
 
@@ -528,9 +540,10 @@ export async function createTpv(venueId: string, payload: CreateTpvBody): Promis
  *
  * @param venueId - El ID del venue.
  * @param tpvId - El ID de la terminal.
+ * @param staffId - Quién la borra: queda junto a la serie bloqueada de una RETIRED.
  * @returns void
  */
-export async function deleteTpv(venueId: string, tpvId: string): Promise<void> {
+export async function deleteTpv(venueId: string, tpvId: string, staffId?: string): Promise<void> {
   // 1. Validar parámetros de entrada
   if (!venueId) {
     throw new NotFoundError('El ID de la sucursal es requerido.')
@@ -551,11 +564,13 @@ export async function deleteTpv(venueId: string, tpvId: string): Promise<void> {
     throw new NotFoundError(`Terminal con ID ${tpvId} no encontrada en la sucursal ${venueId}.`)
   }
 
+  const salida = comoDarDeBaja(existingTerminal.status)
+
   // 3. SECURITY: No permitir eliminar terminales activadas
   // Square/Toast pattern: Terminales activadas deben ser RETIRED, no eliminadas
   // Esto previene eliminar dispositivos que tienen datos históricos importantes
   if (existingTerminal.activatedAt) {
-    throw new BadRequestError(`No se puede eliminar una terminal activada. Use el estado RETIRED para desactivar terminales en uso.`)
+    throw new BadRequestError(`No se puede eliminar una terminal que ya fue activada: se perdería su historial.${salida}`)
   }
 
   // 3b. SECURITY (device registry, 2026-07-28): tampoco se borra un dispositivo que se
@@ -571,9 +586,7 @@ export async function deleteTpv(venueId: string, tpvId: string): Promise<void> {
   // puede reconstruir. La atribución por dispositivo se pierde en silencio y para
   // siempre. Retirar (RETIRED) conserva el vínculo y logra lo mismo para el dueño.
   if (existingTerminal.selfRegistered) {
-    throw new BadRequestError(
-      `No se puede eliminar un dispositivo que se registró al iniciar sesión. Use el estado RETIRED para darlo de baja y conservar el historial de ventas.`,
-    )
+    throw new BadRequestError(`No se puede eliminar un dispositivo que se registró al iniciar sesión: se perdería su historial.${salida}`)
   }
 
   const [orderCount, paymentCount] = await Promise.all([
@@ -583,14 +596,15 @@ export async function deleteTpv(venueId: string, tpvId: string): Promise<void> {
 
   if (orderCount > 0 || paymentCount > 0) {
     throw new BadRequestError(
-      `No se puede eliminar una terminal con historial (${orderCount} órdenes, ${paymentCount} pagos). Use el estado RETIRED para darla de baja sin perder la atribución de esas ventas.`,
+      `No se puede eliminar una terminal con historial (${orderCount} órdenes, ${paymentCount} pagos): esas ventas ya no dirían en qué terminal se hicieron.${salida}`,
     )
   }
 
   // 4. Eliminar la terminal, acotada al venue con el que se leyó: si se mudó a otro negocio entre la lectura y el
   //    borrado, el negocio anterior ya no puede borrarla (auditoría de Codex, 4ª ronda, 2026-09-17).
-  await writeScopedTerminal(
-    () => prisma.terminal.delete({ where: scopedTerminalWhere(tpvId, { venueId }) }),
+  await deleteScopedTerminal(
+    tx => tx.terminal.delete({ where: scopedTerminalWhere(tpvId, { venueId }) }),
+    staffId,
     `Terminal con ID ${tpvId} no encontrada en la sucursal ${venueId}.`,
   )
 

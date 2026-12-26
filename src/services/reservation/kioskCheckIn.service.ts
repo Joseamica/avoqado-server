@@ -283,7 +283,7 @@ async function llegadaPorReto(args: {
       status: { in: ['PENDING', 'CONFIRMED'] },
       startsAt: { gte: from, lte: to },
     },
-    orderBy: { startsAt: 'asc' },
+    orderBy: [{ startsAt: 'asc' }, { status: 'desc' }], // la Confirmada antes que la Pendiente, como en el QR (hz:0e9fdf20:D15)
     select: { id: true, startsAt: true },
   })
   const target = candidates.find(r => evaluateKioskWindow({ startsAt: r.startsAt, now: args.now, noShowGraceMin }))

@@ -304,12 +304,13 @@ export async function tokenizeCard(req: Request, res: Response) {
 // ═══════════════════════════════════════════════════════════════════════════
 
 /**
- * hz:ddfcd1d0:D5: con las ventas apagadas (403) o la sucursal suspendida (400, hz:77a30fe8:D1) contesta y devuelve `true`. Directo,
- * no `throw`: el catch de `chargeWithToken` lo pasaría por parseBlumonError y la página diría otra cosa.
+ * hz:ddfcd1d0:D5: con las ventas apagadas (403), la sucursal suspendida (400, hz:77a30fe8:D1) o el canal desactivado (400,
+ * hz:5889992b:D1) contesta y devuelve `true`. Directo, no `throw`: el catch de `chargeWithToken` lo pasaría por parseBlumonError y la
+ * página diría otra cosa.
  */
-async function respondioVentasApagadas(res: Response, venueId: string): Promise<boolean> {
+async function respondioVentasApagadas(res: Response, canal: { id: string; venueId: string }): Promise<boolean> {
   try {
-    await assertVenueTakesOnlinePayments(venueId)
+    await assertVenueTakesOnlinePayments(canal.venueId, canal.id)
     return false
   } catch (error) {
     if (!(error instanceof AppError)) throw error
@@ -370,7 +371,7 @@ export async function chargeWithToken(req: Request, res: Response) {
     }
 
     // hz:ddfcd1d0:D5: antes del refresco de OAuth, para que un refresco fallido no tape el 403 con «Tarjeta vencida» (Codex r10 #3).
-    if (await respondioVentasApagadas(res, session.ecommerceMerchant.venueId)) return
+    if (await respondioVentasApagadas(res, session.ecommerceMerchant)) return
 
     const metadata = session.metadata as any
     // 🔴 El reclamo se ata a la tarjeta de ESTA solicitud: la que la página tokenizó y manda en `cardToken`. Sin ella no
@@ -434,7 +435,7 @@ export async function chargeWithToken(req: Request, res: Response) {
 
     // hz:ddfcd1d0:D5: la sesión vive hasta 24 h; si la sucursal apagó sus ventas después de abrirla, «Pagar» ya no cobra. Se revisa
     // otra vez justo antes del reclamo, después del refresco de OAuth (Codex r9 #1).
-    if (await respondioVentasApagadas(res, session.ecommerceMerchant.venueId)) return
+    if (await respondioVentasApagadas(res, session.ecommerceMerchant)) return
 
     // 🔴 Reclamo atómico ANTES de autorizar (auditoría 2026-09-30), como el cobro de ligas, y sobre ESTA tarjeta: si
     // otra tokenización la cambió, este intento no toca la fila y no cobra.

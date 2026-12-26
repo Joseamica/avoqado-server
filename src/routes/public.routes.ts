@@ -47,6 +47,7 @@ import { getPlatformUnsubscribePage, postPlatformUnsubscribe } from '../controll
 import { getPublicPrivacyNotice } from '../controllers/public/privacyNotice.public.controller'
 import { assignSerialsPublicSchema, rejectSpeiSchema } from '../schemas/public/tpvOrder.public.schema'
 import { validateRequest } from '../middlewares/validation'
+import { receiptReviewSchema } from '../schemas/public/receiptReview.schema'
 import {
   limiteContactoPorCorreo,
   limiteContactoPorIp,
@@ -296,9 +297,17 @@ router.post('/receipt/:accessKey/cfdi/whatsapp', cfdiLimit, cfdiPerKeyLimit, sen
 router.get('/receipt/:accessKey/cfdi/download', readLimit, downloadCfdiZipController)
 
 // Receipt Review routes
-router.post('/receipt/:accessKey/review', submitReviewFromReceipt)
-router.get('/receipt/:accessKey/review/status', checkReviewStatus)
-router.get('/receipt/:accessKey/review', getReviewForReceipt)
+// Tope por TICKET y no por persona: las terminales de un negocio, y sus clientes en el WiFi del local, salen por la misma IP.
+const calificacionLimit = rateLimit({
+  windowMs: 60_000,
+  max: 30,
+  keyGenerator: req => (req.params as any).accessKey ?? porVisitante(req),
+  standardHeaders: true,
+  legacyHeaders: false,
+})
+router.post('/receipt/:accessKey/review', calificacionLimit, validateRequest(receiptReviewSchema), submitReviewFromReceipt)
+router.get('/receipt/:accessKey/review/status', calificacionLimit, checkReviewStatus)
+router.get('/receipt/:accessKey/review', calificacionLimit, getReviewForReceipt)
 
 // ---- Public Reservation / Booking Routes (unauthenticated) ----
 
@@ -709,13 +718,14 @@ router.get('/venues/:venueSlug/checkout-info', readLimit, validateRequest(venueC
 // Publica porque el iPhone descarga el .pkpass sin sesion. El aislamiento no lo da
 // un token: el controlador exige que el cliente pertenezca a ESE venue.
 //
-// El codigo LOYALTY_WALLET queda en PRO sin tocar basePlan.service: el gating es
-// permitir-por-default, asi que un codigo que NO esta en PREMIUM_ONLY_CODES lo
-// obtienen PRO y PREMIUM, y FREE no. Agregarlo a esa lista lo volveria PREMIUM.
+// Pide LOYALTY_PROGRAM, el mismo codigo con el que el dueño la diseña y la prende en el panel: la
+// tarjeta va con el programa de lealtad, en el plan que lo traiga o comprado suelto. Tuvo codigo
+// propio (LOYALTY_WALLET), y como un codigo que no esta en el reparto de planes no lo trae ninguno
+// (`elPlanConcede`), se la negaba a quien paga.
 //
 // El mensaje es para el CLIENTE FINAL: el plan es del negocio, no suyo, asi que
 // nunca menciona planes ni mejoras de suscripcion.
-const requireWalletPlan = checkPublicVenueFeature('LOYALTY_WALLET', 'Este negocio todavia no tiene tarjeta digital disponible.')
+const requireWalletPlan = checkPublicVenueFeature('LOYALTY_PROGRAM', 'Este negocio todavía no tiene tarjeta digital disponible.')
 
 router.get('/venues/:venueSlug/wallet/apple/:customerId', readLimit, requireWalletPlan, walletPassController.downloadApplePass)
 

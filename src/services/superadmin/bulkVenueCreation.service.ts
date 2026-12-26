@@ -4,6 +4,9 @@ import { generateValidatedSlug } from '../../utils/slugify'
 import { Prisma, VenueType, FeeType, TerminalType, EntityType, AccountType, TransactionCardType, SettlementDayType } from '@prisma/client'
 import { assertAngelPayLoginsInVenue } from '@/lib/providerDeviceCompatibility'
 import { cajaPorDefectoDelNegocio } from '@/services/shared/cajaPorDefecto'
+import { calificacionAlNacer } from '@/utils/calificacion'
+import { serieDeUnaRetirada } from '@/services/shared/terminalScopedWrites'
+import { SERIE_DE_UNA_RETIRADA } from '@/utils/serieRetirada'
 import { formasGuardadasDeLaSerie, normalizeTerminalSerialNumber } from '@/utils/terminalSerial'
 
 // ── Types ────────────────────────────────────────────────────────────
@@ -165,6 +168,12 @@ export async function bulkCreateVenues(data: BulkCreateVenuesInput): Promise<Bul
       serialSet.add(guardada)
     }
 
+    const retirada = await serieDeUnaRetirada(allSerials.map(s => s.guardada))
+    if (retirada) {
+      const { venueIndex, terminalIndex, serial } = allSerials.find(s => s.guardada === retirada)!
+      throw new ValidationError(`${serial}: ${SERIE_DE_UNA_RETIRADA}`, venueIndex, `terminals[${terminalIndex}].serialNumber`)
+    }
+
     // Check against existing DB serials
     const existingTerminals = await prisma.terminal.findMany({
       where: { serialNumber: { in: allSerials.flatMap(s => formasGuardadasDeLaSerie(s.guardada)) } },
@@ -312,6 +321,7 @@ export async function bulkCreateVenues(data: BulkCreateVenuesInput): Promise<Bul
               brand: terminalInput.brand || null,
               model: terminalInput.model || null,
               status: 'INACTIVE',
+              ...(await calificacionAlNacer(tx, venue.id)),
             },
           })
           terminalResults.push({

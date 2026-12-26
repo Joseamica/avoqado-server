@@ -10,6 +10,7 @@ import { deshacerCancelaCuentaAjena } from '../../services/reservation/checkIn.s
 import {
   getReservationsQuerySchema,
   getAvailabilityQuerySchema,
+  getReservedTablesQuerySchema,
   getWaitlistQuerySchema,
   getStatsQuerySchema,
   getCalendarQuerySchema,
@@ -62,6 +63,13 @@ router.get(
   checkPermission('reservations:read'),
   validateRequest(z.object({ query: getAvailabilityQuerySchema })),
   controller.getAvailability,
+)
+
+router.get(
+  '/reserved-tables',
+  checkPermission('reservations:read'),
+  validateRequest(z.object({ query: getReservedTablesQuerySchema })),
+  controller.getReservedTables,
 )
 
 // ---- Settings (MUST be before /:id to avoid shadowing) ----
@@ -210,6 +218,7 @@ router.post(
 router.post('/:id/deposit-request/send', conClave, checkPermission('reservations:update'), controller.sendDepositLink)
 router.delete('/:id/deposit-request', conClave, checkPermission('reservations:update'), controller.removeDepositRequest)
 router.post('/:id/deposit-request/refund', conClave, checkPermission('reservations:cancel'), controller.refundDepositRequest)
+router.post('/:id/deposit-request/keep', conClave, checkPermission('reservations:cancel'), controller.keepDeposit)
 router.post('/:id/deposit-request/settled', conClave, checkPermission('reservations:update'), controller.settleDepositRequest)
 
 // ---- State Transitions ----

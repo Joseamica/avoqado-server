@@ -33,6 +33,7 @@ import * as connectionService from '@/services/mercado-pago/connection.service'
 import * as oauthService from '@/services/mercado-pago/oauth.service'
 import * as paymentService from '@/services/mercado-pago/payment.service'
 import type {
+  AccountRefund,
   AuthorizeCardPaymentParams,
   AuthorizationState,
   AuthorizeCardPaymentResult,
@@ -310,6 +311,10 @@ export class MercadoPagoProvider implements IEcommerceProvider {
 
   async getChargeRefunds(_merchant: EcommerceMerchantWithProvider, _paymentIntentId: string): Promise<ChargeRefunds> {
     throw new ProviderCapabilityError(PROVIDER_CODE, 'getChargeRefunds')
+  }
+
+  async listAccountRefunds(_merchant: EcommerceMerchantWithProvider, _input: { createdSince: Date }): Promise<AccountRefund[]> {
+    throw new ProviderCapabilityError(PROVIDER_CODE, 'listAccountRefunds')
   }
 
   async listDisputes(_merchant: EcommerceMerchantWithProvider, _input: { createdSince: Date }): Promise<DisputeState[]> {

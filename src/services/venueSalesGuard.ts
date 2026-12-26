@@ -44,11 +44,22 @@ export function assertVenueOperational(status: VenueStatus | undefined): void {
  * hz:77a30fe8:D1: el candado de las entradas donde un CLIENTE paga en línea: el de siempre más «suspendida o cerrada no cobra».
  * No va dentro de `assertVenueSalesEnabled` porque por ése pasan también el efectivo sin red que sube tarde y las tarjetas ya
  * aprobadas: rechazarlos perdería dinero que ya se cobró.
+ *
+ * hz:5889992b:D1: quien cobra con un canal YA guardado (el de su liga o su sesión) lo pasa, y si el dueño lo desactivó tampoco cobra: el
+ * dinero caería en la cuenta que quiso dejar. Se lee aquí, y no del que ya trae quien llama, porque pudo apagarse mientras tanto. Va con
+ * `VENUE_NOT_OPERATIONAL` porque la página de pago ya lo entiende como «no se cobró». Registrar, conciliar y devolver no pasan por aquí.
  */
-export async function assertVenueTakesOnlinePayments(venueId: string): Promise<void> {
+export async function assertVenueTakesOnlinePayments(
+  venueId: string,
+  canalId?: string,
+  siEstaApagado = 'Este pago ya no está disponible. Vuelve a empezarlo o comunícate con el negocio.',
+): Promise<void> {
   await assertVenueSalesEnabled(venueId)
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { status: true } })
   assertVenueOperational(venue?.status)
+  if (!canalId) return
+  const canal = await prisma.ecommerceMerchant.findUnique({ where: { id: canalId }, select: { active: true } })
+  if (canal?.active === false) throw new BadRequestError(siEstaApagado, 'VENUE_NOT_OPERATIONAL')
 }
 
 /**

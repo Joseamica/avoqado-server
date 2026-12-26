@@ -145,6 +145,7 @@ export const getTerminalById = async (req: Request, res: Response, next: NextFun
 export const createTerminal = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { venueId, serialNumber, name, type, brand, model, assignedMerchantIds, generateActivationCode, configOverrides } = req.body
+    const { unblockRetiredSerial } = req.body
 
     // Audit actor — `authContext` is set by authenticateToken middleware.
     const staffId = req.authContext!.userId
@@ -160,6 +161,7 @@ export const createTerminal = async (req: Request, res: Response, next: NextFunc
       generateActivationCode,
       staffId,
       configOverrides,
+      serieBloqueada: unblockRetiredSerial ? 'desbloquear' : 'avisar',
     })
 
     const message =

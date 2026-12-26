@@ -1424,6 +1424,8 @@ model VenueSettings {
   badReviewThreshold  Int      @default(3)
   badReviewAlertRoles String[] @default(["OWNER", "ADMIN", "MANAGER"])
   googleReviewLink    String? // Raw: full Google review URL OR bare Place ID (normalized to a writereview URL on read)
+  /// Lo que se le pregunta al cliente ya pagado, en la segunda pantalla y en su ticket (Pro). null = la de fábrica de cada pantalla.
+  reviewQuestion      String?
 
   // Inventory
   trackInventory    Boolean       @default(false)
@@ -1963,32 +1965,22 @@ model StaffPasskey {
 /// Venue-specific role permission configurations.
 /// Allows OWNER and ADMIN to customize default permissions for each role.
 model VenueRolePermission {
-  id                String    @id @default(cuid())
-  venueId           String
-  venue             Venue     @relation(fields: [venueId], references: [id], onDelete: Cascade)
-  role              StaffRole
-  /// Lo que este venue AGREGA sobre los permisos de fábrica del rol. Es aditivo a
-  /// propósito: así, cuando la plataforma le suma permisos nuevos a un rol, los venues
-  /// que ya habían personalizado también los reciben en vez de quedarse congelados en la
-  /// lista del día que la guardaron (ver el test "keeps new OWNER defaults…", a3625d37).
-  permissions       String[] // Custom permissions array: ["menu:read", "orders:create", ...]
-  /// Lo que este venue QUITA. Va aparte de `permissions` porque un solo campo no puede
-  /// decir las dos cosas: si la lista guardada fuera "todo lo que el rol tiene", quitar
-  /// funcionaría pero el venue dejaría de recibir los permisos nuevos. Con el campo
-  /// separado funcionan las dos.
-  ///
-  /// Se resta ANTES de expandir dependencias, no después: si un permiso que el rol
-  /// conserva IMPLICA al excluido, el excluido vuelve — y el dashboard lo muestra como
-  /// "viene incluido en X" en vez de mentir. Decisión del founder (2026-08-18): lo
-  /// incluido no se quita por separado, pero se ve.
-  deniedPermissions String[]  @default([])
-  /// «Permisos como Square» (hz:e255fb63:D3): la LISTA EXACTA de lo que el rol puede, tal como la dejó el editor de «Roles y
-  /// permisos» (o la migración que convierte las filas de hoy). Vale sólo si `exactSince` tiene fecha; entonces `permissions` y
-  /// `deniedPermissions` no se leen. Sin dependencias ni negaciones al evaluar: un permiso nuevo empieza apagado (salvo `*:*` y
-  /// los comodines que lo cubran). Se lee SÓLO con el lector único `src/lib/permisosDelRol.ts`.
-  exactPermissions  String[]  @default([])
-  /// Desde cuándo la fila es lista exacta. Desde la fase 3c la base exige fecha (CHECK que Prisma no modela): ya no hay heredadas.
-  exactSince        DateTime?
+  id               String    @id @default(cuid())
+  venueId          String
+  venue            Venue     @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  role             StaffRole
+  /// LA lista de lo que el puesto puede en este negocio, tal como se ve en «Roles y permisos» («Permisos como Square»,
+  /// hz:e255fb63:D3). Sin dependencias ni negaciones al evaluar: un permiso nuevo empieza apagado (salvo `*:*` y los comodines
+  /// que lo cubran). Se lee SÓLO con el lector único `src/lib/permisosDelRol.ts`.
+  exactPermissions String[]  @default([])
+
+  /// 🔴 Las tres columnas del cálculo viejo (hz:a3cf9914:D29, fase 6 paso 1): nadie las lee ni las escribe. Siguen aquí con
+  /// `@ignore` y no borradas para que el cliente de Prisma no las nombre (el servidor de este paso atiende mientras una
+  /// publicación posterior las borra) y para que ninguna otra rama genere sola el `DROP COLUMN`. La base las llena con su valor
+  /// por omisión: el servidor ANTERIOR lee esas filas como lista exacta si hay que regresar. No les quites el `@ignore`.
+  permissions       String[]  @default([]) @ignore
+  deniedPermissions String[]  @default([]) @ignore
+  exactSince        DateTime? @default(now()) @ignore
 
   // Audit trail
   modifiedBy String
@@ -5665,6 +5657,8 @@ model Payment {
   // Commission System
   commissionCalculations CommissionCalculation[]
   creditPackPurchase     CreditPackPurchase?     @relation("CreditPackPurchasePayment")
+  /// hz:866db0a4:D5: los reembolsos a la tarjeta de un cobro de liga de pago.
+  cardRefunds            OnlineOrderCardRefund[]
 
   // Webhook reconciliation: Blumon TPV (and other providers) post webhooks that
   // we link back to Payments here. One Payment can have multiple events (initial
@@ -6628,6 +6622,21 @@ model Review {
   @@index([paymentId]) // ✅ Nuevo índice
   @@index([servedById]) // ✅ Nuevo índice
   @@index([venueId, createdAt])
+}
+
+/// La serie de una terminal «Retirada» que alguien borró: bloqueada hasta que un superadmin la libera (hz:7d798c6d:D7). La escribe el
+/// disparador de "Terminal" (migración 20261225130000); el código sólo pone quién la borró, y la quita al desbloquearla.
+/// Sin relaciones a propósito: sobrevive a su sucursal.
+model RetiredTerminalSerial {
+  /// `terminalIdentityKey` de la serie.
+  serialKey      String   @id
+  serialNumber   String
+  terminalId     String
+  venueId        String
+  venueName      String?
+  organizationId String?
+  deletedById    String?
+  deletedAt      DateTime
 }
 
 // ==========================================
@@ -8001,8 +8010,8 @@ model PlatformSettings {
   /// Destinatarios internos de los avisos del alta (vacío = ninguno).
   avisosDelAltaCorreos String[] @default([])
 
-  /// «Permisos como Square» (fase 3): cuándo se convirtieron todos los puestos a lista exacta. Marca de un solo sentido: la pone el
-  /// script de la migración, o la migración 3c donde faltaba; con fecha, el editor nuevo guarda `cambios` (`escrituraAbierta`).
+  /// «Permisos como Square» (fase 3): cuándo se convirtieron todos los puestos a lista exacta. Marca de un solo sentido: la puso la
+  /// migración 3c donde faltaba; con fecha, el editor nuevo guarda `cambios` (`escrituraAbierta`).
   listasExactasDesde DateTime?
 
   updatedAt   DateTime @updatedAt
@@ -16377,12 +16386,14 @@ model Reservation {
   depositRequestedAt  DateTime?
   /// Cuándo aceptó WhatsApp el envío de la liga de ese anticipo. Nulo = sin enviar.
   depositLinkSentAt   DateTime?
-  /// Cuándo dijo el personal que ese anticipo ya se descontó en la caja. Nulo = no se ha dicho.
+  /// Cuándo dijo el personal que lo pagado en línea ya se descontó en la caja, lo haya pedido el personal o se haya pagado al reservar
+  /// (hz:0e9fdf20:D4). Nulo = no se ha dicho.
   depositSettledAt    DateTime?
   idempotencyKey      String?        @unique
-  /// Lo que la clienta aceptó al reservar una cita en línea: { v, total, hoy, enLaCita, precioVariable } en pesos (texto
-  /// exacto). El correo y «Tu Reservación» lo leen tal cual, sin recalcular con precios que cambiaron después
-  /// (hz:cf6cbc51:D1, founder 6-dic). Nulo en reservas del panel, con créditos, de clase o si el personal cambió servicios.
+  /// Lo que el cliente aceptó al reservar en línea una cita o una clase pagada: { v, total, hoy, enLaCita, precioVariable } en
+  /// pesos (texto exacto). El correo y «Tu Reservación» lo leen tal cual, sin recalcular con precios que cambiaron después
+  /// (hz:cf6cbc51:D1, founder 6-dic). También dice si pagó todo al reservar (`pagoTodoAlReservar`, hz:0e9fdf20:D4). Nulo en
+  /// reservas del panel, con créditos, de mesa o si el personal cambió servicios.
   cobroAceptado       Json?
 
   // Stripe Connect routing — pinned at checkout-mint time so refunds and
@@ -16480,6 +16491,8 @@ model Reservation {
   changedFrom            Reservation? @relation("ReservationClassChange")
   // hz:ea4f509b:D2 (dirección B, 7-dic): la llave del cambio de clase que creó ESTA reserva. La pantalla manda una por cambio y la
   // repite sólo al reintentar; repetir con la misma llave es «listo» con esta reserva. null = sin cambio, o pantalla sin llave.
+  // hz:dfe25992:D31: en una cita es el apartado (`SlotHold.id`) con que la clienta la movió por última vez desde su liga: esa misma
+  // confirmación, si llega otra vez, es «listo» (su apartado ya se gastó). Sin huella: un apartado vale para una sola hora.
   changeRequestKey       String?
   // Codex r9 #4–#6 (como Stripe): la huella de lo que se pidió con esa llave (la reserva vista, la clase, la hora que se vio y los
   // lugares). La misma llave con otra huella es otro pedido: 409 CHANGE_KEY_REUSED.
@@ -23392,12 +23405,21 @@ enum OnlineOrderCardRefundStatus {
 /// Fase 2 (T10): una devolución a la tarjeta de un pedido en línea. Stripe es la fuente de verdad; el renglón REFUND del libro
 /// nace sólo con `succeeded` (por `issueRefund`, llave `oocr_<id>`) y nunca se edita.
 model OnlineOrderCardRefund {
-  id       String            @id @default(cuid())
+  id       String             @id @default(cuid())
   venueId  String
-  chargeId String
-  charge   OnlineOrderCharge @relation(fields: [chargeId], references: [id], onDelete: Restrict)
+  /// De quién es: el cargo de un pedido en línea (`chargeId`) o el cobro de una liga de pago (`paymentId`). Siempre uno y sólo uno (CHECK).
+  chargeId String?
+  charge   OnlineOrderCharge? @relation(fields: [chargeId], references: [id], onDelete: Restrict)
 
-  /// La llave idempotente del cliente (única por cargo).
+  /// hz:866db0a4:D5: sólo ligas de pago. Un pedido en línea deja las tres en null.
+  paymentId        String?
+  payment          Payment? @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  /// La cuenta de Stripe que cobró, tomada al decidir (`MerchantSnapshot`): si el canal cambia de cuenta, el reembolso sigue en la suya.
+  merchantSnapshot Json?
+  /// Lo que se escogió al decidir y se anota cuando Stripe confirma: renglones, reposición y propina (centavos).
+  detalle          Json?
+
+  /// La llave idempotente del cliente (única por cargo o por cobro).
   key         String
   amountCents Int
   /// `RefundReason` de `refund.dashboard.service` (validado en la frontera).
@@ -23432,6 +23454,8 @@ model OnlineOrderCardRefund {
   updatedAt DateTime @updatedAt
 
   @@unique([chargeId, key])
+  /// Además (migración): un solo reembolso en camino por cobro de liga, índice único parcial sobre `paymentId`.
+  @@unique([paymentId, key])
   @@index([status, nextCheckAt])
 }
 
@@ -23447,7 +23471,7 @@ model OnlineOrderCardRefundReversal {
   failureReason  String?
   detectedAt     DateTime
 
-  /// Sólo `CASH` | `BANK_TRANSFER`.
+  /// `CASH` | `BANK_TRANSFER`; en una liga de pago, también `CREDIT_CARD`: el negocio lo devolvió a la tarjeta directo en su Stripe.
   resolvedMethod    PaymentMethod?
   resolvedByStaffId String?
   resolvedAt        DateTime?

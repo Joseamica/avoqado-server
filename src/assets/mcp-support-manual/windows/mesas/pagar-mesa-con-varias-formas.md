@@ -12,7 +12,7 @@ gateKind: FEATURE
 money: true
 versionMin: 2.25.65
 sourceRepo: avoqado-android
-sourceRef: 62fa489e14ede6bbaf8f8be2de3533dd87c7df83
+sourceRef: 7d6ae5220613c443e2a39336672e5baa336ab036
 deviceTested: 2026-12-23
 keywords:
   - cobrar la mesa de otro mesero
@@ -45,6 +45,8 @@ keywords:
   - pídele que la cobre él
   - me pide código para cobrar una mesa
   - no salen las teclas
+  - pagado en línea en la mesa
+  - ajustes en el ticket
 ---
 
 ## Antes de empezar
@@ -64,6 +66,7 @@ Desde *Mesas*, abre la cuenta y toca *Pagar*. Si aún hay productos sin enviar, 
 
 - *¿Qué es Saldo de la mesa?* Si preparas $20 de una mesa de $120, *Por pagar* dice $100 y arriba aparece *Saldo de la mesa* con los $120 que la mesa debe todavía, hasta que cobres.
 - *Cobré un abono y el cliente se fue*. La mesa queda abierta con lo que falta y el pago dice ✓ *Pagado*. Puedes salir y volver a *Pagar*; si no tocaste *Listo*, el aviso del cambio sigue ahí.
+- *En Pagos dice «Pagado en línea» y yo no lo cobré*. La mesa es de una cita y el cliente ya pagó esa parte en línea. *Por pagar* ya la trae descontada: cobra sólo lo que falta. También sale así en la pantalla final y en el ticket. En una versión anterior a la 2.25.88 dice *Aún no hay pagos.* y, al final, *Ajustes*; lo que se cobra es lo mismo.
 - *Quiero poner $20 pero la cuenta trae $20 de propina*. En una cuenta de $100 de consumo más $20 de propina, puedes preparar $20 en efectivo y $100 con tarjeta. La tarjeta cubre los $80 de consumo restantes y los $20 de propina. Revisa los pagos antes de finalizar.
 - *No me deja tocar Efectivo*. Revisa la casilla *Recibí en efectivo*: si dice *Falta*, lo que escribiste es menos que el pago. Corrígelo o toca otro billete. Para cobrar el importe exacto, toca la casilla y bórrala con *C*.
 - *Dos personas pagaron en efectivo y no sé a quién le toca el cambio*. *Entrega el cambio de cada pago* lista un cambio por persona con lo que pagó y con cuánto pagó. Entrega cada uno y toca *Listo*.

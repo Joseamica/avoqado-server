@@ -185,6 +185,7 @@ async function guardarCitaPorPagar(a: AbrirCitaPorPagar, holdId: string) {
     requestedSuccessUrl: a.requestedSuccessUrl,
     requestedCancelUrl: a.requestedCancelUrl,
     reservationId: ensayo.reservationId,
+    cancelSecret: ensayo.cancelSecret,
   })
 
   // 4. Apartar, en el orden de candados del alta: primero la agenda del negocio, luego el apartado.
@@ -399,6 +400,9 @@ export async function fichaPendiente(
     // hz:0e9fdf20:D1: el depósito de aquí es el de reservar en línea, no uno que pidió el personal.
     depositRequestedByStaff: false,
     depositPayable: { ok: false, motivo: 'NOT_REQUESTED' },
+    // hz:0e9fdf20:D4: lo mismo que dirá su página ya reservada; sin pagar no hay nada que decidir.
+    depositForfeitHours: settings.cancellation.forfeitDeposit ? (settings.cancellation.minHoursBeforeStart ?? 0) : null,
+    depositPendingDecision: false,
     aPagarEnLaCita: enLaCitaAceptado(contexto.cobroAceptado, status, null),
     cancellation: {
       allowed: espera,

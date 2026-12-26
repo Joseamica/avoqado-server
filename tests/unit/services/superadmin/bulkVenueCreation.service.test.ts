@@ -13,6 +13,7 @@ const mockPrisma = {
   venue: {
     create: jest.fn(),
     findMany: jest.fn(),
+    findUnique: jest.fn().mockResolvedValue({ type: 'RESTAURANT' }),
   },
   venueSettings: {
     create: jest.fn(),
@@ -34,6 +35,7 @@ const mockPrisma = {
     findMany: jest.fn(),
   },
   $transaction: jest.fn(),
+  $queryRaw: jest.fn(async () => []), // ninguna de esas series es de una terminal retirada
 }
 
 jest.mock('../../../../src/utils/prismaClient', () => ({

@@ -1,4 +1,5 @@
 import express, { type NextFunction, type Request, type Response } from 'express'
+import { listaExacta } from '@tests/__helpers__/listaExacta'
 import request from 'supertest'
 
 import { prismaMock } from '@tests/__helpers__/setup'
@@ -75,7 +76,7 @@ const DUENOS_DE_ORG = new Set(['org-owner'])
 const SUPERADMINS = new Set(['super-1'])
 
 /** Lo que el venue personalizó por rol (`VenueRolePermission`): se cambia por prueba. */
-let personalizacion: Record<string, { permissions: string[]; deniedPermissions: string[] }> = {}
+let personalizacion: Record<string, { exactPermissions: string[] }> = {}
 
 function makeApp() {
   const app = express()
@@ -179,7 +180,7 @@ describe.each([
   })
 
   it('🔴 si el negocio le QUITÓ el permiso al dueño, el dueño tampoco puede', async () => {
-    personalizacion.OWNER = { permissions: [], deniedPermissions: ['tpv-factory-reset:execute'] }
+    personalizacion.OWNER = listaExacta('OWNER', [], ['tpv-factory-reset:execute'])
 
     const res = await post(ruta, como('owner-a', 'OWNER'), { command: 'FACTORY_RESET' })
 
@@ -189,7 +190,7 @@ describe.each([
   })
 
   it('es por PERMISO, no por nombre de rol: si el negocio se lo da al ADMIN, el ADMIN puede', async () => {
-    personalizacion.ADMIN = { permissions: ['tpv-factory-reset:execute'], deniedPermissions: [] }
+    personalizacion.ADMIN = listaExacta('ADMIN', ['tpv-factory-reset:execute'])
 
     const res = await post(ruta, como('admin-a', 'ADMIN'), { command: 'FACTORY_RESET' })
 
@@ -235,7 +236,7 @@ describe('POST /venues/:venueId/tpv-commands (registro de comandos, hoy sólo SU
 
   it('🔴 un ADMIN al que el negocio le dio `tpv-commands:write` sigue SIN poder borrar de fábrica', async () => {
     // El PIN de 4 dígitos que pide el esquema no se valida contra nada: no es una barrera.
-    personalizacion.ADMIN = { permissions: ['tpv-commands:write'], deniedPermissions: [] }
+    personalizacion.ADMIN = listaExacta('ADMIN', ['tpv-commands:write'])
 
     const res = await post(ruta, como('admin-a', 'ADMIN'), borrado)
 
@@ -245,7 +246,7 @@ describe('POST /venues/:venueId/tpv-commands (registro de comandos, hoy sólo SU
   })
 
   it('…y con ese mismo permiso sí manda un LOCK', async () => {
-    personalizacion.ADMIN = { permissions: ['tpv-commands:write'], deniedPermissions: [] }
+    personalizacion.ADMIN = listaExacta('ADMIN', ['tpv-commands:write'])
 
     const res = await post(ruta, como('admin-a', 'ADMIN'), { terminalId: TERMINAL.id, commandType: 'LOCK' })
 
@@ -254,7 +255,7 @@ describe('POST /venues/:venueId/tpv-commands (registro de comandos, hoy sólo SU
   })
 
   it('el dueño con `tpv-commands:write` sí puede borrar de fábrica por aquí', async () => {
-    personalizacion.OWNER = { permissions: ['tpv-commands:write'], deniedPermissions: [] }
+    personalizacion.OWNER = listaExacta('OWNER', ['tpv-commands:write'])
 
     const res = await post(ruta, como('owner-a', 'OWNER'), borrado)
 
@@ -285,7 +286,7 @@ describe('POST /venues/:venueId/tpv-commands/:commandId/retry (re-arma un comand
   }
 
   it('🔴 un ADMIN con `tpv-commands:write` NO puede re-armar un FACTORY_RESET', async () => {
-    personalizacion.ADMIN = { permissions: ['tpv-commands:write'], deniedPermissions: [] }
+    personalizacion.ADMIN = listaExacta('ADMIN', ['tpv-commands:write'])
     comandoFallido('FACTORY_RESET')
 
     const res = await post(ruta, como('admin-a', 'ADMIN'), {})
@@ -297,7 +298,7 @@ describe('POST /venues/:venueId/tpv-commands/:commandId/retry (re-arma un comand
   })
 
   it('…pero sí re-arma un LOCK', async () => {
-    personalizacion.ADMIN = { permissions: ['tpv-commands:write'], deniedPermissions: [] }
+    personalizacion.ADMIN = listaExacta('ADMIN', ['tpv-commands:write'])
     comandoFallido('LOCK')
 
     const res = await post(ruta, como('admin-a', 'ADMIN'), {})
@@ -307,7 +308,7 @@ describe('POST /venues/:venueId/tpv-commands/:commandId/retry (re-arma un comand
   })
 
   it('el dueño con `tpv-commands:write` sí re-arma el FACTORY_RESET', async () => {
-    personalizacion.OWNER = { permissions: ['tpv-commands:write'], deniedPermissions: [] }
+    personalizacion.OWNER = listaExacta('OWNER', ['tpv-commands:write'])
     comandoFallido('FACTORY_RESET')
 
     const res = await post(ruta, como('owner-a', 'OWNER'), {})

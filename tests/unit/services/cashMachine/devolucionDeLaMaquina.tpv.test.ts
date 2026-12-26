@@ -304,7 +304,7 @@ describe('🔴 H7 (Codex servidor r5): lo pagado con saldo en la TPV — la matr
     await expect(refundService.recordRefund(VENUE, cuerpo(16000) as any, 'staff-1', undefined, 'payments:refund')).rejects.toMatchObject({
       statusCode: 400,
       code: 'NO_ADMITIDO_EN_ESTA_ENTRADA',
-      message: expect.stringMatching(/reservación/),
+      message: expect.stringMatching(/desde su cita, con «Devolver depósito»/),
     })
     expect(transacciones).toBe(0)
   })

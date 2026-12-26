@@ -421,8 +421,14 @@ describe('D1 · la llegada con el anticipo que pidió el personal (integration, 
   const DESCONTADO = { total: 350, enLinea: [300], falta: 50 }
 
   describe.each(TODAS)('por %s', (_puerta, puerta) => {
-    it('con su anticipo pagado: UNA cuenta con «Pagado en línea» y por cobrar el resto; repetir el toque no abre otra', async () => {
-      const { c, tocar } = await llegaPor(puerta, { ...pedido(), ...cobrado() })
+    it.each<[string, () => Extra]>([
+      ['con su anticipo pagado', () => ({ ...pedido(), ...cobrado() })],
+      [
+        'con el depósito que pagó al reservar en línea (hz:0e9fdf20:D4)',
+        () => ({ depositAmount: pesos(300), ...cobrado(), ...conLiga('PAID') }),
+      ],
+    ])('%s: UNA cuenta con «Pagado en línea» y por cobrar el resto; repetir el toque no abre otra', async (_caso, extra) => {
+      const { c, tocar } = await llegaPor(puerta, extra())
 
       const r = await tocar()
       const otraVez = await tocar()
@@ -534,16 +540,18 @@ describe('D1 · la llegada con el anticipo que pidió el personal (integration, 
     })
 
     it.each([
-      ['sin anticipo', () => ({}), 350, []],
-      ['con el depósito de su reserva en línea pagado', () => ({ depositAmount: pesos(300), ...cobrado(), ...conLiga('PAID') }), 50, [300]],
-      ['con ese depósito por pagar', () => ({ depositAmount: pesos(300), depositStatus: 'PENDING', ...conLiga('PENDING') }), 350, []],
-    ] as Array<[string, () => Extra, number, number[]]>)('%s: igual que antes', async (_caso, extra, falta, enLinea) => {
+      ['sin anticipo', () => ({})],
+      [
+        'con el depósito de su reserva en línea por pagar',
+        () => ({ depositAmount: pesos(300), depositStatus: 'PENDING', ...conLiga('PENDING') }),
+      ],
+    ] as Array<[string, () => Extra]>)('%s: igual que antes', async (_caso, extra) => {
       const { c, tocar } = await llegaPor(puerta, extra())
 
       const r = await tocar()
       await tocar()
 
-      expect(await cuentas(c.id)).toEqual(puerta.abreSiempre ? [{ id: r.orderId, total: 350, enLinea, falta }] : [])
+      expect(await cuentas(c.id)).toEqual(puerta.abreSiempre ? [{ id: r.orderId, total: 350, enLinea: [], falta: 350 }] : [])
       if (!puerta.abreSiempre) expect(r.orderId ?? null).toBeNull()
       expect(await leer(c.id)).toMatchObject({ status: 'CHECKED_IN' })
       nadieLlamoAStripe()
@@ -732,5 +740,23 @@ describe('D1 · la llegada con el anticipo que pidió el personal (integration, 
         nadieLlamoAStripe()
       })
     })
+  })
+
+  // hz:0e9fdf20:D15 (auditoría r2 #1): apartó en línea sin pagar y RECEPCIÓN le dio otro lugar. Si el kiosco marcaba el que no pagó, ya no
+  // se soltaba al vencer su pago y ella ocupaba dos.
+  it.each(['el QR fijo', 'el QR de un solo uso'])('con dos lugares a la misma hora, %s marca el confirmado', async puerta => {
+    const sinPagar = await cita({
+      status: 'PENDING',
+      channel: 'WEB',
+      depositAmount: pesos(350),
+      depositStatus: 'PENDING',
+      ...conLiga('PENDING'),
+    })
+    const { customerId, startsAt } = sinPagar
+    const suLugar = await cita({ customerId, startsAt })
+    await (
+      await PUERTAS[puerta].tocar(sinPagar)
+    )()
+    expect([(await leer(suLugar.id)).status, (await leer(sinPagar.id)).status]).toEqual(['CHECKED_IN', 'PENDING'])
   })
 })

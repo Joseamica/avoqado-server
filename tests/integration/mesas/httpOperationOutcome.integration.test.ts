@@ -374,7 +374,7 @@ test('PermissionSet replaces MANAGER defaults and grants VIEWER delegation expli
   }
 })
 
-test('VenueRolePermission deniedPermissions removes default delegation', async () => {
+test('VenueRolePermission list without the permission removes default delegation', async () => {
   const input = await fixture()
   const where = { venueId_role: { venueId, role: 'MANAGER' as const } }
   const prior = await prisma.venueRolePermission.findUnique({ where })
@@ -390,13 +390,7 @@ test('VenueRolePermission deniedPermissions removes default delegation', async (
     if (prior) {
       await prisma.venueRolePermission.update({
         where,
-        data: {
-          permissions: prior.permissions,
-          deniedPermissions: prior.deniedPermissions,
-          exactPermissions: prior.exactPermissions,
-          exactSince: prior.exactSince,
-          modifiedBy: prior.modifiedBy,
-        },
+        data: { exactPermissions: prior.exactPermissions, modifiedBy: prior.modifiedBy },
       })
     } else {
       await prisma.venueRolePermission.delete({ where })
@@ -1565,13 +1559,7 @@ test('HTTP resolve current VenueRolePermission denial blocks otherwise delegated
     if (prior) {
       await prisma.venueRolePermission.update({
         where,
-        data: {
-          permissions: prior.permissions,
-          deniedPermissions: prior.deniedPermissions,
-          exactPermissions: prior.exactPermissions,
-          exactSince: prior.exactSince,
-          modifiedBy: prior.modifiedBy,
-        },
+        data: { exactPermissions: prior.exactPermissions, modifiedBy: prior.modifiedBy },
       })
     } else {
       await prisma.venueRolePermission.delete({ where })

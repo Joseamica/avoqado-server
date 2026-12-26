@@ -1,23 +1,10 @@
 /**
  * Quitar un permiso nunca concede otro — también en `getUserAccess` y en el guard del MCP.
  *
- * ── El defecto (auditoría de Codex de la rama, 15-oct-2026, P1-3) ─────────────────────
- *
- * `getEffectiveRolePermissions` ya recortaba lo que sobrevive a las exclusiones a lo que la base
- * concedía (commit 617bf0250). Pero `getUserAccess` le volvía a pasar `resolvePermissions` a ESE
- * resultado, y la segunda vuelta de dependencias devolvía lo que el recorte había quitado:
- *
- *   VIEWER + permissions=["orders:*"]                            → inventory:read = false
- *   VIEWER + permissions=["orders:*"] + denied=["orders:print"]  → inventory:read = TRUE
- *
- * `getUserAccess` alimenta al dashboard (`can()`), a las apps y a la autorización del MCP
- * (`createGuard(...).requirePermission`), incluida la lectura de inventario y costos.
- *
  * ── La regla ──────────────────────────────────────────────────────────────────────────
  *
  * La lista de `getUserAccess` es EXACTAMENTE la que usa `checkPermission` para autorizar
- * (`resolveStaffVenuePermissions`): una sola regla, sin volver a expandir. Para los roles por
- * defecto sin personalizar, lo que concede es IDÉNTICO a lo de antes (prueba de regresión abajo).
+ * (`resolveStaffVenuePermissions`): una sola regla, sin volver a expandir.
  */
 import { StaffRole } from '@prisma/client'
 
@@ -27,15 +14,10 @@ jest.mock('@/services/access/feature-metadata.service', () => ({
   getFeatureMetadataForVenue: jest.fn(async () => ({})),
 }))
 
+import { listaExacta } from '@tests/__helpers__/listaExacta'
 import { getUserAccess, hasPermission as accesoConcede, type UserAccess } from '@/services/access/access.service'
 import { createGuard } from '@/mcp/guard'
-import {
-  INDIVIDUAL_PERMISSIONS_BY_RESOURCE,
-  getAllValidPermissions,
-  getEffectiveRolePermissions,
-  permissionListGrants,
-  resolvePermissions,
-} from '@/lib/permissions'
+import { INDIVIDUAL_PERMISSIONS_BY_RESOURCE, getAllValidPermissions } from '@/lib/permissions'
 import { resolveStaffVenuePermissions } from '@/lib/resolveEffectivePermissions'
 
 const USUARIO = 'staff-1'
@@ -46,7 +28,7 @@ const ROLES = Object.values(StaffRole).filter(r => r !== StaffRole.SUPERADMIN)
 const RECURSOS = Object.keys(INDIVIDUAL_PERMISSIONS_BY_RESOURCE)
 
 /** Lo que el venue personalizó para el rol de la persona (`VenueRolePermission`). */
-let personalizacion: { permissions: string[]; deniedPermissions: string[] } | null = null
+let personalizacion: { exactPermissions: string[] } | null = null
 let rolEnLaSucursal: StaffRole = StaffRole.VIEWER
 let conjuntoDePermisos: string[] | null = null
 
@@ -71,9 +53,9 @@ beforeEach(() => {
   prismaMock.staff.findUnique.mockResolvedValue({ active: true } as any)
 })
 
-async function acceso(rol: StaffRole, permissions: string[] | null, deniedPermissions: string[] | null): Promise<UserAccess> {
+async function acceso(rol: StaffRole, agregados: string[] | null, quitados: string[] | null): Promise<UserAccess> {
   rolEnLaSucursal = rol
-  personalizacion = permissions || deniedPermissions ? { permissions: permissions ?? [], deniedPermissions: deniedPermissions ?? [] } : null
+  personalizacion = agregados || quitados ? listaExacta(rol, agregados ?? [], quitados ?? []) : null
   return getUserAccess(USUARIO, VENUE)
 }
 
@@ -127,9 +109,7 @@ describe('una sola regla: la lista de getUserAccess ES la que usa checkPermissio
       const access = await acceso(rol, permissions, denied)
       const loQueAutorizaCheckPermission = resolveStaffVenuePermissions(
         { role: rol },
-        permissions || denied
-          ? { permissions: permissions ?? [], deniedPermissions: denied ?? [], exactPermissions: [], exactSince: null }
-          : null,
+        permissions || denied ? listaExacta(rol, permissions ?? [], denied ?? []) : null,
       )
       expect([...access.corePermissions].sort()).toEqual([...loQueAutorizaCheckPermission].sort())
     }
@@ -141,7 +121,6 @@ describe('una sola regla: la lista de getUserAccess ES la que usa checkPermissio
     const access = await acceso(StaffRole.CASHIER, null, null)
 
     expect([...access.corePermissions].sort()).toEqual(['orders:create', 'orders:read'])
-    expect(Array.from(resolvePermissions(conjuntoDePermisos)).length).toBeGreaterThan(2) // lo que antes se le sumaba
     expect(access.listaExacta).toBe(true)
   })
 })
@@ -172,24 +151,5 @@ describe('invariante: quitar nunca concede, en getUserAccess y en el guard del M
       }
     }
     expect(violaciones).toEqual([])
-  })
-})
-
-describe('regresión: roles por defecto SIN exclusiones conceden lo mismo que antes', () => {
-  /**
-   * «Antes» = la fórmula vieja de getUserAccess: `resolvePermissions(getEffectiveRolePermissions(...))`,
-   * o sea dos vueltas de dependencias. Para los defaults sólo difería en una cadena redundante
-   * (`features:write` en ADMIN y OWNER, que ya la conceden por su `features:*`).
-   */
-  it.each(ROLES)('%s: mismo veredicto para cada permiso del catálogo, y la lista sólo pierde cadenas redundantes', async rol => {
-    const ahora = await acceso(rol, null, null)
-    const antes: UserAccess = { ...ahora, corePermissions: Array.from(resolvePermissions(getEffectiveRolePermissions(rol, null, null))) }
-
-    const distintos = CATALOGO.filter(p => accesoConcede(ahora, p) !== accesoConcede(antes, p))
-    expect(distintos).toEqual([])
-
-    const perdidas = antes.corePermissions.filter(p => !ahora.corePermissions.includes(p))
-    expect(perdidas.filter(p => !permissionListGrants(ahora.corePermissions, p))).toEqual([])
-    expect(ahora.corePermissions.filter(p => !antes.corePermissions.includes(p))).toEqual([])
   })
 })

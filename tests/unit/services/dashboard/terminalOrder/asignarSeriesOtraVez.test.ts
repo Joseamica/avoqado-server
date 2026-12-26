@@ -13,6 +13,7 @@ jest.mock('@/services/email.service', () => ({
 }))
 jest.mock('@/services/dashboard/terminalOrder/puedeSalir', () => ({ porQueNoSale: jest.fn(async () => null) }))
 jest.mock('@/services/shared/cajaPorDefecto', () => ({ cajaPorDefectoDelNegocio: jest.fn(async () => ({ sinCaja: false })) }))
+jest.mock('@/utils/calificacion', () => ({ calificacionAlNacer: jest.fn(async () => ({})) }))
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
 
 import prisma from '@/utils/prismaClient'
@@ -48,7 +49,8 @@ beforeEach(() => {
   findFirst.mockResolvedValue(null)
   mockCorreo.mockResolvedValue(true)
   db.terminalOrder.findUnique.mockImplementation(async () => pedido)
-  db.$transaction.mockImplementation((cb: any) => cb({ terminal: { findFirst, createMany }, terminalOrder: { update } }))
+  const $queryRaw = async () => [] // ninguna de esas series es de una terminal retirada
+  db.$transaction.mockImplementation((cb: any) => cb({ terminal: { findFirst, createMany }, terminalOrder: { update }, $queryRaw }))
 })
 
 const PAX = [

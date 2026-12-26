@@ -19,9 +19,7 @@ import {
 } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { aiInput } from '@tests/__helpers__/supportAiInput'
-import { listaExacta } from '@tests/__helpers__/listaExacta'
 import logger from '@/config/logger'
-import { DEFAULT_PERMISSIONS, expandWildcards, resolvePermissions } from '@/lib/permissions'
 import { legacyPool } from '@/services/legacy/legacyPool'
 import { venueWeekBounds } from '@/services/dashboard/settlementCalendar.dashboard.service'
 import type { DataCapability, DataRequest } from '@/services/support/data/catalog'
@@ -111,13 +109,6 @@ const PLAN_CODES = ['PLAN_PRO', 'PLAN_PREMIUM']
 const PLAN_ROWS = { feature: { code: { in: PLAN_CODES } } }
 const SEEDED_ROLE: StaffRole = 'MANAGER'
 const DAY_MS = 86_400_000
-
-/** Lo que el puesto trae de fábrica, abierto, menos lo que se quiere dar: así la persona queda con `keep` y lo que implica. */
-function deniedFor(role: StaffRole, keep: string[]): string[] {
-  const defaults = DEFAULT_PERMISSIONS[role] ?? []
-  const all = new Set([...defaults, ...resolvePermissions(defaults)])
-  return [...new Set([...all, ...expandWildcards([...all])])].filter(p => !keep.includes(p))
-}
 
 /**
  * El permiso de la B es «de hoy» (el día de calendario de la sucursal) y lo sembrado cae en la ventana de hoy (la de calendario o la del
@@ -288,7 +279,7 @@ export async function seedDataFixture(tag: string): Promise<DataFixture> {
           await prisma.staffVenue.update({ where: { staffId_venueId: { staffId, venueId } }, data: { permissionSetId: set.id } })
         } else {
           await prisma.venueRolePermission.create({
-            data: { venueId, role, ...listaExacta(role, permissions, deniedFor(role, permissions)), modifiedBy: staffId },
+            data: { venueId, role, exactPermissions: permissions, modifiedBy: staffId },
           })
         }
       }
@@ -1157,11 +1148,10 @@ const planStatusFixture: CapabilityFixture = {
   request: { capability: 'plan_status', day: null, amount: null, time: null, otherVenue: false },
   message: '¿Cómo está mi plan de Avoqado?',
   /**
-   * El puesto de la pantalla (ADMIN) y sólo `billing:subscriptions:read`: trae `billing:read` consigo (`permissions.ts`, y quitarlo no
-   * lo quita: lo implicado por lo que se conserva vuelve). Con los dos aquí, la pierna «sin `billing:read`» del barrido pediría un
-   * acceso que no existe. Que sin `billing:subscriptions:read` (o sin el puesto) no contesta lo prueban el barrido y la de C5.
+   * El puesto de la pantalla (ADMIN) y los dos permisos que pide: la lista del puesto es exacta (fase 6 de «Permisos como Square») y
+   * ninguno trae al otro. Que sin cualquiera de los dos, o sin el puesto, no contesta lo prueban el barrido y la de C5.
    */
-  grant: { permissions: ['billing:subscriptions:read'], role: 'ADMIN' },
+  grant: { permissions: ['billing:read', 'billing:subscriptions:read'], role: 'ADMIN' },
   /**
    * Sin `other`: una cortesía Pro hasta dentro de 20 días ($1,234.56 al mes, que nunca sale). Con `other`, una cortesía Premium hasta
    * dentro de 40 o 50 días. Sin Stripe: es una fila sin suscripción. Lo que imprime es el nivel y la fecha.

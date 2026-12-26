@@ -31,6 +31,16 @@ describe('correo del recibo · forma de pago (hz:86fd7984:D1)', () => {
   })
 })
 
+describe('correo del recibo · palabras del glosario (hz:828283a6:D4)', () => {
+  it('🔴 dice «Folio» y «Ticket», no «Orden» ni «Recibo»: sirve igual en una estética o una tienda', async () => {
+    const s = await enviar({ orderNumber: 'A-123', totalAmount: 50 })
+    expect(s.html!).toContain('>Folio</td>')
+    expect(s.text!).toContain('Folio: #A-123')
+    expect(s.text!).toContain('TICKET DIGITAL #K1')
+    for (const cuerpo of [s.html!, s.text!]) expect(cuerpo).not.toMatch(/\bOrden\b|RECIBO/)
+  })
+})
+
 describe('correo del recibo · meses sin intereses (hz:4583764e:D3)', () => {
   it('🔴 junto a la forma de pago, en el HTML y en el texto; de contado no dice nada', async () => {
     const aMeses = await enviar({ paymentMethod: 'CREDIT_CARD', installments: 3, totalAmount: 50 })

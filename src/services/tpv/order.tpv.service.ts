@@ -2129,8 +2129,9 @@ export async function addItemsToOrder(
     sincronizarCargosAutomaticos?: boolean
     /**
      * «Se cobra el precio que vio el cliente» (hz:nube0000:na04be1d): cada producto y cada extra NUEVO de la ronda va al más bajo entre
-     * lo que mostró la tableta, si fue real en su ventana, y lo de hoy. Nunca rechaza la ronda por precio: lo pedido ya se prepara.
-     * `llegada`, sólo de la cola. Sin esto (la TPV), el precio de hoy.
+     * lo que mostró el aparato, si fue real en su ventana, y lo de hoy. Nunca rechaza la ronda por precio: lo pedido ya se prepara.
+     * `llegada`, sólo de la cola. En la terminal (`asNewRound` = false, hz:nube0000:na9926fa) cuenta sólo para los renglones con llave
+     * que todavía no están en la cuenta. Sin esto, el precio de hoy.
      */
     precioMostrado?: { horaDeLaVenta: Date; llegada?: Date; staffId?: string | null }
   },
@@ -2169,7 +2170,7 @@ export async function addItemsToOrder(
   }
 
   const normalizedItems = normalizeAddItems(items)
-  const precioMostrado = asNewRound ? opciones?.precioMostrado : undefined
+  const precioMostrado = opciones?.precioMostrado
   if (normalizedItems.length !== items.length) {
     logger.warn(
       `⚠️ [ADD ITEMS] Normalized ${items.length} items → ${normalizedItems.length} unique (duplicates merged by product+modifiers+notes)`,
@@ -2464,10 +2465,16 @@ export async function addItemsToOrder(
       }
 
       // «Se cobra el precio que vio el cliente»: se decide aquí, con la cuenta bloqueada, y sólo lo NUEVO de catálogo; un renglón que ya
-      // está guardado (el reenvío de la ronda) conserva el suyo.
+      // está guardado (el reenvío de la ronda) conserva el suyo. En la terminal, sólo el renglón con llave que todavía no está aquí: el que
+      // ya está, o el que se junta con uno igual por no traerla, se actualiza abajo como siempre.
+      const yaEstan = asNewRound ? null : new Set<string | null>(order.items.flatMap(renglon => [renglon.externalId, renglon.id]))
+      const esNuevo = (item: NormalizedAddOrderItemInput) => {
+        const llave = normalizeExternalId(item.externalId)
+        return !yaEstan || (!!llave && !yaEstan.has(llave))
+      }
       const nuevosDeCatalogo = precioMostrado
         ? normalizedItems.filter(
-            (item): item is NormalizedAddOrderItemInput & { productId: string } => !!item.productId && !esReplica(item),
+            (item): item is NormalizedAddOrderItemInput & { productId: string } => !!item.productId && !esReplica(item) && esNuevo(item),
           )
         : []
       const decididas = precioMostrado

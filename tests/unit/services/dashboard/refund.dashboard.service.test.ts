@@ -423,6 +423,41 @@ describe('refund.dashboard.service', () => {
     })
   })
 
+  // hz:866db0a4:D4: el cobro de una liga nunca sumó a un turno; su devolución no se lo resta al de la caja.
+  it.each([
+    ['en línea y sin turno: no toca el turno abierto', { source: 'WEB', shiftId: null }, 0],
+    ['en línea pero con turno: le resta', { source: 'WEB', shiftId: 'shift-viejo' }, 1],
+    ['de la terminal sin turno: le resta', { source: 'TPV', shiftId: null }, 1],
+  ])('cobro %s', async (_caso, cobro, reclamos) => {
+    prismaMock.payment.findFirst.mockResolvedValue({ orderId: 'order-1', order: { updatedAt: ORDER_GENERATION } } as any)
+    prismaMock.$queryRaw
+      .mockResolvedValueOnce([
+        {
+          id: 'payment-original',
+          venueId: 'venue-1',
+          status: TransactionStatus.COMPLETED,
+          type: PaymentType.REGULAR,
+          method: 'CREDIT_CARD',
+          amount: 250,
+          tipAmount: 0,
+          orderId: 'order-1',
+          merchantAccountId: null,
+          processorData: {},
+          fundsFlow: 'AVOQADO_PROCESSED',
+          ...cobro,
+        },
+      ])
+      .mockResolvedValueOnce([])
+    prismaMock.payment.create.mockResolvedValue({ id: 'refund-web-1' })
+    prismaMock.shift.findFirst.mockResolvedValue({ id: 'shift-negocio', status: 'OPEN' } as never)
+    prismaMock.shift.updateMany.mockResolvedValue({ count: 1 } as never)
+
+    await issueRefund({ venueId: 'venue-1', paymentId: 'payment-original', amount: 25000, reason: 'CUSTOMER_REQUEST' as any })
+
+    expect(prismaMock.shift.updateMany).toHaveBeenCalledTimes(reclamos)
+    expect(prismaMock.payment.create.mock.calls.at(-1)![0].data.shiftId).toBe(reclamos ? 'shift-negocio' : undefined)
+  })
+
   it('reestablece paymentId + venueId + orderId bajo lock y conserva el mismo alcance al actualizar', async () => {
     prismaMock.$queryRaw
       .mockResolvedValueOnce([
@@ -2343,6 +2378,19 @@ describe('refund.dashboard.service', () => {
       it('un pedido de app que la app no ha tocado se devuelve por importe como hoy', async () => {
         pedido({})
         expect(await porImporte(3000)).toMatchObject({ amount: 30, remainingRefundable: 70 })
+      })
+
+      // hz:866db0a4:D8: el pedido de la app nunca sumó a un turno; devolverlo a mano no se lo resta al de la caja.
+      it.each([
+        ['sin turno: no toca el turno abierto', null, 0],
+        ['con turno: le resta', 'shift-viejo', 1],
+      ])('un pedido de app %s', async (_caso, shiftId, reclamos) => {
+        pedido({}, { ...deApp, shiftId })
+        prismaMock.shift.findFirst.mockResolvedValue({ id: 'shift-negocio', status: 'OPEN' } as never)
+        prismaMock.shift.updateMany.mockResolvedValue({ count: 1 } as never)
+        await porImporte(3000)
+        expect(prismaMock.shift.updateMany).toHaveBeenCalledTimes(reclamos)
+        expect(prismaMock.payment.create.mock.calls.at(-1)![0].data.shiftId).toBe(reclamos ? 'shift-negocio' : undefined)
       })
 
       it('una venta que no es de app no cambia, ni pregunta por ajustes', async () => {

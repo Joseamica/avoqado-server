@@ -4633,6 +4633,14 @@ router.post(
   refundMobileController.issueAssociatedRefund,
 )
 
+/** De qué cobros de la cuenta saldría la devolución de unos productos (hz:801a9cf9:D2). Sólo lee. */
+router.post(
+  '/venues/:venueId/payments/:paymentId/refund/preview',
+  authenticateTokenMiddleware,
+  checkPermission('payments:read'),
+  refundMobileController.previewRefund,
+)
+
 router.post(
   '/venues/:venueId/exchanges',
   authenticateTokenMiddleware,
@@ -5444,7 +5452,7 @@ router.get(
 )
 
 // Modo Autoservicio 0.e — lista y check-in del kiosco: `self-service:check-in` (la identidad «Autoservicio» de la
-// Fase 1). `reservations:update` lo implica (PERMISSION_DEPENDENCIES), así que quien hace check-in hoy no pierde acceso.
+// Fase 1). Los puestos de fábrica con `reservations:update` también lo traen.
 router.get(
   '/venues/:venueId/kiosk/roster',
   authenticateTokenMiddleware,

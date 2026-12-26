@@ -35,6 +35,9 @@ const APPROVED_CHAIN = [
   // hz:ddfcd1d0:D5 (revisado): sólo envuelve la promesa de `query(args)` de una escritura de Order y cambia el error del disparador de
   // ventas apagadas por el 403; no lanza consultas propias, así que una operación de un lote sigue siendo una.
   { name: 'extensionVentasApagadas', module: './ventasApagadas', file: 'utils/ventasApagadas.ts' },
+  // hz:7d798c6d:D7 (revisado): igual que la anterior, para una escritura de Terminal y el disparador de la serie retirada: sólo cambia el
+  // error; no lanza consultas propias, así que una operación de un lote sigue siendo una.
+  { name: 'extensionSerieRetirada', module: './serieRetirada', file: 'utils/serieRetirada.ts' },
   // hz:17c2d399:D1 (revisado): llama a `query(args)` UNA vez y relanza su error; si fue una conexión muerta, limpia el juego aparte con
   // transacciones vacías del cliente base, sin extensiones (el freno no las ve ni las cuenta). Una operación de un lote sigue siendo una.
   { name: 'extensionBaseReiniciada', module: './baseReiniciada', file: 'utils/baseReiniciada.ts' },
@@ -51,6 +54,7 @@ const APPROVED_RUNTIME_DEPENDENCIES: Record<string, string[]> = {
   'utils/aparatoDelPos.ts': ['../observability/executionContext', './requestDeviceUid'],
   'utils/requestDeviceUid.ts': [],
   'utils/ventasApagadas.ts': ['../errors/AppError'],
+  'utils/serieRetirada.ts': ['../errors/AppError'],
   'errors/AppError.ts': [],
   'observability/executionContext.ts': ['node:async_hooks'],
 }

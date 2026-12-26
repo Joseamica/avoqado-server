@@ -12,9 +12,14 @@ jest.mock('../../../src/utils/prismaClient', () => ({
   },
 }))
 jest.mock('../../../src/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
+jest.mock('../../../src/services/access/basePlan.service', () => ({
+  ...jest.requireActual('../../../src/services/access/basePlan.service'),
+  venueHasFeatureAccess: jest.fn(),
+}))
 
 import prisma from '../../../src/utils/prismaClient'
 import { logAction } from '../../../src/services/dashboard/activity-log.service'
+import { venueHasFeatureAccess } from '../../../src/services/access/basePlan.service'
 
 const mockedPrisma = prisma as unknown as {
   venue: { findUnique: jest.Mock }
@@ -196,5 +201,39 @@ describe('updateVenueSettings — cashRoundingMode (redondeo de efectivo)', () =
     const callArg = mockedPrisma.venueSettings.upsert.mock.calls[0][0]
     expect(callArg.create).not.toHaveProperty('cashRoundingMode')
     expect(callArg.update).not.toHaveProperty('cashRoundingMode')
+  })
+})
+
+describe('updateVenueSettings — la pregunta del dueño (Pro)', () => {
+  const plan = venueHasFeatureAccess as jest.Mock
+  beforeEach(() => {
+    jest.clearAllMocks()
+    mockedPrisma.venue.findUnique.mockResolvedValue({ id: 'v1' })
+    mockedPrisma.venueSettings.upsert.mockResolvedValue({ id: 's1', venueId: 'v1' })
+  })
+
+  it('con Pro se guarda, también en un negocio sin renglón de ajustes', async () => {
+    plan.mockResolvedValue(true)
+    await updateVenueSettings('v1', { reviewQuestion: '¿Qué tal tu corte?' } as any)
+    const callArg = mockedPrisma.venueSettings.upsert.mock.calls[0][0]
+    expect(callArg.create.reviewQuestion).toBe('¿Qué tal tu corte?')
+    expect(callArg.update.reviewQuestion).toBe('¿Qué tal tu corte?')
+  })
+
+  it('en Gratis se rechaza y no guarda nada', async () => {
+    plan.mockResolvedValue(false)
+    await expect(updateVenueSettings('v1', { reviewQuestion: 'Hola' } as any)).rejects.toMatchObject({
+      statusCode: 403,
+      code: 'REVIEW_QUESTION_REQUIRES_PRO',
+      message: 'Escribir tu propia pregunta es parte del plan Pro.',
+    })
+    expect(mockedPrisma.venueSettings.upsert).not.toHaveBeenCalled()
+  })
+
+  it('quitarla se puede siempre, aun en Gratis', async () => {
+    plan.mockResolvedValue(false)
+    await updateVenueSettings('v1', { reviewQuestion: null } as any)
+    expect(mockedPrisma.venueSettings.upsert).toHaveBeenCalled()
+    expect(plan).not.toHaveBeenCalled()
   })
 })

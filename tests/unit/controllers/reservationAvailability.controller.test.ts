@@ -854,6 +854,37 @@ describe('reservation availability controller boundaries', () => {
     })
   })
 
+  // hz:dfe25992:D31: aquí se lee la reserva sin candado y puede traer la hora de antes: con apartado decide el servicio, que sabe si es la misma
+  // confirmación repetida. Sin apartado no hay quien lo revise después.
+  it.each([
+    ['con apartado decide el servicio', 'hold-1'],
+    ['sin apartado se rechaza aquí', undefined],
+  ])('su cita ya está a menos del plazo: %s', async (_caso, holdId) => {
+    jest.spyOn(reservationService, 'getReservationByCancelSecret').mockResolvedValue({
+      id: 'reservation-1',
+      venueId: 'venue-1',
+      status: 'CONFIRMED',
+      startsAt: new Date(Date.now() + 30 * 60_000),
+      classSessionId: null,
+    } as any)
+    jest
+      .spyOn(settingsService, 'getReservationSettings')
+      .mockResolvedValue({ ...settings, cancellation: { ...settings.cancellation, allowCustomerReschedule: true, minHoursBeforeStart: 2 } })
+    const mover = jest.spyOn(reservationService, 'rescheduleAppointmentReservation').mockResolvedValue({ confirmationCode: 'RES-1' } as any)
+    const next = jest.fn()
+
+    await publicController.rescheduleReservation(
+      { params: { venueSlug: 'venue', cancelSecret: fijo('secret') }, body: { startsAt: startsAt.toISOString(), holdId } } as any,
+      responseMock(),
+      next,
+    )
+
+    expect(mover).toHaveBeenCalledTimes(holdId ? 1 : 0)
+    expect(next.mock.calls).toEqual(
+      holdId ? [] : [[expect.objectContaining({ message: 'No puedes cambiar el horario con menos de 2 horas de anticipación.' })]],
+    )
+  })
+
   it('delegates startsAt-only reschedule holds to the neutral transaction without an availability scan', async () => {
     const reservation = {
       id: 'reservation-1',
@@ -1826,6 +1857,11 @@ describe('reservation availability controller boundaries', () => {
         expect(next).not.toHaveBeenCalled()
         expect(provider.expireAuthorizationCheckout).not.toHaveBeenCalled()
         expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ checkoutUrl: 'https://pagar/cs_1' }))
+        // hz:0f02ba7c:D8: sin un sitio reconocido, pagar y regresar la llevan a esta reserva, no al calendario.
+        const { successUrl, cancelUrl } = provider.createCheckoutSession.mock.calls[0][1]
+        for (const regreso of [successUrl, cancelUrl]) {
+          expect(new URL(regreso).searchParams.get('manage')).toBe(conAnticipo().cancelSecret)
+        }
       })
 
       // r6 #2: la cancelación cayó justo después de instalar la liga → no se le da a la clienta algo que pagar sobre una cancelada.
@@ -2063,6 +2099,57 @@ describe('reservation availability controller boundaries', () => {
 
         expect(next).not.toHaveBeenCalled()
         expect(res.json).toHaveBeenCalledWith({ aPagarHoy: 650, aPagarEnLaCita: 0, total: 650, precioVariable: false, forma: 'EN_LINEA' })
+      })
+
+      describe('hz:0e9fdf20:D4 · una mesa, sin ningún servicio', () => {
+        const fijo200 = { ...sinDeposito, enabled: true, mode: 'deposit', fixedAmount: 200 }
+        const cotizar = async (deposits: object, body: object, conComercio = true) => {
+          jest.spyOn(settingsService, 'getReservationSettings').mockResolvedValue({ ...settings, deposits } as any)
+          jest
+            .spyOn(ecommerceCapability, 'resolveChargeableStripeMerchant')
+            .mockResolvedValue(conComercio ? ({ id: 'merchant-1', platformFeeBps: 500 } as any) : null)
+          const res = responseMock()
+          const next = jest.fn()
+          await publicController.quoteAppointment({ params: { venueSlug: 'venue' }, body } as any, res, next)
+          return { error: next.mock.calls[0]?.[0], cobro: res.json.mock.calls[0]?.[0] }
+        }
+        // Lo que van a consumir no se sabe: por eso `precioVariable`.
+        const HOY_200 = { aPagarHoy: 200, aPagarEnLaCita: 0, total: 200, precioVariable: true, forma: 'EN_LINEA' }
+        const NADA = { aPagarHoy: 0, aPagarEnLaCita: 0, total: 0, precioVariable: true, forma: 'SIN_COBRO' }
+
+        it.each<[string, object, object, boolean, object]>([
+          ['$200 fijos', fijo200, { partySize: 2 }, true, HOY_200],
+          ['$200 fijos, con la lista de servicios vacía', fijo200, { productIds: [], partySize: 2 }, true, HOY_200],
+          ['$200 fijos y 8 personas: es por reservación, no por persona', fijo200, { partySize: 8 }, true, HOY_200],
+          ['desde 6 personas, y son 5', { ...fijo200, requiredForPartySizeGte: 6 }, { partySize: 5 }, true, NADA],
+          ['desde 6 personas, y son 6', { ...fijo200, requiredForPartySizeGte: 6 }, { partySize: 6 }, true, HOY_200],
+          ['desde 2 personas, sin decir cuántas (cuenta 1)', { ...fijo200, requiredForPartySizeGte: 2 }, {}, true, NADA],
+          ['50 %: no hay precio de qué sacarlo', { ...fijo200, fixedAmount: null, percentageOfTotal: 50 }, { partySize: 2 }, true, NADA],
+          ['apagados', { ...fijo200, enabled: false }, { partySize: 2 }, true, NADA],
+          [
+            'sin cobro en línea: se paga en el local',
+            fijo200,
+            { partySize: 2 },
+            false,
+            { ...HOY_200, aPagarHoy: 0, aPagarEnLaCita: 200, forma: 'EN_EL_LOCAL' },
+          ],
+        ])('%s', async (_caso, deposits, body, conComercio, esperado) => {
+          expect(await cotizar(deposits, body, conComercio)).toEqual({ error: undefined, cobro: esperado })
+          expect(prismaMock.product.count).not.toHaveBeenCalled()
+        })
+
+        it.each<[string, number]>([
+          ['El deposito es menor al minimo permitido por Stripe', 5],
+          ['El deposito excede el maximo permitido por transaccion', 60_000],
+        ])('«%s»: lo mismo que contesta el alta', async (message, fixedAmount) => {
+          const { error, cobro } = await cotizar({ ...fijo200, fixedAmount }, { partySize: 2 })
+          expect(cobro).toBeUndefined()
+          expect(error).toMatchObject({ statusCode: 400, message })
+          const next = jest.fn()
+          const body = { startsAt, endsAt, duration: 60, partySize: 2 }
+          await publicController.createReservation({ params: { venueSlug: 'venue' }, headers: {}, body } as any, responseMock(), next)
+          expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 400, message }))
+        })
       })
 
       it('un servicio de otro negocio → 400 y no contesta un importe', async () => {
@@ -3188,6 +3275,7 @@ describe('reservation availability controller boundaries', () => {
     expect(res.json.mock.calls[0][0].cancellationPolicy).toEqual({
       allowCustomerCancel: true,
       minHoursBeforeStart: 12,
+      forfeitDeposit: true,
       creditRefundMode: 'TIME_BASED',
       creditFreeRefundHoursBefore: 24,
       creditLateRefundPercent: 0,

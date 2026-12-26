@@ -42,6 +42,15 @@ export const venueIdParamSchema = z.object({
   }),
 })
 
+/** hz:0e9fdf20:D11 · «Cuentas por cobrar» de la terminal: `q` busca por nombre, teléfono o folio; `orderId` relee UNA antes de cobrarla. */
+export const cuentasPorCobrarSchema = z.object({
+  params: venueIdParamSchema.shape.params,
+  query: z.object({
+    q: z.string({ invalid_type_error: 'La búsqueda debe ser texto' }).trim().max(60, 'La búsqueda admite hasta 60 caracteres').optional(),
+    orderId: z.string({ invalid_type_error: 'Cuenta inválida' }).min(1, 'Cuenta inválida').max(64, 'Cuenta inválida').optional(),
+  }),
+})
+
 export const serialNumberParamSchema = z.object({
   params: z.object({
     serialNumber: z.string().min(1, { message: 'El número de serie es requerido.' }),
@@ -556,6 +565,11 @@ export const addOrderItemsSchema = z.object({
           // y ACTUALIZA en vez de insertar (order.tpv.service.ts:1438), que es la misma
           // ruta que usa el reducer de intents. Aquí sólo se destapa para la vía online.
           externalId: z.string().max(120, { message: 'El identificador externo es demasiado largo.' }).optional().nullable(),
+          // «Se cobra el precio que vio el cliente» (hz:nube0000:na9926fa): lo que mostró la terminal y la hora de su menú. Lo que no
+          // cuadre se ignora y se cobra el de hoy (`precioQueVioElCliente`): una ronda nunca se rechaza por su precio.
+          displayedUnitPrice: z.unknown().optional(),
+          displayedModifierPrices: z.unknown().optional(),
+          catalogAt: z.unknown().optional(),
         }),
       )
       .min(1, { message: 'Debe proporcionar al menos un producto.' }),

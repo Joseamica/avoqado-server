@@ -81,6 +81,7 @@ import {
   compItemsSchema,
   createAndAddCustomerSchema,
   createOrderWithItemsSchema,
+  cuentasPorCobrarSchema,
   retirarVentaSinCobroSchema,
   createProofOfSaleSchema,
   setVerificationNumberSchema,
@@ -696,6 +697,16 @@ router.get(
   checkPermission('orders:read'), // Reuse existing permission
   validateRequest(venueIdParamSchema),
   orderController.getPayLaterOrders,
+)
+
+// hz:0e9fdf20:D11: las cuentas sin mesa que la terminal cobra (cita que ya llegó, «Pagar después»), con lo que falta de cada una.
+router.get(
+  '/venues/:venueId/cuentas-por-cobrar',
+  authenticateTokenMiddleware,
+  validateVenueAccess,
+  checkPermission('orders:read'),
+  validateRequest(cuentasPorCobrarSchema),
+  orderController.getCuentasPorCobrar,
 )
 
 /**
@@ -1433,7 +1444,7 @@ router.get(
 // no administrar turnos ajenos desde el back-office. Con `shifts:create` el CASHIER y el
 // WAITER no podían abrirlo —y con turnos activos el POS deja Cobrar/Órdenes/Mesas
 // apagados—, así que un gerente tenía que venir físicamente. MANAGER+ no pierde nada:
-// `shifts:create` implica `tpv-shifts:create` (puente en PERMISSION_DEPENDENCIES).
+// sus puestos de fábrica traen `tpv-shifts:create`.
 // hz:14c40593:D7: la caja abierta sin red la sube quien está adentro; si no puede abrir caja, vale el permiso de quien la abrió (su firma).
 router.post(
   '/venues/:venueId/shifts/open',
@@ -2854,9 +2865,9 @@ router.post('/auth/logout', validateRequest(logoutSchema), authController.staffL
  *       Retrieves the complete list of resolved permissions for the authenticated staff member.
  *
  *       **Permission Resolution:** the EFFECTIVE permissions the server itself enforces
- *       (`resolveStaffVenuePermissions`): the assigned PermissionSet if any; otherwise the role
- *       defaults plus what the venue added and minus what it denied, with implicit dependencies
- *       resolved and wildcards expanded.
+ *       (`resolveStaffVenuePermissions`): the assigned PermissionSet if any; otherwise the exact
+ *       list the venue saved for the role, or the factory defaults if it never saved one, with
+ *       wildcards expanded.
  *
  *       **Use Cases:**
  *       - TPV UI: Show/hide features based on permissions
@@ -2892,7 +2903,7 @@ router.post('/auth/logout', validateRequest(logoutSchema), authController.staffL
  *                       type: array
  *                       items:
  *                         type: string
- *                       description: Resolved permissions array (includes base, custom, and implicit dependencies)
+ *                       description: Resolved permissions array (exactly what the server enforces)
  *                       example: ["home:read", "orders:read", "orders:create", "payments:read", "tpv-terminal:settings", "tpv-orders:comp"]
  *       401:
  *         description: Unauthorized - Missing or invalid access token
@@ -2985,14 +2996,14 @@ router.get('/auth/permissions', authenticateTokenMiddleware, async (req: Request
         resolveStaffVenuePermissions({ role, permissionSetId: staffVenue.permissionSetId, permissionSet: staffVenue.permissionSet }),
       )
     } else {
-      // Sin Conjunto: los permisos del ROL con lo que el local AGREGÓ y lo que QUITÓ (`deniedPermissions`), por la regla
+      // Sin Conjunto: los permisos del ROL como los guardó el local, por la regla
       // canónica `resolveStaffVenuePermissions` — la MISMA con la que el servidor autoriza.
       // 🔴 Codex r7 (P2-1, 22-sep): esta ruta tenía su propia copia de la regla, que SUMABA base + agregados sin restar lo
       // quitado ni aplicar el reemplazo de los roles con comodín. La terminal mostraba botones que el servidor rechazaba,
       // y el respaldo SIN RED de «no se presentó tarjeta» —que no pasa por el servidor— depende de esta lista para decidir
       // quién puede declarar: un permiso negado en el dashboard tenía que seguir negado sin conexión.
       const customPerms = await rolePermissionService.getRolePermissions(venueId, role)
-      // Nombres literales: en una fila de lista exacta también se abren los `*:acción` (`listaDeLaTpv`, Task 8).
+      // Nombres literales: también se abren los `*:acción` (`listaDeLaTpv`).
       expandedPermissions = listaDeLaTpv(role, customPerms)
     }
 

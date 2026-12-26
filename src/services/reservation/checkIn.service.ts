@@ -18,7 +18,14 @@
 import { type AnticipoDeLaCita, cerrarLigaViva } from '@/services/reservation/anticipoDelPersonal.service'
 import { laCitaEsta } from '@/services/reservation/estadoDeCita'
 import { totalDeLaLlegada } from '@/services/reservation/cuentaDeLaLlegada'
-import { DEPOSIT_ALREADY_ANSWERED, revisarRespuesta, traeAnticipoSinUsar } from '@/services/reservation/preguntaDelAnticipo'
+import {
+  DEPOSIT_ALREADY_ANSWERED,
+  depositoSinDecidir,
+  loPidioElPersonal,
+  palabraDelDeposito,
+  revisarRespuesta,
+  whereDepositoSinDecidir,
+} from '@/services/reservation/preguntaDelAnticipo'
 import { Prisma, type Reservation, ReservationCheckInMethod, ReservationStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
@@ -309,7 +316,9 @@ export async function checkInReservation(tx: Prisma.TransactionClient, cmd: Chec
     throw new ConflictError(`No se puede marcar la llegada: ${laCitaEsta(current.status)}.`, RESERVATION_NOT_CHECKINABLE)
   }
   if (decision === 'ALREADY') {
-    if (cmd.source !== 'KIOSK' && cmd.source !== 'PASS') await avisarCuentaSinAnticipo(tx, cmd)
+    // hz:0e9fdf20:D4: una app vieja que repite «Llegó» sobre lo pagado al reservar sigue recibiendo «ya estaba»: ese 409 no lo conoce.
+    if (cmd.source !== 'KIOSK' && cmd.source !== 'PASS' && (cmd.answersDepositQuestion || loPidioElPersonal(current)))
+      await avisarCuentaSinAnticipo(tx, cmd)
     return finish(tx, cmd, 'ALREADY_CHECKED_IN')
   }
 
@@ -394,7 +403,7 @@ export async function checkInReservation(tx: Prisma.TransactionClient, cmd: Chec
 
 const DEPOSIT_NOT_IN_ORDER = 'DEPOSIT_NOT_IN_ORDER'
 /**
- * hz:0e9fdf20:D1 · Ya llegó y su cuenta viva no descuenta el anticipo: repetir «Llegó» no lo arregla, y decir «listo» lo escondería.
+ * hz:0e9fdf20:D1 · Ya llegó y su cuenta viva no descuenta lo que pagó en línea: repetir «Llegó» no lo arregla, y decir «listo» lo escondería.
  * `yaSeIntento`: tampoco si quedó sin cuenta.
  */
 async function avisarCuentaSinAnticipo(
@@ -402,27 +411,32 @@ async function avisarCuentaSinAnticipo(
   { venueId, reservationId }: CheckInCommand,
   yaSeIntento = false,
 ): Promise<void> {
-  if (!(await traeAnticipoSinUsar(tx, { venueId, reservationId }))) return
+  const cita = await tx.reservation.findFirst({
+    where: { id: reservationId, venueId, ...whereDepositoSinDecidir() },
+    select: { depositRequestedAt: true },
+  })
+  if (!cita) return
+  const palabra = palabraDelDeposito(cita)
   const id = await cuentaVivaDeLaLlegada(tx, { venueId, reservationId })
   const cuenta =
     id && (await tx.order.findFirst({ where: { id, venueId }, select: { id: true, orderNumber: true, reservationId: true, total: true } }))
-  const salidas = 'Di si ya le cobraron, o devuélvele el anticipo.'
+  const salidas = `Di si ya le cobraron, o devuélvele el ${palabra}.`
   if (!cuenta) {
     if (!yaSeIntento) return
     const hubo = await tx.order.findFirst({ where: { reservationId, venueId, ...whereCuentaNoAnuladaPorElDeshacer }, select: { id: true } })
     const quePaso = hubo ? 'Su cuenta se canceló y no se pudo abrir otra' : 'No se pudo abrir su cuenta'
-    throw new ConflictError(`${quePaso} con el anticipo descontado. ${salidas}`, DEPOSIT_NOT_IN_ORDER)
+    throw new ConflictError(`${quePaso} con el ${palabra} descontado. ${salidas}`, DEPOSIT_NOT_IN_ORDER)
   }
   const { orderNumber } = cuenta
-  let texto = `Su cuenta ${orderNumber} se abrió sin descontar el anticipo. Si todavía no le cobras, toca «Deshacer llegada» y vuelve a marcarla`
+  let texto = `Su cuenta ${orderNumber} se abrió sin descontar el ${palabra}. Si todavía no le cobras, toca «Deshacer llegada» y vuelve a marcarla`
   // Deshacerla sólo cambia la cuenta que abrió la llegada, no la que hizo la caja.
   const suya = await cuentaQueAbrioLaLlegada(tx, { venueId, reservationId })
   const freno = suya && (await frenoParaDeshacer(tx, { venueId, reservationId }, suya)).freno
-  if (cuenta.reservationId !== reservationId) texto = `Su cuenta ${orderNumber} se juntó con otra y no trae el anticipo. ${salidas}`
+  if (cuenta.reservationId !== reservationId) texto = `Su cuenta ${orderNumber} se juntó con otra y no trae el ${palabra}. ${salidas}`
   else if (freno?.code === CHECK_IN_UNDO_ORDER_HAS_ITEMS)
-    texto = `Su cuenta ${orderNumber} no trae el anticipo y ya no trae sólo lo de la reserva. ${salidas}`
+    texto = `Su cuenta ${orderNumber} no trae el ${palabra} y ya no trae sólo lo de la reserva. ${salidas}`
   // En $0 no hay de dónde descontarlo: la que abriera la siguiente llegada nacería igual.
-  else if (freno || !suya || cuenta.total.isZero()) texto = `Su cuenta ${orderNumber} no trae el anticipo. ${salidas}`
+  else if (freno || !suya || cuenta.total.isZero()) texto = `Su cuenta ${orderNumber} no trae el ${palabra}. ${salidas}`
   throw new ConflictError(texto, DEPOSIT_NOT_IN_ORDER, { orderId: cuenta.id, orderNumber })
 }
 
@@ -440,7 +454,7 @@ export async function registrarLlegada(
   const vista = await tx.reservation.findFirst({ where: { id: reservationId, venueId }, select: { status: true } })
   if (vista?.status !== 'NO_SHOW') return { llegada: await checkInReservation(tx, cmd) }
   await bloquearClaseYReserva(tx, venueId, reservationId, { escribirClase: true })
-  if (!yaRevisada && !(await traeAnticipoSinUsar(tx, { venueId, reservationId }))) return { llegada: await checkInReservation(tx, cmd) }
+  if (!yaRevisada && !(await depositoSinDecidir(tx, { venueId, reservationId }))) return { llegada: await checkInReservation(tx, cmd) }
   const { undoNoShow } = await import('./undoNoShow.service')
   const { outcome, correction } = await undoNoShow(tx, { ...cmd, yaCobrada: yaRevisada })
   return outcome === 'UNDONE'
@@ -549,15 +563,15 @@ export async function abrirOrdenTrasLlegada(
 export type LlegadaRegistrada = { outcome: CheckInResult['outcome'] | UndoNoShowResult['outcome']; reservation: AnticipoDeLaCita }
 
 /**
- * Para las puertas que sólo registran la llegada (QR, teléfono, «Sí llegó»): si la CLIENTA ya pagó el anticipo que le pidió el personal,
- * abre su cuenta con él descontado; a las demás no les abre nada. hz:0e9fdf20:D1
+ * Para las puertas que sólo registran la llegada (QR, teléfono, «Sí llegó»): si el CLIENTE ya pagó en línea, sea el anticipo que le pidió
+ * el personal o el depósito de su reserva, abre su cuenta con él descontado; a los demás no les abre nada. hz:0e9fdf20:D1 y D4
  */
 export async function abrirCuentaDelAnticipo(
   cmd: Pick<CheckInCommand, 'reservationId' | 'venueId' | 'actor' | 'source'>,
   llegada?: LlegadaRegistrada,
 ): Promise<{ orderId?: string; orderError?: string }> {
   const cita = await cerrarLigaViva(cmd, llegada?.reservation)
-  if (!cita?.depositRequestedAt || !reservaTraeAnticipoPorAplicar(cita)) return {}
+  if (!cita || !reservaTraeAnticipoPorAplicar(cita)) return {}
   const nueva = llegada?.outcome === 'CHECKED_IN' || llegada?.outcome === 'UNDONE'
   const { orderId, orderError } = await abrirOrdenTrasLlegada(
     { ...cmd, now: new Date() },
@@ -568,21 +582,20 @@ export async function abrirCuentaDelAnticipo(
 
 /** ¿La llegada guardada sólo registró asistencia? Sólo la lista y el código del kiosco abren cuenta (QR y teléfono no; la corrección
  *  de un «No asistió» tampoco, aunque lleve el método de la lista). Sin reserva, también: el kiosco no abre nada.
- *  hz:0e9fdf20:D1: con el anticipo que pidió el personal ya pagado, toda llegada la abre. */
+ *  hz:0e9fdf20:D1 y D4: con algo pagado en línea, toda llegada la abre. */
 async function llegadaSinIntentoDeCuenta(reservationId: string, venueId: string): Promise<boolean> {
   const r = await prisma.reservation.findFirst({
     where: { id: reservationId, venueId },
     select: {
       checkInMethod: true,
       noShowCorrection: { select: { id: true } },
-      depositRequestedAt: true,
       depositStatus: true,
       depositAmount: true,
       depositSettledAt: true,
       refundStatus: true,
     },
   })
-  if (r?.depositRequestedAt && reservaTraeAnticipoPorAplicar(r)) return false
+  if (r && reservaTraeAnticipoPorAplicar(r)) return false
   return !r || r.noShowCorrection != null || (r.checkInMethod !== 'KIOSK_LIST' && r.checkInMethod !== 'KIOSK_CODE')
 }
 
@@ -602,7 +615,7 @@ async function abrirOrden(cmd: CheckInCommand, result: CheckInResult<AnticipoDeL
   // Codex c1 #5 (hz:fa9494ad:D14): el kiosco también reintenta la que nunca nació; antes contestaba «ya llegaste» sin cuenta para siempre.
   // Codex c2 #2: pero sólo la de una llegada que SÍ intentó abrirla (su lista o su código). La que sólo registró asistencia (QR,
   // teléfono, la corrección de un «No asistió») no abre cuenta desde el kiosco: se trata como «ya hubo cuenta», como antes de c1 #5. Salvo
-  // que traiga pagado el anticipo que pidió el personal (hz:0e9fdf20:D1).
+  // que traiga algo pagado en línea (hz:0e9fdf20:D1 y D4).
   // Codex c4 #2: la cuenta que anuló «Deshacer llegada» es de la llegada anterior: no cuenta, y el reintento abre la de la vigente.
   if (result.outcome === 'ALREADY_CHECKED_IN') {
     const yaHuboCuenta =
@@ -1112,19 +1125,36 @@ const POR_DESHACER = {
   camino: 'undoCheckIn',
   rechazo: (orderId: string, _porque: PorQueNoSeAnula): ConflictError => cobroRegistrado(orderId),
 }
-export const MOTIVO_ANTICIPO_DEVUELTO = 'Se devolvió el anticipo'
-const NO_SE_DEVUELVE_CON: Record<PorQueNoSeAnula, string> = {
-  COBRO: 'Esta cuenta ya tiene un cobro. Haz el reembolso desde la cuenta',
-  EN_CURSO: 'Esta cuenta tiene un cobro en curso. Espera a que termine',
-  FACTURA: 'Esta cuenta ya se facturó. Cancela la factura y vuelve a intentarlo',
+/** `palabra`: «anticipo» o «depósito», según quién lo pidió (hz:0e9fdf20:D4). */
+export const motivoDeDevolver = (palabra: string) => `Se devolvió el ${palabra}`
+const NO_SE_DEVUELVE_CON: Record<PorQueNoSeAnula, (palabra: string) => string> = {
+  COBRO: () => 'Esta cuenta ya tiene un cobro. Haz el reembolso desde la cuenta',
+  EN_CURSO: () => 'Esta cuenta tiene un cobro en curso. Espera a que termine',
+  FACTURA: () => 'Esta cuenta ya se facturó. Cancela la factura y vuelve a intentarlo',
   // hz:0e9fdf20:D1: la global sigue nombrando a la cuenta aunque se cancele (`cfdiGlobalOrden`): el negocio no tiene cómo soltarla.
-  GLOBAL: 'Esta cuenta ya va en una factura global. Escríbenos para devolver el anticipo',
+  GLOBAL: palabra => `Esta cuenta ya va en una factura global. Escríbenos para devolver el ${palabra}`,
 }
-const POR_DEVOLVER: typeof POR_DESHACER = {
-  motivo: MOTIVO_ANTICIPO_DEVUELTO,
-  nota: 'Anticipo pagado en línea anulado para devolverlo',
+const porDevolver = (palabra: string): typeof POR_DESHACER => ({
+  motivo: motivoDeDevolver(palabra),
+  nota: `${palabra[0].toUpperCase()}${palabra.slice(1)} pagado en línea anulado para devolverlo`,
   camino: 'devolverAnticipo',
-  rechazo: (orderId, porque) => new ConflictError(NO_SE_DEVUELVE_CON[porque], 'DEPOSIT_ORDER_HAS_PAYMENT', { orderId }),
+  rechazo: (orderId, porque) => new ConflictError(NO_SE_DEVUELVE_CON[porque](palabra), 'DEPOSIT_ORDER_HAS_PAYMENT', { orderId }),
+})
+
+/** Lo que todavía no es dinero firme o ya se facturó frena igual que un cobro: un cobro por confirmar y una factura viva. */
+async function revisarQueNoTraigaNadaEnCurso(
+  db: Prisma.TransactionClient,
+  { venueId, orderId }: { venueId: string; orderId: string },
+  rechazo: typeof POR_DESHACER.rechazo,
+): Promise<void> {
+  const enCurso = await db.payment.count({ where: { venueId, orderId, status: { in: ['PENDING', 'PROCESSING'] } } })
+  const facturas = await db.cfdi.count({
+    where: { venueId, orderId, status: { notIn: ['CANCELLED', 'VALIDATION_FAILED', 'STAMP_FAILED'] } },
+  })
+  const enGlobal = await db.cfdiGlobalOrden.count({ where: { orderId, cfdi: { venueId } } })
+  if (enCurso > 0) throw rechazo(orderId, 'EN_CURSO')
+  if (enGlobal > 0) throw rechazo(orderId, 'GLOBAL')
+  if (facturas > 0) throw rechazo(orderId, 'FACTURA')
 }
 
 /**
@@ -1152,15 +1182,7 @@ async function anularAnticipoDeLaLlegadaEnTx(
 
   const kdsOrderIds = await cuentasDeSusComandas(tx, venueId, orderId)
   const scope = await lockTableOrderScope(tx, { venueId, orderIds: [orderId], kdsOrderIds })
-  // Lo que todavía no es dinero firme o ya se facturó frena igual que un cobro: un cobro por confirmar y una factura viva.
-  const enCurso = await tx.payment.count({ where: { venueId, orderId, status: { in: ['PENDING', 'PROCESSING'] } } })
-  const facturas = await tx.cfdi.count({
-    where: { venueId, orderId, status: { notIn: ['CANCELLED', 'VALIDATION_FAILED', 'STAMP_FAILED'] } },
-  })
-  const enGlobal = await tx.cfdiGlobalOrden.count({ where: { orderId, cfdi: { venueId } } })
-  if (enCurso > 0) throw rechazo(orderId, 'EN_CURSO')
-  if (enGlobal > 0) throw rechazo(orderId, 'GLOBAL')
-  if (facturas > 0) throw rechazo(orderId, 'FACTURA')
+  await revisarQueNoTraigaNadaEnCurso(tx, { venueId, orderId }, rechazo)
 
   await retirarComandasDeVentaAnulada(tx, venueId, orderId, { staffId: staffId ?? undefined, reason: motivo })
   await assertNoLiveTerminalCharge(tx, { venueId, orderId })
@@ -1230,31 +1252,66 @@ async function anularAnticipoDeLaLlegadaEnTx(
 }
 
 /**
- * hz:0e9fdf20:D1 · «Devolver anticipo» de una cita que ya llegó, con su fila ya tomada: la cuenta que sólo trae ese pago se anula como en
- * «Deshacer llegada», pero la llegada sigue. `null` = ninguna cuenta viva lo trae (tampoco la que la recibió al juntarse): no se toca nada.
+ * La cuenta que hay que anular para devolver lo pagado en línea; lanza por lo que no se puede. `null` = ninguna cuenta viva lo trae
+ * (tampoco la que la recibió al juntarse). `cuenta`: la que abrió la llegada.
+ */
+async function cuentaPorAnular(
+  db: Prisma.TransactionClient,
+  { reservationId, venueId }: Pick<UndoCheckInCommand, 'reservationId' | 'venueId'>,
+  cuenta: CuentaDeLaLlegada | null,
+  palabra: string,
+): Promise<(AnticipoDeLaLlegada & { orderNumber: string }) | null> {
+  const orderId = await cuentaVivaDeLaLlegada(db, { reservationId, venueId })
+  if (!orderId) return null
+  const { payments } = await db.order.findFirstOrThrow({ where: { id: orderId, venueId }, select: { payments: COBROS_DE_LA_CUENTA } })
+  const cobros = cobrosConDinero(payments)
+  const anticipo = cobros.find(p => isReservationPrepaymentTenderKind(p.tenderType?.systemKind))
+  if (!anticipo) return null
+  if (cobros.length > 1 || orderId !== cuenta?.id) throw porDevolver(palabra).rechazo(orderId, 'COBRO')
+  if (!(await traeSoloLoReservado(db, { venueId, orderId })))
+    throw new ConflictError(
+      `Su cuenta ${cuenta.orderNumber} ya no trae sólo lo de la reserva: mientras siga así, el ${palabra} no se puede devolver.`,
+      'DEPOSIT_ORDER_HAS_ITEMS',
+      { orderId, orderNumber: cuenta.orderNumber },
+    )
+  return { orderId, paymentId: anticipo.id, orderNumber: cuenta.orderNumber }
+}
+
+/**
+ * hz:0e9fdf20:D4 · ¿`anularCuentaDelAnticipoEnTx` lo aceptaría hoy? Con sus mismas revisiones y sin candados: lo pregunta la ficha para
+ * ofrecer «Devolver». Falta una a propósito: puntos o un premio canjeados en una cuenta que el depósito cubrió entera (extremadamente
+ * raro). Ahí se ofrece, y al tocarlo contesta por qué no.
+ */
+export async function seDejaAnularLaCuentaDelAnticipo(cmd: Pick<UndoCheckInCommand, 'reservationId' | 'venueId'>): Promise<boolean> {
+  try {
+    const porAnular = await cuentaPorAnular(prisma, cmd, await cuentaQueAbrioLaLlegada(prisma, cmd), 'depósito')
+    if (porAnular) {
+      const { assertNoLiveTerminalCharge } = await import('@/services/shared/orderCancelGuard')
+      const cual = { venueId: cmd.venueId, orderId: porAnular.orderId }
+      await revisarQueNoTraigaNadaEnCurso(prisma, cual, porDevolver('depósito').rechazo)
+      await assertNoLiveTerminalCharge(prisma, cual)
+    }
+    return true
+  } catch (error) {
+    if (error instanceof ConflictError) return false
+    throw error
+  }
+}
+
+/**
+ * hz:0e9fdf20:D1 · «Devolver» de una cita que ya llegó, con su fila ya tomada: la cuenta que sólo trae ese pago se anula como en
+ * «Deshacer llegada», pero la llegada sigue. `null` = ninguna cuenta viva lo trae: no se toca nada.
  * A propósito sin `ETIQUETA_LLEGADA_DESHECHA`: con ella, otro toque de «Llegó» abriría otra cuenta.
  */
 export async function anularCuentaDelAnticipoEnTx(
   tx: TxConReintento,
   cmd: Pick<UndoCheckInCommand, 'reservationId' | 'venueId' | 'actor'>,
+  palabra: string,
 ): Promise<CuentaDeLaLlegadaCancelada | null> {
-  const { reservationId, venueId } = cmd
-  const cuenta = await tomarCuentaDeLaLlegadaEnTx(tx, cmd)
-  const orderId = await cuentaVivaDeLaLlegada(tx, { reservationId, venueId })
-  if (!orderId) return null
-  const { payments } = await tx.order.findFirstOrThrow({ where: { id: orderId, venueId }, select: { payments: COBROS_DE_LA_CUENTA } })
-  const cobros = cobrosConDinero(payments)
-  const anticipo = cobros.find(p => isReservationPrepaymentTenderKind(p.tenderType?.systemKind))
-  if (!anticipo) return null
-  if (cobros.length > 1 || orderId !== cuenta?.id) throw POR_DEVOLVER.rechazo(orderId, 'COBRO')
-  if (!(await traeSoloLoReservado(tx, { venueId, orderId })))
-    throw new ConflictError(
-      `Su cuenta ${cuenta.orderNumber} ya no trae sólo lo de la reserva: mientras siga así, el anticipo no se puede devolver.`,
-      'DEPOSIT_ORDER_HAS_ITEMS',
-      { orderId, orderNumber: cuenta.orderNumber },
-    )
-  const cancelada = await anularAnticipoDeLaLlegadaEnTx(tx, cmd, { orderId, paymentId: anticipo.id }, POR_DEVOLVER)
-  return { ...cancelada, orderNumber: cuenta.orderNumber }
+  const porAnular = await cuentaPorAnular(tx, cmd, await tomarCuentaDeLaLlegadaEnTx(tx, cmd), palabra)
+  if (!porAnular) return null
+  const { orderNumber, ...anticipo } = porAnular
+  return { ...(await anularAnticipoDeLaLlegadaEnTx(tx, cmd, anticipo, porDevolver(palabra))), orderNumber }
 }
 
 /**

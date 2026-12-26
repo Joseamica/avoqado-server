@@ -2573,6 +2573,14 @@
       "paginas": ["android/reservas/atender-una-cita"]
     },
     {
+      "id": "accion:nav:\"reservations/{reservationId}\"/anticipo-sin-usar",
+      "tipo": "accion",
+      "nombre": "Anticipo sin usar: ¿Qué pasó en la caja?",
+      "origen": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt:109",
+      "quienLaVe": "Quien abre la cita desde ese día, con el anticipo que pidió el equipo pagado y sin usar (avoqado-server/src/services/reservation/preguntaDelAnticipo.ts:17). Contestar pide `reservations:update` y «Le cobramos todo» además `reservations:cancel` (app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt:51); sin el primero sale «Pide a un gerente que conteste» (app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt:117). Con red.",
+      "paginas": ["android/reservas/anticipo-sin-usar"]
+    },
+    {
       "id": "accion:nav:\"reservations/{reservationId}\"/deshacer-no-se-presento",
       "tipo": "accion",
       "nombre": "Sí llegó",

@@ -17,7 +17,6 @@ import { Prisma, ReservationStatus } from '@prisma/client'
 import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 import { devolucionPedida, devolverDepositoPedido } from '@/services/payments/devolucionDelDeposito'
-import { loPidioElPersonal } from '@/services/reservation/preguntaDelAnticipo'
 
 export const CATEGORIA_COBRO_EN_CANCELADA = 'DEPOSIT_PAID_ON_CANCELLED_RESERVATION'
 
@@ -28,6 +27,39 @@ const MOTIVOS_DE_VENCIMIENTO_DEL_DEPOSITO = [MOTIVO_PLAZO_VENCIDO, MOTIVO_SESION
 /** La canceló el vencimiento del plazo (sus dos escritores). «SYSTEM» solo no basta: también cancela una clase que canceló el negocio. */
 const cancelaPorVencimiento = (r: { cancelledBy?: string | null; cancellationReason?: string | null }) =>
   r.cancelledBy === 'SYSTEM' && MOTIVOS_DE_VENCIMIENTO_DEL_DEPOSITO.includes(r.cancellationReason ?? '')
+
+/** Las que siguen esperando a la clienta: sólo éstas se cancelan porque no pagó. */
+const SIGUE_ESPERANDO: ReservationStatus[] = ['PENDING', 'CONFIRMED']
+
+/**
+ * Vence el depósito en línea que nadie pagó, en UN solo lugar para el aviso de Stripe, el plazo y la cita que nunca tuvo liga
+ * (hz:0e9fdf20:D15). Sólo cancela la reserva que sigue esperando. La que ya llegó, terminó o faltó conserva su estado (antes se
+ * cancelaba con la persona adentro: salía de la lista y soltaba su lugar), y la que alguien canceló conserva QUIÉN la canceló (D20 0b,
+ * Codex 0-r2 #1: si no, la reconfirmación de la app la volvería a confirmar). A ésas sólo se les vence el depósito.
+ * El anticipo que pidió el personal no se vence aquí (hz:0e9fdf20:D1). Repetirlo es seguro: lo ya vencido no entra.
+ */
+export async function vencerDepositoSinPagar(
+  db: Pick<Prisma.TransactionClient, 'reservation'>,
+  cuales: Prisma.ReservationWhereInput,
+  motivo: typeof MOTIVO_PLAZO_VENCIDO | typeof MOTIVO_SESION_VENCIDA,
+): Promise<{ canceladas: number; soloSuDeposito: number }> {
+  const sinPagar = { ...cuales, depositStatus: 'PENDING', depositRequestedAt: null } satisfies Prisma.ReservationWhereInput
+  const canceladas = await db.reservation.updateMany({
+    where: { ...sinPagar, status: { in: SIGUE_ESPERANDO } },
+    data: {
+      status: 'CANCELLED',
+      cancelledAt: new Date(),
+      cancelledBy: 'SYSTEM',
+      cancellationReason: motivo,
+      depositStatus: 'EXPIRED',
+    },
+  })
+  const soloSuDeposito = await db.reservation.updateMany({
+    where: { ...sinPagar, status: { notIn: SIGUE_ESPERANDO } },
+    data: { depositStatus: 'EXPIRED' },
+  })
+  return { canceladas: canceladas.count, soloSuDeposito: soloSuDeposito.count }
+}
 
 /**
  * Lo que lee la página de la clienta (hz:fa9494ad:D15). Si alguien canceló antes de que pagara, el aviso de Stripe y el barrido dejan
@@ -57,13 +89,12 @@ export async function registrarCobroDelDeposito(
     Array<{
       status: ReservationStatus
       depositStatus: string | null
-      depositRequestedAt: Date | null
       checkoutSessionId: string | null
       cancelledBy: string | null
       cancellationReason: string | null
       classSessionId: string | null
     }>
-  >`SELECT status, "depositStatus", "depositRequestedAt", "checkoutSessionId", "cancelledBy", "cancellationReason", "classSessionId"
+  >`SELECT status, "depositStatus", "checkoutSessionId", "cancelledBy", "cancellationReason", "classSessionId"
       FROM "Reservation" WHERE id = ${a.reservationId} FOR UPDATE`
   if (!r || r.checkoutSessionId !== a.checkoutSessionId || !a.desde.includes(r.depositStatus as 'PENDING' | 'EXPIRED')) {
     return 'SIN_CAMBIO'
@@ -83,7 +114,7 @@ export async function registrarCobroDelDeposito(
     data: {
       depositStatus: 'PAID',
       // hz:0e9fdf20:D1: tras un «No asistió», la hora en que se registró y no la del procesador: así se ve que nadie decidió sobre ese dinero.
-      depositPaidAt: r.status === 'NO_SHOW' && loPidioElPersonal(r) ? new Date() : a.paidAt,
+      depositPaidAt: r.status === 'NO_SHOW' ? new Date() : a.paidAt,
       depositProcessorRef: a.paymentIntentId,
       ...(confirmar ? { status: ReservationStatus.CONFIRMED, confirmedAt: new Date() } : {}),
     },
