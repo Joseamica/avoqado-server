@@ -16,7 +16,14 @@ async function responder(req: Request, res: Response, suyas: SucursalDelPanel[])
   const elegidas = venueIds ? suyas.filter(s => venueIds.includes(s.id)) : suyas
   // Con una sola ajena no sale ninguna cifra, tampoco de las suyas.
   if (venueIds && elegidas.length < venueIds.length) throw new ForbiddenError('No tienes acceso a una de esas sucursales')
-  res.json({ success: true, data: await armarPanel(elegidas, periodo) })
+  // Las que puede elegir en el filtro, sin mirar qué pidió: `venues` trae sólo las elegidas y esconde las cerradas sin movimientos.
+  const venueOptions = suyas.map(s => ({
+    venueId: s.id,
+    name: s.name,
+    organizationName: s.organizationName,
+    closed: s.status === 'CLOSED',
+  }))
+  res.json({ success: true, data: { ...(await armarPanel(elegidas, periodo)), venueOptions } })
 }
 
 /** Donde es dueño. Vacío es 403: quien dejó de serlo deja de ver con el mismo token. */

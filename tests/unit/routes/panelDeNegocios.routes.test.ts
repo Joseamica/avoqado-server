@@ -47,6 +47,7 @@ interface Persona {
 let personas: Record<string, Persona>
 
 beforeEach(() => {
+  VENUES.forEach(v => (v.status = 'ACTIVE'))
   personas = {
     // Dueña de A; mesera en B.
     duena: {
@@ -141,6 +142,33 @@ it('venueIds repetidas o en otro orden: la misma respuesta, no un 403', async ()
       expect(otra.status).toBe(200)
       expect({ ...otra.body.data, asOf: '' }).toEqual({ ...normal.body.data, asOf: '' })
     }
+  }
+})
+
+it('venueOptions: todas las que puede elegir, con filtro o sin él, también la cerrada sin ventas; nunca una ajena', async () => {
+  VENUES[1].status = 'CLOSED'
+  const opcion = (venueId: string, closed = false) => ({ venueId, name: venueId, organizationName: orgDe(venueId), closed })
+  const opciones = async (url: string) => (await ver(url)).body.data.venueOptions
+  for (const url of [MIS_NEGOCIOS, `/organizations/${A}/panel`]) {
+    expect(sucursales(await ver(url))).toEqual(['a1'])
+    for (const consulta of ['', '?venueIds=a1', '?venueIds=a2', '?period=custom&from=2026-11-01&to=2026-11-30&venueIds=a1']) {
+      expect([url + consulta, await opciones(url + consulta)]).toEqual([url + consulta, [opcion('a1'), opcion('a2', true)]])
+    }
+  }
+
+  // ADMIN de A y dueña de B: de A, ni el nombre.
+  personas.duena = {
+    organizaciones: [
+      { organizationId: A, role: 'ADMIN' },
+      { organizationId: B, role: 'OWNER' },
+    ],
+    fichas: [
+      { venueId: 'a1', role: 'ADMIN' },
+      { venueId: 'b1', role: 'OWNER' },
+    ],
+  }
+  for (const url of [MIS_NEGOCIOS, `/organizations/${B}/panel`, `${MIS_NEGOCIOS}?venueIds=b2`]) {
+    expect(await opciones(url)).toEqual([opcion('b1'), opcion('b2')])
   }
 })
 

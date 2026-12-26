@@ -30,8 +30,6 @@ interface AcceptInvitationResult {
     firstName: string
     lastName: string
     organizationId: string | null
-    /** La sucursal que invitó: dos del mismo negocio pueden llamarse igual, y el panel abre ésta. */
-    venueId?: string
   }
   tokens: {
     accessToken: string | null
@@ -117,6 +115,8 @@ export async function getInvitationByToken(token: string) {
     roleDisplayName, // Custom role name from venue settings (if configured)
     organizationName: invitation.organization.name,
     venueName: invitation.venue?.name || null,
+    /** Dos sucursales del mismo negocio pueden llamarse igual: el panel abre ésta. */
+    venueId: invitation.venue?.id ?? null,
     inviterName: `${invitation.invitedBy.firstName} ${invitation.invitedBy.lastName}`,
     expiresAt: invitation.expiresAt.toISOString(),
     status: invitation.status,
@@ -665,7 +665,6 @@ export async function acceptInvitation(
           firstName: staff.firstName,
           lastName: staff.lastName,
           organizationId: invitation.organizationId,
-          venueId: invitation.venueId,
         },
         tokens,
         aceptada: { staffId: staff.id, venueId: invitation.venueId, role: invitation.role },
