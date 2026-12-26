@@ -20,7 +20,7 @@
 import { StaffRole } from '@prisma/client'
 import tpvRouter from '@/routes/tpv.routes'
 import { validateVenueAccess } from '@/middlewares/validateVenueAccess.middleware'
-import { hasPermission } from '@/lib/permissions'
+import { fabricaConcede } from '@/lib/permissions'
 
 interface RouteInspection {
   hasValidateVenueAccess: boolean
@@ -85,21 +85,21 @@ describe('tpv.routes — mesas y floor-elements (spec §4.4)', () => {
   it.each(['tpv-tables:write', 'tpv-tables:delete', 'tpv-floor-elements:write', 'tpv-floor-elements:delete'])(
     'WAITER NO puede satisfacer %s (el defecto que se tapa)',
     perm => {
-      expect(hasPermission(StaffRole.WAITER, null, perm)).toBe(false)
+      expect(fabricaConcede(StaffRole.WAITER, perm)).toBe(false)
     },
   )
 
   it.each(['tpv-tables:write', 'tpv-tables:delete', 'tpv-floor-elements:write', 'tpv-floor-elements:delete'])(
     'CASHIER NO puede satisfacer %s',
     perm => {
-      expect(hasPermission(StaffRole.CASHIER, null, perm)).toBe(false)
+      expect(fabricaConcede(StaffRole.CASHIER, perm)).toBe(false)
     },
   )
 
   it.each(['tpv-tables:write', 'tpv-tables:delete', 'tpv-floor-elements:write', 'tpv-floor-elements:delete'])(
     'MANAGER SÍ puede satisfacer %s',
     perm => {
-      expect(hasPermission(StaffRole.MANAGER, null, perm)).toBe(true)
+      expect(fabricaConcede(StaffRole.MANAGER, perm)).toBe(true)
     },
   )
 })

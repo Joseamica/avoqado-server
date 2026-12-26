@@ -10,24 +10,26 @@
  * 2. REGRESSION TESTS — no toca el permiso de gerencia ni concede `tpv:update`
  */
 import { StaffRole } from '@prisma/client'
-import { hasPermission, INDIVIDUAL_PERMISSIONS_BY_RESOURCE } from '@/lib/permissions'
+import { INDIVIDUAL_PERMISSIONS_BY_RESOURCE, fabricaConcede } from '@/lib/permissions'
+import { filaConcede } from '@/lib/permisosDelRol'
+import { listaExacta } from '@tests/__helpers__/listaExacta'
 
 const RECONCILE_UNCHARGED = 'payments:reconcile-uncharged'
 
 describe('payments:reconcile-uncharged', () => {
   it('lo tiene el CAJERO: es quien está frente a la terminal cuando pasa', () => {
-    expect(hasPermission(StaffRole.CASHIER, null, RECONCILE_UNCHARGED)).toBe(true)
+    expect(fabricaConcede(StaffRole.CASHIER, RECONCILE_UNCHARGED)).toBe(true)
   })
 
   it('lo tienen también MANAGER, ADMIN y OWNER', () => {
     for (const rol of [StaffRole.MANAGER, StaffRole.ADMIN, StaffRole.OWNER]) {
-      expect(hasPermission(rol, null, RECONCILE_UNCHARGED)).toBe(true)
+      expect(fabricaConcede(rol, RECONCILE_UNCHARGED)).toBe(true)
     }
   })
 
   it('NO se lo concede a WAITER ni a VIEWER', () => {
     for (const rol of [StaffRole.WAITER, StaffRole.VIEWER]) {
-      expect(hasPermission(rol, null, RECONCILE_UNCHARGED)).toBe(false)
+      expect(fabricaConcede(rol, RECONCILE_UNCHARGED)).toBe(false)
     }
   })
 
@@ -38,14 +40,14 @@ describe('payments:reconcile-uncharged', () => {
   // ---- REGRESIÓN ----
 
   it('🔴 NO toca el permiso de gerencia: el cajero sigue SIN poder declarar «no se presentó tarjeta»', () => {
-    expect(hasPermission(StaffRole.CASHIER, null, 'payments:resolve-no-instrument')).toBe(false)
+    expect(fabricaConcede(StaffRole.CASHIER, 'payments:resolve-no-instrument')).toBe(false)
   })
 
   it('🔴 NO le concede `tpv:update` al cajero: liberar terminales a secas sigue siendo de gerencia', () => {
-    expect(hasPermission(StaffRole.CASHIER, null, 'tpv:update')).toBe(false)
+    expect(fabricaConcede(StaffRole.CASHIER, 'tpv:update')).toBe(false)
   })
 
   it('🔴 un venue que lo NIEGA explícitamente gana sobre el default del rol', () => {
-    expect(hasPermission(StaffRole.CASHIER, null, RECONCILE_UNCHARGED, [RECONCILE_UNCHARGED])).toBe(false)
+    expect(filaConcede(StaffRole.CASHIER, listaExacta(StaffRole.CASHIER, [], [RECONCILE_UNCHARGED]), RECONCILE_UNCHARGED)).toBe(false)
   })
 })

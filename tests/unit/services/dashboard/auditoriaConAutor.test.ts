@@ -11,15 +11,18 @@ jest.mock('@/services/dashboard/activity-log.service', () => ({
   logAction: (...a: unknown[]) => mockLogAction(...a),
 }))
 
-import { deleteRolePermissions } from '@/services/dashboard/rolePermission.service'
+import { deleteRolePermissions, versionDeFabrica } from '@/services/dashboard/rolePermission.service'
 import { organizationDashboardService } from '@/services/organization-dashboard/organizationDashboard.service'
 import * as salesGoalService from '@/services/dashboard/commission/sales-goal.service'
 
 beforeEach(() => mockLogAction.mockReset())
 
 it('🔴 ROLE_PERMISSIONS_RESET lleva a quien restableció el rol', async () => {
-  prismaMock.venueRolePermission.deleteMany.mockResolvedValue({ count: 1 } as any)
-  await deleteRolePermissions('venue-1', StaffRole.MANAGER, StaffRole.OWNER, 'staff-dueno')
+  prismaMock.$transaction.mockImplementation((f: any) => f(prismaMock))
+  prismaMock.platformSettings.findUnique.mockResolvedValue({ listasExactasDesde: new Date() } as any)
+  prismaMock.venueRolePermission.findUnique.mockResolvedValue(null)
+  prismaMock.venueRolePermission.upsert.mockResolvedValue({ updatedAt: new Date() } as any)
+  await deleteRolePermissions('venue-1', StaffRole.MANAGER, StaffRole.OWNER, 'staff-dueno', versionDeFabrica(StaffRole.MANAGER))
   expect(mockLogAction).toHaveBeenCalledWith(
     expect.objectContaining({ action: 'ROLE_PERMISSIONS_RESET', staffId: 'staff-dueno', venueId: 'venue-1' }),
   )

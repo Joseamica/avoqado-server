@@ -1,7 +1,6 @@
 import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
-import { hasPermission } from '@/lib/permissions'
-import { concedeElAsistente } from '@/services/access/marcaBlanca'
+import { permissionListGrants } from '@/lib/permissions'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { actionRegistry } from './action-registry'
 import { ActionClassifierService } from './action-classifier.service'
@@ -902,55 +901,15 @@ export class ActionEngine {
    * If they have no mutation permissions, we skip the expensive LLM classification call.
    */
   private hasAnyMutationPermission(context: ActionContext): boolean {
-    const { permissions } = context
-
-    if (context.permissionsAreEffective) {
-      return (permissions || []).some(
-        p =>
-          p === '*:*' ||
-          p.endsWith(':*') ||
-          p.includes(':create') ||
-          p.includes(':update') ||
-          p.includes(':adjust') ||
-          p.includes(':delete'),
-      )
-    }
-
-    // If permissions list is null/empty, fall back to role-based defaults.
-    // hasPermission handles this internally — we just check if any mutation
-    // action could possibly succeed.
-    if (!permissions || permissions.length === 0) {
-      // For roles with wildcard (*:*) defaults (SUPERADMIN, OWNER, ADMIN),
-      // they inherently have mutation permissions.
-      // For others, we can't cheaply enumerate all defaults here, so we
-      // return true and let the specific permission check in processAction handle it.
-      return true
-    }
-
-    // Check if any permission string contains a mutation verb
-    return permissions.some(
-      p => p.includes(':create') || p.includes(':update') || p.includes(':adjust') || p.includes(':delete') || p === '*:*',
+    return (context.permissions ?? []).some(
+      p =>
+        p === '*:*' || p.endsWith(':*') || p.includes(':create') || p.includes(':update') || p.includes(':adjust') || p.includes(':delete'),
     )
   }
 
-  /**
-   * Checks permissions without accidentally re-granting role defaults when the
-   * caller already supplied the centralized effective permission list.
-   */
+  /** Con la misma lista y la misma regla que el panel y el MCP: `permissions` ya son los permisos efectivos de la persona aquí. */
   private hasRequiredPermission(context: ActionContext, requiredPermission: string): boolean {
-    if (context.permissionsAreEffective) {
-      if (context.role === 'SUPERADMIN') {
-        return true
-      }
-      return concedeElAsistente(
-        context.permissions || [],
-        context.permissionsAreExact === true,
-        context.apagadosPorMarcaBlanca ?? [],
-        requiredPermission,
-      )
-    }
-
-    return hasPermission(context.role, context.permissions, requiredPermission)
+    return context.role === 'SUPERADMIN' || permissionListGrants(context.permissions ?? [], requiredPermission)
   }
 
   private buildDisambiguationMessage(candidates: EntityMatch[]): string {

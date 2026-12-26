@@ -23,7 +23,7 @@ import {
 } from '@/middlewares/gift-card-lookup-rate-limit.middleware'
 import dashboardGiftCardsRouter from '@/routes/dashboard/giftCards.routes'
 import { redactUrlSecrets } from '@/middlewares/requestLogger'
-import { hasPermission } from '@/lib/permissions'
+import { fabricaConcede } from '@/lib/permissions'
 import { liberarCancelacionSchema } from '@/schemas/common/giftCard.common.schema'
 import { validateRequest } from '@/middlewares/validation'
 import { checkCortesiaPermissionIfPresent } from '@/middlewares/cortesiaPidePermiso.middleware'
@@ -159,26 +159,26 @@ describe('rutas del POS de tarjetas de regalo', () => {
 
   it('el cajero de fábrica vende, consulta y cobra, pero no cancela ventas', () => {
     for (const [metodo, ruta, permiso] of RUTAS)
-      expect({ ruta, puede: hasPermission(StaffRole.CASHIER, null, inspeccionar(metodo, ruta)!.permiso!) }).toEqual({
+      expect({ ruta, puede: fabricaConcede(StaffRole.CASHIER, inspeccionar(metodo, ruta)!.permiso!) }).toEqual({
         ruta,
         puede: permiso !== 'giftCards:manage' && permiso !== 'giftCards:enable',
       })
   })
 
   it.each([StaffRole.ADMIN, StaffRole.OWNER])('%s pasa todas', role => {
-    for (const [metodo, ruta] of RUTAS) expect(hasPermission(role, null, inspeccionar(metodo, ruta)!.permiso!)).toBe(true)
+    for (const [metodo, ruta] of RUTAS) expect(fabricaConcede(role, inspeccionar(metodo, ruta)!.permiso!)).toBe(true)
   })
 
   it('el gerente pasa todas, menos prender', () => {
     for (const [metodo, ruta] of RUTAS)
-      expect({ ruta, puede: hasPermission(StaffRole.MANAGER, null, inspeccionar(metodo, ruta)!.permiso!) }).toEqual({
+      expect({ ruta, puede: fabricaConcede(StaffRole.MANAGER, inspeccionar(metodo, ruta)!.permiso!) }).toEqual({
         ruta,
         puede: ruta !== PRENDER,
       })
   })
 
   it('el mesero no pasa ninguna (el spec sólo se las da al cajero)', () => {
-    for (const [metodo, ruta] of RUTAS) expect(hasPermission(StaffRole.WAITER, null, inspeccionar(metodo, ruta)!.permiso!)).toBe(false)
+    for (const [metodo, ruta] of RUTAS) expect(fabricaConcede(StaffRole.WAITER, inspeccionar(metodo, ruta)!.permiso!)).toBe(false)
   })
 
   it('regresión: el cobro en efectivo sigue con payments:create', () => {

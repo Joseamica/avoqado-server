@@ -329,9 +329,8 @@ function copia<T>(modelo: Prisma.ModelName, fila: object, venueId: string): T {
 
 async function copiarConfiguracion(tx: Prisma.TransactionClient, desde: string, hacia: string): Promise<void> {
   const where = { venueId: desde }
-  // Los puestos de la sucursal nueva nacen con el candado de todo escritor de permisos (hz:e255fb63:D3): si el script de la lista
-  // exacta corre a la vez, esta copia espera y lee las filas de la modelo YA convertidas; nunca copia una heredada vieja después
-  // de que el script decidió que ya no quedaba ninguna. Las cuatro columnas se copian tal cual.
+  // Los puestos de la sucursal nueva nacen con el candado de todo escritor de permisos (hz:e255fb63:D3): si una migración de permisos
+  // corre a la vez, esta copia espera y lee la lista de la modelo ya cambiada.
   for (const role of Object.values(StaffRole).sort()) await candadosDePuestos(tx, [hacia], role)
   const [settings, modulos, pago, tarifas, puestos, permisos] = await Promise.all([
     tx.venueSettings.findUnique({ where }),

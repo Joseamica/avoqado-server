@@ -52,11 +52,11 @@ export const DIRECTORY_DESCRIPTIONS: Record<string, string> = {
   create_category:
     'Creates a new menu category in one branch, with optional description and display order. Applies immediately. Requires the menu:create permission.',
   create_product:
-    'Creates a new product, service or class in one branch: name, price, type (product, food_or_beverage, service, class, event, digital, donation) and an existing category by name; optional description, SKU (generated from the name when omitted), duration for services and classes, and alcohol flag for food and beverages. Applies immediately. Requires the products:create permission.',
+    'Creates a new product, service or class in one branch: name, price, type (product, food_or_beverage, service, class, event, digital, donation) and an existing category by name; optional description, SKU (generated from the name when omitted), duration for services and classes, and alcohol flag for food and beverages. Applies immediately. Requires the menu:create permission.',
   set_menu_item_price:
-    'Changes the price of one menu item of a branch, found by name, in the branch currency (major units, e.g. 120 = $120.00). Two steps: without confirm it returns a preview (current and new price) and a confirmation token; the change applies only on a second call with confirm:true and that token. Requires the products:update permission.',
+    'Changes the price of one menu item of a branch, found by name, in the branch currency (major units, e.g. 120 = $120.00). Two steps: without confirm it returns a preview (current and new price) and a confirmation token; the change applies only on a second call with confirm:true and that token. Requires the menu:update permission.',
   set_menu_item_active:
-    'Turns one menu item of a branch on or off, found by name; inactive items stop being shown and sold. Two steps: without confirm it returns a preview (current and new state) and a confirmation token; the change applies only on a second call with confirm:true and that token. Requires the products:update permission.',
+    'Turns one menu item of a branch on or off, found by name; inactive items stop being shown and sold. Two steps: without confirm it returns a preview (current and new state) and a confirmation token; the change applies only on a second call with confirm:true and that token. Requires the menu:update permission.',
   adjust_stock:
     'Changes the counted stock of one product of a branch, found by name. delta is the change, not the new total (positive adds, negative subtracts); stock cannot go below zero. Two steps: without confirm it returns a preview (current and resulting stock) and a confirmation token; the change applies only on a second call with confirm:true and that token. Requires the inventory:adjust permission.',
   create_raw_material:

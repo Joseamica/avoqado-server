@@ -1,8 +1,8 @@
-import { hasPermission, INDIVIDUAL_PERMISSIONS_BY_RESOURCE, PERMISSION_DEPENDENCIES } from '@/lib/permissions'
+import { INDIVIDUAL_PERMISSIONS_BY_RESOURCE, fabricaConcede } from '@/lib/permissions'
 import { StaffRole } from '@prisma/client'
 import customerDisplayRoutes, { customerDisplayDevicesRoutes } from '@/routes/dashboard/customerDisplay.routes'
 
-const puede = (rol: StaffRole, permiso: string) => hasPermission(rol, null, permiso)
+const puede = (rol: StaffRole, permiso: string) => fabricaConcede(rol, permiso)
 
 /**
  * El CABLEADO del permiso en las tres estructuras. Que un cajero reciba un 403 de verdad lo prueba la capa HTTP
@@ -12,11 +12,6 @@ const puede = (rol: StaffRole, permiso: string) => hasPermission(rol, null, perm
 describe('permiso customer-display — cableado en las TRES estructuras', () => {
   it('está en el catálogo por recurso (si no, no se puede asignar individualmente)', () => {
     expect(INDIVIDUAL_PERMISSIONS_BY_RESOURCE['customer-display']).toEqual(['customer-display:read', 'customer-display:update'])
-  })
-
-  it('update implica read (quien edita la pantalla puede ver lo que edita)', () => {
-    expect(PERMISSION_DEPENDENCIES['customer-display:update']).toEqual(['customer-display:update', 'customer-display:read'])
-    expect(PERMISSION_DEPENDENCIES['customer-display:read']).toEqual(['customer-display:read'])
   })
 
   // Se prueba la CAPACIDAD por el resolvedor real, no la representación (comodín o literal).
@@ -32,11 +27,6 @@ describe('permiso customer-display — cableado en las TRES estructuras', () => 
       expect(puede(rol, 'customer-display:read')).toBe(false)
       expect(puede(rol, 'customer-display:update')).toBe(false)
     }
-  })
-
-  // Los PASOS del cobro siguen en `tpv-settings:*` con la matriz de hoy (spec §13): este permiso no los abre.
-  it('el permiso nuevo no concede `tpv-settings:*` a nadie que no lo tuviera', () => {
-    expect(PERMISSION_DEPENDENCIES['customer-display:update'].some(p => p.startsWith('tpv-settings'))).toBe(false)
   })
 })
 

@@ -99,7 +99,7 @@ describe('create_products', () => {
         ],
       }),
     )
-    expect(mockRequirePermission).toHaveBeenCalledWith('products:create', 'v1')
+    expect(mockRequirePermission).toHaveBeenCalledWith('menu:create', 'v1')
     expect(out.requiresConfirmation).toBe(true)
     expect(out.ready).toEqual([
       {

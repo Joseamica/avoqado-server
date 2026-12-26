@@ -38,12 +38,7 @@ beforeEach(() => {
   casillas = ['orders:read', 'payments:read']
   prismaMock.staff.findUnique.mockResolvedValue({ active: true } as any)
   prismaMock.staffVenue.findUnique.mockResolvedValue({ role: 'WAITER', active: true, permissionSetId: null, permissionSet: null } as any)
-  prismaMock.venueRolePermission.findUnique.mockImplementation((async () => ({
-    permissions: [],
-    deniedPermissions: [],
-    exactPermissions: casillas,
-    exactSince: new Date(),
-  })) as any)
+  prismaMock.venueRolePermission.findUnique.mockImplementation((async () => ({ exactPermissions: casillas })) as any)
   generar.mockReset().mockResolvedValue({ id: 'r1', accessKey: 'k1', status: 'PENDING' })
   mandar.mockReset().mockResolvedValue({ id: 'r1', accessKey: 'k1', status: 'SENT' })
 })

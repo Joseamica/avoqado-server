@@ -1,4 +1,5 @@
 import express, { type NextFunction, type Request, type Response } from 'express'
+import { listaExacta } from '@tests/__helpers__/listaExacta'
 import request from 'supertest'
 
 import { prismaMock } from '@tests/__helpers__/setup'
@@ -70,9 +71,9 @@ const ORGANIZACION: Record<string, { role: string; isActive: boolean }> = {
   'dueno-org': { role: 'OWNER', isActive: true },
 }
 /** `VenueRolePermission` por venue y rol: el negocio le dio el permiso de comercios a su gerente. */
-const PERSONALIZADO: Record<string, { permissions: string[]; deniedPermissions: string[] }> = {
-  [`${VENUE_A}:MANAGER:con-permiso-a`]: { permissions: ['system:config'], deniedPermissions: [] },
-  [`${VENUE_B}:MANAGER:con-permiso-b`]: { permissions: ['system:config'], deniedPermissions: [] },
+const PERSONALIZADO: Record<string, { exactPermissions: string[] }> = {
+  [`${VENUE_A}:MANAGER:con-permiso-a`]: listaExacta('MANAGER', ['system:config']),
+  [`${VENUE_B}:MANAGER:con-permiso-b`]: listaExacta('MANAGER', ['system:config']),
 }
 
 let quienPide = ''

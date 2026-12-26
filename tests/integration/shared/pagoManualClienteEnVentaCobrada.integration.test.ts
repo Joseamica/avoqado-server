@@ -47,23 +47,12 @@ import { addCustomerToOrder } from '@/services/tpv/order.tpv.service'
 import { CODIGO_VENTA_YA_COBRADA, MENSAJE_VENTA_YA_COBRADA } from '@/services/dashboard/manualPayment.service'
 import { recordOrderPayment } from '@/services/tpv/payment.tpv.service'
 import { updateOrderDetails } from '@/services/mobile/order.mobile.service'
-import { listaExacta } from '../../__helpers__/listaExacta'
+import { permisosDeFabrica } from '@/lib/permissions'
+import { listaTrasCambios } from '@/lib/permisosDelRol'
 
 const sello = `${Date.now()}${Math.random().toString(36).slice(2, 6)}`
-/**
- * Quitarle `payments:create` a un rol desde el editor de roles: también lo que lo IMPLICA, o vuelve.
- * R6: + `area-tickets:cancel` y `area-tickets:configure`. Con sólo los cuatro de la ronda 5, el resolvedor de `checkPermission`
- * dice «no» pero el del MCP (`getUserAccess`, que resuelve las dependencias dos veces) dice «sí»: `area-tickets:cancel` →
- * `area-tickets:checkout` → `payments:create`. Con estos dos más, los DOS resolvedores contestan lo mismo (precondición abajo).
- */
-const SIN_COBRAR = [
-  'payments:create',
-  'area-tickets:checkout',
-  'tpv:create',
-  'tpv-payments:pay-later',
-  'area-tickets:cancel',
-  'area-tickets:configure',
-]
+/** Quitarle «Cobrar» a un puesto en el editor de roles: con ella se apaga lo que la necesita, y nada más. */
+const SIN_COBRAR = ['payments:create', 'area-tickets:checkout', 'cash-drawer:pos-section']
 let orgId: string | undefined
 let venueId: string | undefined
 let shiftId: string
@@ -98,8 +87,10 @@ beforeAll(async () => {
   dueno = await empleado('Dueño', 'OWNER')
   adminSinCobrar = await empleado('Admin', 'ADMIN')
   // El rol personalizado de Codex: el negocio le quitó «cobrar» al ADMIN; conserva «registrar pagos manuales».
+  const guardado = listaTrasCambios([...permisosDeFabrica('ADMIN')], { marcar: [], desmarcar: SIN_COBRAR })
+  if (!('lista' in guardado)) throw new Error(`El editor rechazaría este puesto: ${JSON.stringify(guardado)}`)
   await prisma.venueRolePermission.create({
-    data: { venueId, role: 'ADMIN', ...listaExacta('ADMIN', [], SIN_COBRAR), modifiedBy: dueno.staffId },
+    data: { venueId, role: 'ADMIN', exactPermissions: guardado.lista, modifiedBy: dueno.staffId },
   })
   shiftId = (await prisma.shift.create({ data: { venueId, staffId: dueno.staffId, startTime: new Date() } })).id
   cocina = await empleado('Cocina', 'KITCHEN')

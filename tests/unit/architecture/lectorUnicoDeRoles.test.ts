@@ -1,9 +1,7 @@
 /**
  * 🔴 El LECTOR ÚNICO de `VenueRolePermission` (tarjeta hz:e255fb63:D3).
  *
- * Una fila en LISTA EXACTA evaluada con la regla heredada concede de más (le suma la fábrica y las dependencias que el dueño
- * quitó). Por eso
- * nadie lee la tabla ni sus arreglos por fuera de `src/lib/permisosDelRol.ts`: se lee con `SELECT_FILA_DE_ROL` y se evalúa
+ * Cada puesto tiene UNA lista: la de su fila o, sin fila, la de fábrica. Nadie lee la tabla ni su lista por fuera de `src/lib/permisosDelRol.ts`: se lee con `SELECT_FILA_DE_ROL` y se evalúa
  * con `efectivosDeFila`/`filaConcede`. Esta prueba falla si alguien se lo salta.
  */
 import { readFileSync, readdirSync } from 'node:fs'
@@ -24,9 +22,6 @@ const FUENTES = [...archivos('src'), ...archivos('scripts')].map(f => ({ f, text
 /** El texto sin comentarios (los comentarios pueden nombrar las columnas para explicarlas). */
 const sinComentarios = (t: string) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
 
-/** El único archivo que escribe la tabla con SQL crudo (un UPDATE por lote, bajo `LOCK TABLE … IN EXCLUSIVE MODE`). */
-const MIGRACION_A_LISTA_EXACTA = 'scripts/permisos-f3-migrar-a-lista-exacta.ts'
-
 /** Quienes escriben la tabla o la copian entera: pueden ver sus columnas. */
 const ESCRITORES = new Set([
   'src/lib/permisosDelRol.ts',
@@ -34,16 +29,17 @@ const ESCRITORES = new Set([
   'src/services/dashboard/rolePermission.service.ts',
   'src/controllers/dashboard/rolePermission.controller.ts',
   'src/services/organization-dashboard/venueDuplication.service.ts',
-  'scripts/negar-aprobar-a-supervisores.ts',
-  // «Permisos como Square», fase 3: pasa todas las heredadas a lista exacta (con la tabla apartada en EXCLUSIVE)
-  MIGRACION_A_LISTA_EXACTA,
   // borra las filas al borrar la sucursal (nadie más escribe una sucursal que se está borrando)
   'src/services/dashboard/venue.dashboard.service.ts',
 ])
 
 /** Una migración que cambia los permisos de un rol sin decir qué pasa con las listas exactas (sólo cuenta el SQL, no los comentarios). */
 function olvidaLaListaExacta(sql: string): boolean {
-  const limpio = sql.replace(/\/\*[\s\S]*?\*\//g, '').replace(/--.*$/gm, '')
+  // Un `SET DEFAULT` no toca ninguna fila.
+  const limpio = sql
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/--.*$/gm, '')
+    .replace(/ALTER COLUMN "\w+" SET DEFAULT [^,;]+/g, '')
   return (
     /VenueRolePermission/.test(limpio) &&
     (/"(deniedPermissions|permissions)"/.test(limpio) || /\b(deniedPermissions|permissions)\s*=/.test(limpio)) &&
@@ -83,7 +79,7 @@ function constantesDeCandadosSinCasilla(texto: string): string[] {
 }
 
 describe('lector único de VenueRolePermission', () => {
-  it('toda lectura de la tabla pide SELECT_FILA_DE_ROL (las cuatro columnas), también por desestructuración', () => {
+  it('toda lectura de la tabla pide SELECT_FILA_DE_ROL, también por desestructuración', () => {
     const malas = FUENTES.filter(({ f }) => !ESCRITORES.has(f)).flatMap(({ f, texto }) => {
       const limpio = sinComentarios(texto)
       return [...limpio.matchAll(/venueRolePermission\.(findUnique|findFirst|findMany|findUniqueOrThrow|findFirstOrThrow)\(/g)]
@@ -93,52 +89,65 @@ describe('lector único de VenueRolePermission', () => {
     expect(malas).toEqual([])
   })
 
-  it('nadie fuera del lector y de quienes escriben menciona `deniedPermissions`, `exactPermissions` ni `exactSince`', () => {
-    const malas = FUENTES.filter(
-      ({ f, texto }) => !ESCRITORES.has(f) && /\b(deniedPermissions|exactPermissions|exactSince)\b/.test(sinComentarios(texto)),
-    ).map(({ f }) => f)
+  it('nadie fuera del lector y de quienes escriben menciona `exactPermissions`', () => {
+    const malas = FUENTES.filter(({ f, texto }) => !ESCRITORES.has(f) && /\bexactPermissions\b/.test(sinComentarios(texto))).map(
+      ({ f }) => f,
+    )
     expect(malas).toEqual([])
   })
 
-  it('quien lee la fila no usa sus líneas a mano (salvo el permiso de un Conjunto, o una lectura heredada marcada)', () => {
+  // Fase 6, paso 1 (hz:a3cf9914:D29): el paso 2 borra las columnas viejas. Mientras alguien las nombre, borrarlas tumba a la versión
+  // que sigue corriendo durante el despliegue.
+  it('🔴 nadie nombra las columnas viejas, salvo los dos campos que el panel sigue leyendo en la respuesta', () => {
+    const RESPUESTA_DEL_PANEL = new Set([
+      'src/services/dashboard/rolePermission.service.ts',
+      'src/controllers/dashboard/rolePermission.controller.ts',
+    ])
+    const nombran = FUENTES.filter(({ texto }) => /\b(deniedPermissions|exactSince)\b/.test(sinComentarios(texto))).map(({ f }) => f)
+    expect(nombran.filter(f => !RESPUESTA_DEL_PANEL.has(f))).toEqual([])
+    const servicio = sinComentarios(FUENTES.find(({ f }) => f === 'src/services/dashboard/rolePermission.service.ts')!.texto)
+    // En el servicio sólo salen con un valor propio: nunca se leen de la fila ni se escriben en la tabla.
+    expect([...new Set(servicio.match(/\b(deniedPermissions|exactSince)\b[^,]*/g))]).toEqual([
+      'deniedPermissions: [] as string[]',
+      'exactSince: fila.updatedAt',
+    ])
+    expect(/\.(deniedPermissions|exactSince)\b/.test(servicio)).toBe(false)
+  })
+
+  it('🔴 el esquema no se las da a Prisma (`@ignore`) y la base las llena sola (`@default`)', () => {
+    const esquema = readFileSync(join(RAIZ, 'prisma/schema.prisma'), 'utf8')
+    const modelo = esquema.match(/^model VenueRolePermission \{[\s\S]*?^\}/m)![0]
+    for (const columna of ['permissions', 'deniedPermissions', 'exactSince']) {
+      const linea = modelo.split('\n').find(l => new RegExp(`^\\s+${columna}\\s`).test(l))
+      expect(linea).toMatch(/@default\(.*\).*@ignore/)
+    }
+  })
+
+  it('🔴 no vuelve un segundo cálculo de permisos', () => {
+    const BORRADOS =
+      /\b(PERMISSION_DEPENDENCIES|IMPLICADOS_TAMBIEN_POR_COMODIN|resolvePermissions|getEffectiveRolePermissions|concedeConDependencias|esListaExacta|filaComoListaExacta|concedeElAsistente)\b/
+    expect(FUENTES.filter(({ texto }) => BORRADOS.test(sinComentarios(texto))).map(({ f }) => f)).toEqual([])
+  })
+
+  it('quien lee la fila no usa sus líneas a mano (salvo el permiso de un Conjunto)', () => {
     const malas = FUENTES.filter(({ f, texto }) => !ESCRITORES.has(f) && texto.includes('SELECT_FILA_DE_ROL')).flatMap(({ f, texto }) =>
       texto
         .split('\n')
         .filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l))
-        .filter(l => /\.permissions\b/.test(l) && !/[pP]ermissionSet/.test(l) && !l.includes('lector-único: heredada'))
+        .filter(l => /\.permissions\b/.test(l) && !/[pP]ermissionSet/.test(l))
         .map(l => `${f}: ${l.trim()}`),
     )
     expect(malas).toEqual([])
   })
 
-  it('no hay SQL crudo sobre la tabla (salvo apartarla en el candado de los escritores, y el script de la lista exacta)', () => {
-    // `candadosDePuestos` la aparta en ROW EXCLUSIVE para no cruzarse con el paso de la migración: no lee ni escribe filas.
+  it('no hay SQL crudo sobre la tabla (salvo apartarla en el candado de los escritores)', () => {
+    // `candadosDePuestos` la aparta en ROW EXCLUSIVE para no cruzarse con una migración de permisos: no lee ni escribe filas.
     const APARTAR = 'tx.$executeRaw`LOCK TABLE "VenueRolePermission" IN ROW EXCLUSIVE MODE`'
-    expect(FUENTES.some(({ f }) => f === MIGRACION_A_LISTA_EXACTA)).toBe(true) // la excepción nombra un archivo que existe
-    const malas = FUENTES.filter(({ f }) => f !== MIGRACION_A_LISTA_EXACTA)
-      .filter(({ f, texto }) =>
-        /\$(queryRaw|executeRaw)(Unsafe)?[\s\S]{0,400}VenueRolePermission/.test(
-          f === 'src/lib/permisosDelRol.ts' ? sinComentarios(texto).replace(APARTAR, '') : texto,
-        ),
-      )
-      .map(({ f }) => f)
-    expect(malas).toEqual([])
-  })
-
-  it('nadie llama al evaluador heredado con líneas propias (eso es leer la fila por fuera)', () => {
-    const PERMITIDOS = new Set([
-      ...[...ESCRITORES].filter(f => f !== 'scripts/negar-aprobar-a-supervisores.ts'),
-      // contexto del asistente: listas de su sesión, no filas de la tabla
-      'src/services/dashboard/chatbot-actions/action-engine.service.ts',
-    ])
-    const malas = FUENTES.filter(({ f }) => !PERMITIDOS.has(f)).flatMap(({ f, texto }) =>
-      [...sinComentarios(texto).matchAll(/\b(getEffectiveRolePermissions|hasPermission)\(\s*([^,()]+),\s*([^,()]+)(,|\))/g)]
-        .filter(([, fn, , segundo, cierre]) => {
-          const nulo = /^(null|undefined)$/.test(segundo.trim())
-          return fn === 'getEffectiveRolePermissions' ? !nulo : cierre === ',' && !nulo
-        })
-        .map(m => `${f}: ${m[0]}`),
-    )
+    const malas = FUENTES.filter(({ f, texto }) =>
+      /\$(queryRaw|executeRaw)(Unsafe)?[\s\S]{0,400}VenueRolePermission/.test(
+        f === 'src/lib/permisosDelRol.ts' ? sinComentarios(texto).replace(APARTAR, '') : texto,
+      ),
+    ).map(({ f }) => f)
     expect(malas).toEqual([])
   })
 
@@ -183,17 +192,11 @@ describe('lector único de VenueRolePermission', () => {
   })
 
   // «Permisos como Square», fase 3 (hz:e255fb63:D3): el corte en un solo paso.
-  it('duplicar una sucursal aparta la tabla ANTES de leer los permisos de la modelo (si el script corre, copia lo ya convertido)', () => {
+  it('duplicar una sucursal aparta la tabla ANTES de leer los permisos de la modelo', () => {
     const texto = sinComentarios(FUENTES.find(({ f }) => f === 'src/services/organization-dashboard/venueDuplication.service.ts')!.texto)
     const candado = texto.indexOf('candadosDePuestos(')
     expect(candado).toBeGreaterThan(-1)
     expect(candado).toBeLessThan(texto.indexOf('venueRolePermission.findMany('))
-  })
-
-  it('quien puede escribir una fila heredada pregunta, bajo el candado, si la escritura nueva ya se abrió', () => {
-    const PUEDEN_ESCRIBIR_HEREDADAS = ['src/services/dashboard/rolePermission.service.ts', 'scripts/negar-aprobar-a-supervisores.ts']
-    const malas = PUEDEN_ESCRIBIR_HEREDADAS.filter(f => !/escrituraAbierta\(/.test(sinComentarios(FUENTES.find(x => x.f === f)!.texto)))
-    expect(malas).toEqual([])
   })
 
   it('nadie fuera de los escritores escribe la tabla', () => {

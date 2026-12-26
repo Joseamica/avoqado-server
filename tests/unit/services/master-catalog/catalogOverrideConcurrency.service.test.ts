@@ -140,7 +140,7 @@ describe('catalog override concurrency and exact authorization', () => {
 
   it('treats an empty VenueRolePermission row as an authoritative denial', async () => {
     ;(prisma.staffVenue.findFirst as jest.Mock).mockResolvedValue({ role: 'OWNER', permissionSetId: null, permissionSet: null })
-    ;(prisma.venueRolePermission.findUnique as jest.Mock).mockResolvedValue({ permissions: [] })
+    ;(prisma.venueRolePermission.findUnique as jest.Mock).mockResolvedValue({ exactPermissions: [] })
     await expect(preview()).rejects.toMatchObject({ statusCode: 403, code: 'CATALOG_VENUE_PERMISSION_DENIED' })
   })
 

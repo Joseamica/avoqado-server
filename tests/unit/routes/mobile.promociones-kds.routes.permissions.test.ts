@@ -26,7 +26,7 @@
 import { StaffRole } from '@prisma/client'
 import mobileRouter from '@/routes/mobile.routes'
 import { authenticateTokenMiddleware } from '@/middlewares/authenticateToken.middleware'
-import { hasPermission } from '@/lib/permissions'
+import { fabricaConcede } from '@/lib/permissions'
 
 interface RouteInspection {
   hasAuthenticateToken: boolean
@@ -95,22 +95,22 @@ describe('E1 — descuentos y cupones por /mobile dejan de ser puerta de atrás'
     '🔴 %s ya NO puede crear/editar/borrar promociones desde el POS',
     role => {
       for (const [, , perm] of ESCRITURAS) {
-        expect(hasPermission(role, null, perm)).toBe(false)
+        expect(fabricaConcede(role, perm)).toBe(false)
       }
     },
   )
 
   it.each([StaffRole.MANAGER, StaffRole.ADMIN, StaffRole.OWNER])('%s conserva la administración de promociones', role => {
     for (const [, , perm] of PROMOCIONES) {
-      expect(hasPermission(role, null, perm)).toBe(true)
+      expect(fabricaConcede(role, perm)).toBe(true)
     }
   })
 
   it('el mostrador NO pierde lo que necesita para cobrar: leer y validar un cupón', () => {
     for (const role of [StaffRole.CASHIER, StaffRole.WAITER]) {
-      expect(hasPermission(role, null, 'discounts:read')).toBe(true)
-      expect(hasPermission(role, null, 'coupons:read')).toBe(true)
-      expect(hasPermission(role, null, 'coupons:redeem')).toBe(true)
+      expect(fabricaConcede(role, 'discounts:read')).toBe(true)
+      expect(fabricaConcede(role, 'coupons:read')).toBe(true)
+      expect(fabricaConcede(role, 'coupons:redeem')).toBe(true)
     }
   })
 
@@ -133,7 +133,7 @@ describe('KDS — se cierra el bump abierto, sin apagar la cocina', () => {
 
   it('🔴 KITCHEN sigue pudiendo TODO el KDS — es el fail-open que no se negocia', () => {
     for (const [, , perm] of KDS) {
-      expect(hasPermission(StaffRole.KITCHEN, null, perm)).toBe(true)
+      expect(fabricaConcede(StaffRole.KITCHEN, perm)).toBe(true)
     }
   })
 
@@ -141,7 +141,7 @@ describe('KDS — se cierra el bump abierto, sin apagar la cocina', () => {
     '%s (el POS que crea la comanda tras el cobro) tampoco pierde nada',
     role => {
       for (const [, , perm] of KDS) {
-        expect(hasPermission(role, null, perm)).toBe(true)
+        expect(fabricaConcede(role, perm)).toBe(true)
       }
     },
   )
@@ -149,18 +149,18 @@ describe('KDS — se cierra el bump abierto, sin apagar la cocina', () => {
   it('🔴 VIEWER ya NO puede crear, avanzar ni bumpear comandas (el hueco que se cierra)', () => {
     const escrituras = KDS.filter(([method]) => method !== 'get')
     for (const [, , perm] of escrituras) {
-      expect(hasPermission(StaffRole.VIEWER, null, perm)).toBe(false)
+      expect(fabricaConcede(StaffRole.VIEWER, perm)).toBe(false)
     }
   })
 
   it('VIEWER conserva mirar la pantalla de cocina (es un rol de sólo lectura, no ciego)', () => {
-    expect(hasPermission(StaffRole.VIEWER, null, 'orders:read')).toBe(true)
+    expect(fabricaConcede(StaffRole.VIEWER, 'orders:read')).toBe(true)
   })
 
   it('🔴 HOST tampoco bumpea comandas', () => {
     const escrituras = KDS.filter(([method]) => method !== 'get')
     for (const [, , perm] of escrituras) {
-      expect(hasPermission(StaffRole.HOST, null, perm)).toBe(false)
+      expect(fabricaConcede(StaffRole.HOST, perm)).toBe(false)
     }
   })
 })

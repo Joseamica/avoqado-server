@@ -21,7 +21,7 @@
 import { StaffRole } from '@prisma/client'
 import mobileRouter from '@/routes/mobile.routes'
 import tpvRouter from '@/routes/tpv.routes'
-import { DEFAULT_PERMISSIONS, INDIVIDUAL_PERMISSIONS_BY_RESOURCE, hasPermission, resolvePermissions } from '@/lib/permissions'
+import { DEFAULT_PERMISSIONS, INDIVIDUAL_PERMISSIONS_BY_RESOURCE, fabricaConcede } from '@/lib/permissions'
 import { requiredPermissionForIntent } from '@/services/mobile/sync.mobile.service'
 
 function permissionOf(router: any, method: string, path: string): string | undefined {
@@ -58,46 +58,28 @@ describe('Cancelar una venta sin cobrar tiene permiso propio', () => {
 
 describe('Quién gana, quién no pierde y qué NO se abre', () => {
   it.each(MOSTRADOR)('%s ya puede deshacer la venta que acaba de arrancar', role => {
-    expect(hasPermission(role, null, 'orders:cancel-unpaid')).toBe(true)
+    expect(fabricaConcede(role, 'orders:cancel-unpaid')).toBe(true)
     expect(DEFAULT_PERMISSIONS[role]).toContain('orders:cancel-unpaid')
   })
 
   it.each(JEFES)('%s no pierde nada: orders:cancel implica el permiso acotado', role => {
-    expect(hasPermission(role, null, 'orders:cancel-unpaid')).toBe(true)
-  })
-
-  it('orders:cancel implica orders:cancel-unpaid (el puente)', () => {
-    expect(Array.from(resolvePermissions(['orders:cancel']))).toContain('orders:cancel-unpaid')
-  })
-
-  it('🔴 el puente NO va al revés: el mostrador NO gana orders:cancel', () => {
-    expect(Array.from(resolvePermissions(['orders:cancel-unpaid']))).not.toContain('orders:cancel')
-    for (const role of MOSTRADOR) {
-      expect(hasPermission(role, null, 'orders:cancel')).toBe(false)
-    }
+    expect(fabricaConcede(role, 'orders:cancel-unpaid')).toBe(true)
   })
 
   it('🔴 tampoco gana anular ni cortesiar líneas ya enviadas', () => {
     for (const role of MOSTRADOR) {
-      expect(hasPermission(role, null, 'orders:void')).toBe(false)
-      expect(hasPermission(role, null, 'orders:comp')).toBe(false)
+      expect(fabricaConcede(role, 'orders:void')).toBe(false)
+      expect(fabricaConcede(role, 'orders:comp')).toBe(false)
     }
   })
 
   it('KITCHEN, HOST y VIEWER siguen sin cancelar nada', () => {
     for (const role of [StaffRole.KITCHEN, StaffRole.HOST, StaffRole.VIEWER]) {
-      expect(hasPermission(role, null, 'orders:cancel-unpaid')).toBe(false)
+      expect(fabricaConcede(role, 'orders:cancel-unpaid')).toBe(false)
     }
   })
 
   it('es asignable uno por uno desde el editor de roles', () => {
     expect(INDIVIDUAL_PERMISSIONS_BY_RESOURCE['orders']).toContain('orders:cancel-unpaid')
-  })
-
-  it('el permiso acotado arrastra sólo lectura de la orden, nada de escritura', () => {
-    const desde = Array.from(resolvePermissions(['orders:cancel-unpaid']))
-    expect(desde).toContain('orders:read')
-    expect(desde).not.toContain('orders:update')
-    expect(desde).not.toContain('orders:create')
   })
 })

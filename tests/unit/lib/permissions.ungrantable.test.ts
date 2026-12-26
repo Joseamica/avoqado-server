@@ -7,7 +7,7 @@
  * `ungrantablePermissions(callerRole, requested)` returns the requested permissions the
  * caller may NOT grant (empty = all allowed). This locks the guard's core logic.
  */
-import { ungrantablePermissions, DEFAULT_PERMISSIONS, MODIFIABLE_ROLES_BY_LEVEL, resolvePermissions } from '../../../src/lib/permissions'
+import { ungrantablePermissions, DEFAULT_PERMISSIONS, MODIFIABLE_ROLES_BY_LEVEL, permisosDeFabrica } from '../../../src/lib/permissions'
 import { StaffRole } from '@prisma/client'
 
 describe('ungrantablePermissions — permission-set escalation guard', () => {
@@ -56,7 +56,7 @@ describe('techo de conjuntos: lo tuyo y los niveles que ofrece «Crear Conjunto�
     [StaffRole.OWNER, StaffRole.ADMIN].flatMap(quien => Object.entries(NIVELES).map(([nivel, puesto]) => [quien, nivel, puesto] as const)),
   )('🔴 %s guarda el nivel «%s» tal como lo manda el panel', (quien, _nivel, puesto) => {
     expect(ungrantablePermissions(quien, DEFAULT_PERMISSIONS[puesto])).toEqual([])
-    expect(ungrantablePermissions(quien, [...resolvePermissions(DEFAULT_PERMISSIONS[puesto])])).toEqual([])
+    expect(ungrantablePermissions(quien, [...permisosDeFabrica(puesto)])).toEqual([])
   })
 
   it('🔒 el administrador sigue sin poder dar lo que sólo trae el dueño', () => {

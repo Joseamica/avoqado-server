@@ -60,9 +60,7 @@ beforeAll(async () => {
     data: {
       venueId: f.venueId,
       role: StaffRole.CASHIER,
-      permissions: [],
       exactPermissions: ['menu:read', 'orders:read', 'payments:create', 'payments:refund'],
-      exactSince: new Date(),
       modifiedBy: f.duenoId,
     },
   })

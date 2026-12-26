@@ -4,7 +4,7 @@
  * =======================
  *
  * Cross-repo consistency checker. Runs in `avoqado-server` and (optionally) reads sibling
- * repos `avoqado-web-dashboard`, `avoqado-tpv`, `avoqado-android` to detect drift between
+ * repos `avoqado-web-dashboard` and `avoqado-tpv` to detect drift between
  * the canonical permission catalog and the actual gates used by clients.
  *
  * What it checks:
@@ -19,20 +19,24 @@
  * Exit codes:
  *   0 = aligned (no ERRORs; warnings tolerated)
  *   1 = at least one ERROR (PHANTOM or TPV PHANTOM)
- *   2 = audit script itself failed
+ *   2 = audit script itself failed, or a client repo was not found (outside CI)
  *
  * Usage:
  *   npm run audit:permissions                # from avoqado-server
  *   tsx scripts/audit-permissions.ts --strict  # also fail on warnings
  *   tsx scripts/audit-permissions.ts --json    # machine-readable output
  *
- * Add new sibling repo to AUDITED_CLIENTS to extend coverage.
+ * Client repos are looked up next to the MAIN checkout, also from a worktree (scripts/lib/appsHermanas.ts).
+ * AVQ_DASHBOARD_DIR / AVQ_TPV_DIR point at another copy, e.g. the matching worktree of the other repo.
  */
 
+import { execFileSync } from 'child_process'
 import * as fs from 'fs'
 import * as path from 'path'
 import { StaffRole } from '@prisma/client'
-import { DEFAULT_PERMISSIONS, hasPermission } from '../src/lib/permissions'
+import { DEFAULT_PERMISSIONS, fabricaConcede } from '../src/lib/permissions'
+import { NOMBRES_QUE_NO_SE_GUARDAN, PERMISOS_FUERA_DEL_CATALOGO } from '../src/lib/permisosDelRol'
+import { carpetaDeLaApp } from './lib/appsHermanas'
 import { compareCatalogVenueDefaults } from './lib/auditCatalogPermissionDefaults'
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -40,11 +44,11 @@ import { compareCatalogVenueDefaults } from './lib/auditCatalogPermissionDefault
 // ────────────────────────────────────────────────────────────────────────────
 
 const ROOT = path.resolve(__dirname, '..')
-const WORKSPACE_ROOT = path.resolve(ROOT, '..')
 
 interface ClientRepo {
   name: string
-  relativeDir: string
+  /** null = no se encontró: se dice, nunca se cuenta como 0 (hz:125405d5:D2) */
+  dir: string | null
   scanDir: string
   fileExt: string[]
   patterns: { kind: string; regex: RegExp }[]
@@ -53,7 +57,7 @@ interface ClientRepo {
 const AUDITED_CLIENTS: ClientRepo[] = [
   {
     name: 'avoqado-web-dashboard',
-    relativeDir: 'avoqado-web-dashboard',
+    dir: carpetaDeLaApp('avoqado-web-dashboard', ROOT),
     scanDir: 'src',
     fileExt: ['.tsx', '.ts'],
     patterns: [
@@ -63,20 +67,12 @@ const AUDITED_CLIENTS: ClientRepo[] = [
   },
   {
     name: 'avoqado-tpv',
-    relativeDir: 'avoqado-tpv',
+    dir: carpetaDeLaApp('avoqado-tpv', ROOT),
     scanDir: 'app/src',
     fileExt: ['.kt'],
     patterns: [{ kind: 'hasPermission', regex: /hasPermission\(["]([a-z][a-zA-Z0-9_:.-]+:[a-z][a-zA-Z0-9_-]+)["]\)/g }],
   },
-  {
-    name: 'avoqado-android',
-    relativeDir: 'avoqado-android',
-    scanDir: 'app/src',
-    fileExt: ['.kt'],
-    // avoqado-android uses role-strings (RoleManager) not the permissions array —
-    // intentionally not scanned for permission name matches. Tracked as architectural debt.
-    patterns: [],
-  },
+  // avoqado-android no se revisa: usa nombres de puesto (RoleManager), no la lista de permisos.
 ]
 
 // Permissions intentionally restricted to SUPERADMIN — silenced from "SUPERADMIN-ONLY" warnings.
@@ -114,6 +110,18 @@ const SUPERADMIN_ONLY_ALLOWLIST = new Set<string>([
   'platform-billing:configure',
   'platform-billing:issue',
   'platform-billing:delete',
+])
+
+// La terminal los mira y ninguna ruta los pide con `checkPermission('…')`: su casilla existe y llega de verdad.
+const TPV_CLIENT_ONLY_ALLOWLIST = new Set<string>([
+  // Los exige el SERVIDOR por otra pieza: `checkTableOwnership` y `autorizacionDelCierre`.
+  'tables:pay-any',
+  'tpv-shifts:close',
+  // Sólo esconden un botón de la terminal; su ruta pide otro nombre (`tpv-shifts:*`, `serialized-inventory:*`, ajustes de la terminal).
+  'shifts:create',
+  'shifts:close',
+  'inventory:org-manage',
+  'tpv-kiosk:enable',
 ])
 
 // Permissions intentionally absent from INDIVIDUAL_PERMISSIONS_BY_RESOURCE.
@@ -160,10 +168,13 @@ const ARG_JSON = process.argv.includes('--json')
 // Helpers
 // ────────────────────────────────────────────────────────────────────────────
 
+// Lo que sale en una prueba no es una puerta de la app.
+const CARPETAS_APARTE = new Set(['node_modules', 'build', 'dist', 'test', 'androidTest', '__tests__'])
+
 function walkDir(dir: string, ext: string[], cb: (file: string) => void): void {
   if (!fs.existsSync(dir)) return
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name.startsWith('.') || entry.name === 'node_modules' || entry.name === 'build' || entry.name === 'dist') {
+    if (entry.name.startsWith('.') || CARPETAS_APARTE.has(entry.name)) {
       continue
     }
     const full = path.join(dir, entry.name)
@@ -218,8 +229,6 @@ function extractBackendGates(): PermUsage[] {
 function extractCatalog(): {
   individual: Set<string>
   defaults: Map<StaffRole, string[]>
-  dependencyKeys: Set<string>
-  dependencies: Map<string, string[]>
 } {
   const permissionsSrc = fs.readFileSync(path.join(ROOT, 'src/lib/permissions.ts'), 'utf8')
 
@@ -230,50 +239,11 @@ function extractCatalog(): {
   }
   const individual = new Set<string>(Array.from(catalogMatch[1].matchAll(/'([a-z][a-zA-Z0-9_:.-]+:[a-z][a-zA-Z0-9_-]+)'/g)).map(m => m[1]))
 
-  // PERMISSION_DEPENDENCIES — full map of `'X': ['Y', 'Z']` entries. Two uses:
-  //  1. `dependencyKeys` set silences TPV_CLIENT_ONLY when a bridge exists.
-  //  2. `dependencies` map enables reachability check: a perm P missing from the
-  //     catalog is still grantable via the editor if some catalog perm K has P
-  //     in K's dependency expansion (e.g. assigning `features:update` from the
-  //     catalog gives the user `features:write` too via the bidirectional alias).
-  const depsMatch = permissionsSrc.match(/PERMISSION_DEPENDENCIES[^=]*=\s*\{([\s\S]+?)\n\}/)
-  const dependencyKeys = new Set<string>()
-  const dependencies = new Map<string, string[]>()
-  if (depsMatch) {
-    // Parse `'key:name': ['val1', 'val2', ...],` — the array may span SEVERAL lines
-    // (most entries in permissions.ts are multi-line, one dep per line with a comment).
-    // Parsing only single-line entries made ~40 real bridges invisible to the audit and
-    // produced false TPV_CLIENT_ONLY warnings for perms that DO have a bridge
-    // (`shifts:create` → `tpv-shifts:create`, 2026-08-17).
-    const entry = /^[ \t]*'([a-z][a-zA-Z0-9_:.-]+:[a-z][a-zA-Z0-9_-]+)'\s*:\s*\[([\s\S]*?)\]/gm
-    for (const m of depsMatch[1].matchAll(entry)) {
-      const key = m[1]
-      const values = Array.from(m[2].matchAll(/'([a-z][a-zA-Z0-9_:.-]+:[a-z][a-zA-Z0-9_-]+)'/g)).map(v => v[1])
-      dependencyKeys.add(key)
-      dependencies.set(key, values)
-    }
-  }
-
   const defaultsMap = new Map<StaffRole, string[]>()
   for (const role of Object.keys(DEFAULT_PERMISSIONS) as StaffRole[]) {
     defaultsMap.set(role, DEFAULT_PERMISSIONS[role])
   }
-  return { individual, defaults: defaultsMap, dependencyKeys, dependencies }
-}
-
-/**
- * Returns true if `perm` is assignable from the dashboard role editor either
- * directly (it's listed in INDIVIDUAL_PERMISSIONS_BY_RESOURCE) or indirectly
- * via a PERMISSION_DEPENDENCIES alias from some catalog entry that expands to
- * include it (e.g. `features:update` in catalog has alias deps to
- * `features:write`, so assigning `features:update` grants both).
- */
-function isAssignableFromCatalog(perm: string, catalog: Set<string>, dependencies: Map<string, string[]>): boolean {
-  if (catalog.has(perm)) return true
-  for (const [key, values] of dependencies) {
-    if (catalog.has(key) && values.includes(perm)) return true
-  }
-  return false
+  return { individual, defaults: defaultsMap }
 }
 
 /**
@@ -291,9 +261,9 @@ function stripComments(src: string): string {
 
 function extractClientGates(client: ClientRepo): PermUsage[] {
   const usages: PermUsage[] = []
-  const root = path.join(WORKSPACE_ROOT, client.relativeDir, client.scanDir)
-  if (!fs.existsSync(root)) return usages
-  walkDir(root, client.fileExt, file => {
+  const { dir } = client
+  if (!dir) return usages
+  walkDir(path.join(dir, client.scanDir), client.fileExt, file => {
     const raw = fs.readFileSync(file, 'utf8')
     // Strip comments before scanning so JSDoc examples like
     //   /** Usage: <PermissionGate permission="analytics:export">...*\/
@@ -303,12 +273,14 @@ function extractClientGates(client: ClientRepo): PermUsage[] {
       for (const m of content.matchAll(regex)) {
         usages.push({
           perm: m[1],
-          location: `${client.name}:${path.relative(path.join(WORKSPACE_ROOT, client.relativeDir), file)}`,
+          location: `${client.name}:${path.relative(dir, file)}`,
           kind,
         })
       }
     }
   })
+  // Una carpeta sin una sola puerta no es la app: contarla como revisada sería el mismo verde falso.
+  if (usages.length === 0) client.dir = null
   return usages
 }
 
@@ -325,12 +297,27 @@ interface Issue {
   occurrences?: string[]
 }
 
+/** Qué copia de cada app se leyó: la carpeta principal puede ir semanas atrás de su base. */
+function copiaLeida({ dir }: ClientRepo): string {
+  if (!dir) return 'NO REVISADA: no la encontré'
+  try {
+    const commit = execFileSync('git', ['-C', dir, 'log', '-1', '--format=%h del %cs'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+    return `${dir} (${commit.trim()})`
+  } catch {
+    return dir
+  }
+}
+
 function reportText(issues: Issue[], stats: Record<string, number>): void {
   console.log(`\n┌─ Permission System Audit ─────────────────────────────────`)
   console.log(`│ Backend gates:     ${stats.backend}`)
   console.log(`│ Catalog entries:   ${stats.individual}`)
-  console.log(`│ Dashboard gates:   ${stats.dashboard}`)
-  console.log(`│ TPV gates:         ${stats.tpv}`)
+  const [dashboard, tpv] = AUDITED_CLIENTS
+  console.log(`│ Dashboard gates:   ${dashboard.dir ? stats.dashboard : '—'} · ${copiaLeida(dashboard)}`)
+  console.log(`│ TPV gates:         ${tpv.dir ? stats.tpv : '—'} · ${copiaLeida(tpv)}`)
   console.log(`│ Roles in defaults: ${stats.roles}`)
   console.log(`└───────────────────────────────────────────────────────────\n`)
 
@@ -338,7 +325,12 @@ function reportText(issues: Issue[], stats: Record<string, number>): void {
   const warns = issues.filter(i => i.severity === 'WARN')
 
   if (errors.length === 0 && warns.length === 0) {
-    console.log('✅ No issues found — permission system fully aligned.')
+    const faltan = AUDITED_CLIENTS.filter(c => !c.dir).map(c => c.name)
+    console.log(
+      faltan.length
+        ? `⚠️  Sin problemas en el servidor, pero NO se revisó: ${faltan.join(', ')}.`
+        : '✅ No issues found — permission system fully aligned.',
+    )
     return
   }
 
@@ -364,7 +356,7 @@ function reportText(issues: Issue[], stats: Record<string, number>): void {
 }
 
 function reportJson(issues: Issue[], stats: Record<string, number>): void {
-  console.log(JSON.stringify({ stats, issues }, null, 2))
+  console.log(JSON.stringify({ stats, noRevisadas: AUDITED_CLIENTS.filter(c => !c.dir).map(c => c.name), issues }, null, 2))
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -373,7 +365,9 @@ function reportJson(issues: Issue[], stats: Record<string, number>): void {
 
 function main(): void {
   const backendUsages = extractBackendGates()
-  const { individual: catalogIndividual, dependencyKeys, dependencies } = extractCatalog()
+  const { individual: catalogIndividual } = extractCatalog()
+  const fueraDelCatalogo = new Set<string>(PERMISOS_FUERA_DEL_CATALOGO)
+  const nombresViejos = new Set<string>(NOMBRES_QUE_NO_SE_GUARDAN)
 
   const dashboardUsages = extractClientGates(AUDITED_CLIENTS[0])
   const tpvUsages = extractClientGates(AUDITED_CLIENTS[1])
@@ -400,10 +394,10 @@ function main(): void {
   // the generated file had the matrix exactly right. Keep the legacy path as a fallback
   // for checkouts predating the generator.
   const dashboardDefaultsPath = [
-    'avoqado-web-dashboard/src/lib/permissions/generated/defaultPermissions.generated.ts',
-    'avoqado-web-dashboard/src/lib/permissions/defaultPermissions.ts',
+    'src/lib/permissions/generated/defaultPermissions.generated.ts',
+    'src/lib/permissions/defaultPermissions.ts',
   ]
-    .map(relative => path.join(WORKSPACE_ROOT, relative))
+    .map(relative => path.join(AUDITED_CLIENTS[0].dir ?? '', relative))
     .find(candidate => fs.existsSync(candidate))
 
   if (dashboardDefaultsPath) {
@@ -413,10 +407,7 @@ function main(): void {
       issues.push({
         severity: 'ERROR',
         code: item.code,
-        perm:
-          item.code === 'DASHBOARD_DEFAULTS_UNPARSEABLE'
-            ? path.relative(WORKSPACE_ROOT, dashboardDefaultsPath)
-            : `${item.permission}@${item.role}`,
+        perm: item.code === 'DASHBOARD_DEFAULTS_UNPARSEABLE' ? dashboardDefaultsPath : `${item.permission}@${item.role}`,
         message:
           item.code === 'DASHBOARD_DEFAULTS_UNPARSEABLE'
             ? 'Found no role blocks in the dashboard defaults file — this audit cannot tell "unreadable" from "everything drifted", so it refuses to guess. The file moved or changed shape: point this check at whichever file now holds the literal role → permissions map.'
@@ -433,7 +424,7 @@ function main(): void {
   // `role-permissions:update`.
   const nonSARoles = allRoles.filter(r => r !== 'SUPERADMIN')
   for (const [perm, occurrences] of backendPermsByName) {
-    const grantingNonSA = nonSARoles.filter(r => hasPermission(r, null, perm))
+    const grantingNonSA = nonSARoles.filter(r => fabricaConcede(r, perm))
     if (grantingNonSA.length === 0) {
       if (SUPERADMIN_ONLY_ALLOWLIST.has(perm)) {
         // Intentionally SUPERADMIN-only — silent.
@@ -450,11 +441,10 @@ function main(): void {
   }
 
   // ── Check 2: every backend perm assignable from the role editor
-  // A perm is "assignable" if it's literally in the catalog OR a catalog entry
-  // has it in its PERMISSION_DEPENDENCIES expansion (alias path). Silenced
-  // categories: SUPERADMIN-only (intentionally no toggle) and explicit allowlist.
+  // Sin casilla sólo se vale si está declarado fuera del catálogo (regla 2 de permissions-policy.md), si es sólo de
+  // SUPERADMIN o si está en la lista de abajo.
   for (const perm of backendPermsSet) {
-    if (isAssignableFromCatalog(perm, catalogIndividual, dependencies)) continue
+    if (catalogIndividual.has(perm) || fueraDelCatalogo.has(perm)) continue
     if (CATALOG_GAP_ALLOWLIST.has(perm)) continue
     if (SUPERADMIN_ONLY_ALLOWLIST.has(perm)) continue
 
@@ -462,15 +452,15 @@ function main(): void {
       severity: 'WARN',
       code: 'CATALOG_GAP',
       perm,
-      message: `Backend checks this but it cannot be assigned from the role editor — neither in INDIVIDUAL_PERMISSIONS_BY_RESOURCE directly nor reachable via PERMISSION_DEPENDENCIES alias from a catalog entry. Add it to the catalog, add an alias to an existing catalog entry, or add to CATALOG_GAP_ALLOWLIST.`,
+      message: `Backend checks this but it cannot be assigned from the role editor — it is not in INDIVIDUAL_PERMISSIONS_BY_RESOURCE. Add it there, or declare it in PERMISOS_FUERA_DEL_CATALOGO.`,
     })
   }
 
   // ── Check 3: dashboard PermissionGate strings backed by backend
   for (const perm of dashboardPermsSet) {
     if (!backendPermsSet.has(perm)) {
-      // OK if at least some role can satisfy via dependencies (some gates are pure UI)
-      const grantingRoles = allRoles.filter(r => hasPermission(r, null, perm))
+      // OK if at least some role can satisfy it (some gates are pure UI)
+      const grantingRoles = allRoles.filter(r => fabricaConcede(r, perm))
       if (grantingRoles.length === 0) {
         issues.push({
           severity: 'ERROR',
@@ -499,7 +489,7 @@ function main(): void {
 
   // ── Check 4: TPV hasPermission strings backed by backend AND satisfiable
   for (const perm of tpvPermsSet) {
-    const grantingRoles = allRoles.filter(r => hasPermission(r, null, perm))
+    const grantingRoles = allRoles.filter(r => fabricaConcede(r, perm))
     if (grantingRoles.length === 0) {
       issues.push({
         severity: 'ERROR',
@@ -512,19 +502,14 @@ function main(): void {
           .slice(0, 3),
       })
     } else if (!backendPermsSet.has(perm)) {
-      // If perm is a key in PERMISSION_DEPENDENCIES, the developer wired up an
-      // intentional bridge (e.g. `tpv-orders:comp` → `orders:comp`). Don't warn —
-      // the bridge IS the contract.
-      if (dependencyKeys.has(perm)) continue
+      // Un nombre viejo que el SERVIDOR sólo manda por compatibilidad cuando llega el de la ruta (`conNombresViejosDeLaTerminal`).
+      if (nombresViejos.has(perm) || TPV_CLIENT_ONLY_ALLOWLIST.has(perm)) continue
 
-      // No bridge: TPV gates client-side but nothing on the backend honors the
-      // same name and nothing in deps expands to it. Either add a bridge or
-      // tighten the backend gate to match the client's expectation.
       issues.push({
         severity: 'WARN',
         code: 'TPV_CLIENT_ONLY',
         perm,
-        message: `TPV gates this client-side but no backend endpoint checks the same name and no PERMISSION_DEPENDENCIES bridge exists. Add a bridge (e.g. tpv-orders:comp → orders:comp) or wire the backend gate to the same string.`,
+        message: `TPV gates this client-side but no backend endpoint checks the same name. Wire the backend gate to the same string (rule 1 of permissions-policy.md).`,
         occurrences: tpvUsages
           .filter(u => u.perm === perm)
           .map(u => u.location)
@@ -573,6 +558,11 @@ function main(): void {
   const hasWarns = issues.some(i => i.severity === 'WARN')
   if (hasErrors) process.exit(1)
   if (ARG_STRICT && hasWarns) process.exit(1)
+  // En el CI sólo está el servidor. En una Mac, una app que falta es una revisión a medias, no un verde.
+  if (!process.env.CI && AUDITED_CLIENTS.some(c => !c.dir)) {
+    console.error('✖ Faltó revisar una app. Apunta AVQ_DASHBOARD_DIR o AVQ_TPV_DIR a su carpeta.')
+    process.exit(2)
+  }
   process.exit(0)
 }
 

@@ -4,10 +4,9 @@
  * Dice qué otra casilla NECESITA cada casilla para servir: al prender una, el editor avisa «También se activará X»; al apagar
  * una que otras necesitan, «También se apagará Y». Nada se prende ni se apaga sin que el dueño lo vea.
  *
- * 🔴 Este mapa NO decide lo que hoy concede nadie. El cálculo vigente («fábrica + agregados − quitados») sigue usando
- * `PERMISSION_DEPENDENCIES` de `permissions.ts` hasta que la fase 6 lo borre; esta fase no lo toca.
- * Aquél regala permisos de más (crear pedidos daba crear cotizaciones; configurar vales llegaba hasta cobrar): por eso el
- * editor no puede usarlo en cadena.
+ * 🔴 Este mapa NO decide lo que concede nadie: un puesto guardado concede su lista exacta y uno sin guardar, la fábrica.
+ * El mapa viejo de `permissions.ts`, que sumaba permisos al evaluar, se borró en la fase 6 (hz:a3cf9914:D29) porque regalaba
+ * de más (crear pedidos daba crear cotizaciones; configurar vales llegaba hasta cobrar).
  *
  * Reglas del mapa (las vigila `dependenciasDelEditor.test.ts`):
  * - sólo relaciones REALES: la pantalla o la ruta de esa casilla pide de verdad la otra (regla 3 de `permissions-policy.md`);
@@ -45,7 +44,6 @@ export const DEPENDENCIAS_DEL_EDITOR: Readonly<Record<string, readonly string[]>
   'payments:routing-manage': ['payments:routing-read'],
   'payment-link:create': ['payment-link:read'],
   'payment-link:update': ['payment-link:read'],
-  'settlements:simulate': ['settlements:read'],
 
   // Menú, inventario y traspasos
   'menu:create': ['menu:read'],
@@ -120,12 +118,9 @@ export const DEPENDENCIAS_DEL_EDITOR: Readonly<Record<string, readonly string[]>
 
   // Terminal
   'tpv-kiosk:enable': ['tpv-terminal:settings'],
-  'tpv-orders:void': ['orders:void'],
   'tpv-shifts:create': ['shifts:read'],
   'tpv-shifts:close': ['shifts:read'],
-  'tpv-tables:assign': ['tables:update'],
   'tpv-payments:pay-later': ['orders:create', 'customers:read'],
-  'tpv-products:read': ['menu:read'],
   'tpv-products:write': ['menu:read'],
 
   // El negocio, su plan y sus reportes
@@ -137,7 +132,6 @@ export const DEPENDENCIAS_DEL_EDITOR: Readonly<Record<string, readonly string[]>
   'billing:history:read': ['billing:read'],
   'billing:payment-methods:read': ['billing:read'],
   'billing:payment-methods:manage': ['billing:payment-methods:read'],
-  'billing:tokens:read': ['billing:read'],
   'home:read': ['analytics:read'],
   'reviews:respond': ['reviews:read'],
   'accounting:reconcile': ['accounting:read'],

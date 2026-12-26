@@ -7,7 +7,7 @@ import type { Request, Response } from 'express'
 import jwt from 'jsonwebtoken'
 import prisma from '@/utils/prismaClient'
 import { getAuthStatus } from '@/controllers/dashboard/auth.dashboard.controller'
-import { efectivosDeFilaParaLaSesionDelPanel, SIN_PERMISOS } from '@/lib/permisosDelRol'
+import { efectivosDeFila, SIN_PERMISOS } from '@/lib/permisosDelRol'
 
 jest.mock('jsonwebtoken')
 jest.mock('@/config/logger', () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }))
@@ -121,7 +121,7 @@ describe('/auth/status manda la lista exacta del Conjunto de Permisos (hz:58b9ff
 
   it('sin conjunto: el puesto, como siempre (regresión)', async () => {
     db.staff.findUnique.mockResolvedValue(cajera([{ venue: sucursal('v1'), permissionSet: null }]))
-    expect(new Set((await permisosPorSucursal()).v1)).toEqual(new Set(efectivosDeFilaParaLaSesionDelPanel('CASHIER' as never, undefined)))
+    expect(new Set((await permisosPorSucursal()).v1)).toEqual(new Set(efectivosDeFila('CASHIER', null)))
   })
 
   it('cada sucursal con lo suyo: conjunto en una, puesto en la otra', async () => {
@@ -133,6 +133,6 @@ describe('/auth/status manda la lista exacta del Conjunto de Permisos (hz:58b9ff
     )
     const permisos = await permisosPorSucursal()
     expect(permisos.v1).toEqual(['orders:read'])
-    expect(new Set(permisos.v2)).toEqual(new Set(efectivosDeFilaParaLaSesionDelPanel('CASHIER' as never, undefined)))
+    expect(new Set(permisos.v2)).toEqual(new Set(efectivosDeFila('CASHIER', null)))
   })
 })

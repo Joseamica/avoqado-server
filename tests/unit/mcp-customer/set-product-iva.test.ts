@@ -1,6 +1,6 @@
 /**
  * IVA por producto, plan 6b (Tarea 9, D20) — el MCP: `set_product_iva`, el IVA en `list_menu`/`menu_item_detail`.
- * El diagnóstico (sólo el negocio) pide permiso de LECTURA, nunca `cfdi:*`; cambiar pide `products:update` y va por el MISMO servicio
+ * El diagnóstico (sólo el negocio) pide permiso de LECTURA, nunca `cfdi:*`; cambiar pide `menu:update` y va por el MISMO servicio
  * que el dashboard (`updateProduct`, con origen MCP). Mock-first: sin base ni servidor MCP.
  */
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
@@ -104,7 +104,7 @@ describe('set_product_iva', () => {
       bloqueos: apagado.bloqueos,
     })
     expect(out.message).toContain('Sólo lo puede confirmar el dueño o un administrador')
-    expect(mockPermiso).toHaveBeenCalledWith('products:update', 'v1')
+    expect(mockPermiso).toHaveBeenCalledWith('menu:update', 'v1')
     expect(mockUpdateProduct).not.toHaveBeenCalled()
     expect(mockEstado).toHaveBeenCalledWith('v1', expect.any(Date), { conRevision: true })
   })

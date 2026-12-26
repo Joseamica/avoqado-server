@@ -17,7 +17,7 @@ import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { ForbiddenError } from '@/errors/AppError'
 import { evaluatePermissionList } from '@/lib/permissions'
-import { SELECT_FILA_DE_ROL, filaConcedeSinQueQuitarConceda } from '@/lib/permisosDelRol'
+import { SELECT_FILA_DE_ROL, filaConcede } from '@/lib/permisosDelRol'
 import { llaveDelDescuentoDelCliente } from '@/services/shared/descuentoDelCliente.service'
 import { ParaLaHuella, revisarPinDeLaHuella } from '@/services/mobile/dactilar/pinDeLaHuella'
 import { cajaDeLaLlave } from '@/lib/llaveDelCierre'
@@ -104,7 +104,7 @@ export class OverrideInsufficientError extends Error {
  * tampoco lo mira, así que tomarlo en cuenta aceptaría PINs para acciones que
  * el middleware seguiría rechazando.
  *
- * 🔴 Lo que el negocio le QUITÓ al rol (`deniedPermissions`) también cuenta, igual
+ * 🔴 Lo que el negocio le QUITÓ al puesto también cuenta, igual
  * que en `checkPermission`. Sin eso (Codex, B3b código r1, P1 #2) un ADMIN al que
  * el dueño le retiró `cfdi:configure` recibía 403 sin PIN, pero tecleaba SU PROPIO
  * PIN, obtenía un token de ese permiso y pasaba el middleware presentándolo.
@@ -125,9 +125,7 @@ async function staffVenueCan(params: {
     where: { venueId_role: { venueId, role } },
     select: SELECT_FILA_DE_ROL,
   })
-  // 🔴 En una fila heredada, las DOS lecturas con AND (Codex, B3b código r2, N1): aplicar exclusiones re-resuelve
-  // dependencias y podía HABILITAR un token que sin ellas se rechazaba. Ver `filaConcedeSinQueQuitarConceda`.
-  return filaConcedeSinQueQuitarConceda(role, fila, requiredPermission)
+  return filaConcede(role, fila, requiredPermission)
 }
 
 /**
@@ -599,7 +597,7 @@ export async function gerentePuedeTodosEnTx(db: DbDelPin, venueId: string, staff
     where: { venueId_role: { venueId, role: gerente.role } },
     select: SELECT_FILA_DE_ROL,
   })
-  return permisos.every(p => filaConcedeSinQueQuitarConceda(gerente.role, fila, p))
+  return permisos.every(p => filaConcede(gerente.role, fila, p))
 }
 
 export const filaDelPin = (db: DbDelPin, venueId: string, token: string) =>

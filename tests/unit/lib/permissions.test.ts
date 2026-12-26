@@ -1,48 +1,37 @@
 import { StaffRole } from '@prisma/client'
 import {
   canAssignRole,
-  concedeConDependencias,
-  DEFAULT_PERMISSIONS,
   evaluatePermissionList,
-  resolvePermissions,
   ungrantablePermissions,
   expandWildcards,
-  getEffectiveRolePermissions,
-  hasPermission,
+  permisosDeFabrica,
+  fabricaConcede,
 } from '../../../src/lib/permissions'
 
 describe('permissions', () => {
   describe('area-ticket counter operator', () => {
     it('allows a WAITER assigned to an area terminal to issue and deliver tickets', () => {
-      expect(hasPermission(StaffRole.WAITER, null, 'area-tickets:issue')).toBe(true)
-      expect(hasPermission(StaffRole.WAITER, null, 'area-tickets:deliver')).toBe(true)
+      expect(fabricaConcede(StaffRole.WAITER, 'area-tickets:issue')).toBe(true)
+      expect(fabricaConcede(StaffRole.WAITER, 'area-tickets:deliver')).toBe(true)
     })
 
     it('does not let the area operator collect, cancel, or configure area tickets', () => {
-      expect(hasPermission(StaffRole.WAITER, null, 'area-tickets:checkout')).toBe(false)
-      expect(hasPermission(StaffRole.WAITER, null, 'area-tickets:cancel')).toBe(false)
-      expect(hasPermission(StaffRole.WAITER, null, 'area-tickets:configure')).toBe(false)
+      expect(fabricaConcede(StaffRole.WAITER, 'area-tickets:checkout')).toBe(false)
+      expect(fabricaConcede(StaffRole.WAITER, 'area-tickets:cancel')).toBe(false)
+      expect(fabricaConcede(StaffRole.WAITER, 'area-tickets:configure')).toBe(false)
     })
 
     it.each([StaffRole.ADMIN, StaffRole.OWNER])('lets %s operate and configure area tickets and scales', role => {
-      expect(hasPermission(role, null, 'area-tickets:issue')).toBe(true)
-      expect(hasPermission(role, null, 'area-tickets:configure')).toBe(true)
-      expect(hasPermission(role, null, 'scale:use')).toBe(true)
-      expect(hasPermission(role, null, 'scale:configure')).toBe(true)
-    })
-
-    it('keeps new OWNER defaults when a venue has an older custom permission list', () => {
-      const permissions = getEffectiveRolePermissions(StaffRole.OWNER, ['menu:read'])
-
-      expect(permissions).toContain('menu:read')
-      expect(permissions).toContain('area-tickets:*')
-      expect(permissions).toContain('scale:*')
+      expect(fabricaConcede(role, 'area-tickets:issue')).toBe(true)
+      expect(fabricaConcede(role, 'area-tickets:configure')).toBe(true)
+      expect(fabricaConcede(role, 'scale:use')).toBe(true)
+      expect(fabricaConcede(role, 'scale:configure')).toBe(true)
     })
   })
 
   describe('discount application', () => {
     it('allows CASHIER through discounts:apply', () => {
-      expect(hasPermission(StaffRole.CASHIER, null, 'discounts:apply')).toBe(true)
+      expect(fabricaConcede(StaffRole.CASHIER, 'discounts:apply')).toBe(true)
     })
 
     it('expands discounts:* to include discounts:apply', () => {
@@ -63,16 +52,11 @@ describe('permissions', () => {
       expect(evaluatePermissionList(['reservations:*'], 'self-service:check-in')).toBe(false)
     })
 
-    it('the old calculation stays only where it is asked for by name (inherited rows and factory roles)', () => {
-      expect(concedeConDependencias(['discounts:apply'], 'orders:update')).toBe(true)
-      expect(concedeConDependencias(['reservations:*'], 'self-service:check-in')).toBe(true)
-    })
-
-    it('the grant ceiling of a caller is still its full factory role, dependencies included', () => {
+    it('the grant ceiling of a caller is still its full factory role', () => {
       for (const nivel of ['CASHIER', 'MANAGER'] as const) {
-        expect(ungrantablePermissions(StaffRole.MANAGER, [...resolvePermissions(DEFAULT_PERMISSIONS[nivel])])).toEqual([])
+        expect(ungrantablePermissions(StaffRole.MANAGER, [...permisosDeFabrica(nivel)])).toEqual([])
       }
-      expect(ungrantablePermissions(StaffRole.ADMIN, [...resolvePermissions(DEFAULT_PERMISSIONS.ADMIN)])).toEqual([])
+      expect(ungrantablePermissions(StaffRole.ADMIN, permisosDeFabrica(StaffRole.ADMIN))).toEqual([])
     })
 
     it('honors resource wildcards without merging role defaults', () => {

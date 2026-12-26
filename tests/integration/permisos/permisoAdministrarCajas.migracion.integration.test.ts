@@ -72,15 +72,14 @@ async function deshacer<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>): Pr
 }
 
 it('da el permiso a GERENTE/ADMIN/DUEÑO guardados, respeta «sin permisos» y un comodín, y es idempotente', async () => {
-  const ahora = new Date()
   const filas = [
-    { role: StaffRole.MANAGER, exactPermissions: ['shifts:read', 'tpv:read'], exactSince: ahora, permissions: [] as string[] },
-    { role: StaffRole.ADMIN, exactPermissions: ['reports:read', '*:*'], exactSince: ahora, permissions: [] as string[] },
-    { role: StaffRole.OWNER, exactPermissions: [SIN_PERMISOS], exactSince: ahora, permissions: [] as string[] },
-    { role: StaffRole.CASHIER, exactPermissions: ['shifts:read', 'shifts:update'], exactSince: ahora, permissions: [] as string[] },
+    { role: StaffRole.MANAGER, exactPermissions: ['shifts:read', 'tpv:read'] },
+    { role: StaffRole.ADMIN, exactPermissions: ['reports:read', '*:*'] },
+    { role: StaffRole.OWNER, exactPermissions: [SIN_PERMISOS] },
+    { role: StaffRole.CASHIER, exactPermissions: ['shifts:read', 'shifts:update'] },
   ]
   for (const f of filas) {
-    await prisma.venueRolePermission.create({ data: { venueId, modifiedBy: staffId, deniedPermissions: [], ...f } })
+    await prisma.venueRolePermission.create({ data: { venueId, modifiedBy: staffId, ...f } })
   }
 
   const { primera, segunda, tocadasEnLaSegunda } = await deshacer(async tx => {
@@ -105,9 +104,7 @@ it('da el permiso a GERENTE/ADMIN/DUEÑO guardados, respeta «sin permisos» y u
   expect(filaConcede(StaffRole.CASHIER, de(primera, StaffRole.CASHIER), PERMISO)).toBe(false)
   // Idempotente: la segunda corrida no toca nada (en toda la base) y no duplica.
   expect(tocadasEnLaSegunda).toBe(0)
-  expect(segunda.map(r => [r.role, r.permissions, r.exactPermissions]).sort()).toEqual(
-    primera.map(r => [r.role, r.permissions, r.exactPermissions]).sort(),
-  )
+  expect(segunda.map(r => [r.role, r.exactPermissions]).sort()).toEqual(primera.map(r => [r.role, r.exactPermissions]).sort())
 })
 
 // Codex vc-codigo-r1 #9: el DUEÑO guarda otra casilla del GERENTE mientras corre la migración. La migración espera el candado del
@@ -122,10 +119,7 @@ it('no se cruza con «Guardar» del editor de roles: espera a que termine y el p
       venueId: otro,
       role: StaffRole.MANAGER,
       modifiedBy: staffId,
-      deniedPermissions: [],
-      permissions: [],
       exactPermissions: ['tpv:read'],
-      exactSince: new Date(),
     },
   })
   let leyo!: () => void
@@ -165,7 +159,6 @@ it('no se cruza con «Guardar» del editor de roles: espera a que termine y el p
 // (lo que el editor prende junto, `DEPENDENCIAS_DEL_EDITOR`), también por un comodín de lectura, y no lo repite si un comodín de cajas
 // ya lo cubre.
 it('sólo da «Administrar cajas» a puestos que ya pueden abrir la ficha del aparato («Ver aparatos»)', async () => {
-  const ahora = new Date()
   const venues: Record<string, string> = {}
   for (const k of ['sinVer', 'comodin', 'lecturaComodin', 'cajasComodin']) {
     venues[k] = (
@@ -174,28 +167,24 @@ it('sólo da «Administrar cajas» a puestos que ya pueden abrir la ficha del ap
   }
   const filas = [
     // GERENTE exacto que el dueño dejó SIN «Ver aparatos».
-    { venueId: venues.sinVer, role: StaffRole.MANAGER, exactPermissions: ['shifts:read'], exactSince: ahora, permissions: [] as string[] },
+    { venueId: venues.sinVer, role: StaffRole.MANAGER, exactPermissions: ['shifts:read'] },
     // GERENTE exacto con el comodín de aparatos: sí ve la ficha.
-    { venueId: venues.comodin, role: StaffRole.MANAGER, exactPermissions: ['tpv:*'], exactSince: ahora, permissions: [] as string[] },
+    { venueId: venues.comodin, role: StaffRole.MANAGER, exactPermissions: ['tpv:*'] },
     // GERENTE exacto que ve todo lo de lectura (`*:read` cubre «Ver aparatos»).
     {
       venueId: venues.lecturaComodin,
       role: StaffRole.MANAGER,
       exactPermissions: ['*:read'],
-      exactSince: ahora,
-      permissions: [] as string[],
     },
     // GERENTE exacto con el comodín de cajas: ya lo tiene; no se repite.
     {
       venueId: venues.cajasComodin,
       role: StaffRole.MANAGER,
       exactPermissions: ['tpv:read', 'cash-registers:*'],
-      exactSince: ahora,
-      permissions: [] as string[],
     },
   ]
   for (const f of filas) {
-    await prisma.venueRolePermission.create({ data: { modifiedBy: staffId, deniedPermissions: [], ...f } })
+    await prisma.venueRolePermission.create({ data: { modifiedBy: staffId, ...f } })
   }
 
   const { primera, tocadasEnLaSegunda } = await deshacer(async tx => {

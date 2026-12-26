@@ -287,8 +287,7 @@ export async function getWasteAccess(staffId: string, venueId: string): Promise<
  * Los permisos que el rol o el Conjunto conceden en el local ANTES del filtro de activación
  * white-label: la misma lista que `getUserAccess` arma antes de filtrar
  * (access.service.ts), con la MISMA función: `resolveStaffVenuePermissions`, la que también usa
- * `checkPermission`. 🔴 Sin segunda vuelta de `resolvePermissions`: esa vuelta devolvía lo que las
- * exclusiones del venue habían quitado («quitar nunca concede», 16-oct). Una prueba de integración
+ * `checkPermission`. Una prueba de integración
  * compara las dos listas en un local sin white-label para que no se separen.
  */
 export async function grantedPermissionsBeforeActivation(staffId: string, venueId: string, role: StaffRole): Promise<string[]> {

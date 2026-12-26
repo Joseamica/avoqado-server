@@ -2,53 +2,40 @@ import { type Prisma, type PrismaClient, StaffRole } from '@prisma/client'
 import { loQueNecesita, losQueLoNecesitan } from './dependenciasDelEditor'
 import {
   DEFAULT_PERMISSIONS,
-  PERMISSION_DEPENDENCIES,
-  concedeConDependencias,
+  SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION,
   expandWildcards,
   getAllIndividualPermissions,
   getAllValidPermissions,
-  getEffectiveRolePermissions,
-  hasPermission,
+  permisosDeFabrica,
   permissionListGrants,
 } from './permissions'
 
+export { SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION }
+
 /**
- * 🔴 EL LECTOR ÚNICO de `VenueRolePermission` («Permisos como Square», tarjeta hz:e255fb63:D3).
+ * 🔴 EL LECTOR ÚNICO de `VenueRolePermission` («Permisos como Square», hz:e255fb63:D3; un solo cálculo desde hz:a3cf9914:D29).
  *
- * Una fila tiene dos modos y evaluarla con la regla equivocada concede de más:
- * - **heredada** (`exactSince` nulo; todas las filas anteriores): `getEffectiveRolePermissions(rol, líneas, negadas)`, idéntico
- *   a como se evaluaba antes, lector por lector;
- * - **lista exacta** (`exactSince` con fecha; la escribe sólo el editor de «Roles y permisos»): `exactPermissions` TAL CUAL. Se
- *   concede lo que la lista concede con la regla de comodines (`permissionListGrants`), SIN dependencias, SIN negaciones y SIN
- *   lo que la fábrica agregue después: un permiso nuevo empieza apagado (salvo «Todos» y los comodines que lo cubran); si a
- *   algunos puestos se les debe dar, lo decide una migración de datos.
+ * Una fila es la LISTA EXACTA que se ve en «Roles y permisos» y se evalúa TAL CUAL: concede lo que la lista concede con la regla de
+ * comodines (`permissionListGrants`), sin dependencias, sin negaciones y sin lo que la fábrica agregue después. Un permiso nuevo
+ * empieza apagado (salvo «Todos» y los comodines que lo cubran); si a algunos puestos se les debe dar, lo decide una migración de
+ * datos. Un puesto SIN fila recibe la fábrica (`permisosDeFabrica`).
  *
- * Quien lea la tabla lo hace con `SELECT_FILA_DE_ROL` y evalúa con `efectivosDeFila`/`filaConcede`. `FilaDeRol` exige las cuatro
- * columnas: TypeScript no deja pasar una fila leída a medias. `tests/unit/architecture/lectorUnicoDeRoles.test.ts` falla si
- * alguien lee la tabla o sus columnas por fuera.
+ * Quien lea la tabla lo hace con `SELECT_FILA_DE_ROL` y evalúa con `efectivosDeFila`/`filaConcede`.
+ * `tests/unit/architecture/lectorUnicoDeRoles.test.ts` falla si alguien lee la tabla por fuera.
  */
-export const SELECT_FILA_DE_ROL = { permissions: true, deniedPermissions: true, exactPermissions: true, exactSince: true } as const
+export const SELECT_FILA_DE_ROL = { exactPermissions: true } as const
 
 export interface FilaDeRol {
-  permissions: string[]
-  deniedPermissions: string[]
   exactPermissions: string[]
-  exactSince: Date | null
 }
 
 /**
- * ¿Ya se guarda la lista exacta desde el editor (`cambios`)? Sí desde que el script de la fase 3 convirtió todos los puestos y
- * puso `PlatformSettings.listasExactasDesde` (marca de un solo sentido: sólo la escriben ese script y, donde faltaba, la migración
- * de la fase 3c, que valida que no queda ninguna heredada). Se lee en CADA guardado, dentro de la transacción del escritor y
- * DESPUÉS de `candadoDelPuesto`: así espera al paso del script y lee la marca ya confirmada.
+ * ¿Se puede guardar desde el editor? Sí desde que la migración de la fase 3c puso `PlatformSettings.listasExactasDesde` (marca de
+ * un solo sentido). Se lee en CADA guardado, dentro de la transacción del escritor y DESPUÉS de `candadoDelPuesto`.
  */
 export async function escrituraAbierta(tx: Prisma.TransactionClient): Promise<boolean> {
   const fila = await tx.platformSettings.findUnique({ where: { id: 'default' }, select: { listasExactasDesde: true } })
   return fila?.listasExactasDesde != null
-}
-
-export function esListaExacta(fila: FilaDeRol | null | undefined): boolean {
-  return fila?.exactSince != null
 }
 
 /**
@@ -58,20 +45,12 @@ export function esListaExacta(fila: FilaDeRol | null | undefined): boolean {
 export const SIN_PERMISOS = 'sin-permisos:ninguno'
 
 /**
- * Marca fija de `/health` que sólo trae el SERVIDOR que ya sabe de listas exactas (3a). El script de la fase 3 la exige en cada
- * respuesta antes de `--aplicar` (Codex f3-código r1 #1). Aditiva: no cambia nada más de `/health`.
+ * Marca fija de `/health` que sólo trae el SERVIDOR que ya sabe de listas exactas (3a). Aditiva: no cambia nada más de `/health`.
  */
 export const MARCA_DE_SALUD = { listasExactas: 1 } as const
 
 /**
- * Sin casilla hasta que exista la función (hz:30cef9bc:D1, 18-dic-2026): nada ejecuta las reglas de comandos programados ni de
- * geovallas y no hay pantalla. Sus rutas los siguen pidiendo; sólo llegan por comodín (`tpv:*` del ADMIN, `*:*`). No son
- * «sensibles» al guardar o restablecer un puesto: como casillas nunca lo fueron, y lo que no se ve no puede frenar al dueño.
- */
-export const SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION = ['tpv:command:schedule', 'tpv:command:geofence'] as const
-
-/**
- * Permisos que alguna ruta exige y que no están en el catálogo, la fábrica ni las dependencias: sólo llegan por un comodín
+ * Permisos que alguna ruta exige y que no están en el catálogo ni en la fábrica: sólo llegan por un comodín
  * (`orders:*`, `*:*`). Al abrir un comodín para quitarle una pieza hay que conocerlos o se perderían con ella (A-2: el ADMIN
  * perdía `orders:delete`). `tests/unit/architecture/lectorUnicoDeRoles.test.ts` falla si una ruta exige uno que no se conozca.
  */
@@ -94,7 +73,7 @@ export const PERMISOS_FUERA_DEL_CATALOGO = [
   'tpv-commands:geofence',
   ...SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION,
   'delivery-channels:connect',
-  // Los pide una ruta y sólo llegan por fábrica, dependencia o comodín (Codex v6-r2 #12).
+  // Los pide una ruta y sólo llegan por fábrica o comodín (Codex v6-r2 #12).
   'venues:manage',
   'attendance:org-manage',
   'features:write',
@@ -120,7 +99,7 @@ export const PERMISOS_FUERA_DEL_CATALOGO = [
 export const esComodin = (p: string): boolean => p.split(':').includes('*')
 
 let universo: string[] | null = null
-/** Todo permiso CONCRETO conocido: catálogo, fábrica, dependencias y lo de fuera del catálogo. */
+/** Todo permiso CONCRETO conocido: catálogo, fábrica y lo de fuera del catálogo. */
 export function permisosConocidos(): string[] {
   universo ??= [
     ...new Set([
@@ -128,7 +107,6 @@ export function permisosConocidos(): string[] {
       ...getAllValidPermissions(),
       ...PERMISOS_FUERA_DEL_CATALOGO,
       ...Object.values(DEFAULT_PERMISSIONS).flat(),
-      ...Object.entries(PERMISSION_DEPENDENCIES).flatMap(([k, v]) => [k, ...v]),
     ]),
   ].filter(p => !esComodin(p))
   return universo
@@ -140,17 +118,15 @@ export function esPermisoConocido(p: string): boolean {
 
 /** Lo que el rol puede hacer con esta fila (o sin fila). La ÚNICA manera de evaluar una fila de la tabla. */
 export function efectivosDeFila(role: StaffRole, fila: FilaDeRol | null | undefined): string[] {
-  if (role === StaffRole.SUPERADMIN || !fila || !esListaExacta(fila)) {
-    return getEffectiveRolePermissions(role, fila?.permissions ?? null, fila?.deniedPermissions ?? null)
-  }
+  if (role === StaffRole.SUPERADMIN || !fila) return permisosDeFabrica(role)
   if (fila.exactPermissions.includes('*:*')) return ['*:*'] // «Todos los permisos»: también lo que nazca después, a propósito
   return fila.exactPermissions.length > 0 ? [...fila.exactPermissions] : [SIN_PERMISOS]
 }
 
 /**
  * EL candado de un puesto en un negocio: lo toman TODOS los que escriben su fila (editor nuevo, panel viejo, «Restablecer»,
- * scripts), dentro de su transacción y ANTES de leer la fila, así el modo (heredada o lista exacta) y la versión que se leen
- * son los que se escriben. `pg_advisory_xact_lock` (no usamos Redis); se suelta solo al terminar la transacción.
+ * scripts), dentro de su transacción y ANTES de leer la fila, así la lista y la versión que se leen
+ * son las que se reemplazan. `pg_advisory_xact_lock` (no usamos Redis); se suelta solo al terminar la transacción.
  */
 export async function candadoDelPuesto(tx: Prisma.TransactionClient, venueId: string, role: StaffRole): Promise<void> {
   await candadosDePuestos(tx, [venueId], role)
@@ -174,34 +150,14 @@ export async function esperarEscritoresDePuestos(cliente: Pick<PrismaClient, '$t
 export async function candadosDePuestos(tx: Prisma.TransactionClient, venueIds: readonly string[], role: StaffRole): Promise<void> {
   const llaves = [...new Set(venueIds)].sort().map(v => `puesto:${v}:${role}`)
   if (llaves.length === 0) return
-  // Sólo choca con el EXCLUSIVE que toma el script de la migración (~1 s): un escritor nunca decide con la fila heredada y
-  // escribe encima de la ya convertida. No estorba a otros escritores ni a ninguna lectura.
+  // Sólo choca con el EXCLUSIVE de una migración de datos: un escritor nunca decide con la fila de antes y escribe encima de la
+  // ya migrada. No estorba a otros escritores ni a ninguna lectura.
   await tx.$executeRaw`LOCK TABLE "VenueRolePermission" IN ROW EXCLUSIVE MODE`
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(llave)) FROM unnest(${llaves}::text[]) AS llave ORDER BY llave`
 }
 
 export function filaConcede(role: StaffRole, fila: FilaDeRol | null | undefined, permiso: string): boolean {
   return permissionListGrants(efectivosDeFila(role, fila), permiso)
-}
-
-/**
- * Para el PIN de autorización puntual (`permission-override.mobile.service.ts`, Codex B3b código r2 N1): en una fila HEREDADA,
- * aplicar las negaciones re-resuelve dependencias y podía HABILITAR un permiso que sin ellas se rechazaba; el PIN exige las
- * dos lecturas. Una lista exacta no tiene ese efecto: es lo que es.
- */
-export function filaConcedeSinQueQuitarConceda(role: StaffRole, fila: FilaDeRol | null | undefined, permiso: string): boolean {
-  if (!fila || esListaExacta(fila)) return filaConcede(role, fila, permiso)
-  return hasPermission(role, fila.permissions, permiso) && hasPermission(role, fila.permissions, permiso, fila.deniedPermissions)
-}
-
-/**
- * Lo que la SESIÓN del panel (`auth.service`, `auth.dashboard.controller`) dice que el rol puede. En una fila heredada esas dos
- * lecturas siempre ignoraron las negaciones (deuda anotada el 1-dic): se conserva para que publicar no le cambie la sesión a
- * nadie (Codex v4-r1 #1). Una lista exacta se lee como es.
- */
-export function efectivosDeFilaParaLaSesionDelPanel(role: StaffRole, fila: FilaDeRol | null | undefined): string[] {
-  if (esListaExacta(fila)) return efectivosDeFila(role, fila)
-  return getEffectiveRolePermissions(role, fila?.permissions ?? null)
 }
 
 /**
@@ -213,41 +169,27 @@ export function abrirComodines(lista: string[]): string[] {
   return [...new Set([...lista.filter(p => !esComodin(p)), ...permisosConocidos().filter(p => permissionListGrants(comodines, p))])].sort()
 }
 
-/** La fila como quedaría escrita en lista exacta (para medir una conversión antes de escribirla). */
-export function filaComoListaExacta(fila: FilaDeRol, lista: string[]): FilaDeRol {
-  return { ...fila, exactPermissions: lista, exactSince: new Date() }
-}
-
 /**
- * La regla de la ruta del catálogo de sucursal (`catalogOverrideRead.service.ts`) para quien NO tiene Conjunto de Permisos.
- * - Una fila guardada manda aunque esté vacía; una HEREDADA además debe nombrar el permiso en sus líneas (sin la fábrica) y
- *   respetar lo QUITADO, como `checkPermission`. Una lista exacta YA es la lista completa.
- * - Sin fila, SUPERADMIN no entra: esta ruta nunca hereda su comodín de plataforma.
+ * La regla de la ruta del catálogo de sucursal (`catalogOverrideRead.service.ts`) para quien NO tiene Conjunto de Permisos: la de
+ * todos, salvo SUPERADMIN, que ahí nunca hereda su comodín de plataforma: sólo entra si una fila le nombra la casilla.
  */
 export function filaConcedeElCatalogoDeSucursal(role: StaffRole, fila: FilaDeRol | null | undefined, permiso: string): boolean {
-  if (!fila) return role !== StaffRole.SUPERADMIN && filaConcede(role, null, permiso)
-  if (!esListaExacta(fila)) return concedeConDependencias(fila.permissions, permiso) && filaConcede(role, fila, permiso)
-  return role === StaffRole.SUPERADMIN ? nombraLaCasillaDelCatalogo(fila.exactPermissions, permiso) : filaConcede(role, fila, permiso)
+  if (role === StaffRole.SUPERADMIN) return !!fila && nombraLaCasillaDelCatalogo(fila.exactPermissions, permiso)
+  return filaConcede(role, fila, permiso)
 }
 
 /**
  * SUPERADMIN en una lista exacta: la ruta del catálogo de sucursal le pide la casilla POR NOMBRE (o `catalog-venue:*`); su `*:*`
- * no basta, igual que nunca hereda su comodín de plataforma ahí (Task 8, punto 2). La migración usa la misma regla.
+ * no basta, igual que nunca hereda su comodín de plataforma ahí (Task 8, punto 2).
  */
 export function nombraLaCasillaDelCatalogo(lista: Iterable<string>, permiso: string): boolean {
   const nombres = new Set(lista)
   return nombres.has(permiso) || nombres.has('catalog-venue:*')
 }
 
-/**
- * La lista de nombres literales que recibe la TPV (`tpv.routes.ts`) para un rol sin Conjunto de Permisos: `expandWildcards` sobre
- * lo efectivo, como siempre. En una fila de LISTA EXACTA, además, cada `*:acción` (que `expandWildcards` deja como texto que la
- * TPV no sabe leer) se abre en los nombres conocidos que cubre. Una fila heredada recibe exactamente lo de antes: publicar esto no
- * cambia nada hasta que el script convierte las filas.
- */
+/** La lista de nombres literales que recibe la TPV (`tpv.routes.ts`) para un puesto sin Conjunto de Permisos. */
 export function listaDeLaTpv(role: StaffRole, fila: FilaDeRol | null | undefined): string[] {
-  const efectivos = efectivosDeFila(role, fila)
-  return esListaExacta(fila) ? literalesDeListaExacta(efectivos) : expandWildcards(efectivos)
+  return literalesDeListaExacta(efectivosDeFila(role, fila))
 }
 
 /** Una lista exacta (puesto o Conjunto de Permisos) en nombres literales para la TPV: `expandWildcards` y cada `*:acción` abierto. */

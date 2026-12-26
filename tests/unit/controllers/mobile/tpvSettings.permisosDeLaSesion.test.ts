@@ -3,6 +3,7 @@
  * para que un POS con sesión vieja decida con los permisos vigentes. Aditivo y opcional: si la lectura falla, se omite.
  */
 import type { Request, Response } from 'express'
+import { listaExacta } from '@tests/__helpers__/listaExacta'
 
 import { prismaMock } from '@tests/__helpers__/setup'
 import { resolveStaffVenuePermissions } from '@/lib/resolveEffectivePermissions'
@@ -72,7 +73,7 @@ describe('getVenueTpvSettings — permisosDeLaSesion', () => {
       permissionSetId: null,
       permissionSet: null,
     })
-    prismaMock.venueRolePermission.findUnique.mockResolvedValue({ permissions: [], deniedPermissions: ['cash-drawer:pay-out'] })
+    prismaMock.venueRolePermission.findUnique.mockResolvedValue(listaExacta('MANAGER', [], ['cash-drawer:pay-out']))
     expect((await pedir()).permisosDeLaSesion).not.toContain('cash-drawer:pay-out')
   })
 
