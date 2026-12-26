@@ -92,3 +92,11 @@ it('🔴 si la checada se corrigió después de autorizar, repetir no revive aqu
   await expect(autorizar()).rejects.toMatchObject({ statusCode: 409 })
   await expect(autorizar({ expectedSourceFingerprint: 'h2' })).rejects.toMatchObject({ statusCode: 409 })
 })
+
+it('🔴 confirmar lo que ya decía, con la revisión que se ve, sí la avanza: un envío anterior que llega tarde ya no la pisa', async () => {
+  const { updatedAt } = await autorizar() // 15; luego manda 40, no hay respuesta, y vuelve a confirmar 15
+  await new Promise(r => setTimeout(r, 5))
+  await expect(autorizar({ expectedUpdatedAt: updatedAt })).resolves.toMatchObject({ minutesApproved: 15 })
+  await expect(autorizar({ minutesApproved: 40, expectedUpdatedAt: updatedAt })).rejects.toMatchObject({ statusCode: 409 })
+  expect(fila).toMatchObject({ minutesApproved: 15 })
+})

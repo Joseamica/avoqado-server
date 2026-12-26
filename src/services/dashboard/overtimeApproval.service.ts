@@ -156,7 +156,8 @@ export async function approveOvertime(input: ApproveOvertimeInput): Promise<Over
     })
   // El mismo envío otra vez (se perdió la respuesta y el panel lo repite solo): ese día ya dice EXACTAMENTE esto y lo firmó la
   // misma persona. Se contesta que quedó, sin escribir ni anotar otra vez; antes contestaba 409 y el panel tenía que adivinar si
-  // lo suyo había quedado (hz:0e225ce4:D3). La jornada ya se comprobó arriba.
+  // lo suyo había quedado (hz:0e225ce4:D3). La jornada ya se comprobó arriba. Sólo cuando la revisión ya NO es la que se vio: con la
+  // vigente se escribe aunque diga lo mismo, para que un envío anterior que llegue tarde ya no pueda pisarla.
   const yaQuedo = (f: Awaited<ReturnType<typeof leer>>) =>
     f?.minutesApproved === minutesApproved &&
     f.sourceFingerprint === sourceFingerprint &&
@@ -172,7 +173,6 @@ export async function approveOvertime(input: ApproveOvertimeInput): Promise<Over
   // 🔴 Una autorización por persona y día: volver a autorizar CORRIGE, no acumula. Pero
   // corregir NO puede ser «el último gana»: quien corrige tiene que haber mirado lo que había.
   const existente = await leer()
-  if (existente && yaQuedo(existente)) return respuesta(existente.updatedAt)
 
   if (!existente) {
     try {
@@ -188,15 +188,13 @@ export async function approveOvertime(input: ApproveOvertimeInput): Promise<Over
     }
   } else {
     if (!expectedUpdatedAt) {
-      throw new ConflictError(
-        'Ese día ya tiene una autorización. Vuelve a cargar la pantalla para ver la decisión actual antes de cambiarla.',
-      )
+      return oConflicto('Ese día ya tiene una autorización. Vuelve a cargar la pantalla para ver la decisión actual antes de cambiarla.')
     }
     // Se compara ANTES de escribir: una revisión que ya se sabe vieja no merece un viaje a la
     // base, y el mensaje llega más rápido. El CAS de abajo sigue siendo el que cierra la
     // carrera —esto sólo atrapa el caso obvio.
     if (existente.updatedAt.getTime() !== new Date(expectedUpdatedAt).getTime()) {
-      throw new ConflictError('La autorización cambió mientras la revisabas. Vuelve a cargarla y decide sobre lo actual.')
+      return oConflicto('La autorización cambió mientras la revisabas. Vuelve a cargarla y decide sobre lo actual.')
     }
     // El CAS: se actualiza SÓLO si la revisión sigue siendo la que se vio. Si otro gerente
     // escribió en medio, `count` es 0 — y cero filas afectadas no es un éxito silencioso.
