@@ -279,6 +279,7 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
         return text({
           ok: false,
           requiresConfirmation: true,
+          sobre: matches[0].id,
           change: { product: matches[0].name, label: 'Stock', from: currentStock, delta, to: round2(currentStock + delta) },
           message: `Esto ajustará el stock de "${matches[0].name}": ${currentStock} ${delta >= 0 ? '+' : ''}${delta} → ${round2(currentStock + delta)}. Confirma con el operador; luego vuelve a llamar con confirm:true.`,
         })

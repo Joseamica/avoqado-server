@@ -581,6 +581,7 @@ export function registerRecipeTools(server: McpServer, scope: McpScope) {
           ok: true,
           preview: true,
           requiresConfirmation: true,
+          sobre: [resolvedProduct.product.id, ...resolvedLines.map(l => l.rawMaterialId)],
           mensaje: `Así quedaría la receta de "${receta.producto}": ${receta.ingredientes
             .map(i => `${i.cantidad} ${i.unidad} de ${i.insumo}`)
             .join(

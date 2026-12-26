@@ -244,6 +244,7 @@ export function registerPaymentLinkTools(server: McpServer, scope: McpScope) {
         return text({
           ok: false,
           requiresConfirmation: true,
+          sobre: prenda.id,
           preview: {
             title,
             purpose: 'ITEM',

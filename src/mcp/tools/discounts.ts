@@ -282,6 +282,7 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
         return text({
           ok: false,
           requiresConfirmation: true,
+          sobre: matches[0].id,
           preview: {
             code: normalizedCode,
             discount: matches[0].name,

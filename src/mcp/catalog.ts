@@ -790,12 +790,14 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
           }
           // Quien perdió la respuesta puede pedir otra vista previa en vez de repetir: se le dice que ese mismo cambio ya se confirmó. Se lee
           // DESPUÉS de la vista previa: antes, callaría lo que se aplicó mientras se armaba.
-          const cambio = huellaDelCambio(scope, name, confirmationArguments)
+          // `sobre` lo da la herramienta sólo para esto: no sale en la respuesta (ni en la certificada).
+          const { sobre, ...vista } = data
+          const cambio = huellaDelCambio(scope, name, confirmationArguments, sobre)
           const avisoDeRepeticion = reconoceLaRepeticion(name, confirmationArguments) ? null : await avisoDeCambioRepetido(scope, cambio)
           return structureToolResult(
             text({
               ...(avisoDeRepeticion ? { avisoDeRepeticion } : {}),
-              ...data,
+              ...vista,
               confirmationArguments,
               confirmationToken: issueConfirmation(scope, name, confirmationArguments, cambio),
               expiresInSeconds: CONFIRMATION_TTL,

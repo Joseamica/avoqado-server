@@ -43,15 +43,16 @@ const LO_VISTO = /^(expected(?!CustomerId$|Items$)[A-Z]|lastSeen|resolvedOrderIt
 
 /**
  * El cambio que se va a confirmar (los argumentos ya completos: a quién lo encontró la vista previa y qué se escribe), sin lo que se VIO,
- * para reconocerlo en otra vista previa. Sólo la búsqueda ignora mayúsculas: lo que se escribe, no. Viaja firmada en la confirmación.
+ * para reconocerlo en otra vista previa. `sobre`: en qué cae hoy (la ficha, la cuenta, los renglones que sí entran), cuando los argumentos
+ * sólo traen una búsqueda o una lista (Codex r6). Sólo la búsqueda ignora mayúsculas: lo que se escribe, no. Viaja firmada en la confirmación.
  */
-export function huellaDelCambio(scope: McpScope, tool: string, confirmado: Record<string, unknown>): string {
+export function huellaDelCambio(scope: McpScope, tool: string, confirmado: Record<string, unknown>, sobre?: unknown): string {
   const cambio = Object.fromEntries(
     Object.entries(confirmado)
       .filter(([k]) => !LO_VISTO.test(k))
       .map(([k, v]) => [k, k === 'search' && typeof v === 'string' ? v.trim().toLowerCase() : v]),
   )
-  return operationHash([scope.activeOrg, scope.staffId, tool, cambio])
+  return operationHash([scope.activeOrg, scope.staffId, tool, cambio, ...(sobre === undefined ? [] : [sobre])])
 }
 
 /**

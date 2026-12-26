@@ -553,6 +553,7 @@ export function registerCatalogInBulkTools(server: McpServer, scope: McpScope) {
                 resumen +
                 ' Revisa los códigos (un código de barras va sin espacios) antes de seguir.'
               : 'Ningún producto de la lista se puede actualizar.' + resumen + ' Revisa la lista antes de seguir.',
+          ...(confirm ? { stale: true, applied: 0 } : {}),
           ...sinResolver(r),
           sameProductTwice,
         })
@@ -570,6 +571,7 @@ export function registerCatalogInBulkTools(server: McpServer, scope: McpScope) {
         return text({
           ok: false,
           requiresConfirmation: true,
+          sobre: cambios.map(c => c.product.id),
           expectedSourceFingerprint: fingerprint,
           message:
             `Esto cambiará el precio de ${cambios.length} producto(s): lo que paga el cliente, con IVA.` +
@@ -704,6 +706,7 @@ export function registerCatalogInBulkTools(server: McpServer, scope: McpScope) {
       if (ready.length === 0)
         return text({
           ok: false,
+          ...(confirm ? { stale: true } : {}),
           created: 0,
           ready: listos,
           ...resueltos,
@@ -713,6 +716,7 @@ export function registerCatalogInBulkTools(server: McpServer, scope: McpScope) {
         return text({
           ok: false,
           requiresConfirmation: true,
+          sobre: ready.map(a => a.row),
           expectedSourceFingerprint: fingerprint,
           ready: listos,
           ...resueltos,
@@ -920,6 +924,7 @@ export function registerCatalogInBulkTools(server: McpServer, scope: McpScope) {
           ok: false,
           needsInput: true,
           message: 'Ningún producto de la lista se puede cargar.' + resumen + ' Revisa la lista antes de seguir.',
+          ...(confirm ? { stale: true, applied: 0 } : {}),
           ...resueltos,
         })
       // Al confirmar, si ya no hay cambios es porque algo cambió desde la vista previa: abajo se dice, no «listo» (Codex r4 #10).
@@ -934,6 +939,7 @@ export function registerCatalogInBulkTools(server: McpServer, scope: McpScope) {
         return text({
           ok: false,
           requiresConfirmation: true,
+          sobre: contables.map(c => c.product.id),
           expectedSourceFingerprint: fingerprint,
           message:
             `Esto guardará un conteo de ${contables.length} producto(s) (${cambios.length} ${ligados.size ? 'cambian o los ajusta Shopify' : 'cambian'}).` +
@@ -947,7 +953,14 @@ export function registerCatalogInBulkTools(server: McpServer, scope: McpScope) {
       // «Pide otra vista previa y confírmala» volvería a fijar el conteo viejo encima de la venta que la huella atrapó: aquí se dice
       // qué revisar antes (Codex H1, revisión final I1).
       if (expectedSourceFingerprint !== fingerprint)
-        return text({ ...VISTA_VIEJA, error: EXISTENCIA_VIEJA_ERROR, message: EXISTENCIA_VIEJA + resumen, applied: 0, ...resueltos })
+        return text({
+          ...VISTA_VIEJA,
+          error: EXISTENCIA_VIEJA_ERROR,
+          message: EXISTENCIA_VIEJA + resumen,
+          applied: 0,
+          unchanged: reporte.unchanged,
+          ...resueltos,
+        })
 
       // El conteo del POS hace lo difícil: relee con candado, resta lo apartado en Shopify, aplaza lo que se está sincronizando, sella
       // cada línea al aplicarla (nunca dos veces) y firma cada movimiento COUNT con quien confirmó.

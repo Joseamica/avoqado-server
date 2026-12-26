@@ -622,6 +622,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
         return text({
           ok: false,
           requiresConfirmation: true,
+          sobre: [c.id, pack.id, price],
           preview: {
             customer: customerName,
             pack: pack.name,

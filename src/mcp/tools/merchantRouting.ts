@@ -184,6 +184,7 @@ export function registerMerchantRoutingTools(server: McpServer, scope: McpScope)
           return text({
             ok: false,
             requiresConfirmation: true,
+            sobre: target.merchantAccountId,
             preview: {
               merchant: target.displayName,
               actual: conditionsToSpanish(current.conditions),
@@ -222,6 +223,7 @@ export function registerMerchantRoutingTools(server: McpServer, scope: McpScope)
         return text({
           ok: false,
           requiresConfirmation: true,
+          sobre: target.merchantAccountId,
           preview: {
             merchant: target.displayName,
             actual: current ? [`activa: ${current.active}`, ...conditionsToSpanish(current.conditions)] : ['(sin regla — siempre visible)'],

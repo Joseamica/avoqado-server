@@ -560,6 +560,7 @@ describe('set_stock_by_code', () => {
       stale: true,
       needsInput: true,
       applied: 0,
+      unchanged: 0,
       error: EXISTENCIA_VIEJA_ERROR,
       message: EXISTENCIA_VIEJA,
     })
@@ -597,6 +598,13 @@ describe('set_stock_by_code', () => {
       error: EXISTENCIA_VIEJA_ERROR,
       message: EXISTENCIA_VIEJA,
     })
+    expect(mockCreateCount).not.toHaveBeenCalled()
+  })
+
+  it('si al confirmar todos quedaron en un conteo abierto o ya no existen, dice que no se aplicó nada (Codex r6 #5)', async () => {
+    mockProductFindMany.mockResolvedValueOnce([filaProducto({ id: 'p1', sku: 'MAILEN-M', stock: 4 })]).mockResolvedValue([])
+    const out = await confirmar({ venueId: 'v1', items: [{ code: 'MAILEN-M', quantity: 5 }] })
+    expect(out).toMatchObject({ ok: false, stale: true, applied: 0, notFound: ['MAILEN-M'] })
     expect(mockCreateCount).not.toHaveBeenCalled()
   })
 

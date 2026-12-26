@@ -13,6 +13,7 @@ import { ScopeError } from '@/mcp/errors'
 import { instrumentTools } from '@/mcp/instrument'
 import { text } from '@/mcp/respond'
 import type { McpScope } from '@/mcp/scope'
+import { registerCatalogInBulkTools } from '@/mcp/tools/catalogInBulk'
 import { registerCreditPackTools } from '@/mcp/tools/creditPacks'
 import { registerDiscountTools } from '@/mcp/tools/discounts'
 import { registerInventoryTools } from '@/mcp/tools/inventory'
@@ -32,6 +33,7 @@ jest.setTimeout(60000)
 const venueId = `itest-d4-${randomUUID()}`
 const corePermissions = [
   'inventory:adjust',
+  'menu:update',
   'loyalty:adjust',
   'loyalty:update',
   'creditPacks:sell',
@@ -121,6 +123,7 @@ beforeAll(async () => {
     },
   })
   asistente = await conectar([
+    registerCatalogInBulkTools,
     registerInventoryTools,
     registerLoyaltyTools,
     registerCreditPackTools,
@@ -839,5 +842,41 @@ describe('perdió la respuesta y pide otra vista previa', () => {
     const apellido = nota()
     await confirmar(llamar, 'create_position', await llamar('create_position', { venueId, nota: apellido.toUpperCase() }))
     expect(await llamar('create_position', { venueId, nota: apellido })).not.toHaveProperty('avisoDeRepeticion')
+  })
+
+  it('la misma búsqueda que hoy cae en otro producto no hereda el aviso, y lo que identifica no sale en la respuesta (Codex r6 #2)', async () => {
+    const uno = await producto()
+    const pedido = { venueId, name: uno.name, delta: 10 }
+    await confirmar(asistente, 'adjust_stock', await asistente('adjust_stock', pedido))
+    const igual = await asistente('adjust_stock', pedido)
+    expect(igual.avisoDeRepeticion).toContain('ya se confirmó')
+    expect(igual).not.toHaveProperty('sobre')
+    await prisma.product.update({ where: { id: uno.id }, data: { name: unico('Botella ') } })
+    const otro = await producto()
+    await prisma.product.update({ where: { id: otro.id }, data: { name: uno.name } })
+    expect(await asistente('adjust_stock', pedido)).not.toHaveProperty('avisoDeRepeticion')
+  })
+
+  it('la lista reenviada avisa sólo si entran los mismos renglones: lo que quedó fuera nunca se confirmó (Codex r6 #3)', async () => {
+    const [aaa, bbb] = [await producto(), await producto()]
+    const falta = unico('FALTA')
+    const pedido = {
+      venueId,
+      items: [
+        { code: aaa.sku, price: 21 },
+        { code: falta, price: 31 },
+      ],
+    }
+    await confirmar(asistente, 'set_prices_by_code', await asistente('set_prices_by_code', pedido))
+    // Alguien regresa el precio: es el mismo cambio otra vez.
+    await prisma.product.update({ where: { id: aaa.id }, data: { price: 10 } })
+    const otraVez = await asistente('set_prices_by_code', pedido)
+    expect(otraVez).toMatchObject({ requiresConfirmation: true, avisoDeRepeticion: expect.stringContaining('ya se confirmó') })
+    // Se corrige lo que faltaba y AAA ya está: ahora sólo entra el otro.
+    await prisma.product.update({ where: { id: aaa.id }, data: { price: 21 } })
+    await prisma.product.update({ where: { id: bbb.id }, data: { sku: falta } })
+    const corregida = await asistente('set_prices_by_code', pedido)
+    expect(corregida.changes).toEqual([expect.objectContaining({ code: falta })])
+    expect(corregida).not.toHaveProperty('avisoDeRepeticion')
   })
 })

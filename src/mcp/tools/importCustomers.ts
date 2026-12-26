@@ -120,6 +120,7 @@ export function registerImportCustomersTool(server: McpServer, scope: McpScope) 
         return text({
           ok: false,
           requiresConfirmation: true,
+          sobre: entran.map(r => r.fila),
           expectedSourceFingerprint: huella,
           message:
             `Se importarán ${entran.length} renglón(es). No se cobra nada ni se avisa a los clientes.` +

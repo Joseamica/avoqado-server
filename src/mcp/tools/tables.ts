@@ -584,6 +584,7 @@ export function registerTableTools(server: McpServer, scope: McpScope) {
         return text({
           ok: false,
           requiresConfirmation: true,
+          sobre: orderId,
           resolvedOrderItemId: linea.id,
           // La confirmación anula sobre la cuenta tal como se VIO (Codex r2 #4): si otra caja la cambió (p. ej. regaló ese mismo
           // renglón), el SERVIDOR contesta que cambió y hay que pedir otra vista previa.

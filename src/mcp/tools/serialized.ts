@@ -430,6 +430,7 @@ export function registerSerializedTools(server: McpServer, scope: McpScope) {
         return text({
           ok: false,
           requiresConfirmation: true,
+          sobre: toSupervisorStaffId,
           change: { serialCount: serialNumbers.length, toSupervisor: toSupervisorFullName },
           message:
             `Esto pasará ${serialNumbers.length} SIM(s) a "${toSupervisorFullName}". Solo se mueven los que su supervisor actual ` +
@@ -608,6 +609,7 @@ export function registerSerializedTools(server: McpServer, scope: McpScope) {
         return text({
           ok: false,
           requiresConfirmation: true,
+          sobre: toPromoterStaffId,
           change: { serialCount: serialNumbers.length, toPromoter: toPromoterFullName },
           message:
             `Esto pasará ${serialNumbers.length} SIM(s) a "${toPromoterFullName}". Solo se mueven los que un promotor ya trae ` +

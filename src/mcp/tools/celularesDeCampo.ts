@@ -170,6 +170,7 @@ export function registerCelularesDeCampoTools(server: McpServer, scope: McpScope
             return text({
               ok: false,
               requiresConfirmation: true,
+              sobre: personaId,
               change: { accion, staffId: personaId, promoter: personaNombre },
               message: `Esto generará un código nuevo de activación de celular para ${personaNombre ?? 'el promotor'} (vale 7 días; si ya tenía uno sin usar, se reemplaza). Confirma con el operador; luego vuelve a llamar con confirm:true.`,
             })
@@ -200,6 +201,7 @@ export function registerCelularesDeCampoTools(server: McpServer, scope: McpScope
           return text({
             ok: false,
             requiresConfirmation: true,
+            sobre: celular,
             change: { accion, celularId: celular, promoter: personaNombre, perdidoORobado: !!perdidoORobado },
             message: `Esto desvinculará el celular${personaNombre ? ` de ${personaNombre}` : ''}: dejará de entrar${
               perdidoORobado
