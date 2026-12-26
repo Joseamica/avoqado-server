@@ -45,7 +45,7 @@ async function sucursal(organizationId: string, { vendio, ...datos }: DatosDeSuc
 }
 
 interface Persona {
-  organizaciones?: [string, OrgRole, Prisma.StaffOrganizationUncheckedUpdateInput?][]
+  organizaciones?: [string, OrgRole, { isActive?: boolean; leftAt?: Date }?][]
   fichas?: [string, StaffRole, boolean?][]
   active?: boolean
 }
@@ -56,9 +56,7 @@ async function persona({ organizaciones = [], fichas = [], active = true }: Pers
       firstName: 'Persona',
       lastName: 'Prueba',
       active,
-      organizations: {
-        create: organizaciones.map(([organizationId, role, extra]) => ({ organizationId, role, ...(extra as { isActive?: boolean }) })),
-      },
+      organizations: { create: organizaciones.map(([organizationId, role, extra]) => ({ organizationId, role, ...extra })) },
       venues: { create: fichas.map(([venueId, role, activa = true]) => ({ venueId, role, active: activa })) },
     },
     select: { id: true },
@@ -256,6 +254,11 @@ describe('panelDeLaSesion.entry', () => {
     const { id } = await duenaDe([{ vendio: true }, { vendio: true, status: 'CLOSED', active: false }])
     expect(await entrada(id)).toBeNull()
     expect(await suyas(id)).toHaveLength(2)
+  })
+
+  it('una suspendida que ya vendió sí cuenta para la entrada', async () => {
+    const { id, orgs: suyos } = await duenaDe([{ vendio: true }, { vendio: true, status: 'SUSPENDED', active: false }])
+    expect(await entrada(id)).toEqual({ kind: 'ORGANIZATION', organizationId: suyos[0] })
   })
 
   it('algún negocio con marca blanca: null', async () => {
