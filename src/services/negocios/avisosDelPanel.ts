@@ -1,6 +1,19 @@
-/** «Necesita tu atención»: los avisos del panel de varios negocios. */
+/**
+ * «Necesita tu atención»: qué sucursal dejó de vender y qué terminal dejó de conectarse, comparadas con ellas mismas la semana pasada a esta
+ * hora. Un aviso falso enseña a no mirar la tarjeta: en la duda, no sale.
+ */
+import { NON_OPERATIONAL_VENUE_STATUSES } from '@/lib/venueStatus.constants'
+import { sumsLegacyQrPayments } from '@/services/legacy/qrPayments.legacy.service'
 import type { RangoDeZona } from '@/services/negocios/periodoDelPanel'
 import type { SucursalDelPanel } from '@/services/negocios/sucursalesDelDueno'
+import { OPEN_ORDER_STATUSES } from '@/services/online-ordering/constants'
+import { TIPOS_DE_TERMINAL_DE_COBRO } from '@/services/shared/candadoDePosiciones'
+import { sqlHoraReal, sqlRangoHoraReal } from '@/services/shared/horaRealDelAparato'
+import prisma from '@/utils/prismaClient'
+import { utcTsParam } from '@/utils/sqlDates'
+
+export const AVISOS = { cobrosMinimos: 5, horasSinVender: 2, minutosSinConexion: 30, juntarDesde: 3 } as const
+const TOPE_DE_AVISOS = 100
 
 export type PanelAlert =
   | { type: 'NO_SALES'; venueId: string; since: string; expected: number }
@@ -12,11 +25,106 @@ export interface PanelAlerts {
   total: number
 }
 
-/** Sólo se llama con «hoy». Todavía no se calculan: `null` es lo mismo que «no se pudo leer», nunca «todo en orden». */
-export async function avisosDelPanel(
-  _sucursales: SucursalDelPanel[],
-  _rangos: Map<string, RangoDeZona>,
-  _T: Date,
-): Promise<PanelAlerts | null> {
-  return null
+const enTexto = (valores: readonly string[]) => valores.map(v => `'${v}'`).join(', ')
+
+// Los dos enunciados reciben lo mismo: $1 sucursales; hoy de $2 a $3 (T); la semana pasada de $4 a $5.
+const HOY = [utcTsParam(2), utcTsParam(3)] as const
+const SEMANA_PASADA = [utcTsParam(4), utcTsParam(5)] as const
+/** De una hora de la semana pasada a la misma de hoy (no siempre son 7 × 24 h: hay cambios de horario). */
+const DESFASE = `(${HOY[0]} - ${SEMANA_PASADA[0]})`
+
+const HORA_DEL_COBRO = sqlHoraReal('p')
+const ES_COBRO = `p.status = 'COMPLETED' AND p.type IS DISTINCT FROM 'REFUND'`
+const cobroEn = ([desde, hasta]: readonly [string, string]) => `${ES_COBRO} AND ${sqlRangoHoraReal('p', desde, hasta)}`
+
+/**
+ * Las que la semana pasada ya llevaban sus cobros a esta hora, y si hoy están calladas `desde` entonces. El minuto de gracia es del último
+ * cobro: un abono mueve su propia cuenta un instante después.
+ */
+const SIN_VENTAS = `
+  SELECT v.id AS "venueId", rato.desde, antes.esperados,
+         rato.desde <= ${HOY[1]} - INTERVAL '${AVISOS.horasSinVender} hours'
+         AND antes.esperados >= ${AVISOS.cobrosMinimos}
+         AND NOT EXISTS (
+           SELECT 1 FROM "Order" o
+           WHERE o."venueId" = v.id AND o."createdAt" > rato.desde AND ${sqlHoraReal('o')} > rato.desde
+         )
+         AND NOT EXISTS (
+           SELECT 1 FROM "Order" o
+           WHERE o."venueId" = v.id
+             AND o.status IN (${enTexto(OPEN_ORDER_STATUSES)}) AND o."paymentStatus" IN ('PENDING', 'PARTIAL')
+             AND o."updatedAt" > rato.desde + INTERVAL '1 minute'
+         ) AS callada
+  FROM unnest($1::text[]) AS v(id)
+  CROSS JOIN LATERAL (
+    SELECT MAX(${HORA_DEL_COBRO}) AS ultimo FROM "Payment" p WHERE p."venueId" = v.id AND ${cobroEn(HOY)}
+  ) hoy
+  CROSS JOIN LATERAL (
+    SELECT COUNT(*) AS cobros,
+           COUNT(*) FILTER (WHERE hoy.ultimo IS NULL OR ${HORA_DEL_COBRO} >= hoy.ultimo - ${DESFASE})::int AS esperados,
+           MIN(${HORA_DEL_COBRO}) AS primero
+    FROM "Payment" p WHERE p."venueId" = v.id AND ${cobroEn(SEMANA_PASADA)}
+  ) antes
+  CROSS JOIN LATERAL (SELECT COALESCE(hoy.ultimo, antes.primero + ${DESFASE}) AS desde) rato
+  WHERE antes.cobros >= ${AVISOS.cobrosMinimos}
+  ORDER BY rato.desde, v.id`
+
+/** Terminales que cobraron hoy y no han vuelto a conectarse, aunque la caja siguió cobrando y la semana pasada a esa hora ellas también. */
+const SIN_CONEXION = `
+  SELECT t."venueId", t.name AS "terminalName", conexion.ultima
+  FROM "Terminal" t
+  CROSS JOIN LATERAL (
+    SELECT GREATEST(t."lastHeartbeat", MAX(p."createdAt")) AS ultima FROM "Payment" p
+    WHERE p."terminalId" = t.id AND p."venueId" = t."venueId" AND ${cobroEn(HOY)}
+    HAVING COUNT(*) > 0
+  ) conexion
+  WHERE t."venueId" = ANY($1::text[])
+    AND t.type IN (${enTexto(TIPOS_DE_TERMINAL_DE_COBRO)}) AND t.status = 'ACTIVE' AND NOT t."isLocked"
+    AND EXISTS (
+      SELECT 1 FROM "Payment" p
+      WHERE p."venueId" = t."venueId" AND (p."terminalId" IS NOT NULL OR p."createdByDeviceUid" IS NOT NULL) AND ${cobroEn(HOY)}
+        AND ${HORA_DEL_COBRO} >= conexion.ultima + INTERVAL '${AVISOS.minutosSinConexion} minutes'
+    )
+    AND EXISTS (
+      SELECT 1 FROM "Payment" p
+      WHERE p."terminalId" = t.id AND p."venueId" = t."venueId" AND ${cobroEn(SEMANA_PASADA)}
+        AND ${HORA_DEL_COBRO} > conexion.ultima - ${DESFASE}
+    )
+  ORDER BY conexion.ultima, t.id`
+
+type AvisoDeSucursal = Exclude<PanelAlert, { type: 'MANY_NO_SALES' }>
+/** Cada zona ya viene en orden; esto las junta (y conserva el orden de las que empatan). */
+const deLaMasAntigua = (avisos: AvisoDeSucursal[]): AvisoDeSucursal[] => avisos.sort((a, b) => a.since.localeCompare(b.since))
+
+/** Sólo se llama con «hoy». Si una lectura falla, truena: una lista vacía quiere decir «todo en orden». */
+export async function avisosDelPanel(sucursales: SucursalDelPanel[], rangos: Map<string, RangoDeZona>, T: Date): Promise<PanelAlerts> {
+  // De la que también cobra por el QR anterior no se afirma nada: esos cobros viven en otra base.
+  const vigiladas = sucursales.filter(s => !NON_OPERATIONAL_VENUE_STATUSES.includes(s.status) && !sumsLegacyQrPayments(s.id))
+  const sinVentas: AvisoDeSucursal[] = []
+  const sinConexion: AvisoDeSucursal[] = []
+  let yaVendian = 0
+
+  for (const [zona, { actual, comparado }] of rangos) {
+    const venueIds = vigiladas.filter(s => s.timezone === zona).map(s => s.id)
+    if (venueIds.length === 0) continue
+    const datos = [venueIds, actual.desde, T, comparado.desde, comparado.hasta]
+    const [ventas, terminales] = await Promise.all([
+      prisma.$queryRawUnsafe<Array<{ venueId: string; desde: Date; esperados: number; callada: boolean }>>(SIN_VENTAS, ...datos),
+      prisma.$queryRawUnsafe<Array<{ venueId: string; terminalName: string; ultima: Date }>>(SIN_CONEXION, ...datos),
+    ])
+    yaVendian += ventas.length
+    for (const { venueId, desde, esperados, callada } of ventas) {
+      if (callada) sinVentas.push({ type: 'NO_SALES', venueId, since: desde.toISOString(), expected: esperados })
+    }
+    for (const { venueId, terminalName, ultima } of terminales) {
+      sinConexion.push({ type: 'TERMINAL_OFFLINE', venueId, terminalName, since: ultima.toISOString() })
+    }
+  }
+
+  // «9 de 12 sucursales sin ventas»: las 12 son las que la semana pasada ya llevaban sus cobros a esta hora.
+  const count = sinVentas.length
+  const juntar = count >= AVISOS.juntarDesde && count * 2 >= yaVendian
+  const deVentas: PanelAlert[] = juntar ? [{ type: 'MANY_NO_SALES', count, of: yaVendian }] : deLaMasAntigua(sinVentas)
+  const todos = [...deVentas, ...deLaMasAntigua(sinConexion)]
+  return { items: todos.slice(0, TOPE_DE_AVISOS), total: todos.length }
 }
