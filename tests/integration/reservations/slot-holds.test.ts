@@ -14,6 +14,7 @@ import prisma from '@/utils/prismaClient'
 import { createReservation, rescheduleAppointmentReservation, updateReservation } from '@/services/dashboard/reservation.dashboard.service'
 import { countAppointmentOccupancy } from '@/services/dashboard/reservationAvailability.service'
 import { mintRescheduleAppointmentHold } from '@/services/reservation/appointmentSlotHold.service'
+import { sendReservationRescheduleWhatsApp } from '@/services/whatsapp.service'
 
 const fixtureKey = `slot-holds-${process.pid}-${Date.now()}`
 const inspector = new PrismaClient()
@@ -321,8 +322,10 @@ describe('reschedule SlotHold PostgreSQL contract', () => {
     expect(stored.heldForReservationId).toBe(reservation.id)
   })
 
-  it('allows exactly one winner when two consumers race for the same tagged hold', async () => {
+  // hz:dfe25992:D31: el segundo recibía 409 «ya no es válida» aunque la cita sí quedó a esa hora. Sigue habiendo un solo movimiento y un aviso.
+  it('moves and notifies once when the same reschedule arrives twice, and tells both how it stands', async () => {
     const reservation = await createAppointmentReservation()
+    await prisma.reservation.update({ where: { id: reservation.id }, data: { guestPhone: '+5215500000000' } })
     const target = futureWindow(27)
     const hold = await mintRescheduleAppointmentHold({
       venueId,
@@ -330,20 +333,40 @@ describe('reschedule SlotHold PostgreSQL contract', () => {
       requestedStartsAt: target.startsAt,
     })
 
-    const results = await Promise.allSettled([
+    const results = await Promise.all([
       consume(reservation.id, hold.id, target.startsAt),
       consume(reservation.id, hold.id, target.startsAt),
     ])
 
-    expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1)
-    const rejected = results.find(result => result.status === 'rejected') as PromiseRejectedResult
-    expect(rejected.reason).toMatchObject({ statusCode: 409 })
-    expect(await inspector.slotHold.count({ where: { id: hold.id } })).toBe(0)
+    expect(results).toEqual([
+      expect.objectContaining({ status: 'CONFIRMED', startsAt: target.startsAt, endsAt: target.endsAt }),
+      expect.objectContaining({ status: 'CONFIRMED', startsAt: target.startsAt, endsAt: target.endsAt }),
+    ])
+    expect(sendReservationRescheduleWhatsApp).toHaveBeenCalledTimes(1)
+    expect(await inspector.slotHold.count({ where: { heldForReservationId: reservation.id } })).toBe(0)
     expect(await inspector.reservation.findUniqueOrThrow({ where: { id: reservation.id } })).toMatchObject({
       startsAt: target.startsAt,
       endsAt: target.endsAt,
       duration: 60,
     })
+  })
+
+  it('does not notify again when the customer repeats a reschedule whose answer was lost', async () => {
+    const reservation = await createAppointmentReservation()
+    await prisma.reservation.update({ where: { id: reservation.id }, data: { guestPhone: '+5215500000000' } })
+    const target = futureWindow(27)
+    const mint = () => mintRescheduleAppointmentHold({ venueId, reservationId: reservation.id, requestedStartsAt: target.startsAt })
+
+    await consume(reservation.id, (await mint()).id, target.startsAt)
+    expect(sendReservationRescheduleWhatsApp).toHaveBeenCalledTimes(1)
+
+    await expect(consume(reservation.id, (await mint()).id, target.startsAt)).resolves.toMatchObject({
+      status: 'CONFIRMED',
+      startsAt: target.startsAt,
+      endsAt: target.endsAt,
+    })
+    expect(sendReservationRescheduleWhatsApp).toHaveBeenCalledTimes(1)
+    expect(await inspector.slotHold.count({ where: { heldForReservationId: reservation.id } })).toBe(0)
   })
 
   it('consumes after an operator overfills pacing because the valid hold owns that promise', async () => {

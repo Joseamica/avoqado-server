@@ -2700,6 +2700,15 @@ async function rescheduleAppointmentWithHold(args: {
     })
     if (!original || original.venueId !== venueId) throw new NotFoundError('Reservacion no encontrada')
 
+    // hz:dfe25992:D31: ya está a esa hora (repitió el cambio porque se perdió la respuesta, o eligió la que ya tenía). No hay nada que
+    // mover: se contesta como está, sin otro aviso ni otro renglón en la bitácora. Va antes de revisar el apartado: si la misma petición
+    // llegó dos veces, la primera ya lo gastó.
+    const sePuedeCambiar = reservation.status === 'CONFIRMED' || reservation.status === 'PENDING'
+    if (sePuedeCambiar && reservation.startsAt.getTime() === newStartsAt.getTime()) {
+      await tx.slotHold.deleteMany({ where: { venueId, heldForReservationId: reservation.id } })
+      return { yaEstaba: original }
+    }
+
     const lockedHold = await lockAndValidateRescheduleAppointmentHold(tx, {
       venueId,
       holdId,
@@ -2842,6 +2851,11 @@ async function rescheduleAppointmentWithHold(args: {
     return { reservation, original, updated, pushRowIds }
   })
 
+  if ('yaEstaba' in result) {
+    const { confirmationCode, status, startsAt, endsAt } = result.yaEstaba
+    return { confirmationCode, status, startsAt, endsAt }
+  }
+
   if (result.pushRowIds.length > 0) {
     publishPushNotification(result.pushRowIds).catch(err =>
       logger.warn('gcal push publish failed after rescheduleAppointmentReservation (sweeper will retry)', {
@@ -2952,6 +2966,10 @@ export async function rescheduleAppointmentReservation(args: {
     rescheduledBy,
     { fixedDuration: 'always', requireAppointment: true, enforceLegacyAppointmentPacing: true },
   )
+  // hz:dfe25992:D31: ya estaba a esa hora: para el cliente no cambió nada, no se le vuelve a avisar.
+  if (originalStartsAt.getTime() === newStartsAt.getTime()) {
+    return { confirmationCode: updated.confirmationCode, status: updated.status, startsAt: updated.startsAt, endsAt: updated.endsAt }
+  }
 
   // Notify the customer of the new time — WhatsApp + email, both best-effort.
   const customerName =

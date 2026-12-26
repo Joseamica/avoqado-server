@@ -5560,6 +5560,87 @@ describe('rescheduleAppointmentReservation', () => {
     expect(activityLogService.logAction).toHaveBeenCalledTimes(1)
   })
 
+  // hz:dfe25992:D31: se perdió la respuesta, el cambio sí entró y la clienta lo repite; o elige la hora que ya tenía.
+  describe('D31 · la cita ya está a la hora pedida', () => {
+    const yaMovida = {
+      startsAt: newStart,
+      endsAt: newEnd,
+      customer: { firstName: 'Ana', lastName: 'Paz', phone: '+5215512345678', email: 'ana@example.com' },
+    }
+    const pedirla = (holdId?: string) =>
+      rescheduleAppointmentReservation({
+        venueId: VENUE,
+        reservationId: 'res-appt-1',
+        newStartsAt: newStart,
+        holdId,
+        rescheduledBy: 'CUSTOMER',
+        writeOrigin: 'PUBLIC',
+      })
+    const nadieRecibeOtroAviso = () => {
+      expect(whatsappService.sendReservationRescheduleWhatsApp).not.toHaveBeenCalled()
+      expect(emailService.sendReservationRescheduledEmail).not.toHaveBeenCalled()
+      expect(activityLogService.logAction).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'RESERVATION_RESCHEDULED' }))
+    }
+
+    it('con apartado: contesta como está y suelta lo apartado, sin moverla ni avisar otra vez', async () => {
+      jest.spyOn(appointmentSlotHoldService, 'lockReservationForReschedule').mockResolvedValue(lockedIdentity(yaMovida))
+      prismaMock.reservation.findUnique.mockResolvedValue(makeAppt(yaMovida) as any)
+      // La misma petición que llega dos veces: la primera ya gastó el apartado.
+      jest
+        .spyOn(appointmentSlotHoldService, 'lockAndValidateRescheduleAppointmentHold')
+        .mockRejectedValue(new ConflictError('Tu reserva temporal ya no es válida. Selecciona el horario de nuevo.'))
+
+      await expect(pedirla('h1')).resolves.toEqual({
+        confirmationCode: 'RES-APPT1',
+        status: 'CONFIRMED',
+        startsAt: newStart,
+        endsAt: newEnd,
+      })
+
+      expect(prismaMock.reservation.update).not.toHaveBeenCalled()
+      expect(calendarOutboxService.enqueuePush).not.toHaveBeenCalled()
+      expect(prismaMock.slotHold.deleteMany).toHaveBeenCalledWith({ where: { venueId: VENUE, heldForReservationId: 'res-appt-1' } })
+      nadieRecibeOtroAviso()
+    })
+
+    it.each(['CANCELLED', 'CHECKED_IN', 'COMPLETED', 'NO_SHOW'])(
+      'en %s no se da por buena: la rechaza la revisión de siempre',
+      async status => {
+        jest.spyOn(appointmentSlotHoldService, 'lockReservationForReschedule').mockResolvedValue(lockedIdentity({ ...yaMovida, status }))
+        prismaMock.reservation.findUnique.mockResolvedValue(makeAppt({ ...yaMovida, status }) as any)
+        jest
+          .spyOn(appointmentSlotHoldService, 'lockAndValidateRescheduleAppointmentHold')
+          .mockRejectedValue(new ConflictError('Tu reserva temporal ya no es válida. Selecciona el horario de nuevo.'))
+
+        await expect(pedirla('h1')).rejects.toMatchObject({ statusCode: 409 })
+        expect(prismaMock.slotHold.deleteMany).not.toHaveBeenCalled()
+        nadieRecibeOtroAviso()
+      },
+    )
+
+    it('sin apartado (página vieja o asistente conectado): tampoco avisa otra vez', async () => {
+      jest.spyOn(appointmentSlotHoldService, 'lockReservationForReschedule').mockResolvedValue(lockedIdentity(yaMovida))
+      prismaMock.reservation.findFirst.mockResolvedValue(makeAppt(yaMovida) as any)
+      prismaMock.reservation.update.mockResolvedValue(makeAppt(yaMovida) as any)
+      prismaMock.product.findFirst.mockResolvedValue({
+        id: 'product-1',
+        type: 'APPOINTMENTS_SERVICE',
+        eventCapacity: null,
+        price: new Prisma.Decimal(100),
+      } as any)
+      prismaMock.$queryRaw.mockResolvedValue([])
+      prismaMock.externalBusyBlock.findFirst.mockResolvedValue(null)
+
+      await expect(pedirla()).resolves.toEqual({
+        confirmationCode: 'RES-APPT1',
+        status: 'CONFIRMED',
+        startsAt: newStart,
+        endsAt: newEnd,
+      })
+      nadieRecibeOtroAviso()
+    })
+  })
+
   // D687 (hz:73e6a32c:D687): el texto del Ilimitado le habla a quien lo ve. Widget y app de clientes: «Tu Ilimitado…»; DASHBOARD,
   // POS y MCP, sin posesivo. El código no cambia. El pase vence a la 01:22 del 2-sep y la cita se mueve a las 09:00 del mismo día.
   describe('D687 · a quién le habla el texto del Ilimitado', () => {
