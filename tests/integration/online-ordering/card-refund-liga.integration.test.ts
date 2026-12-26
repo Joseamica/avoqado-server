@@ -697,7 +697,7 @@ describe('Liga de pago — devolver a la tarjeta (integration, real DB)', () => 
     })
   })
 
-  describe('con un rebote sin cerrar no sale otro reembolso a la tarjeta', () => {
+  describe('tras un rebote no sale otro reembolso a la tarjeta (Stripe tampoco lo deja)', () => {
     const ABIERTO = {
       statusCode: 409,
       code: 'CARD_REFUND_REVERSAL_OPEN',
@@ -705,7 +705,7 @@ describe('Liga de pago — devolver a la tarjeta (integration, real DB)', () => 
     }
     const disponible = async (l: Liga) => (await cardRefundDelPago(n.venueId, l.paymentId))!.available
 
-    it('🔴 ni se ofrece, ni en la vista previa, ni al confirmar; «Sólo anotarlo» sí, y al cerrarlo vuelve a salir', async () => {
+    it('🔴 ni se ofrece, ni en la vista previa, ni al confirmar; «Sólo anotarlo» sí, y al cerrarlo sigue sin ofrecerse', async () => {
       const l = await liga()
       const id = await rebote(l)
       expect(await disponible(l)).toBe(false)
@@ -718,8 +718,17 @@ describe('Liga de pago — devolver a la tarjeta (integration, real DB)', () => 
 
       await anotar(l, 10_000)
       await cerrar(l, id, 'BANK_TRANSFER')
-      expect(await disponible(l)).toBe(true)
-      expect(await pedir(l, { amount: 10_000, devolucionesVistas: await ids(l) })).toMatchObject({ status: 'RECORDED' })
+      expect(await disponible(l)).toBe(false)
+      const CERRADO = {
+        statusCode: 409,
+        code: 'NOT_REFUNDABLE_TO_CARD',
+        message:
+          'El banco ya regresó un reembolso de este cobro y Stripe no deja mandar otro a esa tarjeta. Devuélveselo de otra forma y anótalo.',
+      }
+      await expect(vistaPreviaDeLiga(solicitud)).rejects.toMatchObject(CERRADO)
+      await expect(pedir(l, { amount: 10_000, devolucionesVistas: await ids(l) })).rejects.toMatchObject(CERRADO)
+      expect(stripe.espias.refund).toHaveBeenCalledTimes(1)
+      await anotar(l, 10_000)
     })
 
     it('🔴 el banco lo regresa mientras se revisa el siguiente: bajo el candado tampoco sale', async () => {
@@ -787,8 +796,9 @@ describe('Liga de pago — devolver a la tarjeta (integration, real DB)', () => 
       // Regresó a la tarjeta: así se guarda, y la API lo dice «STRIPE».
       expect((await laFila(id)).reversal).toMatchObject({ resolvedMethod: 'CREDIT_CARD', cashDrawerEventId: null })
       expect((await enElDetalle(l, id)).reversal).toMatchObject({ resolvedMethod: 'STRIPE' })
-      // Lo que queda del cobro se puede seguir reembolsando a la tarjeta: aquél ya no cuenta como «sin anotar».
-      expect(await pedir(l, { amount: 10_000, devolucionesVistas: await ids(l) })).toMatchObject({ status: 'RECORDED' })
+      // Lo que queda del cobro se puede seguir anotando: aquél ya no cuenta como «sin anotar».
+      await anotar(l, 10_000)
+      expect(await reembolsosDe(l)).toHaveLength(2)
     })
 
     it('🔴 un solo reembolso en Stripe no cierra dos rebotes, ni a la vez', async () => {

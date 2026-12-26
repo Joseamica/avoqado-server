@@ -1539,7 +1539,7 @@ async function exigirMedioDelRebote(db: Prisma.TransactionClient, row: Row, meth
   if (method === 'STRIPE') {
     if (loCubre) return
     throw new ConflictError(
-      `No encontramos en tu Stripe un reembolso de $${pesos(row.amountCents)} de este cobro que falte anotar. Hazlo ahí primero, o di por dónde se lo devolviste.`,
+      `No encontramos en tu Stripe un reembolso de $${pesos(row.amountCents)} de este cobro que falte anotar. Di por dónde se lo devolviste.`,
       'NOT_FOUND_IN_STRIPE',
     )
   }
