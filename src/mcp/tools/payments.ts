@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { PaymentMethod, PaymentSource, PaymentType, Prisma, TransactionStatus } from '@prisma/client'
@@ -15,12 +16,14 @@ import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { text } from '../respond'
 import { auditMcpWrite } from '../audit'
+import { requireWriteScopeAlways } from '../requireWriteScopeAlways'
 import { errorDePaquete } from '@/services/creditPacks/erroresDelPaquete'
 import { reembolsoTocaElPaquete } from '@/services/creditPacks/paqueteEnElFolio'
 import {
   centavosQueLeQuedanAlCobro,
   exigirImporteSinAjusteDeLaApp,
   issueRefund,
+  reembolsoEnCaminoALaTarjeta,
   type RefundReason,
 } from '@/services/dashboard/refund.dashboard.service'
 import { exigirSoloSaldoFueraDelPos } from '@/services/storeCredit/storeCreditRefund.service'
@@ -42,6 +45,8 @@ import { WHERE_ORDEN_DE_TARJETAS } from '@/services/giftCards/giftCardMarks'
 import { formatoPesos } from '@/services/giftCards/giftCardLimits'
 import AppError from '@/errors/AppError'
 import { assertCardRefundGoesThroughOnlineOrders } from '@/services/online-ordering/card/guards'
+import { resolveReversedCardRefund, revisarStripeAntesDeOtroMedio } from '@/services/online-ordering/card/refund.service'
+import { cardRefundDelPago, reembolsarLigaALaTarjeta, vistaPreviaDeLiga } from '@/services/online-ordering/card/refundDeLiga.service'
 import type { CreditoAlDevolver } from '@/services/online-ordering/constants'
 import { creditoAlDevolverEnCaja } from '@/services/online-ordering/salida/enEspera'
 // El carril del reembolso: la MISMA definición que usan los cuatro canales de
@@ -726,7 +731,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'issue_refund',
-    '🔴 CRITICAL. If the venue has «Sólo saldo a favor» on, returned goods and «other» are rejected with STORE_CREDIT_ONLY: those go through the POS. Refund a COMPLETED payment of a venue you can access — ONLY for CASH / non-card payments (the cash you hand back is recorded as a refund). CARD payments (credit/debit) are BLOCKED here: a Blumon/terminal card refund must be done PHYSICALLY on the terminal with the card present — it cannot be processed by API. Identify the payment by its id (from list_payments), give the amount in pesos (partial allowed; the service enforces the remaining refundable) and a reason. By DEFAULT this only PREVIEWS; call again with confirm:true to execute. This WRITES MONEY — requires payments:refund (handing out drawer cash for money that never entered the drawer — a cash-machine sale, or CASH for a non-cash payment — also requires payments:refund-to-cash).',
+    '🔴 CRITICAL. If the venue has «Sólo saldo a favor» on, returned goods and «other» are rejected with STORE_CREDIT_ONLY: those go through the POS. Refund a COMPLETED payment of a venue you can access — ONLY for CASH / non-card payments (the cash you hand back is recorded as a refund). CARD payments (credit/debit) are BLOCKED here: a Blumon/terminal card refund must be done PHYSICALLY on the terminal with the card present — it cannot be processed by API. A Stripe payment-link / online charge (liga de pago) is only RECORDED here: the customer gets NOTHING back on their card. To really send that money back to the card use refund_payment_link_to_card. Identify the payment by its id (from list_payments), give the amount in pesos (partial allowed; the service enforces the remaining refundable) and a reason. By DEFAULT this only PREVIEWS; call again with confirm:true to execute. This WRITES MONEY — requires payments:refund (handing out drawer cash for money that never entered the drawer — a cash-machine sale, or CASH for a non-cash payment — also requires payments:refund-to-cash).',
     {
       venueId: z.string().describe('Venue that owns the payment (must be in your scope)'),
       idempotencyKey: z
@@ -853,6 +858,12 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             payment: { orderId: payment.orderId, processorId: payment.processorId },
           })
         }
+        // hz:866db0a4:D5: en una liga de Stripe esto sólo anota (el dinero regresa con `refund_payment_link_to_card`), y la vista previa lo dice.
+        // Con uno en camino a la tarjeta, el mismo 409 de la confirmación: nadie se lo da otra vez por otro lado.
+        const liga = !confirm && payment.processorId ? await cardRefundDelPago(venueId, paymentId) : undefined
+        const rebote = liga?.refunds.find(r => r.status === 'REVERSED')
+        const enCamino = liga?.refunds.find(r => ['REQUESTED', 'SENDING', 'PENDING', 'SUCCEEDED'].includes(r.status))
+        if (enCamino) throw reembolsoEnCaminoALaTarjeta({ amountCents: Math.round(Number(enCamino.amount) * 100) })
         // «Sólo saldo a favor» se dice desde la vista previa. Al confirmar lo revisa sólo el servicio, con el cobro bloqueado y después de
         // reconocer la llave: una repetición debe contestar lo que ya se escribió, nunca un rechazo (Codex r1 #1).
         if (!confirm) {
@@ -959,8 +970,16 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
               refundMethod: chain?.money.method ?? refundMethod ?? null,
               ...(esSaldoDeRegalo ? { regresaAlSaldoDeRegalo: true } : {}),
             },
+            ...(liga ? { soloSeAnota: true, ...(liga.available ? { toReturnMoneyUse: 'refund_payment_link_to_card' } : {}) } : {}),
+            ...(rebote ? { toCloseReturnedRefundUse: 'resolve_payment_link_card_refund' } : {}),
             message:
-              `Esto DEVOLVERÁ $${amount} del pago de $${originalTotal} (orden ${payment.order?.orderNumber ?? 's/n'}).` +
+              `Esto ${liga ? 'ANOTARÁ' : 'DEVOLVERÁ'} $${amount} del pago de $${originalTotal} (orden ${payment.order?.orderNumber ?? 's/n'}).` +
+              (liga
+                ? ` Sólo lo anota: NO le regresa el dinero al cliente${liga.available ? '. Para regresarlo a su tarjeta usa refund_payment_link_to_card.' : ', hay que devolvérselo aparte.'}`
+                : '') +
+              (rebote
+                ? ` El banco regresó otro reembolso de $${rebote.amount} de este pago y falta registrar cómo se le devuelve: ése se cierra con resolve_payment_link_card_refund, no anotando uno nuevo.`
+                : '') +
               (quedanCents !== null && quedanCents < Math.round(originalTotal * 100)
                 ? ` De este cobro quedan $${(quedanCents / 100).toFixed(2)} por devolver.`
                 : '') +
@@ -1032,6 +1051,177 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           ...(err instanceof AppError && err.code ? { code: err.code } : {}),
           ...(err instanceof AppError && err.details !== undefined ? { details: err.details } : {}),
         })
+      }
+    },
+  )
+
+  server.tool(
+    'refund_payment_link_to_card',
+    'Devuelve de verdad a la tarjeta del cliente, total o parcial, lo que pagó con una liga de pago o en línea con el Stripe del negocio, y lo anota en la venta. El monto va en pesos (por ejemplo 120.50), incluye la propina si se devuelve, y no puede pasar de lo que queda por devolver. Dos pasos: sin confirm:true sólo muestra la vista previa (cuánto, a qué tarjeta y cuánto queda); para devolver, repite los datos de la vista previa con confirm:true. Repetir la misma confirmación no devuelve dos veces. Si el dinero ya se devolvió directo en Stripe contesta EXTERNAL_REFUND_DETECTED (sólo falta anotarlo, con issue_refund); si hay uno en camino, CARD_REFUND_IN_PROGRESS (no se lo des por otro lado); si hubo otro reembolso desde la vista previa, PACK_NEW_REFUND (pide otra vista previa); si el banco regresó uno anterior, CARD_REFUND_REVERSAL_OPEN (ciérralo primero con resolve_payment_link_card_refund); y si el pago no es de tarjeta con Stripe, o el banco ya regresó uno (Stripe no deja mandar otro a esa tarjeta), NOT_REFUNDABLE_TO_CARD. Un pedido en línea va con online_order_card_refund, y una tarjeta de la terminal con refund_card_on_terminal. El negocio no recupera la comisión de Stripe del cobro. Pide permiso para reembolsar.',
+    {
+      venueId: z.string().describe('Venue del pago (debe estar en tu scope)'),
+      paymentId: z.string().min(1).describe('Id del pago (de list_payments)'),
+      amount: z.number().positive().finite().multipleOf(0.01).max(9_999_999.99).describe('Monto a devolver en PESOS, por ejemplo 120.50'),
+      reason: z
+        .enum(['returned_goods', 'accidental_charge', 'cancelled_order', 'fraudulent_charge', 'other'])
+        .describe('Motivo de la devolución'),
+      note: z.string().trim().max(200).optional().describe('Nota para la bitácora'),
+      idempotencyKey: z
+        .string()
+        .regex(/^[A-Za-z0-9_-]{8,64}$/)
+        .optional()
+        .describe('La da la vista previa; al confirmar va tal cual'),
+      devolucionesVistas: z
+        .array(z.string().max(64))
+        .max(200)
+        .optional()
+        .describe('Los reembolsos que ya tenía el pago en la vista previa; al confirmar va tal cual'),
+      confirm: z.boolean().optional().describe('true para devolver de verdad'),
+    },
+    async ({ venueId, paymentId, amount, reason, note, idempotencyKey, devolucionesVistas, confirm }) => {
+      guard.venueFilter(venueId)
+      guard.requirePermission('payments:refund', venueId)
+      requireWriteScopeAlways(scope, 'payments:refund', 'devuelve dinero a la tarjeta del cliente')
+      const solicitud = {
+        venueId,
+        paymentId,
+        amount: Math.round(amount * 100), // el servicio espera centavos
+        reason: REFUND_REASON_MAP[reason],
+        note: note || null,
+        staffId: scope.staffId,
+      }
+      try {
+        if (!confirm) {
+          const v = await vistaPreviaDeLiga(solicitud)
+          return text({
+            ok: false,
+            requiresConfirmation: true,
+            idempotencyKey: idempotencyKey ?? `mcp_${randomUUID()}`,
+            devolucionesVistas: v.devolucionesVistas,
+            preview: {
+              pago: paymentId,
+              devolver: v.amountCents / 100,
+              quedan: v.quedanCents / 100,
+              tarjeta: v.last4,
+              motivo: solicitud.reason,
+              nota: solicitud.note,
+            },
+            message: `Se devuelven $${(v.amountCents / 100).toFixed(2)} a la tarjeta del cliente${v.last4 ? ` terminación ${v.last4}` : ''}, de $${(v.quedanCents / 100).toFixed(2)} que quedan por devolver. El negocio no recupera la comisión de Stripe de este cobro.`,
+          })
+        }
+        if (!idempotencyKey || !devolucionesVistas) {
+          return text({ ok: false, needsInput: true, error: 'Pide primero la vista previa y confírmala tal cual.' })
+        }
+        const r = await reembolsarLigaALaTarjeta({ ...solicitud, idempotencyKey, devolucionesVistas })
+        await auditMcpWrite(scope, {
+          action: 'PAYMENT_LINK_CARD_REFUND_VIA_MCP',
+          entity: 'Payment',
+          entityId: paymentId,
+          venueId,
+          data: {
+            cardRefundId: r.cardRefundId,
+            amount: amount.toFixed(2),
+            reason: solicitud.reason,
+            note: solicitud.note,
+            status: r.status,
+            replay: r.replay,
+          },
+        })
+        return text({
+          ok: r.status !== 'FAILED',
+          ...r,
+          message:
+            r.status === 'RECORDED'
+              ? 'Devuelto a la tarjeta y anotado en la venta.'
+              : r.status === 'FAILED'
+                ? 'El reembolso no salió: no se movió dinero ni se anotó nada.'
+                : 'El reembolso va en camino a la tarjeta. No se lo des por otro lado: le llegaría dos veces. Si no sale, se avisa al negocio.',
+        })
+      } catch (err) {
+        if (!(err instanceof AppError)) throw err
+        return text({ ok: false, error: err.message, ...(err.code ? { code: err.code } : {}) })
+      }
+    },
+  )
+
+  server.tool(
+    'resolve_payment_link_card_refund',
+    'Cuando el banco regresa un reembolso que ya se había mandado a la tarjeta de una liga de pago o de un pago en línea, ese dinero vuelve al Stripe del negocio y el cliente no lo recibió: aquí se ve cuáles están así y se registra cómo se le devolvió. Con sólo venueId y paymentId enseña los que faltan por cerrar. En efectivo o por transferencia se registra ANTES de entregarlo; si el negocio lo repitió directo en su Stripe, va STRIPE. Dos pasos: sin confirm:true sólo muestra la vista previa. No manda dinero a la tarjeta. Si ya se reembolsó en Stripe contesta REVERSAL_ALREADY_IN_STRIPE (no se lo des otra vez); con STRIPE y nada hecho allá, NOT_FOUND_IN_STRIPE. El de un pedido en línea va con online_order_card_refund_resolve. En efectivo pide el permiso de devolver en efectivo; lo demás, el de reembolsar.',
+    {
+      venueId: z.string().describe('Venue del pago (debe estar en tu scope)'),
+      paymentId: z.string().min(1).describe('Id del pago original (de list_payments)'),
+      refundId: z.string().optional().describe('Cuál reembolso; sin él, enseña los que faltan por cerrar'),
+      method: z
+        .enum(['CASH', 'BANK_TRANSFER', 'STRIPE'])
+        .optional()
+        .describe('CASH = efectivo · BANK_TRANSFER = transferencia · STRIPE = el negocio ya lo repitió directo en su Stripe'),
+      note: z.string().trim().max(200).optional().describe('Nota para la bitácora'),
+      confirm: z.boolean().optional().describe('true para registrarlo de verdad'),
+    },
+    async ({ venueId, paymentId, refundId, method, note, confirm }) => {
+      guard.venueFilter(venueId)
+      const permiso = method === 'CASH' ? 'payments:refund-to-cash' : 'payments:refund'
+      guard.requirePermission(permiso, venueId)
+      requireWriteScopeAlways(scope, permiso, 'registra cómo se le devolvió el dinero al cliente')
+      try {
+        if (confirm && refundId && method) {
+          const r = await resolveReversedCardRefund({
+            venueId,
+            paymentId,
+            cardRefundId: refundId,
+            method,
+            staffId: scope.staffId,
+            note: note || null,
+          })
+          if (!r.replay) {
+            await auditMcpWrite(scope, {
+              action: 'PAYMENT_LINK_CARD_REFUND_RESOLVED_VIA_MCP',
+              entity: 'OnlineOrderCardRefund',
+              entityId: refundId,
+              venueId,
+              data: { paymentId, method, note: note || null },
+            })
+          }
+          return text({
+            ok: true,
+            ...r,
+            ...(r.replay
+              ? { message: 'Ya estaba registrado cómo se le devuelve. Revisen si ya se le entregó el dinero: no se lo den otra vez.' }
+              : {}),
+          })
+        }
+
+        const abiertos = ((await cardRefundDelPago(venueId, paymentId))?.refunds ?? []).filter(f => f.status === 'REVERSED')
+        if (!abiertos.length)
+          return text({ ok: false, error: 'Este pago no tiene ningún reembolso que el banco haya regresado y falte cerrar.' })
+        const rebotesAbiertos = abiertos.map(f => ({ refundId: f.id, monto: Number(f.amount), rebotoEl: f.reversal?.detectedAt ?? null }))
+        const fila = abiertos.find(f => f.id === refundId)
+        if (!fila || !method) {
+          return text({
+            ok: false,
+            needsInput: true,
+            field: fila ? 'method' : 'refundId',
+            question:
+              'Pregunta cómo se le devolvió o se le va a devolver al cliente: en efectivo, por transferencia o directo en su Stripe.',
+            rebotesAbiertos,
+          })
+        }
+        // Stripe se revisa aquí, ANTES de que alguien le dé el dinero al cliente, y otra vez al confirmar.
+        await revisarStripeAntesDeOtroMedio({ venueId, paymentId, cardRefundId: fila.id, method })
+        return text({
+          ok: false,
+          requiresConfirmation: true,
+          rebotesAbiertos,
+          preview: { pago: paymentId, reembolso: fila.id, monto: Number(fila.amount), metodo: method, nota: note || null },
+          message: {
+            CASH: `Queda registrado que le devuelves $${fila.amount} en efectivo al cliente; si hay una caja abierta, salen de ahí. Que se los entregue después de registrarlo.`,
+            BANK_TRANSFER: `Queda registrado que le transfieres $${fila.amount} al cliente. Que haga la transferencia después de registrarlo.`,
+            STRIPE: `Queda registrado que los $${fila.amount} se le devolvieron directo en tu Stripe. No se manda nada más.`,
+          }[method],
+        })
+      } catch (err) {
+        if (!(err instanceof AppError)) throw err
+        return text({ ok: false, error: err.message, ...(err.code ? { code: err.code } : {}) })
       }
     },
   )

@@ -7,7 +7,7 @@ task: bloqueo-de-pantalla
 requiredPermissions: []
 versionMin: 2.25.67
 sourceRepo: avoqado-android
-sourceRef: 7606ebf9a17f1083348e296f5a7103f8f4588dfa
+sourceRef: 4a6294cd43344f9d73d2fa4b9a6fd0ccc66b86f1
 keywords:
   - bloqueo de pantalla
   - se bloquea la pantalla
@@ -27,6 +27,7 @@ keywords:
   - pon tu dedo o escribe tu PIN
   - el teclado no escribe el PIN
   - no puedo escribir el PIN con el teclado
+  - da clic para escribir tu PIN
 ---
 
 ## Antes de empezar
@@ -56,6 +57,8 @@ Viene apagado y está en todos los planes. Sólo un administrador o propietario 
 - Si sale «Vuelve a iniciar sesión con tu contraseña en este aparato para activar el bloqueo», da clic en *Cerrar sesión* y entra con correo y contraseña.
 - Si sale «Sólo un administrador o propietario puede cambiarlo. Pídeselo, o lo cambian desde el DASHBOARD.», tu rol no puede mover el ajuste.
 - Si al minimizar la caja el candado se esconde, vuelve a aparecer al regresar a ella.
+- Si sale «Pantalla bloqueada. Da clic para escribir tu PIN.», da clic ahí y escríbelo.
+- Si estás en otro programa cuando se bloquea, el candado espera sobre la caja (desde la versión 2.25.88): regresa a ella y escribe tu PIN.
 - Si después de entrar otra persona la computadora regresa a iniciar sesión, entra con correo y contraseña.
 
 ## Sin internet

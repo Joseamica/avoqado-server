@@ -496,6 +496,7 @@ describe('/crm/campaigns — las llaves de correo masivo (L5)', () => {
     ['POST /campaigns', () => request(app).post('/crm/campaigns').send({ name: 'x', templateId: TEMPLATE })],
     ['GET /campaigns/:id', () => request(app).get(`/crm/campaigns/${CAMPAIGN}`)],
     ['GET /campaigns/:id/recipients', () => request(app).get(`/crm/campaigns/${CAMPAIGN}/recipients`)],
+    ['GET /campaigns/:id/deliveries', () => request(app).get(`/crm/campaigns/${CAMPAIGN}/deliveries?estado=FALLIDO`)],
     ['PATCH /campaigns/:id', () => request(app).patch(`/crm/campaigns/${CAMPAIGN}`).send({ name: 'Otra' })],
     ['POST /campaigns/:id/preview', () => request(app).post(`/crm/campaigns/${CAMPAIGN}/preview`)],
     ['POST /campaigns/:id/test', () => request(app).post(`/crm/campaigns/${CAMPAIGN}/test`)],
@@ -551,6 +552,38 @@ describe('/crm/campaigns — las llaves de correo masivo (L5)', () => {
       .patch(`/crm/campaigns/${CAMPAIGN}`)
       .send({ audience: { segmentos: [{ tipo: 'CLIENTES' }, { tipo: 'CLIENTES' }] } })
     expect(res.status).toBe(400)
+  })
+
+  describe('GET /campaigns/:id/deliveries — a quién no le llegó', () => {
+    beforeEach(() => {
+      prismaMock.crmCampaignDelivery.findMany.mockReset().mockResolvedValue([])
+    })
+
+    it('con «Ver campañas» contesta la página del estado pedido', async () => {
+      keys({ verCampanas: true })
+      const res = await request(app).get(`/crm/campaigns/${CAMPAIGN}/deliveries?estado=FALLIDO&limit=100`)
+      expect(res.status).toBe(200)
+      expect(res.body).toEqual({ data: [], meta: { nextCursor: null, hasMore: false } })
+      expect(prismaMock.crmCampaignDelivery.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { campaignId: CAMPAIGN, status: 'FALLIDO' }, take: 101 }),
+      )
+    })
+
+    it('un cursor que no es un id es 400 en español y no lee nada', async () => {
+      keys({ verCampanas: true })
+      const res = await request(app).get(`/crm/campaigns/${CAMPAIGN}/deliveries?estado=FALLIDO&cursor=YUB4Lm14`)
+      expect(res.status).toBe(400)
+      expect(JSON.stringify(res.body)).toContain('La página pedida no es válida')
+      expect(prismaMock.crmCampaignDelivery.findMany).not.toHaveBeenCalled()
+    })
+
+    it.each(['', '?estado=ENVIADO', '?estado=fallido'])('sin un estado de los tres («%s») es 400 en español y no lee nada', async query => {
+      keys({ verCampanas: true })
+      const res = await request(app).get(`/crm/campaigns/${CAMPAIGN}/deliveries${query}`)
+      expect(res.status).toBe(400)
+      expect(JSON.stringify(res.body)).toContain('Ese estado no existe')
+      expect(prismaMock.crmCampaignDelivery.findMany).not.toHaveBeenCalled()
+    })
   })
 
   describe('GET /campaign-people — buscar a quién agregar', () => {

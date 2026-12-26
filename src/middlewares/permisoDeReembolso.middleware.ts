@@ -37,6 +37,19 @@ import { checkPermission } from './checkPermission.middleware'
 const revisarReembolso = checkPermission('payments:refund')
 const revisarDevolverEnEfectivo = checkPermission('payments:refund-to-cash')
 
+/**
+ * F2: «Ya se lo devolví en…» en EFECTIVO saca billetes por un cobro que fue con tarjeta: pide `payments:refund-to-cash` EN LUGAR de
+ * `payments:refund`, como «Devolver con: Efectivo de la caja» del POS. UNA sola revisión por petición (el código del encargado es de un
+ * solo uso). La misma para un pedido en línea y para una liga de pago (hz:866db0a4:D5).
+ */
+export const permisoParaCerrarUnRebote = Object.assign(
+  (req: Request, res: Response, next: NextFunction) =>
+    (req.body as { method?: unknown } | undefined)?.method === 'CASH'
+      ? revisarDevolverEnEfectivo(req, res, next)
+      : revisarReembolso(req, res, next),
+  { requiredPermission: 'payments:refund' as const },
+)
+
 export type ConDestinoDelReembolso = Request & { destinoDelReembolso?: DestinoDelReembolso }
 
 /** El permiso que concedió este middleware (lo que el controlador le pasa al escritor). */
