@@ -41,7 +41,11 @@ import {
 } from '@/services/reservation/appointmentSlotHold.service'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { buildReservationBookingCapabilities } from '@/services/reservation/publicReservationCapabilities'
-import { buildReservationCheckoutReturnUrls, sanitizeReservationReturnUrl } from '@/services/reservation/reservationReturnUrl'
+import {
+  bookingPublicUrl,
+  buildReservationCheckoutReturnUrls,
+  sanitizeReservationReturnUrl,
+} from '@/services/reservation/reservationReturnUrl'
 import { noEsDeUnaCitaPorPagar } from '@/services/reservation/apartadosDePago'
 import {
   abrirCitaPorPagar,
@@ -1311,9 +1315,8 @@ export async function createReservation(req: Request, res: Response, next: NextF
         // FRONTEND_URL points at the dashboard (dashboardv2.avoqado.io) which has
         // a legacy /book/{slug} route — landing the customer there after a Stripe
         // cancel surfaces an unfamiliar UI and was the source of reported confusion.
-        const bookingPublicUrl = process.env.BOOKING_PUBLIC_URL || 'http://localhost:5174'
         const { successUrl, cancelUrl } = buildReservationCheckoutReturnUrls({
-          bookingPublicUrl,
+          bookingPublicUrl: bookingPublicUrl(),
           venueSlug,
           venueWebsite: venue.website,
           requestedSuccessUrl: req.body.successUrl,
@@ -1726,9 +1729,8 @@ export async function createReservation(req: Request, res: Response, next: NextF
       // FRONTEND_URL points at the dashboard which has only a legacy /book/{slug}
       // route — landing the customer there after a Stripe cancel surfaces an
       // unfamiliar UI. Widget can still request an allowlisted return origin.
-      const bookingPublicUrl = process.env.BOOKING_PUBLIC_URL || 'http://localhost:5174'
       const { successUrl, cancelUrl } = buildReservationCheckoutReturnUrls({
-        bookingPublicUrl,
+        bookingPublicUrl: bookingPublicUrl(),
         venueSlug,
         venueWebsite: venue.website,
         requestedSuccessUrl: req.body.successUrl,
@@ -2002,7 +2004,7 @@ export async function payRequestedDeposit(req: Request, res: Response, next: Nex
     const venue = await resolveVenueBySlug(venueSlug)
     const reservation = await reservationService.getReservationByCancelSecret(venueSlug, cancelSecret)
     const { successUrl, cancelUrl } = buildReservationCheckoutReturnUrls({
-      bookingPublicUrl: process.env.BOOKING_PUBLIC_URL || 'http://localhost:5174',
+      bookingPublicUrl: bookingPublicUrl(),
       venueSlug,
       venueWebsite: venue.website,
       requestedSuccessUrl:

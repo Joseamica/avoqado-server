@@ -103,7 +103,8 @@ describe('createCheckout — a dónde regresa después de pagar (hz:0f02ba7c:D10
     expect(next).not.toHaveBeenCalled()
     return (createCheckoutSession as jest.Mock).mock.calls[0].slice(4, 6)
   }
-  const GENERAL = ['https://book.avoqado.io/estudio?avq_credits=success', 'https://book.avoqado.io/estudio?avq_credits=cancel']
+  // La de pruebas; en producción es book.avoqado.io (`bookingPublicUrl`).
+  const GENERAL = ['http://localhost:5174/estudio?avq_credits=success', 'http://localhost:5174/estudio?avq_credits=cancel']
 
   it('lee el «Sitio web» del negocio', async () => {
     await comprar({ phone: '+525511111111' })
