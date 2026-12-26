@@ -2687,6 +2687,7 @@ describe('reservation availability controller boundaries', () => {
         productId: 'product-attacker',
         productIds: ['product-attacker'],
         includeFull: true,
+        includePast: true,
       },
     }
     const res = responseMock()
@@ -2711,6 +2712,7 @@ describe('reservation availability controller boundaries', () => {
         productIds: ['product-stored', 'product-second'],
         excludeReservationId: 'reservation-1',
         includeFull: true,
+        includePast: true, // hz:dfe25992:D27: al editar una que ya empezó también se dice qué mesas quedan
         windowSemantics: undefined,
         ignoreMinNotice: true,
       },

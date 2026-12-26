@@ -434,9 +434,6 @@ export async function getAvailableSlots(
     // Pacing check: total bookings + active holds in this slot
     const pacingOccupancy = isAppointment || staffAware ? overlappingAppointments.length + overlappingHolds.length : overlapping.length
     const pacingFull = effectivePacing !== null && pacingOccupancy >= effectivePacing
-    if (!staffAware && pacingFull) {
-      continue
-    }
 
     // Product capacity check (sum partySize, not count reservations)
     if (leadProductId && productCapacity !== null) {
@@ -484,7 +481,8 @@ export async function getAvailableSlots(
     }
     if (legacyRescheduleStaffId !== undefined && slotAvailableStaff.length === 0) continue
 
-    if (staffAware && pacingFull) {
+    // hz:dfe25992:D27: también por cupo. El personal sí puede apuntar en una hora llena, y necesita saber qué mesas le quedan.
+    if (pacingFull) {
       if (options.includeFull === true) {
         availableSlots.push({
           startsAt: slotStart,
