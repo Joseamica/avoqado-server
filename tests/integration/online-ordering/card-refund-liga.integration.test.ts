@@ -635,6 +635,32 @@ describe('Liga de pago — devolver a la tarjeta (integration, real DB)', () => 
         expect((await laFila(id)).status).toBe('RECORDED')
         expect(stripe.espias.refund).toHaveBeenCalledTimes(1)
       })
+
+      it('🔴 el proceso murió antes del PRIMER envío: el barrido hace la misma revisión antes de mandarla', async () => {
+        const [hecho, nada, sinLeer] = [await liga(), await liga(), await liga()]
+        const filas = [await fila(hecho, 50_000), await fila(nada, 50_000), await fila(sinLeer, 50_000)].map(f => f.id)
+        stripe.porFuera(hecho.pi, 50_000)
+        await advanceCardRefund(filas[0], EN_SEIS())
+        expect(await laFila(filas[0])).toMatchObject({ status: 'FAILED', lastError: 'reembolsado directo en Stripe mientras no llegaba' })
+        expect(stripe.espias.refund).not.toHaveBeenCalled()
+        expect(await reembolsosDe(hecho)).toEqual([])
+
+        await advanceCardRefund(filas[1], EN_SEIS())
+        expect((await laFila(filas[1])).status).toBe('RECORDED')
+        expect(stripe.espias.refund).toHaveBeenCalledTimes(1)
+
+        // Si Stripe no contesta la revisión, no se manda a ciegas; en la siguiente pasada, sí.
+        stripe.espias.listRefunds.mockRejectedValueOnce(new Error('socket hang up'))
+        await expect(advanceCardRefund(filas[2], EN_SEIS())).rejects.toThrow('socket hang up')
+        expect(stripe.espias.refund).toHaveBeenCalledTimes(1)
+        await advanceCardRefund(filas[2], new Date(Date.now() + 8 * 60_000))
+        expect((await laFila(filas[2])).status).toBe('RECORDED')
+      })
+
+      it('recién decidida, el envío no cuesta otra lectura', async () => {
+        await pedir(await liga())
+        expect(stripe.espias.listRefunds).not.toHaveBeenCalled()
+      })
     })
   })
 

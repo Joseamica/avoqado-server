@@ -450,18 +450,20 @@ const STATUS_OF: Record<RefundState['status'], R> = {
 /** Tras saber el estado de Stripe: `succeeded` sigue de inmediato; `pending` espera; los fallos terminan. */
 const afterStripe = (to: R, row: Row, now: Date) => ({ nextCheckAt: to === R.PENDING ? nextPendingCheck(row.createdAt, now) : now })
 
-/** `REQUESTED` → `SENDING` (sólo quien gana el CAS llama a Stripe) → lo que Stripe conteste. */
+/**
+ * `REQUESTED` → `SENDING` (sólo quien gana el CAS llama a Stripe) → lo que Stripe conteste. hz:866db0a4:D5: si el proceso murió antes de
+ * mandar la de una liga, el negocio la pudo hacer en su Stripe mientras tanto: pasado ese rato va por `findSent`, con su misma revisión.
+ */
 async function send(cur: Cur, now: Date, limites?: ProviderRequestLimits): Promise<void> {
-  const won = await prisma.onlineOrderCardRefund.updateMany({
-    where: { id: cur.row.id, status: R.REQUESTED },
-    data: { status: R.SENDING, nextCheckAt: nextPendingCheck(cur.row.createdAt, now), lastSentAt: now },
-  })
+  const tarde = !!cur.row.paymentId && now.getTime() - cur.row.createdAt.getTime() > RESEND_AFTER_MS
+  const data = { status: R.SENDING, nextCheckAt: nextPendingCheck(cur.row.createdAt, now), lastSentAt: tarde ? null : now }
+  const won = await prisma.onlineOrderCardRefund.updateMany({ where: { id: cur.row.id, status: R.REQUESTED }, data })
   if (won.count !== 1) {
     cur.row = (await load(cur.row.id))!
     return
   }
-  cur.row = { ...cur.row, status: R.SENDING, nextCheckAt: nextPendingCheck(cur.row.createdAt, now), lastSentAt: now }
-  await callStripeRefund(cur, now, limites)
+  cur.row = { ...cur.row, ...data }
+  await (tarde ? findSent : callStripeRefund)(cur, now, limites)
 }
 
 /**
@@ -512,7 +514,7 @@ async function findSent(cur: Cur, now: Date, limites?: ProviderRequestLimits): P
   // MISMA clave. El CAS sobre `lastSentAt` deja un solo re-envío por pasada aunque dos ejecutores lleguen a la vez.
   const lastSent = cur.row.lastSentAt ?? cur.row.createdAt
   if (now.getTime() - lastSent.getTime() > RESEND_AFTER_MS) {
-    // hz:866db0a4:D5: una liga la pudo reembolsar el negocio en su Stripe mientras la nuestra no llegaba: mandarla otra vez la devolvería dos
+    // hz:866db0a4:D5: una liga la pudo reembolsar el negocio en su Stripe mientras la nuestra no llegaba: mandarla ahora la devolvería dos
     // veces. Se termina sin mover dinero y se avisa que falta anotar aquélla.
     if (cur.row.paymentId) {
       const pago = await prisma.payment.findUniqueOrThrow({
