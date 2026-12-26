@@ -1293,7 +1293,7 @@ export async function writeRefundInTx(
         // El dashboard la omite si va vacía (así ha sido siempre); el ajuste del proveedor la lleva
         // SIEMPRE, aunque vaya vacía (spec [N-24]: sólo bajó la propina, o el retiro no está acreditado).
         refundedItems: refundedItems.length > 0 || provenance === 'PROVIDER_ADJUSTMENT' ? refundedItems : undefined,
-        ...(input.refundGroup ? { refundGroup: input.refundGroup } : {}),
+        ...(input.refundGroup ? { refundGroup: { ...input.refundGroup } } : {}),
         // hz:433063d4:D18: la marca de los asientos de la puerta (la lee `devolucionesDelFolio[].deLaPuerta`). Sólo estos dos la ponen.
         ...(input.paquete ? { dePaquete: 'PUERTA' } : input.dePuerta ? { dePaquete: 'POR_FUERA' } : {}),
         // Sólo `true` cuando el decremento inline realmente ganó el claim. El backfill
