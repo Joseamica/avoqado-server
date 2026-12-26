@@ -23,8 +23,19 @@ const MOTIVOS_DEL_PANEL = new Set<string>(['RETURNED_GOODS', 'ACCIDENTAL_CHARGE'
 export async function issueRefund(req: Request, res: Response, next: NextFunction) {
   try {
     const { venueId, paymentId } = req.params
-    const { amount, items, restockItemIds, reason, note, tipRefundCents, idempotencyKey, parts, covers, devolucionesVistas } =
-      req.body ?? {}
+    const {
+      amount,
+      items,
+      restockItemIds,
+      reason,
+      note,
+      tipRefundCents,
+      idempotencyKey,
+      parts,
+      covers,
+      devolucionesVistas,
+      devolucionesDelFolioVistas: vistasDelFolio,
+    } = req.body ?? {}
 
     const hasItems = Array.isArray(items) && items.length > 0
     if (!vieneAusente(amount) && !esCantidadPositivaEnCentavos(amount)) {
@@ -56,6 +67,11 @@ export async function issueRefund(req: Request, res: Response, next: NextFunctio
     if (!vieneAusente(devolucionesVistas) && !(Array.isArray(devolucionesVistas) && devolucionesVistas.every(d => typeof d === 'string'))) {
       return res.status(400).json({ success: false, message: 'devolucionesVistas debe ser una lista de ids' })
     }
+    // hz:801a9cf9:D2: las de TODA la cuenta que decía la vista previa, como el POS. Los paneles viejos no la mandan y siguen igual.
+    if (!vieneAusente(vistasDelFolio) && !(Array.isArray(vistasDelFolio) && vistasDelFolio.every(d => typeof d === 'string'))) {
+      return res.status(400).json({ success: false, message: 'devolucionesDelFolioVistas debe ser una lista de ids' })
+    }
+    const partes = partesDeLaPeticion(parts)
 
     const result = await refundPayment({
       // Codex r2 #3: el permiso que concedió la ruta para ESTE destino (el panel no escoge medio; ver `destinoDelReembolso`).
@@ -70,10 +86,17 @@ export async function issueRefund(req: Request, res: Response, next: NextFunctio
       staffId: req.authContext?.userId,
       note: typeof note === 'string' ? note : null,
       tipRefundCents: typeof tipRefundCents === 'number' ? tipRefundCents : undefined,
-      parts: partesDeLaPeticion(parts),
+      parts: partes,
       covers: cubiertasDeLaPeticion(covers),
       reglasBajoCandado: async (tx, cobro) => {
-        // Es la lista de ESTE cobro; los demás de una devolución repartida los cuida su reparto, que se vuelve a calcular bajo el candado.
+        // Repartida entra una vez por cobro: la cuenta se mira en el primero, antes de escribir ninguno.
+        if (vistasDelFolio && cobro.original.id === (partes?.[0]?.paymentId ?? paymentId))
+          await refundService.exigirDevolucionesVistasEnTx(tx, {
+            venueId,
+            orderId: cobro.original.orderId,
+            devolucionesDelFolioVistas: vistasDelFolio,
+          })
+        // Es la lista de ESTE cobro.
         if (devolucionesVistas && cobro.original.id === paymentId) refundService.devolucionesVistasEnElCobro(cobro, devolucionesVistas)
         await exigirSoloSaldoFueraDelPos(tx, { venueId, reason, pagadoConSaldo: cobro.original.tenderSystemKind === 'GIFT_CARD' })
       },

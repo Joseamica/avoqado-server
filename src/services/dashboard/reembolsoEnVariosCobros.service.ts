@@ -39,6 +39,7 @@ import { seCobroEnLinea, seDevuelveEnTerminal, sinSaldoAFavorPorque } from '../t
 import {
   articulosADevolverEnTx,
   bloquearCobroParaReembolso,
+  devolucionesDeLaCuentaEnTx,
   devolverUnCobroEnTx,
   issueRefund,
   trasDevolverUnCobro,
@@ -87,6 +88,8 @@ export interface VistaPreviaDelReembolso {
   /** La propina que regresaría con «Incluir propina», y si arranca marcada (sólo al devolver toda la venta que le queda a la cuenta). */
   tipAvailableCents: number
   tipDefault: boolean
+  /** Todas las devoluciones que ya tiene la cuenta. Quien confirma las regresa (`devolucionesDelFolioVistas`): si hay otra, 409 `PACK_NEW_REFUND`. */
+  devolucionesDelFolio: string[]
 }
 
 export type RefundPaymentInput = IssueRefundInput & { parts?: ParteDeLaDevolucion[]; covers?: string[] }
@@ -266,6 +269,8 @@ async function repartirEnTx(
     tipDefault: tipAvailableCents > 0 && faltaCents >= quedaVentaCents,
     // Por abrir, sólo si sin ella no alcanza. Lo ya devuelto se enseña siempre: si no, el mismo producto podría salir otra vez en efectivo.
     terminalCards: tarjetas.filter(t => t.state === 'RETURNED' || (t.fits && faltanCents > 0)),
+    // Si otra caja devolvió por importe y a cada cobro todavía le alcanza, las partes salen idénticas: sólo esta lista lo delata.
+    devolucionesDelFolio: await devolucionesDeLaCuentaEnTx(tx, p.venueId, p.orderId),
     refundedItems,
     cobros,
   }

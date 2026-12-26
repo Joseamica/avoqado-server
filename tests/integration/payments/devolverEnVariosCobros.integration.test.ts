@@ -8,10 +8,12 @@
  */
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
+import { issueRefund as issueRefundDelPanel } from '@/controllers/dashboard/refund.dashboard.controller'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { previewRefund, refundPayment } from '@/services/dashboard/reembolsoEnVariosCobros.service'
 import { getTransactionDetail } from '@/services/mobile/transaction.mobile.service'
 import { postCashRefundToDrawer } from '@/services/shared/cashDrawerPosting'
+import { recordRefund } from '@/services/tpv/refund.tpv.service'
 import {
   asegurarBaseDePrueba,
   borrarMundoComisiones,
@@ -188,6 +190,68 @@ describe('un producto pagado en dos cobros se devuelve en una sola devolución',
     await expect(confirmar(pagos[0], ids[0], parts!)).rejects.toMatchObject({ statusCode: 409, code: 'REFUND_SPLIT_CHANGED' })
     expect(await devoluciones(orderId)).toHaveLength(1)
     expect((await ver(pagos[0], ids[0])).parts!.map(p => p.saleCents)).toEqual([20000, 60000])
+  })
+
+  // Codex, desde la herramienta de la IA (hz:39ee10e9:D7): a la transferencia le quedan $800 y las partes salen idénticas.
+  it.each([
+    ['otra caja la anotó por importe', TRANSFERENCIA],
+    ['la terminal la devolvió', TERMINAL],
+  ])('🔴 con la ventana del panel abierta %s y el reparto no cambia: 409, no se paga dos veces', async (_caso, otroMedio) => {
+    m = await crearMundoComisiones('grupo-misma-parte')
+    const { orderId, pagos, ids } = await cuenta(
+      [{ precio: 700 }, { precio: 1300 }],
+      [{ monto: 600 }, { monto: 900, ...TRANSFERENCIA }, { monto: 500, ...otroMedio }],
+    )
+    const desdeElPanel = async (llave: string, vistas?: string[]) => {
+      const vista = await ver(pagos[0], ids[0])
+      return async () => {
+        const [json, next] = [jest.fn(), jest.fn()]
+        await issueRefundDelPanel(
+          {
+            params: { venueId: m.venueId, paymentId: pagos[0] },
+            authContext: { userId: m.owner },
+            body: {
+              reason: 'RETURNED_GOODS',
+              items: [{ orderItemId: ids[0] }],
+              parts: vista.parts!.map(({ paymentId, saleCents, tipCents }) => ({ paymentId, saleCents, tipCents })),
+              devolucionesDelFolioVistas: vistas ?? vista.devolucionesDelFolio,
+              idempotencyKey: llave,
+            },
+          } as never,
+          { status: () => ({ json }) } as never,
+          next,
+        )
+        return next.mock.calls[0]?.[0] ?? json.mock.calls[0][0].data
+      }
+    }
+    const antes = await ver(pagos[0], ids[0])
+    const confirmarLoDeAntes = await desdeElPanel('panel-abierto-0001')
+    if (otroMedio === TERMINAL)
+      await recordRefund(
+        m.venueId,
+        {
+          venueId: m.venueId,
+          originalPaymentId: pagos[2],
+          amount: 50000,
+          reason: 'CUSTOMER_REQUEST',
+          isPartialRefund: false,
+          currency: 'MXN',
+          idempotencyKey: `${m.key}-terminal`,
+        } as never,
+        m.owner,
+      )
+    else await refundPayment({ venueId: m.venueId, paymentId: pagos[1], amount: 10000, reason: 'OTHER', staffId: m.owner })
+    expect((await ver(pagos[0], ids[0])).parts).toEqual(antes.parts)
+
+    expect(await confirmarLoDeAntes()).toMatchObject({ statusCode: 409, code: 'PACK_NEW_REFUND' })
+    expect(await devoluciones(orderId)).toHaveLength(1)
+
+    // Ya vista, se decide otra vez; y el reenvío con su misma lista contesta lo hecho aunque ahora haya más devoluciones.
+    const confirmarLoNuevo = await desdeElPanel('panel-abierto-0002')
+    const hecho = await confirmarLoNuevo()
+    expect(hecho).toMatchObject({ amount: 700 })
+    expect(await confirmarLoNuevo()).toEqual(hecho)
+    expect(await devoluciones(orderId)).toHaveLength(3)
   })
 
   it('si una parte falla al escribirse, no queda ninguna', async () => {
