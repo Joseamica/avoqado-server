@@ -386,7 +386,12 @@ describe('cerrarSalidasOlvidadasPendientes (el job)', () => {
     prismaMock.venueSettings.findUnique.mockResolvedValue(null)
     prismaMock.timeEntry.updateMany.mockResolvedValue({ count: 1 })
     await cerrarSalidasOlvidadasPendientes(mx('2026-11-04T05:00:00'))
-    expect(prismaMock.timeEntry.updateMany.mock.calls[0][0].where).toEqual({ id: 'te-1', clockOutTime: null, status: 'CLOCKED_IN', notes: null })
+    expect(prismaMock.timeEntry.updateMany.mock.calls[0][0].where).toEqual({
+      id: 'te-1',
+      clockOutTime: null,
+      status: 'CLOCKED_IN',
+      notes: null,
+    })
   })
 
   it('una salida real que ganó la carrera (0 filas) no se cuenta ni se anota', async () => {
