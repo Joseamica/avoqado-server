@@ -476,6 +476,24 @@ describe('un «regresé» guardado sin internet', () => {
     expect(ana.breaks.find(b => b.id === movido.id)!.endTime).toEqual(alas(14))
   })
 
+  it('junta r3 B: el regreso cuyo inicio viene en camino no se va al descanso que el sistema terminó en la mañana', async () => {
+    const manana = await turno(
+      { clockInTime: alas(8), clockOutTime: alas(12), status: 'CLOCKED_OUT', autoClockOut: true, totalHours: 3.5, breakMinutes: 30 },
+      [alas(11, 30), alas(12)],
+    )
+    const tarde = await turno({ clockInTime: alas(13) })
+    const [descanso, llave] = [randomUUID(), randomUUID()]
+    const regreso = () => registrar({ tipo: 'FIN_DESCANSO', llave, timeEntryId: tarde.id, descanso, hora: alas(14, 0, 20) })
+    const antes = await regreso()
+    expect([antes.status, antes.body.code]).toEqual([404, 'DESCANSO_NO_ENCONTRADO'])
+    expect((await prisma.timeEntryBreak.findFirstOrThrow({ where: { timeEntryId: manana.id } })).endTime).toEqual(alas(12))
+    await prisma.timeEntryBreak.create({ data: { timeEntryId: tarde.id, startTime: alas(14, 0, 25), llaveInicio: descanso } })
+    await prisma.timeEntry.update({ where: { id: tarde.id }, data: { status: 'ON_BREAK' } })
+    expect((await regreso()).status).toBe(201)
+    const { body } = await registrar({ tipo: 'SALIDA', timeEntryId: tarde.id, hora: alas(17) })
+    expect(body.totalHours).toBe(4)
+  })
+
   it('un descanso que corrigió el gerente ya no dice que su hora es la del aparato: es la que él puso', async () => {
     const e = await turno({ clockInTime: alas(9) }, [alas(14), alas(14, 30)])
     await prisma.timeEntryBreak.updateMany({ where: { timeEntryId: e.id }, data: { horaDelAparato: true } })

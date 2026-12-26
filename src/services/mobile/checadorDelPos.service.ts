@@ -216,6 +216,7 @@ async function registrarRegreso(
     const nombrado = conocido
       ? await tx.timeEntryBreak.findFirst({ where: { timeEntry: q, OR: [{ id: conocido }, { llaveInicio: conocido }] }, select })
       : null
+    const enCamino = !!conocido && !nombrado
     const ultimo = await tx.timeEntryBreak.findFirst({
       where: {
         timeEntry: q,
@@ -231,7 +232,7 @@ async function registrarRegreso(
     // El que corrigió el gerente (hz:47a60776:D8) se queda como él lo dejó, y como ya no empieza cuando la caja cree, no se elige por su nombre.
     const descanso = nombrado && !nombrado.corregidoAt && (!ultimo || nombrado.startTime > ultimo.startTime) ? nombrado : ultimo
     if (descanso?.corregidoAt) {
-      if (conocido && !nombrado) throw descansoEnCamino()
+      if (enCamino) throw descansoEnCamino()
       return { timeEntryId: descanso.timeEntryId, repetida: false, hora: hora.toISOString() }
     }
     if (descanso && descanso.id !== nombrado?.id && hora.getTime() - descanso.startTime.getTime() < SIN_SABER_CUAL_FUE_PRIMERO_MS) {
@@ -268,7 +269,8 @@ async function registrarRegreso(
     const suyo = e.breaks.find(b => b.id === descanso?.id)
     // Si el SERVIDOR tardó en registrar el inicio, quedó después de su propio regreso: dura cero, no se queda abierto (Codex c9 #2).
     const fin = suyo && suyo.startTime > hora ? suyo.startTime : hora
-    const delSistema = suyo && cierre && e.autoClockOut && terminadoPorElSistema(suyo, cierre)
+    // Con uno en camino, el que terminó el sistema no es ése: puede ser de otro turno (Codex junta r3).
+    const delSistema = suyo && cierre && e.autoClockOut && !enCamino && terminadoPorElSistema(suyo, cierre)
     if (suyo && (suyo.endTime === null || suyo.endTime > fin || delSistema)) {
       // Las horas que el gerente ya revisó no se mueven solas, ni las de un turno de otro día: queda «por revisar» en la caja y en la bitácora.
       const revisado = e.editedBy !== null || e.validationStatus !== 'PENDING'
@@ -281,7 +283,7 @@ async function registrarRegreso(
         e.breaks.map(b => (b === suyo ? { ...b, ...corte } : b)),
       )
       await tx.timeEntryBreak.update({ where: { id: suyo.id }, data: corte })
-    } else if (conocido && !nombrado) {
+    } else if (enCamino) {
       throw descansoEnCamino()
     }
     return { timeEntryId: e.id, repetida: false, hora: hora.toISOString() }
