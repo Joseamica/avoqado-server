@@ -3229,6 +3229,55 @@ describe('reservation availability controller boundaries', () => {
     expect(payload).not.toHaveProperty('staffSelection')
   })
 
+  // hz:341cde6e:D1: la página suma estas duraciones para buscar horas; si a un servicio le faltaba la suya, buscaba menos de lo que se reserva
+  // y cada intento chocaba con «la duración cambió».
+  it('public venue info manda la duración con la que de verdad se reserva cada servicio de cita', async () => {
+    jest.spyOn(basePlanService, 'venueHasFeatureAccess').mockResolvedValue(false)
+    jest.spyOn(ecommerceCapability, 'canVenueChargeOnline').mockResolvedValue(false)
+    prismaMock.venue.findFirst.mockResolvedValue({ id: 'venue-1', name: 'Venue', slug: 'venue', type: 'SERVICES', timezone: 'UTC' } as any)
+    const servicio = (id: string, duration: number | null, durationMinutes: number | null, type = 'APPOINTMENTS_SERVICE') => ({
+      id,
+      type,
+      duration,
+      durationMinutes,
+      upfrontPolicy: null,
+      modifierGroups: [],
+      productStaff: [],
+    })
+    prismaMock.venue.findUnique.mockResolvedValue({
+      name: 'Venue',
+      slug: 'venue',
+      whatsappContactMode: 'DISABLED',
+      products: [
+        servicio('propia', 30, 90),
+        servicio('la-otra', null, 45),
+        servicio('ninguna', null, null),
+        servicio('evento', null, null, 'EVENT'),
+        servicio('clase', null, null, 'CLASS'),
+      ],
+    } as any)
+    jest.spyOn(settingsService, 'getReservationSettings').mockResolvedValue({
+      ...settings,
+      scheduling: { ...settings.scheduling, defaultDurationMin: 75 },
+      payments: { appointmentUpfrontDefault: 'at_venue', classUpfrontDefault: 'required' },
+    } as any)
+    const res = responseMock()
+    const next = jest.fn()
+
+    await publicController.getVenueInfo({ params: { venueSlug: 'venue' } } as any, res, next)
+
+    expect(next).not.toHaveBeenCalled()
+    const { products } = res.json.mock.calls[0][0]
+    expect(products.map((p: any) => [p.id, p.duration])).toEqual([
+      ['propia', 30],
+      ['la-otra', 45],
+      ['ninguna', 75],
+      ['evento', null],
+      ['clase', null],
+    ])
+    expect(products[0]).not.toHaveProperty('durationMinutes')
+  })
+
   it('public venue info publica la política de cancelación con lista blanca (y null si los ajustes vienen parciales)', async () => {
     jest.spyOn(basePlanService, 'venueHasFeatureAccess').mockResolvedValue(false)
     jest.spyOn(ecommerceCapability, 'canVenueChargeOnline').mockResolvedValue(false)
