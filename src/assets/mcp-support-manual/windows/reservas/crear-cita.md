@@ -11,7 +11,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 094e738c935dfe792709d1f05b594a8602719e2a
+sourceRef: d641d6489677f9b338a6282a731051757f1ce6e9
 deviceTested: 2026-12-26
 keywords:
   - crear cita
@@ -38,6 +38,8 @@ keywords:
   - sin actualizar desde
   - no aparece una cita nueva en el calendario
   - no encuentro a un cliente
+  - no hay clientes registrados
+  - no cargan los clientes
   - reservar mesa sin servicio
   - no tengo servicios y no me deja reservar
   - crear reserva
@@ -64,6 +66,7 @@ keywords:
 ## Problemas frecuentes
 
 - No te sale alguien que sí es tu cliente: con internet, *Buscar cliente* encuentra a cualquiera del negocio por nombre, teléfono o correo. En una versión anterior a la 2.25.87 sólo busca entre los 50 clientes dados de alta más recientemente: actualiza la app; mientras, créale la cita desde el panel. No lo des de alta otra vez: quedaría repetido.
+- «No pudimos cargar los clientes.»: el internet falló; toca *Reintentar*. En una versión anterior a la 2.25.88 dice «No hay clientes registrados» aunque sí tengas: cierra el formulario y ábrelo otra vez con internet. No los des de alta de nuevo.
 - «50 de 120: escribe más para afinar»: hay más personas con ese texto. Escribe también su apellido o su teléfono.
 - «Sin conexión: buscando sólo entre los clientes guardados en este aparato» o «No se pudo buscar en el servidor: mostrando sólo los clientes guardados en este aparato»: que no salga no quiere decir que no exista. Búscalo otra vez cuando vuelva el internet.
 - Si *Crear* no se prende, arriba dice qué falta, por ejemplo «Elige el cliente y el servicio para crear la cita».
