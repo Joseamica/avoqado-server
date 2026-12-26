@@ -556,12 +556,38 @@ export async function deshacerProduccion(
       const lotes = new Map<string, { costPerUnit: Prisma.Decimal; status: BatchStatus; fuera: Prisma.Decimal } | null>()
       for (const i of renglones) {
         const leido = i.batchId
-          ? await tx.stockBatch.findUnique({ where: { id: i.batchId }, select: { costPerUnit: true, status: true } })
+          ? await tx.stockBatch.findUnique({
+              where: { id: i.batchId },
+              select: { costPerUnit: true, status: true, remainingQuantity: true, remainingValue: true },
+            })
           : null
         const salidas = leido
-          ? await tx.rawMaterialMovement.aggregate({ where: { batchId: i.batchId, reference: i.batchId }, _sum: { quantity: true } })
+          ? await tx.rawMaterialMovement.aggregate({
+              where: { batchId: i.batchId, reference: i.batchId },
+              _sum: { quantity: true, costImpact: true },
+            })
           : null
         const lote = leido ? { ...leido, fuera: Prisma.Decimal.max(0, new Prisma.Decimal(salidas?._sum.quantity ?? 0).neg()) } : null
+        if (lote?.remainingValue) {
+          // hz:77bc0e80:D41 (Codex código r1 #2): lo usado se debe por los centavos con que salió: lo que valió la corrida, menos lo que
+          // sigue en su lote y lo que salió como caducado. A su costo por unidad se perdía el centavo del redondeo de cada venta. Un
+          // lote caducado conserva su remanente sólo como registro: ya salió.
+          const entrada = await tx.rawMaterialMovement.findFirst({
+            where: { batchId: i.batchId, reference: `produccion:${runId}`, quantity: { gt: 0 } },
+            select: { costImpact: true },
+          })
+          const sigue =
+            lote.status === BatchStatus.EXPIRED
+              ? { cantidad: 0, valor: 0 }
+              : { cantidad: lote.remainingQuantity, valor: lote.remainingValue }
+          const usado = new Prisma.Decimal(i.quantity).sub(lote.fuera).sub(sigue.cantidad)
+          if (entrada?.costImpact && usado.greaterThan(0)) {
+            lote.costPerUnit = entrada.costImpact
+              .add(salidas?._sum.costImpact ?? 0)
+              .sub(sigue.valor)
+              .div(usado)
+          }
+        }
         // Retenidas: su saldo ya salió, pero «Liberar» las regresaría después de deshacer (Codex r5 #5). Primero se libera.
         if (lote?.status === BatchStatus.QUARANTINED) {
           throw new ConflictError(

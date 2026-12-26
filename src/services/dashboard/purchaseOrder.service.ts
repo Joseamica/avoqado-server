@@ -3131,6 +3131,7 @@ export async function applyItemReceiveStatusInTx(
         unit: rawMaterial.unit,
         saldoAntes: previousStock,
         pagado,
+        importe: conImporte.valorPagado.add(conImporte.remainingValue),
         valorPagado: conImporte.valorPagado,
         reference: batchNumber,
       })

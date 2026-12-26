@@ -503,7 +503,8 @@ export async function reverseSalePostingEnTx(
     // D14: una venta por receta pudo dejar el insumo en negativo (lo que restó SIN lote). Lo que regresa es una entrada
     // más y paga primero esa deuda: si el saldo ANTES de regresar era negativo, sólo lo que sobra vuelve a un lote.
     // Sin esto el saldo y los lotes dejan de cuadrar (p. ej. el lote volvía a 2 con el saldo en −1).
-    const { pagado, quedaEnLote } = pagarDeudaAlEntrar(mp.currentStock.sub(d.cantidad), d.cantidad)
+    const saldoAntes = mp.currentStock.sub(d.cantidad)
+    const { pagado, quedaEnLote } = pagarDeudaAlEntrar(saldoAntes, d.cantidad)
     let batchId = d.batchId
     // Prendido (spec §5): regresa lo que se llevaron esas salidas (I); R2 lo reparte con lo que pagó deuda con el saldo de
     // ANTES, y sólo `valorDelLote` va a un lote. El movimiento lleva I entero (I1: lo demás es lo que pagó deuda).
@@ -514,8 +515,9 @@ export async function reverseSalePostingEnTx(
         venueId,
         rawMaterialId: d.rawMaterialId,
         unit: d.unit,
-        saldoAntes: mp.currentStock.sub(d.cantidad),
+        saldoAntes,
         pagado,
+        importe,
         valorPagado,
         esRegreso: true,
       })
@@ -565,7 +567,7 @@ export async function reverseSalePostingEnTx(
         type: RawMaterialMovementType.ADJUSTMENT,
         quantity: d.cantidad,
         unit: d.unit,
-        previousStock: mp.currentStock.sub(d.cantidad),
+        previousStock: saldoAntes,
         newStock: mp.currentStock,
         reason: `Devolución por venta cancelada: ${reason}`,
         reference: orderId,

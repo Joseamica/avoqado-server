@@ -5,6 +5,7 @@
 import { Prisma } from '@prisma/client'
 
 import { deudaViva, pagarConValor, sumarFaltante } from '@/services/inventory/deudaConValor'
+import { proporcion, repartirEntrada } from '@/services/inventory/importeDelLote'
 
 const N = (v: Prisma.Decimal.Value) => new Prisma.Decimal(v)
 const guardada = (cantidad: string | null, valor: string | null) => ({
@@ -12,8 +13,21 @@ const guardada = (cantidad: string | null, valor: string | null) => ({
   negativeStockValue: valor === null ? null : N(valor),
 })
 const deuda = (d: { cantidad: Prisma.Decimal; valor: Prisma.Decimal }) => [d.cantidad.toFixed(), d.valor.toFixed(2)]
-const pago = (saldoAntes: string, pagado: string, valorPagado: string, g: ReturnType<typeof guardada>, esRegreso = false) => {
-  const r = pagarConValor({ saldoAntes: N(saldoAntes), pagado: N(pagado), valorPagado: N(valorPagado), esRegreso, guardada: g })
+const pago = (
+  saldoAntes: string,
+  pagado: string,
+  valorPagado: string,
+  g: ReturnType<typeof guardada>,
+  { esRegreso = false, importe = valorPagado } = {},
+) => {
+  const r = pagarConValor({
+    saldoAntes: N(saldoAntes),
+    pagado: N(pagado),
+    importe: N(importe),
+    valorPagado: N(valorPagado),
+    esRegreso,
+    guardada: g,
+  })
   return { queda: deuda(r.deuda), real: r.real.toFixed(2), provisional: r.provisional.toFixed(2) }
 }
 
@@ -77,13 +91,71 @@ describe('lo que salió sin existencia, con su valor (D41 v6)', () => {
       expect(pago('-1', '1', '0', guardada('1', '50'))).toEqual({ queda: ['0', '0.00'], real: '50.00', provisional: '50.00' })
     })
 
+    it('la parte que paga vale menos de medio centavo, pero la compra sí traía precio: corrige', () => {
+      expect(pago('-0.001', '0.001', '0', guardada('0.001', '0.02'), { importe: '4' })).toEqual({
+        queda: ['0', '0.00'],
+        real: '0.00',
+        provisional: '0.02',
+      })
+    })
+
     it('el regreso de una venta que salió a $0 sí vale $0', () => {
-      expect(pago('-2', '1', '0', guardada('2', '25'), true)).toEqual({ queda: ['1', '12.50'], real: '0.00', provisional: '12.50' })
+      expect(pago('-2', '1', '0', guardada('2', '25'), { esRegreso: true })).toEqual({
+        queda: ['1', '12.50'],
+        real: '0.00',
+        provisional: '12.50',
+      })
     })
 
     it('menos de una milésima por pagar es nada: se lleva todo el valor', () => {
       expect(pago('-0.028', '0.0279', '3', guardada('0.028', '2'))).toEqual({ queda: ['0', '0.00'], real: '3.00', provisional: '2.00' })
     })
+  })
+
+  it('miles de ventas y entradas al azar, con precios de centavos y milésimas: siempre cuadra al centavo', () => {
+    let semilla = 41
+    const azar = (n: number) => (semilla = (semilla * 48271) % 2147483647) % n
+    let g = guardada(null, null)
+    let [saldo, lotes, lotesValen, costoDeVentas, entro] = [N(0), N(0), N(0), N(0), N(0)]
+    for (let i = 0; i < 20_000; i++) {
+      const cantidad = N(azar(5) ? 1 + azar(9) : 1 + azar(2000)).div(1000)
+      const importe = cantidad
+        .mul(1 + azar(1000))
+        .div(100)
+        .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
+      // El saldo ronda el cero, que es donde se debe y se paga: con deuda casi siempre entra; sin ella casi siempre se vende.
+      if (saldo.isNegative() ? azar(3) : !azar(3)) {
+        const pagado = Prisma.Decimal.min(Prisma.Decimal.max(saldo.neg(), 0), cantidad)
+        const { valorPagado, valorDelLote } = repartirEntrada(importe, cantidad, pagado)
+        const r = pagarConValor({ saldoAntes: saldo, pagado, importe, valorPagado, esRegreso: false, guardada: g })
+        // Una entrada a $0.00 no trae precio: paga y no corrige, así que lo pagado se queda en el costo de ventas.
+        if (importe.isZero()) entro = entro.add(r.provisional)
+        costoDeVentas = costoDeVentas.add(r.real).sub(r.provisional)
+        g = { negativeStockQuantity: r.deuda.cantidad, negativeStockValue: r.deuda.valor }
+        ;[saldo, lotes, lotesValen, entro] = [
+          saldo.add(cantidad),
+          lotes.add(cantidad).sub(pagado),
+          lotesValen.add(valorDelLote),
+          entro.add(importe),
+        ]
+      } else {
+        const delLote = Prisma.Decimal.min(lotes, cantidad)
+        const vale = delLote.equals(lotes) ? lotesValen : proporcion(lotesValen, lotes, delLote)
+        const faltante = cantidad.sub(delLote)
+        const costo = faltante.isZero() ? N(0) : importe
+        const d = sumarFaltante({ saldoAntes: saldo.sub(delLote), faltante, costo, guardada: g })
+        g = { negativeStockQuantity: d.cantidad, negativeStockValue: d.valor }
+        ;[saldo, lotes, lotesValen, costoDeVentas] = [
+          saldo.sub(cantidad),
+          lotes.sub(delLote),
+          lotesValen.sub(vale),
+          costoDeVentas.add(vale).add(costo),
+        ]
+      }
+      const cuadre = costoDeVentas.add(lotesValen).sub(g.negativeStockValue ?? 0)
+      if (!cuadre.equals(entro)) throw new Error(`movimiento ${i}: ${cuadre.toFixed()} contra ${entro.toFixed()}`)
+    }
+    expect(costoDeVentas.greaterThan(0)).toBe(true)
   })
 
   it('con saldo positivo no se debe nada, diga lo que diga lo guardado', () => {

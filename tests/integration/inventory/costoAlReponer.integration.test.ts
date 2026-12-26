@@ -265,6 +265,11 @@ describe('el costo de lo vendido sin existencia, al reponerlo (D41 v6)', () => {
       select: { currentStock: true, negativeStockQuantity: true, negativeStockValue: true },
     })
     const viva = deudaViva(r.currentStock, r)
+    // Lo guardado, sin el recorte de `deudaViva`: ese recorte es para versiones que conviven, no para tapar un olvido de aquí.
+    expect([N(r.negativeStockQuantity ?? 0).toFixed(), N(r.negativeStockValue ?? 0).toFixed(2)]).toEqual([
+      viva.cantidad.toFixed(),
+      viva.valor.toFixed(2),
+    ])
     return [viva.cantidad.toFixed(), viva.valor.toFixed(2)]
   }
   const correcciones = (rm: string) =>
@@ -445,6 +450,21 @@ describe('el costo de lo vendido sin existencia, al reponerlo (D41 v6)', () => {
 
     expect(await corregido(rm)).toEqual(['0.67', '0.66', '0.67'])
     await cuadra('12.00')
+  })
+
+  it('🔴 código r1 #1: una milésima que vale menos de medio centavo trae precio: la corrección no se perdona', async () => {
+    const rm = await insumo('20')
+    await vendida(rm, '0.003') // $0.06
+    await costoNuevo(rm, '10')
+    await ajustar(rm, 0.002) // $0.02
+    await costoNuevo(rm, '4')
+    await ajustar(rm, 1) // $4.00: de ahí, 0.001 kg valen $0.004
+
+    expect([await corregido(rm), await deuda(rm)]).toEqual([
+      ['-0.02', '-0.02'],
+      ['0', '0.00'],
+    ])
+    await cuadra('4.02')
   })
 
   it('entra al mismo costo: no hay renglón de corrección', async () => {
@@ -630,6 +650,59 @@ describe('el costo de lo vendido sin existencia, al reponerlo (D41 v6)', () => {
     await deshacerProduccion(venueId, staffId, corrida.runId)
 
     expect(await deuda(rm)).toEqual(['2', '30.00'])
+  })
+
+  it('🔴 código r1 #2: al deshacer una producción, lo vendido se debe por los centavos con que salió del lote', async () => {
+    const rm = await insumo('10.05', { hechoAqui: true })
+    const corrida = await registrarProduccion(venueId, staffId, {
+      idempotencyKey: randomUUID(),
+      items: [{ rawMaterialId: rm, quantity: 0.3, lastSeenProductionRunId: null }],
+    }) // $3.02
+    await vendida(rm, '0.1')
+    await vendida(rm, '0.1')
+    expect(await costoDeVentas()).toBe('2.02')
+
+    await deshacerProduccion(venueId, staffId, corrida.runId)
+    expect(await deuda(rm)).toEqual(['0.2', '2.02'])
+    await cuadra('0.00')
+
+    await costoNuevo(rm, '10.10')
+    await ajustar(rm, 0.2) // $2.02
+    expect([await corregido(rm), await costoDeVentas()]).toEqual([[], '2.02'])
+  })
+
+  it('deshacer una producción que pagó lo que se debía, y otro lote cubre una parte: sólo se debe lo que falta', async () => {
+    const rm = await insumo('10', { hechoAqui: true })
+    await vendida(rm, '1') // se deben $10
+    const corrida = await registrarProduccion(venueId, staffId, {
+      idempotencyKey: randomUUID(),
+      items: [{ rawMaterialId: rm, quantity: 3, lastSeenProductionRunId: null }],
+    }) // $30: $10 pagan la deuda y quedan $20 en el lote
+    await vendida(rm, '1') // $10 del lote
+    await costoNuevo(rm, '16')
+    await ajustar(rm, 0.5) // otro lote, $8
+
+    await deshacerProduccion(venueId, staffId, corrida.runId)
+
+    // Salieron 2 kg de la corrida ($20); 0.5 los puso el otro lote y se deben 1.5 kg a $10.
+    expect(await deuda(rm)).toEqual(['1.5', '15.00'])
+  })
+
+  it('🔴 código r1 #4: «Uso» no puede sumar existencia: se rechaza y no escribe nada', async () => {
+    const rm = await insumo('10')
+    await vendida(rm, '1')
+    const antes = await prisma.rawMaterialMovement.count({ where: { rawMaterialId: rm } })
+
+    await expect(
+      adjustStock(venueId, rm, { quantity: 1, type: RawMaterialMovementType.USAGE, reason: 'prueba' } as any, staffId),
+    ).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('«Uso»') })
+
+    expect([await prisma.rawMaterialMovement.count({ where: { rawMaterialId: rm } }), await deuda(rm)]).toEqual([antes, ['1', '10.00']])
+    // Restar con «Uso» sigue igual.
+    await ajustar(rm, 3)
+    await adjustStock(venueId, rm, { quantity: -1, type: RawMaterialMovementType.USAGE, reason: 'prueba' } as any, staffId)
+    expect(await costoDeVentas()).toBe('20.00')
+    await cuadra('30.00')
   })
 
   // ── dos a la vez ──────────────────────────────────────────────────────────

@@ -621,6 +621,7 @@ export async function crearLoteEnTx(venueId: string, rawMaterialId: string, data
       unit: rawMaterial.unit,
       saldoAntes,
       pagado,
+      importe: conImporte.valorPagado.add(conImporte.remainingValue),
       valorPagado: conImporte.valorPagado,
       esRegreso: data.esRegreso,
       reference: batchNumber,
@@ -1554,6 +1555,7 @@ export async function releaseBatchFromQuarantine(venueId: string, batchId: strin
               unit: batch.unit,
               saldoAntes: previousStock,
               pagado,
+              importe: partes.valorPagado.add(partes.valorDelLote),
               valorPagado: partes.valorPagado,
               reference: batch.batchNumber,
             })

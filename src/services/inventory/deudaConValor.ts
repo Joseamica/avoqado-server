@@ -49,20 +49,24 @@ export function sumarFaltante(a: { saldoAntes: Decimal; faltante: Decimal; costo
 /**
  * Una entrada que paga `pagado` de la deuda con mercancía que vale `valorPagado`: lo que queda debiendo, y lo que costó de verdad contra
  * lo que se había anotado. La diferencia es la corrección. Una entrada a $0 que no es un regreso no trae precio: paga y no corrige
- * (founder, 5-dic: $0 es costo no capturado, igual que en el promedio).
+ * (founder, 5-dic: $0 es costo no capturado, igual que en el promedio). Eso lo dice `importe`, el de la entrada COMPLETA: la parte que
+ * paga puede redondear a $0.00 y aun así traer precio (Codex código r1 #1).
  */
-export function pagarConValor(a: { saldoAntes: Decimal; pagado: Decimal; valorPagado: Decimal; esRegreso: boolean; guardada: Guardada }): {
-  deuda: Deuda
-  real: Decimal
-  provisional: Decimal
-} {
+export function pagarConValor(a: {
+  saldoAntes: Decimal
+  pagado: Decimal
+  importe: Decimal
+  valorPagado: Decimal
+  esRegreso: boolean
+  guardada: Guardada
+}): { deuda: Deuda; real: Decimal; provisional: Decimal } {
   const { cantidad, valor, heredada } = deudaViva(a.saldoAntes, a.guardada)
   const conValor = Decimal.min(a.pagado.sub(Decimal.min(a.pagado, heredada)), cantidad)
   if (conValor.isZero()) return { deuda: { cantidad, valor }, real: CERO, provisional: CERO }
   // A 3 decimales, como se guarda: lo que no llega a una milésima ya no se debe y se lleva todo el valor.
   const queda = cantidad.sub(conValor).toDecimalPlaces(3)
   const provisional = queda.isZero() ? valor : proporcion(valor, cantidad, conValor)
-  const real = a.valorPagado.isZero() && !a.esRegreso ? provisional : proporcion(a.valorPagado, a.pagado, conValor)
+  const real = a.importe.isZero() && !a.esRegreso ? provisional : proporcion(a.valorPagado, a.pagado, conValor)
   return { deuda: { cantidad: queda, valor: valor.sub(provisional) }, real, provisional }
 }
 
@@ -101,6 +105,8 @@ export async function corregirAlPagarDeudaEnTx(
     /** El saldo ANTES de la entrada, el mismo con que se calculó `pagado`. */
     saldoAntes: Decimal
     pagado: Decimal
+    /** Lo que vale la entrada completa, y la parte que pagó la deuda. */
+    importe: Decimal
     valorPagado: Decimal
     /** Lo que regresa de una venta: si salió en $0, de verdad vale $0. */
     esRegreso?: boolean

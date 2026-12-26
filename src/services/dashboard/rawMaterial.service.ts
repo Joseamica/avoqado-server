@@ -786,6 +786,10 @@ async function ajustarUnaVez(
   if (movementType === RawMaterialMovementType.TRANSFER_OUT || movementType === RawMaterialMovementType.TRANSFER_IN) {
     throw new AppError('Los movimientos de traslado solo pueden generarse desde el flujo de traslados entre sucursales', 400)
   }
+  // Un «Uso» es costo de ventas (`cogs.service.ts`): si sumara existencia, lo borraría (hz:77bc0e80:D41, Codex código r1 #4).
+  if (movementType === RawMaterialMovementType.USAGE && data.quantity > 0) {
+    throw new AppError('«Uso» resta existencia: escribe la cantidad con signo menos. Para agregar, elige «Ajuste» o «Compra».', 400)
+  }
   // Lotes con importe (hz:77bc0e80:D41): con este modo se revisan decimales y topes ANTES de abrir la transacción. La transacción (la
   // salida FIFO, o la entrada de abajo) lo compara con el suyo: si ya es otro, no escribe nada y se empieza de nuevo.
   const { prendido: revisar } = await modoDeLotesEnTx(prisma)
