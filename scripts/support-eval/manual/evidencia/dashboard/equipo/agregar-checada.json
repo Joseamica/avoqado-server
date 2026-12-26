@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/equipo/agregar-checada",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "2a41e651a94c806f0c4e8b33ef6bb22a6af63b74",
+  "sourceRef": "1ef56c1379d28800c4dd5262b2c9906c88b5db55",
   "version": "develop (rama feat/hz47a60776-d3-agregar-checada, sin publicar; hz:47a60776:D3)",
   "pasos": [
     {
@@ -19,8 +19,8 @@
     {
       "paso": 1,
       "archivo": "src/pages/Attendance/PunctualityReport.tsx",
-      "linea": 115,
-      "cita": "<AgregarChecada"
+      "linea": 132,
+      "cita": "data-tour=\"attendance-add-missing-entry\""
     },
     {
       "paso": 2,
@@ -83,7 +83,7 @@
     {
       "ruta": "Problema: «Agregar» no se prende",
       "archivo": "src/pages/Attendance/AgregarChecada.tsx",
-      "linea": 137
+      "linea": 150
     },
     {
       "ruta": "Problema: se encima, agrega sólo las horas que faltan",
@@ -103,7 +103,7 @@
     {
       "ruta": "Problema: hasta 30 días atrás",
       "archivo": "src/pages/Attendance/AgregarChecada.tsx",
-      "linea": 84
+      "linea": 97
     },
     {
       "ruta": "Problema: no puede ver al equipo",

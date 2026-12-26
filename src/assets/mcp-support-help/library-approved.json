@@ -905,7 +905,7 @@
       ]
     },
     "dashboard/equipo/agregar-checada": {
-      "sha256": "b782e7a8d290567c40a565652999d68572d661cff4f35c71e4649c4754601195",
+      "sha256": "0c22a61498fcf50e1ad2850245008e0f8ed3321a2833e29db20ce8596f35142a",
       "requiredPermissions": [
         "attendance:manage"
       ]

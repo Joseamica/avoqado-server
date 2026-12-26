@@ -7,7 +7,7 @@ task: agregar-checada
 requiredPermissions:
   - attendance:manage
 sourceRepo: avoqado-web-dashboard
-sourceRef: 2a41e651a94c806f0c4e8b33ef6bb22a6af63b74
+sourceRef: 1ef56c1379d28800c4dd5262b2c9906c88b5db55
 keywords:
   - se le olvidó checar
   - no marcó su entrada
