@@ -16,6 +16,8 @@ import * as rawMaterialService from '../../../services/dashboard/rawMaterial.ser
 import * as purchaseOrderService from '../../../services/dashboard/purchaseOrder.service'
 import * as supplierService from '../../../services/dashboard/supplier.service'
 import { etiquetaDelEstadoDeLaOrden } from '../../../services/shared/etiquetasDeCompra'
+import { fechaEnElArchivo, zonaDelNegocio } from '../../../services/exports/horaDelNegocio'
+import { zonaDeLaOrden } from '../../../utils/datetime'
 import {
   encodeExport,
   sendExport,
@@ -178,11 +180,14 @@ export async function exportStockMovements(req: Request, res: Response, next: Ne
 
     // The cap is passed as the limit on purpose. The listing service defaults to 100 rows;
     // inheriting that default would ship a fraction of the range without a 413 to warn anyone.
-    const rows = await rawMaterialService.fetchStockMovementsForExport(venueId, rawMaterialId, filters, cap)
+    const [rows, zona] = await Promise.all([
+      rawMaterialService.fetchStockMovementsForExport(venueId, rawMaterialId, filters, cap),
+      zonaDelNegocio(venueId),
+    ])
     type Row = (typeof rows)[number]
 
     const allColumns: ExportColumnDef<Row>[] = [
-      { id: 'createdAt', label: 'Fecha', value: r => r.createdAt?.toISOString() ?? '' },
+      { id: 'createdAt', label: 'Fecha', value: r => fechaEnElArchivo(r.createdAt, zona), pdfAncho: 1.4 },
       { id: 'rawMaterialName', label: 'Insumo', value: r => r.rawMaterialName ?? '' },
       // Fall back to the raw enum instead of a blank cell: an untranslated type still tells the
       // reader what happened, an empty one loses the row's meaning entirely.
@@ -264,7 +269,10 @@ export async function exportPurchaseOrders(req: Request, res: Response, next: Ne
       return
     }
 
-    const orders = (await purchaseOrderService.getPurchaseOrders(venueId, filters)) as unknown as PurchaseOrderWithLines[]
+    const [listado, zona] = await Promise.all([purchaseOrderService.getPurchaseOrders(venueId, filters), zonaDelNegocio(venueId)])
+    const orders = listado as unknown as PurchaseOrderWithLines[]
+    // Un DÍA, sin hora: la misma regla que la lista del panel, el PDF y el correo de la orden (`fechaDeLaOrden`).
+    const dia = (fecha?: Date | null) => (fecha ? fechaEnElArchivo(fecha, zonaDeLaOrden(fecha, zona)).slice(0, 10) : '')
 
     const rows = orders.flatMap(order =>
       (order.items ?? []).map(item => ({
@@ -281,8 +289,8 @@ export async function exportPurchaseOrders(req: Request, res: Response, next: Ne
 
     const allColumns: ExportColumnDef<Row>[] = [
       { id: 'orderNumber', label: 'Orden', value: r => r.orderNumber ?? '' },
-      { id: 'orderDate', label: 'Fecha', value: r => r.orderDate?.toISOString() ?? '' },
-      { id: 'expectedDeliveryDate', label: 'Entrega esperada', value: r => r.expectedDeliveryDate?.toISOString() ?? '' },
+      { id: 'orderDate', label: 'Fecha', value: r => dia(r.orderDate) },
+      { id: 'expectedDeliveryDate', label: 'Entrega esperada', value: r => dia(r.expectedDeliveryDate) },
       { id: 'supplierName', label: 'Proveedor', value: r => r.supplierName ?? '' },
       // Fall back to the raw enum instead of a blank cell: an untranslated status still tells
       // the reader where the order stands, an empty one loses it.
