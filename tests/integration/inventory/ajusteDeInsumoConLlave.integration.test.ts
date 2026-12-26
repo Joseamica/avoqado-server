@@ -173,6 +173,20 @@ describe('ajustar un ingrediente dos veces con la misma llave (hz:5b427945:D1)',
     expect(primera.status).toBe(200)
   })
 
+  it('🔴 código r1 #1: quitar 2 kg y que falle la lectura de después: contesta 200 con lo que quedó y repetirlo no quita otros 2', async () => {
+    const rm = await queDebeCincoKilos()
+    await ajustar(rm, { ...entrada, quantity: 15 }) // quedan 10
+    const llave = randomUUID()
+    const salida = { ...entrada, quantity: -2, reason: 'se usó' }
+    jest.spyOn(prisma.rawMaterial, 'findUnique').mockRejectedValue(new Error('sin base'))
+
+    const primera = await ajustar(rm, salida, llave)
+    await ajustar(rm, salida, llave)
+
+    expect((await loQueQuedo(rm)).existencia).toBe('8')
+    expect([primera.status, primera.body.data?.id, primera.body.data?.currentStock]).toEqual([200, rm, '8'])
+  })
+
   // ── lo que no cambia ──────────────────────────────────────────────────────
 
   it('otra llave (la ventana se cerró y se volvió a abrir) es otro ajuste: entra otra vez', async () => {
