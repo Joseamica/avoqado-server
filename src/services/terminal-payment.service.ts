@@ -70,7 +70,7 @@ import AppError, {
 } from '../errors/AppError'
 import { resolveTerminalRefundTarget } from './tpv/terminalRefundTarget'
 import { exigirQueNoRijaSoloSaldoEnTerminal } from './storeCredit/soloSaldoEnTerminal'
-import { marcarDevolucionEnTerminal } from './storeCredit/terminalRefundMarker'
+import { marcarDevolucionEnTerminal, olvidarAperturaRechazada } from './storeCredit/terminalRefundMarker'
 import { esRappiEnEfectivo, MENSAJE_RAPPI_SOLO_EFECTIVO } from './shared/rappiEfectivoGuard'
 import { TECHO_DE_LA_RANURA_MS, techoCumplidoSql, TOPE_DEL_BARRIDO_DEL_TECHO, VENTANA_DE_EJECUCION_MS } from './tpv/techoDeEjecucionViva'
 import { computeOrderBalance } from './shared/orderBalance'
@@ -359,8 +359,6 @@ interface PendingRefundRequest {
   venueId: string
   paymentId: string
   createdAt: Date
-  /** Quita la marca «la terminal está devolviendo» de ESTA apertura (`terminalRefundMarker.ts`). */
-  deshacerMarca: () => void
 }
 
 interface PendingReceiptPrint {
@@ -6849,10 +6847,10 @@ class TerminalPaymentService {
         venueId,
         paymentId,
         createdAt: new Date(),
-        // S7 (spec saldo a favor §5.5): la terminal devolverá al banco ANTES de avisar. Mientras tanto (3 min), el saldo a favor de este
-        // cobro se rechaza (`terminalRefundMarker.ts`); lo que se cuele igual lo congela el registro tardío.
-        deshacerMarca: marcarDevolucionEnTerminal(paymentId, terminalId),
       })
+      // S7 (spec saldo a favor §5.5): la terminal devolverá al banco ANTES de avisar. Mientras tanto (3 min), el saldo a favor de este
+      // cobro se rechaza (`terminalRefundMarker.ts`); lo que se cuele igual lo congela el registro tardío.
+      marcarDevolucionEnTerminal(paymentId, terminalId, requestId)
 
       io.to(socketId).emit('terminal:refund_request', {
         requestId,
@@ -6874,6 +6872,9 @@ class TerminalPaymentService {
    * ACK de la terminal: abrió (o no pudo abrir) la pantalla de devolución.
    */
   handleRefundRequestResult(result: TerminalRefundResult): boolean {
+    // Dijo que NO la abrió, aunque ya nadie espere su respuesta: nadie tiene por qué esperarla a ella. Callada, la marca sigue, porque pudo
+    // abrirla (hz:801a9cf9:D2).
+    if (result.status === 'rejected') olvidarAperturaRechazada(result.requestId)
     const pending = this.pendingRefundRequests.get(result.requestId)
     if (!pending) {
       logger.warn(`⚠️ [TerminalRefund] Llegó un ACK sin solicitud pendiente`, { requestId: result.requestId })
@@ -6889,9 +6890,6 @@ class TerminalPaymentService {
       terminalId: pending.terminalId,
       paymentId: pending.paymentId,
     })
-    // Dijo que NO la abrió: nadie tiene por qué esperarla. Sin respuesta la marca sigue, porque pudo abrirla (hz:801a9cf9:D2).
-    if (result.status === 'rejected') pending.deshacerMarca()
-
     pending.resolve(result)
     return true
   }

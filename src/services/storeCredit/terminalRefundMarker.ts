@@ -15,38 +15,34 @@ import prisma from '@/utils/prismaClient'
 import { terminalIdentityKey } from '@/utils/terminalSerial'
 
 const VIGENCIA_MS = 3 * 60_000
-/** Por cobro Y terminal: lo que registra una no suelta lo que está abierto en otra (hz:801a9cf9:D2). */
-const marcas = new Map<string, { paymentId: string; vence: number }>()
-const llaveDe = (paymentId: string, terminal: string) => `${paymentId}|${terminalIdentityKey(terminal)}`
+/**
+ * Una por APERTURA: lo que registra una terminal no suelta lo que está abierto en otra, y un «no la abrí» quita sólo la suya, sin tener que
+ * recordar cuál había antes (hz:801a9cf9:D2).
+ */
+let marcas: { paymentId: string; terminal: string; apertura: string; vence: number }[] = []
 
-/** Los cobros con la marca viva; de paso olvida las vencidas (el mapa no crece sin fin). */
+/** Los cobros con la marca viva; de paso olvida las vencidas (la lista no crece sin fin). */
 function marcadosVivos(): string[] {
   const ahora = Date.now()
-  for (const [llave, marca] of marcas) if (marca.vence <= ahora) marcas.delete(llave)
-  return [...new Set([...marcas.values()].map(m => m.paymentId))]
+  marcas = marcas.filter(marca => marca.vence > ahora)
+  return [...new Set(marcas.map(marca => marca.paymentId))]
 }
 
-/**
- * Al mandar el comando a la terminal. Volver a abrirla renueva los 3 minutos. Regresa cómo deshacerla si la terminal contesta que NO la
- * abrió: queda la marca que ya había en esa terminal, si había una.
- */
-export function marcarDevolucionEnTerminal(paymentId: string, terminal = ''): () => void {
+/** Al mandar el comando a la terminal. `apertura` es su `requestId`, para quitarla si contesta que no la abrió. */
+export function marcarDevolucionEnTerminal(paymentId: string, terminal = '', apertura = ''): void {
   marcadosVivos()
-  const llave = llaveDe(paymentId, terminal)
-  const anterior = marcas.get(llave)
-  const esta = { paymentId, vence: Date.now() + VIGENCIA_MS }
-  marcas.set(llave, esta)
-  return () => {
-    if (marcas.get(llave) !== esta) return
-    if (anterior) marcas.set(llave, anterior)
-    else marcas.delete(llave)
-  }
+  marcas.push({ paymentId, terminal: terminalIdentityKey(terminal), apertura, vence: Date.now() + VIGENCIA_MS })
+}
+
+/** La terminal contestó que NO abrió esa apertura, aunque conteste tarde. Si el mismo pedido se mandó dos veces, quita una: la otra pudo abrirse. */
+export function olvidarAperturaRechazada(apertura: string): void {
+  const cual = marcas.map(marca => marca.apertura).lastIndexOf(apertura)
+  if (apertura && cual >= 0) marcas.splice(cual, 1)
 }
 
 /** Esa terminal ya registró la devolución: lo que queda por devolver ya la cuenta (hz:801a9cf9:D2). Sin saber cuál fue, suelta el cobro entero. */
 export function olvidarDevolucionEnTerminal(paymentId: string, terminal?: string | null): void {
-  if (terminal) marcas.delete(llaveDe(paymentId, terminal))
-  else for (const [llave, marca] of marcas) if (marca.paymentId === paymentId) marcas.delete(llave)
+  marcas = marcas.filter(marca => marca.paymentId !== paymentId || (!!terminal && marca.terminal !== terminalIdentityKey(terminal)))
 }
 
 export function hayDevolucionEnTerminal(paymentId: string): boolean {

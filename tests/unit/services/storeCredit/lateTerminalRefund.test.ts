@@ -22,6 +22,7 @@ import { issuePosRefund, type PosRefundInput } from '@/services/storeCredit/stor
 import {
   hayDevolucionEnTerminal,
   marcarDevolucionEnTerminal,
+  olvidarAperturaRechazada,
   olvidarDevolucionEnTerminal,
 } from '@/services/storeCredit/terminalRefundMarker'
 import { centavosQueNoPasaronPorElBanco, duplicadoCents } from '@/services/exchanges/exchangeTerminalRefund'
@@ -77,13 +78,16 @@ describe('la marca «la terminal está devolviendo este cobro»', () => {
     expect(hayDevolucionEnTerminal('cobro-ajeno')).toBe(true)
   })
 
-  it('🔴 deshacer una apertura que no se hizo devuelve la marca que había, no la quita', () => {
-    const primera = marcarDevolucionEnTerminal('cobro-reabre', 'abc1')
-    const segunda = marcarDevolucionEnTerminal('cobro-reabre', 'abc1')
+  it('🔴 un «no la abrí» quita sólo esa apertura, y una sin número no quita nada', () => {
+    marcarDevolucionEnTerminal('cobro-reabre', 'abc1', 'primera')
+    marcarDevolucionEnTerminal('cobro-reabre', 'abc1', 'segunda')
+    marcarDevolucionEnTerminal('cobro-sin-numero', 'abc1')
 
-    segunda()
+    olvidarAperturaRechazada('')
+    expect(hayDevolucionEnTerminal('cobro-sin-numero')).toBe(true)
+    olvidarAperturaRechazada('segunda')
     expect(hayDevolucionEnTerminal('cobro-reabre')).toBe(true)
-    primera()
+    olvidarAperturaRechazada('primera')
     expect(hayDevolucionEnTerminal('cobro-reabre')).toBe(false)
   })
 })

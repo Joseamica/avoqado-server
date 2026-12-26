@@ -320,6 +320,50 @@ describe('requestRefundOnTerminal — la marca «la terminal está devolviendo e
     expect(hayDevolucionEnTerminal('pay-ya-abierta')).toBe(true)
   })
 
+  // hz:801a9cf9:D2 (Codex r6 #4): al rechazar la segunda volvía la marca de la primera, que también se había rechazado.
+  it('🔴 dos cajas la piden a la vez y la terminal rechaza las dos: no queda ninguna marca', async () => {
+    prismaMock.payment.findUnique.mockResolvedValue({ ...cardPayment, id: 'pay-dos-cajas' })
+    const pedidas = [1, 2].map(n =>
+      terminalPaymentService.requestRefundOnTerminal(baseRequest({ paymentId: 'pay-dos-cajas', requestId: `caja-${n}` })),
+    )
+    while (emit.mock.calls.length < 2) await new Promise(setImmediate)
+    expect(hayDevolucionEnTerminal('pay-dos-cajas')).toBe(true)
+
+    terminalPaymentService.handleRefundRequestResult({ requestId: 'caja-1', status: 'rejected' })
+    expect(hayDevolucionEnTerminal('pay-dos-cajas')).toBe(true) // la otra todavía puede abrirse
+    terminalPaymentService.handleRefundRequestResult({ requestId: 'caja-2', status: 'rejected' })
+    await Promise.all(pedidas)
+
+    expect(hayDevolucionEnTerminal('pay-dos-cajas')).toBe(false)
+  })
+
+  it('🔴 el mismo pedido repetido, abierto la primera vez y rechazado la segunda: sigue abierta', async () => {
+    prismaMock.payment.findUnique.mockResolvedValue({ ...cardPayment, id: 'pay-repetida' })
+    ackWith('opened')
+    await terminalPaymentService.requestRefundOnTerminal(baseRequest({ paymentId: 'pay-repetida', requestId: 'la-misma' }))
+    ackWith('rejected', 'Ya hay una devolución abierta')
+    await terminalPaymentService.requestRefundOnTerminal(baseRequest({ paymentId: 'pay-repetida', requestId: 'la-misma' }))
+
+    expect(hayDevolucionEnTerminal('pay-repetida')).toBe(true)
+  })
+
+  it('🔴 si el «no» llega después de los 20 s de espera, también la suelta', async () => {
+    jest.useFakeTimers()
+    try {
+      prismaMock.payment.findUnique.mockResolvedValue({ ...cardPayment, id: 'pay-tarde' })
+      const peticion = terminalPaymentService.requestRefundOnTerminal(baseRequest({ paymentId: 'pay-tarde', requestId: 'tarde' }))
+      while (emit.mock.calls.length === 0) await Promise.resolve()
+      jest.advanceTimersByTime(21_000)
+      expect((await peticion).status).toBe('timeout')
+
+      terminalPaymentService.handleRefundRequestResult({ requestId: 'tarde', status: 'rejected' })
+
+      expect(hayDevolucionEnTerminal('pay-tarde')).toBe(false)
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
   it('si no contesta, la marca sigue: pudo haberla abierto', async () => {
     jest.useFakeTimers()
     try {
