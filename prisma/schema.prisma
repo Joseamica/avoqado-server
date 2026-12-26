@@ -1965,32 +1965,22 @@ model StaffPasskey {
 /// Venue-specific role permission configurations.
 /// Allows OWNER and ADMIN to customize default permissions for each role.
 model VenueRolePermission {
-  id                String    @id @default(cuid())
-  venueId           String
-  venue             Venue     @relation(fields: [venueId], references: [id], onDelete: Cascade)
-  role              StaffRole
-  /// Lo que este venue AGREGA sobre los permisos de fábrica del rol. Es aditivo a
-  /// propósito: así, cuando la plataforma le suma permisos nuevos a un rol, los venues
-  /// que ya habían personalizado también los reciben en vez de quedarse congelados en la
-  /// lista del día que la guardaron (ver el test "keeps new OWNER defaults…", a3625d37).
-  permissions       String[] // Custom permissions array: ["menu:read", "orders:create", ...]
-  /// Lo que este venue QUITA. Va aparte de `permissions` porque un solo campo no puede
-  /// decir las dos cosas: si la lista guardada fuera "todo lo que el rol tiene", quitar
-  /// funcionaría pero el venue dejaría de recibir los permisos nuevos. Con el campo
-  /// separado funcionan las dos.
-  ///
-  /// Se resta ANTES de expandir dependencias, no después: si un permiso que el rol
-  /// conserva IMPLICA al excluido, el excluido vuelve — y el dashboard lo muestra como
-  /// "viene incluido en X" en vez de mentir. Decisión del founder (2026-08-18): lo
-  /// incluido no se quita por separado, pero se ve.
-  deniedPermissions String[]  @default([])
-  /// «Permisos como Square» (hz:e255fb63:D3): la LISTA EXACTA de lo que el rol puede, tal como la dejó el editor de «Roles y
-  /// permisos» (o la migración que convierte las filas de hoy). Vale sólo si `exactSince` tiene fecha; entonces `permissions` y
-  /// `deniedPermissions` no se leen. Sin dependencias ni negaciones al evaluar: un permiso nuevo empieza apagado (salvo `*:*` y
-  /// los comodines que lo cubran). Se lee SÓLO con el lector único `src/lib/permisosDelRol.ts`.
-  exactPermissions  String[]  @default([])
-  /// Desde cuándo la fila es lista exacta. Desde la fase 3c la base exige fecha (CHECK que Prisma no modela): ya no hay heredadas.
-  exactSince        DateTime?
+  id               String    @id @default(cuid())
+  venueId          String
+  venue            Venue     @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  role             StaffRole
+  /// LA lista de lo que el puesto puede en este negocio, tal como se ve en «Roles y permisos» («Permisos como Square»,
+  /// hz:e255fb63:D3). Sin dependencias ni negaciones al evaluar: un permiso nuevo empieza apagado (salvo `*:*` y los comodines
+  /// que lo cubran). Se lee SÓLO con el lector único `src/lib/permisosDelRol.ts`.
+  exactPermissions String[]  @default([])
+
+  /// 🔴 Las tres columnas del cálculo viejo (hz:a3cf9914:D29, fase 6 paso 1): nadie las lee ni las escribe. Siguen aquí con
+  /// `@ignore` y no borradas para que el cliente de Prisma no las nombre (el servidor de este paso atiende mientras una
+  /// publicación posterior las borra) y para que ninguna otra rama genere sola el `DROP COLUMN`. La base las llena con su valor
+  /// por omisión: el servidor ANTERIOR lee esas filas como lista exacta si hay que regresar. No les quites el `@ignore`.
+  permissions       String[]  @default([]) @ignore
+  deniedPermissions String[]  @default([]) @ignore
+  exactSince        DateTime? @default(now()) @ignore
 
   // Audit trail
   modifiedBy String
@@ -8020,8 +8010,8 @@ model PlatformSettings {
   /// Destinatarios internos de los avisos del alta (vacío = ninguno).
   avisosDelAltaCorreos String[] @default([])
 
-  /// «Permisos como Square» (fase 3): cuándo se convirtieron todos los puestos a lista exacta. Marca de un solo sentido: la pone el
-  /// script de la migración, o la migración 3c donde faltaba; con fecha, el editor nuevo guarda `cambios` (`escrituraAbierta`).
+  /// «Permisos como Square» (fase 3): cuándo se convirtieron todos los puestos a lista exacta. Marca de un solo sentido: la puso la
+  /// migración 3c donde faltaba; con fecha, el editor nuevo guarda `cambios` (`escrituraAbierta`).
   listasExactasDesde DateTime?
 
   updatedAt   DateTime @updatedAt

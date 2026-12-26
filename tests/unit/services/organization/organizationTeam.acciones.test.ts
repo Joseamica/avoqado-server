@@ -5,6 +5,7 @@
  * protegido; 4) permiso `teams:update` quitado en esa sucursal.
  */
 import { prismaMock } from '@tests/__helpers__/setup'
+import { listaExacta } from '@tests/__helpers__/listaExacta'
 import { OrgRole, StaffRole } from '@prisma/client'
 import { getOrganizationTeam } from '@/services/organization/organization.service'
 
@@ -123,7 +124,7 @@ describe('getOrganizationTeam · qué puede hacer quien mira', () => {
   it('caso 4: sin `teams:update` en esa sucursal no puede; un GERENTE con el permiso de fábrica en otra sí', async () => {
     prismaMock.staffVenue.findMany.mockResolvedValue([filaDeYo(A, StaffRole.MANAGER), filaDeYo(B, StaffRole.MANAGER)] as any)
     prismaMock.venueRolePermission.findMany.mockResolvedValue([
-      { venueId: A, role: StaffRole.MANAGER, permissions: [], deniedPermissions: ['teams:update'], exactPermissions: [], exactSince: null },
+      { venueId: A, role: StaffRole.MANAGER, ...listaExacta(StaffRole.MANAGER, [], ['teams:update']) },
     ] as any)
     prismaMock.staff.findMany.mockResolvedValue([
       persona('mesero', [

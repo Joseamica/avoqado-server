@@ -242,9 +242,7 @@ it('🔴 le quitan teams:update a quien autorizó mientras el guardar espera la 
       data: {
         venueId: venueId!,
         role: 'MANAGER',
-        permissions: [],
         exactPermissions: ['teams:read'],
-        exactSince: new Date(),
         modifiedBy: duenoQueQuita,
       },
     })

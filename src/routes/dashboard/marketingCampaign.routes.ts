@@ -18,8 +18,7 @@ import {
  * `authenticateTokenMiddleware` puesto por el padre (mismo patrón que
  * `classSessionRoutes` / `creditPackRoutes`).
  *
- * 🔴 `marketing:send` NO se hereda de `marketing:manage` (`PERMISSION_DEPENDENCIES`
- * en `src/lib/permissions.ts` los declara independientes salvo por `marketing:read`).
+ * 🔴 `marketing:send` NO se hereda de `marketing:manage`: son casillas independientes.
  * Quien puede editar una campaña no puede necesariamente mandarla — mandar es
  * irreversible y le llega a los clientes del negocio. `publish` es la ÚNICA ruta que
  * exige `marketing:send`; las demás mutaciones se quedan en `marketing:manage`.

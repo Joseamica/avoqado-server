@@ -9,7 +9,7 @@
 import { readFileSync, readdirSync } from 'fs'
 import { join } from 'path'
 import { StaffRole } from '@prisma/client'
-import { INDIVIDUAL_PERMISSIONS_BY_RESOURCE, permissionListGrants, resolvePermissions } from '@/lib/permissions'
+import { INDIVIDUAL_PERMISSIONS_BY_RESOURCE } from '@/lib/permissions'
 import { filaConcede, permisosConocidos } from '@/lib/permisosDelRol'
 import { DEPENDENCIAS_DEL_EDITOR } from '@/lib/dependenciasDelEditor'
 
@@ -34,22 +34,11 @@ const REQUIERE: Record<string, string[]> = {
 }
 
 const SQL = readFileSync(join(__dirname, '../../../prisma/migrations/20261215180000_casillas_de_secciones_del_pos/migration.sql'), 'utf8')
-const exacta = (lista: string[]) => ({ permissions: [], deniedPermissions: [], exactPermissions: lista, exactSince: new Date() })
+const exacta = (lista: string[]) => ({ exactPermissions: lista })
 const COMODINES = ['*:*', '*:pos-section', 'inventory:*', 'payments:*', 'cash-drawer:*', '*:read', '*:create']
 /** Lo que el evaluador real dice que concede `objetivo` en una lista exacta de un solo permiso. */
 const loQueConcede = (objetivo: string) =>
   [...new Set([...permisosConocidos(), ...COMODINES, objetivo])].filter(p => filaConcede(MANAGER, exacta([p]) as any, objetivo)).sort()
-
-/**
- * Lo mismo en un CONJUNTO, como lo recibe el POS: el SERVIDOR le manda `resolvePermissions(conjunto)` (UNA vuelta de dependencias,
- * `resolveStaffVenuePermissions`) y el POS compara nombres y comodines tal cual (`RoleManager.hasVenuePermission`, igual que
- * `permissionListGrants`). Así un conjunto con `inventory:update` ya lee el inventario (Codex r3 #6), pero no se cuenta una
- * segunda vuelta que el POS nunca ve (Codex r4 #3: `evaluatePermissionList` sobre la lista ya resuelta expandía dos veces).
- */
-const loQueConcedeEnConjunto = (objetivo: string) =>
-  [...new Set([...permisosConocidos(), ...COMODINES, objetivo])]
-    .filter(p => permissionListGrants([...resolvePermissions([p])], objetivo))
-    .sort()
 
 /** La sentencia de los conjuntos: de `-- conjuntos` al COMMIT. */
 const conjuntos = (): string => SQL.slice(SQL.indexOf('-- conjuntos'), SQL.lastIndexOf('COMMIT;'))
@@ -165,32 +154,11 @@ describe('casillas de secciones del POS (4c)', () => {
       expect(deLaFila).toHaveLength(1)
       expect(delConjunto).toHaveLength(1)
       for (const e of [...deLaFila, ...delConjunto]) expect([...e].sort()).toEqual(esperado)
-      // Y en un conjunto (lista con dependencias) lo mismo: ninguna dependencia regala la casilla.
-      expect(loQueConcedeEnConjunto(casilla)).toEqual(esperado)
     })
 
     it.each(CASILLAS)('%s: sólo a la lista que ya trae lo que la sección necesita (Codex r2 #1, r3 #6)', casilla => {
       const deLaFila = listaDe(bloque(casilla), /AND "exactPermissions" && ARRAY\[([^\]]+)\]::TEXT\[\]/g)
       expect(deLaFila.map(e => [...e].sort())).toEqual(REQUIERE[casilla].map(loQueConcede))
-      // Un conjunto ya concede lo que sus permisos implican: con `inventory:update` lee el inventario (Codex r3 #6).
-      const delConjunto = listaDe(casoDelConjunto(casilla), /AND ps\.permissions && ARRAY\[([^\]]+)\]::TEXT\[\]/g)
-      expect(delConjunto.map(e => [...e].sort())).toEqual(REQUIERE[casilla].map(loQueConcedeEnConjunto))
-    })
-
-    it('Codex r3 #6: un conjunto con «cambiar inventario» y «procesar pagos» ya lee los dos, y la migración lo cuenta', () => {
-      const conjunto = [...resolvePermissions(['inventory:update', 'payments:create'])]
-      expect(permissionListGrants(conjunto, 'inventory:read')).toBe(true)
-      expect(permissionListGrants(conjunto, 'payments:read')).toBe(true)
-      expect(loQueConcedeEnConjunto('inventory:read')).toContain('inventory:update')
-      expect(loQueConcedeEnConjunto('payments:read')).toContain('payments:create')
-    })
-
-    it('Codex r4 #3: lo que la migración cuenta como «ya lo trae» es lo que el POS ve, sin una segunda vuelta de dependencias', () => {
-      for (const casilla of CASILLAS)
-        for (const req of REQUIERE[casilla])
-          for (const p of loQueConcedeEnConjunto(req)) expect(permissionListGrants([...resolvePermissions([p])], req)).toBe(true)
-      // «Cancelar vales» sin «Procesar pagos»: el POS no recibe `payments:create`, así que la migración no le marca «Caja».
-      expect(loQueConcedeEnConjunto('payments:create')).not.toContain('area-tickets:cancel')
     })
 
     it('conjuntos: una sola sentencia para las tres casillas, sólo con personas activas y sólo si TODAS entran hoy', () => {

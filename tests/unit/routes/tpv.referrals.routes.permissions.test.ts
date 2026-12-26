@@ -15,7 +15,7 @@
 import { StaffRole } from '@prisma/client'
 import tpvRouter from '@/routes/tpv.routes'
 import { validateVenueAccess } from '@/middlewares/validateVenueAccess.middleware'
-import { hasPermission } from '@/lib/permissions'
+import { fabricaConcede } from '@/lib/permissions'
 
 interface RouteInspection {
   hasValidateVenueAccess: boolean
@@ -90,17 +90,17 @@ describe('tpv.routes — referrals (capture-only surface)', () => {
   // Defensa real: qué rol satisface cada permiso contra el catálogo de verdad
   // (DEFAULT_PERMISSIONS), sin mocks.
   it('WAITER: sí referral:read, NO referral:override-existing-customer', () => {
-    expect(hasPermission(StaffRole.WAITER, null, 'referral:read')).toBe(true)
-    expect(hasPermission(StaffRole.WAITER, null, 'referral:override-existing-customer')).toBe(false)
+    expect(fabricaConcede(StaffRole.WAITER, 'referral:read')).toBe(true)
+    expect(fabricaConcede(StaffRole.WAITER, 'referral:override-existing-customer')).toBe(false)
   })
 
   it('CASHIER: sí referral:read, NO referral:override-existing-customer', () => {
-    expect(hasPermission(StaffRole.CASHIER, null, 'referral:read')).toBe(true)
-    expect(hasPermission(StaffRole.CASHIER, null, 'referral:override-existing-customer')).toBe(false)
+    expect(fabricaConcede(StaffRole.CASHIER, 'referral:read')).toBe(true)
+    expect(fabricaConcede(StaffRole.CASHIER, 'referral:override-existing-customer')).toBe(false)
   })
 
   it('MANAGER: sí referral:read Y sí referral:override-existing-customer', () => {
-    expect(hasPermission(StaffRole.MANAGER, null, 'referral:read')).toBe(true)
-    expect(hasPermission(StaffRole.MANAGER, null, 'referral:override-existing-customer')).toBe(true)
+    expect(fabricaConcede(StaffRole.MANAGER, 'referral:read')).toBe(true)
+    expect(fabricaConcede(StaffRole.MANAGER, 'referral:override-existing-customer')).toBe(true)
   })
 })
