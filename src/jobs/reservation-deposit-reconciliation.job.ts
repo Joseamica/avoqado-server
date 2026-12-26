@@ -133,7 +133,16 @@ export class ReservationDepositReconciliationJob {
     }
   }
 
+  /**
+   * Todas, de 100 en 100: si se eligen cuáles, 100 que Stripe nunca resuelve dejan fuera a una pagada para siempre (hz:0f02ba7c:D5).
+   * ponytail: una por una; con miles por pagar a la vez no acabaría en la hora, y habría que consultarlas en paralelo.
+   */
   private async reconcileCheckoutSessions(): Promise<void> {
+    for (let ultima = await this.reconcileCheckoutPage(); ultima; ultima = await this.reconcileCheckoutPage(ultima));
+  }
+
+  /** Consulta la página que sigue de `despuesDe`; contesta la última de ésta, o nada si ya no hay más. */
+  private async reconcileCheckoutPage(despuesDe?: string): Promise<string | undefined> {
     // Entry read only — the Stripe polling loop below is NOT retried. See .claude/rules/cron-jobs.md
     const pending = await retry(
       () =>
@@ -141,12 +150,12 @@ export class ReservationDepositReconciliationJob {
           where: {
             depositStatus: 'PENDING',
             checkoutSessionId: { not: null },
+            ...(despuesDe && { id: { lt: despuesDe } }),
           },
           include: {
             venue: { select: { id: true, slug: true } },
           },
-          // Las más nuevas primero: una liga que Stripe nunca resuelve se va quedando atrás en vez de tapar a las demás (hz:0f02ba7c:D5).
-          orderBy: { createdAt: 'desc' },
+          orderBy: { id: 'desc' },
           take: 100,
         }),
       { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'deposit-reconciliation.findPending' },
@@ -193,6 +202,7 @@ export class ReservationDepositReconciliationJob {
         })
       }
     }
+    return pending.at(-1)?.id
   }
 
   private async recoverOrphanCheckoutSessions(): Promise<void> {

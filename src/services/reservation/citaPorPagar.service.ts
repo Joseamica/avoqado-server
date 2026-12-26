@@ -369,9 +369,9 @@ export async function buscarCitaPorPagar(venueSlug: string, cancelSecret: string
 }
 
 export type CitaPorPagarDeLaLiga = NonNullable<Awaited<ReturnType<typeof buscarCitaPorPagar>>>
-/** ¿Se puede pagar desde su ficha? Mientras espere su pago y ya tenga su página (hz:0f02ba7c:D5). */
-export const citaSePaga = (c: Pick<ReservationCheckout, 'status' | 'checkoutSessionId'>) =>
-  c.status === 'ESPERANDO_PAGO' && c.checkoutSessionId !== null
+/** ¿Se puede pagar desde su ficha? Mientras espere su pago, tenga su página y no haya terminado (hz:0f02ba7c:D5). */
+export const citaSePaga = (c: Pick<ReservationCheckout, 'status' | 'checkoutSessionId' | 'bloqueAceptado'>) =>
+  c.status === 'ESPERANDO_PAGO' && c.checkoutSessionId !== null && new Date(bloqueDeJson(c.bloqueAceptado).finalEndsAt) > new Date()
 
 /**
  * La respuesta del GET de la liga mientras la cita no nace: las MISMAS llaves y tipos que la de una reserva (la página publicada no

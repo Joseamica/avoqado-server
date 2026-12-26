@@ -279,15 +279,23 @@ export async function reservaDeEseNumero(e: EnvioConNumero, vuelta = 1): Promise
 
 type DeSuFicha = Pick<
   Reservation,
-  'id' | 'venueId' | 'status' | 'depositStatus' | 'depositRequestedAt' | 'checkoutSessionId' | 'ecommerceMerchantId' | 'idempotencyKey'
+  | 'id'
+  | 'venueId'
+  | 'endsAt'
+  | 'status'
+  | 'depositStatus'
+  | 'depositRequestedAt'
+  | 'checkoutSessionId'
+  | 'ecommerceMerchantId'
+  | 'idempotencyKey'
 >
 
 /**
- * ¿«Tu Reservación» ofrece pagar esta reservada en línea? Mientras espere su pago y ya tenga su página. Si RECEPCIÓN la confirmó o registró
+ * ¿«Tu Reservación» ofrece pagar esta reservada en línea? Mientras espere su pago, tenga su página y no haya terminado. Si RECEPCIÓN la confirmó o registró
  * su llegada, no (hz:0f02ba7c:D7): lo que falte se arregla en el negocio.
  */
 export const sePagaDesdeSuFicha = (r: DeSuFicha) =>
-  r.status === 'PENDING' && r.depositStatus === 'PENDING' && !r.depositRequestedAt && r.checkoutSessionId !== null
+  r.status === 'PENDING' && r.depositStatus === 'PENDING' && !r.depositRequestedAt && r.checkoutSessionId !== null && r.endsAt > new Date()
 
 /**
  * «Pagar» en esa ficha: la MISMA página de pago con que nació, desde cualquier aparato. Nunca hace otra. `envio` es la marca con que
@@ -306,7 +314,7 @@ export async function paginaDePagoDeSuFicha(
     if (typeof liga === 'string') throw noSePudoAbrir()
     if (!('url' in liga)) return { paid: true }
     if (!liga.url) throw noSePudoAbrir()
-    return { checkoutUrl: liga.url, envio: marcaDelEnvio(c.id) }
+    return { checkoutUrl: liga.url, envio: marcaDelEnvio(llaveDelApartado(c.venueId, c.id)) }
   }
   const r = de.reservation
   const liga = await estadoDeLaLiga(r, r.checkoutSessionId!)

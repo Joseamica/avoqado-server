@@ -444,15 +444,18 @@ describe('lo que pudo pasar entre los dos envíos', () => {
       expect(await quedo()).toEqual(['CONFIRMED', 'PAID'])
     })
 
-    // Codex r2 #1: la tarea consulta 100 por vuelta, y a la 101 la vencía por reloj sin preguntar.
-    it('hay otras 100 más viejas que nunca se resuelven: la suya se consulta igual', async () => {
+    // Codex r2 #1 y r4 #2: la tarea consulta de 100 en 100, y 100 que nunca se resuelven dejaban fuera a la suya para siempre.
+    it.each([
+      ['más viejas', '0', 48],
+      ['más nuevas', 'z', 0],
+    ])('hay otras 100 %s que nunca se resuelven: la suya se consulta igual', async (_cuales, prefijo, horas) => {
       await primerEnvio('mesa')
       enStripe.ligas[0].status = 'paid'
       await haceHoras(1)
       const suya = await laReserva()
       await prisma.reservation.createMany({
         data: Array.from({ length: 100 }, (_, i) => ({
-          id: `c${String(i).padStart(24, '0')}`,
+          id: `c${prefijo}${String(i).padStart(23, '0')}`,
           venueId: venueId!,
           confirmationCode: `ITEST-${RUN}-${i}`,
           startsAt: suya.startsAt,
@@ -461,8 +464,8 @@ describe('lo que pudo pasar entre los dos envíos', () => {
           duration: 60,
           depositStatus: 'PENDING' as const,
           depositAmount: 100,
-          createdAt: new Date(Date.now() - 48 * 3_600_000),
-          depositExpiresAt: new Date(Date.now() - 47 * 3_600_000),
+          createdAt: new Date(Date.now() - horas * 3_600_000),
+          depositExpiresAt: new Date(Date.now() - (horas - 1) * 3_600_000),
           checkoutSessionId: `cs_desconocida_${RUN}_${i}`,
         })),
       })
@@ -985,6 +988,21 @@ describe('«Pagar» en «Tu Reservación» de una reservada en línea', () => {
     expect(await ficha(secreto)).toEqual(NO_SE_PAGA)
     expect(await pagar(secreto)).toEqual([409, 'DEPOSIT_NOT_PAYABLE'])
     soloUna()
+  })
+
+  // Codex r4 #1: Stripe todavía la cobraría, y el negocio ya no puede cumplirla.
+  it.each(TIPOS)('%s · ya terminó y su página de pago sigue abierta: ya no se paga', async tipo => {
+    const { secreto } = await reservada(tipo)
+    await prisma.reservation.updateMany({ where: { venueId }, data: { endsAt: new Date(Date.now() - 1000) } })
+    await prisma.$executeRaw`UPDATE "ReservationCheckout" SET "bloqueAceptado" = jsonb_set("bloqueAceptado", '{finalEndsAt}', to_jsonb(${new Date(Date.now() - 1000).toISOString()}::text)) WHERE "venueId" = ${venueId}`
+    expect(await ficha(secreto)).toEqual(NO_SE_PAGA)
+    expect(await pagar(secreto)).toEqual([409, 'DEPOSIT_NOT_PAYABLE'])
+  })
+
+  // Codex r4 #6: sin número, la llave es otra; su final no es la marca con que regresa.
+  it('mesa reservada sin número (la página de antes): se paga, y sin marca', async () => {
+    const { body } = await reservar(await PEDIDOS.mesa(undefined as unknown as string))
+    expect(await pagar(body.cancelSecret)).toEqual([200, { checkoutUrl: enStripe.ligas[0].url, envio: null }])
   })
 
   // hz:0f02ba7c:D7: con RECEPCIÓN de por medio ya no se paga desde su liga.

@@ -374,13 +374,14 @@ describe(`misReservasDeClase · zona del proceso: ${ZONA}`, () => {
     })
 
     // hz:0f02ba7c:D5: con esto la página reconoce la reserva de SU envío, en vez de comparar clase y lugares.
-    it('envio: el final del número con que se mandó; sin número, null', async () => {
+    it('envio: el final del número con que se mandó; sin número o con otra llave, null', async () => {
       const s = sesion('2026-12-01T17:00:00Z')
       const conNumero = reserva(s, { idempotencyKey: `apartado:${VENUE}:cmj1abcdefghijklmno123456` })
       const sinNumero = reserva(s)
+      const otraLlave = reserva(s, { idempotencyKey: 'reservation:1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed:deposit:v1' })
       const { body } = await misReservas({ dateFrom: '2026-12-01', dateTo: '2026-12-01' })
       const envio = (r: Reserva) => body.reservations.find((x: any) => x.confirmationCode === r.confirmationCode).envio
-      expect([envio(conNumero), envio(sinNumero)]).toEqual(['lmno123456', null])
+      expect([envio(conNumero), envio(sinNumero), envio(otraLlave)]).toEqual(['lmno123456', null, null])
       expect(JSON.stringify(body)).not.toContain('cmj1abcdefghijklmno123456')
     })
 
