@@ -22,7 +22,7 @@ type Igual = { ids: string[]; createdAt: Date; createdBy: string | null }
 type Pregunta = { venueId: string; nombre: string; cantidad: Prisma.Decimal.Value; visto: Visto }
 
 /** Lo que movió el sistema lleva de referencia el id de lo que lo movió (orden, compra, lote, reembolso, producción). */
-const DEL_SISTEMA = /^(c[a-z0-9]{24}$|produccion:)/
+const DEL_SISTEMA = /^(c[a-z0-9]{24}$|(deshacer-)?produccion:)/
 
 const CAMPOS = { id: true, quantity: true, previousStock: true, newStock: true, createdAt: true, createdBy: true, reference: true } as const
 type Fila = Prisma.RawMaterialMovementGetPayload<{ select: typeof CAMPOS }>

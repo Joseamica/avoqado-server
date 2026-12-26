@@ -277,6 +277,16 @@ describe('«¿Es otro?» al ajustar existencias a mano (hz:5b427945:D1 y D2)', (
     })
   })
 
+  it('lo que quitó «Deshacer producción» no cuenta: no se hizo a mano', async () => {
+    const a = await ingrediente()
+    await ajustar(a, nueva({ type: 'ADJUSTMENT', quantity: -2 }))
+    await prisma.rawMaterialMovement.updateMany({
+      where: { rawMaterialId: a.id, quantity: { lt: 0 } },
+      data: { reference: `deshacer-produccion:${categoryId}` },
+    })
+    expect((await ajustar(a, nueva({ type: 'ADJUSTMENT', quantity: -2 }))).status).toBe(200)
+  })
+
   it('🔴 una salida que tomó de dos lotes (dos movimientos) también se reconoce', async () => {
     const a = await ingrediente()
     const salida = nueva({ type: 'ADJUSTMENT', quantity: -12 })
