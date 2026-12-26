@@ -262,7 +262,12 @@ describe('D7 · GET de la liga de la clienta con una cita por pagar', () => {
     await promesa
     expect(next).not.toHaveBeenCalled()
     const pendiente = comoJson(res.json.mock.calls[0][0])
-    expect(firma(pendiente)).toEqual(firma(deHoy))
+    // hz:0f02ba7c:D5: por pagar se puede pagar desde aquí; ya nacida y pagada, no. Los dos valores ya existían.
+    expect([deHoy.depositPayable, pendiente.depositPayable]).toEqual([
+      { ok: false, motivo: 'NOT_REQUESTED' },
+      { ok: true, motivo: null },
+    ])
+    expect(firma({ ...pendiente, depositPayable: null })).toEqual(firma({ ...deHoy, depositPayable: null }))
     expect(pendiente).not.toHaveProperty('reschedule')
     expect(pendiente).toMatchObject({
       confirmationCode: 'RES-ABC123',
