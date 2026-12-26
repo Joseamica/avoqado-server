@@ -57,8 +57,8 @@ it('without a table, by type; another type says «Cuenta»; all of them fit: no 
   ).toBe(
     [
       'Cuentas abiertas de los últimos 7 días en Flautas Coyoacán (corte 14:32): 5.',
-      'A domicilio · desde el mié 11-nov a las 23:59',
-      'Para recoger · hoy 09:00',
+      'Entrega · desde el mié 11-nov a las 23:59',
+      'Recoger · hoy 09:00',
       'En el local · hoy 10:00',
       'Cuenta · hoy 11:00',
       'Para llevar · hoy 12:00',
@@ -80,8 +80,8 @@ it('the count and the list read apart: 3 rows with a total of 2 say «: 3.», ne
     [
       'Cuentas abiertas de los últimos 7 días en Flautas Coyoacán (corte 14:32): 3.',
       'Para llevar · hoy 11:00',
-      'Para recoger · hoy 12:00',
-      'A domicilio · hoy 13:00',
+      'Recoger · hoy 12:00',
+      'Entrega · hoy 13:00',
       'Los montos están en el panel.',
     ].join('\n'),
   ))

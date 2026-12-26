@@ -13654,7 +13654,7 @@
       },
       {
         "pagina": "dashboard/reportes/ver-ventas-por-canal",
-        "sourceRef": "ee9adc0fd6af0d8c859b483d00404379ef91d4c7"
+        "sourceRef": "19a6f8c6686d3e674d7c2d664d18280525afd520"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/reservation.routes.ts": [
@@ -14108,7 +14108,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/salesSummaryCanales.ts": [
       {
         "pagina": "dashboard/reportes/ver-ventas-por-canal",
-        "sourceRef": "ee9adc0fd6af0d8c859b483d00404379ef91d4c7"
+        "sourceRef": "19a6f8c6686d3e674d7c2d664d18280525afd520"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/salesSummaryCobradoPorAdelantado.ts": [
@@ -14118,7 +14118,7 @@
       },
       {
         "pagina": "dashboard/reportes/ver-ventas-por-canal",
-        "sourceRef": "ee9adc0fd6af0d8c859b483d00404379ef91d4c7"
+        "sourceRef": "19a6f8c6686d3e674d7c2d664d18280525afd520"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/salesSummaryPoblacion.ts": [
@@ -15324,7 +15324,7 @@
       },
       {
         "pagina": "dashboard/reportes/ver-ventas-por-canal",
-        "sourceRef": "ee9adc0fd6af0d8c859b483d00404379ef91d4c7"
+        "sourceRef": "19a6f8c6686d3e674d7c2d664d18280525afd520"
       },
       {
         "pagina": "dashboard/reservaciones/agregar-a-lista-de-espera",
@@ -16094,7 +16094,7 @@
       },
       {
         "pagina": "dashboard/reportes/ver-ventas-por-canal",
-        "sourceRef": "ee9adc0fd6af0d8c859b483d00404379ef91d4c7"
+        "sourceRef": "19a6f8c6686d3e674d7c2d664d18280525afd520"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/reservations.json": [
@@ -16462,7 +16462,7 @@
       },
       {
         "pagina": "dashboard/reportes/ver-ventas-por-canal",
-        "sourceRef": "ee9adc0fd6af0d8c859b483d00404379ef91d4c7"
+        "sourceRef": "19a6f8c6686d3e674d7c2d664d18280525afd520"
       },
       {
         "pagina": "dashboard/reservaciones/agregar-a-lista-de-espera",
@@ -17584,7 +17584,7 @@
       },
       {
         "pagina": "dashboard/reportes/ver-ventas-por-canal",
-        "sourceRef": "ee9adc0fd6af0d8c859b483d00404379ef91d4c7"
+        "sourceRef": "19a6f8c6686d3e674d7c2d664d18280525afd520"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reports/components/CambioDelPeriodo.tsx": [
@@ -17602,7 +17602,7 @@
     "avoqado-web-dashboard:src/pages/Reports/components/SalesByChannelSection.tsx": [
       {
         "pagina": "dashboard/reportes/ver-ventas-por-canal",
-        "sourceRef": "ee9adc0fd6af0d8c859b483d00404379ef91d4c7"
+        "sourceRef": "19a6f8c6686d3e674d7c2d664d18280525afd520"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reports/salesByCategoryAreas.ts": [

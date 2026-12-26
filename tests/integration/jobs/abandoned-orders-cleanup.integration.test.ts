@@ -10,6 +10,8 @@
  *   npx jest --selectProjects=integration --runInBand --runTestsByPath tests/integration/jobs/abandoned-orders-cleanup.integration.test.ts
  */
 import '../../__helpers__/integration-setup'
+import { randomUUID } from 'crypto'
+import type { OrderType } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { AbandonedOrdersCleanupJob } from '@/jobs/abandoned-orders-cleanup.job'
 
@@ -28,12 +30,25 @@ let organizationId: string
 let venueId: string
 const job = new AbandonedOrdersCleanupJob()
 
-async function orden(clave: string, extra: Partial<{ type: 'TAKEOUT' | 'DINE_IN'; createdAt: Date; updatedAt: Date }> = {}) {
+async function orden(
+  clave: string,
+  extra: Partial<{
+    type: OrderType
+    createdAt: Date
+    updatedAt: Date
+    payLater: boolean
+    externalId: string
+    tableId: string
+  }> = {},
+) {
   const creada = await prisma.order.create({
     data: {
       venueId,
       orderNumber: `ABAND-${clave}-${Date.now()}`,
       type: extra.type ?? 'TAKEOUT',
+      payLater: extra.payLater ?? null,
+      externalId: extra.externalId ?? null,
+      tableId: extra.tableId ?? null,
       status: 'PENDING',
       paymentStatus: 'PENDING',
       subtotal: 0,
@@ -99,6 +114,7 @@ afterAll(async () => {
   await prisma.terminalPaymentRequest.deleteMany({ where: { venueId } })
   await prisma.payment.deleteMany({ where: { venueId } })
   await prisma.order.deleteMany({ where: { venueId } })
+  await prisma.table.deleteMany({ where: { venueId } })
   await prisma.venue.deleteMany({ where: { id: venueId } })
   await prisma.organization.deleteMany({ where: { id: organizationId } })
   await prisma.$disconnect()
@@ -133,6 +149,39 @@ describe('limpieza de órdenes abandonadas', () => {
     for (const id of [conRenglon, conCobro, reciente, tocada, deMesa, enTerminal, fallidaSinCodigo, rechazoDelBanco]) {
       expect(await existe(id)).toBe(true)
     }
+  })
+
+  it('🔴 hz:0dc01bdd:D2: una MESA vacía marcada «Para llevar» en la tablet no se borra; la misma sin mesa, sí', async () => {
+    // La mesa nace PENDING y DINE_IN; «Acciones › Cumplimiento» la pasa a TAKEOUT sin quitarle la mesa (`updateOrderDetails`).
+    const mesa = await prisma.table.create({ data: { venueId, number: 'D2-L', capacity: 4, qrCode: randomUUID() } })
+    const hace31 = new Date(Date.now() - 31 * 60 * 1000)
+    const deMesa = await orden('d2-mesa-para-llevar', { tableId: mesa.id, createdAt: hace31, updatedAt: hace31 })
+    const sinMesa = await orden('d2-sin-mesa', { createdAt: hace31, updatedAt: hace31 })
+
+    await job.cleanupNow()
+
+    expect(await existe(deMesa)).toBe(true)
+    expect(await existe(sinMesa)).toBe(false)
+  })
+
+  it('🔴 hz:0dc01bdd:D2: la venta de Cobrar «En el local» que quedó vacía se borra como la de antes; una mesa vacía, con mesa o zafada, no', async () => {
+    const deCobrar = await orden('d2-cobrar', { type: 'DINE_IN', payLater: false, externalId: randomUUID() })
+    const paraRecoger = await orden('d2-recoger', { type: 'PICKUP', payLater: false, externalId: randomUUID() })
+    const mesa = await prisma.table.create({ data: { venueId, number: 'D2', capacity: 4, qrCode: randomUUID() } })
+    const deMesa = await orden('d2-mesa', { type: 'DINE_IN', tableId: mesa.id })
+    const deMesaConTodo = await orden('d2-mesa-con-todo', {
+      type: 'DINE_IN',
+      tableId: mesa.id,
+      payLater: false,
+      externalId: randomUUID(),
+    })
+    const zafada = await orden('d2-zafada', { type: 'DINE_IN' })
+    const separada = await orden('d2-separada', { type: 'DINE_IN', payLater: false })
+
+    await job.cleanupNow()
+
+    for (const id of [deCobrar, paraRecoger]) expect(await existe(id)).toBe(false)
+    for (const id of [deMesa, deMesaConTodo, zafada, separada]) expect(await existe(id)).toBe(true)
   })
 
   it('una LÁPIDA de admisión (FAILED + REJECTED_…) prueba que no hubo cobro: no protege a la orden abandonada', async () => {

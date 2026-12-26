@@ -12,6 +12,7 @@ import { devolverCanjesDeVentaAnuladaEnTx } from '../services/shared/orderCancel
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
 import { utcTs } from '../utils/sqlDates'
 import { devolverUsosDeCuentaQueSeBorraEnTx } from '../services/shared/usoDelDescuento'
+import { SQL_ES_VENTA_DE_COBRAR } from '../services/shared/ventaDeCobrar'
 import { premioEsComboSql } from '../services/wallet/ventaConCombo'
 import {
   aprobadoVinculadoDeLaFilaSql,
@@ -31,9 +32,12 @@ import type { TxConReintento } from '../utils/serializableRetry'
  * prueba que ese cobro nunca se creó. Va DENTRO de la selección: una orden protegida no puede ocupar el lote y atorar para
  * siempre a las que sí están abandonadas. El `IS NOT NULL` no es adorno: un FAILED sin código debe proteger, y sin él el
  * `NOT (…)` de un NULL la dejaría pasar.
+ *
+ * hz:0dc01bdd:D2: además de lo «para llevar», la venta de Cobrar que la TPV nueva guarda «En el local». Con mesa, nunca: la tablet deja
+ * marcar una mesa «Para llevar», y vacía es una mesa recién abierta.
  */
 const abandonada = (threshold: Date): Prisma.Sql => Prisma.sql`
-  o.type = 'TAKEOUT' AND o.status = 'PENDING' AND o."paymentStatus" = 'PENDING'
+  (o.type = 'TAKEOUT' OR ${SQL_ES_VENTA_DE_COBRAR}) AND o."tableId" IS NULL AND o.status = 'PENDING' AND o."paymentStatus" = 'PENDING'
   AND o."createdAt" < ${utcTs(threshold)} AND o."updatedAt" < ${utcTs(threshold)}
   AND NOT EXISTS (SELECT 1 FROM "OrderItem" i WHERE i."orderId" = o.id)
   AND NOT EXISTS (SELECT 1 FROM "Payment" p WHERE p."orderId" = o.id)

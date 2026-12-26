@@ -2,6 +2,7 @@ import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppE
 import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '../../utils/serializableRetry'
 import { ORDER_LOCK_WAIT_BUDGET } from '../shared/paymentShiftClaim'
+import { esVentaDeCobrar } from '../shared/ventaDeCobrar'
 
 /**
  * 🔴 hz:e82938e1:D36 (DINERO, ventas abiertas). «Cobrar» de la TPV crea la venta en el SERVIDOR al ir a cobrar
@@ -13,7 +14,7 @@ import { ORDER_LOCK_WAIT_BUDGET } from '../shared/paymentShiftClaim'
  * `cancelarCuentaSinCobrar`): mismo orden de candados, retira comandas, suelta vales, devuelve canjes y usos de descuentos con tope
  * (D24), y el apartado del cupón se libera solo (cuenta únicamente ventas no canceladas). Encima, candados de EVIDENCIA, porque
  * aquí no hay una persona revisando:
- *  - sólo una venta de Cobrar: TPV, para llevar, sin mesa, sin pedido en línea, y declarada «para cobrarse en el momento»
+ *  - sólo una venta de Cobrar (`esVentaDeCobrar`): TPV, sin mesa, sin pedido en línea, y declarada «para cobrarse en el momento»
  *    (`payLater = false`, que sólo manda la TPV nueva). Un «Pagar después» (`true`) o una venta de una TPV vieja (`null`) es o
  *    puede ser una cuenta abierta A PROPÓSITO: no se toca.
  *  - la creó ESTA terminal (`Order.terminalId` = la terminal del token): otra terminal no anula lo que no abrió.
@@ -50,22 +51,12 @@ export interface QuienRetira {
 }
 
 /** La regla de «venta de Cobrar» sobre lo que se leyó (antes y otra vez bajo el candado). */
-function exigirVentaDeCobrar(venta: {
-  source: string
-  type: string
-  tableId: string | null
-  onlineOrder: { id: string } | null
-  payLater: boolean | null
-}): void {
-  const esDeCobrar = venta.source === 'TPV' && venta.type === 'TAKEOUT' && !venta.tableId && !venta.onlineOrder && venta.payLater === false
-  if (!esDeCobrar) throw new BadRequestError(MENSAJE_NO_ES_DE_COBRAR, 'NO_ES_VENTA_DE_COBRAR')
+function exigirVentaDeCobrar(venta: VentaLeida): void {
+  if (!esVentaDeCobrar(venta) || venta.onlineOrder || venta.payLater !== false)
+    throw new BadRequestError(MENSAJE_NO_ES_DE_COBRAR, 'NO_ES_VENTA_DE_COBRAR')
 }
 
-type VentaLeida = {
-  source: string
-  type: string
-  tableId: string | null
-  payLater: boolean | null
+type VentaLeida = Parameters<typeof esVentaDeCobrar>[0] & {
   terminalId: string | null
   createdAt: Date
   onlineOrder: { id: string } | null
@@ -76,6 +67,7 @@ const SELECT_DE_LA_VENTA = {
   type: true,
   tableId: true,
   payLater: true,
+  externalId: true,
   terminalId: true,
   createdAt: true,
   onlineOrder: { select: { id: true } },

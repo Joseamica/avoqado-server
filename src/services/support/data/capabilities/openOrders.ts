@@ -15,8 +15,8 @@ import { lastDaysStart } from '../params'
 /** Una cuenta sin mesa se nombra por su tipo; un tipo fuera de la lista, «Cuenta». */
 const BY_TYPE: Partial<Record<OrderType, string>> = {
   TAKEOUT: 'Para llevar',
-  DELIVERY: 'A domicilio',
-  PICKUP: 'Para recoger',
+  DELIVERY: 'Entrega',
+  PICKUP: 'Recoger',
   DINE_IN: 'En el local',
 }
 

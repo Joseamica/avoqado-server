@@ -273,6 +273,8 @@ export function buildOrdersWhereClause(venueId: string, filters?: OrderFilters):
     const realTypes = filters.types.filter(t => t !== FAST_TYPE_FILTER)
     if (realTypes.length === filters.types.length) {
       whereClause.type = { in: filters.types }
+      // hz:0dc01bdd:D2: un pago rápido se guarda TAKEOUT, pero la lista le dice «Venta sin productos»: «Para llevar» no lo trae.
+      whereClause.orderNumber = { not: { startsWith: FAST_ORDER_NUMBER_PREFIX } }
     } else {
       const orTypes: any[] = [{ orderNumber: { startsWith: FAST_ORDER_NUMBER_PREFIX } }]
       if (realTypes.length > 0) orTypes.push({ type: { in: realTypes } })

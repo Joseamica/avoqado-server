@@ -11,6 +11,7 @@ import { scheduleJob } from '../observability/jobContext'
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
 import { utcTs } from '../utils/sqlDates'
 import { ORDER_LOCK_WAIT_BUDGET } from '../services/shared/paymentShiftClaim'
+import { LLAVE_DE_COBRAR, SQL_ES_VENTA_DE_COBRAR } from '../services/shared/ventaDeCobrar'
 import { aprobadoVinculadoDeLaFilaSql } from '../services/tpv/evidenciaPositivaSql'
 
 /**
@@ -20,11 +21,11 @@ import { aprobadoVinculadoDeLaFilaSql } from '../services/tpv/evidenciaPositivaS
  *
  * Qué anula (NUNCA borra: los renglones y la bitácora quedan como rastro), y sólo si TODO se cumple, otra vez bajo el candado y
  * ANTES de escribir nada:
- *  - venta de Cobrar: `source = TPV`, `type = TAKEOUT`, sin mesa, sin reserva, sin pedido en línea, y con la llave de Cobrar: el
- *    UUID que `CheckoutViewModel` manda a `createOrderWithItems` desde la TPV 2.8.2 (en campo, 2.10 o más). Sin llave o con otra
- *    es de otro flujo y se queda: la cuenta que nace al SEPARAR una cuenta (sin llave), cripto (sin llave), una reserva, `local_…`
- *    (la libreta legacy de «Órdenes»), `giftcard:`, `exchange:`, `pay-later:` (Codex r3 #2 y r4 #1; la pasada por los 29 creadores
- *    de ventas está en el anexo de la promesa);
+ *  - venta de Cobrar (`services/shared/ventaDeCobrar.ts`: la TPV vieja la guarda `TAKEOUT`, la nueva `DINE_IN`), sin mesa, sin
+ *    reserva, sin pedido en línea, y con la llave de Cobrar: el UUID que `CheckoutViewModel` manda a `createOrderWithItems` desde la
+ *    TPV 2.8.2 (en campo, 2.10 o más). Sin llave o con otra es de otro flujo y se queda: la cuenta que nace al SEPARAR una cuenta (sin
+ *    llave), cripto (sin llave), una reserva, `local_…` (la libreta legacy de «Órdenes»), `giftcard:`, `exchange:`, `pay-later:`
+ *    (Codex r3 #2 y r4 #1; la pasada por los 29 creadores de ventas está en el anexo de la promesa);
  *  - `PENDING` / `PENDING`, con productos;
  *  - SIN cliente (ni `customerId` ni `OrderCustomer`) y sin `payLater = true`: un «Pagar después» de la TPV siempre lleva cliente
  *    (`CheckoutViewModel.createPayLaterOrder` lo exige), así que una con cliente puede ser una cuenta abierta A PROPÓSITO;
@@ -106,9 +107,6 @@ const LOTE = 100
 /** ENSAYO: cuántos negocios van al log, uno por línea (los de más ventas); el total siempre es de todos. */
 const NEGOCIOS_EN_EL_LOG = 500
 
-/** La llave de Cobrar: `UUID.randomUUID()` de la TPV (`CheckoutViewModel`, desde 2.8.2). Sin llave NO es de Cobrar (Codex r4 #1). */
-export const LLAVE_DE_COBRAR = '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-
 /**
  * La regla completa. Se usa al elegir y, otra vez, con la venta tomada y antes de escribir nada (`comprobarBajoElCandado`): una
  * edición entre la elección y el candado (nombre, nota, otro estado) mueve `updatedAt` o `status` y la venta se queda (Codex r3 #3).
@@ -129,7 +127,7 @@ export const LLAVE_DE_COBRAR = '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}
  * `sinDesenlace` es `unresolvedFinancialOutcomeSql('r')`; se pasa de afuera porque su módulo arrastra los sockets de la terminal.
  */
 const abandonadaDeCobrar = (umbral: Date, sinDesenlace: Prisma.Sql, aprobadoDelBanco: Prisma.Sql): Prisma.Sql => Prisma.sql`
-  ((o.source = 'TPV' AND o.type = 'TAKEOUT' AND o.status = 'PENDING'
+  ((${SQL_ES_VENTA_DE_COBRAR} AND o.status = 'PENDING'
     AND o."customerId" IS NULL
     AND NOT EXISTS (SELECT 1 FROM "OrderCustomer" oc WHERE oc."orderId" = o.id)
     AND NOT EXISTS (SELECT 1 FROM "TerminalPaymentRequest" r WHERE r."venueId" = o."venueId" AND r."orderId" = o.id))

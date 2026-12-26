@@ -14,11 +14,11 @@ import logger from '@/config/logger'
 import { getContext } from '@/observability/executionContext'
 import {
   CAMINO_LIMPIEZA_COBRAR,
-  LLAVE_DE_COBRAR,
   modoDeLaLimpiezaDeCobrar,
   VentasCobrarAbandonadasJob,
   type Candidata,
 } from '@/jobs/ventas-cobrar-abandonadas.job'
+import { LLAVE_DE_COBRAR } from '@/services/shared/ventaDeCobrar'
 
 const { logAction } = require('@/services/dashboard/activity-log.service')
 
@@ -235,6 +235,8 @@ describe('VentasCobrarAbandonadasJob', () => {
     for (const pieza of [
       `o.source = 'TPV'`,
       `o.type = 'TAKEOUT'`,
+      // hz:0dc01bdd:D2: la TPV nueva guarda «En el local»; sólo con las dos señas de Cobrar, o caería una cuenta de mesa zafada.
+      `OR (o."payLater" = false AND o."externalId" ~*`,
       `o."tableId" IS NULL`,
       `o."reservationId" IS NULL`,
       `o."externalId" ~*`,
