@@ -82,6 +82,7 @@ import * as refundController from '../controllers/dashboard/refund.dashboard.con
 import * as exchangeController from '../controllers/dashboard/exchange.dashboard.controller'
 import { listExchangesSchema, reviewExchangeSchema, getExchangeSchema } from '../schemas/dashboard/exchange.dashboard.schema'
 import * as productController from '../controllers/dashboard/product.dashboard.controller'
+import { getTimezoneByLocation } from '../controllers/dashboard/zonaHoraria.dashboard.controller'
 import * as reviewController from '../controllers/dashboard/review.dashboard.controller'
 import * as rolePermissionController from '../controllers/dashboard/rolePermission.controller'
 import * as permissionSetController from '../controllers/dashboard/permissionSet.controller'
@@ -360,6 +361,7 @@ import {
 } from '../schemas/dashboard/team.schema'
 import { createTestPaymentSchema, getTestPaymentsSchema } from '../schemas/dashboard/testing.schema'
 import { generateActivationCodeSchema } from '../schemas/activation.schema'
+import { zonaHorariaQuerySchema } from '../schemas/dashboard/zonaHoraria.schema'
 import {
   createVenueSchema,
   listVenuesQuerySchema,
@@ -8284,6 +8286,38 @@ router.get(
  *       401: { $ref: '#/components/responses/UnauthorizedError' }
  */
 router.get('/product-types', authenticateTokenMiddleware, productController.getAllProductTypesHandler)
+
+// Cada consulta le cuesta a Avoqado (Google): tope por persona, no por IP.
+const timezoneRateLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: req => `timezone:${(req as any).authContext?.userId ?? req.ip ?? 'unknown'}`,
+})
+
+/**
+ * @openapi
+ * /api/v1/dashboard/timezone:
+ *   get:
+ *     tags: [Venues]
+ *     summary: Zona horaria IANA de unas coordenadas (al elegir una dirección)
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - { in: query, name: latitude, required: true, schema: { type: number, minimum: -90, maximum: 90 } }
+ *       - { in: query, name: longitude, required: true, schema: { type: number, minimum: -180, maximum: 180 } }
+ *     responses:
+ *       200:
+ *         description: La zona, o null si no se pudo saber
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 timezone: { type: string, nullable: true, example: America/Tijuana }
+ *       401: { $ref: '#/components/responses/UnauthorizedError' }
+ */
+router.get('/timezone', authenticateTokenMiddleware, timezoneRateLimiter, validateRequest(zonaHorariaQuerySchema), getTimezoneByLocation)
 
 // ==========================================
 // TEAM MANAGEMENT ROUTES
