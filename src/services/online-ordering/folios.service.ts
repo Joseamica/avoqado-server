@@ -86,8 +86,7 @@ const TOPE_DE_SALIDAS = 200
  * Decisión 18: el ÚNICO paso de pagado a «Por entregar». Bajo el candado de la orden (`casTransitionInTx`, `kind: 'ACCEPT'`): CAS
  * `PENDING_ACCEPTANCE → ACCEPTED` con su hora estimada y la cuenta `PENDING → CONFIRMED` (nunca reabre una cerrada; así una cuenta
  * pagada que siguió en PENDING no queda escondida). Un folio sin pagar da `PAYMENT_REQUIRED` (la puerta de T2).
- * La marca de cocina va en la escritura de la cuenta; si la cuenta ya estaba cerrada por el cobro (la TPV la deja COMPLETED), va
- * aparte, mientras no esté cancelada. Nunca duplica: el armado sólo toma renglones sin comanda (`kitchenTicketAuthoring`).
+ * La marca de cocina la pone la transición, también si la cuenta ya estaba cerrada por el cobro (la TPV la deja COMPLETED).
  * `requiresAcceptance` se lee antes del candado a propósito: nunca cambia (P1).
  * Shake al salir (hz:a5bfc2b4:D1): uno de salida puede quedar esperando su hora; repetir este paso lo suelta (`yaMismo`, sin esperarla).
  */
@@ -113,12 +112,6 @@ export async function prepararFolioPagadoEnTx(
     yaMismo: a.yaMismo,
   })
   const sinPreparar = r.r === 'OK' && r.onlineStatus !== OnlineOrderStatus.ACCEPTED
-  if (r.r === 'OK' && a.marcarCocina && !r.orderWritten && !sinPreparar) {
-    await tx.order.updateMany({
-      where: { id: a.orderId, venueId: a.venueId, status: { notIn: [OrderStatus.CANCELLED, OrderStatus.DELETED] } },
-      data: { kitchenPendingAt: r.now },
-    })
-  }
   // hz:433063d4:D18: un folio sólo de paquetes queda «Entregado» y sin marca de cocina (no hay comanda que armar ni que el barrido
   // retome): se quita la que la escritura de arriba pudo poner. Uno de salida que espera su hora o que se devolvió, igual: la suya la
   // puso el cobro.
@@ -237,8 +230,7 @@ export function trasCerrarFolioEnCero(
     )
   }
   if (c.cas.r !== 'OK') return
-  announceAccepted({ venueId: i.venueId, orderId: i.orderId, staffId: i.staffId, minutes: i.minutes, marcarCocina: false }, c.cas)
-  if (i.marcarCocina && c.cas.onlineStatus === OnlineOrderStatus.ACCEPTED) void armarComandasTrasCommit(i.venueId, i.orderId, 'ROUND')
+  announceAccepted(i, c.cas)
 }
 
 /** `prepararFolioPagadoEnTx` en su transacción y, tras el commit, los avisos de una aceptación y el armado de la comanda. */
@@ -286,21 +278,18 @@ export async function prepararFolioPagado(i: {
   // transacción): aquí la liberación de siempre con el banco. 3B: sin esperarla, porque esto corre dentro de las lecturas de la caja
   // y de la bandeja; nunca lanza y, si Stripe no contesta, el conciliador libera todo RELEASING.
   if (r.releaseChargeId) void releaseCharge(r.releaseChargeId)
-  // Con OK la cuenta quedó marcada (en su escritura o aparte): se arma aquí, también cuando la cuenta no se escribió.
-  const result = announceAccepted(
+  return announceAccepted(
     {
       venueId: i.venueId,
       orderId: i.orderId,
       staffId: i.staffId,
       minutes,
-      marcarCocina: false,
+      marcarCocina,
       bitacoraEnTx: i.autorizacion?.requerido,
       yaMismo: i.yaMismo,
     },
     r,
   )
-  if (marcarCocina && r.onlineStatus === OnlineOrderStatus.ACCEPTED) void armarComandasTrasCommit(i.venueId, i.orderId, 'ROUND')
-  return result
 }
 
 /**
