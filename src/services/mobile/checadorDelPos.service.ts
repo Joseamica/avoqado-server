@@ -43,7 +43,7 @@ interface Quien {
 }
 
 /** Los rechazos que la caja reintenta (otra checada puede venir en camino); los demás van a «Por revisar» y a la bitácora. */
-const SE_REINTENTAN = new Set(['YA_TIENE_ENTRADA', 'ENTRADA_NO_ENCONTRADA', 'ENTRADA_SE_ENCIMA', 'SIN_DESCANSO', 'CHECADA_EN_PROCESO'])
+const SE_REINTENTAN = new Set(['YA_TIENE_ENTRADA', 'ENTRADA_NO_ENCONTRADA', 'ENTRADA_SE_ENCIMA', 'CHECADA_EN_PROCESO'])
 
 /** La firma con que ESTE aparato subirá las checadas de la persona que se acaba de identificar; sólo si ya está registrado en la sucursal. */
 export async function firmaParaLaCaja(venueId: string, staffId: string, deviceUid: string | undefined): Promise<string | undefined> {
@@ -162,10 +162,10 @@ async function registrarEntrada(
  * horas del turno se recalculan. Un turno que cerró una persona no se toca.
  *
  * Son una línea de tiempo de «me fui» y «regresé», no parejas: la misma persona marca en dos tablets sin internet, en la PAX o dos veces, y
- * suben en cualquier orden. Por eso (Codex c1 a c3):
- * - «me fui» corta al que siga sin regreso; dentro de uno que ya tiene su regreso, no cambia nada;
- * - «regresé» termina el último que empezó antes de esa hora; si ya tenía regreso, vale el primero de los dos;
- * - ninguno se rechaza por lo que haya subido antes: da los mismos minutos suba quien suba primero.
+ * suben en cualquier orden. Por eso ninguno se rechaza ni se descarta por lo que haya subido antes (Codex c1 a c3):
+ * - «me fui» parte el descanso en el que cae (la segunda mitad se queda con el regreso que ya tenía) o empieza uno hasta la siguiente marca;
+ * - «regresé» termina el descanso en el que cae; si no cae en ninguno, o si ése ya tenía un regreso más tarde, la marca que sobra se guarda como
+ *   un descanso de cero minutos a esa hora: ahí termina un «me fui» que suba después.
  */
 async function registrarDescanso(
   q: Quien,
@@ -217,42 +217,40 @@ async function registrarDescanso(
     if (cierre && (!e.autoClockOut || tocada > limiteDeUnCierre(e.clockInTime, e.venue.timezone, cierre, e.limiteOlvidada))) {
       throw yaTieneSalida(cierre)
     }
-    // Sin regreso: nadie lo terminó, lo terminó el sistema al cerrar el turno, o sólo lo cortó el que empezó después.
+    // Sin regreso: nadie lo terminó, o lo terminó el sistema al cerrar el turno.
     const abierto = (b: Descanso) => b.endTime === null || (cierre !== null && terminadoPorElSistema(b, cierre))
-    const cortado = (b: Descanso) => !b.llaveFin && e.breaks.some(o => o.startTime.getTime() === b.endTime?.getTime())
-    /** El último que empezó a esa hora o antes. */
-    const enEl = (hora: Date) => e.breaks.filter(b => b.startTime <= hora).pop()
-    const cambia = (b: Descanso, endTime: Date) => e.breaks.map(o => (o === b ? { ...b, endTime } : o))
-    let hora: Date
+    // Con la red lenta, el fin de un descanso de segundos se calcula antes que su propio inicio: no termina el de antes.
+    const suInicio = !esInicio && descanso ? e.breaks.find(b => b.id === descanso || b.llaveInicio === descanso)?.startTime : undefined
+    const hora = marcaCreible(suInicio && suInicio > tocada ? suInicio : tocada, e.clockInTime)
+    if (!hora) throw new ValidationError('El descanso es antes que la entrada.', 'DESCANSO_ANTES_DE_ENTRADA')
 
-    if (tipo === 'INICIO_DESCANSO') {
-      const creible = marcaCreible(tocada, e.clockInTime)
-      if (!creible) throw new ValidationError('El descanso es antes que la entrada.', 'DESCANSO_ANTES_DE_ENTRADA')
-      hora = creible
-      const antes = enEl(hora)
-      const sinRegreso = !!antes && (abierto(antes) || cortado(antes))
-      if (antes && !sinRegreso && antes.endTime! > hora) {
-        return { timeEntryId: e.id, repetida: true, hora: antes.startTime.toISOString() }
-      }
-      const siguiente = e.breaks.find(b => b.startTime > hora)?.startTime
-      const nuevo = { startTime: hora, endTime: siguiente ?? (cierre && (cierre > hora ? cierre : hora)) }
-      const loCorta = sinRegreso && (antes.endTime === null || antes.endTime > hora)
-      await guardarEnLaChecada(tx, e, [...(loCorta ? cambia(antes, hora) : e.breaks), nuevo])
-      if (loCorta) await tx.timeEntryBreak.update({ where: { id: antes.id }, data: { endTime: hora } })
-      await tx.timeEntryBreak.create({ data: { timeEntryId: e.id, llaveInicio: llave, horaDelAparato: delAparato, ...nuevo } })
+    const antes = e.breaks.filter(b => b.startTime <= hora).pop()
+    const dentro = antes && (abierto(antes) || antes.endTime! > hora) ? antes : undefined
+    const siguiente = e.breaks.find(b => b.startTime > hora)?.startTime
+    /** El «regresé» con que terminaba el descanso que esta hora parte. No se pierde: el de la PAX, que no trae llave, lleva la de su fila. */
+    const regreso =
+      dentro && !abierto(dentro) && dentro.endTime!.getTime() !== siguiente?.getTime()
+        ? { endTime: dentro.endTime!, llaveFin: dentro.llaveFin ?? dentro.id }
+        : undefined
+    const nuevos: { startTime: Date; endTime: Date | null; llaveInicio?: string; llaveFin?: string }[] = []
+    let corte: { endTime: Date; llaveFin: string | null } | undefined
+    if (esInicio) {
+      corte = dentro && { endTime: hora, llaveFin: null }
+      const fin = regreso ?? { endTime: siguiente ?? (cierre && (cierre > hora ? cierre : hora)) }
+      nuevos.push({ startTime: hora, llaveInicio: llave, ...fin })
     } else {
-      // Con la red lenta, el fin de un descanso de segundos se calcula antes que su propio inicio: no termina el de antes.
-      const suInicio = e.breaks.find(b => b.id === descanso || (descanso && b.llaveInicio === descanso))?.startTime
-      hora = suInicio && suInicio > tocada ? suInicio : tocada
-      const suyo = enEl(hora)
-      if (!suyo) throw new ConflictError('No estabas en descanso a esa hora.', 'SIN_DESCANSO')
-      if (!abierto(suyo) && suyo.endTime! <= hora) return { timeEntryId: e.id, repetida: true, hora: suyo.endTime!.toISOString() }
-      await guardarEnLaChecada(tx, e, cambia(suyo, hora))
+      corte = dentro && { endTime: hora, llaveFin: llave }
+      if (!dentro) nuevos.push({ startTime: hora, endTime: hora, llaveFin: llave })
+      if (regreso) nuevos.push({ startTime: regreso.endTime, ...regreso })
+    }
+    await guardarEnLaChecada(tx, e, [...e.breaks.map(b => (b === dentro ? { ...b, ...corte } : b)), ...nuevos])
+    if (dentro) {
       await tx.timeEntryBreak.update({
-        where: { id: suyo.id },
-        data: { endTime: hora, llaveFin: llave, ...(delAparato && { horaDelAparato: true }) },
+        where: { id: dentro.id },
+        data: { ...corte, ...(!esInicio && delAparato && { horaDelAparato: true }) },
       })
     }
+    for (const n of nuevos) await tx.timeEntryBreak.create({ data: { timeEntryId: e.id, horaDelAparato: delAparato, ...n } })
     return { timeEntryId: e.id, repetida: false, hora: hora.toISOString() }
   })
   anotarCierres(cerradas)
