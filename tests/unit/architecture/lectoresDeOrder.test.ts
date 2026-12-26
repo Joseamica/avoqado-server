@@ -164,6 +164,7 @@ const LECTORES: Inventario = {
   'services/moneyCases/casosDelVigilante.ts': 'FINANCIERO: casos de dinero',
   'services/moneyCases/clientesEliminadosConDinero.ts': 'FINANCIERO: casos de dinero',
   'services/moneyCases/pagadosSinLlegada.ts': 'FINANCIERO: casos de dinero',
+  'services/negocios/productosDelPanel.ts': 'FINANCIERO: lo más vendido de varias sucursales, igual a «Ventas por artículo»',
   'services/negocios/ventasPorSucursal.ts': 'FINANCIERO: ventas de varias sucursales, iguales al Inicio y al Resumen de ventas',
   'services/onboarding/demoCleanup.service.ts': 'NO-APLICA: borra datos de demostración',
   'services/online-ordering/folios.service.ts':
