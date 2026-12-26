@@ -307,7 +307,17 @@ export interface ExistingRefundedItem {
   traeFraccion?: true
 }
 
-interface RefundedItemSnapshot {
+/** Una devolución que salió de varios cobros de la misma cuenta, como la guarda cada una de sus filas (hz:801a9cf9:D2). */
+export interface RefundGroup {
+  /** El cobro desde el que se pidió: con él y la llave se reconoce el reenvío. */
+  routePaymentId: string
+  totalCents: number
+  /** Lo que le quedó por devolver al cobro de la ruta (lo que contesta el reenvío). */
+  routeRemainingAfterCents: number
+  parts: Array<{ paymentId: string; saleCents: number; tipCents: number }>
+}
+
+export interface RefundedItemSnapshot {
   orderItemId: string
   quantity: number
   /** Lo del PRODUCTO, sin su parte del servicio: lo que comparan la factura, la comisión y los reportes contra lo que cobró el producto. */
@@ -322,7 +332,7 @@ interface RefundedItemSnapshot {
   lineQuantity?: number
 }
 
-interface RefundTransactionResult {
+export interface RefundTransactionResult {
   /** «Regresa lo que salió menos lo que ya regresó» (28-oct): lo anotado en la transacción; se aplica después del commit. */
   regreso: Regreso | null
   refundPaymentId: string
@@ -851,6 +861,8 @@ function camposDeSemanticaDada(m: RefundMoneySemantics) {
  * `issueRefund` lo llama con los defaults de siempre (`NONE` · `CLAIM_LIVE` · `MANUAL`).
  */
 interface WriteRefundBase {
+  /** hz:801a9cf9:D2: la devolución repartida de la que esta fila es una parte. */
+  refundGroup?: RefundGroup
   /** Lo que concedió la autorización de la entrada (`IssueRefundInput.permisoConcedido`). */
   permisoConcedido?: PermisoDeReembolso
   /** Fecha contable de una operación compuesta; ausente conserva el reloj del reembolso ordinario. */
@@ -1281,6 +1293,7 @@ export async function writeRefundInTx(
         // El dashboard la omite si va vacía (así ha sido siempre); el ajuste del proveedor la lleva
         // SIEMPRE, aunque vaya vacía (spec [N-24]: sólo bajó la propina, o el retiro no está acreditado).
         refundedItems: refundedItems.length > 0 || provenance === 'PROVIDER_ADJUSTMENT' ? refundedItems : undefined,
+        ...(input.refundGroup ? { refundGroup: input.refundGroup } : {}),
         // hz:433063d4:D18: la marca de los asientos de la puerta (la lee `devolucionesDelFolio[].deLaPuerta`). Sólo estos dos la ponen.
         ...(input.paquete ? { dePaquete: 'PUERTA' } : input.dePuerta ? { dePaquete: 'POR_FUERA' } : {}),
         // Sólo `true` cuando el decremento inline realmente ganó el claim. El backfill
@@ -1454,20 +1467,141 @@ export async function writeRefundInTx(
   }
 }
 
+/**
+ * Qué productos se devuelven y cuánto cobró cada uno, bajo el candado de la cuenta. La venta devuelta es Σ (`amountCents` +
+ * `serviceChargeCents`). `ventaCents` es la venta contra la que se mide el servicio en %: la del cobro, o la de todos los cobros de la
+ * cuenta en una devolución repartida (hz:801a9cf9:D2). `enEsteCobro` sólo afina el texto de «ya se devolvió en otro cobro».
+ */
+export async function articulosADevolverEnTx(
+  tx: Prisma.TransactionClient,
+  p: {
+    venueId: string
+    original: { venueId: string; orderId: string; source: string | null }
+    items: RefundItemInput[]
+    ventaCents: number
+    enEsteCobro?: Map<string, ExistingRefundedItem>
+  },
+): Promise<RefundedItemSnapshot[]> {
+  const refundedItems: RefundedItemSnapshot[] = []
+  const orderItemIds = p.items.map(i => i.orderItemId)
+  const orderItems = await tx.orderItem.findMany({
+    where: { id: { in: orderItemIds }, orderId: p.original.orderId },
+    select: {
+      id: true,
+      productId: true,
+      productName: true,
+      quantity: true,
+      orderPromotionId: true,
+      creditPackId: true,
+    },
+  })
+
+  if (orderItems.length !== orderItemIds.length) {
+    throw new BadRequestError('One or more orderItemIds do not belong to this payment order')
+  }
+  // hz:433063d4:D18: el renglón de un paquete sólo sale por «Devolver paquete». Va antes de las demás revisiones (promoción,
+  // atribución, cantidades) para que el texto sea siempre el de la puerta.
+  if (orderItems.some(o => o.creditPackId)) throw errorDePaquete('PACK_MONEY_RESERVED')
+  // hz:4e5813dd:D4: lo que retiró la app lo registra su ajuste, también si todavía viene en camino.
+  const retirosDeLaApp = await retirosQueRegistraLaApp(tx, p.original)
+  if (orderItems.some(o => retirosDeLaApp.has(o.id))) {
+    throw new BadRequestError('Ese producto ya lo retiró la app: su descuento se registra solo.')
+  }
+
+  // C2 A-R1/A-R2: lo que cobró cada renglón (el mismo cargador que usan las pantallas), leído bajo el candado del cobro.
+  const cobrado = await leerDevolvibleDeLaOrden(tx, p.original.orderId, p.ventaCents)
+  // Una promoción se reembolsa completa o nada: se evalúa contra TODAS las
+  // líneas de la orden, no sólo las seleccionadas.
+  assertRefundableLines(cobrado.renglones, orderItemIds)
+  // A-R3: si no se puede decir cuánto cobró cada artículo, no se adivina: se devuelve por importe. Nunca de más.
+  if (!cobrado.atribuible || orderItems.some(o => !cobrado.cobradoCents.has(o.id))) {
+    throw new BadRequestError(cobrado.motivo ?? NO_SE_PUEDE_POR_ARTICULOS.SIN_ARTICULO, 'REFUND_ITEMS_NOT_ATTRIBUTABLE')
+  }
+  // Ronda 1 (I1): lo ya devuelto de cada artículo se cuenta sobre TODA la orden —todas las devoluciones de todos sus cobros—, no
+  // sólo las de este cobro: en una cuenta dividida un artículo se devolvía una vez por COBRO. Sin candado nuevo: la Orden ya está
+  // bloqueada FOR UPDATE antes que el cobro (`bloquearCobroParaReembolso` → `lockExistingOrderForPayment`), así que ningún otro cobro
+  // de esta cuenta devuelve en medio. La lectura (con tope y sin filtro de `status`) es `refundedItemsOfOrder`; lo fija una prueba.
+  const devueltoEnLaOrden = await refundedItemsOfOrder(tx, p.venueId, p.original.orderId)
+
+  for (const req of p.items) {
+    const orderItem = orderItems.find(o => o.id === req.orderItemId)!
+    const refundQty = req.quantity ?? orderItem.quantity
+    const yaEnLaOrden = devueltoEnLaOrden.get(orderItem.id)
+    const alreadyRefundedQty = yaEnLaOrden?.quantity ?? 0
+    const enEsteCobro = p.enEsteCobro?.get(orderItem.id)
+
+    if (refundQty <= 0) {
+      throw new BadRequestError(`Invalid refund quantity ${refundQty} for item ${orderItem.id}`)
+    }
+    // D6 (hz:b315a89d:D6): piezas completas, porque `OrderItem.quantity` es entera. Con 0.5 se devolvía media pieza y quedaba media por
+    // devolver. Un artículo que ya traía una fracción guardada se devuelve como siempre: por importe volvería a deberse (D19).
+    if (!Number.isSafeInteger(refundQty) && !yaEnLaOrden?.traeFraccion && !enEsteCobro?.traeFraccion) {
+      throw new BadRequestError('Los productos se devuelven por piezas completas. Para devolver sólo una parte, hazlo por importe.')
+    }
+    if (refundQty > orderItem.quantity) {
+      throw new BadRequestError(`Invalid refund quantity ${refundQty} for item ${orderItem.id} (ordered ${orderItem.quantity})`)
+    }
+    assertPromotionLineFullQuantity(orderItem as any, refundQty)
+    if (alreadyRefundedQty + refundQty > orderItem.quantity) {
+      // Ronda 1 (I1): si lo que falta lo devolvió OTRO cobro de la misma cuenta, se dice así.
+      if (alreadyRefundedQty > (enEsteCobro?.quantity ?? 0)) {
+        const nombre = orderItem.productName ? ` («${orderItem.productName}»)` : ''
+        const quedan = Math.max(0, orderItem.quantity - alreadyRefundedQty)
+        throw new BadRequestError(
+          `Este producto${nombre} ya se devolvió en otro cobro de la misma cuenta; quedan ${quedan} de ${orderItem.quantity} por devolver.`,
+        )
+      }
+      const nombre = orderItem.productName ? ` («${orderItem.productName}»)` : ''
+      throw new BadRequestError(
+        `No se pueden devolver ${refundQty} de este producto${nombre}: sólo quedan ${orderItem.quantity - alreadyRefundedQty} de ${orderItem.quantity} por devolver.`,
+      )
+    }
+
+    // A-R2: lo que cobraron las unidades devueltas (neto de su descuento y de su parte de los de la cuenta), no el bruto.
+    const lineChargedCents = cobrado.cobradoCents.get(orderItem.id)!
+    // Ronda 1 (I1, M3): y nunca más que lo cobrado del renglón menos lo ya devuelto de él en la orden (otro cobro, o una devolución
+    // bruta de antes de A, ya se llevó su parte). hz:28d26371:D3: con su parte del servicio en %.
+    const { productoCents: lineRefundCents, servicioCents } = devueltoDeLasPiezas({
+      cobradoCents: lineChargedCents,
+      servicioCents: cobrado.servicioCents.get(orderItem.id) ?? 0,
+      cantidad: orderItem.quantity,
+      desde: alreadyRefundedQty,
+      piezas: refundQty,
+      yaProductoCents: yaEnLaOrden?.amountCents ?? 0,
+      yaServicioCents: yaEnLaOrden?.serviceChargeCents ?? 0,
+    })
+    refundedItems.push({
+      orderItemId: orderItem.id,
+      quantity: refundQty,
+      amountCents: lineRefundCents,
+      amount: centsToNumber(lineRefundCents),
+      ...(servicioCents > 0 ? { serviceChargeCents: servicioCents } : {}),
+      productName: orderItem.productName,
+      productId: orderItem.productId,
+      // A cuánto estaba el renglón al devolver: la comisión necesita saber si subió de precio después del cobro (`comisionPorRenglon.ts`).
+      lineChargedCents,
+      lineQuantity: orderItem.quantity,
+    })
+  }
+  return refundedItems
+}
+
 /** Lo que `issueRefund` leyó y comprobó ANTES de la transacción, para devolver un cobro dentro de ella. */
-interface AntesDeDevolver {
+export interface AntesDeDevolver {
   hasItems: boolean
   requestHash: string | null
   originalOrder: { orderId: string | null; processorId: string | null }
   raizPrevista: string | null
   existingAttempt: (db: Pick<Prisma.TransactionClient, 'payment'>) => Promise<IssueRefundResult | null>
+  /** hz:801a9cf9:D2: este cobro es UNA parte de una devolución repartida: sus renglones ya vienen calculados sobre toda la cuenta. */
+  parte?: { refundedItems: RefundedItemSnapshot[]; refundGroup: RefundGroup }
 }
 
 /** Devuelve UN cobro: candados → llave → reglas → importe → turno, fila y efectos encolados, todo en la transacción de quien llama. */
-async function devolverUnCobroEnTx(
+export async function devolverUnCobroEnTx(
   tx: TxConReintento,
   input: IssueRefundInput,
-  { hasItems, requestHash, originalOrder, raizPrevista, existingAttempt }: AntesDeDevolver,
+  { hasItems, requestHash, originalOrder, raizPrevista, existingAttempt, parte }: AntesDeDevolver,
 ): Promise<RefundTransactionResult | { replayResult: IssueRefundResult }> {
   // Saldo a favor: «primer-sobre» es SIEMPRE el primer candado de su transacción (S2), antes de Orders, Payments, sobres y turno.
   if (input.aSaldoAFavor) await tomarCandadoPrimerSobreSiHaceFaltaEnTx(tx, input.venueId)
@@ -1567,107 +1701,17 @@ async function devolverUnCobroEnTx(
   const refundedItems: RefundedItemSnapshot[] = []
 
   if (hasItems) {
-    const orderItemIds = input.items!.map(i => i.orderItemId)
-    const orderItems = await tx.orderItem.findMany({
-      where: { id: { in: orderItemIds }, orderId: original.orderId },
-      select: {
-        id: true,
-        productId: true,
-        productName: true,
-        quantity: true,
-        orderPromotionId: true,
-        creditPackId: true,
-      },
-    })
-
-    if (orderItems.length !== orderItemIds.length) {
-      throw new BadRequestError('One or more orderItemIds do not belong to this payment order')
-    }
-    // hz:433063d4:D18: el renglón de un paquete sólo sale por «Devolver paquete». Va antes de las demás revisiones (promoción,
-    // atribución, cantidades) para que el texto sea siempre el de la puerta.
-    if (orderItems.some(o => o.creditPackId)) throw errorDePaquete('PACK_MONEY_RESERVED')
-    // hz:4e5813dd:D4: lo que retiró la app lo registra su ajuste, también si todavía viene en camino.
-    const retirosDeLaApp = await retirosQueRegistraLaApp(tx, original)
-    if (orderItems.some(o => retirosDeLaApp.has(o.id))) {
-      throw new BadRequestError('Ese producto ya lo retiró la app: su descuento se registra solo.')
-    }
-
-    // C2 A-R1/A-R2: lo que cobró cada renglón (el mismo cargador que usan las pantallas), leído bajo el candado del cobro.
-    const cobrado = await leerDevolvibleDeLaOrden(tx, original.orderId, toCents(original.amount))
-    // Una promoción se reembolsa completa o nada: se evalúa contra TODAS las
-    // líneas de la orden, no sólo las seleccionadas.
-    assertRefundableLines(cobrado.renglones, orderItemIds)
-    // A-R3: si no se puede decir cuánto cobró cada artículo, no se adivina: se devuelve por importe. Nunca de más.
-    if (!cobrado.atribuible || orderItems.some(o => !cobrado.cobradoCents.has(o.id))) {
-      throw new BadRequestError(cobrado.motivo ?? NO_SE_PUEDE_POR_ARTICULOS.SIN_ARTICULO, 'REFUND_ITEMS_NOT_ATTRIBUTABLE')
-    }
-    // Ronda 1 (I1): lo ya devuelto de cada artículo se cuenta sobre TODA la orden —todas las devoluciones de todos sus cobros—, no
-    // sólo las de este cobro: en una cuenta dividida un artículo se devolvía una vez por COBRO. Sin candado nuevo: la Orden ya está
-    // bloqueada FOR UPDATE antes que el cobro (`bloquearCobroParaReembolso` → `lockExistingOrderForPayment`), así que ningún otro cobro
-    // de esta cuenta devuelve en medio. La lectura (con tope y sin filtro de `status`) es `refundedItemsOfOrder`; lo fija una prueba.
-    const devueltoEnLaOrden = await refundedItemsOfOrder(tx, input.venueId, original.orderId)
-
-    for (const req of input.items!) {
-      const orderItem = orderItems.find(o => o.id === req.orderItemId)!
-      const refundQty = req.quantity ?? orderItem.quantity
-      const yaEnLaOrden = devueltoEnLaOrden.get(orderItem.id)
-      const alreadyRefundedQty = yaEnLaOrden?.quantity ?? 0
-      const enEsteCobro = refundedItemsByOrderItemId.get(orderItem.id)
-
-      if (refundQty <= 0) {
-        throw new BadRequestError(`Invalid refund quantity ${refundQty} for item ${orderItem.id}`)
-      }
-      // D6 (hz:b315a89d:D6): piezas completas, porque `OrderItem.quantity` es entera. Con 0.5 se devolvía media pieza y quedaba media por
-      // devolver. Un artículo que ya traía una fracción guardada se devuelve como siempre: por importe volvería a deberse (D19).
-      if (!Number.isSafeInteger(refundQty) && !yaEnLaOrden?.traeFraccion && !enEsteCobro?.traeFraccion) {
-        throw new BadRequestError('Los productos se devuelven por piezas completas. Para devolver sólo una parte, hazlo por importe.')
-      }
-      if (refundQty > orderItem.quantity) {
-        throw new BadRequestError(`Invalid refund quantity ${refundQty} for item ${orderItem.id} (ordered ${orderItem.quantity})`)
-      }
-      assertPromotionLineFullQuantity(orderItem as any, refundQty)
-      if (alreadyRefundedQty + refundQty > orderItem.quantity) {
-        // Ronda 1 (I1): si lo que falta lo devolvió OTRO cobro de la misma cuenta, se dice así.
-        if (alreadyRefundedQty > (enEsteCobro?.quantity ?? 0)) {
-          const nombre = orderItem.productName ? ` («${orderItem.productName}»)` : ''
-          const quedan = Math.max(0, orderItem.quantity - alreadyRefundedQty)
-          throw new BadRequestError(
-            `Este producto${nombre} ya se devolvió en otro cobro de la misma cuenta; quedan ${quedan} de ${orderItem.quantity} por devolver.`,
-          )
-        }
-        const nombre = orderItem.productName ? ` («${orderItem.productName}»)` : ''
-        throw new BadRequestError(
-          `No se pueden devolver ${refundQty} de este producto${nombre}: sólo quedan ${orderItem.quantity - alreadyRefundedQty} de ${orderItem.quantity} por devolver.`,
-        )
-      }
-
-      // A-R2: lo que cobraron las unidades devueltas (neto de su descuento y de su parte de los de la cuenta), no el bruto.
-      const lineChargedCents = cobrado.cobradoCents.get(orderItem.id)!
-      // Ronda 1 (I1, M3): y nunca más que lo cobrado del renglón menos lo ya devuelto de él en la orden (otro cobro, o una devolución
-      // bruta de antes de A, ya se llevó su parte). hz:28d26371:D3: con su parte del servicio en %.
-      const { productoCents: lineRefundCents, servicioCents } = devueltoDeLasPiezas({
-        cobradoCents: lineChargedCents,
-        servicioCents: cobrado.servicioCents.get(orderItem.id) ?? 0,
-        cantidad: orderItem.quantity,
-        desde: alreadyRefundedQty,
-        piezas: refundQty,
-        yaProductoCents: yaEnLaOrden?.amountCents ?? 0,
-        yaServicioCents: yaEnLaOrden?.serviceChargeCents ?? 0,
-      })
-      refundCents += lineRefundCents + servicioCents
-      refundedItems.push({
-        orderItemId: orderItem.id,
-        quantity: refundQty,
-        amountCents: lineRefundCents,
-        amount: centsToNumber(lineRefundCents),
-        ...(servicioCents > 0 ? { serviceChargeCents: servicioCents } : {}),
-        productName: orderItem.productName,
-        productId: orderItem.productId,
-        // A cuánto estaba el renglón al devolver: la comisión necesita saber si subió de precio después del cobro (`comisionPorRenglon.ts`).
-        lineChargedCents,
-        lineQuantity: orderItem.quantity,
-      })
-    }
+    refundedItems.push(
+      ...(parte?.refundedItems ??
+        (await articulosADevolverEnTx(tx, {
+          venueId: input.venueId,
+          original,
+          items: input.items!,
+          ventaCents: toCents(original.amount),
+          enEsteCobro: refundedItemsByOrderItemId,
+        }))),
+    )
+    refundCents = refundedItems.reduce((suma, item) => suma + item.amountCents + (item.serviceChargeCents ?? 0), 0)
 
     // 🔴 La propina que el cajero eligió devolver («Incluir propina») va ENCIMA de los
     // artículos: los artículos son venta y la propina va aparte, como en Square y Toast.
@@ -1913,6 +1957,7 @@ async function devolverUnCobroEnTx(
     provenance: 'MANUAL',
     bloqueado: cobro,
     ...(input.paquete ? { paquete: input.paquete } : {}),
+    ...(parte ? { refundGroup: parte.refundGroup } : {}),
     ...(input.platformFeeRefundCents !== undefined ? { platformFeeRefundCents: input.platformFeeRefundCents } : {}),
     // Con saldo a favor el destino ya está dicho: la venta de la máquina «sin escoger» no se vuelve efectivo del cajón.
     devolverCon: saldo ? undefined : devolverConEfectivo(original, input.refundMethod),
@@ -1949,7 +1994,7 @@ async function devolverUnCobroEnTx(
   // bajo el candado de la orden; el elegido para reponer vuelve al estante (topado por lo que falta) y el otro no. Antes se
   // reponía fuera de la transacción sin mirar lo que ya había regresado por la terminal o por un cambio.
   const regreso =
-    replay || !original.orderId || refundedItems.length === 0
+    replay || !original.orderId || !refundedItems.some(item => item.quantity > 0)
       ? null
       : await anotarRegresoDeArticulosEnTx(tx, {
           venueId: input.venueId,
@@ -1997,7 +2042,12 @@ async function devolverUnCobroEnTx(
 }
 
 /** Lo que sigue a una devolución ya guardada: caja, sello, inventario, recibo, costo, bitácora. Nada de esto puede revertirla. */
-async function trasDevolverUnCobro(input: IssueRefundInput, result: RefundTransactionResult): Promise<IssueRefundResult> {
+export async function trasDevolverUnCobro(
+  input: IssueRefundInput,
+  result: RefundTransactionResult,
+  /** De una devolución repartida: su primera fila la anota completa en la bitácora; las demás no la repiten. */
+  grupo?: { totalCents: number; parts: RefundGroup['parts']; anota: boolean },
+): Promise<IssueRefundResult> {
   // D649 segunda vuelta: la sesión de vales estaba tomada por otra caja al reabrir el saldo; se sube ahora, ya sin la cuenta. Sin
   // `await`: espera a que esa otra transacción termine. No lanza.
   if (result.saldoReabierto?.sesionDeValesOcupada)
@@ -2124,24 +2174,26 @@ async function trasDevolverUnCobro(input: IssueRefundInput, result: RefundTransa
   // audit screen reads ONLY ActivityLog). Fire-and-forget, OUTSIDE the tx — a
   // logging failure must never roll back or fail the refund itself. Mirrors the
   // REFUND_CREATED action written by the TPV + mobile refund services.
-  void logAction({
-    staffId: input.staffId ?? null,
-    venueId: input.venueId,
-    action: 'REFUND_CREATED',
-    entity: 'Payment',
-    entityId: result.refundPaymentId,
-    data: {
-      amount: centsToNumber(result.refundAmountCents), // pesos (major units), NOT cents
-      reason: input.reason,
-      originalPaymentId: result.originalPaymentId,
-      note: input.note ?? null,
-      refundedItemCount: result.refundedItems.length,
-      refundMethod: input.aSaldoAFavor ? 'STORE_CREDIT' : (input.refundMethod ?? null),
-      originalMethod: result.originalMethod,
-      ...(result.rootPaymentId ? { rootPaymentId: result.rootPaymentId } : {}),
-      source: 'DASHBOARD',
-    },
-  })
+  if (grupo?.anota !== false)
+    void logAction({
+      staffId: input.staffId ?? null,
+      venueId: input.venueId,
+      action: 'REFUND_CREATED',
+      entity: 'Payment',
+      entityId: result.refundPaymentId,
+      data: {
+        amount: centsToNumber(grupo?.totalCents ?? result.refundAmountCents), // pesos (major units), NOT cents
+        ...(grupo ? { parts: grupo.parts } : {}),
+        reason: input.reason,
+        originalPaymentId: result.originalPaymentId,
+        note: input.note ?? null,
+        refundedItemCount: result.refundedItems.length,
+        refundMethod: input.aSaldoAFavor ? 'STORE_CREDIT' : (input.refundMethod ?? null),
+        originalMethod: result.originalMethod,
+        ...(result.rootPaymentId ? { rootPaymentId: result.rootPaymentId } : {}),
+        source: 'DASHBOARD',
+      },
+    })
 
   // D19: la cuenta todavía debía y este reembolso devolvió un abono: vuelve a deberse. Se audita aparte (el dueño lo busca así).
   if (result.saldoReabierto?.reabre) {
