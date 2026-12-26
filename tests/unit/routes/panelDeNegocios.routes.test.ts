@@ -32,8 +32,9 @@ const VENUES = [
   name: v.id,
   slug: v.id,
   organization: { name: v.organizationId },
-  timezone: 'America/Mexico_City',
-  currency: 'MXN',
+  // `a2`, en otra zona y otra moneda: con `a1` empatan, y el orden decidiría cuál va primero.
+  timezone: v.id === 'a2' ? 'America/Tijuana' : 'America/Mexico_City',
+  currency: v.id === 'a2' ? 'USD' : 'MXN',
   status: 'ACTIVE',
 }))
 const orgDe = (venueId: string) => VENUES.find(v => v.id === venueId)!.organizationId
@@ -128,6 +129,19 @@ it('venueIds acota; uno que no es suyo: 403 y ninguna cifra', async () => {
   }
   sesion = { userId: 'superadmin', orgId: A, venueId: 'a1', role: 'SUPERADMIN' }
   await sinCifras(`/organizations/${A}/panel?venueIds=b1`)
+})
+
+it('venueIds repetidas o en otro orden: la misma respuesta, no un 403', async () => {
+  for (const url of [MIS_NEGOCIOS, `/organizations/${A}/panel`]) {
+    const [normal, ...otras] = await Promise.all(
+      ['a1,a2', 'a2,a1', 'a2,a1,a2', ' a1 ,a1,,a2'].map(ids => ver(url).query({ venueIds: ids })),
+    )
+    expect(normal.body.data).toMatchObject({ venuesTotal: 2, totals: [{ currency: 'MXN' }, { currency: 'USD' }] })
+    for (const otra of otras) {
+      expect(otra.status).toBe(200)
+      expect({ ...otra.body.data, asOf: '' }).toEqual({ ...normal.body.data, asOf: '' })
+    }
+  }
 })
 
 it('sesión de POS, de terminal, de soporte y «Ver como»: 403 en my-businesses', async () => {
