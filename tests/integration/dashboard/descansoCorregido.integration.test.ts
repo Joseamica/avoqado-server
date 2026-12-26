@@ -202,6 +202,15 @@ describe('no deja', () => {
     expect((await leer(e.id)).breaks[0].startTime).toEqual(new Date(cdmx('09:00').getTime() + 30_000))
   })
 
+  it('se guarda lo que se ve: con el inicio marcado a las 14:00:33, de 14:00 a 14:30 son 30 minutos', async () => {
+    const inicio = new Date(cdmx('14:00').getTime() + 33_000)
+    const e = await jornada([[inicio, null]], { clockOutTime: null, status: 'ON_BREAK', totalHours: null, breakMinutes: 0 })
+    await corregir(e, [inicio, cdmx('14:30')])
+    const quedo = await leer(e.id)
+    expect(quedo.breaks[0]).toMatchObject({ startTime: cdmx('14:00'), endTime: cdmx('14:30') })
+    expect(quedo.notes).toContain('14:00 a 14:30 (antes 14:00, sin terminar)')
+  })
+
   it('nadie corrige el suyo, y uno de otro negocio no existe aquí', async () => {
     const e = await jornada([OLVIDADO])
     await expect(corregir(e, null, { actorStaffId: m.ana })).rejects.toMatchObject({ statusCode: 403, code: 'SELF_VALIDATION_FORBIDDEN' })

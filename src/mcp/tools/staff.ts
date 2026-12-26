@@ -467,7 +467,7 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
       if (!confirm || Number.isNaN(+visto)) {
         const nombre = `${b.timeEntry.staff.firstName} ${b.timeEntry.staff.lastName}`.trim()
         const f = (d: Date | null) => (d ? DateTime.fromJSDate(d, { zone }).toFormat('dd/MM/yyyy HH:mm') : 'sin terminar')
-        const antes = `${f(b.startTime)} a ${f(b.endTime)}`
+        const antes = b.endTime ? `${f(b.startTime)} a ${f(b.endTime)}` : `${f(b.startTime)}, sin terminar`
         const despues = remove ? 'sin ese descanso' : `${f(inicio)} a ${f(fin)}`
         return text({
           ok: false,

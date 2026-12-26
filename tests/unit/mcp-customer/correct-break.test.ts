@@ -47,7 +47,7 @@ it('primero enseña de quién, cómo estaba y cómo queda; al confirmar se escri
   const vista = await pide(pedido)
   expect(vista).toMatchObject({
     requiresConfirmation: true,
-    preview: { persona: 'Raúl Prueba', antes: '15/12/2026 14:00 a sin terminar', despues: '15/12/2026 14:00 a 15/12/2026 14:30' },
+    preview: { persona: 'Raúl Prueba', antes: '15/12/2026 14:00, sin terminar', despues: '15/12/2026 14:00 a 15/12/2026 14:30' },
   })
   expect(await pide({ ...pedido, confirm: true })).toMatchObject({ requiresConfirmation: true }) // sin decir qué vio, se enseña otra vez
   expect(mockCorregir).not.toHaveBeenCalled()
@@ -60,7 +60,7 @@ it('primero enseña de quién, cómo estaba y cómo queda; al confirmar se escri
     timeEntryId: 'te1',
     breakId: 'b1',
     visto: VISTO,
-    despues: { startTime: INICIO, endTime: FIN }, // el inicio que no se tocó conserva sus segundos
+    despues: { startTime: INICIO, endTime: FIN }, // el servicio lo guarda al minuto
     motivo: 'Olvidó terminarlo',
     actorStaffId: 'gerente-1',
     source: 'customer-mcp',

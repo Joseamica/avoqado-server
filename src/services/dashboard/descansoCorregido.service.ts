@@ -12,6 +12,7 @@ import { DEFAULT_TIMEZONE } from '../../utils/datetime'
 import { candadosDeSusChecadas } from './checadaAgregada.service'
 
 const MINUTO = 60_000
+const alMinuto = (d: Date) => new Date(Math.floor(+d / MINUTO) * MINUTO)
 /** `TimeEntry.totalHours` es Decimal(5,2). */
 const MAX_HORAS = 999.99
 
@@ -78,9 +79,10 @@ export async function corregirDescanso(params: {
 
     const hasta = e.clockOutTime ?? ahora
     const otros = e.breaks.filter(b => b.id !== breakId)
-    // La pantalla no enseña los segundos: si por ellos pisa menos de un minuto la entrada o la orilla de otro descanso, empieza o
-    // termina ahí. Nunca se guardan dos encimados: Nómina restaría ese pedazo dos veces.
-    const nuevo = despues && { ...despues }
+    // La pantalla no enseña los segundos, así que se guarda al minuto lo que el gerente ve: de 11:00 a 11:30 son 30. Si por eso pisa
+    // menos de un minuto la entrada o la orilla de otro descanso, empieza o termina ahí. Nunca se guardan dos encimados: Nómina
+    // restaría ese pedazo dos veces.
+    const nuevo = despues && { startTime: alMinuto(despues.startTime), endTime: alMinuto(despues.endTime) }
     if (nuevo) {
       if (nuevo.startTime < e.clockInTime && +e.clockInTime - +nuevo.startTime < MINUTO) nuevo.startTime = e.clockInTime
       for (const b of otros) {
@@ -100,7 +102,7 @@ export async function corregirDescanso(params: {
 
     const zone = e.venue.timezone || DEFAULT_TIMEZONE
     const local = (d: Date, f = 'HH:mm') => DateTime.fromJSDate(d, { zone }).toFormat(f)
-    const texto = (t: Tramo) => `${local(t.startTime)} a ${t.endTime ? local(t.endTime) : 'sin terminar'}`
+    const texto = (t: Tramo) => `${local(t.startTime)}${t.endTime ? ` a ${local(t.endTime)}` : ', sin terminar'}`
     if (nuevo) {
       if (nuevo.endTime <= nuevo.startTime) {
         throw new BadRequestError('El fin del descanso tiene que ser después de su inicio.', 'FIN_ANTES_DEL_INICIO')
