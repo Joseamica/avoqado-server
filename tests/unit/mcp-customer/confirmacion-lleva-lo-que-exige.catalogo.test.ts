@@ -22,7 +22,11 @@ jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
     deliveryChannelLink: { findFirst: (...a: unknown[]) => mockLink(...a) },
-    payment: { findFirst: async () => ({ id: 'p1', method: 'CASH', cashMachineRef: null }), findUnique: async () => null },
+    payment: {
+      findFirst: async () => ({ id: 'p1', orderId: 'o1', method: 'CASH', cashMachineRef: null }),
+      findUnique: async () => null,
+      findMany: async () => [{ id: 'r9' }],
+    },
     exchangeCreditLink: { findFirst: async () => null },
     venueSettings: { findUnique: async () => null },
   },
@@ -118,7 +122,12 @@ describe('refund_order_items por el catálogo real', () => {
     const vista = await c.call('refund_order_items', { ...pedido, ...extra })
     expect(vista.requiresConfirmation).toBe(true)
     expect(vista.preview.parts).toEqual(parts)
-    expect(vista.confirmationArguments).toEqual({ ...pedido, ...extra, parts })
+    expect(vista.confirmationArguments).toEqual({
+      ...pedido,
+      ...extra,
+      parts,
+      devolucionesVistas: ['r9'],
+    })
     expect(mockRefund).not.toHaveBeenCalled()
 
     const r = await c.call('refund_order_items', {
@@ -129,7 +138,13 @@ describe('refund_order_items por el catálogo real', () => {
 
     expect(r.ok).toBe(true)
     expect(mockRefund).toHaveBeenCalledTimes(1)
-    expect(mockRefund).toHaveBeenCalledWith(expect.objectContaining({ parts, idempotencyKey: pedido.idempotencyKey }))
+    expect(mockRefund).toHaveBeenCalledWith(
+      expect.objectContaining({
+        parts,
+        covers: (extra as { covers?: string[] }).covers,
+        idempotencyKey: pedido.idempotencyKey,
+      }),
+    )
   })
 
   it('con partes distintas de las que se vieron no devuelve nada', async () => {

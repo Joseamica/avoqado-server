@@ -9,6 +9,8 @@ import prisma from '@/utils/prismaClient'
 import { type McpScope, resolveScope } from '@/mcp/scope'
 import { registerDeliveryChannelTools } from '@/mcp/tools/deliveryChannels'
 import { registerPaymentTools } from '@/mcp/tools/payments'
+import { recordRefund } from '@/services/tpv/refund.tpv.service'
+import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
 import { rappiAdapter } from '@/services/delivery-channels/providers/rappi/rappi.adapter'
 import { conectarPorElCatalogo } from '../../__helpers__/mcp-por-el-catalogo'
 import {
@@ -101,4 +103,54 @@ it('🔴 devolver un producto pagado en dos cobros: sale cada peso de donde se v
 
   await confirmar()
   expect(await devuelto()).toEqual(esperado)
+})
+
+const porTerminal = (originalPaymentId: string) =>
+  recordRefund(
+    m.venueId,
+    {
+      venueId: m.venueId,
+      originalPaymentId,
+      amount: 50000,
+      reason: 'CUSTOMER_REQUEST',
+      isPartialRefund: false,
+      currency: 'MXN',
+      idempotencyKey: `${m.key}-terminal`,
+    } as never,
+    m.owner,
+  )
+const porImporte = (_tarjeta: string, paymentId: string) =>
+  issueRefund({ venueId: m.venueId, paymentId, amount: 50000, reason: 'OTHER', staffId: m.owner, idempotencyKey: `${m.key}-importe` })
+
+// Codex r1 #1. En los dos casos las `parts` salen iguales: sólo la lista de devoluciones de la cuenta lo distingue.
+it.each([
+  ['la terminal, a la tarjeta', porTerminal],
+  ['la caja, por importe en efectivo', porImporte],
+])('🔴 si %s ya devolvió ese dinero DESPUÉS de la vista previa, confirmar no lo devuelve otra vez', async (nombre, devolverEnMedio) => {
+  const general = await categoria(m)
+  const orderId = await orden(m, { subtotal: 1700, renglones: [500, 1200].map(precio => ({ precio, categoryId: general })) })
+  const [efectivo, tarjeta] = [await cobro(m, orderId, 1200, {}), await cobro(m, orderId, 500, {})]
+  await prisma.payment.update({ where: { id: tarjeta }, data: { method: 'CREDIT_CARD', source: 'TPV', maskedPan: '411111******4242' } })
+  const { id: orderItemId } = await prisma.orderItem.findFirstOrThrow({ where: { orderId, unitPrice: 500 } })
+  const pedido = {
+    venueId: m.venueId,
+    paymentId: efectivo,
+    idempotencyKey: `llave-en-medio-${nombre.length}`,
+    items: [{ orderItemId, quantity: 1 }],
+    reason: 'returned_goods',
+  }
+  const confirmar = (v: any) =>
+    c.call('refund_order_items', { ...v.confirmationArguments, confirm: true, confirmationToken: v.confirmationToken })
+
+  const vista = await c.call('refund_order_items', pedido)
+  expect(vista.preview.total).toBe(500)
+  await devolverEnMedio(tarjeta, efectivo)
+
+  expect(await confirmar(vista)).toMatchObject({ ok: false, code: 'PACK_NEW_REFUND' })
+  expect(await prisma.payment.count({ where: { orderId, type: 'REFUND' } })).toBe(1)
+
+  // Con otra vista previa, que ya la vio, sí se puede devolver (era por otra cosa).
+  const otra = await c.call('refund_order_items', pedido)
+  expect(otra.parts).toEqual(vista.parts)
+  expect(await confirmar(otra)).toMatchObject({ ok: true })
 })
