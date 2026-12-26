@@ -6,7 +6,7 @@ category: ordenes
 task: cambiar-o-quitar-articulos-del-carrito
 requiredPermissions: []
 sourceRepo: avoqado-android
-sourceRef: 7da52f21ca19b485fee61ff0f582573d3cecb010
+sourceRef: fix/descuento-con-parte-cobrada
 keywords:
   - cambiar cantidad
   - quitar producto del carrito
@@ -33,6 +33,11 @@ keywords:
   - quitar vale
   - eliminar artículo
   - anular artículos
+  - lo que falta por cobrar no se quita
+  - no me deja quitar el producto
+  - ya tiene un cobro parcial
+  - vaciar una venta con un pago
+  - no me deja restaurar el carrito guardado
 ---
 
 ## Antes de empezar
@@ -61,6 +66,9 @@ En *Cobrar*, con productos en el carrito. En el teléfono, toca antes *Ver carri
 - Si al quitar algo de un vale dice «No hay conexión con Avoqado y no pudimos confirmar el cambio. Revisa la cuenta e inténtalo otra vez.», espera a que vuelva el internet y hazlo otra vez: repetirlo no quita de más. Los vales necesitan internet.
 - En un producto vendido por peso no sale *Cantidad*: quítalo y vuelve a pesarlo.
 - Si aparece «No se puede vaciar», la venta de vales ya tiene un abono: cobra su saldo pendiente para terminarla.
+- Si aparece «Esta venta ya tiene un cobro parcial: lo que falta por cobrar no se quita, sólo lo que agregaste después. Cobra su saldo pendiente.», ya se cobró una parte de esa venta: lo que falta no se quita ni se le baja la cantidad; lo que agregaste después, sí. Cobra lo que falta. En la versión 2.25.87 y anteriores sí se quitaba y la venta quedaba debiendo: revísala en *Más* › *Cuentas* y actualiza la app.
+- Si al vaciar el carrito dice «Esta venta ya tiene un cobro parcial y faltan $…», cobra primero lo que falta. Si la vacías, queda debiendo en *Más* › *Cuentas* y desde ahí no se puede cobrar el resto: hazlo sólo si el cliente ya no lo va a pagar.
+- Si al restaurar un carrito guardado dice «Esta venta ya tiene un cobro parcial: cobra primero su saldo pendiente y después restaura el carrito guardado.», termina de cobrar la venta que está en el carrito y luego toca *Restaurar* otra vez.
 - Si aparece «El descuento «…» tiene tope de usos y no se puede poner en un vale: emite el vale sin ese descuento.» o «…no se puede usar en una venta con vales: quítalo de ese producto para cobrar.», quita del carrito el producto que lleva ese descuento y agrégalo otra vez sin él: un descuento con tope de usos no entra en una venta con vales.
 - Una venta con vales se cobra aunque un producto marque 0 o menos en inventario: el inventario queda en negativo, como en cualquier venta. Pide a un encargado que registre la entrada cuando llegue la mercancía.
 - Si al emitir un vale aparece «No hay existencia suficiente de "…". Disponible: …; requerida: ….», tu negocio aparta la existencia al emitir el vale: baja la cantidad, o pide a un encargado que registre la entrada en el inventario y vuelve a emitirlo.
