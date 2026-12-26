@@ -426,6 +426,7 @@ export async function clockOut(params: ClockOutParams) {
 
 /** `TimeEntry.totalHours` es Decimal(5,2). */
 const MAX_HORAS = 999.99
+const DESCANSOS_POR_PAGINA = 1000
 
 /** Lo que se necesita de una entrada abierta para cerrarla. */
 export interface EntradaPorCerrar {
@@ -480,20 +481,26 @@ export async function cerrarEntrada(
     const fin = b.startTime > clockOutTime ? b.startTime : clockOutTime
     await db.timeEntryBreak.updateMany({ where: { id: b.id, endTime: null }, data: { endTime: fin } })
   }
-  // 3. Las horas, con los descansos como quedaron.
-  // ponytail: el tope sólo está porque ninguna lectura va sin él; para pasarlo harían falta 2,400 descansos al día durante 41 días.
-  const breaks = await db.timeEntryBreak.findMany({
-    where: { timeEntryId: entrada.id },
-    select: { startTime: true, endTime: true },
-    take: 100_000,
-  })
-  // Cada descanso cuenta sólo lo que cae dentro del turno: ni lo que otro POS escribió después de la hora de salida (código r4 #31)
-  // ni lo anterior a una entrada que un celular adelantado dejó más tarde (hz:47a60776:D1).
-  const breakMinutes = breaks.reduce((total, brk) => {
-    const fin = Math.min((brk.endTime ?? clockOutTime).getTime(), clockOutTime.getTime())
-    const inicio = Math.max(brk.startTime.getTime(), entrada.clockInTime.getTime())
-    return total + Math.max(0, fin - inicio) / 60_000
-  }, 0)
+  // 3. Las horas, con TODOS los descansos como quedaron (por páginas: ninguno se pierde en silencio). Cada uno cuenta sólo lo que cae
+  // dentro del turno: ni lo que otro POS escribió después de la hora de salida (código r4 #31) ni lo anterior a una entrada que un
+  // celular adelantado dejó más tarde (hz:47a60776:D1).
+  let breakMinutes = 0
+  for (let cursor: string | undefined; ; ) {
+    const pagina = await db.timeEntryBreak.findMany({
+      where: { timeEntryId: entrada.id },
+      select: { id: true, startTime: true, endTime: true },
+      orderBy: { id: 'asc' },
+      take: DESCANSOS_POR_PAGINA,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+    })
+    for (const brk of pagina) {
+      const fin = Math.min((brk.endTime ?? clockOutTime).getTime(), clockOutTime.getTime())
+      const inicio = Math.max(brk.startTime.getTime(), entrada.clockInTime.getTime())
+      breakMinutes += Math.max(0, fin - inicio) / 60_000
+    }
+    if (pagina.length < DESCANSOS_POR_PAGINA) break
+    cursor = pagina[pagina.length - 1].id
+  }
   const totalMinutes = (clockOutTime.getTime() - entrada.clockInTime.getTime()) / 60_000
   // Nunca negativas (un celular de campo puede mandar su entrada un poco adelantada) ni más de lo que cabe en la columna: un turno
   // abierto hace más de 41 días también se tiene que poder cerrar.

@@ -245,10 +245,12 @@ export async function clockOut(params: ClockOutParams) {
 
   // La MISMA cuenta y el mismo candado del POS (hz:47a60776:D1): primero toma la checada y sólo entonces termina el descanso y suma las
   // horas. Antes terminaba el descanso por fuera y, si el cierre automático ganaba, su hora ya había cambiado.
+  // Y sólo ESE turno: el que estaba abierto al llegar. Si mientras espera el candado se cerró y la persona ya entró otra vez, el nuevo no
+  // se toca (la TPV no dice cuál quería cerrar).
+  const abiertaAhora = { staffId, venueId, status: { in: [TimeEntryStatus.CLOCKED_IN, TimeEntryStatus.ON_BREAK] } }
+  const pedida = await prisma.timeEntry.findFirst({ where: abiertaAhora, select: { id: true } })
   const cierre = await conCandadoDeEntrada(venueId, staffId, async tx => {
-    const abierta = await tx.timeEntry.findFirst({
-      where: { staffId, venueId, status: { in: [TimeEntryStatus.CLOCKED_IN, TimeEntryStatus.ON_BREAK] } },
-    })
+    const abierta = pedida && (await tx.timeEntry.findFirst({ where: { ...abiertaAhora, id: pedida.id } }))
     if (!abierta) return null
     if (!(await cerrarEntrada(tx, abierta, { clockOutTime: new Date(), checkOutPhotoUrl, latitude, longitude, accuracy }))) return null
     await tx.timeEntry.update({
@@ -267,6 +269,7 @@ export async function clockOut(params: ClockOutParams) {
       staffId,
       venueId,
       origen: 'PAX',
+      timeEntryId: pedida?.id,
       checkOutPhotoUrl,
       depositPhotoUrl,
       skipReason,

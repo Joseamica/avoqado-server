@@ -19,6 +19,7 @@ import {
   startBreak as iniciarDescansoTpv,
 } from '@/services/tpv/time-entry.tpv.service'
 import { endBreak as terminarDescansoPos } from '@/services/mobile/time-entry.mobile.service'
+import { tomarCandadoDeEntrada } from '@/services/tpv/candadoDeEntrada'
 import { aTiempo, aparcarLaSiguienteTransaccion, esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
 
 jest.setTimeout(120000)
@@ -270,6 +271,68 @@ describe('la salida de la TPV', () => {
     const fila = await prisma.timeEntry.findUniqueOrThrow({ where: { id: entrada.id }, include: { breaks: true } })
     expect(fila).toMatchObject({ status: 'CLOCKED_OUT', autoClockOut: true, depositPhotoUrl: null })
     expect(fila.breaks[0].endTime).toEqual(fila.clockOutTime)
+  })
+
+  // Codex r3 #1: la salida de A espera el candado y, mientras, A se cierra y la persona ya entró otra vez.
+  it('si mientras espera se cerró ese turno y empezó otro, no cierra el nuevo ni le pone sus fotos', async () => {
+    const { entrada: a } = await checadaEnDescanso()
+    let soltar: () => void = () => undefined
+    const puede = new Promise<void>(r => (soltar = r))
+    let avisar: (x: { pid: number; b: string }) => void = () => undefined
+    const listo = new Promise<{ pid: number; b: string }>(r => (avisar = r))
+    const otra = prisma.$transaction(
+      async tx => {
+        await tomarCandadoDeEntrada(tx, staffId)
+        const [{ pid }] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`
+        await tx.timeEntry.update({ where: { id: a.id }, data: { clockOutTime: new Date(), status: 'CLOCKED_OUT', autoClockOut: true } })
+        const b = await tx.timeEntry.create({ data: { staffId, venueId, clockInTime: new Date(), status: 'CLOCKED_IN' } })
+        avisar({ pid: Number(pid), b: b.id })
+        await puede
+      },
+      { timeout: 30_000 },
+    )
+    const { pid, b } = await aTiempo(listo, 10_000, 'la otra entrada')
+    const tpv = salida()
+    tpv.catch(() => undefined)
+    try {
+      expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /advisory/ })).not.toBeNull()
+    } finally {
+      soltar()
+      await otra
+    }
+    await expect(tpv).rejects.toBeInstanceOf(BadRequestError)
+    expect(await prisma.timeEntry.findUniqueOrThrow({ where: { id: b } })).toMatchObject({
+      status: 'CLOCKED_IN',
+      clockOutTime: null,
+      checkOutPhotoUrl: null,
+      depositPhotoUrl: null,
+    })
+  })
+
+  // Codex r3 #3: la evidencia de la salida de hoy no se anota en la «salida olvidada» de ayer.
+  it('si el cierre automático gana, sus fotos no se anotan en una salida olvidada de otro día', async () => {
+    const ayer = await prisma.timeEntry.create({
+      data: {
+        staffId,
+        venueId,
+        clockInTime: new Date(Date.now() - 30 * 3600_000),
+        clockOutTime: new Date(Date.now() - 22 * 3600_000),
+        status: 'CLOCKED_OUT',
+        autoClockOut: true,
+        salidaOlvidada: true,
+      },
+    })
+    const { entrada } = await checadaEnDescanso()
+    await conFilaSostenida('time_entries', entrada.id, async (s, iniciar) => {
+      const cierre = iniciar((job as any).clockOutEntry(entrada, 'prueba') as Promise<boolean>)
+      const cerrando = await esperarBloqueado(prisma, { bloqueadoPor: [s.pid], consulta: /time_entries/ })
+      const tpv = iniciar(salida())
+      await esperarBloqueado(prisma, { bloqueadoPor: [s.pid, cerrando!.pid], consulta: /time_entries/, excepto: [cerrando!.pid] })
+      await s.soltar()
+      const [, rTpv] = await aTiempo(Promise.allSettled([cierre, tpv]), 20_000, 'las dos terminan')
+      expect((rTpv as PromiseRejectedResult).reason).toMatchObject({ message: 'El empleado no tiene entrada registrada' })
+    })
+    expect(await prisma.timeEntry.findUniqueOrThrow({ where: { id: ayer.id } })).toMatchObject({ notes: null, depositPhotoUrl: null })
   })
 
   it('sin nadie más: termina el descanso con la salida y guarda foto, depósito, motivo y ubicación, como siempre', async () => {
