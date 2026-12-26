@@ -1446,7 +1446,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/configurar-reservaciones-avanzadas": {
-      "sha256": "1bea7d65505f69c629137536933795a5404cf856cca7a06a764148888f57ed91",
+      "sha256": "c47ca692089dc21763148c3a7563f267bcc825b270f827ca4b943c37791e2611",
       "requiredPermissions": [
         "reservations:update"
       ],
@@ -1504,7 +1504,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/por-que-no-salen-horarios-en-linea": {
-      "sha256": "4f065ca400e3030efa495d18bf8220adeba90a3a59bbc147010ac199ff41d3d4",
+      "sha256": "cfee5dea4b38e2856435103a7c8760bdeaaf90820e5dfd9e241252573b573096",
       "requiredPermissions": [
         "reservations:read"
       ],

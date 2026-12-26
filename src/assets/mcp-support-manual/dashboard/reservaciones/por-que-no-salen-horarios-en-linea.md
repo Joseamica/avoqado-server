@@ -1,6 +1,6 @@
 ---
 title: Revisar por qué no salen horarios para reservar en línea en el panel
-description: Qué revisar en el panel cuando tus clientes no ven horarios para reservar en línea: la reserva en línea, el horario del día, el aviso mínimo y el personal.
+description: Qué revisar si tus clientes no ven horarios para reservar en línea: reserva en línea, horario del día, aviso mínimo, personal y, en un restaurante, las mesas.
 product: dashboard
 category: reservaciones
 task: por-que-no-salen-horarios-en-linea
@@ -9,13 +9,18 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: 1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a
+sourceRef: 6ad4470016d0de60d787f8f3adb207e6409441dc
 keywords:
   - no salen horarios
   - no pueden agendar en línea
   - reservar en línea
   - horario de reservaciones
   - disponibilidad
+  - no hay servicios disponibles
+  - no pueden reservar mesa en línea
+  - una hora no sale en mi página
+  - llegaron más reservas de las que caben
+  - este horario ya no está disponible
 ---
 
 ## Antes de empezar
@@ -26,12 +31,18 @@ Reservaciones es para los negocios que tienen incluida esa función. *Reservacio
 
 1. En *Reservaciones* › *Ajustes* › *General*, revisa que *Habilitar reservaciones online* esté prendido. Si cambias algo, toca *Guardar Cambios*.
 2. En *Reservaciones* › *Calendario*, toca el botón del reloj (*Editar disponibilidad*): el día tiene que estar marcado y con horario. Toca *Listo* para guardarlo.
-3. En *Ajustes* › *General*, el *Aviso mínimo* quita los horarios de cita que empiezan antes de ese tiempo a partir de ahora.
-4. Un horario de cita sale sólo si el servicio completo cabe antes de que cierre ese horario del día.
-5. Con *Personal disponible* en *Capacidad para citas*, o con *Permitir que el cliente elija profesionista* prendido, un horario de cita sale sólo si alguien del personal está libre para ese servicio.
+3. El *Aviso mínimo*, en *Ajustes* › *General*, quita los horarios de cita que empiezan antes de ese tiempo. Y un horario de cita sale sólo si el servicio completo cabe antes de que cierre ese horario del día.
+4. En la pestaña *Citas*: con *Personal disponible* en *Capacidad para citas*, o con *Permitir que el cliente elija profesionista*, un horario de cita sale sólo si alguien del personal está libre para ese servicio.
+5. En un restaurante, bar o café, una hora sale sólo si queda una mesa donde quepa el grupo. En *Configuración* › *Mesas y plano*, cada mesa debe decir para cuántas *Personas* es: con *Sin dato* no cuenta.
 6. Para clases, los horarios en línea son los de las clases que ya están creadas y salen en el *Calendario*.
 
 ## Problemas frecuentes
 
-- El personal de cada servicio y su horario se revisan en *Profesionistas por servicio* y *Horario del profesionista*, en *Reservaciones* › *Ajustes* › *General*. Para verlos se necesita permiso para ver el menú y el equipo.
-- En *Editar disponibilidad*, *Cambio único* y *Calendario recurrente* guardan el mismo horario por día de la semana: un cambio en *Cambio único* también queda para las semanas que siguen.
+- «No hay servicios disponibles» en tu página de reservas: tu restaurante no tiene mesas dadas de alta ni un *Máximo por horario*, o agenda por personal y no tiene servicios. Si tienes servicios, clases o eventos activos, tu página ofrece eso y no mesas.
+- Quedan mesas y la hora no sale: *Máximo por horario*, en *Ajustes* › *General*, es cuántas reservaciones aceptas a la misma hora. Al llegar a ese número, esa hora deja de salir en línea.
+- Un grupo grande no ve ninguna hora: en línea sólo caben grupos hasta tu mesa más grande. Para juntar mesas, apúntalo tú.
+- Recepción sí puede apuntar de más: al crear la reservación, escribe la hora aunque no salga en *Horarios disponibles* y toca *Guardar así*. Esa reservación también ocupa lugar en línea.
+- «Este horario ya no está disponible. Por favor elige otro horario.»: otro grupo ganó la última mesa. Al volver a pedir las horas, ésa ya no sale.
+- Al cliente que cambia su horario desde su liga sólo le salen las horas donde cabe su grupo. Si la mesa que le pusiste está ocupada a la hora nueva, su reservación queda sin mesa: asígnale otra.
+- El personal de cada servicio y su horario se revisan en *Profesionistas por servicio* y *Horario del profesionista*, en la pestaña *Citas*. Para verlos se necesita permiso para ver el menú y el equipo.
+- *Editar disponibilidad* cambia el horario de todas las semanas: si cierras un día, se cierra ese día cada semana.

@@ -407,8 +407,9 @@ export async function getAvailableSlots(
   // when tables.length === 0, and pacingMax defaults to null. Without this
   // floor of 1, /availability happily offered the SAME slot to N customers
   // and the controller happily wrote N CONFIRMED reservations for it.
-  // Restaurants with tables keep null = unlimited; table assignment is
-  // their gate. Venues can opt back to overbooking by setting an explicit
+  // Table bookings keep null = unlimited here (hz:dfe25992:D22): the customer is
+  // capped by the table count (`quedaLugar`, below); staff are not capped.
+  // Venues can opt back to overbooking by setting an explicit
   // pacingMaxPerSlot (e.g. 3 for a studio with 3 cabins).
   const effectivePacing = staffAware
     ? (pacingMax ?? Number.POSITIVE_INFINITY)

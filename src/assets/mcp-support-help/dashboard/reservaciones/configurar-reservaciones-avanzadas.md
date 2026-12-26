@@ -15,7 +15,7 @@ roles:
   - ADMIN
   - MANAGER
   - HOST
-lastVerified: 2026-12-24
+lastVerified: 2026-12-25
 sourceRepo: avoqado-web-dashboard
 relatedArticles:
   - gestionar-reservaciones
@@ -45,6 +45,9 @@ keywords:
   - recordatorio una semana antes
   - puse prepago y no cobró nada
   - la lista de espera no avisa
+  - mi página dice no hay servicios disponibles
+  - no pueden reservar mesa en línea
+  - llegaron más reservas de las que caben
 ---
 
 ## Antes de empezar
@@ -80,6 +83,16 @@ Los tres están en **Reservaciones > Ajustes > General**.
 - **Recordatorios:** salen por Email, WhatsApp o los dos, con la anticipación que elijas, desde 30 minutos hasta 1 semana antes. Puedes elegir varias. A la reserva que se hizo con menos anticipación que ésa ya no le toca ese recordatorio. Si la reserva cambia de fecha u hora después de que salió su recordatorio, sale otro para la fecha nueva, siempre que todavía falte esa anticipación; si sólo se movió unos 10 minutos, no se repite. **SMS (muy pronto)** todavía no se puede elegir. Si a alguien no le llegó, revisa que su reserva esté confirmada y que la reserva o la ficha del cliente tenga correo (para Email) o teléfono (para WhatsApp).
 - **Lista de espera:** la lleva tu equipo. Avoqado todavía no le avisa solo a la gente cuando se libera un lugar: llámale o escríbele a quien sigue.
 - **Depósitos:** si eliges **Depósito parcial** o **Prepago total**, pon también un **Monto fijo** o un **Porcentaje** (100 % cobra el precio completo del servicio). Sin eso no se cobra nada al reservar, y al guardar sale «Elige un monto fijo o un porcentaje». Una reserva sin servicio no tiene precio: para ésas usa un monto fijo. Esto aplica a las reservas que el cliente hace en línea: a una cita que agenda tu equipo se le pide aparte, en la misma cita, con **Pedir anticipo**. Si no ves **Pedir anticipo**, todavía no está disponible en tu panel: sale en una de las próximas actualizaciones.
+
+## Reservas de mesa en línea
+
+Aplica a restaurantes, bares y cafeterías que no ofrecen servicios, clases ni eventos en su página de reservas y que no agendan por personal.
+
+- **Con qué se topan:** con tus mesas y con **Máximo por horario** (**Reservaciones > Ajustes > General**). Una hora sale en línea sólo si queda una mesa donde quepa el grupo y no se ha llegado al máximo.
+- **Qué mesas cuentan:** las que están dadas de alta en **Configuración > Mesas y plano** y dicen para cuántas **Personas** son. Una con **Sin dato** no cuenta.
+- **Sin mesas y sin un máximo:** tu página no recibe reservas de mesa y al cliente le sale «No hay servicios disponibles». Da de alta tus mesas o elige un **Máximo por horario**.
+- **Grupos grandes:** en línea sólo caben grupos hasta tu mesa más grande. Si juntas mesas, apúntalos tú desde el Dashboard o el punto de venta.
+- **Tu equipo sí puede apuntar de más:** al crear la reservación en el Dashboard, escribe la hora aunque no salga en **Horarios disponibles** y toca **Guardar así**.
 
 ## Si mueves o cancelas una clase que ya tiene reservas
 
