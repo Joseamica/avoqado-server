@@ -300,7 +300,8 @@ export function buildOrdersWhereClause(venueId: string, filters?: OrderFilters):
     const palabras = palabrasDeBusqueda(searchTerm)
     whereClause.OR = [
       { orderNumber: { contains: searchTerm, mode: 'insensitive' } },
-      ...(isNaN(searchNumber) ? [] : [{ total: { gte: searchNumber, lt: searchNumber + 1 } }]),
+      // `Decimal`, como en `amountWhere`: con el número suelto, buscar «9.71» no encontraba la venta de $9.71.
+      ...(isNaN(searchNumber) ? [] : [{ total: { gte: new Prisma.Decimal(searchNumber), lt: new Prisma.Decimal(searchNumber).plus(1) } }]),
       ...porCliente({
         OR: [
           { firstName: { contains: searchTerm, mode: 'insensitive' } },
