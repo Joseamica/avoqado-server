@@ -263,3 +263,54 @@ describe('el turno de hoy empieza antes de que acabe el de anoche', () => {
     expect(await castigo([new Date('2026-08-25T22:40:00.000-06:00')], '03:00')).toBe(0.25)
   })
 })
+
+// ─── Dos ventas de una misma jornada se castigan igual: manda la checada que estaba abierta al cobrar (Codex r2 #4 y #5) ───
+describe('la venta es de la jornada que estaba abierta al cobrar', () => {
+  const mar = (hora: string) => new Date(`2026-08-25T${hora}:00.000-06:00`)
+  const mie = (hora: string) => new Date(`2026-08-26T${hora}:00.000-06:00`)
+  const de = (open: string, close: string) => ({ enabled: true, ranges: [{ open, close }] })
+  const castigo = (semana: Record<string, unknown>, checadas: Array<[Date, Date | null]>, at: Date) => {
+    primeHappyPath(null)
+    db.staffVenue.findFirst.mockResolvedValue({ id: 'sv-1', startDate: ALTA, workSchedule: { weekly: semana }, workScheduleExceptions: [] })
+    db.timeEntry.findMany.mockImplementation(async ({ where }: any) =>
+      checadas
+        .map(([clockInTime, clockOutTime]) => ({ clockInTime, clockOutTime }))
+        .filter(c => c.clockInTime >= where.clockInTime.gte && c.clockInTime <= where.clockInTime.lte),
+    )
+    return resolveAttendancePenaltyRate({ config: linked(0.25), ...base, at })
+  }
+  const encimados = { tuesday: de('22:00', '06:00'), wednesday: de('05:00', '13:00') }
+
+  it('🔴 llegó tarde a su noche (22:40) y se queda hasta las 06:40: 04:55, 05:01 y 06:30 se castigan igual', async () => {
+    for (const sale of [null, mie('06:40')])
+      for (const venta of ['04:55', '05:01', '06:30']) expect(await castigo(encimados, [[mar('22:40'), sale]], mie(venta))).toBe(0.25)
+  })
+  it('🔴 acabó su noche a las 04:00 y volvió puntual a las 04:50 para la de hoy: ninguna se castiga', async () => {
+    for (const sale of [null, mie('13:00')])
+      for (const venta of ['04:55', '05:01'])
+        expect(
+          await castigo(
+            encimados,
+            [
+              [mar('22:40'), mie('04:00')],
+              [mie('04:50'), sale],
+            ],
+            mie(venta),
+          ),
+        ).toBeNull()
+  })
+  it('🔴 a las 12:05 volvió a acabar el turno de ayer: no es la llegada al de hoy, al que entró 22:40 (tarde)', async () => {
+    const semana = { tuesday: de('21:00', '13:00'), wednesday: de('22:00', '06:00') }
+    const checadas: Array<[Date, Date | null]> = [
+      [mar('21:00'), mie('07:00')],
+      [mie('12:05'), mie('13:00')],
+      [mie('22:40'), null],
+    ]
+    expect(await castigo(semana, checadas, mie('23:30'))).toBe(0.25)
+  })
+  it('la salida que olvidó marcar ayer no le cambia el día a la venta de hoy', async () => {
+    expect(
+      await castigo({ tuesday: de('09:00', '18:00'), wednesday: de('09:00', '18:00') }, [[mar('09:40'), null]], mie('11:00')),
+    ).toBeNull()
+  })
+})
