@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/clientes/lo-ya-ganado-sin-lealtad-en-el-plan",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "9eafbec49ad1e03c8deb2725fdb372d0e7e68df6",
+  "sourceRef": "579eed7fa047ed7ecced80be436452f1ebd3a17c",
   "version": "main",
   "pasos": [
     {
@@ -62,7 +62,7 @@
     {
       "permiso": "loyalty:update",
       "archivo": "src/pages/Loyalty/components/LoGanadoCard.tsx",
-      "linea": 106
+      "linea": 112
     }
   ],
   "plan": [],
@@ -76,7 +76,7 @@
     {
       "ruta": "Problema: con el plan, o sin nada por usar, no sale",
       "archivo": "src/pages/Loyalty/components/LoGanadoCard.tsx",
-      "linea": 57
+      "linea": 63
     },
     {
       "ruta": "Problema: no se pudo leer",
