@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/reservaciones/pedir-anticipo-de-una-cita",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "a9564b7ae61d17c94b9ccd43181f144b722efa41",
-  "version": "develop + rama feat/hz0e9fdf20-d1c-anticipo-panel (sin publicar)",
+  "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98",
+  "version": "develop + rama feat/hz0e9fdf20-d4-deposito (sin publicar)",
   "pasos": [
     {
       "paso": 1,
@@ -164,12 +164,12 @@
     {
       "permiso": "reservations:update",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 206
+      "linea": 214
     },
     {
       "permiso": "reservations:cancel",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 212
+      "linea": 220
     }
   ],
   "plan": [
@@ -181,7 +181,7 @@
     {
       "featureCode": "RESERVATIONS",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4887
+      "linea": 4889
     }
   ],
   "sinInternet": [
@@ -235,7 +235,7 @@
     {
       "ruta": "Antes: también una clase o una reserva en línea sin depósito: el SERVIDOR no pide que la haya agendado el personal",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 204
+      "linea": 212
     },
     {
       "ruta": "Paso 1: crearla con anticipo llama a POST reservations/:id/deposit-request",
@@ -245,17 +245,17 @@
     {
       "ruta": "Paso 3: mandar otra vez la liga",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 210
+      "linea": 218
     },
     {
       "ruta": "Paso 6: quitarlo",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 211
+      "linea": 219
     },
     {
       "ruta": "Paso 6: devolverlo",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 212
+      "linea": 220
     },
     {
       "ruta": "Paso 6: la ventana de quitar",
@@ -315,7 +315,7 @@
     {
       "ruta": "Problema: sólo con terminal, «Le cobramos sólo lo que faltaba»",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 289
+      "linea": 290
     },
     {
       "ruta": "Problema: sin teléfono",
@@ -335,7 +335,7 @@
     {
       "ruta": "Problema: cambiar el servicio o las personas deja la cita en menos: no se guarda",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 2369
+      "linea": 2422
     },
     {
       "ruta": "Problema: devolver no se puede deshacer",
@@ -370,7 +370,7 @@
     {
       "ruta": "Problema: «Anticipo sin usar» en la misma cita",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 279
+      "linea": 280
     }
   ],
   "aparato": {

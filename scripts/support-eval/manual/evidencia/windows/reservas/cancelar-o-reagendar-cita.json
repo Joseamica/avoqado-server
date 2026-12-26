@@ -130,7 +130,7 @@
     {
       "featureCode": "RESERVATIONS",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4887
+      "linea": 4889
     }
   ],
   "sinInternet": [
@@ -309,7 +309,7 @@
     {
       "ruta": "Problema (hz:0e9fdf20:D4): si hay algo que preguntar y nadie lo contestó, se cancela igual y queda sin decidir",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1694
+      "linea": 1747
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D4): a tiempo, se devuelve solo",
@@ -319,7 +319,7 @@
     {
       "ruta": "Problema (hz:0e9fdf20:D4): ya empezada con el anticipo que pidió el personal, no se cancela",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1728
+      "linea": 1781
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D4): texto exacto de ese aviso",

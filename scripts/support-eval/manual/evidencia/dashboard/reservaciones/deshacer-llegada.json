@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/reservaciones/deshacer-llegada",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "a9564b7ae61d17c94b9ccd43181f144b722efa41",
-  "version": "develop + rama feat/hz0e9fdf20-d1c-anticipo-panel (sin publicar)",
+  "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98",
+  "version": "develop + rama feat/hz0e9fdf20-d4-deposito (sin publicar)",
   "pasos": [
     {
       "paso": 1,
@@ -37,7 +37,7 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 1016,
+      "linea": 1009,
       "cita": "\"button\": \"Deshacer llegada\","
     },
     {
@@ -55,13 +55,13 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 1018,
+      "linea": 1011,
       "cita": "\"title\": \"¿Deshacer la llegada de {{name}}?\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 1022,
+      "linea": 1015,
       "cita": "\"success\": \"Llegada deshecha\","
     }
   ],
@@ -74,12 +74,12 @@
     {
       "permiso": "reservations:update",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 227
+      "linea": 235
     },
     {
       "permiso": "orders:cancel-unpaid",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 228
+      "linea": 236
     }
   ],
   "plan": [
@@ -91,46 +91,46 @@
     {
       "featureCode": "RESERVATIONS",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4887
+      "linea": 4889
     }
   ],
   "sinInternet": [
     {
       "afirmacion": "«Deshacer llegada» sin respuesta: la reservación se vuelve a cargar; si ya es otra llegada, lo dice",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 1024
+      "linea": 1017
     }
   ],
   "rutas": [
     {
       "ruta": "Problema (hz:nube0000:na59c6c6, deshacer): «Llegada deshecha»",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 1022
+      "linea": 1015
     },
     {
       "ruta": "Problema (hz:nube0000:na59c6c6, deshacer): «Se canceló su cuenta RES-….»",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 1026
+      "linea": 1019
     },
     {
       "ruta": "Problema (hz:nube0000:na59c6c6, deshacer): la pregunta dice que el anticipo se conserva",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 1021
+      "linea": 1014
     },
     {
       "ruta": "Problema (hz:nube0000:na59c6c6, deshacer): «No se deshizo la llegada»",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 1025
+      "linea": 1018
     },
     {
       "ruta": "Problema (hz:nube0000:na59c6c6, deshacer): con un cobro no se deshace",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 1027
+      "linea": 1020
     },
     {
       "ruta": "Problema (hz:nube0000:na59c6c6, deshacer): con algo más en la cuenta tampoco",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 1028
+      "linea": 1021
     },
     {
       "ruta": "Problema (hz:nube0000:na59c6c6, deshacer): ni si su cuenta se separó o se juntó con otra (texto del SERVIDOR)",
@@ -140,12 +140,12 @@
     {
       "ruta": "Problema (hz:nube0000:na59c6c6, deshacer): la que marcó otra persona pide el permiso «Cancelar cuentas sin cobrar»",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 1029
+      "linea": 1022
     },
     {
       "ruta": "Problema (hz:nube0000:na59c6c6, deshacer): «Ver cuenta» abre la cuenta",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 1030
+      "linea": 1023
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D1): la pregunta vuelve a salir al deshacer la llegada; con hz:0e9fdf20:D4, también con el depósito pagado al reservar",
@@ -155,12 +155,12 @@
     {
       "ruta": "Problema (hz:0e9fdf20:D1): su texto",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 279
+      "linea": 280
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D1): llegada marcada sin cuenta",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 1003
+      "linea": 996
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D4): salvo que haya pagado todo al reservar",

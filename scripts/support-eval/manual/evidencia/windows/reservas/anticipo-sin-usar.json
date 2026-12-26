@@ -92,17 +92,17 @@
     {
       "permiso": "reservations:update",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 206
+      "linea": 214
     },
     {
       "permiso": "reservations:update",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 213
+      "linea": 222
     },
     {
       "permiso": "reservations:cancel",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 212
+      "linea": 220
     }
   ],
   "plan": [
@@ -114,7 +114,7 @@
     {
       "featureCode": "RESERVATIONS",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4887
+      "linea": 4889
     }
   ],
   "sinInternet": [
@@ -223,7 +223,7 @@
     {
       "ruta": "Problema (hz:0e9fdf20:D1): al deshacer la llegada, la respuesta se borra",
       "archivo": "avoqado-server/src/services/reservation/checkIn.service.ts",
-      "linea": 908
+      "linea": 921
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D1): sección «Anticipo» con su «Estado»",

@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "a9564b7ae61d17c94b9ccd43181f144b722efa41",
+  "sourceRef": "6d4b55f05366307e73883001a49fee0ef5917a98",
   "version": "develop + rama feat/hz0e9fdf20-d4-deposito (sin publicar)",
   "pasos": [
     {
@@ -67,7 +67,7 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 352,
+      "linea": 353,
       "cita": "\"confirm\": \"Confirmar Cancelación\","
     },
     {
@@ -85,7 +85,7 @@
     {
       "paso": 5,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 274,
+      "linea": 275,
       "cita": "\"save\": \"Guardar respuesta\","
     }
   ],
@@ -120,21 +120,21 @@
     {
       "featureCode": "RESERVATIONS",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4887
+      "linea": 4889
     }
   ],
   "sinInternet": [
     {
       "afirmacion": "Sin respuesta clara, dice que no supimos si quedó y pide revisar antes de repetirlo",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 309
+      "linea": 310
     }
   ],
   "rutas": [
     {
       "ruta": "Antes: es igual con el anticipo que pidió el personal",
       "archivo": "src/pages/Reservations/destinoDelDeposito.ts",
-      "linea": 45
+      "linea": 65
     },
     {
       "ruta": "Paso 2: a tiempo, o con el ajuste apagado y antes de la hora, se devuelve sin preguntar",
@@ -154,12 +154,12 @@
     {
       "ruta": "Paso 4: «No se presentó» también espera la respuesta",
       "archivo": "src/pages/Reservations/destinoDelDeposito.ts",
-      "linea": 32
+      "linea": 33
     },
     {
       "ruta": "Paso 5: la app que no pregunta cancela igual, y queda sin decidir",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1694
+      "linea": 1747
     },
     {
       "ruta": "Problema: sólo se pregunta tarde y con el ajuste prendido",
@@ -169,17 +169,17 @@
     {
       "ruta": "Problema: «Horas mínimas antes»",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 940
+      "linea": 933
     },
     {
       "ruta": "Problema: «Perder depósito al cancelar»",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 942
+      "linea": 935
     },
     {
       "ruta": "Problema: lo que dice ese ajuste",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 943
+      "linea": 936
     },
     {
       "ruta": "Problema: en «No se presentó» se elige con cualquier ajuste",
@@ -194,7 +194,7 @@
     {
       "ruta": "Problema: sin el permiso de cancelar (o de editar, ya marcada), en la reservación",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 281
+      "linea": 282
     },
     {
       "ruta": "Problema: a quien pagó todo al reservar no se le pregunta en «No se presentó»",
@@ -259,32 +259,57 @@
     {
       "ruta": "Problema: vale la primera respuesta",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1743
+      "linea": 1796
+    },
+    {
+      "ruta": "Problema: «La cita cambió de hora…» y el SERVIDOR no guarda nada",
+      "archivo": "avoqado-server/src/services/reservation/decisionDelDeposito.ts",
+      "linea": 29
+    },
+    {
+      "ruta": "Problema: el panel cierra la ventana y vuelve a leer la reservación",
+      "archivo": "src/pages/Reservations/ReservationDetail.tsx",
+      "linea": 159
     },
     {
       "ruta": "Problema: «Sí vino»",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 275
+      "linea": 276
     },
     {
       "ruta": "Problema: «Sí llegó»",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 1033
+      "linea": 1026
     },
     {
       "ruta": "Problema: cancelar la clase dice cuánto y de cuántas reservas",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 456
+      "linea": 457
     },
     {
       "ruta": "Problema: e incluye a quien no se presentó sin decidir",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 457
+      "linea": 458
+    },
+    {
+      "ruta": "Problema: al terminar de cancelar la clase, «Devolución en proceso…»",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 460
+    },
+    {
+      "ruta": "Problema: o «En esta cancelación no se pidió ninguna devolución…»",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 461
+    },
+    {
+      "ruta": "Problema: ésa sale si la ventana anunció devoluciones y no se pidió ninguna (otra persona pudo cancelarla antes)",
+      "archivo": "src/pages/Reservations/components/EditClassSessionDialog.tsx",
+      "linea": 214
     },
     {
       "ruta": "Problema: quitar a una persona de la clase pregunta igual",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 498
+      "linea": 502
     },
     {
       "ruta": "Lo que ve el cliente: la frase antes de pagar, con la cifra",
@@ -314,7 +339,7 @@
     {
       "ruta": "Lo que ve el cliente: pasado el plazo no puede cancelar",
       "archivo": "avoqado-server/src/controllers/public/reservation.public.controller.ts",
-      "linea": 2714
+      "linea": 2716
     },
     {
       "ruta": "Lo que ve el cliente: «El negocio se quedó con tu depósito.»",
@@ -365,20 +390,21 @@
   "navegador": {
     "estado": "PROBADO",
     "herramienta": "playwright",
-    "servidor": "SERVIDOR y panel (a9564b7ae) de hz:0e9fdf20:D4, y su página de reservas (7536a32), sobre una base desechable",
-    "fecha": "2026-12-25",
+    "servidor": "SERVIDOR (c74a9d4bc3) y panel (6d4b55f05) de hz:0e9fdf20:D4, y su página de reservas (d0e5943), sobre una base desechable",
+    "fecha": "2026-12-26",
     "fotos": [
-      "docs/audit/2026-12-24-deposito-en-linea/recorrido/fotos/panel-2-pregunta.jpg",
-      "docs/audit/2026-12-24-deposito-en-linea/recorrido/fotos/panel-3-dos.jpg",
-      "docs/audit/2026-12-24-deposito-en-linea/recorrido/fotos/panel-7-cancelada-sivino.jpg",
-      "docs/audit/2026-12-24-deposito-en-linea/recorrido/fotos/panel-9-cancelar-clase.jpg",
-      "docs/audit/2026-12-24-deposito-en-linea/recorrido/fotos/panel-9-quitar.jpg",
-      "docs/audit/2026-12-24-deposito-en-linea/recorrido/fotos/panel-11-gerente-listo.jpg",
-      "docs/audit/2026-12-24-deposito-en-linea/recorrido/fotos/pagina-webkit-1-cita-320.jpg"
+      "docs/audit/2026-12-24-deposito-en-linea/full-testing/evidencia/panel/2-pregunta.png",
+      "docs/audit/2026-12-24-deposito-en-linea/full-testing/evidencia/panel/3-dos.png",
+      "docs/audit/2026-12-24-deposito-en-linea/full-testing/evidencia/panel/7-cancelada-sivino.png",
+      "docs/audit/2026-12-24-deposito-en-linea/full-testing/evidencia/panel/9-cancelar-clase.png",
+      "docs/audit/2026-12-24-deposito-en-linea/full-testing/evidencia/panel/9-clase-cancelada.png",
+      "docs/audit/2026-12-24-deposito-en-linea/full-testing/evidencia/panel/9-quitar.png",
+      "docs/audit/2026-12-24-deposito-en-linea/full-testing/evidencia/panel/11-gerente-listo.png",
+      "docs/audit/2026-12-24-deposito-en-linea/full-testing/evidencia/panel/13-cambioCancelar.png",
+      "docs/audit/2026-12-24-deposito-en-linea/full-testing/evidencia/pagina-webkit/webkit-1-cita-320.png",
+      "docs/audit/2026-12-24-deposito-en-linea/full-testing/evidencia/pagina-webkit/webkit-2-pagada.png"
     ],
-    "filasCreadas": [
-      "Un negocio de prueba con clientes ficticios en la base desechable; ninguna fila en la base compartida"
-    ],
-    "nota": "Cancelar con la pregunta, cuando otra persona contestó antes, cancelada y ya empezada, cancelar la clase, quitar a una persona, «No se presentó» sin permiso de cancelar, y lo que lee el cliente. Stripe simulado."
+    "filasCreadas": ["Un negocio de prueba con clientes ficticios en la base desechable; ninguna fila en la base compartida"],
+    "nota": "Cancelar con la pregunta, cuando otra persona contestó antes, cancelada y ya empezada, cancelar la clase, quitar a una persona, «No se presentó» sin permiso de cancelar, la cita que otra persona cambió de hora con la ventana abierta, y lo que lee el cliente antes y después de pagar. Stripe simulado. «En esta cancelación no se pidió ninguna devolución…» no se recorrió: sale de su código y su prueba."
   }
 }

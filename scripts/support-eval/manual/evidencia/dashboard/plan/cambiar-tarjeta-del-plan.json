@@ -435,12 +435,12 @@
     {
       "ruta": "Correo: asunto «Falta una tarjeta para renovar tu plan», plan de antes (SERVIDOR)",
       "archivo": "avoqado-server/src/services/email.service.ts",
-      "linea": 5940
+      "linea": 6017
     },
     {
       "ruta": "Correo: dice el día y que guarde una antes, plan de antes (SERVIDOR)",
       "archivo": "avoqado-server/src/services/email.service.ts",
-      "linea": 5935
+      "linea": 6012
     },
     {
       "ruta": "Correo: el mismo asunto en un plan de la tabla (SERVIDOR)",

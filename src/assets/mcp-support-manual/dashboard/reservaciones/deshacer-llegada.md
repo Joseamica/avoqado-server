@@ -10,7 +10,7 @@ featureCode: RESERVATIONS
 gateKind: FEATURE
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: a9564b7ae61d17c94b9ccd43181f144b722efa41
+sourceRef: 6d4b55f05366307e73883001a49fee0ef5917a98
 browserTested: 2026-12-22
 keywords:
   - deshacer llegada
