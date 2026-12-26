@@ -135,10 +135,10 @@ async function enElReporte(s: Sucursal): Promise<Cifras> {
   )
 }
 
-/** Un artículo del catálogo maestro de `orgA`, ligado a esos productos. */
-async function articuloDelCatalogo(ligados: Array<{ s: Sucursal; productId: string }>) {
+/** Un artículo del catálogo maestro del negocio de esas sucursales, ligado a esos productos. */
+async function articuloDelCatalogo(ligados: Array<{ s: Sucursal; productId: string }>): Promise<string> {
   const n = `${++seq}-${suffix}`.toUpperCase()
-  const base = { organizationId: orgA.id, createdById: staffId, updatedById: staffId }
+  const base = { organizationId: ligados[0].s.organizationId, createdById: staffId, updatedById: staffId }
   const ref = (nombre: string) => ({ ...base, name: nombre, normalizedName: `${nombre}-${n}`, status: 'ACTIVE' as const })
   const marca = await prisma.catalogBrand.create({ data: ref('MARCA') })
   const fabricante = await prisma.catalogManufacturer.create({ data: ref('FABRICANTE') })
@@ -181,6 +181,14 @@ async function articuloDelCatalogo(ligados: Array<{ s: Sucursal; productId: stri
       data: { ...base, catalogItemId: articulo.id, venueId: s.id, productId, status: 'LINKED' },
     })
   }
+  return articulo.id
+}
+
+/** Vende una pieza de un producto con ese nombre; `ligado` = con su propio artículo del catálogo, cuyo id contesta. */
+async function vendeUno(s: Sucursal, nombre: string, unitPrice: number, ligado?: 'ligado'): Promise<string | null> {
+  const productId = await producto(s, nombre)
+  await venta(s, [{ productId, unitPrice }])
+  return ligado ? articuloDelCatalogo([{ s, productId }]) : null
 }
 
 beforeAll(async () => {
@@ -248,6 +256,74 @@ describe('un renglón por producto', () => {
 
     expect(await top([uno, dos])).toEqual([
       { organizationId: orgA.id, name: 'Cola 600 ml', venues: 2, quantity: 5, revenue: 130, currency: 'MXN' },
+    ])
+  })
+
+  it('ligado en una sucursal y sin ligar, con el mismo nombre, en otra: un renglón', async () => {
+    const [ligada, suelta] = [await sucursal(), await sucursal()]
+    await vendeUno(ligada, 'Refresco de cola', 30, 'ligado')
+    await vendeUno(suelta, ' REFRESCO  de cola', 25)
+
+    expect(await top([ligada, suelta])).toEqual([
+      { organizationId: orgA.id, name: 'REFRESCO  de cola', venues: 2, quantity: 2, revenue: 55, currency: 'MXN' },
+    ])
+  })
+
+  it('también si el ligado y los que no lo están son de zonas distintas, y con cualquiera de los nombres ligados', async () => {
+    const [mx, tj, cancun, otraDeCancun] = [
+      await sucursal(),
+      await sucursal({ timezone: TIJUANA }),
+      await sucursal({ timezone: CANCUN }),
+      await sucursal({ timezone: CANCUN }),
+    ]
+    const [refresco, cola] = [await producto(tj, 'Refresco de cola'), await producto(mx, 'Cola 600 ml')]
+    await articuloDelCatalogo([
+      { s: tj, productId: refresco },
+      { s: mx, productId: cola },
+    ])
+    await venta(tj, [{ productId: refresco, unitPrice: 30, quantity: 3 }])
+    await venta(mx, [{ productId: cola, unitPrice: 25 }])
+    await vendeUno(cancun, 'refresco de cola', 20)
+    await vendeUno(otraDeCancun, 'COLA 600 ML', 20)
+
+    expect(await top([mx, tj, cancun, otraDeCancun])).toEqual([
+      { organizationId: orgA.id, name: 'Refresco de cola', venues: 4, quantity: 6, revenue: 155, currency: 'MXN' },
+    ])
+  })
+
+  it('dos artículos del catálogo que se llaman igual siguen separados, y el que no está ligado va siempre con el mismo', async () => {
+    const [una, dos, suelta] = [await sucursal(), await sucursal({ timezone: TIJUANA }), await sucursal()]
+    const primero = (await vendeUno(una, 'Agua', 10, 'ligado'))!
+    const segundo = (await vendeUno(dos, 'Agua', 100, 'ligado'))!
+    await vendeUno(suelta, 'agua', 1)
+    expect(primero < segundo).toBe(true) // si no, lo de abajo no prueba que se elige por artículo y no por venta
+
+    for (const sucursales of [
+      [una, dos, suelta],
+      [suelta, dos, una],
+    ]) {
+      expect((await top(sucursales)).map(p => [p.venues, p.quantity, p.revenue])).toEqual([
+        [1, 1, 100],
+        [2, 2, 11],
+      ])
+    }
+  })
+
+  it('el que no está ligado no se va con el de otro negocio del mismo dueño ni con el de otra moneda', async () => {
+    const ajeno = await sucursal()
+    const [sur, surSuelta] = [await sucursal({ org: orgB }), await sucursal({ org: orgB })]
+    const [dolares, dolaresSuelta] = [await sucursal({ currency: 'USD' }), await sucursal({ currency: 'USD' })]
+    await vendeUno(ajeno, 'Agua', 10, 'ligado')
+    await vendeUno(sur, 'Agua', 20, 'ligado')
+    await vendeUno(surSuelta, 'agua', 20)
+    await vendeUno(dolares, 'Agua', 3, 'ligado')
+    await vendeUno(dolaresSuelta, 'agua', 3)
+
+    const filas = await top([ajeno, sur, surSuelta, dolares, dolaresSuelta])
+    expect(filas.map(p => [p.organizationId, p.currency, p.venues, p.revenue])).toEqual([
+      [orgB.id, 'MXN', 2, 40],
+      [orgA.id, 'MXN', 1, 10],
+      [orgA.id, 'USD', 2, 6],
     ])
   })
 
@@ -321,6 +397,18 @@ describe('cuáles salen', () => {
     expect(cifras(await top([s]))).toEqual({ Pastel: [1, 10000] })
     // «Ventas por artículo» ya cuenta las abiertas y las borradas, y enseña el importe libre: aquí no.
     expect(await enElReporte(s)).toEqual({ Pastel: [4, 40000], 'Nunca cobrado': [1, 10000], '(sin producto)': [1, 90000] })
+  })
+
+  it('un paquete de clases no sale: en la caja es un importe libre, y en la tienda trae su paquete y no un producto', async () => {
+    const s = await sucursal()
+    const paquete = await prisma.creditPack.create({ data: { venueId: s.id, name: '10 clases', price: 1500 }, select: { id: true } })
+    await venta(s, [
+      { productName: '10 clases', unitPrice: 1500 },
+      { productName: '10 clases', unitPrice: 1500, creditPackId: paquete.id },
+      { productId: await producto(s, 'Agua'), unitPrice: 20 },
+    ])
+
+    expect(cifras(await top([s]))).toEqual({ Agua: [1, 2000] })
   })
 
   it('una sucursal donde el periodo no ha empezado no se lee; sin ventas, lista vacía', async () => {

@@ -2,9 +2,12 @@
  * Lo que más se vende en los negocios del panel: un renglón por producto, aunque se venda en varias sucursales.
  *
  * El dinero y las piezas son los de «Ventas por artículo» (`getSalesByItem`): el neto de cada renglón (`lineRevenueSql`), no
- * `OrderItem.total`, que a veces no trae los extras ni su parte del descuento de la cuenta. Dos diferencias a propósito: sólo cuentan las
- * cuentas que ya son venta, como en las demás cifras del panel, y sólo lo que es un producto del menú. Los compara
- * `tests/integration/negocios/productosDelPanel.integration.test.ts`.
+ * `OrderItem.total`, que a veces no trae los extras ni su parte del descuento de la cuenta. Los compara
+ * `tests/integration/negocios/productosDelPanel.integration.test.ts`, con sus tres diferencias a propósito:
+ * - sólo cuentan las cuentas que ya son venta, como en las demás cifras del panel; el reporte suma también las abiertas y las borradas;
+ * - sólo sale lo que es un producto del menú. Los paquetes de clases quedan fuera en esta fase: en la caja viajan como importe libre, sin
+ *   producto, y contar sólo los de la tienda en línea diría menos de lo vendido;
+ * - una cortesía de mesa no mueve el dinero; el reporte le resta de más a lo vendido si es de 2 piezas o más con un extra cobrado.
  */
 import { Prisma } from '@prisma/client'
 
@@ -43,9 +46,12 @@ function sqlVendidoEnLaZona(venueIds: string[], { actual }: RangoDeZona): Prisma
 }
 
 /**
- * Los 5 que más dinero dejaron en el periodo, de cada zona con su rango; vacía si no se vendió nada. Es el mismo producto si está ligado
- * al mismo artículo del catálogo maestro o si se llama igual sin mayúsculas, acentos ni espacios de sobra. Todo en una consulta: con los
- * 5 primeros de cada zona se perdería el que va sexto en dos y primero en la suma.
+ * Los 5 que más dinero dejaron en el periodo, de cada zona con su rango; vacía si no se vendió nada. Todo en una consulta: con los 5
+ * primeros de cada zona se perdería el que va sexto en dos y primero en la suma.
+ *
+ * Es el mismo producto si está ligado al mismo artículo del catálogo maestro o si se llama igual sin mayúsculas, acentos ni espacios de
+ * sobra. El que no está ligado va con el artículo de su homónimo; si dos artículos se llaman igual, con el de menor id: uno, siempre el
+ * mismo, y ellos siguen separados.
  */
 export async function topProductos(sucursales: SucursalDelPanel[], rangos: Map<string, RangoDeZona>): Promise<TopProduct[]> {
   const zonas: Prisma.Sql[] = []
@@ -57,13 +63,17 @@ export async function topProductos(sucursales: SucursalDelPanel[], rangos: Map<s
 
   const filas = await prisma.$queryRaw<Array<Omit<TopProduct, 'revenue'> & { revenue: Prisma.Decimal }>>`
     WITH vendido AS (${Prisma.join(zonas, ' UNION ALL ')}),
-    con_llave AS (
+    con_articulo AS (
       SELECT v."organizationId", v.currency, vendido.*, btrim(p.name) AS nombre,
-             COALESCE('catalogo:' || b."catalogItemId", 'nombre:' || ${sqlClave(Prisma.sql`normalize(p.name, NFC)`)}) AS llave
+             ${sqlClave(Prisma.sql`normalize(p.name, NFC)`)} AS plegado, b."catalogItemId" AS articulo
       FROM vendido
       JOIN "Venue" v ON v.id = vendido."venueId"
       JOIN "Product" p ON p.id = vendido."productId"
       LEFT JOIN "CatalogVenueBinding" b ON b."productId" = p.id AND b."venueId" = v.id
+    ),
+    con_llave AS (
+      SELECT *, COALESCE(articulo, MIN(articulo) OVER (PARTITION BY "organizationId", currency, plegado), 'nombre:' || plegado) AS llave
+      FROM con_articulo
     ),
     con_nombre AS (
       SELECT *, SUM(piezas) OVER (PARTITION BY "organizationId", currency, llave, nombre) AS piezas_del_nombre FROM con_llave
