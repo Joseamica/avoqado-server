@@ -448,7 +448,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'reserved_tables',
-    'Which tables of a venue you can access already have a reservation at an exact date/time: every active table with its number, area, capacity and `reserved` (true/false). Answers "¿qué mesas me quedan libres mañana a las 8?". IMPORTANT: `reservationsWithoutTable` counts parties booked for that time that nobody has assigned a table yet (online bookings arrive like that). They will need one too, so subtract them before saying how many tables are left. It does not include bookings made for a service or an event. Pass venueId + startsAt; durationMinutes defaults to the venue reservation length. Only looks at reservations: for who is sitting right now use tables_status.',
+    'Which tables of a venue you can access already have a reservation at an exact date/time: every active table with its number, area, capacity and `reserved` (true/false). Answers "¿qué mesas me quedan libres mañana a las 8?". IMPORTANT: `reservationsWithoutTable` counts parties booked for that time that nobody has assigned a table yet (online bookings arrive like that). They will need one too, so subtract them before saying how many tables are left. It does not include bookings for an appointment, class or event the venue offers. Pass venueId + startsAt; durationMinutes defaults to the venue reservation length. Only looks at reservations: for who is sitting right now use tables_status.',
     {
       venueId: z.string().describe('Venue whose tables to check (must be in your scope)'),
       startsAt: z

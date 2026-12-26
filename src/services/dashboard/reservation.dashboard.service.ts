@@ -313,7 +313,8 @@ export interface RatoDeMesa {
 
 /**
  * hz:dfe25992:D27: las mesas que otra reserva necesita en ese rato, con la misma regla con la que crear y editar las rechazan, y las
- * reservas de mesa que todavía no la tienen puesta (las que entran en línea): también van a necesitar una.
+ * reservas de mesa que todavía no la tienen puesta (las que entran en línea): también van a necesitar una. «De mesa» es la que no es de una
+ * cita, clase o evento que el negocio ofrece hoy, como en el cupo en línea (hz:dfe25992:D22).
  */
 export async function mesasReservadas(
   venueId: string,
@@ -335,10 +336,13 @@ export async function mesasReservadas(
     blockedEndsAt = applyBufferToEndsAt(new Date(startsAt.getTime() + minutos * 60_000), buffer)
   }
   const porMesa = await prisma.$queryRaw<{ tableId: string | null; reservas: number; personas: number }[]>`
-    SELECT "tableId", COUNT(*)::int AS reservas, SUM("partySize")::int AS personas FROM "Reservation"
+    SELECT "tableId", COUNT(*)::int AS reservas, SUM("partySize")::int AS personas FROM "Reservation" r
     WHERE "venueId" = ${venueId}
       AND ("tableId" IS NOT NULL
-        OR ("productId" IS NULL AND "classSessionId" IS NULL AND COALESCE(cardinality("productIds"), 0) = 0))
+        OR ("classSessionId" IS NULL AND NOT EXISTS (
+          SELECT 1 FROM "Product" p
+          WHERE p."venueId" = r."venueId" AND p.active AND p.type IN ('APPOINTMENTS_SERVICE', 'EVENT', 'CLASS')
+            AND (p.id = r."productId" OR p.id = ANY(r."productIds")))))
       AND status IN ('PENDING', 'CONFIRMED', 'CHECKED_IN')
       AND ${reservationOverlapSql(startsAt, blockedEndsAt)}
       AND id <> ${rato.reservationId ?? ''}

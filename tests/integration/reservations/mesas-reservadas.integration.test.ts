@@ -97,16 +97,23 @@ describe('mesasReservadas', () => {
     await expect(mesasReservadas(otroVenueId, { reservationId: r.id })).rejects.toMatchObject({ statusCode: 404 })
   })
 
-  it('las reservas de mesa que nadie ha sentado se cuentan aparte; una cita con servicio no ocupa mesa', async () => {
+  it('las reservas de mesa que nadie ha sentado se cuentan aparte; una cita que el negocio ofrece no ocupa mesa', async () => {
     const sinMesa = (partySize: number, productId?: string) =>
       createReservation(venueId, { startsAt: a(0), endsAt: a(60), duration: 60, partySize, productId }, { writeOrigin: 'DASHBOARD' })
     await sinMesa(2)
     await sinMesa(5)
     await sinMesa(1, conBuffer)
+    // Un servicio que el DUEÑO ya apagó: RECEPCIÓN lo eligió porque su tablet se lo pedía, y es una reserva de mesa.
+    const { categoryId } = await prisma.product.findUniqueOrThrow({ where: { id: conBuffer } })
+    const apagado = await prisma.product.create({
+      data: { venueId, categoryId, sku: `${clave}-x`, name: 'Mesa', type: 'APPOINTMENTS_SERVICE', price: 0, tags: [], allergens: [] },
+    })
+    await sinMesa(3, apagado.id)
+    await prisma.product.update({ where: { id: apagado.id }, data: { active: false } })
     await reservar(mesa1, 0, 60)
     expect(await mesasReservadas(venueId, { startsAt: a(30), duration: 60 })).toEqual({
       tableIds: [mesa1],
-      sinMesa: { reservas: 2, personas: 7 },
+      sinMesa: { reservas: 3, personas: 10 },
     })
   })
 
