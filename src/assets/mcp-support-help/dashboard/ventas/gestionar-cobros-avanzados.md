@@ -67,13 +67,15 @@ No cambies la venta ni la canceles: tus reportes conservan lo que se vendió.
 
 ## Si reembolsaste un paquete o una liga de pago desde Stripe
 
+Una liga de pago la puedes reembolsar a la tarjeta sin salir de Avoqado: en **Ventas > Transacciones** abre el pago, toca los tres puntos y **Emitir reembolso**, y deja marcado **A su tarjeta**.
+
 Si devuelves el dinero en el panel de Stripe, Avoqado no quita las clases ni cambia la venta por su cuenta: tú decides. El dueño y los gerentes ven un aviso en la campana del panel, a más tardar una hora después de que el dinero sale de Stripe.
 
 1. Abre la campana y lee el aviso **Se reembolsaron en Stripe…**: dice cuánto salió y qué falta hacer en Avoqado.
 2. Si era un paquete y devolviste todo, quítale las clases que le quedan: en **Productos/Servicios > Paquetes de Créditos > Compras** busca su compra, abre los tres puntos y toca **Reembolsar**. No le regreses dinero aunque esa ventana te lo pida: ya salió de tu Stripe. Las clases que ya reservó siguen en pie; si no las va a tomar, cancélalas aparte.
 3. Si era un paquete y sólo devolviste una parte, no uses **Reembolsar**, porque le quita todas: abre su compra y toca **Ajustar Balance** para quitarle las que decidas. Un paquete ilimitado no se puede ajustar: acuerda con el cliente cómo queda.
-4. Si era una liga de pago, anótalo para que tus reportes lo descuenten: en **Ventas > Transacciones** abre el pago, toca los tres puntos y **Emitir reembolso**, elige **Reembolsos por importe** y escribe el importe que dice el aviso, sin comas (1200, no 1,200). Ahí sólo se anota: no le regresa dinero otra vez.
-5. Si el aviso dice **No se completó el reembolso…**, Stripe no pudo entregárselo al cliente y el dinero regresó a tu cuenta de Stripe. Devuélveselo de otra forma.
+4. Si era una liga de pago, anótalo para que tus reportes lo descuenten: en **Ventas > Transacciones** abre el pago, toca los tres puntos y **Emitir reembolso**, elige **Reembolsos por importe**, escribe el importe que dice el aviso y marca **Sólo anotarlo: ya se lo devolví de otra forma**. Así no le regresa dinero otra vez.
+5. Si el aviso dice **No se completó el reembolso…**, Stripe no pudo entregárselo al cliente y el dinero regresó a tu cuenta de Stripe. Devuélveselo de otra forma. Si ese reembolso lo hiciste desde Avoqado, abre el pago en **Ventas > Transacciones** y en **Ya se lo devolví en:** di cómo se lo devolviste.
 
 Si haces el paso 2 o el 4 antes de que llegue el aviso, ya no te avisa. Con el 3 sí te avisa, aunque ya le hayas quitado las clases: no se las quites otra vez.
 

@@ -13283,6 +13283,10 @@
     ],
     "avoqado-web-dashboard:avoqado-server/src/middlewares/permisoDeReembolso.middleware.ts": [
       {
+        "pagina": "dashboard/reembolsos/devolver-liga-de-pago-a-la-tarjeta",
+        "sourceRef": "65e3d693126511d73d6dcd9c1286c85f72eb50fc"
+      },
+      {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
         "sourceRef": "46781b70f21b80f6dfa70aeaa9eff5e6293ec819"
       }
@@ -13425,6 +13429,10 @@
       {
         "pagina": "dashboard/promociones/crear-o-editar-cupon",
         "sourceRef": "6632a3e7b673a803c714bdd4216a71d262522038"
+      },
+      {
+        "pagina": "dashboard/reembolsos/devolver-liga-de-pago-a-la-tarjeta",
+        "sourceRef": "65e3d693126511d73d6dcd9c1286c85f72eb50fc"
       },
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
@@ -14371,6 +14379,12 @@
         "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/card/cobroDeLiga.ts": [
+      {
+        "pagina": "dashboard/reembolsos/devolver-liga-de-pago-a-la-tarjeta",
+        "sourceRef": "65e3d693126511d73d6dcd9c1286c85f72eb50fc"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/card/confirm.service.ts": [
       {
         "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
@@ -14397,6 +14411,12 @@
         "sourceRef": "46781b70f21b80f6dfa70aeaa9eff5e6293ec819"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/card/leerPorFuera.ts": [
+      {
+        "pagina": "dashboard/reembolsos/devolver-liga-de-pago-a-la-tarjeta",
+        "sourceRef": "65e3d693126511d73d6dcd9c1286c85f72eb50fc"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/card/merchant.ts": [
       {
         "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
@@ -14411,6 +14431,16 @@
       {
         "pagina": "dashboard/pedidos-en-linea/pedidos-pagados-sin-llegada-registrada",
         "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
+      },
+      {
+        "pagina": "dashboard/reembolsos/devolver-liga-de-pago-a-la-tarjeta",
+        "sourceRef": "65e3d693126511d73d6dcd9c1286c85f72eb50fc"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/card/refundDeLiga.service.ts": [
+      {
+        "pagina": "dashboard/reembolsos/devolver-liga-de-pago-a-la-tarjeta",
+        "sourceRef": "65e3d693126511d73d6dcd9c1286c85f72eb50fc"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/constants.ts": [
@@ -15737,6 +15767,10 @@
         "sourceRef": "d4297b0fae792acaa0d39590f9f51ea4bfd071cc"
       },
       {
+        "pagina": "dashboard/reembolsos/devolver-liga-de-pago-a-la-tarjeta",
+        "sourceRef": "65e3d693126511d73d6dcd9c1286c85f72eb50fc"
+      },
+      {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
         "sourceRef": "46781b70f21b80f6dfa70aeaa9eff5e6293ec819"
       },
@@ -15923,6 +15957,10 @@
       {
         "pagina": "dashboard/plan/contratar-un-plan",
         "sourceRef": "b3fe0a3c6ab2ad4b1f5832189a1f067b833553f9"
+      },
+      {
+        "pagina": "dashboard/reembolsos/devolver-liga-de-pago-a-la-tarjeta",
+        "sourceRef": "65e3d693126511d73d6dcd9c1286c85f72eb50fc"
       },
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
@@ -16119,6 +16157,10 @@
       {
         "pagina": "dashboard/promociones/crear-o-editar-cupon",
         "sourceRef": "6632a3e7b673a803c714bdd4216a71d262522038"
+      },
+      {
+        "pagina": "dashboard/reembolsos/devolver-liga-de-pago-a-la-tarjeta",
+        "sourceRef": "65e3d693126511d73d6dcd9c1286c85f72eb50fc"
       },
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
@@ -17089,6 +17131,10 @@
     ],
     "avoqado-web-dashboard:src/pages/Payment/IssueRefundSheet.tsx": [
       {
+        "pagina": "dashboard/reembolsos/devolver-liga-de-pago-a-la-tarjeta",
+        "sourceRef": "65e3d693126511d73d6dcd9c1286c85f72eb50fc"
+      },
+      {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
         "sourceRef": "46781b70f21b80f6dfa70aeaa9eff5e6293ec819"
       },
@@ -17101,6 +17147,10 @@
       {
         "pagina": "dashboard/pagos/enviar-recibo-por-correo",
         "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
+      },
+      {
+        "pagina": "dashboard/reembolsos/devolver-liga-de-pago-a-la-tarjeta",
+        "sourceRef": "65e3d693126511d73d6dcd9c1286c85f72eb50fc"
       },
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
@@ -17137,6 +17187,12 @@
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
         "sourceRef": "46781b70f21b80f6dfa70aeaa9eff5e6293ec819"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Payment/components/CardRefundNotices.tsx": [
+      {
+        "pagina": "dashboard/reembolsos/devolver-liga-de-pago-a-la-tarjeta",
+        "sourceRef": "65e3d693126511d73d6dcd9c1286c85f72eb50fc"
       }
     ],
     "avoqado-web-dashboard:src/pages/PaymentLinks/CreatePaymentLinkDialog.tsx": [
