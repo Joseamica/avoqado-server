@@ -16,6 +16,7 @@ import logger from '@/config/logger'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
 import { DEFAULT_TIMEZONE } from '@/utils/datetime'
 import { utcTs } from '@/utils/sqlDates'
+import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { getStampCardStatus } from '@/services/wallet/stampLedger.service'
 import { premioEsComboSql } from '@/services/wallet/ventaConCombo'
 import AppError, { BadRequestError, ConflictError, UnauthorizedError } from '@/errors/AppError'
@@ -287,6 +288,9 @@ export async function getCustomerPortal(venueId: string, customerId: string, aut
         stampsEarned: estado.stampsEarned,
         stampsRequired: estado.stampsRequired,
         rewardLabel: estado.rewardLabel,
+        // Sin lealtad en el plan, la ruta del pase contesta 403: el widget esconde sólo la liga, y lo que ella ya juntó se sigue
+        // viendo. Si no se pudo leer, `true`: esa ruta también deja pasar en ese caso (hz:39ee10e9:D1).
+        canSave: await venueHasFeatureAccess(venueId, 'LOYALTY_PROGRAM').catch(() => true),
       }
     } catch {
       // El portal es donde el cliente ve sus reservaciones y sus creditos. Que no se

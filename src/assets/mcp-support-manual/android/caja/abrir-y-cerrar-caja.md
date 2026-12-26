@@ -10,7 +10,7 @@ requiredPermissions:
   - payments:read
 money: true
 sourceRepo: avoqado-android
-sourceRef: ce0fe7368e22dc457224618b912ecbf12ba61434
+sourceRef: 84ccd3d80a427b43337a6a3ff3bc322b6240e13a
 deviceTested: 2026-12-05
 keywords:
   - abrir caja
@@ -28,6 +28,10 @@ keywords:
   - caja actual
   - cobré antes de abrir la caja
   - guardando el cierre
+  - el servidor no aceptó este cierre
+  - ya lo vi y la caja sigue abierta
+  - esta caja nunca quedó registrada
+  - mi corte no aparece en el panel
 ---
 
 ## Antes de empezar
@@ -45,7 +49,21 @@ keywords:
 
 ## Si dice «Guardando el cierre…»
 
-Desde la versión 2.25.85, mientras dice *Guardando el cierre…* la hoja no se quita, aunque la arrastres, toques fuera o gires la tableta. Con internet malo tarda unos segundos (hasta medio minuto en una versión anterior a la 2.25.88): espera a que salga el *Corte de caja*. Si dice *Diferencia por confirmar*, tu cierre ya quedó guardado y se envía solo: no la cierres otra vez. Antes de la 2.25.85, no quites la hoja ni gires la tableta mientras guarda; si ya la quitaste y no salió el corte, mira *Caja actual*: si la caja sigue abierta, ciérrala otra vez; si ya no, el corte está en *Historial*.
+Desde la versión 2.25.85, mientras dice *Guardando el cierre…* la hoja no se quita, aunque la arrastres, toques fuera o gires la tableta. Con internet malo tarda unos segundos (hasta medio minuto en una versión anterior a la 2.25.88): espera a que salga el *Corte de caja*. Si el corte dice «Sin conexión: este corte sólo cuenta lo cobrado en este aparato…», tu cierre ya quedó guardado y se envía solo: no la cierres otra vez. Antes de la 2.25.85, no quites la hoja ni gires la tableta mientras guarda; si ya la quitaste y no salió el corte, mira *Caja actual*: si la caja sigue abierta, ciérrala otra vez; si ya no, el corte está en *Historial*.
+
+## Si el corte dice «El servidor no aceptó este cierre»
+
+Ese cierre no quedó: la caja sigue abierta. Regresa a *Caja*, toca *Ya lo vi* y espera a que salga abierta (puede tardar medio minuto); entonces ciérrala otra vez. Mientras, la pantalla puede ofrecerte *Abrir caja*: no hace falta, y si la tocas te regresa la misma caja, no abre otra. No retires dinero con ese corte. Suele pasar si a tu puesto le quitaron el permiso de cobrar con la caja abierta: si lo vuelve a decir, pídele al administrador que lo revise. El corte lo dice así desde la versión 2.25.88; antes decía «Sin conexión…» aunque hubiera internet, y el aviso sólo salía en *Caja*.
+
+## Si el corte dice «Esta caja nunca quedó registrada»
+
+Pasa si abriste la caja sin internet y otro aparato ya tenía abierta la caja del negocio. Tus ventas en efectivo no se pierden: suben solas y van a esa otra caja. No retires nada con ese corte; cuenta el dinero al cerrar la otra caja.
+
+- Si los dos aparatos usan el mismo cajón, no tienes que mover nada.
+- Si tu dinero está en otro cajón y lo juntas, anota en la otra caja, como *Entrada*, el fondo con el que abriste; si no, saldrá un sobrante.
+- Las entradas y los retiros que anotaste cuando la otra caja ya estaba abierta también se van a ella solos. Los de antes se quedan en ese aparato y salen en rojo en *Caja*, en «Un movimiento no se registró»: anótalos en la otra y toca *Ya lo vi*.
+
+En *Historial*, ese corte dice «Nunca quedó registrada», sin faltante ni sobrante. Sale así desde la versión 2.25.88; antes decía «Sin conexión…» y luego «Faltante» o «Sobrante», y no había que cobrarle nada a nadie por eso.
 
 ## Si ya cobraste en efectivo antes de abrir
 
