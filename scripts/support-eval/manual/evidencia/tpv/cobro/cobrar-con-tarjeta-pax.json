@@ -155,6 +155,11 @@
       "ruta": "Problema: sin cuenta, *Tarjeta* apagada con su motivo y *Efectivo* listo",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/domain/CobroSinRed.kt (hz:24d26862:D6, 3fe20fbc2)",
       "linea": 38
+    },
+    {
+      "ruta": "Desde la 2.25.4 (hz:736a17d8): Las estrellas salen ya pagado, junto al ticket",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/calificacion/CalificacionYaPagadaContent.kt",
+      "linea": 65
     }
   ],
   "aparato": {

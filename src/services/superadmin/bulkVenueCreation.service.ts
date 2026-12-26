@@ -4,6 +4,7 @@ import { generateValidatedSlug } from '../../utils/slugify'
 import { Prisma, VenueType, FeeType, TerminalType, EntityType, AccountType, TransactionCardType, SettlementDayType } from '@prisma/client'
 import { assertAngelPayLoginsInVenue } from '@/lib/providerDeviceCompatibility'
 import { cajaPorDefectoDelNegocio } from '@/services/shared/cajaPorDefecto'
+import { calificacionAlNacer } from '@/utils/calificacion'
 import { serieDeUnaRetirada } from '@/services/shared/terminalScopedWrites'
 import { SERIE_DE_UNA_RETIRADA } from '@/utils/serieRetirada'
 import { formasGuardadasDeLaSerie, normalizeTerminalSerialNumber } from '@/utils/terminalSerial'
@@ -320,6 +321,7 @@ export async function bulkCreateVenues(data: BulkCreateVenuesInput): Promise<Bul
               brand: terminalInput.brand || null,
               model: terminalInput.model || null,
               status: 'INACTIVE',
+              ...(await calificacionAlNacer(tx, venue.id)),
             },
           })
           terminalResults.push({

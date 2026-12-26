@@ -17,6 +17,7 @@ import { uploadFileToStorage, buildStoragePath } from '@/services/storage.servic
 import { signApprovalToken, signSerialAssignmentToken } from './token.service'
 import { buildMagicLinkUrls, buildPaymentActivationUrl, buildSerialAssignmentUrls, buildVenueOrderDetailUrl } from './urls'
 import { cajaPorDefectoDelNegocio } from '@/services/shared/cajaPorDefecto'
+import { calificacionAlNacer } from '@/utils/calificacion'
 import { serieDeUnaRetirada } from '@/services/shared/terminalScopedWrites'
 import { SERIE_DE_UNA_RETIRADA } from '@/utils/serieRetirada'
 import cuid from 'cuid'
@@ -234,6 +235,7 @@ export async function assignSerials(input: AssignSerialsInput) {
       }
 
       const { sinCaja } = await cajaPorDefectoDelNegocio(tx, order.venueId, 'TPV_ANDROID')
+      const calificacion = await calificacionAlNacer(tx, order.venueId)
       const terminalsToCreate = input.items.flatMap(payload => {
         const item = itemsById[payload.orderItemId]
         return payload.units.map(unit => ({
@@ -245,6 +247,7 @@ export async function assignSerials(input: AssignSerialsInput) {
           serialNumber: serieDe(unit),
           type: 'TPV_ANDROID' as const,
           sinCaja,
+          ...calificacion,
           status: 'PENDING_ACTIVATION' as const,
           activationCode: generateActivationCode(),
           activationCodeExpiry: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),

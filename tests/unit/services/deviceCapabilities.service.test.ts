@@ -200,9 +200,12 @@ describe('resolveEffectiveDeviceCapabilities', () => {
     })
   })
 
-  // Bloqueo de pantalla (30-nov): la ficha POS_DESKTOP (POS de WINDOWS) sólo admite el candado; lo demás sigue sin soporte.
-  it('POS_DESKTOP is explicitly unsupported except for the screen lock', () => {
+  // El POS de WINDOWS es la misma app: admite lo mismo que la tablet (25-dic: con sólo la calificación, la propina quedaba gris sin decir dónde se cambia).
+  it('POS_DESKTOP admite las pantallas del cobro y el bloqueo de pantalla, como POS_ANDROID', () => {
     expect(resolveEffectiveDeviceCapabilities(device(TerminalType.POS_DESKTOP), { now: NOW }).configurableSettings).toEqual([
+      'showReviewScreen',
+      'showTipScreen',
+      'tipSuggestions',
       'screenLockEnabled',
       'screenLockMinutes',
     ])
@@ -370,6 +373,9 @@ describe('configurableSettings — qué ajustes admite cada tipo de aparato', ()
       'tipSuggestions',
     ])
     expect(resolveEffectiveDeviceCapabilities(device(TerminalType.POS_DESKTOP)).configurableSettings).toEqual([
+      'showReviewScreen',
+      'showTipScreen',
+      'tipSuggestions',
       'screenLockEnabled',
       'screenLockMinutes',
     ])
