@@ -98,7 +98,10 @@ describe('sin plan', () => {
   it('con algo ganado, los interruptores sólo cambian lo ya ganado y lo dicen; sin confirmar no guarda', async () => {
     mockLeer.mockResolvedValue({ customersWithPoints: 2, pendingRewards: 1 })
     mockCambiar.mockResolvedValue({ stampsActive: false })
-    expect(await llamar('configure_loyalty', { stampsEnabled: false })).toMatchObject({ preview: true, planRequired: true })
+    expect(await llamar('configure_loyalty', { stampsEnabled: false })).toMatchObject({
+      requiresConfirmation: true, // sin esto el catálogo no da la llave y nunca se puede confirmar
+      planRequired: true,
+    })
     expect(mockCambiar).not.toHaveBeenCalled()
 
     const r = await llamar('configure_loyalty', { stampsEnabled: false, confirm: true })

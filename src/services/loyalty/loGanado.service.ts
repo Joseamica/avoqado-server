@@ -2,7 +2,7 @@
  * Lo ganado se respeta (founder, 25-dic, «A», hz:39ee10e9:D2): si el negocio pierde la lealtad, la clienta usa los puntos y premios que
  * ya ganó hasta que se le acaben, y el dueño los puede apagar. Ganar, ajustar y configurar siguen pidiendo el plan.
  */
-import { BadRequestError } from '@/errors/AppError'
+import { BadRequestError, ConflictError } from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { updateLoyaltyConfig } from '@/services/dashboard/loyalty.dashboard.service'
@@ -75,6 +75,10 @@ export async function cambiarLoGanado(
   datos: { pointsActive?: boolean; stampsActive?: boolean },
   staffId?: string,
 ): Promise<LoGanado> {
+  // Una pestaña que quedó abierta desde antes de contratar: con el plan mandan los ajustes del programa y esto no apagaría nada en la caja.
+  if (await venueHasFeatureAccess(venueId, 'LOYALTY_PROGRAM')) {
+    throw new ConflictError('Tu plan ya incluye la lealtad: recarga la página y cámbialo en los ajustes del programa.')
+  }
   const antes = await leerLoGanado(venueId)
   if (antes.customersWithPoints + antes.pendingRewards === 0) {
     throw new BadRequestError('Nadie tiene puntos ni premios por usar en este negocio.')

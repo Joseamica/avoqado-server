@@ -36,7 +36,7 @@ import mobileRoutes from '@/routes/mobile.routes'
 import dashboardRoutes from '@/routes/dashboard.routes'
 import { earnPoints } from '@/services/dashboard/loyalty.dashboard.service'
 import { premiosParaLaTienda, tieneLealtadGanada } from '@/services/loyalty/loGanado.service'
-import { updateLoyaltyConfig } from '@/services/dashboard/loyalty.dashboard.service'
+import { adjustStamps } from '@/services/wallet/stampLedger.service'
 import { cuentaConBeneficios } from '@/services/online-ordering/cuentaConBeneficios'
 
 jest.setTimeout(60_000)
@@ -112,6 +112,7 @@ beforeEach(async () => {
     active: true,
     stampsEnabled: true,
     earnedRewardsOff: false,
+    stampsRequired: 5,
     minPointsRedeem: 100,
     redemptionRate: 0.01,
     stampRewardType: 'FIXED_AMOUNT' as const,
@@ -232,9 +233,20 @@ describe('la CAJA de un negocio sin lealtad', () => {
     const config = await prisma.loyaltyConfig.findUniqueOrThrow({ where: { venueId } })
     expect(config).toMatchObject({ stampsEnabled: true, earnedRewardsOff: true })
     expect(await premiosParaLaTienda(venueId, config)).toBe(false)
-    // Con el plan de vuelta manda otra vez el interruptor del programa, y tocarlo borra la marca vieja.
-    await updateLoyaltyConfig(venueId, { stampsEnabled: true })
-    expect(await prisma.loyaltyConfig.findUniqueOrThrow({ where: { venueId } })).toMatchObject({ earnedRewardsOff: false })
+  })
+
+  // Auditoría r2 #3: apagó los de antes, volvió a contratar, una clienta ganó otro y el plan se fue otra vez.
+  it('un premio ganado después quita el «ya no los acepto» de antes: no se esconde al volver a perder el plan', async () => {
+    await premioPara((await clienta()).id)
+    await como(request(app).put(`/d/venues/${venueId}/loyalty/earned`)).send({ stampsActive: false })
+    await prisma.loyaltyConfig.update({ where: { venueId }, data: { stampsRequired: 1 } })
+
+    const c = await clienta()
+    const visto = { expectedStampCardId: null, expectedStampsEarned: 0, expectedVersion: 0, expectedStampsRequired: 1 }
+    await adjustStamps(venueId, c.id, { ...visto, stampsEarned: 1, reason: 'llenar la tarjeta', actorStaffId: duenoId })
+
+    expect((await prisma.loyaltyConfig.findUniqueOrThrow({ where: { venueId } })).earnedRewardsOff).toBe(false)
+    expect((await caja(`/customers/${c.id}/stamp-card`)).body.pendingRewards).toBe(1)
   })
 
   it('ganar y ajustar siguen cerrados', async () => {
@@ -274,6 +286,24 @@ describe('el PANEL de un negocio sin lealtad', () => {
 
     expect((await como(request(app).get(`/d/venues/${venueId}/loyalty/config`))).status).toBe(403)
     expect((await como(request(app).put(`/d/venues/${venueId}/loyalty/config`)).send({ active: true })).status).toBe(403)
+  })
+
+  // Auditoría r2 #4: la pestaña que quedó abierta desde antes de contratar.
+  it('con el plan de vuelta, esa puerta no cambia nada y lo dice', async () => {
+    const c = await clienta({ loyaltyPoints: 100 })
+    await prisma.venue.update({ where: { id: venueId }, data: { seatCapExempt: true } })
+    try {
+      for (const cambio of [{ stampsActive: false }, { pointsActive: false }]) {
+        const r = await como(request(app).put(`/d/venues/${venueId}/loyalty/earned`)).send(cambio)
+        expect(r.status).toBe(409)
+        expect(r.body.message).toMatch(/ya incluye la lealtad/)
+      }
+      const config = await prisma.loyaltyConfig.findUniqueOrThrow({ where: { venueId } })
+      expect(config).toMatchObject({ active: true, earnedRewardsOff: false })
+    } finally {
+      await prisma.venue.update({ where: { id: venueId }, data: { seatCapExempt: false } })
+      await prisma.customer.delete({ where: { id: c.id } })
+    }
   })
 
   it('un negocio que nunca tuvo lealtad: todo en cero y no se le crea la configuración', async () => {

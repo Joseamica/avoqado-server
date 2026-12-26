@@ -550,8 +550,6 @@ export async function updateLoyaltyConfig(
       // El combo se escribe aparte (JSON): `null` en el cuerpo es «quitarlo» y se guarda como NULL de SQL (`DbNull`, la única forma de «sin combo»).
       const { stampRewardParts: _comboDelCuerpo, ...datosSinCombo } = data
       const aGuardar = {
-        // Tocar la tarjeta de sellos (sólo con el plan) borra el «ya no aceptar premios» de cuando no lo tenía (hz:39ee10e9:D2).
-        ...(data.stampsEnabled !== undefined ? { earnedRewardsOff: false } : {}),
         ...datosSinCombo,
         ...(stampRewardParts !== undefined ? { stampRewardParts: stampRewardParts ?? Prisma.DbNull } : {}),
         // Excluyente: un combo nuevo limpia el producto o la categoría sueltos que hubiera guardados.

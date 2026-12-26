@@ -638,7 +638,13 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
         }
         const aviso = `${planGate} Esto sólo cambia si se aceptan los puntos y premios que los clientes ya ganaron: nadie gana puntos ni sellos nuevos.`
         if (!confirm)
-          return text({ ok: true, preview: true, planRequired: true, earned: ganado, message: `${aviso} Confirma con confirm:true.` })
+          return text({
+            ok: false,
+            requiresConfirmation: true,
+            planRequired: true,
+            earned: ganado,
+            message: `${aviso} Confirma con el operador; luego vuelve a llamar con confirm:true.`,
+          })
         try {
           const earned = await cambiarLoGanado(venueId, { pointsActive: active, stampsActive: stampsEnabled }, scope.staffId)
           await auditMcpWrite(scope, { action: 'LOYALTY_CONFIG_UPDATED', entity: 'LoyaltyConfig', entityId: venueId, venueId, data })
