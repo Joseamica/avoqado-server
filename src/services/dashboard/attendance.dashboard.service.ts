@@ -16,7 +16,7 @@ import { DateTime } from 'luxon'
 import { BadRequestError, NotFoundError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import { getCurrentlyClockedInStaff, getTimeEntries } from '../tpv/time-entry.tpv.service'
-import { evaluateAttendance, inicioDelDia, type AttendanceStatus } from './attendanceEvaluator'
+import { evaluateAttendance, type AttendanceStatus } from './attendanceEvaluator'
 import {
   type DescansoDelDia,
   estadoDeAutorizacion,
@@ -207,7 +207,7 @@ export interface TurnoReal {
 export function turnoReal(date: string, expected: ExpectedDay, timezone: string): TurnoReal {
   const calcular = (): Array<[number, number]> => {
     if (!expected.start || !expected.end) return []
-    const dia = inicioDelDia(date, timezone)
+    const dia = DateTime.fromISO(date, { zone: timezone })
     return (expected.tramos ?? [{ open: expected.start, close: expected.end }]).map(({ open, close }) => {
       const [hour, minute] = open.split(':').map(Number)
       const fin = instanteDeSalidaEsperada({ date, expectedStart: open, expectedEnd: close }, timezone)!

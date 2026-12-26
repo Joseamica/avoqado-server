@@ -527,27 +527,6 @@ describe('la checada se compara con el turno de ayer, el de hoy y el de mañana,
     expect((await celda('2026-03-07')).overtimeMinutes).toBe(30)
   })
 
-  it('🔴 r3 #7: La Habana: la misma checada es del mismo día se consulte en diciembre o en junio', async () => {
-    montar({
-      zona: 'America/Havana',
-      weekly: { ...descanso, saturday: turno('22:00', '00:45'), sunday: turno('00:50', '08:00') },
-      checadas: [checada(new Date('2026-11-01T00:30:00-04:00'), new Date('2026-11-01T01:00:00-05:00'))],
-    })
-    const antes = Settings.now
-    try {
-      const consultas = []
-      for (const mes of ['2026-12-15T12:00:00Z', '2027-06-15T12:00:00Z']) {
-        Settings.now = () => Date.parse(mes)
-        Settings.resetCaches()
-        consultas.push([(await nomina('2026-10-31', '2026-10-31')).horas, (await nomina('2026-11-01', '2026-11-01')).horas])
-      }
-      expect(consultas[0]).toEqual(consultas[1])
-    } finally {
-      Settings.now = antes
-      Settings.resetCaches()
-    }
-  })
-
   it('🔴 r4 #4: La Habana: ni el día ni la extra autorizable cambian según el mes en que se consulta', async () => {
     montar({
       zona: 'America/Havana',

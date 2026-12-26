@@ -12,8 +12,6 @@ import { createHash } from 'crypto'
 
 import { DateTime } from 'luxon'
 
-import { inicioDelDia } from './attendanceEvaluator'
-
 /**
  * 🔴 AQUÍ YA NO VIVE NINGUNA REGLA LEGAL, y es a propósito.
  *
@@ -150,7 +148,9 @@ export function minutosExtraDelDia({ turno, intervalos, descansos, timezone }: M
  */
 export function instanteDeSalidaEsperada(turno: TurnoDelDia, timezone: string): DateTime | null {
   const cruzaMedianoche = turno.expectedEnd! <= turno.expectedStart!
-  const dia = inicioDelDia(turno.date, timezone).plus({ days: cruzaMedianoche ? 1 : 0 })
+  const dia = cruzaMedianoche
+    ? DateTime.fromISO(turno.date, { zone: timezone }).plus({ days: 1 })
+    : DateTime.fromISO(turno.date, { zone: timezone })
   if (!dia.isValid) return null
 
   const [h, m] = turno.expectedEnd!.split(':').map(Number)
