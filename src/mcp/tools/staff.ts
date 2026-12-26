@@ -345,7 +345,11 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
     {
       venueId: z.string().describe('Venue where the person worked (must be in your scope)'),
       staffId: z.string().describe('Staff id, from list_staff'),
-      clockIn: z.string().describe('Clock-in, venue-local: YYYY-MM-DDTHH:mm'),
+      clockIn: z
+        .string()
+        .describe(
+          'Clock-in, venue-local: YYYY-MM-DDTHH:mm. Add the offset (e.g. -08:00) only for an hour that happened twice (clocks went back)',
+        ),
       clockOut: z.string().describe('Clock-out, venue-local: YYYY-MM-DDTHH:mm (the next day if the shift crosses midnight)'),
       reason: z.string().trim().min(3).max(200).describe('Why it is being added by hand; kept with the record'),
       confirm: z.boolean().optional().describe('Set true to actually write; without it you get a preview'),
@@ -363,6 +367,14 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
       const zone = persona.venue.timezone || 'America/Mexico_City'
       const [entrada, salida] = [clockIn, clockOut].map(h => DateTime.fromISO(h, { zone }))
       if (!entrada.isValid || !salida.isValid) return text({ ok: false, error: 'Escribe las horas como AAAA-MM-DDTHH:mm.' })
+      // La noche en que se adelanta el reloj, Luxon cambia la hora que no existió por otra: se dice, no se guarda.
+      const noEs = [clockIn, clockOut].find((h, i) => !h.startsWith([entrada, salida][i].toFormat("yyyy-MM-dd'T'HH:mm")))
+      if (noEs) {
+        return text({
+          ok: false,
+          error: `${noEs}: esa hora no existe en el reloj del negocio (la noche en que se adelanta, una hora no pasa). ¿Qué hora fue?`,
+        })
+      }
 
       if (!confirm) {
         const nombre = `${persona.staff.firstName} ${persona.staff.lastName}`.trim()
@@ -408,6 +420,7 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
             clockInTime: true,
             clockOutTime: true,
             agregadaAMano: true,
+            validationStatus: true,
             notes: true,
             staff: { select: { firstName: true, lastName: true } },
             venue: { select: { timezone: true } },
@@ -421,8 +434,8 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
         return text({
           ok: false,
           requiresConfirmation: true,
-          preview: { persona: nombre, entrada: f(e.clockInTime), salida: f(e.clockOutTime), nota: e.notes },
-          message: `Vas a quitar la checada que se agregó a mano a ${nombre} (${f(e.clockInTime)} a ${f(e.clockOutTime)}). Sus horas dejan de contar en la nómina. Confirma con confirm:true.`,
+          preview: { persona: nombre, entrada: f(e.clockInTime), salida: f(e.clockOutTime), nota: e.notes, revision: e.validationStatus },
+          message: `Vas a quitar la checada que se agregó a mano a ${nombre} (${f(e.clockInTime)} a ${f(e.clockOutTime)}). ${e.validationStatus === 'REJECTED' ? 'Está rechazada: sus horas ya no cuentan.' : 'Sus horas dejan de contar en la nómina.'} Confirma con confirm:true.`,
         })
       }
       const { quitarChecadaAgregada } = await import('../../services/dashboard/checadaAgregada.service')

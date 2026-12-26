@@ -177,6 +177,30 @@ describe('no se encima', () => {
     }
   })
 
+  // Codex r2 #3: 03:30 en Mazatlán son las 04:30 aquí; con la zona de ESTA sucursal su turno llegaba hasta mañana a las 04:00.
+  it('🔴 una olvidada en 0 h de otra sucursal estorba sólo hasta donde llega su turno, en la zona de ELLA', async () => {
+    const otro = await crearMundoComisiones('checada-mazatlan')
+    try {
+      await prisma.venue.update({ where: { id: otro.venueId }, data: { timezone: 'America/Mazatlan' } })
+      const olvidada = cdmx('2026-12-15T04:30')
+      await prisma.timeEntry.create({
+        data: {
+          staffId: m.ana,
+          venueId: otro.venueId,
+          clockInTime: olvidada,
+          clockOutTime: olvidada,
+          status: 'CLOCKED_OUT',
+          salidaOlvidada: true,
+        },
+      })
+      await expect(agregar({ clockInTime: cdmx('2026-12-15T15:00') })).rejects.toMatchObject({ code: 'CHECADA_SE_ENCIMA' })
+      expect((await agregar({ clockInTime: cdmx('2026-12-15T18:00'), clockOutTime: cdmx('2026-12-15T21:00') })).totalHours).toBe(3)
+    } finally {
+      await prisma.timeEntry.deleteMany({ where: { venueId: otro.venueId } })
+      await borrarMundoComisiones(otro)
+    }
+  })
+
   it('pegada a otra (una termina cuando empieza la siguiente) sí se puede, y una rechazada no estorba', async () => {
     await checada({ clockInTime: SALIDA, clockOutTime: cdmx('2026-12-15T20:00') })
     await checada({ clockInTime: ENTRADA, clockOutTime: SALIDA, validationStatus: 'REJECTED' })
@@ -255,6 +279,40 @@ describe('con la validación de la organización', () => {
 
     await quitarChecadaAgregada({ venueId: m.venueId, timeEntryId, actorStaffId: m.owner })
     expect((await deshacer(mala.id))?.validationStatus).toBe('PENDING')
+  })
+
+  // Codex r2 #1: con las dos rechazadas, «Deshacer» la marcada y luego la agregada dejaba 16 h por una jornada de 8.
+  it('🔴 rechazadas las dos, sólo una puede volver: ni la marcada ni la agregada reviven encima de la otra', async () => {
+    const { timeEntryId } = await agregar()
+    await organizationDashboardService.validateTimeEntry(timeEntryId, await org(), m.owner, 'REJECTED')
+    const marcada = await checada({
+      clockInTime: cdmx('2026-12-15T09:10'),
+      clockOutTime: cdmx('2026-12-15T17:10'),
+      validationStatus: 'REJECTED',
+    })
+    expect((await deshacer(marcada.id))?.validationStatus).toBe('PENDING')
+    await expect(deshacer(timeEntryId)).rejects.toMatchObject({
+      code: 'CHECADA_SE_ENCIMA',
+      message: expect.stringMatching(/de 09:10 a 17:10 .*recházala/),
+    })
+    await prisma.timeEntry.delete({ where: { id: marcada.id } })
+    expect((await deshacer(timeEntryId))?.validationStatus).toBe('PENDING')
+  })
+
+  // Codex r2 #2: 09:10 a 09:10 no «se encima» con 09:11, pero su salida ya no se podría corregir.
+  it('🔴 una «Salida olvidada» en 0 h tampoco vuelve si ya se agregó a mano algo de ese mismo turno', async () => {
+    const olvidada = await checada({
+      clockInTime: cdmx('2026-12-15T09:10'),
+      clockOutTime: cdmx('2026-12-15T09:10'),
+      salidaOlvidada: true,
+      totalHours: 0,
+      validationStatus: 'REJECTED',
+    })
+    const { timeEntryId } = await agregar({ clockInTime: cdmx('2026-12-15T09:11'), clockOutTime: cdmx('2026-12-15T17:00') })
+    await agregar({ clockInTime: cdmx('2026-12-16T08:00'), clockOutTime: cdmx('2026-12-16T11:00') })
+    await expect(deshacer(olvidada.id)).rejects.toMatchObject({ code: 'CHECADA_SE_ENCIMA', message: expect.stringContaining('quítala') })
+    await quitarChecadaAgregada({ venueId: m.venueId, timeEntryId, actorStaffId: m.owner })
+    expect((await deshacer(olvidada.id))?.validationStatus).toBe('PENDING')
   })
 
   it('«Deshacer» una aprobada, o una rechazada que no se encima con una agregada, sigue igual', async () => {

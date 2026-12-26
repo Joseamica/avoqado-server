@@ -71,6 +71,24 @@ it('una hora que no se entiende no se guarda', async () => {
   expect(mockAgregar).not.toHaveBeenCalled()
 })
 
+// Tijuana, 8-mar-2026: de las 01:59 el reloj pasa a las 03:00. Luxon convertía las 02:30 en 03:30 sin decirlo (Codex r2 #4).
+it('🔴 una hora que ese día no existió no se cambia por otra: se dice', async () => {
+  const noche = { ...pedido, clockIn: '2026-03-07T22:00', clockOut: '2026-03-08T02:30' }
+  for (const confirm of [false, true]) {
+    const r = await montar(ESCRITURA)('add_time_entry', { ...noche, confirm })
+    expect(r).toMatchObject({ ok: false, error: expect.stringContaining('02:30') })
+    expect(r.requiresConfirmation).toBeUndefined()
+  }
+  expect(mockAgregar).not.toHaveBeenCalled()
+})
+
+// El 1-nov-2026 las 01:30 pasan dos veces: con su desfase se dice cuál (Codex r2 #5).
+it('una hora que ese día pasó dos veces se puede precisar con su desfase', async () => {
+  const noche = { ...pedido, clockIn: '2026-11-01T01:30-08:00', clockOut: '2026-11-01T05:30', confirm: true }
+  expect(await montar(ESCRITURA)('add_time_entry', noche)).toMatchObject({ ok: true })
+  expect(mockAgregar).toHaveBeenCalledWith(expect.objectContaining({ clockInTime: new Date('2026-11-01T09:30:00.000Z') }))
+})
+
 it('🔴 una conexión de sólo lectura no agrega ni quita', async () => {
   const soloLee = montar(['mcp:read'])
   await expect(soloLee('add_time_entry', { ...pedido, confirm: true })).rejects.toThrow(/solo lectura/i)

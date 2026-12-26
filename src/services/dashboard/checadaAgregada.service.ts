@@ -29,6 +29,53 @@ async function candadosDeSusChecadas(tx: Prisma.TransactionClient, staffId: stri
   await tomarCandadoDeEntrada(tx, staffId)
 }
 
+const DATOS = {
+  id: true,
+  venueId: true,
+  clockInTime: true,
+  clockOutTime: true,
+  salidaOlvidada: true,
+  limiteOlvidada: true,
+  agregadaAMano: true,
+  venue: { select: { timezone: true } },
+} as const satisfies Prisma.TimeEntrySelect
+type Checada = Prisma.TimeEntryGetPayload<{ select: typeof DATOS }>
+
+/** «Salida olvidada» en 0 h: nadie sabe hasta dónde llegó, así que ocupa todo lo que el gerente podría corregirle. */
+const enCero = (e: Checada) => e.salidaOlvidada && e.clockOutTime?.getTime() === e.clockInTime.getTime()
+const hastaDondeSeCorrige = (e: Checada) =>
+  new Date(Math.max(limiteDelTurno(e.clockInTime, e.venue.timezone).getTime(), e.limiteOlvidada?.getTime() ?? 0))
+
+/** La primera checada vigente que no puede contar junto con [entrada, salida]. Con los candados de la persona ya tomados. */
+async function laQueSeEncima(
+  tx: Prisma.TransactionClient,
+  entrada: Date,
+  salida: Date,
+  cuales: Prisma.TimeEntryWhereInput,
+): Promise<Checada | null> {
+  const vigentes = { ...cuales, validationStatus: { not: TimeEntryValidation.REJECTED } }
+  // Un turno no dura días: su límite nunca llega a las 48 h.
+  const olvidadas = await tx.timeEntry.findMany({
+    where: { ...vigentes, salidaOlvidada: true, clockInTime: { gte: new Date(entrada.getTime() - 48 * 3_600_000), lte: entrada } },
+    orderBy: { clockInTime: 'desc' },
+    take: 10,
+    select: DATOS,
+  })
+  return (
+    olvidadas.find(o => enCero(o) && entrada < hastaDondeSeCorrige(o)) ??
+    tx.timeEntry.findFirst({
+      where: {
+        ...vigentes,
+        clockInTime: { lt: salida },
+        // Empieza dentro de ésta (también una «Salida olvidada» en 0 h), sigue abierta o termina después de que ésta empieza.
+        OR: [{ clockInTime: { gte: entrada } }, { clockOutTime: null }, { clockOutTime: { gt: entrada } }],
+      },
+      orderBy: { clockInTime: 'asc' },
+      select: DATOS,
+    })
+  )
+}
+
 export async function agregarChecada(params: {
   venueId: string
   staffId: string
@@ -112,30 +159,7 @@ export async function agregarChecada(params: {
     })
     if (misma) return respuesta(misma.id, Number(misma.totalHours), true)
 
-    const datos = { id: true, venueId: true, clockInTime: true, clockOutTime: true, salidaOlvidada: true } as const
-    const noRechazada = { staffId, validationStatus: { not: TimeEntryValidation.REJECTED } }
-    // Una «Salida olvidada» en 0 h de ese mismo turno: nadie sabe hasta dónde llega, así que primero se corrige ésa.
-    const olvidadas = await tx.timeEntry.findMany({
-      where: { ...noRechazada, salidaOlvidada: true, clockInTime: { gte: new Date(entrada.getTime() - 24 * 3_600_000), lte: entrada } },
-      orderBy: { clockInTime: 'desc' },
-      take: 10,
-      select: datos,
-    })
-    const enCero = olvidadas.find(
-      o => o.clockOutTime?.getTime() === o.clockInTime.getTime() && entrada < limiteDelTurno(o.clockInTime, zone),
-    )
-    const encimada =
-      enCero ??
-      (await tx.timeEntry.findFirst({
-        where: {
-          ...noRechazada,
-          clockInTime: { lt: salida },
-          // Empieza dentro de ésta (también una «Salida olvidada» en 0 h), sigue abierta o termina después de que ésta empieza.
-          OR: [{ clockInTime: { gte: entrada } }, { clockOutTime: null }, { clockOutTime: { gt: entrada } }],
-        },
-        orderBy: { clockInTime: 'asc' },
-        select: datos,
-      }))
+    const encimada = await laQueSeEncima(tx, entrada, salida, { staffId })
     if (encimada) {
       const h = (d: Date) => local(d).toFormat('HH:mm')
       const elDia = local(encimada.clockInTime).toFormat('dd/MM')
@@ -191,31 +215,35 @@ export async function agregarChecada(params: {
 }
 
 /**
- * Antes de regresar a pendiente una checada RECHAZADA: si ya se agregó a mano la buena, revivirla contaría las mismas horas dos
- * veces. Va dentro de la transacción de quien la regresa y toma los candados de la persona (un alta en curso espera).
+ * Antes de regresar a pendiente una checada RECHAZADA: si mientras tanto quedó otra vigente en su lugar (la agregada a mano que
+ * la reemplazó o, si ésta es la agregada, cualquiera), revivirla contaría las mismas horas dos veces. Va dentro de la
+ * transacción de quien la regresa y toma los candados de la persona (un alta o una corrección en curso esperan).
  */
 export async function asegurarQueNoSeReemplazo(
   tx: Prisma.TransactionClient,
-  e: { staffId: string; venueId: string; clockInTime: Date; clockOutTime: Date | null },
+  { id, staffId }: { id: string; staffId: string },
 ): Promise<void> {
-  await candadosDeSusChecadas(tx, e.staffId)
-  const nueva = await tx.timeEntry.findFirst({
-    where: {
-      staffId: e.staffId,
-      agregadaAMano: true,
-      validationStatus: { not: TimeEntryValidation.REJECTED },
-      clockInTime: { lt: e.clockOutTime ?? new Date() },
-      clockOutTime: { gt: e.clockInTime },
-    },
-    select: { venueId: true, clockInTime: true, clockOutTime: true, venue: { select: { timezone: true } } },
+  await candadosDeSusChecadas(tx, staffId)
+  const e = await tx.timeEntry.findUnique({ where: { id }, select: DATOS })
+  if (!e) return
+  const otra = await laQueSeEncima(tx, e.clockInTime, enCero(e) ? hastaDondeSeCorrige(e) : (e.clockOutTime ?? new Date()), {
+    staffId,
+    id: { not: id },
+    // Dos que marcó la persona se encimaban ya antes de «Agregar checada»: eso no lo decide esta regla.
+    ...(e.agregadaAMano ? {} : { agregadaAMano: true }),
   })
-  if (!nueva) return
-  const h = (d: Date, f: string) => DateTime.fromJSDate(d, { zone: nueva.venue.timezone || DEFAULT_TIMEZONE }).toFormat(f)
+  if (!otra) return
+  const h = (d: Date, f: string) => DateTime.fromJSDate(d, { zone: otra.venue.timezone || DEFAULT_TIMEZONE }).toFormat(f)
   const cual =
-    nueva.venueId === e.venueId
-      ? `de ${h(nueva.clockInTime, 'HH:mm')} a ${h(nueva.clockOutTime!, 'HH:mm')} del ${h(nueva.clockInTime, 'dd/MM')}`
+    otra.venueId === e.venueId
+      ? `de ${h(otra.clockInTime, 'HH:mm')} a ${otra.clockOutTime ? h(otra.clockOutTime, 'HH:mm') : 'ahora'} del ${h(otra.clockInTime, 'dd/MM')}`
       : 'en otra sucursal'
-  throw new ConflictError(`Ya se agregó a mano otra checada ${cual}: quítala antes de regresar ésta a pendiente.`, 'CHECADA_SE_ENCIMA')
+  throw new ConflictError(
+    otra.agregadaAMano
+      ? `Ya se agregó a mano otra checada ${cual}: quítala antes de regresar ésta a pendiente.`
+      : `Ya tiene otra checada ${cual}: recházala antes de regresar ésta a pendiente.`,
+    'CHECADA_SE_ENCIMA',
+  )
 }
 
 /** Quita una checada que se agregó a mano. Su contenido queda en la bitácora. */
