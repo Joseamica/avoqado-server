@@ -311,8 +311,14 @@ export interface RatoDeMesa {
   productId?: string
 }
 
-/** hz:dfe25992:D27: las mesas que otra reserva necesita en ese rato, con la misma regla con la que crear y editar las rechazan. */
-export async function mesasReservadas(venueId: string, rato: RatoDeMesa): Promise<string[]> {
+/**
+ * hz:dfe25992:D27: las mesas que otra reserva necesita en ese rato, con la misma regla con la que crear y editar las rechazan, y las
+ * reservas de mesa que todavía no la tienen puesta (las que entran en línea): también van a necesitar una.
+ */
+export async function mesasReservadas(
+  venueId: string,
+  rato: RatoDeMesa,
+): Promise<{ tableIds: string[]; sinMesa: { reservas: number; personas: number } }> {
   let startsAt = rato.startsAt
   let blockedEndsAt: Date
   if (rato.reservationId) {
@@ -328,15 +334,21 @@ export async function mesasReservadas(venueId: string, rato: RatoDeMesa): Promis
     const buffer = rato.productId ? await resolveBufferAfterMin(prisma, { venueId, productIds: [rato.productId] }) : 0
     blockedEndsAt = applyBufferToEndsAt(new Date(startsAt.getTime() + minutos * 60_000), buffer)
   }
-  const mesas = await prisma.$queryRaw<{ tableId: string }[]>`
-    SELECT DISTINCT "tableId" FROM "Reservation"
+  const porMesa = await prisma.$queryRaw<{ tableId: string | null; reservas: number; personas: number }[]>`
+    SELECT "tableId", COUNT(*)::int AS reservas, SUM("partySize")::int AS personas FROM "Reservation"
     WHERE "venueId" = ${venueId}
-      AND "tableId" IS NOT NULL
+      AND ("tableId" IS NOT NULL
+        OR ("productId" IS NULL AND "classSessionId" IS NULL AND COALESCE(cardinality("productIds"), 0) = 0))
       AND status IN ('PENDING', 'CONFIRMED', 'CHECKED_IN')
       AND ${reservationOverlapSql(startsAt, blockedEndsAt)}
       AND id <> ${rato.reservationId ?? ''}
+    GROUP BY "tableId"
   `
-  return mesas.map(m => m.tableId)
+  const sin = porMesa.find(m => m.tableId === null)
+  return {
+    tableIds: porMesa.flatMap(m => m.tableId ?? []),
+    sinMesa: { reservas: sin?.reservas ?? 0, personas: sin?.personas ?? 0 },
+  }
 }
 
 export interface CreateReservationInput {

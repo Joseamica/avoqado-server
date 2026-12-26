@@ -448,7 +448,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'reserved_tables',
-    'Which tables of a venue you can access are already taken by a reservation at an exact date/time, and which are free: every active table with its number, area, capacity and `reserved` (true/false). Answers "¿qué mesas me quedan libres mañana a las 8?". Pass venueId + startsAt; durationMinutes defaults to the venue reservation length. Only looks at reservations: for who is sitting right now use tables_status.',
+    'Which tables of a venue you can access already have a reservation at an exact date/time: every active table with its number, area, capacity and `reserved` (true/false). Answers "¿qué mesas me quedan libres mañana a las 8?". IMPORTANT: `reservationsWithoutTable` counts parties booked for that time that nobody has assigned a table yet (online bookings arrive like that). They will need one too, so subtract them before saying how many tables are left. Pass venueId + startsAt; durationMinutes defaults to the venue reservation length. Only looks at reservations: for who is sitting right now use tables_status.',
     {
       venueId: z.string().describe('Venue whose tables to check (must be in your scope)'),
       startsAt: z
@@ -465,7 +465,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       const tz = (await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } }))?.timezone || 'America/Mexico_City'
       const start = parseReservationDateTime(startsAt, tz)
       if (!start) return text({ ok: false, error: 'startsAt inválido. Usa ISO 8601 (ej. 2026-06-06T19:00:00).' })
-      const [reservadas, mesas] = await Promise.all([
+      const [{ tableIds, sinMesa }, mesas] = await Promise.all([
         mesasReservadas(venueId, { startsAt: start, duration: durationMinutes }),
         prisma.table.findMany({
           where: { ...where, active: true, isTabSlot: false },
@@ -477,9 +477,15 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         number: m.number,
         area: m.area?.name ?? null,
         capacity: m.capacity,
-        reserved: reservadas.includes(m.id),
+        reserved: tableIds.includes(m.id),
       }))
-      return text({ startsAt: start.toISOString(), total: tables.length, free: tables.filter(t => !t.reserved).length, tables })
+      return text({
+        startsAt: start.toISOString(),
+        total: tables.length,
+        notReserved: tables.filter(t => !t.reserved).length,
+        reservationsWithoutTable: { count: sinMesa.reservas, people: sinMesa.personas },
+        tables,
+      })
     },
   )
 

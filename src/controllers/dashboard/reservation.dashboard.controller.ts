@@ -232,7 +232,7 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
 export async function getReservedTables(req: Request, res: Response, next: NextFunction) {
   try {
     const { reservationId, startsAt, duration, productId } = req.query as any
-    const tableIds = await reservationService.mesasReservadas(resolveVenueId(req), {
+    const { tableIds } = await reservationService.mesasReservadas(resolveVenueId(req), {
       reservationId,
       startsAt: startsAt && new Date(startsAt),
       duration: duration && Number(duration),

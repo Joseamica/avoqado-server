@@ -75,32 +75,49 @@ afterAll(limpiar)
 describe('mesasReservadas', () => {
   it('a cualquier minuto, también fuera del horario de reservaciones: justo lo que crear acepta o rechaza', async () => {
     await reservar(mesa1, 0, 67) // 23:00–00:07
-    expect(await mesasReservadas(venueId, { startsAt: a(66), duration: 60 })).toEqual([mesa1])
+    expect((await mesasReservadas(venueId, { startsAt: a(66), duration: 60 })).tableIds).toEqual([mesa1])
     await expect(reservar(mesa1, 66, 60)).rejects.toMatchObject({ statusCode: 409 })
     // En cuanto se desocupa ya está libre, sin esperar al siguiente horario.
-    expect(await mesasReservadas(venueId, { startsAt: a(67), duration: 60 })).toEqual([])
+    expect((await mesasReservadas(venueId, { startsAt: a(67), duration: 60 })).tableIds).toEqual([])
     await reservar(mesa1, 67, 60)
   })
 
   it('una reserva que empieza más tarde también la necesita; sin duración, cuenta lo que aparta el negocio (90 min)', async () => {
     await reservar(mesa2, 80, 60)
-    expect(await mesasReservadas(venueId, { startsAt: a(0), duration: 60 })).toEqual([])
-    expect(await mesasReservadas(venueId, { startsAt: a(0) })).toEqual([mesa2])
+    expect((await mesasReservadas(venueId, { startsAt: a(0), duration: 60 })).tableIds).toEqual([])
+    expect((await mesasReservadas(venueId, { startsAt: a(0) })).tableIds).toEqual([mesa2])
     // 60 del servicio + 30 para dejarla lista.
-    expect(await mesasReservadas(venueId, { startsAt: a(0), duration: 60, productId: conBuffer })).toEqual([mesa2])
+    expect((await mesasReservadas(venueId, { startsAt: a(0), duration: 60, productId: conBuffer })).tableIds).toEqual([mesa2])
   })
 
   it('al editar, el rato es el de esa reserva y ella misma no cuenta', async () => {
     const r = await reservar(mesa1, 0, 60)
     await reservar(mesa2, 30, 60)
-    expect(await mesasReservadas(venueId, { reservationId: r.id })).toEqual([mesa2])
+    expect((await mesasReservadas(venueId, { reservationId: r.id })).tableIds).toEqual([mesa2])
     await expect(mesasReservadas(otroVenueId, { reservationId: r.id })).rejects.toMatchObject({ statusCode: 404 })
+  })
+
+  it('las reservas de mesa que nadie ha sentado se cuentan aparte; una cita con servicio no ocupa mesa', async () => {
+    const sinMesa = (partySize: number, productId?: string) =>
+      createReservation(
+        venueId,
+        { startsAt: a(0), endsAt: a(60), duration: 60, partySize, productId, allowOverCapacity: true },
+        { writeOrigin: 'DASHBOARD' },
+      )
+    await sinMesa(2)
+    await sinMesa(5)
+    await sinMesa(1, conBuffer)
+    await reservar(mesa1, 0, 60)
+    expect(await mesasReservadas(venueId, { startsAt: a(30), duration: 60 })).toEqual({
+      tableIds: [mesa1],
+      sinMesa: { reservas: 2, personas: 7 },
+    })
   })
 
   it('ni las canceladas ni las de otra sucursal', async () => {
     const r = await reservar(mesa1, 0, 60)
-    expect(await mesasReservadas(otroVenueId, { startsAt: a(0), duration: 60 })).toEqual([])
+    expect((await mesasReservadas(otroVenueId, { startsAt: a(0), duration: 60 })).tableIds).toEqual([])
     await prisma.reservation.update({ where: { id: r.id }, data: { status: 'CANCELLED' } })
-    expect(await mesasReservadas(venueId, { startsAt: a(0), duration: 60 })).toEqual([])
+    expect((await mesasReservadas(venueId, { startsAt: a(0), duration: 60 })).tableIds).toEqual([])
   })
 })
