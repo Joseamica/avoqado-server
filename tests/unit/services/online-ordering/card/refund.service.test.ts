@@ -550,6 +550,9 @@ describe('advanceCardRefund', () => {
     expect(refund).toHaveBeenCalledTimes(2)
     expect(get(lost.id)).toMatchObject({ status: 'SENDING', stripeRefundId: null, alertedAt: at(HOUR), lastSentAt: at(HOUR + 15 * MIN) })
     expect((logAction as jest.Mock).mock.calls.filter(c => c[0].action === 'ONLINE_ORDER_CARD_REFUND_STUCK')).toHaveLength(1)
+    // El caso de dinero y el aviso al negocio son sólo de las ligas (hz:866db0a4:D5): un pedido en línea sigue como siempre.
+    expect((prismaMock as any).moneyAnomaly.createMany).not.toHaveBeenCalled()
+    expect(sendVenueNotification).not.toHaveBeenCalled()
   })
 
   it('ruling r1: SENDING ausente re-enviado cuando Stripe sí contesta → toma el id y sigue; nunca más de un re-envío por pasada', async () => {

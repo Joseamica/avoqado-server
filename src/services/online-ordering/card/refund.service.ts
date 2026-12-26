@@ -52,6 +52,8 @@ import {
 } from '@/services/dashboard/refund.dashboard.service'
 import { abonarSaldoAFavorEnTx } from '@/services/giftCards/giftCardLedger'
 import { GiftCardError } from '@/services/giftCards/giftCardErrors'
+import { abrirCasos } from '@/services/moneyCases/abrirCasos'
+import { errorPermanenteDelIntento } from '@/services/payments/errorPermanenteDeStripe'
 import { getProvider } from '@/services/payments/provider-registry'
 import { fromStripeAmount, toStripeAmount } from '@/services/payments/providers/money'
 import type {
@@ -280,41 +282,21 @@ async function terminarSinDevolver(
       onlineStatus: out.retirada.status,
       now,
     })
-    void sendVenueNotification(
-      row.venueId,
-      {
-        type: 'PAYMENT_FAILED',
-        title: 'No se pudo reembolsar un pedido a la tarjeta',
-        message: `El banco no aceptó el reembolso de $${pesos(row.amountCents)} del pedido ${out.retirada.orderNumber}: no se devolvió nada. El pedido ${comoQueda(out.retirada)}, devuélvelo otra vez.`,
-        entityType: 'OnlineOrderCardRefund',
-        entityId: row.id,
-        priority: 'HIGH',
-        metadata: { orderId, cardRefundId: row.id },
-      },
-      ['OWNER', 'ADMIN', 'MANAGER'],
-    ).catch(error =>
-      logger.error('[OnlineOrderCardRefund] no se pudo avisar al negocio', { cardRefundId: row.id, error: errorText(error) }),
+    avisarAlNegocio(
+      row,
+      'No se pudo reembolsar un pedido a la tarjeta',
+      `El banco no aceptó el reembolso de $${pesos(row.amountCents)} del pedido ${out.retirada.orderNumber}: no se devolvió nada. El pedido ${comoQueda(out.retirada)}, devuélvelo otra vez.`,
+      orderId,
     )
   }
   if (row.paymentId && !cur.enLaPeticion) {
-    void sendVenueNotification(
-      row.venueId,
-      {
-        type: 'PAYMENT_FAILED',
-        title: 'No salió un reembolso a la tarjeta',
-        message:
-          data.lastError === YA_HECHO_EN_STRIPE
-            ? `Ese cobro ya tiene un reembolso hecho directo en tu Stripe: para no devolverlo dos veces, estos $${pesos(row.amountCents)} no se mandaron. Abre el pago y anota ahí el que hiciste; no le regreses el dinero otra vez.`
-            : `Stripe no pudo regresar $${pesos(row.amountCents)} a la tarjeta del cliente: no se movió dinero ni se anotó nada. Abre el pago para intentarlo otra vez o devolverlo de otra forma.`,
-        entityType: 'OnlineOrderCardRefund',
-        entityId: row.id,
-        priority: 'HIGH',
-        metadata: { orderId, cardRefundId: row.id },
-        ...verElPago(row.paymentId),
-      },
-      ['OWNER', 'ADMIN', 'MANAGER'],
-    ).catch(error =>
-      logger.error('[OnlineOrderCardRefund] no se pudo avisar al negocio', { cardRefundId: row.id, error: errorText(error) }),
+    avisarAlNegocio(
+      row,
+      'No salió un reembolso a la tarjeta',
+      data.lastError === YA_HECHO_EN_STRIPE
+        ? `Ese cobro ya tiene un reembolso hecho directo en tu Stripe: para no devolverlo dos veces, estos $${pesos(row.amountCents)} no se mandaron. Abre el pago y anota ahí el que hiciste; no le regreses el dinero otra vez.`
+        : `Stripe no pudo regresar $${pesos(row.amountCents)} a la tarjeta del cliente: no se movió dinero ni se anotó nada. Abre el pago para intentarlo otra vez o devolverlo de otra forma.`,
+      orderId,
     )
   }
   return true
@@ -322,7 +304,24 @@ async function terminarSinDevolver(
 
 /** `lastError` de una liga que no se re-envió porque el negocio ya la había reembolsado en su Stripe. */
 const YA_HECHO_EN_STRIPE = 'reembolsado directo en Stripe mientras no llegaba'
-const verElPago = (paymentId: string) => ({ actionUrl: `payments/${paymentId}`, actionLabel: 'Ver pago' })
+
+/** Campana al dueño y a los gerentes, sin esperarla y sin tumbar nada si falla. En una liga, con enlace al pago. */
+function avisarAlNegocio(row: Row, title: string, message: string, orderId?: string): void {
+  void sendVenueNotification(
+    row.venueId,
+    {
+      type: 'PAYMENT_FAILED',
+      title,
+      message,
+      entityType: 'OnlineOrderCardRefund',
+      entityId: row.id,
+      priority: 'HIGH',
+      metadata: { orderId, cardRefundId: row.id },
+      ...(row.paymentId ? { actionUrl: `payments/${row.paymentId}`, actionLabel: 'Ver pago' } : {}),
+    },
+    ['OWNER', 'ADMIN', 'MANAGER'],
+  ).catch(error => logger.error('[OnlineOrderCardRefund] no se pudo avisar al negocio', { cardRefundId: row.id, error: errorText(error) }))
+}
 
 type Retirada = { orderNumber: string; status: OnlineOrderStatus; arrivedAt: Date | null; efecto: EfectoDeDevolucion | null }
 
@@ -413,16 +412,37 @@ async function touch(cur: Cur, nextCheckAt: Date): Promise<void> {
   cur.row = { ...cur.row, nextCheckAt }
 }
 
-/** 🚨 una sola vez: un envío sin id o un `succeeded` sin renglón de más de 15 min necesita a una persona. Su monto sigue reservado. */
-async function maybeAlertStuck(cur: Cur, now: Date, why: string): Promise<void> {
+/**
+ * 🚨 una sola vez: un envío sin id o un `succeeded` sin renglón de más de 15 min necesita a una persona. Su monto sigue reservado.
+ * hz:866db0a4:D5: en una liga abre además un caso de dinero y avisa al negocio, también si va en camino y el `error` de Stripe es
+ * definitivo (la cuenta se desconectó). Un `pending` sin ese error sólo espera a que a la cuenta le entre saldo.
+ */
+async function maybeAlertStuck(cur: Cur, now: Date, why: string, error?: unknown): Promise<void> {
   const { row } = cur
-  if (row.status !== R.SENDING && row.status !== R.SUCCEEDED) return
+  const sinRemedio = !!row.paymentId && row.status === R.PENDING && errorPermanenteDelIntento(error)
+  if (row.status !== R.SENDING && row.status !== R.SUCCEEDED && !sinRemedio) return
   if (row.alertedAt || now.getTime() - row.createdAt.getTime() < FAST_WINDOW_MS) return
-  const won = await prisma.onlineOrderCardRefund.updateMany({
-    where: { id: row.id, status: row.status, alertedAt: null },
-    data: { alertedAt: now },
+  const amount = pesos(row.amountCents)
+  const won = await prisma.$transaction(async tx => {
+    const cas = await tx.onlineOrderCardRefund.updateMany({
+      where: { id: row.id, status: row.status, alertedAt: null },
+      data: { alertedAt: now },
+    })
+    if (cas.count !== 1) return false
+    if (row.paymentId)
+      await abrirCasos(tx, [
+        {
+          category: 'PAYMENT_LINK_CARD_REFUND_STUCK',
+          key: `oocr:STUCK:${row.id}`,
+          venueId: row.venueId,
+          amount,
+          expectedState: { paymentId: row.paymentId, cardRefundId: row.id },
+          observedState: { status: row.status, stripeRefundId: row.stripeRefundId, amount, error: why },
+        },
+      ])
+    return true
   })
-  if (won.count !== 1) return
+  if (!won) return
   cur.row = { ...cur.row, alertedAt: now }
   cur.alerted = true
   logger.error('🚨 [OnlineOrderCardRefund] devolución atorada: necesita a una persona', {
@@ -437,8 +457,16 @@ async function maybeAlertStuck(cur: Cur, now: Date, why: string): Promise<void> 
     action: 'ONLINE_ORDER_CARD_REFUND_STUCK',
     entity: 'OnlineOrderCardRefund',
     entityId: row.id,
-    data: { status: row.status, why, amount: pesos(row.amountCents), stripeRefundId: row.stripeRefundId },
+    data: { status: row.status, why, amount, stripeRefundId: row.stripeRefundId },
   })
+  if (!row.paymentId) return
+  avisarAlNegocio(
+    row,
+    'Un reembolso a la tarjeta necesita revisión',
+    row.status === R.SUCCEEDED
+      ? `Stripe ya regresó $${amount} a la tarjeta del cliente, pero no pudimos anotarlo en la venta. No se lo des por otro lado: Avoqado ya lo está revisando.`
+      : `No pudimos confirmar con Stripe el reembolso de $${amount} a la tarjeta del cliente. Búscalo en tu Stripe antes de dárselo por otro lado: le podría llegar dos veces.`,
+  )
 }
 
 const STATUS_OF: Record<RefundState['status'], R> = {
@@ -733,17 +761,16 @@ async function reverseRecordedRefund(cur: Cur, s: { orderId: string; paymentInte
         },
       })
     }
-    await tx.moneyAnomaly.createMany({
-      data: [
-        {
-          category: 'ONLINE_ORDER_CARD_REFUND_REVERSED',
-          stripeEventId: `oocr:REVERSED:${row.stripeRefundId}`,
-          expectedState: { venueId: row.venueId, orderId: s.orderId, cardRefundId: row.id, refundPaymentId: row.refundPaymentId },
-          observedState: { stripeRefundId: row.stripeRefundId, amount, failureReason: s.failureReason },
-        },
-      ],
-      skipDuplicates: true,
-    })
+    await abrirCasos(tx, [
+      {
+        category: 'ONLINE_ORDER_CARD_REFUND_REVERSED',
+        key: `oocr:REVERSED:${row.stripeRefundId}`,
+        venueId: row.venueId,
+        amount,
+        expectedState: { venueId: row.venueId, orderId: s.orderId, cardRefundId: row.id, refundPaymentId: row.refundPaymentId },
+        observedState: { stripeRefundId: row.stripeRefundId, amount, failureReason: s.failureReason },
+      },
+    ])
     return true
   }, ORDER_LOCK_WAIT_BUDGET)
   cur.row = (await load(row.id))!
@@ -768,20 +795,12 @@ async function reverseRecordedRefund(cur: Cur, s: { orderId: string; paymentInte
       failureReason: s.failureReason,
     },
   })
-  void sendVenueNotification(
-    row.venueId,
-    {
-      type: 'PAYMENT_FAILED',
-      title: 'Falló un reembolso a tarjeta',
-      message: `El reembolso de $${amount} a la tarjeta del cliente falló en el banco. El dinero regresó a tu cuenta de Stripe. Devuélvelo por otro medio.`,
-      entityType: 'OnlineOrderCardRefund',
-      entityId: row.id,
-      priority: 'HIGH',
-      metadata: { orderId: s.orderId, cardRefundId: row.id },
-      ...(row.paymentId ? verElPago(row.paymentId) : {}),
-    },
-    ['OWNER', 'ADMIN', 'MANAGER'],
-  ).catch(error => logger.error('[OnlineOrderCardRefund] no se pudo avisar al negocio', { cardRefundId: row.id, error: errorText(error) }))
+  avisarAlNegocio(
+    row,
+    'Falló un reembolso a tarjeta',
+    `El reembolso de $${amount} a la tarjeta del cliente falló en el banco. El dinero regresó a tu cuenta de Stripe. Devuélvelo por otro medio.`,
+    s.orderId,
+  )
 }
 
 /**
@@ -832,7 +851,7 @@ async function advance(
       .updateMany({ where: { id: cur.row.id, status: cur.row.status }, data: { lastError, nextCheckAt } })
       .catch(() => undefined)
     cur.row = { ...cur.row, lastError }
-    await maybeAlertStuck(cur, now, lastError).catch(() => undefined)
+    await maybeAlertStuck(cur, now, lastError, error).catch(() => undefined)
     if (nextCheckAt === NEVER_AGAIN && WITH_LEDGER.includes(cur.row.status) && !cur.row.stampReversedAt) {
       await alertStampGivenUp(cur, lastError).catch(() => undefined)
     }

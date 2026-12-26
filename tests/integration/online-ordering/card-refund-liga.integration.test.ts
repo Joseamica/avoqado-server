@@ -664,6 +664,39 @@ describe('Liga de pago — devolver a la tarjeta (integration, real DB)', () => 
     })
   })
 
+  describe('quien lo pidió ya no existe', () => {
+    const alguien = async () =>
+      (await prisma.staff.create({ data: { email: `itest-liga-baja-${llave()}@t.mx`, firstName: 'Baja', lastName: 'Liga' } })).id
+
+    it('🔴 Stripe lo hizo y a esa persona ya la borraron: se anota igual, sin persona', async () => {
+      const l = await liga()
+      const staffId = await alguien()
+      stripe.respuesta = 'perdida'
+      const r = await pedir(l, { staffId })
+      stripe.normal()
+      await prisma.staff.delete({ where: { id: staffId } })
+      await advanceCardRefund(r.cardRefundId)
+      expect(await laFila(r.cardRefundId)).toMatchObject({ status: 'RECORDED', staffId })
+      expect((await reembolsosDe(l)).map(p => [p.amount.toFixed(2), p.processedById])).toEqual([['-500.00', null]])
+    })
+
+    it('🔴 la borraron entre el renglón y su acuse: la siguiente pasada reconoce el MISMO renglón', async () => {
+      const l = await liga()
+      const staffId = await alguien()
+      const { cardRefundId } = await pedir(l, { staffId })
+      // Como si el proceso hubiera muerto justo después de escribir el renglón.
+      await prisma.onlineOrderCardRefund.update({
+        where: { id: cardRefundId },
+        data: { status: 'SUCCEEDED', refundPaymentId: null, recordedAt: null },
+      })
+      await prisma.staff.delete({ where: { id: staffId } })
+      await advanceCardRefund(cardRefundId)
+      const [renglon, ...demas] = await reembolsosDe(l)
+      expect(demas).toEqual([])
+      expect(await laFila(cardRefundId)).toMatchObject({ status: 'RECORDED', refundPaymentId: renglon.id })
+    })
+  })
+
   describe('con un rebote sin cerrar no sale otro reembolso a la tarjeta', () => {
     const ABIERTO = {
       statusCode: 409,
@@ -942,6 +975,86 @@ describe('Liga de pago — devolver a la tarjeta (integration, real DB)', () => 
       await Promise.all([advanceCardRefund(r.cardRefundId), advanceCardRefund(r.cardRefundId)])
       await advanceCardRefund(r.cardRefundId)
       expect(unoPorCabeza(l, await esperar(r.cardRefundId)).title).toBe('Falló un reembolso a tarjeta')
+    })
+  })
+
+  describe('un reembolso que se atoró avisa a una persona', () => {
+    const EN_16 = () => new Date(Date.now() + 16 * 60_000)
+    const casosDe = (cardRefundId: string) =>
+      prisma.moneyAnomaly.findMany({ where: { stripeEventId: `oocr:STUCK:${cardRefundId}` }, take: 5 })
+    const avisosDe = (cardRefundId: string) =>
+      prisma.notification.findMany({ where: { venueId: n.venueId, entityId: cardRefundId }, orderBy: { createdAt: 'asc' }, take: 20 })
+    const respiro = () => new Promise(r => setTimeout(r, 400))
+    /** Un solo caso y un aviso por cabeza, aunque el barrido pase muchas veces. */
+    const unaSolaVez = async (l: Liga, id: string, message: string) => {
+      await respiro()
+      const [caso, ...otros] = await casosDe(id)
+      expect(otros).toEqual([])
+      expect(caso).toMatchObject({
+        category: 'PAYMENT_LINK_CARD_REFUND_STUCK',
+        venueId: n.venueId,
+        resolvedAt: null,
+        expectedState: { paymentId: l.paymentId, cardRefundId: id },
+      })
+      expect(caso.amount!.toFixed(2)).toBe('500.00')
+      const avisos = await avisosDe(id)
+      expect(avisos.map(a => a.recipientId).sort()).toEqual([n.duena, n.gerente].sort())
+      for (const a of avisos)
+        expect(a).toMatchObject({
+          title: 'Un reembolso a la tarjeta necesita revisión',
+          message,
+          actionUrl: `payments/${l.paymentId}`,
+          actionLabel: 'Ver pago',
+        })
+    }
+    const SIN_CONFIRMAR =
+      'No pudimos confirmar con Stripe el reembolso de $500.00 a la tarjeta del cliente. Búscalo en tu Stripe antes de dárselo por otro lado: le podría llegar dos veces.'
+
+    it('🔴 Stripe ya lo hizo y no se puede anotar', async () => {
+      const l = await liga()
+      stripe.espias.comision.mockRejectedValueOnce(new Error('sin comisión'))
+      const { cardRefundId } = await pedir(l)
+      expect((await laFila(cardRefundId)).status).toBe('SUCCEEDED')
+      for (let i = 0; i < 3; i++) {
+        stripe.espias.comision.mockRejectedValueOnce(new Error('sin comisión'))
+        await expect(advanceCardRefund(cardRefundId, EN_16())).rejects.toThrow('sin comisión')
+      }
+      await unaSolaVez(
+        l,
+        cardRefundId,
+        'Stripe ya regresó $500.00 a la tarjeta del cliente, pero no pudimos anotarlo en la venta. No se lo des por otro lado: Avoqado ya lo está revisando.',
+      )
+    })
+
+    it('🔴 se mandó, y nunca se supo qué pasó porque la cuenta ya no da acceso', async () => {
+      const l = await liga()
+      stripe.rechaza = SIN_ACCESO
+      const { cardRefundId } = await pedir(l)
+      expect((await laFila(cardRefundId)).status).toBe('SENDING')
+      for (let i = 0; i < 2; i++) {
+        stripe.espias.listRefunds.mockRejectedValueOnce(SIN_ACCESO)
+        await expect(advanceCardRefund(cardRefundId, EN_16())).rejects.toThrow('ya no da acceso')
+      }
+      await unaSolaVez(l, cardRefundId, SIN_CONFIRMAR)
+    })
+
+    it('🔴 estaba en camino y la cuenta se desconectó: avisa; mientras sólo le falta saldo o Stripe falla un rato, no', async () => {
+      const l = await liga()
+      stripe.siguiente = 'PENDING'
+      const { cardRefundId } = await pedir(l)
+      await advanceCardRefund(cardRefundId, EN_16())
+      stripe.espias.getRefund.mockRejectedValueOnce(new Error('socket hang up'))
+      await expect(advanceCardRefund(cardRefundId, EN_16())).rejects.toThrow('socket hang up')
+      await respiro()
+      expect(await casosDe(cardRefundId)).toEqual([])
+      expect(await avisosDe(cardRefundId)).toEqual([])
+
+      for (let i = 0; i < 2; i++) {
+        stripe.espias.getRefund.mockRejectedValueOnce(SIN_ACCESO)
+        await expect(advanceCardRefund(cardRefundId, EN_16())).rejects.toThrow('ya no da acceso')
+      }
+      expect((await laFila(cardRefundId)).status).toBe('PENDING')
+      await unaSolaVez(l, cardRefundId, SIN_CONFIRMAR)
     })
   })
 

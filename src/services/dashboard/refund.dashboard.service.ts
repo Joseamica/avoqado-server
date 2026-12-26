@@ -1462,6 +1462,9 @@ export async function writeRefundInTx(
   }
 }
 
+const sigueEnElPersonal = async (tx: Prisma.TransactionClient, staffId?: string | null) =>
+  !!staffId && !!(await tx.staff.findUnique({ where: { id: staffId }, select: { id: true } }))
+
 /** Lo que `issueRefund` lanza al terminar un ensayo: deshace su transacción y sale antes de cualquier efecto posterior. */
 class EnsayoTerminado extends Error {
   constructor(readonly refundCents: number) {
@@ -2033,7 +2036,9 @@ export async function issueRefund(input: IssueRefundInput): Promise<IssueRefundR
           refundedItems,
           reason: input.reason,
           note: input.note,
-          staffId: input.staffId,
+          // hz:866db0a4:D5: lo que Stripe ya devolvió se anota aunque a quien lo pidió ya lo hayan borrado: sin persona, como la bitácora. Aquí
+          // y no en quien llama: la huella de la repetición lleva a la persona que lo pidió.
+          staffId: input.excludeCardRefundId && !(await sigueEnElPersonal(tx, input.staffId)) ? null : input.staffId,
           ...(input.idempotencyKey
             ? {
                 idempotencyKey: input.idempotencyKey,
