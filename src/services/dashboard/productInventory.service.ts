@@ -3,8 +3,8 @@ import { withDeadlockRetry } from '../../utils/serializableRetry'
 import AppError from '../../errors/AppError'
 import { Prisma, MovementType, RawMaterialMovementType } from '@prisma/client'
 import logger from '../../config/logger'
-import { logAction } from './activity-log.service'
 import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
+import { anotarAjusteAMano, type Visto } from '../inventory/esOtroAjuste'
 
 /**
  * Product Inventory Service
@@ -26,6 +26,7 @@ export interface AdjustInventoryStockDto {
   reference?: string
   unitCost?: number // Cost per unit for this movement (for PURCHASE)
   supplier?: string // Supplier name for this movement (for PURCHASE)
+  lastSeenMovementId?: Visto // «¿Es otro?» (`esOtroAjuste.ts`): lo que la ventana ya enseñó
 }
 
 /**
@@ -157,9 +158,21 @@ export async function adjustInventoryStock(
   // reconstruye (nuevo − cantidad) sea el de verdad y la guardia anti-negativos no se engañe con lo que Postgres redondea.
   const ajuste = { ...data, quantity: new Prisma.Decimal(data.quantity).toDecimalPlaces(3) }
   // Un cruce con una devolución o una venta del mismo producto (40P01) repite la transacción completa (hz:a66e7173:D1, Codex r3 #1):
-  // sólo escribe en la base; la bitácora va después.
+  // sólo escribe en la base, también su renglón de la bitácora.
   const { previousStock, newStock } = await withDeadlockRetry(
     async tx => {
+      // Con su fila tomada, el gemelo que se estaba guardando ya se ve.
+      if (data.lastSeenMovementId !== undefined) await tx.$queryRaw`SELECT id FROM "Inventory" WHERE id = ${inventory.id} FOR UPDATE`
+      await anotarAjusteAMano(tx, {
+        venueId,
+        staffId,
+        entity: 'Product',
+        entityId: productId,
+        nombre: product.name,
+        tipo: data.type,
+        cantidad: ajuste.quantity,
+        visto: data.lastSeenMovementId,
+      })
       // D2 (Codex r3 #6): si el asistente pasó el producto a receta y BORRÓ la fila entre la primera lectura y aquí, la escritura no
       // encuentra la fila (P2025): es el mismo «ya no cuenta piezas» (400), no un error del servidor que el panel trataría como «en duda».
       const resultado = await adjustInventoryStockInTx(tx, productId, inventory, ajuste, staffId).catch((error: unknown) => {
@@ -187,15 +200,6 @@ export async function adjustInventoryStock(
     newStock: newStock.toNumber(),
     quantity: data.quantity,
     type: data.type,
-  })
-
-  logAction({
-    staffId,
-    venueId,
-    action: 'PRODUCT_STOCK_ADJUSTED',
-    entity: 'Product',
-    entityId: productId,
-    data: { name: product.name, quantity: data.quantity, type: data.type },
   })
 
   return {

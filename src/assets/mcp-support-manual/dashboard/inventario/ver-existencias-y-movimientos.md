@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: 3f98d4d0092942c0f869ac286bd88643d2910d7a
+sourceRef: 442a081805a89c89dc772473aee29aa44abe72fe
 keywords:
   - inventario no cuadra
   - historial de inventario
@@ -19,6 +19,9 @@ keywords:
   - inventario en negativo
   - corrección de costo lo que salió sin existencia
   - el costo de ventas cambió al recibir la compra
+  - no supimos si se guardó el ajuste
+  - es otro ajuste
+  - la existencia se sumó dos veces
 ---
 
 ## Antes de empezar
@@ -38,3 +41,5 @@ El inventario es para los negocios que tienen incluida la función de inventario
 - Los conteos se hacen en el POS: en el panel se revisan.
 - Un ingrediente en negativo quiere decir que se vendió más de lo registrado: la venta lo descuenta igual. Registra la compra o haz un conteo, y lo que entre cubre primero lo que faltaba.
 - ¿Qué es «Corrección de costo: lo que salió sin existencia costó $6.00, no $5.00» en *Historial*? Esa venta se descontó cuando ya no había existencia de ese ingrediente, con el costo que tenía su ficha. Al entrar costó distinto, y la diferencia se suma o se resta al costo de ventas del día en que entró. No cambia cuánto tienes ni lo que cobraste.
+- ¿Te salió «No supimos si se guardó el ajuste»? Se perdió la conexión y el panel no sabe si tu ajuste entró. Toca *Reintentar*: si ya había entrado, no se guarda dos veces. Si tocaste *Cerrar*, revisa cuánto tienes antes de volver a ajustar.
+- ¿Te preguntó «¿Es otro ajuste?»? Alguien guardó a mano un ajuste igual, del mismo artículo y la misma cantidad, en las últimas 12 horas. Si es el mismo, toca *No, ya estaba* y no se guarda otra vez. Si de verdad es otro, toca *Sí, guardar otro*.
