@@ -18,7 +18,11 @@ jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
     stockBatch: { findFirst: jest.fn(), findUnique: jest.fn(), findMany: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
-    rawMaterial: { findUnique: jest.fn(), update: jest.fn() },
+    rawMaterial: {
+      findUnique: jest.fn(),
+      findUniqueOrThrow: async () => ({ negativeStockQuantity: null, negativeStockValue: null }),
+      update: jest.fn(),
+    },
     rawMaterialMovement: { create: jest.fn() },
     $transaction: jest.fn(),
     $queryRaw: jest.fn(),
@@ -216,7 +220,7 @@ describe('E7 · liberar (releaseBatchFromQuarantine)', () => {
 
     expect(relectura()).toEqual({
       where: { id: BATCH },
-      select: { remainingQuantity: true, expirationDate: true, status: true, remainingValue: true, costPerUnit: true },
+      select: { remainingQuantity: true, expirationDate: true, status: true, remainingValue: true, costPerUnit: true, priceMissing: true },
     })
     expect(datosDelLote()).toEqual([{ status: BatchStatus.ACTIVE }])
     expect(costo()).toBe('10')

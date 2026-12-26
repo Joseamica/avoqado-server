@@ -41,6 +41,7 @@ jest.mock('../../../src/config/session', () => {
 jest.mock('../../../src/config/swagger', () => ({ __esModule: true, setupSwaggerUI: jest.fn() }))
 
 import jwt from 'jsonwebtoken'
+import { listaExacta } from '@tests/__helpers__/listaExacta'
 import request from 'supertest'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { mirrorTokenRoleOnStaffVenue } from '@tests/__helpers__/venueRoleMock'
@@ -138,7 +139,7 @@ const INVENTARIO_APAGADO = () =>
 
 /** El WAITER con `inventory:log-waste` revocado por su venue, con la membresía intacta. */
 function revocarLogWaste() {
-  prismaMock.venueRolePermission.findUnique.mockResolvedValue({ permissions: [], deniedPermissions: ['inventory:log-waste'] })
+  prismaMock.venueRolePermission.findUnique.mockResolvedValue(listaExacta('WAITER', [], ['inventory:log-waste']))
 }
 
 beforeEach(() => {
@@ -571,7 +572,7 @@ describe('POST …/inventory/waste/void', () => {
   })
 
   it('🔴 la ruta NO exige log-waste: el gerente que sólo tiene inventory:adjust llega al servicio', async () => {
-    prismaMock.venueRolePermission.findUnique.mockResolvedValue({ permissions: [], deniedPermissions: ['inventory:log-waste'] })
+    prismaMock.venueRolePermission.findUnique.mockResolvedValue(listaExacta('WAITER', [], ['inventory:log-waste']))
     const res = await request(app)
       .post(VOID)
       .set('Authorization', `Bearer ${token('MANAGER')}`)

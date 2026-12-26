@@ -5,7 +5,7 @@ import { AuthenticationError, ForbiddenError, BadRequestError } from '../../erro
 import { LoginDto, RequestPasswordResetDto, ResetPasswordDto } from '../../schemas/dashboard/auth.schema'
 import { StaffRole, AuthMethod } from '@prisma/client'
 import * as jwtService from '../../jwt.service'
-import { SELECT_FILA_DE_ROL, efectivosDeFilaParaLaSesionDelPanel } from '../../lib/permisosDelRol'
+import { SELECT_FILA_DE_ROL, efectivosDeFila } from '../../lib/permisosDelRol'
 import { resolveStaffVenuePermissions } from '../../lib/resolveEffectivePermissions'
 import logger from '@/config/logger'
 import { esDuenoDeLaOrganizacion, getPrimaryOrganizationId } from '../staffOrganization.service'
@@ -467,9 +467,9 @@ export async function loginStaff(loginData: LoginDto, origin?: AccessOrigin) {
         permissions = resolveStaffVenuePermissions(sv)
       } else {
         // No permission set: use role-based resolution
-        // Por el lector único: una lista exacta se lee como es; una fila heredada, como siempre (ver la función).
+        // Por el lector único (ver la función).
         const customPerms = customRolePermissions.find(crp => crp.venueId === sv.venueId && crp.role === sv.role)
-        permissions = efectivosDeFilaParaLaSesionDelPanel(sv.role, customPerms)
+        permissions = efectivosDeFila(sv.role, customPerms)
       }
 
       const roleDisplayName = roleDisplayNames.get(`${sv.venueId}:${sv.role}`) ?? DEFAULT_ROLE_DISPLAY_NAMES[sv.role]

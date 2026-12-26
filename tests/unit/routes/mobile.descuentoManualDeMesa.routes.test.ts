@@ -6,7 +6,7 @@ import { StaffRole } from '@prisma/client'
 import mobileRouter from '@/routes/mobile.routes'
 import tpvRouter from '@/routes/tpv.routes'
 import { authenticateTokenMiddleware } from '@/middlewares/authenticateToken.middleware'
-import { hasPermission } from '@/lib/permissions'
+import { fabricaConcede } from '@/lib/permissions'
 import { requiredPermissionForIntent } from '@/services/mobile/sync.mobile.service'
 import { manualOrderDiscountSchema } from '@/schemas/mobile/manualOrderDiscount.mobile.schema'
 
@@ -37,7 +37,7 @@ describe('7133e3 · POST /mobile/.../orders/:orderId/discounts/manual', () => {
 
   it('de fábrica: mesero y cajero lo traen (no cambia lo que puede cada quien en MOSTRADOR)', () => {
     for (const role of [StaffRole.WAITER, StaffRole.CASHIER, StaffRole.MANAGER, StaffRole.OWNER])
-      expect(hasPermission(role, null, 'discounts:apply')).toBe(true)
+      expect(fabricaConcede(role, 'discounts:apply')).toBe(true)
   })
 
   it('regresión: el descuento del catálogo de la mesa sigue con su ruta y su permiso', () => {

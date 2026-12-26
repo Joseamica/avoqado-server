@@ -1,5 +1,5 @@
 import { getEffectivePermissions, resolveStaffVenuePermissions } from '../../../src/lib/resolveEffectivePermissions'
-import { getEffectiveRolePermissions, permissionListGrants } from '../../../src/lib/permissions'
+import { permissionListGrants, permisosDeFabrica } from '../../../src/lib/permissions'
 import { filtrarPorMarcaBlanca } from '../../../src/services/access/marcaBlanca'
 import { SIN_PERMISOS } from '../../../src/lib/permisosDelRol'
 
@@ -150,7 +150,7 @@ describe('resolveStaffVenuePermissions con Conjunto (lista exacta)', () => {
 
   it('sin Conjunto, manda el puesto como siempre', () => {
     expect(resolveStaffVenuePermissions({ role: 'CASHIER' as any, permissionSetId: null, permissionSet: null })).toEqual(
-      getEffectiveRolePermissions('CASHIER' as any, null, null),
+      permisosDeFabrica('CASHIER' as any),
     )
   })
 })

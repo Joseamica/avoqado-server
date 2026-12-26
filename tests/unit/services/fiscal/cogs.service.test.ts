@@ -381,7 +381,7 @@ describe('generateCogsPolicyForVenue', () => {
     costo(250)
     expect(await gen()).toEqual({ posted: true, cogsCents: 25000 })
     const e = asiento()
-    expect(e.concept).toBe('Ajuste de costo de ventas 2026-06 (inventario devuelto por cancelaciones o reembolsos)')
+    expect(e.concept).toBe('Ajuste de costo de ventas 2026-06 (inventario devuelto, o repuesto a otro costo)')
     expect(e.idempotencyKey).toBe('cogs:v1:2026-06:n1')
     expect(e.lines).toEqual([
       { ledgerAccountId: 'acc:INV', debitCents: 5000, creditCents: 0, description: INVENTARIO },

@@ -266,13 +266,8 @@ describe('GET payroll-summary — la respuesta trae los campos de horas extra', 
     // 🔴 La versión anterior usaba un MANAGER, que tiene LOS DOS permisos (Codex, P2 #15):
     // pasaba aunque la ruta pidiera `:manage`, así que no probaba lo que decía.
     //
-    // Y tampoco basta con darle a un MANAGER una lista corta: los permisos personalizados se
-    // FUSIONAN con los del rol, así que seguiría teniendo `:manage`. Se parte de un CASHIER
-    // —que no tiene ninguno de los dos— y se le concede SÓLO la lectura.
-    prismaMock.venueRolePermission.findUnique.mockResolvedValue({
-      permissions: ['attendance:read', 'teams:read'],
-      deniedPermissions: null,
-    } as never)
+    // Se parte de un CASHIER, que no tiene ninguno de los dos, y se le concede SÓLO la lectura.
+    prismaMock.venueRolePermission.findUnique.mockResolvedValue({ exactPermissions: ['attendance:read', 'teams:read'] } as never)
     ;(buildAttendanceGrid as jest.Mock).mockResolvedValue({
       cells: [],
       graceMinutes: 10,
@@ -287,10 +282,7 @@ describe('GET payroll-summary — la respuesta trae los campos de horas extra', 
 
   it('🔴 …y ese mismo rol de sólo lectura NO puede autorizar', async () => {
     // La otra mitad: si `:read` bastara para firmar, la separación no existiría.
-    prismaMock.venueRolePermission.findUnique.mockResolvedValue({
-      permissions: ['attendance:read', 'teams:read'],
-      deniedPermissions: null,
-    } as never)
+    prismaMock.venueRolePermission.findUnique.mockResolvedValue({ exactPermissions: ['attendance:read', 'teams:read'] } as never)
     const res = await request(app)
       .put(RUTA)
       .set('Authorization', `Bearer ${makeToken('CASHIER')}`)

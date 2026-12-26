@@ -188,7 +188,7 @@ describe('onlineOrders.mobile.controller', () => {
 
   it('H3: cuentan los permisos personalizados del negocio: un VIEWER al que el negocio le dio orders:update sí late', async () => {
     prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('VIEWER') as any)
-    prismaMock.venueRolePermission.findUnique.mockResolvedValue({ permissions: ['orders:update'], deniedPermissions: [] } as any)
+    prismaMock.venueRolePermission.findUnique.mockResolvedValue(listaExacta('VIEWER', ['orders:update']) as any)
     const { req, res, next } = mock({ headers: { 'x-online-orders-tray': '1' } })
     await ctrl.inbox(req, res, next)
     expect(touchInboxPoll).toHaveBeenCalledWith('v1')
@@ -774,7 +774,7 @@ describe('POST /pause: permiso propio y PIN del gerente', () => {
   })
 
   it('una cajera a la que el negocio le dio online-orders:pause pasa (se puede otorgar por rol)', async () => {
-    prismaMock.venueRolePermission.findUnique.mockResolvedValue({ permissions: ['online-orders:pause'], deniedPermissions: [] } as any)
+    prismaMock.venueRolePermission.findUnique.mockResolvedValue(listaExacta('CASHIER', ['online-orders:pause']) as any)
     const { req, res, next } = pedir()
     await permisoDeLaPausa()(req, res, next)
     expect(next).toHaveBeenCalled()
@@ -871,7 +871,7 @@ describe('toPay · el latido de la caja que avisa (D661)', () => {
     expect(touchCardAlertPoll).not.toHaveBeenCalled()
     // Con la cabecera pero sin orders:update (puede cobrar en caja, no abrir un pedido pagado en línea): no late la de tarjeta.
     prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('VIEWER') as any)
-    prismaMock.venueRolePermission.findUnique.mockResolvedValue({ permissions: ['payments:create'], deniedPermissions: [] } as any)
+    prismaMock.venueRolePermission.findUnique.mockResolvedValue(listaExacta('VIEWER', ['payments:create']) as any)
     ;(touchToPayPoll as jest.Mock).mockClear()
     const sinAbrir = mock({ headers: AMBAS })
     await ctrl.toPay(sinAbrir.req, sinAbrir.res, sinAbrir.next)
@@ -1062,7 +1062,7 @@ describe('toPay · la señal de la caja (al llegar, 6a)', () => {
 
   it('caja nueva sin orders:update (cobra pero no abre pedidos): SIN_PERMISO', async () => {
     prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('VIEWER') as any)
-    prismaMock.venueRolePermission.findUnique.mockResolvedValue({ permissions: ['payments:create'], deniedPermissions: [] } as any)
+    prismaMock.venueRolePermission.findUnique.mockResolvedValue(listaExacta('VIEWER', ['payments:create']) as any)
     const { req, res, next } = mock({ headers: NUEVA })
     await ctrl.toPay(req, res, next)
     expect(anotada().map(a => a.tipo)).toEqual(['SIN_PERMISO'])
@@ -1207,7 +1207,7 @@ describe('toPay · la caja que muestra los pagados (Task 3)', () => {
 
   it('sin permiso para abrir pedidos (SIN_PERMISO) no es una caja capaz: no lleva pagados', async () => {
     prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('VIEWER') as any)
-    prismaMock.venueRolePermission.findUnique.mockResolvedValue({ permissions: ['payments:create'], deniedPermissions: [] } as any)
+    prismaMock.venueRolePermission.findUnique.mockResolvedValue(listaExacta('VIEWER', ['payments:create']) as any)
     const { req, res, next } = mock({ headers: CON_PAGADOS })
     await ctrl.toPay(req, res, next)
     expect(anotada()).toEqual([expect.objectContaining({ tipo: 'SIN_PERMISO' })])

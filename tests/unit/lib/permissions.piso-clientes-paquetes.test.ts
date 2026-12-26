@@ -23,7 +23,7 @@
  */
 
 import { StaffRole } from '@prisma/client'
-import { DEFAULT_PERMISSIONS, INDIVIDUAL_PERMISSIONS_BY_RESOURCE, hasPermission, resolvePermissions } from '@/lib/permissions'
+import { DEFAULT_PERMISSIONS, INDIVIDUAL_PERMISSIONS_BY_RESOURCE, fabricaConcede } from '@/lib/permissions'
 
 /** Los tres roles de piso que tocan al cliente en el cobro. */
 const PISO = [StaffRole.CASHIER, StaffRole.WAITER, StaffRole.HOST]
@@ -33,7 +33,7 @@ const JEFES = [StaffRole.MANAGER, StaffRole.ADMIN, StaffRole.OWNER]
 
 describe('Decisión 1 — clientes: el piso CREA, no administra el directorio', () => {
   it.each(PISO)('%s puede guardar un cliente nuevo desde el cobro', role => {
-    expect(hasPermission(role, null, 'customers:create')).toBe(true)
+    expect(fabricaConcede(role, 'customers:create')).toBe(true)
   })
 
   it.each(PISO)('%s lo trae explícito en sus defaults (no por un wildcard heredado)', role => {
@@ -41,25 +41,25 @@ describe('Decisión 1 — clientes: el piso CREA, no administra el directorio', 
   })
 
   it.each(PISO)('🔴 %s NO puede editar el directorio de clientes', role => {
-    expect(hasPermission(role, null, 'customers:update')).toBe(false)
+    expect(fabricaConcede(role, 'customers:update')).toBe(false)
   })
 
   it.each(PISO)('🔴 %s NO puede borrar clientes', role => {
-    expect(hasPermission(role, null, 'customers:delete')).toBe(false)
+    expect(fabricaConcede(role, 'customers:delete')).toBe(false)
   })
 
   it.each(PISO)('🔴 %s NO puede liquidar el saldo de un cliente (toca dinero)', role => {
-    expect(hasPermission(role, null, 'customers:settle-balance')).toBe(false)
+    expect(fabricaConcede(role, 'customers:settle-balance')).toBe(false)
   })
 
   it.each(JEFES)('%s conserva editar y borrar (vía customers:*)', role => {
-    expect(hasPermission(role, null, 'customers:update')).toBe(true)
-    expect(hasPermission(role, null, 'customers:delete')).toBe(true)
+    expect(fabricaConcede(role, 'customers:update')).toBe(true)
+    expect(fabricaConcede(role, 'customers:delete')).toBe(true)
   })
 
   it('KITCHEN y VIEWER siguen sin poder crear clientes', () => {
-    expect(hasPermission(StaffRole.KITCHEN, null, 'customers:create')).toBe(false)
-    expect(hasPermission(StaffRole.VIEWER, null, 'customers:create')).toBe(false)
+    expect(fabricaConcede(StaffRole.KITCHEN, 'customers:create')).toBe(false)
+    expect(fabricaConcede(StaffRole.VIEWER, 'customers:create')).toBe(false)
   })
 })
 
@@ -79,83 +79,61 @@ describe('Decisión 2 — paquetes: vender y canjear SIN tocar el catálogo', ()
     )
   })
 
-  // ── Dependencias implícitas (PERMISSION_DEPENDENCIES no se exporta; el efecto observable es resolvePermissions) ──
-  it('creditPacks:sell arrastra leer el catálogo de paquetes y al cliente', () => {
-    expect([...resolvePermissions(['creditPacks:sell'])]).toEqual(
-      expect.arrayContaining(['creditPacks:sell', 'creditPacks:read', 'customers:read']),
-    )
-  })
-
-  it('creditPacks:redeem arrastra leer el catálogo de paquetes y al cliente', () => {
-    expect([...resolvePermissions(['creditPacks:redeem'])]).toEqual(
-      expect.arrayContaining(['creditPacks:redeem', 'creditPacks:read', 'customers:read']),
-    )
-  })
-
-  // ── Puentes: nadie que YA podía hacerlo lo pierde al mover la ruta al permiso nuevo ──
-  it('quien tiene creditPacks:create sigue pudiendo VENDER (puente, no rename a ciegas)', () => {
-    expect([...resolvePermissions(['creditPacks:create'])]).toContain('creditPacks:sell')
-  })
-
-  it('quien tiene creditPacks:update sigue pudiendo CANJEAR (puente)', () => {
-    expect([...resolvePermissions(['creditPacks:update'])]).toContain('creditPacks:redeem')
-  })
-
   // ── Lo que el mostrador SÍ puede ──
   it.each(MOSTRADOR)('%s puede leer los paquetes del venue (la tarjeta de créditos deja de mentir)', role => {
-    expect(hasPermission(role, null, 'creditPacks:read')).toBe(true)
+    expect(fabricaConcede(role, 'creditPacks:read')).toBe(true)
   })
 
   it.each(MOSTRADOR)('%s puede VENDER un paquete', role => {
-    expect(hasPermission(role, null, 'creditPacks:sell')).toBe(true)
+    expect(fabricaConcede(role, 'creditPacks:sell')).toBe(true)
   })
 
   it.each(MOSTRADOR)('%s puede CANJEAR una sesión', role => {
-    expect(hasPermission(role, null, 'creditPacks:redeem')).toBe(true)
+    expect(fabricaConcede(role, 'creditPacks:redeem')).toBe(true)
   })
 
   // ── 🔴 Lo que el mostrador NO puede: el catálogo ──
   it.each(MOSTRADOR)('🔴 %s NO puede editar el catálogo (precio, número de sesiones)', role => {
-    expect(hasPermission(role, null, 'creditPacks:update')).toBe(false)
+    expect(fabricaConcede(role, 'creditPacks:update')).toBe(false)
   })
 
   it.each(MOSTRADOR)('🔴 %s NO puede borrar/desactivar un paquete ni reembolsar una compra', role => {
-    expect(hasPermission(role, null, 'creditPacks:delete')).toBe(false)
+    expect(fabricaConcede(role, 'creditPacks:delete')).toBe(false)
   })
 
   it.each(MOSTRADOR)('🔴 %s NO puede crear un paquete nuevo en el catálogo', role => {
-    expect(hasPermission(role, null, 'creditPacks:create')).toBe(false)
+    expect(fabricaConcede(role, 'creditPacks:create')).toBe(false)
   })
 
   // ── Arriba y abajo del mostrador ──
   it.each(JEFES)('%s puede todo lo de paquetes por el wildcard creditPacks:*', role => {
     for (const perm of ['creditPacks:read', 'creditPacks:sell', 'creditPacks:redeem', 'creditPacks:update', 'creditPacks:delete']) {
-      expect(hasPermission(role, null, perm)).toBe(true)
+      expect(fabricaConcede(role, perm)).toBe(true)
     }
   })
 
   it('SUPERADMIN pasa por *:*', () => {
-    expect(hasPermission(StaffRole.SUPERADMIN, null, 'creditPacks:sell')).toBe(true)
-    expect(hasPermission(StaffRole.SUPERADMIN, null, 'creditPacks:redeem')).toBe(true)
+    expect(fabricaConcede(StaffRole.SUPERADMIN, 'creditPacks:sell')).toBe(true)
+    expect(fabricaConcede(StaffRole.SUPERADMIN, 'creditPacks:redeem')).toBe(true)
   })
 
   it('HOST queda FUERA de paquetes — no cobra (no tiene payments:create), no vende', () => {
-    expect(hasPermission(StaffRole.HOST, null, 'payments:create')).toBe(false)
-    expect(hasPermission(StaffRole.HOST, null, 'creditPacks:sell')).toBe(false)
-    expect(hasPermission(StaffRole.HOST, null, 'creditPacks:redeem')).toBe(false)
+    expect(fabricaConcede(StaffRole.HOST, 'payments:create')).toBe(false)
+    expect(fabricaConcede(StaffRole.HOST, 'creditPacks:sell')).toBe(false)
+    expect(fabricaConcede(StaffRole.HOST, 'creditPacks:redeem')).toBe(false)
   })
 
   it('KITCHEN y VIEWER siguen fuera', () => {
     for (const role of [StaffRole.KITCHEN, StaffRole.VIEWER]) {
-      expect(hasPermission(role, null, 'creditPacks:sell')).toBe(false)
-      expect(hasPermission(role, null, 'creditPacks:redeem')).toBe(false)
-      expect(hasPermission(role, null, 'creditPacks:read')).toBe(false)
+      expect(fabricaConcede(role, 'creditPacks:sell')).toBe(false)
+      expect(fabricaConcede(role, 'creditPacks:redeem')).toBe(false)
+      expect(fabricaConcede(role, 'creditPacks:read')).toBe(false)
     }
   })
 
   // ── Regresión: el permiso que sirvió de molde sigue intacto ──
   it('coupons:redeem —el espejo que se copió— sigue en CASHIER y WAITER', () => {
-    expect(hasPermission(StaffRole.CASHIER, null, 'coupons:redeem')).toBe(true)
-    expect(hasPermission(StaffRole.WAITER, null, 'coupons:redeem')).toBe(true)
+    expect(fabricaConcede(StaffRole.CASHIER, 'coupons:redeem')).toBe(true)
+    expect(fabricaConcede(StaffRole.WAITER, 'coupons:redeem')).toBe(true)
   })
 })
