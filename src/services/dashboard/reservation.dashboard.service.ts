@@ -2526,6 +2526,8 @@ export interface RescheduleReservationInput extends RescheduleNotification {
    */
   startsAt: Date | string
   endsAt: Date | string
+  /** hz:4088e050:D3: los minutos que eligió la persona. Sin ella, una cita por profesionista dura lo mismo aunque el fin diga otra cosa. */
+  duration?: number
   /** hz:4088e050:D6: el horario del que partió la pantalla; si ya no es ése, 409 y no se guarda ni se avisa. */
   expectedStartsAt?: Date
   expectedEndsAt?: Date
@@ -2611,10 +2613,10 @@ export async function rescheduleReservation(
   const rescheduled = await updateReservation(
     venueId,
     reservationId,
-    { startsAt: newStartsAt, endsAt: newEndsAt, duration },
+    { startsAt: newStartsAt, endsAt: newEndsAt, duration: data.duration ?? duration },
     context,
     rescheduledBy,
-    { fixedDuration: 'staff-aware-appointments', horarioVisto: data },
+    { fixedDuration: data.duration === undefined ? 'staff-aware-appointments' : undefined, horarioVisto: data },
   )
 
   const channel = data.notificationChannel
@@ -3008,12 +3010,14 @@ export async function rescheduleAppointmentReservation(args: {
   venueId: string
   reservationId: string
   newStartsAt: Date
+  /** hz:4088e050:D3: sólo el personal (MCP) la cambia. Sin ella, la cita dura lo mismo. */
+  newDurationMin?: number
   holdId?: string
   rescheduledBy: string // 'CUSTOMER' or actor id — normalized by logAction sentinels
   writeOrigin: WriteOrigin
   allowOverCapacity?: boolean
 }) {
-  const { venueId, reservationId, newStartsAt, holdId, rescheduledBy, writeOrigin, allowOverCapacity } = args
+  const { venueId, reservationId, newStartsAt, newDurationMin, holdId, rescheduledBy, writeOrigin, allowOverCapacity } = args
 
   if (holdId) {
     return rescheduleAppointmentWithHold({ venueId, reservationId, newStartsAt, holdId, rescheduledBy, writeOrigin })
@@ -3036,10 +3040,16 @@ export async function rescheduleAppointmentReservation(args: {
   const updated = await updateReservation(
     venueId,
     reservationId,
-    { startsAt: newStartsAt },
+    newDurationMin === undefined
+      ? { startsAt: newStartsAt }
+      : { startsAt: newStartsAt, endsAt: new Date(newStartsAt.getTime() + newDurationMin * 60_000), duration: newDurationMin },
     { writeOrigin, allowOverCapacity },
     rescheduledBy,
-    { fixedDuration: 'always', requireAppointment: true, enforceLegacyAppointmentPacing: true },
+    {
+      fixedDuration: newDurationMin === undefined ? 'always' : undefined,
+      requireAppointment: true,
+      enforceLegacyAppointmentPacing: true,
+    },
   )
 
   // Notify the customer of the new time — WhatsApp + email, both best-effort.

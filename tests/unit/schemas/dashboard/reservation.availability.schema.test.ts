@@ -138,6 +138,15 @@ describe('rescheduleBodySchema — la hora sin zona llega intacta al servicio (e
     expect(JSON.stringify((r as any).error.issues)).toContain('La fecha de fin debe ser posterior')
   })
 
+  // hz:4088e050:D3
+  it('acepta la duración elegida, en minutos enteros de 1 a 1440, y sin ella no la inventa', () => {
+    const pedido = { startsAt: '2026-11-12T21:00:00Z', endsAt: '2026-11-12T22:30:00Z' }
+    expect(rescheduleBodySchema.parse({ ...pedido, duration: 90 })).toMatchObject({ duration: 90 })
+    expect(rescheduleBodySchema.parse(pedido)).not.toHaveProperty('duration')
+    for (const mala of [0, 1441, 90.5, '90', null])
+      expect(rescheduleBodySchema.safeParse({ ...pedido, duration: mala }).success).toBe(false)
+  })
+
   // hz:4088e050:D6
   it('acepta el horario que se veía, tal cual lo mandó el SERVIDOR, y rechaza lo que no es una hora con zona', () => {
     const pedido = { startsAt: '2026-11-12T21:00:00Z', endsAt: '2026-11-12T22:00:00Z' }

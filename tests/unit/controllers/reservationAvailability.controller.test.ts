@@ -164,11 +164,12 @@ describe('reservation availability controller boundaries', () => {
   })
 
   // hz:4088e050:D6
-  it('reagendar pasa como instantes el horario que veía la pantalla', async () => {
+  it('reagendar pasa la duración elegida (D3) y, como instantes, el horario que veía la pantalla', async () => {
     const rescheduleSpy = jest.spyOn(reservationService, 'rescheduleReservation').mockResolvedValue({ id: 'rescheduled' } as any)
     const body = {
       startsAt: '2026-08-22T15:00:00.000Z',
       endsAt: '2026-08-22T16:00:00.000Z',
+      duration: 60,
       expectedStartsAt: '2026-08-22T08:00:00-06:00',
       expectedEndsAt: '2026-08-22T15:00:00.000Z',
     }
@@ -178,6 +179,7 @@ describe('reservation availability controller boundaries', () => {
       jest.fn(),
     )
     expect(rescheduleSpy.mock.calls[0][2]).toMatchObject({
+      duration: 60,
       expectedStartsAt: new Date('2026-08-22T14:00:00.000Z'),
       expectedEndsAt: new Date('2026-08-22T15:00:00.000Z'),
     })

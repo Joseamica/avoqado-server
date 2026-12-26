@@ -434,6 +434,8 @@ export const rescheduleBodySchema = z
     notificationChannel: rescheduleNotificationChannelSchema.optional(),
     customMessage: z.string().max(500).optional(),
     allowOverCapacity: z.boolean({ invalid_type_error: 'allowOverCapacity debe ser true o false' }).optional(),
+    // hz:4088e050:D3: la duración que eligió la persona. Sin ella (apps ya instaladas), una cita por profesionista dura lo mismo.
+    duration: z.number().int().min(1, 'La duración mínima es 1 minuto').max(1440, 'La duración máxima es 1440 minutos').optional(),
     // hz:4088e050:D6: el horario del que partió la pantalla. Si alguien ya se lo cambió, 409 APPOINTMENT_TIME_CHANGED y no se guarda.
     // Opcionales: las apps ya instaladas no los mandan.
     expectedStartsAt: horaDeLaCitaVista.optional(),
