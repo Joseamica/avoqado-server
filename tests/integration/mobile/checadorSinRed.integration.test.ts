@@ -396,6 +396,27 @@ describe('un «regresé» guardado sin internet', () => {
     cercaDe(ana.breaks[0].endTime, alas(13, 0, 5))
   })
 
+  it('si el regreso llega antes de que se guarde su inicio, no se da por hecho: la caja lo reintenta y entonces sí lo termina', async () => {
+    const e = await turno({ clockInTime: alas(9) }, [alas(10), alas(10, 30)])
+    const llaveInicio = randomUUID()
+    const fila = { tipo: 'FIN_DESCANSO', llave: randomUUID(), timeEntryId: e.id, descanso: llaveInicio, hora: alas(13, 0, 20) }
+    const pronto = await registrar(fila)
+    expect([pronto.status, pronto.body.code]).toEqual([404, 'DESCANSO_NO_ENCONTRADO'])
+    expect(logAction).not.toHaveBeenCalled() // la caja lo va a reintentar
+
+    await prisma.timeEntryBreak.create({ data: { timeEntryId: e.id, startTime: alas(13, 0, 30), llaveInicio } })
+    expect((await registrar(fila)).status).toBe(201)
+    await registrar({ tipo: 'SALIDA', timeEntryId: e.id, hora: alas(17) })
+    const [ana] = await lasDeAna()
+    expect([ana.breakMinutes, Number(ana.totalHours)]).toEqual([30, 7.5])
+  })
+
+  it('un inicio que nunca llegó no impide terminar el descanso que sí tenía abierto', async () => {
+    const e = await turno({ clockInTime: alas(9) }, [alas(13)])
+    expect((await registrar({ tipo: 'FIN_DESCANSO', timeEntryId: e.id, descanso: randomUUID(), hora: alas(13, 30) })).status).toBe(201)
+    cercaDe((await lasDeAna())[0].breaks[0].endTime, alas(13, 30))
+  })
+
   it('Codex c9 #2: si el inicio se registró tarde, después de que lo terminó, queda en cero y no abierto', async () => {
     const e = await turno({ clockInTime: alas(9) }, [alas(13, 0, 30)])
     const llaveInicio = randomUUID()

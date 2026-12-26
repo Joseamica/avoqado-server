@@ -48,7 +48,13 @@ interface Quien {
 const SIN_SABER_CUAL_FUE_PRIMERO_MS = 2 * 60_000
 
 /** Los rechazos que la caja reintenta (otra checada puede venir en camino); los demás van a «Por revisar» y a la bitácora. */
-const SE_REINTENTAN = new Set(['YA_TIENE_ENTRADA', 'ENTRADA_NO_ENCONTRADA', 'ENTRADA_SE_ENCIMA', 'CHECADA_EN_PROCESO'])
+const SE_REINTENTAN = new Set([
+  'YA_TIENE_ENTRADA',
+  'ENTRADA_NO_ENCONTRADA',
+  'ENTRADA_SE_ENCIMA',
+  'DESCANSO_NO_ENCONTRADO',
+  'CHECADA_EN_PROCESO',
+])
 
 /** La firma con que ESTE aparato subirá las checadas de la persona que se acaba de identificar; sólo si ya está registrado en la sucursal. */
 export async function firmaParaLaCaja(venueId: string, staffId: string, deviceUid: string | undefined): Promise<string | undefined> {
@@ -203,14 +209,17 @@ async function registrarRegreso(
 
     // El último descanso que empezó aquí antes de esa hora, sea del turno que sea: lo que la caja crea del turno puede ser viejo (Codex c6 #1).
     // Sin ninguno no hay nada que terminar; la entrada es sólo para contestar.
-    const elNombrado = conocido ? [{ id: conocido }, { llaveInicio: conocido }] : []
-    const descanso = await tx.timeEntryBreak.findFirst({
-      where: { timeEntry: q, OR: [...elNombrado, { startTime: { lte: new Date(hora.getTime() + SIN_SABER_CUAL_FUE_PRIMERO_MS) } }] },
+    const select = { id: true, startTime: true, timeEntryId: true }
+    const nombrado = conocido
+      ? await tx.timeEntryBreak.findFirst({ where: { timeEntry: q, OR: [{ id: conocido }, { llaveInicio: conocido }] }, select })
+      : null
+    const ultimo = await tx.timeEntryBreak.findFirst({
+      where: { timeEntry: q, startTime: { lte: new Date(hora.getTime() + SIN_SABER_CUAL_FUE_PRIMERO_MS) } },
       orderBy: { startTime: 'desc' },
-      select: { id: true, llaveInicio: true, startTime: true, timeEntryId: true },
+      select,
     })
-    const loNombra = conocido && (descanso?.id === conocido || descanso?.llaveInicio === conocido)
-    if (descanso && !loNombra && hora.getTime() - descanso.startTime.getTime() < SIN_SABER_CUAL_FUE_PRIMERO_MS) {
+    const descanso = nombrado && (!ultimo || nombrado.startTime > ultimo.startTime) ? nombrado : ultimo
+    if (descanso && descanso.id !== nombrado?.id && hora.getTime() - descanso.startTime.getTime() < SIN_SABER_CUAL_FUE_PRIMERO_MS) {
       throw new ConflictError('Toca otra vez «Terminar descanso».', 'DESCANSO_POR_REVISAR')
     }
     const id =
@@ -257,6 +266,9 @@ async function registrarRegreso(
         e.breaks.map(b => (b === suyo ? { ...b, ...corte } : b)),
       )
       await tx.timeEntryBreak.update({ where: { id: suyo.id }, data: corte })
+    } else if (conocido && !nombrado) {
+      // Su inicio puede venir atrás de su propio regreso: la caja lo reintenta en vez de darlo por hecho.
+      throw new NotFoundError('No encontramos ese descanso.', 'DESCANSO_NO_ENCONTRADO')
     }
     return { timeEntryId: e.id, repetida: false, hora: hora.toISOString() }
   })

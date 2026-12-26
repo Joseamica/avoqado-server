@@ -1825,7 +1825,7 @@ router.post('/venues/:venueId/time-clock/identify', pinLoginRateLimiter, timeEnt
  *       201: { description: Registrada }
  *       200: { description: Ya estaba registrada }
  *       403: { description: ATTENDANCE_DISABLED }
- *       404: { description: ENTRADA_NO_ENCONTRADA }
+ *       404: { description: "ENTRADA_NO_ENCONTRADA o DESCANSO_NO_ENCONTRADO" }
  *       409: { description: "YA_TIENE_ENTRADA, ENTRADA_SE_ENCIMA, YA_TIENE_SALIDA, SALIDA_SE_ENCIMA, LLAVE_REUSADA, PERSONA_DADA_DE_BAJA, DESCANSO_POR_REVISAR o CHECADA_EN_PROCESO" }
  *       422: { description: "FIRMA_INVALIDA, HORA_FUERA_DE_RANGO o SALIDA_ANTES_DE_ENTRADA" }
  */
