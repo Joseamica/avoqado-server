@@ -10,6 +10,8 @@ import app from '@/app'
 import prisma from '@/utils/prismaClient'
 import * as cambios from '@/services/exchanges/exchange.service'
 import { devolucionesVistasEnElCobro, issueRefund } from '@/services/dashboard/refund.dashboard.service'
+import { deleteVenue } from '@/services/dashboard/venue.dashboard.service'
+import { cleanDemoData } from '@/services/onboarding/demoCleanup.service'
 import { advanceCardRefund, resolveReversedCardRefund } from '@/services/online-ordering/card/refund.service'
 import { cardRefundDelPago, reembolsarLigaALaTarjeta, vistaPreviaDeLiga } from '@/services/online-ordering/card/refundDeLiga.service'
 import { aplicarDevolucionesDeVentas, CATEGORIA_DEVOLUCION_DE_VENTA, llaveDeLaDevolucion } from '@/services/payments/devolucionDeVenta'
@@ -27,6 +29,11 @@ jest.mock('@/communication/sockets/managers/socketManager', () => ({
 jest.mock('@/communication/sockets', () => ({
   __esModule: true,
   default: { getBroadcastingService: jest.fn(() => null), broadcastToVenue: jest.fn() },
+}))
+// `deleteVenue` borra también la carpeta del negocio en el almacenamiento: aquí nunca sale una llamada de red.
+jest.mock('@/services/storage.service', () => ({
+  ...jest.requireActual('@/services/storage.service'),
+  deleteVenueFolder: jest.fn().mockResolvedValue(true),
 }))
 // El recibo sale por correo: no es de esta prueba.
 jest.mock('@/services/dashboard/receipt.dashboard.service', () => ({
@@ -88,6 +95,18 @@ describe('Liga de pago — devolver a la tarjeta (integration, real DB)', () => 
       ...(vistas ? { reglasBajoCandado: async (_tx, cobro) => devolucionesVistasEnElCobro(cobro, vistas) } : {}),
     })
   const ids = async (l: Liga) => (await reembolsosDe(l)).map(r => r.id)
+  /** El banco regresa un reembolso ya anotado. */
+  const rebotar = async (id: string) => {
+    stripe.rebota((await laFila(id)).stripeRefundId!)
+    await advanceCardRefund(id)
+    expect((await laFila(id)).status).toBe('REVERSED')
+    return id
+  }
+  /** Un reembolso a la tarjeta que se anotó y después el banco regresó. */
+  const rebote = async (l: Liga, amount = 50_000) => rebotar((await pedir(l, { amount, devolucionesVistas: await ids(l) })).cardRefundId)
+  type Medio = Parameters<typeof resolveReversedCardRefund>[0]['method']
+  const cerrar = (l: Liga, cardRefundId: string, method: Medio, o: { venueId?: string; note?: string } = {}) =>
+    resolveReversedCardRefund({ venueId: n.venueId, paymentId: l.paymentId, cardRefundId, method, staffId: n.duena, ...o })
   /** Todo lo que un reembolso puede dejar: si algo de esto cambia, el ensayo no se deshizo. */
   const huella = async (l: Liga) => {
     const v = { venueId: n.venueId }
@@ -619,17 +638,6 @@ describe('Liga de pago — devolver a la tarjeta (integration, real DB)', () => 
   })
 
   describe('cerrar un rebote: «Ya se lo devolví en…»', () => {
-    /** Un reembolso a la tarjeta que se anotó y después el banco regresó. */
-    const rebote = async (l: Liga, amount = 50_000) => {
-      const r = await pedir(l, { amount, devolucionesVistas: await ids(l) })
-      stripe.rebota((await laFila(r.cardRefundId)).stripeRefundId!)
-      await advanceCardRefund(r.cardRefundId)
-      expect((await laFila(r.cardRefundId)).status).toBe('REVERSED')
-      return r.cardRefundId
-    }
-    type Medio = Parameters<typeof resolveReversedCardRefund>[0]['method']
-    const cerrar = (l: Liga, cardRefundId: string, method: Medio, o: { venueId?: string; note?: string } = {}) =>
-      resolveReversedCardRefund({ venueId: n.venueId, paymentId: l.paymentId, cardRefundId, method, staffId: n.duena, ...o })
     const salidas = (id: string) =>
       prisma.cashDrawerEvent.findMany({ where: { venueId: n.venueId, localId: `oocr-payout:${id}` }, take: 5 })
     const enElDetalle = async (l: Liga, id: string) => (await cardRefundDelPago(n.venueId, l.paymentId))!.refunds.find(r => r.id === id)!
@@ -685,7 +693,11 @@ describe('Liga de pago — devolver a la tarjeta (integration, real DB)', () => 
 
     it('🔴 un solo reembolso en Stripe no cierra dos rebotes, ni a la vez', async () => {
       const l = await liga()
-      const [a, b] = [await rebote(l), await rebote(l)]
+      // Con un rebote abierto ya no sale otro: los dos salieron antes de que el banco regresara el primero.
+      const a = (await pedir(l)).cardRefundId
+      const b = (await pedir(l, { devolucionesVistas: await ids(l) })).cardRefundId
+      await rebotar(a)
+      await rebotar(b)
       stripe.porFuera(l.pi, 50_000)
       const salieron = await Promise.allSettled([cerrar(l, a, 'STRIPE'), cerrar(l, b, 'STRIPE')])
       expect(salieron.filter(s => s.status === 'fulfilled')).toHaveLength(1)
@@ -831,6 +843,47 @@ describe('Liga de pago — devolver a la tarjeta (integration, real DB)', () => 
       await Promise.all([advanceCardRefund(r.cardRefundId), advanceCardRefund(r.cardRefundId)])
       await advanceCardRefund(r.cardRefundId)
       expect(unoPorCabeza(l, await esperar(r.cardRefundId)).title).toBe('Falló un reembolso a tarjeta')
+    })
+  })
+
+  describe('un negocio de prueba que reembolsó una liga', () => {
+    /** Con un reembolso anotado y otro que el banco regresó. */
+    const demo = async (marca: string) => {
+      const d = await negocioConLigas(RUN, marca)
+      await prisma.venue.update({ where: { id: d.venueId }, data: { status: 'TRIAL' } })
+      for (const rebota of [false, true]) {
+        const l = await ligaPagada(d, stripe)
+        const r = await pedir(l, { venueId: d.venueId, staffId: d.duena })
+        if (rebota) await rebotar(r.cardRefundId)
+      }
+      return d
+    }
+    const quedan = async (venueId: string) => [
+      await prisma.payment.count({ where: { venueId } }),
+      await prisma.onlineOrderCardRefund.count({ where: { venueId } }),
+      await prisma.onlineOrderCardRefundReversal.count({ where: { venueId } }),
+    ]
+
+    it('🔴 se puede convertir a real: la limpieza se lleva también sus reembolsos', async () => {
+      const d = await demo('convertir')
+      try {
+        expect(await quedan(d.venueId)).toEqual([4, 2, 1])
+        expect(await cleanDemoData(d.venueId, d.duena)).toMatchObject({ deletedPayments: 4 })
+        expect(await quedan(d.venueId)).toEqual([0, 0, 0])
+      } finally {
+        await borrarNegocioConLigas(d)
+      }
+    })
+
+    it('🔴 se puede borrar', async () => {
+      const d = await demo('borrar')
+      try {
+        await deleteVenue(d.orgId, d.venueId)
+        expect(await prisma.venue.count({ where: { id: d.venueId } })).toBe(0)
+        expect(await quedan(d.venueId)).toEqual([0, 0, 0])
+      } finally {
+        await borrarNegocioConLigas(d)
+      }
     })
   })
 
