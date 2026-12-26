@@ -19,6 +19,7 @@
 
 import { Request, Response } from 'express'
 import * as loyaltyService from '@/services/dashboard/loyalty.dashboard.service'
+import { cambiarLoGanado, leerLoGanado } from '@/services/loyalty/loGanado.service'
 import * as cardDesignService from '@/services/wallet/cardDesign.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { tieneVariasPartes } from '@/services/wallet/partesDelPremio'
@@ -74,6 +75,16 @@ export async function updateLoyaltyConfig(req: Request, res: Response) {
   const result = await loyaltyService.updateLoyaltyConfig(venueId, data, staffId)
 
   return res.status(200).json(result)
+}
+
+/** GET /api/dashboard/venues/:venueId/loyalty/earned — lo que las clientas ya ganaron y si se les deja usar (hz:39ee10e9:D2). */
+export async function getLoGanadoHandler(req: Request, res: Response) {
+  return res.status(200).json(await leerLoGanado(req.params.venueId))
+}
+
+/** PUT /api/dashboard/venues/:venueId/loyalty/earned — el dueño lo apaga o lo vuelve a prender, también sin el plan. */
+export async function updateLoGanadoHandler(req: Request, res: Response) {
+  return res.status(200).json(await cambiarLoGanado(req.params.venueId, req.body, (req as any).authContext?.userId))
 }
 
 /**
