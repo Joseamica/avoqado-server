@@ -41,12 +41,13 @@ keywords:
 ## Pasos
 
 1. En *Calendario*, toca la cita.
-2. Para cambiarla (necesitas el permiso de editar reservaciones), toca *Reagendar*, cambia la *Fecha*, el *Inicio* o el *Fin* y toca *Continuar*. Desde la versión 2.25.88 la hoja abre con la fecha y la hora que ya tiene la cita; si mueves el *Inicio*, el *Fin* se mueve igual, y *Continuar* se prende cuando cambias algo. Si termina después de la medianoche, el *Fin* dice «(día siguiente)». En una versión anterior abre con la fecha de hoy de 10:00 a 11:00: pon la hora y también cuánto dura.
+2. Para cambiarla (necesitas el permiso de editar reservaciones), toca *Reagendar*, cambia la *Fecha*, el *Inicio* o el *Fin* y toca *Continuar*.
 3. Elige el *Tipo de notificación* para avisarle al cliente (puedes escribir un *Mensaje de notificación*) y toca *Reprogramar cita* (en restaurantes, bares y cafeterías, desde la versión 2.25.88, *Reprogramar reserva*).
 4. Para cancelarla (necesitas el permiso de cancelar reservaciones), toca *Cancelar*, escribe el *Motivo (opcional)* y toca *Confirmar cancelación*.
 
 ## Problemas frecuentes
 
+- Desde la versión 2.25.88, *Reagendar* abre con la fecha y la hora que ya tiene la cita: si mueves el *Inicio*, el *Fin* se mueve igual, y *Continuar* se prende cuando cambias algo. Si termina después de la medianoche, el *Fin* dice «(día siguiente)». En una versión anterior abre con la fecha de hoy de 10:00 a 11:00: pon la hora y también cuánto dura.
 - *Reagendar* y *Cancelar* sólo salen antes de marcar la llegada del cliente, y si tienes el permiso (en una versión anterior a la 2.25.85 salen en gris). Si la cita ya cambió en otro aparato (otra recepción la canceló o ya marcó la llegada), el botón ya no sale. Si la llegada se marcó por error, toca *Deshacer llegada* (desde la versión 2.25.85) y vuelven a salir.
 - *Editar* también sale sólo antes de marcar la llegada (desde la versión 2.25.88). En una versión anterior sí sale después, pero al tocar *Guardar* dice «No se puede cambiar: la cita ya está marcada como «Llegó».» y no se guarda nada. Si la llegada se marcó en otro aparato mientras tenías la cita abierta, al tocar *Editar* sale «Esta cita ya está como «Llegó» y no se puede editar.» («Esta reserva…» en restaurantes, bares y cafeterías). Si hay que corregir algo, toca *Deshacer llegada* (si sale), edítala y vuelve a marcar la llegada.
 - Una cita cancelada no se puede volver a abrir.
