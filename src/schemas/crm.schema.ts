@@ -940,6 +940,7 @@ export const listRecipientsSchema = z.object({
 export const listDeliveriesSchema = z.object({
   params: byId,
   query: listRecipientsSchema.shape.query.omit({ q: true }).extend({
+    cursor: z.string({ invalid_type_error: 'La página pedida no es válida' }).cuid('La página pedida no es válida').optional(),
     estado: z.enum(['FALLIDO', 'OMITIDO', 'DESCONOCIDO'], { errorMap: () => ({ message: 'Ese estado no existe' }) }),
   }),
 })

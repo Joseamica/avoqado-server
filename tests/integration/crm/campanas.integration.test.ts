@@ -724,7 +724,7 @@ describe('listDeliveries — a quién no le llegó', () => {
           email: correo('rebota'),
           nombre: 'Ana',
           negocio: 'Estética Ana',
-          motivo: 'Rebotó: ese correo no existe o ya no recibe mensajes',
+          motivo: 'Rebotó: esa dirección no existe o no acepta correos',
         },
       ],
       nextCursor: null,

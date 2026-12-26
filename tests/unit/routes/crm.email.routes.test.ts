@@ -569,6 +569,14 @@ describe('/crm/campaigns — las llaves de correo masivo (L5)', () => {
       )
     })
 
+    it('un cursor que no es un id es 400 en español y no lee nada', async () => {
+      keys({ verCampanas: true })
+      const res = await request(app).get(`/crm/campaigns/${CAMPAIGN}/deliveries?estado=FALLIDO&cursor=YUB4Lm14`)
+      expect(res.status).toBe(400)
+      expect(JSON.stringify(res.body)).toContain('La página pedida no es válida')
+      expect(prismaMock.crmCampaignDelivery.findMany).not.toHaveBeenCalled()
+    })
+
     it.each(['', '?estado=ENVIADO', '?estado=fallido'])('sin un estado de los tres («%s») es 400 en español y no lee nada', async query => {
       keys({ verCampanas: true })
       const res = await request(app).get(`/crm/campaigns/${CAMPAIGN}/deliveries${query}`)

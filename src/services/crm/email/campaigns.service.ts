@@ -312,7 +312,10 @@ function porQueNoLlego(estado: ListDeliveriesQuery['estado'], d: { skipReason: s
     const motivo = (d.lastError ?? 'No hubo respuesta del servicio de correo').replace(/^No sabemos si salió: /, '')
     return motivo.charAt(0).toUpperCase() + motivo.slice(1)
   }
-  if (d.lastError?.startsWith('Rebote permanente')) return 'Rebotó: ese correo no existe o ya no recibe mensajes'
+  // Los dos primeros los frena Avoqado antes de llamar al servicio de correo (`emailService.sendEmailWithResult`).
+  if (d.lastError === 'UNDELIVERABLE_RECIPIENT') return 'No se mandó: esa dirección está mal escrita o no puede recibir correo'
+  if (d.lastError === 'NEGOCIO_DEMO') return 'No se mandó: es de un negocio de demostración'
+  if (d.lastError?.startsWith('Rebote permanente')) return 'Rebotó: esa dirección no existe o no acepta correos'
   if (d.lastError?.startsWith('Resend lo suprimió')) return 'No se mandó: ese correo ya había rebotado o nos marcó como spam'
   if (d.lastError === 'Resend no pudo mandarlo') return 'El servicio de correo no pudo mandarlo'
   return `El servicio de correo lo rechazó${d.lastError ? ` (${d.lastError})` : ''}`
@@ -320,16 +323,20 @@ function porQueNoLlego(estado: ListDeliveriesQuery['estado'], d: { skipReason: s
 
 /**
  * A quién no le llegó una campaña ya encolada, y por qué: una página (tope 100 impuesto aquí) por correo, sin total (la pantalla usa
- * sus contadores). Quien se eliminó del CRM (D7) desde que se leyó el público sale sin nombre, negocio ni correo.
+ * sus contadores). Quien se eliminó del CRM (D7) desde que se leyó el público sale sin nombre, negocio ni correo; por eso el cursor es
+ * el id de la entrega y no su correo, que viajaría en la respuesta y en la dirección de la página siguiente.
  */
 export async function listDeliveries(id: string, q: ListDeliveriesQuery) {
-  const desde = leerCursor(q.cursor)
   const campaign = await prisma.crmCampaign.findUnique({ where: { id }, select: { enqueuedAt: true } })
   if (!campaign) throw notFound()
+  const ultima = q.cursor
+    ? await prisma.crmCampaignDelivery.findFirst({ where: { id: q.cursor, campaignId: id }, select: { email: true } })
+    : undefined
+  if (ultima === null) throw new BadRequestError('La página pedida no es válida', 'CRM_CURSOR_INVALIDO')
   const limit = topeDePagina(q.limit)
   const found = await prisma.crmCampaignDelivery.findMany({
-    where: { campaignId: id, status: q.estado, ...(desde ? { email: { gt: desde } } : {}) },
-    select: { email: true, name: true, vars: true, accountId: true, skipReason: true, lastError: true },
+    where: { campaignId: id, status: q.estado, ...(ultima ? { email: { gt: ultima.email } } : {}) },
+    select: { id: true, email: true, name: true, vars: true, accountId: true, skipReason: true, lastError: true },
     orderBy: { email: 'asc' },
     // Una de más dice si hay página siguiente.
     take: limit + 1,
@@ -358,7 +365,7 @@ export async function listDeliveries(id: string, q: ListDeliveriesQuery) {
         motivo: porQueNoLlego(q.estado, d),
       }
     }),
-    nextCursor: found.length > limit ? cursorDe(filas[filas.length - 1].email) : null,
+    nextCursor: found.length > limit ? filas[filas.length - 1].id : null,
     hasMore: found.length > limit,
   }
 }
