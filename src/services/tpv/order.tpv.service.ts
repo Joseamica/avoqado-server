@@ -58,7 +58,7 @@ import {
 import { descuentosDeLosClientes } from '../shared/descuentoDelCliente.service'
 import { autorizadorDelDescuentoDelCliente, cubreElImporte, reclamarPinDeCuentaEnTx } from '../mobile/permission-override.mobile.service'
 import { CUPON_CAMBIO_DE_VALOR, apartarCupon, canjearCuponEnTx, cuponDeLaVenta, ligarCupon, montoDelCupon } from '../shared/cuponDeLaVenta'
-import { computeStoredOrderTotal, impuestoQueSeCobraAparte, summarizeRefunds } from '../shared/orderBalance'
+import { computeStoredOrderTotal, diferenciaEnCentavos, impuestoQueSeCobraAparte, summarizeRefunds } from '../shared/orderBalance'
 import { chargedTotalDe, leerCobradoDeLaOrden, type CobradoDeLaOrden } from '../fiscal/cobradoDeLaOrden'
 import { SE_LEE_COMO_AUTOMATICO } from '../shared/cargoPorRenglones'
 import { restanteDeLaMesa } from './restanteDeLaMesa'
@@ -1132,9 +1132,16 @@ function decimalFromPesos(value: number): Prisma.Decimal {
   return new Prisma.Decimal(roundPesos(value))
 }
 
-function assertClosePesos(label: string, actual: number, expected: number): void {
-  if (Math.abs(actual - expected) > PESOS_TOLERANCE) {
-    throw new BadRequestError(`${label} mismatch. Expected ${expected.toFixed(2)} pesos, got ${actual.toFixed(2)} pesos`)
+/** Lo que manda la TPV contra lo que calcula el servidor, con un centavo de tolerancia. */
+function difiere(enviado: number, delServidor: number): boolean {
+  return Math.abs(diferenciaEnCentavos(enviado, delServidor)) > 1
+}
+
+function assertClosePesos(importe: 'subtotal' | 'descuento' | 'total', enviado: number, delServidor: number): void {
+  if (difiere(enviado, delServidor)) {
+    throw new BadRequestError(
+      `La cuenta no cuadra con la terminal: el ${importe} es $${delServidor.toFixed(2)} y llegó $${enviado.toFixed(2)}. Vuelve a armarla.`,
+    )
   }
 }
 
@@ -1584,8 +1591,6 @@ export async function createOrderWithItems(
   const totalPesos = roundPesos(grossSubtotalPesos - discountAmountPesos)
 
   assertClosePesos('subtotal', input.subtotal, grossSubtotalPesos)
-  // En centavos enteros (restar pesos flotantes da 0.0100000002) y con un centavo de tolerancia, como `assertClosePesos`.
-  const difiere = (a: number, b: number) => Math.abs(Math.round(a * 100) - Math.round(b * 100)) > 1
   if (cupon) {
     // D5: si el cupón cambió entre validarlo y cobrar, la cajera lo tiene que ver: el total de pantalla ya no es el de la cuenta.
     if (difiere(input.discount || 0, orderDiscountPesos) || difiere(input.total, totalPesos))
@@ -1597,7 +1602,7 @@ export async function createOrderWithItems(
     if (difiere(input.discount || 0, orderDiscountPesos)) throw new BadRequestError(descuentoDeCatalogoCambio(orderDiscount.name))
     assertClosePesos('total', input.total, totalPesos)
   } else {
-    assertClosePesos('discount', input.discount || 0, orderDiscountPesos)
+    assertClosePesos('descuento', input.discount || 0, orderDiscountPesos)
     assertClosePesos('total', input.total, totalPesos)
   }
 

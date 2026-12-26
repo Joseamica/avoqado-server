@@ -55,6 +55,19 @@ import { esRenglonDeVale } from './renglonDeVale'
 /** Tolerancia de cierre: hasta un centavo de faltante se considera saldada. */
 export const FULL_PAYMENT_TOLERANCE = new Prisma.Decimal('0.01')
 
+/**
+ * `a − b` en centavos ENTEROS, para quien trae los importes en pesos `number`. La resta se redondea ANTES de compararla:
+ * en flotante `20 − 19.99` da 0.010000000000001563, y contra 0.01 un centavo exacto cuenta como más de uno.
+ */
+export function diferenciaEnCentavos(a: number, b: number): number {
+  return Math.round((a - b) * 100)
+}
+
+/** ¿Lo pagado cubre el total? La regla de `computeOrderBalance().isFullyPaid` (`FULL_PAYMENT_TOLERANCE`), con pesos `number`. */
+export function cubreElTotal(total: number, pagado: number): boolean {
+  return diferenciaEnCentavos(total, pagado) <= 1
+}
+
 type DecimalLike = Prisma.Decimal | number | string | null | undefined
 
 /** Los importes de la orden que definen el total canónico. */
