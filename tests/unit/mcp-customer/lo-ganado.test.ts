@@ -23,10 +23,7 @@ jest.mock('@/services/loyalty/loGanado.service', () => ({
   loGanadoPorCambiar: (...a: unknown[]) => mockLeer(...(a as [])),
   cambiarLoGanado: (...a: unknown[]) => mockCambiar(...(a as [])),
 }))
-jest.mock('@/services/mobile/loyalty.mobile.service', () => ({
-  ...jest.requireActual('@/services/mobile/loyalty.mobile.service'),
-  redeemPointsToOrder: (...a: unknown[]) => mockCanje(...(a as [])),
-}))
+jest.mock('@/services/mobile/canjeDePuntosConLlave', () => ({ canjearPuntosConLlave: (...a: unknown[]) => mockCanje(...(a as [])) }))
 jest.mock('@/services/wallet/redeemStampReward.service', () => ({
   redeemStampReward: jest.fn(),
   vistaPreviaDelCanje: (...a: unknown[]) => mockVista(...(a as [])),
@@ -38,7 +35,7 @@ jest.mock('@/services/dashboard/loyalty.dashboard.service', () => ({
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
-    customer: { findMany: jest.fn().mockResolvedValue([{ id: 'c1', firstName: 'Ana', lastName: null, loyaltyPoints: 500 }]) },
+    customer: { findFirst: jest.fn().mockResolvedValue({ firstName: 'Ana', lastName: null }) },
     stampReward: { findFirst: (...a: unknown[]) => mockPremio(...(a as [])) },
   },
 }))
@@ -53,12 +50,32 @@ beforeAll(() => {
 })
 beforeEach(() => {
   for (const m of [mockGano, mockApagados, mockCanje, mockPremio, mockVista, mockGuardar, mockLeer, mockCambiar]) m.mockReset()
-  mockCanje.mockResolvedValue({ pointsRedeemed: 500, discountAmount: 5, newBalance: 0, order: { total: 95 } })
+  // Con impedimento, el canje con llave guarda un rechazo y no toca los puntos (hz:39ee10e9:D3).
+  mockCanje.mockImplementation(async ({ impedimento }) => ({
+    kind: 'TERMINAL',
+    appliedNow: true,
+    envelope: impedimento
+      ? { outcome: 'REJECTED', rejection: impedimento }
+      : {
+          outcome: 'APPLIED',
+          action: 'redeemLoyaltyPoints',
+          originalResponse: { body: { data: { pointsRedeemed: 500, discountAmount: 5, newBalance: 0, order: { total: 95 } } } },
+        },
+  }))
   mockVista.mockResolvedValue({ ok: false, error: 'llegó al canje' })
 })
 
 describe('sin plan', () => {
-  const puntos = { orderId: 'o1', search: 'ana', points: 500, confirm: true }
+  const puntos = {
+    orderId: 'o1',
+    search: 'ana',
+    points: 500,
+    confirm: true,
+    expectedCustomerId: 'c1',
+    expectedPoints: 500,
+    expectedDiscount: 5,
+    idempotencyKey: 'a51573e7-0000-4000-8000-0000000000aa',
+  }
 
   it('canjea los puntos de quien ya ganó', async () => {
     mockGano.mockResolvedValue(true)
@@ -69,7 +86,7 @@ describe('sin plan', () => {
   it('quien nunca ganó: pide el plan y no canjea', async () => {
     mockGano.mockResolvedValue(false)
     expect(await llamar('redeem_loyalty_on_check', puntos)).toMatchObject({ ok: false, planRequired: true })
-    expect(mockCanje).not.toHaveBeenCalled()
+    expect(mockCanje).toHaveBeenCalledWith(expect.objectContaining({ impedimento: expect.objectContaining({ status: 403 }) }))
   })
 
   it.each([
