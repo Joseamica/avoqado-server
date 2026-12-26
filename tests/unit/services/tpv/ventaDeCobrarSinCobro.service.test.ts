@@ -32,6 +32,7 @@ type Venta = {
   tableId?: string | null
   onlineOrder?: { id: string } | null
   payLater?: boolean | null
+  externalId?: string | null
   terminalId?: string | null
   status?: string
   paymentStatus?: string
@@ -39,6 +40,7 @@ type Venta = {
 }
 
 const AHORA = new Date('2026-11-20T20:00:00Z')
+const LLAVE = '3f0c1c5e-6d0b-4b7a-9a57-0d8c2f1f7e11'
 
 function venta(datos: Venta = {}) {
   const v = {
@@ -48,6 +50,7 @@ function venta(datos: Venta = {}) {
     tableId: datos.tableId ?? null,
     onlineOrder: datos.onlineOrder ?? null,
     payLater: datos.payLater === undefined ? false : datos.payLater,
+    externalId: datos.externalId === undefined ? LLAVE : datos.externalId,
     terminalId: datos.terminalId === undefined ? TERMINAL : datos.terminalId,
     status: datos.status ?? 'PENDING',
     paymentStatus: datos.paymentStatus ?? 'PENDING',
@@ -112,6 +115,16 @@ describe('anularVentaDeCobrarSinCobro — «atrás» en Cobrar antes de cobrar',
     expect(logAction).not.toHaveBeenCalled()
   })
 
+  // DELIVERY y PICKUP: hoy ninguna terminal los manda; los mandará el selector de «Cobrar» (hz:0dc01bdd:D3).
+  it.each(['DINE_IN', 'DELIVERY', 'PICKUP'] as const)(
+    '🔴 hz:0dc01bdd:D2: la guardada como %s, con su llave, también se retira',
+    async type => {
+      venta({ type })
+
+      await expect(anularVentaDeCobrarSinCobro(VENUE, ORDER, QUIEN, AHORA)).resolves.toEqual({ estado: 'RETIRADA' })
+    },
+  )
+
   it('🔴 una venta de más de 24 h ya no se anula sola (el reintento sin red tiene tope)', async () => {
     venta({ createdAt: new Date('2026-11-19T19:59:00Z') })
 
@@ -162,7 +175,13 @@ describe('anularVentaDeCobrarSinCobro — «atrás» en Cobrar antes de cobrar',
     ['un pedido en línea (folio)', { onlineOrder: { id: 'web-1' } }],
     ['del kiosco', { source: 'KIOSK' }],
     ['del POS de ANDROID', { source: 'AVOQADO_ANDROID' }],
-    ['para comer aquí', { type: 'DINE_IN' }],
+    // hz:0dc01bdd:D2: una cuenta de MESA de la terminal también es TPV + DINE_IN, y al zafarse de su mesa se queda sin `tableId`.
+    ['de una mesa «En el local»', { type: 'DINE_IN', tableId: 'mesa-7' }],
+    ['de una mesa ya zafada (sin llave ni intención)', { type: 'DINE_IN', externalId: null, payLater: null }],
+    ['«En el local» que no dijo si se cobra ahora', { type: 'DINE_IN', payLater: null }],
+    ['separada de otra, «En el local» y sin llave', { type: 'DINE_IN', externalId: null }],
+    ['a domicilio y sin llave', { type: 'DELIVERY', externalId: null }],
+    ['para recoger, de «Pagar después»', { type: 'PICKUP', payLater: true }],
   ] as Array<[string, Venta]>)('🔴 una cuenta %s no es una venta de Cobrar: no se toca', async (_caso, datos) => {
     venta(datos)
 

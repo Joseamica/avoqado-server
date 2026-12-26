@@ -18,6 +18,7 @@ import {
   type Candidata,
   VentasCobrarAbandonadasJob,
 } from '@/jobs/ventas-cobrar-abandonadas.job'
+import { esVentaDeCobrar, SQL_ES_VENTA_DE_COBRAR } from '@/services/shared/ventaDeCobrar'
 import { recordOrderPayment } from '@/services/tpv/payment.tpv.service'
 import { getOrders } from '@/services/tpv/order.tpv.service'
 import { onOrderCancelled } from '@/services/referrals/referralRefund.service'
@@ -62,6 +63,7 @@ async function venta(
     /** Por omisión, la llave de Cobrar (UUID); `null` = sin llave. */
     externalId: string | null
     reservationId: string
+    tableId: string
   }> = {},
 ) {
   const creada = await prisma.order.create({
@@ -76,6 +78,7 @@ async function venta(
       customerId: extra.customerId ?? null,
       externalId: extra.externalId === undefined ? randomUUID() : extra.externalId,
       reservationId: extra.reservationId ?? null,
+      tableId: extra.tableId ?? null,
       subtotal: 100,
       taxAmount: 0,
       total: 100,
@@ -163,6 +166,7 @@ afterAll(async () => {
   await prisma.payment.deleteMany({ where: { venueId } })
   await prisma.orderItem.deleteMany({ where: { order: { venueId } } })
   await prisma.order.deleteMany({ where: { venueId } })
+  await prisma.table.deleteMany({ where: { venueId } })
   await prisma.reservation.deleteMany({ where: { venueId } })
   await prisma.customer.deleteMany({ where: { venueId } })
   await prisma.staffVenue.deleteMany({ where: { venueId } })
@@ -290,6 +294,45 @@ describe('limpieza de ventas de Cobrar abandonadas (D36)', () => {
     expect(await estado(tarjetas)).toBe('PENDING')
     expect(await estado(deReserva)).toBe('PENDING')
     expect(await estado(separada)).toBe('PENDING')
+  })
+
+  it('🔴 hz:0dc01bdd:D2: la de una TPV nueva («En el local», DINE_IN) también se anula; una cuenta de MESA de la terminal, nunca', async () => {
+    const nueva = await venta('d2-nueva', { type: 'DINE_IN', payLater: false })
+    const vieja = await venta('d2-vieja', { type: 'TAKEOUT' })
+    // Hoy ninguna terminal manda estos dos: los mandará el selector de «Cobrar» (hz:0dc01bdd:D3).
+    const aDomicilio = await venta('d2-domicilio', { type: 'DELIVERY', payLater: false })
+    const paraRecoger = await venta('d2-recoger', { type: 'PICKUP', payLater: false })
+    // Una cuenta de mesa de la TPV también es TPV + DINE_IN y sin cobrar: con su mesa, y zafada (al abrir la mesa otra vez, su cuenta
+    // vieja se queda sin `tableId`: `table.tpv.service.ts`).
+    const mesa = await prisma.table.create({ data: { venueId, number: 'D2', capacity: 4, qrCode: randomUUID() } })
+    const deMesa = await venta('d2-mesa', { type: 'DINE_IN', tableId: mesa.id, externalId: null })
+    const zafada = await venta('d2-zafada', { type: 'DINE_IN', externalId: null })
+    // Cada una cumple todo menos UNA seña de Cobrar.
+    const deMesaConTodo = await venta('d2-mesa-con-todo', { type: 'DINE_IN', payLater: false, tableId: mesa.id })
+    const sinIntencion = await venta('d2-sin-intencion', { type: 'DINE_IN', payLater: null })
+    const separada = await venta('d2-separada', { type: 'DINE_IN', payLater: false, externalId: null })
+    const pagarDespues = await venta('d2-pagar-despues', { type: 'DINE_IN', payLater: true })
+    const recogerSinLlave = await venta('d2-recoger-sin-llave', { type: 'PICKUP', payLater: false, externalId: null })
+    const recogerDeLaWeb = await venta('d2-recoger-web', { type: 'PICKUP', payLater: false, source: 'WEB' })
+    const deCobrar = [nueva, vieja, aDomicilio, paraRecoger]
+    const deOtroFlujo = [deMesa, zafada, deMesaConTodo, sinIntencion, separada, pagarDespues, recogerSinLlave, recogerDeLaWeb]
+    await activo().correrAhora()
+
+    for (const id of deCobrar) expect(await estado(id)).toBe('CANCELLED')
+    for (const id of deOtroFlujo) expect(await estado(id)).toBe('PENDING')
+
+    // La regla sobre una fila leída (el retiro de la terminal) y la de SQL (las limpiezas) dicen lo mismo de cada una.
+    const ids = [...deCobrar, ...deOtroFlujo]
+    const leidas = await prisma.order.findMany({ where: { id: { in: ids } } })
+    const porSql = await prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT o.id FROM "Order" o WHERE o.id = ANY(${ids}::text[]) AND ${SQL_ES_VENTA_DE_COBRAR}`
+    expect(
+      leidas
+        .filter(esVentaDeCobrar)
+        .map(o => o.id)
+        .sort(),
+    ).toEqual([...deCobrar].sort())
+    expect(porSql.map(o => o.id).sort()).toEqual([...deCobrar].sort())
   })
 
   it.each([
