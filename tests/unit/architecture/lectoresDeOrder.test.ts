@@ -83,7 +83,6 @@ const LECTORES: Inventario = {
   'services/dashboard/discount.dashboard.service.ts': 'FINANCIERO: usos y ahorro de un descuento',
   'services/dashboard/discountEngine.service.ts': 'FINANCIERO: usos de un descuento',
   'services/dashboard/exchange.dashboard.service.ts': 'FINANCIERO: cambios de producto',
-  'services/dashboard/fifoBatch.service.ts': 'NO-APLICA: ¿un lote en $0 nació de una venta cancelada?, por id',
   'services/dashboard/floorPlan/floorPlan.read.ts': 'NO-APLICA: cuentas con mesa',
   'services/dashboard/floorPlan/floorPlan.service.ts': 'NO-APLICA: cuentas con mesa',
   'services/dashboard/generalStats.dashboard.service.ts': 'FINANCIERO: tablero de ventas',
