@@ -1,6 +1,7 @@
 /** «Agregar checada» desde la IA conectada (hz:47a60776:D3): vista previa antes de escribir, sólo con escritura, y las horas en la zona del negocio. */
 import { registerStaffTools } from '@/mcp/tools/staff'
 import type { McpScope } from '@/mcp/scope'
+import { Settings } from 'luxon'
 
 const mockRequirePermission = jest.fn()
 const mockPersona = jest.fn()
@@ -89,6 +90,23 @@ it('una hora que ese día pasó dos veces se puede precisar con su desfase', asy
   expect(mockAgregar).toHaveBeenCalledWith(expect.objectContaining({ clockInTime: new Date('2026-11-01T09:30:00.000Z') }))
 })
 
+// Sin desfase, Luxon elegía la primera o la segunda según la hora en que se pedía: repetir la misma guardaba otra (Codex r3 #2).
+it('🔴 y sin desfase es siempre la primera, se pida cuando se pida', async () => {
+  const noche = { ...pedido, clockIn: '2026-11-01T01:10', clockOut: '2026-11-01T01:50', confirm: true }
+  const deVerdad = Settings.now
+  try {
+    for (const ahora of ['2026-11-01T08:56:00Z', '2026-11-01T09:56:00Z', '2026-12-01T18:00:00Z']) {
+      Settings.now = () => Date.parse(ahora)
+      await montar(ESCRITURA)('add_time_entry', noche)
+      expect(mockAgregar).toHaveBeenLastCalledWith(
+        expect.objectContaining({ clockInTime: new Date('2026-11-01T08:10:00.000Z'), clockOutTime: new Date('2026-11-01T08:50:00.000Z') }),
+      )
+    }
+  } finally {
+    Settings.now = deVerdad
+  }
+})
+
 it('🔴 una conexión de sólo lectura no agrega ni quita', async () => {
   const soloLee = montar(['mcp:read'])
   await expect(soloLee('add_time_entry', { ...pedido, confirm: true })).rejects.toThrow(/solo lectura/i)
@@ -117,6 +135,20 @@ it('quitar: enseña cuál es antes de quitarla, y no ofrece quitar la que marcó
     error: expect.any(String),
   })
   expect(mockQuitar).not.toHaveBeenCalled()
-  await pide('remove_added_time_entry', { venueId: 'v1', timeEntryId: 'te1', confirm: true })
-  expect(mockQuitar).toHaveBeenCalledWith({ venueId: 'v1', timeEntryId: 'te1', actorStaffId: 'gerente-1', source: 'customer-mcp' })
+  // Confirmar sin decir cómo se vio la vuelve a enseñar: pudo cambiar desde la vista previa (Codex r3 #1).
+  mockChecada.mockResolvedValue({ ...fila, agregadaAMano: true, validationStatus: 'REJECTED' })
+  expect(await pide('remove_added_time_entry', { venueId: 'v1', timeEntryId: 'te1', confirm: true })).toMatchObject({
+    requiresConfirmation: true,
+    preview: { revision: 'REJECTED' },
+    message: expect.stringContaining("revision:'REJECTED'"),
+  })
+  expect(mockQuitar).not.toHaveBeenCalled()
+  await pide('remove_added_time_entry', { venueId: 'v1', timeEntryId: 'te1', confirm: true, revision: 'REJECTED' })
+  expect(mockQuitar).toHaveBeenCalledWith({
+    venueId: 'v1',
+    timeEntryId: 'te1',
+    actorStaffId: 'gerente-1',
+    vista: 'REJECTED',
+    source: 'customer-mcp',
+  })
 })

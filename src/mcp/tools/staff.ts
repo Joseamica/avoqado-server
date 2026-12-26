@@ -365,7 +365,11 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
       })
       if (!persona) return text({ ok: false, error: 'Esa persona no es del equipo de este negocio.' })
       const zone = persona.venue.timezone || 'America/Mexico_City'
-      const [entrada, salida] = [clockIn, clockOut].map(h => DateTime.fromISO(h, { zone }))
+      // Sin desfase, una hora que pasó dos veces es siempre la primera: Luxon la elige según la hora de ahora, y repetir guardaba otra.
+      const [entrada, salida] = [clockIn, clockOut].map(h => {
+        const d = DateTime.fromISO(h, { zone })
+        return /(Z|[+-]\d\d:?\d\d)$/i.test(h) ? d : d.getPossibleOffsets()[0]
+      })
       if (!entrada.isValid || !salida.isValid) return text({ ok: false, error: 'Escribe las horas como AAAA-MM-DDTHH:mm.' })
       // La noche en que se adelanta el reloj, Luxon cambia la hora que no existió por otra: se dice, no se guarda.
       const noEs = [clockIn, clockOut].find((h, i) => !h.startsWith([entrada, salida][i].toFormat("yyyy-MM-dd'T'HH:mm")))
@@ -407,13 +411,17 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
       venueId: z.string().describe('Venue of the record (must be in your scope)'),
       timeEntryId: z.string().describe('timeEntryId from venue_attendance'),
       confirm: z.boolean().optional().describe('Set true to actually remove it; without it you get a preview'),
+      revision: z
+        .enum(['PENDING', 'APPROVED', 'REJECTED'])
+        .optional()
+        .describe('The revision shown in the preview, required with confirm:true. If it changed meanwhile, nothing is removed'),
     },
-    async ({ venueId, timeEntryId, confirm }) => {
+    async ({ venueId, timeEntryId, confirm, revision }) => {
       const where = guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       guard.requirePermission('attendance:manage', venueId)
       requireWriteScopeAlways(scope, 'attendance:manage', 'cambia las horas que se pagan en nómina')
 
-      if (!confirm) {
+      if (!confirm || !revision) {
         const e = await prisma.timeEntry.findFirst({
           where: { ...where, id: timeEntryId },
           select: {
@@ -435,11 +443,11 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
           ok: false,
           requiresConfirmation: true,
           preview: { persona: nombre, entrada: f(e.clockInTime), salida: f(e.clockOutTime), nota: e.notes, revision: e.validationStatus },
-          message: `Vas a quitar la checada que se agregó a mano a ${nombre} (${f(e.clockInTime)} a ${f(e.clockOutTime)}). ${e.validationStatus === 'REJECTED' ? 'Está rechazada: sus horas ya no cuentan.' : 'Sus horas dejan de contar en la nómina.'} Confirma con confirm:true.`,
+          message: `Vas a quitar la checada que se agregó a mano a ${nombre} (${f(e.clockInTime)} a ${f(e.clockOutTime)}). ${e.validationStatus === 'REJECTED' ? 'Está rechazada: sus horas ya no cuentan.' : 'Sus horas dejan de contar en la nómina.'} Confirma con confirm:true y revision:'${e.validationStatus}'.`,
         })
       }
       const { quitarChecadaAgregada } = await import('../../services/dashboard/checadaAgregada.service')
-      await quitarChecadaAgregada({ venueId, timeEntryId, actorStaffId: scope.staffId, source: 'customer-mcp' })
+      await quitarChecadaAgregada({ venueId, timeEntryId, actorStaffId: scope.staffId, vista: revision, source: 'customer-mcp' })
       return text({ ok: true })
     },
   )

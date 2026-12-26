@@ -246,11 +246,15 @@ export async function asegurarQueNoSeReemplazo(
   )
 }
 
-/** Quita una checada que se agregó a mano. Su contenido queda en la bitácora. */
+/**
+ * Quita una checada que se agregó a mano. Su contenido queda en la bitácora. `vista`: la revisión que tenía cuando la persona
+ * confirmó; si ya cambió (alguien deshizo el rechazo), quitarla borraría horas que ahora sí cuentan.
+ */
 export async function quitarChecadaAgregada(params: {
   venueId: string
   timeEntryId: string
   actorStaffId: string
+  vista?: TimeEntryValidation
   source?: string
 }): Promise<void> {
   const { venueId, timeEntryId, actorStaffId } = params
@@ -273,9 +277,19 @@ export async function quitarChecadaAgregada(params: {
     // Aprobada en la bitácora de la organización: puede traer un depósito. Condición del borrado, no una lectura de antes: quien
     // aprueba no toma los candados de la persona.
     const { count } = await tx.timeEntry.deleteMany({
-      where: { id: timeEntryId, validationStatus: { not: TimeEntryValidation.APPROVED } },
+      where: {
+        id: timeEntryId,
+        AND: [{ validationStatus: { not: TimeEntryValidation.APPROVED } }, ...(params.vista ? [{ validationStatus: params.vista }] : [])],
+      },
     })
     if (count === 0) {
+      const quedo = await tx.timeEntry.findUnique({ where: { id: timeEntryId }, select: { validationStatus: true } })
+      if (quedo && quedo.validationStatus !== TimeEntryValidation.APPROVED) {
+        throw new ConflictError(
+          `Esa checada cambió mientras la veías: ahora está ${quedo.validationStatus === TimeEntryValidation.REJECTED ? 'rechazada y sus horas ya no cuentan' : 'pendiente y sus horas sí cuentan'}. Revísala otra vez antes de quitarla.`,
+          'CHECADA_CAMBIO',
+        )
+      }
       throw new ConflictError('Esa checada ya está aprobada: regrésala a pendiente antes de quitarla.', 'CHECADA_APROBADA')
     }
     await tx.activityLog.create({

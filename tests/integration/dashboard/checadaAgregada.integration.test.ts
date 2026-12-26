@@ -4,6 +4,7 @@
  */
 import prisma from '@/utils/prismaClient'
 import { agregarChecada, quitarChecadaAgregada } from '@/services/dashboard/checadaAgregada.service'
+import { corregirSalidaOlvidada } from '@/services/shared/salidaOlvidada'
 import { getAttendanceReport } from '@/services/dashboard/attendance.dashboard.service'
 import { organizationDashboardService } from '@/services/organization-dashboard/organizationDashboard.service'
 import { asegurarBaseDePrueba, borrarMundoComisiones, crearMundoComisiones, MundoComisiones } from '../commission/_mundoComisiones'
@@ -333,5 +334,51 @@ describe('con la validación de la organización', () => {
     await quitar()
     expect(await prisma.cashDeposit.count({ where: { staffId: m.ana } })).toBe(0)
     expect(await suyas()).toHaveLength(0)
+  })
+
+  // Codex r3 #1: la ventana decía «Está rechazada: sus horas ya no cuentan», otra persona la regresó a pendiente y «Quitar» borraba 9 h vivas.
+  it('🔴 si cambió desde que la vieron (rechazada y ya no), no se quita: se dice cómo está ahora', async () => {
+    const { timeEntryId } = await agregar()
+    await organizationDashboardService.validateTimeEntry(timeEntryId, await org(), m.owner, 'REJECTED')
+    await deshacer(timeEntryId)
+    const quitar = (vista: 'PENDING' | 'REJECTED') =>
+      quitarChecadaAgregada({ venueId: m.venueId, timeEntryId, actorStaffId: m.owner, vista })
+    await expect(quitar('REJECTED')).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'CHECADA_CAMBIO',
+      message: expect.stringContaining('cuentan'),
+    })
+    expect(await suyas()).toHaveLength(1)
+    await quitar('PENDING')
+    expect(await suyas()).toHaveLength(0)
+  })
+
+  // Codex r3 #4: la agregada se rechazó y la original volvió a «Salida olvidada», pero la rechazada no dejaba ponerle su salida.
+  it('🔴 una agregada RECHAZADA no estorba al corregir la salida olvidada; una viva, o una que marcó la persona, sí', async () => {
+    const olvidada = await checada({
+      clockInTime: cdmx('2026-12-15T09:10'),
+      clockOutTime: cdmx('2026-12-15T09:10'),
+      salidaOlvidada: true,
+      totalHours: 0,
+    })
+    const estorba = (mas: object) => checada({ clockInTime: cdmx('2026-12-15T09:11'), clockOutTime: cdmx('2026-12-15T16:00'), ...mas })
+    const corregir = () =>
+      corregirSalidaOlvidada({
+        venueId: m.venueId,
+        timeEntryId: olvidada.id,
+        clockOutTime: cdmx('2026-12-15T17:00'),
+        actorStaffId: m.owner,
+        ahora: AHORA,
+      })
+    const agregada = await estorba({ agregadaAMano: true })
+    await expect(corregir()).rejects.toMatchObject({ code: 'SALIDA_SE_ENCIMA' })
+    await prisma.timeEntry.update({ where: { id: agregada.id }, data: { validationStatus: 'REJECTED' } })
+    // La que marcó la persona sí estorba aun rechazada: «Deshacer» no revisa que se encime con otra marcada, y contaría doble.
+    const marcada = await estorba({ validationStatus: 'REJECTED' })
+    await expect(corregir()).rejects.toMatchObject({ code: 'SALIDA_SE_ENCIMA' })
+    await prisma.timeEntry.delete({ where: { id: marcada.id } })
+    expect((await corregir()).totalHours).toBe(7.83)
+    // Y la rechazada ya no revive encima de la corregida.
+    await expect(deshacer(agregada.id)).rejects.toMatchObject({ code: 'CHECADA_SE_ENCIMA' })
   })
 })

@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/equipo/agregar-checada",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "f8babe995fcbbec4699da77a51c67fd8e5b88560",
+  "sourceRef": "4c53a610327d9fc6d9ffaa3181d096a09d5ef902",
   "version": "develop (rama feat/hz47a60776-d3-agregar-checada, sin publicar; hz:47a60776:D3)",
   "pasos": [
     {
@@ -69,7 +69,7 @@
     {
       "permiso": "attendance:manage",
       "archivo": "src/pages/Attendance/Attendance.tsx",
-      "linea": 222
+      "linea": 230
     },
     {
       "permiso": "attendance:manage",
@@ -83,7 +83,7 @@
     {
       "ruta": "Problema: «Agregar» no se prende",
       "archivo": "src/pages/Attendance/AgregarChecada.tsx",
-      "linea": 133
+      "linea": 137
     },
     {
       "ruta": "Problema: se encima, agrega sólo las horas que faltan",
@@ -103,7 +103,7 @@
     {
       "ruta": "Problema: hasta 30 días atrás",
       "archivo": "src/pages/Attendance/AgregarChecada.tsx",
-      "linea": 83
+      "linea": 84
     },
     {
       "ruta": "Problema: no puede ver al equipo",
@@ -136,9 +136,14 @@
       "linea": 243
     },
     {
+      "ruta": "Problema: cambió mientras la veías",
+      "archivo": "avoqado-server/src/services/dashboard/checadaAgregada.service.ts",
+      "linea": 289
+    },
+    {
       "ruta": "Problema: lo que marcó la persona no se quita",
       "archivo": "avoqado-server/src/services/dashboard/checadaAgregada.service.ts",
-      "linea": 271
+      "linea": 275
     }
   ],
   "aparato": {

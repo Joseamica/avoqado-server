@@ -653,7 +653,13 @@ export async function corregirSalidaOlvidada(params: {
       )
     }
     const siguiente = await tx.timeEntry.findFirst({
-      where: { staffId: e.staffId, id: { not: e.id }, clockInTime: { gt: e.clockInTime, lt: salida } },
+      where: {
+        staffId: e.staffId,
+        id: { not: e.id },
+        clockInTime: { gt: e.clockInTime, lt: salida },
+        // La agregada a mano que se rechazó no estorba: `asegurarQueNoSeReemplazo` no la deja volver encima de ésta.
+        NOT: { agregadaAMano: true, validationStatus: 'REJECTED' },
+      },
       select: { id: true },
     })
     if (siguiente) throw new ConflictError('Esa salida cae después de su siguiente entrada.', 'SALIDA_SE_ENCIMA')

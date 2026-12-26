@@ -6,7 +6,7 @@ import * as overtimeApprovalService from '../../services/dashboard/overtimeAppro
 import * as workScheduleService from '../../services/dashboard/workSchedule.service'
 import * as salidaOlvidadaService from '../../services/shared/salidaOlvidada'
 import * as checadaAgregadaService from '../../services/dashboard/checadaAgregada.service'
-import type { TimeEntryStatus } from '@prisma/client'
+import type { TimeEntryStatus, TimeEntryValidation } from '@prisma/client'
 
 export async function getTimeEntries(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
@@ -227,6 +227,7 @@ export async function quitarChecadaAgregada(req: Request, res: Response, next: N
       venueId: req.params.venueId,
       timeEntryId: req.params.timeEntryId,
       actorStaffId: userId,
+      vista: req.query.vista as TimeEntryValidation | undefined,
     })
     res.status(204).send()
   } catch (error) {

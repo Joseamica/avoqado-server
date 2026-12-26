@@ -206,6 +206,8 @@ export const AgregarChecadaSchema = z.object({
 /** DELETE /venues/:venueId/time-entries/:timeEntryId — quita una checada que se agregó a mano. */
 export const QuitarChecadaAgregadaSchema = z.object({
   params: z.object({ venueId: z.string().cuid(), timeEntryId: z.string().cuid() }),
+  // Cómo estaba cuando la confirmó: si ya cambió, no se quita.
+  query: z.object({ vista: z.enum(['PENDING', 'APPROVED', 'REJECTED'], { message: 'La revisión no es válida' }).optional() }),
 })
 
 /** PUT /venues/:venueId/time-entries/:timeEntryId/salida-olvidada — el gerente corrige una «Salida olvidada · revisar». */
