@@ -312,6 +312,7 @@ beforeEach(() => {
   prismaMock.onlineOrderCharge.findUnique.mockResolvedValue({ ...CHARGE, onlineOrder: { orderId: 'ord1' } } as any)
   prismaMock.payment.findFirst.mockResolvedValue({ id: 'pay1' } as any)
   prismaMock.payment.update.mockResolvedValue({} as any)
+  prismaMock.order.findUniqueOrThrow.mockResolvedValue({ orderNumber: 'W-1' } as any)
   ;(prismaMock.staff.findUnique as jest.Mock).mockResolvedValue({ firstName: 'Ana', lastName: 'Gerente' })
   ;(bloquearCobroParaReembolso as jest.Mock).mockResolvedValue({ remainingBeforeCents: 25_000 })
   ;(issueRefund as jest.Mock).mockImplementation(async (i: any) => ({
@@ -713,8 +714,11 @@ describe('advanceCardRefund', () => {
       expect(sendVenueNotification).toHaveBeenCalledWith(
         'v1',
         expect.objectContaining({
+          // hz:866db0a4:D9: dice de qué pedido es y lo abre (Opus r1 #1).
           message:
-            'El reembolso de $250.00 a la tarjeta del cliente falló en el banco. El dinero regresó a tu cuenta de Stripe. Antes de devolvérselo de otra forma, abre el pedido y registra cómo.',
+            'El reembolso de $250.00 del pedido W-1 a la tarjeta del cliente falló en el banco. El dinero regresó a tu cuenta de Stripe. Antes de devolvérselo de otra forma, abre el pedido y registra cómo.',
+          actionUrl: 'orders/ord1',
+          actionLabel: 'Ver pedido',
         }),
         expect.any(Array),
       )

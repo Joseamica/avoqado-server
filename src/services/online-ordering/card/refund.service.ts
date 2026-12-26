@@ -313,7 +313,7 @@ const YA_HECHO_EN_STRIPE = 'reembolsado directo en Stripe mientras no llegaba'
 /** `failure_reason` de Stripe: seguía en camino cuando el cliente reclamó el cobro a su banco. */
 const EL_CLIENTE_RECLAMO = 'charge_for_pending_refund_disputed'
 
-/** Campana al dueño y a los gerentes, sin esperarla y sin tumbar nada si falla. En una liga, con enlace al pago. */
+/** Campana al dueño y a los gerentes, sin esperarla y sin tumbar nada si falla. Con enlace al pago (una liga) o al pedido. */
 function avisarAlNegocio(row: Row, title: string, message: string, orderId?: string): void {
   void sendVenueNotification(
     row.venueId,
@@ -325,7 +325,11 @@ function avisarAlNegocio(row: Row, title: string, message: string, orderId?: str
       entityId: row.id,
       priority: 'HIGH',
       metadata: { orderId, cardRefundId: row.id },
-      ...(row.paymentId ? { actionUrl: `payments/${row.paymentId}`, actionLabel: 'Ver pago' } : {}),
+      ...(row.paymentId
+        ? { actionUrl: `payments/${row.paymentId}`, actionLabel: 'Ver pago' }
+        : orderId
+          ? { actionUrl: `orders/${orderId}`, actionLabel: 'Ver pedido' }
+          : {}),
     },
     ['OWNER', 'ADMIN', 'MANAGER'],
   ).catch(error => logger.error('[OnlineOrderCardRefund] no se pudo avisar al negocio', { cardRefundId: row.id, error: errorText(error) }))
@@ -741,7 +745,8 @@ async function reverseRecordedRefund(cur: Cur, s: { orderId: string; paymentInte
       where: { id: row.id, status: R.RECORDED },
       data: { status: R.REVERSED, lastError: s.failureReason, nextCheckAt: row.stampReversedAt ? NEVER_AGAIN : now },
     })
-    if (moved.count !== 1) return false
+    if (moved.count !== 1) return null
+    const pedido = row.paymentId ? null : await tx.order.findUniqueOrThrow({ where: { id: s.orderId }, select: { orderNumber: true } })
     await tx.onlineOrderCardRefundReversal.create({
       data: {
         venueId: row.venueId,
@@ -797,7 +802,7 @@ async function reverseRecordedRefund(cur: Cur, s: { orderId: string; paymentInte
         observedState: { stripeRefundId: row.stripeRefundId, amount, failureReason: s.failureReason },
       },
     ])
-    return true
+    return { pedido }
   }, ORDER_LOCK_WAIT_BUDGET)
   cur.row = (await load(row.id))!
   if (!won) return
@@ -824,7 +829,7 @@ async function reverseRecordedRefund(cur: Cur, s: { orderId: string; paymentInte
   avisarAlNegocio(
     row,
     'Falló un reembolso a tarjeta',
-    `El reembolso de $${amount} a la tarjeta del cliente falló en el banco. El dinero regresó a tu cuenta de Stripe. ${row.paymentId ? 'Antes de devolvérselo de otra forma, abre el pago y registra cómo.' : 'Antes de devolvérselo de otra forma, abre el pedido y registra cómo.'}`,
+    `El reembolso de $${amount}${won.pedido ? ` del pedido ${won.pedido.orderNumber}` : ''} a la tarjeta del cliente falló en el banco. El dinero regresó a tu cuenta de Stripe. Antes de devolvérselo de otra forma, abre el ${won.pedido ? 'pedido' : 'pago'} y registra cómo.`,
     s.orderId,
   )
 }
