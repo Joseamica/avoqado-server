@@ -227,6 +227,24 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
 }
 
 /**
+ * GET /venues/:venueId/reservations/reserved-tables
+ */
+export async function getReservedTables(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { reservationId, startsAt, duration, productId } = req.query as any
+    const { tableIds } = await reservationService.mesasReservadas(resolveVenueId(req), {
+      reservationId,
+      startsAt: startsAt && new Date(startsAt),
+      duration: duration && Number(duration),
+      productId,
+    })
+    res.json({ tableIds })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
  * GET /venues/:venueId/reservations/:id
  */
 export async function getReservation(req: Request, res: Response, next: NextFunction) {

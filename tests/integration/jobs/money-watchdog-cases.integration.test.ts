@@ -19,7 +19,7 @@ const tables = {
   Payment:
     'id text, "orderId" text, "venueId" text, amount numeric, "tipAmount" numeric, status text, type text, "originSystem" text, "createdAt" timestamp, "reopenedAmount" numeric, "processorData" jsonb',
   OrderItem: 'id text, "orderId" text, "productId" text, "areaTicketLineId" text, "releasedAreaTicketLineId" text',
-  OrderDiscount: '"orderId" text, amount numeric',
+  OrderDiscount: '"orderId" text, amount numeric, reparto jsonb',
   Product: 'id text, "venueId" text, "trackInventory" boolean, "inventoryMethod" text',
   Recipe: '"productId" text',
   OrderItemModifier: '"orderItemId" text, "modifierId" text',
@@ -400,7 +400,7 @@ describe.each(['UTC', 'America/Mexico_City'])('casos del vigilante bajo %s', zon
     expect(await casos()).toEqual([expect.objectContaining({ order_id: 'order', category: 'WATCHDOG_OVERPAYMENT' })])
   })
 
-  it('every branch of the CTE carries venue_id and its amount (the 7 rules)', async () => {
+  it('every branch of the CTE carries venue_id and its amount (the 8 rules)', async () => {
     // TOTAL NEGATIVO + DESCUENTO EXCEDE: subtotal 100, descuento 130, total −30, sin filas de descuento que lo expliquen.
     await client.query(
       `INSERT INTO pg_temp."Order" VALUES
@@ -427,6 +427,16 @@ describe.each(['UTC', 'America/Mexico_City'])('casos del vigilante bajo %s', zon
       [HOY],
     )
     await cobro('pa', 120, HOY, 'abierta')
+    // DESCUENTO MAL REPARTIDO: rebajó $20 y sólo repartió $19.99 entre sus productos.
+    await client.query(
+      `INSERT INTO pg_temp."Order" VALUES
+        ('reparto', 'venue', 'R', 'TPV', 'AVOQADO', 'COMPLETED', 'PAID', 100, 20, 0, 0, 0, 80, 80, $1, $1, $1)`,
+      [HOY],
+    )
+    await cobro('pr', 80, HOY, 'reparto')
+    await client.query(
+      `INSERT INTO pg_temp."OrderDiscount" VALUES ('reparto', 20, '{"v":1,"alcance":"CUENTA","renglones":{"a":1000,"b":999}}')`,
+    )
     // ORDEN SIN VALE DE INVENTARIO: cerrada, con mercancía que descuenta y sin vale.
     await client.query(
       `INSERT INTO pg_temp."Order" VALUES
@@ -441,6 +451,7 @@ describe.each(['UTC', 'America/Mexico_City'])('casos del vigilante bajo %s', zon
     expect(Object.keys(porRegla).sort()).toEqual(
       [
         'DESCUENTO EXCEDE EL CONSUMO:neg',
+        'DESCUENTO MAL REPARTIDO:reparto',
         'ORDEN PAGADA SIN COBRO:huerfana',
         'ORDEN SIN VALE DE INVENTARIO:sinvale',
         'PAGADA PERO ABIERTA:abierta',
@@ -450,6 +461,11 @@ describe.each(['UTC', 'America/Mexico_City'])('casos del vigilante bajo %s', zon
     )
     expect(porRegla['TOTAL NEGATIVO:neg']).toMatchObject({ venue_id: 'venue', monto: '30.00', category: 'WATCHDOG_NEGATIVE_TOTAL' })
     expect(porRegla['DESCUENTO EXCEDE EL CONSUMO:neg']).toMatchObject({ monto: '30.00', category: 'WATCHDOG_DISCOUNT_EXCEEDS' })
+    expect(porRegla['DESCUENTO MAL REPARTIDO:reparto']).toMatchObject({
+      monto: '0.01',
+      category: 'WATCHDOG_DISCOUNT_SPLIT',
+      detalle: 'rebajado=20 repartido=19.99 subtotal=100 total=80',
+    })
     expect(porRegla['PROPINA NO CUADRA:tip']).toMatchObject({ monto: '6.00', category: 'WATCHDOG_TIP_MISMATCH' })
     expect(porRegla['ORDEN PAGADA SIN COBRO:huerfana']).toMatchObject({
       monto: '70.00',

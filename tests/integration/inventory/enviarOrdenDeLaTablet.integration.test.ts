@@ -11,7 +11,7 @@ import { Prisma } from '@prisma/client'
 
 import prisma from '@/utils/prismaClient'
 import { getPurchaseOrder, updateStatus } from '@/services/mobile/purchase-order.mobile.service'
-import { createPurchaseOrder, sendPurchaseOrderEmailAsync } from '@/services/dashboard/purchaseOrder.service'
+import { createPurchaseOrder, sendPurchaseOrderEmailAsync, updatePurchaseOrder } from '@/services/dashboard/purchaseOrder.service'
 import { mandarCorreoDeLaOrden } from '@/services/dashboard/correoDeLaOrden.service'
 import { envioDeEstaConfirmacion } from '@/services/dashboard/envioDelCorreoDeLaOrden'
 import { sendPurchaseOrderEmail } from '@/services/resend.service'
@@ -115,7 +115,10 @@ describe('«Mandar por correo» la orden de compra (hz:99a60f18:D1, founder «A�
     staffIds.push(otra.id)
     return otra
   }
-  const dto = (n: Negocio) =>
+  /** «Crear Orden» del panel: nace Confirmada. */
+  const dto = (n: Negocio) => ({ ...borrador(n), status: 'CONFIRMED' }) as CreatePurchaseOrderDto
+  /** «Guardar como Borrador» del panel: sin estado. */
+  const borrador = (n: Negocio) =>
     ({
       supplierId: n.supplierId,
       orderDate: new Date().toISOString(),
@@ -330,7 +333,6 @@ describe('«Mandar por correo» la orden de compra (hz:99a60f18:D1, founder «A�
     expect(antes).toMatchObject([{ status: 'SENDING', to: PROVEEDOR, staffId: n.staffId }])
     expect(correoDelPanel.mock.calls[0][1]).toBe(llaveDe(antes[0]))
     expect(log.data).toEqual({ source: 'DASHBOARD', emailId: antes[0].id, to: PROVEEDOR })
-    await updateStatus(po.id, n.venueId, 'SENT', n.staffId)
     expect(await ficha(n, po)).toMatchObject({ ultimo: { estado: 'ENVIADO', correo: PROVEEDOR } })
   })
 
@@ -350,11 +352,10 @@ describe('«Mandar por correo» la orden de compra (hz:99a60f18:D1, founder «A�
     correoDelPanel.mockResolvedValueOnce(false) // pudo ser un error de red después de que Resend lo aceptó
     const po = await createPurchaseOrder(n.venueId, dto(n), n.staffId)
     for (let i = 0; i < 60 && correoDelPanel.mock.calls.length < 1; i++) await new Promise(r => setTimeout(r, 50))
-    const enviadaAhora = await updateStatus(po.id, n.venueId, 'SENT', n.staffId)
-    expect(enviadaAhora.correoAlProveedor).toMatchObject({ ultimo: { estado: 'EN_DUDA' } })
+    const f = await ficha(n, po)
+    expect(f).toMatchObject({ ultimo: { estado: 'EN_DUDA' } })
 
-    const actual = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: po.id } })
-    expect(await mandar(n, actual, { revision: enviadaAhora.correoAlProveedor.revision })).toMatchObject({ estado: 'ENVIADO' })
+    expect(await mandar(n, po, { revision: f.revision })).toMatchObject({ estado: 'ENVIADO' })
     expect(llaves()).toEqual([correoDelPanel.mock.calls[0][1]])
     expect(await envios(po)).toHaveLength(1)
   })
@@ -820,17 +821,89 @@ describe('«Mandar por correo» la orden de compra (hz:99a60f18:D1, founder «A�
     expect(sellado).not.toHaveBeenCalled()
   })
 
-  it('regresión: el alta del panel manda su correo como siempre; la de la tablet (correoAlProveedor:false), ninguno', async () => {
-    const n = await negocio()
+  // hz:77bc0e80:D45 — en el panel, el correo sale cuando la orden se ENVÍA, no cuando se guarda un borrador.
+  describe('panel: el correo sale al enviar la orden (hz:77bc0e80:D45)', () => {
+    /** El correo sale después del commit y sin esperarlo: se da un rato por si saliera de más. */
+    const correos = async (esperados: number) => {
+      for (let i = 0; i < 60 && correoDelPanel.mock.calls.length < esperados; i++) await new Promise(r => setTimeout(r, 50))
+      await new Promise(r => setTimeout(r, 400))
+      return correoDelPanel.mock.calls.length
+    }
+    const cambiar = (n: Negocio, po: { id: string }, data: Record<string, unknown>) =>
+      updatePurchaseOrder(n.venueId, po.id, data as never, n.staffId)
 
-    await createPurchaseOrder(n.venueId, dto(n), n.staffId)
-    for (let i = 0; i < 60 && correoDelPanel.mock.calls.length < 1; i++) await new Promise(r => setTimeout(r, 50))
-    expect(correoDelPanel).toHaveBeenCalledTimes(1)
-    correoDelPanel.mockClear()
+    it('«Crear Orden» directo manda el correo, como siempre', async () => {
+      const n = await negocio()
+      await createPurchaseOrder(n.venueId, dto(n), n.staffId, 'dashboard')
+      expect(await correos(1)).toBe(1)
+    })
 
-    await createPurchaseOrder(n.venueId, dto(n), n.staffId, 'internal', { correoAlProveedor: false })
-    await new Promise(r => setTimeout(r, 500))
-    expect(correoDelPanel).not.toHaveBeenCalled()
-    expect(sellado).not.toHaveBeenCalled()
+    it('🔴 un borrador no manda nada, ni al editarlo; al volverse orden sale UN correo con lo que lleva en ese momento', async () => {
+      const n = await negocio()
+      const po = await createPurchaseOrder(n.venueId, borrador(n), n.staffId, 'dashboard')
+      await cambiar(n, po, { items: [{ rawMaterialId: n.insumoId, quantityOrdered: 30, unit: 'KILOGRAM', unitPrice: 20 }] })
+      expect(await correos(0)).toBe(0)
+      expect(await envios(po)).toEqual([])
+
+      const { updatedAt } = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: po.id } })
+      const creada = await cambiar(n, po, { status: 'CONFIRMED', version: updatedAt.toISOString() })
+
+      expect(creada.status).toBe('CONFIRMED')
+      expect(await correos(1)).toBe(1)
+      expect(correoDelPanel.mock.calls[0][0]).toMatchObject({ supplierEmail: PROVEEDOR, items: [{ quantity: 30 }] })
+      expect(await envios(po)).toMatchObject([{ status: 'SENT', staffId: n.staffId }])
+    })
+
+    it('dos toques a la vez, o repetir tras perder la respuesta: sigue siendo un correo', async () => {
+      const n = await negocio()
+      const po = await createPurchaseOrder(n.venueId, borrador(n), n.staffId, 'dashboard')
+      await Promise.all([cambiar(n, po, { status: 'CONFIRMED' }), cambiar(n, po, { status: 'CONFIRMED' })])
+      await cambiar(n, po, { status: 'CONFIRMED' })
+      expect(await correos(1)).toBe(1)
+    })
+
+    it('si alguien cambió el borrador mientras lo veías, no se vuelve orden ni sale el correo', async () => {
+      const n = await negocio()
+      const po = await createPurchaseOrder(n.venueId, borrador(n), n.staffId, 'dashboard')
+      await cambiar(n, po, { notes: 'Entregar temprano' })
+      await expect(cambiar(n, po, { status: 'CONFIRMED', version: po.updatedAt.toISOString() })).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'PURCHASE_ORDER_CHANGED',
+      })
+      expect(await correos(0)).toBe(0)
+    })
+
+    it('«Crear Orden» desde un borrador respeta lo mismo que al crearla: proveedor activo y su Orden Mínima', async () => {
+      const n = await negocio()
+      const po = await createPurchaseOrder(n.venueId, borrador(n), n.staffId, 'dashboard')
+
+      await prisma.supplier.update({ where: { id: n.supplierId }, data: { active: false } })
+      await expect(cambiar(n, po, { status: 'CONFIRMED' })).rejects.toThrow('está dado de baja')
+      await prisma.supplier.update({ where: { id: n.supplierId }, data: { active: true, minimumOrder: D(5000) } })
+      await expect(cambiar(n, po, { status: 'CONFIRMED' })).rejects.toThrow('Orden Mínima')
+
+      expect(await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: po.id } })).toMatchObject({ status: 'DRAFT' })
+      // Cancelarlo no pide nada de eso, ni le avisa al proveedor.
+      await cambiar(n, po, { status: 'CANCELLED' })
+      expect(await correos(0)).toBe(0)
+    })
+
+    it('🔴 «Enviar a Proveedor» (Aprobada → Enviada) manda el correo; «Marcar como Confirmada» no manda otro', async () => {
+      const n = await negocio()
+      const po = await orden(n, { status: 'APPROVED' })
+      await cambiar(n, po, { status: 'SENT' })
+      expect(await correos(1)).toBe(1)
+      await cambiar(n, po, { status: 'CONFIRMED' })
+      expect(await correos(1)).toBe(1)
+    })
+
+    it('la tablet ya la había enviado: confirmarla en el panel no le manda nada al proveedor', async () => {
+      const n = await negocio()
+      const po = await createPurchaseOrder(n.venueId, borrador(n), n.staffId, 'internal', { fuente: 'MOBILE' })
+      await updateStatus(po.id, n.venueId, 'SENT', n.staffId)
+      await cambiar(n, po, { status: 'CONFIRMED' })
+      expect(await correos(0)).toBe(0)
+      expect(sellado).not.toHaveBeenCalled()
+    })
   })
 })

@@ -2,6 +2,7 @@ import { BadRequestError } from '@/errors/AppError'
 import { getBlumonEcommerceService } from '@/services/sdk/blumon-ecommerce.service'
 import { ProviderCapabilityError } from './not-implemented.error'
 import {
+  AccountRefund,
   AuthorizeCardPaymentParams,
   AuthorizationState,
   AuthorizeCardPaymentResult,
@@ -151,6 +152,10 @@ export class BlumonProvider implements IEcommerceProvider {
 
   async getChargeRefunds(_merchant: EcommerceMerchantWithProvider, _paymentIntentId: string): Promise<ChargeRefunds> {
     throw new ProviderCapabilityError(PROVIDER_CODE, 'getChargeRefunds')
+  }
+
+  async listAccountRefunds(_merchant: EcommerceMerchantWithProvider, _input: { createdSince: Date }): Promise<AccountRefund[]> {
+    throw new ProviderCapabilityError(PROVIDER_CODE, 'listAccountRefunds')
   }
 
   async listDisputes(_merchant: EcommerceMerchantWithProvider, _input: { createdSince: Date }): Promise<DisputeState[]> {

@@ -74,9 +74,10 @@ const FUENTES_EN_CERO = {
 const error = logger.error as jest.Mock
 const NOW = new Date('2026-12-09T18:17:00Z')
 
-const SIETE: Record<string, string> = {
+const OCHO: Record<string, string> = {
   'TOTAL NEGATIVO': 'WATCHDOG_NEGATIVE_TOTAL',
   'DESCUENTO EXCEDE EL CONSUMO': 'WATCHDOG_DISCOUNT_EXCEEDS',
+  'DESCUENTO MAL REPARTIDO': 'WATCHDOG_DISCOUNT_SPLIT',
   'PROPINA NO CUADRA': 'WATCHDOG_TIP_MISMATCH',
   SOBREPAGO: 'WATCHDOG_OVERPAYMENT',
   'ORDEN PAGADA SIN COBRO': 'WATCHDOG_PAID_WITHOUT_PAYMENT',
@@ -109,20 +110,20 @@ beforeEach(() => {
 })
 
 describe('casos del vigilante · la consulta', () => {
-  it('maps check→category (the 7 rules, nothing else)', () => {
-    expect(casos.CATEGORIA_DEL_VIGILANTE).toEqual(SIETE)
+  it('maps check→category (the 8 rules, nothing else)', () => {
+    expect(casos.CATEGORIA_DEL_VIGILANTE).toEqual(OCHO)
     const { casos: sql } = buildWatchdogSql(NOW)
-    for (const [check, categoria] of Object.entries(SIETE)) expect(sql).toContain(`WHEN '${check}' THEN '${categoria}'`)
+    for (const [check, categoria] of Object.entries(OCHO)) expect(sql).toContain(`WHEN '${check}' THEN '${categoria}'`)
     // El aviso histórico de inventario es WARN, no un caso.
     expect(sql).not.toContain(`WHEN '${LEGACY_INVENTORY_NOTICE}'`)
   })
 
-  it('every rule the CTE names has a category (an 8th rule cannot silently skip the inbox)', () => {
+  it('every rule the CTE names has a category (a 9th rule cannot silently skip the inbox)', () => {
     const { counts } = buildWatchdogSql(NOW)
     const nombradas = [...counts.matchAll(/SELECT (?:CASE WHEN [\s\S]*? ELSE )?'([A-ZÁÉÍÓÚÑ ]+)'(?: END)?(?: AS "check")?, v\.name/g)].map(
       m => m[1],
     )
-    expect(nombradas.sort()).toEqual(Object.keys(SIETE).sort())
+    expect(nombradas.sort()).toEqual(Object.keys(OCHO).sort())
   })
 
   it('excludes triaged orders, has no 24 h window and is bounded (LIMIT 1000)', () => {

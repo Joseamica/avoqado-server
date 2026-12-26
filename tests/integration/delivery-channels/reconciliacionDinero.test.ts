@@ -1416,6 +1416,28 @@ describe('reconcileDeliveryOrderFromProvider (Tarea 13)', () => {
       expect(await importes(order.id)).toEqual(['-50', '-50'])
     })
 
+    // hz:866db0a4:D8: el pedido de la app nunca sumó al turno; devolverlo a mano no se lo resta a la caja abierta.
+    it('devolverlo a mano no le resta al turno abierto de la caja', async () => {
+      const empleado = await prisma.staff.create({ data: { email: `d8-${Date.now()}@example.test`, firstName: 'Caja', lastName: 'D8' } })
+      const turno = await prisma.shift.create({
+        data: { venueId, staffId: empleado.id, startTime: new Date(), status: 'OPEN', totalSales: 1000, totalTips: 100 },
+      })
+      try {
+        const { order } = await dosDe50()
+        await devolver(order.id, { amount: 5000 })
+
+        const [devolucion] = await reembolsos(order.id)
+        expect(devolucion.amount.toString()).toBe('-50')
+        expect(devolucion.shiftId).toBeNull()
+        const despues = await prisma.shift.findUniqueOrThrow({ where: { id: turno.id } })
+        expect([despues.totalSales.toString(), despues.totalTips.toString()]).toEqual(['1000', '100'])
+      } finally {
+        await prisma.payment.updateMany({ where: { shiftId: turno.id }, data: { shiftId: null } })
+        await prisma.shift.delete({ where: { id: turno.id } })
+        await prisma.staff.delete({ where: { id: empleado.id } })
+      }
+    })
+
     it('la app sólo bajó la propina: por importe también se niega', async () => {
       const { order, foto } = await sembrar([{ linea: 'a', nombre: 'Taco', precio: '100.00' }], pago('100.00', '0.00', '20.00'))
       proveedorDevuelve(foto(['a'], pago('100.00', '0.00', '10.00')))

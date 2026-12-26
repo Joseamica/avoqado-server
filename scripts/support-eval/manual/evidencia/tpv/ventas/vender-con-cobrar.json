@@ -1,13 +1,13 @@
 {
   "pagina": "tpv/ventas/vender-con-cobrar",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30",
-  "version": "main de 2.25.0 en 880a5627 (#302, sin publicar)",
+  "sourceRef": "27dfdeef3121fd300c3b4e699297fe3d6f8984ea",
+  "version": "2.25.3",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 916,
+      "linea": 920,
       "cita": "label = \"Cobrar\","
     },
     {
@@ -110,7 +110,7 @@
     {
       "permiso": "payments:create",
       "archivo": "avoqado-server/src/routes/tpv.routes.ts",
-      "linea": 3280
+      "linea": 3291
     }
   ],
   "plan": [],
@@ -119,32 +119,32 @@
     {
       "ruta": "Antes: la tarjeta Cobrar la apaga la configuración de la terminal (showCheckout)",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 906
+      "linea": 910
     },
     {
       "ruta": "Si aparece «Abre la caja primero» en Cobrar: no hay caja abierta",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 687
+      "linea": 691
     },
     {
       "ruta": "Si aparece «Registra tu entrada» en Cobrar: falta registrar la entrada",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 909
+      "linea": 913
     },
     {
       "ruta": "Si aparece «Abre la caja primero»: la caja se abre en «Turnos de caja»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 957
+      "linea": 971
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D1): el aviso del anticipo junto al teclado",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt",
-      "linea": 158
+      "linea": 159
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D1): el mismo aviso, con la hora de su cita, en la hoja del carrito",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt",
-      "linea": 159
+      "linea": 160
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D1): qué hacer si también cobran en tablet o en Windows, y si sólo cobran con la terminal",
@@ -165,6 +165,16 @@
       "ruta": "Problema (hz:0e9fdf20:D1): el SERVIDOR lo contesta con orders:create",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
       "linea": 2137
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): «La cita de … de hoy ya se cobró.»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt",
+      "linea": 190
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D11): «No cobres aquí la cita de …», su cuenta ya está abierta",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt",
+      "linea": 183
     }
   ],
   "aparato": {

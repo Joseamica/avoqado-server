@@ -42,6 +42,15 @@ export const venueIdParamSchema = z.object({
   }),
 })
 
+/** hz:0e9fdf20:D11 · «Cuentas por cobrar» de la terminal: `q` busca por nombre, teléfono o folio; `orderId` relee UNA antes de cobrarla. */
+export const cuentasPorCobrarSchema = z.object({
+  params: venueIdParamSchema.shape.params,
+  query: z.object({
+    q: z.string({ invalid_type_error: 'La búsqueda debe ser texto' }).trim().max(60, 'La búsqueda admite hasta 60 caracteres').optional(),
+    orderId: z.string({ invalid_type_error: 'Cuenta inválida' }).min(1, 'Cuenta inválida').max(64, 'Cuenta inválida').optional(),
+  }),
+})
+
 export const serialNumberParamSchema = z.object({
   params: z.object({
     serialNumber: z.string().min(1, { message: 'El número de serie es requerido.' }),

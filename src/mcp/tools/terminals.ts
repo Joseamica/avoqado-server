@@ -30,6 +30,8 @@ import {
   toDeviceManagementDto,
 } from '@/services/device-capabilities.service'
 import { parseStoredDeviceDiagnostics } from '@/services/mobile/deviceDiagnostics'
+import { creditoAlDevolverEnCaja } from '@/services/online-ordering/salida/enEspera'
+import { QUE_PASA_CON_EL_CREDITO } from './payments'
 
 /**
  * Un dispositivo cuenta como "en línea" si reportó en los últimos 5 minutos. Mismo
@@ -1134,6 +1136,7 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
       }
 
       if (!confirm) {
+        const credito = await creditoAlDevolverEnCaja(prisma, { venueId, paymentId })
         return text({
           ok: false,
           requiresConfirmation: true,
@@ -1148,7 +1151,7 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
             storeCreditOnlyException
               ? ` Se invoca la excepción ${storeCreditOnlyException} de «Sólo saldo a favor»: la devolución sale a la tarjeta y no como saldo a favor.`
               : ''
-          } Nadie devuelve nada hasta que una persona lo confirme en el aparato. Vuelve a llamar con confirm:true para mandarlo.`,
+          }${credito ? ` ${QUE_PASA_CON_EL_CREDITO[credito]}` : ''} Nadie devuelve nada hasta que una persona lo confirme en el aparato. Vuelve a llamar con confirm:true para mandarlo.`,
         })
       }
 

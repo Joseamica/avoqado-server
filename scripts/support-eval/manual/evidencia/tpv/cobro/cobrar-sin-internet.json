@@ -1,25 +1,25 @@
 {
   "pagina": "tpv/cobro/cobrar-sin-internet",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "29d612cc09fd1f27d399c9a201c22e5553b867f3",
-  "version": "2.25.1",
+  "sourceRef": "b5a40f7c581f89b3edf254cab69e4f9a26093774",
+  "version": "sin publicar; sale en la siguiente a la 2.25.1",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 860,
+      "linea": 868,
       "cita": "label = \"Pago rápido\""
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/MerchantSelectionContent.kt",
-      "linea": 383,
+      "linea": 391,
       "cita": "text = \"Forma de pago\""
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/MerchantSelectionContent.kt",
-      "linea": 485,
+      "linea": 493,
       "cita": "text = \"Efectivo\""
     },
     {
@@ -37,7 +37,7 @@
     {
       "paso": 4,
       "archivo": "app/src/production/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentViewModel.kt",
-      "linea": 1526,
+      "linea": 1618,
       "cita": "queueResult.onSuccess {"
     }
   ],
@@ -53,12 +53,12 @@
     {
       "afirmacion": "PAX: si registrar el efectivo falla, el cobro entra a la cola de la terminal y se ve el recibo",
       "archivo": "app/src/production/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentViewModel.kt",
-      "linea": 6870
+      "linea": 7064
     },
     {
       "afirmacion": "PAX: con la fila en la cola, la pantalla pasa al recibo (Success)",
       "archivo": "app/src/production/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentViewModel.kt",
-      "linea": 1526
+      "linea": 1618
     },
     {
       "afirmacion": "Nexgo: el efectivo sin red queda en la cola de la terminal",
@@ -68,27 +68,27 @@
     {
       "afirmacion": "La cola vive en Room (PaymentQueueRepositoryImpl)",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/data/repository/PaymentQueueRepositoryImpl.kt",
-      "linea": 57
+      "linea": 58
     },
     {
       "afirmacion": "La cola se envía sola al volver la conexión (restricción NetworkType.CONNECTED)",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/data/workers/PaymentSyncWorker.kt",
-      "linea": 88
+      "linea": 89
     },
     {
       "afirmacion": "PAX ≥ 2.11.1: el efectivo usa la última caja abierta guardada cuando el servidor no contesta",
       "archivo": "app/src/production/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentViewModel.kt",
-      "linea": 2479
+      "linea": 2572
     },
     {
       "afirmacion": "Sin red, Método de pago sale en sólo efectivo: Tarjeta apagada",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/MerchantSelectionContent.kt",
-      "linea": 391
+      "linea": 399
     },
     {
       "afirmacion": "Debajo sale el motivo de la tarjeta apagada",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/MerchantSelectionContent.kt",
-      "linea": 548
+      "linea": 556
     },
     {
       "afirmacion": "El texto «Necesita internet. Cobra en efectivo; la venta se guarda en la terminal.»",
@@ -98,10 +98,20 @@
     {
       "afirmacion": "Sin red para la tarjeta ⇒ ese motivo",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/domain/CobroSinRed.kt",
-      "linea": 35
+      "linea": 37
     }
   ],
   "rutas": [
+    {
+      "ruta": "Problema PAX: «Ticket pendiente» en el recibo de un cobro en efectivo",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
+      "linea": 2256
+    },
+    {
+      "ruta": "Problema PAX: al registrarse la venta, el recibo a la vista pierde el aviso y recibe su código QR",
+      "archivo": "app/src/production/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentViewModel.kt",
+      "linea": 1247
+    },
     {
       "ruta": "Aviso «Sin internet» (el primero de la franja)",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt",
@@ -110,37 +120,37 @@
     {
       "ruta": "Problema: Pago rápido apagado con «Sin conexión»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 684
+      "linea": 691
     },
     {
       "ruta": "Problema PAX: «No se pudo confirmar que la caja esté abierta…» (el cobro no se registró)",
       "archivo": "app/src/production/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentViewModel.kt",
-      "linea": 6720
+      "linea": 6914
     },
     {
       "ruta": "Problema PAX: «Sin conexión a internet. ¿Cobrar en efectivo?»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/CobroRemotoDelPos.kt",
-      "linea": 175
+      "linea": 182
     },
     {
       "ruta": "Problema PAX: botón «Cobrar en Efectivo»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 3026
+      "linea": 3042
     },
     {
       "ruta": "Problema Nexgo: «Sin conexión con el servidor.»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/AngelPayPaymentViewModel.kt",
-      "linea": 2109
+      "linea": 2097
     },
     {
       "ruta": "Problema PAX: «Sin conexión con el servidor: no se cobró.» (y sus dos remates, según quién mandó el cobro)",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/CobroRemotoDelPos.kt",
-      "linea": 181
+      "linea": 188
     },
     {
       "ruta": "Problema PAX: ese aviso sale al cobrar con tarjeta si el servidor no contesta por la caja",
       "archivo": "app/src/production/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentViewModel.kt",
-      "linea": 3905
+      "linea": 4000
     },
     {
       "ruta": "Problema: «Este cobro ya se cerró. Pídele al POS que lo vuelva a enviar.»",
@@ -172,13 +182,17 @@
       "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/tpv/cobro/cobrar-sin-internet/5-recibo-sin-conexion.png",
       "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/tpv/cobro/cobrar-sin-internet/6-recibo-sin-conexion.png",
       "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/tpv/cobro/cobrar-sin-internet/7-con-red-1-pago-pendiente.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/tpv/cobro/cobrar-sin-internet/8-sincronizado-sin-pendientes.png"
+      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/tpv/cobro/cobrar-sin-internet/8-sincronizado-sin-pendientes.png",
+      "docs/audit/2026-12-25-efectivo-registrado/recorrido-pax/fotos/finalsinred-pendiente.png",
+      "docs/audit/2026-12-25-efectivo-registrado/recorrido-pax/fotos/finalsinred-listo.png",
+      "docs/audit/2026-12-25-efectivo-registrado/recorrido-pax/fotos/finalcuenta-en-cola.png",
+      "docs/audit/2026-12-25-efectivo-registrado/recorrido-pax/fotos/finalcuenta-listo.png"
     ],
     "filasCreadas": [
       "Order cmwmlwqm80137wayd095xuyz6 — Pago rápido $7.00 hecho sin red",
       "Payment cmwmlwrdv0139wayd6n2ltm9m — $7.00 CASH subido por la cola (ref CASH-84046ceddc3c5121), turno cmwmk2da800ukwayda8cibwsc"
     ],
-    "nota": "Sin red de verdad (alien-adb sin-red; sin túnel): arriba «Sin conexión a internet» y en la caja «Sin conexión · guardado en este aparato» (foto 1). *Pago rápido* $7 → *Saltar* → *Sin propina* → *Método de pago*: *Tarjeta* apagada con «Necesita internet. Cobra en efectivo; la venta se guarda en la terminal.» (foto 3; tocarla no hace nada) → *Efectivo* → *Confirmar pago en efectivo* → *Confirmar* → «Aprobado» y recibo (fotos 5-6). La app intentó 5 veces y lo guardó en la cola (PaymentQueue, ref CASH-84046ceddc3c5121). Con red otra vez salió «1 pagos pendientes · Pendientes de sincronizar» (foto 7): el primer intento del PaymentSyncWorker corrió antes de que volviera el túnel al servidor, quedó reclamado y la cola lo liberó por vencimiento (STALE_CLAIM_MS, 15 min); tras *Reintentar* subió solo (Payment cmwmlwrdv…, foto 8), unos 20 min después. CORREGIDA: el problema frecuente de la PAX ahora dice que sin red *Tarjeta* sale apagada con ese texto; «¿Cobrar en efectivo?» sólo si la red se cae al tocar *Tarjeta*. 2026-12-22 (hz:6e9bf65f:D1), PAX del laboratorio con la TPV 2.25.0 en 26864e88: con el servidor colgado, *Tarjeta* → a los ~15 s «Sin conexión con el servidor: no se cobró. ¿Cobrar en efectivo?»; *Cobrar en Efectivo* dejó 1 pago y *Reintentar*, con el servidor de vuelta, 1 pago con tarjeta. Mandado por el punto de venta: «Vuelve a mandar el cobro cuando regrese la conexión.», sólo *Cancelar*, 0 pagos. Terminal sin red con un cobro del punto de venta: al volver, *Tarjeta* → «Este cobro ya se cerró. Pídele al POS que lo vuelva a enviar.», sólo *Cancelar*, sin leer la tarjeta."
+    "nota": "Sin red de verdad (alien-adb sin-red; sin túnel): arriba «Sin conexión a internet» y en la caja «Sin conexión · guardado en este aparato» (foto 1). *Pago rápido* $7 → *Saltar* → *Sin propina* → *Método de pago*: *Tarjeta* apagada con «Necesita internet. Cobra en efectivo; la venta se guarda en la terminal.» (foto 3; tocarla no hace nada) → *Efectivo* → *Confirmar pago en efectivo* → *Confirmar* → «Aprobado» y recibo (fotos 5-6). La app intentó 5 veces y lo guardó en la cola (PaymentQueue, ref CASH-84046ceddc3c5121). Con red otra vez salió «1 pagos pendientes · Pendientes de sincronizar» (foto 7): el primer intento del PaymentSyncWorker corrió antes de que volviera el túnel al servidor, quedó reclamado y la cola lo liberó por vencimiento (STALE_CLAIM_MS, 15 min); tras *Reintentar* subió solo (Payment cmwmlwrdv…, foto 8), unos 20 min después. CORREGIDA: el problema frecuente de la PAX ahora dice que sin red *Tarjeta* sale apagada con ese texto; «¿Cobrar en efectivo?» sólo si la red se cae al tocar *Tarjeta*. 2026-12-22 (hz:6e9bf65f:D1), PAX del laboratorio con la TPV 2.25.0 en 26864e88: con el servidor colgado, *Tarjeta* → a los ~15 s «Sin conexión con el servidor: no se cobró. ¿Cobrar en efectivo?»; *Cobrar en Efectivo* dejó 1 pago y *Reintentar*, con el servidor de vuelta, 1 pago con tarjeta. Mandado por el punto de venta: «Vuelve a mandar el cobro cuando regrese la conexión.», sólo *Cancelar*, 0 pagos. Terminal sin red con un cobro del punto de venta: al volver, *Tarjeta* → «Este cobro ya se cerró. Pídele al POS que lo vuelva a enviar.», sólo *Cancelar*, sin leer la tarjeta. 25-dic (hz:6e9bf65f:D12), misma PAX, copia de QA compilada de bbc1ec8d1 (PR #312 de la TPV): «Cobrar» $25 en efectivo sin internet → «Ticket pendiente» → al volver la red el código QR salió solo a los 11 s y se prendieron Email y WhatsApp; con la red cortada después de «Cobrar», el cuadro vacío se llenó a los 12 s. Con main anterior, la pantalla seguía igual 76 s después de registrarse."
   },
   "codex": {
     "lote": 1,

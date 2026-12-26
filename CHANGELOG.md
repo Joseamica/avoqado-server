@@ -41,6 +41,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   reciben en la campana un aviso por etapa (paquete, liga de pago o pedido en línea), con el importe, hasta cuándo contestar y cuántas clases quedan.
   Avoqado no mueve dinero, no quita clases y no cambia la venta. En qué va cada reclamo se guarda en su caso `ONLINE_SALE_DISPUTED`, que sólo queda
   abierto si se pierde; una cuenta que Stripe no deja leer abre `DISPUTES_NOT_CHECKED`, que se borra solo. Sin migración ni permisos nuevos.
+- Reembolso hecho desde el Stripe del negocio (hz:866db0a4:D1): si el dueño reembolsa ahí un paquete o una liga de pago, a él y a los gerentes
+  les llega un aviso en la campana con cuánto salió, cuántas clases siguen vivas y dónde se quitan o se anota, y queda el caso
+  `ONLINE_SALE_REFUNDED_OUTSIDE_AVOQADO`. Se relee cada hora, después de los reclamos al banco. Avoqado no quita clases ni cambia la venta.
 - Facturas de Avoqado (SUPERADMIN): `GET /superadmin/billing/invoices/:id/zip` baja el PDF y el XML en un solo .zip (`<serie><folio>.zip`); `GET /superadmin/billing/sat-catalog?type=product|unit&q=` busca en el catálogo del SAT con la llave de organización del emisor de Avoqado (sin llave guardada, la de pruebas; un fallo de Facturapi sale como 502); `GET /superadmin/billing/invoices` acepta `billingTaxProfileId` opcional (las facturas de un receptor suelto). Todo con `platform-billing:view`.
 - «ZIP del mes» (SUPERADMIN): `GET /superadmin/billing/invoices/month-zip?month=AAAA-MM` baja las facturas timbradas ese mes en hora de México (ingresos y complementos de pago) con su PDF y su XML, en `vigentes/` y `canceladas/`. Hasta 200 por descarga (más: 422 con el motivo). Una que Facturapi no entregue va listada en `NO-SE-PUDIERON-BAJAR.txt` y se cuenta en el encabezado `X-Cfdi-Faltantes` (expuesto en CORS); si no llega ninguna, 502.
 

@@ -126,7 +126,7 @@ export async function cerrarDevueltosPendientes(
   else vueltaDeCierres.set(alcance, { createdAt: ultima.createdAt, id: ultima.id })
   let cerrados = 0
   for (const fila of filas) {
-    const orderId = fila.charge.onlineOrder?.orderId
+    const orderId = fila.charge?.onlineOrder?.orderId
     if (!orderId) continue
     try {
       if (await cerrarComoDevuelto({ venueId: fila.venueId, orderId, now, staffId: fila.staffId })) cerrados += 1

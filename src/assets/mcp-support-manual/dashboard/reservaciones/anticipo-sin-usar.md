@@ -30,7 +30,7 @@ Reservaciones es para los negocios que tienen incluida esa función. La pregunta
 ## Pasos
 
 1. En *Reservaciones* › *Resumen*, toca la cita. Arriba dice «Anticipo sin usar: $… · ¿Qué pasó en la caja?».
-2. Si ya llegó y falta cobrarle, toca *Todavía no le cobramos*: se marca su llegada y su cuenta sale con el anticipo descontado. Esa cuenta se cobra en la tablet o en Windows.
+2. Si ya llegó y falta cobrarle, toca *Todavía no le cobramos*: se marca su llegada y su cuenta sale con el anticipo descontado. Se cobra en la tablet, en Windows o en la terminal, en *Cuentas por cobrar*.
 3. Si en la caja ya le restaron el anticipo, toca *Le cobramos sólo lo que faltaba*: se marca su llegada y no se cobra ni se devuelve nada.
 4. Si en la caja pagó la cuenta completa, toca *Le cobramos todo* y confírmalo: su anticipo se le regresa a su tarjeta.
 5. Si no llegó, toca *No vino* y confírmalo: la cita queda en *No se presentó*.

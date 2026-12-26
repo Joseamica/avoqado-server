@@ -12,7 +12,8 @@ jest.mock('@/services/email.service', () => ({
 import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 import { createReservation, rescheduleAppointmentReservation, updateReservation } from '@/services/dashboard/reservation.dashboard.service'
-import { countAppointmentOccupancy } from '@/services/dashboard/reservationAvailability.service'
+import { countAppointmentOccupancy, getAvailableSlots } from '@/services/dashboard/reservationAvailability.service'
+import { getReservationSettings } from '@/services/dashboard/reservationSettings.service'
 import { mintRescheduleAppointmentHold } from '@/services/reservation/appointmentSlotHold.service'
 
 const fixtureKey = `slot-holds-${process.pid}-${Date.now()}`
@@ -640,5 +641,54 @@ describe('reschedule SlotHold PostgreSQL contract', () => {
     await expect(consume(reservation.id, hold.id, target.startsAt)).rejects.toMatchObject({ statusCode: 409 })
     expect(await inspector.slotHold.count({ where: { id: hold.id } })).toBe(1)
     expect(await inspector.slotHold.count({ where: { id: otherHold.id } })).toBe(1)
+  })
+})
+
+// La CLIENTA aparta una hora en «Cambiar horario», se le cae la red al confirmar y vuelve a entrar: el apartado es suyo y sigue vivo 10 min.
+describe('hz:dfe25992:D30: el apartado de la misma cita no cuenta contra ella', () => {
+  const destino = futureWindow(20)
+  const hora = destino.startsAt.toISOString()
+  const horas = async (excludeReservationId?: string) =>
+    (
+      await getAvailableSlots(
+        venueId,
+        hora.slice(0, 10),
+        { productId: productA, productIds: [productA], excludeReservationId, fixedDurationMin: 60 },
+        await getReservationSettings(venueId),
+        'UTC',
+      )
+    ).map(slot => slot.startsAt.toISOString())
+  const aparta = (cita: Reservation) =>
+    mintRescheduleAppointmentHold({ venueId, reservationId: cita.id, requestedStartsAt: destino.startsAt })
+
+  it('«Cambiar horario» le ofrece las mismas horas que antes de apartar; a cualquier otra persona le sigue faltando ésa', async () => {
+    const cita = await createAppointmentReservation({ window: futureWindow(10) })
+    const deOtra = await createAppointmentReservation({ window: futureWindow(11) })
+    const antes = await horas(cita.id)
+    expect(antes).toContain(hora)
+
+    await aparta(cita)
+
+    expect(await horas(cita.id)).toEqual(antes)
+    expect(await horas(deOtra.id)).not.toContain(hora)
+    expect(await horas()).not.toContain(hora)
+  })
+
+  it('moverla a esa hora sin mandar el apartado (el negocio, el chat) no choca con él; con el de otra, sí', async () => {
+    const cita = await createAppointmentReservation({ window: futureWindow(10) })
+    const deOtra = await createAppointmentReservation({ window: futureWindow(11) })
+    const mueve = (reserva: Reservation) =>
+      rescheduleAppointmentReservation({
+        venueId,
+        reservationId: reserva.id,
+        newStartsAt: destino.startsAt,
+        rescheduledBy: 'integration-actor',
+        writeOrigin: 'DASHBOARD',
+      })
+    await aparta(cita)
+
+    await expect(mueve(deOtra)).rejects.toMatchObject({ statusCode: 409 })
+    await expect(mueve(cita)).resolves.toMatchObject({ startsAt: destino.startsAt })
+    expect(await inspector.slotHold.count({ where: { venueId } })).toBe(0)
   })
 })

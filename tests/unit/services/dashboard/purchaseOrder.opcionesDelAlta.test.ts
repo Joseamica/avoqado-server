@@ -1,6 +1,6 @@
 /**
- * hz:99a60f18:D1 (founder, «b» y «A», 9-dic): la tablet crea un BORRADOR sin correo; el correo al proveedor es un paso aparte
- * («Mandar por correo»). El alta compartida del panel acepta `correoAlProveedor: false` y marca su fuente en la auditoría.
+ * El alta compartida de órdenes de compra: un BORRADOR (del panel, de la tablet o del asistente) nunca le manda correo al proveedor;
+ * «Crear Orden» del panel, que nace Confirmada, sí (hz:77bc0e80:D45). La tablet marca su fuente en la auditoría (hz:99a60f18:D1).
  */
 import { Decimal } from '@prisma/client/runtime/library'
 import { prismaMock } from '../../../__helpers__/setup'
@@ -48,24 +48,27 @@ beforeEach(() => {
   prismaMock.purchaseOrder.findUnique.mockResolvedValue(null)
 })
 
-describe('alta compartida: opciones de la tablet', () => {
-  it('con correoAlProveedor: false no intenta el correo', async () => {
-    await createPurchaseOrder(VENUE, order as never, 'staff-1', 'internal', { correoAlProveedor: false })
+describe('alta compartida', () => {
+  it.each([
+    ['«Guardar como Borrador» del panel (sin estado)', undefined, 'dashboard'],
+    ['el borrador de la tablet', 'DRAFT', 'internal'],
+  ] as const)('%s no intenta el correo', async (_caso, status, origen) => {
+    await createPurchaseOrder(VENUE, { ...order, status } as never, 'staff-1', origen)
     await esperarCorreo()
 
     expect(prismaMock.purchaseOrder.create).toHaveBeenCalled()
     expect(prismaMock.purchaseOrder.findUnique).not.toHaveBeenCalled()
   })
 
-  it('regresión del panel: sin la opción sí intenta el correo', async () => {
-    await createPurchaseOrder(VENUE, order as never, 'staff-1', 'dashboard')
+  it('«Crear Orden» del panel (Confirmada) sí intenta el correo', async () => {
+    await createPurchaseOrder(VENUE, { ...order, status: 'CONFIRMED' } as never, 'staff-1', 'dashboard')
     await esperarCorreo()
 
     expect(prismaMock.purchaseOrder.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'po-1' } }))
   })
 
   it('con fuente MOBILE la auditoría dice de dónde vino, cuántos renglones y el total en pesos', async () => {
-    await createPurchaseOrder(VENUE, order as never, 'staff-1', 'internal', { correoAlProveedor: false, fuente: 'MOBILE' })
+    await createPurchaseOrder(VENUE, order as never, 'staff-1', 'internal', { fuente: 'MOBILE' })
 
     expect(logAction).toHaveBeenCalledWith(
       expect.objectContaining({
