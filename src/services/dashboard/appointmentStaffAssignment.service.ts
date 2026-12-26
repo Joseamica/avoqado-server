@@ -207,9 +207,14 @@ function isValidPersistedException(exception: StaffScheduleExceptionWindow): boo
   )
 }
 
-export function isLiveSlotHold(hold: LiveSlotHoldInput, checkedAt: Date): boolean {
+/**
+ * `excludeReservationId` es la reserva que se está moviendo: el apartado de «Cambiar horario» es suyo y no cuenta contra ella. Sin esto, a la
+ * clienta que volvía a entrar le faltaban las horas que ella misma apartó, hasta por 10 minutos (hz:dfe25992:D30).
+ */
+export function isLiveSlotHold(hold: LiveSlotHoldInput, checkedAt: Date, excludeReservationId?: string): boolean {
   if (!validDate(hold.expiresAt) || !validDate(checkedAt) || hold.expiresAt.getTime() <= checkedAt.getTime()) return false
   if (hold.heldForReservationId === null) return true
+  if (hold.heldForReservationId === excludeReservationId) return false
   return Boolean(hold.heldForReservation && LIVE_RESCHEDULE_PARENT_STATUSES.includes(hold.heldForReservation.status as ReservationStatus))
 }
 
@@ -303,7 +308,14 @@ export async function assertOrganizationStaffAvailability(
         venueId: { in: venueIds },
         ...overlap,
         expiresAt: { gt: args.checkedAt },
-        OR: [{ heldForReservationId: null }, { heldForReservation: { status: { in: LIVE_RESCHEDULE_PARENT_STATUSES } } }],
+        // La misma regla de `isLiveSlotHold`, en la consulta.
+        OR: [
+          { heldForReservationId: null },
+          {
+            ...(args.excludeReservationId && { heldForReservationId: { not: args.excludeReservationId } }),
+            heldForReservation: { status: { in: LIVE_RESCHEDULE_PARENT_STATUSES } },
+          },
+        ],
         ...(args.excludeHoldId && { id: { not: args.excludeHoldId } }),
       },
       select: { id: true },
@@ -574,7 +586,7 @@ export async function findLegacyStaffAvailabilityForDayWindows(
     return !(
       reservations.some(row => intervalsOverlap(row, interval)) ||
       classes.some(row => intervalsOverlap(row, interval)) ||
-      holds.some(row => isLiveSlotHold(row, args.checkedAt) && intervalsOverlap(row, interval)) ||
+      holds.some(row => isLiveSlotHold(row, args.checkedAt, args.excludeReservationId) && intervalsOverlap(row, interval)) ||
       externalBlocks.some(row => intervalsOverlap(row, interval))
     )
   })
@@ -776,7 +788,12 @@ export async function findEligibleStaffForDayWindows(
         if (
           reservations.some(row => row.assignedStaffId === candidate.staffId && intervalsOverlap(row, interval)) ||
           classes.some(row => row.assignedStaffId === candidate.staffId && intervalsOverlap(row, interval)) ||
-          holds.some(row => row.staffId === candidate.staffId && isLiveSlotHold(row, args.checkedAt) && intervalsOverlap(row, interval)) ||
+          holds.some(
+            row =>
+              row.staffId === candidate.staffId &&
+              isLiveSlotHold(row, args.checkedAt, args.excludeReservationId) &&
+              intervalsOverlap(row, interval),
+          ) ||
           externalBlocks.some(block => block.staffId === candidate.staffId && intervalsOverlap(block, interval))
         ) {
           return false
@@ -933,7 +950,7 @@ export async function resolveStaffAssignment(tx: Prisma.TransactionClient, args:
   for (const reservation of reservations) if (reservation.assignedStaffId) busyStaff.add(reservation.assignedStaffId)
   for (const classSession of classes) if (classSession.assignedStaffId) busyStaff.add(classSession.assignedStaffId)
   for (const hold of holds) {
-    if (hold.staffId && isLiveSlotHold(hold, args.checkedAt)) busyStaff.add(hold.staffId)
+    if (hold.staffId && isLiveSlotHold(hold, args.checkedAt, args.excludeReservationId)) busyStaff.add(hold.staffId)
   }
   for (const block of personalBlocks) if (block.staffId) busyStaff.add(block.staffId)
 

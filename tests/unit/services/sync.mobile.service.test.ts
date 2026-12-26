@@ -1789,6 +1789,29 @@ describe('sync.mobile.service processIntents', () => {
     expect(acks[0]).toMatchObject({ status: 'REJECTED', message: 'La mesa destino está ocupada' })
   })
 
+  // hz:dcc82294:D6: el POST sí entró y se perdió la respuesta; la cola lo repite y lo que pedía ya es cierto.
+  it('🔴 hz:dcc82294:D6: MOVE_ORDER a la mesa donde la cuenta YA está → ACKED, sin operación por revisar', async () => {
+    ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 3, tableId: 't9', servedById: STAFF })
+    ;(tableService.moveOrderToTable as jest.Mock).mockRejectedValueOnce(
+      new BadRequestError('La cuenta ya está en esa mesa', 'CUENTA_YA_EN_ESA_MESA'),
+    )
+    const acks = await processIntents(
+      baseParams([{ id: 'i-mover-d6', type: 'MOVE_ORDER', payload: { orderId: 'order-11', targetTableId: 't9' } }]),
+    )
+    expect(acks[0]).toEqual({ id: 'i-mover-d6', status: 'ACKED', result: { orderId: 'order-11', version: 3 } })
+  })
+
+  it('🔴 hz:dcc82294:D6: SPLIT_BY_SEAT de una cuenta que YA quedó con un solo asiento → ACKED sin cuentas nuevas', async () => {
+    ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 3, tableId: 't1', servedById: STAFF })
+    ;(orderMobileService.splitOrderBySeat as jest.Mock).mockRejectedValueOnce(
+      new BadRequestError('Se necesitan al menos dos asientos con productos para dividir por puesto', 'CUENTA_YA_POR_PUESTO'),
+    )
+    const acks = await processIntents(
+      baseParams([{ id: 'i-puesto-d6', type: 'SPLIT_BY_SEAT', payload: { orderId: 'order-70', seatLocalOrderIds: { '2': 'local-s2' } } }]),
+    )
+    expect(acks[0]).toEqual({ id: 'i-puesto-d6', status: 'ACKED', result: { orderId: 'order-70', created: [] } })
+  })
+
   it('CLEAR_TABLE de mesa ajena con propiedad encendida → TABLE_OWNED_BY_OTHER', async () => {
     ;(tableOwnership.isTableOwnershipEnforced as jest.Mock).mockResolvedValue(true)
     ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({

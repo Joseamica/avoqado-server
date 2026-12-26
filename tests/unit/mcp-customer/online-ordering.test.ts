@@ -1587,6 +1587,14 @@ describe('devoluciones a la tarjeta de un pedido en línea', () => {
     expect(total.preview.efecto).toContain('Con tarjeta, el negocio no recupera la comisión de Stripe de este cobro.')
   })
 
+  it('hz:866db0a4:D9: con un reembolso que el banco regresó sin cerrar, la vista previa lo dice y no ofrece confirmar', async () => {
+    mockListCardRefunds.mockResolvedValue([fila({ id: 'cr3' }), revertida])
+    const r = parse(await call('online_order_card_refund', { venueId: 'v1', orderId: 'ord1', reason: 'CANCELLED_ORDER', amount: 50 }))
+    expect(r).toMatchObject({ ok: false, code: 'CARD_REFUND_REVERSAL_OPEN', refundId: 'cr1', error: expect.stringContaining('$100.00') })
+    expect(r.error).toContain('online_order_card_refund_resolve')
+    expect(r.requiresConfirmation).toBeUndefined()
+  })
+
   it('D661 · C4: la descripción de online_order_card_refund dice que puede contestar 409 EXTERNAL_REFUND_DETECTED y 503 (sin nombres internos)', () => {
     const d = descriptions.get('online_order_card_refund')!
     expect(d).toMatch(/409 EXTERNAL_REFUND_DETECTED/)
@@ -1812,6 +1820,15 @@ describe('devoluciones a la tarjeta de un pedido en línea', () => {
       note: null,
     })
     expect(mockAudit).toHaveBeenCalledWith(scope, expect.objectContaining({ action: 'ONLINE_ORDER_CARD_REFUND_RESOLVED_VIA_MCP' }))
+
+    expect(r.message).toBeUndefined()
+
+    // hz:866db0a4:D9: otra persona ya lo registró: que nadie entregue el dinero otra vez.
+    mockResolveCardRefund.mockResolvedValueOnce({ status: 'RESOLVED', replay: true })
+    const otraVez = parse(
+      await call('online_order_card_refund_resolve', { venueId: 'v1', orderId: 'ord1', refundId: 'cr1', method: 'CASH', confirm: true }),
+    )
+    expect(otraVez).toMatchObject({ ok: true, replay: true, message: expect.stringContaining('no se lo den otra vez') })
 
     mockRequirePermission.mockClear()
     await call('online_order_card_refund_resolve', { venueId: 'v1', orderId: 'ord1', refundId: 'cr1', method: 'BANK_TRANSFER' })

@@ -20,6 +20,7 @@ import { ESTADOS_DE_PAGO_DEL_RESTANTE } from './restanteDeLaMesa'
 import { tarjetaDeLaCuenta } from './tarjetaDeLaCuenta'
 import { asegurarFichasLibres, cederNumeroDeFicha, rechazarSiEsFicha } from './fichas.service'
 import { assertCardOrderMoneyFrozenInTx } from '../online-ordering/card/guards'
+import { CUENTA_YA_EN_ESA_MESA } from '../mobile/yaEstabaHecho'
 
 /**
  * D51: margen sobre la hora de la apertura sin red. La apertura EN LÍNEA perdida de ese mismo aparato pudo nacer un poco DESPUÉS (el
@@ -988,12 +989,13 @@ export async function moveOrderToTableInTransaction(tx: Prisma.TransactionClient
     },
   })
   if (!order) throw new NotFoundError('Order not found or does not belong to this venue')
+  // Antes que «ya está cerrada»: la cola puede repetir el cambio cuando la cuenta ya se cobró en su mesa nueva (hz:dcc82294:D6).
+  if (order.tableId === targetTableId) throw new BadRequestError('La cuenta ya está en esa mesa', CUENTA_YA_EN_ESA_MESA)
   if (['COMPLETED', 'CANCELLED', 'DELETED'].includes(order.status))
     throw new BadRequestError('La cuenta ya está cerrada — no se puede mover')
   if (order.paymentStatus === PaymentStatus.PAID) throw new BadRequestError('La cuenta ya está pagada — no se puede mover')
   // Pedido en línea con la tarjeta apartada (sin cobrar): en una mesa se ofrecería el cobro de siempre ⇒ 409, antes de escribir.
   await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId: order.id }, { soloRebaja: true })
-  if (order.tableId === targetTableId) throw new BadRequestError('La cuenta ya está en esa mesa')
   const destination = scope.tables.find(table => table.id === targetTableId)!
   if (destination.currentOrderId || destination.status === 'OCCUPIED')
     throw new BadRequestError(`La mesa ${destination.number} ya tiene una cuenta abierta`)

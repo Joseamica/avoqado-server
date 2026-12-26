@@ -100,6 +100,7 @@ import { TIPO_CIERRE_DE_LLAVE } from '../giftCards/giftCardPayKey'
 import { horaDelToque, horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
 import { cambiosDeOrdenExistente, horaDeLaVenta, renglonesPorLlave } from './precioQueVioElCliente'
 import { esLlaveDeRonda, llavesDeLaRonda, rondaDeLaLlave, rondaSegura } from './llaveDeRonda'
+import { CUENTA_YA_EN_ESA_MESA, CUENTA_YA_POR_PUESTO } from './yaEstabaHecho'
 import {
   CARGO_CON_ABONO_REPETIDO,
   CORTESIA_CON_ABONO_REPETIDA,
@@ -3282,7 +3283,11 @@ async function applyOrderMutation(
     case 'MOVE_ORDER': {
       const targetTableId = typeof p.targetTableId === 'string' ? p.targetTableId : null
       if (!targetTableId) return invalid(intent, 'MOVE_ORDER requiere targetTableId')
-      await tableService.moveOrderToTable(venueId, orderId, targetTableId)
+      try {
+        await tableService.moveOrderToTable(venueId, orderId, targetTableId)
+      } catch (error) {
+        if ((error as { code?: unknown })?.code !== CUENTA_YA_EN_ESA_MESA) throw error
+      }
       break
     }
     case 'ASSIGN_ORDER': {
@@ -3616,7 +3621,13 @@ async function applySplitBySeat(
   const seatMap: Record<string, string> =
     seatMapRaw && typeof seatMapRaw === 'object' && !Array.isArray(seatMapRaw) ? (seatMapRaw as Record<string, string>) : {}
 
-  const result = await orderMobileService.splitOrderBySeat(venueId, orderId, staffId)
+  let result: Awaited<ReturnType<typeof orderMobileService.splitOrderBySeat>>
+  try {
+    result = await orderMobileService.splitOrderBySeat(venueId, orderId, staffId)
+  } catch (error) {
+    if ((error as { code?: unknown })?.code !== CUENTA_YA_POR_PUESTO) throw error
+    return { id: intent.id, status: 'ACKED', result: { orderId, created: [] } }
+  }
 
   const mapped: Array<{ seat: number; orderId: string; localOrderId?: string }> = []
   for (const created of result.created) {

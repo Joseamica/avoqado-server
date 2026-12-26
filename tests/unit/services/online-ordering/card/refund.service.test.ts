@@ -312,6 +312,7 @@ beforeEach(() => {
   prismaMock.onlineOrderCharge.findUnique.mockResolvedValue({ ...CHARGE, onlineOrder: { orderId: 'ord1' } } as any)
   prismaMock.payment.findFirst.mockResolvedValue({ id: 'pay1' } as any)
   prismaMock.payment.update.mockResolvedValue({} as any)
+  prismaMock.order.findUniqueOrThrow.mockResolvedValue({ orderNumber: 'W-1' } as any)
   ;(prismaMock.staff.findUnique as jest.Mock).mockResolvedValue({ firstName: 'Ana', lastName: 'Gerente' })
   ;(bloquearCobroParaReembolso as jest.Mock).mockResolvedValue({ remainingBeforeCents: 25_000 })
   ;(issueRefund as jest.Mock).mockImplementation(async (i: any) => ({
@@ -550,6 +551,9 @@ describe('advanceCardRefund', () => {
     expect(refund).toHaveBeenCalledTimes(2)
     expect(get(lost.id)).toMatchObject({ status: 'SENDING', stripeRefundId: null, alertedAt: at(HOUR), lastSentAt: at(HOUR + 15 * MIN) })
     expect((logAction as jest.Mock).mock.calls.filter(c => c[0].action === 'ONLINE_ORDER_CARD_REFUND_STUCK')).toHaveLength(1)
+    // El caso de dinero y el aviso al negocio son sólo de las ligas (hz:866db0a4:D5): un pedido en línea sigue como siempre.
+    expect((prismaMock as any).moneyAnomaly.createMany).not.toHaveBeenCalled()
+    expect(sendVenueNotification).not.toHaveBeenCalled()
   })
 
   it('ruling r1: SENDING ausente re-enviado cuando Stripe sí contesta → toma el id y sigue; nunca más de un re-envío por pasada', async () => {
@@ -710,8 +714,11 @@ describe('advanceCardRefund', () => {
       expect(sendVenueNotification).toHaveBeenCalledWith(
         'v1',
         expect.objectContaining({
+          // hz:866db0a4:D9: dice de qué pedido es y lo abre (Opus r1 #1).
           message:
-            'El reembolso de $250.00 a la tarjeta del cliente falló en el banco. El dinero regresó a tu cuenta de Stripe. Devuélvelo por otro medio.',
+            'El reembolso de $250.00 del pedido W-1 a la tarjeta del cliente falló en el banco. El dinero regresó a tu cuenta de Stripe. Antes de devolvérselo de otra forma, abre el pedido y registra cómo.',
+          actionUrl: 'orders/ord1',
+          actionLabel: 'Ver pedido',
         }),
         expect.any(Array),
       )
@@ -848,6 +855,28 @@ describe('resolveReversedCardRefund', () => {
     await expect(resolver(id, 'BANK_TRANSFER')).resolves.toEqual({ status: 'RESOLVED', replay: false })
     expect(drawerEvents).toHaveLength(0)
     expect(reversals[0]).toMatchObject({ resolvedMethod: 'BANK_TRANSFER', cashDrawerEventId: null })
+  })
+
+  it('hz:866db0a4:D9: con un reembolso que el banco regresó sin cerrar no sale otro; repetir el mismo contesta lo suyo, y cerrado ya no frena', async () => {
+    const primero = { amount: '100.00', key: 'llave-que-rebota' }
+    const { cardRefundId } = await pedir(primero)
+    getRefund.mockResolvedValue(stateOf('FAILED', { amountCents: 10_000 }))
+    await advanceCardRefund(cardRefundId, at(HOUR))
+    expect(get(cardRefundId).status).toBe('REVERSED')
+    refund.mockClear()
+
+    await expect(pedir({ amount: '50.00', key: 'llave-de-otro' })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'CARD_REFUND_REVERSAL_OPEN',
+      message: expect.stringContaining('$100.00'),
+    })
+    expect(store.size).toBe(1)
+    expect(refund).not.toHaveBeenCalled()
+    await expect(pedir(primero)).resolves.toMatchObject({ cardRefundId, replay: true })
+
+    await resolver(cardRefundId, 'BANK_TRANSFER')
+    await expect(pedir({ amount: '50.00', key: 'llave-de-otro' })).resolves.toMatchObject({ replay: false })
+    expect(refund).toHaveBeenCalledTimes(1)
   })
 
   it('una devolución que no está REVERSED → 409', async () => {
@@ -1650,6 +1679,14 @@ describe('D661 (Task 6): saldo a favor y devolución por fuera en Stripe', () =>
     expect(getChargeRefunds).not.toHaveBeenCalled()
     expect(prepararMediosDeSaldoAFavor).not.toHaveBeenCalled()
     nada()
+  })
+
+  it('hz:866db0a4:D9: a saldo a favor tampoco sale otro con uno que el banco regresó sin cerrar', async () => {
+    seed({ status: 'REVERSED', amountCents: 10_000, stripeRefundId: 're_9' })
+    await expect(aSaldo()).rejects.toMatchObject({ statusCode: 409, code: 'CARD_REFUND_REVERSAL_OPEN' })
+    expect(store.size).toBe(1)
+    expect(writeRefundInTx).not.toHaveBeenCalled()
+    expect(pedido.refundRequestedAt).toBeNull()
   })
 
   it('saldo a favor en «Mi equipo» → 400 REFUND_DESTINATION_NOT_AVAILABLE (sólo tarjeta), sin leer Stripe ni escribir', async () => {

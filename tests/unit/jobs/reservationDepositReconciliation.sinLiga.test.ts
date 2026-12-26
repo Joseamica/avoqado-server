@@ -18,6 +18,7 @@ describe('recuperación de ligas de depósito · sin tiempo para una liga nueva'
     channel: 'WEB',
     cobroAceptado: { hoy: '400.00', enLaCita: '0.00' },
     confirmationCode: 'RES-1',
+    cancelSecret: 'clave-1',
     guestEmail: null,
     venue: { id: 'venue-1', name: 'Venue', slug: 'venue' },
   })
@@ -102,6 +103,16 @@ describe('recuperación de ligas de depósito · sin tiempo para una liga nueva'
     await recuperar()
 
     expect(createCheckoutSession).toHaveBeenCalledTimes(1)
+    // hz:0f02ba7c:D8: la dirección general, igual a la del alta (misma llave de Stripe), abre «Tu Reservación».
+    expect(createCheckoutSession).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        successUrl: expect.stringMatching(
+          /\/venue\?manage=clave-1&payment=success&reservationId=res-1&session_id=\{CHECKOUT_SESSION_ID\}$/,
+        ),
+        cancelUrl: expect.stringMatching(/\/venue\?manage=clave-1&payment=cancelled&reservationId=res-1$/),
+      }),
+    )
     expect(prismaMock.reservation.updateMany.mock.calls.map((c: any[]) => c[0].where)).toEqual([
       { id: 'res-1', checkoutSessionId: null, depositStatus: 'PENDING', depositRequestedAt: null },
     ])
