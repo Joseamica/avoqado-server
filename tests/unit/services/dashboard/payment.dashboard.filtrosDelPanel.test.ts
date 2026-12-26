@@ -103,15 +103,17 @@ describe('la ruta de la lista', () => {
 })
 
 describe('el archivo', () => {
-  it('si borran un pago entre las dos lecturas, vuelve a leer la página: una más corta terminaría el archivo antes', async () => {
-    const leer = prismaMock.payment.findMany as jest.Mock
-    leer
-      .mockReset()
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([{ ...NATIVO, venueId: 'venue-1' }])
+  it('las dos lecturas del archivo ven la misma foto: corregir o borrar un pago en medio no lo cuela ni acorta la página', async () => {
+    const foto = {
+      $queryRaw: jest.fn().mockResolvedValue([NATIVO]),
+      payment: { findMany: jest.fn().mockResolvedValue([{ ...NATIVO, venueId: 'venue-1' }]) },
+    }
+    const abrir = (prismaMock.$transaction as jest.Mock).mockImplementationOnce((leer: any) => leer(foto))
     const filas = await fetchPaymentsExportPage('venue-1', CAROS, new Date(), {}, 500)
     expect(filas.map(f => f.id)).toEqual(['cnativo'])
-    expect(leer).toHaveBeenCalledTimes(2)
+    expect(abrir.mock.lastCall![1]).toMatchObject({ isolationLevel: 'RepeatableRead' })
+    expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
+    expect(prismaMock.payment.findMany).not.toHaveBeenCalled()
   })
 })
 

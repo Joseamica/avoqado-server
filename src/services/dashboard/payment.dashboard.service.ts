@@ -225,8 +225,8 @@ function dondeEnSql(venueId: string, filters: PaymentFilters | undefined, corte?
 }
 
 type Llave = { id: string; createdAt: Date }
-const llavesEnSql = (donde: Prisma.Sql, limit: number, offset = 0): Promise<Llave[]> =>
-  prisma.$queryRaw<Llave[]>`
+const llavesEnSql = (donde: Prisma.Sql, limit: number, offset = 0, db: Prisma.TransactionClient = prisma): Promise<Llave[]> =>
+  db.$queryRaw<Llave[]>`
     SELECT p."id", p."createdAt" FROM "Payment" p WHERE ${donde}
     ORDER BY p."createdAt" DESC, p."id" DESC LIMIT ${limit} OFFSET ${offset}`
 
@@ -583,17 +583,20 @@ export async function fetchPaymentsExportPage(
   limit: number,
 ) {
   filters = await conAparatosResueltos(venueId, filters)
-  const llaves = hasClientFilters(filters) ? await llavesEnSql(dondeEnSql(venueId, filters, corte, keyset), limit) : null
-  const rows = await prisma.payment.findMany({
-    where: llaves
-      ? porLlaves(venueId, llaves)
-      : { AND: [buildPaymentsWhereClause(venueId, filters), { createdAt: { lte: corte } }, keyset] },
-    select: PAYMENTS_EXPORT_SELECT,
-    orderBy: ORDEN_DE_LA_LISTA,
-    take: limit,
-  })
-  // Borraron uno entre las dos lecturas: se lee otra vez, porque una página corta le dice al exporte que ya acabó.
-  if (llaves && rows.length < llaves.length) return fetchPaymentsExportPage(venueId, filters, corte, keyset, limit)
+  const enSql = hasClientFilters(filters) ? dondeEnSql(venueId, filters, corte, keyset) : null
+  const leer = async (db: Prisma.TransactionClient) =>
+    db.payment.findMany({
+      where: enSql
+        ? porLlaves(venueId, await llavesEnSql(enSql, limit, 0, db))
+        : { AND: [buildPaymentsWhereClause(venueId, filters), { createdAt: { lte: corte } }, keyset] },
+      select: PAYMENTS_EXPORT_SELECT,
+      orderBy: ORDEN_DE_LA_LISTA,
+      take: limit,
+    })
+  // Las dos lecturas ven la misma foto: si en medio corrigen o borran un pago, no sale uno que ya no cumple el filtro ni se acaba antes.
+  const rows = enSql
+    ? await prisma.$transaction(leer, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 30_000 })
+    : await leer(prisma)
   return conAparato(venueId, rows)
 }
 
