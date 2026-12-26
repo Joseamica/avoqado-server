@@ -106,7 +106,7 @@ it('custom de sólo hoy se vuelve today; de sólo ayer, yesterday con su fecha',
   expect(normalizarPeriodo(custom('2026-12-03'), MX, VIERNES_1620)).toEqual({ ...custom('2026-12-03'), period: 'yesterday' })
   // A la 1:30 a. m. del 5 todavía es el día de negocio del 4.
   expect(normalizarPeriodo(custom('2026-12-04'), MX, reloj('2026-12-05T01:30'))).toEqual({ period: 'today' })
-  for (const igual of [custom('2026-12-02'), custom('2026-12-03', '2026-12-04'), { period: 'today' } as const]) {
+  for (const igual of [custom('2026-12-02'), custom('2026-12-02', '2026-12-03'), custom('2026-12-03', '2026-12-04')]) {
     expect(normalizarPeriodo(igual, MX, VIERNES_1620)).toEqual(igual)
   }
 })

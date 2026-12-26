@@ -49,10 +49,10 @@ export function periodoDelPanel(p: PeriodoFijado, zona: string, T: Date): RangoD
 export function normalizarPeriodo(p: PeriodoPedido, zona: string, T: Date): PeriodoFijado {
   const hoy = hoyDeNegocio(zona, T)
   const ayer = addCivilDays(hoy, -1)
-  const esSolo = (dia: string) => p.period === 'custom' && p.from === dia && p.to === dia
-  if (p.period === 'today' || esSolo(hoy)) return { period: 'today' }
-  if (p.period === 'yesterday' || esSolo(ayer)) return { period: 'yesterday', from: ayer, to: ayer }
-  return p
+  const dia = p.period === 'today' ? hoy : ayer
+  const { from, to } = p.period === 'custom' ? p : { from: dia, to: dia }
+  if (from === to && from === hoy) return { period: 'today' }
+  return { period: from === to && from === ayer ? 'yesterday' : 'custom', from, to }
 }
 
 /** Un día, por hora; hasta 62, por día; más, por mes. */
