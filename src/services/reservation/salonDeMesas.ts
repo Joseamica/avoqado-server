@@ -82,12 +82,13 @@ async function leerOcupadas(client: Cliente, venueId: string, conLugares: Awaite
   const cuentas = await client.order.findMany({
     where: { venueId, tableId: { in: conLugares.map(m => m.id) }, ...CUENTA_VIVA_SIN_PAGAR },
     select: { tableId: true, ...DE_LA_CUENTA },
-    // De varias en una mesa, la que dice de qué reserva es; si ninguna, la más nueva.
-    orderBy: [{ reservationId: { sort: 'asc', nulls: 'last' } }, { createdAt: 'desc' }],
+    orderBy: { createdAt: 'desc' },
     take: 500,
   })
   return conLugares.flatMap(({ id, capacity, status, updatedAt, currentOrder }) => {
-    const viva = cuentas.find(c => c.tableId === id)
+    const suyas = cuentas.filter(c => c.tableId === id)
+    // De varias, la más nueva que diga de qué reserva es
+    const viva = suyas.find(c => c.reservationId) ?? suyas[0]
     if (status !== 'OCCUPIED' && !viva) return []
     const cuenta = (status === 'OCCUPIED' && currentOrder) || viva
     return {

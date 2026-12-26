@@ -644,6 +644,17 @@ describe('quién está sentado ahora', () => {
     expect(await horas(4)).toContain(iso(20, 15))
   })
 
+  it('… y si en esa mesa quedó sin cobrar la cuenta de otra reserva, manda la de hoy: a los que están ahí no se les busca otra mesa', async () => {
+    const [a] = await mesas([4, 2])
+    const ayer = (await recepcion(4, new Date(h(18).getTime() - 86_400_000), { tableId: a.id })).body
+    const hoy = (await recepcion(4, h(18), { tableId: a.id })).body
+    await sentar(a.id, new Date(h(18, 5).getTime() - 86_400_000), null, ayer.id)
+    await sentar(a.id, h(18, 5), null, hoy.id)
+    await prisma.table.update({ where: { id: a.id }, data: { status: 'AVAILABLE', currentOrderId: null } })
+    son(19)
+    expect(await horas(2)).toContain(iso(19, 15))
+  })
+
   it('… y al revés: una pareja en la mesa de 8 no se cuenta como 8 (r7 #1)', async () => {
     const [grande] = await mesas([8, 2])
     const suya = await fila(await reservar(2, h(18)))
