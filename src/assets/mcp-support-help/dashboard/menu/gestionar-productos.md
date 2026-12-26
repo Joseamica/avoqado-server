@@ -1,6 +1,6 @@
 ---
 title: Gestionar productos
-description: Crea y edita productos del menú desde el Dashboard.
+description: Cambia el precio o la categoría de un producto, ponlo o quítalo de la venta, y qué revisar si no sale en la tablet.
 product: dashboard
 category: menu
 featureCode: AVOQADO_MENU
@@ -12,47 +12,64 @@ roles:
   - OWNER
   - ADMIN
   - MANAGER
-lastVerified: 2026-11-26
+lastVerified: 2026-12-26
 sourceRepo: avoqado-web-dashboard
+sourceRef: acba073a102fac6893f71090edbc3293f9fa359f
 popular: true
 relatedArticles:
   - configurar-menu-avanzado
   - gestionar-inventario
 keywords:
-  - producto nuevo no aparece en la tablet
-  - di de alta un producto y no sale
-  - producto no aparece para vender
+  - di de alta un producto y no me sale en la tablet
+  - producto nuevo no aparece en la caja
+  - ya lo guardé y no sale en la tablet
+  - no aparece para vender
+  - no sale en la terminal
+  - cómo actualizo los productos en la tablet
   - sale con el precio viejo
   - el precio no cambia
+  - cambiar el precio de un producto
+  - quitar un producto de la venta
   - producto inactivo
+  - en el panel dice agotado
   - categoría del producto
 ---
 
 ## Antes de empezar
 
-Define si vas a crear un producto nuevo, editar uno existente o solo revisar disponibilidad. Un cambio en producto puede afectar venta en canales conectados, reportes por producto e inventario si el producto tiene seguimiento de stock o receta.
-
-Antes de editar precios o categorías, confirma que estás en la sucursal correcta y que entiendes en qué menú debe aparecer el producto. Si el local usa modificadores, revisa también los grupos de modificadores para evitar que el producto quede incompleto.
+Cada sucursal tiene sus productos: revisa arriba que estés en la sucursal correcta.
 
 ## Pasos
 
-1. Abre **Menú** (o **Catálogo**, según tu giro) **> Productos**.
-2. Busca el producto por nombre o revisa la categoría correspondiente.
-3. Abre el producto y valida nombre, descripción, precio, categoría, disponibilidad y configuración relacionada.
-4. Si vas a crear uno nuevo, primero confirma que la categoría y el menú ya existan.
-5. Guarda cambios y revisa que el producto aparezca donde corresponde.
-6. Si el producto usa inventario, valida después su configuración desde **Inventario**.
+1. Abre **Menú > Productos**. Según tu giro, ese menú se llama **Catálogo**.
+2. Busca el producto por nombre o revisa la categoría correspondiente, y tócalo.
+3. Cambia el **Precio**, la **Categoría** o lo que necesites.
+4. Toca **Guardar**. Si sale «Producto guardado», ya quedó.
+
+Para ponerlo o quitarlo de la venta no hace falta abrirlo: usa su interruptor de la columna **Disponible**. Apagado dice **Agotado** y no sale en la caja ni en la terminal.
+
+Para dar de alta uno, toca **Nuevo producto**, elige su tipo, llena sus datos y toca **Finalizar**.
 
 ## Problemas frecuentes
 
-Si un producto no aparece para venta, revisa si está activo, si pertenece al menú correcto y si tiene categoría asignada. Si el precio no cambia en otro canal, confirma que guardaste en la sucursal correcta. Si no puedes editar, tu rol puede no tener permiso de menú. Si faltan modificadores, revisa **Menú > Modificadores**.
+### Ya lo di de alta y no sale en la tablet
 
-## Validación después de guardar
+No lo crees otra vez. Si un producto no aparece para venta, revisa si está activo, si pertenece al menú correcto y si tiene categoría asignada. En este orden:
 
-Después de crear o editar un producto, revisa tres niveles: producto, categoría y menú. El producto puede estar correcto, pero si no está dentro de una categoría visible o dentro del menú usado por el canal, el equipo puede no encontrarlo al vender.
+1. **Actualiza la tablet.** En **Cobrar**, abre **Todos los productos** y toca la flecha circular que está junto a **Buscar**. La terminal tiene la misma flecha en **Cobrar**. Si no la tocas, la tablet se actualiza sola en unos 5 minutos, con internet.
+2. **Que esté activo.** En **Menú > Productos**, su interruptor de **Disponible** debe estar prendido.
+3. **Su categoría.** En **Menú > Categorías**, la suya debe tener prendido el interruptor de **Activa**.
+4. **El menú de esa tablet.** En **Dispositivos**, abre **Qué muestra cada aparato**. Si esa tablet no dice **Todos los menús**, uno de los que tiene debe llevar la categoría del producto. En la tablet, **Todo ▸** enseña lo demás.
+5. **La sucursal.** La tablet y el panel deben estar en la misma.
 
-Si el producto tiene receta o control de inventario, valida que la receta use unidades correctas y que el stock exista en la sucursal. Para cambios de precio, revisa después un pedido o flujo de venta de prueba antes de comunicarlo al equipo.
+### Sale con el precio viejo
 
-## Buenas prácticas
+Revisa que haya salido «Producto guardado» y que estés en la sucursal correcta. En la computadora, recarga la página. En la tablet o la terminal, toca la flecha circular junto a **Buscar**. Lo que ya estaba en una cuenta conserva el precio con el que se agregó.
 
-Usa nombres claros y consistentes, evita duplicar productos para resolver problemas temporales y documenta cambios de precio importantes. Si varios locales comparten menú, confirma si el cambio debe repetirse o mantenerse solo en una sucursal.
+### No me deja cambiarlo
+
+Si no puedes editar, tu rol puede no tener permiso de menú. Pídeselo al dueño o a un administrador.
+
+### Tiene tallas, colores u otras variantes
+
+Al tocarlo se abren todas juntas. Los precios se guardan con **Guardar precios y códigos**; el nombre, la foto y la categoría, con **Guardar cambios**.

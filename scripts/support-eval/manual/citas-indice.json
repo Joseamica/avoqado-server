@@ -13331,6 +13331,10 @@
       {
         "pagina": "dashboard/reembolsos/retirar-paquete-devuelto-en-la-terminal",
         "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
+      },
+      {
+        "pagina": "dashboard/sucursal/poner-logo-en-el-ticket",
+        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/mcp/tools/payments.ts": [
@@ -13446,7 +13450,7 @@
       },
       {
         "pagina": "dashboard/equipo/editar-persona",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
       },
       {
         "pagina": "dashboard/equipo/invitar-persona",
@@ -13495,6 +13499,10 @@
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
         "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
+      },
+      {
+        "pagina": "dashboard/menu/poner-foto-a-un-producto",
+        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
       },
       {
         "pagina": "dashboard/pagos/enviar-recibo-por-correo",
@@ -13707,6 +13715,12 @@
       {
         "pagina": "dashboard/ligas-de-pago/pausar-o-archivar-liga-de-pago",
         "sourceRef": "4c2697fc2053fe9fb6b9782a4bf537a16f6d90ef"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/receiptLayout.routes.ts": [
+      {
+        "pagina": "dashboard/sucursal/poner-logo-en-el-ticket",
+        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/reports.routes.ts": [
@@ -14125,6 +14139,12 @@
         "sourceRef": "dc3feda5152e2efc0a83a43e2623225ac72cba12"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/services/dashboard/receiptLayout/devicePayload.service.ts": [
+      {
+        "pagina": "dashboard/sucursal/poner-logo-en-el-ticket",
+        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/refund.dashboard.service.ts": [
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
@@ -14224,6 +14244,10 @@
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/team.dashboard.service.ts": [
+      {
+        "pagina": "dashboard/equipo/editar-persona",
+        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
+      },
       {
         "pagina": "dashboard/equipo/invitar-persona",
         "sourceRef": "d9a9e334a7322684eebf0f8fa9d66703584e0829"
@@ -14915,6 +14939,10 @@
       {
         "pagina": "dashboard/caja/efectivo-sin-corte",
         "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa"
+      },
+      {
+        "pagina": "dashboard/reembolsos/reembolsar-un-pago",
+        "sourceRef": "8121e3dd714bbb5ffaa12bc7dc9ec61fb0a0ff9f"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/shared/customerSearch.ts": [
@@ -14961,6 +14989,18 @@
       {
         "pagina": "dashboard/inventario/registrar-merma",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/shared/receiptLayout/blocks/header.ts": [
+      {
+        "pagina": "dashboard/sucursal/poner-logo-en-el-ticket",
+        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/shared/receiptLayout/templates.ts": [
+      {
+        "pagina": "dashboard/sucursal/poner-logo-en-el-ticket",
+        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/shared/redondeoDeEfectivo.ts": [
@@ -15256,7 +15296,7 @@
       },
       {
         "pagina": "dashboard/equipo/editar-persona",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
       },
       {
         "pagina": "dashboard/equipo/invitar-persona",
@@ -15353,6 +15393,10 @@
       {
         "pagina": "dashboard/menu/crear-producto",
         "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
+      },
+      {
+        "pagina": "dashboard/menu/poner-foto-a-un-producto",
+        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
@@ -15837,6 +15881,10 @@
         "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
       },
       {
+        "pagina": "dashboard/menu/poner-foto-a-un-producto",
+        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
+      },
+      {
         "pagina": "dashboard/pagos/registrar-pago-manual",
         "sourceRef": "eb3c24f29ea59a273359441e2c2800f0654c2204"
       },
@@ -15997,6 +16045,10 @@
       {
         "pagina": "dashboard/menu/crear-producto",
         "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
+      },
+      {
+        "pagina": "dashboard/menu/poner-foto-a-un-producto",
+        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/loyalty.json": [
@@ -16037,6 +16089,10 @@
       {
         "pagina": "dashboard/menu/crear-producto",
         "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
+      },
+      {
+        "pagina": "dashboard/menu/poner-foto-a-un-producto",
+        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
@@ -16165,6 +16221,12 @@
       {
         "pagina": "dashboard/inventario/recibir-mercancia",
         "sourceRef": "06106697aa4a9584fa1927c7977cb0071b0c0167"
+      }
+    ],
+    "avoqado-web-dashboard:src/locales/es/receiptLayout.json": [
+      {
+        "pagina": "dashboard/sucursal/poner-logo-en-el-ticket",
+        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/reports.json": [
@@ -16353,6 +16415,10 @@
         "sourceRef": "f873dad373a061d62ad29ec2e1bd514c20eec45a"
       },
       {
+        "pagina": "dashboard/sucursal/poner-logo-en-el-ticket",
+        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
+      },
+      {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
         "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
       }
@@ -16373,6 +16439,10 @@
       {
         "pagina": "dashboard/caja/redondeo-de-efectivo",
         "sourceRef": "c1496d157bb199a6654ccdcac3b2dbaafdb1d005"
+      },
+      {
+        "pagina": "dashboard/reembolsos/reembolsar-un-pago",
+        "sourceRef": "8121e3dd714bbb5ffaa12bc7dc9ec61fb0a0ff9f"
       },
       {
         "pagina": "dashboard/turnos/editar-o-eliminar-turno",
@@ -16648,7 +16718,7 @@
     "avoqado-web-dashboard:src/locales/es/team.json": [
       {
         "pagina": "dashboard/equipo/editar-persona",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
       },
       {
         "pagina": "dashboard/equipo/invitar-persona",
@@ -16683,6 +16753,10 @@
       {
         "pagina": "dashboard/facturas/productos-con-clave-generica-del-sat",
         "sourceRef": "d0a5b477285a60b0a7ff248486f82a340bce8fa4"
+      },
+      {
+        "pagina": "dashboard/menu/poner-foto-a-un-producto",
+        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/venue.json": [
@@ -16697,6 +16771,10 @@
       {
         "pagina": "dashboard/ligas-de-pago/pausar-o-archivar-liga-de-pago",
         "sourceRef": "4c2697fc2053fe9fb6b9782a4bf537a16f6d90ef"
+      },
+      {
+        "pagina": "dashboard/sucursal/poner-logo-en-el-ticket",
+        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
       },
       {
         "pagina": "dashboard/sucursal/subir-tus-documentos",
@@ -17201,6 +17279,10 @@
       {
         "pagina": "dashboard/menu/crear-producto",
         "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
+      },
+      {
+        "pagina": "dashboard/menu/poner-foto-a-un-producto",
+        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/components/RawMaterialDialog.tsx": [
@@ -17337,6 +17419,10 @@
         "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
       },
       {
+        "pagina": "dashboard/menu/poner-foto-a-un-producto",
+        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
+      },
+      {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
         "sourceRef": "d4297b0fae792acaa0d39590f9f51ea4bfd071cc"
       },
@@ -17349,6 +17435,10 @@
       {
         "pagina": "dashboard/facturas/productos-con-clave-generica-del-sat",
         "sourceRef": "d0a5b477285a60b0a7ff248486f82a340bce8fa4"
+      },
+      {
+        "pagina": "dashboard/menu/poner-foto-a-un-producto",
+        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
       }
     ],
     "avoqado-web-dashboard:src/pages/Menu/Products/components/MarcaDelProductoField.tsx": [
@@ -17361,6 +17451,12 @@
       {
         "pagina": "dashboard/facturas/productos-con-clave-generica-del-sat",
         "sourceRef": "d0a5b477285a60b0a7ff248486f82a340bce8fa4"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Menu/Products/components/VariantRowActions.tsx": [
+      {
+        "pagina": "dashboard/menu/poner-foto-a-un-producto",
+        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
       }
     ],
     "avoqado-web-dashboard:src/pages/Menu/Products/productId.tsx": [
@@ -18083,6 +18179,12 @@
         "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
       }
     ],
+    "avoqado-web-dashboard:src/pages/Settings/ReceiptLayout.tsx": [
+      {
+        "pagina": "dashboard/sucursal/poner-logo-en-el-ticket",
+        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
+      }
+    ],
     "avoqado-web-dashboard:src/pages/Settings/ServiceCharges.tsx": [
       {
         "pagina": "dashboard/mesas/crear-cobro-por-servicio",
@@ -18149,6 +18251,30 @@
       {
         "pagina": "dashboard/plan/tarjeta-del-plan",
         "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Settings/components/receipt-layout/BlockEditor.tsx": [
+      {
+        "pagina": "dashboard/sucursal/poner-logo-en-el-ticket",
+        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Settings/components/receipt-layout/BlockList.tsx": [
+      {
+        "pagina": "dashboard/sucursal/poner-logo-en-el-ticket",
+        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Settings/components/receipt-layout/ReceiptDesignerModal.tsx": [
+      {
+        "pagina": "dashboard/sucursal/poner-logo-en-el-ticket",
+        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Settings/components/receipt-layout/ReceiptPaper.tsx": [
+      {
+        "pagina": "dashboard/sucursal/poner-logo-en-el-ticket",
+        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
       }
     ],
     "avoqado-web-dashboard:src/pages/Shift/ShiftId.tsx": [
@@ -18224,13 +18350,13 @@
     "avoqado-web-dashboard:src/pages/Team/TeamId.tsx": [
       {
         "pagina": "dashboard/equipo/editar-persona",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
       }
     ],
     "avoqado-web-dashboard:src/pages/Team/Teams.tsx": [
       {
         "pagina": "dashboard/equipo/editar-persona",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
       },
       {
         "pagina": "dashboard/equipo/invitar-persona",
@@ -18244,7 +18370,7 @@
     "avoqado-web-dashboard:src/pages/Team/components/EditTeamMemberForm.tsx": [
       {
         "pagina": "dashboard/equipo/editar-persona",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
       }
     ],
     "avoqado-web-dashboard:src/pages/Team/components/InviteTeamMemberDialog.tsx": [
@@ -18315,6 +18441,12 @@
         "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
       }
     ],
+    "avoqado-web-dashboard:src/pages/Venue/Edit/ContactImages.tsx": [
+      {
+        "pagina": "dashboard/sucursal/poner-logo-en-el-ticket",
+        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
+      }
+    ],
     "avoqado-web-dashboard:src/pages/Venue/Edit/Documents.tsx": [
       {
         "pagina": "dashboard/sucursal/subir-tus-documentos",
@@ -18337,6 +18469,12 @@
       {
         "pagina": "dashboard/caja/corte-que-cuadra-con-el-banco",
         "sourceRef": "c1496d157bb199a6654ccdcac3b2dbaafdb1d005"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Venue/VenueEditLayout.tsx": [
+      {
+        "pagina": "dashboard/sucursal/poner-logo-en-el-ticket",
+        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
       }
     ],
     "avoqado-web-dashboard:src/routes/KYCProtectedRoute.tsx": [
@@ -18414,7 +18552,7 @@
       },
       {
         "pagina": "dashboard/equipo/editar-persona",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
       },
       {
         "pagina": "dashboard/equipo/invitar-persona",
@@ -18507,6 +18645,10 @@
       {
         "pagina": "dashboard/menu/crear-producto",
         "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
+      },
+      {
+        "pagina": "dashboard/menu/poner-foto-a-un-producto",
+        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
       },
       {
         "pagina": "dashboard/mesas/crear-cobro-por-servicio",
@@ -18609,6 +18751,10 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
       {
+        "pagina": "dashboard/sucursal/poner-logo-en-el-ticket",
+        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
+      },
+      {
         "pagina": "dashboard/tarjetas-de-regalo/ajustar-bloquear-o-reponer-tarjeta-de-regalo",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
@@ -18667,12 +18813,6 @@
       {
         "pagina": "dashboard/reservaciones/crear-cita",
         "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
-      }
-    ],
-    "avoqado-web-dashboard:src/services/permissionSet.service.ts": [
-      {
-        "pagina": "dashboard/equipo/editar-persona",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       }
     ],
     "avoqado-web-dashboard:src/services/purchaseOrder.service.ts": [

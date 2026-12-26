@@ -494,6 +494,26 @@
       "linea": 153
     },
     {
+      "ruta": "Problema: si pagó en efectivo, el panel sólo lo anota y la salida se resta sola de la caja abierta",
+      "archivo": "avoqado-server/src/services/shared/cashDrawerPosting.ts",
+      "linea": 463
+    },
+    {
+      "ruta": "Problema: el reembolso del panel llama a esa salida de caja",
+      "archivo": "avoqado-server/src/services/dashboard/refund.dashboard.service.ts",
+      "linea": 2141
+    },
+    {
+      "ruta": "Problema: sin caja abierta, el reembolso no entra a ningún corte",
+      "archivo": "avoqado-server/src/services/shared/cashDrawerPosting.ts",
+      "linea": 496
+    },
+    {
+      "ruta": "Problema: texto «Efectivo sin corte» en Cortes de caja",
+      "archivo": "src/locales/es/shifts.json",
+      "linea": 253
+    },
+    {
       "ruta": "Problema (hz:801a9cf9:D2): el producto pagado en varios cobros se elige una vez y dice cuánto sale de cada uno",
       "archivo": "src/locales/es/payment.json",
       "linea": 974
