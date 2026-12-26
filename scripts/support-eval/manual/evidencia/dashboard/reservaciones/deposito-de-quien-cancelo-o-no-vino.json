@@ -304,10 +304,10 @@
     {
       "ruta": "Lo que ve el cliente: pasado el plazo no puede cancelar",
       "archivo": "avoqado-server/src/controllers/public/reservation.public.controller.ts",
-      "linea": 2717
+      "linea": 2714
     },
     {
-      "ruta": "Lo que ve el cliente: «El negocio se quedó con tu depósito de $….»",
+      "ruta": "Lo que ve el cliente: «El negocio se quedó con tu depósito.»",
       "archivo": "avoqado-booking-widget/src/i18n/es.json",
       "linea": 184
     },
@@ -324,12 +324,12 @@
     {
       "ruta": "Lo que ve el cliente: el correo si se decidió al marcarlo o después de cancelar",
       "archivo": "avoqado-server/src/services/reservation/avisosDeClase.ts",
-      "linea": 282
+      "linea": 276
     },
     {
       "ruta": "Lo que ve el cliente: y el aviso de la cancelación, sólo por correo si el negocio se lo queda",
       "archivo": "avoqado-server/src/services/reservation/avisosDeClase.ts",
-      "linea": 248
+      "linea": 241
     },
     {
       "ruta": "Lo que ve el cliente: sin correo, «avísale tú»",
@@ -337,9 +337,9 @@
       "linea": 264
     },
     {
-      "ruta": "Lo que ve el cliente: con una parte ya devuelta desde el Stripe del negocio, sólo lo que le queda",
-      "archivo": "avoqado-server/src/services/payments/devolucionesPorFuera.ts",
-      "linea": 157
+      "ruta": "Lo que ve el cliente: que el negocio se lo queda va sin cifra, porque pudo devolver una parte desde su Stripe",
+      "archivo": "avoqado-server/src/services/reservation/avisosDeClase.ts",
+      "linea": 268
     }
   ],
   "aparato": {

@@ -13,7 +13,6 @@ import type { Reservation } from '@prisma/client'
 import { formatInTimeZone } from 'date-fns-tz'
 import { es as esLocale } from 'date-fns/locale'
 import prisma from '../../utils/prismaClient'
-import { conLoQueLeQueda, ponerAlDiaLoDevuelto } from '../payments/devolucionesPorFuera'
 import { devolucionUsable } from './devolucionUsable'
 import { productIdsDeLaReserva } from './loYaPagadoDeLaReserva'
 import { enPesos, palabraDelDeposito } from './preguntaDelAnticipo'
@@ -87,13 +86,6 @@ async function leer(venueId: string, reservationIds: string[]) {
     prisma.reservation.findMany({ where: { venueId, id: { in: reservationIds } }, select: SELECT_DEL_AVISO, take: reservationIds.length }),
   ])
   return { venue, reservas: reservas.filter(r => !r.aggregatorBooking) }
-}
-
-/** Para hablarle de su dinero (hz:0e9fdf20:D4): si el negocio ya devolvió una parte desde su Stripe, `depositAmount` es lo que le queda. */
-async function leerConSuDinero(venueId: string, reservationIds: string[]) {
-  await ponerAlDiaLoDevuelto(venueId, reservationIds)
-  const { venue, reservas } = await leer(venueId, reservationIds)
-  return { venue, reservas: await conLoQueLeQueda(venueId, reservas) }
 }
 
 /**
@@ -243,7 +235,8 @@ const teRegresan = (r: Pick<Reservation, 'refundStatus'>) =>
 
 /**
  * hz:0e9fdf20:D4 · Al cancelar, qué se le dice al CLIENTE de lo que pagó en línea (`intro`; `null`: el aviso de siempre) y por dónde. La
- * plantilla de WhatsApp no puede decir que el negocio se queda con su dinero: ése va sólo por correo.
+ * plantilla de WhatsApp no puede decir que el negocio se queda con su dinero: ése va sólo por correo. Que se lo queda o que no decide va
+ * sin cifra: el negocio puede devolver una parte desde su propio Stripe, y Avoqado enterarse después.
  */
 export function loQuePasoConSuDeposito(
   r: Pick<
@@ -257,6 +250,7 @@ export function loQuePasoConSuDeposito(
     | 'depositStatus'
     | 'depositAmount'
     | 'depositPaidAt'
+    | 'depositRequestedAt'
     | 'depositSettledAt'
     | 'refundStatus'
   >,
@@ -266,13 +260,13 @@ export function loQuePasoConSuDeposito(
   if (r.depositSettledAt) return { intro: null, correo: false, whatsApp: false }
   const avisa = (intro: string | null, whatsApp = true) => ({ intro, correo: true, whatsApp })
   // Si el banco no aceptó la devolución no se le promete: la termina una persona.
-  if (!r.depositPaidAt || !r.depositAmount?.gt(0) || r.refundStatus === 'FAILED') return avisa(null)
-  const monto = enPesos(r.depositAmount)
+  if (!r.depositPaidAt || !r.depositAmount || r.refundStatus === 'FAILED') return avisa(null)
+  const loQuePago = `el ${palabraDelDeposito(r)} que pagaste`
   const cancelo = `${venueName} canceló ${tipo === 'CLASE' ? 'la clase' : 'tu reservación'}.`
-  if (r.refundStatus) return avisa(`${cancelo} ${teRegresan(r)} los ${monto} a tu tarjeta.`)
+  if (r.refundStatus) return avisa(`${cancelo} ${teRegresan(r)} los ${enPesos(r.depositAmount)} a tu tarjeta.`)
   if (r.depositStatus === 'FORFEITED')
-    return avisa(`Tu reservación quedó cancelada. El negocio se queda con los ${monto}${porQueSeLoQueda(r, minHoras)}.`, false)
-  return avisa(r.depositStatus === 'PAID' ? `${cancelo} El negocio todavía no decide qué pasa con tus ${monto}.` : null)
+    return avisa(`Tu reservación quedó cancelada. El negocio se queda con ${loQuePago}${porQueSeLoQueda(r, minHoras)}.`, false)
+  return avisa(r.depositStatus === 'PAID' ? `${cancelo} El negocio todavía no decide qué pasa con ${loQuePago}.` : null)
 }
 
 /**
@@ -281,15 +275,15 @@ export function loQuePasoConSuDeposito(
  */
 export async function avisarDecisionDelDeposito({ venueId, reservationIds }: { venueId: string; reservationIds: string[] }): Promise<void> {
   try {
-    const [{ venue, reservas }, minHoras] = await Promise.all([leerConSuDinero(venueId, reservationIds), horasParaCancelar(venueId)])
+    const [{ venue, reservas }, minHoras] = await Promise.all([leer(venueId, reservationIds), horasParaCancelar(venueId)])
     if (!venue) return
     for (const r of reservas) {
       const email = r.customer?.email || r.guestEmail
       const seRegresa = r.refundStatus === 'PENDING' || r.refundStatus === 'SUCCEEDED'
       const seQueda = r.depositStatus === 'FORFEITED' && !r.refundStatus
-      if (!email || !r.depositAmount?.gt(0) || !(seRegresa || seQueda)) continue
+      if (!email || !r.depositAmount || !(seRegresa || seQueda)) continue
       const dia = formatInTimeZone(r.startsAt, venue.timezone || 'America/Mexico_City', "EEEE d 'de' MMMM", { locale: esLocale })
-      const deQue = `los ${enPesos(r.depositAmount)} de tu ${loQueReservo(r)} del ${dia}`
+      const deQue = `tu ${loQueReservo(r)} del ${dia}`
       try {
         await turnoDeCorreo()
         const enviado = await sinColgarse(
@@ -298,7 +292,9 @@ export async function avisarDecisionDelDeposito({ venueId, reservationIds }: { v
             venueName: venue.name,
             confirmationCode: r.confirmationCode,
             asunto: `Tu ${palabraDelDeposito(r)}`,
-            mensaje: seRegresa ? `${teRegresan(r)} ${deQue}.` : `El negocio se queda con ${deQue}${porQueSeLoQueda(r, minHoras)}.`,
+            mensaje: seRegresa
+              ? `${teRegresan(r)} los ${enPesos(r.depositAmount)} de ${deQue}.`
+              : `El negocio se queda con el ${palabraDelDeposito(r)} que pagaste por ${deQue}${porQueSeLoQueda(r, minHoras)}.`,
           }),
           `[DEPÓSITO] El correo de ${r.confirmationCode}`,
         )
@@ -326,7 +322,7 @@ export async function avisarClaseCancelada(args: {
   const { venueId, reservationIds, tipo = 'CLASE' } = args
   if (reservationIds.length === 0) return
   try {
-    const [{ venue, reservas }, minHoras] = await Promise.all([leerConSuDinero(venueId, reservationIds), horasParaCancelar(venueId)])
+    const [{ venue, reservas }, minHoras] = await Promise.all([leer(venueId, reservationIds), horasParaCancelar(venueId)])
     if (!venue) return
     const tz = venue.timezone || 'America/Mexico_City'
     // Codex r4 #5 y r5 #4: «te devolvimos tu clase» sólo a quien de verdad la puede volver a usar.

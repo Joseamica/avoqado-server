@@ -7,7 +7,7 @@ const CUENTAS_POR_PAGINA = 200
 const CUENTAS_A_LA_VEZ = 3
 const PLAZO_POR_CUENTA_MS = 60_000
 
-export const CUENTA = {
+const CUENTA = {
   id: true,
   venueId: true,
   providerCredentials: true,

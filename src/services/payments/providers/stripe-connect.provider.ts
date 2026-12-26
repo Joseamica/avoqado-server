@@ -663,19 +663,14 @@ export class StripeConnectProvider implements IEcommerceProvider {
   /** hz:0e9fdf20:D6: las devoluciones de la cuenta conectada, con su cargo. Stripe las da de la más nueva a la más vieja. */
   async listAccountRefunds(
     merchant: EcommerceMerchantWithProvider,
-    input: { createdSince: Date; paymentIntentId?: string },
+    input: { createdSince: Date },
     limits: ProviderRequestLimits,
   ): Promise<AccountRefund[]> {
     const connectAccountId = this.requireConnectAccountId(merchant)
     const refunds = await acotada(
       this.stripe.refunds
         .list(
-          {
-            created: { gte: Math.floor(input.createdSince.getTime() / 1000) },
-            ...(input.paymentIntentId && { payment_intent: input.paymentIntentId }),
-            limit: 100,
-            expand: ['data.charge'],
-          },
+          { created: { gte: Math.floor(input.createdSince.getTime() / 1000) }, limit: 100, expand: ['data.charge'] },
           { stripeAccount: connectAccountId, ...opcionesDeLimite(limits) },
         )
         .autoPagingToArray({ limit: 1000 }),

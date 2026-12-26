@@ -96,8 +96,8 @@ const ZONA = 'America/Mexico_City'
 type Devolucion = { refundId: string; status: 'SUCCEEDED' | 'PENDING' | 'FAILED'; metadata: Record<string, string> }
 /** Stripe: las devoluciones de cada cobro, con su llave de idempotencia. */
 const enStripe = new Map<string, Map<string, Devolucion>>()
-/** Lo que el negocio devolvió desde su PROPIO Stripe, por cobro: pesos y cómo va. */
-const porFuera = new Map<string, Array<[number, string?]>>()
+/** Los cobros de $300 de los que el negocio devolvió $150 desde su PROPIO Stripe, y cómo va esa devolución. */
+const porFuera = new Map<string, Devolucion['status']>()
 
 const cobro = (hoy: string, enLaCita: string, precioVariable = false) => ({ v: 1, total: '800.00', hoy, enLaCita, precioVariable })
 
@@ -419,21 +419,17 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
       for (const suyas of enStripe.values()) for (const d of suyas.values()) if (d.refundId === refundId) return d
       throw new Error('esa devolución no existe')
     })
-    provider.listAccountRefunds.mockReset().mockImplementation(async (_comercio, { paymentIntentId: uno }: { paymentIntentId?: string }) =>
-      [...porFuera]
-        .filter(([pi]) => !uno || pi === uno)
-        .flatMap(([pi, partes]) =>
-          partes.map(([monto, status = 'SUCCEEDED'], i) => ({
-            refundId: `re_fuera_${pi}_${i}`,
-            status,
-            amountCents: monto * 100,
-            failureReason: null,
-            createdAt: new Date(),
-            paymentIntentId: pi,
-            chargeAmountCents: 30_000,
-            chargeRefundedCents: partes.reduce((total, [n, s]) => (s === 'FAILED' ? total : total + n * 100), 0),
-          })),
-        ),
+    provider.listAccountRefunds.mockReset().mockImplementation(async () =>
+      [...porFuera].map(([paymentIntentId, status]) => ({
+        refundId: `re_fuera_${paymentIntentId}`,
+        status,
+        amountCents: 15_000,
+        failureReason: null,
+        createdAt: new Date(),
+        paymentIntentId,
+        chargeAmountCents: 30_000,
+        chargeRefundedCents: 15_000,
+      })),
     )
     provider.refund
       .mockReset()
@@ -2043,7 +2039,8 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
     const cancelar = (id: string, deposit?: string) => llamar('delete', id, '', { deposit })
     const elDia = (c: Reservation) => formatInTimeZone(c.startsAt, ZONA, "EEEE d 'de' MMMM", { locale: es })
     const TE_REGRESAMOS = (c: Reservation) => `Te regresamos los $300 de tu cita del ${elDia(c)}.`
-    const SE_QUEDA = (porque: string) => (c: Reservation) => `El negocio se queda con los $300 de tu cita del ${elDia(c)} porque ${porque}.`
+    const SE_QUEDA = (porque: string) => (c: Reservation) =>
+      `El negocio se queda con el depósito que pagaste por tu cita del ${elDia(c)} porque ${porque}.`
 
     it.each<[string, () => Extra, (id: string) => Promise<{ status: number }>, (c: Reservation) => string]>([
       ['«No se presentó» y se le devuelven', viva, id => noVino(id, { deposit: 'REFUND' }), TE_REGRESAMOS],
@@ -2099,8 +2096,8 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
 
     it.each<[string | undefined, string | null, number]>([
       ['REFUND', 'ITEST D4 Venue canceló tu reservación. Te regresamos los $300 a tu tarjeta.', 1],
-      ['KEEP', 'Tu reservación quedó cancelada. El negocio se queda con los $300 porque la cita ya había empezado.', 0],
-      [undefined, 'ITEST D4 Venue canceló tu reservación. El negocio todavía no decide qué pasa con tus $300.', 1],
+      ['KEEP', 'Tu reservación quedó cancelada. El negocio se queda con el depósito que pagaste porque la cita ya había empezado.', 0],
+      [undefined, 'ITEST D4 Venue canceló tu reservación. El negocio todavía no decide qué pasa con el depósito que pagaste.', 1],
       ['SETTLED', null, 0],
     ])('cancelar ya empezada con %s: sólo el correo de cancelar', async (deposit, intro, whats) => {
       const { id } = await mk({ ...viva(), ...CON_CORREO })
@@ -2108,151 +2105,77 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
       expect(await leLlego()).toEqual({ corto: [], deCancelar: intro ? [intro] : [], whats })
     })
 
-    describe('el negocio ya devolvió algo desde su Stripe: nunca se le dice que tiene más de lo que tiene', () => {
-      const devolvio = (c: Reservation, ...partes: Array<[number, string?]>) => porFuera.set(c.depositProcessorRef!, partes)
-      const casos = (reservationId: string) =>
-        prisma.moneyAnomaly.findMany({
-          where: { reservationId, category: CATEGORIA_DEVUELTO_POR_FUERA },
-          select: { amount: true, resolvedAt: true },
-        })
-      const cerrarloUnaPersona = (reservationId: string) =>
-        prisma.moneyAnomaly.updateMany({
-          where: { reservationId, resolvedAt: null },
-          data: { resolvedAt: new Date(), resolvedBy: staffId, resolution: 'Ya se arregló con el negocio', resolutionKind: 'EXPLICADO' },
-        })
-      const EL_DE_150 = { amount: pesos(150), resolvedAt: null }
-      const LE_QUEDAN =
-        (monto: string, porque = 'no asististe') =>
-        (c: Reservation) =>
-          SE_QUEDA(porque)(c).replace('$300', monto)
+    /** Lo que le queda al negocio puede cambiar desde su propio Stripe, y Avoqado enterarse tarde: ahí no se le dice ninguna cifra. */
+    describe.each<[string, Devolucion['status'], boolean]>([
+      ['ya hechos', 'SUCCEEDED', false],
+      ['pendientes', 'PENDING', false],
+      ['ya hechos, y luego cambió de clase', 'SUCCEEDED', true],
+    ])('🔴 con $150 devueltos desde el Stripe del negocio, %s', (_como, status, cambia) => {
+      const lo = cambia ? 'clase' : 'cita'
 
-      it.each<[string, () => Extra, (id: string) => Promise<{ status: number }>, (c: Reservation) => object]>([
-        ['en «No asistió», «se los queda»', NO_ASISTIO, quedarse, c => ({ corto: [LE_QUEDAN('$150')(c)] })],
-        ['cancelada, «se los queda»', CANCELADA, quedarse, c => ({ corto: [LE_QUEDAN('$150', 'se canceló con menos de 2 h')(c)] })],
+      it.each<[string, (id: string) => Promise<{ status: number }>, (dia: string) => object]>([
         [
-          'cancelar ya empezada y quedárselos',
-          viva,
-          id => cancelar(id, 'KEEP'),
-          () => ({ deCancelar: ['Tu reservación quedó cancelada. El negocio se queda con los $150 porque la cita ya había empezado.'] }),
+          '«No se presentó» y se lo queda',
+          id => noVino(id, { deposit: 'KEEP' }),
+          dia => ({ corto: [`El negocio se queda con el depósito que pagaste por tu ${lo} del ${dia} porque no asististe.`] }),
         ],
         [
-          'cancelar ya empezada sin decidir',
-          viva,
+          'cancelar y quedárselo',
+          id => cancelar(id, 'KEEP'),
+          () => ({
+            deCancelar: [
+              `Tu reservación quedó cancelada. El negocio se queda con el depósito que pagaste porque la ${lo} ya había empezado.`,
+            ],
+          }),
+        ],
+        [
+          'cancelar sin decidir',
           id => cancelar(id),
           () => ({
-            deCancelar: ['ITEST D4 Venue canceló tu reservación. El negocio todavía no decide qué pasa con tus $150.'],
+            deCancelar: ['ITEST D4 Venue canceló tu reservación. El negocio todavía no decide qué pasa con el depósito que pagaste.'],
             whats: 1,
           }),
         ],
-      ])('🔴 devolvió $150 y %s, sin que corra la tarea: le dice $150, con UN caso', async (_caso, extra, toca, aviso) => {
-        const c = await mk({ ...extra(), ...CON_CORREO })
-        devolvio(c, [150])
+      ])('%s: ningún importe en lo que le llega, y su página dice los $300 que pagó', async (_caso, toca, aviso) => {
+        const enUnaClase = { depositAmount: pesos(300), cobroAceptado: cobro('300.00', '500.00') }
+        const { id: pagada, depositProcessorRef } = await (cambia ? clasePagada(enUnaClase) : mk(viva()))
+        porFuera.set(depositProcessorRef!, status)
+        await registrarDevolucionesPorFuera()
+        const suCaso = { reservationId: pagada, category: CATEGORIA_DEVUELTO_POR_FUERA }
+        expect(await prisma.moneyAnomaly.count({ where: suCaso })).toBe(status === 'PENDING' ? 0 : 1)
+        if (cambia) {
+          const { id: newClassSessionId } = await sesion(3)
+          await reservas.rescheduleClassReservation({
+            venueId: venueId!,
+            reservationId: pagada,
+            newClassSessionId,
+            rescheduledBy: staffId!,
+          })
+        }
+        const c = await prisma.reservation.update({
+          where: { id: cambia ? (await leer(pagada)).changedToReservationId! : pagada },
+          data: { ...EMPEZADA(), ...CON_CORREO },
+        })
+
         expect((await toca(c.id)).status).toBe(200)
-        expect(await leLlego()).toEqual({ ...NADA, ...aviso(c) })
-        expect(await casos(c.id)).toEqual([EL_DE_150])
-        await registrarDevolucionesPorFuera()
-        expect(await casos(c.id)).toEqual([EL_DE_150])
-
-        // El CLIENTE lee lo mismo en su página; el personal sigue viendo los $300 y el caso le dice qué pasó (hz:0e9fdf20:D6).
-        expect(await suPagina(c)).toMatchObject({ depositAmount: '150' })
-        expect(Number((await llamar('get', c.id)).body.depositAmount)).toBe(300)
-      })
-
-      it.each<[string, () => Extra, (id: string) => Promise<{ status: number }>, (c: Reservation) => object]>([
-        ['«se los queda»', NO_ASISTIO, quedarse, c => ({ corto: [TE_REGRESAMOS(c)] })],
-        [
-          'cancelar ya empezada sin decidir',
-          viva,
-          id => cancelar(id),
-          () => ({ deCancelar: ['ITEST D4 Venue canceló tu reservación. Te regresamos los $300 a tu tarjeta.'], whats: 1 }),
-        ],
-      ])(
-        '🔴 devolvió los $300 y %s, sin que corra la tarea: «Reembolsado», y no le dice que se los queda',
-        async (_caso, extra, toca, aviso) => {
-          const c = await mk({ ...extra(), ...CON_CORREO })
-          devolvio(c, [300])
-          expect((await toca(c.id)).status).toBe(200)
-          expect(await leLlego()).toEqual({ ...NADA, ...aviso(c) })
-          expect(await leer(c.id)).toMatchObject(DEVUELTO)
-          expect(provider.refund).not.toHaveBeenCalled()
-        },
-      )
-
-      it.each([
-        ['', false],
-        [', aunque una persona ya había cerrado su caso', true],
-      ])('🔴 devolvió $150 y no le llegaron%s: vuelve a decir $300', async (_caso, cerrado) => {
-        const c = await mk({ ...NO_ASISTIO(), ...CON_CORREO })
-        devolvio(c, [150])
-        await registrarDevolucionesPorFuera()
-        expect(await suPagina(c)).toMatchObject({ depositAmount: '150' })
-        if (cerrado) await cerrarloUnaPersona(c.id)
-        // Explicado por una persona, el dinero sí regresó.
-        expect(await suPagina(c)).toMatchObject({ depositAmount: '150' })
-
-        devolvio(c, [150, 'FAILED'])
-        expect((await quedarse(c.id)).status).toBe(200)
-        expect(await leLlego()).toEqual({ ...NADA, corto: [LE_QUEDAN('$300')(c)] })
+        expect(await leLlego()).toEqual({ ...NADA, ...aviso(elDia(c)) })
         expect(await suPagina(c)).toMatchObject({ depositAmount: '300' })
       })
+    })
 
-      it.each([
-        ['no se sabe de nada devuelto: le dice $300', false, '$300'],
-        ['la tarea ya lo había visto: le dice $150', true, '$150'],
-      ])('🔴 Stripe mudo y %s; la respuesta a RECEPCIÓN no lo espera', async (_caso, visto, monto) => {
-        const c = await mk({ ...NO_ASISTIO(), ...CON_CORREO })
-        if (visto) {
-          devolvio(c, [150])
-          await registrarDevolucionesPorFuera()
-        }
-        let rendirse!: (e: Error) => void
-        provider.listAccountRefunds.mockReset().mockReturnValue(new Promise((_, no) => (rendirse = no)))
-        expect((await quedarse(c.id)).status).toBe(200)
-        // Ya le contestó, con su propio plazo puesto, y Stripe sigue sin contestar.
-        for (const limite = Date.now() + 5_000; provider.listAccountRefunds.mock.calls.length === 0 && Date.now() < limite; )
-          await new Promise(sigue => setTimeout(sigue, 20))
-        expect(provider.listAccountRefunds.mock.calls).toEqual([
-          [
-            expect.anything(),
-            expect.objectContaining({ paymentIntentId: c.depositProcessorRef }),
-            expect.objectContaining({ timeoutMs: 20_000 }),
-          ],
-        ])
-        expect(emailService.sendDepositDecisionEmail).not.toHaveBeenCalled()
-        rendirse(new Error('Stripe no contestó'))
-        expect(await leLlego()).toEqual({ ...NADA, corto: [LE_QUEDAN(monto)(c)] })
+    it('una clase de 20 que se cancela y se devuelve: ni una llamada de más a Stripe', async () => {
+      const una = await clasePagada({ ...CON_CORREO, status: 'CONFIRMED' })
+      const { classSessionId, startsAt, endsAt, productId } = una
+      const enLaClase = { classSessionId, startsAt, endsAt, blockedEndsAt: endsAt, productId }
+      for (let i = 1; i < 20; i++) await mk({ ...PAGO_TODO(), ...CON_CORREO, depositAmount: pesos(250), ...enLaClase })
+      expect((await pide('post', `/api/v1/dashboard/venues/${venueId}/class-sessions/${classSessionId}/cancel`)).status).toBe(200)
+      expect(await leLlego()).toEqual({
+        corto: [],
+        deCancelar: Array(20).fill('ITEST D4 Venue canceló la clase. Te regresamos los $250 a tu tarjeta.'),
+        whats: 20,
       })
-
-      it.each<[string, () => Extra, string]>([
-        ['viva', viva, '150'],
-        ['sin decidir', NO_ASISTIO, '150'],
-        ['retenida', () => ({ ...NO_ASISTIO(), ...RETENIDO }), '150'],
-        ['con la devolución de Avoqado ya pedida', () => ({ ...CANCELADA(), ...PEDIDA() }), '300'],
-      ])('su página, %s, con $150 ya devueltos y sin nada devuelto; nunca le pregunta a Stripe', async (_caso, extra, dice) => {
-        const [conParte, sinNada] = [await mk(viva()), await mk(extra())]
-        devolvio(conParte, [150])
-        await registrarDevolucionesPorFuera()
-        await prisma.reservation.update({ where: { id: conParte.id }, data: extra() })
-        provider.listAccountRefunds.mockClear()
-        expect(await suPagina(conParte)).toMatchObject({ depositAmount: dice })
-        expect(await suPagina(sinNada)).toMatchObject({ depositAmount: '300' })
-        expect(provider.listAccountRefunds).not.toHaveBeenCalled()
-      })
-
-      it('una clase de 20 que se cancela y se devuelve: ni una llamada de más a Stripe', async () => {
-        const una = await clasePagada({ ...CON_CORREO, status: 'CONFIRMED' })
-        const { classSessionId, startsAt, endsAt, productId } = una
-        const enLaClase = { classSessionId, startsAt, endsAt, blockedEndsAt: endsAt, productId }
-        for (let i = 1; i < 20; i++) await mk({ ...PAGO_TODO(), ...CON_CORREO, depositAmount: pesos(250), ...enLaClase })
-        expect((await pide('post', `/api/v1/dashboard/venues/${venueId}/class-sessions/${classSessionId}/cancel`)).status).toBe(200)
-        expect(await leLlego()).toEqual({
-          corto: [],
-          deCancelar: Array(20).fill('ITEST D4 Venue canceló la clase. Te regresamos los $250 a tu tarjeta.'),
-          whats: 20,
-        })
-        const llamadas = Object.fromEntries(Object.entries(provider).map(([cual, f]) => [cual, f.mock.calls.length]))
-        expect(llamadas).toMatchObject({ refund: 20, listRefunds: 20, getRefund: 0, listAccountRefunds: 0 })
-      })
+      const llamadas = Object.fromEntries(Object.entries(provider).map(([cual, f]) => [cual, f.mock.calls.length]))
+      expect(llamadas).toMatchObject({ refund: 20, listRefunds: 20, getRefund: 0, listAccountRefunds: 0 })
     })
 
     it('cancelar la clase: a quien seguía, su correo de cancelar; a quien no asistió, el corto', async () => {

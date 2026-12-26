@@ -61,6 +61,6 @@ Reservaciones es para los negocios que tienen incluida esa función. Decidir qu�
 
 - Antes de pagar y en «Tu Reservación», su página le dice, por ejemplo: «Si cancelas con menos de 2 h o no asistes, el negocio puede quedarse con los $300.». Si *Perder depósito al cancelar* está apagado, sólo habla de no asistir.
 - Pasado tu plazo no puede cancelar ahí: lo haces tú.
-- Después lee «El negocio se quedó con tu depósito de $300.», «Devolución del depósito en proceso» o «El negocio todavía no decide qué pasa con tus $300.».
+- Después lee «El negocio se quedó con tu depósito.», «Devolución del depósito en proceso» o «El negocio todavía no decide qué pasa con tu depósito.».
 - También se le avisa por correo si se le devuelve o te lo quedas. Si no dejó correo, avísale tú.
-- Si ya le regresaste una parte desde tu Stripe, a él se le dice sólo lo que te queda: de $300, si le devolviste $150, lee $150. En tu panel la reservación sigue diciendo $300.
+- Si ya le regresaste una parte desde tu Stripe, lee lo mismo: que te quedas con el depósito que pagó, sin decirle cuánto. En tu panel la reservación sigue diciendo $300.
