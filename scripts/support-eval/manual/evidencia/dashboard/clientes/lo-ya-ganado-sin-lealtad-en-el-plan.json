@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/clientes/lo-ya-ganado-sin-lealtad-en-el-plan",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "86507868cf42e4ba77c979f8ca9262188fd64359",
+  "sourceRef": "052fdfda028bb8f3106ecda011250379669ca6d9",
   "version": "main",
   "pasos": [
     {
@@ -19,45 +19,45 @@
     {
       "paso": 1,
       "archivo": "src/pages/Loyalty/LoyaltySettings.tsx",
-      "linea": 665,
+      "linea": 669,
       "cita": "<LoGanadoCard />"
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 14,
+      "linea": 13,
       "cita": "\"label\": \"Usar puntos\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 19,
+      "linea": 18,
       "cita": "\"label\": \"Usar premios de la tarjeta de sellos\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 25,
+      "linea": 24,
       "cita": "\"off\": \"Listo: ya no se aceptan\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 24,
+      "linea": 23,
       "cita": "\"on\": \"Listo: tus clientes ya los pueden usar\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Loyalty/components/LoGanadoCard.tsx",
-      "linea": 42,
-      "cita": "!real.planIncludesLoyalty && toast({ title: t(real[campo] ? 'earned.toasts.on' : 'earned.toasts.off') })"
+      "linea": 56,
+      "cita": "} else if (!error || real[campo] === valor) toast({ title: t(real[campo] ? 'earned.toasts.on' : 'earned.toasts.off') })"
     }
   ],
   "permisos": [
     {
       "permiso": "loyalty:read",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 11579
+      "linea": 11643
     },
     {
       "permiso": "loyalty:update",
@@ -76,12 +76,17 @@
     {
       "ruta": "Problema: con el plan, o sin nada por usar, no sale",
       "archivo": "src/pages/Loyalty/components/LoGanadoCard.tsx",
-      "linea": 62
+      "linea": 65
     },
     {
       "ruta": "Problema: no se pudo leer",
       "archivo": "src/locales/es/loyalty.json",
       "linea": 9
+    },
+    {
+      "ruta": "Problema: el plan se acaba de reactivar",
+      "archivo": "src/locales/es/loyalty.json",
+      "linea": 10
     },
     {
       "ruta": "Problema: quien nunca ganó recibe el aviso del plan",

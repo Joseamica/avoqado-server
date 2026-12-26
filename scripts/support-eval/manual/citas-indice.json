@@ -13358,7 +13358,7 @@
     "avoqado-web-dashboard:avoqado-server/src/middlewares/lealtadOLoGanado.middleware.ts": [
       {
         "pagina": "dashboard/clientes/lo-ya-ganado-sin-lealtad-en-el-plan",
-        "sourceRef": "86507868cf42e4ba77c979f8ca9262188fd64359"
+        "sourceRef": "052fdfda028bb8f3106ecda011250379669ca6d9"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/middlewares/permisoDeReembolso.middleware.ts": [
@@ -13428,7 +13428,7 @@
       },
       {
         "pagina": "dashboard/clientes/lo-ya-ganado-sin-lealtad-en-el-plan",
-        "sourceRef": "86507868cf42e4ba77c979f8ca9262188fd64359"
+        "sourceRef": "052fdfda028bb8f3106ecda011250379669ca6d9"
       },
       {
         "pagina": "dashboard/clientes/ver-o-ajustar-puntos-de-un-cliente",
@@ -14422,7 +14422,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/loyalty/loGanado.service.ts": [
       {
         "pagina": "dashboard/clientes/lo-ya-ganado-sin-lealtad-en-el-plan",
-        "sourceRef": "86507868cf42e4ba77c979f8ca9262188fd64359"
+        "sourceRef": "052fdfda028bb8f3106ecda011250379669ca6d9"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/loyalty/vencimientoDePuntos.ts": [
@@ -16024,7 +16024,7 @@
       },
       {
         "pagina": "dashboard/clientes/lo-ya-ganado-sin-lealtad-en-el-plan",
-        "sourceRef": "86507868cf42e4ba77c979f8ca9262188fd64359"
+        "sourceRef": "052fdfda028bb8f3106ecda011250379669ca6d9"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/menu.json": [
@@ -16446,7 +16446,7 @@
       },
       {
         "pagina": "dashboard/clientes/lo-ya-ganado-sin-lealtad-en-el-plan",
-        "sourceRef": "86507868cf42e4ba77c979f8ca9262188fd64359"
+        "sourceRef": "052fdfda028bb8f3106ecda011250379669ca6d9"
       },
       {
         "pagina": "dashboard/clientes/ver-o-ajustar-puntos-de-un-cliente",
@@ -17278,7 +17278,7 @@
       },
       {
         "pagina": "dashboard/clientes/lo-ya-ganado-sin-lealtad-en-el-plan",
-        "sourceRef": "86507868cf42e4ba77c979f8ca9262188fd64359"
+        "sourceRef": "052fdfda028bb8f3106ecda011250379669ca6d9"
       }
     ],
     "avoqado-web-dashboard:src/pages/Loyalty/WalletCardDesigner.tsx": [
@@ -17290,7 +17290,7 @@
     "avoqado-web-dashboard:src/pages/Loyalty/components/LoGanadoCard.tsx": [
       {
         "pagina": "dashboard/clientes/lo-ya-ganado-sin-lealtad-en-el-plan",
-        "sourceRef": "86507868cf42e4ba77c979f8ca9262188fd64359"
+        "sourceRef": "052fdfda028bb8f3106ecda011250379669ca6d9"
       }
     ],
     "avoqado-web-dashboard:src/pages/Loyalty/components/ReglasDeSellos.tsx": [
