@@ -895,7 +895,7 @@ describe('lo que no es de mesa sigue igual', () => {
     const liga = cambiar({ body: await prisma.reservation.findUniqueOrThrow({ where: { id: suya.body.id } }) })
     const ap = await liga.apartar(iso(18))
     const r = await liga.mover(iso(18), ap.body.holdId)
-    expect([r.status, r.body.message]).toEqual([409, `Mesa tiene conflicto con reservacion ${otra.body.confirmationCode}`])
+    expect([r.status, r.body.message]).toEqual([409, `Mesa tiene conflicto con reservación ${otra.body.confirmationCode}`])
   })
 
   it('en un restaurante que vende un evento, reservarlo no pide mesa', async () => {
