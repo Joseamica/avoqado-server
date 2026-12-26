@@ -949,6 +949,14 @@
       "cantidad": 1,
       "nota": "Lo de afuera al retorno (R65 b, repetirNoDuplica): postingId, orderIdForReferral."
     },
+    "src/services/dashboard/reembolsoEnVariosCobros.service.ts#previewRefund": {
+      "etiqueta": "previewRefund",
+      "cantidad": 1
+    },
+    "src/services/dashboard/reembolsoEnVariosCobros.service.ts#refundPayment": {
+      "etiqueta": "refundPayment",
+      "cantidad": 1
+    },
     "src/services/dashboard/refund.dashboard.service.ts#issueRefund": {
       "etiqueta": "issueRefund",
       "cantidad": 1
