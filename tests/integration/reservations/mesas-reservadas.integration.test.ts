@@ -27,6 +27,12 @@ const reservar = (tableId: string, desde: number, duration: number) =>
 
 async function limpiar() {
   if (!organizationId) return
+  const deEsta = { where: { venue: { organizationId } } }
+  await prisma.reservation.deleteMany(deEsta)
+  await prisma.table.deleteMany(deEsta)
+  await prisma.area.deleteMany(deEsta)
+  await prisma.product.deleteMany(deEsta)
+  await prisma.menuCategory.deleteMany(deEsta)
   await prisma.venue.deleteMany({ where: { organizationId } })
   await prisma.organization.deleteMany({ where: { id: organizationId } })
 }
