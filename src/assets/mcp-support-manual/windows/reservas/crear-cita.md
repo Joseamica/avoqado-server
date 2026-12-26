@@ -37,6 +37,13 @@ keywords:
   - sin actualizar desde
   - no aparece una cita nueva en el calendario
   - no encuentro a un cliente
+  - reservar mesa sin servicio
+  - no tengo servicios y no me deja reservar
+  - crear reserva
+  - registrar sin reserva
+  - la mesa sale ocupada
+  - qué mesas están libres a esa hora
+  - no me deja poner la mesa en la reserva
   - no me sale la alumna al buscar
   - buscar cliente no lo encuentra
 ---
@@ -47,9 +54,9 @@ keywords:
 
 ## Pasos
 
-1. En *Calendario*, toca el botón *Crear* (el +) o un horario libre, y luego *Crear cita*.
+1. En *Calendario*, toca el botón *Crear* (el +) o un horario libre, y luego *Crear cita* (en restaurantes, bares y cafeterías, desde la versión 2.25.88, *Crear reserva*).
 2. Toca *Seleccionar cliente* y elige al cliente.
-3. Toca *Seleccionar servicio* y elige el servicio.
+3. Toca *Seleccionar servicio* y elige el servicio. Para reservar una mesa no hace falta: ahí dice *Servicio (opcional)*.
 4. En *Fecha y hora*, elige el día y un horario disponible; si hace falta, completa los *Detalles*.
 5. Toca *Crear*: sale «¡Reserva creada!».
 
@@ -59,9 +66,11 @@ keywords:
 - «50 de 120: escribe más para afinar»: hay más personas con ese texto. Escribe también su apellido o su teléfono.
 - «Sin conexión: buscando sólo entre los clientes guardados en este aparato» o «No se pudo buscar en el servidor: mostrando sólo los clientes guardados en este aparato»: que no salga no quiere decir que no exista. Búscalo otra vez cuando vuelva el internet.
 - Si *Crear* no se prende, arriba dice qué falta, por ejemplo «Elige el cliente y el servicio para crear la cita».
+- Reservar mesa sin elegir servicio: se puede desde la versión 2.25.88 en restaurantes, bares y cafeterías, y en otros negocios que tengan mesas y no ofrezcan servicios ni clases. La mesa se aparta el tiempo que dicen los ajustes de reservaciones; si al tocar *Crear* sale «No pudimos ver cuánto tiempo apartar. Toca «Crear» otra vez.», el internet está lento: tócalo otra vez. Si ya habías elegido un servicio, en *Servicio* toca *Sin servicio*. En una versión anterior *Crear* no se prende sin servicio: actualiza la app; mientras, haz la reserva desde el panel. En estéticas, spas, gimnasios y consultorios el servicio siempre es obligatorio.
 - Si sale «Horario lleno», *Sobre-agendar* la agenda de todos modos.
+- Elegir mesa, en *Detalles*: desde la versión 2.25.88 cada mesa dice para cuántas personas es («Mesa 3 · 4 personas»), y las que otra reserva necesita a esa hora salen al final con «Ocupada». Si eliges una de ésas sale «Mesa 5 la necesita otra reserva en ese horario. Elige otra o «Sin mesa».»: si ya está puesta en otra reserva, no se guarda. Sólo se miran reservas: una mesa con gente sentada que no reservó no sale «Ocupada». «No sabemos qué mesas están ocupadas a esa hora.» sale cuando no se pudo preguntar, por ejemplo sin internet: revísalo en el *Calendario*. Si en vez de las mesas sale «No pudimos cargar las mesas.», el internet falló al abrir la pantalla: toca *Reintentar*; también puedes guardar «Sin mesa» y ponérsela después en *Editar*. En una versión anterior salen todas las mesas sin decirlo: actualiza la app.
 - Si aparece «Este servicio no tiene profesionistas configurados…», asígnalos desde el panel antes de crear la cita.
-- Desde la versión 2.25.76, si esa persona (el mismo cliente, o el mismo teléfono aunque esté escrito con espacios) ya tiene una cita pendiente, confirmada o con la llegada ya marcada a esa misma hora y con ese mismo servicio, sale «Puede que esta cita ya exista» con «Ya hay una cita de <nombre> el <día> a las <hora> (<folio>).» y no se crea otra. *Ver la cita* abre la que ya existe; si venías de *Promover* en la lista de espera, esa entrada se queda «Esperando»: si es la misma persona, toca *Quitar* en su fila. *Crear otra* la crea de todos modos (por ejemplo, para otra persona que usa la misma ficha).
+- Desde la versión 2.25.76, si esa persona (el mismo cliente, o el mismo teléfono aunque esté escrito con espacios) ya tiene una cita pendiente, confirmada o con la llegada ya marcada a esa misma hora y con ese mismo servicio, sale «Puede que esta cita ya exista» con «Ya hay una cita de <nombre> el <día> a las <hora> (<folio>).» y no se crea otra. *Ver la cita* abre la que ya existe; si venías de *Promover* en la lista de espera, esa entrada se queda «Esperando»: si es la misma persona, toca *Quitar* en su fila. *Crear otra* la crea de todos modos (por ejemplo, para otra persona que usa la misma ficha). Desde la versión 2.25.88 también avisa al reservar una mesa sin servicio, y en restaurantes, bares y cafeterías dice «reserva» en vez de «cita».
 - Desde la versión 2.25.88, si el *Calendario* no se pudo leer, lo dice en lugar de salir vacío. En una versión anterior sale en blanco, como si no hubiera citas: actualiza la app.
   - «No tienes permiso para ver el calendario»: a tu puesto le falta la casilla *Ver reservaciones*. Si dice «Pide a un gerente su PIN para verlo.», toca *Pedir PIN de gerente* y que un gerente ponga el suyo: ves lo que está en pantalla, y al cambiar de día o de semana lo vuelve a pedir. Si dice «Pídeselo a tu gerente.», este negocio no usa el PIN de gerente. Para verlo siempre, un administrador marca *Ver reservaciones* en tu puesto, en el panel, en *Configuración*, *Roles y permisos*.
   - «Sin conexión»: se carga solo cuando vuelve el internet, o toca *Reintentar*. El día que ya habías visto se queda en pantalla.
@@ -76,4 +85,4 @@ keywords:
 - Si la conexión falla justo en ese momento, sale «No sabemos si se creó» con «Sin conexión: no sabemos si se creó. Toca «Crear» otra vez cuando regrese el internet: no se duplica.». Al tocar *Entendido*, el formulario se queda con todo lo que escribiste: cuando vuelva el internet toca *Crear* otra vez; si la primera sí se había creado, sale la misma cita y no una segunda.
 - Si cambiaste algo del formulario antes de volver a tocar *Crear* y la primera sí se había creado, sale «Revisa la agenda» con «Ya se había mandado con otros datos: revisa la agenda antes de crearla otra vez.»: búscala en *Calendario* y corrígela ahí en vez de crear otra.
 - Mientras ese formulario siga abierto, *Crear* vuelve a decir «Ya se había mandado con otros datos…»: para hacer otra cita distinta, cierra el formulario y abre uno nuevo.
-- En una versión anterior a la 2.25.76, sin internet sale «Sin conexión: … al volver el internet.» (o «Guardado sin conexión» al crear o editar): el cambio quedó guardado en el computadora para mandarse después. Al actualizar, lo que haya quedado guardado así ya no se manda solo: sale en *Operaciones por revisar* con «Se guardó sin internet en una versión anterior: revisa la reserva y repítelo si hace falta.»; si era una cita nueva, dice «Era para <nombre> · <día/mes hora>» y «Pudo haberse creado: búscala en la agenda y, si no aparece, agéndala de nuevo.». Búscala en *Calendario*, créala otra vez sólo si no aparece, y descarta la fila.
+- En una versión anterior a la 2.25.76, sin internet sale «Sin conexión: … al volver el internet.» (o «Guardado sin conexión» al crear o editar): el cambio quedó guardado en la computadora para mandarse después. Al actualizar, lo que haya quedado guardado así ya no se manda solo: sale en *Operaciones por revisar* con «Se guardó sin internet en una versión anterior: revisa la reserva y repítelo si hace falta.»; si era una cita nueva, dice «Era para <nombre> · <día/mes hora>» y «Pudo haberse creado: búscala en la agenda y, si no aparece, agéndala de nuevo.». Búscala en *Calendario*, créala otra vez sólo si no aparece, y descarta la fila.
