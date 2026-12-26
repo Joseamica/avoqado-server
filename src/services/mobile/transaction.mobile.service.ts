@@ -28,7 +28,8 @@ import { leerReparto } from '../shared/repartoDescuento'
 import { copiaGuardada } from '../shared/lineasDelTicket'
 import { fotocopiaDelRecibo } from '../shared/fotocopiaDelRecibo'
 import { nombresDeLosCombos } from '../shared/combosDelRecibo'
-import { seDevuelveEnTerminal, sePuedeEscogerComoDevolver } from '../tpv/terminalRefundTarget'
+import { esTarjetaDePedidoEnLinea } from '../online-ordering/card/guards'
+import { quienDevuelve, seDevuelveEnTerminal, sePuedeEscogerComoDevolver } from '../tpv/terminalRefundTarget'
 import { isGiftCardTenderKind } from '../giftCards/giftCardTender'
 import { mensajeDelPagoEnLinea, isReservationPrepaymentTenderKind } from '../reservation/reservationPrepaymentPredicates'
 import { exchangeDetailFields } from '../exchanges/exchangeDetail'
@@ -313,6 +314,7 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
       authorizationNumber: true,
       createdAt: true,
       processorData: true,
+      processorId: true,
       orderId: true,
       processedBy: {
         select: {
@@ -479,6 +481,12 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
     hasOtherPayments: (payment.order?._count?.payments ?? 0) > 1,
     // Aditivo (30-sep-2026): ¿el cajero puede escoger con qué devolver? Misma regla que valida el reembolso.
     canChooseRefundMethod: sePuedeEscogerComoDevolver(cobroParaDevolver),
+    // Aditivo (hz:801a9cf9:D5): quién le regresa el dinero al cliente (la app de reparto, Pedidos en línea o la gaveta); null = la cajera
+    // por fuera, como siempre. Va aparte de `refundBlockedReason`, que en las apps instaladas también apaga «Cambio».
+    refundReturnedBy: quienDevuelve(
+      cobroParaDevolver,
+      await esTarjetaDePedidoEnLinea(prisma, { venueId, orderId: payment.orderId, processorId: payment.processorId }),
+    ),
     // Aditivo (tarjetas de regalo, 1a): la devolución de este cobro regresa al saldo de la tarjeta (las apps 1b lo dicen así).
     refundToGiftCardBalance: isGiftCardTenderKind(payment.tenderType?.systemKind),
     // Aditivo (hz:d97109a2:D1): la marca de la lista, para que el detalle y la reimpresión digan «Tarjeta de regalo», no «Otro».

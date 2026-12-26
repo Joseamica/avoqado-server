@@ -225,6 +225,22 @@ export function sinSaldoAFavorPorque(payment: CobroParaDevolver): string | null 
   return null
 }
 
+/**
+ * hz:801a9cf9:D5 · ¿Quién le regresa el dinero al cliente, si no es la cajera por fuera? Viaja en el detalle del cobro (`refundReturnedBy`)
+ * para que la caja no le pida entregar un dinero que devuelve otro:
+ *  · `ONLINE_ORDERS`: la tarjeta de un pedido en línea; la caja no lo puede reembolsar (`esTarjetaDePedidoEnLinea`);
+ *  · `CASH_DRAWER`: sale de la gaveta y el corte lo descuenta solo;
+ *  · `DELIVERY_APP`: lo cobró la app de reparto, y ella lo devuelve.
+ * `null` = lo de siempre. El panel sigue el mismo criterio (hz:866db0a4:D2).
+ */
+export type QuienDevuelve = 'DELIVERY_APP' | 'ONLINE_ORDERS' | 'CASH_DRAWER'
+
+export function quienDevuelve(payment: CobroParaDevolver, esTarjetaDePedido: boolean): QuienDevuelve | null {
+  if (esTarjetaDePedido) return 'ONLINE_ORDERS'
+  if (paymentCountsAsDrawerCash(payment)) return 'CASH_DRAWER'
+  return payment.source === 'DELIVERY_PLATFORM' ? 'DELIVERY_APP' : null
+}
+
 /** El rechazo de «Sólo saldo a favor» al devolver a la tarjeta (código STORE_CREDIT_ONLY). */
 export const MENSAJE_SOLO_SALDO =
   'Este negocio devuelve sólo como saldo a favor. Usa Reembolso → Saldo a favor, o marca que es por defecto o cobro por error.'

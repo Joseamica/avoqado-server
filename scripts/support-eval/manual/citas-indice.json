@@ -1176,7 +1176,7 @@
       },
       {
         "pagina": "android/reembolsos/reembolsar-venta",
-        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
       },
       {
         "pagina": "android/reportes/dia-de-negocio",
@@ -1316,7 +1316,7 @@
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
-        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
       },
       {
         "pagina": "windows/reportes/dia-de-negocio",
@@ -3440,7 +3440,7 @@
       },
       {
         "pagina": "android/reembolsos/reembolsar-venta",
-        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
       },
       {
         "pagina": "android/reportes/dia-de-negocio",
@@ -3604,7 +3604,7 @@
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
-        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
       },
       {
         "pagina": "windows/reportes/dia-de-negocio",
@@ -8200,11 +8200,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/data/model/RefundSubmitRules.kt": [
       {
         "pagina": "android/reembolsos/reembolsar-venta",
-        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
-        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/data/model/TransactionModels.kt": [
@@ -8213,12 +8213,20 @@
         "sourceRef": "7d6ae5220613c443e2a39336672e5baa336ab036"
       },
       {
+        "pagina": "android/reembolsos/reembolsar-venta",
+        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
+      },
+      {
         "pagina": "android/reservas/atender-una-cita",
         "sourceRef": "7d6ae5220613c443e2a39336672e5baa336ab036"
       },
       {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
         "sourceRef": "7d6ae5220613c443e2a39336672e5baa336ab036"
+      },
+      {
+        "pagina": "windows/reembolsos/reembolsar-venta",
+        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
@@ -8242,7 +8250,7 @@
       },
       {
         "pagina": "android/reembolsos/reembolsar-venta",
-        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
       },
       {
         "pagina": "windows/clientes/crear-cliente",
@@ -8250,7 +8258,7 @@
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
-        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionDetailSheet.kt": [
@@ -8276,7 +8284,7 @@
       },
       {
         "pagina": "android/reembolsos/reembolsar-venta",
-        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
       },
       {
         "pagina": "windows/clientes/agregar-cliente-a-una-venta-cobrada",
@@ -8300,7 +8308,7 @@
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
-        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionsScreen.kt": [
@@ -8314,7 +8322,7 @@
       },
       {
         "pagina": "android/reembolsos/reembolsar-venta",
-        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
@@ -8326,7 +8334,7 @@
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
-        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionsViewModel.kt": [
@@ -8336,7 +8344,7 @@
       },
       {
         "pagina": "android/reembolsos/reembolsar-venta",
-        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
       },
       {
         "pagina": "windows/clientes/agregar-cliente-a-una-venta-cobrada",
@@ -8344,7 +8352,7 @@
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
-        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/ExchangeBottomBar.kt": [
@@ -8464,7 +8472,7 @@
       },
       {
         "pagina": "android/reembolsos/reembolsar-venta",
-        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
@@ -8476,7 +8484,7 @@
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
-        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
       }
     ],
     "avoqado-android:avoqado-booking-widget/src/order/i18n/es.json": [
@@ -8968,7 +8976,7 @@
       },
       {
         "pagina": "android/reembolsos/reembolsar-venta",
-        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
       },
       {
         "pagina": "android/reportes/dia-de-negocio",
@@ -9200,7 +9208,7 @@
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
-        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
       },
       {
         "pagina": "windows/reportes/dia-de-negocio",
@@ -9424,11 +9432,11 @@
     "avoqado-android:avoqado-server/src/services/dashboard/refund.dashboard.service.ts": [
       {
         "pagina": "android/reembolsos/reembolsar-venta",
-        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
-        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
       }
     ],
     "avoqado-android:avoqado-server/src/services/dashboard/reservation.dashboard.service.ts": [
@@ -9468,11 +9476,11 @@
     "avoqado-android:avoqado-server/src/services/fiscal/cobradoDeLaOrden.ts": [
       {
         "pagina": "android/reembolsos/reembolsar-venta",
-        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
-        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
       }
     ],
     "avoqado-android:avoqado-server/src/services/giftCards/giftCardCancel.service.ts": [

@@ -23,7 +23,8 @@ const MOTIVOS_DEL_PANEL = new Set<string>(['RETURNED_GOODS', 'ACCIDENTAL_CHARGE'
 export async function issueRefund(req: Request, res: Response, next: NextFunction) {
   try {
     const { venueId, paymentId } = req.params
-    const { amount, items, restockItemIds, reason, note, tipRefundCents, idempotencyKey, parts, covers, devolucionesVistas } = req.body ?? {}
+    const { amount, items, restockItemIds, reason, note, tipRefundCents, idempotencyKey, parts, covers, devolucionesVistas } =
+      req.body ?? {}
 
     const hasItems = Array.isArray(items) && items.length > 0
     if (!vieneAusente(amount) && !esCantidadPositivaEnCentavos(amount)) {
