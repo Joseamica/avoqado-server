@@ -254,7 +254,9 @@ describe('set_stock_by_code', () => {
         expectedSourceFingerprint: 'la-de-la-vista-previa',
       }),
     )
-    expect(out).toMatchObject({ ok: false, stale: true, needsInput: true })
+    // Y dice qué quedó fuera (Codex r5 #7).
+    expect(out).toMatchObject({ ok: false, stale: true, needsInput: true, applied: 0, notFound: ['ARCHIVADO-EN-MEDIO'] })
+    expect(out.message).toContain('Quedaron fuera: sin encontrar 1')
   })
 
   it('si nada cambia y nada está ligado a Shopify: ok sin pedir confirmación, cuántos ya tenían esa existencia y qué quedó fuera', async () => {
@@ -553,7 +555,14 @@ describe('set_stock_by_code', () => {
       .mockResolvedValueOnce([filaProducto({ id: 'p1', sku: 'MAILEN-M', stock: 3 })])
     const out = await confirmar({ venueId: 'v1', items: [{ code: 'MAILEN-M', quantity: 5 }] })
     // Ningún campo manda a «confirmar» otra vez: el mensaje pide revisar los conteos y restar la venta antes.
-    expect(out).toEqual({ ok: false, stale: true, needsInput: true, error: EXISTENCIA_VIEJA_ERROR, message: EXISTENCIA_VIEJA })
+    expect(out).toMatchObject({
+      ok: false,
+      stale: true,
+      needsInput: true,
+      applied: 0,
+      error: EXISTENCIA_VIEJA_ERROR,
+      message: EXISTENCIA_VIEJA,
+    })
     expect(JSON.stringify(out)).not.toContain('confírmala')
     expect(mockCreateCount).not.toHaveBeenCalled()
   })
@@ -564,7 +573,14 @@ describe('set_stock_by_code', () => {
       .mockResolvedValueOnce([filaProducto({ id: 'p1', sku: 'MAILEN-M', stock: 5 })])
       .mockResolvedValueOnce([filaProducto({ id: 'p1', sku: 'MAILEN-M', stock: 5, lastCountedAt: new Date('2026-10-14T18:01:00.000Z') })])
     const out = await confirmar({ venueId: 'v1', items: [{ code: 'MAILEN-M', quantity: 9 }] })
-    expect(out).toEqual({ ok: false, stale: true, needsInput: true, error: EXISTENCIA_VIEJA_ERROR, message: EXISTENCIA_VIEJA })
+    expect(out).toMatchObject({
+      ok: false,
+      stale: true,
+      needsInput: true,
+      applied: 0,
+      error: EXISTENCIA_VIEJA_ERROR,
+      message: EXISTENCIA_VIEJA,
+    })
     expect(mockCreateCount).not.toHaveBeenCalled()
   })
 
@@ -573,7 +589,14 @@ describe('set_stock_by_code', () => {
     mockProductFindMany.mockResolvedValue([filaProducto({ id: 'p1', sku: 'MAILEN-M', stock: 7 })])
     mockLinkFindMany.mockResolvedValueOnce([pareja('p1', 2)]).mockResolvedValueOnce([pareja('p1', 1)])
     const out = await confirmar({ venueId: 'v1', items: [{ code: 'MAILEN-M', quantity: 9 }] })
-    expect(out).toEqual({ ok: false, stale: true, needsInput: true, error: EXISTENCIA_VIEJA_ERROR, message: EXISTENCIA_VIEJA })
+    expect(out).toMatchObject({
+      ok: false,
+      stale: true,
+      needsInput: true,
+      applied: 0,
+      error: EXISTENCIA_VIEJA_ERROR,
+      message: EXISTENCIA_VIEJA,
+    })
     expect(mockCreateCount).not.toHaveBeenCalled()
   })
 

@@ -7,7 +7,6 @@ CREATE TABLE "mcp_confirmation_receipts" (
     "orgId" TEXT NOT NULL,
     "toolName" TEXT NOT NULL,
     "changeHash" TEXT NOT NULL,
-    "targetHash" TEXT,
     "outcome" TEXT,
     "response" BYTEA,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,

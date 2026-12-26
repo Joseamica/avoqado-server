@@ -4,7 +4,7 @@ import type { McpScope } from './scope'
 import { ScopeError } from './errors'
 import { text } from './respond'
 import { CONFIRMATION_TTL, issueConfirmation, validConfirmation } from './confirmation'
-import { aplicarUnaVez, avisoDeCambioRepetido, huellaDelCambio, huellaDelDestino } from './confirmationReceipt'
+import { aplicarUnaVez, avisoDeCambioRepetido, huellaDelCambio } from './confirmationReceipt'
 import { DIRECTORY_TOOLS, type McpProfile } from './directory/catalog'
 import { DIRECTORY_DESCRIPTIONS } from './directory/descriptions'
 import { redactDirectoryResult } from './directory/redact'
@@ -704,15 +704,6 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
         if (!vigente && !(vencida && CONTESTAN_SU_RECIBO.has(name))) return pideOtraVistaPrevia()
         const result = structureToolResult(await run(vencida ? { ...input, confirmacionVencida: true } : input, ...args.slice(1)))
         const data = result.structuredContent.data as Record<string, unknown> | null
-        // Quien perdió la respuesta puede pedir otra vista previa en vez de repetir: se le dice que ese mismo cambio ya se confirmó, también si
-        // por eso mismo la vista previa ya no se puede (se acabó, ya no está…). Se lee DESPUÉS de la vista previa: antes, callaría lo que se
-        // aplicó mientras se armaba.
-        const cambio = huellaDelCambio(scope, name, intent)
-        const destino = huellaDelDestino(intent, data)
-        const noAplico =
-          input.confirm !== true && result.structuredContent.status !== 'success' && data !== null && typeof data === 'object'
-        const avisoDeRepeticion =
-          noAplico && !reconoceLaRepeticion(name, { ...data, ...intent }) ? await avisoDeCambioRepetido(scope, cambio, destino) : null
         if (data?.requiresConfirmation === true && input.confirm !== true) {
           // Existing previews can supply concurrency fields that were unknown on the first call.
           // Bind those exact values as well, rather than invalidating an otherwise correct confirmation.
@@ -797,12 +788,16 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
             // Con la entrada de ESTE perfil: lo que el certificado no acepta se descarta al confirmar y la firma ya no casaría (hz:5e629f81:D4).
             if (inputSchema?.[field] && presente) confirmationArguments[field] = data[field]
           }
+          // Quien perdió la respuesta puede pedir otra vista previa en vez de repetir: se le dice que ese mismo cambio ya se confirmó. Se lee
+          // DESPUÉS de la vista previa: antes, callaría lo que se aplicó mientras se armaba.
+          const cambio = huellaDelCambio(scope, name, confirmationArguments)
+          const avisoDeRepeticion = reconoceLaRepeticion(name, confirmationArguments) ? null : await avisoDeCambioRepetido(scope, cambio)
           return structureToolResult(
             text({
               ...(avisoDeRepeticion ? { avisoDeRepeticion } : {}),
               ...data,
               confirmationArguments,
-              confirmationToken: issueConfirmation(scope, name, confirmationArguments, cambio, destino),
+              confirmationToken: issueConfirmation(scope, name, confirmationArguments, cambio),
               expiresInSeconds: CONFIRMATION_TTL,
               confirmationInstruction:
                 (avisoDeRepeticion ? `${avisoDeRepeticion} ` : '') +
@@ -810,7 +805,7 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
             }),
           )
         }
-        return avisoDeRepeticion ? structureToolResult(text({ avisoDeRepeticion, ...data })) : result
+        return result
       },
     )
     if (!granted()) tool.disable()

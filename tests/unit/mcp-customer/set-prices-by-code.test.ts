@@ -119,7 +119,8 @@ describe('set_prices_by_code', () => {
         expectedSourceFingerprint: 'la-de-la-vista-previa',
       }),
     )
-    expect(out).toMatchObject({ ok: false, stale: true, needsInput: true })
+    expect(out).toMatchObject({ ok: false, stale: true, needsInput: true, applied: 0, notFound: ['ARCHIVADO-EN-MEDIO'] })
+    expect(out.message).toContain('Quedaron fuera: sin encontrar 1')
   })
 
   it('si nada cambia, contesta ok sin pedir confirmación: cuántos ya tenían ese precio y qué quedó fuera', async () => {
