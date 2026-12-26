@@ -831,9 +831,12 @@ async function ajustarUnaVez(
       createdBy: staffId,
       alRevisar: revisar,
     })
-    // Lo que quedó lo dice la propia salida. Releer aquí, con la salida ya guardada, podía fallar: un 500, lo repetían y salía dos veces
+    // La salida ya quedó guardada: si releer falla, se contesta con lo que ella dijo. Un 500 haría que la repitieran y saliera dos veces
     // (hz:5b427945:D1, Codex código r1 #1).
-    updatedRawMaterial = { ...rawMaterial, currentStock: salidas[salidas.length - 1].newStock }
+    updatedRawMaterial = (await prisma.rawMaterial.findUnique({ where: { id: rawMaterialId } }).catch(() => null)) ?? {
+      ...rawMaterial,
+      currentStock: salidas[salidas.length - 1].newStock,
+    }
   }
   // Handle stock additions by creating a new batch
   else if (data.quantity > 0) {
