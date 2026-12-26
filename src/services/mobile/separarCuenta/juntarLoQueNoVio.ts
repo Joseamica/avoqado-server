@@ -126,9 +126,9 @@ async function casoDeLaDuda(
     expectedState: { orderId: target.id, orderNumber: target.orderNumber, total: target.total.toFixed(2) },
     observedState: {
       motivo:
-        'Entró un cobro que no dice qué cuenta vio quien cobró. Su importe cuadra con las cuentas juntas y por eso se juntaron. Compara los ' +
-        'cobros y el ticket con estos productos, y las operaciones por revisar de ese aparato: si una era de esta cuenta y no entró, puede ' +
-        'faltar cobrarla.',
+        'No se supo qué cuenta vio quien cobró: estas dos se juntaron tomando como referencia el importe que vio. Puede faltar o sobrar ' +
+        'dinero. Compara los cobros y el ticket con estos productos, y busca entre las operaciones por revisar de ese aparato una que sea ' +
+        'de esta cuenta y no haya entrado.',
       importeQueVio: (loQueVio.cents / 100).toFixed(2),
       cuentaSeparada: source.orderNumber,
       cuentaSeparadaId: source.id,

@@ -1406,6 +1406,9 @@ describe('Cobraron la cuenta completa sin saber que otro aparato ya la había se
     await ronda(m.venueId, m.orderId, ['Café', 35])
     await paga(m, 24_750)
     expect([await quedo(m.orderId), await quedo(nueva)]).toEqual([{ vale: 282.15, cobrado: 247.5, pide: 34.65 }, 'juntada'])
+    // El caso no puede decir que cuadra: aquí todavía falta el Café (Codex r5).
+    const [{ observedState }] = await casos(m)
+    expect(observedState).toMatchObject({ motivo: expect.stringMatching(/^(?!.*(cuadra|coincid)).*Puede faltar o sobrar dinero/) })
   })
 
   it.each(COLAS)(
