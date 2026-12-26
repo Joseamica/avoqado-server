@@ -258,6 +258,7 @@ export async function transferVenue(req: Request, res: Response, next: NextFunct
             },
             update: {
               isActive: true,
+              leftAt: null,
             },
           })
         }
