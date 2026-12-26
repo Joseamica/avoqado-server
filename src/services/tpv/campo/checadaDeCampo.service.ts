@@ -72,11 +72,11 @@ export const yaTieneSalida = (clockOutTime: Date | null) =>
   )
 
 /**
- * La entrada de la que habla una salida o un descanso del POS que no la nombra: la última de la persona en ESA sucursal que ya había empezado
+ * La entrada de la que habla una salida del POS que no la nombra: la última de la persona en ESA sucursal que ya había empezado
  * a esa hora, si sigue abierta o si la cerró el sistema y la hora todavía es del mismo turno. Si no, ninguna: puede venir en camino desde
  * otra caja, y adivinar estiraría el turno de otro día o cerraría el que empezó segundos después (Codex c5 #2, c6 #2).
  */
-export async function entradaDelTurno(tx: Prisma.TransactionClient, q: Quien, hora: Date): Promise<string | null> {
+async function entradaDelTurno(tx: Prisma.TransactionClient, q: Quien, hora: Date): Promise<string | null> {
   const e = await tx.timeEntry.findFirst({
     where: { staffId: q.staffId, venueId: q.venueId, clockInTime: { lte: hora } },
     orderBy: { clockInTime: 'desc' },

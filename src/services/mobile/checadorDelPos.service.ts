@@ -18,7 +18,7 @@ import prisma from '../../utils/prismaClient'
 import { logAction } from '../dashboard/activity-log.service'
 import { decodificarSelfie, guardarSelfieDeEntrada } from '../dashboard/fotoDeEntrada'
 import { deletePrivateFile } from '../privateStorage.service'
-import { horaDelToque, horaPorEdad, llegadaDeLaPeticion, marcaCreible } from '../shared/horaRealDelAparato'
+import { horaDelToque, horaPorEdad, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
 import {
   anotarCierres,
   cerrarOlvidadasAntesDeChecar,
@@ -28,7 +28,6 @@ import {
 } from '../shared/salidaOlvidada'
 import {
   candadoDeLaChecada,
-  entradaDelTurno,
   llaveReusada,
   MAX_HORAS,
   registrarEntradaDeCampo,
@@ -76,7 +75,7 @@ export async function registrarChecadaDelPos(venueId: string, v: ChecadaDelPosBo
       case 'SALIDA':
         return await registrarSalidaDeCampo(q, { llave: v.llave, ...cuando, ...deCual }, llegada, { nota: v.nota ?? undefined })
       default:
-        return await registrarRegreso(q, v.llave, deCual, { tocada: hora, delAparato: !porEdad }, llegada)
+        return await registrarRegreso(q, v.llave, { hora, delAparato: !porEdad }, llegada)
     }
   } catch (error) {
     if (error instanceof AppError && error.statusCode < 500 && !SE_REINTENTAN.has(error.code ?? '')) {
@@ -171,8 +170,7 @@ async function registrarEntrada(
 async function registrarRegreso(
   q: Quien,
   llave: string,
-  deCual: { timeEntryId?: string; llaveEntrada?: string },
-  { tocada, delAparato }: { tocada: Date; delAparato: boolean },
+  { hora, delAparato }: { hora: Date; delAparato: boolean },
   llegada: Date,
 ) {
   let cerradas: SalidaOlvidadaCerrada[] = []
@@ -191,17 +189,22 @@ async function registrarRegreso(
 
     cerradas = await cerrarSalidasOlvidadasDe(tx, q.staffId, llegada, 'IDENTIFICAR')
 
-    const sinNombre = !deCual.timeEntryId && !deCual.llaveEntrada
-    const cual = sinNombre
-      ? { id: (await entradaDelTurno(tx, q, tocada)) ?? '' }
-      : { id: deCual.timeEntryId, llaveEntrada: deCual.llaveEntrada }
-    const suya = await tx.timeEntry.findFirst({ where: { ...q, ...cual }, select: { id: true } })
-    if (!suya) throw new NotFoundError('No tienes entrada registrada.', 'ENTRADA_NO_ENCONTRADA')
+    // El último descanso que empezó aquí antes de esa hora, sea del turno que sea: lo que la caja crea del turno puede ser viejo (Codex c6 #1).
+    // Sin ninguno no hay nada que terminar; la entrada es sólo para contestar.
+    const descanso = await tx.timeEntryBreak.findFirst({
+      where: { timeEntry: q, startTime: { lte: hora } },
+      orderBy: { startTime: 'desc' },
+      select: { timeEntryId: true },
+    })
+    const id =
+      descanso?.timeEntryId ??
+      (await tx.timeEntry.findFirst({ where: { ...q, clockInTime: { lte: hora } }, orderBy: { clockInTime: 'desc' }, select: { id: true } }))?.id
+    if (!id) throw new NotFoundError('No tienes entrada registrada.', 'ENTRADA_NO_ENCONTRADA')
     // La checada primero y el descanso después, como todos los que cierran un turno. Con su fila tomada, la PAX y el cierre automático
     // (que no usan el candado de la persona) esperan, y lo que se lee aquí ya no cambia.
-    await tx.$queryRaw`SELECT id FROM "time_entries" WHERE id = ${suya.id} FOR UPDATE`
+    await tx.$queryRaw`SELECT id FROM "time_entries" WHERE id = ${id} FOR UPDATE`
     const e = await tx.timeEntry.findUniqueOrThrow({
-      where: { id: suya.id },
+      where: { id },
       select: {
         id: true,
         clockInTime: true,
@@ -214,15 +217,13 @@ async function registrarRegreso(
         breaks: { select: { id: true, startTime: true, endTime: true, llaveFin: true }, orderBy: { startTime: 'asc' } },
       },
     })
-    const hora = marcaCreible(tocada, e.clockInTime)
-    if (!hora) throw new ValidationError('El regreso es antes que la entrada.', 'DESCANSO_ANTES_DE_ENTRADA')
     const cierre = e.clockOutTime
     const suyo = e.breaks.filter(b => b.startTime <= hora).pop()
     const delSistema = suyo && cierre && e.autoClockOut && terminadoPorElSistema(suyo, cierre)
     if (suyo && (suyo.endTime === null || suyo.endTime > hora || delSistema)) {
       // Las horas que el gerente ya revisó no se mueven solas, ni las de un turno de otro día: queda «por revisar» en la caja y en la bitácora.
       const revisado = e.editedBy !== null || e.validationStatus !== 'PENDING'
-      const deOtroDia = e.autoClockOut && cierre && tocada > limiteDeUnCierre(e.clockInTime, e.venue.timezone, cierre, e.limiteOlvidada)
+      const deOtroDia = e.autoClockOut && cierre && hora > limiteDeUnCierre(e.clockInTime, e.venue.timezone, cierre, e.limiteOlvidada)
       if (cierre && (revisado || deOtroDia)) throw yaTieneSalida(cierre)
       const corte = { endTime: hora, llaveFin: llave, horaDelAparato: delAparato }
       await guardarEnLaChecada(

@@ -319,6 +319,36 @@ describe('un «regresé» guardado sin internet', () => {
     },
   )
 
+  // Codex c6 #1. Salió por error a las 12:00 (con el descanso de las 10:00 sin terminar), volvió a entrar y empezó otro descanso a las 13:00,
+  // todo con internet. Sin internet, en cajas que no lo saben: dos regresos del primero, uno del segundo que nombra el turno viejo, y la salida.
+  it('desde una caja que no sabe de qué turno es: los mismos minutos en cualquier orden', async () => {
+    const mal: string[] = []
+    let ordenes = 0
+    for (const orden of permutaciones([0, 1, 2, 3])) {
+      ordenes++
+      await prisma.timeEntry.deleteMany({ where: { staffId } })
+      const uno = await turno({ clockInTime: alas(9), clockOutTime: alas(12), status: 'CLOCKED_OUT', totalHours: 1, breakMinutes: 120 }, [
+        alas(10),
+        alas(12),
+      ])
+      await turno({ clockInTime: alas(12, 0, 20) }, [alas(13)])
+      const toques = [
+        { tipo: 'FIN_DESCANSO', llave: randomUUID(), hora: alas(10, 30) },
+        { tipo: 'FIN_DESCANSO', llave: randomUUID(), hora: alas(10, 45), timeEntryId: uno.id },
+        { tipo: 'FIN_DESCANSO', llave: randomUUID(), hora: alas(13, 30), timeEntryId: uno.id },
+        { tipo: 'SALIDA', llave: randomUUID(), hora: alas(18) },
+      ]
+      const codigos: unknown[] = []
+      for (const i of [...orden, ...orden]) {
+        const r = await registrar(toques[i])
+        if (r.status >= 300) codigos.push(r.body.code)
+      }
+      const dicho = [...(await lasDeAna()).map(e => `${e.status} ${e.breakMinutes} ${Number(e.totalHours)}`), ...codigos].join(' · ')
+      if (dicho !== 'CLOCKED_OUT 30 2.5 · CLOCKED_OUT 30 5.49') mal.push(`${orden.join('')}: ${dicho}`)
+    }
+    expect([ordenes, mal]).toEqual([24, []])
+  })
+
   it('si a esa hora no estaba en descanso, contesta bien y no cambia nada (la hora extra ya autorizada sigue valiendo)', async () => {
     const e = await turno({ clockInTime: alas(9) }, [alas(12, 30), alas(12, 59, 40)], [alas(13)])
     const antes = await lasDeAna()
@@ -489,10 +519,10 @@ describe('una Salida o un descanso que no nombra su entrada (la caja no la conoc
   ])('contesta ENTRADA_NO_ENCONTRADA si %s', async (_caso, preparar) => {
     await preparar()
     const antes = await lasDeAna()
-    for (const tipo of ['SALIDA', 'FIN_DESCANSO']) {
-      const r = await registrar({ tipo, hora: a(27) })
-      expect([r.status, r.body.code]).toEqual([404, 'ENTRADA_NO_ENCONTRADA'])
-    }
+    const r = await registrar({ tipo: 'SALIDA', hora: a(27) })
+    expect([r.status, r.body.code]).toEqual([404, 'ENTRADA_NO_ENCONTRADA'])
+    // Un regreso no necesita turno, sino descanso: sin ninguno, no hay nada que terminar.
+    await registrar({ tipo: 'FIN_DESCANSO', hora: a(27) })
     expect(await lasDeAna()).toEqual(antes)
   })
 })
@@ -584,7 +614,7 @@ describe('lo que el SERVIDOR no acepta', () => {
 
   it('un regreso de antes de la entrada, y uno con la llave de otra checada', async () => {
     const e = await turno({ clockInTime: a(20) }, [a(24)])
-    expect((await registrar({ timeEntryId: e.id, tipo: 'FIN_DESCANSO', hora: a(19) })).body.code).toBe('DESCANSO_ANTES_DE_ENTRADA')
+    expect((await registrar({ timeEntryId: e.id, tipo: 'FIN_DESCANSO', hora: a(19) })).body.code).toBe('ENTRADA_NO_ENCONTRADA')
     const llave = randomUUID()
     expect((await registrar({ timeEntryId: e.id, tipo: 'FIN_DESCANSO', llave, hora: a(25) })).status).toBe(201)
     const otra = await registrar(
