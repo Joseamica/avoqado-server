@@ -28,6 +28,7 @@ const fila = (id: string, inicio: string, min: number, extra: object = {}) => {
     productId: null,
     productIds: [],
     classSessionId: null,
+    orders: [],
     ...extra,
   }
 }
@@ -57,7 +58,7 @@ beforeEach(() => {
   conMesas()
   conReservas()
   conServicios(false)
-  prismaMock.order.findMany.mockResolvedValue([])
+  prismaMock.$queryRaw.mockResolvedValue([])
   prismaMock.externalBusyBlock.findMany.mockResolvedValue([])
 })
 
@@ -157,14 +158,18 @@ describe('leerSalon para la CLIENTA: también quién está sentado ahora', () =>
   const a = (hora: string) => new Date(`2027-01-15T${hora}:00Z`)
   const enLinea = (minutos: number | null = 90, ahora = AHORA) =>
     leerSalon(prismaMock as any, { venueId: VENUE, timezone: TZ, fecha: '2027-01-15', enLinea: { ahora: a(ahora), minutos } })
-  /** Mesas de 4: `{}` está libre. */
-  const conSalon = (...mesas: object[]) =>
+  /** Mesas de 4: `{}` está libre. La base ya contesta una comida por mesa: cómo la elige se prueba con ella, en la integración. */
+  const conSalon = (...mesas: Array<{ comida?: object; [campo: string]: unknown }>) => {
     prismaMock.table.findMany.mockResolvedValue(
-      mesas.map((m, i) => ({ id: `m${i}`, capacity: 4, status: 'AVAILABLE', updatedAt: a('09:00'), currentOrder: null, ...m })) as any,
+      mesas.map(({ comida: _, ...m }, i) => ({ id: `m${i}`, capacity: 4, status: 'AVAILABLE', updatedAt: a('09:00'), ...m })) as any,
     )
+    prismaMock.$queryRaw.mockResolvedValue(
+      mesas.flatMap(({ comida }, i) => (comida ? [{ mesa: `m${i}`, comida: `c${i}`, ...comida }] : [])),
+    )
+  }
   const cuenta = (hora: string, extra: object = {}) => ({
     status: 'OCCUPIED',
-    currentOrder: { createdAt: a(hora), clientCreatedAt: null, covers: 2, reservationId: null, ...extra },
+    comida: { desde: a(hora), personas: 2, reserva: null, ...extra },
   })
   const reserva = (id: string, hora: string, extra: object = {}) =>
     fila(id, a(hora).toISOString(), 90, { status: 'CONFIRMED', statusLog: null, ...extra })
@@ -198,13 +203,8 @@ describe('leerSalon para la CLIENTA: también quién está sentado ahora', () =>
     expect([await cabe('20:45'), await cabe('21:00')]).toEqual([false, true])
   })
 
-  it('abierta sin internet, cuenta desde la hora en que se abrió en el aparato', async () => {
-    conSalon(cuenta('20:19', { clientCreatedAt: a('19:20') }))
-    expect(await cabe('21:00')).toBe(true)
-  })
-
   it('una cuenta que nadie cerró hace días sólo aparta la siguiente media hora', async () => {
-    conSalon({ status: 'OCCUPIED', currentOrder: { createdAt: new Date('2027-01-09T20:00:00Z'), covers: 2 } })
+    conSalon(cuenta('20:00', { desde: new Date('2027-01-09T20:00:00Z') }))
     expect([await cabe('20:45'), await cabe('21:00')]).toEqual([false, true])
   })
 
@@ -213,18 +213,19 @@ describe('leerSalon para la CLIENTA: también quién está sentado ahora', () =>
     expect([await cabe('21:30'), await cabe('21:45')]).toEqual([false, true])
   })
 
-  it('varias cuentas sin pagar en una mesa que nadie marcó ocupan una sola, la suya (r8 #1)', async () => {
-    conSalon({}, {})
-    const viva = (hora: string) => ({ tableId: 'm0', createdAt: a(hora), clientCreatedAt: null, covers: 2, reservationId: null })
-    prismaMock.order.findMany.mockResolvedValue([viva('20:10'), viva('20:15')] as any)
+  it('una mesa con cuenta tiene gente aunque nadie la haya marcado en el plano (r8 #1)', async () => {
+    conSalon({ ...cuenta('20:10'), status: 'AVAILABLE' }, {})
     const salon = await enLinea()
     expect(['m0', 'm1'].map(m => mesaLibre(salon, m, rato(a('21:00').toISOString(), 2)))).toEqual([false, true])
-    expect((prismaMock.order.findMany.mock.calls[0][0] as any).where).toEqual({
-      venueId: VENUE,
-      tableId: { in: ['m0', 'm1'] },
-      status: { notIn: ['COMPLETED', 'CANCELLED', 'DELETED'] },
-      paymentStatus: { not: 'PAID' },
-    })
+  })
+
+  it('un grupo en dos mesas con la misma comida se cuenta una vez, y le falta lugar sólo si no caben entre las dos', async () => {
+    const cabeOtro = async (personas: number) => {
+      const comida = { comida: 'c', personas }
+      conSalon({ capacity: 2, ...cuenta('20:10', comida) }, cuenta('20:10', comida), {})
+      return quedaLugar(await enLinea(), null, rato(a('20:45').toISOString(), 4))
+    }
+    expect([await cabeOtro(6), await cabeOtro(8)]).toEqual([true, false])
   })
 
   it('no son reservas: no gastan «Máximo por horario»', async () => {
@@ -245,13 +246,13 @@ describe('leerSalon para la CLIENTA: también quién está sentado ahora', () =>
     })
 
     it('la cuenta que nació de la reserva es la suya, se haya abierto a la hora que sea', async () => {
-      conSalon(cuenta('18:55', { reservationId: 'r' }), {})
+      conSalon(cuenta('18:55', { reserva: 'r' }), {})
       conReservas(reserva('r', '20:00'))
       expect(await cabe('20:45')).toBe(true)
     })
 
     it('… y si esa reserva ya acabó, siguen siendo ellos: no se toman por el grupo que sigue en esa mesa (r6 #1)', async () => {
-      conSalon(cuenta('20:05', { reservationId: 'antes' }), {})
+      conSalon(cuenta('20:05', { reserva: 'antes' }), {})
       conReservas(reserva('antes', '18:30', { tableId: 'm1' }), reserva('sigue', '20:30', { tableId: 'm0' }))
       expect(await cabe('20:30')).toBe(false)
     })
@@ -263,7 +264,7 @@ describe('leerSalon para la CLIENTA: también quién está sentado ahora', () =>
     })
 
     it('… aunque RECEPCIÓN le hubiera puesto una mesa que sigue con la gente de antes', async () => {
-      conSalon(cuenta('18:30'), cuenta('20:05', { reservationId: 'r' }))
+      conSalon(cuenta('18:30'), cuenta('20:05', { reserva: 'r' }))
       conReservas(reserva('r', '20:00', { tableId: 'm0' }))
       expect(await cabe('21:00')).toBe(true) // en m0, que se desocupa antes
     })
@@ -283,12 +284,12 @@ describe('leerSalon para la CLIENTA: también quién está sentado ahora', () =>
 
   describe('una cuenta sin reserva no se toma por la reserva que aún no llega (r3 #4)', () => {
     it('son más de los que reservaron', async () => {
-      conSalon(cuenta('20:00', { covers: 4 }), {})
+      conSalon(cuenta('20:00', { personas: 4 }), {})
       conReservas(reserva('r', '20:00'))
       expect(await cabe('21:00')).toBe(false)
       // Uno más sí: se les sumó alguien. Y menos también: la tablet abre con 2 y no siempre lo corrigen
       for (const personas of [3, 6]) {
-        conSalon({ capacity: 6, ...cuenta('20:00', { covers: 4 }) }, {})
+        conSalon({ capacity: 6, ...cuenta('20:00', { personas: 4 }) }, {})
         conReservas(reserva('r', '20:00', { partySize: personas }))
         expect(await cabe('21:00')).toBe(true)
       }
@@ -305,11 +306,7 @@ describe('leerSalon para la CLIENTA: también quién está sentado ahora', () =>
     })
 
     it('si la cuenta no dice cuántos son, o la mesa sólo está marcada, no se comparan', async () => {
-      for (const mesa of [
-        cuenta('20:05', { covers: 0 }),
-        cuenta('20:05', { covers: null }),
-        { status: 'OCCUPIED', updatedAt: a('20:05') },
-      ]) {
+      for (const mesa of [cuenta('20:05', { personas: null }), { status: 'OCCUPIED', updatedAt: a('20:05') }]) {
         conSalon({ capacity: 8, ...mesa }, {})
         conReservas(reserva('r', '20:00'))
         expect(await cabe('21:00')).toBe(true)
@@ -319,7 +316,7 @@ describe('leerSalon para la CLIENTA: también quién está sentado ahora', () =>
 
   it('la mesa ya tenía reserva, y sigue ahí la gente que se sentó mucho antes: no son ellos (r4 B)', async () => {
     const cabeA = async (ahora: string) => {
-      conSalon({ capacity: 6, ...cuenta('18:45', { covers: 6 }) }, {})
+      conSalon({ capacity: 6, ...cuenta('18:45', { personas: 6 }) }, {})
       conReservas(reserva('r', '19:30', { tableId: 'm0', partySize: 4 }))
       return quedaLugar(await enLinea(null, ahora), null, rato(a('20:45').toISOString(), 4))
     }
@@ -327,9 +324,9 @@ describe('leerSalon para la CLIENTA: también quién está sentado ahora', () =>
   })
 
   it('dos reservas de la misma hora ya sentadas ocupan dos mesas, se abran sus cuentas en el orden que sea (r4 C)', async () => {
-    const [dos, ocho] = [cuenta('19:01', { covers: 2 }), cuenta('19:03', { covers: 8 })]
-    const alReves = [cuenta('19:03', { covers: 2 }), cuenta('19:01', { covers: 8 })]
-    const mismoRato = [cuenta('19:01', { covers: 2 }), cuenta('19:01', { covers: 8 })]
+    const [dos, ocho] = [cuenta('19:01', { personas: 2 }), cuenta('19:03', { personas: 8 })]
+    const alReves = [cuenta('19:03', { personas: 2 }), cuenta('19:01', { personas: 8 })]
+    const mismoRato = [cuenta('19:01', { personas: 2 }), cuenta('19:01', { personas: 8 })]
     for (const [chica, grande] of [[dos, ocho], alReves, mismoRato]) {
       const salon = [{ capacity: 2, ...chica }, { capacity: 8, ...grande }, { capacity: 6 }]
       for (const orden of [salon, [...salon].reverse()]) {
@@ -340,9 +337,9 @@ describe('leerSalon para la CLIENTA: también quién está sentado ahora', () =>
     }
   })
 
-  it.each([
-    ['5 y 4 sentados, reservas de 4 y de 3: caben las dos si el grande elige primero', { covers: 4 }, { capacity: 6, covers: 5 }, 4, 3],
-    ['la tablet dejó el «2» en las dos: la mesa grande es la del grupo grande', { covers: 2 }, { capacity: 8, covers: 2 }, 8, 2],
+  it.each<[string, object, { capacity: number; personas: number }, number, number]>([
+    ['5 y 4 sentados, reservas de 4 y de 3: caben las dos si el grande elige primero', { personas: 4 }, { capacity: 6, personas: 5 }, 4, 3],
+    ['la tablet dejó el «2» en las dos: la mesa grande es la del grupo grande', { personas: 2 }, { capacity: 8, personas: 2 }, 8, 2],
   ])('%s', async (_, una, { capacity, ...otra }, ...personas) => {
     conSalon({ capacity, ...cuenta('20:01', otra) }, cuenta('20:02', una), { capacity })
     conReservas(...personas.map((partySize, i) => reserva(`r${i}`, '20:00', { partySize })))
@@ -360,7 +357,7 @@ describe('leerSalon para la CLIENTA: también quién está sentado ahora', () =>
     const dos = [reserva('a', '20:00', { partySize: 2 }), reserva('b', '20:00', { partySize: 4 })]
     const respuestas = []
     for (const orden of [dos, [...dos].reverse()]) {
-      conSalon(cuenta('20:05', { covers: 2 }), {}, { capacity: 2 })
+      conSalon(cuenta('20:05', { personas: 2 }), {}, { capacity: 2 })
       conReservas(...orden)
       respuestas.push(quedaLugar(await enLinea(), null, rato(a('21:00').toISOString(), 4)))
     }
@@ -368,7 +365,7 @@ describe('leerSalon para la CLIENTA: también quién está sentado ahora', () =>
   })
 
   it('«Sin comensales» en la tablet es no saber cuántos son: se quedan lo de un grupo que llena su mesa', async () => {
-    conSalon({ capacity: 8, ...cuenta('20:05', { covers: 0 }) })
+    conSalon({ capacity: 8, ...cuenta('20:05', { personas: null }) })
     const salon = await enLinea(null)
     expect(['22:45', '23:15'].map(hora => quedaLugar(salon, null, rato(a(hora).toISOString(), 2)))).toEqual([false, true])
   })
@@ -397,7 +394,7 @@ describe('leerSalon para la CLIENTA: también quién está sentado ahora', () =>
   })
 
   it('RECEPCIÓN edita la reserva de un grupo que ya está sentado: su propia mesa sale libre; la de los demás no', async () => {
-    conSalon(cuenta('20:05'), cuenta('20:05', { covers: 4 }))
+    conSalon(cuenta('20:05'), cuenta('20:05', { personas: 4 }))
     conReservas(reserva('r', '20:00'), reserva('otra', '20:00', { partySize: 4 }))
     const args = { venueId: VENUE, timezone: TZ, fecha: '2027-01-15', enLinea: { minutos: 90, ahora: a(AHORA), personal: true } }
     const salon = await leerSalon(prismaMock as any, { ...args, sinContar: 'r' })
@@ -405,7 +402,7 @@ describe('leerSalon para la CLIENTA: también quién está sentado ahora', () =>
   })
 
   it('la mesa con gente es de esa gente: quien la tenía puesta y no ha llegado va a otra, no ellos (r5 #1)', async () => {
-    conSalon({ capacity: 8, ...cuenta('18:10', { covers: 5 }) }, { capacity: 6 }, { capacity: 2 })
+    conSalon({ capacity: 8, ...cuenta('18:10', { personas: 5 }) }, { capacity: 6 }, { capacity: 2 })
     conReservas(fila('r', a('18:00').toISOString(), 60, { tableId: 'm0', status: 'CONFIRMED', statusLog: null }))
     const salon = await enLinea(null, '18:11')
     const a20 = (personas: number) => rato(a('20:00').toISOString(), personas)
@@ -425,7 +422,7 @@ describe('leerSalon para la CLIENTA: también quién está sentado ahora', () =>
 
   it('RECEPCIÓN edita la de un grupo que se sentó antes de su hora: su mesa le sale libre, antes y después de la hora (r5 #3)', async () => {
     for (const ahora of ['18:50', '19:01']) {
-      conSalon(cuenta('18:45', { covers: 4 }), { capacity: 2 })
+      conSalon(cuenta('18:45', { personas: 4 }), { capacity: 2 })
       conReservas(reserva('r', '19:00', { tableId: 'm0', partySize: 4 }))
       const enLinea = { minutos: 90, ahora: a(ahora), personal: true }
       const salon = await leerSalon(prismaMock as any, { venueId: VENUE, timezone: TZ, fecha: '2027-01-15', sinContar: 'r', enLinea })
@@ -550,10 +547,11 @@ it('80 noches al azar: ninguna mesa que se le enseña a RECEPCIÓN es de una hor
             status: 'CONFIRMED',
           }),
         )
-      const currentOrder = { createdAt: a(ahora - azar(130)), covers: 1 + azar(capacity), reservationId: null }
-      return { id: `m${i}`, capacity, ...(azar(5) < 2 ? { status: 'OCCUPIED', currentOrder } : { status: 'AVAILABLE' }) }
+      const comida = { mesa: `m${i}`, comida: `c${i}`, desde: a(ahora - azar(130)), personas: 1 + azar(capacity), reserva: null }
+      return { id: `m${i}`, capacity, ...(azar(5) < 2 ? { status: 'OCCUPIED', comida } : { status: 'AVAILABLE' }) }
     })
     prismaMock.table.findMany.mockResolvedValue(salonLleno as any)
+    prismaMock.$queryRaw.mockResolvedValue(salonLleno.flatMap(m => m.comida ?? []))
     conReservas(...reservas)
     const enLinea = { minutos: null, ahora: a(ahora), personal: true }
     const salon = await leerSalon(prismaMock as any, { venueId: VENUE, timezone: 'UTC', fecha: '2027-01-15', enLinea })

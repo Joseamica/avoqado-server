@@ -5,7 +5,7 @@ import { categoryOfVenueType } from '@/utils/venueTypeCategory'
 import { cupoDeMesas, porHora, type MesaDelSalon, type ReservaDeMesa } from '@/services/reservation/cupoDeMesas'
 import { ConflictError } from '@/errors/AppError'
 import { isStaffAware, type StaffAwareReservationSettings } from '@/services/reservation/reservationStaffMode'
-import { CUENTA_VIVA_SIN_PAGAR } from '@/services/shared/cuentaEnLaMesa'
+import { CUENTA_VIVA_SIN_PAGAR_SQL } from '@/services/shared/cuentaEnLaMesa'
 
 type Cliente = Prisma.TransactionClient | typeof prisma
 
@@ -56,7 +56,8 @@ export async function esDeMesa(client: Cliente, venueId: string, productos: stri
 async function leerMesas(client: Cliente, venueId: string) {
   const todas = await client.table.findMany({
     where: { venueId, active: true, isTabSlot: false },
-    select: { id: true, capacity: true, status: true, updatedAt: true, currentOrder: { select: DE_LA_CUENTA } },
+    select: { id: true, capacity: true, status: true, updatedAt: true },
+    orderBy: { id: 'asc' },
   })
   const conLugares = todas.filter(m => m.capacity > 0)
   return {
@@ -66,39 +67,66 @@ async function leerMesas(client: Cliente, venueId: string) {
   }
 }
 
-const DE_LA_CUENTA = {
-  createdAt: true,
-  clientCreatedAt: true,
-  covers: true,
-  reservationId: true,
-  reservation: { select: { partySize: true } },
-} satisfies Prisma.OrderSelect
-
 /**
  * Las mesas con gente, con el mismo criterio que el plano del POS: la marcada ocupada y la que tiene una cuenta viva sin pagar aunque nadie la
- * haya marcado (la que abre «Llegó» sólo se liga a la mesa). Una mesa cuenta una vez, aunque tenga varias cuentas.
+ * haya marcado (la que abre «Llegó» sólo se liga a la mesa).
+ *
+ * UNA comida por mesa, aunque la hayan partido en varias cuentas: cada cuenta se cambia por aquélla de la que salió (la que separó el MESERO, la
+ * aparte de una ronda que llegó tarde), y de ésa salen desde cuándo están, cuántos son y de qué reserva, aunque ya esté pagada. Así da lo mismo
+ * en qué orden paguen. De varias comidas manda la última que llegó, entre la que el plano tiene apuntada, las que dicen de qué reserva son y las
+ * que se abrieron sin internet (ésas pueden ser una visita nueva junto a otra que quedó debiendo). Las demás salieron de «Dividir por puesto»,
+ * que no guarda de cuál: cada una dice «1» y, si se abrió sin internet, hereda la hora de la original; el empate es de la que se creó primero.
  */
 async function leerOcupadas(client: Cliente, venueId: string, conLugares: Awaited<ReturnType<typeof leerMesas>>['conLugares']) {
-  const cuentas = await client.order.findMany({
-    where: { venueId, tableId: { in: conLugares.map(m => m.id) }, ...CUENTA_VIVA_SIN_PAGAR },
-    select: { tableId: true, ...DE_LA_CUENTA },
-    orderBy: { createdAt: 'desc' },
-    take: 500,
-  })
-  return conLugares.flatMap(({ id, capacity, status, updatedAt, currentOrder }) => {
-    const suyas = cuentas.filter(c => c.tableId === id)
-    // De varias, la más nueva que diga de qué reserva es
-    const viva = suyas.find(c => c.reservationId) ?? suyas[0]
-    if (status !== 'OCCUPIED' && !viva) return []
-    const cuenta = (status === 'OCCUPIED' && currentOrder) || viva
+  if (conLugares.length === 0) return []
+  const ids = Prisma.join(conLugares.map(m => m.id))
+  const comidas = await client.$queryRaw<
+    Array<{ mesa: string; comida: string; desde: Date; personas: number | null; reserva: string | null }>
+  >`
+    WITH RECURSIVE en_la_mesa AS (
+      SELECT o."tableId" AS mesa, o.id, FALSE AS apuntada
+      FROM "Order" o
+      WHERE o."venueId" = ${venueId} AND o."tableId" IN (${ids}) AND ${CUENTA_VIVA_SIN_PAGAR_SQL}
+      UNION ALL
+      SELECT t.id, t."currentOrderId", TRUE
+      FROM "Table" t
+      WHERE t."venueId" = ${venueId} AND t.id IN (${ids}) AND t.status = 'OCCUPIED' AND t."currentOrderId" IS NOT NULL
+    ), de_donde AS (
+      SELECT mesa, apuntada, id AS cuenta, id AS origen, 0 AS salto FROM en_la_mesa
+      UNION ALL
+      SELECT d.mesa, d.apuntada, d.cuenta, antes.id, d.salto + 1
+      FROM de_donde d
+      JOIN "Order" o ON o.id = d.origen
+      LEFT JOIN "SeparacionDeCuenta" s ON s."newOrderId" = o.id
+      -- Con reserva propia es otra comida: el vínculo de la ronda tardía le llegó al juntarle esa cuenta
+      JOIN "Order" antes ON antes."venueId" = ${venueId}
+        AND antes.id = COALESCE(s."sourceOrderId", CASE WHEN o."reservationId" IS NULL THEN o."rondaTardiaDeId" END)
+      WHERE d.salto < 20
+    ), origenes AS (
+      SELECT DISTINCT ON (mesa, apuntada, cuenta) mesa, apuntada, origen FROM de_donde ORDER BY mesa, apuntada, cuenta, salto DESC
+    )
+    SELECT DISTINCT ON (c.mesa)
+      c.mesa, o.id AS comida, COALESCE(o."clientCreatedAt", o."createdAt") AS desde,
+      COALESCE(NULLIF(o.covers, 0), r."partySize") AS personas, o."reservationId" AS reserva
+    FROM origenes c
+    JOIN "Order" o ON o.id = c.origen
+    LEFT JOIN "Reservation" r ON r.id = o."reservationId"
+    ORDER BY c.mesa, (c.apuntada OR o."reservationId" IS NOT NULL OR o."clientCreatedAt" IS NOT NULL) DESC,
+      COALESCE(o."clientCreatedAt", o."createdAt") DESC, o."createdAt", o.id`
+  const suya = new Map(comidas.map(c => [c.mesa, c]))
+  return conLugares.flatMap(({ id, capacity, status, updatedAt }) => {
+    const comida = suya.get(id)
+    if (status !== 'OCCUPIED' && !comida) return []
     return {
       mesa: id,
-      /** Desde que se abrió su cuenta en el aparato o, si sólo la marcaron ocupada, desde entonces. */
-      desde: (cuenta?.clientCreatedAt ?? cuenta?.createdAt ?? updatedAt).getTime(),
-      /** 0 es «Sin comensales»: no dice cuántos son. La que abre «Llegó» tampoco, pero sí de qué reserva es. */
-      personas: cuenta?.covers || cuenta?.reservation?.partySize || null,
       capacity,
-      reserva: cuenta?.reservationId ?? null,
+      /** La misma en dos mesas si a una le pasaron parte de la cuenta. */
+      comida: comida?.comida ?? id,
+      /** Desde que se abrió su cuenta en el aparato o, si sólo la marcaron ocupada, desde entonces. */
+      desde: (comida?.desde ?? updatedAt).getTime(),
+      /** `null` si nadie lo dijo: ni la cuenta (0 es «Sin comensales») ni su reserva. */
+      personas: comida?.personas ?? null,
+      reserva: comida?.reserva ?? null,
     }
   })
 }
@@ -152,7 +180,7 @@ type Ocupada = Awaited<ReturnType<typeof leerOcupadas>>[number]
  */
 function sentadosAhora(
   ocupadas: Ocupada[],
-  reservas: Array<ReservaDeMesa & { llego: number | null }>,
+  reservas: Array<ReservaDeMesa & { llego: number | null; finReservado: number }>,
   hasta: Salon['hasta'],
   ahora: number,
 ) {
@@ -177,12 +205,17 @@ function sentadosAhora(
       const [r] = [...porSentarse].filter(x => pista(x, o)).sort((a, b) => lejos(a) - lejos(b) || porHora(a, b))
       if (r && porSentarse.delete(r)) suya.set(o, r)
     }
-  return ocupadas.map((o): ReservaDeMesa => {
+  const faltan = new Map<string, number>()
+  return ocupadas.map((o, i): ReservaDeMesa => {
     const r = suya.get(o)
     // Si la cuenta dice de qué reserva es, ya dijo cuántos son: los que reservaron o los que corrigió el MESERO.
     const personas = o.personas !== null && o.reserva ? o.personas : Math.max(o.personas ?? o.capacity, r?.personas ?? 0)
-    const fin = Math.max(hasta({ inicio: o.desde, fin: r?.fin ?? 0, personas }), ahora + MEDIA_HORA)
-    return { id: r?.id ?? `sentados ${o.mesa}`, inicio: ahora, fin, personas, mesa: o.mesa }
+    const fin = Math.max(hasta({ inicio: o.desde, fin: r?.finReservado ?? 0, personas }), ahora + MEDIA_HORA)
+    // Si están en dos mesas se cuentan una vez: en cada una los que caben y en la última los que falten
+    const porContar = faltan.get(o.comida) ?? personas
+    const aqui = ocupadas.some((x, j) => j > i && x.comida === o.comida) ? Math.min(o.capacity, porContar) : porContar
+    faltan.set(o.comida, porContar - aqui)
+    return { id: r?.id ?? `sentados ${o.mesa}`, inicio: ahora, fin, personas: Math.max(1, aqui), mesa: o.mesa }
   })
 }
 
@@ -217,7 +250,7 @@ export async function leerSalon(
         where: { venueId: args.venueId, ...enEsosDias },
         select: { startsAt: true, endsAt: true },
         orderBy: { startsAt: 'asc' },
-        take: 500,
+        take: 5_000, // uno cada 52 segundos en los tres días: no se alcanza
       })
     : []
   const leidas = await client.reservation.findMany({
@@ -240,6 +273,7 @@ export async function leerSalon(
       status: true,
       statusLog: true,
       checkedInAt: true,
+      orders: { where: { status: { notIn: ['CANCELLED', 'DELETED'] } }, select: { covers: true }, take: 1 },
     },
   })
   const reservas = leidas.filter(r => r.status !== 'NO_SHOW' || faltaDelSistema(r.statusLog))
@@ -250,15 +284,20 @@ export async function leerSalon(
   const activas = reservas.map(r => {
     // Una sesión de clase, o una cita, clase o evento que hoy se ofrece, sólo ocupa mesa si alguien se la puso; lo demás, siempre.
     const deMesa = !r.classSessionId && !productosDe(r).some(p => ofrecidos.has(p))
-    const suRato = { inicio: r.startsAt.getTime(), fin: (r.blockedEndsAt ?? r.endsAt).getTime(), personas: r.partySize }
+    // Los que dijo el MESERO en su cuenta, como si hubieran reservado ese número: de ahí sale cuánto se quedan
+    const personas = r.orders[0]?.covers || r.partySize
+    const suRato = { inicio: r.startsAt.getTime(), fin: (r.blockedEndsAt ?? r.endsAt).getTime(), personas }
+    const llego = r.status === 'CHECKED_IN' ? (r.checkedInAt ?? r.startsAt).getTime() : null
     return {
       ...suRato,
       id: r.id,
-      fin: deMesa ? hasta(suRato) : suRato.fin,
+      // Si llegaron tarde, su rato cuenta desde que llegaron
+      fin: deMesa ? hasta({ ...suRato, inicio: Math.max(suRato.inicio, llego ?? 0) }) : suRato.fin,
+      finReservado: deMesa ? hasta(suRato) : suRato.fin,
       finApuntado: suRato.fin,
       mesa: r.tableId,
       ocupaMesa: deMesa || r.tableId !== null,
-      llego: r.status === 'CHECKED_IN' ? (r.checkedInAt ?? r.startsAt).getTime() : null,
+      llego,
     }
   })
   const conMesa = activas.filter(r => r.ocupaMesa)

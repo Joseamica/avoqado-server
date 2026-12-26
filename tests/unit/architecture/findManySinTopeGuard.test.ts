@@ -418,8 +418,8 @@ const INVENTARIO: Record<string, number> = {
   'src/services/reservation/resolveAppointmentWindow.ts': 3,
   'src/services/reservation/resolveModifierSelections.ts': 1,
   // hz:dfe25992:D22: las mesas activas de UN negocio y sus reservas de 3 días (el día pedido y uno de margen). Sin `take` a propósito:
-  // cortar la lista aceptaría más gente de la que cabe.
-  'src/services/reservation/salonDeMesas.ts': 2,
+  // cortar la lista aceptaría más gente de la que cabe. (Las reservas ya no salen aquí porque su cuenta sí lleva `take`.)
+  'src/services/reservation/salonDeMesas.ts': 1,
   'src/services/reviewSync.service.ts': 1,
   'src/services/serialized-inventory/custody.service.ts': 2,
   'src/services/serialized-inventory/serializedInventory.service.ts': 8,
