@@ -6,6 +6,7 @@ import { calculateApplicationFeeWithVAT, toStripeAmount } from '../services/paym
 import { getVatRateBps } from '../services/superadmin/platformSettings.service'
 import { processStripeConnectWebhookEvent } from '../services/payments/reservation-deposit-webhook.service'
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
+import { conPlazo } from '../utils/conPlazo'
 import { scheduleJob } from '../observability/jobContext'
 import { MOTIVO_PLAZO_VENCIDO, vencerDepositoSinPagar } from '@/services/payments/cobroDelDeposito'
 import { soltarClasesSinLiga } from '@/services/reservation/claseSinLiga'
@@ -19,6 +20,8 @@ export class ReservationDepositReconciliationJob {
   private job: CronJob | null = null
   private readonly CRON_PATTERN = '0 * * * *'
   private readonly ORPHAN_THRESHOLD_MINUTES = 5
+  /** Lo más que una liga sin respuesta de Stripe detiene el vencimiento de su reserva. */
+  private readonly SIN_RESPUESTA_MAX_MS = 24 * 3_600_000
 
   constructor() {
     this.job = scheduleJob(
@@ -47,8 +50,11 @@ export class ReservationDepositReconciliationJob {
 
   private async reconcile(): Promise<void> {
     try {
-      await this.expirePastDueReservations()
-      await this.reconcileCheckoutSessions()
+      // hz:0f02ba7c:D5: primero se le pregunta a Stripe. Al revés, una reserva pagada cuyo aviso se perdió se vencía por reloj y ya no se
+      // volvía a consultar. `ahora` es de antes de preguntar: lo que venza mientras tanto espera a la siguiente vuelta.
+      const ahora = new Date()
+      const sinRespuesta = await this.reconcileCheckoutSessions()
+      await this.expirePastDueReservations(ahora, sinRespuesta)
       await this.recoverOrphanCheckoutSessions()
     } catch (error) {
       logger.error('❌ [RESERVATION DEPOSIT RECONCILIATION] Job failed', error)
@@ -115,11 +121,20 @@ export class ReservationDepositReconciliationJob {
 
   // hz:0e9fdf20:D1: `depositRequestedAt: null` en todo lo que vence o recupera depósitos de esta tarea: un anticipo que pidió el
   // personal no cancela la cita, aunque alguien le ponga un plazo.
-  private async expirePastDueReservations(): Promise<void> {
+  private async expirePastDueReservations(ahora: Date, sinRespuesta: string[]): Promise<void> {
     // Idempotent (the WHERE excludes already-EXPIRED rows), so retrying a
     // transient DB connection blip (P1001 during the cron stampede) is safe. See .claude/rules/cron-jobs.md
     const { canceladas, soloSuDeposito } = await retry(
-      () => vencerDepositoSinPagar(prisma, { depositExpiresAt: { lt: new Date() } }, MOTIVO_PLAZO_VENCIDO),
+      () =>
+        vencerDepositoSinPagar(
+          prisma,
+          {
+            depositExpiresAt: { lt: ahora },
+            // Sin saber si la pagó no se vence, hasta un día: después ya no se le aparta el lugar.
+            NOT: { id: { in: sinRespuesta }, depositExpiresAt: { gt: new Date(ahora.getTime() - this.SIN_RESPUESTA_MAX_MS) } },
+          },
+          MOTIVO_PLAZO_VENCIDO,
+        ),
       { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'deposit-reconciliation.expirePastDue' },
     )
 
@@ -130,7 +145,9 @@ export class ReservationDepositReconciliationJob {
     }
   }
 
-  private async reconcileCheckoutSessions(): Promise<void> {
+  /** Regresa las reservas cuya liga no se pudo consultar. */
+  private async reconcileCheckoutSessions(): Promise<string[]> {
+    const sinRespuesta: string[] = []
     // Entry read only — the Stripe polling loop below is NOT retried. See .claude/rules/cron-jobs.md
     const pending = await retry(
       () =>
@@ -142,6 +159,8 @@ export class ReservationDepositReconciliationJob {
           include: {
             venue: { select: { id: true, slug: true } },
           },
+          // Primero las que ya vencen: son las que siguen en `expirePastDueReservations`.
+          orderBy: [{ depositExpiresAt: 'asc' }, { id: 'asc' }],
           take: 100,
         }),
       { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'deposit-reconciliation.findPending' },
@@ -157,7 +176,7 @@ export class ReservationDepositReconciliationJob {
 
       try {
         const provider = getProvider(merchant)
-        const status = await provider.getPaymentStatus(merchant, reservation.checkoutSessionId)
+        const status = await conPlazo(provider.getPaymentStatus(merchant, reservation.checkoutSessionId), 10_000)
 
         if (status.status === 'PAID') {
           await processStripeConnectWebhookEvent({
@@ -181,6 +200,7 @@ export class ReservationDepositReconciliationJob {
           })
         }
       } catch (error) {
+        sinRespuesta.push(reservation.id)
         logger.error('❌ [RESERVATION DEPOSIT RECONCILIATION] Failed to reconcile session', {
           reservationId: reservation.id,
           checkoutSessionId: reservation.checkoutSessionId,
@@ -188,6 +208,7 @@ export class ReservationDepositReconciliationJob {
         })
       }
     }
+    return sinRespuesta
   }
 
   private async recoverOrphanCheckoutSessions(): Promise<void> {
@@ -265,10 +286,16 @@ export class ReservationDepositReconciliationJob {
           paymentMethodTypes: ['card'],
         })
 
-        await prisma.reservation.updateMany({
+        const { count } = await prisma.reservation.updateMany({
           where: { id: reservation.id, checkoutSessionId: null, depositStatus: 'PENDING', depositRequestedAt: null },
           data: { checkoutSessionId: session.id, ecommerceMerchantId: merchant.id },
         })
+        // hz:0f02ba7c:D5: la clienta volvió a tocar y ya tiene la suya, o la reserva murió: ésta no debe quedar abierta. Puede ser la MISMA
+        // (misma llave): entonces es la suya y no se toca.
+        if (count === 0) {
+          const suya = await prisma.reservation.findUnique({ where: { id: reservation.id }, select: { checkoutSessionId: true } })
+          if (suya?.checkoutSessionId !== session.id) await provider.expireAuthorizationCheckout(merchant, session.id)
+        }
       } catch (error) {
         logger.error('❌ [RESERVATION DEPOSIT RECONCILIATION] Failed to recover orphan checkout session', {
           reservationId: reservation.id,

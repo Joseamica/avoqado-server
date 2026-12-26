@@ -10,6 +10,7 @@ import prisma from '@/utils/prismaClient'
 import { MOTIVO_PLAZO_VENCIDO, vencerDepositoSinPagar } from '@/services/payments/cobroDelDeposito'
 import { processStripeConnectWebhookEvent } from '@/services/payments/reservation-deposit-webhook.service'
 import { vencerCitaPorPagar } from '@/services/reservation/citaPorPagar.service'
+import { reservationDepositReconciliationJob as tareaDeCadaHora } from '@/jobs/reservation-deposit-reconciliation.job'
 
 type Liga = { id: string; url: string; status: 'open' | 'expired' | 'paid'; metadata: Record<string, string>; amount: number }
 /** Lo que contesta Stripe: la misma llave da la misma sesión sólo con los MISMOS parámetros; con otros, o todavía en vuelo, es un error. */
@@ -25,6 +26,8 @@ const enStripe = {
 }
 /** Correos y mensajes que salieron. */
 const mockAvisos: string[] = []
+/** El correo y el WhatsApp no contestan hasta que la prueba los suelte. */
+const mockCorreo = { detener: null as Promise<void> | null }
 const provider = {
   createCheckoutSession: jest.fn(async (_comercio: unknown, { idempotencyKey, ...resto }: any) => {
     const parametros = JSON.stringify(resto)
@@ -60,6 +63,7 @@ const provider = {
 }
 jest.mock('@/services/payments/provider-registry', () => ({ __esModule: true, getProvider: () => provider }))
 const mockAviso = (cual: unknown) => async () => {
+  await mockCorreo.detener
   mockAvisos.push(String(cual))
   return true
 }
@@ -75,6 +79,7 @@ const slug = `itest-llave-${RUN}`
 let orgId: string | undefined
 let venueId: string | undefined
 let citaId: string
+let masajeId: string
 let eventoId: string
 let claseId: string
 let n = 0
@@ -193,6 +198,7 @@ beforeAll(async () => {
       })
     ).id
   citaId = await producto('FACIAL', 'APPOINTMENTS_SERVICE', 'required')
+  masajeId = await producto('MASAJE', 'APPOINTMENTS_SERVICE', 'at_venue')
   eventoId = await producto('CATA', 'EVENT', 'inherit')
   claseId = await producto('YOGA', 'CLASS', 'required')
 })
@@ -202,6 +208,7 @@ afterEach(async () => {
   enStripe.detener = null
   enStripe.falla = false
   enStripe.mudo = false
+  mockCorreo.detener = null
   if (!venueId) return
   await prisma.reservationCheckout.deleteMany({ where: { venueId } })
   await prisma.reservation.deleteMany({ where: { venueId } })
@@ -354,6 +361,8 @@ describe('lo que pudo pasar entre los dos envíos', () => {
     return { pedido, primera }
   }
 
+  const CON_PLAZO = DE_RESERVA.filter(tipo => tipo !== 'clase')
+
   it.each(DE_RESERVA)('%s · ya la pagó: su reserva confirmada, sin liga y sin otro aviso', async tipo => {
     const { pedido, primera } = await primerEnvio(tipo)
     enStripe.ligas[0].status = 'paid'
@@ -380,6 +389,77 @@ describe('lo que pudo pasar entre los dos envíos', () => {
     await esperar()
     expect(mockAvisos).toHaveLength(avisos)
     expect(enStripe.ligas).toHaveLength(1)
+  })
+
+  it.each(DE_RESERVA)('%s · ya la pagó y el correo no contesta: su respuesta no lo espera', async tipo => {
+    const { pedido } = await primerEnvio(tipo)
+    enStripe.ligas[0].status = 'paid'
+    let soltar!: () => void
+    mockCorreo.detener = new Promise(listo => (soltar = listo))
+    const segunda = await Promise.race([reservar(pedido), new Promise<null>(listo => setTimeout(() => listo(null), 4_000))])
+    soltar()
+    await esperar()
+    expect([segunda?.status, segunda?.body.status]).toEqual([201, 'CONFIRMED'])
+    expect(mockAvisos).toContain('sendReservationConfirmedEmail')
+  })
+
+  // El aviso de Stripe se perdió y ya pasó su plazo: la tarea de cada hora le pregunta a Stripe ANTES de vencerla por reloj.
+  describe('pasó su plazo y corre la tarea de cada hora', () => {
+    const haceHoras = (h: number) => cambiar({ depositExpiresAt: new Date(Date.now() - h * 3_600_000) })
+    const quedo = async () => {
+      const { status, depositStatus } = await laReserva()
+      return [status, depositStatus]
+    }
+
+    it.each(CON_PLAZO)('%s · sí la había pagado: queda confirmada, y su reintento la recibe', async tipo => {
+      const { pedido } = await primerEnvio(tipo)
+      enStripe.ligas[0].status = 'paid'
+      await haceHoras(1)
+      await tareaDeCadaHora.reconcileNow()
+      expect(await quedo()).toEqual(['CONFIRMED', 'PAID'])
+      const segunda = await reservar(pedido)
+      expect([segunda.status, segunda.body.status]).toEqual([201, 'CONFIRMED'])
+    })
+
+    it.each(CON_PLAZO)('%s · nunca la pagó, o se quedó sin liga: la vence', async tipo => {
+      for (const sinLiga of [false, true]) {
+        await primerEnvio(tipo, { sinLiga })
+        if (!sinLiga) enStripe.ligas[0].status = 'expired'
+        await haceHoras(1)
+        await tareaDeCadaHora.reconcileNow()
+        expect(await quedo()).toEqual(['CANCELLED', 'EXPIRED'])
+        await prisma.reservation.deleteMany({ where: { venueId } })
+      }
+    })
+
+    it('Stripe no contesta: se queda por pagar hasta un día; después la vence', async () => {
+      await primerEnvio('mesa')
+      enStripe.mudo = true
+      await haceHoras(1)
+      await tareaDeCadaHora.reconcileNow()
+      expect(await quedo()).toEqual(['PENDING', 'PENDING'])
+      await haceHoras(25)
+      await tareaDeCadaHora.reconcileNow()
+      expect(await quedo()).toEqual(['CANCELLED', 'EXPIRED'])
+    })
+  })
+
+  it('mesa · la tarea le hace una liga mientras la clienta reintenta: sólo queda abierta la de ella', async () => {
+    const { pedido } = await primerEnvio('mesa', { sinLiga: true })
+    enStripe.llaves.clear() // el primer envío nunca llegó a Stripe
+    await cambiar({ createdAt: new Date(Date.now() - 10 * 60_000) })
+    let soltar!: () => void
+    enStripe.detener = new Promise(listo => (soltar = listo))
+    const tarea = tareaDeCadaHora.reconcileNow()
+    while (enStripe.llaves.size === 0) await new Promise(listo => setTimeout(listo, 20))
+    const segunda = await reservar(pedido)
+    soltar()
+    await tarea
+    expect(enStripe.ligas).toHaveLength(2)
+    expect(await foto(segunda)).toEqual({
+      ...laMisma(segunda),
+      respuestas: [[201, segunda.body.confirmationCode, segunda.body.checkoutUrl]],
+    })
   })
 
   it.each(DE_RESERVA)('%s · Stripe no dice cómo va su liga: 503 y ninguna otra; al volver, la misma', async tipo => {
@@ -479,7 +559,6 @@ describe('lo que pudo pasar entre los dos envíos', () => {
   })
 
   // La clase no: la que no pudo abrir su pago se suelta sola.
-  const CON_PLAZO = DE_RESERVA.filter(tipo => tipo !== 'clase')
   it.each(CON_PLAZO)('%s · sin liga y Stripe sigue sin contestar: 503 las dos veces, y se puede volver a intentar', async tipo => {
     const { pedido } = await primerEnvio(tipo, { sinLiga: true })
     enStripe.falla = true
@@ -624,6 +703,25 @@ describe('una cita: lo que pudo pasar entre los dos envíos', () => {
     await prisma.product.updateMany({ where: { venueId }, data: { price: 500 } })
     expect((await reservar({ ...pedido, aPagarHoyEsperado: 400, guestName: 'Ana María' })).body).toEqual(primera.body)
     await rechazada(await reservar({ ...pedido, aPagarHoyEsperado: 500 }), [409, OCUPADO], abierta)
+  })
+
+  it('dos servicios, uno se paga en la cita: si ya vio otro saldo, 409; con el que vio al reservar, la misma liga', async () => {
+    await prisma.product.update({ where: { id: masajeId }, data: { price: 250 } })
+    const visto = { aPagarHoyEsperado: 400, aPagarEnLaCitaEsperado: 250 }
+    const { startsAt } = hora(15)
+    const pedido = {
+      startsAt,
+      endsAt: new Date(Date.parse(startsAt) + 7_200_000).toISOString(),
+      duration: 120,
+      productId: citaId,
+      productIds: [citaId, masajeId],
+      holdIdSinConfirmar: miNumero(),
+    }
+    const primera = await reservar({ ...pedido, ...visto })
+    expect([primera.status, primera.body.cobro]).toEqual([201, expect.objectContaining({ aPagarHoy: 400, aPagarEnLaCita: 250 })])
+    await prisma.product.update({ where: { id: masajeId }, data: { price: 300 } })
+    await rechazada(await reservar({ ...pedido, ...visto, aPagarEnLaCitaEsperado: 300 }), [409, OCUPADO], [primera.body.checkoutUrl])
+    expect((await reservar({ ...pedido, ...visto })).body).toEqual(primera.body)
   })
 
   it('pidió otra cosa u otra hora: 409', async () => {

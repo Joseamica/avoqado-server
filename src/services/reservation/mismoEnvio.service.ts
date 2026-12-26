@@ -37,6 +37,7 @@ export interface EnvioConNumero {
     staffId?: string
     modifierSelections?: ModifierSelectionInput[]
     aPagarHoyEsperado?: number
+    aPagarEnLaCitaEsperado?: number
     successUrl?: string
     cancelUrl?: string
   }
@@ -138,6 +139,8 @@ interface PedidoGuardado {
   /** En una clase no se guarda. */
   staffId?: string | null
   importe: Prisma.Decimal
+  /** De una cita: ahí quedó lo que pagaría al llegar. */
+  cobroAceptado: unknown
 }
 const junta = (partes: string[]) => [...partes].sort().join()
 type Extras = Array<{ productId: string; modifierId: string | null; quantity?: number }>
@@ -151,12 +154,15 @@ function exigirElMismoPedido({ body, conCreditos }: EnvioConNumero, guardado: Pe
   const elegido = body.classSessionId
     ? losLugares(body.spotIds ?? [], partySize)
     : loElegido(productIds, partySize, body.modifierSelections ?? [])
+  const otro = (visto: unknown, suyo?: Prisma.Decimal | string) =>
+    typeof visto === 'number' && suyo !== undefined && !new Prisma.Decimal(visto).toDecimalPlaces(2).equals(suyo)
   const esElMismo =
     !conCreditos &&
     elegido === guardado.elegido &&
     // Sin elegir profesionista, el SERVIDOR asignó una: eso no es otro pedido.
     (!!body.classSessionId || !body.staffId || body.staffId === guardado.staffId) &&
-    (typeof body.aPagarHoyEsperado !== 'number' || new Prisma.Decimal(body.aPagarHoyEsperado).toDecimalPlaces(2).equals(guardado.importe))
+    !otro(body.aPagarHoyEsperado, guardado.importe) &&
+    !otro(body.aPagarEnLaCitaEsperado, (guardado.cobroAceptado as CobroAceptado | null)?.enLaCita)
   if (!esElMismo) throw horarioTomado()
 }
 
@@ -250,6 +256,7 @@ export async function reservaDeEseNumero(e: EnvioConNumero, vuelta = 1): Promise
     elegido: r.classSessionId ? losLugares(r.spotIds, r.partySize) : loElegido(reservationBookedProductIds(r), r.partySize, r.modifiers),
     staffId: r.assignedStaffId,
     importe: r.depositAmount!,
+    cobroAceptado: r.cobroAceptado,
   })
 
   if (r.checkoutSessionId) {
@@ -281,6 +288,7 @@ async function citaPorPagarDeEseNumero(e: EnvioConNumero, c: ReservationCheckout
     elegido: loElegido(productIds, data.partySize ?? 1, data.modifierSelections ?? []),
     staffId: data.assignedStaffId,
     importe: c.depositAmount,
+    cobroAceptado: contexto.cobroAceptado,
   })
   const conSuLiga = (checkoutUrl: string) =>
     respuestaRepetida(
