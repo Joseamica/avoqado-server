@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/inventario/crear-orden-de-compra",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "7b636f3092e31a012fde12c1e25ff1a8095595ab",
+  "sourceRef": "ace2f8929039a671801d9daedb68611b95a2a43b",
   "version": "main",
   "pasos": [
     {
@@ -223,7 +223,7 @@
     {
       "paso": 6,
       "archivo": "src/pages/Inventory/PurchaseOrders/components/POActions.tsx",
-      "linea": 479,
+      "linea": 485,
       "cita": "{t('wizard.submit')}"
     },
     {
@@ -259,7 +259,7 @@
     {
       "featureCode": "INVENTORY_TRACKING",
       "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
-      "linea": 252
+      "linea": 256
     }
   ],
   "sinInternet": [],
@@ -392,7 +392,7 @@
     {
       "ruta": "Detalle: con dos tasas sale el desglose por tasa",
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx",
-      "linea": 1242
+      "linea": 1246
     },
     {
       "ruta": "Detalle: texto del desglose por tasa",
@@ -407,7 +407,7 @@
     {
       "ruta": "Problema: Dañado y No tramitado quitan el IVA con la tasa de ese renglón",
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx",
-      "linea": 1152
+      "linea": 1156
     },
     {
       "ruta": "Problema: Editar los renglones sólo en borrador o rechazada",
@@ -452,7 +452,7 @@
     {
       "ruta": "Problema: texto del guardado sin confirmar",
       "archivo": "src/locales/es/purchaseOrders.json",
-      "linea": 403
+      "linea": 404
     },
     {
       "ruta": "Problema: Reintentar repite el mismo envío",
@@ -467,12 +467,12 @@
     {
       "ruta": "Problema: texto del aviso de orden repetida",
       "archivo": "src/locales/es/purchaseOrders.json",
-      "linea": 407
+      "linea": 408
     },
     {
       "ruta": "Problema: texto Sí, crear otra",
       "archivo": "src/locales/es/purchaseOrders.json",
-      "linea": 411
+      "linea": 412
     },
     {
       "ruta": "Problema: cualquier otro error al crear",
@@ -482,7 +482,7 @@
     {
       "ruta": "Problema: texto del error al crear",
       "archivo": "src/locales/es/purchaseOrders.json",
-      "linea": 399
+      "linea": 400
     },
     {
       "ruta": "Problema: Editar sólo trabaja por renglón si la orden ya lo era; una orden antigua sigue en cabecera",
@@ -497,12 +497,12 @@
     {
       "ruta": "Paso 6: en un borrador, Crear Orden la confirma con la versión que se ve; sólo sale con el permiso de editar",
       "archivo": "src/pages/Inventory/PurchaseOrders/components/POActions.tsx",
-      "linea": 477
+      "linea": 483
     },
     {
       "ruta": "Problema: texto cuando se pierde la respuesta al crear la orden desde un borrador",
       "archivo": "src/locales/es/purchaseOrders.json",
-      "linea": 295
+      "linea": 296
     }
   ],
   "aparato": {

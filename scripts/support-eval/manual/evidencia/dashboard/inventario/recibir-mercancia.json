@@ -1,109 +1,115 @@
 {
   "pagina": "dashboard/inventario/recibir-mercancia",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83",
+  "sourceRef": "ace2f8929039a671801d9daedb68611b95a2a43b",
   "version": "main",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 408,
+      "linea": 414,
       "cita": "url: 'inventory/purchase-orders',"
     },
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 407,
+      "linea": 413,
       "cita": "title: t('sidebar:routes.purchaseOrders', { defaultValue: 'Órdenes de compra' }),"
     },
     {
       "paso": 1,
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrdersPage.tsx",
-      "linea": 357,
+      "linea": 356,
       "cita": "navigate(`${fullBasePath}/inventory/purchase-orders/${po.id}`)"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx",
-      "linea": 913,
+      "linea": 1011,
       "cita": "{t('actions.receive')}"
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/purchaseOrders.json",
-      "linea": 275,
+      "linea": 278,
       "cita": "\"receiveHowManyNow\": \"¿Cuántos llegaron ahora?\","
     },
     {
       "paso": 2,
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx",
-      "linea": 1262,
+      "linea": 1423,
       "cita": "{t('actions.save')}"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx",
-      "linea": 814,
+      "linea": 903,
       "cita": "{t('actions.receiveAll')}"
     },
     {
       "paso": 3,
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx",
-      "linea": 999,
+      "linea": 1100,
       "cita": "{t('actions.markAsDamaged')}"
     },
     {
       "paso": 3,
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx",
-      "linea": 1009,
+      "linea": 1110,
       "cita": "{t('actions.markAsNotProcessed')}"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/purchaseOrders.json",
-      "linea": 241,
+      "linea": 242,
       "cita": "\"markAsDamaged\": \"Dañado en la entrega\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/purchaseOrders.json",
-      "linea": 242,
+      "linea": 243,
       "cita": "\"markAsNotProcessed\": \"No se tramitará\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx",
+      "linea": 1083,
+      "cita": "{purchaseOrder.status !== PurchaseOrderStatus.DRAFT && ("
     },
     {
       "paso": 4,
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx",
-      "linea": 891,
+      "linea": 989,
       "cita": "{t('actions.undo')}"
     },
     {
       "paso": 4,
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx",
-      "linea": 817,
+      "linea": 906,
       "cita": "{t('actions.receiveNone')}"
     },
     {
       "paso": 5,
       "archivo": "src/pages/Inventory/PurchaseOrders/components/POActions.tsx",
-      "linea": 451,
+      "linea": 465,
       "cita": "{t('actions.save')}"
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/purchaseOrders.json",
-      "linea": 257,
+      "linea": 258,
       "cita": "\"receiveItemDescription\": \"Ingresa la cantidad recibida. Los cambios se guardarán al hacer click en \\\"Guardar\\\" en la parte superior.\","
     },
     {
       "paso": 5,
       "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
-      "linea": 1253,
+      "linea": 1278,
       "cita": "checkPermission('inventory:update'),"
     },
     {
       "paso": 6,
       "archivo": "src/locales/es/purchaseOrders.json",
-      "linea": 270,
+      "linea": 271,
       "cita": "\"receiveSuccess\": \"Orden recibida exitosamente\","
     },
     {
@@ -117,24 +123,24 @@
     {
       "permiso": "inventory:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 1009
+      "linea": 1044
     },
     {
       "permiso": "inventory:update",
       "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
-      "linea": 1253
+      "linea": 1278
     }
   ],
   "plan": [
     {
       "featureCode": "INVENTORY_TRACKING",
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrdersPage.tsx",
-      "linea": 629
+      "linea": 610
     },
     {
       "featureCode": "INVENTORY_TRACKING",
       "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
-      "linea": 252
+      "linea": 256
     }
   ],
   "sinInternet": [],
@@ -142,62 +148,62 @@
     {
       "ruta": "«¿Son otras?» con «Volver» y «Sí, llegaron otras» (nada se guardó)",
       "archivo": "src/locales/es/purchaseOrders.json",
-      "linea": 309
+      "linea": 314
     },
     {
       "ruta": "«Hace N min… ya se registraron…»",
       "archivo": "src/locales/es/purchaseOrders.json",
-      "linea": 310
+      "linea": 315
     },
     {
       "ruta": "«Si son las mismas, toca «Volver» y quítalas de lo que vas a guardar con «Deshacer».»",
       "archivo": "src/locales/es/purchaseOrders.json",
-      "linea": 313
+      "linea": 318
     },
     {
       "ruta": "«Sí, llegaron otras»",
       "archivo": "src/locales/es/purchaseOrders.json",
-      "linea": 314
+      "linea": 319
     },
     {
       "ruta": "La ventana la abre el 409 que repite lo registrado en menos de 10 minutos (servidor)",
       "archivo": "avoqado-server/src/services/mobile/purchase-order.mobile.service.ts",
-      "linea": 650
+      "linea": 736
     },
     {
       "ruta": "«La orden cambió: alguien más recibió mercancía mientras capturabas y se borró tu captura…»",
       "archivo": "src/locales/es/purchaseOrders.json",
-      "linea": 278
+      "linea": 281
     },
     {
       "ruta": "«La orden cambió» = 409 RECEIVE_ORDER_CHANGED",
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx",
-      "linea": 88
+      "linea": 101
     },
     {
       "ruta": "«No supimos si se guardó» (la respuesta se perdió; no se repite solo)",
       "archivo": "src/locales/es/purchaseOrders.json",
-      "linea": 315
+      "linea": 320
     },
     {
       "ruta": "«Así quedó la orden: revisa «Recibido». Si no aparece lo que capturaste, vuelve a capturarlo; no se suma dos veces.»",
       "archivo": "src/locales/es/purchaseOrders.json",
-      "linea": 316
+      "linea": 321
     },
     {
       "ruta": "«Tampoco se pudo cargar cómo quedó la orden… recarga la página…»",
       "archivo": "src/locales/es/purchaseOrders.json",
-      "linea": 317
+      "linea": 322
     },
     {
       "ruta": "«Orden recibida exitosamente»",
       "archivo": "src/locales/es/purchaseOrders.json",
-      "linea": 270
+      "linea": 271
     },
     {
       "ruta": "Sin permiso de editar inventario el servidor rechaza lo que se guarde",
       "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
-      "linea": 1253
+      "linea": 1278
     }
   ],
   "aparato": {
