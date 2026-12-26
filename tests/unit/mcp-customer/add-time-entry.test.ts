@@ -78,7 +78,10 @@ it.each([
   ['2026-12-18T09:00-06:00[America/Mexico_City]', '2026-12-18T10:00-06:00[America/Mexico_City]'],
   ['2026-11-01T01:30-08:00[America/Tijuana]', '2026-11-01T05:30'],
   ['2026-12-18T09:00[America/Mexico_City]', '2026-12-18T10:00'],
-])('🔴 una zona entre corchetes no se interpreta: ni se enseña ni se guarda (%s)', async (clockIn, clockOut) => {
+  // Codex r6 #1: con segundos confirmaba 09:10 y guardaba 09:10:59, que en Puntualidad ya es un minuto más tarde.
+  ['2026-12-18T09:10:59', '2026-12-18T17:10'],
+  ['2026-12-18T09:10', '2026-12-18T17:10:00.500'],
+])('🔴 lo que la confirmación no puede enseñar igual, ni se enseña ni se guarda (%s)', async (clockIn, clockOut) => {
   for (const confirm of [undefined, true]) {
     const r = await montar(ESCRITURA)('add_time_entry', { ...pedido, clockIn, clockOut, confirm })
     expect(r).toMatchObject({ ok: false, error: 'Escribe las horas como AAAA-MM-DDTHH:mm.' })
