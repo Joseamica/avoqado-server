@@ -233,6 +233,35 @@ describe('El asistente canjea puntos en una cuenta', () => {
     expect(await previa(c)).toMatchObject({ ok: false, error: expect.stringMatching(/ya trae un canje de 100 puntos \(\$10\.00\)/) })
   })
 
+  it('la clienta ya no sale en la búsqueda, o salen dos, o se perdió el plan: la vista previa nueva también lo dice (auditoría r2 #2)', async () => {
+    const c = await clientaConCuenta()
+    await confirmar(await previa(c))
+    const dice = { ok: false, error: expect.stringMatching(/ya trae un canje de 100 puntos/) }
+    const tocaya = await prisma.customer.create({ data: { venueId, firstName: c.firstName } })
+    expect(await previa(c)).toMatchObject({ ...dice, ambiguous: true })
+    await prisma.customer.delete({ where: { id: tocaya.id } })
+    await prisma.venue.update({ where: { id: venueId }, data: { seatCapExempt: false } })
+    try {
+      expect(await previa(c)).toMatchObject({ ...dice, planRequired: true })
+    } finally {
+      await prisma.venue.update({ where: { id: venueId }, data: { seatCapExempt: true } })
+    }
+    await prisma.customer.update({ where: { id: c.customerId }, data: { firstName: 'Otra' } })
+    expect(await previa(c)).toMatchObject(dice)
+  })
+
+  it('se rechazó y la confirmación ya venció: pide otra vista previa, no repite un rechazo que ya no aplica (auditoría r2 #1)', async () => {
+    const c = await clientaConCuenta()
+    const p = await previa(c)
+    await prisma.customer.update({ where: { id: c.customerId }, data: { loyaltyPoints: 0 } })
+    expect(await confirmar(p)).toMatchObject({ ok: false, error: expect.stringMatching(/insuficientes/) })
+    await prisma.customer.update({ where: { id: c.customerId }, data: { loyaltyPoints: 300 } })
+    const r = await confirmar(vencida(p))
+    expect(r).toMatchObject({ ok: false, needsInput: true, error: expect.stringMatching(/vista previa/) })
+    expect(r.error).not.toMatch(/insuficientes/)
+    expect(await estado(c)).toEqual({ puntos: 300, canjes: 0, total: 500 })
+  })
+
   it('la cuenta ya se cobró: la vista previa nueva también lo dice', async () => {
     const c = await clientaConCuenta()
     await confirmar(await previa(c))
