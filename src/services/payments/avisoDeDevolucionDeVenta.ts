@@ -2,8 +2,10 @@ import { piezasDelAviso, type DatosDelAviso } from '@/services/payments/avisoDel
 
 export interface DatosDeLaDevolucion extends Pick<DatosDelAviso, 'quien' | 'venta' | 'moneda' | 'saldo' | 'zona' | 'porRegistrarCents'> {
   cargoCents: number
-  /** Lo que de verdad salió, entre todos los reembolsos del cobro. */
+  /** Lo que de verdad salió por fuera de Avoqado, entre todos esos reembolsos del cobro. */
   devueltoCents: number
+  /** Una liga: lo que además mandó Avoqado a la tarjeta. */
+  porAvoqadoCents?: number
   /** Lo que se había dado por reembolsado y Stripe no pudo entregar. */
   rechazadoCents: number
 }
@@ -24,7 +26,7 @@ export function avisoDeDevolucionDeVenta(d: DatosDeLaDevolucion): { title: strin
   return {
     title: `Se reembolsaron en Stripe ${completa ? 'los ' : ''}${devuelto} ${deQue}`,
     message: junta(
-      !completa && `Van ${devuelto} reembolsados de los ${dinero(d.cargoCents)} que pagó.`,
+      !completa && `Van ${dinero(d.devueltoCents + (d.porAvoqadoCents ?? 0))} reembolsados de los ${dinero(d.cargoCents)} que pagó.`,
       d.venta.tipo === 'PAQUETE'
         ? ((completa ? quitar('ya salió de tu Stripe') : descontar) ??
             'Ya no le queda nada por usar de ese paquete. Lo que ya reservó sigue en pie.')

@@ -1,0 +1,217 @@
+{
+  "pagina": "dashboard/reembolsos/devolver-liga-de-pago-a-la-tarjeta",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "868d9046809f93024510814cd7b13ee8a354601d",
+  "version": "develop (hz:866db0a4:D5)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 47,
+      "cita": "\"title\": \"Ventas\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 49,
+      "cita": "\"transactions\": \"Transacciones\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
+      "linea": 359,
+      "cita": "<MoreHorizontal className=\"h-4 w-4\" />"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
+      "linea": 383,
+      "cita": "{t('detail.actions.issueRefund', { defaultValue: 'Emitir reembolso' })}"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/payment.json",
+      "linea": 924,
+      "cita": "\"items\": \"Reembolsar productos\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/payment.json",
+      "linea": 925,
+      "cita": "\"amount\": \"Reembolsos por importe\""
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/payment.json",
+      "linea": 989,
+      "cita": "\"toCard\": \"A su tarjeta\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/payment.json",
+      "linea": 992,
+      "cita": "\"justRecord\": \"Sólo anotarlo: ya se lo devolví de otra forma\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
+      "linea": 1016,
+      "cita": "{t('refund.amount.reason', { defaultValue: 'Motivo del reembolso' })}"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
+      "linea": 1040,
+      "cita": "{t('refund.items.includeTip', { defaultValue: 'Incluir propina en el reembolso' })}"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
+      "linea": 448,
+      "cita": ": t('refund.confirm', { defaultValue: 'Reembolsar' })"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/payment.json",
+      "linea": 1008,
+      "cita": "\"title\": \"Reembolsado a la tarjeta\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/payment.json",
+      "linea": 991,
+      "cita": "\"arrives\": \"Le llega en 5 a 10 días hábiles, según su banco\","
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "payments:refund",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 4229
+    }
+  ],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "Antes: sólo una liga cobrada con tarjeta o cartera digital en el Stripe del negocio puede ir a la tarjeta",
+      "archivo": "avoqado-server/src/services/online-ordering/card/cobroDeLiga.ts",
+      "linea": 36
+    },
+    {
+      "ruta": "En camino: el aviso y que no se lo den por otro lado",
+      "archivo": "src/locales/es/payment.json",
+      "linea": 1025
+    },
+    {
+      "ruta": "En camino: no deja hacer otro",
+      "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
+      "linea": 371
+    },
+    {
+      "ruta": "El banco lo regresó: el aviso del pago",
+      "archivo": "src/locales/es/payment.json",
+      "linea": 1027
+    },
+    {
+      "ruta": "El banco lo regresó: «¿Cómo se lo vas a devolver?»",
+      "archivo": "src/locales/es/payment.json",
+      "linea": 1038
+    },
+    {
+      "ruta": "El banco lo regresó: «Sí, registrar»",
+      "archivo": "src/locales/es/payment.json",
+      "linea": 1049
+    },
+    {
+      "ruta": "El banco lo regresó: se registra antes de dar el dinero",
+      "archivo": "src/locales/es/payment.json",
+      "linea": 1052
+    },
+    {
+      "ruta": "El banco lo regresó: Stripe no deja mandar otro a esa tarjeta",
+      "archivo": "avoqado-server/src/services/online-ordering/card/refundDeLiga.service.ts",
+      "linea": 65
+    },
+    {
+      "ruta": "El banco lo regresó: «Efectivo» sólo con payments:refund-to-cash",
+      "archivo": "src/pages/Payment/components/CardRefundNotices.tsx",
+      "linea": 128
+    },
+    {
+      "ruta": "El banco lo regresó: el SERVIDOR pide payments:refund-to-cash para «Efectivo»",
+      "archivo": "avoqado-server/src/middlewares/permisoDeReembolso.middleware.ts",
+      "linea": 45
+    },
+    {
+      "ruta": "El nombre del permiso para devolver en efectivo",
+      "archivo": "src/locales/es/settings.json",
+      "linea": 649
+    },
+    {
+      "ruta": "No se hizo: no salió ni se anotó",
+      "archivo": "src/locales/es/payment.json",
+      "linea": 1012
+    },
+    {
+      "ruta": "Problema: ya lo reembolsó desde su Stripe",
+      "archivo": "avoqado-server/src/services/online-ordering/card/refundDeLiga.service.ts",
+      "linea": 137
+    },
+    {
+      "ruta": "Problema: el botón «Anotar» con lo que falta",
+      "archivo": "src/locales/es/payment.json",
+      "linea": 994
+    },
+    {
+      "ruta": "Problema: se cobró con otra cuenta de Stripe",
+      "archivo": "avoqado-server/src/services/online-ordering/card/leerPorFuera.ts",
+      "linea": 19
+    },
+    {
+      "ruta": "Problema: Stripe no contestó",
+      "archivo": "avoqado-server/src/services/online-ordering/card/leerPorFuera.ts",
+      "linea": 53
+    },
+    {
+      "ruta": "Problema: no sabemos si quedó",
+      "archivo": "src/locales/es/payment.json",
+      "linea": 996
+    },
+    {
+      "ruta": "Problema: «Ya lo hice en mi Stripe» y allá no está",
+      "archivo": "avoqado-server/src/services/online-ordering/card/refund.service.ts",
+      "linea": 1569
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "http://localhost:3143, SERVIDOR 947b0bc8f (base desechable) y Stripe de prueba; DASHBOARD 868d90468",
+    "fecha": "2026-12-25",
+    "fotos": [
+      "docs/audit/2026-12-25-devolver-a-la-tarjeta-una-liga/recorrido/01-ventana.png",
+      "docs/audit/2026-12-25-devolver-a-la-tarjeta-una-liga/recorrido/02-hecho.png",
+      "docs/audit/2026-12-25-devolver-a-la-tarjeta-una-liga/recorrido/12-pendiente.png",
+      "docs/audit/2026-12-25-devolver-a-la-tarjeta-una-liga/recorrido/13-solo-anotar.png",
+      "docs/audit/2026-12-25-devolver-a-la-tarjeta-una-liga/recorrido/20-fuera.png",
+      "docs/audit/2026-12-25-devolver-a-la-tarjeta-una-liga/recorrido/21-fuera-anotar.png",
+      "docs/audit/2026-12-25-devolver-a-la-tarjeta-una-liga/recorrido/22-en-camino-menu.png",
+      "docs/audit/2026-12-25-devolver-a-la-tarjeta-una-liga/full-testing/92-rebote-aviso.png",
+      "docs/audit/2026-12-25-devolver-a-la-tarjeta-una-liga/full-testing/93-rebote-antes-de-darlo.png",
+      "docs/audit/2026-12-25-devolver-a-la-tarjeta-una-liga/full-testing/94-rebote-registrado.png",
+      "docs/audit/2026-12-25-devolver-a-la-tarjeta-una-liga/full-testing/95-ya-no-a-la-tarjeta.png"
+    ],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 18,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

@@ -932,7 +932,7 @@ class EmailService {
     <div style="padding: 24px 0; border-bottom: 1px solid #e0e0e0;">
       <h2 style="margin: 0 0 16px 0; font-size: 20px; font-weight: 400; color: #000;">Ticket #${data.receiptNumber}</h2>
       <table cellpadding="0" cellspacing="0" style="width: 100%;">
-        ${data.orderNumber ? `<tr><td style="padding: 4px 0; font-size: 14px; color: #666;">Orden</td><td style="padding: 4px 0; font-size: 14px; color: #000; text-align: right;">#${escapeHtml(data.orderNumber)}</td></tr>` : ''}
+        ${data.orderNumber ? `<tr><td style="padding: 4px 0; font-size: 14px; color: #666;">Folio</td><td style="padding: 4px 0; font-size: 14px; color: #000; text-align: right;">#${escapeHtml(data.orderNumber)}</td></tr>` : ''}
         ${data.paymentDate ? `<tr><td style="padding: 4px 0; font-size: 14px; color: #666;">Fecha</td><td style="padding: 4px 0; font-size: 14px; color: #000; text-align: right;">${data.paymentDate}</td></tr>` : ''}
         ${data.processedBy ? `<tr><td style="padding: 4px 0; font-size: 14px; color: #666;">Atendido por</td><td style="padding: 4px 0; font-size: 14px; color: #000; text-align: right;">${escapeHtml(data.processedBy)}</td></tr>` : ''}
         <tr><td style="padding: 4px 0; font-size: 14px; color: #666;">Forma de pago</td><td style="padding: 4px 0; font-size: 14px; color: #000; text-align: right;">${escapeHtml(formaDePago)}</td></tr>
@@ -1003,11 +1003,11 @@ class EmailService {
     `
 
     const text = `
-RECIBO DIGITAL #${data.receiptNumber}
+TICKET DIGITAL #${data.receiptNumber}
 ${data.venueName}
 ${[data.venueAddress, data.venueCity, data.venueState].filter(Boolean).join(', ')}
 
-${data.orderNumber ? `Orden: #${data.orderNumber}` : ''}
+${data.orderNumber ? `Folio: #${data.orderNumber}` : ''}
 ${data.paymentDate ? `Fecha: ${data.paymentDate}` : ''}
 ${data.processedBy ? `Atendido por: ${data.processedBy}` : ''}
 

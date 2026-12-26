@@ -181,7 +181,7 @@
     {
       "featureCode": "RESERVATIONS",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4864
+      "linea": 4887
     }
   ],
   "sinInternet": [

@@ -498,7 +498,7 @@
       ]
     },
     "android/reembolsos/reembolsar-venta": {
-      "sha256": "0e85e06e6e4b3b2c74e5406c81924c852bd1aae96baa28e640d4f15306ee1d49",
+      "sha256": "53ce5ab25724290689ca748e5a3511c19bdc24024a2277fa1b4500dcc1588449",
       "requiredPermissions": [
         "payments:pos-section",
         "payments:refund"
@@ -1019,7 +1019,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/crear-orden-de-compra": {
-      "sha256": "3ed035e85a361f63a331b1b303b0612744e9c53326cc0c045dce13b2a4d18583",
+      "sha256": "628f43515990db665e1becc2c433f700660e3f10ad6937ea07714dd7af561bc6",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create"
@@ -1057,7 +1057,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/gestionar-inventario-avanzado": {
-      "sha256": "798dac7ba8a512ed8df518393b4bf524b6d4e3673818763ce643ea367124e574",
+      "sha256": "d1b01402d05ecd3a2731b35dc2f09e2b133f5fe5210003849fc161f97c9e3372",
       "requiredPermissions": [
         "inventory:update"
       ],
@@ -1083,7 +1083,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/recibir-mercancia": {
-      "sha256": "d2bbd9d5fdbb2d9c54a31ad88c2668bd36c0e0fbdb4a6a224ca891ba56ffd43f",
+      "sha256": "a1904d92cbca0b661eb747f1bd58e6f16e08b7f3acaaa9a21fb78b2f7407a96e",
       "requiredPermissions": [
         "inventory:read",
         "inventory:update"
@@ -1208,7 +1208,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/pagos/enviar-recibo-por-correo": {
-      "sha256": "3a5c16f9f44f6ce980feb1dd981cec73558debc7bae8c41636a1e4ac81f48ef7",
+      "sha256": "faaafaeecc887b999e61f787a701a4a178a4dd2c570353ff050ff57e3d9f7a3a",
       "requiredPermissions": [
         "payments:read"
       ]
@@ -1312,6 +1312,12 @@
       "featureCode": "PROMOTIONS",
       "gateKind": "FEATURE"
     },
+    "dashboard/reembolsos/devolver-liga-de-pago-a-la-tarjeta": {
+      "sha256": "a3b7571a2090ff9c1ffd7edae57942a66a9ebe36d7876e26376cf07fde565869",
+      "requiredPermissions": [
+        "payments:refund"
+      ]
+    },
     "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda": {
       "sha256": "c3a9b096928cf9ae8274b4060d45c3b598cddc2d7153d3ee39fb4dc7f980e5ad",
       "requiredPermissions": [
@@ -1321,7 +1327,7 @@
       ]
     },
     "dashboard/reembolsos/reembolsar-un-pago": {
-      "sha256": "3c425410eba3cb42a47fdf2ffd6ffebaf3a8b63de2ea51c83d756c2340cef75b",
+      "sha256": "ae6fd595084187d5d33c6386930eefb0b50e2af2045dcab29693a422d15f4d66",
       "requiredPermissions": [
         "payments:refund"
       ]
@@ -1622,7 +1628,7 @@
       ]
     },
     "dashboard/ventas/gestionar-cobros-avanzados": {
-      "sha256": "4dc49d33ed021eef01617b2dec6f4a11b2699d4de1b40580329fbfbb2f63b5be",
+      "sha256": "9d21c1be68c6f6dfc5b00df8213618201209a95b9036b788a83df17b922704eb",
       "requiredPermissions": [
         "payments:routing-read"
       ]
@@ -2445,7 +2451,7 @@
       ]
     },
     "windows/reembolsos/reembolsar-venta": {
-      "sha256": "1bf0f22734ceced68ecc3c60e2a05607a1dbd2cbd0b4c7d54b10b7b64ab66380",
+      "sha256": "2793774b2fe59d8bf87e3fc5d5b7af8119f8cb254473673d766399df3ec2f90f",
       "requiredPermissions": [
         "payments:pos-section",
         "payments:refund"

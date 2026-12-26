@@ -4,6 +4,7 @@ import { palabrasDelPaquete, tiposDe } from '@/services/credits/palabrasDelPaque
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
 import { avisoDelReclamoDeVenta, etapaDelReclamo, type DatosDelAviso, type Etapa } from '@/services/payments/avisoDelReclamoDeVenta'
 import type { DisputeState } from '@/services/payments/providers/provider.interface'
+import { FILA_DE_LIGA_SELECT, porFueraDeUnaLiga, suma, type FilaDeLiga } from '@/services/online-ordering/card/porFuera'
 import { centavosDevueltosDeclarados } from '@/services/shared/devueltoDeUnCobro'
 import { nombreDeLaClienta } from '@/utils/nombreDeLaClienta'
 import prisma from '@/utils/prismaClient'
@@ -37,13 +38,23 @@ export type Venta = Pick<DatosDelAviso, 'quien' | 'venta' | 'saldo'> & {
   moneda: string
   /** El paquete ya está «Reembolsado» en Avoqado. */
   cancelada: boolean
-  /** El cobro de una liga o un pedido, con lo que Avoqado ya tiene anotado como reembolsado. */
-  cobro: { id: string; processorData: unknown } | null
+  /** El cobro de una liga o un pedido, con lo que Avoqado ya tiene anotado como reembolsado y lo que él mismo mandó a la tarjeta. */
+  cobro: { id: string; processorData: unknown; cardRefunds: Array<FilaDeLiga & { createdAt: Date }> } | null
 }
 
-/** hz:866db0a4:D1: lo reembolsado de una liga de pago que Avoqado todavía no tiene anotado (centavos). */
-export const porRegistrar = (v: Venta, devueltoCents: number) =>
-  v.venta.tipo === 'PAGO' ? Math.max(0, devueltoCents - centavosDevueltosDeclarados(v.cobro?.processorData)) : 0
+/** hz:866db0a4:D1: lo reembolsado de una liga por fuera de Avoqado que todavía no tiene anotado (centavos). La cuenta es la de D5. */
+export const porRegistrar = (v: Venta, porFueraCents: number) =>
+  v.venta.tipo === 'PAGO' && v.cobro
+    ? porFueraDeUnaLiga({
+        porFueraCents,
+        declaradoCents: centavosDevueltosDeclarados(v.cobro.processorData),
+        filas: v.cobro.cardRefunds,
+      }).sinAnotarCents
+    : 0
+
+/** hz:866db0a4:D5: lo que Avoqado mandó a la tarjeta y sigue en pie. El reclamo sólo trae el total del cargo, que también lo cuenta. */
+const mandadoPorAvoqado = (v: Venta) =>
+  suma(v.cobro?.cardRefunds ?? [], f => ['SENDING', 'PENDING', 'SUCCEEDED', 'RECORDED'].includes(f.status))
 
 const faltaAvisar = (etapa: Etapa, avisada: Etapa | null) =>
   etapa !== 'REVISAR' && etapa !== avisada && (avisada !== null || !terminoBien(etapa))
@@ -120,6 +131,7 @@ export async function ventasDe(cuenta: { id: string; venueId: string }, pagos: s
       id: true,
       processorId: true,
       processorData: true,
+      cardRefunds: { select: { ...FILA_DE_LIGA_SELECT, createdAt: true }, take: 200 },
       checkoutSessions: { select: { description: true, currency: true }, take: 1 },
       order: {
         select: {
@@ -134,7 +146,7 @@ export async function ventasDe(cuenta: { id: string; venueId: string }, pagos: s
       },
     },
   })
-  for (const { id, processorId, processorData, order, checkoutSessions } of cobros)
+  for (const { id, processorId, processorData, cardRefunds, order, checkoutSessions } of cobros)
     ventas.set(processorId!, {
       quien:
         nombreDeLaClienta(order.customer) ||
@@ -154,7 +166,7 @@ export async function ventasDe(cuenta: { id: string; venueId: string }, pagos: s
       actionLabel: 'Ver venta',
       moneda: (checkoutSessions[0]?.currency ?? 'MXN').toUpperCase(),
       cancelada: false,
-      cobro: { id, processorData },
+      cobro: { id, processorData, cardRefunds },
     })
 
   const compras = await prisma.creditPackPurchase.findMany({
@@ -227,7 +239,7 @@ async function aplicar(p: {
     devueltoCents: r.amountRefundedCents,
     contestado: r.status.endsWith('under_review'),
     limite: r.dueBy,
-    porRegistrarCents: porRegistrar(venta, r.amountRefundedCents),
+    porRegistrarCents: porRegistrar(venta, r.amountRefundedCents - mandadoPorAvoqado(venta)),
     zona: p.zona,
     ahora,
   })

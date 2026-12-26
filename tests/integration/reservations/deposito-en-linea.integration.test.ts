@@ -429,6 +429,7 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
         paymentIntentId,
         chargeAmountCents: 30_000,
         chargeRefundedCents: 15_000,
+        metadata: {},
       })),
     )
     provider.refund
