@@ -13506,7 +13506,7 @@
       },
       {
         "pagina": "dashboard/plan/contratar-una-funcion-suelta",
-        "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
       },
       {
         "pagina": "dashboard/plan/tarjeta-del-plan",
@@ -13598,7 +13598,7 @@
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/compraDePlan.routes.ts": [
       {
         "pagina": "dashboard/plan/contratar-un-plan",
-        "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/creditPack.routes.ts": [
@@ -13622,7 +13622,7 @@
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/hybridBilling.routes.ts": [
       {
         "pagina": "dashboard/plan/contratar-una-funcion-suelta",
-        "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/inventory.routes.ts": [
@@ -14372,41 +14372,41 @@
     "avoqado-web-dashboard:avoqado-server/src/services/launchCampaigns/hybridCoverage.ts": [
       {
         "pagina": "dashboard/plan/contratar-una-funcion-suelta",
-        "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/launchCampaigns/hybridDelivery.service.ts": [
       {
         "pagina": "dashboard/plan/contratar-una-funcion-suelta",
-        "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/launchCampaigns/hybridDependencies.ts": [
       {
         "pagina": "dashboard/plan/contratar-una-funcion-suelta",
-        "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/launchCampaigns/hybridManagement.service.ts": [
       {
         "pagina": "dashboard/plan/contratar-una-funcion-suelta",
-        "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/launchCampaigns/hybridProvision.service.ts": [
       {
         "pagina": "dashboard/plan/contratar-un-plan",
-        "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
       },
       {
         "pagina": "dashboard/plan/contratar-una-funcion-suelta",
-        "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/launchCampaigns/hybridPurchase.service.ts": [
       {
         "pagina": "dashboard/plan/contratar-un-plan",
-        "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/loyalty/vencimientoDePuntos.ts": [
@@ -14676,7 +14676,7 @@
       },
       {
         "pagina": "dashboard/plan/contratar-una-funcion-suelta",
-        "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
       },
       {
         "pagina": "dashboard/plan/prueba-gratis-del-plan",
@@ -14708,11 +14708,11 @@
     "avoqado-web-dashboard:avoqado-server/src/services/planesLibres/compraDePlan.service.ts": [
       {
         "pagina": "dashboard/plan/contratar-un-plan",
-        "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
       },
       {
         "pagina": "dashboard/plan/contratar-una-funcion-suelta",
-        "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
       },
       {
         "pagina": "dashboard/plan/prueba-gratis-del-plan",
@@ -14744,7 +14744,7 @@
       },
       {
         "pagina": "dashboard/plan/contratar-una-funcion-suelta",
-        "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
       },
       {
         "pagina": "dashboard/plan/prueba-gratis-del-plan",
@@ -14766,7 +14766,7 @@
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
-        "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
       },
       {
         "pagina": "dashboard/plan/prueba-gratis-del-plan",
@@ -15366,11 +15366,11 @@
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
-        "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
       },
       {
         "pagina": "dashboard/plan/contratar-una-funcion-suelta",
-        "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
       },
       {
         "pagina": "dashboard/plan/prueba-gratis-del-plan",
@@ -15494,7 +15494,7 @@
       },
       {
         "pagina": "dashboard/plan/contratar-una-funcion-suelta",
-        "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
       }
     ],
     "avoqado-web-dashboard:src/components/billing/DowngradeReconcileDialog.tsx": [
@@ -15524,7 +15524,7 @@
       },
       {
         "pagina": "dashboard/plan/contratar-una-funcion-suelta",
-        "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
       },
       {
         "pagina": "dashboard/plan/tarjeta-del-plan",
@@ -15534,13 +15534,23 @@
     "avoqado-web-dashboard:src/components/billing/HybridCartBar.tsx": [
       {
         "pagina": "dashboard/plan/contratar-una-funcion-suelta",
-        "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
       }
     ],
     "avoqado-web-dashboard:src/components/billing/HybridCheckout.tsx": [
       {
         "pagina": "dashboard/plan/contratar-una-funcion-suelta",
-        "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
+      }
+    ],
+    "avoqado-web-dashboard:src/components/billing/PlanComparison.tsx": [
+      {
+        "pagina": "dashboard/plan/contratar-un-plan",
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
+      },
+      {
+        "pagina": "dashboard/plan/contratar-una-funcion-suelta",
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
       }
     ],
     "avoqado-web-dashboard:src/components/export-dialog.tsx": [
@@ -15722,11 +15732,11 @@
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
-        "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
       },
       {
         "pagina": "dashboard/plan/contratar-una-funcion-suelta",
-        "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
       },
       {
         "pagina": "dashboard/plan/prueba-gratis-del-plan",
@@ -16314,11 +16324,11 @@
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
-        "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
       },
       {
         "pagina": "dashboard/plan/contratar-una-funcion-suelta",
-        "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
       },
       {
         "pagina": "dashboard/plan/prueba-gratis-del-plan",
@@ -16530,11 +16540,11 @@
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
-        "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
       },
       {
         "pagina": "dashboard/plan/contratar-una-funcion-suelta",
-        "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
       },
       {
         "pagina": "dashboard/plan/prueba-gratis-del-plan",
@@ -17892,7 +17902,7 @@
     "avoqado-web-dashboard:src/pages/Settings/Billing/History.tsx": [
       {
         "pagina": "dashboard/plan/contratar-una-funcion-suelta",
-        "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
       }
     ],
     "avoqado-web-dashboard:src/pages/Settings/Billing/Subscriptions.tsx": [
@@ -17906,11 +17916,11 @@
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
-        "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
       },
       {
         "pagina": "dashboard/plan/contratar-una-funcion-suelta",
-        "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
       },
       {
         "pagina": "dashboard/plan/prueba-gratis-del-plan",
@@ -17932,11 +17942,11 @@
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
-        "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
       },
       {
         "pagina": "dashboard/plan/contratar-una-funcion-suelta",
-        "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
       },
       {
         "pagina": "dashboard/plan/prueba-gratis-del-plan",
@@ -17956,7 +17966,7 @@
     "avoqado-web-dashboard:src/pages/Settings/Billing/plan/ComprarPlan.tsx": [
       {
         "pagina": "dashboard/plan/contratar-un-plan",
-        "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
       }
     ],
     "avoqado-web-dashboard:src/pages/Settings/Billing/plan/EstadoDelPlanDeHoy.tsx": [
@@ -17970,7 +17980,7 @@
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
-        "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
       },
       {
         "pagina": "dashboard/plan/prueba-gratis-del-plan",
@@ -17984,7 +17994,7 @@
     "avoqado-web-dashboard:src/pages/Settings/Billing/plan/FeatureGrid.tsx": [
       {
         "pagina": "dashboard/plan/contratar-una-funcion-suelta",
-        "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
       }
     ],
     "avoqado-web-dashboard:src/pages/Settings/Billing/plan/PagarAhora.tsx": [
@@ -18016,11 +18026,11 @@
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
-        "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
       },
       {
         "pagina": "dashboard/plan/contratar-una-funcion-suelta",
-        "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
       },
       {
         "pagina": "dashboard/plan/prueba-gratis-del-plan",
@@ -18038,7 +18048,7 @@
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
-        "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
       },
       {
         "pagina": "dashboard/plan/prueba-gratis-del-plan",
@@ -18055,10 +18065,16 @@
         "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
       }
     ],
+    "avoqado-web-dashboard:src/pages/Settings/Billing/plan/funcionesDeLaTarjeta.ts": [
+      {
+        "pagina": "dashboard/plan/contratar-un-plan",
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
+      }
+    ],
     "avoqado-web-dashboard:src/pages/Settings/Billing/plan/seguimientoDeCompra.tsx": [
       {
         "pagina": "dashboard/plan/contratar-un-plan",
-        "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
       }
     ],
     "avoqado-web-dashboard:src/pages/Settings/Billing/plan/usePlanOperations.ts": [
@@ -18118,11 +18134,11 @@
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
-        "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
       },
       {
         "pagina": "dashboard/plan/contratar-una-funcion-suelta",
-        "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
       },
       {
         "pagina": "dashboard/plan/prueba-gratis-del-plan",
@@ -18560,11 +18576,11 @@
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
-        "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
       },
       {
         "pagina": "dashboard/plan/contratar-una-funcion-suelta",
-        "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+        "sourceRef": "97166ab1c9fadf1d18bc51415676de964645d7bb"
       },
       {
         "pagina": "dashboard/plan/prueba-gratis-del-plan",
