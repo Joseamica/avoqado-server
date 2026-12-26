@@ -1,6 +1,7 @@
 import crypto from 'crypto'
 import { vencerLigasAlCancelar } from '@/services/reservation/vencerLigasAlCancelar'
 import { avisarClaseCancelada } from '@/services/reservation/avisosDeClase'
+import { avisarMesaEnLinea } from '@/services/reservation/avisoDeMesaEnLinea'
 import { anticipoEnLaFicha } from '@/services/reservation/anticipoDelPersonal.service'
 import {
   CITA_EMPEZADA_CON_ANTICIPO,
@@ -2903,6 +2904,10 @@ async function rescheduleAppointmentWithHold(args: {
         reservationId: result.updated.id,
       }),
     )
+  }
+
+  if (rescheduledBy === 'CUSTOMER') {
+    void avisarMesaEnLinea(result.updated.id, { tipo: 'CAMBIO', antes: result.reservation.startsAt, nueva: newStartsAt, llave: holdId })
   }
 
   const customerName =

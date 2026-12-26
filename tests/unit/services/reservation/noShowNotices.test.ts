@@ -24,6 +24,7 @@ jest.mock('@/services/dashboard/reservationSettings.service', () => ({ getReserv
 
 import {
   afterNoShowCorrection,
+  entregar,
   flushPendingCorrectionNotices,
   notifyNoShowNeedsReview,
   sendClassNoShowSummaries,
@@ -105,7 +106,8 @@ beforeEach(() => {
 /** Corre `p` con el reloj falso hasta que termine (los reintentos del correo esperan segundos de verdad). */
 const conReloj = async <T>(p: Promise<T>): Promise<T> => {
   let fin = false
-  void p.then(() => (fin = true))
+  const listo = () => (fin = true)
+  void p.then(listo, listo) // si truena, falla la prueba en vez de colgarse
   while (!fin) await jest.advanceTimersByTimeAsync(500)
   return p
 }
@@ -516,6 +518,67 @@ describe('notifyNoShowNeedsReview', () => {
       expect(campanitas()).toHaveLength(1)
       expect(mockEmail).toHaveBeenCalledTimes(2)
     })
+  })
+})
+
+describe('entregar con `turno` (reserva de mesa en línea, hz:dfe25992:D34): la campanita no espera al correo', () => {
+  beforeEach(() => jest.useFakeTimers())
+  afterEach(() => jest.useRealTimers())
+  const mandar = (turno: Promise<unknown> = Promise.resolve()) =>
+    entregar(
+      {
+        venueId: 'v1',
+        venueSlug: 'fonda',
+        type: 'RESERVATION_ONLINE_TABLE',
+        entityType: 'ReservationOnlineTable',
+        entityId: 'r1:NUEVA',
+        subject: 's',
+        title: 't',
+        message: 'm',
+        actionUrl: 'reservations/r1',
+        actionLabel: 'Ver reserva',
+        priority: 'HIGH',
+        metadata: {},
+        turno,
+      },
+      [DUENA, GERENTE].map(p => ({ staffId: p.staffId, email: p.staff.email })),
+      true,
+    )
+
+  it('primero la de todos y luego los correos, aunque el proveedor falle', async () => {
+    mockEmail.mockResolvedValue(false)
+    await conReloj(mandar())
+    expect(campanitas().map((d: any) => d.recipientId)).toEqual(['s-duena', 's-gerente'])
+    expect(P.notification.create.mock.invocationCallOrder[1]).toBeLessThan(mockEmail.mock.invocationCallOrder[0])
+  })
+
+  it('si falla guardar la de una persona, las demás reciben la suya y salen los correos', async () => {
+    P.notification.create.mockRejectedValueOnce(new Error('sin base'))
+    await conReloj(mandar())
+    expect(campanitas().map((d: any) => d.recipientId)).toEqual(['s-duena', 's-gerente'])
+    expect(emailsA()).toEqual(['ana.duena@gmail.com', 'luis.gerente@gmail.com'])
+    expect(logger.error).toHaveBeenCalledTimes(1)
+  })
+
+  it('un correo que no contesta se suelta a los 15 s, sin repetirlo, y siguen los demás: el lote siempre termina', async () => {
+    mockEmail.mockReturnValueOnce(new Promise(() => {})).mockResolvedValue(true)
+    let fin = false
+    void mandar().then(() => (fin = true))
+    await jest.advanceTimersByTimeAsync(14_000)
+    expect(emailsA()).toEqual(['ana.duena@gmail.com'])
+    await jest.advanceTimersByTimeAsync(3_000)
+    expect(emailsA()).toEqual(['ana.duena@gmail.com', 'luis.gerente@gmail.com'])
+    expect(fin).toBe(true)
+  })
+
+  it('la campanita sale ya; el correo espera su turno y conserva completos sus reintentos', async () => {
+    mockEmail.mockResolvedValueOnce(false).mockResolvedValue(true)
+    const fin = mandar(new Promise(r => setTimeout(r, 40_000)))
+    await jest.advanceTimersByTimeAsync(39_000)
+    expect(campanitas()).toHaveLength(2)
+    expect(mockEmail).not.toHaveBeenCalled()
+    await conReloj(fin)
+    expect(emailsA()).toEqual(['ana.duena@gmail.com', 'ana.duena@gmail.com', 'luis.gerente@gmail.com'])
   })
 })
 

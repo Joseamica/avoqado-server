@@ -60,6 +60,7 @@ import {
   rechazarCambioSiEmpezo,
 } from '@/services/reservation/preguntaDelAnticipo'
 import { avisarCitaConfirmada } from '@/services/reservation/avisoDeCitaConfirmada'
+import { avisarMesaEnLinea } from '@/services/reservation/avisoDeMesaEnLinea'
 import { ligaDeLaReserva } from '@/services/reservation/avisosDeClase'
 import { lockClassSession, sumOccupiedSeats } from '@/services/reservation/classBooking.service'
 import {
@@ -1819,6 +1820,10 @@ export async function createReservation(req: Request, res: Response, next: NextF
       checkoutUrl = session.url
     }
 
+    // hz:dfe25992:D34: el negocio se entera de su reserva de mesa. Sin esperarlo; con depósito, el aviso sale al pagarse. Antes de
+    // cualquier otra espera: su liga ya sirve, y un cambio suyo no debe formarse primero.
+    void avisarMesaEnLinea(reservation.id, { tipo: 'NUEVA' })
+
     // Burn the slot hold now that the reservation exists. Best-effort —
     // failures are logged but do not poison the committed booking response.
     await finalizeReservationSideEffects()
@@ -2769,6 +2774,8 @@ async function cancelarDesdeLaLiga(
   if (cancelled.yaEstabaCancelada) {
     return respuestaDeYaCancelada(cancelled, await clasesDevueltas(reservation, cancelled.cancelledAt ?? decididaEn))
   }
+
+  void avisarMesaEnLinea(reservation.id, { tipo: 'CANCELADA' })
 
   // Fire the cancellation email best-effort. Customer already has the API
   // response confirming the cancel succeeded — a mail failure shouldn't
