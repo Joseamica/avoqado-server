@@ -82,7 +82,7 @@ import { assertCustomerCanCreateReservation } from '@/services/public/customerBo
 import { fechaHoraDelNegocio, horaQueNoExiste } from '@/utils/fechaHoraDelNegocio'
 import { pasesDeLaReserva, redeemCreditsForReservation, revisarPase, zonaDelNegocio } from '@/services/reservation/creditRedemption.service'
 import {
-  comoSeReserva,
+  esDeMesa,
   duraSuMesa,
   leerSalon,
   mesaEnLinea,
@@ -652,7 +652,7 @@ export async function createReservation(
         esDelCliente && !noSeTopa
           ? await tx.venue.findUnique({ where: { id: venueId }, select: { id: true, type: true, timezone: true } })
           : null
-      if (negocio && recibeMesas(negocio.type) && (await comoSeReserva(tx, venueId, bookedProductIds)) === 'mesa') {
+      if (negocio && recibeMesas(negocio.type) && (await esDeMesa(tx, venueId, bookedProductIds))) {
         await lockAppointmentVenue(tx, venueId)
         if (!(await mesaEnLinea(tx, negocio, settings))) {
           throw new BadRequestError(
@@ -3069,7 +3069,7 @@ export async function rescheduleAppointmentReservation(args: {
   if (
     writeOrigin === 'PUBLIC' &&
     recibeMesas(reservation.venue?.type) &&
-    (await comoSeReserva(prisma, venueId, reservationBookedProductIds(reservation))) !== 'cita'
+    (await esDeMesa(prisma, venueId, reservationBookedProductIds(reservation)))
   ) {
     throw new BadRequestError('Esta función es solo para citas. Las clases se reagendan por sesión.')
   }

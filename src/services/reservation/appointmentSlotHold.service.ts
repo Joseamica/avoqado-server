@@ -25,7 +25,7 @@ import {
 } from '@/services/reservation/resolveAppointmentWindow'
 import { resolveModifierSelections, type ModifierSelectionInput } from '@/services/reservation/resolveModifierSelections'
 import {
-  comoSeReserva,
+  esDeMesa,
   duraSuMesa,
   minutosAntesDeCerrar,
   quedaLugar,
@@ -414,12 +414,11 @@ export async function mintRescheduleAppointmentHold(input: MintRescheduleAppoint
       throw new ConflictError('Ese horario ya pasó, elige otro.')
     }
     const { scheduling } = settings
-    const como = recibeMesas(venue.type) ? await comoSeReserva(tx, input.venueId, productIds) : 'cita'
+    const deMesa = recibeMesas(venue.type) && (await esDeMesa(tx, input.venueId, productIds))
     const dura = duraSuMesa(reservation.duration, scheduling.tableDurationMin, reservation.partySize)
-    const recibe =
-      como === 'mesa'
-        ? recibeGrupoALas(input.requestedStartsAt, dura, settings, venue.timezone)
-        : targetFitsVenueGrid(input.requestedStartsAt, derivedEndsAt, settings, venue.timezone)
+    const recibe = deMesa
+      ? recibeGrupoALas(input.requestedStartsAt, dura, settings, venue.timezone)
+      : targetFitsVenueGrid(input.requestedStartsAt, derivedEndsAt, settings, venue.timezone)
     if (!recibe) {
       throw new ConflictError('Ese horario ya no está disponible, elige otro.')
     }
@@ -476,7 +475,7 @@ export async function mintRescheduleAppointmentHold(input: MintRescheduleAppoint
     const globalLimit = isStaffAware(settings)
       ? (settings.scheduling.pacingMaxPerSlot ?? null)
       : effectiveAppointmentPacing(settings.scheduling.pacingMaxPerSlot)
-    if ((!salon || como === 'duda') && globalLimit !== null) {
+    if (!salon && globalLimit !== null) {
       const { reservations, holds } = await countAppointmentOccupancy(tx, {
         venueId: input.venueId,
         startsAt: input.requestedStartsAt,

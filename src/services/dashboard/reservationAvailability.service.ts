@@ -15,7 +15,7 @@ import {
   resolveCanonicalAppointmentDuration,
 } from '../reservation/resolveAppointmentWindow'
 import {
-  comoSeReserva,
+  esDeMesa,
   duraSuMesa,
   leerSalon,
   mesaEnLinea,
@@ -224,8 +224,7 @@ export async function getAvailableSlots(
   // tendrá se lo dice el SERVIDOR y no su página, y la última hora que ve es una antes de cerrar.
   const tipo = (await prisma.venue.findUnique({ where: { id: venueId }, select: { type: true } }))?.type
   const conMesas = recibeMesas(tipo)
-  const como = conMesas ? await comoSeReserva(prisma, venueId, requestedProductIds) : 'cita'
-  const deMesa = como === 'mesa'
+  const deMesa = conMesas && (await esDeMesa(prisma, venueId, requestedProductIds))
   const clienta = options.personasDeLaClienta
   const minutos = moduleConfig?.scheduling?.tableDurationMin
   let antesDeCerrar = defaultDuration
@@ -339,7 +338,7 @@ export async function getAvailableSlots(
   // hz:dfe25992:D22: una reserva en línea no trae mesa puesta, así que «libre» no es «nadie la tiene puesta» sino «se le puede dar sin
   // quitársela a nadie». Al personal se le enseñan mesas también al apuntar una cita.
   let salon: Salon | null = null
-  if (conMesas && (como !== 'cita' || clienta === undefined)) {
+  if (conMesas && (deMesa || clienta === undefined)) {
     const recibeEnLinea =
       clienta !== undefined ||
       (normalizedSettings.publicBooking.enabled && !!(await mesaEnLinea(prisma, { id: venueId, type: tipo }, normalizedSettings)))

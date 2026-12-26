@@ -426,6 +426,15 @@ describe('cuánto se queda cada grupo en su mesa', () => {
     expect((await delPanel({ partySize: '4' })).at(-1)?.startsAt).toBe(iso(22))
   })
 
+  it('dos llamadas seguidas en la misma mesa: a la hora siguiente a RECEPCIÓN le sale la mesa que la página vende (r4 A)', async () => {
+    const [a] = await mesas([4, 4])
+    await recepcion(4, h(18), { tableId: a.id })
+    await recepcion(4, h(19), { tableId: a.id })
+    expect(await horas(4)).toContain(iso(20))
+    expect(await mesasLibres(iso(20), { partySize: '4' })).toEqual([a.id])
+    expect((await recepcion(4, h(20), { tableId: a.id })).status).toBe(201)
+  })
+
   it('… pero si el DUEÑO no prendió su página de reservas, su calendario dice lo que ella apuntó, como hoy', async () => {
     const [a] = await mesas([4])
     await ajustes({ publicBookingEnabled: false })
@@ -503,6 +512,40 @@ describe('quién está sentado ahora', () => {
     expect(await horas(4)).toContain(iso(19, 45))
     expect((await reservar(4, h(19, 45))).status).toBe(201)
     expect(motivo(await reservar(4, h(20)))).toEqual(NO_CABE)
+  })
+
+  it('la mesa ya tiene reserva y siguen ahí los de antes: al empezar la hora no se vende otra vez (r4 B)', async () => {
+    const [a] = await mesas([6, 4])
+    await ponerMesa(await reservar(4, h(19, 30)), a.id)
+    son(19, 0)
+    await sentar(a.id, h(18, 45), 6)
+    for (const minuto of [29, 30, 50]) {
+      son(19, minuto)
+      expect(await horas(4)).not.toContain(iso(20, 45))
+    }
+    expect(motivo(await reservar(4, h(20, 45)))).toEqual(NO_CABE)
+  })
+
+  it('RECEPCIÓN tampoco la ve libre, y puede guardar ahí de todos modos (r4 F)', async () => {
+    const [a, b] = await mesas([4, 4])
+    son(19, 30)
+    await sentar(a.id, h(19))
+    expect(await mesasLibres(iso(20, 45), { partySize: '4' })).toEqual([b.id])
+    expect(await mesasLibres(iso(21), { partySize: '4' })).toEqual([a.id, b.id])
+    expect((await recepcion(4, h(20, 45), { tableId: a.id })).status).toBe(201)
+    // Sin su página de reservas, su calendario enseña lo mismo que hoy
+    await ajustes({ publicBookingEnabled: false })
+    await prisma.reservation.deleteMany({ where: { venueId } })
+    expect(await mesasLibres(iso(20, 45), { partySize: '4' })).toEqual([a.id, b.id])
+  })
+
+  it('RECEPCIÓN edita la reserva de un grupo que ya se sentó: su propia mesa le sale libre', async () => {
+    const [a] = await mesas([4])
+    const suya = await fila(await reservar(3, h(19)))
+    son(19, 30)
+    await sentar(a.id, h(19, 5), 3)
+    expect(await mesasLibres(iso(19, 45), { partySize: '4' })).toBeNull()
+    expect(await mesasLibres(iso(19, 45), { partySize: '4', reservationId: suya.id })).toEqual([a.id])
   })
 
   it('al cambiar de hora se cuenta igual', async () => {
@@ -655,25 +698,19 @@ describe('una reserva de mesa guardada con un servicio sigue siendo de mesa', ()
     expect((await fila(suya)).startsAt).toEqual(h(12))
   })
 
-  it('… y si el DUEÑO empieza a vender un evento, para cambiarse sigue contando las mesas (r3 #9)', async () => {
+  it('… y si el DUEÑO empieza a vender un evento, vuelve a ser cita: lo que su liga ofrece se aparta y se guarda (r4 D)', async () => {
     await mesas([4])
     const cita = await producto('APPOINTMENTS_SERVICE')
-    const suya = await recepcion(4, h(12), { productId: cita.id })
+    const corta = { productId: cita.id, endsAt: h(12, 30), duration: 30 }
+    const suya = await recepcion(4, h(12), corta)
     await prisma.product.update({ where: { id: cita.id }, data: { active: false } })
-    await reservar(4) // la única mesa, a las 20:00
     await producto('EVENT')
     const liga = await laLiga(suya.body.id)
-    const salen = await liga.horas()
-    expect([salen.includes(iso(18)), salen.includes(iso(20))]).toEqual([true, false])
-    expect(motivo(await liga.apartar(iso(20)))).toEqual(NO_CABE)
-    expect((await liga.mover(iso(20))).status).toBe(400) // ni sin apartado
-    const ap = await liga.apartar(iso(18))
-    await prisma.reservation.updateMany({
-      where: { venueId, startsAt: h(20) },
-      data: { startsAt: h(18), endsAt: h(19), blockedEndsAt: h(19) },
-    })
-    expect(motivo(await liga.mover(iso(18), ap.body.holdId))).toEqual(NO_CABE) // se la ganaron
-    expect((await fila({ body: suya.body })).startsAt).toEqual(h(12))
+    const ultima = (await liga.horas()).at(-1)!
+    expect(ultima).toBe(iso(22, 30)) // termina a la hora de cerrar, como cualquier cita
+    const ap = await liga.apartar(ultima)
+    expect(ap.status).toBe(201)
+    expect((await liga.mover(ultima, ap.body.holdId)).status).toBe(200)
   })
 
   it('un hotel con restaurante pausa una de sus dos citas: la que ya estaba apuntada sigue siendo cita y no se encima con la otra (r2 #2)', async () => {

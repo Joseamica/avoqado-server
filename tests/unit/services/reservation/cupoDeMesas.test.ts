@@ -117,10 +117,17 @@ describe('cupoDeMesas · casos con nombre', () => {
       true,
     ],
     [
-      '… ni se da la que RECEPCIÓN le puso, aunque mientras se siente en otra',
+      '… y a las 20:30 la que se desocupó es «a», la que RECEPCIÓN le había puesto (r4 A)',
       m44,
       () => [h('18:00', 4, { mesa: 'a' }, 120), h('19:30', 4, { mesa: 'a' }, 120)],
       () => h('20:30', 4, { mesa: 'a' }),
+      true,
+    ],
+    [
+      '… y «b» no: ahí se sentaron',
+      m44,
+      () => [h('18:00', 4, { mesa: 'a' }, 120), h('19:30', 4, { mesa: 'a' }, 120)],
+      () => h('20:30', 4, { mesa: 'b' }),
       false,
     ],
     ['un mediodía pasado de gente no decide la noche', m44, () => [h('13:00', 4), h('13:00', 4), h('13:00', 4)], () => h('20:00', 4), true],
@@ -214,6 +221,23 @@ it('r3 #7 · en 108 mesas, un grupo de más a las 18:30 no cierra la noche: a la
   const turno = (hhmm: string, personas: number) => Array.from({ length: 54 }, () => h(hhmm, personas, {}, 120))
   const panel = [...turno('17:00', 2), ...turno('18:00', 4), h('18:30', 4, {}, 120), h('20:00', 2, {}, 120), h('21:30', 2, {}, 120)]
   expect(['19:00', '20:00', '20:30', '22:00'].map(x => cabe(salon, panel, h(x, 2, {}, 120)))).toEqual([false, true, true, true])
+})
+
+it.each([
+  ['60 mesas', 30],
+  ['108 mesas', 54],
+])('r4 E · en %s, con las cuentas abiertas a distintos minutos, un turno pasado tampoco cierra el resto de la noche', (_, n) => {
+  const salon = mesas(...Array(n).fill(2), ...Array(n).fill(4))
+  /** Sentados ahora (18:05) en la mesa `m`, hasta esa hora. */
+  const sentados = (m: number, hasta: number, personas: number) => h('18:05', personas, { mesa: `m${m}` }, hasta)
+  const panel = [
+    ...Array.from({ length: n }, (_, i) => sentados(i, 30 + (i % 22), 2)),
+    ...Array.from({ length: 4 }, (_, i) => sentados(n + i, 70 + i, 4)),
+    ...Array.from({ length: n }, () => h('18:30', 4, {}, 120)),
+    h('20:00', 2, {}, 120),
+    h('21:30', 2, {}, 120),
+  ]
+  expect(['19:00', '20:30', '22:00'].map(x => cabe(salon, panel, h(x, 2, {}, 120)))).toEqual([false, true, true])
 })
 
 describe('cupoDeMesas · noches al azar contra fuerza bruta', () => {
@@ -443,4 +467,46 @@ it('la lista del personal en un salón de 60 mesas lleno no repite la cuenta por
   const libres = horas.flatMap(x => salon.filter(m => queda({ ...h(x, 2, {}, 60), mesa: m.id })))
   expect(libres).toHaveLength(60) // sólo a las 17:00
   expect(lecturas).toBeLessThan(400_000) // antes: 1,633,500
+})
+
+describe('cupoDeMesas · los intentos tienen tope (auditoría del código r4; mide trabajo, no tiempo)', () => {
+  /** Una tarde muy pedida: mesas de 2 a 8 y grupos de 13:00 a 21:00, siempre los mismos para esa semilla. */
+  const tarde = (semilla: number, cuantasMesas: number, cuantas: number) => {
+    const azar = (n: number) => Math.floor(((semilla = (semilla * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff) * n)
+    const trabajo = { lecturas: 0 }
+    const salon = Array.from({ length: cuantasMesas }, (_, i) => ({
+      id: `m${String(i).padStart(2, '0')}`,
+      get capacity() {
+        trabajo.lecturas++
+        return [2, 4, 4, 6, 8][i % 5]
+      },
+    }))
+    const reservas = Array.from({ length: cuantas }, (_, i) => {
+      const personas = 1 + azar(4) + (azar(3) ? 0 : azar(5))
+      const inicio = (13 * 60 + 15 * azar(33)) * MIN
+      const dura = personas <= 4 ? 120 : personas <= 6 ? 150 : 180
+      return { id: `r${String(i).padStart(3, '0')}`, inicio, fin: inicio + dura * MIN, personas }
+    })
+    const queda = cupoDeMesas(salon, reservas)
+    const horas = (desde: number, hasta: number, personas: number) =>
+      Array.from({ length: (hasta - desde) * 4 + 1 }, (_, i) => (desde * 60 + 15 * i) * MIN)
+        .map(inicio => +queda({ id: '', inicio, fin: inicio + 120 * MIN, personas }))
+        .join('')
+    return { trabajo, horas }
+  }
+
+  it('al preguntar por una hora', () => {
+    const { trabajo, horas } = tarde(24, 30, 100)
+    expect(horas(12, 21, 4).replace(/0/g, '')).toHaveLength(22)
+    expect(trabajo.lecturas).toBeLessThan(400_000) // sin el tope: 2 millones, con las mismas 22 horas
+  })
+
+  it('al acomodar a los que ya están', () => {
+    expect(tarde(1, 40, 200).trabajo.lecturas).toBeLessThan(200_000) // sin el tope: 602,990
+  })
+
+  it('cuando se acaban, quien sigue toma la primera mesa vacía a su hora: no cierra la tarde ni la noche', () => {
+    // Desde las 11:00, cada cuarto de hora: sólo se cierran de las 12:30 a las 19:30
+    expect(tarde(127, 20, 100).horas(11, 23, 2)).toBe('1'.repeat(6) + '0'.repeat(29) + '1'.repeat(14))
+  })
 })
