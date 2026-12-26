@@ -793,7 +793,7 @@
       ]
     },
     "dashboard/clientes/lo-ya-ganado-sin-lealtad-en-el-plan": {
-      "sha256": "17d3ac3299cee9492d5ede9e140c4b01ecd69485d632f70dbb001619d18cb705",
+      "sha256": "74ecde89ec38a878006599dba8dd4bcfe3259c88a6981b1f5c90bf103c1fcb9d",
       "requiredPermissions": [
         "loyalty:read"
       ]
