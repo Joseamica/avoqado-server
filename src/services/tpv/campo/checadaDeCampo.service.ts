@@ -94,9 +94,13 @@ export async function entradaDelTurno(tx: Prisma.TransactionClient, q: Quien, ho
   return e.autoClockOut && hora <= limiteDeUnCierre(e.clockInTime, e.venue.timezone, e.clockOutTime, e.limiteOlvidada) ? e.id : null
 }
 
-/** ¿Este descanso lo terminó el sistema al cerrar el turno (y no la persona)? Usó la hora del cierre o, si empezó después, su propio inicio. */
-export const terminadoPorElSistema = (b: { startTime: Date; endTime: Date | null }, cierreAutomatico: Date) =>
+/**
+ * ¿Este descanso lo terminó el sistema al cerrar el turno (y no la persona)? Usó la hora del cierre o, si empezó después, su propio inicio.
+ * Con `llaveFin` lo terminó la persona en el POS, aunque las horas coincidan.
+ */
+export const terminadoPorElSistema = (b: { startTime: Date; endTime: Date | null; llaveFin: string | null }, cierreAutomatico: Date) =>
   b.endTime !== null &&
+  b.llaveFin === null &&
   (b.endTime.getTime() === cierreAutomatico.getTime() || (b.endTime.getTime() === b.startTime.getTime() && b.startTime > cierreAutomatico))
 
 /** POST …/checadas/entrada. */
@@ -263,7 +267,7 @@ export async function registrarSalidaDeCampo(q: Quien, v: SalidaDeCampoBody, aho
           llaveSalida: true,
           editedBy: true,
           limiteOlvidada: true,
-          breaks: { select: { id: true, startTime: true, endTime: true } },
+          breaks: { select: { id: true, startTime: true, endTime: true, llaveFin: true } },
         },
       })
       if (!e) throw new NotFoundError('No encontramos esa entrada.', 'ENTRADA_NO_ENCONTRADA')

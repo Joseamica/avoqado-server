@@ -623,7 +623,7 @@ export async function corregirSalidaOlvidada(params: {
         salidaOlvidada: true,
         llaveSalida: true,
         notes: true,
-        breaks: { select: { id: true, startTime: true, endTime: true } },
+        breaks: { select: { id: true, startTime: true, endTime: true, llaveFin: true } },
         limiteOlvidada: true,
         venue: { select: { timezone: true } },
       },
@@ -659,11 +659,13 @@ export async function corregirSalidaOlvidada(params: {
     if (siguiente) throw new ConflictError('Esa salida cae después de su siguiente entrada.', 'SALIDA_SE_ENCIMA')
 
     // Un descanso que terminó el SISTEMA al cerrar (a la hora del cierre, o en su propio inicio si el cierre fue en 0 h) sigue
-    // abierto para la corrección: termina en la salida real (Codex r1 #12; antes, el descanso valía cero y sumaba horas).
+    // abierto para la corrección: termina en la salida real (Codex r1 #12; antes, el descanso valía cero y sumaba horas). Con
+    // `llaveFin` lo terminó la persona en el POS (hz:45c542ef:D4): no se toca, aunque las horas coincidan.
     const cierre = e.clockOutTime
     const descansos = e.breaks.map(b => {
       const delSistema =
         b.endTime !== null &&
+        b.llaveFin === null &&
         (b.endTime.getTime() === cierre.getTime() || (b.endTime.getTime() === b.startTime.getTime() && b.startTime >= cierre))
       const cambia = b.endTime === null || b.endTime > salida || delSistema
       const fin = cambia ? new Date(Math.max(b.startTime.getTime(), salida.getTime())) : b.endTime!

@@ -13,8 +13,9 @@ import jwt from 'jsonwebtoken'
 import request from 'supertest'
 import app from '@/app'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { organizationDashboardService } from '@/services/organization-dashboard/organizationDashboard.service'
 import { deletePrivateFile, savePrivateFile } from '@/services/privateStorage.service'
-import { cerrarSalidasOlvidadasDe } from '@/services/shared/salidaOlvidada'
+import { cerrarSalidasOlvidadasDe, corregirSalidaOlvidada } from '@/services/shared/salidaOlvidada'
 import prisma from '@/utils/prismaClient'
 
 jest.mock('@/services/privateStorage.service', () => ({
@@ -254,6 +255,52 @@ describe('una jornada', () => {
     expect([Number(ana.totalHours), ana.breakMinutes, ana.breaks.length]).toEqual([8.25, 45, 2])
   })
 
+  it.each([
+    ['y su fin en las dos', true],
+    ['y en la primera nunca marcó el fin', false],
+  ])('Codex c1 #1: el mismo descanso marcado en dos tablets, %s: cada minuto se descuenta una vez', async (_, conFin) => {
+    // B, con internet: 13:05 → 13:30. A, sin internet desde las 13:00, sube después.
+    const e = await prisma.timeEntry.create({
+      data: { staffId, venueId, clockInTime: a(20), status: 'CLOCKED_IN', breaks: { create: { startTime: a(24.1), endTime: a(24.5) } } },
+    })
+    const de = { timeEntryId: e.id }
+    expect((await registrar({ ...de, tipo: 'INICIO_DESCANSO', hora: a(24) })).status).toBe(201)
+    expect((await lasDeAna())[0].status).toBe('CLOCKED_IN') // ya regresó: la hoja no le dice «En descanso»
+    if (conFin) expect((await registrar({ ...de, tipo: 'FIN_DESCANSO', hora: a(24.52) })).status).toBe(201)
+    // Y otro descanso, más tarde, no choca con el que se quedó sin fin.
+    expect((await registrar({ ...de, tipo: 'INICIO_DESCANSO', hora: a(26) })).status).toBe(201)
+    expect((await registrar({ ...de, tipo: 'FIN_DESCANSO', hora: a(26.25) })).status).toBe(201)
+    const salida = await registrar({ ...de, tipo: 'SALIDA', hora: a(29) })
+    expect([salida.status, salida.body.totalHours]).toEqual([201, 8.25])
+    expect((await lasDeAna())[0].breakMinutes).toBe(45)
+  })
+
+  it('Codex c1 #1: el primero sí terminó antes de que empezara el otro: vale su hora, aunque llegue al final', async () => {
+    const e = await prisma.timeEntry.create({
+      data: { staffId, venueId, clockInTime: a(0), status: 'CLOCKED_IN', breaks: { create: { startTime: a(6), endTime: a(6.5) } } },
+    })
+    const de = { timeEntryId: e.id }
+    await registrar({ ...de, tipo: 'INICIO_DESCANSO', hora: a(4) })
+    await registrar({ ...de, tipo: 'FIN_DESCANSO', hora: a(4.25) })
+    expect((await registrar({ ...de, tipo: 'SALIDA', hora: a(9) })).body.totalHours).toBe(8.25)
+  })
+
+  it.each(['la Salida de verdad', 'la corrección del gerente'])(
+    'Codex c1 #2: un descanso de cero minutos que la persona SÍ terminó no se alarga con %s',
+    async conQue => {
+      const e = await prisma.timeEntry.create({ data: { staffId, venueId, clockInTime: a(0), status: 'CLOCKED_IN' } })
+      await elSistemaCierra()
+      const de = { timeEntryId: e.id }
+      await registrar({ ...de, tipo: 'INICIO_DESCANSO', hora: a(4) })
+      // Lo tocó por error y lo quitó; con la red lenta, el fin puede calcularse unos segundos antes que el inicio.
+      expect((await registrar({ ...de, tipo: 'FIN_DESCANSO', hora: new Date(a(4).getTime() - 2000) })).status).toBe(201)
+      if (conQue === 'la Salida de verdad') await registrar({ ...de, tipo: 'SALIDA', hora: a(9) })
+      else await corregirSalidaOlvidada({ venueId, timeEntryId: e.id, clockOutTime: a(9), actorStaffId: 'gerente' })
+      const [ana] = await lasDeAna()
+      expect([Number(ana.totalHours), ana.breakMinutes]).toEqual([9, 0])
+    },
+  )
+
   it('sin Salida detrás, un descanso guardado tarde ya cuenta en las horas del turno que cerró el sistema', async () => {
     const entrada = await prisma.timeEntry.create({
       data: {
@@ -403,7 +450,7 @@ describe('lo que el SERVIDOR no acepta', () => {
     }
   })
 
-  it('descansos: ya en descanso, sin descanso, uno que se encima con otro y uno anterior a la entrada', async () => {
+  it('descansos: ya en descanso, sin descanso, uno que se encima con otro (termina donde empieza el otro) y uno anterior a la entrada', async () => {
     const e = await prisma.timeEntry.create({
       data: { staffId, venueId, clockInTime: a(20), status: 'CLOCKED_IN', breaks: { create: { startTime: a(24), endTime: a(25) } } },
     })
@@ -414,10 +461,11 @@ describe('lo que el SERVIDOR no acepta', () => {
     expect(await codigo({ tipo: 'INICIO_DESCANSO', hora: a(19) })).toBe('DESCANSO_ANTES_DE_ENTRADA')
     expect(await codigo({ tipo: 'INICIO_DESCANSO', hora: a(23) })).toBeUndefined()
     expect(await codigo({ tipo: 'INICIO_DESCANSO', hora: a(23.5) })).toBe('YA_EN_DESCANSO')
-    expect(await codigo({ tipo: 'FIN_DESCANSO', hora: a(24.5) })).toBe('DESCANSO_SE_ENCIMA')
-    expect(await codigo({ tipo: 'FIN_DESCANSO', hora: a(23.75) })).toBeUndefined()
+    expect(await codigo({ tipo: 'FIN_DESCANSO', hora: a(24.5) })).toBeUndefined()
+    expect(await codigo({ tipo: 'FIN_DESCANSO', hora: a(24.75) })).toBe('SIN_DESCANSO')
     const [ana] = await lasDeAna()
     expect([ana.status, ana.breaks.length, ana.breaks.every(b => b.endTime)]).toEqual(['CLOCKED_IN', 2, true])
+    expect(ana.breaks.find(b => b.startTime < a(23.9))!.endTime).toEqual(a(24))
   })
 
   it('una llave usada en otra checada no se acepta como repetida', async () => {
@@ -490,6 +538,16 @@ describe('la foto de entrada', () => {
     expect(deletePrivateFile).not.toHaveBeenCalled()
   })
 
+  it('Codex c1 #6: olvidó la salida de ayer: la entrada de hoy cierra ese turno y sí guarda su foto', async () => {
+    await prisma.timeEntry.create({ data: { staffId, venueId, clockInTime: a(0), status: 'CLOCKED_IN' } })
+    const hoy = await registrar({ tipo: 'ENTRADA', checkInPhoto: FOTO, hora: a(28) })
+    expect([hoy.status, hoy.body.fotoGuardada]).toEqual([201, true])
+    expect((await lasDeAna()).map(e => [e.status, !!e.checkInPhotoUrl])).toEqual([
+      ['CLOCKED_OUT', false],
+      ['CLOCKED_IN', true],
+    ])
+  })
+
   it('si el almacén falla la entrada queda sin foto y lo dice; si la entrada no nace, la foto se borra', async () => {
     jest.mocked(savePrivateFile).mockRejectedValueOnce(new Error('sin almacén'))
     const sinFoto = await registrar({ tipo: 'ENTRADA', checkInPhoto: FOTO, hora: a(20) })
@@ -524,4 +582,13 @@ describe('dos a la vez', () => {
     expect(x.body.timeEntryId).toBe(y.body.timeEntryId)
     expect(await lasDeAna()).toHaveLength(1)
   })
+})
+
+it('Codex c1 #8: la asistencia de toda la organización también dice que la hora es la del aparato, sin confirmar', async () => {
+  await registrar({ tipo: 'ENTRADA', hora: a(20), edadMs: undefined })
+  await registrar({ tipo: 'SALIDA', hora: a(28) })
+  const dia = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(a(20))
+  const r = await organizationDashboardService.getStaffAttendance(orgId, dia, venueId)
+  const ana = r.staff.find(s => s.id === staffId)!
+  expect(ana.allTimeEntries[0]).toMatchObject({ clockInFromDeviceClock: true, clockOutFromDeviceClock: false })
 })

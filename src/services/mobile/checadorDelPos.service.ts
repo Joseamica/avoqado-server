@@ -19,7 +19,13 @@ import { logAction } from '../dashboard/activity-log.service'
 import { decodificarSelfie, guardarSelfieDeEntrada } from '../dashboard/fotoDeEntrada'
 import { deletePrivateFile } from '../privateStorage.service'
 import { horaDelToque, horaPorEdad, llegadaDeLaPeticion, marcaCreible } from '../shared/horaRealDelAparato'
-import { anotarCierres, cerrarSalidasOlvidadasDe, limiteDeUnCierre, type SalidaOlvidadaCerrada } from '../shared/salidaOlvidada'
+import {
+  anotarCierres,
+  cerrarOlvidadasAntesDeChecar,
+  cerrarSalidasOlvidadasDe,
+  limiteDeUnCierre,
+  type SalidaOlvidadaCerrada,
+} from '../shared/salidaOlvidada'
 import {
   candadoDeLaChecada,
   entradaDelTurno,
@@ -118,6 +124,8 @@ async function registrarEntrada(
   llegada: Date,
 ) {
   const foto = v.checkInPhoto ? decodificarSelfie(v.checkInPhoto) : null
+  // La salida que olvidó ayer se cierra ya: si no, «sigue adentro» y la foto de hoy se tiraba.
+  if (foto) await cerrarOlvidadasAntesDeChecar(q.staffId, 'ENTRADA', llegada)
   // Un reintento, o quien ya está adentro, no la vuelve a subir. Es sólo un atajo: lo que manda es la revisión dentro del candado.
   const sobra =
     foto &&
@@ -159,6 +167,9 @@ async function registrarEntrada(
  * Inicio y fin de un descanso, a su hora. Sirven también en un turno que ya cerró el sistema (la caja se quedó sin internet y a las 4:00 el
  * turno se dio por olvidado): ahí el descanso queda como lo dejaría ese cierre, para que el fin y la salida de verdad lo encuentren, y las
  * horas del turno se recalculan. Un turno que cerró una persona no se toca.
+ *
+ * Dos descansos nunca se enciman (cada minuto se descuenta una vez): uno que sube tarde llega, a lo más, a donde empieza el siguiente. Es la
+ * misma persona marcando el mismo descanso en dos tablets, una de ellas sin internet.
  */
 async function registrarDescanso(
   q: Quien,
@@ -204,16 +215,20 @@ async function registrarDescanso(
         autoClockOut: true,
         limiteOlvidada: true,
         venue: { select: { timezone: true } },
-        breaks: { select: { id: true, startTime: true, endTime: true, llaveFin: true } },
+        breaks: { select: { id: true, startTime: true, endTime: true, llaveInicio: true, llaveFin: true } },
       },
     })
     const cierre = e.clockOutTime
     if (cierre && (!e.autoClockOut || tocada > limiteDeUnCierre(e.clockInTime, e.venue.timezone, cierre, e.limiteOlvidada))) {
       throw yaTieneSalida(cierre)
     }
-    // Sigue abierto si nadie lo terminó, o si lo terminó el sistema al cerrar el turno y no la persona.
-    const sigueAbierto = (b: (typeof e.breaks)[number]) =>
-      b.endTime === null || (cierre !== null && b.llaveFin === null && terminadoPorElSistema(b, cierre))
+    const siguiente = (desde: Date) =>
+      e.breaks.reduce<Date | null>((s, b) => (b.startTime > desde && (!s || b.startTime < s) ? b.startTime : s), null)
+    // Sigue abierto si nadie lo terminó o si lo terminó el sistema al cerrar el turno.
+    const sigueAbierto = (b: (typeof e.breaks)[number]) => b.endTime === null || (cierre !== null && terminadoPorElSistema(b, cierre))
+    // Y espera su fin el que sólo llega hasta el siguiente porque subió después.
+    const esperaSuFin = (b: (typeof e.breaks)[number]) =>
+      sigueAbierto(b) || (b.llaveInicio !== null && b.llaveFin === null && b.endTime!.getTime() === siguiente(b.startTime)?.getTime())
     let hora: Date
     let breaks: { startTime: Date; endTime: Date | null }[]
 
@@ -224,19 +239,18 @@ async function registrarDescanso(
       if (e.breaks.some(b => b.startTime <= hora && (sigueAbierto(b) || b.endTime! > hora))) {
         throw new ConflictError('Ya estabas en descanso a esa hora.', 'YA_EN_DESCANSO')
       }
-      const nuevo = { startTime: hora, endTime: cierre && (cierre > hora ? cierre : hora) }
+      const nuevo = { startTime: hora, endTime: siguiente(hora) ?? (cierre && (cierre > hora ? cierre : hora)) }
       breaks = [...e.breaks, nuevo]
       await guardarEnLaChecada(tx, e, breaks)
       await tx.timeEntryBreak.create({ data: { timeEntryId: e.id, llaveInicio: llave, ...nuevo } })
     } else {
       const suyo = e.breaks
-        .filter(b => sigueAbierto(b) && marcaCreible(tocada, b.startTime))
+        .filter(b => esperaSuFin(b) && marcaCreible(tocada, b.startTime))
         .sort((x, y) => y.startTime.getTime() - x.startTime.getTime())[0]
       if (!suyo) throw new ConflictError('No estabas en descanso a esa hora.', 'SIN_DESCANSO')
-      hora = marcaCreible(tocada, suyo.startTime)!
-      if (e.breaks.some(b => b.id !== suyo.id && b.startTime > suyo.startTime && b.startTime < hora)) {
-        throw new ConflictError('Este descanso se encima con otro ya registrado.', 'DESCANSO_SE_ENCIMA')
-      }
+      const tope = siguiente(suyo.startTime)
+      const suHora = marcaCreible(tocada, suyo.startTime)!
+      hora = tope && tope < suHora ? tope : suHora
       breaks = e.breaks.map(b => (b.id === suyo.id ? { ...b, endTime: hora } : b))
       await guardarEnLaChecada(tx, e, breaks)
       await tx.timeEntryBreak.update({ where: { id: suyo.id }, data: { endTime: hora, llaveFin: llave } })
