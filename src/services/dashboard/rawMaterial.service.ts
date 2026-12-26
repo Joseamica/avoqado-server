@@ -1,5 +1,6 @@
 import { RawMaterial, RawMaterialMovementType, Prisma, Unit, UnitType, ModifierInventoryMode } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
+import logger from '../../config/logger'
 import prisma from '../../utils/prismaClient'
 import AppError, { BadRequestError, NotFoundError } from '../../errors/AppError'
 import { COSTO_MAYOR_A_CERO, CreateRawMaterialDto, UpdateRawMaterialDto, AdjustStockDto } from '../../schemas/dashboard/inventory.schema'
@@ -998,40 +999,45 @@ async function ajustarUnaVez(
     data: { name: rawMaterial.name, quantity: data.quantity, type: data.type },
   })
 
-  // Check if we need to create a low stock alert
-  const finalStock = updatedRawMaterial.currentStock
-  if (finalStock.lessThanOrEqualTo(rawMaterial.reorderPoint)) {
-    const existingAlert = await prisma.lowStockAlert.findFirst({
-      where: {
-        rawMaterialId,
-        status: 'ACTIVE',
-      },
-    })
-
-    if (!existingAlert) {
-      // En cero O EN NEGATIVO (D14: una venta por receta puede dejarlo debajo de cero) el insumo está agotado.
-      const alertType = finalStock.lessThanOrEqualTo(0) ? 'OUT_OF_STOCK' : 'LOW_STOCK'
-
-      await prisma.lowStockAlert.create({
-        data: {
-          venueId,
+  // El ajuste ya quedó guardado: si el aviso falla, contestar 500 haría que lo repitieran y entrara dos veces (hz:5b427945:D1).
+  try {
+    // Check if we need to create a low stock alert
+    const finalStock = updatedRawMaterial.currentStock
+    if (finalStock.lessThanOrEqualTo(rawMaterial.reorderPoint)) {
+      const existingAlert = await prisma.lowStockAlert.findFirst({
+        where: {
           rawMaterialId,
-          alertType,
-          threshold: rawMaterial.reorderPoint,
-          currentLevel: finalStock,
+          status: 'ACTIVE',
         },
       })
 
-      // Send notification
-      await sendLowStockAlertNotification(
-        venueId,
-        rawMaterialId,
-        alertType,
-        finalStock.toNumber(),
-        rawMaterial.unit,
-        rawMaterial.reorderPoint.toNumber(),
-      )
+      if (!existingAlert) {
+        // En cero O EN NEGATIVO (D14: una venta por receta puede dejarlo debajo de cero) el insumo está agotado.
+        const alertType = finalStock.lessThanOrEqualTo(0) ? 'OUT_OF_STOCK' : 'LOW_STOCK'
+
+        await prisma.lowStockAlert.create({
+          data: {
+            venueId,
+            rawMaterialId,
+            alertType,
+            threshold: rawMaterial.reorderPoint,
+            currentLevel: finalStock,
+          },
+        })
+
+        // Send notification
+        await sendLowStockAlertNotification(
+          venueId,
+          rawMaterialId,
+          alertType,
+          finalStock.toNumber(),
+          rawMaterial.unit,
+          rawMaterial.reorderPoint.toNumber(),
+        )
+      }
     }
+  } catch (error) {
+    logger.error('No se pudo crear el aviso de existencia baja tras un ajuste ya guardado', { error, venueId, rawMaterialId })
   }
 
   return updatedRawMaterial

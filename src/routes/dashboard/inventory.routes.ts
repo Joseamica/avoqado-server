@@ -452,6 +452,7 @@ router.put(
  *   post:
  *     tags: [Inventory - Raw Materials]
  *     summary: Adjust stock for a raw material
+ *     description: Optional `Idempotency-Key` header, same as a product's adjust-stock.
  */
 // Moving stock is NOT the same authority as editing a raw material's record: one is
 // catalogue, the other is money sitting in the warehouse. Both adjust-stock routes used to
@@ -463,6 +464,7 @@ router.post(
   '/raw-materials/:rawMaterialId/adjust-stock',
   checkPermission('inventory:adjust'),
   validateRequest(AdjustStockSchema),
+  conClave, // un reintento tras perder la respuesta no entra dos veces (hz:5b427945:D1); la merma trae su folio en el cuerpo
   rawMaterialController.adjustStock,
 )
 
