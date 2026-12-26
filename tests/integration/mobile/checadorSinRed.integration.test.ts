@@ -466,6 +466,16 @@ describe('un «regresé» guardado sin internet', () => {
     expect([ana.breakMinutes, Number(ana.totalHours)]).toEqual([60, 8])
   })
 
+  it('junta r2 #4: uno que el gerente movió a después del toque no tapa al que terminó con ese toque', async () => {
+    const e = await turno({ clockInTime: alas(9) }, [alas(13), alas(13, 30)], [alas(13, 30), alas(14)])
+    const [suyo, movido] = [alas(13), alas(13, 30)].map(t => e.breaks.find(b => +b.startTime === +t)!)
+    await prisma.timeEntryBreak.update({ where: { id: movido.id }, data: { corregidoAt: alas(15) } })
+    expect((await registrar({ tipo: 'FIN_DESCANSO', timeEntryId: e.id, descanso: suyo.id, hora: alas(13, 28, 40) })).status).toBe(201)
+    const [ana] = await lasDeAna()
+    cercaDe(ana.breaks.find(b => b.id === suyo.id)!.endTime, alas(13, 28, 40))
+    expect(ana.breaks.find(b => b.id === movido.id)!.endTime).toEqual(alas(14))
+  })
+
   it('un descanso que corrigió el gerente ya no dice que su hora es la del aparato: es la que él puso', async () => {
     const e = await turno({ clockInTime: alas(9) }, [alas(14), alas(14, 30)])
     await prisma.timeEntryBreak.updateMany({ where: { timeEntryId: e.id }, data: { horaDelAparato: true } })
@@ -606,30 +616,59 @@ describe('una Salida o un descanso que no nombra su entrada (la caja no la conoc
     expect([dos.status, dos.body.timeEntryId, dos.body.repetida]).toEqual([200, abierta.id, true])
   })
 
-  describe('junta #3: el gerente agregó sus horas en otra sucursal antes de que subieran las de verdad', () => {
-    const agregada = (clockInTime: Date, clockOutTime: Date) =>
+  // Codex junta r1 #3 y r2 #1 a #3. No se calcula cuánto se enciman: si el gerente ya puso horas ahí o después, la checada que sube tarde
+  // espera a que él decida (la caja la reintenta 48 h y luego la enseña «por revisar»).
+  describe('el gerente agregó horas antes de que subieran las de verdad', () => {
+    const agregada = (clockInTime: Date, clockOutTime: Date, donde = otraId) =>
       prisma.timeEntry.create({
-        data: { staffId, venueId: otraId, clockInTime, clockOutTime, status: 'CLOCKED_OUT', totalHours: 8, agregadaAMano: true },
+        data: { staffId, venueId: donde, clockInTime, clockOutTime, status: 'CLOCKED_OUT', totalHours: 8, agregadaAMano: true },
       })
 
-    it('la entrada que cae dentro no se registra otra vez', async () => {
-      await agregada(a(20), a(28))
-      const r = await registrar({ tipo: 'ENTRADA', hora: a(20) })
+    it.each<[string, () => string, [number, number][], number]>([
+      ['las mismas horas en otra sucursal', () => otraId, [[20, 28]], 20],
+      ['en otra sucursal, y ella entró unos minutos antes', () => otraId, [[20.05, 28]], 20],
+      ['en otra sucursal, desde la hora en que ella salió', () => otraId, [[23, 28]], 20],
+      [
+        'dos turnos seguidos en otra sucursal',
+        () => otraId,
+        [
+          [19, 20],
+          [20, 28],
+        ],
+        20 - 20 / 3600,
+      ],
+      ['más tarde ese día, en ésta', () => venueId, [[25, 28]], 20],
+    ])('%s: su entrada espera, y sube sola si él las quita', async (_caso, donde, tramos, entrada) => {
+      for (const [de, hasta] of tramos) await agregada(a(de), a(hasta), donde())
+      const toque = { tipo: 'ENTRADA', llave: randomUUID(), hora: a(entrada) } as const
+      const r = await registrar(toque)
       expect([r.status, r.body.code]).toEqual([409, 'ENTRADA_SE_ENCIMA'])
+      expect(await prisma.timeEntry.count({ where: { staffId, agregadaAMano: false } })).toBe(0)
+      await prisma.timeEntry.deleteMany({ where: { staffId, agregadaAMano: true } })
+      expect((await registrar(toque)).status).toBe(201)
     })
 
-    it('si la entrada fue unos minutos antes, su salida no cierra otra jornada encima', async () => {
-      await agregada(a(20.05), a(28))
-      const { body } = await registrar({ tipo: 'ENTRADA', hora: a(20) })
+    it('si las agregó antes de la entrada, las dos cuentan', async () => {
+      await agregada(a(20), a(23))
+      const { body } = await registrar({ tipo: 'ENTRADA', hora: a(24) })
       const r = await registrar({ tipo: 'SALIDA', timeEntryId: body.timeEntryId, hora: a(28) })
-      expect([r.status, r.body.code]).toEqual([409, 'SALIDA_SE_ENCIMA'])
+      expect([r.status, r.body.totalHours]).toEqual([201, 4])
     })
 
-    it('si fueron horas distintas del mismo día, las dos cuentan', async () => {
-      await agregada(a(25), a(28))
-      const { body } = await registrar({ tipo: 'ENTRADA', hora: a(20) })
-      const r = await registrar({ tipo: 'SALIDA', timeEntryId: body.timeEntryId, hora: a(24) })
-      expect([r.status, r.body.totalHours]).toEqual([201, 4])
+    it('si el sistema ya cerró su turno y él agregó en otra sucursal lo que seguía, la salida tardía no se le encima', async () => {
+      const e = await turno({
+        clockInTime: a(20),
+        clockOutTime: a(23),
+        status: 'CLOCKED_OUT',
+        autoClockOut: true,
+        salidaOlvidada: true,
+        limiteOlvidada: a(29),
+        totalHours: 3,
+      })
+      await agregada(a(23), a(28))
+      const r = await registrar({ tipo: 'SALIDA', timeEntryId: e.id, hora: a(24) })
+      expect([r.status, r.body.code]).toEqual([409, 'SALIDA_SE_ENCIMA'])
+      expect((await prisma.timeEntry.findUniqueOrThrow({ where: { id: e.id } })).clockOutTime).toEqual(a(23))
     })
   })
 

@@ -217,7 +217,14 @@ async function registrarRegreso(
       ? await tx.timeEntryBreak.findFirst({ where: { timeEntry: q, OR: [{ id: conocido }, { llaveInicio: conocido }] }, select })
       : null
     const ultimo = await tx.timeEntryBreak.findFirst({
-      where: { timeEntry: q, startTime: { lte: new Date(hora.getTime() + SIN_SABER_CUAL_FUE_PRIMERO_MS) } },
+      where: {
+        timeEntry: q,
+        // El margen es por lo que tarda en registrarse un inicio; el que movió el gerente empieza a la hora que él puso.
+        OR: [
+          { startTime: { lte: hora } },
+          { corregidoAt: null, startTime: { lte: new Date(hora.getTime() + SIN_SABER_CUAL_FUE_PRIMERO_MS) } },
+        ],
+      },
       orderBy: { startTime: 'desc' },
       select,
     })

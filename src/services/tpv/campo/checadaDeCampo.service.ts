@@ -113,6 +113,12 @@ export const terminadoPorElSistema = (
   !b.corregidoAt &&
   (b.endTime.getTime() === cierreAutomatico.getTime() || (b.endTime.getTime() === b.startTime.getTime() && b.startTime > cierreAutomatico))
 
+/**
+ * El POS sólo mira su sucursal, como con internet, y además las horas que el gerente agregó en cualquiera (hz:47a60776:D3): mientras estén,
+ * lo que sube tarde no se le encima, espera a que él decida. El celular mira todas.
+ */
+const lasQueEstorban = (q: Quien, delPos?: DelPos) => (delPos ? { OR: [{ venueId: q.venueId }, { agregadaAMano: true }] } : {})
+
 /** POST …/checadas/entrada. */
 export async function registrarEntradaDeCampo(q: Quien, v: EntradaDeCampoBody, ahora = new Date(), delPos?: DelPos) {
   const { hora: tocada, origen } = horaDe(v, ahora)
@@ -151,13 +157,7 @@ export async function registrarEntradaDeCampo(q: Quien, v: EntradaDeCampoBody, a
 
     // Un turno ya cerrado que termina después de esta hora: la entrada caería dentro de él (horas contadas dos veces).
     const encimada = await tx.timeEntry.findFirst({
-      where: {
-        staffId: q.staffId,
-        // El POS sólo mira su sucursal, salvo las horas que el gerente agregó en otra: son las mismas, no otras (hz:47a60776:D3).
-        ...(delPos && { OR: [{ venueId: q.venueId }, { agregadaAMano: true, clockInTime: { lte: hora } }] }),
-        clockOutTime: { gt: hora },
-        ...SIN_AGREGADAS_RECHAZADAS,
-      },
+      where: { staffId: q.staffId, ...lasQueEstorban(q, delPos), clockOutTime: { gt: hora }, ...SIN_AGREGADAS_RECHAZADAS },
       select: { id: true, venueId: true, clockInTime: true, clockOutTime: true, salidaOlvidada: true, limiteOlvidada: true },
       orderBy: { clockOutTime: 'desc' },
     })
@@ -382,7 +382,7 @@ export async function registrarSalidaDeCampo(q: Quien, v: SalidaDeCampoBody, aho
       const siguiente = await tx.timeEntry.findFirst({
         where: {
           staffId: q.staffId,
-          ...(delPos && { OR: [{ venueId: q.venueId }, { agregadaAMano: true }] }),
+          ...lasQueEstorban(q, delPos),
           clockInTime: { gt: e.clockInTime, lt: hora },
           ...SIN_AGREGADAS_RECHAZADAS,
         },
