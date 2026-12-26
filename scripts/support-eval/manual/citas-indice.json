@@ -13555,6 +13555,10 @@
         "sourceRef": "1ef56c1379d28800c4dd5262b2c9906c88b5db55"
       },
       {
+        "pagina": "dashboard/equipo/corregir-descanso",
+        "sourceRef": "6bb766a5ce77557bb866a510e561942a459dfcb7"
+      },
+      {
         "pagina": "dashboard/equipo/editar-persona",
         "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
       },
@@ -14119,6 +14123,12 @@
       {
         "pagina": "dashboard/clientes/crear-o-editar-grupo-de-clientes",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/dashboard/descansoCorregido.service.ts": [
+      {
+        "pagina": "dashboard/equipo/corregir-descanso",
+        "sourceRef": "6bb766a5ce77557bb866a510e561942a459dfcb7"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/fifoBatch.service.ts": [
@@ -15417,6 +15427,10 @@
         "sourceRef": "1ef56c1379d28800c4dd5262b2c9906c88b5db55"
       },
       {
+        "pagina": "dashboard/equipo/corregir-descanso",
+        "sourceRef": "6bb766a5ce77557bb866a510e561942a459dfcb7"
+      },
+      {
         "pagina": "dashboard/equipo/editar-persona",
         "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
       },
@@ -15895,6 +15909,10 @@
       {
         "pagina": "dashboard/equipo/agregar-checada",
         "sourceRef": "1ef56c1379d28800c4dd5262b2c9906c88b5db55"
+      },
+      {
+        "pagina": "dashboard/equipo/corregir-descanso",
+        "sourceRef": "6bb766a5ce77557bb866a510e561942a459dfcb7"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/availableBalance.json": [
@@ -16941,6 +16959,16 @@
       {
         "pagina": "dashboard/equipo/agregar-checada",
         "sourceRef": "1ef56c1379d28800c4dd5262b2c9906c88b5db55"
+      },
+      {
+        "pagina": "dashboard/equipo/corregir-descanso",
+        "sourceRef": "6bb766a5ce77557bb866a510e561942a459dfcb7"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Attendance/Descansos.tsx": [
+      {
+        "pagina": "dashboard/equipo/corregir-descanso",
+        "sourceRef": "6bb766a5ce77557bb866a510e561942a459dfcb7"
       }
     ],
     "avoqado-web-dashboard:src/pages/Attendance/PunctualityReport.tsx": [
