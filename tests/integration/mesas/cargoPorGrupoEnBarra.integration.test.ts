@@ -6,6 +6,7 @@
  */
 import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
+import { syncAutomaticServiceCharges } from '@/services/mobile/service-charge.mobile.service'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: () => null } }))
@@ -119,5 +120,11 @@ describe('Cargo por grupo en una cuenta de barra abierta desde la TPV', () => {
     })
     const [conRegla] = await subir([await abrir(400, 0)])
     expect(await cuenta(conRegla.result!.orderId)).toMatchObject({ cargos: 1 })
+
+    // Subió tarde (sin `edadMs`): entra sin el cargo y lo toma en la siguiente ronda con red, igual que una mesa con número (Codex r1 #1).
+    const [tarde] = await subir([await abrir(60_000, 0)])
+    expect(await cuenta(tarde.result!.orderId)).toMatchObject({ cargos: 0 })
+    await syncAutomaticServiceCharges(venueId, String(tarde.result!.orderId))
+    expect(await cuenta(tarde.result!.orderId)).toMatchObject({ cargos: 1 })
   })
 })
