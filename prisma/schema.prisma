@@ -5665,6 +5665,8 @@ model Payment {
   // Commission System
   commissionCalculations CommissionCalculation[]
   creditPackPurchase     CreditPackPurchase?     @relation("CreditPackPurchasePayment")
+  /// hz:866db0a4:D5: los reembolsos a la tarjeta de un cobro de liga de pago.
+  cardRefunds            OnlineOrderCardRefund[]
 
   // Webhook reconciliation: Blumon TPV (and other providers) post webhooks that
   // we link back to Payments here. One Payment can have multiple events (initial
@@ -23407,12 +23409,21 @@ enum OnlineOrderCardRefundStatus {
 /// Fase 2 (T10): una devolución a la tarjeta de un pedido en línea. Stripe es la fuente de verdad; el renglón REFUND del libro
 /// nace sólo con `succeeded` (por `issueRefund`, llave `oocr_<id>`) y nunca se edita.
 model OnlineOrderCardRefund {
-  id       String            @id @default(cuid())
+  id       String             @id @default(cuid())
   venueId  String
-  chargeId String
-  charge   OnlineOrderCharge @relation(fields: [chargeId], references: [id], onDelete: Restrict)
+  /// De quién es: el cargo de un pedido en línea (`chargeId`) o el cobro de una liga de pago (`paymentId`). Siempre uno y sólo uno (CHECK).
+  chargeId String?
+  charge   OnlineOrderCharge? @relation(fields: [chargeId], references: [id], onDelete: Restrict)
 
-  /// La llave idempotente del cliente (única por cargo).
+  /// hz:866db0a4:D5: sólo ligas de pago. Un pedido en línea deja las tres en null.
+  paymentId        String?
+  payment          Payment? @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  /// La cuenta de Stripe que cobró, tomada al decidir (`MerchantSnapshot`): si el canal cambia de cuenta, el reembolso sigue en la suya.
+  merchantSnapshot Json?
+  /// Lo que se escogió al decidir y se anota cuando Stripe confirma: renglones, reposición y propina (centavos).
+  detalle          Json?
+
+  /// La llave idempotente del cliente (única por cargo o por cobro).
   key         String
   amountCents Int
   /// `RefundReason` de `refund.dashboard.service` (validado en la frontera).
@@ -23447,6 +23458,8 @@ model OnlineOrderCardRefund {
   updatedAt DateTime @updatedAt
 
   @@unique([chargeId, key])
+  /// Además (migración): un solo reembolso en camino por cobro de liga, índice único parcial sobre `paymentId`.
+  @@unique([paymentId, key])
   @@index([status, nextCheckAt])
 }
 
@@ -23462,7 +23475,7 @@ model OnlineOrderCardRefundReversal {
   failureReason  String?
   detectedAt     DateTime
 
-  /// Sólo `CASH` | `BANK_TRANSFER`.
+  /// `CASH` | `BANK_TRANSFER`; en una liga de pago, también `CREDIT_CARD`: el negocio lo devolvió a la tarjeta directo en su Stripe.
   resolvedMethod    PaymentMethod?
   resolvedByStaffId String?
   resolvedAt        DateTime?

@@ -339,3 +339,7 @@ export const SALIDA_TECHO_MIN_HORAS = 48
  * antes de que empiece la clase; después, se cancela solo.
  */
 export const SALIDA_SIN_BARRA_CIERRA_MIN = 60
+
+/** Reembolso a la tarjeta: los motivos que el panel puede escoger (el de las apps de reparto no aplica aquí). */
+export const CARD_REFUND_REASONS = ['RETURNED_GOODS', 'ACCIDENTAL_CHARGE', 'CANCELLED_ORDER', 'FRAUDULENT_CHARGE', 'OTHER'] as const
+export const CARD_REFUND_KEY_PATTERN = /^[A-Za-z0-9_-]{8,64}$/

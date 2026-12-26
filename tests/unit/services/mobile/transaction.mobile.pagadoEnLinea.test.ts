@@ -8,6 +8,9 @@ import { getTransactionDetail, getTransactions } from '@/services/mobile/transac
 import { MENSAJE_PAGO_EN_LINEA_SE_DEVUELVE_POR_LA_RESERVA } from '@/services/reservation/reservationPrepaymentPredicates'
 
 jest.mock('@/services/dashboard/refund.dashboard.service', () => ({ listRefundsForPayment: jest.fn() }))
+jest.mock('@/services/exchanges/exchangeDetail', () => ({
+  exchangeDetailFields: jest.fn(async () => ({ fields: {}, itemExtras: new Map() })),
+}))
 
 const prismaMock = prisma as any
 const cobro = (over: Record<string, unknown> = {}) => ({
@@ -67,6 +70,56 @@ describe('getTransactionDetail · «Pagado en línea»', () => {
     prismaMock.payment.findFirst.mockResolvedValue(cobro({ tenderType: { systemKind: null }, tenderLabel: 'Vale' }))
     const detalle = await getTransactionDetail('venue_1', 'pay_linea')
     expect(detalle).toMatchObject({ canChooseRefundMethod: true, refundBlockedReason: null, esPagadoEnLinea: false })
+  })
+})
+
+describe('getTransactionDetail · quién le devuelve el dinero al cliente (hz:801a9cf9:D5)', () => {
+  const deTarjeta = {
+    method: 'CREDIT_CARD',
+    source: 'WEB',
+    fundsFlow: 'AVOQADO_SETTLED',
+    tenderType: null,
+    orderId: 'orden_1',
+    processorId: 'pi_1',
+  }
+  beforeEach(() => {
+    prismaMock.$queryRaw.mockResolvedValue([])
+    for (const m of ['order', 'orderItem', 'orderDiscount']) prismaMock[m].findMany.mockResolvedValue([])
+  })
+  const pedido = (paymentIntentId: string | null) =>
+    prismaMock.onlineOrder.findFirst.mockResolvedValue({
+      paymentMode: 'CARD_ONLINE',
+      charge: { id: 'c1', status: 'CAPTURED', paymentIntentId },
+    })
+
+  it('🔴 un pedido de Uber dice que lo devuelve la app', async () => {
+    prismaMock.payment.findFirst.mockResolvedValue(cobro({ source: 'DELIVERY_PLATFORM', externalSource: 'UBER_EATS', tenderType: null }))
+    expect(await getTransactionDetail('venue_1', 'pay_linea')).toMatchObject({
+      refundReturnedBy: 'DELIVERY_APP',
+      refundBlockedReason: null,
+    })
+  })
+
+  it('🔴 la tarjeta de un pedido en línea manda a Pedidos en línea sin apagar «Cambio» en las apps instaladas', async () => {
+    pedido('pi_1')
+    prismaMock.payment.findFirst.mockResolvedValue(cobro(deTarjeta))
+    // `refundBlockedReason` apagaría también «Cambio» en ANDROID 2.25.x, y un pedido que aceptó el equipo sí se cambia.
+    expect(await getTransactionDetail('venue_1', 'pay_linea')).toMatchObject({
+      refundReturnedBy: 'ONLINE_ORDERS',
+      refundBlockedReason: null,
+    })
+  })
+
+  it('otro cobro de esa misma cuenta (no es el de Stripe) sigue como hoy', async () => {
+    pedido('pi_otro')
+    prismaMock.payment.findFirst.mockResolvedValue(cobro(deTarjeta))
+    expect(await getTransactionDetail('venue_1', 'pay_linea')).toMatchObject({ refundReturnedBy: null })
+  })
+
+  it('sin cobro de procesador no busca el pedido', async () => {
+    prismaMock.payment.findFirst.mockResolvedValue(cobro({ tenderType: null }))
+    expect(await getTransactionDetail('venue_1', 'pay_linea')).toMatchObject({ refundReturnedBy: null })
+    expect(prismaMock.onlineOrder.findFirst).not.toHaveBeenCalled()
   })
 })
 

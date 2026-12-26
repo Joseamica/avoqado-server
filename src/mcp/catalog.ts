@@ -131,6 +131,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   // Correo del CRM (fase 2): sólo lectura. Mandar una campaña o un correo NO es una herramienta: es masivo y no se deshace.
   crm_list_email_templates: 'read',
   crm_campaign_status: 'read',
+  crm_campaign_undelivered: 'read',
   // WhatsApp de ventas (fase 3): leer los chats, nunca mandar. Sólo el superadmin real, sólo el MCP libre.
   crm_whatsapp_chats: 'read',
   crm_whatsapp_thread: 'read',
@@ -379,6 +380,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   redeem_stamp_reward: 'write',
   referral_status: 'read',
   refund_card_on_terminal: 'write',
+  refund_payment_link_to_card: 'write',
   register_expense: 'write',
   register_fixed_asset: 'write',
   register_production: 'write',
@@ -397,6 +399,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   reservations: 'read',
   reset_customer_display_design: 'write',
   resolve_inter_venue_transfer_variance: 'write',
+  resolve_payment_link_card_refund: 'write',
   resolve_pending_plan_offer: 'write',
   respond_to_review: 'write',
   resume_hybrid_purchase: 'write',
@@ -731,6 +734,8 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
             // insumo que se VIO: si ya hay otra, no se suma y se pregunta «¿Es otra tanda?» (dirección A, 7-dic; Codex r5 #9).
             'idempotencyKey',
             'expectedLastProductions',
+            // Liga de pago a la tarjeta (`refund_payment_link_to_card`, hz:866db0a4:D5): con los reembolsos del cobro que se VIERON.
+            'devolucionesVistas',
             // Precio de un proveedor (`set_supplier_price`, hz:b3f543f2:D2, Codex r1 #1): se cambia la tarifa que se VIO.
             'expectedPricingId',
             // «Volver a activarlas» (`reactivate_seat_cap_suspended_users`, hz:4f44541a:D13, Codex c3 #2): vuelven SÓLO las personas

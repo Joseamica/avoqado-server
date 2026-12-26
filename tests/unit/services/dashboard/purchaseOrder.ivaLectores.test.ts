@@ -72,7 +72,7 @@ const ordenMixta = (cambios: Record<string, unknown> = {}) => ({
   supplierId: 'sup-1',
   createdBy: null,
   createdById: null,
-  supplier: { name: 'Proveedor', contactName: null, email: 'compras@proveedor-harinero.mx', phone: null, address: null },
+  supplier: { name: 'Proveedor', contactName: null, email: 'compras@proveedor-harinero.mx', phone: null, address: null, active: true },
   venue: {
     name: 'Un negocio',
     address: 'Calle 1',

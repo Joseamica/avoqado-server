@@ -63,6 +63,12 @@ describe('generateAndStoreReceipt · ticketTotals', () => {
     expect(prismaMock.digitalReceipt.create.mock.calls[0][0].data.dataSnapshot).not.toHaveProperty('lineasDelTicket', expect.anything())
   })
 
+  it('🔴 hz:828283a6:D4: congela el folio de la venta (es texto: antes guardaba siempre 0)', async () => {
+    preparar({ amount: 50, tipAmount: 0 }, { orderNumber: 'ORD-0000000000219', subtotal: 50, taxAmount: 0, total: 50 })
+    await generateAndStoreReceipt('pay_1')
+    expect(prismaMock.digitalReceipt.create.mock.calls[0][0].data.dataSnapshot.order.number).toBe('ORD-0000000000219')
+  })
+
   it('🔴 hz:86fd7984:D1: congela el nombre de la forma de pago, sin cambiar `method`', async () => {
     preparar({ amount: 50, tipAmount: 0 }, { subtotal: 50, taxAmount: 0, total: 50 })
     const pago = await prismaMock.payment.findUnique()
@@ -154,6 +160,19 @@ describe('sendReceiptByEmail · totales del correo', () => {
     expect(prismaMock.payment.findUnique).not.toHaveBeenCalled()
     expect(prismaMock.payment.count).not.toHaveBeenCalled()
     expect(prismaMock.order.findUnique).not.toHaveBeenCalled()
+  })
+
+  // El recibo de la terminal y del POS guarda `orderNumber`; el del panel, `number` (0 en los viejos, que no saben su folio).
+  it.each([
+    ['de la terminal o el POS', { orderNumber: 'ORD-0000000000219' }, '000219'],
+    ['del panel', { number: 'FAST-1798142529478' }, '529478'],
+    ['de un folio corto', { orderNumber: 'A-12' }, 'A-12'],
+    ['viejo del panel, con 0', { number: 0 }, undefined],
+    ['sin folio', {}, undefined],
+  ])('🔴 hz:828283a6:D4: el folio del correo es el corto del panel · recibo %s', async (_caso, order, folio) => {
+    recibo({ payment: { amount: 50, tipAmount: 0, method: 'CASH' }, order, venue: { name: 'Un negocio' } })
+    await sendReceiptByEmail('r1')
+    expect(envio().orderNumber).toBe(folio)
   })
 
   it('🔴 hz:86fd7984:D1: el correo recibe el nombre que congeló el recibo; uno viejo, sin nombre', async () => {

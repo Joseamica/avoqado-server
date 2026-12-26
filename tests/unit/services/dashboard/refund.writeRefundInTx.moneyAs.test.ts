@@ -94,6 +94,7 @@ function cobroBloqueado(original: Partial<CobroBloqueado['original']> = {}): Cob
     refundedTipsCents: 0,
     unclassifiedPriorRefundCents: 0,
     reservedByCardRefundsCents: 0,
+    enCaminoALaTarjeta: null,
     remainingBeforeCents: 20000,
   }
 }

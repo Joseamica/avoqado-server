@@ -6231,6 +6231,7 @@
       "quienLaVe": "Todos los que abren el pago (payments:read): el botón no tiene candado de permiso en la pantalla; sale deshabilitado si ya no queda nada por devolver (src/pages/Payment/PaymentDrawerContent.tsx:288).",
       "paginas": [
         "dashboard/reembolsos/reembolsar-un-pago",
+        "dashboard/reembolsos/devolver-liga-de-pago-a-la-tarjeta",
         "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
         "dashboard/reembolsos/retirar-paquete-devuelto-en-la-terminal",
         "dashboard/reembolsos/registrar-devolucion-de-paquete-hecha-por-fuera"

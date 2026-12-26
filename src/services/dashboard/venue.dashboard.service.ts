@@ -670,6 +670,10 @@ export async function deleteVenue(orgId: string, venueId: string, options?: { sk
       await tx.exchangeCreditLink.deleteMany({ where: { venueId } })
       await tx.exchange.deleteMany({ where: { venueId } })
 
+      // Reembolsos a la tarjeta (hz:866db0a4:D5): la reversa → su fila → el cobro de la liga o el cargo del pedido, los dos con RESTRICT.
+      await tx.onlineOrderCardRefundReversal.deleteMany({ where: { venueId } })
+      await tx.onlineOrderCardRefund.deleteMany({ where: { venueId } })
+
       // 1. Delete OrderItems (depends on Orders)
       const orderIds = await tx.order.findMany({
         where: { venueId },
