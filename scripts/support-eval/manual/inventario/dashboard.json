@@ -6771,33 +6771,41 @@
     {
       "id": "accion:ruta:venue/reservations/:reservationId/anticipo-sin-usar",
       "tipo": "accion",
-      "nombre": "Anticipo sin usar: ¿Qué pasó en la caja?",
-      "origen": "src/pages/Reservations/components/PreguntaDelAnticipo.tsx:111",
-      "quienLaVe": "Permiso reservations:update; «Le cobramos todo» pide además reservations:cancel (src/pages/Reservations/components/PreguntaDelAnticipo.tsx:87). Quien no lo tiene ve «Pide a un gerente que conteste» (src/pages/Reservations/components/PreguntaDelAnticipo.tsx:119).",
+      "nombre": "Anticipo o depósito sin usar: ¿Qué pasó en la caja?",
+      "origen": "src/pages/Reservations/components/PreguntaDelAnticipo.tsx:208",
+      "quienLaVe": "Permiso reservations:update; «Le cobramos todo» pide además reservations:cancel (src/pages/Reservations/components/PreguntaDelAnticipo.tsx:112). Quien no lo tiene ve «Pide a un gerente que conteste» (src/pages/Reservations/components/PreguntaDelAnticipo.tsx:216).",
       "paginas": ["dashboard/reservaciones/anticipo-sin-usar"]
+    },
+    {
+      "id": "accion:ruta:venue/reservations/:reservationId/deposito-de-quien-cancelo-o-no-vino",
+      "tipo": "accion",
+      "nombre": "¿Qué hacemos con sus $…?: devolver o quedarse con lo que pagó al reservar",
+      "origen": "src/pages/Reservations/components/DestinoDelDeposito.tsx:35",
+      "quienLaVe": "Permiso reservations:cancel (src/pages/Reservations/ReservationDetail.tsx:455). Quien no lo tiene marca «No se presentó» y queda sin decidir (src/pages/Reservations/components/DestinoDelDeposito.tsx:62).",
+      "paginas": ["dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino"]
     },
     {
       "id": "accion:ruta:venue/reservations/:reservationId/devolver-anticipo",
       "tipo": "accion",
-      "nombre": "Devolver anticipo",
-      "origen": "src/pages/Reservations/components/AnticipoCard.tsx:171",
-      "quienLaVe": "Permiso reservations:cancel (src/pages/Reservations/components/AnticipoCard.tsx:113), con el anticipo pagado y sin usar.",
-      "paginas": ["dashboard/reservaciones/pedir-anticipo-de-una-cita"]
+      "nombre": "Devolver anticipo o Devolver depósito",
+      "origen": "src/pages/Reservations/components/DevolverDeposito.tsx:54",
+      "quienLaVe": "Permiso reservations:cancel (src/pages/Reservations/components/DevolverDeposito.tsx:52), con lo pagado en línea sin devolver ni descontar en la caja, o «Retenido».",
+      "paginas": ["dashboard/reservaciones/pedir-anticipo-de-una-cita", "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino"]
     },
     {
       "id": "accion:ruta:venue/reservations/:reservationId/pedir-anticipo",
       "tipo": "accion",
       "nombre": "Pedir anticipo",
-      "origen": "src/pages/Reservations/components/AnticipoCard.tsx:230",
-      "quienLaVe": "Permiso reservations:update y una reservación pendiente o confirmada sin depósito (src/pages/Reservations/components/AnticipoCard.tsx:214). Incluye mandar o copiar la liga.",
+      "origen": "src/pages/Reservations/components/AnticipoCard.tsx:188",
+      "quienLaVe": "Permiso reservations:update y una reservación pendiente o confirmada sin depósito (src/pages/Reservations/components/AnticipoCard.tsx:172). Incluye mandar o copiar la liga.",
       "paginas": ["dashboard/reservaciones/pedir-anticipo-de-una-cita"]
     },
     {
       "id": "accion:ruta:venue/reservations/:reservationId/quitar-anticipo",
       "tipo": "accion",
       "nombre": "Quitar anticipo",
-      "origen": "src/pages/Reservations/components/AnticipoCard.tsx:160",
-      "quienLaVe": "Permiso reservations:update, mientras no se ha pagado (src/pages/Reservations/components/AnticipoCard.tsx:152).",
+      "origen": "src/pages/Reservations/components/AnticipoCard.tsx:145",
+      "quienLaVe": "Permiso reservations:update, mientras no se ha pagado (src/pages/Reservations/components/AnticipoCard.tsx:137).",
       "paginas": ["dashboard/reservaciones/pedir-anticipo-de-una-cita"]
     },
     {

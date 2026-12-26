@@ -175,6 +175,11 @@
       "ruta": "Problema (hz:0e9fdf20:D11): «No cobres aquí la cita de …», su cuenta ya está abierta",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt",
       "linea": 183
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D4): el aviso también sale por lo que el cliente pagó al reservar; estas versiones le dicen «anticipo»",
+      "archivo": "avoqado-server/src/services/reservation/anticipoDelPersonal.service.ts",
+      "linea": 929
     }
   ],
   "aparato": {

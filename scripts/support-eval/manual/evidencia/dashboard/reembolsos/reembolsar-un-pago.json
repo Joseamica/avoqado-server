@@ -372,11 +372,6 @@
       "linea": 941
     },
     {
-      "ruta": "Problema (D14): al deshacer, la reservación vuelve al estado de antes de la llegada",
-      "archivo": "avoqado-server/src/services/reservation/checkIn.service.ts",
-      "linea": 736
-    },
-    {
       "ruta": "Problema (D14): el método OTHER se pinta «Otro» (sólo saldo a favor tiene nombre propio)",
       "archivo": "src/pages/Payment/etiquetaDeMetodo.ts",
       "linea": 26
@@ -385,11 +380,6 @@
       "ruta": "Problema (D14): el origen OTHER sin externalSource se pinta «Otro»",
       "archivo": "src/components/PaymentSourceBadge.tsx",
       "linea": 85
-    },
-    {
-      "ruta": "Problema (D14): el panel sólo ofrece Cancelar con la reservación pendiente o confirmada (a788542b)",
-      "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 401
     },
     {
       "ruta": "Problema (hz:433063d4:D18): en el pago de una venta con paquete, el aviso «Lo del paquete se devuelve en la venta, con «Devolver paquete»»",
@@ -455,6 +445,21 @@
       "ruta": "Problema (hz:0e9fdf20:D1): el anticipo que pidió el equipo se devuelve desde la cita",
       "archivo": "avoqado-server/src/services/reservation/reservationPrepaymentPredicates.ts",
       "linea": 28
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D4, panel a9564b7ae): «Devolver depósito» en la reservación",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 203
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D4, panel a9564b7ae): pide el permiso de cancelar",
+      "archivo": "src/pages/Reservations/components/DevolverDeposito.tsx",
+      "linea": 52
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D4, panel a9564b7ae): su cuenta se cancela",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 248
     }
   ],
   "aparato": {

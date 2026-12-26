@@ -40,7 +40,7 @@ keywords:
 
 - Si aparece «Abre la caja primero» en *Cobrar*, abre la caja en *Caja* (en versiones anteriores, *Turnos de caja*).
 - *Salí de Cobrar y se borró la venta*. Con productos en el carrito, la flecha y el botón de atrás del aparato preguntan antes de salir: toca *Volver al carrito* para seguir o *Descartar y salir* para borrar esa venta. En versiones anteriores, el botón de atrás del aparato salía sin preguntar y la venta se perdía: vuelve a agregar los productos y actualiza la app.
-- *La terminal dice «No le cobres completo»*. El cliente que elegiste ya pagó en línea un anticipo de su cita de hoy, y en *Cobrar* no se descuenta. Toca el carrito: dice de cuánto es, la hora de su cita y qué hacer.
+- *La terminal dice «No le cobres completo»*. El cliente que elegiste ya pagó en línea un anticipo de su cita de hoy (o su depósito al reservar: aquí también dice «anticipo»), y en *Cobrar* no se descuenta. Toca el carrito: dice de cuánto es, la hora de su cita y qué hacer.
 - Con el anticipo, pide que marquen su llegada y cobra su cuenta en *Cuentas por cobrar*, en el inicio de la terminal, ya con el anticipo descontado. Si tu terminal no la tiene, actualiza la app o cóbrala en la tablet o en Windows.
 - *La terminal dice «No cobres aquí la cita de …»*. Ya marcaron su llegada y su cuenta está abierta, con el anticipo descontado: cóbrala en *Cuentas por cobrar* (o en *Mesas*, si es de una mesa).
 - *La terminal dice «La cita de … de hoy ya se cobró.»*. Su cuenta ya está pagada: si es la que estás cobrando, quítala de esta venta. Si se la reembolsaron, cobra sólo lo que le devolvieron.

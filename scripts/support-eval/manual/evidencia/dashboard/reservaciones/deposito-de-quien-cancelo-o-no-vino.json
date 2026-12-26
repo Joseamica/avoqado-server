@@ -1,0 +1,367 @@
+{
+  "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "a9564b7ae61d17c94b9ccd43181f144b722efa41",
+  "version": "develop + rama feat/hz0e9fdf20-d4-deposito (sin publicar)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 1239,
+      "cita": "title: t('sidebar:routes.reservations'),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 104,
+      "cita": "\"overview\": \"Resumen\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 78,
+      "cita": "\"cancel\": \"Cancelar\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 77,
+      "cita": "\"markNoShow\": \"No se presentó\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 256,
+      "cita": "\"willRefund\": \"Se le devuelven {{amount}} a su tarjeta.\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Reservations/components/DestinoDelDeposito.tsx",
+      "linea": 72,
+      "cita": "return <p className=\"text-sm\">{t('detail.depositDecision.willRefund', { amount: Currency(Number(decision.amount)) })}</p>"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 255,
+      "cita": "\"title\": \"¿Qué hacemos con sus {{amount}}?\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 258,
+      "cita": "\"label\": \"Se le devuelven\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 262,
+      "cita": "\"label\": \"El negocio se los queda\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 267,
+      "cita": "\"label\": \"Sí vino: ya se los descontamos\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 352,
+      "cita": "\"confirm\": \"Confirmar Cancelación\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Reservations/ReservationDetail.tsx",
+      "linea": 971,
+      "cita": "disabled={cancelMutation.isPending || alCancelar.falta}"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/pages/Reservations/components/PreguntaDelAnticipo.tsx",
+      "linea": 171,
+      "cita": "<section aria-label={queHacemos} className={cn(AMBER_PANEL, 'mb-4 space-y-3')}>"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 274,
+      "cita": "\"save\": \"Guardar respuesta\","
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "reservations:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 663
+    },
+    {
+      "permiso": "reservations:cancel",
+      "archivo": "src/pages/Reservations/ReservationDetail.tsx",
+      "linea": 455
+    },
+    {
+      "permiso": "reservations:cancel",
+      "archivo": "src/pages/Reservations/components/PreguntaDelAnticipo.tsx",
+      "linea": 143
+    },
+    {
+      "permiso": "reservations:cancel",
+      "archivo": "src/pages/Reservations/components/DevolverDeposito.tsx",
+      "linea": 52
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "RESERVATIONS",
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 1239
+    },
+    {
+      "featureCode": "RESERVATIONS",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 4863
+    }
+  ],
+  "sinInternet": [
+    {
+      "afirmacion": "Sin respuesta clara, dice que no supimos si quedó y pide revisar antes de repetirlo",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 309
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Antes: es igual con el anticipo que pidió el personal",
+      "archivo": "src/pages/Reservations/destinoDelDeposito.ts",
+      "linea": 45
+    },
+    {
+      "ruta": "Paso 2: a tiempo, o con el ajuste apagado y antes de la hora, se devuelve sin preguntar",
+      "archivo": "avoqado-server/src/services/reservation/decisionDelDeposito.ts",
+      "linea": 53
+    },
+    {
+      "ruta": "Paso 3: «Sí vino: ya se los descontamos» sólo si ya empezó",
+      "archivo": "avoqado-server/src/services/reservation/decisionDelDeposito.ts",
+      "linea": 50
+    },
+    {
+      "ruta": "Paso 3: nada viene marcado",
+      "archivo": "src/pages/Reservations/components/DestinoDelDeposito.tsx",
+      "linea": 19
+    },
+    {
+      "ruta": "Paso 4: «No se presentó» también espera la respuesta",
+      "archivo": "src/pages/Reservations/destinoDelDeposito.ts",
+      "linea": 32
+    },
+    {
+      "ruta": "Paso 5: la app que no pregunta cancela igual, y queda sin decidir",
+      "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
+      "linea": 1681
+    },
+    {
+      "ruta": "Problema: sólo se pregunta tarde y con el ajuste prendido",
+      "archivo": "avoqado-server/src/services/reservation/decisionDelDeposito.ts",
+      "linea": 52
+    },
+    {
+      "ruta": "Problema: «Horas mínimas antes»",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 940
+    },
+    {
+      "ruta": "Problema: «Perder depósito al cancelar»",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 942
+    },
+    {
+      "ruta": "Problema: lo que dice ese ajuste",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 943
+    },
+    {
+      "ruta": "Problema: en «No se presentó» se elige con cualquier ajuste",
+      "archivo": "avoqado-server/src/services/reservation/anticipoDelPersonal.service.ts",
+      "linea": 292
+    },
+    {
+      "ruta": "Problema: sin el permiso de cancelar, en la ventana",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 270
+    },
+    {
+      "ruta": "Problema: sin el permiso de cancelar (o de editar, ya marcada), en la reservación",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 281
+    },
+    {
+      "ruta": "Problema: a quien pagó todo al reservar no se le pregunta en «No se presentó»",
+      "archivo": "avoqado-server/src/services/reservation/preguntaDelAnticipo.ts",
+      "linea": 26
+    },
+    {
+      "ruta": "Problema: «Pagado»",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 59
+    },
+    {
+      "ruta": "Problema: «Devolver depósito»",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 203
+    },
+    {
+      "ruta": "Problema: «En proceso: se termina sola»",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 201
+    },
+    {
+      "ruta": "Problema: «Reembolsado»",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 60
+    },
+    {
+      "ruta": "Problema: «Retenido»",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 62
+    },
+    {
+      "ruta": "Problema: «No se pudo reembolsar»",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 202
+    },
+    {
+      "ruta": "Problema: lo que el negocio se quedó todavía se puede devolver",
+      "archivo": "avoqado-server/src/services/reservation/decisionDelDeposito.ts",
+      "linea": 34
+    },
+    {
+      "ruta": "Problema: la devolución no se deshace",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 246
+    },
+    {
+      "ruta": "Problema: el sistema no la marca sola mientras nadie contesta",
+      "archivo": "avoqado-server/src/jobs/reservation-auto-no-show.job.ts",
+      "linea": 85
+    },
+    {
+      "ruta": "Problema: «Ya habían contestado: el negocio se los queda.»",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 272
+    },
+    {
+      "ruta": "Problema: «Ya habían contestado: se le devuelven.»",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 273
+    },
+    {
+      "ruta": "Problema: vale la primera respuesta",
+      "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
+      "linea": 1730
+    },
+    {
+      "ruta": "Problema: «Sí vino»",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 275
+    },
+    {
+      "ruta": "Problema: «Sí llegó»",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 1033
+    },
+    {
+      "ruta": "Problema: cancelar la clase dice cuánto y de cuántas reservas",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 456
+    },
+    {
+      "ruta": "Problema: e incluye a quien no se presentó sin decidir",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 457
+    },
+    {
+      "ruta": "Problema: quitar a una persona de la clase pregunta igual",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 498
+    },
+    {
+      "ruta": "Lo que ve el cliente: la frase antes de pagar y en «Tu Reservación»",
+      "archivo": "avoqado-booking-widget/src/lib/politica.ts",
+      "linea": 161
+    },
+    {
+      "ruta": "Lo que ve el cliente: con horas mínimas",
+      "archivo": "avoqado-booking-widget/src/i18n/es.json",
+      "linea": 199
+    },
+    {
+      "ruta": "Lo que ve el cliente: si no asiste",
+      "archivo": "avoqado-booking-widget/src/i18n/es.json",
+      "linea": 200
+    },
+    {
+      "ruta": "Lo que ve el cliente: pasado el plazo no puede cancelar",
+      "archivo": "avoqado-server/src/controllers/public/reservation.public.controller.ts",
+      "linea": 2712
+    },
+    {
+      "ruta": "Lo que ve el cliente: «El negocio se quedó con tu depósito de $….»",
+      "archivo": "avoqado-booking-widget/src/i18n/es.json",
+      "linea": 184
+    },
+    {
+      "ruta": "Lo que ve el cliente: «Devolución del depósito en proceso»",
+      "archivo": "avoqado-booking-widget/src/i18n/es.json",
+      "linea": 180
+    },
+    {
+      "ruta": "Lo que ve el cliente: «El negocio todavía no decide…»",
+      "archivo": "avoqado-booking-widget/src/i18n/es.json",
+      "linea": 183
+    },
+    {
+      "ruta": "Lo que ve el cliente: el correo si se decidió al marcarlo o después de cancelar",
+      "archivo": "avoqado-server/src/services/reservation/avisosDeClase.ts",
+      "linea": 274
+    },
+    {
+      "ruta": "Lo que ve el cliente: y el aviso de la cancelación, sólo por correo si el negocio se lo queda",
+      "archivo": "avoqado-server/src/services/reservation/avisosDeClase.ts",
+      "linea": 240
+    },
+    {
+      "ruta": "Lo que ve el cliente: sin correo, «avísale tú»",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 264
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 1,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "SERVIDOR y panel (a9564b7ae) de hz:0e9fdf20:D4, y su página de reservas (7536a32), sobre una base desechable",
+    "fecha": "2026-12-25",
+    "fotos": [
+      "docs/audit/2026-12-24-deposito-en-linea/recorrido/fotos/panel-2-pregunta.jpg",
+      "docs/audit/2026-12-24-deposito-en-linea/recorrido/fotos/panel-3-dos.jpg",
+      "docs/audit/2026-12-24-deposito-en-linea/recorrido/fotos/panel-7-cancelada-sivino.jpg",
+      "docs/audit/2026-12-24-deposito-en-linea/recorrido/fotos/panel-9-cancelar-clase.jpg",
+      "docs/audit/2026-12-24-deposito-en-linea/recorrido/fotos/panel-9-quitar.jpg",
+      "docs/audit/2026-12-24-deposito-en-linea/recorrido/fotos/panel-11-gerente-listo.jpg",
+      "docs/audit/2026-12-24-deposito-en-linea/recorrido/fotos/pagina-webkit-1-cita-320.jpg"
+    ],
+    "filasCreadas": ["Un negocio de prueba con clientes ficticios en la base desechable; ninguna fila en la base compartida"],
+    "nota": "Cancelar con la pregunta, cuando otra persona contestó antes, cancelada y ya empezada, cancelar la clase, quitar a una persona, «No se presentó» sin permiso de cancelar, y lo que lee el cliente. Stripe simulado."
+  }
+}

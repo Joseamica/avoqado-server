@@ -151,9 +151,9 @@
       "linea": 109
     },
     {
-      "ruta": "Problema (hz:0e9fdf20:D1): la pregunta sólo sale con el anticipo que pidió el personal, desde el día de la cita (lo decide el SERVIDOR)",
+      "ruta": "Problema (hz:0e9fdf20:D4): la pregunta sale por el anticipo que pidió el personal o por el depósito pagado al reservar, desde el día de la cita (lo decide el SERVIDOR)",
       "archivo": "avoqado-server/src/services/reservation/preguntaDelAnticipo.ts",
-      "linea": 17
+      "linea": 60
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D1): «Todavía no le cobramos»",
@@ -223,7 +223,7 @@
     {
       "ruta": "Problema (hz:0e9fdf20:D1): «Ya contestaron…» cuando otra persona contestó antes",
       "archivo": "avoqado-server/src/services/reservation/preguntaDelAnticipo.ts",
-      "linea": 69
+      "linea": 113
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D1): al deshacer la llegada, la respuesta se borra",
@@ -256,9 +256,14 @@
       "linea": 52
     },
     {
-      "ruta": "Problema (hz:0e9fdf20:D1): «Retenido» cuando no vino y el negocio se queda con el anticipo",
+      "ruta": "Problema (hz:0e9fdf20:D4): «Retenido» cuando en el panel contestaron que el negocio se lo queda",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/model/DepositStatus.kt",
       "linea": 53
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D4): tras «No vino», su dinero queda sin decidir hasta que alguien conteste en el panel",
+      "archivo": "avoqado-server/src/services/reservation/anticipoDelPersonal.service.ts",
+      "linea": 239
     }
   ],
   "aparato": {

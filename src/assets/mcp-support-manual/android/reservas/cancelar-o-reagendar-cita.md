@@ -12,6 +12,7 @@ sourceRepo: avoqado-android
 sourceRef: 73dd321c273c87eee51568679098a5d808ae01dd
 keywords:
   - cancelar cita
+  - cancelé una cita que pagó depósito
   - reagendar cita
   - cambiar la hora de la cita
   - reprogramar
@@ -44,6 +45,8 @@ keywords:
 
 - *Reagendar* y *Cancelar* sólo salen antes de marcar la llegada del cliente, y si tienes el permiso (en una versión anterior a la 2.25.85 salen en gris). Si la cita ya cambió en otro aparato (otra recepción la canceló o ya marcó la llegada), el botón ya no sale. Si la llegada se marcó por error, toca *Deshacer llegada* (desde la versión 2.25.85) y vuelven a salir.
 - Una cita cancelada no se puede volver a abrir.
+- Si el cliente pagó en línea, aquí no se pregunta qué hacer con ese dinero. A tiempo, se le devuelve solo. Si es tarde según tus reglas, o la cita ya empezó, su depósito queda sin decidir: un gerente contesta «¿Qué hacemos con sus $…?» en el panel, en esa reservación. No le prometas el dinero antes.
+- Si dice «… de anticipo y su cita ya empezó. Primero di qué pasó en la caja», no se canceló: contesta esa pregunta arriba de la cita, o cancélala en el panel.
 - Si sale «Sin número de teléfono», el cliente no recibirá aviso por WhatsApp ni SMS.
 - Si en *Editar* cambias cuántas personas son o el servicio y sale «Esta reserva ya tiene su cuenta…», no se guardó nada: esa cuenta seguiría cobrando lo de antes. Para sumar a alguien, crea otra cita para esa persona. Si es menos gente u otro servicio, la cita se queda como está y el cambio va en la cuenta que dice el aviso: si todavía no tiene ningún pago, corrígela ahí; si ya tiene uno, primero se devuelve ese pago (o la parte que toque).
 

@@ -15,7 +15,7 @@ roles:
   - ADMIN
   - MANAGER
   - HOST
-lastVerified: 2026-12-24
+lastVerified: 2026-12-25
 sourceRepo: avoqado-web-dashboard
 relatedArticles:
   - gestionar-reservaciones
@@ -45,6 +45,13 @@ keywords:
   - recordatorio una semana antes
   - puse prepago y no cobró nada
   - la lista de espera no avisa
+  - canceló tarde y pagó depósito, me lo quedo
+  - no llegó y ya había pagado
+  - cancelé una cita y no sé si le devolvieron su depósito
+  - no me sale quedarme con el depósito
+  - perder depósito al cancelar
+  - cancelé la clase, se les devuelve a todos
+  - el cliente sabe que puede perder su depósito
 ---
 
 ## Antes de empezar
@@ -81,18 +88,37 @@ Los tres están en **Reservaciones > Ajustes > General**.
 - **Lista de espera:** la lleva tu equipo. Avoqado todavía no le avisa solo a la gente cuando se libera un lugar: llámale o escríbele a quien sigue.
 - **Depósitos:** si eliges **Depósito parcial** o **Prepago total**, pon también un **Monto fijo** o un **Porcentaje** (100 % cobra el precio completo del servicio). Sin eso no se cobra nada al reservar, y al guardar sale «Elige un monto fijo o un porcentaje». Una reserva sin servicio no tiene precio: para ésas usa un monto fijo. Esto aplica a las reservas que el cliente hace en línea: a una cita que agenda tu equipo se le pide aparte, en la misma cita, con **Pedir anticipo**. Si no ves **Pedir anticipo**, todavía no está disponible en tu panel: sale en una de las próximas actualizaciones.
 
+## Si cancela o no llega alguien que pagó al reservar
+
+**Lo que ves tú, en la reservación:**
+
+- **La cancelas a tiempo:** la ventana dice «Se le devuelven $300 a su tarjeta.» y se le devuelve todo.
+- **La cancelas tarde:** si faltan menos horas que tus **Horas mínimas antes** y **Perder depósito al cancelar** está prendido (**Ajustes > General**), pregunta «¿Qué hacemos con sus $300?»: **Se le devuelven** o **El negocio se los queda**. Con ese ajuste apagado, se le devuelve siempre que canceles antes de la hora de la cita.
+- **La cancelas ya empezada:** siempre pregunta, y agrega **Sí vino: ya se los descontamos**, por si en la caja ya le restaste ese dinero.
+- **No llegó:** al tocar **No se presentó** eliges si se le devuelve o te lo quedas, esté como esté ese ajuste. Avoqado no se queda con nada solo: mientras nadie conteste, queda sin decidir y la pregunta sigue arriba de la reservación. Si ya había pagado todo al reservar, no pregunta y sigue «Pagado».
+- **No te deja decidir:** hace falta el permiso para cancelar reservaciones. Sin él dice «Pide a un gerente que conteste». En la tablet y en Windows no se pregunta: contéstalo en el panel.
+- **Te lo quedaste y se lo quieres regresar:** en **Depósito**, toca **Devolver depósito**. Una devolución no se puede deshacer.
+- **Sí vino, pero la marcaste «No se presentó»:** si la pregunta sigue arriba, toca **Sí vino** y di qué pasó en la caja. Si no, toca **Sí llegó**.
+- **¿Ya se le devolvió?** En **Depósito**, «En proceso: se termina sola» quiere decir que ya se pidió, y «Reembolsado», que ya quedó.
+
+**Lo que ve el cliente, en tu página de reservas:**
+
+- Antes de pagar lee, con tus horas y su importe, «Si cancelas con menos de 2 h o no asistes, el negocio puede quedarse con los $300.». Con **Perder depósito al cancelar** apagado, sólo dice «Si no asistes, el negocio puede quedarse con los $300.». La misma línea sale después en «Tu Reservación».
+- Pasado tu plazo, ya no puede cancelar desde ahí: te lo pide y la cancelas tú.
+- Al final lee qué pasó: «El negocio se quedó con tu depósito de $300.», «Devolución del depósito en proceso» o «El negocio todavía no decide qué pasa con tus $300.». Si se lo devuelves o te lo quedas, también le llega un correo; si no dejó correo, avísale tú.
+
 ## Si mueves o cancelas una clase que ya tiene reservas
 
 Una clase se cambia o se cancela en **Reservaciones > Calendario**: abre la clase y cambia su hora, o toca **Cancelar clase**.
 
 - **Cambias la hora de inicio y la nueva hora todavía no llega** (también si la clase ya había empezado y la corres porque la coach no llegó): cada clienta con reserva confirmada recibe un correo y un WhatsApp con la hora de antes, la nueva y la liga de su reserva. Desde ese momento y hasta que empiece la clase, cancelar o cambiarse a otra clase no le cuesta a la clienta, aunque tu regla de cancelación diga otra cosa: la clase regresa a su paquete (si su paquete sigue vigente; ver abajo) y su depósito no se retiene, porque el cambio lo hiciste tú. Si no dejas que la clienta cancele o cambie desde su liga (**Ajustes > General**), el aviso le pide comunicarse con el negocio.
 - **Cambias sólo la hora de fin o el cupo, o pasas la clase a una hora que ya pasó:** no se manda aviso y sigue tu regla normal de cancelación.
-- **Cancelas la clase completa:** cada clienta recibe el aviso de cancelación por correo y por WhatsApp, por el medio que tenga (si sólo dejó su teléfono, le llega por WhatsApp), con un botón para reservar otro horario, y sus clases regresan a su paquete si sigue vigente. Las que ya registraron su llegada no se cancelan: su asistencia se queda, no recuperan su clase y no reciben el aviso.
-- **Cancelas o quitas a una sola clienta de su reservación** (en **Reservaciones**, o quitándola de la clase): ella también recibe el aviso de cancelación por correo y por WhatsApp, por el medio que tenga. Si cancela ella desde su liga, no se le manda otro aviso.
+- **Cancelas la clase completa:** cada clienta recibe el aviso de cancelación por correo y por WhatsApp, por el medio que tenga (si sólo dejó su teléfono, le llega por WhatsApp), con un botón para reservar otro horario, y sus clases regresan a su paquete si sigue vigente. A quien pagó en línea se le devuelve solo a su tarjeta, también a quien no se presentó si tú no te habías quedado con su pago; antes de confirmar, la ventana dice cuánto y de cuántas reservas. Las que ya registraron su llegada no se cancelan: su asistencia se queda, no recuperan su clase ni su pago y no reciben el aviso.
+- **Cancelas o quitas a una sola clienta de su reservación** (en **Reservaciones**, o quitándola de la clase): ella también recibe el aviso de cancelación por correo y por WhatsApp, por el medio que tenga. Si cancela ella desde su liga, no se le manda otro aviso. Si pagó en línea y te quedas con ese dinero, el aviso sólo le llega por correo.
 - **Si el paquete de la clienta ya venció** (por ejemplo, pospusiste la clase a una fecha después de su vencimiento), la clase no regresa a ese paquete: un paquete vencido ya no sirve. En su liga, antes de cancelar, le sale «Tu paquete ya venció: si cancelas, pierdes el crédito de esta reserva.» con «Cámbiala a otra fecha.»: cambiarse a otra clase sí lo puede hacer sin costo. Si no dejas cambiar desde la liga, le pide escribirle al estudio. Si cancelaste tú la clase completa y su paquete ya venció, resérvale otra clase desde **Reservaciones > Calendario** sin cobrarle.
 - **Ningún paquete paga una clase o cita que empieza cuando él ya venció** (el Ilimitado ya funcionaba así). Al reservar, el paquete sale con «Vence antes» y no se puede elegir; si los paquetes a la venta tampoco alcanzan esa fecha, le sale «Los paquetes a la venta vencen antes de este horario. Elige uno más cercano.».
 - Las socias que reservaron con TotalPass o Wellhub no reciben estos avisos de Avoqado.
-- Si la clienta no cancela y no llega, aplica tu regla de «No se presentó» como siempre.
+- Si la clienta no cancela y no llega, aplica tu regla de «No se presentó» como siempre. Lo que pagó en línea lo decide una persona.
 - Si la clienta abre «Cancelar Reservación» en su liga y, antes de confirmar, empieza la clase o pasa tu plazo de devolución, no se cancela con menos de lo que le prometía: le sale «Cambió lo que te devolvemos si cancelas ahora… Revisa y vuelve a intentarlo.» y su liga le enseña lo que se devolvería ahora. Si vuelve a confirmar, se cancela con eso.
 
 ## Checklist antes de publicar
