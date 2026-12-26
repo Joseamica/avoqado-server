@@ -151,6 +151,10 @@ it('1 mar – 30 may no compara barras', () => {
   expect(meses('2026-03-01', '2026-05-30')).toEqual(['2026-03 null', '2026-04 null', '2026-05 null'])
 })
 
+it('3 sep – 5 nov no compara barras, aunque lo comparado sí empiece en día 1 (1 jul)', () => {
+  expect(meses('2026-09-03', '2026-11-05')).toEqual(['2026-09 null', '2026-10 null', '2026-11 null'])
+})
+
 it('un año en curso pedido completo (1 ene – 31 dic) sí las compara, mes con mes', () => {
   const llaves = Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, '0'))
   expect(meses('2026-01-01', '2026-12-31')).toEqual(llaves.map(m => `2026-${m} 2025-${m}`))
