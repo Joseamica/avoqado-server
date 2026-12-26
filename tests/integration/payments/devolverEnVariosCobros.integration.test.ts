@@ -244,6 +244,13 @@ describe('lo que no entra en el grupo', () => {
     expect(await devoluciones(orderId)).toHaveLength(0)
   })
 
+  it('🔴 lo cobrado con una liga (en línea) no aporta: su dinero sale por el procesador, desde ese cobro', async () => {
+    m = await crearMundoComisiones('grupo-liga')
+    const LIGA = { method: 'CREDIT_CARD' as const, source: 'WEB' as const }
+    const { pagos, ids } = await cuenta([{ precio: 800 }], [{ monto: 300 }, { monto: 500, ...LIGA }])
+    expect(await ver(pagos[0], ids[0])).toMatchObject({ parts: null, reason: 'NOT_ENOUGH', missingCents: 50000 })
+  })
+
   it('una cuenta que todavía debe no se devuelve en grupo', async () => {
     m = await crearMundoComisiones('grupo-debe')
     const { orderId, pagos, ids } = await cuenta([{ precio: 800 }], [{ monto: 300 }, { monto: 200 }])

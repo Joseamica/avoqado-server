@@ -31,7 +31,7 @@ import { assertCardRefundGoesThroughOnlineOrders } from '../online-ordering/card
 import { pasaDelTopeDelPaqueteEnTx } from '../creditPacks/paqueteEnElFolio'
 import { errorDePaquete } from '../creditPacks/erroresDelPaquete'
 import { tomarCandadoPrimerSobreSiHaceFaltaEnTx } from '../storeCredit/primerSobreLock'
-import { seDevuelveEnTerminal, sinSaldoAFavorPorque } from '../tpv/terminalRefundTarget'
+import { seCobroEnLinea, seDevuelveEnTerminal, sinSaldoAFavorPorque } from '../tpv/terminalRefundTarget'
 import {
   articulosADevolverEnTx,
   bloquearCobroParaReembolso,
@@ -91,7 +91,7 @@ async function comoAporta(
   const { original } = c
   if (c.unclassifiedPriorRefundCents > 0) return 'NO'
   if (isExchangeCreditTenderKind(original.tenderSystemKind) || isReservationPrepaymentTenderKind(original.tenderSystemKind)) return 'NO'
-  if (original.source === PaymentSource.DELIVERY_PLATFORM) return 'NO'
+  if (original.source === PaymentSource.DELIVERY_PLATFORM || seCobroEnLinea(original)) return 'NO'
   try {
     await assertCardRefundGoesThroughOnlineOrders(tx, {
       venueId,

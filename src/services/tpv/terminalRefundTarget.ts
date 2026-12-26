@@ -159,6 +159,10 @@ export function resolveTerminalRefundTarget(payment: RefundablePaymentSnapshot |
  */
 const CANALES_EN_LINEA = new Set(['WEB', 'QR', 'SDK', 'DASHBOARD_TEST'])
 
+/** Lo cobrado con una liga o un checkout: su dinero lo tiene el procesador en línea, nunca estuvo en el local. */
+export const seCobroEnLinea = (payment: { method: string; source: string | null }): boolean =>
+  payment.method !== 'CASH' && CANALES_EN_LINEA.has(payment.source ?? '')
+
 export function sePuedeEscogerComoDevolver(payment: CobroParaDevolver): boolean {
   // Tarjetas de regalo (spec §5.5): lo pagado con saldo sólo regresa al saldo. Nunca efectivo ni transferencia, aunque lo pida una app vieja.
   if (payment.tenderSystemKind === TenderSystemKind.GIFT_CARD) return false
