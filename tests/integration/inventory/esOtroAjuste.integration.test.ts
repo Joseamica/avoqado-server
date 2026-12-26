@@ -417,6 +417,19 @@ describe('«¿Es otro?» al ajustar existencias a mano (hz:5b427945:D1 y D2)', (
     )
   })
 
+  it('🔴 «Último conteo» del ingrediente: lo pone un conteo que baja, sube o sale igual; ni un ajuste ni un conteo rechazado (hz:19f33a0b:D1)', async () => {
+    const fecha = async (id: string) => (await prisma.rawMaterial.findUniqueOrThrow({ where: { id } })).lastCountAt
+    for (const quantity of [-3, 3, 0]) {
+      const a = await ingrediente()
+      expect((await ajustar(a, { type: 'COUNT', quantity, expectedStock: 20 })).status).toBe(200)
+      expect([quantity, await fecha(a.id)]).toEqual([quantity, expect.any(Date)])
+    }
+    const b = await ingrediente()
+    expect((await ajustar(b, { type: 'ADJUSTMENT', quantity: -3 })).status).toBe(200)
+    expect((await ajustar(b, { type: 'COUNT', quantity: -3, expectedStock: 20 })).status).toBe(409)
+    expect(await fecha(b.id)).toBeNull()
+  })
+
   it('🔴 una entrada de producto con costo 0 (regalo) se guarda en $0 y no pisa el costo del producto (hz:5b427945:D3)', async () => {
     const a = await producto()
     await prisma.product.update({ where: { id: a.id }, data: { cost: N(12) } })
