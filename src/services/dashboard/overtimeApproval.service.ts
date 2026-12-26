@@ -58,6 +58,8 @@ export interface OvertimeApprovalResult {
   date: string
   minutesApproved: number
   minutesMeasured: number
+  /** La revisión que quedó: con ella se puede corregir otra vez sin volver a leer el reporte. */
+  updatedAt: string
 }
 
 const FECHA = /^\d{4}-\d{2}-\d{2}$/
@@ -142,15 +144,35 @@ export async function approveOvertime(input: ApproveOvertimeInput): Promise<Over
     sourceFingerprint,
     approvedById,
     approvedAt: ahora,
+    // Explícita, para contestarla: la siguiente corrección tiene que mandarla.
+    updatedAt: ahora,
     note: note ?? null,
+  }
+  const respuesta = (updatedAt: Date) => ({ staffVenueId, date, minutesApproved, minutesMeasured, updatedAt: updatedAt.toISOString() })
+  const leer = () =>
+    prisma.overtimeApproval.findUnique({
+      where: { staffVenueId_date: { staffVenueId, date } },
+      select: { updatedAt: true, minutesApproved: true, sourceFingerprint: true, approvedById: true, note: true },
+    })
+  // El mismo envío otra vez (se perdió la respuesta y el panel lo repite solo): ese día ya dice EXACTAMENTE esto y lo firmó la
+  // misma persona. Se contesta que quedó, sin escribir ni anotar otra vez; antes contestaba 409 y el panel tenía que adivinar si
+  // lo suyo había quedado (hz:0e225ce4:D3). La jornada ya se comprobó arriba.
+  const yaQuedo = (f: Awaited<ReturnType<typeof leer>>) =>
+    f?.minutesApproved === minutesApproved &&
+    f.sourceFingerprint === sourceFingerprint &&
+    f.approvedById === approvedById &&
+    f.note === fila.note
+  /** Alguien escribió antes. Si fue este mismo envío, quedó; si no, se rechaza: reintentar sería «el último gana». */
+  const oConflicto = async (mensaje: string) => {
+    const f = await leer()
+    if (f && yaQuedo(f)) return respuesta(f.updatedAt)
+    throw new ConflictError(mensaje)
   }
 
   // 🔴 Una autorización por persona y día: volver a autorizar CORRIGE, no acumula. Pero
   // corregir NO puede ser «el último gana»: quien corrige tiene que haber mirado lo que había.
-  const existente = await prisma.overtimeApproval.findUnique({
-    where: { staffVenueId_date: { staffVenueId, date } },
-    select: { updatedAt: true },
-  })
+  const existente = await leer()
+  if (existente && yaQuedo(existente)) return respuesta(existente.updatedAt)
 
   if (!existente) {
     try {
@@ -160,7 +182,7 @@ export async function approveOvertime(input: ApproveOvertimeInput): Promise<Over
       // `@@unique` rebota al segundo, y ese rebote NO se reintenta en silencio — reintentar
       // sería volver a «el último gana», que es justo lo que se quiere evitar.
       if ((e as { code?: string }).code === 'P2002') {
-        throw new ConflictError('Alguien más autorizó ese día mientras tanto. Vuelve a mirar antes de firmar.')
+        return oConflicto('Alguien más autorizó ese día mientras tanto. Vuelve a mirar antes de firmar.')
       }
       throw e
     }
@@ -180,11 +202,9 @@ export async function approveOvertime(input: ApproveOvertimeInput): Promise<Over
     // escribió en medio, `count` es 0 — y cero filas afectadas no es un éxito silencioso.
     const r = await prisma.overtimeApproval.updateMany({
       where: { staffVenueId, date, updatedAt: new Date(expectedUpdatedAt) },
-      data: { minutesApproved, minutesMeasured, sourceFingerprint, approvedById, approvedAt: ahora, note: fila.note },
+      data: { minutesApproved, minutesMeasured, sourceFingerprint, approvedById, approvedAt: ahora, updatedAt: ahora, note: fila.note },
     })
-    if (r.count === 0) {
-      throw new ConflictError('La autorización cambió mientras la revisabas. Vuelve a cargarla y decide sobre lo actual.')
-    }
+    if (r.count === 0) return oConflicto('La autorización cambió mientras la revisabas. Vuelve a cargarla y decide sobre lo actual.')
   }
 
   // Fuera de cualquier transacción y sin encadenar el await al resultado: si la bitácora
@@ -216,5 +236,5 @@ export async function approveOvertime(input: ApproveOvertimeInput): Promise<Over
     /* logAction ya registra su propio fallo; aquí sólo se evita un rechazo sin manejar */
   })
 
-  return { staffVenueId, date, minutesApproved, minutesMeasured }
+  return respuesta(ahora)
 }
