@@ -54,7 +54,7 @@ const LATERAL_DEL_DESTINO = `LEFT JOIN LATERAL (
        SELECT id, "orderNumber", status, total FROM cadena WHERE "mergedIntoOrderId" IS NULL LIMIT 1
      ) destino ON true`
 const DONDE_SE_COBRA = (columna: string) => `COALESCE(destino."${columna}", "Order"."${columna}")`
-const VIVA = `${DONDE_SE_COBRA('status')} NOT IN (${ALIVE_ORDER_EXCLUDED_STATUSES.map(s => `'${s}'`).join(', ')})`
+const viva = () => `${DONDE_SE_COBRA('status')} NOT IN (${ALIVE_ORDER_EXCLUDED_STATUSES.map(s => `'${s}'`).join(', ')})`
 /** La cuenta trae el reverso de «Deshacer llegada» (llave única por sucursal: índice `Payment_venueId_idempotencyKey_key`). */
 const DESHECHA = `EXISTS (SELECT 1 FROM "Payment" u WHERE u."venueId" = "Order"."venueId" AND u."idempotencyKey" = $2 || "Order".id)`
 
@@ -114,7 +114,7 @@ export async function abrirCasosDeAnticiposSinAplicarEn(db: Pick<Prisma.Transact
      JOIN "Reservation" res ON res.id = "Order"."reservationId"
      ${LATERAL_DEL_DESTINO}
      ${SQL_LATERAL_DEL_ANTICIPO}
-     WHERE "Order"."reservationId" IS NOT NULL AND ${VIVA}
+     WHERE "Order"."reservationId" IS NOT NULL AND ${viva()}
        AND "Order"."createdAt" >= (now() AT TIME ZONE 'utc') - make_interval(days => $1::int)
        AND ${DONDE_SE_COBRA('total')} > 0
        AND res."venueId" = "Order"."venueId"
