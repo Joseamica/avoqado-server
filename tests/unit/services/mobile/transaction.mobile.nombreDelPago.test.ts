@@ -6,7 +6,10 @@ import prisma from '@/utils/prismaClient'
 import * as refundService from '@/services/dashboard/refund.dashboard.service'
 import { getTransactionDetail, getTransactions } from '@/services/mobile/transaction.mobile.service'
 
-jest.mock('@/services/dashboard/refund.dashboard.service', () => ({ listRefundsForPayment: jest.fn() }))
+jest.mock('@/services/dashboard/refund.dashboard.service', () => ({
+  listRefundsForPayment: jest.fn(),
+  devueltoParaElDetalle: jest.fn(async () => new Map()),
+}))
 
 const prismaMock = prisma as any
 const cobro = (over: Record<string, unknown> = {}) => ({

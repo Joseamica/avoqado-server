@@ -25,6 +25,7 @@ jest.mock('@/services/shared/saldoReabiertoAlReembolsar', () => ({
 
 import { Prisma } from '@prisma/client'
 import { fijarSaldoReabiertoEnTx, subirVersionDeValesTrasCommit } from '@/services/shared/saldoReabiertoAlReembolsar'
+import { hayDevolucionEnTerminal, marcarDevolucionEnTerminal } from '@/services/storeCredit/terminalRefundMarker'
 import * as refundService from '@/services/tpv/refund.tpv.service'
 import { prismaMock } from '../../../__helpers__/setup'
 
@@ -129,5 +130,29 @@ describe('recordRefund · un abono devuelto le avisa al plano de mesas (hz:d9cc7
     await refundService.recordRefund(VENUE, cuerpo, 'staff-1').catch(() => {})
 
     expect(avisos()).toEqual([])
+  })
+})
+
+describe('recordRefund · «la terminal está devolviendo» termina al registrarse (hz:801a9cf9:D2)', () => {
+  it('🔴 registrada: ese cobro ya no estorba a la devolución que sigue; otro cobro conserva su marca', async () => {
+    armar()
+    ;(fijarSaldoReabiertoEnTx as jest.Mock).mockResolvedValue(reabre({}))
+    marcarDevolucionEnTerminal('pay-orig')
+    marcarDevolucionEnTerminal('pay-otro')
+
+    await refundService.recordRefund(VENUE, cuerpo, 'staff-1').catch(() => {})
+
+    expect(hayDevolucionEnTerminal('pay-orig')).toBe(false)
+    expect(hayDevolucionEnTerminal('pay-otro')).toBe(true)
+  })
+
+  it('no se pudo registrar: la marca sigue', async () => {
+    armar()
+    ;(prismaMock as any).$transaction = jest.fn().mockRejectedValue(new Error('la base no contestó'))
+    marcarDevolucionEnTerminal('pay-orig')
+
+    await expect(refundService.recordRefund(VENUE, cuerpo, 'staff-1')).rejects.toThrow()
+
+    expect(hayDevolucionEnTerminal('pay-orig')).toBe(true)
   })
 })

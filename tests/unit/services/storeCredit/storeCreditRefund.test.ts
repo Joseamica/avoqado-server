@@ -323,7 +323,9 @@ describe('«Sólo saldo a favor» fuera del POS (panel y MCP)', () => {
   })
 
   it('un refundMethod explícito de dinero también se rechaza', async () => {
-    await expect(exigirSoloSaldoFueraDelPos(cliente(true) as never, { ...base, refundMethod: 'CASH' })).rejects.toMatchObject({ code: 'STORE_CREDIT_ONLY' })
+    await expect(exigirSoloSaldoFueraDelPos(cliente(true) as never, { ...base, refundMethod: 'CASH' })).rejects.toMatchObject({
+      code: 'STORE_CREDIT_ONLY',
+    })
   })
 })
 
@@ -634,7 +636,15 @@ describe('el detalle y la lista del POS dicen a quién se abonó (reimpresión d
     orderId: null,
     processedBy: null,
     // La venta es de la MAMÁ; el saldo fue para la HIJA.
-    order: { status: 'COMPLETED', paymentStatus: 'PAID', customerId: 'mama', customerName: 'Mamá Prueba', orderCustomers: [], items: [] },
+    order: {
+      status: 'COMPLETED',
+      paymentStatus: 'PAID',
+      customerId: 'mama',
+      customerName: 'Mamá Prueba',
+      orderCustomers: [],
+      items: [],
+      _count: { payments: 1 },
+    },
   }
 
   it('el detalle del REFUND a saldo trae storeCredit.customerName aunque la venta tenga otra clienta (mamá → hija)', async () => {

@@ -1644,6 +1644,8 @@ const ORDER_LOCK_TRANSACTIONS: Record<string, number> = {
   'src/services/dashboard/coupon.dashboard.service.ts#recordCouponRedemption': 1,
   'src/services/b4bit/b4bit.service.ts#settleOrderForConfirmedCryptoPayment': 2,
   'src/services/dashboard/refund.dashboard.service.ts#issueRefund': 1,
+  'src/services/dashboard/reembolsoEnVariosCobros.service.ts#previewRefund': 1,
+  'src/services/dashboard/reembolsoEnVariosCobros.service.ts#refundPayment': 1,
   'src/services/tpv/refund.tpv.service.ts#recordRefund': 1,
   'src/services/delivery-channels/core/cancelDeliveryOrder.service.ts#cancelDeliveryOrder': 1,
   'src/services/delivery-channels/core/applyDeliveryRefund.service.ts#applyDeliveryRefund': 1,

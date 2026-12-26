@@ -1,5 +1,6 @@
 // services/dashboard/payment.dashboard.service.ts
 
+import { COBROS_DE_VENTA } from '../shared/ticketTotals'
 import { Prisma, TransactionStatus, PaymentMethod, CardBrand, CardEntryMode } from '@prisma/client'
 import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import { MOTIVO_EXCLUSION_DEL_PROTOCOLO, bloquearConSuOriginal, cobrosDelProtocolo } from '../shared/cobroDelProtocolo'
@@ -11,6 +12,7 @@ import { logAction } from './activity-log.service'
 import { devolvibleDe, leerDevolvibleDeLaOrden } from '../fiscal/cobradoDeLaOrden'
 import { aCentavos } from '../shared/repartoDescuento'
 import { sePuedeQuitarElCliente } from '../shared/ligaDeClienteEnVenta'
+import { devueltoParaElDetalle, listRefundsForPayment } from './refund.dashboard.service'
 import {
   MINDFORM_NEW_VENUE_ID,
   getLegacyPayments,
@@ -584,7 +586,17 @@ export async function getPaymentById(venueId: string, paymentId: string) {
   const [conMedio] = await conAparato(venueId, [conMedioDeSistema(payment)])
   if (!conMedio.order) return conMedio
   // hz:28d26371:D3: `chargedTotal` ya trae su parte del servicio en %; `chargedServiceCharge` dice cuánto.
-  const items = conMedio.order.items.map(it => ({ ...it, ...devolvibleDe(cobrado, it.id) }))
+  // hz:801a9cf9:D2 (aditivo): lo ya devuelto de cada renglón en TODA la cuenta, también desde otro de sus cobros.
+  const devuelto = await devueltoParaElDetalle(venueId, conMedio.order.id, () => listRefundsForPayment(venueId, paymentId))
+  const items = conMedio.order.items.map(it => {
+    const ya = devuelto.get(it.id)
+    return {
+      ...it,
+      ...devolvibleDe(cobrado, it.id),
+      refundedQty: ya?.quantity ?? 0,
+      refundedAmount: ((ya?.amountCents ?? 0) + (ya?.serviceChargeCents ?? 0)) / 100,
+    }
+  })
   // D34 (aditivo, opcional): si el PUT del panel aceptaría quitar el cliente de la venta. El panel sólo ofrece «Eliminar de la
   // transacción» cuando sí, y si no, enseña `reason`. Si esta lectura falla, el detalle responde igual y el campo dice que no se
   // pudo revisar (el panel no ofrece el botón y lo explica): pintar un botón no tumba el detalle del pago.
@@ -609,7 +621,9 @@ export async function getPaymentById(venueId: string, paymentId: string) {
             reason: 'No se pudo revisar si se puede quitar el cliente. Cierra y vuelve a abrir el pago.',
           }
         })
-  return { ...conMedio, order: { ...conMedio.order, items }, ...(customerUnlink && { customerUnlink }) }
+  // hz:801a9cf9:D2 (aditivo): la cuenta tiene otro cobro, así que lo que se devuelve puede salir de los dos (`refund/preview`).
+  const cobros = await prisma.payment.count({ where: { venueId, orderId: conMedio.order.id, ...COBROS_DE_VENTA } })
+  return { ...conMedio, order: { ...conMedio.order, items }, hasOtherPayments: cobros > 1, ...(customerUnlink && { customerUnlink }) }
 }
 
 /**

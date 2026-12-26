@@ -49,6 +49,7 @@ const LECTORES: Record<string, Decision> = {
   'services/dashboard/generalStats.dashboard.service.ts': APARTE,
   'services/dashboard/order.dashboard.service.ts': APARTE,
   'services/dashboard/paymentSummary.dashboard.service.ts': APARTE,
+  'services/dashboard/reembolsoEnVariosCobros.service.ts': APARTE,
   'services/dashboard/refund.dashboard.service.ts': APARTE,
   'services/dashboard/refunds.dashboard.service.ts': APARTE,
   'services/dashboard/sales-summary.dashboard.service.ts': APARTE,

@@ -31,7 +31,19 @@ import { exigirCancelacionParaDevolverEnTerminal } from '@/services/giftCards/gi
 import { createManualPayment, MENSAJE_VENTA_YA_COBRADA } from '@/services/dashboard/manualPayment.service'
 import { paymentCountsAsDrawerCash, TENDER_SEMANTICS_SELECT } from '@/services/shared/tenderSemantics'
 import { devolverConEfectivo, sePuedeEscogerComoDevolver } from '@/services/tpv/terminalRefundTarget'
-import { decidirDestinoDelReembolso, medioQueLlegaAlEscritor, origenDelDinero } from '@/services/shared/destinoDelReembolso'
+import {
+  decidirDestinoDelReembolso,
+  destinoDeLosCobros,
+  medioQueLlegaAlEscritor,
+  origenDelDinero,
+} from '@/services/shared/destinoDelReembolso'
+import {
+  previewRefund,
+  refundPayment,
+  type SinReparto,
+  type VistaPreviaDelReembolso,
+} from '@/services/dashboard/reembolsoEnVariosCobros.service'
+import { cubiertasDeLaPeticion } from '@/services/shared/repartirDevolucion'
 import { isGiftCardTenderKind } from '@/services/giftCards/giftCardTender'
 import { decidesMoney } from '@/services/payments/cardInternationality.service'
 import { isExchangeCreditTenderKind } from '@/services/exchanges/exchangePredicates'
@@ -62,6 +74,42 @@ const REFUND_REASON_MAP: Record<string, RefundReason> = {
   cancelled_order: 'CANCELLED_ORDER',
   fraudulent_charge: 'FRAUDULENT_CHARGE',
   other: 'OTHER',
+}
+
+const SIN_REPARTO: Record<SinReparto, string> = {
+  NOT_PAID: 'Esa cuenta todavía debe: devuelve por importe el cobro que quieras (issue_refund).',
+  NEEDS_TERMINAL: 'Parte de esos productos se pagó con TARJETA en la terminal y esa parte sólo se devuelve ahí. No se registró nada.',
+  NOT_ENOUGH: 'Lo que queda por devolver en los cobros de esa cuenta no alcanza para esos productos.',
+  ALL_RETURNED: 'Toda esa venta ya se devolvió: no queda nada por devolver.',
+}
+
+const enPesos = (cents: number) => `$${(cents / 100).toFixed(2)}`
+
+/**
+ * Qué hacer con las tarjetas de la terminal, en este orden: lo ya devuelto y sin contestar se pregunta ANTES de abrir otra o de confirmar.
+ * Al revés, con dos tarjetas de las que basta una, el asistente abriría la segunda y saldría dinero de más.
+ */
+function queHacerConLasTarjetas(vista: VistaPreviaDelReembolso): { texto: string; abrir?: string } {
+  const preguntas = vista.terminalCards
+    .filter(t => t.state === 'RETURNED' && !t.covered)
+    .map(t => {
+      const siFue = t.fits
+        ? `pide otra vez la vista previa con ${t.refundPaymentId} en \`covers\`${vista.parts ? '; estas `parts` ya no sirven' : ' y no abras otra tarjeta todavía'}`
+        : vista.parts
+          ? 'NO confirmes: ese dinero ya se devolvió'
+          : 'ese dinero ya quedó registrado: descuéntalo y no lo devuelvas otra vez'
+      return ` OJO: ya se devolvieron ${enPesos(t.saleCents + t.tipCents)} de una tarjeta de esta cuenta: pregunta si fue por estos productos. Si sí, ${siFue}.`
+    })
+    .join('')
+  if (vista.reason !== 'NEEDS_TERMINAL') return { texto: preguntas }
+  const abierta = vista.terminalCards.find(t => t.state === 'OPEN')
+  const seguir = abierta
+    ? `abre UNA sola tarjeta con refund_card_on_terminal (la del cobro ${abierta.paymentId}, ${enPesos(abierta.saleCents + abierta.tipCents)}; la terminal la devuelve completa) y pide otra vez la vista previa antes de abrir otra`
+    : 'quita productos, o devuélvelo por importe: ninguna tarjeta cabe completa en lo elegido'
+  return {
+    texto: ` Faltan ${enPesos(vista.missingCents ?? 0)}.${preguntas} ${preguntas ? `Si no, ${seguir}` : seguir[0].toUpperCase() + seguir.slice(1)}.`,
+    ...(abierta && !preguntas ? { abrir: abierta.paymentId } : {}),
+  }
 }
 
 /** hz:f240839f:D1: lo pagado con un paquete en un pedido en línea que se cobró en la caja: ¿vuelve solo? */
@@ -1045,6 +1093,168 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         }
         // Tarjetas de regalo (B1 r1): el `code` y los `details` de un rechazo de negocio viajan al agente, para que distinga
         // `GIFT_CARD_CANCEL_NOT_STARTED` de `SOBRE_DESACTIVADO` (y cualquier otro AppError) sin leer el texto.
+        return text({
+          ok: false,
+          error: (err as Error).message,
+          ...(err instanceof AppError && err.code ? { code: err.code } : {}),
+          ...(err instanceof AppError && err.details !== undefined ? { details: err.details } : {}),
+        })
+      }
+    },
+  )
+
+  server.tool(
+    'refund_order_items',
+    '🔴 CRITICAL. Refund PRODUCTS of a paid sale (devolver productos), also when the sale was paid with SEVERAL payments: one refund, split across them, each part back through its own method. Marks the products as returned and, with restockOrderItemIds, puts them back in stock. Two steps: without confirm you get which payment each peso comes from (`parts`); show it to the user, then call again with confirm:true, the same idempotencyKey and those exact `parts`. Cards charged on an Avoqado terminal are NOT refunded here: return the card first with refund_card_on_terminal, then ask for the preview again. `terminalCards` lists cards to return on the terminal (state OPEN: open ONE, then preview again) and card money already returned (state RETURNED): ask the user whether it was for these products. If it was and `fits` is true, preview again with its refundPaymentId in `covers`; if `fits` is false, do NOT refund that money again. Ask BEFORE opening another card. To refund a plain amount use issue_refund. Requires payments:refund.',
+    {
+      venueId: z.string().describe('Venue that owns the sale (must be in your scope)'),
+      idempotencyKey: z
+        .string()
+        .regex(/^[A-Za-z0-9_-]{8,64}$/)
+        .describe('Llave única por operación; genera una vez y reutiliza en preview, confirmación y reintentos'),
+      paymentId: z.string().min(1).describe('Any payment of the sale (from list_payments); the refund starts from this one'),
+      items: z
+        .array(z.object({ orderItemId: z.string().min(1), quantity: z.number().int().positive() }))
+        .min(1)
+        .max(100)
+        .describe('Products to refund: the order item id and how many units'),
+      includeTip: z.boolean().optional().describe('Also refund the tip left in the payments involved (default false)'),
+      restockOrderItemIds: z.array(z.string().min(1)).max(100).optional().describe('Which of those order items go back to stock'),
+      reason: z
+        .enum(['returned_goods', 'accidental_charge', 'cancelled_order', 'fraudulent_charge', 'other'])
+        .describe('Why the refund is issued'),
+      note: z.string().optional().describe('Free-text note for the audit trail'),
+      parts: z
+        .array(z.object({ paymentId: z.string().min(1), saleCents: z.number().int().positive(), tipCents: z.number().int().nonnegative() }))
+        .min(1)
+        .max(50)
+        .optional()
+        .describe('Exactly the `parts` returned by the preview; required with confirm:true'),
+      covers: z
+        .array(z.string().min(1))
+        .max(50)
+        .optional()
+        .describe('refundPaymentId of the terminal refunds the user CONFIRMED were for these products (from `terminalCards`). Never guess'),
+      confirm: z.boolean().optional().describe('Must be true to actually issue the refund; without it you get a preview'),
+    },
+    async ({ venueId, idempotencyKey, paymentId, items, includeTip, restockOrderItemIds, reason, note, parts, covers, confirm }) => {
+      const base = guard.venueFilter(venueId)
+      guard.requirePermission('payments:refund', venueId)
+      const motivo = REFUND_REASON_MAP[reason]
+      try {
+        if (!(await prisma.payment.findFirst({ where: { id: paymentId, ...base }, select: { id: true } })))
+          return text({ ok: false, error: 'No encontré ese pago en tus locales.' })
+        if (confirm && !parts)
+          return text({ ok: false, needsInput: true, field: 'parts', instruction: 'Pide primero la vista previa y manda sus `parts`.' })
+
+        // Con la llave ya usada, la vista previa nunca vuelve a anunciar la devolución: alguien podría entregar el efectivo otra vez.
+        if (
+          !confirm &&
+          (await prisma.payment.findUnique({ where: { venueId_idempotencyKey: { venueId, idempotencyKey } }, select: { id: true } }))
+        )
+          return text({
+            ok: false,
+            alreadyRecorded: true,
+            error:
+              'Con esta llave ya quedó registrado un movimiento: no entregues el dinero otra vez. Llama con confirm:true, la misma llave, sus `parts` y los `covers` que llevaba para ver su resultado.',
+          })
+
+        const cubiertas = cubiertasDeLaPeticion(covers)
+        const vista = confirm ? null : await previewRefund({ venueId, paymentId, items, includeTip, covers: cubiertas })
+        const terminalCards = vista?.terminalCards.map(({ saleCents, tipCents, ...tarjeta }) => ({
+          ...tarjeta,
+          amount: (saleCents + tipCents) / 100,
+        }))
+        const tarjetas = vista ? queHacerConLasTarjetas(vista) : { texto: '' }
+        // Dijo que sí fue por estos productos y no se pudo usar: sin decirlo, la vista previa anunciaría el importe completo.
+        const sinUsar = (cubiertas ?? []).filter(id => !vista?.terminalCards.some(t => t.refundPaymentId === id && t.covered))
+        if (vista && vista.reason !== 'ALL_RETURNED' && sinUsar.length > 0) {
+          const noCabe = vista.terminalCards.some(t => t.refundPaymentId && sinUsar.includes(t.refundPaymentId))
+          return text({
+            ok: false,
+            code: noCabe ? 'COVERS_DO_NOT_FIT' : 'COVERS_UNKNOWN',
+            error: noCabe
+              ? 'Lo que mandaste en `covers` no cabe en estos productos. Si fue por ellos, ese dinero ya quedó registrado: descuéntalo y no lo devuelvas otra vez.'
+              : 'Lo que mandaste en `covers` no es una devolución de la terminal por usar en esta cuenta: manda el refundPaymentId que viene en `terminalCards`.',
+            ...(terminalCards?.length ? { terminalCards } : {}),
+          })
+        }
+        if (vista && !vista.parts) {
+          return text({
+            ok: false,
+            code: vista.reason,
+            error: SIN_REPARTO[vista.reason!] + tarjetas.texto,
+            ...(vista.reason === 'NEEDS_TERMINAL' ? { missing: (vista.missingCents ?? 0) / 100 } : {}),
+            ...(tarjetas.abrir ? { useInstead: 'refund_card_on_terminal', openFirst: tarjetas.abrir } : {}),
+            ...(terminalCards?.length ? { terminalCards } : {}),
+          })
+        }
+        const partes = (confirm ? parts : vista!.parts)!
+        const destino = await destinoDeLosCobros(prisma, {
+          venueId,
+          entrada: 'MCP',
+          paymentIds: partes.map(parte => parte.paymentId),
+          medio: undefined,
+          repartida: true,
+        })
+        if (!destino.admitido) return text({ ok: false, code: destino.codigo, error: destino.mensaje, dondeIr: destino.dondeIr })
+        guard.requirePermission(destino.permisoRequerido, venueId)
+
+        if (vista) {
+          await exigirSoloSaldoFueraDelPos(prisma, {
+            venueId,
+            reason: motivo,
+            pagadoConSaldo: vista.parts!.every(parte => parte.refundToGiftCardBalance),
+          })
+          const credito = await creditoAlDevolverEnCaja(prisma, { venueId, paymentId })
+          return text({
+            ok: false,
+            requiresConfirmation: true,
+            preview: {
+              total: vista.totalCents / 100,
+              parts: vista.parts!.map(({ paymentId: id, saleCents, tipCents }) => ({ paymentId: id, saleCents, tipCents })),
+              detail: vista.parts!.map(parte => ({
+                paymentId: parte.paymentId,
+                method: parte.label ?? parte.method,
+                amount: (parte.saleCents + parte.tipCents) / 100,
+                ...(parte.refundToGiftCardBalance ? { regresaAlSaldoDeRegalo: true } : {}),
+              })),
+              tipAvailable: vista.tipAvailableCents / 100,
+              ...(vista.coveredCents > 0 ? { alreadyReturnedOnTerminal: vista.coveredCents / 100 } : {}),
+              ...(terminalCards?.length ? { terminalCards } : {}),
+            },
+            message: `Esto DEVOLVERÁ $${(vista.totalCents / 100).toFixed(2)}, cada parte por el medio con que se pagó. Lo que fue en efectivo sale de la caja del local y alguien tiene que entregarlo.${tarjetas.texto}${credito ? ` ${QUE_PASA_CON_EL_CREDITO[credito]}` : ''} Vuelve a llamar con confirm:true, la misma llave, estas \`parts\`${cubiertas?.length ? ' y los mismos `covers`' : ''}.`,
+          })
+        }
+
+        const { abono: _abono, ...result } = await refundPayment({
+          permisoConcedido: destino.permisoRequerido,
+          venueId,
+          paymentId,
+          idempotencyKey,
+          items,
+          parts: partes,
+          covers: cubiertas,
+          restockItemIds: restockOrderItemIds,
+          reason: motivo,
+          staffId: scope.staffId,
+          ...(note ? { note } : {}),
+          reglasBajoCandado: (tx, cobro) =>
+            exigirSoloSaldoFueraDelPos(tx, {
+              venueId,
+              reason: motivo,
+              pagadoConSaldo: cobro.original.tenderSystemKind === 'GIFT_CARD',
+            }),
+        })
+        await auditMcpWrite(scope, {
+          action: 'REFUND_ISSUED',
+          entity: 'Payment',
+          entityId: result.refundId,
+          venueId,
+          data: { originalPaymentId: paymentId, amount: result.amount, reason: motivo, note: note ?? null, refunds: result.refunds },
+        })
+        return text({ ok: true, refund: result })
+      } catch (err) {
         return text({
           ok: false,
           error: (err as Error).message,
