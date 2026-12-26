@@ -110,7 +110,7 @@ describe('unsubscribeFromEmailCategory (INVENTORY)', () => {
 })
 
 describe('unsubscribeFromEmailCategory (RESERVATIONS, D4)', () => {
-  it('sin filas previas CREA la preferencia [IN_APP] para los dos avisos (no contesta «ya estabas dado de baja»)', async () => {
+  it('sin filas previas CREA la preferencia [IN_APP] para los tres avisos (no contesta «ya estabas dado de baja»)', async () => {
     mockFindMany.mockResolvedValue([])
     mockFindFirst.mockResolvedValue(null)
     mockCreate.mockImplementation(async ({ data }: any) => ({ id: 'x', ...data }))
@@ -121,11 +121,17 @@ describe('unsubscribeFromEmailCategory (RESERVATIONS, D4)', () => {
       where: {
         staffId: STAFF,
         venueId: VENUE,
-        type: { in: [NotificationType.RESERVATION_NO_SHOW_SUMMARY, NotificationType.RESERVATION_NEEDS_REVIEW] },
+        type: {
+          in: [
+            NotificationType.RESERVATION_NO_SHOW_SUMMARY,
+            NotificationType.RESERVATION_NEEDS_REVIEW,
+            NotificationType.RESERVATION_ONLINE_TABLE,
+          ],
+        },
       },
       select: { type: true, channels: true },
     })
-    expect(mockCreate).toHaveBeenCalledTimes(2)
+    expect(mockCreate).toHaveBeenCalledTimes(3)
     expect(mockCreate.mock.calls.map(c => c[0].data)).toEqual([
       expect.objectContaining({
         staffId: STAFF,
@@ -139,8 +145,14 @@ describe('unsubscribeFromEmailCategory (RESERVATIONS, D4)', () => {
         type: NotificationType.RESERVATION_NEEDS_REVIEW,
         channels: [NotificationChannel.IN_APP],
       }),
+      expect.objectContaining({
+        staffId: STAFF,
+        venueId: VENUE,
+        type: NotificationType.RESERVATION_ONLINE_TABLE,
+        channels: [NotificationChannel.IN_APP],
+      }),
     ])
-    expect(res).toEqual({ affectedTypes: 2, alreadyUnsubscribed: false })
+    expect(res).toEqual({ affectedTypes: 3, alreadyUnsubscribed: false })
   })
 
   it('la página de baja dice «avisos de reservaciones»', async () => {

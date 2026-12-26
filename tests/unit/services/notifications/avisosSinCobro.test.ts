@@ -104,4 +104,9 @@ describe('avisos sin cobro: toda fila nueva nace con correo', () => {
     expect(canalesAlCrear(NotificationType.NEW_ORDER)).toBeUndefined()
     expect(canalesAlCrear(TIPO_AVISOS_SIN_COBRO)).toEqual(CON_CORREO)
   })
+
+  it('reservas de mesa en línea (hz:dfe25992:D34): apagar y volver a prender el aviso no apaga el correo', async () => {
+    expect(canalesAlCrear(NotificationType.RESERVATION_ONLINE_TABLE)).toEqual(CON_CORREO)
+    expect(canalesAlCrear(NotificationType.RESERVATION_ONLINE_TABLE, [NotificationChannel.IN_APP])).toEqual([NotificationChannel.IN_APP])
+  })
 })
