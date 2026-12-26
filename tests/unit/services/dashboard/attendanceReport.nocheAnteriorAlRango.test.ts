@@ -27,7 +27,7 @@ jest.mock('@/config/logger', () => ({
 import { Settings } from 'luxon'
 
 import prisma from '@/utils/prismaClient'
-import { buildAttendanceGrid, diaDeLaChecada } from '@/services/dashboard/attendance.dashboard.service'
+import { buildAttendanceGrid, diaDeLaChecada, turnoReal } from '@/services/dashboard/attendance.dashboard.service'
 import { getPayrollSummary } from '@/services/dashboard/attendancePayroll.service'
 
 const db = prisma as any
@@ -523,10 +523,8 @@ describe('la checada se compara con el turno de ayer, el de hoy y el de mañana,
 describe('diaDeLaChecada (la regla que comparten el reporte y la nómina)', () => {
   const de = (start: string, end: string) => ({ start, end, isDayOff: false })
   const regla = (entra: string, sale: Date | null, ayer: any, hoy: any) =>
-    diaDeLaChecada(
-      { clockInTime: mx(SAB, entra), clockOutTime: sale, localDate: SAB, localTime: entra },
-      dia => (dia === VIE ? ayer : dia === SAB ? hoy : LIBRE),
-      'America/Mexico_City',
+    diaDeLaChecada({ clockInTime: mx(SAB, entra), clockOutTime: sale, localDate: SAB, localTime: entra }, dia =>
+      turnoReal(dia, dia === VIE ? ayer : dia === SAB ? hoy : LIBRE, 'America/Mexico_City'),
     ) === VIE
 
   // Todavía no marca su salida: nadie sabe cuánto va a cubrir, y decide la entrada más cercana. Es provisional.

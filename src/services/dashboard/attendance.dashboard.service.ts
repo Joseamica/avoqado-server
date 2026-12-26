@@ -198,21 +198,38 @@ export interface ChecadaDelDia {
   localTime: string
 }
 
-/** Cuándo empezó y terminó de verdad cada tramo del turno del día [date]. Vacío = ese día no tenía turno. */
-function tramosDelTurno(date: string, turno: ExpectedDay, timezone: string): Array<[number, number]> {
-  if (!turno.start || !turno.end) return []
-  // Pasando por el día anterior: donde la medianoche se repite (La Habana), `fromISO` elige una u otra según el MES en que se
-  // consulta, y la misma checada cambiaba de día. Así siempre es la primera, como en `instanteDeSalidaEsperada`.
-  const dia = DateTime.fromISO(date, { zone: timezone }).minus({ days: 1 }).plus({ days: 1 })
-  return (turno.tramos ?? [{ open: turno.start, close: turno.end }]).map(({ open, close }) => {
-    const [hour, minute] = open.split(':').map(Number)
-    const fin = instanteDeSalidaEsperada({ date, expectedStart: open, expectedEnd: close }, timezone)!
-    return [dia.set({ hour, minute, second: 0, millisecond: 0 }).toMillis(), fin.toMillis()]
-  })
+/** Un turno y cuándo empezó y terminó de verdad cada tramo suyo. Sin tramos = ese día no tenía turno. */
+export interface TurnoReal {
+  expected: ExpectedDay
+  readonly tramos: Array<[number, number]>
 }
 
+export function turnoReal(date: string, expected: ExpectedDay, timezone: string): TurnoReal {
+  const calcular = (): Array<[number, number]> => {
+    if (!expected.start || !expected.end) return []
+    // Pasando por el día anterior: donde la medianoche se repite (La Habana), `fromISO` elige una u otra según el MES en que se
+    // consulta, y la misma checada cambiaba de día. Así siempre es la primera, como en `instanteDeSalidaEsperada`.
+    const dia = DateTime.fromISO(date, { zone: timezone }).minus({ days: 1 }).plus({ days: 1 })
+    return (expected.tramos ?? [{ open: expected.start, close: expected.end }]).map(({ open, close }) => {
+      const [hour, minute] = open.split(':').map(Number)
+      const fin = instanteDeSalidaEsperada({ date, expectedStart: open, expectedEnd: close }, timezone)!
+      return [dia.set({ hour, minute, second: 0, millisecond: 0 }).toMillis(), fin.toMillis()]
+    })
+  }
+  // Una sola vez, y sólo si alguien los pide: 50 personas × 92 días retenían el hilo del servidor el doble de tiempo.
+  let tramos: Array<[number, number]> | undefined
+  return {
+    expected,
+    get tramos() {
+      return (tramos ??= calcular())
+    },
+  }
+}
+
+const cruzaLaMedianoche = ({ start, end }: ExpectedDay) => !!start && !!end && end <= start
+
 /** Milisegundos de la checada que caen dentro de esos tramos. Sin salida, cero: todavía no se puede probar. */
-function msCubiertos(e: ChecadaDelDia, tramos: Array<[number, number]>): number {
+function msCubiertos(e: ChecadaDelDia, { tramos }: TurnoReal): number {
   const [entra, sale] = [e.clockInTime.getTime(), e.clockOutTime?.getTime() ?? 0]
   return tramos.reduce((suma, [inicio, fin]) => suma + Math.max(0, Math.min(sale, fin) - Math.max(entra, inicio)), 0)
 }
@@ -226,22 +243,27 @@ const DOS_HORAS_MS = 2 * 60 * 60_000
  * y se corrige sola al salir. Es la ÚNICA definición, y sólo depende de la checada y de los horarios: contesta lo mismo se pida
  * el rango que se pida (hz:47a60776:D4).
  */
-export function diaDeLaChecada(e: ChecadaDelDia, turnoDe: (dia: string) => ExpectedDay, timezone: string): string {
-  const turnos = [-1, 0, 1].map(n => {
-    const fecha = DateTime.fromISO(e.localDate, { zone: 'utc' }).plus({ days: n }).toISODate()!
-    const turno = turnoDe(fecha)
-    // El de ayer sólo puede ser dueño de la madrugada si termina hoy.
-    const yaTermino = n < 0 && !!turno.start && !!turno.end && turno.end > turno.start
-    return { fecha, tramos: yaTermino ? [] : tramosDelTurno(fecha, turno, timezone) }
-  })
+export function diaDeLaChecada(e: ChecadaDelDia, turnoDe: (dia: string) => TurnoReal): string {
   const entra = e.clockInTime.getTime()
-  if (e.clockOutTime && e.clockOutTime.getTime() > entra) {
-    const cubrio = turnos.map(t => msCubiertos(e, t.tramos))
-    const mas = Math.max(...cubrio)
+  const sale = e.clockOutTime?.getTime() ?? 0
+  const fechaA = (n: number) => new Date(Date.parse(e.localDate) + n * 24 * 60 * 60_000).toISOString().slice(0, 10)
+  // El de ayer sólo puede ser dueño de la madrugada si termina hoy.
+  const terminaHoy = cruzaLaMedianoche(turnoDe(fechaA(-1)).expected)
+  // Lo de casi todos: anoche no había turno y no alcanza el de mañana (con dos horas de margen).
+  const [hora, minuto] = e.localTime.split(':').map(Number)
+  const msDelDia = (hora * 60 + minuto) * 60_000 + Math.max(0, sale - entra)
+  if (!terminaHoy && msDelDia + DOS_HORAS_MS < 24 * 60 * 60_000) return e.localDate
+
+  const turnos = (terminaHoy ? [-1, 0, 1] : [0, 1])
+    .map(n => ({ fecha: fechaA(n), turno: turnoDe(fechaA(n)) }))
+    .filter(({ turno }) => turno.tramos.length > 0)
+  if (sale > entra) {
+    const cubrio = turnos.map(({ turno }) => msCubiertos(e, turno))
+    const mas = Math.max(0, ...cubrio)
     return mas > 0 ? turnos[cubrio.indexOf(mas)].fecha : e.localDate
   }
-  const distancia = (t: (typeof turnos)[number]) => Math.abs(t.tramos[0][0] - entra)
-  const cercanos = turnos.filter(({ tramos: t }) => t.length > 0 && t[0][0] - entra <= DOS_HORAS_MS && entra < t[t.length - 1][1])
+  const distancia = ({ turno }: { turno: TurnoReal }) => Math.abs(turno.tramos[0][0] - entra)
+  const cercanos = turnos.filter(({ turno: { tramos: t } }) => t[0][0] - entra <= DOS_HORAS_MS && entra < t[t.length - 1][1])
   return cercanos.sort((a, b) => distancia(a) - distancia(b))[0]?.fecha ?? e.localDate
 }
 
@@ -250,12 +272,10 @@ export function diaDeLaChecada(e: ChecadaDelDia, turnoDe: (dia: string) => Expec
  * (`overnightSameDayThreshold`), la de la madrugada siguiente (llegó tarde) o la que cubrió parte del turno; quien sólo cubrió la
  * mañana, faltó a su noche. En los demás, la primera.
  */
-function llegadaDe<T extends ChecadaDelDia>(suyas: T[], date: string, expected: ExpectedDay, timezone: string): T | null {
-  const overnight = !!expected.start && !!expected.end && expected.end <= expected.start
-  if (!overnight) return suyas[0] ?? null
-  const desde = overnightSameDayThreshold(expected.start!)
-  const tramos = tramosDelTurno(date, expected, timezone)
-  return suyas.find(e => e.localDate > date || e.localTime >= desde || msCubiertos(e, tramos) > 0) ?? null
+function llegadaDe<T extends ChecadaDelDia>(suyas: T[], date: string, turno: TurnoReal): T | null {
+  if (!cruzaLaMedianoche(turno.expected)) return suyas[0] ?? null
+  const desde = overnightSameDayThreshold(turno.expected.start!)
+  return suyas.find(e => e.localDate > date || e.localTime >= desde || msCubiertos(e, turno) > 0) ?? null
 }
 
 /**
@@ -397,12 +417,17 @@ export async function buildAttendanceGrid(
     /** Intervalos de descanso de ESA checada, para descontar los que caen en la hora extra. */
     breaks: DescansoDelDia[]
   }
+  // Por fecha y no por instante: donde el reloj salta a medianoche (Santiago), el último día se perdía (hz:47a60776:D4, r1 #1).
+  const dias: string[] = []
+  for (let d = start; d.toISODate()! <= end.toISODate()!; d = d.plus({ days: 1 })) dias.push(d.toISODate()!)
+
   const porPersona = new Map<string, DayEntry[]>()
   // Quién checó en el periodo (y la madrugada siguiente, que puede ser de su último turno).
   const checaronEnElRango = new Set<string>()
   for (const entry of entries) {
     const local = DateTime.fromJSDate(entry.clockInTime).setZone(timezone)
-    if (local.toISODate()! >= start.toISODate()!) checaronEnElRango.add(entry.staffId)
+    const localDate = local.toISODate()!
+    if (localDate >= dias[0]) checaronEnElRango.add(entry.staffId)
     // Una checada RECHAZADA por el gerente no cuenta como presencia: si contara, rechazarla
     // no serviría de nada (auditoría Codex, P2).
     if (entry.validationStatus === 'REJECTED') continue
@@ -414,7 +439,7 @@ export async function buildAttendanceGrid(
       totalHours: Number(entry.totalHours ?? 0),
       breakMinutes: entry.breakMinutes ?? 0,
       breaks: entry.breaks ?? [],
-      localDate: local.toISODate()!,
+      localDate,
       localTime: local.toFormat('HH:mm'),
     })
   }
@@ -423,17 +448,9 @@ export async function buildAttendanceGrid(
   // todavía puede llegar. Días futuros tampoco se juzgan.
   const todayIso = DateTime.now().setZone(timezone).toISODate()!
 
-  // Por fecha y no por instante: donde el reloj salta a medianoche (Santiago), el último día se perdía (hz:47a60776:D4, r1 #1).
-  const dias: string[] = []
-  for (let d = start; d.toISODate()! <= end.toISODate()!; d = d.plus({ days: 1 })) dias.push(d.toISODate()!)
-
-  // Quién sale: quien checa asistencia (rh/checaAsistencia) y, siempre, quien SÍ checó en el periodo — son horas que pueden
-  // pagarse y nunca se esconden aunque la persona sea un inversionista.
-  const personas = memberships.filter(m => checaronEnElRango.has(m.staffId) || checaAsistencia(m.role, m.staff.staffAssignments ?? []))
-
   const rows: AttendanceGridCell[] = []
   const workedTotalsByStaff = new Map<string, AttendanceWorkedTotals>()
-  for (const membership of personas) {
+  for (const membership of memberships) {
     const weekly = (membership.workSchedule?.weekly as unknown as WeeklyWorkSchedule) ?? null
     const exceptions = membership.workScheduleExceptions as unknown as WorkScheduleException[]
     // Ventana de pertenencia en fechas del negocio: fuera de ella no se juzga a nadie.
@@ -441,7 +458,7 @@ export async function buildAttendanceGrid(
     const leftIso = membership.endDate ? DateTime.fromJSDate(membership.endDate).setZone(timezone).toISODate()! : null
 
     const delEquipo = (dia: string) => dia >= joinedIso && !(leftIso && dia > leftIso)
-    const turnoDe = (dia: string): ExpectedDay => {
+    const resolver = (dia: string): ExpectedDay => {
       if (!delEquipo(dia)) return { start: null, end: null, isDayOff: false }
       const asignacion = rotating
         ? ((
@@ -452,19 +469,32 @@ export async function buildAttendanceGrid(
         : null
       return resolveExpectedDay(weekly, exceptions, dia, asignacion)
     }
+    const turnos = new Map<string, TurnoReal>()
+    const turnoDe = (dia: string): TurnoReal => {
+      const ya = turnos.get(dia) ?? turnoReal(dia, resolver(dia), timezone)
+      turnos.set(dia, ya)
+      return ya
+    }
+
     // 🔴 Cada checada es de UN día, y se decide aquí, antes de juzgar nada. Por eso los días sueltos suman lo mismo que el rango y
     // ninguna checada sale en dos periodos ni en ninguno (hz:47a60776:D4).
     const checadasPorDia = new Map<string, DayEntry[]>()
     for (const e of porPersona.get(membership.staffId) ?? []) {
       if (leftIso && e.localDate > leftIso) continue // lo fechado después de su baja no es de nadie
-      const dia = diaDeLaChecada(e, turnoDe, timezone)
+      const dia = diaDeLaChecada(e, turnoDe)
       if (!checadasPorDia.has(dia)) checadasPorDia.set(dia, [])
       checadasPorDia.get(dia)!.push(e)
     }
 
+    // Quién sale: quien checa asistencia (rh/checaAsistencia) y, siempre, quien SÍ checó en el periodo — son horas que pueden
+    // pagarse y nunca se esconden aunque la persona sea un inversionista.
+    const checo = checaronEnElRango.has(membership.staffId) || checadasPorDia.has(dias[0])
+    if (!checo && !checaAsistencia(membership.role, membership.staff.staffAssignments ?? [])) continue
+
     for (const date of dias) {
       if (!delEquipo(date)) continue
-      const expected = turnoDe(date)
+      const turno = turnoDe(date)
+      const { expected } = turno
       const suyas = checadasPorDia.get(date) ?? []
       if (suyas.length > 0) {
         const suma = workedTotalsByStaff.get(membership.staffId) ?? { days: 0, totalHours: 0, breakMinutes: 0 }
@@ -475,7 +505,7 @@ export async function buildAttendanceGrid(
         }
         workedTotalsByStaff.set(membership.staffId, suma)
       }
-      const picked = llegadaDe(suyas, date, expected, timezone)
+      const picked = llegadaDe(suyas, date, turno)
       let actual: {
         clockInTime: Date
         clockOutTime: Date | null
