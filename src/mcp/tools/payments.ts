@@ -34,7 +34,13 @@ import {
   medioQueLlegaAlEscritor,
   origenDelDinero,
 } from '@/services/shared/destinoDelReembolso'
-import { previewRefund, refundPayment, type SinReparto } from '@/services/dashboard/reembolsoEnVariosCobros.service'
+import {
+  previewRefund,
+  refundPayment,
+  type SinReparto,
+  type VistaPreviaDelReembolso,
+} from '@/services/dashboard/reembolsoEnVariosCobros.service'
+import { cubiertasDeLaPeticion } from '@/services/shared/repartirDevolucion'
 import { isGiftCardTenderKind } from '@/services/giftCards/giftCardTender'
 import { decidesMoney } from '@/services/payments/cardInternationality.service'
 import { isExchangeCreditTenderKind } from '@/services/exchanges/exchangePredicates'
@@ -70,6 +76,35 @@ const SIN_REPARTO: Record<SinReparto, string> = {
   NEEDS_TERMINAL: 'Parte de esos productos se pagó con TARJETA en la terminal y esa parte sólo se devuelve ahí. No se registró nada.',
   NOT_ENOUGH: 'Lo que queda por devolver en los cobros de esa cuenta no alcanza para esos productos.',
   ALL_RETURNED: 'Toda esa venta ya se devolvió: no queda nada por devolver.',
+}
+
+const enPesos = (cents: number) => `$${(cents / 100).toFixed(2)}`
+
+/**
+ * Qué hacer con las tarjetas de la terminal, en este orden: lo ya devuelto y sin contestar se pregunta ANTES de abrir otra o de confirmar.
+ * Al revés, con dos tarjetas de las que basta una, el asistente abriría la segunda y saldría dinero de más.
+ */
+function queHacerConLasTarjetas(vista: VistaPreviaDelReembolso): { texto: string; abrir?: string } {
+  const preguntas = vista.terminalCards
+    .filter(t => t.state === 'RETURNED' && !t.covered)
+    .map(t => {
+      const siFue = t.fits
+        ? `pide otra vez la vista previa con ${t.refundPaymentId} en \`covers\`${vista.parts ? '; estas `parts` ya no sirven' : ' y no abras otra tarjeta todavía'}`
+        : vista.parts
+          ? 'NO confirmes: ese dinero ya se devolvió'
+          : 'ese dinero ya quedó registrado: descuéntalo y no lo devuelvas otra vez'
+      return ` OJO: ya se devolvieron ${enPesos(t.saleCents + t.tipCents)} de una tarjeta de esta cuenta: pregunta si fue por estos productos. Si sí, ${siFue}.`
+    })
+    .join('')
+  if (vista.reason !== 'NEEDS_TERMINAL') return { texto: preguntas }
+  const abierta = vista.terminalCards.find(t => t.state === 'OPEN')
+  const seguir = abierta
+    ? `abre UNA sola tarjeta con refund_card_on_terminal (la del cobro ${abierta.paymentId}, ${enPesos(abierta.saleCents + abierta.tipCents)}; la terminal la devuelve completa) y pide otra vez la vista previa antes de abrir otra`
+    : 'quita productos, o devuélvelo por importe: ninguna tarjeta cabe completa en lo elegido'
+  return {
+    texto: ` Faltan ${enPesos(vista.missingCents ?? 0)}.${preguntas} ${preguntas ? `Si no, ${seguir}` : seguir[0].toUpperCase() + seguir.slice(1)}.`,
+    ...(abierta && !preguntas ? { abrir: abierta.paymentId } : {}),
+  }
 }
 
 /** hz:f240839f:D1: lo pagado con un paquete en un pedido en línea que se cobró en la caja: ¿vuelve solo? */
@@ -1051,7 +1086,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'refund_order_items',
-    '🔴 CRITICAL. Refund PRODUCTS of a paid sale (devolver productos), also when the sale was paid with SEVERAL payments: one refund, split across them, each part back through its own method. Marks the products as returned and, with restockOrderItemIds, puts them back in stock. Two steps: without confirm you get which payment each peso comes from (`parts`); show it to the user, then call again with confirm:true, the same idempotencyKey and those exact `parts`. Cards charged on an Avoqado terminal are NOT refunded here: return the card first with refund_card_on_terminal, then ask for the preview again. `terminalCards` lists cards to return on the terminal (state OPEN: open ONE, then preview again) and card money already returned (state RETURNED): ask the user whether it was for these products. If it was and `fits` is true, pass its refundPaymentId in `covers`; if `fits` is false, do NOT refund them again. To refund a plain amount use issue_refund. Requires payments:refund.',
+    '🔴 CRITICAL. Refund PRODUCTS of a paid sale (devolver productos), also when the sale was paid with SEVERAL payments: one refund, split across them, each part back through its own method. Marks the products as returned and, with restockOrderItemIds, puts them back in stock. Two steps: without confirm you get which payment each peso comes from (`parts`); show it to the user, then call again with confirm:true, the same idempotencyKey and those exact `parts`. Cards charged on an Avoqado terminal are NOT refunded here: return the card first with refund_card_on_terminal, then ask for the preview again. `terminalCards` lists cards to return on the terminal (state OPEN: open ONE, then preview again) and card money already returned (state RETURNED): ask the user whether it was for these products. If it was and `fits` is true, preview again with its refundPaymentId in `covers`; if `fits` is false, do NOT refund that money again. Ask BEFORE opening another card. To refund a plain amount use issue_refund. Requires payments:refund.',
     {
       venueId: z.string().describe('Venue that owns the sale (must be in your scope)'),
       idempotencyKey: z
@@ -1093,45 +1128,45 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         if (confirm && !parts)
           return text({ ok: false, needsInput: true, field: 'parts', instruction: 'Pide primero la vista previa y manda sus `parts`.' })
 
-        const vista = confirm ? null : await previewRefund({ venueId, paymentId, items, includeTip, covers })
+        // Con la llave ya usada, la vista previa nunca vuelve a anunciar la devolución: alguien podría entregar el efectivo otra vez.
+        if (
+          !confirm &&
+          (await prisma.payment.findUnique({ where: { venueId_idempotencyKey: { venueId, idempotencyKey } }, select: { id: true } }))
+        )
+          return text({
+            ok: false,
+            alreadyRecorded: true,
+            error:
+              'Con esta llave ya quedó registrado un movimiento: no entregues el dinero otra vez. Llama con confirm:true, la misma llave y sus `parts` para ver su resultado.',
+          })
+
+        const cubiertas = cubiertasDeLaPeticion(covers)
+        const vista = confirm ? null : await previewRefund({ venueId, paymentId, items, includeTip, covers: cubiertas })
         const terminalCards = vista?.terminalCards.map(({ saleCents, tipCents, ...tarjeta }) => ({
           ...tarjeta,
           amount: (saleCents + tipCents) / 100,
         }))
-        const enPesos = (cents: number) => `$${(cents / 100).toFixed(2)}`
-        const devueltas = vista?.terminalCards.filter(t => t.state === 'RETURNED' && !t.covered) ?? []
-        // Dijo que sí fue por estos productos y no cabe en ellos: ya están devueltos. Sin esto la vista previa anunciaría el importe completo.
-        if (vista && covers?.some(id => !vista.terminalCards.some(t => t.refundPaymentId === id && t.covered)))
+        const tarjetas = vista ? queHacerConLasTarjetas(vista) : { texto: '' }
+        // Dijo que sí fue por estos productos y no se pudo usar: sin decirlo, la vista previa anunciaría el importe completo.
+        const sinUsar = (cubiertas ?? []).filter(id => !vista?.terminalCards.some(t => t.refundPaymentId === id && t.covered))
+        if (vista && vista.reason !== 'ALL_RETURNED' && sinUsar.length > 0) {
+          const noCabe = vista.terminalCards.some(t => t.refundPaymentId && sinUsar.includes(t.refundPaymentId))
           return text({
             ok: false,
-            code: 'COVERS_DO_NOT_FIT',
-            error:
-              'Lo que mandaste en `covers` no cabe en estos productos. Si ese dinero fue por ellos, ya se devolvió: no los devuelvas otra vez. No se registró nada.',
+            code: noCabe ? 'COVERS_DO_NOT_FIT' : 'COVERS_UNKNOWN',
+            error: noCabe
+              ? 'Lo que mandaste en `covers` no cabe en estos productos. Si fue por ellos, ese dinero ya quedó registrado: descuéntalo y no lo devuelvas otra vez.'
+              : 'Lo que mandaste en `covers` no es una devolución de la terminal por usar en esta cuenta: manda el refundPaymentId que viene en `terminalCards`.',
             ...(terminalCards?.length ? { terminalCards } : {}),
           })
-        const avisos = devueltas.map(t =>
-          t.fits
-            ? ` OJO: ya se devolvieron ${enPesos(t.saleCents + t.tipCents)} de una tarjeta de esta cuenta: pregunta si fue por estos productos antes de confirmar. Si sí, manda ${t.refundPaymentId} en \`covers\`.`
-            : ` OJO: ya se devolvieron ${enPesos(t.saleCents + t.tipCents)} de una tarjeta de esta cuenta. Pregunta: si fue por estos productos, NO los devuelvas otra vez.`,
-        )
-        const sinPreguntar = avisos.join('')
+        }
         if (vista && !vista.parts) {
-          const porAbrir = vista.terminalCards.find(t => t.state === 'OPEN')
-          const queFalta = vista.reason === 'NEEDS_TERMINAL' ? ` Faltan ${enPesos(vista.missingCents ?? 0)}.` : ''
-          const comoSeguir =
-            vista.reason !== 'NEEDS_TERMINAL'
-              ? ''
-              : porAbrir
-                ? ` Abre UNA sola tarjeta con refund_card_on_terminal (la de ${enPesos(porAbrir.saleCents + porAbrir.tipCents)}, \`openFirst\`; la terminal la devuelve completa) y pide otra vez la vista previa antes de abrir otra.`
-                : devueltas.some(t => t.fits)
-                  ? ''
-                  : ' Ninguna tarjeta cabe completa en lo elegido: quita productos, o devuélvelo por importe.'
           return text({
             ok: false,
             code: vista.reason,
-            error: SIN_REPARTO[vista.reason!] + queFalta + comoSeguir + sinPreguntar,
-            ...(queFalta ? { missing: (vista.missingCents ?? 0) / 100 } : {}),
-            ...(queFalta && porAbrir ? { useInstead: 'refund_card_on_terminal', openFirst: porAbrir.paymentId } : {}),
+            error: SIN_REPARTO[vista.reason!] + tarjetas.texto,
+            ...(vista.reason === 'NEEDS_TERMINAL' ? { missing: (vista.missingCents ?? 0) / 100 } : {}),
+            ...(tarjetas.abrir ? { useInstead: 'refund_card_on_terminal', openFirst: tarjetas.abrir } : {}),
             ...(terminalCards?.length ? { terminalCards } : {}),
           })
         }
@@ -1147,14 +1182,6 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         guard.requirePermission(destino.permisoRequerido, venueId)
 
         if (vista) {
-          // Con la llave ya usada, la vista previa nunca vuelve a anunciar la devolución: alguien podría entregar el efectivo otra vez.
-          if (await prisma.payment.findUnique({ where: { venueId_idempotencyKey: { venueId, idempotencyKey } }, select: { id: true } }))
-            return text({
-              ok: false,
-              alreadyRecorded: true,
-              error:
-                'Con esta llave ya quedó registrado un movimiento: no entregues el dinero otra vez. Llama con confirm:true, la misma llave y sus `parts` para ver su resultado.',
-            })
           await exigirSoloSaldoFueraDelPos(prisma, {
             venueId,
             reason: motivo,
@@ -1177,7 +1204,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
               ...(vista.coveredCents > 0 ? { alreadyReturnedOnTerminal: vista.coveredCents / 100 } : {}),
               ...(terminalCards?.length ? { terminalCards } : {}),
             },
-            message: `Esto DEVOLVERÁ $${(vista.totalCents / 100).toFixed(2)}, cada parte por el medio con que se pagó. Lo que fue en efectivo sale de la caja del local y alguien tiene que entregarlo.${sinPreguntar}${credito ? ` ${QUE_PASA_CON_EL_CREDITO[credito]}` : ''} Vuelve a llamar con confirm:true, la misma llave y estas \`parts\`.`,
+            message: `Esto DEVOLVERÁ $${(vista.totalCents / 100).toFixed(2)}, cada parte por el medio con que se pagó. Lo que fue en efectivo sale de la caja del local y alguien tiene que entregarlo.${tarjetas.texto}${credito ? ` ${QUE_PASA_CON_EL_CREDITO[credito]}` : ''} Vuelve a llamar con confirm:true, la misma llave y estas \`parts\`.`,
           })
         }
 
@@ -1188,7 +1215,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           idempotencyKey,
           items,
           parts: partes,
-          covers,
+          covers: cubiertas,
           restockItemIds: restockOrderItemIds,
           reason: motivo,
           staffId: scope.staffId,

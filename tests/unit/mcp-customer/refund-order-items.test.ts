@@ -130,21 +130,55 @@ it('🔴 si ninguna tarjeta cabe, no manda a la terminal: devolvería de más', 
   const r = await correr({})
   expect(r).toMatchObject({ ok: false, code: 'NEEDS_TERMINAL', missing: 100 })
   expect(r.useInstead).toBeUndefined()
-  expect(r.error).toContain('quita productos')
+  expect(r.error).toContain('Quita productos')
 })
 
-it('🔴 lo ya devuelto que no cabe: «si fue por estos productos, no los devuelvas otra vez», y un covers que no cabe se dice', async () => {
+it('🔴 con una tarjeta ya devuelta y otra por abrir, primero pregunta: abrir la segunda devolvería de más', async () => {
+  mockPreview.mockResolvedValue(faltaTerminal(30000, [tarjeta('t1', 'RETURNED', 40000, true), tarjeta('t2', 'OPEN', 40000, true)]))
+  const r = await correr({})
+  expect(r).toMatchObject({ ok: false, code: 'NEEDS_TERMINAL' })
+  expect(r.useInstead).toBeUndefined()
+  expect(r.openFirst).toBeUndefined()
+  expect(r.error).toMatch(/pregunta si fue por estos productos\. Si sí, .*r-t1.*no abras otra tarjeta.* Si no, abre UNA/)
+})
+
+it('🔴 lo ya devuelto que no cabe: con partes, «NO confirmes»; sin partes, que lo descuente', async () => {
   const vista = await mockPreview()
-  mockPreview.mockResolvedValue({ ...vista, terminalCards: [tarjeta('t1', 'RETURNED', 50000, false)] })
+  mockPreview.mockResolvedValue({ ...vista, terminalCards: [tarjeta('t1', 'RETURNED', 80000, false)] })
   const r = await correr({})
   expect(r.requiresConfirmation).toBe(true)
-  expect(r.message).toContain('NO los devuelvas otra vez')
+  expect(r.message).toContain('Si sí, NO confirmes')
   expect(r.message).not.toContain('`covers`')
 
-  const conSi = await correr({ covers: ['r-t1'] })
-  expect(conSi).toMatchObject({ ok: false, code: 'COVERS_DO_NOT_FIT' })
-  expect(conSi.requiresConfirmation).toBeUndefined()
-  expect(conSi.error).toContain('no los devuelvas otra vez')
+  mockPreview.mockResolvedValue(faltaTerminal(80000, [tarjeta('t1', 'RETURNED', 50000, false)]))
+  expect((await correr({})).error).toMatch(/descuéntalo.* Si no, quita productos/)
+})
+
+it('un `covers` que no se usó se dice con su razón, sin tapar lo que ya quedó registrado', async () => {
+  const vista = await mockPreview()
+  mockPreview.mockResolvedValue({ ...vista, terminalCards: [tarjeta('t1', 'RETURNED', 80000, false)] })
+  expect(await correr({ covers: ['r-t1'] })).toMatchObject({
+    ok: false,
+    code: 'COVERS_DO_NOT_FIT',
+    error: expect.stringContaining('descuéntalo'),
+  })
+  const ajeno = await correr({ covers: ['t1'] })
+  expect(ajeno).toMatchObject({ ok: false, code: 'COVERS_UNKNOWN', error: expect.stringContaining('refundPaymentId') })
+  expect(ajeno.error).not.toContain('ya quedó registrado')
+
+  mockPreview.mockResolvedValue({ ...faltaTerminal(0, []), reason: 'ALL_RETURNED' })
+  expect(await correr({ covers: ['r-t1'] })).toMatchObject({ code: 'ALL_RETURNED' })
+  mockFindUnique.mockResolvedValue({ id: 'r1' })
+  expect(await correr({ covers: ['r-t1'] })).toMatchObject({ alreadyRecorded: true })
+})
+
+it('un `covers` repetido cuenta una vez, en la vista previa y al confirmar', async () => {
+  const vista = await mockPreview()
+  mockPreview.mockResolvedValue({ ...vista, terminalCards: [{ ...tarjeta('t1', 'RETURNED', 50000, true), covered: true }] })
+  await correr({ covers: ['r-t1', 'r-t1'] })
+  expect(mockPreview).toHaveBeenLastCalledWith(expect.objectContaining({ covers: ['r-t1'] }))
+  await correr({ confirm: true, parts, covers: ['r-t1', 'r-t1'] })
+  expect(mockRefund).toHaveBeenCalledWith(expect.objectContaining({ covers: ['r-t1'] }))
 })
 
 it('🔴 si la terminal ya devolvió algo de la cuenta, lo enseña en pesos y pide preguntar; sólo entonces viaja en `covers`', async () => {
