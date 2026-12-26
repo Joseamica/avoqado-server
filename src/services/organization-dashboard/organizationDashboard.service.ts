@@ -2356,6 +2356,7 @@ class OrganizationDashboardService {
             // La bitácora de marca blanca marca y deja corregir la «Salida olvidada» (hz:0433f0cb:D3). Su nota sale de la bitácora
             // del SERVIDOR, no de `notes` (D4).
             salidaOlvidada: true,
+            agregadaAMano: true,
           },
         })
 

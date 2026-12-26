@@ -227,6 +227,18 @@ describe('con la validación de la organización', () => {
     (await prisma.venue.findUniqueOrThrow({ where: { id: m.venueId }, select: { organizationId: true } })).organizationId
   const deshacer = async (id: string) => organizationDashboardService.resetTimeEntryValidation(id, await org(), m.owner)
 
+  it('🔴 la bitácora de la organización dice cuál se agregó a mano (si no, la acusa de «Sin foto» y «Sin GPS»)', async () => {
+    const { timeEntryId } = await agregar()
+    const marcada = await checada({ clockInTime: cdmx('2026-12-15T19:00'), clockOutTime: cdmx('2026-12-15T20:00') })
+    const { staff } = await organizationDashboardService.getStaffAttendance(await org(), '2026-12-15', m.venueId)
+    expect(staff.find(p => p.id === m.ana)).toMatchObject({
+      allTimeEntries: [
+        { id: marcada.id, agregadaAMano: false },
+        { id: timeEntryId, agregadaAMano: true },
+      ],
+    })
+  })
+
   it('🔴 «Deshacer» una rechazada que ya se reemplazó no la revive: serían las mismas horas dos veces', async () => {
     const mala = await checada({
       clockInTime: cdmx('2026-12-15T09:10'),
