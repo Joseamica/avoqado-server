@@ -72,7 +72,7 @@ Aplica a restaurantes, bares, cafeterías y otros negocios que reservan mesas.
 - Les llega al dueño, administradores, gerentes, recepción y cajeros que pueden ver y cambiar reservaciones.
 - Si pides depósito, el aviso sale cuando el cliente ya lo pagó.
 - Las citas, las clases y lo que hace tu propio equipo no mandan este aviso.
-- Cada persona lo cambia en las preferencias de notificaciones del panel, en **Reservaciones** > **Reservas de mesa en línea**: puede apagarlo completo o sólo el correo.
+- Cada persona lo cambia en **Configuración** > **Notificaciones** > **Reservaciones** > **Reservas de mesa en línea**: puede apagarlo completo o sólo el correo.
 
 ## Operación diaria recomendada
 
