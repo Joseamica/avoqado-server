@@ -122,7 +122,10 @@ export const DEPOSIT_ALREADY_ANSWERED = 'DEPOSIT_ALREADY_ANSWERED'
 export const yaContestaron = (dicho: Respuesta | 'DEVUELTO', cita: Pick<Reservation, 'depositRequestedAt'>) =>
   new ConflictError(textoDeLaRespuesta(dicho, cita), DEPOSIT_ALREADY_ANSWERED, { answer: dicho === 'DEVUELTO' ? 'CHARGED_ALL' : dicho })
 
-/** `null`: no hay pregunta (sin pagar, en disputa, o pagó todo y no ha llegado). `DEVUELTO`: se devolvió sin contestarla. */
+/**
+ * `null`: no hay pregunta (sin pagar, reclamado al banco, se lo regresó el banco, o pagó todo y no ha llegado). `DEVUELTO`: se devolvió
+ * sin contestarla.
+ */
 export async function respuestaDelAnticipo(tx: Db, cita: Cita): Promise<Respuesta | 'ABIERTA' | 'DEVUELTO' | null> {
   const r = await tx.reservation.findFirst({
     where: { id: cita.reservationId, venueId: cita.venueId },
@@ -139,6 +142,8 @@ export async function respuestaDelAnticipo(tx: Db, cita: Cita): Promise<Respuest
     },
   })
   if (!r) return null
+  // hz:0e9fdf20:D5: el reclamo borra `refundStatus`; sin esto, «Le cobramos todo» se leería como «le cobraron sólo lo que faltaba».
+  if (r.depositStatus === 'DISPUTED' || (r.depositStatus === 'REFUNDED' && !r.refundStatus)) return null
   if (r.depositSettledAt) return r.refundStatus ? 'CHARGED_ALL' : 'CHARGED_REMAINDER'
   if (r.refundStatus) {
     // Se lo devolvieron después de contestar «No vino». Si la marcaron ya devuelto, nadie había contestado.

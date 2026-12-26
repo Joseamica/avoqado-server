@@ -26,7 +26,7 @@ const SIN_NADA_QUE_HACER: Partial<Record<Etapa, string>> = {
   CONSULTA_CERRADA: 'El banco cerró la consulta sin quitar el dinero',
 }
 /** Terminó sin que el negocio perdiera nada: sólo se avisa si antes se avisó del reclamo. */
-const terminoBien = (etapa: Etapa) => etapa === 'GANADO' || etapa === 'CONSULTA_CERRADA'
+export const terminoBien = (etapa: Etapa) => etapa === 'GANADO' || etapa === 'CONSULTA_CERRADA'
 
 /** `devueltoAvisado`: hz:866db0a4:D1, lo reembolsado (centavos) que ya contó el último aviso; así no sale otro por lo mismo. */
 type Visto = { estado: string | null; etapa: Etapa | null; avisada: Etapa | null; devueltoAvisado?: number | null }
@@ -340,7 +340,7 @@ export async function emitirAvisos(venueId: string, venta: Destino, avisos: Noti
 }
 
 /** Sólo al cambiar de etapa: uno que ya cerró una persona no se reabre a la hora siguiente. */
-function comoQuedaElCaso(etapa: Etapa, loCerroAlguien: boolean, ahora: Date): Prisma.MoneyAnomalyUpdateInput {
+export function comoQuedaElCaso(etapa: Etapa, loCerroAlguien: boolean, ahora: Date): Prisma.MoneyAnomalyUpdateInput {
   const resolution = SIN_NADA_QUE_HACER[etapa]
   if (!resolution) return casoAbierto(ahora)
   return loCerroAlguien ? {} : casoCerrado(ahora, resolution)
