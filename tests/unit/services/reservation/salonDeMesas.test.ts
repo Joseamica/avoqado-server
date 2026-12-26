@@ -510,6 +510,42 @@ describe('mesaLibre', () => {
   })
 })
 
+it('80 noches al azar: ninguna mesa que se le enseña a RECEPCIÓN es de una hora que la página niega', async () => {
+  let semilla = 7
+  const azar = (tope: number) => Math.floor(((semilla = (semilla * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff) * tope)
+  const a = (minutos: number) => new Date(Date.parse('2027-01-15T00:00:00Z') + minutos * 60_000)
+  let niega = 0
+  for (let noche = 0; noche < 80; noche++) {
+    const ahora = 18 * 60 + azar(120)
+    const reservas: object[] = []
+    const salonLleno = Array.from({ length: 3 + azar(4) }, (_, i) => {
+      const capacity = [2, 4, 4, 6, 8][azar(5)]
+      for (let t = 17 * 60 + 15 * azar(6); t < 23 * 60; t += [60, 120, 135][azar(3)])
+        reservas.push(
+          fila(`r${reservas.length}`, a(t).toISOString(), [60, 120][azar(2)], {
+            tableId: azar(5) < 2 ? `m${i}` : null,
+            partySize: 1 + azar(capacity),
+            status: 'CONFIRMED',
+          }),
+        )
+      const currentOrder = { createdAt: a(ahora - azar(130)), covers: 1 + azar(capacity), reservationId: null }
+      return { id: `m${i}`, capacity, ...(azar(5) < 2 ? { status: 'OCCUPIED', currentOrder } : { status: 'AVAILABLE' }) }
+    })
+    prismaMock.table.findMany.mockResolvedValue(salonLleno as any)
+    conReservas(...reservas)
+    const enLinea = { minutos: null, ahora: a(ahora), personal: true }
+    const salon = await leerSalon(prismaMock as any, { venueId: VENUE, timezone: 'UTC', fecha: '2027-01-15', enLinea })
+    for (let t = 20 * 60; t <= 22 * 60; t += 15)
+      for (const personas of [2, 4]) {
+        const nueva = rato(a(t).toISOString(), personas)
+        if (quedaLugar(salon, null, nueva)) continue
+        niega++
+        expect(salonLleno.filter(m => m.capacity >= personas && mesaLibre(salon, m.id, nueva))).toEqual([])
+      }
+  }
+  expect(niega).toBeGreaterThan(200)
+})
+
 describe('esDeMesa', () => {
   const es = (...productos: string[]) => esDeMesa(prismaMock as any, VENUE, productos)
 
