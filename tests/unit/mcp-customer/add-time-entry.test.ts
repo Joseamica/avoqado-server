@@ -73,6 +73,20 @@ it('una hora que no se entiende no se guarda', async () => {
 })
 
 // Tijuana, 8-mar-2026: de las 01:59 el reloj pasa a las 03:00. Luxon convertía las 02:30 en 03:30 sin decirlo (Codex r2 #4).
+// Codex r5 #1: con la zona entre corchetes confirmaba 09:00 y guardaba 07:00 (la de otra zona).
+it.each([
+  ['2026-12-18T09:00-06:00[America/Mexico_City]', '2026-12-18T10:00-06:00[America/Mexico_City]'],
+  ['2026-11-01T01:30-08:00[America/Tijuana]', '2026-11-01T05:30'],
+  ['2026-12-18T09:00[America/Mexico_City]', '2026-12-18T10:00'],
+])('🔴 una zona entre corchetes no se interpreta: ni se enseña ni se guarda (%s)', async (clockIn, clockOut) => {
+  for (const confirm of [undefined, true]) {
+    const r = await montar(ESCRITURA)('add_time_entry', { ...pedido, clockIn, clockOut, confirm })
+    expect(r).toMatchObject({ ok: false, error: 'Escribe las horas como AAAA-MM-DDTHH:mm.' })
+    expect(r.requiresConfirmation).toBeUndefined()
+  }
+  expect(mockAgregar).not.toHaveBeenCalled()
+})
+
 it('🔴 una hora que ese día no existió no se cambia por otra: se dice', async () => {
   const noche = { ...pedido, clockIn: '2026-03-07T22:00', clockOut: '2026-03-08T02:30' }
   for (const confirm of [false, true]) {

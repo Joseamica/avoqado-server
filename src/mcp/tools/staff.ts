@@ -365,6 +365,9 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
       })
       if (!persona) return text({ ok: false, error: 'Esa persona no es del equipo de este negocio.' })
       const zone = persona.venue.timezone || 'America/Mexico_City'
+      // Sólo los formatos que se piden: con una zona entre corchetes, Luxon confirmaba la hora de ESA zona y guardaba otra.
+      const formato = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d(:?\d\d)?)?$/
+      if (![clockIn, clockOut].every(h => formato.test(h))) return text({ ok: false, error: 'Escribe las horas como AAAA-MM-DDTHH:mm.' })
       // Sin desfase, una hora que pasó dos veces es siempre la primera: Luxon la elige según la hora de ahora, y repetir guardaba otra.
       const [entrada, salida] = [clockIn, clockOut].map(h => {
         const d = DateTime.fromISO(h, { zone, setZone: true }) // con desfase escrito, su zona es ese desfase
