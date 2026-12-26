@@ -101,7 +101,7 @@ async function preguntar(tx: Prisma.TransactionClient, iguales: Igual[], cantida
   const hora = ultimo.createdAt.toLocaleTimeString('es-MX', { timeStyle: 'short', timeZone: zonaValida(timezone) })
   const cuanto = `${cantidad.isNegative() ? '−' : '+'}${cantidad.abs().toFixed()}`
   throw new ConflictError(
-    `${quien ?? 'Alguien'} ya guardó un ajuste igual de ${nombre} (${cuanto}) a las ${hora}.` +
+    `A las ${hora}, ${quien ?? 'alguien'} ya guardó un ajuste igual de ${nombre} (${cuanto}).` +
       (iguales.length > 1 ? ` Van ${iguales.length} iguales en las últimas ${HORAS_PARA_PREGUNTAR} horas.` : ''),
     'STOCK_ADJUST_LOOKS_REPEATED',
     {
