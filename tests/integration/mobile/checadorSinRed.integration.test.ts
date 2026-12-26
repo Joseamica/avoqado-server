@@ -56,6 +56,11 @@ const identificar = (encabezados: Record<string, string> = { 'X-Device-Id': APAR
 const lasDeAna = () => prisma.timeEntry.findMany({ where: { staffId }, include: { breaks: true }, orderBy: { clockInTime: 'asc' } })
 /** La hora guardada es la del toque (con los milisegundos que tardó la petición). */
 const cercaDe = (d: Date | null | undefined, esperado: Date) => expect(Math.abs(d!.getTime() - esperado.getTime())).toBeLessThan(3000)
+/** Su primera checada del día en la asistencia de toda la organización (quien no checó no trae la lista). */
+const suBitacora = async (dia: string) => {
+  const ana = (await organizationDashboardService.getStaffAttendance(orgId, dia, venueId)).staff.find(s => s.id === staffId)
+  return ana && 'allTimeEntries' in ana ? (ana.allTimeEntries as unknown[])[0] : undefined
+}
 /** El sistema da el turno por olvidado, como a las 4:00 (sin horario: 0 horas y su descanso abierto terminado por él). */
 const elSistemaCierra = () => prisma.$transaction(tx => cerrarSalidasOlvidadasDe(tx, staffId, new Date(), 'JOB'))
 
@@ -635,9 +640,7 @@ it('Codex c1 #8: la asistencia de toda la organización también dice que la hor
   await registrar({ tipo: 'ENTRADA', hora: a(20), edadMs: undefined })
   await registrar({ tipo: 'SALIDA', hora: a(28) })
   const dia = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(a(20))
-  const r = await organizationDashboardService.getStaffAttendance(orgId, dia, venueId)
-  const ana = r.staff.find(s => s.id === staffId)!
-  expect(ana.allTimeEntries[0]).toMatchObject({ clockInFromDeviceClock: true, clockOutFromDeviceClock: false })
+  expect(await suBitacora(dia)).toMatchObject({ clockInFromDeviceClock: true, clockOutFromDeviceClock: false })
 })
 
 it.each(['INICIO_DESCANSO', 'FIN_DESCANSO'])(
@@ -649,8 +652,7 @@ it.each(['INICIO_DESCANSO', 'FIN_DESCANSO'])(
     await registrar({ ...de, tipo: 'FIN_DESCANSO', hora: a(24.5), ...sinEdad('FIN_DESCANSO') })
     await registrar({ ...de, tipo: 'SALIDA', hora: a(28) })
     const dia = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(a(20))
-    const r = await organizationDashboardService.getStaffAttendance(orgId, dia, venueId)
-    expect(r.staff.find(s => s.id === staffId)!.allTimeEntries[0]).toMatchObject({
+    expect(await suBitacora(dia)).toMatchObject({
       clockInFromDeviceClock: false,
       clockOutFromDeviceClock: false,
       breaksFromDeviceClock: true,
