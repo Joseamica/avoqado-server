@@ -19,7 +19,9 @@ import { StaffRole } from '@prisma/client'
 import mobileRouter from '@/routes/mobile.routes'
 import tpvRouter from '@/routes/tpv.routes'
 import { authenticateTokenMiddleware } from '@/middlewares/authenticateToken.middleware'
-import { hasPermission } from '@/lib/permissions'
+import { fabricaConcede } from '@/lib/permissions'
+import { filaConcede } from '@/lib/permisosDelRol'
+import { listaExacta } from '@tests/__helpers__/listaExacta'
 import { requiredPermissionForIntent } from '@/services/mobile/sync.mobile.service'
 
 function permissionOf(router: any, method: string, path: string): { auth: boolean; permission?: string } | undefined {
@@ -60,21 +62,21 @@ describe('Cortesía en el POS de mesas pide orders:comp', () => {
 
   it('de fábrica: mesero, cajero y cocina ya no regalan; gerente para arriba sí', () => {
     for (const role of [StaffRole.WAITER, StaffRole.CASHIER, StaffRole.KITCHEN, StaffRole.HOST]) {
-      expect(hasPermission(role, null, 'orders:comp')).toBe(false)
+      expect(fabricaConcede(role, 'orders:comp')).toBe(false)
     }
     for (const role of [StaffRole.MANAGER, StaffRole.ADMIN, StaffRole.OWNER]) {
-      expect(hasPermission(role, null, 'orders:comp')).toBe(true)
+      expect(fabricaConcede(role, 'orders:comp')).toBe(true)
     }
   })
 
   it('el dueño se lo puede dar a un mesero desde el panel con la casilla «Cortesía» (orders:comp, 4d)', () => {
-    expect(hasPermission(StaffRole.WAITER, ['orders:comp'], 'orders:comp')).toBe(true)
+    expect(filaConcede(StaffRole.WAITER, listaExacta(StaffRole.WAITER, ['orders:comp']), 'orders:comp')).toBe(true)
     // 4d: el nombre viejo de la terminal ya no la concede por sí solo (Codex código r1 #2).
-    expect(hasPermission(StaffRole.WAITER, ['tpv-orders:comp'], 'orders:comp')).toBe(false)
+    expect(filaConcede(StaffRole.WAITER, listaExacta(StaffRole.WAITER, ['tpv-orders:comp']), 'orders:comp')).toBe(false)
   })
 
   it('regresión: el resto de la cuenta del mesero sigue en orders:update', () => {
     expect(permissionOf(mobileRouter, 'post', '/venues/:venueId/orders/:orderId/details')!.permission).toBe('orders:update')
-    expect(hasPermission(StaffRole.WAITER, null, 'orders:update')).toBe(true)
+    expect(fabricaConcede(StaffRole.WAITER, 'orders:update')).toBe(true)
   })
 })

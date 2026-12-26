@@ -5734,9 +5734,6 @@ Los datos que encontré muestran: ${JSON.stringify(finalExecution.result)}
       userId: params.userId,
       role: access.role || params.fallbackRole,
       permissions: access.corePermissions,
-      permissionsAreEffective: true,
-      permissionsAreExact: access.listaExacta === true,
-      apagadosPorMarcaBlanca: access.apagadosPorMarcaBlanca,
       ipAddress: params.ipAddress,
     }
   }

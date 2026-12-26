@@ -20,7 +20,7 @@ import {
   versionDeFabrica,
   versionDelPuesto,
 } from '@/services/dashboard/rolePermission.service'
-import { getEffectiveRolePermissions } from '@/lib/permissions'
+import { permisosDeFabrica } from '@/lib/permissions'
 import type { FilaDeRol } from '@/lib/permisosDelRol'
 
 const VENUE_ID = 'venue-1'
@@ -39,13 +39,7 @@ let filas: Partial<Record<StaffRole, Fila>> = {}
 let configs: Partial<Record<StaffRole, Config>> = {}
 let reloj = Date.parse('2026-12-07T10:00:00.000Z')
 
-const exacta = (lista: string[]): Fila => ({
-  permissions: [],
-  deniedPermissions: [],
-  exactPermissions: lista,
-  exactSince: new Date(reloj),
-  updatedAt: new Date(reloj),
-})
+const exacta = (lista: string[]): Fila => ({ exactPermissions: lista, updatedAt: new Date(reloj) })
 const config = (role: StaffRole, datos: Partial<Config> = {}): Config => ({
   role,
   displayName: 'Promotor',
@@ -89,7 +83,7 @@ beforeEach(() => {
     const role = args.where.venueId_role.role as StaffRole
     reloj += 1000
     filas[role] = {
-      ...(filas[role] ?? { permissions: [], deniedPermissions: [] }),
+      ...filas[role],
       ...(filas[role] ? args.update : args.create),
       updatedAt: new Date(reloj),
     }
@@ -102,7 +96,7 @@ beforeEach(() => {
     configs[role] = { ...(configs[role] ?? config(role)), ...datos }
     return configs[role]
   })
-  getUserAccess.mockResolvedValue({ role: StaffRole.OWNER, corePermissions: getEffectiveRolePermissions(StaffRole.OWNER, null) })
+  getUserAccess.mockResolvedValue({ role: StaffRole.OWNER, corePermissions: permisosDeFabrica(StaffRole.OWNER) })
 })
 
 const escritosDePermisos = () => prismaMock.venueRolePermission.upsert.mock.calls.length

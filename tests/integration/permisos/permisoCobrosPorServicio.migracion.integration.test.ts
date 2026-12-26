@@ -46,10 +46,7 @@ it('ve quien ve√≠a Formas de pago, cambia quien las cambiaba, no toca a los dem√
             venueId: venue.id,
             role,
             modifiedBy: staff.id,
-            permissions: [],
-            deniedPermissions: [],
             exactPermissions,
-            exactSince: new Date(),
           },
         })
       }

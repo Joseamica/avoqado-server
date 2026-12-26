@@ -23,7 +23,7 @@
 import { StaffRole } from '@prisma/client'
 import mobileRouter from '@/routes/mobile.routes'
 import { authenticateTokenMiddleware } from '@/middlewares/authenticateToken.middleware'
-import { hasPermission } from '@/lib/permissions'
+import { fabricaConcede } from '@/lib/permissions'
 
 interface RouteInspection {
   hasAuthenticateToken: boolean
@@ -65,18 +65,18 @@ describe('GET /mobile/venues/:venueId/terminals/online — permiso del flujo de 
   it('un CASHIER con los permisos default LA PASA (la regresión que se cierra)', () => {
     const route = inspectRoute(mobileRouter, 'get', ONLINE_TERMINALS_PATH)
     expect(route).toBeDefined()
-    expect(hasPermission(StaffRole.CASHIER, null, route!.permission!)).toBe(true)
+    expect(fabricaConcede(StaffRole.CASHIER, route!.permission!)).toBe(true)
   })
 
   it('CASHIER NO satisface tpv:read — por eso el permiso viejo le sacaba el modal', () => {
-    expect(hasPermission(StaffRole.CASHIER, null, 'tpv:read')).toBe(false)
+    expect(fabricaConcede(StaffRole.CASHIER, 'tpv:read')).toBe(false)
   })
 
   it.each([StaffRole.WAITER, StaffRole.MANAGER, StaffRole.ADMIN, StaffRole.OWNER])(
     '%s no pierde acceso con el permiso nuevo (hoy entraba por tpv:read)',
     role => {
       const route = inspectRoute(mobileRouter, 'get', ONLINE_TERMINALS_PATH)
-      expect(hasPermission(role, null, route!.permission!)).toBe(true)
+      expect(fabricaConcede(role, route!.permission!)).toBe(true)
     },
   )
 })

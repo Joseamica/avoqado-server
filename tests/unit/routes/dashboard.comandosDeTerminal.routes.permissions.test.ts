@@ -7,7 +7,7 @@
  */
 import { StaffRole } from '@prisma/client'
 import dashboardRouter from '@/routes/dashboard.routes'
-import { getAllIndividualPermissions, hasPermission } from '@/lib/permissions'
+import { getAllIndividualPermissions, fabricaConcede } from '@/lib/permissions'
 import { DEPENDENCIAS_DEL_EDITOR, loQueNecesita } from '@/lib/dependenciasDelEditor'
 import { filaConcede, PERMISOS_FUERA_DEL_CATALOGO, type FilaDeRol } from '@/lib/permisosDelRol'
 
@@ -28,7 +28,7 @@ function permisosDeLaRuta(method: string, routePath: string): string[] {
   throw new Error(`No existe la ruta ${method.toUpperCase()} ${routePath}`)
 }
 
-const exacta = (lista: string[]): FilaDeRol => ({ permissions: [], deniedPermissions: [], exactPermissions: lista, exactSince: new Date() })
+const exacta = (lista: string[]): FilaDeRol => ({ exactPermissions: lista })
 const base = '/venues/:venueId/tpv-commands'
 
 const RUTAS: Array<[string, string, string]> = [
@@ -74,8 +74,8 @@ describe('Comandos masivos, programados y geovallas piden el nombre de su casill
 
   it('de fábrica: el ADMIN (tpv:*) las tiene y el GERENTE no, como dice el catálogo («ADMIN+»)', () => {
     for (const p of ['tpv:command:bulk', 'tpv:command:schedule', 'tpv:command:geofence']) {
-      expect(hasPermission(StaffRole.ADMIN, null, p)).toBe(true)
-      expect(hasPermission(StaffRole.MANAGER, null, p)).toBe(false)
+      expect(fabricaConcede(StaffRole.ADMIN, p)).toBe(true)
+      expect(fabricaConcede(StaffRole.MANAGER, p)).toBe(false)
     }
   })
 })

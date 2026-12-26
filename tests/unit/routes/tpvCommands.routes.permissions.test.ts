@@ -20,7 +20,7 @@
  */
 import { StaffRole } from '@prisma/client'
 import router from '@/routes/dashboard.routes'
-import { hasPermission } from '@/lib/permissions'
+import { fabricaConcede } from '@/lib/permissions'
 
 type AuditedRoute = { method: string; path: string; permission: string }
 
@@ -61,12 +61,12 @@ describe('registro de comandos remotos de la TPV — candados de lectura', () =>
   describe.each(LECTURAS_DEL_REGISTRO)('GET %s', path => {
     it.each(VEN_EL_PANEL)('%s puede leerlo (el defecto: respondía 403)', role => {
       const permission = find('get', path)!.permission
-      expect(hasPermission(role, null, permission)).toBe(true)
+      expect(fabricaConcede(role, permission)).toBe(true)
     })
 
     it.each(NO_LO_VEN)('%s sigue fuera: ve la tabla de comandos sólo quien puede enviarlos', role => {
       const permission = find('get', path)!.permission
-      expect(hasPermission(role, null, permission)).toBe(false)
+      expect(fabricaConcede(role, permission)).toBe(false)
     })
   })
 })
@@ -83,7 +83,7 @@ describe('registro de comandos remotos de la TPV — lo que NO se abrió', () =>
   ])('%s %s sigue exigiendo %s y ningún rol de un negocio lo cumple', (method, path, permission) => {
     expect(find(method, path)?.permission).toBe(permission)
     for (const role of [...VEN_EL_PANEL, ...NO_LO_VEN]) {
-      expect(hasPermission(role, null, permission)).toBe(false)
+      expect(fabricaConcede(role, permission)).toBe(false)
     }
   })
 })

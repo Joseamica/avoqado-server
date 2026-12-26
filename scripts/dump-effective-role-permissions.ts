@@ -4,11 +4,10 @@
  * Es la fuente del fixture `PermisosRealesDelServer` de avoqado-android y de
  * `PermisosRealesDelServer.swift` de avoqado-ios. Esos fixtures NO se escriben
  * a mano: uno escrito a mano ya mintió una vez —era una lista corta "con los
- * permisos importantes" que omitía justo las dependencias IMPLÍCITAS que este
- * archivo expande—, y un fixture que miente deja pasar en verde un gate que en
+ * permisos importantes" que omitía justo los que nadie veía escritos—, y un fixture que miente deja pasar en verde un gate que en
  * el aparato hace lo contrario.
  *
- * `customPermissions = null` a propósito: es lo que recibe un venue SIN
+ * La fábrica a propósito: es lo que recibe un venue SIN
  * Permission Sets, o sea la matriz por default que aplica a la inmensa mayoría.
  * Un venue con permisos personalizados manda otra cosa y por eso el cliente
  * NUNCA debe decidir por rol: decide por la lista efectiva que le llegó.
@@ -16,9 +15,9 @@
  *   npx tsx scripts/dump-effective-role-permissions.ts
  *
  * Salida: { generatedFrom, roles: { <ROL>: { declared, effective, implicit } } }
- *   declared  = DEFAULT_PERMISSIONS[rol] tal cual está escrito
- *   effective = getEffectiveRolePermissions(rol, null) — lo que viaja al cliente
- *   implicit  = effective − declared (lo que nadie concedió a mano)
+ *   effective = permisosDeFabrica(rol) — lo que viaja al cliente
+ *   declared, implicit: se conservan por los generadores de las apps. Desde que la fábrica se escribe completa
+ *   (hz:a3cf9914:D29) `declared` es lo escrito e `implicit` está vacío
  *
  * Y además `routePermissions`: todo permiso que un `checkPermission(...)` de las
  * rutas que consumen los POS puede rechazar. Es lo que hace que la cobertura de
@@ -45,7 +44,7 @@ process.stdout.write = ((chunk: any, ...resto: any[]) => (process.stderr.write a
 
 const { StaffRole } = require('@prisma/client')
 
-const { DEFAULT_PERMISSIONS, getEffectiveRolePermissions } = require('../src/lib/permissions')
+const { DEFAULT_PERMISSIONS, permisosDeFabrica } = require('../src/lib/permissions')
 
 process.stdout.write = escrituraReal
 
@@ -71,7 +70,7 @@ const roles: Record<string, { declared: string[]; effective: string[]; implicit:
 
 for (const role of Object.values(StaffRole) as any[]) {
   const declared = [...(DEFAULT_PERMISSIONS[role] ?? [])].sort()
-  const effective = getEffectiveRolePermissions(role, null).slice().sort()
+  const effective = permisosDeFabrica(role).sort()
   const declaredSet = new Set(declared)
   roles[role] = { declared, effective, implicit: effective.filter((p: string) => !declaredSet.has(p)) }
 }
@@ -87,7 +86,7 @@ const digest = createHash('sha256').update(JSON.stringify(payload)).digest('hex'
 console.log(
   JSON.stringify(
     {
-      generatedFrom: { repo: 'avoqado-server', fn: 'getEffectiveRolePermissions(role, null)', digest },
+      generatedFrom: { repo: 'avoqado-server', fn: 'permisosDeFabrica(role)', digest },
       ...payload,
     },
     null,

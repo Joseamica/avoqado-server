@@ -12,7 +12,7 @@
 
 import { Request, Response, NextFunction } from 'express'
 import { checkTableOwnership } from '@/middlewares/checkTableOwnership.middleware'
-import * as permissionsLib from '@/lib/permissions'
+import * as permisosDelRol from '@/lib/permisosDelRol'
 import prisma from '@/utils/prismaClient'
 
 jest.mock('@/utils/prismaClient', () => ({
@@ -33,15 +33,12 @@ jest.mock('@/utils/prismaClient', () => ({
 }))
 
 jest.mock('@/lib/permissions', () => ({
-  hasPermission: jest.fn(),
   evaluatePermissionList: jest.fn(),
 }))
 
-// Desde hz:e255fb63:D3 la fila del rol se evalúa por el lector único; aquí se enruta al `hasPermission` simulado.
 jest.mock('@/lib/permisosDelRol', () => ({
-  SELECT_FILA_DE_ROL: { permissions: true, deniedPermissions: true, exactPermissions: true, exactSince: true },
-  filaConcede: (rol: string, fila: any, permiso: string) =>
-    jest.requireMock('@/lib/permissions').hasPermission(rol, fila?.permissions ?? null, permiso, fila?.deniedPermissions ?? null),
+  SELECT_FILA_DE_ROL: { exactPermissions: true },
+  filaConcede: jest.fn(),
 }))
 
 jest.mock('@/config/logger', () => ({
@@ -83,7 +80,7 @@ describe('checkTableOwnership Middleware', () => {
       permissionSet: null,
     })
     ;(prisma.venueRolePermission.findUnique as jest.Mock).mockResolvedValue(null)
-    ;(permissionsLib.hasPermission as jest.Mock).mockReturnValue(canManageAll)
+    ;(permisosDelRol.filaConcede as jest.Mock).mockReturnValue(canManageAll)
   }
 
   beforeEach(() => {
@@ -137,7 +134,7 @@ describe('checkTableOwnership Middleware', () => {
     setOrderOwnedByJuan()
     setCallerRoleWaiter(true)
     await checkTableOwnership('order')(mockReq as Request, mockRes as Response, mockNext)
-    expect(permissionsLib.hasPermission).toHaveBeenCalledWith('WAITER', null, 'tables:manage-all', null)
+    expect(permisosDelRol.filaConcede).toHaveBeenCalledWith('WAITER', null, 'tables:manage-all')
     expect(mockNext).toHaveBeenCalled()
   })
 
@@ -457,7 +454,7 @@ describe('checkTableOwnership Middleware', () => {
       await expect(marca.puedeCobrarAjena()).resolves.toBe(false)
       setCallerRoleWaiter(true)
       await expect(marca.puedeCobrarAjena()).resolves.toBe(true)
-      expect(permissionsLib.hasPermission).toHaveBeenCalledWith('WAITER', null, 'tables:pay-any', null)
+      expect(permisosDelRol.filaConcede).toHaveBeenCalledWith('WAITER', null, 'tables:pay-any')
     })
 
     it('R6-3: la marca sale del middleware, no del body; sin la regla encendida, o fuera de la ruta de cobro, no hay marca', async () => {

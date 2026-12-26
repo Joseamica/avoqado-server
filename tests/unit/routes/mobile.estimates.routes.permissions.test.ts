@@ -30,7 +30,7 @@
 import { StaffRole } from '@prisma/client'
 import mobileRouter from '@/routes/mobile.routes'
 import { authenticateTokenMiddleware } from '@/middlewares/authenticateToken.middleware'
-import { DEFAULT_PERMISSIONS, INDIVIDUAL_PERMISSIONS_BY_RESOURCE, hasPermission, resolvePermissions } from '@/lib/permissions'
+import { DEFAULT_PERMISSIONS, INDIVIDUAL_PERMISSIONS_BY_RESOURCE, fabricaConcede } from '@/lib/permissions'
 
 function permissionOf(router: any, method: string, path: string): string | undefined {
   for (const layer of router.stack ?? []) {
@@ -80,7 +80,7 @@ describe('Cotizar tiene permiso propio, no el de tomar comandas', () => {
 describe('HOST cotiza; sigue sin poder tomar comandas', () => {
   it('HOST puede crear y mover de estado un presupuesto', () => {
     for (const [method, path] of COTIZAR) {
-      expect(hasPermission(StaffRole.HOST, null, permissionOf(mobileRouter, method, path)!)).toBe(true)
+      expect(fabricaConcede(StaffRole.HOST, permissionOf(mobileRouter, method, path)!)).toBe(true)
     }
   })
 
@@ -91,14 +91,14 @@ describe('HOST cotiza; sigue sin poder tomar comandas', () => {
   it('🔴 HOST NO gana tomar comandas — que es lo que de verdad se le estaba negando', () => {
     // Convertir SÍ lo gana (cierra su propia cotización). Lo que sigue cerrado es el
     // resto del POS: crear comandas, editarlas, comp-earlas.
-    expect(hasPermission(StaffRole.HOST, null, 'orders:create')).toBe(false)
-    expect(hasPermission(StaffRole.HOST, null, 'orders:update')).toBe(false)
-    expect(hasPermission(StaffRole.HOST, null, 'orders:comp')).toBe(false)
+    expect(fabricaConcede(StaffRole.HOST, 'orders:create')).toBe(false)
+    expect(fabricaConcede(StaffRole.HOST, 'orders:update')).toBe(false)
+    expect(fabricaConcede(StaffRole.HOST, 'orders:comp')).toBe(false)
   })
 
   it('HOST sí puede LEER los presupuestos que cotizó', () => {
     for (const [method, path] of LEER) {
-      expect(hasPermission(StaffRole.HOST, null, permissionOf(mobileRouter, method, path)!)).toBe(true)
+      expect(fabricaConcede(StaffRole.HOST, permissionOf(mobileRouter, method, path)!)).toBe(true)
     }
   })
 })
@@ -108,29 +108,14 @@ describe('Nadie que ya cotizaba pierde nada', () => {
     '%s conserva crear y mover de estado un presupuesto',
     role => {
       for (const [method, path] of COTIZAR) {
-        expect(hasPermission(role, null, permissionOf(mobileRouter, method, path)!)).toBe(true)
+        expect(fabricaConcede(role, permissionOf(mobileRouter, method, path)!)).toBe(true)
       }
     },
   )
 
-  it('orders:create implica estimates:create (el puente)', () => {
-    expect(Array.from(resolvePermissions(['orders:create']))).toContain('estimates:create')
-  })
-
-  it('🔴 el puente NO va al revés: cotizar no regala tomar comandas', () => {
-    const desdeCotizar = Array.from(resolvePermissions(['estimates:create']))
-    expect(desdeCotizar).not.toContain('orders:create')
-    expect(desdeCotizar).not.toContain('orders:update')
-  })
-
-  it('cotizar arrastra lo que la pantalla necesita: menú, cliente y lectura de la lista', () => {
-    const desdeCotizar = Array.from(resolvePermissions(['estimates:create']))
-    expect(desdeCotizar).toEqual(expect.arrayContaining(['menu:read', 'customers:read', 'orders:read']))
-  })
-
   it('KITCHEN y VIEWER siguen sin cotizar', () => {
-    expect(hasPermission(StaffRole.KITCHEN, null, 'estimates:create')).toBe(false)
-    expect(hasPermission(StaffRole.VIEWER, null, 'estimates:create')).toBe(false)
+    expect(fabricaConcede(StaffRole.KITCHEN, 'estimates:create')).toBe(false)
+    expect(fabricaConcede(StaffRole.VIEWER, 'estimates:create')).toBe(false)
   })
 
   it('el permiso es asignable uno por uno desde el editor de roles', () => {

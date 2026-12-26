@@ -3,7 +3,7 @@ import router, {
   requireOrgStockRole,
   ORG_STOCK_READER_ROLES,
 } from '@/routes/dashboard/organizationStockControl.routes'
-import { hasPermission } from '@/lib/permissions'
+import { fabricaConcede } from '@/lib/permissions'
 import { prismaMock } from '@tests/__helpers__/setup'
 
 function handlersFor(path: string) {
@@ -93,8 +93,8 @@ describe('organization stock control — permisos efectivos', () => {
   it('🔴 el hueco que motiva el gate de rol existe de verdad: los roles de piso resuelven inventory:read', () => {
     // Si esto deja de ser cierto, el gate de rol pasa a ser redundante — pero no hay que quitarlo
     // sin volver a mirar quién más lo hereda.
-    expect(hasPermission('CASHIER' as any, null, 'inventory:read')).toBe(true)
-    expect(hasPermission('WAITER' as any, null, 'inventory:read')).toBe(true)
+    expect(fabricaConcede('CASHIER' as any, 'inventory:read')).toBe(true)
+    expect(fabricaConcede('WAITER' as any, 'inventory:read')).toBe(true)
   })
 
   it.each(['CASHIER', 'WAITER', 'KITCHEN'])('🔴 un %s de la organización recibe 403 aunque tenga inventory:read', async rol => {

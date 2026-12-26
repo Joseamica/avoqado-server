@@ -156,11 +156,12 @@ USE_RENDER_DB=false npx prisma migrate deploy
 Receta completa (consulta de pendientes, checksum, `CONCURRENTLY` de un statement por archivo, nombres de índice): memoria del server
 `migracion-a-mano-en-base-compartida`. Nunca edites un `.sql` ya aplicado.
 
-🔴 **Permisos (hz:e255fb63:D3, fase 3c): ya no se crean filas heredadas de `VenueRolePermission`.** La base exige `exactSince`
-(CHECK `VenueRolePermission_exactSince_not_null`); toda fila nueva es lista exacta, y en pruebas se siembra con
-`tests/__helpers__/listaExacta.ts`. La reversión es sólo hacia adelante: no se quita el CHECK para volver al cálculo viejo.
-Una base con heredadas (la local, una copia vieja) se convierte antes con `scripts/permisos-f3-migrar-a-lista-exacta.ts`, o su
-`…_agregar` falla sin cambiar nada (se repite tras `prisma migrate resolve --rolled-back <esa migración>`).
+🔴 **Permisos (hz:e255fb63:D3 y hz:a3cf9914:D29): toda fila de `VenueRolePermission` es lista exacta.** El código sólo nombra
+`exactPermissions` (en pruebas, `tests/__helpers__/listaExacta.ts`). `permissions`, `deniedPermissions` y `exactSince` son `@ignore` y las
+llena la base sola (`SET DEFAULT`), para que el SERVIDOR anterior siga funcionando durante la publicación; se borran en otra publicación.
+Una base con filas de antes de la fase 3c (la local, una copia vieja) las convierte con el script de esa fase ANTES de traer este código
+(`git show <commit anterior a hz:a3cf9914:D29>:scripts/permisos-f3-migrar-a-lista-exacta.ts`), o su migración `…_agregar` falla sin cambiar
+nada.
 
 ## 🔴 Sucursal con las ventas apagadas: la BASE niega la venta nueva (hz:ddfcd1d0:D5, 7-dic-2026)
 

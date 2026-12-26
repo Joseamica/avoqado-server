@@ -25,7 +25,9 @@ import path from 'path'
 import { StaffRole } from '@prisma/client'
 import dashboardRouter from '@/routes/dashboard.routes'
 import { authenticateTokenMiddleware } from '@/middlewares/authenticateToken.middleware'
-import { DEFAULT_PERMISSIONS, hasPermission } from '@/lib/permissions'
+import { DEFAULT_PERMISSIONS, fabricaConcede } from '@/lib/permissions'
+import { filaConcede } from '@/lib/permisosDelRol'
+import { listaExacta } from '@tests/__helpers__/listaExacta'
 
 interface RouteInspection {
   hasAuthenticateToken: boolean
@@ -63,11 +65,11 @@ describe('PUT /dashboard/venues/:venueId/shifts/:shiftId — corregir un turno',
   })
 
   it.each([StaffRole.MANAGER, StaffRole.ADMIN, StaffRole.OWNER])('%s puede corregir un turno (gerente para arriba)', role => {
-    expect(hasPermission(role, null, 'shifts:update')).toBe(true)
+    expect(fabricaConcede(role, 'shifts:update')).toBe(true)
   })
 
   it.each(PISO)('🔴 %s NO puede corregir un turno', role => {
-    expect(hasPermission(role, null, 'shifts:update')).toBe(false)
+    expect(fabricaConcede(role, 'shifts:update')).toBe(false)
   })
 })
 
@@ -80,17 +82,17 @@ describe('DELETE /dashboard/venues/:venueId/shifts/:shiftId — hacer desaparece
   })
 
   it('🔴 MANAGER puede EDITAR pero NO BORRAR — es toda la decisión, en una línea', () => {
-    expect(hasPermission(StaffRole.MANAGER, null, 'shifts:update')).toBe(true)
-    expect(hasPermission(StaffRole.MANAGER, null, 'shifts:delete')).toBe(false)
+    expect(fabricaConcede(StaffRole.MANAGER, 'shifts:update')).toBe(true)
+    expect(fabricaConcede(StaffRole.MANAGER, 'shifts:delete')).toBe(false)
     expect(DEFAULT_PERMISSIONS[StaffRole.MANAGER]).not.toContain('shifts:delete')
   })
 
   it.each([StaffRole.ADMIN, StaffRole.OWNER])('%s sí puede borrar (por el comodín shifts:*)', role => {
-    expect(hasPermission(role, null, 'shifts:delete')).toBe(true)
+    expect(fabricaConcede(role, 'shifts:delete')).toBe(true)
   })
 
   it.each(PISO)('%s NO puede borrar', role => {
-    expect(hasPermission(role, null, 'shifts:delete')).toBe(false)
+    expect(fabricaConcede(role, 'shifts:delete')).toBe(false)
   })
 
   it('🔴 un override guardado GANA sobre el default — por eso hizo falta una migración de datos', () => {
@@ -102,7 +104,7 @@ describe('DELETE /dashboard/venues/:venueId/shifts/:shiftId — hacer desaparece
     //
     // Esta aserción es LAS DOS COSAS a la vez: documenta el hueco, y fija que la puerta no quedó
     // tapiada — un venue que de verdad lo quiera se lo concede explícito desde el editor.
-    expect(hasPermission(StaffRole.MANAGER, ['shifts:delete'], 'shifts:delete')).toBe(true)
+    expect(filaConcede(StaffRole.MANAGER, listaExacta(StaffRole.MANAGER, ['shifts:delete']), 'shifts:delete')).toBe(true)
   })
 })
 
@@ -155,7 +157,7 @@ describe('Ningún router puede AFIRMAR «SUPERADMIN only» sobre un permiso que 
         const permiso = permisoAfirmadoComoSuperadmin(lineas, i)
         if (!permiso) return
         revisados++
-        if (ROLES_NORMALES.some(role => hasPermission(role, null, permiso))) {
+        if (ROLES_NORMALES.some(role => fabricaConcede(role, permiso))) {
           mentiras.push(`${path.relative(raiz, archivo)}:${i + 1} → '${permiso}' NO es SUPERADMIN only`)
         }
       })
@@ -225,10 +227,10 @@ describe('POST /dashboard/venues/:venueId/shifts/:shiftId/cash-count-correction 
   })
 
   it.each([StaffRole.MANAGER, StaffRole.ADMIN, StaffRole.OWNER])('%s puede corregir el conteo', role => {
-    expect(hasPermission(role, null, 'shifts:update')).toBe(true)
+    expect(fabricaConcede(role, 'shifts:update')).toBe(true)
   })
 
   it.each([StaffRole.CASHIER, StaffRole.WAITER])('%s NO puede corregir el conteo', role => {
-    expect(hasPermission(role, null, 'shifts:update')).toBe(false)
+    expect(fabricaConcede(role, 'shifts:update')).toBe(false)
   })
 })

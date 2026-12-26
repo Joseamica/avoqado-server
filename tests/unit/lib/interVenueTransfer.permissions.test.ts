@@ -1,5 +1,5 @@
 import { StaffRole } from '@prisma/client'
-import { expandWildcards, hasPermission, isValidPermission } from '@/lib/permissions'
+import { expandWildcards, isValidPermission, fabricaConcede } from '@/lib/permissions'
 
 const TRANSFER_PERMISSIONS = [
   'inventory-transfers:read',
@@ -16,7 +16,7 @@ describe('permisos de traslados entre sucursales', () => {
 
   it('OWNER, ADMIN y MANAGER pueden operar el flujo según su rol en cada sucursal', () => {
     for (const role of [StaffRole.OWNER, StaffRole.ADMIN, StaffRole.MANAGER]) {
-      for (const permission of TRANSFER_PERMISSIONS) expect(hasPermission(role, null, permission)).toBe(true)
+      for (const permission of TRANSFER_PERMISSIONS) expect(fabricaConcede(role, permission)).toBe(true)
     }
   })
 

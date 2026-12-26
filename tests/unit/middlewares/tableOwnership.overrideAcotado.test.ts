@@ -104,7 +104,7 @@ describe('El override que se le pasa es el que se evalúa', () => {
   it('un rol personalizado al que se le dio tables:pay-any liquida cheques ajenos', async () => {
     // El editor de roles guarda la lista EXPANDIDA sin wildcard.
     ;(prisma.venueRolePermission.findUnique as jest.Mock).mockResolvedValue({
-      permissions: ['payments:create', 'payments:read', 'orders:read', 'tables:read', 'tables:pay-any'],
+      exactPermissions: ['payments:create', 'payments:read', 'orders:read', 'tables:read', 'tables:pay-any'],
     })
     await expect(puedeSaltarse(StaffRole.WAITER, PAYMENT_OWNERSHIP_OVERRIDES)).resolves.toBe(true)
     await expect(puedeSaltarse(StaffRole.WAITER, DEFAULT_OWNERSHIP_OVERRIDES)).resolves.toBe(false)
@@ -118,7 +118,7 @@ describe('El override que se le pasa es el que se evalúa', () => {
 
 describe('La otra rama: PermissionSet (lista efectiva que REEMPLAZA al rol)', () => {
   // Sin token de este venue, el rol y su PermissionSet salen de StaffVenue. Esta rama
-  // no pasa por `hasPermission` sino por `evaluatePermissionList`, y también tiene que
+  // no pasa por `filaConcede` sino por `evaluatePermissionList`, y también tiene que
   // honrar el override recibido.
   const conPermissionSet = (permissions: string[]) =>
     (prisma.staffVenue.findUnique as jest.Mock).mockResolvedValue({

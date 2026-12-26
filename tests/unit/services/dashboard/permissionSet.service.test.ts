@@ -3,7 +3,7 @@ import { getAll, getById, create, update, remove, duplicate } from '../../../../
 import { prismaMock } from '../../../__helpers__/setup'
 import * as rangoEnLaSucursal from '../../../../src/services/access/rangoEnLaSucursal'
 import { BadRequestError, ConflictError, NotFoundError } from '../../../../src/errors/AppError'
-import { DEFAULT_PERMISSIONS, INDIVIDUAL_PERMISSIONS_BY_RESOURCE, resolvePermissions } from '../../../../src/lib/permissions'
+import { DEFAULT_PERMISSIONS, INDIVIDUAL_PERMISSIONS_BY_RESOURCE, permisosDeFabrica } from '../../../../src/lib/permissions'
 import { abrirComodines } from '../../../../src/lib/permisosDelRol'
 
 const mockPermissionSet = (overrides: Record<string, any> = {}) => ({
@@ -298,7 +298,7 @@ describe('PermissionSet Service', () => {
 
     // hz:58b9ff48:D2: un conjunto es lista exacta, así que el editor abre cada nivel con sus dependencias YA marcadas (la plantilla
     // cerrada). Se crea igual si llega con sus comodines o abierta en casillas, como la manda el panel.
-    const plantillaCerrada = (nivel: 'CASHIER' | 'MANAGER' | 'ADMIN') => [...resolvePermissions(DEFAULT_PERMISSIONS[nivel])]
+    const plantillaCerrada = (nivel: 'CASHIER' | 'MANAGER' | 'ADMIN') => [...permisosDeFabrica(nivel)]
     const comoLaMandaElPanel = (nivel: 'CASHIER' | 'MANAGER' | 'ADMIN') => {
       const casillas = new Set(Object.values(INDIVIDUAL_PERMISSIONS_BY_RESOURCE).flat())
       return abrirComodines(plantillaCerrada(nivel)).filter(p => casillas.has(p))
@@ -313,11 +313,13 @@ describe('PermissionSet Service', () => {
       }
     })
 
+    // La fábrica cruda de un panel viejo: «Inicio» sin la «Analítica» que necesita.
+    const cruda = (nivel: 'CASHIER' | 'MANAGER' | 'ADMIN') => DEFAULT_PERMISSIONS[nivel].filter(p => !p.startsWith('analytics:'))
     // Codex r1 #3 (de D3) decía que la fábrica cruda trae huecos («Inicio» sin «Analítica»). Con lista exacta esa persona no podría
     // usar «Inicio»: sólo la manda un panel de antes de D2, y recibe «Recarga la página».
     it.each(['CASHIER', 'MANAGER', 'ADMIN'] as const)('🔴 crear la fábrica CRUDA del nivel %s: «Recarga la página»', async nivel => {
       prismaMock.permissionSet.count.mockResolvedValue(0)
-      const r = create('venue-1', { name: 'Caja', permissions: [...DEFAULT_PERMISSIONS[nivel]], nivel }, 'staff-1')
+      const r = create('venue-1', { name: 'Caja', permissions: cruda(nivel), nivel }, 'staff-1')
       await expect(r).rejects.toMatchObject({ code: 'EDITOR_DESACTUALIZADO' })
       expect(prismaMock.permissionSet.create).not.toHaveBeenCalled()
     })
@@ -354,7 +356,7 @@ describe('PermissionSet Service', () => {
       '🔴 un panel que no dice de qué nivel partió, con la fábrica CRUDA de %s: «Recarga la página»',
       async nivel => {
         prismaMock.permissionSet.count.mockResolvedValue(0)
-        const r = create('venue-1', { name: 'Caja', permissions: [...DEFAULT_PERMISSIONS[nivel]] }, 'staff-1')
+        const r = create('venue-1', { name: 'Caja', permissions: cruda(nivel) }, 'staff-1')
         await expect(r).rejects.toMatchObject({ code: 'EDITOR_DESACTUALIZADO' })
       },
     )
@@ -721,7 +723,7 @@ describe('techo al guardar un conjunto', () => {
     prismaMock.permissionSet.create.mockResolvedValue(mockPermissionSet())
 
     // Lo que manda el panel al elegir un nivel: la plantilla cerrada (hz:58b9ff48:D2).
-    await create('venue-1', { name: 'Nivel', permissions: [...resolvePermissions(DEFAULT_PERMISSIONS[nivel])], nivel }, 'staff-1', quien)
+    await create('venue-1', { name: 'Nivel', permissions: [...permisosDeFabrica(nivel)], nivel }, 'staff-1', quien)
 
     expect(prismaMock.permissionSet.create).toHaveBeenCalledTimes(1)
   })

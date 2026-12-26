@@ -170,35 +170,18 @@ describe('catalog venue override requests', () => {
 
   it('honors the live VenueRolePermission override when no PermissionSet exists', async () => {
     ;(prisma.staffVenue.findFirst as jest.Mock).mockResolvedValue(membership({ permissionSetId: null, permissionSet: null, role: 'OWNER' }))
-    ;(prisma.venueRolePermission.findUnique as jest.Mock).mockResolvedValue({ permissions: ['catalog-venue:read'] })
+    ;(prisma.venueRolePermission.findUnique as jest.Mock).mockResolvedValue({ exactPermissions: ['catalog-venue:read'] })
     await expect(makePreview()).rejects.toMatchObject({ statusCode: 403, code: 'CATALOG_VENUE_PERMISSION_DENIED' })
     expect(prisma.venueRolePermission.findUnique).toHaveBeenCalledWith({
       where: { venueId_role: { venueId: 'venue-1', role: 'OWNER' } },
-      select: { permissions: true, deniedPermissions: true, exactPermissions: true, exactSince: true },
+      select: { exactPermissions: true },
     })
-  })
-
-  // 🔴 Hermano del P1 #2 de Codex (B3b, código r1): la autoridad del catálogo leía sólo `permissions` del rol y no
-  // lo que el negocio le QUITÓ (`deniedPermissions`). Lo quitado tiene que mandar aquí igual que en checkPermission.
-  it('honors what the venue DENIED to the role even when the stored override still lists it', async () => {
-    ;(prisma.staffVenue.findFirst as jest.Mock).mockResolvedValue(membership({ permissionSetId: null, permissionSet: null, role: 'OWNER' }))
-    ;(prisma.venueRolePermission.findUnique as jest.Mock).mockResolvedValue({
-      permissions: ['catalog-venue:read', 'catalog-venue:request-override'],
-      deniedPermissions: ['catalog-venue:request-override'],
-    })
-    await expect(makePreview()).rejects.toMatchObject({ statusCode: 403, code: 'CATALOG_VENUE_PERMISSION_DENIED' })
-    expect(prisma.catalogIdempotencyRecord.create).not.toHaveBeenCalled()
   })
 
   // Task 8, punto 2 (hz:e255fb63:D3): en una fila de LISTA EXACTA, SUPERADMIN sólo entra al catálogo de sucursal si la lista
   // nombra la casilla (o `catalog-venue:*`); su `*:*` no basta, igual que hoy con la fila heredada.
   describe('SUPERADMIN con fila de lista exacta', () => {
-    const exacta = (exactPermissions: string[]) => ({
-      permissions: [],
-      deniedPermissions: [],
-      exactPermissions,
-      exactSince: new Date('2026-12-04T12:00:00.000Z'),
-    })
+    const exacta = (exactPermissions: string[]) => ({ exactPermissions })
     beforeEach(() => {
       ;(prisma.staffVenue.findFirst as jest.Mock).mockResolvedValue(
         membership({ permissionSetId: null, permissionSet: null, role: 'SUPERADMIN' }),
@@ -226,11 +209,10 @@ describe('catalog venue override requests', () => {
     })
   })
 
-  it('control: the same stored override without denials still authorizes the request', async () => {
+  it('control: the same stored override with both permissions still authorizes the request', async () => {
     ;(prisma.staffVenue.findFirst as jest.Mock).mockResolvedValue(membership({ permissionSetId: null, permissionSet: null, role: 'OWNER' }))
     ;(prisma.venueRolePermission.findUnique as jest.Mock).mockResolvedValue({
-      permissions: ['catalog-venue:read', 'catalog-venue:request-override'],
-      deniedPermissions: [],
+      exactPermissions: ['catalog-venue:read', 'catalog-venue:request-override'],
     })
     await expect(makePreview()).resolves.toMatchObject({ requests: [expect.objectContaining({ field: 'name' })] })
   })

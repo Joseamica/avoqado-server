@@ -40,18 +40,13 @@ const mockPrisma = prisma as unknown as {
 }
 
 // ---------------------------------------------------------------------------
-// Mock hasPermission
+// Mock permissionListGrants
 // ---------------------------------------------------------------------------
 
-// El asistente con una lista que no es exacta usa el cálculo viejo con dependencias (`concedeConDependencias`, hz:58b9ff48:D2).
-jest.mock('@/lib/permissions', () => ({
-  hasPermission: jest.fn(),
-  concedeConDependencias: jest.fn(),
-}))
+jest.mock('@/lib/permissions', () => ({ permissionListGrants: jest.fn() }))
 
-import { concedeConDependencias, hasPermission } from '@/lib/permissions'
-const mockHasPermission = hasPermission as jest.Mock
-const mockEvaluatePermissionList = concedeConDependencias as jest.Mock
+import { permissionListGrants } from '@/lib/permissions'
+const mockHasPermission = permissionListGrants as unknown as jest.Mock
 
 jest.mock('@/services/dashboard/activity-log.service', () => ({
   logAction: jest.fn(),
@@ -282,7 +277,6 @@ describe('ActionEngine', () => {
 
     // Default: hasPermission returns true
     mockHasPermission.mockReturnValue(true)
-    mockEvaluatePermissionList.mockReturnValue(true)
 
     // Default: prisma.$transaction passthrough
     mockPrisma.$transaction.mockImplementation((fn: () => unknown) => fn())
@@ -392,8 +386,7 @@ describe('ActionEngine', () => {
     it('should evaluate effective permissions without falling back to role defaults', async () => {
       const definition = makeUpdateDefinition()
       actionRegistry.register(definition)
-      mockHasPermission.mockReturnValue(true)
-      mockEvaluatePermissionList.mockReturnValue(false)
+      mockHasPermission.mockReturnValue(false)
 
       const result = await engine.processAction(
         makeClassification({
@@ -404,13 +397,11 @@ describe('ActionEngine', () => {
         makeContext({
           role: StaffRole.MANAGER,
           permissions: [],
-          permissionsAreEffective: true,
         }),
       )
 
       expect(result.type).toBe('permission_denied')
-      expect(mockEvaluatePermissionList).toHaveBeenCalledWith([], 'rawMaterial:update')
-      expect(mockHasPermission).not.toHaveBeenCalled()
+      expect(mockHasPermission).toHaveBeenCalledWith([], 'rawMaterial:update')
     })
   })
 

@@ -1,4 +1,5 @@
 import express, { type NextFunction, type Request, type Response } from 'express'
+import { listaExacta } from '@tests/__helpers__/listaExacta'
 import request from 'supertest'
 
 import { prismaMock } from '@tests/__helpers__/setup'
@@ -181,7 +182,7 @@ const ROL_DEL_TOKEN: Record<string, string> = {
 }
 
 /** `VenueRolePermission` por `venueId:rol` (lo que el negocio personalizó); se cambia por prueba. */
-let PERSONALIZACION: Record<string, { permissions: string[]; deniedPermissions: string[] }> = {}
+let PERSONALIZACION: Record<string, { exactPermissions: string[] }> = {}
 
 function como(userId: string) {
   return { 'x-test-auth-context': JSON.stringify({ userId, orgId: ORG, venueId: VA, role: ROL_DEL_TOKEN[userId] ?? 'CASHIER' }) }
@@ -809,7 +810,7 @@ describe('el dueño de la organización que además es CAJERO en la tienda', () 
   })
 
   it('conserva las exclusiones del negocio para el rol OWNER: si la tienda le quitó attendance:manage al OWNER, 403', async () => {
-    PERSONALIZACION[`${VA}:OWNER`] = { permissions: [], deniedPermissions: ['attendance:manage'] }
+    PERSONALIZACION[`${VA}:OWNER`] = listaExacta('OWNER', [], ['attendance:manage'])
 
     const res = await validarEnSucursal('dueno-org-cajero', 'te-cajero')
 

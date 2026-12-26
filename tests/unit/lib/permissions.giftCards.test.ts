@@ -4,14 +4,7 @@
  * En marca blanca sólo VENDER depende de la función GIFT_CARDS: cobrar y consultar saldo existente nunca se apagan (spec §6).
  */
 import { StaffRole } from '@prisma/client'
-import {
-  DEFAULT_PERMISSIONS,
-  INDIVIDUAL_PERMISSIONS_BY_RESOURCE,
-  PERMISSION_DEPENDENCIES,
-  expandWildcards,
-  hasPermission,
-  resolvePermissions,
-} from '@/lib/permissions'
+import { DEFAULT_PERMISSIONS, INDIVIDUAL_PERMISSIONS_BY_RESOURCE, expandWildcards, fabricaConcede } from '@/lib/permissions'
 import { PERMISSION_TO_FEATURE_MAP } from '@/services/access/access.service'
 
 const TODOS = ['giftCards:read', 'giftCards:sell', 'giftCards:redeem', 'giftCards:manage', 'giftCards:enable']
@@ -28,60 +21,35 @@ describe('giftCards: catálogo del editor de roles', () => {
   })
 })
 
-describe('giftCards: dependencias de un nivel', () => {
-  it.each([
-    ['giftCards:read', ['giftCards:read']],
-    ['giftCards:sell', ['giftCards:sell', 'giftCards:read']],
-    ['giftCards:redeem', ['giftCards:redeem', 'giftCards:read']],
-    ['giftCards:manage', ['giftCards:manage', 'giftCards:read']],
-    ['giftCards:enable', ['giftCards:enable', 'giftCards:read']],
-  ])('%s arrastra %j', (perm, deps) => {
-    expect(PERMISSION_DEPENDENCIES[perm]).toEqual(deps)
-  })
-
-  it('administrar NO concede vender ni cobrar (ejes separados, como creditPacks)', () => {
-    const r = resolvePermissions(['giftCards:manage'])
-    expect(r.has('giftCards:read')).toBe(true)
-    expect(r.has('giftCards:sell')).toBe(false)
-    expect(r.has('giftCards:redeem')).toBe(false)
-  })
-})
-
 describe('giftCards: permisos de fábrica', () => {
   it('el cajero vende, cobra con saldo y consulta, pero no administra', () => {
-    for (const p of MOSTRADOR) expect(hasPermission(StaffRole.CASHIER, null, p)).toBe(true)
-    expect(hasPermission(StaffRole.CASHIER, null, 'giftCards:manage')).toBe(false)
+    for (const p of MOSTRADOR) expect(fabricaConcede(StaffRole.CASHIER, p)).toBe(true)
+    expect(fabricaConcede(StaffRole.CASHIER, 'giftCards:manage')).toBe(false)
     expect(DEFAULT_PERMISSIONS[StaffRole.CASHIER]).toEqual(expect.arrayContaining(MOSTRADOR))
   })
 
   it.each([StaffRole.ADMIN, StaffRole.OWNER])('%s tiene los cinco por comodín, también prender', role => {
     expect(DEFAULT_PERMISSIONS[role]).toContain('giftCards:*')
-    for (const p of TODOS) expect(hasPermission(role, null, p)).toBe(true)
+    for (const p of TODOS) expect(fabricaConcede(role, p)).toBe(true)
   })
 
   // Founder, 3-nov-2026: «admin +» prende. El gerente sigue administrando tarjetas y montos, pero no mueve el interruptor.
   it('el gerente administra, pero no prende ni apaga: ya no tiene el comodín', () => {
     expect(DEFAULT_PERMISSIONS[StaffRole.MANAGER]).not.toContain('giftCards:*')
-    for (const p of DE_GERENTE) expect(hasPermission(StaffRole.MANAGER, null, p)).toBe(true)
-    expect(hasPermission(StaffRole.MANAGER, null, 'giftCards:enable')).toBe(false)
+    for (const p of DE_GERENTE) expect(fabricaConcede(StaffRole.MANAGER, p)).toBe(true)
+    expect(fabricaConcede(StaffRole.MANAGER, 'giftCards:enable')).toBe(false)
   })
 
   it('el cajero no prende', () => {
-    expect(hasPermission(StaffRole.CASHIER, null, 'giftCards:enable')).toBe(false)
-  })
-
-  it('prender NO concede administrar, vender ni cobrar: cada puerta es aparte', () => {
-    const r = resolvePermissions(['giftCards:enable'])
-    expect(r.has('giftCards:read')).toBe(true)
-    for (const p of ['giftCards:manage', 'giftCards:sell', 'giftCards:redeem']) expect(r.has(p)).toBe(false)
+    expect(fabricaConcede(StaffRole.CASHIER, 'giftCards:enable')).toBe(false)
   })
 
   it.each([StaffRole.WAITER, StaffRole.HOST, StaffRole.KITCHEN, StaffRole.VIEWER])('%s no tiene ninguno', role => {
-    for (const p of TODOS) expect(hasPermission(role, null, p)).toBe(false)
+    for (const p of TODOS) expect(fabricaConcede(role, p)).toBe(false)
   })
 
   it('SUPERADMIN pasa por *:*', () => {
-    for (const p of TODOS) expect(hasPermission(StaffRole.SUPERADMIN, null, p)).toBe(true)
+    for (const p of TODOS) expect(fabricaConcede(StaffRole.SUPERADMIN, p)).toBe(true)
   })
 })
 
@@ -95,8 +63,7 @@ describe('giftCards: marca blanca', () => {
 
 describe('regresión', () => {
   it('el mostrador conserva paquetes y el gerente su comodín', () => {
-    for (const p of ['creditPacks:read', 'creditPacks:sell', 'creditPacks:redeem'])
-      expect(hasPermission(StaffRole.CASHIER, null, p)).toBe(true)
+    for (const p of ['creditPacks:read', 'creditPacks:sell', 'creditPacks:redeem']) expect(fabricaConcede(StaffRole.CASHIER, p)).toBe(true)
     expect(DEFAULT_PERMISSIONS[StaffRole.MANAGER]).toContain('creditPacks:*')
   })
 

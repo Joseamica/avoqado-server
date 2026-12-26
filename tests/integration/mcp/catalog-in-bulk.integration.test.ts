@@ -432,10 +432,7 @@ describe('productos con la IA: manda la casilla del menú', () => {
         data: {
           venueId,
           role: puesto,
-          permissions: [],
-          deniedPermissions: [],
           exactPermissions,
-          exactSince: new Date(),
           modifiedBy: staffId,
         },
       })

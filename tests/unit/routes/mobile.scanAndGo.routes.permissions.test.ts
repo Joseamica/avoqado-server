@@ -42,7 +42,7 @@ import mobileRouter from '@/routes/mobile.routes'
 import dashboardRouter from '@/routes/dashboard.routes'
 import tpvRouter from '@/routes/tpv.routes'
 import { authenticateTokenMiddleware } from '@/middlewares/authenticateToken.middleware'
-import { hasPermission, resolvePermissions } from '@/lib/permissions'
+import { fabricaConcede } from '@/lib/permissions'
 
 function permissionOf(router: any, method: string, path: string): string | undefined {
   for (const layer of router.stack ?? []) {
@@ -83,12 +83,12 @@ describe('POST /tpv/venues/:venueId/products/quick-add — la MISMA alta, por la
   })
 
   it.each([StaffRole.MANAGER, StaffRole.ADMIN, StaffRole.OWNER])('%s no pierde el quick-add de TPV', role => {
-    expect(hasPermission(role, null, permissionOf(tpvRouter, 'post', TPV_QUICK_ADD)!)).toBe(true)
+    expect(fabricaConcede(role, permissionOf(tpvRouter, 'post', TPV_QUICK_ADD)!)).toBe(true)
   })
 
   it('🔴 CASHIER y WAITER tampoco crean artículos por la puerta de TPV', () => {
     for (const role of [StaffRole.CASHIER, StaffRole.WAITER]) {
-      expect(hasPermission(role, null, permissionOf(tpvRouter, 'post', TPV_QUICK_ADD)!)).toBe(false)
+      expect(fabricaConcede(role, permissionOf(tpvRouter, 'post', TPV_QUICK_ADD)!)).toBe(false)
     }
   })
 })
@@ -103,37 +103,18 @@ describe('POST /mobile/venues/:venueId/products — el alta al vuelo del escáne
   })
 
   it.each([StaffRole.MANAGER, StaffRole.ADMIN, StaffRole.OWNER])('%s no pierde el alta al vuelo', role => {
-    expect(hasPermission(role, null, permissionOf(mobileRouter, 'post', POS_CREATE)!)).toBe(true)
+    expect(fabricaConcede(role, permissionOf(mobileRouter, 'post', POS_CREATE)!)).toBe(true)
   })
 
   it('🔴 CASHIER y WAITER siguen SIN poder crear artículos — el informe dijo que no', () => {
     for (const role of [StaffRole.CASHIER, StaffRole.WAITER]) {
-      expect(hasPermission(role, null, 'tpv-products:write')).toBe(false)
-      expect(hasPermission(role, null, 'menu:create')).toBe(false)
+      expect(fabricaConcede(role, 'tpv-products:write')).toBe(false)
+      expect(fabricaConcede(role, 'menu:create')).toBe(false)
     }
   })
 
   it('CASHIER conserva BUSCAR por código de barras (tpv-products:read), que es su trabajo', () => {
-    expect(hasPermission(StaffRole.CASHIER, null, 'tpv-products:read')).toBe(true)
-  })
-})
-
-describe('Puente: quien administra el menú no pierde el alta desde el POS', () => {
-  it('menu:create implica tpv-products:write', () => {
-    expect(Array.from(resolvePermissions(['menu:create']))).toContain('tpv-products:write')
-  })
-
-  it('un rol personalizado con la lista EXPANDIDA de menu:create sigue dando de alta', () => {
-    // El editor de roles guarda la lista expandida sin wildcard: es el caso que rompe
-    // un rename a ciegas.
-    expect(Array.from(resolvePermissions(['menu:read', 'menu:create']))).toContain('tpv-products:write')
-  })
-
-  it('🔴 el puente NO va al revés: dar de alta al vuelo no regala administrar el menú', () => {
-    const desdePos = Array.from(resolvePermissions(['tpv-products:write']))
-    expect(desdePos).not.toContain('menu:create')
-    expect(desdePos).not.toContain('menu:update')
-    expect(desdePos).not.toContain('menu:delete')
+    expect(fabricaConcede(StaffRole.CASHIER, 'tpv-products:read')).toBe(true)
   })
 })
 
