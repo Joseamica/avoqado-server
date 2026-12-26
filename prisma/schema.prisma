@@ -3004,6 +3004,11 @@ model RawMaterial {
   maximumStock  Decimal? @db.Decimal(12, 3) // Maximum storage capacity
   reservedStock Decimal  @default(0) @db.Decimal(12, 3)
 
+  /// Lo que se debe por ventas sin existencia y cuánto se anotó de costo por eso, en pesos y centavos (hz:77bc0e80:D41): al reponerlo a
+  /// otro precio se corrige el costo de ventas. Sólo las escribe `deudaConValor.ts`; nulo = nada, o deuda de antes de esta regla.
+  negativeStockQuantity Decimal? @db.Decimal(12, 3)
+  negativeStockValue    Decimal? @db.Decimal(18, 2)
+
   // Costing
   costPerUnit    Decimal @db.Decimal(14, 8) // Current purchase price
   avgCostPerUnit Decimal @db.Decimal(14, 8) // Weighted average cost
@@ -3886,6 +3891,10 @@ model StockBatch {
   // Lo llena la carga del encendido y lo mueven sólo los escritores prendidos; el `omit` global de Prisma lo esconde de toda consulta
   // de hoy (hz:77bc0e80:D41).
   remainingValue Decimal? @db.Decimal(18, 2)
+
+  // Entró en $0 porque nadie capturó su precio, no porque valga $0 (una devolución) ni por el redondeo. Lo dice quien crea el lote y lo
+  // cambia quien le corrige el costo. NULL = de antes de esta columna. El `omit` global también la esconde (hz:77bc0e80:D41).
+  priceMissing Boolean?
 
   // Dates
   receivedDate   DateTime // When this batch was received
@@ -9845,6 +9854,9 @@ model LoyaltyConfig {
   stampRewardParts Json?
   /// Lo que lee el cliente en su tarjeta.
   stampRewardLabel     String          @default("Un producto gratis")
+  /// hz:39ee10e9:D2: SIN el plan, el dueño ya no acepta los premios ganados. Aparte de `stampsEnabled`, que es «no dar sellos nuevos»: quien
+  /// los apagó con plan no le quita sus premios a nadie al perderlo. Con el plan no se mira.
+  earnedRewardsOff     Boolean         @default(false)
 
   /// Qué da sello (fase 1): una venta suma sello si trae AL MENOS un renglón de estos productos o categorías.
   /// Las dos listas vacías = la regla de siempre (toda venta con cliente suma). Hasta 200 ids en cada una.
@@ -12436,6 +12448,8 @@ enum NotificationType {
   RESERVATION_NO_SHOW_SUMMARY
   /// D4: una corrección de «No asistió» dejó algo para una persona (clase sin pagar, multa cobrada, llegada del kiosco).
   RESERVATION_NEEDS_REVIEW
+  /// hz:dfe25992:D34: una clienta reservó mesa en línea, la cambió de hora o la canceló desde su liga.
+  RESERVATION_ONLINE_TABLE
   /// Exportes en segundo plano: el archivo que pidió la persona ya está listo.
   EXPORT_READY
 

@@ -190,7 +190,7 @@ export async function lockReservationForReschedule(
     FOR UPDATE
   `
   const reservation = rows[0]
-  if (!reservation) throw new NotFoundError('Reservacion no encontrada')
+  if (!reservation) throw new NotFoundError('Reservación no encontrada')
   return reservation
 }
 

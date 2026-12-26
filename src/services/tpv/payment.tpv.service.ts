@@ -2955,9 +2955,10 @@ export async function getPayments(
             status: true,
             total: true,
             table: true,
-            // «Origen» en la TPV: `source` TPV + `type` TAKEOUT es una venta de «Cobrar»; sin ellos la app no lo sabe.
+            // «Origen» en la TPV: con esto reconoce una venta de «Cobrar» (`shared/ventaDeCobrar.ts`).
             source: true,
             type: true,
+            externalId: true,
           },
         },
         // Include allocations for tip information

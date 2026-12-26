@@ -520,7 +520,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "90f173ce730c43bb2a8c8b5264c830ec39a15c00f6994d457d204c5229d21b2a",
+      "sha256": "8e4db4194a4ac8fe917e4cd9b7af2c601f9bec9357c35701cb26ba468c8902b0",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -529,7 +529,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/cancelar-o-reagendar-cita": {
-      "sha256": "7e17ef5b0fc9d4a8f81755cb58433c1238340216e24384030007868775f6da4d",
+      "sha256": "00814be8b152f93483cfc6971a23b23552012283019576f60ba8dcef1fd8b5fc",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -537,7 +537,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/crear-cita": {
-      "sha256": "7b2bf273983acbc72ae5bb88c0d5324dad14f505a1187a5943aeca579396900a",
+      "sha256": "86f92c623fe8574d539639fde7962594b392362b442a0fbc9346584e9e824331",
       "requiredPermissions": [
         "reservations:read",
         "reservations:create",
@@ -790,6 +790,12 @@
       "requiredPermissions": [
         "customers:read",
         "customers:create"
+      ]
+    },
+    "dashboard/clientes/lo-ya-ganado-sin-lealtad-en-el-plan": {
+      "sha256": "f22518514f34c8d3ffcf976082a8c8b30453e388293e2d23dab70763a75694f5",
+      "requiredPermissions": [
+        "loyalty:read"
       ]
     },
     "dashboard/clientes/prender-y-configurar-tarjetas-de-regalo": {
@@ -1115,7 +1121,7 @@
       "requiredPermissions": []
     },
     "dashboard/inventario/ver-existencias-y-movimientos": {
-      "sha256": "42721a2bda751f1a0c4dcceac877d559cd1fe397beb1a922e1446dfa4ef7fd8b",
+      "sha256": "f736d308d89e9b1f70dbad67550bfb05f9b1b3e70fe170e10efcbabc5257df89",
       "requiredPermissions": [
         "inventory:read"
       ],
@@ -1281,7 +1287,7 @@
       ]
     },
     "dashboard/plan/contratar-un-plan": {
-      "sha256": "65914d961bf957b610c486ab1e7c77df5d37182604b81a0b5359a313a39633e1",
+      "sha256": "6f18b95ad9921b592644dbef90655f566b31e0e6a0ef58859f21bcd3a5bc0b33",
       "requiredPermissions": [
         "billing:read",
         "billing:subscriptions:read",
@@ -1289,7 +1295,7 @@
       ]
     },
     "dashboard/plan/contratar-una-funcion-suelta": {
-      "sha256": "5ec25f216408d1fca87324928eb57f6f883a68ebb0f14ac547bd2a9366694beb",
+      "sha256": "965192e5adb025e1454af2ce1eedd0c4876e0010dcde8485fafeec6364ca930b",
       "requiredPermissions": [
         "billing:read",
         "billing:subscriptions:read",
@@ -1450,7 +1456,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reportes/ver-ventas-por-canal": {
-      "sha256": "94df380ab44b28a8b0d1d74e787ccf6e25d9d6d06bbd06ca4d707e89ed646022",
+      "sha256": "ffe41e3487fb4832f059a0fc94de5e83e64b3b9a967ded8f117788e87b5004a5",
       "requiredPermissions": [
         "reports:read"
       ]
@@ -1523,7 +1529,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/gestionar-reservaciones": {
-      "sha256": "21ef64baa0151719f14ffc43db52dfbb83aabb10769d4a6d7570e4c4567e21be",
+      "sha256": "0ddc414bdc1b84062278289aa7eec4d4ff63250a37d9a456508382c4bc4a0d4c",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -2487,7 +2493,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "b3034e0f2785a8a2a8b750e14678f30250a71f7763ed75620a15e0d2d1f1cf39",
+      "sha256": "19765667000c8c1ee2988c2dd42d9e4d56207acbf487c951fc9c054280729ddf",
       "requiredPermissions": [
         "reservations:update"
       ],
@@ -2495,7 +2501,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/cancelar-o-reagendar-cita": {
-      "sha256": "e804540c094be63923806ea2fc1f97129ba2ff34e88f4a205e4534e357cbea30",
+      "sha256": "25599ff8eadc181fc6ea2ad32ef43560917f9924e3c21d4f6fdb35f18f919a6d",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -2503,7 +2509,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/crear-cita": {
-      "sha256": "0b3c1ef4bf6edc9d605534a5d8b3f107c81c9f17c24a8835df5188568ebd93b0",
+      "sha256": "b11a348a69396c8675687b29d24697991c5425b21a3223d93e0d23ca468b846f",
       "requiredPermissions": [
         "reservations:create",
         "customers:read",

@@ -21,7 +21,11 @@ import { TIPO_AVISOS_SIN_COBRO } from './avisosSinCobro'
 const CATEGORY_TYPES: Record<EmailUnsubscribeCategory, NotificationType[]> = {
   INVENTORY: [NotificationType.LOW_INVENTORY],
   // D4: el resumen de «No asistió» por clase y los avisos que piden a una persona.
-  RESERVATIONS: [NotificationType.RESERVATION_NO_SHOW_SUMMARY, NotificationType.RESERVATION_NEEDS_REVIEW],
+  RESERVATIONS: [
+    NotificationType.RESERVATION_NO_SHOW_SUMMARY,
+    NotificationType.RESERVATION_NEEDS_REVIEW,
+    NotificationType.RESERVATION_ONLINE_TABLE,
+  ],
   // Global por persona (Staff.announcementEmailOptOutAt): no usa NotificationPreference.
   ANNOUNCEMENTS: [],
   // Plan Básico (17-nov): «Tu prueba termina» y «Tu prueba/Pro terminó» (avisos SIN cobro). El aviso de un cobro no se apaga.
@@ -35,6 +39,7 @@ const DEFAULT_CHANNELS: Partial<Record<NotificationType, NotificationChannel[]>>
   [NotificationType.LOW_INVENTORY]: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
   [NotificationType.RESERVATION_NO_SHOW_SUMMARY]: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
   [NotificationType.RESERVATION_NEEDS_REVIEW]: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
+  [NotificationType.RESERVATION_ONLINE_TABLE]: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
   [TIPO_AVISOS_SIN_COBRO]: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
 }
 

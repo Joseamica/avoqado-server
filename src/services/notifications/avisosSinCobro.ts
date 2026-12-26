@@ -14,8 +14,11 @@ export const TIPO_AVISOS_SIN_COBRO = NotificationType.SUBSCRIPTION_CANCELLED
 
 export const MENSAJE_TIPO_RESERVADO = 'Ese tipo de aviso lo reserva Avoqado para los avisos de tu plan; elige otro tipo.'
 
-/** Los canales con que nace una fila de preferencia: los que se dieron, o `[IN_APP, EMAIL]` si es de este tipo y no se dieron. */
+/** También nacen con correo: el panel enseña su «Correo» prendido y su interruptor sólo manda `enabled` (hz:dfe25992:D34). */
+const NACEN_CON_CORREO: NotificationType[] = [TIPO_AVISOS_SIN_COBRO, NotificationType.RESERVATION_ONLINE_TABLE]
+
+/** Los canales con que nace una fila de preferencia: los que se dieron, o `[IN_APP, EMAIL]` si es de esos tipos y no se dieron. */
 export function canalesAlCrear(type: NotificationType, channels?: NotificationChannel[]): NotificationChannel[] | undefined {
   if (channels) return channels
-  return type === TIPO_AVISOS_SIN_COBRO ? [NotificationChannel.IN_APP, NotificationChannel.EMAIL] : undefined
+  return NACEN_CON_CORREO.includes(type) ? [NotificationChannel.IN_APP, NotificationChannel.EMAIL] : undefined
 }

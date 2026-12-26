@@ -616,9 +616,13 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
       },
     )
 
-    it('por pagar en línea: su página sigue como hoy, sin decir por qué no se cambia', async () => {
-      const c = await clasePagada({ status: 'PENDING', depositStatus: 'PENDING', depositPaidAt: null, depositProcessorRef: null })
-      expect((await suPagina(c)).reschedule).not.toHaveProperty('reason')
+    it.each([
+      ['por pagar', 'DEPOSIT_PENDING', { status: 'PENDING', depositStatus: 'PENDING', depositPaidAt: null, depositProcessorRef: null }],
+      ['con el pago en disputa', 'DEPOSIT_DISPUTED', { depositStatus: 'DISPUTED' }],
+    ] as const)('en línea y %s: no se cambia de clase, y su página lo dice antes (hz:0f02ba7c:D9)', async (_caso, reason, extra) => {
+      const c = await clasePagada(extra)
+      expect((await suPagina(c)).reschedule).toMatchObject({ allowed: false, reason })
+      await expect(cambiar(c.id)).rejects.toMatchObject({ statusCode: 409, code: 'DEPOSIT_NOT_SETTLED' })
     })
   })
 

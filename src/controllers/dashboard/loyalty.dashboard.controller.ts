@@ -19,6 +19,8 @@
 
 import { Request, Response } from 'express'
 import * as loyaltyService from '@/services/dashboard/loyalty.dashboard.service'
+import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
+import { cambiarLoGanado, leerLoGanado } from '@/services/loyalty/loGanado.service'
 import * as cardDesignService from '@/services/wallet/cardDesign.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { tieneVariasPartes } from '@/services/wallet/partesDelPremio'
@@ -74,6 +76,16 @@ export async function updateLoyaltyConfig(req: Request, res: Response) {
   const result = await loyaltyService.updateLoyaltyConfig(venueId, data, staffId)
 
   return res.status(200).json(result)
+}
+
+/** GET /api/dashboard/venues/:venueId/loyalty/earned — lo que las clientas ya ganaron y si se les deja usar (hz:39ee10e9:D2). */
+export async function getLoGanadoHandler(req: Request, res: Response) {
+  return res.status(200).json(await leerLoGanado(req.params.venueId))
+}
+
+/** PUT /api/dashboard/venues/:venueId/loyalty/earned — el dueño lo apaga o lo vuelve a prender, también sin el plan. */
+export async function updateLoGanadoHandler(req: Request, res: Response) {
+  return res.status(200).json(await cambiarLoGanado(req.params.venueId, req.body, (req as any).authContext?.userId))
 }
 
 /**
@@ -415,7 +427,7 @@ export async function redeemStampRewardHandler(req: Request, res: Response) {
 export async function getStampCardHandler(req: Request, res: Response) {
   const { venueId, customerId } = req.params
 
-  const [estado, pendientes, config] = await Promise.all([
+  const [estado, pendientes, config, conPlan] = await Promise.all([
     getStampCardStatus(venueId, customerId),
     prisma.stampReward.findMany({
       where: { venueId, customerId, status: 'PENDING' },
@@ -423,18 +435,25 @@ export async function getStampCardHandler(req: Request, res: Response) {
       orderBy: { createdAt: 'asc' },
     }),
     prisma.loyaltyConfig.findUnique({ where: { venueId } }),
+    venueHasFeatureAccess(venueId, 'LOYALTY_PROGRAM'),
   ])
 
   // `version` es la mitad del CAS del ajuste manual; `stampsEnabled` deja a la pantalla apagar el botón con su razón.
   const version = await contarVersionDeCartilla(estado.stampCardId)
   // hz:be99f328:D42: sólo la tarjeta de sellos; el interruptor de PUNTOS (`active`) no la apaga.
-  const stampsEnabled = config?.stampsEnabled === true
+  // hz:39ee10e9:D2 (founder, 25-dic): sin el plan nadie gana sellos (`false`), pero los premios ya ganados se dicen, salvo que el dueño ya
+  // no los acepte (`earnedRewardsOff`).
+  const stampsEnabled = conPlan && config?.stampsEnabled === true
+  const sinPremios = !conPlan && config?.earnedRewardsOff === true
 
   // hz:ca384958:D3: un combo sólo se canjea en la caja al cobrar. El panel lo dice en vez de ofrecer un «Aplicar»
   // que `redeemStampReward` va a rechazar (`STAMP_REWARD_ONLY_AT_CHECKOUT`). Campo nuevo y opcional.
-  const rewardsToClaim = pendientes.map(({ parts, ...premio }) => ({ ...premio, onlyAtCheckout: tieneVariasPartes(parts) }))
+  const rewardsToClaim = (sinPremios ? [] : pendientes).map(({ parts, ...premio }) => ({
+    ...premio,
+    onlyAtCheckout: tieneVariasPartes(parts),
+  }))
 
-  return res.status(200).json({ ...estado, version, stampsEnabled, rewardsToClaim })
+  return res.status(200).json({ ...estado, ...(sinPremios ? { pendingRewards: 0 } : {}), version, stampsEnabled, rewardsToClaim })
 }
 
 /**

@@ -2945,7 +2945,7 @@ describe('Reservation Dashboard Service', () => {
 
         await expect(
           updateReservation(VENUE_ID, existing.id, { guestName: 'No debe escribirse' }, DASHBOARD_WRITE, STAFF_ID),
-        ).rejects.toThrow(/duracion no coincide/i)
+        ).rejects.toThrow(/duración no coincide/i)
         expect(prismaMock.reservation.update).not.toHaveBeenCalled()
       })
 
@@ -2973,7 +2973,7 @@ describe('Reservation Dashboard Service', () => {
         if (allowed) {
           await expect(operation).resolves.toBeDefined()
         } else {
-          await expect(operation).rejects.toThrow(/duracion no coincide/i)
+          await expect(operation).rejects.toThrow(/duración no coincide/i)
           expect(prismaMock.reservation.update).not.toHaveBeenCalled()
         }
       })
@@ -3498,7 +3498,7 @@ describe('Reservation Dashboard Service', () => {
 
     it('should throw NotFoundError for nonexistent reservation', async () => {
       ;(appointmentSlotHoldService.lockReservationForReschedule as jest.Mock).mockRejectedValue(
-        new NotFoundError('Reservacion no encontrada'),
+        new NotFoundError('Reservación no encontrada'),
       )
 
       await expect(updateReservation(VENUE_ID, 'nonexistent', { guestName: 'New' }, DASHBOARD_WRITE, STAFF_ID)).rejects.toThrow(
@@ -4596,7 +4596,7 @@ describe('Reservation Dashboard Service', () => {
       it('un lugar que el mapa no ofrece → 400', async () => {
         preparar({ reserva: { partySize: 1, spotIds: ['0-0'] } })
         const err = await fallo({ newSpotIds: ['0-1'] })
-        expect(err.message).toBe('Lugar "0-1" no es valido')
+        expect(err.message).toBe('Lugar "0-1" no es válido')
         sinEscribir()
       })
 
@@ -5429,7 +5429,7 @@ describe('rescheduleAppointmentReservation', () => {
         rescheduledBy: 'CUSTOMER',
         writeOrigin: 'PUBLIC',
       }),
-    ).rejects.toMatchObject({ statusCode: 409, message: 'Mesa tiene conflicto con reservacion RES-OTHER' })
+    ).rejects.toMatchObject({ statusCode: 409, message: 'Mesa tiene conflicto con reservación RES-OTHER' })
 
     expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(1)
     // The overlap predicate is a nested Prisma.sql fragment (reservationOverlapSql), hence the

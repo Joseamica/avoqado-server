@@ -153,7 +153,7 @@ const ajustes = (cancelacion: Record<string, unknown> = {}) => ({
   },
 })
 
-const noExiste = () => new NotFoundError('Reservacion no encontrada')
+const noExiste = () => new NotFoundError('Reservación no encontrada')
 
 function llamar(
   handler: (req: any, res: any, next: any) => Promise<unknown>,
@@ -218,6 +218,30 @@ afterEach(() => {
   jest.useRealTimers()
   leerLaReserva.mockRestore()
   cancelarLaReserva.mockRestore()
+})
+
+// Son los mismos rechazos de `rescheduleClassReservation` (`DEPOSIT_NOT_SETTLED`): la página no ofrece lo que al final se le niega.
+describe('hz:0f02ba7c:D9 · «Cambiar horario» de lo que se paga al reservar en línea', () => {
+  it.each([
+    [
+      'una clase sin pagar',
+      { classSessionId: 'clase-1', depositStatus: 'PENDING', status: 'PENDING' },
+      { allowed: false, reason: 'DEPOSIT_PENDING' },
+    ],
+    [
+      'una clase con el pago en disputa',
+      { classSessionId: 'clase-1', depositStatus: 'DISPUTED' },
+      { allowed: false, reason: 'DEPOSIT_DISPUTED' },
+    ],
+    ['una clase pagada', { classSessionId: 'clase-1', depositStatus: 'PAID' }, { allowed: true }],
+    ['una cita con el pago en disputa', { depositStatus: 'DISPUTED' }, { allowed: true }],
+  ])('%s', async (_caso, reserva, esperado) => {
+    leerLaReserva.mockResolvedValueOnce(reservaReal(reserva))
+    const { res, promesa } = llamar(publicController.getReservation)
+    await promesa
+    const { allowed, reason } = comoJson(res.json.mock.calls[0][0]).reschedule
+    expect({ allowed, ...(reason && { reason }) }).toEqual(esperado)
+  })
 })
 
 describe('D7 · GET de la liga de la clienta con una cita por pagar', () => {

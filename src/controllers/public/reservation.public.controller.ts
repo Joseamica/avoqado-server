@@ -61,6 +61,7 @@ import {
   rechazarCambioSiEmpezo,
 } from '@/services/reservation/preguntaDelAnticipo'
 import { avisarCitaConfirmada } from '@/services/reservation/avisoDeCitaConfirmada'
+import { avisarMesaEnLinea } from '@/services/reservation/avisoDeMesaEnLinea'
 import { ligaDeLaReserva } from '@/services/reservation/avisosDeClase'
 import { lockClassSession, sumOccupiedSeats } from '@/services/reservation/classBooking.service'
 import {
@@ -295,8 +296,8 @@ export function cobroDeLaCita(e: {
       // prepago que no cabe. Un depósito configurado así sin tope sigue rechazándose como antes.
       if (centavos < e.limitesCentavos.min && tope(deposito.amount).lt(deposito.amount))
         return resultado('EN_EL_LOCAL', new Prisma.Decimal(0), sinDepositos)
-      if (centavos < e.limitesCentavos.min) throw new BadRequestError('El deposito es menor al minimo permitido por Stripe')
-      if (centavos > e.limitesCentavos.max) throw new BadRequestError('El deposito excede el maximo permitido por transaccion')
+      if (centavos < e.limitesCentavos.min) throw new BadRequestError('El depósito es menor al mínimo permitido por Stripe')
+      if (centavos > e.limitesCentavos.max) throw new BadRequestError('El depósito excede el máximo permitido por transacción')
       // r3 #1: el alta guarda ESTE monto fijo, no vuelve a sacar el % de un precio que la dueña pudo cambiar después de validarlo.
       return resultado('EN_LINEA', hoy, {
         ...depositos,
@@ -1073,7 +1074,7 @@ export async function createReservation(req: Request, res: Response, next: NextF
         throw new UnauthorizedError(
           wantsCredits && !settings.publicBooking.requireAccount
             ? 'Inicia sesión para pagar con tus créditos.'
-            : 'Este negocio requiere iniciar sesion para reservar.',
+            : 'Este negocio requiere iniciar sesión para reservar.',
           'CUSTOMER_AUTH_REQUIRED',
         )
       }
@@ -1100,7 +1101,7 @@ export async function createReservation(req: Request, res: Response, next: NextF
 
     // Validate required fields based on config
     if (settings.publicBooking.requirePhone && !req.body.guestPhone) {
-      throw new BadRequestError('El telefono es requerido')
+      throw new BadRequestError('El teléfono es requerido')
     }
     if (settings.publicBooking.requireEmail && !req.body.guestEmail) {
       throw new BadRequestError('El email es requerido')
@@ -1149,7 +1150,7 @@ export async function createReservation(req: Request, res: Response, next: NextF
         select: { id: true, type: true, duration: true, durationMinutes: true },
       })
       if (products.length !== incomingProductIds.length) {
-        throw new BadRequestError('Uno o mas productos no pertenecen a esta sucursal')
+        throw new BadRequestError('Uno o más productos no pertenecen a esta sucursal')
       }
       if (products.some(p => p.type === 'CLASS')) {
         throw new BadRequestError('Los productos de tipo clase usan classSessionId, no productIds')
@@ -1290,10 +1291,10 @@ export async function createReservation(req: Request, res: Response, next: NextF
         const stripeAmount = toStripeAmount(new Prisma.Decimal(reservation.upfrontAmount))
         const bounds = getStripeChargeBounds()
         if (stripeAmount < bounds.min) {
-          throw new BadRequestError('El monto es menor al minimo permitido por Stripe')
+          throw new BadRequestError('El monto es menor al mínimo permitido por Stripe')
         }
         if (stripeAmount > bounds.max) {
-          throw new BadRequestError('El monto excede el maximo permitido por transaccion')
+          throw new BadRequestError('El monto excede el máximo permitido por transacción')
         }
         checkoutUrl = await pedirLigaDeLaReserva({
           reserva: reservation,
@@ -1667,6 +1668,10 @@ export async function createReservation(req: Request, res: Response, next: NextF
       }
     }
 
+    // hz:dfe25992:D34: el negocio se entera de su reserva de mesa. Sin esperarlo; con depósito, el aviso sale al pagarse. Antes de
+    // cualquier otra espera: su liga ya sirve, y un cambio suyo no debe formarse primero.
+    void avisarMesaEnLinea(reservation.id, { tipo: 'NUEVA' })
+
     // Burn the slot hold now that the reservation exists. Best-effort —
     // failures are logged but do not poison the committed booking response.
     await finalizeReservationSideEffects()
@@ -2000,8 +2005,8 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
         select: { assignedStaff: { select: { firstName: true, lastName: true } } },
       })
     : null
-  // hz:0e9fdf20:D1: por qué el anticipo que pidió el personal no la deja cambiar (los mismos rechazos del cambio). Con una devolución,
-  // tampoco lo que se pagó al reservar (hz:0e9fdf20:D4).
+  // hz:0e9fdf20:D1: por qué el anticipo no la deja cambiar (los mismos rechazos del cambio), lo haya pedido el personal o sea lo que se
+  // paga al reservar (hz:0e9fdf20:D4 y hz:0f02ba7c:D9).
   const empezo = await empezoConAnticipo(
     prisma,
     { venueId: reservation.venueId, reservationId: reservation.id },
@@ -2014,9 +2019,11 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
       ? null
       : reservation.refundStatus
         ? 'DEPOSIT_REFUNDED'
-        : reservation.depositRequestedAt && reservation.depositStatus === 'PENDING'
+        : reservation.depositStatus === 'PENDING'
           ? 'DEPOSIT_PENDING'
-          : null
+          : reservation.depositStatus === 'DISPUTED'
+            ? 'DEPOSIT_DISPUTED'
+            : null
 
   return {
     confirmationCode: reservation.confirmationCode,
@@ -2627,6 +2634,8 @@ async function cancelarDesdeLaLiga(
     return respuestaDeYaCancelada(cancelled, await clasesDevueltas(reservation, cancelled.cancelledAt ?? decididaEn))
   }
 
+  void avisarMesaEnLinea(reservation.id, { tipo: 'CANCELADA' })
+
   // Fire the cancellation email best-effort. Customer already has the API
   // response confirming the cancel succeeded — a mail failure shouldn't
   // change that contract.
@@ -2731,7 +2740,7 @@ export async function createClassReservation(
       const session = await lockClassSession(tx, venueId, body.classSessionId)
 
       if (session.status !== 'SCHEDULED') {
-        throw new BadRequestError('Esta sesion de clase ya no acepta reservaciones')
+        throw new BadRequestError('Esta sesión de clase ya no acepta reservaciones')
       }
 
       // hz:79185340:D6 (Codex código r2 H3): la hora que vio la clienta, bajo el candado de la clase y antes de apartar o canjear, como
@@ -2764,16 +2773,16 @@ export async function createClassReservation(
         select: { type: true, active: true, layoutConfig: true, requireCreditForBooking: true, price: true, upfrontPolicy: true },
       })
       if (!product || product.type !== 'CLASS') {
-        throw new BadRequestError('El producto asociado no es una clase valida')
+        throw new BadRequestError('El producto asociado no es una clase válida')
       }
       if (!product.active) {
-        throw new BadRequestError('Este servicio ya no esta disponible')
+        throw new BadRequestError('Este servicio ya no está disponible')
       }
 
       // Block booking if product requires credit and none provided
       if (product.requireCreditForBooking && !body.creditItemBalanceId) {
         throw new BadRequestError(
-          'Este servicio requiere un credito para reservar. Compra un paquete de creditos primero.',
+          'Este servicio requiere un crédito para reservar. Compra un paquete de créditos primero.',
           'CREDIT_REQUIRED_FOR_BOOKING',
         )
       }
@@ -2829,7 +2838,7 @@ export async function createClassReservation(
 
         for (const spotId of requestedSpotIds) {
           if (!validSpotIds.has(spotId)) {
-            throw new BadRequestError(`Lugar "${spotId}" no es valido`)
+            throw new BadRequestError(`Lugar "${spotId}" no es válido`)
           }
         }
 
@@ -2856,8 +2865,8 @@ export async function createClassReservation(
       if (requiresUpfrontCash) {
         const centavos = toStripeAmount(new Prisma.Decimal(cashPrice * requestedPartySize))
         const limites = getStripeChargeBounds()
-        if (centavos < limites.min) throw new BadRequestError('El monto es menor al minimo permitido por Stripe')
-        if (centavos > limites.max) throw new BadRequestError('El monto excede el maximo permitido por transaccion')
+        if (centavos < limites.min) throw new BadRequestError('El monto es menor al mínimo permitido por Stripe')
+        if (centavos > limites.max) throw new BadRequestError('El monto excede el máximo permitido por transacción')
         // hz:0e9fdf20:D4: como la cita: si el precio cambió con la página abierta, se le avisa y no se aparta nada.
         revisarLoQueVio(body, { ...laClaseCompleta, forma: 'EN_LINEA' }, 'Revisa el importe y vuelve a confirmar tu reserva.')
       }
@@ -3078,7 +3087,7 @@ export async function createHold(req: Request, res: Response, next: NextFunction
     const startsAt = new Date(body.startsAt)
     const endsAt = new Date(body.endsAt)
     if (Number.isNaN(startsAt.getTime()) || Number.isNaN(endsAt.getTime())) {
-      throw new BadRequestError('Fechas invalidas')
+      throw new BadRequestError('Fechas inválidas')
     }
     if (endsAt <= startsAt) {
       throw new BadRequestError('endsAt debe ser posterior a startsAt')
@@ -3105,7 +3114,7 @@ export async function createHold(req: Request, res: Response, next: NextFunction
         select: { id: true, type: true },
       })
       if (products.length !== productIds.length) {
-        throw new BadRequestError('Uno o mas productos no pertenecen a esta sucursal')
+        throw new BadRequestError('Uno o más productos no pertenecen a esta sucursal')
       }
       if (products.some(p => p.type === 'CLASS')) {
         throw new BadRequestError('Los productos de tipo clase requieren classSessionId, no productIds')
@@ -3118,7 +3127,7 @@ export async function createHold(req: Request, res: Response, next: NextFunction
         select: { id: true },
       })
       if (!session) {
-        throw new NotFoundError('La sesion de clase no existe en esta sucursal')
+        throw new NotFoundError('La sesión de clase no existe en esta sucursal')
       }
     }
 
@@ -3265,7 +3274,7 @@ export async function validateHoldForReservation(args: {
     select: { id: true, startsAt: true, endsAt: true },
   })
   if (!hold) {
-    throw new ConflictError('Tu reserva temporal expiro. Selecciona el horario de nuevo.')
+    throw new ConflictError('Tu reserva temporal expiró. Selecciona el horario de nuevo.')
   }
   // Sanity: the hold must cover the same slot the customer is now booking.
   if (hold.startsAt.getTime() !== args.startsAt.getTime() || hold.endsAt.getTime() !== args.endsAt.getTime()) {
