@@ -99,7 +99,7 @@ export interface ReembolsoDeLiga extends DetalleDeLiga {
  * Todo lo que se revisa antes de mover dinero, sin escribir nada: el ensayo completo de `issueRefund` y lo que Stripe ya devolvió por
  * fuera. Sin `devolucionesVistas` (la vista previa del MCP) no se comparan: se dicen las que hay.
  */
-async function revisar(
+async function revisarReembolsoDeLiga(
   cobro: Cobro,
   i: Omit<ReembolsoDeLiga, 'idempotencyKey' | 'devolucionesVistas'> & { devolucionesVistas?: string[] },
 ) {
@@ -144,7 +144,7 @@ async function revisar(
 export async function vistaPreviaDeLiga(i: Omit<ReembolsoDeLiga, 'idempotencyKey' | 'devolucionesVistas'>) {
   const cobro = await buscarCobro(i.venueId, i.paymentId)
   if (!cobro) throw new NotFoundError('Pago no encontrado')
-  const { amountCents, quedanCents, devolucionesVistas } = await revisar(cobro, i)
+  const { amountCents, quedanCents, devolucionesVistas } = await revisarReembolsoDeLiga(cobro, i)
   return { amountCents, quedanCents, devolucionesVistas, last4: ultimos4(cobro) }
 }
 
@@ -181,7 +181,7 @@ export async function reembolsarLigaALaTarjeta(i: ReembolsoDeLiga): Promise<Card
   let id: string
   let amountCents: number
   try {
-    const revisado = await revisar(cobro, { ...i, note })
+    const revisado = await revisarReembolsoDeLiga(cobro, { ...i, note })
     const { merchantSnapshot } = revisado
     amountCents = revisado.amountCents
     id = await prisma.$transaction(async tx => {
