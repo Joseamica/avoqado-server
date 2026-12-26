@@ -28,8 +28,8 @@ const ACCION = { RawMaterial: 'STOCK_ADJUSTED', Product: 'PRODUCT_STOCK_ADJUSTED
 
 /**
  * Pregunta si ya hay uno igual y anota éste. Cada ajuste a mano es UNA fila de la bitácora, en su misma transacción, y sólo se compara contra
- * esas filas (`manual`). Los movimientos no sirven: una salida escribe uno por lote, su referencia la escribe la persona y un conteo del POS
- * se ve igual (Codex código r5 #1 a #4).
+ * esas filas (`manualAdjustment`). Los movimientos no sirven: una salida escribe uno por lote, su referencia la escribe la persona y un conteo
+ * del POS se ve igual (Codex código r5 #1 a #4).
  */
 export async function anotarAjusteAMano(
   tx: Prisma.TransactionClient,
@@ -46,7 +46,7 @@ export async function anotarAjusteAMano(
         entityId,
         action,
         createdAt: { gt: desde() },
-        AND: Object.entries({ manual: true, type, quantity }).map(([dato, equals]) => ({ data: { path: [dato], equals } })),
+        AND: Object.entries({ manualAdjustment: true, type, quantity }).map(([dato, equals]) => ({ data: { path: [dato], equals } })),
       },
       ...RECIENTES,
       select: { id: true, createdAt: true, staffId: true },
@@ -57,7 +57,7 @@ export async function anotarAjusteAMano(
       a,
     )
   }
-  const actor = normalizeLegacyActivityActor(a.staffId, { name, quantity, type, manual: true })
+  const actor = normalizeLegacyActivityActor(a.staffId, { name, quantity, type, manualAdjustment: true })
   await tx.activityLog.create({ data: { ...actor, venueId, action, entity, entityId } })
 }
 
