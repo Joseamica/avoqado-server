@@ -4425,7 +4425,7 @@ export async function sendPaymentLinkReceiptEmail(shortCode: string, sessionId: 
   const nombres =
     comprobante && (comprobante.ordenDelRecibo === undefined || comprobante.ordenDelRecibo === payment.orderId) ? comprobante.totales : null
 
-  await emailService.sendReceiptEmail(email, {
+  const enviado = await emailService.sendReceiptEmail(email, {
     venueName: payment.venue.name,
     receiptUrl,
     receiptNumber,
@@ -4446,6 +4446,8 @@ export async function sendPaymentLinkReceiptEmail(shortCode: string, sessionId: 
     paymentMethod,
     paymentDate: payment.createdAt.toISOString(),
   })
+  // 400 y no 500: la página de pago cambia los 500 por un texto genérico, y aquí el cliente sí puede corregir su correo (hz:828283a6:D10).
+  if (!enviado) throw new BadRequestError('No se pudo enviar el recibo. Revisa el correo e intenta de nuevo.')
 
   return { sent: true }
 }
