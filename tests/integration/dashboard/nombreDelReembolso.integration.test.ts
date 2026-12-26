@@ -122,7 +122,11 @@ describe('El nombre de un reembolso es el de su cobro (hz:801a9cf9:D6)', () => {
   })
 
   it('devuelto por transferencia, no dice el nombre del cobro: el dinero salió por otro lado', async () => {
-    const { order, pago } = await cobrar(OTRA_TERMINAL)
+    // Un vale sí puede devolverse por otro medio; una tarjeta, nunca (`sePuedeEscogerComoDevolver`).
+    const tarjeta = await cobrar(OTRA_TERMINAL)
+    await expect(reembolsar(tarjeta.pago.id, { refundMethod: 'BANK_TRANSFER' })).rejects.toThrow('mismo medio')
+    const { order, pago } = await cobrar('Vale')
+    await prisma.payment.update({ where: { id: pago.id }, data: { tenderLabel: 'Vale' } })
     const refundId = await reembolsar(pago.id, { refundMethod: 'BANK_TRANSFER' })
 
     expect((await prisma.payment.findUniqueOrThrow({ where: { id: refundId } })).method).toBe('BANK_TRANSFER')
