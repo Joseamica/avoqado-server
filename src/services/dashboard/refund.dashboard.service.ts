@@ -1454,678 +1454,550 @@ export async function writeRefundInTx(
   }
 }
 
-export async function issueRefund(input: IssueRefundInput): Promise<IssueRefundResult> {
-  if (input.idempotencyKey !== undefined && !/^[A-Za-z0-9_-]{8,64}$/.test(input.idempotencyKey)) {
-    throw new BadRequestError('La llave de idempotencia debe tener de 8 a 64 caracteres alfanuméricos, guiones o guiones bajos')
-  }
-  // hz:433063d4:D18: «Devolver paquete» va por su importe, todo venta, por el renglón del paquete. Sin función no es la puerta: un cuerpo
-  // HTTP copiado nunca la trae.
-  if (input.paquete) {
-    const p = input.paquete
-    if (
-      typeof p.bajoCandado !== 'function' ||
-      !esCantidadPositivaEnCentavos(p.amountCents) ||
-      !Array.isArray(p.devolucionesDelFolioVistas) ||
-      (input.items?.length ?? 0) > 0 ||
-      input.tipRefundCents !== undefined ||
-      (input.amount !== undefined && input.amount !== p.amountCents)
-    ) {
-      throw new BadRequestError('«Devolver paquete» va por su importe, sin productos ni propina.')
-    }
-  }
-  // Saldo a favor (spec §5.5, Codex r2 h1): la huella NO lleva a la cajera. Si la app muere tras el commit y reenvía OTRA cajera con la
-  // misma llave, se reconoce el reembolso original (que conserva a quien lo hizo) en vez de responder IDEMPOTENCY_KEY_REUSED. Fuera del
-  // saldo a favor sigue como siempre. `abonar` (una función) no entra al JSON; `customerId` sí: otra clienta no es repetición.
-  // 🔴 D5 (Codex servidor r3 #4): tampoco `permisoConcedido`. Lo añade la autorización (no es la operación): con él en la huella, una
-  // devolución guardada antes de que existiera perdía su acuse al reintentarse (409 en vez del reembolso ya hecho).
-  const requestHash = input.idempotencyKey
-    ? operationHash({
-        ...input,
-        idempotencyKey: undefined,
-        permisoConcedido: undefined,
-        ...(input.aSaldoAFavor ? { staffId: undefined } : {}),
-      })
-    : null
-  const existingAttempt = async (db: Pick<Prisma.TransactionClient, 'payment'>): Promise<IssueRefundResult | null> => {
-    if (!input.idempotencyKey) return null
-    const previous = await db.payment.findUnique({
-      where: { venueId_idempotencyKey: { venueId: input.venueId, idempotencyKey: input.idempotencyKey } },
-      select: { id: true, type: true, amount: true, tipAmount: true, processorData: true },
-    })
-    if (!previous) return null
-    const data = asRecord(previous.processorData)
-    if (
-      previous.type !== PaymentType.REFUND ||
-      data.originalPaymentId !== input.paymentId ||
-      data.idempotencyRequestHash !== requestHash ||
-      !Number.isSafeInteger(data.remainingAfterCents)
-    ) {
-      throw new ConflictError('La llave de idempotencia ya pertenece a otra operación', 'IDEMPOTENCY_KEY_REUSED')
-    }
-    return {
-      refundId: previous.id,
-      originalPaymentId: input.paymentId,
-      amount: centsToNumber(-toCents(previous.amount) - toCents(previous.tipAmount)),
-      remainingRefundable: centsToNumber(data.remainingAfterCents as number),
-      status: 'COMPLETED',
-    }
-  }
-  const previous = await existingAttempt(prisma)
-  if (previous) return previous
+/** Lo que `issueRefund` leyó y comprobó ANTES de la transacción, para devolver un cobro dentro de ella. */
+interface AntesDeDevolver {
+  hasItems: boolean
+  requestHash: string | null
+  originalOrder: { orderId: string | null; processorId: string | null }
+  raizPrevista: string | null
+  existingAttempt: (db: Pick<Prisma.TransactionClient, 'payment'>) => Promise<IssueRefundResult | null>
+}
 
-  if (input.amount !== undefined && !esCantidadPositivaEnCentavos(input.amount)) {
-    throw new BadRequestError('amount debe ser un entero seguro positivo expresado en centavos')
+/** Devuelve UN cobro: candados → llave → reglas → importe → turno, fila y efectos encolados, todo en la transacción de quien llama. */
+async function devolverUnCobroEnTx(
+  tx: TxConReintento,
+  input: IssueRefundInput,
+  { hasItems, requestHash, originalOrder, raizPrevista, existingAttempt }: AntesDeDevolver,
+): Promise<RefundTransactionResult | { replayResult: IssueRefundResult }> {
+  // Saldo a favor: «primer-sobre» es SIEMPRE el primer candado de su transacción (S2), antes de Orders, Payments, sobres y turno.
+  if (input.aSaldoAFavor) await tomarCandadoPrimerSobreSiHaceFaltaEnTx(tx, input.venueId)
+  // … y la raíz (Codex plan r4 h2): tras las Orders (la del crédito trae su ascendencia, la de la raíz) y antes del cobro con crédito.
+  // Su respaldo vigente se mide bajo ese candado: lo que la raíz cobró menos lo que de verdad ya salió de ella.
+  let respaldo: { rootPaymentId: string; cents: number } | null = null
+  if (raizPrevista && originalOrder.orderId && raizPrevista < input.paymentId) {
+    if (!(await lockExistingOrderForPayment(tx, { venueId: input.venueId, orderId: originalOrder.orderId })))
+      throw refundAuthorityUnavailable()
+    respaldo = { rootPaymentId: raizPrevista, cents: await respaldoVigenteDeLaRaiz(tx, raizPrevista, input.venueId) }
   }
-  if (input.tipRefundCents !== undefined && !esCantidadNoNegativaEnCentavos(input.tipRefundCents)) {
-    throw new BadRequestError('tipRefundCents debe ser un entero seguro no negativo expresado en centavos')
-  }
-
-  if (input.refundMethod !== undefined && input.refundMethod !== 'CASH' && input.refundMethod !== 'BANK_TRANSFER') {
-    throw new BadRequestError('refundMethod debe ser CASH o BANK_TRANSFER')
-  }
-  if (input.aSaldoAFavor && input.refundMethod !== undefined) throw destinoEnConflicto()
-
-  logger.info('[REFUND.DASHBOARD] Issuing refund', {
+  const cobro = await bloquearCobroParaReembolso(tx, {
     venueId: input.venueId,
     paymentId: input.paymentId,
-    amount: input.amount,
-    itemCount: input.items?.length ?? 0,
-    restockCount: input.restockItemIds?.length ?? 0,
-    reason: input.reason,
+    expectedOrderId: originalOrder.orderId,
+    // M3: sólo la devolución a la tarjeta de Pedidos en línea se excluye a sí misma; nadie más se salta lo que ella apartó.
+    excludeCardRefundId: input.viaOnlineOrders ? input.excludeCardRefundId : undefined,
   })
-
-  if (!input.reason) {
-    throw new BadRequestError('Refund reason is required')
-  }
-
-  // Mutually-exclusive guard: either amount or items.
-  const hasItems = Array.isArray(input.items) && input.items.length > 0
-  if (!hasItems && !input.paquete && (!input.amount || input.amount <= 0)) {
-    throw new BadRequestError('Either amount (cents) or items[] is required')
-  }
-
-  // El pago original sólo revela la Order que debe tomar el primer candado. La
-  // fila Payment se vuelve a leer y valida bajo FOR UPDATE dentro de la tx.
-  const originalOrder = await prisma.payment.findFirst({
-    where: { id: input.paymentId, venueId: input.venueId },
-    select: { orderId: true, processorId: true, order: { select: { updatedAt: true } } },
+  // Same original-payment lock as every refund channel: the second caller sees the first commit.
+  const replayResult = await existingAttempt(tx)
+  if (replayResult) return { replayResult }
+  // hz:433063d4:D18: antes que cualquier otra regla (así una segunda confirmación nunca entra como «Devolver más»).
+  if (input.paquete)
+    await exigirDevolucionesVistasEnTx(tx, {
+      venueId: input.venueId,
+      orderId: cobro.original.orderId,
+      devolucionesDelFolioVistas: input.paquete.devolucionesDelFolioVistas,
+    })
+  // S10 (I1): lo que cambia entre el envío y el reenvío, ya con el cobro bloqueado y la llave reconocida.
+  await input.reglasBajoCandado?.(tx, cobro)
+  // Pedidos en línea fase 2: bajo el candado del cobro, el de Stripe de un pedido con tarjeta sólo sale por Pedidos en línea.
+  await assertCardRefundGoesThroughOnlineOrders(tx, {
+    venueId: input.venueId,
+    paymentId: input.paymentId,
+    viaOnlineOrders: input.viaOnlineOrders,
+    payment: { orderId: originalOrder.orderId, processorId: originalOrder.processorId ?? null },
   })
-  if (!originalOrder) throw new NotFoundError('Payment not found')
-  // Saldo a favor desde un crédito de cambio: su raíz se aparta ANTES que el cobro con crédito (Payments por id; el crédito nace después
-  // que su raíz). La pista se lee aquí y se vuelve a comprobar bajo los candados; el vínculo no cambia una vez escrito.
-  const raizPrevista = input.aSaldoAFavor
-    ? ((
-        await prisma.exchangeCreditLink.findFirst({
-          where: { venueId: input.venueId, creditPaymentId: input.paymentId },
-          select: { originPaymentId: true },
-        })
-      )?.originPaymentId ?? null)
+  const esCreditoDeCambio = isExchangeCreditTenderKind(cobro.original.tenderSystemKind)
+  // Saldo a favor: lo devuelto se abona al sobre, así que una raíz en tarjeta bancaria ya no bloquea (sí la de tarjeta de regalo).
+  const chain = esCreditoDeCambio
+    ? await chainRefundSemanticsInTx(tx, input.venueId, cobro.original.id, input.aSaldoAFavor ? 'STORE_CREDIT' : undefined)
     : null
+  // D5 (Codex servidor r3 #12): lo que esta entrada no admite se contesta con LA decisión que usó la autorización (mismo 400, mismo
+  // código y a dónde ir), con el medio tal como llegó y antes de cualquier otro rechazo de la cadena. Lo admitido lo decide el
+  // escritor (`writeRefundInTx`) con su propia llamada.
+  const decision = decidirDestinoDelReembolso({
+    entrada: ENTRADA_DEL_NUCLEO,
+    origen:
+      chain?.kind === 'INHERIT' && chain.money.salidaDeGaveta === true
+        ? 'CADENA_DE_MAQUINA'
+        : cobro.original.cashMachineRef
+          ? 'MAQUINA'
+          : 'ORDINARIO',
+    medio: input.aSaldoAFavor ? 'STORE_CREDIT' : input.refundMethod,
+    esCreditoDeCambio,
+    esPagadoEnLinea: isReservationPrepaymentTenderKind(cobro.original.tenderSystemKind),
+  })
+  if (!decision.admitido) throw errorDeNoAdmitido(decision)
+  if (chain?.kind === 'BLOCKED') throw chain.error
+  // También la raíz va ANTES del turno: el reverso de comisión la vuelve a tomar al congelarse.
+  if (chain?.kind === 'INHERIT') {
+    const root = await tx.payment.findFirst({
+      where: { venueId: input.venueId, id: chain.rootPaymentId },
+      select: { orderId: true },
+    })
+    if (!root?.orderId || !(await lockExistingOrderForPayment(tx, { venueId: input.venueId, orderId: root.orderId })))
+      throw refundAuthorityUnavailable()
+    if (input.aSaldoAFavor) {
+      // La raíz bajo los candados es la de la pista; si no hubo pista en orden (id mayor), se aparta aquí, tras el crédito.
+      if (respaldo && respaldo.rootPaymentId !== chain.rootPaymentId) throw refundAuthorityUnavailable()
+      respaldo ??= {
+        rootPaymentId: chain.rootPaymentId,
+        cents: await respaldoVigenteDeLaRaiz(tx, chain.rootPaymentId, input.venueId),
+      }
+    }
+  }
+  // Tarjetas de regalo (B1): los sobres del cobro se bloquean AQUÍ —Order → Payment → sobres → Shift—, antes de que el núcleo
+  // reclame el turno. Un canje en otra caja toma Order → sobres → Shift; al revés se abrazarían (40P01).
+  await bloquearSobresDelReembolsoEnTx(tx, {
+    venueId: input.venueId,
+    originalPaymentId: cobro.original.id,
+    original: { orderId: cobro.original.orderId, tenderSystemKind: cobro.original.tenderSystemKind },
+  })
+  const {
+    original,
+    existingRefunds,
+    alreadyRefundedCents,
+    refundedSalesCents,
+    refundedTipsCents,
+    unclassifiedPriorRefundCents,
+    remainingBeforeCents,
+  } = cobro
+  const classifiedRefundedCents = refundedSalesCents + refundedTipsCents
+  const totalOriginalCents = toCents(original.amount) + toCents(original.tipAmount)
+  const refundedItemsByOrderItemId = collectExistingRefundedItems(existingRefunds)
+  let refundCents = 0
+  const refundedItems: RefundedItemSnapshot[] = []
 
-  let result: RefundTransactionResult | { replayResult: IssueRefundResult }
-  try {
-    result = await withDeadlockRetry(
-      async tx => {
-        // Saldo a favor: «primer-sobre» es SIEMPRE el primer candado de su transacción (S2), antes de Orders, Payments, sobres y turno.
-        if (input.aSaldoAFavor) await tomarCandadoPrimerSobreSiHaceFaltaEnTx(tx, input.venueId)
-        // … y la raíz (Codex plan r4 h2): tras las Orders (la del crédito trae su ascendencia, la de la raíz) y antes del cobro con crédito.
-        // Su respaldo vigente se mide bajo ese candado: lo que la raíz cobró menos lo que de verdad ya salió de ella.
-        let respaldo: { rootPaymentId: string; cents: number } | null = null
-        if (raizPrevista && originalOrder.orderId && raizPrevista < input.paymentId) {
-          if (!(await lockExistingOrderForPayment(tx, { venueId: input.venueId, orderId: originalOrder.orderId })))
-            throw refundAuthorityUnavailable()
-          respaldo = { rootPaymentId: raizPrevista, cents: await respaldoVigenteDeLaRaiz(tx, raizPrevista, input.venueId) }
-        }
-        const cobro = await bloquearCobroParaReembolso(tx, {
-          venueId: input.venueId,
-          paymentId: input.paymentId,
-          expectedOrderId: originalOrder.orderId,
-          // M3: sólo la devolución a la tarjeta de Pedidos en línea se excluye a sí misma; nadie más se salta lo que ella apartó.
-          excludeCardRefundId: input.viaOnlineOrders ? input.excludeCardRefundId : undefined,
-        })
-        // Same original-payment lock as every refund channel: the second caller sees the first commit.
-        const replayResult = await existingAttempt(tx)
-        if (replayResult) return { replayResult }
-        // hz:433063d4:D18: antes que cualquier otra regla (así una segunda confirmación nunca entra como «Devolver más»).
-        if (input.paquete)
-          await exigirDevolucionesVistasEnTx(tx, {
-            venueId: input.venueId,
-            orderId: cobro.original.orderId,
-            devolucionesDelFolioVistas: input.paquete.devolucionesDelFolioVistas,
-          })
-        // S10 (I1): lo que cambia entre el envío y el reenvío, ya con el cobro bloqueado y la llave reconocida.
-        await input.reglasBajoCandado?.(tx, cobro)
-        // Pedidos en línea fase 2: bajo el candado del cobro, el de Stripe de un pedido con tarjeta sólo sale por Pedidos en línea.
-        await assertCardRefundGoesThroughOnlineOrders(tx, {
-          venueId: input.venueId,
-          paymentId: input.paymentId,
-          viaOnlineOrders: input.viaOnlineOrders,
-          payment: { orderId: originalOrder.orderId, processorId: originalOrder.processorId ?? null },
-        })
-        const esCreditoDeCambio = isExchangeCreditTenderKind(cobro.original.tenderSystemKind)
-        // Saldo a favor: lo devuelto se abona al sobre, así que una raíz en tarjeta bancaria ya no bloquea (sí la de tarjeta de regalo).
-        const chain = esCreditoDeCambio
-          ? await chainRefundSemanticsInTx(tx, input.venueId, cobro.original.id, input.aSaldoAFavor ? 'STORE_CREDIT' : undefined)
-          : null
-        // D5 (Codex servidor r3 #12): lo que esta entrada no admite se contesta con LA decisión que usó la autorización (mismo 400, mismo
-        // código y a dónde ir), con el medio tal como llegó y antes de cualquier otro rechazo de la cadena. Lo admitido lo decide el
-        // escritor (`writeRefundInTx`) con su propia llamada.
-        const decision = decidirDestinoDelReembolso({
-          entrada: ENTRADA_DEL_NUCLEO,
-          origen:
-            chain?.kind === 'INHERIT' && chain.money.salidaDeGaveta === true
-              ? 'CADENA_DE_MAQUINA'
-              : cobro.original.cashMachineRef
-                ? 'MAQUINA'
-                : 'ORDINARIO',
-          medio: input.aSaldoAFavor ? 'STORE_CREDIT' : input.refundMethod,
-          esCreditoDeCambio,
-          esPagadoEnLinea: isReservationPrepaymentTenderKind(cobro.original.tenderSystemKind),
-        })
-        if (!decision.admitido) throw errorDeNoAdmitido(decision)
-        if (chain?.kind === 'BLOCKED') throw chain.error
-        // También la raíz va ANTES del turno: el reverso de comisión la vuelve a tomar al congelarse.
-        if (chain?.kind === 'INHERIT') {
-          const root = await tx.payment.findFirst({
-            where: { venueId: input.venueId, id: chain.rootPaymentId },
-            select: { orderId: true },
-          })
-          if (!root?.orderId || !(await lockExistingOrderForPayment(tx, { venueId: input.venueId, orderId: root.orderId })))
-            throw refundAuthorityUnavailable()
-          if (input.aSaldoAFavor) {
-            // La raíz bajo los candados es la de la pista; si no hubo pista en orden (id mayor), se aparta aquí, tras el crédito.
-            if (respaldo && respaldo.rootPaymentId !== chain.rootPaymentId) throw refundAuthorityUnavailable()
-            respaldo ??= {
-              rootPaymentId: chain.rootPaymentId,
-              cents: await respaldoVigenteDeLaRaiz(tx, chain.rootPaymentId, input.venueId),
-            }
-          }
-        }
-        // Tarjetas de regalo (B1): los sobres del cobro se bloquean AQUÍ —Order → Payment → sobres → Shift—, antes de que el núcleo
-        // reclame el turno. Un canje en otra caja toma Order → sobres → Shift; al revés se abrazarían (40P01).
-        await bloquearSobresDelReembolsoEnTx(tx, {
-          venueId: input.venueId,
-          originalPaymentId: cobro.original.id,
-          original: { orderId: cobro.original.orderId, tenderSystemKind: cobro.original.tenderSystemKind },
-        })
-        const {
-          original,
-          existingRefunds,
-          alreadyRefundedCents,
-          refundedSalesCents,
-          refundedTipsCents,
-          unclassifiedPriorRefundCents,
-          remainingBeforeCents,
-        } = cobro
-        const classifiedRefundedCents = refundedSalesCents + refundedTipsCents
-        const totalOriginalCents = toCents(original.amount) + toCents(original.tipAmount)
-        const refundedItemsByOrderItemId = collectExistingRefundedItems(existingRefunds)
-        let refundCents = 0
-        const refundedItems: RefundedItemSnapshot[] = []
+  if (hasItems) {
+    const orderItemIds = input.items!.map(i => i.orderItemId)
+    const orderItems = await tx.orderItem.findMany({
+      where: { id: { in: orderItemIds }, orderId: original.orderId },
+      select: {
+        id: true,
+        productId: true,
+        productName: true,
+        quantity: true,
+        orderPromotionId: true,
+        creditPackId: true,
+      },
+    })
 
-        if (hasItems) {
-          const orderItemIds = input.items!.map(i => i.orderItemId)
-          const orderItems = await tx.orderItem.findMany({
-            where: { id: { in: orderItemIds }, orderId: original.orderId },
-            select: {
-              id: true,
-              productId: true,
-              productName: true,
-              quantity: true,
-              orderPromotionId: true,
-              creditPackId: true,
-            },
-          })
+    if (orderItems.length !== orderItemIds.length) {
+      throw new BadRequestError('One or more orderItemIds do not belong to this payment order')
+    }
+    // hz:433063d4:D18: el renglón de un paquete sólo sale por «Devolver paquete». Va antes de las demás revisiones (promoción,
+    // atribución, cantidades) para que el texto sea siempre el de la puerta.
+    if (orderItems.some(o => o.creditPackId)) throw errorDePaquete('PACK_MONEY_RESERVED')
+    // hz:4e5813dd:D4: lo que retiró la app lo registra su ajuste, también si todavía viene en camino.
+    const retirosDeLaApp = await retirosQueRegistraLaApp(tx, original)
+    if (orderItems.some(o => retirosDeLaApp.has(o.id))) {
+      throw new BadRequestError('Ese producto ya lo retiró la app: su descuento se registra solo.')
+    }
 
-          if (orderItems.length !== orderItemIds.length) {
-            throw new BadRequestError('One or more orderItemIds do not belong to this payment order')
-          }
-          // hz:433063d4:D18: el renglón de un paquete sólo sale por «Devolver paquete». Va antes de las demás revisiones (promoción,
-          // atribución, cantidades) para que el texto sea siempre el de la puerta.
-          if (orderItems.some(o => o.creditPackId)) throw errorDePaquete('PACK_MONEY_RESERVED')
-          // hz:4e5813dd:D4: lo que retiró la app lo registra su ajuste, también si todavía viene en camino.
-          const retirosDeLaApp = await retirosQueRegistraLaApp(tx, original)
-          if (orderItems.some(o => retirosDeLaApp.has(o.id))) {
-            throw new BadRequestError('Ese producto ya lo retiró la app: su descuento se registra solo.')
-          }
+    // C2 A-R1/A-R2: lo que cobró cada renglón (el mismo cargador que usan las pantallas), leído bajo el candado del cobro.
+    const cobrado = await leerDevolvibleDeLaOrden(tx, original.orderId, toCents(original.amount))
+    // Una promoción se reembolsa completa o nada: se evalúa contra TODAS las
+    // líneas de la orden, no sólo las seleccionadas.
+    assertRefundableLines(cobrado.renglones, orderItemIds)
+    // A-R3: si no se puede decir cuánto cobró cada artículo, no se adivina: se devuelve por importe. Nunca de más.
+    if (!cobrado.atribuible || orderItems.some(o => !cobrado.cobradoCents.has(o.id))) {
+      throw new BadRequestError(cobrado.motivo ?? NO_SE_PUEDE_POR_ARTICULOS.SIN_ARTICULO, 'REFUND_ITEMS_NOT_ATTRIBUTABLE')
+    }
+    // Ronda 1 (I1): lo ya devuelto de cada artículo se cuenta sobre TODA la orden —todas las devoluciones de todos sus cobros—, no
+    // sólo las de este cobro: en una cuenta dividida un artículo se devolvía una vez por COBRO. Sin candado nuevo: la Orden ya está
+    // bloqueada FOR UPDATE antes que el cobro (`bloquearCobroParaReembolso` → `lockExistingOrderForPayment`), así que ningún otro cobro
+    // de esta cuenta devuelve en medio. La lectura (con tope y sin filtro de `status`) es `refundedItemsOfOrder`; lo fija una prueba.
+    const devueltoEnLaOrden = await refundedItemsOfOrder(tx, input.venueId, original.orderId)
 
-          // C2 A-R1/A-R2: lo que cobró cada renglón (el mismo cargador que usan las pantallas), leído bajo el candado del cobro.
-          const cobrado = await leerDevolvibleDeLaOrden(tx, original.orderId, toCents(original.amount))
-          // Una promoción se reembolsa completa o nada: se evalúa contra TODAS las
-          // líneas de la orden, no sólo las seleccionadas.
-          assertRefundableLines(cobrado.renglones, orderItemIds)
-          // A-R3: si no se puede decir cuánto cobró cada artículo, no se adivina: se devuelve por importe. Nunca de más.
-          if (!cobrado.atribuible || orderItems.some(o => !cobrado.cobradoCents.has(o.id))) {
-            throw new BadRequestError(cobrado.motivo ?? NO_SE_PUEDE_POR_ARTICULOS.SIN_ARTICULO, 'REFUND_ITEMS_NOT_ATTRIBUTABLE')
-          }
-          // Ronda 1 (I1): lo ya devuelto de cada artículo se cuenta sobre TODA la orden —todas las devoluciones de todos sus cobros—, no
-          // sólo las de este cobro: en una cuenta dividida un artículo se devolvía una vez por COBRO. Sin candado nuevo: la Orden ya está
-          // bloqueada FOR UPDATE antes que el cobro (`bloquearCobroParaReembolso` → `lockExistingOrderForPayment`), así que ningún otro cobro
-          // de esta cuenta devuelve en medio. La lectura (con tope y sin filtro de `status`) es `refundedItemsOfOrder`; lo fija una prueba.
-          const devueltoEnLaOrden = await refundedItemsOfOrder(tx, input.venueId, original.orderId)
+    for (const req of input.items!) {
+      const orderItem = orderItems.find(o => o.id === req.orderItemId)!
+      const refundQty = req.quantity ?? orderItem.quantity
+      const yaEnLaOrden = devueltoEnLaOrden.get(orderItem.id)
+      const alreadyRefundedQty = yaEnLaOrden?.quantity ?? 0
+      const enEsteCobro = refundedItemsByOrderItemId.get(orderItem.id)
 
-          for (const req of input.items!) {
-            const orderItem = orderItems.find(o => o.id === req.orderItemId)!
-            const refundQty = req.quantity ?? orderItem.quantity
-            const yaEnLaOrden = devueltoEnLaOrden.get(orderItem.id)
-            const alreadyRefundedQty = yaEnLaOrden?.quantity ?? 0
-            const enEsteCobro = refundedItemsByOrderItemId.get(orderItem.id)
-
-            if (refundQty <= 0) {
-              throw new BadRequestError(`Invalid refund quantity ${refundQty} for item ${orderItem.id}`)
-            }
-            // D6 (hz:b315a89d:D6): piezas completas, porque `OrderItem.quantity` es entera. Con 0.5 se devolvía media pieza y quedaba media por
-            // devolver. Un artículo que ya traía una fracción guardada se devuelve como siempre: por importe volvería a deberse (D19).
-            if (!Number.isSafeInteger(refundQty) && !yaEnLaOrden?.traeFraccion && !enEsteCobro?.traeFraccion) {
-              throw new BadRequestError('Los productos se devuelven por piezas completas. Para devolver sólo una parte, hazlo por importe.')
-            }
-            if (refundQty > orderItem.quantity) {
-              throw new BadRequestError(`Invalid refund quantity ${refundQty} for item ${orderItem.id} (ordered ${orderItem.quantity})`)
-            }
-            assertPromotionLineFullQuantity(orderItem as any, refundQty)
-            if (alreadyRefundedQty + refundQty > orderItem.quantity) {
-              // Ronda 1 (I1): si lo que falta lo devolvió OTRO cobro de la misma cuenta, se dice así.
-              if (alreadyRefundedQty > (enEsteCobro?.quantity ?? 0)) {
-                const nombre = orderItem.productName ? ` («${orderItem.productName}»)` : ''
-                const quedan = Math.max(0, orderItem.quantity - alreadyRefundedQty)
-                throw new BadRequestError(
-                  `Este producto${nombre} ya se devolvió en otro cobro de la misma cuenta; quedan ${quedan} de ${orderItem.quantity} por devolver.`,
-                )
-              }
-              const nombre = orderItem.productName ? ` («${orderItem.productName}»)` : ''
-              throw new BadRequestError(
-                `No se pueden devolver ${refundQty} de este producto${nombre}: sólo quedan ${orderItem.quantity - alreadyRefundedQty} de ${orderItem.quantity} por devolver.`,
-              )
-            }
-
-            // A-R2: lo que cobraron las unidades devueltas (neto de su descuento y de su parte de los de la cuenta), no el bruto.
-            const lineChargedCents = cobrado.cobradoCents.get(orderItem.id)!
-            // Ronda 1 (I1, M3): y nunca más que lo cobrado del renglón menos lo ya devuelto de él en la orden (otro cobro, o una devolución
-            // bruta de antes de A, ya se llevó su parte). hz:28d26371:D3: con su parte del servicio en %.
-            const { productoCents: lineRefundCents, servicioCents } = devueltoDeLasPiezas({
-              cobradoCents: lineChargedCents,
-              servicioCents: cobrado.servicioCents.get(orderItem.id) ?? 0,
-              cantidad: orderItem.quantity,
-              desde: alreadyRefundedQty,
-              piezas: refundQty,
-              yaProductoCents: yaEnLaOrden?.amountCents ?? 0,
-              yaServicioCents: yaEnLaOrden?.serviceChargeCents ?? 0,
-            })
-            refundCents += lineRefundCents + servicioCents
-            refundedItems.push({
-              orderItemId: orderItem.id,
-              quantity: refundQty,
-              amountCents: lineRefundCents,
-              amount: centsToNumber(lineRefundCents),
-              ...(servicioCents > 0 ? { serviceChargeCents: servicioCents } : {}),
-              productName: orderItem.productName,
-              productId: orderItem.productId,
-              // A cuánto estaba el renglón al devolver: la comisión necesita saber si subió de precio después del cobro (`comisionPorRenglon.ts`).
-              lineChargedCents,
-              lineQuantity: orderItem.quantity,
-            })
-          }
-
-          // 🔴 La propina que el cajero eligió devolver («Incluir propina») va ENCIMA de los
-          // artículos: los artículos son venta y la propina va aparte, como en Square y Toast.
-          // Sin el campo, o con 0, el reembolso por artículos sigue siendo 100 % venta.
-          const propinaElegidaCents = input.tipRefundCents ?? 0
-          // Techo: la propina original menos la que YA CONSTA devuelta. Aplica siempre, también con
-          // históricos sin clasificar: ésos quizá fueron propina, pero la que consta seguro lo fue.
-          // La pantalla prometió un total: si ya no alcanza (otro reembolso en medio) se rechaza y se
-          // dice cuánta queda; recortarla en silencio cambiaría lo que el cajero autorizó.
-          const propinaRestanteCents = Math.max(0, toCents(original.tipAmount) - refundedTipsCents)
-          if (propinaElegidaCents > propinaRestanteCents) {
-            throw new BadRequestError(
-              `De este cobro quedan $${(propinaRestanteCents / 100).toFixed(2)} de propina por devolver; ` +
-                `se pidieron $${(propinaElegidaCents / 100).toFixed(2)}. Vuelve a abrir el reembolso.`,
-            )
-          }
-          refundCents += propinaElegidaCents
-        } else if (input.paquete) {
-          // hz:433063d4:D18 (c): por centavos, no por unidades. Cabe lo que le queda al renglón (su total menos lo ya devuelto de él en
-          // la cuenta), al cobro y a su venta; lo que no cabe, PACK_OVER_LINE con lo que sí.
-          const linea = await tx.orderItem.findFirst({
-            where: { id: input.paquete.orderItemId, orderId: original.orderId, creditPackId: { not: null } },
-            select: { id: true, total: true, productId: true, productName: true },
-          })
-          if (!linea) throw new NotFoundError('Este cobro no es de la cuenta del paquete')
-          const devueltoDelRenglon = (await refundedItemsOfOrder(tx, input.venueId, original.orderId)).get(linea.id)?.amountCents ?? 0
-          const quedaAlRenglon = toCents(linea.total) - devueltoDelRenglon
-          if (quedaAlRenglon <= 0) throw errorDePaquete('PACK_ALREADY_REFUNDED')
-          const quedaDeVenta = unclassifiedPriorRefundCents === 0 ? Math.max(0, toCents(original.amount) - refundedSalesCents) : Infinity
-          const cabe = Math.min(quedaAlRenglon, remainingBeforeCents, quedaDeVenta)
-          if (input.paquete.amountCents > cabe) throw errorDePaquete('PACK_OVER_LINE', { n: pesosSinSigno(cabe) })
-          refundCents = input.paquete.amountCents
-          // La cantidad la decide `writeRefundInTx` (la regla de la unidad).
-          refundedItems.push({
-            orderItemId: linea.id,
-            quantity: 1,
-            amountCents: refundCents,
-            amount: centsToNumber(refundCents),
-            productName: linea.productName,
-            productId: linea.productId,
-          })
-        } else {
-          await exigirImporteSinAjusteDeLaApp(tx, original)
-          refundCents = input.amount!
-        }
-
-        if (refundCents <= 0) {
-          throw new BadRequestError('El monto a devolver debe ser mayor que cero.')
-        }
-        if (refundCents > remainingBeforeCents) {
+      if (refundQty <= 0) {
+        throw new BadRequestError(`Invalid refund quantity ${refundQty} for item ${orderItem.id}`)
+      }
+      // D6 (hz:b315a89d:D6): piezas completas, porque `OrderItem.quantity` es entera. Con 0.5 se devolvía media pieza y quedaba media por
+      // devolver. Un artículo que ya traía una fracción guardada se devuelve como siempre: por importe volvería a deberse (D19).
+      if (!Number.isSafeInteger(refundQty) && !yaEnLaOrden?.traeFraccion && !enEsteCobro?.traeFraccion) {
+        throw new BadRequestError('Los productos se devuelven por piezas completas. Para devolver sólo una parte, hazlo por importe.')
+      }
+      if (refundQty > orderItem.quantity) {
+        throw new BadRequestError(`Invalid refund quantity ${refundQty} for item ${orderItem.id} (ordered ${orderItem.quantity})`)
+      }
+      assertPromotionLineFullQuantity(orderItem as any, refundQty)
+      if (alreadyRefundedQty + refundQty > orderItem.quantity) {
+        // Ronda 1 (I1): si lo que falta lo devolvió OTRO cobro de la misma cuenta, se dice así.
+        if (alreadyRefundedQty > (enEsteCobro?.quantity ?? 0)) {
+          const nombre = orderItem.productName ? ` («${orderItem.productName}»)` : ''
+          const quedan = Math.max(0, orderItem.quantity - alreadyRefundedQty)
           throw new BadRequestError(
-            `No se puede devolver $${centsToNumber(refundCents).toFixed(2)}: de este cobro sólo quedan $${centsToNumber(remainingBeforeCents).toFixed(2)} por devolver.`,
+            `Este producto${nombre} ya se devolvió en otro cobro de la misma cuenta; quedan ${quedan} de ${orderItem.quantity} por devolver.`,
           )
         }
-        // Saldo a favor desde la cadena (Codex plan r4 h2, r5 h1): si la terminal ya le devolvió la compra original a la tarjeta, dar saldo
-        // encima sería devolver dos veces. Nada se escribe: el rechazo va antes del turno, de la fila y del abono.
-        if (chain?.kind === 'INHERIT' && respaldo && refundCents > respaldo.cents) throw raizYaDevuelta(respaldo.cents)
-        // Saldo a favor: el medio de sistema resuelto con su revisión vigente; fuera del cajón y del banco, sin comercio.
-        const saldo: { tender: RefundMoneySemantics; customerId: string; abonar: AbonarSaldoAFavor } | null = input.aSaldoAFavor
-          ? {
-              tender: { ...(await resolveStoreCreditTenderInTx(tx, input.venueId)), merchantAccountId: null, source: PaymentSource.OTHER },
-              customerId: input.aSaldoAFavor.customerId,
-              abonar: input.aSaldoAFavor.abonar,
-            }
-          : null
+        const nombre = orderItem.productName ? ` («${orderItem.productName}»)` : ''
+        throw new BadRequestError(
+          `No se pueden devolver ${refundQty} de este producto${nombre}: sólo quedan ${orderItem.quantity - alreadyRefundedQty} de ${orderItem.quantity} por devolver.`,
+        )
+      }
 
-        // Split the refund between the original's sale portion (amount) and tip
-        // (tipAmount).
-        //   - Item-refunds are 100% sale plus the tip the caller chose (`tipRefundCents`,
-        //     validated against the remaining tip above).
-        //   - Amount-refunds with an explicit `tipRefundCents` start from the caller's
-        //     split (e.g. caller wants "refund only the sale, keep staff tip") and then
-        //     fit it into the components still available under this row lock.
-        //   - Otherwise, split proportionally to the original's sale/tip ratio so
-        //     shift reports and staff-tip balances stay consistent by default.
-        const originalAmountCents = toCents(original.amount)
-        const originalTipCents = toCents(original.tipAmount)
-        let tipRefundCents = 0
-        let salesRefundCents = refundCents
-
-        if (hasItems) {
-          tipRefundCents = input.tipRefundCents ?? 0
-          salesRefundCents = refundCents - tipRefundCents
-          if (unclassifiedPriorRefundCents === 0) {
-            const remainingSalesCents = Math.max(0, originalAmountCents - refundedSalesCents)
-            if (salesRefundCents > remainingSalesCents) {
-              throw new BadRequestError(
-                `No se puede devolver $${centsToNumber(salesRefundCents).toFixed(2)} de venta: de este cobro sólo quedan $${centsToNumber(remainingSalesCents).toFixed(2)} de venta por devolver.`,
-              )
-            }
-          }
-        } else if (!input.paquete) {
-          if (typeof input.tipRefundCents === 'number') {
-            // Explicit caller override.
-            if (input.tipRefundCents < 0) {
-              throw new BadRequestError('tipRefundCents must be >= 0')
-            }
-            if (input.tipRefundCents > refundCents) {
-              throw new BadRequestError(`tipRefundCents (${input.tipRefundCents}) exceeds total refund (${refundCents})`)
-            }
-            if (input.tipRefundCents > originalTipCents) {
-              throw new BadRequestError(`tipRefundCents (${input.tipRefundCents}) exceeds original tip (${originalTipCents})`)
-            }
-            tipRefundCents = input.tipRefundCents
-            salesRefundCents = refundCents - tipRefundCents
-            if (salesRefundCents > originalAmountCents) {
-              throw new BadRequestError(
-                `Sale portion of refund (${salesRefundCents}) exceeds original sale amount (${originalAmountCents})`,
-              )
-            }
-          } else if (originalTipCents > 0 && totalOriginalCents > 0) {
-            // Default: proportional split.
-            tipRefundCents = Math.round((refundCents * originalTipCents) / totalOriginalCents)
-            tipRefundCents = Math.min(tipRefundCents, originalTipCents)
-            salesRefundCents = refundCents - tipRefundCents
-          }
-        }
-
-        // Defensive (proportional path): sales side must also not exceed the
-        // original amount portion. Re-balance by pushing the excess to tip.
-        if (salesRefundCents > originalAmountCents && typeof input.tipRefundCents !== 'number' && !input.paquete) {
-          const excess = salesRefundCents - originalAmountCents
-          salesRefundCents -= excess
-          tipRefundCents += excess
-        }
-
-        if (!hasItems && !input.paquete && unclassifiedPriorRefundCents === 0) {
-          const requestedTipCents = tipRefundCents
-          // hz:433063d4:D18: en el reparto proporcional (sin propina pedida a mano) la venta restante es, a lo más, el tope del paquete;
-          // lo que no cabe sale como propina. Un reparto pedido a mano no se reacomoda: si pasa del tope lo rechaza `writeRefundInTx`.
-          const paqueteDeLaCuenta =
-            typeof input.tipRefundCents === 'number'
-              ? null
-              : await estadoDelPaqueteEnTx(tx, { venueId: input.venueId, orderId: original.orderId })
-          const reparto = ajustarRepartoAComponentesRestantes({
-            originalSalesCents: originalAmountCents,
-            originalTipsCents: originalTipCents,
-            refundedSalesCents,
-            refundedTipsCents,
-            refundCents,
-            requestedTipCents,
-            ...(paqueteDeLaCuenta ? { topeVentaCents: paqueteDeLaCuenta.topeCents } : {}),
-          })
-
-          // 🔴 UN REPARTO EXPLÍCITO ES UNA RESTRICCIÓN, NO UNA SUGERENCIA.
-          //
-          // Cuando el cajero desmarca «Incluir propina», Android e iOS mandan
-          // `tipRefundCents: 0` y la pantalla le promete que la propina del mesero queda
-          // intacta. Hasta el 2026-09-12 esa promesa se podía incumplir en silencio: el
-          // override se validaba contra el cobro ORIGINAL y luego se re-encajaba contra los
-          // componentes RESTANTES, que es lo correcto para el reparto proporcional y NO para
-          // uno pedido a mano. Con $100 + $20 de propina y $90 de venta ya devueltos, pedir
-          // $20 «sin tocar la propina» devolvía $10 de venta y **$10 de propina**, dejando
-          // sólo un `warn` que nadie lee. Lo encontró una auditoría (Codex gpt-6-astra).
-          //
-          // Ahora se rechaza y se dice cuánto SÍ cabe. Rechazar es ruidoso y se arregla en
-          // el mostrador; consumir una propina que alguien pidió respetar es silencioso y se
-          // descubre en la nómina del mesero.
-          //
-          // 🔴 EL RECHAZO ES DE LOS DOS LADOS — decisión del founder (2026-09-12) con la
-          // recomendación de una auditoría independiente (Codex gpt-6-astra) enfrente.
-          //
-          // La primera versión rechazaba sólo cuando el reparto factible tomaría MÁS propina de
-          // la pedida. El razonamiento era «tomar MENOS propina no puede perjudicar al mesero»,
-          // y era cierto — pero incompleto: perjudica al NEGOCIO. «Devuelve $20, todo de la
-          // propina» es una instrucción exacta, y sustituirla por consumo cambia en silencio lo
-          // que el cajero autorizó. El caso real es un reintento (pantalla lenta, red
-          // intermitente): el cliente se lleva $40 y el negocio pierde $20 sin que nadie lo vea.
-          //
-          // ⚠️ Lo que este guard NO cierra, para no prometer de más: si todavía queda propina
-          // suficiente, ese mismo reintento cabe y devuelve dos veces. Eso es falta de
-          // IDEMPOTENCIA —una llave por operación, como la que ya tiene el riel de la terminal—
-          // y es trabajo aparte. Aquí se cierra que el servidor mienta sobre el concepto.
-          if (typeof input.tipRefundCents === 'number' && reparto.tipRefundCents !== requestedTipCents) {
-            const enPesos = (centavos: number) => `$${(centavos / 100).toFixed(2)}`
-            // El mensaje termina en un toast de la tablet y lo acciona un cajero con el cliente
-            // enfrente: un «error» genérico lo único que consigue es que lo intente otra vez.
-            // Por eso dice qué se devolvió ya, cuándo, y qué SÍ cabe ahora.
-            const ultimo = existingRefunds.filter(r => r.status === TransactionStatus.COMPLETED).at(-1)
-            const cuando = ultimo ? ` (el último, el ${ultimo.createdAt.toLocaleDateString('es-MX')})` : ''
-            const yaDevuelto =
-              refundedSalesCents + refundedTipsCents > 0
-                ? `De este cobro ya se devolvieron ${enPesos(refundedSalesCents)} de consumo y ` +
-                  `${enPesos(refundedTipsCents)} de propina${cuando}. `
-                : ''
-            throw new BadRequestError(
-              yaDevuelto +
-                `Quedan ${enPesos(reparto.remainingSalesCents)} de consumo y ` +
-                `${enPesos(reparto.remainingTipsCents)} de propina sin devolver, así que no se ` +
-                `puede reembolsar ${enPesos(refundCents)} tomando ${enPesos(requestedTipCents)} ` +
-                `de propina. Revisa si ya lo devolviste antes; si no, ajusta el reparto.`,
-            )
-          }
-
-          if (reparto.tipRefundCents !== requestedTipCents) {
-            logger.warn('[REFUND.DASHBOARD] Refund split adjusted to remaining sale/tip components', {
-              venueId: input.venueId,
-              originalPaymentId: input.paymentId,
-              requestedTipCents,
-              feasibleTipCents: reparto.tipRefundCents,
-              remainingSalesCents: reparto.remainingSalesCents,
-              remainingTipsCents: reparto.remainingTipsCents,
-              refundCents,
-            })
-          }
-
-          salesRefundCents = reparto.salesRefundCents
-          tipRefundCents = reparto.tipRefundCents
-        }
-
-        if (unclassifiedPriorRefundCents > 0) {
-          logger.warn('[REFUND.DASHBOARD] Prior refund total has an unclassified sale/tip component; Shift attribution is pending', {
-            venueId: input.venueId,
-            originalPaymentId: input.paymentId,
-            alreadyRefundedCents,
-            classifiedRefundedCents,
-            unclassifiedPriorRefundCents,
-            refundCents,
-          })
-        }
-
-        // El tramo que ESCRIBE —turno, fila REFUND, acumulado del original, VenueTransaction y
-        // obligación de costo— es el núcleo compartido con el ajuste de reparto. El dashboard lo
-        // llama con los defaults de siempre: no revierte la comisión del TIPO DE PAGO, reclama el turno vivo, MANUAL.
-        const { refundPaymentId, replay, abono, saldoReabierto, salidaDeCajaEnTx, caja } = await writeRefundInTx(tx, {
-          ...(input.permisoConcedido ? { permisoConcedido: input.permisoConcedido } : {}),
-          originalPaymentId: original.id,
-          venueId: input.venueId,
-          salesRefundCents,
-          tipRefundCents,
-          refundedItems,
-          reason: input.reason,
-          note: input.note,
-          staffId: input.staffId,
-          ...(input.idempotencyKey
-            ? {
-                idempotencyKey: input.idempotencyKey,
-                idempotencyRequestHash: requestHash!,
-                remainingAfterCents: Math.max(0, remainingBeforeCents - refundCents),
-              }
-            : {}),
-          tenderCommission: 'NONE',
-          // T10: la devolución de un pedido en línea no le resta al turno vivo (el cobro de Stripe nunca entró a uno).
-          shift: input.viaOnlineOrders ? 'INHERIT_ORIGINAL' : 'CLAIM_LIVE',
-          provenance: 'MANUAL',
-          bloqueado: cobro,
-          ...(input.paquete ? { paquete: input.paquete } : {}),
-          ...(input.platformFeeRefundCents !== undefined ? { platformFeeRefundCents: input.platformFeeRefundCents } : {}),
-          // Con saldo a favor el destino ya está dicho: la venta de la máquina «sin escoger» no se vuelve efectivo del cajón.
-          devolverCon: saldo ? undefined : devolverConEfectivo(original, input.refundMethod),
-          ...(saldo ? { aSaldoAFavor: saldo } : {}),
-          // Con saldo a favor, la cadena sólo da la raíz (el origen fiscal); el dinero no sale con la semántica de la raíz.
-          ...(chain
-            ? {
-                ...(saldo ? {} : { moneyAs: chain.money }),
-                exchangeMark: { exchangeId: chain.exchangeId, role: EXCHANGE_REFUND_ROLE.CHAIN, rootPaymentId: chain.rootPaymentId },
-              }
-            : {}),
-        })
-        // Fase 3 (A2, Codex r1-2): el reverso de la comisión del personal y la reconciliación del referido se ENCOLAN en esta
-        // misma transacción, como en la terminal. Antes se disparaban después del commit sin esperarlos: si el proceso moría
-        // ahí, la devolución quedaba sin reverso para siempre y el sobre de pago al personal pagaría la comisión de una venta
-        // devuelta. Cubre también la devolución ligada de las apps (`refund.mobile.controller.ts`), que llega aquí.
-        await enqueueRefundPaymentEffectsInTx(tx, refundPaymentId, chain?.rootPaymentId ?? original.id)
-        // Tarjetas de regalo (B1/B2, R2): el gancho único, en la MISMA transacción que el REFUND y sus reversas. Un cobro con saldo
-        // vuelve al saldo; la venta de tarjetas exige la cancelación iniciada. Un replay ya lo corrió cuando se escribió la fila.
-        const tarjetas = replay
-          ? { cuentaCancelada: false }
-          : await alRegistrarReembolsoEnTx(tx, {
-              venueId: input.venueId,
-              originalPaymentId: original.id,
-              refundPaymentId,
-              amount: centsToDecimal(refundCents),
-              staffId: input.staffId ?? null,
-              // A1 (cierre): lo que queda por devolver de este cobro tras ESTE reembolso (la misma cifra que la respuesta).
-              devuelveTodoElCobro: remainingBeforeCents - refundCents <= 0,
-              original: { orderId: original.orderId, tenderSystemKind: original.tenderSystemKind },
-            })
-        const devolverCon = devolverConEfectivo(original, input.refundMethod)
-        // «Regresa lo que salió menos lo que ya regresó» (28-oct): cada artículo devuelto queda RESUELTO en la misma transacción,
-        // bajo el candado de la orden; el elegido para reponer vuelve al estante (topado por lo que falta) y el otro no. Antes se
-        // reponía fuera de la transacción sin mirar lo que ya había regresado por la terminal o por un cambio.
-        const regreso =
-          replay || !original.orderId || refundedItems.length === 0
-            ? null
-            : await anotarRegresoDeArticulosEnTx(tx, {
-                venueId: input.venueId,
-                orderId: original.orderId,
-                refundPaymentId,
-                staffId: input.staffId ?? null,
-                articulos: refundedItems,
-                reponerIds: new Set(input.restockItemIds ?? []),
-              })
-
-        return {
-          regreso,
-          refundPaymentId,
-          saldoReabierto,
-          originalPaymentId: original.id,
-          originalOrderId: original.orderId,
-          refundedItems,
-          remainingAfterCents: Math.max(0, remainingBeforeCents - refundCents),
-          refundAmountCents: refundCents,
-          originalMethod: chain?.money.method ?? original.method,
-          ...(chain ? { rootPaymentId: chain.rootPaymentId } : {}),
-          // Semántica con que SALIÓ el dinero, para el movimiento de caja de abajo. Saldo a favor: `EXTERNAL_RECORDED`, el cajón no se mueve.
-          refundTender: saldo
-            ? saldo.tender
-            : chain
-              ? chain.money
-              : devolverCon
-                ? {
-                    method: devolverCon,
-                    fundsFlow: devolverCon === 'CASH' ? 'CASH_DRAWER' : 'EXTERNAL_RECORDED',
-                    tenderTypeId: null,
-                    tenderCountsAsCash: null,
-                  }
-                : {
-                    method: original.method,
-                    fundsFlow: original.fundsFlow,
-                    tenderTypeId: original.tenderTypeId,
-                    tenderCountsAsCash: original.tenderCountsAsCash,
-                  },
-          cuentaDeTarjetasCancelada: tarjetas.cuentaCancelada,
-          ...(abono ? { abono } : {}),
-          ...(salidaDeCajaEnTx ? { salidaDeCajaEnTx } : {}),
-          caja,
-        }
-      },
-      { etiqueta: 'issueRefund', ...ORDER_LOCK_WAIT_BUDGET },
-    )
-  } catch (error) {
-    if (input.idempotencyKey && (error as { code?: string })?.code === 'P2002') {
-      const winner = await existingAttempt(prisma)
-      if (winner) return winner
-    }
-    if (error instanceof ConflictError && error.code === 'REFUND_AUTHORITY_UNAVAILABLE') {
-      const reassignmentWasRecorded = await refundAuthorityReassignmentWasRecorded(prisma, {
-        venueId: input.venueId,
-        orderId: originalOrder.orderId,
-        sourceOrderUpdatedAt: originalOrder.order?.updatedAt ?? null,
+      // A-R2: lo que cobraron las unidades devueltas (neto de su descuento y de su parte de los de la cuenta), no el bruto.
+      const lineChargedCents = cobrado.cobradoCents.get(orderItem.id)!
+      // Ronda 1 (I1, M3): y nunca más que lo cobrado del renglón menos lo ya devuelto de él en la orden (otro cobro, o una devolución
+      // bruta de antes de A, ya se llevó su parte). hz:28d26371:D3: con su parte del servicio en %.
+      const { productoCents: lineRefundCents, servicioCents } = devueltoDeLasPiezas({
+        cobradoCents: lineChargedCents,
+        servicioCents: cobrado.servicioCents.get(orderItem.id) ?? 0,
+        cantidad: orderItem.quantity,
+        desde: alreadyRefundedQty,
+        piezas: refundQty,
+        yaProductoCents: yaEnLaOrden?.amountCents ?? 0,
+        yaServicioCents: yaEnLaOrden?.serviceChargeCents ?? 0,
       })
-      if (reassignmentWasRecorded) {
-        await recordRefundAuthorityReconciliation(prisma, {
-          venueId: input.venueId,
-          paymentId: input.paymentId,
-          expectedOrderId: originalOrder.orderId,
-          staffId: input.staffId ?? null,
-          channel: 'issueRefund',
-        })
-        throw new ConflictError(
-          'El cobro cambió mientras iniciaba el reembolso. Verifica su asignación antes de continuar.',
-          'REFUND_AUTHORITY_CHANGED',
+      refundCents += lineRefundCents + servicioCents
+      refundedItems.push({
+        orderItemId: orderItem.id,
+        quantity: refundQty,
+        amountCents: lineRefundCents,
+        amount: centsToNumber(lineRefundCents),
+        ...(servicioCents > 0 ? { serviceChargeCents: servicioCents } : {}),
+        productName: orderItem.productName,
+        productId: orderItem.productId,
+        // A cuánto estaba el renglón al devolver: la comisión necesita saber si subió de precio después del cobro (`comisionPorRenglon.ts`).
+        lineChargedCents,
+        lineQuantity: orderItem.quantity,
+      })
+    }
+
+    // 🔴 La propina que el cajero eligió devolver («Incluir propina») va ENCIMA de los
+    // artículos: los artículos son venta y la propina va aparte, como en Square y Toast.
+    // Sin el campo, o con 0, el reembolso por artículos sigue siendo 100 % venta.
+    const propinaElegidaCents = input.tipRefundCents ?? 0
+    // Techo: la propina original menos la que YA CONSTA devuelta. Aplica siempre, también con
+    // históricos sin clasificar: ésos quizá fueron propina, pero la que consta seguro lo fue.
+    // La pantalla prometió un total: si ya no alcanza (otro reembolso en medio) se rechaza y se
+    // dice cuánta queda; recortarla en silencio cambiaría lo que el cajero autorizó.
+    const propinaRestanteCents = Math.max(0, toCents(original.tipAmount) - refundedTipsCents)
+    if (propinaElegidaCents > propinaRestanteCents) {
+      throw new BadRequestError(
+        `De este cobro quedan $${(propinaRestanteCents / 100).toFixed(2)} de propina por devolver; ` +
+          `se pidieron $${(propinaElegidaCents / 100).toFixed(2)}. Vuelve a abrir el reembolso.`,
+      )
+    }
+    refundCents += propinaElegidaCents
+  } else if (input.paquete) {
+    // hz:433063d4:D18 (c): por centavos, no por unidades. Cabe lo que le queda al renglón (su total menos lo ya devuelto de él en
+    // la cuenta), al cobro y a su venta; lo que no cabe, PACK_OVER_LINE con lo que sí.
+    const linea = await tx.orderItem.findFirst({
+      where: { id: input.paquete.orderItemId, orderId: original.orderId, creditPackId: { not: null } },
+      select: { id: true, total: true, productId: true, productName: true },
+    })
+    if (!linea) throw new NotFoundError('Este cobro no es de la cuenta del paquete')
+    const devueltoDelRenglon = (await refundedItemsOfOrder(tx, input.venueId, original.orderId)).get(linea.id)?.amountCents ?? 0
+    const quedaAlRenglon = toCents(linea.total) - devueltoDelRenglon
+    if (quedaAlRenglon <= 0) throw errorDePaquete('PACK_ALREADY_REFUNDED')
+    const quedaDeVenta = unclassifiedPriorRefundCents === 0 ? Math.max(0, toCents(original.amount) - refundedSalesCents) : Infinity
+    const cabe = Math.min(quedaAlRenglon, remainingBeforeCents, quedaDeVenta)
+    if (input.paquete.amountCents > cabe) throw errorDePaquete('PACK_OVER_LINE', { n: pesosSinSigno(cabe) })
+    refundCents = input.paquete.amountCents
+    // La cantidad la decide `writeRefundInTx` (la regla de la unidad).
+    refundedItems.push({
+      orderItemId: linea.id,
+      quantity: 1,
+      amountCents: refundCents,
+      amount: centsToNumber(refundCents),
+      productName: linea.productName,
+      productId: linea.productId,
+    })
+  } else {
+    await exigirImporteSinAjusteDeLaApp(tx, original)
+    refundCents = input.amount!
+  }
+
+  if (refundCents <= 0) {
+    throw new BadRequestError('El monto a devolver debe ser mayor que cero.')
+  }
+  if (refundCents > remainingBeforeCents) {
+    throw new BadRequestError(
+      `No se puede devolver $${centsToNumber(refundCents).toFixed(2)}: de este cobro sólo quedan $${centsToNumber(remainingBeforeCents).toFixed(2)} por devolver.`,
+    )
+  }
+  // Saldo a favor desde la cadena (Codex plan r4 h2, r5 h1): si la terminal ya le devolvió la compra original a la tarjeta, dar saldo
+  // encima sería devolver dos veces. Nada se escribe: el rechazo va antes del turno, de la fila y del abono.
+  if (chain?.kind === 'INHERIT' && respaldo && refundCents > respaldo.cents) throw raizYaDevuelta(respaldo.cents)
+  // Saldo a favor: el medio de sistema resuelto con su revisión vigente; fuera del cajón y del banco, sin comercio.
+  const saldo: { tender: RefundMoneySemantics; customerId: string; abonar: AbonarSaldoAFavor } | null = input.aSaldoAFavor
+    ? {
+        tender: { ...(await resolveStoreCreditTenderInTx(tx, input.venueId)), merchantAccountId: null, source: PaymentSource.OTHER },
+        customerId: input.aSaldoAFavor.customerId,
+        abonar: input.aSaldoAFavor.abonar,
+      }
+    : null
+
+  // Split the refund between the original's sale portion (amount) and tip
+  // (tipAmount).
+  //   - Item-refunds are 100% sale plus the tip the caller chose (`tipRefundCents`,
+  //     validated against the remaining tip above).
+  //   - Amount-refunds with an explicit `tipRefundCents` start from the caller's
+  //     split (e.g. caller wants "refund only the sale, keep staff tip") and then
+  //     fit it into the components still available under this row lock.
+  //   - Otherwise, split proportionally to the original's sale/tip ratio so
+  //     shift reports and staff-tip balances stay consistent by default.
+  const originalAmountCents = toCents(original.amount)
+  const originalTipCents = toCents(original.tipAmount)
+  let tipRefundCents = 0
+  let salesRefundCents = refundCents
+
+  if (hasItems) {
+    tipRefundCents = input.tipRefundCents ?? 0
+    salesRefundCents = refundCents - tipRefundCents
+    if (unclassifiedPriorRefundCents === 0) {
+      const remainingSalesCents = Math.max(0, originalAmountCents - refundedSalesCents)
+      if (salesRefundCents > remainingSalesCents) {
+        throw new BadRequestError(
+          `No se puede devolver $${centsToNumber(salesRefundCents).toFixed(2)} de venta: de este cobro sólo quedan $${centsToNumber(remainingSalesCents).toFixed(2)} de venta por devolver.`,
         )
       }
     }
-    throw error
+  } else if (!input.paquete) {
+    if (typeof input.tipRefundCents === 'number') {
+      // Explicit caller override.
+      if (input.tipRefundCents < 0) {
+        throw new BadRequestError('tipRefundCents must be >= 0')
+      }
+      if (input.tipRefundCents > refundCents) {
+        throw new BadRequestError(`tipRefundCents (${input.tipRefundCents}) exceeds total refund (${refundCents})`)
+      }
+      if (input.tipRefundCents > originalTipCents) {
+        throw new BadRequestError(`tipRefundCents (${input.tipRefundCents}) exceeds original tip (${originalTipCents})`)
+      }
+      tipRefundCents = input.tipRefundCents
+      salesRefundCents = refundCents - tipRefundCents
+      if (salesRefundCents > originalAmountCents) {
+        throw new BadRequestError(`Sale portion of refund (${salesRefundCents}) exceeds original sale amount (${originalAmountCents})`)
+      }
+    } else if (originalTipCents > 0 && totalOriginalCents > 0) {
+      // Default: proportional split.
+      tipRefundCents = Math.round((refundCents * originalTipCents) / totalOriginalCents)
+      tipRefundCents = Math.min(tipRefundCents, originalTipCents)
+      salesRefundCents = refundCents - tipRefundCents
+    }
   }
 
-  if ('replayResult' in result) return result.replayResult
+  // Defensive (proportional path): sales side must also not exceed the
+  // original amount portion. Re-balance by pushing the excess to tip.
+  if (salesRefundCents > originalAmountCents && typeof input.tipRefundCents !== 'number' && !input.paquete) {
+    const excess = salesRefundCents - originalAmountCents
+    salesRefundCents -= excess
+    tipRefundCents += excess
+  }
 
+  if (!hasItems && !input.paquete && unclassifiedPriorRefundCents === 0) {
+    const requestedTipCents = tipRefundCents
+    // hz:433063d4:D18: en el reparto proporcional (sin propina pedida a mano) la venta restante es, a lo más, el tope del paquete;
+    // lo que no cabe sale como propina. Un reparto pedido a mano no se reacomoda: si pasa del tope lo rechaza `writeRefundInTx`.
+    const paqueteDeLaCuenta =
+      typeof input.tipRefundCents === 'number'
+        ? null
+        : await estadoDelPaqueteEnTx(tx, { venueId: input.venueId, orderId: original.orderId })
+    const reparto = ajustarRepartoAComponentesRestantes({
+      originalSalesCents: originalAmountCents,
+      originalTipsCents: originalTipCents,
+      refundedSalesCents,
+      refundedTipsCents,
+      refundCents,
+      requestedTipCents,
+      ...(paqueteDeLaCuenta ? { topeVentaCents: paqueteDeLaCuenta.topeCents } : {}),
+    })
+
+    // 🔴 UN REPARTO EXPLÍCITO ES UNA RESTRICCIÓN, NO UNA SUGERENCIA.
+    //
+    // Cuando el cajero desmarca «Incluir propina», Android e iOS mandan
+    // `tipRefundCents: 0` y la pantalla le promete que la propina del mesero queda
+    // intacta. Hasta el 2026-09-12 esa promesa se podía incumplir en silencio: el
+    // override se validaba contra el cobro ORIGINAL y luego se re-encajaba contra los
+    // componentes RESTANTES, que es lo correcto para el reparto proporcional y NO para
+    // uno pedido a mano. Con $100 + $20 de propina y $90 de venta ya devueltos, pedir
+    // $20 «sin tocar la propina» devolvía $10 de venta y **$10 de propina**, dejando
+    // sólo un `warn` que nadie lee. Lo encontró una auditoría (Codex gpt-6-astra).
+    //
+    // Ahora se rechaza y se dice cuánto SÍ cabe. Rechazar es ruidoso y se arregla en
+    // el mostrador; consumir una propina que alguien pidió respetar es silencioso y se
+    // descubre en la nómina del mesero.
+    //
+    // 🔴 EL RECHAZO ES DE LOS DOS LADOS — decisión del founder (2026-09-12) con la
+    // recomendación de una auditoría independiente (Codex gpt-6-astra) enfrente.
+    //
+    // La primera versión rechazaba sólo cuando el reparto factible tomaría MÁS propina de
+    // la pedida. El razonamiento era «tomar MENOS propina no puede perjudicar al mesero»,
+    // y era cierto — pero incompleto: perjudica al NEGOCIO. «Devuelve $20, todo de la
+    // propina» es una instrucción exacta, y sustituirla por consumo cambia en silencio lo
+    // que el cajero autorizó. El caso real es un reintento (pantalla lenta, red
+    // intermitente): el cliente se lleva $40 y el negocio pierde $20 sin que nadie lo vea.
+    //
+    // ⚠️ Lo que este guard NO cierra, para no prometer de más: si todavía queda propina
+    // suficiente, ese mismo reintento cabe y devuelve dos veces. Eso es falta de
+    // IDEMPOTENCIA —una llave por operación, como la que ya tiene el riel de la terminal—
+    // y es trabajo aparte. Aquí se cierra que el servidor mienta sobre el concepto.
+    if (typeof input.tipRefundCents === 'number' && reparto.tipRefundCents !== requestedTipCents) {
+      const enPesos = (centavos: number) => `$${(centavos / 100).toFixed(2)}`
+      // El mensaje termina en un toast de la tablet y lo acciona un cajero con el cliente
+      // enfrente: un «error» genérico lo único que consigue es que lo intente otra vez.
+      // Por eso dice qué se devolvió ya, cuándo, y qué SÍ cabe ahora.
+      const ultimo = existingRefunds.filter(r => r.status === TransactionStatus.COMPLETED).at(-1)
+      const cuando = ultimo ? ` (el último, el ${ultimo.createdAt.toLocaleDateString('es-MX')})` : ''
+      const yaDevuelto =
+        refundedSalesCents + refundedTipsCents > 0
+          ? `De este cobro ya se devolvieron ${enPesos(refundedSalesCents)} de consumo y ` +
+            `${enPesos(refundedTipsCents)} de propina${cuando}. `
+          : ''
+      throw new BadRequestError(
+        yaDevuelto +
+          `Quedan ${enPesos(reparto.remainingSalesCents)} de consumo y ` +
+          `${enPesos(reparto.remainingTipsCents)} de propina sin devolver, así que no se ` +
+          `puede reembolsar ${enPesos(refundCents)} tomando ${enPesos(requestedTipCents)} ` +
+          `de propina. Revisa si ya lo devolviste antes; si no, ajusta el reparto.`,
+      )
+    }
+
+    if (reparto.tipRefundCents !== requestedTipCents) {
+      logger.warn('[REFUND.DASHBOARD] Refund split adjusted to remaining sale/tip components', {
+        venueId: input.venueId,
+        originalPaymentId: input.paymentId,
+        requestedTipCents,
+        feasibleTipCents: reparto.tipRefundCents,
+        remainingSalesCents: reparto.remainingSalesCents,
+        remainingTipsCents: reparto.remainingTipsCents,
+        refundCents,
+      })
+    }
+
+    salesRefundCents = reparto.salesRefundCents
+    tipRefundCents = reparto.tipRefundCents
+  }
+
+  if (unclassifiedPriorRefundCents > 0) {
+    logger.warn('[REFUND.DASHBOARD] Prior refund total has an unclassified sale/tip component; Shift attribution is pending', {
+      venueId: input.venueId,
+      originalPaymentId: input.paymentId,
+      alreadyRefundedCents,
+      classifiedRefundedCents,
+      unclassifiedPriorRefundCents,
+      refundCents,
+    })
+  }
+
+  // El tramo que ESCRIBE —turno, fila REFUND, acumulado del original, VenueTransaction y
+  // obligación de costo— es el núcleo compartido con el ajuste de reparto. El dashboard lo
+  // llama con los defaults de siempre: no revierte la comisión del TIPO DE PAGO, reclama el turno vivo, MANUAL.
+  const { refundPaymentId, replay, abono, saldoReabierto, salidaDeCajaEnTx, caja } = await writeRefundInTx(tx, {
+    ...(input.permisoConcedido ? { permisoConcedido: input.permisoConcedido } : {}),
+    originalPaymentId: original.id,
+    venueId: input.venueId,
+    salesRefundCents,
+    tipRefundCents,
+    refundedItems,
+    reason: input.reason,
+    note: input.note,
+    staffId: input.staffId,
+    ...(input.idempotencyKey
+      ? {
+          idempotencyKey: input.idempotencyKey,
+          idempotencyRequestHash: requestHash!,
+          remainingAfterCents: Math.max(0, remainingBeforeCents - refundCents),
+        }
+      : {}),
+    tenderCommission: 'NONE',
+    // T10: la devolución de un pedido en línea no le resta al turno vivo (el cobro de Stripe nunca entró a uno).
+    shift: input.viaOnlineOrders ? 'INHERIT_ORIGINAL' : 'CLAIM_LIVE',
+    provenance: 'MANUAL',
+    bloqueado: cobro,
+    ...(input.paquete ? { paquete: input.paquete } : {}),
+    ...(input.platformFeeRefundCents !== undefined ? { platformFeeRefundCents: input.platformFeeRefundCents } : {}),
+    // Con saldo a favor el destino ya está dicho: la venta de la máquina «sin escoger» no se vuelve efectivo del cajón.
+    devolverCon: saldo ? undefined : devolverConEfectivo(original, input.refundMethod),
+    ...(saldo ? { aSaldoAFavor: saldo } : {}),
+    // Con saldo a favor, la cadena sólo da la raíz (el origen fiscal); el dinero no sale con la semántica de la raíz.
+    ...(chain
+      ? {
+          ...(saldo ? {} : { moneyAs: chain.money }),
+          exchangeMark: { exchangeId: chain.exchangeId, role: EXCHANGE_REFUND_ROLE.CHAIN, rootPaymentId: chain.rootPaymentId },
+        }
+      : {}),
+  })
+  // Fase 3 (A2, Codex r1-2): el reverso de la comisión del personal y la reconciliación del referido se ENCOLAN en esta
+  // misma transacción, como en la terminal. Antes se disparaban después del commit sin esperarlos: si el proceso moría
+  // ahí, la devolución quedaba sin reverso para siempre y el sobre de pago al personal pagaría la comisión de una venta
+  // devuelta. Cubre también la devolución ligada de las apps (`refund.mobile.controller.ts`), que llega aquí.
+  await enqueueRefundPaymentEffectsInTx(tx, refundPaymentId, chain?.rootPaymentId ?? original.id)
+  // Tarjetas de regalo (B1/B2, R2): el gancho único, en la MISMA transacción que el REFUND y sus reversas. Un cobro con saldo
+  // vuelve al saldo; la venta de tarjetas exige la cancelación iniciada. Un replay ya lo corrió cuando se escribió la fila.
+  const tarjetas = replay
+    ? { cuentaCancelada: false }
+    : await alRegistrarReembolsoEnTx(tx, {
+        venueId: input.venueId,
+        originalPaymentId: original.id,
+        refundPaymentId,
+        amount: centsToDecimal(refundCents),
+        staffId: input.staffId ?? null,
+        // A1 (cierre): lo que queda por devolver de este cobro tras ESTE reembolso (la misma cifra que la respuesta).
+        devuelveTodoElCobro: remainingBeforeCents - refundCents <= 0,
+        original: { orderId: original.orderId, tenderSystemKind: original.tenderSystemKind },
+      })
+  const devolverCon = devolverConEfectivo(original, input.refundMethod)
+  // «Regresa lo que salió menos lo que ya regresó» (28-oct): cada artículo devuelto queda RESUELTO en la misma transacción,
+  // bajo el candado de la orden; el elegido para reponer vuelve al estante (topado por lo que falta) y el otro no. Antes se
+  // reponía fuera de la transacción sin mirar lo que ya había regresado por la terminal o por un cambio.
+  const regreso =
+    replay || !original.orderId || refundedItems.length === 0
+      ? null
+      : await anotarRegresoDeArticulosEnTx(tx, {
+          venueId: input.venueId,
+          orderId: original.orderId,
+          refundPaymentId,
+          staffId: input.staffId ?? null,
+          articulos: refundedItems,
+          reponerIds: new Set(input.restockItemIds ?? []),
+        })
+
+  return {
+    regreso,
+    refundPaymentId,
+    saldoReabierto,
+    originalPaymentId: original.id,
+    originalOrderId: original.orderId,
+    refundedItems,
+    remainingAfterCents: Math.max(0, remainingBeforeCents - refundCents),
+    refundAmountCents: refundCents,
+    originalMethod: chain?.money.method ?? original.method,
+    ...(chain ? { rootPaymentId: chain.rootPaymentId } : {}),
+    // Semántica con que SALIÓ el dinero, para el movimiento de caja de abajo. Saldo a favor: `EXTERNAL_RECORDED`, el cajón no se mueve.
+    refundTender: saldo
+      ? saldo.tender
+      : chain
+        ? chain.money
+        : devolverCon
+          ? {
+              method: devolverCon,
+              fundsFlow: devolverCon === 'CASH' ? 'CASH_DRAWER' : 'EXTERNAL_RECORDED',
+              tenderTypeId: null,
+              tenderCountsAsCash: null,
+            }
+          : {
+              method: original.method,
+              fundsFlow: original.fundsFlow,
+              tenderTypeId: original.tenderTypeId,
+              tenderCountsAsCash: original.tenderCountsAsCash,
+            },
+    cuentaDeTarjetasCancelada: tarjetas.cuentaCancelada,
+    ...(abono ? { abono } : {}),
+    ...(salidaDeCajaEnTx ? { salidaDeCajaEnTx } : {}),
+    caja,
+  }
+}
+
+/** Lo que sigue a una devolución ya guardada: caja, sello, inventario, recibo, costo, bitácora. Nada de esto puede revertirla. */
+async function trasDevolverUnCobro(input: IssueRefundInput, result: RefundTransactionResult): Promise<IssueRefundResult> {
   // D649 segunda vuelta: la sesión de vales estaba tomada por otra caja al reabrir el saldo; se sube ahora, ya sin la cuenta. Sin
   // `await`: espera a que esa otra transacción termine. No lanza.
   if (result.saldoReabierto?.sesionDeValesOcupada)
@@ -2312,6 +2184,152 @@ export async function issueRefund(input: IssueRefundInput): Promise<IssueRefundR
     status: 'COMPLETED',
     ...(result.abono ? { abono: result.abono } : {}),
   }
+}
+
+export async function issueRefund(input: IssueRefundInput): Promise<IssueRefundResult> {
+  if (input.idempotencyKey !== undefined && !/^[A-Za-z0-9_-]{8,64}$/.test(input.idempotencyKey)) {
+    throw new BadRequestError('La llave de idempotencia debe tener de 8 a 64 caracteres alfanuméricos, guiones o guiones bajos')
+  }
+  // hz:433063d4:D18: «Devolver paquete» va por su importe, todo venta, por el renglón del paquete. Sin función no es la puerta: un cuerpo
+  // HTTP copiado nunca la trae.
+  if (input.paquete) {
+    const p = input.paquete
+    if (
+      typeof p.bajoCandado !== 'function' ||
+      !esCantidadPositivaEnCentavos(p.amountCents) ||
+      !Array.isArray(p.devolucionesDelFolioVistas) ||
+      (input.items?.length ?? 0) > 0 ||
+      input.tipRefundCents !== undefined ||
+      (input.amount !== undefined && input.amount !== p.amountCents)
+    ) {
+      throw new BadRequestError('«Devolver paquete» va por su importe, sin productos ni propina.')
+    }
+  }
+  // Saldo a favor (spec §5.5, Codex r2 h1): la huella NO lleva a la cajera. Si la app muere tras el commit y reenvía OTRA cajera con la
+  // misma llave, se reconoce el reembolso original (que conserva a quien lo hizo) en vez de responder IDEMPOTENCY_KEY_REUSED. Fuera del
+  // saldo a favor sigue como siempre. `abonar` (una función) no entra al JSON; `customerId` sí: otra clienta no es repetición.
+  // 🔴 D5 (Codex servidor r3 #4): tampoco `permisoConcedido`. Lo añade la autorización (no es la operación): con él en la huella, una
+  // devolución guardada antes de que existiera perdía su acuse al reintentarse (409 en vez del reembolso ya hecho).
+  const requestHash = input.idempotencyKey
+    ? operationHash({
+        ...input,
+        idempotencyKey: undefined,
+        permisoConcedido: undefined,
+        ...(input.aSaldoAFavor ? { staffId: undefined } : {}),
+      })
+    : null
+  const existingAttempt = async (db: Pick<Prisma.TransactionClient, 'payment'>): Promise<IssueRefundResult | null> => {
+    if (!input.idempotencyKey) return null
+    const previous = await db.payment.findUnique({
+      where: { venueId_idempotencyKey: { venueId: input.venueId, idempotencyKey: input.idempotencyKey } },
+      select: { id: true, type: true, amount: true, tipAmount: true, processorData: true },
+    })
+    if (!previous) return null
+    const data = asRecord(previous.processorData)
+    if (
+      previous.type !== PaymentType.REFUND ||
+      data.originalPaymentId !== input.paymentId ||
+      data.idempotencyRequestHash !== requestHash ||
+      !Number.isSafeInteger(data.remainingAfterCents)
+    ) {
+      throw new ConflictError('La llave de idempotencia ya pertenece a otra operación', 'IDEMPOTENCY_KEY_REUSED')
+    }
+    return {
+      refundId: previous.id,
+      originalPaymentId: input.paymentId,
+      amount: centsToNumber(-toCents(previous.amount) - toCents(previous.tipAmount)),
+      remainingRefundable: centsToNumber(data.remainingAfterCents as number),
+      status: 'COMPLETED',
+    }
+  }
+  const previous = await existingAttempt(prisma)
+  if (previous) return previous
+
+  if (input.amount !== undefined && !esCantidadPositivaEnCentavos(input.amount)) {
+    throw new BadRequestError('amount debe ser un entero seguro positivo expresado en centavos')
+  }
+  if (input.tipRefundCents !== undefined && !esCantidadNoNegativaEnCentavos(input.tipRefundCents)) {
+    throw new BadRequestError('tipRefundCents debe ser un entero seguro no negativo expresado en centavos')
+  }
+
+  if (input.refundMethod !== undefined && input.refundMethod !== 'CASH' && input.refundMethod !== 'BANK_TRANSFER') {
+    throw new BadRequestError('refundMethod debe ser CASH o BANK_TRANSFER')
+  }
+  if (input.aSaldoAFavor && input.refundMethod !== undefined) throw destinoEnConflicto()
+
+  logger.info('[REFUND.DASHBOARD] Issuing refund', {
+    venueId: input.venueId,
+    paymentId: input.paymentId,
+    amount: input.amount,
+    itemCount: input.items?.length ?? 0,
+    restockCount: input.restockItemIds?.length ?? 0,
+    reason: input.reason,
+  })
+
+  if (!input.reason) {
+    throw new BadRequestError('Refund reason is required')
+  }
+
+  // Mutually-exclusive guard: either amount or items.
+  const hasItems = Array.isArray(input.items) && input.items.length > 0
+  if (!hasItems && !input.paquete && (!input.amount || input.amount <= 0)) {
+    throw new BadRequestError('Either amount (cents) or items[] is required')
+  }
+
+  // El pago original sólo revela la Order que debe tomar el primer candado. La
+  // fila Payment se vuelve a leer y valida bajo FOR UPDATE dentro de la tx.
+  const originalOrder = await prisma.payment.findFirst({
+    where: { id: input.paymentId, venueId: input.venueId },
+    select: { orderId: true, processorId: true, order: { select: { updatedAt: true } } },
+  })
+  if (!originalOrder) throw new NotFoundError('Payment not found')
+  // Saldo a favor desde un crédito de cambio: su raíz se aparta ANTES que el cobro con crédito (Payments por id; el crédito nace después
+  // que su raíz). La pista se lee aquí y se vuelve a comprobar bajo los candados; el vínculo no cambia una vez escrito.
+  const raizPrevista = input.aSaldoAFavor
+    ? ((
+        await prisma.exchangeCreditLink.findFirst({
+          where: { venueId: input.venueId, creditPaymentId: input.paymentId },
+          select: { originPaymentId: true },
+        })
+      )?.originPaymentId ?? null)
+    : null
+
+  let result: RefundTransactionResult | { replayResult: IssueRefundResult }
+  try {
+    result = await withDeadlockRetry(
+      async tx => await devolverUnCobroEnTx(tx, input, { hasItems, requestHash, originalOrder, raizPrevista, existingAttempt }),
+      { etiqueta: 'issueRefund', ...ORDER_LOCK_WAIT_BUDGET },
+    )
+  } catch (error) {
+    if (input.idempotencyKey && (error as { code?: string })?.code === 'P2002') {
+      const winner = await existingAttempt(prisma)
+      if (winner) return winner
+    }
+    if (error instanceof ConflictError && error.code === 'REFUND_AUTHORITY_UNAVAILABLE') {
+      const reassignmentWasRecorded = await refundAuthorityReassignmentWasRecorded(prisma, {
+        venueId: input.venueId,
+        orderId: originalOrder.orderId,
+        sourceOrderUpdatedAt: originalOrder.order?.updatedAt ?? null,
+      })
+      if (reassignmentWasRecorded) {
+        await recordRefundAuthorityReconciliation(prisma, {
+          venueId: input.venueId,
+          paymentId: input.paymentId,
+          expectedOrderId: originalOrder.orderId,
+          staffId: input.staffId ?? null,
+          channel: 'issueRefund',
+        })
+        throw new ConflictError(
+          'El cobro cambió mientras iniciaba el reembolso. Verifica su asignación antes de continuar.',
+          'REFUND_AUTHORITY_CHANGED',
+        )
+      }
+    }
+    throw error
+  }
+
+  if ('replayResult' in result) return result.replayResult
+  return trasDevolverUnCobro(input, result)
 }
 
 /**
