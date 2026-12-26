@@ -71,8 +71,15 @@ describe('exportador ordenes', () => {
       v('type', { ...fila, type, orderNumber, venue: { type: giro } })
     expect(tipo('DINE_IN')).toBe('En el local')
     expect(tipo('TAKEOUT')).toBe('Para llevar')
+    expect(['DELIVERY', 'PICKUP'].map(type => tipo(type))).toEqual(['Entrega', 'Recoger'])
     expect(tipo('TAKEOUT', 'RESTAURANT', 'FAST-1766')).toBe('Venta sin productos')
     expect(['CLOTHING', 'SALON', 'HOTEL'].map(giro => tipo('TAKEOUT', giro))).toEqual(['Venta', 'Cita/Orden', 'Reservación'])
+    // Giros que sólo existen en `VenueType`: igual que `deriveBusinessCategory` del panel.
+    expect(['TELECOMUNICACIONES', 'FITNESS_STUDIO', 'HOTEL_RESTAURANT'].map(giro => tipo('TAKEOUT', giro))).toEqual([
+      'Venta',
+      'Cita/Orden',
+      'Para llevar',
+    ])
     expect(tipo('MANUAL_ENTRY', 'SALON')).toBe('Registro directo')
     expect(tipo('TIPO_NUEVO')).toBe('TIPO_NUEVO')
     expect(['COMPLETED', 'CANCELLED', 'DELETED'].map(status => v('status', { ...fila, status }))).toEqual([

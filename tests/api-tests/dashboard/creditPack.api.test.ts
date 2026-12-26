@@ -98,9 +98,7 @@ const makeToken = (role: string) => {
  */
 const mockCustomPermissions = (permissions: string[]) => {
   prismaMock.staffVenue.findFirst.mockResolvedValue(null)
-  prismaMock.venueRolePermission.findUnique.mockResolvedValue({
-    permissions,
-  })
+  prismaMock.venueRolePermission.findUnique.mockResolvedValue({ exactPermissions: permissions })
 }
 
 /**
@@ -890,7 +888,7 @@ describe('Credit Pack API - Authentication, Authorization & Validation', () => {
       expect(res.body).toHaveProperty('error', 'Unauthorized')
     })
 
-    it('should return 403 when KITCHEN role has no creditPacks:update permission', async () => {
+    it('should return 403 when KITCHEN role has no creditPacks:redeem permission', async () => {
       clearCustomPermissions()
       const token = makeToken('KITCHEN')
       const res = await api().post(`${BASE}/balances/${BALANCE_ID}/redeem`).set('Authorization', `Bearer ${token}`).send(redeemBody)
@@ -905,7 +903,7 @@ describe('Credit Pack API - Authentication, Authorization & Validation', () => {
       expect(res.status).toBe(200)
     })
 
-    it('should return 403 when VIEWER role has no creditPacks:update permission', async () => {
+    it('should return 403 when VIEWER role has no creditPacks:redeem permission', async () => {
       clearCustomPermissions()
       const token = makeToken('VIEWER')
       const res = await api().post(`${BASE}/balances/${BALANCE_ID}/redeem`).set('Authorization', `Bearer ${token}`).send(redeemBody)
@@ -920,16 +918,16 @@ describe('Credit Pack API - Authentication, Authorization & Validation', () => {
       expect(res.status).toBe(200)
     })
 
-    it('should return 200 when OWNER role has creditPacks:update via custom permissions', async () => {
-      mockCustomPermissions(['creditPacks:update'])
+    it('should return 200 when OWNER role has creditPacks:redeem via custom permissions', async () => {
+      mockCustomPermissions(['creditPacks:redeem'])
       const token = makeToken('OWNER')
       const res = await api().post(`${BASE}/balances/${BALANCE_ID}/redeem`).set('Authorization', `Bearer ${token}`).send(redeemBody)
       expect(res.status).toBe(200)
       expect(res.body).toHaveProperty('type', 'REDEEM')
     })
 
-    it('should return 200 when ADMIN role has creditPacks:update via custom permissions', async () => {
-      mockCustomPermissions(['creditPacks:update'])
+    it('should return 200 when ADMIN role has creditPacks:redeem via custom permissions', async () => {
+      mockCustomPermissions(['creditPacks:redeem'])
       const token = makeToken('ADMIN')
       const res = await api().post(`${BASE}/balances/${BALANCE_ID}/redeem`).set('Authorization', `Bearer ${token}`).send(redeemBody)
       expect(res.status).toBe(200)
@@ -957,7 +955,7 @@ describe('Credit Pack API - Authentication, Authorization & Validation', () => {
     })
 
     it('should work with cookie-based accessToken', async () => {
-      mockCustomPermissions(['creditPacks:update'])
+      mockCustomPermissions(['creditPacks:redeem'])
       const token = makeToken('OWNER')
       const res = await api()
         .post(`${BASE}/balances/${BALANCE_ID}/redeem`)
@@ -967,7 +965,7 @@ describe('Credit Pack API - Authentication, Authorization & Validation', () => {
     })
 
     it('should return 200 with empty body (reason is optional for redeem)', async () => {
-      mockCustomPermissions(['creditPacks:update'])
+      mockCustomPermissions(['creditPacks:redeem'])
       const token = makeToken('OWNER')
       const res = await api().post(`${BASE}/balances/${BALANCE_ID}/redeem`).set('Authorization', `Bearer ${token}`).send({})
       expect(res.status).toBe(200)
@@ -1498,7 +1496,7 @@ describe('Credit Pack API - Authentication, Authorization & Validation', () => {
 
     rolesWithCustomWrite.forEach(role => {
       it(`should allow ${role} full CRUD access with all creditPacks permissions`, async () => {
-        mockCustomPermissions(['creditPacks:read', 'creditPacks:create', 'creditPacks:update', 'creditPacks:delete'])
+        mockCustomPermissions(['creditPacks:read', 'creditPacks:create', 'creditPacks:update', 'creditPacks:redeem', 'creditPacks:delete'])
         const token = makeToken(role)
 
         // GET list

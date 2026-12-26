@@ -3,7 +3,8 @@ import type { ExportColumnDef } from '@/services/dashboard/export.helpers'
 import { aBooleanoWithVoids, amountFilterFromQuery } from '@/services/dashboard/listSummary.shared'
 import { countOrdersForExportHasta, fetchOrdersExportPage, type OrderFilters } from '@/services/dashboard/order.dashboard.service'
 import { beneficiarioDeLaVenta } from '@/services/shared/beneficiarioDeLaVenta'
-import { getBusinessCategory, type BusinessCategory } from '@/utils/businessCategory'
+import type { BusinessCategory } from '@/utils/businessCategory'
+import { categoryOfVenueType } from '@/utils/venueTypeCategory'
 import { construirWhereKeyset, fecha, lista, str } from './comun'
 import type { Exportador } from './types'
 
@@ -36,7 +37,8 @@ const PALABRA_DEL_GIRO: Record<Exclude<BusinessCategory, 'FOOD_SERVICE'>, string
 function nombreDelTipo(r: FilaOrden): string {
   // Un pago rápido se guarda TAKEOUT, pero no es «Para llevar».
   if (r.orderNumber?.startsWith('FAST-')) return 'Venta sin productos'
-  const giro = getBusinessCategory(r.venue.type)
+  // El panel trata al hotel con restaurante como comida (`deriveBusinessCategory`); aquí, igual.
+  const giro = r.venue.type === 'HOTEL_RESTAURANT' ? 'FOOD_SERVICE' : categoryOfVenueType(r.venue.type)
   if (giro !== 'FOOD_SERVICE' && (r.type === 'DINE_IN' || r.type === 'TAKEOUT')) return PALABRA_DEL_GIRO[giro]
   return NOMBRE_DEL_TIPO[r.type] ?? r.type ?? ''
 }

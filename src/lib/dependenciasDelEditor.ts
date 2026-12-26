@@ -4,10 +4,9 @@
  * Dice qué otra casilla NECESITA cada casilla para servir: al prender una, el editor avisa «También se activará X»; al apagar
  * una que otras necesitan, «También se apagará Y». Nada se prende ni se apaga sin que el dueño lo vea.
  *
- * 🔴 Este mapa NO decide lo que hoy concede nadie. El cálculo vigente («fábrica + agregados − quitados») sigue usando
- * `PERMISSION_DEPENDENCIES` de `permissions.ts` hasta que la fase 6 lo borre; esta fase no lo toca.
- * Aquél regala permisos de más (crear pedidos daba crear cotizaciones; configurar vales llegaba hasta cobrar): por eso el
- * editor no puede usarlo en cadena.
+ * 🔴 Este mapa NO decide lo que concede nadie: un puesto guardado concede su lista exacta y uno sin guardar, la fábrica.
+ * El mapa viejo de `permissions.ts`, que sumaba permisos al evaluar, se borró en la fase 6 (hz:a3cf9914:D29) porque regalaba
+ * de más (crear pedidos daba crear cotizaciones; configurar vales llegaba hasta cobrar).
  *
  * Reglas del mapa (las vigila `dependenciasDelEditor.test.ts`):
  * - sólo relaciones REALES: la pantalla o la ruta de esa casilla pide de verdad la otra (regla 3 de `permissions-policy.md`);

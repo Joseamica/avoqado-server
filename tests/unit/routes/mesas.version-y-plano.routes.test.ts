@@ -5,7 +5,7 @@
 import { StaffRole } from '@prisma/client'
 import mobileRouter from '@/routes/mobile.routes'
 import { authenticateTokenMiddleware } from '@/middlewares/authenticateToken.middleware'
-import { hasPermission } from '@/lib/permissions'
+import { fabricaConcede } from '@/lib/permissions'
 
 function inspectRoute(router: any, method: string, path: string) {
   for (const layer of router.stack ?? []) {
@@ -38,7 +38,7 @@ describe('rutas del plano en el POS', () => {
   it.each([StaffRole.WAITER, StaffRole.CASHIER, StaffRole.HOST, StaffRole.MANAGER, StaffRole.ADMIN, StaffRole.OWNER])(
     '%s puede ver el plano (tiene tables:read)',
     role => {
-      expect(hasPermission(role, null, 'tables:read')).toBe(true)
+      expect(fabricaConcede(role, 'tables:read')).toBe(true)
     },
   )
 })

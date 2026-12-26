@@ -112,9 +112,12 @@ export function amountPredicate(expr: Prisma.Sql, filter: AmountFilter | undefin
   }
 }
 
-/** El mismo filtro para un `where` de Prisma sobre UNA columna (`total`, `tipAmount`). */
+/**
+ * El mismo filtro para un `where` de Prisma sobre UNA columna (`total`, `tipAmount`).
+ * 🔴 `Decimal` y nunca el número: Prisma manda 99.99 como 99.98999…, y «igual a $99.99» no encontraba la venta.
+ */
 export function amountWhere(filter: AmountFilter): Prisma.DecimalFilter {
-  const v = Number(filter.value) || 0
+  const v = new Prisma.Decimal(Number(filter.value) || 0)
   switch (filter.operator) {
     case 'gt':
       return { gt: v }
@@ -123,7 +126,7 @@ export function amountWhere(filter: AmountFilter): Prisma.DecimalFilter {
     case 'eq':
       return { equals: v }
     case 'between':
-      return { gte: v, lte: Number(filter.value2) || 0 }
+      return { gte: v, lte: new Prisma.Decimal(Number(filter.value2) || 0) }
   }
 }
 

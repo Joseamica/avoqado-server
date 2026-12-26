@@ -10,6 +10,7 @@
  *    siguen así, una vez por (destinatario, clase).
  */
 import { NotificationChannel, NotificationType, OrgRole, StaffRole } from '@prisma/client'
+import { listaExacta } from '@tests/__helpers__/listaExacta'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { verifyUnsubscribeToken } from '@/utils/unsubscribeToken'
 import { FRONTEND_URL } from '@/config/env'
@@ -140,24 +141,9 @@ describe('afterNoShowCorrection — a quién y por dónde', () => {
   })
 
   it('un MANAGER al que el negocio le quitó las reservaciones (rol personalizado) no recibe nada', async () => {
-    // Negar sólo `reservations:read` no basta: lo vuelven a dar los permisos que lo implican (`reservations:update`,
-    // `staffpay:read`…) — regla de `getEffectiveRolePermissions`. Se quitan todos, como lo haría la pantalla de roles.
     P.reservationNoShowCorrection.findUnique.mockResolvedValue(correccion())
     P.venueRolePermission.findUnique.mockImplementation(async ({ where }: any) =>
-      where.venueId_role.role === StaffRole.MANAGER
-        ? {
-            permissions: [],
-            deniedPermissions: [
-              'reservations:read',
-              'reservations:create',
-              'reservations:update',
-              'reservations:cancel',
-              'reservations:manage-passes',
-              'staffpay:read',
-              'staffpay:manage',
-            ],
-          }
-        : null,
+      where.venueId_role.role === StaffRole.MANAGER ? listaExacta(StaffRole.MANAGER, [], ['reservations:read']) : null,
     )
 
     await afterNoShowCorrection('corr1')
@@ -181,18 +167,7 @@ describe('afterNoShowCorrection — a quién y por dónde', () => {
           .map(d => ({ staffId: d.staffId, staff: { email: d.email, venues: d.fila ? [d.fila] : [] } })),
       )
     const quienes = () => campanitas().map((d: any) => d.recipientId)
-    const sinReservaciones = {
-      permissions: [],
-      deniedPermissions: [
-        'reservations:read',
-        'reservations:create',
-        'reservations:update',
-        'reservations:cancel',
-        'reservations:manage-passes',
-        'staffpay:read',
-        'staffpay:manage',
-      ],
-    }
+    const sinReservaciones = (role: StaffRole) => listaExacta(role, [], ['reservations:read'])
 
     beforeEach(() => P.reservationNoShowCorrection.findUnique.mockResolvedValue(correccion()))
 
@@ -213,7 +188,7 @@ describe('afterNoShowCorrection — a quién y por dónde', () => {
         { staffId: 's-org', email: 'carla.org@gmail.com', fila: { role: StaffRole.CASHIER, active: true, permissionSet: null } },
       ])
       P.venueRolePermission.findUnique.mockImplementation(async ({ where }: any) =>
-        where.venueId_role.role === StaffRole.CASHIER ? sinReservaciones : null,
+        where.venueId_role.role === StaffRole.CASHIER ? sinReservaciones(StaffRole.CASHIER) : null,
       )
 
       await afterNoShowCorrection('corr1')
@@ -236,12 +211,9 @@ describe('afterNoShowCorrection — a quién y por dónde', () => {
       await afterNoShowCorrection('corr1')
       expect(quienes()).toEqual(['s-org-a']) // el Conjunto de Permisos de su fila (aunque esté apagada) manda
 
-      // Al OWNER también hay que quitarle `staffpay:close`, que implica `reservations:read`.
       P.notification.create.mockClear()
       P.venueRolePermission.findUnique.mockImplementation(async ({ where }: any) =>
-        where.venueId_role.role === StaffRole.OWNER
-          ? { ...sinReservaciones, deniedPermissions: [...sinReservaciones.deniedPermissions, 'staffpay:close'] }
-          : null,
+        where.venueId_role.role === StaffRole.OWNER ? sinReservaciones(StaffRole.OWNER) : null,
       )
       await afterNoShowCorrection('corr1')
       expect(quienes()).toEqual([])
