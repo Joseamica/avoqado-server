@@ -1374,6 +1374,17 @@ describe('Cobraron la cuenta completa sin saber que otro aparato ya la había se
       await sigueSeparada(m, nueva, 247.5)
     })
 
+    it.each(COLAS)('🔴 y aunque la separación y lo rechazado hayan quedado con la misma hora, al milisegundo (%s)', async (_c, paga) => {
+      const m = await mesa()
+      const nueva = await separarDirecto(m)
+      await pidioAlgoQueYaNoExiste(m)
+      // La hora de la separación se guarda redondeada y la de la ronda, cortada: con 1 ms entre las dos salían iguales (hz:1122f93f:D3).
+      const { createdAt } = await prisma.posSyncIntent.findFirstOrThrow({ where: { venueId: m.venueId, status: 'REJECTED' } })
+      await prisma.separacionDeCuenta.update({ where: { newOrderId: nueva }, data: { createdAt } })
+      await paga(m, 24_750, {}, { aparato: 'tableta-1' })
+      await sigueSeparada(m, nueva, 247.5)
+    })
+
     it.each(COLAS)('🔴 pidieron tres bebidas después de separarla y, mientras pagaban, otra tablet canceló una (%s)', async (_c, paga) => {
       const m = await mesa()
       const nueva = await separarDirecto(m)
