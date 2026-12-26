@@ -1298,7 +1298,7 @@
       ]
     },
     "dashboard/reembolsos/reembolsar-un-pago": {
-      "sha256": "196eb8c024a2dbe28e1760d0360d54a5ac19e99a0131a0885c3e8869cdef9b7f",
+      "sha256": "7d388621ef5af25760cbee798a0c556d1c60ec44a1a1e2d537cf2620b16aa0b8",
       "requiredPermissions": [
         "payments:refund"
       ]
@@ -1536,7 +1536,7 @@
       ]
     },
     "dashboard/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo": {
-      "sha256": "ddbc48bd31165581ecd1f007bf82a2ac338a70658f5d7005d8444a5ddca178bc",
+      "sha256": "8db65f8d13f085eaefc43fd6cb12d01d0580864b2b273f0c1711ab9b6cacfa2e",
       "requiredPermissions": [
         "giftCards:read",
         "giftCards:manage"
