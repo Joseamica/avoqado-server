@@ -330,6 +330,15 @@ describe('el personal: panel y POS', () => {
     expect([iso(19), iso(20), iso(20, 30), iso(21), iso(21, 30)].map(x => salen.includes(x))).toEqual([true, false, false, true, true])
   })
 
+  it('al apuntar una cita tampoco sale libre la mesa que le toca a un grupo en línea, y la hora sigue saliendo (r2 #4)', async () => {
+    const [a] = await mesas([4])
+    await reservar(4)
+    const cita = await producto('APPOINTMENTS_SERVICE') // el DUEÑO empieza a dar citas
+    expect(await mesasLibres(iso(20), { productId: cita.id, partySize: '1' })).toEqual([])
+    expect(await mesasLibres(iso(20), { productId: cita.id })).toEqual([])
+    expect(await mesasLibres(iso(21), { productId: cita.id, partySize: '1' })).toEqual([a.id])
+  })
+
   it('el POS, que pregunta sin personas, ve las mismas horas con el salón lleno que vacío', async () => {
     await mesas([4, 4])
     const vacio = (await delPanel({})).map(s => s.startsAt)
@@ -418,6 +427,29 @@ describe('una reserva de mesa guardada con un servicio sigue siendo de mesa', ()
     expect(motivo(await reservar(4))).toEqual(NO_CABE)
     expect(await liga.horas()).not.toContain(iso(20))
     expect(motivo(await liga.apartar(iso(20)))).toEqual(NO_CABE)
+  })
+
+  it('… y sin apartado no se mueve, como cualquier mesa (auditoría del código r2 #1)', async () => {
+    await mesas([4])
+    const cita = await producto('APPOINTMENTS_SERVICE')
+    const suya = await recepcion(4, h(12), { productId: cita.id })
+    await prisma.product.update({ where: { id: cita.id }, data: { active: false } })
+    await reservar(4) // la única mesa, a las 20:00
+    const liga = await laLiga(suya.body.id)
+    expect((await liga.mover(iso(20))).status).toBe(400)
+    expect((await fila(suya)).startsAt).toEqual(h(12))
+  })
+
+  it('un hotel con restaurante pausa una de sus dos citas: la que ya estaba apuntada sigue siendo cita y no se encima con la otra (r2 #2)', async () => {
+    await mesas([4, 4])
+    const [masaje, cata] = [await producto('APPOINTMENTS_SERVICE'), await producto('APPOINTMENTS_SERVICE')]
+    const suya = await recepcion(2, h(12), { productId: masaje.id })
+    await recepcion(2, h(20), { productId: cata.id })
+    await prisma.product.update({ where: { id: masaje.id }, data: { active: false } })
+    const liga = await laLiga(suya.body.id)
+    const salen = await liga.horas()
+    expect([salen.includes(iso(18)), salen.includes(iso(20))]).toEqual([true, false])
+    expect((await liga.apartar(iso(20))).status).toBe(409)
   })
 
   it('una petición armada a mano con un platillo tampoco se salta el tope', async () => {

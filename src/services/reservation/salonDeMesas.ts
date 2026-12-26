@@ -16,35 +16,37 @@ export function recibeMesas(tipo: VenueType | null | undefined): boolean {
   return !!tipo && (categoryOfVenueType(tipo) === 'FOOD_SERVICE' || tipo === 'HOTEL_RESTAURANT' || tipo === 'NIGHTCLUB')
 }
 
-/** Citas, clases y eventos activos: los que enseña `getVenueInfo`. Con uno, su página de reservas ofrece eso y no mesas. */
-const OFRECIDOS = { active: true, type: { in: ['APPOINTMENTS_SERVICE', 'EVENT', 'CLASS'] } } satisfies Prisma.ProductWhereInput
+/** Citas, clases y eventos: lo que se reserva por servicio y no por mesa. */
+const POR_SERVICIO = { type: { in: ['APPOINTMENTS_SERVICE', 'EVENT', 'CLASS'] } } satisfies Prisma.ProductWhereInput
 
+/** Con uno activo (los que enseña `getVenueInfo`), su página de reservas ofrece eso y no mesas. */
 async function ofreceServicios(client: Cliente, venueId: string): Promise<boolean> {
-  return (await client.product.count({ where: { venueId, ...OFRECIDOS } })) > 0
+  return (await client.product.count({ where: { venueId, active: true, ...POR_SERVICIO } })) > 0
 }
 
 const productosDe = (r: { productId: string | null; productIds: string[] }): string[] =>
   r.productId ? [r.productId, ...r.productIds] : r.productIds
 
-/** De estos productos, los que el negocio ofrece hoy como cita, clase o evento. */
-async function cualesOfrece(client: Cliente, venueId: string, productos: string[]): Promise<Set<string>> {
+/** De estos productos, los que hacen que su reserva no sea de mesa (la regla, en `esDeMesa`). */
+async function cualesPorServicio(client: Cliente, venueId: string, productos: string[]): Promise<Set<string>> {
   const ids = [...new Set(productos)]
-  if (ids.length === 0) return new Set()
-  const ofrecidos = await client.product.findMany({
-    where: { venueId, id: { in: ids }, ...OFRECIDOS },
+  if (ids.length === 0 || !(await ofreceServicios(client, venueId))) return new Set()
+  const suyos = await client.product.findMany({
+    where: { venueId, id: { in: ids }, ...POR_SERVICIO },
     select: { id: true },
     take: ids.length,
   })
-  return new Set(ofrecidos.map(p => p.id))
+  return new Set(suyos.map(p => p.id))
 }
 
 /**
- * ¿Una reserva con estos productos es de MESA? Lo es si no es de una cita, clase o evento que el negocio ofrece. No basta con «sin
- * productos»: el POS obliga a RECEPCIÓN a elegir un servicio, y donde la página ofrece mesas sólo puede ser uno de los de antes
- * (`SERVICE`) o uno que el DUEÑO ya apagó. Quien llama ya sabe que el giro recibe mesas.
+ * ¿Una reserva con estos productos es de MESA? Quien llama ya sabe que el giro recibe mesas.
+ * - Si el negocio no ofrece citas, clases ni eventos, siempre. No basta con «sin productos»: el POS obliga a RECEPCIÓN a elegir un
+ *   servicio, y ahí sólo puede ser uno de los de antes (`SERVICE`) o una cita que el DUEÑO apagó para ofrecer mesas.
+ * - Si ofrece alguno (un hotel con restaurante), las de esos tipos no lo son, tampoco si la suya está pausada.
  */
 export async function esDeMesa(client: Cliente, venueId: string, productos: string[]): Promise<boolean> {
-  return (await cualesOfrece(client, venueId, productos)).size === 0
+  return (await cualesPorServicio(client, venueId, productos)).size === 0
 }
 
 /** Las que se reservan: activas y sin las fichas de barra (cuentas con nombre). Una con 0 personas no dice a quién se le puede dar. */
@@ -95,7 +97,7 @@ export async function leerSalon(
       classSessionId: true,
     },
   })
-  const ofrecidos = await cualesOfrece(client, args.venueId, reservas.flatMap(productosDe))
+  const porServicio = await cualesPorServicio(client, args.venueId, reservas.flatMap(productosDe))
   const activas = reservas.map(r => ({
     id: r.id,
     inicio: r.startsAt.getTime(),
@@ -103,7 +105,7 @@ export async function leerSalon(
     personas: r.partySize,
     mesa: r.tableId,
     // Una cita, una clase o un evento sólo ocupan mesa si alguien se la puso (la misma regla que `esDeMesa`).
-    ocupaMesa: r.tableId !== null || (!r.classSessionId && !productosDe(r).some(p => ofrecidos.has(p))),
+    ocupaMesa: r.tableId !== null || (!r.classSessionId && !productosDe(r).some(p => porServicio.has(p))),
   }))
   const cuenta = cupoDeMesas(
     mesas,

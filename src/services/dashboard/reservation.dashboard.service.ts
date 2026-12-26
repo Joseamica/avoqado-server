@@ -2976,10 +2976,18 @@ export async function rescheduleAppointmentReservation(args: {
     include: {
       customer: { select: { firstName: true, lastName: true, phone: true, email: true } },
       product: { select: { name: true } },
-      venue: { select: { name: true, timezone: true } },
+      venue: { select: { name: true, timezone: true, type: true } },
     },
   })
   if (!reservation) throw new NotFoundError('Reservacion no encontrada')
+  // Una reserva de MESA se cambia desde su liga sólo con su apartado, que es donde se vuelven a contar las mesas (hz:dfe25992:D22).
+  if (
+    writeOrigin === 'PUBLIC' &&
+    recibeMesas(reservation.venue?.type) &&
+    (await esDeMesa(prisma, venueId, reservationBookedProductIds(reservation)))
+  ) {
+    throw new BadRequestError('Esta función es solo para citas. Las clases se reagendan por sesión.')
+  }
 
   const originalStartsAt = reservation.startsAt
 

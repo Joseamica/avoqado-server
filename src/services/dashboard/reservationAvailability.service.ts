@@ -309,13 +309,14 @@ export async function getAvailableSlots(
   ])
 
   // hz:dfe25992:D22: en un giro que recibe mesas, lo que no es una cita, clase o evento suyo pregunta por una MESA. Una reserva en línea no
-  // trae mesa puesta, así que «libre» no es «nadie la tiene puesta» sino «se le puede dar sin quitársela a nadie».
-  const deMesa =
-    recibeMesas((await prisma.venue.findUnique({ where: { id: venueId }, select: { type: true } }))?.type) &&
-    (await esDeMesa(prisma, venueId, requestedProductIds))
-  const salon = deMesa
-    ? await leerSalon(prisma, { venueId, timezone: venueTimezone, fecha: dateStr, sinContar: options.excludeReservationId })
-    : null
+  // trae mesa puesta, así que «libre» no es «nadie la tiene puesta» sino «se le puede dar sin quitársela a nadie». Al personal se le
+  // enseñan mesas también al apuntar una cita.
+  const conMesas = recibeMesas((await prisma.venue.findUnique({ where: { id: venueId }, select: { type: true } }))?.type)
+  const deMesa = conMesas && (await esDeMesa(prisma, venueId, requestedProductIds))
+  const salon =
+    deMesa || (conMesas && options.personasDeLaClienta === undefined)
+      ? await leerSalon(prisma, { venueId, timezone: venueTimezone, fecha: dateStr, sinContar: options.excludeReservationId })
+      : null
 
   // Get product capacity if productId specified
   let productCapacity: number | null = null
@@ -468,7 +469,7 @@ export async function getAvailableSlots(
     let slotAvailableTables = tables
     const enEsteRato = { inicio: slotStart.getTime(), fin: slotBlockedEnd.getTime(), personas: options.partySize ?? 1 }
     const bookedTableIds = new Set(overlapping.map(r => r.tableId).filter(Boolean))
-    const estaLibre = (id: string) => (salon ? mesaLibre(salon, id, enEsteRato) : !bookedTableIds.has(id))
+    const estaLibre = (id: string) => (salon && deMesa ? mesaLibre(salon, id, enEsteRato) : !bookedTableIds.has(id))
     if (salon && options.personasDeLaClienta !== undefined) {
       if (!quedaLugar(salon, pacingMax, { ...enEsteRato, personas: options.personasDeLaClienta })) continue
       slotAvailableTables = [] // su página no enseña mesas
@@ -488,6 +489,8 @@ export async function getAvailableSlots(
       // No specific table or party size — still filter out booked tables
       slotAvailableTables = tables.filter(t => estaLibre(t.id))
     }
+    // La hora de una cita no depende de las mesas, pero tampoco se le enseña libre la que ya le toca a un grupo.
+    if (salon && !deMesa) slotAvailableTables = slotAvailableTables.filter(t => mesaLibre(salon, t.id, enEsteRato))
 
     // Staff availability
     let slotAvailableStaff
