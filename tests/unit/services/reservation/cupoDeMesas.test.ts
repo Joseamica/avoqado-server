@@ -88,6 +88,20 @@ describe('cupoDeMesas · casos con nombre', () => {
       true,
     ],
     ['… y con otra a las 20:00 ya no', m44, () => [h('19:00', 4), h('19:00', 4), h('19:30', 4), h('20:00', 4)], () => h('20:00', 4), false],
+    [
+      'los 5 de las 21:00 esperan la mesa grande hasta las 21:45: la chica no se vende mientras, porque ya son tres grupos en dos mesas',
+      mesas(4, 6),
+      () => [h('18:30', 4, { mesa: 'm0' }, 90), h('19:45', 3, {}, 120), h('21:00', 5, {}, 120)],
+      () => h('20:45', 4),
+      false,
+    ],
+    [
+      '… y antes de que empiecen a esperar, sí',
+      mesas(4, 6),
+      () => [h('18:30', 4, { mesa: 'm0' }, 90), h('19:45', 3, {}, 120), h('21:00', 5, {}, 120)],
+      () => h('20:00', 4),
+      true,
+    ],
     ['un mediodía pasado de gente no decide la noche', m44, () => [h('13:00', 4), h('13:00', 4), h('13:00', 4)], () => h('20:00', 4), true],
     [
       'una cena pasada de gente no cierra la comida',
@@ -293,6 +307,30 @@ describe('cupoDeMesas · noches al azar contra fuerza bruta', () => {
     }
     expect(caben).toBeGreaterThan(500)
     expect(salen / caben).toBeGreaterThan(0.9)
+  })
+
+  it('con RECEPCIÓN pasada: si la hora sale, mientras ese grupo está sentado nadie se queda sin mesa', () => {
+    let salen = 0
+    let caben = 0
+    for (let k = 0; k < 12; k++) {
+      const reservas = [...noche(16, 0.4), ...Array.from({ length: 5 }, pide)]
+      const queda = cupoDeMesas(SALON, reservas)
+      for (const personas of [2, 4]) {
+        for (let i = 0; i < 20; i += 2) {
+          const nueva: ReservaDeMesa = { id: 'zz', inicio: cuarto(i), fin: cuarto(i) + 90 * MIN, personas }
+          const enSuRato = reservas
+            .filter(r => seCruzan(r, nueva))
+            .map(r => ({ ...r, inicio: Math.max(r.inicio, nueva.inicio), fin: Math.min(r.fin, nueva.fin) }))
+          const verdad = sinMesa([...enSuRato, nueva]) === 0
+          const dice = queda(nueva)
+          if (dice) expect(verdad).toBe(true)
+          salen += Number(dice)
+          caben += Number(verdad)
+        }
+      }
+    }
+    expect(caben).toBeGreaterThan(60)
+    expect(salen / caben).toBeGreaterThan(0.85) // y casi ninguna de menos
   })
 
   it('una noche que sí cabe por construcción: a quien ya tiene lugar se le vuelve a dar', () => {

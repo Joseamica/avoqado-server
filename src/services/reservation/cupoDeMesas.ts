@@ -162,11 +162,14 @@ function tramos(reservas: ReservaDeMesa[]): Array<Rato & { reservas: ReservaDeMe
   return lista
 }
 
-/** Alguien no cabe en este tramo (casi siempre, porque RECEPCIÓN apuntó de más): espera, y ocupa mesa desde que se le desocupa una. Si nunca se le desocupa, su rato se cierra. */
+/**
+ * Alguien no cabe en este tramo (RECEPCIÓN apuntó de más, o quien ya está sentado se va a cruzar con una reserva): espera, y ocupa mesa desde
+ * que se le desocupa una. Mientras espera no se ofrece ninguna: hay más grupos que mesas.
+ */
 function conEspera(mesas: MesaDelSalon[], { puestas, sueltas }: Lugar): Pick<Tramo, 'en' | 'sueltas' | 'cerrados'> {
   const en: PorMesa = new Map(puestas)
   const dentro: ReservaDeMesa[] = []
-  const cerrados: ReservaDeMesa[] = []
+  const cerrados: Rato[] = []
   const gasto = { quedan: 10 * PASOS }
   for (const r of sueltas) {
     const ratos = [...en.values()]
@@ -176,7 +179,7 @@ function conEspera(mesas: MesaDelSalon[], { puestas, sueltas }: Lugar): Pick<Tra
       .sort((a, b) => a - b)
     const quien = [r, ...ratos.map(inicio => ({ ...r, inicio }))].find(x => sentar(mesas, puestas, en, x, gasto))
     if (quien) dentro.push(quien)
-    else cerrados.push(r)
+    if (quien !== r) cerrados.push({ inicio: r.inicio, fin: quien?.inicio ?? r.fin })
   }
   return { en, sueltas: dentro, cerrados }
 }
