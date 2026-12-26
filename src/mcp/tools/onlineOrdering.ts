@@ -950,6 +950,17 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
         if (order.paymentMode !== 'CARD_ONLINE' || order.card?.status !== 'CAPTURED') {
           return text({ ok: false, error: 'Este pedido no se cobró con tarjeta en línea; no hay nada que devolver a la tarjeta.' })
         }
+        const filas = await listCardRefunds(venueId, orderId)
+        // hz:866db0a4:D9: lo que el servicio rechazaría al confirmar se dice desde aquí, con cuál hay que cerrar.
+        const rebote = filas.find(f => f.status === 'REVERSED')
+        if (rebote) {
+          return text({
+            ok: false,
+            code: 'CARD_REFUND_REVERSAL_OPEN',
+            refundId: rebote.id,
+            error: `El banco regresó un reembolso de $${rebote.amount} de este pedido. Registra primero, con online_order_card_refund_resolve, cómo se le va a devolver al cliente. No se aplicó nada.`,
+          })
+        }
         // D661 (Task 5): en «Nadie» sólo el total, y si todavía está por entregar también se cierra «Devuelto».
         // D661 (C1): lo que el servicio va a exigir es lo que QUEDA por devolver del cobro (el mismo cálculo, bajo su candado), no lo
         // cobrado: tras otra devolución, la vista previa ya no promete lo que se rechazaría al confirmar.
@@ -977,7 +988,7 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
         const cierra = quedaDevuelto(efecto)
         // Lo visto lo fija el servidor al hacer la vista previa y queda atado a la firma: confirmar no puede renovarlo. El efecto,
         // también: si al confirmar ya no es cierto (se entregó en medio), el servicio contesta 409 bajo el candado.
-        const vista = (await listCardRefunds(venueId, orderId))[0]?.id ?? null
+        const vista = filas[0]?.id ?? null
         return text({
           ok: false,
           requiresConfirmation: true,
@@ -1122,7 +1133,13 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
             data: { orderId, method, note: nota },
           })
         }
-        return text({ ok: true, ...r })
+        return text({
+          ok: true,
+          ...r,
+          ...(r.replay
+            ? { message: 'Ya estaba registrado cómo se le devuelve. Revisen si ya se le entregó el dinero: no se lo den otra vez.' }
+            : {}),
+        })
       } catch (err) {
         if (!(err instanceof AppError)) throw err
         return text({ ok: false, error: err.message, ...(err.code ? { code: err.code } : {}) })

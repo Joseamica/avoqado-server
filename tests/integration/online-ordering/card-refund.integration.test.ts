@@ -896,6 +896,25 @@ describe('Pedidos en línea con tarjeta — devolución a la tarjeta (integratio
     await prisma.cashDrawerSession.update({ where: { id: session.id }, data: { status: 'CLOSED', closedAt: new Date() } })
   })
 
+  it('hz:866db0a4:D9: con un parcial que el banco regresó sin cerrar no sale otro; registrado por transferencia, ya no frena', async () => {
+    const { orderId } = await capturedOrder()
+    const r = await pedir(orderId, { amount: '100.00' })
+    getRefundSpy.mockResolvedValue({ refundId: 'x', status: 'FAILED', amountCents: 10_000, failureReason: null })
+    await expect(advanceCardRefund(r.cardRefundId)).resolves.toBe('REVERSED')
+    refundSpy.mockClear()
+
+    // Dos personas a la vez: ninguna lo manda.
+    const dos = await Promise.allSettled([pedir(orderId, { amount: '50.00' }), pedir(orderId, { amount: '50.00' })])
+    for (const d of dos) expect(d).toMatchObject({ status: 'rejected', reason: { statusCode: 409, code: 'CARD_REFUND_REVERSAL_OPEN' } })
+    expect(refundSpy).not.toHaveBeenCalled()
+    expect(await refundsOf(orderId)).toHaveLength(1)
+
+    const cierre = { venueId: venueId!, orderId, cardRefundId: r.cardRefundId, method: 'BANK_TRANSFER' as const, staffId, note: null }
+    await expect(resolveReversedCardRefund(cierre)).resolves.toEqual({ status: 'RESOLVED', replay: false })
+    await expect(pedir(orderId, { amount: '50.00' })).resolves.toMatchObject({ replay: false })
+    expect(refundSpy).toHaveBeenCalledTimes(1)
+  })
+
   it('D668: ya devuelta a mano en Stripe tras la reversa → con caja abierta, 409 y ningún PAY_OUT; sin ella viva, paga como hoy', async () => {
     const { orderId } = await capturedOrder()
     const r = await pedir(orderId)
