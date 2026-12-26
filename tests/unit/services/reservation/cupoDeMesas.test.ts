@@ -106,6 +106,21 @@ describe('cupoDeMesas · casos con nombre', () => {
     ['r2 #2 · 12 personas con UNA mesa puesta llenan el salón', m446, () => [h('20:00', 12, { mesa: 'm0' })], () => h('20:00', 4), false],
     ['r2 #2 · 9 toman la suya y la de 6; queda una de 4', m446, () => [h('20:00', 9, { mesa: 'm0' })], () => h('20:00', 4), true],
     ['5 en una mesa de 4 siguen siendo una mesa', m446, () => [h('20:00', 5, { mesa: 'm0' })], () => h('20:00', 6), true],
+    [
+      '8 en una de 4 tienen juntas las dos de 4: queda la de 10',
+      mesas(4, 4, 10),
+      () => [h('20:00', 8, { mesa: 'm0' })],
+      () => h('20:00', 10),
+      true,
+    ],
+    [
+      '… y con ella ocupada ya no hay para 4',
+      mesas(4, 4, 10),
+      () => [h('20:00', 8, { mesa: 'm0' }), h('20:00', 10)],
+      () => h('20:00', 4),
+      false,
+    ],
+    ['7 en un salón de 2, 4 y 6 toman la de 6 y la de 2', mesas(2, 4, 6), () => [h('20:00', 7)], () => h('20:00', 4), true],
     ['r2 #2 · un grupo más grande que toda mesa no se acomoda solo', m446, () => [], () => h('20:00', 12), false],
     ['una mesa que ya no existe no se puede dar', una, () => [], () => h('20:00', 2, { mesa: 'archivada' }), false],
   ]

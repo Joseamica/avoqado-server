@@ -49,13 +49,20 @@ const seCruzan = (a: Rato, b: Rato) => a.inicio < b.fin && b.inicio < a.fin
 const porHora = (a: ReservaDeMesa, b: ReservaDeMesa) => a.inicio - b.inicio || b.personas - a.personas || (a.id < b.id ? -1 : 1)
 const libre = (en: PorMesa, m: MesaDelSalon, r: ReservaDeMesa) => !en.get(m.id)!.some(o => seCruzan(o, r))
 
-/** Un grupo más grande que cualquier mesa (sólo lo apunta RECEPCIÓN) ocupa varias: un renglón por cada mesa que le falta, de la más grande a la más chica. */
+/**
+ * Un grupo más grande que cualquier mesa (sólo lo apunta RECEPCIÓN), o que rebasa la suya por más de una silla, tiene varias juntas: un
+ * renglón por cada otra que ocupa, la más chica con la que ya caben o, si ninguna alcanza, la más grande.
+ */
 function porMesa(mesas: MesaDelSalon[], r: ReservaDeMesa, suya?: MesaDelSalon): ReservaDeMesa[] {
-  if (r.personas <= mesas[mesas.length - 1].capacity) return suya ? [] : [r]
+  if (r.personas <= (suya ? suya.capacity + 1 : mesas[mesas.length - 1].capacity)) return suya ? [] : [r]
   const partes: ReservaDeMesa[] = []
-  let faltan = r.personas - (suya?.capacity ?? 0)
-  for (const m of [...mesas].reverse()) {
-    if (m === suya || faltan <= 0) continue
+  const otras = mesas.filter(m => m !== suya)
+  for (let faltan = r.personas - (suya?.capacity ?? 0); faltan > 0 && otras.length; ) {
+    // Con -1 (ninguna alcanza), `splice` toma la última, que es la más grande
+    const [m] = otras.splice(
+      otras.findIndex(o => o.capacity >= faltan),
+      1,
+    )
     partes.push({ ...r, personas: m.capacity })
     faltan -= m.capacity
   }

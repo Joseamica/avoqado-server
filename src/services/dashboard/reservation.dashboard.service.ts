@@ -73,6 +73,7 @@ import {
   lockAndValidateRescheduleAppointmentHold,
   lockReservationForReschedule,
   lockTaggedRescheduleSiblings,
+  recibeGrupoALas,
 } from '@/services/reservation/appointmentSlotHold.service'
 import { choqueConApartadoDePago } from '@/services/reservation/apartadosDePago'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
@@ -85,6 +86,7 @@ import {
   leerSalon,
   mesaEnLinea,
   mesaLibre,
+  minutosDeMesa,
   quedaLugar,
   recibeMesas,
   salonAlCambiar,
@@ -657,9 +659,16 @@ export async function createReservation(
             'SIN_RESERVA_DE_MESA',
           )
         }
-        const salon = await leerSalon(tx, { venueId, timezone: negocio.timezone, fecha: data.startsAt })
+        // Cuánto tendrá su mesa lo dice el SERVIDOR, no la página que la pide; y a una hora en que no se recibe a nadie, tampoco se guarda.
+        const limpieza = blockedEndsAt.getTime() - finalEndsAt.getTime()
+        const { pacingMaxPerSlot, tableDurationMin: minutos } = settings.scheduling
+        finalDuration = minutosDeMesa(minutos, requestedPartySize)
+        finalEndsAt = new Date(data.startsAt.getTime() + finalDuration * 60_000)
+        blockedEndsAt = new Date(finalEndsAt.getTime() + limpieza)
+        if (!recibeGrupoALas(data.startsAt, finalDuration, settings, negocio.timezone)) throw sinMesa()
+        const salon = await leerSalon(tx, { venueId, timezone: negocio.timezone, fecha: data.startsAt, enLinea: { minutos } })
         const nueva = { inicio: data.startsAt.getTime(), fin: blockedEndsAt.getTime(), personas: requestedPartySize }
-        if (!quedaLugar(salon, settings.scheduling.pacingMaxPerSlot, nueva)) throw sinMesa()
+        if (!quedaLugar(salon, pacingMaxPerSlot, nueva)) throw sinMesa()
       }
 
       if (isAppointment) {
@@ -2870,12 +2879,12 @@ async function rescheduleAppointmentWithHold(args: {
 
     // hz:dfe25992:D22: al cambiar una reserva de MESA se vuelve a hacer la cuenta (pudieron ganarle el lugar desde que apartó). Conserva la
     // mesa que le puso RECEPCIÓN si sigue libre a esa hora; si no, la suelta: hay lugar en otra y RECEPCIÓN la vuelve a sentar.
-    const maximo = settings.scheduling.pacingMaxPerSlot
-    const salon = await salonAlCambiar(tx, { reserva: reservation, venue: original.venue, fecha: newStartsAt, maximo })
+    const { scheduling } = settings
+    const salon = await salonAlCambiar(tx, { reserva: reservation, venue: original.venue, fecha: newStartsAt, scheduling })
     let mesaQuitada: string | null = null
     if (salon) {
       const nueva = { inicio: newStartsAt.getTime(), fin: rescheduledBlockedEndsAt.getTime(), personas: reservation.partySize }
-      if (!quedaLugar(salon, maximo, nueva)) throw sinMesa()
+      if (!quedaLugar(salon, scheduling.pacingMaxPerSlot, nueva)) throw sinMesa()
       if (reservation.tableId && !mesaLibre(salon, reservation.tableId, nueva)) mesaQuitada = reservation.tableId
     } else if (reservation.tableId) {
       const tableConflicts = await tx.$queryRaw<{ id: string; confirmationCode: string }[]>`

@@ -24,7 +24,7 @@ import {
   resolveCanonicalAppointmentDuration,
 } from '@/services/reservation/resolveAppointmentWindow'
 import { resolveModifierSelections, type ModifierSelectionInput } from '@/services/reservation/resolveModifierSelections'
-import { quedaLugar, salonAlCambiar, sinMesa } from '@/services/reservation/salonDeMesas'
+import { esDeMesa, minutosAntesDeCerrar, quedaLugar, recibeMesas, salonAlCambiar, sinMesa } from '@/services/reservation/salonDeMesas'
 import { enforceBookingWindow } from '@/services/reservation/bookingWindow.service'
 import { rechazarCambioSiEmpezo } from '@/services/reservation/preguntaDelAnticipo'
 import { withSerializableRetry } from '@/utils/serializableRetry'
@@ -158,6 +158,10 @@ function targetFitsVenueGrid(startsAt: Date, endsAt: Date, settings: Reservation
     return false
   }
 }
+
+/** hz:dfe25992:D22: ¿el negocio recibe a esa hora a un grupo que tendría su mesa `dura` minutos? Lo mismo al guardar y al cambiar de horario. */
+export const recibeGrupoALas = (startsAt: Date, dura: number, settings: ReservationConfig, timezone: string): boolean =>
+  targetFitsVenueGrid(startsAt, new Date(startsAt.getTime() + minutosAntesDeCerrar(dura) * 60_000), settings, timezone)
 
 export function assertReschedulePolicy(
   reservation: Pick<LockedRescheduleReservation, 'status' | 'startsAt'>,
@@ -401,7 +405,11 @@ export async function mintRescheduleAppointmentHold(input: MintRescheduleAppoint
     if (input.requestedStartsAt.getTime() < checkedAt.getTime()) {
       throw new ConflictError('Ese horario ya pasó, elige otro.')
     }
-    if (!targetFitsVenueGrid(input.requestedStartsAt, derivedEndsAt, settings, venue.timezone)) {
+    const deMesa = recibeMesas(venue.type) && (await esDeMesa(tx, input.venueId, productIds))
+    const recibe = deMesa
+      ? recibeGrupoALas(input.requestedStartsAt, reservation.duration, settings, venue.timezone)
+      : targetFitsVenueGrid(input.requestedStartsAt, derivedEndsAt, settings, venue.timezone)
+    if (!recibe) {
       throw new ConflictError('Ese horario ya no está disponible, elige otro.')
     }
 
@@ -448,11 +456,11 @@ export async function mintRescheduleAppointmentHold(input: MintRescheduleAppoint
     }
 
     // hz:dfe25992:D22: una reserva de MESA no se topa como una cita (una a la vez) sino con las mesas y con «Máximo por horario».
-    const maximo = settings.scheduling.pacingMaxPerSlot
-    const salon = await salonAlCambiar(tx, { reserva: reservation, venue, fecha: input.requestedStartsAt, maximo })
+    const { scheduling } = settings
+    const salon = await salonAlCambiar(tx, { reserva: reservation, venue, fecha: input.requestedStartsAt, scheduling })
     if (salon) {
       const nueva = { inicio: input.requestedStartsAt.getTime(), fin: derivedEndsAt.getTime(), personas: reservation.partySize }
-      if (!quedaLugar(salon, maximo, nueva)) throw sinMesa()
+      if (!quedaLugar(salon, scheduling.pacingMaxPerSlot, nueva)) throw sinMesa()
     }
 
     const globalLimit = isStaffAware(settings)

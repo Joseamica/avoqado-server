@@ -131,12 +131,14 @@ const ponerMesa = async (r: { body: any }, tableId: string) =>
 const bitacoraDelCambio = (entityId: string) =>
   (logAction as jest.Mock).mock.calls.map(c => c[0]).find(r => r.entityId === entityId && r.action === 'RESERVATION_RESCHEDULED')?.data
 
-const semana = Object.fromEntries(
-  ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'].map(k => [
-    k,
-    { enabled: true, ranges: [{ open: '09:00', close: '23:00' }] },
-  ]),
-) as any
+const abierto = (open: string, close: string) =>
+  Object.fromEntries(
+    ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'].map(k => [
+      k,
+      { enabled: true, ranges: [{ open, close }] },
+    ]),
+  ) as any
+const semana = abierto('09:00', '23:00')
 
 beforeAll(async () => {
   orgId = (await prisma.organization.create({ data: { name: slug, phone: '5550000000', email: `${slug}@test.mx` } })).id
@@ -147,7 +149,8 @@ beforeAll(async () => {
   ).id
   categoryId = (await prisma.menuCategory.create({ data: { venueId, name: 'Servicios', slug: `servicios-${RUN}` } })).id
   await prisma.reservationSettings.create({
-    data: { venueId, publicBookingEnabled: true, minNoticeMin: 0, maxAdvanceDays: 60, operatingHours: semana },
+    // Cada grupo se queda una hora en su mesa: así la cuenta se lee sola. Lo que pasa en automático tiene sus propias pruebas.
+    data: { venueId, publicBookingEnabled: true, minNoticeMin: 0, maxAdvanceDays: 60, operatingHours: semana, tableDurationMin: 60 },
   })
 })
 afterEach(async () => {
@@ -155,10 +158,11 @@ afterEach(async () => {
   await prisma.slotHold.deleteMany({ where: { venueId } })
   await prisma.reservation.deleteMany({ where: { venueId } })
   await prisma.table.deleteMany({ where: { venueId } })
+  await prisma.order.deleteMany({ where: { venueId } })
   await prisma.classSession.deleteMany({ where: { venueId } })
   await prisma.product.deleteMany({ where: { venueId } })
   await prisma.venue.update({ where: { id: venueId }, data: { type: 'RESTAURANT' } })
-  await ajustes({ pacingMaxPerSlot: null, capacityMode: 'pacing', showStaffPicker: false })
+  await ajustes({ pacingMaxPerSlot: null, capacityMode: 'pacing', showStaffPicker: false, tableDurationMin: 60, operatingHours: semana })
 })
 afterAll(async () => {
   if (venueId) {
@@ -255,7 +259,8 @@ describe('la CLIENTA reserva mesa en la página', () => {
 
   it('una que cruza la medianoche ocupa la mesa del día siguiente', async () => {
     await mesas([4])
-    expect((await reservar(4, h(23, 30))).status).toBe(201)
+    await ajustes({ tableDurationMin: 120, operatingHours: abierto('00:00', '23:59') })
+    expect((await reservar(4, h(22, 30))).status).toBe(201)
     expect(motivo(await reservar(4, h(0, 0, 1)))).toEqual(NO_CABE)
     expect((await reservar(4, h(0, 30, 1))).status).toBe(201)
   })
@@ -299,6 +304,165 @@ describe('la CLIENTA reserva mesa en la página', () => {
     expect([a.status, b.status]).toEqual([201, 201])
     expect(b.body.confirmationCode).toBe(a.body.confirmationCode)
     expect(await cuantas()).toBe(1)
+  })
+})
+
+/** El DUEÑO no ha dicho cuánto se queda cada mesa: el SERVIDOR lo calcula según cuántas personas son. */
+describe('cuánto se queda cada grupo en su mesa', () => {
+  beforeEach(() => ajustes({ tableDurationMin: null }))
+  const dura = async (r: { body: any }) => {
+    const { duration, startsAt, endsAt, blockedEndsAt } = await fila(r)
+    expect([endsAt, blockedEndsAt]).toEqual([new Date(startsAt.getTime() + duration * 60_000), endsAt])
+    return duration
+  }
+
+  it('lo dice el SERVIDOR según el grupo, no la página: 2 h hasta 4 personas, 2 h y media hasta 6 y 3 h de 7 en adelante', async () => {
+    await mesas([4, 6, 8])
+    expect(await dura(await reservar(4))).toBe(120)
+    expect(await dura(await reservar(6, h(20), {}, 15))).toBe(150)
+    expect(await dura(await reservar(7, h(20), {}, 240))).toBe(180)
+    const { slots } = (await publica('get', `/availability?date=${dia}&duration=60&type=appointment&partySize=6`)).body
+    expect(slots.find((s: any) => s.startsAt === iso(9))).toMatchObject({ endsAt: iso(11, 30) })
+  })
+
+  it('a la hora siguiente la mesa sigue ocupada', async () => {
+    await mesas([4])
+    await reservar(4, h(14))
+    const salen = await horas(4)
+    expect([iso(12), iso(12, 15), iso(15), iso(15, 45), iso(16)].map(x => salen.includes(x))).toEqual([true, false, false, false, true])
+    expect(motivo(await reservar(4, h(15)))).toEqual(NO_CABE)
+  })
+
+  it('la que RECEPCIÓN apuntó por teléfono de 60 minutos también se queda lo que suele quedarse un grupo así', async () => {
+    await mesas([4])
+    await recepcion(4, h(14))
+    expect(motivo(await reservar(4, h(15)))).toEqual(NO_CABE)
+    expect((await reservar(4, h(16))).status).toBe(201)
+  })
+
+  it('la última llegada es una hora antes de cerrar, aunque la mesa dure más; con menos de una hora, lo que dure', async () => {
+    await mesas([4, 8]) // cierra a las 23:00
+    const salen = await horas(8)
+    expect([iso(22), iso(22, 15)].map(x => salen.includes(x))).toEqual([true, false])
+    expect((await reservar(8, h(22))).status).toBe(201)
+    await ajustes({ tableDurationMin: 45 })
+    expect((await horas(4)).at(-1)).toBe(iso(22, 15))
+    expect(await dura(await reservar(4, h(22, 15)))).toBe(45)
+  })
+
+  it('una hora en que el restaurante no recibe tampoco se guarda', async () => {
+    await mesas([4])
+    for (const hora of [h(4), h(8, 45), h(22, 15), h(20, 7)]) expect(motivo(await reservar(4, hora))).toEqual(NO_CABE)
+    const cerrado = Object.fromEntries(Object.keys(semana).map(k => [k, { enabled: false, ranges: [] }]))
+    await ajustes({ operatingHours: cerrado })
+    expect(motivo(await reservar(4))).toEqual(NO_CABE)
+    expect(await cuantas()).toBe(0)
+    // RECEPCIÓN sí puede: ella sabe por qué
+    expect((await recepcion(4, h(4))).status).toBe(201)
+  })
+
+  it('«Cambiar horario» también llega hasta una hora antes de cerrar, y cuenta igual', async () => {
+    await mesas([4])
+    const suya = await reservar(4, h(12))
+    await recepcion(4, h(17))
+    const liga = cambiar(suya)
+    const salen = await liga.horas()
+    expect([iso(15), iso(15, 15), iso(18), iso(19), iso(22), iso(22, 15)].map(x => salen.includes(x))).toEqual([
+      true,
+      false,
+      false,
+      true,
+      true,
+      false,
+    ])
+    expect(motivo(await liga.apartar(iso(18)))).toEqual(NO_CABE)
+    expect((await liga.apartar(iso(22, 15))).status).toBe(409)
+    const ap = await liga.apartar(iso(22))
+    expect((await liga.mover(iso(22), ap.body.holdId)).status).toBe(200)
+    expect(await dura(suya)).toBe(120)
+  })
+
+  it('a RECEPCIÓN no le cambia nada: su calendario dice lo que ella apuntó', async () => {
+    const [a] = await mesas([4])
+    const suya = await recepcion(4, h(14))
+    expect(suya.body.duration).toBe(60)
+    expect(await mesasLibres(iso(15), { partySize: '4' })).toEqual([a.id])
+    expect((await delPanel({ partySize: '4' })).at(-1)?.startsAt).toBe(iso(22))
+  })
+})
+
+/** Con el reloj a media tarde: lo que la CLIENTA no puede ver desde su casa. */
+describe('quién está sentado ahora', () => {
+  const RELOJES = ['hrtime', 'nextTick', 'performance', 'queueMicrotask', 'setImmediate', 'clearImmediate'] as const
+  const TIEMPOS = ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] as const
+  const son = (hora: number, min = 0) => jest.useFakeTimers({ now: h(hora, min), doNotFake: [...RELOJES, ...TIEMPOS] })
+  beforeEach(() => ajustes({ tableDurationMin: null }))
+  afterEach(() => jest.useRealTimers())
+
+  /** El MESERO abre una cuenta en la mesa. */
+  const sentar = async (tableId: string, desde: Date, covers = 4) => {
+    const { id } = await prisma.order.create({
+      data: { venueId, orderNumber: `ORD-${RUN}-${++n}`, tableId, covers, createdAt: desde, subtotal: 0, taxAmount: 0, total: 0 },
+    })
+    await prisma.table.update({ where: { id: tableId }, data: { status: 'OCCUPIED', currentOrderId: id } })
+  }
+
+  it('la gente que se sentó sin reservar ocupa su mesa: no se ofrece ni se guarda hasta que suele desocuparse', async () => {
+    const [a] = await mesas([4])
+    son(19, 30)
+    await sentar(a.id, h(19))
+    const salen = await horas(4)
+    expect([iso(20, 45), iso(21)].map(x => salen.includes(x))).toEqual([false, true])
+    expect(motivo(await reservar(4, h(20, 45)))).toEqual(NO_CABE)
+    expect((await reservar(4, h(21))).status).toBe(201)
+  })
+
+  it('si la sobremesa se alarga, su mesa no se vende para la siguiente media hora', async () => {
+    const [a] = await mesas([4])
+    son(19, 30)
+    await sentar(a.id, h(16))
+    const salen = await horas(4)
+    expect([iso(19, 45), iso(20)].map(x => salen.includes(x))).toEqual([false, true])
+  })
+
+  it('nadie tocó «Llegó» y el sistema la pasó a «No asistió»: el grupo puede estar comiendo, así que su mesa no se vuelve a ofrecer', async () => {
+    await mesas([4])
+    const suya = await fila(await reservar(4, h(19)))
+    son(19, 20)
+    await reservas.markNoShow(venueId, suya.id, 'SYSTEM')
+    const salen = await horas(4)
+    expect([iso(20, 45), iso(21)].map(x => salen.includes(x))).toEqual([false, true])
+    expect(motivo(await reservar(4, h(20)))).toEqual(NO_CABE)
+  })
+
+  it('si fue RECEPCIÓN quien dijo que no llegaron, la mesa se ofrece otra vez', async () => {
+    await mesas([4])
+    const suya = await fila(await reservar(4, h(19)))
+    son(19, 20)
+    await reservas.markNoShow(venueId, suya.id, 'staff-de-recepcion')
+    expect(await horas(4)).toContain(iso(19, 30))
+    expect((await reservar(4, h(20))).status).toBe(201)
+  })
+
+  it('el grupo que sí llegó no ocupa dos mesas cuando le abren su cuenta', async () => {
+    const [a] = await mesas([4, 4])
+    await reservar(4, h(19))
+    son(19, 30)
+    await sentar(a.id, h(19, 5))
+    expect(await horas(4)).toContain(iso(19, 45))
+    expect((await reservar(4, h(19, 45))).status).toBe(201)
+    expect(motivo(await reservar(4, h(20)))).toEqual(NO_CABE)
+  })
+
+  it('al cambiar de hora se cuenta igual', async () => {
+    const [a] = await mesas([4])
+    const suya = await reservar(4, h(22))
+    son(19, 30)
+    await sentar(a.id, h(19))
+    const liga = cambiar(suya)
+    const salen = await liga.horas()
+    expect([iso(20, 45), iso(21)].map(x => salen.includes(x))).toEqual([false, true])
+    expect(motivo(await liga.apartar(iso(20, 45)))).toEqual(NO_CABE)
   })
 })
 

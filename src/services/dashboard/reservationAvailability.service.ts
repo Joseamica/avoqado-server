@@ -14,7 +14,7 @@ import {
   resolveBufferAfterMin,
   resolveCanonicalAppointmentDuration,
 } from '../reservation/resolveAppointmentWindow'
-import { esDeMesa, leerSalon, mesaLibre, quedaLugar, recibeMesas } from '../reservation/salonDeMesas'
+import { esDeMesa, leerSalon, mesaLibre, minutosAntesDeCerrar, minutosDeMesa, quedaLugar, recibeMesas } from '../reservation/salonDeMesas'
 
 // ==========================================
 // AVAILABILITY ENGINE — Slot calculation + conflict detection
@@ -209,6 +209,15 @@ export async function getAvailableSlots(
     })
     defaultDuration = canonicalBaseMin === null ? requested : Math.max(requested, canonicalBaseMin)
   }
+  // hz:dfe25992:D22: en un giro que recibe mesas, lo que no es una cita, clase o evento suyo pregunta por una MESA. A la CLIENTA, cuánto la
+  // tendrá se lo dice el SERVIDOR y no su página, y la última hora que ve es una antes de cerrar.
+  const conMesas = recibeMesas((await prisma.venue.findUnique({ where: { id: venueId }, select: { type: true } }))?.type)
+  const deMesa = conMesas && (await esDeMesa(prisma, venueId, requestedProductIds))
+  const minutos = moduleConfig?.scheduling?.tableDurationMin
+  const enLinea = deMesa && options.personasDeLaClienta !== undefined ? { minutos, ahora: checkedAt } : undefined
+  if (enLinea && options.fixedDurationMin === undefined) defaultDuration = minutosDeMesa(minutos, options.personasDeLaClienta!)
+  const antesDeCerrar = enLinea ? minutosAntesDeCerrar(defaultDuration) : defaultDuration
+
   const requestedBufferAfterMin =
     canonicalBufferAfterMin ?? (await resolveBufferAfterMin(prisma, { venueId, productIds: canonicalProductIds }))
   const onlineCapacityPercent = moduleConfig?.scheduling?.onlineCapacityPercent ?? 100
@@ -236,7 +245,7 @@ export async function getAvailableSlots(
     const rangeEnd = fromZonedTime(`${dateStr}T${range.close}:00`, venueTimezone)
 
     const cursor = new Date(rangeStart)
-    while (cursor.getTime() + defaultDuration * 60000 <= rangeEnd.getTime()) {
+    while (cursor.getTime() + antesDeCerrar * 60000 <= rangeEnd.getTime()) {
       if (cursor.getTime() >= earliestBookable.getTime()) {
         slotStarts.push(new Date(cursor))
       }
@@ -308,14 +317,11 @@ export async function getAvailableSlots(
         }),
   ])
 
-  // hz:dfe25992:D22: en un giro que recibe mesas, lo que no es una cita, clase o evento suyo pregunta por una MESA. Una reserva en línea no
-  // trae mesa puesta, así que «libre» no es «nadie la tiene puesta» sino «se le puede dar sin quitársela a nadie». Al personal se le
-  // enseñan mesas también al apuntar una cita.
-  const conMesas = recibeMesas((await prisma.venue.findUnique({ where: { id: venueId }, select: { type: true } }))?.type)
-  const deMesa = conMesas && (await esDeMesa(prisma, venueId, requestedProductIds))
+  // hz:dfe25992:D22: una reserva en línea no trae mesa puesta, así que «libre» no es «nadie la tiene puesta» sino «se le puede dar sin
+  // quitársela a nadie». Al personal se le enseñan mesas también al apuntar una cita.
   const salon =
     deMesa || (conMesas && options.personasDeLaClienta === undefined)
-      ? await leerSalon(prisma, { venueId, timezone: venueTimezone, fecha: dateStr, sinContar: options.excludeReservationId })
+      ? await leerSalon(prisma, { venueId, timezone: venueTimezone, fecha: dateStr, sinContar: options.excludeReservationId, enLinea })
       : null
 
   // Get product capacity if productId specified

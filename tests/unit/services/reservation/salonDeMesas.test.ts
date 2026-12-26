@@ -3,6 +3,7 @@ import {
   leerSalon,
   mesaEnLinea,
   mesaLibre,
+  minutosDeMesa,
   quedaLugar,
   recibeMesas,
   resumenDeMesas,
@@ -68,6 +69,22 @@ describe('recibeMesas', () => {
   })
 })
 
+describe('minutosDeMesa', () => {
+  it.each([
+    [1, 120],
+    [4, 120],
+    [5, 150],
+    [6, 150],
+    [7, 180],
+    [20, 180],
+  ])('en automático, un grupo de %i se queda %i minutos', (personas, minutos) => {
+    expect([minutosDeMesa(null, personas), minutosDeMesa(undefined, personas)]).toEqual([minutos, minutos])
+  })
+  it('los que puso el DUEÑO valen para todos los grupos', () => {
+    expect([minutosDeMesa(45, 2), minutosDeMesa(45, 12)]).toEqual([45, 45])
+  })
+})
+
 describe('leerSalon', () => {
   it('lee el día local de la fecha con un día de margen a cada lado, sin importar si llega como día o como instante', async () => {
     const ventana = { startsAt: { lt: new Date('2027-01-17T06:00:00Z') }, blockedEndsAt: { gt: new Date('2027-01-14T06:00:00Z') } }
@@ -127,6 +144,135 @@ describe('leerSalon', () => {
     expect(quedaLugar(await leer(), null, a21)).toBe(false)
     conReservas(fila('r', '2027-01-15T20:00:00Z', 60, { blockedEndsAt: null }))
     expect(quedaLugar(await leer(), null, a21)).toBe(true)
+  })
+})
+
+describe('leerSalon para la CLIENTA: también quién está sentado ahora', () => {
+  const AHORA = '20:20' // y en este negocio cada mesa se queda 90 minutos
+  const a = (hora: string) => new Date(`2027-01-15T${hora}:00Z`)
+  const enLinea = () =>
+    leerSalon(prismaMock as any, { venueId: VENUE, timezone: TZ, fecha: '2027-01-15', enLinea: { ahora: a(AHORA), minutos: 90 } })
+  /** Mesas de 4: `{}` está libre. */
+  const conSalon = (...mesas: object[]) =>
+    prismaMock.table.findMany.mockResolvedValue(
+      mesas.map((m, i) => ({ id: `m${i}`, capacity: 4, status: 'AVAILABLE', updatedAt: a('09:00'), currentOrder: null, ...m })) as any,
+    )
+  const cuenta = (hora: string, extra: object = {}) => ({
+    status: 'OCCUPIED',
+    currentOrder: { createdAt: a(hora), clientCreatedAt: null, covers: 2, reservationId: null, ...extra },
+  })
+  const reserva = (id: string, hora: string, extra: object = {}) =>
+    fila(id, a(hora).toISOString(), 90, { status: 'CONFIRMED', statusLog: null, ...extra })
+  const falta = (by: string) =>
+    reserva('r', '20:00', {
+      status: 'NO_SHOW',
+      statusLog: [
+        { status: 'CONFIRMED', at: a('10:00').toISOString(), by: null },
+        { status: 'NO_SHOW', at: a('20:15').toISOString(), by },
+      ],
+    })
+  /** ¿Cabe un grupo de 2 a esa hora? */
+  const cabe = async (hora: string, maximo: number | null = null) => quedaLugar(await enLinea(), maximo, rato(a(hora).toISOString(), 2))
+
+  it('la falta que puso el sistema porque nadie tocó «Llegó» sigue ocupando hasta que acaba; la que marcó una persona, no', async () => {
+    conSalon({})
+    conReservas(falta('SYSTEM'))
+    expect([await cabe('21:00'), await cabe('21:30')]).toEqual([false, true])
+    expect(await cabe('21:00', 1)).toBe(false)
+    expect((prismaMock.reservation.findMany.mock.calls[0][0] as any).where.status).toEqual({
+      in: ['PENDING', 'CONFIRMED', 'CHECKED_IN', 'NO_SHOW'],
+    })
+    conReservas(falta('staff-1'))
+    expect(await cabe('21:00', 1)).toBe(true)
+  })
+
+  it('quien se sentó sin reserva ocupa su mesa lo que suele quedarse un grupo; si ya se pasó, media hora más', async () => {
+    conSalon(cuenta('20:10'))
+    expect([await cabe('21:30'), await cabe('21:45')]).toEqual([false, true])
+    conSalon(cuenta('18:30'))
+    expect([await cabe('20:45'), await cabe('21:00')]).toEqual([false, true])
+  })
+
+  it('abierta sin internet, cuenta desde la hora en que se abrió en el aparato', async () => {
+    conSalon(cuenta('20:19', { clientCreatedAt: a('19:20') }))
+    expect(await cabe('21:00')).toBe(true)
+  })
+
+  it('una cuenta que nadie cerró hace días sólo aparta la siguiente media hora', async () => {
+    conSalon({ status: 'OCCUPIED', currentOrder: { createdAt: new Date('2027-01-09T20:00:00Z'), covers: 2 } })
+    expect([await cabe('20:45'), await cabe('21:00')]).toEqual([false, true])
+  })
+
+  it('una mesa marcada «ocupada» sin cuenta cuenta desde que la marcaron', async () => {
+    conSalon({ status: 'OCCUPIED', updatedAt: a('20:10') })
+    expect([await cabe('21:30'), await cabe('21:45')]).toEqual([false, true])
+  })
+
+  it('no son reservas: no gastan «Máximo por horario»', async () => {
+    conSalon(cuenta('20:10'), {})
+    expect(await cabe('21:00', 1)).toBe(true)
+  })
+
+  describe('el grupo de una reserva no ocupa dos mesas cuando le abren su cuenta', () => {
+    it.each([
+      ['llegó a su hora y nadie tocó «Llegó»', '20:05', {}],
+      ['el sistema ya le puso falta', '20:12', { status: 'NO_SHOW', statusLog: [{ status: 'NO_SHOW', by: 'SYSTEM' }] }],
+      ['RECEPCIÓN le había puesto otra mesa', '20:05', { tableId: 'm1' }],
+      ['llegó antes y tocaron «Llegó»', '19:40', { status: 'CHECKED_IN' }],
+    ])('%s', async (_, hora, extra) => {
+      conSalon(cuenta(hora), {})
+      conReservas(reserva('r', '20:00', extra))
+      expect(await cabe('21:00')).toBe(true)
+    })
+
+    it('la cuenta que nació de la reserva es la suya, se haya abierto a la hora que sea', async () => {
+      conSalon(cuenta('18:55', { reservationId: 'r' }), {})
+      conReservas(reserva('r', '20:00'))
+      expect(await cabe('20:45')).toBe(true)
+    })
+
+    it('dos reservas y dos cuentas: cada quien con la suya', async () => {
+      conSalon(cuenta('19:35'), cuenta('20:10'), {})
+      conReservas(reserva('tarde', '20:00'), reserva('temprano', '19:15'))
+      expect(await cabe('20:45')).toBe(true)
+    })
+
+    it('… aunque RECEPCIÓN le hubiera puesto una mesa que sigue con la gente de antes', async () => {
+      conSalon(cuenta('18:30'), cuenta('20:05', { reservationId: 'r' }))
+      conReservas(reserva('r', '20:00', { tableId: 'm0' }))
+      expect(await cabe('21:00')).toBe(true) // en m0, que se desocupa antes
+    })
+
+    it('su mesa es suya hasta que acaba su reserva: la apuntaron por tres horas', async () => {
+      conSalon(cuenta('20:05'))
+      conReservas(reserva('r', '20:00', { endsAt: a('23:00'), blockedEndsAt: a('23:00') }))
+      expect([await cabe('22:45'), await cabe('23:00')]).toEqual([false, true])
+    })
+
+    it('… o porque la gente de antes no se ha ido de la mesa que le tocaba', async () => {
+      conSalon(cuenta('18:00'))
+      conReservas(reserva('r', '20:00', { tableId: 'm0' }))
+      expect([await cabe('21:15'), await cabe('21:30')]).toEqual([false, true])
+    })
+  })
+
+  it('la que todavía no llega, y la que ya se sentó pero aún no tiene cuenta, siguen apartando la suya', async () => {
+    // En m0 hay gente desde las 18:45: no puede ser el grupo de las 20:00
+    conSalon(cuenta('18:45'), {})
+    conReservas(reserva('r', '20:00'))
+    expect(await cabe('20:45')).toBe(false)
+    // Una reserva de más tarde no se empareja con quien está sentado ahora, aunque sea en la misma mesa
+    conSalon(cuenta('20:10'), {})
+    conReservas(reserva('r', '21:00', { tableId: 'm1' }))
+    expect(await cabe('21:15')).toBe(false)
+  })
+
+  it('al personal no se le esconde ninguna mesa por esto: él ve el salón', async () => {
+    conSalon(cuenta('20:10'))
+    conReservas()
+    const a21 = rato(a('21:00').toISOString(), 2)
+    expect(mesaLibre(await leer(), 'm0', a21)).toBe(true)
+    expect((prismaMock.reservation.findMany.mock.calls[0][0] as any).where.status).toEqual({ in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] })
   })
 })
 
@@ -205,7 +351,7 @@ describe('salonAlCambiar', () => {
       reserva: { id: 'r1', venueId: VENUE, productId: null, productIds: [], ...reserva },
       venue: { type: tipo as any, timezone: TZ },
       fecha: new Date('2027-01-15T20:00:00Z'),
-      maximo,
+      scheduling: { pacingMaxPerSlot: maximo },
     })
 
   it('una reserva de mesa con mesas o con máximo: el salón sin ella misma', async () => {
