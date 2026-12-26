@@ -10,7 +10,7 @@ requiredPermissions:
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: ace2f8929039a671801d9daedb68611b95a2a43b
+sourceRef: 5126e5521bb58fb07832322e827e00d7f64e6825
 keywords:
   - orden de compra
   - pedido a proveedor

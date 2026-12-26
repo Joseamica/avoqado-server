@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/inventario/crear-orden-de-compra",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "ace2f8929039a671801d9daedb68611b95a2a43b",
+  "sourceRef": "5126e5521bb58fb07832322e827e00d7f64e6825",
   "version": "main",
   "pasos": [
     {
@@ -223,7 +223,7 @@
     {
       "paso": 6,
       "archivo": "src/pages/Inventory/PurchaseOrders/components/POActions.tsx",
-      "linea": 485,
+      "linea": 491,
       "cita": "{t('wizard.submit')}"
     },
     {
@@ -387,12 +387,12 @@
     {
       "ruta": "Detalle: la columna IVA sólo sale en una orden por renglón",
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx",
-      "linea": 923
+      "linea": 929
     },
     {
       "ruta": "Detalle: con dos tasas sale el desglose por tasa",
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx",
-      "linea": 1246
+      "linea": 1250
     },
     {
       "ruta": "Detalle: texto del desglose por tasa",
@@ -407,7 +407,7 @@
     {
       "ruta": "Problema: Dañado y No tramitado quitan el IVA con la tasa de ese renglón",
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx",
-      "linea": 1156
+      "linea": 1160
     },
     {
       "ruta": "Problema: Editar los renglones sólo en borrador o rechazada",
@@ -427,7 +427,7 @@
     {
       "ruta": "Problema: la orden guardada enseña el IVA que se guardó en cada renglón",
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx",
-      "linea": 980
+      "linea": 986
     },
     {
       "ruta": "Problema: sin permiso para confirmar",
@@ -442,7 +442,7 @@
     {
       "ruta": "Problema: una respuesta que no dice si se guardó deja el guardado sin confirmar",
       "archivo": "src/services/purchaseOrder.service.ts",
-      "linea": 771
+      "linea": 774
     },
     {
       "ruta": "Problema: aparece el aviso con Reintentar",
@@ -497,7 +497,7 @@
     {
       "ruta": "Paso 6: en un borrador, Crear Orden la confirma con la versión que se ve; sólo sale con el permiso de editar",
       "archivo": "src/pages/Inventory/PurchaseOrders/components/POActions.tsx",
-      "linea": 483
+      "linea": 489
     },
     {
       "ruta": "Problema: texto cuando se pierde la respuesta al crear la orden desde un borrador",

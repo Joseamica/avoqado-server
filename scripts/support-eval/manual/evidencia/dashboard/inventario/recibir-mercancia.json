@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/inventario/recibir-mercancia",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "ace2f8929039a671801d9daedb68611b95a2a43b",
+  "sourceRef": "5126e5521bb58fb07832322e827e00d7f64e6825",
   "version": "main",
   "pasos": [
     {
@@ -25,7 +25,7 @@
     {
       "paso": 2,
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx",
-      "linea": 1011,
+      "linea": 1017,
       "cita": "{t('actions.receive')}"
     },
     {
@@ -37,25 +37,25 @@
     {
       "paso": 2,
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx",
-      "linea": 1423,
+      "linea": 1427,
       "cita": "{t('actions.save')}"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx",
-      "linea": 903,
+      "linea": 909,
       "cita": "{t('actions.receiveAll')}"
     },
     {
       "paso": 3,
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx",
-      "linea": 1100,
+      "linea": 1104,
       "cita": "{t('actions.markAsDamaged')}"
     },
     {
       "paso": 3,
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx",
-      "linea": 1110,
+      "linea": 1114,
       "cita": "{t('actions.markAsNotProcessed')}"
     },
     {
@@ -73,25 +73,25 @@
     {
       "paso": 3,
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx",
-      "linea": 1083,
-      "cita": "{purchaseOrder.status !== PurchaseOrderStatus.DRAFT && ("
+      "linea": 1087,
+      "cita": "{!sinPedir && ("
     },
     {
       "paso": 4,
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx",
-      "linea": 989,
+      "linea": 995,
       "cita": "{t('actions.undo')}"
     },
     {
       "paso": 4,
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx",
-      "linea": 906,
+      "linea": 912,
       "cita": "{t('actions.receiveNone')}"
     },
     {
       "paso": 5,
       "archivo": "src/pages/Inventory/PurchaseOrders/components/POActions.tsx",
-      "linea": 465,
+      "linea": 471,
       "cita": "{t('actions.save')}"
     },
     {
@@ -178,7 +178,7 @@
     {
       "ruta": "«La orden cambió» = 409 RECEIVE_ORDER_CHANGED",
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx",
-      "linea": 101
+      "linea": 102
     },
     {
       "ruta": "«No supimos si se guardó» (la respuesta se perdió; no se repite solo)",

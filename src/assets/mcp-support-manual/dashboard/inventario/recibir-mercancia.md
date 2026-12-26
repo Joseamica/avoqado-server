@@ -10,7 +10,7 @@ requiredPermissions:
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: ace2f8929039a671801d9daedb68611b95a2a43b
+sourceRef: 5126e5521bb58fb07832322e827e00d7f64e6825
 keywords:
   - recibir mercancía
   - recibir orden de compra
@@ -39,7 +39,7 @@ El inventario es para los negocios que tienen incluida la función de inventario
 
 1. En *Inventario* › *Órdenes de compra*, abre la orden de compra que llegó.
 2. En el renglón que llegó, toca *Recibir*, escribe cuántos en *¿Cuántos llegaron ahora?* y toca *Guardar* en esa ventana. Si llegó todo, toca *Recibir todo*, arriba de la tabla.
-3. Si algo llegó roto o no se va a surtir, toca los tres puntos del renglón y elige *Dañado en la entrega* o *No se tramitará*. En un *Borrador* esos puntos no salen: ahí quita el renglón con *Editar*.
+3. Si algo llegó roto o no se va a surtir, toca los tres puntos del renglón y elige *Dañado en la entrega* o *No se tramitará*. Esos puntos no salen mientras no le hayas pedido la orden al proveedor.
 4. Para quitar un renglón de lo capturado toca *Deshacer*; para limpiar todo, *Recibir ninguno*.
 5. Arriba, toca *Guardar*: hasta entonces no se suma nada al inventario (el *Guardar* de la ventana sólo anota la cantidad).
 6. Si sale «Orden recibida exitosamente», ya quedó y el renglón dice *Recibido*.
