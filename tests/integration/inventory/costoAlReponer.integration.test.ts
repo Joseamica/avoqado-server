@@ -798,6 +798,19 @@ describe('el costo de lo vendido sin existencia, al reponerlo (D41 v6)', () => {
     },
   )
 
+  it('🔴 código r6 #1: y si después el DUEÑO vuelve a poner el costo en $0, lo que regresó en $0 sigue valiendo eso', async () => {
+    const rm = await insumo('0', { hechoAqui: true })
+    const pedido = await vendida(rm, '1')
+    await corregirCosto(rm, '10')
+    const { runId } = await producir(rm, 1) // $10: corrige lo que salió
+    await cancelar(pedido.orderId) // regresa en $0
+    await corregirCosto(rm, '0')
+
+    await deshacerProduccion(venueId, staffId, runId)
+    expect([await deuda(rm), await costoDeVentas()]).toEqual([['0', '0.00'], '0.00'])
+    await cuadra('0.00')
+  })
+
   it('🔴 código r3 #1: lo cubre un lote al que el redondeo dejó en $0.00: sólo cuesta lo que de verdad entró', async () => {
     const rm = await insumo('0.37', { hechoAqui: true })
     const a = await producir(rm, 0.02) // $0.01
@@ -1018,7 +1031,7 @@ describe('el costo de lo vendido sin existencia, al reponerlo (D41 v6)', () => {
       const azar = (n: number) => (x = (x * 48271) % 2147483647) % n
       const uno = <T>(de: T[]) => de[azar(de.length)]
       venueId = await negocio()
-      const rm = await insumo(uno(['10', '10.05', '3.3333', '0.37']), { hechoAqui: true })
+      const rm = await insumo(uno(['10', '10.05', '3.3333', '0.37', '0']), { hechoAqui: true })
       const pasos: string[] = []
       const ventas: Array<Awaited<ReturnType<typeof vendida>> & { kg: string }> = []
       const corridas: Array<{ runId: string; batchId: string; kg: number }> = []
@@ -1128,7 +1141,12 @@ describe('el costo de lo vendido sin existencia, al reponerlo (D41 v6)', () => {
         const lote = corridas.length ? await prisma.stockBatch.findUnique({ where: { id: uno(corridas).batchId } }) : null
         // Se retiene y se libera cualquiera: también lo que regresó de una venta y lo que entró por un ajuste (código r4).
         const deEstos = (status: BatchStatus) =>
-          prisma.stockBatch.findMany({ where: { rawMaterialId: rm, status }, orderBy: { id: 'asc' }, take: 50 })
+          prisma.stockBatch.findMany({
+            where: { rawMaterialId: rm, status },
+            orderBy: { id: 'asc' },
+            omit: { remainingValue: false },
+            take: 50,
+          })
         if (que === 'vender') {
           const kg = uno(['0.02', '0.1', '0.25', '1', '1.333'])
           pasos.push(`vender ${kg}`)
@@ -1148,10 +1166,11 @@ describe('el costo de lo vendido sin existencia, al reponerlo (D41 v6)', () => {
         } else if (que === 'costo') {
           const costo = uno(['10.05', '16', '30', '0.37', '0'])
           pasos.push(`costo ${costo}`)
-          // Lo que hay en venta (aquí nada viene de una orden ni de otra sucursal) pasa a valer eso: con precio, o sin él si es $0.
-          for (const { id } of await deEstos(BatchStatus.ACTIVE)) {
-            if (costo === '0') sinPrecio.add(id)
-            else sinPrecio.delete(id)
+          // Lo que hay en venta (aquí nada viene de una orden ni de otra sucursal) pasa a valer eso: con precio, o sin él si es $0. Lo que
+          // ya valía $0 no pierde nada: un regreso en $0 sigue valiendo eso (código r6 #1).
+          for (const { id, remainingValue } of await deEstos(BatchStatus.ACTIVE)) {
+            if (costo !== '0') sinPrecio.delete(id)
+            else if (!remainingValue?.isZero()) sinPrecio.add(id)
           }
           await corregirCosto(rm, costo)
         } else if (que === 'ajustar') {

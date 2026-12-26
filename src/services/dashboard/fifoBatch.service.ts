@@ -298,8 +298,9 @@ export async function corregirLoQueHayEnTx(
       )
     }
     after = after.add(vale)
-    // Con costo ya trae precio, aunque el redondeo lo deje en $0.00; en $0 le vuelve a faltar (`leFaltaPrecio`).
-    const priceMissing = insumo.costPerUnit.isZero()
+    // Con costo ya trae precio, aunque el redondeo lo deje en $0.00. Borrar el costo se lo quita a lo que lo traía; lo que ya valía $0 se
+    // queda como estaba: lo que regresó de una venta en $0 vale eso (`leFaltaPrecio`; código r6 #1).
+    const priceMissing = insumo.costPerUnit.isZero() ? (valia.isZero() ? lote.priceMissing : true) : false
     if (vale.equals(valia) && lote.remainingValue !== null && lote.priceMissing === priceMissing) continue
     await tx.stockBatch.update({ where: { id: lote.id }, data: { remainingValue: vale, priceMissing } })
     if (vale.equals(valia)) continue
