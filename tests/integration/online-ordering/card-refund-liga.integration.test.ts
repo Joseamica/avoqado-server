@@ -7,7 +7,7 @@ import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import * as cambios from '@/services/exchanges/exchange.service'
 import { devolucionesVistasEnElCobro, issueRefund } from '@/services/dashboard/refund.dashboard.service'
-import { advanceCardRefund } from '@/services/online-ordering/card/refund.service'
+import { advanceCardRefund, resolveReversedCardRefund } from '@/services/online-ordering/card/refund.service'
 import { cardRefundDelPago, reembolsarLigaALaTarjeta } from '@/services/online-ordering/card/refundDeLiga.service'
 import { aplicarDevolucionesDeVentas, CATEGORIA_DEVOLUCION_DE_VENTA, llaveDeLaDevolucion } from '@/services/payments/devolucionDeVenta'
 import { aplicarReclamosDeVentas } from '@/services/payments/reclamoDeVenta'
@@ -573,6 +573,112 @@ describe('Liga de pago — devolver a la tarjeta (integration, real DB)', () => 
         expect((await laFila(id)).status).toBe('RECORDED')
         expect(stripe.espias.refund).toHaveBeenCalledTimes(1)
       })
+    })
+  })
+
+  describe('cerrar un rebote: «Ya se lo devolví en…»', () => {
+    /** Un reembolso a la tarjeta que se anotó y después el banco regresó. */
+    const rebote = async (l: Liga, amount = 50_000) => {
+      const r = await pedir(l, { amount, devolucionesVistas: await ids(l) })
+      stripe.rebota((await laFila(r.cardRefundId)).stripeRefundId!)
+      await advanceCardRefund(r.cardRefundId)
+      expect((await laFila(r.cardRefundId)).status).toBe('REVERSED')
+      return r.cardRefundId
+    }
+    type Medio = Parameters<typeof resolveReversedCardRefund>[0]['method']
+    const cerrar = (l: Liga, cardRefundId: string, method: Medio, o: { venueId?: string; note?: string } = {}) =>
+      resolveReversedCardRefund({ venueId: n.venueId, paymentId: l.paymentId, cardRefundId, method, staffId: n.duena, ...o })
+    const salidas = (id: string) =>
+      prisma.cashDrawerEvent.findMany({ where: { venueId: n.venueId, localId: `oocr-payout:${id}` }, take: 5 })
+    const enElDetalle = async (l: Liga, id: string) => (await cardRefundDelPago(n.venueId, l.paymentId))!.refunds.find(r => r.id === id)!
+
+    it('🔴 en efectivo sin caja abierta: se registra, sin salida de caja y sin otro renglón; repetirlo contesta lo mismo', async () => {
+      const l = await liga()
+      const id = await rebote(l)
+      expect(await cerrar(l, id, 'CASH', { note: ' se lo di en mostrador ' })).toEqual({ status: 'RESOLVED', replay: false })
+      expect(await cerrar(l, id, 'CASH')).toEqual({ status: 'RESOLVED', replay: true })
+      expect(await salidas(id)).toEqual([])
+      expect(await reembolsosDe(l)).toHaveLength(1)
+      expect(await laFila(id)).toMatchObject({ status: 'RESOLVED', reversal: { resolvedMethod: 'CASH', resolvedByStaffId: n.duena } })
+      expect((await enElDetalle(l, id)).reversal).toMatchObject({ resolvedMethod: 'CASH', resolvedNote: 'se lo di en mostrador' })
+    })
+
+    it('en efectivo con la caja abierta: sale de ahí una sola vez, y dice que es de una liga', async () => {
+      const l = await liga()
+      const id = await rebote(l)
+      const caja = await prisma.cashDrawerSession.create({
+        data: { venueId: n.venueId, openedByStaffId: n.duena, openedByName: 'Dueña', startingAmount: 1_000, status: 'OPEN' },
+      })
+      try {
+        await Promise.all([cerrar(l, id, 'CASH'), cerrar(l, id, 'CASH')])
+        const [salida, ...otras] = await salidas(id)
+        expect(otras).toEqual([])
+        expect(salida).toMatchObject({ sessionId: caja.id, type: 'PAY_OUT', note: expect.stringContaining('liga de pago') })
+        expect(salida.amount.toFixed(2)).toBe('500.00')
+        expect((await laFila(id)).reversal).toMatchObject({ cashDrawerEventId: salida.id })
+      } finally {
+        await prisma.onlineOrderCardRefundReversal.updateMany({ where: { cardRefundId: id }, data: { cashDrawerEventId: null } })
+        await prisma.cashDrawerEvent.deleteMany({ where: { sessionId: caja.id } })
+        await prisma.cashDrawerSession.delete({ where: { id: caja.id } })
+      }
+    })
+
+    it('🔴 directo en su Stripe: sólo si Stripe lo muestra y lo cubre; cierra el rebote sin tocar el libro ni pedir anotarlo', async () => {
+      const l = await liga()
+      const id = await rebote(l)
+      await expect(cerrar(l, id, 'STRIPE')).rejects.toMatchObject({ statusCode: 409, code: 'NOT_FOUND_IN_STRIPE' })
+      stripe.porFuera(l.pi, 30_000)
+      await expect(cerrar(l, id, 'STRIPE')).rejects.toMatchObject({ statusCode: 409, code: 'NOT_FOUND_IN_STRIPE' })
+      expect((await laFila(id)).status).toBe('REVERSED')
+
+      stripe.porFuera(l.pi, 20_000)
+      expect(await cerrar(l, id, 'STRIPE')).toEqual({ status: 'RESOLVED', replay: false })
+      expect(await reembolsosDe(l)).toHaveLength(1)
+      // Regresó a la tarjeta: así se guarda, y la API lo dice «STRIPE».
+      expect((await laFila(id)).reversal).toMatchObject({ resolvedMethod: 'CREDIT_CARD', cashDrawerEventId: null })
+      expect((await enElDetalle(l, id)).reversal).toMatchObject({ resolvedMethod: 'STRIPE' })
+      // Lo que queda del cobro se puede seguir reembolsando a la tarjeta: aquél ya no cuenta como «sin anotar».
+      expect(await pedir(l, { amount: 10_000, devolucionesVistas: await ids(l) })).toMatchObject({ status: 'RECORDED' })
+    })
+
+    it('🔴 un solo reembolso en Stripe no cierra dos rebotes, ni a la vez', async () => {
+      const l = await liga()
+      const [a, b] = [await rebote(l), await rebote(l)]
+      stripe.porFuera(l.pi, 50_000)
+      const salieron = await Promise.allSettled([cerrar(l, a, 'STRIPE'), cerrar(l, b, 'STRIPE')])
+      expect(salieron.filter(s => s.status === 'fulfilled')).toHaveLength(1)
+      expect(salieron.find(s => s.status === 'rejected')).toMatchObject({ reason: { code: 'NOT_FOUND_IN_STRIPE' } })
+      expect([(await laFila(a)).status, (await laFila(b)).status].sort()).toEqual(['RESOLVED', 'REVERSED'])
+    })
+
+    it.each(['CASH', 'BANK_TRANSFER'] as const)(
+      '🔴 ya lo había repetido en su Stripe y dice %s: 409, para no dárselo dos veces; si aquél ya está anotado, sí deja',
+      async method => {
+        const l = await liga()
+        const id = await rebote(l)
+        stripe.porFuera(l.pi, 30_000)
+        await expect(cerrar(l, id, method)).rejects.toMatchObject({
+          statusCode: 409,
+          code: 'EXTERNAL_REFUND_DETECTED',
+          message: expect.stringContaining('$300.00'),
+        })
+        expect(await laFila(id)).toMatchObject({ status: 'REVERSED', reversal: { resolvedAt: null } })
+        await anotar(l, 30_000)
+        expect(await cerrar(l, id, method)).toEqual({ status: 'RESOLVED', replay: false })
+      },
+    )
+
+    it('🔴 sin respuesta de Stripe no se cierra nada; ni el de otra liga, otra sucursal o uno que no rebotó', async () => {
+      const [l, otra] = [await liga(), await liga()]
+      const id = await rebote(l)
+      stripe.alLeer = new Error('socket hang up')
+      await expect(cerrar(l, id, 'CASH')).rejects.toMatchObject({ statusCode: 503, code: 'STRIPE_UNAVAILABLE' })
+      stripe.normal()
+      await expect(cerrar(otra, id, 'CASH')).rejects.toMatchObject({ statusCode: 404 })
+      await expect(cerrar(l, id, 'CASH', { venueId: 'cotrasucursal00000000000' })).rejects.toMatchObject({ statusCode: 404 })
+      const sano = await pedir(otra)
+      await expect(cerrar(otra, sano.cardRefundId, 'CASH')).rejects.toMatchObject({ statusCode: 409, code: 'CARD_REFUND_NOT_REVERSED' })
+      expect((await laFila(id)).status).toBe('REVERSED')
     })
   })
 

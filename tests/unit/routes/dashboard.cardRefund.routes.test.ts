@@ -5,11 +5,16 @@ import request from 'supertest'
 const mockReembolsar = jest.fn()
 const mockAnotar = jest.fn()
 const mockTarjeta = jest.fn()
+const mockCerrar = jest.fn()
 const mockCobro = jest.fn()
 jest.mock('@/services/online-ordering/card/refundDeLiga.service', () => ({
   __esModule: true,
   reembolsarLigaALaTarjeta: (...a: unknown[]) => mockReembolsar(...a),
   cardRefundDelPago: (...a: unknown[]) => mockTarjeta(...a),
+}))
+jest.mock('@/services/online-ordering/card/refund.service', () => ({
+  ...jest.requireActual('@/services/online-ordering/card/refund.service'),
+  resolveReversedCardRefund: (...a: unknown[]) => mockCerrar(...a),
 }))
 jest.mock('@/services/dashboard/refund.dashboard.service', () => ({
   ...jest.requireActual('@/services/dashboard/refund.dashboard.service'),
@@ -37,7 +42,7 @@ app.use((req: any, _res, next) => {
   next()
 })
 // La sesión y el permiso se comprueban aparte; aquí corren el esquema y el controlador montados.
-for (const ruta of [`${PAGO}/card-refund`, `${PAGO}/refund`])
+for (const ruta of [`${PAGO}/card-refund`, `${PAGO}/refund`, `${PAGO}/card-refunds/:cardRefundId/resolve`])
   app.post(
     ruta,
     ...manejadores(ruta).filter((h: any) => h !== authenticateTokenMiddleware && !h.requiredPermission && h.name !== 'permisoDeReembolso'),
@@ -57,6 +62,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   mockReembolsar.mockResolvedValue({ status: 'RECORDED', cardRefundStatus: 'RECORDED', cardRefundId: 'cr1', refundId: 'r1', replay: false })
   mockAnotar.mockResolvedValue({ refundId: 'r1' })
+  mockCerrar.mockResolvedValue({ status: 'RESOLVED', replay: false })
 })
 
 describe('POST …/payments/:paymentId/card-refund', () => {
@@ -142,6 +148,41 @@ describe('POST …/payments/:paymentId/refund («Sólo anotarlo») con lo que vi
   it.each([['uno'], [[1]], [{}]])('una lista rara (%j) → 400', async devolucionesVistas => {
     expect((await anotar({ devolucionesVistas })).status).toBe(400)
     expect(mockAnotar).not.toHaveBeenCalled()
+  })
+})
+
+describe('POST …/payments/:paymentId/card-refunds/:cardRefundId/resolve («Ya se lo devolví en…»)', () => {
+  const cerrar = (body: Record<string, unknown>) =>
+    request(app).post('/venues/venue-de-la-ruta/payments/pago-1/card-refunds/cr1/resolve').send(body)
+
+  it('pide sesión y `payments:refund`, en ese orden y antes de todo lo demás', () => {
+    const hs = manejadores(`${PAGO}/card-refunds/:cardRefundId/resolve`)
+    expect(hs[0]).toBe(authenticateTokenMiddleware)
+    expect(hs[1].requiredPermission).toBe('payments:refund')
+  })
+
+  it.each(['CASH', 'BANK_TRANSFER', 'STRIPE'])('%s: el negocio y el pago salen de la ruta, la persona de la sesión', async method => {
+    const r = await cerrar({ method, note: '  en mostrador ' })
+    expect([r.status, r.body]).toEqual([200, { success: true, data: { status: 'RESOLVED', replay: false } }])
+    expect(mockCerrar).toHaveBeenCalledWith({
+      venueId: 'venue-de-la-ruta',
+      paymentId: 'pago-1',
+      cardRefundId: 'cr1',
+      method,
+      staffId: 'quien-reembolsa',
+      note: 'en mostrador',
+    })
+  })
+
+  it.each([
+    ['sin decir por dónde', {}, 'Di por dónde se lo devolviste'],
+    ['un medio inventado', { method: 'CREDIT_CARD' }, 'Di por dónde se lo devolviste'],
+    ['nota larguísima', { method: 'CASH', note: 'x'.repeat(501) }, 'hasta 500'],
+  ])('%s → 400 en español, sin llegar al servicio', async (_caso, body, mensaje) => {
+    const r = await cerrar(body)
+    expect(r.status).toBe(400)
+    expect(r.body.message).toContain(mensaje)
+    expect(mockCerrar).not.toHaveBeenCalled()
   })
 })
 

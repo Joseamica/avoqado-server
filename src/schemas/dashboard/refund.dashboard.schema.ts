@@ -48,3 +48,14 @@ export const cardRefundDelPagoSchema = z.object({
     })
     .refine(b => b.amount != null || !!b.items?.length, 'Indica el importe o los productos a reembolsar'),
 })
+
+/** hz:866db0a4:D5: «Ya se lo devolví en…», de un reembolso a la tarjeta que el banco regresó. */
+export const cerrarReboteSchema = z.object({
+  params: params.extend({ cardRefundId: id('Reembolso inválido') }),
+  body: z.object({
+    method: z.enum(['CASH', 'BANK_TRANSFER', 'STRIPE'], {
+      errorMap: () => ({ message: 'Di por dónde se lo devolviste: efectivo, transferencia o directo en tu Stripe' }),
+    }),
+    note,
+  }),
+})

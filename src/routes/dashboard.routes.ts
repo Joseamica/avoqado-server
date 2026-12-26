@@ -81,7 +81,7 @@ import * as paymentController from '../controllers/dashboard/payment.dashboard.c
 import * as refundController from '../controllers/dashboard/refund.dashboard.controller'
 import * as exchangeController from '../controllers/dashboard/exchange.dashboard.controller'
 import { listExchangesSchema, reviewExchangeSchema, getExchangeSchema } from '../schemas/dashboard/exchange.dashboard.schema'
-import { cardRefundDelPagoSchema } from '../schemas/dashboard/refund.dashboard.schema'
+import { cardRefundDelPagoSchema, cerrarReboteSchema } from '../schemas/dashboard/refund.dashboard.schema'
 import * as productController from '../controllers/dashboard/product.dashboard.controller'
 import * as reviewController from '../controllers/dashboard/review.dashboard.controller'
 import * as rolePermissionController from '../controllers/dashboard/rolePermission.controller'
@@ -4231,6 +4231,13 @@ router.post(
   checkPermission('payments:refund'),
   validateRequest(cardRefundDelPagoSchema),
   refundController.refundToCard,
+)
+router.post(
+  '/venues/:venueId/payments/:paymentId/card-refunds/:cardRefundId/resolve',
+  authenticateTokenMiddleware,
+  checkPermission('payments:refund'),
+  validateRequest(cerrarReboteSchema),
+  refundController.resolveCardRefund,
 )
 router.get(
   '/venues/:venueId/payments/:paymentId/refunds',

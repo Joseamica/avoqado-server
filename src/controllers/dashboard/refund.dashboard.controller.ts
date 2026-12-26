@@ -2,6 +2,7 @@ import { NextFunction, Request, Response } from 'express'
 import logger from '../../config/logger'
 import AppError from '../../errors/AppError'
 import * as refundService from '../../services/dashboard/refund.dashboard.service'
+import { resolveReversedCardRefund } from '@/services/online-ordering/card/refund.service'
 import { reembolsarLigaALaTarjeta } from '../../services/online-ordering/card/refundDeLiga.service'
 import { exigirSoloSaldoFueraDelPos } from '../../services/storeCredit/storeCreditRefund.service'
 import { permisoConcedidoDe } from '../../middlewares/permisoDeReembolso.middleware'
@@ -101,6 +102,22 @@ export async function refundToCard(req: Request, res: Response, next: NextFuncti
       idempotencyKey,
       devolucionesVistas,
     })
+    return res.json({ success: true, data })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * hz:866db0a4:D5: «Ya se lo devolví en…»: cierra un reembolso a la tarjeta que el banco regresó.
+ * @route POST /api/v1/dashboard/venues/:venueId/payments/:paymentId/card-refunds/:cardRefundId/resolve
+ */
+export async function resolveCardRefund(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { venueId, paymentId, cardRefundId } = req.params
+    const { method, note } = req.body
+    const staffId = req.authContext!.userId
+    const data = await resolveReversedCardRefund({ venueId, paymentId, cardRefundId, method, staffId, note })
     return res.json({ success: true, data })
   } catch (error) {
     next(error)

@@ -19,7 +19,7 @@ import { exigirSoloSaldoFueraDelPos } from '@/services/storeCredit/storeCreditRe
 import { operationHash } from '@/utils/operationHash'
 import prisma from '@/utils/prismaClient'
 import { CARD_REFUND_KEY_PATTERN, CARD_REFUND_REASONS } from '../constants'
-import { leerPorFueraDeLiga, otraCuentaDeStripe } from './leerPorFuera'
+import { leerCargoDeLiga, otraCuentaDeStripe, porFueraSegunStripe } from './leerPorFuera'
 import { chargeMerchant, type MerchantSnapshot } from './merchant'
 import { avanzarYContestar, listLigaCardRefunds, type CardRefundResult, type DetalleDeLiga } from './refund.service'
 
@@ -143,11 +143,12 @@ export async function reembolsarLigaALaTarjeta(i: ReembolsoDeLiga): Promise<Card
       },
     })
     const merchantSnapshot = cuentaQueCobro(cobro) as unknown as Prisma.InputJsonValue
-    const { sinAnotarCents } = await leerPorFueraDeLiga({
-      cobro,
+    const estado = await leerCargoDeLiga({
+      paymentId,
       paymentIntentId: cobro.processorId!,
       merchant: chargeMerchant({ ecommerceMerchantId: cobro.ecommerceMerchantId!, merchantSnapshot: merchantSnapshot as Prisma.JsonValue }),
     })
+    const { sinAnotarCents } = await porFueraSegunStripe(cobro, estado)
     if (sinAnotarCents > 0) {
       throw new ConflictError(`Ya reembolsaste $${pesos(sinAnotarCents)} desde tu Stripe. Sólo falta anotarlo.`, 'EXTERNAL_REFUND_DETECTED')
     }
