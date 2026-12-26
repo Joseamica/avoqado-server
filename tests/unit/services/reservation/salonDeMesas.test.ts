@@ -46,6 +46,9 @@ const conServicios = (ofrece: boolean, ...ids: string[]) => {
   prismaMock.product.findMany.mockResolvedValue(ids.map(id => ({ id, active: id !== 'apagada' })) as any)
 }
 const conReservas = (...filas: object[]) => prismaMock.reservation.findMany.mockResolvedValue(filas as any)
+/** El salón hace dos consultas a mano: las comidas y los ratos bloqueados del calendario (aquí, ninguno). */
+const conComidas = (filas: object[]) =>
+  prismaMock.$queryRaw.mockImplementation((async (sql: TemplateStringsArray) => (sql.join('').includes('range_agg') ? [] : filas)) as any)
 const leer = (fecha: Date | string = '2027-01-15') => leerSalon(prismaMock as any, { venueId: VENUE, timezone: TZ, fecha })
 const ajustes = (extra: { pacingMaxPerSlot?: number | null; capacityMode?: string; showStaffPicker?: boolean } = {}) =>
   ({
@@ -58,8 +61,7 @@ beforeEach(() => {
   conMesas()
   conReservas()
   conServicios(false)
-  prismaMock.$queryRaw.mockResolvedValue([])
-  prismaMock.externalBusyBlock.findMany.mockResolvedValue([])
+  conComidas([])
 })
 
 describe('recibeMesas', () => {
@@ -163,9 +165,7 @@ describe('leerSalon para la CLIENTA: también quién está sentado ahora', () =>
     prismaMock.table.findMany.mockResolvedValue(
       mesas.map(({ comida: _, ...m }, i) => ({ id: `m${i}`, capacity: 4, status: 'AVAILABLE', updatedAt: a('09:00'), ...m })) as any,
     )
-    prismaMock.$queryRaw.mockResolvedValue(
-      mesas.flatMap(({ comida }, i) => (comida ? [{ mesa: `m${i}`, comida: `c${i}`, ...comida }] : [])),
-    )
+    conComidas(mesas.flatMap(({ comida }, i) => (comida ? [{ mesa: `m${i}`, comida: `c${i}`, ...comida }] : [])))
   }
   const cuenta = (hora: string, extra: object = {}) => ({
     status: 'OCCUPIED',
@@ -551,7 +551,7 @@ it('80 noches al azar: ninguna mesa que se le enseña a RECEPCIÓN es de una hor
       return { id: `m${i}`, capacity, ...(azar(5) < 2 ? { status: 'OCCUPIED', comida } : { status: 'AVAILABLE' }) }
     })
     prismaMock.table.findMany.mockResolvedValue(salonLleno as any)
-    prismaMock.$queryRaw.mockResolvedValue(salonLleno.flatMap(m => m.comida ?? []))
+    conComidas(salonLleno.flatMap(m => ('comida' in m ? m.comida : [])))
     conReservas(...reservas)
     const enLinea = { minutos: null, ahora: a(ahora), personal: true }
     const salon = await leerSalon(prismaMock as any, { venueId: VENUE, timezone: 'UTC', fecha: '2027-01-15', enLinea })

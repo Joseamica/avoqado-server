@@ -6,6 +6,7 @@ import { cupoDeMesas, porHora, type MesaDelSalon, type ReservaDeMesa } from '@/s
 import { ConflictError } from '@/errors/AppError'
 import { isStaffAware, type StaffAwareReservationSettings } from '@/services/reservation/reservationStaffMode'
 import { CUENTA_VIVA_SIN_PAGAR_SQL } from '@/services/shared/cuentaEnLaMesa'
+import { utcTs } from '@/utils/sqlDates'
 
 type Cliente = Prisma.TransactionClient | typeof prisma
 
@@ -68,8 +69,8 @@ async function leerMesas(client: Cliente, venueId: string) {
 }
 
 /**
- * Las mesas con gente, con el mismo criterio que el plano del POS: la marcada ocupada y la que tiene una cuenta viva sin pagar aunque nadie la
- * haya marcado (la que abre «Llegó» sólo se liga a la mesa).
+ * Las comidas que hay ahora en el salón y en qué mesas (en dos, si a una le pasaron parte de la cuenta). Tiene gente, igual que en el plano del
+ * POS, la mesa marcada ocupada y la que tiene una cuenta viva sin pagar aunque nadie la haya marcado (la que abre «Llegó» sólo se liga a ella).
  *
  * UNA comida por mesa, aunque la hayan partido en varias cuentas: cada cuenta se cambia por aquélla de la que salió (la que separó el MESERO, la
  * aparte de una ronda que llegó tarde), y de ésa salen desde cuándo están, cuántos son y de qué reserva, aunque ya esté pagada. Así da lo mismo
@@ -77,7 +78,7 @@ async function leerMesas(client: Cliente, venueId: string) {
  * que se abrieron sin internet (ésas pueden ser una visita nueva junto a otra que quedó debiendo). Las demás salieron de «Dividir por puesto»,
  * que no guarda de cuál: cada una dice «1» y, si se abrió sin internet, hereda la hora de la original; el empate es de la que se creó primero.
  */
-async function leerOcupadas(client: Cliente, venueId: string, conLugares: Awaited<ReturnType<typeof leerMesas>>['conLugares']) {
+async function leerComidas(client: Cliente, venueId: string, conLugares: Awaited<ReturnType<typeof leerMesas>>['conLugares']) {
   if (conLugares.length === 0) return []
   const ids = Prisma.join(conLugares.map(m => m.id))
   const comidas = await client.$queryRaw<
@@ -113,23 +114,34 @@ async function leerOcupadas(client: Cliente, venueId: string, conLugares: Awaite
     LEFT JOIN "Reservation" r ON r.id = o."reservationId"
     ORDER BY c.mesa, (c.apuntada OR o."reservationId" IS NOT NULL OR o."clientCreatedAt" IS NOT NULL) DESC,
       COALESCE(o."clientCreatedAt", o."createdAt") DESC, o."createdAt", o.id`
-  const suya = new Map(comidas.map(c => [c.mesa, c]))
-  return conLugares.flatMap(({ id, capacity, status, updatedAt }) => {
-    const comida = suya.get(id)
-    if (status !== 'OCCUPIED' && !comida) return []
-    return {
-      mesa: id,
-      capacity,
-      /** La misma en dos mesas si a una le pasaron parte de la cuenta. */
-      comida: comida?.comida ?? id,
-      /** Desde que se abrió su cuenta en el aparato o, si sólo la marcaron ocupada, desde entonces. */
-      desde: (comida?.desde ?? updatedAt).getTime(),
-      /** `null` si nadie lo dijo: ni la cuenta (0 es «Sin comensales») ni su reserva. */
-      personas: comida?.personas ?? null,
-      reserva: comida?.reserva ?? null,
-    }
-  })
+  const enLaMesa = new Map(comidas.map(c => [c.mesa, c]))
+  const lista = new Map<string, { desde: number; personas: number | null; reserva: string | null; mesas: MesaDelSalon[] }>()
+  for (const { id, capacity, status, updatedAt } of conLugares) {
+    const suya = enLaMesa.get(id)
+    if (status !== 'OCCUPIED' && !suya) continue
+    const ya = lista.get(suya?.comida ?? id)
+    if (ya) ya.mesas.push({ id, capacity })
+    else
+      lista.set(suya?.comida ?? id, {
+        /** Desde que se abrió su cuenta en el aparato o, si sólo la marcaron ocupada, desde entonces. */
+        desde: (suya?.desde ?? updatedAt).getTime(),
+        /** `null` si nadie lo dijo: ni la cuenta (0 es «Sin comensales») ni su reserva. */
+        personas: suya?.personas ?? null,
+        reserva: suya?.reserva ?? null,
+        mesas: [{ id, capacity }],
+      })
+  }
+  return [...lista.values()]
 }
+
+/** Los ratos que el DUEÑO bloqueó en su calendario, ya juntos los que se enciman: son pocos aunque tenga miles de eventos. */
+const leerBloqueos = (client: Cliente, venueId: string, desde: Date, hasta: Date) => client.$queryRaw<Array<{ inicio: Date; fin: Date }>>`
+  SELECT lower(rato) AS inicio, upper(rato) AS fin
+  FROM (
+    SELECT unnest(range_agg(tsrange("startsAt", "endsAt"))) AS rato
+    FROM "ExternalBusyBlock"
+    WHERE "venueId" = ${venueId} AND "startsAt" < "endsAt" AND "startsAt" < ${utcTs(hasta)} AND "endsAt" > ${utcTs(desde)}
+  ) ratos`
 
 const MEDIA_HORA = 30 * 60_000
 
@@ -166,56 +178,66 @@ export interface Salon {
 /** Lo que se pregunta. Sin `id`: la cuenta desempata por él, y la página y el guardado tienen que preguntar lo mismo. */
 type Nueva = Omit<ReservaDeMesa, 'id'>
 
-type Ocupada = Awaited<ReturnType<typeof leerOcupadas>>[number]
+type Comida = Awaited<ReturnType<typeof leerComidas>>[number]
 
 /**
- * Quien tiene una mesa ahora la ocupa lo que suele quedarse un grupo así y, si ya se pasó, media hora más. Si es el grupo de una reserva, lleva
- * su `id`, cuenta donde está sentado y no otra vez por su reserva, y esa mesa es suya hasta que su reserva acaba.
+ * De quién es cada comida, cuántos son y a qué hora acaba: se decide una vez por comida y vale para todas sus mesas y para «Máximo por
+ * horario». Ocupa su mesa lo que suele quedarse un grupo así y, si ya se pasó, media hora más. Si es el grupo de una reserva, sus mesas llevan
+ * el `id` de la reserva, cuenta donde está sentado y no otra vez por ella, y son suyas hasta que su reserva acaba.
  *
  * Cuál es la suya: la que le dio origen a la cuenta (si ésa ya acabó, no se les busca otra) o, si la cuenta no lo dice, una que se le parece
  * (se sentaron alrededor de su hora, o de la hora en que tocaron «Llegó», y no son más de los que reservaron y uno más; menos sí: la tablet
- * abre con 2 y no siempre lo corrigen), primero la que tiene puesta esa mesa. Sin mesa puesta se esperan 15 minutos: en ese rato suele ser
- * gente sin reserva y el grupo aún no llega. Entre varias, la del tamaño más parecido. Eligen primero los grupos grandes, que tienen menos de
- * dónde, y con el mismo número las mesas chicas. Las reservas que sobran siguen apartando mesa: quizá todavía no les abren la suya.
+ * abre con 2 y no siempre lo corrigen), primero la que tiene puesta esa mesa. Si el grupo ya llegó y su mesa se abrió después, también: es la
+ * cuenta de un puesto o la de quien se sentó cuando ellos se fueron, y en los dos casos ya no hay que buscarles otra. Sin mesa puesta se
+ * esperan 15 minutos: en ese rato suele ser gente sin reserva y el grupo aún no llega. Entre varias, la del tamaño más parecido. Eligen primero
+ * los grupos grandes, que tienen menos de dónde, y con el mismo número las mesas chicas. Las reservas que sobran siguen apartando mesa: quizá
+ * todavía no les abren la suya.
  */
 function sentadosAhora(
-  ocupadas: Ocupada[],
+  comidas: Comida[],
   reservas: Array<ReservaDeMesa & { llego: number | null; finReservado: number }>,
   hasta: Salon['hasta'],
   ahora: number,
 ) {
   type Reserva = (typeof reservas)[number]
   const porSentarse = new Set(reservas)
-  const suya = new Map<Ocupada, Reserva>()
-  const seParece = (r: Reserva, o: Ocupada) =>
-    o.reserva === null &&
-    [r.inicio, r.llego ?? r.inicio].some(hora => o.desde > hora - MEDIA_HORA && o.desde < hora + 1.5 * MEDIA_HORA) &&
-    (o.personas ?? 0) <= r.personas + 1
-  const pistas: Array<(r: Reserva, o: Ocupada) => boolean> = [
-    (r, o) => r.id === o.reserva,
-    (r, o) => r.mesa === o.mesa && seParece(r, o),
-    (r, o) => (r.llego !== null || ahora >= r.inicio + MEDIA_HORA / 2) && seParece(r, o),
+  const suya = new Map<Comida, Reserva>()
+  const lugares = (c: Comida) => c.mesas.reduce((suma, m) => suma + m.capacity, 0)
+  const enSuMesa = (r: Reserva, c: Comida) => c.mesas.some(m => m.id === r.mesa)
+  const seParece = (r: Reserva, c: Comida) =>
+    c.reserva === null &&
+    [r.inicio, r.llego ?? r.inicio].some(hora => c.desde > hora - MEDIA_HORA && c.desde < hora + 1.5 * MEDIA_HORA) &&
+    (c.personas ?? 0) <= r.personas + 1
+  const pistas: Array<(r: Reserva, c: Comida) => boolean> = [
+    (r, c) => r.id === c.reserva,
+    (r, c) => enSuMesa(r, c) && seParece(r, c),
+    (r, c) => enSuMesa(r, c) && c.reserva === null && r.llego !== null && c.desde >= r.llego,
+    (r, c) => (r.llego !== null || ahora >= r.inicio + MEDIA_HORA / 2) && seParece(r, c),
   ]
-  const grandesPrimero = [...ocupadas].sort(
-    (a, b) => (b.personas ?? 0) - (a.personas ?? 0) || a.capacity - b.capacity || a.desde - b.desde || (a.mesa < b.mesa ? -1 : 1),
+  const grandesPrimero = [...comidas].sort(
+    (a, b) =>
+      (b.personas ?? 0) - (a.personas ?? 0) || lugares(a) - lugares(b) || a.desde - b.desde || (a.mesas[0].id < b.mesas[0].id ? -1 : 1),
   )
   for (const pista of pistas)
-    for (const o of grandesPrimero.filter(x => !suya.has(x))) {
-      const lejos = (r: Reserva) => Math.abs(r.personas - (o.personas ?? o.capacity))
-      const [r] = [...porSentarse].filter(x => pista(x, o)).sort((a, b) => lejos(a) - lejos(b) || porHora(a, b))
-      if (r && porSentarse.delete(r)) suya.set(o, r)
+    for (const c of grandesPrimero.filter(x => !suya.has(x))) {
+      const lejos = (r: Reserva) => Math.abs(r.personas - (c.personas ?? lugares(c)))
+      const [r] = [...porSentarse].filter(x => pista(x, c)).sort((a, b) => lejos(a) - lejos(b) || porHora(a, b))
+      if (r && porSentarse.delete(r)) suya.set(c, r)
     }
-  const faltan = new Map<string, number>()
-  return ocupadas.map((o, i): ReservaDeMesa => {
-    const r = suya.get(o)
+  return comidas.map(c => {
+    const reserva = suya.get(c)
     // Si la cuenta dice de qué reserva es, ya dijo cuántos son: los que reservaron o los que corrigió el MESERO.
-    const personas = o.personas !== null && o.reserva ? o.personas : Math.max(o.personas ?? o.capacity, r?.personas ?? 0)
-    const fin = Math.max(hasta({ inicio: o.desde, fin: r?.finReservado ?? 0, personas }), ahora + MEDIA_HORA)
-    // Si están en dos mesas se cuentan una vez: en cada una los que caben y en la última los que falten
-    const porContar = faltan.get(o.comida) ?? personas
-    const aqui = ocupadas.some((x, j) => j > i && x.comida === o.comida) ? Math.min(o.capacity, porContar) : porContar
-    faltan.set(o.comida, porContar - aqui)
-    return { id: r?.id ?? `sentados ${o.mesa}`, inicio: ahora, fin, personas: Math.max(1, aqui), mesa: o.mesa }
+    const personas = c.personas !== null && c.reserva ? c.personas : Math.max(c.personas ?? lugares(c), reserva?.personas ?? 0)
+    const acaba = hasta({ inicio: c.desde, fin: reserva?.finReservado ?? 0, personas })
+    // En cada mesa los que caben y en la última los que falten: así se cuentan una sola vez
+    let faltan = personas
+    const mesas = c.mesas.map((m, i): ReservaDeMesa => {
+      const aqui = i < c.mesas.length - 1 ? Math.min(m.capacity, faltan) : faltan
+      faltan -= aqui
+      const rato = { inicio: ahora, fin: Math.max(acaba, ahora + MEDIA_HORA) }
+      return { id: reserva?.id ?? `sentados ${m.id}`, ...rato, personas: Math.max(1, aqui), mesa: m.id }
+    })
+    return { reserva, acaba, mesas }
   })
 }
 
@@ -244,15 +266,8 @@ export async function leerSalon(
   const medianoche = fromZonedTime(`${dia}T00:00:00`, args.timezone).getTime()
   const enEsosDias = { startsAt: { lt: new Date(medianoche + 2 * UN_DIA) }, endsAt: { gt: new Date(medianoche - UN_DIA) } }
   const { mesas, conLugares } = await leerMesas(client, args.venueId)
-  const ocupadas = enLinea ? await leerOcupadas(client, args.venueId, conLugares) : []
-  const bloqueos = enLinea
-    ? await client.externalBusyBlock.findMany({
-        where: { venueId: args.venueId, ...enEsosDias },
-        select: { startsAt: true, endsAt: true },
-        orderBy: { startsAt: 'asc' },
-        take: 5_000, // uno cada 52 segundos en los tres días: no se alcanza
-      })
-    : []
+  const comidas = enLinea ? await leerComidas(client, args.venueId, conLugares) : []
+  const bloqueos = enLinea ? await leerBloqueos(client, args.venueId, enEsosDias.endsAt.gt, enEsosDias.startsAt.lt) : []
   const leidas = await client.reservation.findMany({
     where: {
       venueId: args.venueId,
@@ -303,7 +318,10 @@ export async function leerSalon(
   const conMesa = activas.filter(r => r.ocupaMesa)
   const ahora = (enLinea?.ahora ?? new Date()).getTime()
   const sinAcabar = conMesa.filter(r => r.fin > ahora)
-  const sentados = sentadosAhora(ocupadas, sinAcabar, hasta, ahora)
+  const deQuien = sentadosAhora(comidas, sinAcabar, hasta, ahora)
+  // Ya sentados, acaban a la misma hora para su mesa que para «Máximo por horario»
+  for (const { reserva, acaba } of deQuien) if (reserva) reserva.fin = acaba
+  const sentados = deQuien.flatMap(c => c.mesas)
   const yaSentados = new Set(sentados.map(r => r.id))
   // La mesa con gente es de esa gente: a quien se la habían puesto y no ha llegado, a su hora se le busca otra
   const conGente = new Set(sentados.map(r => r.mesa))
@@ -313,7 +331,7 @@ export async function leerSalon(
   // La que se mueve se quita hasta aquí: si su grupo ya está sentado, tampoco cuenta su mesa
   const quedan = <T extends { id: string }>(lista: T[]) => lista.filter(r => r.id !== sinContar)
   const cuenta = cupoDeMesas(mesas, quedan([...porLlegar, ...sentados]))
-  const bloqueado: Salon['bloqueado'] = r => bloqueos.some(b => b.startsAt.getTime() < hasta(r) && r.inicio < b.endsAt.getTime())
+  const bloqueado: Salon['bloqueado'] = r => bloqueos.some(b => b.inicio.getTime() < hasta(r) && r.inicio < b.fin.getTime())
   return { mesas, activas: quedan(activas), hasta, bloqueado, seLePuedeDar: nueva => cuenta({ ...nueva, id: '' }) }
 }
 

@@ -478,18 +478,22 @@ export async function getAvailableSlots(
     // only considered when the caller asked for a specific staff member;
     // venue-master blocks always apply.
     const overlappingExternal = externalBlocks.some(b => b.startsAt < slotBlockedEnd && b.endsAt > slotStart)
-    if (overlappingExternal) {
+    const enEsteRato = { inicio: slotStart.getTime(), fin: slotBlockedEnd.getTime(), personas: clienta ?? options.partySize ?? 1 }
+    // hz:dfe25992:D22: la hora que da la página también le sale a RECEPCIÓN, aunque la que ella apunta dure más que la mesa de la CLIENTA o no
+    // haya mesa que ponerle: se guarda sin mesa, igual.
+    const laDaLaPagina = () =>
+      !!salon && deMesa && recibeEnLinea && clienta === undefined && quedaLugar(salon, pacingMax, { ...enEsteRato, fin: enEsteRato.inicio })
+    if (overlappingExternal && !laDaLaPagina()) {
       continue
     }
 
     // Pacing check: total bookings + active holds in this slot
     const pacingOccupancy = isAppointment || staffAware ? overlappingAppointments.length + overlappingHolds.length : overlapping.length
-    const enEsteRato = { inicio: slotStart.getTime(), fin: slotBlockedEnd.getTime(), personas: clienta ?? options.partySize ?? 1 }
     const pacingFull =
       salon && deMesa && !staffAware
         ? alMaximo(salon, pacingMax, enEsteRato)
         : effectivePacing !== null && pacingOccupancy >= effectivePacing
-    if (!staffAware && pacingFull) {
+    if (!staffAware && pacingFull && !laDaLaPagina()) {
       continue
     }
 
@@ -520,8 +524,6 @@ export async function getAvailableSlots(
       // Find tables with sufficient capacity that aren't booked
       slotAvailableTables = tables.filter(t => t.capacity >= (options.partySize ?? 1) && estaLibre(t.id))
       // Tableless businesses (e.g. studios) should still be able to reserve by product capacity.
-      // hz:dfe25992:D22: la hora que da la página también le sale a RECEPCIÓN, aunque no haya mesa que ponerle: se guarda sin mesa, igual.
-      const laDaLaPagina = () => salon && deMesa && quedaLugar(salon, null, enEsteRato)
       if (tables.length > 0 && slotAvailableTables.length === 0 && !laDaLaPagina()) continue
     } else {
       // No specific table or party size — still filter out booked tables
