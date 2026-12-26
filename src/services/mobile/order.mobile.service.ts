@@ -6668,11 +6668,11 @@ export async function mergeOrders(
   dentroDeLaTx?: (tx: TxConReintento) => Promise<unknown>,
 ) {
   const result = await withDeadlockRetry(
-    async tx => {
-      const union = await mergeOrdersInTransaction(tx, venueId, targetOrderId, sourceOrderId, staffId, unir)
-      await dentroDeLaTx?.(tx)
-      return union
-    },
+    tx =>
+      mergeOrdersInTransaction(tx, venueId, targetOrderId, sourceOrderId, staffId, unir).then(async union => {
+        await dentroDeLaTx?.(tx)
+        return union
+      }),
     { etiqueta: 'mergeOrders', ...ORDER_LOCK_WAIT_BUDGET },
   )
   await publishMergedOrders(venueId, result, staffId, motivo)
