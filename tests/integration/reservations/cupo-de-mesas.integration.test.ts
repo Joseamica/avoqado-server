@@ -8,6 +8,7 @@ import prisma from '@/utils/prismaClient'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import * as reservas from '@/services/dashboard/reservation.dashboard.service'
 import * as panel from '@/controllers/dashboard/reservation.dashboard.controller'
+import { splitOrderBySeat } from '@/services/mobile/order.mobile.service'
 
 const mockCorreo = jest.fn(async () => true)
 jest.mock('@/services/email.service', () => ({ __esModule: true, default: new Proxy({}, { get: () => mockCorreo }) }))
@@ -522,6 +523,14 @@ describe('quién está sentado ahora', () => {
     })
     return newOrderId
   }
+  /** El MESERO toca «Dividir por puesto»: la original se queda con el puesto 1 y nace una cuenta de «1» por cada uno de los demás. */
+  const dividirPorPuesto = async (orderId: string, desde: Date, puestos = 2) => {
+    const precio = { quantity: 1, unitPrice: 100, taxAmount: 0, total: 100, productName: 'Café' }
+    await prisma.orderItem.createMany({ data: Array.from({ length: puestos }, (_, i) => ({ orderId, seat: i + 1, ...precio })) })
+    const { created } = await splitOrderBySeat(venueId, orderId)
+    await prisma.order.updateMany({ where: { id: { in: created.map(c => c.id) } }, data: { createdAt: desde } })
+    return created.map(c => c.id)
+  }
   const pagar = (id: string) => prisma.order.update({ where: { id }, data: { status: 'COMPLETED', paymentStatus: 'PAID' } })
   /** «Llegó» abre la cuenta y no marca la mesa en el plano. */
   const llego = async (tableId: string, desde: Date, reservationId: string) => {
@@ -764,8 +773,7 @@ describe('quién está sentado ahora', () => {
 
     it('el MESERO divide por puesto: cada cuenta dice «1» y la mesa sigue siendo de los 4', async () => {
       const [a, b] = await mesas([4, 4])
-      await sentar(a.id, h(18, 5))
-      await otraCuenta(a.id, h(19), 1)
+      await dividirPorPuesto(await sentar(a.id, h(18, 5)), h(19))
       son(19, 15)
       expect(await mesasLibres(iso(19, 45), { partySize: '4' })).toEqual([b.id])
       expect(await mesasLibres(iso(20, 15), { partySize: '4' })).toEqual([a.id, b.id])
@@ -787,6 +795,19 @@ describe('quién está sentado ahora', () => {
       expect((await reservar(4, h(20, 15))).status).toBe(cabe ? 201 : 409)
     })
 
+    it('… y al pagar e irse no cambia lo que ya se ofrecía: eran 6, corrigió a 4, y la mesa sigue saliendo a las dos horas', async () => {
+      const [a] = await mesas([6])
+      await ajustes({ tableDurationMin: null })
+      const { id } = (await recepcion(6, h(18), { tableId: a.id })).body
+      const cuenta = await llego(a.id, h(18), id)
+      await prisma.order.update({ where: { id: cuenta }, data: { covers: 4 } })
+      son(19)
+      const cenando = await horas(4)
+      expect(cenando).toContain(iso(20, 15))
+      await pagar(cuenta)
+      expect(await horas(4)).toEqual(cenando)
+    })
+
     it('la visita nueva que abrieron sin internet, junto a una cuenta que quedó debiendo: la mesa es de los que acaban de llegar', async () => {
       const [a, b] = await mesas([4, 4])
       await sentar(a.id, h(15)) // se fueron sin pagar, y el plano sigue apuntando a la suya (D51)
@@ -801,7 +822,7 @@ describe('quién está sentado ahora', () => {
       await ajustes({ tableDurationMin: null }) // 6 personas se quedan dos horas y media; una, dos
       const cuenta = await sentar(a.id, h(18, 10), 6)
       await prisma.order.update({ where: { id: cuenta }, data: { clientCreatedAt: h(18) } })
-      for (let puesto = 2; puesto <= 6; puesto++) await otraCuenta(a.id, h(19), 1, { clientCreatedAt: h(18) })
+      await dividirPorPuesto(cuenta, h(19), 6)
       son(19, 15)
       const salen = await horas(6)
       expect([iso(20, 15), iso(20, 30)].map(x => salen.includes(x))).toEqual([false, true])
@@ -841,18 +862,76 @@ describe('quién está sentado ahora', () => {
     })
 
     it.each(['la original', 'la del puesto'])(
-      'un grupo que llegó divide por puesto y pagan primero %s: siguen en su mesa y la otra se ofrece (r10 #3)',
+      'un grupo que llegó divide por puesto y pagan primero %s: su mesa se desocupa a la misma hora, y para el máximo también (r10 #3, r11 #1)',
       async primero => {
         const [a, b] = await mesas([4, 4])
         const { id } = (await recepcion(4, h(18), { tableId: a.id })).body
         const original = await llego(a.id, h(18, 5), id)
-        const puesto = await otraCuenta(a.id, h(19), 1)
+        const [puesto] = await dividirPorPuesto(original, h(19, 15))
         await pagar(primero === 'la original' ? original : puesto)
-        son(19, 10)
+        son(19, 16)
         expect(await mesasLibres(iso(19, 45), { partySize: '4' })).toEqual([b.id])
-        expect((await reservar(4, h(19, 45))).status).toBe(201)
+        expect(await mesasLibres(iso(20, 15), { partySize: '4' })).toEqual([a.id, b.id])
+        await ajustes({ pacingMaxPerSlot: 1 })
+        const salen = await horas(4)
+        expect([iso(20), iso(20, 15)].map(x => salen.includes(x))).toEqual([false, true])
+        expect((await reservar(4, h(20, 15))).status).toBe(201)
       },
     )
+
+    it('ya se fueron y en su mesa se sentó gente sin reservar: no se les busca otra, y el máximo los suelta a su hora', async () => {
+      const [a, b] = await mesas([4, 4])
+      const { id } = (await recepcion(4, h(18), { tableId: a.id })).body
+      await pagar(await llego(a.id, h(18, 5), id))
+      await sentar(a.id, h(19, 15), 2)
+      son(19, 20)
+      expect(await mesasLibres(iso(19, 45), { partySize: '4' })).toEqual([b.id])
+      expect(await mesasLibres(iso(21), { partySize: '4' })).toEqual([b.id])
+      expect(await mesasLibres(iso(21, 15), { partySize: '4' })).toEqual([a.id, b.id])
+      await ajustes({ pacingMaxPerSlot: 1 })
+      const salen = await horas(4)
+      expect([iso(20), iso(20, 15)].map(x => salen.includes(x))).toEqual([false, true])
+    })
+
+    it.each([
+      ['de 4 a 6: siguen siendo 6', 4, 6, [false, false]],
+      ['de 6 a 4: siguen siendo 4', 6, 4, [true, true]],
+    ])(
+      'el MESERO corrige %s, separa y junta la original: pasar las 20:05 no cambia para el máximo lo que ya se sabía (r11 #2)',
+      async (_, reservaron, son_, cabe) => {
+        const [a] = await mesas([6, 4])
+        await ajustes({ tableDurationMin: null, pacingMaxPerSlot: 1 })
+        const { id } = (await recepcion(reservaron, h(18), { tableId: a.id })).body
+        const original = await llego(a.id, h(17, 40), id)
+        await prisma.order.update({ where: { id: original }, data: { covers: son_, createdAt: h(18) } })
+        const mergedIntoOrderId = await separar(original, h(19))
+        await prisma.order.update({ where: { id: original }, data: { status: 'CANCELLED', mergedIntoOrderId } })
+        const cabian: boolean[] = []
+        for (const minuto of [-45, 1]) {
+          son(20, minuto)
+          cabian.push((await horas(4)).includes(iso(20, 15)))
+        }
+        expect(cabian).toEqual(cabe[0] ? [true, false] : cabe) // a las 20:01 los de 4 siguen ahí: media hora más, para su mesa y para el máximo
+        expect((await reservar(4, h(20, 15))).status).toBe(409)
+      },
+    )
+
+    it('les abrieron la cuenta media hora después de llegar: su mesa y el máximo acaban a la misma hora, se pregunte cuando se pregunte (r11 #2)', async () => {
+      const [a, b] = await mesas([4, 4])
+      await ajustes({ tableDurationMin: null, pacingMaxPerSlot: 1 })
+      const { id } = (await recepcion(4, h(18), { tableId: a.id })).body
+      await prisma.reservation.update({ where: { id }, data: { status: 'CHECKED_IN', checkedInAt: h(18) } })
+      await sentar(a.id, h(18, 35), 4, id)
+      for (const [hora, min] of [
+        [19, 59],
+        [20, 1],
+      ]) {
+        son(hora, min)
+        const salen = await horas(4)
+        expect([iso(20, 15), iso(20, 45)].map(x => salen.includes(x))).toEqual([false, true])
+        expect(await mesasLibres(iso(20, 45), { partySize: '4' })).toEqual([a.id, b.id])
+      }
+    })
 
     it('eran 4, el MESERO corrige a 6, separa y junta la original en la separada: para el máximo siguen siendo 6 (r10 #4)', async () => {
       const [a] = await mesas([6, 4])
@@ -968,6 +1047,17 @@ describe('el personal: panel y POS', () => {
     expect(await mesasLibres(iso(19, 30), { partySize: '4' })).toBeNull()
   })
 
+  it('… tampoco le sale libre otra mesa si en su hora entera ya se llega al máximo (r11 #3)', async () => {
+    const [a, b] = await mesas([4, 4])
+    await ajustes({ tableDurationMin: 30, pacingMaxPerSlot: 1 })
+    await recepcion(4, h(19, 45), { tableId: a.id })
+    expect(await horas(4)).toContain(iso(19, 15))
+    expect(await mesasLibres(iso(18, 45), { partySize: '4' })).toEqual([a.id, b.id])
+    for (const query of [{ partySize: '4' }, {}]) expect(await mesasLibres(iso(19, 15), query)).toEqual([])
+    expect(await mesasLibres(iso(19, 15), { tableId: b.id })).toBeNull()
+    expect(await mesasLibres(iso(19, 15), { partySize: '4', duration: '30' })).toEqual([a.id, b.id])
+  })
+
   it('con el salón lleno por internet, a las 20:30 no hay mesa libre; RECEPCIÓN guarda ahí de todos modos y sólo se cierra ese rato', async () => {
     const [a] = await mesas([4, 4])
     await reservar(4)
@@ -1076,16 +1166,38 @@ describe('el DUEÑO bloquea un rato en su calendario de Google (r8 #3)', () => {
     expect((await recepcion(4, h(19))).status).toBe(201)
   })
 
-  it('la mesa dura 30 minutos y RECEPCIÓN apunta de una hora: la hora que acaba antes del bloqueo también le sale, sin mesa (r10 #5)', async () => {
+  it('la mesa dura 30 minutos: a RECEPCIÓN le salen justo las horas que se dejan guardar con lo que ella apunta (r11 #4)', async () => {
     const [a] = await mesas([4])
     await ajustes({ tableDurationMin: 30 })
     await bloquear(h(20), h(21))
     const deLaPagina = await horas(4)
     expect([iso(19, 30), iso(19, 45)].map(x => deLaPagina.includes(x))).toEqual([true, false])
-    expect(await mesasLibres(iso(19), { partySize: '4' })).toEqual([a.id])
-    expect(await mesasLibres(iso(19, 30), { partySize: '4' })).toEqual([])
-    expect(await mesasLibres(iso(19, 30))).toEqual([]) // el POS no dice cuántos son
-    expect(await mesasLibres(iso(19, 45), { partySize: '4' })).toBeNull()
+    // Una hora a las 19:30 se cruza con el bloqueo: guardarla la rechaza, así que no sale. Media hora sí.
+    for (const query of [{ partySize: '4' }, {}]) {
+      expect(await mesasLibres(iso(19), query)).toEqual([a.id])
+      expect(await mesasLibres(iso(19, 30), query)).toBeNull()
+      expect(await mesasLibres(iso(19, 30), { ...query, duration: '30' })).toEqual([a.id])
+    }
+    await expect(recepcion(4, h(19, 30))).rejects.toThrow('bloqueado por un evento de calendario externo')
+    expect((await recepcion(4, h(19, 30), { duration: 30, endsAt: h(20) })).status).toBe(201)
+  })
+
+  it('un evento sin duración (empieza y acaba a las 20:30) cuenta igual para la página, RECEPCIÓN y «Cambiar horario» (r11 #5)', async () => {
+    const [a] = await mesas([4])
+    await ajustes({ tableDurationMin: null }) // un grupo de 4 se queda dos horas
+    const suya = (await recepcion(4, h(12), { tableId: a.id })).body
+    await bloquear(h(20, 30), h(20, 30))
+    const liga = cambiar({ body: await prisma.reservation.findUniqueOrThrow({ where: { id: suya.id } }) })
+    const [deLaPagina, deSuLiga] = [await horas(4), await liga.horas()]
+    for (const [x, sale] of [
+      [iso(18, 30), true],
+      [iso(19), false],
+      [iso(20, 30), true],
+    ] as const) {
+      expect([deLaPagina.includes(x), deSuLiga.includes(x)]).toEqual([sale, sale])
+      expect(await mesasLibres(x, { partySize: '4' })).toEqual(sale ? [a.id] : null)
+    }
+    expect(motivo(await liga.apartar(iso(19)))).toEqual(NO_CABE)
   })
 
   it('con miles de eventos antes en su calendario, el de las 20:00 también cuenta para el personal (r9 #5, r10 #6)', async () => {

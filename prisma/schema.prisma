@@ -5099,6 +5099,10 @@ model Order {
   rondaTardiaDeId    String?
   rondaTardiaAparato String?
 
+  /// hz:dfe25992:D22 (26-dic-2026): «Dividir por puesto»: de qué cuenta salió la de este puesto, que es la misma comida. Sólo la escribe
+  /// `splitOrderBySeatInTransaction`; la de «Separar cuenta» vive en `SeparacionDeCuenta`. Sin llave foránea a propósito.
+  divididaDeId String?
+
   /// hz:e9a77248:D5 (3-dic-2026): cuenta UNIDA a otra («Fusionar cuentas»). `mergeOrdersInTransaction` cancela el origen en $0 y
   /// aquí deja a qué cuenta pasaron sus productos (el texto «Fusionada en …» se queda para las apps). Una cancelada con esta marca
   /// NO es una cancelación: el listado de pedidos del panel, su resumen, sus exportes y el MCP la dejan fuera. Sin llave foránea

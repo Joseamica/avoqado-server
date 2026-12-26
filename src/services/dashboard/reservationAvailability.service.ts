@@ -479,13 +479,13 @@ export async function getAvailableSlots(
     // venue-master blocks always apply.
     const overlappingExternal = externalBlocks.some(b => b.startsAt < slotBlockedEnd && b.endsAt > slotStart)
     const enEsteRato = { inicio: slotStart.getTime(), fin: slotBlockedEnd.getTime(), personas: clienta ?? options.partySize ?? 1 }
-    // hz:dfe25992:D22: la hora que da la página también le sale a RECEPCIÓN, aunque la que ella apunta dure más que la mesa de la CLIENTA o no
-    // haya mesa que ponerle: se guarda sin mesa, igual.
-    const laDaLaPagina = () =>
-      !!salon && deMesa && recibeEnLinea && clienta === undefined && quedaLugar(salon, pacingMax, { ...enEsteRato, fin: enEsteRato.inicio })
-    if (overlappingExternal && !laDaLaPagina()) {
+    if (overlappingExternal) {
       continue
     }
+    // hz:dfe25992:D22: la hora que da la página también le sale a RECEPCIÓN, aunque la que ella apunta dure más que la mesa de la CLIENTA o no
+    // haya mesa que ponerle: se guarda sin mesa, igual. Menos la que se cruza con un bloqueo de calendario (arriba): ésa no se deja guardar.
+    const laDaLaPagina = () =>
+      !!salon && deMesa && recibeEnLinea && clienta === undefined && quedaLugar(salon, pacingMax, { ...enEsteRato, fin: enEsteRato.inicio })
 
     // Pacing check: total bookings + active holds in this slot
     const pacingOccupancy = isAppointment || staffAware ? overlappingAppointments.length + overlappingHolds.length : overlapping.length
@@ -509,7 +509,9 @@ export async function getAvailableSlots(
     // Table availability
     let slotAvailableTables = tables
     const bookedTableIds = new Set(overlapping.map(r => r.tableId).filter(Boolean))
-    const estaLibre = (id: string) => (salon && deMesa ? mesaLibre(salon, id, enEsteRato) : !bookedTableIds.has(id))
+    // Con el máximo lleno en todo su rato no hay mesa que dar, aunque sobren
+    const estaLibre = (id: string) =>
+      salon && deMesa ? !(recibeEnLinea && pacingFull) && mesaLibre(salon, id, enEsteRato) : !bookedTableIds.has(id)
     if (salon && clienta !== undefined) {
       if (!quedaLugar(salon, pacingMax, enEsteRato)) continue
       slotAvailableTables = [] // su página no enseña mesas
