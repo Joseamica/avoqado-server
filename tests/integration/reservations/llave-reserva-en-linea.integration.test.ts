@@ -403,7 +403,7 @@ describe('lo que pudo pasar entre los dos envíos', () => {
     expect(mockAvisos).toContain('sendReservationConfirmedEmail')
   })
 
-  // El aviso de Stripe se perdió y ya pasó su plazo: la tarea de cada hora le pregunta a Stripe ANTES de vencerla por reloj.
+  // El aviso de Stripe se perdió y ya pasó su plazo: con liga sólo decide Stripe; por reloj, únicamente la que nunca tuvo una.
   describe('pasó su plazo y corre la tarea de cada hora', () => {
     const haceHoras = (h: number) => cambiar({ depositExpiresAt: new Date(Date.now() - h * 3_600_000) })
     const quedo = async () => {
@@ -432,15 +432,47 @@ describe('lo que pudo pasar entre los dos envíos', () => {
       }
     })
 
-    it('Stripe no contesta: se queda por pagar hasta un día; después la vence', async () => {
+    it('Stripe no contesta, aunque pasen días: sigue por pagar, y en cuanto contesta queda como fue', async () => {
       await primerEnvio('mesa')
+      enStripe.ligas[0].status = 'paid'
       enStripe.mudo = true
-      await haceHoras(1)
+      await haceHoras(50)
       await tareaDeCadaHora.reconcileNow()
       expect(await quedo()).toEqual(['PENDING', 'PENDING'])
-      await haceHoras(25)
+      enStripe.mudo = false
       await tareaDeCadaHora.reconcileNow()
-      expect(await quedo()).toEqual(['CANCELLED', 'EXPIRED'])
+      expect(await quedo()).toEqual(['CONFIRMED', 'PAID'])
+    })
+
+    // Codex r2 #1: la tarea consulta 100 por vuelta, y a la 101 la vencía por reloj sin preguntar.
+    it('hay otras 100 antes que no se resuelven: no se vence sin preguntar, y le toca en la siguiente vuelta', async () => {
+      await primerEnvio('mesa')
+      enStripe.ligas[0].status = 'paid'
+      await haceHoras(1)
+      const suya = await laReserva()
+      await prisma.reservation.createMany({
+        data: Array.from({ length: 100 }, (_, i) => ({
+          id: `c${String(i).padStart(24, '0')}`,
+          venueId: venueId!,
+          confirmationCode: `ITEST-${RUN}-${i}`,
+          startsAt: suya.startsAt,
+          endsAt: suya.endsAt,
+          blockedEndsAt: suya.endsAt,
+          duration: 60,
+          depositStatus: 'PENDING' as const,
+          depositAmount: 100,
+          depositExpiresAt: new Date(Date.now() - 2 * 3_600_000),
+          checkoutSessionId: `cs_desconocida_${RUN}_${i}`,
+        })),
+      })
+      const leer = async () => {
+        const { status, depositStatus } = await prisma.reservation.findUniqueOrThrow({ where: { id: suya.id } })
+        return [status, depositStatus]
+      }
+      await tareaDeCadaHora.reconcileNow()
+      expect(await leer()).toEqual(['PENDING', 'PENDING'])
+      await tareaDeCadaHora.reconcileNow()
+      expect(await leer()).toEqual(['CONFIRMED', 'PAID'])
     })
   })
 

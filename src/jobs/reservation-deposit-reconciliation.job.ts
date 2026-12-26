@@ -20,8 +20,8 @@ export class ReservationDepositReconciliationJob {
   private job: CronJob | null = null
   private readonly CRON_PATTERN = '0 * * * *'
   private readonly ORPHAN_THRESHOLD_MINUTES = 5
-  /** Lo más que una liga sin respuesta de Stripe detiene el vencimiento de su reserva. */
-  private readonly SIN_RESPUESTA_MAX_MS = 24 * 3_600_000
+  /** Con más de 100 ligas por pagar, cada vuelta sigue donde se quedó la anterior: unas que nunca se resuelven no tapan a las demás. */
+  private ultimaConsultada = ''
 
   constructor() {
     this.job = scheduleJob(
@@ -50,11 +50,8 @@ export class ReservationDepositReconciliationJob {
 
   private async reconcile(): Promise<void> {
     try {
-      // hz:0f02ba7c:D5: primero se le pregunta a Stripe. Al revés, una reserva pagada cuyo aviso se perdió se vencía por reloj y ya no se
-      // volvía a consultar. `ahora` es de antes de preguntar: lo que venza mientras tanto espera a la siguiente vuelta.
-      const ahora = new Date()
-      const sinRespuesta = await this.reconcileCheckoutSessions()
-      await this.expirePastDueReservations(ahora, sinRespuesta)
+      await this.expirePastDueReservations()
+      await this.reconcileCheckoutSessions()
       await this.recoverOrphanCheckoutSessions()
     } catch (error) {
       logger.error('❌ [RESERVATION DEPOSIT RECONCILIATION] Job failed', error)
@@ -121,20 +118,13 @@ export class ReservationDepositReconciliationJob {
 
   // hz:0e9fdf20:D1: `depositRequestedAt: null` en todo lo que vence o recupera depósitos de esta tarea: un anticipo que pidió el
   // personal no cancela la cita, aunque alguien le ponga un plazo.
-  private async expirePastDueReservations(ahora: Date, sinRespuesta: string[]): Promise<void> {
+  // hz:0f02ba7c:D5: 🔴 sólo sin liga. Con liga decide Stripe, como en las clases: vencerla por reloj cancelaba la reserva pagada cuyo
+  // aviso se perdió, y ya no se volvía a consultar.
+  private async expirePastDueReservations(): Promise<void> {
     // Idempotent (the WHERE excludes already-EXPIRED rows), so retrying a
     // transient DB connection blip (P1001 during the cron stampede) is safe. See .claude/rules/cron-jobs.md
     const { canceladas, soloSuDeposito } = await retry(
-      () =>
-        vencerDepositoSinPagar(
-          prisma,
-          {
-            depositExpiresAt: { lt: ahora },
-            // Sin saber si la pagó no se vence, hasta un día: después ya no se le aparta el lugar.
-            NOT: { id: { in: sinRespuesta }, depositExpiresAt: { gt: new Date(ahora.getTime() - this.SIN_RESPUESTA_MAX_MS) } },
-          },
-          MOTIVO_PLAZO_VENCIDO,
-        ),
+      () => vencerDepositoSinPagar(prisma, { depositExpiresAt: { lt: new Date() }, checkoutSessionId: null }, MOTIVO_PLAZO_VENCIDO),
       { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'deposit-reconciliation.expirePastDue' },
     )
 
@@ -145,9 +135,7 @@ export class ReservationDepositReconciliationJob {
     }
   }
 
-  /** Regresa las reservas cuya liga no se pudo consultar. */
-  private async reconcileCheckoutSessions(): Promise<string[]> {
-    const sinRespuesta: string[] = []
+  private async reconcileCheckoutSessions(): Promise<void> {
     // Entry read only — the Stripe polling loop below is NOT retried. See .claude/rules/cron-jobs.md
     const pending = await retry(
       () =>
@@ -155,16 +143,17 @@ export class ReservationDepositReconciliationJob {
           where: {
             depositStatus: 'PENDING',
             checkoutSessionId: { not: null },
+            id: { gt: this.ultimaConsultada },
           },
           include: {
             venue: { select: { id: true, slug: true } },
           },
-          // Primero las que ya vencen: son las que siguen en `expirePastDueReservations`.
-          orderBy: [{ depositExpiresAt: 'asc' }, { id: 'asc' }],
+          orderBy: { id: 'asc' },
           take: 100,
         }),
       { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'deposit-reconciliation.findPending' },
     )
+    this.ultimaConsultada = pending.length === 100 ? pending[99].id : ''
 
     for (const reservation of pending) {
       // Poll Stripe through the SAME connected account that minted the
@@ -200,7 +189,6 @@ export class ReservationDepositReconciliationJob {
           })
         }
       } catch (error) {
-        sinRespuesta.push(reservation.id)
         logger.error('❌ [RESERVATION DEPOSIT RECONCILIATION] Failed to reconcile session', {
           reservationId: reservation.id,
           checkoutSessionId: reservation.checkoutSessionId,
@@ -208,7 +196,6 @@ export class ReservationDepositReconciliationJob {
         })
       }
     }
-    return sinRespuesta
   }
 
   private async recoverOrphanCheckoutSessions(): Promise<void> {
@@ -294,7 +281,7 @@ export class ReservationDepositReconciliationJob {
         // (misma llave): entonces es la suya y no se toca.
         if (count === 0) {
           const suya = await prisma.reservation.findUnique({ where: { id: reservation.id }, select: { checkoutSessionId: true } })
-          if (suya?.checkoutSessionId !== session.id) await provider.expireAuthorizationCheckout(merchant, session.id)
+          if (suya?.checkoutSessionId !== session.id) await conPlazo(provider.expireAuthorizationCheckout(merchant, session.id), 10_000)
         }
       } catch (error) {
         logger.error('❌ [RESERVATION DEPOSIT RECONCILIATION] Failed to recover orphan checkout session', {
