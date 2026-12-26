@@ -105,7 +105,8 @@ export async function adjustInventoryStockInTx(
 
   // Update Product.cost if this is a PURCHASE with unitCost. A propósito un costo de 0 NO pisa el costo del producto:
   // una muestra gratis dejaría sus márgenes en 100 %.
-  if (data.type === 'PURCHASE' && unitCost?.gt(0)) {
+  // Si la cantidad se redondeó a 0 no entró nada: tampoco cambia el costo (hz:19f33a0b:D5).
+  if (data.type === 'PURCHASE' && unitCost?.gt(0) && !newStock.equals(previousStock)) {
     await tx.product.update({
       where: { id: productId },
       data: {
@@ -437,7 +438,7 @@ function renglonDeProducto(m: ProductMovementRow) {
       ? m.unitCost === null
         ? null
         : m.unitCost.mul(m.quantity).toNumber() // en Decimal: 1.15 × −3 es −3.45, no −3.4499999999999997
-      : (costo?.toNumber() || 0) * m.quantity.toNumber()) as number | null,
+      : (costo?.mul(m.quantity).toNumber() ?? 0)) as number | null,
     ...wasteHistoryFields(m.id, m.wasteReportId, m.wasteReport, 'productMovements'),
     // Un movimiento de PRODUCTO no cuelga de una orden de compra, así que no
     // hay proveedor que mostrar. Se declara `null` en vez de omitirlo: la UI
@@ -484,7 +485,7 @@ function renglonDeInsumo(m: RawMovementRow) {
     // tiene costo y sale `null` = «sin valorar», sin inventarle el costo actual.
     totalCost: (m.wasteReportId
       ? (m.costImpact?.toNumber() ?? null)
-      : (m.costImpact?.toNumber() ?? m.rawMaterial.costPerUnit.toNumber() * m.quantity.toNumber())) as number | null,
+      : (m.costImpact?.toNumber() ?? m.rawMaterial.costPerUnit.mul(m.quantity).toNumber())) as number | null,
     supplierName: (m as any).batch?.purchaseOrderItem?.purchaseOrder?.supplier?.name ?? null,
     reason: m.reason,
     reference: m.reference,
