@@ -16,7 +16,7 @@ jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBr
 jest.setTimeout(60_000)
 
 import app from '@/app'
-import { adjustInventoryStock } from '@/services/dashboard/productInventory.service'
+import { adjustInventoryStock, getGlobalMovements } from '@/services/dashboard/productInventory.service'
 import { adjustStock } from '@/services/dashboard/rawMaterial.service'
 import prisma from '@/utils/prismaClient'
 import { ponerModoDeLotes } from '@tests/__helpers__/modoDeLotes'
@@ -350,5 +350,121 @@ describe('«¿Es otro?» al ajustar existencias a mano (hz:5b427945:D1 y D2)', (
     // Un pedazo de esa salida no es «uno igual» (código r5 #2).
     expect((await ajustar(a, nueva({ type: 'ADJUSTMENT', quantity: -10 }))).status).toBe(200)
     expect(await a.existencia()).toBe(28)
+  })
+
+  // ── hz:5b427945:D4 · un recuento deja lo que se contó ──────────────────────
+  describe.each(deCadaUno)('recuento de %s', (_n, crear) => {
+    const recuento = (contado: number, vio: number) => ({ type: 'COUNT', quantity: contado - vio, expectedStock: vio })
+
+    it('nadie lo movió: queda en lo contado', async () => {
+      const a = await crear()
+      expect((await ajustar(a, recuento(17, 20))).status).toBe(200)
+      expect(await a.existencia()).toBe(17)
+    })
+
+    it('🔴 se vendió algo después de abrir la pantalla: no escribe nada y dice cuánto hay; con eso, queda en lo contado', async () => {
+      const a = await crear()
+      const llave = randomUUID()
+      await ajustar(a, { type: 'ADJUSTMENT', quantity: -3 })
+
+      const r = await ajustar(a, recuento(17, 20), { llave })
+      expect([r.status, r.body.code, r.body.details]).toEqual([409, 'STOCK_CHANGED_SINCE_SEEN', { itemName: a.nombre, currentStock: 17 }])
+      expect(await a.existencia()).toBe(17)
+
+      // «Dejar en 17», con la misma llave de la ventana; repetirlo (respuesta perdida) tampoco mueve nada.
+      for (const _ of [1, 2]) expect((await ajustar(a, recuento(17, 17), { llave })).status).toBe(200)
+      expect(await a.existencia()).toBe(17)
+    })
+
+    it('ya no alcanza porque se vendió casi todo: dice que cambió, no «No alcanza»', async () => {
+      const a = await crear()
+      await ajustar(a, { type: 'ADJUSTMENT', quantity: -18 })
+      const r = await ajustar(a, recuento(5, 20))
+      expect([r.status, r.body.code, r.body.details?.currentStock]).toEqual([409, 'STOCK_CHANGED_SINCE_SEEN', 2])
+    })
+
+    it('🔴 el recuento que no cambia nada, en el mismo instante que una salida: si se rechaza, tampoco deja su fecha (Codex código r1 #4)', async () => {
+      for (let i = 0; i < 8; i++) {
+        const a = await crear()
+        const [r, salida] = await Promise.all([ajustar(a, recuento(20, 20)), ajustar(a, { type: 'ADJUSTMENT', quantity: -4 })])
+        expect(salida.status).toBe(200)
+        expect([200, 409]).toContain(r.status)
+        if (a.ruta === 'products') continue
+        const { lastCountAt } = await prisma.rawMaterial.findUniqueOrThrow({ where: { id: a.id } })
+        expect(lastCountAt !== null).toBe(r.status === 200)
+      }
+    })
+
+    it.each([17, 23])(
+      '🔴 en el mismo instante que una salida (contó %i): si se guarda, partió de lo que vio; si no, no movió nada',
+      async contado => {
+        for (let i = 0; i < 6; i++) {
+          const a = await crear()
+          const [r, salida] = await Promise.all([ajustar(a, recuento(contado, 20)), ajustar(a, { type: 'ADJUSTMENT', quantity: -4 })])
+          expect(salida.status).toBe(200)
+          expect([200, 409]).toContain(r.status)
+          expect(await a.existencia()).toBe(r.status === 200 ? contado - 4 : 16)
+          const conteo =
+            a.ruta === 'products'
+              ? await prisma.inventoryMovement.findFirst({
+                  where: { inventory: { productId: a.id }, type: 'COUNT' },
+                  orderBy: { createdAt: 'asc' },
+                })
+              : await prisma.rawMaterialMovement.findFirst({ where: { rawMaterialId: a.id, type: 'COUNT' }, orderBy: { createdAt: 'asc' } })
+          expect(conteo ? conteo.previousStock.toNumber() : null).toBe(r.status === 200 ? 20 : null)
+        }
+      },
+    )
+  })
+
+  it('🔴 «Último conteo» del ingrediente: lo pone un conteo que baja, sube o sale igual; ni un ajuste ni un conteo rechazado (hz:19f33a0b:D1)', async () => {
+    const fecha = async (id: string) => (await prisma.rawMaterial.findUniqueOrThrow({ where: { id } })).lastCountAt
+    for (const quantity of [-3, 3, 0]) {
+      const a = await ingrediente()
+      expect((await ajustar(a, { type: 'COUNT', quantity, expectedStock: 20 })).status).toBe(200)
+      expect([quantity, await fecha(a.id)]).toEqual([quantity, expect.any(Date)])
+    }
+    const b = await ingrediente()
+    expect((await ajustar(b, { type: 'ADJUSTMENT', quantity: -3 })).status).toBe(200)
+    expect((await ajustar(b, { type: 'COUNT', quantity: -3, expectedStock: 20 })).status).toBe(409)
+    expect(await fecha(b.id)).toBeNull()
+
+    // Un ajuste de 0 que ya había leído la ficha no borra la fecha del conteo que entró antes que él (Codex código r3 #3).
+    const c = await ingrediente()
+    let cero!: ReturnType<typeof ajustar>
+    await prisma.$transaction(
+      async tx => {
+        await tx.$queryRaw`SELECT id FROM "RawMaterial" WHERE id = ${c.id} FOR UPDATE`
+        cero = ajustar(c, { type: 'ADJUSTMENT', quantity: 0 })
+        void cero.then(() => {})
+        const formado = async () =>
+          (
+            await prisma.$queryRaw<Array<{ n: number }>>`
+            SELECT count(*)::int AS n FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%"RawMaterial"%'`
+          )[0].n > 0
+        while (!(await formado())) await new Promise(r => setTimeout(r, 50))
+        await tx.rawMaterial.update({ where: { id: c.id }, data: { lastCountAt: new Date() } })
+      },
+      { timeout: 30_000 },
+    )
+    expect((await cero).status).toBe(200)
+    expect(await fecha(c.id)).not.toBeNull()
+  })
+
+  it('🔴 una entrada de producto con costo 0 (regalo) se guarda en $0 y no pisa el costo del producto (hz:5b427945:D3)', async () => {
+    const a = await producto()
+    await prisma.product.update({ where: { id: a.id }, data: { cost: N(12) } })
+    expect((await ajustar(a, nueva({ type: 'PURCHASE', quantity: 5, unitCost: 0 }))).status).toBe(200)
+    const movimiento = await prisma.inventoryMovement.findFirstOrThrow({ where: { inventory: { productId: a.id }, type: 'PURCHASE' } })
+    const { cost } = await prisma.product.findUniqueOrThrow({ where: { id: a.id } })
+    expect([await a.existencia(), movimiento.unitCost?.toNumber(), cost?.toNumber()]).toEqual([25, 0, 12])
+    expect((await ajustar(a, nueva({ type: 'PURCHASE', quantity: 5, unitCost: -1 }))).status).toBe(400)
+    // El Historial la valúa a lo que costó, no a los $12 de la ficha (Codex código r1 #6).
+    const historial = await getGlobalMovements(venueId, { page: 1, limit: 20, search: a.nombre })
+    expect(historial.data.map(m => [m.type, m.cost, m.unitCost, m.totalCost])).toContainEqual(['PURCHASE', 0, 0, 0])
+    // $0.004 se guarda en $0.00: tampoco pisa el costo de la ficha (Codex código r4 #2).
+    expect((await ajustar(a, nueva({ type: 'PURCHASE', quantity: 1000, unitCost: 0.004 }))).status).toBe(200)
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: a.id } })).cost?.toNumber()).toBe(12)
   })
 })

@@ -22,6 +22,9 @@ keywords:
   - no supimos si se guardó el ajuste
   - es otro ajuste
   - la existencia se sumó dos veces
+  - el recuento quedó mal
+  - las existencias cambiaron
+  - recibir mercancía regalada sin costo
 ---
 
 ## Antes de empezar
@@ -43,3 +46,5 @@ El inventario es para los negocios que tienen incluida la función de inventario
 - ¿Qué es «Corrección de costo: lo que salió sin existencia costó $6.00, no $5.00» en *Historial*? Esa venta se descontó cuando ya no había existencia de ese ingrediente, con el costo que tenía su ficha. Al entrar costó distinto, y la diferencia se suma o se resta al costo de ventas del día en que entró. No cambia cuánto tienes ni lo que cobraste.
 - ¿Te salió «No supimos si se guardó el ajuste»? Se perdió la conexión y el panel no sabe si tu ajuste entró. Toca *Reintentar*: si ya había entrado, no se guarda dos veces. Si tocaste *Cerrar*, revisa cuánto tienes antes de volver a ajustar.
 - ¿Te preguntó «¿Es otro ajuste?»? Alguien guardó a mano un ajuste igual, del mismo artículo y la misma cantidad, en las últimas 12 horas. Si es el mismo, toca *No, ya estaba* y no se guarda otra vez. Si de verdad es otro, toca *Sí, guardar otro*.
+- ¿Te salió «Las existencias cambiaron» al guardar un recuento? Alguien vendió o ajustó ese artículo después de que tu pantalla leyó las existencias, y todavía no se guardó nada. Si tu conteo ya incluye ese cambio, toca *Dejar en* con tu total. Si contaste antes, toca *Volver a contar*.
+- ¿Recibiste mercancía regalada? En *Resumen de existencias*, toca la existencia del producto, elige *Existencias recibidas* y escribe 0 en *Costo unitario*. El costo de su ficha no cambia.

@@ -34,6 +34,7 @@ import { acquireRecipeCostGraphVenueLockV1, lockRecipeCostGraphsForRawMaterialUp
 import type { PostingFence } from '../inventory/postingFence'
 import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
 import { anotarAjusteAMano } from '../inventory/esOtroAjuste'
+import { exigirLoQueSeVio } from '../inventory/loQueSeVio'
 import { centavos } from '../inventory/importeDelLote'
 import { modoDeLotesEnTx, repetirSiCambioElModo } from '../inventory/modoDeLotes'
 import { TOPE_DEL_IMPORTE_A_CENTAVOS, cantidadDelInventario, rechazarSiExcedeLaPrecision } from '../inventory/precisionDelInventario'
@@ -808,6 +809,8 @@ async function ajustarUnaVez(
   data = { ...data, quantity: cantidadDelInventario(revisar, data.quantity) }
 
   const previousStock = rawMaterial.currentStock
+  // Antes de «No alcanza»: si la existencia ya no es la que enseñaba el recuento, eso es lo que hay que decirle.
+  exigirLoQueSeVio(rawMaterial.name, previousStock, data.expectedStock)
   const newStock = previousStock.add(data.quantity)
 
   // Sólo un ajuste que QUITA puede dejar el saldo debajo de cero. Uno que agrega sobre un saldo ya negativo (D14: ventas
@@ -825,6 +828,10 @@ async function ajustarUnaVez(
   // En la transacción del ajuste: pregunta «¿Es otro?» y lo anota en la bitácora.
   const anotar = async (tx: Prisma.TransactionClient) => {
     if (regreso !== undefined) return
+    if (data.expectedStock !== undefined) {
+      const fila = await tx.rawMaterial.findUnique({ where: { id: rawMaterialId }, select: { currentStock: true } })
+      if (fila) exigirLoQueSeVio(rawMaterial.name, fila.currentStock, data.expectedStock)
+    }
     await anotarAjusteAMano(tx, {
       venueId,
       staffId,
@@ -947,7 +954,7 @@ async function ajustarUnaVez(
           where: { id: rawMaterialId },
           data: {
             currentStock: { increment: data.quantity },
-            lastCountAt: data.type === RawMaterialMovementType.COUNT ? new Date() : ficha.lastCountAt,
+            lastCountAt: data.type === RawMaterialMovementType.COUNT ? new Date() : undefined,
           },
         })
 
@@ -1002,15 +1009,19 @@ async function ajustarUnaVez(
   }
   // Zero quantity adjustment (e.g., COUNT with no change)
   else {
-    updatedRawMaterial = await prisma.$transaction(async tx => {
-      await anotar(tx)
-      return tx.rawMaterial.update({
-        where: { id: rawMaterialId },
-        data: {
-          lastCountAt: data.type === RawMaterialMovementType.COUNT ? new Date() : rawMaterial.lastCountAt,
-        },
-      })
-    })
+    // Con la fila tomada, y todo o nada: un recuento rechazado porque la existencia cambió no deja puesta su fecha (hz:5b427945:D4).
+    updatedRawMaterial = await withDeadlockRetry(
+      async tx => {
+        await leerSaldoConCandado(tx, venueId, rawMaterialId)
+        await anotar(tx)
+        return tx.rawMaterial.update({
+          where: { id: rawMaterialId },
+          // `undefined` = no se toca: reescribir la que se leyó antes del candado borraba la de un conteo recién hecho (Codex código r3 #3).
+          data: { lastCountAt: data.type === RawMaterialMovementType.COUNT ? new Date() : undefined },
+        })
+      },
+      { etiqueta: 'adjustStock' },
+    )
   }
 
   if (regreso !== undefined)

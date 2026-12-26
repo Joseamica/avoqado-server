@@ -1109,6 +1109,8 @@ export async function deductStockFIFOInTx(
     where: { id: rawMaterialId },
     data: {
       currentStock: cumulativeStock,
+      // «Último conteo»: el que baja sale por aquí; el que sube o sale igual lo pone `adjustStock` (hz:19f33a0b:D1).
+      lastCountAt: movementType === RawMaterialMovementType.COUNT ? new Date() : undefined,
     },
   })
 

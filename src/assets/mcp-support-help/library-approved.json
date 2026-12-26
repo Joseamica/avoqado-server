@@ -1121,7 +1121,7 @@
       "requiredPermissions": []
     },
     "dashboard/inventario/ver-existencias-y-movimientos": {
-      "sha256": "d10bfcc975943b022dfcbce32ed00ffbebf09690972e80797ba086c037a40f67",
+      "sha256": "3662ea0d96784348fcafd6f9d2dab328ca28a28332ed0262e2a8a9327a75b7e1",
       "requiredPermissions": [
         "inventory:read"
       ],
