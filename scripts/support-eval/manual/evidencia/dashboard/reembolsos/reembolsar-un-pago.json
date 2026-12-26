@@ -502,6 +502,26 @@
       "ruta": "Problema (hz:866db0a4:D7): la venta de la máquina de efectivo pide «Reembolsar en efectivo un cobro que no fue en efectivo» (payments:refund-to-cash)",
       "archivo": "avoqado-server/src/services/shared/destinoDelReembolso.ts",
       "linea": 153
+    },
+    {
+      "ruta": "Problema: si pagó en efectivo, el panel sólo lo anota y la salida se resta sola de la caja abierta",
+      "archivo": "avoqado-server/src/services/shared/cashDrawerPosting.ts",
+      "linea": 463
+    },
+    {
+      "ruta": "Problema: el reembolso del panel llama a esa salida de caja",
+      "archivo": "avoqado-server/src/services/dashboard/refund.dashboard.service.ts",
+      "linea": 2141
+    },
+    {
+      "ruta": "Problema: sin caja abierta, el reembolso no entra a ningún corte",
+      "archivo": "avoqado-server/src/services/shared/cashDrawerPosting.ts",
+      "linea": 496
+    },
+    {
+      "ruta": "Problema: texto «Efectivo sin corte» en Cortes de caja",
+      "archivo": "src/locales/es/shifts.json",
+      "linea": 253
     }
   ],
   "aparato": {

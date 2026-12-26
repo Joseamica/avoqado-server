@@ -913,7 +913,7 @@
       "gateKind": "COMMISSIONS"
     },
     "dashboard/equipo/editar-persona": {
-      "sha256": "8aa344e2b7214becf6b1e254582e4cc6920dfee551446c04d5362ba91f1b25b8",
+      "sha256": "eed873b10b2f4bf7715676dc03b5d09a06e871470ac81a1ab6261276d7dc9ea3",
       "requiredPermissions": [
         "teams:read",
         "teams:update"
@@ -926,7 +926,7 @@
       ]
     },
     "dashboard/equipo/gestionar-turnos": {
-      "sha256": "f9bfa54b9bc38f2bd560361ce5968bbb6ba5d1b6a39bbc8bf0313e193b3689c5",
+      "sha256": "657de3735c4a1e6cb2696309d5ec1cb9a8343dedf218b9f80741b833f18d3d56",
       "requiredPermissions": [
         "shifts:read"
       ]
@@ -1194,9 +1194,16 @@
       ]
     },
     "dashboard/menu/gestionar-productos": {
-      "sha256": "1f6d2540013d8e09bbb8664924c28b3a032eacd5b9b69b80252d666915a62a5f",
+      "sha256": "d31a6fb49f22ca4263158c7f7a9a375d9f53e45a79e84a3e7d1f5e0c5fc0d430",
       "requiredPermissions": [
         "menu:create"
+      ]
+    },
+    "dashboard/menu/poner-foto-a-un-producto": {
+      "sha256": "dd1a2df215dad7e6d8213dcfb72dc7c0292dc770d3ac81841fe8abf04a0cc964",
+      "requiredPermissions": [
+        "menu:read",
+        "menu:update"
       ]
     },
     "dashboard/mesas/crear-cobro-por-servicio": {
@@ -1327,7 +1334,7 @@
       ]
     },
     "dashboard/reembolsos/reembolsar-un-pago": {
-      "sha256": "97101faeaf5a628c48e7bc335e054ab3bd42f2164f158f7f29c8345619fc9813",
+      "sha256": "e5ada2137549c7c7d075a9f53f00982987d2c51d75e8e607650cfec823acdb7f",
       "requiredPermissions": [
         "payments:refund"
       ]
@@ -1540,6 +1547,13 @@
       "featureCode": "RESERVATIONS",
       "gateKind": "FEATURE"
     },
+    "dashboard/sucursal/poner-logo-en-el-ticket": {
+      "sha256": "a7b7e581fea7fe49be6a95f4c3cbffc3101f30c5ec101e1072c63b582b66dbf1",
+      "requiredPermissions": [
+        "venues:edit-info",
+        "receipt-layout:read"
+      ]
+    },
     "dashboard/sucursal/subir-tus-documentos": {
       "sha256": "73507d74441b49e645a24b5e56448db9b9e28ebbed0c4fcff5f9f0e70c86a7a4",
       "requiredPermissions": []
@@ -1676,7 +1690,7 @@
       ]
     },
     "general/facturacion-y-contabilidad": {
-      "sha256": "b1132268443a51af3be39c49f2fd9bd30825a0bdf4e47b4f079983bfe9df8cc8",
+      "sha256": "26cc80073ab85c371c13d28b7590a899f8254293169629ec08d021e78cc23483",
       "requiredPermissions": [],
       "featureCode": "CFDI",
       "gateKind": "FEATURE"
