@@ -7,7 +7,7 @@ task: corregir-descanso
 requiredPermissions:
   - attendance:manage
 sourceRepo: avoqado-web-dashboard
-sourceRef: a34eae7fdd8927b20309ecadc283dbcc5b6480be
+sourceRef: 598a632814e9132769a183b1b357a31879ea2aca
 keywords:
   - olvidó terminar su descanso
   - se le olvidó regresar del descanso
@@ -33,7 +33,7 @@ Necesitas permiso para administrar la asistencia (de fábrica: gerente, administ
 2. Toca *Corregir* junto a ese descanso y escribe bien el *Inicio* y el *Fin*. Antes de guardar ves cuánto dura el descanso y cuántas horas trabajadas le quedan.
 3. Elige el *Motivo* y toca *Guardar*. Cuando sale «Descanso de … corregido», sus horas ya cambiaron en *Checadas* y en *Nómina*.
 
-¿No hubo descanso? Toca *Corregir* y luego *Quitar descanso*: ese tiempo cuenta como trabajado.
+¿No hubo descanso? Toca *Corregir* y luego *Quitar descanso*, revisa el *Motivo* y confirma: ese tiempo cuenta como trabajado.
 
 También puedes hacerlo con la persona en turno: si seguía en descanso, vuelve a salir *Trabajando*, y sus horas se calculan cuando marque su salida.
 
@@ -49,4 +49,5 @@ En *Checadas* queda escrito quién lo cambió, qué día, qué decía antes y po
 - «No puedes corregir tu propio descanso»: pídeselo a otra persona con ese permiso.
 - «No hubo respuesta.»: vuelve a tocar el botón. Si ya se había guardado, no se repite.
 - No sale *Corregir*: tu puesto no administra la asistencia, o esa persona no marcó ningún descanso. Un descanso que nunca se marcó no se puede agregar.
+- La checada es de hace más de 30 días: la lista ya no la enseña, así que su descanso no se puede corregir ahí. Si tiene una «Salida olvidada», sale en *Por revisar* hasta que la corriges.
 - Sus horas extra piden revisión otra vez: es normal, porque cambiaron sus horas trabajadas.
