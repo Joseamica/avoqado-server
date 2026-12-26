@@ -2057,7 +2057,7 @@
       ]
     },
     "windows/cobro/cobrar-con-el-teclado": {
-      "sha256": "677bf1fb9d0d5584bf0208098572bddd5c6bae9d65faa81c45d0d65f68a1d68e",
+      "sha256": "894fe009fe97944ca06828a9b6db43a6cd344e29cef5f83303bda6f98f7f2460",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -2367,7 +2367,7 @@
       ]
     },
     "windows/personal/bloqueo-de-pantalla": {
-      "sha256": "2564165d9d18963cd64ab54902f87f77147175a3be6b88e58ccb73b05983ecbf",
+      "sha256": "4e07bb94faf4e89f8597473816d6edf0f31df6135c70b96ad7fb9bdf7f93608a",
       "requiredPermissions": []
     },
     "windows/personal/cambiar-de-usuario": {
