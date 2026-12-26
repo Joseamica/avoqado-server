@@ -5180,7 +5180,7 @@
       "nombre": "Programa de Lealtad",
       "origen": "src/pages/Loyalty/LoyaltySettings.tsx:104",
       "quienLaVe": "Permiso loyalty:read (src/routes/venueRoutes.tsx:693); por omisión VIEWER, HOST, WAITER, CASHIER, MANAGER, ADMIN y OWNER. Plan: <FeatureGate feature=\"LOYALTY_PROGRAM\"> (src/pages/Loyalty/LoyaltySettings.tsx:238). En marca blanca, canWL('AVOQADO_LOYALTY') (src/components/Sidebar/app-sidebar.tsx:744).",
-      "paginas": ["dashboard/clientes/configurar-lealtad", "dashboard/clientes/configurar-puntos-de-lealtad"]
+      "paginas": ["dashboard/clientes/configurar-lealtad", "dashboard/clientes/configurar-puntos-de-lealtad", "dashboard/clientes/lo-ya-ganado-sin-lealtad-en-el-plan"]
     },
     {
       "id": "accion:ruta:venue/loyalty/guardar-lealtad",
