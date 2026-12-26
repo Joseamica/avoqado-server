@@ -4,6 +4,8 @@ import AppError from '../../errors/AppError'
 import { previewRefund as previewRefundService, refundPayment } from '../../services/dashboard/reembolsoEnVariosCobros.service'
 import { cubiertasDeLaPeticion, partesDeLaPeticion } from '../../services/shared/repartirDevolucion'
 import * as refundService from '../../services/dashboard/refund.dashboard.service'
+import { resolveReversedCardRefund } from '@/services/online-ordering/card/refund.service'
+import { reembolsarLigaALaTarjeta } from '../../services/online-ordering/card/refundDeLiga.service'
 import { creditoAlDevolverEnCaja } from '../../services/online-ordering/salida/enEspera'
 import { exigirSoloSaldoFueraDelPos } from '../../services/storeCredit/storeCreditRefund.service'
 import { permisoConcedidoDe } from '../../middlewares/permisoDeReembolso.middleware'
@@ -21,7 +23,7 @@ const MOTIVOS_DEL_PANEL = new Set<string>(['RETURNED_GOODS', 'ACCIDENTAL_CHARGE'
 export async function issueRefund(req: Request, res: Response, next: NextFunction) {
   try {
     const { venueId, paymentId } = req.params
-    const { amount, items, restockItemIds, reason, note, tipRefundCents, idempotencyKey, parts, covers } = req.body ?? {}
+    const { amount, items, restockItemIds, reason, note, tipRefundCents, idempotencyKey, parts, covers, devolucionesVistas } = req.body ?? {}
 
     const hasItems = Array.isArray(items) && items.length > 0
     if (!vieneAusente(amount) && !esCantidadPositivaEnCentavos(amount)) {
@@ -49,6 +51,10 @@ export async function issueRefund(req: Request, res: Response, next: NextFunctio
     if (!vieneAusente(idempotencyKey) && typeof idempotencyKey !== 'string') {
       return res.status(400).json({ success: false, message: 'idempotencyKey debe ser texto' })
     }
+    // hz:866db0a4:D5: los reembolsos del cobro que tenía enfrente. Los paneles viejos no la mandan y siguen igual.
+    if (!vieneAusente(devolucionesVistas) && !(Array.isArray(devolucionesVistas) && devolucionesVistas.every(d => typeof d === 'string'))) {
+      return res.status(400).json({ success: false, message: 'devolucionesVistas debe ser una lista de ids' })
+    }
 
     const result = await refundPayment({
       // Codex r2 #3: el permiso que concedió la ruta para ESTE destino (el panel no escoge medio; ver `destinoDelReembolso`).
@@ -65,8 +71,11 @@ export async function issueRefund(req: Request, res: Response, next: NextFunctio
       tipRefundCents: typeof tipRefundCents === 'number' ? tipRefundCents : undefined,
       parts: partesDeLaPeticion(parts),
       covers: cubiertasDeLaPeticion(covers),
-      reglasBajoCandado: (tx, cobro) =>
-        exigirSoloSaldoFueraDelPos(tx, { venueId, reason, pagadoConSaldo: cobro.original.tenderSystemKind === 'GIFT_CARD' }),
+      reglasBajoCandado: async (tx, cobro) => {
+        // Es la lista de ESTE cobro; los demás de una devolución repartida los cuida su reparto, que se vuelve a calcular bajo el candado.
+        if (devolucionesVistas && cobro.original.id === paymentId) refundService.devolucionesVistasEnElCobro(cobro, devolucionesVistas)
+        await exigirSoloSaldoFueraDelPos(tx, { venueId, reason, pagadoConSaldo: cobro.original.tenderSystemKind === 'GIFT_CARD' })
+      },
     })
 
     return res.status(201).json({ success: true, data: result })
@@ -105,6 +114,49 @@ export async function previewRefund(req: Request, res: Response, next: NextFunct
       covers: cubiertasDeLaPeticion(covers),
     })
     return res.status(200).json({ success: true, data })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * hz:866db0a4:D5: reembolsar una liga de pago a la tarjeta con que se pagó.
+ * @route POST /api/v1/dashboard/venues/:venueId/payments/:paymentId/card-refund
+ */
+export async function refundToCard(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { venueId, paymentId } = req.params
+    const { amount, items, restockItemIds, tipRefundCents, reason, note, idempotencyKey, devolucionesVistas } = req.body
+    const data = await reembolsarLigaALaTarjeta({
+      venueId,
+      paymentId,
+      staffId: req.authContext!.userId,
+      amount: amount ?? undefined,
+      items: items ?? undefined,
+      restockItemIds: restockItemIds ?? undefined,
+      tipRefundCents: tipRefundCents ?? undefined,
+      reason,
+      note,
+      idempotencyKey,
+      devolucionesVistas,
+    })
+    return res.json({ success: true, data })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * hz:866db0a4:D5: «Ya se lo devolví en…»: cierra un reembolso a la tarjeta que el banco regresó.
+ * @route POST /api/v1/dashboard/venues/:venueId/payments/:paymentId/card-refunds/:cardRefundId/resolve
+ */
+export async function resolveCardRefund(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { venueId, paymentId, cardRefundId } = req.params
+    const { method, note } = req.body
+    const staffId = req.authContext!.userId
+    const data = await resolveReversedCardRefund({ venueId, paymentId, cardRefundId, method, staffId, note })
+    return res.json({ success: true, data })
   } catch (error) {
     next(error)
   }

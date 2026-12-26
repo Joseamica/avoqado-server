@@ -81,6 +81,7 @@ import * as paymentController from '../controllers/dashboard/payment.dashboard.c
 import * as refundController from '../controllers/dashboard/refund.dashboard.controller'
 import * as exchangeController from '../controllers/dashboard/exchange.dashboard.controller'
 import { listExchangesSchema, reviewExchangeSchema, getExchangeSchema } from '../schemas/dashboard/exchange.dashboard.schema'
+import { cardRefundDelPagoSchema, cerrarReboteSchema } from '../schemas/dashboard/refund.dashboard.schema'
 import * as productController from '../controllers/dashboard/product.dashboard.controller'
 import * as reviewController from '../controllers/dashboard/review.dashboard.controller'
 import * as rolePermissionController from '../controllers/dashboard/rolePermission.controller'
@@ -113,7 +114,7 @@ import * as shiftController from '../controllers/dashboard/shift.dashboard.contr
 import * as cashDrawerController from '../controllers/dashboard/cashDrawer.dashboard.controller'
 // Máquina de efectivo (fase 1a, R4-4): los «Cobros en duda» se listan y resuelven igual en el panel y en el POS del mostrador.
 import * as cashMachineMobileController from '../controllers/mobile/cashMachine.mobile.controller'
-import { permisoDeReembolsoSegunElCobro } from '../middlewares/permisoDeReembolso.middleware'
+import { permisoDeReembolsoSegunElCobro, permisoParaCerrarUnRebote } from '../middlewares/permisoDeReembolso.middleware'
 import {
   listarDudasDeLaMaquinaSchema,
   resolverDudaDeLaMaquinaSchema,
@@ -4228,6 +4229,21 @@ router.post(
   authenticateTokenMiddleware,
   checkPermission('payments:read'),
   refundController.previewRefund,
+)
+// hz:866db0a4:D5: el de arriba sólo anota; éste le pide a Stripe que regrese el dinero de una liga de pago a la tarjeta.
+router.post(
+  '/venues/:venueId/payments/:paymentId/card-refund',
+  authenticateTokenMiddleware,
+  checkPermission('payments:refund'),
+  validateRequest(cardRefundDelPagoSchema),
+  refundController.refundToCard,
+)
+router.post(
+  '/venues/:venueId/payments/:paymentId/card-refunds/:cardRefundId/resolve',
+  authenticateTokenMiddleware,
+  permisoParaCerrarUnRebote,
+  validateRequest(cerrarReboteSchema),
+  refundController.resolveCardRefund,
 )
 router.get(
   '/venues/:venueId/payments/:paymentId/refunds',
