@@ -1,61 +1,61 @@
 {
   "pagina": "windows/mesas/cliente-y-comensales-de-la-mesa",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff",
-  "version": "2.25.58-escritorio",
+  "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783",
+  "version": "2.25.87-escritorio",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 2496,
+      "linea": 2714,
       "cita": "internal enum class PanelTab(val label: String) { CUENTA(\"Cuenta\"), ACCIONES(\"Acciones\"), CLIENTE(\"Cliente\") }"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 3070,
+      "linea": 3345,
       "cita": "label = if (customerName.isNullOrBlank()) \"Asignar cliente\" else \"Cambiar cliente\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 1541,
+      "linea": 1693,
       "cita": "viewModel.updateDetails(customerId = customer.id)"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 3061,
+      "linea": 3336,
       "cita": "\"Cliente de la cuenta\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 1805,
-      "cita": "showMessage(\"Cuenta actualizada\")"
+      "linea": 2870,
+      "cita": "showMessage(com.avoqado.pos.tables.domain.avisoDeDescuentosQuitados(guardado.descuentosQuitados) ?: \"Cuenta actualizada\")"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 3066,
+      "linea": 3341,
       "cita": "TextButton(onClick = onDetachCustomer) { Text(\"Quitar\", color = Color(0xFFD32F2F)) }"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 2778,
+      "linea": 3050,
       "cita": "label = \"Conteo de clientes\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 3217,
+      "linea": 3492,
       "cita": "Text(\"Comensales\", modifier = Modifier.weight(1f))"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 3208,
+      "linea": 3483,
       "cita": "onClick = { onConfirm(covers) },"
     }
   ],
@@ -63,14 +63,14 @@
     {
       "permiso": "customers:read",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 163
+      "linea": 237
     }
   ],
   "plan": [
     {
       "featureCode": "TABLE_SERVICE",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/PlanManager.kt",
-      "linea": 144
+      "linea": 209
     }
   ],
   "sinInternet": [],
@@ -78,12 +78,12 @@
     {
       "ruta": "Desde aquí no se crean clientes",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 1545
+      "linea": 1697
     },
     {
       "ruta": "Comensales de 1 a 200",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 3227
+      "linea": 3502
     }
   ],
   "aparato": {

@@ -10,7 +10,7 @@ featureCode: TABLE_SERVICE
 gateKind: FEATURE
 versionMin: 2.25.45
 sourceRepo: avoqado-android
-sourceRef: 78e5372f37ed7791d86fc1fe621d4a073e5a09ff
+sourceRef: 387144fac3766f01237ceb8a609d5b0e98e36783
 keywords:
   - asignar cliente a la mesa
   - cliente de la mesa
@@ -36,4 +36,5 @@ Es en la cuenta de una mesa abierta desde *Mesas*. A la derecha están las pesta
 
 - Si el cliente no existe, créalo antes en *Más* › *Clientes* y vuelve a *Asignar cliente*.
 - Si sale «No se pudo actualizar la cuenta» (o un aviso de permiso), no se guardó: puede faltarte el permiso o la mesa es de otro mesero y el negocio sólo deja cambiarla a quien la atiende. Si se repite, revisa que la cuenta siga abierta.
+- «Ese cambio todavía se está guardando. Espera un momento.»: el internet va lento y el primer toque sigue en camino. Aunque salgas de la mesa termina solo; si falla la conexión, en el plano sale «Mesa 5: Se aplicará al sincronizar» y sube después.
 - *Comensales* va de 1 a 200.

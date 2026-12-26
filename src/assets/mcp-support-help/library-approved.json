@@ -362,7 +362,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/cliente-y-comensales-de-la-mesa": {
-      "sha256": "5b4d48f4fd08a712360a9efcbb0faf886b3d92ef2efcedd13147f04be7958bb0",
+      "sha256": "0228438d3a603e8686fd32510fc869aa8227d4b685cb05d31943dc5ef3d6781a",
       "requiredPermissions": [
         "orders:update"
       ],
@@ -387,7 +387,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/cortesia-y-cobro-por-servicio": {
-      "sha256": "4d9e1e36340264739a3dd2de2cafe68b0e343b6035e3d57501cf8fdafb2be801",
+      "sha256": "17e6543e91d0c1d928bcdb5c52d8ec41dcd30766203b617dbe484985d7b88441",
       "requiredPermissions": [
         "tables:read",
         "orders:read"
@@ -396,7 +396,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/mover-o-unir-cuentas": {
-      "sha256": "074887b31d94f22d33996b6d0b59da746e8ee37979e856249434eea0aa77542a",
+      "sha256": "947aaf78a6a8d9330235701e0937bae2f52867a72a89fe61798dc6532acbe02c",
       "requiredPermissions": [
         "tables:read"
       ],
@@ -2351,7 +2351,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/cliente-y-comensales-de-la-mesa": {
-      "sha256": "05b4b8447ba3a01c108faff1d9744cf17514d38805dc3d199c130381cc5622ca",
+      "sha256": "9266023b5243b9f38f70ed94afef6fd5815be7465b28f166589d62a8615450df",
       "requiredPermissions": [
         "orders:update"
       ],
@@ -2367,7 +2367,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/cortesia-y-cobro-por-servicio": {
-      "sha256": "bd92e4cb6877339b74dc008ad1a32fad923e6146807838ebf9ecddea58508c96",
+      "sha256": "182f84b2b0f86a855b3b9c0d13cc3c89a4dabac4a6cfd5ac2e4391451f651d32",
       "requiredPermissions": [
         "tables:read",
         "orders:read"
@@ -2376,7 +2376,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/mover-o-unir-cuentas": {
-      "sha256": "08288657185e6d1bc8deca8f8a55804908aaf9637f54631bee6242c6bf02276d",
+      "sha256": "266728505332256167fcb11636937ab5b65591d69ecdbc321758fe93db4935c6",
       "requiredPermissions": [
         "tables:read"
       ],

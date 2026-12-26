@@ -188,7 +188,7 @@
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "windows/mesas/separar-en-otra-cuenta",
@@ -768,7 +768,7 @@
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
@@ -792,7 +792,7 @@
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
@@ -906,7 +906,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/data/network/ServerErrorText.kt": [
       {
         "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
@@ -918,7 +918,7 @@
       },
       {
         "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
@@ -956,7 +956,7 @@
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "windows/mesas/separar-en-otra-cuenta",
@@ -1058,11 +1058,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/domain/PlanManager.kt": [
       {
         "pagina": "android/mesas/cliente-y-comensales-de-la-mesa",
-        "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "windows/mesas/cliente-y-comensales-de-la-mesa",
-        "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt": [
@@ -1148,7 +1148,7 @@
       },
       {
         "pagina": "android/mesas/cliente-y-comensales-de-la-mesa",
-        "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "android/mesas/cobrar-mesa-con-un-cambio-rechazado",
@@ -1292,7 +1292,7 @@
       },
       {
         "pagina": "windows/mesas/cliente-y-comensales-de-la-mesa",
-        "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
@@ -1884,7 +1884,7 @@
       },
       {
         "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
@@ -1932,7 +1932,7 @@
       },
       {
         "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
@@ -1978,7 +1978,7 @@
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "android/mesas/separar-en-otra-cuenta",
@@ -1994,7 +1994,7 @@
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "windows/mesas/separar-en-otra-cuenta",
@@ -3428,11 +3428,11 @@
       },
       {
         "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "android/mesas/separar-en-otra-cuenta",
@@ -3588,11 +3588,11 @@
       },
       {
         "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "windows/mesas/separar-en-otra-cuenta",
@@ -3712,7 +3712,7 @@
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "android/mesas/separar-en-otra-cuenta",
@@ -3768,7 +3768,7 @@
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "windows/mesas/separar-en-otra-cuenta",
@@ -4084,7 +4084,7 @@
       },
       {
         "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
@@ -4132,7 +4132,7 @@
       },
       {
         "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
@@ -7436,7 +7436,7 @@
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "android/mesas/separar-en-otra-cuenta",
@@ -7456,7 +7456,7 @@
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "windows/mesas/separar-en-otra-cuenta",
@@ -7478,7 +7478,7 @@
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "windows/mesas/separar-en-otra-cuenta",
@@ -7696,7 +7696,7 @@
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "android/mesas/separar-en-otra-cuenta",
@@ -7708,7 +7708,7 @@
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "windows/mesas/separar-en-otra-cuenta",
@@ -7732,7 +7732,7 @@
       },
       {
         "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "android/mesas/separar-en-otra-cuenta",
@@ -7744,7 +7744,7 @@
       },
       {
         "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "windows/mesas/separar-en-otra-cuenta",
@@ -7754,11 +7754,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/domain/LlavesDeMesa.kt": [
       {
         "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/domain/SepararCuenta.kt": [
@@ -7778,7 +7778,7 @@
       },
       {
         "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
@@ -7790,7 +7790,7 @@
       },
       {
         "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
@@ -7872,7 +7872,7 @@
       },
       {
         "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
@@ -7884,7 +7884,7 @@
       },
       {
         "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
@@ -7932,7 +7932,7 @@
       },
       {
         "pagina": "android/mesas/cliente-y-comensales-de-la-mesa",
-        "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "android/mesas/cobrar-mesa-con-un-cambio-rechazado",
@@ -7940,11 +7940,11 @@
       },
       {
         "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
@@ -7988,15 +7988,15 @@
       },
       {
         "pagina": "windows/mesas/cliente-y-comensales-de-la-mesa",
-        "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
@@ -8042,7 +8042,7 @@
       },
       {
         "pagina": "android/mesas/cliente-y-comensales-de-la-mesa",
-        "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "android/mesas/cobrar-mesa-con-un-cambio-rechazado",
@@ -8050,7 +8050,7 @@
       },
       {
         "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
@@ -8086,11 +8086,11 @@
       },
       {
         "pagina": "windows/mesas/cliente-y-comensales-de-la-mesa",
-        "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
@@ -8128,7 +8128,7 @@
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
@@ -8160,7 +8160,7 @@
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
@@ -8182,7 +8182,7 @@
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "windows/mesas/abrir-cuenta-sin-mesa",
@@ -8194,7 +8194,7 @@
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/timeclock/data/TimeEntryRepository.kt": [
@@ -8986,11 +8986,11 @@
       },
       {
         "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
@@ -9214,11 +9214,11 @@
       },
       {
         "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
@@ -9710,7 +9710,7 @@
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "android/mesas/separar-en-otra-cuenta",
@@ -9734,7 +9734,7 @@
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "windows/mesas/separar-en-otra-cuenta",
@@ -9794,7 +9794,7 @@
     "avoqado-android:avoqado-server/src/services/mobile/separarCuenta/unirPartes.ts": [
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "android/mesas/separar-en-otra-cuenta",
@@ -9802,7 +9802,7 @@
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "windows/mesas/separar-en-otra-cuenta",
@@ -9812,11 +9812,11 @@
     "avoqado-android:avoqado-server/src/services/mobile/service-charge.mobile.service.ts": [
       {
         "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       }
     ],
     "avoqado-android:avoqado-server/src/services/mobile/transaction.mobile.service.ts": [
@@ -10186,7 +10186,7 @@
     "avoqado-android:avoqado-server/src/services/shared/cargoPorRenglones.ts": [
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "android/mesas/separar-en-otra-cuenta",
@@ -10194,7 +10194,7 @@
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "windows/mesas/separar-en-otra-cuenta",
@@ -10204,17 +10204,17 @@
     "avoqado-android:avoqado-server/src/services/shared/cuentaCancelada.ts": [
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       }
     ],
     "avoqado-android:avoqado-server/src/services/shared/cuentaConAbono.ts": [
       {
         "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "android/mesas/separar-en-otra-cuenta",
@@ -10222,7 +10222,7 @@
       },
       {
         "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "windows/mesas/separar-en-otra-cuenta",
@@ -10556,7 +10556,7 @@
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "windows/mesas/separar-en-otra-cuenta",
@@ -10642,7 +10642,7 @@
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
         "pagina": "windows/mesas/separar-en-otra-cuenta",
