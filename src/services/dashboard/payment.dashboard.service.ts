@@ -423,7 +423,8 @@ export async function getPaymentsData(
     include: sharedInclude,
     // Desempate por id: con el tope de 100 el cliente pagina de verdad, y dos pagos
     // con el mismo createdAt cambiaban de página entre peticiones (offset inestable).
-    orderBy: ORDEN_DE_LA_LISTA,
+    // Es `ORDEN_DE_LA_LISTA`, escrito aquí: la guardia de paginación sólo lee el orden a la vista.
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     skip: llaves ? 0 : skip,
     take,
   })
