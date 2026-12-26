@@ -191,3 +191,12 @@ function reabastecer(venueId: string): Promise<{ creadas: number; libres: number
     return { creadas: data.length, libres: libres + data.length }
   })
 }
+
+/**
+ * Los comensales con que nace la cuenta de una mesa. hz:0dc01bdd:D11: «Sin comensales» manda 0 y la cuenta queda SIN número (decía
+ * «1 persona» y contaba como una en el promedio de comensales). Sin el dato, o con uno que no sirve, 1 como siempre.
+ */
+export function comensalesDe(valor: unknown): number | null {
+  const n = Number(valor ?? 1)
+  return n === 0 ? null : n > 0 ? n : 1
+}

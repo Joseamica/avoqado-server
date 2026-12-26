@@ -452,6 +452,7 @@ export async function syncAutomaticServiceChargesInTransaction(
       paymentStatus: true,
       paidAmount: true,
       covers: true,
+      tableId: true,
       originSystem: true,
       cobrosPorServicioQuitados: true,
     },
@@ -468,7 +469,8 @@ export async function syncAutomaticServiceChargesInTransaction(
   if (esOrdenImportada(order) || esPedidoDePlataforma(order)) return null
   if (await esCuentaDeTarjetasEnTx(tx, orderId)) return null
 
-  const covers = order.covers ?? 0
+  // hz:0dc01bdd:D11: una mesa abierta «Sin comensales» no trae número, pero alguien se sentó: una regla «desde 1 persona» sigue entrando.
+  const covers = Math.max(order.covers ?? 0, order.tableId ? 1 : 0)
   const rules = await tx.serviceCharge.findMany({
     where: { venueId, active: true, autoApplyMinCovers: { not: null }, updatedAt: { lte: horaDeApertura(order) } },
   })

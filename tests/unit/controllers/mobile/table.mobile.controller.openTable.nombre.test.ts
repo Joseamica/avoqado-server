@@ -54,6 +54,20 @@ describe('openTable — nombre de la cuenta', () => {
     expect(assignTable.mock.calls[0]).toEqual(['venue-1', 'ficha-1', 's1', 2, null])
   })
 
+  // hz:0dc01bdd:D11: «Sin comensales» manda 0 y la cuenta decía «1 persona».
+  it.each([
+    [{ covers: 0 }, null],
+    [{}, 1],
+    [{ covers: null }, 1],
+    [{ covers: 'x' }, 1],
+    [{ covers: -2 }, 1],
+    [{ covers: 4 }, 4],
+  ])('comensales %j ⇒ %p', async (body, esperado) => {
+    const { openTable } = await import('@/controllers/mobile/table.mobile.controller')
+    await openTable(req(body), respuesta().res)
+    expect(assignTable.mock.calls[0][3]).toBe(esperado)
+  })
+
   it.each([['   '], ['x'.repeat(31)], [7]])('nombre inválido (%p) ⇒ 400 sin abrir', async customerName => {
     const { openTable } = await import('@/controllers/mobile/table.mobile.controller')
     const { res, json } = respuesta()

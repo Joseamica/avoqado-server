@@ -20,7 +20,7 @@ let seq = 0
 const subir = (intents: any[], puede: (permiso: string) => boolean = () => true) =>
   processIntents({ venueId, staffId, deviceId: fixture, intents, authorizeIntent: (_intent, permiso) => puede(permiso) })
 // «Lugar N», nunca «Barra N»: al abrir una, el sistema crea solo los lugares que faltan con ese nombre.
-const abrir = async (edadMs: number) => ({
+const abrir = async (edadMs: number, covers = 12) => ({
   id: randomUUID(),
   seq: ++seq,
   type: 'OPEN_TABLE' as const,
@@ -28,7 +28,7 @@ const abrir = async (edadMs: number) => ({
     tableId: (
       await prisma.table.create({ data: { venueId, number: `Lugar ${++seq}`, capacity: 1, qrCode: randomUUID(), isTabSlot: true } })
     ).id,
-    covers: 12,
+    covers,
     localOrderId: randomUUID(),
   },
   createdAtLocal: Date.now() - edadMs,
@@ -97,5 +97,27 @@ describe('Cargo por grupo en una cuenta de barra abierta desde la TPV', () => {
     const acks = await subir([apertura, ...pedirYPagar(apertura.payload.localOrderId, 24000)])
     expect(acks.map(a => a.status)).toEqual(['ACKED', 'ACKED', 'ACKED'])
     expect(await cuenta(acks[0].result!.orderId)).toMatchObject({ cargos: 0, total: 240, pago: 'PAID' })
+  })
+
+  // hz:0dc01bdd:D11. Va al final: su regla «desde 1» también entraría en las de arriba.
+  it('«Sin comensales»: la cuenta queda sin número, sin el cargo del grupo, y una regla «desde 1 persona» sí entra', async () => {
+    const [sinRegla] = await subir([await abrir(400, 0)])
+    const abierta = await prisma.order.findUniqueOrThrow({ where: { id: String(sinRegla.result!.orderId) }, select: { covers: true } })
+    expect(abierta.covers).toBeNull()
+    expect(await cuenta(sinRegla.result!.orderId)).toMatchObject({ cargos: 0 })
+
+    await prisma.serviceCharge.create({
+      data: {
+        venueId,
+        name: 'Servicio de mesa',
+        type: 'PERCENTAGE',
+        value: 10,
+        autoApplyMinCovers: 1,
+        active: true,
+        updatedAt: new Date(Date.now() - 60 * 60 * 1000),
+      },
+    })
+    const [conRegla] = await subir([await abrir(400, 0)])
+    expect(await cuenta(conRegla.result!.orderId)).toMatchObject({ cargos: 1 })
   })
 })

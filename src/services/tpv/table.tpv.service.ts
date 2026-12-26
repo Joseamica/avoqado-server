@@ -276,7 +276,7 @@ export async function assignTable(
   venueId: string,
   tableId: string,
   staffId: string,
-  covers: number,
+  covers: number | null, // null = «Sin comensales»
   terminalId?: string | null, // Terminal that created this order (for sales attribution)
   /**
    * Huella del reducer offline (plan 2026-10-13-sync-retoma-por-llave): corre DENTRO de esta transacción en sus tres
@@ -319,7 +319,9 @@ export async function assignTable(
   /** «Nombre de la cuenta» (`Order.customerName`), ya validado (`nombreDeCuentaDe`): sólo lo lleva la cuenta que NACE. */
   customerName?: string,
 ): Promise<{ order: Order; isNewOrder: boolean }> {
-  logger.info(`🪑 [TABLE SERVICE] Assigning table ${tableId} with ${covers} covers (staff: ${staffId}, terminal: ${terminalId || 'none'})`)
+  logger.info(
+    `🪑 [TABLE SERVICE] Assigning table ${tableId} with ${covers ?? 'no'} covers (staff: ${staffId}, terminal: ${terminalId || 'none'})`,
+  )
 
   const result = await prisma.$transaction(async tx => {
     // Serialize admissions before discovering participants; other table writers retain the topology guard.
@@ -691,7 +693,7 @@ export async function cuentaAparteParaRondaTardia(p: {
   venueId: string
   tableId: string
   staffId: string
-  covers: number
+  covers: number | null
   cuentaPedida: string
   aparato: string
   dentroDeLaTx: (tx: Prisma.TransactionClient, nueva: { orderId: string; otrasCuentas: string[] }) => Promise<void>
