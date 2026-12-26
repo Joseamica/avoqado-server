@@ -520,7 +520,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "90f173ce730c43bb2a8c8b5264c830ec39a15c00f6994d457d204c5229d21b2a",
+      "sha256": "8e4db4194a4ac8fe917e4cd9b7af2c601f9bec9357c35701cb26ba468c8902b0",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -529,7 +529,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/cancelar-o-reagendar-cita": {
-      "sha256": "7e17ef5b0fc9d4a8f81755cb58433c1238340216e24384030007868775f6da4d",
+      "sha256": "00814be8b152f93483cfc6971a23b23552012283019576f60ba8dcef1fd8b5fc",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -537,7 +537,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/crear-cita": {
-      "sha256": "7b2bf273983acbc72ae5bb88c0d5324dad14f505a1187a5943aeca579396900a",
+      "sha256": "86f92c623fe8574d539639fde7962594b392362b442a0fbc9346584e9e824331",
       "requiredPermissions": [
         "reservations:read",
         "reservations:create",
@@ -2493,7 +2493,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "b3034e0f2785a8a2a8b750e14678f30250a71f7763ed75620a15e0d2d1f1cf39",
+      "sha256": "19765667000c8c1ee2988c2dd42d9e4d56207acbf487c951fc9c054280729ddf",
       "requiredPermissions": [
         "reservations:update"
       ],
@@ -2501,7 +2501,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/cancelar-o-reagendar-cita": {
-      "sha256": "e804540c094be63923806ea2fc1f97129ba2ff34e88f4a205e4534e357cbea30",
+      "sha256": "25599ff8eadc181fc6ea2ad32ef43560917f9924e3c21d4f6fdb35f18f919a6d",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -2509,7 +2509,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/crear-cita": {
-      "sha256": "0b3c1ef4bf6edc9d605534a5d8b3f107c81c9f17c24a8835df5188568ebd93b0",
+      "sha256": "b11a348a69396c8675687b29d24697991c5425b21a3223d93e0d23ca468b846f",
       "requiredPermissions": [
         "reservations:create",
         "customers:read",
