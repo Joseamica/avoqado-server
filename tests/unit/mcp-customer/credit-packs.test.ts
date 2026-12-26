@@ -588,7 +588,7 @@ describe('redeem_credit (write, confirm-gated, creditPacks:redeem)', () => {
     mockCustomerFindMany.mockResolvedValueOnce([{ id: 'c1', firstName: 'Juan', lastName: 'P' }])
     mockBalanceFindMany.mockResolvedValueOnce([balance()])
     mockStaffVenueFindFirst.mockResolvedValueOnce({ id: 'sv-1' })
-    mockRedeem.mockRejectedValueOnce(new Error('Los creditos han expirado'))
+    mockRedeem.mockRejectedValueOnce(new Error('Los créditos han expirado'))
     const out = parse(await call('redeem_credit', { venueId: 'v1', search: 'juan', confirm: true, resolvedBalanceId: 'bal1' }))
     expect(out.ok).toBe(false)
     expect(out.error).toMatch(/expirado/)

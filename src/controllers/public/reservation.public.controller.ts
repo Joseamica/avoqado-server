@@ -278,7 +278,7 @@ export function cobroDeLaCita(e: {
   // cualquier orden (Codex r1 #2: decidirlo por el primero hacía que el orden cambiara el cobro).
   const todosEnElLocal = e.ids.every(id => porId.get(id)?.upfrontPolicy === 'at_venue')
   if (depositos?.enabled && depositos.mode !== 'none' && !todosEnElLocal) {
-    if (depositos.mode === 'card_hold') throw new BadRequestError('El modo card_hold aun no esta soportado para reservas publicas')
+    if (depositos.mode === 'card_hold') throw new BadRequestError('El modo card_hold aún no está soportado para reservas públicas')
     const lider = porId.get(e.leadId)?.price
     const deposito = reservationService.calculateDepositAmount(
       depositos,
@@ -549,7 +549,7 @@ async function previewDepositRequirement(venueId: string, body: any, settings: a
   }
 
   if (settings.deposits.mode === 'card_hold') {
-    throw new BadRequestError('El modo card_hold aun no esta soportado para reservas publicas')
+    throw new BadRequestError('El modo card_hold aún no está soportado para reservas públicas')
   }
 
   let servicePrice: number | null = null
@@ -1057,7 +1057,7 @@ export async function createReservation(req: Request, res: Response, next: NextF
 
     // Check public booking is enabled
     if (!settings.publicBooking.enabled) {
-      throw new BadRequestError('Las reservaciones en linea no estan habilitadas')
+      throw new BadRequestError('Las reservaciones en línea no están habilitadas')
     }
 
     // Fase 0.B — la identidad viene SÓLO de `req.customerAuth` (middleware
@@ -1949,7 +1949,7 @@ export async function quoteAppointment(req: Request, res: Response, next: NextFu
   try {
     const venue = await resolveVenueBySlug(req.params.venueSlug)
     const settings = await getReservationSettings(venue.id)
-    if (!settings.publicBooking.enabled) throw new BadRequestError('Las reservaciones en linea no estan habilitadas')
+    if (!settings.publicBooking.enabled) throw new BadRequestError('Las reservaciones en línea no están habilitadas')
     const normalizados = normalizeBookedProductIds({ productId: req.body.productId, productIds: req.body.productIds })
     const ids = normalizados.productIdsWasProvided
       ? normalizados.productIds
@@ -2953,7 +2953,7 @@ export async function createClassReservation(
         })
         if (takenReservations.length > 0) {
           const takenIds = takenReservations.flatMap(r => r.spotIds).filter(id => requestedSpotIds.includes(id))
-          throw new ConflictError(`Los lugares ${takenIds.join(', ')} ya estan reservados`, 'SPOTS_TAKEN', {
+          throw new ConflictError(`Los lugares ${takenIds.join(', ')} ya están reservados`, 'SPOTS_TAKEN', {
             takenSpotIds: [...new Set(takenIds)],
           })
         }
@@ -3160,7 +3160,7 @@ export async function createHold(req: Request, res: Response, next: NextFunction
 
     const settings = await getReservationSettings(venue.id)
     if (!settings.publicBooking.enabled) {
-      throw new BadRequestError('Las reservaciones en linea no estan habilitadas')
+      throw new BadRequestError('Las reservaciones en línea no están habilitadas')
     }
 
     const body = req.body as {

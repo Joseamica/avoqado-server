@@ -915,7 +915,7 @@ describe('hz:79185340:D6 · recalcularVigencia (base real)', () => {
         })
 
         it.each<[string, () => Promise<{ id: string; balanceId: string }>, string]>([
-          ['normal', () => compra({ dias: 1 }), 'Los creditos han expirado'],
+          ['normal', () => compra({ dias: 1 }), 'Los créditos han expirado'],
           ['Ilimitado', () => compra({ dias: 1, ilimitados: [yoga] }), 'CREDIT_UNLIMITED_AFTER_EXPIRY'],
         ])(
           'una que ya empezó, con el paquete vencido (%s) → se rechaza y no se cancela ni se devuelve nada',
