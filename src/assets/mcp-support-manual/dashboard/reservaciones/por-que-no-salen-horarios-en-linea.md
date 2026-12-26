@@ -21,6 +21,7 @@ keywords:
   - no pueden reservar mesa en línea
   - una hora no sale en mi página
   - llegaron más reservas de las que caben
+  - cuánto dura una mesa reservada
   - este horario ya no está disponible
 ---
 
@@ -34,13 +35,15 @@ Reservaciones es para los negocios que tienen incluida esa función. *Reservacio
 2. En *Reservaciones* › *Calendario*, toca el botón del reloj (*Editar disponibilidad*): el día tiene que estar marcado y con horario. Toca *Listo* para guardarlo.
 3. El *Aviso mínimo*, en *Ajustes* › *General*, quita los horarios de cita que empiezan antes de ese tiempo. Y un horario de cita sale sólo si el servicio completo cabe antes de que cierre ese horario del día.
 4. En la pestaña *Citas*: con *Personal disponible* en *Capacidad para citas*, o con *Permitir que el cliente elija profesionista*, un horario de cita sale sólo si alguien del personal está libre para ese servicio.
-5. En un restaurante, bar o café, una hora sale sólo si queda una mesa donde quepa el grupo. En *Configuración* › *Mesas y plano*, cada mesa debe decir para cuántas *Personas* es: con *Sin dato* no cuenta.
+5. En un restaurante, bar o café, una hora sale sólo si queda libre una mesa donde quepa el grupo. En *Configuración* › *Mesas y plano*, cada mesa debe decir para cuántas *Personas* es: con *Sin dato* no cuenta.
 6. Para clases, los horarios en línea son los de las clases que ya están creadas y salen en el *Calendario*.
 
 ## Problemas frecuentes
 
 - «Este negocio no recibe reservas en línea por ahora.» o «No hay servicios disponibles» en tu página de reservas: tu restaurante no tiene mesas dadas de alta ni un *Máximo por horario*, o agenda por personal y no tiene servicios. Si tienes servicios, clases o eventos activos, tu página ofrece eso y no mesas.
 - Quedan mesas y la hora no sale: *Máximo por horario*, en *Ajustes* › *General*, es cuántas reservaciones aceptas a la misma hora. Al llegar a ese número, esa hora deja de salir en línea.
+- Cada mesa queda ocupada 2 horas hasta 4 personas, 2 horas y media hasta 6 y 3 horas de 7 en adelante. Se cambia en *Duración de la mesa*, en *Ajustes* › *General* (si no la ves, todavía no llega a tu panel). Se puede llegar hasta una hora antes de que cierres.
+- Tu página ofreció una mesa con gente sentada: abre la cuenta de quien llega sin reservar en cuanto se siente, o sube *Aviso mínimo* a 2 horas.
 - Un grupo grande no ve ninguna hora: en línea sólo caben grupos hasta tu mesa más grande. Para juntar mesas, apúntalo tú.
 - Recepción sí puede apuntar de más: al crear la reservación, escribe la hora aunque no salga en *Horarios disponibles* y toca *Guardar así*. Esa reservación también ocupa lugar en línea.
 - «Este horario ya no está disponible. Por favor elige otro horario.»: otro grupo ganó la última mesa. Al volver a pedir las horas, ésa ya no sale.
