@@ -232,7 +232,7 @@ const candadoDelAjusteDePiezas: RequestHandler = async (req, res, next) => {
  *     summary: Adjust stock for a product with QUANTITY tracking
  *     description: Increase or decrease stock for products using simple count-based inventory (not recipe-based). A simple
  *       ADJUSTMENT (no unitCost, no supplier) is available on every plan (D2); LOSS, PURCHASE and the other movement types require
- *       INVENTORY_TRACKING. Optional `Idempotency-Key` header. Optional `lastSeenMovementId` in the body: send `null` when the screen has not
+ *       INVENTORY_TRACKING. Optional `Idempotency-Key` header. Optional `lastSeenMovementId` in the body, sent as `null` when the screen has not
  *       shown any equal adjustment yet; if someone saved the same one (item, type and signed quantity) by hand in the last 12 hours, nothing
  *       is written and it answers 409 `STOCK_ADJUST_LOOKS_REPEATED` with `details` (`lastMovementId`, `itemName`, `quantity`, `count`,
  *       `createdAt`, `createdByName`). To save another one, send that `lastMovementId` back. Without the field nothing is asked.
