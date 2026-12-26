@@ -1207,6 +1207,11 @@
       "loops": 0,
       "reason": "D661 (ola final, C1): la vista previa del MCP lee lo que queda por devolver con el MISMO cálculo que exige la devolución. Transacción corta de sólo lectura: toma la Order del pedido y su Payment de Stripe (Order → Payment, el orden de issueRefund y de decidirDevolucionEnTx) y nada más; no escribe ni toma sobres, turno ni filas de devolución."
     },
+    "src/services/online-ordering/card/refundDeLiga.service.ts#reembolsarLigaALaTarjeta#bloquearCobroParaReembolso": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:866db0a4:D5: guardar el reembolso a la tarjeta de una liga de pago. Transacción corta: toma la Order de la liga y su Payment (Order → Payment, el orden de issueRefund) y crea la fila de devolución; no toma sobres, clienta ni turno. Stripe se lee antes y se le escribe después, nunca con ella abierta."
+    },
     "src/services/online-ordering/card/refund.service.ts#devolverASaldoAFavor#tomarCandadoPrimerSobreSiHaceFaltaEnTx": {
       "count": 1,
       "loops": 0,

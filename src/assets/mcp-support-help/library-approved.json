@@ -1312,6 +1312,12 @@
       "featureCode": "PROMOTIONS",
       "gateKind": "FEATURE"
     },
+    "dashboard/reembolsos/devolver-liga-de-pago-a-la-tarjeta": {
+      "sha256": "a3b7571a2090ff9c1ffd7edae57942a66a9ebe36d7876e26376cf07fde565869",
+      "requiredPermissions": [
+        "payments:refund"
+      ]
+    },
     "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda": {
       "sha256": "c3a9b096928cf9ae8274b4060d45c3b598cddc2d7153d3ee39fb4dc7f980e5ad",
       "requiredPermissions": [
@@ -1321,7 +1327,7 @@
       ]
     },
     "dashboard/reembolsos/reembolsar-un-pago": {
-      "sha256": "fb5e66cb613a7f0d8b2bd87127c39565a959e467c43b5e9d4919ba02cacefd60",
+      "sha256": "97101faeaf5a628c48e7bc335e054ab3bd42f2164f158f7f29c8345619fc9813",
       "requiredPermissions": [
         "payments:refund"
       ]
@@ -1614,7 +1620,7 @@
       ]
     },
     "dashboard/ventas/gestionar-cobros-avanzados": {
-      "sha256": "4dc49d33ed021eef01617b2dec6f4a11b2699d4de1b40580329fbfbb2f63b5be",
+      "sha256": "9d21c1be68c6f6dfc5b00df8213618201209a95b9036b788a83df17b922704eb",
       "requiredPermissions": [
         "payments:routing-read"
       ]
