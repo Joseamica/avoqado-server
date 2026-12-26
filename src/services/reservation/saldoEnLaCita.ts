@@ -29,7 +29,7 @@ export function cobroAceptadoDe(c: {
  * personal cambió servicios o personas), si no queda saldo, o si la reserva ya no sigue viva (r4 #4: una cita cancelada no dice
  * «Pagas $250 en la cita»). El estado es obligatorio: también el correo del pago lo vuelve a leer al mandarlo (r5 #3).
  * hz:0e9fdf20:D1 (R10): el anticipo que el personal pidió después y ya se pagó se resta. El que se pagó al reservar no: lo aceptado ya
- * lo trae descontado.
+ * lo trae descontado; si el negocio lo devolvió con la cita en pie, vuelve a deberse todo (hz:0e9fdf20:D6).
  */
 export function enLaCitaAceptado(
   cobro: unknown,
@@ -37,7 +37,8 @@ export function enLaCitaAceptado(
   anticipo: Pick<Reservation, 'depositRequestedAt' | 'depositStatus' | 'depositAmount' | 'refundStatus'> | null,
 ): number | null {
   if (status !== 'PENDING' && status !== 'CONFIRMED') return null
-  const texto = (cobro as Partial<CobroAceptado> | null)?.enLaCita
+  const devuelto = !anticipo?.depositRequestedAt && anticipo?.depositStatus === 'REFUNDED'
+  const texto = (cobro as Partial<CobroAceptado> | null)?.[devuelto ? 'total' : 'enLaCita']
   if (typeof texto !== 'string') return null
   let monto: Prisma.Decimal
   try {

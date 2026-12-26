@@ -384,4 +384,22 @@ describe('hz:ca62cbc2:D1 — la venta de una clase cambiada queda en la reserva 
     expect((await vender(vieja.id, { externalId, ...SIN_RED })).id).toBe(id)
     expect(await cuentas([vieja.id, nueva.id])).toEqual([{ id, reservationId: nueva.id, paymentStatus: 'PENDING' }])
   })
+
+  it('hz:0e9fdf20:D6: el depósito que el negocio ya devolvió desde su Stripe llega devuelto a la reserva nueva, con su fecha', async () => {
+    const DEVUELTO = {
+      depositAmount: new Prisma.Decimal(300),
+      depositStatus: 'REFUNDED' as const,
+      depositProcessorRef: `pi_cam_${RUN}`,
+      depositPaidAt: new Date('2026-12-18T18:00:00.000Z'),
+      depositRefundedAt: new Date('2026-12-20T18:00:00.000Z'),
+      refundStatus: 'SUCCEEDED' as const,
+      refundRequestedAt: new Date('2026-12-20T18:00:00.000Z'),
+      refundProcessorRef: `re_cam_${RUN}`,
+    }
+    const vieja = await reserva(DEVUELTO)
+    await cambiar(vieja.id)
+    const antes = await prisma.reservation.findUniqueOrThrow({ where: { id: vieja.id } })
+    expect(antes).toMatchObject({ depositStatus: null, refundStatus: null, depositRefundedAt: null })
+    expect(await prisma.reservation.findUniqueOrThrow({ where: { id: antes.changedToReservationId! } })).toMatchObject(DEVUELTO)
+  })
 })

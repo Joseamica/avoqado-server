@@ -7,8 +7,11 @@ import { getVatRateBps } from '../services/superadmin/platformSettings.service'
 import { processStripeConnectWebhookEvent } from '../services/payments/reservation-deposit-webhook.service'
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
 import { scheduleJob } from '../observability/jobContext'
-import { MOTIVO_PLAZO_VENCIDO } from '@/services/payments/cobroDelDeposito'
+import { MOTIVO_PLAZO_VENCIDO, vencerDepositoSinPagar } from '@/services/payments/cobroDelDeposito'
+import { soltarClasesSinLiga } from '@/services/reservation/claseSinLiga'
 import { reintentarDevolucionesPedidas } from '@/services/payments/devolucionDelDeposito'
+import { registrarDevolucionesPorFuera } from '@/services/payments/devolucionesPorFuera'
+import { revisarDevolucionesDeVentas } from '@/services/payments/devolucionDeVenta'
 import { revisarReclamos } from '@/services/payments/reclamosAlBanco'
 
 export class ReservationDepositReconciliationJob {
@@ -49,6 +52,14 @@ export class ReservationDepositReconciliationJob {
     } catch (error) {
       logger.error('❌ [RESERVATION DEPOSIT RECONCILIATION] Job failed', error)
     }
+    // hz:0e9fdf20:D3: aparte, para que un fallo de lo de arriba (o de esto) no frene lo demás.
+    try {
+      const sueltas = await soltarClasesSinLiga()
+      if (sueltas > 0)
+        logger.warn(`⏱️ [RESERVATION DEPOSIT RECONCILIATION] Soltó ${sueltas} lugar(es) de clase que nunca tuvieron liga de pago`)
+    } catch (error) {
+      logger.error('❌ [RESERVATION DEPOSIT RECONCILIATION] Clases sin liga: falló', error)
+    }
     // hz:0e9fdf20:D7: los reclamos al banco, aparte para que ni lo de arriba los frene ni ellos frenen las devoluciones. Repetirlo entero
     // es seguro: relee todo y sólo escribe lo que cambió.
     try {
@@ -60,6 +71,18 @@ export class ReservationDepositReconciliationJob {
       })
     } catch (error) {
       logger.error('❌ [RESERVATION DEPOSIT RECONCILIATION] Dispute check failed', error)
+    }
+    // hz:866db0a4:D1: paquetes y ligas que el negocio reembolsó desde su propio Stripe. Va DESPUÉS de los reclamos: si su aviso ya contó
+    // ese reembolso, éste no lo repite.
+    try {
+      await retry(() => revisarDevolucionesDeVentas(), {
+        retries: 2,
+        initialDelay: 1500,
+        shouldRetry: shouldRetryDbConnectionError,
+        context: 'deposit-reconciliation.outsideRefunds',
+      })
+    } catch (error) {
+      logger.error('❌ [RESERVATION DEPOSIT RECONCILIATION] Outside refund check failed', error)
     }
     // hz:ea4f509b:D2 (dirección A): el reintento de las devoluciones de depósito pedidas, aparte para que un fallo de lo de arriba no
     // las frene. Repetirlo entero es seguro: cada fila se aparta con condición y respeta su espera.
@@ -74,47 +97,35 @@ export class ReservationDepositReconciliationJob {
     } catch (error) {
       logger.error('❌ [RESERVATION DEPOSIT RECONCILIATION] Refund retry failed', error)
     }
+    // hz:0e9fdf20:D6: lo que el negocio devolvió desde su propio Stripe. Repetirla entera es seguro: cada cita se escribe con condición.
+    try {
+      const devueltas = await retry(() => registrarDevolucionesPorFuera(), {
+        retries: 2,
+        initialDelay: 1500,
+        shouldRetry: shouldRetryDbConnectionError,
+        context: 'deposit-reconciliation.externalRefunds',
+      })
+      if (devueltas > 0)
+        logger.info(`💳 [RESERVATION DEPOSIT RECONCILIATION] ${devueltas} depósito(s) devueltos desde el Stripe del negocio`)
+    } catch (error) {
+      logger.error('❌ [RESERVATION DEPOSIT RECONCILIATION] External refunds check failed', error)
+    }
   }
 
   // hz:0e9fdf20:D1: `depositRequestedAt: null` en todo lo que vence o recupera depósitos de esta tarea: un anticipo que pidió el
   // personal no cancela la cita, aunque alguien le ponga un plazo.
   private async expirePastDueReservations(): Promise<void> {
-    // Idempotent updateMany (the WHERE excludes already-EXPIRED rows), so retrying a
+    // Idempotent (the WHERE excludes already-EXPIRED rows), so retrying a
     // transient DB connection blip (P1001 during the cron stampede) is safe. See .claude/rules/cron-jobs.md
-    const ahora = new Date()
-    const expired = await retry(
-      () =>
-        prisma.reservation.updateMany({
-          where: {
-            depositStatus: 'PENDING',
-            depositExpiresAt: { lt: ahora },
-            depositRequestedAt: null,
-            // D20 0b (Codex 0-r2 #1): una reserva que una persona ya canceló conserva QUIÉN la canceló (abajo sólo vence su
-            // depósito). Si no, «cancelada por el sistema + vencido» dejaría de distinguir el vencimiento de una cancelación de
-            // recepción, y la reconfirmación de la app la volvería a confirmar.
-            status: { not: 'CANCELLED' },
-          },
-          data: {
-            status: 'CANCELLED',
-            cancelledAt: ahora,
-            cancelledBy: 'SYSTEM',
-            cancellationReason: MOTIVO_PLAZO_VENCIDO,
-            depositStatus: 'EXPIRED',
-          },
-        }),
+    const { canceladas, soloSuDeposito } = await retry(
+      () => vencerDepositoSinPagar(prisma, { depositExpiresAt: { lt: new Date() } }, MOTIVO_PLAZO_VENCIDO),
       { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'deposit-reconciliation.expirePastDue' },
     )
-    await retry(
-      () =>
-        prisma.reservation.updateMany({
-          where: { depositStatus: 'PENDING', depositExpiresAt: { lt: ahora }, depositRequestedAt: null, status: 'CANCELLED' },
-          data: { depositStatus: 'EXPIRED' },
-        }),
-      { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'deposit-reconciliation.expireCancelled' },
-    )
 
-    if (expired.count > 0) {
-      logger.warn(`⏱️ [RESERVATION DEPOSIT RECONCILIATION] Expired ${expired.count} unpaid deposit reservation(s)`)
+    if (canceladas + soloSuDeposito > 0) {
+      logger.warn(
+        `⏱️ [RESERVATION DEPOSIT RECONCILIATION] Expired ${canceladas} unpaid deposit reservation(s); only the deposit of ${soloSuDeposito} more`,
+      )
     }
   }
 
@@ -259,22 +270,9 @@ export class ReservationDepositReconciliationJob {
     }
   }
 
-  /** Vence un depósito sin liga igual que `expirePastDueReservations` (conserva quién canceló si una persona ya lo hizo). */
+  /** Vence un depósito sin liga igual que `expirePastDueReservations` (una reserva que ya no espera a la clienta conserva su estado). */
   private async vencerSinLiga(reservationId: string): Promise<void> {
-    const ahora = new Date()
-    const sinLiga = { id: reservationId, depositStatus: 'PENDING' as const, checkoutSessionId: null, depositRequestedAt: null }
-    const vencida = await prisma.reservation.updateMany({
-      where: { ...sinLiga, status: { not: 'CANCELLED' } },
-      data: {
-        status: 'CANCELLED',
-        cancelledAt: ahora,
-        cancelledBy: 'SYSTEM',
-        cancellationReason: MOTIVO_PLAZO_VENCIDO,
-        depositStatus: 'EXPIRED',
-      },
-    })
-    if (vencida.count === 0)
-      await prisma.reservation.updateMany({ where: { ...sinLiga, status: 'CANCELLED' }, data: { depositStatus: 'EXPIRED' } })
+    await vencerDepositoSinPagar(prisma, { id: reservationId, checkoutSessionId: null }, MOTIVO_PLAZO_VENCIDO)
     logger.warn(`⏱️ [RESERVATION DEPOSIT RECONCILIATION] Reservation ${reservationId} expired: no checkout link and no time left for one`)
   }
 
