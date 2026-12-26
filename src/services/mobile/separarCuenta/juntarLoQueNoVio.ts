@@ -57,8 +57,8 @@ async function lasDeEseAparato(venueId: string, llaves: string[], aparato: strin
 
 /**
  * Las últimas rondas que le rechazaron a ese aparato desde [desde]: su pantalla las sumó y la cuenta no las tiene. Fuera las que nombran una
- * cuenta que no es de [cuentas] (la original y sus separadas); si no se guardó cuál nombraban, cuentan. La misma hora cuenta como después:
- * la de la separación se guarda redondeada y la de la ronda, cortada, y ante la duda no se junta (hz:1122f93f:D3).
+ * cuenta que no es de [cuentas] (la original y sus separadas); si no se guardó cuál nombraban, cuentan. En el mismo milisegundo cuenta como
+ * después: ante la duda no se junta (hz:1122f93f:D3).
  */
 async function rondasRechazadasDe(
   venueId: string,

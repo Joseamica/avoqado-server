@@ -46,7 +46,23 @@ jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBr
 jest.mock('@/services/wallet/notifyPassUpdated.service', () => ({ notifyCustomerPassUpdated: jest.fn() }))
 jest.setTimeout(120_000)
 
-afterEach(() => jest.restoreAllMocks())
+afterEach(() => {
+  jest.useRealTimers()
+  jest.restoreAllMocks()
+})
+/** Lo que `jest.useFakeTimers` no toca, para parar sólo `Date`. */
+const TODO_MENOS_LA_HORA: FakeableAPI[] = [
+  'hrtime',
+  'nextTick',
+  'performance',
+  'queueMicrotask',
+  'setImmediate',
+  'clearImmediate',
+  'setInterval',
+  'clearInterval',
+  'setTimeout',
+  'clearTimeout',
+]
 const negocios: string[] = []
 afterAll(async () => {
   await prisma.moneyAnomaly.deleteMany({ where: { venueId: { in: negocios } } })
@@ -1374,13 +1390,14 @@ describe('Cobraron la cuenta completa sin saber que otro aparato ya la había se
       await sigueSeparada(m, nueva, 247.5)
     })
 
-    it.each(COLAS)('🔴 y aunque la separación y lo rechazado hayan quedado con la misma hora, al milisegundo (%s)', async (_c, paga) => {
+    it.each(COLAS)('🔴 y aunque la separación y lo rechazado caigan en el mismo milisegundo (%s)', async (_c, paga) => {
       const m = await mesa()
+      // Con el reloj del SERVIDOR parado. Si la hora de una la pusiera otro reloj (Prisma, que redondea), la ronda saldría antes que la
+      // separación (hz:1122f93f:D3). Sólo se para `Date`: Prisma y los candados usan los temporizadores.
+      jest.useFakeTimers({ now: Date.now(), doNotFake: TODO_MENOS_LA_HORA })
       const nueva = await separarDirecto(m)
       await pidioAlgoQueYaNoExiste(m)
-      // La hora de la separación se guarda redondeada y la de la ronda, cortada: con 1 ms entre las dos salían iguales (hz:1122f93f:D3).
-      const { createdAt } = await prisma.posSyncIntent.findFirstOrThrow({ where: { venueId: m.venueId, status: 'REJECTED' } })
-      await prisma.separacionDeCuenta.update({ where: { newOrderId: nueva }, data: { createdAt } })
+      jest.useRealTimers()
       await paga(m, 24_750, {}, { aparato: 'tableta-1' })
       await sigueSeparada(m, nueva, 247.5)
     })

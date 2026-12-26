@@ -5849,6 +5849,9 @@ export async function splitOrderItemsInTransaction(
   const separacion = await tx.separacionDeCuenta.create({
     data: {
       venueId,
+      // Con el reloj que pone la hora de las rondas (`PosSyncIntent`), para poder decir cuál fue después: `now()` de Prisma se guarda
+      // redondeada y podía quedar adelante de una ronda posterior (hz:1122f93f:D3).
+      createdAt: new Date(),
       sourceOrderId: source.id,
       newOrderId: created.id,
       newLocalOrderId: llave ?? null,
