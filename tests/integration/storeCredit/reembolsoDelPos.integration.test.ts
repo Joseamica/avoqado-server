@@ -188,6 +188,40 @@ describe('Reembolso del POS a saldo a favor · HTTP + Postgres real', () => {
     expect(res.body.data.storeCredit).toMatchObject({ customerId: s.customer.id, amountCents: 20000, newBalanceCents: 20000 })
   })
 
+  it('🔴 hz:801a9cf9:D2: el pedido nunca llegó, lo rehacen por otro lado y luego confirman el viejo → 409 sin escribir otro; y lo ya hecho se sigue reconociendo', async () => {
+    const s = await seed()
+    const pago = s.payments[0].id
+    const vistas = async () => (await GET(s, `/transactions/${pago}`)).body.transaction.refunds.map((r: { id: string }) => r.id)
+    const viejo = {
+      amount: 15000,
+      reason: 'RETURNED_GOODS',
+      refundMethod: 'CASH',
+      idempotencyKey: llave(),
+      devolucionesVistas: await vistas(),
+    }
+    expect(viejo.devolucionesVistas).toEqual([])
+
+    // Lo rehace otra caja: hoy el SERVIDOR no lo puede distinguir de «quiero devolver otros $150».
+    const otro = { ...viejo, idempotencyKey: llave() }
+    expect((await POST(s, `/payments/${pago}/refund`, otro)).status).toBe(201)
+
+    const tarde = await POST(s, `/payments/${pago}/refund`, viejo)
+    expect(tarde.status).toBe(409)
+    expect(tarde.body.code).toBe('PACK_NEW_REFUND')
+    expect(await reembolsos(s)).toHaveLength(1)
+
+    // Lo que sí quedó escrito se reconoce por su llave, aunque su lista ya sea vieja.
+    expect((await POST(s, `/payments/${pago}/refund`, otro)).status).toBe(201)
+    expect(await reembolsos(s)).toHaveLength(1)
+
+    // Con la venta releída se puede devolver más; y una app vieja, que no manda la lista, sigue igual.
+    const alDia = { ...viejo, idempotencyKey: llave(), devolucionesVistas: await vistas() }
+    expect((await POST(s, `/payments/${pago}/refund`, alDia)).status).toBe(201)
+    const appVieja = { ...viejo, amount: 5000, idempotencyKey: llave(), devolucionesVistas: undefined }
+    expect((await POST(s, `/payments/${pago}/refund`, appVieja)).status).toBe(201)
+    expect(await reembolsos(s)).toHaveLength(3)
+  })
+
   describe('«Sólo saldo a favor»', () => {
     it('devolución de mercancía en efectivo de una app nueva → 400 STORE_CREDIT_ONLY sin escribir; con «es por defecto» → 201', async () => {
       const s = await seed()
