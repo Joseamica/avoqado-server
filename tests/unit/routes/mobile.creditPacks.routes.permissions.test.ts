@@ -19,7 +19,7 @@
 import { StaffRole } from '@prisma/client'
 import mobileRouter from '@/routes/mobile.routes'
 import { authenticateTokenMiddleware } from '@/middlewares/authenticateToken.middleware'
-import { hasPermission } from '@/lib/permissions'
+import { fabricaConcede } from '@/lib/permissions'
 
 interface RouteInspection {
   hasAuthenticateToken: boolean
@@ -79,14 +79,14 @@ describe('mobile.routes — paquetes: el gate es operar, no administrar', () => 
   it.each([StaffRole.CASHIER, StaffRole.WAITER])('un %s con permisos default pasa las 4 rutas', role => {
     for (const [method, path] of cases) {
       const route = inspectRoute(mobileRouter, method, path)
-      expect(hasPermission(role, null, route!.permission!)).toBe(true)
+      expect(fabricaConcede(role, route!.permission!)).toBe(true)
     }
   })
 
   it.each([StaffRole.MANAGER, StaffRole.ADMIN, StaffRole.OWNER])('%s no pierde acceso con los permisos nuevos', role => {
     for (const [method, path] of cases) {
       const route = inspectRoute(mobileRouter, method, path)
-      expect(hasPermission(role, null, route!.permission!)).toBe(true)
+      expect(fabricaConcede(role, route!.permission!)).toBe(true)
     }
   })
 })
@@ -100,6 +100,6 @@ describe('mobile.routes — alta de cliente desde el cobro', () => {
 
   it.each([StaffRole.CASHIER, StaffRole.WAITER, StaffRole.HOST])('%s la pasa (la regresión que se cierra)', role => {
     const route = inspectRoute(mobileRouter, 'post', CREATE_CUSTOMER_PATH)
-    expect(hasPermission(role, null, route!.permission!)).toBe(true)
+    expect(fabricaConcede(role, route!.permission!)).toBe(true)
   })
 })

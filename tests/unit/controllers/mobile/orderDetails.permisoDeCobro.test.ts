@@ -12,6 +12,7 @@ jest.mock('@/controllers/mobile/http-operation.mobile.controller', () => ({
 }))
 
 import type { NextFunction, Request, Response } from 'express'
+import { listaExacta } from '@tests/__helpers__/listaExacta'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { updateOrderDetails } from '@/controllers/mobile/order.mobile.controller'
 import * as orderMobileService from '@/services/mobile/order.mobile.service'
@@ -111,7 +112,7 @@ describe('detalle POS — autoridad efectiva para atribución del cliente', () =
 
   it('rol alto en JWT no vence al CASHIER actual, aun con permiso explícito', async () => {
     quienEdita('CASHIER')
-    prismaMock.venueRolePermission.findUnique.mockResolvedValue({ permissions: ['orders:attach-customer'], deniedPermissions: [] } as any)
+    prismaMock.venueRolePermission.findUnique.mockResolvedValue(listaExacta('CASHIER', ['orders:attach-customer']) as any)
     await editar({ customerId: 'cust-K', staffId: 'manager-spoof' }, 'OWNER')
     expect(directo).toHaveBeenCalledWith(VENUE, ORDER, expect.any(Object), {
       puedeCambiarClienteEnVentaCobrada: true,

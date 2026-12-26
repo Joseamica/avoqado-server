@@ -1,5 +1,5 @@
 import { StaffRole } from '@prisma/client'
-import { DEFAULT_PERMISSIONS, INDIVIDUAL_PERMISSIONS_BY_RESOURCE, hasPermission } from '@/lib/permissions'
+import { DEFAULT_PERMISSIONS, INDIVIDUAL_PERMISSIONS_BY_RESOURCE, fabricaConcede } from '@/lib/permissions'
 
 describe('Permiso de confirmación de cobro externo', () => {
   const PERM = 'area-tickets:confirm-external'
@@ -23,11 +23,11 @@ describe('Permiso de confirmación de cobro externo', () => {
   // su wildcard preexistente 'area-tickets:*' — así que sin este test esa cobertura quedaría
   // verificada solo "a mano" y sin resguardo contra una regresión futura.
   it('ADMIN y OWNER lo satisfacen vía su wildcard area-tickets:* (sin duplicar el literal)', () => {
-    expect(hasPermission(StaffRole.ADMIN, null, PERM)).toBe(true)
-    expect(hasPermission(StaffRole.OWNER, null, PERM)).toBe(true)
+    expect(fabricaConcede(StaffRole.ADMIN, PERM)).toBe(true)
+    expect(fabricaConcede(StaffRole.OWNER, PERM)).toBe(true)
   })
 
   it('WAITER NO lo tiene: emite y entrega vales, pero confirmar un cobro no es su rol', () => {
-    expect(hasPermission(StaffRole.WAITER, null, PERM)).toBe(false)
+    expect(fabricaConcede(StaffRole.WAITER, PERM)).toBe(false)
   })
 })

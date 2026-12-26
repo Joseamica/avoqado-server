@@ -1,5 +1,6 @@
 import { resolveStaffVenuePermissions } from '@/lib/resolveEffectivePermissions'
-import { hasPermission as roleHasPermission } from '@/lib/permissions'
+import { listaExacta } from '@tests/__helpers__/listaExacta'
+import { filaConcede } from '@/lib/permisosDelRol'
 import { createGuard } from '@/mcp/guard'
 import { StaffRole } from '@prisma/client'
 import { registerProductTools } from '@/mcp/tools/products'
@@ -91,10 +92,7 @@ it('analytics no otorga datos de reservas, caja, órdenes ni inventario en el re
 describe('permisos efectivos: misma fuente que REST', () => {
   it('respeta una exclusión de un comodín en un venue y el permiso en el otro', () => {
     const permitted = resolveStaffVenuePermissions({ role: StaffRole.ADMIN })
-    const restricted = resolveStaffVenuePermissions(
-      { role: StaffRole.ADMIN },
-      { permissions: [], deniedPermissions: ['orders:print'], exactPermissions: [], exactSince: null },
-    )
+    const restricted = resolveStaffVenuePermissions({ role: StaffRole.ADMIN }, listaExacta(StaffRole.ADMIN, [], ['orders:print']))
     const guard = createGuard({
       staffId: 's1',
       activeOrg: 'o1',
@@ -105,7 +103,7 @@ describe('permisos efectivos: misma fuente que REST', () => {
         ['b', { role: StaffRole.ADMIN, corePermissions: restricted } as never],
       ]),
     })
-    expect(roleHasPermission(StaffRole.ADMIN, null, 'orders:print', ['orders:print'])).toBe(false)
+    expect(filaConcede(StaffRole.ADMIN, listaExacta(StaffRole.ADMIN, [], ['orders:print']), 'orders:print')).toBe(false)
     expect(() => guard.requirePermission('orders:print', 'a')).not.toThrow()
     expect(() => guard.requirePermission('orders:print', 'b')).toThrow('orders:print')
   })
@@ -116,13 +114,12 @@ describe('permisos efectivos: misma fuente que REST', () => {
       permissionSetId: 'set',
       permissionSet: { permissions: ['venue:read'] } as never,
     })
-    const custom = resolveStaffVenuePermissions(
-      { role: StaffRole.WAITER },
-      { permissions: ['billing:subscriptions:read'], deniedPermissions: [], exactPermissions: [], exactSince: null },
-    )
+    const custom = resolveStaffVenuePermissions({ role: StaffRole.WAITER }, listaExacta(StaffRole.WAITER, ['billing:subscriptions:read']))
     expect(limited).not.toContain('billing:subscriptions:read')
     expect(custom).toContain('billing:subscriptions:read')
-    expect(roleHasPermission(StaffRole.WAITER, ['billing:subscriptions:read'], 'billing:subscriptions:read')).toBe(true)
+    expect(filaConcede(StaffRole.WAITER, listaExacta(StaffRole.WAITER, ['billing:subscriptions:read']), 'billing:subscriptions:read')).toBe(
+      true,
+    )
   })
 })
 
