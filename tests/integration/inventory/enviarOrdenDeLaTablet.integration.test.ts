@@ -566,7 +566,7 @@ describe('«Mandar por correo» la orden de compra (hz:99a60f18:D1, founder «A�
 
     const primero = await mandar(n, po)
     expect(primero).toMatchObject({ estado: 'NO_SALIO', mensaje: expect.stringContaining('Vuelve a intentarlo') })
-    expect(await mandar(n, po)).toEqual(primero)
+    expect(await mandar(n, po)).toEqual({ ...primero, yaEstaba: true })
     expect(sellado).toHaveBeenCalledTimes(1)
 
     // Ya lo vio y lo manda otra vez: es otro envío y sí sale. La copia tardía del primero contesta por el primero y no manda un tercero.
@@ -691,7 +691,7 @@ describe('«Mandar por correo» la orden de compra (hz:99a60f18:D1, founder «A�
 
     const primero = await mandar(n, po)
     expect(primero).toMatchObject({ estado: 'NO_SALIO', mensaje: expect.stringContaining('no es válido') })
-    expect(await mandar(n, po)).toEqual(primero)
+    expect(await mandar(n, po)).toEqual({ ...primero, yaEstaba: true })
   })
 
   it('P1 (mercado, 15-dic) volver a mandar con uno en duda (cerró la app, es su otra tablet) TERMINA ése; confirmado, otro sí es otro', async () => {

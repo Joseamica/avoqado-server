@@ -119,7 +119,7 @@ export interface ResultadoDelCorreo {
   estado: EstadoDelCorreo
   correo: string
   mensaje?: string
-  /** Sólo si salió, pero no con esta petición: ya había salido antes. El panel lo dice así, sin deducir si la orden cambió (hz:bac16d16:D1). */
+  /** Esta petición no mandó nada: es cómo terminó un envío de antes. El panel lo dice así, sin deducir si sigue vigente (hz:bac16d16:D1). */
   yaEstaba?: true
   correoAlProveedor: CorreoDeLaOrden
 }
@@ -233,7 +233,7 @@ async function respuesta(
     estado,
     correo: envio.to,
     ...(estado !== 'ENVIADO' && { mensaje: estado === 'EN_DUDA' ? MENSAJE_EN_DUDA : mensajeNoSalio(envio.failureReason) }),
-    ...(yaEstaba && estado === 'ENVIADO' && { yaEstaba }),
+    ...(yaEstaba && { yaEstaba }),
     correoAlProveedor: await correoDeLaOrden(po),
   }
 }
