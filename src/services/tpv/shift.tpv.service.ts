@@ -2355,6 +2355,8 @@ async function closeShiftUsingRequest(
     const inventoryMovements = await prisma.rawMaterialMovement.findMany({
       where: {
         type: 'USAGE',
+        // En cantidad 0 sólo mueve dinero (la corrección de lo vendido sin existencia): no es un consumo del turno.
+        quantity: { not: 0 },
         createdAt: {
           gte: shift.startTime,
           lte: claimedAt,

@@ -66,7 +66,7 @@ export const localDateStringSchema = z
     const [year, month, day] = value.split('-').map(Number)
     const parsed = new Date(Date.UTC(year, month - 1, day))
     return parsed.getUTCFullYear() === year && parsed.getUTCMonth() === month - 1 && parsed.getUTCDate() === day
-  }, 'Fecha invalida')
+  }, 'Fecha inválida')
 
 export const staffScheduleExceptionSchema = z
   .object(
@@ -163,7 +163,7 @@ export const getReservationsQuerySchema = z.object({
       const valid = ['PENDING', 'CONFIRMED', 'CHECKED_IN', 'COMPLETED', 'CANCELLED', 'NO_SHOW']
       for (const v of values) {
         if (!valid.includes(v)) {
-          ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Estado invalido: ${v}` })
+          ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Estado inválido: ${v}` })
           return z.NEVER
         }
       }

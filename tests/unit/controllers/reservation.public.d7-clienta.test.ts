@@ -153,7 +153,7 @@ const ajustes = (cancelacion: Record<string, unknown> = {}) => ({
   },
 })
 
-const noExiste = () => new NotFoundError('Reservacion no encontrada')
+const noExiste = () => new NotFoundError('Reservación no encontrada')
 
 function llamar(
   handler: (req: any, res: any, next: any) => Promise<unknown>,

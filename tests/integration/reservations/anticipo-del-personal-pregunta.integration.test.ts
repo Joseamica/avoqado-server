@@ -834,7 +834,7 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
     })
 
     /** La cita cambió mientras esperaba su turno. */
-    const LE_GANARON = 'La reservacion ya fue modificada por otro proceso. Recarga e intenta de nuevo.'
+    const LE_GANARON = 'La reservación ya fue modificada por otro proceso. Recarga e intenta de nuevo.'
     const PAREJAS = TODAS.flatMap(a => TODAS.filter(b => b !== a).map(b => [a, b] as [Respuesta, Respuesta]))
 
     it.each(PAREJAS)('contestada %s, quien contesta %s recibe lo que contestó la primera', async (primera, segunda) => {

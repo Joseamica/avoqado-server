@@ -182,7 +182,7 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
         where: { id: reservationId, venueId },
         select: { id: true, duration: true, assignedStaffId: true, productId: true, productIds: true },
       })
-      if (!reservation) throw new NotFoundError('Reservacion no encontrada')
+      if (!reservation) throw new NotFoundError('Reservación no encontrada')
       if (isStaffAware(settings) && reservation.assignedStaffId === null) {
         res.json({ date, slots: [] })
         return

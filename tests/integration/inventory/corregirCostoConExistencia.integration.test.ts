@@ -465,10 +465,15 @@ describe('corregir el costo de un ingrediente con existencia', () => {
   })
 
   it('el tope sólo cuenta ventas: ni un «Uso» a mano que entra lo afloja, ni uno que sale lo aprieta (Codex código r3)', async () => {
-    const aMano = (id: string, quantity: number) =>
-      adjustStock(venueId, id, { quantity, type: RawMaterialMovementType.USAGE, reason: 'a mano' } as any, staffId)
+    const aMano = (id: string, quantity: number, type: RawMaterialMovementType = RawMaterialMovementType.USAGE) =>
+      adjustStock(venueId, id, { quantity, type, reason: 'a mano' } as any, staffId)
     const entra = await alta(10, 0)
-    await aMano(entra, 1000)
+    // Un «Uso» que suma ya no se acepta (hz:77bc0e80:D41): así quedaron guardados los de antes.
+    await aMano(entra, 1000, RawMaterialMovementType.ADJUSTMENT)
+    await prisma.rawMaterialMovement.updateMany({
+      where: { rawMaterialId: entra, quantity: 1000 },
+      data: { type: RawMaterialMovementType.USAGE },
+    })
     expect(await errorDe(corregirCosto(entra, 1000))).toMatchObject({ statusCode: 400 }) // $1,000,000 justos no caben
     const sale = await alta(200, 1000)
     await aMano(sale, -500)
