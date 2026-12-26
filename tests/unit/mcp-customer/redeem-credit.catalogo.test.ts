@@ -196,7 +196,7 @@ describe('redeem_credit con el catálogo real: se confirma el paquete que se VIO
   // Qué se contesta lo decide el servicio, que antes de decir «no alcanza» pregunta si no es el mismo canje (hz:16b4e757:D3, Codex código r8 #4).
   it.each([
     ['Codex r2 #1: otra persona usó 1 del A', 2, 'Sólo quedan 2 créditos: no alcanzan para canjear 3'],
-    ['Codex r1 #4: el A se agotó', 0, 'No hay creditos disponibles para canjear'],
+    ['Codex r1 #4: el A se agotó', 0, 'No hay créditos disponibles para canjear'],
   ])('🔴 %s antes de confirmar ⇒ no toca el B: dice por qué no', async (_n, quedan, motivo) => {
     const previa = await call({ quantity: 3 })
     saldos[0].quedan = quedan

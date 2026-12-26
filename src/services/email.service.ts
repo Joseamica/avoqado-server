@@ -4692,7 +4692,7 @@ Aviso de privacidad: https://avoqado.io/privacy`
 
   async sendReservationRescheduledEmail(email: string, data: ReservationRescheduledEmailData): Promise<boolean> {
     const h = escaparTextos(data) // lo que va al HTML, escapado (hz:6dab954e:D3); el texto plano usa `data`
-    const subject = `Tu reservacion en ${data.venueName} cambio de horario`
+    const subject = `Tu reservación en ${data.venueName} cambió de horario`
     const logoUrl = 'https://avoqado.io/isotipo.svg'
     const serviceLine = data.serviceName ? `<p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">${h.serviceName}</p>` : ''
     const customMessageBlock = data.customMessage
@@ -4709,7 +4709,7 @@ Aviso de privacidad: https://avoqado.io/privacy`
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Reservacion reagendada</title>
+  <title>Reservación reagendada</title>
 </head>
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; margin: 0; padding: 0; background-color: #ffffff; color: #000000;">
   <div style="max-width: 600px; margin: 0 auto; padding: 32px 24px;">
@@ -4723,14 +4723,14 @@ Aviso de privacidad: https://avoqado.io/privacy`
     <!-- Title -->
     <div style="padding-bottom: 24px;">
       <h1 style="margin: 0 0 8px 0; font-size: 32px; font-weight: 400; color: #000;">Cambio de horario</h1>
-      <p style="font-size: 15px; color: #666; margin: 0;">Reservacion ${h.confirmationCode}</p>
+      <p style="font-size: 15px; color: #666; margin: 0;">Reservación ${h.confirmationCode}</p>
     </div>
 
     <!-- Greeting -->
     <div style="padding-bottom: 16px;">
       <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Hola ${h.customerName},</p>
       <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">
-        Tu reservacion en <strong>${h.venueName}</strong> se cambio a un nuevo horario.
+        Tu reservación en <strong>${h.venueName}</strong> se cambió a un nuevo horario.
       </p>
       ${serviceLine}
     </div>
@@ -4780,7 +4780,7 @@ Aviso de privacidad: https://avoqado.io/privacy`
         Ciudad de Mexico, Mexico
       </p>
       <p style="margin: 0; font-size: 12px; color: #666;">
-        Recibiste este correo porque tienes una reservacion activa en ${h.venueName}.
+        Recibiste este correo porque tienes una reservación activa en ${h.venueName}.
       </p>
       <p style="margin: 16px 0 0 0; font-size: 14px;">
         <a href="https://avoqado.io/privacy" style="color: #000; text-decoration: none; font-weight: 600;">Política de Privacidad</a>
