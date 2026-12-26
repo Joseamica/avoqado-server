@@ -97,6 +97,17 @@ describe('exportador cobros', () => {
     expect(cobros.columnasPorDefecto).toEqual(COBROS_POR_DEFECTO.map(c => c.id))
     expect(cobros.columnasPorDefecto).not.toContain('device')
   })
+  // Decía CASH, COMPLETED y 390.58000000000004: el archivo lo abre el dueño, y en la pantalla lee «Efectivo», «Completado» y $390.58.
+  it('🔴 Método y Estatus dicen lo de la pantalla, y el total no trae decimales de más', () => {
+    const v = (id: string, fila: object) => COBROS_COLUMNAS.find(c => c.id === id)!.value({ ...filaCompleta, ...fila } as never)
+    expect(v('method', {})).toBe('Tarjeta de crédito')
+    expect(v('method', { method: 'CASH' })).toBe('Efectivo')
+    expect(v('method', { method: 'OTHER', tenderType: { systemKind: 'STORE_CREDIT' } })).toBe('Saldo a favor')
+    expect(v('status', {})).toBe('Completado')
+    expect(v('status', { type: 'REFUND' })).toBe('Reembolsado') // la pestaña donde sale
+    expect(v('status', { status: 'FAILED' })).toBe('Fallido')
+    expect(v('totalAmount', { amount: '325.48', tipAmount: '65.10' })).toBe(390.58)
+  })
   it('parsearFiltros acepta CSV (del DASHBOARD) y arreglos, y su propia salida; no exige fechas (como hoy)', () => {
     const f = cobros.parsearFiltros({
       merchantAccountIds: 'a,b',
@@ -120,6 +131,33 @@ describe('exportador cobros', () => {
     expect(() => cobros.parsearFiltros({ endDate: 'ayer' })).toThrow(/La fecha de fin no es válida/)
     expect(cobros.parsearFiltros(f)).toEqual(f)
     expect(cobros.parsearFiltros(undefined)).toEqual(expect.objectContaining({ startDate: undefined }))
+  })
+  // hz:fe08a09c:D1: el archivo traía todos los pagos aunque en pantalla se filtrara por importe, internacional, marca o pestaña.
+  it('parsearFiltros: importes, internacional, marca y pestaña llegan como en la lista, y el reintento lee lo ya guardado', () => {
+    const f = cobros.parsearFiltros({
+      subtotalOp: 'gt',
+      subtotalValue: '0',
+      tipOp: 'eq',
+      tipValue: '10.25',
+      totalOp: 'between',
+      totalValue: '100',
+      totalValue2: '250.5',
+      international: 'yes',
+      cardBrands: 'VISA,MASTERCARD',
+      statusTab: 'completed',
+    })
+    expect(f).toMatchObject({
+      subtotal: { operator: 'gt', value: 0 },
+      tip: { operator: 'eq', value: 10.25 },
+      total: { operator: 'between', value: 100, value2: 250.5 },
+      international: ['yes'],
+      cardBrands: ['VISA', 'MASTERCARD'],
+      statusTab: 'completed',
+    })
+    expect(cobros.parsearFiltros(JSON.parse(JSON.stringify(f)))).toEqual(f) // el reintento (run.params)
+    // Un pedido guardado antes de estos filtros sale como hoy: sin ninguno.
+    const viejo = cobros.parsearFiltros({ methods: 'CASH', statusTab: 'all' })
+    expect(JSON.parse(JSON.stringify(viejo))).toEqual({ methods: ['CASH'] })
   })
   it('autorizar: hoy no hay función de plan para cobros', async () => {
     expect(await cobros.autorizar({ venueId: 'v1', staffId: 's1', esSuperadmin: false }, {})).toBeNull()

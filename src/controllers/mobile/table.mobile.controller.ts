@@ -12,7 +12,7 @@
 
 import { NextFunction, Request, Response } from 'express'
 import * as tableService from '../../services/tpv/table.tpv.service'
-import { asegurarFichasLibres, nombreDeCuentaDe } from '../../services/tpv/fichas.service'
+import { asegurarFichasLibres, comensalesDe, nombreDeCuentaDe } from '../../services/tpv/fichas.service'
 import { isTableOwnershipEnforced, staffCanManageAllTables } from '../../middlewares/checkTableOwnership.middleware'
 import logger from '../../config/logger'
 import { BadRequestError, UnauthorizedError } from '@/errors/AppError'
@@ -118,7 +118,7 @@ export async function openTable(req: Request, res: Response): Promise<void> {
       res.status(401).json({ success: false, message: 'No autenticado' })
       return
     }
-    const covers = Number(req.body?.covers) > 0 ? Number(req.body.covers) : 1
+    const covers = comensalesDe(req.body?.covers)
     const customerName = nombreDeCuentaDe(req.body?.customerName)
 
     // Sin nombre, la llamada de hoy byte a byte.

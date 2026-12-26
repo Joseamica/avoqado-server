@@ -28,6 +28,7 @@ import {
 import { auditMcpWrite, mcpProvenance } from '../audit'
 import { requireWriteScopeAlways } from '../requireWriteScopeAlways'
 import { motivoDeCancelacionSchema } from '@/schemas/dashboard/order.schema'
+import { comensalesParaLaApp } from '@/services/tpv/fichas.service'
 import { avisarBeneficiosCortesiaPendiente } from '@/services/mobile/cortesia-pendiente-notice.mobile.service'
 
 const num = (d: { toString(): string } | null): number => (d == null ? 0 : Number(d))
@@ -443,7 +444,7 @@ export function registerOrderTools(server: McpServer, scope: McpScope) {
           venue: o.venue?.name ?? null,
           table: o.table?.number ?? null,
           tableLabel: etiquetaDeCuenta(o), // aditivo: una ficha de barra enseña el nombre de la cuenta
-          covers: o.covers,
+          covers: comensalesParaLaApp(o.covers),
           type: o.type,
           status: o.status,
           paymentStatus: o.paymentStatus, // PENDING | PARTIAL
