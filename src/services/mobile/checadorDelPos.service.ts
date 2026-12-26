@@ -130,6 +130,7 @@ async function registrarEntrada(
     }))
   let ruta = foto && !sobra ? await guardarSelfieDeEntrada({ ...q, foto }) : null
   let ligada = false
+  let enDuda: unknown = null
   try {
     const r = await registrarEntradaDeCampo(q, { llave: v.llave, ...cuando, checkInPhotoUrl: ruta ?? undefined }, llegada, {
       nota: v.nota ?? undefined,
@@ -147,23 +148,22 @@ async function registrarEntrada(
     }
     // La caja suelta su copia de la foto cuando sabe que quedó guardada.
     return { ...r, fotoGuardada: ligada || (await yaTiene()) }
-  } finally {
-    if (ruta && !ligada) await borrarSiSobra(q, ruta)
-  }
-}
-
-/** La base pudo guardar la foto y perderse su respuesta (Codex c7 #2): se borra sólo si nadie la tiene. Si no se sabe, se queda y se anota. */
-async function borrarSiSobra(q: Quien, ruta: string) {
-  try {
-    const suya = await prisma.timeEntry.findFirst({ where: { ...q, checkInPhotoUrl: ruta }, select: { id: true } })
-    if (!suya) await deletePrivateFile(ruta)
   } catch (error) {
-    void logAction({
-      ...q,
-      action: 'CLOCK_IN_PHOTO_ORPHANED',
-      entity: 'TimeEntry',
-      data: { path: ruta, error: error instanceof Error ? error.message : String(error) },
-    })
+    if (!(error instanceof AppError)) enDuda = error
+    throw error
+  } finally {
+    if (ruta && !ligada) {
+      const anotar = (error: unknown) =>
+        logAction({
+          ...q,
+          action: 'CLOCK_IN_PHOTO_ORPHANED',
+          entity: 'TimeEntry',
+          data: { path: ruta, error: error instanceof Error ? error.message : String(error) },
+        })
+      // Sin respuesta de la base no se sabe si la ligó, ni preguntándole: puede ligarla después (Codex c7 #2 y c8 #2). Ésa no se borra.
+      if (enDuda) void anotar(enDuda)
+      else void deletePrivateFile(ruta).catch(anotar)
+    }
   }
 }
 
@@ -199,8 +199,9 @@ async function registrarRegreso(
     // La hora trae los segundos que tardó la petición, así que uno que empezó hace menos de un minuto pudo empezar después del toque: ése sólo
     // lo termina la caja que lo nombra (Codex c7 #1). Sin ninguno no hay nada que terminar; la entrada es sólo para contestar.
     const seguro = new Date(hora.getTime() - 60_000)
+    const elNombrado = conocido ? [{ id: conocido }, { llaveInicio: conocido }] : []
     const descanso = await tx.timeEntryBreak.findFirst({
-      where: { timeEntry: q, startTime: { lte: hora }, OR: [{ id: conocido ?? '' }, { startTime: { lte: seguro } }] },
+      where: { timeEntry: q, startTime: { lte: hora }, OR: [...elNombrado, { startTime: { lte: seguro } }] },
       orderBy: { startTime: 'desc' },
       select: { id: true, timeEntryId: true },
     })

@@ -1818,7 +1818,7 @@ router.post('/venues/:venueId/time-clock/identify', pinLoginRateLimiter, timeEnt
  *               edadMs: { type: integer, description: "Cuánto esperó en la caja, con su reloj monotónico" }
  *               timeEntryId: { type: string, description: "La entrada de la que habla, o `llaveEntrada`; sin ninguna, la del turno" }
  *               llaveEntrada: { type: string, format: uuid }
- *               descanso: { type: string, description: "En FIN_DESCANSO, el id del descanso que la caja conoce" }
+ *               descanso: { type: string, description: "En FIN_DESCANSO, el que la caja conoce: su id, o la llave de su `break/start` si se quedó sin respuesta" }
  *               nota: { type: string }
  *               checkInPhoto: { type: string, description: "JPEG en base64" }
  *     responses:

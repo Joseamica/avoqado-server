@@ -371,9 +371,19 @@ describe('un «regresé» guardado sin internet', () => {
     cercaDe(ana.breaks.find(b => b.id !== viejo.id)!.endTime, alas(13, 30))
   })
 
-  it('un descanso iniciado por error se termina a los segundos: la caja que lo inició dice cuál es', async () => {
+  it.each([
+    ['su id', true],
+    ['la llave con que lo pidió, si se quedó sin respuesta (Codex c8 #1)', false],
+  ])('un descanso iniciado por error se termina a los segundos: la caja que lo inició lo nombra con %s', async (_caso, conId) => {
     const e = await turno({ clockInTime: alas(9) }, [alas(13)])
-    await registrar({ tipo: 'FIN_DESCANSO', timeEntryId: e.id, descanso: e.breaks[0].id, hora: alas(13, 0, 20) })
+    const llaveInicio = randomUUID()
+    await prisma.timeEntryBreak.update({ where: { id: e.breaks[0].id }, data: { llaveInicio } })
+    await registrar({
+      tipo: 'FIN_DESCANSO',
+      timeEntryId: e.id,
+      descanso: conId ? e.breaks[0].id : llaveInicio,
+      hora: alas(13, 0, 20),
+    })
     const [ana] = await lasDeAna()
     expect(ana.status).toBe('CLOCKED_IN')
     cercaDe(ana.breaks[0].endTime, alas(13, 0, 20))
@@ -752,29 +762,36 @@ describe('la foto de entrada', () => {
     expect((await lasDeAna())[1].checkInPhotoUrl).toMatch(/^private\//)
   })
 
-  it('Codex c6 #4: si la foto subió y no se pudo ligar, se borra; la misma fila otra vez la guarda y la liga', async () => {
+  it('Codex c6 #4: si la foto subió y no se pudo ligar, queda anotada; la misma fila otra vez la guarda y la liga', async () => {
     const fila = { tipo: 'ENTRADA', llave: randomUUID(), checkInPhoto: FOTO, hora: a(25) }
     await turno({ clockInTime: a(25), llaveEntrada: fila.llave }) // nació en el intento que no pudo ligarla
     const ligar = jest.spyOn(prisma.timeEntry, 'updateMany').mockRejectedValueOnce(new Error('se cayó la base'))
     expect((await registrar(fila)).status).toBe(500)
     ligar.mockRestore()
-    expect([jest.mocked(savePrivateFile).mock.calls.length, jest.mocked(deletePrivateFile).mock.calls.length]).toEqual([1, 1])
+    expect([jest.mocked(savePrivateFile).mock.calls.length, jest.mocked(deletePrivateFile).mock.calls.length]).toEqual([1, 0])
+    expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'CLOCK_IN_PHOTO_ORPHANED', staffId, venueId }))
 
     const otraVez = await registrar(fila)
     expect([otraVez.status, otraVez.body.repetida, otraVez.body.fotoGuardada]).toEqual([200, true, true])
     expect((await lasDeAna()).map(e => e.checkInPhotoUrl)).toEqual([expect.stringMatching(/^private\//)])
   })
 
-  it('Codex c7 #2: si la base sí la ligó y se perdió su respuesta, la foto no se borra', async () => {
+  it.each([
+    ['ya la había ligado', 0],
+    ['la liga un momento después (Codex c8 #2)', 300],
+  ])('Codex c7 #2: si se pierde la respuesta de la base y ella %s, la foto no se borra', async (_caso, tarda) => {
     const fila = { tipo: 'ENTRADA', llave: randomUUID(), checkInPhoto: FOTO, hora: a(25) }
     await turno({ clockInTime: a(25), llaveEntrada: fila.llave })
     const deVerdad = prisma.timeEntry.updateMany.bind(prisma.timeEntry)
+    let ligada: Promise<unknown> = Promise.resolve()
     const ligar = jest.spyOn(prisma.timeEntry, 'updateMany').mockImplementationOnce((async (args: Prisma.TimeEntryUpdateManyArgs) => {
-      await deVerdad(args)
+      ligada = new Promise(r => setTimeout(r, tarda)).then(() => deVerdad(args))
+      if (!tarda) await ligada
       throw new Error('se cortó antes de contestar')
     }) as never)
     expect((await registrar(fila)).status).toBe(500)
     ligar.mockRestore()
+    await ligada
 
     expect((await registrar(fila)).body.fotoGuardada).toBe(true)
     expect((await lasDeAna())[0].checkInPhotoUrl).toMatch(/^private\//)
