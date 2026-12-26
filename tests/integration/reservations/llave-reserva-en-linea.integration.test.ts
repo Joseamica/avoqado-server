@@ -445,7 +445,7 @@ describe('lo que pudo pasar entre los dos envíos', () => {
     })
 
     // Codex r2 #1: la tarea consulta 100 por vuelta, y a la 101 la vencía por reloj sin preguntar.
-    it('hay otras 100 antes que no se resuelven: no se vence sin preguntar, y le toca en la siguiente vuelta', async () => {
+    it('hay otras 100 más viejas que nunca se resuelven: la suya se consulta igual', async () => {
       await primerEnvio('mesa')
       enStripe.ligas[0].status = 'paid'
       await haceHoras(1)
@@ -461,18 +461,16 @@ describe('lo que pudo pasar entre los dos envíos', () => {
           duration: 60,
           depositStatus: 'PENDING' as const,
           depositAmount: 100,
-          depositExpiresAt: new Date(Date.now() - 2 * 3_600_000),
+          createdAt: new Date(Date.now() - 48 * 3_600_000),
+          depositExpiresAt: new Date(Date.now() - 47 * 3_600_000),
           checkoutSessionId: `cs_desconocida_${RUN}_${i}`,
         })),
       })
-      const leer = async () => {
-        const { status, depositStatus } = await prisma.reservation.findUniqueOrThrow({ where: { id: suya.id } })
-        return [status, depositStatus]
-      }
       await tareaDeCadaHora.reconcileNow()
-      expect(await leer()).toEqual(['PENDING', 'PENDING'])
-      await tareaDeCadaHora.reconcileNow()
-      expect(await leer()).toEqual(['CONFIRMED', 'PAID'])
+      expect(await prisma.reservation.findUniqueOrThrow({ where: { id: suya.id } })).toMatchObject({
+        status: 'CONFIRMED',
+        depositStatus: 'PAID',
+      })
     })
   })
 

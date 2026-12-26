@@ -20,8 +20,6 @@ export class ReservationDepositReconciliationJob {
   private job: CronJob | null = null
   private readonly CRON_PATTERN = '0 * * * *'
   private readonly ORPHAN_THRESHOLD_MINUTES = 5
-  /** Con más de 100 ligas por pagar, cada vuelta sigue donde se quedó la anterior: unas que nunca se resuelven no tapan a las demás. */
-  private ultimaConsultada = ''
 
   constructor() {
     this.job = scheduleJob(
@@ -143,17 +141,16 @@ export class ReservationDepositReconciliationJob {
           where: {
             depositStatus: 'PENDING',
             checkoutSessionId: { not: null },
-            id: { gt: this.ultimaConsultada },
           },
           include: {
             venue: { select: { id: true, slug: true } },
           },
-          orderBy: { id: 'asc' },
+          // Las más nuevas primero: una liga que Stripe nunca resuelve se va quedando atrás en vez de tapar a las demás (hz:0f02ba7c:D5).
+          orderBy: { createdAt: 'desc' },
           take: 100,
         }),
       { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'deposit-reconciliation.findPending' },
     )
-    this.ultimaConsultada = pending.length === 100 ? pending[99].id : ''
 
     for (const reservation of pending) {
       // Poll Stripe through the SAME connected account that minted the
