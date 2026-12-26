@@ -323,4 +323,67 @@ describe('«¿Es otro?» al ajustar existencias a mano (hz:5b427945:D1 y D2)', (
     expect((await ajustar(a, nueva({ type: 'ADJUSTMENT', quantity: -10 }))).status).toBe(200)
     expect(await a.existencia()).toBe(28)
   })
+
+  // ── hz:5b427945:D4 · un recuento deja lo que se contó ──────────────────────
+  describe.each(deCadaUno)('recuento de %s', (_n, crear) => {
+    const recuento = (contado: number, vio: number) => ({ type: 'COUNT', quantity: contado - vio, expectedStock: vio })
+
+    it('nadie lo movió: queda en lo contado', async () => {
+      const a = await crear()
+      expect((await ajustar(a, recuento(17, 20))).status).toBe(200)
+      expect(await a.existencia()).toBe(17)
+    })
+
+    it('🔴 se vendió algo después de abrir la pantalla: no escribe nada y dice cuánto hay; con eso, queda en lo contado', async () => {
+      const a = await crear()
+      const llave = randomUUID()
+      await ajustar(a, { type: 'ADJUSTMENT', quantity: -3 })
+
+      const r = await ajustar(a, recuento(17, 20), { llave })
+      expect([r.status, r.body.code, r.body.details]).toEqual([409, 'STOCK_CHANGED_SINCE_SEEN', { itemName: a.nombre, currentStock: 17 }])
+      expect(await a.existencia()).toBe(17)
+
+      // «Dejar en 17», con la misma llave de la ventana; repetirlo (respuesta perdida) tampoco mueve nada.
+      for (const _ of [1, 2]) expect((await ajustar(a, recuento(17, 17), { llave })).status).toBe(200)
+      expect(await a.existencia()).toBe(17)
+    })
+
+    it('ya no alcanza porque se vendió casi todo: dice que cambió, no «No alcanza»', async () => {
+      const a = await crear()
+      await ajustar(a, { type: 'ADJUSTMENT', quantity: -18 })
+      const r = await ajustar(a, recuento(5, 20))
+      expect([r.status, r.body.code, r.body.details?.currentStock]).toEqual([409, 'STOCK_CHANGED_SINCE_SEEN', 2])
+    })
+
+    it.each([17, 23])(
+      '🔴 en el mismo instante que una salida (contó %i): si se guarda, partió de lo que vio; si no, no movió nada',
+      async contado => {
+        for (let i = 0; i < 6; i++) {
+          const a = await crear()
+          const [r, salida] = await Promise.all([ajustar(a, recuento(contado, 20)), ajustar(a, { type: 'ADJUSTMENT', quantity: -4 })])
+          expect(salida.status).toBe(200)
+          expect([200, 409]).toContain(r.status)
+          expect(await a.existencia()).toBe(r.status === 200 ? contado - 4 : 16)
+          const conteo =
+            a.ruta === 'products'
+              ? await prisma.inventoryMovement.findFirst({
+                  where: { inventory: { productId: a.id }, type: 'COUNT' },
+                  orderBy: { createdAt: 'asc' },
+                })
+              : await prisma.rawMaterialMovement.findFirst({ where: { rawMaterialId: a.id, type: 'COUNT' }, orderBy: { createdAt: 'asc' } })
+          expect(conteo ? conteo.previousStock.toNumber() : null).toBe(r.status === 200 ? 20 : null)
+        }
+      },
+    )
+  })
+
+  it('🔴 una entrada de producto con costo 0 (regalo) se guarda en $0 y no pisa el costo del producto (hz:5b427945:D3)', async () => {
+    const a = await producto()
+    await prisma.product.update({ where: { id: a.id }, data: { cost: N(12) } })
+    expect((await ajustar(a, nueva({ type: 'PURCHASE', quantity: 5, unitCost: 0 }))).status).toBe(200)
+    const movimiento = await prisma.inventoryMovement.findFirstOrThrow({ where: { inventory: { productId: a.id }, type: 'PURCHASE' } })
+    const { cost } = await prisma.product.findUniqueOrThrow({ where: { id: a.id } })
+    expect([await a.existencia(), movimiento.unitCost?.toNumber(), cost?.toNumber()]).toEqual([25, 0, 12])
+    expect((await ajustar(a, nueva({ type: 'PURCHASE', quantity: 5, unitCost: -1 }))).status).toBe(400)
+  })
 })
