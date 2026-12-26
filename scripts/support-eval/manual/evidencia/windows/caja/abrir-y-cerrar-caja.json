@@ -1,8 +1,8 @@
 {
   "pagina": "windows/caja/abrir-y-cerrar-caja",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "ce0fe7368e22dc457224618b912ecbf12ba61434",
-  "version": "develop en ce0fe7368 (sale en 2.25.88 o después)",
+  "sourceRef": "84ccd3d80a427b43337a6a3ff3bc322b6240e13a",
+  "version": "develop en 84ccd3d80 (sale en 2.25.88 o después)",
   "pasos": [
     {
       "paso": 1,
@@ -31,7 +31,7 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 922,
+      "linea": 925,
       "cita": "\"Abrir caja\","
     },
     {
@@ -49,19 +49,19 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 1150,
+      "linea": 1153,
       "cita": "text = if (isPrintingCorte) \"Imprimiendo…\" else \"Corte parcial\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 866,
+      "linea": 869,
       "cita": "onPrintPartial = { showPartialReport = true },"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 1171,
+      "linea": 1174,
       "cita": "text = \"Cerrar caja\","
     },
     {
@@ -109,13 +109,13 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
-      "linea": 196,
+      "linea": 200,
       "cita": "text = if (isPartial) \"Corte parcial\" else \"Corte de caja\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
-      "linea": 594,
+      "linea": 610,
       "cita": "text = if (isPrinting) \"Imprimiendo…\" else \"Imprimir corte\","
     },
     {
@@ -162,22 +162,22 @@
     {
       "afirmacion": "La apertura se guarda en Room y en la cola del cajón ANTES de tocar la red",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
-      "linea": 2576
+      "linea": 2583
     },
     {
       "afirmacion": "Texto «Caja abierta sin conexión: se sincronizará al recuperar la red»",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 1725
+      "linea": 1742
     },
     {
       "afirmacion": "El cierre se guarda y se encola antes de la red",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
-      "linea": 3553
+      "linea": 3560
     },
     {
       "afirmacion": "El corte de un cierre sin confirmar lo dice (sinConfirmar)",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 335
+      "linea": 336
     },
     {
       "afirmacion": "Texto «Sin conexión: este corte sólo cuenta lo cobrado en este aparato…»",
@@ -197,17 +197,27 @@
     {
       "afirmacion": "Sin conexión, el desglose sólo enseña el efectivo",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
-      "linea": 340
+      "linea": 346
     },
     {
       "afirmacion": "Sin internet desde el principio la hoja se abre sin el aviso: la consulta se corta a los 4 s y el botón se suelta",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 495
+      "linea": 498
     },
     {
       "afirmacion": "Cerrar caja: con internet malo la hoja espera 8 s como mucho; el cierre sigue solo y la diferencia se confirma después",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
-      "linea": 4031
+      "linea": 4038
+    },
+    {
+      "afirmacion": "Si el servidor no aceptó el cierre, el corte lo dice y pide «Ya lo vi» y cerrarla otra vez",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt",
+      "linea": 59
+    },
+    {
+      "afirmacion": "Abierta y cerrada sin internet con otra caja ya abierta: el corte dice «Esta caja nunca quedó registrada» y sus ventas en efectivo van a la otra",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt",
+      "linea": 76
     }
   ],
   "rutas": [
@@ -229,12 +239,12 @@
     {
       "ruta": "Corte que cuadra con el banco: «Lo deposita Avoqado»",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt",
-      "linea": 103
+      "linea": 138
     },
     {
       "ruta": "Corte que cuadra con el banco: «Otras formas de pago»",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt",
-      "linea": 104
+      "linea": 139
     },
     {
       "ruta": "«Caja» y «Cierre del día» en Más: puedeOperarCajon = casilla cash-drawer:pos-section con ver y procesar pagos (sin lista guardada con secciones, por puesto: cajero, gerente, administrador, dueño)",
@@ -264,7 +274,7 @@
     {
       "ruta": "Si ya cobraste antes de abrir: el importe se pone al día solo cada 5 s",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 501
+      "linea": 504
     },
     {
       "ruta": "Cerrar caja: «Guardando el cierre…» y la hoja no se quita mientras guarda",
