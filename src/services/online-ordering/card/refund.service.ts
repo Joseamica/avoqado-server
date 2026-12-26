@@ -54,7 +54,7 @@ import { abonarSaldoAFavorEnTx } from '@/services/giftCards/giftCardLedger'
 import { GiftCardError } from '@/services/giftCards/giftCardErrors'
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
 import { casoCerrado } from '@/services/payments/reclamoDeVenta'
-import { errorPermanenteDelIntento } from '@/services/payments/errorPermanenteDeStripe'
+import { EL_CLIENTE_RECLAMO, errorPermanenteDelIntento } from '@/services/payments/errorPermanenteDeStripe'
 import { getProvider } from '@/services/payments/provider-registry'
 import { fromStripeAmount, toStripeAmount } from '@/services/payments/providers/money'
 import type {
@@ -310,8 +310,6 @@ async function terminarSinDevolver(
 
 /** `lastError` de una liga que no se re-envió porque el negocio ya la había reembolsado en su Stripe. */
 const YA_HECHO_EN_STRIPE = 'reembolsado directo en Stripe mientras no llegaba'
-/** `failure_reason` de Stripe: seguía en camino cuando el cliente reclamó el cobro a su banco. */
-const EL_CLIENTE_RECLAMO = 'charge_for_pending_refund_disputed'
 
 /** Campana al dueño y a los gerentes, sin esperarla y sin tumbar nada si falla. Con enlace al pago (una liga) o al pedido. */
 function avisarAlNegocio(row: Row, title: string, message: string, orderId?: string): void {
