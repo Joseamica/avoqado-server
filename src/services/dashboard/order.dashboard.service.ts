@@ -144,6 +144,11 @@ export interface OrderListOptions {
    * página (`paginated-v1`); el listado legado (hasta 10,000) y los demás llamadores no pagan la consulta extra.
    */
   conFactura?: boolean
+  /**
+   * Lo que sigue después de la última venta que ya se tiene (`construirWhereKeyset`); con él, `page` no salta filas. Por número de
+   * página, una venta que entra mientras el dueño baja recorría a las demás: se repetían o no salían (hz:15ec4b14:D2).
+   */
+  despuesDe?: Prisma.OrderWhereInput
 }
 
 export async function getOrders(
@@ -157,8 +162,7 @@ export async function getOrders(
     throw new NotFoundError('El ID de la sucursal es requerido')
   }
 
-  const skip = (page - 1) * pageSize
-  const take = pageSize
+  const skip = options.despuesDe ? 0 : (page - 1) * pageSize
 
   // La cláusula 'where' es la MISMA para el listado, el conteo, el export y el resumen
   // (orderSummary.dashboard.service.ts espeja sus predicados en SQL).
@@ -166,7 +170,7 @@ export async function getOrders(
 
   const [orders, total] = await prisma.$transaction([
     prisma.order.findMany({
-      where: whereClause,
+      where: options.despuesDe ? { AND: [whereClause, options.despuesDe] } : whereClause,
       // Incluimos relaciones para obtener datos como el nombre del mesero y la mesa
       include: {
         createdBy: { select: STAFF_PUBLIC_SELECT }, // Quien creó la orden (equivale al mesero)
@@ -210,15 +214,20 @@ export async function getOrders(
         // una venta trae una o dos (con sustitución).
         ...(options.conFactura ? { cfdis: { where: FACTURAS_QUE_CUENTAN_DE_LA_VENTA, select: CAMPOS_DE_LA_REGLA } } : {}),
       },
-      // Desempate por id: con el tope de 100 el cliente pagina de verdad (ver payment.dashboard.service).
-      orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+      // Por la fecha que enseña la lista, como Pagos y el archivo: no cambia, así que una venta no se mueve de lugar mientras se baja
+      // (por última modificación, sí). Desempate por id: con el tope de 100 el cliente pagina de verdad (ver payment.dashboard.service).
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       skip,
-      take,
+      take: pageSize + 1, // una de más: dice si hay más sin otra consulta
     }),
     prisma.order.count({
       where: whereClause,
     }),
   ])
+
+  const hayMas = orders.length > pageSize
+  if (hayMas) orders.pop()
+  const ultima = orders.at(-1)
 
   return {
     // 🔴 ADITIVO: la fila sale igual que siempre MÁS `refundState`/`refundedAmount` (y, sólo con `conFactura`, `facturada` y
@@ -239,6 +248,7 @@ export async function getOrders(
       page,
       pageSize,
       pageCount: Math.ceil(total / pageSize),
+      nextCursor: hayMas && ultima ? `${ultima.createdAt.toISOString()}_${ultima.id}` : null,
     },
   }
 }
