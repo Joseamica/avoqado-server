@@ -225,6 +225,7 @@ describe('updateVenueSettings — la pregunta del dueño (Pro)', () => {
     await expect(updateVenueSettings('v1', { reviewQuestion: 'Hola' } as any)).rejects.toMatchObject({
       statusCode: 403,
       code: 'REVIEW_QUESTION_REQUIRES_PRO',
+      message: 'Escribir tu propia pregunta es parte del plan Pro.',
     })
     expect(mockedPrisma.venueSettings.upsert).not.toHaveBeenCalled()
   })

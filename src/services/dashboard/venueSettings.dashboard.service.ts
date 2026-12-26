@@ -195,7 +195,14 @@ export async function updateVenueSettings(
 
   // La pregunta del dueño es de Pro (founder, 25-dic-2026). Quitarla se puede siempre, también después de bajar de plan.
   if (updates.reviewQuestion && !(await venueHasFeatureAccess(venueId, 'GOOGLE_REVIEW_REDIRECT'))) {
-    throw new ForbiddenError('Escribir tu propia pregunta es parte del plan Pro.', 'REVIEW_QUESTION_REQUIRES_PRO')
+    throw new ForbiddenError(
+      await fraseDelCandado('GOOGLE_REVIEW_REDIRECT', venueId, {
+        conPlan: plan => `Escribir tu propia pregunta es parte del plan ${plan}.`,
+        retirada: 'Escribir tu propia pregunta ya no se incluye en los planes.',
+        escribenos: 'Escribir tu propia pregunta no viene en tu plan. Escríbenos para agregarla.',
+      }),
+      'REVIEW_QUESTION_REQUIRES_PRO',
+    )
   }
 
   // Prepare create data with defaults

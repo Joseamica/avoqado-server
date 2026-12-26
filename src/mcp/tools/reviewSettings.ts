@@ -23,7 +23,7 @@ export function registerReviewSettingsTools(server: McpServer, scope: McpScope):
 
   server.tool(
     'configure_reviews',
-    'Consulta o cambia lo que se le pregunta al cliente cuando ya pagó: la pregunta del negocio (hasta 60 caracteres; sale en la segunda pantalla de la caja y en el ticket digital, no en la terminal) y su liga de Google, a donde el ticket manda a quien califica con 5 estrellas. Las dos son del plan Pro; quitarlas se puede siempre. Sin question ni googleReviewLink, sólo consulta. Texto vacío quita el valor: sin pregunta propia sale la de fábrica y sin liga no se manda a Google. Requiere permiso para editar la sucursal y, para cambiar, conexión con escritura. Primero muestra actual → nuevo; sólo tras confirmación expresa del operador repite confirmationArguments con confirm:true y el confirmationToken firmado.',
+    'Consulta o cambia lo que se le pregunta al cliente cuando ya pagó: la pregunta del negocio (hasta 60 caracteres; sale en la segunda pantalla de la caja y en el ticket digital, no en la terminal) y su liga de Google, a donde el ticket manda a quien califica con 5 estrellas. Las dos dependen del plan del negocio; quitarlas se puede siempre. Sin question ni googleReviewLink, sólo consulta. Texto vacío quita el valor: sin pregunta propia sale la de fábrica y sin liga no se manda a Google. Requiere permiso para editar la sucursal y, para cambiar, conexión con escritura. Primero muestra actual → nuevo; sólo tras confirmación expresa del operador repite confirmationArguments con confirm:true y el confirmationToken firmado.',
     {
       venueId: z
         .string({ required_error: 'Indica la sucursal', invalid_type_error: 'La sucursal debe ser texto' })
