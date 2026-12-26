@@ -15,6 +15,7 @@ import {
   MOTIVO_SESION_VENCIDA,
   registrarCobroDelDeposito,
   resolverAlertaSiYaSeDevolvio,
+  vencerDepositoSinPagar,
 } from '@/services/payments/cobroDelDeposito'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { avisarCitaConfirmada } from '@/services/reservation/avisoDeCitaConfirmada'
@@ -450,24 +451,8 @@ async function processCheckoutExpired(event: VerifiedWebhookEvent) {
         },
       })
 
-      const updated = await tx.reservation.updateMany({
-        where: {
-          checkoutSessionId: session.id,
-          depositStatus: 'PENDING',
-          depositRequestedAt: null,
-          // D20 0b (Codex 0-r2 #1): una reserva que una persona ya canceló conserva quién la canceló; sólo vence su depósito.
-          status: { not: ReservationStatus.CANCELLED },
-        },
-        data: {
-          status: ReservationStatus.CANCELLED,
-          cancelledAt: new Date(),
-          cancelledBy: 'SYSTEM',
-          cancellationReason: MOTIVO_SESION_VENCIDA,
-          depositStatus: 'EXPIRED',
-        },
-      })
-
-      if (updated.count === 1) return
+      const vencida = await vencerDepositoSinPagar(tx, { checkoutSessionId: session.id }, MOTIVO_SESION_VENCIDA)
+      if (vencida.canceladas + vencida.soloSuDeposito > 0) return
 
       // hz:0e9fdf20:D1: el anticipo lo pidió el personal ⇒ la cita no se cancela por no pagarlo: sólo se suelta la liga y sigue pendiente.
       const pedidoPorElPersonal = await tx.reservation.updateMany({
