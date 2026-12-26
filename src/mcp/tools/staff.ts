@@ -431,7 +431,9 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
       revision: z
         .string()
         .optional()
-        .describe('The revision shown in the preview, required with confirm:true. If the break changed meanwhile, nothing is written'),
+        .describe(
+          'The revision shown in the preview, required with confirm:true. If the break changed meanwhile, nothing is written; with other times than the previewed ones you get a new preview',
+        ),
     },
     async ({ venueId, timeEntryId, breakId, start, end, remove, reason, confirm, revision }) => {
       const where = guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
@@ -461,10 +463,13 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
       const fin = end ? horas.fechas[horas.fechas.length - 1].toJSDate() : b.endTime
       if (!remove && !fin) return text({ ok: false, error: 'Ese descanso sigue sin terminar: di a qué hora terminó (end).' })
 
-      const vista = b.updatedAt.toISOString()
+      // La versión que se enseñó y lo que se pidió: confirmar otra hora, o quitarlo, con la vista de otra cosa la enseña otra vez.
+      const pedido = remove ? 'quitar' : `${start ?? ''}/${end ?? ''}`
+      const vista = `${b.updatedAt.toISOString()}|${pedido}`
       // Se escribe contra lo que se confirmó, no contra lo de ahora: el servicio dice si ya estaba hecho o si cambió.
-      const visto = new Date(revision ?? '')
-      if (!confirm || Number.isNaN(+visto)) {
+      const [version, aprobado] = (revision ?? '').split('|')
+      const visto = new Date(version)
+      if (!confirm || aprobado !== pedido || Number.isNaN(+visto)) {
         const nombre = `${b.timeEntry.staff.firstName} ${b.timeEntry.staff.lastName}`.trim()
         const f = (d: Date | null) => (d ? DateTime.fromJSDate(d, { zone }).toFormat('dd/MM/yyyy HH:mm') : 'sin terminar')
         const antes = b.endTime ? `${f(b.startTime)} a ${f(b.endTime)}` : `${f(b.startTime)}, sin terminar`

@@ -417,8 +417,9 @@ async function cerrarSiOlvidada(db: Db, e: EntradaAbierta, ahora: Date, disparad
     : `${NOTA_SALIDA_OLVIDADA}: no marcó salida y no tiene horario ese día; quedó en 0 horas hasta que el gerente la corrija.`
 
   const { count } = await db.timeEntry.updateMany({
-    // También el estado leído (Codex r2 #12): un descanso que empezó después de leer cambia el estado y se relee después.
-    where: { id: e.id, clockOutTime: null, status: e.status },
+    // También el estado leído (Codex r2 #12): un descanso que empezó después de leer cambia el estado y se relee después. Y la nota:
+    // al corregir un descanso ya terminado el gerente no cambia el estado, pero siempre deja la suya (hz:47a60776:D8).
+    where: { id: e.id, clockOutTime: null, status: e.status, notes: e.notes },
     data: {
       clockOutTime: salida,
       status: TimeEntryStatus.CLOCKED_OUT,

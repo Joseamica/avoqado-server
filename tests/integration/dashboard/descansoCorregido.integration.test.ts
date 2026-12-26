@@ -5,7 +5,8 @@
 import prisma from '@/utils/prismaClient'
 import { corregirDescanso } from '@/services/dashboard/descansoCorregido.service'
 import { getPayrollSummary } from '@/services/dashboard/attendancePayroll.service'
-import { corregirSalidaOlvidada } from '@/services/shared/salidaOlvidada'
+import { cerrarSalidasOlvidadasPendientes, corregirSalidaOlvidada } from '@/services/shared/salidaOlvidada'
+import { registrarSalidaDeCampo } from '@/services/tpv/campo/checadaDeCampo.service'
 import { cerrarEntrada } from '@/services/mobile/time-entry.mobile.service'
 import * as tpv from '@/services/tpv/time-entry.tpv.service'
 import { asegurarBaseDePrueba, borrarMundoComisiones, crearMundoComisiones, MundoComisiones } from '../commission/_mundoComisiones'
@@ -80,7 +81,7 @@ describe('turno cerrado', () => {
 
     expect(r).toEqual({ timeEntryId: e.id, totalHours: 8.5, breakMinutes: 30, repetida: false })
     const quedo = await leer(e.id)
-    expect(quedo).toMatchObject({ status: 'CLOCKED_OUT', breakMinutes: 30, editedBy: m.owner, clockOutTime: cdmx('18:00') })
+    expect(quedo).toMatchObject({ status: 'CLOCKED_OUT', breakMinutes: 30, clockOutTime: cdmx('18:00') })
     expect(Number(quedo.totalHours)).toBe(8.5)
     expect(quedo.breaks).toMatchObject([{ startTime: cdmx('14:00'), endTime: cdmx('14:30') }])
     expect(quedo.notes).toBe('Descanso corregido por owner QA el 15/12/2026: 14:00 a 14:30 (antes 14:00 a 18:00). Olvidó terminarlo')
@@ -285,6 +286,62 @@ describe('lo que otros escriben después no deshace la corrección', () => {
     } as never)
     expect(r.totalHours).toBe(9)
     expect((await leer(e.id)).breaks[0].endTime).toEqual(cdmx('18:00'))
+  })
+
+  const salidaDelCelular = (e: { id: string }, h: string, llave: string) =>
+    registrarSalidaDeCampo(
+      { staffId: m.ana, venueId: m.venueId } as never,
+      { timeEntryId: e.id, llave, ocurrioAt: cdmx(h).toISOString(), origenHora: 'RELOJ_ANCLADO' } as never,
+      AHORA,
+    )
+
+  it('🔴 corregir un descanso no es corregir la salida: el celular repite la suya y no le dicen que «no se usó»', async () => {
+    const e = await jornada([OLVIDADO], { clockOutTime: null, status: 'CLOCKED_IN', totalHours: null, breakMinutes: 0 })
+    await corregir(e, [cdmx('14:00'), cdmx('14:30')])
+    expect(await salidaDelCelular(e, '18:00', 'llave-salida-1')).toMatchObject({ repetida: false, totalHours: 8.5 })
+    expect(await salidaDelCelular(e, '18:00', 'llave-salida-1')).not.toHaveProperty('salidaNoUsada')
+    // Y con la salida ya marcada en otro aparato, la del celular se rechaza como siempre: no regresa a «Salida olvidada».
+    const otra = await jornada([OLVIDADO], {
+      clockInTime: cdmx('09:00', '2026-12-14'),
+      clockOutTime: cdmx('18:00', '2026-12-14'),
+      breaks: { create: [{ startTime: cdmx('14:00', '2026-12-14'), endTime: cdmx('18:00', '2026-12-14') }] },
+    })
+    await corregir(otra, [cdmx('14:00', '2026-12-14'), cdmx('14:30', '2026-12-14')])
+    await expect(salidaDelCelular(otra, '18:05', 'llave-salida-2')).rejects.toMatchObject({ code: 'YA_TIENE_SALIDA' })
+    expect((await leer(otra.id)).salidaOlvidada).toBe(false)
+  })
+
+  it('si la salida real fue antes del fin que puso el gerente, el descanso termina ahí: nadie descansa después de irse', async () => {
+    const e = await jornada([[cdmx('17:00'), null]], { clockOutTime: null, status: 'ON_BREAK', totalHours: null, breakMinutes: 0 })
+    await corregir(e, [cdmx('17:00'), cdmx('17:30')])
+    expect(await salidaDelCelular(e, '17:15', 'llave-salida-3')).toMatchObject({ totalHours: 8 })
+    expect((await leer(e.id)).breaks[0].endTime).toEqual(cdmx('17:15'))
+  })
+
+  it('🔴 el cierre de olvidadas ya había leído el descanso viejo y el gerente lo corrige: no guarda las horas viejas', async () => {
+    const ayer = '2026-12-14'
+    const e = await jornada([], {
+      clockInTime: cdmx('09:00', ayer),
+      clockOutTime: null,
+      status: 'CLOCKED_IN',
+      totalHours: null,
+      breakMinutes: 0,
+      breaks: { create: [{ startTime: cdmx('14:00', ayer), endTime: cdmx('15:00', ayer) }] },
+    })
+    const cierre = (alLeer: () => Promise<unknown>) =>
+      cerrarSalidasOlvidadasPendientes(AHORA, {
+        timeEntry: {
+          findMany: async (q: never) => {
+            const pagina = (await prisma.timeEntry.findMany(q)) as unknown as { id: string }[]
+            await alLeer()
+            return pagina.filter(x => x.id === e.id)
+          },
+        },
+        $transaction: (f: never) => prisma.$transaction(f),
+      } as never)
+    expect(await cierre(() => corregir(e, [cdmx('14:00', ayer), cdmx('14:30', ayer)]))).toEqual({ cerradas: 0, errores: 0 })
+    expect((await leer(e.id)).clockOutTime).toBeNull()
+    expect(await cierre(async () => null)).toEqual({ cerradas: 1, errores: 0 }) // la siguiente pasada la cierra con lo corregido
   })
 
   it('🔴 la salida automática del negocio y la corrección en el mismo instante: gane quien gane, las horas cuadran con los descansos', async () => {

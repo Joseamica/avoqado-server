@@ -138,7 +138,7 @@ export async function corregirDescanso(params: {
       data: {
         ...cerrada,
         ...(!e.clockOutTime && actual.endTime === null && { status: TimeEntryStatus.CLOCKED_IN }),
-        editedBy: actorStaffId,
+        // Sin `editedBy`: para la salida del celular dice «el gerente corrigió la SALIDA». Quién fue queda en la nota y la bitácora.
         notes: e.notes ? `${e.notes}\n${nota}` : nota,
       },
     })
