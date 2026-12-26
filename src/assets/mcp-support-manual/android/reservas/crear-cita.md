@@ -12,7 +12,8 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 34d9921851d12555a99acfda83eb5f9a06d0850f
+sourceRef: 094e738c935dfe792709d1f05b594a8602719e2a
+deviceTested: 2026-12-26
 keywords:
   - crear cita
   - agendar cita

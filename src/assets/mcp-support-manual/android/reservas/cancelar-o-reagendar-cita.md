@@ -9,7 +9,8 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 73dd321c273c87eee51568679098a5d808ae01dd
+sourceRef: 094e738c935dfe792709d1f05b594a8602719e2a
+deviceTested: 2026-12-26
 keywords:
   - cancelar cita
   - reagendar cita
