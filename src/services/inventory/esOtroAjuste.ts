@@ -1,5 +1,6 @@
-import { Prisma, type InventoryWasteReport, type MovementType, type RawMaterialMovementType } from '@prisma/client'
+import { Prisma, type MovementType } from '@prisma/client'
 import { ConflictError } from '@/errors/AppError'
+import { normalizeLegacyActivityActor } from '@/lib/activityAuditActor'
 import { zonaValida } from '@/utils/datetime'
 
 /**
@@ -16,83 +17,72 @@ import { zonaValida } from '@/utils/datetime'
 /** Medio día, como en los paquetes: cubre «no supe si quedó, lo capturo al rato». */
 const HORAS_PARA_PREGUNTAR = 12
 const desde = () => new Date(Date.now() - HORAS_PARA_PREGUNTAR * 3_600_000)
+/** De lo más nuevo a lo más viejo. Cien iguales de un artículo en medio día no pasan: el tope sólo evita una lectura abierta. */
+const RECIENTES = { orderBy: [{ createdAt: 'desc' as const }, { id: 'desc' as const }], take: 100 }
 
 export type Visto = string | null | undefined
-type Igual = { ids: string[]; createdAt: Date; createdBy: string | null }
-type Pregunta = { venueId: string; nombre: string; cantidad: Prisma.Decimal.Value; visto: Visto }
+type Igual = { id: string; createdAt: Date; createdBy: string | null }
+type Pregunta = { venueId: string; nombre: string; cantidad: Prisma.Decimal; visto: Visto }
 
-/** Lo que movió el sistema lleva de referencia el id de lo que lo movió (orden, compra, lote, reembolso, producción). */
-const DEL_SISTEMA = /^(c[a-z0-9]{24}$|(deshacer-)?produccion:)/
+const ACCION = { RawMaterial: 'STOCK_ADJUSTED', Product: 'PRODUCT_STOCK_ADJUSTED' } as const
 
-const CAMPOS = { id: true, quantity: true, previousStock: true, newStock: true, createdAt: true, createdBy: true, reference: true } as const
-type Fila = Prisma.RawMaterialMovementGetPayload<{ select: typeof CAMPOS }>
-
-export async function preguntarSiEsOtroAjuste(
+/**
+ * Pregunta si ya hay uno igual y anota éste. Cada ajuste a mano es UNA fila de la bitácora, en su misma transacción, y sólo se compara contra
+ * esas filas (`manual`). Los movimientos no sirven: una salida escribe uno por lote, su referencia la escribe la persona y un conteo del POS
+ * se ve igual (Codex código r5 #1 a #4).
+ */
+export async function anotarAjusteAMano(
   tx: Prisma.TransactionClient,
-  articulo: { rawMaterialId: string; type: RawMaterialMovementType } | { inventoryId: string; type: MovementType },
-  pregunta: Pregunta,
+  a: Pregunta & { entity: keyof typeof ACCION; entityId: string; tipo: MovementType | string; staffId?: string },
 ) {
-  const cantidad = new Prisma.Decimal(pregunta.cantidad).toDecimalPlaces(3)
-  if (pregunta.visto === undefined || cantidad.isZero()) return
-  const aMano = {
-    postingLineId: null,
-    wasteReportId: null,
-    createdAt: { gt: desde() },
-    quantity: cantidad.isNegative() ? { lt: 0 } : { gt: 0 },
+  const { venueId, entity, entityId, nombre: name, tipo: type } = a
+  const action = ACCION[entity]
+  const quantity = a.cantidad.toNumber()
+  if (a.visto !== undefined && quantity !== 0) {
+    const iguales = await tx.activityLog.findMany({
+      where: {
+        venueId,
+        entity,
+        entityId,
+        action,
+        createdAt: { gt: desde() },
+        AND: Object.entries({ manual: true, type, quantity }).map(([dato, equals]) => ({ data: { path: [dato], equals } })),
+      },
+      ...RECIENTES,
+      select: { id: true, createdAt: true, staffId: true },
+    })
+    await preguntar(
+      tx,
+      iguales.map(({ staffId: createdBy, ...i }) => ({ ...i, createdBy })),
+      a,
+    )
   }
-  // De UN artículo en medio día: el tope sólo evita que la lectura quede abierta.
-  const orden = { orderBy: [{ createdAt: 'desc' as const }, { id: 'desc' as const }], take: 500, select: CAMPOS }
-  const filas: Fila[] =
-    'rawMaterialId' in articulo
-      ? await tx.rawMaterialMovement.findMany({ where: { ...articulo, ...aMano, venueId: pregunta.venueId }, ...orden })
-      : await tx.inventoryMovement.findMany({ where: { ...articulo, ...aMano }, ...orden })
-  const iguales = ajustesDe(filas.filter(f => !DEL_SISTEMA.test(f.reference ?? '')).reverse(), cantidad)
-  await preguntar(tx, iguales, cantidad, pregunta)
+  const actor = normalizeLegacyActivityActor(a.staffId, { name, quantity, type, manual: true })
+  await tx.activityLog.create({ data: { ...actor, venueId, action, entity, entityId } })
 }
 
-/** La merma ya guarda lo declarado en UNA fila, su folio; aquí no importa cuántos lotes tocó. */
+/** La merma ya guarda lo declarado en UNA fila, su folio. */
 export async function preguntarSiEsOtraMerma(
   tx: Prisma.TransactionClient,
   articulo: Pick<Prisma.InventoryWasteReportWhereInput, 'rawMaterialId'> | Pick<Prisma.InventoryWasteReportWhereInput, 'productId'>,
-  pregunta: Pregunta,
+  { venueId, nombre, cantidad, visto }: Omit<Pregunta, 'cantidad'> & { cantidad: Prisma.Decimal.Value },
 ) {
-  if (pregunta.visto === undefined) return
-  const cantidad = new Prisma.Decimal(pregunta.cantidad)
-  const folios: Pick<InventoryWasteReport, 'id' | 'createdAt' | 'reportedByStaffId'>[] = await tx.inventoryWasteReport.findMany({
-    where: { ...articulo, venueId: pregunta.venueId, status: 'APPLIED', declaredQuantity: cantidad, createdAt: { gt: desde() } },
-    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    take: 500,
+  if (visto === undefined) return
+  const declaredQuantity = new Prisma.Decimal(cantidad)
+  const folios = await tx.inventoryWasteReport.findMany({
+    where: { ...articulo, venueId, status: 'APPLIED', declaredQuantity, createdAt: { gt: desde() } },
+    ...RECIENTES,
     select: { id: true, createdAt: true, reportedByStaffId: true },
   })
-  const iguales = folios.map(f => ({ ids: [f.id], createdAt: f.createdAt, createdBy: f.reportedByStaffId })).reverse()
-  await preguntar(tx, iguales, cantidad.neg(), pregunta)
+  const iguales = folios.map(({ reportedByStaffId: createdBy, ...f }) => ({ ...f, createdBy }))
+  await preguntar(tx, iguales, { venueId, nombre, cantidad: declaredQuantity.neg(), visto })
 }
 
-/**
- * Los ajustes que sumaron exactamente eso, del más viejo al más nuevo. Una salida de ingrediente escribe un movimiento por lote: son seguidos, de
- * la misma persona, y cada uno empieza en el saldo donde acabó el anterior.
- */
-function ajustesDe(filas: Fila[], cantidad: Prisma.Decimal): Igual[] {
-  const iguales: Igual[] = []
-  for (let i = 0; i < filas.length; i++) {
-    let suma = new Prisma.Decimal(0)
-    for (let j = i; j < filas.length && suma.abs().lt(cantidad.abs()); j++) {
-      const sigue = cantidad.isNegative() && filas[j].previousStock.equals(filas[j - 1]?.newStock ?? NaN)
-      if (j > i && !(sigue && filas[j].createdBy === filas[i].createdBy)) break
-      suma = suma.add(filas[j].quantity)
-      if (!suma.equals(cantidad)) continue
-      iguales.push({ ids: filas.slice(i, j + 1).map(f => f.id), createdAt: filas[j].createdAt, createdBy: filas[j].createdBy })
-      i = j
-    }
-  }
-  return iguales
-}
-
-async function preguntar(tx: Prisma.TransactionClient, iguales: Igual[], cantidad: Prisma.Decimal, { venueId, nombre, visto }: Pregunta) {
-  const ids = iguales.flatMap(i => i.ids)
+/** `iguales`, del más nuevo al más viejo. */
+async function preguntar(tx: Prisma.TransactionClient, iguales: Igual[], { venueId, nombre, cantidad, visto }: Pregunta) {
   const vistos = visto?.split(',') ?? []
-  if (ids.every(id => vistos.includes(id))) return
-  const ultimo = iguales[iguales.length - 1]
+  if (iguales.every(i => vistos.includes(i.id))) return
+  const [ultimo] = iguales
   const [persona, { timezone }] = await Promise.all([
     ultimo.createdBy ? tx.staff.findUnique({ where: { id: ultimo.createdBy }, select: { firstName: true, lastName: true } }) : null,
     tx.venue.findUniqueOrThrow({ where: { id: venueId }, select: { timezone: true } }),
@@ -106,7 +96,7 @@ async function preguntar(tx: Prisma.TransactionClient, iguales: Igual[], cantida
     'STOCK_ADJUST_LOOKS_REPEATED',
     {
       /** Todo lo que cuenta esta pregunta. La pantalla lo regresa tal cual con su «Sí» (`lastSeenMovementId`): no lo interpreta. */
-      lastMovementId: ids.join(),
+      lastMovementId: iguales.map(i => i.id).join(),
       itemName: nombre,
       quantity: cantidad.toNumber(),
       count: iguales.length,

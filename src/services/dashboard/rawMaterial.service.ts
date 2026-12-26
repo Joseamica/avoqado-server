@@ -33,7 +33,7 @@ import {
 import { acquireRecipeCostGraphVenueLockV1, lockRecipeCostGraphsForRawMaterialUpdateV1 } from './recipe-cost-graph-lock'
 import type { PostingFence } from '../inventory/postingFence'
 import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
-import { preguntarSiEsOtroAjuste } from '../inventory/esOtroAjuste'
+import { anotarAjusteAMano } from '../inventory/esOtroAjuste'
 import { exigirLoQueSeVio } from '../inventory/loQueSeVio'
 import { centavos } from '../inventory/importeDelLote'
 import { modoDeLotesEnTx, repetirSiCambioElModo } from '../inventory/modoDeLotes'
@@ -773,6 +773,7 @@ export async function reactivateRawMaterial(venueId: string, rawMaterialId: stri
  *
  * `regreso`: lo que regresa por un reembolso con «Reabastecer» (`restockItem`). Entra en un lote al costo con que salió por su
  * renglón (no al de hoy) y el movimiento queda ligado a la línea del vale CUSTOMER_RETURN: el costo de ventas sólo lo suma (D33).
+ * `null`: también lo regresó un reembolso, sin renglón. Sin él, es un ajuste a mano (`esOtroAjuste.ts`).
  */
 export function adjustStock(...a: Parameters<typeof ajustarUnaVez>): Promise<RawMaterial> {
   return repetirSiCambioElModo(() => ajustarUnaVez(...a))
@@ -783,7 +784,7 @@ async function ajustarUnaVez(
   rawMaterialId: string,
   data: AdjustStockDto,
   staffId?: string,
-  regreso?: RegresoDeReembolso,
+  regreso?: RegresoDeReembolso | null,
 ): Promise<RawMaterial> {
   const movementType = data.type as RawMaterialMovementType
   if (movementType === RawMaterialMovementType.TRANSFER_OUT || movementType === RawMaterialMovementType.TRANSFER_IN) {
@@ -824,16 +825,23 @@ async function ajustarUnaVez(
 
   let updatedRawMaterial: RawMaterial
 
-  const esOtro = async (tx: Prisma.TransactionClient) => {
+  // En la transacción del ajuste: pregunta «¿Es otro?» y lo anota en la bitácora.
+  const anotar = async (tx: Prisma.TransactionClient) => {
+    if (regreso !== undefined) return
     if (data.expectedStock !== undefined) {
       const fila = await tx.rawMaterial.findUnique({ where: { id: rawMaterialId }, select: { currentStock: true } })
       if (fila) exigirLoQueSeVio(rawMaterial.name, fila.currentStock, data.expectedStock)
     }
-    await preguntarSiEsOtroAjuste(
-      tx,
-      { rawMaterialId, type: movementType },
-      { venueId, nombre: rawMaterial.name, cantidad: data.quantity, visto: data.lastSeenMovementId },
-    )
+    await anotarAjusteAMano(tx, {
+      venueId,
+      staffId,
+      entity: 'RawMaterial',
+      entityId: rawMaterialId,
+      nombre: rawMaterial.name,
+      tipo: data.type,
+      cantidad: new Decimal(data.quantity),
+      visto: data.lastSeenMovementId,
+    })
   }
 
   // Handle stock deductions using FIFO
@@ -846,7 +854,7 @@ async function ajustarUnaVez(
       reference: data.reference,
       createdBy: staffId,
       alRevisar: revisar,
-      antes: esOtro,
+      antes: anotar,
     })
     // La salida ya quedó guardada: si releer falla, se contesta con lo que ella dijo. Un 500 haría que la repitieran y saliera dos veces
     // (hz:5b427945:D1, Codex código r1 #1).
@@ -890,7 +898,7 @@ async function ajustarUnaVez(
         // renglón no acreditan dos veces (D33), ni dos regresos de la misma venta pasan de su fondo (E15/E16).
         // Y toda entrada, para leer abajo la ficha vigente.
         await leerSaldoConCandado(tx, venueId, rawMaterialId)
-        await esOtro(tx)
+        await anotar(tx)
         // La venta nueva tiene una sola autoridad, su fondo; la de antes de la carga sigue con la regla de hoy.
         const credito =
           ventaDelRegreso && loadedAt && (await claseDeLaVenta(tx, { venueId, orderId: ventaDelRegreso, loadedAt })) === 'NUEVA'
@@ -1007,16 +1015,18 @@ async function ajustarUnaVez(
         lastCountAt: data.type === RawMaterialMovementType.COUNT ? new Date() : rawMaterial.lastCountAt,
       },
     })
+    await anotar(prisma)
   }
 
-  logAction({
-    staffId,
-    venueId,
-    action: 'STOCK_ADJUSTED',
-    entity: 'RawMaterial',
-    entityId: rawMaterialId,
-    data: { name: rawMaterial.name, quantity: data.quantity, type: data.type },
-  })
+  if (regreso !== undefined)
+    logAction({
+      staffId,
+      venueId,
+      action: 'STOCK_ADJUSTED',
+      entity: 'RawMaterial',
+      entityId: rawMaterialId,
+      data: { name: rawMaterial.name, quantity: data.quantity, type: data.type },
+    })
 
   // El ajuste ya quedó guardado: si el aviso falla, contestar 500 haría que lo repitieran y entrara dos veces (hz:5b427945:D1).
   try {
