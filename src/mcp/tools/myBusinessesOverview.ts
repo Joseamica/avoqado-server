@@ -36,7 +36,7 @@ function ultimaVenta({ lastSaleAt, timezone }: RenglonDeSucursal): string | null
 
 function frase(aviso: PanelAlert, sucursal: (id: string) => RenglonDeSucursal | undefined): string {
   if (aviso.type === 'MANY_NO_SALES')
-    return `${aviso.count} de las ${aviso.of} sucursales que la semana pasada ya vendían a esta hora llevan ${AVISOS.horasSinVender} horas o más sin vender. Puede ser un día feriado.`
+    return `${aviso.count} de las ${aviso.of} sucursales que en las dos semanas anteriores ya vendían a esta hora llevan ${AVISOS.horasSinVender} horas o más sin vender. Puede ser un día feriado.`
   const { name, timezone } = sucursal(aviso.venueId) ?? { name: 'Una sucursal', timezone: null }
   const desde = fechaConHora(new Date(aviso.since), timezone)
   return aviso.type === 'NO_SALES'
