@@ -11,6 +11,7 @@
  * `staffId` / `timeEntryId` sueltos porque nacieron dentro de una sesión de terminal ya
  * atada a su venue; expuestas por HTTP, ese id llega del cliente y hay que comprobarlo.
  */
+import type { Prisma } from '@prisma/client'
 import { DateTime } from 'luxon'
 
 import { BadRequestError, NotFoundError } from '../../errors/AppError'
