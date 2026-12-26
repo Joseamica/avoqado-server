@@ -11,7 +11,7 @@ import { DateTime } from 'luxon'
 
 import * as avisos from '@/services/negocios/avisosDelPanel'
 import { armarPanel, type Cifras, type PanelDeNegocios } from '@/services/negocios/panelDeNegocios.service'
-import { periodoDelPanel, type PeriodoPedido } from '@/services/negocios/periodoDelPanel'
+import { normalizarPeriodo, periodoDelPanel, type PeriodoPedido } from '@/services/negocios/periodoDelPanel'
 import * as productos from '@/services/negocios/productosDelPanel'
 import type { SucursalDelPanel } from '@/services/negocios/sucursalesDelDueno'
 import { getVentasDelInicio } from '@/services/dashboard/generalStats.dashboard.service'
@@ -179,6 +179,7 @@ describe('las sumas', () => {
         compareFrom: '2025-06-05',
         compareTo: '2025-06-05',
         compareMode: 'same_weekday',
+        timezone: MX,
       },
       organizations: expect.arrayContaining([orgA, orgB]),
       venuesTotal: 3,
@@ -236,7 +237,7 @@ describe('las sumas', () => {
   it('cada renglón es igual a getVentasDelInicio de esa sucursal', async () => {
     for (const p of [AYER, HOY, custom('2025-06-01', '2025-06-30')]) {
       const panel = await armarPanel(todas(), p, T)
-      const rango = periodoDelPanel(p, MX, T)!
+      const rango = periodoDelPanel(normalizarPeriodo(p, MX, T), MX, T)!
       for (const s of todas()) {
         for (const [lado, { desde, hasta }] of [['current', rango.actual] as const, ['compare', rango.comparado] as const]) {
           const { ventas } = await getVentasDelInicio(s.id, { fromDate: desde.toISOString(), toDate: hasta.toISOString() })
@@ -326,6 +327,28 @@ describe('zonas y monedas', () => {
       expect((await armarPanel(orden, HOY, madrugada)).period).toMatchObject({ from: '2025-06-14', compareFrom: '2025-06-07' })
     }
   })
+
+  it.each([
+    ['4:30 a. m. en CDMX, con una en Tijuana, donde el 13 todavía no acaba', TIJUANA, '2025-06-14T04:30', 13],
+    ['3:30 a. m. en CDMX, con una en Cancún, donde ya es el 14', CANCUN, '2025-06-14T03:30', 12],
+  ])(
+    '«ayer» es el mismo día en todas, el de la zona con más sucursales, venga por su nombre o por su fecha: %s',
+    async (_caso, timezone, hora, dia) => {
+      const sucursales = [await sucursal({ timezone }), await sucursal(), await sucursal()]
+      // Cada una vendió cada día su número en pesos: la cifra dice qué día se leyó.
+      for (const s of sucursales) {
+        for (const d of [5, 6, 11, 12, 13]) await venta(s, `2025-06-${String(d).padStart(2, '0')}T12:00`, d)
+      }
+      const fecha = `2025-06-${dia}`
+      for (const pedido of [AYER, custom(fecha)]) {
+        const panel = await armarPanel(sucursales, pedido, reloj(hora))
+        expect(panel.venues.map(v => [v.current!.netSales, v.compare!.netSales])).toEqual(sucursales.map(() => [dia, dia - 7]))
+        expect(panel.period).toMatchObject({ kind: 'yesterday', from: fecha, to: fecha, compareMode: 'same_weekday', timezone: MX })
+        expect(panel).not.toHaveProperty('alerts')
+        cuadra(panel)
+      }
+    },
+  )
 
   it('una zona donde el periodo no ha empezado va en ceros; si no ha empezado en ninguna, 400', async () => {
     const [mx, tijuana] = [await sucursal(), await sucursal({ timezone: TIJUANA })]

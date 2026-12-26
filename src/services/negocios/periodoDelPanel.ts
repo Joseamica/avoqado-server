@@ -1,6 +1,6 @@
 /**
  * El periodo del panel de varios negocios: qué días de negocio (4:00 → 4:00) se leen en la zona de cada sucursal, contra cuáles se
- * comparan y con qué barras se pinta. «Hoy» lo decide el SERVIDOR, zona por zona.
+ * comparan y con qué barras se pinta. «Hoy» y «ayer» los decide el SERVIDOR: hoy, zona por zona; ayer, una sola fecha para todas.
  */
 import { BadRequestError } from '@/errors/AppError'
 import { MENSAJES_DE_COMPARAR, rangoComparado } from '@/services/dashboard/salesSummaryComparar'
@@ -10,6 +10,8 @@ import { addCivilDays } from '@/utils/venueDateKeys'
 
 /** `from` y `to`: 'YYYY-MM-DD', días de negocio, los dos incluidos. */
 export type PeriodoPedido = { period: 'today' | 'yesterday' } | { period: 'custom'; from: string; to: string }
+/** El que ya se puede leer. Sólo «hoy» va sin fechas, porque cada zona lee el suyo; las demás son las mismas en todas las zonas. */
+export type PeriodoFijado = { period: 'today' } | { period: 'yesterday' | 'custom'; from: string; to: string }
 
 interface Tramo {
   desde: Date
@@ -23,15 +25,14 @@ export interface RangoDeZona {
   untilSameTime: boolean
 }
 
-function diasPedidos(p: PeriodoPedido, zona: string, T: Date): { from: string; to: string } {
-  if (p.period === 'custom') return p
+function diasPedidos(p: PeriodoFijado, zona: string, T: Date): { from: string; to: string } {
+  if (p.period !== 'today') return p
   const hoy = hoyDeNegocio(zona, T)
-  const dia = p.period === 'today' ? hoy : addCivilDays(hoy, -1)
-  return { from: dia, to: dia }
+  return { from: hoy, to: hoy }
 }
 
 /** `null` si el periodo todavía no empieza en esa zona. Un día suelto va contra el mismo día de la semana pasada. */
-export function periodoDelPanel(p: PeriodoPedido, zona: string, T: Date): RangoDeZona | null {
+export function periodoDelPanel(p: PeriodoFijado, zona: string, T: Date): RangoDeZona | null {
   const { from, to } = diasPedidos(p, zona, T)
   const inicio = inicioDelDiaDeNegocio(from, zona).toISOString()
   const fin = finDelDiaDeNegocio(to, zona).toISOString()
@@ -44,17 +45,19 @@ export function periodoDelPanel(p: PeriodoPedido, zona: string, T: Date): RangoD
   return { zona, actual: tramo(rango.base), comparado: tramo(rango.comparado), untilSameTime: rango.untilSameTime }
 }
 
-/** Un `custom` que es sólo el día de hoy es `today`, y uno que es sólo ayer, `yesterday`. */
-export function normalizarPeriodo(p: PeriodoPedido, zona: string, T: Date): PeriodoPedido {
-  if (p.period !== 'custom' || p.from !== p.to) return p
+/** Un `custom` que es sólo el día de hoy es `today`, y uno que es sólo ayer, `yesterday`. Qué fecha es ayer lo dice `zona`, la principal. */
+export function normalizarPeriodo(p: PeriodoPedido, zona: string, T: Date): PeriodoFijado {
   const hoy = hoyDeNegocio(zona, T)
-  if (p.from === hoy) return { period: 'today' }
-  return p.from === addCivilDays(hoy, -1) ? { period: 'yesterday' } : p
+  const ayer = addCivilDays(hoy, -1)
+  const esSolo = (dia: string) => p.period === 'custom' && p.from === dia && p.to === dia
+  if (p.period === 'today' || esSolo(hoy)) return { period: 'today' }
+  if (p.period === 'yesterday' || esSolo(ayer)) return { period: 'yesterday', from: ayer, to: ayer }
+  return p
 }
 
 /** Un día, por hora; hasta 62, por día; más, por mes. */
-export function cubetaDe(p: PeriodoPedido): Cubeta {
-  if (p.period !== 'custom' || p.from === p.to) return 'hour'
+export function cubetaDe(p: PeriodoFijado): Cubeta {
+  if (p.period === 'today' || p.from === p.to) return 'hour'
   return p.to < addCivilDays(p.from, 62) ? 'day' : 'month'
 }
 

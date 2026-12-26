@@ -6,7 +6,7 @@ import { DateTime } from 'luxon'
 
 import { BadRequestError } from '@/errors/AppError'
 import { OPCIONES_DE_COMPARAR } from '@/services/dashboard/salesSummaryComparar'
-import { barrasDe, cubetaDe, normalizarPeriodo, periodoDelPanel, type PeriodoPedido } from '@/services/negocios/periodoDelPanel'
+import { barrasDe, cubetaDe, normalizarPeriodo, periodoDelPanel, type PeriodoFijado } from '@/services/negocios/periodoDelPanel'
 
 const MX = 'America/Mexico_City'
 const TIJUANA = 'America/Tijuana'
@@ -14,10 +14,10 @@ const CANCUN = 'America/Cancun'
 
 const reloj = (s: string, zona = MX) => DateTime.fromISO(s, { zone: zona }).toJSDate()
 const VIERNES_1620 = reloj('2026-12-04T16:20')
-const custom = (from: string, to = from): PeriodoPedido => ({ period: 'custom', from, to })
+const custom = (from: string, to = from) => ({ period: 'custom' as const, from, to })
 
 /** El rango en el reloj de su zona. */
-function leido(p: PeriodoPedido, T: Date, zona = MX) {
+function leido(p: PeriodoFijado, T: Date, zona = MX) {
   const r = periodoDelPanel(p, zona, T)
   if (!r) return null
   const tramo = ({ desde, hasta }: { desde: Date; hasta: Date }) =>
@@ -49,7 +49,7 @@ it('un día suelto que ya terminó se compara completo con el mismo día de la s
     comparado: '2026-11-26 04:00:00 → 2026-11-27 03:59:59',
     untilSameTime: false,
   }
-  expect(leido({ period: 'yesterday' }, VIERNES_1620)).toEqual(jueves)
+  expect(leido(normalizarPeriodo({ period: 'yesterday' }, MX, VIERNES_1620), VIERNES_1620)).toEqual(jueves)
   expect(leido(custom('2026-12-03'), VIERNES_1620)).toEqual(jueves)
 })
 
@@ -70,7 +70,21 @@ it('Tijuana y Cancún en el mismo instante pueden tener días distintos', () => 
   const T = reloj('2026-12-05T04:30', CANCUN) // 1:30 en Tijuana
   expect(leido({ period: 'today' }, T, CANCUN)?.actual).toBe('2026-12-05 04:00:00 → 2026-12-05 04:30:00')
   expect(leido({ period: 'today' }, T, TIJUANA)?.actual).toBe('2026-12-04 04:00:00 → 2026-12-05 01:30:00')
-  expect(leido({ period: 'yesterday' }, T, TIJUANA)?.actual).toBe('2026-12-03 04:00:00 → 2026-12-04 03:59:59')
+})
+
+it.each([
+  ['a las 4:30 a. m. en CDMX, donde en Tijuana el 25 todavía no acaba', '2026-12-26T04:30', TIJUANA, '2026-12-25'],
+  ['a las 3:30 a. m. en CDMX, donde en Cancún ya es el 26', '2026-12-26T03:30', CANCUN, '2026-12-24'],
+])('«ayer» es la fecha de la zona principal, la misma en todas: %s', (_caso, hora, otra, ayer) => {
+  const T = reloj(hora)
+  for (const pedido of [{ period: 'yesterday' } as const, custom(ayer)]) {
+    const fijado = normalizarPeriodo(pedido, MX, T)
+    expect(fijado).toEqual({ period: 'yesterday', from: ayer, to: ayer })
+    expect([MX, otra].map(zona => leido(fijado, T, zona)!.actual.slice(0, 16))).toEqual([`${ayer} 04:00`, `${ayer} 04:00`])
+  }
+  // «Hoy» no: cada zona lee el suyo.
+  const hoy = normalizarPeriodo({ period: 'today' }, MX, T)
+  expect(leido(hoy, T)!.actual.slice(0, 10)).not.toBe(leido(hoy, T, otra)!.actual.slice(0, 10))
 })
 
 it('367 días o al revés: BadRequestError', () => {
@@ -87,17 +101,17 @@ it('lunes 4:30 en CDMX, semana en curso: la zona de Tijuana todavía no empieza 
   expect(leido(semana, T, TIJUANA)).toBeNull()
 })
 
-it('custom de sólo hoy se vuelve today; de sólo ayer, yesterday', () => {
+it('custom de sólo hoy se vuelve today; de sólo ayer, yesterday con su fecha', () => {
   expect(normalizarPeriodo(custom('2026-12-04'), MX, VIERNES_1620)).toEqual({ period: 'today' })
-  expect(normalizarPeriodo(custom('2026-12-03'), MX, VIERNES_1620)).toEqual({ period: 'yesterday' })
+  expect(normalizarPeriodo(custom('2026-12-03'), MX, VIERNES_1620)).toEqual({ ...custom('2026-12-03'), period: 'yesterday' })
   // A la 1:30 a. m. del 5 todavía es el día de negocio del 4.
   expect(normalizarPeriodo(custom('2026-12-04'), MX, reloj('2026-12-05T01:30'))).toEqual({ period: 'today' })
-  for (const igual of [custom('2026-12-02'), custom('2026-12-03', '2026-12-04'), { period: 'yesterday' } as const]) {
+  for (const igual of [custom('2026-12-02'), custom('2026-12-03', '2026-12-04'), { period: 'today' } as const]) {
     expect(normalizarPeriodo(igual, MX, VIERNES_1620)).toEqual(igual)
   }
 })
 
-const barras = (p: PeriodoPedido, T = VIERNES_1620, zonas = [MX]) =>
+const barras = (p: PeriodoFijado, T = VIERNES_1620, zonas = [MX]) =>
   barrasDe(
     zonas.map(z => periodoDelPanel(p, z, T)!),
     cubetaDe(p),

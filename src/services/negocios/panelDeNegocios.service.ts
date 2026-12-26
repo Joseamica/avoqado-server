@@ -71,6 +71,8 @@ export interface PanelDeNegocios {
     compareFrom: string
     compareTo: string
     compareMode: 'same_weekday' | 'previous_period'
+    /** La zona de esas fechas. */
+    timezone: string
   }
   /** Uno por moneda; `null` si no se leyó ninguna sucursal de esa moneda. */
   totals: { currency: string; current: Cifras | null; compare: Cifras | null }[]
@@ -191,7 +193,7 @@ export async function armarPanel(sucursales: SucursalDelPanel[], p: PeriodoPedid
     if (!porZona.has(s.timezone)) porZona.set(s.timezone, [])
     porZona.get(s.timezone)!.push(s.id)
   }
-  // Primero la zona con más sucursales: decide si las fechas pedidas son «hoy», y sus fechas son las que se enseñan.
+  // Primero la zona con más sucursales: decide si las fechas pedidas son «hoy» y qué fecha es «ayer», y sus fechas son las que se enseñan.
   const zonas = [...porZona].sort((a, b) => b[1].length - a[1].length).map(([zona]) => zona)
   if (zonas.length === 0) zonas.push(zonaDelCalculo(null))
 
@@ -284,6 +286,7 @@ export async function armarPanel(sucursales: SucursalDelPanel[], p: PeriodoPedid
       compareFrom: dia(principal.comparado.desde),
       compareTo: dia(principal.comparado.hasta),
       compareMode: periodo.period === 'custom' && periodo.from !== periodo.to ? 'previous_period' : 'same_weekday',
+      timezone: principal.zona,
     },
     totals,
     series,
