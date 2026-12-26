@@ -5,6 +5,7 @@ import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { text } from '../respond'
+import { isWholeCents } from '@/services/product-variants/variantNaming'
 import { auditMcpWrite } from '../audit'
 import { createPaymentLink, updatePaymentLink } from '@/services/dashboard/paymentLink.service'
 import { paymentLinkDiscountInput } from '@/schemas/dashboard/paymentLink.schema'
@@ -183,6 +184,7 @@ export function registerPaymentLinkTools(server: McpServer, scope: McpScope) {
       amount: z
         .number()
         .positive()
+        .refine(isWholeCents, 'Hasta 2 decimales')
         .optional()
         .describe('Fixed amount to charge in PESOS (e.g. 150.50); omit for an OPEN amount the payer chooses'),
       purpose: z.enum(['payment', 'donation']).optional().describe("'payment' (default) or 'donation'"),
@@ -344,7 +346,7 @@ export function registerPaymentLinkTools(server: McpServer, scope: McpScope) {
       venueId: z.string(),
       customerId: z.string().cuid('ID de cliente inválido'),
       title: z.string().min(1).max(100),
-      amount: z.number().positive().optional().describe('Amount in PESOS; omit for open amount'),
+      amount: z.number().positive().refine(isWholeCents, 'Hasta 2 decimales').optional().describe('Amount in PESOS; omit for open amount'),
       purpose: z.enum(['payment', 'donation']).optional(),
       description: z.string().max(400).optional(),
       currency: z.string().optional(),
@@ -471,25 +473,27 @@ export function registerPaymentLinkTools(server: McpServer, scope: McpScope) {
       const where = guard.venueFilter(venueId)
       guard.requirePermission('payment-link:update', venueId)
       guard.requirePermission('customers:read', venueId)
-      if (!confirm) {
-        const link = await prisma.paymentLink.findFirst({
-          where: { ...where, id: linkId },
-          select: { id: true, title: true, customerId: true, status: true, isReusable: true },
-        })
-        if (!link) return text({ ok: false, error: 'Liga de pago no encontrada' })
-        if (link.customerId && link.customerId !== customerId)
-          return text({ ok: false, error: 'Esta liga ya tiene un cliente y no se puede cambiar' })
-        const customer = await prisma.customer.findFirst({
-          where: { ...where, id: customerId, active: true },
-          select: { id: true, firstName: true, lastName: true, email: true, phone: true },
-        })
-        if (!customer) return text({ ok: false, error: 'El cliente no existe, está inactivo o no pertenece al negocio' })
+      const link = await prisma.paymentLink.findFirst({
+        where: { ...where, id: linkId },
+        select: { id: true, title: true, customerId: true, status: true, isReusable: true },
+      })
+      if (!link) return text({ ok: false, error: 'Liga de pago no encontrada' })
+      if (link.customerId && link.customerId !== customerId)
+        return text({ ok: false, error: 'Esta liga ya tiene un cliente y no se puede cambiar' })
+      const customer = await prisma.customer.findFirst({
+        where: { ...where, id: customerId, active: true },
+        select: { id: true, firstName: true, lastName: true, email: true, phone: true },
+      })
+      if (!customer) return text({ ok: false, error: 'El cliente no existe, está inactivo o no pertenece al negocio' })
+      // No se puede quitar después: si la liga ya es otra cosa (p. ej. reutilizable), sus pagos caerían en esta ficha (Codex r10 #2).
+      const otro = cayoEnOtro([link.title, link.status, link.isReusable, customer.id])
+      if (otro) return otro
+      if (!confirm)
         return text({
           requiresConfirmation: true,
           preview: { venueId, linkId, title: link.title, status: link.status, isReusable: link.isReusable, customer },
           message: 'Confirma agregar el cliente. Contará para los pagos que empiecen después; no se podrá cambiar.',
         })
-      }
       try {
         const link = await updatePaymentLink(venueId, linkId, { customerId }, scope.staffId, () =>
           auditMcpWrite(scope, {

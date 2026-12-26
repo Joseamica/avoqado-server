@@ -17,6 +17,7 @@ import {
 import { MODIFIER_SKU_FORMAT_MESSAGE, MODIFIER_SKU_MAX, SKU_REGEX } from '@/schemas/dashboard/menu.schema'
 import { aceptaPrecioCero } from '@/services/dashboard/quantityInventoryRow'
 import { auditMcpWrite } from '../audit'
+import { isWholeCents } from '@/services/product-variants/variantNaming'
 import { AREA_MAX } from '@/services/menus/areaDeReportes'
 import { planGateMessage } from '../planGate'
 import { ProductType, type IvaTratamiento } from '@prisma/client'
@@ -214,6 +215,7 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
       price: z
         .number()
         .nonnegative()
+        .refine(isWholeCents, 'Hasta 2 decimales')
         .describe('New price in major units (e.g. 120 for $120.00). 0 = free, only for a class or a bookable service'),
       resolvedProductId: z.string().optional().describe('ID exacto devuelto por la vista previa'),
       expectedSourceFingerprint: z.string().optional().describe('Huella exacta devuelta por la vista previa'),

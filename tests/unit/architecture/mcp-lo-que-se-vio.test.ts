@@ -59,8 +59,8 @@ it('avisan de una repetición sólo las que hacen daño al repetirse', () => {
   ])
 })
 
-it('lo que se deja fuera por ser sólo la búsqueda está atado con lo que encontró', () => {
+it('lo que se deja fuera de la comparación está atado con lo que encontró o lo dice lo calculado', () => {
   const sin = herramientas.filter(h => h.codigo.includes('siSeRepite({ sin:'))
   expect(sin.length).toBeGreaterThan(3)
-  for (const h of sin) expect([h.nombre, h.codigo.includes('cayoEnOtro(')]).toEqual([h.nombre, true])
+  for (const h of sin) expect([h.nombre, /cayoEnOtro\(|siSeRepite\(\{ sin: [^}]*, con: /.test(h.codigo)]).toEqual([h.nombre, true])
 })

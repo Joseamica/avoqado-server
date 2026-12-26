@@ -5,6 +5,7 @@ import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { text } from '../respond'
 import { auditMcpWrite } from '../audit'
+import { isWholeCents } from '@/services/product-variants/variantNaming'
 import { createDiscount } from '@/services/dashboard/discount.dashboard.service'
 import { listarDescuentosAplicados } from '@/services/dashboard/descuentosAplicados.service'
 import { validarCambioDeDescuento } from '@/services/dashboard/reglasDeDescuento'
@@ -137,8 +138,8 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
       type: z.enum(['percentage', 'fixed_amount', 'comp']).describe('How the discount works'),
       value: z.number().min(0).describe('For percentage: 0–100. For fixed_amount: money off. For comp: ignored.'),
       description: z.string().optional().describe('Description'),
-      minPurchase: z.number().min(0).optional().describe('Minimum purchase amount to qualify'),
-      maxDiscount: z.number().min(0).optional().describe('Maximum discount amount (cap)'),
+      minPurchase: z.number().min(0).refine(isWholeCents, 'Hasta 2 decimales').optional().describe('Minimum purchase amount to qualify'),
+      maxDiscount: z.number().min(0).refine(isWholeCents, 'Hasta 2 decimales').optional().describe('Maximum discount amount (cap)'),
       automatic: z.boolean().optional().describe('Apply automatically when conditions are met'),
       confirm: z.boolean().optional().describe('Required to actually create an AUTOMATIC discount; without it you get a preview'),
     },
@@ -154,6 +155,8 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
           error: `Un descuento porcentual no puede ser mayor a 100% (pediste ${value}%). Para un monto fijo usa type:"fixed_amount".`,
         })
       }
+      if (type === 'fixed_amount' && !isWholeCents(value))
+        return text({ ok: false, error: 'El monto del descuento lleva hasta 2 decimales.' })
       // Confirm-gate an AUTOMATIC discount (M3): it applies BY ITSELF to qualifying orders with no
       // staff action, so a mis-created one silently discounts real sales. Manual discounts (staff must
       // pick them per order) are benign config and execute directly.
@@ -218,7 +221,7 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
       code: z.string().min(2).describe('The coupon code customers will type, e.g. "VERANO20"'),
       maxUses: limiteDeUsos.optional().describe('Total redemptions allowed, 1 or more (omit = unlimited)'),
       maxUsesPerCustomer: limiteDeUsos.optional().describe('Redemptions allowed per customer, 1 or more'),
-      minPurchase: z.number().min(0).optional().describe('Minimum purchase to redeem'),
+      minPurchase: z.number().min(0).refine(isWholeCents, 'Hasta 2 decimales').optional().describe('Minimum purchase to redeem'),
       validFrom: z.string().optional().describe('Valid from — AAAA-MM-DD (venue-local start of day) or full ISO 8601'),
       validUntil: z.string().optional().describe('Valid until — AAAA-MM-DD (venue-local end of day) or full ISO 8601'),
       confirm: z.boolean().optional().describe('Required to actually create the coupon; without it you get a preview'),

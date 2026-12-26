@@ -3,6 +3,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { configureToolCatalog } from '../../../src/mcp/catalog'
+import { cambioPedido, conVista } from '../../../src/mcp/loQueSeVio'
 import { registerPaymentTools } from '../../../src/mcp/tools/payments'
 import type { McpScope } from '../../../src/mcp/scope'
 import { ConflictError } from '../../../src/errors/AppError'
@@ -120,6 +121,28 @@ it('🔴 por el catálogo se devuelve el reparto que se VIO, no uno anterior que
     expect(mockRefund).toHaveBeenLastCalledWith(expect.objectContaining({ parts }))
   }
   await Promise.all([client.close(), server.close()])
+})
+
+it('🔴 devolver $120 con propina y después $100 sin ella son dos cambios; el mismo total otra vez, el mismo (hz:39ee10e9:D4, Codex r10 #4)', async () => {
+  const pedido = { includeTip: true }
+  const cambio = async (args: Record<string, unknown>, totalCents: number) => {
+    mockPreview.mockResolvedValueOnce({
+      totalCents,
+      tipAvailableCents: 0,
+      tipDefault: false,
+      coveredCents: 0,
+      terminalCards: [],
+      parts: [{ paymentId: 'p1', saleCents: totalCents, tipCents: 0, method: 'CASH', label: null, refundToGiftCardBalance: false }],
+    })
+    const vista: Parameters<typeof conVista>[0] = {}
+    expect(await conVista(vista, () => correr(args))).toMatchObject({ requiresConfirmation: true })
+    return cambioPedido(vista, { ...base, ...args })
+  }
+  const primera = await cambio(pedido, 12000)
+  expect(primera).toBeDefined()
+  expect(await cambio(pedido, 10000)).not.toBe(primera)
+  // Con otra llave, otro motivo o un reparto anterior en los argumentos sigue siendo el mismo.
+  expect(await cambio({ ...pedido, parts, reason: 'other', idempotencyKey: 'llave-mcp-0002' }, 12000)).toBe(primera)
 })
 
 const tarjeta = (id: string, state: string, cents: number, fits: boolean) => ({

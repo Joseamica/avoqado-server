@@ -7,6 +7,7 @@ import { createGuard } from '../guard'
 import { text } from '../respond'
 import { planGateMessage } from '../planGate'
 import { auditMcpWrite } from '../audit'
+import { isWholeCents } from '@/services/product-variants/variantNaming'
 import { listPromotionsForPos } from '@/services/promotions/promotionCatalog.service'
 import { validatePromotionForPublish } from '@/services/promotions/validatePromotion'
 import { getPromotionSales, type PromotionReportType } from '@/services/dashboard/promotion-sales.dashboard.service'
@@ -181,7 +182,7 @@ export function registerPromotionTools(server: McpServer, scope: McpScope) {
       name: z.string().min(1).describe('Nombre visible, ej. "Combo del día"'),
       type: z.enum(['BUNDLE', 'COMBO']).describe('BUNDLE = grupo fijo; COMBO = el cliente elige'),
       pricingMode: z.enum(['FIXED_TOTAL', 'PER_UNIT']).describe('FIXED_TOTAL = cuesta un precio fijo; PER_UNIT = 2x1'),
-      price: z.number().min(0).describe('Precio de la promoción en PESOS. 0 en PER_UNIT.'),
+      price: z.number().min(0).refine(isWholeCents, 'Hasta 2 decimales').describe('Precio de la promoción en PESOS. 0 en PER_UNIT.'),
       groups: z
         .array(
           z.object({
@@ -191,7 +192,12 @@ export function registerPromotionTools(server: McpServer, scope: McpScope) {
                 productId: z.string(),
                 quantity: z.number().int().min(1).describe('Unidades que ENTRAN al carrito. 2 en un 2x1.'),
                 chargedQuantity: z.number().int().min(0).describe('Unidades que se COBRAN. 1 en un 2x1.'),
-                priceDelta: z.number().min(0).default(0).describe('Sobreprecio en pesos (sólo FIXED_TOTAL)'),
+                priceDelta: z
+                  .number()
+                  .min(0)
+                  .refine(isWholeCents, 'Hasta 2 decimales')
+                  .default(0)
+                  .describe('Sobreprecio en pesos (sólo FIXED_TOTAL)'),
               }),
             ),
           }),

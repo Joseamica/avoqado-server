@@ -7,6 +7,7 @@ import { ScopeError, enforceWriteScope } from '../guard'
 import { cayoEnOtro } from '../loQueSeVio'
 import { text } from '../respond'
 import { auditMcpWrite } from '../audit'
+import { isWholeCents } from '@/services/product-variants/variantNaming'
 import { PROMOTER_FEEDBACK_MIN_CHARS } from '@/services/dashboard/sale-verification.dashboard.service'
 import { isLinkingNumberEnabledForOrg } from '@/services/playtelecom/linkingNumber.flag'
 import { isValidTerminalNumber, normalizeLinkingNumber } from '@/services/playtelecom/linkingNumber.rules'
@@ -400,7 +401,12 @@ export function registerSaleVerificationTools(server: McpServer, scope: McpScope
     'Correct a sale verification (OWNER back-office fix): amount (PESOS), paymentForm (CASH/CARD/OTHER), isPortabilidad, and/or status (PENDING/COMPLETED/FAILED/REJECTED). reason is mandatory (≥5 chars). Does NOT recompute commissions. ⚠️ Changing status AWAY from COMPLETED can claw back the promoter\'s Cash Out commission on the next reconciliation. By DEFAULT this only PREVIEWS; call again with confirm:true. This WRITES — OWNER-only (requires sale-verifications:edit). Si status="FAILED" ("Revisar por promotor"), reviewNotes es obligatorio (mín. 5 caracteres). Cuando la organización tiene activado el número de vinculación, también corrige linkingNumber (número de vinculación) y/o portedNumber (número portado, sólo en una portabilidad): 10 dígitos, o 9 con allowNineDigits:true después de preguntarle al operador. Corrige el número en una edición aparte: si mandas un número junto con amount, paymentForm, isPortabilidad, status o reviewNotes, no se guarda nada.',
     {
       saleVerificationId: z.string().min(1).describe('The verification id'),
-      amount: z.number().min(0).optional().describe('New amount in PESOS (major units), e.g. 250'),
+      amount: z
+        .number()
+        .min(0)
+        .refine(isWholeCents, 'Hasta 2 decimales')
+        .optional()
+        .describe('New amount in PESOS (major units), e.g. 250'),
       paymentForm: z.enum(['CASH', 'CARD', 'OTHER']).optional().describe('Forma de pago'),
       isPortabilidad: z.boolean().optional().describe('true = portabilidad; false = línea nueva'),
       status: z.enum(['PENDING', 'COMPLETED', 'FAILED', 'REJECTED']).optional().describe('New verification status'),

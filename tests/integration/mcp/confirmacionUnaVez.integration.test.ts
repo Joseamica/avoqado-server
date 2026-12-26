@@ -43,6 +43,7 @@ const corePermissions = [
   'orders:update',
   'discounts:create',
   'payment-link:create',
+  'payment-link:update',
   'payment:create-manual',
   'orders:cancel-unpaid',
   'inventory:update',
@@ -1024,6 +1025,49 @@ describe('perdió la respuesta y pide otra vista previa', () => {
     expect(await confirmar(asistente, 'create_payment_link', await asistente('create_payment_link', pedido))).toMatchObject({ ok: true })
     expect((await asistente('create_payment_link', pedido)).avisoDeRepeticion).toContain('ya se confirmó')
     expect(await asistente('create_payment_link', { ...pedido, description: 'Pedido 102' })).not.toHaveProperty('avisoDeRepeticion')
+    // Una referencia que sólo cambia en mayúsculas es otra referencia (Codex r10 #6).
+    expect(await asistente('create_payment_link', { ...pedido, description: 'PEDIDO 101' })).not.toHaveProperty('avisoDeRepeticion')
+  })
+
+  it.each(['create_payment_link', 'create_customer_payment_link'])(
+    '%s no acepta fracciones de centavo: enseñaría $10.07 y guardaría $10.08 (Codex r10 #3)',
+    async tool => {
+      const { id: customerId } = await clienta()
+      const title = unico('Mitad')
+      const pedido = { venueId, title, ...(tool === 'create_customer_payment_link' ? { customerId } : {}) }
+      expect((await asistente(tool, { ...pedido, amount: 10.075 })).lanzado).toContain('Hasta 2 decimales')
+      expect(await asistente(tool, { ...pedido, amount: 10.07 })).toMatchObject({ requiresConfirmation: true })
+    },
+  )
+
+  it('la clienta se agrega a la liga que se VIO: si ya es reutilizable, no (Codex r10 #2)', async () => {
+    const { id: customerId } = await clienta()
+    const title = unico('Anticipo')
+    await confirmar(asistente, 'create_payment_link', await asistente('create_payment_link', { venueId, title, amount: 100 }))
+    const { id } = await prisma.paymentLink.findFirstOrThrow({ where: { venueId, title } })
+    const liga = await prisma.paymentLink.update({ where: { id }, data: { isReusable: false } })
+    const pedido = { venueId, linkId: liga.id, customerId }
+    const vista = await asistente('add_customer_to_payment_link', pedido)
+    expect(vista).toMatchObject({ requiresConfirmation: true })
+    await prisma.paymentLink.update({ where: { id: liga.id }, data: { isReusable: true, title: 'Pagos de todos' } })
+    expect(await confirmar(asistente, 'add_customer_to_payment_link', vista)).toMatchObject({ ok: false, stale: true })
+    expect((await prisma.paymentLink.findUniqueOrThrow({ where: { id: liga.id } })).customerId).toBeNull()
+    expect(
+      await confirmar(asistente, 'add_customer_to_payment_link', await asistente('add_customer_to_payment_link', pedido)),
+    ).toMatchObject({
+      ok: true,
+    })
+  })
+
+  it('un paquete que no se puede armar no se vende: ni al enseñarlo ni al confirmar (Codex r10 #1)', async () => {
+    const [, preparar] = CASOS.find(([n]) => n === 'sell_credit_pack')!
+    const { args, medir } = await preparar()
+    const deEste = { where: { venueId, name: args.packSearch as string } }
+    const vista = await asistente('sell_credit_pack', args)
+    await prisma.creditPack.updateMany({ ...deEste, data: { currency: '', price: 700 } })
+    expect(await confirmar(asistente, 'sell_credit_pack', vista)).toMatchObject({ ok: false, notSellable: true })
+    expect(await asistente('sell_credit_pack', args)).toMatchObject({ ok: false, notSellable: true })
+    expect(await medir()).toBe(0)
   })
 
   it('una compra y una corrección de la misma cantidad son dos movimientos (Codex r8 #6)', async () => {

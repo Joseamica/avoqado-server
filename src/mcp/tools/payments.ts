@@ -1209,7 +1209,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             pagadoConSaldo: vista.parts!.every(parte => parte.refundToGiftCardBalance),
           })
           const credito = await creditoAlDevolverEnCaja(prisma, { venueId, paymentId })
-          siSeRepite()
+          siSeRepite({ sin: ['parts'], con: vista.totalCents })
           const reparto = vista.parts!.map(({ paymentId: id, saleCents, tipCents }) => ({ paymentId: id, saleCents, tipCents }))
           return text({
             ok: false,

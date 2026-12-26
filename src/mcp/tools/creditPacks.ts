@@ -89,19 +89,15 @@ async function canjeHecho(where: Prisma.CreditTransactionWhereUniqueInput) {
   }
 }
 
-/** Lo que se vende, como lo guarda la venta del carrito. `null`: hoy no se podría armar (p. ej. Ilimitado sin vigencia) y decide el servicio. */
+/** Lo que se vende, como lo guarda la venta del carrito. Lanza si no se puede armar (p. ej. Ilimitado sin vigencia): sin foto no se vende. */
 function fotoDelPaquete(pack: Omit<Parameters<typeof buildCreditPackSnapshot>[0], 'items'> & { items: PaqueteLeido[] }) {
-  try {
-    const items = pack.items.map(i => ({
-      productId: i.product.id,
-      quantity: i.quantity,
-      unlimited: i.unlimited,
-      alsoProductIds: otrasClases(i),
-    }))
-    return buildCreditPackSnapshot({ ...pack, items: items.sort((a, b) => a.productId.localeCompare(b.productId)) })
-  } catch {
-    return null
-  }
+  const items = pack.items.map(i => ({
+    productId: i.product.id,
+    quantity: i.quantity,
+    unlimited: i.unlimited,
+    alsoProductIds: otrasClases(i),
+  }))
+  return buildCreditPackSnapshot({ ...pack, items: items.sort((a, b) => a.productId.localeCompare(b.productId)) })
 }
 type PaqueteLeido = { product: { id: string }; quantity: number; unlimited: boolean; alsoCovers: { productId: string }[] }
 
@@ -607,7 +603,17 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
       }
       const pack = packs[0]
       // Las condiciones que se enseñaron (y ya se cobraron), en la misma foto con que se entrega: si el dueño las cambió, no se entregan otras.
-      const foto = fotoDelPaquete(pack)
+      let foto: ReturnType<typeof fotoDelPaquete>
+      try {
+        foto = fotoDelPaquete(pack)
+      } catch {
+        // Sin foto no hay con qué comprobar que se entrega lo que se enseñó (Codex r10 #1). La caja tampoco ofrece un paquete así.
+        return text({
+          ok: false,
+          notSellable: true,
+          error: `El paquete "${pack.name}" no se puede vender: revisa su moneda, sus clases y su vigencia en el panel. No cobres todavía.`,
+        })
+      }
       const otro = cayoEnOtro([c.id, pack.id, foto])
       if (otro) return otro
       const items = pack.items.map(i => conTodasSusClases(i, aceptaPaquetes))

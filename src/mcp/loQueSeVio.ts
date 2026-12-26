@@ -6,7 +6,7 @@ import { text } from './respond'
  * hz:39ee10e9:D4 (dirección del founder, 26-dic). Lo que la herramienta le dice al catálogo sobre su propia vista previa, en vez de que el
  * catálogo lo adivine por los argumentos: en quién cae lo que buscó y si repetirlo hace daño. No sale en la respuesta ni cambia su esquema.
  */
-type Vista = { visto?: string; cae?: string; repite?: { sin: string[] } }
+type Vista = { visto?: string; cae?: string; repite?: { sin: string[]; con?: unknown } }
 const actual = new AsyncLocalStorage<Vista>()
 
 /** Con uno de estos campos la herramienta reconoce sola la repetición: la base guarda esa llave con lo hecho. */
@@ -41,25 +41,27 @@ export function yaCambio(visto: unknown) {
 
 /**
  * Sólo en la vista previa de lo que, pedido otra vez, suma, resta, cobra, manda o crea de nuevo; lo que fija un valor no lo llama. La
- * herramienta sólo dice que repetir hace daño: con qué se reconoce lo decide `cambioPedido`, igual para todas. `sin`: los argumentos que
- * sólo sirvieron para buscar (la ficha en que cayó ya va en `cayoEnOtro`), porque el asistente los escribe distinto cada vez.
+ * herramienta sólo dice que repetir hace daño: con qué se reconoce lo decide `cambioPedido`, igual para todas.
+ * - `sin`: los argumentos que sólo sirvieron para buscar (la ficha en que cayó ya va en `cayoEnOtro`) o que `con` dice mejor.
+ * - `con`: lo que la vista previa CALCULÓ y la persona autoriza sin haberlo pedido (el total a devolver, la quincena en que cae). Sin él, dos
+ *   cambios distintos pedidos con las mismas palabras parecerían el mismo (Codex r10 #4 y #5).
  */
-export function siSeRepite({ sin = [] }: { sin?: string[] } = {}): void {
+export function siSeRepite({ sin = [], con }: { sin?: string[]; con?: unknown } = {}): void {
   const vista = actual.getStore()
-  if (vista) vista.repite = { sin }
+  if (vista) vista.repite = { sin, con }
 }
 
 /** El motivo y la nota se redactan distinto cada vez, y el aviso lo dice; la llave es nueva en cada intento. */
 const NO_ES_EL_CAMBIO = ['reason', 'note', 'notes', 'nota', ...LLAVES_PROPIAS]
-const comoSeCompara = (v: unknown) => (typeof v === 'string' ? v.trim().toLowerCase() : v)
 
 /**
- * Con qué se reconoce que piden lo mismo: TODO lo que se pidió y TODO lo que se vio. Escoger a mano qué comparar juntaba cambios distintos
- * (otro cliente, otro medio, otro premio: Codex r8 y r9). Si algo se escribió distinto, el aviso falta; nunca sobra.
+ * Con qué se reconoce que piden lo mismo: TODO lo que se pidió, tal cual se escribió, y TODO lo que se vio. Escoger a mano qué comparar
+ * juntaba cambios distintos (otro cliente, otro medio, otro premio: Codex r8 y r9), y pasar a minúsculas, dos referencias (r10 #6). Si algo
+ * se escribió distinto, el aviso falta; nunca sobra.
  */
 export function cambioPedido({ cae, repite }: Vista, pedido: Record<string, unknown>): string | undefined {
   if (!repite) return undefined
   const fuera = new Set([...NO_ES_EL_CAMBIO, ...repite.sin])
-  const cambio = Object.entries(pedido).flatMap(([k, v]) => (fuera.has(k) || v === undefined ? [] : [[k, comoSeCompara(v)]]))
-  return operationHash([cae ?? null, Object.fromEntries(cambio)])
+  const cambio = Object.entries(pedido).filter(([k, v]) => !fuera.has(k) && v !== undefined)
+  return operationHash([cae ?? null, repite.con ?? null, Object.fromEntries(cambio)])
 }
