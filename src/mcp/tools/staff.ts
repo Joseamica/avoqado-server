@@ -308,7 +308,7 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
           salidaOlvidada: true,
           clockInOrigenHora: true,
           clockOutOrigenHora: true,
-          breaks: { where: { horaDelAparato: true }, select: { id: true }, take: 1 },
+          _count: { select: { breaks: { where: { horaDelAparato: true } } } },
           staff: { select: { firstName: true, lastName: true } },
         },
         orderBy: { clockInTime: 'desc' },
@@ -334,7 +334,7 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
           // La checada se guardó sin internet y su hora sale del reloj del aparato, que se pudo mover (hz:45c542ef:D4).
           clockInFromDeviceClock: r.clockInOrigenHora === 'RELOJ_DEL_CELULAR',
           clockOutFromDeviceClock: r.clockOutOrigenHora === 'RELOJ_DEL_CELULAR',
-          breaksFromDeviceClock: r.breaks.length > 0,
+          breaksFromDeviceClock: r._count.breaks > 0,
           review: r.validationStatus,
         })),
       })

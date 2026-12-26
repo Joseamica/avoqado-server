@@ -1819,13 +1819,14 @@ router.post('/venues/:venueId/time-clock/identify', pinLoginRateLimiter, timeEnt
  *               timeEntryId: { type: string, description: "La entrada de la que habla, o `llaveEntrada`; sin ninguna, la del turno" }
  *               llaveEntrada: { type: string, format: uuid }
  *               nota: { type: string }
+ *               descanso: { type: string, description: "En FIN_DESCANSO: cuál descanso, por su id o por la llave de su inicio" }
  *               checkInPhoto: { type: string, description: "JPEG en base64" }
  *     responses:
  *       201: { description: Registrada }
  *       200: { description: Ya estaba registrada }
  *       403: { description: ATTENDANCE_DISABLED }
  *       404: { description: ENTRADA_NO_ENCONTRADA }
- *       409: { description: "YA_TIENE_ENTRADA, ENTRADA_SE_ENCIMA, YA_TIENE_SALIDA, SALIDA_SE_ENCIMA, YA_EN_DESCANSO, SIN_DESCANSO, LLAVE_REUSADA, PERSONA_DADA_DE_BAJA o CHECADA_EN_PROCESO" }
+ *       409: { description: "YA_TIENE_ENTRADA, ENTRADA_SE_ENCIMA, YA_TIENE_SALIDA, SALIDA_SE_ENCIMA, SIN_DESCANSO, LLAVE_REUSADA, PERSONA_DADA_DE_BAJA o CHECADA_EN_PROCESO" }
  *       422: { description: "FIRMA_INVALIDA, HORA_FUERA_DE_RANGO, SALIDA_ANTES_DE_ENTRADA o DESCANSO_ANTES_DE_ENTRADA" }
  */
 // Sin límite propio a propósito: la firma no se adivina, y una caja que vuelve de un día sin internet sube todo de golpe.

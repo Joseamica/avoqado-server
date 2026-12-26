@@ -300,7 +300,7 @@ describe('una jornada', () => {
     })
     const de = { timeEntryId: e.id }
     await registrar({ ...de, tipo: 'INICIO_DESCANSO', hora: a(21) })
-    expect((await registrar({ ...de, tipo: 'FIN_DESCANSO', hora: a(24.48) })).status).toBe(200)
+    expect((await registrar({ ...de, tipo: 'FIN_DESCANSO', hora: a(24.52) })).status).toBe(200)
     expect((await registrar({ ...de, tipo: 'FIN_DESCANSO', hora: a(21.5) })).status).toBe(201)
     expect((await registrar({ ...de, tipo: 'SALIDA', hora: a(29) })).body.totalHours).toBe(8)
   })
@@ -329,8 +329,10 @@ describe('una jornada', () => {
         status: 'ON_BREAK',
         breaks: { create: [{ startTime: a(21), endTime: a(21.5) }, { startTime: a(24) }] },
       },
+      include: { breaks: true },
     })
-    const fin = await registrar({ timeEntryId: e.id, tipo: 'FIN_DESCANSO', hora: new Date(a(24).getTime() - 10_000) })
+    const descanso = e.breaks.find(b => !b.endTime)!.id // el que le enseñó el SERVIDOR al identificarse
+    const fin = await registrar({ timeEntryId: e.id, tipo: 'FIN_DESCANSO', descanso, hora: new Date(a(24).getTime() - 10_000) })
     expect(fin.status).toBe(201)
     expect((await lasDeAna())[0].status).toBe('CLOCKED_IN')
   })
@@ -341,9 +343,10 @@ describe('una jornada', () => {
       const e = await prisma.timeEntry.create({ data: { staffId, venueId, clockInTime: a(0), status: 'CLOCKED_IN' } })
       await elSistemaCierra()
       const de = { timeEntryId: e.id }
-      await registrar({ ...de, tipo: 'INICIO_DESCANSO', hora: a(4) })
+      const descanso = randomUUID()
+      await registrar({ ...de, tipo: 'INICIO_DESCANSO', llave: descanso, hora: a(4) })
       // Lo tocó por error y lo quitó; con la red lenta, el fin puede calcularse unos segundos antes que el inicio.
-      expect((await registrar({ ...de, tipo: 'FIN_DESCANSO', hora: new Date(a(4).getTime() - 2000) })).status).toBe(201)
+      expect((await registrar({ ...de, tipo: 'FIN_DESCANSO', descanso, hora: new Date(a(4).getTime() - 2000) })).status).toBe(201)
       if (conQue === 'la Salida de verdad') await registrar({ ...de, tipo: 'SALIDA', hora: a(9) })
       else await corregirSalidaOlvidada({ venueId, timeEntryId: e.id, clockOutTime: a(9), actorStaffId: 'gerente' })
       const [ana] = await lasDeAna()
@@ -382,6 +385,83 @@ describe('una jornada', () => {
     expect([salida.status, salida.body.totalHours]).toEqual([201, 8])
     const [deA, deB] = await lasDeAna()
     expect([deA.status, deB.status]).toEqual(['CLOCKED_OUT', 'CLOCKED_IN'])
+  })
+})
+
+/**
+ * La regla de los descansos (Codex c3): son una línea de tiempo de «me fui» y «regresé». Los mismos toques dan los mismos minutos, suba primero
+ * la tablet que suba, y repetir cualquiera no cambia nada. Cada tablet manda lo suyo en orden; entre las dos, todos los órdenes posibles.
+ */
+describe('los mismos descansos en dos tablets sin internet, en todos los órdenes en que pueden subir', () => {
+  type Toque = { tipo: 'INICIO_DESCANSO' | 'FIN_DESCANSO'; llave: string; hora: Date; descanso?: string }
+  /** 9:00 = la entrada, `a(20)`. */
+  const alas = (h: number, m = 0, seg = 0) => a(20 + (h - 9) + m / 60 + seg / 3600)
+  const deUnaTablet = (inicio: Date, fin?: Date): Toque[] => {
+    const llave = randomUUID()
+    return [
+      { tipo: 'INICIO_DESCANSO', llave, hora: inicio },
+      ...(fin ? [{ tipo: 'FIN_DESCANSO' as const, llave: randomUUID(), hora: fin, descanso: llave }] : []),
+    ]
+  }
+  const ordenes = (x: Toque[], y: Toque[]): Toque[][] =>
+    !x.length || !y.length
+      ? [[...x, ...y]]
+      : [...ordenes(x.slice(1), y).map(o => [x[0], ...o]), ...ordenes(x, y.slice(1)).map(o => [y[0], ...o])]
+
+  it.each<[string, () => [Toque[], Toque[]], number, { startTime: Date; endTime: Date }[]?]>([
+    ['uno en la mañana y otro en la tarde', () => [deUnaTablet(alas(10), alas(10, 30)), deUnaTablet(alas(13), alas(13, 30))], 60],
+    [
+      'dos y uno más en la PAX (Codex c3 #1)',
+      () => [deUnaTablet(alas(10), alas(10, 30)), deUnaTablet(alas(11), alas(11, 30))],
+      90,
+      [{ startTime: alas(13), endTime: alas(13, 30) }],
+    ],
+    ['el mismo, marcado completo en las dos', () => [deUnaTablet(alas(13), alas(13, 30)), deUnaTablet(alas(13, 5), alas(13, 31))], 30],
+    ['el mismo, y en la primera nunca marcó el fin', () => [deUnaTablet(alas(13)), deUnaTablet(alas(13, 5), alas(13, 30))], 30],
+    ['el mismo, y en la segunda nunca marcó el fin', () => [deUnaTablet(alas(13), alas(13, 30)), deUnaTablet(alas(13, 5))], 30],
+    ['encimados', () => [deUnaTablet(alas(10), alas(11, 30)), deUnaTablet(alas(11), alas(11, 45))], 90],
+    [
+      'uno de cinco segundos cuyo fin parece anterior a su inicio (Codex c3 #3)',
+      () => [deUnaTablet(alas(10), alas(10, 30)), deUnaTablet(alas(13, 0, 15), alas(13, 0, 5))],
+      30,
+    ],
+    ['olvidó el fin del primero: cuenta hasta que empezó el otro', () => [deUnaTablet(alas(10)), deUnaTablet(alas(13), alas(13, 30))], 210],
+  ])('%s', async (_caso, toques, minutos, deLaPax = []) => {
+    const [x, y] = toques()
+    for (const orden of ordenes(x, y)) {
+      await prisma.timeEntry.deleteMany({ where: { staffId } })
+      const e = await prisma.timeEntry.create({
+        data: { staffId, venueId, clockInTime: alas(9), status: 'CLOCKED_IN', breaks: { create: deLaPax } },
+      })
+      const manda = async () => {
+        for (const t of orden) expect([t.tipo, (await registrar({ ...t, timeEntryId: e.id })).status < 300]).toEqual([t.tipo, true])
+      }
+      await manda()
+      await manda() // ninguna respuesta llegó: la caja las repite todas
+      const salida = await registrar({ tipo: 'SALIDA', timeEntryId: e.id, hora: alas(18) })
+      const [ana] = await lasDeAna()
+      const dicho = orden.map(t => `${t.tipo} ${t.hora.toISOString().slice(11, 19)}`).join(' → ')
+      expect([dicho, salida.status, ana.breakMinutes, Number(ana.totalHours)]).toEqual([dicho, 201, minutos, 9 - minutos / 60])
+    }
+  })
+
+  it('Codex c3 #4: un regreso que ya se marcó en la PAX no termina el descanso que empezó después', async () => {
+    const e = await prisma.timeEntry.create({
+      data: {
+        staffId,
+        venueId,
+        clockInTime: alas(9),
+        status: 'ON_BREAK',
+        breaks: { create: [{ startTime: alas(12, 30), endTime: alas(12, 59, 40) }, { startTime: alas(13) }] },
+      },
+      include: { breaks: true },
+    })
+    const suDescanso = e.breaks.find(b => b.endTime)!.id // el que enseñaba la tablet
+    const fin = await registrar({ tipo: 'FIN_DESCANSO', timeEntryId: e.id, descanso: suDescanso, hora: alas(12, 59, 20) })
+    expect(fin.status).toBe(201)
+    const [ana] = await lasDeAna()
+    expect([ana.status, ana.breaks.filter(b => !b.endTime).length]).toEqual(['ON_BREAK', 1])
+    cercaDe(ana.breaks.find(b => b.endTime)!.endTime, alas(12, 59, 20)) // regresó a la hora que marcó primero
   })
 })
 
@@ -500,24 +580,20 @@ describe('lo que el SERVIDOR no acepta', () => {
     }
   })
 
-  it('descansos: ya en descanso, sin descanso, uno que se encima con otro (termina donde empieza el otro) y uno anterior a la entrada', async () => {
+  it('descansos: sólo uno anterior a la entrada o un regreso sin ningún descanso antes; lo repetido no cambia nada', async () => {
     const e = await prisma.timeEntry.create({
       data: { staffId, venueId, clockInTime: a(20), status: 'CLOCKED_IN', breaks: { create: { startTime: a(24), endTime: a(25) } } },
     })
-    const de = { timeEntryId: e.id }
-    const codigo = async (c: Checada) => (await registrar({ ...de, ...c })).body.code
-    expect(await codigo({ tipo: 'FIN_DESCANSO', hora: a(26) })).toBe('SIN_DESCANSO')
-    expect(await codigo({ tipo: 'INICIO_DESCANSO', hora: a(24.5) })).toBe('YA_EN_DESCANSO')
-    expect(await codigo({ tipo: 'INICIO_DESCANSO', hora: a(19) })).toBe('DESCANSO_ANTES_DE_ENTRADA')
-    expect(await codigo({ tipo: 'INICIO_DESCANSO', hora: a(23) })).toBeUndefined()
-    expect(await codigo({ tipo: 'INICIO_DESCANSO', hora: a(23.5) })).toBe('YA_EN_DESCANSO')
-    expect(await codigo({ tipo: 'FIN_DESCANSO', hora: a(24.5) })).toBeUndefined() // en ése ya se sabe a qué hora regresó: no cambia nada
-    expect((await lasDeAna())[0].breaks.find(b => b.startTime < a(23.9))!.endTime).toEqual(a(24))
-    expect(await codigo({ tipo: 'FIN_DESCANSO', hora: a(23.75) })).toBeUndefined() // el de verdad, que venía en camino
-    expect(await codigo({ tipo: 'FIN_DESCANSO', hora: a(24.75) })).toBe('SIN_DESCANSO')
+    const registra = async (tipo: string, hora: Date) => {
+      const r = await registrar({ timeEntryId: e.id, tipo, hora })
+      return r.body.code ?? r.status
+    }
+    expect(await registra('FIN_DESCANSO', a(23))).toBe('SIN_DESCANSO')
+    expect(await registra('INICIO_DESCANSO', a(19))).toBe('DESCANSO_ANTES_DE_ENTRADA')
+    expect(await registra('INICIO_DESCANSO', a(24.5))).toBe(200) // ya estaba en descanso
+    expect(await registra('FIN_DESCANSO', a(26))).toBe(200) // ya había regresado
     const [ana] = await lasDeAna()
-    expect([ana.status, ana.breaks.length, ana.breaks.every(b => b.endTime)]).toEqual(['CLOCKED_IN', 2, true])
-    cercaDe(ana.breaks.find(b => b.startTime < a(23.9))!.endTime, a(23.75))
+    expect([ana.status, ana.breaks.map(b => [b.startTime, b.endTime])]).toEqual(['CLOCKED_IN', [[a(24), a(25)]]])
   })
 
   it('una llave usada en otra checada no se acepta como repetida', async () => {
