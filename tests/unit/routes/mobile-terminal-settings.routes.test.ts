@@ -134,8 +134,11 @@ beforeEach(() => {
 })
 
 describe('el dueño apaga la pantalla de calificación desde su propia tablet', () => {
-  it('guarda el ajuste en la ficha de ESE aparato y lo devuelve', async () => {
-    const response = await patch(VENUE_A, 'pos-a', as('owner-a', 'OWNER'), { showReviewScreen: false }, TABLET_UID)
+  it.each([
+    ['la tablet', 'pos-a', TABLET_UID],
+    ['la caja de WINDOWS', 'win-a', 'device-win-1'],
+  ])('guarda el ajuste en la ficha de ESE aparato y lo devuelve: %s', async (_label, terminalId, deviceUid) => {
+    const response = await patch(VENUE_A, terminalId, as('owner-a', 'OWNER'), { showReviewScreen: false }, deviceUid)
 
     expect(response.status).toBe(200)
     expect(response.body.data.settings).toMatchObject({ showReviewScreen: false })
@@ -213,11 +216,8 @@ describe('🔴 quién NO puede', () => {
     expect(mockedUpdate).not.toHaveBeenCalled()
   })
 
-  it.each([
-    ['una pantalla de cocina', 'kds-a', 'device-kds-1'],
-    ['un POS de Windows', 'win-a', 'device-win-1'],
-  ])('%s no configura NADA, ni un ajuste que una tablet sí puede', async (_label, terminalId, deviceUid) => {
-    const response = await patch(VENUE_A, terminalId, as('owner-a', 'OWNER'), { showReviewScreen: false }, deviceUid)
+  it('una pantalla de cocina no configura NADA, ni un ajuste que una tablet sí puede', async () => {
+    const response = await patch(VENUE_A, 'kds-a', as('owner-a', 'OWNER'), { showReviewScreen: false }, 'device-kds-1')
 
     expect(response.status).toBe(422)
     expect(response.body.code).toBe('SETTING_NOT_SUPPORTED_BY_DEVICE')

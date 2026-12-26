@@ -200,10 +200,12 @@ describe('resolveEffectiveDeviceCapabilities', () => {
     })
   })
 
-  // La ficha POS_DESKTOP (POS de WINDOWS) sólo admite el candado (30-nov) y «Pedir calificación» (25-dic: en una tienda nace apagada).
-  it('POS_DESKTOP sólo admite el bloqueo de pantalla y pedir calificación', () => {
+  // El POS de WINDOWS es la misma app: admite lo mismo que la tablet (25-dic: con sólo la calificación, la propina quedaba gris sin decir dónde se cambia).
+  it('POS_DESKTOP admite las pantallas del cobro y el bloqueo de pantalla, como POS_ANDROID', () => {
     expect(resolveEffectiveDeviceCapabilities(device(TerminalType.POS_DESKTOP), { now: NOW }).configurableSettings).toEqual([
       'showReviewScreen',
+      'showTipScreen',
+      'tipSuggestions',
       'screenLockEnabled',
       'screenLockMinutes',
     ])
@@ -372,6 +374,8 @@ describe('configurableSettings — qué ajustes admite cada tipo de aparato', ()
     ])
     expect(resolveEffectiveDeviceCapabilities(device(TerminalType.POS_DESKTOP)).configurableSettings).toEqual([
       'showReviewScreen',
+      'showTipScreen',
+      'tipSuggestions',
       'screenLockEnabled',
       'screenLockMinutes',
     ])
