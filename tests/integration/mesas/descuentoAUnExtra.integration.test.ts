@@ -12,6 +12,7 @@ import { addItemsToOrder as rutaConRed } from '@/controllers/mobile/order.mobile
 import { applyPredefinedDiscount, getAvailableDiscounts, removeDiscount } from '@/services/tpv/discount.tpv.service'
 import { addItemsToOrder, compItems, voidItems } from '@/services/tpv/order.tpv.service'
 import { assignTable } from '@/services/tpv/table.tpv.service'
+import { compOrderItem } from '@/services/mobile/comp-item.mobile.service'
 import { applyAutomaticDiscounts } from '@/services/dashboard/discountEngine.service'
 import { descuentoDeCuentaPorRenglon } from '@/services/fiscal/descuentoPorRenglon'
 import { comoJson, nuevoRepartoDirigido } from '@/services/shared/repartoDescuento'
@@ -220,6 +221,24 @@ describe('con otro descuento o una cortesía en la cuenta', () => {
     const id = await enLeches(m, { type: 'FIXED_AMOUNT', value: 45, targetModifierIds: [m.avena, n.avena] })
     expect(await aplicar(orderId, id)).toMatchObject({ amount: 30, newOrderTotal: 30 })
     expect(await filaDe(orderId, id)).toEqual({ total: 30, fila: 30, reparte: 30 })
+  })
+
+  // hz:dffff673:D1: la cortesía del POS deja el renglón en $0; el descuento no le da parte, igual que a la de la terminal.
+  it.each([
+    ['fijo de $45', { type: 'FIXED_AMOUNT', value: 45 }, 30],
+    ['50 %', {}, 15],
+    ['cortesía', { type: 'COMP', value: 100 }, 30],
+  ] as const)('una ronda regalada desde el POS tampoco cuenta, %s: baja sólo la otra ronda', async (_caso, regla, baja) => {
+    const [m, n] = [await menu(), await menu()]
+    const orderId = await cuentaCon([
+      { productId: m.cafe, quantity: 2, modifierIds: [m.avena] },
+      { productId: n.cafe, quantity: 2, modifierIds: [n.avena] },
+    ])
+    await compOrderItem({ venueId, orderId, itemId: await renglonDe(orderId, m.cafe), reason: 'Invitación', staffId })
+    const id = await enLeches(m, { ...regla, targetModifierIds: [m.avena, n.avena] })
+    expect((await getAvailableDiscounts(venueId, orderId)).find(d => d.id === id)?.estimatedSavings).toBe(baja)
+    expect(await aplicar(orderId, id)).toMatchObject({ amount: baja, newOrderTotal: 60 - baja })
+    expect(await filaDe(orderId, id)).toEqual({ total: 60 - baja, fila: baja, reparte: baja })
   })
 
   it('si otro descuento crece después y le quita lugar, guarda lo que le cabe', async () => {
