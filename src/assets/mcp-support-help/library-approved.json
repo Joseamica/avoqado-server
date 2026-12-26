@@ -21,7 +21,7 @@
       "requiredPermissions": []
     },
     "android/caja/abrir-y-cerrar-caja": {
-      "sha256": "4afd4549f2b362d8511b04fa2e82a00e9b9607ab0bb94e6f3c730200d0c3aa8b",
+      "sha256": "70bdfe6276b5e0692d7c1e0ab808f8dc6045c5d7ac9377128649400c12e231b1",
       "requiredPermissions": [
         "payments:create",
         "cash-drawer:pos-section",
@@ -1298,7 +1298,7 @@
       ]
     },
     "dashboard/reembolsos/reembolsar-un-pago": {
-      "sha256": "7d388621ef5af25760cbee798a0c556d1c60ec44a1a1e2d537cf2620b16aa0b8",
+      "sha256": "fb5e66cb613a7f0d8b2bd87127c39565a959e467c43b5e9d4919ba02cacefd60",
       "requiredPermissions": [
         "payments:refund"
       ]
@@ -1735,7 +1735,7 @@
       ]
     },
     "tpv/cobro/cobrar-sin-internet": {
-      "sha256": "23b70bb7ecb9d0eeba0802e453d97327300a4ed86797db203c8c23f1e4e801fd",
+      "sha256": "46a6dbc18ea5b5faf0e60b4c7b34149f117519463bdc63c1d77714cbecb6a945",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -1945,7 +1945,7 @@
       "requiredPermissions": []
     },
     "windows/caja/abrir-y-cerrar-caja": {
-      "sha256": "3d386aac27b98d87e1fcc60b666700f616b8f01fdcc115184889ec09fc56c343",
+      "sha256": "162b29104dd740dcd7098b4e94e2a1f076ee0fe6bc2a5845bc355b6a26440f24",
       "requiredPermissions": [
         "payments:create",
         "cash-drawer:pos-section",
