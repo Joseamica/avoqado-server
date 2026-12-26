@@ -12,7 +12,7 @@ roles:
   - MANAGER
   - CASHIER
   - WAITER
-lastVerified: 2026-12-15
+lastVerified: 2026-12-26
 sourceRepo: avoqado-web-dashboard
 popular: true
 keywords:
@@ -35,6 +35,9 @@ keywords:
   - devolver un paquete comprado en la tienda
   - productos cancelados
   - con productos anulados
+  - cuentas abiertas
+  - mesas abiertas
+  - cuentas sin cobrar
 ---
 
 ## Antes de empezar
@@ -52,6 +55,10 @@ Antes de revisar el historial, confirma sucursal y periodo. Si el local usa vari
 5. Si la venta tiene pago asociado, compara monto y estado con **Ventas > Transacciones**.
 6. Usa el detalle para resolver dudas de operación antes de revisar reportes.
 
+## Ver las cuentas abiertas
+
+En **Ventas > Historial de ventas**, elige el rango de fechas y toca la pestaña **Activos**: salen las cuentas que siguen abiertas, como las mesas sin cobrar y los pedidos en línea por entregar. **Todos** no enseña las que están en **Pendiente**, porque su total es el de las ventas; si las quieres ahí, usa el filtro **Estado** y elige **Pendiente**. Al cobrar la cuenta, o al liquidarla en **Reportes > Cuentas por cobrar**, pasa a **Completados**.
+
 ## Ver las cuentas y los productos cancelados
 
 - **Cuentas canceladas:** en **Ventas > Historial de ventas**, elige el rango de fechas y toca la pestaña **Cancelados**, arriba de la lista (junto a **Todos**, **Activos** y **Completados**).
@@ -68,7 +75,7 @@ Qué entra y qué no en **Con productos cancelados**:
 
 ## Problemas frecuentes
 
-Si falta una venta, revisa el local activo, el rango de fechas y filtros aplicados. Si el total no coincide con pagos, verifica descuentos, cargo por servicio, propina, impuestos o cancelaciones. Si una venta aparece sin pago, puede estar pendiente, cancelado o provenir de un flujo que todavía no cerró cobro.
+Si falta una venta, revisa el local activo, el rango de fechas y filtros aplicados. Si es una cuenta que nadie ha cobrado, búscala en **Activos**. Si el total no coincide con pagos, verifica descuentos, cargo por servicio, propina, impuestos o cancelaciones. Si una venta aparece sin pago, puede estar pendiente, cancelado o provenir de un flujo que todavía no cerró cobro.
 
 ## Cómo interpretar el detalle
 
