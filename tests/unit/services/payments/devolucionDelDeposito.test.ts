@@ -132,7 +132,7 @@ describe('devolverDepositoPedido', () => {
   })
 
   it('hz:fa9494ad:D7: una devolución que no se pudo hacer también queda en la bitácora', async () => {
-    provider.refund.mockRejectedValue(stripeError('StripeInvalidRequestError', 400, 'charge_disputed'))
+    provider.refund.mockRejectedValue(stripeError('StripeInvalidRequestError', 400, 'resource_missing'))
 
     await devolverDepositoPedido('res-1', VENUE, AHORA)
     await new Promise(r => setImmediate(r))
@@ -248,6 +248,71 @@ describe('devolverDepositoPedido', () => {
 
     expect(resultado().data).toMatchObject({ refundStatus: 'FAILED', refundFailedReason: expect.any(String) })
     expect(resultado().data).not.toHaveProperty('depositStatus')
+  })
+
+  // hz:0e9fdf20:D5: con un reclamo al banco Stripe no deja devolver, pero si el negocio lo gana sí. No es un «no» definitivo.
+  describe('el cliente reclamó el pago a su banco', () => {
+    const RECLAMADO = stripeError('StripeInvalidRequestError', 400, 'charge_disputed')
+    /** Un intento más de una devolución que Stripe ya había aceptado y que, al releerla, falló. */
+    const releidaQueFallo = (failureReason: string) => {
+      prismaMock.reservation.findFirst.mockResolvedValue(
+        pedida({
+          refundRetryCount: 3,
+          refundProcessorRef: 're_p',
+          refundRequestedAt: new Date(AHORA.getTime() - esperaTrasIntentos(3)),
+        }) as never,
+      )
+      const fallida = { refundId: 're_p', status: 'FAILED', amountCents: 30000, failureReason }
+      provider.getRefund.mockResolvedValue(fallida)
+      provider.listRefunds.mockResolvedValue([{ ...fallida, metadata: { reservationId: 'res-1' } }])
+    }
+
+    it('🔴 Stripe la rechaza porque el cliente reclamó el pago: sigue PENDING, sin «devuélvelo por otra vía»', async () => {
+      provider.refund.mockRejectedValue(RECLAMADO)
+
+      await devolverDepositoPedido('res-1', VENUE, AHORA)
+
+      // «Devuélvelo por otra vía» sólo lo dice una FAILED (la ficha y el caso de `depositosRechazados.ts`).
+      expect(resultado().data).toEqual({ refundStatus: 'PENDING', refundFailedReason: expect.any(String) })
+      expect(prismaMock.moneyAnomaly.updateMany).not.toHaveBeenCalled()
+    })
+
+    it('🔴 la que se relee falló por charge_for_pending_refund_disputed: se pide otra con la llave de este intento', async () => {
+      releidaQueFallo('charge_for_pending_refund_disputed')
+
+      await devolverDepositoPedido('res-1', VENUE, AHORA)
+
+      expect(provider.getRefund).toHaveBeenCalledWith(MERCHANT, 're_p')
+      expect(provider.refund).toHaveBeenCalledTimes(1)
+      expect(provider.refund).toHaveBeenCalledWith(
+        MERCHANT,
+        expect.objectContaining({ paymentIntentId: 'pi_1', idempotencyKey: 'reservation-deposit-refund:res-1:v1:intento-4' }),
+      )
+      expect(resultado().data).toMatchObject({ refundStatus: 'SUCCEEDED', refundProcessorRef: 're_1', depositStatus: 'REFUNDED' })
+    })
+
+    it('🔴 …y si Stripe la vuelve a rechazar por el reclamo, sigue PENDING', async () => {
+      releidaQueFallo('charge_for_pending_refund_disputed')
+      provider.refund.mockRejectedValue(RECLAMADO)
+
+      await devolverDepositoPedido('res-1', VENUE, AHORA)
+
+      expect(provider.refund).toHaveBeenCalledTimes(1)
+      expect(resultado().data).toEqual({ refundStatus: 'PENDING', refundFailedReason: expect.any(String) })
+    })
+
+    it('la que se relee falló por otra causa sigue siendo un «no» definitivo', async () => {
+      releidaQueFallo('expired_or_canceled_card')
+
+      await devolverDepositoPedido('res-1', VENUE, AHORA)
+
+      expect(provider.refund).not.toHaveBeenCalled()
+      expect(resultado().data).toEqual({
+        refundStatus: 'FAILED',
+        refundProcessorRef: 're_p',
+        refundFailedReason: 'expired_or_canceled_card',
+      })
+    })
   })
 
   it('🔴 sin cuenta de Stripe para devolver → FAILED (lo ve el dueño), sin llamar', async () => {
@@ -385,7 +450,7 @@ describe('devolverDepositoPedido', () => {
   // hz:38974bf4:D2 (Codex r3 #1): un rechazo definitivo NO cierra el «tarda»: el dinero sigue sin devolverse. El caso se queda en
   // «Abiertos» con lo que pasó hasta que una persona lo cierra «Devuelto» (o una devolución confirmada después lo cierra sola).
   it('🔴 rechazo definitivo → el caso de «tarda» sigue ABIERTO con su desenlace; nada se cierra', async () => {
-    provider.refund.mockRejectedValue(stripeError('StripeInvalidRequestError', 400, 'charge_disputed'))
+    provider.refund.mockRejectedValue(stripeError('StripeInvalidRequestError', 400, 'resource_missing'))
 
     await devolverDepositoPedido('res-1', VENUE, AHORA)
 

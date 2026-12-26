@@ -254,7 +254,8 @@ async function intentar(
   intento: number,
 ): Promise<Desenlace> {
   const merchant = await comercioDelDeposito(r)
-  if (!merchant) return { estado: 'FAILED', ref: null, motivo: 'El negocio no tiene una cuenta de Stripe activa para reembolsar el depósito' }
+  if (!merchant)
+    return { estado: 'FAILED', ref: null, motivo: 'El negocio no tiene una cuenta de Stripe activa para reembolsar el depósito' }
   const provider = getProvider(merchant)
   const paymentIntentId = r.depositProcessorRef!
   try {
@@ -262,7 +263,9 @@ async function intentar(
       const leida = await provider.getRefund(merchant, r.refundProcessorRef)
       if (leida.status === 'SUCCEEDED') return { estado: 'SUCCEEDED', ref: leida.refundId }
       if (leida.status === 'PENDING') return { estado: 'PENDING', ref: leida.refundId, motivo: null }
-      return { estado: 'FAILED', ref: leida.refundId, motivo: leida.failureReason ?? 'Stripe no pudo completar el reembolso' }
+      // hz:0e9fdf20:D5: la detuvo el reclamo del cliente a su banco, no es un «no» definitivo: si el negocio lo gana, se pide otra.
+      if (leida.failureReason !== 'charge_for_pending_refund_disputed')
+        return { estado: 'FAILED', ref: leida.refundId, motivo: leida.failureReason ?? 'Stripe no pudo completar el reembolso' }
     }
     const nuestras = (await provider.listRefunds(merchant, paymentIntentId)).filter(
       d => d.metadata?.reservationId === r.id && (d.status === 'SUCCEEDED' || d.status === 'PENDING'),
@@ -285,7 +288,8 @@ async function intentar(
   } catch (e: any) {
     if (e?.code === 'charge_already_refunded') return { estado: 'SUCCEEDED', ref: null }
     const motivo = String(e?.message ?? 'Error de Stripe').slice(0, 500)
-    if (esPermanente(e)) return { estado: 'FAILED', ref: null, motivo }
+    // hz:0e9fdf20:D5: es un 400, pero el reclamo se puede ganar y entonces sí deja devolver; como FAILED, el negocio la pagaría por otra vía.
+    if (e?.code !== 'charge_disputed' && esPermanente(e)) return { estado: 'FAILED', ref: null, motivo }
     logger.warn(`⚠️ [RESERVATION DEPOSIT] Intento ${intento} de devolver ${r.confirmationCode} falló; se reintenta`, { motivo })
     return { estado: 'PENDING', ref: null, motivo }
   }
