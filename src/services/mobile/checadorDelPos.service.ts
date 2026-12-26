@@ -83,7 +83,7 @@ export async function registrarChecadaDelPos(venueId: string, v: ChecadaDelPosBo
       case 'SALIDA':
         return await registrarSalidaDeCampo(q, { llave: v.llave, ...cuando, ...deCual }, llegada, { nota: v.nota ?? undefined })
       default:
-        return await registrarDescanso(q, v.tipo, v.llave, deCual, hora, llegada)
+        return await registrarDescanso(q, v.tipo, v.llave, deCual, { tocada: hora, delAparato: !porEdad }, llegada)
     }
   } catch (error) {
     if (error instanceof AppError && error.statusCode < 500 && !SE_REINTENTAN.has(error.code ?? '')) {
@@ -176,7 +176,7 @@ async function registrarDescanso(
   tipo: 'INICIO_DESCANSO' | 'FIN_DESCANSO',
   llave: string,
   deCual: { timeEntryId?: string; llaveEntrada?: string },
-  tocada: Date,
+  { tocada, delAparato }: { tocada: Date; delAparato: boolean },
   llegada: Date,
 ) {
   const esInicio = tipo === 'INICIO_DESCANSO'
@@ -242,18 +242,28 @@ async function registrarDescanso(
       const nuevo = { startTime: hora, endTime: siguiente(hora) ?? (cierre && (cierre > hora ? cierre : hora)) }
       breaks = [...e.breaks, nuevo]
       await guardarEnLaChecada(tx, e, breaks)
-      await tx.timeEntryBreak.create({ data: { timeEntryId: e.id, llaveInicio: llave, ...nuevo } })
+      await tx.timeEntryBreak.create({ data: { timeEntryId: e.id, llaveInicio: llave, horaDelAparato: delAparato, ...nuevo } })
     } else {
-      const suyo = e.breaks
-        .filter(b => esperaSuFin(b) && marcaCreible(tocada, b.startTime))
-        .sort((x, y) => y.startTime.getTime() - x.startTime.getTime())[0]
-      if (!suyo) throw new ConflictError('No estabas en descanso a esa hora.', 'SIN_DESCANSO')
-      const tope = siguiente(suyo.startTime)
-      const suHora = marcaCreible(tocada, suyo.startTime)!
-      hora = tope && tope < suHora ? tope : suHora
+      // Termina el descanso en el que estaba a esa hora: el último que empezó antes. Sólo si ése ya terminó, uno que empezó dentro del minuto
+      // que se pueden llevar dos relojes.
+      const creibles = e.breaks.filter(b => marcaCreible(tocada, b.startTime)).sort((x, y) => y.startTime.getTime() - x.startTime.getTime())
+      const enEl = creibles.find(b => b.startTime <= tocada)
+      const suyo = [enEl, ...creibles.filter(b => b.startTime > tocada)].find(b => b && esperaSuFin(b))
+      if (!suyo) {
+        // Ya había regresado de ése, y uno anterior todavía espera su fin: el mismo descanso marcado en dos tablets. No cambia ni un minuto,
+        // y el fin de verdad del anterior puede venir en camino: no se le gasta.
+        if (enEl?.endTime && e.breaks.some(esperaSuFin)) {
+          return { timeEntryId: e.id, repetida: true, hora: enEl.endTime.toISOString() }
+        }
+        throw new ConflictError('No estabas en descanso a esa hora.', 'SIN_DESCANSO')
+      }
+      hora = marcaCreible(tocada, suyo.startTime)!
       breaks = e.breaks.map(b => (b.id === suyo.id ? { ...b, endTime: hora } : b))
       await guardarEnLaChecada(tx, e, breaks)
-      await tx.timeEntryBreak.update({ where: { id: suyo.id }, data: { endTime: hora, llaveFin: llave } })
+      await tx.timeEntryBreak.update({
+        where: { id: suyo.id },
+        data: { endTime: hora, llaveFin: llave, ...(delAparato && { horaDelAparato: true }) },
+      })
     }
     return { timeEntryId: e.id, repetida: false, hora: hora.toISOString() }
   })
@@ -275,7 +285,7 @@ async function guardarEnLaChecada(
   }
   const minutos = breaks.reduce((t, b) => {
     const fin = Math.min((b.endTime ?? salida).getTime(), salida.getTime())
-    return t + Math.max(0, fin - b.startTime.getTime()) / 60_000
+    return t + Math.max(0, fin - Math.max(b.startTime.getTime(), e.clockInTime.getTime())) / 60_000
   }, 0)
   const horas = ((salida.getTime() - e.clockInTime.getTime()) / 60_000 - minutos) / 60
   await tx.timeEntry.update({

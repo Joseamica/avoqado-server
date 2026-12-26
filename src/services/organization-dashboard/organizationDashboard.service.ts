@@ -2357,6 +2357,7 @@ class OrganizationDashboardService {
             salidaOlvidada: true,
             clockInOrigenHora: true,
             clockOutOrigenHora: true,
+            breaks: { where: { horaDelAparato: true }, select: { id: true }, take: 1 },
           },
         })
 
@@ -2508,6 +2509,7 @@ class OrganizationDashboardService {
           // Guardada sin internet con el reloj del aparato, que se pudo mover (hz:45c542ef:D4). Los mismos nombres que `venue_attendance`.
           clockInFromDeviceClock: te.clockInOrigenHora === 'RELOJ_DEL_CELULAR',
           clockOutFromDeviceClock: te.clockOutOrigenHora === 'RELOJ_DEL_CELULAR',
+          breaksFromDeviceClock: te.breaks.length > 0,
         }
       })
 

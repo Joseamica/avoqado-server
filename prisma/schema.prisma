@@ -4764,6 +4764,8 @@ model TimeEntryBreak {
   /// La llave (UUID) con que la caja mandó el inicio y el fin (hz:45c542ef:D4): la misma dos veces es el mismo descanso.
   llaveInicio String? @unique
   llaveFin    String? @unique
+  /// Alguna de sus dos horas la dijo el reloj del aparato, que se pudo mover: Asistencia avisa «sin confirmar».
+  horaDelAparato Boolean @default(false)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
