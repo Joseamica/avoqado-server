@@ -167,8 +167,8 @@ export function paymentsSqlScope(venueId: string, filters?: PaymentFilters): Pri
     const n = parseFloat(term)
     const or: Prisma.Sql[] = []
     if (!isNaN(n)) {
-      or.push(Prisma.sql`${P}."amount" >= ${decimalBind(n)} AND ${P}."amount" < ${decimalBind(n + 1)}`)
-      or.push(Prisma.sql`${P}."tipAmount" >= ${decimalBind(n)} AND ${P}."tipAmount" < ${decimalBind(n + 1)}`)
+      or.push(Prisma.sql`${P}."amount" >= ${decimalBind(n)} AND ${P}."amount" < ${decimalBind(n)} + 1`)
+      or.push(Prisma.sql`${P}."tipAmount" >= ${decimalBind(n)} AND ${P}."tipAmount" < ${decimalBind(n)} + 1`)
     }
     or.push(ilikeContains(Prisma.sql`${P}."maskedPan"`, term))
     or.push(ilikeContains(Prisma.sql`${P}."referenceNumber"`, term))
@@ -250,7 +250,8 @@ export function paymentRowPassesClientFilters(
   const tip = Number(row.tipAmount) || 0
   if (!passesAmountFilter(amount, client.subtotal)) return false
   if (!passesAmountFilter(tip, client.tip)) return false
-  if (!passesAmountFilter(amount + tip, client.total)) return false
+  // Con `Decimal`, como la suma de Postgres: en flotante 0.01 + 0.14 no es 0.15 y «Total igual a» no encontraba el cobro.
+  if (!passesAmountFilter(new Prisma.Decimal(amount).plus(tip).toNumber(), client.total)) return false
   const intl = internationalWanted(client.international)
   if (intl) {
     const raw = (row.processorData as any)?.isInternational

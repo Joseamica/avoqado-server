@@ -875,6 +875,9 @@ describe('pagos: lista, total y exportes aplican importe, internacional, marca y
   const casos: Array<[string, Record<string, unknown>, string, number]> = [
     ['subtotal > 100', { subtotalOp: 'gt', subtotalValue: 100 }, `p."amount" > 100`, 3],
     ['subtotal = 99.99 (decimal exacto)', { subtotalOp: 'eq', subtotalValue: '99.99' }, `p."amount" = 99.99`, 1],
+    ['subtotal entre 99.99 y 99.99', { subtotalOp: 'between', subtotalValue: 99.99, subtotalValue2: '99.99' }, `p."amount" = 99.99`, 1],
+    ['total = 99.99', { totalOp: 'eq', totalValue: 99.99 }, `p."amount" + p."tipAmount" = 99.99`, 1],
+    ['total entre 99.98 y 99.99', { totalOp: 'between', totalValue: 99.98, totalValue2: 99.99 }, `p."amount" + p."tipAmount" = 99.99`, 1],
     ['subtotal < 0 (la devolución)', { subtotalOp: 'lt', subtotalValue: 0 }, `p."amount" < 0`, 1],
     ['propina = 0', { tipOp: 'eq', tipValue: 0 }, `p."tipAmount" = 0`, 7],
     ['propina > sin valor (cuenta como 0)', { tipOp: 'gt' }, `p."tipAmount" > 0`, 3],
@@ -992,6 +995,56 @@ describe('pagos: lista, total y exportes aplican importe, internacional, marca y
     expect(await cobros.contar(venueId, filtros, antesDeTodoLoDemas)).toBe(1)
     expect(await porCursor(filtros, antesDeTodoLoDemas, 2)).toEqual([pagoDe.from])
     expect(await cobros.contar(venueId, armar({ tipOp: 'gt' }), antesDeTodoLoDemas)).toBe(0)
+  })
+
+  // Un `Number` suelto Prisma lo manda corrido: 9.71 → 9.710000000000001, 69.85 → 69.84999999999999. Buscar «9.71» no lo encontraba.
+  it('buscar un importe con centavos trae en la lista y en el archivo los mismos pagos que cuentan las tarjetas', async () => {
+    const at = new Date('2025-07-10T18:00:00.000Z')
+    const dia = { startDate: at.toISOString(), endDate: at.toISOString() }
+    const creados: Record<string, string> = {}
+    for (const [llave, amount, tipAmount] of [
+      ['monto', 9.71, 0],
+      ['propina', 500, 9.71],
+      ['menos', 9.7, 0],
+      ['tope', 10.71, 0],
+      ['pesoCatorce', 1.14, 0],
+    ] as const) {
+      const pago = await prisma.payment.create({
+        data: {
+          venueId,
+          orderId: orderIds[0],
+          createdAt: at,
+          status: 'COMPLETED',
+          method: 'CASH',
+          amount: new Prisma.Decimal(amount),
+          tipAmount: new Prisma.Decimal(tipAmount),
+          feePercentage: 0,
+          feeAmount: 0,
+          netAmount: new Prisma.Decimal(amount),
+        },
+        select: { id: true },
+      })
+      creados[llave] = pago.id
+    }
+    try {
+      const filtros = cobros.parsearFiltros({ ...dia, search: '9.71' })
+      const esperados = [creados.monto, creados.propina].sort()
+      expect((await getPaymentsSummary(venueId, filtros)).total).toBe(2)
+      expect(ids((await getPaymentsData(venueId, 1, 100, filtros)).data as any).sort()).toEqual(esperados)
+      expect(ids(await fetchPaymentsForExport(venueId, filtros, 100)).sort()).toEqual(esperados)
+      expect(await cobros.contar(venueId, filtros, new Date())).toBe(2)
+      // 0.14 + 1 en flotante es 1.1400000000000001: el pago de 1.14 queda fuera en los dos lados.
+      const chico = cobros.parsearFiltros({ ...dia, search: '0.14' })
+      expect((await getPaymentsData(venueId, 1, 100, chico)).meta.total).toBe(0)
+      expect((await getPaymentsSummary(venueId, chico)).total).toBe(0)
+      // Y los rangos nuevos, con ese mismo importe.
+      const igual = cobros.parsearFiltros({ ...dia, subtotalOp: 'eq', subtotalValue: '9.71' })
+      const entre = cobros.parsearFiltros({ ...dia, totalOp: 'between', totalValue: '9.71', totalValue2: '10.71' })
+      expect(ids((await getPaymentsData(venueId, 1, 100, igual)).data as any)).toEqual([creados.monto])
+      expect(ids((await getPaymentsData(venueId, 1, 100, entre)).data as any).sort()).toEqual([creados.monto, creados.tope].sort())
+    } finally {
+      await prisma.payment.deleteMany({ where: { id: { in: Object.values(creados) } } })
+    }
   })
 
   it('un negocio nunca ve los pagos de otro', async () => {

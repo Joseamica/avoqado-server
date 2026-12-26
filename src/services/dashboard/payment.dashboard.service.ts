@@ -490,10 +490,12 @@ export function buildPaymentsWhereClause(venueId: string, filters?: PaymentFilte
   if (filters.search) {
     const searchTerm = filters.search.trim()
     const searchNumber = parseFloat(searchTerm)
+    // 🔴 `Decimal` y nunca el número: Prisma manda 9.71 como 9.710000000000001, y buscar «9.71» no encontraba ese cobro.
+    const esEseImporte = isNaN(searchNumber)
+      ? null
+      : { gte: new Prisma.Decimal(searchNumber), lt: new Prisma.Decimal(searchNumber).plus(1) }
     whereClause.OR = [
-      ...(isNaN(searchNumber)
-        ? []
-        : [{ amount: { gte: searchNumber, lt: searchNumber + 1 } }, { tipAmount: { gte: searchNumber, lt: searchNumber + 1 } }]),
+      ...(esEseImporte ? [{ amount: esEseImporte }, { tipAmount: esEseImporte }] : []),
       { maskedPan: { contains: searchTerm, mode: 'insensitive' } },
       { referenceNumber: { contains: searchTerm, mode: 'insensitive' } },
       { authorizationNumber: { contains: searchTerm, mode: 'insensitive' } },

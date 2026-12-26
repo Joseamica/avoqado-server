@@ -172,6 +172,13 @@ describe('paymentRowPassesClientFilters — la réplica en Node de los filtros d
     expect(paymentRowPassesClientFilters(cash, { total: { operator: 'gt', value: 110.75 } })).toBe(false)
   })
 
+  it('la suma es exacta al centavo, como en SQL (en flotante, 0.01 + 0.14 = 0.15000000000000002)', () => {
+    const fila = (amount: unknown, tipAmount: unknown) => ({ amount, tipAmount, cardBrand: null, processorData: null })
+    expect(paymentRowPassesClientFilters(fila(0.01, 0.14), { total: { operator: 'eq', value: 0.15 } })).toBe(true)
+    expect(paymentRowPassesClientFilters(fila('0.01', '0.14'), { total: { operator: 'gt', value: 0.15 } })).toBe(false)
+    expect(paymentRowPassesClientFilters(fila(0.01, 2.09), { total: { operator: 'between', value: 2.1, value2: 2.1 } })).toBe(true)
+  })
+
   it('internacional: true o "true" cuentan como sí; false, "false", null y sin processorData como no', () => {
     expect(paymentRowPassesClientFilters(visa, { international: ['yes'] })).toBe(true)
     expect(paymentRowPassesClientFilters({ ...visa, processorData: { isInternational: 'true' } }, { international: ['yes'] })).toBe(true)
