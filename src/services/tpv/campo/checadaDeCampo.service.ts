@@ -72,16 +72,14 @@ export const yaTieneSalida = (clockOutTime: Date | null) =>
   )
 
 /**
- * La entrada de la que habla una salida o un descanso del POS que no la nombra: la última de la persona en ESA sucursal que empezó antes de
- * esa hora, si sigue abierta o si la cerró el sistema y la hora todavía es del mismo turno. Si no, ninguna: puede venir en camino desde
- * otra caja, y adivinar estiraría el turno de otro día. Una que empezó hasta un minuto DESPUÉS (`marcaCreible`) sólo si no hay otra que le
- * quede: quien sale y vuelve a entrar enseguida no cierra el turno que empieza (Codex c5 #2).
+ * La entrada de la que habla una salida o un descanso del POS que no la nombra: la última de la persona en ESA sucursal que ya había empezado
+ * a esa hora, si sigue abierta o si la cerró el sistema y la hora todavía es del mismo turno. Si no, ninguna: puede venir en camino desde
+ * otra caja, y adivinar estiraría el turno de otro día o cerraría el que empezó segundos después (Codex c5 #2, c6 #2).
  */
 export async function entradaDelTurno(tx: Prisma.TransactionClient, q: Quien, hora: Date): Promise<string | null> {
-  const ultimas = await tx.timeEntry.findMany({
-    where: { staffId: q.staffId, venueId: q.venueId, clockInTime: { lte: new Date(hora.getTime() + 60_000) } },
+  const e = await tx.timeEntry.findFirst({
+    where: { staffId: q.staffId, venueId: q.venueId, clockInTime: { lte: hora } },
     orderBy: { clockInTime: 'desc' },
-    take: 2,
     select: {
       id: true,
       clockInTime: true,
@@ -91,11 +89,9 @@ export async function entradaDelTurno(tx: Prisma.TransactionClient, q: Quien, ho
       venue: { select: { timezone: true } },
     },
   })
-  const leQueda = (e: (typeof ultimas)[number]) =>
-    !e.clockOutTime || (e.autoClockOut && hora <= limiteDeUnCierre(e.clockInTime, e.venue.timezone, e.clockOutTime, e.limiteOlvidada))
-  const yaEmpezada = ultimas.find(e => e.clockInTime <= hora)
-  const enSeguida = ultimas.find(e => e.clockInTime > hora)
-  return [yaEmpezada, enSeguida].find(e => e && leQueda(e))?.id ?? null
+  if (!e) return null
+  if (!e.clockOutTime) return e.id
+  return e.autoClockOut && hora <= limiteDeUnCierre(e.clockInTime, e.venue.timezone, e.clockOutTime, e.limiteOlvidada) ? e.id : null
 }
 
 /**

@@ -397,8 +397,9 @@ describe('iniciar un descanso cuya respuesta se perdió', () => {
     expect([otraVez.status, otraVez.body.timeEntry.activeBreak.id]).toEqual([200, uno.body.timeEntry.activeBreak.id])
     expect((await registrar({ tipo: 'FIN_DESCANSO' })).status).toBe(201)
 
+    // Rechazo sin código: la hoja relee y dice lo que el SERVIDOR tiene, en vez de «Descanso iniciado» (Codex c6 #3).
     const tarde = await iniciaDescanso(llave)
-    expect([tarde.status, tarde.body.timeEntry.activeBreak]).toEqual([200, null])
+    expect([tarde.status, tarde.body.message, tarde.body.code]).toEqual([400, 'Ese descanso ya terminó.', undefined])
     const [ana] = await lasDeAna()
     expect([ana.status, ana.breaks.length]).toEqual(['CLOCKED_IN', 1])
     // Otro toque sí empieza otro, y una app vieja (sin llave) sigue como hoy.
@@ -448,6 +449,15 @@ describe('una Salida o un descanso que no nombra su entrada (la caja no la conoc
       [uno.id, 'CLOCKED_OUT'],
       [dos.id, 'CLOCKED_IN'],
     ])
+  })
+
+  it('Codex c6 #2: si su turno ya tiene salida, la que no nombra ninguno no cierra el que empezó segundos después', async () => {
+    const seg = (s: number) => new Date(a(28).getTime() + s * 1000)
+    await turno({ clockInTime: a(20), clockOutTime: seg(0), status: 'CLOCKED_OUT', totalHours: 8 })
+    await turno({ clockInTime: seg(5) })
+    const antes = await lasDeAna()
+    expect((await registrar({ tipo: 'SALIDA', hora: seg(-10) })).body.code).toBe('ENTRADA_NO_ENCONTRADA')
+    expect(await lasDeAna()).toEqual(antes)
   })
 
   it.each([
@@ -680,6 +690,19 @@ describe('la foto de entrada', () => {
     const r = await entrada
     expect([r.status, r.body.fotoGuardada]).toEqual([201, true])
     expect((await lasDeAna())[1].checkInPhotoUrl).toMatch(/^private\//)
+  })
+
+  it('Codex c6 #4: si la foto subió y no se pudo ligar, se borra; la misma fila otra vez la guarda y la liga', async () => {
+    const fila = { tipo: 'ENTRADA', llave: randomUUID(), checkInPhoto: FOTO, hora: a(25) }
+    await turno({ clockInTime: a(25), llaveEntrada: fila.llave }) // nació en el intento que no pudo ligarla
+    const ligar = jest.spyOn(prisma.timeEntry, 'updateMany').mockRejectedValueOnce(new Error('se cayó la base'))
+    expect((await registrar(fila)).status).toBe(500)
+    ligar.mockRestore()
+    expect([jest.mocked(savePrivateFile).mock.calls.length, jest.mocked(deletePrivateFile).mock.calls.length]).toEqual([1, 1])
+
+    const otraVez = await registrar(fila)
+    expect([otraVez.status, otraVez.body.repetida, otraVez.body.fotoGuardada]).toEqual([200, true, true])
+    expect((await lasDeAna()).map(e => e.checkInPhotoUrl)).toEqual([expect.stringMatching(/^private\//)])
   })
 
   it('si el almacén falla la entrada queda sin foto y lo dice; si la entrada no nace, la foto se borra', async () => {

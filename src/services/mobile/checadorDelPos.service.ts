@@ -109,7 +109,7 @@ async function exigirQueTrabajabaAqui(q: Quien, hora: Date) {
   if (!trabajaba) throw new ConflictError('Esta persona ya no trabajaba aquí a esa hora.', 'PERSONA_DADA_DE_BAJA')
 }
 
-/** La entrada y su foto. La foto se sube antes del candado (tarda) y se borra si la entrada no nació de esta petición. */
+/** La entrada y su foto. La foto se sube antes del candado (tarda) y se borra si no quedó ligada a la entrada. */
 async function registrarEntrada(
   q: Quien,
   v: ChecadaDelPosBody,
@@ -130,25 +130,26 @@ async function registrarEntrada(
       select: { id: true },
     }))
   let ruta = foto && !sobra ? await guardarSelfieDeEntrada({ ...q, foto }) : null
-  let nacio = false
+  let ligada = false
   try {
     const r = await registrarEntradaDeCampo(q, { llave: v.llave, ...cuando, checkInPhotoUrl: ruta ?? undefined }, llegada, {
       nota: v.nota ?? undefined,
     })
-    nacio = !r.repetida
+    ligada = !r.repetida && ruta !== null
     if (!foto) return r
-    if (nacio && sobra) {
-      // El turno que la hacía sobrar se cerró mientras ésta esperaba el candado (Codex c5 #7).
+    const yaTiene = async () =>
+      !!(await prisma.timeEntry.findUnique({ where: { id: r.timeEntryId }, select: { checkInPhotoUrl: true } }))?.checkInPhotoUrl
+    // Se creyó de sobra y a la entrada le falta: el turno abierto se cerró mientras ésta esperaba el candado, o el intento anterior no
+    // alcanzó a ligarla (Codex c5 #7, c6 #4).
+    if (sobra && !(await yaTiene())) {
       ruta = await guardarSelfieDeEntrada({ ...q, foto })
-      if (ruta) await prisma.timeEntry.update({ where: { id: r.timeEntryId }, data: { checkInPhotoUrl: ruta } })
+      const suya = { id: r.timeEntryId, checkInPhotoUrl: null }
+      ligada = ruta !== null && (await prisma.timeEntry.updateMany({ where: suya, data: { checkInPhotoUrl: ruta } })).count === 1
     }
     // La caja suelta su copia de la foto cuando sabe que quedó guardada.
-    const guardada = nacio
-      ? ruta
-      : (await prisma.timeEntry.findUnique({ where: { id: r.timeEntryId }, select: { checkInPhotoUrl: true } }))?.checkInPhotoUrl
-    return { ...r, fotoGuardada: !!guardada }
+    return { ...r, fotoGuardada: ligada || (await yaTiene()) }
   } finally {
-    if (ruta && !nacio) {
+    if (ruta && !ligada) {
       void deletePrivateFile(ruta).catch(error =>
         logAction({
           ...q,

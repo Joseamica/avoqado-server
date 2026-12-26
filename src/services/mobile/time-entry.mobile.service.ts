@@ -533,7 +533,8 @@ export async function startBreak(venueId: string, pin: string, _breakType?: stri
     throw new UnauthorizedError('PIN inválido')
   }
 
-  // El mismo toque otra vez, porque la caja no oyó la respuesta (hz:45c542ef:D4): aunque ya haya regresado en otro aparato, no abre otro.
+  // El mismo toque otra vez, porque la caja no oyó la respuesta (hz:45c542ef:D4): no abre otro. Si ya regresó (o salió) en otro aparato, se
+  // rechaza para que la hoja relea: decir «iniciado» la dejaba en un turno que ya no es (Codex c6 #3).
   const mismo =
     llave &&
     (await prisma.timeEntryBreak.findFirst({
@@ -542,7 +543,8 @@ export async function startBreak(venueId: string, pin: string, _breakType?: stri
     }))
   if (mismo) {
     const { timeEntry, ...descanso } = mismo
-    return { ...timeEntry, activeBreak: descanso.endTime ? null : descanso }
+    if (descanso.endTime) throw new BadRequestError('Ese descanso ya terminó.')
+    return { ...timeEntry, activeBreak: descanso }
   }
 
   // Find active time entry
