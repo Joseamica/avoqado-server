@@ -13116,7 +13116,7 @@
     "avoqado-web-dashboard:avoqado-server/src/controllers/dashboard/payment.dashboard.controller.ts": [
       {
         "pagina": "dashboard/pagos/enviar-recibo-por-correo",
-        "sourceRef": "6ad4470016d0de60d787f8f3adb207e6409441dc"
+        "sourceRef": "407dd5df3ca52fb444afeef38c02922b7c9b5014"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/controllers/dashboard/shift.dashboard.controller.ts": [
@@ -13404,7 +13404,7 @@
       },
       {
         "pagina": "dashboard/pagos/enviar-recibo-por-correo",
-        "sourceRef": "6ad4470016d0de60d787f8f3adb207e6409441dc"
+        "sourceRef": "407dd5df3ca52fb444afeef38c02922b7c9b5014"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
@@ -14832,7 +14832,7 @@
       },
       {
         "pagina": "dashboard/pagos/enviar-recibo-por-correo",
-        "sourceRef": "6ad4470016d0de60d787f8f3adb207e6409441dc"
+        "sourceRef": "407dd5df3ca52fb444afeef38c02922b7c9b5014"
       },
       {
         "pagina": "dashboard/promociones/crear-o-editar-cupon",
@@ -15563,6 +15563,10 @@
     ],
     "avoqado-web-dashboard:src/locales/es/giftCards.json": [
       {
+        "pagina": "dashboard/pagos/enviar-recibo-por-correo",
+        "sourceRef": "407dd5df3ca52fb444afeef38c02922b7c9b5014"
+      },
+      {
         "pagina": "dashboard/tarjetas-de-regalo/ajustar-bloquear-o-reponer-tarjeta-de-regalo",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
@@ -15726,7 +15730,7 @@
       },
       {
         "pagina": "dashboard/pagos/enviar-recibo-por-correo",
-        "sourceRef": "6ad4470016d0de60d787f8f3adb207e6409441dc"
+        "sourceRef": "407dd5df3ca52fb444afeef38c02922b7c9b5014"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea",
@@ -16078,7 +16082,7 @@
       },
       {
         "pagina": "dashboard/pagos/enviar-recibo-por-correo",
-        "sourceRef": "6ad4470016d0de60d787f8f3adb207e6409441dc"
+        "sourceRef": "407dd5df3ca52fb444afeef38c02922b7c9b5014"
       },
       {
         "pagina": "dashboard/pagos/registrar-pago-manual",
@@ -17100,7 +17104,7 @@
     "avoqado-web-dashboard:src/pages/Payment/PaymentDrawerContent.tsx": [
       {
         "pagina": "dashboard/pagos/enviar-recibo-por-correo",
-        "sourceRef": "6ad4470016d0de60d787f8f3adb207e6409441dc"
+        "sourceRef": "407dd5df3ca52fb444afeef38c02922b7c9b5014"
       },
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
@@ -17118,7 +17122,7 @@
     "avoqado-web-dashboard:src/pages/Payment/Payments.tsx": [
       {
         "pagina": "dashboard/pagos/enviar-recibo-por-correo",
-        "sourceRef": "6ad4470016d0de60d787f8f3adb207e6409441dc"
+        "sourceRef": "407dd5df3ca52fb444afeef38c02922b7c9b5014"
       },
       {
         "pagina": "dashboard/pagos/registrar-pago-manual",
@@ -17137,6 +17141,12 @@
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
         "sourceRef": "061537fc459377da7c7e41e9ec788af2043e66bf"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Payment/components/CorreoDelTicket.tsx": [
+      {
+        "pagina": "dashboard/pagos/enviar-recibo-por-correo",
+        "sourceRef": "407dd5df3ca52fb444afeef38c02922b7c9b5014"
       }
     ],
     "avoqado-web-dashboard:src/pages/PaymentLinks/CreatePaymentLinkDialog.tsx": [

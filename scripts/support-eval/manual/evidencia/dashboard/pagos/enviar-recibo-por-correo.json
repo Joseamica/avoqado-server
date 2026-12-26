@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/pagos/enviar-recibo-por-correo",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "6ad4470016d0de60d787f8f3adb207e6409441dc",
+  "sourceRef": "407dd5df3ca52fb444afeef38c02922b7c9b5014",
   "version": "main",
   "pasos": [
     {
@@ -25,39 +25,39 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/payment.json",
-      "linea": 391,
+      "linea": 393,
       "cita": "\"sendReceipt\": \"Enviar ticket digital\","
     },
     {
       "paso": 2,
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 311,
+      "linea": 317,
       "cita": "{t('detail.actions.sendReceipt', { defaultValue: 'Enviar ticket' })}"
     },
     {
       "paso": 3,
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 324,
+      "linea": 331,
       "cita": "<Label htmlFor=\"email\">{t('detail.fields.email', { defaultValue: 'Correo electrónico' })}</Label>"
     },
     {
       "paso": 3,
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 336,
+      "linea": 346,
       "cita": ": tCommon('send', { defaultValue: 'Enviar' })}"
     },
     {
       "paso": 3,
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 320,
-      "cita": "sendReceiptMutation.mutate({ recipientEmail: email })"
+      "linea": 328,
+      "cita": "enviarUnaVez(() => sendReceiptMutation.mutateAsync({ recipientEmail: email.trim() })).catch(() => undefined)"
     }
   ],
   "permisos": [
     {
       "permiso": "payments:read",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4186
+      "linea": 4192
     }
   ],
   "plan": [],
@@ -66,52 +66,62 @@
     {
       "ruta": "Antes de empezar (hz:828283a6:D2, founder 25-dic): quien ve el pago manda su ticket; cualquier falla da el mismo aviso",
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 157
+      "linea": 163
     },
     {
       "ruta": "Problema: Enviar apagado sin correo",
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 333
+      "linea": 343
+    },
+    {
+      "ruta": "Problema: con un correo incompleto no se manda y lo dice junto al campo (hz:828283a6:D6)",
+      "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
+      "linea": 326
+    },
+    {
+      "ruta": "Problema: el aviso junto al campo",
+      "archivo": "src/pages/Payment/components/CorreoDelTicket.tsx",
+      "linea": 14
+    },
+    {
+      "ruta": "Problema: texto «Escribe un correo válido»",
+      "archivo": "src/locales/es/giftCards.json",
+      "linea": 103
     },
     {
       "ruta": "Problema: aviso de éxito",
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 149
+      "linea": 155
     },
     {
-      "ruta": "Problema: texto «Recibo enviado»",
+      "ruta": "Problema: texto «Ticket enviado»",
       "archivo": "src/locales/es/payment.json",
-      "linea": 643
+      "linea": 645
     },
     {
-      "ruta": "Problema: el SERVIDOR crea el recibo y contesta antes de mandar el correo",
+      "ruta": "Problema: texto «No se pudo enviar el ticket»",
+      "archivo": "src/locales/es/payment.json",
+      "linea": 652
+    },
+    {
+      "ruta": "Problema: el SERVIDOR espera el correo antes de contestar (hz:828283a6:D6)",
       "archivo": "avoqado-server/src/controllers/dashboard/payment.dashboard.controller.ts",
       "linea": 127
     },
     {
-      "ruta": "Problema: si el correo falla, sólo queda en el log",
+      "ruta": "Problema: la 201 sale sólo si el correo salió",
       "archivo": "avoqado-server/src/controllers/dashboard/payment.dashboard.controller.ts",
-      "linea": 131
+      "linea": 133
     },
     {
-      "ruta": "Problema: la respuesta 201 sale sin esperar el correo",
-      "archivo": "avoqado-server/src/controllers/dashboard/payment.dashboard.controller.ts",
-      "linea": 135
+      "ruta": "Problema: un correo incompleto da 400, con la regla de la terminal",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 4193
     },
     {
-      "ruta": "T11-10: tras un error de red el panel reintenta una vez sólo lo que se puede repetir sin duplicar (D6)",
+      "ruta": "Problema: sin respuesta por la red, un envío sin llave no se repite solo: lo repite la persona",
       "archivo": "src/api.ts",
       "linea": 197
-    },
-    {
-      "ruta": "T11-10: el reintento",
-      "archivo": "src/api.ts",
-      "linea": 200
-    },
-    {
-      "ruta": "T11-10: el mismo aviso para cualquier falla, también tras un primer intento que sí quedó",
-      "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 157
     }
   ],
   "aparato": {
@@ -120,9 +130,17 @@
     "filasCreadas": []
   },
   "navegador": {
-    "estado": "NO PROBADO EN NAVEGADOR",
-    "fotos": [],
-    "filasCreadas": []
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "SERVIDOR y DASHBOARD de la rama de hz:828283a6:D6, base desechable, correo interceptado",
+    "fecha": "2026-12-25",
+    "fotos": [
+      "docs/audit/2026-12-25-ticket-enviado-de-verdad/recorrido/evidencia/cafe-pago-1-incompleto.png",
+      "docs/audit/2026-12-25-ticket-enviado-de-verdad/recorrido/evidencia/cafe-pago-2-rechazado.png",
+      "docs/audit/2026-12-25-ticket-enviado-de-verdad/recorrido/evidencia/cafe-pago-3-enviado.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Un correo incompleto no se manda; uno que el proveedor rechaza da «No se pudo enviar el ticket» con el correo escrito; corregido, «Ticket enviado»."
   },
   "codex": {
     "lote": 3,
