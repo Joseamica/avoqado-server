@@ -40,7 +40,7 @@ it('venue_attendance convierte el día local del venue a límites UTC', async ()
 })
 
 it('hz:45c542ef:D4 · dice cuándo la hora es la del reloj de la caja (sin internet) y no se pudo confirmar', async () => {
-  const checada = { clockInTime: new Date(), clockOutTime: new Date(), staff: { firstName: 'Ana', lastName: 'Checadora' } }
+  const checada = { clockInTime: new Date(), clockOutTime: new Date(), breaks: [], staff: { firstName: 'Ana', lastName: 'Checadora' } }
   mockTimeEntryFindMany.mockResolvedValue([
     { ...checada, id: 'te-1', clockInOrigenHora: 'RELOJ_DEL_CELULAR', clockOutOrigenHora: 'RELOJ_ANCLADO', _count: { breaks: 0 } },
     { ...checada, id: 'te-2', clockInOrigenHora: null, clockOutOrigenHora: 'RELOJ_DEL_CELULAR', _count: { breaks: 1 } },
