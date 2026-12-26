@@ -196,12 +196,13 @@ async function registrarRegreso(
     cerradas = await cerrarSalidasOlvidadasDe(tx, q.staffId, llegada, 'IDENTIFICAR')
 
     // El último descanso que empezó aquí antes de esa hora, sea del turno que sea: lo que la caja crea del turno puede ser viejo (Codex c6 #1).
-    // La hora trae los segundos que tardó la petición, así que uno que empezó hace menos de un minuto pudo empezar después del toque: ése sólo
-    // lo termina la caja que lo nombra (Codex c7 #1). Sin ninguno no hay nada que terminar; la entrada es sólo para contestar.
-    const seguro = new Date(hora.getTime() - 60_000)
+    // La hora trae los segundos que tardó la petición: uno que empezó hace menos de 10 pudo empezar después del toque, en otra caja (Codex c7 #1).
+    // Ése sólo lo termina la que lo nombra. Más margen deja abierto el que se inició por error (c8 #1, c9 #1). Sin ninguno no hay nada que
+    // terminar; la entrada es sólo para contestar.
+    const seguro = new Date(hora.getTime() - 10_000)
     const elNombrado = conocido ? [{ id: conocido }, { llaveInicio: conocido }] : []
     const descanso = await tx.timeEntryBreak.findFirst({
-      where: { timeEntry: q, startTime: { lte: hora }, OR: [...elNombrado, { startTime: { lte: seguro } }] },
+      where: { timeEntry: q, OR: [...elNombrado, { startTime: { lte: seguro } }] },
       orderBy: { startTime: 'desc' },
       select: { id: true, timeEntryId: true },
     })
@@ -234,13 +235,15 @@ async function registrarRegreso(
     })
     const cierre = e.clockOutTime
     const suyo = e.breaks.find(b => b.id === descanso?.id)
+    // Si el SERVIDOR tardó en registrar el inicio, quedó después de su propio regreso: dura cero, no se queda abierto (Codex c9 #2).
+    const fin = suyo && suyo.startTime > hora ? suyo.startTime : hora
     const delSistema = suyo && cierre && e.autoClockOut && terminadoPorElSistema(suyo, cierre)
-    if (suyo && (suyo.endTime === null || suyo.endTime > hora || delSistema)) {
+    if (suyo && (suyo.endTime === null || suyo.endTime > fin || delSistema)) {
       // Las horas que el gerente ya revisó no se mueven solas, ni las de un turno de otro día: queda «por revisar» en la caja y en la bitácora.
       const revisado = e.editedBy !== null || e.validationStatus !== 'PENDING'
       const deOtroDia = e.autoClockOut && cierre && hora > limiteDeUnCierre(e.clockInTime, e.venue.timezone, cierre, e.limiteOlvidada)
       if (cierre && (revisado || deOtroDia)) throw yaTieneSalida(cierre)
-      const corte = { endTime: hora, llaveFin: llave, horaDelAparato: delAparato }
+      const corte = { endTime: fin, llaveFin: llave, horaDelAparato: delAparato }
       await guardarEnLaChecada(
         tx,
         e,

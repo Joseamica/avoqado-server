@@ -354,8 +354,8 @@ describe('un «regresé» guardado sin internet', () => {
     const e = await turno({ clockInTime: alas(12, 5) }, [alas(12, 10, 3), alas(12, 40, 3)])
     const antes = await lasDeAna()
     const fila = { tipo: 'FIN_DESCANSO', llave: randomUUID(), timeEntryId: e.id, hora: alas(12, 10) }
-    // La hora sale de la llegada: con 1, 7 o 40 segundos de red el SERVIDOR calcula 12:10:01, 12:10:07 o 12:10:40 para el mismo toque.
-    for (const tardo of [1, 7, 40]) {
+    // La hora sale de la llegada: con 1 o 7 segundos de red el SERVIDOR calcula 12:10:01 o 12:10:07 para el mismo toque.
+    for (const tardo of [1, 7]) {
       const r = await registrar({ ...fila, edadMs: Date.now() - fila.hora.getTime() - tardo * 1000 })
       expect(r.status).toBe(201)
     }
@@ -372,21 +372,30 @@ describe('un «regresé» guardado sin internet', () => {
   })
 
   it.each([
-    ['su id', true],
-    ['la llave con que lo pidió, si se quedó sin respuesta (Codex c8 #1)', false],
-  ])('un descanso iniciado por error se termina a los segundos: la caja que lo inició lo nombra con %s', async (_caso, conId) => {
+    ['dice su id', 'id', 5],
+    ['dice la llave con que lo pidió, si se quedó sin respuesta (Codex c8 #1)', 'llave', 5],
+    ['dice la llave de otro intento (Codex c9 #1)', 'otra', 20],
+    ['no sabe de él, porque empezó en otra', undefined, 20],
+  ])('un descanso iniciado por error se termina a los segundos aunque suba tarde: la caja %s', async (_caso, cual, segundos) => {
     const e = await turno({ clockInTime: alas(9) }, [alas(13)])
     const llaveInicio = randomUUID()
     await prisma.timeEntryBreak.update({ where: { id: e.breaks[0].id }, data: { llaveInicio } })
-    await registrar({
-      tipo: 'FIN_DESCANSO',
-      timeEntryId: e.id,
-      descanso: conId ? e.breaks[0].id : llaveInicio,
-      hora: alas(13, 0, 20),
-    })
+    const descanso = cual && { id: e.breaks[0].id, llave: llaveInicio, otra: randomUUID() }[cual]
+    await registrar({ tipo: 'FIN_DESCANSO', timeEntryId: e.id, descanso, hora: alas(13, 0, segundos) })
     const [ana] = await lasDeAna()
     expect(ana.status).toBe('CLOCKED_IN')
-    cercaDe(ana.breaks[0].endTime, alas(13, 0, 20))
+    cercaDe(ana.breaks[0].endTime, alas(13, 0, segundos))
+  })
+
+  it('Codex c9 #2: si el inicio se registró tarde, después de que lo terminó, queda en cero y no abierto', async () => {
+    const e = await turno({ clockInTime: alas(9) }, [alas(13, 0, 30)])
+    const llaveInicio = randomUUID()
+    await prisma.timeEntryBreak.update({ where: { id: e.breaks[0].id }, data: { llaveInicio } })
+    await registrar({ tipo: 'FIN_DESCANSO', timeEntryId: e.id, descanso: llaveInicio, hora: alas(13, 0, 20) })
+    await registrar({ tipo: 'SALIDA', timeEntryId: e.id, hora: alas(17) })
+    const [ana] = await lasDeAna()
+    expect(ana.breaks[0].endTime).toEqual(ana.breaks[0].startTime)
+    expect([ana.breakMinutes, Number(ana.totalHours)]).toEqual([0, 8])
   })
 
   it('si a esa hora no estaba en descanso, contesta bien y no cambia nada (la hora extra ya autorizada sigue valiendo)', async () => {
