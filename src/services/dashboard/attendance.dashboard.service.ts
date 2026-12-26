@@ -233,7 +233,7 @@ function msCubiertos(e: Pick<ChecadaDelDia, 'clockInTime' | 'clockOutTime'>, { t
 }
 
 /** Con cuánto margen antes de empezar ya puede ser suya una entrada. */
-export const DOS_HORAS_MS = 2 * 60 * 60_000
+const DOS_HORAS_MS = 2 * 60 * 60_000
 
 /**
  * De qué DÍA es una checada: del turno que MÁS cubrió, entre el de ayer (si cruza la medianoche), el de hoy y el de mañana
@@ -270,14 +270,14 @@ export function diaDeLaChecada(e: ChecadaDelDia, turnoDe: (dia: string) => Turno
  * (`overnightSameDayThreshold`), la de la madrugada siguiente (llegó tarde) o la que cubrió parte del turno; quien sólo cubrió la
  * mañana, faltó a su noche. En los demás, la primera.
  */
-export function llegadaDe<T extends ChecadaDelDia>(suyas: T[], date: string, turno: TurnoReal): T | null {
+function llegadaDe<T extends ChecadaDelDia>(suyas: T[], date: string, turno: TurnoReal): T | null {
   if (!cruzaLaMedianoche(turno.expected)) return suyas[0] ?? null
   const desde = overnightSameDayThreshold(turno.expected.start!)
   return suyas.find(e => e.localDate > date || e.localTime >= desde || msCubiertos(e, turno) > 0) ?? null
 }
 
 /** Lo que hay que leer de una persona para saber sus turnos entre esas fechas. */
-export const selectDeSusTurnos = (desde: string, hasta: string, rotating: boolean) =>
+const selectDeSusTurnos = (desde: string, hasta: string, rotating: boolean) =>
   ({
     startDate: true,
     endDate: true,
@@ -298,8 +298,8 @@ export const selectDeSusTurnos = (desde: string, hasta: string, rotating: boolea
       : false,
   }) satisfies Prisma.StaffVenueSelect
 
-/** Los turnos de una persona, día por día: los mismos para el reporte, la nómina y las comisiones (hz:47a60776:D4). */
-export function turnosDeLaPersona(
+/** Los turnos de una persona, día por día: los mismos para el reporte y la nómina (hz:47a60776:D4). */
+function turnosDeLaPersona(
   m: {
     startDate: Date
     endDate?: Date | null
