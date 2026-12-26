@@ -109,28 +109,63 @@ describe('avisarMesaEnLinea · a quién y por dónde', () => {
   })
 })
 
-describe('avisarMesaEnLinea · el correo que se atrasó', () => {
-  const CAMBIO: MovimientoDeMesa = { tipo: 'CAMBIO', antes: EN_3_DIAS, nueva: HOY_20, llave: 'a' }
-  const SE_LIBERO_HOY: MovimientoDeMesa = { tipo: 'CAMBIO', antes: HOY_20, nueva: EN_3_DIAS, llave: 'a' }
-  it.each<[string, MovimientoDeMesa, Record<string, unknown>, boolean]>([
-    ['sigue igual', { tipo: 'NUEVA' }, {}, true],
-    ['se liberó la mesa de hoy y luego la cancelaron: hoy sigue libre', SE_LIBERO_HOY, { status: 'CANCELLED' }, true],
-    ['se liberó la mesa de hoy y la clienta la recuperó', SE_LIBERO_HOY, { startsAt: HOY_20 }, false],
-    ['ya la cancelaron', { tipo: 'NUEVA' }, { status: 'CANCELLED' }, false],
-    ['ya la movieron', { tipo: 'NUEVA' }, { startsAt: EN_3_DIAS }, false],
-    ['ya la movieron otra vez', CAMBIO, { startsAt: EN_3_DIAS }, false],
-    ['la cancelación se manda siempre', { tipo: 'CANCELADA' }, { status: 'CANCELLED' }, true],
-  ])('%s', async (_caso, mov, luego, sale) => {
-    const [aviso] = (await avisar(reserva(mov.tipo === 'CANCELADA' ? { status: 'CANCELLED' } : {}), mov))!
-    P.reservation.findUnique.mockResolvedValue(reserva(luego) as never)
-    expect(await aviso.correoSi()).toBe(sale)
+describe('avisarMesaEnLinea · los correos de una reserva salen en el orden en que pasaron las cosas', () => {
+  const CAMBIO: MovimientoDeMesa = { tipo: 'CAMBIO', antes: HOY_20, nueva: EN_3_DIAS, llave: 'a' }
+  let campanas: string[]
+  let correos: string[]
+  let sueltaElPrimero: () => void
+  const unRato = () => jest.advanceTimersByTimeAsync(0)
+  beforeEach(() => {
+    campanas = []
+    correos = []
+    P.reservation.findUnique.mockImplementation((async ({ where }: any) => reserva({ id: where.id })) as never)
+    // Como la entrega de verdad: campana, esperar turno, correo. El correo de «nueva» de r1 se atora hasta soltarlo.
+    const atorado = new Promise<void>(r => (sueltaElPrimero = r))
+    mockEntregar.mockImplementation(async (a: any) => {
+      campanas.push(a.entityId)
+      await a.turno
+      if (a.entityId === 'r1:NUEVA') await atorado
+      correos.push(a.entityId)
+    })
   })
 
-  it('por confirmar, y RECEPCIÓN ya la confirmó: no le pide a nadie confirmarla', async () => {
-    const [aviso] = (await avisar(reserva({ status: 'PENDING' })))!
-    expect(await aviso.correoSi()).toBe(true)
-    P.reservation.findUnique.mockResolvedValue(reserva() as never)
-    expect(await aviso.correoSi()).toBe(false)
+  it('se atora el de «nueva» y ella la cambia y la cancela: las campanas ya, los correos después y en orden, sin perder ninguno', async () => {
+    const todos = [
+      avisarMesaEnLinea('r1', { tipo: 'NUEVA' }),
+      avisarMesaEnLinea('r1', CAMBIO),
+      avisarMesaEnLinea('r1', { tipo: 'CANCELADA' }),
+    ]
+    await unRato()
+    expect(campanas).toEqual(['r1:NUEVA', 'r1:CAMBIO:a', 'r1:CANCELADA'])
+    expect(correos).toEqual([])
+    sueltaElPrimero()
+    await Promise.all(todos)
+    expect(correos).toEqual(['r1:NUEVA', 'r1:CAMBIO:a', 'r1:CANCELADA'])
+  })
+
+  it('el de otra reserva no espera', async () => {
+    void avisarMesaEnLinea('r1', { tipo: 'NUEVA' })
+    await avisarMesaEnLinea('r2', { tipo: 'NUEVA' })
+    expect(correos).toEqual(['r2:NUEVA'])
+    sueltaElPrimero()
+  })
+
+  it('uno que falla en medio no deja pasar al siguiente antes de su turno ni lo detiene', async () => {
+    const nueva = avisarMesaEnLinea('r1', { tipo: 'NUEVA' })
+    mockDestinatarios.mockResolvedValueOnce([]).mockRejectedValueOnce(new Error('sin base'))
+    const cambio = avisarMesaEnLinea('r1', CAMBIO)
+    const cancelada = avisarMesaEnLinea('r1', { tipo: 'CANCELADA' })
+    await unRato()
+    expect(correos).toEqual([])
+    sueltaElPrimero()
+    await Promise.all([nueva, cambio, cancelada])
+    expect(correos).toEqual(['r1:NUEVA', 'r1:CANCELADA'])
+  })
+
+  it('la cambió y enseguida la canceló: el cambio se avisa igual, porque dejó libre otra hora', async () => {
+    P.reservation.findUnique.mockResolvedValue(reserva({ status: 'CANCELLED' }) as never)
+    await avisarMesaEnLinea('r1', CAMBIO)
+    expect(campanas).toEqual(['r1:CAMBIO:a'])
   })
 })
 

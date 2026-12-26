@@ -27,10 +27,26 @@ const recibeMesas = (tipo: VenueType) =>
   categoryOfVenueType(tipo) === 'FOOD_SERVICE' || tipo === VenueType.HOTEL_RESTAURANT || tipo === VenueType.NIGHTCLUB
 
 /**
+ * Por reserva, lo último que falta entregar. Los correos salen todos y en el orden en que pasaron las cosas, aunque uno se atore
+ * (founder, 26-dic-2026: «a», docs/audit/2026-12-26-aviso-reserva-de-mesa/direccion.md del workspace). En memoria: corre una instancia.
+ */
+const enFila = new Map<string, Promise<unknown>>()
+
+/**
  * Se llama ya guardado y sin esperarlo (`void`): nunca lanza y no atrasa la respuesta a la clienta.
  * ponytail: si el proceso muere en ese segundo, el aviso se pierde (la reserva sigue en el calendario). Si pasa, una fila que el barrido retome.
  */
-export async function avisarMesaEnLinea(reservationId: string, mov: MovimientoDeMesa): Promise<void> {
+export function avisarMesaEnLinea(reservationId: string, mov: MovimientoDeMesa): Promise<void> {
+  const turno = enFila.get(reservationId) ?? Promise.resolve()
+  const este = avisar(reservationId, mov, turno)
+  const fin = Promise.all([turno, este]).then(() => {
+    if (enFila.get(reservationId) === fin) enFila.delete(reservationId)
+  })
+  enFila.set(reservationId, fin)
+  return este
+}
+
+async function avisar(reservationId: string, mov: MovimientoDeMesa, turno: Promise<unknown>): Promise<void> {
   try {
     const r = await prisma.reservation.findUnique({
       where: { id: reservationId },
@@ -55,8 +71,8 @@ export async function avisarMesaEnLinea(reservationId: string, mov: MovimientoDe
     if (!r.depositRequestedAt && (r.depositStatus === 'PENDING' || r.depositStatus === 'EXPIRED')) return
     // La agendó el personal y le pidió un anticipo: que lo pague no la hace nueva.
     if (mov.tipo === 'NUEVA' && r.depositRequestedAt) return
-    // Mientras salía el aviso la cancelaron o ya llegó: lo que diría ya no es cierto.
-    if (mov.tipo !== 'CANCELADA' && !VIVAS.includes(r.status)) return
+    // Pagó su depósito cuando ya estaba cancelada, o ya llegó: no es una reserva nueva.
+    if (mov.tipo === 'NUEVA' && !VIVAS.includes(r.status)) return
     // La hora que dejó ESTE movimiento: ya pudieron moverla otra vez.
     const inicio = mov.tipo === 'CAMBIO' ? mov.nueva : r.startsAt
     if (mov.tipo === 'CAMBIO' && mov.antes.getTime() === inicio.getTime()) return
@@ -91,9 +107,7 @@ export async function avisarMesaEnLinea(reservationId: string, mov: MovimientoDe
 
     // Al moverla, también importa la hora que se liberó.
     const ahora = Date.now()
-    const esPronto = (d: Date) => d.getTime() > ahora && d.getTime() - ahora < PRONTO_MS
-    const seLiberoPronto = mov.tipo === 'CAMBIO' && esPronto(mov.antes)
-    const pronto = esPronto(inicio) || seLiberoPronto
+    const pronto = [inicio, ...(mov.tipo === 'CAMBIO' ? [mov.antes] : [])].some(d => d.getTime() > ahora && d.getTime() - ahora < PRONTO_MS)
     const para = await destinatarios(venueId, NotificationType.RESERVATION_ONLINE_TABLE, {
       ademas: [StaffRole.HOST, StaffRole.CASHIER],
       permisos: ['reservations:read', 'reservations:update'],
@@ -112,17 +126,7 @@ export async function avisarMesaEnLinea(reservationId: string, mov: MovimientoDe
         actionLabel: 'Ver reserva',
         priority: pronto ? NotificationPriority.HIGH : NotificationPriority.NORMAL,
         metadata: { reservationId: r.id, movimiento: mov.tipo },
-        correoSi: async () => {
-          if (mov.tipo === 'CANCELADA') return true
-          const hoy = await prisma.reservation.findUnique({ where: { id: r.id }, select: { status: true, startsAt: true } })
-          const sigueEn = (d: Date) => !!hoy && VIVAS.includes(hoy.status) && hoy.startsAt.getTime() === d.getTime()
-          // La mesa que se liberó sigue libre aunque después muevan o cancelen la hora lejana (y eso ya no manda correo), salvo
-          // que la clienta la haya recuperado.
-          if (mov.tipo === 'CAMBIO' && seLiberoPronto && !esPronto(inicio)) return !sigueEn(mov.antes)
-          if (!sigueEn(inicio)) return false
-          // Pedía confirmarla y ya la confirmaron: alguien ya la atendió.
-          return !(porConfirmar && mov.tipo === 'NUEVA' && hoy?.status !== 'PENDING')
-        },
+        turno,
       },
       pronto ? para : para.map(d => ({ ...d, email: null })),
       true,

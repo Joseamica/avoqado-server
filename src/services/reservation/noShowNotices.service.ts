@@ -191,10 +191,10 @@ interface Aviso {
   priority: NotificationPriority
   metadata: Prisma.InputJsonObject
   /**
-   * Sólo con `enProceso`. Si viene, la campanita sale primero para todos (un correo lento no la atrasa ni la deja llegar después del
-   * siguiente movimiento) y antes de cada correo se pregunta si lo que dice sigue siendo cierto (hz:dfe25992:D34).
+   * Sólo con `enProceso`. Si viene, la campanita sale ya para todos y los correos esperan a que esto termine: así un correo atorado no
+   * atrasa la campanita ni deja que el del siguiente movimiento salga antes (hz:dfe25992:D34).
    */
-  correoSi?: () => Promise<boolean>
+  turno?: Promise<unknown>
 }
 
 const pausa = (ms: number) => new Promise(r => setTimeout(r, ms))
@@ -262,16 +262,16 @@ export async function entregar(aviso: Aviso, faltan?: Destinatario[], enProceso 
   const apiBase = BASE_URL || 'http://localhost:3000'
   let completo = true
   let correos = 0
-  const hasta = Date.now() + CORREO_TOPE_MS
-  const { correoSi } = aviso
-  if (correoSi) {
+  if (aviso.turno) {
     for (const d of pendientes) {
       // La de una persona que no se pudo guardar no deja sin aviso a las demás.
       await campanita(aviso, d.staffId).catch(e =>
         logger.error(`[no-show-notices] no se guardó la campanita de ${d.staffId} (${aviso.entityType} ${aviso.entityId}): ${mensaje(e)}`),
       )
     }
+    await aviso.turno
   }
+  const hasta = Date.now() + CORREO_TOPE_MS
 
   for (const d of pendientes) {
     if (hayCorreo && d.email && !classifyUndeliverable(d.email)) {
@@ -291,8 +291,7 @@ export async function entregar(aviso: Aviso, faltan?: Destinatario[], enProceso 
             { unsubscribeUrl: `${apiBase}/api/v1/public/unsubscribe?token=${token}` },
           ),
         )
-      const siSigue = correoSi ? async () => !(await correoSi()) || enviar() : enviar
-      const ok = enProceso ? await conReintento(siSigue, hasta) : await enviar()
+      const ok = enProceso ? await conReintento(enviar, hasta) : await enviar()
       if (!ok && !enProceso) {
         // Sin campanita: es la marca de «ya se mandó». El siguiente tick lo reintenta.
         completo = false
@@ -307,7 +306,7 @@ export async function entregar(aviso: Aviso, faltan?: Destinatario[], enProceso 
           ...aviso.metadata,
         })
     }
-    if (!correoSi) await campanita(aviso, d.staffId)
+    if (!aviso.turno) await campanita(aviso, d.staffId)
   }
   return completo
 }
