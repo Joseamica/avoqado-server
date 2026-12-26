@@ -139,6 +139,19 @@ describe('ligas de pago — recibo de la sesión (D7)', () => {
     expect(JSON.stringify(llamada)).toContain(`${FRONTEND}/receipts/public/ak-3`)
   })
 
+  // hz:828283a6:D10: el proveedor de correo contesta `false` cuando no salió, y la página decía «Recibo enviado por correo».
+  it('🔴 si el correo no salió, la liga lo dice con un 400 (la página cambia los 500 por un texto genérico)', async () => {
+    prismaMock.checkoutSession.findUnique.mockResolvedValueOnce(sesionMP as any)
+    prismaMock.payment.findFirst.mockResolvedValueOnce(pagoMP as any)
+    mockGenerar.mockResolvedValueOnce({ accessKey: 'ak-3' })
+    ;(emailService.sendReceiptEmail as jest.Mock).mockResolvedValueOnce(false)
+
+    await expect(sendPaymentLinkReceiptEmail('abc12345', 'cs_mp_abc', 'cliente@example.com')).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'No se pudo enviar el recibo. Revisa el correo e intenta de nuevo.',
+    })
+  })
+
   // hz:a029cb6b:D28 (Codex r3)
   const correoConNombre = async (ordenDelRecibo: string, falla = false) => {
     prismaMock.checkoutSession.findUnique.mockResolvedValueOnce(sesionMP as any)
