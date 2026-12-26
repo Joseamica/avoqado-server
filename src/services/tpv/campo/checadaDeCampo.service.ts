@@ -84,7 +84,7 @@ export const yaTieneSalida = (clockOutTime: Date | null) =>
  */
 async function entradaDelTurno(tx: Prisma.TransactionClient, q: Quien, hora: Date): Promise<string | null> {
   const e = await tx.timeEntry.findFirst({
-    where: { staffId: q.staffId, venueId: q.venueId, clockInTime: { lte: hora } },
+    where: { staffId: q.staffId, venueId: q.venueId, clockInTime: { lte: hora }, ...SIN_AGREGADAS_RECHAZADAS },
     orderBy: { clockInTime: 'desc' },
     select: {
       id: true,

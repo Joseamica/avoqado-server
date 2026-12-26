@@ -209,7 +209,7 @@ async function registrarRegreso(
 
     // El último descanso que empezó aquí antes de esa hora, sea del turno que sea: lo que la caja crea del turno puede ser viejo (Codex c6 #1).
     // Sin ninguno no hay nada que terminar; la entrada es sólo para contestar.
-    const select = { id: true, startTime: true, timeEntryId: true }
+    const select = { id: true, startTime: true, timeEntryId: true, corregidoAt: true }
     const nombrado = conocido
       ? await tx.timeEntryBreak.findFirst({ where: { timeEntry: q, OR: [{ id: conocido }, { llaveInicio: conocido }] }, select })
       : null
@@ -219,6 +219,8 @@ async function registrarRegreso(
       select,
     })
     const descanso = nombrado && (!ultimo || nombrado.startTime > ultimo.startTime) ? nombrado : ultimo
+    // El que ya corrigió el gerente se queda como él lo dejó (hz:47a60776:D8).
+    if (descanso?.corregidoAt) return { timeEntryId: descanso.timeEntryId, repetida: false, hora: hora.toISOString() }
     if (descanso && descanso.id !== nombrado?.id && hora.getTime() - descanso.startTime.getTime() < SIN_SABER_CUAL_FUE_PRIMERO_MS) {
       throw new ConflictError('Toca otra vez «Terminar descanso».', 'DESCANSO_POR_REVISAR')
     }
@@ -246,7 +248,7 @@ async function registrarRegreso(
         editedBy: true,
         validationStatus: true,
         venue: { select: { timezone: true } },
-        breaks: { select: { id: true, startTime: true, endTime: true, llaveFin: true }, orderBy: { startTime: 'asc' } },
+        breaks: { select: { id: true, startTime: true, endTime: true, llaveFin: true, corregidoAt: true }, orderBy: { startTime: 'asc' } },
       },
     })
     const cierre = e.clockOutTime

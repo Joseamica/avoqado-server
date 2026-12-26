@@ -417,6 +417,29 @@ describe('un «regresé» guardado sin internet', () => {
     cercaDe((await lasDeAna())[0].breaks[0].endTime, alas(13, 30))
   })
 
+  // hz:47a60776:D8. El gerente corrigió el descanso (`corregidoAt`) antes de que subiera el toque que la caja tenía guardado.
+  it.each<[string, Date, Date, Partial<Prisma.TimeEntryUncheckedCreateInput>]>([
+    ['con el turno abierto', alas(14), alas(14, 30), {}],
+    [
+      'con el turno ya cerrado',
+      alas(14),
+      alas(14, 30),
+      { clockOutTime: alas(18), status: 'CLOCKED_OUT', totalHours: 8.5, breakMinutes: 30 },
+    ],
+    ['si le movió el inicio a un minuto del toque', alas(14, 19), alas(14, 45), {}],
+    ['si lo quitó (cero minutos)', alas(14), alas(14), {}],
+  ])('manda lo que corrigió el gerente, no el regreso guardado: %s', async (_caso, inicio, fin, datos) => {
+    const e = await turno({ clockInTime: alas(9), ...datos }, [inicio, fin])
+    const llaveInicio = randomUUID()
+    await prisma.timeEntryBreak.updateMany({ where: { timeEntryId: e.id }, data: { corregidoAt: alas(15), llaveInicio } })
+    const antes = (await lasDeAna())[0]
+    for (const descanso of [llaveInicio, undefined]) {
+      const r = await registrar({ tipo: 'FIN_DESCANSO', timeEntryId: e.id, descanso, hora: alas(14, 20) })
+      expect([r.status, r.body.code]).toEqual([201, undefined])
+    }
+    expect((await lasDeAna())[0]).toEqual(antes)
+  })
+
   it('Codex c9 #2: si el inicio se registró tarde, después de que lo terminó, queda en cero y no abierto', async () => {
     const e = await turno({ clockInTime: alas(9) }, [alas(13, 0, 30)])
     const llaveInicio = randomUUID()
@@ -533,6 +556,20 @@ describe('una Salida o un descanso que no nombra su entrada (la caja no la conoc
     const dos = await registrar({ tipo: 'SALIDA', llave, hora: a(28) })
     expect([uno.status, uno.body.timeEntryId, uno.body.totalHours]).toEqual([201, abierta.id, 7])
     expect([dos.status, dos.body.timeEntryId, dos.body.repetida]).toEqual([200, abierta.id, true])
+  })
+
+  it('una que agregó el gerente y se rechazó no cuenta: toma la que ella marcó (hz:47a60776:D3)', async () => {
+    const suya = await turno({ clockInTime: a(20) })
+    const agregada = await turno({
+      clockInTime: a(21),
+      clockOutTime: a(22),
+      status: 'CLOCKED_OUT',
+      agregadaAMano: true,
+      validationStatus: 'REJECTED',
+    })
+    const r = await registrar({ tipo: 'SALIDA', hora: a(28) })
+    expect([r.status, r.body.timeEntryId]).toEqual([201, suya.id])
+    expect((await prisma.timeEntry.findUniqueOrThrow({ where: { id: agregada.id } })).clockOutTime).toEqual(agregada.clockOutTime)
   })
 
   it('toma la que cerró el sistema si todavía es del mismo turno', async () => {
@@ -941,11 +978,10 @@ describe('el regreso que sube, a la vez que alguien cierra el turno', () => {
     cercaDe(ana.breaks[0].endTime, hace(4.5))
   })
 
-  it('la «salida olvidada» (Codex c4 #5): no la cierra con el descanso que leyó antes; la siguiente pasada, con el bueno', async () => {
+  it('la «salida olvidada» (Codex c4 #5): no la cierra con el descanso que leyó antes; lo relee y la cierra con el bueno', async () => {
     const e = await turno({ clockInTime: hace(9) }, [hace(5), hace(2)]) // el regreso acorta un descanso ya terminado: el estado no cambia
     const pasada = () => prisma.$transaction(tx => cerrarSalidasOlvidadasDe(tx, staffId, new Date(Date.now() + 48 * H), 'JOB'))
-    expect(await entraPrimeroElRegreso(e, pasada)).toEqual([])
-    expect(await pasada()).toHaveLength(1)
+    expect(await entraPrimeroElRegreso(e, pasada)).toHaveLength(1)
     cercaDe((await lasDeAna())[0].breaks[0].endTime, hace(4.5))
   })
 })
