@@ -1281,7 +1281,7 @@
       ]
     },
     "dashboard/plan/contratar-un-plan": {
-      "sha256": "65914d961bf957b610c486ab1e7c77df5d37182604b81a0b5359a313a39633e1",
+      "sha256": "6f18b95ad9921b592644dbef90655f566b31e0e6a0ef58859f21bcd3a5bc0b33",
       "requiredPermissions": [
         "billing:read",
         "billing:subscriptions:read",
@@ -1289,7 +1289,7 @@
       ]
     },
     "dashboard/plan/contratar-una-funcion-suelta": {
-      "sha256": "5ec25f216408d1fca87324928eb57f6f883a68ebb0f14ac547bd2a9366694beb",
+      "sha256": "965192e5adb025e1454af2ce1eedd0c4876e0010dcde8485fafeec6364ca930b",
       "requiredPermissions": [
         "billing:read",
         "billing:subscriptions:read",
