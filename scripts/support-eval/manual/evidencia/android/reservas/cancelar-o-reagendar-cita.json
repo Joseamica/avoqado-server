@@ -142,7 +142,7 @@
     {
       "afirmacion": "Sale «Sin conexión: para … necesitas internet. Inténtalo cuando regrese.», según la acción",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 436
+      "linea": 459
     },
     {
       "afirmacion": "Mientras espera, el botón dice «Guardando…» y los demás salen apagados",
@@ -330,6 +330,11 @@
       "ruta": "Problema: «No sabemos si se guardó» al editar",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationScreen.kt",
       "linea": 120
+    },
+    {
+      "ruta": "Problema: el «Fin» sale apagado: «Al reagendar, la cita dura lo mismo»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleSheet.kt",
+      "linea": 234
     }
   ],
   "aparato": {
