@@ -490,6 +490,30 @@ describe('la checada se compara con el turno de ayer, el de hoy y el de mañana,
     expect((await celda(SAB)).overtimeMinutes).toBe(60)
   })
 
+  it('🔴 r5 #3: si al quitar un tramo cambian los minutos extra, cambia la firma: nada queda negado sin que alguien lo revise', async () => {
+    const checadas = [checada(mx(SAB, '00:30'), mx(SAB, '04:00')), checada(mx(SAB, '20:00'), mx(DOM, '05:00'))]
+    const con = async (ranges: Array<{ open: string; close: string }>) => {
+      montar({ weekly: { ...descanso, saturday: { enabled: true, ranges } }, checadas })
+      return celda(SAB)
+    }
+    const antes = await con([
+      { open: '00:30', close: '04:00' },
+      { open: '20:00', close: '04:00' },
+    ])
+    const despues = await con([{ open: '00:30', close: '04:00' }])
+    expect([antes.overtimeMinutes, despues.overtimeMinutes]).toEqual([60, 540])
+    expect(antes.overtimeFingerprint).not.toBe(despues.overtimeFingerprint)
+  })
+
+  it('una noche partida (22:00–02:00 y 03:00–06:00) sigue saliendo a las 06:00 del día siguiente', async () => {
+    const ranges = [
+      { open: '22:00', close: '02:00' },
+      { open: '03:00', close: '06:00' },
+    ]
+    montar({ weekly: { ...descanso, saturday: { enabled: true, ranges } }, checadas: [checada(mx(SAB, '22:00'), mx(DOM, '07:00'))] })
+    expect((await celda(SAB)).overtimeMinutes).toBe(60)
+  })
+
   it('🔴 r3 #9: Tijuana, turno 22:00–02:30 la noche en que las 02:30 no existen: el regreso de las 03:05 es de anoche, con sus 30 min', async () => {
     montar({
       zona: 'America/Tijuana',

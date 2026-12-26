@@ -568,21 +568,28 @@ export async function buildAttendanceGrid(
       // Hora extra del día: sale de la MISMA celda que el retardo, así que el reporte y la
       // nómina no pueden divergir — es la lección que ya costó cara entre el reporte y las
       // comisiones con los turnos nocturnos.
-      const turnoDelDia = { date, expectedStart: expected.start, expectedEnd: expected.end }
-      // En horario partido, la extra empieza al acabar su último tramo: con «00:30–08:00 y 20:00–01:00» se comparaba contra la 01:00
-      // de ese mismo día y las siete horas de la mañana salían como extra. La huella sigue con el horario completo (la autorizada vale).
-      const ultimoTramo = expected.tramos?.at(-1)
+      // En horario partido que acaba de madrugada (00:30–08:00 y 20:00–01:00), la salida es la del día siguiente: con el horario
+      // junto (00:30–01:00) se comparaba contra la 01:00 de ese mismo día y toda la mañana salía como extra.
+      const ultimo = expected.tramos?.at(-1)
+      const soloElUltimoCruza =
+        !!ultimo && ultimo.close <= ultimo.open && !!expected.start && !!expected.end && expected.end > expected.start
+      const turnoDeLaExtra = {
+        date,
+        expectedStart: soloElUltimoCruza ? ultimo.open : expected.start,
+        expectedEnd: soloElUltimoCruza ? ultimo.close : expected.end,
+      }
       const overtimeMinutes = minutosExtraDelDia({
-        turno: ultimoTramo ? { date, expectedStart: ultimoTramo.open, expectedEnd: ultimoTramo.close } : turnoDelDia,
+        turno: turnoDeLaExtra,
         intervalos: actual?.intervalos ?? [],
         descansos: actual?.breaks ?? [],
         timezone,
       })
+      // La huella firma el MISMO turno con que se midió: si cambia lo medido, cambia la firma.
       // La huella se calcula sólo cuando hay algo que autorizar: para un día sin extra no
       // sirve de nada y cuesta un hash por celda.
       const overtimeFingerprint =
         overtimeMinutes > 0
-          ? huellaDeLaJornada({ turno: turnoDelDia, intervalos: actual?.intervalos ?? [], descansos: actual?.breaks ?? [], timezone })
+          ? huellaDeLaJornada({ turno: turnoDeLaExtra, intervalos: actual?.intervalos ?? [], descansos: actual?.breaks ?? [], timezone })
           : null
 
       rows.push({
