@@ -17,6 +17,7 @@ import { STAFF_PUBLIC_SELECT } from '../../utils/staffPublicSelect'
 import logger from '../../config/logger'
 import { ActionType, Order, OrderStatus, PaymentType, Prisma } from '@prisma/client'
 import type { ValesSoltados } from '@/services/mobile/areaTicketV7.mobile.service'
+import { conZona } from '../exports/horaDelNegocio'
 import { logAction } from './activity-log.service'
 import { amountWhere, palabrasDeBusqueda, type AmountFilter } from './listSummary.shared'
 import { FUERA_LA_CUENTA_UNIDA } from '../shared/cuentaUnida'
@@ -337,7 +338,7 @@ export async function countOrdersForExport(venueId: string, filters?: OrderFilte
  * Fetch all matching orders for export (caller caps the result with `limit`).
  */
 export async function fetchOrdersForExport(venueId: string, filters: OrderFilters | undefined, limit: number) {
-  return prisma.order.findMany({
+  const filas = prisma.order.findMany({
     where: buildOrdersWhereClause(venueId, filters),
     include: {
       createdBy: { select: { firstName: true, lastName: true } },
@@ -350,6 +351,7 @@ export async function fetchOrdersForExport(venueId: string, filters: OrderFilter
     orderBy: { createdAt: 'desc' },
     take: limit,
   })
+  return conZona(venueId, filas)
 }
 
 /** Cuenta lo que el exporte en segundo plano va a recorrer: mismo filtro que el GET viejo, más el corte de la petición. */
@@ -365,7 +367,7 @@ export async function fetchOrdersExportPage(
   keyset: Prisma.OrderWhereInput,
   limit: number,
 ) {
-  return prisma.order.findMany({
+  const filas = prisma.order.findMany({
     where: { AND: [buildOrdersWhereClause(venueId, filters), { createdAt: { lte: corte } }, keyset] },
     include: {
       createdBy: { select: { firstName: true, lastName: true } },
@@ -378,6 +380,7 @@ export async function fetchOrdersExportPage(
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: limit,
   })
+  return conZona(venueId, filas)
 }
 
 /**
