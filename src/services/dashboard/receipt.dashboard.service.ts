@@ -20,7 +20,7 @@ import {
 import { ORDEN_RECIBO_CANONICO, reciboCanonicoDelPago } from '../shared/reciboCanonico'
 import { productosDelSnapshot } from '../shared/productosDelRecibo'
 import { redondeoDelRecibo } from '../shared/redondeoDeEfectivo'
-import { mesesEnElRecibo, nombreEnElRecibo } from '../shared/nombreDelPago'
+import { conNombreDelCobro, mesesEnElRecibo, nombreEnElRecibo } from '../shared/nombreDelPago'
 import { agruparCombos, nombresDeLosCombos } from '../shared/combosDelRecibo'
 
 // Main function to generate and store a digital receipt
@@ -202,7 +202,7 @@ export async function generateAndStoreReceipt(
       tipAmount: tipAmount,
       totalAmount: baseAmount + tipAmount, // Standardized calculation
       method: payment.method.toString(),
-      ...nombreEnElRecibo(payment),
+      ...nombreEnElRecibo((await conNombreDelCobro(db, payment.venueId, [payment]))[0]),
       ...mesesEnElRecibo(payment.processorData),
       status: payment.status.toString(),
       createdAt: payment.createdAt.toISOString(), // Convert to string for consistency
