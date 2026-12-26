@@ -6630,6 +6630,21 @@ model Review {
   @@index([venueId, createdAt])
 }
 
+/// La serie de una terminal «Retirada» que alguien borró: bloqueada hasta que un superadmin la libera (hz:7d798c6d:D7). La escribe el
+/// disparador de "Terminal" (migración 20261225130000); el código sólo pone quién la borró, y la quita al desbloquearla.
+/// Sin relaciones a propósito: sobrevive a su sucursal.
+model RetiredTerminalSerial {
+  /// `terminalIdentityKey` de la serie.
+  serialKey      String   @id
+  serialNumber   String
+  terminalId     String
+  venueId        String
+  venueName      String?
+  organizationId String?
+  deletedById    String?
+  deletedAt      DateTime
+}
+
 // ==========================================
 // NOTE HARDWARE
 // ==========================================

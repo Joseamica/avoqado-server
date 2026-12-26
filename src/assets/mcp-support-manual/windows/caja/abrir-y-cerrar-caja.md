@@ -10,7 +10,7 @@ requiredPermissions:
   - payments:read
 money: true
 sourceRepo: avoqado-android
-sourceRef: 0fe67812367dcdd34c9267c70aa0f4a9a82d34a2
+sourceRef: ce0fe7368e22dc457224618b912ecbf12ba61434
 deviceTested: 2026-12-05
 keywords:
   - abrir caja
@@ -45,7 +45,7 @@ keywords:
 
 ## Si dice «Guardando el cierre…»
 
-Desde la versión 2.25.85, mientras dice *Guardando el cierre…* la ventana no se quita, ni con la tecla Esc. Con internet malo puede tardar hasta medio minuto: espera a que salga el *Corte de caja*. En una versión anterior, no la cierres mientras guarda; si ya la cerraste y no salió el corte, mira *Caja actual*: si la caja sigue abierta, ciérrala otra vez; si ya no, el corte está en *Historial*.
+Desde la versión 2.25.85, mientras dice *Guardando el cierre…* la ventana no se quita, ni con la tecla Esc. Con internet malo tarda unos segundos (hasta medio minuto en una versión anterior a la 2.25.88): espera a que salga el *Corte de caja*. Si dice *Diferencia por confirmar*, tu cierre ya quedó guardado y se envía solo: no la cierres otra vez. Antes de la 2.25.85, no la cierres mientras guarda; si ya la cerraste y no salió el corte, mira *Caja actual*: si la caja sigue abierta, ciérrala otra vez; si ya no, el corte está en *Historial*.
 
 ## Si ya cobraste en efectivo antes de abrir
 

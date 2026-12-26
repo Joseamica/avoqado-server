@@ -8,7 +8,7 @@ import { looksLikeAndroidIdFallback, sameTerminalSerial } from '../../utils/term
 import { broadcastSuperadminTerminalUpdate, broadcastTpvStatusUpdate, broadcastTpvCommandStatusChanged } from '../../communication/sockets'
 // import { tpvCommandExecutionService } from './command-execution.service'
 import { tpvCommandQueueService } from './command-queue.service'
-import { SI_NO_ESTA_RETIRADA } from '../shared/terminalScopedWrites'
+import { SI_NO_ESTA_RETIRADA, serieBloqueada } from '../shared/terminalScopedWrites'
 import type { BoundTpvCommandTarget } from '../../middlewares/bindTpvCommandTarget.middleware'
 
 /**
@@ -129,6 +129,13 @@ export class TpvHealthService {
             },
           },
         })
+      }
+
+      // hz:7d798c6d:D7: la borraron estando retirada: recibe lo mismo que una RETIRED (la TPV borra sus datos al leer «retired»), no el 404
+      // que la dejaría trabajar diez latidos más.
+      if (!terminal && (await serieBloqueada(terminalId))) {
+        logger.error(`Heartbeat rejected from deleted RETIRED terminal ${terminalId} - possible stolen device`)
+        throw new UnauthorizedError('Terminal has been retired and cannot be used')
       }
 
       if (!terminal) {

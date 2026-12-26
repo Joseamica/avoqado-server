@@ -51,6 +51,8 @@ const createTerminalSchema = z.object({
     // updateTpvSettings/TpvSettings shape; loose schema here keeps the route
     // tolerant to additive settings without needing route updates.
     configOverrides: z.record(z.unknown()).optional(),
+    // hz:7d798c6d:D7: confirma que se desbloquea la serie de una terminal que borraron estando retirada (409 TERMINAL_SERIAL_BLOCKED).
+    unblockRetiredSerial: z.boolean().optional(),
   }),
 })
 
