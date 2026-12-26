@@ -359,8 +359,9 @@ import {
 import { capturadaAntesDeLlegar, conHoraRealDelAparato, horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
 import { cajaDelCobroDeLaPeticion, prepararCajaDelCobro } from '../shared/cajaDelCobro'
 import { cajaDelPago } from '../shared/cajaDelAparato'
-import { nombreDelPago } from '../shared/nombreDelPago'
+import { conNombreDelCobro, nombreDelPago } from '../shared/nombreDelPago'
 import { fichaVigenteEnTx, idVigente } from '../customer/fichaVigente'
+import { CUENTA_YA_POR_PUESTO } from './yaEstabaHecho'
 import {
   CUENTA_CON_ABONO,
   CUENTA_CON_ABONO_SIN_DESCUENTOS,
@@ -4323,19 +4324,23 @@ export async function getOrder(
     noSePuedeSeparar: porQueNo,
     separadaDe: salioDe,
     juntadaCon: quedoEn,
-    payments: (flattenedOrder.payments || [])
-      .filter((p: any) => !esAnticipoEnLinea(p))
-      .map((p: any) => ({
-        id: p.id,
-        amount: Number(p.amount),
-        tipAmount: Number(p.tipAmount),
-        method: p.method,
-        status: p.status,
-        createdAt: p.createdAt,
-        processedBy: p.processedBy ? `${p.processedBy.firstName} ${p.processedBy.lastName}`.trim() : null,
-        esSaldoDeTarjeta: isGiftCardTenderKind(p.tenderType?.systemKind),
-        tenderLabel: nombreDelPago(p),
-      })),
+    payments: (
+      await conNombreDelCobro<any>(
+        prisma,
+        venueId,
+        (flattenedOrder.payments || []).filter((p: any) => !esAnticipoEnLinea(p)),
+      )
+    ).map((p: any) => ({
+      id: p.id,
+      amount: Number(p.amount),
+      tipAmount: Number(p.tipAmount),
+      method: p.method,
+      status: p.status,
+      createdAt: p.createdAt,
+      processedBy: p.processedBy ? `${p.processedBy.firstName} ${p.processedBy.lastName}`.trim() : null,
+      esSaldoDeTarjeta: isGiftCardTenderKind(p.tenderType?.systemKind),
+      tenderLabel: nombreDelPago(p),
+    })),
     promotions: (flattenedOrder.promotions || []).map((p: any) => {
       const snapshot = (p.snapshotJson ?? {}) as { name?: string; type?: string; pricingMode?: string }
       return {
@@ -6025,7 +6030,11 @@ export async function splitOrderBySeatInTransaction(tx: TxConReintento, venueId:
 
   const seats = [...bySeat.keys()].sort((a, b) => a - b)
   if (seats.length < 2) {
-    throw new BadRequestError('Se necesitan al menos dos asientos con productos para dividir por puesto')
+    // Con uno solo no queda nada que dividir: casi siempre, la cola repite una división que ya entró (hz:dcc82294:D6).
+    throw new BadRequestError(
+      'Se necesitan al menos dos asientos con productos para dividir por puesto',
+      seats.length === 1 ? CUENTA_YA_POR_PUESTO : undefined,
+    )
   }
 
   // El asiento más bajo se queda en la cuenta original.

@@ -7,7 +7,6 @@ import {
   ungrantablePermissions,
   conHistorialDelEquipo,
   permissionListGrants,
-  resolvePermissions,
 } from '../../lib/permissions'
 import { permisosConocidos, sinNombresQueNoSeGuardan } from '../../lib/permisosDelRol'
 import { loQueNecesita } from '../../lib/dependenciasDelEditor'
@@ -47,7 +46,7 @@ function exigirDependencias(partida: readonly string[], lista: readonly string[]
  * exacta, así que lo que el nivel necesita para funcionar tiene que venir marcado y verse; la fábrica cruda («Inicio» sin
  * «Analítica») sólo la manda un panel de antes de este cambio, y recibe «Recarga la página».
  */
-const plantillaDelNivel = (nivel: (typeof NIVELES_DE_PARTIDA)[number]): string[] => [...resolvePermissions(DEFAULT_PERMISSIONS[nivel])]
+const plantillaDelNivel = (nivel: (typeof NIVELES_DE_PARTIDA)[number]): string[] => [...DEFAULT_PERMISSIONS[nivel]]
 
 /** Sin nivel (panel viejo): pasa si cuadra con alguno de los niveles de fábrica; si con ninguno, el error del primero. */
 function exigirContraAlgunNivel(lista: readonly string[]): void {

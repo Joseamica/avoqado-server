@@ -1,7 +1,7 @@
 {
   "pagina": "windows/cobro/cobrar-con-el-teclado",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb",
+  "sourceRef": "4a6294cd43344f9d73d2fa4b9a6fd0ccc66b86f1",
   "version": "2.25.41-escritorio",
   "pasos": [
     {
@@ -13,134 +13,134 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 674,
+      "linea": 904,
       "cita": "Key.F12,"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 678,
+      "linea": 909,
       "cita": "runPrimaryAction(closePhoneCart = true)"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 457,
+      "linea": 522,
       "cita": "text = primaryActionLabel ?: \"Cobrar ${cartState.totalDisplay}\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/RatingScreen.kt",
-      "linea": 91,
+      "linea": 99,
       "cita": "text = \"¿Cómo fue tu experiencia?\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/RatingScreen.kt",
-      "linea": 55,
+      "linea": 63,
       "cita": "AtajoDeTeclado(Key.F12) { onSkip() }"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/RatingScreen.kt",
-      "linea": 121,
+      "linea": 158,
       "cita": "Text(\"Omitir\")"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/TipSelectionScreen.kt",
-      "linea": 138,
+      "linea": 148,
       "cita": "text = \"Propina\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/TipSelectionScreen.kt",
-      "linea": 119,
+      "linea": 126,
       "cita": "AvoqadoModalBottomSheet("
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/AvoqadoModalBottomSheet.kt",
-      "linea": 76,
+      "linea": 104,
       "cita": "BarreraDeAtajos()"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
-      "linea": 121,
-      "cita": "AtajoDeTeclado(Key.F5, activo = metodosHabilitados) {"
+      "linea": 320,
+      "cita": "Key.F5,"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
-      "linea": 124,
+      "linea": 327,
       "cita": "efectivoConTotal = true"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
-      "linea": 557,
+      "linea": 1342,
       "cita": "var inputCents by remember { mutableIntStateOf(if (conTotal) totalCents else 0) }"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
-      "linea": 621,
+      "linea": 1398,
       "cita": "text = \"Monto recibido\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
-      "linea": 599,
-      "cita": "if (enWindows && e.key == Key.F5 && !conModificador) {"
+      "linea": 1378,
+      "cita": "if (e.key == Key.F5 && !conModificador) {"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
-      "linea": 601,
-      "cita": "totalSugerido -> onConfirm(totalCents)"
+      "linea": 1379,
+      "cita": "if (totalSugerido) onConfirm(totalCents)"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
-      "linea": 591,
+      "linea": 1375,
       "cita": "val alcanza = inputCents >= totalCents"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
-      "linea": 602,
-      "cita": "alcanza -> onConfirm(inputCents)"
+      "linea": 1380,
+      "cita": "else if (alcanza) onConfirm(inputCents)"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
-      "linea": 560,
+      "linea": 1345,
       "cita": "inputCents = montoConTecla(if (totalSugerido) 0 else inputCents, caracter, borrar) ?: return false"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
-      "linea": 539,
+      "linea": 1324,
       "cita": "caracter != null && caracter in '0'..'9' -> if (cents < 10_000_000) cents * 10 + (caracter - '0') else cents"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
-      "linea": 645,
+      "linea": 1422,
       "cita": "text = formatMoney(inputCents / 100.0),"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
-      "linea": 665,
+      "linea": 1442,
       "cita": "text = \"F5 otra vez: exacto · o teclea lo que te dieron\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
-      "linea": 130,
-      "cita": "AtajoDeTeclado(Key.F4, activo = metodosHabilitados && !terminalsUnavailable && !saldoSinActualizar) { if (metodosVigentes) onMethodSelected(PaymentMethod.CARD) }"
+      "linea": 346,
+      "cita": "Key.F4,"
     },
     {
       "paso": 5,
@@ -163,43 +163,43 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
-      "linea": 174,
+      "linea": 201,
       "cita": "AtajoDeTeclado(Key.Escape) { onDone() }"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
-      "linea": 192,
+      "linea": 219,
       "cita": "text = \"Venta nueva\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
-      "linea": 131,
-      "cita": "AtajoDeTeclado(Key.Escape) { onCancel() }"
+      "linea": 372,
+      "cita": "AtajoDeTeclado(Key.Escape, activo = !registrando && (pagoMixto == null || !hayHojaMixta)) {"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
-      "linea": 158,
+      "linea": 693,
       "cita": "TeclaDeAtajo(\"Esc\", Modifier.padding(end = AvoqadoTheme.spacing.sm))"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
-      "linea": 164,
+      "linea": 699,
       "cita": ".clickable(onClick = onCancel),"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 272,
-      "cita": "onCancel = cancelarElCobro,"
+      "linea": 797,
+      "cita": "onCancel = { if (toqueDeLaFaseVigente(currentState)) cancelarElCobro() },"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 174,
+      "linea": 472,
       "cita": "if (viewModel.descartarApartadosDeEstaVenta()) salirSinCobrar()"
     }
   ],
@@ -226,42 +226,57 @@
     {
       "ruta": "WINDOWS: las teclas sólo se registran en escritorio (LocalEsEscritorio)",
       "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/AtajosDeTeclado.kt",
-      "linea": 49
+      "linea": 70
     },
     {
       "ruta": "WINDOWS: desktop/ pone LocalEsEscritorio = true",
       "archivo": "desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/Main.kt",
-      "linea": 95
+      "linea": 125
     },
     {
       "ruta": "WINDOWS: la ventana pasa a los atajos lo que la pantalla no usó",
       "archivo": "desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/Main.kt",
-      "linea": 113
+      "linea": 138
     },
     {
       "ruta": "Problema: F12 sólo con productos y nada abierto encima (búsqueda, ¿Algo más?, vale emitiéndose)",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 676
+      "linea": 906
     },
     {
       "ruta": "Problema: con una hoja, un diálogo o un aviso encima (BarreraDeAtajos), las teclas de atajo de abajo no responden",
       "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/AtajosDeTeclado.kt",
-      "linea": 67
+      "linea": 88
     },
     {
       "ruta": "Problema: en Monto recibido, Enter no cobra en Windows (sinTeclasDeClic se lo come)",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
-      "linea": 585
+      "linea": 1370
     },
     {
       "ruta": "Problema: sinTeclasDeClic = Enter y Espacio no pican el control",
       "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/AtajosDeTeclado.kt",
-      "linea": 83
+      "linea": 105
     },
     {
       "ruta": "Problema: F4 apagada sin terminales conectadas (la fila dice «No hay terminales conectadas · Reintentar»)",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
-      "linea": 321
+      "linea": 885
+    },
+    {
+      "ruta": "Problema: F3 abre la búsqueda en Cobrar",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 911
+    },
+    {
+      "ruta": "Problema: con la búsqueda abierta, F3 regresa el cursor sin borrar lo escrito (desde la 2.25.88)",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 913
+    },
+    {
+      "ruta": "Problema: Esc cierra la búsqueda en Cobrar",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 915
     }
   ],
   "aparato": {
@@ -293,7 +308,7 @@
       "Vuelta 1: Order cmwmkqlg900yswaydkg943jt3 (av-db-25, Avoqado Empty) cobrada con F5 + F5",
       "Vuelta 2: el cobro con tarjeta FAST-1795049207657 de cobrar-con-terminal, mandado con F4 + F4"
     ],
-    "nota": "Vuelta 1 (servidor del 3000): F12 = Cobrar; en ¿Cómo fue tu experiencia? F12 = Omitir; en Propina F5 no hace nada; F5 abre Monto recibido con el total; Enter no cobra; F5 otra vez cobra; Esc = Venta nueva; en el cobro Esc = la X; con «No hay terminales conectadas» F4 no hace nada. Vuelta 2 (fotos 15-17): en el cobro F4 abre *Seleccionar terminal* y la primera trae la etiqueta F4; **F4 otra vez la manda a la primera terminal** («Esperando respuesta de la terminal»), y el cobro terminó en «$10.00 Tarjeta». Trampa del control remoto, no de la app: un SendKeys mientras el menú de iconos ocultos de Windows tenía el foco no llegó al POS."
+    "nota": "Vuelta 1 (servidor del 3000): F12 = Cobrar; en ¿Cómo fue tu experiencia? F12 = Omitir; en Propina F5 no hace nada; F5 abre Monto recibido con el total; Enter no cobra; F5 otra vez cobra; Esc = Venta nueva; en el cobro Esc = la X; con «No hay terminales conectadas» F4 no hace nada. Vuelta 2 (fotos 15-17): en el cobro F4 abre *Seleccionar terminal* y la primera trae la etiqueta F4; **F4 otra vez la manda a la primera terminal** («Esperando respuesta de la terminal»), y el cobro terminó en «$10.00 Tarjeta». Trampa del control remoto, no de la app: un SendKeys mientras el menú de iconos ocultos de Windows tenía el foco no llegó al POS. 25-dic (hz:f240839f:D5): F3 y Esc con «Buscar», en el POS de WINDOWS del Alien compilado de 45dc27419 (docs/audit/2026-12-25-f3-regresa-a-buscar/report.md); los demás pasos se releyeron en el código de este sourceRef, sin repetirlos en el aparato."
   },
   "codex": {
     "lote": 2,

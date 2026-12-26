@@ -13,6 +13,8 @@ import { randomUUID } from 'crypto'
 import type { Request, Response } from 'express'
 import prisma from '@/utils/prismaClient'
 import { addItemsToOrder as rutaConRed } from '@/controllers/mobile/order.mobile.controller'
+import { addItemsToOrder as rutaDeLaTerminal } from '@/controllers/tpv/order.tpv.controller'
+import { addOrderItemsSchema } from '@/schemas/tpv.schema'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
 import { payCashOrder, splitOrderItems } from '@/services/mobile/order.mobile.service'
 import { compOrderItem } from '@/services/mobile/comp-item.mobile.service'
@@ -78,18 +80,23 @@ async function cuentaAbierta(): Promise<{ t: string; orderId: string; version: n
   return { t, orderId: order.id, version }
 }
 /** «Enviar» con internet, por el controlador: lo que la app recibe de verdad. */
-async function enviar(orderId: string, version: number, items: unknown[]) {
+async function enviar(orderId: string, version: number, items: unknown[], ruta: typeof rutaConRed = rutaConRed) {
   const cuerpo: { status?: number; body?: any; error?: any } = {}
   const res = {
     status: (s: number) => ((cuerpo.status = s), res),
     json: (b: unknown) => ((cuerpo.body = b), res),
   } as unknown as Response
-  await rutaConRed(
+  await ruta(
     { params: { venueId, orderId }, body: { items, version }, authContext: { userId: mesero, venueId } } as unknown as Request,
     res,
     error => (cuerpo.error = error),
   )
   return cuerpo
+}
+/** «Enviar ronda» en Mesas de la TERMINAL, con internet: `PATCH /tpv/…/items`, pasando por su esquema (que quita lo que no conoce). */
+async function enviarDeLaTerminal(orderId: string, version: number, items: unknown[]) {
+  const { body } = addOrderItemsSchema.parse({ params: { venueId, orderId }, body: { items, version } })
+  return enviar(orderId, body.version, body.items, rutaDeLaTerminal as unknown as typeof rutaConRed)
 }
 
 /** El SERVIDOR guardó la ronda con su huella y cayó antes de cerrar el acuse: así queda la reserva en la base. */
@@ -562,6 +569,102 @@ describe('MESAS · «Enviar» con internet', () => {
     expect(r.body.data).not.toHaveProperty('priceChanges')
     expect(ack).toMatchObject({ status: 'ACKED', result: expect.not.objectContaining({ priceChanges: expect.anything() }) })
     expect(await cuentaDe(orderId)).toMatchObject({ total: 0 })
+  })
+})
+
+// hz:nube0000:na9926fa (fase 3b): su ruta no es una «ronda» (`asNewRound=false`) y la comparten la libreta de «Órdenes» y el kiosco, que no
+// mandan el precio visto: para ellos no cambia nada.
+describe('MESAS en la TERMINAL · «Enviar ronda» con internet', () => {
+  const llave = (n = 0, ronda = randomUUID()) => ({ externalId: `sync:${ronda}:${n}` })
+
+  it('el dueño subió los precios: el café y el extra pedido DOS veces se cobran a lo que vio el cliente, con rastro y sin aviso', async () => {
+    const m = await menu(10)
+    const { orderId, version } = await cuentaAbierta()
+    await cambiarPrecios(m, 12)
+
+    const r = await enviarDeLaTerminal(orderId, version, [visto(m, 1000, { ...llave(), modifierIds: [m.avena, m.avena] })])
+
+    expect(r).toMatchObject({ status: 200, body: { success: true } })
+    expect(r.body.data).not.toHaveProperty('priceChanges')
+    expect(await cuentaDe(orderId)).toMatchObject({ total: 30, debe: 30, renglones: [{ producto: 10, extras: [10, 10], total: 30 }] })
+    const [rastro, ...otros] = await rastroDe(orderId)
+    expect(otros).toEqual([])
+    expect(rastro).toMatchObject({ staffId: mesero })
+    expect((rastro.data as any).lineas.map((l: any) => [l.cantidad, l.precioRespetado, l.precioActual])).toEqual([
+      [1, 10, 12],
+      [2, 10, 12],
+    ])
+  })
+
+  it('el dueño los bajó: se cobra el de hoy y la respuesta lo dice', async () => {
+    const m = await menu(20)
+    const { orderId, version } = await cuentaAbierta()
+    await cambiarPrecios(m, 15)
+
+    const r = await enviarDeLaTerminal(orderId, version, [visto(m, 2000, llave())])
+
+    expect(await cuentaDe(orderId)).toMatchObject({ total: 30, renglones: [{ producto: 15, extras: [15] }] })
+    expect(r.body.data.priceChanges).toEqual([
+      expect.objectContaining({ productId: m.cafe, displayedUnitPriceCents: 2000, unitPriceCents: 1500 }),
+      expect.objectContaining({ productId: m.cafe, modifierId: m.avena, displayedUnitPriceCents: 2000, unitPriceCents: 1500 }),
+    ])
+  })
+
+  it('se perdió la respuesta y la cola la repite después de OTRO cambio: la cuenta no se mueve ni se repite el rastro', async () => {
+    const m = await menu(15)
+    const { orderId, version } = await cuentaAbierta()
+    const id = randomUUID()
+    const items = [visto(m, 1500, llave(0, id))]
+    await cambiarPrecios(m, 20)
+    await enviarDeLaTerminal(orderId, version, items)
+    const antes = await cuentaDe(orderId)
+    expect(antes.total).toBe(30)
+    await cambiarPrecios(m, 25)
+
+    const [ack] = await replay([{ ...intent('ADD_ITEMS', { orderId, items }), id }])
+
+    expect(ack.status).toBe('ACKED')
+    expect(await cuentaDe(orderId)).toEqual(antes)
+    expect(await rastroDe(orderId)).toHaveLength(1)
+  })
+
+  it.each([
+    { que: 'sin los campos (terminal vieja, «Órdenes», kiosco)', campos: {} },
+    { que: 'con basura en los campos', campos: { displayedUnitPrice: '10', displayedModifierPrices: ['x'], catalogAt: 7 } },
+  ])('$que: el precio de hoy, sin rastro, aviso ni rechazo', async ({ campos }) => {
+    const m = await menu(15)
+    const { orderId, version } = await cuentaAbierta()
+    await cambiarPrecios(m, 20)
+
+    const r = await enviarDeLaTerminal(orderId, version, [
+      { productId: m.cafe, quantity: 1, modifierIds: [m.avena], ...llave(), ...campos },
+    ])
+
+    expect(r.status).toBe(200)
+    expect(r.body.data).not.toHaveProperty('priceChanges')
+    expect(await cuentaDe(orderId)).toMatchObject({ total: 40, renglones: [{ producto: 20, extras: [20] }] })
+    expect(await rastroDe(orderId)).toHaveLength(0)
+  })
+
+  it('un renglón que YA estaba en la cuenta se actualiza como siempre: sin rastro de un precio que no se respetó', async () => {
+    const m = await menu(15)
+    const { orderId, version } = await cuentaAbierta()
+    const suya = llave()
+    const primera = await enviarDeLaTerminal(orderId, version, [{ productId: m.cafe, quantity: 1, ...suya }])
+    await cambiarPrecios(m, 20)
+
+    await enviarDeLaTerminal(orderId, primera.body.data.version, [{ ...visto(m, 1500, suya), modifierIds: [], quantity: 2 }])
+
+    expect(await cuentaDe(orderId)).toMatchObject({ total: 40, renglones: [{ total: 40 }] })
+    expect(await rastroDe(orderId)).toHaveLength(0)
+  })
+
+  it('no se vuelve «ronda»: el renglón entra sin sello de cocina, como hoy', async () => {
+    const m = await menu(15)
+    const { orderId, version } = await cuentaAbierta()
+    await enviarDeLaTerminal(orderId, version, [visto(m, 1500, llave())])
+    const renglon = await prisma.orderItem.findFirstOrThrow({ where: { orderId }, select: { sentToKitchenAt: true } })
+    expect(renglon.sentToKitchenAt).toBeNull()
   })
 })
 

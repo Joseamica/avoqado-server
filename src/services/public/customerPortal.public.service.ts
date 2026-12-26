@@ -16,6 +16,7 @@ import logger from '@/config/logger'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
 import { DEFAULT_TIMEZONE } from '@/utils/datetime'
 import { utcTs } from '@/utils/sqlDates'
+import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { getStampCardStatus } from '@/services/wallet/stampLedger.service'
 import { premioEsComboSql } from '@/services/wallet/ventaConCombo'
 import AppError, { BadRequestError, ConflictError, UnauthorizedError } from '@/errors/AppError'
@@ -25,6 +26,7 @@ import { revalidarSesionEnTx } from '@/services/giftCards/giftCardClaim.service'
 import { guardadoVivoWhere } from '@/services/online-ordering/alLlegar/vivo'
 import { OPEN_ONLINE_STATUSES } from '@/services/online-ordering/constants'
 import { fromActiveCursor, toActiveCursor } from '@/services/online-ordering/inbox.service'
+import { premiosParaLaTienda } from '@/services/loyalty/loGanado.service'
 import { paraElla } from '@/services/online-ordering/salida/enEspera'
 import { estadoDeHoy, plazosDeSalida, salidaALaVista, type SalidaALaVista } from '@/services/online-ordering/salida/proyeccion'
 import { esperasDeSalida } from '@/services/online-ordering/salida/tocaPreparar'
@@ -270,7 +272,10 @@ export async function getCustomerPortal(venueId: string, customerId: string, aut
 
   // S13: UNA lectura de la configuración de lealtad para la cartilla, los puntos y el premio.
   const config = await seccion('lealtad', venueId, () =>
-    prisma.loyaltyConfig.findUnique({ where: { venueId }, select: { active: true, stampsEnabled: true, redemptionRate: true } }),
+    prisma.loyaltyConfig.findUnique({
+      where: { venueId },
+      select: { active: true, stampsEnabled: true, earnedRewardsOff: true, redemptionRate: true },
+    }),
   )
 
   // 🔴 De esto depende que el boton "Guardar mi tarjeta" aparezca en el widget. Se
@@ -287,6 +292,9 @@ export async function getCustomerPortal(venueId: string, customerId: string, aut
         stampsEarned: estado.stampsEarned,
         stampsRequired: estado.stampsRequired,
         rewardLabel: estado.rewardLabel,
+        // Sin lealtad en el plan, la ruta del pase contesta 403: el widget esconde sólo la liga, y lo que ella ya juntó se sigue
+        // viendo. Si no se pudo leer, `true`: esa ruta también deja pasar en ese caso (hz:39ee10e9:D1).
+        canSave: await venueHasFeatureAccess(venueId, 'LOYALTY_PROGRAM').catch(() => true),
       }
     } catch {
       // El portal es donde el cliente ve sus reservaciones y sus creditos. Que no se
@@ -307,8 +315,9 @@ export async function getCustomerPortal(venueId: string, customerId: string, aut
     : null
   // hz:be99f328:D42: el premio de sellos sólo depende de la tarjeta de sellos, no del interruptor de PUNTOS.
   // Codex r1 #4 (hz:ca384958:D3): como el carrito de la tienda (S4), un combo no se anuncia ni tapa a uno de una parte.
-  const premio = config?.stampsEnabled
+  const premio = config
     ? await seccion('premio', venueId, async () => {
+        if (!(await premiosParaLaTienda(venueId, config))) return null
         const filas = await prisma.$queryRaw<Array<{ id: string; rewardLabel: string }>>`
           SELECT sr.id, sr."rewardLabel" FROM "StampReward" sr
           WHERE sr."venueId" = ${venueId} AND sr."customerId" = ${customer.id} AND sr.status = 'PENDING'

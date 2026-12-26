@@ -131,6 +131,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   // Correo del CRM (fase 2): sólo lectura. Mandar una campaña o un correo NO es una herramienta: es masivo y no se deshace.
   crm_list_email_templates: 'read',
   crm_campaign_status: 'read',
+  crm_campaign_undelivered: 'read',
   // WhatsApp de ventas (fase 3): leer los chats, nunca mandar. Sólo el superadmin real, sólo el MCP libre.
   crm_whatsapp_chats: 'read',
   crm_whatsapp_thread: 'read',
@@ -248,6 +249,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   get_store_credit_settings: 'read',
   set_store_credit_only: 'write',
   set_corte_que_cuadra: 'write',
+  configure_reviews: 'write',
   get_customer_store_credit: 'read',
   change_store_credit_phone: 'write',
   list_document_requests: 'read',
@@ -379,6 +381,8 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   redeem_stamp_reward: 'write',
   referral_status: 'read',
   refund_card_on_terminal: 'write',
+  refund_order_items: 'write',
+  refund_payment_link_to_card: 'write',
   register_expense: 'write',
   register_fixed_asset: 'write',
   register_production: 'write',
@@ -395,8 +399,10 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   reservation_detail: 'read',
   reservation_settings: 'read',
   reservations: 'read',
+  reserved_tables: 'read',
   reset_customer_display_design: 'write',
   resolve_inter_venue_transfer_variance: 'write',
+  resolve_payment_link_card_refund: 'write',
   resolve_pending_plan_offer: 'write',
   respond_to_review: 'write',
   resume_hybrid_purchase: 'write',
@@ -506,6 +512,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   end_staff_assignment: 'write',
   change_staff_assignment: 'write',
   change_credit_pack_expiration: 'write',
+  set_earned_loyalty_use: 'write',
   change_reservation_class: 'write',
   stamp_card_status: 'read',
   stamp_payroll_receipts: 'write',
@@ -549,6 +556,9 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   who_is_late_now: 'read',
   work_shifts: 'read',
 }
+
+/** Herramientas que, con la confirmación ya vencida, sólo contestan el recibo de lo que esa confirmación hizo (nunca lo hacen). */
+const CONTESTAN_SU_RECIBO = new Set(['redeem_loyalty_on_check'])
 
 /** Campos de concurrencia cuyo `null` es un valor visto (p. ej. `adjust_stamps` sin cartilla): se atan aunque valgan null. */
 const NULLABLE_CONFIRMATION_FIELDS = new Set(['expectedStampCardId'])
@@ -650,7 +660,11 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
         if (!needsPreview) return structureToolResult(await run(...args))
         const { confirmationToken, ...input } = args[0]
         const { confirm: _confirm, ...intent } = input
-        if (input.confirm === true && !validConfirmation(confirmationToken, scope, name, intent)) {
+        // hz:39ee10e9:D3 (Codex r1 #1): vencida, una confirmación ya no EMPIEZA nada, pero con su misma firma sí pregunta cómo terminó lo que
+        // empezó. Sólo donde la herramienta tiene recibo y lo respeta (`confirmacionVencida` no está en su esquema: nadie de fuera la manda).
+        const vigente = input.confirm !== true || validConfirmation(confirmationToken, scope, name, intent)
+        const vencida = !vigente && CONTESTAN_SU_RECIBO.has(name) && validConfirmation(confirmationToken, scope, name, intent, true)
+        if (!vigente && !vencida) {
           return structureToolResult(
             text({
               ok: false,
@@ -661,7 +675,7 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
             }),
           )
         }
-        const result = structureToolResult(await run(input, ...args.slice(1)))
+        const result = structureToolResult(await run(vencida ? { ...input, confirmacionVencida: true } : input, ...args.slice(1)))
         const data = result.structuredContent.data as Record<string, unknown> | null
         if (data?.requiresConfirmation === true && input.confirm !== true) {
           // Existing previews can supply concurrency fields that were unknown on the first call.
@@ -724,13 +738,17 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
             // Publicar una campaña (`set_launch_campaign_status`): con el precio de lista que se VIO, en pesos; si cambió, 409.
             'expectedListPrice',
             // Canjear un premio de sellos (`redeem_stamp_reward`, Codex código r1 · H6): con el descuento que se VIO, en pesos; si la
-            // cuenta cambió, el canje no se aplica. `redeem_loyalty_on_check` no lo devuelve arriba en su vista previa: no la cambia.
+            // cuenta cambió, el canje no se aplica. Y canjear puntos (`redeem_loyalty_on_check`, hz:39ee10e9:D3): con el descuento y los
+            // puntos que se VIERON, y su `idempotencyKey` de abajo para que repetir la confirmación no los descuente otra vez.
             'expectedDiscount',
+            'expectedPoints',
             // «Canjear crédito» y «Registrar producción» (`register_production`, hz:ddfcd1d0:D4): se confirma con la clave que se VIO; repetir la
             // confirmación devuelve lo guardado en vez de sumar otra vez (Codex r3 #12 y r4 #6). Y con la última producción de cada
             // insumo que se VIO: si ya hay otra, no se suma y se pregunta «¿Es otra tanda?» (dirección A, 7-dic; Codex r5 #9).
             'idempotencyKey',
             'expectedLastProductions',
+            // Liga de pago a la tarjeta (`refund_payment_link_to_card`, hz:866db0a4:D5): con los reembolsos del cobro que se VIERON.
+            'devolucionesVistas',
             // Precio de un proveedor (`set_supplier_price`, hz:b3f543f2:D2, Codex r1 #1): se cambia la tarifa que se VIO.
             'expectedPricingId',
             // «Volver a activarlas» (`reactivate_seat_cap_suspended_users`, hz:4f44541a:D13, Codex c3 #2): vuelven SÓLO las personas

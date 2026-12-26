@@ -19,6 +19,8 @@ const mockQuedan = jest.fn()
 /** hz:4e5813dd:D4: el freno de un pedido que la app ya ajustó, el mismo de la confirmación (`exigirImporteSinAjusteDeLaApp`). */
 const mockSinAjuste = jest.fn()
 const mockPaymentFindUnique = jest.fn()
+const mockTarjeta = jest.fn()
+const mockCerrarRebote = jest.fn()
 /** hz:f240839f:D1: si lo pagado con un paquete en ese pedido en línea vuelve solo. */
 const mockCredito = jest.fn()
 /** hz:eb3cbbf7:D2: la regla de la venta de tarjetas de regalo (la misma que la terminal). */
@@ -43,7 +45,15 @@ jest.mock('@/services/giftCards/giftCardCancel.service', () => ({
 }))
 jest.mock('@/services/online-ordering/salida/enEspera', () => ({ creditoAlDevolverEnCaja: (...a: unknown[]) => mockCredito(...(a as [])) }))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...a: unknown[]) => mockAudit(...(a as [])) }))
+jest.mock('@/services/online-ordering/card/refundDeLiga.service', () => ({
+  cardRefundDelPago: (...a: unknown[]) => mockTarjeta(...(a as [])),
+}))
+jest.mock('@/services/online-ordering/card/refund.service', () => ({
+  ...jest.requireActual('@/services/online-ordering/card/refund.service'),
+  resolveReversedCardRefund: (...a: unknown[]) => mockCerrarRebote(...(a as [])),
+}))
 jest.mock('@/services/dashboard/refund.dashboard.service', () => ({
+  reembolsoEnCaminoALaTarjeta: jest.requireActual('@/services/dashboard/refund.dashboard.service').reembolsoEnCaminoALaTarjeta,
   issueRefund: (...a: unknown[]) => mockIssue(...(a as [])),
   centavosQueLeQuedanAlCobro: (...a: unknown[]) => mockQuedan(...(a as [])),
   exigirImporteSinAjusteDeLaApp: (...a: unknown[]) => mockSinAjuste(...(a as [])),
@@ -701,6 +711,80 @@ describe('issue_refund sobre el cobro de tarjeta de un pedido en línea', () => 
     )
     const out = parse(await call({ ...base, confirm: true }))
     expect(out).toMatchObject({ ok: false, code: 'ONLINE_ORDER_REFUND_VIA_ONLINE_ORDERS', useInstead: 'online_order_card_refund' })
+  })
+})
+
+describe('issue_refund sobre una liga de pago de Stripe (hz:866db0a4:D5): sólo la anota, y lo dice', () => {
+  const cobroDeLiga = {
+    ...completedPayment,
+    method: 'CREDIT_CARD',
+    source: 'WEB',
+    fundsFlow: 'AVOQADO_PROCESSED',
+    orderId: 'ord1',
+    processorId: 'pi_1',
+  }
+  beforeEach(() => {
+    mockOnlineOrderFindFirst.mockResolvedValue(null)
+    mockPaymentFindFirst.mockResolvedValueOnce(cobroDeLiga)
+  })
+
+  it('la vista previa avisa que el dinero no regresa a la tarjeta y con qué sí', async () => {
+    mockTarjeta.mockResolvedValue({ available: true, last4: '4242', refunds: [] })
+    const out = parse(await call(base))
+    expect(out).toMatchObject({ requiresConfirmation: true, soloSeAnota: true, toReturnMoneyUse: 'refund_payment_link_to_card' })
+    expect(out.message).toContain('ANOTARÁ $100')
+    expect(out.message).toContain('NO le regresa el dinero')
+    expect(out.message).not.toContain('DEVOLVERÁ')
+    expect(mockTarjeta).toHaveBeenCalledWith('v1', 'pay-1')
+  })
+
+  it('con uno en camino a su tarjeta, la vista previa ya da el 409 de la confirmación', async () => {
+    mockTarjeta.mockResolvedValue({ available: true, last4: '4242', refunds: [{ status: 'PENDING', amount: '50.00' }] })
+    const out = parse(await call(base))
+    expect(out).toMatchObject({ ok: false, code: 'CARD_REFUND_IN_PROGRESS', error: expect.stringContaining('$50.00') })
+    expect(out.requiresConfirmation).toBeUndefined()
+  })
+
+  it('un cobro que no puede ir a la tarjeta (OXXO, SPEI) también sólo se anota, sin mandar a la otra herramienta', async () => {
+    mockTarjeta.mockResolvedValue({ available: false, last4: null, refunds: [] })
+    const out = parse(await call(base))
+    expect(out).toMatchObject({ requiresConfirmation: true, soloSeAnota: true })
+    expect(out.toReturnMoneyUse).toBeUndefined()
+  })
+
+  it('🔴 con uno que el banco regresó sin cerrar, dice cuál es y con qué se cierra: anotar otro no lo cierra', async () => {
+    mockTarjeta.mockResolvedValue({ available: false, last4: '4242', refunds: [{ id: 'cr1', status: 'REVERSED', amount: '50.00' }] })
+    const out = parse(await call(base))
+    expect(out).toMatchObject({ requiresConfirmation: true, toCloseReturnedRefundUse: 'resolve_payment_link_card_refund' })
+    expect(out.message).toContain('El banco regresó otro reembolso de $50.00 de este pago')
+  })
+
+  it('lo que no es de una liga sigue igual', async () => {
+    mockTarjeta.mockResolvedValue(undefined)
+    const out = parse(await call(base))
+    expect(out.message).toContain('Esto DEVOLVERÁ $100')
+    expect(out.soloSeAnota).toBeUndefined()
+  })
+})
+
+describe('resolve_payment_link_card_refund (hz:866db0a4:D5)', () => {
+  beforeEach(() => void (scope.scopes = ['mcp:write']))
+  afterEach(() => void delete scope.scopes)
+
+  it('🔴 si otra persona ya lo había registrado, pide revisar si ya se le entregó el dinero y no deja otra bitácora', async () => {
+    const cerrar = () =>
+      handlers.get('resolve_payment_link_card_refund')!(
+        { venueId: 'v1', paymentId: 'pay-1', refundId: 'cr1', method: 'CASH', confirm: true },
+        {},
+      )
+    mockCerrarRebote.mockResolvedValueOnce({ status: 'RESOLVED', replay: true })
+    const repetido = parse(await cerrar())
+    expect(repetido).toMatchObject({ ok: true, replay: true, message: expect.stringContaining('Revisen si ya se le entregó el dinero') })
+    expect(mockAudit).not.toHaveBeenCalled()
+
+    mockCerrarRebote.mockResolvedValueOnce({ status: 'RESOLVED', replay: false })
+    expect(parse(await cerrar()).message).toBeUndefined()
+    expect(mockAudit).toHaveBeenCalledTimes(1)
   })
 })
 

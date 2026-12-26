@@ -39,8 +39,9 @@ beforeEach(() => {
 const conPlanes = (planes: unknown[]) => ({ schemaVersion: 2, planes })
 
 describe('el interruptor', () => {
-  it('nace apagado', () => {
-    expect(PLANES_LIBRES_LISTOS).toBe(false)
+  // Sólo se prende (decisión 8): si un cambio lo regresa a `false` por error, truena aquí.
+  it('está prendido y así se queda', () => {
+    expect(PLANES_LIBRES_LISTOS).toBe(true)
   })
 })
 

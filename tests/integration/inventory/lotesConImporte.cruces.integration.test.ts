@@ -648,6 +648,7 @@ describe('la carga del encendido cruzada con cada operación de lotes', () => {
         })
         return { insumos: [rm], correr: () => deshacerProduccion(venueId, staffId, hecha.runId) }
       },
+      { frenaDesdeElInicio: true }, // toma los lotes de esa producción antes de leer el modo (hz:77bc0e80:D41, código r4 #1)
     ],
     [
       'cobro de un vale en la terminal',

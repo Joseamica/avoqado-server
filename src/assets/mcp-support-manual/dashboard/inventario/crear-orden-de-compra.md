@@ -10,12 +10,15 @@ requiredPermissions:
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: fc7ad7c84b91b22b4549d21a4786d3f3be045c83
+sourceRef: 06106697aa4a9584fa1927c7977cb0071b0c0167
 keywords:
   - orden de compra
   - pedido a proveedor
   - comprar insumos
   - nueva orden de compra
+  - no le llegó la orden al proveedor
+  - cómo convierto un borrador en orden
+  - el proveedor recibió un borrador
   - cambió el costo del ingrediente
   - costo promedio
   - el IVA sale mal en la orden de compra
@@ -38,7 +41,8 @@ El inventario es para los negocios que tienen incluida la función de inventario
 2. En *Nombre de proveedor*, toca *Seleccionar proveedor* y elige uno. Si no existe, escribe su nombre, toca *Crear "…"*, llena sus datos y toca *Guardar Proveedor*.
 3. En *Productos e insumos de la orden*, toca *Agregar producto o insumo*, elige qué pides y llena la *Cantidad* y el *Precio Unitario*. Repite por cada producto.
 4. Mira la columna *IVA* de cada renglón (*16 %*, *Tasa 0 %* o *Exento*) y, abajo, el *IVA estimado* y el *Total estimado*. Tú no eliges el impuesto: lo trae cada producto.
-5. Toca *Crear Orden*. Si todavía no está lista, toca *Guardar como Borrador*.
+5. Toca *Crear Orden*: queda confirmada y, si el proveedor tiene correo en su ficha, le llega por correo. Si todavía no está lista, toca *Guardar como Borrador*: al proveedor no le llega nada, aunque la edites.
+6. Para pedir un borrador, ábrelo en *Inventario* › *Órdenes de compra* y toca *Crear Orden*: ahí le llega el correo.
 
 ## Cómo se calcula el IVA
 
@@ -53,7 +57,9 @@ Al abrir la orden verás la columna *IVA* de cada renglón y, si hay dos tasas, 
 - Si un renglón dice «IVA…», el panel todavía lee el catálogo: espera, porque mientras tanto no deja crear ni guardar. Si dice «Este insumo ya no está activo: cámbialo o quítalo», elige otro producto o quita el renglón. Si dice «No se pudo leer el catálogo», toca *Reintentar*.
 - En una orden nueva, *Editar tarifas* sólo cambia la *Comisión*: el IVA sale de cada renglón. Las órdenes creadas antes de este cambio llevan un solo IVA para toda la orden: se ven y se ajustan como antes y ahí *Editar tarifas* sí cambia el impuesto.
 - Si un renglón de la orden queda como *Dañado* o *No tramitado*, el total ajustado le quita el IVA con la tasa de ese renglón.
-- *Crear Orden* crea la orden y la deja confirmada en el mismo guardado. Si sale «Para confirmar la orden necesitas el permiso de editar órdenes de compra. Pídeselo a tu administrador.», todavía puedes usar *Guardar como Borrador*.
+- *Crear Orden* crea la orden y la deja confirmada en el mismo guardado. Si sale «Para confirmar la orden necesitas el permiso de editar órdenes de compra. Pídeselo a tu administrador.», todavía puedes usar *Guardar como Borrador*. Sin ese permiso, el borrador tampoco muestra *Crear Orden*.
+- Si en el borrador sale «No pudimos confirmar el cambio. Revisa tu conexión: aquí verás cómo quedó la orden.», mira su estado: si ya dice *Confirmada*, quedó; si sigue en *Borrador*, toca *Crear Orden* otra vez.
+- Si al proveedor no le llegó, revisa que la orden no siga en *Borrador* y que su ficha tenga correo.
 - Si sale «No pudimos confirmar el guardado. Toca «Reintentar» para confirmar este mismo envío.», toca *Reintentar*: repite el mismo envío y no crea otra orden. Si ya cerraste la pantalla, busca el folio en *Inventario* › *Órdenes de compra* antes de capturarla otra vez.
 - Si sale «¿Es la misma compra?», el panel encontró una orden reciente con los mismos renglones de ese proveedor. Toca *Ver orden* para revisarla y, si es otra compra, toca *Sí, crear otra*.
 - Si sale «Error al crear la orden de compra» u otro aviso, lee lo que dice y corrígelo. Si no queda claro, pide que lo revise una persona del equipo de Avoqado.

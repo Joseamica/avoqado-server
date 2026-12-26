@@ -220,7 +220,7 @@ export async function bloquearClaseYReserva(
   opciones: { escribirClase?: boolean } = {},
 ): Promise<{ classSessionId: string | null }> {
   const leida = await tx.reservation.findFirst({ where: { id: reservationId, venueId }, select: { classSessionId: true } })
-  if (!leida) throw new NotFoundError('Reservacion no encontrada')
+  if (!leida) throw new NotFoundError('Reservación no encontrada')
   const classSessionId = leida.classSessionId ?? null
   let claseCancelada = false
   if (classSessionId) {
@@ -233,7 +233,7 @@ export async function bloquearClaseYReserva(
   }
   const [fila] = await tx.$queryRaw<{ status: string }[]>`
     SELECT status FROM "Reservation" WHERE id = ${reservationId} AND "venueId" = ${venueId} FOR UPDATE`
-  if (!fila) throw new NotFoundError('Reservacion no encontrada')
+  if (!fila) throw new NotFoundError('Reservación no encontrada')
   // Sólo una llegada NUEVA a una clase cancelada es 409. Quien YA llegó (recepción la registró antes de cancelar) sigue
   // recibiendo «ya registrada», como antes de D1: si no, la llegada sin red de un kiosco viejo caía en los rechazos del
   // gerente aunque la asistencia estuviera (Codex, apps viejas r4 #1, antes de publicar #673).
@@ -281,7 +281,7 @@ export async function checkInReservation(tx: Prisma.TransactionClient, cmd: Chec
     await bloquearClaseYReserva(tx, cmd.venueId, cmd.reservationId)
   }
   const current = await tx.reservation.findFirst({ where: { id: cmd.reservationId, venueId: cmd.venueId } })
-  if (!current) throw new NotFoundError('Reservacion no encontrada')
+  if (!current) throw new NotFoundError('Reservación no encontrada')
   const dicho = cmd.answersDepositQuestion ? await revisarRespuesta(tx, cmd, 'NOT_CHARGED') : null
 
   // El mismo toque otra vez (respuesta perdida, cola de un kiosco): lo dice la reserva, bajo su candado. Si la llegada que marcó sigue, «ya
@@ -829,7 +829,7 @@ export async function undoCheckIn(
   // nada: el estado, las cuentas y los cobros de abajo ya ven la cuenta (y su anticipo) que esa apertura acaba de guardar.
   await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${cmd.reservationId} AND "venueId" = ${cmd.venueId} FOR UPDATE`
   const current = await tx.reservation.findFirst({ where: { id: cmd.reservationId, venueId: cmd.venueId } })
-  if (!current) throw new NotFoundError('Reservacion no encontrada')
+  if (!current) throw new NotFoundError('Reservación no encontrada')
 
   // Ya deshecho (o nunca marcado): idempotente, como el propio check-in.
   if (current.status !== 'CHECKED_IN') {

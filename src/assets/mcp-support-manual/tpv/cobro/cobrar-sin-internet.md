@@ -9,7 +9,7 @@ requiredPermissions:
 money: true
 versionMin: 2.11.1
 sourceRepo: avoqado-tpv
-sourceRef: 29d612cc09fd1f27d399c9a201c22e5553b867f3
+sourceRef: b5a40f7c581f89b3edf254cab69e4f9a26093774
 deviceTested: 2026-11-18
 keywords:
   - sin internet
@@ -22,6 +22,9 @@ keywords:
   - franja naranja sin internet
   - sin conexión con avoqado
   - dice que no hay caja abierta y sí está abierta
+  - ticket pendiente después de cobrar en efectivo
+  - no sale el código QR del cobro en efectivo
+  - email y whatsapp apagados en el recibo
 ---
 
 ## Antes de empezar
@@ -37,6 +40,7 @@ Sin internet la terminal puede cobrar en efectivo. Arriba sale una franja: «Sin
 
 ## Problemas frecuentes
 
+- En la PAX, si al terminar un cobro en efectivo dice «Ticket pendiente» o el cuadro del código QR sale vacío, el cobro quedó guardado: no lo cobres otra vez. Desde la versión siguiente a la 2.25.1, deja esa pantalla a la vista: al volver la conexión sale solo el código QR y se prenden *Email* y *WhatsApp*. En versiones anteriores la pantalla no cambia aunque el cobro ya se haya enviado: búscalo en *Pagos*.
 - Si *Pago rápido* sale apagado con *Sin conexión*, espera a que vuelva la conexión para cobrar.
 - En la PAX, si sale «Sin conexión con el servidor.» con «No se pudo confirmar que la caja esté abierta. Intenta de nuevo cuando regrese la conexión.», el cobro no se hizo: cóbralo cuando regrese la conexión.
 - En la PAX, si al cobrar con *Tarjeta* sale «Sin conexión con el servidor: no se cobró.», la tarjeta no se cobró. Si abajo dice «¿Cobrar en efectivo?», toca *Cobrar en Efectivo*, o *Reintentar* cuando regrese la conexión. Si dice «Vuelve a mandar el cobro cuando regrese la conexión.», ese cobro lo mandó el punto de venta: toca *Cancelar* y vuelve a mandarlo desde ahí. En versiones anteriores salía «No hay caja abierta» aunque la caja estuviera abierta: revisa la conexión, no hace falta abrir otra caja.

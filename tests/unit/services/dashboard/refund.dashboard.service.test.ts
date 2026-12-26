@@ -2380,6 +2380,19 @@ describe('refund.dashboard.service', () => {
         expect(await porImporte(3000)).toMatchObject({ amount: 30, remainingRefundable: 70 })
       })
 
+      // hz:866db0a4:D8: el pedido de la app nunca sumó a un turno; devolverlo a mano no se lo resta al de la caja.
+      it.each([
+        ['sin turno: no toca el turno abierto', null, 0],
+        ['con turno: le resta', 'shift-viejo', 1],
+      ])('un pedido de app %s', async (_caso, shiftId, reclamos) => {
+        pedido({}, { ...deApp, shiftId })
+        prismaMock.shift.findFirst.mockResolvedValue({ id: 'shift-negocio', status: 'OPEN' } as never)
+        prismaMock.shift.updateMany.mockResolvedValue({ count: 1 } as never)
+        await porImporte(3000)
+        expect(prismaMock.shift.updateMany).toHaveBeenCalledTimes(reclamos)
+        expect(prismaMock.payment.create.mock.calls.at(-1)![0].data.shiftId).toBe(reclamos ? 'shift-negocio' : undefined)
+      })
+
       it('una venta que no es de app no cambia, ni pregunta por ajustes', async () => {
         pedido({ ajuste: ajusteDe(), retiros: { A: 'REFUNDED' } }, cobro(100))
         expect(await porImporte(3000)).toMatchObject({ amount: 30, remainingRefundable: 20 })

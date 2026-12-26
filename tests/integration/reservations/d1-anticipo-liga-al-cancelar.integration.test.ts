@@ -258,7 +258,7 @@ describe('D1 · anticipo de clases y mesas (integration, real DB)', () => {
 
     await expect(
       createClassReservation(venueId!, { classSessionId: clase.id, guestName: 'Eva', guestPhone: '5512345678' }, {}, true),
-    ).rejects.toMatchObject({ message: 'El monto es menor al minimo permitido por Stripe' })
+    ).rejects.toMatchObject({ message: 'El monto es menor al mínimo permitido por Stripe' })
 
     expect(await prisma.reservation.count({ where: { classSessionId: clase.id } })).toBe(0)
   })
@@ -372,8 +372,14 @@ describe('D1 · anticipo de clases y mesas (integration, real DB)', () => {
       expect((await reservar(clase.id)).error).toBeUndefined()
       const r = await prisma.reservation.findFirstOrThrow({ where: { classSessionId: clase.id } })
       expect(r.depositExpiresAt).toBeNull()
-      const { expiresAt } = provider.createCheckoutSession.mock.calls.at(-1)![1] as { expiresAt: Date }
+      const { expiresAt, successUrl, cancelUrl } = provider.createCheckoutSession.mock.calls.at(-1)![1] as {
+        expiresAt: Date
+        successUrl: string
+        cancelUrl: string
+      }
       expect(expiresAt.getTime() - Date.now()).toBeGreaterThan(34 * 60_000) // Stripe pide 30 como mínimo
+      // hz:0f02ba7c:D8: sin un sitio reconocido, pagar y regresar la llevan a esta reserva, no al calendario.
+      for (const regreso of [successUrl, cancelUrl]) expect(new URL(regreso).searchParams.get('manage')).toBe(r.cancelSecret)
       await prisma.reservation.update({ where: { id: r.id }, data: { createdAt: new Date(Date.now() - 2 * HORA) } })
       provider.getPaymentStatus.mockImplementation(async (...a: unknown[]) =>
         a[1] === r.checkoutSessionId ? { status: 'PAID', paymentIntentId: `pi_d3_${RUN}` } : { status: 'PENDING' },

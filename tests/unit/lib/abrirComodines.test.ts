@@ -1,7 +1,6 @@
 /**
  * Task 8 de «Permisos como Square» (hz:e255fb63:D3): la TPV compara nombres EXACTOS. En una fila de lista exacta un `*:acción`
- * (p. ej. `*:refund`) le llegaba como texto que no puede usar; ahora se abre en los nombres concretos conocidos. Una fila
- * heredada recibe exactamente la lista de hoy (`expandWildcards` sobre lo efectivo), así publicar no cambia nada antes del script.
+ * (p. ej. `*:refund`) le llegaba como texto que no puede usar; ahora se abre en los nombres concretos conocidos.
  */
 import { StaffRole } from '@prisma/client'
 import { expandWildcards } from '@/lib/permissions'
@@ -14,19 +13,7 @@ import {
   type FilaDeRol,
 } from '@/lib/permisosDelRol'
 
-const exacta = (exactPermissions: string[]): FilaDeRol => ({
-  permissions: [],
-  deniedPermissions: [],
-  exactPermissions,
-  exactSince: new Date('2026-12-04T12:00:00.000Z'),
-})
-const heredada = (permissions: string[], deniedPermissions: string[] = []): FilaDeRol => ({
-  permissions,
-  deniedPermissions,
-  exactPermissions: [],
-  exactSince: null,
-})
-
+const exacta = (exactPermissions: string[]): FilaDeRol => ({ exactPermissions })
 /**
  * Lo que piden las versiones admitidas de la TPV, pegado de
  * `git -C avoqado-tpv grep -ho 'hasPermission("[^"]*")' origin/main -- '*.kt' | sort -u` (4-dic-2026). Fuera del código Kotlin
@@ -80,15 +67,9 @@ describe('listaDeLaTpv', () => {
     expect(listaDeLaTpv(StaffRole.OWNER, exacta(['*:*', '*:export']))).toEqual(expandWildcards(['*:*']))
   })
 
-  it('una fila heredada recibe exactamente lo mismo que hoy', () => {
-    for (const [role, fila] of [
-      [StaffRole.WAITER, heredada(['*:export'])],
-      [StaffRole.MANAGER, heredada(['*:refund'], ['orders:update'])],
-      [StaffRole.OWNER, heredada([])],
-      [StaffRole.CASHIER, null],
-    ] as const) {
-      expect(listaDeLaTpv(role, fila)).toEqual(expandWildcards(efectivosDeFila(role, fila)))
-    }
+  it('un puesto sin fila recibe su fábrica abierta', () => {
+    for (const role of [StaffRole.WAITER, StaffRole.MANAGER, StaffRole.OWNER, StaffRole.CASHIER])
+      expect(new Set(listaDeLaTpv(role, null))).toEqual(new Set(expandWildcards(efectivosDeFila(role, null))))
   })
 
   it('los nombres que piden las versiones admitidas de la TPV llegan literales', () => {

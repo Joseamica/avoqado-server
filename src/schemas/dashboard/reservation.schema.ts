@@ -66,7 +66,7 @@ export const localDateStringSchema = z
     const [year, month, day] = value.split('-').map(Number)
     const parsed = new Date(Date.UTC(year, month - 1, day))
     return parsed.getUTCFullYear() === year && parsed.getUTCMonth() === month - 1 && parsed.getUTCDate() === day
-  }, 'Fecha invalida')
+  }, 'Fecha inválida')
 
 export const staffScheduleExceptionSchema = z
   .object(
@@ -163,7 +163,7 @@ export const getReservationsQuerySchema = z.object({
       const valid = ['PENDING', 'CONFIRMED', 'CHECKED_IN', 'COMPLETED', 'CANCELLED', 'NO_SHOW']
       for (const v of values) {
         if (!valid.includes(v)) {
-          ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Estado invalido: ${v}` })
+          ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Estado inválido: ${v}` })
           return z.NEVER
         }
       }
@@ -290,6 +290,16 @@ export const reservationModifierSelectionsSchema = z
     }),
   )
   .max(100)
+
+/** hz:dfe25992:D27: qué mesas necesita otra reserva a esa hora exacta (o, al editar, en el rato de `reservationId`). */
+export const getReservedTablesQuerySchema = z
+  .object({
+    reservationId: z.string().min(1).optional(),
+    startsAt: z.string().datetime({ offset: true, message: 'La fecha de inicio no es válida' }).optional(),
+    duration: z.coerce.number().int().min(1, 'La duración mínima es 1 minuto').max(1440, 'La duración máxima es 1440 minutos').optional(),
+    productId: z.string().min(1).optional(),
+  })
+  .refine(q => q.reservationId || q.startsAt, { message: 'La fecha de inicio es requerida', path: ['startsAt'] })
 
 export const createReservationBodySchema = z
   .object({

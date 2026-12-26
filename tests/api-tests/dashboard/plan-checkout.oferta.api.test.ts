@@ -8,8 +8,9 @@
 
   🔴 Lo que fija:
   - sin versiones y con sólo la v1 sembrada, la sesión lleva el precio de la LLAVE, exactamente como B0 (la v1 es una foto de lo de hoy y
-    no cambia el cobro, aunque la llave se haya movido), `GET /plan` responde exactamente `getPlanState` y los campos nuevos del cuerpo
-    (`quoteToken`, `acceptanceId`) se ignoran;
+    no cambia el cobro, aunque la llave se haya movido), `GET /plan` responde exactamente `getPlanState` más `modoDelPlan` (planes libres:
+    `CLASICO` es la página de hoy; `DESCONOCIDO`, que la oferta no se pudo leer) y los campos nuevos del cuerpo (`quoteToken`,
+    `acceptanceId`) se ignoran;
   - con una versión del editor la compra se abre con el comprobante de «Tu plan» (alcance `venue:<id>`): su priceId, su fin de prueba y
     la metadata de su versión; sin comprobante, 409 QUOTE_REQUIRED;
   - leer la oferta nunca tumba «Tu plan» (b2-r9 #8);
@@ -353,7 +354,7 @@ describe('GET /plan → POST /plan/checkout con la versión del editor (B2, Task
     prismaMock.venue.findUnique.mockResolvedValue(negocio as never)
   })
 
-  it('🔴 GET /plan sin versión del editor: data es exactamente getPlanState, sin cotizacion', async () => {
+  it('🔴 GET /plan sin versión del editor: data es exactamente getPlanState más modoDelPlan CLASICO, sin cotizacion', async () => {
     for (const filas of [[], [pruebaRegalada(10 * 24)]]) {
       prismaMock.venueFeature.findMany.mockResolvedValue(filas)
 
@@ -362,7 +363,7 @@ describe('GET /plan → POST /plan/checkout con la versión del editor (B2, Task
       expect(res.status).toBe(200)
       expect(res.body.success).toBe(true)
       expect(res.body.data).not.toHaveProperty('cotizacion')
-      expect(res.body.data).toEqual(JSON.parse(JSON.stringify(await getPlanState(venueId))))
+      expect(res.body.data).toEqual({ ...JSON.parse(JSON.stringify(await getPlanState(venueId))), modoDelPlan: 'CLASICO' })
     }
     // Ninguna llamada nueva a Stripe.
     expect(mockSubRetrieve).not.toHaveBeenCalled()
@@ -394,7 +395,11 @@ describe('GET /plan → POST /plan/checkout con la versión del editor (B2, Task
     })
     const lecturas = jest.spyOn(stripeService, 'retrievePlanSubscription')
     try {
-      for (const puntero of [null, punteroA('cv1', 1, versionUno()), punteroA('cv1', 1, { schemaVersion: 1, rota: true })]) {
+      for (const [puntero, modoDelPlan] of [
+        [null, 'CLASICO'],
+        [punteroA('cv1', 1, versionUno()), 'CLASICO'],
+        [punteroA('cv1', 1, { schemaVersion: 1, rota: true }), 'DESCONOCIDO'],
+      ]) {
         prismaMock.planOfferPointer.findUnique.mockResolvedValue(puntero as never)
         lecturas.mockClear()
 
@@ -405,7 +410,7 @@ describe('GET /plan → POST /plan/checkout con la versión del editor (B2, Task
         expect(res.body.data).not.toHaveProperty('cotizacion')
         expect(res.body.data.origin).toMatchObject({ kind: 'CLASSIC', tier: 'PRO', subscriptionId: 'sub_hoy' })
         lecturas.mockClear()
-        expect(res.body.data).toEqual(JSON.parse(JSON.stringify(await getPlanState(venueId))))
+        expect(res.body.data).toEqual({ ...JSON.parse(JSON.stringify(await getPlanState(venueId))), modoDelPlan })
       }
       // Ninguna lectura de la tarjeta ni de la vista previa: sólo la suscripción, como hoy.
       expect(mockCustomerRetrieve).not.toHaveBeenCalled()
@@ -558,14 +563,14 @@ describe('GET /plan → POST /plan/checkout con la versión del editor (B2, Task
     }
   })
 
-  it('🔴 b2-r9 #8: GET /plan con una v1 dañada (versionQueCobra lanza) → 200 con getPlanState, sin cotizacion', async () => {
+  it('🔴 b2-r9 #8: GET /plan con una v1 dañada (versionQueCobra lanza) → 200 con getPlanState y modoDelPlan DESCONOCIDO, sin cotizacion', async () => {
     prismaMock.planOfferPointer.findUnique.mockResolvedValue(punteroA('cv1', 1, { schemaVersion: 1, rota: true }) as never)
 
     const res = await leerPlan()
 
     expect(res.status).toBe(200)
     expect(res.body.data).not.toHaveProperty('cotizacion')
-    expect(res.body.data).toEqual(JSON.parse(JSON.stringify(await getPlanState(venueId))))
+    expect(res.body.data).toEqual({ ...JSON.parse(JSON.stringify(await getPlanState(venueId))), modoDelPlan: 'DESCONOCIDO' })
     expect(jest.mocked(logger.warn)).toHaveBeenCalledWith(expect.stringContaining('«Tu plan»'), expect.objectContaining({ venueId }))
   })
 

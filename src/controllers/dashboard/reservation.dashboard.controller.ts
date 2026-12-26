@@ -178,7 +178,7 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
         where: { id: reservationId, venueId },
         select: { id: true, duration: true, assignedStaffId: true, productId: true, productIds: true },
       })
-      if (!reservation) throw new NotFoundError('Reservacion no encontrada')
+      if (!reservation) throw new NotFoundError('Reservación no encontrada')
       if (isStaffAware(settings) && reservation.assignedStaffId === null) {
         res.json({ date, slots: [] })
         return
@@ -221,6 +221,24 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
       venue?.timezone || 'America/Mexico_City',
     )
     res.json({ date, slots })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * GET /venues/:venueId/reservations/reserved-tables
+ */
+export async function getReservedTables(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { reservationId, startsAt, duration, productId } = req.query as any
+    const { tableIds } = await reservationService.mesasReservadas(resolveVenueId(req), {
+      reservationId,
+      startsAt: startsAt && new Date(startsAt),
+      duration: duration && Number(duration),
+      productId,
+    })
+    res.json({ tableIds })
   } catch (error) {
     next(error)
   }

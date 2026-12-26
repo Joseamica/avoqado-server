@@ -1,7 +1,6 @@
 // El cierre automático no pisa una salida real que llegó entre su lectura y su escritura, y sólo cuenta lo que él cerró.
 import { prismaMock } from '@tests/__helpers__/setup'
 import { TimeEntryStatus } from '@prisma/client'
-import { Decimal } from '@prisma/client/runtime/library'
 import { AutoClockOutJob } from '@/jobs/auto-clockout.job'
 import logger from '@/config/logger'
 
@@ -30,22 +29,26 @@ describe('AutoClockOutJob.clockOutEntry: no pisa la salida', () => {
     expect(prismaMock.timeEntryBreak.updateMany).not.toHaveBeenCalled()
   })
 
-  it('sin carrera: escribe los mismos datos de siempre y cierra el descanso con el mismo instante', async () => {
+  it('sin carrera: escribe los datos de la salida y cierra el descanso con el mismo instante', async () => {
     prismaMock.timeEntry.updateMany.mockResolvedValue({ count: 1 })
     prismaMock.timeEntryBreak.updateMany.mockResolvedValue({ count: 1 })
+    // Como están en la base: el abierto primero, y al leer todos ya quedó cerrado.
+    prismaMock.timeEntryBreak.findMany.mockImplementation(async ({ where }: any) =>
+      where.endTime === null ? [entry.breaks[1]] : [entry.breaks[0], { ...entry.breaks[1], endTime: cerradoEn() }],
+    )
+    const cerradoEn = () => (prismaMock.timeEntryBreak.updateMany.mock.calls[0][0] as any).data.endTime
 
     expect(await run()).toBe(true)
 
-    const arg = prismaMock.timeEntry.updateMany.mock.calls[0][0] as any
-    const now: Date = arg.data.clockOutTime
+    const { data } = prismaMock.timeEntry.updateMany.mock.calls[0][0] as any
+    const now: Date = data.clockOutTime
     expect(now).toBeInstanceOf(Date)
-    // 18:00 -> now, menos 30 min de descanso completado
-    const expectedHours = new Decimal(Math.max(0, (now.getTime() - clockInTime.getTime()) / 60000 - 30) / 60).toDecimalPlaces(2)
-    expect(arg.data).toEqual({
-      clockOutTime: now,
-      status: TimeEntryStatus.CLOCKED_OUT,
-      totalHours: expectedHours,
-      breakMinutes: 30,
+    expect(data.status).toBe(TimeEntryStatus.CLOCKED_OUT)
+    // 18:00 -> 22:00 (desde ahí sigue en descanso, que cuenta hasta `now`: hz:47a60776:D1), menos 30 min de descanso completado
+    const minutosAbierto = (now.getTime() - entry.breaks[1].startTime.getTime()) / 60000
+    expect(Object.assign({}, ...prismaMock.timeEntry.update.mock.calls.map(([a]: any) => a.data))).toEqual({
+      totalHours: 3.5,
+      breakMinutes: Math.round(30 + minutosAbierto),
       autoClockOut: true,
       autoClockOutNote: '[Sistema] Salida automática: prueba',
     })
@@ -69,6 +72,7 @@ describe('AutoClockOutJob.clockOutEntry: no pisa la salida', () => {
     ])
     prismaMock.timeEntry.updateMany.mockImplementation(async ({ where }: any) => ({ count: where.id === 'abierta' ? 1 : 0 }))
     prismaMock.timeEntryBreak.updateMany.mockResolvedValue({ count: 1 })
+    prismaMock.timeEntryBreak.findMany.mockResolvedValue([])
     ;(job as any).isWithinClockOutWindow = jest.fn().mockReturnValue(true)
 
     const r = await (job as any)[metodo]()

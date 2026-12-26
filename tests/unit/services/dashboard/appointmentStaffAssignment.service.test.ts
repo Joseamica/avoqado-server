@@ -135,6 +135,13 @@ describe('isLiveSlotHold', () => {
   ])('%s', (_label, hold, expected) => {
     expect(isLiveSlotHold(hold as any, checkedAt)).toBe(expected)
   })
+
+  it('hz:dfe25992:D30: el apartado de la reserva que se mueve no cuenta contra ella; el de otra y el de quien apenas reserva, sí', () => {
+    const suyo = { expiresAt: new Date('2026-07-21T12:00:01Z'), heldForReservationId: 'r1', heldForReservation: { status: 'CONFIRMED' } }
+    expect(isLiveSlotHold(suyo, checkedAt, 'r1')).toBe(false)
+    expect(isLiveSlotHold(suyo, checkedAt, 'r2')).toBe(true)
+    expect(isLiveSlotHold({ expiresAt: suyo.expiresAt, heldForReservationId: null }, checkedAt, 'r1')).toBe(true)
+  })
 })
 
 describe('staffScheduleAllowsWindow', () => {
@@ -319,7 +326,10 @@ describe('assertOrganizationStaffAvailability', () => {
     expect(tx.slotHold.findFirst.mock.calls[0][0].where).toMatchObject({
       id: { not: 'hold-self' },
       expiresAt: { gt: args.checkedAt },
-      OR: [{ heldForReservationId: null }, { heldForReservation: { status: { in: ['PENDING', 'CONFIRMED'] } } }],
+      OR: [
+        { heldForReservationId: null },
+        { heldForReservationId: { not: 'reservation-self' }, heldForReservation: { status: { in: ['PENDING', 'CONFIRMED'] } } },
+      ],
     })
   })
 
@@ -830,6 +840,32 @@ describe('findLegacyStaffAvailabilityForDayWindows', () => {
     expect(tx.externalBusyBlock.findMany).toHaveBeenCalledTimes(1)
   })
 
+  it('hz:dfe25992:D30: su propio apartado vivo no le quita la hora; el de otra reserva sí', async () => {
+    const tx = txMock()
+    tx.staffVenue.findFirst.mockResolvedValue({
+      id: 'sv-1',
+      staffId: 'staff-1',
+      startDate: new Date('2024-01-01T00:00:00.000Z'),
+      venue: { organizationId: 'org-1', timezone: 'UTC' },
+    })
+    tx.staffVenue.findMany.mockResolvedValue([{ venueId: 'venue-1' }])
+    for (const model of ['reservation', 'classSession', 'externalBusyBlock']) tx[model].findMany.mockResolvedValue([])
+    tx.slotHold.findMany.mockResolvedValue([
+      {
+        startsAt: windows[2].startsAt,
+        endsAt: windows[2].endsAt,
+        expiresAt: new Date('2026-07-21T21:00:00.000Z'),
+        heldForReservationId: 'reservation-self',
+        heldForReservation: { status: 'CONFIRMED' },
+      },
+    ])
+    const horas = (excludeReservationId: string) =>
+      findLegacyStaffAvailabilityForDayWindows(tx, { venueId: 'venue-1', staffId: 'staff-1', windows, checkedAt, excludeReservationId })
+
+    await expect(horas('reservation-self')).resolves.toEqual([true, true, true, true, true])
+    await expect(horas('reservation-otra')).resolves.toEqual([true, true, false, true, true])
+  })
+
   it('fails closed for missing or inactive legacy membership without conflict reads', async () => {
     const tx = txMock()
     tx.staffVenue.findFirst.mockResolvedValue(null)
@@ -932,6 +968,25 @@ describe('findEligibleStaffForDayWindows', () => {
       [{ id: 'staff-a', firstName: 'Ana', lastName: 'Alfa' }],
       [{ id: 'staff-a', firstName: 'Ana', lastName: 'Alfa' }],
     ])
+  })
+
+  it('hz:dfe25992:D30: el apartado de la reserva que se mueve no ocupa a su profesionista; el de otra sí', async () => {
+    const horas = async (excludeReservationId: string) => {
+      const tx = dayReadTx()
+      tx.slotHold.findMany.mockResolvedValue([
+        {
+          staffId: 'staff-a',
+          ...windows[0],
+          expiresAt: new Date('2026-07-21T21:00:00.000Z'),
+          heldForReservationId: 'reservation-self',
+          heldForReservation: { status: 'CONFIRMED' },
+        },
+      ])
+      const dias = await findEligibleStaffForDayWindows(tx, { ...args, requestedStaffId: 'staff-a', excludeReservationId })
+      return dias.map(staff => staff.length)
+    }
+    expect(await horas('reservation-self')).toEqual([1, 1])
+    expect(await horas('reservation-otra')).toEqual([0, 1])
   })
 
   it('applies an OFF exception per window without marking the candidate unavailable for the whole day', async () => {

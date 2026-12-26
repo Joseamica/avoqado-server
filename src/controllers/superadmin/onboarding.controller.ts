@@ -36,6 +36,7 @@ import { addDays } from 'date-fns'
 import { esCorreoDemo } from '@/services/demo/candadoDemo'
 import { parseLinkedWizard } from '@/services/document-requests/wizardInput'
 import { cajaPorDefectoDelNegocio } from '@/services/shared/cajaPorDefecto'
+import { calificacionAlNacer } from '@/utils/calificacion'
 import {
   Selection,
   parseSelection,
@@ -496,6 +497,7 @@ export async function createVenueWizard(req: Request, res: Response, next: NextF
             type: 'TPV_ANDROID',
             sinCaja: (await cajaPorDefectoDelNegocio(prisma, venueId, 'TPV_ANDROID')).sinCaja,
             status: 'ACTIVE',
+            ...(await calificacionAlNacer(prisma, venueId)),
             // If a merchant account was linked, attach it to the terminal
             ...(payload.pricing?.merchantAccountId ? { assignedMerchantIds: [payload.pricing.merchantAccountId] } : {}),
           },

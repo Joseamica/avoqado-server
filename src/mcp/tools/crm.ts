@@ -11,7 +11,7 @@
  * fields filled and never overwritten (45), «sólo avanza» except to «Perdido» (46), reasons resolved by name, and writes
  * that a re-run of the routine does not repeat.
  *
- * Email (phase 2, plan task 8): two READ-ONLY tools, the templates and the status of the campaigns. Sending a campaign or an
+ * Email (phase 2, plan task 8): three READ-ONLY tools: the templates, the status of the campaigns, and who one did not reach. Sending a campaign or an
  * email is NOT here on purpose — it is mass and cannot be undone, so only a person does it, from the screens.
  */
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
@@ -51,7 +51,7 @@ import {
   type Usa,
 } from '@/services/crm/clientCodes'
 import { listClients } from '@/services/crm/clients.service'
-import { getCampaign, listCampaigns } from '@/services/crm/email/campaigns.service'
+import { getCampaign, listCampaigns, listDeliveries } from '@/services/crm/email/campaigns.service'
 import { listTemplates } from '@/services/crm/email/templates.service'
 import { deleteAccount, ErasedIdentityError, sameName } from '@/services/crm/erase.service'
 import { addContact, removeContact, updateAccount, updateContact, type PersonaVista } from '@/services/crm/ficha.service'
@@ -1078,6 +1078,30 @@ export function registerCrmTools(server: McpServer, scope: McpScope): void {
         if (campaignId) return { ok: true, campana: campana(await getCampaign(campaignId)) }
         const { rows, nextCursor, total } = await listCampaigns({ cursor, limit, status })
         return { ok: true, total, hayMas: nextCursor !== null, siguiente: nextCursor, campanas: rows.map(campana) }
+      }),
+  )
+
+  server.tool(
+    'crm_campaign_undelivered',
+    'A quién no le llegó una campaña de correo del CRM ya mandada, y por qué: nombre, negocio, correo y motivo de cada persona, de ' +
+      '50 en 50 (hasta 100). estado elige cuáles: FALLIDO (los fallidos de crm_campaign_status: no salió o rebotó), OMITIDO (no se ' +
+      'le mandó: baja, rebote anterior o campaña cancelada) o DESCONOCIDO (no sabemos si salió). Quien se eliminó del CRM sale sin ' +
+      'datos. Sólo lectura: esta herramienta no manda correos ni campañas; eso lo hace una persona desde las pantallas del ' +
+      'SUPERADMIN. ' +
+      SOLO,
+    {
+      campaignId: z.string().cuid('El id de la campaña no es válido').describe('La campaña (su id sale en crm_campaign_status)'),
+      estado: z
+        .enum(['FALLIDO', 'OMITIDO', 'DESCONOCIDO'], { errorMap: () => ({ message: 'El estado es FALLIDO, OMITIDO o DESCONOCIDO' }) })
+        .describe('FALLIDO, OMITIDO o DESCONOCIDO'),
+      cursor: pageCursor.optional().describe('El «siguiente» de la página anterior'),
+      limit: pageLimit.optional().describe('Cuántas personas traer, de 1 a 100 (50 si no lo dices)'),
+    },
+    async ({ campaignId, estado, cursor, limit }) =>
+      // La misma llave que tocar el número en la pantalla.
+      conLlave(scope, 'crm:ver-campanas', async () => {
+        const { rows, nextCursor, hasMore } = await listDeliveries(campaignId, { estado, cursor, limit })
+        return { ok: true, hayMas: hasMore, siguiente: nextCursor, personas: rows }
       }),
   )
 

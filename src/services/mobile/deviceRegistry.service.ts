@@ -40,6 +40,7 @@ import { normalizeTerminalBrand } from '../../lib/providerDeviceCompatibility'
 import { logAction } from '../dashboard/activity-log.service'
 import { utcTs } from '../../utils/sqlDates'
 import { cajaPorDefectoDelNegocio } from '../shared/cajaPorDefecto'
+import { calificacionAlNacer } from '../../utils/calificacion'
 
 /** Plataformas que pueden auto-registrarse. Espeja `X-Device-Platform`. */
 export type DevicePlatformHeader = 'IOS' | 'ANDROID' | 'DESKTOP'
@@ -237,6 +238,7 @@ export async function ensureDeviceTerminal(params: {
         lastStaffId: staffId,
         // F0-B (Task 11): nace con su número de compilación, si lo mandó.
         systemInfo: systemInfoConVersionDeLaApp(tipo, null, identity),
+        ...(await calificacionAlNacer(prisma, venueId)),
       },
       select: { id: true, name: true },
     })

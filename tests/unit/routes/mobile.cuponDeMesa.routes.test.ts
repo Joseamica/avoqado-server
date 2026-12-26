@@ -8,7 +8,7 @@ import { StaffRole } from '@prisma/client'
 import mobileRouter from '@/routes/mobile.routes'
 import tpvRouter from '@/routes/tpv.routes'
 import { authenticateTokenMiddleware } from '@/middlewares/authenticateToken.middleware'
-import { hasPermission } from '@/lib/permissions'
+import { fabricaConcede } from '@/lib/permissions'
 import * as discountTpvController from '@/controllers/tpv/discount.tpv.controller'
 
 const RUTA = '/venues/:venueId/orders/:orderId/discounts/coupon'
@@ -46,7 +46,7 @@ describe('hz:9520ac8a:D2 · POST /mobile/.../orders/:orderId/discounts/coupon', 
 
   it('de fábrica: mesero y cajero lo traen (lo mismo que ya pueden en Cobrar)', () => {
     for (const role of [StaffRole.WAITER, StaffRole.CASHIER, StaffRole.MANAGER, StaffRole.OWNER])
-      for (const p of ['coupons:redeem', 'orders:update']) expect(hasPermission(role, null, p)).toBe(true)
+      for (const p of ['coupons:redeem', 'orders:update']) expect(fabricaConcede(role, p)).toBe(true)
   })
 
   it('regresión: la ruta de la TPV sigue igual (`discounts:apply`) y el descuento del catálogo de la mesa no cambia', () => {
