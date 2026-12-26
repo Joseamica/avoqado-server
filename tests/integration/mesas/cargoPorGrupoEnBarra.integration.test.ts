@@ -7,8 +7,9 @@
 import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
 import { syncAutomaticServiceCharges } from '@/services/mobile/service-charge.mobile.service'
-import { mergeOrders } from '@/services/mobile/order.mobile.service'
+import { getOrder, mergeOrders } from '@/services/mobile/order.mobile.service'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
+import { getTablesWithStatus } from '@/services/tpv/table.tpv.service'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: () => null } }))
 jest.setTimeout(60_000)
@@ -102,10 +103,13 @@ describe('Cargo por grupo en una cuenta de barra abierta desde la TPV', () => {
   })
 
   // hz:0dc01bdd:D11. Va al final: su regla «desde 1» también entraría en las de arriba.
-  it('«Sin comensales»: la cuenta queda sin número, sin el cargo del grupo, y una regla «desde 1 persona» sí entra', async () => {
+  it('«Sin comensales»: la app la ve sin número, no lleva el cargo del grupo, y una regla «desde 1 persona» sí entra', async () => {
     const [sinRegla] = await subir([await abrir(400, 0)])
     const abierta = await prisma.order.findUniqueOrThrow({ where: { id: String(sinRegla.result!.orderId) }, select: { covers: true } })
-    expect(abierta.covers).toBeNull()
+    expect(abierta.covers).toBe(0)
+    expect((await getOrder(venueId, String(sinRegla.result!.orderId))).covers).toBeNull()
+    const enElPlano = (await getTablesWithStatus(venueId)).flatMap(m => m.openOrders ?? [])
+    expect(enElPlano.find(o => o.id === sinRegla.result!.orderId)?.covers).toBeNull()
     expect(await cuenta(sinRegla.result!.orderId)).toMatchObject({ cargos: 0 })
 
     await prisma.serviceCharge.create({
@@ -126,7 +130,8 @@ describe('Cargo por grupo en una cuenta de barra abierta desde la TPV', () => {
     await syncAutomaticServiceCharges(venueId, String(conRegla.result!.orderId))
     expect(await cuenta(conRegla.result!.orderId)).toMatchObject({ cargos: 1 })
 
-    // Subió tarde (sin `edadMs`): entra sin el cargo, porque puede venir ya cobrada sin él, y nadie se lo pone después.
+    // Subió tarde: entra sin el cargo, porque puede venir ya cobrada sin él; se le pone en la siguiente ronda, como a un grupo de 12.
+    // Es también la que perdió el cargo porque el servidor murió al abrirla (Codex r3 #1).
     const [tarde] = await subir([await abrir(60_000, 0)])
     expect(await cuenta(tarde.result!.orderId)).toMatchObject({ cargos: 0 })
 
@@ -137,9 +142,21 @@ describe('Cargo por grupo en una cuenta de barra abierta desde la TPV', () => {
     await mergeOrders(venueId, String(destino.result!.orderId), String(abiertaConCargo.result!.orderId), staffId)
     expect(await cuenta(destino.result!.orderId)).toMatchObject({ cargos: 1 })
     const unida = await prisma.order.findUniqueOrThrow({ where: { id: String(destino.result!.orderId) }, select: { covers: true } })
-    expect(unida.covers).toBeNull()
+    expect(unida.covers).toBe(0)
 
     await syncAutomaticServiceCharges(venueId, String(tarde.result!.orderId))
-    expect(await cuenta(tarde.result!.orderId)).toMatchObject({ cargos: 0 })
+    expect(await cuenta(tarde.result!.orderId)).toMatchObject({ cargos: 1 })
+
+    // Hacia una cuenta de mostrador, donde nadie preguntó: el cargo de la mesa se conserva (Codex r3 #3).
+    const deMostrador = () =>
+      prisma.order.create({ data: { venueId, orderNumber: randomUUID(), subtotal: 0, taxAmount: 0, total: 0 }, select: { id: true } })
+    const mostrador = await deMostrador()
+    await mergeOrders(venueId, mostrador.id, String(destino.result!.orderId), staffId)
+    expect(await cuenta(mostrador.id)).toMatchObject({ cargos: 1 })
+
+    // Y a una de mostrador sola no se le pone nada.
+    const sola = await deMostrador()
+    await syncAutomaticServiceCharges(venueId, sola.id)
+    expect(await cuenta(sola.id)).toMatchObject({ cargos: 0 })
   })
 })

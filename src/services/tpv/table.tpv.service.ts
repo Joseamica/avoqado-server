@@ -18,7 +18,7 @@ import { ESTADOS_FUERA_DE_LA_MESA, esCuentaVivaSinPagar } from '../shared/cuenta
 import { PAGO_PARA_SALDO_SELECT } from '../shared/orderBalance'
 import { ESTADOS_DE_PAGO_DEL_RESTANTE } from './restanteDeLaMesa'
 import { tarjetaDeLaCuenta } from './tarjetaDeLaCuenta'
-import { asegurarFichasLibres, cederNumeroDeFicha, rechazarSiEsFicha } from './fichas.service'
+import { asegurarFichasLibres, cederNumeroDeFicha, comensalesParaLaApp, rechazarSiEsFicha } from './fichas.service'
 import { assertCardOrderMoneyFrozenInTx } from '../online-ordering/card/guards'
 import { CUENTA_YA_EN_ESA_MESA } from '../mobile/yaEstabaHecho'
 
@@ -219,7 +219,7 @@ export async function getTablesWithStatus(venueId: string): Promise<TableStatusR
         ? {
             id: table.currentOrder.id,
             orderNumber: table.currentOrder.orderNumber,
-            covers: table.currentOrder.covers,
+            covers: comensalesParaLaApp(table.currentOrder.covers),
             total: Number(table.currentOrder.total),
             itemCount: table.currentOrder.items.length,
             version: table.currentOrder.version,
@@ -247,7 +247,7 @@ export async function getTablesWithStatus(venueId: string): Promise<TableStatusR
     openOrders: (openByTable.get(table.id) ?? []).map(o => ({
       id: o.id,
       orderNumber: o.orderNumber,
-      covers: o.covers,
+      covers: comensalesParaLaApp(o.covers),
       total: Number(o.total),
       itemCount: o._count.items,
       version: o.version,
@@ -276,7 +276,7 @@ export async function assignTable(
   venueId: string,
   tableId: string,
   staffId: string,
-  covers: number | null, // null = «Sin comensales»
+  covers: number, // 0 = «Sin comensales»
   terminalId?: string | null, // Terminal that created this order (for sales attribution)
   /**
    * Huella del reducer offline (plan 2026-10-13-sync-retoma-por-llave): corre DENTRO de esta transacción en sus tres
@@ -319,9 +319,7 @@ export async function assignTable(
   /** «Nombre de la cuenta» (`Order.customerName`), ya validado (`nombreDeCuentaDe`): sólo lo lleva la cuenta que NACE. */
   customerName?: string,
 ): Promise<{ order: Order; isNewOrder: boolean }> {
-  logger.info(
-    `🪑 [TABLE SERVICE] Assigning table ${tableId} with ${covers ?? 'no'} covers (staff: ${staffId}, terminal: ${terminalId || 'none'})`,
-  )
+  logger.info(`🪑 [TABLE SERVICE] Assigning table ${tableId} with ${covers} covers (staff: ${staffId}, terminal: ${terminalId || 'none'})`)
 
   const result = await prisma.$transaction(async tx => {
     // Serialize admissions before discovering participants; other table writers retain the topology guard.
@@ -693,7 +691,7 @@ export async function cuentaAparteParaRondaTardia(p: {
   venueId: string
   tableId: string
   staffId: string
-  covers: number | null
+  covers: number
   cuentaPedida: string
   aparato: string
   dentroDeLaTx: (tx: Prisma.TransactionClient, nueva: { orderId: string; otrasCuentas: string[] }) => Promise<void>
@@ -1496,7 +1494,7 @@ export async function updateTable(
       ? {
           id: updatedTable.currentOrder.id,
           orderNumber: updatedTable.currentOrder.orderNumber,
-          covers: updatedTable.currentOrder.covers,
+          covers: comensalesParaLaApp(updatedTable.currentOrder.covers),
           total: Number(updatedTable.currentOrder.total),
           itemCount: updatedTable.currentOrder.items.length,
           version: updatedTable.currentOrder.version,
