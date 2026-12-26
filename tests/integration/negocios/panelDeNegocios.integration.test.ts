@@ -329,11 +329,11 @@ describe('zonas y monedas', () => {
   })
 
   it.each([
-    ['4:30 a. m. en CDMX, con una en Tijuana, donde el 13 todavía no acaba', TIJUANA, '2025-06-14T04:30', 13],
-    ['3:30 a. m. en CDMX, con una en Cancún, donde ya es el 14', CANCUN, '2025-06-14T03:30', 12],
+    ['4:30 a. m. en CDMX, con una en Tijuana, donde el 13 todavía no acaba', TIJUANA, '2025-06-14T04:30', 13, true],
+    ['3:30 a. m. en CDMX, con una en Cancún, donde ya es el 14', CANCUN, '2025-06-14T03:30', 12, false],
   ])(
     '«ayer» es el mismo día en todas, el de la zona con más sucursales, venga por su nombre o por su fecha: %s',
-    async (_caso, timezone, hora, dia) => {
+    async (_caso, timezone, hora, dia, untilSameTime) => {
       const sucursales = [await sucursal({ timezone }), await sucursal(), await sucursal()]
       // Cada una vendió cada día su número en pesos: la cifra dice qué día se leyó.
       for (const s of sucursales) {
@@ -343,7 +343,14 @@ describe('zonas y monedas', () => {
       for (const pedido of [AYER, custom(fecha)]) {
         const panel = await armarPanel(sucursales, pedido, reloj(hora))
         expect(panel.venues.map(v => [v.current!.netSales, v.compare!.netSales])).toEqual(sucursales.map(() => [dia, dia - 7]))
-        expect(panel.period).toMatchObject({ kind: 'yesterday', from: fecha, to: fecha, compareMode: 'same_weekday', timezone: MX })
+        expect(panel.period).toMatchObject({
+          kind: 'yesterday',
+          from: fecha,
+          to: fecha,
+          untilSameTime, // aunque en la zona principal ese día ya haya terminado
+          compareMode: 'same_weekday',
+          timezone: MX,
+        })
         expect(panel).not.toHaveProperty('alerts')
         cuadra(panel)
       }

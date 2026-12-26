@@ -282,7 +282,7 @@ export async function armarPanel(sucursales: SucursalDelPanel[], p: PeriodoPedid
       kind: periodo.period,
       from: dia(principal.actual.desde),
       to: dia(principal.actual.hasta),
-      untilSameTime: principal.untilSameTime,
+      untilSameTime: [...rangos.values()].some(r => r.untilSameTime),
       compareFrom: dia(principal.comparado.desde),
       compareTo: dia(principal.comparado.hasta),
       compareMode: periodo.period === 'custom' && periodo.from !== periodo.to ? 'previous_period' : 'same_weekday',
