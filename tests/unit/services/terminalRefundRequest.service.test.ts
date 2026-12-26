@@ -362,13 +362,16 @@ describe('requestRefundOnTerminal — la marca «la terminal está devolviendo e
     expect((await terminalPaymentService.requestRefundOnTerminal(pedido)).status).toBe('opened')
   })
 
-  it('el mismo número para OTRO cobro es otra apertura', async () => {
+  // Codex r8 #9: la terminal contesta sólo con el número; el «no» del segundo soltaba también la marca del primero.
+  it('el mismo número para OTRO cobro no sale a la terminal, y lo del primero sigue protegido', async () => {
     ackWith('opened')
-    for (const paymentId of ['pay-uno', 'pay-otro']) {
-      prismaMock.payment.findUnique.mockResolvedValue({ ...cardPayment, id: paymentId })
-      await terminalPaymentService.requestRefundOnTerminal(baseRequest({ paymentId, requestId: 'repite-numero' }))
-    }
-    expect(emit.mock.calls.map(([, payload]) => payload.paymentId)).toEqual(['pay-uno', 'pay-otro'])
+    prismaMock.payment.findUnique.mockResolvedValue({ ...cardPayment, id: 'pay-uno' })
+    await terminalPaymentService.requestRefundOnTerminal(baseRequest({ paymentId: 'pay-uno', requestId: 'repite-numero' }))
+    await expect(
+      terminalPaymentService.requestRefundOnTerminal(baseRequest({ paymentId: 'pay-otro', requestId: 'repite-numero' })),
+    ).rejects.toMatchObject({ statusCode: 409, code: 'REFUND_REQUEST_ID_REUSED' })
+    expect(emit).toHaveBeenCalledTimes(1)
+    expect(hayDevolucionEnTerminal('pay-uno')).toBe(true)
   })
 
   it('🔴 si el «no» llega después de los 20 s de espera, también la suelta', async () => {

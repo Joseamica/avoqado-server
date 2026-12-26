@@ -1805,7 +1805,7 @@ class TerminalPaymentService {
   private pendingReceiptPrints = new Map<string, PendingReceiptPrint>()
   private pendingRefundRequests = new Map<string, PendingRefundRequest>()
   /** Las aperturas ya pedidas, por su número (`requestRefundOnTerminal`). */
-  private aperturasDeDevolucion = new Map<string, Promise<TerminalRefundResult>>()
+  private aperturasDeDevolucion = new Map<string, { de: string; respuesta: Promise<TerminalRefundResult> }>()
 
   /** Best-effort busy flag for the terminal picker (authoritative gate is the send itself). */
   async isTerminalBusy(terminalId: string, venueId: string): Promise<boolean> {
@@ -6742,19 +6742,23 @@ class TerminalPaymentService {
    *
    * Un número (`requestId`) es UNA apertura: la caja puede repetir sola la misma petición si se le corta la conexión, y la repetida recibe la
    * respuesta de la primera en vez de mandar otra. Con dos, la terminal contestaba «ya la tengo abierta» a la segunda y eso se leía como que no
-   * abrió ninguna (hz:801a9cf9:D2). Lo que falla antes de salir no se recuerda.
+   * abrió ninguna (hz:801a9cf9:D2). Lo que falla antes de salir no se recuerda. Con otro cobro u otra terminal no se manda: la terminal contesta
+   * sólo con el número, y su «no la abrí» soltaría las dos.
    * ponytail: memoria del proceso (una sola instancia), como la marca de `terminalRefundMarker.ts`; con 2 pods va a una tabla.
    */
-  requestRefundOnTerminal(request: TerminalRefundRequest): Promise<TerminalRefundResult> {
-    if (!request.requestId) return this.abrirDevolucionEnTerminal(request)
-    const cual = [request.venueId, request.paymentId, request.terminalId, request.requestId].join('|')
-    const yaPedida = this.aperturasDeDevolucion.get(cual)
-    if (yaPedida) return yaPedida
-    const apertura = this.abrirDevolucionEnTerminal(request)
-    const olvidar = () => this.aperturasDeDevolucion.delete(cual)
-    this.aperturasDeDevolucion.set(cual, apertura)
-    apertura.then(() => setTimeout(olvidar, REFUND_OPEN_MEMORY_MS).unref(), olvidar)
-    return apertura
+  async requestRefundOnTerminal(request: TerminalRefundRequest): Promise<TerminalRefundResult> {
+    const { requestId } = request
+    if (!requestId) return this.abrirDevolucionEnTerminal(request)
+    const de = [request.venueId, request.paymentId, request.terminalId].join('|')
+    const yaPedida = this.aperturasDeDevolucion.get(requestId)
+    if (yaPedida && yaPedida.de !== de)
+      throw new ConflictError('Ese número ya abrió el reembolso de otro cobro. Vuelve a abrirlo.', 'REFUND_REQUEST_ID_REUSED')
+    if (yaPedida) return yaPedida.respuesta
+    const respuesta = this.abrirDevolucionEnTerminal(request)
+    const olvidar = () => this.aperturasDeDevolucion.delete(requestId)
+    this.aperturasDeDevolucion.set(requestId, { de, respuesta })
+    respuesta.then(() => setTimeout(olvidar, REFUND_OPEN_MEMORY_MS).unref(), olvidar)
+    return respuesta
   }
 
   private async abrirDevolucionEnTerminal(request: TerminalRefundRequest): Promise<TerminalRefundResult> {

@@ -153,6 +153,17 @@ it('🔴 la parte de la máquina de efectivo sale de la caja en la misma transac
   expect(salidas.map(e => Number(e.amount)).sort()).toEqual([300, 500])
 })
 
+// Codex r8 #7: un vale que el negocio cuenta como efectivo está en la gaveta y el corte lo descuenta; `method` (OTHER) no lo dice.
+it('cada parte dice si sale de la gaveta, también un vale que cuenta como efectivo', async () => {
+  const s = await venta()
+  await prisma.payment.update({ where: { id: s.payments[0].id }, data: { method: 'OTHER', fundsFlow: 'CASH_DRAWER', tenderLabel: 'Vale' } })
+  await prisma.payment.update({ where: { id: s.payments[1].id }, data: { method: 'BANK_TRANSFER', fundsFlow: 'EXTERNAL_RECORDED' } })
+  expect((await ver(s)).parts).toMatchObject([
+    { paymentId: s.payments[0].id, method: 'OTHER', label: 'Vale', fromDrawer: true },
+    { paymentId: s.payments[1].id, method: 'BANK_TRANSFER', fromDrawer: false },
+  ])
+})
+
 describe('pagada con tarjeta de regalo y efectivo', () => {
   /** Con `suSaldo`, el sobre con que pagó es el saldo a favor de la clienta (nació de una devolución). */
   async function cuenta(suSaldo = false) {

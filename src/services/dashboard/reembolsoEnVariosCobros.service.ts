@@ -24,6 +24,7 @@ import { cajaParaDevolverEnTx } from '../shared/cashDrawerPosting'
 import { cubrirRenglones, piezasQueSirven, repartirDevolucion, type ParteDeLaDevolucion } from '../shared/repartirDevolucion'
 import { esVentaCerrada } from '../shared/orderBalance'
 import { nombreDelPago } from '../shared/nombreDelPago'
+import { paymentCountsAsDrawerCash } from '../shared/tenderSemantics'
 import { TOPES_POR_ORDEN } from '../fiscal/librosDeOrdenes'
 import { bloquearSobresDelReembolsoEnTx } from '../giftCards/giftCardCancel.service'
 import { isGiftCardTenderKind } from '../giftCards/giftCardTender'
@@ -75,8 +76,11 @@ export interface VistaPreviaDelReembolso {
   totalCents: number
   coveredCents: number
   terminalCards: Array<TarjetaDeLaTerminal & { last4: string | null }>
-  /** `label`: el nombre propio de la forma de pago, si tiene; sin él, la pantalla traduce `method`. */
-  parts: Array<ParteDeLaDevolucion & { method: string; label: string | null; refundToGiftCardBalance: boolean }> | null
+  /**
+   * `label`: el nombre propio de la forma de pago, si tiene; sin él, la pantalla traduce `method`. `fromDrawer`: sale de la gaveta y el corte lo
+   * descuenta (el efectivo, y un vale que el negocio cuenta como efectivo): `method` no lo dice.
+   */
+  parts: Array<ParteDeLaDevolucion & { method: string; label: string | null; refundToGiftCardBalance: boolean; fromDrawer: boolean }> | null
   reason?: SinReparto
   missingCents?: number
   /** La propina que regresaría con «Incluir propina», y si arranca marcada (sólo al devolver toda la venta que le queda a la cuenta). */
@@ -325,6 +329,7 @@ export async function previewRefund(p: {
           method: original.method,
           label: nombreDelPago(original),
           refundToGiftCardBalance: isGiftCardTenderKind(original.tenderSystemKind),
+          fromDrawer: paymentCountsAsDrawerCash(original),
         }
       }) ?? null,
   }
