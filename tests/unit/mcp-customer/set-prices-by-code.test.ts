@@ -90,7 +90,7 @@ describe('set_prices_by_code', () => {
         ],
       }),
     )
-    expect(mockRequirePermission).toHaveBeenCalledWith('products:update', 'v1')
+    expect(mockRequirePermission).toHaveBeenCalledWith('menu:update', 'v1')
     expect(out.requiresConfirmation).toBe(true)
     expect(out.changes).toEqual([{ code: '8445000000017', sku: 'MAILEN-M', name: 'Vestido Mailen M', from: 1000, to: 1290.5 }])
     expect(out.unchanged).toBe(1)
