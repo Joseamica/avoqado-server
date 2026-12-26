@@ -7,14 +7,19 @@
  */
 import { randomUUID } from 'node:crypto'
 import {
+  AreaSettlementRoute,
+  AreaTicketInventoryReservationMode,
   BatchStatus,
   FeatureCategory,
+  FulfillmentMode,
   InterVenueTransferMode,
   InventoryMethod,
   Prisma,
   PurchaseOrderItemStatus,
   PurchaseOrderStatus,
   RawMaterialMovementType,
+  TerminalStatus,
+  TerminalType,
   Unit,
   UnitType,
 } from '@prisma/client'
@@ -35,6 +40,8 @@ import { applyCustomerReturnPosting, applySalePosting, createSalePostingInTx } f
 import { deshacerProduccion, registrarProduccion } from '@/services/inventory/produccion.service'
 import { anotarRegresoEnTx } from '@/services/inventory/reponerLoQueFalta'
 import { reverseSalePosting } from '@/services/inventory/reverseSalePosting.service'
+import { cancelAreaTicket, issueAreaTicket } from '@/services/mobile/areaTicketV7.mobile.service'
+import { confirmStockCount, createStockCount, updateStockCount } from '@/services/mobile/inventory.mobile.service'
 import { receiveStock } from '@/services/mobile/purchase-order.mobile.service'
 import { encenderIvaPorProducto } from '@tests/__helpers__/iva-por-producto'
 import { closeShiftForVenue } from '@/services/tpv/shift.tpv.service'
@@ -80,6 +87,13 @@ describe('el costo de lo vendido sin existencia, al reponerlo (D41 v6)', () => {
     await prisma.inventoryPostingLine.deleteMany({ where: { posting: de } })
     await prisma.inventoryPosting.deleteMany({ where: de })
     await prisma.payment.deleteMany({ where: de })
+    await prisma.areaTicketInventoryReservation.deleteMany({ where: de })
+    await prisma.areaTicketExternalSettlement.deleteMany({ where: de })
+    await prisma.areaTicket.deleteMany({ where: de })
+    await prisma.terminal.deleteMany({ where: de })
+    await prisma.fulfillmentArea.deleteMany({ where: de })
+    await prisma.venueAreaTicketSettings.deleteMany({ where: de })
+    await prisma.stockCount.deleteMany({ where: de })
     await prisma.orderItem.deleteMany({ where: { order: de } })
     await prisma.order.deleteMany({ where: de })
     await prisma.recipeLine.deleteMany({ where: { recipe: { product: de } } })
@@ -413,8 +427,8 @@ describe('el costo de lo vendido sin existencia, al reponerlo (D41 v6)', () => {
 
     const corrida = await registrarProduccion(venueId, staffId, {
       idempotencyKey: randomUUID(),
-      items: [{ rawMaterialId: rm, quantity: 5, lastProductionRunId: null }],
-    } as any)
+      items: [{ rawMaterialId: rm, quantity: 5, lastSeenProductionRunId: null }],
+    })
     expect([await corregido(rm), await deuda(rm)]).toEqual([['10.00'], ['0', '0.00']])
     await cuadra('75.00')
 
@@ -544,6 +558,80 @@ describe('el costo de lo vendido sin existencia, al reponerlo (D41 v6)', () => {
     expect(inventoryConsumed).toEqual([expect.objectContaining({ rawMaterialId: rm, quantityConsumed: 2, movementsCount: 1 })])
   })
 
+  it('un vale por área que se quedó sin existencia y se cancela: regresa al costo con que salió', async () => {
+    const area = await prisma.fulfillmentArea.create({
+      data: {
+        venueId,
+        name: `Área ${tag()}`,
+        fulfillmentMode: FulfillmentMode.HOLD_UNTIL_PAID,
+        settlementRoute: AreaSettlementRoute.EXTERNAL,
+      },
+    })
+    const deviceUid = `d41-${tag()}`
+    await prisma.terminal.create({
+      data: {
+        venueId,
+        name: 'Emite',
+        type: TerminalType.POS_ANDROID,
+        status: TerminalStatus.ACTIVE,
+        deviceUid,
+        fulfillmentAreaId: area.id,
+        canIssueAreaTickets: true,
+      },
+    })
+    await prisma.venueAreaTicketSettings.create({
+      data: {
+        venueId,
+        enabled: true,
+        inventoryReservationMode: AreaTicketInventoryReservationMode.HOLD_AVAILABLE_STOCK,
+        recordWasteOnCancel: false,
+      },
+    })
+    const rm = await insumo('10')
+    const { productId } = await vender(rm, '2')
+    await ajustar(rm, 2)
+    const vale = await issueAreaTicket(venueId, {
+      idempotencyKey: `emite-${tag()}`,
+      deviceUid,
+      lines: [{ clientLineId: 'l1', productId, quantity: '1' }],
+    })
+    // El vale externo consume al emitir ($20); lo que se vende después sale sin existencia, a $15.
+    await costoNuevo(rm, '15')
+    await vendida(rm, '1')
+    expect(await deuda(rm)).toEqual(['1', '15.00'])
+
+    await cancelAreaTicket(venueId, vale.id, { idempotencyKey: `cancela-${tag()}`, deviceUid, reason: 'prueba' })
+
+    expect([await corregido(rm), await deuda(rm)]).toEqual([['-5.00'], ['0', '0.00']])
+  })
+
+  it('un conteo que encuentra más paga lo que se debía', async () => {
+    const rm = await insumo('10')
+    await vendida(rm, '2')
+    await costoNuevo(rm, '15')
+    const conteo = await createStockCount(venueId, staffId, 'CYCLE', [], true, [rm])
+    const linea = await prisma.stockCountItem.findFirstOrThrow({ where: { stockCountId: conteo.id }, select: { id: true } })
+    await updateStockCount(conteo.id, venueId, [{ id: linea.id, counted: 3 }])
+    await confirmStockCount(conteo.id, venueId, staffId)
+
+    expect([await corregido(rm), await deuda(rm)]).toEqual([['10.00'], ['0', '0.00']])
+    await cuadra('75.00')
+  })
+
+  it('una producción que se deshace cuando ya se tiró una parte: lo que falta se debe a lo que costó producirlo', async () => {
+    const rm = await insumo('15', { hechoAqui: true })
+    const corrida = await registrarProduccion(venueId, staffId, {
+      idempotencyKey: randomUUID(),
+      items: [{ rawMaterialId: rm, quantity: 5, lastSeenProductionRunId: null }],
+    })
+    await adjustStock(venueId, rm, { quantity: -2, type: RawMaterialMovementType.SPOILAGE, reason: 'se tiró' } as any, staffId)
+    await costoNuevo(rm, '99')
+
+    await deshacerProduccion(venueId, staffId, corrida.runId)
+
+    expect(await deuda(rm)).toEqual(['2', '30.00'])
+  })
+
   // ── dos a la vez ──────────────────────────────────────────────────────────
 
   it('dos ventas sin existencia y una entrada al mismo tiempo: no se pierde ninguna y cuadra', async () => {
@@ -558,6 +646,33 @@ describe('el costo de lo vendido sin existencia, al reponerlo (D41 v6)', () => {
     await ajustar(rm, 3)
     expect(await deuda(rm)).toEqual(['0', '0.00'])
     await cuadra('75.00')
+  })
+
+  it('la base aborta por un choque justo al escribir la corrección y la entrada se repite: queda una sola', async () => {
+    const rm = await insumo('10')
+    await vendida(rm, '2')
+    await costoNuevo(rm, '15')
+    // La secuencia no se deshace con la transacción: sólo el primer intento choca.
+    await prisma.$executeRawUnsafe('CREATE SEQUENCE d41_choque')
+    await prisma.$executeRawUnsafe(`CREATE FUNCTION d41_choca() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      IF NEW."rawMaterialId" = '${rm}' AND NEW.type = 'USAGE' AND NEW.quantity = 0 AND nextval('d41_choque') = 1 THEN
+        RAISE EXCEPTION 'deadlock detected' USING ERRCODE = '40P01';
+      END IF;
+      RETURN NEW; END $$`)
+    await prisma.$executeRawUnsafe(
+      'CREATE TRIGGER d41_choca BEFORE INSERT ON "RawMaterialMovement" FOR EACH ROW EXECUTE FUNCTION d41_choca()',
+    )
+    try {
+      await ajustar(rm, 3)
+      const [{ intentos }] = await prisma.$queryRaw<Array<{ intentos: bigint }>>`SELECT last_value AS intentos FROM d41_choque`
+      expect(Number(intentos)).toBe(2)
+    } finally {
+      await prisma.$executeRawUnsafe('DROP TRIGGER d41_choca ON "RawMaterialMovement"')
+      await prisma.$executeRawUnsafe('DROP FUNCTION d41_choca()')
+      await prisma.$executeRawUnsafe('DROP SEQUENCE d41_choque')
+    }
+    expect([await corregido(rm), await deuda(rm)]).toEqual([['10.00'], ['0', '0.00']])
+    await cuadra('45.00')
   })
 
   // ── lo que no cambia ──────────────────────────────────────────────────────
