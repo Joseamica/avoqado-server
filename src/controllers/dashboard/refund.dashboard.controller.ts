@@ -2,7 +2,7 @@ import { NextFunction, Request, Response } from 'express'
 import logger from '../../config/logger'
 import AppError from '../../errors/AppError'
 import { previewRefund as previewRefundService, refundPayment } from '../../services/dashboard/reembolsoEnVariosCobros.service'
-import { partesDeLaPeticion } from '../../services/shared/repartirDevolucion'
+import { cubiertasDeLaPeticion, partesDeLaPeticion } from '../../services/shared/repartirDevolucion'
 import * as refundService from '../../services/dashboard/refund.dashboard.service'
 import { creditoAlDevolverEnCaja } from '../../services/online-ordering/salida/enEspera'
 import { exigirSoloSaldoFueraDelPos } from '../../services/storeCredit/storeCreditRefund.service'
@@ -21,7 +21,7 @@ const MOTIVOS_DEL_PANEL = new Set<string>(['RETURNED_GOODS', 'ACCIDENTAL_CHARGE'
 export async function issueRefund(req: Request, res: Response, next: NextFunction) {
   try {
     const { venueId, paymentId } = req.params
-    const { amount, items, restockItemIds, reason, note, tipRefundCents, idempotencyKey, parts } = req.body ?? {}
+    const { amount, items, restockItemIds, reason, note, tipRefundCents, idempotencyKey, parts, covers } = req.body ?? {}
 
     const hasItems = Array.isArray(items) && items.length > 0
     if (!vieneAusente(amount) && !esCantidadPositivaEnCentavos(amount)) {
@@ -64,6 +64,7 @@ export async function issueRefund(req: Request, res: Response, next: NextFunctio
       note: typeof note === 'string' ? note : null,
       tipRefundCents: typeof tipRefundCents === 'number' ? tipRefundCents : undefined,
       parts: partesDeLaPeticion(parts),
+      covers: cubiertasDeLaPeticion(covers),
       reglasBajoCandado: (tx, cobro) =>
         exigirSoloSaldoFueraDelPos(tx, { venueId, reason, pagadoConSaldo: cobro.original.tenderSystemKind === 'GIFT_CARD' }),
     })
@@ -82,11 +83,12 @@ export async function issueRefund(req: Request, res: Response, next: NextFunctio
  * De qué cobros saldría la devolución de estos productos (hz:801a9cf9:D2). No escribe: al confirmar se mandan sus `parts` a `/refund`.
  * @route POST /api/v1/{dashboard,mobile}/venues/:venueId/payments/:paymentId/refund/preview
  *
- * Body: { items: [{ orderItemId, quantity? }], includeTip?: boolean, refundMethod?: 'STORE_CREDIT' }
+ * Body: { items: [{ orderItemId, quantity? }], includeTip?: boolean, refundMethod?: 'STORE_CREDIT',
+ *         covers?: [ids de lo que la terminal ya devolvió por estos productos] }
  */
 export async function previewRefund(req: Request, res: Response, next: NextFunction) {
   try {
-    const { items, includeTip, refundMethod } = req.body ?? {}
+    const { items, includeTip, refundMethod, covers } = req.body ?? {}
     const validos =
       Array.isArray(items) &&
       items.length > 0 &&
@@ -100,6 +102,7 @@ export async function previewRefund(req: Request, res: Response, next: NextFunct
       items: items.map(i => ({ orderItemId: i.orderItemId, quantity: i.quantity ?? undefined })),
       includeTip: includeTip === true,
       toStoreCredit: refundMethod === 'STORE_CREDIT',
+      covers: cubiertasDeLaPeticion(covers),
     })
     return res.status(200).json({ success: true, data })
   } catch (error) {

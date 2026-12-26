@@ -12,6 +12,7 @@ import type { TxConReintento } from '@/utils/serializableRetry'
 import { abonarSaldoAFavorEnTx, prepararSobreDeSaldoAFavorEnTx } from '@/services/giftCards/giftCardLedger'
 import { previewRefund, type VistaPreviaDelReembolso } from '@/services/dashboard/reembolsoEnVariosCobros.service'
 import { issuePosRefund, type PosRefundInput } from '@/services/storeCredit/storeCreditRefund.service'
+import { recordRefund } from '@/services/tpv/refund.tpv.service'
 import { marcarDevolucionEnTerminal, olvidarDevolucionEnTerminal } from '@/services/storeCredit/terminalRefundMarker'
 import { getTransactionDetail } from '@/services/mobile/transaction.mobile.service'
 import { seedClothingSale } from '../exchanges/seedExchange'
@@ -71,6 +72,29 @@ it('🔴 la prenda regresa UNA vez al inventario aunque el dinero salga de dos c
   const despues = await prisma.inventory.findFirstOrThrow({ where: { productId: s.products[0].id } })
   expect(Number(despues.currentStock) - Number(antes.currentStock)).toBe(1)
   expect(await getTransactionDetail(s.venueId, s.payments[1].id)).toMatchObject({ hasOtherPayments: true, remainingRefundable: 0 })
+})
+
+it('🔴 con la tarjeta ya devuelta en la terminal: la prenda regresa UNA vez y el efectivo sólo saca lo que falta', async () => {
+  const s = await venta()
+  await prisma.payment.update({ where: { id: s.payments[1].id }, data: { method: 'CREDIT_CARD', source: 'TPV' } })
+  const antes = await prisma.inventory.findFirstOrThrow({ where: { productId: s.products[0].id } })
+  const { id } = await recordRefund(
+    s.venueId,
+    {
+      venueId: s.venueId,
+      originalPaymentId: s.payments[1].id,
+      amount: 50000,
+      reason: 'CUSTOMER_REQUEST',
+      isPartialRefund: false,
+      currency: 'MXN',
+    } as never,
+    s.staffId,
+  )
+  const pedido = { venueId: s.venueId, paymentId: s.payments[0].id, items: [{ orderItemId: s.order.items[0].id, quantity: 1 }] }
+  const v = await previewRefund({ ...pedido, covers: [id] })
+  expect(await devolver(s, v, { covers: [id], restockItemIds: [s.order.items[0].id] })).toMatchObject({ amount: 300 })
+  const despues = await prisma.inventory.findFirstOrThrow({ where: { productId: s.products[0].id } })
+  expect(Number(despues.currentStock) - Number(antes.currentStock)).toBe(1)
 })
 
 it('🔴 a saldo a favor entra también lo cobrado con tarjeta en la terminal: un solo saldo por el total, y el reenvío contesta lo mismo', async () => {

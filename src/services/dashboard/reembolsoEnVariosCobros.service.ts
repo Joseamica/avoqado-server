@@ -7,7 +7,10 @@
  * transacción: o quedan todas o ninguna.
  *
  * Fuera del grupo (se devuelven por donde hoy): la tarjeta de NUESTRA terminal (registrarla aquí no le regresa nada al cliente), lo pagado
- * en línea, lo de una app de reparto y lo pagado con crédito de un Cambio. Plan: docs/audit/2026-12-25-reembolso-de-un-producto-en-dos-cobros.
+ * en línea, lo de una app de reparto y lo pagado con crédito de un Cambio.
+ *
+ * La tarjeta de la terminal se devuelve primero, en la terminal y por importe, como siempre. Aquí sólo se dice cuáles sirven
+ * (`terminalCards`) y, cuando la persona contesta que esa devolución fue por estos productos (`covers`), se reparte lo que falta. Plan: docs/audit/2026-12-25-reembolso-de-un-producto-en-dos-cobros.
  */
 import { PaymentSource, PaymentType, type Prisma } from '@prisma/client'
 import AppError, { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
@@ -18,7 +21,7 @@ import { ORDER_LOCK_WAIT_BUDGET, lockExistingOrderForPayment } from '../shared/p
 import { aCentavos } from '../shared/repartoDescuento'
 import { cajaDelCobroDeLaPeticion } from '../shared/cajaDelCobro'
 import { cajaParaDevolverEnTx } from '../shared/cashDrawerPosting'
-import { repartirDevolucion, repartirRenglones, type ParteDeLaDevolucion } from '../shared/repartirDevolucion'
+import { cubrirRenglones, piezasQueSirven, repartirDevolucion, type ParteDeLaDevolucion } from '../shared/repartirDevolucion'
 import { esVentaCerrada } from '../shared/orderBalance'
 import { nombreDelPago } from '../shared/nombreDelPago'
 import { TOPES_POR_ORDEN } from '../fiscal/librosDeOrdenes'
@@ -47,11 +50,31 @@ import {
   type RefundedItemSnapshot,
 } from './refund.dashboard.service'
 
-/** Por qué no hay reparto. `NEEDS_TERMINAL`: lo que falta se pagó con tarjeta en la terminal. */
-export type SinReparto = 'NOT_PAID' | 'NEEDS_TERMINAL' | 'NOT_ENOUGH'
+/**
+ * Por qué no hay reparto. `NEEDS_TERMINAL`: lo que falta se pagó con tarjeta en la terminal. `ALL_RETURNED`: toda la venta ya se devolvió
+ * (la terminal también regresó su inventario) y no queda nada que confirmar.
+ */
+export type SinReparto = 'NOT_PAID' | 'NEEDS_TERMINAL' | 'NOT_ENOUGH' | 'ALL_RETURNED'
+
+/** Una tarjeta de la terminal de esta cuenta que todavía se puede devolver ahí (`OPEN`), o algo que la terminal ya devolvió (`RETURNED`). */
+export interface TarjetaDeLaTerminal {
+  paymentId: string
+  state: 'OPEN' | 'RETURNED'
+  saleCents: number
+  tipCents: number
+  /** Cabe con lo elegido: se puede abrir, o preguntar «¿Fue por este producto?». Sin caber, una ya devuelta sólo se avisa. */
+  fits: boolean
+  /** La persona ya dijo que fue por estos productos (venía en `covers` y sirve). */
+  covered: boolean
+  refundPaymentId?: string
+  returnedAt?: string
+}
 
 export interface VistaPreviaDelReembolso {
+  /** Lo que sale al confirmar: lo elegido menos lo que ya regresó la terminal, más la propina. */
   totalCents: number
+  coveredCents: number
+  terminalCards: Array<TarjetaDeLaTerminal & { last4: string | null }>
   /** `label`: el nombre propio de la forma de pago, si tiene; sin él, la pantalla traduce `method`. */
   parts: Array<ParteDeLaDevolucion & { method: string; label: string | null; refundToGiftCardBalance: boolean }> | null
   reason?: SinReparto
@@ -61,7 +84,7 @@ export interface VistaPreviaDelReembolso {
   tipDefault: boolean
 }
 
-export type RefundPaymentInput = IssueRefundInput & { parts?: ParteDeLaDevolucion[] }
+export type RefundPaymentInput = IssueRefundInput & { parts?: ParteDeLaDevolucion[]; covers?: string[] }
 export type RefundPaymentResult = IssueRefundResult & {
   /** Sólo en una devolución repartida: la fila de cada cobro. */
   refunds?: Array<{ refundId: string; originalPaymentId: string; amount: number }>
@@ -107,8 +130,32 @@ async function comoAporta(
   return seDevuelveEnTerminal(original) ? 'TERMINAL' : 'SI'
 }
 
-interface Reparto extends Omit<VistaPreviaDelReembolso, 'parts'> {
+/** Lo que la terminal ya devolvió por importe de esta tarjeta y ninguna devolución por productos ha usado. */
+function devueltoEnLaTerminal(c: CobroBloqueado, usadas: Set<string>): TarjetaDeLaTerminal[] {
+  if (!seDevuelveEnTerminal(c.original) || c.unclassifiedPriorRefundCents > 0) return []
+  return c.existingRefunds.flatMap(fila => {
+    const datos = (fila.processorData ?? {}) as { refundedItems?: unknown[]; exchangeId?: string; dePaquete?: string }
+    const saleCents = Math.abs(aCentavos(fila.amount))
+    const deOtraCosa = !!datos.refundedItems?.length || !!datos.exchangeId || !!datos.dePaquete || Number(fila.reopenedAmount ?? 0) > 0
+    if (fila.status !== 'COMPLETED' || saleCents === 0 || usadas.has(fila.id) || deOtraCosa) return []
+    return [
+      {
+        paymentId: c.original.id,
+        state: 'RETURNED' as const,
+        saleCents,
+        tipCents: Math.abs(aCentavos(fila.tipAmount)),
+        fits: false,
+        covered: false,
+        refundPaymentId: fila.id,
+        returnedAt: fila.createdAt.toISOString(),
+      },
+    ]
+  })
+}
+
+interface Reparto extends Omit<VistaPreviaDelReembolso, 'parts' | 'terminalCards'> {
   parts: ParteDeLaDevolucion[] | null
+  terminalCards: TarjetaDeLaTerminal[]
   refundedItems: RefundedItemSnapshot[]
   cobros: Map<string, CobroBloqueado>
 }
@@ -116,7 +163,15 @@ interface Reparto extends Omit<VistaPreviaDelReembolso, 'parts'> {
 /** Bloquea la cuenta y TODOS sus cobros (por id), calcula lo que se devuelve y lo reparte. No escribe. */
 async function repartirEnTx(
   tx: TxConReintento,
-  p: { venueId: string; paymentId: string; orderId: string; items: RefundItemInput[]; conPropina: boolean; aSaldo: boolean },
+  p: {
+    venueId: string
+    paymentId: string
+    orderId: string
+    items: RefundItemInput[]
+    conPropina: boolean
+    aSaldo: boolean
+    covers?: string[]
+  },
 ): Promise<Reparto> {
   if (!(await lockExistingOrderForPayment(tx, { venueId: p.venueId, orderId: p.orderId }))) throw cambioElReparto()
   const filas = await tx.payment.findMany({
@@ -145,8 +200,8 @@ async function repartirEnTx(
   })
   const ventaCents = refundedItems.reduce((suma, i) => suma + i.amountCents + (i.serviceChargeCents ?? 0), 0)
   if (ventaCents <= 0) throw new BadRequestError('El monto a devolver debe ser mayor que cero.')
-  if (await pasaDelTopeDelPaqueteEnTx(tx, { venueId: p.venueId, orderId: p.orderId, ventaCents }))
-    throw errorDePaquete('PACK_MONEY_RESERVED')
+  const cuenta = await tx.order.findUniqueOrThrow({ where: { id: p.orderId }, select: { paymentStatus: true } })
+  const cerrada = esVentaCerrada(cuenta.paymentStatus)
 
   // El cobro abierto primero; los demás, del más viejo al más nuevo.
   const enOrden = [...filas].sort(
@@ -156,30 +211,66 @@ async function repartirEnTx(
       (a.id < b.id ? -1 : 1),
   )
   const aportan: Array<{ paymentId: string; ventaCents: number; propinaCents: number }> = []
+  const tarjetas: TarjetaDeLaTerminal[] = []
+  const usadas = new Set(
+    [...cobros.values()].flatMap(c =>
+      c.existingRefunds.flatMap(fila => (fila.processorData as { refundGroup?: RefundGroup } | null)?.refundGroup?.covers ?? []),
+    ),
+  )
   let enTerminalCents = 0
   for (const { id } of enOrden) {
     const c = cobros.get(id)!
     const como = await comoAporta(tx, p.venueId, c, p.aSaldo)
-    if (como === 'SI') aportan.push({ paymentId: id, ...quedaDe(c) })
-    else if (como === 'TERMINAL') enTerminalCents += quedaDe(c).ventaCents
+    const queda = quedaDe(c)
+    if (como === 'SI') aportan.push({ paymentId: id, ...queda })
+    if (como === 'TERMINAL') enTerminalCents += queda.ventaCents
+    if (!cerrada) continue
+    tarjetas.push(...devueltoEnLaTerminal(c, usadas))
+    // Sólo intacta: así la terminal la devuelve completa, que es lo único que sabe hacer una Nexgo.
+    if (como === 'TERMINAL' && c.existingRefunds.length === 0 && c.alreadyRefundedCents === 0 && queda.ventaCents > 0) {
+      const { ventaCents: saleCents, propinaCents: tipCents } = queda
+      tarjetas.push({ paymentId: id, state: 'OPEN', saleCents, tipCents, fits: false, covered: false })
+    }
   }
-  const conPropina = repartirDevolucion(ventaCents, true, aportan)
-  const { parts, faltanCents } = p.conPropina ? conPropina : repartirDevolucion(ventaCents, false, aportan)
-  const tipAvailableCents = conPropina.parts.reduce((suma, parte) => suma + parte.tipCents, 0)
+
+  // Lo que la persona dijo que ya regresó la terminal, una por una y sólo mientras quepa. Lo demás se calcula sobre lo que FALTA.
   const quedaVentaCents = [...cobros.values()].reduce((suma, c) => suma + quedaDe(c).ventaCents, 0)
+  const otrosCents = aportan.reduce((suma, c) => suma + c.ventaCents, 0)
+  let faltaCents = ventaCents
+  const sirven = () => {
+    const piezas = tarjetas.filter(t => !t.covered).map(t => ({ tarjeta: t, cents: t.saleCents, porAbrir: t.state === 'OPEN' }))
+    return new Set([...piezasQueSirven({ faltaCents, otrosCents, quedaCents: quedaVentaCents, piezas })].map(x => x.tarjeta))
+  }
+  for (const id of p.covers ?? []) {
+    const tarjeta = tarjetas.find(t => t.refundPaymentId === id && !t.covered)
+    if (!tarjeta || !sirven().has(tarjeta)) continue
+    tarjeta.covered = tarjeta.fits = true
+    faltaCents -= tarjeta.saleCents
+  }
+  for (const tarjeta of sirven()) tarjeta.fits = true
+  if (await pasaDelTopeDelPaqueteEnTx(tx, { venueId: p.venueId, orderId: p.orderId, ventaCents: faltaCents }))
+    throw errorDePaquete('PACK_MONEY_RESERVED')
+
+  const conPropina = repartirDevolucion(faltaCents, true, aportan)
+  const { parts, faltanCents } = p.conPropina ? conPropina : repartirDevolucion(faltaCents, false, aportan)
+  const tipAvailableCents = conPropina.parts.reduce((suma, parte) => suma + parte.tipCents, 0)
   const base = {
-    totalCents: ventaCents + (p.conPropina ? tipAvailableCents : 0),
+    totalCents: faltaCents + (p.conPropina ? tipAvailableCents : 0),
+    coveredCents: ventaCents - faltaCents,
     tipAvailableCents,
-    tipDefault: tipAvailableCents > 0 && ventaCents >= quedaVentaCents,
+    tipDefault: tipAvailableCents > 0 && faltaCents >= quedaVentaCents,
+    // Por abrir, sólo si sin ella no alcanza. Lo ya devuelto se enseña siempre: si no, el mismo producto podría salir otra vez en efectivo.
+    terminalCards: tarjetas.filter(t => t.state === 'RETURNED' || (t.fits && faltanCents > 0)),
     refundedItems,
     cobros,
   }
-  const cuenta = await tx.order.findUniqueOrThrow({ where: { id: p.orderId }, select: { paymentStatus: true } })
   // Con la cuenta todavía abierta, una parte que cabe en el cobro abierto es la devolución de siempre; repartirla entre abonos, no.
   const unaSola = parts.length === 1 && parts[0].paymentId === p.paymentId
-  if (!esVentaCerrada(cuenta.paymentStatus) && !unaSola) return { ...base, parts: null, reason: 'NOT_PAID' }
+  if (!cerrada && !unaSola) return { ...base, parts: null, reason: 'NOT_PAID' }
+  if (quedaVentaCents === 0) return { ...base, parts: null, reason: 'ALL_RETURNED', terminalCards: [] }
   if (faltanCents > 0) {
-    return { ...base, parts: null, reason: enTerminalCents >= faltanCents ? 'NEEDS_TERMINAL' : 'NOT_ENOUGH', missingCents: faltanCents }
+    const enLaTerminal = enTerminalCents >= faltanCents || base.terminalCards.some(t => t.fits && !t.covered)
+    return { ...base, parts: null, reason: enLaTerminal ? 'NEEDS_TERMINAL' : 'NOT_ENOUGH', missingCents: faltanCents }
   }
   return { ...base, parts }
 }
@@ -202,19 +293,30 @@ export async function previewRefund(p: {
   items: RefundItemInput[]
   includeTip?: boolean
   toStoreCredit?: boolean
+  covers?: string[]
 }): Promise<VistaPreviaDelReembolso> {
   const orderId = await cuentaDelCobro(p.venueId, p.paymentId)
   const {
     cobros,
     refundedItems: _renglones,
     parts,
+    terminalCards,
     ...vista
   } = await withDeadlockRetry(
     async tx => await repartirEnTx(tx, { ...p, orderId, conPropina: p.includeTip === true, aSaldo: p.toStoreCredit === true }),
     { etiqueta: 'previewRefund', ...ORDER_LOCK_WAIT_BUDGET },
   )
+  const numeros = terminalCards.length
+    ? await prisma.payment.findMany({
+        where: { venueId: p.venueId, id: { in: terminalCards.map(t => t.paymentId) } },
+        select: { id: true, maskedPan: true },
+        take: terminalCards.length,
+      })
+    : []
+  const last4 = new Map(numeros.map(n => [n.id, n.maskedPan?.slice(-4) ?? null]))
   return {
     ...vista,
+    terminalCards: terminalCards.map(t => ({ ...t, last4: last4.get(t.paymentId) ?? null })),
     parts:
       parts?.map(parte => {
         const { original } = cobros.get(parte.paymentId)!
@@ -232,7 +334,8 @@ export async function previewRefund(p: {
 const llaveDeLaFila = (llave: string, paymentId: string, i: number) => (i === 0 ? llave : operationHash({ llave, paymentId }))
 
 /** Una devolución: la de siempre o, con `parts`, repartida entre los cobros que la vista previa enseñó. */
-export async function refundPayment({ parts, ...input }: RefundPaymentInput): Promise<RefundPaymentResult> {
+export async function refundPayment({ parts, covers = [], ...input }: RefundPaymentInput): Promise<RefundPaymentResult> {
+  if (!parts && covers.length > 0) throw new BadRequestError('Lo que ya devolvió la terminal se confirma con las partes de lo que falta.')
   if (!parts) return issueRefund(input)
   const items = input.items
   if (!items?.length || parts.length === 0) throw new BadRequestError('Una devolución repartida lleva productos y sus partes.')
@@ -245,6 +348,7 @@ export async function refundPayment({ parts, ...input }: RefundPaymentInput): Pr
   const requestHash = operationHash({
     ...input,
     parts,
+    covers,
     idempotencyKey: undefined,
     permisoConcedido: undefined,
     ...(input.aSaldoAFavor ? { staffId: undefined } : {}),
@@ -305,8 +409,11 @@ export async function refundPayment({ parts, ...input }: RefundPaymentInput): Pr
           items,
           conPropina,
           aSaldo: input.aSaldoAFavor !== undefined,
+          covers,
         })
-        if (!reparto.parts || operationHash(reparto.parts) !== operationHash(parts)) throw cambioElReparto()
+        const cubiertas = reparto.terminalCards.filter(t => t.covered)
+        if (!reparto.parts || cubiertas.length !== covers.length || operationHash(reparto.parts) !== operationHash(parts))
+          throw cambioElReparto()
 
         const deRegalo = parts.filter(parte => isGiftCardTenderKind(reparto.cobros.get(parte.paymentId)!.original.tenderSystemKind))
         if (deRegalo.length > 0) {
@@ -330,10 +437,12 @@ export async function refundPayment({ parts, ...input }: RefundPaymentInput): Pr
             abierto.remainingBeforeCents - (delAbierto ? delAbierto.saleCents + delAbierto.tipCents : 0),
           ),
           parts,
+          ...(covers.length > 0 ? { covers } : {}),
         }
-        const renglones = repartirRenglones(
+        const renglones = cubrirRenglones(
           reparto.refundedItems,
           parts.map(parte => parte.saleCents),
+          reparto.coveredCents,
         )
         const filas: Array<{ input: IssueRefundInput; result: RefundTransactionResult }> = []
         for (const [i, parte] of parts.entries()) {
@@ -381,6 +490,7 @@ export async function refundPayment({ parts, ...input }: RefundPaymentInput): Pr
     } = await trasDevolverUnCobro(fila.input, fila.result, {
       totalCents: hecho.grupo.totalCents,
       parts,
+      covers: hecho.grupo.covers,
       renglones: new Set(hecho.filas.flatMap(f => f.result.refundedItems.map(item => item.orderItemId))).size,
       anota: i === 0,
     })

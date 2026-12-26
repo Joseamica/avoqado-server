@@ -60,6 +60,8 @@ beforeEach(() => {
     totalCents: 80000,
     tipAvailableCents: 0,
     tipDefault: false,
+    coveredCents: 0,
+    terminalCards: [],
     parts: parts.map((p, i) => ({ ...p, method: ['CASH', 'BANK_TRANSFER'][i], label: null, refundToGiftCardBalance: false })),
   })
   mockRefund.mockResolvedValue({ refundId: 'r1', originalPaymentId: 'p1', amount: 800, status: 'COMPLETED', refunds: [] })
@@ -95,8 +97,42 @@ it('confirmar manda exactamente esas partes, con su llave, y queda en la auditor
 })
 
 it('lo que falta se pagó con tarjeta en la terminal: manda a la terminal', async () => {
-  mockPreview.mockResolvedValue({ totalCents: 80000, tipAvailableCents: 0, tipDefault: false, parts: null, reason: 'NEEDS_TERMINAL' })
+  mockPreview.mockResolvedValue({
+    totalCents: 80000,
+    coveredCents: 0,
+    terminalCards: [],
+    tipAvailableCents: 0,
+    tipDefault: false,
+    parts: null,
+    reason: 'NEEDS_TERMINAL',
+  })
   expect(await correr({})).toMatchObject({ ok: false, code: 'NEEDS_TERMINAL', useInstead: 'refund_card_on_terminal' })
+})
+
+it('🔴 si la terminal ya devolvió algo de la cuenta, lo enseña en pesos y pide preguntar; sólo entonces viaja en `covers`', async () => {
+  const vista = await mockPreview()
+  const devuelta = {
+    paymentId: 'p2',
+    state: 'RETURNED',
+    saleCents: 50000,
+    tipCents: 5000,
+    fits: true,
+    refundPaymentId: 'r2',
+    last4: '4242',
+  }
+  mockPreview.mockResolvedValue({ ...vista, terminalCards: [{ ...devuelta, covered: false }] })
+  const r = await correr({})
+  expect(r.preview.terminalCards).toEqual([expect.objectContaining({ refundPaymentId: 'r2', amount: 550, covered: false })])
+  expect(r.message).toContain('pregunta si fue por estos productos')
+
+  mockPreview.mockResolvedValue({ ...vista, coveredCents: 50000, terminalCards: [{ ...devuelta, covered: true }] })
+  const conSi = await correr({ covers: ['r2'] })
+  expect(mockPreview).toHaveBeenLastCalledWith(expect.objectContaining({ covers: ['r2'] }))
+  expect(conSi.preview.alreadyReturnedOnTerminal).toBe(500)
+  expect(conSi.message).not.toContain('OJO')
+
+  await correr({ confirm: true, parts, covers: ['r2'] })
+  expect(mockRefund).toHaveBeenCalledWith(expect.objectContaining({ covers: ['r2'], parts }))
 })
 
 it('🔴 con la llave ya usada, la vista previa no vuelve a anunciar la devolución', async () => {

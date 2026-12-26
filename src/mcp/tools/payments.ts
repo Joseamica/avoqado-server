@@ -70,6 +70,7 @@ const SIN_REPARTO: Record<SinReparto, string> = {
   NEEDS_TERMINAL:
     'Parte de esos productos se pagó con TARJETA en la terminal: esa parte se devuelve ahí, con la tarjeta presente (refund_card_on_terminal). No se registró nada.',
   NOT_ENOUGH: 'Lo que queda por devolver en los cobros de esa cuenta no alcanza para esos productos.',
+  ALL_RETURNED: 'Toda esa venta ya se devolvió: no queda nada por devolver.',
 }
 
 /** hz:f240839f:D1: lo pagado con un paquete en un pedido en línea que se cobró en la caja: ¿vuelve solo? */
@@ -1051,7 +1052,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'refund_order_items',
-    '🔴 CRITICAL. Refund PRODUCTS of a paid sale (devolver productos), also when the sale was paid with SEVERAL payments: one refund, split across them, each part back through its own method. Marks the products as returned and, with restockOrderItemIds, puts them back in stock. Two steps: without confirm you get which payment each peso comes from (`parts`); show it to the user, then call again with confirm:true, the same idempotencyKey and those exact `parts`. Cards charged on an Avoqado terminal are NOT refunded here (refund_card_on_terminal). To refund a plain amount use issue_refund. Requires payments:refund.',
+    '🔴 CRITICAL. Refund PRODUCTS of a paid sale (devolver productos), also when the sale was paid with SEVERAL payments: one refund, split across them, each part back through its own method. Marks the products as returned and, with restockOrderItemIds, puts them back in stock. Two steps: without confirm you get which payment each peso comes from (`parts`); show it to the user, then call again with confirm:true, the same idempotencyKey and those exact `parts`. Cards charged on an Avoqado terminal are NOT refunded here: return the card first with refund_card_on_terminal, then ask for the preview again. `terminalCards` lists what the terminal already returned; ask the user whether it was for these products and only then pass its refundPaymentId in `covers`, so it is not paid twice. To refund a plain amount use issue_refund. Requires payments:refund.',
     {
       venueId: z.string().describe('Venue that owns the sale (must be in your scope)'),
       idempotencyKey: z
@@ -1076,9 +1077,14 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         .max(50)
         .optional()
         .describe('Exactly the `parts` returned by the preview; required with confirm:true'),
+      covers: z
+        .array(z.string().min(1))
+        .max(50)
+        .optional()
+        .describe('refundPaymentId of the terminal refunds the user CONFIRMED were for these products (from `terminalCards`). Never guess'),
       confirm: z.boolean().optional().describe('Must be true to actually issue the refund; without it you get a preview'),
     },
-    async ({ venueId, idempotencyKey, paymentId, items, includeTip, restockOrderItemIds, reason, note, parts, confirm }) => {
+    async ({ venueId, idempotencyKey, paymentId, items, includeTip, restockOrderItemIds, reason, note, parts, covers, confirm }) => {
       const base = guard.venueFilter(venueId)
       guard.requirePermission('payments:refund', venueId)
       const motivo = REFUND_REASON_MAP[reason]
@@ -1088,13 +1094,21 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         if (confirm && !parts)
           return text({ ok: false, needsInput: true, field: 'parts', instruction: 'Pide primero la vista previa y manda sus `parts`.' })
 
-        const vista = confirm ? null : await previewRefund({ venueId, paymentId, items, includeTip })
+        const vista = confirm ? null : await previewRefund({ venueId, paymentId, items, includeTip, covers })
+        const terminalCards = vista?.terminalCards.map(({ saleCents, tipCents, ...tarjeta }) => ({
+          ...tarjeta,
+          amount: (saleCents + tipCents) / 100,
+        }))
+        const sinPreguntar = terminalCards?.some(t => t.state === 'RETURNED' && !t.covered)
+          ? ' OJO: la terminal ya devolvió dinero de esta cuenta (`terminalCards`): pregunta si fue por estos productos antes de confirmar.'
+          : ''
         if (vista && !vista.parts) {
           return text({
             ok: false,
             code: vista.reason,
-            error: SIN_REPARTO[vista.reason!],
+            error: SIN_REPARTO[vista.reason!] + sinPreguntar,
             ...(vista.reason === 'NEEDS_TERMINAL' ? { useInstead: 'refund_card_on_terminal' } : {}),
+            ...(terminalCards?.length ? { terminalCards } : {}),
           })
         }
         const partes = (confirm ? parts : vista!.parts)!
@@ -1136,8 +1150,10 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
                 ...(parte.refundToGiftCardBalance ? { regresaAlSaldoDeRegalo: true } : {}),
               })),
               tipAvailable: vista.tipAvailableCents / 100,
+              ...(vista.coveredCents > 0 ? { alreadyReturnedOnTerminal: vista.coveredCents / 100 } : {}),
+              ...(terminalCards?.length ? { terminalCards } : {}),
             },
-            message: `Esto DEVOLVERÁ $${(vista.totalCents / 100).toFixed(2)}, cada parte por el medio con que se pagó. Lo que fue en efectivo sale de la caja del local y alguien tiene que entregarlo.${credito ? ` ${QUE_PASA_CON_EL_CREDITO[credito]}` : ''} Vuelve a llamar con confirm:true, la misma llave y estas \`parts\`.`,
+            message: `Esto DEVOLVERÁ $${(vista.totalCents / 100).toFixed(2)}, cada parte por el medio con que se pagó. Lo que fue en efectivo sale de la caja del local y alguien tiene que entregarlo.${sinPreguntar}${credito ? ` ${QUE_PASA_CON_EL_CREDITO[credito]}` : ''} Vuelve a llamar con confirm:true, la misma llave y estas \`parts\`.`,
           })
         }
 
@@ -1148,6 +1164,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           idempotencyKey,
           items,
           parts: partes,
+          covers,
           restockItemIds: restockOrderItemIds,
           reason: motivo,
           staffId: scope.staffId,

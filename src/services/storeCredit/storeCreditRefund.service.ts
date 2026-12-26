@@ -41,6 +41,7 @@ export type PosRefundInput = Omit<IssueRefundInput, 'refundMethod' | 'aSaldoAFav
   posSinSoloSaldo?: boolean
   /** hz:801a9cf9:D2: la devolución repartida entre los cobros de la cuenta, como la enseñó la vista previa. */
   parts?: RefundPaymentInput['parts']
+  covers?: RefundPaymentInput['covers']
 }
 
 /** ¿Puede la cajera escoger «Saldo a favor» para este cobro? El POS lo pinta en gris con `reason` cuando no. */

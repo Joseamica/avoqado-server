@@ -9,7 +9,7 @@ import logger from '../../config/logger'
 import AppError from '../../errors/AppError'
 import * as refundService from '../../services/mobile/refund.mobile.service'
 import type { RefundReason } from '../../services/dashboard/refund.dashboard.service'
-import { partesDeLaPeticion } from '../../services/shared/repartirDevolucion'
+import { cubiertasDeLaPeticion, partesDeLaPeticion } from '../../services/shared/repartirDevolucion'
 import { issuePosRefund } from '../../services/storeCredit/storeCreditRefund.service'
 import { permisoConcedidoDe } from '../../middlewares/permisoDeReembolso.middleware'
 import { esPosSinSoloSaldo } from '../../services/storeCredit/posSinSoloSaldo'
@@ -67,7 +67,8 @@ export const createRefund = async (req: Request, res: Response, next: NextFuncti
  *         restockItemIds?: string[], reason: RefundReason, note?: string,
  *         tipRefundCents?: number (cents), refundMethod?: 'CASH' | 'BANK_TRANSFER' | 'STORE_CREDIT',
  *         customerId?: string, idempotencyKey?: string, defective?: boolean,
- *         parts?: [{ paymentId, saleCents, tipCents }] (las de `refund/preview`; exige `items` y `idempotencyKey`) }
+ *         parts?: [{ paymentId, saleCents, tipCents }] (las de `refund/preview`; exige `items` y `idempotencyKey`),
+ *         covers?: [ids de lo que la terminal ya devolvió por estos productos; exige `parts`] }
  *
  * Saldo a favor (spec 2026-10-30-saldo-a-favor §5.5, campos nuevos y opcionales): `STORE_CREDIT` abona lo devuelto al sobre de
  * `customerId`, con `idempotencyKey` obligatoria; la respuesta trae `storeCredit`. `defective` sólo cuenta con «Sólo saldo a favor».
@@ -75,8 +76,20 @@ export const createRefund = async (req: Request, res: Response, next: NextFuncti
 export const issueAssociatedRefund = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { venueId, paymentId } = req.params
-    const { amount, items, restockItemIds, reason, note, tipRefundCents, refundMethod, customerId, idempotencyKey, defective, parts } =
-      req.body ?? {}
+    const {
+      amount,
+      items,
+      restockItemIds,
+      reason,
+      note,
+      tipRefundCents,
+      refundMethod,
+      customerId,
+      idempotencyKey,
+      defective,
+      parts,
+      covers,
+    } = req.body ?? {}
 
     const hasItems = Array.isArray(items) && items.length > 0
     if (!vieneAusente(amount) && !esCantidadPositivaEnCentavos(amount)) {
@@ -126,6 +139,7 @@ export const issueAssociatedRefund = async (req: Request, res: Response, next: N
       idempotencyKey: vieneAusente(idempotencyKey) ? undefined : idempotencyKey,
       defective: defective === true,
       parts: partesDeLaPeticion(parts),
+      covers: cubiertasDeLaPeticion(covers),
       posSinSoloSaldo: esPosSinSoloSaldo(req.headers),
     })
 

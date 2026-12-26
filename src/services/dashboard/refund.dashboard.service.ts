@@ -295,6 +295,8 @@ interface RefundPaymentRow {
   processorData: Prisma.JsonValue | null
   createdAt: Date
   status: string
+  /** Lo que esta devolución volvió a deber (D19): con algo aquí no fue «por un producto», fue un abono que se deshizo. */
+  reopenedAmount?: unknown
 }
 
 export interface ExistingRefundedItem {
@@ -315,6 +317,8 @@ export interface RefundGroup {
   /** Lo que le quedó por devolver al cobro de la ruta (lo que contesta el reenvío). */
   routeRemainingAfterCents: number
   parts: Array<{ paymentId: string; saleCents: number; tipCents: number }>
+  /** Las devoluciones de la terminal (sus filas REFUND) que ya habían regresado parte de estos productos. Cada una sirve UNA vez. */
+  covers?: string[]
 }
 
 export interface RefundedItemSnapshot {
@@ -325,6 +329,9 @@ export interface RefundedItemSnapshot {
   amount: number
   /** hz:28d26371:D3: lo que regresó de su parte de los cobros por servicio en %. La venta devuelta = Σ (`amountCents` + `serviceChargeCents`). */
   serviceChargeCents?: number
+  /** Lo que de este renglón ya había regresado la terminal por importe (`RefundGroup.covers`): cuenta como devuelto, pero no salió en esta fila. */
+  coveredCents?: number
+  coveredServiceCents?: number
   productName: string | null
   productId: string | null
   /** Lo que cobraba el renglón entero, y sus piezas, en el momento de devolver. Sólo una devolución por piezas lo dice. */
@@ -397,9 +404,10 @@ export function collectExistingRefundedItems(
         typeof item.amountCents === 'number' ? item.amountCents : typeof item.amount === 'number' ? Math.round(item.amount * 100) : 0
 
       const current = byOrderItemId.get(orderItemId) || { orderItemId, quantity: 0, amountCents: 0, serviceChargeCents: 0 }
+      const cubierto = (cents: unknown) => (typeof cents === 'number' ? cents : 0)
       current.quantity += quantity
-      current.amountCents += amountCents
-      current.serviceChargeCents += typeof item.serviceChargeCents === 'number' ? item.serviceChargeCents : 0
+      current.amountCents += amountCents + cubierto(item.coveredCents)
+      current.serviceChargeCents += cubierto(item.serviceChargeCents) + cubierto(item.coveredServiceCents)
       if (!Number.isInteger(quantity)) current.traeFraccion = true
       byOrderItemId.set(orderItemId, current)
     }
@@ -615,7 +623,7 @@ export async function bloquearCobroParaReembolso(
   }
 
   const existingRefunds = await tx.$queryRaw<RefundPaymentRow[]>(Prisma.sql`
-    SELECT id, amount, "tipAmount", "processorData", "createdAt", status
+    SELECT id, amount, "tipAmount", "processorData", "createdAt", status, "reopenedAmount"
     FROM "Payment"
     WHERE
       "venueId" = ${input.venueId}
@@ -2046,7 +2054,7 @@ export async function trasDevolverUnCobro(
   input: IssueRefundInput,
   result: RefundTransactionResult,
   /** De una devolución repartida: su primera fila la anota completa en la bitácora; las demás no la repiten. */
-  grupo?: { totalCents: number; parts: RefundGroup['parts']; renglones: number; anota: boolean },
+  grupo?: { totalCents: number; parts: RefundGroup['parts']; covers?: string[]; renglones: number; anota: boolean },
 ): Promise<IssueRefundResult> {
   // D649 segunda vuelta: la sesión de vales estaba tomada por otra caja al reabrir el saldo; se sube ahora, ya sin la cuenta. Sin
   // `await`: espera a que esa otra transacción termine. No lanza.
@@ -2183,7 +2191,7 @@ export async function trasDevolverUnCobro(
       entityId: result.refundPaymentId,
       data: {
         amount: centsToNumber(grupo?.totalCents ?? result.refundAmountCents), // pesos (major units), NOT cents
-        ...(grupo ? { parts: grupo.parts } : {}),
+        ...(grupo ? { parts: grupo.parts, ...(grupo.covers ? { covers: grupo.covers } : {}) } : {}),
         reason: input.reason,
         originalPaymentId: result.originalPaymentId,
         note: input.note ?? null,

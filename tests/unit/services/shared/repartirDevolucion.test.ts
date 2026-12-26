@@ -1,5 +1,11 @@
 /** hz:801a9cf9:D2: de qué cobro sale cada peso de una devolución por productos, y qué producto dice cada fila. */
-import { partesDeLaPeticion, repartirDevolucion, repartirRenglones } from '@/services/shared/repartirDevolucion'
+import {
+  cubrirRenglones,
+  partesDeLaPeticion,
+  piezasQueSirven,
+  repartirDevolucion,
+  repartirRenglones,
+} from '@/services/shared/repartirDevolucion'
 
 const cobro = (paymentId: string, ventaCents: number, propinaCents = 0) => ({ paymentId, ventaCents, propinaCents })
 const renglon = (orderItemId: string, quantity: number, amountCents: number, serviceChargeCents?: number) => ({
@@ -94,6 +100,51 @@ describe('repartirRenglones', () => {
 
   it('si las filas no suman lo de los productos, no reparte', () => {
     expect(() => repartirRenglones([renglon('x', 1, 80000)], [50000])).toThrow('REFUND_SPLIT_MISMATCH')
+  })
+})
+
+describe('piezasQueSirven: las tarjetas de la terminal que caben con lo elegido', () => {
+  const pieza = (id: string, cents: number, porAbrir = true) => ({ id, cents, porAbrir })
+  const ids = (p: Parameters<typeof piezasQueSirven<ReturnType<typeof pieza>>>[0]) => [...piezasQueSirven(p)].map(x => x.id)
+
+  it('la tarjeta más lo que dan los otros cobros completa lo elegido', () => {
+    expect(ids({ faltaCents: 80000, otrosCents: 70000, quedaCents: 120000, piezas: [pieza('a', 50000)] })).toEqual(['a'])
+  })
+
+  it('🔴 no ofrece la que dejaría dinero fuera sin salida', () => {
+    const piezas = [pieza('a', 40000), pieza('b', 60000)]
+    expect(ids({ faltaCents: 70000, otrosCents: 10000, quedaCents: 110000, piezas })).toEqual(['b'])
+  })
+
+  it('cubrir exacto sólo sirve si con eso se devolvió toda la venta', () => {
+    const piezas = [pieza('a', 50000, false), pieza('b', 30000)]
+    expect(ids({ faltaCents: 80000, otrosCents: 0, quedaCents: 30000, piezas })).toEqual(['a', 'b'])
+    expect(ids({ faltaCents: 80000, otrosCents: 40000, quedaCents: 70000, piezas })).toEqual(['a'])
+  })
+
+  it('la que pasa de lo elegido no sirve, y sin piezas no hay nada', () => {
+    expect(ids({ faltaCents: 50000, otrosCents: 50000, quedaCents: 50000, piezas: [pieza('a', 70000, false)] })).toEqual([])
+    expect(ids({ faltaCents: 50000, otrosCents: 50000, quedaCents: 50000, piezas: [] })).toEqual([])
+  })
+})
+
+describe('cubrirRenglones: lo que ya regresó la terminal se anota en la fila que se escribe', () => {
+  it('🔴 un producto: la cantidad y lo cubierto van en la primera fila donde aparece, y cada fila sigue sumando su venta', () => {
+    expect(cubrirRenglones([renglon('x', 1, 80000, 8000)], [30000, 10000], 48000)).toEqual([
+      [{ ...renglon('x', 1, 30000), coveredCents: 40000, coveredServiceCents: 8000 }],
+      [renglon('x', 0, 10000)],
+    ])
+  })
+
+  it('dos productos: el que la terminal cubrió entero va en la última fila con $0 suyos', () => {
+    expect(cubrirRenglones([renglon('x', 1, 30000), renglon('y', 2, 50000)], [30000], 50000)).toEqual([
+      [renglon('x', 1, 30000), { ...renglon('y', 2, 0), coveredCents: 50000 }],
+    ])
+  })
+
+  it('sin nada cubierto, es el reparto de siempre', () => {
+    const r = [renglon('x', 1, 80000)]
+    expect(cubrirRenglones(r, [50000, 30000], 0)).toEqual(repartirRenglones(r, [50000, 30000]))
   })
 })
 
