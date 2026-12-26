@@ -368,7 +368,7 @@
     {
       "ruta": "Desde la 2.25.88 (hz:736a17d8): Las estrellas salen ya pagado, en el «Gracias» de la pantalla del cliente",
       "archivo": "app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayScreen.kt",
-      "linea": 1329
+      "linea": 1334
     }
   ],
   "aparato": {
