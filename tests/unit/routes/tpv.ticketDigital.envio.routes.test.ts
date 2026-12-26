@@ -85,3 +85,12 @@ it('WhatsApp que no salió: el teléfono no queda guardado como si se le hubiera
   await whatsapp()
   expect(prismaMock.digitalReceipt.update).not.toHaveBeenCalled()
 })
+
+it('WhatsApp que sí salió: el ticket queda «Enviado», como el del correo y el de la tablet', async () => {
+  await whatsapp()
+  expect(prismaMock.digitalReceipt.update).toHaveBeenCalledTimes(1)
+  expect(prismaMock.digitalReceipt.update).toHaveBeenCalledWith({
+    where: { id: 'r1' },
+    data: { recipientPhone: '5500000000', status: 'SENT', sentAt: expect.any(Date) },
+  })
+})

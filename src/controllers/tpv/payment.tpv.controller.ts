@@ -389,10 +389,10 @@ export async function sendPaymentReceiptWhatsApp(req: Request, res: Response, ne
       receiptUrl,
     })
 
-    // Update receipt with phone
+    // Con su estado, como la tablet: sin él, el ticket mandado quedaba «pendiente» (o «error», si antes falló el correo).
     await prisma.digitalReceipt.update({
       where: { id: receipt.id },
-      data: { recipientPhone },
+      data: { recipientPhone, status: 'SENT', sentAt: new Date() },
     })
 
     logger.info(`WhatsApp receipt sent for payment ${paymentId}`)
