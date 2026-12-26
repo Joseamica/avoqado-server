@@ -44,8 +44,8 @@ Para ver esta parte necesitas permiso para ver la lealtad; para apagarla o prend
 - Sale «No pudimos leer lo que tus clientes ya ganaron.»: falló la conexión; toca _Reintentar_.
 - _Lo que tus clientes ya ganaron_ no sale: el plan sí incluye la lealtad (se configura ahí mismo) o ningún cliente tiene puntos ni premios
   por usar.
-- Sale «Tu plan ya incluye la lealtad. Tus ajustes se abren solos en un momento.»: el plan se acaba de reactivar y el panel se está
-  poniendo al día. Espera; no hace falta recargar la página.
+- Sale «Tu plan ya incluye la lealtad. Tus ajustes se abren solos en un momento.»: el plan se acaba de reactivar y el panel se está poniendo
+  al día. Espera; no hace falta recargar la página.
 - En la caja sale «El programa de lealtad está apagado en esta sucursal. Se prende desde el panel web.»: el dueño apagó _Usar puntos_.
 - En la caja sale «No se pueden leer los puntos: el plan del negocio o tus permisos no incluyen la lealtad.»: ese cliente nunca ganó nada en
   el negocio, o tu usuario no tiene permiso para ver puntos.
