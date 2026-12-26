@@ -16,13 +16,13 @@
  * - Detect discrepancies for investigation
  */
 
-import { diferenciaEnCentavos } from '../shared/orderBalance'
 import { parcharProcessorData } from '../shared/parcheDeProcessorData'
 import prisma from '../../utils/prismaClient'
 import { Prisma, ProviderType, EventStatus, VenueStatus } from '@prisma/client'
 import logger from '../../config/logger'
 import { isVenueOperational } from '@/lib/venueStatus.constants'
 import { esFolioDelMotor } from './avisoDelMotorSql'
+import { diferenciaEnCentavos } from '../shared/orderBalance'
 
 /**
  * Helper function for async delay
@@ -1097,11 +1097,8 @@ async function attemptPaymentMatch(
 
     // Tip-aware comparison — Blumon charges base+tip (prod fix 2026-06-24:
     // 67/67 historical "discrepancies" were exactly the tip).
-    const centavosDeMas = (p: { amount: unknown; tipAmount: unknown }): number =>
-      diferenciaEnCentavos(blumonAmount, parseFloat(String(p.amount)) + parseFloat(String(p.tipAmount ?? 0)))
-    const amountMatches = (p: { amount: unknown; tipAmount: unknown }): boolean => centavosDeMas(p) === 0
-    // One cent off is still our charge: link it so it is kept WITH its reason (DISCREPANCY) instead of "no payment" (hz:f90179f7:D1).
-    const casiCuadra = (p: { amount: unknown; tipAmount: unknown }): boolean => Math.abs(centavosDeMas(p)) === 1
+    const amountMatches = (p: { amount: unknown; tipAmount: unknown }): boolean =>
+      diferenciaEnCentavos(blumonAmount, parseFloat(String(p.amount)) + parseFloat(String(p.tipAmount ?? 0))) === 0
 
     /**
      * Brand check for tiers keyed on a recyclable value. FAIL-OPEN by design:
@@ -1157,7 +1154,6 @@ async function attemptPaymentMatch(
       | { kind: 'none' }
 
     const resolveTiers = async (): Promise<TierOutcome> => {
-      let casi: TierOutcome = { kind: 'none' }
       for (const tier of tiers) {
         // A contradicted Payment must not take one of the 5 slots (Codex r3 #1): the weak tiers read wider, drop the contradicted
         // ones, then keep the 5 newest — the same 5 the query would return if those Payments did not exist.
@@ -1176,24 +1172,19 @@ async function attemptPaymentMatch(
         // leave both the retry and the case detector (Codex r5 #1).
         if (checksOperation && read.length === 50 && kept.length < 5) return { kind: 'none' }
         const found = kept.slice(0, 5)
-        const decide = (byAmount: typeof found): TierOutcome => {
-          const byBrand = tier.requireBrand ? byAmount.filter(brandMatches) : byAmount
-          let viable = byBrand
-          if (checksOperation) {
-            const same = byBrand.filter(p => storedOperation(p) === payloadOperation)
-            if (same.length === 1) viable = same
-          }
-          if (viable.length === 0) return { kind: 'none' }
-          if (viable.length >= 2) return { kind: 'ambiguous', tier: tier.name, ids: viable.map(v => v.id) }
-          if (!tier.autoLink) return { kind: 'weak', tier: tier.name, ids: viable.map(v => v.id) }
-          return { kind: 'match', payment: viable[0], tier: tier.name }
+        const byAmount = tier.requireAmount ? found.filter(amountMatches) : found
+        const byBrand = tier.requireBrand ? byAmount.filter(brandMatches) : byAmount
+        let viable = byBrand
+        if (checksOperation) {
+          const same = byBrand.filter(p => storedOperation(p) === payloadOperation)
+          if (same.length === 1) viable = same
         }
-        const outcome = decide(tier.requireAmount ? found.filter(amountMatches) : found)
-        if (outcome.kind !== 'none') return outcome
-        // An exact charge in ANY tier wins; the one-cent one is only used when no tier has an exact one.
-        if (tier.requireAmount && casi.kind === 'none') casi = decide(found.filter(casiCuadra))
+        if (viable.length === 0) continue
+        if (viable.length >= 2) return { kind: 'ambiguous', tier: tier.name, ids: viable.map(v => v.id) }
+        if (!tier.autoLink) return { kind: 'weak', tier: tier.name, ids: viable.map(v => v.id) }
+        return { kind: 'match', payment: viable[0], tier: tier.name }
       }
-      return casi
+      return { kind: 'none' }
     }
 
     // Retry loop only when called inline from the webhook controller. The cron

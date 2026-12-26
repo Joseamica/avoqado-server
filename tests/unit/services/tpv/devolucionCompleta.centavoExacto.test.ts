@@ -9,9 +9,12 @@ import { isOrderFullyReversed } from '@/services/referrals/referralReversalPolic
 
 const mock = prismaMock as any
 
-function venta(total: number, cobrado: number, devoluciones: number[]) {
+/** Cada devolución: su importe, o [importe, lo que de él se volvió a deber] si fue de un abono de una cuenta sin terminar de pagar. */
+function venta(total: number, cobrado: number, devoluciones: Array<number | [number, number]>) {
   mock.order.findUnique.mockResolvedValue({ venueId: 'venue-1', status: 'COMPLETED', paymentStatus: 'PAID', total, tipAmount: 0 })
-  mock.payment.findMany.mockResolvedValue(devoluciones.map(d => ({ amount: -d })))
+  mock.payment.findMany.mockResolvedValue(
+    devoluciones.map(d => (Array.isArray(d) ? { amount: -d[0], reopenedAmount: d[1] } : { amount: -d, reopenedAmount: null })),
+  )
   mock.payment.aggregate.mockResolvedValue({ _sum: { amount: cobrado } })
 }
 
@@ -71,4 +74,47 @@ it('lo cobrado sólo se consulta cuando falta exactamente un centavo, y sin cont
     status: 'COMPLETED',
     OR: [{ type: null }, { type: { not: 'REFUND' } }],
   })
+})
+
+// Devolver un abono de una cuenta sin terminar de pagar vuelve a deber ese dinero: ni el abono pagó la venta ni su devolución la deshizo.
+describe('cuentas con un abono devuelto que se volvió a deber', () => {
+  const quedaDevuelta = async (estaVez: number) => ({
+    inventario: await quedaTodaDevueltaEnTx(mock, 'venue-1', 'order-1', estaVez),
+    referido: await isOrderFullyReversed('order-1', 'venue-1', mock),
+  })
+
+  it('dos abonos cobrados y devueltos nunca pagaron la venta: no regresa nada', async () => {
+    venta(150.02, 150.01, [
+      [75.01, 75.01],
+      [75, 75],
+    ])
+    await expect(quedaDevuelta(75)).resolves.toEqual({ inventario: false, referido: false })
+  })
+
+  it.each([75, 75.01])('abono devuelto, venta cobrada completa y devolución parcial de $%d: no está toda devuelta', async parcial => {
+    venta(150.02, 225.03, [[75.01, 75.01], parcial])
+    await expect(quedaDevuelta(parcial)).resolves.toEqual({ inventario: false, referido: false })
+  })
+
+  it('abono devuelto, venta cobrada con un centavo menos y devolución parcial: no está toda devuelta', async () => {
+    venta(150.02, 225.02, [[75.01, 75.01], 75])
+    await expect(quedaDevuelta(75)).resolves.toEqual({ inventario: false, referido: false })
+  })
+
+  it.each([
+    [225.03, 150.02],
+    [225.02, 150.01],
+  ])('abono devuelto, cobros por $%d y devolución de todo lo pagado ($%d): sí está toda devuelta', async (cobrado, devuelto) => {
+    venta(150.02, cobrado, [[75.01, 75.01], devuelto])
+    await expect(quedaDevuelta(devuelto)).resolves.toEqual({ inventario: true, referido: true })
+  })
+})
+
+// En un «Cambio» el cliente entrega piezas concretas: si nada se había devuelto antes, las demás se las quedó, valgan lo que valgan.
+it.each([
+  [[150.01], 150.01, false],
+  [[50, 100.01], 100.01, true],
+])('«Cambio» con devoluciones %j: ¿regresa también lo que no entregó en este cambio? %s', async (devoluciones, estaVez, regresa) => {
+  venta(150.02, 150.01, devoluciones as number[])
+  await expect(quedaTodaDevueltaEnTx(mock, 'venue-1', 'order-1', estaVez as number, { esCambio: true })).resolves.toBe(regresa)
 })

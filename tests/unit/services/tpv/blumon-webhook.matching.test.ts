@@ -393,19 +393,20 @@ describe('AUTH_CODE — llave débil acotada (incidente cross-time 2026-07-30)',
     expect(horas).toBeLessThan(72) // ni tan larga que alcance un auth reciclado (el caso real: 20 días)
   })
 
-  // hz:f90179f7:D1: un centavo de diferencia se liga a su cobro y queda con su motivo; antes, sin ligar, sólo se veía «sin cobro».
+  // hz:f90179f7:D1: sin número de operación, el importe es parte de la identidad y se compara en centavos enteros. Con un centavo de
+  // diferencia puede ser OTRO cobro (los códigos de autorización se reciclan) y el exacto puede registrarse un segundo después:
+  // el aviso sigue esperando y, si nadie llega en 24 h, sale como cobro sin venta para que una persona lo revise.
   it.each([
-    ['10.00', 'pay_1c', false],
-    ['10.01', 'pay_1c', true],
-    ['9.99', 'pay_1c', true],
-    ['10.02', undefined, false],
-  ])('aviso de $%s contra una venta de $10.00 ⇒ se liga a %s, ¿con diferencia? %s', async (amount, pago, conDiferencia) => {
+    ['10.00', 'MATCHED', 'pay_1c'],
+    ['10.01', 'NOT_FOUND', undefined],
+    ['9.99', 'NOT_FOUND', undefined],
+  ])('aviso de $%s contra una venta de $10.00 ⇒ %s', async (amount, accion, pago) => {
     mockedFindMany.mockResolvedValue([{ ...candidate('pay_1c', 10), cardBrand: 'MASTERCARD' }])
 
     const result = await reconcileBlumonEvent('evt_1c', { ...authOnlyPayload, amount }, { scopeVenueIds: ['venue_1'] })
 
+    expect(result.action).toBe(accion)
     expect(result.paymentId).toBe(pago)
-    expect(result.action === 'DISCREPANCY').toBe(conDiferencia)
   })
 
   it('el cobro exacto gana al que difiere un centavo: no se vuelve ambiguo (hz:f90179f7:D1)', async () => {

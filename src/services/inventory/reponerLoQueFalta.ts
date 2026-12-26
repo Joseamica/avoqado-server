@@ -12,7 +12,7 @@
  */
 import { Prisma } from '@prisma/client'
 import logger from '@/config/logger'
-import { devolucionCubreLaVenta } from '@/services/shared/devolucionCompleta'
+import { devolucionCubreLaVenta, sumarDevuelto } from '@/services/shared/devolucionCompleta'
 import { diferenciaEnCentavos } from '@/services/shared/orderBalance'
 import { esValeRevendido } from '@/services/shared/renglonDeVale'
 import { baseQuantity, createCustomerReturnPostingInTx } from './inventoryPosting.service'
@@ -146,19 +146,23 @@ export async function faltaPorReponerEnTx(db: Db, venueId: string, orderId: stri
 /**
  * ¿Con esta devolución la venta queda toda devuelta? La misma suma de siempre (`crossedFullRefundThreshold` de la terminal), leída
  * dentro de la transacción y bajo el candado de la orden: lo devuelto de VENTA contra la mercancía (total sin propina).
+ *
+ * `esCambio`: el cliente entrega piezas concretas. Si antes de este cambio no se había devuelto nada, las demás se las quedó, aunque el
+ * dinero ya cuadre (una pieza de $0.00 o de $0.01).
  */
 export async function quedaTodaDevueltaEnTx(
   db: Pick<Prisma.TransactionClient, 'order' | 'payment'>,
   venueId: string,
   orderId: string,
   estaVezPesos: number,
+  opciones: { esCambio?: boolean } = {},
 ): Promise<boolean> {
   const orden = await db.order.findUnique({ where: { id: orderId }, select: { venueId: true, total: true, tipAmount: true } })
   if (!orden || orden.venueId !== venueId) return false
   // Misma lectura que hacía la terminal (venta de cada devolución COMPLETED), acotada: una venta no tiene mil devoluciones.
   const devoluciones = await db.payment.findMany({
     where: { venueId, orderId, type: 'REFUND', status: 'COMPLETED' },
-    select: { amount: true },
+    select: { amount: true, reopenedAmount: true },
     take: TOPE + 1,
   })
   if (devoluciones.length > TOPE) {
@@ -167,9 +171,11 @@ export async function quedaTodaDevueltaEnTx(
   }
   const mercancia = Math.max(0, Number(orden.total) - Number(orden.tipAmount ?? 0))
   if (diferenciaEnCentavos(mercancia, 0) <= 0) return false
-  const total = devoluciones.reduce((sum, d) => sum + Math.abs(Number(d.amount)), 0)
-  const cubre = (devuelto: number) => devolucionCubreLaVenta(db, { venueId, orderId, mercancia, devuelto })
-  return (await cubre(total)) && !(await cubre(total - estaVezPesos))
+  const { devuelto, reabierto } = sumarDevuelto(devoluciones)
+  const antes = devuelto - estaVezPesos
+  if (opciones.esCambio && diferenciaEnCentavos(antes, 0) <= 0) return false
+  const cubre = (importe: number) => devolucionCubreLaVenta(db, { venueId, orderId, mercancia, devuelto: importe, reabierto })
+  return (await cubre(devuelto)) && !(await cubre(antes))
 }
 
 export interface Regreso {

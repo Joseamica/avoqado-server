@@ -488,15 +488,24 @@ describe('un centavo distinto entre el aviso del banco y el cobro es una diferen
     expect(result.action).toBe(accion)
   })
 
-  it('el pago de otro comercio con un centavo distinto no se liga', async () => {
-    mockedPaymentFindFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ ...cobro, merchantAccountId: 'ma_other' })
+  // La llave del intento es única: el cobro es el mismo aunque difiera un centavo. Una referencia es una hora y se repite.
+  it.each([
+    ['la llave del intento', { idempotencyKey: 'idem-1c' }, '000000001001', 'MATCHED_WRONG_MERCHANT'],
+    ['la llave del intento', { idempotencyKey: 'idem-1c' }, '000000001002', 'ORPHANED'],
+    ['sólo la referencia', { idempotencyKey: 'otra' }, '000000001001', 'ORPHANED'],
+  ])('cobro registrado en otra afiliación que coincide por %s %j, aviso de %s centavos ⇒ %s', async (_por, llave, amount, accion) => {
+    mockedPaymentFindFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ ...cobro, ...llave, merchantAccountId: 'ma_other' })
     const result = await processAngelPayWebhook({
-      payload: aviso('000000001001'),
+      payload: aviso(amount),
       eventId: 'msg_1c',
       merchantAccount: TEST_MERCHANT as any,
       retryDelaysMs: [0],
     })
-    expect(result.action).toBe('ORPHANED')
+    expect(result.action).toBe(accion)
+    if (accion !== 'MATCHED_WRONG_MERCHANT') return
+    expect(estampa('pay_1c').angelpayDiscrepancy).toEqual(
+      expect.objectContaining({ webhookAmount: 10.01, recordedAmount: 10, eventId: 'msg_1c' }),
+    )
   })
 })
 

@@ -467,7 +467,8 @@ export async function attemptPaymentMatch(args: {
  *   - same venue as the receiving merchant (never cross-tenant);
  *   - ANGELPAY-provider merchants only (a Blumon payment can never be linked —
  *     both processors use yyMMddHHmmss references, so raw refs DO collide);
- *   - amount must agree to the cent (weak keys are timestamps, not unique).
+ *   - amount must agree to the cent (weak keys are timestamps, not unique). Only the attempt key, which is unique, allows ONE cent off:
+ *     it is the same charge, and the difference is recorded with it (hz:f90179f7:D1).
  */
 export async function attemptCrossMerchantMatch(args: {
   payload: AngelPayWebhookPayload
@@ -497,7 +498,15 @@ export async function attemptCrossMerchantMatch(args: {
       merchantAccountId: { not: receiverMerchantAccountId },
       merchantAccount: { provider: { code: 'ANGELPAY' } },
     },
-    select: { id: true, amount: true, tipAmount: true, processorData: true, venueId: true, merchantAccountId: true },
+    select: {
+      id: true,
+      amount: true,
+      tipAmount: true,
+      processorData: true,
+      venueId: true,
+      merchantAccountId: true,
+      idempotencyKey: true,
+    },
   })
   if (!payment) return null
 
@@ -505,7 +514,8 @@ export async function attemptCrossMerchantMatch(args: {
   // money gets attributed to the wrong row. Webhook amount arrives in centavos.
   const webhookAmount = Number(payload.payload.amount) / 100
   const recordedAmount = Number(payment.amount) + Number(payment.tipAmount ?? 0)
-  if (!Number.isFinite(webhookAmount) || diferenciaEnCentavos(webhookAmount, recordedAmount) !== 0) return null
+  const mismoIntento = !!payment.idempotencyKey && payment.idempotencyKey === payload.payload.integratorReference
+  if (!Number.isFinite(webhookAmount) || Math.abs(diferenciaEnCentavos(webhookAmount, recordedAmount)) > (mismoIntento ? 1 : 0)) return null
 
   return payment as MatchedPayment & { merchantAccountId: string | null }
 }
@@ -1666,6 +1676,7 @@ export async function reconciliarEventoPendiente(args: {
     })
     if (crossMatch) {
       const crossWebhookAmount = Number(payload.payload.amount) / 100
+      const crossRecordedAmount = Number(crossMatch.amount) + Number(crossMatch.tipAmount ?? 0)
       // Codex R5-4: también el cruce de comercio es identidad DÉBIL — se escribe bajo el candado del evento y sólo si el
       // intento sigue sin vínculo S1; con vínculo, se confirma por él.
       const cruzado = await escribirPorIdentidadDebil({
@@ -1693,6 +1704,16 @@ export async function reconciliarEventoPendiente(args: {
             receivedByMerchantAccountId: merchantAccount.id,
             recordedMerchantAccountId: crossMatch.merchantAccountId,
           },
+          ...(diferenciaEnCentavos(crossWebhookAmount, crossRecordedAmount) !== 0 && {
+            angelpayDiscrepancy: {
+              detectedAt: new Date().toISOString(),
+              eventId: rawEventId,
+              webhookAmount: crossWebhookAmount,
+              recordedAmount: crossRecordedAmount,
+              difference: Math.abs(crossWebhookAmount - crossRecordedAmount),
+              transactionId: payload.payload.transactionId ?? null,
+            },
+          }),
         },
       })
       if (cruzado.vinculado) return await decidirPorElVinculo('cruce de comercio')

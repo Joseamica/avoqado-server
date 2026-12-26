@@ -1043,7 +1043,7 @@ export async function finishExchangeInTx(tx: TxConReintento, prepared: PreparedE
     if (resueltas - vuelve > 0) noReponer.push({ orderItemId, productId: f.productId, cantidad: resueltas - vuelve })
   }
   const estaVezPesos = p.refundRows.reduce((sum, r) => sum + r.cents, 0) / 100
-  if (await quedaTodaDevueltaEnTx(tx, venueId, p.sale.order.id, estaVezPesos))
+  if (await quedaTodaDevueltaEnTx(tx, venueId, p.sale.order.id, estaVezPesos, { esCambio: true }))
     for (const f of falta.values()) {
       const resto = f.falta - (resueltasAqui.get(f.orderItemId) ?? 0)
       if (resto <= 0) continue

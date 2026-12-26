@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client'
 import { WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT } from '@/services/exchanges/exchangeMarks'
-import { devolucionCubreLaVenta } from '@/services/shared/devolucionCompleta'
+import { devolucionCubreLaVenta, sumarDevuelto } from '@/services/shared/devolucionCompleta'
 import { diferenciaEnCentavos } from '@/services/shared/orderBalance'
 
 export async function isOrderFullyReversed(orderId: string, venueId: string, db: Prisma.TransactionClient): Promise<boolean> {
@@ -19,8 +19,7 @@ export async function isOrderFullyReversed(orderId: string, venueId: string, db:
   // Sin las devoluciones de crédito de cambio (spec §7.6): lo que pasó a la venta nueva no regresó a la clienta.
   const refunds = await db.payment.findMany({
     where: { orderId, venueId, type: 'REFUND', status: 'COMPLETED', AND: [WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT] },
-    select: { amount: true },
+    select: { amount: true, reopenedAmount: true },
   })
-  const totalRefundedSale = refunds.reduce((sum, p) => sum + Math.abs(Number(p.amount)), 0)
-  return devolucionCubreLaVenta(db, { venueId, orderId, mercancia: merchandiseTotal, devuelto: totalRefundedSale })
+  return devolucionCubreLaVenta(db, { venueId, orderId, mercancia: merchandiseTotal, ...sumarDevuelto(refunds) })
 }
