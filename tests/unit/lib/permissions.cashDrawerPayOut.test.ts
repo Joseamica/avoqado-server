@@ -1,32 +1,25 @@
 import { StaffRole } from '@prisma/client'
-import { INDIVIDUAL_PERMISSIONS_BY_RESOURCE, hasPermission, resolvePermissions } from '@/lib/permissions'
+import { INDIVIDUAL_PERMISSIONS_BY_RESOURCE, fabricaConcede } from '@/lib/permissions'
+import { filaConcede } from '@/lib/permisosDelRol'
+import { listaExacta } from '@tests/__helpers__/listaExacta'
 
 const P = 'cash-drawer:pay-out'
 
 describe('permiso cash-drawer:pay-out (retiro de caja con gerente)', () => {
   it.each(['MANAGER', 'ADMIN', 'OWNER', 'SUPERADMIN'])('%s retira de fábrica', role => {
-    expect(hasPermission(role as StaffRole, null, P)).toBe(true)
+    expect(fabricaConcede(role as StaffRole, P)).toBe(true)
   })
 
   it.each(['CASHIER', 'WAITER', 'HOST', 'KITCHEN', 'VIEWER'])('%s no retira de fábrica', role => {
-    expect(hasPermission(role as StaffRole, null, P)).toBe(false)
-  })
-
-  it('un ADMIN con lista propia lo conserva (sus defaults suman)', () => {
-    expect(hasPermission('ADMIN' as StaffRole, ['payments:create', 'orders:read'], P)).toBe(true)
-    expect(hasPermission('OWNER' as StaffRole, ['payments:create', 'orders:read'], P)).toBe(true)
+    expect(fabricaConcede(role as StaffRole, P)).toBe(false)
   })
 
   it('un negocio se lo puede dar al cajero', () => {
-    expect(hasPermission('CASHIER' as StaffRole, [P], P)).toBe(true)
+    expect(filaConcede('CASHIER' as StaffRole, listaExacta('CASHIER' as StaffRole, [P]), P)).toBe(true)
   })
 
   it('un negocio se lo puede quitar al gerente y nada lo devuelve', () => {
-    expect(hasPermission('MANAGER' as StaffRole, null, P, [P])).toBe(false)
-  })
-
-  it('payments:create no lo implica', () => {
-    expect(resolvePermissions(['payments:create'])).not.toContain(P)
+    expect(filaConcede('MANAGER' as StaffRole, listaExacta('MANAGER' as StaffRole, [], [P]), P)).toBe(false)
   })
 
   it('está en el catálogo de la caja', () => {

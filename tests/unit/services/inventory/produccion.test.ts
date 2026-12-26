@@ -17,7 +17,11 @@ import {
 } from '@/services/inventory/produccion.service'
 
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
-jest.mock('@/services/dashboard/fifoBatch.service', () => ({ crearLoteEnTx: jest.fn(), deductStockFIFOInTx: jest.fn() }))
+jest.mock('@/services/dashboard/fifoBatch.service', () => ({
+  crearLoteEnTx: jest.fn(),
+  deductStockFIFOInTx: jest.fn(),
+  tomarLotesSinEsperar: jest.fn(),
+}))
 jest.mock('@/config/logger', () => ({ __esModule: true, default: { info: jest.fn(), warn: jest.fn(), error: jest.fn() } }))
 
 const tx = {
@@ -555,8 +559,6 @@ describe('deshacerProduccion (founder, 7-dic)', () => {
       status: 'ACTIVE',
       remainingQuantity: D(where.id === 'lote-c' ? 20 : 12),
     }))
-    // Lo que la caducidad o una retención sacaron de cada lote (sus movimientos llevan el lote como referencia): nada.
-    tx.rawMaterialMovement.aggregate.mockResolvedValue({ _sum: { quantity: null } })
     ;(deductStockFIFOInTx as jest.Mock).mockImplementation(async (_tx, _v, id, cantidad) => [
       { newStock: D(id === CONCHA ? 20 : 0).sub(cantidad) },
     ])
@@ -581,7 +583,8 @@ describe('deshacerProduccion (founder, 7-dic)', () => {
         primeroElLote: 'lote-c',
       }),
     )
-    expect(new Prisma.Decimal(meta.costoDelFaltantePorUnidad).toString()).toBe('0.5')
+    // De las 40, 20 siguen en su lote: las otras 20 se usaron, a $0.50.
+    expect([meta.loUsado.cantidad.toString(), meta.loUsado.valor.toString()]).toEqual(['20', '10'])
     expect(tx.inventoryProductionRun.update).toHaveBeenCalledWith({
       where: { id: RUN },
       data: {
@@ -630,36 +633,30 @@ describe('deshacerProduccion (founder, 7-dic)', () => {
     expect(tx.inventoryProductionRun.update).not.toHaveBeenCalled()
   })
 
-  const caducaron = (cuantas: number) =>
-    tx.rawMaterialMovement.aggregate.mockImplementation(async ({ where }: any) => ({
-      _sum: { quantity: where.batchId === 'lote-c' && where.reference === 'lote-c' ? D(-cuantas) : null },
-    }))
-
   it('el lote de la tanda ya caducó: sólo quita lo que se usó antes (lo que quedaba ya salió como caducado)', async () => {
     tx.stockBatch.findUnique.mockImplementation(async ({ where }: any) =>
       where.id === 'lote-c'
         ? { costPerUnit: D('0.5'), status: 'EXPIRED', remainingQuantity: D(10) }
         : { costPerUnit: D(0), status: 'DEPLETED', remainingQuantity: D(0) },
     )
-    caducaron(10)
     const r = await deshacerProduccion(VENUE, undefined, RUN)
     const concha = (deductStockFIFOInTx as jest.Mock).mock.calls.find(c => c[2] === CONCHA)!
     expect(new Prisma.Decimal(concha[3]).toString()).toBe('30')
     expect(r.items.find(i => i.rawMaterialId === CONCHA)).toEqual(expect.objectContaining({ quantity: '40', alreadyExpired: '10' }))
   })
 
-  it('una cancelación regresó piezas al lote ya caducado: cuenta lo que salió por caducidad, no el remanente (Codex código r3 #4)', async () => {
-    // Caducaron 10; luego se canceló un pedido de 10 y el lote subió a 20 SIN subir la existencia.
+  it('una cancelación regresó piezas al lote ya caducado: tampoco se deben (de 40 se usaron 20; D41, código r2)', async () => {
+    // Salieron 30, caducaron 10 y se canceló un pedido de 10: el lote subió a 20 SIN subir la existencia. Sin esa tanda se deberían las 20
+    // que sí se vendieron; quitar 30 (como hasta el 25-dic) dejaba debiendo también las 10 canceladas.
     tx.stockBatch.findUnique.mockImplementation(async ({ where }: any) =>
       where.id === 'lote-c'
         ? { costPerUnit: D('0.5'), status: 'EXPIRED', remainingQuantity: D(20) }
         : { costPerUnit: D(0), status: 'DEPLETED', remainingQuantity: D(0) },
     )
-    caducaron(10)
     const r = await deshacerProduccion(VENUE, undefined, RUN)
     const concha = (deductStockFIFOInTx as jest.Mock).mock.calls.find(c => c[2] === CONCHA)!
-    expect(new Prisma.Decimal(concha[3]).toString()).toBe('30')
-    expect(r.items.find(i => i.rawMaterialId === CONCHA)).toEqual(expect.objectContaining({ alreadyExpired: '10' }))
+    expect(new Prisma.Decimal(concha[3]).toString()).toBe('20')
+    expect(r.items.find(i => i.rawMaterialId === CONCHA)).toEqual(expect.objectContaining({ alreadyExpired: '20' }))
   })
 
   it('una ya deshecha devuelve el comprobante de la primera vez, con lo que ya había caducado (Codex código r3 #6)', async () => {
@@ -676,7 +673,6 @@ describe('deshacerProduccion (founder, 7-dic)', () => {
         ? { costPerUnit: D('0.5'), status: 'EXPIRED', remainingQuantity: D(40) }
         : { costPerUnit: D(0), status: 'DEPLETED', remainingQuantity: D(0) },
     )
-    caducaron(40)
     await deshacerProduccion(VENUE, undefined, RUN)
     expect((deductStockFIFOInTx as jest.Mock).mock.calls.map(c => c[2])).toEqual([CUERNO])
     expect(tx.inventoryProductionRun.update).toHaveBeenCalled()

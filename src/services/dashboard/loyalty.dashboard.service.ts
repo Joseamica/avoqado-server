@@ -186,6 +186,8 @@ export interface LoyaltyConfigUpdate {
   active?: boolean
   // --- Programa de sellos (la tarjeta de la cartera) ---
   stampsEnabled?: boolean
+  /** Sin el plan, ya no se aceptan los premios ganados (`loGanado.service.ts`). No llega por la configuración del programa. */
+  earnedRewardsOff?: boolean
   stampsRequired?: number
   maxStampsPerDay?: number
   stampRewardType?: StampRewardType
@@ -587,6 +589,7 @@ export async function updateLoyaltyConfig(
       // Prender los sellos o cambiar el premio es lo que un dueño audita después
       // ("¿quién puso 3 sellos en vez de 10?"), así que va al registro.
       ...(data.stampsEnabled !== undefined ? { stampsEnabled: config.stampsEnabled } : {}),
+      ...(data.earnedRewardsOff !== undefined ? { earnedRewardsOff: config.earnedRewardsOff } : {}),
       ...(data.stampsRequired !== undefined ? { stampsRequired: config.stampsRequired } : {}),
       ...(data.stampRewardType !== undefined ? { stampRewardType: config.stampRewardType } : {}),
       ...(data.stampRewardValue !== undefined ? { stampRewardValue: Number(config.stampRewardValue ?? 0) } : {}),

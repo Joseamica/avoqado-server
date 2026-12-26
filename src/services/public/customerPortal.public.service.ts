@@ -26,6 +26,7 @@ import { revalidarSesionEnTx } from '@/services/giftCards/giftCardClaim.service'
 import { guardadoVivoWhere } from '@/services/online-ordering/alLlegar/vivo'
 import { OPEN_ONLINE_STATUSES } from '@/services/online-ordering/constants'
 import { fromActiveCursor, toActiveCursor } from '@/services/online-ordering/inbox.service'
+import { premiosParaLaTienda } from '@/services/loyalty/loGanado.service'
 import { paraElla } from '@/services/online-ordering/salida/enEspera'
 import { estadoDeHoy, plazosDeSalida, salidaALaVista, type SalidaALaVista } from '@/services/online-ordering/salida/proyeccion'
 import { esperasDeSalida } from '@/services/online-ordering/salida/tocaPreparar'
@@ -271,7 +272,10 @@ export async function getCustomerPortal(venueId: string, customerId: string, aut
 
   // S13: UNA lectura de la configuración de lealtad para la cartilla, los puntos y el premio.
   const config = await seccion('lealtad', venueId, () =>
-    prisma.loyaltyConfig.findUnique({ where: { venueId }, select: { active: true, stampsEnabled: true, redemptionRate: true } }),
+    prisma.loyaltyConfig.findUnique({
+      where: { venueId },
+      select: { active: true, stampsEnabled: true, earnedRewardsOff: true, redemptionRate: true },
+    }),
   )
 
   // 🔴 De esto depende que el boton "Guardar mi tarjeta" aparezca en el widget. Se
@@ -311,8 +315,9 @@ export async function getCustomerPortal(venueId: string, customerId: string, aut
     : null
   // hz:be99f328:D42: el premio de sellos sólo depende de la tarjeta de sellos, no del interruptor de PUNTOS.
   // Codex r1 #4 (hz:ca384958:D3): como el carrito de la tienda (S4), un combo no se anuncia ni tapa a uno de una parte.
-  const premio = config?.stampsEnabled
+  const premio = config
     ? await seccion('premio', venueId, async () => {
+        if (!(await premiosParaLaTienda(venueId, config))) return null
         const filas = await prisma.$queryRaw<Array<{ id: string; rewardLabel: string }>>`
           SELECT sr.id, sr."rewardLabel" FROM "StampReward" sr
           WHERE sr."venueId" = ${venueId} AND sr."customerId" = ${customer.id} AND sr.status = 'PENDING'

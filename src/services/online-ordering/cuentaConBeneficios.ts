@@ -6,6 +6,7 @@
  * vencido o agotado) no cuentan. Es un superconjunto de lo vivo que enseñan «Mi cuenta» (`getCustomerPortal`) y la cotización con
  * sesión (`cotizarConBeneficios`: la oferta y el motor de descuentos).
  *  - Puntos (`LoyaltyConfig.active`) o sellos (`stampsEnabled`; el portal enseña la cartilla sin mirar `active`).
+ *  - Un premio de sellos por usar: sin el plan se acepta aunque la tarjeta de sellos esté apagada (hz:39ee10e9:D2).
  *  - Tarjetas de regalo prendidas, o una tarjeta o sobre de saldo a favor con dinero y sin vencer, activa (la de nadie se puede
  *    guardar) o bloqueada con dueña (sale en su cuenta); se honra aunque se apaguen.
  *  - Un paquete ACTIVE sin vencer.
@@ -26,6 +27,7 @@ export async function cuentaConBeneficios(venueId: string, ahora: Date = new Dat
   const [fila] = await prisma.$queryRaw<Array<{ si: boolean }>>`
     SELECT (
       EXISTS (SELECT 1 FROM "LoyaltyConfig" l WHERE l."venueId" = ${venueId} AND (l.active OR l."stampsEnabled"))
+      OR EXISTS (SELECT 1 FROM "StampReward" r WHERE r."venueId" = ${venueId} AND r.status = 'PENDING')
       OR EXISTS (SELECT 1 FROM "GiftCardSettings" s WHERE s."venueId" = ${venueId} AND s.enabled)
       OR EXISTS (
         SELECT 1 FROM "GiftCard" g

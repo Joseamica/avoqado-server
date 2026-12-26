@@ -18,7 +18,7 @@ import { readFileSync } from 'fs'
 import { join } from 'path'
 import { Client } from 'pg'
 
-import { BASE_PROPIA } from '@tests/__helpers__/pisoAntesDe3c'
+import { BASE_PROPIA } from '@tests/__helpers__/basePropia'
 
 const migracion = (nombre: string) => readFileSync(join(__dirname, '../../../prisma/migrations', nombre, 'migration.sql'), 'utf8')
 const AGREGAR = migracion('20261208130000_candados_de_fila_lote_1_agregar')
