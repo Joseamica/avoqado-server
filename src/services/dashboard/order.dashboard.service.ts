@@ -868,6 +868,8 @@ export async function updateOrder(
     const corrigeLaFecha =
       camposEditados.createdAt !== undefined &&
       Math.floor(camposEditados.createdAt.getTime() / 60_000) !== Math.floor(currentOrder.createdAt.getTime() / 60_000)
+    // El archivo corta en «ahora»: una venta a futuro salía en la lista y no en él (hz:15ec4b14:D2, Codex r7 #7).
+    if (corrigeLaFecha && camposEditados.createdAt! > new Date()) throw new BadRequestError('La fecha de la venta no puede ser futura.')
     let valesSoltados: ValesSoltados | null = null
     const escribir = (client: Prisma.TransactionClient) =>
       client.order.update({
@@ -961,8 +963,9 @@ export async function updateOrder(
   })
   if (cambioDeClienta && descuentosQuitados.length > 0) {
     cambioDeClienta.registrarDescuentosQuitadosPorCambioDeClienta(venueId, orderId, descuentosQuitados, opciones.staffId)
-    avisarQueCambioLaCuenta(venueId, orderId)
   }
+  // Las listas abiertas en otras pantallas la enseñan como quedó (hz:15ec4b14:D2, Codex r7 #3). Una anulada avisa abajo con lo suyo.
+  if (!cancelando) avisarQueCambioLaCuenta(venueId, orderId)
 
   // Cancelada por aquí, igual que por el DELETE: los referidos PENDING se anulan. Después del commit (abre su propia
   // transacción con `Order FOR UPDATE`). Nunca lanza.
