@@ -320,7 +320,9 @@ describe('D5 · el cliente reclama a su banco el pago de su cita (integration, r
     it('perdido y luego ganado: vuelve a PAID sin depositRefundedAt', async () => {
       const c = await mk()
       const r = RECLAMO(c)
-      for (const estado of ['needs_response', 'lost', 'won']) await pasa(r, estado)
+      for (const estado of ['needs_response', 'lost']) await pasa(r, estado)
+      expect(await leer(c.id)).toMatchObject(PERDIDA)
+      await pasa(r, 'won')
       expect(await leer(c.id)).toMatchObject(PAGADA)
       expect(await casoDe(r)).toMatchObject(CERRADO)
     })
