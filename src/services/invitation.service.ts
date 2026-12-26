@@ -30,6 +30,8 @@ interface AcceptInvitationResult {
     firstName: string
     lastName: string
     organizationId: string | null
+    /** La sucursal que invitó: dos del mismo negocio pueden llamarse igual, y el panel abre ésta. */
+    venueId?: string
   }
   tokens: {
     accessToken: string | null
@@ -663,6 +665,7 @@ export async function acceptInvitation(
           firstName: staff.firstName,
           lastName: staff.lastName,
           organizationId: invitation.organizationId,
+          venueId: invitation.venueId,
         },
         tokens,
         aceptada: { staffId: staff.id, venueId: invitation.venueId, role: invitation.role },

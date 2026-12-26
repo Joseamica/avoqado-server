@@ -12,7 +12,9 @@
  */
 import bcrypt from 'bcrypt'
 import { StaffRole } from '@prisma/client'
+import type { Request, Response } from 'express'
 import prisma from '../../../src/utils/prismaClient'
+import { acceptInvitation as responder } from '../../../src/controllers/invitation.controller'
 import { acceptInvitation } from '../../../src/services/invitation.service'
 import { inviteTeamMember } from '../../../src/services/dashboard/team.dashboard.service'
 import { organizationDashboardService } from '../../../src/services/organization-dashboard/organizationDashboard.service'
@@ -41,13 +43,13 @@ async function persona(nombre: string, extra: Record<string, unknown> = {}) {
   ids.staff.push(s.id)
   return s
 }
-async function invitar(email: string) {
+async function invitar(email: string, sucursal = venueId) {
   const inv = await prisma.invitation.create({
     data: {
       email,
       role: StaffRole.WAITER,
       organizationId: orgId,
-      venueId,
+      venueId: sucursal,
       invitedById: invitador,
       expiresAt: new Date(Date.now() + 86_400_000),
     },
@@ -416,5 +418,36 @@ describe('la membresía nace al ACEPTAR, no al invitar', () => {
     await acceptInvitation(token, { password: 'Gerente1234' })
     const sv = await prisma.staffVenue.findFirstOrThrow({ where: { staffId: gerente.id, venueId } })
     expect(sv.role).toBe(StaffRole.MANAGER)
+  })
+})
+
+describe('la respuesta dice a qué sucursal entró', () => {
+  // Dos sucursales del mismo negocio pueden llamarse igual: con el puro nombre, el panel abría la que la persona ya tenía.
+  it.each(['persona nueva', 'cuenta que ya existía', 'con su sesión abierta'])('%s: es la que invitó, no su homónima', async caso => {
+    const { name } = await prisma.venue.findUniqueOrThrow({ where: { id: venueId } })
+    const slug = `homonima-${sufijo}-${ids.venues.length}`
+    const { id: homonima } = await prisma.venue.create({ data: { name, slug, organizationId: orgId, status: 'ACTIVE' } })
+    ids.venues.push(homonima)
+
+    let email = `${slug}@test.mx`
+    let sesion: string | undefined
+    if (caso !== 'persona nueva') {
+      const conSesion = caso === 'con su sesión abierta'
+      const cuenta = await persona(slug, conSesion ? { googleId: `g-${slug}` } : { password: await bcrypt.hash('Clave1234', 4) })
+      await prisma.staffOrganization.create({ data: { staffId: cuenta.id, organizationId: orgId, role: 'MEMBER' } })
+      await prisma.staffVenue.create({ data: { staffId: cuenta.id, venueId, role: StaffRole.WAITER } })
+      email = cuenta.email
+      if (conSesion) sesion = cuenta.id
+    }
+    const body = sesion ? {} : { firstName: 'Nueva', lastName: 'Prueba', password: 'Clave1234' }
+    const req = { params: { token: await invitar(email, homonima) }, body, authContext: sesion && { userId: sesion } }
+    const json = jest.fn()
+    const next = jest.fn()
+    await responder(req as unknown as Request, { status: () => ({ json }) } as unknown as Response, next)
+
+    expect(next).not.toHaveBeenCalled()
+    const { user } = json.mock.calls[0][0]
+    ids.staff.push(user.id)
+    expect(user).toMatchObject({ email, organizationId: orgId, venueId: homonima })
   })
 })
