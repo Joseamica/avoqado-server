@@ -8,7 +8,7 @@ requiredPermissions:
   - payments:refund
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 061537fc459377da7c7e41e9ec788af2043e66bf
+sourceRef: 46781b70f21b80f6dfa70aeaa9eff5e6293ec819
 browserTested: 2026-11-12
 keywords:
   - reembolso
@@ -16,6 +16,7 @@ keywords:
   - devolver dinero
   - devolución
   - emitir reembolso
+  - no me sale emitir reembolso
   - reembolsar el cobro por servicio
   - reembolso en el panel
   - anotar reembolso
@@ -43,11 +44,11 @@ Necesitas permiso para reembolsar. El reembolso del panel sólo se anota: a tu c
 ## Problemas frecuentes
 
 - El importe del producto ya trae su parte del cobro por servicio en porcentaje ($300 con 10 % = $330). El de monto fijo, o lo que no quepa en ese cobro, se devuelve por importe; y si ya regresaste servicio por importe, lo demás también.
-- *Emitir reembolso* sale apagado si el pago ya se reembolsó completo, o si sale «No pudimos cargar esta información…».
+- Si no ves *Emitir reembolso*, pídele al dueño el permiso «Realizar reembolsos» (de la máquina de efectivo, el de reembolsar en efectivo). Sale apagado si ya se reembolsó todo o sale «No pudimos cargar esta información…».
 - El botón se prende hasta elegir el motivo. Si sale «Escribe el importe con números…», corrígelo. Por importe, no puede pasar del máximo que dice junto a él: sale «El importe excede el máximo reembolsable».
 - Si después de tocar el botón sale «Reembolso sin confirmar», «No tienes permiso para emitir reembolsos…» o cualquier otro error, no lo repitas ni le pidas a otra persona que lo haga: el reembolso pudo quedar en un primer intento. Pide que lo revise una persona del equipo de Avoqado.
-- Si la venta trae un paquete de la tienda, sale «Lo del paquete se devuelve en la venta, con «Devolver paquete»» y aquí sólo se devuelve lo demás. Toca *Ir a la venta* y *Devolver paquete* en su renglón; pide «Realizar reembolsos» y «Eliminar paquetes y reembolsar compras». Si no ves *Ir a la venta*, te falta «Ver pedidos»: pídeselo al dueño. Si se pagó con tarjeta en la terminal, devuélvelo ahí y luego toca *Retirar el paquete* (no devuelve dinero).
+- Si la venta trae un paquete de la tienda, sale «Lo del paquete se devuelve en la venta, con «Devolver paquete»» y aquí sólo se devuelve lo demás. Toca *Ir a la venta* y *Devolver paquete* en su renglón; pide «Realizar reembolsos» y «Eliminar paquetes y reembolsar compras». Si no ves *Ir a la venta*, pídele al dueño «Ver pedidos». Si se pagó con tarjeta en la terminal, devuélvelo ahí y luego toca *Retirar el paquete* (no devuelve dinero).
 - Si sale «La app ya ajustó este pedido…» o «…ya lo retiró la app…», espera un día: entra solo. Si no, repítelo.
-- Si sale «Devuelve este pago desde Pedidos en línea para que regrese a la tarjeta del cliente.», ese pago no se reembolsa aquí; *Ver la cuenta* abre su cuenta.
-- Si sale «Este depósito se pagó en línea. Devuélvelo en el panel, desde su cita, con «Devolver depósito». Si su cuenta ya tiene otro cobro, primero reembolsa ese cobro.», es el depósito que pagó al reservar. En la reservación, toca *Devolver depósito* (con permiso de cancelarlas): se le regresa y su cuenta se cancela. Si el depósito era más que la cuenta, no devuelvas la diferencia por tu cuenta.
-- Si sale el mismo aviso con «Este anticipo se pagó en línea» y «Devolver anticipo», lo pidió tu equipo: hazlo en la cita.
+- Si sale «Devuelve este pago desde Pedidos en línea para que regrese a la tarjeta del cliente.», no se reembolsa aquí; *Ver la cuenta* abre su cuenta.
+- Si sale «Este depósito se pagó en línea. Devuélvelo en el panel, desde su cita, con «Devolver depósito». Si su cuenta ya tiene otro cobro, primero reembolsa ese cobro.», es su depósito. En la reservación, toca *Devolver depósito* (con permiso de cancelarlas): se le regresa y su cuenta se cancela. Si el depósito era más que la cuenta, no devuelvas la diferencia por tu cuenta.
+- Si sale el mismo aviso con «Este anticipo se pagó en línea» y «Devolver anticipo», hazlo en la cita.

@@ -1,13 +1,13 @@
 {
   "pagina": "dashboard/plan/contratar-un-plan",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "b3fe0a3c6ab2ad4b1f5832189a1f067b833553f9",
+  "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5",
   "version": "main",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1306,
+      "linea": 1325,
       "cita": "title: t('sidebar:settingsMenu.title', { defaultValue: 'Configuración' }),"
     },
     {
@@ -19,7 +19,7 @@
     {
       "paso": 1,
       "archivo": "src/pages/Settings/SettingsLayout.tsx",
-      "linea": 93,
+      "linea": 94,
       "cita": "? [{ to: 'billing', label: t('hub.items.billing'), icon: CreditCard, dataTour: 'settings-nav-billing' }]"
     },
     {
@@ -42,149 +42,220 @@
     },
     {
       "paso": 1,
-      "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 122,
-      "cita": "<span className=\"text-sm text-muted-foreground\">{t('plan.row.label')}</span>"
+      "archivo": "src/pages/Settings/Billing/plan/TuPlanLibre.tsx",
+      "linea": 390,
+      "cita": "<h2 className=\"text-lg font-semibold\">{t('tuPlan.tabla.titulo')}</h2>"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/billing.json",
-      "linea": 242,
-      "cita": "\"label\": \"Tu plan:\","
+      "linea": 966,
+      "cita": "\"titulo\": \"Planes\","
     },
     {
       "paso": 1,
-      "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 16,
-      "cita": "const TIERS: PlanTarget[] = ['FREE', 'PRO', 'PREMIUM']"
+      "archivo": "src/pages/Settings/Billing/plan/TuPlanLibre.tsx",
+      "linea": 280,
+      "cita": "{[titulo, usuariosTexto(usuarios), t(ivaAparte ? 'plan.plusIva' : 'plan.ivaIncluded')].filter(Boolean).join(' · ')}"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Settings/Billing/plan/TuPlanLibre.tsx",
+      "linea": 283,
+      "cita": "{funciones(codes, otras)}"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Settings/Billing/plan/TuPlanLibre.tsx",
+      "linea": 468,
+      "cita": "{esSuyo && <Badge variant=\"soft\">{t('tuPlan.tabla.tuPlan')}</Badge>}"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/billing.json",
-      "linea": 126,
-      "cita": "\"name\": \"Pro\","
+      "linea": 967,
+      "cita": "\"tuPlan\": \"Tu plan\","
     },
     {
       "paso": 1,
-      "archivo": "src/locales/es/billing.json",
-      "linea": 130,
-      "cita": "\"name\": \"Premium\","
-    },
-    {
-      "paso": 1,
-      "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 175,
-      "cita": "{money(price.ivaAparte ? sinIva(price.amount) : price.amount)}"
-    },
-    {
-      "paso": 1,
-      "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 189,
-      "cita": "{t('plan.row.features', { count: tierFeatureCount(props.grid.entries, tier) })}"
+      "archivo": "src/pages/Settings/Billing/plan/TuPlanLibre.tsx",
+      "linea": 282,
+      "cita": "{boton}"
     },
     {
       "paso": 2,
-      "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 67,
-      "cita": "const showInterval ="
+      "archivo": "src/pages/Settings/Billing/plan/TuPlanLibre.tsx",
+      "linea": 391,
+      "cita": "{conAnual && ("
     },
     {
       "paso": 2,
-      "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 211,
-      "cita": "{t(`plan.billing.${value}`)}"
-    },
-    {
-      "paso": 2,
-      "archivo": "src/locales/es/billing.json",
-      "linea": 71,
-      "cita": "\"monthly\": \"Mensual\","
+      "archivo": "src/pages/Settings/Billing/plan/TuPlanLibre.tsx",
+      "linea": 401,
+      "cita": "{t(value === 'YEARLY' ? 'plan.billing.annual' : 'plan.billing.monthly')}"
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/billing.json",
-      "linea": 72,
+      "linea": 75,
       "cita": "\"annual\": \"Anual\","
     },
     {
       "paso": 3,
-      "archivo": "src/pages/Settings/Billing/plan/SelectionSummary.tsx",
-      "linea": 108,
-      "cita": "const title = model.target !== model.current ? t('plan.selection.titleChange') : t('plan.selection.title')"
+      "archivo": "src/pages/Settings/Billing/plan/TuPlanLibre.tsx",
+      "linea": 440,
+      "cita": "{t('tuPlan.tabla.elegir')}"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/billing.json",
-      "linea": 291,
-      "cita": "\"titleChange\": \"Tu cambio\","
+      "linea": 977,
+      "cita": "\"elegir\": \"Elegir\","
     },
     {
       "paso": 3,
-      "archivo": "src/pages/Settings/Billing/plan/SelectionSummary.tsx",
-      "linea": 47,
-      "cita": "return 'plan.selection.review'"
-    },
-    {
-      "paso": 3,
-      "archivo": "src/locales/es/billing.json",
-      "linea": 307,
-      "cita": "\"review\": \"Revisar y pagar\","
-    },
-    {
-      "paso": 3,
-      "archivo": "src/pages/Settings/Billing/plan/planActions.ts",
-      "linea": 331,
-      "cita": "if (input.origin.kind === 'NONE' && !input.classicRejected) {"
-    },
-    {
-      "paso": 4,
-      "archivo": "src/pages/Settings/Billing/plan/usePlanOperations.ts",
-      "linea": 90,
-      "cita": "window.location.href = url"
-    },
-    {
-      "paso": 4,
       "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
-      "linea": 229,
-      "cita": "toast({ title: t(sinCobroHoy ? 'plan.checkoutCardReceived' : 'plan.checkoutReceived') })"
+      "linea": 195,
+      "cita": "if (accion.tipo === 'COMPRAR') setComprar(accion.plan)"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Settings/Billing/plan/ComprarPlan.tsx",
+      "linea": 384,
+      "cita": "<p className=\"text-base font-semibold tabular-nums\">{t('tuPlan.d3b.compra.hoySeCobra', { amount: money(hoy) })}</p>"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/billing.json",
+      "linea": 1026,
+      "cita": "\"hoySeCobra\": \"Hoy se cobra {{amount}}\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Settings/Billing/plan/ComprarPlan.tsx",
+      "linea": 385,
+      "cita": "{credito > 0 && <p className=\"text-muted-foreground\">{t('tuPlan.d3b.compra.credito', { amount: money(credito) })}</p>}"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/billing.json",
+      "linea": 1027,
+      "cita": "\"credito\": \"Ya se descuentan {{amount}} de lo que no usaste.\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Settings/Billing/plan/ComprarPlan.tsx",
+      "linea": 392,
+      "cita": "{cotizacion.aviso && <p className=\"text-muted-foreground\">{cotizacion.aviso}</p>}"
+    },
+    {
+      "paso": 3,
+      "archivo": "avoqado-server/src/services/planesLibres/compraDePlan.service.ts",
+      "linea": 345,
+      "cita": "`${nombre} empieza hoy${seCobraHoy ? ` y se cobra hoy: ${formatoPesos(Number(dueNow))}` : ''}. Tu prueba de ${manda.planName} termina`,"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Settings/Billing/plan/ComprarPlan.tsx",
+      "linea": 446,
+      "cita": "{hoy > 0 ? t('tuPlan.d3b.compra.pagar', { amount: money(hoy) }) : t('tuPlan.d3b.compra.confirmar')}"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/billing.json",
-      "linea": 165,
-      "cita": "\"checkoutReceived\": \"Pago recibido. Estamos activando tu plan…\","
+      "linea": 1031,
+      "cita": "\"pagar\": \"Pagar {{amount}}\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/billing.json",
+      "linea": 1028,
+      "cita": "\"conTarjeta\": \"Se cobra a tu tarjeta ••{{last4}}.\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/billing.json",
+      "linea": 1030,
+      "cita": "\"sinTarjeta\": \"Al pagar te llevamos a la página segura de Stripe.\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Settings/Billing/plan/seguimientoDeCompra.tsx",
+      "linea": 93,
+      "cita": "{t('tuPlan.d3b.compra.abrirPago')}"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/billing.json",
+      "linea": 1037,
+      "cita": "\"abrirPago\": \"Abrir la página de pago\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/billing.json",
+      "linea": 1038,
+      "cita": "\"seActualiza\": \"Cuando pagues, esta pantalla se actualiza sola.\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/pages/Settings/Billing/plan/seguimientoDeCompra.tsx",
+      "linea": 58,
+      "cita": "? t('tuPlan.d3b.compra.listo', { plan: planName })"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/billing.json",
+      "linea": 1034,
+      "cita": "\"listo\": \"Listo: ya tienes {{plan}}.\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Settings/Billing/plan/ComprarPlan.tsx",
+      "linea": 387,
+      "cita": "<p className=\"text-muted-foreground\">{`${t(saldo < 0 ? 'hybrid.balance' : 'hybrid.balanceDue')}: ${money(Math.abs(saldo))}`}</p>"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/billing.json",
+      "linea": 843,
+      "cita": "\"balance\": \"Saldo a favor que ya tenías\","
     }
   ],
   "permisos": [
     {
       "permiso": "billing:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 914
+      "linea": 932
     },
     {
       "permiso": "billing:read",
       "archivo": "src/pages/Settings/SettingsLayout.tsx",
-      "linea": 92
+      "linea": 93
     },
     {
       "permiso": "billing:subscriptions:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 922
+      "linea": 940
     },
     {
       "permiso": "billing:subscriptions:manage",
-      "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
-      "linea": 96
+      "archivo": "src/pages/Settings/Billing/plan/botonesDeTuPlan.ts",
+      "linea": 5
     },
     {
       "permiso": "billing:subscriptions:manage",
-      "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 136
+      "archivo": "src/pages/Settings/Billing/plan/TuPlanLibre.tsx",
+      "linea": 429
     },
     {
       "permiso": "billing:subscriptions:manage",
-      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 2532
+      "archivo": "avoqado-server/src/routes/dashboard/compraDePlan.routes.ts",
+      "linea": 24
+    },
+    {
+      "permiso": "billing:subscriptions:manage",
+      "archivo": "avoqado-server/src/routes/dashboard/compraDePlan.routes.ts",
+      "linea": 25
     }
   ],
   "plan": [],
@@ -193,127 +264,282 @@
     {
       "ruta": "Antes: Plan y facturación se abre por permiso (Ver suscripciones, historial o métodos de pago)",
       "archivo": "src/pages/Settings/SettingsLayout.tsx",
-      "linea": 92
+      "linea": 93
     },
     {
-      "ruta": "Antes: en Gratis (sin suscripción) la píldora Gratis es el plan actual",
-      "archivo": "src/pages/Settings/Billing/plan/planActions.ts",
-      "linea": 49
-    },
-    {
-      "ruta": "Antes: insignia Tu plan actual",
-      "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 192
-    },
-    {
-      "ruta": "Antes: texto Tu plan actual",
-      "archivo": "src/locales/es/billing.json",
-      "linea": 243
-    },
-    {
-      "ruta": "Problema: sin permiso, el aviso",
-      "archivo": "src/pages/Settings/Billing/plan/SelectionSummary.tsx",
-      "linea": 326
-    },
-    {
-      "ruta": "Problema: texto sin permiso",
-      "archivo": "src/locales/es/billing.json",
-      "linea": 848
-    },
-    {
-      "ruta": "Problema: sin permiso el botón se apaga",
-      "archivo": "src/pages/Settings/Billing/plan/SelectionSummary.tsx",
-      "linea": 107
-    },
-    {
-      "ruta": "Problema: regresó sin pagar",
+      "ruta": "Antes: esta «Tu plan» sale cuando el SERVIDOR dice que hay planes nuevos a la venta (modo LIBRES)",
       "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
-      "linea": 279
+      "linea": 645
     },
     {
-      "ruta": "Problema: texto pago cancelado",
+      "ruta": "Antes: sin permiso para gestionar suscripciones no se pinta el botón de compra",
+      "archivo": "src/pages/Settings/Billing/plan/TuPlanLibre.tsx",
+      "linea": 429
+    },
+    {
+      "ruta": "Paso 3: el importe de hoy es el total con IVA menos lo que no usaste",
+      "archivo": "avoqado-server/src/services/launchCampaigns/hybridPurchase.service.ts",
+      "linea": 569
+    },
+    {
+      "ruta": "Paso 3: en una prueba de otro plan, el nuevo empieza y se cobra hoy, y la prueba termina",
+      "archivo": "avoqado-server/src/services/planesLibres/compraDePlan.service.ts",
+      "linea": 343
+    },
+    {
+      "ruta": "Paso 4: al tocar Pagar todavía no se cobra: falta pagar en la página de Stripe",
+      "archivo": "avoqado-server/src/services/launchCampaigns/hybridProvision.service.ts",
+      "linea": 154
+    },
+    {
+      "ruta": "Paso 4: la página de pago sólo existe si queda algo por pagar",
+      "archivo": "avoqado-server/src/services/launchCampaigns/hybridProvision.service.ts",
+      "linea": 369
+    },
+    {
+      "ruta": "Paso 4: Abrir la página de pago sale en la misma ventana",
+      "archivo": "src/pages/Settings/Billing/plan/ComprarPlan.tsx",
+      "linea": 406
+    },
+    {
+      "ruta": "Paso 4: texto Confirmar cambio, si hoy no se cobra nada",
       "archivo": "src/locales/es/billing.json",
-      "linea": 110
+      "linea": 1032
     },
     {
-      "ruta": "Problema: el plan todavía no se activó al releer",
-      "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
-      "linea": 275
+      "ruta": "Paso 4: la compra se vuelve a leer sola hasta que termina",
+      "archivo": "src/pages/Settings/Billing/plan/seguimientoDeCompra.tsx",
+      "linea": 34
     },
     {
-      "ruta": "Problema: con una suelta que el plan absorbe, cambia de camino",
-      "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
-      "linea": 416
-    },
-    {
-      "ruta": "Problema: ese camino ya no es la compra clásica",
-      "archivo": "src/pages/Settings/Billing/plan/planActions.ts",
-      "linea": 331
-    },
-    {
-      "ruta": "Problema: desaparecen Mensual y Anual",
-      "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 67
-    },
-    {
-      "ruta": "Problema: Cambio asistido abre el diálogo del asesor",
-      "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
-      "linea": 458
-    },
-    {
-      "ruta": "Problema: texto Hablar con un asesor",
-      "archivo": "src/locales/es/billing.json",
-      "linea": 108
-    },
-    {
-      "ruta": "Problema: texto activación pendiente",
-      "archivo": "src/locales/es/billing.json",
-      "linea": 166
-    },
-    {
-      "ruta": "Problema: el error del servidor sale en Tu cambio",
-      "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
-      "linea": 405
-    },
-    {
-      "ruta": "Problema: el aviso en rojo",
-      "archivo": "src/pages/Settings/Billing/plan/SelectionSummary.tsx",
-      "linea": 252
-    },
-    {
-      "ruta": "Problema: con un plan pagado el cambio puede ser asistido",
-      "archivo": "src/pages/Settings/Billing/plan/planActions.ts",
-      "linea": 341
-    },
-    {
-      "ruta": "Problema: botón Cambio asistido",
-      "archivo": "src/pages/Settings/Billing/plan/SelectionSummary.tsx",
+      "ruta": "Paso 5: «Listo» sólo con la compra terminada",
+      "archivo": "src/pages/Settings/Billing/plan/seguimientoDeCompra.tsx",
       "linea": 45
     },
     {
-      "ruta": "Problema: texto Cambio asistido",
+      "ruta": "Problema: «Elegir» abre la compra sólo si el SERVIDOR la ofrece",
+      "archivo": "src/pages/Settings/Billing/plan/botonesDeTuPlan.ts",
+      "linea": 63
+    },
+    {
+      "ruta": "Problema: con un plan de los de antes o con meses ya pagados, abre WhatsApp",
+      "archivo": "src/pages/Settings/Billing/plan/TuPlanLibre.tsx",
+      "linea": 445
+    },
+    {
+      "ruta": "Problema: probando Pro o Premium con tarjeta, el plan es de los de antes",
+      "archivo": "avoqado-server/src/services/planesLibres/tuPlan.service.ts",
+      "linea": 162
+    },
+    {
+      "ruta": "Problema: meses pagados que Stripe ya no renueva",
+      "archivo": "avoqado-server/src/services/planesLibres/tuPlan.service.ts",
+      "linea": 292
+    },
+    {
+      "ruta": "Problema: con un plan pagado de los de antes sólo se ofrece hablar",
+      "archivo": "avoqado-server/src/services/planesLibres/tuPlan.service.ts",
+      "linea": 167
+    },
+    {
+      "ruta": "Problema: en un plan de los de antes arriba sale Cancelar plan",
+      "archivo": "src/pages/Settings/Billing/plan/EstadoDelPlanDeHoy.tsx",
+      "linea": 150
+    },
+    {
+      "ruta": "Problema: texto Cancelar plan",
       "archivo": "src/locales/es/billing.json",
-      "linea": 309
+      "linea": 424
     },
     {
-      "ruta": "Problema: nota del cambio asistido",
-      "archivo": "src/pages/Settings/Billing/plan/SelectionSummary.tsx",
-      "linea": 241
+      "ruta": "Problema: el SERVIDOR dice si hoy puede comprar otro plan",
+      "archivo": "avoqado-server/src/services/planesLibres/tuPlan.service.ts",
+      "linea": 306
     },
     {
-      "ruta": "Problema: texto de la nota",
+      "ruta": "Problema: con meses ya pagados no se compra otro plan",
+      "archivo": "avoqado-server/src/services/planesLibres/compraDePlan.service.ts",
+      "linea": 136
+    },
+    {
+      "ruta": "Problema: con meses pagados por adelantado tampoco",
+      "archivo": "avoqado-server/src/services/planesLibres/compraDePlan.service.ts",
+      "linea": 143
+    },
+    {
+      "ruta": "Problema: con un cobro sin pagar o cobrándose, Elegir no abre la compra",
+      "archivo": "src/pages/Settings/Billing/plan/botonesDeTuPlan.ts",
+      "linea": 65
+    },
+    {
+      "ruta": "Problema: ya en Gratis, con un cobro programado del plan anterior, tampoco",
+      "archivo": "src/pages/Settings/Billing/plan/botonesDeTuPlan.ts",
+      "linea": 66
+    },
+    {
+      "ruta": "Problema: en su lugar dice qué hacer antes",
+      "archivo": "src/pages/Settings/Billing/plan/TuPlanLibre.tsx",
+      "linea": 158
+    },
+    {
+      "ruta": "Problema: texto Primero resuelve el cobro que no pasó…",
       "archivo": "src/locales/es/billing.json",
-      "linea": 311
+      "linea": 1061
     },
     {
-      "ruta": "Problema: el asistido abre hablar con un asesor",
-      "archivo": "src/components/billing/PlanUpgradeDialog.tsx",
-      "linea": 24
-    },
-    {
-      "ruta": "Problema: texto del asistido",
+      "ruta": "Problema: texto Pagar ahora",
       "archivo": "src/locales/es/billing.json",
-      "linea": 107
+      "linea": 1052
+    },
+    {
+      "ruta": "Problema: texto Quitar tarjeta",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 1055
+    },
+    {
+      "ruta": "Problema: texto Estamos cobrando tu plan…",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 1063
+    },
+    {
+      "ruta": "Problema: texto Primero toca «Quitar tarjeta»…",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 1064
+    },
+    {
+      "ruta": "Problema: una compra que Avoqado está revisando no se vuelve a pagar",
+      "archivo": "src/pages/Settings/Billing/plan/ComprarPlan.tsx",
+      "linea": 265
+    },
+    {
+      "ruta": "Problema: texto … tuvo un problema y la estamos revisando. No la pagues otra vez.",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 1075
+    },
+    {
+      "ruta": "Problema: ahí mismo sale Habla con nosotros",
+      "archivo": "src/pages/Settings/Billing/plan/seguimientoDeCompra.tsx",
+      "linea": 81
+    },
+    {
+      "ruta": "Problema: texto Habla con nosotros",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 960
+    },
+    {
+      "ruta": "Problema: ya hay una compra sin pagar",
+      "archivo": "src/pages/Settings/Billing/plan/ComprarPlan.tsx",
+      "linea": 281
+    },
+    {
+      "ruta": "Problema: texto Ya tienes una compra esperando el pago",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 1067
+    },
+    {
+      "ruta": "Problema: texto Retomar el pago",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 1069
+    },
+    {
+      "ruta": "Problema: texto Cancelarla",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 1070
+    },
+    {
+      "ruta": "Problema: más personas activas de las que caben",
+      "archivo": "src/pages/Settings/Billing/plan/ComprarPlan.tsx",
+      "linea": 331
+    },
+    {
+      "ruta": "Problema: texto El plan … permite … usuarios",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 1078
+    },
+    {
+      "ruta": "Problema: se desactivan al confirmarse el pago y no se borran",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 1079
+    },
+    {
+      "ruta": "Problema: texto Seguir",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 1022
+    },
+    {
+      "ruta": "Problema: funciones que el plan no trae",
+      "archivo": "src/pages/Settings/Billing/plan/ComprarPlan.tsx",
+      "linea": 362
+    },
+    {
+      "ruta": "Problema: texto Algunas de tus funciones no vienen en …",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 1023
+    },
+    {
+      "ruta": "Problema: días ya pagados, el SERVIDOR no cobra otra vez",
+      "archivo": "avoqado-server/src/services/planesLibres/compraDePlan.service.ts",
+      "linea": 135
+    },
+    {
+      "ruta": "Problema: el precio cambió, se cotiza otra vez sin cobrar",
+      "archivo": "src/pages/Settings/Billing/plan/ComprarPlan.tsx",
+      "linea": 182
+    },
+    {
+      "ruta": "Problema: texto El precio cambió mientras lo revisabas",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 1033
+    },
+    {
+      "ruta": "Problema: pagada y activándose",
+      "archivo": "src/pages/Settings/Billing/plan/seguimientoDeCompra.tsx",
+      "linea": 64
+    },
+    {
+      "ruta": "Problema: texto Pagado: estamos activando tu plan…",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 1035
+    },
+    {
+      "ruta": "Problema: la compra terminó sin plan",
+      "archivo": "src/pages/Settings/Billing/plan/seguimientoDeCompra.tsx",
+      "linea": 60
+    },
+    {
+      "ruta": "Problema: texto Esta compra se canceló o venció",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 1040
+    },
+    {
+      "ruta": "Problema: un plan fuera de la venta no trae «Elegir»",
+      "archivo": "src/pages/Settings/Billing/plan/TuPlanLibre.tsx",
+      "linea": 541
+    },
+    {
+      "ruta": "Problema: texto Ya no se vende",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 975
+    },
+    {
+      "ruta": "Problema: el suyo se renueva igual",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 976
+    },
+    {
+      "ruta": "Problema: no se pudieron leer los planes",
+      "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
+      "linea": 642
+    },
+    {
+      "ruta": "Problema: texto No pudimos cargar tus planes.",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 963
+    },
+    {
+      "ruta": "Problema: texto Reintentar",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 964
     }
   ],
   "aparato": {
@@ -324,27 +550,31 @@
   "navegador": {
     "estado": "PROBADO",
     "herramienta": "playwright",
-    "servidor": "http://localhost:3000 (develop)",
-    "fecha": "2026-11-12",
+    "servidor": "http://localhost:3016 (SERVIDOR y panel de la rama de los planes nuevos, base desechable, 22-dic) · http://localhost:3013 (base desechable, Stripe en modo de prueba, 20 y 21-dic) · http://localhost:3016 (ensayo del 23-dic, antes de los últimos arreglos de esta guía; base desechable, Stripe en modo de prueba) · banco propio con Stripe de prueba y sus relojes, con los planes nuevos prendidos (24-dic en la noche: ensayo final, SERVIDOR 1f29f7e99 y panel 6d5d8ec17)",
+    "fecha": "2026-12-24",
     "fotos": [
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/manual/lote-3b/fotos/contratar-un-plan/1.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/manual/lote-3b/fotos/contratar-un-plan/2.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/manual/lote-3b/fotos/contratar-un-plan/3.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/manual/lote-3b/fotos/contratar-un-plan/4.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/manual/lote-3b/fotos/contratar-un-plan/5.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/manual/lote-3b/fotos/contratar-un-plan/6.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/manual/lote-3b/fotos/contratar-un-plan/7.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/manual/lote-3b/fotos/contratar-un-plan/8.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/manual/lote-3b/fotos/contratar-un-plan/9.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/manual/lote-3b/fotos/contratar-un-plan/10.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/manual/lote-3b/fotos/contratar-un-plan/11.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/manual/lote-3b/fotos/contratar-un-plan/12.png"
+      "docs/audit/2026-12-04-planes-libres/full-testing/b4-p6/b4-prueba.png",
+      "docs/audit/2026-12-04-planes-libres/full-testing/b4-p6/b4-al-dia.png",
+      "docs/audit/2026-12-04-planes-libres/full-testing/b4-p6/b4-cortesia.png",
+      "docs/audit/2026-12-04-planes-libres/full-testing/b4-p5/hoy-nav-pro-pagando.png",
+      "docs/audit/2026-12-04-planes-libres/capturas-d3a/01-libres-tu-plan-gratis.png",
+      "docs/audit/2026-12-04-planes-libres/capturas-d3a/02-libres-sin-datos-no-pudimos-cargar.png",
+      "docs/audit/2026-12-04-planes-libres/capturas-d3b/06-comprar-revisar.png",
+      "docs/audit/2026-12-04-planes-libres/capturas-d3b/07-comprar-esperando.png",
+      "docs/audit/2026-12-04-planes-libres/capturas-d3b/08-comprar-falta-pagar.png",
+      "docs/audit/2026-12-04-planes-libres/capturas-d3b/10-segunda-compra.png",
+      "docs/audit/2026-12-04-planes-libres/capturas-d3b/20-compra-abierta.png",
+      "docs/audit/2026-12-04-planes-libres/capturas-d3b/21-compra-abierta-retomada.png",
+      "docs/audit/2026-12-04-planes-libres/capturas-d2/ft-11-stripe-pagina.png",
+      "docs/audit/2026-12-04-planes-libres/capturas-d2/ft-12-stripe-tarjeta.png",
+      "docs/audit/2026-12-04-planes-libres/capturas-d2/ft-13-stripe-pagada.png",
+      "docs/audit/2026-12-04-planes-libres/capturas-d2/ft-14-regresa.png",
+      "docs/audit/2026-12-04-planes-libres/full-testing/ensayo/guias/07-listo-ya-tienes.png",
+      "docs/audit/2026-12-04-planes-libres/full-testing/ensayo/guias/25-quien-se-queda.png",
+      "docs/audit/2026-12-04-planes-libres/full-testing/ensayo/fila3e-1-dejaras.png"
     ],
-    "filasCreadas": [
-      "Venue cmtwfpl5o06h2c996oa8cr2gk (Avoqado Empty) — cambia stripeCustomerId a cus_VcQc4BkGnWmYXs: cliente de Stripe DE PRUEBA creado al tocar *Revisar y pagar*",
-      "Stripe en modo de prueba (fuera de av-db-25): 3 sesiones de pago cs_test_… (2 sin pagar, vencen solas) y una suscripción Pro pagada con la tarjeta de prueba 4242 4242 4242 4242"
-    ],
-    "nota": "Avoqado Empty (Gratis), OWNER del seed, Stripe EN MODO DE PRUEBA (sesión cs_test_ y la marca «Entorno de prueba» en la página de pago; el guion se detenía si no). Pasos 1-3 iguales al recorrido 1. Paso 4: *Revisar y pagar* abrió la página de pago de Stripe («Suscríbete a Plan Avoqado Pro», MXN 1,158.84 por mes); con la tarjeta de prueba 4242 se tocó *Suscribirse* y Stripe regresó a la dirección de vuelta del SERVIDOR (su FRONTEND_URL apunta al panel del 5173, de otra conversación: el guion la bloqueó y la abrió igual en el 5181). Al volver salió «Pago recibido. Estamos activando tu plan…» y luego «Tu pago se registró…» con *Gratis* todavía en *Tu plan actual*: el plan lo da el aviso (webhook) checkout.session.completed de Stripe, que no llega a este servidor local. Eso es justo el problema que la página ya explica («no vuelvas a pagar: pide que lo revise una persona»). No se fingió el aviso."
+    "filasCreadas": [],
+    "nota": "22-dic: la tabla *Planes* con precio, usuarios, funciones, *Mensual* y *Anual*, *Tu plan* y *Elegir*, en una prueba, una cortesía, un plan nuevo pagado y un plan de los de antes (en éste, *Elegir* abrió WhatsApp). 20-dic, desde Gratis y con Stripe en modo de prueba: *Elegir*, *Hoy se cobra*, *Pagar* (con dos toques y la respuesta retenida 3 s: una sola compra), «Falta pagar en la página de Stripe.» con *Abrir la página de pago*; sin pagarla, *Elegir* dice «Ya tienes una compra esperando el pago» con *Retomar el pago* y *Cancelarla*. 21-dic: pagar en la página de Stripe y regresar, en el alta, que usa la misma ventana. 23-dic (ensayo, antes de los últimos arreglos): «Listo: ya tienes …» después de pagar, «El plan … permite … usuarios» y «Algunas de tus funciones no vienen en …» con *Seguir*, y la ventana de otro plan durante la prueba («… empieza hoy y se cobra hoy», «Tu prueba de … termina»). SIN FOTO: *Elegir* justo debajo del precio; que abra la compra también en una prueba, una cortesía o un plan nuevo pagado; «Primero resuelve el cobro que no pasó…», «Estamos cobrando tu plan…» y «Primero toca «Quitar tarjeta»…»; «… tuvo un problema y la estamos revisando»; «El precio cambió…», «Tu plan pagado sigue hasta el…» y «Ya no se vende»: su texto viene del código. 24-dic en la noche (hz:e5b93316:D6), sólo el paso 3, a 1280 y 390 px: con saldo a favor, la ventana dijo «Saldo a favor que ya tenías: $…» y lo descontó de *Hoy se cobra*; sin saldo, ese renglón no salió. Lo demás no se repitió ese día. Las fotos de ese ensayo no se subieron; el detalle está en docs/audit/2026-12-04-planes-libres/full-testing/ensayo/e3/reporte-e3.md."
   },
   "codex": {
     "lote": 3,

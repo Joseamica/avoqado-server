@@ -902,9 +902,18 @@ export function savedGuidesNeed(
  * Impresora de cocina que no imprime (22-dic, hz:ffa5d034:D3): «Aviso de que una impresora de cocina no imprime en el panel» lleva
  * la app más grande (WINDOWS) a 217 (261 con el 20 %), así que sube a 270 (225 entre 1.2). La guía de más agrega ~70 tokens
  * (~US$0.000008 por mensaje sin caché), lejos del tope de la barra 7.
+ * Planes libres (23-dic, hz:e5b93316:D6): las guías de la tarjeta del plan y de la prueba gratis llevan la app más grande (WINDOWS)
+ * a 221 (266 con el 20 %), que caben en los mismos 270 (225 entre 1.2). Las 2 agregan 983 caracteres medidos (~285 tokens,
+ * ~US$0.00003 por mensaje sin caché), lejos del tope de la barra 7.
+ * Funciones sueltas (24-dic, hz:e5b93316:D6): con «Comprar o cancelar una función suelta» y las que ya traía develop, la app más grande llega
+ * a 226 (272 con el 20 %), así que sube a 280 (233 entre 1.2). Ninguna app pasa de 270, así que con 270 y con 280 la petición de hoy
+ * es la misma; la guía de más agrega ~140 tokens (~US$0.000016 por mensaje sin caché), lejos del tope de la barra 7.
  * Inscribir a una clase desde el POS (24-dic, hz:99e19f75:D3): «Inscribir a una persona en una clase» lleva la app más grande a 226
  * (272 con el 20 %), así que sube a 280 (233 entre 1.2). La guía de más agrega ~70 tokens (~US$0.000008 por mensaje sin caché),
  * lejos del tope de la barra 7.
+ * Las dos juntas (24-dic, hz:e5b93316:D6), con «Entregar y cobrar pedidos que se preparan al llegar» de develop: la app más grande
+ * (WINDOWS) queda en 234 (281 con el 20 %), así que sube a 290 (241 entre 1.2). Ninguna app pasa de 280, así que con 280 y con 290 la
+ * petición de hoy es la misma y el costo por mensaje no cambia.
  * Anticipo sin usar desde la caja (25-dic, hz:0e9fdf20:D1): «Contestar «¿Qué pasó en la caja?» por un anticipo sin usar» lleva la app
  * más grande (WINDOWS) a 234 (281 con el 20 %), así que sube a 290 (241 entre 1.2). La guía de más agrega ~70 tokens (~US$0.000008
  * por mensaje sin caché), lejos del tope de la barra 7.
