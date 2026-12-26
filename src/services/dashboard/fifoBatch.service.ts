@@ -1042,6 +1042,7 @@ export async function deductStockFIFOInTx(
           saldo: previousStock,
           valia: allocation.costImpact,
           valor: anotado,
+          deshacer: metadata.reference,
           createdBy: metadata.createdBy,
         })
       }

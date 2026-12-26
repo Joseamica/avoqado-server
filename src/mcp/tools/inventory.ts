@@ -735,7 +735,8 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
         .slice(0, take)
 
       // Quick anti-fraud summary: how many manual adjustments and the net hand-applied change.
-      const adjustments = merged.filter(m => m.type === 'ADJUSTMENT')
+      // En cantidad 0 es una corrección de costo que escribe el SERVIDOR: no movió existencia (hz:77bc0e80:D41).
+      const adjustments = merged.filter(m => m.type === 'ADJUSTMENT' && m.quantity !== 0)
       const netAdjustmentQuantity = round2(adjustments.reduce((sum, m) => sum + m.quantity, 0))
 
       return text({
