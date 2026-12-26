@@ -67,7 +67,7 @@ describe('leerSalon', () => {
     await leer('2027-01-15')
     // 15 de enero a las 23:30 en el negocio ya es 16 en UTC
     await leer(new Date('2027-01-16T05:30:00Z'), 'la-que-se-mueve')
-    const [porDia, porInstante] = prismaMock.reservation.findMany.mock.calls.map(c => (c[0] as any).where)
+    const [porDia, porInstante] = prismaMock.reservation.findMany.mock.calls.map((c: any[]) => c[0].where)
     expect(porDia).toEqual({ venueId: VENUE, status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] }, ...ventana })
     expect(porInstante).toEqual({ ...porDia, id: { not: 'la-que-se-mueve' } })
     expect((prismaMock.table.findMany.mock.calls[0][0] as any).where).toEqual({ venueId: VENUE, active: true, isTabSlot: false })

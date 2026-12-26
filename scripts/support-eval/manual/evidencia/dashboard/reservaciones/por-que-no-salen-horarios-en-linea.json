@@ -217,7 +217,7 @@
     {
       "paso": 6,
       "archivo": "avoqado-server/src/controllers/public/reservation.public.controller.ts",
-      "linea": 961,
+      "linea": 962,
       "cita": "const classSlots = await availabilityService.getClassSessionSlots(venue.id, leadProductId, date!, onlinePercent, tz)"
     },
     {
@@ -266,12 +266,12 @@
     {
       "ruta": "Paso 1: con la reserva en línea apagada el SERVIDOR no la ofrece",
       "archivo": "avoqado-server/src/controllers/public/reservation.public.controller.ts",
-      "linea": 834
+      "linea": 835
     },
     {
       "ruta": "Paso 1: texto",
       "archivo": "avoqado-server/src/controllers/public/reservation.public.controller.ts",
-      "linea": 835
+      "linea": 836
     },
     {
       "ruta": "Paso 2: día cerrado = sin horarios",
@@ -296,7 +296,7 @@
     {
       "ruta": "Paso 3 (T11-7): la consulta de clases por día y servicio no usa el aviso mínimo, por eso la frase dice «de cita»",
       "archivo": "avoqado-server/src/controllers/public/reservation.public.controller.ts",
-      "linea": 961
+      "linea": 962
     },
     {
       "ruta": "Paso 4: cuándo se cuenta el personal",
@@ -364,7 +364,7 @@
       "linea": 96
     },
     {
-      "ruta": "Problema: «No hay servicios disponibles»: sin mesas y sin máximo",
+      "ruta": "Problema: «Este negocio no recibe reservas en línea por ahora.»: sin mesas y sin máximo",
       "archivo": "avoqado-server/src/services/reservation/salonDeMesas.ts",
       "linea": 145
     },

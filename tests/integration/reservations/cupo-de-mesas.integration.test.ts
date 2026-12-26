@@ -192,7 +192,7 @@ describe('la CLIENTA reserva mesa en la página', () => {
   })
 
   it('sin mesas ni «Máximo por horario» no recibe reservas de mesa; el panel sí ofrece horas', async () => {
-    expect((await ficha()).tableBooking).toBeUndefined()
+    expect((await ficha()).tableBooking).toBeNull()
     expect(await horas(4)).toEqual([])
     expect(motivo(await reservar(4))).toEqual(NO_RECIBE)
     expect(await cuantas()).toBe(0)
@@ -206,7 +206,7 @@ describe('la CLIENTA reserva mesa en la página', () => {
     ['que no dicen para cuántas personas son', [0, 0], {}],
   ])('las mesas %s no cuentan: como sin mesas', async (_nombre, caps, extra) => {
     await mesas(caps, extra)
-    expect((await ficha()).tableBooking).toBeUndefined()
+    expect((await ficha()).tableBooking).toBeNull()
     expect(await horas(2)).toEqual([])
     expect(motivo(await reservar(2))).toEqual(NO_RECIBE)
   })
@@ -239,7 +239,7 @@ describe('la CLIENTA reserva mesa en la página', () => {
   ])('con %s no recibe reservas de mesa en línea', async (_nombre, prender) => {
     await mesas([4])
     await prender()
-    expect((await ficha()).tableBooking).toBeUndefined()
+    expect((await ficha()).tableBooking).toBeNull()
     expect(await horas(2)).toEqual([])
     expect(motivo(await reservar(2))).toEqual(NO_RECIBE)
     expect(await cuantas()).toBe(0)

@@ -16,6 +16,7 @@ keywords:
   - reservar en línea
   - horario de reservaciones
   - disponibilidad
+  - este negocio no recibe reservas en línea por ahora
   - no hay servicios disponibles
   - no pueden reservar mesa en línea
   - una hora no sale en mi página
@@ -38,7 +39,7 @@ Reservaciones es para los negocios que tienen incluida esa función. *Reservacio
 
 ## Problemas frecuentes
 
-- «No hay servicios disponibles» en tu página de reservas: tu restaurante no tiene mesas dadas de alta ni un *Máximo por horario*, o agenda por personal y no tiene servicios. Si tienes servicios, clases o eventos activos, tu página ofrece eso y no mesas.
+- «Este negocio no recibe reservas en línea por ahora.» o «No hay servicios disponibles» en tu página de reservas: tu restaurante no tiene mesas dadas de alta ni un *Máximo por horario*, o agenda por personal y no tiene servicios. Si tienes servicios, clases o eventos activos, tu página ofrece eso y no mesas.
 - Quedan mesas y la hora no sale: *Máximo por horario*, en *Ajustes* › *General*, es cuántas reservaciones aceptas a la misma hora. Al llegar a ese número, esa hora deja de salir en línea.
 - Un grupo grande no ve ninguna hora: en línea sólo caben grupos hasta tu mesa más grande. Para juntar mesas, apúntalo tú.
 - Recepción sí puede apuntar de más: al crear la reservación, escribe la hora aunque no salga en *Horarios disponibles* y toca *Guardar así*. Esa reservación también ocupa lugar en línea.

@@ -45,6 +45,7 @@ keywords:
   - recordatorio una semana antes
   - puse prepago y no cobró nada
   - la lista de espera no avisa
+  - mi página dice que no recibe reservas en línea
   - mi página dice no hay servicios disponibles
   - no pueden reservar mesa en línea
   - llegaron más reservas de las que caben
@@ -90,7 +91,7 @@ Aplica a restaurantes, bares y cafeterías que no ofrecen servicios, clases ni e
 
 - **Con qué se topan:** con tus mesas y con **Máximo por horario** (**Reservaciones > Ajustes > General**). Una hora sale en línea sólo si queda una mesa donde quepa el grupo y no se ha llegado al máximo.
 - **Qué mesas cuentan:** las que están dadas de alta en **Configuración > Mesas y plano** y dicen para cuántas **Personas** son. Una con **Sin dato** no cuenta.
-- **Sin mesas y sin un máximo:** tu página no recibe reservas de mesa y al cliente le sale «No hay servicios disponibles». Da de alta tus mesas o elige un **Máximo por horario**.
+- **Sin mesas y sin un máximo:** tu página no recibe reservas de mesa y al cliente le sale «Este negocio no recibe reservas en línea por ahora.» (o «No hay servicios disponibles»). Da de alta tus mesas o elige un **Máximo por horario**.
 - **Grupos grandes:** en línea sólo caben grupos hasta tu mesa más grande. Si juntas mesas, apúntalos tú desde el Dashboard o el punto de venta.
 - **Tu equipo sí puede apuntar de más:** al crear la reservación en el Dashboard, escribe la hora aunque no salga en **Horarios disponibles** y toca **Guardar así**.
 

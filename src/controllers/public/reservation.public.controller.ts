@@ -782,9 +782,10 @@ export async function getVenueInfo(req: Request, res: Response, next: NextFuncti
       // Whether the venue can collect money online (has a chargeable e-commerce
       // rail). Widget gate for the pre-pay step + credit-pack storefront.
       canCharge,
-      // hz:dfe25992:D22: sólo si recibe reservas de MESA en línea. `maxPartySize` es su mesa más grande, o null si sólo tiene «Máximo por
-      // horario». Campo opcional: quien no lo conoce, sigue como antes.
-      ...(tableBooking ? { tableBooking } : {}),
+      // hz:dfe25992:D22: reservas de MESA en línea. `maxPartySize` es su mesa más grande, o null si sólo tiene «Máximo por horario».
+      // `tableBooking: null` = su giro recibe mesas, pero no las ofrece en línea. En otro giro el campo no viene: una estética sin servicios
+      // sí da horas. Quien no lo conoce, sigue como antes.
+      ...(recibeMesas(venue.type) ? { tableBooking } : {}),
       // Scheduling window — exposed so the date picker caps exactly at the
       // venue's booking horizon instead of a hardcoded default. The server
       // already enforces these (enforceBookingWindow); exposing them keeps the
