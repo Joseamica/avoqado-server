@@ -80,7 +80,16 @@ import { resolveServicesMany, type ServiceResolvable } from '@/services/reservat
 import { assertCustomerCanCreateReservation } from '@/services/public/customerBookingAccess.service'
 import { fechaHoraDelNegocio, horaQueNoExiste } from '@/utils/fechaHoraDelNegocio'
 import { pasesDeLaReserva, redeemCreditsForReservation, revisarPase, zonaDelNegocio } from '@/services/reservation/creditRedemption.service'
-import { leerSalon, mesaEnLinea, mesaLibre, quedaLugar, recibeMesas, salonAlCambiar, sinMesa } from '@/services/reservation/salonDeMesas'
+import {
+  esDeMesa,
+  leerSalon,
+  mesaEnLinea,
+  mesaLibre,
+  quedaLugar,
+  recibeMesas,
+  salonAlCambiar,
+  sinMesa,
+} from '@/services/reservation/salonDeMesas'
 import { huellaDelCambio, lockClassSession, sumOccupiedSeats } from '@/services/reservation/classBooking.service'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { formatInTimeZone } from 'date-fns-tz'
@@ -355,7 +364,7 @@ export interface ReservationWriteContext {
   /** hz:cf6cbc51:D1: lo que la clienta aceptó (`cobroAceptadoDe`); sólo lo escribe el alta pública, en la misma escritura. */
   cobroAceptado?: Prisma.InputJsonValue
   /**
-   * Fase 1: salta el gate de aprobación de clientes. ÚNICO uso legítimo hoy: el Live Demo
+   * Fase 1: salta el gate de aprobación de clientes (y, desde hz:dfe25992:D22, el tope de mesas). ÚNICO uso legítimo hoy: el Live Demo
    * (`liveDemo.service.ts`), que etiqueta su reserva simulada como `PUBLIC` aunque no haya
    * ningún cliente detrás — sin esta excepción, un venue de demo con el switch prendido
    * rompería la demo con un 401 "inicia sesión". Es explícito y greppable a propósito:
@@ -579,8 +588,11 @@ export async function createReservation(
       const selfServiceStaffSelection = context.writeOrigin === 'PUBLIC' || context.writeOrigin === 'CONSUMER'
       let consumedAppointmentHoldId: string | null = null
 
-      // hz:dfe25992:D22: una reserva de MESA en línea entra sólo si queda lugar. El personal (panel, POS o MCP) puede sentar de más.
-      if (esDelCliente && bookedProductIds.length === 0) {
+      // hz:dfe25992:D22: una reserva de MESA en línea entra sólo si queda lugar. No se topan: el personal (panel, POS o MCP), que puede
+      // sentar de más; la cita que nace ya pagada, que tiene su lugar desde que la clienta aceptó aunque el DUEÑO haya apagado el servicio
+      // mientras pagaba; ni la reserva simulada del Live Demo.
+      const noSeTopa = nacePagada || context.skipCustomerApprovalGate
+      if (esDelCliente && !noSeTopa && (await esDeMesa(tx, venueId, bookedProductIds))) {
         const { type, timezone } = await tx.venue.findUniqueOrThrow({ where: { id: venueId }, select: { type: true, timezone: true } })
         if (recibeMesas(type)) {
           await lockAppointmentVenue(tx, venueId)

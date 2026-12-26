@@ -104,7 +104,7 @@ const mesas = async (caps: number[], extra: object = {}) => {
     creadas.push(await prisma.table.create({ data: { venueId, number: `M${++n}`, capacity, qrCode: `qr-${RUN}-${n}`, ...extra } }))
   return creadas
 }
-const producto = (type: 'APPOINTMENTS_SERVICE' | 'EVENT' | 'CLASS') =>
+const producto = (type: 'APPOINTMENTS_SERVICE' | 'EVENT' | 'CLASS' | 'SERVICE' | 'FOOD_AND_BEV') =>
   prisma.product.create({
     data: { venueId, categoryId, name: type, sku: `${type}-${RUN}-${++n}`, price: 100, type, duration: 60, eventCapacity: 20 },
   })
@@ -374,6 +374,61 @@ describe('el personal: panel y POS', () => {
   })
 })
 
+/** Auditoría del código r1 #1 y #4: la cuenta sólo veía las reservas sin producto, y el POS obliga a RECEPCIÓN a elegir un servicio. */
+describe('una reserva de mesa guardada con un servicio sigue siendo de mesa', () => {
+  const laLiga = async (id: string) => cambiar({ body: await prisma.reservation.findUniqueOrThrow({ where: { id } }) })
+
+  it('RECEPCIÓN la apunta en el POS con un servicio de los de antes (`SERVICE`) y sin mesa: la página ya no ofrece ese lugar', async () => {
+    const [a] = await mesas([4])
+    const reservacion = await producto('SERVICE')
+    expect((await ficha()).tableBooking).toEqual({ maxPartySize: 4 })
+    expect(await mesasLibres(iso(20), { productId: reservacion.id })).toEqual([a.id])
+    await recepcion(4, h(20), { productId: reservacion.id })
+    expect(await horas(4)).not.toContain(iso(20))
+    expect(motivo(await reservar(4))).toEqual(NO_CABE)
+    expect(await mesasLibres(iso(20), { productId: reservacion.id })).toEqual([])
+    expect((await reservar(4, h(21))).status).toBe(201)
+  })
+
+  it('RECEPCIÓN le pone un servicio a la que llegó en línea: conserva su lugar, y su liga se topa con las mesas como antes', async () => {
+    await mesas([4])
+    const suya = await reservar(4)
+    const reservacion = await producto('SERVICE')
+    await reservas.updateReservation(venueId, (await fila(suya)).id, { productId: reservacion.id }, { writeOrigin: 'DASHBOARD' }, 'x')
+    expect(motivo(await reservar(4))).toEqual(NO_CABE)
+    expect((await reservar(4, h(12))).status).toBe(201)
+    const liga = cambiar(suya)
+    const salen = await liga.horas()
+    expect([salen.includes(iso(12)), salen.includes(iso(18))]).toEqual([false, true])
+    expect(motivo(await liga.apartar(iso(12)))).toEqual(NO_CABE)
+    const ap = await liga.apartar(iso(18))
+    expect((await liga.mover(iso(18), ap.body.holdId)).status).toBe(200)
+  })
+
+  it('el DUEÑO apaga la cita «Reservación» para ofrecer mesas: lo que ya estaba apuntado con ella cuenta y se cambia como mesa', async () => {
+    await mesas([4, 4])
+    const cita = await producto('APPOINTMENTS_SERVICE')
+    await recepcion(4, h(20), { productId: cita.id })
+    const suya = await recepcion(4, h(12), { productId: cita.id })
+    await prisma.product.update({ where: { id: cita.id }, data: { active: false } })
+    const liga = await laLiga(suya.body.id)
+    // Queda una mesa a las 20:00: ya no la topa la regla de las citas (una a la vez)
+    expect(await liga.horas()).toContain(iso(20))
+    expect((await reservar(4)).status).toBe(201)
+    expect(motivo(await reservar(4))).toEqual(NO_CABE)
+    expect(await liga.horas()).not.toContain(iso(20))
+    expect(motivo(await liga.apartar(iso(20)))).toEqual(NO_CABE)
+  })
+
+  it('una petición armada a mano con un platillo tampoco se salta el tope', async () => {
+    await mesas([4])
+    const platillo = await producto('FOOD_AND_BEV')
+    expect((await reservar(4, h(20), { productId: platillo.id })).status).toBe(201)
+    expect(motivo(await reservar(4, h(20), { productId: platillo.id }))).toEqual(NO_CABE)
+    expect(motivo(await reservar(4))).toEqual(NO_CABE)
+  })
+})
+
 describe('la CLIENTA cambia su horario desde la liga', () => {
   it('a una hora llena: no sale, no se aparta y sin apartado no se mueve', async () => {
     await mesas([4])
@@ -519,6 +574,21 @@ describe('lo que no es de mesa sigue igual', () => {
     const evento = await producto('EVENT')
     expect((await reservar(8, h(20), { productId: evento.id })).status).toBe(201)
     expect((await reservar(8, h(20), { productId: evento.id })).status).toBe(201)
+  })
+})
+
+describe('el demo en vivo de avoqado.io', () => {
+  it('su reserva simulada no se topa con las mesas: va como de la página, pero no hay clienta detrás', async () => {
+    const simulada = () =>
+      reservas.createReservation(
+        venueId,
+        { startsAt: h(20), endsAt: h(20, 45), duration: 45, channel: 'WEB', guestName: 'Demo', guestPhone: '5512345678', partySize: 1 },
+        { writeOrigin: 'PUBLIC', skipCustomerApprovalGate: true },
+      )
+    expect((await simulada()).status).toBe('CONFIRMED')
+    // El visitante da de alta su propio servicio antes de simular la reserva
+    await producto('APPOINTMENTS_SERVICE')
+    expect((await simulada()).status).toBe('CONFIRMED')
   })
 })
 

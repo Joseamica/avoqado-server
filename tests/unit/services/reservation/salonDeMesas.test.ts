@@ -1,4 +1,5 @@
 import {
+  esDeMesa,
   leerSalon,
   mesaEnLinea,
   mesaLibre,
@@ -36,6 +37,8 @@ const rato = (inicio: string, personas: number, mesa?: string) => ({
 })
 const conMesas = (...capacidades: number[]) =>
   prismaMock.table.findMany.mockResolvedValue(capacidades.map((capacity, i) => ({ id: `m${i}`, capacity })) as any)
+/** De los productos por los que se pregunta, los que el negocio ofrece hoy como cita, clase o evento. */
+const conOfrecidos = (...ids: string[]) => prismaMock.product.findMany.mockResolvedValue(ids.map(id => ({ id })) as any)
 const conReservas = (...filas: object[]) => prismaMock.reservation.findMany.mockResolvedValue(filas as any)
 const leer = (fecha: Date | string = '2027-01-15', sinContar?: string) =>
   leerSalon(prismaMock as any, { venueId: VENUE, timezone: TZ, fecha, sinContar })
@@ -50,6 +53,7 @@ beforeEach(() => {
   conMesas()
   conReservas()
   prismaMock.product.count.mockResolvedValue(0)
+  conOfrecidos()
 })
 
 describe('recibeMesas', () => {
@@ -78,18 +82,36 @@ describe('leerSalon', () => {
     expect((await leer()).mesas).toEqual([{ id: 'm0', capacity: 4 }])
   })
 
-  it('ocupan mesa las que no llevan servicio y las que ya tienen mesa puesta; una cita, una clase y un evento sin mesa, no', async () => {
+  it('ocupan mesa las que ya la tienen puesta y todas las que no son de una cita, clase o evento que el negocio ofrece', async () => {
     conMesas(4)
     const a20 = rato('2027-01-15T20:00:00Z', 2)
-    const cabeCon = async (extra: object) => {
+    const cabeCon = async (extra: object, ...ofrecidos: string[]) => {
+      conOfrecidos(...ofrecidos)
       conReservas(fila('r', '2027-01-15T20:00:00Z', 60, extra))
       return quedaLugar(await leer(), null, a20)
     }
     expect(await cabeCon({})).toBe(false)
-    expect(await cabeCon({ productId: 'evento' })).toBe(true)
-    expect(await cabeCon({ productIds: ['cita'] })).toBe(true)
-    expect(await cabeCon({ classSessionId: 'clase' })).toBe(true)
-    expect(await cabeCon({ productId: 'cita', tableId: 'm0' })).toBe(false)
+    expect(await cabeCon({ productId: 'evento' }, 'evento')).toBe(true)
+    expect(await cabeCon({ productIds: ['cita'] }, 'cita')).toBe(true)
+    expect(await cabeCon({ classSessionId: 'sesion', productId: 'clase' })).toBe(true)
+    expect(await cabeCon({ productId: 'cita', tableId: 'm0' }, 'cita')).toBe(false)
+    // El POS obliga a elegir un servicio: uno de los de antes (`SERVICE`) o uno que el DUEÑO ya apagó no la sacan de la cuenta
+    expect(await cabeCon({ productId: 'reservacion' })).toBe(false)
+    expect(await cabeCon({ productIds: ['apagada'] })).toBe(false)
+  })
+
+  it('pregunta una sola vez por los productos de todas, y no pregunta si ninguna trae', async () => {
+    conReservas(fila('a', '2027-01-15T20:00:00Z', 60))
+    await leer()
+    expect(prismaMock.product.findMany).not.toHaveBeenCalled()
+    conReservas(
+      fila('b', '2027-01-15T20:00:00Z', 60, { productId: 'p1', productIds: ['p1', 'p2'] }),
+      fila('c', '2027-01-15T21:00:00Z', 60, { productId: 'p1' }),
+    )
+    await leer()
+    expect(prismaMock.product.findMany.mock.calls.map((c: any[]) => c[0].where)).toEqual([
+      { venueId: VENUE, id: { in: ['p1', 'p2'] }, active: true, type: { in: ['APPOINTMENTS_SERVICE', 'EVENT', 'CLASS'] } },
+    ])
   })
 
   it('cuenta el bloque de agenda, y sin él la hora en que se van', async () => {
@@ -154,6 +176,16 @@ describe('mesaLibre', () => {
   })
 })
 
+describe('esDeMesa', () => {
+  it('sin productos sí; con uno que el negocio ofrece como cita, clase o evento, no; con cualquier otro, sí', async () => {
+    expect(await esDeMesa(prismaMock as any, VENUE, [])).toBe(true)
+    conOfrecidos('cita')
+    expect(await esDeMesa(prismaMock as any, VENUE, ['cita', 'otra'])).toBe(false)
+    conOfrecidos()
+    expect(await esDeMesa(prismaMock as any, VENUE, ['reservacion'])).toBe(true)
+  })
+})
+
 describe('salonAlCambiar', () => {
   const cambiar = (tipo: string, maximo: number | null, reserva: object = {}) =>
     salonAlCambiar(prismaMock as any, {
@@ -170,12 +202,18 @@ describe('salonAlCambiar', () => {
     expect(prismaMock.reservation.findMany.mock.calls[0][0]?.where).toMatchObject({ id: { not: 'r1' } })
   })
 
-  it('sin ningún tope, de otro giro o con servicio: manda la regla de las citas', async () => {
+  it('sin ningún tope, de otro giro o de una cita: manda la regla de las citas', async () => {
     expect(await cambiar('RESTAURANT', null)).toBeNull()
     conMesas(4)
     expect(await cambiar('SALON', 2)).toBeNull()
+    conOfrecidos('p')
     expect(await cambiar('RESTAURANT', 2, { productId: 'p' })).toBeNull()
     expect(await cambiar('RESTAURANT', 2, { productIds: ['p'] })).toBeNull()
+  })
+
+  it('con un servicio que el negocio no ofrece (de los de antes, o ya apagado) sigue siendo de mesa', async () => {
+    conMesas(4)
+    expect(await cambiar('RESTAURANT', null, { productId: 'p', productIds: ['p'] })).not.toBeNull()
   })
 })
 

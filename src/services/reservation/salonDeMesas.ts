@@ -16,19 +16,42 @@ export function recibeMesas(tipo: VenueType | null | undefined): boolean {
   return !!tipo && (categoryOfVenueType(tipo) === 'FOOD_SERVICE' || tipo === 'HOTEL_RESTAURANT' || tipo === 'NIGHTCLUB')
 }
 
+/** Citas, clases y eventos activos: los que enseña `getVenueInfo`. Con uno, su página de reservas ofrece eso y no mesas. */
+const OFRECIDOS = { active: true, type: { in: ['APPOINTMENTS_SERVICE', 'EVENT', 'CLASS'] } } satisfies Prisma.ProductWhereInput
+
+async function ofreceServicios(client: Cliente, venueId: string): Promise<boolean> {
+  return (await client.product.count({ where: { venueId, ...OFRECIDOS } })) > 0
+}
+
+const productosDe = (r: { productId: string | null; productIds: string[] }): string[] =>
+  r.productId ? [r.productId, ...r.productIds] : r.productIds
+
+/** De estos productos, los que el negocio ofrece hoy como cita, clase o evento. */
+async function cualesOfrece(client: Cliente, venueId: string, productos: string[]): Promise<Set<string>> {
+  const ids = [...new Set(productos)]
+  if (ids.length === 0) return new Set()
+  const ofrecidos = await client.product.findMany({
+    where: { venueId, id: { in: ids }, ...OFRECIDOS },
+    select: { id: true },
+    take: ids.length,
+  })
+  return new Set(ofrecidos.map(p => p.id))
+}
+
+/**
+ * ¿Una reserva con estos productos es de MESA? Lo es si no es de una cita, clase o evento que el negocio ofrece. No basta con «sin
+ * productos»: el POS obliga a RECEPCIÓN a elegir un servicio, y donde la página ofrece mesas sólo puede ser uno de los de antes
+ * (`SERVICE`) o uno que el DUEÑO ya apagó. Quien llama ya sabe que el giro recibe mesas.
+ */
+export async function esDeMesa(client: Cliente, venueId: string, productos: string[]): Promise<boolean> {
+  return (await cualesOfrece(client, venueId, productos)).size === 0
+}
+
 /** Las que se reservan: activas y sin las fichas de barra (cuentas con nombre). Una con 0 personas no dice a quién se le puede dar. */
 async function leerMesas(client: Cliente, venueId: string): Promise<{ mesas: MesaDelSalon[]; sinPersonas: number }> {
   const todas = await client.table.findMany({ where: { venueId, active: true, isTabSlot: false }, select: { id: true, capacity: true } })
   const mesas = todas.filter(m => m.capacity > 0)
   return { mesas, sinPersonas: todas.length - mesas.length }
-}
-
-/** Servicios, clases o eventos activos: su página de reservas ofrece eso, no mesas. Los mismos que enseña `getVenueInfo`. */
-async function ofreceServicios(client: Cliente, venueId: string): Promise<boolean> {
-  const cuantos = await client.product.count({
-    where: { venueId, active: true, type: { in: ['APPOINTMENTS_SERVICE', 'EVENT', 'CLASS'] } },
-  })
-  return cuantos > 0
 }
 
 export interface Salon {
@@ -72,14 +95,15 @@ export async function leerSalon(
       classSessionId: true,
     },
   })
+  const ofrecidos = await cualesOfrece(client, args.venueId, reservas.flatMap(productosDe))
   const activas = reservas.map(r => ({
     id: r.id,
     inicio: r.startsAt.getTime(),
     fin: (r.blockedEndsAt ?? r.endsAt).getTime(),
     personas: r.partySize,
     mesa: r.tableId,
-    // Una cita, una clase o un evento sólo ocupan mesa si alguien se la puso.
-    ocupaMesa: r.tableId !== null || (!r.productId && r.productIds.length === 0 && !r.classSessionId),
+    // Una cita, una clase o un evento sólo ocupan mesa si alguien se la puso (la misma regla que `esDeMesa`).
+    ocupaMesa: r.tableId !== null || (!r.classSessionId && !productosDe(r).some(p => ofrecidos.has(p))),
   }))
   const cuenta = cupoDeMesas(
     mesas,
@@ -122,7 +146,7 @@ export async function salonAlCambiar(
   },
 ): Promise<Salon | null> {
   const { reserva, venue } = args
-  if (!recibeMesas(venue.type) || reserva.productId || reserva.productIds.length > 0) return null
+  if (!recibeMesas(venue.type) || !(await esDeMesa(client, reserva.venueId, productosDe(reserva)))) return null
   const salon = await leerSalon(client, { venueId: reserva.venueId, timezone: venue.timezone, fecha: args.fecha, sinContar: reserva.id })
   return hayTope(salon, args.maximo) ? salon : null
 }

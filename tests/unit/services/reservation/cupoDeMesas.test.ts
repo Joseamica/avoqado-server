@@ -268,6 +268,24 @@ describe('cupoDeMesas · noches al azar contra fuerza bruta', () => {
     }
   })
 
+  it('dos mesas iguales que nadie tiene puestas contestan lo mismo: la lista del personal no enseña una sí y su gemela no', () => {
+    let comparadas = 0
+    for (let k = 0; k < 40; k++) {
+      const reservas = noche(24, 0.15)
+      const queda = cupoDeMesas(SALON, reservas)
+      for (const capacity of [2, 4]) {
+        const iguales = SALON.filter(m => m.capacity === capacity && !reservas.some(r => r.mesa === m.id))
+        if (iguales.length < 2) continue
+        for (let i = 0; i < 16; i++) {
+          const dicen = iguales.map(m => queda({ id: 'zz', inicio: cuarto(i), fin: cuarto(i) + 90 * MIN, personas: 2, mesa: m.id }))
+          expect(new Set(dicen).size).toBe(1)
+          comparadas++
+        }
+      }
+    }
+    expect(comparadas).toBeGreaterThan(300)
+  })
+
   it('la misma respuesta sin importar el orden en que llegan las filas', () => {
     for (let k = 0; k < 60; k++) {
       // La mitad de las noches, con RECEPCIÓN pasada: ahí también tiene que contestar igual
@@ -287,4 +305,23 @@ describe('cupoDeMesas · noches al azar contra fuerza bruta', () => {
       ).toEqual(respuestas(reservas, SALON))
     }
   })
+})
+
+// Auditoría del código r1 #6: el panel y el POS preguntan mesa por mesa y hora por hora, y mientras tanto el SERVIDOR no atiende a nadie más.
+it('la lista del personal en un salón de 60 mesas lleno no repite la cuenta por cada mesa (mide trabajo, no tiempo)', () => {
+  let lecturas = 0
+  const salon = Array.from({ length: 60 }, (_, i) => ({
+    id: `m${String(i).padStart(2, '0')}`,
+    get capacity() {
+      lecturas++
+      return [2, 4, 4, 6][i % 4]
+    },
+  }))
+  const reservas = ['18:00', '20:00', '22:00'].flatMap(hora => salon.map(m => h(hora, m.capacity, {}, 120)))
+  const queda = cupoDeMesas(salon, reservas)
+  lecturas = 0
+  const horas = ['17:00', '17:30', '18:00', '18:30', '19:00', '19:30', '20:00', '20:30', '21:00', '21:30', '22:00', '22:30']
+  const libres = horas.flatMap(x => salon.filter(m => queda({ ...h(x, 2, {}, 60), mesa: m.id })))
+  expect(libres).toHaveLength(60) // sólo a las 17:00
+  expect(lecturas).toBeLessThan(400_000) // antes: 1,633,500
 })

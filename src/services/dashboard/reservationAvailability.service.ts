@@ -14,7 +14,7 @@ import {
   resolveBufferAfterMin,
   resolveCanonicalAppointmentDuration,
 } from '../reservation/resolveAppointmentWindow'
-import { leerSalon, mesaLibre, quedaLugar, recibeMesas } from '../reservation/salonDeMesas'
+import { esDeMesa, leerSalon, mesaLibre, quedaLugar, recibeMesas } from '../reservation/salonDeMesas'
 
 // ==========================================
 // AVAILABILITY ENGINE — Slot calculation + conflict detection
@@ -308,11 +308,11 @@ export async function getAvailableSlots(
         }),
   ])
 
-  // hz:dfe25992:D22: sin servicio, en un giro que recibe mesas, se pregunta por una MESA. Una reserva en línea no trae mesa puesta, así que
-  // «libre» no es «nadie la tiene puesta» sino «se le puede dar sin quitársela a nadie».
+  // hz:dfe25992:D22: en un giro que recibe mesas, lo que no es una cita, clase o evento suyo pregunta por una MESA. Una reserva en línea no
+  // trae mesa puesta, así que «libre» no es «nadie la tiene puesta» sino «se le puede dar sin quitársela a nadie».
   const deMesa =
-    requestedProductIds.length === 0 &&
-    recibeMesas((await prisma.venue.findUnique({ where: { id: venueId }, select: { type: true } }))?.type)
+    recibeMesas((await prisma.venue.findUnique({ where: { id: venueId }, select: { type: true } }))?.type) &&
+    (await esDeMesa(prisma, venueId, requestedProductIds))
   const salon = deMesa
     ? await leerSalon(prisma, { venueId, timezone: venueTimezone, fecha: dateStr, sinContar: options.excludeReservationId })
     : null
@@ -338,7 +338,7 @@ export async function getAvailableSlots(
   // ClassSession.capacity, so we skip the lookup for them (and explicitly
   // filter classSessionId:null in case a future feature adds class-side
   // holds — those should not bleed into appointment availability).
-  const isAppointment = productType === 'APPOINTMENTS_SERVICE'
+  const isAppointment = productType === 'APPOINTMENTS_SERVICE' && !deMesa
   const activeHolds =
     isAppointment || staffAware
       ? await prisma.slotHold.findMany({
