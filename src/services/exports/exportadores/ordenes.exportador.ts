@@ -5,6 +5,7 @@ import { countOrdersForExportHasta, fetchOrdersExportPage, type OrderFilters } f
 import { beneficiarioDeLaVenta } from '@/services/shared/beneficiarioDeLaVenta'
 import type { BusinessCategory } from '@/utils/businessCategory'
 import { categoryOfVenueType } from '@/utils/venueTypeCategory'
+import { fechaEnElArchivo } from '../horaDelNegocio'
 import { construirWhereKeyset, fecha, lista, str } from './comun'
 import type { Exportador } from './types'
 
@@ -55,10 +56,10 @@ const NOMBRE_DEL_ESTATUS: Record<string, string> = {
 
 // Mismo registro que el GET viejo (`order.dashboard.controller.ts`, `exportOrdersData`); ahora vive aquí y el controller lo importa.
 export const ORDENES_COLUMNAS: ExportColumnDef<FilaOrden>[] = [
-  { id: 'createdAt', label: 'Fecha', value: r => r.createdAt?.toISOString() ?? '' },
+  { id: 'createdAt', label: 'Fecha', value: r => fechaEnElArchivo(r.createdAt, r.zona), pdfAncho: 1.5 },
   { id: 'orderId', label: 'ID', value: r => r.id },
   { id: 'orderNumber', label: 'Folio', value: r => r.orderNumber ?? '' },
-  { id: 'type', label: 'Tipo', value: nombreDelTipo },
+  { id: 'type', label: 'Tipo', value: nombreDelTipo, pdfAncho: 1.2 },
   { id: 'customerName', label: 'Cliente', value: nombreParaExportar },
   { id: 'tableName', label: 'Mesa', value: r => r.table?.number ?? '' },
   {
