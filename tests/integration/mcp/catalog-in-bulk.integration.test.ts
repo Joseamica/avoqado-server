@@ -467,24 +467,45 @@ describe('productos con la IA: manda la casilla del menú', () => {
     }
   })
 
-  test('🔴 con la casilla del menú apagada, tampoco con la IA, aunque el puesto conserve guardado `products:*`', async () => {
+  // El rechazo llega como texto («Missing permission …»), no como JSON: la ayuda truena al leerlo. El nombre exacto lo fijan las unitarias.
+  const nadaPasa = async (c: Awaited<ReturnType<typeof conPuesto>>) => {
     const a = await producto({ sku: 'LATTE', gtin: '8445000000109', price: 65 })
-    const c = await conPuesto('MANAGER', ['menu:read', 'products:create', 'products:update'])
     try {
       for (const [tool, args] of [
         ['set_prices_by_code', { items: [{ code: 'LATTE', price: 75 }] }],
         ['create_products', { items: [{ name: 'Moka', price: 80, category: 'Vestidos' }] }],
         ['set_menu_item_price', { name: 'Prenda LATTE', price: 75 }],
         ['set_menu_item_active', { name: 'Prenda LATTE', active: false }],
+        ['set_product_iva', { name: 'Prenda LATTE', iva: 'IVA_0' }],
         ['create_product', { name: 'Moka', price: 80, type: 'product', category: 'Vestidos' }],
       ] as const) {
-        // El rechazo llega como texto («Missing permission …»), no como JSON: la ayuda truena al leerlo. El nombre exacto lo fijan las unitarias.
         await expect(c.call(tool, { venueId, ...args })).rejects.toThrow('Missing pe')
       }
       expect(await precioDe(a.id)).toBe('65')
       expect(await prisma.product.count({ where: { venueId } })).toBe(1)
     } finally {
       await c.close()
+    }
+  }
+
+  test.each([[['products:create', 'products:update']], [['products:*']]])(
+    '🔴 con la casilla del menú apagada, tampoco con la IA, aunque el puesto conserve guardado %j',
+    async guardados => nadaPasa(await conPuesto('MANAGER', ['menu:read', ...guardados])),
+  )
+
+  test('🔴 marca blanca sin la función del menú: el gerente de fábrica tampoco (auditoría r2 #1)', async () => {
+    const modulo = await prisma.module.upsert({
+      where: { code: 'WHITE_LABEL_DASHBOARD' },
+      update: {},
+      create: { code: 'WHITE_LABEL_DASHBOARD', name: 'Marca blanca', defaultConfig: {} },
+    })
+    await prisma.venueModule.create({
+      data: { venueId, moduleId: modulo.id, enabled: true, enabledBy: staffId, config: { enabledFeatures: [] } },
+    })
+    try {
+      await nadaPasa(await conPuesto('MANAGER'))
+    } finally {
+      await prisma.venueModule.deleteMany({ where: { venueId } })
     }
   })
 })
