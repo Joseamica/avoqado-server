@@ -7,6 +7,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { configureToolCatalog } from '@/mcp/catalog'
+import { issueConfirmation } from '@/mcp/confirmation'
 import type { McpProfile } from '@/mcp/directory/catalog'
 import { ScopeError } from '@/mcp/errors'
 import { instrumentTools } from '@/mcp/instrument'
@@ -409,6 +410,15 @@ describe('lo que contesta una confirmación repetida', () => {
       },
     ],
     ['devuelve un error interno', () => text({ ok: false, error: 'Invalid `prisma.order.update()` invocation' })],
+    [
+      'devuelve que la transacción se cerró',
+      () =>
+        text({
+          ok: false,
+          countId: 'c1',
+          error: 'Transaction API error: Transaction already closed: A commit cannot be executed on an expired transaction.',
+        }),
+    ],
   ])('truena después de empezar (%s): no se sabe si quedó, y no la repite', async (_como, hacer) => {
     const { hechas, registrar } = deMentira(hacer)
     const llamar = await conectar([registrar])
@@ -416,7 +426,9 @@ describe('lo que contesta una confirmación repetida', () => {
     const p = await llamar('create_position', pedido)
     const primera = await confirmar(llamar, 'create_position', p)
     expect(JSON.stringify(primera)).toContain('error interno de Avoqado')
-    expect(await confirmar(llamar, 'create_position', p)).toMatchObject({ ok: false, outcomeUnknown: true })
+    const repetida = await confirmar(llamar, 'create_position', p)
+    expect(repetida).toMatchObject({ ok: false, outcomeUnknown: true, ...(primera.countId && { countId: primera.countId }) })
+    expect(JSON.stringify(repetida)).not.toMatch(/prisma|Transaction/)
     expect(hechas).toHaveLength(1)
     expect((await llamar('create_position', pedido)).avisoDeRepeticion).toContain('no se supo si quedó')
   })
@@ -438,20 +450,68 @@ describe('lo que contesta una confirmación repetida', () => {
     const p = await llamar('create_position', pedido)
     expect(JSON.stringify(await confirmar(llamar, 'create_position', p))).toContain(motivo)
     rechaza = false
-    // Venza o no, el motivo se cuenta como el de AQUEL intento, no como si describiera hoy.
+    // Venza o no, contesta lo de AQUEL intento, y lo dice: no describe cómo está hoy.
     const repetida = {
       ok: false,
       alreadyConfirmed: true,
-      error: `Esta confirmación ya se intentó, no se completó y no se intentó otra vez. El motivo en ese intento fue: «${motivo}» Si ya cambió, pide otra vista previa.`,
+      error: motivo,
+      avisoDeRepeticion: expect.stringMatching(/contestó la primera vez.*no se intentó otra vez.*otra vista previa/),
     }
-    expect(await confirmar(llamar, 'create_position', p)).toEqual(repetida)
-    expect(await masTarde(11, () => confirmar(llamar, 'create_position', p))).toEqual(repetida)
+    expect(await confirmar(llamar, 'create_position', p)).toMatchObject(repetida)
+    expect(await masTarde(11, () => confirmar(llamar, 'create_position', p))).toMatchObject(repetida)
     expect(hechas).toHaveLength(1)
 
     const otra = await llamar('create_position', pedido)
     expect(otra).not.toHaveProperty('avisoDeRepeticion')
     expect(await confirmar(llamar, 'create_position', otra)).toEqual({ ok: true })
     expect(hechas).toHaveLength(2)
+  })
+
+  // Codex r1 #4 y #5: guardó una parte, o no sabe: el folio, lo que falta y la advertencia no se pierden al repetir.
+  it.each([
+    ['guardó una parte', { ok: false, countId: 'c1', aplicados: 1, error: 'Falló', message: 'No vuelvas a cargar la lista.' }, false],
+    ['no pudo leer cómo quedó', { ok: true, countId: 'c1', outcomeUnknown: true, message: 'Revísalo en el POS.' }, true],
+    ['la terminal no contestó', { ok: false, status: 'timeout', requestId: 'r1', error: 'La terminal no respondió' }, true],
+  ])('%s: al repetir contesta todo lo de la primera vez', async (_que, primera, sinSaber) => {
+    const { hechas, registrar } = deMentira(() => text(primera))
+    const llamar = await conectar([registrar])
+    const pedido = { venueId, nota: nota() }
+    const p = await llamar('create_position', pedido)
+    expect(await confirmar(llamar, 'create_position', p)).toEqual(primera)
+    const repetida = await confirmar(llamar, 'create_position', p)
+    expect(repetida).toMatchObject({ ...primera, alreadyConfirmed: true })
+    expect(repetida.avisoDeRepeticion).toContain(sinSaber ? 'No se sabe si este cambio quedó' : 'contestó la primera vez')
+    expect(hechas).toHaveLength(1)
+    const otra = await llamar('create_position', pedido)
+    if (sinSaber) expect(otra.avisoDeRepeticion).toContain('no se supo si quedó')
+  })
+
+  it('la cajera que registró cómo devolver el efectivo recibe otra vez «no se lo den otra vez» (Codex r1 #3)', async () => {
+    const aviso = 'Revisen si ya se le entregó el dinero: no se lo den otra vez.'
+    for (const tool of ['online_order_card_refund_resolve', 'resolve_payment_link_card_refund']) {
+      const { hechas, registrar } = deMentira(
+        () => text(hechas.length > 1 ? { ok: true, replay: true, message: aviso } : { ok: true, replay: false }),
+        () => null,
+        tool,
+      )
+      const llamar = await conectar([registrar])
+      const p = await llamar(tool, { venueId, nota: nota() })
+      expect(await confirmar(llamar, tool, p)).toEqual({ ok: true, replay: false })
+      expect(await confirmar(llamar, tool, p)).toEqual({ ok: true, replay: true, message: aviso })
+    }
+  })
+
+  it('una confirmación de antes de publicar esto pudo aplicarse sin recibo: no se aplica, se dice que no se sabe (Codex r1 #1)', async () => {
+    const { hechas, registrar } = deMentira(() => text({ ok: true }))
+    const llamar = await conectar([registrar])
+    const p = await llamar('create_position', { venueId, nota: nota() })
+    const vieja = issueConfirmation({ staffId, activeOrg: venueId } as McpScope, 'create_position', p.confirmationArguments)
+    expect(await confirmar(llamar, 'create_position', { ...p, confirmationToken: vieja })).toMatchObject({
+      ok: false,
+      outcomeUnknown: true,
+      error: expect.stringContaining('No se sabe si este cambio quedó. Revísalo'),
+    })
+    expect(hechas).toHaveLength(0)
   })
 
   it('vencida: contesta lo que ya se hizo y nunca empieza nada', async () => {
@@ -521,10 +581,10 @@ describe('lo que contesta una confirmación repetida', () => {
   })
 
   it('una respuesta enorme no se guarda, pero repetir sigue diciendo que ya se hizo', async () => {
-    const { hechas, registrar } = deMentira(() => text({ ok: true, lista: 'x'.repeat(70_000) }))
+    const { hechas, registrar } = deMentira(() => text({ ok: true, lista: 'x'.repeat(600_000) }))
     const llamar = await conectar([registrar])
     const p = await llamar('create_position', { venueId, nota: nota() })
-    expect((await confirmar(llamar, 'create_position', p)).lista).toHaveLength(70_000)
+    expect((await confirmar(llamar, 'create_position', p)).lista).toHaveLength(600_000)
     expect((await recibos())[0]).toMatchObject({ outcome: 'ok', response: null })
     expect(await confirmar(llamar, 'create_position', p)).toEqual({
       ok: true,
@@ -543,6 +603,16 @@ describe('lo que contesta una confirmación repetida', () => {
     const p = await llamar('create_position', { venueId, nota: nota() })
     expect(await confirmar(llamar, 'create_position', p)).toEqual({ ok: true, folio: 'B2' })
     expect(hechas).toHaveLength(1)
+
+    // La fila sigue y lo que falla es guardar su respuesta: al repetir no se sabe, y no se aplica otra vez.
+    const falla = jest.spyOn(prisma.mcpConfirmationReceipt, 'update').mockRejectedValueOnce(new Error('sin conexión'))
+    const otra = deMentira(() => text({ ok: true }))
+    const conOtra = await conectar([otra.registrar])
+    const q = await conOtra('create_position', { venueId, nota: nota() })
+    expect(await confirmar(conOtra, 'create_position', q)).toEqual({ ok: true })
+    falla.mockRestore()
+    expect(await masTarde(3, () => confirmar(conOtra, 'create_position', q))).toMatchObject({ ok: false, outcomeUnknown: true })
+    expect(otra.hechas).toHaveLength(1)
   })
 
   it('si el cliente cuelga cuando ya se aplicó, queda como hecho; si cuelga antes de escribir, queda claro que no se completó', async () => {
@@ -583,7 +653,7 @@ describe('lo que contesta una confirmación repetida', () => {
     expect(await confirmar(await conectar([cortada.registrar]), 'create_position', q)).toMatchObject({
       ok: false,
       alreadyConfirmed: true,
-      error: expect.stringContaining('pide otra vista previa'),
+      avisoDeRepeticion: expect.stringContaining('no se intentó otra vez'),
     })
     expect(cortada.hechas).toHaveLength(1)
   })
@@ -621,7 +691,7 @@ describe('perdió la respuesta y pide otra vista previa', () => {
 
     const otra = await llamar('create_position', pedido)
     expect(otra.avisoDeRepeticion).toBe(
-      'Este mismo cambio ya se hizo hace 1 min con el asistente. Díselo a la persona: sólo si quiere hacerlo OTRA vez se confirma de nuevo.',
+      'Un cambio pedido con estos mismos datos ya se confirmó hace 1 min con el asistente. Díselo a la persona: sólo si quiere hacerlo OTRA vez se confirma de nuevo.',
     )
     expect(otra.confirmationInstruction).toContain(otra.avisoDeRepeticion)
     expect((await masTarde(180, () => llamar('create_position', pedido))).avisoDeRepeticion).toContain('hace 3 h')
@@ -638,15 +708,16 @@ describe('perdió la respuesta y pide otra vista previa', () => {
     expect(hechas).toHaveLength(2)
   })
 
-  it('con una herramienta de verdad, aunque su vista previa cambie al aplicarse; las existencias no avisan aquí', async () => {
+  it('con una herramienta de verdad, aunque su vista previa cambie al aplicarse o se escriba con otras mayúsculas; las existencias también', async () => {
     const { firstName } = await clienta(5)
     const puntos = { venueId, search: firstName, points: 10, reason: 'compensación' }
     await confirmar(asistente, 'adjust_loyalty_points', await asistente('adjust_loyalty_points', puntos))
-    expect((await asistente('adjust_loyalty_points', puntos)).avisoDeRepeticion).toContain('ya se hizo hace 1 min')
+    for (const search of [firstName, ` ${(firstName as string).toUpperCase()} `])
+      expect((await asistente('adjust_loyalty_points', { ...puntos, search })).avisoDeRepeticion).toContain('ya se confirmó hace 1 min')
 
     const { name } = await producto()
     const existencia = { venueId, name, delta: 10 }
     await confirmar(asistente, 'adjust_stock', await asistente('adjust_stock', existencia))
-    expect(await asistente('adjust_stock', existencia)).not.toHaveProperty('avisoDeRepeticion')
+    expect((await asistente('adjust_stock', existencia)).avisoDeRepeticion).toContain('ya se confirmó hace 1 min')
   })
 })

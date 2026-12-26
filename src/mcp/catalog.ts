@@ -561,11 +561,14 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
 const CONTESTAN_SU_RECIBO = new Set(['redeem_loyalty_on_check'])
 
 /**
- * Con uno de estos campos en la confirmación, la herramienta reconoce la repetición por su cuenta (la base guarda esa llave con lo hecho) y
- * conserva su comportamiento y sus mensajes. Sin ninguno, la confirmación se aplica una vez con `aplicarUnaVez` (hz:39ee10e9:D4).
+ * Quien reconoce la repetición por su cuenta conserva su comportamiento y sus mensajes; las demás se aplican una vez con `aplicarUnaVez`
+ * (hz:39ee10e9:D4). La reconocen las que confirman con uno de estos campos (la base guarda esa llave con lo hecho) y las dos que registran
+ * cómo se devolvió el dinero, que al repetir dicen «no se lo den otra vez» (Codex r1 #3).
  */
 const LLAVES_PROPIAS = ['idempotencyKey', 'clientKey', 'creationKey']
-const traeSuLlave = (args: Record<string, unknown>) => LLAVES_PROPIAS.some(llave => args[llave] != null)
+const RECONOCEN_POR_ESTADO = new Set(['online_order_card_refund_resolve', 'resolve_payment_link_card_refund'])
+const reconoceLaRepeticion = (tool: string, args: Record<string, unknown>) =>
+  RECONOCEN_POR_ESTADO.has(tool) || LLAVES_PROPIAS.some(llave => args[llave] != null)
 
 /** Campos de concurrencia cuyo `null` es un valor visto (p. ej. `adjust_stamps` sin cartilla): se atan aunque valgan null. */
 const NULLABLE_CONFIRMATION_FIELDS = new Set(['expectedStampCardId'])
@@ -680,7 +683,7 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
                 'Solicita una vista previa vigente llamando sin confirm:true. Muéstrala al usuario y pide confirmar la operación antes de ejecutar.',
             }),
           )
-        if (input.confirm === true && !traeSuLlave(intent)) {
+        if (input.confirm === true && !reconoceLaRepeticion(name, intent)) {
           if (!vigente && !vencida) return pideOtraVistaPrevia()
           const unaVez = await aplicarUnaVez({ token: confirmationToken, scope, tool: name, vigente }, async () =>
             structureToolResult(await run(input, ...args.slice(1))),
@@ -700,7 +703,8 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
         const cambio = huellaDelCambio(scope, name, intent)
         const noAplico =
           input.confirm !== true && result.structuredContent.status !== 'success' && data !== null && typeof data === 'object'
-        const avisoDeRepeticion = noAplico && !traeSuLlave({ ...data, ...intent }) ? await avisoDeCambioRepetido(scope, name, cambio) : null
+        const avisoDeRepeticion =
+          noAplico && !reconoceLaRepeticion(name, { ...data, ...intent }) ? await avisoDeCambioRepetido(scope, cambio) : null
         if (data?.requiresConfirmation === true && input.confirm !== true) {
           // Existing previews can supply concurrency fields that were unknown on the first call.
           // Bind those exact values as well, rather than invalidating an otherwise correct confirmation.
