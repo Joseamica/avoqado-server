@@ -6654,7 +6654,10 @@ export async function publishMergedOrders(
   })
 }
 
-/** `motivo`: por qué se juntaron sin que nadie lo pidiera (`juntarLoQueNoVioElCobro`), para la bitácora. */
+/**
+ * `motivo`: por qué se juntaron sin que nadie lo pidiera (`juntarLoQueNoVioElCobro`), para la bitácora. `dentroDeLaTx`: lo que tiene que
+ * quedar escrito junto con la unión; si falla, no se juntan.
+ */
 export async function mergeOrders(
   venueId: string,
   targetOrderId: string,
@@ -6662,11 +6665,16 @@ export async function mergeOrders(
   staffId?: string,
   unir?: PedidoDeUnir,
   motivo?: string,
+  dentroDeLaTx?: (tx: TxConReintento) => Promise<unknown>,
 ) {
-  const result = await withDeadlockRetry(tx => mergeOrdersInTransaction(tx, venueId, targetOrderId, sourceOrderId, staffId, unir), {
-    etiqueta: 'mergeOrders',
-    ...ORDER_LOCK_WAIT_BUDGET,
-  })
+  const result = await withDeadlockRetry(
+    async tx => {
+      const union = await mergeOrdersInTransaction(tx, venueId, targetOrderId, sourceOrderId, staffId, unir)
+      await dentroDeLaTx?.(tx)
+      return union
+    },
+    { etiqueta: 'mergeOrders', ...ORDER_LOCK_WAIT_BUDGET },
+  )
   await publishMergedOrders(venueId, result, staffId, motivo)
   return result.data
 }

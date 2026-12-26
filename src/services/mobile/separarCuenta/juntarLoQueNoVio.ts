@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client'
 import logger from '@/config/logger'
+import { abrirCasos, CATEGORIA_UNION_POR_IMPORTE, type CasoNuevo } from '@/services/moneyCases/abrirCasos'
 import { aCentavos } from '@/services/shared/repartoDescuento'
 import prisma from '@/utils/prismaClient'
 import { terminalIdentityKey } from '@/utils/terminalSerial'
@@ -28,6 +29,8 @@ export class SeSeparoLaCuenta extends Error {}
 
 /** ponytail: separaciones de una cuenta que se revisan (en la vida real son 1 o 2); las de más atrás se quedan como están. */
 const SEPARACIONES_MAX = 10
+/** Los productos que enseña el caso de una unión por importe. */
+const PRODUCTOS_DEL_CASO = 30
 
 const noCabe = (vio: LoQueVio, debe: Prisma.Decimal | null) => debe != null && vio.cents > aCentavos(debe) + 1
 const susSeparaciones = (venueId: string, orderId: string) => ({ venueId, sourceOrderId: orderId, deshechaAt: null })
@@ -118,7 +121,12 @@ export async function juntarLoQueNoVioElCobro(
       mergedIntoOrderId: null,
       status: { notIn: ['CANCELLED', 'DELETED'] },
     },
-    select: { id: true },
+    select: {
+      id: true,
+      orderNumber: true,
+      total: true,
+      items: { select: { productName: true, quantity: true }, orderBy: { createdAt: 'asc' }, take: PRODUCTOS_DEL_CASO },
+    },
     take: SEPARACIONES_MAX,
   })
   const suyas = await lasDeEseAparato(
@@ -130,16 +138,19 @@ export async function juntarLoQueNoVioElCobro(
   const deLaMasNueva = separaciones.filter(({ newOrderId }) => vivas.some(({ id }) => id === newOrderId))
   const hoy = await prisma.order.findUniqueOrThrow({
     where: { id: orderId, venueId },
-    select: { total: true, items: { select: { createdAt: true }, orderBy: { createdAt: 'desc' }, take: 1 } },
+    select: { orderNumber: true, total: true, items: { select: { createdAt: true }, orderBy: { createdAt: 'desc' }, take: 1 } },
   })
   const pidieronAlgoDespues = (s: (typeof separaciones)[number]) => hoy.items.some(i => i.createdAt > s.createdAt)
   const vio = (cents: number) => Math.abs(cents - loQueVio.cents) <= 1
   // Una separada con internet no dice de qué aparato es. Con una ronda rechazada en medio, que el importe sea justo el de antes puede ser
   // casualidad ($60 separados y $60 rechazados): no se toca nada y queda con su caso.
-  const noEntro = await ultimaRondaQueNoEntro(venueId, loQueVio.aparato, separaciones.at(-1)?.createdAt, [
-    orderId,
-    ...separaciones.map(s => s.newOrderId),
-  ])
+  const adivina = loQueVio.version === undefined
+  const noEntro = adivina
+    ? await ultimaRondaQueNoEntro(venueId, loQueVio.aparato, separaciones.at(-1)?.createdAt, [
+        orderId,
+        ...separaciones.map(s => s.newOrderId),
+      ])
+    : null
   const leRechazaronAlgoDespues = (s: (typeof separaciones)[number]) =>
     noEntro != null && noEntro.getTime() >= s.createdAt.getTime() - MARGEN_DE_LA_RONDA_MS
 
@@ -161,6 +172,31 @@ export async function juntarLoQueNoVioElCobro(
     if (noLaConocia) cuantas = i + 1
   })
 
+  // Sin la versión se junta sólo porque el importe coincide, y hay rondas rechazadas que no se alcanzan a ver: siempre queda un caso para que
+  // alguien lo coteje, escrito junto con la unión (founder, 26-dic: docs/audit/2026-12-26-hora-de-separar/direccion.md).
+  const casoDeLaDuda = (s: (typeof separaciones)[number]): CasoNuevo => {
+    const separada = vivas.find(({ id }) => id === s.newOrderId)!
+    const total = separada.total.toFixed(2)
+    return {
+      category: CATEGORIA_UNION_POR_IMPORTE,
+      key: `union-por-importe:${s.id}`,
+      venueId,
+      amount: total,
+      expectedState: { orderId, orderNumber: hoy.orderNumber, total: hoy.total.toFixed(2) },
+      observedState: {
+        motivo:
+          'La caja cobró sin internet y no dijo qué cuenta vio. Su importe coincide con la cuenta de antes de separarla y por eso se juntaron. ' +
+          'Compara el ticket y las operaciones por revisar de ese aparato: si no cobró estos productos, falta cobrarlos.',
+        importeDeLaCaja: (loQueVio.cents / 100).toFixed(2),
+        cuentaSeparada: separada.orderNumber,
+        cuentaSeparadaId: s.newOrderId,
+        totalSeparado: total,
+        productos: separada.items.map(i => `${i.quantity} × ${i.productName ?? 'Producto'}`).join(', '),
+        aparato: loQueVio.aparato ?? null,
+      },
+    }
+  }
+
   for (const s of deLaMasNueva.slice(0, cuantas).filter(s => !esSuya(s))) {
     const { remainingBalance } = await prisma.order.findUniqueOrThrow({
       where: { id: orderId, venueId },
@@ -168,7 +204,15 @@ export async function juntarLoQueNoVioElCobro(
     })
     if (!noCabe(loQueVio, remainingBalance)) break
     const juntar = (deshacerSeparacion?: true) =>
-      mergeOrders(venueId, orderId, s.newOrderId, staffId, { porCuenta: true, deshacerSeparacion }, 'COBRARON_LA_CUENTA_COMPLETA')
+      mergeOrders(
+        venueId,
+        orderId,
+        s.newOrderId,
+        staffId,
+        { porCuenta: true, deshacerSeparacion },
+        'COBRARON_LA_CUENTA_COMPLETA',
+        adivina ? tx => abrirCasos(tx, [casoDeLaDuda(s)]) : undefined,
+      )
     try {
       await juntar(true).catch(error => {
         if (error?.code !== 'SEPARACION_CAMBIO') throw error

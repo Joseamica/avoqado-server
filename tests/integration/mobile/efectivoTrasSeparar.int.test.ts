@@ -24,6 +24,7 @@ import {
   payCashOrder,
   splitOrderItems,
 } from '@/services/mobile/order.mobile.service'
+import * as casosDeDinero from '@/services/moneyCases/abrirCasos'
 import { itemsSinResolver } from '@/services/mobile/separarCuenta/separarEnLaCola'
 import { processIntents, type SyncIntentAck, type SyncIntentInput } from '@/services/mobile/sync.mobile.service'
 import { CUENTA_CON_COBRO_SIN_SEPARAR } from '@/services/shared/cuentaConAbono'
@@ -106,15 +107,19 @@ async function vigilar(...mesas: Mesa[]) {
   }
   throw new Error('El vigilante corrió 5 veces y no apareció ningún caso de dinero de estos negocios')
 }
-/** Ningún caso de dinero, de ninguna categoría. Corre junto con otra mesa a la que sí le sobra dinero: así se sabe que ya les tocó. */
-async function esperarSinCasos(...mesas: Mesa[]) {
+/** El vigilante ya pasó por los negocios de antes: corre junto con otra mesa a la que sí le sobra dinero, hasta que le toca. */
+async function yaPasoElVigilante() {
   const conDeMas = await mesa()
   await subir(
     conDeMas,
     [24_750, 100].map(amountCents => intento('PAY_CASH', { orderId: conDeMas.orderId, amountCents })),
   )
-  await vigilar(...mesas, conDeMas)
+  await vigilar(conDeMas)
   expect(await casos(conDeMas)).toHaveLength(1)
+}
+/** Ningún caso de dinero, de ninguna categoría. */
+async function esperarSinCasos(...mesas: Mesa[]) {
+  await yaPasoElVigilante()
   for (const m of mesas) expect(await casos(m)).toEqual([])
 }
 
@@ -1217,6 +1222,17 @@ describe('Cobraron la cuenta completa sin saber que otro aparato ya la había se
       .map(l => [l.entityId, (l.data as { motivo?: string }).motivo])
   const POR_ESTO = 'COBRARON_LA_CUENTA_COMPLETA'
   const version = async (m: Mesa) => (await dinero(m.orderId)).version
+  /** Los casos que deja juntar sin saber: `[categoría, pesos, llave]`. */
+  const dudas = async (m: Mesa) => (await casos(m)).map(c => [c.category, c.amount?.toFixed(2), c.stripeEventId])
+  const duda = async (nueva: string, pesos: string) => {
+    const { id } = await prisma.separacionDeCuenta.findUniqueOrThrow({ where: { newOrderId: nueva }, select: { id: true } })
+    return ['SPLIT_MERGED_BY_AMOUNT', pesos, `union-por-importe:${id}`]
+  }
+  /** El caso de haber juntado sin saber y ninguno más: el vigilante no encuentra dinero de más ni de menos. */
+  const soloLaDuda = async (m: Mesa, nueva: string) => {
+    await yaPasoElVigilante()
+    expect(await dudas(m)).toEqual([await duda(nueva, '128.70')])
+  }
 
   it.each(COLAS)(
     'la separación sigue intacta: «Mesa 4» queda pagada exacta y nadie vuelve a pedir lo de «Mesa 4 - 2» (%s)',
@@ -1231,9 +1247,67 @@ describe('Cobraron la cuenta completa sin saber que otro aparato ya la había se
       expect([await quedo(m.orderId), await quedo(nueva)]).toEqual([pagada(247.5), 'juntada'])
       expect((await prisma.separacionDeCuenta.findUniqueOrThrow({ where: { newOrderId: nueva } })).deshechaAt).not.toBeNull()
       expect(motivos(m)).toEqual([[m.orderId, POR_ESTO]])
-      await esperarSinCasos(m)
+      await soloLaDuda(m, nueva)
     },
   )
+
+  describe('juntar sólo porque el importe coincide siempre deja un caso de dinero (founder, 26-dic)', () => {
+    it.each(COLAS)('uno por separación, y el reenvío no lo repite (%s)', async (_c, paga) => {
+      const m = await mesa()
+      const nuevas = [await llevarse(m, m.refresco), await llevarse(m, m.pozole)]
+      const id = randomUUID()
+      await paga(m, 24_750, {}, { id })
+      await paga(m, 24_750, {}, { id })
+      expect(await Promise.all(nuevas.map(quedo))).toEqual(['juntada', 'juntada'])
+      expect((await dudas(m)).sort()).toEqual([await duda(nuevas[0], '39.60'), await duda(nuevas[1], '89.10')].sort())
+    })
+
+    it.each(COLAS)('quien manda la versión que vio no adivina: junta y no deja caso (%s)', async (_c, paga) => {
+      const m = await mesa()
+      const versionVista = await version(m)
+      const nueva = await separarDirecto(m)
+      await paga(m, 24_750, { versionVista })
+      expect([await quedo(m.orderId), await quedo(nueva)]).toEqual([pagada(247.5), 'juntada'])
+      expect(await dudas(m)).toEqual([])
+    })
+
+    it.each(COLAS)('si el caso no se puede abrir, no se junta y el cobro entra igual (%s)', async (_c, paga) => {
+      const m = await mesa()
+      const nueva = await separarDirecto(m)
+      const falla = jest.spyOn(casosDeDinero, 'abrirCasos').mockRejectedValueOnce(new Error('la base no contestó'))
+      await paga(m, 24_750)
+      expect(falla).toHaveBeenCalledTimes(1)
+      expect(await cobros(m)).toEqual([[m.orderId, 247.5]])
+      expect([await quedo(m.orderId), await quedo(nueva)]).toEqual([{ vale: 118.8, cobrado: 247.5, pide: 0 }, sinCobrar(128.7)])
+      expect(await dudas(m)).toEqual([])
+      await vigilar(m)
+      expect((await casos(m)).map(c => [c.category, c.amount?.toFixed(2)])).toEqual([['WATCHDOG_OVERPAYMENT', '128.70']])
+    })
+
+    it.each(COLAS)('cambiaron la separada: se funde entera y el caso lleva lo que hoy vale (%s)', async (_c, paga) => {
+      const m = await mesa()
+      const nueva = await separarDirecto(m)
+      await prisma.orderItem.updateMany({ where: { orderId: nueva }, data: { notes: 'sin hielo' } })
+      await paga(m, 24_750)
+      expect(await quedo(nueva)).toBe('juntada')
+      expect(await dudas(m)).toEqual([await duda(nueva, '128.70')])
+    })
+
+    it.each(COLAS)(
+      'la ronda que no entró ya no se ve (se apartó mucho antes de separar): junta mal, pero deja su caso (%s)',
+      async (_c, paga) => {
+        const m = await mesa()
+        const suya = intento('ADD_ITEMS', { orderId: m.orderId, items: [linea('Café', 35)] })
+        const createdAt = new Date(Date.now() - 180_000)
+        const fila = { venueId: m.venueId, deviceId: 'caja', staffId: m.staffId, type: 'ADD_ITEMS', idempotencyKey: suya.id, createdAt }
+        await prisma.posSyncIntent.create({ data: { ...fila, status: 'PROCESSING', origenOrderId: m.orderId } })
+        const nueva = await separarDirecto(m)
+        await paga(m, 24_750)
+        expect(await quedo(nueva)).toBe('juntada')
+        expect(await dudas(m)).toEqual([await duda(nueva, '128.70')])
+      },
+    )
+  })
 
   it('lo que a esa caja le rechazaron ANTES de la separación (más de un minuto) no estorba: se junta', async () => {
     const m = await mesa()
@@ -1271,7 +1345,7 @@ describe('Cobraron la cuenta completa sin saber que otro aparato ya la había se
     for (const expectedBalanceBeforeCents of [24_750, 16_500, 8_250]) await paga(m, 8_250, { expectedBalanceBeforeCents })
     expect(await cobros(m)).toEqual([82.5, 82.5, 82.5].map(pesos => [m.orderId, pesos]))
     expect([await quedo(m.orderId), await quedo(nueva)]).toEqual([pagada(247.5), 'juntada'])
-    await esperarSinCasos(m)
+    await soloLaDuda(m, nueva)
   })
 
   it.each(COLAS)('la caja agregó un Café antes de cobrar todo: ya no se puede deshacer, pero sí juntar (%s)', async (_c, paga) => {
@@ -1284,7 +1358,7 @@ describe('Cobraron la cuenta completa sin saber que otro aparato ya la había se
     expect(await cobros(m)).toEqual([[m.orderId, 282.15]])
     expect([await quedo(m.orderId), await quedo(nueva)]).toEqual([pagada(282.15), 'juntada'])
     expect(motivos(m)).toEqual([[m.orderId, POR_ESTO]])
-    await esperarSinCasos(m)
+    await soloLaDuda(m, nueva)
   })
 
   it.each(COLAS)('quien la separó pidió además un Café en «Mesa 4»: se junta y sólo falta el Café (%s)', async (_c, paga) => {
@@ -1393,7 +1467,8 @@ describe('Cobraron la cuenta completa sin saber que otro aparato ya la había se
       const m = await mesa()
       const nueva = await separarDirecto(m)
       await pidioAlgoQueYaNoExiste(m)
-      const deOtra = { venueId: m.venueId, deviceId: 'tableta-2', type: 'ADD_ITEMS', status: 'REJECTED' }
+      const createdAt = new Date(Date.now() + 1_000)
+      const deOtra = { venueId: m.venueId, deviceId: 'tableta-2', type: 'ADD_ITEMS', status: 'REJECTED', createdAt }
       await prisma.posSyncIntent.createMany({ data: Array.from({ length: 50 }, () => ({ ...deOtra, idempotencyKey: randomUUID() })) })
       await paga(m, 24_750, {}, { aparato: 'tableta-1' })
       await sigueSeparada(m, nueva, 247.5)
