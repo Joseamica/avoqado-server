@@ -99,6 +99,18 @@ it('🔴 lo que se confirma es lo que se enseñó: con otra hora, otro motivo, o
   expect(mockCorregir).not.toHaveBeenCalled()
 })
 
+it('🔴 una hora que pasó dos veces (la noche en que se atrasa el reloj) no se adivina: se corrige en el panel', async () => {
+  mockDescanso.mockResolvedValue({
+    startTime: new Date('2026-11-01T07:50:00.000Z'),
+    endTime: new Date('2026-11-01T09:40:00.000Z'),
+    updatedAt: VISTO,
+    timeEntry: { staff: { firstName: 'Raúl', lastName: 'Prueba' }, venue: { timezone: 'America/Tijuana' } },
+  })
+  const pide = montar()
+  expect(await pide({ ...pedido, end: '2026-11-01T01:30' })).toMatchObject({ ok: false, error: expect.stringContaining('dos veces') })
+  expect(await pide({ ...pedido, end: '2026-11-01T02:30' })).toMatchObject({ requiresConfirmation: true })
+})
+
 it('🔴 una conexión de sólo lectura no corrige', async () => {
   await expect(montar(['mcp:read'])({ ...pedido, confirm: true, revision: 'x' })).rejects.toThrow(/solo lectura/i)
   expect(mockCorregir).not.toHaveBeenCalled()

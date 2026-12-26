@@ -459,6 +459,15 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
         zone,
       )
       if ('error' in horas) return text({ ok: false, error: horas.error })
+      // La noche en que se atrasa el reloj, una hora pasa dos veces y la confirmación no las distingue: se corrige en el panel.
+      const doble = horas.fechas.find(d => d.getPossibleOffsets().length > 1)
+      if (doble) {
+        const hora = doble.toFormat('HH:mm')
+        return text({
+          ok: false,
+          error: `Esa noche las ${hora} pasaron dos veces (se atrasó el reloj). Corrígelo en el panel, en Asistencia.`,
+        })
+      }
       const inicio = start ? horas.fechas[0].toJSDate() : b.startTime
       const fin = end ? horas.fechas[horas.fechas.length - 1].toJSDate() : b.endTime
       if (!remove && !fin) return text({ ok: false, error: 'Ese descanso sigue sin terminar: di a qué hora terminó (end).' })
