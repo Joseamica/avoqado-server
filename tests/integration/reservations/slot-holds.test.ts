@@ -15,6 +15,7 @@ import { logAction } from '@/services/dashboard/activity-log.service'
 import { rescheduleReservation as publicRescheduleReservation } from '@/controllers/public/reservation.public.controller'
 import { createReservation, rescheduleAppointmentReservation, updateReservation } from '@/services/dashboard/reservation.dashboard.service'
 import { countAppointmentOccupancy } from '@/services/dashboard/reservationAvailability.service'
+import * as reservationSettingsService from '@/services/dashboard/reservationSettings.service'
 import { mintRescheduleAppointmentHold } from '@/services/reservation/appointmentSlotHold.service'
 import { sendReservationRescheduleWhatsApp } from '@/services/whatsapp.service'
 
@@ -478,9 +479,44 @@ describe('reschedule SlotHold PostgreSQL contract', () => {
       // La misma llave con otra hora no abre la puerta: ese apartado ya se gastó.
       expect(await confirm({ ...body, startsAt: futureWindow(5).startsAt.toISOString() })).toMatchObject({
         answer: undefined,
-        error: { statusCode: 409 },
+        error: { statusCode: 400, message: expect.stringMatching(/menos de 48 horas/) },
       })
       expect((await inspector.reservation.findUniqueOrThrow({ where: { id } })).startsAt).toEqual(target.startsAt)
+    })
+
+    // Codex r6: la copia leyó la hora de antes, la primera la movió y el plazo venció antes de que la copia lo revisara.
+    it('is answered even if the notice period runs out between the two copies, and a confirmation that did not move it is not', async () => {
+      await prisma.reservationSettings.update({ where: { venueId }, data: { minHoursBeforeCancel: 2 } })
+      const deadline = Date.now() + 1_500
+      const startsAt = new Date(deadline + 2 * 3_600_000)
+      const window = { startsAt, endsAt: new Date(startsAt.getTime() + 3_600_000) }
+      const [moved, late] = [await appointmentWithPhone(window), await appointmentWithPhone(window)]
+      const [target, other] = [futureWindow(27), futureWindow(28)]
+      const body = { startsAt: target.startsAt.toISOString(), holdId: (await mint(moved.id, target.startsAt)).id }
+      const lateBody = { startsAt: other.startsAt.toISOString(), holdId: (await mint(late.id, other.startsAt)).id }
+
+      const settings = reservationSettingsService.getReservationSettings
+      let copyHasRead!: () => void
+      const read = new Promise<void>(resolve => (copyHasRead = resolve))
+      const spy = jest.spyOn(reservationSettingsService, 'getReservationSettings').mockImplementationOnce(async (...args) => {
+        copyHasRead()
+        await new Promise(resolve => setTimeout(resolve, deadline + 100 - Date.now()))
+        return settings(...args)
+      })
+      const copy = confirmThroughLink(moved.cancelSecret, body)
+      await read
+      expect(await confirmThroughLink(moved.cancelSecret, body)).toMatchObject({ answer: { startsAt: target.startsAt }, error: undefined })
+      expect(Date.now()).toBeLessThan(deadline)
+
+      expect(await copy).toMatchObject({ answer: { status: 'CONFIRMED', startsAt: target.startsAt }, error: undefined })
+      spy.mockRestore()
+      expect(sideEffects(moved.id)).toEqual({ notices: 1, logRows: 1 })
+
+      expect(await confirmThroughLink(late.cancelSecret, lateBody)).toMatchObject({
+        answer: undefined,
+        error: { statusCode: 400, message: 'No puedes cambiar el horario con menos de 2 horas de anticipación.' },
+      })
+      expect((await inspector.reservation.findUniqueOrThrow({ where: { id: late.id } })).startsAt).toEqual(startsAt)
     })
 
     // Si entre las dos copias RECEPCIÓN la canceló o la marcó, «listo» ya no es cierto: contesta lo de siempre.
@@ -496,8 +532,6 @@ describe('reschedule SlotHold PostgreSQL contract', () => {
         answer: undefined,
         error: { statusCode: 400, message: 'Esta reservación ya no se puede cambiar.' },
       })
-      // Y si el estado cambia después de que el controlador la leyó, lo ve el servicio bajo candado.
-      await expect(consume(id, hold.id, target.startsAt)).rejects.toMatchObject({ statusCode: 409 })
       expect(sideEffects(id)).toEqual({ notices: 1, logRows: 1 })
     })
   })
@@ -793,7 +827,10 @@ describe('reschedule SlotHold PostgreSQL contract', () => {
       reservationId: otherReservation.id,
       requestedStartsAt: target.startsAt,
     })
-    await expect(consume(reservation.id, hold.id, target.startsAt)).rejects.toMatchObject({ statusCode: 409 })
+    await expect(consume(reservation.id, hold.id, target.startsAt)).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'Esta reservación ya no se puede cambiar.',
+    })
     expect(await inspector.slotHold.count({ where: { id: hold.id } })).toBe(1)
     expect(await inspector.slotHold.count({ where: { id: otherHold.id } })).toBe(1)
   })

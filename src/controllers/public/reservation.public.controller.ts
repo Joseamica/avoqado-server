@@ -2365,16 +2365,8 @@ async function reservaParaCambiarHorario(venueSlug: string, cancelSecret: string
 }
 
 async function assertCanReschedule(
-  reservation: {
-    id: string
-    venueId: string
-    status: string
-    startsAt: Date
-    classTimeChangedAt?: Date | null
-    changeRequestKey?: string | null
-  },
+  reservation: { id: string; venueId: string; status: string; startsAt: Date; classTimeChangedAt?: Date | null },
   settings: Awaited<ReturnType<typeof getReservationSettings>>,
-  holdId?: string,
 ) {
   if (!settings.cancellation.allowCustomerReschedule) {
     throw new BadRequestError('Este negocio no permite cambiar horarios en línea. Contacta al negocio directamente.')
@@ -2382,9 +2374,6 @@ async function assertCanReschedule(
   if (reservation.status !== 'CONFIRMED' && reservation.status !== 'PENDING') {
     throw new BadRequestError('Esta reservación ya no se puede cambiar.')
   }
-  // hz:dfe25992:D31: la misma confirmación, repetida, no es otro cambio: el plazo no le toca a la hora que ella misma acaba de dejar.
-  // No abre la puerta a otro: esa llave sólo existe si su apartado ya se gastó, y sin apartado el servicio no mueve nada.
-  if (holdId && reservation.changeRequestKey === holdId) return
   await rechazarCambioSiEmpezo(prisma, { venueId: reservation.venueId, reservationId: reservation.id }, reservation.startsAt)
   // hz:6ecaa6e1:D2: si el estudio movió la clase, el plazo se estira hasta que empiece.
   const { minHoursBeforeStart } = politicaDeCancelacionDeLaReserva(settings.cancellation, reservation)
@@ -2540,7 +2529,9 @@ export async function rescheduleReservation(req: Request, res: Response, next: N
 
     // ── Appointment reschedule (new) ──────────────────────────────────────
     const { startsAt: startsAtRaw, holdId } = req.body as { startsAt?: string; holdId?: string }
-    await assertCanReschedule(reservation, settings, holdId)
+    // hz:dfe25992:D31: con apartado, esas mismas reglas las revisa el servicio bajo candado, cuando ya sabe si es la misma confirmación
+    // repetida. Aquí, sin candado, la copia podía leer la hora de antes y salir rechazada por el plazo aunque su cambio ya había quedado.
+    if (!holdId) await assertCanReschedule(reservation, settings)
     if (!startsAtRaw) {
       throw new BadRequestError('startsAt es requerido')
     }
