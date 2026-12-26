@@ -78,7 +78,8 @@ export interface VistaPreviaDelReembolso {
   terminalCards: Array<TarjetaDeLaTerminal & { last4: string | null }>
   /**
    * `label`: el nombre propio de la forma de pago, si tiene; sin él, la pantalla traduce `method`. `fromDrawer`: sale de la gaveta y el corte lo
-   * descuenta (el efectivo, un vale que el negocio cuenta como efectivo y lo cobrado en la máquina de efectivo, que devuelve la caja).
+   * descuenta (el efectivo, un vale que el negocio cuenta como efectivo y lo cobrado en la máquina de efectivo, que devuelve la caja). A saldo a
+   * favor, nada sale.
    */
   parts: Array<ParteDeLaDevolucion & { method: string; label: string | null; refundToGiftCardBalance: boolean; fromDrawer: boolean }> | null
   reason?: SinReparto
@@ -329,7 +330,7 @@ export async function previewRefund(p: {
           method: original.method,
           label: nombreDelPago(original),
           refundToGiftCardBalance: isGiftCardTenderKind(original.tenderSystemKind),
-          fromDrawer: original.cashMachineRef != null || paymentCountsAsDrawerCash(original),
+          fromDrawer: !p.toStoreCredit && (original.cashMachineRef != null || paymentCountsAsDrawerCash(original)),
         }
       }) ?? null,
   }

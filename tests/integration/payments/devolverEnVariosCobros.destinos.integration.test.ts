@@ -147,6 +147,8 @@ it('🔴 la parte de la máquina de efectivo sale de la caja en la misma transac
     { paymentId: s.payments[0].id, label: 'Efectivo · máquina', fromDrawer: true },
     { paymentId: s.payments[1].id, fromDrawer: true },
   ])
+  // Codex r10 #5: a saldo a favor no sale nada de la gaveta.
+  expect((await ver(s, true)).parts!.map(p => p.fromDrawer)).toEqual([false, false])
   // El permiso que concedió la ruta no alcanza para sacar billetes de la caja: no se escribe nada.
   await expect(devolver(s, v, { permisoConcedido: 'payments:refund' })).rejects.toMatchObject({ code: 'REFUND_NEEDS_REFUND_TO_CASH' })
   await prisma.cashDrawerSession.update({ where: { id: s.drawer.id }, data: { status: 'CLOSED' } })
