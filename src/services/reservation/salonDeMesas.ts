@@ -60,7 +60,9 @@ async function leerMesas(client: Cliente, venueId: string) {
       capacity: true,
       status: true,
       updatedAt: true,
-      currentOrder: { select: { createdAt: true, clientCreatedAt: true, covers: true, reservationId: true } },
+      currentOrder: {
+        select: { createdAt: true, clientCreatedAt: true, covers: true, reservationId: true, reservation: { select: { partySize: true } } },
+      },
     },
   })
   const conLugares = todas.filter(m => m.capacity > 0)
@@ -72,8 +74,8 @@ async function leerMesas(client: Cliente, venueId: string) {
       .map(({ id, capacity, updatedAt, currentOrder: cuenta }) => ({
         mesa: id,
         desde: (cuenta?.clientCreatedAt ?? cuenta?.createdAt ?? updatedAt).getTime(),
-        /** 0 es «Sin comensales»: tampoco dice cuántos son. */
-        personas: cuenta?.covers || null,
+        /** 0 es «Sin comensales»: no dice cuántos son. La que abre «Llegó» tampoco, pero sí de qué reserva es. */
+        personas: Math.max(cuenta?.covers ?? 0, cuenta?.reservation?.partySize ?? 0) || null,
         capacity,
         reserva: cuenta?.reservationId ?? null,
       })),
@@ -245,13 +247,16 @@ export async function leerSalon(
 /** Sin mesas dadas de alta ni «Máximo por horario» no hay con qué topar. */
 const hayTope = (salon: Salon, maximo: number | null | undefined): boolean => salon.mesas.length > 0 || maximo != null
 
+/** ¿Ya llegó a su «Máximo por horario»? Cuenta con lo que dura cada mesa: si el panel usara lo apuntado, ofrecería horas que la página niega. */
+export const alMaximo = (salon: Salon, maximo: number | null | undefined, pedida: Nueva): boolean =>
+  maximo != null && salon.activas.filter(r => r.inicio < salon.hasta(pedida) && pedida.inicio < r.fin).length >= maximo
+
 /** ¿Queda lugar para una CLIENTA? La misma pregunta al ofrecer, al guardar y al cambiar de hora. El personal no se topa. */
 export function quedaLugar(salon: Salon, maximo: number | null | undefined, pedida: Nueva): boolean {
-  const nueva = { ...pedida, fin: salon.hasta(pedida) }
-  if (maximo != null && salon.activas.filter(r => r.inicio < nueva.fin && nueva.inicio < r.fin).length >= maximo) return false
+  if (alMaximo(salon, maximo, pedida)) return false
   if (salon.mesas.length === 0) return true
   // Un grupo más grande que toda mesa sólo lo acomoda RECEPCIÓN, juntando mesas.
-  return salon.mesas.some(m => m.capacity >= nueva.personas) && salon.seLePuedeDar(nueva)
+  return salon.mesas.some(m => m.capacity >= pedida.personas) && salon.seLePuedeDar({ ...pedida, fin: salon.hasta(pedida) })
 }
 
 /**

@@ -498,7 +498,7 @@ describe('quién está sentado ahora', () => {
   beforeEach(() => ajustes({ tableDurationMin: null }))
 
   /** El MESERO abre una cuenta en la mesa. */
-  const sentar = async (tableId: string, desde: Date, covers = 4, reservationId?: string) => {
+  const sentar = async (tableId: string, desde: Date, covers: number | null = 4, reservationId?: string) => {
     const dinero = { subtotal: 0, taxAmount: 0, total: 0 }
     const { id } = await prisma.order.create({
       data: { venueId, orderNumber: `ORD-${RUN}-${++n}`, tableId, covers, createdAt: desde, reservationId, ...dinero },
@@ -584,6 +584,30 @@ describe('quién está sentado ahora', () => {
     expect(motivo(await reservar(4, h(19, 15)))).toEqual(NO_CABE)
   })
 
+  it('… y cuántos son: 6 en una mesa de 4 siguen ocupando dos aunque se acabe su rato (r7 #1)', async () => {
+    const [a, b] = await mesas([4, 6, 2])
+    await ajustes({ tableDurationMin: null }) // 6 personas se quedan dos horas y media: su reserva acaba a las 20:30
+    const suya = await fila(await reservar(6, h(18)))
+    await ponerMesa(await reservar(6, h(20, 30)), b.id)
+    son(18, 30)
+    await sentar(a.id, h(18, 5), null, suya.id) // «Llegó» abre la cuenta sin decir cuántos son
+    for (const minuto of [29, 31]) {
+      son(20, minuto)
+      expect([minuto, await horas(2)]).toEqual([minuto, expect.not.arrayContaining([iso(20, 45)])])
+      expect(await mesasLibres(iso(20, 45), { partySize: '2' })).toBeNull()
+    }
+    expect(motivo(await reservar(2, h(20, 45)))).toEqual(NO_CABE)
+  })
+
+  it('… y al revés: una pareja en la mesa de 8 no se cuenta como 8 (r7 #1)', async () => {
+    const [grande] = await mesas([8, 2])
+    const suya = await fila(await reservar(2, h(18)))
+    son(18, 30)
+    await sentar(grande.id, h(18, 5), null, suya.id)
+    await ajustes({ tableDurationMin: null }) // 8 personas se quedan 3 horas; una pareja, 2
+    expect(await horas(8)).toContain(iso(20, 15))
+  })
+
   it('RECEPCIÓN tampoco la ve libre, y puede guardar ahí de todos modos (r4 F)', async () => {
     const [a, b] = await mesas([4, 4])
     son(19, 30)
@@ -631,6 +655,20 @@ describe('el personal: panel y POS', () => {
     expect(await mesasLibres(iso(20), { tableId: seis.id })).toBeNull()
     expect(await mesasLibres(iso(20), { tableId: dos.id })).toEqual([dos.id])
     expect(await mesasLibres(iso(21), { partySize: '4' })).toEqual([cuatro.id, seis.id])
+  })
+
+  it('«Máximo por horario» se cuenta con lo que dura su mesa, igual que en la página: a RECEPCIÓN no le sale una hora que el DUEÑO ya cerró (r7 #2)', async () => {
+    const [a] = await mesas([4, 4])
+    await ajustes({ pacingMaxPerSlot: 1, tableDurationMin: null, operatingHours: abierto('09:00', '22:00') })
+    await recepcion(4, h(20), { tableId: a.id }) // apuntado por una hora; un grupo de 4 se queda dos
+    expect(await horas(4)).not.toContain(iso(21))
+    expect(await mesasLibres(iso(21), { partySize: '4', duration: '120' })).toBeNull()
+    expect(await mesasLibres(iso(21))).toBeNull() // el POS no dice cuántos son
+    expect((await recepcion(4, h(21))).status).toBe(201) // y puede guardar ahí de todos modos
+    // Sin su página de reservas, su calendario enseña lo mismo que hoy
+    await prisma.reservation.deleteMany({ where: { venueId, startsAt: h(21) } })
+    await ajustes({ publicBookingEnabled: false })
+    expect(await mesasLibres(iso(21), { partySize: '4' })).toHaveLength(2)
   })
 
   it('con el salón lleno por internet, a las 20:30 no hay mesa libre; RECEPCIÓN guarda ahí de todos modos y sólo se cierra ese rato', async () => {

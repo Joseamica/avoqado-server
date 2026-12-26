@@ -15,6 +15,7 @@ import {
   resolveCanonicalAppointmentDuration,
 } from '../reservation/resolveAppointmentWindow'
 import {
+  alMaximo,
   esDeMesa,
   duraSuMesa,
   leerSalon,
@@ -483,7 +484,11 @@ export async function getAvailableSlots(
 
     // Pacing check: total bookings + active holds in this slot
     const pacingOccupancy = isAppointment || staffAware ? overlappingAppointments.length + overlappingHolds.length : overlapping.length
-    const pacingFull = effectivePacing !== null && pacingOccupancy >= effectivePacing
+    const enEsteRato = { inicio: slotStart.getTime(), fin: slotBlockedEnd.getTime(), personas: clienta ?? options.partySize ?? 1 }
+    const pacingFull =
+      salon && deMesa && !staffAware
+        ? alMaximo(salon, pacingMax, enEsteRato)
+        : effectivePacing !== null && pacingOccupancy >= effectivePacing
     if (!staffAware && pacingFull) {
       continue
     }
@@ -499,11 +504,10 @@ export async function getAvailableSlots(
 
     // Table availability
     let slotAvailableTables = tables
-    const enEsteRato = { inicio: slotStart.getTime(), fin: slotBlockedEnd.getTime(), personas: options.partySize ?? 1 }
     const bookedTableIds = new Set(overlapping.map(r => r.tableId).filter(Boolean))
     const estaLibre = (id: string) => (salon && deMesa ? mesaLibre(salon, id, enEsteRato) : !bookedTableIds.has(id))
     if (salon && clienta !== undefined) {
-      if (!quedaLugar(salon, pacingMax, { ...enEsteRato, personas: clienta })) continue
+      if (!quedaLugar(salon, pacingMax, enEsteRato)) continue
       slotAvailableTables = [] // su página no enseña mesas
     } else if (options.tableId) {
       // Check specific table
