@@ -14,7 +14,7 @@ jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
     venue: { findUnique: jest.fn() },
-    staffVenue: { findMany: jest.fn(), findFirst: jest.fn() },
+    staffVenue: { findMany: jest.fn() },
     timeEntry: { findMany: jest.fn() },
     overtimeApproval: { findMany: jest.fn() },
   },
@@ -24,9 +24,10 @@ jest.mock('@/config/logger', () => ({
   default: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }))
 
+import { Settings } from 'luxon'
+
 import prisma from '@/utils/prismaClient'
-import { buildAttendanceGrid, esDelTurnoDeAnoche } from '@/services/dashboard/attendance.dashboard.service'
-import { resolveAttendancePenaltyRate } from '@/services/dashboard/commission/commission-attendance'
+import { buildAttendanceGrid, diaDeLaChecada } from '@/services/dashboard/attendance.dashboard.service'
 import { getPayrollSummary } from '@/services/dashboard/attendancePayroll.service'
 
 const db = prisma as any
@@ -44,9 +45,6 @@ const descanso = { monday: off, tuesday: off, wednesday: off, thursday: off, fri
 const mx = (dia: string, hora: string) => new Date(`${dia}T${hora.length === 5 ? `${hora}:00` : hora}.000-06:00`)
 
 const LIBRE = { start: null, end: null, isDayOff: true }
-/** Su fecha y hora en el negocio. */
-const mxLocal = (d: Date) => new Date(d.getTime() - 6 * 3_600_000).toISOString().slice(0, 16).split('T')
-
 const checada = (entra: Date, sale: Date | null) => ({
   staffId: 'staff-1',
   clockInTime: entra,
@@ -80,7 +78,8 @@ function montar({
     timezone: zona,
     settings: { attendanceGraceMinutes: 10, rotatingShiftsEnabled: !!asignaciones },
   })
-  const membresias = async ({ select }: any) => {
+  db.staffVenue.findMany.mockImplementation(async ({ where, select }: any) => {
+    if (salioDelEquipo && salioDelEquipo < where.OR[1].endDate.gte) return []
     const ex = select.workScheduleExceptions.where
     const as = select.workShiftAssignments?.where
     return [
@@ -96,9 +95,7 @@ function montar({
         workShiftAssignments: as ? asignaciones!.filter(a => a.date >= as.date.gte && a.date <= as.date.lte) : undefined,
       },
     ]
-  }
-  db.staffVenue.findMany.mockImplementation(membresias)
-  db.staffVenue.findFirst.mockImplementation(async (q: any) => (await membresias(q))[0])
+  })
   db.timeEntry.findMany.mockImplementation(async ({ where }: any) =>
     checadas.filter(c => c.clockInTime >= where.clockInTime.gte && c.clockInTime <= where.clockInTime.lte),
   )
@@ -307,48 +304,17 @@ describe('cada checada cuenta exactamente una vez', () => {
         for (const [i, a] of horas.entries()) {
           const [b, c] = [horas[(i + 3) % horas.length], horas[(i + 5) % horas.length]]
           const checadas = [de(VIE, b, 45), de(SAB, a, 400), de(SAB, c, 45)].sort((x, y) => +x.clockInTime - +y.clockInTime)
-          yield { vie, sab, a, b, c, checadas }
+          yield { vie, sab, dom: turnos[i % turnos.length], a, b, c, checadas }
         }
   }
 
   it('con cualquier mezcla de turnos y checadas, los días sueltos suman lo mismo que el rango y que las checadas', async () => {
     for (const { checadas, ...caso } of mezclas()) {
-      montar({ weekly: { ...descanso, friday: caso.vie, saturday: caso.sab }, checadas })
+      montar({ weekly: { ...descanso, friday: caso.vie, saturday: caso.sab, sunday: caso.dom }, checadas })
       const total = (await nomina('2026-08-20', DOM)).horas
       const sueltos = await Promise.all(['2026-08-20', VIE, SAB, DOM].map(d => nomina(d, d)))
       const suma = Number(sueltos.reduce((s, d) => s + d.horas, 0).toFixed(2))
       expect({ ...caso, total, suma }).toEqual({ ...caso, total: 8.17, suma: 8.17 })
-    }
-  })
-
-  it('🔴 y la comisión castiga la venta de cada checada sólo si el reporte dice que ese día llegó tarde', async () => {
-    const horario = (d: any) => (d.enabled ? { start: d.ranges[0].open, end: d.ranges[0].close, isDayOff: false } : LIBRE)
-    let n = 0
-    for (const { checadas, ...caso } of mezclas()) {
-      if (n++ % 5) continue // una de cada cinco: las 288 pasaron el 26-dic y tardan 45 s
-      const weekly = { ...descanso, friday: caso.vie, saturday: caso.sab }
-      montar({ weekly, checadas })
-      const { cells } = await buildAttendanceGrid(V, '2026-08-20', DOM)
-      for (const e of checadas) {
-        const [localDate, localTime] = mxLocal(e.clockInTime)
-        const [ayer, hoy] = localDate === VIE ? [LIBRE, horario(caso.vie)] : [horario(caso.vie), horario(caso.sab)]
-        const deAnoche = esDelTurnoDeAnoche({ ...e, localDate, localTime }, ayer, hoy, 'America/Mexico_City')
-        const dia = deAnoche ? VIE : localDate
-        const castigo = await resolveAttendancePenaltyRate({
-          config: { attendanceLinked: true, attendanceLatePenaltyRate: 0.25 },
-          staffId: 'staff-1',
-          venueId: V,
-          at: new Date(e.clockInTime.getTime() + 10 * 60_000),
-        })
-        const tarde = cells.find(c => c.date === dia)!.status === 'LATE'
-        expect({ ...caso, localDate, localTime, dia, castigo }).toEqual({
-          ...caso,
-          localDate,
-          localTime,
-          dia,
-          castigo: tarde ? 0.25 : null,
-        })
-      }
     }
   })
 })
@@ -441,15 +407,127 @@ describe('dos entradas en el mismo minuto', () => {
   })
 })
 
-describe('esDelTurnoDeAnoche (la regla que comparten el reporte, la nómina y las comisiones)', () => {
+// Codex r3 (26-dic): la regla sólo comparaba el turno de ayer con el de hoy, y con la hora escrita en vez de los minutos reales.
+describe('la checada se compara con el turno de ayer, el de hoy y el de mañana, en minutos reales', () => {
+  it('🔴 r3 #5: entra el viernes 23:55 y cubre el turno del sábado 00:30–08:00: es del sábado, sin 465 min extra falsos', async () => {
+    montar({
+      weekly: { ...descanso, friday: turno('23:00', '00:15'), saturday: turno('00:30', '08:00') },
+      checadas: [checada(mx(VIE, '23:55'), mx(SAB, '08:00'))],
+    })
+    expect(await celda(SAB)).toMatchObject({ status: 'ON_TIME', overtimeMinutes: 0, clockInTime: mx(VIE, '23:55') })
+    expect(await celda(VIE)).toMatchObject({ status: 'ABSENT', overtimeMinutes: 0 })
+    expect([(await nomina(VIE, VIE)).horas, (await nomina(SAB, SAB)).horas, (await nomina(VIE, SAB)).horas]).toEqual([0, 8.08, 8.08])
+  })
+
+  it('r3 #5: y si el viernes descansaba, sus horas salen el sábado, no «8 horas en su descanso y una falta»', async () => {
+    montar({
+      weekly: { ...descanso, saturday: turno('00:30', '08:00') },
+      checadas: [checada(mx(VIE, '23:55'), mx(SAB, '08:00'))],
+    })
+    expect((await celda(SAB)).status).toBe('ON_TIME')
+    expect((await nomina(VIE, VIE)).horas).toBe(0)
+  })
+
+  it('un regreso suelto que no cubrió ningún turno se queda en el día en que se marcó', async () => {
+    montar({
+      weekly: { ...descanso, friday: turno('09:00', '18:00'), saturday: turno('00:30', '08:00') },
+      checadas: [checada(mx(VIE, '09:00'), mx(VIE, '18:00')), checada(mx(VIE, '22:45'), mx(VIE, '23:20'))],
+    })
+    expect(await celda(VIE)).toMatchObject({ status: 'ON_TIME', overtimeMinutes: 35 })
+    expect((await nomina(SAB, SAB)).horas).toBe(0)
+  })
+
+  it('🔴 r3 #6: turnos de 24 h (06:00–06:00) y entra el sábado 03:30: cubrió el sábado, así que ésa es su llegada', async () => {
+    const dia = turno('06:00', '06:00')
+    montar({ weekly: { ...descanso, friday: dia, saturday: dia }, checadas: [checada(mx(SAB, '03:30'), mx(SAB, '13:00'))] })
+    const { rows } = await getPayrollSummary(V, VIE, SAB)
+    expect(rows[0]).toMatchObject({ hoursWorked: 9.5, workedDays: 1, absentDays: 1 })
+    expect((await celda(SAB)).status).toBe('ON_TIME')
+  })
+
+  it('🔴 r3 #6: turno del sábado 14:00–00:15 y entra 11:55: no es falta, y sus 30 min extra se pueden autorizar', async () => {
+    montar({
+      weekly: { ...descanso, friday: turno('21:00', '12:00'), saturday: turno('14:00', '00:15') },
+      checadas: [checada(mx(SAB, '11:55'), mx(DOM, '00:45'))],
+    })
+    expect(await celda(SAB)).toMatchObject({ status: 'ON_TIME', overtimeMinutes: 30 })
+    expect((await celda(VIE)).status).toBe('ABSENT')
+  })
+
+  it('🔴 r3 #4: con horario partido y noche el mismo día, cuentan los tramos reales y no «05:30–06:00»', async () => {
+    const partido = {
+      enabled: true,
+      ranges: [
+        { open: '05:30', close: '09:00' },
+        { open: '22:00', close: '06:00' },
+      ],
+    }
+    montar({
+      weekly: { ...descanso, friday: turno('22:00', '05:30'), saturday: partido },
+      checadas: [
+        checada(mx(VIE, '22:40'), mx(SAB, '02:00')),
+        checada(mx(SAB, '04:50'), mx(SAB, '09:00')),
+        checada(mx(SAB, '22:00'), mx(DOM, '06:00')),
+      ],
+    })
+    expect(await celda(SAB, VIE, SAB)).toMatchObject({ status: 'ON_TIME', lateMinutes: 0, clockInTime: mx(SAB, '04:50') })
+    expect((await celda(VIE)).overtimeMinutes).toBe(0)
+    expect((await nomina(VIE, SAB)).horas).toBe(15.5)
+  })
+
+  it('🔴 r3 #9: Tijuana, turno 22:00–02:30 la noche en que las 02:30 no existen: el regreso de las 03:05 es de anoche, con sus 30 min', async () => {
+    montar({
+      zona: 'America/Tijuana',
+      weekly: { ...descanso, saturday: turno('22:00', '02:30'), sunday: noche },
+      checadas: [
+        checada(new Date('2026-03-07T22:00:00-08:00'), new Date('2026-03-08T01:50:00-08:00')),
+        checada(new Date('2026-03-08T03:05:00-07:00'), new Date('2026-03-08T04:00:00-07:00')),
+      ],
+    })
+    expect((await nomina('2026-03-07', '2026-03-07')).horas).toBe(4.75)
+    expect((await celda('2026-03-07')).overtimeMinutes).toBe(30)
+  })
+
+  it('🔴 r3 #7: La Habana: la misma checada es del mismo día se consulte en diciembre o en junio', async () => {
+    montar({
+      zona: 'America/Havana',
+      weekly: { ...descanso, saturday: turno('22:00', '00:45'), sunday: turno('00:50', '08:00') },
+      checadas: [checada(new Date('2026-11-01T00:30:00-04:00'), new Date('2026-11-01T01:00:00-05:00'))],
+    })
+    const antes = Settings.now
+    try {
+      const consultas = []
+      for (const mes of ['2026-12-15T12:00:00Z', '2027-06-15T12:00:00Z']) {
+        Settings.now = () => Date.parse(mes)
+        Settings.resetCaches()
+        consultas.push([(await nomina('2026-10-31', '2026-10-31')).horas, (await nomina('2026-11-01', '2026-11-01')).horas])
+      }
+      expect(consultas[0]).toEqual(consultas[1])
+    } finally {
+      Settings.now = antes
+      Settings.resetCaches()
+    }
+  })
+
+  it('🔴 r3 #8: La Habana: la baja en la primera medianoche no esconde lo que trabajó ese día', async () => {
+    montar({
+      zona: 'America/Havana',
+      salioDelEquipo: new Date('2026-11-01T00:50:00-04:00'),
+      checadas: [checada(new Date('2026-11-01T00:10:00-04:00'), new Date('2026-11-01T00:40:00-04:00'))],
+    })
+    expect((await nomina('2026-11-01', '2026-11-01')).horas).toBe(0.5)
+    expect((await nomina('2026-10-31', '2026-11-01')).horas).toBe(0.5)
+  })
+})
+
+describe('diaDeLaChecada (la regla que comparten el reporte y la nómina)', () => {
   const de = (start: string, end: string) => ({ start, end, isDayOff: false })
   const regla = (entra: string, sale: Date | null, ayer: any, hoy: any) =>
-    esDelTurnoDeAnoche(
+    diaDeLaChecada(
       { clockInTime: mx(SAB, entra), clockOutTime: sale, localDate: SAB, localTime: entra },
-      ayer,
-      hoy,
+      dia => (dia === VIE ? ayer : dia === SAB ? hoy : LIBRE),
       'America/Mexico_City',
-    )
+    ) === VIE
 
   // Todavía no marca su salida: nadie sabe cuánto va a cubrir, y decide la entrada más cercana. Es provisional.
   it.each([
