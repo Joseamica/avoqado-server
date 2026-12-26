@@ -1180,7 +1180,7 @@ describe('hz:433063d4:D18 · dos a la vez', () => {
     const compra = (await compraDe(f.linea))!
     if (puerta.status === 201) {
       expect(uso.ok).toBe(false)
-      expect(uso.error!.message).toMatch(/ya no estan activos|No alcanza|no te alcanza|Solo te quedan|Sólo te quedan|credito/i)
+      expect(uso.error!.message).toMatch(/ya no están activos|No alcanza|no te alcanza|Solo te quedan|Sólo te quedan|crédito/i)
       expect(compra).toMatchObject({ status: 'REFUNDED', itemBalances: [{ remainingQuantity: 0 }] })
     } else {
       rechazo(puerta, 409, 'PACK_CLASSES_CHANGED')

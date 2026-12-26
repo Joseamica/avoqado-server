@@ -34,6 +34,7 @@ jest.mock('@/utils/prismaClient', () => ({
   default: {
     rawMaterial: { findFirst: jest.fn(), findUnique: jest.fn(), update: jest.fn() },
     rawMaterialMovement: { create: jest.fn() },
+    activityLog: { create: jest.fn() },
     lowStockAlert: { findFirst: jest.fn(), create: jest.fn() },
     $transaction: jest.fn(),
   },
@@ -104,7 +105,7 @@ describe('apagado: el regreso es el de hoy, al pie de la letra', () => {
 
   it('🔴 D30 (sin renglón): el costo vigente sin redondear, sin búsqueda del reembolso', async () => {
     fijarInterruptorDeLotes(null)
-    await adjustStock(VENUE, RM, ajuste(2), 'staff-1')
+    await adjustStock(VENUE, RM, ajuste(2), 'staff-1', null)
 
     expect(lote()).toEqual(expect.objectContaining({ prendido: false, importe: undefined, costPerUnit: 55 }))
     expect(movimiento().data).toEqual(
@@ -144,7 +145,7 @@ describe('prendido: la venta nueva toma su crédito del fondo; la de antes sigue
     const credito = { importe: new Decimal(0), cantidad: new Decimal(0), vioLaReversa: true }
     m(creditoDeVentaNueva).mockResolvedValue(credito)
 
-    await adjustStock(VENUE, RM, ajuste(1), 'staff-1')
+    await adjustStock(VENUE, RM, ajuste(1), 'staff-1', null)
 
     expect(ventaDelReembolso).toHaveBeenCalledWith(prisma, VENUE, REEMBOLSO)
     expect(leerSaldoConCandado).toHaveBeenCalledWith(prisma, VENUE, RM)

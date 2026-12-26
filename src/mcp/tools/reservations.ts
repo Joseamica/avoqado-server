@@ -823,7 +823,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         select: { id: true, venueId: true, status: true, checkedInAt: true, venue: { select: { timezone: true } } },
       })
       if (!reservation) {
-        return text({ ok: false, error: `No encontre la reservacion ${confirmationCode} en ese venue.` })
+        return text({ ok: false, error: `No encontré la reservación ${confirmationCode} en ese venue.` })
       }
       const llegada = { venueId: reservation.venueId, reservationId: reservation.id, staffId: scope.staffId }
       const sinPermisoDeCancelar = !guard.tienePermiso('orders:cancel-unpaid', venueId)
@@ -935,7 +935,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         select: { id: true, venueId: true, status: true },
       })
       if (!reservation) {
-        return text({ ok: false, error: `No encontre la reservacion ${confirmationCode} en ese venue.` })
+        return text({ ok: false, error: `No encontré la reservación ${confirmationCode} en ese venue.` })
       }
 
       // El motivo se normaliza ANTES de atar el token: así el espacio de más no invalida una confirmación legítima.

@@ -812,8 +812,8 @@ const contactSchema = z.object({
   body: z.object({
     firstName: z.string().trim().min(1, 'El nombre es requerido'),
     lastName: z.string().trim().min(1, 'El apellido es requerido'),
-    phone: z.string().trim().min(1, 'El telefono es requerido'),
-    email: z.string().trim().email('Formato de correo invalido'),
+    phone: z.string().trim().min(1, 'El teléfono es requerido'),
+    email: z.string().trim().email('Formato de correo inválido'),
     companyName: z.string().trim().min(1, 'El nombre del negocio es requerido'),
     // Calificacion opcional que manda la landing de sector
     employees: z.string().optional(),
@@ -933,13 +933,13 @@ router.post('/price-list/selection', writeLimit, validateRequest(priceSelectionS
 
 const altaVerificarSchema = z.object({
   body: z.object({
-    email: z.string().trim().email('Formato de correo invalido'),
+    email: z.string().trim().email('Formato de correo inválido'),
     codigo: z.string({ required_error: 'El código es requerido.' }).trim().min(1, 'El código es requerido.'),
     // La regla de contraseña la aplica el servicio (responde CONTRASENA_INVALIDA con su mensaje).
     password: z.string({ required_error: 'La contraseña es requerida.' }).min(1, 'La contraseña es requerida.').max(1024),
   }),
 })
-const altaReenviarSchema = z.object({ body: z.object({ email: z.string().trim().email('Formato de correo invalido') }) })
+const altaReenviarSchema = z.object({ body: z.object({ email: z.string().trim().email('Formato de correo inválido') }) })
 
 // Una prueba lee esta línea tal cual (límites del alta con código, la compuerta primero): que el formateador no la parta.
 // prettier-ignore

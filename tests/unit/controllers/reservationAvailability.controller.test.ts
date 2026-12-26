@@ -3374,7 +3374,7 @@ describe('reservation availability controller boundaries', () => {
         statusCode: 409,
         code: 'SPOTS_TAKEN',
         details: { takenSpotIds: ['A1'] },
-        message: 'Los lugares A1 ya estan reservados',
+        message: 'Los lugares A1 ya están reservados',
       })
     })
 

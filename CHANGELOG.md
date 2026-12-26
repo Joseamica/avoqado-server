@@ -57,6 +57,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- Los extras de un grupo salen siempre en el orden en que se capturaron, el mismo de la tienda en línea (hz:e6676f0f:D1): al editar el precio
+  de uno, las listas de productos, el menú y los grupos lo mandaban al final. Sólo cambia el orden de `modifiers`, no sus datos.
 - Historial de la terminal (hz:3f3a16d1:D6): en `GET /tpv/venues/:venueId/reports/historical`, el periodo en curso (en la zona del negocio) va con
   `salesChange` y `ordersChange` en `null`: comparaba medio día contra un día completo. Los periodos cerrados no cambian.
 - Reportes de la terminal (hz:3f3a16d1:D3): en `GET /tpv/venues/:venueId/shifts-summary`, `staffSales[].totalOrders` contaba cobros; ahora

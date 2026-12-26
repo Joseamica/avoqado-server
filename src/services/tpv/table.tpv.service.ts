@@ -364,7 +364,7 @@ export async function assignTable(
 
     // Reserved tables can only be opened through reservation check-in flow
     if (table.status === TableStatus.RESERVED) {
-      throw new BadRequestError('Mesa reservada para una reservacion proxima')
+      throw new BadRequestError('Mesa reservada para una reservación próxima')
     }
 
     // D51: con la hora de la apertura sin red, sólo se adopta lo que ya estaba en la mesa (sin ella, cualquiera, como hoy). Que la

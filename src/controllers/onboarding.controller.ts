@@ -1207,7 +1207,7 @@ export async function saveV2Step(req: Request, res: Response, next: NextFunction
         throw new BadRequestError('El tipo de negocio es requerido')
       }
       if (!Object.values(VenueType).includes(stepData.businessType as VenueType)) {
-        throw new BadRequestError(`Tipo de negocio invalido: ${stepData.businessType}`)
+        throw new BadRequestError(`Tipo de negocio inválido: ${stepData.businessType}`)
       }
     }
 
@@ -1217,7 +1217,7 @@ export async function saveV2Step(req: Request, res: Response, next: NextFunction
       }
       // entitySubType should be the parent EntityType enum value
       if (stepData.entitySubType && !Object.values(EntityType).includes(stepData.entitySubType as EntityType)) {
-        throw new BadRequestError(`Tipo de entidad padre invalido: ${stepData.entitySubType}`)
+        throw new BadRequestError(`Tipo de entidad padre inválido: ${stepData.entitySubType}`)
       }
     }
 
@@ -1235,10 +1235,10 @@ export async function saveV2Step(req: Request, res: Response, next: NextFunction
         throw new BadRequestError('La CLABE es requerida')
       }
       if (!/^\d{18}$/.test(stepData.clabe)) {
-        throw new BadRequestError('La CLABE debe tener exactamente 18 digitos')
+        throw new BadRequestError('La CLABE debe tener exactamente 18 dígitos')
       }
       if (!validateCLABE(stepData.clabe)) {
-        throw new BadRequestError('La CLABE es invalida (checksum incorrecto)')
+        throw new BadRequestError('La CLABE es inválida (checksum incorrecto)')
       }
       if (!stepData.accountHolder || typeof stepData.accountHolder !== 'string' || stepData.accountHolder.trim().length === 0) {
         throw new BadRequestError('El nombre del titular es requerido')
