@@ -149,7 +149,7 @@ describe('deductStockFIFOInTx — apagado = hoy', () => {
     await deductStockFIFOInTx(tx as any, VENUE, RM, D('1.333'), RawMaterialMovementType.ADJUSTMENT, {
       faltanteEnNegativo: true,
       primeroElLote: 'corrida',
-      costoDelFaltantePorUnidad: new Prisma.Decimal('10.005'),
+      loUsado: { cantidad: D('0.333'), valor: D('3.331665') },
     })
 
     expect(movimientos(tx).map(m => m.costImpact.toString())).toEqual(['-4', '-3.3317'])
@@ -204,16 +204,18 @@ describe('deductStockFIFOInTx — prendido = R1', () => {
   it('deshacer producción: sale primero del lote de la corrida con R1 y su faltante al costo exacto, en centavos', async () => {
     const tx = armarTx({ saldo: 4, lotes: [lote('viejo', 3, '1', '3.00'), lote('corrida', 1, '3.3333', '3.33')] })
 
-    // 1 de la corrida + 3 del viejo + 0.333 sin lote (0.333 × $10.005 = $3.331665 → $3.33)
+    // 1 de la corrida + 3 del viejo + 0.333 sin lote. Lo usado (3.333 kg) salió en $33.35: $30.02 los cubre el viejo, que valía $3.00, y
+    // la diferencia baja el costo de lo vendido (hz:77bc0e80:D41); $3.33 quedan a deber.
     await deductStockFIFOInTx(tx as any, VENUE, RM, D('4.333'), RawMaterialMovementType.ADJUSTMENT, {
       faltanteEnNegativo: true,
       primeroElLote: 'corrida',
-      costoDelFaltantePorUnidad: new Prisma.Decimal('10.005'),
+      loUsado: { cantidad: D('3.333'), valor: D('33.35') },
     })
 
     expect(movimientos(tx).map(m => [m.batchId, m.costImpact.toString()])).toEqual([
       ['corrida', '-3.33'],
-      ['viejo', '-3'],
+      ['viejo', '-30.02'],
+      ['viejo', '27.02'],
       [null, '-3.33'],
     ])
     expect(datosDelLote(tx).map(d => d.remainingValue)).toEqual([D(0), D(0)])

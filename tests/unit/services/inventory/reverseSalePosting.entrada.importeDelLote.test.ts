@@ -149,6 +149,7 @@ describe('al lote de origen', () => {
   })
 
   beforeEach(() => {
+    prismaMock.$queryRaw.mockResolvedValueOnce([]) // su lote no es de una producción deshecha
     // Salieron 2 kg del lote A por $10.00 (dos líneas de la venta: 1.5 kg por $7.50 y 0.5 kg por $2.50).
     venta([
       { quantity: D('-1.5'), rawMaterialId: 'rm-1', batchId: 'lote-a', unit: 'KILOGRAM', costImpact: D('-7.50') },
@@ -162,7 +163,7 @@ describe('al lote de origen', () => {
 
     await cancelar()
 
-    expect(sqlDe(1)).not.toContain('remainingValue')
+    expect(sqlDe(2)).not.toContain('remainingValue')
     expect(prismaMock.stockBatch.update.mock.calls[0][0].data).toEqual({
       remainingQuantity: { increment: D(2) },
       status: BatchStatus.ACTIVE,
@@ -179,7 +180,7 @@ describe('al lote de origen', () => {
 
     await cancelar()
 
-    expect(sqlDe(1)).toContain('remainingValue')
+    expect(sqlDe(2)).toContain('remainingValue')
     const datos = prismaMock.stockBatch.update.mock.calls[0][0].data
     expect(datos.remainingQuantity).toEqual({ increment: D(1) })
     expect(D(datos.remainingValue as Prisma.Decimal).toString()).toBe('20')
@@ -208,7 +209,7 @@ describe('al lote de origen', () => {
     // La cantidad, con el lote y nombrando el importe que ya tenía (la base rechaza una cantidad sin importe, F1b); lo que suma,
     // después, con el insumo ya bloqueado (su candado trae el costo vigente).
     expect(prismaMock.stockBatch.update.mock.calls[0][0].data).toEqual({ remainingQuantity: { increment: D(2) }, remainingValue: D(4) })
-    expect(sqlDe(2)).toContain('costPerUnit')
+    expect(sqlDe(3)).toContain('costPerUnit')
     const valor = prismaMock.stockBatch.update.mock.calls[1][0]
     expect(valor.where).toEqual({ id: 'lote-a' })
     expect(D(valor.data.remainingValue as Prisma.Decimal).toString()).toBe('14')
@@ -224,7 +225,7 @@ describe('al lote de origen', () => {
 
     await cancelar()
 
-    expect(sqlDe(2)).not.toContain('costPerUnit')
+    expect(sqlDe(3)).not.toContain('costPerUnit')
     expect(prismaMock.stockBatch.update).toHaveBeenCalledTimes(1)
     expect(prismaMock.stockBatch.update.mock.calls[0][0].data).toEqual({ remainingQuantity: { increment: D(2) } })
   })
@@ -267,6 +268,7 @@ describe('R21: salidas de un lote sin costo guardado valen cantidad × costo vig
   const importeDelLote = () => D(prismaMock.stockBatch.update.mock.calls[0][0].data.remainingValue as Prisma.Decimal).toString()
 
   beforeEach(() => {
+    prismaMock.$queryRaw.mockResolvedValueOnce([]) // su lote no es de una producción deshecha
     prismaMock.$queryRaw.mockResolvedValueOnce([
       {
         id: 'lote-a',

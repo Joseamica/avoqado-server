@@ -807,6 +807,20 @@ export function calculateFIFOAllocations(
   }
 }
 
+/** El lote nació de una venta cancelada, un reembolso o un vale cancelado: si vale $0 es porque así salió, no porque falte capturar su precio. */
+async function nacioDeUnRegreso(tx: Prisma.TransactionClient, rawMaterialId: string, batchId: string): Promise<boolean> {
+  const [{ si }] = await tx.$queryRaw<Array<{ si: boolean }>>`
+    SELECT EXISTS (
+      SELECT 1 FROM "RawMaterialMovement" m
+      WHERE m."rawMaterialId" = ${rawMaterialId} AND m."batchId" = ${batchId} AND m.quantity > 0
+        AND (EXISTS (SELECT 1 FROM "Order" o WHERE o.id = m.reference)
+          OR EXISTS (SELECT 1 FROM "Payment" p WHERE p.id = m.reference)
+          OR EXISTS (SELECT 1 FROM "AreaTicketInventoryReservation" r WHERE r."reversalMovementId" = m.id))
+    ) AS si
+  `
+  return si
+}
+
 /**
  * Deduct stock from batches using FIFO with row-level locking
  *
@@ -1013,8 +1027,11 @@ export async function deductStockFIFOInTx(
       const q = allocation.quantityToDeduct
       const anotado = prendido ? proporcion(usado.valor, usado.cantidad, q) : usado.valor.mul(q).div(usado.cantidad)
       usado = { cantidad: usado.cantidad.sub(q), valor: usado.valor.sub(anotado) }
-      // Un lote en $0 no trae precio (founder, 5-dic): cubre sin corregir.
-      if (prendido && !allocation.costImpact.add(allocation.remainingValue ?? 0).isZero()) costo = anotado
+      // Un lote que entró en $0 no trae precio (founder, 5-dic): cubre sin corregir. Uno con precio que hoy vale $0 sí corrige: lo dejó así
+      // el redondeo, o lo que tiene regresó de una venta sin costo (Codex código r3 #1).
+      const lote = lockedBatches.find(b => b.id === allocation.batchId)!
+      const sinPrecio = lote.costPerUnit.isZero() && lote.remainingValue?.isZero() && !(await nacioDeUnRegreso(tx, rawMaterialId, lote.id))
+      if (prendido && !sinPrecio) costo = anotado
     }
 
     // Create movement record for this batch allocation

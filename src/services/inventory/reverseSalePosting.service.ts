@@ -380,7 +380,17 @@ export async function reverseSalePostingEnTx(
       cantidadSinCosto: Prisma.Decimal
     }
   >()
-  for (const m of devolver.materia) {
+  // El lote de una producción DESHECHA no recibe nada: esa tanda no se hizo, y lo que se vendió de ella ya se debe o ya lo cubrió otro lote.
+  // Regresa como lo que salió sin lote. Al suyo, si ya venció, se perdía la pieza (Codex código r3 #2 de hz:77bc0e80:D41).
+  const susLotes = devolver.materia.flatMap(m => m.batchId ?? [])
+  const deshechos = susLotes.length
+    ? await tx.$queryRaw<Array<{ batchId: string }>>`
+        SELECT i->>'batchId' AS "batchId" FROM "InventoryProductionRun" r, jsonb_array_elements(r.result->'items') i
+        WHERE r."venueId" = ${venueId} AND r."undoneAt" IS NOT NULL AND i->>'batchId' IN (${Prisma.join(susLotes)})
+      `
+    : []
+  for (const salida of devolver.materia) {
+    const m = deshechos.some(d => d.batchId === salida.batchId) ? { ...salida, batchId: null } : salida
     const clave = `${m.rawMaterialId}::${m.batchId ?? 'sin-lote'}`
     const previo = porLote.get(clave)
     const salioConCosto = previo?.salioConCosto ?? new Prisma.Decimal(0)
