@@ -3,6 +3,7 @@ import planesLibresRoutes from './dashboard/planesLibres.routes'
 import compraDePlanRoutes from './dashboard/compraDePlan.routes'
 import tarjetaDelPlanRoutes from './dashboard/tarjetaDelPlan.routes'
 import pagarAhoraRoutes from './dashboard/pagarAhora.routes'
+import panelDeNegociosRoutes from './dashboard/panelDeNegocios.routes'
 import serviceCourseRoutes from './dashboard/serviceCourse.routes'
 import express, { RequestHandler } from 'express'
 import { soloConAltaConCodigo } from '../config/altaLandingConCodigo'
@@ -4985,6 +4986,8 @@ router.use('/venues/:venueId/org-item-categories', orgItemCategoryRoutes)
 // organization dashboard router so no future `/:orgId/:resource` can swallow it.
 router.use('/venues/:venueId/master-catalog', masterCatalogVenueRoutes)
 router.use('/organizations/:orgId/master-catalog', masterCatalogRoutes)
+// Antes que `/organizations`: su `/organizations/:orgId/panel` no debe caer en una ruta de comodín.
+router.use(panelDeNegociosRoutes)
 router.use('/organizations', organizationDashboardRoutes)
 router.use(serviceCourseRoutes)
 

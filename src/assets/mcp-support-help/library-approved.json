@@ -926,7 +926,7 @@
       ]
     },
     "dashboard/equipo/gestionar-miembros": {
-      "sha256": "5d2b4316ea5c06f8a0d1a86a73ad6066f2127b48283777709da45782a73486a4",
+      "sha256": "ba6b8384bf914dfdce3611984814576b10cd1795496500b49c673d9a90c0d0e4",
       "requiredPermissions": [
         "teams:invite"
       ]
@@ -998,7 +998,7 @@
       "requiredPermissions": []
     },
     "dashboard/inicio/cambiar-sucursal": {
-      "sha256": "950fff9539463a7806d07351260323584523b6f7c8f3b31a7e6e736e01d7d797",
+      "sha256": "30b2acc729f0ee439b5f5389582c317e69708e30d86a1502eef840e89da9ee2b",
       "requiredPermissions": []
     },
     "dashboard/inicio/editar-perfil": {
@@ -1006,13 +1006,17 @@
       "requiredPermissions": []
     },
     "dashboard/inicio/entender-inicio-dashboard": {
-      "sha256": "4c5b94089d589d62a497fdfa5531f2797600f6b74fb5e68f221d72ccd8567d4b",
+      "sha256": "340e7ef05fc398c11a250ae648a068f96b553b42f07219c9576b44b53d91b57c",
       "requiredPermissions": [
         "home:read"
       ]
     },
     "dashboard/inicio/iniciar-sesion": {
-      "sha256": "e23039ba4be0f6e5f534b47a1a7fe3b0fb41561a72f17f1e6d745ca965b7b232",
+      "sha256": "c9e5cdad0bc8df881cbbc5652f4154fc8d923381c7b98358fbdeb1174325a4e4",
+      "requiredPermissions": []
+    },
+    "dashboard/inicio/ver-todas-tus-sucursales": {
+      "sha256": "5be4edaf35a84359a55668ae47dd626065826177ab9881b4413848ff646e0098",
       "requiredPermissions": []
     },
     "dashboard/inventario/agregar-ingrediente": {
@@ -1573,7 +1577,7 @@
       "requiredPermissions": []
     },
     "dashboard/sucursal/suspender-o-reactivar-sucursal": {
-      "sha256": "b0e496eee3654b3dae44fcb6eef78ee8e351966a6bb7813375b97d496f0f703f",
+      "sha256": "80f7701567f9483a610535d3b66b891f353dcc12c8e51b2710c462a98aa869a8",
       "requiredPermissions": [
         "venues:manage"
       ]

@@ -13052,7 +13052,7 @@
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/auth/presentation/AppState.kt": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt": [
@@ -13070,7 +13070,7 @@
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/core/data/local/SecureStorage.kt": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsViewModel.kt": [
@@ -13104,13 +13104,13 @@
       },
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt": [
@@ -13122,7 +13122,7 @@
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/settings/MoreMenuViewModel.kt": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/tpvsettings/data/TpvSettingsRepository.kt": [
@@ -13326,7 +13326,7 @@
     "avoqado-web-dashboard:avoqado-server/src/controllers/tpv/heartbeat.tpv.controller.ts": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/controllers/tpv/sync.tpv.controller.ts": [
@@ -13694,7 +13694,7 @@
       },
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       },
       {
         "pagina": "dashboard/turnos/editar-o-eliminar-turno",
@@ -14190,7 +14190,7 @@
       },
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/planState.service.ts": [
@@ -14390,7 +14390,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/exchanges/exchangeTx.ts": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/financial-connections/financialConnection.service.ts": [
@@ -14538,7 +14538,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/mobile/auth.mobile.service.ts": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/mobile/cash-drawer.mobile.service.ts": [
@@ -15160,19 +15160,19 @@
     "avoqado-web-dashboard:avoqado-server/src/services/terminal-payment.service.ts": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/tpv/auth.tpv.service.ts": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/venueSalesGuard.ts": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/wallet/redeemStampReward.service.ts": [
@@ -15218,7 +15218,7 @@
     "avoqado-web-dashboard:avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/core/data/repository/HeartbeatRepository.kt": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt (origin/main d13a442f)": [
@@ -15254,7 +15254,7 @@
     "avoqado-web-dashboard:avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/permissions/presentation/PermisoDeCobrar.kt": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:src/api.ts": [
@@ -15762,7 +15762,7 @@
     "avoqado-web-dashboard:src/context/AuthContext.tsx": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:src/dashboard.tsx": [
@@ -15772,7 +15772,7 @@
       },
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:src/features/master-catalog/errors.ts": [
@@ -16532,7 +16532,7 @@
       },
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/shifts.json": [
@@ -16898,7 +16898,7 @@
       },
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:src/pages/AvailableBalance/AvailableBalance.tsx": [
@@ -16935,6 +16935,12 @@
       {
         "pagina": "dashboard/bancos/enviar-spei",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Businesses/components/PanelTable.tsx": [
+      {
+        "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:src/pages/Cfdi/CfdiConfiguracion.tsx": [
@@ -17738,7 +17744,7 @@
     "avoqado-web-dashboard:src/pages/Organization/components/OrgTerminalDrawer.tsx": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:src/pages/Payment/AutofacturaPanel.tsx": [
@@ -18576,7 +18582,7 @@
       },
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:src/pages/Venue/Edit/ContactImages.tsx": [
