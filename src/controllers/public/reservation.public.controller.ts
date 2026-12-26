@@ -2754,7 +2754,8 @@ export async function createClassReservation(
       // Lock the ClassSession row and verify it exists + belongs to venue
       const session = await lockClassSession(tx, venueId, body.classSessionId)
 
-      if (session.status !== 'SCHEDULED') {
+      // Ya terminada tampoco: sin anticipación mínima, nada más la frena, y se podía pagar (hz:0f02ba7c:D5).
+      if (session.status !== 'SCHEDULED' || session.endsAt <= new Date()) {
         throw new BadRequestError('Esta sesión de clase ya no acepta reservaciones')
       }
 

@@ -931,6 +931,18 @@ describe('una clase: lo que pudo pasar entre los dos envíos', () => {
 })
 
 // Rumbo A del founder (26-dic): la página no adivina ni recuerda la dirección de pago; se la pide al SERVIDOR con la clave de su reserva.
+// Codex r6 #1: el horario se quedó abierto en el celular y la clase acabó antes del primer toque.
+it('clase que ya terminó: no se aparta ni se cobra, aunque el negocio no pida anticipación', async () => {
+  const pedido = await PEDIDOS.clase(miNumero())
+  await prisma.classSession.updateMany({
+    where: { venueId },
+    data: { startsAt: new Date(Date.now() - 900_000), endsAt: new Date(Date.now() - 1000) },
+  })
+  const { status, body } = await reservar(pedido)
+  expect([status, body.message]).toEqual([400, 'Esta sesión de clase ya no acepta reservaciones'])
+  expect([await prisma.reservation.count({ where: { venueId } }), enStripe.ligas]).toEqual([0, []])
+})
+
 describe('«Pagar» en «Tu Reservación» de una reservada en línea', () => {
   const NO_SE_PAGA = expect.objectContaining({ ok: false })
   const ruta = (secreto: string) => `/api/v1/public/venues/${slug}/reservations/${secreto}`
