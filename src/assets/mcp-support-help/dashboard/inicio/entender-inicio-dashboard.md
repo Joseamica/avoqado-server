@@ -30,7 +30,7 @@ La información depende de la sucursal activa, del rango de fechas y de los perm
 
 ## Pasos
 
-1. Entra al Dashboard y abre **Inicio**.
+1. Entra al Dashboard y abre **Inicio**. Si eres Propietario de varias sucursales, abre primero la sucursal.
 2. Confirma la sucursal activa.
 3. Revisa los indicadores principales del periodo: ventas, pedidos, pagos recientes y actividad operativa.
 4. Usa acciones rápidas para ir a ventas, menú, terminales o configuración.

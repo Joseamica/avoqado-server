@@ -59,7 +59,7 @@ Si tu negocio tiene varias sucursales, confirma si el usuario debe entrar a una 
 
 - **Escribe sólo uno: PIN o correo.** Si llenas los dos, el formulario avisa: «Escribe sólo uno. Con PIN entra hoy a la terminal y al POS, sin correo. Con correo le llega una invitación para entrar al panel.» Elige **Quitar el correo** o **Quitar el PIN**.
 - **El PIN sólo lleva números**, de 4 a 10, pero no de 8 (la terminal usa 8 números para el acceso de soporte). Usa 4 a 7, 9 o 10. Las letras no se pueden escribir.
-- En **Equipo** de la sucursal, quien no tiene correo aparece como **Sin correo · entra con PIN** cuando en esa sucursal tiene PIN. En **Negocio > Equipo** esas personas aparecen siempre como **Sin correo**.
+- En **Equipo** de la sucursal, quien no tiene correo aparece como **Sin correo · entra con PIN** cuando en esa sucursal tiene PIN. En **Negocio > Personal** esas personas aparecen siempre como **Sin correo**.
 
 ### Entrar con PIN en el POS
 
