@@ -16,7 +16,6 @@
 import { Prisma, RawMaterialMovementType, Unit } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 
-import logger from '../../config/logger'
 import { formatMoney } from '../shared/receiptLayout/format'
 import { proporcion } from './importeDelLote'
 
@@ -63,7 +62,7 @@ export function pagarConValor(a: {
 }): { deuda: Deuda; real: Decimal; provisional: Decimal; sinPrecio: boolean } {
   const { cantidad, valor, heredada } = deudaViva(a.saldoAntes, a.guardada)
   const conValor = Decimal.min(a.pagado.sub(Decimal.min(a.pagado, heredada)), cantidad)
-  const sinPrecio = a.importe.isZero() && !a.traePrecio
+  const sinPrecio = entraSinPrecio(a.importe, a.traePrecio)
   if (conValor.isZero()) return { deuda: { cantidad, valor }, real: CERO, provisional: CERO, sinPrecio }
   // A 3 decimales, como se guarda: lo que no llega a una milésima ya no se debe y se lleva todo el valor.
   const queda = cantidad.sub(conValor).toDecimalPlaces(3)
@@ -72,8 +71,14 @@ export function pagarConValor(a: {
   return { deuda: { cantidad: queda, valor: valor.sub(provisional) }, real, provisional, sinPrecio }
 }
 
-/** `RawMaterialMovement.costImpact` es numeric(10,4). */
-const CORRECCION_MAXIMA = new Decimal('999999.9999')
+/** `RawMaterialMovement.costImpact` es numeric(10,4): lo que pasa de ahí va en varios renglones, para que nada se quede sin anotar. */
+const MAXIMO_POR_RENGLON = new Decimal('999999.99')
+function* enRenglones(importe: Decimal) {
+  for (let falta = importe.abs(); falta.greaterThan(0); falta = falta.sub(MAXIMO_POR_RENGLON)) {
+    const parte = Decimal.min(falta, MAXIMO_POR_RENGLON)
+    yield importe.isNegative() ? parte.neg() : parte
+  }
+}
 const enPesos = (importe: Decimal) => formatMoney(importe.mul(100).toNumber())
 
 /** Las dos columnas, por su nombre: el `omit` global las esconde. Quien llama ya tiene el insumo tomado (o va en SERIALIZABLE). */
@@ -129,6 +134,16 @@ export async function corregirAlPagarDeudaEnTx(
   await escribirCorreccionEnTx(tx, { ...a, saldo: a.saldoAntes, real, provisional })
 }
 
+/** Una entrada en $0 no trae precio, salvo que quien la escribe sepa que eso vale (`traePrecio`). El lote lo guarda (`priceMissing`). */
+export const entraSinPrecio = (importe: Decimal, traePrecio = false) => importe.isZero() && !traePrecio
+
+/**
+ * Al lote le falta su precio, y por eso no corrige lo que cubre. La única definición, para deshacer y para liberar: lo que el lote guarda
+ * desde que entró, nunca lo que se deduzca de sus movimientos. De antes de la columna: el que entró en $0.
+ */
+export const leFaltaPrecio = (lote: { priceMissing?: boolean | null; costPerUnit: Decimal; remainingValue?: Decimal | null }): boolean =>
+  (lote.priceMissing ?? lote.costPerUnit.isZero()) && !!lote.remainingValue?.isZero()
+
 /**
  * Un lote sin precio vale lo que ya se había anotado de lo que cubre. Con el mismo renglón que deja corregir el costo de lo que hay, así
  * que deshacer su producción regresa la deuda con ese valor: en $0, la siguiente compra lo sumaba otra vez al costo de ventas.
@@ -137,24 +152,24 @@ export async function valerLoQueCubreEnTx(
   tx: Prisma.TransactionClient,
   a: { venueId: string; rawMaterialId: string; unit: Unit; lote: string; saldo: Decimal; valor: Decimal; createdBy?: string },
 ): Promise<void> {
-  // Lo que no cabe en la columna no puede tumbar la entrada: la mercancía ya llegó.
-  if (a.valor.isZero() || a.valor.greaterThan(CORRECCION_MAXIMA)) return
-  await tx.rawMaterialMovement.create({
-    data: {
-      venueId: a.venueId,
-      rawMaterialId: a.rawMaterialId,
-      batchId: a.lote,
-      type: RawMaterialMovementType.ADJUSTMENT,
-      quantity: 0,
-      unit: a.unit,
-      previousStock: a.saldo,
-      newStock: a.saldo,
-      costImpact: a.valor,
-      // La misma razón de `corregirLoQueHayEnTx`: el DASHBOARD la traduce por su forma (`movementReason.ts`).
-      reason: `Corrección de costo: lo que había valía ${enPesos(CERO)} y ahora vale ${enPesos(a.valor)}`,
-      createdBy: a.createdBy,
-    },
-  })
+  for (const costImpact of enRenglones(a.valor)) {
+    await tx.rawMaterialMovement.create({
+      data: {
+        venueId: a.venueId,
+        rawMaterialId: a.rawMaterialId,
+        batchId: a.lote,
+        type: RawMaterialMovementType.ADJUSTMENT,
+        quantity: 0,
+        unit: a.unit,
+        previousStock: a.saldo,
+        newStock: a.saldo,
+        costImpact,
+        // La misma razón de `corregirLoQueHayEnTx`: el DASHBOARD la traduce por su forma (`movementReason.ts`).
+        reason: `Corrección de costo: lo que había valía ${enPesos(CERO)} y ahora vale ${enPesos(a.valor)}`,
+        createdBy: a.createdBy,
+      },
+    })
+  }
 }
 
 /**
@@ -175,33 +190,24 @@ export async function escribirCorreccionEnTx(
     createdBy?: string
   },
 ): Promise<void> {
-  const correccion = a.real.sub(a.provisional)
-  if (correccion.isZero()) return
-  if (correccion.abs().greaterThan(CORRECCION_MAXIMA)) {
-    // No puede tumbar la entrada: la mercancía ya llegó. Queda a la vista aquí.
-    logger.error('🚨 [Inventario] Corrección del costo de lo vendido sin existencia fuera de rango: no se escribe', {
-      rawMaterialId: a.rawMaterialId,
-      real: a.real.toFixed(2),
-      provisional: a.provisional.toFixed(2),
+  for (const costImpact of enRenglones(a.provisional.sub(a.real))) {
+    await tx.rawMaterialMovement.create({
+      data: {
+        venueId: a.venueId,
+        rawMaterialId: a.rawMaterialId,
+        batchId: a.batchId,
+        // USAGE es costo de lo vendido, y en cantidad 0 sólo mueve dinero.
+        type: RawMaterialMovementType.USAGE,
+        quantity: 0,
+        unit: a.unit,
+        previousStock: a.saldo,
+        newStock: a.saldo,
+        costImpact,
+        // El DASHBOARD traduce esta razón por su forma (`movementReason.ts`): si cambia aquí, cambia allá.
+        reason: `Corrección de costo: lo que salió sin existencia costó ${enPesos(a.real)}, no ${enPesos(a.provisional)}`,
+        reference: a.reference,
+        createdBy: a.createdBy,
+      },
     })
-    return
   }
-  await tx.rawMaterialMovement.create({
-    data: {
-      venueId: a.venueId,
-      rawMaterialId: a.rawMaterialId,
-      batchId: a.batchId,
-      // USAGE es costo de lo vendido, y en cantidad 0 sólo mueve dinero.
-      type: RawMaterialMovementType.USAGE,
-      quantity: 0,
-      unit: a.unit,
-      previousStock: a.saldo,
-      newStock: a.saldo,
-      costImpact: correccion.neg(),
-      // El DASHBOARD traduce esta razón por su forma (`movementReason.ts`): si cambia aquí, cambia allá.
-      reason: `Corrección de costo: lo que salió sin existencia costó ${enPesos(a.real)}, no ${enPesos(a.provisional)}`,
-      reference: a.reference,
-      createdBy: a.createdBy,
-    },
-  })
 }

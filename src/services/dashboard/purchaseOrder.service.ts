@@ -58,7 +58,7 @@ import { ordenCambio, renglonCerradoSinMercancia } from '../shared/llaveDeLaRece
 import { etiquetaDelEstadoDeLaOrden } from '../shared/etiquetasDeCompra'
 import { fuentesDelPdf } from '../shared/fuentesDelPdf'
 import { utcTs } from '../../utils/sqlDates'
-import { corregirAlPagarDeudaEnTx } from '../inventory/deudaConValor'
+import { corregirAlPagarDeudaEnTx, entraSinPrecio } from '../inventory/deudaConValor'
 import { centavos, conTarifa, tomarDelLote, valorDeLaEntrega } from '../inventory/importeDelLote'
 import { modoDeLotesEnTx, repetirSiCambioElModo } from '../inventory/modoDeLotes'
 import { cantidadDelInventario, rechazarSiExcedeLaPrecision } from '../inventory/precisionDelInventario'
@@ -3117,7 +3117,7 @@ export async function applyItemReceiveStatusInTx(
         remainingQuantity: quedaEnLote,
         unit: rawMaterial.unit,
         costPerUnit: conImporte ? conImporte.costPerUnit : costPerUnitInRmUnit,
-        ...(conImporte ? { remainingValue: conImporte.remainingValue } : {}),
+        ...(conImporte ? { remainingValue: conImporte.remainingValue, priceMissing: entraSinPrecio(conImporte.importe) } : {}),
         receivedDate,
         expirationDate,
         status: agotado ? BatchStatus.DEPLETED : BatchStatus.ACTIVE,
@@ -3131,7 +3131,7 @@ export async function applyItemReceiveStatusInTx(
         unit: rawMaterial.unit,
         saldoAntes: previousStock,
         pagado,
-        importe: conImporte.valorPagado.add(conImporte.remainingValue),
+        importe: conImporte.importe,
         valorPagado: conImporte.valorPagado,
         lote: newBatch.id,
         reference: batchNumber,

@@ -7,7 +7,7 @@
  * de la lista de abajo:
  *  - un `stockBatch.create|createMany|update|updateMany|upsert|delete|deleteMany(…)` (también sus variantes `…AndReturn`), o la
  *    misma escritura ANIDADA en otro modelo por una de sus relaciones con el lote (`batches: { create: … }`);
- *  - una escritura de `remainingValue`, `valueDispatched`, `cogsCredit`, `cogsCreditQuantity`, `cogsCreditAfterReversal` o
+ *  - una escritura de `remainingValue`, `priceMissing`, `valueDispatched`, `cogsCredit`, `cogsCreditQuantity`, `cogsCreditAfterReversal` o
  *    `valuedAtLineRate`;
  *  - SQL crudo que escriba `"StockBatch"` (`INSERT INTO`, `UPDATE`, `DELETE FROM`).
  * Si agregas un escritor, conéctalo a las reglas y agrégalo aquí con su porqué.
@@ -35,6 +35,7 @@ const sinComentarios = (t: string) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace
 const ESCRITORES = new Set([
   // las reglas puras: nombran las columnas en sus tipos y resultados
   'src/services/inventory/importeDelLote.ts',
+  'src/services/inventory/deudaConValor.ts',
   // la carga del encendido (T11): calcula el importe de todos los lotes
   'src/services/inventory/cargaDelEncendido.ts',
   // FIFO: altas de lote por compra o ajuste, salidas por venta, merma, caducidad, cuarentena y liberación
@@ -64,7 +65,15 @@ const ESCRITORES = new Set([
   'scripts/recover-cost-per-unit.ts',
 ])
 
-const COLUMNAS = ['remainingValue', 'valueDispatched', 'cogsCredit', 'cogsCreditQuantity', 'cogsCreditAfterReversal', 'valuedAtLineRate']
+const COLUMNAS = [
+  'remainingValue',
+  'priceMissing',
+  'valueDispatched',
+  'cogsCredit',
+  'cogsCreditQuantity',
+  'cogsCreditAfterReversal',
+  'valuedAtLineRate',
+]
 
 /** Las llaves bajo las que `columna: true|false` es leer: un `select`/`omit` y la forma del `omit` global por modelo (T2). */
 const LLAVES_DE_LECTURA = new Set([

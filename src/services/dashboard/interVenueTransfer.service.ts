@@ -1332,7 +1332,7 @@ export async function receiveInterVenueTransfer(
                   expirationDate: allocation.expirationDate,
                   status: agotado ? BatchStatus.DEPLETED : BatchStatus.ACTIVE,
                   depletedAt: agotado ? new Date() : undefined,
-                  ...(valorDelLote ? { remainingValue: valorDelLote } : {}),
+                  ...(valorDelLote ? { remainingValue: valorDelLote, priceMissing: !loteConCosto } : {}),
                 },
               })
               destinationBatchId = batch.id
@@ -1348,6 +1348,8 @@ export async function receiveInterVenueTransfer(
                 pagado,
                 importe: entrada.valor,
                 valorPagado: entrada.valor.sub(valorDelLote ?? 0),
+                // El envío traía precio aunque a este tramo le toquen $0.00 (código r5 #1).
+                traePrecio: loteConCosto,
                 lote: destinationBatchId,
                 reference: destinationBatchNumber(transfer.number, item.id, allocation.allocationOrder),
               })

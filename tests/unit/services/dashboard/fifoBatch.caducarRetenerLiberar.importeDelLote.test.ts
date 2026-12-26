@@ -220,7 +220,7 @@ describe('E7 · liberar (releaseBatchFromQuarantine)', () => {
 
     expect(relectura()).toEqual({
       where: { id: BATCH },
-      select: { remainingQuantity: true, expirationDate: true, status: true, remainingValue: true, costPerUnit: true },
+      select: { remainingQuantity: true, expirationDate: true, status: true, remainingValue: true, costPerUnit: true, priceMissing: true },
     })
     expect(datosDelLote()).toEqual([{ status: BatchStatus.ACTIVE }])
     expect(costo()).toBe('10')

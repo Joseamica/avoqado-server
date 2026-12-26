@@ -3900,6 +3900,10 @@ model StockBatch {
   // de hoy (hz:77bc0e80:D41).
   remainingValue Decimal? @db.Decimal(18, 2)
 
+  // Entró en $0 porque nadie capturó su precio, no porque valga $0 (una devolución) ni por el redondeo. Lo dice quien crea el lote y lo
+  // cambia quien le corrige el costo. NULL = de antes de esta columna. El `omit` global también la esconde (hz:77bc0e80:D41).
+  priceMissing Boolean?
+
   // Dates
   receivedDate   DateTime // When this batch was received
   expirationDate DateTime? // Optional expiration date

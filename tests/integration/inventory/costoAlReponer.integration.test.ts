@@ -275,6 +275,34 @@ describe('el costo de lo vendido sin existencia, al reponerlo (D41 v6)', () => {
     return { id: oc.id, itemId: oc.items[0].id }
   }
 
+  /** Otra sucursal manda `cantidad`, que valía `valor`: regresa con qué recibirla, junta o en partes. */
+  async function traslado(rm: string, cantidad: string, valor: string) {
+    const origen = await negocio()
+    const costPerUnit = N(valor).div(cantidad).toDecimalPlaces(8)
+    const deOrigen = await insumo(costPerUnit.toFixed(4), { en: origen, saldo: cantidad })
+    await prisma.stockBatch.create({
+      data: {
+        rawMaterialId: deOrigen,
+        venueId: origen,
+        batchNumber: `L-${tag()}`,
+        initialQuantity: N(cantidad),
+        remainingQuantity: N(cantidad),
+        remainingValue: N(valor),
+        unit: Unit.KILOGRAM,
+        costPerUnit,
+        receivedDate: new Date(),
+        status: BatchStatus.ACTIVE,
+      },
+    })
+    const items = [{ sourceRawMaterialId: deOrigen, destinationRawMaterialId: rm, quantity: cantidad }]
+    const mode = InterVenueTransferMode.PUSH
+    const t = await createInterVenueTransfer(origen, { mode, sourceVenueId: origen, destinationVenueId: venueId, items }, staffId)
+    const itemId = t.items[0].id
+    await dispatchInterVenueTransfer(origen, t.id, { idempotencyKey: randomUUID(), items: [{ itemId, quantity: cantidad }] }, staffId)
+    return (quantity: string) =>
+      receiveInterVenueTransfer(venueId, t.id, { idempotencyKey: randomUUID(), items: [{ itemId, quantity }] }, staffId)
+  }
+
   // ── lo que se lee ─────────────────────────────────────────────────────────
 
   const deuda = async (rm: string) => {
@@ -385,38 +413,9 @@ describe('el costo de lo vendido sin existencia, al reponerlo (D41 v6)', () => {
   })
 
   it('un traslado que llega en dos partes corrige con cada una', async () => {
-    const origen = await negocio()
-    const deOrigen = await insumo('15', { en: origen, saldo: '3' })
-    await prisma.stockBatch.create({
-      data: {
-        rawMaterialId: deOrigen,
-        venueId: origen,
-        batchNumber: `L-${tag()}`,
-        initialQuantity: N(3),
-        remainingQuantity: N(3),
-        remainingValue: N(45),
-        unit: Unit.KILOGRAM,
-        costPerUnit: N(15),
-        receivedDate: new Date(),
-        status: BatchStatus.ACTIVE,
-      },
-    })
     const rm = await insumo('10')
     await vendida(rm, '2')
-    const t = await createInterVenueTransfer(
-      origen,
-      {
-        mode: InterVenueTransferMode.PUSH,
-        sourceVenueId: origen,
-        destinationVenueId: venueId,
-        items: [{ sourceRawMaterialId: deOrigen, destinationRawMaterialId: rm, quantity: '3' }],
-      },
-      staffId,
-    )
-    const itemId = t.items[0].id
-    await dispatchInterVenueTransfer(origen, t.id, { idempotencyKey: randomUUID(), items: [{ itemId, quantity: '3' }] }, staffId)
-    const recibir = (quantity: string) =>
-      receiveInterVenueTransfer(venueId, t.id, { idempotencyKey: randomUUID(), items: [{ itemId, quantity }] }, staffId)
+    const recibir = await traslado(rm, '3', '45')
 
     await recibir('1')
     expect([await corregido(rm), await deuda(rm)]).toEqual([['5.00'], ['1', '10.00']])
@@ -934,6 +933,72 @@ describe('el costo de lo vendido sin existencia, al reponerlo (D41 v6)', () => {
     await cuadra('0.00')
   })
 
+  it.each([
+    ['junto', ['0.03']],
+    ['en tres partes, y a una le tocan $0.00', ['0.01', '0.01', '0.01']],
+  ])('🔴 código r5 #1: un traslado de $0.02 que llega %s deja el mismo costo de ventas', async (_caso, partes) => {
+    const rm = await insumo('100')
+    await vendida(rm, '0.03') // $3.00
+    const recibir = await traslado(rm, '0.03', '0.02')
+    for (const parte of partes) await recibir(parte)
+    expect([await costoDeVentas(), await deuda(rm)]).toEqual(['0.02', ['0', '0.00']])
+    await cuadra('0.02')
+  })
+
+  it('🔴 código r5 #2: a un lote sin costo se lo capturan después: ya trae precio, aunque el redondeo lo deje en $0.00', async () => {
+    const rm = await insumo('10', { hechoAqui: true })
+    const a = await producir(rm, 1)
+    await vendida(rm, '1') // $10
+    await corregirCosto(rm, '0')
+    await producir(rm, 0.04)
+    await corregirCosto(rm, '0.37') // $0.01
+    await vendida(rm, '0.02') // $0.01
+    await cancelar((await vendida(rm, '0.02')).orderId) // $0.00
+
+    await deshacerProduccion(venueId, staffId, a.runId)
+    // 0.02 kg los cubre ese lote ($0.20 anotados que valen $0.00) y lo demás se debe.
+    expect([await costoDeVentas(), await deuda(rm)]).toEqual(['9.81', ['0.98', '9.80']])
+  })
+
+  it('🔴 código r5 #3: un ajuste a $0 con la referencia de un cobro cualquiera no es una devolución: sigue sin precio', async () => {
+    const rm = await insumo('0')
+    const orden = { venueId, orderNumber: `D41-${tag()}`, subtotal: N(9), taxAmount: N(0), total: N(9) }
+    const { id: orderId } = await prisma.order.create({ data: orden })
+    const importes = { amount: N(9), tipAmount: 0, netAmount: N(9), feePercentage: 0, feeAmount: 0 }
+    const cobro = await prisma.payment.create({ data: { venueId, orderId, ...importes, method: 'CASH', status: 'COMPLETED' } })
+    const datos = { quantity: 1, type: RawMaterialMovementType.ADJUSTMENT, reason: 'prueba', reference: cobro.id }
+    await adjustStock(venueId, rm, datos as any, staffId)
+    const { id } = await prisma.stockBatch.findFirstOrThrow({ where: { rawMaterialId: rm } })
+    await quarantineBatch(venueId, id, 'prueba', staffId)
+    await costoNuevo(rm, '10')
+    await vendida(rm, '1') // $10
+
+    await releaseBatchFromQuarantine(venueId, id, 'prueba', staffId)
+    expect([await costoDeVentas(), await deuda(rm)]).toEqual(['10.00', ['0', '0.00']])
+  })
+
+  it('🔴 código r5 #4: lo que pasa de un millón también se anota: deshacer se niega sin cambiar nada', async () => {
+    const rm = await insumo('600000', { hechoAqui: true })
+    await vendida(rm, '1')
+    await vendida(rm, '1')
+    await costoNuevo(rm, '0')
+    const { runId } = await producir(rm, 2)
+    expect(await costoDeVentas()).toBe('1200000.00')
+
+    await expect(deshacerProduccion(venueId, staffId, runId)).rejects.toThrow()
+    expect([await costoDeVentas(), await deuda(rm)]).toEqual(['1200000.00', ['0', '0.00']])
+  })
+
+  it('🔴 una corrección de más de un millón va en dos renglones y cuadra', async () => {
+    const rm = await insumo('600000')
+    await vendida(rm, '1')
+    await vendida(rm, '1')
+    await costoNuevo(rm, '1')
+    await ajustar(rm, 2)
+    expect([await costoDeVentas(), await corregido(rm)]).toEqual(['2.00', ['-999999.99', '-199998.01']])
+    await cuadra('2.00')
+  })
+
   const QUE_PASA =
     'vender vender vender vender producir producir producir cancelar devolver costo costo retener liberar caducar ajustar merma deshacer'.split(
       ' ',
@@ -958,7 +1023,7 @@ describe('el costo de lo vendido sin existencia, al reponerlo (D41 v6)', () => {
       const ventas: Array<Awaited<ReturnType<typeof vendida>> & { kg: string }> = []
       const corridas: Array<{ runId: string; batchId: string; kg: number }> = []
       const deCorridas: string[] = []
-      /** Los lotes que entraron con el insumo en $0: lo sabe la prueba, no se lo pregunta al código. */
+      /** Los lotes a los que les falta su precio: entraron en $0 o se lo dejaron en $0. Lo sabe la prueba, no se lo pregunta al código. */
       const sinPrecio = new Set<string>()
       const anotaSiNoTraePrecio = async () => {
         const { costPerUnit } = await prisma.rawMaterial.findUniqueOrThrow({ where: { id: rm }, select: { costPerUnit: true } })
@@ -1083,6 +1148,11 @@ describe('el costo de lo vendido sin existencia, al reponerlo (D41 v6)', () => {
         } else if (que === 'costo') {
           const costo = uno(['10.05', '16', '30', '0.37', '0'])
           pasos.push(`costo ${costo}`)
+          // Lo que hay en venta (aquí nada viene de una orden ni de otra sucursal) pasa a valer eso: con precio, o sin él si es $0.
+          for (const { id } of await deEstos(BatchStatus.ACTIVE)) {
+            if (costo === '0') sinPrecio.add(id)
+            else sinPrecio.delete(id)
+          }
           await corregirCosto(rm, costo)
         } else if (que === 'ajustar') {
           const kg = uno([0.25, 1])

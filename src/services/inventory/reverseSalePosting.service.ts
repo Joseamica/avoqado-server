@@ -563,6 +563,7 @@ export async function reverseSalePostingEnTx(
           receivedDate: new Date(),
           prendido,
           importe: prendido ? valorDelLote : undefined,
+          esRegreso: true,
         },
         tx,
       )

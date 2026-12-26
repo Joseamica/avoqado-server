@@ -8,7 +8,14 @@ import { withDeadlockRetry, withSerializableRetry } from '../../utils/serializab
 import { retry, shouldRetryDbConnectionError } from '../../utils/retry'
 import { assertPostingFence, PostingFence } from '../inventory/postingFence'
 import { COSTO_POR_UNIDAD_MAXIMO, DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
-import { corregirAlPagarDeudaEnTx, escribirCorreccionEnTx, sumarFaltanteEnTx, valerLoQueCubreEnTx } from '../inventory/deudaConValor'
+import {
+  corregirAlPagarDeudaEnTx,
+  entraSinPrecio,
+  escribirCorreccionEnTx,
+  leFaltaPrecio,
+  sumarFaltanteEnTx,
+  valerLoQueCubreEnTx,
+} from '../inventory/deudaConValor'
 import { centavos, importeInicial, proporcion, repartirEntrada, tomarDelLote } from '../inventory/importeDelLote'
 import { modoDeLotesEnTx } from '../inventory/modoDeLotes'
 import { TOPE_DEL_IMPORTE_A_CENTAVOS } from '../inventory/precisionDelInventario'
@@ -240,6 +247,7 @@ export async function corregirLoQueHayEnTx(
     remainingQuantity: Decimal
     costPerUnit: Decimal
     remainingValue: Decimal | null
+    priceMissing: boolean | null
     /**
      * Lo que salió en ventas sin cancelar, con lo que de verdad valía: si se cancelan, vuelve a este lote (`reverseSalePosting`).
      * ponytail: una devolución parcial ya repuesta se cuenta de más; sólo estorba cerca del millón. Restarla si llega a pasar.
@@ -249,7 +257,7 @@ export async function corregirLoQueHayEnTx(
     enVenta: boolean
   }
   const leer = () => tx.$queryRaw<Lote[]>`
-    SELECT b.id, b."remainingQuantity", b."costPerUnit", b."remainingValue",
+    SELECT b.id, b."remainingQuantity", b."costPerUnit", b."remainingValue", b."priceMissing",
            COALESCE((SELECT -SUM(m."costImpact") FROM "RawMaterialMovement" m
              JOIN "InventoryPostingLine" l ON l.id = m."postingLineId" JOIN "InventoryPosting" v ON v.id = l."postingId"
              WHERE m."batchId" = b.id AND m.quantity < 0 AND NOT EXISTS (SELECT 1 FROM "InventoryPosting" c
@@ -290,8 +298,10 @@ export async function corregirLoQueHayEnTx(
       )
     }
     after = after.add(vale)
-    if (vale.equals(valia) && lote.remainingValue !== null) continue
-    await tx.stockBatch.update({ where: { id: lote.id }, data: { remainingValue: vale } })
+    // Con costo ya trae precio, aunque el redondeo lo deje en $0.00; en $0 le vuelve a faltar (`leFaltaPrecio`).
+    const priceMissing = insumo.costPerUnit.isZero()
+    if (vale.equals(valia) && lote.remainingValue !== null && lote.priceMissing === priceMissing) continue
+    await tx.stockBatch.update({ where: { id: lote.id }, data: { remainingValue: vale, priceMissing } })
     if (vale.equals(valia)) continue
     await tx.rawMaterialMovement.create({
       data: {
@@ -479,7 +489,7 @@ export function importeAlNacer(importe: Decimal | undefined, cantidad: Decimal, 
   const { valorPagado, valorDelLote } = repartirEntrada(importe, cantidad, pagado)
   const porUnidad = cantidad.isZero() ? null : importe.div(cantidad).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD, Decimal.ROUND_HALF_UP)
   const costPerUnit = porUnidad === null || porUnidad.greaterThan(COSTO_POR_UNIDAD_MAXIMO) ? new Decimal(costoVigente) : porUnidad
-  return { valorPagado, remainingValue: valorDelLote, costPerUnit }
+  return { importe, valorPagado, remainingValue: valorDelLote, costPerUnit }
 }
 
 /**
@@ -589,7 +599,9 @@ export async function crearLoteEnTx(venueId: string, rawMaterialId: string, data
       remainingQuantity: quedaEnLote,
       unit: rawMaterial.unit,
       costPerUnit: conImporte ? conImporte.costPerUnit : normalizedCostPerUnit,
-      ...(conImporte ? { remainingValue: conImporte.remainingValue } : {}),
+      ...(conImporte
+        ? { remainingValue: conImporte.remainingValue, priceMissing: entraSinPrecio(conImporte.importe, data.esRegreso) }
+        : {}),
       receivedDate: data.receivedDate,
       expirationDate: data.expirationDate,
       // Si todo lo que entró se fue a pagar la deuda, el lote nace agotado (sigue siendo el registro de lo que entró).
@@ -626,7 +638,7 @@ export async function crearLoteEnTx(venueId: string, rawMaterialId: string, data
       unit: rawMaterial.unit,
       saldoAntes,
       pagado,
-      importe: conImporte.valorPagado.add(conImporte.remainingValue),
+      importe: conImporte.importe,
       valorPagado: conImporte.valorPagado,
       traePrecio: data.esRegreso,
       lote: batch.id,
@@ -649,13 +661,14 @@ export type LockedStockBatch = {
   unit: string
   /** Sólo con los lotes con importe prendidos (el candado la pide); apagado no se lee. */
   remainingValue?: Prisma.Decimal | null
+  priceMissing?: boolean | null
 }
 
 /**
  * El importe del lote en el candado, sólo con el interruptor prendido. Va pegado a `unit` en el texto: apagado (`Prisma.empty`) el
  * SQL que sale es, letra por letra, el de hoy (hz:77bc0e80:D41, «Apagado = hoy»).
  */
-const importeEnElCandado = (prendido: boolean) => (prendido ? Prisma.sql`, "remainingValue"` : Prisma.empty)
+const importeEnElCandado = (prendido: boolean) => (prendido ? Prisma.sql`, "remainingValue", "priceMissing"` : Prisma.empty)
 
 /**
  * Lock stock batches for FIFO allocation using PostgreSQL row-level locking
@@ -811,29 +824,6 @@ export function calculateFIFOAllocations(
     remainingToAllocate,
     totalAvailable,
   }
-}
-
-/**
- * Al lote le falta capturar su precio (founder, 5-dic: $0 es costo no capturado). La única definición, para deshacer y para liberar. No le
- * falta al que trae precio y el redondeo dejó en $0.00, ni al que NACIÓ de una venta cancelada, un reembolso o un vale cancelado: vale $0
- * porque así salió. Lo dice su PRIMER movimiento: uno sin precio también recibe cancelaciones después (Codex código r4 #2).
- */
-async function leFaltaPrecio(
-  tx: Prisma.TransactionClient,
-  lote: { id: string; costPerUnit: Decimal; remainingValue?: Decimal | null },
-): Promise<boolean> {
-  if (!lote.costPerUnit.isZero() || !lote.remainingValue?.isZero()) return false
-  const [primero] = await tx.$queryRaw<Array<{ esRegreso: boolean }>>`
-    SELECT m.quantity > 0
-       AND (EXISTS (SELECT 1 FROM "Order" o WHERE o.id = m.reference)
-         OR EXISTS (SELECT 1 FROM "Payment" p WHERE p.id = m.reference)
-         OR EXISTS (SELECT 1 FROM "AreaTicketInventoryReservation" r WHERE r."reversalMovementId" = m.id)) AS "esRegreso"
-      FROM "RawMaterialMovement" m
-     WHERE m."batchId" = ${lote.id}
-     ORDER BY m."createdAt", m.id
-     LIMIT 1
-  `
-  return !primero?.esRegreso
 }
 
 /**
@@ -1045,7 +1035,7 @@ export async function deductStockFIFOInTx(
       usado = { cantidad: usado.cantidad.sub(q), valor: usado.valor.sub(anotado) }
       if (prendido) {
         costo = anotado
-        if (await leFaltaPrecio(tx, lockedBatches.find(b => b.id === allocation.batchId)!)) {
+        if (leFaltaPrecio(lockedBatches.find(b => b.id === allocation.batchId)!)) {
           real = anotado
           await valerLoQueCubreEnTx(tx, {
             venueId,
@@ -1561,7 +1551,14 @@ export async function releaseBatchFromQuarantine(venueId: string, batchId: strin
       const conImporte = prendido
         ? await tx.stockBatch.findUnique({
             where: { id: batchId },
-            select: { remainingQuantity: true, expirationDate: true, status: true, remainingValue: true, costPerUnit: true },
+            select: {
+              remainingQuantity: true,
+              expirationDate: true,
+              status: true,
+              remainingValue: true,
+              costPerUnit: true,
+              priceMissing: true,
+            },
           })
         : null
       const fresh = prendido
@@ -1619,7 +1616,7 @@ export async function releaseBatchFromQuarantine(venueId: string, batchId: strin
               pagado,
               importe: partes.valorPagado.add(partes.valorDelLote),
               valorPagado: partes.valorPagado,
-              traePrecio: !(await leFaltaPrecio(tx, { id: batchId, costPerUnit: batch.costPerUnit, remainingValue: importe })),
+              traePrecio: !leFaltaPrecio({ ...conImporte!, remainingValue: importe }),
               lote: batchId,
               reference: batch.batchNumber,
             })
