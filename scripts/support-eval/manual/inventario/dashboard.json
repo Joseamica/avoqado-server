@@ -3295,7 +3295,7 @@
       "tipo": "accion",
       "nombre": "Corregir descanso",
       "origen": "src/pages/Attendance/Descansos.tsx:54",
-      "quienLaVe": "Permiso attendance:manage (src/pages/Attendance/Attendance.tsx:270); por omisión MANAGER, ADMIN y OWNER.",
+      "quienLaVe": "Permiso attendance:manage (src/pages/Attendance/Attendance.tsx:321); por omisión MANAGER, ADMIN y OWNER.",
       "paginas": ["dashboard/equipo/corregir-descanso"]
     },
     {

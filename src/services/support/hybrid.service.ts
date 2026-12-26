@@ -917,7 +917,7 @@ export function savedGuidesNeed(
  * Anticipo sin usar desde la caja (25-dic, hz:0e9fdf20:D1): «Contestar «¿Qué pasó en la caja?» por un anticipo sin usar» lleva la app
  * más grande (WINDOWS) a 234 (281 con el 20 %), así que sube a 290 (241 entre 1.2). La guía de más agrega ~70 tokens (~US$0.000008
  * por mensaje sin caché), lejos del tope de la barra 7.
- * Corregir un descanso (26-dic, hz:47a60776:D8): «Corregir o quitar el descanso…» lleva la app más grande (DASHBOARD) a 242 (291 con
+ * Corregir un descanso (26-dic, hz:47a60776:D8): «Corregir o quitar el descanso…» lleva la app más grande (WINDOWS) a 242 (291 con
  * el 20 %), así que sube a 300 (250 entre 1.2). Ninguna app pasa de 290: con 290 y con 300 la petición de hoy es la misma.
  */
 export const UNDERSTAND_INDEX_CAP = 300

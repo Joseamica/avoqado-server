@@ -905,7 +905,7 @@
       ]
     },
     "dashboard/equipo/agregar-checada": {
-      "sha256": "0c22a61498fcf50e1ad2850245008e0f8ed3321a2833e29db20ce8596f35142a",
+      "sha256": "1959de72059cce951d85e91887a46aa5719295fd6fb0f114aea2da231128e81b",
       "requiredPermissions": [
         "attendance:manage"
       ]
@@ -919,7 +919,7 @@
       "gateKind": "COMMISSIONS"
     },
     "dashboard/equipo/corregir-descanso": {
-      "sha256": "dbee77092f16b47388b7e353a251cf5f27fef5f0e8d1caa998024781228a92fd",
+      "sha256": "4a8893a5ea35f28ab5b0a8792479b0f4e49a3453b0a63a7d89808c2f78c9a733",
       "requiredPermissions": [
         "attendance:manage"
       ]
