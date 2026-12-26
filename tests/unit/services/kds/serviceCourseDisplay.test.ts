@@ -1,5 +1,6 @@
 import { prismaMock } from '../../../__helpers__/setup'
 import { ventasDeComandas, anexarMesaYTiempos } from '@/services/mobile/kdsCapacidades'
+import { formatKdsOrderConVenta } from '@/services/mobile/kds.mobile.service'
 
 it('kitchen keeps a renamed immediate label and a removed standard course by line identity', async () => {
   prismaMock.order.findMany.mockResolvedValue([{ id: 'order', type: 'DINE_IN', status: 'CONFIRMED', table: { number: '8' } }])
@@ -37,4 +38,19 @@ it('kitchen gets the account name for a bar slot (etiqueta) and keeps tableNumbe
   expect(ventas.get('o1')).toEqual(expect.objectContaining({ tableNumber: 'Barra 7', etiqueta: 'Juan' }))
   // Ola 9: en una mesa normal, `etiqueta` va null (el POS aplica su regla de nombre propio).
   expect(ventas.get('o2')).toEqual(expect.objectContaining({ tableNumber: '5', etiqueta: null }))
+})
+
+// hz:0dc01bdd:D1: el tipo se lee de la cuenta, como la mesa. Con el WiFi lento la ronda llega antes que «Para llevar», y la comanda se
+// guardaba «En el local» para siempre mientras el papel ya decía «Para llevar».
+it('kitchen reads the order type from the live order, not from the copy taken when the ticket was written', async () => {
+  prismaMock.order.findMany.mockResolvedValue([
+    { id: 'o1', type: 'TAKEOUT', status: 'CONFIRMED', customerName: null, table: { number: '5', isTabSlot: false } },
+  ])
+  prismaMock.orderItem.findMany.mockResolvedValue([])
+  const db = { ...prismaMock, deliveryLineAction: { findMany: jest.fn().mockResolvedValue([]) } }
+  const comanda = { id: 'k1', orderId: 'o1', orderNumber: '1', orderType: 'DINE_IN', status: 'NEW', items: [], createdAt: new Date() }
+  const venta = (await ventasDeComandas(db as any, 'venue', [comanda] as any)).get('o1')
+  expect(formatKdsOrderConVenta(comanda, venta).orderType).toBe('TAKEOUT')
+  // Sin su venta (una comanda manual), lo que trae.
+  expect(formatKdsOrderConVenta({ ...comanda, orderId: null }).orderType).toBe('DINE_IN')
 })
