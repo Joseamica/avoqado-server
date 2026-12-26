@@ -311,7 +311,7 @@ describe('T9 · por cada camino de dinero el folio queda «Por entregar» con UN
     expect(await comandas(orderId)).toBe(1)
   })
 
-  it('«Liquidar saldo» de Clientes: la cuenta pagada pasa de PENDING a CONFIRMED (no queda escondida) y el folio a «Por entregar»', async () => {
+  it('«Liquidar saldo» de Clientes: la cuenta queda cerrada, como al cobrarla, y el folio pasa a «Por entregar»', async () => {
     const { orderId, onlineOrderId } = await nuevoFolio()
     const cliente = await prisma.customer.create({
       data: { venueId: f.venueId, firstName: 'Fiado', phone: `+5255${Date.now() % 100_000_000}` },
@@ -320,12 +320,12 @@ describe('T9 · por cada camino de dinero el folio queda «Por entregar» con UN
 
     const r = await settleCustomerBalance(f.venueId, cliente.id, undefined, f.staffId)
     expect(r.settledOrderCount).toBe(1)
-    expect(await cuenta(orderId)).toMatchObject({ paymentStatus: 'PAID', status: 'PENDING' })
+    expect(await cuenta(orderId)).toMatchObject({ paymentStatus: 'PAID', status: 'COMPLETED' })
 
     await pasada()
 
     await porEntregar(onlineOrderId)
-    expect((await cuenta(orderId)).status).toBe('CONFIRMED')
+    expect((await cuenta(orderId)).status).toBe('COMPLETED')
     expect(await comandas(orderId)).toBe(1)
   })
 

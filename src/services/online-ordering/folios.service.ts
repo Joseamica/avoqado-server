@@ -85,7 +85,7 @@ const TOPE_DE_SALIDAS = 200
 /**
  * Decisión 18: el ÚNICO paso de pagado a «Por entregar». Bajo el candado de la orden (`casTransitionInTx`, `kind: 'ACCEPT'`): CAS
  * `PENDING_ACCEPTANCE → ACCEPTED` con su hora estimada y la cuenta `PENDING → CONFIRMED` (nunca reabre una cerrada; así una cuenta
- * pagada por «Liquidar saldo» no queda escondida). Un folio sin pagar da `PAYMENT_REQUIRED` (la puerta de T2).
+ * pagada que siguió en PENDING no queda escondida). Un folio sin pagar da `PAYMENT_REQUIRED` (la puerta de T2).
  * La marca de cocina va en la escritura de la cuenta; si la cuenta ya estaba cerrada por el cobro (la TPV la deja COMPLETED), va
  * aparte, mientras no esté cancelada. Nunca duplica: el armado sólo toma renglones sin comanda (`kitchenTicketAuthoring`).
  * `requiresAcceptance` se lee antes del candado a propósito: nunca cambia (P1).
