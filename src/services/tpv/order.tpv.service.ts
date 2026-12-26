@@ -1145,12 +1145,14 @@ function cambiaSiSeCobra(enviado: number, delServidor: number): boolean {
   return (roundPesos(enviado) === 0) !== (roundPesos(delServidor) === 0)
 }
 
+function noCuadra(importe: 'subtotal' | 'descuento' | 'total', enviado: number, delServidor: number): BadRequestError {
+  return new BadRequestError(
+    `La cuenta no cuadra con la terminal: el ${importe} es $${delServidor.toFixed(2)} y llegó $${enviado.toFixed(2)}. Vuelve a armarla.`,
+  )
+}
+
 function assertClosePesos(importe: 'subtotal' | 'descuento' | 'total', enviado: number, delServidor: number): void {
-  if (difiere(enviado, delServidor) || (importe === 'total' && cambiaSiSeCobra(enviado, delServidor))) {
-    throw new BadRequestError(
-      `La cuenta no cuadra con la terminal: el ${importe} es $${delServidor.toFixed(2)} y llegó $${enviado.toFixed(2)}. Vuelve a armarla.`,
-    )
-  }
+  if (difiere(enviado, delServidor)) throw noCuadra(importe, enviado, delServidor)
 }
 
 async function fetchOrderForTpvResponse(orderId: string) {
@@ -1626,6 +1628,8 @@ export async function createOrderWithItems(
     baseDeLaCuentaPesos > 0 &&
     Math.round(orderDiscountPesos * 100) >= Math.round(baseDeLaCuentaPesos * 100)
   if (descuentoLibreRegala && (input.canCompItems !== true || !input.performedBy)) throw new RegaloSinPermisoError()
+  // Después del permiso: a quien no puede regalar se le dice eso (403), no que la cuenta no cuadra. Con cupón, la TPV ya usa el total del servidor.
+  if (!cupon && cambiaSiSeCobra(input.total, totalPesos)) throw noCuadra('total', input.total, totalPesos)
 
   // Descuento del cliente: el de catálogo sin cupón que el negocio le asignó a ESTE cliente se marca automático y guarda al
   // gerente del PIN (leído sin gastar; si no sirve, `null`). Fuera de la transacción: dos lecturas, sólo si hay fila que marcar.

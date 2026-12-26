@@ -95,7 +95,13 @@ describe('dos centavos de diferencia siguen sin pasar, y el aviso va en español
 describe('un centavo entre $0.00 y $0.01 no pasa: ahí cambia si la venta se cobra o es cortesía', () => {
   it.each<[string, number, Record<string, unknown>, string]>([
     ['la TPV la da por gratis', 20, { subtotal: 19.99, discount: 19.99, total: 0 }, 'el total es $0.01 y llegó $0.00'],
-    ['la TPV quiere cobrar un centavo', 19.99, { subtotal: 20, discount: 19.99, total: 0.01 }, 'el total es $0.00 y llegó $0.01'],
+    // Con permiso de cortesía: sin él, el rechazo es el 403 de siempre (createOrderWithItems.reparto).
+    [
+      'la TPV quiere cobrar un centavo',
+      19.99,
+      { subtotal: 20, discount: 19.99, total: 0.01, canCompItems: true, performedBy: 'user-1' },
+      'el total es $0.00 y llegó $0.01',
+    ],
   ])('%s', async (_nombre, precio, extra, detalle) => {
     await expect(createOrderWithItems('venue-1', venta(precio, extra))).rejects.toMatchObject({
       statusCode: 400,
