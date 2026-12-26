@@ -435,7 +435,7 @@ export async function acceptInvitation(
       } else {
         // Brand new user - require firstName, lastName, password
         if (!userData.firstName || !userData.lastName || !hashedPassword) {
-          throw new AppError('Se requiere nombre, apellido y contrasena para crear una cuenta nueva', 400)
+          throw new AppError('Se requiere nombre, apellido y contraseña para crear una cuenta nueva', 400)
         }
 
         // Validate password rule for NEW accounts only (8-128 chars, not a common one; no composition rules).

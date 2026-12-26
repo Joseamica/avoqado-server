@@ -1114,7 +1114,7 @@ Ticket enviado por ${data.venueName} vía Avoqado
       </div>
       <p style="margin: 0 0 16px 0; font-size: 14px; color: #000;">
         Servicios Tecnologicos Avo S.A. de C.V.<br>
-        Ciudad de Mexico, Mexico
+        Ciudad de México, México
       </p>
       <p style="margin: 0; font-size: 12px; color: #666;">
         Este correo fue enviado por Avoqado. Si no esperabas recibir esta invitación, puedes ignorar este mensaje.
@@ -1190,7 +1190,7 @@ Equipo de Avoqado
             importantLabel: 'Importante',
             importantBody: `Después de esta fecha, la función será desactivada automáticamente si no actualizas tu método de pago. Para continuar usando ${data.featureName} sin interrupciones, actualiza tu método de pago ahora.`,
             cta: 'Ir a Facturacion',
-            footerCompanyLine: 'Servicios Tecnologicos Avo S.A. de C.V.<br>Ciudad de Mexico, Mexico',
+            footerCompanyLine: 'Servicios Tecnologicos Avo S.A. de C.V.<br>Ciudad de México, México',
             footerHelp: '¿Necesitas ayuda? Contáctanos en cualquier momento.',
             privacy: 'Política de Privacidad',
             textIntro: `Tu prueba gratuita de ${data.featureName} esta por terminar el ${trialEndDateFormatted}.`,
@@ -1350,11 +1350,11 @@ ${t.textSignoff}
             reasons: [
               'Fondos insuficientes en la tarjeta',
               'Tarjeta vencida o cerca de vencer',
-              'Limite de credito alcanzado',
+              'Límite de crédito alcanzado',
               'Bloqueo temporal del banco',
             ],
             cta: 'Actualizar método de pago',
-            footerCompanyLine: 'Servicios Tecnologicos Avo S.A. de C.V.<br>Ciudad de Mexico, Mexico',
+            footerCompanyLine: 'Servicios Tecnologicos Avo S.A. de C.V.<br>Ciudad de México, México',
             footerHelp: '¿Necesitas ayuda? Contáctanos en cualquier momento o verifica con tu banco.',
             privacy: 'Política de Privacidad',
             attempt1: {
@@ -1742,17 +1742,17 @@ ${t.textSignoff}
           }
         : {
             subject: `Tu suscripción de ${data.featureName} ha sido cancelada - ${data.venueName}`,
-            htmlTitle: 'Suscripcion cancelada',
-            title: 'Suscripcion Cancelada',
+            htmlTitle: 'Suscripción cancelada',
+            title: 'Suscripción Cancelada',
             greeting: 'Hola,',
             intro: `Tu suscripción de <strong>${data.featureName}</strong> ha sido cancelada permanentemente el ${canceledDateFormatted} debido a problemas de pago no resueltos.`,
-            suspensionLabel: 'Fecha de suspension',
-            cancellationLabel: 'Fecha de cancelacion',
+            suspensionLabel: 'Fecha de suspensión',
+            cancellationLabel: 'Fecha de cancelación',
             accessDeactivated: `Tu acceso a ${data.featureName} ha sido completamente desactivado.`,
-            reactivateLabel: `Quieres volver a activar ${data.featureName}?`,
+            reactivateLabel: `¿Quieres volver a activar ${data.featureName}?`,
             reactivateBody:
               'Puedes reactivar tu suscripción en cualquier momento. Tus datos previos permanecen seguros y podrás recuperar el acceso inmediatamente después de configurar tu método de pago.',
-            ctaPrompt: 'Listo para volver?',
+            ctaPrompt: '¿Listo para volver?',
             ctaLink: 'Contáctanos para reactivar tu suscripción',
             footerNote: 'Lamentamos verte partir. Si necesitas ayuda o tienes preguntas, estamos aquí para ti.',
             privacy: 'Política de Privacidad',
@@ -1926,13 +1926,13 @@ ${t.textSignoff}
             title: 'Periodo de Prueba Terminado',
             greeting: 'Hola,',
             intro: `Tu periodo de prueba de <strong>${data.featureName}</strong> ha terminado el ${expiredDateFormatted}.`,
-            expirationLabel: 'Fecha de expiracion',
+            expirationLabel: 'Fecha de expiración',
             statusLabel: 'Estado',
             statusValue: 'Acceso desactivado temporalmente',
-            likedLabel: `Te gusto ${data.featureName}?`,
+            likedLabel: `¿Te gustó ${data.featureName}?`,
             likedBody:
-              'Puedes suscribirte en cualquier momento para continuar disfrutando de todas las funcionalidades. Tus datos estan seguros y el acceso se reactivara inmediatamente.',
-            ctaPrompt: 'Listo para suscribirte?',
+              'Puedes suscribirte en cualquier momento para continuar disfrutando de todas las funcionalidades. Tus datos están seguros y el acceso se reactivará inmediatamente.',
+            ctaPrompt: '¿Listo para suscribirte?',
             ctaBody: 'Visita la sección de facturación en tu dashboard para activar tu suscripción.',
             footerNote: `Gracias por probar ${data.featureName}. Si tienes preguntas, estamos aquí para ayudarte.`,
             privacy: 'Política de Privacidad',
@@ -2276,14 +2276,14 @@ Equipo de Avoqado
 
   async sendTerminalPurchaseEmail(email: string, data: TerminalPurchaseEmailData): Promise<boolean> {
     const h = escaparTextos(data) // lo que va al HTML, escapado (hz:9274cfdc:D1); el texto plano usa `data`
-    const subject = `Confirmacion de compra de terminales - ${data.venueName}`
+    const subject = `Confirmación de compra de terminales - ${data.venueName}`
     const logoUrl = 'https://avoqado.io/isotipo.svg'
 
     const shippingSpeedText =
       data.shippingSpeed === 'express'
         ? 'Express (2-3 días)'
         : data.shippingSpeed === 'overnight'
-          ? 'Nocturno (1 dia)'
+          ? 'Nocturno (1 día)'
           : 'Estándar (5-7 días)'
 
     const html = `
@@ -2292,7 +2292,7 @@ Equipo de Avoqado
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Confirmacion de Compra - ${h.venueName}</title>
+  <title>Confirmación de Compra - ${h.venueName}</title>
 </head>
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; margin: 0; padding: 0; background-color: #ffffff; color: #000000;">
   <div style="max-width: 600px; margin: 0 auto; padding: 32px 24px;">
@@ -2313,7 +2313,7 @@ Equipo de Avoqado
     <div style="padding-bottom: 24px;">
       <p style="font-size: 16px; color: #000; margin: 0 0 16px 0;">Hola ${h.contactName},</p>
       <p style="font-size: 15px; color: #000; margin: 0 0 24px 0;">
-        Gracias por tu compra! Hemos recibido tu orden de terminales PAX A910S. A continuacion encontraras los detalles de tu pedido:
+        ¡Gracias por tu compra! Hemos recibido tu orden de terminales PAX A910S. A continuación encontrarás los detalles de tu pedido:
       </p>
     </div>
 
@@ -2342,14 +2342,14 @@ Equipo de Avoqado
 
     <!-- Shipping Info -->
     <div style="border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px; margin-bottom: 24px;">
-      <h3 style="margin: 0 0 16px 0; font-size: 16px; font-weight: 600; color: #000;">Informacion de Envio</h3>
+      <h3 style="margin: 0 0 16px 0; font-size: 16px; font-weight: 600; color: #000;">Información de Envío</h3>
       <p style="font-size: 14px; color: #000; margin: 0 0 8px 0;">
         ${h.shippingAddress}<br>
         ${h.shippingCity}, ${h.shippingState} ${h.shippingPostalCode}<br>
         ${h.shippingCountry}
       </p>
       <p style="font-size: 14px; color: #666; margin: 16px 0 0 0;">
-        <strong>Velocidad de envio:</strong> ${shippingSpeedText}
+        <strong>Velocidad de envío:</strong> ${shippingSpeedText}
       </p>
     </div>
 
@@ -2362,7 +2362,7 @@ Equipo de Avoqado
           <td style="padding: 8px 0; font-size: 14px; color: #000; text-align: right;">$${h.subtotal.toFixed(2)} ${h.currency}</td>
         </tr>
         <tr>
-          <td style="padding: 8px 0; font-size: 14px; color: #666;">Envio</td>
+          <td style="padding: 8px 0; font-size: 14px; color: #666;">Envío</td>
           <td style="padding: 8px 0; font-size: 14px; color: #000; text-align: right;">$${h.shippingCost.toFixed(2)} ${h.currency}</td>
         </tr>
         <tr>
@@ -2378,12 +2378,12 @@ Equipo de Avoqado
 
     <!-- Next Steps -->
     <div style="border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px; margin-bottom: 24px;">
-      <p style="font-size: 14px; font-weight: 600; color: #000; margin: 0 0 12px 0;">Proximos pasos:</p>
+      <p style="font-size: 14px; font-weight: 600; color: #000; margin: 0 0 12px 0;">Próximos pasos:</p>
       <ol style="font-size: 14px; margin: 0; padding-left: 20px; color: #000;">
-        <li style="margin-bottom: 8px;">Tus terminales seran enviados a la direccion proporcionada</li>
-        <li style="margin-bottom: 8px;">Una vez que recibas los dispositivos, encontraras el <strong>numero de serie fisico</strong> en la parte posterior</li>
+        <li style="margin-bottom: 8px;">Tus terminales serán enviados a la dirección proporcionada</li>
+        <li style="margin-bottom: 8px;">Una vez que recibas los dispositivos, encontrarás el <strong>número de serie físico</strong> en la parte posterior</li>
         <li style="margin-bottom: 8px;">Ingresa a tu dashboard de Avoqado y haz clic en <strong>"Activar"</strong> para registrar cada terminal</li>
-        <li>Listo! Tus terminales estaran activos y listos para procesar pagos</li>
+        <li>¡Listo! Tus terminales estarán activos y listos para procesar pagos</li>
       </ol>
     </div>
 
@@ -2476,7 +2476,7 @@ Equipo de Avoqado
       data.shippingSpeed === 'express'
         ? 'Express (2-3 días)'
         : data.shippingSpeed === 'overnight'
-          ? 'Nocturno (1 dia)'
+          ? 'Nocturno (1 día)'
           : 'Estándar (5-7 días)'
 
     const html = `
@@ -2505,13 +2505,13 @@ Equipo de Avoqado
     <!-- Warning -->
     <div style="background: #fef3c7; border-radius: 8px; padding: 16px; margin-bottom: 24px;">
       <p style="font-size: 14px; color: #92400e; margin: 0;">
-        <strong>Accion requerida:</strong> Procesar orden y coordinar envio de terminales.
+        <strong>Acción requerida:</strong> Procesar orden y coordinar envío de terminales.
       </p>
     </div>
 
     <!-- Client Info -->
     <div style="border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px; margin-bottom: 24px;">
-      <h3 style="margin: 0 0 16px 0; font-size: 16px; font-weight: 600; color: #000;">Informacion del Cliente</h3>
+      <h3 style="margin: 0 0 16px 0; font-size: 16px; font-weight: 600; color: #000;">Información del Cliente</h3>
       <table cellpadding="0" cellspacing="0" style="width: 100%;">
         <tr>
           <td style="padding: 8px 0; font-size: 14px; color: #666;">Restaurante</td>
@@ -2553,7 +2553,7 @@ Equipo de Avoqado
 
     <!-- Shipping Address -->
     <div style="border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px; margin-bottom: 24px;">
-      <h3 style="margin: 0 0 16px 0; font-size: 16px; font-weight: 600; color: #000;">Direccion de Envio</h3>
+      <h3 style="margin: 0 0 16px 0; font-size: 16px; font-weight: 600; color: #000;">Dirección de Envío</h3>
       <p style="font-size: 14px; color: #000; margin: 0 0 8px 0;">
         <strong>${h.contactName}</strong><br>
         ${h.shippingAddress}<br>
@@ -2561,7 +2561,7 @@ Equipo de Avoqado
         ${h.shippingCountry}
       </p>
       <p style="font-size: 14px; color: #666; margin: 16px 0 0 0;">
-        <strong>Velocidad de envio:</strong> ${shippingSpeedText}
+        <strong>Velocidad de envío:</strong> ${shippingSpeedText}
       </p>
     </div>
 
@@ -2574,7 +2574,7 @@ Equipo de Avoqado
           <td style="padding: 8px 0; font-size: 14px; color: #000; text-align: right;">$${h.subtotal.toFixed(2)} ${h.currency}</td>
         </tr>
         <tr>
-          <td style="padding: 8px 0; font-size: 14px; color: #666;">Envio</td>
+          <td style="padding: 8px 0; font-size: 14px; color: #666;">Envío</td>
           <td style="padding: 8px 0; font-size: 14px; color: #000; text-align: right;">$${h.shippingCost.toFixed(2)} ${h.currency}</td>
         </tr>
         <tr>
@@ -2590,12 +2590,12 @@ Equipo de Avoqado
 
     <!-- Next Actions -->
     <div style="border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px; margin-bottom: 24px;">
-      <p style="font-size: 14px; font-weight: 600; color: #000; margin: 0 0 12px 0;">Proximas acciones:</p>
+      <p style="font-size: 14px; font-weight: 600; color: #000; margin: 0 0 12px 0;">Próximas acciones:</p>
       <ol style="font-size: 14px; margin: 0; padding-left: 20px; color: #000;">
         <li style="margin-bottom: 8px;">Verificar disponibilidad de stock de terminales PAX A910S</li>
-        <li style="margin-bottom: 8px;">Coordinar el envio ${shippingSpeedText} a la direccion proporcionada</li>
-        <li style="margin-bottom: 8px;">Generar guia de rastreo y notificar al cliente</li>
-        <li>El cliente activara las terminales cuando reciba los dispositivos fisicos</li>
+        <li style="margin-bottom: 8px;">Coordinar el envío ${shippingSpeedText} a la dirección proporcionada</li>
+        <li style="margin-bottom: 8px;">Generar guía de rastreo y notificar al cliente</li>
+        <li>El cliente activará las terminales cuando reciba los dispositivos físicos</li>
       </ol>
     </div>
 
@@ -2607,7 +2607,7 @@ Equipo de Avoqado
         <span style="font-size: 16px; font-weight: 700; color: #000; vertical-align: middle; margin-left: 8px;">Avoqado</span>
       </div>
       <p style="margin: 0; font-size: 14px; color: #666;">
-        Correo automatico enviado por Avoqado Dashboard
+        Correo automático enviado por Avoqado Dashboard
       </p>
     </div>
 
@@ -3586,14 +3586,14 @@ Avoqado Dashboard
         <tr>
           <td><h2 style="margin: 0; font-size: 24px; font-weight: 400; color: #000;">Ventas<sup style="font-size: 12px;">1</sup></h2></td>
           <td style="text-align: right;">
-            <a href="${data.dashboardUrl}/reports/sales-summary" style="color: #1a73e8; text-decoration: none; font-size: 14px;">Mostrar mas &rarr;</a>
+            <a href="${data.dashboardUrl}/reports/sales-summary" style="color: #1a73e8; text-decoration: none; font-size: 14px;">Mostrar más &rarr;</a>
           </td>
         </tr>
       </table>
 
       <table cellpadding="0" cellspacing="0" style="width: 100%; border-collapse: collapse;">
         <tr style="border-bottom: 1px solid #e0e0e0;">
-          <td style="padding: 12px 0; font-size: 14px; font-weight: 600; color: #000;">Descripcion</td>
+          <td style="padding: 12px 0; font-size: 14px; font-weight: 600; color: #000;">Descripción</td>
           <td style="padding: 12px 0; font-size: 14px; font-weight: 600; color: #000; text-align: right;">Monto</td>
           <td style="padding: 12px 0; font-size: 14px; font-weight: 600; color: #000; text-align: right;">vs el mismo día de la semana pasada</td>
         </tr>
@@ -3618,7 +3618,7 @@ Avoqado Dashboard
           <td style="padding: 16px 0; font-size: 14px; color: ${weeklyColorFor(data.metrics.refunds, lw?.refunds)}; text-align: right;">${weeklyChangeFor(data.metrics.refunds, lw?.refunds)}</td>
         </tr>
         <tr style="border-bottom: 1px solid #f0f0f0;">
-          <td style="padding: 16px 0; font-size: 15px; color: #000;">Descuentos y cortesias</td>
+          <td style="padding: 16px 0; font-size: 15px; color: #000;">Descuentos y cortesías</td>
           <td style="padding: 16px 0; font-size: 15px; color: #000; text-align: right;">${formatCurrency(data.metrics.discounts)}</td>
           <td style="padding: 16px 0; font-size: 14px; color: ${weeklyColorFor(data.metrics.discounts, lw?.discounts)}; text-align: right;">${weeklyChangeFor(data.metrics.discounts, lw?.discounts)}</td>
         </tr>
@@ -3681,7 +3681,7 @@ Avoqado Dashboard
 
       <table cellpadding="0" cellspacing="0" style="width: 100%; border-collapse: collapse;">
         <tr style="border-bottom: 1px solid #e0e0e0;">
-          <td style="padding: 12px 0; font-size: 14px; font-weight: 600; color: #000;">Categoria</td>
+          <td style="padding: 12px 0; font-size: 14px; font-weight: 600; color: #000;">Categoría</td>
           <td style="padding: 12px 0; font-size: 14px; font-weight: 600; color: #000; text-align: right;">Productos vendidos</td>
           <td style="padding: 12px 0; font-size: 14px; font-weight: 600; color: #000; text-align: right;">Ventas netas</td>
         </tr>
@@ -3743,13 +3743,13 @@ Avoqado Dashboard
       </div>
       <p style="margin: 0 0 16px 0; font-size: 14px; color: #000;">
         Servicios Tecnologicos Avo S.A. de C.V.<br>
-        Ciudad de Mexico, Mexico
+        Ciudad de México, México
       </p>
       <p style="margin: 0 0 8px 0; font-size: 12px; color: #666;">
-        <sup>1</sup>No incluye transferencias, pagos o reembolsos parciales, incompletos o pendientes, ni ventas que se hayan tramitado sin conexion a Internet
+        <sup>1</sup>No incluye transferencias, pagos o reembolsos parciales, incompletos o pendientes, ni ventas que se hayan tramitado sin conexión a Internet
       </p>
       <p style="margin: 0 0 24px 0; font-size: 12px; color: #666;">
-        <sup>2</sup>Incluye tarifas de procesamiento de Avoqado y tarifas de cualquier tercero (p.ej. tarifas de envio)
+        <sup>2</sup>Incluye tarifas de procesamiento de Avoqado y tarifas de cualquier tercero (p.ej. tarifas de envío)
       </p>
       <p style="margin: 0; font-size: 14px;">
         <a href="https://avoqado.io/privacy" style="color: #000; text-decoration: none; font-weight: 600;">Política de Privacidad</a>
@@ -5585,7 +5585,7 @@ Servicios Tecnologicos Avo S.A. de C.V.`
       </div>
       <p style="margin: 0 0 16px 0; font-size: 14px; color: #000;">
         Servicios Tecnologicos Avo S.A. de C.V.<br>
-        Ciudad de Mexico, Mexico
+        Ciudad de México, México
       </p>
       <p style="margin: 0; font-size: 12px; color: #666;">
         ${footer.help}
