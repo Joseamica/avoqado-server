@@ -64,6 +64,9 @@ const dashboardWasteFields = {
  */
 const lastSeenMovementId = z.string().max(50_000, 'Hay demasiados ajustes iguales: actualiza la pantalla.').nullable().optional()
 
+/** Sólo un recuento: la existencia que enseñaba la pantalla (`loQueSeVio.ts`, hz:5b427945:D4). Si ya es otra, 409 `STOCK_CHANGED_SINCE_SEEN`. */
+const expectedStock = z.number().finite('La existencia que enseñaba la pantalla debe ser un número finito').optional()
+
 // RecipeLine.quantity persists as Decimal(12,3). A value below 0.0005 passes
 // `.positive()` here and is then stored as 0 by Postgres, which makes the cost
 // calculator reject the line on EVERY later recipe mutation — the recipe becomes
@@ -300,6 +303,7 @@ export const AdjustStockSchema = z.object({
     reason: z.string().optional(),
     reference: z.string().optional(),
     lastSeenMovementId,
+    expectedStock,
     ...dashboardWasteFields,
   }),
 })
@@ -1070,9 +1074,11 @@ export const AdjustProductInventoryStockSchema = z.object({
     type: z.nativeEnum(MovementType),
     reason: z.string().optional(),
     reference: z.string().optional(),
-    unitCost: z.number().positive('El costo unitario debe ser positivo').optional(),
+    // El 0 vale: mercancía regalada (hz:5b427945:D3). No pisa el costo del producto (`adjustInventoryStockInTx`).
+    unitCost: z.number().finite('El costo unitario debe ser un número').nonnegative('El costo unitario no puede ser negativo').optional(),
     supplier: z.string().optional(),
     lastSeenMovementId,
+    expectedStock,
     ...dashboardWasteFields,
   }),
 })

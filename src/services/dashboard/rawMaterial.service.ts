@@ -34,6 +34,7 @@ import { acquireRecipeCostGraphVenueLockV1, lockRecipeCostGraphsForRawMaterialUp
 import type { PostingFence } from '../inventory/postingFence'
 import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
 import { preguntarSiEsOtroAjuste } from '../inventory/esOtroAjuste'
+import { exigirLoQueSeVio } from '../inventory/loQueSeVio'
 import { centavos } from '../inventory/importeDelLote'
 import { modoDeLotesEnTx, repetirSiCambioElModo } from '../inventory/modoDeLotes'
 import { TOPE_DEL_IMPORTE_A_CENTAVOS, cantidadDelInventario, rechazarSiExcedeLaPrecision } from '../inventory/precisionDelInventario'
@@ -807,6 +808,8 @@ async function ajustarUnaVez(
   data = { ...data, quantity: cantidadDelInventario(revisar, data.quantity) }
 
   const previousStock = rawMaterial.currentStock
+  // Antes de «No alcanza»: si la existencia ya no es la que enseñaba el recuento, eso es lo que hay que decirle.
+  exigirLoQueSeVio(rawMaterial.name, previousStock, data.expectedStock)
   const newStock = previousStock.add(data.quantity)
 
   // Sólo un ajuste que QUITA puede dejar el saldo debajo de cero. Uno que agrega sobre un saldo ya negativo (D14: ventas
@@ -821,12 +824,17 @@ async function ajustarUnaVez(
 
   let updatedRawMaterial: RawMaterial
 
-  const esOtro = (tx: Prisma.TransactionClient) =>
-    preguntarSiEsOtroAjuste(
+  const esOtro = async (tx: Prisma.TransactionClient) => {
+    if (data.expectedStock !== undefined) {
+      const fila = await tx.rawMaterial.findUnique({ where: { id: rawMaterialId }, select: { currentStock: true } })
+      if (fila) exigirLoQueSeVio(rawMaterial.name, fila.currentStock, data.expectedStock)
+    }
+    await preguntarSiEsOtroAjuste(
       tx,
       { rawMaterialId, type: movementType },
       { venueId, nombre: rawMaterial.name, cantidad: data.quantity, visto: data.lastSeenMovementId },
     )
+  }
 
   // Handle stock deductions using FIFO
   if (data.quantity < 0) {

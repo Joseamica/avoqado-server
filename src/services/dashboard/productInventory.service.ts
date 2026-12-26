@@ -6,6 +6,7 @@ import logger from '../../config/logger'
 import { logAction } from './activity-log.service'
 import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
 import { preguntarSiEsOtroAjuste, type Visto } from '../inventory/esOtroAjuste'
+import { exigirLoQueSeVio } from '../inventory/loQueSeVio'
 
 /**
  * Product Inventory Service
@@ -28,6 +29,7 @@ export interface AdjustInventoryStockDto {
   unitCost?: number // Cost per unit for this movement (for PURCHASE)
   supplier?: string // Supplier name for this movement (for PURCHASE)
   lastSeenMovementId?: Visto // «¿Es otro?» (`esOtroAjuste.ts`): lo que la ventana ya enseñó
+  expectedStock?: number // Sólo un recuento: la existencia que enseñaba la pantalla (`loQueSeVio.ts`)
 }
 
 /**
@@ -162,9 +164,13 @@ export async function adjustInventoryStock(
   // sólo escribe en la base; la bitácora va después.
   const { previousStock, newStock } = await withDeadlockRetry(
     async tx => {
+      // Con su fila tomada, el gemelo que se estaba guardando ya se ve.
+      await tx.$queryRaw`SELECT id FROM "Inventory" WHERE id = ${inventory.id} FOR UPDATE`
+      if (data.expectedStock !== undefined) {
+        const fila = await tx.inventory.findUnique({ where: { id: inventory.id }, select: { currentStock: true } })
+        if (fila) exigirLoQueSeVio(product.name, fila.currentStock, data.expectedStock)
+      }
       if (data.lastSeenMovementId !== undefined) {
-        // Con su fila tomada, el gemelo que se estaba guardando ya se ve.
-        await tx.$queryRaw`SELECT id FROM "Inventory" WHERE id = ${inventory.id} FOR UPDATE`
         await preguntarSiEsOtroAjuste(
           tx,
           { inventoryId: inventory.id, type: data.type },
