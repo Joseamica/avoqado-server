@@ -824,7 +824,7 @@ async function reverseRecordedRefund(cur: Cur, s: { orderId: string; paymentInte
   avisarAlNegocio(
     row,
     'Falló un reembolso a tarjeta',
-    `El reembolso de $${amount} a la tarjeta del cliente falló en el banco. El dinero regresó a tu cuenta de Stripe. ${row.paymentId ? 'Antes de devolvérselo de otra forma, abre el pago y registra cómo.' : 'Devuélvelo por otro medio.'}`,
+    `El reembolso de $${amount} a la tarjeta del cliente falló en el banco. El dinero regresó a tu cuenta de Stripe. ${row.paymentId ? 'Antes de devolvérselo de otra forma, abre el pago y registra cómo.' : 'Antes de devolvérselo de otra forma, abre el pedido y registra cómo.'}`,
     s.orderId,
   )
 }
@@ -1097,7 +1097,7 @@ type Decision =
 /**
  * Bajo el candado de la orden, lo que comparten los dos destinos (sin escribir nada salvo la reserva): 1) la repetición primero (misma
  * llave del cliente en este cargo; otra solicitud con la misma llave → 409, sin avanzar nada); 2) otra devolución en curso del cargo →
- * 409; 3) cargo `CAPTURED` y el importe cabe en lo que queda por devolver del cobro de Stripe según el cálculo de siempre (cuenta todo
+ * 409, y con uno que el banco regresó sin cerrar, también; 3) cargo `CAPTURED` y el importe cabe en lo que queda por devolver del cobro de Stripe según el cálculo de siempre (cuenta todo
  * REFUND del libro, también un «Cambio» con saldo a favor) menos lo reservado por las filas sin renglón (ruling 2). En «Nadie»: 100 %
  * (`FULL_REFUND_ONLY`), el efecto que vio quien confirma se revalida (`REFUND_EFFECT_CHANGED`) y, si el pedido está por entregar o
  * espera a que lleguen por él, se reserva aquí mismo — con el papel de la comanda saliendo no (`PRINT_IN_FLIGHT`, Ruling 9; también
@@ -1181,6 +1181,17 @@ async function decidirDevolucionEnTx(tx: Prisma.TransactionClient, s: Solicitud)
   })
   if (enCurso) {
     throw new ConflictError('Ya hay un reembolso en curso de este pedido; espera a que termine.', 'CARD_REFUND_IN_PROGRESS')
+  }
+  // hz:866db0a4:D9: primero se cierra el que el banco regresó. A esa tarjeta Stripe ya no deja mandar otro (medido el 28-oct y el 25-dic).
+  const rebote = await tx.onlineOrderCardRefund.findFirst({
+    where: { chargeId: charge.id, status: R.REVERSED },
+    select: { amountCents: true },
+  })
+  if (rebote) {
+    throw new ConflictError(
+      `El banco regresó un reembolso de $${pesos(rebote.amountCents)} de este pedido. Registra primero, en «Reembolsar por otro medio», cómo se lo vas a devolver al cliente.`,
+      'CARD_REFUND_REVERSAL_OPEN',
+    )
   }
   if (charge.status !== OnlineOrderChargeStatus.CAPTURED || !charge.paymentIntentId) {
     throw new BadRequestError('Este pedido todavía no se cobró con tarjeta; no hay nada que devolver.', 'CARD_NOT_CAPTURED')

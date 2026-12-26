@@ -714,7 +714,7 @@ describe('advanceCardRefund', () => {
         'v1',
         expect.objectContaining({
           message:
-            'El reembolso de $250.00 a la tarjeta del cliente falló en el banco. El dinero regresó a tu cuenta de Stripe. Devuélvelo por otro medio.',
+            'El reembolso de $250.00 a la tarjeta del cliente falló en el banco. El dinero regresó a tu cuenta de Stripe. Antes de devolvérselo de otra forma, abre el pedido y registra cómo.',
         }),
         expect.any(Array),
       )
@@ -851,6 +851,28 @@ describe('resolveReversedCardRefund', () => {
     await expect(resolver(id, 'BANK_TRANSFER')).resolves.toEqual({ status: 'RESOLVED', replay: false })
     expect(drawerEvents).toHaveLength(0)
     expect(reversals[0]).toMatchObject({ resolvedMethod: 'BANK_TRANSFER', cashDrawerEventId: null })
+  })
+
+  it('hz:866db0a4:D9: con un reembolso que el banco regresó sin cerrar no sale otro; repetir el mismo contesta lo suyo, y cerrado ya no frena', async () => {
+    const primero = { amount: '100.00', key: 'llave-que-rebota' }
+    const { cardRefundId } = await pedir(primero)
+    getRefund.mockResolvedValue(stateOf('FAILED', { amountCents: 10_000 }))
+    await advanceCardRefund(cardRefundId, at(HOUR))
+    expect(get(cardRefundId).status).toBe('REVERSED')
+    refund.mockClear()
+
+    await expect(pedir({ amount: '50.00', key: 'llave-de-otro' })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'CARD_REFUND_REVERSAL_OPEN',
+      message: expect.stringContaining('$100.00'),
+    })
+    expect(store.size).toBe(1)
+    expect(refund).not.toHaveBeenCalled()
+    await expect(pedir(primero)).resolves.toMatchObject({ cardRefundId, replay: true })
+
+    await resolver(cardRefundId, 'BANK_TRANSFER')
+    await expect(pedir({ amount: '50.00', key: 'llave-de-otro' })).resolves.toMatchObject({ replay: false })
+    expect(refund).toHaveBeenCalledTimes(1)
   })
 
   it('una devolución que no está REVERSED → 409', async () => {
@@ -1653,6 +1675,14 @@ describe('D661 (Task 6): saldo a favor y devolución por fuera en Stripe', () =>
     expect(getChargeRefunds).not.toHaveBeenCalled()
     expect(prepararMediosDeSaldoAFavor).not.toHaveBeenCalled()
     nada()
+  })
+
+  it('hz:866db0a4:D9: a saldo a favor tampoco sale otro con uno que el banco regresó sin cerrar', async () => {
+    seed({ status: 'REVERSED', amountCents: 10_000, stripeRefundId: 're_9' })
+    await expect(aSaldo()).rejects.toMatchObject({ statusCode: 409, code: 'CARD_REFUND_REVERSAL_OPEN' })
+    expect(store.size).toBe(1)
+    expect(writeRefundInTx).not.toHaveBeenCalled()
+    expect(pedido.refundRequestedAt).toBeNull()
   })
 
   it('saldo a favor en «Mi equipo» → 400 REFUND_DESTINATION_NOT_AVAILABLE (sólo tarjeta), sin leer Stripe ni escribir', async () => {
