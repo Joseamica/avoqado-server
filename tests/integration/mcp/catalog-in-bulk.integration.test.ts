@@ -73,7 +73,7 @@ beforeAll(async () => {
   venueId = venue.id
   const staff = await prisma.staff.create({ data: { email: `staff-${fixture}@example.test`, firstName: 'Prueba', lastName: 'Bloque' } })
   staffId = staff.id
-  // ADMIN trae products:*, inventory:* y menu:* (MANAGER no trae products:update ni products:create).
+  // ADMIN trae inventory:* y menu:*.
   await prisma.staffVenue.create({ data: { staffId, venueId, role: 'ADMIN', active: true } })
   const category = await prisma.menuCategory.create({ data: { venueId, name: 'Vestidos', slug: fixture } })
   categoryId = category.id

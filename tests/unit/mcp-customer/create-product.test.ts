@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { registerMenuTools } from '../../../src/mcp/tools/menu'
 import type { McpScope } from '../../../src/mcp/scope'
 
@@ -13,7 +15,7 @@ jest.mock('@/mcp/guard', () => ({
       return { venueId: { in: [v] } }
     },
     requirePermission: (_perm: string, v: string) => {
-      if (v === 'no-perm') throw new Error('Forbidden: missing products:create')
+      if (v === 'no-perm') throw new Error('Forbidden: missing menu:create')
     },
   }),
 }))
@@ -54,7 +56,7 @@ describe('create_product (write)', () => {
     expect(mockCreate).not.toHaveBeenCalled()
   })
 
-  it('rejects when the caller lacks products:create', async () => {
+  it('rejects when the caller lacks menu:create', async () => {
     await expect(call({ ...base, venueId: 'no-perm' })).rejects.toThrow('Forbidden')
     expect(mockCreate).not.toHaveBeenCalled()
   })
@@ -94,4 +96,12 @@ describe('create_product (write)', () => {
     expect(out.ok).toBe(false)
     expect(out.error).toMatch(/capacity/)
   })
+})
+
+// hz:125405d5:D1: el panel y el POS piden `menu:*` para lo mismo. Con otro nombre, apagarle a un puesto «Editar productos» sólo frenaba a la IA.
+it('ninguna herramienta de la IA pide `products:*`: crear y editar productos es un solo permiso, el del menú', () => {
+  const dir = join(process.cwd(), 'src/mcp')
+  const archivos = (readdirSync(dir, { recursive: true }) as string[]).filter(f => f.endsWith('.ts'))
+  expect(archivos.length).toBeGreaterThan(50)
+  expect(archivos.filter(f => /['\s]products:(create|read|update|delete|\*)/.test(readFileSync(join(dir, f), 'utf8')))).toEqual([])
 })
