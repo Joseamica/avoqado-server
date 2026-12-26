@@ -13542,7 +13542,7 @@
       },
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "5126e5521bb58fb07832322e827e00d7f64e6825"
+        "sourceRef": "8ba478da84f64070ec6e1698b734e41bfa5914f8"
       },
       {
         "pagina": "dashboard/inventario/crear-receta",
@@ -13558,7 +13558,7 @@
       },
       {
         "pagina": "dashboard/inventario/recibir-mercancia",
-        "sourceRef": "5126e5521bb58fb07832322e827e00d7f64e6825"
+        "sourceRef": "8ba478da84f64070ec6e1698b734e41bfa5914f8"
       },
       {
         "pagina": "dashboard/inventario/registrar-merma",
@@ -14348,7 +14348,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/mobile/purchase-order.mobile.service.ts": [
       {
         "pagina": "dashboard/inventario/recibir-mercancia",
-        "sourceRef": "5126e5521bb58fb07832322e827e00d7f64e6825"
+        "sourceRef": "8ba478da84f64070ec6e1698b734e41bfa5914f8"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/mobile/service-charge.mobile.service.ts": [
@@ -15134,7 +15134,7 @@
       },
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "5126e5521bb58fb07832322e827e00d7f64e6825"
+        "sourceRef": "8ba478da84f64070ec6e1698b734e41bfa5914f8"
       },
       {
         "pagina": "dashboard/inventario/crear-receta",
@@ -15154,7 +15154,7 @@
       },
       {
         "pagina": "dashboard/inventario/recibir-mercancia",
-        "sourceRef": "5126e5521bb58fb07832322e827e00d7f64e6825"
+        "sourceRef": "8ba478da84f64070ec6e1698b734e41bfa5914f8"
       },
       {
         "pagina": "dashboard/inventario/recibir-traslado",
@@ -15994,11 +15994,11 @@
     "avoqado-web-dashboard:src/locales/es/purchaseOrders.json": [
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "5126e5521bb58fb07832322e827e00d7f64e6825"
+        "sourceRef": "8ba478da84f64070ec6e1698b734e41bfa5914f8"
       },
       {
         "pagina": "dashboard/inventario/recibir-mercancia",
-        "sourceRef": "5126e5521bb58fb07832322e827e00d7f64e6825"
+        "sourceRef": "8ba478da84f64070ec6e1698b734e41bfa5914f8"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/reports.json": [
@@ -16902,49 +16902,49 @@
       },
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "5126e5521bb58fb07832322e827e00d7f64e6825"
+        "sourceRef": "8ba478da84f64070ec6e1698b734e41bfa5914f8"
       },
       {
         "pagina": "dashboard/inventario/recibir-mercancia",
-        "sourceRef": "5126e5521bb58fb07832322e827e00d7f64e6825"
+        "sourceRef": "8ba478da84f64070ec6e1698b734e41bfa5914f8"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/PurchaseOrdersPage.tsx": [
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "5126e5521bb58fb07832322e827e00d7f64e6825"
+        "sourceRef": "8ba478da84f64070ec6e1698b734e41bfa5914f8"
       },
       {
         "pagina": "dashboard/inventario/recibir-mercancia",
-        "sourceRef": "5126e5521bb58fb07832322e827e00d7f64e6825"
+        "sourceRef": "8ba478da84f64070ec6e1698b734e41bfa5914f8"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/components/CampoNumero.tsx": [
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "5126e5521bb58fb07832322e827e00d7f64e6825"
+        "sourceRef": "8ba478da84f64070ec6e1698b734e41bfa5914f8"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/components/EditPurchaseOrderFees.tsx": [
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "5126e5521bb58fb07832322e827e00d7f64e6825"
+        "sourceRef": "8ba478da84f64070ec6e1698b734e41bfa5914f8"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/components/POActions.tsx": [
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "5126e5521bb58fb07832322e827e00d7f64e6825"
+        "sourceRef": "8ba478da84f64070ec6e1698b734e41bfa5914f8"
       },
       {
         "pagina": "dashboard/inventario/recibir-mercancia",
-        "sourceRef": "5126e5521bb58fb07832322e827e00d7f64e6825"
+        "sourceRef": "8ba478da84f64070ec6e1698b734e41bfa5914f8"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/components/PurchaseOrderSave.tsx": [
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "5126e5521bb58fb07832322e827e00d7f64e6825"
+        "sourceRef": "8ba478da84f64070ec6e1698b734e41bfa5914f8"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/components/PurchaseOrderWizard.tsx": [
@@ -16954,19 +16954,19 @@
       },
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "5126e5521bb58fb07832322e827e00d7f64e6825"
+        "sourceRef": "8ba478da84f64070ec6e1698b734e41bfa5914f8"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/duplicarOrden.ts": [
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "5126e5521bb58fb07832322e827e00d7f64e6825"
+        "sourceRef": "8ba478da84f64070ec6e1698b734e41bfa5914f8"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/impuestoDeLaOrden.ts": [
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "5126e5521bb58fb07832322e827e00d7f64e6825"
+        "sourceRef": "8ba478da84f64070ec6e1698b734e41bfa5914f8"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/RawMaterials.tsx": [
@@ -17024,7 +17024,7 @@
       },
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "5126e5521bb58fb07832322e827e00d7f64e6825"
+        "sourceRef": "8ba478da84f64070ec6e1698b734e41bfa5914f8"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/components/WasteLogDialog.tsx": [
@@ -18198,7 +18198,7 @@
       },
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "5126e5521bb58fb07832322e827e00d7f64e6825"
+        "sourceRef": "8ba478da84f64070ec6e1698b734e41bfa5914f8"
       },
       {
         "pagina": "dashboard/inventario/crear-receta",
@@ -18218,7 +18218,7 @@
       },
       {
         "pagina": "dashboard/inventario/recibir-mercancia",
-        "sourceRef": "5126e5521bb58fb07832322e827e00d7f64e6825"
+        "sourceRef": "8ba478da84f64070ec6e1698b734e41bfa5914f8"
       },
       {
         "pagina": "dashboard/inventario/recibir-traslado",
@@ -18430,7 +18430,7 @@
     "avoqado-web-dashboard:src/services/purchaseOrder.service.ts": [
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "5126e5521bb58fb07832322e827e00d7f64e6825"
+        "sourceRef": "8ba478da84f64070ec6e1698b734e41bfa5914f8"
       }
     ],
     "avoqado-web-dashboard:src/services/reports/salesSummary.service.ts": [

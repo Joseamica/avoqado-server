@@ -10,7 +10,7 @@ requiredPermissions:
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: 5126e5521bb58fb07832322e827e00d7f64e6825
+sourceRef: 8ba478da84f64070ec6e1698b734e41bfa5914f8
 keywords:
   - recibir mercancía
   - recibir orden de compra

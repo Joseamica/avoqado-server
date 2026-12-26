@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/inventario/recibir-mercancia",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "5126e5521bb58fb07832322e827e00d7f64e6825",
+  "sourceRef": "8ba478da84f64070ec6e1698b734e41bfa5914f8",
   "version": "main",
   "pasos": [
     {
@@ -91,7 +91,7 @@
     {
       "paso": 5,
       "archivo": "src/pages/Inventory/PurchaseOrders/components/POActions.tsx",
-      "linea": 471,
+      "linea": 473,
       "cita": "{t('actions.save')}"
     },
     {
