@@ -11,6 +11,7 @@ import { advanceCardRefund, resolveReversedCardRefund } from '@/services/online-
 import { cardRefundDelPago, reembolsarLigaALaTarjeta, vistaPreviaDeLiga } from '@/services/online-ordering/card/refundDeLiga.service'
 import { aplicarDevolucionesDeVentas, CATEGORIA_DEVOLUCION_DE_VENTA, llaveDeLaDevolucion } from '@/services/payments/devolucionDeVenta'
 import { aplicarReclamosDeVentas } from '@/services/payments/reclamoDeVenta'
+import { getEarningsSummary, getEarningsTimeSeries } from '@/services/superadmin/earnings.service'
 import { seedCardSale } from '../exchanges/seedExchange'
 import { borrarNegocioConLigas, ligaPagada, negocioConLigas, stripeEnMemoria, type Liga, type NegocioConLigas } from './ligaDeStripe'
 
@@ -696,6 +697,46 @@ describe('Liga de pago — devolver a la tarjeta (integration, real DB)', () => 
       await expect(cerrar(otra, sano.cardRefundId, 'CASH')).rejects.toMatchObject({ statusCode: 409, code: 'CARD_REFUND_NOT_REVERSED' })
       expect((await laFila(id)).status).toBe('REVERSED')
     })
+  })
+
+  it('🔴 «Ganancias» del SUPERADMIN resta la comisión que Stripe regresó de una liga; la liga se sigue contando una vez', async () => {
+    const rango = { startDate: new Date(Date.now() - 86_400_000), endDate: new Date(Date.now() + 86_400_000) }
+    const ganancias = async () => {
+      const r = await getEarningsSummary(rango, { venueId: n.venueId })
+      const serie = await getEarningsTimeSeries(rango, 'daily', { venueId: n.venueId })
+      const redondo = (x: number) => Number(x.toFixed(2))
+      return {
+        total: redondo(r.totals.onlineFees),
+        negocio: redondo(r.byVenue.find(v => v.venueId === n.venueId)?.onlineFees ?? 0),
+        canal: redondo(r.byChannel.filter(c => c.ecommerceMerchantId === n.canalId).reduce((t, c) => t + c.fees, 0)),
+        serie: redondo(serie.reduce((t, p) => t + p.onlineFees, 0)),
+        volumen: r.totals.volume,
+        cobros: r.totals.transactions,
+      }
+    }
+    const mas = (g: Awaited<ReturnType<typeof ganancias>>, d: number, venta = 0) => ({
+      ...Object.fromEntries((['total', 'negocio', 'canal', 'serie'] as const).map(k => [k, Number((g[k] + d).toFixed(2))])),
+      volumen: g.volumen + venta,
+      cobros: g.cobros + (venta ? 1 : 0),
+    })
+    const antes = await ganancias()
+    const l = await liga({ ventaCents: 100_000 })
+    await prisma.checkoutSession.create({
+      data: {
+        sessionId: `cs_test_liga_${llave()}`,
+        ecommerceMerchantId: n.canalId,
+        amount: 1_000,
+        applicationFeeCents: l.feeCents,
+        status: 'COMPLETED',
+        expiresAt: new Date(Date.now() + 86_400_000),
+      },
+    })
+    expect(await ganancias()).toEqual(mas(antes, 10, 1_000))
+    expect((await pedir(l, { amount: 25_000 })).status).toBe('RECORDED')
+    expect(await ganancias()).toEqual(mas(antes, 7.5, 1_000))
+    // Sólo anotado: Stripe no regresó comisión, así que Avoqado la sigue ganando.
+    await anotar(l, 10_000)
+    expect(await ganancias()).toEqual(mas(antes, 7.5, 1_000))
   })
 
   describe('avisos al dueño y a los gerentes', () => {

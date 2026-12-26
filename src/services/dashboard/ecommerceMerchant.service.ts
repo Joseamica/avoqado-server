@@ -749,7 +749,7 @@ export async function deleteEcommerceMerchant(merchantId: string, venueId?: stri
   // payments in progress — blocking is obvious. Payment links also reference
   // the merchant and the Prisma relation is Restrict by default, so they too
   // need to be cleaned up first.
-  const [activeSessions, linkedPaymentLinks, onlineOrderCharges, reservas] = await Promise.all([
+  const [activeSessions, linkedPaymentLinks, onlineOrderCharges, reservas, cobros] = await Promise.all([
     prisma.checkoutSession.count({
       where: {
         ecommerceMerchantId: merchantId,
@@ -760,6 +760,8 @@ export async function deleteEcommerceMerchant(merchantId: string, venueId?: stri
     // Pedidos en línea fase 2 (M1): cada cobro con tarjeta guarda su comercio (Restrict) para capturar, liberar y devolver.
     prisma.onlineOrderCharge.count({ where: { ecommerceMerchantId: merchantId } }),
     reservasDelCanal(merchantId),
+    // hz:866db0a4:D5: sin el canal, sus cobros ya no se pueden devolver a la tarjeta (la llave es SetNull: se borraría sin avisar).
+    prisma.payment.count({ where: { ecommerceMerchantId: merchantId } }),
   ])
 
   if (activeSessions > 0) {
@@ -789,6 +791,13 @@ export async function deleteEcommerceMerchant(merchantId: string, venueId?: stri
     throw new ConflictError(
       `No se puede eliminar este canal: tiene ${reservas} reservaci${reservas === 1 ? 'ón' : 'ones'} con anticipo en línea (se necesita para devolverlo). Usa "Desactivar" para pausar el canal.`,
       'ECOMMERCE_MERCHANT_HAS_RESERVATIONS',
+    )
+  }
+
+  if (cobros > 0) {
+    throw new ConflictError(
+      `No se puede eliminar este canal: tiene ${cobros} cobro${cobros === 1 ? '' : 's'} en línea (se necesitan para devolverlos). Usa "Desactivar" para pausar el canal.`,
+      'ECOMMERCE_MERCHANT_HAS_PAYMENTS',
     )
   }
 

@@ -107,6 +107,7 @@ const LECTORES: Record<string, Decision> = {
   'services/crm/realVenueSql.ts': 'NO-SUMA: existencia de un cobro mayor a 0',
   'services/crm/sweep.service.ts': 'NO-SUMA: fecha del primer cobro del negocio',
   'services/dashboard/cost-management.service.ts': 'NO-SUMA: sólo cuenta filas sin costo de cobro',
+  'services/dashboard/ecommerceMerchant.service.ts': 'NO-SUMA: sólo si el canal tiene cobros, para no borrarlo',
   'services/dashboard/exchange.dashboard.service.ts': 'NO-SUMA: nombre del medio del cobro de un Cambio, por id',
   'services/dashboard/payment.dashboard.service.ts': 'NO-SUMA: listado y exporte de renglones; los totales los da paymentSummary',
   'services/dashboard/paymentByAmount.dashboard.service.ts': 'NO-SUMA: busca cobros por monto exacto; no suma',
