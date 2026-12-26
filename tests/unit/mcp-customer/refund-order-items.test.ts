@@ -62,7 +62,13 @@ beforeEach(() => {
     tipDefault: false,
     coveredCents: 0,
     terminalCards: [],
-    parts: parts.map((p, i) => ({ ...p, method: ['CASH', 'BANK_TRANSFER'][i], label: null, refundToGiftCardBalance: false })),
+    parts: parts.map((p, i) => ({
+      ...p,
+      method: ['CASH', 'BANK_TRANSFER'][i],
+      label: null,
+      refundToGiftCardBalance: false,
+      fromDrawer: i === 0,
+    })),
   })
   mockRefund.mockResolvedValue({ refundId: 'r1', originalPaymentId: 'p1', amount: 800, status: 'COMPLETED', refunds: [] })
 })
@@ -70,9 +76,10 @@ beforeEach(() => {
 it('sin confirmar enseña las partes y no escribe', async () => {
   const r = await correr({})
   expect(r).toMatchObject({ requiresConfirmation: true, preview: { total: 800, parts } })
-  expect(r.preview.detail.map((d: any) => [d.method, d.amount])).toEqual([
-    ['CASH', 300],
-    ['BANK_TRANSFER', 500],
+  // Un vale que el negocio cuenta como efectivo también sale de la gaveta: lo dice el SERVIDOR, no el nombre del medio.
+  expect(r.preview.detail.map((d: any) => [d.method, d.amount, d.saleDeCajonDeEfectivo])).toEqual([
+    ['CASH', 300, true],
+    ['BANK_TRANSFER', 500, false],
   ])
   expect(mockRefund).not.toHaveBeenCalled()
 })
