@@ -152,6 +152,8 @@ async function articuloDelCatalogo(ligados: Array<{ s: Sucursal; productId: stri
       normalizedSku: n,
       kind: 'RETAIL_PRODUCT',
       name: 'Refresco de cola',
+      description: 'De cola',
+      imageUrl: 'https://cdn.example.test/cola.jpg',
       brandId: marca.id,
       manufacturerId: fabricante.id,
       familyId: familia.id,
