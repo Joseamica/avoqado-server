@@ -1208,7 +1208,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/pagos/enviar-recibo-por-correo": {
-      "sha256": "3a5c16f9f44f6ce980feb1dd981cec73558debc7bae8c41636a1e4ac81f48ef7",
+      "sha256": "faaafaeecc887b999e61f787a701a4a178a4dd2c570353ff050ff57e3d9f7a3a",
       "requiredPermissions": [
         "payments:read"
       ]

@@ -115,7 +115,7 @@ export async function getPayment(req: Request<{ venueId: string; paymentId: stri
 
 // Ruta: POST /payments/:paymentId/send-receipt
 export async function sendPaymentReceipt(
-  req: Request<{ venueId: string; paymentId: string }, {}, { recipientEmail?: string }>,
+  req: Request<{ venueId: string; paymentId: string }, {}, { recipientEmail: string }>,
   res: Response,
   next: NextFunction,
 ): Promise<void> {
@@ -126,20 +126,14 @@ export async function sendPaymentReceipt(
     // Generar y almacenar el recibo digital
     const receipt = await receiptDashboardService.generateAndStoreReceipt(venueId, paymentId, recipientEmail)
 
-    // Enviar el recibo por correo asíncronamente (sin hacer esperar al cliente)
-    setTimeout(async () => {
-      try {
-        await receiptDashboardService.sendReceiptByEmail(receipt.id)
-      } catch (error) {
-        logger.error('Error sending receipt email:', error)
-      }
-    }, 0)
+    // Se espera el envío: el panel dice «Ticket enviado» con este 201, igual que la tablet (hz:828283a6:D6).
+    const enviado = await receiptDashboardService.sendReceiptByEmail(receipt.id)
 
     res.status(201).json({
       message: 'Receipt created successfully',
       receiptId: receipt.id,
       accessKey: receipt.accessKey,
-      status: receipt.status,
+      status: enviado.status,
     })
   } catch (error) {
     next(error)

@@ -438,6 +438,7 @@ import fiscalProfileRoutes from './dashboard/fiscalProfile.routes'
 import areaTicketRoutes from './dashboard/areaTicket.routes'
 import * as areaTicketController from '../controllers/dashboard/areaTicket.dashboard.controller'
 import { updateAreaSettlementRouteSchema } from '../schemas/dashboard/areaTicket.schema'
+import { sendReceiptBodySchema } from '../schemas/tpv.schema'
 import classSessionRoutes from './dashboard/classSession.routes'
 import staffPayRoutes from './dashboard/staffPay.routes'
 import rhRoutes from './dashboard/rh.routes'
@@ -4163,28 +4164,34 @@ router.put(
  *     parameters:
  *       - { name: paymentId, in: path, required: true, schema: { type: string, format: cuid } }
  *     requestBody:
- *       required: false
+ *       required: true
  *       content:
  *         application/json:
  *           schema:
  *             type: object
+ *             required: [recipientEmail]
  *             properties:
  *               recipientEmail:
  *                 type: string
  *                 format: email
  *     responses:
  *       201:
- *         description: Receipt created successfully
+ *         description: Receipt created and email accepted for delivery
+ *       400:
+ *         description: Missing or malformed recipientEmail
  *       401: { $ref: '#/components/responses/UnauthorizedError' }
  *       403: { $ref: '#/components/responses/ForbiddenError' }
  *       404:
  *         description: Payment not found
+ *       500:
+ *         description: The email could not be sent
  */
 router.post(
   '/venues/:venueId/payments/:paymentId/send-receipt',
   authenticateTokenMiddleware,
   // Quien ve el pago manda su ticket, igual que en la tablet; no mueve dinero (founder, 25-dic, hz:828283a6:D2).
   checkPermission('payments:read'),
+  validateRequest(sendReceiptBodySchema),
   paymentController.sendPaymentReceipt,
 )
 
