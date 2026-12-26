@@ -1290,7 +1290,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reembolsos/devolver-liga-de-pago-a-la-tarjeta": {
-      "sha256": "389125f3ab125ac2ed0559e012de97eccda3c1e23233406fedd917cb5f4b8d35",
+      "sha256": "a3b7571a2090ff9c1ffd7edae57942a66a9ebe36d7876e26376cf07fde565869",
       "requiredPermissions": [
         "payments:refund"
       ]
@@ -1597,7 +1597,7 @@
       ]
     },
     "dashboard/ventas/gestionar-cobros-avanzados": {
-      "sha256": "398048c62354e11e66cd3498262d42a2ff943ade92a183a7be39a051a2f2fb1e",
+      "sha256": "9d21c1be68c6f6dfc5b00df8213618201209a95b9036b788a83df17b922704eb",
       "requiredPermissions": [
         "payments:routing-read"
       ]
