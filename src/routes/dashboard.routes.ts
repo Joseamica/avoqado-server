@@ -4182,7 +4182,8 @@ router.put(
 router.post(
   '/venues/:venueId/payments/:paymentId/send-receipt',
   authenticateTokenMiddleware,
-  checkPermission('payments:refund'), // Requires MANAGER+ to send receipts (administrative action)
+  // Quien ve el pago manda su ticket, igual que en la tablet; no mueve dinero (founder, 25-dic, hz:828283a6:D2).
+  checkPermission('payments:read'),
   paymentController.sendPaymentReceipt,
 )
 

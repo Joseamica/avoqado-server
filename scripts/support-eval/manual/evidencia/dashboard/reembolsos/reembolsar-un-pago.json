@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/reembolsos/reembolsar-un-pago",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "061537fc459377da7c7e41e9ec788af2043e66bf",
+  "sourceRef": "46781b70f21b80f6dfa70aeaa9eff5e6293ec819",
   "version": "main",
   "pasos": [
     {
@@ -31,7 +31,7 @@
     {
       "paso": 1,
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 360,
+      "linea": 363,
       "cita": "{t('detail.actions.issueRefund', { defaultValue: 'Emitir reembolso' })}"
     },
     {
@@ -206,7 +206,7 @@
     {
       "ruta": "Problema: Emitir reembolso apagado sin saldo por reembolsar",
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 351
+      "linea": 354
     },
     {
       "ruta": "Problema: Reembolsar se prende con motivo e importe que cabe",
@@ -286,17 +286,17 @@
     {
       "ruta": "Problema: la liga lleva a la cuenta del pago",
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 673
+      "linea": 677
     },
     {
       "ruta": "Problema: sin leer los reembolsos, Emitir reembolso queda apagado",
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 351
+      "linea": 354
     },
     {
       "ruta": "Problema: el aviso de carga de los reembolsos",
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 393
+      "linea": 397
     },
     {
       "ruta": "Problema: texto del aviso sin datos",
@@ -326,7 +326,7 @@
     {
       "ruta": "Problema: cada reembolso sale como tarjeta arriba del pago",
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 395
+      "linea": 399
     },
     {
       "ruta": "T11-10: tras un error de red el panel repite una vez, sólo lo que se puede repetir sin duplicar",
@@ -356,7 +356,7 @@
     {
       "ruta": "T11-12: la tarjeta del reembolso muestra la hora sólo al minuto; dos reembolsos iguales no se distinguen",
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 763
+      "linea": 767
     },
     {
       "ruta": "Problema (D14, rama fix/d14-pagado-en-linea, 14-dic con Codex c2): con el depósito pagado, la llegada abre la cuenta con el anticipo como pago; toma a lo más el total de la cuenta",
@@ -436,7 +436,7 @@
     {
       "ruta": "Problema (hz:433063d4:D18): sin orders:read, la hoja de reembolso no trae «Ir a la venta»",
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 673
+      "linea": 677
     },
     {
       "ruta": "Problema: el importe del producto ya trae su parte del cobro por servicio en %; el de monto fijo no es de ningún producto",
@@ -487,6 +487,21 @@
       "ruta": "Problema (hz:866db0a4:D3): importe que no se puede leer",
       "archivo": "src/locales/es/payment.json",
       "linea": 980
+    },
+    {
+      "ruta": "Problema (hz:866db0a4:D7): sin «Realizar reembolsos», Emitir reembolso no sale en el menú",
+      "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
+      "linea": 352
+    },
+    {
+      "ruta": "Problema (hz:866db0a4:D7): «Realizar reembolsos» es el nombre de payments:refund en «Roles y permisos»",
+      "archivo": "src/locales/es/settings.json",
+      "linea": 489
+    },
+    {
+      "ruta": "Problema (hz:866db0a4:D7): la venta de la máquina de efectivo pide «Reembolsar en efectivo un cobro que no fue en efectivo» (payments:refund-to-cash)",
+      "archivo": "avoqado-server/src/services/shared/destinoDelReembolso.ts",
+      "linea": 153
     }
   ],
   "aparato": {
@@ -522,7 +537,7 @@
       "ActivityLog cmwe4cf7d01b7waldqyvl5vou — PAYMENT_WITHOUT_SHIFT",
       "ActivityLog cmwe4cjfk01bfwald8m513hla — REFUND_CREATED"
     ],
-    "nota": "Avoqado Full, OWNER del seed, pago en efectivo (el reembolso del panel no llama a ningún procesador). El detalle se abrió por su dirección /payments/:paymentId, la misma pantalla de Transacciones. Por importe sólo se comprobó el tope («El importe excede el máximo reembolsable», *Reembolsar* apagado), sin reembolsar. Un solo POST (201). 15-dic-2026, sólo el párrafo de la venta con paquete (hz:433063d4:D18, docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/report.md, http://localhost, SERVIDOR 8b6753285 (base av-db-25-d18-qa); DASHBOARD 5622b279; WIDGET 9a94eb1): en *Reembolsos por importe* sale «Lo del paquete se devuelve en la venta, con «Devolver paquete»» con *Ir a la venta* y «$185.00 como máximo» ($85 del otro producto + $100 de propina); un gerente sin «Ver pedidos» ve el aviso sin la liga. Ahí no se reembolsó: la fecha de prueba de la página sigue siendo la de sus pasos. 25-dic-2026 (hz:866db0a4 D2 y D3), Chromium contra una base de prueba: el aviso, «Anotar reembolso de $X» y «Reembolso anotado» en ligas, terminal, otra terminal, transferencia y formas propias; efectivo y vale que cuenta como efectivo, sin aviso y con «Reembolsar $X»; «1,200» = $1,200.00 (docs/audit/2026-12-25-reembolso-de-liga-en-el-panel/full-testing/report.md)."
+    "nota": "Avoqado Full, OWNER del seed, pago en efectivo (el reembolso del panel no llama a ningún procesador). El detalle se abrió por su dirección /payments/:paymentId, la misma pantalla de Transacciones. Por importe sólo se comprobó el tope («El importe excede el máximo reembolsable», *Reembolsar* apagado), sin reembolsar. Un solo POST (201). 15-dic-2026, sólo el párrafo de la venta con paquete (hz:433063d4:D18, docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/report.md, http://localhost, SERVIDOR 8b6753285 (base av-db-25-d18-qa); DASHBOARD 5622b279; WIDGET 9a94eb1): en *Reembolsos por importe* sale «Lo del paquete se devuelve en la venta, con «Devolver paquete»» con *Ir a la venta* y «$185.00 como máximo» ($85 del otro producto + $100 de propina); un gerente sin «Ver pedidos» ve el aviso sin la liga. Ahí no se reembolsó: la fecha de prueba de la página sigue siendo la de sus pasos. 25-dic-2026 (hz:866db0a4 D2 y D3), Chromium contra una base de prueba: el aviso, «Anotar reembolso de $X» y «Reembolso anotado» en ligas, terminal, otra terminal, transferencia y formas propias; efectivo y vale que cuenta como efectivo, sin aviso y con «Reembolsar $X»; «1,200» = $1,200.00 (docs/audit/2026-12-25-reembolso-de-liga-en-el-panel/full-testing/report.md). 25-dic-2026 (hz:866db0a4:D7), Chromium contra otra base de prueba, computadora y teléfono de 360 px: dueño y cajera ven *Emitir reembolso*; un mesero sin «Realizar reembolsos» sólo ve lo demás del menú (docs/audit/2026-12-25-reembolso-de-pedido-de-app-y-permiso/recorrido-temprano.md)."
   },
   "codex": {
     "lote": 3,
