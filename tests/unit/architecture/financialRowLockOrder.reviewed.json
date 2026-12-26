@@ -442,25 +442,25 @@
       "loops": 0,
       "reason": "La Order y ascendencia están poseídas antes de Payments; una Payment o unión por id ASC. En bucle no introduce Orders nuevas (R5/R6). R8 sólo admite la fecha contable interna fijada por Cambio; no cambia el conjunto, orden ni duración de los candados."
     },
-    "src/services/dashboard/refund.dashboard.service.ts#issueRefund#bloquearCobroParaReembolso": {
+    "src/services/dashboard/refund.dashboard.service.ts#devolverUnCobroEnTx#bloquearCobroParaReembolso": {
       "count": 1,
       "loops": 0,
-      "reason": "La Order y ascendencia están poseídas antes de Payments; una Payment o unión por id ASC. En bucle no introduce Orders nuevas (R5/R6)."
+      "reason": "La Order y ascendencia están poseídas antes de Payments; una Payment o unión por id ASC. En bucle no introduce Orders nuevas (R5/R6). hz:801a9cf9:D2: el cuerpo de la transacción de `issueRefund` salió a esta función sin cambiar su orden; repartida, `refundPayment` ya posee primer-sobre, la Order, todos los cobros y los sobres: aquí sólo se reentran."
     },
-    "src/services/dashboard/refund.dashboard.service.ts#issueRefund#lockExistingOrderForPayment": {
+    "src/services/dashboard/refund.dashboard.service.ts#devolverUnCobroEnTx#lockExistingOrderForPayment": {
       "count": 2,
       "loops": 0,
-      "reason": "Una venta y su ascendencia; primera reclamación o reentrada del MISMO conjunto, nunca bucle de Orders nuevas. S3 (saldo a favor desde un crédito de cambio): la primera es la Order del crédito con su ascendencia ANTES de apartar la raíz; bloquearCobroParaReembolso la vuelve a tomar (reentrada) y la segunda es la de la raíz, ya poseída como ascendencia."
+      "reason": "Una venta y su ascendencia; primera reclamación o reentrada del MISMO conjunto, nunca bucle de Orders nuevas. S3 (saldo a favor desde un crédito de cambio): la primera es la Order del crédito con su ascendencia ANTES de apartar la raíz; bloquearCobroParaReembolso la vuelve a tomar (reentrada) y la segunda es la de la raíz, ya poseída como ascendencia. hz:801a9cf9:D2: el cuerpo de la transacción de `issueRefund` salió a esta función sin cambiar su orden; repartida, `refundPayment` ya posee primer-sobre, la Order, todos los cobros y los sobres: aquí sólo se reentran."
     },
-    "src/services/dashboard/refund.dashboard.service.ts#issueRefund#tomarCandadoPrimerSobreSiHaceFaltaEnTx": {
+    "src/services/dashboard/refund.dashboard.service.ts#devolverUnCobroEnTx#tomarCandadoPrimerSobreSiHaceFaltaEnTx": {
       "count": 1,
       "loops": 0,
-      "reason": "Saldo a favor (S3): la PRIMERA sentencia de la transacción del reembolso a saldo, antes de Orders, Payments, sobres y turno («primer-sobre» → filas → turno)."
+      "reason": "Saldo a favor (S3): la PRIMERA sentencia de la transacción del reembolso a saldo, antes de Orders, Payments, sobres y turno («primer-sobre» → filas → turno). hz:801a9cf9:D2: el cuerpo de la transacción de `issueRefund` salió a esta función sin cambiar su orden; repartida, `refundPayment` ya posee primer-sobre, la Order, todos los cobros y los sobres: aquí sólo se reentran."
     },
-    "src/services/dashboard/refund.dashboard.service.ts#issueRefund#respaldoVigenteDeLaRaiz": {
+    "src/services/dashboard/refund.dashboard.service.ts#devolverUnCobroEnTx#respaldoVigenteDeLaRaiz": {
       "count": 2,
       "loops": 0,
-      "reason": "Saldo a favor (S3): la raíz de un crédito de cambio. Con la pista leída fuera de la transacción y la raíz de id menor, va tras las Orders y ANTES del cobro con crédito (Payments por id); sin pista en orden, la segunda llamada la aparta tras el crédito. Nunca después de sobres ni turno."
+      "reason": "Saldo a favor (S3): la raíz de un crédito de cambio. Con la pista leída fuera de la transacción y la raíz de id menor, va tras las Orders y ANTES del cobro con crédito (Payments por id); sin pista en orden, la segunda llamada la aparta tras el crédito. Nunca después de sobres ni turno. hz:801a9cf9:D2: el cuerpo de la transacción de `issueRefund` salió a esta función sin cambiar su orden; repartida, `refundPayment` ya posee primer-sobre, la Order, todos los cobros y los sobres: aquí sólo se reentran."
     },
     "src/services/dashboard/refund.dashboard.service.ts#writeRefundInTx#prepararSobreDeSaldoAFavorEnTx": {
       "count": 1,
@@ -1501,6 +1501,31 @@
       "count": 1,
       "loops": 0,
       "reason": "hz:a3cf9914:D23 (un registro por toque): sólo el reenvío de la cola de quien nada más toca sus mesas, al inicio de la transacción del recibo (executeHttpOperation); aparta la MISMA venta que luego reentra applyOrderDiscountInTransaction por bloquearCuentaParaEditar (mismo helper), antes de Discount y de los renglones. Una venta, nunca bucle ni Orders nuevas. PostgreSQL real: mobileWriters.atomic «una cortesía por toque» (POST y cola a la vez)."
+    },
+    "src/services/dashboard/reembolsoEnVariosCobros.service.ts#repartirEnTx#lockExistingOrderForPayment": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:801a9cf9:D2. La única Order de la devolución, con su ascendencia, antes de cualquier Payment. En `previewRefund` es la primera sentencia; en `refundPayment`, reentrada."
+    },
+    "src/services/dashboard/reembolsoEnVariosCobros.service.ts#repartirEnTx#bloquearCobroParaReembolso": {
+      "count": 1,
+      "loops": 1,
+      "reason": "hz:801a9cf9:D2. Todos los cobros de ESA Order, ya poseída, por id ASC; en bucle no introduce Orders nuevas (reentra la misma)."
+    },
+    "src/services/dashboard/reembolsoEnVariosCobros.service.ts#refundPayment#tomarCandadoPrimerSobreSiHaceFaltaEnTx": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:801a9cf9:D2. Saldo a favor: la PRIMERA sentencia de la transacción, antes de la Order, los cobros, los sobres y el turno."
+    },
+    "src/services/dashboard/reembolsoEnVariosCobros.service.ts#refundPayment#lockExistingOrderForPayment": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:801a9cf9:D2. La única Order de la devolución, con su ascendencia, antes de buscar la repetición y de apartar los cobros."
+    },
+    "src/services/dashboard/reembolsoEnVariosCobros.service.ts#refundPayment#prepararSobreDeSaldoAFavorEnTx": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:801a9cf9:D2. El sobre de la clienta, DESPUÉS de la Order, de todos los cobros y de los sobres de regalo que recuperan saldo, y ANTES del primer turno; `writeRefundInTx` lo reentra."
     }
   }
 }

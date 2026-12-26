@@ -1,3 +1,4 @@
+import { olvidarDevolucionEnTerminal } from '../storeCredit/terminalRefundMarker'
 import { enqueueRefundPaymentEffectsInTx } from './paymentEffects.service'
 import { createHash } from 'crypto'
 import {
@@ -1511,6 +1512,7 @@ export async function recordRefund(
 
   const result = transactionResult.refundPayment
   const postCommitAuthority = transactionResult.postCommitAuthority
+  olvidarDevolucionEnTerminal(refundData.originalPaymentId)
 
   // D649 segunda vuelta: la sesión de vales estaba tomada por otra caja al reabrir el saldo; se sube ahora, ya sin la cuenta. Sin
   // `await`: espera a que esa otra transacción termine. No lanza.

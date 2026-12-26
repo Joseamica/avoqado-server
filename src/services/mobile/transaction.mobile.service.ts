@@ -13,7 +13,7 @@ import { NotFoundError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import { etiquetaDeFicha } from '../../utils/etiquetaDeCuenta'
 import { isCustomerAssignableSale, type CustomerAttributionActor } from '../shared/customerAttributionPolicy'
-import { listRefundsForPayment } from '../dashboard/refund.dashboard.service'
+import { devueltoParaElDetalle, listRefundsForPayment } from '../dashboard/refund.dashboard.service'
 import { devolvibleDe, leerDevolvibleDeLaOrden } from '../fiscal/cobradoDeLaOrden'
 import { centavosDevueltosPorComponente, centavosYaDevueltos } from '../shared/devueltoDeUnCobro'
 import {
@@ -439,27 +439,9 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
   const remainingRefundableSale = Math.min(remainingRefundableCents, Math.max(0, originalSaleCents - ventaDevueltaCents)) / 100
   const remainingRefundableTip = Math.min(remainingRefundableCents, Math.max(0, originalTipCents - propinaDevueltaCents)) / 100
 
-  // Aggregate per-orderItemId refund totals across all refunds for this payment.
-  // Used by the mobile UI to mark lines as "Reembolsado" / "N de X ya reembolsado"
-  // and to clamp the stepper max to the remaining refundable quantity per line.
-  type PerItemRefund = { quantity: number; amount: number }
-  const refundedByOrderItemId = new Map<string, PerItemRefund>()
-  for (const refund of refunds) {
-    const pd = (refund.processorData as Record<string, unknown> | null) ?? {}
-    const refundedItems = Array.isArray(pd.refundedItems) ? (pd.refundedItems as Array<Record<string, unknown>>) : []
-    for (const ri of refundedItems) {
-      const orderItemId = typeof ri.orderItemId === 'string' ? ri.orderItemId : null
-      if (!orderItemId) continue
-      const qty = Number(ri.quantity) || 0
-      const amountCents =
-        typeof ri.amountCents === 'number' ? ri.amountCents : typeof ri.amount === 'number' ? Math.round(ri.amount * 100) : 0
-      const current = refundedByOrderItemId.get(orderItemId) ?? { quantity: 0, amount: 0 }
-      current.quantity += qty
-      // Lo devuelto de él con su parte del servicio (hz:28d26371:D3), como `chargedTotal`.
-      current.amount += (amountCents + (typeof ri.serviceChargeCents === 'number' ? ri.serviceChargeCents : 0)) / 100
-      refundedByOrderItemId.set(orderItemId, current)
-    }
-  }
+  // Lo ya devuelto de cada renglón en TODA la cuenta, no sólo desde este cobro (hz:801a9cf9:D2): «Reembolsado», «N de X ya reembolsado» y
+  // el tope del contador salen de lo mismo que revisa el escritor.
+  const devuelto = await devueltoParaElDetalle(venueId, payment.orderId, async () => refunds)
 
   return {
     id: payment.id,
@@ -496,6 +478,8 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
     // Aditivo (30-sep-2026): ¿la devolución se abre en la terminal? Sólo la tarjeta que cobró NUESTRA terminal;
     // todo lo demás se reembolsa como el efectivo. Misma regla que acepta `refund-request` (`seDevuelveEnTerminal`).
     refundOnTerminal: seDevuelveEnTerminal(payment),
+    // Aditivo (hz:801a9cf9:D2): la cuenta tiene otro cobro, así que lo que se devuelve puede salir de los dos (`refund/preview`).
+    hasOtherPayments: (payment.order?._count?.payments ?? 0) > 1,
     // Aditivo (30-sep-2026): ¿el cajero puede escoger con qué devolver? Misma regla que valida el reembolso.
     canChooseRefundMethod: sePuedeEscogerComoDevolver(cobroParaDevolver),
     // Aditivo (hz:801a9cf9:D5): quién le regresa el dinero al cliente (la app de reparto, Pedidos en línea o la gaveta); null = la cajera
@@ -542,7 +526,9 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
       }
     }),
     items: (payment.order?.items ?? []).map(item => {
-      const prior = refundedByOrderItemId.get(item.id) ?? { quantity: 0, amount: 0 }
+      const ya = devuelto.get(item.id)
+      // Lo devuelto de él con su parte del servicio (hz:28d26371:D3), como `chargedTotal`.
+      const prior = { quantity: ya?.quantity ?? 0, amount: ((ya?.amountCents ?? 0) + (ya?.serviceChargeCents ?? 0)) / 100 }
       const refundedQty = Math.min(prior.quantity, item.quantity)
       const remainingQty = Math.max(0, item.quantity - refundedQty)
       return {
