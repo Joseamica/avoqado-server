@@ -69,12 +69,17 @@ describe('Ruta POST …/items/:itemId/void', () => {
       expect(fabricaConcede(role, 'orders:void')).toBe(true)
     }
     expect(filaConcede(StaffRole.WAITER, listaExacta(StaffRole.WAITER, ['orders:void']), 'orders:void')).toBe(true)
-    // El nombre viejo por sí solo no arrastra al otro, y el editor no deja prenderlo sin lo que necesita.
+    // El nombre viejo de la terminal ya no sale en el editor: aunque llegue por uno viejo, por sí solo no deja anular.
     expect(filaConcede(StaffRole.WAITER, listaExacta(StaffRole.WAITER, ['tpv-orders:void']), 'orders:void')).toBe(false)
     const fabrica = [...permisosDeFabrica(StaffRole.WAITER)]
-    expect(listaTrasCambios(fabrica, { marcar: ['tpv-orders:void'], desmarcar: [] })).toMatchObject({ error: 'EDITOR_DESACTUALIZADO' })
-    const conLasDos = listaTrasCambios(fabrica, { marcar: ['tpv-orders:void', 'orders:void'], desmarcar: [] })
-    expect(filaConcede(StaffRole.WAITER, { exactPermissions: (conLasDos as { lista: string[] }).lista }, 'orders:void')).toBe(true)
+    const alGuardar = (marcar: string[]) =>
+      filaConcede(
+        StaffRole.WAITER,
+        { exactPermissions: (listaTrasCambios(fabrica, { marcar, desmarcar: [] }) as { lista: string[] }).lista },
+        'orders:void',
+      )
+    expect(alGuardar(['tpv-orders:void'])).toBe(false)
+    expect(alGuardar(['orders:void'])).toBe(true)
   })
 })
 
