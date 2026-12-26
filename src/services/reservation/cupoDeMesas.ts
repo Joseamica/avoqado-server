@@ -1,3 +1,5 @@
+import logger from '@/config/logger'
+
 /**
  * El cupo de mesas de las reservas en línea (hz:dfe25992:D22): «¿caben todos a la vez?».
  *
@@ -206,6 +208,7 @@ export function cupoDeMesas(todas: MesaDelSalon[], reservas: ReservaDeMesa[]): (
     const en = !sobran(mesas, lugar, rato) && acomodo(mesas, lugar, { quedan: PASOS_DEL_TRAMO })
     if (en) return { ...rato, ...lugar, en, cerrados: [] }
     // Seguro que no caben todos: alguien del personal se pasó. No se supo: en la duda, ese tramo no se ofrece.
+    if (en === null) logger.warn(`[MESAS] En la duda se cierra un tramo: ${x.reservas.length} reservas en ${mesas.length} mesas`)
     return { ...rato, ...lugar, ...(en === false ? conEspera(mesas, lugar) : { en: lugar.puestas, cerrados: [rato] }) }
   })
   const deEsasMesas = new Map<string, boolean>()
