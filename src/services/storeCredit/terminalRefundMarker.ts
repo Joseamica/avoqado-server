@@ -34,10 +34,9 @@ export function marcarDevolucionEnTerminal(paymentId: string, terminal = '', ape
   marcas.push({ paymentId, terminal: terminalIdentityKey(terminal), apertura, vence: Date.now() + VIGENCIA_MS })
 }
 
-/** La terminal contestó que NO abrió esa apertura, aunque conteste tarde. Si el mismo pedido se mandó dos veces, quita una: la otra pudo abrirse. */
+/** La terminal contestó que NO abrió esa apertura, aunque conteste tarde. Cada número se manda una sola vez (`requestRefundOnTerminal`). */
 export function olvidarAperturaRechazada(apertura: string): void {
-  const cual = marcas.map(marca => marca.apertura).lastIndexOf(apertura)
-  if (apertura && cual >= 0) marcas.splice(cual, 1)
+  if (apertura) marcas = marcas.filter(marca => marca.apertura !== apertura)
 }
 
 /** Esa terminal ya registró la devolución: lo que queda por devolver ya la cuenta (hz:801a9cf9:D2). Sin saber cuál fue, suelta el cobro entero. */

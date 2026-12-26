@@ -337,14 +337,38 @@ describe('requestRefundOnTerminal — la marca «la terminal está devolviendo e
     expect(hayDevolucionEnTerminal('pay-dos-cajas')).toBe(false)
   })
 
-  it('🔴 el mismo pedido repetido, abierto la primera vez y rechazado la segunda: sigue abierta', async () => {
+  // hz:801a9cf9:D2 (Codex r7 #10): OkHttp repite solo la misma petición si se corta la conexión. Salían dos aperturas con el mismo número:
+  // el «ya la tengo abierta» de la segunda se le contestaba a la caja, soltaba la marca de la primera y se podía devolver dos veces.
+  it('🔴 el mismo pedido repetido no manda otra apertura: los dos reciben la respuesta de la primera', async () => {
     prismaMock.payment.findUnique.mockResolvedValue({ ...cardPayment, id: 'pay-repetida' })
-    ackWith('opened')
-    await terminalPaymentService.requestRefundOnTerminal(baseRequest({ paymentId: 'pay-repetida', requestId: 'la-misma' }))
-    ackWith('rejected', 'Ya hay una devolución abierta')
-    await terminalPaymentService.requestRefundOnTerminal(baseRequest({ paymentId: 'pay-repetida', requestId: 'la-misma' }))
+    const mismo = baseRequest({ paymentId: 'pay-repetida', requestId: 'la-misma' })
+    const pedidas = [1, 2].map(() => terminalPaymentService.requestRefundOnTerminal({ ...mismo }))
+    while (emit.mock.calls.length === 0) await new Promise(setImmediate)
+    await new Promise(setImmediate)
+    terminalPaymentService.handleRefundRequestResult({ requestId: 'la-misma', status: 'opened' })
 
+    expect((await Promise.all(pedidas)).map(r => r.status)).toEqual(['opened', 'opened'])
+    expect((await terminalPaymentService.requestRefundOnTerminal({ ...mismo })).status).toBe('opened') // y ya contestada, también
+    expect(emit).toHaveBeenCalledTimes(1)
     expect(hayDevolucionEnTerminal('pay-repetida')).toBe(true)
+  })
+
+  it('🔴 lo que falló antes de salir a la terminal no se recuerda: el mismo pedido se puede repetir', async () => {
+    prismaMock.payment.findUnique.mockResolvedValue({ ...cardPayment, id: 'pay-ocupada' })
+    prismaMock.terminalPaymentRequest.findFirst.mockResolvedValueOnce({ requestId: 'r', amountCents: 1, createdAt: new Date() })
+    const pedido = baseRequest({ paymentId: 'pay-ocupada', requestId: 'otra-vez' })
+    await expect(terminalPaymentService.requestRefundOnTerminal(pedido)).rejects.toBeInstanceOf(TerminalBusyError)
+    ackWith('opened')
+    expect((await terminalPaymentService.requestRefundOnTerminal(pedido)).status).toBe('opened')
+  })
+
+  it('el mismo número para OTRO cobro es otra apertura', async () => {
+    ackWith('opened')
+    for (const paymentId of ['pay-uno', 'pay-otro']) {
+      prismaMock.payment.findUnique.mockResolvedValue({ ...cardPayment, id: paymentId })
+      await terminalPaymentService.requestRefundOnTerminal(baseRequest({ paymentId, requestId: 'repite-numero' }))
+    }
+    expect(emit.mock.calls.map(([, payload]) => payload.paymentId)).toEqual(['pay-uno', 'pay-otro'])
   })
 
   it('🔴 si el «no» llega después de los 20 s de espera, también la suelta', async () => {

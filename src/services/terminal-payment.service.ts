@@ -381,6 +381,8 @@ const PAYMENT_DELIVERY_ACK_TIMEOUT_MS = 5_000
 const RECEIPT_PRINT_TIMEOUT_MS = 30_000 // 30 seconds
 // Sólo se espera el ACK de "abrí la pantalla", no que alguien pase la tarjeta.
 const REFUND_OPEN_TIMEOUT_MS = 20_000 // 20 seconds
+/** Una petición repetida sola por la red llega en segundos. */
+const REFUND_OPEN_MEMORY_MS = 3 * 60_000
 // After an automatic/manual release, a payment recorded WITHOUT the request id (old queues) still
 // has to reach the row: released rows are swept for this long.
 const RELEASED_LATE_RECONCILE_WINDOW_MS = 30 * 60_000
@@ -1802,6 +1804,8 @@ class TerminalPaymentService {
   private contradiccionesDeLaRed = new Set<string>()
   private pendingReceiptPrints = new Map<string, PendingReceiptPrint>()
   private pendingRefundRequests = new Map<string, PendingRefundRequest>()
+  /** Las aperturas ya pedidas, por su número (`requestRefundOnTerminal`). */
+  private aperturasDeDevolucion = new Map<string, Promise<TerminalRefundResult>>()
 
   /** Best-effort busy flag for the terminal picker (authoritative gate is the send itself). */
   async isTerminalBusy(terminalId: string, venueId: string): Promise<boolean> {
@@ -6735,8 +6739,25 @@ class TerminalPaymentService {
    * reembolsable—. Por eso no hace falta una fila durable de arbitraje: si el
    * evento se pierde o se duplica, lo peor que pasa es que se abre una
    * pantalla de más, y ninguna devolución ocurre sin que alguien la confirme.
+   *
+   * Un número (`requestId`) es UNA apertura: la caja puede repetir sola la misma petición si se le corta la conexión, y la repetida recibe la
+   * respuesta de la primera en vez de mandar otra. Con dos, la terminal contestaba «ya la tengo abierta» a la segunda y eso se leía como que no
+   * abrió ninguna (hz:801a9cf9:D2). Lo que falla antes de salir no se recuerda.
+   * ponytail: memoria del proceso (una sola instancia), como la marca de `terminalRefundMarker.ts`; con 2 pods va a una tabla.
    */
-  async requestRefundOnTerminal(request: TerminalRefundRequest): Promise<TerminalRefundResult> {
+  requestRefundOnTerminal(request: TerminalRefundRequest): Promise<TerminalRefundResult> {
+    if (!request.requestId) return this.abrirDevolucionEnTerminal(request)
+    const cual = [request.venueId, request.paymentId, request.terminalId, request.requestId].join('|')
+    const yaPedida = this.aperturasDeDevolucion.get(cual)
+    if (yaPedida) return yaPedida
+    const apertura = this.abrirDevolucionEnTerminal(request)
+    const olvidar = () => this.aperturasDeDevolucion.delete(cual)
+    this.aperturasDeDevolucion.set(cual, apertura)
+    apertura.then(() => setTimeout(olvidar, REFUND_OPEN_MEMORY_MS).unref(), olvidar)
+    return apertura
+  }
+
+  private async abrirDevolucionEnTerminal(request: TerminalRefundRequest): Promise<TerminalRefundResult> {
     const { terminalId, venueId, paymentId } = request
 
     const payment = await prisma.payment.findUnique({
