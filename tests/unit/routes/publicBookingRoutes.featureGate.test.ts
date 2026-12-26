@@ -140,6 +140,10 @@ jest.mock(
   () => new Proxy({}, { get: () => (_req: any, res: any) => res.json({ ok: true }) }),
 )
 jest.mock(
+  '@/controllers/public/walletPass.public.controller',
+  () => new Proxy({}, { get: () => (_req: any, res: any) => res.json({ ok: true }) }),
+)
+jest.mock(
   '@/controllers/public/landing.public.controller',
   () => new Proxy({}, { get: () => (_req: any, res: any) => res.json({ ok: true }) }),
 )
@@ -294,6 +298,38 @@ describe('public booking surface — entitled venues pass the gate', () => {
 
     expect(res.status).toBe(200)
     expect(res.body).toEqual({ ok: true })
+  })
+})
+
+// La tarjeta de sellos del celular es parte del programa de lealtad: sigue al plan que lo traiga, igual que su pantalla en el
+// panel. Pedía LOYALTY_WALLET, un código que ningún plan trae, y se la negaba a quien paga Pro o Premium.
+describe('tarjeta de sellos del celular — sigue al programa de lealtad (LOYALTY_PROGRAM)', () => {
+  const RUTAS = [`${P}/stamp-card`, `${P}/wallet/apple/cust_1`, `${P}/wallet/google/cust_1`]
+  const conPlan = (code: string) => vfFindMany.mockResolvedValue([{ active: true, suspendedAt: null, endDate: null, feature: { code } }])
+
+  it.each(RUTAS)('GET %s · Gratis → 403 con un mensaje para la clienta, sin hablar de planes', async url => {
+    const res = await request(server).get(url)
+
+    expect(res.status).toBe(403)
+    expect(res.body).toEqual({
+      error: 'Feature not available',
+      code: 'PLAN_REQUIRED',
+      message: 'Este negocio todavía no tiene tarjeta digital disponible.',
+    })
+  })
+
+  it.each(RUTAS.flatMap(url => ['PLAN_PRO', 'PLAN_PREMIUM'].map(plan => [url, plan])))('GET %s · %s → 200', async (url, plan) => {
+    conPlan(plan)
+
+    expect((await request(server).get(url)).status).toBe(200)
+  })
+
+  it.each(RUTAS)('GET %s · sin plan, con el programa de lealtad suelto → 200', async url => {
+    vfFindFirst.mockImplementation(async ({ where }: any) =>
+      where.feature.code === 'LOYALTY_PROGRAM' ? { active: true, endDate: null, suspendedAt: null, gracePeriodEndsAt: null } : null,
+    )
+
+    expect((await request(server).get(url)).status).toBe(200)
   })
 })
 
