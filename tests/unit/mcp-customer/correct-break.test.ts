@@ -52,7 +52,7 @@ it('primero enseña de quién, cómo estaba y cómo queda; al confirmar se escri
   expect(await pide({ ...pedido, confirm: true })).toMatchObject({ requiresConfirmation: true }) // sin decir qué vio, se enseña otra vez
   expect(mockCorregir).not.toHaveBeenCalled()
 
-  const r = await pide({ ...pedido, confirm: true, revision: vista.preview.revision })
+  const r = await pide({ ...pedido, confirm: true, expectedRevision: vista.expectedRevision })
   expect(r).toEqual({ ok: true, alreadyDone: false, timeEntryId: 'te1', totalHours: 8.5, breakMinutes: 30 })
   expect(mockRequirePermission).toHaveBeenCalledWith('attendance:manage', 'v1')
   expect(mockCorregir).toHaveBeenCalledWith({
@@ -70,9 +70,9 @@ it('primero enseña de quién, cómo estaba y cómo queda; al confirmar se escri
 it('quitar manda null; y con horas a la vez, o sin decir nada, no se adivina', async () => {
   const pide = montar()
   const quitar = { ...pedido, end: undefined, remove: true }
-  const { preview } = await pide(quitar)
+  const { preview, expectedRevision } = await pide(quitar)
   expect(preview.despues).toBe('sin ese descanso')
-  await pide({ ...quitar, confirm: true, revision: preview.revision })
+  await pide({ ...quitar, confirm: true, expectedRevision })
   expect(mockCorregir).toHaveBeenCalledWith(expect.objectContaining({ despues: null, visto: VISTO }))
   for (const mal of [
     { ...pedido, remove: true },
@@ -86,15 +86,15 @@ it('quitar manda null; y con horas a la vez, o sin decir nada, no se adivina', a
 
 it('🔴 lo que se confirma es lo que se enseñó: con otra hora, otro motivo, o quitarlo, se enseña otra vez', async () => {
   const pide = montar()
-  const { preview } = await pide(pedido)
+  const { expectedRevision } = await pide(pedido)
   for (const otro of [
     { ...pedido, end: '2026-12-15T14:45' },
     { ...pedido, end: undefined, remove: true },
     { ...pedido, reason: 'Lo marcó por error' },
   ]) {
-    const r = await pide({ ...otro, confirm: true, revision: preview.revision })
+    const r = await pide({ ...otro, confirm: true, expectedRevision })
     expect(r).toMatchObject({ requiresConfirmation: true })
-    expect(r.preview.revision).not.toBe(preview.revision)
+    expect(r.expectedRevision).not.toBe(expectedRevision)
   }
   expect(mockCorregir).not.toHaveBeenCalled()
 })
@@ -112,6 +112,6 @@ it('🔴 una hora que pasó dos veces (la noche en que se atrasa el reloj) no se
 })
 
 it('🔴 una conexión de sólo lectura no corrige', async () => {
-  await expect(montar(['mcp:read'])({ ...pedido, confirm: true, revision: 'x' })).rejects.toThrow(/solo lectura/i)
+  await expect(montar(['mcp:read'])({ ...pedido, confirm: true, expectedRevision: 'x' })).rejects.toThrow(/solo lectura/i)
   expect(mockCorregir).not.toHaveBeenCalled()
 })
