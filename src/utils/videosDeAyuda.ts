@@ -3,11 +3,12 @@ import { categoryOfVenueType } from './venueTypeCategory'
 
 /** Los videos de avoqado.io/help y de los correos de la prueba (éstos, «no listados»: se abren con su liga). El correo no reproduce video: el botón los abre en YouTube. */
 export const VIDEO = {
+  // El anterior (4lpF6Nsy_Us) se queda «no listado», nunca privado: lo abren los correos ya enviados.
   productos: {
-    url: 'https://youtu.be/4lpF6Nsy_Us',
+    url: 'https://youtu.be/9UCtnV5ztXA',
     titulo: 'Crea tus categorías y productos',
-    duracion: '1:36',
-    imagen: 'https://i.ytimg.com/vi/4lpF6Nsy_Us/maxresdefault.jpg',
+    duracion: '1:42',
+    imagen: 'https://i.ytimg.com/vi/9UCtnV5ztXA/maxresdefault.jpg',
   },
   mostrador: { url: 'https://youtu.be/R01H0LHrNKU', titulo: 'Cobra en el mostrador', duracion: '1:29' },
   mesas: { url: 'https://youtu.be/r-CvtGLjSXc', titulo: 'Atiende tus mesas', duracion: '1:17' },
