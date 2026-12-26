@@ -3,6 +3,7 @@
  * la MISMA reserva y la MISMA liga: nunca dos reservas por pagar de un solo intento.
  * Stripe va simulado con sus reglas de la llave repetida; la base es real.
  */
+import bcrypt from 'bcryptjs'
 import request from 'supertest'
 import app from '@/app'
 import prisma from '@/utils/prismaClient'
@@ -630,6 +631,24 @@ describe('una cita: lo que pudo pasar entre los dos envíos', () => {
     const extra = { productId: citaId, modifierId: miNumero(), quantity: 1 }
     for (const otra of [{ partySize: 2 }, { productId: eventoId }, { staffId: miNumero() }, { modifierSelections: [extra] }, hora(18)])
       await rechazada(await reservar({ ...pedido, ...otra }), [409, OCUPADO], abierta)
+  })
+
+  it('entró a su cuenta y ahora quiere usar un paquete: 409, y su liga sigue', async () => {
+    const { pedido, abierta } = await primerEnvio()
+    const cuenta = { email: `cuenta-${RUN}@ejemplo.mx`, password: 'una-clave-de-prueba' }
+    const { id } = await prisma.customer.create({
+      data: { venueId: venueId!, email: cuenta.email, password: await bcrypt.hash(cuenta.password, 4), firstName: 'Ana', active: true },
+    })
+    try {
+      const entrar = await request(app)
+        .post(`/api/v1/public/venues/${slug}/customer/login`)
+        .set('cf-connecting-ip', visitante())
+        .send(cuenta)
+      const conPaquete = reservar({ ...pedido, creditItemBalanceId: miNumero() }).set('Authorization', `Bearer ${entrar.body.token}`)
+      await rechazada(await conPaquete, [409, OCUPADO], abierta)
+    } finally {
+      await prisma.customer.delete({ where: { id } })
+    }
   })
 
   it('sin liga: si Stripe sigue sin contestar, 503; con menos de 30 min o sin cobro en línea, 409; si no, la suya', async () => {
