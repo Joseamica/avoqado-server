@@ -15,7 +15,13 @@ import type { EntradaDeCampoBody, SalidaDeCampoBody } from '@/schemas/tpv/campo.
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { assertAttendanceEnabled } from '@/services/dashboard/attendanceGate'
 import prisma from '@/utils/prismaClient'
-import { anotarCierres, cerrarSalidasOlvidadasDe, limiteDeUnCierre, type SalidaOlvidadaCerrada } from '@/services/shared/salidaOlvidada'
+import {
+  anotarCierres,
+  cerrarSalidasOlvidadasDe,
+  limiteDeUnCierre,
+  SIN_AGREGADAS_RECHAZADAS,
+  type SalidaOlvidadaCerrada,
+} from '@/services/shared/salidaOlvidada'
 import { resolverHoraDelCelular } from './horaDelCelular'
 
 /** La sucursal de la dirección y la persona del token. */
@@ -88,7 +94,7 @@ export async function registrarEntradaDeCampo(q: Quien, v: EntradaDeCampoBody, a
 
     // Un turno ya cerrado que termina después de esta hora: la entrada caería dentro de él (horas contadas dos veces).
     const encimada = await tx.timeEntry.findFirst({
-      where: { staffId: q.staffId, clockOutTime: { gt: hora } },
+      where: { staffId: q.staffId, clockOutTime: { gt: hora }, ...SIN_AGREGADAS_RECHAZADAS },
       select: { id: true, venueId: true, clockInTime: true, clockOutTime: true, salidaOlvidada: true, limiteOlvidada: true },
       orderBy: { clockOutTime: 'desc' },
     })
@@ -297,7 +303,7 @@ export async function registrarSalidaDeCampo(q: Quien, v: SalidaDeCampoBody, aho
       }
       // Una entrada posterior de la persona que empezó antes de esta salida: el turno se encimaría con ella.
       const siguiente = await tx.timeEntry.findFirst({
-        where: { staffId: q.staffId, clockInTime: { gt: e.clockInTime, lt: hora } },
+        where: { staffId: q.staffId, clockInTime: { gt: e.clockInTime, lt: hora }, ...SIN_AGREGADAS_RECHAZADAS },
         select: { id: true, venueId: true, clockInTime: true },
         orderBy: { clockInTime: 'asc' },
       })

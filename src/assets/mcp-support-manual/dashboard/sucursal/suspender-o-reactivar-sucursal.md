@@ -8,7 +8,7 @@ requiredPermissions:
   - venues:manage
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 274664472a9928f09c4c6d8b79b4cab9d8446edc
+sourceRef: e72670394a279803f7faf715a7b42d5559168f1f
 browserTested: 2026-12-22
 keywords:
   - suspender sucursal
@@ -37,7 +37,7 @@ Suspender y reactivar lo hacen el dueño y el administrador. Mientras está susp
 1. En *Configuración* › *Información de la sucursal* › *Información Básica*, baja hasta *Zona de Peligro* y en *Suspender sucursal* toca *Suspender*.
 2. Lee el recuadro del plan: dice hasta qué día está pagado y que no se renovará.
 3. Escribe el *Motivo de la suspensión* (mínimo 10 caracteres) y toca *Suspender*.
-4. Para volver, entra al panel con tu correo de siempre y en «Sucursal suspendida» toca *Reactivar sucursal*.
+4. Para volver, entra al panel con tu correo de siempre. Si primero ves todas tus sucursales juntas, toca la suspendida. En «Sucursal suspendida» toca *Reactivar sucursal*.
 
 ## Problemas frecuentes
 

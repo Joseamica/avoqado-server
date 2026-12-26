@@ -13052,7 +13052,7 @@
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/auth/presentation/AppState.kt": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt": [
@@ -13070,7 +13070,7 @@
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/core/data/local/SecureStorage.kt": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsViewModel.kt": [
@@ -13104,13 +13104,13 @@
       },
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt": [
@@ -13122,7 +13122,7 @@
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/settings/MoreMenuViewModel.kt": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/tpvsettings/data/TpvSettingsRepository.kt": [
@@ -13326,7 +13326,7 @@
     "avoqado-web-dashboard:avoqado-server/src/controllers/tpv/heartbeat.tpv.controller.ts": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/controllers/tpv/sync.tpv.controller.ts": [
@@ -13541,6 +13541,10 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
       {
+        "pagina": "dashboard/equipo/agregar-checada",
+        "sourceRef": "1ef56c1379d28800c4dd5262b2c9906c88b5db55"
+      },
+      {
         "pagina": "dashboard/equipo/editar-persona",
         "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
       },
@@ -13694,7 +13698,7 @@
       },
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       },
       {
         "pagina": "dashboard/turnos/editar-o-eliminar-turno",
@@ -13744,7 +13748,7 @@
       },
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "06106697aa4a9584fa1927c7977cb0071b0c0167"
+        "sourceRef": "56518a2cb8b0baaa1007348002ff260795156a37"
       },
       {
         "pagina": "dashboard/inventario/crear-receta",
@@ -14057,6 +14061,12 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/services/dashboard/checadaAgregada.service.ts": [
+      {
+        "pagina": "dashboard/equipo/agregar-checada",
+        "sourceRef": "1ef56c1379d28800c4dd5262b2c9906c88b5db55"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/classSession.dashboard.service.ts": [
       {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
@@ -14190,7 +14200,7 @@
       },
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/planState.service.ts": [
@@ -14390,7 +14400,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/exchanges/exchangeTx.ts": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/financial-connections/financialConnection.service.ts": [
@@ -14538,7 +14548,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/mobile/auth.mobile.service.ts": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/mobile/cash-drawer.mobile.service.ts": [
@@ -15160,19 +15170,19 @@
     "avoqado-web-dashboard:avoqado-server/src/services/terminal-payment.service.ts": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/tpv/auth.tpv.service.ts": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/venueSalesGuard.ts": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/wallet/redeemStampReward.service.ts": [
@@ -15218,7 +15228,7 @@
     "avoqado-web-dashboard:avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/core/data/repository/HeartbeatRepository.kt": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt (origin/main d13a442f)": [
@@ -15254,7 +15264,7 @@
     "avoqado-web-dashboard:avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/permissions/presentation/PermisoDeCobrar.kt": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:src/api.ts": [
@@ -15393,6 +15403,10 @@
         "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
       },
       {
+        "pagina": "dashboard/equipo/agregar-checada",
+        "sourceRef": "1ef56c1379d28800c4dd5262b2c9906c88b5db55"
+      },
+      {
         "pagina": "dashboard/equipo/editar-persona",
         "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
       },
@@ -15426,7 +15440,7 @@
       },
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "06106697aa4a9584fa1927c7977cb0071b0c0167"
+        "sourceRef": "56518a2cb8b0baaa1007348002ff260795156a37"
       },
       {
         "pagina": "dashboard/inventario/crear-receta",
@@ -15630,7 +15644,7 @@
       },
       {
         "pagina": "dashboard/turnos/ver-turnos-de-caja",
-        "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa"
+        "sourceRef": "0527d65c4617a431ce99fbdb47da3ab7226070dd"
       }
     ],
     "avoqado-web-dashboard:src/components/alert-dialog.tsx": [
@@ -15762,7 +15776,7 @@
     "avoqado-web-dashboard:src/context/AuthContext.tsx": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:src/dashboard.tsx": [
@@ -15772,7 +15786,7 @@
       },
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:src/features/master-catalog/errors.ts": [
@@ -15865,6 +15879,12 @@
       {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
         "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+      }
+    ],
+    "avoqado-web-dashboard:src/locales/es/attendance.json": [
+      {
+        "pagina": "dashboard/equipo/agregar-checada",
+        "sourceRef": "1ef56c1379d28800c4dd5262b2c9906c88b5db55"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/availableBalance.json": [
@@ -16328,7 +16348,7 @@
     "avoqado-web-dashboard:src/locales/es/purchaseOrders.json": [
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "06106697aa4a9584fa1927c7977cb0071b0c0167"
+        "sourceRef": "56518a2cb8b0baaa1007348002ff260795156a37"
       },
       {
         "pagina": "dashboard/inventario/recibir-mercancia",
@@ -16532,7 +16552,7 @@
       },
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/shifts.json": [
@@ -16562,7 +16582,7 @@
       },
       {
         "pagina": "dashboard/turnos/ver-turnos-de-caja",
-        "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa"
+        "sourceRef": "0527d65c4617a431ce99fbdb47da3ab7226070dd"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/sidebar.json": [
@@ -16828,7 +16848,7 @@
       },
       {
         "pagina": "dashboard/turnos/ver-turnos-de-caja",
-        "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa"
+        "sourceRef": "0527d65c4617a431ce99fbdb47da3ab7226070dd"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/team.json": [
@@ -16898,7 +16918,25 @@
       },
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Attendance/AgregarChecada.tsx": [
+      {
+        "pagina": "dashboard/equipo/agregar-checada",
+        "sourceRef": "1ef56c1379d28800c4dd5262b2c9906c88b5db55"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Attendance/Attendance.tsx": [
+      {
+        "pagina": "dashboard/equipo/agregar-checada",
+        "sourceRef": "1ef56c1379d28800c4dd5262b2c9906c88b5db55"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Attendance/PunctualityReport.tsx": [
+      {
+        "pagina": "dashboard/equipo/agregar-checada",
+        "sourceRef": "1ef56c1379d28800c4dd5262b2c9906c88b5db55"
       }
     ],
     "avoqado-web-dashboard:src/pages/AvailableBalance/AvailableBalance.tsx": [
@@ -16935,6 +16973,12 @@
       {
         "pagina": "dashboard/bancos/enviar-spei",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Businesses/components/PanelTable.tsx": [
+      {
+        "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:src/pages/Cfdi/CfdiConfiguracion.tsx": [
@@ -17282,7 +17326,7 @@
       },
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "06106697aa4a9584fa1927c7977cb0071b0c0167"
+        "sourceRef": "56518a2cb8b0baaa1007348002ff260795156a37"
       },
       {
         "pagina": "dashboard/inventario/recibir-mercancia",
@@ -17292,7 +17336,7 @@
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/PurchaseOrdersPage.tsx": [
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "06106697aa4a9584fa1927c7977cb0071b0c0167"
+        "sourceRef": "56518a2cb8b0baaa1007348002ff260795156a37"
       },
       {
         "pagina": "dashboard/inventario/recibir-mercancia",
@@ -17302,19 +17346,25 @@
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/components/CampoNumero.tsx": [
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "06106697aa4a9584fa1927c7977cb0071b0c0167"
+        "sourceRef": "56518a2cb8b0baaa1007348002ff260795156a37"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/components/CorreoAlProveedor.tsx": [
+      {
+        "pagina": "dashboard/inventario/crear-orden-de-compra",
+        "sourceRef": "56518a2cb8b0baaa1007348002ff260795156a37"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/components/EditPurchaseOrderFees.tsx": [
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "06106697aa4a9584fa1927c7977cb0071b0c0167"
+        "sourceRef": "56518a2cb8b0baaa1007348002ff260795156a37"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/components/POActions.tsx": [
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "06106697aa4a9584fa1927c7977cb0071b0c0167"
+        "sourceRef": "56518a2cb8b0baaa1007348002ff260795156a37"
       },
       {
         "pagina": "dashboard/inventario/recibir-mercancia",
@@ -17324,7 +17374,7 @@
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/components/PurchaseOrderSave.tsx": [
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "06106697aa4a9584fa1927c7977cb0071b0c0167"
+        "sourceRef": "56518a2cb8b0baaa1007348002ff260795156a37"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/components/PurchaseOrderWizard.tsx": [
@@ -17334,19 +17384,19 @@
       },
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "06106697aa4a9584fa1927c7977cb0071b0c0167"
+        "sourceRef": "56518a2cb8b0baaa1007348002ff260795156a37"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/duplicarOrden.ts": [
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "06106697aa4a9584fa1927c7977cb0071b0c0167"
+        "sourceRef": "56518a2cb8b0baaa1007348002ff260795156a37"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/impuestoDeLaOrden.ts": [
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "06106697aa4a9584fa1927c7977cb0071b0c0167"
+        "sourceRef": "56518a2cb8b0baaa1007348002ff260795156a37"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/RawMaterials.tsx": [
@@ -17408,7 +17458,7 @@
       },
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "06106697aa4a9584fa1927c7977cb0071b0c0167"
+        "sourceRef": "56518a2cb8b0baaa1007348002ff260795156a37"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/components/WasteLogDialog.tsx": [
@@ -17732,7 +17782,7 @@
     "avoqado-web-dashboard:src/pages/Organization/components/OrgTerminalDrawer.tsx": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:src/pages/Payment/AutofacturaPanel.tsx": [
@@ -18420,7 +18470,7 @@
       },
       {
         "pagina": "dashboard/turnos/ver-turnos-de-caja",
-        "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa"
+        "sourceRef": "0527d65c4617a431ce99fbdb47da3ab7226070dd"
       }
     ],
     "avoqado-web-dashboard:src/pages/Shift/Shifts.tsx": [
@@ -18434,7 +18484,7 @@
       },
       {
         "pagina": "dashboard/turnos/ver-turnos-de-caja",
-        "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa"
+        "sourceRef": "0527d65c4617a431ce99fbdb47da3ab7226070dd"
       }
     ],
     "avoqado-web-dashboard:src/pages/Shift/components/CashDrawerSection.tsx": [
@@ -18458,7 +18508,7 @@
       },
       {
         "pagina": "dashboard/turnos/ver-turnos-de-caja",
-        "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa"
+        "sourceRef": "0527d65c4617a431ce99fbdb47da3ab7226070dd"
       }
     ],
     "avoqado-web-dashboard:src/pages/Shift/components/CorrectCashCountDialog.tsx": [
@@ -18570,7 +18620,7 @@
       },
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+        "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
     "avoqado-web-dashboard:src/pages/Venue/Edit/ContactImages.tsx": [
@@ -18712,7 +18762,7 @@
       },
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "06106697aa4a9584fa1927c7977cb0071b0c0167"
+        "sourceRef": "56518a2cb8b0baaa1007348002ff260795156a37"
       },
       {
         "pagina": "dashboard/inventario/crear-receta",
@@ -18900,7 +18950,7 @@
       },
       {
         "pagina": "dashboard/turnos/ver-turnos-de-caja",
-        "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa"
+        "sourceRef": "0527d65c4617a431ce99fbdb47da3ab7226070dd"
       }
     ],
     "avoqado-web-dashboard:src/services/cfdi.service.ts": [
@@ -18950,7 +19000,7 @@
     "avoqado-web-dashboard:src/services/purchaseOrder.service.ts": [
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "06106697aa4a9584fa1927c7977cb0071b0c0167"
+        "sourceRef": "56518a2cb8b0baaa1007348002ff260795156a37"
       }
     ],
     "avoqado-web-dashboard:src/services/reports/salesSummary.service.ts": [

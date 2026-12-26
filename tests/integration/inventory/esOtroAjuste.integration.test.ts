@@ -467,4 +467,18 @@ describe('«¿Es otro?» al ajustar existencias a mano (hz:5b427945:D1 y D2)', (
     expect((await ajustar(a, nueva({ type: 'PURCHASE', quantity: 1000, unitCost: 0.004 }))).status).toBe(200)
     expect((await prisma.product.findUniqueOrThrow({ where: { id: a.id } })).cost?.toNumber()).toBe(12)
   })
+
+  it('🔴 0.0004 kg se guarda en 0: no suma nada y no cambia el costo (hz:19f33a0b:D5); 0.7 × $10.35 son $7.245 (D4)', async () => {
+    const a = await producto()
+    await prisma.product.update({ where: { id: a.id }, data: { cost: N(25) } })
+    const ficha = async () => (await prisma.product.findUniqueOrThrow({ where: { id: a.id } })).cost?.toNumber()
+    expect((await ajustar(a, nueva({ type: 'PURCHASE', quantity: 0.0004, unitCost: 60 }))).status).toBe(200)
+    expect([await a.existencia(), await ficha()]).toEqual([20, 25])
+    expect((await ajustar(a, nueva({ type: 'PURCHASE', quantity: -1, unitCost: 60 }))).status).toBe(200)
+    expect([await a.existencia(), await ficha()]).toEqual([19, 25])
+    expect((await ajustar(a, nueva({ type: 'PURCHASE', quantity: 0.7, unitCost: 10.35 }))).status).toBe(200)
+    expect([await a.existencia(), await ficha()]).toEqual([19.7, 10.35])
+    const historial = await getGlobalMovements(venueId, { page: 1, limit: 20, search: a.nombre })
+    expect(historial.data.map(m => m.totalCost)).toContain(7.245)
+  })
 })

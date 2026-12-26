@@ -52,7 +52,15 @@ import logger from '@/config/logger'
 import PDFDocument from 'pdfkit'
 import { renderLabelsPdf, getUnitAbbreviation, type LabelItem } from '../labels/labelPdfRenderer'
 import { logAction, type LogActionParams } from './activity-log.service'
-import { SE_MANDA, bloquearParaElCorreo, empezarEnvio, llaveDeResend, motivoSinCorreo, terminarEnvio } from './envioDelCorreoDeLaOrden'
+import {
+  DIRECCION_NO_VALIDA,
+  SE_MANDA,
+  bloquearParaElCorreo,
+  empezarEnvio,
+  llaveDeResend,
+  motivoSinCorreo,
+  terminarEnvio,
+} from './envioDelCorreoDeLaOrden'
 import { operationHash } from '../../utils/operationHash'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { ordenCambio, renglonCerradoSinMercancia } from '../shared/llaveDeLaRecepcion'
@@ -622,57 +630,63 @@ export function datosDelCorreoDeLaOrden(
  */
 export async function sendPurchaseOrderEmailAsync(venueId: string, purchaseOrderId: string, staffId?: string): Promise<boolean> {
   // Declared outside try so it is accessible in the catch block for the email-failure audit log
-  let po: OrdenParaElCorreo | null = null
+  // `as`: se asigna dentro de la transacción y TypeScript, si no, la da por `null` en el catch.
+  let po = null as OrdenParaElCorreo | null
   const conLaOrden = <T>(id: string, escribir: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> =>
     prisma.$transaction(async tx => {
       await bloquearParaElCorreo(tx, venueId, id)
       return escribir(tx)
     })
   try {
-    po = await prisma.purchaseOrder.findUnique({ where: { id: purchaseOrderId }, include: incluirParaElCorreo })
+    // Se lee y se anota con la orden bloqueada: si alguien la cancela o la manda a mano en ese instante, es antes o después, nunca a la
+    // mitad con datos viejos (hz:bac16d16:D1, Codex r3 #2 y #3).
+    const listo = await conLaOrden(purchaseOrderId, async tx => {
+      const orden = (po = await tx.purchaseOrder.findUnique({ where: { id: purchaseOrderId }, include: incluirParaElCorreo }))
+      if (!orden) {
+        logger.warn(`Purchase Order ${purchaseOrderId} not found for email sending`)
+        return null
+      }
 
-    if (!po) {
-      logger.warn(`Purchase Order ${purchaseOrderId} not found for email sending`)
-      return false
-    }
+      // La misma regla que «Mandar por correo» de la tablet y el MCP: ni un borrador (hz:77bc0e80:D45), ni una que alguien canceló o
+      // rechazó antes de que saliera (D42, Codex r2 #1), ni la compra que ya trae la factura del proveedor.
+      const motivo = orden.venueId === venueId ? await motivoSinCorreo(tx, orden) : 'DE_OTRA_SUCURSAL'
+      if (motivo) {
+        logger.info(`Purchase Order ${orden.orderNumber} (${orden.status}): supplier email skipped, ${motivo}`)
+        return null
+      }
 
-    // La misma regla que «Mandar por correo» de la tablet y el MCP: ni un borrador (hz:77bc0e80:D45), ni una que alguien canceló o
-    // rechazó antes de que saliera (D42, Codex r2 #1), ni la compra que ya trae la factura del proveedor.
-    const motivo = po.venueId === venueId ? await motivoSinCorreo(prisma, po) : 'DE_OTRA_SUCURSAL'
-    if (motivo) {
-      logger.info(`Purchase Order ${po.orderNumber} (${po.status}): supplier email skipped, ${motivo}`)
-      return false
-    }
+      const staff = staffId
+        ? await tx.staff.findUnique({ where: { id: staffId }, select: { firstName: true, lastName: true, email: true } })
+        : null
+      const datos = datosDelCorreoDeLaOrden(orden, staff)
+      const requestHash = operationHash(datos)
+      if (await tx.purchaseOrderEmail.findFirst({ where: { purchaseOrderId, requestHash }, select: { id: true } })) {
+        logger.info(`Purchase Order ${orden.orderNumber}: supplier email skipped, already sent by hand`)
+        return null
+      }
 
-    const staff = staffId
-      ? await prisma.staff.findUnique({ where: { id: staffId }, select: { firstName: true, lastName: true, email: true } })
-      : null
-
-    // A supplier email is free text typed by the venue, so it can be garbage.
-    // Guarded at the caller so the legacy template in resend.service stays untouched.
-    if (!isDeliverableRecipient(po.supplier?.email ?? '', 'sendPurchaseOrderEmail', { orderNumber: po.orderNumber })) {
-      return false
-    }
-
-    // hz:99a60f18:D1: el mismo registro que «Mandar por correo» de la tablet y el MCP, guardado ANTES de mandarlo: la ficha lo enseña y,
-    // si quedó en duda, quien la creó lo termina desde ahí sin que al proveedor le llegue otro. Un `false` pudo salir: se queda en duda.
-    // Si no se puede guardar, no sale (Codex r18 #4): la ficha dice que no se ha mandado y ahí se manda.
-    const orden = po
-    const datos = datosDelCorreoDeLaOrden(orden, staff)
-    const envio = await conLaOrden(orden.id, tx =>
-      empezarEnvio(
+      // hz:99a60f18:D1: el mismo registro que «Mandar por correo» de la tablet y el MCP, guardado ANTES de mandarlo: la ficha lo enseña y,
+      // si quedó en duda, quien la creó lo termina desde ahí sin que al proveedor le llegue otro. Un `false` pudo salir: se queda en duda.
+      // Si no se puede guardar, no sale (Codex r18 #4): la ficha dice que no se ha mandado y ahí se manda.
+      const envio = await empezarEnvio(
         tx,
         venueId,
-        {
-          purchaseOrderId: orden.id,
-          staffId: staffId ?? null,
-          to: datos.supplierEmail,
-          orderVersion: orden.updatedAt,
-          requestHash: operationHash(datos),
-        },
+        { purchaseOrderId, staffId: staffId ?? null, to: datos.supplierEmail, orderVersion: orden.updatedAt, requestHash },
         { source: 'DASHBOARD' },
-      ),
-    )
+      )
+      return { orden, datos, envio }
+    })
+    if (!listo) return false
+    const { orden, datos, envio } = listo
+
+    // A supplier email is free text typed by the venue, so it can be garbage.
+    // Guarded at the caller so the legacy template in resend.service stays untouched. Queda anotado «no salió» para que la ficha lo diga.
+    if (!isDeliverableRecipient(datos.supplierEmail, 'sendPurchaseOrderEmail', { orderNumber: orden.orderNumber })) {
+      await conLaOrden(orden.id, tx =>
+        terminarEnvio(tx, venueId, envio.id, { salio: false, motivo: DIRECCION_NO_VALIDA }, { source: 'DASHBOARD' }),
+      )
+      return false
+    }
     const emailSent = await sendPurchaseOrderEmail(datos, llaveDeResend(envio))
     if (emailSent) {
       // Ya salió: si esto falla, la fila se queda en duda.
@@ -682,9 +696,9 @@ export async function sendPurchaseOrderEmailAsync(venueId: string, purchaseOrder
     }
 
     if (emailSent) {
-      logger.info(`✅ Purchase Order email sent successfully for ${po.orderNumber}`)
+      logger.info(`✅ Purchase Order email sent successfully for ${orden.orderNumber}`)
     } else {
-      logger.warn(`⚠️ Purchase Order email sending failed for ${po.orderNumber} (non-critical)`)
+      logger.warn(`⚠️ Purchase Order email sending failed for ${orden.orderNumber} (non-critical)`)
     }
     return emailSent
   } catch (error) {

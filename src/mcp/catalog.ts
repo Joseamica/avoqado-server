@@ -34,6 +34,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   add_employee: 'write',
   add_journal_entry: 'write',
   add_ledger_account: 'write',
+  add_time_entry: 'write', // hz:47a60776:D3: sólo modo libre
   add_to_waitlist: 'write',
   adjust_loyalty_points: 'write',
   adjust_stamps: 'write',
@@ -309,6 +310,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   menu_item_detail: 'read',
   merge_table_check: 'write',
   move_table_check: 'write',
+  my_businesses_overview: 'read',
   my_class_now: 'read',
   online_order_card_refund: 'write',
   online_order_card_refund_resolve: 'write',
@@ -388,6 +390,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   register_production: 'write',
   reject_inter_venue_transfer: 'write',
   release_terminal_payment: 'write',
+  remove_added_time_entry: 'write', // hz:47a60776:D3: sólo modo libre
   remove_fingerprint: 'write',
   reopen_accounting_period: 'write',
   reopen_sale_verification: 'write',

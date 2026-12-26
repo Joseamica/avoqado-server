@@ -56,11 +56,13 @@ import { ipDelCliente } from '@/utils/clientIp'
 const router = Router()
 
 /**
- * Middleware to verify user has access to the organization
+ * Middleware to verify user has access to the organization: la de su sesión o, desde su propio panel, otra de la que
+ * es DUEÑO (el dueño de dos negocios no tiene que cambiar de sucursal para ver el segundo).
  */
 export async function checkOrgAccess(req: Request, res: Response, next: NextFunction) {
   try {
-    const { orgId, role, userId, isImpersonating, realUserId, impersonation } = (req as any).authContext
+    const authContext = (req as any).authContext
+    const { orgId, role, userId, isImpersonating, realUserId, impersonation } = authContext
     const requestedOrgId = req.params.orgId
 
     // SUPERADMIN has access to all organizations — si LO ES de verdad (H1, Codex): el token sólo
@@ -91,6 +93,11 @@ export async function checkOrgAccess(req: Request, res: Response, next: NextFunc
           })))
         : null
     if (!membresia) {
+      if (esSesionDelPanel(authContext)) {
+        // `esDuenoDeLaOrganizacion` no mira si la PERSONA sigue activa: se pide aquí, como en las dos consultas de arriba.
+        const persona = await prisma.staff.findUnique({ where: { id: userId }, select: { active: true } })
+        if (persona?.active && (await esDuenoDeLaOrganizacion(userId, requestedOrgId))) return next()
+      }
       return res.status(403).json({
         success: false,
         error: 'access_denied',

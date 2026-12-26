@@ -910,6 +910,12 @@
         "customers:settle-balance"
       ]
     },
+    "dashboard/equipo/agregar-checada": {
+      "sha256": "0c22a61498fcf50e1ad2850245008e0f8ed3321a2833e29db20ce8596f35142a",
+      "requiredPermissions": [
+        "attendance:manage"
+      ]
+    },
     "dashboard/equipo/configurar-comisiones": {
       "sha256": "d1c86bec6f5b06efd4defc9ff2902884182f6eb5cd67a00afcecabe50ac0c4e9",
       "requiredPermissions": [
@@ -926,7 +932,7 @@
       ]
     },
     "dashboard/equipo/gestionar-miembros": {
-      "sha256": "5d2b4316ea5c06f8a0d1a86a73ad6066f2127b48283777709da45782a73486a4",
+      "sha256": "ba6b8384bf914dfdce3611984814576b10cd1795496500b49c673d9a90c0d0e4",
       "requiredPermissions": [
         "teams:invite"
       ]
@@ -998,7 +1004,7 @@
       "requiredPermissions": []
     },
     "dashboard/inicio/cambiar-sucursal": {
-      "sha256": "950fff9539463a7806d07351260323584523b6f7c8f3b31a7e6e736e01d7d797",
+      "sha256": "30b2acc729f0ee439b5f5389582c317e69708e30d86a1502eef840e89da9ee2b",
       "requiredPermissions": []
     },
     "dashboard/inicio/editar-perfil": {
@@ -1006,13 +1012,17 @@
       "requiredPermissions": []
     },
     "dashboard/inicio/entender-inicio-dashboard": {
-      "sha256": "4c5b94089d589d62a497fdfa5531f2797600f6b74fb5e68f221d72ccd8567d4b",
+      "sha256": "340e7ef05fc398c11a250ae648a068f96b553b42f07219c9576b44b53d91b57c",
       "requiredPermissions": [
         "home:read"
       ]
     },
     "dashboard/inicio/iniciar-sesion": {
-      "sha256": "e23039ba4be0f6e5f534b47a1a7fe3b0fb41561a72f17f1e6d745ca965b7b232",
+      "sha256": "c9e5cdad0bc8df881cbbc5652f4154fc8d923381c7b98358fbdeb1174325a4e4",
+      "requiredPermissions": []
+    },
+    "dashboard/inicio/ver-todas-tus-sucursales": {
+      "sha256": "5be4edaf35a84359a55668ae47dd626065826177ab9881b4413848ff646e0098",
       "requiredPermissions": []
     },
     "dashboard/inventario/agregar-ingrediente": {
@@ -1025,7 +1035,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/crear-orden-de-compra": {
-      "sha256": "628f43515990db665e1becc2c433f700660e3f10ad6937ea07714dd7af561bc6",
+      "sha256": "97a7505700e0ad81285ac7471786ccebb2170dfa171e8c6bf08a29984ca57ea0",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create"
@@ -1063,7 +1073,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/gestionar-inventario-avanzado": {
-      "sha256": "d1b01402d05ecd3a2731b35dc2f09e2b133f5fe5210003849fc161f97c9e3372",
+      "sha256": "6ffb9d0aae005a384298f172edd161086273115c07cdd63b4c99867b91a286b4",
       "requiredPermissions": [
         "inventory:update"
       ],
@@ -1573,7 +1583,7 @@
       "requiredPermissions": []
     },
     "dashboard/sucursal/suspender-o-reactivar-sucursal": {
-      "sha256": "b0e496eee3654b3dae44fcb6eef78ee8e351966a6bb7813375b97d496f0f703f",
+      "sha256": "80f7701567f9483a610535d3b66b891f353dcc12c8e51b2710c462a98aa869a8",
       "requiredPermissions": [
         "venues:manage"
       ]
@@ -1624,7 +1634,7 @@
       ]
     },
     "dashboard/turnos/ver-turnos-de-caja": {
-      "sha256": "c3e34bf9631dedab281d1a2ff6b53fe834ee8882bdb8c44779ba7baf0ed17777",
+      "sha256": "e928f9d1b0c43f035f319a3352a1cb060266b14f2427d6890b8b0ccfcfb7477d",
       "requiredPermissions": [
         "shifts:read"
       ]

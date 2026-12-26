@@ -1114,11 +1114,11 @@ const NON_FISCAL_ORDER_WRITERS: Record<string, OrderWriter> = {
     markers: ['admitida.isNewOrder && horaRealDeLaMesa', 'data: { clientCreatedAt: horaRealDeLaMesa }'],
   },
   'src/services/kds/kitchenTicketAuthoring.service.ts#limpiarMarca': { class: 'METADATA', why: 'clears the kitchenPendingAt marker' },
-  // Tienda híbrida T9: un folio que el cobro ya dejó COMPLETED se marca para la cocina aparte (la cuenta no se reescribe).
+  // hz:433063d4:D18: un folio que no se prepara todavía (o nunca) pierde la marca de cocina que le puso el cobro.
   'src/services/online-ordering/folios.service.ts#prepararFolioPagadoEnTx': {
     class: 'METADATA',
-    why: 'sets the kitchenPendingAt marker of an already-settled folio, under the order lock taken by casTransitionInTx',
-    markers: ['data: { kitchenPendingAt: r.now }'],
+    why: 'clears the kitchenPendingAt marker of a folio with nothing to prepare yet, under the order lock taken by casTransitionInTx',
+    markers: ['data: { kitchenPendingAt: null }'],
   },
   // Regla C (founder, 10-nov): el folio cobrado en la caja antes de cerrarse se marca para la cocina al revivir.
   'src/services/shared/cuentaCancelada.ts#revivirFolioSaldadoEnTx': {

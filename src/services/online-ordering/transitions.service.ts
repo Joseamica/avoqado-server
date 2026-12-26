@@ -195,7 +195,10 @@ export interface CasArgs {
   /** R52: el reloj del trabajo; se lee aquí, DESPUÉS del candado. */
   reloj?: Reloj
   onlineData: (now: Date) => Prisma.OnlineOrderUncheckedUpdateManyInput
-  /** Campos extra de la `Order` (marca de cocina, `completedAt`); van en la MISMA escritura que mueve su estado. */
+  /**
+   * Campos extra de la `Order` (marca de cocina, `completedAt`); van en la MISMA escritura que mueve su estado. Al aceptar una cuenta que
+   * ya se cerró pagada, que no se reabre, van en una escritura aparte.
+   */
   orderExtra?: (now: Date) => Prisma.OrderUncheckedUpdateManyInput
   /** Condición extra del CAS; recibe si la cuenta ya tiene dinero (un pedido cobrado no vence). */
   extraWhere?: (now: Date, hasMoney: boolean) => Prisma.OnlineOrderWhereInput
@@ -401,10 +404,8 @@ export async function casTransitionInTx(tx: TxConReintento, a: CasArgs): Promise
     const { venueId, orderId } = a
     await regresarPaqueteEnTx(tx, { venueId, orderId, folio: row.order.orderNumber, porque: 'se devolvió' })
   }
-  const orderData: Prisma.OrderUncheckedUpdateManyInput = {
-    status: rule.order.to,
-    ...(a.orderExtra?.(now) ?? {}),
-  }
+  const extra: Prisma.OrderUncheckedUpdateManyInput = { ...(a.orderExtra?.(now) ?? {}) }
+  const orderData: Prisma.OrderUncheckedUpdateManyInput = { status: rule.order.to, ...extra }
   // R44: vencer sin cancelar no escribe la cuenta (queda como la dejó el reembolso). Uno de salida que espera o que se devolvió, tampoco.
   const written =
     venceSinCancelar || !seAcepta
@@ -417,6 +418,14 @@ export async function casTransitionInTx(tx: TxConReintento, a: CasArgs): Promise
   // (p. ej. una cortesía ya cerrada sin dinero). Se revierte todo y se responde el estado vigente.
   if (cancela && written.count !== 1) throw new OrderNotWritten(now)
   const orderWritten = written.count === 1
+  // La cuenta que ya se cerró pagada (la cobró la TPV, la liquidó el panel) no se reabre, pero el pedido aceptado sí se prepara: su marca
+  // de cocina va aparte (hz:15ec4b14:D2). Nunca duplica: el armado sólo toma renglones sin comanda (`kitchenTicketAuthoring`).
+  if (!orderWritten && to === OnlineOrderStatus.ACCEPTED && Object.keys(extra).length > 0) {
+    await tx.order.updateMany({
+      where: { id: a.orderId, venueId: a.venueId, status: { notIn: [OrderStatus.CANCELLED, OrderStatus.DELETED] } },
+      data: extra,
+    })
+  }
 
   // Fase 2: cancelar suelta la tarjeta apartada. Se marca aquí, en la MISMA transacción; la liberación con el banco la hace el
   // llamador después del commit, y sólo si esta transición fue la que movió el cargo. D661 (3A, fix 1): aceptar SIN cobrarla una cuenta
@@ -684,7 +693,7 @@ export function announceAccepted(
   // evento, para que las cajas relean.
   const estado = r.onlineStatus ?? OnlineOrderStatus.ACCEPTED
   const sinPreparar = estado !== OnlineOrderStatus.ACCEPTED
-  if (i.marcarCocina && r.orderWritten && !sinPreparar) void armarComandasTrasCommit(i.venueId, i.orderId, 'ROUND')
+  if (i.marcarCocina && !sinPreparar) void armarComandasTrasCommit(i.venueId, i.orderId, 'ROUND')
   emitOnlineOrderUpdated({
     venueId: i.venueId,
     orderId: i.orderId,
