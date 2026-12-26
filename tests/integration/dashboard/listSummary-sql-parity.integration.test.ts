@@ -27,6 +27,7 @@ import prisma from '@/utils/prismaClient'
 import {
   buildPaymentsWhereClause,
   conAparatosResueltos,
+  countPaymentsForExport,
   fetchPaymentsForExport,
   getPaymentsData,
   PaymentFilters,
@@ -856,6 +857,138 @@ describe('filtros del cliente en SQL == réplica en Node sobre las filas', () =>
       expect(await ordenes.contar(venueId, ordenes.parsearFiltros(filtros), new Date())).toBe(esperadas.length)
       expect(await ordenes.pagina(venueId, ordenes.parsearFiltros(filtros), new Date(), null, 100)).toHaveLength(esperadas.length)
     }
+  })
+})
+
+// ─── hz:fe08a09c:D1: la tabla, su total y el archivo traen los MISMOS pagos que cuentan las tarjetas ───
+describe('pagos: lista, total y exportes aplican importe, internacional, marca y pestaña (hz:fe08a09c:D1)', () => {
+  // [nombre, filtros como los manda el panel, el mismo filtro escrito a mano en SQL, cuántos de lo sembrado]. Cuatro datos en todas.
+  const casos: Array<[string, Record<string, unknown>, string, number]> = [
+    ['subtotal > 100', { subtotalOp: 'gt', subtotalValue: 100 }, `p."amount" > 100`, 3],
+    ['subtotal = 99.99 (decimal exacto)', { subtotalOp: 'eq', subtotalValue: '99.99' }, `p."amount" = 99.99`, 1],
+    ['subtotal < 0 (la devolución)', { subtotalOp: 'lt', subtotalValue: 0 }, `p."amount" < 0`, 1],
+    ['propina = 0', { tipOp: 'eq', tipValue: 0 }, `p."tipAmount" = 0`, 7],
+    ['propina > sin valor (cuenta como 0)', { tipOp: 'gt' }, `p."tipAmount" > 0`, 3],
+    [
+      'total entre 110.75 y 165 (los dos extremos)',
+      { totalOp: 'between', totalValue: 110.75, totalValue2: 165 },
+      `p."amount" + p."tipAmount" BETWEEN 110.75 AND 165`,
+      2,
+    ],
+    [
+      'total entre 165 y 110.75 (al revés: ninguno)',
+      { totalOp: 'between', totalValue: 165, totalValue2: 110.75 },
+      `p."amount" + p."tipAmount" BETWEEN 165 AND 110.75`,
+      0,
+    ],
+    ['internacional sí', { international: 'yes' }, `p."processorData"->>'isInternational' = 'true'`, 2],
+    ['internacional no', { international: 'no' }, `(p."processorData"->>'isInternational') IS DISTINCT FROM 'true'`, 8],
+    ['marca VISA', { cardBrands: 'VISA' }, `p."cardBrand"::text = 'VISA'`, 2],
+    ['marca que sólo está en processorData', { cardBrands: 'AMERICAN_EXPRESS' }, `p."processorData"->>'cardBrand' = 'american_express'`, 1],
+    [
+      'pestaña «Completados» (sin las devoluciones)',
+      { statusTab: 'completed' },
+      `p."status" = 'COMPLETED' AND p."type" IS DISTINCT FROM 'REFUND'`,
+      6,
+    ],
+    ['pestaña «Pendientes»', { statusTab: 'pending' }, `p."status" = 'PROCESSING'`, 1],
+    ['pestaña «Reembolsados» (la nueva y la vieja)', { statusTab: 'refunded' }, `p."type" = 'REFUND' OR p."status" = 'REFUNDED'`, 2],
+    [
+      'pestaña + importe + marca + método + persona + búsqueda',
+      {
+        statusTab: 'completed',
+        totalOp: 'gt',
+        totalValue: 100,
+        cardBrands: 'VISA',
+        methods: 'CREDIT_CARD',
+        staffIds: 'ANA',
+        search: 'ana',
+      },
+      `p."id" = 'VISA_INTL'`,
+      1,
+    ],
+    ['aparato + internacional no', { deviceIds: 'TPV1', international: 'no' }, `p."id" = 'AMEX'`, 1],
+  ]
+
+  const ids = (filas: Array<{ id: string }>) => filas.map(f => f.id)
+  /** Lo que pide el panel, con los ids de la siembra (no existen todavía cuando se arma la tabla). */
+  const armar = (crudo: Record<string, unknown>) =>
+    cobros.parsearFiltros({
+      ...RANGE,
+      ...crudo,
+      ...(crudo.staffIds ? { staffIds: ana } : {}),
+      ...(crudo.deviceIds ? { deviceIds: tpv1 } : {}),
+    })
+  const enSql = async (condicion: string) =>
+    ids(
+      await prisma.$queryRawUnsafe<Array<{ id: string }>>(
+        `SELECT p."id" FROM "Payment" p
+         WHERE p."venueId" = $1 AND p."status" <> 'PENDING'
+           AND p."createdAt" BETWEEN '2025-05-10 06:00:00.000' AND '2025-05-12 05:59:59.999'
+           AND (${condicion.replace('VISA_INTL', pagoDe['visa-intl-bool']).replace('AMEX', pagoDe['amex-fallback-brand'])})
+         ORDER BY p."createdAt" DESC, p."id" DESC`,
+        venueId,
+      ),
+    )
+  async function todasLasPaginas(filtros: PaymentFilters, tamano: number) {
+    const vistos: string[] = []
+    for (let pagina = 1; pagina <= 10; pagina++) {
+      const { data } = await getPaymentsData(venueId, pagina, tamano, filtros)
+      vistos.push(...ids(data as any))
+      if (data.length < tamano) break
+    }
+    return vistos
+  }
+  async function porCursor(filtros: PaymentFilters, corte: Date, tamano: number) {
+    const vistos: string[] = []
+    for (let cursor = null as ReturnType<typeof cobros.cursorDe> | null; ; ) {
+      const filas = await cobros.pagina(venueId, filtros, corte, cursor, tamano)
+      vistos.push(...ids(filas))
+      if (filas.length < tamano) return vistos
+      cursor = cobros.cursorDe(filas[filas.length - 1])
+    }
+  }
+
+  it.each(casos)('%s', async (_nombre, crudo, condicion, cuantos) => {
+    const filtros = armar(crudo)
+    const esperados = await enSql(condicion)
+    expect(esperados).toHaveLength(cuantos)
+
+    const lista = await getPaymentsData(venueId, 1, 100, filtros)
+    expect(ids(lista.data as any)).toEqual(esperados)
+    expect(lista.meta.total).toBe(cuantos)
+    expect(await todasLasPaginas(filtros, 2)).toEqual(esperados)
+
+    const corte = new Date()
+    expect(await cobros.contar(venueId, filtros, corte)).toBe(cuantos)
+    expect(await porCursor(filtros, corte, 2)).toEqual(esperados)
+    expect(await countPaymentsForExport(venueId, filtros)).toBe(cuantos)
+    expect(ids(await fetchPaymentsForExport(venueId, filtros, 100))).toEqual(esperados)
+  })
+
+  it('las tarjetas cuentan esos mismos pagos, y el número de cada pestaña sigue saliendo sin ella', async () => {
+    const { statusTab, ...cliente } = armar({ totalOp: 'lt', totalValue: 120, statusTab: 'refunded' })
+    const base = armar({})
+    const resumen = await getPaymentsSummary(venueId, base, cliente)
+    const deLaPestana = resumen.filteredGroups.filter(g => g.type === 'REFUND' || g.status === 'REFUNDED')
+    const lista = await getPaymentsData(venueId, 1, 100, { ...base, ...cliente, statusTab })
+    expect(lista.meta.total).toBe(deLaPestana.reduce((s, g) => s + g.count, 0))
+    expect(lista.meta.total).toBe(2)
+    expect(resumen.total).toBe(10)
+  })
+
+  it('el corte del exporte: lo creado después no entra, tampoco con estos filtros', async () => {
+    const filtros = armar({ tipOp: 'eq', tipValue: 0 })
+    const antesDeTodoLoDemas = new Date(INSIDE.getTime() - 1)
+    expect(await cobros.contar(venueId, filtros, antesDeTodoLoDemas)).toBe(1)
+    expect(await porCursor(filtros, antesDeTodoLoDemas, 2)).toEqual([pagoDe.from])
+    expect(await cobros.contar(venueId, armar({ tipOp: 'gt' }), antesDeTodoLoDemas)).toBe(0)
+  })
+
+  it('un negocio nunca ve los pagos de otro', async () => {
+    const filtros = armar({ totalOp: 'gt', totalValue: 500 })
+    expect((await getPaymentsData(venueId, 1, 100, filtros)).meta.total).toBe(0)
+    expect(ids((await getPaymentsData(otherVenueId, 1, 100, filtros)).data as any)).toEqual([pagoDe['other-venue']])
   })
 })
 

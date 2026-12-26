@@ -63,6 +63,12 @@ export function aBooleanoWithVoids(v: unknown): true | undefined {
   return v === true || v === '1' || v === 'true' ? true : undefined
 }
 
+/** Pestañas de Pagos que recortan la lista («Todos» no filtra). */
+export const PESTANAS_DE_PAGOS = ['completed', 'pending', 'refunded'] as const
+export type PestanaDePagos = (typeof PESTANAS_DE_PAGOS)[number]
+/** `statusTab` como llega en la query o en un exporte guardado; «all» o cualquier otra cosa es sin pestaña. */
+export const pestanaDePagos = (v: unknown): PestanaDePagos | undefined => PESTANAS_DE_PAGOS.find(t => t === v)
+
 /**
  * El mismo `AmountFilter` que usa el dashboard (`@/components/filters`): operador y
  * uno o dos valores. La aritmética de abajo replica al pie de la letra

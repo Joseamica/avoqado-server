@@ -14,6 +14,7 @@ import {
   clampPage,
   clampPageSize,
   parseCsv,
+  pestanaDePagos,
 } from '../../services/dashboard/listSummary.shared'
 
 import { COBROS_COLUMNAS, COBROS_POR_DEFECTO, type FilaCobro } from '../../services/exports/exportadores/cobros.exportador'
@@ -48,6 +49,22 @@ function paymentFiltersFromQuery(q: Record<string, unknown>): paymentDashboardSe
   }
 }
 
+/** Importe, internacional y marca. El resumen los recibe aparte, para contar las pestañas sin ellos. */
+const filtrosDelPanel = (q: Record<string, unknown>): paymentSummaryService.PaymentClientFilters => ({
+  subtotal: amountFilterFromQuery(q, 'subtotal'),
+  tip: amountFilterFromQuery(q, 'tip'),
+  total: amountFilterFromQuery(q, 'total'),
+  international: list(q.international),
+  cardBrands: list(q.cardBrands),
+})
+
+/** Todo lo que recorta la lista, también la pestaña: la tabla y su archivo. */
+const filtrosDeLaLista = (q: Record<string, unknown>): paymentDashboardService.PaymentFilters => ({
+  ...paymentFiltersFromQuery(q),
+  ...filtrosDelPanel(q),
+  statusTab: pestanaDePagos(q.statusTab),
+})
+
 // Ruta: GET /venues/:venueId/payments
 export async function getPaymentsData(req: Request<{ venueId: string }>, res: Response, next: NextFunction): Promise<void> {
   try {
@@ -57,7 +74,7 @@ export async function getPaymentsData(req: Request<{ venueId: string }>, res: Re
     const boundedResponse = q.responseMode === 'paginated-v1'
     const pageSize = boundedResponse ? clampPageSize(q.pageSize) : clampLegacyPageSize(q.pageSize)
 
-    const paymentsData = await paymentDashboardService.getPaymentsData(venueId, page, pageSize, paymentFiltersFromQuery(q))
+    const paymentsData = await paymentDashboardService.getPaymentsData(venueId, page, pageSize, filtrosDeLaLista(q))
 
     res.status(200).json({
       ...paymentsData,
@@ -74,13 +91,7 @@ export async function getPaymentsSummary(req: Request<{ venueId: string }>, res:
   try {
     const { venueId } = req.params
     const q = req.query as Record<string, unknown>
-    const summary = await paymentSummaryService.getPaymentsSummary(venueId, paymentFiltersFromQuery(q), {
-      subtotal: amountFilterFromQuery(q, 'subtotal'),
-      tip: amountFilterFromQuery(q, 'tip'),
-      total: amountFilterFromQuery(q, 'total'),
-      international: list(q.international),
-      cardBrands: list(q.cardBrands),
-    })
+    const summary = await paymentSummaryService.getPaymentsSummary(venueId, paymentFiltersFromQuery(q), filtrosDelPanel(q))
     res.status(200).json({ success: true, data: summary })
   } catch (error) {
     next(error)
@@ -285,23 +296,7 @@ export async function deletePayment(
 // EXPORT_ROW_CAP (10k) and EXPORT_PDF_ROW_CAP (1k) for PDF. Async job queue replaces this when we
 // ship one for large tenants.
 export async function exportPaymentsData(
-  req: Request<
-    { venueId: string },
-    {},
-    {},
-    {
-      format?: string
-      columns?: string
-      merchantAccountIds?: string
-      methods?: string
-      sources?: string
-      staffIds?: string
-      deviceIds?: string
-      search?: string
-      startDate?: string
-      endDate?: string
-    }
-  >,
+  req: Request<{ venueId: string }, {}, {}, { format?: string; columns?: string; [filtro: string]: string | undefined }>,
   res: Response,
   next: NextFunction,
 ): Promise<void> {
@@ -311,25 +306,7 @@ export async function exportPaymentsData(
     const requestedColumnIds = parseColumnsParam(req.query.columns)
     const cap = getRowCapForFormat(format)
 
-    const parseList = (raw?: string): string[] | undefined => {
-      if (!raw) return undefined
-      const list = raw
-        .split(',')
-        .map(s => s.trim())
-        .filter(Boolean)
-      return list.length > 0 ? list : undefined
-    }
-
-    const filters: paymentDashboardService.PaymentFilters = {
-      merchantAccountIds: parseList(req.query.merchantAccountIds),
-      methods: parseList(req.query.methods) as any,
-      sources: parseList(req.query.sources),
-      staffIds: parseList(req.query.staffIds),
-      deviceIds: list(req.query.deviceIds), // también como parámetro repetido, igual que la lista y el resumen
-      search: req.query.search,
-      startDate: req.query.startDate,
-      endDate: req.query.endDate,
-    }
+    const filters = filtrosDeLaLista(req.query)
 
     // Pre-flight: count and bail if over the cap before pulling rows into memory.
     const total = await paymentDashboardService.countPaymentsForExport(venueId, filters)

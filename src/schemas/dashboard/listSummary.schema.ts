@@ -6,7 +6,12 @@
  * 10,000) para que sus tarjetas no sumen un subconjunto como si fuera el total.
  */
 import { z } from 'zod'
-import { AMOUNT_OPERATORS, LEGACY_LIST_PAGE_SIZE_MAX, LIST_PAGE_SIZE_DEFAULT } from '../../services/dashboard/listSummary.shared'
+import {
+  AMOUNT_OPERATORS,
+  LEGACY_LIST_PAGE_SIZE_MAX,
+  LIST_PAGE_SIZE_DEFAULT,
+  PESTANAS_DE_PAGOS,
+} from '../../services/dashboard/listSummary.shared'
 
 /** CSV, o el mismo parámetro repetido (`?methods=CASH&methods=CARD`, que Express entrega como arreglo). */
 const csv = z.union([z.string(), z.array(z.string())]).optional()
@@ -48,6 +53,23 @@ const paymentListFilters = {
   endDate: z.string().optional(),
 }
 
+/** Importe, internacional y marca: en el resumen desde el 1-sep; en la lista (y su archivo) desde hz:fe08a09c:D1. */
+const paymentClientFilters = {
+  subtotalOp: amountOp,
+  subtotalValue: amountValue,
+  subtotalValue2: amountValue,
+  tipOp: amountOp,
+  tipValue: amountValue,
+  tipValue2: amountValue,
+  totalOp: amountOp,
+  totalValue: amountValue,
+  totalValue2: amountValue,
+  /** CSV de 'yes' | 'no' */
+  international: yesNoCsv,
+  /** CSV de marcas (VISA, MASTERCARD, …) */
+  cardBrands: csv,
+}
+
 /** Filtros del listado de órdenes. */
 const orderListFilters = {
   statuses: csv,
@@ -72,7 +94,15 @@ const orderAmountFilters = {
 }
 
 export const PaymentsListQuerySchema = z.object({
-  query: z.object({ page, pageSize, responseMode, ...paymentListFilters }),
+  query: z.object({
+    page,
+    pageSize,
+    responseMode,
+    ...paymentListFilters,
+    ...paymentClientFilters,
+    // La pestaña no va en el resumen: el número de cada una se cuenta sin ella.
+    statusTab: z.enum(PESTANAS_DE_PAGOS, { errorMap: () => ({ message: 'Pestaña inválida (completed, pending, refunded)' }) }).optional(),
+  }),
 })
 
 export const OrdersListQuerySchema = z.object({
@@ -87,24 +117,8 @@ export const OrdersListQuerySchema = z.object({
   }),
 })
 
-/** Los filtros que hoy aplica el navegador, ahora como parámetros del resumen. */
 export const PaymentsSummaryQuerySchema = z.object({
-  query: z.object({
-    ...paymentListFilters,
-    subtotalOp: amountOp,
-    subtotalValue: amountValue,
-    subtotalValue2: amountValue,
-    tipOp: amountOp,
-    tipValue: amountValue,
-    tipValue2: amountValue,
-    totalOp: amountOp,
-    totalValue: amountValue,
-    totalValue2: amountValue,
-    /** CSV de 'yes' | 'no' */
-    international: yesNoCsv,
-    /** CSV de marcas (VISA, MASTERCARD, …) */
-    cardBrands: csv,
-  }),
+  query: z.object({ ...paymentListFilters, ...paymentClientFilters }),
 })
 
 export const OrdersSummaryQuerySchema = z.object({

@@ -19,8 +19,9 @@
  * Devuelve dos juegos de grupos:
  *  - `groups`: sólo con los filtros del SERVIDOR (fechas, cuentas, métodos, orígenes,
  *    personal, búsqueda) — alimenta los conteos de las pestañas.
- *  - `filteredGroups`: además con los filtros que hoy aplica el CLIENTE (subtotal,
- *    propina, total, internacional, marca) — alimenta las tarjetas.
+ *  - `filteredGroups`: además con `PaymentClientFilters` (subtotal, propina, total,
+ *    internacional, marca) — alimenta las tarjetas. La lista y sus exportes los aplican
+ *    con este mismo SQL (`dondeEnSql` en payment.dashboard.service.ts).
  * El tab activo se aplica en el cliente sobre los grupos (son por estado×tipo), igual
  * que hoy, para que la semántica de las pestañas siga viviendo en un solo sitio.
  */
@@ -37,7 +38,16 @@ import {
   normalizeNativePaymentMethods,
   PaymentFilters,
 } from './payment.dashboard.service'
-import { AmountFilter, amountPredicate, andAll, decimalBind, ilikeContains, orAny, passesAmountFilter } from './listSummary.shared'
+import {
+  AmountFilter,
+  amountPredicate,
+  andAll,
+  decimalBind,
+  ilikeContains,
+  orAny,
+  passesAmountFilter,
+  PestanaDePagos,
+} from './listSummary.shared'
 import {
   MINDFORM_NEW_VENUE_ID,
   getLegacyPaymentFacets,
@@ -47,7 +57,10 @@ import {
 } from '../legacy/qrPayments.legacy.service'
 import { sqlPaymentIsNotReservationPrepayment } from '../reservation/reservationPrepaymentMarks'
 
-/** Los filtros que hoy aplica `Payments.tsx` en el navegador, encima del listado. */
+/**
+ * Los filtros que `Payments.tsx` aplicaba en el navegador y que Prisma no sabe escribir. Los usan el resumen, la lista y sus
+ * exportes con la MISMA regla (hz:fe08a09c:D1).
+ */
 export interface PaymentClientFilters {
   subtotal?: AmountFilter
   tip?: AmountFilter
@@ -56,6 +69,8 @@ export interface PaymentClientFilters {
   international?: string[]
   /** Marcas en MAYÚSCULAS (VISA, MASTERCARD, AMERICAN_EXPRESS…). */
   cardBrands?: string[]
+  /** Sólo la lista y sus exportes. El resumen no la recibe: el número de cada pestaña se cuenta sin ella. */
+  statusTab?: PestanaDePagos
 }
 
 export interface PaymentSummaryGroup {
@@ -176,6 +191,19 @@ const INTL_SQL = Prisma.sql`COALESCE(${P}."processorData"->>'isInternational', '
 /** `payment.cardBrand || processorData.cardBrand || ''`, en mayúsculas. */
 const BRAND_SQL = Prisma.sql`UPPER(COALESCE(NULLIF(${P}."cardBrand"::text, ''), NULLIF(${P}."processorData"->>'cardBrand', ''), ''))`
 
+/** Espejo de `paymentTabOfRow` del DASHBOARD: una devolución es «Reembolsado» aunque esté COMPLETED. `type` puede ser null. */
+const ES_REEMBOLSO_SQL = Prisma.sql`(${P}."type"::text IS NOT DISTINCT FROM 'REFUND' OR ${P}."status"::text = 'REFUNDED')`
+const PESTANA_SQL: Record<PestanaDePagos, Prisma.Sql> = {
+  refunded: ES_REEMBOLSO_SQL,
+  completed: Prisma.sql`${P}."status"::text = 'COMPLETED' AND NOT ${ES_REEMBOLSO_SQL}`,
+  pending: Prisma.sql`${P}."status"::text IN ('PENDING', 'PROCESSING') AND NOT ${ES_REEMBOLSO_SQL}`,
+}
+function pestanaDeLaFila(row: { status?: string; type?: string | null }): PestanaDePagos | null {
+  if (row.type === 'REFUND' || row.status === 'REFUNDED') return 'refunded'
+  if (row.status === 'COMPLETED') return 'completed'
+  return row.status === 'PENDING' || row.status === 'PROCESSING' ? 'pending' : null
+}
+
 function internationalWanted(filter?: string[]): 'yes' | 'no' | null {
   if (!filter || filter.length === 0) return null
   const wantYes = filter.includes('yes')
@@ -196,6 +224,7 @@ export function paymentsClientSqlScope(client?: PaymentClientFilters): Prisma.Sq
   if (client.cardBrands && client.cardBrands.length > 0) {
     parts.push(Prisma.sql`${BRAND_SQL} IN (${Prisma.join(client.cardBrands.map(b => b.toUpperCase()))})`)
   }
+  if (client.statusTab) parts.push(PESTANA_SQL[client.statusTab])
   return andAll(parts)
 }
 
@@ -206,13 +235,14 @@ export function hasClientFilters(client?: PaymentClientFilters): boolean {
       client.tip ||
       client.total ||
       internationalWanted(client.international) ||
-      (client.cardBrands && client.cardBrands.length > 0),
+      (client.cardBrands && client.cardBrands.length > 0) ||
+      client.statusTab,
   )
 }
 
 /** La misma decisión, en Node, para una fila que no vive en Postgres (QR legacy de MindForm). */
 export function paymentRowPassesClientFilters(
-  row: { amount: unknown; tipAmount: unknown; cardBrand?: string | null; processorData?: unknown },
+  row: { amount: unknown; tipAmount: unknown; cardBrand?: string | null; processorData?: unknown; status?: string; type?: string | null },
   client?: PaymentClientFilters,
 ): boolean {
   if (!client) return true
@@ -231,7 +261,7 @@ export function paymentRowPassesClientFilters(
     const brand = String(row.cardBrand || (row.processorData as any)?.cardBrand || '').toUpperCase()
     if (!client.cardBrands.map(b => b.toUpperCase()).includes(brand)) return false
   }
-  return true
+  return !client.statusTab || pestanaDeLaFila(row) === client.statusTab
 }
 
 // ─── Grupos ────────────────────────────────────────────────────────────────────

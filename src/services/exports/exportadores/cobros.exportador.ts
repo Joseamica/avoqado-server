@@ -1,4 +1,5 @@
 import type { ExportColumnDef } from '@/services/dashboard/export.helpers'
+import { amountFilterFromQuery, pestanaDePagos } from '@/services/dashboard/listSummary.shared'
 import { countPaymentsForExportHasta, fetchPaymentsExportPage, type PaymentFilters } from '@/services/dashboard/payment.dashboard.service'
 import { neutralizarFormula } from '@/services/dashboard/settlementReport/settlementReport.rows'
 import { construirWhereKeyset, fecha, lista, str } from './comun'
@@ -64,6 +65,12 @@ export const cobros: Exportador<PaymentFilters, FilaCobro> = {
       search: str(r.search),
       startDate: fecha(r.startDate, 'startDate'),
       endDate: fecha(r.endDate, 'endDate'),
+      subtotal: amountFilterFromQuery(r, 'subtotal'),
+      tip: amountFilterFromQuery(r, 'tip'),
+      total: amountFilterFromQuery(r, 'total'),
+      international: lista(r.international),
+      cardBrands: lista(r.cardBrands),
+      statusTab: pestanaDePagos(r.statusTab),
     }
   },
   async autorizar() {
