@@ -16499,6 +16499,8 @@ model Reservation {
   changedFrom            Reservation? @relation("ReservationClassChange")
   // hz:ea4f509b:D2 (dirección B, 7-dic): la llave del cambio de clase que creó ESTA reserva. La pantalla manda una por cambio y la
   // repite sólo al reintentar; repetir con la misma llave es «listo» con esta reserva. null = sin cambio, o pantalla sin llave.
+  // hz:dfe25992:D31: en una cita es el apartado (`SlotHold.id`) con que la clienta la movió por última vez desde su liga: esa misma
+  // confirmación, si llega otra vez, es «listo» (su apartado ya se gastó). Sin huella: un apartado vale para una sola hora.
   changeRequestKey       String?
   // Codex r9 #4–#6 (como Stripe): la huella de lo que se pidió con esa llave (la reserva vista, la clase, la hora que se vio y los
   // lugares). La misma llave con otra huella es otro pedido: 409 CHANGE_KEY_REUSED.
