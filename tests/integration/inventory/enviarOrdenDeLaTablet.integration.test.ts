@@ -360,6 +360,27 @@ describe('«Mandar por correo» la orden de compra (hz:99a60f18:D1, founder «A�
     expect(await ficha(n, po)).toMatchObject({ ultimo: null, porSaberse: false })
   })
 
+  it('hz:bac16d16:D1 (Codex r3 #2 y #3) el correo del alta cruzado con uno a mano o con la cancelación: nunca dos ni con datos viejos', async () => {
+    const n = await negocio()
+    const po = await orden(n, { status: 'CONFIRMED' })
+    await mandar(n, po)
+    expect(await sendPurchaseOrderEmailAsync(n.venueId, po.id, n.staffId)).toBe(false)
+    expect(correoDelPanel).not.toHaveBeenCalled()
+    expect(await envios(po)).toHaveLength(1)
+
+    // La cancelan con la orden bloqueada: el del alta espera y ya la lee cancelada.
+    const otra = await orden(n, { status: 'CONFIRMED' })
+    let alta: Promise<boolean> | undefined
+    await prisma.$transaction(async tx => {
+      await tx.purchaseOrder.update({ where: { id: otra.id }, data: { status: 'CANCELLED' } })
+      alta = sendPurchaseOrderEmailAsync(n.venueId, otra.id, n.staffId)
+      await new Promise(res => setTimeout(res, 300))
+    })
+    expect(await alta).toBe(false)
+    expect(correoDelPanel).not.toHaveBeenCalled()
+    expect(await envios(otra)).toHaveLength(0)
+  })
+
   it('hz:bac16d16:D1 (Codex r1 #5) el alta del panel con una dirección que no se puede entregar: la ficha dice «no salió», no se calla', async () => {
     const n = await negocio('compras@example.com')
     const po = await createPurchaseOrder(n.venueId, dto(n), n.staffId)
