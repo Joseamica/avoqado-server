@@ -381,20 +381,14 @@ describe('«Mandar por correo» la orden de compra (hz:99a60f18:D1, founder «A�
     expect(await envios(otra)).toHaveLength(0)
   })
 
-  it('hz:bac16d16:D1 (Codex r4 #1) repetir una confirmación de antes de un cambio: no manda, y dice si la de ahora no ha salido', async () => {
+  it('hz:bac16d16:D1 (Codex r4 a r6) repetir una confirmación no manda otro y dice que ése ya estaba, cambie lo que cambie después', async () => {
     const n = await negocio()
     const po = await enviada(n)
-    expect(await mandar(n, po)).toMatchObject({ estado: 'ENVIADO', ordenCambio: false })
-    expect(await mandar(n, po)).toMatchObject({ estado: 'ENVIADO', ordenCambio: false })
+    expect(await mandar(n, po)).not.toHaveProperty('yaEstaba')
+    expect(await mandar(n, po)).toMatchObject({ estado: 'ENVIADO', yaEstaba: true })
     await prisma.purchaseOrder.update({ where: { id: po.id }, data: { total: D(220) } })
-    expect(await mandar(n, po)).toMatchObject({ estado: 'ENVIADO', ordenCambio: true })
+    expect(await mandar(n, po)).toMatchObject({ estado: 'ENVIADO', yaEstaba: true })
     expect(sellado).toHaveBeenCalledTimes(1)
-
-    // r5 #1: ya salió la corregida, aunque la mandara otra persona: repetir la vieja no pide mandarla otra vez.
-    const corregida = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: po.id } })
-    await mandar(n, corregida, { revision: (await ficha(n, po))!.revision, staffId: (await persona()).id })
-    expect(await mandar(n, po)).toMatchObject({ estado: 'ENVIADO', ordenCambio: false })
-    expect(sellado).toHaveBeenCalledTimes(2)
   })
 
   it('hz:bac16d16:D1 (Codex r1 #5) el alta del panel con una dirección que no se puede entregar: la ficha dice «no salió», no se calla', async () => {

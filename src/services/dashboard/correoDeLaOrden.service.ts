@@ -119,8 +119,8 @@ export interface ResultadoDelCorreo {
   estado: EstadoDelCorreo
   correo: string
   mensaje?: string
-  /** Ese correo llevaba otra versión de la orden: la cambiaron después y la de ahora no ha salido (hz:bac16d16:D1, Codex r4 #1 y r5 #1). */
-  ordenCambio: boolean
+  /** Sólo si salió, pero no con esta petición: ya había salido antes. El panel lo dice así, sin deducir si la orden cambió (hz:bac16d16:D1). */
+  yaEstaba?: true
   correoAlProveedor: CorreoDeLaOrden
 }
 
@@ -132,24 +132,12 @@ export async function mandarCorreoDeLaOrden(
   args: Confirmacion & { venueId: string; provenance?: Record<string, string> },
 ): Promise<ResultadoDelCorreo> {
   const { venueId, purchaseOrderId: id, staffId, provenance } = args
-  const { po, envio, sealedRequest, ordenCambio } = await prisma.$transaction(async tx => {
+  const { po, envio, sealedRequest } = await prisma.$transaction(async tx => {
     if (!(await bloquearParaElCorreo(tx, venueId, id))) throw new NotFoundError('No encontramos esta orden de compra.')
     const po = await tx.purchaseOrder.findFirstOrThrow({ where: { id, venueId }, include: incluirParaElCorreo })
-    const staff = await tx.staff.findUnique({ where: { id: staffId }, select: { firstName: true, lastName: true, email: true } })
-    const datos = datosDelCorreoDeLaOrden(po, staff)
-    const requestHash = operationHash(datos)
     // Va antes que la versión: si la respuesta se perdió y la orden cambió después, el reintento sabe cómo terminó.
     const propio = await envioDeEstaConfirmacion(tx, args)
-    if (propio && propio.status !== PurchaseOrderEmailStatus.SENDING) {
-      const laDeAhora = {
-        purchaseOrderId: id,
-        status: PurchaseOrderEmailStatus.SENT,
-        OR: [{ requestHash }, { orderVersion: po.updatedAt }],
-      }
-      const ordenCambio =
-        propio.requestHash !== requestHash && !(await tx.purchaseOrderEmail.findFirst({ where: laDeAhora, select: { id: true } }))
-      return { po, envio: propio, sealedRequest: null, ordenCambio }
-    }
+    if (propio && propio.status !== PurchaseOrderEmailStatus.SENDING) return { po, envio: propio, sealedRequest: null }
 
     const motivo = await motivoSinCorreo(tx, po)
     if (!propio) {
@@ -167,6 +155,9 @@ export async function mandarCorreoDeLaOrden(
       throw new ConflictError(`${SIN_CONFIRMAR} ${textoSinCorreo[motivo]}`, 'PURCHASE_ORDER_EMAIL_UNCONFIRMED')
     }
 
+    const staff = await tx.staff.findUnique({ where: { id: staffId }, select: { firstName: true, lastName: true, email: true } })
+    const datos = datosDelCorreoDeLaOrden(po, staff)
+    const requestHash = operationHash(datos)
     if (propio && (llaveVencida(propio) || propio.requestHash !== requestHash)) {
       // Nunca «no salió»: el primer intento pudo llegarle. Repetir con otra llave le llegaría dos veces, así que lo decide la persona.
       throw new ConflictError(
@@ -177,7 +168,7 @@ export async function mandarCorreoDeLaOrden(
     // Lo que ya revisó el primer toque no se vuelve a revisar; si lo que ve es una duda con este mismo pedido, se termina ésa.
     const enDuda = propio ? null : await envioEnDuda(tx, args, requestHash)
     if (enDuda?.status === PurchaseOrderEmailStatus.SENT) {
-      return { po, envio: await ligarEnvio(tx, enDuda, new Date(args.vista)), sealedRequest: null, ordenCambio: false }
+      return { po, envio: await ligarEnvio(tx, enDuda, new Date(args.vista)), sealedRequest: null }
     }
     const envio = propio
       ? await repetirEnvio(tx, propio)
@@ -189,9 +180,9 @@ export async function mandarCorreoDeLaOrden(
             { purchaseOrderId: id, staffId, to: datos.supplierEmail, orderVersion: po.updatedAt, requestHash },
             provenance,
           )
-    return { po, envio, sealedRequest: pedidoSellado(datos), ordenCambio: false }
+    return { po, envio, sealedRequest: pedidoSellado(datos) }
   })
-  if (!sealedRequest) return respuesta(po, envio, ordenCambio)
+  if (!sealedRequest) return respuesta(po, envio, true)
 
   const result = await conNegocio(venueId, () =>
     emailService.sendEmailWithResult({
@@ -235,14 +226,14 @@ export async function mandarCorreoDeLaOrden(
 async function respuesta(
   po: Parameters<typeof correoDeLaOrden>[0],
   envio: PurchaseOrderEmail,
-  ordenCambio = false,
+  yaEstaba?: true,
 ): Promise<ResultadoDelCorreo> {
   const estado = estadoDe(envio)
   return {
     estado,
     correo: envio.to,
     ...(estado !== 'ENVIADO' && { mensaje: estado === 'EN_DUDA' ? MENSAJE_EN_DUDA : mensajeNoSalio(envio.failureReason) }),
-    ordenCambio,
+    ...(yaEstaba && estado === 'ENVIADO' && { yaEstaba }),
     correoAlProveedor: await correoDeLaOrden(po),
   }
 }
