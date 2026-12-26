@@ -143,6 +143,16 @@ describe('avisarMesaEnLinea · los correos de una reserva salen en el orden en q
     expect(correos).toEqual(['r1:NUEVA', 'r1:CAMBIO:a', 'r1:CANCELADA'])
   })
 
+  it('uno que nunca contesta detiene al siguiente un minuto, no para siempre', async () => {
+    void avisarMesaEnLinea('r1', { tipo: 'NUEVA' })
+    void avisarMesaEnLinea('r1', { tipo: 'CANCELADA' })
+    await jest.advanceTimersByTimeAsync(59_000)
+    expect(correos).toEqual([])
+    await jest.advanceTimersByTimeAsync(2_000)
+    expect(correos).toEqual(['r1:CANCELADA'])
+    sueltaElPrimero()
+  })
+
   it('el de otra reserva no espera', async () => {
     void avisarMesaEnLinea('r1', { tipo: 'NUEVA' })
     await avisarMesaEnLinea('r2', { tipo: 'NUEVA' })

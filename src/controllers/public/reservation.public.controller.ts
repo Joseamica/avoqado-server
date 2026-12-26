@@ -1802,6 +1802,10 @@ export async function createReservation(req: Request, res: Response, next: NextF
       checkoutUrl = session.url
     }
 
+    // hz:dfe25992:D34: el negocio se entera de su reserva de mesa. Sin esperarlo; con depósito, el aviso sale al pagarse. Antes de
+    // cualquier otra espera: su liga ya sirve, y un cambio suyo no debe formarse primero.
+    void avisarMesaEnLinea(reservation.id, { tipo: 'NUEVA' })
+
     // Burn the slot hold now that the reservation exists. Best-effort —
     // failures are logged but do not poison the committed booking response.
     await finalizeReservationSideEffects()
@@ -1813,8 +1817,6 @@ export async function createReservation(req: Request, res: Response, next: NextF
     // "confirmed" mail for a booking that may still be abandoned at checkout.
     // hz:cf6cbc51:D1 r7 #1: con liga de pago, el aviso lo manda el pago aunque RECEPCIÓN ya la haya confirmado mientras Stripe
     // contestaba (si no, «Reservación confirmada» salía antes de pagar, y otra vez al pagar).
-    // hz:dfe25992:D34: el negocio se entera de su reserva de mesa. Sin esperarlo; con depósito, el aviso sale al pagarse.
-    void avisarMesaEnLinea(reservation.id, { tipo: 'NUEVA' })
     const avisarYa = reservation.status === 'CONFIRMED' && !checkoutUrl
     if (avisarYa && reservation.guestEmail) {
       try {
