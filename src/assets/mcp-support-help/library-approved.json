@@ -1019,7 +1019,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/crear-orden-de-compra": {
-      "sha256": "3ed035e85a361f63a331b1b303b0612744e9c53326cc0c045dce13b2a4d18583",
+      "sha256": "628f43515990db665e1becc2c433f700660e3f10ad6937ea07714dd7af561bc6",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create"
@@ -1057,7 +1057,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/gestionar-inventario-avanzado": {
-      "sha256": "798dac7ba8a512ed8df518393b4bf524b6d4e3673818763ce643ea367124e574",
+      "sha256": "d1b01402d05ecd3a2731b35dc2f09e2b133f5fe5210003849fc161f97c9e3372",
       "requiredPermissions": [
         "inventory:update"
       ],
@@ -1083,7 +1083,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/recibir-mercancia": {
-      "sha256": "d2bbd9d5fdbb2d9c54a31ad88c2668bd36c0e0fbdb4a6a224ca891ba56ffd43f",
+      "sha256": "a1904d92cbca0b661eb747f1bd58e6f16e08b7f3acaaa9a21fb78b2f7407a96e",
       "requiredPermissions": [
         "inventory:read",
         "inventory:update"
@@ -1208,9 +1208,9 @@
       "gateKind": "FEATURE"
     },
     "dashboard/pagos/enviar-recibo-por-correo": {
-      "sha256": "4943e70904d699bded6cda19ca3fa201d542b86d82eac6ad081e9e217d151e4f",
+      "sha256": "faaafaeecc887b999e61f787a701a4a178a4dd2c570353ff050ff57e3d9f7a3a",
       "requiredPermissions": [
-        "payments:refund"
+        "payments:read"
       ]
     },
     "dashboard/pagos/registrar-pago-manual": {
@@ -2086,7 +2086,7 @@
       ]
     },
     "windows/cobro/cobrar-con-el-teclado": {
-      "sha256": "677bf1fb9d0d5584bf0208098572bddd5c6bae9d65faa81c45d0d65f68a1d68e",
+      "sha256": "894fe009fe97944ca06828a9b6db43a6cd344e29cef5f83303bda6f98f7f2460",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -2396,7 +2396,7 @@
       ]
     },
     "windows/personal/bloqueo-de-pantalla": {
-      "sha256": "2564165d9d18963cd64ab54902f87f77147175a3be6b88e58ccb73b05983ecbf",
+      "sha256": "4e07bb94faf4e89f8597473816d6edf0f31df6135c70b96ad7fb9bdf7f93608a",
       "requiredPermissions": []
     },
     "windows/personal/cambiar-de-usuario": {

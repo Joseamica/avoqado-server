@@ -5,9 +5,9 @@ product: dashboard
 category: pagos
 task: enviar-recibo-por-correo
 requiredPermissions:
-  - payments:refund
+  - payments:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: 17c489b4e9103f1b2b0e61dc96b4d18dd658ca07
+sourceRef: 407dd5df3ca52fb444afeef38c02922b7c9b5014
 keywords:
   - enviar recibo
   - recibo digital
@@ -19,7 +19,7 @@ keywords:
 
 ## Antes de empezar
 
-Mandar el ticket pide el mismo permiso que reembolsar. Sin ese permiso sale «No se pudo enviar el ticket».
+Si puedes ver el pago, puedes mandar su ticket: basta el permiso «Ver pagos y transacciones». No necesitas poder reembolsar.
 
 ## Pasos
 
@@ -30,5 +30,6 @@ Mandar el ticket pide el mismo permiso que reembolsar. Sin ese permiso sale «No
 ## Problemas frecuentes
 
 - *Enviar* se prende hasta que escribes un correo.
-- «Ticket enviado» quiere decir que el ticket quedó listo. El correo se manda después y, si ese envío falla, el panel no avisa.
-- Si sale «No se pudo enviar el ticket», revisa que tengas el permiso, pero no lo mandes otra vez: el ticket pudo quedar listo en un primer intento. Si el cliente no lo recibe, pide que lo revise una persona del equipo de Avoqado.
+- Si el correo está incompleto, al tocar *Enviar* sale «Escribe un correo válido» junto al campo y no se manda nada. Corrígelo y toca *Enviar* otra vez.
+- «Ticket enviado» quiere decir que el correo ya salió. Si el cliente no lo recibe, revisa con él que el correo esté bien escrito y mándalo otra vez.
+- Si sale «No se pudo enviar el ticket», revisa el correo, que sigue escrito, y toca *Enviar* otra vez. Si tu internet falló justo ahí, el primero pudo salir y el cliente recibe dos iguales. Si vuelve a fallar, pide que lo revise una persona del equipo de Avoqado.
