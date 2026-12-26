@@ -112,11 +112,11 @@
       ]
     },
     "android/clientes/pantalla-del-cliente": {
-      "sha256": "0423d14721d001276a3e7e85233daa53a759233db69c99c69e000bb145426a94",
+      "sha256": "cffe061c02cef2df0cb27607573339998c48b0ae46bc84bf33700cc128d4d2cd",
       "requiredPermissions": []
     },
     "android/cobro/agregar-propina": {
-      "sha256": "53ca919a28337daeeebd238c327a96a60c1a392effccdd4c5aba7dad0a61471a",
+      "sha256": "e5faeef340367d9e82edd6a58eedabe9f6bfc1805abbb4d3cb441ad33a6bbdba",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -141,13 +141,13 @@
       ]
     },
     "android/cobro/cobrar-con-terminal": {
-      "sha256": "a97fffc4dcf4379b943de165f6f89d727dc72f00e502296e595ba1f2047ff75e",
+      "sha256": "df2793804b4d374a082280f20c7059f9c32cfc9fc34ab5d4d7498d1b889d4e30",
       "requiredPermissions": [
         "payments:create"
       ]
     },
     "android/cobro/cobrar-en-efectivo": {
-      "sha256": "2f2e77576d6c27933ca06181d2acb83e7f39a3b90e3a43c434a38686cbadd772",
+      "sha256": "10c7a7230809be46d9ee3a2596a77df941a7c1228a530ecd4078a9e48d0e8cf3",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -806,7 +806,7 @@
       ]
     },
     "dashboard/clientes/revisar-resenas": {
-      "sha256": "a7f00903e4f706e3713dbaf787297d39e3e4a1de7e0119b0d668ce5542353811",
+      "sha256": "017578b132b8cfeb7c53c8d66aebf867e2084a510e60dd7bd7adf1c27c1d84cf",
       "requiredPermissions": [
         "reviews:read"
       ]
@@ -1708,19 +1708,19 @@
       ]
     },
     "tpv/cobro/cobrar-con-tarjeta-nexgo": {
-      "sha256": "5aa4a360f5bd29acad6d340bd3b4c56c91d53ee0920a43e27175433a51413d2d",
+      "sha256": "8af064512a9100e410c937a2c707642bff6af3a1093fb2a3965e15b258546c23",
       "requiredPermissions": [
         "payments:create"
       ]
     },
     "tpv/cobro/cobrar-con-tarjeta-pax": {
-      "sha256": "6c0906126a9dcc587f5f5f590c438536f8141a5b5668acfacf96abccd74869cc",
+      "sha256": "88a27f16b14b53d1bb993a5d7586a26a4e5384e3baed39639c941b2f1ac2dee9",
       "requiredPermissions": [
         "payments:create"
       ]
     },
     "tpv/cobro/cobrar-en-efectivo": {
-      "sha256": "ccd2f83c2f37479c8db248c1a20adbd3d520a576aec6c020e02f10cfb58a488d",
+      "sha256": "d0b5727a484d67bc38d651a225e13a99c6581c193e9296a3744e07c0c8f21e3b",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -2012,11 +2012,11 @@
       ]
     },
     "windows/clientes/pantalla-del-cliente": {
-      "sha256": "1ea9756ff9a2619ea3ac2031549ecb646ebdae42e6111480d77ab7a7679ddc13",
+      "sha256": "c0c540301048928b58008051a0942288c34c9bbf8a9f51710609b1da17ddd17b",
       "requiredPermissions": []
     },
     "windows/cobro/agregar-propina": {
-      "sha256": "673b62e8f5d23552625dfe1565ca6c767136b685de40282672efe8284e711959",
+      "sha256": "44953d59c899d14770a423a6c5d5632b9d357c26d578e1e08d8dec800cb8ba37",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -2047,13 +2047,13 @@
       ]
     },
     "windows/cobro/cobrar-con-terminal": {
-      "sha256": "a1394e39c574ed4f24710ac8de74490902f65b5b0ed8d86b7aedb96eeef4e10e",
+      "sha256": "d65b82a17ed66150b3a0bd44959bfff5edcbbe1c3b46e119797d97901cd3f581",
       "requiredPermissions": [
         "payments:create"
       ]
     },
     "windows/cobro/cobrar-en-efectivo": {
-      "sha256": "55fd4fa9e33fe39fb1c342b84f515f9c304d3ba3168dcce4f3f10b783de87485",
+      "sha256": "f250330bd3bf6dae83dc427a149fb2dd77dad8a5c22251f657d655cf879974eb",
       "requiredPermissions": [
         "payments:create"
       ]

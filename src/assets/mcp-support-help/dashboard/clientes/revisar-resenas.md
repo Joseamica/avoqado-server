@@ -1,6 +1,6 @@
 ---
 title: Revisar reseñas
-description: Consulta las calificaciones y los comentarios de tus clientes en el período que elijas.
+description: Consulta las calificaciones y los comentarios de tus clientes, y escribe la pregunta que ven al terminar de pagar.
 product: dashboard
 category: clientes
 featureCode: AVOQADO_REVIEWS
@@ -10,7 +10,7 @@ roles:
   - OWNER
   - ADMIN
   - MANAGER
-lastVerified: 2026-12-23
+lastVerified: 2026-12-25
 sourceRepo: avoqado-web-dashboard
 relatedArticles:
   - gestionar-clientes
@@ -23,6 +23,12 @@ keywords:
   - no puedo responder una reseña
   - sólo salen las reseñas de la última semana
   - reseñas de otro mes
+  - cambiar la pregunta de las estrellas
+  - no salen las estrellas
+  - ya no pide la calificación antes de cobrar
+  - calificación en la pantalla del cliente
+  - mandar a mis clientes a google
+  - reseñas en google con 5 estrellas
 ---
 
 ## Antes de empezar
@@ -40,7 +46,35 @@ Si las reseñas vienen de una integración externa, como Google, la sincronizaci
 5. La lista va de 20 en 20: toca **Siguiente** para ver las demás. Cada tarjeta ya trae la fecha, la fuente, las estrellas y el comentario.
 6. Si corresponde, coordina la acción con el equipo y usa lo que se repite para detectar problemas de servicio, tiempos o producto.
 
+## Dónde califica tu cliente
+
+Las estrellas salen cuando tu cliente ya pagó, nunca antes de cobrar, y no detienen el siguiente cobro:
+
+- **En la terminal**, junto al QR del ticket.
+- **En la pantalla del cliente** de la caja, si tu caja tiene una segunda pantalla que el cliente puede tocar.
+- **En su ticket digital**, cuando lo abre en su celular. Necesita el plan Pro o uno mayor.
+
+Con 1 a 3 estrellas se le pregunta qué puedes mejorar. Con 5, si ya pusiste tu liga de Google, se le lleva a dejarte una reseña ahí. Cada cobro se califica una sola vez.
+
+Esto aplica desde la versión 2.25.4 de la terminal y la 2.25.88 del punto de venta. En una versión anterior, las estrellas salen antes de cobrar.
+
+## Cambiar la pregunta
+
+1. En **Reseñas**, toca **Configuración**.
+2. Escribe en **Tu pregunta** (hasta 60 caracteres) y toca **Guardar**. Si la dejas vacía, sale «¿Cómo te atendimos?».
+3. Si ahí mismo ves **Poner mi liga de Google**, tócalo y pega la liga de tu negocio para que las 5 estrellas lleguen a Google.
+
+Tu pregunta sale en la pantalla del cliente y en el ticket digital; la terminal siempre dice «¿Cómo te atendimos?». Escribir la tuya necesita el plan Pro o uno mayor. Por ahora es una sola pregunta.
+
 ## Problemas frecuentes
+
+Si no salen las estrellas, revisa en este orden:
+
+- Que ese aparato tenga prendido **Pedir calificación**. Los aparatos nuevos de tiendas, cafeterías y otros giros de mostrador nacen sin preguntar: préndelo en cada uno.
+- En la caja, que tenga pantalla para el cliente y que en **Más > Ajustes > Pantalla del cliente** esté prendido **El cliente elige propina y calificación**. Con una sola pantalla no se pregunta.
+- Que hubiera internet al cobrar: una venta guardada sin conexión no pide estrellas.
+- En el ticket digital, que tu plan sea Pro o mayor.
+
 
 Si no aparecen reseñas o faltan algunas, revisa primero las fechas de arriba, los filtros (**Resetear** los quita) y la sucursal. Si la que falta viene de una fuente externa, espera la sincronización o revísala ahí. Por ahora el panel no tiene botón para responder reseñas: contesta al cliente por otro canal. Si una reseña negativa se repite, documenta el patrón y revisa operación antes de responder de forma genérica.
 

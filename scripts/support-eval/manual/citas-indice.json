@@ -1407,8 +1407,32 @@
         "sourceRef": "84b7b77caade4e2526ac44b0e5a18d1041473909"
       },
       {
+        "pagina": "android/cobro/agregar-propina",
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
+      },
+      {
+        "pagina": "android/cobro/cobrar-con-terminal",
+        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+      },
+      {
+        "pagina": "android/cobro/cobrar-en-efectivo",
+        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+      },
+      {
         "pagina": "windows/clientes/pantalla-del-cliente",
         "sourceRef": "84b7b77caade4e2526ac44b0e5a18d1041473909"
+      },
+      {
+        "pagina": "windows/cobro/agregar-propina",
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
+      },
+      {
+        "pagina": "windows/cobro/cobrar-con-terminal",
+        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+      },
+      {
+        "pagina": "windows/cobro/cobrar-en-efectivo",
+        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayState.kt": [
@@ -4691,6 +4715,10 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt": [
       {
+        "pagina": "android/clientes/pantalla-del-cliente",
+        "sourceRef": "84b7b77caade4e2526ac44b0e5a18d1041473909"
+      },
+      {
         "pagina": "android/cobro/agregar-propina",
         "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
       },
@@ -4773,6 +4801,10 @@
       {
         "pagina": "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
         "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+      },
+      {
+        "pagina": "windows/clientes/pantalla-del-cliente",
+        "sourceRef": "84b7b77caade4e2526ac44b0e5a18d1041473909"
       },
       {
         "pagina": "windows/cobro/agregar-propina",
@@ -7375,6 +7407,16 @@
       {
         "pagina": "windows/cobro/agregar-propina",
         "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/settings/presentation/SetupWizardViewModel.kt": [
+      {
+        "pagina": "android/clientes/pantalla-del-cliente",
+        "sourceRef": "84b7b77caade4e2526ac44b0e5a18d1041473909"
+      },
+      {
+        "pagina": "windows/clientes/pantalla-del-cliente",
+        "sourceRef": "84b7b77caade4e2526ac44b0e5a18d1041473909"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineSheet.kt": [
@@ -11028,6 +11070,20 @@
       },
       {
         "pagina": "tpv/sesion/pin-incorrecto",
+        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+      }
+    ],
+    "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/calificacion/CalificacionYaPagadaContent.kt": [
+      {
+        "pagina": "tpv/cobro/cobrar-con-tarjeta-nexgo",
+        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+      },
+      {
+        "pagina": "tpv/cobro/cobrar-con-tarjeta-pax",
+        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+      },
+      {
+        "pagina": "tpv/cobro/cobrar-en-efectivo",
         "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
       }
     ],

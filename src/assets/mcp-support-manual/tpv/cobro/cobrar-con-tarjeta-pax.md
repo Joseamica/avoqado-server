@@ -24,11 +24,11 @@ keywords:
 ## Pasos
 
 1. En el inicio, toca *Pago rápido*, escribe el monto en *Cantidad personalizada* y toca la palomita.
-2. Si salen pantallas antes del pago (calificación, propina u otra), complétalas; la calificación se salta con *Saltar* y la propina con *Sin propina*.
+2. Si salen pantallas antes del pago (propina u otra), complétalas; la propina se salta con *Sin propina*. Antes de la versión 2.25.4 también sale la calificación, que se salta con *Saltar*.
 3. Si sale *Cuenta de cobro*, elige la cuenta; luego, en *Método de pago*, toca *Tarjeta*.
 4. Si sale *Seleccione su promocion*, toca *Pago directo*, o *Meses sin intereses* y elige los meses.
 5. Cuando diga *Acerca o inserta la tarjeta*, el cliente acerca o inserta su tarjeta. Si pide *Ingrese su PIN*, el cliente lo teclea en la terminal.
-6. Cuando el cobro pasa, se ve el recibo: toca *Nuevo Pago* para el siguiente cobro.
+6. Cuando el cobro pasa, se ve el recibo: toca *Nuevo Pago* para el siguiente cobro. Si sale «¿Cómo te atendimos?», el cliente puede calificar de 1 a 5 estrellas (desde la versión 2.25.4); es opcional y no detiene nada.
 
 ## Problemas frecuentes
 

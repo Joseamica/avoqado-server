@@ -14,6 +14,7 @@ keywords:
   - el cliente no ve su total
   - el cliente elige la propina
   - calificación en la pantalla del cliente
+  - no salen las estrellas
   - algo más en la pantalla
   - pantalla del cliente no detectada
   - no le llegó el código
@@ -32,7 +33,7 @@ Sirve cuando la computadora tiene un segundo monitor para el cliente. En reposo 
 
 1. En *Más*, toca *Ajustes* y luego *Pantalla del cliente* (dice «Detectada» o «No detectada»). Si tu POS ya tiene la pantalla de Ajustes nueva (con buscador), está en *Hardware y aparatos* y también directo en *Más*.
 2. Prende «El cliente elige propina y calificación» sólo si el cliente alcanza a tocar la segunda pantalla: el cajero ve una espera mientras el cliente decide.
-3. Si ese cobro pide calificación o propina (según los ajustes del negocio), el cliente ve «¿Cómo estuvo tu experiencia?» (1 a 5 estrellas) y «¿Deseas dejar propina?», con porcentajes y *Sin propina*.
+3. Si ese cobro pide propina, el cliente ve «¿Deseas dejar propina?», con porcentajes y *Sin propina*. Si pide calificación, ve 5 estrellas: ya pagado, junto a su ticket (desde la 2.25.88), o antes de cobrar.
 4. Si el negocio tiene sugerencias al cobrar, el cliente ve «¿Algo más?»: toca *Agregar* para sumar el producto o *No, gracias*.
 5. Con «Invertir pantallas», el cliente ve la pantalla grande y el cajero trabaja en la chica, si el equipo lo permite.
 
@@ -41,7 +42,8 @@ Sirve cuando la computadora tiene un segundo monitor para el cliente. En reposo 
 - Si dice «No se detecta una segunda pantalla en este equipo.», los interruptores salen apagados: conecta el segundo monitor y vuelve a abrir *Pantalla del cliente*.
 - Si «Invertir pantallas» dice «Termina la venta en curso para poder cambiar de pantalla.», cobra o guarda la venta y vuelve a intentar.
 - Las sugerencias de «¿Algo más?» se configuran en el panel, en *Promociones* › *Sugerencias al cobrar*.
-- Prender la segunda pantalla no prende la propina ni la calificación: si el negocio no las pide en ese cobro, no salen.
+- Prender la segunda pantalla no prende la propina ni la calificación: si el negocio no las pide en ese cobro, no salen. *Pedir calificación* se prende en *Más* › *Ajustes*. Sin segundo monitor no se piden estrellas.
+- Antes de la 2.25.88 las estrellas salían antes de cobrar y el cajero esperaba. Desde esa versión salen ya pagado, con 5 se invita al cliente a Google (si el negocio puso su liga) y con 1 a 3 se le pregunta qué mejorar. Una venta sin internet no las pide.
 - «Kiosco de llegadas» (antes de la versión 2.25.86, «Kiosco de check-in») cambia la pantalla del cliente para que cada quien registre su llegada a su clase. Desde la versión que trae el código: la alumna toca su nombre y teclea el código de 2 dígitos que le llega por WhatsApp y por correo («Te mandamos un código al WhatsApp que termina en NN y a tu correo»). Tiene 3 intentos («Te quedan N intentos»). Si lo acierta, ve «¡Listo, Sofía! Cama 4»; si ya había llegado, «Ya habías registrado tu llegada». De la 2.25.47 a la 2.25.63 se registraba con un QR; antes, tocando su nombre en una lista.
 - Si a la alumna no le llega el código, no hay internet («Sin conexión: no podemos mandarte el código. Pide que te registren en el mostrador») o se le acaban los intentos («Ya no quedan intentos. Pide que te registren en el mostrador»), la gerente la registra desde el POS. Si pide el código más de 3 veces, la pantalla le deja teclear el que ya le llegó: «Ya pediste el código 3 veces. Si te llegó, escríbelo aquí o pide que te registren en el mostrador». La coach no marca llegadas de alumnas en el kiosco.
 - Desde la 2.25.65: la coach checa su propia entrada y salida en el kiosco: toca *Coach*, escribe su PIN y toca *Registrar* (guía «Checar entrada y salida de la coach en el kiosco de llegadas»).
