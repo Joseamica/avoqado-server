@@ -318,8 +318,12 @@ describe('lo que otros escriben después no deshace la corrección', () => {
     expect((await leer(e.id)).breaks[0].endTime).toEqual(cdmx('17:15'))
   })
 
-  it('🔴 el cierre de olvidadas ya había leído el descanso viejo y el gerente lo corrige: no guarda las horas viejas', async () => {
+  it('🔴 el cierre de olvidadas ya había leído el descanso viejo y el gerente lo corrige: la cierra ahí mismo, con lo corregido', async () => {
     const ayer = '2026-12-14'
+    const sv = await prisma.staffVenue.findFirstOrThrow({ where: { staffId: m.ana, venueId: m.venueId }, select: { id: true } })
+    const dia = { enabled: true, ranges: [{ open: '09:00', close: '18:00' }] }
+    const weekly = Object.fromEntries(['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'].map(d => [d, dia]))
+    await prisma.staffWorkSchedule.create({ data: { staffVenueId: sv.id, venueId: m.venueId, weekly } })
     const e = await jornada([], {
       clockInTime: cdmx('09:00', ayer),
       clockOutTime: null,
@@ -339,9 +343,10 @@ describe('lo que otros escriben después no deshace la corrección', () => {
         },
         $transaction: (f: never) => prisma.$transaction(f),
       } as never)
-    expect(await cierre(() => corregir(e, [cdmx('14:00', ayer), cdmx('14:30', ayer)]))).toEqual({ cerradas: 0, errores: 0 })
-    expect((await leer(e.id)).clockOutTime).toBeNull()
-    expect(await cierre(async () => null)).toEqual({ cerradas: 1, errores: 0 }) // la siguiente pasada la cierra con lo corregido
+    // Si la dejara abierta, la TPV la cerraría con la hora de ahora como una salida normal (Codex r2 #1).
+    expect(await cierre(() => corregir(e, [cdmx('14:00', ayer), cdmx('14:30', ayer)]))).toEqual({ cerradas: 1, errores: 0 })
+    const quedo = await leer(e.id)
+    expect([Number(quedo.totalHours), quedo.breakMinutes, quedo.salidaOlvidada]).toEqual([8.5, 30, true])
   })
 
   it('🔴 la salida automática del negocio y la corrección en el mismo instante: gane quien gane, las horas cuadran con los descansos', async () => {

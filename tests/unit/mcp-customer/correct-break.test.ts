@@ -84,12 +84,13 @@ it('quitar manda null; y con horas a la vez, o sin decir nada, no se adivina', a
   expect(mockCorregir).toHaveBeenCalledTimes(1)
 })
 
-it('🔴 lo que se confirma es lo que se enseñó: con otra hora, o quitarlo, se enseña otra vez', async () => {
+it('🔴 lo que se confirma es lo que se enseñó: con otra hora, otro motivo, o quitarlo, se enseña otra vez', async () => {
   const pide = montar()
   const { preview } = await pide(pedido)
   for (const otro of [
     { ...pedido, end: '2026-12-15T14:45' },
     { ...pedido, end: undefined, remove: true },
+    { ...pedido, reason: 'Lo marcó por error' },
   ]) {
     const r = await pide({ ...otro, confirm: true, revision: preview.revision })
     expect(r).toMatchObject({ requiresConfirmation: true })

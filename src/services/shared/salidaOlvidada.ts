@@ -417,8 +417,8 @@ async function cerrarSiOlvidada(db: Db, e: EntradaAbierta, ahora: Date, disparad
     : `${NOTA_SALIDA_OLVIDADA}: no marcó salida y no tiene horario ese día; quedó en 0 horas hasta que el gerente la corrija.`
 
   const { count } = await db.timeEntry.updateMany({
-    // También el estado leído (Codex r2 #12): un descanso que empezó después de leer cambia el estado y se relee después. Y la nota:
-    // al corregir un descanso ya terminado el gerente no cambia el estado, pero siempre deja la suya (hz:47a60776:D8).
+    // También el estado leído (Codex r2 #12): un descanso que empezó después de leer lo cambia. Y la nota: al corregir un descanso ya
+    // terminado el gerente no cambia el estado, pero siempre deja la suya (hz:47a60776:D8).
     where: { id: e.id, clockOutTime: null, status: e.status, notes: e.notes },
     data: {
       clockOutTime: salida,
@@ -431,7 +431,12 @@ async function cerrarSiOlvidada(db: Db, e: EntradaAbierta, ahora: Date, disparad
       autoClockOutNote: nota,
     },
   })
-  if (count !== 1) return null // una salida real ganó la carrera: es suya
+  if (count !== 1) {
+    // Alguien la tocó después de leerla. Cerrada: una salida real ganó la carrera y es suya. Si sigue abierta, se cierra aquí mismo con
+    // lo de ahora: dejarla abierta haría que quien venía a marcar su salida la cerrara con la hora de hoy, sin «revisar».
+    const deAhora = await db.timeEntry.findFirst({ where: { id: e.id, clockOutTime: null, status: ABIERTA }, select: ENTRADA_SELECT })
+    return deAhora ? cerrarSiOlvidada(db, deAhora, ahora, disparador) : null
+  }
   for (const b of descansos) {
     if (b.abierto) await db.timeEntryBreak.updateMany({ where: { id: b.id, endTime: null }, data: { endTime: b.fin } })
   }

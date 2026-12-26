@@ -432,7 +432,7 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
         .string()
         .optional()
         .describe(
-          'The revision shown in the preview, required with confirm:true. If the break changed meanwhile, nothing is written; with other times than the previewed ones you get a new preview',
+          'The revision shown in the preview, required with confirm:true. If the break changed meanwhile, nothing is written; with anything different from what was previewed (times, remove or reason) you get a new preview',
         ),
     },
     async ({ venueId, timeEntryId, breakId, start, end, remove, reason, confirm, revision }) => {
@@ -463,8 +463,8 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
       const fin = end ? horas.fechas[horas.fechas.length - 1].toJSDate() : b.endTime
       if (!remove && !fin) return text({ ok: false, error: 'Ese descanso sigue sin terminar: di a qué hora terminó (end).' })
 
-      // La versión que se enseñó y lo que se pidió: confirmar otra hora, o quitarlo, con la vista de otra cosa la enseña otra vez.
-      const pedido = remove ? 'quitar' : `${start ?? ''}/${end ?? ''}`
+      // La versión que se enseñó y la huella de lo que se pidió: confirmar otra hora, otro motivo, o quitarlo, la enseña otra vez.
+      const pedido = operationHash({ breakId, remove: remove === true, start, end, reason })
       const vista = `${b.updatedAt.toISOString()}|${pedido}`
       // Se escribe contra lo que se confirmó, no contra lo de ahora: el servicio dice si ya estaba hecho o si cambió.
       const [version, aprobado] = (revision ?? '').split('|')
