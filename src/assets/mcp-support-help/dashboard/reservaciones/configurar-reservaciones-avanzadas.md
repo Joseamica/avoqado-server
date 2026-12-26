@@ -94,7 +94,7 @@ Aplica a restaurantes, bares y cafeterías que no ofrecen servicios, clases ni e
 - **Sin mesas y sin un máximo:** tu página no recibe reservas de mesa y al cliente le sale «Este negocio no recibe reservas en línea por ahora.» (o «No hay servicios disponibles»). Da de alta tus mesas o elige un **Máximo por horario**.
 - **Cuánto dura una mesa:** 2 horas hasta 4 personas, 2 horas y media hasta 6 y 3 horas de 7 en adelante. Si prefieres un tiempo fijo, elígelo en **Duración de la mesa** (**Reservaciones > Ajustes > General**); si no la ves, todavía no está disponible en tu panel: sale en una de las próximas actualizaciones. Con tu página prendida, las mesas libres que ve tu equipo se cuentan igual.
 - **Hasta qué hora se puede llegar:** hasta una hora antes de que cierres ese día.
-- **Quien llega sin reservar:** tu página sabe que esa mesa está ocupada si abres su cuenta en el punto de venta en cuanto se siente. Si no abres cuentas por mesa, sube **Aviso mínimo** a 2 horas.
+- **Quien llega sin reservar:** tu página y la lista de mesas libres de tu calendario saben que esa mesa está ocupada si abres su cuenta en el punto de venta en cuanto se siente. Si no abres cuentas por mesa, sube **Aviso mínimo** a 2 horas.
 - **Grupos grandes:** en línea sólo caben grupos hasta tu mesa más grande. Si juntas mesas, apúntalos tú desde el Dashboard o el punto de venta.
 - **Tu equipo sí puede apuntar de más:** al crear la reservación en el Dashboard, escribe la hora aunque no salga en **Horarios disponibles** y toca **Guardar así**.
 
