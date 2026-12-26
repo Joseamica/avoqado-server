@@ -241,6 +241,15 @@ export async function transferVenue(req: Request, res: Response, next: NextFunct
         })
 
         // 6. Ensure each staff member has a StaffOrganization in the target org
+        // Quien ya se había ido vuelve como miembro, igual que quien llega por primera vez: su rol de antes le abriría todas las sucursales.
+        await tx.staffOrganization.updateMany({
+          where: {
+            staffId: { in: staffIds },
+            organizationId: targetOrganizationId,
+            OR: [{ isActive: false }, { leftAt: { not: null } }],
+          },
+          data: { role: 'MEMBER' },
+        })
         for (const staffId of staffIds) {
           await tx.staffOrganization.upsert({
             where: {
@@ -258,6 +267,7 @@ export async function transferVenue(req: Request, res: Response, next: NextFunct
             },
             update: {
               isActive: true,
+              leftAt: null,
             },
           })
         }

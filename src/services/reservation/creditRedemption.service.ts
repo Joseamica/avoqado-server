@@ -172,7 +172,7 @@ export async function requireSessionCustomerForCredits(
   }
   const customer = await tx.customer.findFirst({ where: { id: input.sessionCustomerId, venueId: input.venueId }, select: { id: true } })
   if (!customer) {
-    throw new BadRequestError('No se encontro el cliente para canjear creditos')
+    throw new BadRequestError('No se encontró el cliente para canjear créditos')
   }
   return customer
 }
@@ -200,16 +200,16 @@ const TEXTOS: Record<
   }
 > = {
   CLASE: {
-    sinSaldo: () => 'Balance de credito no encontrado',
-    otroProducto: 'El credito no corresponde al producto de esta clase',
-    noAlcanza: (d, n) => `No tienes suficientes creditos. Disponibles: ${d}, necesarios: ${n}. Compra mas creditos para continuar.`,
+    sinSaldo: () => 'Balance de crédito no encontrado',
+    otroProducto: 'El crédito no corresponde al producto de esta clase',
+    noAlcanza: (d, n) => `No tienes suficientes créditos. Disponibles: ${d}, necesarios: ${n}. Compra más créditos para continuar.`,
     reason: n => `Reserva de ${n} lugares`,
   },
   CITA: {
-    sinSaldo: id => `Balance de credito no encontrado: ${id}`,
-    otroProducto: 'El credito no corresponde a los servicios reservados',
-    noAlcanza: (d, n) => `No tienes suficientes creditos. Disponibles: ${d}, necesarios: ${n}.`,
-    reason: n => `Reserva de ${n} creditos`,
+    sinSaldo: id => `Balance de crédito no encontrado: ${id}`,
+    otroProducto: 'El crédito no corresponde a los servicios reservados',
+    noAlcanza: (d, n) => `No tienes suficientes créditos. Disponibles: ${d}, necesarios: ${n}.`,
+    reason: n => `Reserva de ${n} créditos`,
   },
 }
 
@@ -372,13 +372,13 @@ export async function redeemCreditsForReservation(
     })
     const validarCompra = () => {
       if (!purchase || purchase.customerId !== customer.id) {
-        throw new BadRequestError('Credito no valido para este cliente')
+        throw new BadRequestError('Crédito no válido para este cliente')
       }
       if (purchase.status !== CreditPurchaseStatus.ACTIVE) {
-        throw new BadRequestError('Los creditos ya no estan activos')
+        throw new BadRequestError('Los créditos ya no están activos')
       }
       if (purchase.expiresAt && purchase.expiresAt < new Date() && !(args.recanjeDeUnCambio && !balance.unlimited)) {
-        throw new BadRequestError('Los creditos han expirado')
+        throw new BadRequestError('Los créditos han expirado')
       }
     }
 

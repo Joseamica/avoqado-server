@@ -37,7 +37,7 @@ describe('classBooking.service', () => {
   // nuevo
   it('lockClassSession usa por default el mensaje del widget y respeta el del llamador', async () => {
     tx.$queryRaw.mockResolvedValueOnce([])
-    await expect(lockClassSession(tx, 'v1', 's-otro')).rejects.toThrow('Sesion de clase no encontrada')
+    await expect(lockClassSession(tx, 'v1', 's-otro')).rejects.toThrow('Sesión de clase no encontrada')
     tx.$queryRaw.mockResolvedValueOnce([])
     await expect(lockClassSession(tx, 'v1', 's-otro', 'Sesión no encontrada')).rejects.toThrow('Sesión no encontrada')
   })

@@ -324,8 +324,9 @@ export const publicCheckoutSchema = z.object({
       // D655: opcional. Con sesión la compra va por el id de la clienta (quien entró con Google no tiene teléfono);
       // sin sesión, el controlador (`createCheckout`) lo sigue exigiendo.
       phone: z.string().trim().optional(),
-      successUrl: z.string().url('URL de éxito inválida'),
-      cancelUrl: z.string().url('URL de cancelación inválida'),
+      // hz:0f02ba7c:D10: como al reservar, una dirección que no sirve se ignora (`buildPackCheckoutReturnUrls`): nunca impide la compra.
+      successUrl: z.unknown(),
+      cancelUrl: z.unknown(),
       // hz:cc60a312:D1: opcional; la clase para la que se compra, para cotejar su hora actual.
       paraLaClase: z.string().min(1, 'Clase inválida').max(64, 'Clase inválida').optional(),
       // hz:79185340:D6: lo que la página enseñó; el servidor lo coteja como el kiosco.

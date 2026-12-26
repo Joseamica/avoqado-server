@@ -1801,20 +1801,19 @@ describe('T-F7 to T-F13: what the judge says is missing, by line number, sends t
       intro: null,
       steps: [
         {
-          text: 'Abre el *Dashboard* y ubica el selector de sucursal.',
+          text: 'Toca el nombre de la sucursal, arriba del menú.',
           guideId: 'dashboard/inicio/cambiar-sucursal',
-          quote: 'Abre el Dashboard y ubica el selector de sucursal.',
-        },
-        { text: 'Haz clic en el local activo.', guideId: 'dashboard/inicio/cambiar-sucursal', quote: 'Haz clic en el local activo.' },
-        {
-          text: 'Elige la sucursal Norte.',
-          guideId: 'dashboard/inicio/cambiar-sucursal',
-          quote: 'Elige la sucursal que quieres consultar.',
+          quote: 'Toca el nombre de la sucursal, arriba del menú.',
         },
         {
-          text: 'Espera a que el Dashboard recargue datos.',
+          text: 'Busca la sucursal Norte por nombre o ciudad, o elígela de la lista.',
           guideId: 'dashboard/inicio/cambiar-sucursal',
-          quote: 'Espera a que el Dashboard recargue datos.',
+          quote: 'Búscala por nombre o ciudad, o elígela de la lista.',
+        },
+        {
+          text: 'Tócala. Te quedas en la misma sección, con los datos de la sucursal que elegiste.',
+          guideId: 'dashboard/inicio/cambiar-sucursal',
+          quote: 'Tócala. Te quedas en la misma sección, con los datos de la sucursal que elegiste.',
         },
       ],
     },
@@ -1860,7 +1859,7 @@ describe('T-F7 to T-F13: what the judge says is missing, by line number, sends t
       'Reservaciones es para los negocios que tienen incluida esa función.',
       'Si después de tocar *Agregar a Lista* sale cualquier error, incluidos los dos de arriba, no lo agregues otra vez: pudo quedar anotado en un primer intento.',
     ],
-    c63: ['Si no ves una sucursal, tu usuario no está asignado o el local no está disponible para tu cuenta.'],
+    c63: ['**No veo una sucursal:** tu usuario no está asignado a ella.'],
     c65: [
       'Si al tocar *Finalizar* sale cualquier otro «Error», no lo vuelvas a crear ni le pidas a otra persona que lo cree: pudo quedar creado aunque saliera el error.',
     ],

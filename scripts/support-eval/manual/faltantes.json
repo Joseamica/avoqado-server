@@ -491,7 +491,6 @@
     "dashboard ruta:/setup: sin página",
     "dashboard ruta:/signup: sin página",
     "dashboard ruta:/venues/:slug/receipts/:receiptId: sin página",
-    "dashboard ruta:venue/asistencia: sin página",
     "dashboard ruta:venue/bancos/beneficiarios: sin página",
     "dashboard ruta:venue/bancos/movimientos: sin página",
     "dashboard ruta:venue/bancos/reportes: sin página",

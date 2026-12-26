@@ -7,7 +7,7 @@ task: ver-turnos-de-caja
 requiredPermissions:
   - shifts:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: 152d895b45f752d57ebc0d25656cb698422e66aa
+sourceRef: 0527d65c4617a431ce99fbdb47da3ab7226070dd
 keywords:
   - ver turnos
   - corte de caja
@@ -26,5 +26,5 @@ keywords:
 
 1. En *Ventas* › *Cortes de caja*, revisa la lista: cada corte dice si está *Abierto* o *Cerrado*, su *Apertura*, su *Cierre* y su *Total*.
 2. Toca un corte para abrir su detalle.
-3. Arriba están *Subtotal*, *Propinas*, *Pagos*, *Ordenes* y *Ticket Promedio*. Abajo, *Formas de pago*, *Ventas por Empleado*, *Ordenes*, *Productos Vendidos* y *Pagos*.
+3. Arriba están *Subtotal*, *Propinas*, *Pagos*, *Cuentas* y *Ticket Promedio*. Abajo, *Formas de pago*, *Ventas por Empleado*, *Cuentas*, *Productos Vendidos* y *Pagos*.
 4. En un corte cerrado puede salir también *Conteo de efectivo*: dice *Sin diferencia*, *Faltante*, *Sobrante* o *Sin conteo*.

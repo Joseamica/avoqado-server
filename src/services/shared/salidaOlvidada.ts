@@ -41,6 +41,14 @@ import { retry, shouldRetryDbConnectionError } from '../../utils/retry'
 import { BUSINESS_DAY_START_HOUR } from './cashDrawerAutoClose'
 import { tomarCandadoDeEntrada } from '../tpv/candadoDeEntrada'
 
+/**
+ * Para buscar las checadas que ESTORBAN a otra: una agregada a mano y rechazada ya no cuenta, así que no impide guardar la que la
+ * persona sí marcó. Una marcada y rechazada sí estorba: «Deshacer» no revisa que se encime con otra marcada.
+ */
+export const SIN_AGREGADAS_RECHAZADAS = {
+  NOT: { agregadaAMano: true, validationStatus: 'REJECTED' },
+} satisfies Prisma.TimeEntryWhereInput
+
 /** Un turno nunca se da por olvidado antes de estas horas desde su entrada (turnos nocturnos que cruzan el corte). */
 export const HORAS_MINIMAS = 12
 /** Con hora de corte propia: entrar a menos de esto del corte cuenta para el corte del día siguiente. */
@@ -653,7 +661,13 @@ export async function corregirSalidaOlvidada(params: {
       )
     }
     const siguiente = await tx.timeEntry.findFirst({
-      where: { staffId: e.staffId, id: { not: e.id }, clockInTime: { gt: e.clockInTime, lt: salida } },
+      where: {
+        staffId: e.staffId,
+        id: { not: e.id },
+        clockInTime: { gt: e.clockInTime, lt: salida },
+        // La agregada a mano que se rechazó no estorba: `asegurarQueNoSeReemplazo` no la deja volver encima de ésta.
+        ...SIN_AGREGADAS_RECHAZADAS,
+      },
       select: { id: true },
     })
     if (siguiente) throw new ConflictError('Esa salida cae después de su siguiente entrada.', 'SALIDA_SE_ENCIMA')

@@ -399,6 +399,21 @@ export const FEATURE_CATALOG: readonly FeatureCatalogEntry[] = Object.freeze(
         },
       },
       {
+        id: 'BASE_MULTIVENUEVIEW',
+        featureCode: null,
+        name: 'Todas tus sucursales juntas',
+        description: 'Mira en una sola pantalla las ventas de todas tus sucursales.',
+        category: 'money',
+        minimumTier: 'FREE',
+        offering: 'INCLUDED',
+        requirement: null,
+        names: {
+          es: 'Todas tus sucursales juntas',
+          en: 'All your locations together',
+          fr: 'Tous vos établissements réunis',
+        },
+      },
+      {
         id: 'CASH_RECONCILIATION',
         featureCode: 'CASH_RECONCILIATION',
         name: 'Conteo de efectivo en cada corte',

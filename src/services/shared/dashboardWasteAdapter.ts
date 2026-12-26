@@ -43,6 +43,8 @@ export interface DashboardWasteInput {
   supplier?: string
   reasonCode?: WasteReasonCode
   idempotencyKey?: string
+  /** «¿Es otro?» (`esOtroAjuste.ts`): lo que la ventana ya enseñó. */
+  lastSeenMovementId?: string | null
 }
 
 /**
@@ -146,6 +148,7 @@ export async function adaptDashboardWaste(
       supplier: input.supplier,
       idempotencyKey,
       source: 'DASHBOARD',
+      lastSeenMovementId: input.lastSeenMovementId,
     },
     async (tx, waste): Promise<DashboardWasteResult<RawMaterial | Inventory>> => ({
       waste,

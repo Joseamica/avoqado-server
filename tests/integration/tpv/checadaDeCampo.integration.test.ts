@@ -152,6 +152,39 @@ describe('POST /tpv/campo/venues/:venueId/checadas/*', () => {
     })
   })
 
+  // hz:47a60776:D3 · la gerente la agregó a mano, alguien la rechazó, y luego sube la que la persona sí marcó sin internet.
+  it('🔴 una agregada a mano y RECHAZADA no estorba a la entrada ni a la salida que suben tarde; pendiente, sí', async () => {
+    const aMano = await prisma.timeEntry.create({
+      data: {
+        ...{ staffId: promotorId, venueId, clockInTime: a(1), clockOutTime: a(3), status: 'CLOCKED_OUT', totalHours: 2 },
+        ...{ agregadaAMano: true, validationStatus: 'PENDING' },
+      },
+    })
+    const entrada = { llave: randomUUID(), ocurrioAt: a(0).toISOString() }
+    const revisar = (id: string, validationStatus: 'PENDING' | 'REJECTED') =>
+      prisma.timeEntry.update({ where: { id }, data: { validationStatus } })
+    expect((await checar('entrada', entrada)).body.code).toBe('ENTRADA_SE_ENCIMA')
+
+    await revisar(aMano.id, 'REJECTED')
+    const res = await checar('entrada', entrada)
+    expect(res.status).toBe(201)
+
+    const salida = { llave: randomUUID(), timeEntryId: res.body.timeEntryId, ocurrioAt: a(8).toISOString() }
+    await revisar(aMano.id, 'PENDING')
+    expect((await checar('salida', salida)).body.code).toBe('SALIDA_SE_ENCIMA')
+    await revisar(aMano.id, 'REJECTED')
+    expect((await checar('salida', salida)).body).toMatchObject({ totalHours: 8 })
+
+    // La que marcó la persona sigue estorbando aun rechazada: «Deshacer» no revisa que se encime con otra marcada.
+    await prisma.timeEntry.create({
+      data: {
+        ...{ staffId: promotorId, venueId, clockInTime: a(10), clockOutTime: a(12), status: 'CLOCKED_OUT', totalHours: 2 },
+        ...{ validationStatus: 'REJECTED' },
+      },
+    })
+    expect((await checar('entrada', { llave: randomUUID(), ocurrioAt: a(9).toISOString() })).body.code).toBe('ENTRADA_SE_ENCIMA')
+  })
+
   it('una entrada guardada sin señal que cae dentro de un turno ya cerrado (PAX) → 409 ENTRADA_SE_ENCIMA con los datos del turno al mismo nivel', async () => {
     const pax = await prisma.timeEntry.create({
       data: { staffId: promotorId, venueId: otraSucursalId, clockInTime: a(0), clockOutTime: a(8), status: 'CLOCKED_OUT', totalHours: 8 },

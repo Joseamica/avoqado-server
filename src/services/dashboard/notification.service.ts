@@ -491,8 +491,10 @@ export async function sendLowStockAlertNotification(
         type: notificationType,
         title,
         message,
+        // Con «/»: las apps del POS sólo así abren Inventario; el DASHBOARD la pone en la sucursal del aviso (hz:dffff673:D2).
         actionUrl: `/inventory/raw-materials?highlight=${rawMaterialId}`,
-        actionLabel: 'Gestionar Inventario',
+        emailActionUrl: ligaCompleta(`/venues/${venue.slug}/inventory/raw-materials?highlight=${rawMaterialId}`),
+        actionLabel: 'Gestionar inventario',
         entityType: 'RawMaterial',
         entityId: rawMaterialId,
         metadata: {

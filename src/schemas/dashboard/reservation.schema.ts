@@ -66,7 +66,7 @@ export const localDateStringSchema = z
     const [year, month, day] = value.split('-').map(Number)
     const parsed = new Date(Date.UTC(year, month - 1, day))
     return parsed.getUTCFullYear() === year && parsed.getUTCMonth() === month - 1 && parsed.getUTCDate() === day
-  }, 'Fecha invalida')
+  }, 'Fecha inválida')
 
 export const staffScheduleExceptionSchema = z
   .object(
@@ -163,7 +163,7 @@ export const getReservationsQuerySchema = z.object({
       const valid = ['PENDING', 'CONFIRMED', 'CHECKED_IN', 'COMPLETED', 'CANCELLED', 'NO_SHOW']
       for (const v of values) {
         if (!valid.includes(v)) {
-          ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Estado invalido: ${v}` })
+          ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Estado inválido: ${v}` })
           return z.NEVER
         }
       }
@@ -403,6 +403,12 @@ const fechaHoraDeReagendar = (requerido: string) =>
 // hz:ea4f509b:D2 (Codex r5 #6): la hora de la clase nueva que enseñó la pantalla al elegirla. Si la movieron, 409 CLASS_TIME_CHANGED.
 // Opcional: las pantallas ya publicadas no la mandan.
 const horaDeLaClaseVista = z.string().datetime({ offset: true, message: 'La hora de la clase no es válida' }).optional()
+
+// hz:0e9fdf20:D4: la hora de la cita que enseñaba la pantalla (la que mandó el SERVIDOR, tal cual) cuando una persona dijo qué se hace con su
+// depósito. La lee el controlador, no la ruta: cancelar y «No se presentó» aceptan cualquier cuerpo.
+export const horaDeLaCitaVista = z
+  .string({ invalid_type_error: 'La hora de la cita no es válida' })
+  .datetime({ offset: true, message: 'La hora de la cita no es válida' })
 
 // hz:ea4f509b:D2 (dirección B, 7-dic): la llave de ESTE cambio de clase. La pantalla manda una por cambio y la repite sólo al reintentar.
 // Opcional: las pantallas ya publicadas no la mandan.

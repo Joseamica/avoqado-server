@@ -180,6 +180,17 @@ describe('vencerPuntosDelNegocio', () => {
     expect(prismaMock.loyaltyConfig.updateMany).not.toHaveBeenCalled()
   })
 
+  it('sin el plan borra el reloj: al volver a contratar, los puntos no vencen de golpe (hz:39ee10e9:D2)', async () => {
+    ;(venueHasFeatureAccess as jest.Mock).mockResolvedValue(false)
+    prismaMock.loyaltyConfig.findUnique.mockResolvedValue({
+      active: true,
+      pointsExpireDays: 30,
+      pointsExpireSince: new Date('2026-01-01T00:00:00Z'),
+    } as any)
+    await vencerPuntosDelNegocio('v1')
+    expect(prismaMock.loyaltyConfig.updateMany).toHaveBeenCalledWith({ where: { venueId: 'v1' }, data: { pointsExpireSince: null } })
+  })
+
   it('mientras el ancla no pase el límite (los primeros N días), no busca candidatos', async () => {
     prismaMock.loyaltyConfig.findUnique.mockResolvedValue({
       active: true,

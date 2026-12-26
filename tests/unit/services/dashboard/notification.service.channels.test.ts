@@ -4,7 +4,7 @@
  * Bug F (2026-05-27) — `KYC_APPROVED` notifications stored only `[IN_APP]` because the default preference object overrode the
  * caller's requested EMAIL channel. (El correo interno de documentos vive en `kycReview.avisos.test.ts` desde hz:7ec64f51:D6.)
  */
-import { NotificationType, NotificationChannel, NotificationPriority } from '@prisma/client'
+import { AlertType, NotificationType, NotificationChannel, NotificationPriority } from '@prisma/client'
 
 // --- Mocks (must run before importing the SUT) ------------------------------
 
@@ -36,6 +36,9 @@ jest.mock('../../../../src/utils/prismaClient', () => ({
     notificationPreference: { findUnique: jest.fn() },
     notification: { create: jest.fn(), update: jest.fn() },
     staff: { findUnique: jest.fn() },
+    staffVenue: { findMany: jest.fn() },
+    rawMaterial: { findUnique: jest.fn() },
+    venue: { findUnique: jest.fn() },
   },
 }))
 
@@ -43,7 +46,11 @@ jest.mock('../../../../src/utils/prismaClient', () => ({
 
 import prisma from '../../../../src/utils/prismaClient'
 import * as resendService from '../../../../src/services/resend.service'
-import { getNotificationPreferences, sendNotification } from '../../../../src/services/dashboard/notification.service'
+import {
+  getNotificationPreferences,
+  sendLowStockAlertNotification,
+  sendNotification,
+} from '../../../../src/services/dashboard/notification.service'
 
 const prismaMock = prisma as any
 const resendMock = resendService as jest.Mocked<typeof resendService>
@@ -203,5 +210,24 @@ describe('el botón del correo', () => {
     })
     expect(resendMock.sendNotificationEmail.mock.calls[0][4]).toBe(liga)
     expect(JSON.stringify([prismaMock.notification.create.mock.calls, prismaMock.notification.update.mock.calls])).not.toContain('token=')
+  })
+})
+
+describe('sendLowStockAlertNotification — a dónde lleva (hz:dffff673:D2)', () => {
+  it('la campana conserva la «/» (las apps del POS sólo la entienden así) y el correo abre la sucursal', async () => {
+    prismaMock.notificationPreference.findUnique.mockResolvedValue(null)
+    prismaMock.rawMaterial.findUnique.mockResolvedValue({ id: 'rm-1', name: 'Leche', sku: 'L1', category: 'DAIRY' })
+    prismaMock.staffVenue.findMany.mockResolvedValue([{ staffId: 'staff-1' }])
+    prismaMock.venue.findUnique.mockResolvedValue({ slug: 'luna' })
+
+    await sendLowStockAlertNotification('venue-1', 'rm-1', AlertType.LOW_STOCK, 2, 'L', 5)
+
+    expect(prismaMock.notification.create.mock.calls[0][0].data).toMatchObject({
+      actionUrl: '/inventory/raw-materials?highlight=rm-1',
+      actionLabel: 'Gestionar inventario',
+    })
+    expect(resendMock.sendNotificationEmail.mock.calls[0][4]).toMatch(
+      /^https?:\/\/[^/]+\/venues\/luna\/inventory\/raw-materials\?highlight=rm-1$/,
+    )
   })
 })

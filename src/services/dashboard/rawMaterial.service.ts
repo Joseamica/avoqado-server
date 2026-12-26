@@ -1,5 +1,6 @@
 import { RawMaterial, RawMaterialMovementType, Prisma, Unit, UnitType, ModifierInventoryMode } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
+import logger from '../../config/logger'
 import prisma from '../../utils/prismaClient'
 import AppError, { BadRequestError, NotFoundError } from '../../errors/AppError'
 import { COSTO_MAYOR_A_CERO, CreateRawMaterialDto, UpdateRawMaterialDto, AdjustStockDto } from '../../schemas/dashboard/inventory.schema'
@@ -32,6 +33,8 @@ import {
 import { acquireRecipeCostGraphVenueLockV1, lockRecipeCostGraphsForRawMaterialUpdateV1 } from './recipe-cost-graph-lock'
 import type { PostingFence } from '../inventory/postingFence'
 import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
+import { anotarAjusteAMano } from '../inventory/esOtroAjuste'
+import { exigirLoQueSeVio } from '../inventory/loQueSeVio'
 import { centavos } from '../inventory/importeDelLote'
 import { modoDeLotesEnTx, repetirSiCambioElModo } from '../inventory/modoDeLotes'
 import { TOPE_DEL_IMPORTE_A_CENTAVOS, cantidadDelInventario, rechazarSiExcedeLaPrecision } from '../inventory/precisionDelInventario'
@@ -770,6 +773,7 @@ export async function reactivateRawMaterial(venueId: string, rawMaterialId: stri
  *
  * `regreso`: lo que regresa por un reembolso con «Reabastecer» (`restockItem`). Entra en un lote al costo con que salió por su
  * renglón (no al de hoy) y el movimiento queda ligado a la línea del vale CUSTOMER_RETURN: el costo de ventas sólo lo suma (D33).
+ * `null`: también lo regresó un reembolso, sin renglón. Sin él, es un ajuste a mano (`esOtroAjuste.ts`).
  */
 export function adjustStock(...a: Parameters<typeof ajustarUnaVez>): Promise<RawMaterial> {
   return repetirSiCambioElModo(() => ajustarUnaVez(...a))
@@ -780,11 +784,15 @@ async function ajustarUnaVez(
   rawMaterialId: string,
   data: AdjustStockDto,
   staffId?: string,
-  regreso?: RegresoDeReembolso,
+  regreso?: RegresoDeReembolso | null,
 ): Promise<RawMaterial> {
   const movementType = data.type as RawMaterialMovementType
   if (movementType === RawMaterialMovementType.TRANSFER_OUT || movementType === RawMaterialMovementType.TRANSFER_IN) {
     throw new AppError('Los movimientos de traslado solo pueden generarse desde el flujo de traslados entre sucursales', 400)
+  }
+  // Un «Uso» es costo de ventas (`cogs.service.ts`): si sumara existencia, lo borraría (hz:77bc0e80:D41, Codex código r1 #4).
+  if (movementType === RawMaterialMovementType.USAGE && data.quantity > 0) {
+    throw new AppError('«Uso» resta existencia: escribe la cantidad con signo menos. Para agregar, elige «Ajuste» o «Compra».', 400)
   }
   // Lotes con importe (hz:77bc0e80:D41): con este modo se revisan decimales y topes ANTES de abrir la transacción. La transacción (la
   // salida FIFO, o la entrada de abajo) lo compara con el suyo: si ya es otro, no escribe nada y se empieza de nuevo.
@@ -801,6 +809,8 @@ async function ajustarUnaVez(
   data = { ...data, quantity: cantidadDelInventario(revisar, data.quantity) }
 
   const previousStock = rawMaterial.currentStock
+  // Antes de «No alcanza»: si la existencia ya no es la que enseñaba el recuento, eso es lo que hay que decirle.
+  exigirLoQueSeVio(rawMaterial.name, previousStock, data.expectedStock)
   const newStock = previousStock.add(data.quantity)
 
   // Sólo un ajuste que QUITA puede dejar el saldo debajo de cero. Uno que agrega sobre un saldo ya negativo (D14: ventas
@@ -815,22 +825,43 @@ async function ajustarUnaVez(
 
   let updatedRawMaterial: RawMaterial
 
+  // En la transacción del ajuste: pregunta «¿Es otro?» y lo anota en la bitácora.
+  const anotar = async (tx: Prisma.TransactionClient) => {
+    if (regreso !== undefined) return
+    if (data.expectedStock !== undefined) {
+      const fila = await tx.rawMaterial.findUnique({ where: { id: rawMaterialId }, select: { currentStock: true } })
+      if (fila) exigirLoQueSeVio(rawMaterial.name, fila.currentStock, data.expectedStock)
+    }
+    await anotarAjusteAMano(tx, {
+      venueId,
+      staffId,
+      entity: 'RawMaterial',
+      entityId: rawMaterialId,
+      nombre: rawMaterial.name,
+      tipo: data.type,
+      cantidad: new Decimal(data.quantity),
+      visto: data.lastSeenMovementId,
+    })
+  }
+
   // Handle stock deductions using FIFO
   if (data.quantity < 0) {
     const deductionAmount = Math.abs(data.quantity)
 
     // Use FIFO to deduct from oldest batches
-    await deductStockFIFO(venueId, rawMaterialId, deductionAmount, data.type, {
+    const salidas = await deductStockFIFO(venueId, rawMaterialId, deductionAmount, data.type, {
       reason: data.reason,
       reference: data.reference,
       createdBy: staffId,
       alRevisar: revisar,
+      antes: anotar,
     })
-
-    // Fetch updated raw material
-    updatedRawMaterial = (await prisma.rawMaterial.findUnique({
-      where: { id: rawMaterialId },
-    }))!
+    // La salida ya quedó guardada: si releer falla, se contesta con lo que ella dijo. Un 500 haría que la repitieran y saliera dos veces
+    // (hz:5b427945:D1, Codex código r1 #1).
+    updatedRawMaterial = (await prisma.rawMaterial.findUnique({ where: { id: rawMaterialId } }).catch(() => null)) ?? {
+      ...rawMaterial,
+      currentStock: salidas[salidas.length - 1].newStock,
+    }
   }
   // Handle stock additions by creating a new batch
   else if (data.quantity > 0) {
@@ -867,6 +898,7 @@ async function ajustarUnaVez(
         // renglón no acreditan dos veces (D33), ni dos regresos de la misma venta pasan de su fondo (E15/E16).
         // Y toda entrada, para leer abajo la ficha vigente.
         await leerSaldoConCandado(tx, venueId, rawMaterialId)
+        await anotar(tx)
         // La venta nueva tiene una sola autoridad, su fondo; la de antes de la carga sigue con la regla de hoy.
         const credito =
           ventaDelRegreso && loadedAt && (await claseDeLaVenta(tx, { venueId, orderId: ventaDelRegreso, loadedAt })) === 'NUEVA'
@@ -906,6 +938,7 @@ async function ajustarUnaVez(
               ficha.perishable && ficha.shelfLifeDays ? new Date(Date.now() + ficha.shelfLifeDays * 24 * 60 * 60 * 1000) : undefined,
             prendido,
             importe,
+            esRegreso: ventaDelRegreso !== null,
           },
           tx,
         )
@@ -921,7 +954,7 @@ async function ajustarUnaVez(
           where: { id: rawMaterialId },
           data: {
             currentStock: { increment: data.quantity },
-            lastCountAt: data.type === RawMaterialMovementType.COUNT ? new Date() : ficha.lastCountAt,
+            lastCountAt: data.type === RawMaterialMovementType.COUNT ? new Date() : undefined,
           },
         })
 
@@ -976,57 +1009,70 @@ async function ajustarUnaVez(
   }
   // Zero quantity adjustment (e.g., COUNT with no change)
   else {
-    updatedRawMaterial = await prisma.rawMaterial.update({
-      where: { id: rawMaterialId },
-      data: {
-        lastCountAt: data.type === RawMaterialMovementType.COUNT ? new Date() : rawMaterial.lastCountAt,
+    // Con la fila tomada, y todo o nada: un recuento rechazado porque la existencia cambió no deja puesta su fecha (hz:5b427945:D4).
+    updatedRawMaterial = await withDeadlockRetry(
+      async tx => {
+        await leerSaldoConCandado(tx, venueId, rawMaterialId)
+        await anotar(tx)
+        return tx.rawMaterial.update({
+          where: { id: rawMaterialId },
+          // `undefined` = no se toca: reescribir la que se leyó antes del candado borraba la de un conteo recién hecho (Codex código r3 #3).
+          data: { lastCountAt: data.type === RawMaterialMovementType.COUNT ? new Date() : undefined },
+        })
       },
-    })
+      { etiqueta: 'adjustStock' },
+    )
   }
 
-  logAction({
-    staffId,
-    venueId,
-    action: 'STOCK_ADJUSTED',
-    entity: 'RawMaterial',
-    entityId: rawMaterialId,
-    data: { name: rawMaterial.name, quantity: data.quantity, type: data.type },
-  })
-
-  // Check if we need to create a low stock alert
-  const finalStock = updatedRawMaterial.currentStock
-  if (finalStock.lessThanOrEqualTo(rawMaterial.reorderPoint)) {
-    const existingAlert = await prisma.lowStockAlert.findFirst({
-      where: {
-        rawMaterialId,
-        status: 'ACTIVE',
-      },
+  if (regreso !== undefined)
+    logAction({
+      staffId,
+      venueId,
+      action: 'STOCK_ADJUSTED',
+      entity: 'RawMaterial',
+      entityId: rawMaterialId,
+      data: { name: rawMaterial.name, quantity: data.quantity, type: data.type },
     })
 
-    if (!existingAlert) {
-      // En cero O EN NEGATIVO (D14: una venta por receta puede dejarlo debajo de cero) el insumo está agotado.
-      const alertType = finalStock.lessThanOrEqualTo(0) ? 'OUT_OF_STOCK' : 'LOW_STOCK'
-
-      await prisma.lowStockAlert.create({
-        data: {
-          venueId,
+  // El ajuste ya quedó guardado: si el aviso falla, contestar 500 haría que lo repitieran y entrara dos veces (hz:5b427945:D1).
+  try {
+    // Check if we need to create a low stock alert
+    const finalStock = updatedRawMaterial.currentStock
+    if (finalStock.lessThanOrEqualTo(rawMaterial.reorderPoint)) {
+      const existingAlert = await prisma.lowStockAlert.findFirst({
+        where: {
           rawMaterialId,
-          alertType,
-          threshold: rawMaterial.reorderPoint,
-          currentLevel: finalStock,
+          status: 'ACTIVE',
         },
       })
 
-      // Send notification
-      await sendLowStockAlertNotification(
-        venueId,
-        rawMaterialId,
-        alertType,
-        finalStock.toNumber(),
-        rawMaterial.unit,
-        rawMaterial.reorderPoint.toNumber(),
-      )
+      if (!existingAlert) {
+        // En cero O EN NEGATIVO (D14: una venta por receta puede dejarlo debajo de cero) el insumo está agotado.
+        const alertType = finalStock.lessThanOrEqualTo(0) ? 'OUT_OF_STOCK' : 'LOW_STOCK'
+
+        await prisma.lowStockAlert.create({
+          data: {
+            venueId,
+            rawMaterialId,
+            alertType,
+            threshold: rawMaterial.reorderPoint,
+            currentLevel: finalStock,
+          },
+        })
+
+        // Send notification
+        await sendLowStockAlertNotification(
+          venueId,
+          rawMaterialId,
+          alertType,
+          finalStock.toNumber(),
+          rawMaterial.unit,
+          rawMaterial.reorderPoint.toNumber(),
+        )
+      }
     }
+  } catch (error) {
+    logger.error('No se pudo crear el aviso de existencia baja tras un ajuste ya guardado', { error, venueId, rawMaterialId })
   }
 
   return updatedRawMaterial

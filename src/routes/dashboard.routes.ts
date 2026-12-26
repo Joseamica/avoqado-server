@@ -3,6 +3,7 @@ import planesLibresRoutes from './dashboard/planesLibres.routes'
 import compraDePlanRoutes from './dashboard/compraDePlan.routes'
 import tarjetaDelPlanRoutes from './dashboard/tarjetaDelPlan.routes'
 import pagarAhoraRoutes from './dashboard/pagarAhora.routes'
+import panelDeNegociosRoutes from './dashboard/panelDeNegocios.routes'
 import serviceCourseRoutes from './dashboard/serviceCourse.routes'
 import express, { RequestHandler } from 'express'
 import { soloConAltaConCodigo } from '../config/altaLandingConCodigo'
@@ -190,6 +191,8 @@ import {
   AttendanceReportSchema,
   ApproveOvertimeSchema,
   CorregirSalidaOlvidadaSchema,
+  AgregarChecadaSchema,
+  QuitarChecadaAgregadaSchema,
   PayrollSummarySchema,
   WorkScheduleParamsSchema,
   ReplaceWorkScheduleSchema,
@@ -305,6 +308,7 @@ import {
   GetModifiersWithInventorySchema,
 } from '../schemas/dashboard/modifierInventoryAnalytics.schema'
 import {
+  UpdateLoGanadoSchema,
   UpdateLoyaltyConfigSchema,
   CalculatePointsSchema,
   CalculateDiscountSchema,
@@ -4984,6 +4988,8 @@ router.use('/venues/:venueId/org-item-categories', orgItemCategoryRoutes)
 // organization dashboard router so no future `/:orgId/:resource` can swallow it.
 router.use('/venues/:venueId/master-catalog', masterCatalogVenueRoutes)
 router.use('/organizations/:orgId/master-catalog', masterCatalogRoutes)
+// Antes que `/organizations`: su `/organizations/:orgId/panel` no debe caer en una ruta de comodín.
+router.use(panelDeNegociosRoutes)
 router.use('/organizations', organizationDashboardRoutes)
 router.use(serviceCourseRoutes)
 
@@ -8865,9 +8871,10 @@ router.delete(
 // ATTENDANCE (TIME CLOCK) ROUTES
 // ==========================================
 //
-// El checador ya lo consumen la TPV, Android e iOS contra `/tpv` y `/mobile`. Estas
-// rutas NO permiten marcar entrada ni salida — eso solo pasa en el aparato del negocio,
-// donde la foto y el GPS significan algo. Aqui solo se lee y se aprueba.
+// El checador ya lo consumen la TPV, Android e iOS contra `/tpv` y `/mobile`: la persona
+// marca en el aparato del negocio, donde la foto y el GPS significan algo. Aqui se lee, se
+// autorizan horas extra y el gerente arregla lo que falto: una «Salida olvidada» o una
+// checada que nadie marco (queda «Agregada a mano», con quien y por que; hz:47a60776:D3).
 //
 // Permiso PROPIO `attendance:read` / `:manage` (OWNER, ADMIN, MANAGER). Antes reusaba
 // `tpv-time-entries:*`, y `:write` lo tienen CASHIER y WAITER para checarse a sí mismos:
@@ -8978,6 +8985,23 @@ router.put(
   checkPermission('attendance:manage'),
   validateRequest(CorregirSalidaOlvidadaSchema),
   attendanceController.corregirSalidaOlvidada,
+)
+
+// Agregar la checada que faltó, y quitar la que se agregó por error (hz:47a60776:D3). Mismo permiso que corregir una salida
+// olvidada; nadie agrega ni quita la suya (lo revisa el servicio).
+router.post(
+  '/venues/:venueId/time-entries',
+  authenticateTokenMiddleware,
+  checkPermission('attendance:manage'),
+  validateRequest(AgregarChecadaSchema),
+  attendanceController.agregarChecada,
+)
+router.delete(
+  '/venues/:venueId/time-entries/:timeEntryId',
+  authenticateTokenMiddleware,
+  checkPermission('attendance:manage'),
+  validateRequest(QuitarChecadaAgregadaSchema),
+  attendanceController.quitarChecadaAgregada,
 )
 
 router.get(
@@ -11619,6 +11643,38 @@ router.post(
 // ============================================================================
 // Loyalty Program Routes (Phase 1b: Loyalty System)
 // ============================================================================
+
+// Lo ganado se respeta (founder, 25-dic, hz:39ee10e9:D2): ver y apagar lo que las clientas ya ganaron NO pide el plan, para que el dueño
+// que perdió la lealtad lo pueda cerrar. Van ANTES del candado de abajo a propósito.
+/**
+ * @openapi
+ * /api/v1/dashboard/venues/{venueId}/loyalty/earned:
+ *   get:
+ *     tags: [Loyalty Program]
+ *     summary: Puntos y premios que los clientes ya ganaron, y si se les deja usar (sin candado de plan)
+ *     security: [{ bearerAuth: [] }]
+ *     parameters: [{ name: venueId, in: path, required: true, schema: { type: string } }]
+ *     responses: { 200: { description: 'pointsActive, stampsActive, customersWithPoints y pendingRewards' } }
+ *   put:
+ *     tags: [Loyalty Program]
+ *     summary: Apagar o prender el uso de lo ya ganado (sin candado de plan)
+ *     security: [{ bearerAuth: [] }]
+ *     parameters: [{ name: venueId, in: path, required: true, schema: { type: string } }]
+ *     responses: { 200: { description: 'Lo mismo que el GET, ya actualizado' } }
+ */
+router.get(
+  '/venues/:venueId/loyalty/earned',
+  authenticateTokenMiddleware,
+  checkPermission('loyalty:read'),
+  loyaltyController.getLoGanadoHandler,
+)
+router.put(
+  '/venues/:venueId/loyalty/earned',
+  authenticateTokenMiddleware,
+  checkPermission('loyalty:update'),
+  validateRequest(UpdateLoGanadoSchema),
+  loyaltyController.updateLoGanadoHandler,
+)
 
 // Plan-tier gate for the WHOLE loyalty group (both URL shapes): Pro feature LOYALTY_PROGRAM.
 // Registered BEFORE the loyalty routes below so every one of them passes through it.

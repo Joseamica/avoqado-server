@@ -44,6 +44,7 @@ jest.mock('../../../src/services/planesLibres/pagoManual/intentos.service', () =
   }
 })
 
+import { request as httpRequest } from 'http'
 import jwt from 'jsonwebtoken'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { api, startApiServer } from '@tests/__helpers__/apiServer'
@@ -129,9 +130,37 @@ describe('transferencia — sesión y permisos', () => {
     expect(mockAvisar).not.toHaveBeenCalled()
   })
 
-  it('🔴 el permiso se revisa ANTES de leer el archivo: sin permiso, un archivo de 11 MB es 403 y no 400', async () => {
-    const res = await aviso(como('WAITER'), {}, { buf: Buffer.alloc(10 * 1024 * 1024 + 2), tipo: 'application/pdf', nombre: 'c.pdf' })
-    expect(res.status).toBe(403)
+  it('🔴 el permiso se revisa ANTES de leer el archivo: sin permiso contesta 403 sin esperar el resto de los 11 MB', async () => {
+    // Se anuncia un archivo de 11 MB y sólo se manda su principio: si algo lo leyera antes que el permiso, no habría respuesta. Mandarlo
+    // entero truena en macOS (`write ECONNRESET`): el servidor contesta y cierra mientras el cliente sigue subiendo.
+    const inicio = [
+      '--limite',
+      'Content-Disposition: form-data; name="comprobante"; filename="c.pdf"',
+      'Content-Type: application/pdf',
+      '',
+      '%PDF-1.4',
+    ].join('\r\n')
+    const status = await new Promise<number | undefined>((resolve, reject) => {
+      const req = httpRequest(
+        api().post(`${BASE}/aviso`).url,
+        {
+          method: 'POST',
+          headers: {
+            ...como('WAITER'),
+            'Content-Type': 'multipart/form-data; boundary=limite',
+            'Content-Length': 11 * 1024 * 1024,
+          },
+        },
+        res => {
+          resolve(res.statusCode)
+          req.destroy()
+        },
+      )
+      req.on('error', reject)
+      req.setTimeout(3000, () => req.destroy(new Error('Sin respuesta: el servidor está esperando el archivo antes de revisar el permiso')))
+      req.write(inicio)
+    })
+    expect(status).toBe(403)
     expect(mockAvisar).not.toHaveBeenCalled()
   })
 

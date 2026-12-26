@@ -97,7 +97,7 @@ describe('cancelar desde la liga de la clienta es idempotente', () => {
       .mockResolvedValueOnce(cancelada as any)
     jest
       .spyOn(reservationService, 'cancelReservation')
-      .mockRejectedValue(new BadRequestError('La reservacion ya fue modificada por otro proceso. Recarga e intenta de nuevo.'))
+      .mockRejectedValue(new BadRequestError('La reservación ya fue modificada por otro proceso. Recarga e intenta de nuevo.'))
     const { res, next, correr } = llamar()
     await correr()
     expect(next).not.toHaveBeenCalled()

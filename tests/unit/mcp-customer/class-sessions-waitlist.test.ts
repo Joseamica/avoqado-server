@@ -186,6 +186,7 @@ describe('class_session_detail (read, PRO-gated)', () => {
       available: 7,
       assignedStaff: { firstName: 'Ana', lastName: 'Ruiz' },
       status: 'SCHEDULED',
+      cancelRefunds: { count: 2, total: '500', noShowCount: 1 },
       reservations: [
         { confirmationCode: 'RES-AAA', status: 'CONFIRMED', partySize: 2, guestName: 'Luis', guestPhone: '555', customer: null },
         {
@@ -202,6 +203,7 @@ describe('class_session_detail (read, PRO-gated)', () => {
     const out = parse(await call('class_session_detail', { venueId: 'v1', sessionId: 'cs1' }))
     expect(out.found).toBe(true)
     expect(out.session).toMatchObject({ sessionId: 'cs1', enrolled: 3, available: 7, instructor: 'Ana Ruiz' })
+    expect(JSON.stringify(out)).not.toContain('cancelRefunds') // está certificada: no contesta nada nuevo (hz:0e9fdf20:D4)
     expect(out.attendees).toEqual([
       { name: 'Luis', phone: '555', partySize: 2, status: 'CONFIRMED', confirmationCode: 'RES-AAA', checkInMethod: null, pass: null },
       {

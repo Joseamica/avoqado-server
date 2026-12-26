@@ -49,9 +49,11 @@ import { SQL_COBRO_ORIGINAL_DE_LA_DEVOLUCION, SQL_VENDEDOR_DEL_MOVIMIENTO } from
 import { computeTerminalMigration, migrationCommandWhere } from '../dashboard/terminals.superadmin.service'
 import { enmascararCorreo, enviarEnlaceDeRestablecimiento } from '../dashboard/enlaceDeRestablecimiento'
 import { sinLlaveReservada } from '@/lib/llaveReservadaSdkPropio'
+import { asegurarQueNoSeReemplazo } from '../dashboard/checadaAgregada.service'
 import { notasDeSalidasNoUsadas } from '../shared/salidaOlvidada'
 import { SIN_ALMACENES } from '../venueSalesGuard'
 import { getContext } from '@/observability/executionContext'
+import { minutosDeDescansoDeLaPersona } from './descansoDeLaPersona'
 
 /**
  * Las sucursales agrupadas por su zona (inválida o vacía → CDMX): una lectura por grupo, cada una con SU día (D6). El orden de los
@@ -2351,10 +2353,12 @@ class OrganizationDashboardService {
             checkOutPhotoUrl: true,
             depositPhotoUrl: true,
             status: true,
+            agregadaAMano: true,
             validationStatus: true,
             // La bitácora de marca blanca marca y deja corregir la «Salida olvidada» (hz:0433f0cb:D3). Su nota sale de la bitácora
             // del SERVIDOR, no de `notes` (D4).
             salidaOlvidada: true,
+            breaks: { select: { startTime: true, endTime: true } },
           },
         })
 
@@ -2500,25 +2504,16 @@ class OrganizationDashboardService {
           cashSales: teCashSales,
           isLate,
           salidaOlvidada: te.salidaOlvidada,
+          // La agregó un gerente: no trae foto ni ubicación a propósito (quién y por qué, sólo en Asistencia).
+          agregadaAMano: te.agregadaAMano,
           // Sólo la hora real de cada salida tardía, nunca las notas: esta bitácora la lee también quien no maneja la asistencia
           // (Codex D3 r1 #3), y una nota libre puede copiar el texto del sistema (D4).
           notaSalidaOlvidada: te.salidaOlvidada ? (notasOlvidadas.get(te.id) ?? null) : null,
         }
       })
 
-      // Calculate break time (time between clock out of one entry and clock in of next)
-      let breakMinutes = 0
-      const sortedEntriesAsc = [...staffTimeEntries].reverse() // Oldest first for break calculation
-      for (let i = 0; i < sortedEntriesAsc.length - 1; i++) {
-        const currentEntry = sortedEntriesAsc[i]
-        const nextEntry = sortedEntriesAsc[i + 1]
-        if (currentEntry.clockOutTime && nextEntry.clockInTime) {
-          const breakMs = nextEntry.clockInTime.getTime() - currentEntry.clockOutTime.getTime()
-          if (breakMs > 0) {
-            breakMinutes += Math.round(breakMs / 60000) // Convert to minutes
-          }
-        }
-      }
+      // Descanso marcado con el botón + lo que salió y volvió el mismo día (hz:47a60776:D6).
+      const breakMinutes = minutosDeDescansoDeLaPersona(staffTimeEntries, venueTz)
 
       return {
         id: sv.staffId,
@@ -2887,6 +2882,7 @@ class OrganizationDashboardService {
     // aprobación = $300. Ahora sólo se regresa si sigue en el mismo estado, con la misma fecha y el mismo autor de
     // validación; y el borrado de depósitos va DESPUÉS de ganar esa transición, en la misma transacción.
     const result = await prisma.$transaction(async tx => {
+      if (timeEntry.validationStatus === 'REJECTED') await asegurarQueNoSeReemplazo(tx, timeEntry)
       const transicion = await tx.timeEntry.updateMany({
         where: {
           id: timeEntryId,
