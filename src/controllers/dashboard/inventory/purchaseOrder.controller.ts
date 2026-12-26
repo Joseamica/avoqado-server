@@ -97,7 +97,7 @@ export async function getPurchaseOrder(req: Request, res: Response, next: NextFu
     }
 
     // hz:bac16d16:D1: lo mismo que ve la tablet. `getPurchaseOrder` trae el proveedor completo, aunque su tipo no lo diga.
-    const correoAlProveedor = await correoDeLaOrden(purchaseOrder as unknown as OrdenQueSeRevisa)
+    const correoAlProveedor = await correoDeLaOrden(purchaseOrder as unknown as OrdenQueSeRevisa & { updatedAt: Date })
     res.json({ success: true, data: { ...purchaseOrder, correoAlProveedor } })
   } catch (error) {
     next(error)

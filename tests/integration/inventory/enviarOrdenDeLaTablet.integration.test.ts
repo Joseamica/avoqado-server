@@ -321,10 +321,15 @@ describe('«Mandar por correo» la orden de compra (hz:99a60f18:D1, founder «A�
     await expect(mandar(n, po)).rejects.toThrow('se cayó el proceso')
 
     const f = await ficha(n, po)
-    expect(f).toMatchObject({ ultimo: { estado: 'EN_DUDA', correo: PROVEEDOR }, pudoLlegar: { estado: 'EN_DUDA' }, enCamino: true })
+    expect(f).toMatchObject({
+      ultimo: { estado: 'EN_DUDA', correo: PROVEEDOR },
+      pudoLlegar: { estado: 'EN_DUDA' },
+      enCamino: true,
+      porSaberse: true,
+    })
     // hz:bac16d16:D1: recién empezado «va en camino»; pasado un rato sin respuesta, ya es una duda.
     await prisma.purchaseOrderEmail.updateMany({ where: { purchaseOrderId: po.id }, data: { changedAt: new Date(Date.now() - 31_000) } })
-    expect(await ficha(n, po)).toMatchObject({ ultimo: { estado: 'EN_DUDA' }, enCamino: false })
+    expect(await ficha(n, po)).toMatchObject({ ultimo: { estado: 'EN_DUDA' }, enCamino: false, porSaberse: false })
     // Volver a mandarlo termina ESE envío.
     expect(await mandar(n, po, { revision: f.revision })).toMatchObject({ estado: 'ENVIADO' })
     expect(new Set(llaves()).size).toBe(1)
@@ -345,6 +350,14 @@ describe('«Mandar por correo» la orden de compra (hz:99a60f18:D1, founder «A�
     expect(correoDelPanel.mock.calls[0][1]).toBe(llaveDe(antes[0]))
     expect(log.data).toEqual({ source: 'DASHBOARD', emailId: antes[0].id, to: PROVEEDOR })
     expect(await ficha(n, po)).toMatchObject({ ultimo: { estado: 'ENVIADO', correo: PROVEEDOR } })
+  })
+
+  it('hz:bac16d16:D1 (Codex r2) recién guardada y sin ningún correo anotado: conviene volver a leer; pasado un rato, ya no', async () => {
+    const n = await negocio()
+    const po = await orden(n, { status: 'CONFIRMED' })
+    expect(await ficha(n, po)).toMatchObject({ ultimo: null, enCamino: false, porSaberse: true })
+    await prisma.$executeRaw`UPDATE "PurchaseOrder" SET "updatedAt" = now() - interval '31 seconds' WHERE id = ${po.id}`
+    expect(await ficha(n, po)).toMatchObject({ ultimo: null, porSaberse: false })
   })
 
   it('hz:bac16d16:D1 (Codex r1 #5) el alta del panel con una dirección que no se puede entregar: la ficha dice «no salió», no se calla', async () => {

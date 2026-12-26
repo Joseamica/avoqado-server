@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/inventario/crear-orden-de-compra",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "62496a4aa3e7cca9bceb3cdb4a32c4dee9495653",
+  "sourceRef": "da823579eb5293e92c32b13f3ddb2ae53bce6052",
   "version": "main",
   "pasos": [
     {
@@ -235,7 +235,7 @@
     {
       "paso": 7,
       "archivo": "src/pages/Inventory/PurchaseOrders/components/CorreoAlProveedor.tsx",
-      "linea": 149,
+      "linea": 164,
       "cita": "{t('correo.mandarPorCorreo')}"
     },
     {
@@ -247,7 +247,7 @@
     {
       "paso": 7,
       "archivo": "src/pages/Inventory/PurchaseOrders/components/CorreoAlProveedor.tsx",
-      "linea": 185,
+      "linea": 194,
       "cita": "{sinTerminar ? t('correo.mandar') : t('common:retry')}"
     },
     {
@@ -407,12 +407,12 @@
     {
       "ruta": "Problema: texto de Editar tarifas en una orden por renglón",
       "archivo": "src/locales/es/purchaseOrders.json",
-      "linea": 274
+      "linea": 275
     },
     {
       "ruta": "Problema: texto de Editar tarifas en una orden antigua",
       "archivo": "src/locales/es/purchaseOrders.json",
-      "linea": 272
+      "linea": 273
     },
     {
       "ruta": "Detalle: la columna IVA sólo sale en una orden por renglón",
@@ -427,12 +427,12 @@
     {
       "ruta": "Detalle: texto del desglose por tasa",
       "archivo": "src/locales/es/purchaseOrders.json",
-      "linea": 208
+      "linea": 209
     },
     {
       "ruta": "Detalle: texto del desglose de la tasa cero",
       "archivo": "src/locales/es/purchaseOrders.json",
-      "linea": 209
+      "linea": 210
     },
     {
       "ruta": "Problema: Dañado y No tramitado quitan el IVA con la tasa de ese renglón",
@@ -472,7 +472,7 @@
     {
       "ruta": "Problema: una respuesta que no dice si se guardó deja el guardado sin confirmar",
       "archivo": "src/services/purchaseOrder.service.ts",
-      "linea": 805
+      "linea": 807
     },
     {
       "ruta": "Problema: aparece el aviso con Reintentar",
@@ -482,7 +482,7 @@
     {
       "ruta": "Problema: texto del guardado sin confirmar",
       "archivo": "src/locales/es/purchaseOrders.json",
-      "linea": 425
+      "linea": 426
     },
     {
       "ruta": "Problema: Reintentar repite el mismo envío",
@@ -497,12 +497,12 @@
     {
       "ruta": "Problema: texto del aviso de orden repetida",
       "archivo": "src/locales/es/purchaseOrders.json",
-      "linea": 429
+      "linea": 430
     },
     {
       "ruta": "Problema: texto Sí, crear otra",
       "archivo": "src/locales/es/purchaseOrders.json",
-      "linea": 433
+      "linea": 434
     },
     {
       "ruta": "Problema: cualquier otro error al crear",
@@ -512,7 +512,7 @@
     {
       "ruta": "Problema: texto del error al crear",
       "archivo": "src/locales/es/purchaseOrders.json",
-      "linea": 421
+      "linea": 422
     },
     {
       "ruta": "Problema: Editar sólo trabaja por renglón si la orden ya lo era; una orden antigua sigue en cabecera",
@@ -532,12 +532,12 @@
     {
       "ruta": "Problema: texto cuando se pierde la respuesta al crear la orden desde un borrador",
       "archivo": "src/locales/es/purchaseOrders.json",
-      "linea": 317
+      "linea": 318
     },
     {
       "ruta": "hz:bac16d16:D1 · Paso 7: cuándo sale el botón",
       "archivo": "src/pages/Inventory/PurchaseOrders/components/CorreoAlProveedor.tsx",
-      "linea": 108
+      "linea": 123
     },
     {
       "ruta": "hz:bac16d16:D1 · Problema: no salió",
@@ -555,9 +555,14 @@
       "linea": 183
     },
     {
+      "ruta": "hz:bac16d16:D1 · Problema: otro correo que no se veía",
+      "archivo": "src/locales/es/purchaseOrders.json",
+      "linea": 187
+    },
+    {
       "ruta": "hz:bac16d16:D1 · Problema: el proveedor no tiene correo",
       "archivo": "src/locales/es/purchaseOrders.json",
-      "linea": 189
+      "linea": 190
     }
   ],
   "aparato": {

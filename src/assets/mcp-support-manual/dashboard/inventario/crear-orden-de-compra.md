@@ -10,7 +10,7 @@ requiredPermissions:
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: 62496a4aa3e7cca9bceb3cdb4a32c4dee9495653
+sourceRef: da823579eb5293e92c32b13f3ddb2ae53bce6052
 keywords:
   - orden de compra
   - pedido a proveedor
@@ -63,7 +63,7 @@ Al abrir la orden verás la columna *IVA* de cada renglón y, si hay dos tasas, 
 - *Crear Orden* crea la orden y la deja confirmada en el mismo guardado. Si sale «Para confirmar la orden necesitas el permiso de editar órdenes de compra. Pídeselo a tu administrador.», todavía puedes usar *Guardar como Borrador*. Sin ese permiso, el borrador tampoco muestra *Crear Orden*.
 - Si en el borrador sale «No pudimos confirmar el cambio. Revisa tu conexión: aquí verás cómo quedó la orden.», mira su estado: si ya dice *Confirmada*, quedó; si sigue en *Borrador*, toca *Crear Orden* otra vez.
 - Si al proveedor no le llegó, abre la orden: si dice «Correo enviado a…», revisa esa dirección con él y toca *Mandar por correo*. Si dice «no salió» o «No sabemos si salió», también toca *Mandar por correo*. Si no ves el botón, la orden sigue en *Borrador*, ya se recibió o se canceló, el proveedor no tiene correo en su ficha (lo dice ahí) o te falta el permiso de editar inventario.
-- Si sale «No pudimos confirmar si el correo salió», toca *Reintentar* en esa ventana: si ya le llegó, no se le manda otro.
+- Si sale «No pudimos confirmar si el correo salió», toca *Reintentar* en esa ventana: si ya le llegó, no se le manda otro. Si sale «Ya hay otro correo de esta orden que no estabas viendo», no se mandó nada: lee cómo terminó ése y, si hace falta, toca *Mandar por correo* otra vez.
 - Si sale «No pudimos confirmar el guardado. Toca «Reintentar» para confirmar este mismo envío.», toca *Reintentar*: repite el mismo envío y no crea otra orden. Si ya cerraste la pantalla, busca el folio en *Inventario* › *Órdenes de compra* antes de capturarla otra vez.
 - Si sale «¿Es la misma compra?», el panel encontró una orden reciente con los mismos renglones de ese proveedor. Toca *Ver orden* para revisarla y, si es otra compra, toca *Sí, crear otra*.
 - Si sale «Error al crear la orden de compra» u otro aviso, lee lo que dice y corrígelo. Si no queda claro, pide que lo revise una persona del equipo de Avoqado.
