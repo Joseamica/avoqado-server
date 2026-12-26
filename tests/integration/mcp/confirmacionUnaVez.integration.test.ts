@@ -1193,12 +1193,24 @@ describe('perdió la respuesta y pide otra vista previa', () => {
     if (bien) expect((await todas(tool, { venueId, ...mal, ...bien })).lanzado ?? '').not.toContain('decimales')
   })
 
-  it('1.2 − 0.9 es 0.3, no «demasiados decimales»: se enseña y se guarda 0.3 (Codex r12 #4)', async () => {
-    const { id: productId, name } = await producto()
-    const vista = await asistente('adjust_stock', { venueId, name, delta: 1.2 - 0.9 })
-    expect(vista.change).toMatchObject({ from: 0, to: 0.3 })
+  it.each([
+    ['1.2 − 0.9', 1.2 - 0.9, 0.3],
+    ['10 − 9.9', 10 - 9.9, 0.1],
+    ['10 − 9.99', 10 - 9.99, 0.01],
+    ['9.9 − 10', 9.9 - 10, -0.1],
+    ['1000.1 − 1000', 1000.1 - 1000, 0.1],
+  ])('%s no son «demasiados decimales»: se enseña y se guarda lo que es (Codex r12 #4 y dirección B1)', async (_, delta, queda) => {
+    const { id: productId, name } = await producto(undefined, 1)
+    const vista = await asistente('adjust_stock', { venueId, name, delta })
+    expect(vista.change).toMatchObject({ from: 1, to: Math.round((1 + queda) * 1000) / 1000 })
+    expect(vista.confirmationArguments.delta).toBe(queda)
     expect(await confirmar(asistente, 'adjust_stock', vista)).toMatchObject({ ok: true })
-    expect(Number((await prisma.inventory.findUniqueOrThrow({ where: { productId } })).currentStock)).toBe(0.3)
+    expect(Number((await prisma.inventory.findUniqueOrThrow({ where: { productId } })).currentStock)).toBeCloseTo(1 + queda, 6)
+  })
+
+  it.each([0.0005, -0.0015, 1e-10])('%s sí se rechaza: no es ruido, y no se vuelve cero en silencio', async delta => {
+    const { name } = await producto()
+    expect((await asistente('adjust_stock', { venueId, name, delta })).lanzado).toContain('decimales')
   })
 
   it('la cita se cancela a la hora que se VIO: si la movieron, no (Codex r12 #2)', async () => {

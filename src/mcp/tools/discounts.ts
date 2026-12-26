@@ -140,21 +140,21 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
       value: z
         .number()
         .min(0)
-        .transform(sinRuido)
+        .transform(sinRuido(4))
         .refine(...hastaDecimales(4))
         .describe('For percentage: 0–100. For fixed_amount: money off. For comp: ignored.'),
       description: z.string().optional().describe('Description'),
       minPurchase: z
         .number()
         .min(0)
-        .transform(sinRuido)
+        .transform(sinRuido(2))
         .refine(isWholeCents, 'Hasta 2 decimales')
         .optional()
         .describe('Minimum purchase amount to qualify'),
       maxDiscount: z
         .number()
         .min(0)
-        .transform(sinRuido)
+        .transform(sinRuido(2))
         .refine(isWholeCents, 'Hasta 2 decimales')
         .optional()
         .describe('Maximum discount amount (cap)'),
@@ -242,7 +242,7 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
       minPurchase: z
         .number()
         .min(0)
-        .transform(sinRuido)
+        .transform(sinRuido(2))
         .refine(isWholeCents, 'Hasta 2 decimales')
         .optional()
         .describe('Minimum purchase to redeem'),

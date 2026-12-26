@@ -405,7 +405,7 @@ export function registerSaleVerificationTools(server: McpServer, scope: McpScope
       amount: z
         .number()
         .min(0)
-        .transform(sinRuido)
+        .transform(sinRuido(2))
         .refine(isWholeCents, 'Hasta 2 decimales')
         .optional()
         .describe('New amount in PESOS (major units), e.g. 250'),

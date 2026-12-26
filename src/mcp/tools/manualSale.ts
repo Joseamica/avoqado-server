@@ -115,7 +115,7 @@ export function registerManualSaleTools(server: McpServer, scope: McpScope) {
       const { amountApplies } = mapPaymentForm(paymentForm)
       let monto
       try {
-        monto = parseAmount(typeof amount === 'number' ? sinRuido(amount) : amount, amountApplies)
+        monto = parseAmount(typeof amount === 'number' ? sinRuido(2)(amount) : amount, amountApplies)
       } catch {
         monto = null
       }

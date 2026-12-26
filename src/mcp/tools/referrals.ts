@@ -34,7 +34,7 @@ const tierRewardShape = {
     .number()
     .min(0)
     .max(100)
-    .transform(sinRuido)
+    .transform(sinRuido(2))
     .refine(...hastaDecimales(2))
     .optional()
     .describe('Porcentaje del premio (0-100). Requerido para PERCENT_COUPON / PERMANENT_DISCOUNT'),
@@ -213,7 +213,7 @@ export function registerReferralTools(server: McpServer, scope: McpScope) {
         .number()
         .min(0)
         .max(100)
-        .transform(sinRuido)
+        .transform(sinRuido(2))
         .refine(...hastaDecimales(2))
         .optional()
         .describe('% de descuento que recibe el nuevo cliente referido en su primera compra'),

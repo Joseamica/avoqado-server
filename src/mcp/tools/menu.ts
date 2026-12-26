@@ -216,7 +216,7 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
       price: z
         .number()
         .nonnegative()
-        .transform(sinRuido)
+        .transform(sinRuido(2))
         .refine(isWholeCents, 'Hasta 2 decimales')
         .describe('New price in major units (e.g. 120 for $120.00). 0 = free, only for a class or a bookable service'),
       resolvedProductId: z.string().optional().describe('ID exacto devuelto por la vista previa'),

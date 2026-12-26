@@ -414,7 +414,7 @@ export function registerRecipeTools(server: McpServer, scope: McpScope) {
             quantity: z
               .number()
               .positive()
-              .transform(sinRuido)
+              .transform(sinRuido(3))
               .refine(...hastaDecimales(3))
               .describe(`How much of it PER RECIPE (min ${MIN_STORABLE_RECIPE_QUANTITY}, up to 3 decimals)`),
             unit: z

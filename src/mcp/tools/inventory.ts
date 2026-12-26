@@ -247,7 +247,7 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
       name: z.string().min(1).describe('Product name or part of it'),
       delta: z
         .number()
-        .transform(sinRuido)
+        .transform(sinRuido(3))
         .refine(...hastaDecimales(3))
         .describe('Stock CHANGE: positive adds (50 received), negative subtracts (-10 waste). NOT the new total.'),
       type: z
@@ -972,13 +972,13 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
             factorToBase: z
               .number()
               .positive()
-              .transform(sinRuido)
+              .transform(sinRuido(6))
               .refine(...hastaDecimales(6))
               .describe('Cuántas unidades BASE hay en 1 de esta presentación'),
             tareWeight: z
               .number()
               .min(0)
-              .transform(sinRuido)
+              .transform(sinRuido(6))
               .refine(...hastaDecimales(6))
               .nullable()
               .optional()

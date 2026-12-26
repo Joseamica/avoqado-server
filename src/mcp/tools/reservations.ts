@@ -1360,7 +1360,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       depositFixedAmount: z
         .number()
         .min(0)
-        .transform(sinRuido)
+        .transform(sinRuido(2))
         .refine(...hastaDecimales(2))
         .nullable()
         .optional()

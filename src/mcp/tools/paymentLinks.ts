@@ -185,7 +185,7 @@ export function registerPaymentLinkTools(server: McpServer, scope: McpScope) {
       amount: z
         .number()
         .positive()
-        .transform(sinRuido)
+        .transform(sinRuido(2))
         .refine(isWholeCents, 'Hasta 2 decimales')
         .optional()
         .describe('Fixed amount to charge in PESOS (e.g. 150.50); omit for an OPEN amount the payer chooses'),
@@ -352,7 +352,7 @@ export function registerPaymentLinkTools(server: McpServer, scope: McpScope) {
       amount: z
         .number()
         .positive()
-        .transform(sinRuido)
+        .transform(sinRuido(2))
         .refine(isWholeCents, 'Hasta 2 decimales')
         .optional()
         .describe('Amount in PESOS; omit for open amount'),

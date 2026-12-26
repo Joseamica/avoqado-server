@@ -669,7 +669,7 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
       pointsPerDollar: z
         .number()
         .min(0)
-        .transform(sinRuido)
+        .transform(sinRuido(2))
         .refine(...hastaDecimales(2))
         .optional()
         .describe('Points earned per $1 spent'),
@@ -677,7 +677,7 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
       redemptionRate: z
         .number()
         .min(0)
-        .transform(sinRuido)
+        .transform(sinRuido(4))
         .refine(...hastaDecimales(4))
         .optional()
         .describe('Money value of 1 point (e.g. 0.05)'),
@@ -699,7 +699,7 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
       stampRewardValue: z
         .number()
         .min(0)
-        .transform(sinRuido)
+        .transform(sinRuido(2))
         .refine(...hastaDecimales(2))
         .nullable()
         .optional()

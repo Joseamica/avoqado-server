@@ -186,7 +186,7 @@ export function registerPromotionTools(server: McpServer, scope: McpScope) {
       price: z
         .number()
         .min(0)
-        .transform(sinRuido)
+        .transform(sinRuido(2))
         .refine(isWholeCents, 'Hasta 2 decimales')
         .describe('Precio de la promoción en PESOS. 0 en PER_UNIT.'),
       groups: z
@@ -201,7 +201,7 @@ export function registerPromotionTools(server: McpServer, scope: McpScope) {
                 priceDelta: z
                   .number()
                   .min(0)
-                  .transform(sinRuido)
+                  .transform(sinRuido(2))
                   .refine(isWholeCents, 'Hasta 2 decimales')
                   .default(0)
                   .describe('Sobreprecio en pesos (sólo FIXED_TOTAL)'),
