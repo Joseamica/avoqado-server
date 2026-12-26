@@ -4761,6 +4761,10 @@ model TimeEntryBreak {
   startTime DateTime
   endTime   DateTime?
 
+  /// La llave (UUID) con que la caja mandó el inicio y el fin (hz:45c542ef:D4): la misma dos veces es el mismo descanso.
+  llaveInicio String? @unique
+  llaveFin    String? @unique
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 

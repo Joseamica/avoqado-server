@@ -250,7 +250,7 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'venue_attendance',
-    'Attendance (time clock) of ONE venue you can access: who is clocked in RIGHT NOW, and the clock-in/clock-out records for a date range with hours worked, break minutes and whether a manager already approved or rejected each one. Answers "\u00bfqui\u00e9n est\u00e1 trabajando ahora?", "\u00bfa qu\u00e9 hora lleg\u00f3 Ana?", "\u00bfqu\u00e9 checadas faltan por aprobar?". Staff clock in on the venue terminal or app \u2014 this tool only READS. Pass venueId; omit dates for today. For an ORGANIZATION-wide roll-up with late/absent status, white-label operators have staff_attendance instead.',
+    'Attendance (time clock) of ONE venue you can access: who is clocked in RIGHT NOW, and the clock-in/clock-out records for a date range with hours worked, break minutes and whether a manager already approved or rejected each one. Answers "\u00bfqui\u00e9n est\u00e1 trabajando ahora?", "\u00bfa qu\u00e9 hora lleg\u00f3 Ana?", "\u00bfqu\u00e9 checadas faltan por aprobar?". Staff clock in on the venue terminal or app \u2014 this tool only READS. clockInFromDeviceClock / clockOutFromDeviceClock = recorded offline with the device\u2019s own clock, so the time is unconfirmed. Pass venueId; omit dates for today. For an ORGANIZATION-wide roll-up with late/absent status, white-label operators have staff_attendance instead.',
     {
       venueId: z.string().describe('Venue whose attendance to read (must be in your scope)'),
       onlyActive: z.boolean().optional().describe('Only who is clocked in right now (ignores the date range)'),
@@ -306,6 +306,8 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
           validationStatus: true,
           autoClockOut: true,
           salidaOlvidada: true,
+          clockInOrigenHora: true,
+          clockOutOrigenHora: true,
           staff: { select: { firstName: true, lastName: true } },
         },
         orderBy: { clockInTime: 'desc' },
@@ -328,6 +330,9 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
           autoClosedBySystem: r.autoClockOut,
           // «Salida olvidada · revisar»: no marcó salida y el sistema la cerró (con la salida de su horario o en 0 h).
           forgottenClockOutNeedsReview: r.salidaOlvidada,
+          // La checada se guardó sin internet y su hora sale del reloj del aparato, que se pudo mover (hz:45c542ef:D4).
+          clockInFromDeviceClock: r.clockInOrigenHora === 'RELOJ_DEL_CELULAR',
+          clockOutFromDeviceClock: r.clockOutOrigenHora === 'RELOJ_DEL_CELULAR',
           review: r.validationStatus,
         })),
       })

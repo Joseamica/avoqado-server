@@ -38,3 +38,21 @@ it('venue_attendance convierte el día local del venue a límites UTC', async ()
   expect(range.gte).toEqual(new Date('2026-08-27T06:00:00.000Z'))
   expect(range.lte).toEqual(new Date('2026-08-28T05:59:59.999Z'))
 })
+
+it('hz:45c542ef:D4 · dice cuándo la hora es la del reloj de la caja (sin internet) y no se pudo confirmar', async () => {
+  const checada = { clockInTime: new Date(), clockOutTime: new Date(), staff: { firstName: 'Ana', lastName: 'Checadora' } }
+  mockTimeEntryFindMany.mockResolvedValue([
+    { ...checada, id: 'te-1', clockInOrigenHora: 'RELOJ_DEL_CELULAR', clockOutOrigenHora: 'RELOJ_ANCLADO' },
+    { ...checada, id: 'te-2', clockInOrigenHora: null, clockOutOrigenHora: 'RELOJ_DEL_CELULAR' },
+  ])
+
+  const r = await handlers.get('venue_attendance')!({ venueId: 'v1' }, {})
+
+  expect(mockTimeEntryFindMany.mock.calls[0][0].select).toMatchObject({ clockInOrigenHora: true, clockOutOrigenHora: true })
+  expect(
+    JSON.parse(r.content[0].text).entries.map((e: Record<string, unknown>) => [e.clockInFromDeviceClock, e.clockOutFromDeviceClock]),
+  ).toEqual([
+    [true, false],
+    [false, true],
+  ])
+})
