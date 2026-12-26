@@ -514,7 +514,7 @@ export async function cerrarEntrada(
 /**
  * Start a break for a staff member (identified by PIN)
  */
-export async function startBreak(venueId: string, pin: string, _breakType?: string, huella?: ParaLaHuella | null) {
+export async function startBreak(venueId: string, pin: string, _breakType?: string, huella?: ParaLaHuella | null, llave?: string) {
   logger.info(`📱 [TIME-ENTRY.MOBILE] Start break request | venue=${venueId}`)
 
   // Find staff by PIN
@@ -531,6 +531,18 @@ export async function startBreak(venueId: string, pin: string, _breakType?: stri
   if (huella) await revisarPinDeLaHuella({ venueId, ...huella, encontrado: staffVenue ? { staffVenueId: staffVenue.id } : null })
   if (!staffVenue) {
     throw new UnauthorizedError('PIN inválido')
+  }
+
+  // El mismo toque otra vez, porque la caja no oyó la respuesta (hz:45c542ef:D4): aunque ya haya regresado en otro aparato, no abre otro.
+  const mismo =
+    llave &&
+    (await prisma.timeEntryBreak.findFirst({
+      where: { llaveInicio: llave, timeEntry: { staffId: staffVenue.staffId, venueId } },
+      include: { timeEntry: true },
+    }))
+  if (mismo) {
+    const { timeEntry, ...descanso } = mismo
+    return { ...timeEntry, activeBreak: descanso.endTime ? null : descanso }
   }
 
   // Find active time entry
@@ -553,7 +565,7 @@ export async function startBreak(venueId: string, pin: string, _breakType?: stri
       data: { status: TimeEntryStatus.ON_BREAK },
     })
     if (count !== 1) throw new BadRequestError('No tienes entrada registrada o ya estás en descanso')
-    return tx.timeEntryBreak.create({ data: { timeEntryId: activeEntry.id, startTime: new Date() } })
+    return tx.timeEntryBreak.create({ data: { timeEntryId: activeEntry.id, startTime: new Date(), llaveInicio: llave } })
   })
 
   logger.info(`✅ [TIME-ENTRY.MOBILE] Break started | entryId=${activeEntry.id}`)

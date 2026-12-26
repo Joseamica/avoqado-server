@@ -6,6 +6,7 @@
  */
 
 import { NextFunction, Request, Response } from 'express'
+import { z } from 'zod'
 import logger from '../../config/logger'
 import AppError, { BadRequestError } from '../../errors/AppError'
 import { readDeviceIdentityFromRequest } from '../../middlewares/registerDevice.middleware'
@@ -183,7 +184,8 @@ export const startBreak = async (req: Request, res: Response, next: NextFunction
       })
     }
 
-    const result = await timeEntryService.startBreak(venueId, pin, breakType, huellaDelCuerpo(req.body))
+    const llave = z.string().uuid().safeParse(req.body.llave).data
+    const result = await timeEntryService.startBreak(venueId, pin, breakType, huellaDelCuerpo(req.body), llave)
 
     res.status(200).json({
       success: true,

@@ -286,6 +286,8 @@ export async function registrarSalidaDeCampo(q: Quien, v: SalidaDeCampoBody, aho
       // El gerente ya corrigió esta «salida olvidada» en Asistencia antes de que el celular subiera la suya (Codex r1 #6): la
       // corrección manda, pero la salida real y su evidencia se anotan en vez de rechazarse.
       const corregidaPorElGerente = cierreAutomatico !== null && !e.autoClockOut && e.editedBy != null && e.llaveSalida == null
+      // En el POS, igual con el cierre del sistema que ya aprobó: sus horas no se mueven solas (Codex c5 #1).
+      const revisadaPorElGerente = corregidaPorElGerente || (!!delPos && e.autoClockOut && e.validationStatus !== 'PENDING')
       if (cierreAutomatico && !e.autoClockOut && !corregidaPorElGerente) {
         throw yaTieneSalida(e.clockOutTime)
       }
@@ -301,11 +303,11 @@ export async function registrarSalidaDeCampo(q: Quien, v: SalidaDeCampoBody, aho
       // después no convierte una salida tardía en un turno largo.
       const limite =
         cierreAutomatico && zonaDelTurno ? limiteDeUnCierre(e.clockInTime, zonaDelTurno, cierreAutomatico, e.limiteOlvidada) : null
-      if (cierreAutomatico && limite && (hora > limite || corregidaPorElGerente)) {
+      if (cierreAutomatico && limite && (hora > limite || revisadaPorElGerente)) {
         // Otra salida tardía ya quedó anotada en este turno: ésta no es la misma (la misma volvió arriba, por su llave).
         if (e.llaveSalida) throw yaTieneSalida(e.clockOutTime)
-        const anotacion = corregidaPorElGerente
-          ? `Salida del ${deDonde} de las ${enLaZona(hora, zonaDelTurno!)}: llegó después de que el gerente corrigió la salida y no se usó.`
+        const anotacion = revisadaPorElGerente
+          ? `Salida del ${deDonde} de las ${enLaZona(hora, zonaDelTurno!)}: llegó después de que el gerente ${corregidaPorElGerente ? 'corrigió la salida' : 'revisó el turno'} y no se usó.`
           : `Salida del ${deDonde} de las ${enLaZona(hora, zonaDelTurno!)}: llegó después del día del turno y no se usó. Revisa la hora real.`
         const { count } = await tx.timeEntry.updateMany({
           // `notes`: una salida tardía de la PAX o del POS pudo escribir en medio (su nota, su GPS); si cambió, se relee y no
@@ -329,7 +331,7 @@ export async function registrarSalidaDeCampo(q: Quien, v: SalidaDeCampoBody, aho
                 }
               : {}),
             // Codex r2 #4: la salida real llegó DESPUÉS de la corrección del gerente: vuelve a «Por revisar» con su hora.
-            ...(corregidaPorElGerente ? { salidaOlvidada: true } : {}),
+            ...(revisadaPorElGerente ? { salidaOlvidada: true } : {}),
           },
         })
         if (count === 0) continue

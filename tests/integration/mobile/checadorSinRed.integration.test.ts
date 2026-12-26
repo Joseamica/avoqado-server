@@ -64,7 +64,8 @@ const suBitacora = async (dia: string) => {
   return ana && 'allTimeEntries' in ana ? (ana.allTimeEntries as unknown[])[0] : undefined
 }
 /** Iniciar un descanso pide internet: va por la ruta de siempre, con el PIN. */
-const iniciaDescanso = () => request(server).post(`/api/v1/mobile/venues/${venueId}/time-clock/break/start`).send({ pin: PIN })
+const iniciaDescanso = (llave?: string) =>
+  request(server).post(`/api/v1/mobile/venues/${venueId}/time-clock/break/start`).send({ pin: PIN, llave })
 /** Un turno de Ana con sus descansos, como los dejaron los aparatos con internet. */
 const turno = (datos: Omit<Prisma.TimeEntryUncheckedCreateInput, 'staffId' | 'venueId' | 'breaks'>, ...descansos: [Date, Date?][]) =>
   prisma.timeEntry.create({
@@ -367,6 +368,48 @@ describe('un «regresé» guardado sin internet', () => {
     expect([r.status, r.body.code]).toEqual([409, 'YA_TIENE_SALIDA'])
     expect(await lasDeAna()).toEqual(antes)
     expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'TIME_ENTRY_OFFLINE_REJECTED', entityId: e.id }))
+  })
+
+  it.each([
+    ['el regreso', 'la salida'],
+    ['la salida', 'el regreso'],
+  ])('Codex c5 #1: lo que el gerente ya aprobó no se mueve si suben %s y luego %s: la salida queda anotada', async primero => {
+    const e = await turno(
+      { clockInTime: alas(9), clockOutTime: alas(18), status: 'CLOCKED_OUT', totalHours: 4, breakMinutes: 300, autoClockOut: true },
+      [alas(13), alas(18)],
+    )
+    await prisma.timeEntry.update({ where: { id: e.id }, data: { validationStatus: 'APPROVED' } })
+    const regreso = () => registrar({ tipo: 'FIN_DESCANSO', timeEntryId: e.id, hora: alas(13, 30) })
+    const salida = () => registrar({ tipo: 'SALIDA', timeEntryId: e.id, hora: alas(17) })
+    for (const sube of primero === 'el regreso' ? [regreso, salida] : [salida, regreso]) await sube()
+    const [ana] = await lasDeAna()
+    expect([Number(ana.totalHours), ana.breakMinutes, ana.clockOutTime]).toEqual([4, 300, alas(18)])
+    expect([ana.notes, ana.salidaOlvidada]).toEqual([expect.stringContaining('después de que el gerente revisó el turno'), true])
+  })
+})
+
+describe('iniciar un descanso cuya respuesta se perdió', () => {
+  it('Codex c5 #5: el reintento que llega después de su regreso en otra caja no abre otro', async () => {
+    await turno({ clockInTime: a(24) })
+    const llave = randomUUID()
+    const uno = await iniciaDescanso(llave)
+    const otraVez = await iniciaDescanso(llave)
+    expect([otraVez.status, otraVez.body.timeEntry.activeBreak.id]).toEqual([200, uno.body.timeEntry.activeBreak.id])
+    expect((await registrar({ tipo: 'FIN_DESCANSO' })).status).toBe(201)
+
+    const tarde = await iniciaDescanso(llave)
+    expect([tarde.status, tarde.body.timeEntry.activeBreak]).toEqual([200, null])
+    const [ana] = await lasDeAna()
+    expect([ana.status, ana.breaks.length]).toEqual(['CLOCKED_IN', 1])
+    // Otro toque sí empieza otro, y una app vieja (sin llave) sigue como hoy.
+    expect((await iniciaDescanso(randomUUID())).status).toBe(200)
+    expect((await iniciaDescanso()).status).toBe(400)
+  })
+
+  it('una llave que no es un UUID se ignora: empieza como hoy', async () => {
+    await turno({ clockInTime: a(24) })
+    expect((await iniciaDescanso('x')).status).toBe(200)
+    expect((await lasDeAna())[0].breaks).toHaveLength(1)
   })
 })
 
