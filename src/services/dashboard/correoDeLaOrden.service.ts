@@ -58,10 +58,17 @@ export interface CorreoDeLaOrden {
   correo: string | null
   puedeMandar: boolean
   motivo: string | null
+  /** El motivo como clave, para que el panel lo diga en su idioma (hz:bac16d16:D1). */
+  motivoClave: MotivoSinCorreo | null
   revision: number
   ultimo: Intento | null
   pudoLlegar: Intento | null
+  /** El último acaba de salir y todavía no se sabe cómo termina: «Crear Orden» del panel lo manda por detrás (hz:bac16d16:D1). */
+  enCamino: boolean
 }
+
+/** Resend contesta en segundos: pasado esto, «en duda» ya no es «va en camino». */
+const EN_CAMINO_MS = 30_000
 
 const estadoDe = (envio: PurchaseOrderEmail): EstadoDelCorreo =>
   envio.status === PurchaseOrderEmailStatus.SENT ? 'ENVIADO' : envio.status === PurchaseOrderEmailStatus.FAILED ? 'NO_SALIO' : 'EN_DUDA'
@@ -93,9 +100,11 @@ export async function correoDeLaOrden(po: OrdenQueSeRevisa): Promise<CorreoDeLaO
     correo: po.supplier.email?.trim() || null,
     puedeMandar: motivo === null,
     motivo: motivo && textoSinCorreo[motivo],
+    motivoClave: motivo,
     revision: _max.revision ?? 0,
     ultimo: intento(ultimo),
     pudoLlegar: intento(salio ?? enDuda),
+    enCamino: ultimo?.status === PurchaseOrderEmailStatus.SENDING && Date.now() - ultimo.changedAt.getTime() < EN_CAMINO_MS,
   }
 }
 

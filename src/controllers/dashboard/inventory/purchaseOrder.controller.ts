@@ -8,6 +8,8 @@ import {
   getPurchaseOrderWithReview,
   resendAutoReorderEmail,
 } from '../../../services/dashboard/autoReorderDispatch.service'
+import { correoDeLaOrden, mandarCorreoDeLaOrden } from '../../../services/dashboard/correoDeLaOrden.service'
+import type { OrdenQueSeRevisa } from '../../../services/dashboard/envioDelCorreoDeLaOrden'
 import AppError from '../../../errors/AppError'
 import { pedidoEnOrdenesAbiertas } from '../../../services/dashboard/purchaseOrderOnOrder.service'
 
@@ -94,7 +96,30 @@ export async function getPurchaseOrder(req: Request, res: Response, next: NextFu
       throw new AppError('Purchase order not found', 404)
     }
 
-    res.json({ success: true, data: purchaseOrder })
+    // hz:bac16d16:D1: lo mismo que ve la tablet. `getPurchaseOrder` trae el proveedor completo, aunque su tipo no lo diga.
+    const correoAlProveedor = await correoDeLaOrden(purchaseOrder as unknown as OrdenQueSeRevisa)
+    res.json({ success: true, data: { ...purchaseOrder, correoAlProveedor } })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/** «Mandar por correo» desde la ficha del panel (hz:bac16d16:D1): el mismo envío que la tablet; repetir la petición no manda otro. */
+export async function mandarPorCorreo(req: Request, res: Response, next: NextFunction) {
+  try {
+    if (!req.authContext) throw new AppError('Inicia sesión para mandar la orden.', 401)
+    const { venueId, purchaseOrderId } = req.params
+    const { updatedAt, correo, revision } = req.body
+    const data = await mandarCorreoDeLaOrden({
+      venueId,
+      purchaseOrderId,
+      staffId: req.authContext.userId,
+      vista: updatedAt,
+      correo,
+      revision,
+      provenance: { source: 'DASHBOARD' },
+    })
+    res.json({ success: true, data })
   } catch (error) {
     next(error)
   }

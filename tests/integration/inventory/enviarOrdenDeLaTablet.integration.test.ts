@@ -166,7 +166,15 @@ describe('«Mandar por correo» la orden de compra (hz:99a60f18:D1, founder «A�
 
     expect(r).toMatchObject({
       status: 'SENT',
-      correoAlProveedor: { correo: PROVEEDOR, puedeMandar: true, motivo: null, revision: 0, ultimo: null, pudoLlegar: null },
+      correoAlProveedor: {
+        correo: PROVEEDOR,
+        puedeMandar: true,
+        motivo: null,
+        revision: 0,
+        ultimo: null,
+        pudoLlegar: null,
+        enCamino: false,
+      },
     })
     await new Promise(res => setTimeout(res, 300))
     expect(sellado).not.toHaveBeenCalled()
@@ -313,7 +321,10 @@ describe('«Mandar por correo» la orden de compra (hz:99a60f18:D1, founder «A�
     await expect(mandar(n, po)).rejects.toThrow('se cayó el proceso')
 
     const f = await ficha(n, po)
-    expect(f).toMatchObject({ ultimo: { estado: 'EN_DUDA', correo: PROVEEDOR }, pudoLlegar: { estado: 'EN_DUDA' } })
+    expect(f).toMatchObject({ ultimo: { estado: 'EN_DUDA', correo: PROVEEDOR }, pudoLlegar: { estado: 'EN_DUDA' }, enCamino: true })
+    // hz:bac16d16:D1: recién empezado «va en camino»; pasado un rato sin respuesta, ya es una duda.
+    await prisma.purchaseOrderEmail.updateMany({ where: { purchaseOrderId: po.id }, data: { changedAt: new Date(Date.now() - 31_000) } })
+    expect(await ficha(n, po)).toMatchObject({ ultimo: { estado: 'EN_DUDA' }, enCamino: false })
     // Volver a mandarlo termina ESE envío.
     expect(await mandar(n, po, { revision: f.revision })).toMatchObject({ estado: 'ENVIADO' })
     expect(new Set(llaves()).size).toBe(1)
