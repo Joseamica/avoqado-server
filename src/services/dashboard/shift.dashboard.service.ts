@@ -1288,9 +1288,10 @@ export function buildPaymentBreakdown(
 
     // hz:801a9cf9:D9: el nombre congelado al cobrar o, sin él, el de su fuente como en el corte de la caja («Tarjeta (otra terminal)»).
     // Lo que no tiene nombre va al renglón de su método («Transferencia», «Otro»): sin él, un reembolso bajaba el total pero ningún
-    // renglón. Efectivo y tarjeta no: uno se parte por lugar (`efectivoPorLugarDelTurno`) y la otra por marca.
+    // renglón. Efectivo y tarjeta, como siempre: uno se parte por lugar (`efectivoPorLugarDelTurno`) y la otra por marca.
     const deLaFuente = nombrePropio({ tenderLabel: null, tenderTypeName: null, externalSource: payment.externalSource ?? null })
-    const tenderLabel = payment.tenderLabel?.trim() || deLaFuente || (kind === 'OTHER' ? METHOD_LABEL[method] : null)
+    const tenderLabel =
+      kind === 'OTHER' ? payment.tenderLabel?.trim() || deLaFuente || METHOD_LABEL[method] : payment.tenderLabel || payment.externalSource
     if (tenderLabel) {
       const byLabel = labelMap.get(method) ?? new Map()
       const le = byLabel.get(tenderLabel)

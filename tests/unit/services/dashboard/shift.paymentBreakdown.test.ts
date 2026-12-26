@@ -207,6 +207,29 @@ describe('buildPaymentBreakdown — el nombre de cada forma de pago y sus reembo
     expect(otro.children).toEqual([{ label: 'Otro', total: -40, tips: 0, count: 1 }])
   })
 
+  // Codex r3: la regla del corte sólo nombra lo que no es efectivo ni tarjeta, y un proveedor puede llamarse como sea.
+  it('🔴 «constructor» es un texto libre como cualquier otro', () => {
+    const otro = renglones([{ amount: 100, method: 'OTHER', externalSource: 'constructor' }], 'OTHER')
+    expect(otro.children).toEqual([{ label: 'constructor', total: 100, tips: 0, count: 1 }])
+  })
+
+  it.each(['CASH', 'CREDIT_CARD', 'DEBIT_CARD'])(
+    '🔴 %s conserva el texto de su cobro tal cual: no junta «UBER_EATS» con «Uber Eats»',
+    method => {
+      const fila = renglones(
+        [
+          { amount: 100, method, externalSource: 'UBER_EATS' },
+          { amount: 40, method, externalSource: 'Uber Eats' },
+        ],
+        method,
+      )
+      expect(fila.children).toEqual([
+        { label: 'UBER_EATS', total: 100, tips: 0, count: 1 },
+        { label: 'Uber Eats', total: 40, tips: 0, count: 1 },
+      ])
+    },
+  )
+
   it('🔴 un cobro con texto libre: los renglones siguen sumando el total de su método', () => {
     const otro = renglones(
       [
