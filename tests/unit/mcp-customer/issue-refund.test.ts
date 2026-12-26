@@ -768,6 +768,9 @@ describe('issue_refund sobre una liga de pago de Stripe (hz:866db0a4:D5): sólo 
 })
 
 describe('resolve_payment_link_card_refund (hz:866db0a4:D5)', () => {
+  beforeEach(() => void (scope.scopes = ['mcp:write']))
+  afterEach(() => void delete scope.scopes)
+
   it('🔴 si otra persona ya lo había registrado, dice que no le den el dinero otra vez y no deja otra bitácora', async () => {
     const cerrar = () =>
       handlers.get('resolve_payment_link_card_refund')!(

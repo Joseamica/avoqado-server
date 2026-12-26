@@ -77,7 +77,7 @@ const repetidoEnStripe = (f: FilaDeLiga) => f.status === 'RESOLVED' && f.reversa
 /**
  * hz:866db0a4:D5 (punto 8): LA cuenta de lo reembolsado por fuera de una liga. `declaradoCents` es todo lo anotado como reembolsado del
  * cobro; quitando lo nuestro queda lo que alguien anotó a mano, que ya explica esa parte de lo de fuera.
- * - `libreCents`: lo de fuera que ningún renglón explica (con esto se cierra un rebote como «Directo en mi Stripe»).
+ * - `libreCents`: lo de fuera que ningún renglón explica (con esto se cierra un rebote como «Ya lo hice en mi Stripe»).
  * - `sinAnotarCents`: lo que falta anotar. Un rebote nuestro sin resolver ya tiene su renglón: cubre lo de fuera hasta su importe, para
  *   que repetirlo directo en Stripe no se anote dos veces.
  */
