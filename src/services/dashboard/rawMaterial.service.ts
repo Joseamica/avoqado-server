@@ -1002,13 +1002,15 @@ async function ajustarUnaVez(
   }
   // Zero quantity adjustment (e.g., COUNT with no change)
   else {
-    updatedRawMaterial = await prisma.rawMaterial.update({
-      where: { id: rawMaterialId },
-      data: {
-        lastCountAt: data.type === RawMaterialMovementType.COUNT ? new Date() : rawMaterial.lastCountAt,
-      },
+    updatedRawMaterial = await prisma.$transaction(async tx => {
+      await anotar(tx)
+      return tx.rawMaterial.update({
+        where: { id: rawMaterialId },
+        data: {
+          lastCountAt: data.type === RawMaterialMovementType.COUNT ? new Date() : rawMaterial.lastCountAt,
+        },
+      })
     })
-    await anotar(prisma)
   }
 
   if (regreso !== undefined)

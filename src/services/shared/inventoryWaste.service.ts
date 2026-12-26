@@ -572,10 +572,12 @@ export async function logWaste<T>(
       }
 
       // Con el artículo ya tomado: la misma merma desde otra ventana (otro folio) se pregunta antes de escribir.
-      await preguntarSiEsOtraMerma(tx, raw ? { rawMaterialId: raw.id } : { productId: payload.itemId }, {
+      await preguntarSiEsOtraMerma(tx, {
         venueId,
+        entity: raw ? 'RawMaterial' : 'Product',
+        entityId: payload.itemId,
         nombre: (raw ?? product)!.name,
-        cantidad: payload.quantity,
+        declarada: payload.quantity,
         visto: payload.lastSeenMovementId,
       })
 

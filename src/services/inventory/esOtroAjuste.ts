@@ -21,72 +21,85 @@ const desde = () => new Date(Date.now() - HORAS_PARA_PREGUNTAR * 3_600_000)
 const TOPE = 100
 
 export type Visto = string | null | undefined
-type Igual = { id: string; createdAt: Date; createdBy: string | null }
-type Pregunta = { venueId: string; nombre: string; cantidad: Prisma.Decimal; visto: Visto }
-
+type Igual = { id: string; createdAt: Date; staffId: string | null }
 const ACCION = { RawMaterial: 'STOCK_ADJUSTED', Product: 'PRODUCT_STOCK_ADJUSTED' } as const
+type Articulo = { venueId: string; entity: keyof typeof ACCION; entityId: string; nombre: string }
 
 /**
- * Pregunta si ya hay uno igual y anota éste. Cada ajuste a mano es UNA fila de la bitácora, en su misma transacción, y sólo se compara contra
- * esas filas (`manualAdjustment`). Los movimientos no sirven: una salida escribe uno por lote, su referencia la escribe la persona y un conteo
- * del POS se ve igual (Codex código r5 #1 a #4).
+ * Los iguales que ya se hicieron a mano. Cada ajuste a mano es UNA fila de la bitácora y sólo se compara contra esas filas
+ * (`manualAdjustment`). Los movimientos no sirven: una salida escribe uno por lote, su referencia la escribe la persona y un conteo del POS
+ * se ve igual (Codex código r5 #1 a #4).
  */
+const anotados = (
+  tx: Prisma.TransactionClient,
+  { venueId, entity, entityId }: Articulo,
+  type: string,
+  quantity: number,
+): Promise<Igual[]> =>
+  tx.activityLog.findMany({
+    where: {
+      venueId,
+      entity,
+      entityId,
+      action: ACCION[entity],
+      createdAt: { gt: desde() },
+      AND: Object.entries({ manualAdjustment: true, type, quantity }).map(([dato, equals]) => ({ data: { path: [dato], equals } })),
+    },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take: TOPE,
+    select: { id: true, createdAt: true, staffId: true },
+  })
+
+/** Pregunta si ya hay uno igual y anota éste, en su misma transacción. Uno de cantidad 0 no mueve nada: se anota sin preguntar. */
 export async function anotarAjusteAMano(
   tx: Prisma.TransactionClient,
-  a: Pregunta & { entity: keyof typeof ACCION; entityId: string; tipo: MovementType | string; staffId?: string },
+  a: Articulo & { tipo: MovementType | string; cantidad: Prisma.Decimal; staffId?: string; visto: Visto },
 ) {
   const { venueId, entity, entityId, nombre: name, tipo: type } = a
-  const action = ACCION[entity]
   const quantity = a.cantidad.toNumber()
-  if (a.visto !== undefined && quantity !== 0) {
-    const iguales = await tx.activityLog.findMany({
-      where: {
-        venueId,
-        entity,
-        entityId,
-        action,
-        createdAt: { gt: desde() },
-        AND: Object.entries({ manualAdjustment: true, type, quantity }).map(([dato, equals]) => ({ data: { path: [dato], equals } })),
-      },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      take: TOPE,
-      select: { id: true, createdAt: true, staffId: true },
-    })
-    await preguntar(
-      tx,
-      iguales.map(({ staffId: createdBy, ...i }) => ({ ...i, createdBy })),
-      a,
-    )
-  }
+  if (a.visto !== undefined && quantity !== 0) await preguntar(tx, await anotados(tx, a, type, quantity), a)
   const actor = normalizeLegacyActivityActor(a.staffId, { name, quantity, type, manualAdjustment: true })
-  await tx.activityLog.create({ data: { ...actor, venueId, action, entity, entityId } })
+  await tx.activityLog.create({ data: { ...actor, venueId, action: ACCION[entity], entity, entityId } })
 }
 
-/** La merma ya guarda lo declarado en UNA fila, su folio. */
+/** La merma guarda lo declarado en UNA fila, su folio. La que se registró por el MCP no trae folio: está anotada como los demás ajustes. */
 export async function preguntarSiEsOtraMerma(
   tx: Prisma.TransactionClient,
-  articulo: Pick<Prisma.InventoryWasteReportWhereInput, 'rawMaterialId'> | Pick<Prisma.InventoryWasteReportWhereInput, 'productId'>,
-  { venueId, nombre, cantidad, visto }: Omit<Pregunta, 'cantidad'> & { cantidad: Prisma.Decimal.Value },
+  a: Articulo & { declarada: Prisma.Decimal.Value; visto: Visto },
 ) {
-  if (visto === undefined) return
-  const declaredQuantity = new Prisma.Decimal(cantidad)
+  if (a.visto === undefined) return
+  const declaredQuantity = new Prisma.Decimal(a.declarada)
+  const cantidad = declaredQuantity.neg()
+  const deInsumo = a.entity === 'RawMaterial'
   const folios = await tx.inventoryWasteReport.findMany({
-    where: { ...articulo, venueId, status: 'APPLIED', declaredQuantity, createdAt: { gt: desde() } },
+    where: {
+      ...(deInsumo ? { rawMaterialId: a.entityId } : { productId: a.entityId }),
+      venueId: a.venueId,
+      status: 'APPLIED',
+      declaredQuantity,
+      createdAt: { gt: desde() },
+    },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: TOPE,
     select: { id: true, createdAt: true, reportedByStaffId: true },
   })
-  const iguales = folios.map(({ reportedByStaffId: createdBy, ...f }) => ({ ...f, createdBy }))
-  await preguntar(tx, iguales, { venueId, nombre, cantidad: declaredQuantity.neg(), visto })
+  const sinFolio = await anotados(tx, a, deInsumo ? 'SPOILAGE' : 'LOSS', cantidad.toNumber())
+  const iguales = [...folios.map(({ reportedByStaffId: staffId, ...f }) => ({ ...f, staffId })), ...sinFolio]
+  iguales.sort((x, y) => y.createdAt.getTime() - x.createdAt.getTime())
+  await preguntar(tx, iguales, { ...a, cantidad })
 }
 
 /** `iguales`, del más nuevo al más viejo. */
-async function preguntar(tx: Prisma.TransactionClient, iguales: Igual[], { venueId, nombre, cantidad, visto }: Pregunta) {
+async function preguntar(
+  tx: Prisma.TransactionClient,
+  iguales: Igual[],
+  { venueId, nombre, cantidad, visto }: Pick<Articulo, 'venueId' | 'nombre'> & { cantidad: Prisma.Decimal; visto: Visto },
+) {
   const vistos = visto?.split(',') ?? []
   if (iguales.every(i => vistos.includes(i.id))) return
   const [ultimo] = iguales
   const [persona, { timezone }] = await Promise.all([
-    ultimo.createdBy ? tx.staff.findUnique({ where: { id: ultimo.createdBy }, select: { firstName: true, lastName: true } }) : null,
+    ultimo.staffId ? tx.staff.findUnique({ where: { id: ultimo.staffId }, select: { firstName: true, lastName: true } }) : null,
     tx.venue.findUniqueOrThrow({ where: { id: venueId }, select: { timezone: true } }),
   ])
   const quien = [persona?.firstName, persona?.lastName].filter(Boolean).join(' ') || null
