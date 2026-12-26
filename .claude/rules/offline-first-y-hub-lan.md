@@ -183,6 +183,8 @@ red), turnos, login/logout.
 /mobile/venues/:venueId/time-clock/registrar` (`checadorDelPos.service.ts`) con su llave, la hora del toque y la firma que recibió en
 `time-clock/identify` (`firmarChecador`, 60 días, persona + negocio + aparato dado de alta). La persona sale de la firma, nunca del cuerpo. Los
 códigos que la app reintenta 48 h y los definitivos están en ese archivo: agregar uno obliga a tocar `ColaDeChecadas` en ANDROID.
+Sólo «Iniciar descanso» pide internet, a propósito (founder, 26-dic): así, cuando sube un regreso, el SERVIDOR ya conoce todos los descansos
+y termina el de esa hora, sin importar qué aparato subió primero.
 
 ---
 
