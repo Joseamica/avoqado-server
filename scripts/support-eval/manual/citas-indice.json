@@ -13466,7 +13466,7 @@
       },
       {
         "pagina": "dashboard/inventario/ver-existencias-y-movimientos",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "3f98d4d0092942c0f869ac286bd88643d2910d7a"
       },
       {
         "pagina": "dashboard/ligas-de-pago/pausar-o-archivar-liga-de-pago",
@@ -13656,7 +13656,7 @@
       },
       {
         "pagina": "dashboard/inventario/ver-existencias-y-movimientos",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "3f98d4d0092942c0f869ac286bd88643d2910d7a"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -15310,7 +15310,7 @@
       },
       {
         "pagina": "dashboard/inventario/ver-existencias-y-movimientos",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "3f98d4d0092942c0f869ac286bd88643d2910d7a"
       },
       {
         "pagina": "dashboard/inventario/ver-surtido-por-area",
@@ -15992,7 +15992,7 @@
       },
       {
         "pagina": "dashboard/inventario/ver-existencias-y-movimientos",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "3f98d4d0092942c0f869ac286bd88643d2910d7a"
       },
       {
         "pagina": "dashboard/inventario/ver-surtido-por-area",
@@ -16484,7 +16484,7 @@
       },
       {
         "pagina": "dashboard/inventario/ver-existencias-y-movimientos",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "3f98d4d0092942c0f869ac286bd88643d2910d7a"
       },
       {
         "pagina": "dashboard/ligas-de-pago/cambiar-monto-de-liga-de-pago",
@@ -17094,13 +17094,13 @@
     "avoqado-web-dashboard:src/pages/Inventory/InventoryHistory.tsx": [
       {
         "pagina": "dashboard/inventario/ver-existencias-y-movimientos",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "3f98d4d0092942c0f869ac286bd88643d2910d7a"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/InventorySummary.tsx": [
       {
         "pagina": "dashboard/inventario/ver-existencias-y-movimientos",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "3f98d4d0092942c0f869ac286bd88643d2910d7a"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx": [
@@ -18524,7 +18524,7 @@
       },
       {
         "pagina": "dashboard/inventario/ver-existencias-y-movimientos",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "3f98d4d0092942c0f869ac286bd88643d2910d7a"
       },
       {
         "pagina": "dashboard/inventario/ver-surtido-por-area",

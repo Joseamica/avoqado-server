@@ -11,6 +11,7 @@ import {
 } from '@prisma/client'
 
 import { createStockBatch } from '@/services/dashboard/fifoBatch.service'
+import { adjustStock } from '@/services/dashboard/rawMaterial.service'
 import {
   addTicketToCheckout,
   createAreaTicketCheckout,
@@ -20,6 +21,7 @@ import {
 import { payCashOrder } from '@/services/mobile/order.mobile.service'
 import prisma from '@/utils/prismaClient'
 import { encenderIvaPorProducto } from '@tests/__helpers__/iva-por-producto'
+import { ponerModoDeLotes } from '@tests/__helpers__/modoDeLotes'
 
 /**
  * D5 (pizarrón hz:0555ee15:D5, 20-nov), contra Postgres: lo que ningún vale apartó (un producto suelto, su receta, extras y rellenos) se
@@ -440,5 +442,43 @@ describe('Vales V7 — D5: la existencia de lo suelto se revisa al armar la vent
       where: { inventoryId: papasInventoryId, type: 'SALE', reference: armada.order!.id },
     })
     expect(suelto.unitCost?.toFixed(2)).toBe('12.50')
+  })
+
+  it('🔴 hz:77bc0e80:D41: el vale y lo suelto que salen sin existencia corrigen su costo al reponer el queso más caro', async () => {
+    await ponerModoDeLotes(new Date())
+    try {
+      await prisma.rawMaterial.update({ where: { id: quesoId }, data: { currentStock: 300 } })
+      const { caja } = await valeEnCaja('deuda', quesadillaId)
+      const armada = await armar(caja.id, 'deuda', quesadillaId, 1)
+      // Se acabó el queso antes de cobrar: 100 g del vale y 100 g sueltos salen sin lote, a $0.05 el gramo.
+      await prisma.stockBatch.updateMany({
+        where: { venueId, rawMaterialId: quesoId },
+        data: { remainingQuantity: 0, remainingValue: 0, status: 'DEPLETED' },
+      })
+      await prisma.rawMaterial.update({ where: { id: quesoId }, data: { currentStock: 0, costPerUnit: 0.05 } })
+      await payCashOrder(venueId, armada.order!.id, { amount: 8000, tip: 0, staffId, idempotencyKey: `deuda-pago-${suffix}` })
+      const debe = () =>
+        prisma.rawMaterial.findUniqueOrThrow({
+          where: { id: quesoId },
+          select: { currentStock: true, negativeStockQuantity: true, negativeStockValue: true },
+        })
+      expect(await debe()).toEqual({
+        currentStock: new Prisma.Decimal(-200),
+        negativeStockQuantity: new Prisma.Decimal(200),
+        negativeStockValue: new Prisma.Decimal(10),
+      })
+
+      await prisma.rawMaterial.update({ where: { id: quesoId }, data: { costPerUnit: 0.06 } })
+      await adjustStock(venueId, quesoId, { quantity: 500, type: 'ADJUSTMENT', reason: 'prueba' } as any, staffId)
+
+      const correcciones = await prisma.rawMaterialMovement.findMany({
+        where: { rawMaterialId: quesoId, type: 'USAGE', quantity: 0 },
+        take: 5,
+      })
+      expect(correcciones.map(c => c.costImpact?.toFixed(2))).toEqual(['-2.00'])
+      expect(await debe()).toMatchObject({ negativeStockQuantity: new Prisma.Decimal(0), negativeStockValue: new Prisma.Decimal(0) })
+    } finally {
+      await ponerModoDeLotes(null)
+    }
   })
 })

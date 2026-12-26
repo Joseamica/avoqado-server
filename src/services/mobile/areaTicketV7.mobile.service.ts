@@ -4125,6 +4125,7 @@ async function releaseRawMaterialReservation(
       receivedDate: new Date(),
       prendido,
       importe,
+      esRegreso: true,
     },
     staffId,
     tx,
