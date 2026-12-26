@@ -270,7 +270,7 @@ describe('hz:310453f8:D2 A · quien cobra vales suelta su venta sin dinero', () 
     const antes = await foto(v)
     const lista = ['area-tickets:checkout', 'orders:read', 'payments:read', 'payments:create']
     const fila = await prisma.venueRolePermission.create({
-      data: { venueId: venueId!, role: 'CASHIER', permissions: [], exactSince: new Date(), exactPermissions: lista, modifiedBy: duenio },
+      data: { venueId: venueId!, role: 'CASHIER', exactPermissions: lista, modifiedBy: duenio },
     })
     expect((await cancelar(v, cajera)).status).toBe(403)
     expect(await foto(v)).toEqual(antes)

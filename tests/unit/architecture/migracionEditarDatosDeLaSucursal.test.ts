@@ -7,7 +7,7 @@
 import { readFileSync } from 'fs'
 import { join } from 'path'
 import { StaffRole } from '@prisma/client'
-import { concedeConDependencias, evaluatePermissionList } from '@/lib/permissions'
+import { evaluatePermissionList } from '@/lib/permissions'
 import { filaConcede, permisosConocidos } from '@/lib/permisosDelRol'
 
 const SQL = readFileSync(
@@ -16,8 +16,7 @@ const SQL = readFileSync(
 )
 const COMODINES = ['*:*', '*:manage', 'venues:*', 'billing:*', '*:update', '*:read']
 const candidatos = [...new Set([...permisosConocidos(), ...COMODINES])]
-const exacta = (lista: string[]) => ({ permissions: [], deniedPermissions: [], exactPermissions: lista, exactSince: new Date() })
-const heredada = (lista: string[]) => ({ permissions: lista, deniedPermissions: [], exactPermissions: [], exactSince: null })
+const exacta = (lista: string[]) => ({ exactPermissions: lista })
 const cubre = (p: string) => ['venues:edit-info', 'venues:*', '*:*'].includes(p)
 
 /** Los `ARRAY[...]` de disparo de cada UPDATE, en orden: heredada, exacta, conjunto. */
@@ -29,10 +28,8 @@ describe('migración «Editar datos de la sucursal»: a quién se lo da', () => 
   })
 
   it.each([
-    ['heredada', 0, (p: string) => filaConcede(StaffRole.MANAGER, heredada([p]) as any, 'venues:manage')],
     ['exacta', 1, (p: string) => filaConcede(StaffRole.MANAGER, exacta([p]) as any, 'venues:manage')],
-    // El conjunto se mide con el cálculo con que se escribió la migración (ya aplicada); desde hz:58b9ff48:D2 un conjunto es lista exacta.
-    ['conjunto', 2, (p: string) => concedeConDependencias([p], 'venues:manage')],
+    // Los otros dos disparos se midieron con el cálculo viejo, que ya no existe; la migración ya se aplicó y no se edita.
   ])('%s: el disparo es exactamente lo que concede venues:manage sin cubrir ya el permiso nuevo', (_tipo, i, concede) => {
     const esperado = candidatos.filter(p => concede(p) && !cubre(p)).sort()
     expect([...disparos[i as number]].sort()).toEqual(esperado)

@@ -14,6 +14,7 @@
  * 2. REGRESSION TESTS — la identidad nunca sale del cuerpo; la fila acreditada o retenida no se pisa
  */
 import prisma from '@/utils/prismaClient'
+import { listaExacta } from '@tests/__helpers__/listaExacta'
 import { NO_INSTRUMENT_PERMISSION, NoInstrumentResolutionError, resolveNoInstrument } from '@/services/tpv/no-instrument-resolution.service'
 
 const prismaMock = prisma as any
@@ -311,8 +312,8 @@ describe('resolveNoInstrument — la declaración del cajero cierra el intento c
     nadaEscrito()
   })
 
-  it('5. el permiso negado explícitamente en VenueRolePermission.deniedPermissions → 403 aunque el rol lo traiga', async () => {
-    prismaMock.venueRolePermission.findUnique.mockResolvedValue({ permissions: [], deniedPermissions: [NO_INSTRUMENT_PERMISSION] })
+  it('5. el permiso quitado al puesto en ese negocio → 403 aunque el rol lo traiga', async () => {
+    prismaMock.venueRolePermission.findUnique.mockResolvedValue(listaExacta('MANAGER', [], [NO_INSTRUMENT_PERMISSION]))
     await rechaza(resolveNoInstrument(identidad, declaracion()), 'SUPERVISOR_AUTHORIZATION_REQUIRED', 403)
     nadaEscrito()
   })

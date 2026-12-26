@@ -892,7 +892,7 @@ describe('hz:433063d4:D18 · por la app real (app.ts con sus routers) y con sesi
   const persona = async (role: StaffRole = 'MANAGER', exactPermissions?: string[]) => {
     if (exactPermissions)
       await prisma.venueRolePermission.create({
-        data: { venueId, role, permissions: [], exactPermissions, exactSince: new Date(), modifiedBy: staffId },
+        data: { venueId, role, exactPermissions, modifiedBy: staffId },
       })
     const { id } = await prisma.staff.create({
       data: {

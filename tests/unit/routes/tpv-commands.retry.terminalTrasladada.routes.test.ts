@@ -1,4 +1,5 @@
 import express, { type NextFunction, type Request, type Response } from 'express'
+import { listaExacta } from '@tests/__helpers__/listaExacta'
 import request from 'supertest'
 
 import { prismaMock } from '@tests/__helpers__/setup'
@@ -123,7 +124,7 @@ beforeEach(() => {
   prismaMock.venueRolePermission.findUnique.mockImplementation((({ where }: any) =>
     Promise.resolve(
       where?.venueId_role?.venueId === VENUE_A && where?.venueId_role?.role === 'OWNER'
-        ? { permissions: ['tpv-commands:write'], deniedPermissions: [] }
+        ? listaExacta('OWNER', ['tpv-commands:write'])
         : null,
     )) as any)
   prismaMock.venue.findUnique.mockResolvedValue({ id: VENUE_A, organizationId: ORG } as any)
