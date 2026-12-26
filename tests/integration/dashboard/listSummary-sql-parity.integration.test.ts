@@ -33,10 +33,11 @@ import {
   SIN_APARATO,
 } from '@/services/dashboard/payment.dashboard.service'
 import { cobros, COBROS_COLUMNAS } from '@/services/exports/exportadores/cobros.exportador'
+import { ordenes } from '@/services/exports/exportadores/ordenes.exportador'
 import { registerPaymentTools } from '@/mcp/tools/payments'
 import type { McpScope } from '@/mcp/scope'
 import { findPaymentsByAmount } from '@/services/dashboard/paymentByAmount.dashboard.service'
-import { buildOrdersWhereClause, getOrders, OrderFilters } from '@/services/dashboard/order.dashboard.service'
+import { buildOrdersWhereClause, fetchOrdersForExport, getOrders, OrderFilters } from '@/services/dashboard/order.dashboard.service'
 import {
   getPaymentsSummary,
   getPaymentFilterOptions,
@@ -531,6 +532,12 @@ describe('paridad órdenes: summary.total === prisma.order.count({ where: buildO
     ['búsqueda sin resultados', { ...RANGE, search: 'zzz-nadie' }],
     ['búsqueda con comodín (%)', { ...RANGE, search: '%' }],
     ['todo junto', { ...RANGE, types: ['DINE_IN'], staffIds: [] as string[], search: 'ord' }],
+    ['importe > 100 (hz:0dc01bdd:D7)', { ...RANGE, total: { operator: 'gt', value: 100 } }],
+    ['importe = 99.99 (decimal exacto)', { ...RANGE, total: { operator: 'eq', value: 99.99 } }],
+    [
+      'importe + propina + búsqueda por importe',
+      { ...RANGE, total: { operator: 'lt', value: 200 }, tip: { operator: 'gt' }, search: '100' },
+    ],
   ]
 
   it.each(matriz)('%s', async (_nombre, base) => {
@@ -840,6 +847,14 @@ describe('filtros del cliente en SQL == réplica en Node sobre las filas', () =>
       const s = await getOrdersSummary(venueId, RANGE, client)
       expect(s.filteredTotal).toBe(esperadas.length)
       expect(round2(s.filteredGroups.reduce((a, g) => a + g.total, 0))).toBe(round2(esperadas.reduce((a, r) => a + Number(r.total), 0)))
+
+      // hz:0dc01bdd:D7: la lista y los dos exportes traen esas mismas ventas (antes el importe sólo filtraba en el navegador).
+      expect(esperadas.length).toBeGreaterThan(0)
+      const filtros = { ...RANGE, ...client }
+      expect((await getOrders(venueId, 1, 100, filtros)).meta.total).toBe(esperadas.length)
+      expect(await fetchOrdersForExport(venueId, filtros, 100)).toHaveLength(esperadas.length)
+      expect(await ordenes.contar(venueId, ordenes.parsearFiltros(filtros), new Date())).toBe(esperadas.length)
+      expect(await ordenes.pagina(venueId, ordenes.parsearFiltros(filtros), new Date(), null, 100)).toHaveLength(esperadas.length)
     }
   })
 })

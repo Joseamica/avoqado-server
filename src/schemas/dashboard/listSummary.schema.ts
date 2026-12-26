@@ -61,13 +61,30 @@ const orderListFilters = {
   withVoids: z.enum(['1', 'true']).optional().catch(undefined),
 }
 
+/** Importe y propina de las órdenes: en el resumen desde el 1-sep; en la lista (y su archivo) desde hz:0dc01bdd:D7. */
+const orderAmountFilters = {
+  totalOp: amountOp,
+  totalValue: amountValue,
+  totalValue2: amountValue,
+  tipOp: amountOp,
+  tipValue: amountValue,
+  tipValue2: amountValue,
+}
+
 export const PaymentsListQuerySchema = z.object({
   query: z.object({ page, pageSize, responseMode, ...paymentListFilters }),
 })
 
 export const OrdersListQuerySchema = z.object({
   // `conFactura=1` («Nueva factura», 28-oct-2026): cada fila dice si la venta ya está facturada. Otro valor se ignora.
-  query: z.object({ page, pageSize, responseMode, ...orderListFilters, conFactura: z.enum(['1']).optional().catch(undefined) }),
+  query: z.object({
+    page,
+    pageSize,
+    responseMode,
+    ...orderListFilters,
+    ...orderAmountFilters,
+    conFactura: z.enum(['1']).optional().catch(undefined),
+  }),
 })
 
 /** Los filtros que hoy aplica el navegador, ahora como parámetros del resumen. */
@@ -91,13 +108,5 @@ export const PaymentsSummaryQuerySchema = z.object({
 })
 
 export const OrdersSummaryQuerySchema = z.object({
-  query: z.object({
-    ...orderListFilters,
-    totalOp: amountOp,
-    totalValue: amountValue,
-    totalValue2: amountValue,
-    tipOp: amountOp,
-    tipValue: amountValue,
-    tipValue2: amountValue,
-  }),
+  query: z.object({ ...orderListFilters, ...orderAmountFilters }),
 })

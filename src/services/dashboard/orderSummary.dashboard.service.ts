@@ -81,6 +81,8 @@ export function ordersSqlScope(venueId: string, filters?: OrderFilters): Prisma.
   if (filters.tableIds && filters.tableIds.length > 0) parts.push(Prisma.sql`${O}."tableId" IN (${Prisma.join(filters.tableIds)})`)
   // { servedById: { in } }
   if (filters.staffIds && filters.staffIds.length > 0) parts.push(Prisma.sql`${O}."servedById" IN (${Prisma.join(filters.staffIds)})`)
+  // { total, tipAmount }
+  parts.push(ordersClientSqlScope(filters))
   // { createdAt: { gte, lte } } — 🔴 siempre utcTs
   if (filters.startDate) parts.push(Prisma.sql`${O}."createdAt" >= ${utcTs(new Date(filters.startDate))}`)
   if (filters.endDate) parts.push(Prisma.sql`${O}."createdAt" <= ${utcTs(new Date(filters.endDate))}`)
