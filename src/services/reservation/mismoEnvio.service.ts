@@ -5,7 +5,7 @@
  */
 import { randomUUID } from 'crypto'
 import { Prisma, type Reservation, type ReservationCheckout, type ReservationStatus } from '@prisma/client'
-import { ConflictError } from '@/errors/AppError'
+import { BadRequestError, ConflictError } from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
 import { minutosParaPagarElAnticipo } from '@/services/dashboard/reservation.dashboard.service'
 import { depositoParaLaClienta } from '@/services/payments/cobroDelDeposito'
@@ -15,6 +15,7 @@ import { llaveDelApartado } from './appointmentSlotHold.service'
 import { leerLigaDeLaCita } from './citaPagada.service'
 import { pedirLigaDeLaCita } from './citaPorPagar.service'
 import { bloqueDeJson, solicitudDeJson } from './citaPorPagar.tipos'
+import { soltarClaseSinLiga } from './claseSinLiga'
 import { anticipoVencido, noSePudoAbrir, pedirLiga, type ComercioDeLaLiga } from './ligaDePago'
 import { buildReservationCheckoutReturnUrls } from './reservationReturnUrl'
 import type { ModifierSelectionInput } from './resolveModifierSelections'
@@ -28,6 +29,8 @@ export interface EnvioConNumero {
   numero: string
   body: {
     startsAt: string | Date
+    classSessionId?: string
+    spotIds?: string[]
     productId?: string
     productIds?: string[]
     partySize?: number
@@ -54,16 +57,22 @@ const horarioTomado = () => new ConflictError('Este horario ya no está disponib
 const venceLaLiga = (r: Pick<Reservation, 'depositExpiresAt'>) =>
   r.depositExpiresAt ?? new Date(Date.now() + minutosParaPagarElAnticipo({}) * 60_000)
 
-/** La liga de una reserva ya guardada, instalada sólo si sigue por pagar y sin otra. `null` = no entró. */
+/**
+ * La liga de una reserva ya guardada, instalada sólo si sigue por pagar y sin otra. `null` = no entró. Una clase sin liga se suelta
+ * (hz:0e9fdf20:D3): no tiene plazo que la suelte sola.
+ */
 export function pedirLigaDeLaReserva(a: {
-  reserva: Pick<Reservation, 'id' | 'venueId' | 'confirmationCode' | 'cancelSecret' | 'depositAmount' | 'depositExpiresAt' | 'guestEmail'>
+  reserva: Pick<
+    Reservation,
+    'id' | 'venueId' | 'classSessionId' | 'confirmationCode' | 'cancelSecret' | 'depositAmount' | 'depositExpiresAt' | 'guestEmail'
+  >
   venue: NegocioDeLaReserva
   comercio: ComercioDeLaLiga
   body: Pick<EnvioConNumero['body'], 'successUrl' | 'cancelUrl'>
   llave: string
 }): Promise<string | null> {
-  const { id, venueId, confirmationCode, cancelSecret, depositAmount, guestEmail } = a.reserva
-  return pedirLiga({
+  const { id, venueId, classSessionId, confirmationCode, cancelSecret, depositAmount, guestEmail } = a.reserva
+  const checkoutUrl = pedirLiga({
     comercio: a.comercio,
     importe: depositAmount!,
     // Sin un sitio reconocido vuelve a la página pública (book.avoqado.io/{slug}); FRONTEND_URL es el panel, que la clienta no conoce.
@@ -78,7 +87,12 @@ export function pedirLigaDeLaReserva(a: {
     }),
     vence: venceLaLiga(a.reserva),
     correo: guestEmail,
-    metadata: { type: 'reservation_deposit', reservationId: id, venueId, confirmationCode },
+    metadata: {
+      type: classSessionId ? 'class_reservation' : 'reservation_deposit',
+      reservationId: id,
+      venueId,
+      confirmationCode,
+    },
     descripcion: `Reserva ${a.venue.name}`,
     llave: a.llave,
     // Con su comercio: la devolución y la conciliación van siempre por la misma cuenta. La misma llave da la misma sesión: si la tarea de
@@ -98,6 +112,15 @@ export function pedirLigaDeLaReserva(a: {
       return count === 1
     },
   })
+  if (!classSessionId) return checkoutUrl
+  return checkoutUrl.catch(async error => {
+    if (!(await soltarClaseSinLiga({ id, venueId, classSessionId }))) throw error
+    // Un 400 y no un 5xx: la página toma el 5xx como «quizá sí quedó» y aquí se sabe que no.
+    throw new BadRequestError(
+      'No pudimos abrir el pago, así que tu lugar no quedó apartado. Inténtalo otra vez.',
+      'CLASS_PAYMENT_UNAVAILABLE',
+    )
+  })
 }
 
 /** Con qué hacer otra liga. Sin tiempo, o si el negocio ya no cobra en línea, no hay: elige otra vez. */
@@ -110,24 +133,29 @@ async function comercioParaOtraLiga(venueId: string, vence: Date) {
 
 /** Lo que pidió el primer envío. Con otra cosa no es el mismo: no se le entrega una liga que cobra lo que ya no eligió. */
 interface PedidoGuardado {
-  productIds: string[]
-  partySize: number
-  staffId: string | null | undefined
-  extras: Array<{ productId: string; modifierId: string | null; quantity?: number }>
+  /** Lo que eligió, en texto: productos, extras y personas; en una clase, sus lugares. */
+  elegido: string
+  /** En una clase no se guarda. */
+  staffId?: string | null
   importe: Prisma.Decimal
 }
+const junta = (partes: string[]) => [...partes].sort().join()
+type Extras = Array<{ productId: string; modifierId: string | null; quantity?: number }>
+const loElegido = (productIds: string[], partySize: number, extras: Extras) =>
+  [junta(productIds), partySize, junta(extras.map(x => `${x.productId}:${x.modifierId}:${x.quantity ?? 1}`))].join('|')
+const losLugares = (spotIds: string[], partySize: number) => `${spotIds.length || partySize}|${junta(spotIds)}`
 
 function exigirElMismoPedido({ body, conCreditos }: EnvioConNumero, guardado: PedidoGuardado) {
-  const junta = (partes: string[]) => [...partes].sort().join()
-  const extras = (lista: PedidoGuardado['extras']) => junta(lista.map(e => `${e.productId}:${e.modifierId}:${e.quantity ?? 1}`))
   const { productIds } = normalizeBookedProductIds({ productId: body.productId, productIds: body.productIds })
+  const partySize = body.partySize ?? 1
+  const elegido = body.classSessionId
+    ? losLugares(body.spotIds ?? [], partySize)
+    : loElegido(productIds, partySize, body.modifierSelections ?? [])
   const esElMismo =
     !conCreditos &&
-    junta(productIds) === junta(guardado.productIds) &&
-    (body.partySize ?? 1) === guardado.partySize &&
+    elegido === guardado.elegido &&
     // Sin elegir profesionista, el SERVIDOR asignó una: eso no es otro pedido.
-    (!body.staffId || body.staffId === guardado.staffId) &&
-    extras(body.modifierSelections ?? []) === extras(guardado.extras) &&
+    (!!body.classSessionId || !body.staffId || body.staffId === guardado.staffId) &&
     (typeof body.aPagarHoyEsperado !== 'number' || new Prisma.Decimal(body.aPagarHoyEsperado).toDecimalPlaces(2).equals(guardado.importe))
   if (!esElMismo) throw horarioTomado()
 }
@@ -150,15 +178,18 @@ function respuestaRepetida(
     | 'depositRequestedAt'
     | 'depositAmount'
     | 'cobroAceptado'
+    | 'classSessionId'
     | 'creditTransactions'
   >,
   checkoutUrl: string | null,
 ) {
   // hz:0e9fdf20:D1: el anticipo que después le pidió el personal no es de este envío.
-  const suyo = r.depositRequestedAt ? null : r.depositAmount
+  const guardado = r.depositRequestedAt ? null : r.depositAmount
+  // La primera respuesta de una clase dice su importe como número y no trae `cobro`.
+  const suyo = guardado && r.classSessionId ? Number(guardado) : guardado
   const enLinea = suyo !== null && (checkoutUrl !== null || r.depositStatus === 'PAID')
   const debeEnElLocal = suyo !== null && r.depositStatus === null
-  const aceptado = r.cobroAceptado as unknown as CobroAceptado | null
+  const aceptado = r.classSessionId ? null : (r.cobroAceptado as unknown as CobroAceptado | null)
   return {
     confirmationCode: r.confirmationCode,
     cancelSecret: r.cancelSecret,
@@ -205,17 +236,19 @@ export async function reservaDeEseNumero(e: EnvioConNumero, vuelta = 1): Promise
       (await prisma.reservation.findFirst({ where: { id: porPagar.reservationId, venueId: venue.id }, include: DE_LA_REPETIDA }))
   }
   if (!r) return null
-  if (r.startsAt.getTime() !== new Date(body.startsAt).getTime()) throw horarioTomado()
+  // Una clase se reconoce por su sesión: si el estudio le movió la hora, sigue siendo la suya.
+  const esLaMisma = r.classSessionId
+    ? r.classSessionId === body.classSessionId
+    : !body.classSessionId && r.startsAt.getTime() === new Date(body.startsAt).getTime()
+  if (!esLaMisma) throw horarioTomado()
   if (r.status === 'CANCELLED' || r.status === 'NO_SHOW')
     throw r.status === 'CANCELLED' && depositoParaLaClienta(r) === 'EXPIRED' ? anticipoVencido() : horarioTomado()
 
   const esperaPagoEnLinea = r.depositStatus === 'PENDING' && !r.depositRequestedAt && VIVA.includes(r.status)
   if (!esperaPagoEnLinea) return respuestaRepetida(r, null)
   exigirElMismoPedido(e, {
-    productIds: reservationBookedProductIds(r),
-    partySize: r.partySize,
+    elegido: r.classSessionId ? losLugares(r.spotIds, r.partySize) : loElegido(reservationBookedProductIds(r), r.partySize, r.modifiers),
     staffId: r.assignedStaffId,
-    extras: r.modifiers,
     importe: r.depositAmount!,
   })
 
@@ -241,13 +274,12 @@ export async function reservaDeEseNumero(e: EnvioConNumero, vuelta = 1): Promise
 async function citaPorPagarDeEseNumero(e: EnvioConNumero, c: ReservationCheckout, vuelta: number) {
   const { venue, body } = e
   const { data, contexto } = solicitudDeJson(c.solicitud)
-  if (data.startsAt.getTime() !== new Date(body.startsAt).getTime()) throw horarioTomado()
+  if (body.classSessionId || data.startsAt.getTime() !== new Date(body.startsAt).getTime()) throw horarioTomado()
   if (c.status !== 'ESPERANDO_PAGO') throw c.status === 'VENCIDA' ? anticipoVencido() : horarioTomado()
+  const { productIds } = normalizeBookedProductIds({ productId: data.productId, productIds: data.productIds })
   exigirElMismoPedido(e, {
-    productIds: normalizeBookedProductIds({ productId: data.productId, productIds: data.productIds }).productIds,
-    partySize: data.partySize ?? 1,
+    elegido: loElegido(productIds, data.partySize ?? 1, data.modifierSelections ?? []),
     staffId: data.assignedStaffId,
-    extras: data.modifierSelections ?? [],
     importe: c.depositAmount,
   })
   const conSuLiga = (checkoutUrl: string) =>
@@ -262,6 +294,7 @@ async function citaPorPagarDeEseNumero(e: EnvioConNumero, c: ReservationCheckout
         depositRequestedAt: null,
         depositAmount: c.depositAmount,
         cobroAceptado: contexto.cobroAceptado as Prisma.JsonValue,
+        classSessionId: null,
         creditTransactions: [],
       },
       checkoutUrl,

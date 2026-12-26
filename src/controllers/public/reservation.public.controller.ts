@@ -14,10 +14,9 @@ import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { ReservationStatus } from '@prisma/client'
 import { Prisma } from '@prisma/client'
-import { calculateApplicationFeeWithVAT, toStripeAmount } from '../../services/payments/providers/money'
+import { toStripeAmount } from '../../services/payments/providers/money'
 import { cobroAceptadoDe, enLaCitaAceptado } from '../../services/reservation/saldoEnLaCita'
 import { resolveModifierSelections } from '../../services/reservation/resolveModifierSelections'
-import { getVatRateBps } from '../../services/superadmin/platformSettings.service'
 import { getProvider } from '../../services/payments/provider-registry'
 import {
   resolveChargeableStripeMerchant as resolveActiveStripeMerchant,
@@ -34,6 +33,7 @@ import { exigirClienteVivo } from '@/services/customers/clienteVivo'
 import { normalizeBookedProductIds, reservationBookedProductIds } from '@/services/reservation/resolveAppointmentWindow'
 import {
   fastFailLiveHold,
+  llaveDelApartado,
   mintNormalAppointmentHold,
   mintRescheduleAppointmentHold,
   SLOT_HOLD_TTL_MS,
@@ -72,8 +72,6 @@ import {
 } from '@/services/reservation/creditRedemption.service'
 import { porcentajeDeDevolucion } from '@/services/dashboard/creditPack.public.service'
 import { enqueuePassSessionSync } from '@/services/aggregators/core/sessionSync.service'
-import { soltarClaseSinLiga } from '@/services/reservation/claseSinLiga'
-import { conPlazo } from '@/utils/conPlazo'
 import { leerRangoDelHorario, type MotivoDeRangoInvalido } from '@/services/reservation/rangoDelHorario'
 import { politicaDeCancelacionDeLaReserva } from '@/services/reservation/politicaTrasCambioDelEstudio'
 import { devolucionUsable } from '@/services/reservation/devolucionUsable'
@@ -1091,9 +1089,8 @@ export async function createReservation(req: Request, res: Response, next: NextF
 
     // hz:a71fa74a:D7: se perdió la respuesta de la reserva y volvió a tocar: recibe la cita que ya quedó, sin otra cita, otro canje ni
     // otro aviso. Va antes de los controles: su propia cita ya llenó el horario y ya gastó su paquete.
-    const numeroDeApartado: string | undefined = req.body.classSessionId
-      ? undefined
-      : req.body.holdId || req.body.holdIdSinConfirmar || undefined
+    // Una clase no aparta: sólo trae el número con que se pidió el apartado (hz:0f02ba7c:D5).
+    const numeroDeApartado: string | undefined = (!req.body.classSessionId && req.body.holdId) || req.body.holdIdSinConfirmar || undefined
     if (numeroDeApartado) {
       const mirar = () => reservaDeEseNumero({ venue, numero: numeroDeApartado, body: req.body, conCreditos: wantsCredits })
       const yaQuedo = await mirar()
@@ -1290,8 +1287,6 @@ export async function createReservation(req: Request, res: Response, next: NextF
       // meaning "spot is held, customer owes $X at the venue". No checkout to mint.
       let checkoutUrl: string | null = null
       if (reservation.requiresUpfrontCash && reservation.upfrontAmount && stripeMerchantPreflight) {
-        const stripeMerchant = stripeMerchantPreflight
-
         const stripeAmount = toStripeAmount(new Prisma.Decimal(reservation.upfrontAmount))
         const bounds = getStripeChargeBounds()
         if (stripeAmount < bounds.min) {
@@ -1300,68 +1295,15 @@ export async function createReservation(req: Request, res: Response, next: NextF
         if (stripeAmount > bounds.max) {
           throw new BadRequestError('El monto excede el maximo permitido por transaccion')
         }
-
-        const _vatRateBps = await getVatRateBps()
-        const applicationFeeAmount = calculateApplicationFeeWithVAT(stripeAmount, stripeMerchant.platformFeeBps, _vatRateBps)
-        const provider = getProvider(stripeMerchant)
-        // Default return target: the public booking site (book.avoqado.io/{slug}).
-        // FRONTEND_URL points at the dashboard (dashboardv2.avoqado.io) which has
-        // a legacy /book/{slug} route — landing the customer there after a Stripe
-        // cancel surfaces an unfamiliar UI and was the source of reported confusion.
-        const bookingPublicUrl = process.env.BOOKING_PUBLIC_URL || 'http://localhost:5174'
-        const { successUrl, cancelUrl } = buildReservationCheckoutReturnUrls({
-          bookingPublicUrl,
-          venueSlug,
-          venueWebsite: venue.website,
-          requestedSuccessUrl: req.body.successUrl,
-          requestedCancelUrl: req.body.cancelUrl,
-          reservationId: reservation.id,
-          cancelSecret: reservation.cancelSecret,
+        checkoutUrl = await pedirLigaDeLaReserva({
+          reserva: reservation,
+          venue,
+          comercio: stripeMerchantPreflight,
+          body: req.body,
+          llave: `reservation:${reservation.id}:upfront:v1`,
         })
-
-        try {
-          // hz:0e9fdf20:D3: 10 s y no los ~4 min del SDK: la página se rinde a los 20 y diría que su lugar sí quedó.
-          const session = await conPlazo(
-            provider.createCheckoutSession(stripeMerchant, {
-              amount: stripeAmount,
-              currency: 'mxn',
-              applicationFeeAmount,
-              successUrl,
-              cancelUrl,
-              // hz:0e9fdf20:D3: 35 min, como la cita: con 30 justos, un reintento del SDK ya queda abajo del mínimo de Stripe.
-              expiresAt: new Date(Date.now() + reservationService.minutosParaPagarElAnticipo({}) * 60_000),
-              customerEmail: reservation.guestEmail ?? undefined,
-              metadata: {
-                type: 'class_reservation',
-                reservationId: reservation.id,
-                venueId: venue.id,
-                confirmationCode: reservation.confirmationCode,
-              },
-              description: `Reserva ${venue.name}`,
-              statementDescriptorSuffix: 'RESERVA',
-              idempotencyKey: `reservation:${reservation.id}:upfront:v1`,
-              paymentMethodTypes: ['card'],
-            }),
-            10_000,
-          )
-
-          // Pin the EcommerceMerchant alongside the session id so refunds and
-          // reconciliation always route through the same connected account.
-          await prisma.reservation.update({
-            where: { id: reservation.id },
-            data: { checkoutSessionId: session.id, ecommerceMerchantId: stripeMerchant.id },
-          })
-          checkoutUrl = session.url
-        } catch (error) {
-          // hz:0e9fdf20:D3: sin liga nadie puede pagar este lugar (si Stripe la hizo tarde, nadie recibió su dirección y vence sola). Se
-          // suelta ya. Un 400 y no un 5xx: la página toma el 5xx como «quizá sí quedó» y aquí se sabe que no.
-          logger.error(`❌ [CLASS BOOKING] No se pudo abrir el pago de ${reservation.confirmationCode}`, { venueId: venue.id, error })
-          if (!(await soltarClaseSinLiga({ id: reservation.id, venueId: venue.id, classSessionId: req.body.classSessionId }))) throw error
-          throw new BadRequestError(
-            'No pudimos abrir el pago, así que tu lugar no quedó apartado. Inténtalo otra vez.',
-            'CLASS_PAYMENT_UNAVAILABLE',
-          )
-        }
+        // Alguien la canceló mientras Stripe contestaba, u otro envío con su número ya le puso la suya (hz:0f02ba7c:D5).
+        if (!checkoutUrl) throw anticipoVencido()
       }
 
       // Burn the slot hold now that the class reservation exists.
@@ -1856,7 +1798,7 @@ export async function createReservation(req: Request, res: Response, next: NextF
   } catch (error) {
     // D7: el mismo envío iba al mismo tiempo y ganó el otro (chocó con el horario, el apartado o la llave): los dos reciben esa reserva.
     // hz:0f02ba7c:D5: si lo que falló fue pedirle SU liga a Stripe no se vuelve a pedir otra: la página se rinde a los 20 s.
-    const fallóStripe = error instanceof AppError && error.code === 'DEPOSIT_LINK_UNAVAILABLE'
+    const fallóStripe = error instanceof AppError && ['DEPOSIT_LINK_UNAVAILABLE', 'CLASS_PAYMENT_UNAVAILABLE'].includes(error.code ?? '')
     if (laQueYaQuedo && !res.headersSent && !fallóStripe) {
       try {
         const yaQuedo = await laQueYaQuedo()
@@ -2757,6 +2699,8 @@ export async function createClassReservation(
     guestEmail?: string
     partySize?: number
     spotIds?: string[]
+    /** hz:0f02ba7c:D5: el número de este envío. Con él la reconoce su segundo envío. */
+    holdIdSinConfirmar?: string
     specialRequests?: string
     creditItemBalanceId?: string
     /** Lo que el CLIENTE leyó que paga hoy por todos sus lugares; si ya es otro, 409 APPOINTMENT_AMOUNT_CHANGED. */
@@ -2791,7 +2735,7 @@ export async function createClassReservation(
       }
 
       // hz:79185340:D6 (Codex código r2 H3): la hora que vio la clienta, bajo el candado de la clase y antes de apartar o canjear, como
-      // al cambiar de clase. Este camino no reconoce envíos repetidos (no hay llave), así que no hay nada que reconocer antes.
+      // al cambiar de clase. Un envío repetido con su número ya se reconoció antes de llegar aquí (hz:0f02ba7c:D5).
       if (body.expectedStartsAt && session.startsAt.getTime() !== new Date(body.expectedStartsAt).getTime()) {
         throw new ConflictError('La clase cambió de hora: revisa el horario y vuelve a intentarlo.', 'CLASS_TIME_CHANGED')
       }
@@ -2952,6 +2896,7 @@ export async function createClassReservation(
       const reservation = await tx.reservation.create({
         data: {
           venueId,
+          idempotencyKey: body.holdIdSinConfirmar ? llaveDelApartado(venueId, body.holdIdSinConfirmar) : undefined,
           confirmationCode: finalCode,
           classSessionId: body.classSessionId,
           productId: session.productId,

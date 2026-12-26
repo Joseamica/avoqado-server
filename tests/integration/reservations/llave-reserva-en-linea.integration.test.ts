@@ -1,9 +1,7 @@
 /**
  * hz:0f02ba7c:D5: la reserva que se paga en línea y se quedó sin respuesta. La clienta vuelve a tocar con el MISMO número y debe recibir
  * la MISMA reserva y la MISMA liga: nunca dos reservas por pagar de un solo intento.
- *
- * PENDIENTE: clases. `it.failing` pasa mientras la prueba falle y se pone rojo cuando deje de fallar: al construirlo, se cambia por
- * `it`. Stripe va simulado con sus reglas de la llave repetida; la base es real.
+ * Stripe va simulado con sus reglas de la llave repetida; la base es real.
  */
 import request from 'supertest'
 import app from '@/app'
@@ -258,11 +256,7 @@ const unaClase = async () => {
 }
 const TIPOS = Object.keys(PEDIDOS)
 /** Las que se guardan como reserva antes de pagar; la cita nace al pagarse. */
-const DE_RESERVA = ['mesa', 'evento']
-const cada = (tipos: string[], nombre: string, prueba: (tipo: string) => Promise<void>) => {
-  it.each(tipos.filter(t => t !== 'clase'))(nombre, prueba)
-  if (tipos.includes('clase')) it.failing.each(['clase'])(nombre, prueba)
-}
+const DE_RESERVA = ['mesa', 'evento', 'clase']
 /** Llega el aviso de Stripe de que se pagó. */
 const avisoDePago = ({ id, metadata }: Liga) =>
   processStripeConnectWebhookEvent({
@@ -275,7 +269,7 @@ const avisoDePago = ({ id, metadata }: Liga) =>
 const esperar = () => new Promise(listo => setTimeout(listo, 300))
 
 describe('se perdió la respuesta de una reserva que se paga en línea', () => {
-  cada(TIPOS, '%s · vuelve a tocar: la misma reserva y la misma liga', async tipo => {
+  it.each(TIPOS)('%s · vuelve a tocar: la misma reserva y la misma liga', async tipo => {
     const pedido = await PEDIDOS[tipo](miNumero())
     const primera = await reservar(pedido)
     const segunda = await reservar(pedido)
@@ -284,15 +278,11 @@ describe('se perdió la respuesta de una reserva que se paga en línea', () => {
   })
 
   const UNA_POR_HORARIO = 'cita sin apartado, cabe una por horario'
-  cada(
-    TIPOS.filter(tipo => tipo !== UNA_POR_HORARIO),
-    '%s · los dos envíos a la vez: la misma reserva y la misma liga',
-    async tipo => {
-      const pedido = await PEDIDOS[tipo](miNumero())
-      const [a, b] = await Promise.all([reservar(pedido), reservar(pedido)])
-      expect(await foto(a, b)).toEqual(laMisma(a.status === 201 ? a : b))
-    },
-  )
+  it.each(TIPOS.filter(tipo => tipo !== UNA_POR_HORARIO))('%s · los dos envíos a la vez: la misma reserva y la misma liga', async tipo => {
+    const pedido = await PEDIDOS[tipo](miNumero())
+    const [a, b] = await Promise.all([reservar(pedido), reservar(pedido)])
+    expect(await foto(a, b)).toEqual(laMisma(a.status === 201 ? a : b))
+  })
 
   // Sin apartado, cada envío pide el suyo: el segundo puede chocar con ese apartado antes de que exista la cita por pagar.
   it(`${UNA_POR_HORARIO} · los dos envíos a la vez: uno recibe su liga y el otro la misma o un 409, nunca dos`, async () => {
@@ -304,7 +294,7 @@ describe('se perdió la respuesta de una reserva que se paga en línea', () => {
     expect(await foto(...buenas)).toEqual({ ...una, respuestas: una.respuestas.slice(0, buenas.length) })
   })
 
-  cada(TIPOS, '%s · el primero ya se guardó y sigue esperando a Stripe: una sola liga que se pueda pagar', async tipo => {
+  it.each(TIPOS)('%s · el primero ya se guardó y sigue esperando a Stripe: una sola liga que se pueda pagar', async tipo => {
     const pedido = await PEDIDOS[tipo](miNumero())
     let soltar!: () => void
     enStripe.detener = new Promise(listo => (soltar = listo))
@@ -316,8 +306,7 @@ describe('se perdió la respuesta de una reserva que se paga en línea', () => {
   })
 
   // La clase no va aquí: la que no pudo abrir su pago se suelta sola (hz:0e9fdf20:D3).
-  cada(
-    TIPOS.filter(tipo => tipo !== 'clase'),
+  it.each(TIPOS.filter(tipo => tipo !== 'clase'))(
     '%s · Stripe falló en el primero: el segundo recibe con qué pagar esa misma',
     async tipo => {
       const pedido = await PEDIDOS[tipo](miNumero())
@@ -726,5 +715,67 @@ describe('una cita: lo que pudo pasar entre los dos envíos', () => {
     } finally {
       await prisma.venue.delete({ where: { id: otro.id } })
     }
+  })
+})
+
+describe('una clase: lo que pudo pasar entre los dos envíos', () => {
+  it('Stripe falló: se suelta su lugar y su número queda libre; vuelve a tocar y es otra reserva', async () => {
+    const pedido = await PEDIDOS.clase(miNumero())
+    enStripe.falla = true
+    const primera = await reservar(pedido)
+    expect([primera.status, primera.body.code]).toEqual([400, 'CLASS_PAYMENT_UNAVAILABLE'])
+    expect(await porPagar()).toEqual([])
+    const segunda = await reservar(pedido)
+    expect(await foto(segunda)).toEqual({ ...laMisma(segunda), respuestas: [laMisma(segunda).respuestas[0]] })
+  })
+
+  it('el primero sigue esperando a Stripe y al segundo le falla: se suelta, y al primero no se le da nada que pagar', async () => {
+    const pedido = await PEDIDOS.clase(miNumero())
+    let soltar!: () => void
+    enStripe.detener = new Promise(listo => (soltar = listo))
+    const primera = Promise.resolve(reservar(pedido))
+    while (enStripe.llaves.size === 0) await new Promise(listo => setTimeout(listo, 20))
+    enStripe.falla = true
+    const segunda = await reservar(pedido)
+    expect([segunda.status, segunda.body.code]).toEqual([400, 'CLASS_PAYMENT_UNAVAILABLE'])
+    soltar()
+    const r = await primera
+    await esperar()
+    await rechazada(r, [409, VENCIDA])
+    expect(await porPagar()).toEqual([])
+  })
+
+  it('el estudio le movió la hora: la misma, con su hora nueva', async () => {
+    const pedido = (await PEDIDOS.clase(miNumero())) as { startsAt: string; classSessionId: string }
+    const primera = await reservar({ ...pedido, expectedStartsAt: pedido.startsAt })
+    await prisma.classSession.update({ where: { id: pedido.classSessionId }, data: hora(18) })
+    await prisma.reservation.updateMany({ where: { venueId }, data: hora(18) })
+    const segunda = await reservar({ ...pedido, expectedStartsAt: pedido.startsAt })
+    expect([segunda.status, segunda.body]).toEqual([201, { ...primera.body, ...hora(18) }])
+  })
+
+  it('otra clase, otros lugares, o una cita con ese número: 409', async () => {
+    const pedido = await PEDIDOS.clase(miNumero())
+    const primera = await reservar(pedido)
+    const { classSessionId } = await unaClase()
+    for (const otra of [{ classSessionId }, { spotIds: ['A1'] }, { classSessionId: undefined, productId: citaId }])
+      await rechazada(await reservar({ ...pedido, ...otra }), [409, OCUPADO], [primera.body.checkoutUrl])
+  })
+
+  it.each([
+    ['gratis', () => prisma.product.updateMany({ where: { venueId }, data: { price: 0 } })],
+    ['se paga en el estudio', () => prisma.ecommerceMerchant.updateMany({ where: { venueId }, data: { chargesEnabled: false } })],
+  ])('%s: la misma respuesta, sin otra reserva ni otro aviso', async (_como, preparar) => {
+    await preparar()
+    const pedido = await PEDIDOS.clase(miNumero())
+    const primera = await reservar(pedido)
+    expect([primera.status, primera.body.status, primera.body.checkoutUrl]).toEqual([201, 'CONFIRMED', null])
+    await esperar()
+    const avisos = mockAvisos.length
+    const segunda = await reservar(pedido)
+    expect([segunda.status, segunda.body]).toEqual([201, primera.body])
+    await esperar()
+    expect(mockAvisos).toHaveLength(avisos)
+    expect(await porPagar()).toHaveLength(1)
   })
 })
