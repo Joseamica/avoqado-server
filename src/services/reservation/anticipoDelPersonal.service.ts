@@ -72,7 +72,7 @@ async function revisarCita(
       aggregatorBooking: { select: { id: true } },
     },
   })
-  if (!cita) return no(new NotFoundError('Reservacion no encontrada'))
+  if (!cita) return no(new NotFoundError('Reservación no encontrada'))
   if (cita.changedToReservationId) return no(await reservaCambiada(venueId, reservationId, tx))
   if (cita.status !== 'PENDING' && cita.status !== 'CONFIRMED')
     return no(
@@ -278,7 +278,7 @@ async function citaPorCobrar(venueId: string, reservationId: string) {
     where: { id: reservationId, venueId },
     include: { customer: { select: CONTACTO_DE_LA_FICHA }, venue: { select: { name: true, slug: true, timezone: true } } },
   })
-  if (!cita) throw new NotFoundError('Reservacion no encontrada')
+  if (!cita) throw new NotFoundError('Reservación no encontrada')
   return cita
 }
 type CitaPorCobrar = Awaited<ReturnType<typeof citaPorCobrar>>
@@ -536,7 +536,7 @@ const ligaSinCerrar = () => new ConflictError('No pudimos cerrar la liga. Intent
 
 export async function exigirQueSeQuite({ venueId, reservationId: id }: { venueId: string; reservationId: string }) {
   const cita = await prisma.reservation.findFirst({ where: { id, venueId } })
-  if (!cita) throw new NotFoundError('Reservacion no encontrada')
+  if (!cita) throw new NotFoundError('Reservación no encontrada')
   if (cita.changedToReservationId) throw await reservaCambiada(venueId, id)
   const { status, depositStatus, depositAmount, depositRequestedAt } = cita
   if (depositRequestedAt && depositStatus && ['PAID', 'FORFEITED', 'DISPUTED'].includes(depositStatus)) throw yaLoPago()
@@ -600,7 +600,7 @@ export async function devolverEnTx(tx: TxConReintento, a: Devolver) {
   if (a.answersDepositQuestion) await bloquearClaseYReserva(tx, venueId, id)
   else await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${id} AND "venueId" = ${venueId} FOR UPDATE`
   const vista = await tx.reservation.findFirst({ where: { id, venueId } })
-  if (!vista) throw new NotFoundError('Reservacion no encontrada')
+  if (!vista) throw new NotFoundError('Reservación no encontrada')
   if (vista.changedToReservationId) throw await reservaCambiada(venueId, id, tx)
   const dicho = a.answersDepositQuestion ? await revisarRespuesta(tx, a, 'CHARGED_ALL') : null
   if (dicho === 'CHARGED_ALL') return { cita: vista, cuenta: null, hizo: 'NADA' as const, correctionId: undefined }

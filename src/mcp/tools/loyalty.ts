@@ -23,12 +23,20 @@ import { leerPartesDeConfig, type ParteDeConfig } from '@/services/wallet/partes
 import { redeemStampReward, vistaPreviaDelCanje } from '@/services/wallet/redeemStampReward.service'
 import { canjearPuntosConLlave } from '@/services/mobile/canjeDePuntosConLlave'
 import { previaDelCanjeEnCuenta } from '@/services/mobile/loyalty.mobile.service'
+import { cambiarLoGanado, loGanadoPorCambiar, premiosApagadosSinPlan, tieneLealtadGanada } from '@/services/loyalty/loGanado.service'
 import { planGateMessage } from '../planGate'
 import { runWithoutCancellation } from '@/utils/requestCancellation'
 
 /** El recibo del canje guarda de qué aparato salió la llave; las del asistente no salen de ninguno: éste, siempre el mismo. */
 const APARATO_DEL_ASISTENTE = 'a51573e7-0000-4000-8000-000000000001'
 const PLAN_SIN_LEALTAD = 'LOYALTY_PLAN_REQUIRED'
+
+/** hz:39ee10e9:D2 (founder, 25-dic): usar lo ya ganado no pide el plan, igual que en la caja; quien nunca ganó recibe el aviso de siempre. */
+async function candadoParaUsarLoGanado(venueId: string, customerId: string | undefined): Promise<string | null> {
+  const gate = await planGateMessage(venueId, 'LOYALTY_PROGRAM', 'El programa de lealtad')
+  if (!gate) return null
+  return customerId && (await tieneLealtadGanada(venueId, customerId)) ? null : gate
+}
 
 /** El negocio sin programa de lealtad todavía: sellos apagados y premio «producto gratis» sin elegir (lo que crearía el primer guardado). */
 const SELLOS_DE_FABRICA: ConfigDeSellosActual = {
@@ -475,7 +483,6 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
     }) => {
       const base = guard.venueFilter(venueId)
       guard.requirePermission('orders:update', venueId)
-      const gate = await planGateMessage(venueId, 'LOYALTY_PROGRAM', 'El programa de lealtad')
 
       if (confirm) {
         // hz:39ee10e9:D3: la llave nació en la vista previa y va firmada en la confirmación. Con ella, el recibo de lo ya hecho contesta
@@ -487,6 +494,7 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
             error: 'Esta confirmación no trae los datos de la vista previa: pídela otra vez y confirma con sus confirmationArguments.',
           })
         }
+        const gate = await candadoParaUsarLoGanado(venueId, expectedCustomerId)
         const vencida =
           'confirmacionVencida' in delCatalogo
             ? {
@@ -571,7 +579,6 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
           ? `Esta cuenta ya trae un canje de ${Math.abs(anterior.loyaltyTransaction?.points ?? 0)} puntos ($${Number(anterior.amount).toFixed(2)}). `
           : ''
       }
-      if (gate) return text({ ok: false, planRequired: true, error: (await yaTrae()) + gate })
 
       const matches = await prisma.customer.findMany({
         where: {
@@ -597,6 +604,8 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
 
       const c = matches[0]
       const name = `${c.firstName ?? ''} ${c.lastName ?? ''}`.trim() || '(sin nombre)'
+      const gate = await candadoParaUsarLoGanado(venueId, c.id)
+      if (gate) return text({ ok: false, planRequired: true, error: (await yaTrae()) + gate })
 
       try {
         // D18: la previa es lo que el canje hará con ESTOS `points` (los que se mandan al confirmar): su misma regla, su base y
@@ -996,6 +1005,56 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
     },
   )
 
+  // hz:39ee10e9:D2 (founder, 25-dic): herramienta propia y no los interruptores de `configure_loyalty`: así lo que el dueño confirma quiere decir
+  // lo mismo aunque el plan cambie entre la vista previa y la confirmación (auditoría r3 #1). Con el plan se rechaza: ahí manda el programa.
+  server.tool(
+    'set_earned_loyalty_use',
+    'Only for a venue whose plan does NOT include the loyalty program: choose whether customers may still use what they ALREADY earned (points, and stamp-card rewards) at the register and in the online store. Nobody earns anything new either way, and nothing is deleted: turning it back on makes it usable again. With the loyalty program in the plan it is rejected (use configure_loyalty). By DEFAULT it only PREVIEWS what is still unused; confirm with the operator and call again with confirm:true. Requires loyalty:update.',
+    {
+      venueId: z.string().describe('Venue (must be in your scope)'),
+      acceptPoints: z.boolean().optional().describe('true = customers can use the points they already earned; false = no longer accepted'),
+      acceptStampRewards: z
+        .boolean()
+        .optional()
+        .describe('true = customers can use the stamp-card rewards they already earned; false = no longer accepted'),
+      confirm: z.boolean().optional().describe('Must be true to actually change it; without it you get a preview'),
+    },
+    async ({ venueId, acceptPoints, acceptStampRewards, confirm }) => {
+      guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
+      guard.requirePermission('loyalty:update', venueId)
+      const cambios = [
+        ...(acceptPoints !== undefined ? [`los puntos ya ganados ${acceptPoints ? 'se aceptan' : 'ya no se aceptan'}`] : []),
+        ...(acceptStampRewards !== undefined
+          ? [`los premios de sellos ya ganados ${acceptStampRewards ? 'se aceptan' : 'ya no se aceptan'}`]
+          : []),
+      ]
+      if (cambios.length === 0) return text({ ok: false, error: 'Di si se aceptan los puntos, los premios de sellos o los dos.' })
+      const pedido = { pointsActive: acceptPoints, stampsActive: acceptStampRewards }
+      try {
+        if (!confirm) {
+          const earned = await loGanadoPorCambiar(venueId, pedido) // las mismas negativas que al guardar
+          return text({
+            ok: false,
+            requiresConfirmation: true,
+            earned,
+            message: `Quedará así: ${cambios.join('; ')}. No se borra nada y nadie gana puntos ni sellos nuevos.${acceptPoints ? ' Si el negocio vuelve a contratar la lealtad, el programa de puntos queda prendido.' : ''} Confirma con el operador; luego vuelve a llamar con confirm:true.`,
+          })
+        }
+        const earned = await cambiarLoGanado(venueId, pedido, scope.staffId)
+        await auditMcpWrite(scope, {
+          action: 'LOYALTY_CONFIG_UPDATED',
+          entity: 'LoyaltyConfig',
+          entityId: venueId,
+          venueId,
+          data: { acceptPoints, acceptStampRewards },
+        })
+        return text({ ok: true, earned })
+      } catch (err) {
+        return text({ ok: false, error: rechazoParaElMcp(err) })
+      }
+    },
+  )
+
   // ==========================================
   // CARTILLA DE SELLOS — avance y canje del premio
   // ==========================================
@@ -1010,19 +1069,23 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
     async ({ venueId, customerId }) => {
       guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       guard.requirePermission('loyalty:read', venueId)
-      const planGate = await planGateMessage(venueId, 'LOYALTY_PROGRAM', 'El programa de lealtad')
+      const planGate = await candadoParaUsarLoGanado(venueId, customerId)
       if (planGate) return text({ ok: false, planRequired: true, error: planGate })
 
       // stampCardId es interno del ajuste a mano: la salida de esta tool certificada se queda exactamente como estaba.
       const { stampCardId: _stampCardId, ...estado } = await getStampCardStatus(venueId, customerId)
-      const pendientes = await prisma.stampReward.findMany({
-        where: { venueId, customerId, status: 'PENDING' },
-        select: { id: true, rewardLabel: true, rewardType: true, expiresAt: true },
-        orderBy: { createdAt: 'asc' },
-      })
+      // hz:39ee10e9:D2: sin plan y con los premios apagados por el dueño, lo mismo que dice la caja: ninguno.
+      const apagados = await premiosApagadosSinPlan(venueId)
+      const pendientes = apagados
+        ? []
+        : await prisma.stampReward.findMany({
+            where: { venueId, customerId, status: 'PENDING' },
+            select: { id: true, rewardLabel: true, rewardType: true, expiresAt: true },
+            orderBy: { createdAt: 'asc' },
+          })
 
       // S6 (hz:ca384958:D3): tool certificada, su salida no cambia; las partes de un combo se ven en la vista previa de redeem_stamp_reward.
-      return text({ ok: true, ...estado, rewardsToClaim: pendientes })
+      return text({ ok: true, ...estado, ...(apagados ? { pendingRewards: 0 } : {}), rewardsToClaim: pendientes })
     },
   )
 
@@ -1060,7 +1123,13 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
       guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       guard.requirePermission('loyalty:redeem', venueId) // 🔴 dinero: permiso propio, no `loyalty:update`
       const planGate = await planGateMessage(venueId, 'LOYALTY_PROGRAM', 'El programa de lealtad')
-      if (planGate) return text({ ok: false, planRequired: true, error: planGate })
+      if (planGate) {
+        // hz:39ee10e9:D2 (founder, 25-dic): sin plan, un premio YA ganado se canjea igual que en la caja, salvo que el dueño los apagara.
+        const ganado = await prisma.stampReward.findFirst({ where: { id: rewardId, venueId }, select: { id: true } })
+        if (!ganado) return text({ ok: false, planRequired: true, error: planGate })
+        if (await premiosApagadosSinPlan(venueId))
+          return text({ ok: false, error: 'El negocio apagó los premios de la tarjeta de sellos.' })
+      }
 
       if (!confirm) {
         // 🔴 Vista previa obligatoria: esto REGALA producto. Un id equivocado

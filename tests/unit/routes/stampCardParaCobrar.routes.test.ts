@@ -13,7 +13,8 @@ describe('rutas de la tarjeta para cobrar', () => {
     expect(bloque.split('\n').map(l => l.trim().replace(/,$/, ''))).toEqual([
       `'${RUTA}'`,
       'authenticateTokenMiddleware',
-      "checkFeatureAccess('LOYALTY_PROGRAM')",
+      // hz:39ee10e9:D2 (founder, 25-dic): el plan, o que la clienta ya haya ganado algo aquí.
+      'lealtadOLoGanado(req => req.params.customerId)',
       "checkPermission('loyalty:read')",
       'loyaltyMobileController.getStampCardForCheckout',
     ])

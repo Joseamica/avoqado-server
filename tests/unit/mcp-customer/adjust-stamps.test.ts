@@ -34,6 +34,7 @@ jest.mock('@/utils/prismaClient', () => ({
     customer: { findMany: (...a: unknown[]) => mockCustomerFind(...(a as [])) },
     staffVenue: { findFirst: (...a: unknown[]) => mockStaffVenueFind(...(a as [])) },
     stampReward: { findMany: jest.fn().mockResolvedValue([]) },
+    loyaltyConfig: { findUnique: jest.fn().mockResolvedValue(null) },
   },
 }))
 

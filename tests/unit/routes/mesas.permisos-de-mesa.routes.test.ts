@@ -29,7 +29,7 @@ import { StaffRole } from '@prisma/client'
 import mobileRouter from '@/routes/mobile.routes'
 import tpvRouter from '@/routes/tpv.routes'
 import { authenticateTokenMiddleware } from '@/middlewares/authenticateToken.middleware'
-import { hasPermission } from '@/lib/permissions'
+import { fabricaConcede } from '@/lib/permissions'
 import { requiredPermissionForIntent } from '@/services/mobile/sync.mobile.service'
 
 interface RouteInspection {
@@ -81,27 +81,27 @@ describe('Abrir, liberar y mover mesa exigen el permiso de MESA, no el de ORDEN'
 
 describe('🔴 tables:update deja de ser un permiso muerto', () => {
   it('HOST —a quien se le prometió gestión de sala— por fin abre, libera y mueve', () => {
-    expect(hasPermission(StaffRole.HOST, null, 'tables:update')).toBe(true)
+    expect(fabricaConcede(StaffRole.HOST, 'tables:update')).toBe(true)
     for (const [, router, method, path] of SALA) {
-      expect(hasPermission(StaffRole.HOST, null, inspectRoute(router, method, path)!.permission!)).toBe(true)
+      expect(fabricaConcede(StaffRole.HOST, inspectRoute(router, method, path)!.permission!)).toBe(true)
     }
   })
 
   it('HOST sigue SIN los permisos de comanda que el atajo fácil le habría regalado', () => {
     // El "arreglo" tentador era darle orders:create/orders:update, que abre de golpe
     // las rutas de descuento, cortesía, cargo por servicio, separar y fusionar.
-    expect(hasPermission(StaffRole.HOST, null, 'orders:create')).toBe(false)
-    expect(hasPermission(StaffRole.HOST, null, 'orders:update')).toBe(false)
-    expect(hasPermission(StaffRole.HOST, null, 'orders:cancel')).toBe(false)
-    expect(hasPermission(StaffRole.HOST, null, 'orders:comp')).toBe(false)
-    expect(hasPermission(StaffRole.HOST, null, 'discounts:apply')).toBe(false)
+    expect(fabricaConcede(StaffRole.HOST, 'orders:create')).toBe(false)
+    expect(fabricaConcede(StaffRole.HOST, 'orders:update')).toBe(false)
+    expect(fabricaConcede(StaffRole.HOST, 'orders:cancel')).toBe(false)
+    expect(fabricaConcede(StaffRole.HOST, 'orders:comp')).toBe(false)
+    expect(fabricaConcede(StaffRole.HOST, 'discounts:apply')).toBe(false)
   })
 
   it.each([StaffRole.WAITER, StaffRole.CASHIER, StaffRole.MANAGER, StaffRole.ADMIN, StaffRole.OWNER])(
     '%s no pierde ninguna de las tres acciones de sala',
     role => {
       for (const [, router, method, path] of SALA) {
-        expect(hasPermission(role, null, inspectRoute(router, method, path)!.permission!)).toBe(true)
+        expect(fabricaConcede(role, inspectRoute(router, method, path)!.permission!)).toBe(true)
       }
     },
   )
@@ -109,12 +109,12 @@ describe('🔴 tables:update deja de ser un permiso muerto', () => {
   it('🔴 KITCHEN deja de mover cuentas — se declara, no se esconde', () => {
     // Hoy puede porque `move` pedía orders:update. Mover la cuenta de una mesa no es
     // trabajo de cocina; KITCHEN conserva su KDS y sus comandas.
-    expect(hasPermission(StaffRole.KITCHEN, null, 'orders:update')).toBe(true)
-    expect(hasPermission(StaffRole.KITCHEN, null, 'tables:update')).toBe(false)
+    expect(fabricaConcede(StaffRole.KITCHEN, 'orders:update')).toBe(true)
+    expect(fabricaConcede(StaffRole.KITCHEN, 'tables:update')).toBe(false)
   })
 
   it('VIEWER sigue sin tocar el piso', () => {
-    expect(hasPermission(StaffRole.VIEWER, null, 'tables:update')).toBe(false)
+    expect(fabricaConcede(StaffRole.VIEWER, 'tables:update')).toBe(false)
   })
 })
 
@@ -133,7 +133,7 @@ describe('El espejo offline va en el MISMO cambio: el replay no es puerta traser
 
   it('el offline no le regala a KITCHEN lo que el online le quitó', () => {
     for (const type of ['OPEN_TABLE', 'CLEAR_TABLE', 'MOVE_ORDER']) {
-      expect(hasPermission(StaffRole.KITCHEN, null, requiredPermissionForIntent(type)!)).toBe(false)
+      expect(fabricaConcede(StaffRole.KITCHEN, requiredPermissionForIntent(type)!)).toBe(false)
     }
   })
 })
@@ -155,6 +155,6 @@ describe('ASIGNAR MESERO se queda en orders:update — a propósito, y aquí est
     // que ninguna. Queda como decisión pendiente, no como olvido.
     const picker = inspectRoute(tpvRouter, 'get', '/venues/:venueId/staff/assignable')
     expect(picker!.permission).toBe('orders:update')
-    expect(hasPermission(StaffRole.HOST, null, picker!.permission!)).toBe(false)
+    expect(fabricaConcede(StaffRole.HOST, picker!.permission!)).toBe(false)
   })
 })
