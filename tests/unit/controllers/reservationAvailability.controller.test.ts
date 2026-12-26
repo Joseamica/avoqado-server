@@ -2775,6 +2775,7 @@ describe('reservation availability controller boundaries', () => {
         productIds: ['product-1', 'product-2'],
         includeFull: true,
         windowSemantics: 'base',
+        personasDeLaClienta: 1,
       },
       settings,
       'UTC',
@@ -3076,6 +3077,7 @@ describe('reservation availability controller boundaries', () => {
       productId: 'product-1',
       productIds: ['product-1', 'product-2'],
       assignedStaffId: 'staff-1',
+      partySize: 3,
       classSessionId: null,
       venue: { timezone: 'UTC' },
     } as any
@@ -3097,6 +3099,7 @@ describe('reservation availability controller boundaries', () => {
         staffId: 'staff-1',
         excludeReservationId: 'reservation-1',
         fixedDurationMin: 75,
+        personasDeLaClienta: 3, // sólo cuenta en una reserva de mesa (hz:dfe25992:D22)
       },
       settings,
       'UTC',

@@ -14,6 +14,7 @@ import {
   resolveBufferAfterMin,
   resolveCanonicalAppointmentDuration,
 } from '../reservation/resolveAppointmentWindow'
+import { leerSalon, quedaLugar, recibeMesas } from '../reservation/salonDeMesas'
 
 // ==========================================
 // AVAILABILITY ENGINE — Slot calculation + conflict detection
@@ -120,6 +121,12 @@ export interface SlotOptions {
    * y su personal. Nunca se llena desde una consulta pública.
    */
   includePast?: boolean
+  /**
+   * hz:dfe25992:D22: pregunta la CLIENTA (la página de reservas o su liga «Cambiar horario»), para un grupo de tantas personas. Sólo cambia
+   * algo en una reserva de MESA: la hora sale si queda lugar para su grupo. Al personal se le dice qué mesas quedan, pero puede sentar de
+   * más. Lo pone el controlador; no es un parámetro de la consulta pública.
+   */
+  personasDeLaClienta?: number
 }
 
 export interface AvailableSlot {
@@ -301,6 +308,15 @@ export async function getAvailableSlots(
         }),
   ])
 
+  // hz:dfe25992:D22: sin servicio, en un giro que recibe mesas, se pregunta por una MESA. Una reserva en línea no trae mesa puesta, así que
+  // «libre» no es «nadie la tiene puesta» sino «se le puede dar sin quitársela a nadie».
+  const deMesa =
+    requestedProductIds.length === 0 &&
+    recibeMesas((await prisma.venue.findUnique({ where: { id: venueId }, select: { type: true } }))?.type)
+  const salon = deMesa
+    ? await leerSalon(prisma, { venueId, timezone: venueTimezone, fecha: dateStr, sinContar: options.excludeReservationId })
+    : null
+
   // Get product capacity if productId specified
   let productCapacity: number | null = null
   let productType: string | null = null
@@ -449,24 +465,29 @@ export async function getAvailableSlots(
 
     // Table availability
     let slotAvailableTables = tables
-    if (options.tableId) {
+    const enEsteRato = { inicio: slotStart.getTime(), fin: slotBlockedEnd.getTime(), personas: options.partySize ?? 1 }
+    const bookedTableIds = new Set(overlapping.map(r => r.tableId).filter(Boolean))
+    // Una mesa que la cuenta no conoce (no dice para cuántas personas es, o se pidió una inactiva) sigue libre si nadie la tiene puesta.
+    const mesaLibre = (id: string) =>
+      salon?.mesas.some(m => m.id === id) ? salon.seLePuedeDar({ ...enEsteRato, mesa: id }) : !bookedTableIds.has(id)
+    if (salon && options.personasDeLaClienta !== undefined) {
+      if (!quedaLugar(salon, pacingMax, { ...enEsteRato, personas: options.personasDeLaClienta })) continue
+      slotAvailableTables = [] // su página no enseña mesas
+    } else if (options.tableId) {
       // Check specific table
-      const tableConflict = overlapping.some(r => r.tableId === options.tableId)
-      if (tableConflict) continue
+      if (!mesaLibre(options.tableId)) continue
       slotAvailableTables = tables.filter(
         table => table.id === options.tableId && (!staffAware || options.partySize === undefined || table.capacity >= options.partySize),
       )
       if (staffAware && slotAvailableTables.length === 0) continue
     } else if (options.partySize) {
       // Find tables with sufficient capacity that aren't booked
-      const bookedTableIds = new Set(overlapping.map(r => r.tableId).filter(Boolean))
-      slotAvailableTables = tables.filter(t => t.capacity >= (options.partySize ?? 1) && !bookedTableIds.has(t.id))
+      slotAvailableTables = tables.filter(t => t.capacity >= (options.partySize ?? 1) && mesaLibre(t.id))
       // Tableless businesses (e.g. studios) should still be able to reserve by product capacity.
       if (tables.length > 0 && slotAvailableTables.length === 0) continue
     } else {
       // No specific table or party size — still filter out booked tables
-      const bookedTableIds = new Set(overlapping.map(r => r.tableId).filter(Boolean))
-      slotAvailableTables = tables.filter(t => !bookedTableIds.has(t.id))
+      slotAvailableTables = tables.filter(t => mesaLibre(t.id))
     }
 
     // Staff availability

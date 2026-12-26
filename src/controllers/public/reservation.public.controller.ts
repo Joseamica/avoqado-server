@@ -75,6 +75,7 @@ import { conPlazo } from '@/utils/conPlazo'
 import { leerRangoDelHorario, type MotivoDeRangoInvalido } from '@/services/reservation/rangoDelHorario'
 import { politicaDeCancelacionDeLaReserva } from '@/services/reservation/politicaTrasCambioDelEstudio'
 import { devolucionUsable } from '@/services/reservation/devolucionUsable'
+import { mesaEnLinea, recibeMesas } from '@/services/reservation/salonDeMesas'
 
 /** Los mensajes de siempre del horario (el widget ya los conoce); «mis reservas de clase» tiene los suyos, en español. */
 const MENSAJE_DE_RANGO_DEL_HORARIO: Record<MotivoDeRangoInvalido, string> = {
@@ -1001,6 +1002,11 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
       return res.json({ date, slots: merged })
     }
 
+    // hz:dfe25992:D22: sin servicio, en un giro que recibe mesas, se pregunta por una MESA. Si no la recibe en línea, guardarla da 400.
+    if (!leadProductId && recibeMesas(venue.type) && !(await mesaEnLinea(prisma, venue, settings))) {
+      return res.json({ date, slots: [] })
+    }
+
     // Branch 3 (default): operating-hours availability for appointments / services.
     const slots = await availabilityService.getAvailableSlots(
       venue.id,
@@ -1013,6 +1019,7 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
         productIds: canonicalProducts.productIds,
         includeFull,
         windowSemantics,
+        personasDeLaClienta: partySize !== undefined ? Number(partySize) : 1,
       },
       settings,
       tz,
@@ -2417,6 +2424,7 @@ export async function getRescheduleAvailability(req: Request, res: Response, nex
         staffId: reservation.assignedStaffId ?? undefined,
         excludeReservationId: reservation.id,
         fixedDurationMin: reservation.duration,
+        personasDeLaClienta: reservation.partySize,
       },
       settings,
       tz,
