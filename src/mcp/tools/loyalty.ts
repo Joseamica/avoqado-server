@@ -21,7 +21,7 @@ import { adjustStamps, contarVersionDeCartilla, getStampCardStatus } from '@/ser
 import { leerPartesDeConfig, type ParteDeConfig } from '@/services/wallet/partesDelPremio'
 import { redeemStampReward, vistaPreviaDelCanje } from '@/services/wallet/redeemStampReward.service'
 import { OFERTA_DE_CANJE_CAMBIO, previaDelCanjeEnCuenta, redeemPointsToOrder } from '@/services/mobile/loyalty.mobile.service'
-import { premiosApagadosSinPlan, tieneLealtadGanada } from '@/services/loyalty/loGanado.service'
+import { cambiarLoGanado, leerLoGanado, premiosApagadosSinPlan, tieneLealtadGanada } from '@/services/loyalty/loGanado.service'
 import { planGateMessage } from '../planGate'
 
 /** hz:39ee10e9:D2 (founder, 25-dic): usar lo ya ganado no pide el plan, igual que en la caja; quien nunca ganó recibe el aviso de siempre. */
@@ -627,10 +627,26 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
         ...(stampEarnProductIds !== undefined ? { stampEarnProductIds } : {}),
         ...(stampEarnCategoryIds !== undefined ? { stampEarnCategoryIds } : {}),
       }
-      // hz:39ee10e9:D2: apagar o prender lo ya ganado no pide el plan, como en el panel; cualquier otro campo sí.
-      const soloInterruptores = Object.keys(data).length > 0 && Object.keys(data).every(k => k === 'active' || k === 'stampsEnabled')
-      const planGate = soloInterruptores ? null : await planGateMessage(venueId, 'LOYALTY_PROGRAM', 'El programa de lealtad') // PRO tier
-      if (planGate) return text({ ok: false, planRequired: true, error: planGate })
+      const planGate = await planGateMessage(venueId, 'LOYALTY_PROGRAM', 'El programa de lealtad') // PRO tier
+      if (planGate) {
+        // hz:39ee10e9:D2: sin el plan, los dos interruptores sólo dicen si se acepta lo YA ganado, como en el panel; si nadie tiene nada por
+        // usar, o se pide cualquier otro campo, el aviso del plan de siempre.
+        const soloInterruptores = Object.keys(data).length > 0 && Object.keys(data).every(k => k === 'active' || k === 'stampsEnabled')
+        const ganado = soloInterruptores ? await leerLoGanado(venueId) : null
+        if (!ganado || ganado.customersWithPoints + ganado.pendingRewards === 0) {
+          return text({ ok: false, planRequired: true, error: planGate })
+        }
+        const aviso = `${planGate} Esto sólo cambia si se aceptan los puntos y premios que los clientes ya ganaron: nadie gana puntos ni sellos nuevos.`
+        if (!confirm)
+          return text({ ok: true, preview: true, planRequired: true, earned: ganado, message: `${aviso} Confirma con confirm:true.` })
+        try {
+          const earned = await cambiarLoGanado(venueId, { pointsActive: active, stampsActive: stampsEnabled }, scope.staffId)
+          await auditMcpWrite(scope, { action: 'LOYALTY_CONFIG_UPDATED', entity: 'LoyaltyConfig', entityId: venueId, venueId, data })
+          return text({ ok: true, planRequired: true, earned, message: aviso })
+        } catch (err) {
+          return text({ ok: false, error: rechazoParaElMcp(err) })
+        }
+      }
       if (Object.keys(data).length === 0) return text({ ok: false, error: 'No pasaste ningún campo para configurar.' })
 
       if (!confirm) {
@@ -922,14 +938,18 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
 
       // stampCardId es interno del ajuste a mano: la salida de esta tool certificada se queda exactamente como estaba.
       const { stampCardId: _stampCardId, ...estado } = await getStampCardStatus(venueId, customerId)
-      const pendientes = await prisma.stampReward.findMany({
-        where: { venueId, customerId, status: 'PENDING' },
-        select: { id: true, rewardLabel: true, rewardType: true, expiresAt: true },
-        orderBy: { createdAt: 'asc' },
-      })
+      // hz:39ee10e9:D2: sin plan y con los premios apagados por el dueño, lo mismo que dice la caja: ninguno.
+      const apagados = await premiosApagadosSinPlan(venueId)
+      const pendientes = apagados
+        ? []
+        : await prisma.stampReward.findMany({
+            where: { venueId, customerId, status: 'PENDING' },
+            select: { id: true, rewardLabel: true, rewardType: true, expiresAt: true },
+            orderBy: { createdAt: 'asc' },
+          })
 
       // S6 (hz:ca384958:D3): tool certificada, su salida no cambia; las partes de un combo se ven en la vista previa de redeem_stamp_reward.
-      return text({ ok: true, ...estado, rewardsToClaim: pendientes })
+      return text({ ok: true, ...estado, ...(apagados ? { pendingRewards: 0 } : {}), rewardsToClaim: pendientes })
     },
   )
 

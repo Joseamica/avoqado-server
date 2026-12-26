@@ -8,6 +8,8 @@ const mockCanje = jest.fn()
 const mockPremio = jest.fn()
 const mockVista = jest.fn()
 const mockGuardar = jest.fn()
+const mockLeer = jest.fn()
+const mockCambiar = jest.fn()
 
 jest.mock('@/mcp/planGate', () => ({ planGateMessage: jest.fn().mockResolvedValue('Tu plan no incluye el programa de lealtad') }))
 jest.mock('@/mcp/guard', () => ({
@@ -17,6 +19,8 @@ jest.mock('@/mcp/audit', () => ({ auditMcpWrite: jest.fn() }))
 jest.mock('@/services/loyalty/loGanado.service', () => ({
   tieneLealtadGanada: (...a: unknown[]) => mockGano(...(a as [])),
   premiosApagadosSinPlan: (...a: unknown[]) => mockApagados(...(a as [])),
+  leerLoGanado: (...a: unknown[]) => mockLeer(...(a as [])),
+  cambiarLoGanado: (...a: unknown[]) => mockCambiar(...(a as [])),
 }))
 jest.mock('@/services/mobile/loyalty.mobile.service', () => ({
   ...jest.requireActual('@/services/mobile/loyalty.mobile.service'),
@@ -47,7 +51,7 @@ beforeAll(() => {
   registerLoyaltyTools({ tool: (...a: unknown[]) => handlers.set(a[0] as string, a[a.length - 1] as never) } as never, scope)
 })
 beforeEach(() => {
-  for (const m of [mockGano, mockApagados, mockCanje, mockPremio, mockVista, mockGuardar]) m.mockReset()
+  for (const m of [mockGano, mockApagados, mockCanje, mockPremio, mockVista, mockGuardar, mockLeer, mockCambiar]) m.mockReset()
   mockCanje.mockResolvedValue({ pointsRedeemed: 500, discountAmount: 5, newBalance: 0, order: { total: 95 } })
   mockVista.mockResolvedValue({ ok: false, error: 'llegó al canje' })
 })
@@ -80,6 +84,27 @@ describe('sin plan', () => {
   it('configurar algo más que los dos interruptores pide el plan', async () => {
     const r = await llamar('configure_loyalty', { active: true, redemptionRate: 5, confirm: true })
     expect(r).toMatchObject({ ok: false, planRequired: true })
+    expect(mockGuardar).not.toHaveBeenCalled()
+  })
+
+  // Auditoría r1 #2: antes contestaba «ok» y dejaba un programa «activo» que nunca da puntos.
+  it('«prende mi programa» sin nada ganado pide el plan y no guarda', async () => {
+    mockLeer.mockResolvedValue({ customersWithPoints: 0, pendingRewards: 0 })
+    expect(await llamar('configure_loyalty', { active: true, confirm: true })).toMatchObject({ ok: false, planRequired: true })
+    expect(mockGuardar).not.toHaveBeenCalled()
+    expect(mockCambiar).not.toHaveBeenCalled()
+  })
+
+  it('con algo ganado, los interruptores sólo cambian lo ya ganado y lo dicen; sin confirmar no guarda', async () => {
+    mockLeer.mockResolvedValue({ customersWithPoints: 2, pendingRewards: 1 })
+    mockCambiar.mockResolvedValue({ stampsActive: false })
+    expect(await llamar('configure_loyalty', { stampsEnabled: false })).toMatchObject({ preview: true, planRequired: true })
+    expect(mockCambiar).not.toHaveBeenCalled()
+
+    const r = await llamar('configure_loyalty', { stampsEnabled: false, confirm: true })
+    expect(r).toMatchObject({ ok: true, earned: { stampsActive: false } })
+    expect(r.message).toMatch(/nadie gana puntos ni sellos nuevos/)
+    expect(mockCambiar).toHaveBeenCalledWith('v1', { pointsActive: undefined, stampsActive: false }, 's1')
     expect(mockGuardar).not.toHaveBeenCalled()
   })
 })

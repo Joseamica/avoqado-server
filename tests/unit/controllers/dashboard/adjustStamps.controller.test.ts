@@ -86,15 +86,15 @@ describe('getStampCardHandler', () => {
     p.stampReward.findMany.mockResolvedValue([])
     m(venueHasFeatureAccess).mockResolvedValue(true)
   })
-  // hz:39ee10e9:D2 (founder, 25-dic): con el plan, apagar los sellos no esconde lo ganado; sin el plan, es el «apagar» del dueño.
+  // hz:39ee10e9:D2 (founder, 25-dic): apagar los sellos nunca esconde lo ganado; sin el plan, sólo lo esconde el dueño.
   it.each([
-    ['con plan y sellos apagados', true, false, 1],
-    ['sin plan y sellos prendidos', false, true, 1],
-    ['sin plan y sellos apagados', false, false, 0],
-  ])('%s: nadie gana y dice los premios que se pueden usar', async (_n, conPlan, stampsEnabled, premios) => {
+    ['con plan y la marca vieja de cuando no lo tenía', true, true, 1],
+    ['sin plan', false, false, 1],
+    ['sin plan y el dueño ya no los acepta', false, true, 0],
+  ])('sellos apagados, %s: nadie gana y dice los premios que se pueden usar', async (_n, conPlan, earnedRewardsOff, premios) => {
     m(venueHasFeatureAccess).mockResolvedValue(conPlan)
     m(getStampCardStatus).mockResolvedValue({ stampCardId: null, stampsEarned: 0, pendingRewards: 1 })
-    p.loyaltyConfig.findUnique.mockResolvedValue({ active: true, stampsEnabled })
+    p.loyaltyConfig.findUnique.mockResolvedValue({ active: true, stampsEnabled: false, earnedRewardsOff })
     p.stampReward.findMany.mockResolvedValue([{ id: 'r1', rewardLabel: 'Café gratis', parts: null }])
     const r = res()
     await getStampCardHandler(req('st1'), r)

@@ -441,11 +441,10 @@ export async function getStampCardHandler(req: Request, res: Response) {
   // `version` es la mitad del CAS del ajuste manual; `stampsEnabled` deja a la pantalla apagar el botón con su razón.
   const version = await contarVersionDeCartilla(estado.stampCardId)
   // hz:be99f328:D42: sólo la tarjeta de sellos; el interruptor de PUNTOS (`active`) no la apaga.
-  // hz:39ee10e9:D2 (founder, 25-dic): sin el plan nadie gana sellos (`false`), pero los premios ya ganados se dicen, salvo que el dueño los
-  // apagara; la caja los ofrece igual que con el programa apagado.
-  const prendidos = config?.stampsEnabled === true
-  const stampsEnabled = conPlan && prendidos
-  const sinPremios = !conPlan && !prendidos
+  // hz:39ee10e9:D2 (founder, 25-dic): sin el plan nadie gana sellos (`false`), pero los premios ya ganados se dicen, salvo que el dueño ya
+  // no los acepte (`earnedRewardsOff`).
+  const stampsEnabled = conPlan && config?.stampsEnabled === true
+  const sinPremios = !conPlan && config?.earnedRewardsOff === true
 
   // hz:ca384958:D3: un combo sólo se canjea en la caja al cobrar. El panel lo dice en vez de ofrecer un «Aplicar»
   // que `redeemStampReward` va a rechazar (`STAMP_REWARD_ONLY_AT_CHECKOUT`). Campo nuevo y opcional.

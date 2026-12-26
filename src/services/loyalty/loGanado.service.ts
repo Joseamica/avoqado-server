@@ -2,6 +2,7 @@
  * Lo ganado se respeta (founder, 25-dic, «A», hz:39ee10e9:D2): si el negocio pierde la lealtad, la clienta usa los puntos y premios que
  * ya ganó hasta que se le acaben, y el dueño los puede apagar. Ganar, ajustar y configurar siguen pidiendo el plan.
  */
+import { BadRequestError } from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { updateLoyaltyConfig } from '@/services/dashboard/loyalty.dashboard.service'
@@ -19,14 +20,26 @@ export async function tieneLealtadGanada(venueId: string, customerId: string): P
   return fila !== null
 }
 
+type InterruptoresDePremios = { stampsEnabled: boolean; earnedRewardsOff: boolean }
+
 /**
- * Sin el plan, el interruptor de los sellos es el «apagar» del dueño: la caja deja de OFRECER los premios. Un premio ya puesto en una
- * venta no se rechaza. Con el plan no cambia nada: ahí los premios ganados se siguen canjeando con los sellos apagados.
+ * CAJA: ¿el dueño apagó los premios ya ganados al quedarse sin el plan? Un premio ya puesto en una venta no se rechaza. Con el plan no
+ * cambia nada: ahí los premios ganados se siguen canjeando aunque la tarjeta de sellos esté apagada (`stampsEnabled`: no dar nuevos).
  */
 export async function premiosApagadosSinPlan(venueId: string): Promise<boolean> {
-  const config = await prisma.loyaltyConfig.findUnique({ where: { venueId }, select: { stampsEnabled: true } })
-  if (config?.stampsEnabled !== false) return false
-  return !(await venueHasFeatureAccess(venueId, 'LOYALTY_PROGRAM'))
+  const config = await prisma.loyaltyConfig.findUnique({ where: { venueId }, select: { earnedRewardsOff: true } })
+  return config?.earnedRewardsOff === true && !(await venueHasFeatureAccess(venueId, 'LOYALTY_PROGRAM'))
+}
+
+/**
+ * TIENDA y «Mi cuenta»: ¿se ofrecen los premios de sellos? Con el plan manda la tarjeta de sellos, como siempre; sin él, sólo que el dueño
+ * no los apagara. El plan se consulta únicamente si las dos respuestas difieren.
+ */
+export async function premiosParaLaTienda(venueId: string, config: InterruptoresDePremios | null): Promise<boolean> {
+  if (!config) return false
+  const sinPlan = !config.earnedRewardsOff
+  if (config.stampsEnabled === sinPlan) return sinPlan
+  return (await venueHasFeatureAccess(venueId, 'LOYALTY_PROGRAM')) ? config.stampsEnabled : sinPlan
 }
 
 export interface LoGanado {
@@ -39,26 +52,38 @@ export interface LoGanado {
 /** Lo que las clientas todavía tienen por usar y si se les deja. No crea la configuración de un negocio que nunca tuvo lealtad. */
 export async function leerLoGanado(venueId: string): Promise<LoGanado> {
   const [config, customersWithPoints, pendingRewards] = await Promise.all([
-    prisma.loyaltyConfig.findUnique({ where: { venueId }, select: { active: true, stampsEnabled: true } }),
+    prisma.loyaltyConfig.findUnique({ where: { venueId }, select: { active: true, earnedRewardsOff: true } }),
     prisma.customer.count({ where: { venueId, active: true, loyaltyPoints: { gt: 0 } } }),
     prisma.stampReward.count({
       where: { venueId, status: 'PENDING', customer: { active: true }, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
     }),
   ])
-  return { pointsActive: config?.active ?? false, stampsActive: config?.stampsEnabled ?? false, customersWithPoints, pendingRewards }
+  return {
+    pointsActive: config?.active ?? false,
+    stampsActive: config ? !config.earnedRewardsOff : false,
+    customersWithPoints,
+    pendingRewards,
+  }
 }
 
-/** El dueño apaga o vuelve a prender lo ganado: los mismos interruptores del programa, con su validación y su registro. */
+/**
+ * El dueño apaga o vuelve a prender lo ganado, con el mismo guardado y registro del programa. Sin nada por usar se rechaza: prenderlo dejaría
+ * un programa «activo» que nunca da puntos.
+ */
 export async function cambiarLoGanado(
   venueId: string,
   datos: { pointsActive?: boolean; stampsActive?: boolean },
   staffId?: string,
 ): Promise<LoGanado> {
+  const antes = await leerLoGanado(venueId)
+  if (antes.customersWithPoints + antes.pendingRewards === 0) {
+    throw new BadRequestError('Nadie tiene puntos ni premios por usar en este negocio.')
+  }
   await updateLoyaltyConfig(
     venueId,
     {
       ...(datos.pointsActive !== undefined ? { active: datos.pointsActive } : {}),
-      ...(datos.stampsActive !== undefined ? { stampsEnabled: datos.stampsActive } : {}),
+      ...(datos.stampsActive !== undefined ? { earnedRewardsOff: !datos.stampsActive } : {}),
     },
     staffId,
   )

@@ -3,6 +3,7 @@
  * clientas ya ganaron. El candado de plan NO se simula: este negocio no tiene ningún plan ni función.
  */
 import '../../__helpers__/integration-setup'
+import 'express-async-errors' // como app.ts: un rechazo del controlador llega al manejador de errores
 import type { NextFunction, Request, Response } from 'express'
 import { randomUUID } from 'crypto'
 
@@ -34,7 +35,9 @@ import prisma from '@/utils/prismaClient'
 import mobileRoutes from '@/routes/mobile.routes'
 import dashboardRoutes from '@/routes/dashboard.routes'
 import { earnPoints } from '@/services/dashboard/loyalty.dashboard.service'
-import { tieneLealtadGanada } from '@/services/loyalty/loGanado.service'
+import { premiosParaLaTienda, tieneLealtadGanada } from '@/services/loyalty/loGanado.service'
+import { updateLoyaltyConfig } from '@/services/dashboard/loyalty.dashboard.service'
+import { cuentaConBeneficios } from '@/services/online-ordering/cuentaConBeneficios'
 
 jest.setTimeout(60_000)
 
@@ -105,7 +108,14 @@ beforeAll(async () => {
 })
 
 beforeEach(async () => {
-  const datos = { active: true, stampsEnabled: true, minPointsRedeem: 100, redemptionRate: 0.01, stampRewardType: 'FIXED_AMOUNT' as const }
+  const datos = {
+    active: true,
+    stampsEnabled: true,
+    earnedRewardsOff: false,
+    minPointsRedeem: 100,
+    redemptionRate: 0.01,
+    stampRewardType: 'FIXED_AMOUNT' as const,
+  }
   await prisma.loyaltyConfig.upsert({
     where: { venueId },
     create: { venueId, ...datos, stampRewardValue: 20 },
@@ -167,6 +177,7 @@ describe('la CAJA de un negocio sin lealtad', () => {
 
     expect(await tieneLealtadGanada(venueId, ajena.id)).toBe(false)
     expect((await caja(`/customers/${ajena.id}/loyalty`)).status).toBe(403)
+    await prisma.customer.delete({ where: { id: ajena.id } })
   })
 
   it('una ficha juntada cuenta por la que quedó', async () => {
@@ -197,6 +208,33 @@ describe('la CAJA de un negocio sin lealtad', () => {
     expect(despues.body).toMatchObject({ rewardsToClaim: [], pendingRewardsTotal: 0 })
     expect((await cartilla()).body).toMatchObject({ stampsEnabled: false, pendingRewards: 0, rewardsToClaim: [] })
     expect((await prisma.stampReward.findUniqueOrThrow({ where: { id: premio.id } })).status).toBe('PENDING')
+  })
+
+  // Auditoría r1 #1: «no dar sellos nuevos» (con plan) no es «no aceptar premios» (sin plan).
+  it('el dueño había apagado los sellos cuando tenía plan: al perderlo, los premios ya ganados se siguen usando', async () => {
+    await prisma.loyaltyConfig.update({ where: { venueId }, data: { stampsEnabled: false } })
+    const c = await clienta()
+    const premio = await premioPara(c.id)
+
+    expect((await caja(`/customers/${c.id}/stamp-card`)).body).toMatchObject({ pendingRewards: 1, rewardsToClaim: [{ id: premio.id }] })
+    const cobro = await caja(`/customers/${c.id}/stamp-card/checkout?acceptsComboRewards=true`)
+    expect(cobro.body.rewardsToClaim.map((p: { id: string }) => p.id)).toEqual([premio.id])
+    expect(await premiosParaLaTienda(venueId, await prisma.loyaltyConfig.findUnique({ where: { venueId } }))).toBe(true)
+    expect(await cuentaConBeneficios(venueId)).toBe(true)
+    expect((await como(request(app).get(`/d/venues/${venueId}/loyalty/earned`))).body.stampsActive).toBe(true)
+  })
+
+  it('apagar los premios sin plan no toca el programa: también la tienda deja de ofrecerlos y, al volver el plan, todo queda como estaba', async () => {
+    const c = await clienta()
+    await premioPara(c.id)
+    await como(request(app).put(`/d/venues/${venueId}/loyalty/earned`)).send({ stampsActive: false })
+
+    const config = await prisma.loyaltyConfig.findUniqueOrThrow({ where: { venueId } })
+    expect(config).toMatchObject({ stampsEnabled: true, earnedRewardsOff: true })
+    expect(await premiosParaLaTienda(venueId, config)).toBe(false)
+    // Con el plan de vuelta manda otra vez el interruptor del programa, y tocarlo borra la marca vieja.
+    await updateLoyaltyConfig(venueId, { stampsEnabled: true })
+    expect(await prisma.loyaltyConfig.findUniqueOrThrow({ where: { venueId } })).toMatchObject({ earnedRewardsOff: false })
   })
 
   it('ganar y ajustar siguen cerrados', async () => {
@@ -242,6 +280,8 @@ describe('el PANEL de un negocio sin lealtad', () => {
     const r = await como(request(app).get(`/d/venues/${otroVenueId}/loyalty/earned`))
 
     expect(r.body).toMatchObject({ pointsActive: false, stampsActive: false, pendingRewards: 0 })
+    // Sin nada por usar no hay qué prender: si no, quedaría un programa «activo» que nunca da puntos.
+    expect((await como(request(app).put(`/d/venues/${otroVenueId}/loyalty/earned`)).send({ pointsActive: true })).status).toBe(400)
     expect(await prisma.loyaltyConfig.findUnique({ where: { venueId: otroVenueId } })).toBeNull()
   })
 })
