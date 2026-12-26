@@ -529,7 +529,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/cancelar-o-reagendar-cita": {
-      "sha256": "00814be8b152f93483cfc6971a23b23552012283019576f60ba8dcef1fd8b5fc",
+      "sha256": "c61400eca6eacf5e5cff39178fc65db1de0b918547b9f48920fe4c48aafdd07b",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1489,7 +1489,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/cambiar-reserva-de-clase": {
-      "sha256": "e367af3a41ce047fb65f633f3fe9b8f5637f2be372af4df263ca31f0bbee8750",
+      "sha256": "5da6ca79535eafb394085274251e23554f1fad24e2968165efe8d15ce3776ae0",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -1808,7 +1808,7 @@
       ]
     },
     "tpv/cobro/cuentas-por-cobrar": {
-      "sha256": "ff7a94126f43e1d87a5b78aaa1d2babffbeead2b0d6bcd4acf3f4e1367d4b55f",
+      "sha256": "a997c7e4f98e65d39658aa0925616a17f308314226dcf88b89574356fe86178a",
       "requiredPermissions": [
         "orders:read",
         "payments:create"
@@ -1984,7 +1984,7 @@
       "requiredPermissions": []
     },
     "tpv/ventas/vender-con-cobrar": {
-      "sha256": "ddd628cce6faea46a0e5ebfd66a3001ce054163ffcc5a30b248ae370f4893a11",
+      "sha256": "523afc4339125ae8b8d79c1dc2b51c0328b68ccc0d9b0bc2028ab4cb7859405f",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -2511,7 +2511,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/cancelar-o-reagendar-cita": {
-      "sha256": "25599ff8eadc181fc6ea2ad32ef43560917f9924e3c21d4f6fdb35f18f919a6d",
+      "sha256": "a950628b004edf61e2d335bfef8711b77ba2521ea1b3438ab95b39bfd5a02382",
       "requiredPermissions": [
         "reservations:read"
       ],
