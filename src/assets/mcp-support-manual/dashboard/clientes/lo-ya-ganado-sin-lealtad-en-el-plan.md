@@ -8,7 +8,7 @@ task: lo-ya-ganado-sin-lealtad-en-el-plan
 requiredPermissions:
   - loyalty:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: 579eed7fa047ed7ecced80be436452f1ebd3a17c
+sourceRef: 44be2027414510a2b89c1b93e23668bc7ada8935
 keywords:
   - bajé de plan y mis clientes tienen puntos
   - se pierden los puntos si cambio de plan
