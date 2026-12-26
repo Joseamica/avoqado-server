@@ -4,7 +4,7 @@ import type { McpScope } from './scope'
 import { ScopeError } from './errors'
 import { text } from './respond'
 import { CONFIRMATION_TTL, issueConfirmation, loFirmado, validConfirmation } from './confirmation'
-import { aplicarUnaVez, avisoDeCambioRepetido } from './confirmationReceipt'
+import { anotarYAplicar, aplicarUnaVez, avisoDeCambioRepetido, huellaDeLlavePropia } from './confirmationReceipt'
 import { conVista } from './loQueSeVio'
 import { DIRECTORY_TOOLS, type McpProfile } from './directory/catalog'
 import { DIRECTORY_DESCRIPTIONS } from './directory/descriptions'
@@ -574,8 +574,9 @@ const RECONOCEN_POR_ESTADO = new Set([
   // Repetida contesta «ya estaba cancelada» y en qué va HOY la devolución de su depósito (founder, 7-dic: hz:ea4f509b:D2).
   'cancel_reservation',
 ])
+const llavePropia = (args: Record<string, unknown>) => LLAVES_PROPIAS.map(llave => args[llave]).find(valor => valor != null)
 const reconoceLaRepeticion = (tool: string, args: Record<string, unknown>) =>
-  RECONOCEN_POR_ESTADO.has(tool) || LLAVES_PROPIAS.some(llave => args[llave] != null)
+  RECONOCEN_POR_ESTADO.has(tool) || llavePropia(args) !== undefined
 
 /** Campos de concurrencia cuyo `null` es un valor visto (p. ej. `adjust_stamps` sin cartilla): se atan aunque valgan null. */
 const NULLABLE_CONFIRMATION_FIELDS = new Set(['expectedStampCardId'])
@@ -703,10 +704,20 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
         // hz:39ee10e9:D3 (Codex r1 #1): con su propia llave, vencida sólo pasa donde la herramienta contesta su recibo y respeta
         // `confirmacionVencida` (no está en su esquema: nadie de fuera la manda).
         if (!vigente && !(vencida && CONTESTAN_SU_RECIBO.has(name))) return pideOtraVistaPrevia()
-        const vista: Parameters<typeof conVista>[0] = { venueId: intent.venueId }
-        const result = structureToolResult(
-          await conVista(vista, () => run(vencida ? { ...input, confirmacionVencida: true } : input, ...args.slice(1))),
-        )
+        const firmado = input.confirm === true ? loFirmado(confirmationToken) : null
+        const vista: Parameters<typeof conVista>[0] = { venueId: intent.venueId, visto: firmado?.cae }
+        const correr = async () =>
+          structureToolResult(await conVista(vista, () => run(vencida ? { ...input, confirmacionVencida: true } : input, ...args.slice(1))))
+        const suLlave = llavePropia(intent)
+        const result =
+          vigente && firmado?.repite && suLlave !== undefined
+            ? structureToolResult(
+                await anotarYAplicar(
+                  { huella: huellaDeLlavePropia(scope, name, suLlave), repite: firmado.repite, scope, tool: name },
+                  correr,
+                ),
+              )
+            : await correr()
         const data = result.structuredContent.data as Record<string, unknown> | null
         if (data?.requiresConfirmation === true && input.confirm !== true) {
           // Existing previews can supply concurrency fields that were unknown on the first call.
@@ -795,8 +806,11 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
           // Quien perdió la respuesta puede pedir otra vista previa en vez de repetir: donde eso suma, cobra, manda o crea otra vez, se le dice
           // que ese mismo cambio ya se confirmó. Se lee DESPUÉS de la vista previa: antes, callaría lo que se aplicó mientras se armaba.
           const { cae, repite } = vista
+          // Con la MISMA llave propia no se repite: la herramienta contesta lo que ya hizo.
+          const suya = llavePropia(confirmationArguments)
           const avisoDeRepeticion =
-            repite && !reconoceLaRepeticion(name, confirmationArguments) ? await avisoDeCambioRepetido(scope, name, repite) : null
+            repite &&
+            (await avisoDeCambioRepetido(scope, name, repite, suya === undefined ? undefined : huellaDeLlavePropia(scope, name, suya)))
           return structureToolResult(
             text({
               ...(avisoDeRepeticion ? { avisoDeRepeticion } : {}),

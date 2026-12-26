@@ -395,7 +395,12 @@ export function registerPaymentLinkTools(server: McpServer, scope: McpScope) {
       exigirPermisosDeDescuento(guard, venueId, discount) // antes del preview y del confirm
       const descuenta = await loQueDescuenta(venueId, discount, amount, isReusable)
       const otro = cayoEnOtro(descuenta)
-      if (otro) return otro
+      // Con su llave, la liga que ya se creó se contesta aunque el descuento haya cambiado después.
+      const yaCreada =
+        otro &&
+        creationKey &&
+        (await prisma.paymentLink.findFirst({ where: { venueId, createdById: scope.staffId, creationKey }, select: { id: true } }))
+      if (otro && !yaCreada) return otro
       if (!confirm) {
         const customer = await prisma.customer.findFirst({
           where: { ...where, id: customerId, active: true },

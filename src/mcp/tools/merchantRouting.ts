@@ -176,7 +176,8 @@ export function registerMerchantRoutingTools(server: McpServer, scope: McpScope)
         })
       }
 
-      const otro = cayoEnOtro(target.merchantAccountId)
+      // Con la regla que se enseñó: lo que no se manda se conserva de ella.
+      const otro = cayoEnOtro([target.merchantAccountId, target.rule?.active ?? null, target.rule?.conditions ?? null])
       if (otro) return otro
       const current = target.rule ? { active: target.rule.active, conditions: target.rule.conditions as Record<string, any> } : null
 

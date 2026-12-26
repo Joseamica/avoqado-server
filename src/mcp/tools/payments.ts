@@ -14,6 +14,7 @@ import { fmtTime } from '@/services/support/data/format'
 import { planGateMessage } from '../planGate'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
+import { siSeRepite } from '../loQueSeVio'
 import { text } from '../respond'
 import { auditMcpWrite } from '../audit'
 import { requireWriteScopeAlways } from '../requireWriteScopeAlways'
@@ -999,6 +1000,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           )
             throw errorDePaquete('PACK_MONEY_RESERVED')
           const credito = await creditoAlDevolverEnCaja(prisma, { venueId, paymentId })
+          siSeRepite([paymentId, amount])
           return text({
             ok: false,
             requiresConfirmation: true,
@@ -1207,6 +1209,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             pagadoConSaldo: vista.parts!.every(parte => parte.refundToGiftCardBalance),
           })
           const credito = await creditoAlDevolverEnCaja(prisma, { venueId, paymentId })
+          siSeRepite([paymentId, items, vista.totalCents])
           return text({
             ok: false,
             requiresConfirmation: true,
@@ -1303,6 +1306,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
       try {
         if (!confirm) {
           const v = await vistaPreviaDeLiga(solicitud)
+          siSeRepite([paymentId, solicitud.amount])
           return text({
             ok: false,
             requiresConfirmation: true,
@@ -1508,6 +1512,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           const venta = await prisma.order.findFirst({ where: { id: orderId, venueId }, select: { paymentStatus: true } })
           if (venta && esVentaCerrada(venta.paymentStatus)) return text({ ok: false, error: MENSAJE_VENTA_YA_COBRADA })
         }
+        siSeRepite([orderId ?? null, amount, tipAmount ?? 0, method, src, externalSource ?? null])
         return text({
           ok: false,
           requiresConfirmation: true,

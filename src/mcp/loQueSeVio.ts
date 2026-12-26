@@ -13,20 +13,27 @@ const actual = new AsyncLocalStorage<Vista>()
 export const conVista = <T>(vista: Vista, correr: () => T): T => actual.run(vista, correr)
 
 /**
- * Una búsqueda por texto se repite al confirmar y hoy puede caer en otra ficha. Se llama con los ids que encontró, ANTES de separar vista
- * previa y confirmación: `if (otro) return otro`.
+ * Al confirmar se vuelve a leer la base, y hoy puede caer en otra ficha, otro precio u otro contenido. Se llama ANTES de separar vista previa
+ * y confirmación con todo lo que la vista previa enseñó leído de la base y que el paso de aplicar vuelve a leer: `if (otro) return otro`.
+ * Un saldo que sólo se enseña de referencia no va: cambiaría a cada rato y no cambia lo que se pidió.
  */
-export function cayoEnOtro(ids: unknown) {
+export function cayoEnOtro(visto: unknown) {
+  const cambio = yaCambio(visto)
+  return cambio && text(cambio)
+}
+
+/** Lo mismo, para la herramienta que contesta el objeto y no el texto. */
+export function yaCambio(visto: unknown) {
   const vista = actual.getStore()
   if (!vista) return null
-  vista.cae = operationHash([ids])
+  vista.cae = operationHash([visto])
   if (vista.visto === undefined || vista.visto === vista.cae) return null
-  return text({
+  return {
     ok: false,
     stale: true,
     needsInput: true,
-    error: 'Lo que encontró la búsqueda ya no es lo que mostró la vista previa: no se aplicó nada. Pide otra vista previa y muéstrala.',
-  })
+    error: 'Lo que mostró la vista previa ya cambió: no se aplicó nada. Pide otra vista previa y muéstrala.',
+  }
 }
 
 /**

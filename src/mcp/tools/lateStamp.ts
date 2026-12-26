@@ -6,6 +6,7 @@ import prisma from '@/utils/prismaClient'
 import { DEFAULT_TIMEZONE } from '@/utils/datetime'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
+import { cayoEnOtro } from '../loQueSeVio'
 import { text } from '../respond'
 import { auditMcpWrite } from '../audit'
 import { attachCustomerToOrder } from '@/services/mobile/order.mobile.service'
@@ -170,6 +171,8 @@ export function registerLateStampTools(server: McpServer, scope: McpScope) {
           : null
         if (!cliente) return text({ ok: false, error: NO_EXISTE_EL_CLIENTE })
         const nombre = `${cliente.firstName ?? ''} ${cliente.lastName ?? ''}`.trim() || cliente.phone || '(sin nombre)'
+        const otro = cayoEnOtro([venta.id, cliente.id])
+        if (otro) return otro
 
         if (!confirm) {
           const current = await prisma.order.findFirst({

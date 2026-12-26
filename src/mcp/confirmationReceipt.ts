@@ -89,20 +89,51 @@ export async function aplicarUnaVez(
         skipDuplicates: true,
       }),
     )
-    if (count === 1) return aplicarYGuardar(token, tool, aplicar)
+    if (count === 1) return aplicarYGuardar(deQuien.tokenHash, tool, aplicar, r => cifrar(token, r))
   }
   const recibo = await runWithoutCancellation(() => prisma.mcpConfirmationReceipt.findFirst({ where: deQuien }))
   return recibo && contestar(token, recibo, filtrar)
 }
 
-async function aplicarYGuardar(token: string, tool: string, aplicar: () => Promise<Resultado>): Promise<Resultado> {
+/** Con qué se guarda lo de una llave propia: la misma llave es el mismo renglón, con cualquier confirmación. */
+export const huellaDeLlavePropia = (scope: McpScope, tool: string, llave: unknown) =>
+  huellaDe(JSON.stringify(['llave', scope.staffId, scope.activeOrg, tool, llave]))
+
+/**
+ * La que reconoce la repetición por su propia llave no se frena aquí, pero pedir lo mismo con OTRA llave sí lo repite: se anota que se
+ * confirmó, para que esa vista previa lo diga. Sin la respuesta (la herramienta ya guarda lo suyo), y si no se puede anotar, se aplica igual.
+ */
+export async function anotarYAplicar(
+  { huella, repite, scope, tool }: { huella: string; repite: string; scope: McpScope; tool: string },
+  aplicar: () => Promise<Resultado>,
+): Promise<Resultado> {
+  try {
+    await runWithoutCancellation(() =>
+      prisma.mcpConfirmationReceipt.createMany({
+        data: [{ tokenHash: huella, staffId: scope.staffId, orgId: scope.activeOrg, toolName: tool, changeHash: repite }],
+        skipDuplicates: true,
+      }),
+    )
+  } catch (err) {
+    logger.warn('mcp.confirmation own-key change not noted', { mcp: true, tool, error: (err as Error).message })
+  }
+  return aplicarYGuardar(huella, tool, aplicar, () => null)
+}
+
+async function aplicarYGuardar(
+  tokenHash: string,
+  tool: string,
+  aplicar: () => Promise<Resultado>,
+  sellar: (r: Resultado) => Buffer | null,
+): Promise<Resultado> {
   // Lo que ya se aplicó nunca se vuelve un error por no poder guardar su recibo: se queda «en curso» y al repetir dirá «no se sabe».
   const guardar = async (outcome: 'ok' | 'error' | 'unsure' | 'threw', resultado: Resultado | null) => {
     try {
-      const response = resultado && cifrar(token, resultado)
+      const response = resultado && sellar(resultado)
       await runWithoutCancellation(() =>
-        prisma.mcpConfirmationReceipt.update({
-          where: { tokenHash: huellaDe(token) },
+        prisma.mcpConfirmationReceipt.updateMany({
+          // Con llave propia puede haber otro intento: lo que ya quedó no se vuelve un «no» porque la repetición conteste distinto.
+          where: { tokenHash, OR: [{ outcome: null }, { outcome: { not: 'ok' } }] },
           data: { outcome, response: response && new Uint8Array(response) },
         }),
       )
@@ -173,7 +204,7 @@ function contestar(
   return noSeSabe('Esta confirmación ya se usó. ')
 }
 
-function haceCuanto(cuando: Date): string {
+export function haceCuanto(cuando: Date): string {
   const min = Math.floor((Date.now() - cuando.getTime()) / 60_000)
   if (min < 1) return 'menos de 1 min'
   if (min < 60) return `${min} min`
@@ -196,11 +227,12 @@ function datosDe(guardada: Resultado): unknown {
  * Quien perdió la respuesta puede pedir otra vista previa en vez de repetir: que la persona sepa que eso mismo ya se confirmó. Es una
  * ayuda: no bloquea, no opina cómo quedó (Codex r5) y sólo sale donde repetir hace daño (`siSeRepite`). Si no se puede leer, lo dice.
  */
-export async function avisoDeCambioRepetido(scope: McpScope, tool: string, repite: string): Promise<string | null> {
+export async function avisoDeCambioRepetido(scope: McpScope, tool: string, repite: string, miHuella?: string): Promise<string | null> {
   try {
     const anterior = await prisma.mcpConfirmationReceipt.findFirst({
       where: {
         changeHash: repite,
+        ...(miHuella ? { tokenHash: { not: miHuella } } : {}),
         toolName: tool,
         staffId: scope.staffId,
         orgId: scope.activeOrg,

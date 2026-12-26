@@ -33,6 +33,7 @@ it.each(buscan)('$nombre confirma sobre lo que se VIO', ({ codigo }) => {
 it('avisan de una repetición sólo las que hacen daño al repetirse', () => {
   const avisan = herramientas.filter(h => h.codigo.includes('siSeRepite(')).map(h => h.nombre)
   expect(avisan.sort()).toEqual([
+    'add_service_pay_adjustment',
     'adjust_loyalty_points',
     'adjust_raw_material_stock',
     'adjust_stamps', // sólo al completar la cartilla: da otro premio
@@ -43,9 +44,15 @@ it('avisan de una repetición sólo las que hacen daño al repetirse', () => {
     'create_payment_link',
     'create_percent_promotion',
     'create_promotion',
+    'issue_refund',
     'manage_document_request',
+    'manage_gift_card', // sólo sumar o restar saldo
     'manage_promoter_phone', // sólo el código nuevo: invalida el anterior
+    'record_manual_payment',
     'refund_card_on_terminal',
+    'refund_order_items',
+    'refund_payment_link_to_card',
+    'resolve_inter_venue_transfer_variance',
     'sell_credit_pack',
     'send_avoqado_feedback',
     'send_cfdi_email',

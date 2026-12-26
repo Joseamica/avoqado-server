@@ -13,6 +13,7 @@ import { z } from 'zod'
 import AppError from '@/errors/AppError'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
+import { siSeRepite } from '../loQueSeVio'
 import { text } from '../respond'
 import { auditMcpWrite } from '../audit'
 import {
@@ -315,6 +316,7 @@ export function registerGiftCardTools(server: McpServer, scope: McpScope) {
             error: `La tarjeta ${tarjeta} tiene ${formatoPesos(saldo)}: no se le pueden restar ${formatoPesos(op.amount)}.`,
           })
         }
+        if (op.tipo === 'AJUSTE') siSeRepite([t.id, op.direccion, op.amount.toString()])
         const efecto =
           op.tipo === 'AJUSTE'
             ? `Esto ${op.direccion === 'INCREMENT' ? 'SUMARÁ' : 'RESTARÁ'} ${formatoPesos(op.amount)} ${op.direccion === 'INCREMENT' ? 'a' : 'de'} la tarjeta ${tarjeta}: su saldo pasa de ${formatoPesos(saldo)} a ${formatoPesos(despues!)}.`

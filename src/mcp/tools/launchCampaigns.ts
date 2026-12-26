@@ -16,6 +16,7 @@ import { registerPlanOfferTools } from './planOffer'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import type { McpScope } from '../scope'
+import { cayoEnOtro } from '../loQueSeVio'
 import { text } from '../respond'
 import { requireWriteScopeAlways } from '../requireWriteScopeAlways'
 import {
@@ -252,6 +253,8 @@ export function registerLaunchCampaignTools(server: McpServer, scope: McpScope):
       if (action !== 'activate' && !reason) {
         return text({ ok: false, error: 'Hace falta el motivo para pausar o terminar una oferta.' })
       }
+      const otro = cayoEnOtro([ficha.id, ficha.advertisedPriceCents, ficha.discountMonths, ficha.offerVersion])
+      if (otro) return otro
 
       if (!confirm) {
         const siguiente = action === 'activate' ? 'ACTIVE' : action === 'pause' ? 'PAUSED' : 'ENDED'
@@ -344,11 +347,13 @@ export function registerLaunchCampaignTools(server: McpServer, scope: McpScope):
       if (!ficha) return text({ ok: false, error: `No existe una oferta con el código ${code}.` })
       if (ficha.status === 'ENDED') return text({ ok: false, error: 'Una oferta terminada no puede ocupar la vitrina.' })
 
+      const ocupante = await prisma.launchCampaign.findFirst({
+        where: { vertical: ficha.vertical, featuredForVertical: true },
+        select: { code: true, name: true },
+      })
+      const otro = cayoEnOtro([ficha.id, ficha.vertical, ocupante?.code ?? null])
+      if (otro) return otro
       if (!confirm) {
-        const ocupante = await prisma.launchCampaign.findFirst({
-          where: { vertical: ficha.vertical, featuredForVertical: true },
-          select: { code: true, name: true },
-        })
         const disponible = launchOfferAvailability(toOfferRow(ficha), new Date())
         return text({
           ok: true,

@@ -20,7 +20,9 @@ import { registerDiscountTools } from '@/mcp/tools/discounts'
 import { registerInventoryTools } from '@/mcp/tools/inventory'
 import { registerLoyaltyTools } from '@/mcp/tools/loyalty'
 import { registerLoyaltyPromotionTools } from '@/mcp/tools/loyaltyPromotions'
+import { registerOrderTools } from '@/mcp/tools/orders'
 import { registerPaymentLinkTools } from '@/mcp/tools/paymentLinks'
+import { registerPaymentTools } from '@/mcp/tools/payments'
 import { registerProductVariantTools } from '@/mcp/tools/productVariants'
 import { registerPromotionTools } from '@/mcp/tools/promotions'
 import { registerServiceChargeTools } from '@/mcp/tools/service-charges'
@@ -41,6 +43,9 @@ const corePermissions = [
   'orders:update',
   'discounts:create',
   'payment-link:create',
+  'payment:create-manual',
+  'orders:cancel-unpaid',
+  'inventory:update',
   'discounts:apply',
   'discounts:read',
   'menu:create',
@@ -136,6 +141,8 @@ beforeAll(async () => {
     registerLoyaltyPromotionTools,
     registerPaymentLinkTools,
     registerProductVariantTools,
+    registerPaymentTools,
+    registerOrderTools,
   ])
 })
 
@@ -151,6 +158,8 @@ afterAll(async () => {
   await prisma.creditTransaction.deleteMany({ where: { venueId } })
   await prisma.creditPackPurchase.deleteMany({ where: { venueId } })
   await prisma.creditPack.deleteMany({ where: { venueId } })
+  await prisma.paymentAllocation.deleteMany({ where: { order: { venueId } } })
+  await prisma.payment.deleteMany({ where: { venueId } })
   await prisma.order.deleteMany({ where: { venueId } })
   await prisma.serviceCharge.deleteMany({ where: { venueId } })
   await prisma.loyaltyTransaction.deleteMany({ where: { customer: { venueId } } })
@@ -593,7 +602,7 @@ describe('lo que contesta una confirmación repetida', () => {
     expect(hechas).toHaveLength(2)
   })
 
-  it('la que trae su propia llave sigue contestando ella misma: aquí no se aparta ni se guarda nada', async () => {
+  it('la que trae su propia llave sigue contestando ella misma: aquí no se frena, y sólo se anota que se confirmó, sin su respuesta', async () => {
     const { hechas, registrar } = deMentira(() => text({ ok: true, alreadyDone: hechas.length > 1 }))
     const llamar = await conectar([registrar])
     const p = await llamar('create_position', { venueId, nota: nota(), idempotencyKey: randomUUID() })
@@ -604,7 +613,8 @@ describe('lo que contesta una confirmación repetida', () => {
       needsInput: true,
       field: 'confirmationToken',
     })
-    expect((await recibos()).length).toBe(antes)
+    const nuevos = (await recibos()).slice(0, (await recibos()).length - antes)
+    expect(nuevos.map(r => [r.outcome, r.response])).toEqual([['ok', null]])
     expect(await llamar('create_position', p.confirmationArguments)).not.toHaveProperty('avisoDeRepeticion')
   })
 
@@ -652,7 +662,7 @@ describe('lo que contesta una confirmación repetida', () => {
     expect(hechas).toHaveLength(1)
 
     // La fila sigue y lo que falla es guardar su respuesta: al repetir no se sabe, y no se aplica otra vez.
-    const falla = jest.spyOn(prisma.mcpConfirmationReceipt, 'update').mockRejectedValueOnce(new Error('sin conexión'))
+    const falla = jest.spyOn(prisma.mcpConfirmationReceipt, 'updateMany').mockRejectedValueOnce(new Error('sin conexión'))
     const otra = deMentira(() => text({ ok: true }))
     const conOtra = await conectar([otra.registrar])
     const q = await conOtra('create_position', { venueId, nota: nota() })
@@ -797,7 +807,7 @@ describe('perdió la respuesta y pide otra vista previa', () => {
     await prisma.customer.update({ where: { id: otra.id }, data: { firstName: una.firstName } })
     expect(await confirmar(asistente, 'adjust_loyalty_points', vista)).toMatchObject({
       ok: false,
-      error: expect.stringContaining('ya no es lo que mostró la vista previa: no se aplicó nada'),
+      error: expect.stringContaining('ya cambió: no se aplicó nada'),
     })
     expect(await prisma.customer.findUniqueOrThrow({ where: { id: otra.id } })).toMatchObject({ loyaltyPoints: 0 })
     expect(await asistente('adjust_loyalty_points', puntos)).not.toHaveProperty('avisoDeRepeticion')
@@ -815,6 +825,79 @@ describe('perdió la respuesta y pide otra vista previa', () => {
     expect(await confirmar(asistente, 'adjust_stock', igual)).toMatchObject({ ok: false, stale: true })
     expect(Number((await prisma.inventory.findUniqueOrThrow({ where: { productId: otro.id } })).currentStock)).toBe(0)
     expect(await asistente('adjust_stock', pedido)).not.toHaveProperty('avisoDeRepeticion')
+  })
+
+  const casoDelCargo = async () => {
+    const { args, medir } = await CASOS.find(([n]) => n === 'apply_service_charge')![1]()
+    return { args: args as { venueId: string; orderId: string; serviceChargeId: string }, medir }
+  }
+
+  it('el cobro por servicio se aplica por lo que se VIO: si el dueño lo cambió, no', async () => {
+    const { args, medir } = await casoDelCargo()
+    const vista = await asistente('apply_service_charge', args)
+    expect(vista.preview.monto).toBe(100)
+    await prisma.serviceCharge.update({ where: { id: args.serviceChargeId }, data: { value: 300 } })
+    expect(await confirmar(asistente, 'apply_service_charge', vista)).toMatchObject({ ok: false, stale: true })
+    expect(await medir()).toBe(500)
+  })
+
+  it('se cancela la cuenta que se VIO: si le agregaron algo, no', async () => {
+    const { args } = await casoDelCargo()
+    const pedido = { venueId, orderId: args.orderId, reason: 'El cliente se fue' }
+    const vista = await asistente('cancel_unpaid_order', pedido)
+    expect(vista.preview.total).toBe(500)
+    await prisma.order.update({ where: { id: args.orderId }, data: { total: 900 } })
+    expect(await confirmar(asistente, 'cancel_unpaid_order', vista)).toMatchObject({ ok: false, stale: true })
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: args.orderId } })).status).not.toBe('CANCELLED')
+  })
+
+  it('las presentaciones se cambian sobre las que se VIERON: la que agregó otra persona no se borra sin verse', async () => {
+    const { args } = await CASOS.find(([n]) => n === 'adjust_raw_material_stock')![1]()
+    const insumo = { id: args.rawMaterialId as string }
+    const pedido = { venueId, rawMaterialId: insumo.id, presentations: [{ name: 'Caja', factorToBase: 10 }] }
+    const vista = await asistente('set_raw_material_presentations', pedido)
+    expect(vista).toHaveProperty('confirmationToken')
+    await prisma.rawMaterialPresentation.create({ data: { venueId, rawMaterialId: insumo.id, name: 'Costal', factorToBase: 25 } })
+    expect(await confirmar(asistente, 'set_raw_material_presentations', vista)).toMatchObject({ ok: false, stale: true })
+    expect((await prisma.rawMaterialPresentation.findMany({ where: { rawMaterialId: insumo.id } })).map(p => p.name)).toEqual(['Costal'])
+  })
+
+  describe('con su propia llave', () => {
+    const pago = (idempotencyKey: string, amount: number) => ({
+      venueId,
+      idempotencyKey,
+      amount,
+      method: 'cash',
+      source: 'other',
+      externalSource: 'Feria',
+    })
+
+    it('pedir el mismo pago con OTRA llave avisa; con la misma no, porque no lo repite', async () => {
+      const a = unico('pago-a-')
+      const primera = await asistente('record_manual_payment', pago(a, 431))
+      expect(primera).not.toHaveProperty('avisoDeRepeticion')
+      const hecho = await confirmar(asistente, 'record_manual_payment', primera)
+      expect(hecho).toMatchObject({ ok: true })
+      // La misma confirmación sigue contestando el mismo pago, no el recibo.
+      expect((await confirmar(asistente, 'record_manual_payment', primera)).payment.id).toBe(hecho.payment.id)
+      expect(await asistente('record_manual_payment', pago(a, 431))).not.toHaveProperty('avisoDeRepeticion')
+      expect((await asistente('record_manual_payment', pago(unico('pago-b-'), 431))).avisoDeRepeticion).toContain('ya se confirmó')
+      expect(await asistente('record_manual_payment', pago(unico('pago-c-'), 432))).not.toHaveProperty('avisoDeRepeticion')
+      expect(await prisma.payment.count({ where: { venueId, amount: 431 } })).toBe(1)
+    })
+
+    it('lo que anota no guarda la respuesta', async () => {
+      const guardados = await prisma.mcpConfirmationReceipt.findMany({ where: { staffId, toolName: 'record_manual_payment' } })
+      expect(guardados.map(g => [g.outcome, g.response])).toEqual([['ok', null]])
+    })
+
+    it('si no se puede anotar, el pago se registra igual', async () => {
+      const vista = await asistente('record_manual_payment', pago(unico('pago-d-'), 433))
+      const falla = jest.spyOn(prisma.mcpConfirmationReceipt, 'createMany').mockRejectedValueOnce(new Error('sin base'))
+      expect(await confirmar(asistente, 'record_manual_payment', vista)).toMatchObject({ ok: true })
+      falla.mockRestore()
+      expect(await prisma.payment.count({ where: { venueId, amount: 433 } })).toBe(1)
+    })
   })
 
   it('el paquete se vende con el precio que se VIO y se cobró: si lo cambiaron, no se entrega otro (Codex r8 #3)', async () => {

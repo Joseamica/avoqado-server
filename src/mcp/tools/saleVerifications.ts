@@ -4,6 +4,7 @@ import { hasPermission } from '@/services/access/access.service'
 import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
 import { ScopeError, enforceWriteScope } from '../guard'
+import { cayoEnOtro } from '../loQueSeVio'
 import { text } from '../respond'
 import { auditMcpWrite } from '../audit'
 import { PROMOTER_FEEDBACK_MIN_CHARS } from '@/services/dashboard/sale-verification.dashboard.service'
@@ -305,6 +306,8 @@ export function registerSaleVerificationTools(server: McpServer, scope: McpScope
         })
       }
       const who = sale.staff ? `${sale.staff.firstName} ${sale.staff.lastName}`.trim() : 'sin promotor'
+      const otro = cayoEnOtro([sale.id, who, sale.venue?.name ?? null, sale.payment ? String(sale.payment.amount) : null])
+      if (otro) return otro
       if (!confirm) {
         return text({
           ok: false,

@@ -47,6 +47,7 @@ import type { McpScope } from '../scope'
 import { auditMcpWrite } from '../audit'
 import { createGuard } from '../guard'
 import { planGateMessage } from '../planGate'
+import { cayoEnOtro } from '../loQueSeVio'
 import { text } from '../respond'
 
 /**
@@ -1673,10 +1674,12 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
       guard.requirePermission('accounting:manage', venueId)
       const gate = await planGateMessage(venueId, 'CFDI', 'La nómina')
       if (gate) return text({ ok: false, planRequired: true, feature: 'CFDI', error: gate })
+      const per = period || currentPeriod()
+      const otro = cayoEnOtro(per) // el mes que se VIO, aunque se confirme pasada la medianoche
+      if (otro) return otro
       // Confirm-gate (M3): a payroll run computes withholdings for every active employee and POSTS an
       // accounting journal entry. Idempotent by period, but the first run is a real financial write.
       if (!confirm) {
-        const per = period || currentPeriod()
         return text({
           ok: false,
           requiresConfirmation: true,
@@ -1686,7 +1689,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
       }
       const r = await runPayroll(
         venueId,
-        period || currentPeriod(),
+        per,
         periodicidad === 'SEMANAL' || periodicidad === 'QUINCENAL' ? periodicidad : 'MENSUAL',
         fechaPago,
         { staffId: scope.staffId },

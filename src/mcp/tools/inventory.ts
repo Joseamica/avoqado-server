@@ -998,6 +998,11 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
           .map(p => `1 ${p.name} se surte a $${Number(p.transferPrice).toFixed(2)}`)
           .join(' · ') || 'sin precios'
 
+      const otro = cayoEnOtro([
+        rm.unit,
+        actuales.map(a => [a.name, String(a.factorToBase), String(a.tareWeight), String(a.transferPrice), a.isPurchase, a.isDefaultOut]),
+      ])
+      if (otro) return otro
       if (!confirm) {
         // Sin empaque vacío o sin precio de surtido se conserva el guardado (como hace el guardado): el previo enseña ese.
         const nuevas = presentations.map(p => {

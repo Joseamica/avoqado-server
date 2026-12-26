@@ -4,6 +4,7 @@ import { ReferralRewardType, ReferralRewardRecurrence } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
+import { cayoEnOtro } from '../loQueSeVio'
 import { text } from '../respond'
 import { auditMcpWrite } from '../audit'
 import { planGateMessage } from '../planGate'
@@ -317,6 +318,9 @@ export function registerReferralTools(server: McpServer, scope: McpScope) {
                 'Para activar el programa por primera vez debes pasar: newCustomerDiscountPercent, tier1ReferralsRequired, tier2ReferralsRequired, tier3ReferralsRequired y rewardCouponExpiryDays.',
             })
           }
+
+          const otro = cayoEnOtro([resolvedDiscount, resolvedTier1, resolvedTier2, resolvedTier3, resolvedExpiry])
+          if (otro) return otro
 
           const activateInput: ActivateInput = {
             venueId,

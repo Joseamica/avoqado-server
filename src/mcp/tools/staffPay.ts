@@ -23,6 +23,7 @@ import {
 import { textoDeRegla, type MotivoExcepcion } from '@/services/dashboard/staffPay/valoracion'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
+import { siSeRepite } from '../loQueSeVio'
 import { text } from '../respond'
 import { requireWriteScopeAlways } from '../requireWriteScopeAlways'
 import { auditMcpWrite } from '../audit'
@@ -515,6 +516,7 @@ export function registerStaffPayTools(server: McpServer, scope: McpScope) {
               error: `El periodo del ${diaLegible(pv.periodo.start)} al ${diaLegible(pv.periodo.end)} ya está cerrado: elige una fecha del periodo abierto.`,
             })
           }
+          siSeRepite([sede ?? venueId, staffId, amount, reason.trim().toLowerCase(), pv.periodo.start])
           return text({
             ok: false,
             requiresConfirmation: true,
