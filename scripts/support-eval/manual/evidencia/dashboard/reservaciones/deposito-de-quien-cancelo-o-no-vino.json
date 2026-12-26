@@ -339,7 +339,7 @@
     {
       "ruta": "Lo que ve el cliente: pasado el plazo no puede cancelar",
       "archivo": "avoqado-server/src/controllers/public/reservation.public.controller.ts",
-      "linea": 2716
+      "linea": 2718
     },
     {
       "ruta": "Lo que ve el cliente: «El negocio se quedó con tu depósito.»",
