@@ -75,7 +75,7 @@ export async function registrarChecadaDelPos(venueId: string, v: ChecadaDelPosBo
       case 'SALIDA':
         return await registrarSalidaDeCampo(q, { llave: v.llave, ...cuando, ...deCual }, llegada, { nota: v.nota ?? undefined })
       default:
-        return await registrarRegreso(q, v.llave, { hora, delAparato: !porEdad }, llegada)
+        return await registrarRegreso(q, v, { hora, delAparato: !porEdad }, llegada)
     }
   } catch (error) {
     if (error instanceof AppError && error.statusCode < 500 && !SE_REINTENTAN.has(error.code ?? '')) {
@@ -148,16 +148,22 @@ async function registrarEntrada(
     // La caja suelta su copia de la foto cuando sabe que quedó guardada.
     return { ...r, fotoGuardada: ligada || (await yaTiene()) }
   } finally {
-    if (ruta && !ligada) {
-      void deletePrivateFile(ruta).catch(error =>
-        logAction({
-          ...q,
-          action: 'CLOCK_IN_PHOTO_ORPHANED',
-          entity: 'TimeEntry',
-          data: { path: ruta, error: error instanceof Error ? error.message : String(error) },
-        }),
-      )
-    }
+    if (ruta && !ligada) await borrarSiSobra(q, ruta)
+  }
+}
+
+/** La base pudo guardar la foto y perderse su respuesta (Codex c7 #2): se borra sólo si nadie la tiene. Si no se sabe, se queda y se anota. */
+async function borrarSiSobra(q: Quien, ruta: string) {
+  try {
+    const suya = await prisma.timeEntry.findFirst({ where: { ...q, checkInPhotoUrl: ruta }, select: { id: true } })
+    if (!suya) await deletePrivateFile(ruta)
+  } catch (error) {
+    void logAction({
+      ...q,
+      action: 'CLOCK_IN_PHOTO_ORPHANED',
+      entity: 'TimeEntry',
+      data: { path: ruta, error: error instanceof Error ? error.message : String(error) },
+    })
   }
 }
 
@@ -167,7 +173,12 @@ async function registrarEntrada(
  * terminó el sistema al cerrar el turno o si alguien marcó un regreso más tarde en otro aparato (vale el primero). Si a esa hora no estaba en
  * descanso, contesta bien y no cambia nada. Por eso da lo mismo en qué orden suban dos aparatos.
  */
-async function registrarRegreso(q: Quien, llave: string, { hora, delAparato }: { hora: Date; delAparato: boolean }, llegada: Date) {
+async function registrarRegreso(
+  q: Quien,
+  { llave, descanso: conocido }: ChecadaDelPosBody,
+  { hora, delAparato }: { hora: Date; delAparato: boolean },
+  llegada: Date,
+) {
   let cerradas: SalidaOlvidadaCerrada[] = []
   const resultado = await prisma.$transaction(async tx => {
     await candadoDeLaChecada(tx, q.staffId)
@@ -185,11 +196,13 @@ async function registrarRegreso(q: Quien, llave: string, { hora, delAparato }: {
     cerradas = await cerrarSalidasOlvidadasDe(tx, q.staffId, llegada, 'IDENTIFICAR')
 
     // El último descanso que empezó aquí antes de esa hora, sea del turno que sea: lo que la caja crea del turno puede ser viejo (Codex c6 #1).
-    // Sin ninguno no hay nada que terminar; la entrada es sólo para contestar.
+    // La hora trae los segundos que tardó la petición, así que uno que empezó hace menos de un minuto pudo empezar después del toque: ése sólo
+    // lo termina la caja que lo nombra (Codex c7 #1). Sin ninguno no hay nada que terminar; la entrada es sólo para contestar.
+    const seguro = new Date(hora.getTime() - 60_000)
     const descanso = await tx.timeEntryBreak.findFirst({
-      where: { timeEntry: q, startTime: { lte: hora } },
+      where: { timeEntry: q, startTime: { lte: hora }, OR: [{ id: conocido ?? '' }, { startTime: { lte: seguro } }] },
       orderBy: { startTime: 'desc' },
-      select: { timeEntryId: true },
+      select: { id: true, timeEntryId: true },
     })
     const id =
       descanso?.timeEntryId ??
@@ -219,7 +232,7 @@ async function registrarRegreso(q: Quien, llave: string, { hora, delAparato }: {
       },
     })
     const cierre = e.clockOutTime
-    const suyo = e.breaks.filter(b => b.startTime <= hora).pop()
+    const suyo = e.breaks.find(b => b.id === descanso?.id)
     const delSistema = suyo && cierre && e.autoClockOut && terminadoPorElSistema(suyo, cierre)
     if (suyo && (suyo.endTime === null || suyo.endTime > hora || delSistema)) {
       // Las horas que el gerente ya revisó no se mueven solas, ni las de un turno de otro día: queda «por revisar» en la caja y en la bitácora.

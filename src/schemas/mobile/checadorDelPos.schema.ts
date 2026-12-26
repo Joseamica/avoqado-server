@@ -16,6 +16,7 @@ const checadaDelPosBodySchema = z
     // La entrada de la que habla: su id si la caja la conoce, o su llave si sigue en la fila. Sin ninguno, la del turno.
     timeEntryId: z.string().min(1).max(64).nullish(),
     llaveEntrada: z.string().uuid({ message: 'La llave de la entrada debe ser un UUID.' }).nullish(),
+    descanso: z.string().min(1).max(64).nullish(), // en FIN_DESCANSO, el id del descanso que la caja conoce
     nota: z.string().max(500, { message: 'La nota es demasiado larga.' }).nullish(),
     checkInPhoto: z.string().nullish(), // base64 (JPEG); su tamaño lo revisa `decodificarSelfie`
   })
