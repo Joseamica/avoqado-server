@@ -1,14 +1,15 @@
 import { Prisma } from '@prisma/client'
 
 /**
- * El asistente manda el resultado de sus cuentas: 10 - 9.9 llega como 0.09999999999999964, y es 0.1. Si está a menos de una milmillonésima de
- * un número con `n` decimales, es ése; si no (0.0015 con 3), se queda igual y `hastaDecimales` lo rechaza. Nunca vuelve cero lo que no lo es.
+ * El asistente manda el resultado de sus cuentas: 10 - 9.9 llega como 0.09999999999999964 y es 0.1; 100 renglones de 10,000.1 suman
+ * 1000009.9999999984 y son 1000010. Si está a menos de una milésima de su último decimal (y de 0.000001), es ese número; si no (0.0015 con
+ * 3), se queda igual y `hastaDecimales` lo rechaza. Nunca vuelve cero lo que no lo es.
  */
 export const sinRuido =
   (n: number) =>
   (v: number): number => {
     const cerca = Number(v.toFixed(n))
-    return Math.abs(v - cerca) < 1e-9 && cerca !== 0 ? cerca : v
+    return Math.abs(v - cerca) < Math.min(1e-6, 10 ** -(n + 3)) && cerca !== 0 ? cerca : v
   }
 
 /**

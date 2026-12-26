@@ -1367,9 +1367,10 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         .describe('Fixed deposit amount in pesos (or null)'),
       depositPercentage: z
         .number()
-        .int('El porcentaje va sin decimales')
         .min(0)
         .max(100)
+        .transform(sinRuido(0))
+        .refine(Number.isInteger, 'El porcentaje va sin decimales')
         .nullable()
         .optional()
         .describe('Deposit as % of total (or null)'),
@@ -1406,9 +1407,10 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         ),
       noShowFeePercent: z
         .number()
-        .int('El porcentaje va sin decimales')
         .min(0)
         .max(100)
+        .transform(sinRuido(0))
+        .refine(Number.isInteger, 'El porcentaje va sin decimales')
         .nullable()
         .optional()
         .describe('No-show fee as % (or null = no fee)'),
@@ -1417,9 +1419,10 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       creditFreeRefundHoursBefore: z.number().int().min(0).optional().describe('Full credit refund if cancelled ≥ this many hours before'),
       creditLateRefundPercent: z
         .number()
-        .int('El porcentaje va sin decimales')
         .min(0)
         .max(100)
+        .transform(sinRuido(0))
+        .refine(Number.isInteger, 'El porcentaje va sin decimales')
         .optional()
         .describe('% credit refunded for a late cancel'),
       creditNoShowRefund: z.boolean().optional().describe('Refund credits on a no-show'),

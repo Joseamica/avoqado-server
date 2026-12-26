@@ -1,4 +1,5 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { hasPermission } from '@/services/access/access.service'
 import type { McpScope } from '../scope'
@@ -115,7 +116,7 @@ export function registerManualSaleTools(server: McpServer, scope: McpScope) {
       const { amountApplies } = mapPaymentForm(paymentForm)
       let monto
       try {
-        monto = parseAmount(typeof amount === 'number' ? sinRuido(2)(amount) : amount, amountApplies)
+        monto = new Prisma.Decimal(sinRuido(2)(parseAmount(amount, amountApplies).toNumber()))
       } catch {
         monto = null
       }

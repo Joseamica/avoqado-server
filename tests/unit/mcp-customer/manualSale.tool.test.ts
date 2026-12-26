@@ -285,6 +285,7 @@ describe('record_serialized_sale — el importe que se enseña es el que se guar
     ['No aplica', 250, '0.00'],
     ['Efectivo', 1.2 - 0.9, '0.30'],
     ['Tarjeta', '250', '250.00'],
+    ['Efectivo', '199.89999999999998', '199.90'], // 250.10 − 50.20, mandado como texto (r13 B2)
   ])('%s con %s: enseña y entrega $%s', async (paymentForm, amount, queda) => {
     mockCreateOneManualSale.mockResolvedValue({ ok: true, orderId: 'o1', verificationId: 'ver1', venueId: 'v1', saleStatus: 'Aprobada' })
     const vista = parse(await call({ ...baseInput, paymentForm, amount }))

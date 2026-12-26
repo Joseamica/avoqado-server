@@ -1208,6 +1208,13 @@ describe('perdió la respuesta y pide otra vista previa', () => {
     expect(Number((await prisma.inventory.findUniqueOrThrow({ where: { productId } })).currentStock)).toBeCloseTo(1 + queda, 6)
   })
 
+  it('un anticipo de 275 sobre 500 es 55 %, aunque la cuenta dé 55.00000000000001 (Codex r13 B1)', async () => {
+    const recepcion = await conectar([registerReservationTools])
+    const pedido = { depositPercentage: (275 / 500) * 100, noShowFeePercent: 0.07 * 100, creditLateRefundPercent: 0.28 * 100 }
+    const vista = await recepcion('configure_reservations', { venueId, ...pedido })
+    expect(vista.confirmationArguments).toMatchObject({ depositPercentage: 55, noShowFeePercent: 7, creditLateRefundPercent: 28 })
+  })
+
   it.each([0.0005, -0.0015, 1e-10])('%s sí se rechaza: no es ruido, y no se vuelve cero en silencio', async delta => {
     const { name } = await producto()
     expect((await asistente('adjust_stock', { venueId, name, delta })).lanzado).toContain('decimales')
