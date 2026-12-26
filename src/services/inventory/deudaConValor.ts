@@ -163,6 +163,8 @@ export async function valerLoAnotadoEnTx(
     saldo: Decimal
     valia: Decimal
     valor: Decimal
+    /** La referencia de la producción que se deshace, si el lote cubre lo que ella usó: el renglón lo dice, para que no parezca una corrección a mano. */
+    deshacer?: string
     createdBy?: string
   },
 ): Promise<void> {
@@ -178,8 +180,11 @@ export async function valerLoAnotadoEnTx(
         previousStock: a.saldo,
         newStock: a.saldo,
         costImpact,
-        // La misma razón de `corregirLoQueHayEnTx`: el DASHBOARD la traduce por su forma (`movementReason.ts`).
-        reason: `Corrección de costo: lo que había valía ${enPesos(a.valia)} y ahora vale ${enPesos(a.valor)}`,
+        // El DASHBOARD traduce las dos razones por su forma (`movementReason.ts`); la segunda es la de `corregirLoQueHayEnTx`.
+        reason: a.deshacer
+          ? `Corrección de costo: al deshacer una producción se tomó de otro lote lo que valía ${enPesos(a.valia)} y se había anotado en ${enPesos(a.valor)}`
+          : `Corrección de costo: lo que había valía ${enPesos(a.valia)} y ahora vale ${enPesos(a.valor)}`,
+        reference: a.deshacer,
         createdBy: a.createdBy,
       },
     })

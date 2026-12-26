@@ -744,8 +744,14 @@ describe('el costo de lo vendido sin existencia, al reponerlo (D41 v6)', () => {
     // Un kilo lo puso la otra, que costó $16 y no $10; el otro se debe a $10.
     expect([await corregido(rm), await deuda(rm), await costoDeVentas()]).toEqual([[], ['1', '10.00'], '20.00'])
     const suyos = await prisma.rawMaterialMovement.findMany({ where: { batchId: b.batchId, quantity: 0 }, take: 5 })
-    expect(suyos.map(m => [m.type, m.costImpact?.toFixed(2), m.reason])).toEqual([
-      ['ADJUSTMENT', '-6.00', 'Corrección de costo: lo que había valía $16.00 y ahora vale $10.00'],
+    // Dice de dónde sale y con cuál producción: no es alguien corrigiendo un costo a mano (código r8 #1).
+    expect(suyos.map(m => [m.type, m.costImpact?.toFixed(2), m.reason, m.reference])).toEqual([
+      [
+        'ADJUSTMENT',
+        '-6.00',
+        'Corrección de costo: al deshacer una producción se tomó de otro lote lo que valía $16.00 y se había anotado en $10.00',
+        `deshacer-produccion:${a.runId}`,
+      ],
     ])
     await cuadra('10.00')
 
