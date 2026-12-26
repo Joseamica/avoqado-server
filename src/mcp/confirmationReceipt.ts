@@ -125,10 +125,15 @@ async function aplicarYGuardar(token: string, tool: string, aplicar: () => Promi
   return resultado
 }
 
+const SIN_RESPUESTA = /fetch failed|socket hang up|network|timed? ?out|aborted/i
 /** Contestó que no, pero pudo quedar: no hubo respuesta a tiempo o el error es interno (p. ej. la base se cortó al guardar). */
 function enDuda(resultado: Resultado): boolean {
   const d = resultado.structuredContent?.data as { outcomeUnknown?: unknown; status?: unknown; error?: unknown } | null
-  return d?.outcomeUnknown === true || d?.status === 'timeout' || (typeof d?.error === 'string' && looksInternal(d.error))
+  return (
+    d?.outcomeUnknown === true ||
+    d?.status === 'timeout' ||
+    (typeof d?.error === 'string' && (looksInternal(d.error) || SIN_RESPUESTA.test(d.error)))
+  )
 }
 
 const noSeSabe = (yaSeUso = '') =>

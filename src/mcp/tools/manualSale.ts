@@ -5,7 +5,10 @@ import type { McpScope } from '../scope'
 import { ScopeError, enforceWriteScope } from '../guard'
 import { text } from '../respond'
 import { auditMcpWrite } from '../audit'
+import { resolveIccid, resolveStaffByCode, resolveVenue } from '@/services/dashboard/manualSale.resolvers'
 import { createOneManualSale } from '@/services/dashboard/manualSale.service'
+import prisma from '@/utils/prismaClient'
+import { cayoEnOtro } from '../loQueSeVio'
 import { isLinkingNumberEnabledForOrg } from '@/services/playtelecom/linkingNumber.flag'
 import type { ManualSaleRowInput } from '@/schemas/dashboard/manualSale.schema'
 
@@ -106,7 +109,21 @@ export function registerManualSaleTools(server: McpServer, scope: McpScope) {
         return text({ ok: false, error: 'Necesito promoterCode o promoterName para identificar al vendedor.' })
       }
 
-      const seller = promoterName ?? promoterCode
+      // Lo mismo que resuelve el servicio al registrar (el código manda sobre el nombre), para enseñar a quién y dónde quedará.
+      const [sim, vendedor, tienda, porNombre] = await Promise.all([
+        resolveIccid(scope.activeOrg, iccid, prisma),
+        resolveStaffByCode(scope.activeOrg, promoterCode, promoterName, prisma),
+        resolveVenue(scope.activeOrg, storeName, undefined, prisma),
+        promoterCode && promoterName ? resolveStaffByCode(scope.activeOrg, undefined, promoterName, prisma) : null,
+      ])
+      const falta = [sim, vendedor, tienda].find(r => 'error' in r)
+      if ('error' in sim || 'error' in vendedor || 'error' in tienda) return text({ ok: false, error: (falta as { error: string }).error })
+      if (porNombre && 'staff' in porNombre && porNombre.staff.id !== vendedor.staff.id)
+        return text({ ok: false, error: `El código ${promoterCode} no es de ${promoterName}. Pregunta cuál de los dos es el vendedor.` })
+      const otro = cayoEnOtro([sim.item.id, vendedor.staff.id, tienda.venue.id])
+      if (otro) return otro
+
+      const seller = `${vendedor.staff.firstName} ${vendedor.staff.lastName}`.trim()
       const amountLabel = typeof amount === 'number' ? amount.toFixed(2) : amount
       const isRejected = saleStatus === 'Rechazada'
       const statusLabel = isRejected ? 'RECHAZADA (venta perdida)' : 'Aprobada'
@@ -118,10 +135,19 @@ export function registerManualSaleTools(server: McpServer, scope: McpScope) {
         return text({
           ok: false,
           requiresConfirmation: true,
-          change: { iccid, seller, storeName, saleDate, amount: amountLabel, saleStatus: statusLabel, linkingNumber, portedNumber },
+          change: {
+            iccid,
+            seller,
+            storeName: tienda.venue.name,
+            saleDate,
+            amount: amountLabel,
+            saleStatus: statusLabel,
+            linkingNumber,
+            portedNumber,
+          },
           message: isRejected
-            ? `Voy a registrar como RECHAZADA la venta del SIM ${iccid} de ${seller} en ${storeName} por $${amountLabel}${numbersLabel ? ` (${numbersLabel})` : ''}: el SIM sale del inventario pero la venta NO cuenta como buena${rejectionNote ? ` (motivo: ${rejectionNote})` : ''}. Vuelve a llamar con confirm:true para confirmar.`
-            : `Voy a registrar la venta del SIM ${iccid} de ${seller} en ${storeName} por $${amountLabel}${numbersLabel ? ` (${numbersLabel})` : ''}. Vuelve a llamar con confirm:true para confirmar.`,
+            ? `Voy a registrar como RECHAZADA la venta del SIM ${iccid} de ${seller} en ${tienda.venue.name} por $${amountLabel}${numbersLabel ? ` (${numbersLabel})` : ''}: el SIM sale del inventario pero la venta NO cuenta como buena${rejectionNote ? ` (motivo: ${rejectionNote})` : ''}. Vuelve a llamar con confirm:true para confirmar.`
+            : `Voy a registrar la venta del SIM ${iccid} de ${seller} en ${tienda.venue.name} por $${amountLabel}${numbersLabel ? ` (${numbersLabel})` : ''}. Vuelve a llamar con confirm:true para confirmar.`,
         })
       }
 
@@ -164,8 +190,8 @@ export function registerManualSaleTools(server: McpServer, scope: McpScope) {
         venueId: result.venueId,
         saleStatus: result.saleStatus,
         message: isRejected
-          ? `Venta RECHAZADA registrada: el SIM ${iccid} ya no aparece en custodia, y la venta de ${seller} en ${storeName} queda marcada como perdida.`
-          : `Venta registrada: SIM ${iccid} vendido por ${seller} en ${storeName}.`,
+          ? `Venta RECHAZADA registrada: el SIM ${iccid} ya no aparece en custodia, y la venta de ${seller} en ${tienda.venue.name} queda marcada como perdida.`
+          : `Venta registrada: SIM ${iccid} vendido por ${seller} en ${tienda.venue.name}.`,
       })
     },
   )

@@ -30,7 +30,7 @@ export function issueConfirmation(scope: McpScope, tool: string, args: unknown, 
 
 /** Lo que firmó una vista previa ya revisada; `null` si no es de las que se aplican una sola vez. */
 export function loFirmado(token: string): { cae?: string; repite?: string } | null {
-  const p = jwt.decode(token) as jwt.JwtPayload | null
+  const p = jwt.decode(token) as (jwt.JwtPayload & { cae?: string; repite?: string }) | null
   return p?.aud === audienceUnaVez ? p : null
 }
 

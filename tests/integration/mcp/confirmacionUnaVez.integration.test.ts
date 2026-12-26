@@ -41,6 +41,8 @@ const corePermissions = [
   'orders:update',
   'discounts:create',
   'payment-link:create',
+  'discounts:apply',
+  'discounts:read',
   'menu:create',
   'customers:read',
 ]
@@ -500,6 +502,7 @@ describe('lo que contesta una confirmación repetida', () => {
     ['la terminal no contestó', true, { ok: false, status: 'timeout', requestId: 'r1', error: 'La terminal no respondió' }],
     ['el banco quedó en duda', false, { ok: false, code: 'CONFIRMING_PAYMENT', message: 'Se está confirmando el cobro.' }],
     ['volvió a pedir confirmación', false, { ok: false, requiresConfirmation: true, preview: { tienda: 'T' } }],
+    ['se perdió la respuesta del correo', true, { ok: false, error: 'No se pudo enviar la factura por correo: fetch failed' }],
     ['abrió la devolución', true, { ok: true, status: 'opened', message: 'Falta que alguien la confirme ahí: NO se ha devuelto nada.' }],
     // Contestó `ok` sin hacer nada: nadie dice que «ya estaba hecha» (Codex r4 #6 a #10).
     ['no hizo nada', true, { ok: true, empleados: 0, polizaPosteada: false }],
@@ -812,6 +815,42 @@ describe('perdió la respuesta y pide otra vista previa', () => {
     expect(await confirmar(asistente, 'adjust_stock', igual)).toMatchObject({ ok: false, stale: true })
     expect(Number((await prisma.inventory.findUniqueOrThrow({ where: { productId: otro.id } })).currentStock)).toBe(0)
     expect(await asistente('adjust_stock', pedido)).not.toHaveProperty('avisoDeRepeticion')
+  })
+
+  it('el paquete se vende con el precio que se VIO y se cobró: si lo cambiaron, no se entrega otro (Codex r8 #3)', async () => {
+    const [, preparar] = CASOS.find(([n]) => n === 'sell_credit_pack')!
+    const { args, medir } = await preparar()
+    const vista = await asistente('sell_credit_pack', args)
+    await prisma.creditPack.updateMany({ where: { venueId, name: args.packSearch as string }, data: { price: 600 } })
+    expect(await confirmar(asistente, 'sell_credit_pack', vista)).toMatchObject({ ok: false, stale: true })
+    expect(await medir()).toBe(0)
+  })
+
+  it('la liga se crea con el descuento que se VIO (Codex r8 #4); y otra descripción es otra liga (#7)', async () => {
+    const descuento = await prisma.discount.create({ data: { venueId, name: unico('Buen fin'), type: 'PERCENTAGE', value: 10 } })
+    const pedido = {
+      venueId,
+      title: unico('Anticipo'),
+      amount: 1000,
+      description: 'Pedido 101',
+      discount: { mode: 'CATALOG', discountId: descuento.id },
+    }
+    const vista = await asistente('create_payment_link', pedido)
+    expect(vista.preview.discount).toMatchObject({ net: 900 })
+    await prisma.discount.update({ where: { id: descuento.id }, data: { value: 20 } })
+    expect(await confirmar(asistente, 'create_payment_link', vista)).toMatchObject({ ok: false, stale: true })
+    expect(await prisma.paymentLink.count({ where: { venueId, title: pedido.title } })).toBe(0)
+    expect(await confirmar(asistente, 'create_payment_link', await asistente('create_payment_link', pedido))).toMatchObject({ ok: true })
+    expect((await asistente('create_payment_link', pedido)).avisoDeRepeticion).toContain('ya se confirmó')
+    expect(await asistente('create_payment_link', { ...pedido, description: 'Pedido 102' })).not.toHaveProperty('avisoDeRepeticion')
+  })
+
+  it('una compra y una corrección de la misma cantidad son dos movimientos (Codex r8 #6)', async () => {
+    const { name } = await producto()
+    const pedido = { venueId, name, delta: 2, type: 'purchase' }
+    await confirmar(asistente, 'adjust_stock', await asistente('adjust_stock', pedido))
+    expect((await asistente('adjust_stock', pedido)).avisoDeRepeticion).toContain('ya se confirmó')
+    expect(await asistente('adjust_stock', { ...pedido, type: 'adjustment' })).not.toHaveProperty('avisoDeRepeticion')
   })
 
   it('el paquete se le vende a quien se VIO, y sólo el paquete que se VIO', async () => {

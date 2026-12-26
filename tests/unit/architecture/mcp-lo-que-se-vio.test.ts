@@ -7,7 +7,7 @@ import { join } from 'path'
  */
 const TOOLS = join(__dirname, '../../../src/mcp/tools')
 const BUSCA =
-  /personSearchWhere\(|name: \{ contains:|resolveProductV1\(|normalize\(m\.displayName|norm\(to(Supervisor|Promoter)Name|q: promoterName|categoryName\)/
+  /personSearchWhere\(|name: \{ contains:|resolveProductV1\(|normalize\(m\.displayName|norm\(to(Supervisor|Promoter)Name|q: promoterName|categoryName\)|resolveStaffByCode\(/
 const ATA_LO_QUE_SE_VIO = /cayoEnOtro\(|\n\s+(resolved\w+Id: |expectedCustomerId: \w+\.id|purchaseId: )/
 
 const herramientas = readdirSync(TOOLS, { recursive: true, encoding: 'utf8' })
@@ -35,6 +35,7 @@ it('avisan de una repetición sólo las que hacen daño al repetirse', () => {
   expect(avisan.sort()).toEqual([
     'adjust_loyalty_points',
     'adjust_raw_material_stock',
+    'adjust_stamps', // sólo al completar la cartilla: da otro premio
     'adjust_stock',
     'create_customer_payment_link',
     'create_discount',
@@ -43,10 +44,10 @@ it('avisan de una repetición sólo las que hacen daño al repetirse', () => {
     'create_percent_promotion',
     'create_promotion',
     'manage_document_request',
+    'manage_promoter_phone', // sólo el código nuevo: invalida el anterior
     'refund_card_on_terminal',
     'sell_credit_pack',
     'send_avoqado_feedback',
     'send_cfdi_email',
-    'void_table_check_item',
   ])
 })

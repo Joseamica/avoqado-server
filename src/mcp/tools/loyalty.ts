@@ -349,6 +349,8 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
       if (!confirm) {
         const estado = await getStampCardStatus(venueId, c.id)
         const version = await contarVersionDeCartilla(estado.stampCardId)
+        // Completarla da un premio y abre otra: pedirlo otra vez da otro premio. Lo demás sólo deja el mismo número.
+        if (stampsEarned >= estado.stampsRequired) siSeRepite([c.id, stampsEarned])
         return text({
           ok: false,
           requiresConfirmation: true,

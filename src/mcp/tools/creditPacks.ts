@@ -587,7 +587,16 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
         })
       }
       const pack = packs[0]
-      const otro = cayoEnOtro([c.id, pack.id])
+      // Las condiciones que se enseñaron (y ya se cobraron): si el dueño las cambió, no se entregan otras. Que una clase se apague no cuenta.
+      const loQueSeVende = [
+        c.id,
+        pack.id,
+        String(pack.price),
+        pack.validityDays,
+        pack.validityStartsOnFirstClass,
+        pack.items.map(i => [i.product.id, i.quantity, i.unlimited, ...(i.alsoCovers ?? []).map(o => o.productId).sort()].join()).sort(),
+      ]
+      const otro = cayoEnOtro(loQueSeVende)
       if (otro) return otro
       const items = pack.items.map(i => conTodasSusClases(i, aceptaPaquetes))
       // hz:3a184f5b:D5: SÓLO en la vista previa: con ella la cajera cobra por fuera (Codex D5 r1 #4). Al confirmar ya cobró:
@@ -622,7 +631,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
         // hz:79185340:D6 (Codex código r1 H8): con el interruptor la compra nace sin estrenar; sus días corren desde su primera clase.
         const vigencia =
           pack.validityStartsOnFirstClass && pack.validityDays ? ` (vigencia: ${dias(pack.validityDays)} desde su ${primeraDe(items)})` : ''
-        siSeRepite([c.id, pack.id])
+        siSeRepite(loQueSeVende)
         return text({
           ok: false,
           requiresConfirmation: true,

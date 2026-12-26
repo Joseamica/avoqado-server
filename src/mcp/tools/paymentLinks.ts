@@ -58,6 +58,20 @@ async function previewDeDescuento(venueId: string, discount: EntradaDescuento, a
   }
 }
 
+/** Lo que se enseña del descuento («$1,000 − $150 = $850»): si lo cambiaron desde la vista previa, la liga no se crea con otro. */
+const loQueDescuenta = async (
+  venueId: string,
+  discount: EntradaDescuento | null | undefined,
+  amount: number | undefined,
+  reusable: boolean,
+) =>
+  discount
+    ? previewDeDescuento(venueId, discount, amount, reusable).then(
+        d => d?.resumen ?? null,
+        () => null, // si ya no se puede, lo dice quien lo usa
+      )
+    : null
+
 /** El descuento exige permisos propios: estas tools llaman al servicio directo y se saltan las rutas que los revisan. */
 function exigirPermisosDeDescuento(guard: ReturnType<typeof createGuard>, venueId: string, discount: EntradaDescuento | null | undefined) {
   if (!discount) return
@@ -241,17 +255,19 @@ export function registerPaymentLinkTools(server: McpServer, scope: McpScope) {
       // A payment link is a PUBLIC, shareable checkout carrying a money amount —
       // a wrong-magnitude amount (150 vs 150000) from a vague request would mint
       // a live link anyone could pay. Preview before creating (confirm-gate).
-      const otro = cayoEnOtro(prenda?.id ?? null)
+      const descuenta = await loQueDescuenta(venueId, discount, amount, false)
+      const otro = cayoEnOtro([prenda?.id ?? null, descuenta])
       if (otro) return otro
       if (!confirm)
         siSeRepite([
           title.trim().toLowerCase(),
           amount ?? null,
+          description?.trim() || null,
           prenda?.id ?? null,
           purpose ?? null,
           currency ?? null,
           expiresAt ?? null,
-          discount ?? null,
+          descuenta,
         ])
       if (!confirm && prenda) {
         return text({
@@ -377,6 +393,9 @@ export function registerPaymentLinkTools(server: McpServer, scope: McpScope) {
       guard.requirePermission('payment-link:create', venueId)
       guard.requirePermission('customers:read', venueId)
       exigirPermisosDeDescuento(guard, venueId, discount) // antes del preview y del confirm
+      const descuenta = await loQueDescuenta(venueId, discount, amount, isReusable)
+      const otro = cayoEnOtro(descuenta)
+      if (otro) return otro
       if (!confirm) {
         const customer = await prisma.customer.findFirst({
           where: { ...where, id: customerId, active: true },
@@ -400,7 +419,8 @@ export function registerPaymentLinkTools(server: McpServer, scope: McpScope) {
           currency ?? null,
           expiresAt ?? null,
           isReusable,
-          discount ?? null,
+          description?.trim() || null,
+          descuenta,
         ])
         return text({
           requiresConfirmation: true,

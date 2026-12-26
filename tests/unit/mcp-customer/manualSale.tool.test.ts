@@ -26,6 +26,13 @@ const mockLinkingFlag = jest.fn()
 jest.mock('@/services/dashboard/manualSale.service', () => ({
   createOneManualSale: (...a: unknown[]) => mockCreateOneManualSale(...(a as [])),
 }))
+const mockResolveStaff = jest.fn()
+const mockResolveIccid = jest.fn()
+jest.mock('@/services/dashboard/manualSale.resolvers', () => ({
+  resolveIccid: (...a: unknown[]) => mockResolveIccid(...(a as [])),
+  resolveStaffByCode: (...a: unknown[]) => mockResolveStaff(...(a as [])),
+  resolveVenue: async (_org: string, name: string) => ({ venue: { id: 'v1', name, slug: 'bae' } }),
+}))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...a: unknown[]) => mockAudit(...(a as [])) }))
 jest.mock('@/services/access/access.service', () => ({
   hasPermission: (...a: unknown[]) => mockHasPermission(...(a as [])),
@@ -74,6 +81,8 @@ function buildScope(perVenue: Array<[string, UserAccess]>): McpScope {
 beforeEach(() => {
   jest.clearAllMocks()
   mockHasPermission.mockReturnValue(true) // default: staff has manual-sales:create somewhere in the org
+  mockResolveIccid.mockResolvedValue({ item: { id: 'sim1' } })
+  mockResolveStaff.mockResolvedValue({ staff: { id: 'juan', firstName: 'Juan', lastName: 'Pérez', employeeCode: 'PROMO-42' } })
   mockLinkingFlag.mockResolvedValue(false) // default: org sin el interruptor del número de vinculación
   handlers.clear()
   const scope = buildScope([['v1', access('org-1')]])
@@ -96,9 +105,26 @@ describe('record_serialized_sale — confirm gating', () => {
     expect(mockAudit).not.toHaveBeenCalled()
   })
 
-  it('falls back to promoterCode in the preview when promoterName is omitted', async () => {
+  it('con sólo el código, la vista previa dice de quién es', async () => {
     const out = parse(await call({ ...baseInput, promoterName: undefined, promoterCode: 'PROMO-42' }))
-    expect(out.message).toContain('PROMO-42')
+    expect(out.message).toContain('Juan Pérez')
+  })
+
+  it('🔴 nombre de una persona y código de otra: pregunta, no enseña una y registra a la otra (hz:39ee10e9:D4, Codex r8 #2)', async () => {
+    mockResolveStaff.mockImplementation(async (_org: string, code?: string) => ({
+      staff: code ? { id: 'bruno', firstName: 'Bruno', lastName: 'Gil' } : { id: 'juan', firstName: 'Juan', lastName: 'Pérez' },
+    }))
+    for (const confirm of [undefined, true])
+      expect(parse(await call({ ...baseInput, promoterCode: '02', confirm }))).toMatchObject({
+        ok: false,
+        error: 'El código 02 no es de Juan Pérez. Pregunta cuál de los dos es el vendedor.',
+      })
+    expect(mockCreateOneManualSale).not.toHaveBeenCalled()
+  })
+
+  it('una SIM ya vendida se dice en la vista previa, sin pedir confirmación', async () => {
+    mockResolveIccid.mockResolvedValue({ error: 'ICCID ya vendido' })
+    expect(parse(await call(baseInput))).toEqual({ ok: false, error: 'ICCID ya vendido' })
   })
 })
 
