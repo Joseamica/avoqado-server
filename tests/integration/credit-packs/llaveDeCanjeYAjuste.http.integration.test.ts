@@ -438,7 +438,7 @@ describe('«Cantidad a redimir» del panel', () => {
     expect(await estadoDeSuCompra(id)).toBe('EXHAUSTED')
     const tarde = await redimir(id, { quantity: 3 })
     expect(tarde.status).toBe(400)
-    expect(tarde.body.message).toBe('No hay creditos disponibles para canjear')
+    expect(tarde.body.message).toBe('No hay créditos disponibles para canjear')
     expect(await movimientos(id)).toBe(1)
   })
 
@@ -939,7 +939,7 @@ describe('«¿Es otro?»', () => {
     expect(otroLado.body.message).toMatch(/^MANAGER D3 ya descontó 1 de Yoga a las .+ Ya no queda ninguno\.$/)
     const siEsOtro = await canjear(id, otroLado.body.details.lastTransactionId)
     expect(siEsOtro.status).toBe(400)
-    expect(siEsOtro.body.message).toBe('No hay creditos disponibles para canjear')
+    expect(siEsOtro.body.message).toBe('No hay créditos disponibles para canjear')
   })
 
   it('en un Ilimitado también pregunta, y nunca enseña su 99,999', async () => {
@@ -1272,7 +1272,7 @@ describe('El asistente (`redeem_credit`, con el catálogo real)', () => {
     const previa = await llamar('Pilar', {})
     expect(previa.resolvedBalanceId).toBe(id)
     await prisma.creditItemBalance.update({ where: { id }, data: { remainingQuantity: 0 } })
-    expect(await confirmar('Pilar', previa)).toEqual({ ok: false, error: 'No hay creditos disponibles para canjear' })
+    expect(await confirmar('Pilar', previa)).toEqual({ ok: false, error: 'No hay créditos disponibles para canjear' })
     expect(await quedan(otro)).toBe(5)
   })
 })

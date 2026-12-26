@@ -66,6 +66,11 @@ export function buildReservationReturnUrl(baseUrl: string, params: Record<string
   return url.toString().replace(encodeURIComponent(STRIPE_CHECKOUT_SESSION_PLACEHOLDER), STRIPE_CHECKOUT_SESSION_PLACEHOLDER)
 }
 
+/** La página general de reservas. Sin configurar, sólo en desarrollo y en pruebas es la local. */
+export const bookingPublicUrl = () =>
+  process.env.BOOKING_PUBLIC_URL ||
+  (['development', 'test'].includes(process.env.NODE_ENV ?? '') ? 'http://localhost:5174' : 'https://book.avoqado.io')
+
 interface ReservationCheckoutReturnUrlsInput extends ReservationReturnUrlOptions {
   bookingPublicUrl: string
   venueSlug: string
@@ -97,4 +102,22 @@ export function buildReservationCheckoutReturnUrls(input: ReservationCheckoutRet
       reservationId: input.reservationId,
     }),
   }
+}
+
+/**
+ * hz:0f02ba7c:D10: a dónde vuelve quien compra un paquete en línea. Mismo candado que las reservas; sin un sitio reconocido no se rechaza la
+ * compra: vuelve a la página general, que con `avq_credits` ya le dice cómo quedó.
+ */
+export function buildPackCheckoutReturnUrls(input: {
+  venueSlug: string
+  venueWebsite?: string | null
+  requestedSuccessUrl?: unknown
+  requestedCancelUrl?: unknown
+}): { successUrl: string; cancelUrl: string } {
+  const base = bookingPublicUrl().replace(/\/+$/, '')
+  const regreso = (pedida: unknown, resultado: 'success' | 'cancel') =>
+    sanitizeReservationReturnUrl(pedida, { venueWebsite: input.venueWebsite }) ??
+    `${base}/${encodeURIComponent(input.venueSlug)}?avq_credits=${resultado}`
+
+  return { successUrl: regreso(input.requestedSuccessUrl, 'success'), cancelUrl: regreso(input.requestedCancelUrl, 'cancel') }
 }

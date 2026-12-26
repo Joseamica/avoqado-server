@@ -4222,12 +4222,12 @@ describe('Reservation Dashboard Service', () => {
 
     it('🔴 si la nueva no se puede pagar (canje rechazado), el error sale y no se avisa nada (la transacción no se guarda)', async () => {
       preparar({ canjes: [{ creditItemBalanceId: 'saldo-1', customerId: 'cust-1', quantity: -1 }] })
-      redeem.mockRejectedValueOnce(new BadRequestError('Los creditos han expirado'))
+      redeem.mockRejectedValueOnce(new BadRequestError('Los créditos han expirado'))
 
       const err = await fallo()
 
       expect(err).toBeInstanceOf(BadRequestError)
-      expect(err.message).toBe('Los creditos han expirado')
+      expect(err.message).toBe('Los créditos han expirado')
       // Sólo la liga (va antes de devolver, hz:79185340:D6), dentro de la transacción que no se guarda; nada después del canje.
       expect(prismaMock.reservation.update).toHaveBeenCalledTimes(1)
       expect(prismaMock.reservation.update).toHaveBeenCalledWith({

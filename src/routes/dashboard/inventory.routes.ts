@@ -230,9 +230,16 @@ const candadoDelAjusteDePiezas: RequestHandler = async (req, res, next) => {
  *   post:
  *     tags: [Inventory - Product Stock]
  *     summary: Adjust stock for a product with QUANTITY tracking
- *     description: Increase or decrease stock for products using simple count-based inventory (not recipe-based). A simple
- *       ADJUSTMENT (no unitCost, no supplier) is available on every plan (D2); LOSS, PURCHASE and the other movement types require
- *       INVENTORY_TRACKING. Optional `Idempotency-Key` header.
+ *     description: >-
+ *       Increase or decrease stock for products using simple count-based inventory (not recipe-based). A simple ADJUSTMENT (no
+ *       unitCost, no supplier) is available on every plan (D2); LOSS, PURCHASE and the other movement types require
+ *       INVENTORY_TRACKING. Optional `Idempotency-Key` header. Optional `lastSeenMovementId` in the body: send `null` when the screen has not
+ *       shown any equal adjustment yet; if someone saved the same one (item, type and signed quantity) by hand in the last 12 hours, nothing
+ *       is written and it answers 409 `STOCK_ADJUST_LOOKS_REPEATED` with `details` (`lastMovementId`, `itemName`, `quantity`, `count`,
+ *       `createdAt`, `createdByName`). To save another one, send that `lastMovementId` back. Without the field nothing is asked.
+ *       Optional `expectedStock`, for a recount: the stock the screen was showing. If it is no longer that, nothing is written and it answers
+ *       409 `STOCK_CHANGED_SINCE_SEEN` with `details` (`itemName`, `currentStock`); send the new difference with that `currentStock`.
+ *       `unitCost` accepts 0 (a gift) and then does not change the product's cost.
  */
 router.post(
   '/products/:productId/adjust-stock',
@@ -452,6 +459,9 @@ router.put(
  *   post:
  *     tags: [Inventory - Raw Materials]
  *     summary: Adjust stock for a raw material
+ *     description: >-
+ *       Optional `Idempotency-Key` header, `lastSeenMovementId` (409 `STOCK_ADJUST_LOOKS_REPEATED`) and `expectedStock` (409
+ *       `STOCK_CHANGED_SINCE_SEEN`), same as a product's adjust-stock.
  */
 // Moving stock is NOT the same authority as editing a raw material's record: one is
 // catalogue, the other is money sitting in the warehouse. Both adjust-stock routes used to
@@ -463,6 +473,7 @@ router.post(
   '/raw-materials/:rawMaterialId/adjust-stock',
   checkPermission('inventory:adjust'),
   validateRequest(AdjustStockSchema),
+  conClave, // un reintento tras perder la respuesta no entra dos veces (hz:5b427945:D1); la merma trae su folio en el cuerpo
   rawMaterialController.adjustStock,
 )
 

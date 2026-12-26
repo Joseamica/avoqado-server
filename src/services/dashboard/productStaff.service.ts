@@ -50,7 +50,7 @@ export async function replaceProductStaff(
         })
 
   if (members.length !== uniqueIds.length) {
-    throw new BadRequestError('Uno o mas profesionistas no son miembros activos de esta sucursal')
+    throw new BadRequestError('Uno o más profesionistas no son miembros activos de esta sucursal')
   }
 
   const memberById = new Map(members.map(member => [member.id, member]))
