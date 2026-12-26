@@ -64,6 +64,7 @@ const SEGUNDA = [hora(DIAS[2], '08:50'), hora(DIAS[2], '14:40'), hora(DIAS[2], '
 
 it('en 300 mezclas de turnos y checadas, la comisión se descuenta cuando Puntualidad dice «tarde», y sólo entonces', async () => {
   const difieren: string[] = []
+  const difierenAdentro: string[] = []
   let comparadas = 0
   let castigadas = 0
   for (const martes of TURNOS_DE_AYER)
@@ -93,22 +94,32 @@ it('en 300 mezclas de turnos y checadas, la comisión se descuenta cuando Puntua
             for (const at of [mas(c.clockInTime, 0.5), mas(c.clockInTime, 4.5)]) {
               // Si su llegada fue DESPUÉS de esta venta (cubrió la mañana y entró tarde a su noche), todavía no había retardo.
               const tarde = celda?.status === 'LATE' && celda.clockInTime! <= at
-              const castigo = await resolveAttendancePenaltyRate({
-                config: { attendanceLinked: true, attendanceLatePenaltyRate: 0.25 },
-                staffId: 'ana',
-                venueId: 'v',
-                at,
-              })
+              const cobrar = () =>
+                resolveAttendancePenaltyRate({
+                  config: { attendanceLinked: true, attendanceLatePenaltyRate: 0.25 },
+                  staffId: 'ana',
+                  venueId: 'v',
+                  at,
+                })
+              const castigo = await cobrar()
+              // Como pasa de verdad: al cobrar sigue adentro y nadie sabe a qué hora va a salir.
+              preparar(
+                { martes, miercoles },
+                checadas.map(x => (x.clockOutTime! > at ? { ...x, clockOutTime: null } : x)),
+              )
+              const adentro = await cobrar()
+              preparar({ martes, miercoles }, checadas)
               comparadas++
               if (castigo) castigadas++
-              if ((castigo === 0.25) !== tarde)
-                difieren.push(
-                  `${martes || 'nada'} | ${miercoles || 'nada'} · ${primera.toISOString()} y ${segunda.toISOString()} · venta ${at.toISOString()}: reporte ${suDia} ${celda?.status}, comisión ${castigo}`,
-                )
+              const cual = `${martes || 'nada'} | ${miercoles || 'nada'} · ${primera.toISOString()} y ${segunda.toISOString()} · venta ${at.toISOString()}: reporte ${suDia} ${celda?.status}, comisión ${castigo}`
+              if ((castigo === 0.25) !== tarde) difieren.push(cual)
+              if ((adentro === 0.25) !== tarde) difierenAdentro.push(cual)
             }
           }
         }
   expect(difieren.slice(0, 5)).toEqual([])
+  // Lo que queda (`develop`: 195) es de quien puede acabar en uno u otro turno según a qué hora salga. Sólo puede bajar.
+  expect(difierenAdentro.length).toBeLessThanOrEqual(29)
   expect(comparadas).toBe(1200)
   expect(castigadas).toBeGreaterThan(300) // que no pase por contestar siempre que no
   expect(logger.warn).not.toHaveBeenCalled() // ni por fallar abierta

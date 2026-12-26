@@ -16,7 +16,7 @@ import { DateTime } from 'luxon'
 import { BadRequestError, NotFoundError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import { getCurrentlyClockedInStaff, getTimeEntries } from '../tpv/time-entry.tpv.service'
-import { evaluateAttendance, type AttendanceStatus } from './attendanceEvaluator'
+import { evaluateAttendance, inicioDelDia, type AttendanceStatus } from './attendanceEvaluator'
 import {
   type DescansoDelDia,
   estadoDeAutorizacion,
@@ -207,9 +207,7 @@ export interface TurnoReal {
 export function turnoReal(date: string, expected: ExpectedDay, timezone: string): TurnoReal {
   const calcular = (): Array<[number, number]> => {
     if (!expected.start || !expected.end) return []
-    // Pasando por el día anterior: donde la medianoche se repite (La Habana), `fromISO` elige una u otra según el MES en que se
-    // consulta, y la misma checada cambiaba de día. Así siempre es la primera, como en `instanteDeSalidaEsperada`.
-    const dia = DateTime.fromISO(date, { zone: timezone }).minus({ days: 1 }).plus({ days: 1 })
+    const dia = inicioDelDia(date, timezone)
     return (expected.tramos ?? [{ open: expected.start, close: expected.end }]).map(({ open, close }) => {
       const [hour, minute] = open.split(':').map(Number)
       const fin = instanteDeSalidaEsperada({ date, expectedStart: open, expectedEnd: close }, timezone)!
@@ -234,19 +232,19 @@ function msCubiertos(e: Pick<ChecadaDelDia, 'clockInTime' | 'clockOutTime'>, { t
   return tramos.reduce((suma, [inicio, fin]) => suma + Math.max(0, Math.min(sale, fin) - Math.max(entra, inicio)), 0)
 }
 
-const DOS_HORAS_MS = 2 * 60 * 60_000
+/** Con cuánto margen antes de empezar ya puede ser suya una entrada. */
+export const DOS_HORAS_MS = 2 * 60 * 60_000
 
 /**
  * De qué DÍA es una checada: del turno que MÁS cubrió, entre el de ayer (si cruza la medianoche), el de hoy y el de mañana
  * (founder, 26-dic: «a»). Si cubrió lo mismo de dos, el que empezó primero; si no cubrió ninguno, del día en que se marcó. Sin
  * salida todavía no se sabe cuánto va a cubrir: decide la entrada más cercana de los turnos en curso o que empiezan en dos horas,
  * y se corrige sola al salir. Es la ÚNICA definición, y sólo depende de la checada y de los horarios: contesta lo mismo se pida
- * el rango que se pida (hz:47a60776:D4). [hasta]: de quién sería una abierta si saliera en ese instante (la venta que se cobra).
+ * el rango que se pida (hz:47a60776:D4).
  */
-export function diaDeLaChecada(e: ChecadaDelDia, turnoDe: (dia: string) => TurnoReal, hasta: Date | null = null): string {
+export function diaDeLaChecada(e: ChecadaDelDia, turnoDe: (dia: string) => TurnoReal): string {
   const entra = e.clockInTime.getTime()
-  const salida = e.clockOutTime ?? hasta
-  const sale = salida?.getTime() ?? 0
+  const sale = e.clockOutTime?.getTime() ?? 0
   const fechaA = (n: number) => new Date(Date.parse(e.localDate) + n * 24 * 60 * 60_000).toISOString().slice(0, 10)
   // El de ayer sólo puede ser dueño de la madrugada si termina hoy.
   const terminaHoy = cruzaLaMedianoche(turnoDe(fechaA(-1)).expected)
@@ -258,10 +256,10 @@ export function diaDeLaChecada(e: ChecadaDelDia, turnoDe: (dia: string) => Turno
   const turnos = (terminaHoy ? [-1, 0, 1] : [0, 1])
     .map(n => ({ fecha: fechaA(n), turno: turnoDe(fechaA(n)) }))
     .filter(({ turno }) => turno.tramos.length > 0)
-  const cubrio = turnos.map(({ turno }) => msCubiertos({ clockInTime: e.clockInTime, clockOutTime: salida }, turno))
+  const cubrio = turnos.map(({ turno }) => msCubiertos(e, turno))
   const mas = Math.max(0, ...cubrio)
   if (mas > 0) return turnos[cubrio.indexOf(mas)].fecha
-  if (e.clockOutTime && sale > entra) return e.localDate
+  if (sale > entra) return e.localDate
   const distancia = ({ turno }: { turno: TurnoReal }) => Math.abs(turno.tramos[0][0] - entra)
   const cercanos = turnos.filter(({ turno: { tramos: t } }) => t[0][0] - entra <= DOS_HORAS_MS && entra < t[t.length - 1][1])
   return cercanos.sort((a, b) => distancia(a) - distancia(b))[0]?.fecha ?? e.localDate
@@ -571,8 +569,11 @@ export async function buildAttendanceGrid(
       // nómina no pueden divergir — es la lección que ya costó cara entre el reporte y las
       // comisiones con los turnos nocturnos.
       const turnoDelDia = { date, expectedStart: expected.start, expectedEnd: expected.end }
+      // En horario partido, la extra empieza al acabar su último tramo: con «00:30–08:00 y 20:00–01:00» se comparaba contra la 01:00
+      // de ese mismo día y las siete horas de la mañana salían como extra. La huella sigue con el horario completo (la autorizada vale).
+      const ultimoTramo = expected.tramos?.at(-1)
       const overtimeMinutes = minutosExtraDelDia({
-        turno: turnoDelDia,
+        turno: ultimoTramo ? { date, expectedStart: ultimoTramo.open, expectedEnd: ultimoTramo.close } : turnoDelDia,
         intervalos: actual?.intervalos ?? [],
         descansos: actual?.breaks ?? [],
         timezone,

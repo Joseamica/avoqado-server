@@ -275,7 +275,41 @@ describe('la venta es de la jornada que estaba abierta al cobrar', () => {
     expect(await castigo(semana, [[mar('16:40'), null]], mie('00:04'), '00:05')).toBe(0.25)
     expect(await castigo(semana, [[mar('16:40'), null]], mie('00:06'), '00:05')).toBeNull()
   })
-  it('🔴 r3 #3: con dos turnos encimados manda el que más ha cubierto hasta la venta, no el que empieza más cerca', async () => {
+  // Una checada abierta se corrige sola al salir; la comisión ya quedó. Sólo cambia lo de antes cuando ya es seguro (r4).
+  it('🔴 r4 #1: entró 25 min antes a su turno de hoy, con el de anoche acabando: ninguna venta de hoy paga el retardo de ayer', async () => {
+    const pegados = { tuesday: de('22:00', '06:00'), wednesday: de('06:15', '14:00') }
+    for (const sale of [null, mie('14:00')])
+      for (const venta of ['06:01', '06:16', '06:25', '06:26', '10:00'])
+        expect(
+          await castigo(
+            pegados,
+            [
+              [mar('22:40'), mie('04:00')],
+              [mie('05:50'), sale],
+            ],
+            mie(venta),
+          ),
+        ).toBeNull()
+  })
+  it('🔴 r4 #2: salió por error y volvió a entrar: la venta sigue siendo de su jornada, a la que llegó tarde', async () => {
+    const pegados = { tuesday: de('15:00', '23:00'), wednesday: de('00:30', '08:00') }
+    const checadas = (sale: Date | null): Checada[] => [
+      [mar('15:40'), mar('23:05')],
+      [new Date(mar('23:05').getTime() + 30_000), sale],
+    ]
+    for (const sale of [null, mar('23:45')]) expect(await castigo(pegados, checadas(sale), mar('23:15'))).toBe(0.25)
+  })
+  it('antes de 12 h una salida no puede ser olvidada: el cobro no consulta su límite', async () => {
+    for (const [corte, veces] of [
+      [null, 1],
+      ['05:00', 2],
+    ] as const) {
+      db.staffVenue.findFirst.mockClear()
+      expect(await castigo(normal, [[mar('22:40'), null]], mie('02:00'), corte)).toBe(0.25)
+      expect(db.staffVenue.findFirst).toHaveBeenCalledTimes(veces)
+    }
+  })
+  it('🔴 r3 #3: dos turnos encimados: la venta de madrugada es del de anoche; y si ya no puede cambiar, del que más cubrió', async () => {
     const encimados = { tuesday: de('22:00', '06:00'), wednesday: de('05:00', '13:00') }
     for (const sale of [null, mie('05:50')])
       expect(

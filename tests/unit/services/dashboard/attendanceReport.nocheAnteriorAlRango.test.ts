@@ -475,6 +475,21 @@ describe('la checada se compara con el turno de ayer, el de hoy y el de mañana,
     expect((await nomina(VIE, SAB)).horas).toBe(15.5)
   })
 
+  it('🔴 r4 #3: con horario partido que termina de madrugada, la extra empieza al acabar el ÚLTIMO tramo', async () => {
+    const partido = {
+      enabled: true,
+      ranges: [
+        { open: '00:30', close: '08:00' },
+        { open: '20:00', close: '01:00' },
+      ],
+    }
+    const deMadrugada = checada(mx(VIE, '23:55'), mx(SAB, '08:00'))
+    montar({ weekly: { ...descanso, saturday: partido }, checadas: [deMadrugada] })
+    expect((await celda(SAB)).overtimeMinutes).toBe(0)
+    montar({ weekly: { ...descanso, saturday: partido }, checadas: [deMadrugada, checada(mx(SAB, '20:00'), mx(DOM, '02:00'))] })
+    expect((await celda(SAB)).overtimeMinutes).toBe(60)
+  })
+
   it('🔴 r3 #9: Tijuana, turno 22:00–02:30 la noche en que las 02:30 no existen: el regreso de las 03:05 es de anoche, con sus 30 min', async () => {
     montar({
       zona: 'America/Tijuana',
@@ -503,6 +518,25 @@ describe('la checada se compara con el turno de ayer, el de hoy y el de mañana,
         consultas.push([(await nomina('2026-10-31', '2026-10-31')).horas, (await nomina('2026-11-01', '2026-11-01')).horas])
       }
       expect(consultas[0]).toEqual(consultas[1])
+    } finally {
+      Settings.now = antes
+      Settings.resetCaches()
+    }
+  })
+
+  it('🔴 r4 #4: La Habana: ni el día ni la extra autorizable cambian según el mes en que se consulta', async () => {
+    montar({
+      zona: 'America/Havana',
+      weekly: { ...descanso, saturday: turno('22:00', '00:00'), sunday: turno('00:05', '00:55') },
+      checadas: [checada(new Date('2026-10-31T23:00:00-04:00'), new Date('2026-11-01T01:00:00-05:00'))],
+    })
+    const antes = Settings.now
+    try {
+      for (const mes of ['2027-06-15T12:00:00Z', '2027-12-15T12:00:00Z', '2028-06-15T12:00:00Z']) {
+        Settings.now = () => Date.parse(mes)
+        Settings.resetCaches()
+        expect([mes, (await celda('2026-10-31')).overtimeMinutes]).toEqual([mes, 120])
+      }
     } finally {
       Settings.now = antes
       Settings.resetCaches()

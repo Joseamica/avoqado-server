@@ -47,6 +47,13 @@ export interface AttendanceEvaluation {
 
 const none = (status: AttendanceStatus): AttendanceEvaluation => ({ status, lateMinutes: 0, earlyLeaveMinutes: 0 })
 
+/**
+ * El inicio de ese día, para ponerle una hora encima. Pasando por el día anterior: donde la medianoche se repite (La Habana),
+ * `fromISO` elige una u otra según el MES en que se consulta, y la misma jornada cambiaba de día y de extra. Así es la primera.
+ */
+export const inicioDelDia = (dia: string, timezone: string) =>
+  DateTime.fromISO(dia, { zone: timezone }).minus({ days: 1 }).plus({ days: 1 })
+
 /** "09:00" + el día del instante dado, en la zona del negocio. */
 function expectedMoment(reference: DateTime, hhmm: string): DateTime {
   const [hour, minute] = hhmm.split(':').map(Number)
@@ -64,7 +71,7 @@ export function evaluateAttendance(input: EvaluateAttendanceInput): AttendanceEv
   if (!input.clockInTime) return none('ABSENT')
 
   const localIn = DateTime.fromJSDate(input.clockInTime).setZone(input.timezone)
-  const scheduleDay = input.scheduleDate ? DateTime.fromISO(input.scheduleDate, { zone: input.timezone }) : null
+  const scheduleDay = input.scheduleDate ? inicioDelDia(input.scheduleDate, input.timezone) : null
   const anchor = scheduleDay?.isValid ? scheduleDay : localIn
   const shouldStart = expectedMoment(anchor, input.expectedStart)
   const lateMinutes = Math.max(0, Math.round(localIn.diff(shouldStart, 'minutes').minutes))

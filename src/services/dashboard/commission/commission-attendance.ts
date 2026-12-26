@@ -3,8 +3,8 @@ import { DateTime } from 'luxon'
 
 import logger from '../../../config/logger'
 import prisma from '../../../utils/prismaClient'
-import { limiteYSalidaDeSuHorario } from '../../shared/salidaOlvidada'
-import { diaDeLaChecada, llegadaDe, selectDeSusTurnos, turnosDeLaPersona } from '../attendance.dashboard.service'
+import { HORAS_MINIMAS, limiteYSalidaDeSuHorario } from '../../shared/salidaOlvidada'
+import { diaDeLaChecada, DOS_HORAS_MS, llegadaDe, selectDeSusTurnos, turnosDeLaPersona } from '../attendance.dashboard.service'
 import { evaluateAttendance } from '../attendanceEvaluator'
 
 /**
@@ -94,36 +94,40 @@ export async function resolveAttendancePenaltyRate(
       orderBy: { clockInTime: 'asc' },
       select: { clockInTime: true, clockOutTime: true },
     })
-    // 🔴 La llegada que se juzga es la de Puntualidad: el mismo reparto, no una copia (founder, 26-dic: «B»; antes divergían).
-    // La venta es de la jornada que estaba ABIERTA al cobrar, y ésa es del turno del que sería si saliera en ese instante. Así
-    // todas las de una jornada se tratan igual. Una salida olvidada deja de contar en su límite, corra o no el cierre.
-    const ultima = entries[entries.length - 1]
-    const abierta =
-      !!ultima &&
-      at <
-        (ultima.clockOutTime ??
-          (
-            await limiteYSalidaDeSuHorario(db, {
-              staffId,
-              venueId,
-              clockInTime: ultima.clockInTime,
-              timezone,
-              rotativos,
-              corte: venue.settings?.salidaOlvidadaCorte,
-            })
-          ).limite)
     const checadas = entries.map(e => {
       const local = DateTime.fromJSDate(e.clockInTime).setZone(timezone)
-      const checada = { ...e, localDate: local.toISODate()!, localTime: local.toFormat('HH:mm') }
-      return { ...checada, dia: diaDeLaChecada(checada, turnoDe, abierta && e === ultima ? at : null) }
+      return { ...e, localDate: local.toISODate()!, localTime: local.toFormat('HH:mm') }
     })
-    // Sin ninguna abierta (cobró después de salir): la madrugada es del turno de anoche hasta su salida; lo demás, del de hoy.
-    const finDeAnoche = turnoDe(dia(-1)).tramos.at(-1)?.[1] ?? 0
-    const scheduleDate = abierta ? checadas[checadas.length - 1].dia : at.getTime() < finDeAnoche ? dia(-1) : dia(0)
+    // 🔴 La llegada que se juzga es la de Puntualidad: el mismo reparto, no una copia (founder, 26-dic: «B»; antes divergían).
+    // De qué día es la venta: la madrugada, del turno de anoche hasta su salida; lo demás, de hoy. Pero si la persona estaba
+    // adentro, manda SU jornada en cuanto ya es seguro de qué turno es, salga a la hora que salga: la comisión no se recalcula, y
+    // antes de eso dos personas con las mismas checadas pueden acabar en turnos distintos (r3 #3 y r4 #1).
+    const cobro = at.getTime()
+    let scheduleDate = cobro < (turnoDe(dia(-1)).tramos.at(-1)?.[1] ?? 0) ? dia(-1) : dia(0)
+    const ultima = checadas.at(-1)
+    const corte = venue.settings?.salidaOlvidadaCorte
+    // Una salida olvidada deja de contar en su límite, corra o no el cierre. Sin hora de corte propia, nunca antes de 12 h.
+    const abierta =
+      !!ultima &&
+      (ultima.clockOutTime
+        ? at < ultima.clockOutTime
+        : (!corte && cobro - ultima.clockInTime.getTime() < HORAS_MINIMAS * 3_600_000) ||
+          at <
+            (await limiteYSalidaDeSuHorario(db, { staffId, venueId, clockInTime: ultima.clockInTime, timezone, rotativos, corte })).limite)
+    if (abierta) {
+      // Lo que cubre de cada turno sólo cambia de ritmo donde un tramo empieza o acaba: si en todos ésos el día es el mismo, ya no
+      // puede ser otro. Cuentan los turnos en curso, los que ya pasaron y los que empiezan en dos horas.
+      const cambios = [-1, 0, 1].flatMap(n => turnoDe(dia(n)).tramos).filter(([empieza]) => empieza - cobro <= DOS_HORAS_MS)
+      const salidas = ultima.clockOutTime
+        ? [ultima.clockOutTime]
+        : [at, ...cambios.flat().flatMap(ms => (ms > cobro ? [new Date(ms)] : []))]
+      const posibles = new Set(salidas.map(clockOutTime => diaDeLaChecada({ ...ultima, clockOutTime }, turnoDe)))
+      if (posibles.size === 1) [scheduleDate] = posibles
+    }
     const turno = turnoDe(scheduleDate)
     const { expected } = turno
     const entry = llegadaDe(
-      checadas.filter(e => e.dia === scheduleDate),
+      checadas.filter(e => (abierta && e === ultima) || diaDeLaChecada(e, turnoDe) === scheduleDate),
       scheduleDate,
       turno,
     )
