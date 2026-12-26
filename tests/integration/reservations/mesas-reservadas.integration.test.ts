@@ -41,7 +41,8 @@ beforeAll(async () => {
   otroVenueId = (await venue('b')).id
   await prisma.reservationSettings.create({ data: { venueId, defaultDurationMin: 90, googleCalendarPushEnabled: false } })
   const area = await prisma.area.create({ data: { venueId, name: 'Salón' } })
-  const mesa = (number: string) => prisma.table.create({ data: { venueId, areaId: area.id, number, capacity: 4, qrCode: `${clave}-${number}` } })
+  const mesa = (number: string) =>
+    prisma.table.create({ data: { venueId, areaId: area.id, number, capacity: 4, qrCode: `${clave}-${number}` } })
   mesa1 = (await mesa('1')).id
   mesa2 = (await mesa('2')).id
   const categoria = await prisma.menuCategory.create({ data: { venueId, name: 'Servicios', slug: clave, availableDays: [] } })
