@@ -263,9 +263,9 @@ describe('top-N before understand (Task 3)', () => {
   it('findArticle returns exactly what it returned before', () => {
     // Salida guardada con el findArticle de antes de extraer scoreArticles (f1-t2), sobre los artículos reales del MCP.
     // La fila de facturación se volvió a sacar el 16-nov con ese mismo findArticle: develop reescribió la guía de billing (eb12482c5).
-    // La del empleado, el 18-nov: el renglón «Básico» de _overview (develop, #484) dice «En el alta…» y suma «overview».
+    // La del empleado perdió «overview» el 23-dic: el renglón «Básico» de _overview ya no dice «En el alta…» (hz:e5b93316:D6).
     const before: [string, string | null, string[]][] = [
-      ['¿cómo doy de alta a un empleado?', 'gestionar-miembros', ['crear-liga-pago', 'overview']],
+      ['¿cómo doy de alta a un empleado?', 'gestionar-miembros', ['crear-liga-pago']],
       ['¿Avoqado tiene facturación?', 'facturacion-y-contabilidad', ['comprar-addons-suscripciones']],
       [
         'cómo creo una liga de pago',
