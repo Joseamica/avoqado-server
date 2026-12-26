@@ -41,6 +41,14 @@ import { retry, shouldRetryDbConnectionError } from '../../utils/retry'
 import { BUSINESS_DAY_START_HOUR } from './cashDrawerAutoClose'
 import { tomarCandadoDeEntrada } from '../tpv/candadoDeEntrada'
 
+/**
+ * Para buscar las checadas que ESTORBAN a otra: una agregada a mano y rechazada ya no cuenta, así que no impide guardar la que la
+ * persona sí marcó. Una marcada y rechazada sí estorba: «Deshacer» no revisa que se encime con otra marcada.
+ */
+export const SIN_AGREGADAS_RECHAZADAS = {
+  NOT: { agregadaAMano: true, validationStatus: 'REJECTED' },
+} satisfies Prisma.TimeEntryWhereInput
+
 /** Un turno nunca se da por olvidado antes de estas horas desde su entrada (turnos nocturnos que cruzan el corte). */
 export const HORAS_MINIMAS = 12
 /** Con hora de corte propia: entrar a menos de esto del corte cuenta para el corte del día siguiente. */
@@ -410,9 +418,10 @@ async function cerrarSiOlvidada(db: Db, e: EntradaAbierta, ahora: Date, disparad
     : `${NOTA_SALIDA_OLVIDADA}: no marcó salida y no tiene horario ese día; quedó en 0 horas hasta que el gerente la corrija.`
 
   const { count } = await db.timeEntry.updateMany({
-    // También el estado leído (Codex r2 #12): un descanso que empezó después de leer cambia el estado y se relee después. Y su última
-    // escritura: un regreso que el POS sube tarde puede acortar un descanso sin cambiar el estado (hz:45c542ef:D4, Codex c4 #5).
-    where: { id: e.id, clockOutTime: null, status: e.status, updatedAt: e.updatedAt },
+    // También el estado leído (Codex r2 #12): un descanso que empezó después de leer lo cambia. La nota: al corregir un descanso ya terminado
+    // el gerente siempre deja la suya (hz:47a60776:D8). Y su última escritura: un regreso que el POS sube tarde puede acortar un descanso sin
+    // cambiar ninguna de las dos (hz:45c542ef:D4, Codex c4 #5).
+    where: { id: e.id, clockOutTime: null, status: e.status, notes: e.notes, updatedAt: e.updatedAt },
     data: {
       clockOutTime: salida,
       status: TimeEntryStatus.CLOCKED_OUT,
@@ -424,7 +433,12 @@ async function cerrarSiOlvidada(db: Db, e: EntradaAbierta, ahora: Date, disparad
       autoClockOutNote: nota,
     },
   })
-  if (count !== 1) return null // una salida real ganó la carrera: es suya
+  if (count !== 1) {
+    // Alguien la tocó después de leerla. Cerrada: una salida real ganó la carrera y es suya. Si sigue abierta, se cierra aquí mismo con
+    // lo de ahora: dejarla abierta haría que quien venía a marcar su salida la cerrara con la hora de hoy, sin «revisar».
+    const deAhora = await db.timeEntry.findFirst({ where: { id: e.id, clockOutTime: null, status: ABIERTA }, select: ENTRADA_SELECT })
+    return deAhora ? cerrarSiOlvidada(db, deAhora, ahora, disparador) : null
+  }
   for (const b of descansos) {
     if (b.abierto) await db.timeEntryBreak.updateMany({ where: { id: b.id, endTime: null }, data: { endTime: b.fin } })
   }
@@ -625,7 +639,7 @@ export async function corregirSalidaOlvidada(params: {
         salidaOlvidada: true,
         llaveSalida: true,
         notes: true,
-        breaks: { select: { id: true, startTime: true, endTime: true, llaveFin: true } },
+        breaks: { select: { id: true, startTime: true, endTime: true, llaveFin: true, corregidoAt: true } },
         limiteOlvidada: true,
         venue: { select: { timezone: true } },
       },
@@ -655,7 +669,13 @@ export async function corregirSalidaOlvidada(params: {
       )
     }
     const siguiente = await tx.timeEntry.findFirst({
-      where: { staffId: e.staffId, id: { not: e.id }, clockInTime: { gt: e.clockInTime, lt: salida } },
+      where: {
+        staffId: e.staffId,
+        id: { not: e.id },
+        clockInTime: { gt: e.clockInTime, lt: salida },
+        // La agregada a mano que se rechazó no estorba: `asegurarQueNoSeReemplazo` no la deja volver encima de ésta.
+        ...SIN_AGREGADAS_RECHAZADAS,
+      },
       select: { id: true },
     })
     if (siguiente) throw new ConflictError('Esa salida cae después de su siguiente entrada.', 'SALIDA_SE_ENCIMA')
@@ -666,6 +686,7 @@ export async function corregirSalidaOlvidada(params: {
     const cierre = e.clockOutTime
     const descansos = e.breaks.map(b => {
       const delSistema =
+        !b.corregidoAt && // el que corrigió el gerente no lo terminó el sistema, aunque coincida la hora
         b.endTime !== null &&
         !b.llaveFin &&
         (b.endTime.getTime() === cierre.getTime() || (b.endTime.getTime() === b.startTime.getTime() && b.startTime >= cierre))

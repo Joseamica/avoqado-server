@@ -14,6 +14,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   avoqado_help_context: 'read',
   review_pending_courtesy: 'write',
   cancel_unpaid_order: 'write',
+  correct_break: 'write', // hz:47a60776:D8: sólo modo libre
   correct_cash_count: 'write',
   venue_administration: 'read',
   update_venue_business_profile: 'write',
@@ -34,6 +35,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   add_employee: 'write',
   add_journal_entry: 'write',
   add_ledger_account: 'write',
+  add_time_entry: 'write', // hz:47a60776:D3: sólo modo libre
   add_to_waitlist: 'write',
   adjust_loyalty_points: 'write',
   adjust_stamps: 'write',
@@ -388,6 +390,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   register_production: 'write',
   reject_inter_venue_transfer: 'write',
   release_terminal_payment: 'write',
+  remove_added_time_entry: 'write', // hz:47a60776:D3: sólo modo libre
   remove_fingerprint: 'write',
   reopen_accounting_period: 'write',
   reopen_sale_verification: 'write',

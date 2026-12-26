@@ -18,7 +18,13 @@ import type { EntradaDeCampoBody, SalidaDeCampoBody } from '@/schemas/tpv/campo.
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { assertAttendanceEnabled } from '@/services/dashboard/attendanceGate'
 import prisma from '@/utils/prismaClient'
-import { anotarCierres, cerrarSalidasOlvidadasDe, limiteDeUnCierre, type SalidaOlvidadaCerrada } from '@/services/shared/salidaOlvidada'
+import {
+  anotarCierres,
+  cerrarSalidasOlvidadasDe,
+  limiteDeUnCierre,
+  SIN_AGREGADAS_RECHAZADAS,
+  type SalidaOlvidadaCerrada,
+} from '@/services/shared/salidaOlvidada'
 import { marcaCreible } from '@/services/shared/horaRealDelAparato'
 import { resolverHoraDelCelular } from './horaDelCelular'
 
@@ -96,11 +102,15 @@ async function entradaDelTurno(tx: Prisma.TransactionClient, q: Quien, hora: Dat
 
 /**
  * ¿Este descanso lo terminó el sistema al cerrar el turno (y no la persona)? Usó la hora del cierre o, si empezó después, su propio inicio.
- * Con `llaveFin` lo terminó la persona en el POS, aunque las horas coincidan.
+ * Con `llaveFin` lo terminó la persona en el POS, y con `corregidoAt` lo dejó así el gerente, aunque las horas coincidan.
  */
-export const terminadoPorElSistema = (b: { startTime: Date; endTime: Date | null; llaveFin: string | null }, cierreAutomatico: Date) =>
+export const terminadoPorElSistema = (
+  b: { startTime: Date; endTime: Date | null; llaveFin: string | null; corregidoAt: Date | null },
+  cierreAutomatico: Date,
+) =>
   b.endTime !== null &&
   !b.llaveFin &&
+  !b.corregidoAt &&
   (b.endTime.getTime() === cierreAutomatico.getTime() || (b.endTime.getTime() === b.startTime.getTime() && b.startTime > cierreAutomatico))
 
 /** POST …/checadas/entrada. */
@@ -141,7 +151,7 @@ export async function registrarEntradaDeCampo(q: Quien, v: EntradaDeCampoBody, a
 
     // Un turno ya cerrado que termina después de esta hora: la entrada caería dentro de él (horas contadas dos veces).
     const encimada = await tx.timeEntry.findFirst({
-      where: { staffId: q.staffId, ...soloAqui, clockOutTime: { gt: hora } },
+      where: { staffId: q.staffId, ...soloAqui, clockOutTime: { gt: hora }, ...SIN_AGREGADAS_RECHAZADAS },
       select: { id: true, venueId: true, clockInTime: true, clockOutTime: true, salidaOlvidada: true, limiteOlvidada: true },
       orderBy: { clockOutTime: 'desc' },
     })
@@ -272,7 +282,7 @@ export async function registrarSalidaDeCampo(q: Quien, v: SalidaDeCampoBody, aho
           llaveSalida: true,
           editedBy: true,
           limiteOlvidada: true,
-          breaks: { select: { id: true, startTime: true, endTime: true, llaveFin: true } },
+          breaks: { select: { id: true, startTime: true, endTime: true, llaveFin: true, corregidoAt: true } },
         },
       })
       if (!e) throw new NotFoundError('No encontramos esa entrada.', 'ENTRADA_NO_ENCONTRADA')
@@ -364,7 +374,12 @@ export async function registrarSalidaDeCampo(q: Quien, v: SalidaDeCampoBody, aho
       }
       // Una entrada posterior de la persona que empezó antes de esta salida: el turno se encimaría con ella.
       const siguiente = await tx.timeEntry.findFirst({
-        where: { staffId: q.staffId, ...(delPos && { venueId: q.venueId }), clockInTime: { gt: e.clockInTime, lt: hora } },
+        where: {
+          staffId: q.staffId,
+          ...(delPos && { venueId: q.venueId }),
+          clockInTime: { gt: e.clockInTime, lt: hora },
+          ...SIN_AGREGADAS_RECHAZADAS,
+        },
         select: { id: true, venueId: true, clockInTime: true },
         orderBy: { clockInTime: 'asc' },
       })

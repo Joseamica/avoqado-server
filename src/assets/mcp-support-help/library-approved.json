@@ -904,6 +904,12 @@
         "customers:settle-balance"
       ]
     },
+    "dashboard/equipo/agregar-checada": {
+      "sha256": "1959de72059cce951d85e91887a46aa5719295fd6fb0f114aea2da231128e81b",
+      "requiredPermissions": [
+        "attendance:manage"
+      ]
+    },
     "dashboard/equipo/configurar-comisiones": {
       "sha256": "d1c86bec6f5b06efd4defc9ff2902884182f6eb5cd67a00afcecabe50ac0c4e9",
       "requiredPermissions": [
@@ -911,6 +917,12 @@
       ],
       "featureCode": "COMMISSIONS",
       "gateKind": "COMMISSIONS"
+    },
+    "dashboard/equipo/corregir-descanso": {
+      "sha256": "543ff76b27af20e0fd2580ac17973419aa6c05f174892a9089b3f6c23a2816da",
+      "requiredPermissions": [
+        "attendance:manage"
+      ]
     },
     "dashboard/equipo/editar-persona": {
       "sha256": "eed873b10b2f4bf7715676dc03b5d09a06e871470ac81a1ab6261276d7dc9ea3",

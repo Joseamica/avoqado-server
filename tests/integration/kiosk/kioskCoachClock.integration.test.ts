@@ -69,6 +69,20 @@ afterAll(async () => {
   await prisma.organization.deleteMany({ where: { id: orgId } })
 })
 
+it('una checada que el gerente agregó a mano y que terminó hace un minuto no cuenta como «ya checaste» (hz:47a60776:D3)', async () => {
+  const hace = (min: number) => new Date(Date.now() - min * 60_000)
+  const base = { staffId, venueId, clockInTime: hace(60), clockOutTime: hace(1), status: 'CLOCKED_OUT' as const }
+  const agregada = await prisma.timeEntry.create({ data: { ...base, agregadaAMano: true } })
+  expect(await checarCoachEnKiosco({ venueId, pin: PIN, actionId: randomUUID() })).toMatchObject({ result: 'CLOCKED_IN' })
+  expect(await prisma.timeEntry.count({ where: { staffId, clockOutTime: null } })).toBe(1)
+
+  // Sin la marca es la salida que ella acaba de checar: el segundo toque no abre otro turno.
+  await prisma.timeEntry.deleteMany({ where: { staffId, id: { not: agregada.id } } })
+  await prisma.timeEntry.update({ where: { id: agregada.id }, data: { agregadaAMano: false } })
+  expect(await checarCoachEnKiosco({ venueId, pin: PIN, actionId: randomUUID() })).toMatchObject({ result: 'CLOCKED_OUT' })
+  expect(await prisma.timeEntry.count({ where: { staffId, clockOutTime: null } })).toBe(0)
+})
+
 it('entrada, el reintento con el mismo actionId contesta lo mismo sin escribir, y el siguiente toque es la salida', async () => {
   const primerToque = randomUUID()
   const entrada = await checarCoachEnKiosco({ venueId, pin: PIN, actionId: primerToque })
