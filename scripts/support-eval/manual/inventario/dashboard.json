@@ -3280,7 +3280,15 @@
       "nombre": "Asistencia y turnos",
       "origen": "src/pages/Attendance/Attendance.tsx:28",
       "quienLaVe": "Permiso attendance:read (src/routes/venueRoutes.tsx:569); por omisión MANAGER, ADMIN y OWNER. No existe en marca blanca (src/routes/venueRoutes.tsx:566, src/routes/NotWhiteLabelRoute.tsx:29). En el menú, sólo con attendanceEnabled (src/components/Sidebar/app-sidebar.tsx:693).",
-      "paginas": []
+      "paginas": ["dashboard/equipo/agregar-checada"]
+    },
+    {
+      "id": "accion:ruta:venue/asistencia/agregar-checada",
+      "tipo": "accion",
+      "nombre": "Agregar checada",
+      "origen": "src/pages/Attendance/Attendance.tsx:222",
+      "quienLaVe": "Permiso attendance:manage (src/pages/Attendance/Attendance.tsx:222); por omisión MANAGER, ADMIN y OWNER.",
+      "paginas": ["dashboard/equipo/agregar-checada"]
     },
     {
       "id": "accion:ruta:venue/asistencia/crear-turno",

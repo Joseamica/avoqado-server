@@ -5,7 +5,8 @@ import * as attendancePayrollService from '../../services/dashboard/attendancePa
 import * as overtimeApprovalService from '../../services/dashboard/overtimeApproval.service'
 import * as workScheduleService from '../../services/dashboard/workSchedule.service'
 import * as salidaOlvidadaService from '../../services/shared/salidaOlvidada'
-import type { TimeEntryStatus } from '@prisma/client'
+import * as checadaAgregadaService from '../../services/dashboard/checadaAgregada.service'
+import type { TimeEntryStatus, TimeEntryValidation } from '@prisma/client'
 
 export async function getTimeEntries(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
@@ -195,6 +196,40 @@ export async function corregirSalidaOlvidada(req: Request, res: Response, next: 
       actorStaffId: userId,
     })
     res.status(200).json(result)
+  } catch (error) {
+    next(error)
+  }
+}
+
+/** POST /venues/:venueId/time-entries — agregar una checada que faltó. */
+export async function agregarChecada(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const { userId } = (req as any).authContext
+    const result = await checadaAgregadaService.agregarChecada({
+      venueId: req.params.venueId,
+      staffId: req.body.staffId,
+      clockInTime: new Date(req.body.clockInTime),
+      clockOutTime: new Date(req.body.clockOutTime),
+      motivo: req.body.motivo,
+      actorStaffId: userId,
+    })
+    res.status(result.repetida ? 200 : 201).json(result)
+  } catch (error) {
+    next(error)
+  }
+}
+
+/** DELETE /venues/:venueId/time-entries/:timeEntryId — quitar una checada que se agregó a mano. */
+export async function quitarChecadaAgregada(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const { userId } = (req as any).authContext
+    await checadaAgregadaService.quitarChecadaAgregada({
+      venueId: req.params.venueId,
+      timeEntryId: req.params.timeEntryId,
+      actorStaffId: userId,
+      vista: req.query.vista as TimeEntryValidation | undefined,
+    })
+    res.status(204).send()
   } catch (error) {
     next(error)
   }

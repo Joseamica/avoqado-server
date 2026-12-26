@@ -51,12 +51,13 @@ const OPERADORES: Record<string, (valor: any, x: any) => boolean> = {
 }
 /**
  * El `where` de Prisma que usa el servicio: igualdad, `in`/`gt`/`lt`/`lte`/`not`, llaves compuestas (`staffId_llaveEntrada`),
- * `OR` y el filtro por los ajustes de la sucursal (`venue: { settings: … }`, contra [ajustes]).
+ * `OR`, `NOT` y el filtro por los ajustes de la sucursal (`venue: { settings: … }`, contra [ajustes]).
  */
 function coincide(f: Fila, where: Fila): boolean {
   return Object.entries(where).every(([k, w]) => {
     if (w === undefined) return true
     if (k === 'OR') return (w as Fila[]).some(b => coincide(f, b))
+    if (k === 'NOT') return !coincide(f, w as Fila)
     if (k === 'venue' && !('venue' in f)) {
       const deLosAjustes = (w as Fila).settings
       return !deLosAjustes || (ajustes != null && coincide(ajustes as Fila, deLosAjustes))
