@@ -2700,14 +2700,12 @@ async function rescheduleAppointmentWithHold(args: {
     })
     if (!original || original.venueId !== venueId) throw new NotFoundError('Reservacion no encontrada')
 
-    // hz:dfe25992:D31: ya está a esa hora (repitió el cambio porque se perdió la respuesta, o eligió la que ya tenía). No hay nada que
-    // mover: se contesta como está, sin otro aviso ni otro renglón en la bitácora. Va antes de revisar el apartado: si la misma petición
-    // llegó dos veces, la primera ya lo gastó.
-    const sePuedeCambiar = reservation.status === 'CONFIRMED' || reservation.status === 'PENDING'
-    if (sePuedeCambiar && reservation.startsAt.getTime() === newStartsAt.getTime()) {
-      await tx.slotHold.deleteMany({ where: { venueId, heldForReservationId: reservation.id } })
-      return { yaEstaba: original }
-    }
+    // hz:dfe25992:D31: el navegador puede mandar dos veces la misma confirmación si se cae la conexión. Si ESTE apartado ya la movió, es
+    // «listo» con la reserva de hoy, como al repetir un cambio de clase: no guarda, no avisa y no toca otro apartado. Que ya esté a esa
+    // hora no basta para decirlo: pudo moverla otra pestaña o RECEPCIÓN, con otro servicio.
+    const mismaHora = original.startsAt.getTime() === newStartsAt.getTime()
+    const { confirmationCode, status, startsAt, endsAt } = original
+    if (mismaHora && original.changeRequestKey === holdId) return { comoEsta: { confirmationCode, status, startsAt, endsAt } }
 
     const lockedHold = await lockAndValidateRescheduleAppointmentHold(tx, {
       venueId,
@@ -2716,6 +2714,13 @@ async function rescheduleAppointmentWithHold(args: {
       requestedStartsAt: newStartsAt,
       settings,
     })
+
+    // Apartó otra vez la hora que ya tiene (se perdió la respuesta y lo repitió): no hay nada que mover ni que volver a avisar.
+    if (mismaHora) {
+      await tx.slotHold.deleteMany({ where: { venueId, heldForReservationId: reservation.id } })
+      await tx.reservation.update({ where: { id: reservation.id }, data: { changeRequestKey: holdId } })
+      return { comoEsta: { confirmationCode, status, startsAt, endsAt } }
+    }
 
     if (isStaffAware(settings)) {
       if (!lockedHold.staffId) {
@@ -2821,6 +2826,7 @@ async function rescheduleAppointmentWithHold(args: {
         endsAt: lockedHold.endsAt,
         blockedEndsAt: rescheduledBlockedEndsAt,
         duration: reservation.duration,
+        changeRequestKey: holdId,
       },
       include: RESERVATION_INCLUDE,
     })
@@ -2851,10 +2857,7 @@ async function rescheduleAppointmentWithHold(args: {
     return { reservation, original, updated, pushRowIds }
   })
 
-  if ('yaEstaba' in result) {
-    const { confirmationCode, status, startsAt, endsAt } = result.yaEstaba
-    return { confirmationCode, status, startsAt, endsAt }
-  }
+  if ('comoEsta' in result) return result.comoEsta
 
   if (result.pushRowIds.length > 0) {
     publishPushNotification(result.pushRowIds).catch(err =>
@@ -2966,10 +2969,6 @@ export async function rescheduleAppointmentReservation(args: {
     rescheduledBy,
     { fixedDuration: 'always', requireAppointment: true, enforceLegacyAppointmentPacing: true },
   )
-  // hz:dfe25992:D31: ya estaba a esa hora: para el cliente no cambió nada, no se le vuelve a avisar.
-  if (originalStartsAt.getTime() === newStartsAt.getTime()) {
-    return { confirmationCode: updated.confirmationCode, status: updated.status, startsAt: updated.startsAt, endsAt: updated.endsAt }
-  }
 
   // Notify the customer of the new time — WhatsApp + email, both best-effort.
   const customerName =

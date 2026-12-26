@@ -2528,8 +2528,15 @@ export async function rescheduleReservation(req: Request, res: Response, next: N
     }
 
     // ── Appointment reschedule (new) ──────────────────────────────────────
-    await assertCanReschedule(reservation, settings)
     const { startsAt: startsAtRaw, holdId } = req.body as { startsAt?: string; holdId?: string }
+    await assertCanReschedule(reservation, settings).catch(async rechazo => {
+      // hz:dfe25992:D31: la misma confirmación, repetida, no es otro cambio: el plazo no le toca a la hora que ella misma acaba de dejar.
+      // No abre la puerta a otro: esa llave sólo existe si su apartado ya se gastó, y sin apartado el servicio no mueve nada.
+      const yaLaMovio =
+        !!holdId &&
+        (await prisma.reservation.count({ where: { id: reservation.id, venueId: reservation.venueId, changeRequestKey: holdId } })) > 0
+      if (!yaLaMovio) throw rechazo
+    })
     if (!startsAtRaw) {
       throw new BadRequestError('startsAt es requerido')
     }

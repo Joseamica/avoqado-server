@@ -5560,14 +5560,12 @@ describe('rescheduleAppointmentReservation', () => {
     expect(activityLogService.logAction).toHaveBeenCalledTimes(1)
   })
 
-  // hz:dfe25992:D31: se perdió la respuesta, el cambio sí entró y la clienta lo repite; o elige la hora que ya tenía.
-  describe('D31 · la cita ya está a la hora pedida', () => {
-    const yaMovida = {
-      startsAt: newStart,
-      endsAt: newEnd,
-      customer: { firstName: 'Ana', lastName: 'Paz', phone: '+5215512345678', email: 'ana@example.com' },
-    }
-    const pedirla = (holdId?: string) =>
+  // hz:dfe25992:D31: la confirmación que llega dos veces, y la que repite la hora que ya tiene. Contra Postgres: tests/integration/reservations/slot-holds.
+  describe('D31 · confirmar otra vez', () => {
+    const customer = { firstName: 'Ana', lastName: 'Paz', phone: '+5215512345678', email: 'ana@example.com' }
+    const yaMovida = { startsAt: newStart, endsAt: newEnd, customer }
+    const comoEsta = { confirmationCode: 'RES-APPT1', status: 'CONFIRMED', startsAt: newStart, endsAt: newEnd }
+    const confirmar = (holdId?: string) =>
       rescheduleAppointmentReservation({
         venueId: VENUE,
         reservationId: 'res-appt-1',
@@ -5576,51 +5574,65 @@ describe('rescheduleAppointmentReservation', () => {
         rescheduledBy: 'CUSTOMER',
         writeOrigin: 'PUBLIC',
       })
-    const nadieRecibeOtroAviso = () => {
-      expect(whatsappService.sendReservationRescheduleWhatsApp).not.toHaveBeenCalled()
-      expect(emailService.sendReservationRescheduledEmail).not.toHaveBeenCalled()
-      expect(activityLogService.logAction).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'RESERVATION_RESCHEDULED' }))
+    const laReservaEs = (cita: Record<string, unknown>) => {
+      jest.spyOn(appointmentSlotHoldService, 'lockReservationForReschedule').mockResolvedValue(lockedIdentity(cita))
+      prismaMock.reservation.findUnique.mockResolvedValue(makeAppt(cita) as any)
     }
-
-    it('con apartado: contesta como está y suelta lo apartado, sin moverla ni avisar otra vez', async () => {
-      jest.spyOn(appointmentSlotHoldService, 'lockReservationForReschedule').mockResolvedValue(lockedIdentity(yaMovida))
-      prismaMock.reservation.findUnique.mockResolvedValue(makeAppt(yaMovida) as any)
-      // La misma petición que llega dos veces: la primera ya gastó el apartado.
+    const elApartadoYaNoVale = () =>
       jest
         .spyOn(appointmentSlotHoldService, 'lockAndValidateRescheduleAppointmentHold')
         .mockRejectedValue(new ConflictError('Tu reserva temporal ya no es válida. Selecciona el horario de nuevo.'))
-
-      await expect(pedirla('h1')).resolves.toEqual({
-        confirmationCode: 'RES-APPT1',
-        status: 'CONFIRMED',
-        startsAt: newStart,
-        endsAt: newEnd,
-      })
-
-      expect(prismaMock.reservation.update).not.toHaveBeenCalled()
+    const nadieRecibeOtroAviso = () => {
+      expect(whatsappService.sendReservationRescheduleWhatsApp).not.toHaveBeenCalled()
+      expect(emailService.sendReservationRescheduledEmail).not.toHaveBeenCalled()
       expect(calendarOutboxService.enqueuePush).not.toHaveBeenCalled()
+      expect(activityLogService.logAction).not.toHaveBeenCalled()
+    }
+
+    it('al moverla anota con qué apartado se movió', async () => {
+      await confirmar('h1')
+      expect(prismaMock.reservation.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ startsAt: newStart, changeRequestKey: 'h1' }) }),
+      )
+    })
+
+    it('la misma confirmación: contesta como está, sin guardar, avisar ni tocar otro apartado', async () => {
+      laReservaEs({ ...yaMovida, changeRequestKey: 'h1' })
+      elApartadoYaNoVale() // la primera ya lo gastó
+
+      await expect(confirmar('h1')).resolves.toEqual(comoEsta)
+      expect(prismaMock.reservation.update).not.toHaveBeenCalled()
+      expect(prismaMock.slotHold.deleteMany).not.toHaveBeenCalled()
+      nadieRecibeOtroAviso()
+    })
+
+    it('apartó otra vez la hora que ya tiene: gasta ese apartado y no vuelve a avisar', async () => {
+      laReservaEs({ ...yaMovida, changeRequestKey: 'h0' })
+
+      await expect(confirmar('h1')).resolves.toEqual(comoEsta)
+      expect(prismaMock.reservation.update).toHaveBeenCalledTimes(1)
+      expect(prismaMock.reservation.update).toHaveBeenCalledWith({ where: { id: 'res-appt-1' }, data: { changeRequestKey: 'h1' } })
       expect(prismaMock.slotHold.deleteMany).toHaveBeenCalledWith({ where: { venueId: VENUE, heldForReservationId: 'res-appt-1' } })
       nadieRecibeOtroAviso()
     })
 
-    it.each(['CANCELLED', 'CHECKED_IN', 'COMPLETED', 'NO_SHOW'])(
-      'en %s no se da por buena: la rechaza la revisión de siempre',
-      async status => {
-        jest.spyOn(appointmentSlotHoldService, 'lockReservationForReschedule').mockResolvedValue(lockedIdentity({ ...yaMovida, status }))
-        prismaMock.reservation.findUnique.mockResolvedValue(makeAppt({ ...yaMovida, status }) as any)
-        jest
-          .spyOn(appointmentSlotHoldService, 'lockAndValidateRescheduleAppointmentHold')
-          .mockRejectedValue(new ConflictError('Tu reserva temporal ya no es válida. Selecciona el horario de nuevo.'))
+    it.each([null, 'h0'])(
+      'ya está a esa hora pero no la dejó este apartado (%s): si ya no vale, 409 sin tocar nada',
+      async changeRequestKey => {
+        laReservaEs({ ...yaMovida, changeRequestKey })
+        elApartadoYaNoVale()
 
-        await expect(pedirla('h1')).rejects.toMatchObject({ statusCode: 409 })
+        await expect(confirmar('h1')).rejects.toMatchObject({ statusCode: 409 })
+        expect(prismaMock.reservation.update).not.toHaveBeenCalled()
         expect(prismaMock.slotHold.deleteMany).not.toHaveBeenCalled()
         nadieRecibeOtroAviso()
       },
     )
 
-    it('sin apartado (página vieja o asistente conectado): tampoco avisa otra vez', async () => {
-      jest.spyOn(appointmentSlotHoldService, 'lockReservationForReschedule').mockResolvedValue(lockedIdentity(yaMovida))
+    // Sin apartado (asistente conectado o página vieja), la lectura previa no va bajo candado: no sirve para decidir que «no cambió nada».
+    it('sin apartado: avisa del cambio aunque la lectura previa ya dijera esa hora', async () => {
       prismaMock.reservation.findFirst.mockResolvedValue(makeAppt(yaMovida) as any)
+      jest.spyOn(appointmentSlotHoldService, 'lockReservationForReschedule').mockResolvedValue(lockedIdentity({ customer }))
       prismaMock.reservation.update.mockResolvedValue(makeAppt(yaMovida) as any)
       prismaMock.product.findFirst.mockResolvedValue({
         id: 'product-1',
@@ -5631,13 +5643,9 @@ describe('rescheduleAppointmentReservation', () => {
       prismaMock.$queryRaw.mockResolvedValue([])
       prismaMock.externalBusyBlock.findFirst.mockResolvedValue(null)
 
-      await expect(pedirla()).resolves.toEqual({
-        confirmationCode: 'RES-APPT1',
-        status: 'CONFIRMED',
-        startsAt: newStart,
-        endsAt: newEnd,
-      })
-      nadieRecibeOtroAviso()
+      await expect(confirmar()).resolves.toEqual(comoEsta)
+      expect(whatsappService.sendReservationRescheduleWhatsApp).toHaveBeenCalledTimes(1)
+      expect(emailService.sendReservationRescheduledEmail).toHaveBeenCalledTimes(1)
     })
   })
 
