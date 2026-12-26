@@ -7,7 +7,11 @@
  * suma al costo de ventas ese día con un movimiento de cantidad 0, como el de `corregirLoQueHayEnTx` y como la capa de Odoo.
  *
  * Lo que garantiza: costo de ventas + lotes − lo que se debe = lo que valieron las entradas, al centavo. Lo que entra sin precio vale lo
- * que ya se había anotado de lo que cubre: no corrige y tampoco se pierde (`valerLoQueCubreEnTx`).
+ * que ya se había anotado de lo que cubre: no corrige y tampoco se pierde (`valerLoAnotadoEnTx`).
+ *
+ * 🔴 Sólo corrige lo que ENTRA. «Deshacer producción» no mueve el costo de ventas (dirección Z, 26-dic): sin guardar qué venta pagó cada
+ * entrada no se puede saber cuánto había que quitarle, y siete rondas de querer adivinarlo dejaban costo sin venta por otro lado. Lo que
+ * nadie cubre se vuelve a deber con lo que ya estaba anotado; lo que cubre otro lote sale con eso, y la diferencia queda como ajuste suyo.
  *
  * Las dos columnas nacen nulas: lo que ya se debía al publicar es deuda HEREDADA, se paga primero y no se corrige (founder, 7-dic). Por
  * eso no hay interruptor. 🔴 Si se regresa el SERVIDOR a una versión anterior a ésta, antes de volver a publicarla hay que dejar las dos
@@ -130,7 +134,7 @@ export async function corregirAlPagarDeudaEnTx(
     guardada: await leer(tx, a.rawMaterialId),
   })
   await guardar(tx, a.rawMaterialId, deuda)
-  if (sinPrecio && a.lote) await valerLoQueCubreEnTx(tx, { ...a, lote: a.lote, saldo: a.saldoAntes, valor: provisional })
+  if (sinPrecio && a.lote) await valerLoAnotadoEnTx(tx, { ...a, lote: a.lote, saldo: a.saldoAntes, valia: CERO, valor: provisional })
   await escribirCorreccionEnTx(tx, { ...a, saldo: a.saldoAntes, real, provisional })
 }
 
@@ -138,21 +142,31 @@ export async function corregirAlPagarDeudaEnTx(
 export const entraSinPrecio = (importe: Decimal, traePrecio = false) => importe.isZero() && !traePrecio
 
 /**
- * Al lote le falta su precio, y por eso no corrige lo que cubre. La única definición, para deshacer y para liberar: lo que el lote guarda
- * desde que entró, nunca lo que se deduzca de sus movimientos. De antes de la columna: el que entró en $0.
+ * Al lote le falta su precio, y por eso no corrige lo que paga al liberarlo. Es lo que el lote guarda desde que entró, nunca lo que se
+ * deduzca de sus movimientos. De antes de la columna: el que entró en $0.
  */
 export const leFaltaPrecio = (lote: { priceMissing?: boolean | null; costPerUnit: Decimal; remainingValue?: Decimal | null }): boolean =>
   (lote.priceMissing ?? lote.costPerUnit.isZero()) && !!lote.remainingValue?.isZero()
 
 /**
- * Un lote sin precio vale lo que ya se había anotado de lo que cubre. Con el mismo renglón que deja corregir el costo de lo que hay, así
- * que deshacer su producción regresa la deuda con ese valor: en $0, la siguiente compra lo sumaba otra vez al costo de ventas.
+ * Lo que un lote cubre pasa a valer lo que ya se había anotado, con el mismo renglón que deja corregir el costo de lo que hay. Es un ajuste
+ * de inventario: no toca el costo de ventas. En dos casos: el lote entró sin precio, o cubre lo que usó una producción que se deshace. Va en
+ * el lote, así que si después se deshace también la suya, regresa la deuda con ese valor y la siguiente compra no lo suma otra vez.
  */
-export async function valerLoQueCubreEnTx(
+export async function valerLoAnotadoEnTx(
   tx: Prisma.TransactionClient,
-  a: { venueId: string; rawMaterialId: string; unit: Unit; lote: string; saldo: Decimal; valor: Decimal; createdBy?: string },
+  a: {
+    venueId: string
+    rawMaterialId: string
+    unit: Unit
+    lote: string
+    saldo: Decimal
+    valia: Decimal
+    valor: Decimal
+    createdBy?: string
+  },
 ): Promise<void> {
-  for (const costImpact of enRenglones(a.valor)) {
+  for (const costImpact of enRenglones(a.valor.sub(a.valia))) {
     await tx.rawMaterialMovement.create({
       data: {
         venueId: a.venueId,
@@ -165,18 +179,15 @@ export async function valerLoQueCubreEnTx(
         newStock: a.saldo,
         costImpact,
         // La misma razón de `corregirLoQueHayEnTx`: el DASHBOARD la traduce por su forma (`movementReason.ts`).
-        reason: `Corrección de costo: lo que había valía ${enPesos(CERO)} y ahora vale ${enPesos(a.valor)}`,
+        reason: `Corrección de costo: lo que había valía ${enPesos(a.valia)} y ahora vale ${enPesos(a.valor)}`,
         createdBy: a.createdBy,
       },
     })
   }
 }
 
-/**
- * La diferencia entre lo que de verdad costó lo vendido y lo que se había anotado, en el costo de ventas de hoy. `batchId` sólo al deshacer
- * una producción que otro lote cubre: ese lote sale al costo anotado y esto completa lo que valía (su importe es la suma de SUS movimientos).
- */
-export async function escribirCorreccionEnTx(
+/** La diferencia entre lo que de verdad costó lo vendido y lo que se había anotado, en el costo de ventas de hoy. Sólo al ENTRAR algo. */
+async function escribirCorreccionEnTx(
   tx: Prisma.TransactionClient,
   a: {
     venueId: string
@@ -186,8 +197,6 @@ export async function escribirCorreccionEnTx(
     real: Decimal
     provisional: Decimal
     reference?: string
-    batchId?: string
-    createdBy?: string
   },
 ): Promise<void> {
   for (const costImpact of enRenglones(a.provisional.sub(a.real))) {
@@ -195,7 +204,6 @@ export async function escribirCorreccionEnTx(
       data: {
         venueId: a.venueId,
         rawMaterialId: a.rawMaterialId,
-        batchId: a.batchId,
         // USAGE es costo de lo vendido, y en cantidad 0 sólo mueve dinero.
         type: RawMaterialMovementType.USAGE,
         quantity: 0,
@@ -206,7 +214,6 @@ export async function escribirCorreccionEnTx(
         // El DASHBOARD traduce esta razón por su forma (`movementReason.ts`): si cambia aquí, cambia allá.
         reason: `Corrección de costo: lo que salió sin existencia costó ${enPesos(a.real)}, no ${enPesos(a.provisional)}`,
         reference: a.reference,
-        createdBy: a.createdBy,
       },
     })
   }

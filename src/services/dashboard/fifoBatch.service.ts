@@ -8,14 +8,7 @@ import { withDeadlockRetry, withSerializableRetry } from '../../utils/serializab
 import { retry, shouldRetryDbConnectionError } from '../../utils/retry'
 import { assertPostingFence, PostingFence } from '../inventory/postingFence'
 import { COSTO_POR_UNIDAD_MAXIMO, DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
-import {
-  corregirAlPagarDeudaEnTx,
-  entraSinPrecio,
-  escribirCorreccionEnTx,
-  leFaltaPrecio,
-  sumarFaltanteEnTx,
-  valerLoQueCubreEnTx,
-} from '../inventory/deudaConValor'
+import { corregirAlPagarDeudaEnTx, entraSinPrecio, leFaltaPrecio, sumarFaltanteEnTx, valerLoAnotadoEnTx } from '../inventory/deudaConValor'
 import { centavos, importeInicial, proporcion, repartirEntrada, tomarDelLote } from '../inventory/importeDelLote'
 import { modoDeLotesEnTx } from '../inventory/modoDeLotes'
 import { TOPE_DEL_IMPORTE_A_CENTAVOS } from '../inventory/precisionDelInventario'
@@ -958,7 +951,8 @@ export async function deductStockFIFOInTx(
     /**
      * «Deshacer producción»: de lo que sale, lo que ya se había usado de la corrida y a cuánto salió. Vuelve a deberse a ESE costo, no al
      * de hoy; exacto, también en $0 (un cero histórico no se vuelve «costo desconocido» que otro lector leería al precio de hoy; Codex
-     * r5 #6). Si otro lote lo cubre, es como una entrada que paga lo que se debía: la diferencia corrige el costo de lo vendido (D41).
+     * r5 #6). Lo que cubre otro lote también sale a ESE costo, y la diferencia queda como ajuste de ese lote: el costo de ventas no se
+     * mueve (D41, dirección Z).
      */
     loUsado?: { cantidad: Prisma.Decimal; valor: Prisma.Decimal }
     /**
@@ -1029,25 +1023,22 @@ export async function deductStockFIFOInTx(
     })
 
     let costo = allocation.costImpact
-    let real = allocation.costImpact
     if (usado && allocation.batchId !== primero) {
       const q = allocation.quantityToDeduct
       const anotado = prendido ? proporcion(usado.valor, usado.cantidad, q) : usado.valor.mul(q).div(usado.cantidad)
       usado = { cantidad: usado.cantidad.sub(q), valor: usado.valor.sub(anotado) }
       if (prendido) {
         costo = anotado
-        if (leFaltaPrecio(lockedBatches.find(b => b.id === allocation.batchId)!)) {
-          real = anotado
-          await valerLoQueCubreEnTx(tx, {
-            venueId,
-            rawMaterialId,
-            unit: rawMaterial.unit,
-            lote: allocation.batchId,
-            saldo: previousStock,
-            valor: anotado,
-            createdBy: metadata.createdBy,
-          })
-        }
+        await valerLoAnotadoEnTx(tx, {
+          venueId,
+          rawMaterialId,
+          unit: rawMaterial.unit,
+          lote: allocation.batchId,
+          saldo: previousStock,
+          valia: allocation.costImpact,
+          valor: anotado,
+          createdBy: metadata.createdBy,
+        })
       }
     }
 
@@ -1080,17 +1071,6 @@ export async function deductStockFIFOInTx(
     })
 
     movements.push(movement)
-    await escribirCorreccionEnTx(tx, {
-      venueId,
-      rawMaterialId,
-      unit: rawMaterial.unit,
-      saldo: newStock,
-      real,
-      provisional: costo,
-      batchId: allocation.batchId,
-      reference: metadata.reference,
-      createdBy: metadata.createdBy,
-    })
   }
 
   // 4b. D14 — lo que los lotes no cubrieron (sólo la venta llega aquí con faltante): UN movimiento sin lote, encadenado al
