@@ -108,7 +108,7 @@ export function buildPayrollReceiptParams(
 }
 
 const SIN_CONFIRMAR =
-  'No pudimos confirmar si este recibo quedó timbrado, por una falla de conexión. Vuelve a timbrar la nómina en unos minutos: si ya había quedado, no sale doble.'
+  'No pudimos confirmar si este recibo quedó timbrado. Vuelve a timbrar la nómina en unos minutos: si ya había quedado, no sale doble.'
 
 // 4xx que no son culpa de la persona: nuestra llave (401/403), algo que no existe (404), tiempo (408) o el límite de Facturapi (429).
 const CUATROCIENTOS_NUESTROS = new Set([401, 403, 404, 408, 429])
@@ -123,7 +123,7 @@ class AvisoDelRecibo extends Error {}
 function errorParaLaPersona(err: unknown): string {
   if (err instanceof AvisoDelRecibo) return err.message
   const rechazo = err instanceof ProviderHttpError && err.status >= 400 && err.status < 500 && !CUATROCIENTOS_NUESTROS.has(err.status)
-  return rechazo ? err.message : SIN_CONFIRMAR
+  return rechazo && !err.message.startsWith('Facturapi HTTP') ? err.message : SIN_CONFIRMAR // así dice un rechazo sin motivo
 }
 
 /**
@@ -217,13 +217,13 @@ export async function stampPayrollReceipts(
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err)
       logger.error(`[nomina-cfdi] stamp failed for line ${line.id}: ${msg}`)
-      const leido = errorParaLaPersona(err)
+      const leido = errorParaLaPersona(err).slice(0, 500)
       // Si otra persona timbraba a la vez y ya lo guardó, su recibo no se pisa con este error.
       await prisma.payrollLine.updateMany({
         where: { id: line.id, cfdiStatus: { not: 'STAMPED' } },
-        data: { cfdiStatus: 'ERROR', cfdiError: leido.slice(0, 500) },
+        data: { cfdiStatus: 'ERROR', cfdiError: leido },
       })
-      base.errors.push({ employeeId: employee.id, nombre: employee.nombre, error: leido.slice(0, 200) })
+      base.errors.push({ employeeId: employee.id, nombre: employee.nombre, error: leido })
     }
   }
 

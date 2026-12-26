@@ -149,7 +149,7 @@ beforeEach(() => {
 /** hz:39ee10e9:D8 · Lo que lee la persona cuando un recibo no se timbra. */
 describe('stampPayrollReceipts: el error de cada recibo', () => {
   it('el rechazo de quien timbra llega tal cual: dice qué dato corregir', async () => {
-    const motivo = 'El RFC del receptor no existe en la lista de RFC inscritos no cancelados del SAT.'
+    const motivo = `${'El recibo trae varios datos por corregir. '.repeat(6)}El código postal del empleado P1001 no coincide con su RFC.`
     mockTimbrar.mockRejectedValue(new ProviderHttpError(400, 'invoice_stamping_validation_error', motivo))
     expect(await elError()).toBe(motivo)
     expect(mockGuardarError).toHaveBeenCalledWith(expect.objectContaining({ data: { cfdiStatus: 'ERROR', cfdiError: motivo } }))
@@ -161,6 +161,7 @@ describe('stampPayrollReceipts: el error de cada recibo', () => {
     ['un puerto que no contesta', new Error('connect ECONNREFUSED 10.0.0.5:5432')],
     ['la página de error de un proxy', new SyntaxError(`Unexpected token '<', "<html>" is not valid JSON`)],
     ['Facturapi caído', new ProviderHttpError(503, null, 'Service Unavailable')],
+    ['un rechazo sin motivo', new ProviderHttpError(400, null, 'Facturapi HTTP 400')],
     ['nuestra llave no sirve', new ProviderHttpError(401, null, 'Invalid API key')],
     ['la base falló', new Prisma.PrismaClientKnownRequestError('Transaction API error', { code: 'P2028', clientVersion: '6' })],
   ])('🔴 %s: no enseña el mensaje técnico; queda en el log', async (_n, tecnico) => {
