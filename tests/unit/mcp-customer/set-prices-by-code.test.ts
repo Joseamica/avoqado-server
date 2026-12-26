@@ -106,6 +106,22 @@ describe('set_prices_by_code', () => {
     expect(mockLogAction).not.toHaveBeenCalled()
   })
 
+  it('confirmando, lo que se iba a cambiar ya no está: no dice «no hay nada que cambiar» (hz:39ee10e9:D4, Codex r4 #10)', async () => {
+    mockProductFindMany.mockResolvedValueOnce([p2])
+    const out = parse(
+      await call({
+        venueId: 'v1',
+        items: [
+          { code: 'MAILEN-L', price: 1200 },
+          { code: 'ARCHIVADO-EN-MEDIO', price: 5 },
+        ],
+        confirm: true,
+        expectedSourceFingerprint: 'la-de-la-vista-previa',
+      }),
+    )
+    expect(out).toMatchObject({ ok: false, stale: true, needsInput: true })
+  })
+
   it('si nada cambia, contesta ok sin pedir confirmación: cuántos ya tenían ese precio y qué quedó fuera', async () => {
     mockProductFindMany.mockResolvedValueOnce([p2])
     const out = parse(

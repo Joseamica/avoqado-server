@@ -4,7 +4,7 @@ import type { McpScope } from './scope'
 import { ScopeError } from './errors'
 import { text } from './respond'
 import { CONFIRMATION_TTL, issueConfirmation, validConfirmation } from './confirmation'
-import { aplicarUnaVez, avisoDeCambioRepetido, huellaDelCambio } from './confirmationReceipt'
+import { aplicarUnaVez, avisoDeCambioRepetido, huellaDelCambio, huellaDelDestino } from './confirmationReceipt'
 import { DIRECTORY_TOOLS, type McpProfile } from './directory/catalog'
 import { DIRECTORY_DESCRIPTIONS } from './directory/descriptions'
 import { redactDirectoryResult } from './directory/redact'
@@ -708,10 +708,11 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
         // por eso mismo la vista previa ya no se puede (se acabó, ya no está…). Se lee DESPUÉS de la vista previa: antes, callaría lo que se
         // aplicó mientras se armaba.
         const cambio = huellaDelCambio(scope, name, intent)
+        const destino = huellaDelDestino(intent, data)
         const noAplico =
           input.confirm !== true && result.structuredContent.status !== 'success' && data !== null && typeof data === 'object'
         const avisoDeRepeticion =
-          noAplico && !reconoceLaRepeticion(name, { ...data, ...intent }) ? await avisoDeCambioRepetido(scope, name, intent) : null
+          noAplico && !reconoceLaRepeticion(name, { ...data, ...intent }) ? await avisoDeCambioRepetido(scope, cambio, destino) : null
         if (data?.requiresConfirmation === true && input.confirm !== true) {
           // Existing previews can supply concurrency fields that were unknown on the first call.
           // Bind those exact values as well, rather than invalidating an otherwise correct confirmation.
@@ -801,7 +802,7 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
               ...(avisoDeRepeticion ? { avisoDeRepeticion } : {}),
               ...data,
               confirmationArguments,
-              confirmationToken: issueConfirmation(scope, name, confirmationArguments, cambio),
+              confirmationToken: issueConfirmation(scope, name, confirmationArguments, cambio, destino),
               expiresInSeconds: CONFIRMATION_TTL,
               confirmationInstruction:
                 (avisoDeRepeticion ? `${avisoDeRepeticion} ` : '') +

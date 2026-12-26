@@ -876,6 +876,20 @@ describe('group_shopify_family (confirmación en dos pasos del catálogo)', () =
     )
   })
 
+  it.each([
+    ['cambió desde que la vio: no dice que quedó', { motivo: 'Cambió desde que lo viste' }, false],
+    ['ya estaba agrupada: quedó como se pidió', { motivo: 'Ya estaba agrupada', groupId: 'g7' }, true],
+  ])('ninguna se agrupó porque %s (hz:39ee10e9:D4, Codex r4 #8)', async (_que, saltada, ok) => {
+    mockShopifyBatch.mockResolvedValue({ applied: [], skipped: [{ shopifyProductId: spid, ...saltada }] })
+    const preview = await call('group_shopify_family', { venueId: 'v1', shopifyProductId: spid })
+    const r = await call('group_shopify_family', {
+      ...preview.confirmationArguments,
+      confirm: true,
+      confirmationToken: preview.confirmationToken,
+    })
+    expect(r).toMatchObject({ ok, applied: [], skipped: [saltada], message: expect.stringMatching(/^0 agrupado/) })
+  })
+
   it('🔴 sin `menu:update` no muestra ni agrupa', async () => {
     await reconnect({ role: 'WAITER', corePermissions: ['menu:read'], isSuperAdmin: false })
     const r = await call('group_shopify_family', { venueId: 'v1', shopifyProductId: spid })

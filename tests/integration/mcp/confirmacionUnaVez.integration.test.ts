@@ -353,7 +353,7 @@ describe.each(CASOS)('%s: una confirmación se aplica una sola vez', (name, semb
       segunda: {
         ok: true,
         alreadyConfirmed: true,
-        avisoDeRepeticion: expect.stringContaining('no se aplicó otra vez'),
+        avisoDeRepeticion: expect.stringMatching(/ya se usó hace 1 min: no se aplicó otra vez/),
         primeraRespuesta: primera,
       },
     })
@@ -371,7 +371,11 @@ describe.each(CASOS)('%s: una confirmación se aplica una sola vez', (name, semb
 })
 
 /** Una herramienta de mentira (con un nombre real del catálogo) para lo que las de verdad no dejan provocar a la hora que se quiere. */
-function deMentira(hacer: (args: Record<string, unknown>) => unknown, previa: () => unknown = () => null, name = 'create_position') {
+function deMentira(
+  hacer: (args: Record<string, unknown>) => unknown,
+  previa: (args: Record<string, unknown>) => unknown = () => null,
+  name = 'create_position',
+) {
   const hechas: Array<Record<string, unknown>> = []
   const registrar = (s: McpServer) => {
     s.tool(
@@ -383,10 +387,13 @@ function deMentira(hacer: (args: Record<string, unknown>) => unknown, previa: ()
         idempotencyKey: z.string().optional(),
         expectedCustomerId: z.string().optional(),
         resolvedProductId: z.string().optional(),
+        purchaseId: z.string().optional(),
+        staffVenueIds: z.array(z.string()).optional(),
+        expected: z.string().optional(),
         confirm: z.boolean().optional(),
       },
       async args => {
-        if (!args.confirm) return text(previa() ?? { ok: false, requiresConfirmation: true, message: 'Vista previa' })
+        if (!args.confirm) return text(previa(args) ?? { ok: false, requiresConfirmation: true, message: 'Vista previa' })
         hechas.push(args)
         return hacer(args) as ReturnType<typeof text>
       },
@@ -468,7 +475,7 @@ describe('lo que contesta una confirmación repetida', () => {
     const repetida = {
       ok: false,
       alreadyConfirmed: true,
-      avisoDeRepeticion: expect.stringMatching(/no se intentó otra vez: su respuesta no dijo que quedara.*Consulta cómo está hoy/),
+      avisoDeRepeticion: expect.stringMatching(/ya se usó hace \d+ min: no se aplicó otra vez.*Consulta cómo está hoy/),
       primeraRespuesta: { ok: false, error: motivo },
     }
     expect(await confirmar(llamar, 'create_position', p)).toMatchObject(repetida)
@@ -489,6 +496,8 @@ describe('lo que contesta una confirmación repetida', () => {
     ['el banco quedó en duda', { ok: false, code: 'CONFIRMING_PAYMENT', message: 'Se está confirmando el cobro.' }],
     ['volvió a pedir confirmación', { ok: false, requiresConfirmation: true, preview: { tienda: 'T' } }],
     ['abrió la devolución', { ok: true, status: 'opened', message: 'Falta que alguien la confirme ahí: NO se ha devuelto nada.' }],
+    // Contestó `ok` sin hacer nada: nadie dice que «ya estaba hecha» (Codex r4 #6 a #10).
+    ['no hizo nada', { ok: true, empleados: 0, polizaPosteada: false }],
     ['creó una liga', { ok: true, status: 'ACTIVE', url: 'https://liga' }],
   ])('%s: al repetir lo cuenta aparte, como de aquel intento, y otra vista previa avisa', async (_que, primera) => {
     const { hechas, registrar } = deMentira(() => text(primera))
@@ -499,7 +508,9 @@ describe('lo que contesta una confirmación repetida', () => {
     expect(await masTarde(62, () => confirmar(llamar, 'create_position', p))).toEqual({
       ok: primera.ok,
       alreadyConfirmed: true,
-      avisoDeRepeticion: expect.stringMatching(/primeraRespuesta y es de hace 1 h, no de ahora\. Consulta cómo está hoy/),
+      avisoDeRepeticion: expect.stringMatching(
+        /ya se usó hace 1 h: .*primeraRespuesta: dice cómo salió aquella vez, no cómo está ahora\. Consulta cómo está hoy/,
+      ),
       primeraRespuesta: primera,
     })
     expect(hechas).toHaveLength(1)
@@ -608,7 +619,7 @@ describe('lo que contesta una confirmación repetida', () => {
     expect(guardado).not.toContain(p.confirmationToken)
   })
 
-  it('una respuesta enorme no se guarda, pero repetir sigue diciendo que ya se hizo', async () => {
+  it('una respuesta enorme no se guarda, pero repetir sigue diciendo que contestó que sí', async () => {
     const { hechas, registrar } = deMentira(() => text({ ok: true, lista: 'x'.repeat(600_000) }))
     const llamar = await conectar([registrar])
     const p = await llamar('create_position', { venueId, nota: nota() })
@@ -617,7 +628,7 @@ describe('lo que contesta una confirmación repetida', () => {
     expect(await confirmar(llamar, 'create_position', p)).toEqual({
       ok: true,
       alreadyConfirmed: true,
-      avisoDeRepeticion: expect.stringContaining('ya estaba hecha: no se aplicó otra vez. Consulta cómo está hoy'),
+      avisoDeRepeticion: expect.stringContaining('no se aplicó otra vez. Entonces contestó que sí, pero el detalle no se guardó.'),
     })
     expect(hechas).toHaveLength(1)
   })
@@ -688,7 +699,7 @@ describe('lo que contesta una confirmación repetida', () => {
     expect(await confirmar(await conectar([cortada.registrar]), 'create_position', q)).toMatchObject({
       ok: false,
       alreadyConfirmed: true,
-      avisoDeRepeticion: expect.stringContaining('no se intentó otra vez'),
+      avisoDeRepeticion: expect.stringContaining('no se aplicó otra vez'),
     })
     expect(cortada.hechas).toHaveLength(1)
   })
@@ -751,6 +762,50 @@ describe('perdió la respuesta y pide otra vista previa', () => {
     expect((await llamar('create_position', pedido)).avisoDeRepeticion).toContain('ya se intentó')
     expect(await llamar('create_position', { ...pedido, expectedCustomerId: 'bea' })).not.toHaveProperty('avisoDeRepeticion')
     expect((await llamar('create_position', { ...pedido, resolvedProductId: 'p1' })).avisoDeRepeticion).toContain('ya se intentó')
+  })
+
+  it.each([
+    ['la clienta', 'expectedCustomerId', 'ana', 'lopez'],
+    ['la compra', 'purchaseId', 'c1', 'c2'],
+    ['las personas', 'staffVenueIds', ['s1', 's2'], ['s3']],
+  ])(
+    '%s que encontró la vista previa cuenta igual que la elegida, y otra distinta no hereda el aviso (Codex r4 #1 a #3)',
+    async (_que, campo, una, otra) => {
+      // Busca por la nota y encuentra `una`, salvo que se elija.
+      const { registrar } = deMentira(
+        () => text({ ok: false, error: 'Cambió en medio' }),
+        args => ({ ok: false, requiresConfirmation: true, [campo]: args[campo] ?? una }),
+      )
+      const llamar = await conectar([registrar])
+      const pedido = { venueId, nota: nota() }
+      const primera = await llamar('create_position', pedido)
+      expect(primera.confirmationArguments[campo]).toEqual(una)
+      // Renueva la vista previa con sus propios argumentos y confirma ésa.
+      const renovada = await llamar('create_position', primera.confirmationArguments)
+      await confirmar(llamar, 'create_position', renovada)
+      for (const pide of [pedido, primera.confirmationArguments, { ...pedido, [campo]: una }])
+        expect((await llamar('create_position', pide)).avisoDeRepeticion).toContain('ya se intentó hace 1 min')
+      expect(await llamar('create_position', { ...pedido, [campo]: otra })).not.toHaveProperty('avisoDeRepeticion')
+    },
+  )
+
+  it('lo que la persona esperaba es parte del pedido: otro reporte no es el mismo (Codex r4 #4)', async () => {
+    const { registrar } = deMentira(() => text({ ok: true }))
+    const llamar = await conectar([registrar])
+    const pedido = { venueId, nota: nota(), expected: 'Encontrar la playera roja' }
+    await confirmar(llamar, 'create_position', await llamar('create_position', pedido))
+    expect((await llamar('create_position', pedido)).avisoDeRepeticion).toContain('ya se confirmó')
+    expect(await llamar('create_position', { ...pedido, expected: 'Encontrar el pantalón azul' })).not.toHaveProperty('avisoDeRepeticion')
+  })
+
+  it('si no se pudo revisar, lo dice y no estorba (Codex r4 #5)', async () => {
+    const { registrar } = deMentira(() => text({ ok: true }))
+    const llamar = await conectar([registrar])
+    const falla = jest.spyOn(prisma.mcpConfirmationReceipt, 'findFirst').mockRejectedValueOnce(new Error('sin conexión'))
+    const p = await llamar('create_position', { venueId, nota: nota() })
+    falla.mockRestore()
+    expect(p.avisoDeRepeticion).toContain('No se pudo revisar si este mismo cambio')
+    expect(await confirmar(llamar, 'create_position', p)).toEqual({ ok: true })
   })
 
   it('con una herramienta de verdad, aunque su vista previa cambie al aplicarse o se escriba con otras mayúsculas; las existencias también', async () => {

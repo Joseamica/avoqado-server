@@ -93,9 +93,10 @@ jest.mock('@/services/fiscal/fixedAsset.service', () => ({
   updateFixedAsset: jest.fn(),
 }))
 
-jest.mock('@/services/fiscal/nomina.service', () => ({ runPayroll: jest.fn(async () => ({ needsFiscalSetup: true })) }))
+jest.mock('@/services/fiscal/nomina.service', () => ({ runPayroll: (...a: unknown[]) => mockRunPayroll(...a) }))
 jest.mock('@/services/fiscal/nominaCfdi.service', () => ({ stampPayrollReceipts: jest.fn(async () => ({ needsFiscalSetup: true })) }))
 
+const mockRunPayroll = jest.fn()
 const handlers = new Map<string, (a: Record<string, unknown>, e: unknown) => Promise<{ content: Array<{ text: string }> }>>()
 const descripciones = new Map<string, string>()
 const scope = { staffId: 'staff-1', activeOrg: 'o1', allowedVenueIds: ['v1'], perVenueAccess: new Map() } as McpScope
@@ -1184,7 +1185,25 @@ it.each([
   ['payroll_run', { fechaPago: '2026-12-31' }],
   ['stamp_payroll_receipts', { payrollRunId: 'p1' }],
 ])('%s sin emisor fiscal no dice que quedó', async (tool, args) => {
+  mockRunPayroll.mockResolvedValue({ needsFiscalSetup: true })
   mockPlanGate.mockResolvedValue(null)
   const out = parse(await call(tool, { venueId: 'v1', confirm: true, ...args }))
   expect(out).toEqual({ ok: false, needsFiscalSetup: true, error: expect.stringContaining('aún no tiene RFC/emisor fiscal') })
+})
+
+it('payroll_run sin empleados de esa periodicidad no dice que quedó (Codex r4 #6)', async () => {
+  mockPlanGate.mockResolvedValue(null)
+  mockRunPayroll.mockResolvedValue({
+    needsFiscalSetup: false,
+    missingMappings: [],
+    alreadyExists: false,
+    payrollRunId: null,
+    posted: false,
+  })
+  const out = parse(await call('payroll_run', { venueId: 'v1', confirm: true, fechaPago: '2026-12-31' }))
+  expect(out).toMatchObject({
+    ok: false,
+    polizaPosteada: false,
+    error: expect.stringContaining('no hay empleados activos con pago MENSUAL'),
+  })
 })

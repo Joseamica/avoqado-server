@@ -241,6 +241,22 @@ describe('set_stock_by_code', () => {
     expect(mockCreateCount).not.toHaveBeenCalled()
   })
 
+  it('confirmando, lo que se iba a cambiar ya no está: no dice «no hay nada que cambiar» (hz:39ee10e9:D4, Codex r4 #10)', async () => {
+    mockProductFindMany.mockResolvedValueOnce([p2])
+    const out = parse(
+      await call({
+        venueId: 'v1',
+        items: [
+          { code: 'DUENAS-M', quantity: 2 },
+          { code: 'ARCHIVADO-EN-MEDIO', quantity: 5 },
+        ],
+        confirm: true,
+        expectedSourceFingerprint: 'la-de-la-vista-previa',
+      }),
+    )
+    expect(out).toMatchObject({ ok: false, stale: true, needsInput: true })
+  })
+
   it('si nada cambia y nada está ligado a Shopify: ok sin pedir confirmación, cuántos ya tenían esa existencia y qué quedó fuera', async () => {
     mockProductFindMany.mockResolvedValueOnce([p2])
     const out = parse(

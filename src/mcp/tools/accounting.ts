@@ -1699,6 +1699,13 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
         })
       if (r.missingMappings.length > 0)
         return text({ ok: false, faltanMapeos: r.missingMappings, error: 'Faltan cuentas de nómina en Configuración contable.' })
+      if (!r.payrollRunId)
+        return text({
+          ok: false,
+          empleados: 0,
+          polizaPosteada: false,
+          error: `No se corrió la nómina: no hay empleados activos con pago ${periodicidad ?? 'MENSUAL'}.`,
+        })
       return text({
         ok: true,
         yaExistia: r.alreadyExists,

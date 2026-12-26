@@ -557,7 +557,8 @@ export function registerCatalogInBulkTools(server: McpServer, scope: McpScope) {
           sameProductTwice,
         })
       // En las respuestas de abajo `message` va antes de `changes` y de las listas: si un cliente recorta, el aviso no se pierde.
-      if (cambios.length === 0)
+      // Al confirmar, si ya no hay cambios es porque algo cambió desde la vista previa: abajo se dice, no «listo» (Codex r4 #10).
+      if (cambios.length === 0 && (!confirm || expectedSourceFingerprint === fingerprint))
         return text({
           ok: true,
           message: `Los ${unicos.length} producto(s) encontrados ya tienen ese precio: no hay nada que cambiar.` + resumen,
@@ -688,6 +689,8 @@ export function registerCatalogInBulkTools(server: McpServer, scope: McpScope) {
       const resueltos = { invalid, ...(availableCategories ? { availableCategories } : {}) }
       // Todo lo de la lista ya existe (cada SKU o código ya usado lo usa un producto con su mismo nombre): lo normal al reenviar una
       // confirmación cuya respuesta se perdió. No es un error. Si el que lo usa se llama distinto, es la respuesta de siempre.
+      // Confirmando es al revés: había algo que crear y alguien lo creó antes, quizá con otro precio (Codex r4 #10).
+      if (ready.length === 0 && todoYaExiste && confirm) return text(VISTA_VIEJA)
       if (ready.length === 0 && todoYaExiste)
         return text({
           ok: true,
@@ -917,7 +920,8 @@ export function registerCatalogInBulkTools(server: McpServer, scope: McpScope) {
           message: 'Ningún producto de la lista se puede cargar.' + resumen + ' Revisa la lista antes de seguir.',
           ...resueltos,
         })
-      if (cambios.length === 0)
+      // Al confirmar, si ya no hay cambios es porque algo cambió desde la vista previa: abajo se dice, no «listo» (Codex r4 #10).
+      if (cambios.length === 0 && (!confirm || expectedSourceFingerprint === fingerprint))
         return text({
           ok: true,
           message: `Los ${contables.length} producto(s) ya tienen esa existencia: no hay nada que cambiar.` + resumen,

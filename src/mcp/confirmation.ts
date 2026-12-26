@@ -19,13 +19,17 @@ function secret(): string {
  * un token distinto; sin eso, dos idénticas en el mismo segundo dan el MISMO y el segundo cambio parecería una repetición. Las que firman por
  * su cuenta y usan el token como llave no lo pasan y siguen igual.
  */
-export function issueConfirmation(scope: McpScope, tool: string, args: unknown, cambio?: string): string {
-  return jwt.sign({ sub: scope.staffId, org: scope.activeOrg, tool, hash: operationHash(args), ...(cambio && { cambio }) }, secret(), {
-    algorithm: 'HS256',
-    audience: cambio ? audienceUnaVez : audience,
-    expiresIn: CONFIRMATION_TTL,
-    ...(cambio && { jwtid: randomUUID() }),
-  })
+export function issueConfirmation(scope: McpScope, tool: string, args: unknown, cambio?: string, destino?: string | null): string {
+  return jwt.sign(
+    { sub: scope.staffId, org: scope.activeOrg, tool, hash: operationHash(args), ...(cambio && { cambio }), ...(destino && { destino }) },
+    secret(),
+    {
+      algorithm: 'HS256',
+      audience: cambio ? audienceUnaVez : audience,
+      expiresIn: CONFIRMATION_TTL,
+      ...(cambio && { jwtid: randomUUID() }),
+    },
+  )
 }
 
 /** `aunqueVenza`: sólo para terminar una operación que YA empezó (la firma se revisa igual). */

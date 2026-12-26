@@ -8,7 +8,8 @@
  *
  * 🔴 El recibo es historia, no el estado de hoy (Codex r2): la primera respuesta va ENTERA y aparte, en `primeraRespuesta`, con su
  * antigüedad. Entera, porque ahí van el folio, lo que faltó y las advertencias; aparte, porque «ACTIVE», «falta devolver» o «requiere
- * confirmación» eran ciertos entonces. Y por eso no interpreta qué quiso decir cada herramienta: sólo «salió bien» o «no lo dijo».
+ * confirmación» eran ciertos entonces. Y por eso no opina: dice que ya se usó y qué contestó, nunca que «ya quedó hecho» (founder, 26-dic:
+ * docs/audit/2026-12-26-confirmacion-del-asistente-una-vez/direccion.md del workspace). Una herramienta puede contestar `ok` sin hacer nada.
  *
  * Las herramientas que reconocen solas la repetición no pasan por aquí (ver `reconoceLaRepeticion` en catalog.ts).
  */
@@ -37,16 +38,25 @@ type Resultado = {
 
 const huellaDe = (token: string) => createHash('sha256').update(token).digest('hex')
 
+/** Campos con los que se ELIGE a quién va el cambio, o que la vista previa pone al encontrarlo: la misma ficha llega de las dos formas. */
+const A_QUIEN = ['expectedCustomerId', 'purchaseId', 'staffVenueIds']
+
+/** A quién iba, según la vista previa o, si no pudo decirlo, según lo que se eligió. `null`: no se sabe (Codex r4 #1 a #3). */
+export function huellaDelDestino(pedido: Record<string, unknown>, vista: Record<string, unknown> | null): string | null {
+  const destino = A_QUIEN.map(k => vista?.[k] ?? pedido[k] ?? null).map(v => (Array.isArray(v) ? [...v].sort() : v))
+  return destino.some(v => v !== null) ? operationHash(destino) : null
+}
+
 /**
  * Lo que se pidió, para reconocer el mismo cambio en una vista previa nueva. Sale de los argumentos del asistente, sin lo que VIO o resolvió
  * la vista previa: eso cambia justo porque el cambio ya se aplicó. «ana» y « Ana » buscan lo mismo. Viaja firmada en la confirmación.
- * Son los datos que se escribieron, no a quién resolvieron: por eso el aviso dice «con estos mismos datos». `expectedCustomerId` sí cuenta:
- * con él se ELIGE la ficha (Codex r3 #4).
+ * Son los datos que se escribieron, no a quién resolvieron: por eso el aviso dice «con estos mismos datos». A quién va, si se sabe, viaja
+ * aparte en `huellaDelDestino`.
  */
 export function huellaDelCambio(scope: McpScope, tool: string, pedido: Record<string, unknown>): string {
   const sinLoVisto = Object.fromEntries(
     Object.entries(pedido)
-      .filter(([k]) => !/^(expected(?!CustomerId$)|resolved|lastSeen)/.test(k))
+      .filter(([k]) => !/^(expected[A-Z]|resolved|lastSeen)/.test(k) && !A_QUIEN.includes(k))
       .map(([k, v]) => [k, typeof v === 'string' ? v.trim().toLowerCase() : v]),
   )
   return operationHash([scope.activeOrg, scope.staffId, tool, sinLoVisto])
@@ -94,13 +104,13 @@ export async function aplicarUnaVez(
 ): Promise<Resultado | null> {
   // La firma ya se revisó. Una de antes de publicar esto no trae `cambio` y pudo aplicarse sin dejar recibo: nunca se aplica, y vencida
   // tampoco pide otra como si nada (Codex r1 #1, r2 #7).
-  const { cambio } = jwt.decode(token) as jwt.JwtPayload
+  const { cambio, destino } = jwt.decode(token) as jwt.JwtPayload
   if (!cambio) return noSeSabe()
   const deQuien = { tokenHash: huellaDe(token), staffId: scope.staffId, orgId: scope.activeOrg }
   if (vigente) {
     const { count } = await runWithoutCancellation(() =>
       prisma.mcpConfirmationReceipt.createMany({
-        data: [{ ...deQuien, toolName: tool, changeHash: cambio }],
+        data: [{ ...deQuien, toolName: tool, changeHash: cambio, targetHash: destino ?? null }],
         skipDuplicates: true,
       }),
     )
@@ -151,16 +161,15 @@ function contestar(
 ): Resultado {
   const guardada = response && descifrar(token, response)
   if (outcome === 'ok' || (outcome === 'error' && guardada)) {
-    const ok = outcome === 'ok'
     return text({
-      ok,
+      ok: outcome === 'ok',
       alreadyConfirmed: true,
       avisoDeRepeticion:
-        (ok
-          ? 'Esta confirmación ya estaba hecha: no se aplicó otra vez. '
-          : 'Esta confirmación ya se intentó y no se intentó otra vez: su respuesta no dijo que quedara. ') +
-        (guardada ? `Lo que contestó va en primeraRespuesta y es de hace ${haceCuanto(createdAt)}, no de ahora. ` : '') +
-        'Consulta cómo está hoy antes de decirle a la persona que falta algo, o de pedir otra vista previa.',
+        `Esta confirmación ya se usó hace ${haceCuanto(createdAt)}: no se aplicó otra vez. ` +
+        (guardada
+          ? 'Lo que contestó entonces va en primeraRespuesta: dice cómo salió aquella vez, no cómo está ahora. '
+          : 'Entonces contestó que sí, pero el detalle no se guardó. ') +
+        'Consulta cómo está hoy antes de decirle a la persona si quedó o qué falta, o de pedir otra vista previa.',
       ...(guardada ? { primeraRespuesta: datosDe(filtrar(guardada)) } : {}),
     })
   }
@@ -195,15 +204,16 @@ function datosDe(guardada: Resultado): unknown {
 
 /**
  * Quien perdió la respuesta puede pedir otra vista previa en vez de repetir: que la persona sepa que eso mismo ya se confirmó. No
- * bloquea (puede querer hacerlo dos veces) y, si no se puede leer, no estorba.
+ * bloquea (puede querer hacerlo dos veces) y, si no se puede leer, lo dice (Codex r4 #5).
  */
-export async function avisoDeCambioRepetido(scope: McpScope, tool: string, pedido: Record<string, unknown>): Promise<string | null> {
-  // La primera vez se pudo pedir sólo con la búsqueda, y la ficha la puso la vista previa: se mira de las dos formas.
-  const { expectedCustomerId: _ficha, ...sinFicha } = pedido
-  const anterior = await prisma.mcpConfirmationReceipt
-    .findFirst({
+export async function avisoDeCambioRepetido(scope: McpScope, cambio: string, destino: string | null): Promise<string | null> {
+  let anterior: { outcome: string | null; createdAt: Date } | null
+  try {
+    anterior = await prisma.mcpConfirmationReceipt.findFirst({
       where: {
-        changeHash: { in: [huellaDelCambio(scope, tool, pedido), huellaDelCambio(scope, tool, sinFicha)] },
+        changeHash: cambio,
+        // Los mismos datos para OTRA ficha no son el mismo cambio; si de alguna de las dos no se sabe a quién iba, se avisa.
+        ...(destino && { OR: [{ targetHash: null }, { targetHash: destino }] }),
         staffId: scope.staffId,
         orgId: scope.activeOrg,
         createdAt: { gte: new Date(Date.now() - AVISO_MS) },
@@ -211,7 +221,10 @@ export async function avisoDeCambioRepetido(scope: McpScope, tool: string, pedid
       orderBy: { createdAt: 'desc' },
       select: { outcome: true, createdAt: true },
     })
-    .catch(() => null)
+  } catch (err) {
+    logger.warn('mcp.confirmation repeat check failed', { mcp: true, error: (err as Error).message })
+    return 'No se pudo revisar si este mismo cambio ya se había confirmado con el asistente. Si la persona cree que ya lo pidió, que lo revise antes de confirmar.'
+  }
   if (!anterior) return null
   const hace = haceCuanto(anterior.createdAt)
   if (anterior.outcome === 'ok')

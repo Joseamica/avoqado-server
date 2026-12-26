@@ -1043,7 +1043,7 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
               : r.status === 'STAMP_FAILED'
                 ? (r.cfdi?.lastError ?? 'El PAC rechazó el timbrado.')
                 : (r.reasons?.join(' | ') ?? r.reason ?? null)
-        return text({ ok: r.status === 'NOTHING_TO_INVOICE', status: r.status, ...(enDuda ? { enDuda: true } : {}), motivo, excluidas })
+        return text({ ok: false, status: r.status, ...(enDuda ? { enDuda: true } : {}), motivo, excluidas })
       }
       await auditMcpWrite(scope, {
         action: 'CFDI_GLOBAL_ISSUED',
