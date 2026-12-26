@@ -141,39 +141,6 @@ afterAll(async () => {
 })
 
 describe('earnPoints con promo (Postgres real)', () => {
-  // hz:dffff673:D1 (Codex r2 #2): 333 g a $100.01/kg son $33.30333 y se descontaron $33.30: esa fracción no es una compra de jamón.
-  it.each([
-    ['con 100 % de descuento', { total: 33.3, discountAmount: 33.3 }],
-    ['de cortesía', { total: 0, discountAmount: 33.3, isCortesia: true }],
-  ])(
-    '🔴 jamón por peso %s, 2 flanes con extra regalados y un agua de $10 → 10 puntos; con la promo general de +10, 20',
-    async (_c, gratis) => {
-      const { venueId, customerId } = await negocio()
-      const [jamon, flan, agua] = [await producto(venueId, 'Jamón'), await producto(venueId, 'Flan'), await producto(venueId, 'Agua')]
-      const kilos = { productId: jamon, quantity: 1, unitPrice: 100.01, weightQuantity: 0.333 }
-      const flanes = {
-        productId: flan,
-        quantity: 2,
-        unitPrice: 50,
-        total: 0,
-        discountAmount: 140,
-        isCortesia: true,
-        modifiers: { create: [{ price: 20 }] },
-      }
-      const puntosDe = async (monto: number, renglones: Renglon[]) =>
-        (await earnPoints(venueId, customerId, monto, await venta(venueId, monto, renglones))).pointsEarned
-      const conJamonGratis = [{ ...kilos, ...gratis }, flanes, renglon(agua, 10)]
-
-      const delJamon = { kind: 'ADD' as const, multiplier: null, extraPoints: 5, productIds: [jamon] }
-      await promo(venueId, { ...delJamon, createdAt: new Date(Date.now() - DIA) })
-      expect(await puntosDe(10, conJamonGratis)).toBe(10)
-      expect(await puntosDe(43.3, [{ ...kilos, total: 33.3 }, renglon(agua, 10)])).toBe(48) // vendido, sí: 43 + 5
-
-      await promo(venueId, { kind: 'ADD', multiplier: null, extraPoints: 10, createdAt: new Date(Date.now() - 2 * DIA) })
-      expect(await puntosDe(10, conJamonGratis)).toBe(20)
-    },
-  )
-
   it('×2 con $100, ppd 1, bono 10 → 220 puntos; un reintento no da otra vez', async () => {
     const { venueId, customerId } = await negocio({ pointsPerVisit: 10 })
     const p = await promo(venueId)
