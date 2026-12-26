@@ -97,6 +97,17 @@ describe('exportador cobros', () => {
     expect(cobros.columnasPorDefecto).toEqual(COBROS_POR_DEFECTO.map(c => c.id))
     expect(cobros.columnasPorDefecto).not.toContain('device')
   })
+  // Decía CASH, COMPLETED y 390.58000000000004: el archivo lo abre el dueño, y en la pantalla lee «Efectivo», «Completado» y $390.58.
+  it('🔴 Método y Estatus dicen lo de la pantalla, y el total no trae decimales de más', () => {
+    const v = (id: string, fila: object) => COBROS_COLUMNAS.find(c => c.id === id)!.value({ ...filaCompleta, ...fila } as never)
+    expect(v('method', {})).toBe('Tarjeta de crédito')
+    expect(v('method', { method: 'CASH' })).toBe('Efectivo')
+    expect(v('method', { method: 'OTHER', tenderType: { systemKind: 'STORE_CREDIT' } })).toBe('Saldo a favor')
+    expect(v('status', {})).toBe('Completado')
+    expect(v('status', { type: 'REFUND' })).toBe('Reembolsado') // la pestaña donde sale
+    expect(v('status', { status: 'FAILED' })).toBe('Fallido')
+    expect(v('totalAmount', { amount: '325.48', tipAmount: '65.10' })).toBe(390.58)
+  })
   it('parsearFiltros acepta CSV (del DASHBOARD) y arreglos, y su propia salida; no exige fechas (como hoy)', () => {
     const f = cobros.parsearFiltros({
       merchantAccountIds: 'a,b',

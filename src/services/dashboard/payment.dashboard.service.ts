@@ -555,6 +555,8 @@ export const PAYMENTS_EXPORT_SELECT = {
   amount: true,
   tipAmount: true,
   status: true,
+  type: true,
+  tenderType: MEDIO_DE_SISTEMA,
   processedBy: { select: { firstName: true, lastName: true } },
   merchantAccount: { select: { displayName: true, externalMerchantId: true } },
   ecommerceMerchant: { select: { channelName: true } },

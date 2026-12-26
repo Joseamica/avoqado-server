@@ -198,7 +198,7 @@ const PESTANA_SQL: Record<PestanaDePagos, Prisma.Sql> = {
   completed: Prisma.sql`${P}."status"::text = 'COMPLETED' AND NOT ${ES_REEMBOLSO_SQL}`,
   pending: Prisma.sql`${P}."status"::text IN ('PENDING', 'PROCESSING') AND NOT ${ES_REEMBOLSO_SQL}`,
 }
-function pestanaDeLaFila(row: { status?: string; type?: string | null }): PestanaDePagos | null {
+export function pestanaDeLaFila(row: { status?: string; type?: string | null }): PestanaDePagos | null {
   if (row.type === 'REFUND' || row.status === 'REFUNDED') return 'refunded'
   if (row.status === 'COMPLETED') return 'completed'
   return row.status === 'PENDING' || row.status === 'PROCESSING' ? 'pending' : null
