@@ -302,6 +302,43 @@ async function validateLegacyStaffMembership(
 export const reservationOverlapSql = (startsAt: Date, blockedEndsAt: Date): Prisma.Sql =>
   Prisma.sql`"startsAt" < ${utcTs(blockedEndsAt)} AND "blockedEndsAt" > ${utcTs(startsAt)}`
 
+export interface RatoDeMesa {
+  /** Al editar: el rato es el de esa reserva, y ella misma no cuenta. Lo demás se ignora. */
+  reservationId?: string
+  startsAt?: Date
+  /** Sin ella, lo que el negocio aparta por omisión. */
+  duration?: number
+  productId?: string
+}
+
+/** hz:dfe25992:D27: las mesas que otra reserva necesita en ese rato, con la misma regla con la que crear y editar las rechazan. */
+export async function mesasReservadas(venueId: string, rato: RatoDeMesa): Promise<string[]> {
+  let startsAt = rato.startsAt
+  let blockedEndsAt: Date
+  if (rato.reservationId) {
+    const reserva = await prisma.reservation.findFirst({
+      where: { id: rato.reservationId, venueId },
+      select: { startsAt: true, blockedEndsAt: true },
+    })
+    if (!reserva) throw new NotFoundError('Reservacion no encontrada')
+    ;({ startsAt, blockedEndsAt } = reserva)
+  } else {
+    if (!startsAt) throw new BadRequestError('La fecha de inicio es requerida')
+    const minutos = rato.duration ?? (await getReservationSettings(venueId)).scheduling.defaultDurationMin
+    const buffer = rato.productId ? await resolveBufferAfterMin(prisma, { venueId, productIds: [rato.productId] }) : 0
+    blockedEndsAt = applyBufferToEndsAt(new Date(startsAt.getTime() + minutos * 60_000), buffer)
+  }
+  const mesas = await prisma.$queryRaw<{ tableId: string }[]>`
+    SELECT DISTINCT "tableId" FROM "Reservation"
+    WHERE "venueId" = ${venueId}
+      AND "tableId" IS NOT NULL
+      AND status IN ('PENDING', 'CONFIRMED', 'CHECKED_IN')
+      AND ${reservationOverlapSql(startsAt, blockedEndsAt)}
+      AND id <> ${rato.reservationId ?? ''}
+  `
+  return mesas.map(m => m.tableId)
+}
+
 export interface CreateReservationInput {
   startsAt: Date
   endsAt: Date
@@ -484,8 +521,8 @@ export async function createReservation(
       // hz:fa9494ad:D9: ANTES de los rechazos de agenda (cupo, profesionista ocupada): con la misma cita ya creada, lo primero que
       // ve RECEPCIÓN es su folio, no «el horario está lleno» (Codex p1 #1).
       // Codex r3 #2: también el tipo viejo `SERVICE`, que el POS sigue ofreciendo; nunca las clases.
+      // hz:b0318b41:D1: y una mesa sin servicio.
       const esDeServicio =
-        bookedProductIds.length > 0 &&
         products.length === bookedProductIds.length &&
         products.every(selected => selected.type === 'APPOINTMENTS_SERVICE' || selected.type === 'SERVICE')
       if (context.checkDuplicates && !context.allowDuplicate && esDeServicio) {
