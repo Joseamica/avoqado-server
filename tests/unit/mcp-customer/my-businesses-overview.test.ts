@@ -21,6 +21,7 @@ jest.mock('@/utils/prismaClient', () => ({
 }))
 
 const AVISO = 'Sólo incluye el negocio de esta conexión'
+const HAY_OTRAS = 'El negocio tiene otras sucursales a las que esta conexión no llega: este total no es el de todo el negocio.'
 type Sucursal = { id: string; name: string; operationalRole?: 'CEDIS' }
 
 const cifras = (netSales: number, o: Partial<Cifras> = {}): Cifras => ({
@@ -56,6 +57,7 @@ const panel = (o: Partial<PanelDeNegocios> = {}): PanelDeNegocios => ({
     compareFrom: '2026-06-06',
     compareTo: '2026-06-06',
     compareMode: 'same_weekday',
+    timezone: 'America/Mexico_City',
   },
   totals: [{ currency: 'MXN', current: cifras(300), compare: cifras(200) }],
   series: [{ unit: 'hour', currency: 'MXN', points: [{ key: '04', current: 300, compare: 200 }] }],
@@ -116,6 +118,7 @@ describe('qué sucursales suma', () => {
     expect(sumadas()).toEqual(['v1'])
     expect(out.coverage).toMatchObject({ complete: false, withoutPermission: 1 })
     expect(out.notes.join(' ')).toMatch(/1 sucursal .*no puedes ver reportes/)
+    expect(out.notes).not.toContain(HAY_OTRAS) // sí llega a las dos: lo que falta es el permiso
   })
 
   it('el almacén no se suma, aunque tenga el permiso', async () => {
@@ -127,10 +130,22 @@ describe('qué sucursales suma', () => {
     expect(out.coverage.withoutPermission).toBe(0)
   })
 
-  it('la que no es de la conexión no se suma, aunque sea del mismo negocio', async () => {
-    const out = await conectar({ v1: ['reports:read'] }, [V1, V2])()
+  it('la que no es de la conexión no se suma, aunque sea del mismo negocio: dice que hay otras, sin nombres ni cuántas', async () => {
+    mockArmarPanel.mockResolvedValue(panel({ venues: [renglon('v1', 100)], venuesTotal: 1 }))
+    const out = await conectar({ v1: ['reports:read'] }, [V1, V2, { id: 'v3', name: 'Sucursal v3' }])()
     expect(sumadas()).toEqual(['v1'])
-    expect(out.coverage.withoutPermission).toBe(0) // ni se cuenta: a esa sucursal no tiene acceso
+    expect(out.coverage).toEqual({ complete: false, venuesTotal: 1, venuesRead: 1, venuesShown: 1, withoutPermission: 0 })
+    expect(out.notes).toContain(HAY_OTRAS)
+    expect(JSON.stringify(out)).not.toMatch(/v2|v3/)
+  })
+
+  it.each([
+    ['llega a todas', []],
+    ['sólo no llega al almacén, que el panel tampoco cuenta', [{ id: 'bodega', name: 'Bodega', operationalRole: 'CEDIS' as const }]],
+  ])('el total es el de todo el negocio: %s', async (_caso, deMas) => {
+    const out = await conectar({ v1: ['reports:read'], v2: ['reports:read'] }, [V1, V2, ...deMas])()
+    expect(out.coverage.complete).toBe(true)
+    expect(out.notes).not.toContain(HAY_OTRAS)
   })
 
   it.each([
@@ -158,6 +173,14 @@ describe('qué contesta', () => {
     expect(out.topProducts).toEqual([{ name: 'Café', venues: 2, quantity: 9, revenue: 270, currency: 'MXN' }])
     expect(out.coverage).toEqual({ complete: true, venuesTotal: 2, venuesRead: 2, venuesShown: 2, withoutPermission: 0 })
     expect(out.labels).toMatchObject({ netSales: 'Ventas netas', refunds: 'Reembolsos', unpaid: 'Sin cobrar', averageSale: 'Venta media' })
+  })
+
+  it.each([
+    ['America/Mexico_City', '2026-06-13T16:00:00-06:00'],
+    ['America/Tijuana', '2026-06-13T15:00:00-07:00'],
+  ])('la hora de la lectura va en el reloj de las fechas del periodo, con su desfase: %s', async (timezone, asOf) => {
+    mockArmarPanel.mockResolvedValue(panel({ period: { ...panel().period, timezone } }))
+    expect((await conDos()()).asOf).toBe(asOf)
   })
 
   it('primero la que más vendió; su última venta, a la hora de la sucursal', async () => {
@@ -285,7 +308,7 @@ describe('avisos', () => {
       expect.stringMatching(
         /^Sucursal v1: no nos ha llegado ninguna venta hecha después del 13 de junio a las 11:40 a\.\s?m\.; la semana pasada, en ese rato, llevaba 9/,
       ),
-      expect.stringMatching(/^9 de las 12 sucursales/),
+      '9 de las 12 sucursales que en las dos semanas anteriores ya vendían a esta hora llevan 2 horas o más sin vender. Puede ser un día feriado.',
       expect.stringMatching(
         /^Sucursal v2: la terminal «Caja 2» no se conecta desde el 13 de junio a las 12:10 p\.\s?m\., y la sucursal siguió cobrando/,
       ),

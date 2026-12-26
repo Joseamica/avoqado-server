@@ -29,9 +29,12 @@ const NOMBRES: Record<keyof Cifras, string> = {
   averageSale: 'Venta media',
 }
 
+/** El mismo instante en el reloj de esa zona, con su desfase. */
+const enSuHora = (iso: string, zone: string) => DateTime.fromISO(iso, { zone }).toISO({ suppressMilliseconds: true })
+
 function ultimaVenta({ lastSaleAt, timezone }: RenglonDeSucursal): string | null {
   if (lastSaleAt === undefined) return 'No se pudo saber'
-  return lastSaleAt === null ? 'Nunca ha vendido' : DateTime.fromISO(lastSaleAt, { zone: timezone }).toISO({ suppressMilliseconds: true })
+  return lastSaleAt === null ? 'Nunca ha vendido' : enSuHora(lastSaleAt, timezone)
 }
 
 function frase(aviso: PanelAlert, sucursal: (id: string) => RenglonDeSucursal | undefined): string {
@@ -69,7 +72,8 @@ export function registerMyBusinessesOverviewTool(server: McpServer, scope: McpSc
 
       // De la organización activa y no de todo el alcance: el de un SUPERADMIN son todos los negocios. La lista ya viene sin almacenes.
       const alcance = new Set(scope.allowedVenueIds)
-      const accesibles = (await sucursalesDeLaOrganizacion(scope.activeOrg)).filter(s => alcance.has(s.id))
+      const todas = await sucursalesDeLaOrganizacion(scope.activeOrg)
+      const accesibles = todas.filter(s => alcance.has(s.id))
       const sucursales = accesibles.filter(s => guard.tienePermiso('reports:read', s.id))
       if (sucursales.length === 0) {
         return text({ ok: false, permissionDenied: true, error: 'No puedes ver reportes en ninguna sucursal de esta conexión.' })
@@ -86,6 +90,8 @@ export function registerMyBusinessesOverviewTool(server: McpServer, scope: McpSc
       const porId = new Map(p.venues.map(v => [v.venueId, v]))
       const sinLeer = p.incomplete.map(id => porId.get(id)?.name ?? id)
       const sinPermiso = accesibles.length - sucursales.length
+      // De las que esta conexión no alcanza se dice que existen, pero no cuáles ni cuántas.
+      const hayOtras = todas.length > accesibles.length
       const leidas = p.venues.length - sinLeer.length
       // Sin una de sus sucursales, el cambio de esa moneda sería contra otra cosa: las dos cifras van, el cambio no (como en el panel).
       const incompletas = new Set(p.venues.filter(v => !v.current).map(v => v.currency))
@@ -100,6 +106,7 @@ export function registerMyBusinessesOverviewTool(server: McpServer, scope: McpSc
       const notes = [
         `Sólo incluye el negocio de esta conexión (${sucursales[0].organizationName}) y las sucursales donde puedes ver reportes. Si tienes otro negocio, se consulta con su propia conexión.`,
         sinPermiso > 0 && `No incluye ${sinPermiso} ${sinPermiso === 1 ? 'sucursal' : 'sucursales'} donde no puedes ver reportes.`,
+        hayOtras && 'El negocio tiene otras sucursales a las que esta conexión no llega: este total no es el de todo el negocio.',
         sinLeer.length > 0 &&
           `Los totales no están completos y no llevan cambio: no se pudieron leer las ventas de ${nombres}. No es que no hayan vendido.`,
         p.truncated && `Los totales no son de todas: sólo se leyeron ${p.venues.length} de ${p.venuesTotal} sucursales.`,
@@ -115,13 +122,13 @@ export function registerMyBusinessesOverviewTool(server: McpServer, scope: McpSc
         business: sucursales[0].organizationName,
         notes,
         coverage: {
-          complete: leidas === p.venuesTotal && sinPermiso === 0,
+          complete: leidas === p.venuesTotal && sinPermiso === 0 && !hayOtras,
           venuesTotal: p.venuesTotal,
           venuesRead: leidas,
           venuesShown: venues.length,
           withoutPermission: sinPermiso,
         },
-        asOf: p.asOf,
+        asOf: enSuHora(p.asOf, p.period.timezone),
         period: p.period,
         diaDeNegocio: DIA_DE_NEGOCIO_EN_LA_SALIDA,
         labels: NOMBRES,
