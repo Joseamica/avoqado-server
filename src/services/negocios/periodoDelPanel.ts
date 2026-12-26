@@ -79,6 +79,8 @@ export function barrasDe(rangos: RangoDeZona[], cubeta: Cubeta): { key: string; 
     }
     return [...todas].sort()
   }
-  const comparadas = llaves('comparado')
+  // Si alguno no empieza en día 1, un mes saldría contra un pedazo de otro (enero completo contra 3 días de octubre): barras sin comparar.
+  const enDia1 = rangos.every(r => [r.actual, r.comparado].every(t => diaDeNegocioDe(t.desde, r.zona).endsWith('-01')))
+  const comparadas = cubeta === 'day' || enDia1 ? llaves('comparado') : []
   return llaves('actual').map((key, i) => ({ key, compareKey: comparadas[i] ?? null }))
 }

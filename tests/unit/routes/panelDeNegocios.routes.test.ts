@@ -178,6 +178,23 @@ it('/organizations/:orgId/panel: entra el dueño por ficha sin fila de organizac
   await sinCifras(`/organizations/${A}/panel`)
 })
 
+it('la dueña de la organización sin ninguna ficha OWNER: 403 en /organizations/:orgId/panel', async () => {
+  // A propósito: el DASHBOARD tampoco la deja llegar. Si se abre algún día, el cambio va en `sucursalesDelDueno`.
+  for (const fichas of [[], [{ venueId: 'a1', role: 'ADMIN' }]]) {
+    personas.duena.fichas = fichas
+    await sinCifras(`/organizations/${A}/panel`)
+    // `checkOwnerAccess` sí la deja pasar: quien contesta es el panel.
+    expect((await ver(`/organizations/${A}/panel`)).body.message).toBe('Sólo el dueño puede ver el panel de sus negocios')
+  }
+})
+
+it('la sesión de POS de un dueño lee /organizations/:orgId/panel, y my-businesses no', async () => {
+  // A propósito: es la puerta de hoy de las rutas de organización.
+  sesion = { userId: 'duena', orgId: A, venueId: 'a1', role: 'OWNER', origen: 'POS' }
+  expect(sucursales(await ver(`/organizations/${A}/panel`))).toEqual(['a1', 'a2'])
+  await sinCifras(MIS_NEGOCIOS)
+})
+
 it('la dueña de dos negocios ve en cada uno sólo lo suyo, y juntos los dos', async () => {
   personas.duena.organizaciones[1].role = 'OWNER'
   expect(sucursales(await ver(MIS_NEGOCIOS))).toEqual(['a1', 'a2', 'b1', 'b2'])

@@ -97,12 +97,16 @@ it('custom de sólo hoy se vuelve today; de sólo ayer, yesterday', () => {
   }
 })
 
+const barras = (p: PeriodoPedido, T = VIERNES_1620, zonas = [MX]) =>
+  barrasDe(
+    zonas.map(z => periodoDelPanel(p, z, T)!),
+    cubetaDe(p),
+  )
+
+/** «mes comparado» de cada barra, en orden. */
+const meses = (from: string, to: string) => barras(custom(from, to)).map(b => `${b.key} ${b.compareKey}`)
+
 it('las barras de hora van de 04 a 23 y luego 00 a 03; un mes de 31 días contra uno de 30 se empareja por posición y el último va sin comparar', () => {
-  const barras = (p: PeriodoPedido, T = VIERNES_1620, zonas = [MX]) =>
-    barrasDe(
-      zonas.map(z => periodoDelPanel(p, z, T)!),
-      cubetaDe(p),
-    )
   const horas = barras({ period: 'today' })
   expect(horas.map(b => b.key).join(' ')).toBe('04 05 06 07 08 09 10 11 12 13 14 15 16 17 18 19 20 21 22 23 00 01 02 03')
   expect(horas.every(b => b.compareKey === b.key)).toBe(true)
@@ -123,8 +127,7 @@ it('las barras de hora van de 04 a 23 y luego 00 a 03; un mes de 31 días contra
 
   expect(cubetaDe(custom('2026-10-01', '2026-12-01'))).toBe('day') // 62
   expect(cubetaDe(custom('2026-10-01', '2026-12-02'))).toBe('month') // 63
-  const meses = barras(custom('2026-01-01', '2026-06-30'))
-  expect(meses.map(b => `${b.key} ${b.compareKey}`)).toEqual([
+  expect(meses('2026-01-01', '2026-06-30')).toEqual([
     '2026-01 2025-07',
     '2026-02 2025-08',
     '2026-03 2025-09',
@@ -132,4 +135,27 @@ it('las barras de hora van de 04 a 23 y luego 00 a 03; un mes de 31 días contra
     '2026-05 2025-11',
     '2026-06 2025-12',
   ])
+})
+
+it('1 ene – 5 mar no compara barras', () => {
+  // El mismo 5 de marzo va contra 29 oct – 31 dic: enero completo saldría contra 3 días de octubre.
+  const T = reloj('2026-03-05T16:20')
+  expect(barras(custom('2026-01-01', '2026-03-05'), T)).toEqual([
+    { key: '2026-01', compareKey: null },
+    { key: '2026-02', compareKey: null },
+    { key: '2026-03', compareKey: null },
+  ])
+})
+
+it('1 mar – 30 may no compara barras', () => {
+  expect(meses('2026-03-01', '2026-05-30')).toEqual(['2026-03 null', '2026-04 null', '2026-05 null'])
+})
+
+it('un año en curso pedido completo (1 ene – 31 dic) sí las compara, mes con mes', () => {
+  const llaves = Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, '0'))
+  expect(meses('2026-01-01', '2026-12-31')).toEqual(llaves.map(m => `2026-${m} 2025-${m}`))
+})
+
+it('tres meses completos sí las comparan', () => {
+  expect(meses('2026-09-01', '2026-11-30')).toEqual(['2026-09 2026-06', '2026-10 2026-07', '2026-11 2026-08'])
 })
