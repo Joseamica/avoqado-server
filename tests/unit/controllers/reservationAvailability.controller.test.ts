@@ -163,6 +163,26 @@ describe('reservation availability controller boundaries', () => {
     )
   })
 
+  // hz:4088e050:D6
+  it('reagendar pasa como instantes el horario que veía la pantalla', async () => {
+    const rescheduleSpy = jest.spyOn(reservationService, 'rescheduleReservation').mockResolvedValue({ id: 'rescheduled' } as any)
+    const body = {
+      startsAt: '2026-08-22T15:00:00.000Z',
+      endsAt: '2026-08-22T16:00:00.000Z',
+      expectedStartsAt: '2026-08-22T08:00:00-06:00',
+      expectedEndsAt: '2026-08-22T15:00:00.000Z',
+    }
+    await dashboardController.rescheduleReservation(
+      { params: { venueId: 'venue-1', id: 'reservation-1' }, body, authContext: { userId: 'staff-1' } } as any,
+      responseMock(),
+      jest.fn(),
+    )
+    expect(rescheduleSpy.mock.calls[0][2]).toMatchObject({
+      expectedStartsAt: new Date('2026-08-22T14:00:00.000Z'),
+      expectedEndsAt: new Date('2026-08-22T15:00:00.000Z'),
+    })
+  })
+
   it('dashboard update and generic reschedule strip over-capacity consent from data and map it into trusted context', async () => {
     const updateSpy = jest.spyOn(reservationService, 'updateReservation').mockResolvedValue({ id: 'updated' } as any)
     const rescheduleSpy = jest.spyOn(reservationService, 'rescheduleReservation').mockResolvedValue({ id: 'rescheduled' } as any)

@@ -1878,6 +1878,33 @@ interface UpdateReservationOptions {
   fixedDuration?: 'staff-aware-appointments' | 'always'
   requireAppointment?: boolean
   enforceLegacyAppointmentPacing?: boolean
+  horarioVisto?: HorarioVisto
+}
+
+/** hz:4088e050:D6: el horario que tenía enfrente quien reagenda. Sin él (apps ya instaladas) no se compara nada. */
+type HorarioVisto = { expectedStartsAt?: Date; expectedEndsAt?: Date }
+
+/**
+ * hz:4088e050:D6, con la reserva tomada: si alguien le cambió el horario mientras esta persona la reagendaba, no se guarda encima. La que ya
+ * está justo como se pide no choca: es el mismo cambio, repetido porque se perdió la respuesta.
+ */
+async function revisarHorarioVisto(
+  tx: Prisma.TransactionClient,
+  hoy: { id: string; venueId: string; startsAt: Date; endsAt: Date },
+  visto: HorarioVisto | undefined,
+  pedido: Pick<UpdateReservationInput, 'startsAt' | 'endsAt'>,
+): Promise<void> {
+  const es = (guardada: Date, otra?: Date) => !otra || guardada.getTime() === otra.getTime()
+  if (es(hoy.startsAt, visto?.expectedStartsAt) && es(hoy.endsAt, visto?.expectedEndsAt)) return
+  if (es(hoy.startsAt, pedido.startsAt) && es(hoy.endsAt, pedido.endsAt)) return
+  const venue = await tx.venue.findUnique({ where: { id: hoy.venueId }, select: { timezone: true } })
+  const en = (hora: Date, formato: string) =>
+    formatInTimeZone(hora, venue?.timezone || 'America/Mexico_City', formato, { locale: esLocale })
+  throw new ConflictError(
+    `Ya la habían movido: ahora es ${en(hoy.startsAt, "EEE d 'de' MMM, HH:mm")} a ${en(hoy.endsAt, 'HH:mm')}. Revisa el horario y vuelve a intentarlo.`,
+    'APPOINTMENT_TIME_CHANGED',
+    { reservationId: hoy.id, startsAt: hoy.startsAt, endsAt: hoy.endsAt },
+  )
 }
 
 type ReservationHoldIdentity = {
@@ -1992,6 +2019,7 @@ export async function updateReservation(
     if (!['PENDING', 'CONFIRMED'].includes(reservation.status)) {
       throw new BadRequestError(`No se puede cambiar: ${laCitaEsta(reservation.status)}.`)
     }
+    await revisarHorarioVisto(tx, reservation, options.horarioVisto, data)
 
     // hz:62375354:D3: su cuenta ya nació (una venta del POS ligada) y la llegada la reutiliza tal cual: con otras
     // personas o servicio se cobraba lo de antes sin avisar. No se recalcula sola (puede traer más cosas, descuentos o pagos). Cuenta como
@@ -2498,6 +2526,9 @@ export interface RescheduleReservationInput extends RescheduleNotification {
    */
   startsAt: Date | string
   endsAt: Date | string
+  /** hz:4088e050:D6: el horario del que partió la pantalla; si ya no es ése, 409 y no se guarda ni se avisa. */
+  expectedStartsAt?: Date
+  expectedEndsAt?: Date
 }
 
 /**
@@ -2583,7 +2614,7 @@ export async function rescheduleReservation(
     { startsAt: newStartsAt, endsAt: newEndsAt, duration },
     context,
     rescheduledBy,
-    { fixedDuration: 'staff-aware-appointments' },
+    { fixedDuration: 'staff-aware-appointments', horarioVisto: data },
   )
 
   const channel = data.notificationChannel

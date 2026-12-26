@@ -629,13 +629,16 @@ export async function rescheduleClassReservation(req: Request, res: Response, ne
 
 /**
  * POST /venues/:venueId/reservations/:id/reschedule
+ *
+ * hz:4088e050:D6: `expectedStartsAt` y `expectedEndsAt` (ISO, opcionales): el horario que enseñaba la pantalla de la que se partió. Si alguien
+ * ya se lo cambió, 409 `APPOINTMENT_TIME_CHANGED` con el de hoy: no se guarda ni se avisa al cliente.
  */
 export async function rescheduleReservation(req: Request, res: Response, next: NextFunction) {
   try {
     const venueId = resolveVenueId(req)
     const { userId } = (req as any).authContext
     const { id } = req.params
-    const { startsAt, endsAt, notificationChannel, customMessage, allowOverCapacity } = req.body
+    const { startsAt, endsAt, notificationChannel, customMessage, allowOverCapacity, expectedStartsAt, expectedEndsAt } = req.body
 
     const reservation = await reservationService.rescheduleReservation(
       venueId,
@@ -646,6 +649,8 @@ export async function rescheduleReservation(req: Request, res: Response, next: N
         endsAt,
         notificationChannel,
         customMessage,
+        expectedStartsAt: expectedStartsAt ? new Date(expectedStartsAt) : undefined,
+        expectedEndsAt: expectedEndsAt ? new Date(expectedEndsAt) : undefined,
       },
       { writeOrigin: 'DASHBOARD', allowOverCapacity },
       userId,

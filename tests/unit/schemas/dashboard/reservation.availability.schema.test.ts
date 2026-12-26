@@ -138,6 +138,18 @@ describe('rescheduleBodySchema — la hora sin zona llega intacta al servicio (e
     expect(JSON.stringify((r as any).error.issues)).toContain('La fecha de fin debe ser posterior')
   })
 
+  // hz:4088e050:D6
+  it('acepta el horario que se veía, tal cual lo mandó el SERVIDOR, y rechaza lo que no es una hora con zona', () => {
+    const pedido = { startsAt: '2026-11-12T21:00:00Z', endsAt: '2026-11-12T22:00:00Z' }
+    const visto = { expectedStartsAt: '2026-11-12T16:00:00.000Z', expectedEndsAt: '2026-11-12T17:00:00.000Z' }
+    expect(rescheduleBodySchema.parse({ ...pedido, ...visto })).toMatchObject(visto)
+    expect(rescheduleBodySchema.parse(pedido)).not.toHaveProperty('expectedStartsAt')
+    for (const mala of ['2026-11-12T16:00', 'ayer', 5]) {
+      expect(rescheduleBodySchema.safeParse({ ...pedido, expectedStartsAt: mala }).success).toBe(false)
+      expect(rescheduleBodySchema.safeParse({ ...pedido, expectedEndsAt: mala }).success).toBe(false)
+    }
+  })
+
   it('pide las dos horas', () => {
     const r = rescheduleBodySchema.safeParse({ endsAt: '2026-11-12T16:00' })
     expect(r.success).toBe(false)
