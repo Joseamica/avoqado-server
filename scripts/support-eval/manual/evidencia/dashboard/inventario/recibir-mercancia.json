@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/inventario/recibir-mercancia",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "8ba478da84f64070ec6e1698b734e41bfa5914f8",
+  "sourceRef": "06106697aa4a9584fa1927c7977cb0071b0c0167",
   "version": "main",
   "pasos": [
     {
@@ -25,7 +25,7 @@
     {
       "paso": 2,
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx",
-      "linea": 1017,
+      "linea": 1022,
       "cita": "{t('actions.receive')}"
     },
     {
@@ -37,25 +37,25 @@
     {
       "paso": 2,
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx",
-      "linea": 1427,
+      "linea": 1432,
       "cita": "{t('actions.save')}"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx",
-      "linea": 909,
+      "linea": 914,
       "cita": "{t('actions.receiveAll')}"
     },
     {
       "paso": 3,
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx",
-      "linea": 1104,
+      "linea": 1109,
       "cita": "{t('actions.markAsDamaged')}"
     },
     {
       "paso": 3,
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx",
-      "linea": 1114,
+      "linea": 1119,
       "cita": "{t('actions.markAsNotProcessed')}"
     },
     {
@@ -73,19 +73,19 @@
     {
       "paso": 3,
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx",
-      "linea": 1087,
+      "linea": 1092,
       "cita": "{!sinPedir && ("
     },
     {
       "paso": 4,
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx",
-      "linea": 995,
+      "linea": 1000,
       "cita": "{t('actions.undo')}"
     },
     {
       "paso": 4,
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx",
-      "linea": 912,
+      "linea": 917,
       "cita": "{t('actions.receiveNone')}"
     },
     {
@@ -178,7 +178,7 @@
     {
       "ruta": "«La orden cambió» = 409 RECEIVE_ORDER_CHANGED",
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx",
-      "linea": 102
+      "linea": 103
     },
     {
       "ruta": "«No supimos si se guardó» (la respuesta se perdió; no se repite solo)",

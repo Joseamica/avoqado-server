@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/inventario/crear-orden-de-compra",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "8ba478da84f64070ec6e1698b734e41bfa5914f8",
+  "sourceRef": "06106697aa4a9584fa1927c7977cb0071b0c0167",
   "version": "main",
   "pasos": [
     {
@@ -387,12 +387,12 @@
     {
       "ruta": "Detalle: la columna IVA sólo sale en una orden por renglón",
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx",
-      "linea": 929
+      "linea": 934
     },
     {
       "ruta": "Detalle: con dos tasas sale el desglose por tasa",
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx",
-      "linea": 1250
+      "linea": 1255
     },
     {
       "ruta": "Detalle: texto del desglose por tasa",
@@ -407,7 +407,7 @@
     {
       "ruta": "Problema: Dañado y No tramitado quitan el IVA con la tasa de ese renglón",
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx",
-      "linea": 1160
+      "linea": 1165
     },
     {
       "ruta": "Problema: Editar los renglones sólo en borrador o rechazada",
@@ -427,7 +427,7 @@
     {
       "ruta": "Problema: la orden guardada enseña el IVA que se guardó en cada renglón",
       "archivo": "src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx",
-      "linea": 986
+      "linea": 991
     },
     {
       "ruta": "Problema: sin permiso para confirmar",

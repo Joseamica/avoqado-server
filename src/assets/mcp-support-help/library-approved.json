@@ -1019,7 +1019,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/crear-orden-de-compra": {
-      "sha256": "de0eb3876d6703940ec9f35edf0d3190a63039d18165f498a48d241086f69f0f",
+      "sha256": "628f43515990db665e1becc2c433f700660e3f10ad6937ea07714dd7af561bc6",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create"
@@ -1083,7 +1083,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/recibir-mercancia": {
-      "sha256": "11fae07a575c7434a9cc9ba480eab691cbfb246d6d635a078ac71297c5b51fb7",
+      "sha256": "a1904d92cbca0b661eb747f1bd58e6f16e08b7f3acaaa9a21fb78b2f7407a96e",
       "requiredPermissions": [
         "inventory:read",
         "inventory:update"
