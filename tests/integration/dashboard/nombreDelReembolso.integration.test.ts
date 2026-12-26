@@ -183,10 +183,10 @@ describe('El nombre de un reembolso es el de su cobro (hz:801a9cf9:D6)', () => {
       })
 
       expect((await getTransactionDetail(s.venueId, refundId))?.tenderLabel).toBe('Tarjeta (otra terminal)')
-      const otro = (await getShiftById(s.venueId, s.shift.id)).paymentMethodBreakdown.find(r => r.method === 'OTHER')!
+      const otro = (await getShiftById(s.venueId, s.shift.id)).paymentMethodBreakdown.find((r: { method: string }) => r.method === 'OTHER')!
       expect(otro.total).toBe(0)
       expect(otro.children).toContainEqual({ label: 'Tarjeta (otra terminal)', total: 0, tips: 0, count: 2 })
-      expect(otro.children!.filter(h => h.total !== 0)).toEqual([])
+      expect(otro.children!.filter((h: { total: number }) => h.total !== 0)).toEqual([])
     } finally {
       await s.cleanup()
     }
