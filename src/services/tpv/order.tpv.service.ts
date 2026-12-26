@@ -516,6 +516,11 @@ export async function getOrder(
     // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
     serviceCharges: (order.serviceCharges ?? []).map(sc => ({ ...sc, isAutomatic: SE_LEE_COMO_AUTOMATICO })),
     amount_left,
+    // Pagada con un centavo de menos (la tolerancia del cobro): la TPV pinta «Continuar pagando $0.01» con este campo, sin mirar si la
+    // cuenta ya está pagada (hz:nube0000:na386bd5). Sólo cambia la respuesta: lo guardado conserva el centavo (`computeOrderBalance`).
+    ...(order.paymentStatus === 'PAID' && diferenciaEnCentavos(Number(order.remainingBalance), 0) === 1
+      ? { remainingBalance: new Prisma.Decimal(0) }
+      : {}),
     tableName, // 🆕 Add computed tableName for Android MenuScreen title
     lastSplitType, // 🆕 For split type restriction in Android UI
     paidItemIds, // 🆕 For SplitByProduct screen to show paid items as disabled

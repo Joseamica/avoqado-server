@@ -14,7 +14,6 @@ import {
 import { cajaParaDevolverEnTx, marcaDeLaCajaAlGuardar, postCashRefundToDrawer, salidaDelReembolsoEnTx } from '../shared/cashDrawerPosting'
 import { cajaDelCobroDeLaPeticion, prepararCajaDelCobro } from '../shared/cajaDelCobro'
 import { cajaDelPago } from '../shared/cajaDelAparato'
-import { cubreElTotal } from '../shared/orderBalance'
 import { decidirDestinoDelReembolso, errorDeNoAdmitido, esTenderDeSaldo, type PermisoDeReembolso } from '../shared/destinoDelReembolso'
 import { isExchangeCreditTenderKind } from '../exchanges/exchangePredicates'
 import { isReservationPrepaymentTenderKind } from '../reservation/reservationPrepaymentPredicates'
@@ -1770,7 +1769,7 @@ export function crossedFullRefundThreshold(params: {
   salesRefundThisTime: number
 }): boolean {
   const merchandiseTotal = Math.max(0, params.orderTotal - params.orderTipAmount)
-  if (cubreElTotal(merchandiseTotal, 0)) return false
+  if (merchandiseTotal <= 0.01) return false
   const beforeThisRefund = params.totalRefundedSale - params.salesRefundThisTime
-  return !cubreElTotal(merchandiseTotal, beforeThisRefund) && cubreElTotal(merchandiseTotal, params.totalRefundedSale)
+  return beforeThisRefund < merchandiseTotal - 0.01 && params.totalRefundedSale >= merchandiseTotal - 0.01
 }

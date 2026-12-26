@@ -393,15 +393,30 @@ describe('AUTH_CODE — llave débil acotada (incidente cross-time 2026-07-30)',
     expect(horas).toBeLessThan(72) // ni tan larga que alcance un auth reciclado (el caso real: 20 días)
   })
 
+  // hz:f90179f7:D1: un centavo de diferencia se liga a su cobro y queda con su motivo; antes, sin ligar, sólo se veía «sin cobro».
   it.each([
-    ['10.01', false],
-    ['10.00', true],
-  ])('aviso de $%s contra una venta de $10.00: ¿se liga? %s (en flotante un centavo pasaba, hz:f90179f7:D1)', async (amount, seLiga) => {
+    ['10.00', 'pay_1c', false],
+    ['10.01', 'pay_1c', true],
+    ['9.99', 'pay_1c', true],
+    ['10.02', undefined, false],
+  ])('aviso de $%s contra una venta de $10.00 ⇒ se liga a %s, ¿con diferencia? %s', async (amount, pago, conDiferencia) => {
     mockedFindMany.mockResolvedValue([{ ...candidate('pay_1c', 10), cardBrand: 'MASTERCARD' }])
 
     const result = await reconcileBlumonEvent('evt_1c', { ...authOnlyPayload, amount }, { scopeVenueIds: ['venue_1'] })
 
-    expect(result.paymentId === 'pay_1c').toBe(seLiga)
+    expect(result.paymentId).toBe(pago)
+    expect(result.action === 'DISCREPANCY').toBe(conDiferencia)
+  })
+
+  it('el cobro exacto gana al que difiere un centavo: no se vuelve ambiguo (hz:f90179f7:D1)', async () => {
+    mockedFindMany.mockResolvedValue([
+      { ...candidate('pay_casi', 10.01), cardBrand: 'MASTERCARD' },
+      { ...candidate('pay_exacto', 10), cardBrand: 'MASTERCARD' },
+    ])
+
+    const result = await reconcileBlumonEvent('evt_1c', { ...authOnlyPayload, amount: '10.00' }, { scopeVenueIds: ['venue_1'] })
+
+    expect(result.paymentId).toBe('pay_exacto')
   })
 
   it('exige que cuadre la MARCA cuando el payload la trae — VISA nunca satisface un webhook MASTERCARD', async () => {
