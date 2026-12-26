@@ -260,10 +260,18 @@ export async function personasVigentes(venueId: string, personas: { staffId: str
     return fila ? [{ ...fila, staffId: p.staffId }] : []
   })
   if (pedidas.length === 0) return []
-  const filas = await prisma.staffVenue.findMany({ where: { venueId, ...PERSONA_ACTIVA, OR: pedidas }, include: QUIEN_ENTRA })
+  const filas = await prisma.staffVenue.findMany({
+    where: { venueId, ...PERSONA_ACTIVA, OR: pedidas },
+    include: QUIEN_ENTRA,
+    take: pedidas.length,
+  })
   const roles = [...new Set(filas.map(f => f.role))]
   const [propios, nombres] = await Promise.all([
-    prisma.venueRolePermission.findMany({ where: { venueId, role: { in: roles } }, select: { ...SELECT_FILA_DE_ROL, role: true } }),
+    prisma.venueRolePermission.findMany({
+      where: { venueId, role: { in: roles } },
+      select: { ...SELECT_FILA_DE_ROL, role: true },
+      take: roles.length,
+    }),
     getRoleDisplayNamesForVenues(roles.map(role => ({ venueId, role }))),
   ])
   return filas.map(f => ({
