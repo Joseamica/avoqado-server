@@ -792,6 +792,12 @@
         "customers:create"
       ]
     },
+    "dashboard/clientes/lo-ya-ganado-sin-lealtad-en-el-plan": {
+      "sha256": "f22518514f34c8d3ffcf976082a8c8b30453e388293e2d23dab70763a75694f5",
+      "requiredPermissions": [
+        "loyalty:read"
+      ]
+    },
     "dashboard/clientes/prender-y-configurar-tarjetas-de-regalo": {
       "sha256": "6139195e930d25283313d7370a80ce3bb8dcc0e35e29448ab4d8de5e98394699",
       "requiredPermissions": [
@@ -1115,7 +1121,7 @@
       "requiredPermissions": []
     },
     "dashboard/inventario/ver-existencias-y-movimientos": {
-      "sha256": "42721a2bda751f1a0c4dcceac877d559cd1fe397beb1a922e1446dfa4ef7fd8b",
+      "sha256": "f736d308d89e9b1f70dbad67550bfb05f9b1b3e70fe170e10efcbabc5257df89",
       "requiredPermissions": [
         "inventory:read"
       ],
@@ -1281,7 +1287,7 @@
       ]
     },
     "dashboard/plan/contratar-un-plan": {
-      "sha256": "65914d961bf957b610c486ab1e7c77df5d37182604b81a0b5359a313a39633e1",
+      "sha256": "6f18b95ad9921b592644dbef90655f566b31e0e6a0ef58859f21bcd3a5bc0b33",
       "requiredPermissions": [
         "billing:read",
         "billing:subscriptions:read",
@@ -1289,7 +1295,7 @@
       ]
     },
     "dashboard/plan/contratar-una-funcion-suelta": {
-      "sha256": "5ec25f216408d1fca87324928eb57f6f883a68ebb0f14ac547bd2a9366694beb",
+      "sha256": "965192e5adb025e1454af2ce1eedd0c4876e0010dcde8485fafeec6364ca930b",
       "requiredPermissions": [
         "billing:read",
         "billing:subscriptions:read",

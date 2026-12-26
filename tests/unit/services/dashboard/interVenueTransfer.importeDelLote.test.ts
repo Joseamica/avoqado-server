@@ -33,7 +33,7 @@ const tx = {
   interVenueTransferAllocation: { create: jest.fn(), update: jest.fn() },
   stockBatch: { create: jest.fn(), update: jest.fn() },
   rawMaterialMovement: { create: jest.fn() },
-  rawMaterial: { update: jest.fn() },
+  rawMaterial: { findUniqueOrThrow: async () => ({ negativeStockQuantity: null, negativeStockValue: null }), update: jest.fn() },
 }
 
 jest.mock('@/utils/prismaClient', () => ({

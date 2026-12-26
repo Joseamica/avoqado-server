@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: fc7ad7c84b91b22b4549d21a4786d3f3be045c83
+sourceRef: 3f98d4d0092942c0f869ac286bd88643d2910d7a
 keywords:
   - inventario no cuadra
   - historial de inventario
@@ -17,6 +17,8 @@ keywords:
   - existencias
   - cuánto tengo
   - inventario en negativo
+  - corrección de costo lo que salió sin existencia
+  - el costo de ventas cambió al recibir la compra
 ---
 
 ## Antes de empezar
@@ -35,3 +37,4 @@ El inventario es para los negocios que tienen incluida la función de inventario
 - En *Historial*, el filtro *Fecha* filtra los movimientos de la página que tienes abierta, no todo el historial: para buscar un producto, usa la lupa.
 - Los conteos se hacen en el POS: en el panel se revisan.
 - Un ingrediente en negativo quiere decir que se vendió más de lo registrado: la venta lo descuenta igual. Registra la compra o haz un conteo, y lo que entre cubre primero lo que faltaba.
+- ¿Qué es «Corrección de costo: lo que salió sin existencia costó $6.00, no $5.00» en *Historial*? Esa venta se descontó cuando ya no había existencia de ese ingrediente, con el costo que tenía su ficha. Al entrar costó distinto, y la diferencia se suma o se resta al costo de ventas del día en que entró. No cambia cuánto tienes ni lo que cobraste.

@@ -20,7 +20,7 @@ export function centavos(x: Decimal.Value): Decimal {
 }
 
 /** `parte` de `total` en la proporción `c ÷ n`; toda la cantidad se lleva todo el valor, sin dividir. */
-function proporcion(total: Decimal.Value, n: Decimal.Value, c: Decimal.Value): Decimal {
+export function proporcion(total: Decimal.Value, n: Decimal.Value, c: Decimal.Value): Decimal {
   return d(c).equals(n) ? d(total) : centavos(d(total).mul(c).div(n))
 }
 

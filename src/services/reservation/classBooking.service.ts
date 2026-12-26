@@ -25,7 +25,7 @@ export async function lockClassSession(
   tx: Prisma.TransactionClient,
   venueId: string,
   classSessionId: string,
-  notFoundMessage = 'Sesion de clase no encontrada',
+  notFoundMessage = 'Sesión de clase no encontrada',
 ): Promise<LockedClassSession> {
   const rows = await tx.$queryRaw<LockedClassSession[]>`
     SELECT id, "productId", "startsAt", "endsAt", duration, capacity, status, "assignedStaffId"

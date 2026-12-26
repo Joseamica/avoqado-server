@@ -746,7 +746,7 @@ describe('reservation availability controller boundaries', () => {
           .mockResolvedValue({ ...settings, cancellation: { ...settings.cancellation, allowCustomerCancel: true } })
         jest
           .spyOn(reservationService, 'cancelReservation')
-          .mockRejectedValue(new Error('La reservacion ya fue modificada por otro proceso. Recarga e intenta de nuevo.'))
+          .mockRejectedValue(new Error('La reservación ya fue modificada por otro proceso. Recarga e intenta de nuevo.'))
         prismaMock.$queryRaw.mockResolvedValue([{ id: 'reservation-1' }, { id: 'reservation-2' }])
         prismaMock.reservation.findFirst.mockResolvedValue(vigente)
         const res = responseMock()
@@ -1129,7 +1129,7 @@ describe('reservation availability controller boundaries', () => {
     await publicController.createReservation(req, responseMock(), next)
 
     expect(next).toHaveBeenCalledWith(
-      expect.objectContaining({ statusCode: 401, message: 'Este negocio requiere iniciar sesion para reservar.' }),
+      expect.objectContaining({ statusCode: 401, message: 'Este negocio requiere iniciar sesión para reservar.' }),
     )
     expect(occupancy).not.toHaveBeenCalled()
     expect(createSpy).not.toHaveBeenCalled()
@@ -2651,7 +2651,7 @@ describe('reservation availability controller boundaries', () => {
 
     it('un 409 de horario ocupado de verdad pasa igual que antes', async () => {
       preparar()
-      const ocupado = new ConflictError('Este horario ya esta reservado para esta mesa')
+      const ocupado = new ConflictError('Este horario ya está reservado para esta mesa')
       jest.spyOn(reservationService, 'createReservation').mockRejectedValue(ocupado)
       const next = jest.fn()
 
