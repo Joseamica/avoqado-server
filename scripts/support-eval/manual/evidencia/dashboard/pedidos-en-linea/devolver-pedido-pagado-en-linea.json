@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "6551027bc5674a1fd2a035f5879c005f550f9d4d",
+  "sourceRef": "1249a5a606a0b5df924c12c428f32995b31cf24e",
   "version": "feat/hzbe9ff982-d1-tarjeta-al-llegar (DASHBOARD 50c0a8617, sin publicar)",
   "pasos": [
     {
@@ -19,13 +19,13 @@
     {
       "paso": 1,
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 484,
+      "linea": 485,
       "cita": "\"toDeliver\": \"Por entregar\","
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 448,
+      "linea": 449,
       "cita": "\"cancelAndRefund\": \"Cancelar y reembolsar\","
     },
     {
@@ -49,7 +49,7 @@
     {
       "paso": 1,
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 446,
+      "linea": 447,
       "cita": "\"open\": \"Reembolsar\","
     },
     {
@@ -61,13 +61,13 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 446,
+      "linea": 447,
       "cita": "\"open\": \"Reembolsar\","
     },
     {
       "paso": 2,
       "archivo": "src/pages/OnlineOrdering/components/CardRefundSheet.tsx",
-      "linea": 199,
+      "linea": 195,
       "cita": "? 'cardRefund.nadie.open'"
     },
     {
@@ -91,91 +91,91 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 449,
+      "linea": 450,
       "cita": "\"title\": \"Reembolsar el pago · folio {{folio}}\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 452,
+      "linea": 453,
       "cita": "\"amount\": \"Se reembolsa completo: {{amount}}\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/OnlineOrdering/components/CardRefundSheet.tsx",
-      "linea": 719,
+      "linea": 716,
       "cita": "{!!hint && <p className=\"text-sm font-medium\">{t('cardRefund.nadie.amount', { amount: Currency(hint / 100) })}</p>}"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 451,
+      "linea": 452,
       "cita": "\"kitchen\": \"Si ya se está preparando, avísale a cocina.\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/OnlineOrdering/components/CardRefundSheet.tsx",
-      "linea": 598,
+      "linea": 595,
       "cita": "{avisarACocina && <span className=\"block\">{t('cardRefund.nadie.kitchen')}</span>}"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 460,
+      "linea": 461,
       "cita": "\"title\": \"¿A dónde se reembolsa?\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 461,
+      "linea": 462,
       "cita": "\"storeCredit\": \"Saldo a favor en {{negocio}}\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 462,
+      "linea": 463,
       "cita": "\"card\": \"A su tarjeta\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/OnlineOrdering/components/CardRefundSheet.tsx",
-      "linea": 732,
+      "linea": 729,
       "cita": "{t('cardRefund.destino.storeCredit', { negocio })}"
     },
     {
       "paso": 4,
       "archivo": "src/pages/OnlineOrdering/components/CardRefundSheet.tsx",
-      "linea": 743,
+      "linea": 740,
       "cita": "{t('cardRefund.destino.card')}"
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 420,
+      "linea": 421,
       "cita": "\"reason\": \"Motivo\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/payment.json",
-      "linea": 903,
+      "linea": 908,
       "cita": "\"RETURNED_GOODS\": \"Productos devueltos\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/payment.json",
-      "linea": 904,
+      "linea": 909,
       "cita": "\"ACCIDENTAL_CHARGE\": \"Cargo accidental\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/payment.json",
-      "linea": 905,
+      "linea": 910,
       "cita": "\"CANCELLED_ORDER\": \"Pedido cancelado\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/payment.json",
-      "linea": 906,
+      "linea": 911,
       "cita": "\"FRAUDULENT_CHARGE\": \"Cargo fraudulento\","
     },
     {
@@ -187,43 +187,43 @@
     {
       "paso": 5,
       "archivo": "src/pages/OnlineOrdering/components/CardRefundSheet.tsx",
-      "linea": 791,
+      "linea": 788,
       "cita": "{tPay(`refund.reasons.${r}`)}"
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 421,
+      "linea": 422,
       "cita": "\"note\": \"Nota (opcional)\","
     },
     {
       "paso": 6,
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 456,
+      "linea": 457,
       "cita": "\"submitCard\": \"Reembolsar {{amount}} a la tarjeta\","
     },
     {
       "paso": 6,
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 457,
+      "linea": 458,
       "cita": "\"submitStoreCredit\": \"Reembolsar {{amount}} como saldo a favor\""
     },
     {
       "paso": 6,
       "archivo": "src/pages/OnlineOrdering/components/CardRefundSheet.tsx",
-      "linea": 838,
+      "linea": 835,
       "cita": "? 'cardRefund.nadie.submitStoreCredit'"
     },
     {
       "paso": 6,
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 443,
+      "linea": 444,
       "cita": "\"storeCredit\": \"Reembolsado como saldo a favor\""
     },
     {
       "paso": 6,
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 436,
+      "linea": 437,
       "cita": "\"done\": \"Reembolsado a la tarjeta\","
     },
     {
@@ -243,22 +243,22 @@
     {
       "permiso": "payments:refund",
       "archivo": "avoqado-server/src/routes/dashboard/onlineOrdering.dashboard.routes.ts",
-      "linea": 86
+      "linea": 87
     },
     {
       "permiso": "payments:refund",
       "archivo": "src/pages/OnlineOrdering/components/CardRefundSheet.tsx",
-      "linea": 230
+      "linea": 226
     },
     {
       "permiso": "payments:refund-to-cash",
-      "archivo": "avoqado-server/src/routes/dashboard/onlineOrdering.dashboard.routes.ts",
-      "linea": 93
+      "archivo": "avoqado-server/src/middlewares/permisoDeReembolso.middleware.ts",
+      "linea": 38
     },
     {
       "permiso": "payments:refund-to-cash",
       "archivo": "src/pages/OnlineOrdering/components/CardRefundSheet.tsx",
-      "linea": 664
+      "linea": 661
     }
   ],
   "plan": [],
@@ -266,24 +266,24 @@
     {
       "afirmacion": "El panel necesita internet; si se corta, «No hubo respuesta. Vuelve a intentarlo: no se reembolsa dos veces.»",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 424
+      "linea": 425
     },
     {
       "afirmacion": "*Reintentar* con lo mismo",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 432
+      "linea": 433
     }
   ],
   "rutas": [
     {
       "ruta": "Antes: necesita permiso para reembolsar",
       "archivo": "src/pages/OnlineOrdering/components/CardRefundSheet.tsx",
-      "linea": 174
+      "linea": 170
     },
     {
       "ruta": "Antes: sólo un pedido ya cobrado tiene algo que reembolsar",
       "archivo": "src/pages/OnlineOrdering/components/CardRefundSheet.tsx",
-      "linea": 233
+      "linea": 229
     },
     {
       "ruta": "Antes: la clienta no lo puede cancelar desde su celular",
@@ -293,17 +293,17 @@
     {
       "ruta": "Antes: se reembolsa completo, nunca una parte (FULL_REFUND_ONLY)",
       "archivo": "avoqado-server/src/services/online-ordering/card/refund.service.ts",
-      "linea": 1101
+      "linea": 1215
     },
     {
       "ruta": "Antes: «Lo usa al pagar en caja en <tu negocio>; nunca se cambia por efectivo.»",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 463
+      "linea": 464
     },
     {
       "ruta": "Antes: «Con tarjeta, el negocio no recupera la comisión de Stripe de este cobro.»",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 464
+      "linea": 465
     },
     {
       "ruta": "Antes: en Transacciones, «Devuelve este pago desde Pedidos en línea…»",
@@ -313,7 +313,7 @@
     {
       "ruta": "Antes: la terminal y el POS no reembolsan (sólo el panel tiene la ruta)",
       "archivo": "avoqado-server/src/routes/dashboard/onlineOrdering.dashboard.routes.ts",
-      "linea": 86
+      "linea": 87
     },
     {
       "ruta": "Problema: al terminar el día queda como no recogido, cobrado (`noLoRecogio`)",
@@ -323,32 +323,32 @@
     {
       "ruta": "Problema: «Stripe está procesando el reembolso»",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 438
+      "linea": 439
     },
     {
       "ruta": "Problema: «Enviando a Stripe…»",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 437
+      "linea": 438
     },
     {
       "ruta": "Problema: «El reembolso está en proceso; revisa en un momento»",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 442
+      "linea": 443
     },
     {
       "ruta": "Problema: «No hubo respuesta…»",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 424
+      "linea": 425
     },
     {
       "ruta": "Problema: «La respuesta no fue definitiva…»",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 425
+      "linea": 426
     },
     {
       "ruta": "Problema: «Hubo otro reembolso de este pedido. Revisa la lista antes de reembolsar.»",
       "archivo": "avoqado-server/src/services/online-ordering/card/refund.service.ts",
-      "linea": 1072
+      "linea": 1175
     },
     {
       "ruta": "Problema: «Hay un reembolso nuevo en la lista. Revísalo antes de reembolsar.»",
@@ -358,7 +358,7 @@
     {
       "ruta": "Problema: «Ya hay un reembolso en curso de este pedido; espera a que termine.»",
       "archivo": "avoqado-server/src/services/online-ordering/card/refund.service.ts",
-      "linea": 1079
+      "linea": 1182
     },
     {
       "ruta": "Problema: «Reembolsos de este pedido»",
@@ -368,32 +368,32 @@
     {
       "ruta": "Problema: «Se está imprimiendo la comanda; intenta en un momento»",
       "archivo": "avoqado-server/src/services/online-ordering/card/refund.service.ts",
-      "linea": 795
+      "linea": 935
     },
     {
       "ruta": "Problema: «El saldo a favor no está activo en Avoqado para este negocio…»",
       "archivo": "avoqado-server/src/services/online-ordering/card/refund.service.ts",
-      "linea": 966
+      "linea": 1064
     },
     {
       "ruta": "Problema: «Este pedido no tiene una clienta con cuenta…»",
       "archivo": "avoqado-server/src/services/online-ordering/card/refund.service.ts",
-      "linea": 1053
+      "linea": 1156
     },
     {
       "ruta": "Problema: «Este cobro ya tiene un reembolso hecho fuera de Avoqado, directo en Stripe: termínalo desde Stripe…»",
       "archivo": "avoqado-server/src/services/online-ordering/card/refund.service.ts",
-      "linea": 879
+      "linea": 984
     },
     {
       "ruta": "Problema: «No pudimos revisar en Stripe si este cobro ya se devolvió por fuera de Avoqado…»",
       "archivo": "avoqado-server/src/services/online-ordering/card/refund.service.ts",
-      "linea": 907
+      "linea": 1005
     },
     {
       "ruta": "Problema: «El banco no hizo el reembolso; no se anotó nada»",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 439
+      "linea": 440
     },
     {
       "ruta": "Problema: «El banco regresó el reembolso: se le debe al cliente»",
@@ -403,67 +403,67 @@
     {
       "ruta": "Problema: «El reembolso falló después: reembólsalo por otro medio»",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 440
+      "linea": 441
     },
     {
       "ruta": "Problema: «Reembolsar por otro medio:» con *Efectivo de la caja* y *Transferencia*",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 468
+      "linea": 469
     },
     {
       "ruta": "Problema: *Efectivo de la caja*",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 469
+      "linea": 470
     },
     {
       "ruta": "Problema: *Transferencia*",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 470
+      "linea": 471
     },
     {
       "ruta": "Problema: «Antes de darle el dinero: …»",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 471
+      "linea": 472
     },
     {
       "ruta": "Problema: «Antes de transferir: …»",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 472
+      "linea": 473
     },
     {
       "ruta": "Problema: *Sí, registrar* / *Todavía no*",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 473
+      "linea": 474
     },
     {
       "ruta": "Problema: *Todavía no*",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 474
+      "linea": 475
     },
     {
       "ruta": "Problema: «Registrado: ahora sí, dale $… al cliente»",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 475
+      "linea": 476
     },
     {
       "ruta": "Problema: «Registrado: ahora sí, transfiérele $… al cliente»",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 476
+      "linea": 477
     },
     {
       "ruta": "Problema: «Ya estaba registrada: …»",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 477
+      "linea": 478
     },
     {
       "ruta": "Problema: el 409 del reembolso externo al pagar por otro medio: «Este cobro ya tiene $… devueltos directo en Stripe, por fuera de Avoqado…»",
       "archivo": "avoqado-server/src/services/online-ordering/card/refund.service.ts",
-      "linea": 1450
+      "linea": 1620
     },
     {
       "ruta": "Problema: «Ya no queda nada por reembolsar.»",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 453
+      "linea": 454
     },
     {
       "ruta": "Problema: en «Mi equipo» el botón es *Reembolsar a la tarjeta*",
@@ -478,12 +478,12 @@
     {
       "ruta": "Problema: «No se va a preparar: el pedido se cierra como reembolsado.»",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 406
+      "linea": 407
     },
     {
       "ruta": "Problema: «El pedido cambió desde que abriste esta ventana…»",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 404
+      "linea": 405
     },
     {
       "ruta": "Problema: «Pagado · sin llegada registrada»",
@@ -513,17 +513,27 @@
     {
       "ruta": "Problema: ya reembolsado, *Ver reembolso*",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 447
+      "linea": 448
     },
     {
       "ruta": "Problema: «Lo que pagó con su paquete regresa solo a su paquete.»",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 412
+      "linea": 413
     },
     {
       "ruta": "Problema: «Lo que pagó con su paquete no regresa solo…»",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 413
+      "linea": 414
+    },
+    {
+      "ruta": "Problema: con uno que el banco regresó, la ventana dice «El banco regresó un reembolso: se le debe al cliente. Registra aquí abajo…»",
+      "archivo": "src/locales/es/onlineOrdering.json",
+      "linea": 404
+    },
+    {
+      "ruta": "Problema: con uno que el banco regresó sin cerrar, el SERVIDOR no deja mandar otro (CARD_REFUND_REVERSAL_OPEN)",
+      "archivo": "avoqado-server/src/services/online-ordering/card/refund.service.ts",
+      "linea": 1192
     }
   ],
   "aparato": {

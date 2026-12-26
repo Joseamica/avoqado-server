@@ -8,7 +8,7 @@ requiredPermissions:
   - payments:refund
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 6551027bc5674a1fd2a035f5879c005f550f9d4d
+sourceRef: 1249a5a606a0b5df924c12c428f32995b31cf24e
 browserTested: 2026-12-24
 keywords:
   - devolver pedido en línea
@@ -65,7 +65,7 @@ Se devuelve desde el panel: la terminal y el POS no devuelven estos pedidos, y e
 - Si sale «Este cobro ya tiene un reembolso hecho fuera de Avoqado, directo en Stripe: termínalo desde Stripe. Aquí no se devolvió ni se abonó nada.», alguien ya reembolsó desde Stripe: termínalo ahí.
 - Si sale «No pudimos revisar en Stripe si este cobro ya se devolvió por fuera de Avoqado. Intenta de nuevo en un momento; no se aplicó nada.», vuelve a intentarlo en un momento.
 - Si sale «El banco no hizo el reembolso; no se anotó nada», no se devolvió nada.
-- Si el pedido dice «El banco regresó el reembolso: se le debe al cliente» o «El reembolso falló después: reembólsalo por otro medio», en «Reembolsar por otro medio:» toca *Efectivo de la caja* (pide el permiso de reembolsar en efectivo) o *Transferencia*. Primero se registra y después se entrega el dinero:
+- Si el pedido dice «El banco regresó el reembolso: se le debe al cliente» o «El reembolso falló después: reembólsalo por otro medio», en «Reembolsar por otro medio:» toca *Efectivo de la caja* (pide el permiso de reembolsar en efectivo) o *Transferencia*. Mientras no lo registres no se puede hacer otro reembolso de ese pedido: la ventana dice «El banco regresó un reembolso: se le debe al cliente. Registra aquí abajo cómo se lo vas a devolver.». Primero se registra y después se entrega el dinero:
   - Sale «Antes de darle el dinero: ¿registras que le devuelves $… en efectivo de la caja abierta? No se puede deshacer.» (o «Antes de transferir: ¿registras que le transfieres $… al cliente? No se puede deshacer.»). Toca *Sí, registrar*, o *Todavía no* si no quieres seguir.
   - Si sale «Registrado: ahora sí, dale $… al cliente» (o «Registrado: ahora sí, transfiérele $… al cliente»), ahora sí entrégale el dinero o transfiérelo. Antes de ese aviso no le des nada.
   - Si sale «Ya estaba registrada: revisa si ya se le entregó; no se lo des otra vez», alguien ya la registró: no le des el dinero otra vez.
