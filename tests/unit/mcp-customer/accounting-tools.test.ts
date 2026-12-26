@@ -93,6 +93,9 @@ jest.mock('@/services/fiscal/fixedAsset.service', () => ({
   updateFixedAsset: jest.fn(),
 }))
 
+jest.mock('@/services/fiscal/nomina.service', () => ({ runPayroll: jest.fn(async () => ({ needsFiscalSetup: true })) }))
+jest.mock('@/services/fiscal/nominaCfdi.service', () => ({ stampPayrollReceipts: jest.fn(async () => ({ needsFiscalSetup: true })) }))
+
 const handlers = new Map<string, (a: Record<string, unknown>, e: unknown) => Promise<{ content: Array<{ text: string }> }>>()
 const descripciones = new Map<string, string>()
 const scope = { staffId: 'staff-1', activeOrg: 'o1', allowedVenueIds: ['v1'], perVenueAccess: new Map() } as McpScope
@@ -1174,4 +1177,14 @@ describe('B4b · los movimientos con IVA aproximado llegan al MCP (desconocido �
     expect(desc).toMatch(/devoluciones dice cu[aá]ntas devoluciones/i)
     expect(desc).toMatch(/un conteo, no pesos/i)
   })
+})
+
+// hz:39ee10e9:D4 (Codex r3 #2): con `ok: true`, al repetir la confirmación el asistente decía «ya estaba hecha» de una nómina que no se corrió.
+it.each([
+  ['payroll_run', { fechaPago: '2026-12-31' }],
+  ['stamp_payroll_receipts', { payrollRunId: 'p1' }],
+])('%s sin emisor fiscal no dice que quedó', async (tool, args) => {
+  mockPlanGate.mockResolvedValue(null)
+  const out = parse(await call(tool, { venueId: 'v1', confirm: true, ...args }))
+  expect(out).toEqual({ ok: false, needsFiscalSetup: true, error: expect.stringContaining('aún no tiene RFC/emisor fiscal') })
 })

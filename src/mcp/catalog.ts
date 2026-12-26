@@ -562,11 +562,16 @@ const CONTESTAN_SU_RECIBO = new Set(['redeem_loyalty_on_check'])
 
 /**
  * Quien reconoce la repetición por su cuenta conserva su comportamiento y sus mensajes; las demás se aplican una vez con `aplicarUnaVez`
- * (hz:39ee10e9:D4). La reconocen las que confirman con uno de estos campos (la base guarda esa llave con lo hecho) y las dos que registran
- * cómo se devolvió el dinero, que al repetir dicen «no se lo den otra vez» (Codex r1 #3).
+ * (hz:39ee10e9:D4). La reconocen las que confirman con uno de estos campos (la base guarda esa llave con lo hecho) y las de
+ * `RECONOCEN_POR_ESTADO`, que al repetir leen cómo está hoy: «no se lo den otra vez», «ya estaba cancelada» (Codex r1 #3 y r3 #3).
  */
 const LLAVES_PROPIAS = ['idempotencyKey', 'clientKey', 'creationKey']
-const RECONOCEN_POR_ESTADO = new Set(['online_order_card_refund_resolve', 'resolve_payment_link_card_refund'])
+const RECONOCEN_POR_ESTADO = new Set([
+  'online_order_card_refund_resolve',
+  'resolve_payment_link_card_refund',
+  // Repetida contesta «ya estaba cancelada» y en qué va HOY la devolución de su depósito (founder, 7-dic: hz:ea4f509b:D2).
+  'cancel_reservation',
+])
 const reconoceLaRepeticion = (tool: string, args: Record<string, unknown>) =>
   RECONOCEN_POR_ESTADO.has(tool) || LLAVES_PROPIAS.some(llave => args[llave] != null)
 
@@ -704,7 +709,7 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
         const noAplico =
           input.confirm !== true && result.structuredContent.status !== 'success' && data !== null && typeof data === 'object'
         const avisoDeRepeticion =
-          noAplico && !reconoceLaRepeticion(name, { ...data, ...intent }) ? await avisoDeCambioRepetido(scope, cambio) : null
+          noAplico && !reconoceLaRepeticion(name, { ...data, ...intent }) ? await avisoDeCambioRepetido(scope, name, intent) : null
         if (data?.requiresConfirmation === true && input.confirm !== true) {
           // Existing previews can supply concurrency fields that were unknown on the first call.
           // Bind those exact values as well, rather than invalidating an otherwise correct confirmation.

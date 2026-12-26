@@ -24,6 +24,7 @@ import { registerPromotionTools } from '@/mcp/tools/promotions'
 import { registerServiceChargeTools } from '@/mcp/tools/service-charges'
 import { runWithContext, type RequestCancellation } from '@/observability/executionContext'
 import prisma from '@/utils/prismaClient'
+import jwt from 'jsonwebtoken'
 import { z } from 'zod'
 
 jest.setTimeout(60000)
@@ -376,7 +377,14 @@ function deMentira(hacer: (args: Record<string, unknown>) => unknown, previa: ()
     s.tool(
       name,
       'De mentira',
-      { venueId: z.string(), nota: z.string().optional(), idempotencyKey: z.string().optional(), confirm: z.boolean().optional() },
+      {
+        venueId: z.string(),
+        nota: z.string().optional(),
+        idempotencyKey: z.string().optional(),
+        expectedCustomerId: z.string().optional(),
+        resolvedProductId: z.string().optional(),
+        confirm: z.boolean().optional(),
+      },
       async args => {
         if (!args.confirm) return text(previa() ?? { ok: false, requiresConfirmation: true, message: 'Vista previa' })
         hechas.push(args)
@@ -386,10 +394,9 @@ function deMentira(hacer: (args: Record<string, unknown>) => unknown, previa: ()
   }
   return { hechas, registrar }
 }
+const nota = () => unico('nota ')
 const recibos = () => prisma.mcpConfirmationReceipt.findMany({ where: { orgId: venueId }, orderBy: { createdAt: 'desc' }, take: 50 })
 describe('lo que contesta una confirmación repetida', () => {
-  const nota = () => unico('nota ')
-
   it('mientras la primera sigue corriendo dice que está en curso; si nunca terminó, que no se sabe: jamás la repite', async () => {
     const { hechas, registrar } = deMentira(() => new Promise(() => {}))
     const llamar = await conectar([registrar])
@@ -437,7 +444,7 @@ describe('lo que contesta una confirmación repetida', () => {
     else expect(repetida.ok === false && (repetida.outcomeUnknown || repetida.alreadyConfirmed)).toBe(true)
     expect(JSON.stringify(repetida)).not.toMatch(/prisma|Transaction/)
     expect(hechas).toHaveLength(1)
-    expect((await llamar('create_position', pedido)).avisoDeRepeticion).toContain('la respuesta no dijo que quedara')
+    expect((await llamar('create_position', pedido)).avisoDeRepeticion).toMatch(/no se supo si quedó|la respuesta no dijo que quedara/)
   })
 
   it.each([
@@ -503,7 +510,8 @@ describe('lo que contesta una confirmación repetida', () => {
 
   it('la cajera que registró cómo devolver el efectivo recibe otra vez «no se lo den otra vez» (Codex r1 #3)', async () => {
     const aviso = 'Revisen si ya se le entregó el dinero: no se lo den otra vez.'
-    for (const tool of ['online_order_card_refund_resolve', 'resolve_payment_link_card_refund']) {
+    // Y `cancel_reservation`, que contesta en qué va hoy la devolución del depósito (founder, 7-dic: hz:ea4f509b:D2; Codex r3 #3).
+    for (const tool of ['online_order_card_refund_resolve', 'resolve_payment_link_card_refund', 'cancel_reservation']) {
       const { hechas, registrar } = deMentira(
         () => text(hechas.length > 1 ? { ok: true, replay: true, message: aviso } : { ok: true, replay: false }),
         () => null,
@@ -520,6 +528,10 @@ describe('lo que contesta una confirmación repetida', () => {
     const { hechas, registrar } = deMentira(() => text({ ok: true }))
     const llamar = await conectar([registrar])
     const p = await llamar('create_position', { venueId, nota: nota() })
+    // Y al revés, si se regresa la publicación: el servidor anterior no la reconoce y pide otra vista previa (Codex r3 #1).
+    expect(() => jwt.verify(p.confirmationToken, process.env.ACCESS_TOKEN_SECRET!, { audience: 'avoqado-mcp-confirmation' })).toThrow(
+      'audience',
+    )
     const vieja = issueConfirmation({ staffId, activeOrg: venueId } as McpScope, 'create_position', p.confirmationArguments)
     for (const minutos of [0, 20])
       expect(await masTarde(minutos, () => confirmar(llamar, 'create_position', { ...p, confirmationToken: vieja }))).toMatchObject({
@@ -628,6 +640,9 @@ describe('lo que contesta una confirmación repetida', () => {
     expect(await confirmar(conOtra, 'create_position', q)).toEqual({ ok: true })
     falla.mockRestore()
     expect(await masTarde(3, () => confirmar(conOtra, 'create_position', q))).toMatchObject({ ok: false, outcomeUnknown: true })
+    // Sí contestó que quedó; lo que falta es su copia: el aviso no dice qué contestó (Codex r3 #5).
+    const nueva = await conOtra('create_position', { venueId, nota: q.confirmationArguments.nota })
+    expect(nueva.avisoDeRepeticion).toContain('no se supo si quedó')
     expect(otra.hechas).toHaveLength(1)
   })
 
@@ -726,6 +741,16 @@ describe('perdió la respuesta y pide otra vista previa', () => {
     // Avisar no es negar: si sí lo quiere dos veces, se hace.
     expect(await confirmar(llamar, 'create_position', otra)).toEqual({ ok: true })
     expect(hechas).toHaveLength(2)
+  })
+
+  it('elegida por su ficha, el aviso es de ESA clienta; y lo que resolvió la vista previa no lo calla (Codex r3 #4)', async () => {
+    const { registrar } = deMentira(() => text({ ok: false, error: 'Ese correo ya es de otro cliente' }))
+    const llamar = await conectar([registrar])
+    const pedido = { venueId, nota: nota(), expectedCustomerId: 'alba' }
+    await confirmar(llamar, 'create_position', await llamar('create_position', pedido))
+    expect((await llamar('create_position', pedido)).avisoDeRepeticion).toContain('ya se intentó')
+    expect(await llamar('create_position', { ...pedido, expectedCustomerId: 'bea' })).not.toHaveProperty('avisoDeRepeticion')
+    expect((await llamar('create_position', { ...pedido, resolvedProductId: 'p1' })).avisoDeRepeticion).toContain('ya se intentó')
   })
 
   it('con una herramienta de verdad, aunque su vista previa cambie al aplicarse o se escriba con otras mayúsculas; las existencias también', async () => {

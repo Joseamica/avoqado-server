@@ -1691,7 +1691,12 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
         fechaPago,
         { staffId: scope.staffId },
       )
-      if (r.needsFiscalSetup) return text({ ok: true, needsFiscalSetup: true })
+      if (r.needsFiscalSetup)
+        return text({
+          ok: false,
+          needsFiscalSetup: true,
+          error: 'No se corrió la nómina: este local aún no tiene RFC/emisor fiscal configurado.',
+        })
       if (r.missingMappings.length > 0)
         return text({ ok: false, faltanMapeos: r.missingMappings, error: 'Faltan cuentas de nómina en Configuración contable.' })
       return text({
@@ -1733,7 +1738,12 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
         })
       }
       const r = await stampPayrollReceipts(venueId, payrollRunId, { staffId: scope.staffId })
-      if (r.needsFiscalSetup) return text({ ok: true, needsFiscalSetup: true })
+      if (r.needsFiscalSetup)
+        return text({
+          ok: false,
+          needsFiscalSetup: true,
+          error: 'No se timbró ningún recibo: este local aún no tiene RFC/emisor fiscal configurado.',
+        })
       if (r.needsCsd)
         return text({
           ok: false,

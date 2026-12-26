@@ -4,6 +4,8 @@ import { operationHash } from '@/utils/operationHash'
 import type { McpScope } from './scope'
 
 const audience = 'avoqado-mcp-confirmation'
+/** Las que se aplican una sola vez. Con otro nombre, un servidor que no sabe de recibos (al regresar la publicación) no las reconoce. */
+const audienceUnaVez = `${audience}-una-vez`
 export const CONFIRMATION_TTL = 600
 
 function secret(): string {
@@ -20,7 +22,7 @@ function secret(): string {
 export function issueConfirmation(scope: McpScope, tool: string, args: unknown, cambio?: string): string {
   return jwt.sign({ sub: scope.staffId, org: scope.activeOrg, tool, hash: operationHash(args), ...(cambio && { cambio }) }, secret(), {
     algorithm: 'HS256',
-    audience,
+    audience: cambio ? audienceUnaVez : audience,
     expiresIn: CONFIRMATION_TTL,
     ...(cambio && { jwtid: randomUUID() }),
   })
@@ -30,7 +32,11 @@ export function issueConfirmation(scope: McpScope, tool: string, args: unknown, 
 export function validConfirmation(token: unknown, scope: McpScope, tool: string, args: unknown, aunqueVenza = false): boolean {
   if (typeof token !== 'string') return false
   try {
-    const p = jwt.verify(token, secret(), { audience, algorithms: ['HS256'], ignoreExpiration: aunqueVenza }) as jwt.JwtPayload
+    const p = jwt.verify(token, secret(), {
+      audience: [audience, audienceUnaVez],
+      algorithms: ['HS256'],
+      ignoreExpiration: aunqueVenza,
+    }) as jwt.JwtPayload
     return p.sub === scope.staffId && p.org === scope.activeOrg && p.tool === tool && p.hash === operationHash(args)
   } catch {
     return false
