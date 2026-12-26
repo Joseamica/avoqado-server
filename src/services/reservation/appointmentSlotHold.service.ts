@@ -574,16 +574,17 @@ export async function lockAndValidateRescheduleAppointmentHold(
   `
   const checkedAt = (args.clock ?? (() => new Date()))()
   const hold = rows[0]
+  // hz:dfe25992:D31: con apartado, éste es el único lugar que revisa las reglas del cambio: la clienta lee la razón, no «tu reserva temporal».
+  await rechazarCambioSiEmpezo(tx, { venueId: args.venueId, reservationId: args.reservation.id }, args.reservation.startsAt, checkedAt)
+  assertReschedulePolicy(args.reservation, args.settings, checkedAt)
   let productIds: string[]
   let endsAt: Date
   try {
-    assertReschedulePolicy(args.reservation, args.settings, checkedAt)
     productIds = reservationBookedProductIds(args.reservation)
     endsAt = fixedReservationEndsAt(args.reservation, args.requestedStartsAt)
   } catch {
     throw invalidHold()
   }
-  await rechazarCambioSiEmpezo(tx, { venueId: args.venueId, reservationId: args.reservation.id }, args.reservation.startsAt, checkedAt)
 
   if (
     !hold ||

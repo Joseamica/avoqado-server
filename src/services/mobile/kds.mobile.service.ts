@@ -513,7 +513,9 @@ export function formatKdsOrderConVenta(o: any, venta?: VentaDeComanda | null): K
   // Sólo el reparto de PROVEEDOR llegó solo: una «Entrega» marcada en la caja ya salió en papel al cobrarla.
   const esReparto = venta?.type === 'DELIVERY' && venta.conProveedor
   const needsAcceptance = Boolean(venta && faltaAceptar(venta))
-  const base = formatKdsOrder({ ...o, esDeMarketplace: esReparto }, needsAcceptance)
+  // hz:0dc01bdd:D1: el tipo sale de la cuenta viva, como la mesa. El de la comanda es una copia de cuando se escribió: con el WiFi lento la
+  // ronda llega antes que «Para llevar», y la pantalla se quedaba con «En el local» mientras el papel decía «Para llevar».
+  const base = formatKdsOrder({ ...o, orderType: venta?.type ?? o.orderType, esDeMarketplace: esReparto }, needsAcceptance)
   return venta ? anexarCapacidades(anexarMesaYTiempos(base, o, venta), o, venta) : base
 }
 

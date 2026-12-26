@@ -2530,8 +2530,10 @@ export async function rescheduleReservation(req: Request, res: Response, next: N
     }
 
     // ── Appointment reschedule (new) ──────────────────────────────────────
-    await assertCanReschedule(reservation, settings)
     const { startsAt: startsAtRaw, holdId } = req.body as { startsAt?: string; holdId?: string }
+    // hz:dfe25992:D31: con apartado, esas mismas reglas las revisa el servicio bajo candado, cuando ya sabe si es la misma confirmación
+    // repetida. Aquí, sin candado, la copia podía leer la hora de antes y salir rechazada por el plazo aunque su cambio ya había quedado.
+    if (!holdId) await assertCanReschedule(reservation, settings)
     if (!startsAtRaw) {
       throw new BadRequestError('startsAt es requerido')
     }

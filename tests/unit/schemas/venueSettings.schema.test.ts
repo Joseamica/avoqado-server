@@ -85,3 +85,19 @@ describe('UpdateVenueSettingsSchema cashRoundingMode (redondeo de efectivo)', ()
     expect(err.message).toContain('El redondeo de efectivo debe ser')
   })
 })
+
+describe('UpdateVenueSettingsSchema reviewQuestion', () => {
+  it.each([
+    ['  ¿Qué tal\n  tu corte?  ', '¿Qué tal tu corte?'],
+    ['   ', null],
+    [null, null],
+  ])('%j se guarda como %j', (entra, sale) => {
+    const r = parseBody({ reviewQuestion: entra })
+    expect(r.success).toBe(true)
+    if (r.success) expect(r.data.body.reviewQuestion).toBe(sale)
+  })
+  it('60 caracteres sí, 61 no', () => {
+    expect(parseBody({ reviewQuestion: 'a'.repeat(60) }).success).toBe(true)
+    expect(parseBody({ reviewQuestion: 'a'.repeat(61) }).success).toBe(false)
+  })
+})

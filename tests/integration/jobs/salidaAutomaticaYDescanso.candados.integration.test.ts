@@ -13,8 +13,13 @@ import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
 import { BadRequestError } from '@/errors/AppError'
 import { AutoClockOutJob } from '@/jobs/auto-clockout.job'
-import { endBreak as terminarDescansoTpv, startBreak as iniciarDescansoTpv } from '@/services/tpv/time-entry.tpv.service'
+import {
+  clockOut as salirTpv,
+  endBreak as terminarDescansoTpv,
+  startBreak as iniciarDescansoTpv,
+} from '@/services/tpv/time-entry.tpv.service'
 import { endBreak as terminarDescansoPos } from '@/services/mobile/time-entry.mobile.service'
+import { tomarCandadoDeEntrada } from '@/services/tpv/candadoDeEntrada'
 import { aTiempo, aparcarLaSiguienteTransaccion, esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
 
 jest.setTimeout(120000)
@@ -56,7 +61,9 @@ async function checadaEnDescanso() {
 
 beforeAll(async () => {
   orgId = (
-    await prisma.organization.create({ data: { name: `Descanso ${sufijo}`, email: `descanso-${sufijo}@example.test`, phone: '5500000000' } })
+    await prisma.organization.create({
+      data: { name: `Descanso ${sufijo}`, email: `descanso-${sufijo}@example.test`, phone: '5500000000' },
+    })
   ).id
   venueId = (await prisma.venue.create({ data: { organizationId: orgId, name: `Descanso ${sufijo}`, slug: `descanso-${sufijo}` } })).id
   staffId = (
@@ -94,7 +101,7 @@ async function conFilaSostenida(
 ) {
   const s = await sostenerFila(tabla, id)
   const iniciadas: Promise<unknown>[] = [s.fin]
-  const iniciar = <T,>(p: Promise<T>) => {
+  const iniciar = <T>(p: Promise<T>) => {
     p.catch(() => undefined) // se revisa con allSettled; que un rechazo temprano no quede sin atender
     iniciadas.push(p)
     return p
@@ -168,6 +175,182 @@ describe.each<[string, (timeEntryId: string) => Promise<unknown>]>([
     const fila = await prisma.timeEntry.findUniqueOrThrow({ where: { id: entrada.id }, include: { breaks: true } })
     expect(fila).toMatchObject({ status: 'CLOCKED_OUT', autoClockOut: true })
     expect(fila.breaks[0].endTime).toEqual(fila.clockOutTime)
+  })
+})
+
+// hz:47a60776:D1 (Codex r1 #1 y #3): entre que el proceso lee los turnos y los cierra, la persona puede empezar o terminar su descanso.
+describe('las horas salen de los descansos como quedaron al cerrar, no de los que el proceso había leído', () => {
+  const hace = (minutos: number) => new Date(Date.now() - minutos * 60_000)
+  const cerrarCon = async (leidos: { inicio: Date; fin?: Date }[], cambia: (timeEntryId: string) => Promise<unknown>) => {
+    const entrada = await prisma.timeEntry.create({ data: { staffId, venueId, clockInTime: hace(480), status: 'CLOCKED_IN' } })
+    for (const { inicio, fin } of leidos) {
+      await prisma.timeEntryBreak.create({ data: { timeEntryId: entrada.id, startTime: inicio, endTime: fin } })
+    }
+    const loQueLeyo = await prisma.timeEntry.findUniqueOrThrow({ where: { id: entrada.id }, include: { breaks: true } })
+    await cambia(entrada.id)
+    expect(await (job as any).clockOutEntry(loQueLeyo, 'prueba')).toBe(true)
+    const fila = await prisma.timeEntry.findUniqueOrThrow({ where: { id: entrada.id }, include: { breaks: true } })
+    expect(fila).toMatchObject({ status: 'CLOCKED_OUT', autoClockOut: true, autoClockOutNote: '[Sistema] Salida automática: prueba' })
+    return fila
+  }
+
+  it('empezó su descanso después de la lectura: se cierra con la salida y no se paga', async () => {
+    const fila = await cerrarCon([], timeEntryId => prisma.timeEntryBreak.create({ data: { timeEntryId, startTime: hace(60) } }))
+    expect(fila.breaks[0].endTime).toEqual(fila.clockOutTime)
+    expect({ descanso: fila.breakMinutes, horas: Number(fila.totalHours) }).toEqual({ descanso: 60, horas: 7 })
+  })
+
+  it('lo terminó después de la lectura: cuenta hasta su hora real', async () => {
+    const fin = hace(30)
+    const fila = await cerrarCon([{ inicio: hace(60) }], timeEntryId =>
+      prisma.timeEntryBreak.updateMany({ where: { timeEntryId }, data: { endTime: fin } }),
+    )
+    expect(fila.breaks[0].endTime).toEqual(fin)
+    expect({ descanso: fila.breakMinutes, horas: Number(fila.totalHours) }).toEqual({ descanso: 30, horas: 7.5 })
+  })
+
+  it('un descanso que empieza después de la salida termina en su propio inicio, nunca antes', async () => {
+    const inicio = hace(-5)
+    const fila = await cerrarCon([{ inicio }], async () => undefined)
+    expect(fila.breaks[0].endTime).toEqual(inicio)
+    expect({ descanso: fila.breakMinutes, horas: Number(fila.totalHours) }).toEqual({ descanso: 0, horas: 8 })
+  })
+
+  // Codex r2 #3: la entrada de un celular adelantado puede quedar después del inicio de un descanso.
+  it('un descanso que empezó antes de la entrada sólo cuenta desde la entrada', async () => {
+    const fila = await cerrarCon([{ inicio: hace(510), fin: hace(450) }], async () => undefined)
+    expect({ descanso: fila.breakMinutes, horas: Number(fila.totalHours) }).toEqual({ descanso: 30, horas: 7.5 })
+  })
+
+  // Codex r2 #2: antes sumaba a lo más 1,000.
+  it('suma todos los descansos aunque sean más de mil', async () => {
+    const muchos = Array.from({ length: 1200 }, (_, i) => ({ inicio: hace(480 - i * 0.3), fin: hace(480 - i * 0.3 - 0.2) }))
+    const fila = await cerrarCon([], timeEntryId =>
+      prisma.timeEntryBreak.createMany({ data: muchos.map(m => ({ timeEntryId, startTime: m.inicio, endTime: m.fin })) }),
+    )
+    expect({ descanso: fila.breakMinutes, horas: Number(fila.totalHours) }).toEqual({ descanso: 240, horas: 4 })
+  })
+
+  it('un turno de más de 999.99 h se cierra con ese tope (Decimal(5,2)), no truena', async () => {
+    const entrada = await prisma.timeEntry.create({ data: { staffId, venueId, clockInTime: hace(50 * 24 * 60), status: 'CLOCKED_IN' } })
+    expect(await (job as any).clockOutEntry(entrada, 'prueba')).toBe(true)
+    expect(Number((await prisma.timeEntry.findUniqueOrThrow({ where: { id: entrada.id } })).totalHours)).toBe(999.99)
+  })
+})
+
+// Codex r2 #1: la TPV terminaba el descanso antes de saber si ella cerraba el turno.
+describe('la salida de la TPV', () => {
+  const salida = () =>
+    salirTpv({
+      venueId,
+      staffId,
+      pin: PIN,
+      checkOutPhotoUrl: 'https://fotos/salida.jpg',
+      depositPhotoUrl: 'https://fotos/deposito.jpg',
+      skipReason: 'sin depósito',
+      latitude: 19.4,
+      longitude: -99.1,
+      accuracy: 5,
+    })
+
+  it('si el cierre automático gana, no toca el descanso: conserva la hora de la salida guardada', async () => {
+    const { entrada } = await checadaEnDescanso()
+    await conFilaSostenida('time_entries', entrada.id, async (s, iniciar) => {
+      const cierre = iniciar((job as any).clockOutEntry(entrada, 'prueba') as Promise<boolean>)
+      const cerrando = await esperarBloqueado(prisma, { bloqueadoPor: [s.pid], consulta: /time_entries/ })
+      expect(cerrando).not.toBeNull()
+      const tpv = iniciar(salida())
+      expect(
+        await esperarBloqueado(prisma, { bloqueadoPor: [s.pid, cerrando!.pid], consulta: /time_entries/, excepto: [cerrando!.pid] }),
+      ).not.toBeNull()
+      await s.soltar()
+      const [rCierre, rTpv] = await aTiempo(Promise.allSettled([cierre, tpv]), 20_000, 'las dos terminan')
+      expect(rCierre).toEqual({ status: 'fulfilled', value: true })
+      expect((rTpv as PromiseRejectedResult).reason).toBeInstanceOf(BadRequestError)
+    })
+    const fila = await prisma.timeEntry.findUniqueOrThrow({ where: { id: entrada.id }, include: { breaks: true } })
+    expect(fila).toMatchObject({ status: 'CLOCKED_OUT', autoClockOut: true, depositPhotoUrl: null })
+    expect(fila.breaks[0].endTime).toEqual(fila.clockOutTime)
+  })
+
+  // Codex r3 #1: la salida de A espera el candado y, mientras, A se cierra y la persona ya entró otra vez.
+  it('si mientras espera se cerró ese turno y empezó otro, no cierra el nuevo ni le pone sus fotos', async () => {
+    const { entrada: a } = await checadaEnDescanso()
+    let soltar: () => void = () => undefined
+    const puede = new Promise<void>(r => (soltar = r))
+    let avisar: (x: { pid: number; b: string }) => void = () => undefined
+    const listo = new Promise<{ pid: number; b: string }>(r => (avisar = r))
+    const otra = prisma.$transaction(
+      async tx => {
+        await tomarCandadoDeEntrada(tx, staffId)
+        const [{ pid }] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`
+        await tx.timeEntry.update({ where: { id: a.id }, data: { clockOutTime: new Date(), status: 'CLOCKED_OUT', autoClockOut: true } })
+        const b = await tx.timeEntry.create({ data: { staffId, venueId, clockInTime: new Date(), status: 'CLOCKED_IN' } })
+        avisar({ pid: Number(pid), b: b.id })
+        await puede
+      },
+      { timeout: 30_000 },
+    )
+    const { pid, b } = await aTiempo(listo, 10_000, 'la otra entrada')
+    const tpv = salida()
+    tpv.catch(() => undefined)
+    try {
+      expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /advisory/ })).not.toBeNull()
+    } finally {
+      soltar()
+      await otra
+    }
+    await expect(tpv).rejects.toBeInstanceOf(BadRequestError)
+    expect(await prisma.timeEntry.findUniqueOrThrow({ where: { id: b } })).toMatchObject({
+      status: 'CLOCKED_IN',
+      clockOutTime: null,
+      checkOutPhotoUrl: null,
+      depositPhotoUrl: null,
+    })
+  })
+
+  // Codex r3 #3: la evidencia de la salida de hoy no se anota en la «salida olvidada» de ayer.
+  it('si el cierre automático gana, sus fotos no se anotan en una salida olvidada de otro día', async () => {
+    const ayer = await prisma.timeEntry.create({
+      data: {
+        staffId,
+        venueId,
+        clockInTime: new Date(Date.now() - 30 * 3600_000),
+        clockOutTime: new Date(Date.now() - 22 * 3600_000),
+        status: 'CLOCKED_OUT',
+        autoClockOut: true,
+        salidaOlvidada: true,
+      },
+    })
+    const { entrada } = await checadaEnDescanso()
+    await conFilaSostenida('time_entries', entrada.id, async (s, iniciar) => {
+      const cierre = iniciar((job as any).clockOutEntry(entrada, 'prueba') as Promise<boolean>)
+      const cerrando = await esperarBloqueado(prisma, { bloqueadoPor: [s.pid], consulta: /time_entries/ })
+      const tpv = iniciar(salida())
+      await esperarBloqueado(prisma, { bloqueadoPor: [s.pid, cerrando!.pid], consulta: /time_entries/, excepto: [cerrando!.pid] })
+      await s.soltar()
+      const [, rTpv] = await aTiempo(Promise.allSettled([cierre, tpv]), 20_000, 'las dos terminan')
+      expect((rTpv as PromiseRejectedResult).reason).toMatchObject({ message: 'El empleado no tiene entrada registrada' })
+    })
+    expect(await prisma.timeEntry.findUniqueOrThrow({ where: { id: ayer.id } })).toMatchObject({ notes: null, depositPhotoUrl: null })
+  })
+
+  it('sin nadie más: termina el descanso con la salida y guarda foto, depósito, motivo y ubicación, como siempre', async () => {
+    const { entrada } = await checadaEnDescanso()
+    const r = await salida()
+    expect(r).toMatchObject({
+      id: entrada.id,
+      status: 'CLOCKED_OUT',
+      autoClockOut: false,
+      breakMinutes: 60,
+      checkOutPhotoUrl: 'https://fotos/salida.jpg',
+      depositPhotoUrl: 'https://fotos/deposito.jpg',
+      checkoutSkipReason: 'sin depósito',
+      staff: { firstName: 'Ana', lastName: 'Descanso' },
+    })
+    expect(Number(r.totalHours)).toBe(2)
+    expect(Number(r.clockOutLatitude)).toBeCloseTo(19.4)
+    expect(r.breaks[0].endTime).toEqual(r.clockOutTime)
   })
 })
 

@@ -6,7 +6,10 @@ import prisma from '@/utils/prismaClient'
 import * as refundService from '@/services/dashboard/refund.dashboard.service'
 import { getTransactionDetail, getTransactions } from '@/services/mobile/transaction.mobile.service'
 
-jest.mock('@/services/dashboard/refund.dashboard.service', () => ({ listRefundsForPayment: jest.fn() }))
+jest.mock('@/services/dashboard/refund.dashboard.service', () => ({
+  listRefundsForPayment: jest.fn(),
+  devueltoParaElDetalle: jest.fn(async () => new Map()),
+}))
 
 const prismaMock = prisma as any
 const cobro = (over: Record<string, unknown> = {}) => ({
@@ -59,8 +62,19 @@ it.each(casos)('🔴 lista y detalle nombran igual: %s', async (_, datos, nombre
   expect(await getTransactionDetail('venue_1', 'pay_1')).toMatchObject({ method: pago.method, tenderLabel: nombre })
 })
 
+it('🔴 hz:801a9cf9:D6: el reembolso de un pedido de app se llama como su venta, no «Otro»', async () => {
+  const pago = cobro({ type: 'REFUND', amount: -99, source: 'DELIVERY_PLATFORM', processorData: { originalPaymentId: 'pay_0' } })
+  prismaMock.$transaction.mockResolvedValue([[pago], 1])
+  prismaMock.payment.findFirst.mockResolvedValue(pago)
+  prismaMock.$queryRaw.mockResolvedValue([{ id: 'pay_1', tenderLabel: null, externalSource: 'UBER_EATS', formaDePago: 'Uber Eats' }])
+
+  const esperado = { amount: -99, method: 'OTHER', tenderLabel: 'Uber Eats' }
+  expect((await getTransactions('venue_1', 1, 20)).data[0]).toMatchObject(esperado)
+  expect(await getTransactionDetail('venue_1', 'pay_1')).toMatchObject(esperado)
+})
+
 it('la lista le pide a la base lo que el nombre necesita', async () => {
   prismaMock.$transaction.mockResolvedValue([[], 0])
   await getTransactions('venue_1', 1, 20)
-  expect(prismaMock.payment.findMany.mock.calls[0][0].select).toMatchObject({ tenderLabel: true, externalSource: true })
+  expect(prismaMock.payment.findMany.mock.calls[0][0].select).toMatchObject({ type: true, tenderLabel: true, externalSource: true })
 })

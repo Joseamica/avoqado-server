@@ -1,0 +1,227 @@
+/** hz:801a9cf9:D2 · `refund_order_items`: la vista previa enseña de qué cobro sale cada peso y sólo se confirma eso mismo. */
+import { registerPaymentTools } from '../../../src/mcp/tools/payments'
+import type { McpScope } from '../../../src/mcp/scope'
+import { ConflictError } from '../../../src/errors/AppError'
+
+const mockPreview = jest.fn()
+const mockRefund = jest.fn()
+const mockFindFirst = jest.fn()
+const mockFindUnique = jest.fn()
+const mockAudit = jest.fn()
+const mockAjustes = jest.fn()
+
+jest.mock('@/mcp/guard', () => ({
+  createGuard: () => ({
+    venueFilter: (v: string) => ({ venueId: { in: [v] } }),
+    requirePermission: (perm: string, v: string) => {
+      if (v === 'sin-efectivo' && perm === 'payments:refund-to-cash') throw new Error('Forbidden: missing payments:refund-to-cash')
+    },
+  }),
+}))
+jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...a: unknown[]) => mockAudit(...a) }))
+jest.mock('@/services/dashboard/reembolsoEnVariosCobros.service', () => ({
+  previewRefund: (...a: unknown[]) => mockPreview(...a),
+  refundPayment: (...a: unknown[]) => mockRefund(...a),
+}))
+jest.mock('@/utils/prismaClient', () => ({
+  __esModule: true,
+  default: {
+    payment: { findFirst: (...a: unknown[]) => mockFindFirst(...a), findUnique: (...a: unknown[]) => mockFindUnique(...a) },
+    exchangeCreditLink: { findFirst: async () => null },
+    venueSettings: { findUnique: (...a: unknown[]) => mockAjustes(...a) },
+  },
+}))
+
+let correr: (args: Record<string, unknown>) => Promise<any>
+beforeAll(() => {
+  const server = { tool: jest.fn() }
+  registerPaymentTools(server as never, { staffId: 'dueño' } as unknown as McpScope)
+  const handler = server.tool.mock.calls.find(([nombre]) => nombre === 'refund_order_items')!.at(-1)
+  correr = async args => JSON.parse((await handler({ ...base, ...args })).content[0].text)
+})
+
+const base = {
+  venueId: 'v1',
+  paymentId: 'p1',
+  idempotencyKey: 'llave-mcp-0001',
+  items: [{ orderItemId: 'i1', quantity: 1 }],
+  reason: 'returned_goods',
+}
+const parts = [
+  { paymentId: 'p1', saleCents: 30000, tipCents: 0 },
+  { paymentId: 'p2', saleCents: 50000, tipCents: 0 },
+]
+beforeEach(() => {
+  jest.clearAllMocks()
+  mockFindFirst.mockResolvedValue({ id: 'p1', method: 'CASH', cashMachineRef: null })
+  mockFindUnique.mockResolvedValue(null)
+  mockAjustes.mockResolvedValue(null)
+  mockPreview.mockResolvedValue({
+    totalCents: 80000,
+    tipAvailableCents: 0,
+    tipDefault: false,
+    coveredCents: 0,
+    terminalCards: [],
+    parts: parts.map((p, i) => ({ ...p, method: ['CASH', 'BANK_TRANSFER'][i], label: null, refundToGiftCardBalance: false })),
+  })
+  mockRefund.mockResolvedValue({ refundId: 'r1', originalPaymentId: 'p1', amount: 800, status: 'COMPLETED', refunds: [] })
+})
+
+it('sin confirmar enseña las partes y no escribe', async () => {
+  const r = await correr({})
+  expect(r).toMatchObject({ requiresConfirmation: true, preview: { total: 800, parts } })
+  expect(r.preview.detail.map((d: any) => [d.method, d.amount])).toEqual([
+    ['CASH', 300],
+    ['BANK_TRANSFER', 500],
+  ])
+  expect(mockRefund).not.toHaveBeenCalled()
+})
+
+it('confirmar sin las partes de la vista previa no escribe', async () => {
+  expect(await correr({ confirm: true })).toMatchObject({ needsInput: true, field: 'parts' })
+  expect(mockRefund).not.toHaveBeenCalled()
+})
+
+it('confirmar manda exactamente esas partes, con su llave, y queda en la auditoría', async () => {
+  expect(await correr({ confirm: true, parts, restockOrderItemIds: ['i1'] })).toMatchObject({ ok: true, refund: { amount: 800 } })
+  expect(mockRefund).toHaveBeenCalledWith(
+    expect.objectContaining({
+      parts,
+      idempotencyKey: base.idempotencyKey,
+      restockItemIds: ['i1'],
+      reason: 'RETURNED_GOODS',
+      staffId: 'dueño',
+    }),
+  )
+  expect(mockAudit).toHaveBeenCalledTimes(1)
+})
+
+const tarjeta = (id: string, state: string, cents: number, fits: boolean) => ({
+  paymentId: id,
+  state,
+  saleCents: cents,
+  tipCents: 0,
+  fits,
+  covered: false,
+  last4: '4242',
+  ...(state === 'RETURNED' ? { refundPaymentId: `r-${id}` } : {}),
+})
+const faltaTerminal = (missingCents: number, terminalCards: object[]) => ({
+  totalCents: 70000,
+  coveredCents: 0,
+  missingCents,
+  terminalCards,
+  tipAvailableCents: 0,
+  tipDefault: false,
+  parts: null,
+  reason: 'NEEDS_TERMINAL',
+})
+
+it('🔴 lo que falta se pagó con tarjeta: dice cuánto y manda a abrir UNA sola, aunque quepan dos', async () => {
+  mockPreview.mockResolvedValue(faltaTerminal(30000, [tarjeta('t1', 'OPEN', 40000, true), tarjeta('t2', 'OPEN', 40000, true)]))
+  const r = await correr({})
+  expect(r).toMatchObject({ ok: false, code: 'NEEDS_TERMINAL', useInstead: 'refund_card_on_terminal', openFirst: 't1', missing: 300 })
+  expect(r.error).toContain('$300.00')
+  expect(r.error).toContain('UNA')
+})
+
+it('🔴 si ninguna tarjeta cabe, no manda a la terminal: devolvería de más', async () => {
+  mockPreview.mockResolvedValue(faltaTerminal(10000, []))
+  const r = await correr({})
+  expect(r).toMatchObject({ ok: false, code: 'NEEDS_TERMINAL', missing: 100 })
+  expect(r.useInstead).toBeUndefined()
+  expect(r.error).toContain('Quita productos')
+})
+
+it('🔴 con una tarjeta ya devuelta y otra por abrir, primero pregunta: abrir la segunda devolvería de más', async () => {
+  mockPreview.mockResolvedValue(faltaTerminal(30000, [tarjeta('t1', 'RETURNED', 40000, true), tarjeta('t2', 'OPEN', 40000, true)]))
+  const r = await correr({})
+  expect(r).toMatchObject({ ok: false, code: 'NEEDS_TERMINAL' })
+  expect(r.useInstead).toBeUndefined()
+  expect(r.openFirst).toBeUndefined()
+  expect(r.error).toMatch(/pregunta si fue por estos productos\. Si sí, .*r-t1.*no abras otra tarjeta.* Si no, abre UNA/)
+})
+
+it('🔴 lo ya devuelto que no cabe: con partes, «NO confirmes»; sin partes, que lo descuente', async () => {
+  const vista = await mockPreview()
+  mockPreview.mockResolvedValue({ ...vista, terminalCards: [tarjeta('t1', 'RETURNED', 80000, false)] })
+  const r = await correr({})
+  expect(r.requiresConfirmation).toBe(true)
+  expect(r.message).toContain('Si sí, NO confirmes')
+  expect(r.message).not.toContain('`covers`')
+
+  mockPreview.mockResolvedValue(faltaTerminal(80000, [tarjeta('t1', 'RETURNED', 50000, false)]))
+  expect((await correr({})).error).toMatch(/descuéntalo.* Si no, quita productos/)
+})
+
+it('un `covers` que no se usó se dice con su razón, sin tapar lo que ya quedó registrado', async () => {
+  const vista = await mockPreview()
+  mockPreview.mockResolvedValue({ ...vista, terminalCards: [tarjeta('t1', 'RETURNED', 80000, false)] })
+  expect(await correr({ covers: ['r-t1'] })).toMatchObject({
+    ok: false,
+    code: 'COVERS_DO_NOT_FIT',
+    error: expect.stringContaining('descuéntalo'),
+  })
+  const ajeno = await correr({ covers: ['t1'] })
+  expect(ajeno).toMatchObject({ ok: false, code: 'COVERS_UNKNOWN', error: expect.stringContaining('refundPaymentId') })
+  expect(ajeno.error).not.toContain('ya quedó registrado')
+
+  mockPreview.mockResolvedValue({ ...faltaTerminal(0, []), reason: 'ALL_RETURNED' })
+  expect(await correr({ covers: ['r-t1'] })).toMatchObject({ code: 'ALL_RETURNED' })
+  mockFindUnique.mockResolvedValue({ id: 'r1' })
+  expect(await correr({ covers: ['r-t1'] })).toMatchObject({ alreadyRecorded: true })
+})
+
+it('un `covers` repetido cuenta una vez, en la vista previa y al confirmar', async () => {
+  const vista = await mockPreview()
+  mockPreview.mockResolvedValue({ ...vista, terminalCards: [{ ...tarjeta('t1', 'RETURNED', 50000, true), covered: true }] })
+  await correr({ covers: ['r-t1', 'r-t1'] })
+  expect(mockPreview).toHaveBeenLastCalledWith(expect.objectContaining({ covers: ['r-t1'] }))
+  await correr({ confirm: true, parts, covers: ['r-t1', 'r-t1'] })
+  expect(mockRefund).toHaveBeenCalledWith(expect.objectContaining({ covers: ['r-t1'] }))
+})
+
+it('🔴 si la terminal ya devolvió algo de la cuenta, lo enseña en pesos y pide preguntar; sólo entonces viaja en `covers`', async () => {
+  const vista = await mockPreview()
+  const devuelta = {
+    paymentId: 'p2',
+    state: 'RETURNED',
+    saleCents: 50000,
+    tipCents: 5000,
+    fits: true,
+    refundPaymentId: 'r2',
+    last4: '4242',
+  }
+  mockPreview.mockResolvedValue({ ...vista, terminalCards: [{ ...devuelta, covered: false }] })
+  const r = await correr({})
+  expect(r.preview.terminalCards).toEqual([expect.objectContaining({ refundPaymentId: 'r2', amount: 550, covered: false })])
+  expect(r.message).toContain('pregunta si fue por estos productos')
+
+  mockPreview.mockResolvedValue({ ...vista, coveredCents: 50000, terminalCards: [{ ...devuelta, covered: true }] })
+  const conSi = await correr({ covers: ['r2'] })
+  expect(mockPreview).toHaveBeenLastCalledWith(expect.objectContaining({ covers: ['r2'] }))
+  expect(conSi.preview.alreadyReturnedOnTerminal).toBe(500)
+  expect(conSi.message).not.toContain('OJO')
+
+  await correr({ confirm: true, parts, covers: ['r2'] })
+  expect(mockRefund).toHaveBeenCalledWith(expect.objectContaining({ covers: ['r2'], parts }))
+})
+
+it('🔴 con la llave ya usada, la vista previa no vuelve a anunciar la devolución', async () => {
+  mockFindUnique.mockResolvedValue({ id: 'r1' })
+  expect(await correr({})).toMatchObject({ ok: false, alreadyRecorded: true })
+})
+
+it('una parte de la máquina de efectivo pide el permiso de sacar efectivo', async () => {
+  mockFindFirst.mockResolvedValue({ id: 'p1', method: 'CASH', cashMachineRef: 'QP-1' })
+  expect(await correr({ venueId: 'sin-efectivo', confirm: true, parts })).toMatchObject({
+    ok: false,
+    error: expect.stringContaining('refund-to-cash'),
+  })
+  expect(mockRefund).not.toHaveBeenCalled()
+})
+
+it('el rechazo del servicio viaja con su código', async () => {
+  mockRefund.mockRejectedValue(new ConflictError('Lo que queda por devolver cambió.', 'REFUND_SPLIT_CHANGED'))
+  expect(await correr({ confirm: true, parts })).toMatchObject({ ok: false, code: 'REFUND_SPLIT_CHANGED' })
+})

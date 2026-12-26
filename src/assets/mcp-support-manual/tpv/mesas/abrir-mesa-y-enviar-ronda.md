@@ -11,7 +11,7 @@ featureCode: TABLE_SERVICE
 gateKind: FEATURE
 versionMin: 2.9.1
 sourceRepo: avoqado-tpv
-sourceRef: 29d612cc09fd1f27d399c9a201c22e5553b867f3
+sourceRef: 66d51017b94826619a2ab75f32d11153e80c789d
 keywords:
   - mi ronda quedó en otra cuenta
   - abrir mesa
@@ -42,6 +42,8 @@ keywords:
   - un producto no sale en el menú de la mesa
   - la cuenta se cerró sola
   - volver a mesas
+  - cambié un precio y la mesa sigue abierta
+  - bajó de precio
 ---
 
 ## Antes de empezar
@@ -66,6 +68,7 @@ En versiones anteriores a la 2.25.1: ajusta los *Comensales* y toca *Abrir mesa 
 - En *Sin mesa* un lugar dice «2 cuentas»: dos aparatos abrieron una cuenta ahí al mismo tiempo. Tócalo y elige la tuya por su nombre. Si una quedó en $0.00 y sin productos, cancélala desde *Más acciones*.
 - «La cuenta cambió en otro aparato y ya se actualizó. Revísala y envía otra vez.»: primero busca tus productos en las rondas de la cuenta. Si ya están, la ronda sí llegó: no la envíes otra vez. Si no están, toca *Enviar ronda*.
 - «No se pudo cargar la cuenta — puede que ya tenga productos.»: toca *Reintentar* antes de agregar productos.
+- Cambiaron un precio en el panel con la mesa abierta: lo que ya enviaste no cambia. Lo que estaba sin enviar, o guardado sin internet, se cobra al más bajo de los dos precios: el que mostraba la terminal o el nuevo. Si sale «… bajó de precio: ahora cuesta $….», la cuenta ya quedó con ese precio. En versiones anteriores de la terminal se cobra el precio nuevo: actualízala.
 - Un producto no sale en el menú ni al buscarlo: en el panel lo apagaron o pausaron su categoría. Lo que ya está en una cuenta se cobra igual.
 - «… ya no está disponible: se quitó de la ronda.»: el negocio apagó ese producto en el menú mientras armabas la ronda. Lo demás sigue en *Por enviar*; ofrécele otra cosa al cliente.
 - «Esta cuenta ya está cobrada.», «Esta cuenta se canceló.» o «Esta cuenta se juntó con otra.», con *Volver a Mesas*: la cerraron desde otro aparato y ya no se le agrega nada. Si se juntó, sigue en la otra mesa. En versiones anteriores la cuenta parece abierta hasta que intentas cobrarla o enviar algo.

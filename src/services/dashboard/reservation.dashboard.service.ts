@@ -2753,6 +2753,14 @@ async function rescheduleAppointmentWithHold(args: {
     })
     if (!original || original.venueId !== venueId) throw new NotFoundError('Reservacion no encontrada')
 
+    // hz:dfe25992:D31: el navegador puede mandar dos veces la misma confirmación si se cae la conexión. Si ESTE apartado ya la movió, es
+    // «listo» con la reserva de hoy, como al repetir un cambio de clase: no guarda, no avisa y no toca otro apartado. Que ya esté a esa
+    // hora no basta para decirlo: pudo moverla otra pestaña o RECEPCIÓN, con otro servicio. Ni es «listo» si ya la cancelaron o la marcaron.
+    const mismaHora = original.startsAt.getTime() === newStartsAt.getTime()
+    const { confirmationCode, status, startsAt, endsAt } = original
+    const viva = status === 'PENDING' || status === 'CONFIRMED'
+    if (viva && mismaHora && original.changeRequestKey === holdId) return { comoEsta: { confirmationCode, status, startsAt, endsAt } }
+
     const lockedHold = await lockAndValidateRescheduleAppointmentHold(tx, {
       venueId,
       holdId,
@@ -2760,6 +2768,13 @@ async function rescheduleAppointmentWithHold(args: {
       requestedStartsAt: newStartsAt,
       settings,
     })
+
+    // Apartó otra vez la hora que ya tiene (se perdió la respuesta y lo repitió): no hay nada que mover ni que volver a avisar.
+    if (mismaHora) {
+      await tx.slotHold.deleteMany({ where: { venueId, heldForReservationId: reservation.id } })
+      await tx.reservation.update({ where: { id: reservation.id }, data: { changeRequestKey: holdId } })
+      return { comoEsta: { confirmationCode, status, startsAt, endsAt } }
+    }
 
     if (isStaffAware(settings)) {
       if (!lockedHold.staffId) {
@@ -2865,6 +2880,7 @@ async function rescheduleAppointmentWithHold(args: {
         endsAt: lockedHold.endsAt,
         blockedEndsAt: rescheduledBlockedEndsAt,
         duration: reservation.duration,
+        changeRequestKey: holdId,
       },
       include: RESERVATION_INCLUDE,
     })
@@ -2894,6 +2910,8 @@ async function rescheduleAppointmentWithHold(args: {
 
     return { reservation, original, updated, pushRowIds }
   })
+
+  if (result.comoEsta) return result.comoEsta
 
   if (result.pushRowIds.length > 0) {
     publishPushNotification(result.pushRowIds).catch(err =>

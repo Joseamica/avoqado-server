@@ -5,9 +5,9 @@ import prisma from '../utils/prismaClient'
 import logger from '../config/logger'
 import { conNegocio } from '../services/demo/candadoDemo'
 import { TimeEntryStatus } from '@prisma/client'
-import { Decimal } from '@prisma/client/runtime/library'
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
 import { scheduleJob } from '../observability/jobContext'
+import { cerrarEntrada, EntradaPorCerrar } from '../services/mobile/time-entry.mobile.service'
 import { cerrarSalidasOlvidadasPendientes } from '../services/shared/salidaOlvidada'
 
 /**
@@ -168,14 +168,13 @@ export class AutoClockOutJob {
               staff: {
                 select: { firstName: true, lastName: true },
               },
-              breaks: true,
             },
           })
 
           for (const entry of openEntries) {
             try {
               // Sólo cuenta lo que este job cerró: una salida real que llegó mientras corría no es suya.
-              if (!(await this.clockOutEntry(entry, `Hora de cierre programada (${configuredTime})`, timezone))) continue
+              if (!(await this.clockOutEntry(entry, `Hora de cierre programada (${configuredTime})`))) continue
               count++
 
               logger.info(`Auto clock-out (fixed time): ${entry.staff.firstName} ${entry.staff.lastName}`, {
@@ -235,7 +234,6 @@ export class AutoClockOutJob {
 
       for (const settings of venuesWithMaxDuration) {
         try {
-          const timezone = settings.venue.timezone || 'America/Mexico_City'
           const maxHours = settings.maxShiftDurationHours
 
           // Calculate the cutoff time (now - maxHours)
@@ -257,13 +255,12 @@ export class AutoClockOutJob {
               staff: {
                 select: { firstName: true, lastName: true },
               },
-              breaks: true,
             },
           })
 
           for (const entry of overdueEntries) {
             try {
-              if (!(await this.clockOutEntry(entry, `Turno excedió ${maxHours} horas`, timezone))) continue
+              if (!(await this.clockOutEntry(entry, `Turno excedió ${maxHours} horas`))) continue
               count++
 
               logger.info(`Auto clock-out (max duration): ${entry.staff.firstName} ${entry.staff.lastName}`, {
@@ -331,54 +328,15 @@ export class AutoClockOutJob {
   /**
    * Clock out a time entry and calculate hours worked. Returns whether THIS job closed it (false: another exit already did).
    */
-  private async clockOutEntry(
-    entry: {
-      id: string
-      clockInTime: Date
-      breaks: { id: string; startTime: Date; endTime: Date | null }[]
-    },
-    reason: string,
-    _timezone?: string, // Reserved for future timezone-aware calculations
-  ): Promise<boolean> {
-    const now = new Date()
-
-    // Calculate break minutes (only completed breaks)
-    const breakMinutes = entry.breaks.reduce((total, b) => {
-      if (b.endTime) {
-        const breakDuration = (b.endTime.getTime() - b.startTime.getTime()) / (1000 * 60)
-        return total + breakDuration
-      }
-      return total
-    }, 0)
-
-    // Calculate total hours worked (clock out - clock in - breaks)
-    const totalMinutes = (now.getTime() - entry.clockInTime.getTime()) / (1000 * 60) - breakMinutes
-    const totalHours = new Decimal(Math.max(0, totalMinutes / 60)).toDecimalPlaces(2)
-
-    const openBreak = entry.breaks.find(b => !b.endTime)
-
-    // Una sola transacción: sólo cierra si la entrada sigue abierta (una salida real que llegó
-    // mientras el job corría no se pisa) y, sólo entonces, cierra el descanso abierto con el mismo `now`.
+  private async clockOutEntry(entry: EntradaPorCerrar, reason: string): Promise<boolean> {
+    // hz:47a60776:D1: el mismo cierre del POS. Primero toma la checada (una salida real que llegó mientras el job corría no se pisa) y las
+    // horas salen de los descansos como quedaron, no de los que se leyeron: el abierto termina con la salida y no se paga.
     const closed = await prisma.$transaction(async tx => {
-      const { count } = await tx.timeEntry.updateMany({
-        where: { id: entry.id, clockOutTime: null },
-        data: {
-          clockOutTime: now,
-          status: TimeEntryStatus.CLOCKED_OUT,
-          totalHours,
-          breakMinutes: Math.round(breakMinutes),
-          autoClockOut: true,
-          autoClockOutNote: `[Sistema] Salida automática: ${reason}`,
-        },
+      if (!(await cerrarEntrada(tx, entry, { clockOutTime: new Date() }))) return false
+      await tx.timeEntry.update({
+        where: { id: entry.id },
+        data: { autoClockOut: true, autoClockOutNote: `[Sistema] Salida automática: ${reason}` },
       })
-      if (count !== 1) return false
-      // Sólo si sigue abierto: si la persona lo terminó entre la lectura y aquí, conserva su hora real (hz:4c64c58b:D2).
-      if (openBreak) {
-        await tx.timeEntryBreak.updateMany({
-          where: { id: openBreak.id, endTime: null },
-          data: { endTime: now },
-        })
-      }
       return true
     })
 

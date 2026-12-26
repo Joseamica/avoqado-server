@@ -1,0 +1,224 @@
+{
+  "pagina": "dashboard/sucursal/poner-logo-en-el-ticket",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f",
+  "version": "main",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/settings.json",
+      "linea": 15,
+      "cita": "\"venueInfo\": \"Información de la sucursal\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Venue/VenueEditLayout.tsx",
+      "linea": 149,
+      "cita": "{ to: `${fullBasePath}/settings/local/contact-images`, label: t('edit.nav.contactImages', { defaultValue: 'Contacto e Imágenes' }) },"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Venue/Edit/ContactImages.tsx",
+      "linea": 819,
+      "cita": "<FormLabel>{t('edit.labels.logo', { defaultValue: 'Logo' })}</FormLabel>"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/venue.json",
+      "linea": 168,
+      "cita": "\"logo\": \"Logotipo\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Venue/Edit/ContactImages.tsx",
+      "linea": 830,
+      "cita": "{logoOcupado ? t('edit.actions.saving', { defaultValue: 'Guardando…' }) : tCommon('remove', { defaultValue: 'Quitar' })}"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/venue.json",
+      "linea": 624,
+      "cita": "\"confirm\": \"Eliminar logo\""
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/venue.json",
+      "linea": 614,
+      "cita": "\"saveLogo\": \"Guardar logo\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Venue/Edit/ContactImages.tsx",
+      "linea": 206,
+      "cita": "title: t('edit.toast.logoSavedTitle', { defaultValue: 'Logo guardado' }),"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/venue.json",
+      "linea": 635,
+      "cita": "\"logoSavedTitle\": \"Logo guardado\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/settings.json",
+      "linea": 28,
+      "cita": "\"receiptLayout\": \"Diseño del ticket\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Settings/ReceiptLayout.tsx",
+      "linea": 217,
+      "cita": "<ReceiptPaper lines={preview.data?.lines ?? []} width={48} stale={preview.isFetching} className=\"max-w-full\" />"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Settings/components/receipt-layout/ReceiptPaper.tsx",
+      "linea": 109,
+      "cita": "data-testid=\"paper-logo-placeholder\""
+    },
+    {
+      "paso": 5,
+      "archivo": "src/pages/Settings/ReceiptLayout.tsx",
+      "linea": 129,
+      "cita": "{canManage ? t('page.design') : t('page.view')}"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/receiptLayout.json",
+      "linea": 10,
+      "cita": "\"design\": \"Diseñar\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/pages/Settings/components/receipt-layout/ReceiptDesignerModal.tsx",
+      "linea": 225,
+      "cita": "{t('designer.addBlock')}"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/receiptLayout.json",
+      "linea": 69,
+      "cita": "\"addBlock\": \"Agregar bloque\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/pages/Settings/components/receipt-layout/BlockList.tsx",
+      "linea": 97,
+      "cita": "label={t('actions.moveUp')}"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/receiptLayout.json",
+      "linea": 103,
+      "cita": "\"moveUp\": \"Subir\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/pages/Settings/components/receipt-layout/ReceiptDesignerModal.tsx",
+      "linea": 348,
+      "cita": "{guardar.isPending ? t('designer.saving') : t('designer.save')}"
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/receiptLayout.json",
+      "linea": 74,
+      "cita": "\"save\": \"Guardar\","
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "venues:edit-info",
+      "archivo": "src/pages/Venue/Edit/ContactImages.tsx",
+      "linea": 154
+    },
+    {
+      "permiso": "receipt-layout:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 997
+    },
+    {
+      "permiso": "receipt-layout:read",
+      "archivo": "avoqado-server/src/routes/dashboard/receiptLayout.routes.ts",
+      "linea": 25
+    },
+    {
+      "permiso": "receipt-layout:manage",
+      "archivo": "src/pages/Settings/ReceiptLayout.tsx",
+      "linea": 51
+    },
+    {
+      "permiso": "receipt-layout:manage",
+      "archivo": "avoqado-server/src/routes/dashboard/receiptLayout.routes.ts",
+      "linea": 26
+    }
+  ],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "Antes: diseñar el ticket es de administrador y dueño, no de gerente",
+      "archivo": "avoqado-server/src/lib/permissions.ts",
+      "linea": 1277
+    },
+    {
+      "ruta": "Paso 4: el diseño de Avoqado trae el logo",
+      "archivo": "avoqado-server/src/services/shared/receiptLayout/templates.ts",
+      "linea": 29
+    },
+    {
+      "ruta": "Paso 4: sin logo guardado, la muestra no lo pinta",
+      "archivo": "avoqado-server/src/services/shared/receiptLayout/blocks/header.ts",
+      "linea": 16
+    },
+    {
+      "ruta": "Problema: la caja baja el logo por su dirección",
+      "archivo": "avoqado-server/src/services/dashboard/receiptLayout/devicePayload.service.ts",
+      "linea": 88
+    },
+    {
+      "ruta": "Problema: «Logo casi invisible»",
+      "archivo": "src/pages/Venue/Edit/ContactImages.tsx",
+      "linea": 435
+    },
+    {
+      "ruta": "Problema: «Logo muy oscuro»",
+      "archivo": "src/pages/Venue/Edit/ContactImages.tsx",
+      "linea": 442
+    },
+    {
+      "ruta": "Problema: Tamaño del bloque Logo",
+      "archivo": "src/pages/Settings/components/receipt-layout/BlockEditor.tsx",
+      "linea": 100
+    },
+    {
+      "ruta": "Problema: quitar el bloque con la ✕",
+      "archivo": "src/pages/Settings/components/receipt-layout/BlockList.tsx",
+      "linea": 114
+    },
+    {
+      "ruta": "Problema: la terminal sólo toma los textos del diseño",
+      "archivo": "src/locales/es/receiptLayout.json",
+      "linea": 30
+    },
+    {
+      "ruta": "Problema: Ver el diseño",
+      "archivo": "src/locales/es/receiptLayout.json",
+      "linea": 11
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "NO PROBADO EN NAVEGADOR",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 6,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

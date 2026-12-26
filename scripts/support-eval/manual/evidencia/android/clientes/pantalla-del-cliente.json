@@ -252,6 +252,31 @@
       "ruta": "Problema: «No se pudo imprimir. Tu recibo está en tu celular»",
       "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskContent.kt",
       "linea": 333
+    },
+    {
+      "ruta": "Desde la 2.25.88 (hz:736a17d8): Las estrellas salen ya pagado, en el «Gracias» de la pantalla del cliente",
+      "archivo": "app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayScreen.kt",
+      "linea": 1334
+    },
+    {
+      "ruta": "Desde la 2.25.88 (hz:736a17d8): Con 1 a 3 se pregunta qué mejorar",
+      "archivo": "app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayScreen.kt",
+      "linea": 1335
+    },
+    {
+      "ruta": "Desde la 2.25.88 (hz:736a17d8): Con 5 y liga, a Google",
+      "archivo": "app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayScreen.kt",
+      "linea": 1336
+    },
+    {
+      "ruta": "Desde la 2.25.88 (hz:736a17d8): Sin pantalla del cliente no se piden estrellas",
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/presentation/SetupWizardViewModel.kt",
+      "linea": 24
+    },
+    {
+      "ruta": "Desde la 2.25.88 (hz:736a17d8): Sin internet no hay ticket que calificar",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 2335
     }
   ],
   "aparato": {

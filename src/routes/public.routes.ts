@@ -47,6 +47,7 @@ import { getPlatformUnsubscribePage, postPlatformUnsubscribe } from '../controll
 import { getPublicPrivacyNotice } from '../controllers/public/privacyNotice.public.controller'
 import { assignSerialsPublicSchema, rejectSpeiSchema } from '../schemas/public/tpvOrder.public.schema'
 import { validateRequest } from '../middlewares/validation'
+import { receiptReviewSchema } from '../schemas/public/receiptReview.schema'
 import {
   limiteContactoPorCorreo,
   limiteContactoPorIp,
@@ -296,9 +297,17 @@ router.post('/receipt/:accessKey/cfdi/whatsapp', cfdiLimit, cfdiPerKeyLimit, sen
 router.get('/receipt/:accessKey/cfdi/download', readLimit, downloadCfdiZipController)
 
 // Receipt Review routes
-router.post('/receipt/:accessKey/review', submitReviewFromReceipt)
-router.get('/receipt/:accessKey/review/status', checkReviewStatus)
-router.get('/receipt/:accessKey/review', getReviewForReceipt)
+// Tope por TICKET y no por persona: las terminales de un negocio, y sus clientes en el WiFi del local, salen por la misma IP.
+const calificacionLimit = rateLimit({
+  windowMs: 60_000,
+  max: 30,
+  keyGenerator: req => (req.params as any).accessKey ?? porVisitante(req),
+  standardHeaders: true,
+  legacyHeaders: false,
+})
+router.post('/receipt/:accessKey/review', calificacionLimit, validateRequest(receiptReviewSchema), submitReviewFromReceipt)
+router.get('/receipt/:accessKey/review/status', calificacionLimit, checkReviewStatus)
+router.get('/receipt/:accessKey/review', calificacionLimit, getReviewForReceipt)
 
 // ---- Public Reservation / Booking Routes (unauthenticated) ----
 

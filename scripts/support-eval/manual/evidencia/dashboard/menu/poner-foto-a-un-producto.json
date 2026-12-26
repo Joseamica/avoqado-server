@@ -1,0 +1,177 @@
+{
+  "pagina": "dashboard/menu/poner-foto-a-un-producto",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f",
+  "version": "main",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 1202,
+      "cita": "title: term('menu'),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 347,
+      "cita": "title: t('menu:menumaker.nav.products'),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Menu/Products/Products.tsx",
+      "linea": 1319,
+      "cita": "onRowClick={modoAgrupar ? tocarFila : abrirProducto}"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
+      "linea": 1961,
+      "cita": "<SectionHeader icon={ImagePlus} title={t('wizard.step1.imageUrl')} />"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 758,
+      "cita": "\"imageUrl\": \"Imagen del Producto\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
+      "linea": 2068,
+      "cita": "<p className=\"text-xs text-primary mt-1\">{t('wizard.step1.browseFile')}</p>"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 765,
+      "cita": "\"browseFile\": \"Examinar Archivo\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
+      "linea": 1991,
+      "cita": "{t('wizard.step1.confirm')}"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 767,
+      "cita": "\"confirm\": \"Confirmar\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
+      "linea": 1999,
+      "cita": "src={imageUrl || step1Form.watch('imageUrl')}"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
+      "linea": 1688,
+      "cita": "{mode === 'edit' ? tCommon('save') : t('wizard.finish')}"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
+      "linea": 1424,
+      "cita": "title: tMenu('products.detail.toasts.saved'),"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 686,
+      "cita": "\"saved\": \"Producto guardado\","
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "menu:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 215
+    },
+    {
+      "permiso": "menu:update",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 8140
+    }
+  ],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "Antes: mínimo 320 × 320",
+      "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
+      "linea": 402
+    },
+    {
+      "ruta": "Caso: producto nuevo se guarda con Finalizar",
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 731
+    },
+    {
+      "ruta": "Caso: Sustituir",
+      "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
+      "linea": 2023
+    },
+    {
+      "ruta": "Caso: texto Sustituir",
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 768
+    },
+    {
+      "ruta": "Caso: Datos compartidos de las variantes",
+      "archivo": "src/locales/es/variants.json",
+      "linea": 138
+    },
+    {
+      "ruta": "Caso: Guardar cambios de Datos compartidos",
+      "archivo": "src/pages/Menu/Products/components/GroupParentForm.tsx",
+      "linea": 405
+    },
+    {
+      "ruta": "Caso: texto Guardar cambios",
+      "archivo": "src/locales/es/variants.json",
+      "linea": 146
+    },
+    {
+      "ruta": "Caso: Cambiar foto de una variante",
+      "archivo": "src/pages/Menu/Products/components/VariantRowActions.tsx",
+      "linea": 119
+    },
+    {
+      "ruta": "Caso: texto Cambiar foto",
+      "archivo": "src/locales/es/variants.json",
+      "linea": 238
+    },
+    {
+      "ruta": "Problema: «La imagen es muy pequeña»",
+      "archivo": "src/locales/es/common.json",
+      "linea": 733
+    },
+    {
+      "ruta": "Problema: «No se pudo subir la imagen»",
+      "archivo": "src/locales/es/common.json",
+      "linea": 735
+    },
+    {
+      "ruta": "Problema: sin permiso, el SERVIDOR no guarda",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 8140
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "NO PROBADO EN NAVEGADOR",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 6,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}
