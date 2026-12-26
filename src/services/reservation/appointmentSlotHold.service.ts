@@ -24,6 +24,7 @@ import {
   resolveCanonicalAppointmentDuration,
 } from '@/services/reservation/resolveAppointmentWindow'
 import { resolveModifierSelections, type ModifierSelectionInput } from '@/services/reservation/resolveModifierSelections'
+import { quedaLugar, salonAlCambiar, sinMesa } from '@/services/reservation/salonDeMesas'
 import { enforceBookingWindow } from '@/services/reservation/bookingWindow.service'
 import { rechazarCambioSiEmpezo } from '@/services/reservation/preguntaDelAnticipo'
 import { withSerializableRetry } from '@/utils/serializableRetry'
@@ -382,7 +383,7 @@ export async function mintRescheduleAppointmentHold(input: MintRescheduleAppoint
     })
     const venue = await tx.venue.findUnique({
       where: { id: input.venueId },
-      select: { timezone: true },
+      select: { type: true, timezone: true },
     })
     if (!venue) throw new NotFoundError('Negocio no encontrado')
     const checkedAt = (input.clock ?? (() => new Date()))()
@@ -446,10 +447,18 @@ export async function mintRescheduleAppointmentHold(input: MintRescheduleAppoint
       }
     }
 
+    // hz:dfe25992:D22: una reserva de MESA no se topa como una cita (una a la vez) sino con las mesas y con «Máximo por horario».
+    const maximo = settings.scheduling.pacingMaxPerSlot
+    const salon = await salonAlCambiar(tx, { reserva: reservation, venue, fecha: input.requestedStartsAt, maximo })
+    if (salon) {
+      const nueva = { inicio: input.requestedStartsAt.getTime(), fin: derivedEndsAt.getTime(), personas: reservation.partySize }
+      if (!quedaLugar(salon, maximo, nueva)) throw sinMesa()
+    }
+
     const globalLimit = isStaffAware(settings)
       ? (settings.scheduling.pacingMaxPerSlot ?? null)
       : effectiveAppointmentPacing(settings.scheduling.pacingMaxPerSlot)
-    if (globalLimit !== null) {
+    if (!salon && globalLimit !== null) {
       const { reservations, holds } = await countAppointmentOccupancy(tx, {
         venueId: input.venueId,
         startsAt: input.requestedStartsAt,

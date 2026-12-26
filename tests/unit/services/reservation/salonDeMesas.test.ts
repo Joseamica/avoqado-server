@@ -1,4 +1,12 @@
-import { hayTope, leerSalon, mesaEnLinea, quedaLugar, recibeMesas, resumenDeMesas } from '@/services/reservation/salonDeMesas'
+import {
+  leerSalon,
+  mesaEnLinea,
+  mesaLibre,
+  quedaLugar,
+  recibeMesas,
+  resumenDeMesas,
+  salonAlCambiar,
+} from '@/services/reservation/salonDeMesas'
 import { prismaMock } from '@tests/__helpers__/setup'
 
 /** hz:dfe25992:D22 · una sola lectura del salón para ofrecer, guardar y cambiar de hora, y quién recibe reservas de mesa en línea. */
@@ -21,7 +29,6 @@ const fila = (id: string, inicio: string, min: number, extra: object = {}) => {
   }
 }
 const rato = (inicio: string, personas: number, mesa?: string) => ({
-  id: 'nueva',
   inicio: Date.parse(inicio),
   fin: Date.parse(inicio) + 3_600_000,
   personas,
@@ -116,7 +123,6 @@ describe('quedaLugar', () => {
     expect(quedaLugar(salon, 1, a20(40))).toBe(false)
     expect(quedaLugar(salon, 2, a20(40))).toBe(true)
     expect(quedaLugar(salon, null, a20(40))).toBe(true)
-    expect([hayTope(salon, null), hayTope(salon, 1)]).toEqual([false, true])
   })
 
   it('un grupo más grande que toda mesa no cabe, tampoco conservando la mesa que RECEPCIÓN le puso', async () => {
@@ -126,6 +132,50 @@ describe('quedaLugar', () => {
     expect(quedaLugar(salon, null, a20(12, 'm0'))).toBe(false)
     // Cinco personas que RECEPCIÓN sentó en la de 4 sí conservan su mesa
     expect(quedaLugar(salon, null, a20(5, 'm0'))).toBe(true)
+  })
+})
+
+describe('mesaLibre', () => {
+  const a20 = rato('2027-01-15T20:00:00Z', 2)
+
+  it('una mesa de la cuenta: se la quita quien la necesita aunque no la tenga puesta', async () => {
+    conMesas(2, 4)
+    conReservas(fila('r', '2027-01-15T20:00:00Z', 60, { partySize: 4 }))
+    const salon = await leer()
+    expect([mesaLibre(salon, 'm0', a20), mesaLibre(salon, 'm1', a20)]).toEqual([true, false])
+  })
+
+  it('una que la cuenta no conoce: libre mientras nadie la tenga puesta en ese rato', async () => {
+    conReservas(fila('r', '2027-01-15T20:30:00Z', 60, { tableId: 'vieja' }))
+    const salon = await leer()
+    expect(mesaLibre(salon, 'vieja', a20)).toBe(false)
+    expect(mesaLibre(salon, 'vieja', rato('2027-01-15T19:30:00Z', 2))).toBe(true)
+    expect(mesaLibre(salon, 'otra', a20)).toBe(true)
+  })
+})
+
+describe('salonAlCambiar', () => {
+  const cambiar = (tipo: string, maximo: number | null, reserva: object = {}) =>
+    salonAlCambiar(prismaMock as any, {
+      reserva: { id: 'r1', venueId: VENUE, productId: null, productIds: [], ...reserva },
+      venue: { type: tipo as any, timezone: TZ },
+      fecha: new Date('2027-01-15T20:00:00Z'),
+      maximo,
+    })
+
+  it('una reserva de mesa con mesas o con máximo: el salón sin ella misma', async () => {
+    expect(await cambiar('RESTAURANT', 2)).not.toBeNull()
+    conMesas(4)
+    expect(await cambiar('RESTAURANT', null)).not.toBeNull()
+    expect(prismaMock.reservation.findMany.mock.calls[0][0]?.where).toMatchObject({ id: { not: 'r1' } })
+  })
+
+  it('sin ningún tope, de otro giro o con servicio: manda la regla de las citas', async () => {
+    expect(await cambiar('RESTAURANT', null)).toBeNull()
+    conMesas(4)
+    expect(await cambiar('SALON', 2)).toBeNull()
+    expect(await cambiar('RESTAURANT', 2, { productId: 'p' })).toBeNull()
+    expect(await cambiar('RESTAURANT', 2, { productIds: ['p'] })).toBeNull()
   })
 })
 

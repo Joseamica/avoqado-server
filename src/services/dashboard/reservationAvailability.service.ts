@@ -14,7 +14,7 @@ import {
   resolveBufferAfterMin,
   resolveCanonicalAppointmentDuration,
 } from '../reservation/resolveAppointmentWindow'
-import { leerSalon, quedaLugar, recibeMesas } from '../reservation/salonDeMesas'
+import { leerSalon, mesaLibre, quedaLugar, recibeMesas } from '../reservation/salonDeMesas'
 
 // ==========================================
 // AVAILABILITY ENGINE — Slot calculation + conflict detection
@@ -467,27 +467,25 @@ export async function getAvailableSlots(
     let slotAvailableTables = tables
     const enEsteRato = { inicio: slotStart.getTime(), fin: slotBlockedEnd.getTime(), personas: options.partySize ?? 1 }
     const bookedTableIds = new Set(overlapping.map(r => r.tableId).filter(Boolean))
-    // Una mesa que la cuenta no conoce (no dice para cuántas personas es, o se pidió una inactiva) sigue libre si nadie la tiene puesta.
-    const mesaLibre = (id: string) =>
-      salon?.mesas.some(m => m.id === id) ? salon.seLePuedeDar({ ...enEsteRato, mesa: id }) : !bookedTableIds.has(id)
+    const estaLibre = (id: string) => (salon ? mesaLibre(salon, id, enEsteRato) : !bookedTableIds.has(id))
     if (salon && options.personasDeLaClienta !== undefined) {
       if (!quedaLugar(salon, pacingMax, { ...enEsteRato, personas: options.personasDeLaClienta })) continue
       slotAvailableTables = [] // su página no enseña mesas
     } else if (options.tableId) {
       // Check specific table
-      if (!mesaLibre(options.tableId)) continue
+      if (!estaLibre(options.tableId)) continue
       slotAvailableTables = tables.filter(
         table => table.id === options.tableId && (!staffAware || options.partySize === undefined || table.capacity >= options.partySize),
       )
       if (staffAware && slotAvailableTables.length === 0) continue
     } else if (options.partySize) {
       // Find tables with sufficient capacity that aren't booked
-      slotAvailableTables = tables.filter(t => t.capacity >= (options.partySize ?? 1) && mesaLibre(t.id))
+      slotAvailableTables = tables.filter(t => t.capacity >= (options.partySize ?? 1) && estaLibre(t.id))
       // Tableless businesses (e.g. studios) should still be able to reserve by product capacity.
       if (tables.length > 0 && slotAvailableTables.length === 0) continue
     } else {
       // No specific table or party size — still filter out booked tables
-      slotAvailableTables = tables.filter(t => mesaLibre(t.id))
+      slotAvailableTables = tables.filter(t => estaLibre(t.id))
     }
 
     // Staff availability

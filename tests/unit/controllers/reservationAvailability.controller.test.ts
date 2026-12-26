@@ -1386,6 +1386,8 @@ describe('reservation availability controller boundaries', () => {
     const stripeSpy = jest.spyOn(ecommerceCapability, 'resolveChargeableStripeMerchant').mockResolvedValue(null)
     prismaMock.$transaction.mockImplementation(async (fn: any) => fn(prismaMock))
     prismaMock.reservation.findUnique.mockResolvedValue(null)
+    // Otro giro: estas pruebas no son de la mesa en línea (hz:dfe25992:D22), que tiene las suyas.
+    prismaMock.venue.findUniqueOrThrow.mockResolvedValue({ type: 'OTHER', timezone: 'UTC' } as any)
     prismaMock.reservationSettings.findUnique.mockResolvedValue(null)
     prismaMock.reservation.create.mockImplementation(async ({ data }: any) => ({
       ...data,

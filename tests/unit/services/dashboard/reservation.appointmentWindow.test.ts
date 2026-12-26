@@ -92,6 +92,8 @@ describe('createReservation — la ventana de la cita la manda el catálogo', ()
     ;(prismaMock as any).$executeRaw = jest.fn().mockResolvedValue(0)
     prismaMock.$queryRaw.mockResolvedValue([])
     prismaMock.reservationSettings.findUnique.mockResolvedValue(null) // defaults: defaultDurationMin 60
+    // Otro giro: estas pruebas no son de la mesa en línea (hz:dfe25992:D22), que tiene las suyas.
+    prismaMock.venue.findUniqueOrThrow.mockResolvedValue({ type: 'OTHER', timezone: 'UTC' } as any)
     prismaMock.product.findFirst.mockResolvedValue(service(manicureId, 90) as any)
     prismaMock.product.findMany.mockResolvedValue([service(manicureId, 90), service(retiroId, 35)] as any)
     prismaMock.staffVenue.findFirst.mockResolvedValue(null)

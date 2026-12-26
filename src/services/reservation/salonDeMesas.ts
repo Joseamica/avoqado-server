@@ -34,7 +34,7 @@ async function ofreceServicios(client: Cliente, venueId: string): Promise<boolea
 export interface Salon {
   mesas: MesaDelSalon[]
   /** Todas las reservas activas de esos días, de cualquier tipo: las que cuentan para «Máximo por horario». */
-  activas: Array<Pick<ReservaDeMesa, 'inicio' | 'fin'>>
+  activas: Array<Pick<ReservaDeMesa, 'inicio' | 'fin' | 'mesa'>>
   /** ¿Se le puede dar mesa (o ESA mesa) sin quitársela a nadie? */
   seLePuedeDar: (nueva: Nueva) => boolean
 }
@@ -89,7 +89,7 @@ export async function leerSalon(
 }
 
 /** Sin mesas dadas de alta ni «Máximo por horario» no hay con qué topar. */
-export const hayTope = (salon: Salon, maximo: number | null | undefined): boolean => salon.mesas.length > 0 || maximo != null
+const hayTope = (salon: Salon, maximo: number | null | undefined): boolean => salon.mesas.length > 0 || maximo != null
 
 /** ¿Queda lugar para una CLIENTA? La misma pregunta al ofrecer, al guardar y al cambiar de hora. El personal no se topa. */
 export function quedaLugar(salon: Salon, maximo: number | null | undefined, nueva: Nueva): boolean {
@@ -97,6 +97,34 @@ export function quedaLugar(salon: Salon, maximo: number | null | undefined, nuev
   if (salon.mesas.length === 0) return true
   // Un grupo más grande que toda mesa sólo lo acomoda RECEPCIÓN, juntando mesas.
   return salon.mesas.some(m => m.capacity >= nueva.personas) && salon.seLePuedeDar(nueva)
+}
+
+/**
+ * ¿Está libre ESA mesa? Lo dice la cuenta. Una que la cuenta no conoce (no dice para cuántas personas es, o ya no está activa) está libre
+ * mientras nadie la tenga puesta.
+ */
+export function mesaLibre(salon: Salon, mesa: string, nueva: Nueva): boolean {
+  if (salon.mesas.some(m => m.id === mesa)) return salon.seLePuedeDar({ ...nueva, mesa })
+  return !salon.activas.some(r => r.mesa === mesa && r.inicio < nueva.fin && nueva.inicio < r.fin)
+}
+
+/**
+ * «Cambiar horario» de una reserva de MESA: el salón sin contarla a ella misma. `null` si no es de mesa o el negocio no tiene ningún tope:
+ * entonces manda la regla de las citas. No pregunta si el negocio recibe reservas de mesa en línea: la que ya existe se puede mover.
+ */
+export async function salonAlCambiar(
+  client: Cliente,
+  args: {
+    reserva: { id: string; venueId: string; productId: string | null; productIds: string[] }
+    venue: { type: VenueType; timezone: string }
+    fecha: Date
+    maximo: number | null | undefined
+  },
+): Promise<Salon | null> {
+  const { reserva, venue } = args
+  if (!recibeMesas(venue.type) || reserva.productId || reserva.productIds.length > 0) return null
+  const salon = await leerSalon(client, { venueId: reserva.venueId, timezone: venue.timezone, fecha: args.fecha, sinContar: reserva.id })
+  return hayTope(salon, args.maximo) ? salon : null
 }
 
 /** El mismo rechazo al guardar, al apartar y al cambiar de hora: su página vuelve a pedir las horas. */

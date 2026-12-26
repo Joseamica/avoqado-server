@@ -80,7 +80,7 @@ import { resolveServicesMany, type ServiceResolvable } from '@/services/reservat
 import { assertCustomerCanCreateReservation } from '@/services/public/customerBookingAccess.service'
 import { fechaHoraDelNegocio, horaQueNoExiste } from '@/utils/fechaHoraDelNegocio'
 import { pasesDeLaReserva, redeemCreditsForReservation, revisarPase, zonaDelNegocio } from '@/services/reservation/creditRedemption.service'
-import { leerSalon, mesaEnLinea, quedaLugar, recibeMesas, sinMesa } from '@/services/reservation/salonDeMesas'
+import { leerSalon, mesaEnLinea, mesaLibre, quedaLugar, recibeMesas, salonAlCambiar, sinMesa } from '@/services/reservation/salonDeMesas'
 import { huellaDelCambio, lockClassSession, sumOccupiedSeats } from '@/services/reservation/classBooking.service'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { formatInTimeZone } from 'date-fns-tz'
@@ -2713,7 +2713,7 @@ async function rescheduleAppointmentWithHold(args: {
       include: {
         customer: { select: { firstName: true, lastName: true, phone: true, email: true } },
         product: { select: { name: true } },
-        venue: { select: { name: true, timezone: true } },
+        venue: { select: { name: true, type: true, timezone: true } },
       },
     })
     if (!original || original.venueId !== venueId) throw new NotFoundError('Reservacion no encontrada')
@@ -2787,7 +2787,16 @@ async function rescheduleAppointmentWithHold(args: {
       throw new ConflictError('El profesionista no está disponible en ese horario')
     }
 
-    if (reservation.tableId) {
+    // hz:dfe25992:D22: al cambiar una reserva de MESA se vuelve a hacer la cuenta (pudieron ganarle el lugar desde que apartó). Conserva la
+    // mesa que le puso RECEPCIÓN si sigue libre a esa hora; si no, la suelta: hay lugar en otra y RECEPCIÓN la vuelve a sentar.
+    const maximo = settings.scheduling.pacingMaxPerSlot
+    const salon = await salonAlCambiar(tx, { reserva: reservation, venue: original.venue, fecha: newStartsAt, maximo })
+    let mesaQuitada: string | null = null
+    if (salon) {
+      const nueva = { inicio: newStartsAt.getTime(), fin: rescheduledBlockedEndsAt.getTime(), personas: reservation.partySize }
+      if (!quedaLugar(salon, maximo, nueva)) throw sinMesa()
+      if (reservation.tableId && !mesaLibre(salon, reservation.tableId, nueva)) mesaQuitada = reservation.tableId
+    } else if (reservation.tableId) {
       const tableConflicts = await tx.$queryRaw<{ id: string; confirmationCode: string }[]>`
         SELECT id, "confirmationCode"
         FROM "Reservation"
@@ -2830,6 +2839,7 @@ async function rescheduleAppointmentWithHold(args: {
         endsAt: lockedHold.endsAt,
         blockedEndsAt: rescheduledBlockedEndsAt,
         duration: reservation.duration,
+        ...(mesaQuitada ? { tableId: null } : {}),
       },
       include: RESERVATION_INCLUDE,
     })
@@ -2857,7 +2867,7 @@ async function rescheduleAppointmentWithHold(args: {
       },
     })
 
-    return { reservation, original, updated, pushRowIds }
+    return { reservation, original, updated, pushRowIds, mesaQuitada }
   })
 
   if (result.pushRowIds.length > 0) {
@@ -2922,6 +2932,7 @@ async function rescheduleAppointmentWithHold(args: {
       confirmationCode: result.updated.confirmationCode,
       by: rescheduledBy,
       origin: writeOrigin,
+      ...(result.mesaQuitada ? { mesaQuitada: result.mesaQuitada } : {}),
     },
   })
 
