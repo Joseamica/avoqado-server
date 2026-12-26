@@ -4,7 +4,7 @@
  * =======================
  *
  * Cross-repo consistency checker. Runs in `avoqado-server` and (optionally) reads sibling
- * repos `avoqado-web-dashboard`, `avoqado-tpv`, `avoqado-android` to detect drift between
+ * repos `avoqado-web-dashboard` and `avoqado-tpv` to detect drift between
  * the canonical permission catalog and the actual gates used by clients.
  *
  * What it checks:
@@ -19,21 +19,24 @@
  * Exit codes:
  *   0 = aligned (no ERRORs; warnings tolerated)
  *   1 = at least one ERROR (PHANTOM or TPV PHANTOM)
- *   2 = audit script itself failed
+ *   2 = audit script itself failed, or a client repo was not found (outside CI)
  *
  * Usage:
  *   npm run audit:permissions                # from avoqado-server
  *   tsx scripts/audit-permissions.ts --strict  # also fail on warnings
  *   tsx scripts/audit-permissions.ts --json    # machine-readable output
  *
- * Add new sibling repo to AUDITED_CLIENTS to extend coverage.
+ * Client repos are looked up next to the MAIN checkout, also from a worktree (scripts/lib/appsHermanas.ts).
+ * AVQ_DASHBOARD_DIR / AVQ_TPV_DIR point at another copy, e.g. the matching worktree of the other repo.
  */
 
+import { execFileSync } from 'child_process'
 import * as fs from 'fs'
 import * as path from 'path'
 import { StaffRole } from '@prisma/client'
 import { DEFAULT_PERMISSIONS, fabricaConcede } from '../src/lib/permissions'
 import { NOMBRES_QUE_NO_SE_GUARDAN, PERMISOS_FUERA_DEL_CATALOGO } from '../src/lib/permisosDelRol'
+import { carpetaDeLaApp } from './lib/appsHermanas'
 import { compareCatalogVenueDefaults } from './lib/auditCatalogPermissionDefaults'
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -41,11 +44,11 @@ import { compareCatalogVenueDefaults } from './lib/auditCatalogPermissionDefault
 // ────────────────────────────────────────────────────────────────────────────
 
 const ROOT = path.resolve(__dirname, '..')
-const WORKSPACE_ROOT = path.resolve(ROOT, '..')
 
 interface ClientRepo {
   name: string
-  relativeDir: string
+  /** null = no se encontró: se dice, nunca se cuenta como 0 (hz:125405d5:D2) */
+  dir: string | null
   scanDir: string
   fileExt: string[]
   patterns: { kind: string; regex: RegExp }[]
@@ -54,7 +57,7 @@ interface ClientRepo {
 const AUDITED_CLIENTS: ClientRepo[] = [
   {
     name: 'avoqado-web-dashboard',
-    relativeDir: 'avoqado-web-dashboard',
+    dir: carpetaDeLaApp('avoqado-web-dashboard', ROOT),
     scanDir: 'src',
     fileExt: ['.tsx', '.ts'],
     patterns: [
@@ -64,20 +67,12 @@ const AUDITED_CLIENTS: ClientRepo[] = [
   },
   {
     name: 'avoqado-tpv',
-    relativeDir: 'avoqado-tpv',
+    dir: carpetaDeLaApp('avoqado-tpv', ROOT),
     scanDir: 'app/src',
     fileExt: ['.kt'],
     patterns: [{ kind: 'hasPermission', regex: /hasPermission\(["]([a-z][a-zA-Z0-9_:.-]+:[a-z][a-zA-Z0-9_-]+)["]\)/g }],
   },
-  {
-    name: 'avoqado-android',
-    relativeDir: 'avoqado-android',
-    scanDir: 'app/src',
-    fileExt: ['.kt'],
-    // avoqado-android uses role-strings (RoleManager) not the permissions array —
-    // intentionally not scanned for permission name matches. Tracked as architectural debt.
-    patterns: [],
-  },
+  // avoqado-android no se revisa: usa nombres de puesto (RoleManager), no la lista de permisos.
 ]
 
 // Permissions intentionally restricted to SUPERADMIN — silenced from "SUPERADMIN-ONLY" warnings.
@@ -173,10 +168,13 @@ const ARG_JSON = process.argv.includes('--json')
 // Helpers
 // ────────────────────────────────────────────────────────────────────────────
 
+// Lo que sale en una prueba no es una puerta de la app.
+const CARPETAS_APARTE = new Set(['node_modules', 'build', 'dist', 'test', 'androidTest', '__tests__'])
+
 function walkDir(dir: string, ext: string[], cb: (file: string) => void): void {
   if (!fs.existsSync(dir)) return
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name.startsWith('.') || entry.name === 'node_modules' || entry.name === 'build' || entry.name === 'dist') {
+    if (entry.name.startsWith('.') || CARPETAS_APARTE.has(entry.name)) {
       continue
     }
     const full = path.join(dir, entry.name)
@@ -263,9 +261,9 @@ function stripComments(src: string): string {
 
 function extractClientGates(client: ClientRepo): PermUsage[] {
   const usages: PermUsage[] = []
-  const root = path.join(WORKSPACE_ROOT, client.relativeDir, client.scanDir)
-  if (!fs.existsSync(root)) return usages
-  walkDir(root, client.fileExt, file => {
+  const { dir } = client
+  if (!dir) return usages
+  walkDir(path.join(dir, client.scanDir), client.fileExt, file => {
     const raw = fs.readFileSync(file, 'utf8')
     // Strip comments before scanning so JSDoc examples like
     //   /** Usage: <PermissionGate permission="analytics:export">...*\/
@@ -275,12 +273,14 @@ function extractClientGates(client: ClientRepo): PermUsage[] {
       for (const m of content.matchAll(regex)) {
         usages.push({
           perm: m[1],
-          location: `${client.name}:${path.relative(path.join(WORKSPACE_ROOT, client.relativeDir), file)}`,
+          location: `${client.name}:${path.relative(dir, file)}`,
           kind,
         })
       }
     }
   })
+  // Una carpeta sin una sola puerta no es la app: contarla como revisada sería el mismo verde falso.
+  if (usages.length === 0) client.dir = null
   return usages
 }
 
@@ -297,12 +297,27 @@ interface Issue {
   occurrences?: string[]
 }
 
+/** Qué copia de cada app se leyó: la carpeta principal puede ir semanas atrás de su base. */
+function copiaLeida({ dir }: ClientRepo): string {
+  if (!dir) return 'NO REVISADA: no la encontré'
+  try {
+    const commit = execFileSync('git', ['-C', dir, 'log', '-1', '--format=%h del %cs'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+    return `${dir} (${commit.trim()})`
+  } catch {
+    return dir
+  }
+}
+
 function reportText(issues: Issue[], stats: Record<string, number>): void {
   console.log(`\n┌─ Permission System Audit ─────────────────────────────────`)
   console.log(`│ Backend gates:     ${stats.backend}`)
   console.log(`│ Catalog entries:   ${stats.individual}`)
-  console.log(`│ Dashboard gates:   ${stats.dashboard}`)
-  console.log(`│ TPV gates:         ${stats.tpv}`)
+  const [dashboard, tpv] = AUDITED_CLIENTS
+  console.log(`│ Dashboard gates:   ${dashboard.dir ? stats.dashboard : '—'} · ${copiaLeida(dashboard)}`)
+  console.log(`│ TPV gates:         ${tpv.dir ? stats.tpv : '—'} · ${copiaLeida(tpv)}`)
   console.log(`│ Roles in defaults: ${stats.roles}`)
   console.log(`└───────────────────────────────────────────────────────────\n`)
 
@@ -310,7 +325,12 @@ function reportText(issues: Issue[], stats: Record<string, number>): void {
   const warns = issues.filter(i => i.severity === 'WARN')
 
   if (errors.length === 0 && warns.length === 0) {
-    console.log('✅ No issues found — permission system fully aligned.')
+    const faltan = AUDITED_CLIENTS.filter(c => !c.dir).map(c => c.name)
+    console.log(
+      faltan.length
+        ? `⚠️  Sin problemas en el servidor, pero NO se revisó: ${faltan.join(', ')}.`
+        : '✅ No issues found — permission system fully aligned.',
+    )
     return
   }
 
@@ -336,7 +356,7 @@ function reportText(issues: Issue[], stats: Record<string, number>): void {
 }
 
 function reportJson(issues: Issue[], stats: Record<string, number>): void {
-  console.log(JSON.stringify({ stats, issues }, null, 2))
+  console.log(JSON.stringify({ stats, noRevisadas: AUDITED_CLIENTS.filter(c => !c.dir).map(c => c.name), issues }, null, 2))
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -374,10 +394,10 @@ function main(): void {
   // the generated file had the matrix exactly right. Keep the legacy path as a fallback
   // for checkouts predating the generator.
   const dashboardDefaultsPath = [
-    'avoqado-web-dashboard/src/lib/permissions/generated/defaultPermissions.generated.ts',
-    'avoqado-web-dashboard/src/lib/permissions/defaultPermissions.ts',
+    'src/lib/permissions/generated/defaultPermissions.generated.ts',
+    'src/lib/permissions/defaultPermissions.ts',
   ]
-    .map(relative => path.join(WORKSPACE_ROOT, relative))
+    .map(relative => path.join(AUDITED_CLIENTS[0].dir ?? '', relative))
     .find(candidate => fs.existsSync(candidate))
 
   if (dashboardDefaultsPath) {
@@ -387,10 +407,7 @@ function main(): void {
       issues.push({
         severity: 'ERROR',
         code: item.code,
-        perm:
-          item.code === 'DASHBOARD_DEFAULTS_UNPARSEABLE'
-            ? path.relative(WORKSPACE_ROOT, dashboardDefaultsPath)
-            : `${item.permission}@${item.role}`,
+        perm: item.code === 'DASHBOARD_DEFAULTS_UNPARSEABLE' ? dashboardDefaultsPath : `${item.permission}@${item.role}`,
         message:
           item.code === 'DASHBOARD_DEFAULTS_UNPARSEABLE'
             ? 'Found no role blocks in the dashboard defaults file — this audit cannot tell "unreadable" from "everything drifted", so it refuses to guess. The file moved or changed shape: point this check at whichever file now holds the literal role → permissions map.'
@@ -541,6 +558,11 @@ function main(): void {
   const hasWarns = issues.some(i => i.severity === 'WARN')
   if (hasErrors) process.exit(1)
   if (ARG_STRICT && hasWarns) process.exit(1)
+  // En el CI sólo está el servidor. En una Mac, una app que falta es una revisión a medias, no un verde.
+  if (!process.env.CI && AUDITED_CLIENTS.some(c => !c.dir)) {
+    console.error('✖ Faltó revisar una app. Apunta AVQ_DASHBOARD_DIR o AVQ_TPV_DIR a su carpeta.')
+    process.exit(2)
+  }
   process.exit(0)
 }
 
