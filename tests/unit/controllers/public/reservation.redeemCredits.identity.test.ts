@@ -80,7 +80,7 @@ describe('redeemCreditsForReservation — identidad', () => {
     })
 
     await expect(redeemCreditsForReservation(tx, { ...base, customerId: 'c_sesion', customerEmail: 'dueno@x.com' })).rejects.toThrow(
-      /no valido para este cliente/i,
+      /no válido para este cliente/i,
     )
     expect(tx.creditItemBalance.update).not.toHaveBeenCalled()
   })

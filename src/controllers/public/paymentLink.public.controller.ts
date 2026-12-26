@@ -90,7 +90,7 @@ export async function createCheckout(req: Request, res: Response) {
  * `application_fee_amount` (Avoqado's margin) and return the redirect URL.
  * The public checkout site (pay.avoqado.io) `window.location.assign`s to it.
  *
- * Body: { amount?, quantity?, tipAmount?, customerEmail?, customFieldResponses?, returnUrl? }
+ * Body: { amount?, quantity?, tipAmount?, customerEmail?, customFieldResponses? }
  */
 export async function createStripeCheckout(req: Request, res: Response) {
   try {

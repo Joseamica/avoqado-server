@@ -497,7 +497,7 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
     })
 
     it('una cita que no existe: 404', async () => {
-      expect(await pagar(randomUUID())).toMatchObject({ status: 404, body: { message: 'Reservacion no encontrada' } })
+      expect(await pagar(randomUUID())).toMatchObject({ status: 404, body: { message: 'Reservación no encontrada' } })
     })
   })
 

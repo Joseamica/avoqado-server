@@ -869,7 +869,7 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
   }
 
   if (session.payment_status !== 'paid') {
-    throw new BadRequestError('La sesion de Checkout aun no esta pagada')
+    throw new BadRequestError('La sesión de Checkout aún no está pagada')
   }
 
   const { venueId, packId, customerPhone, customerEmail } = metadata
@@ -1361,7 +1361,7 @@ export async function refundCreditsForReservation(
 // agrega la otra a nadie. El correo del pago sigue sirviendo para Stripe y el recibo.
 async function findOrCreateCustomer(venueId: string, email?: string, phone?: string) {
   if (!email && !phone) {
-    throw new BadRequestError('Se requiere email o telefono del cliente')
+    throw new BadRequestError('Se requiere email o teléfono del cliente')
   }
   const existente = await findGuestCustomer(venueId, email, phone)
   return (

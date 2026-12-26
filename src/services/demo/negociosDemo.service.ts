@@ -370,7 +370,7 @@ async function ensureDemoOrgAndOwner(bp: VenueBlueprint): Promise<{ organization
   // Membership (stable by composite unique).
   await prisma.staffOrganization.upsert({
     where: { staffId_organizationId: { staffId: owner.id, organizationId: org.id } },
-    update: { isActive: true },
+    update: { isActive: true, leftAt: null },
     create: {
       staffId: owner.id,
       organizationId: org.id,
@@ -523,7 +523,7 @@ async function asegurarUsuarioDemo(bp: VenueBlueprint, organizationId: string, p
     : await prisma.staff.create({ data: { ...datos, email, password: await bcrypt.hash(password, 12) } })
   await prisma.staffOrganization.upsert({
     where: { staffId_organizationId: { staffId: staff.id, organizationId } },
-    update: { isActive: true, role: 'MEMBER' },
+    update: { isActive: true, leftAt: null, role: 'MEMBER' },
     create: { staffId: staff.id, organizationId, role: 'MEMBER', isActive: true, isPrimary: true },
   })
   logger.info(`   👤 Usuario demo ${email} (dueño de su negocio, PIN ${PIN_DEMO})`)

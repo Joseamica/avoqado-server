@@ -502,7 +502,7 @@ export async function getProducts(
           include: {
             group: {
               include: {
-                modifiers: { where: { active: true } },
+                modifiers: { where: { active: true }, orderBy: { id: 'asc' as const } },
               },
             },
           },
@@ -575,7 +575,7 @@ export async function getProduct(venueId: string, productId: string): Promise<an
         include: {
           group: {
             include: {
-              modifiers: { where: { active: true } },
+              modifiers: { where: { active: true }, orderBy: { id: 'asc' as const } },
             },
           },
         },
@@ -1540,7 +1540,7 @@ export async function getProductByBarcode(venueId: string, barcode: string): Pro
         include: {
           group: {
             include: {
-              modifiers: { where: { active: true } },
+              modifiers: { where: { active: true }, orderBy: { id: 'asc' as const } },
             },
           },
         },

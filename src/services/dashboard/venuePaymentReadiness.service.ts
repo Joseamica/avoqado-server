@@ -240,7 +240,7 @@ export async function getPaymentReadiness(venueId: string): Promise<PaymentReadi
     details: hasPaymentConfig
       ? configSource === 'organization'
         ? 'Heredado del negocio'
-        : 'Configuracion de pago activa'
+        : 'Configuración de pago activa'
       : 'No hay VenuePaymentConfig',
   }
   if (!hasPaymentConfig) {

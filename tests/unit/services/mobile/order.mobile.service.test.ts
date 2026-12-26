@@ -198,7 +198,11 @@ describe('order.mobile.service', () => {
         source: 'AVOQADO_ANDROID',
         reservationId: 'res-1',
       }),
-    ).rejects.toMatchObject({ statusCode: 409, code: 'RESERVATION_PREPAYMENT_NEEDS_CHECK_IN' })
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'RESERVATION_PREPAYMENT_NEEDS_CHECK_IN',
+      message: 'Esta reservación ya trae un pago en línea. Marca su llegada («Llegó») y cobra su cuenta: ahí ya viene descontado.',
+    })
     expect(prismaMock.order.create).not.toHaveBeenCalled()
   })
 

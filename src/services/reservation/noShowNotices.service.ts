@@ -35,7 +35,7 @@ import { classifyUndeliverable } from '@/utils/undeliverableEmail'
 import { formatInVenueTimezone, venueStartOfDay, zonaValida } from '@/utils/datetime'
 import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
 import { activityActorFields } from '@/services/reservation/checkIn.service'
-import { enPesos, whereTraeAnticipoSinUsar } from '@/services/reservation/preguntaDelAnticipo'
+import { enPesos, palabraDelDeposito, whereDepositoSinDecidir } from '@/services/reservation/preguntaDelAnticipo'
 import { conNegocio } from '@/services/demo/candadoDemo'
 
 /** Textos de los pendientes (plan D4). Panel y POS saben si la reserva es de una clase o de una cita y lo dicen; aquí no se sabe. */
@@ -69,6 +69,8 @@ const PAUSA_ENTRE_CORREOS_MS = 500
 const CORREO_INTENTOS = 3
 const CORREO_ESPERA_MS = 2_000
 const CORREO_TOPE_MS = 15_000
+/** Con `turno`: un correo que en esto no contesta se da por hecho (pudo salir: no se repite) y sigue el que venga. */
+const CORREO_SIN_RESPUESTA_MS = 15_000
 /** La marca de «el resumen de esta clase ya les llegó a todos» (r3 #3), con el actor del trabajo automático. */
 const RESUMEN_ENVIADO = 'RESERVATION_NO_SHOW_SUMMARY_SENT'
 /** hz:0e9fdf20:D1: lo que ya se avisó de «¿Qué pasó en la caja?», por reserva y con la hora de su cita en `data`. */
@@ -83,7 +85,7 @@ type Destinatario = { staffId: string; email: string | null }
 const mensaje = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 /** «Ana», «gómez» → «Ana G.» (la regla de la lista del kiosco). */
-function nombreCorto(customer: { firstName: string | null; lastName: string | null } | null, guestName: string | null): string {
+export function nombreCorto(customer: { firstName: string | null; lastName: string | null } | null, guestName: string | null): string {
   const partes = customer ? [customer.firstName ?? '', customer.lastName ?? ''] : (guestName ?? '').trim().split(/\s+/)
   const nombre = (partes[0] ?? '').trim()
   const apellido = partes.slice(1).join(' ').trim()
@@ -107,7 +109,7 @@ function cuando(d: Date, timezone: string | null, ahora: Date): string {
  * Fuera: sin `reservations:read` efectivo, o con el aviso apagado (`enabled: false` o sin canales). `ademas` suma puestos, en el orden en
  * que entran al tope, y `permisos` cambia los que se exigen.
  */
-async function destinatarios(
+export async function destinatarios(
   venueId: string,
   type: NotificationType,
   { ademas = [], permisos = 'reservations:read' }: { ademas?: StaffRole[]; permisos?: string | string[] } = {},
@@ -190,6 +192,23 @@ interface Aviso {
   actionLabel: string
   priority: NotificationPriority
   metadata: Prisma.InputJsonObject
+  /**
+   * Sólo con `enProceso`. Si viene, la campanita sale ya para todos y los correos esperan a que esto termine: así un correo atorado no
+   * atrasa la campanita ni deja que el del siguiente movimiento salga antes (hz:dfe25992:D34).
+   */
+  turno?: Promise<unknown>
+}
+
+/** Espera el envío a lo más `CORREO_SIN_RESPUESTA_MS`, para que un lote siempre termine y no detenga al siguiente. */
+function sinEsperarDeMas(envio: Promise<boolean>): Promise<boolean> {
+  let reloj: NodeJS.Timeout
+  const tope = new Promise<boolean>(r => {
+    reloj = setTimeout(() => {
+      logger.warn('[no-show-notices] el correo no contestó a tiempo; pudo salir, no se repite')
+      r(true)
+    }, CORREO_SIN_RESPUESTA_MS)
+  })
+  return Promise.race([envio, tope]).finally(() => clearTimeout(reloj))
 }
 
 const pausa = (ms: number) => new Promise(r => setTimeout(r, ms))
@@ -232,7 +251,7 @@ function nuevasPrimero<T extends { id: string }>(deNuevaAVieja: T[], conAlguna: 
  * ponytail: esos reintentos viven en memoria. Si el proceso muere a media espera, el correo de esa persona se pierde (y
  * su campanita y las de quienes faltaban); las campanitas ya creadas quedan. Si pasa, una fila que el barrido retome.
  */
-async function entregar(aviso: Aviso, faltan?: Destinatario[], enProceso = false): Promise<boolean> {
+export async function entregar(aviso: Aviso, faltan?: Destinatario[], enProceso = false): Promise<boolean> {
   const todos = faltan ?? (await destinatarios(aviso.venueId, aviso.type))
   if (todos.length === 0) return true
 
@@ -257,6 +276,15 @@ async function entregar(aviso: Aviso, faltan?: Destinatario[], enProceso = false
   const apiBase = BASE_URL || 'http://localhost:3000'
   let completo = true
   let correos = 0
+  if (aviso.turno) {
+    for (const d of pendientes) {
+      // La de una persona que no se pudo guardar no deja sin aviso a las demás.
+      await campanita(aviso, d.staffId).catch(e =>
+        logger.error(`[no-show-notices] no se guardó la campanita de ${d.staffId} (${aviso.entityType} ${aviso.entityId}): ${mensaje(e)}`),
+      )
+    }
+    await aviso.turno
+  }
   const hasta = Date.now() + CORREO_TOPE_MS
 
   for (const d of pendientes) {
@@ -277,7 +305,7 @@ async function entregar(aviso: Aviso, faltan?: Destinatario[], enProceso = false
             { unsubscribeUrl: `${apiBase}/api/v1/public/unsubscribe?token=${token}` },
           ),
         )
-      const ok = enProceso ? await conReintento(enviar, hasta) : await enviar()
+      const ok = enProceso ? await conReintento(aviso.turno ? () => sinEsperarDeMas(enviar()) : enviar, hasta) : await enviar()
       if (!ok && !enProceso) {
         // Sin campanita: es la marca de «ya se mandó». El siguiente tick lo reintenta.
         completo = false
@@ -292,7 +320,7 @@ async function entregar(aviso: Aviso, faltan?: Destinatario[], enProceso = false
           ...aviso.metadata,
         })
     }
-    await campanita(aviso, d.staffId)
+    if (!aviso.turno) await campanita(aviso, d.staffId)
   }
   return completo
 }
@@ -527,7 +555,7 @@ async function sellarResumen(cs: { id: string; venueId: string; venue: { organiz
 /**
  * Resumen por clase de quiénes quedaron «No asistió», con una liga por persona. Sale cuando la clase pasó su corte
  * (`startsAt + noShowGraceMin`) hace ≥ 5 min y ya no le quedan PENDING/CONFIRMED (el trabajo automático terminó con
- * ella; no espera a quien trae su anticipo sin usar, porque a ésa no la marca), con las que SIGUEN en NO_SHOW.
+ * ella; no espera a quien trae dinero sin decidir, porque a ésa no la marca), con las que SIGUEN en NO_SHOW.
  * Una vez por clase: cuando les llegó a todos, la marca `RESUMEN_ENVIADO` en ActivityLog; mientras tanto, una vez por
  * (destinatario, clase) con la campanita `ClassSession`.
  * Devuelve cuántas clases quedaron avisadas a todos en este tick.
@@ -543,7 +571,7 @@ export async function sendClassNoShowSummaries(now: Date): Promise<number> {
           startsAt: { gte: new Date(now.getTime() - RESUMEN_VENTANA_MS), lte: limite },
           reservations: {
             some: { status: 'NO_SHOW' },
-            none: { status: { in: ['PENDING', 'CONFIRMED'] }, NOT: whereTraeAnticipoSinUsar() },
+            none: { status: { in: ['PENDING', 'CONFIRMED'] }, NOT: whereDepositoSinDecidir() },
           },
         },
         select: {
@@ -670,8 +698,10 @@ export async function sendClassNoShowSummaries(now: Date): Promise<number> {
 const PREGUNTA_SELECT = {
   ...RESERVA_SELECT,
   venueId: true,
+  status: true,
   classSessionId: true,
   depositAmount: true,
+  depositRequestedAt: true,
   venue: { select: { ...RESERVA_SELECT.venue.select, organizationId: true } },
 } satisfies Prisma.ReservationSelect
 type ReservaPorPreguntar = Prisma.ReservationGetPayload<{ select: typeof PREGUNTA_SELECT }>
@@ -688,6 +718,9 @@ function avisoDeLaPregunta(rs: ReservaPorPreguntar[], ahora: Date): Aviso {
   const aLas = cuando(inicioDe(r), venue.timezone, ahora)
   const quien = (x: ReservaPorPreguntar) => nombreCorto(x.customer, x.guestName)
   const suyo = (x: ReservaPorPreguntar) => `${quien(x)} (${enPesos(x.depositAmount!)})`
+  // hz:0e9fdf20:D4: en «No asistió» o cancelada ya no se pregunta por la caja, sino qué se hace con el dinero.
+  const porDecidir = rs.filter(x => x.status === 'NO_SHOW' || x.status === 'CANCELLED').length
+  const palabra = ['depósito', 'anticipo'].filter(p => rs.some(x => palabraDelDeposito(x) === p)).join(' o ')
   const base = {
     venueId: r.venueId,
     venueSlug: venue.slug,
@@ -698,17 +731,23 @@ function avisoDeLaPregunta(rs: ReservaPorPreguntar[], ahora: Date): Aviso {
     metadata: { reservationIds: rs.map(x => x.id), startsAt: inicioDe(r).toISOString(), classSessionId },
   }
   if (rs.length === 1) {
-    const title = `${quien(r)} trae ${enPesos(r.depositAmount!)} de anticipo y ${classSessionId ? claseDe(r) : 'su cita'} ${aLas} ya empezó`
+    // Cancelada, lo que se canceló es su reserva: la clase pudo seguir (hz:0e9fdf20:D4).
+    const suya = classSessionId ? claseDe(r) : 'su cita'
+    const quePaso =
+      r.status === 'CANCELLED' ? `${classSessionId ? `su reserva de ${suya}` : suya} ${aLas} se canceló` : `${suya} ${aLas} ya empezó`
+    const title = `${quien(r)} trae ${enPesos(r.depositAmount!)} de ${palabra} y ${quePaso}`
     return {
       ...base,
       subject: `${venue.name}: ${title}`,
       title,
-      message: `Abre su ${classSessionId ? 'reserva' : 'cita'} y di qué pasó en la caja.`,
+      message: `Abre su ${classSessionId ? 'reserva' : 'cita'} y ${porDecidir ? `decide qué se hace con sus ${enPesos(r.depositAmount!)}` : 'di qué pasó en la caja'}.`,
       actionUrl: `reservations/${r.id}`,
       actionLabel: 'Ver reserva',
     }
   }
-  const title = `${rs.length} personas traen anticipo sin usar en ${claseDe(r)} ${aLas}`
+  const queHacer = [porDecidir < rs.length && 'di qué pasó en la caja', porDecidir > 0 && 'decide qué se hace con su dinero']
+  const pide = `Abre cada reserva y ${queHacer.filter(Boolean).join(' o ')}`
+  const title = `${rs.length} personas traen ${palabra} sin usar en ${claseDe(r)} ${aLas}`
   const caben = rs.slice(0, RESUMEN_MAX_PERSONAS)
   const mas = rs.length > caben.length ? `y ${rs.length - caben.length} más` : ''
   const actionUrl = `reservations/calendar?clase=${encodeURIComponent(classSessionId!)}`
@@ -716,9 +755,9 @@ function avisoDeLaPregunta(rs: ReservaPorPreguntar[], ahora: Date): Aviso {
     ...base,
     subject: `${venue.name}: ${title}`,
     title,
-    message: `${caben.map(suyo).join(', ')}${mas && ` ${mas}`}. Abre cada reserva y di qué pasó en la caja.`,
+    message: `${caben.map(suyo).join(', ')}${mas && ` ${mas}`}. ${pide}.`,
     emailMessage:
-      `Abre cada reserva y di qué pasó en la caja:\n${caben.map(x => `${suyo(x)}: ${enPanel}/reservations/${x.id}`).join('\n')}` +
+      `${pide}:\n${caben.map(x => `${suyo(x)}: ${enPanel}/reservations/${x.id}`).join('\n')}` +
       (mas && `\n${mas}: ábrelas en el panel\n${enPanel}/${actionUrl}`),
     actionUrl,
     actionLabel: 'Ver la clase',
@@ -744,9 +783,10 @@ async function sellarPreguntas(rs: ReservaPorPreguntar[]): Promise<void> {
 }
 
 /**
- * hz:0e9fdf20:D1 · Avisa el anticipo que nadie ha contestado, 15 min después de empezar (con cualquier tolerancia) y de pagarse, a quien
- * puede contestar. Una clase manda UN aviso con todas sus personas. A cada quien se le dice sólo lo que su campanita no le ha dicho ya:
- * así un correo que falla o alguien que paga después no repiten lo demás. Devuelve cuántas citas y clases quedaron avisadas a todos.
+ * hz:0e9fdf20:D1 y D4 · Avisa el dinero pagado en línea sobre el que nadie ha decidido, 15 min después de empezar (con cualquier
+ * tolerancia) y de pagarse, a quien puede contestar. Una clase manda UN aviso con todas sus personas. A cada quien se le dice sólo lo que
+ * su campanita no le ha dicho ya: así un correo que falla o alguien que paga después no repiten lo demás. Devuelve cuántas citas y clases
+ * quedaron avisadas a todos.
  * ponytail: lee 200 por tick, también las ya avisadas de las últimas 24 h; con más, una columna en Reservation filtrada en la lectura.
  */
 export async function sendDepositQuestionNotices(now: Date): Promise<number> {
@@ -757,7 +797,7 @@ export async function sendDepositQuestionNotices(now: Date): Promise<number> {
   })
   const where = {
     AND: [
-      whereTraeAnticipoSinUsar(),
+      whereDepositoSinDecidir(),
       empezo({ lte: limite }),
       { depositPaidAt: { lte: limite } },
       { OR: [empezo({ gte: desde }), { depositPaidAt: { gte: desde } }] },

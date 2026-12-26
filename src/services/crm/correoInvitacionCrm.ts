@@ -48,7 +48,7 @@ ${cuerpo}    <hr style="border: none; border-top: 1px solid #e0e0e0; margin: 40p
       </div>
       <p style="margin: 0 0 16px 0; font-size: 14px; color: #000;">
         Servicios Tecnologicos Avo S.A. de C.V.<br>
-        Ciudad de Mexico, Mexico
+        Ciudad de México, México
       </p>
       <p style="margin: 0; font-size: 12px; color: #666;">
         Este correo fue enviado por Avoqado. Si no esperabas recibir ${queEsperabas}, puedes ignorar este mensaje.

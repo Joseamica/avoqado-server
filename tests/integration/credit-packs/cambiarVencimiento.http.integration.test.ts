@@ -222,7 +222,7 @@ describe('hz:c222f6db:D2 · cambiar el vencimiento de un paquete ya comprado', (
 
   it('un paquete vencido vuelve a servir', async () => {
     const c = await compra({ expiresAt: enDias(-5) })
-    await expect(redeemItemManually(venueId, c.balanceId, gerente.sv)).rejects.toThrow('Los creditos han expirado')
+    await expect(redeemItemManually(venueId, c.balanceId, gerente.sv)).rejects.toThrow('Los créditos han expirado')
     expect((await cambiar(c)).status).toBe(200)
     await expect(redeemItemManually(venueId, c.balanceId, gerente.sv)).resolves.toMatchObject({ type: 'REDEEM' })
   })

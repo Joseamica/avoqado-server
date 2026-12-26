@@ -1370,7 +1370,7 @@ export async function removeTeamMember(venueId: string, teamMemberId: string, ca
  */
 const HARD_DELETE_PROTECTED_ROLE_MESSAGE =
   'No se puede eliminar permanentemente a un propietario. Cambia primero su rol si necesitas darlo de baja.'
-const HARD_DELETE_LAST_ADMIN_MESSAGE = 'No se puede eliminar permanentemente al ultimo administrador del negocio.'
+const HARD_DELETE_LAST_ADMIN_MESSAGE = 'No se puede eliminar permanentemente al último administrador del negocio.'
 
 export async function hardDeleteTeamMember(
   venueId: string,

@@ -114,11 +114,19 @@ describe('sembrarLote (T9b, E24)', () => {
       await sembrarLote(tx, true, f)
 
       const { data } = lote.mock.calls[0][0]
-      expect(data).toEqual({ ...f.lote, remainingValue: new Decimal('500') })
+      expect(data).toEqual({ ...f.lote, remainingValue: new Decimal('500'), priceMissing: false })
       expect(data.costPerUnit).toBe(25)
       expect(movimiento.mock.calls[0][0].data.costImpact).toEqual(new Decimal('500'))
       expect(movimiento.mock.calls[0][0].data.batchId).toBe('lote-1')
       expect(movimiento.mock.calls[0][0].data.quantity).toBe(20)
+    })
+
+    it('uno sin costo queda anotado como sin precio, también si ya se acabó', async () => {
+      const { lote, tx } = txFalsa()
+      await sembrarLote(tx, true, entero(20, 0))
+      expect(lote.mock.calls[0][0].data.priceMissing).toBe(true)
+      await sembrarLote(tx, true, aMediasLigado(10, 0, 2.5, 25))
+      expect(lote.mock.calls[1][0].data.priceMissing).toBe(false)
     })
 
     it('la mitad de centavo sube y el movimiento lleva el importe en centavos, no el flotante de hoy', async () => {

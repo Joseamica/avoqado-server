@@ -261,7 +261,8 @@ describe('depósito cobrado sobre una reserva cancelada, con retención por canc
     expect(await fila(r.id)).toMatchObject({ depositStatus: 'REFUNDED', refundStatus: 'SUCCEEDED', refundFailedReason: null })
   })
 
-  it('regresión: el depósito que ya estaba pagado al cancelar tarde se retiene, sin devolución', async () => {
+  // hz:0e9fdf20:D4: ya no se retiene solo. La liga ya no deja cancelar tarde: aquí sólo se llega si el ajuste cambia en ese instante.
+  it('el depósito que ya estaba pagado al cancelar tarde queda sin decidir: ni se retiene ni se devuelve', async () => {
     const r = await mkReservation({
       status: 'CONFIRMED',
       depositStatus: 'PAID',
@@ -271,7 +272,7 @@ describe('depósito cobrado sobre una reserva cancelada, con retención por canc
     await cancelReservation(venueId!, r.id, 'CUSTOMER', 'Ya no puedo ir')
     const f = await fila(r.id)
     expect(f.status).toBe('CANCELLED')
-    expect(f.depositStatus).toBe('FORFEITED')
+    expect(f).toMatchObject({ depositStatus: 'PAID', refundStatus: null, depositSettledAt: null })
     expect(provider.refund).not.toHaveBeenCalled()
   })
 

@@ -115,10 +115,10 @@ describe('feature grid', () => {
     expect(entry(grid, 'CFDI').minimumTier).toBe('PREMIUM')
   })
 
-  it('lists the 46 catalog entries still on sale, in catalog order', async () => {
+  it('lists the 47 catalog entries still on sale, in catalog order', async () => {
     const grid = await getHybridFeatureGrid('venue')
     expect(grid.entries.map(e => e.id)).toEqual(FEATURE_CATALOG.map(e => e.id).filter(id => id !== 'BANKING_HUB'))
-    expect(grid.entries).toHaveLength(46)
+    expect(grid.entries).toHaveLength(47)
   })
 
   it('«Centro bancario» (BANKING_HUB) es legacy: no sale en la cuadrícula aunque el plan lo dé (D37, 15-nov)', async () => {
