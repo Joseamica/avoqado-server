@@ -114,6 +114,14 @@ export const OrdersListQuerySchema = z.object({
     ...orderListFilters,
     ...orderAmountFilters,
     conFactura: z.enum(['1']).optional().catch(undefined),
+    // `creacion`: por la fecha que enseña la lista, con `nextCursor`. Sin él, por última modificación, como lo leen los paneles ya abiertos
+    // y «Facturar una venta».
+    orden: z.enum(['creacion']).optional().catch(undefined),
+    // El `nextCursor` de la página anterior, tal cual: `<fecha ISO>_<id>` (hz:15ec4b14:D2).
+    despuesDe: z
+      .string()
+      .refine(v => /^[^_]+Z_.+$/.test(v) && !isNaN(Date.parse(v.split('_')[0])), 'No se pudo leer desde qué venta seguir')
+      .optional(),
   }),
 })
 

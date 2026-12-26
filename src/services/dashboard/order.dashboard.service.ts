@@ -145,6 +145,14 @@ export interface OrderListOptions {
    * página (`paginated-v1`); el listado legado (hasta 10,000) y los demás llamadores no pagan la consulta extra.
    */
   conFactura?: boolean
+  /** Por la fecha que enseña la lista, en vez de la última modificación. La pide el panel nuevo: uno que ya estaba abierto al publicar
+   *  seguía con la página 2 de OTRO orden, y perdía una venta (hz:15ec4b14:D2, Codex r8 #7). */
+  porCreacion?: boolean
+  /**
+   * Lo que sigue después de la última venta que ya se tiene (`construirWhereKeyset`); con él, `page` no salta filas. Por número de
+   * página, una venta que entra mientras el dueño baja recorría a las demás: se repetían o no salían (hz:15ec4b14:D2).
+   */
+  despuesDe?: Prisma.OrderWhereInput
 }
 
 export async function getOrders(
@@ -158,8 +166,7 @@ export async function getOrders(
     throw new NotFoundError('El ID de la sucursal es requerido')
   }
 
-  const skip = (page - 1) * pageSize
-  const take = pageSize
+  const skip = options.despuesDe ? 0 : (page - 1) * pageSize
 
   // La cláusula 'where' es la MISMA para el listado, el conteo, el export y el resumen
   // (orderSummary.dashboard.service.ts espeja sus predicados en SQL).
@@ -167,7 +174,7 @@ export async function getOrders(
 
   const [orders, total] = await prisma.$transaction([
     prisma.order.findMany({
-      where: whereClause,
+      where: options.despuesDe ? { AND: [whereClause, options.despuesDe] } : whereClause,
       // Incluimos relaciones para obtener datos como el nombre del mesero y la mesa
       include: {
         createdBy: { select: STAFF_PUBLIC_SELECT }, // Quien creó la orden (equivale al mesero)
@@ -211,15 +218,20 @@ export async function getOrders(
         // una venta trae una o dos (con sustitución).
         ...(options.conFactura ? { cfdis: { where: FACTURAS_QUE_CUENTAN_DE_LA_VENTA, select: CAMPOS_DE_LA_REGLA } } : {}),
       },
-      // Desempate por id: con el tope de 100 el cliente pagina de verdad (ver payment.dashboard.service).
-      orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+      // La fecha de creación no cambia, como en Pagos y el archivo: una venta no se mueve de lugar mientras se baja (por última
+      // modificación, sí). Desempate por id: con el tope de 100 el cliente pagina de verdad (ver payment.dashboard.service).
+      orderBy: [options.porCreacion ? { createdAt: 'desc' } : { updatedAt: 'desc' }, { id: 'desc' }],
       skip,
-      take,
+      take: pageSize + 1, // una de más: dice si hay más sin otra consulta
     }),
     prisma.order.count({
       where: whereClause,
     }),
   ])
+
+  const hayMas = orders.length > pageSize
+  if (hayMas) orders.pop()
+  const ultima = orders.at(-1)
 
   return {
     // 🔴 ADITIVO: la fila sale igual que siempre MÁS `refundState`/`refundedAmount` (y, sólo con `conFactura`, `facturada` y
@@ -240,6 +252,7 @@ export async function getOrders(
       page,
       pageSize,
       pageCount: Math.ceil(total / pageSize),
+      ...(options.porCreacion && { nextCursor: hayMas && ultima ? `${ultima.createdAt.toISOString()}_${ultima.id}` : null }),
     },
   }
 }
@@ -859,6 +872,8 @@ export async function updateOrder(
     const corrigeLaFecha =
       camposEditados.createdAt !== undefined &&
       Math.floor(camposEditados.createdAt.getTime() / 60_000) !== Math.floor(currentOrder.createdAt.getTime() / 60_000)
+    // El archivo corta en «ahora»: una venta a futuro salía en la lista y no en él (hz:15ec4b14:D2, Codex r7 #7).
+    if (corrigeLaFecha && camposEditados.createdAt! > new Date()) throw new BadRequestError('La fecha de la venta no puede ser futura.')
     let valesSoltados: ValesSoltados | null = null
     const escribir = (client: Prisma.TransactionClient) =>
       client.order.update({
@@ -952,8 +967,9 @@ export async function updateOrder(
   })
   if (cambioDeClienta && descuentosQuitados.length > 0) {
     cambioDeClienta.registrarDescuentosQuitadosPorCambioDeClienta(venueId, orderId, descuentosQuitados, opciones.staffId)
-    avisarQueCambioLaCuenta(venueId, orderId)
   }
+  // Las listas abiertas en otras pantallas la enseñan como quedó (hz:15ec4b14:D2, Codex r7 #3). Una anulada avisa abajo con lo suyo.
+  if (!cancelando) avisarQueCambioLaCuenta(venueId, orderId)
 
   // Cancelada por aquí, igual que por el DELETE: los referidos PENDING se anulan. Después del commit (abre su propia
   // transacción con `Order FOR UPDATE`). Nunca lanza.
