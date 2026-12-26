@@ -29,6 +29,9 @@ keywords:
   - el cliente no puede reservar en línea
   - sobrecupo
   - pedir anticipo de una cita
+  - me avisan cuando reservan una mesa
+  - no me llegó aviso de una reserva
+  - avisos de reservas de mesa en línea
 ---
 
 ## Antes de empezar
@@ -60,6 +63,16 @@ Tu equipo puede pedirle un anticipo a un cliente que agendó por teléfono o en 
 - Cuando el cliente lo paga, se descuenta de su cuenta al tocar **Marcar llegada**. Esa cuenta se cobra en la tablet o en Windows; si sólo tienes terminal, cobra ahí lo que falta y, en la cita, contesta «Le cobramos sólo lo que faltaba». Si no lo paga, la cita sigue en pie: nadie la cancela sola.
 - En la misma cita están **Quitar anticipo** (si no lo ha pagado) y **Devolver anticipo** (si ya lo pagó).
 - Si arriba de la cita sale «Anticipo sin usar… ¿Qué pasó en la caja?», el cliente ya pagó y todavía no se le descuenta. Contesta si falta cobrarle, si le cobraste sólo lo que faltaba, si le cobraste todo (su anticipo se le regresa) o si no vino.
+
+## Aviso cuando reservan, cambian o cancelan una mesa en línea
+
+Aplica a restaurantes, bares, cafeterías y otros negocios que reservan mesas.
+
+- Cuando un cliente reserva mesa en tu página, cambia la hora o la cancela desde su liga, te llega a la campana del panel con cuántas personas son, el día y la hora. En la tablet sale en **Notificaciones** al abrirla. Si es para las próximas 24 horas, también llega por correo.
+- Les llega al dueño, administradores, gerentes, recepción y cajeros que pueden ver y cambiar reservaciones.
+- Si pides depósito, el aviso sale cuando el cliente ya lo pagó.
+- Las citas, las clases y lo que hace tu propio equipo no mandan este aviso.
+- Cada persona lo cambia en las preferencias de notificaciones del panel, en **Reservaciones** > **Reservas de mesa en línea**: puede apagarlo completo o sólo el correo.
 
 ## Operación diaria recomendada
 

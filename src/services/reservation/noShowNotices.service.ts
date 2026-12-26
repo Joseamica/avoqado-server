@@ -83,7 +83,7 @@ type Destinatario = { staffId: string; email: string | null }
 const mensaje = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 /** «Ana», «gómez» → «Ana G.» (la regla de la lista del kiosco). */
-function nombreCorto(customer: { firstName: string | null; lastName: string | null } | null, guestName: string | null): string {
+export function nombreCorto(customer: { firstName: string | null; lastName: string | null } | null, guestName: string | null): string {
   const partes = customer ? [customer.firstName ?? '', customer.lastName ?? ''] : (guestName ?? '').trim().split(/\s+/)
   const nombre = (partes[0] ?? '').trim()
   const apellido = partes.slice(1).join(' ').trim()
@@ -107,7 +107,7 @@ function cuando(d: Date, timezone: string | null, ahora: Date): string {
  * Fuera: sin `reservations:read` efectivo, o con el aviso apagado (`enabled: false` o sin canales). `ademas` suma puestos, en el orden en
  * que entran al tope, y `permisos` cambia los que se exigen.
  */
-async function destinatarios(
+export async function destinatarios(
   venueId: string,
   type: NotificationType,
   { ademas = [], permisos = 'reservations:read' }: { ademas?: StaffRole[]; permisos?: string | string[] } = {},
@@ -232,7 +232,7 @@ function nuevasPrimero<T extends { id: string }>(deNuevaAVieja: T[], conAlguna: 
  * ponytail: esos reintentos viven en memoria. Si el proceso muere a media espera, el correo de esa persona se pierde (y
  * su campanita y las de quienes faltaban); las campanitas ya creadas quedan. Si pasa, una fila que el barrido retome.
  */
-async function entregar(aviso: Aviso, faltan?: Destinatario[], enProceso = false): Promise<boolean> {
+export async function entregar(aviso: Aviso, faltan?: Destinatario[], enProceso = false): Promise<boolean> {
   const todos = faltan ?? (await destinatarios(aviso.venueId, aviso.type))
   if (todos.length === 0) return true
 

@@ -1,6 +1,7 @@
 import crypto from 'crypto'
 import { vencerLigasAlCancelar } from '@/services/reservation/vencerLigasAlCancelar'
 import { avisarClaseCancelada } from '@/services/reservation/avisosDeClase'
+import { avisarMesaEnLinea } from '@/services/reservation/avisoDeMesaEnLinea'
 import { anticipoEnLaFicha } from '@/services/reservation/anticipoDelPersonal.service'
 import {
   CITA_EMPEZADA_CON_ANTICIPO,
@@ -2923,6 +2924,8 @@ async function rescheduleAppointmentWithHold(args: {
     )
   }
 
+  if (rescheduledBy === 'CUSTOMER') void avisarMesaEnLinea(result.updated.id, { tipo: 'CAMBIO', antes: result.reservation.startsAt })
+
   const customerName =
     [result.original.customer?.firstName, result.original.customer?.lastName].filter(Boolean).join(' ').trim() ||
     result.updated.guestName ||
@@ -3023,6 +3026,8 @@ export async function rescheduleAppointmentReservation(args: {
     rescheduledBy,
     { fixedDuration: 'always', requireAppointment: true, enforceLegacyAppointmentPacing: true },
   )
+
+  if (rescheduledBy === 'CUSTOMER') void avisarMesaEnLinea(updated.id, { tipo: 'CAMBIO', antes: originalStartsAt })
 
   // Notify the customer of the new time — WhatsApp + email, both best-effort.
   const customerName =

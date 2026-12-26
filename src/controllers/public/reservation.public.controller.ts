@@ -59,6 +59,7 @@ import {
   rechazarCambioSiEmpezo,
 } from '@/services/reservation/preguntaDelAnticipo'
 import { avisarCitaConfirmada } from '@/services/reservation/avisoDeCitaConfirmada'
+import { avisarMesaEnLinea } from '@/services/reservation/avisoDeMesaEnLinea'
 import { ligaDeLaReserva } from '@/services/reservation/avisosDeClase'
 import { lockClassSession, sumOccupiedSeats } from '@/services/reservation/classBooking.service'
 import {
@@ -1812,6 +1813,8 @@ export async function createReservation(req: Request, res: Response, next: NextF
     // "confirmed" mail for a booking that may still be abandoned at checkout.
     // hz:cf6cbc51:D1 r7 #1: con liga de pago, el aviso lo manda el pago aunque RECEPCIÓN ya la haya confirmado mientras Stripe
     // contestaba (si no, «Reservación confirmada» salía antes de pagar, y otra vez al pagar).
+    // hz:dfe25992:D34: el negocio se entera de su reserva de mesa. Sin esperarlo; con depósito, el aviso sale al pagarse.
+    void avisarMesaEnLinea(reservation.id, { tipo: 'NUEVA' })
     const avisarYa = reservation.status === 'CONFIRMED' && !checkoutUrl
     if (avisarYa && reservation.guestEmail) {
       try {
@@ -2741,6 +2744,8 @@ async function cancelarDesdeLaLiga(
   if (cancelled.yaEstabaCancelada) {
     return respuestaDeYaCancelada(cancelled, await clasesDevueltas(reservation, cancelled.cancelledAt ?? decididaEn))
   }
+
+  void avisarMesaEnLinea(reservation.id, { tipo: 'CANCELADA' })
 
   // Fire the cancellation email best-effort. Customer already has the API
   // response confirming the cancel succeeded — a mail failure shouldn't

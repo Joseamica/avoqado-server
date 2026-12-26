@@ -1515,7 +1515,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/gestionar-reservaciones": {
-      "sha256": "6a64742020eacdb453ea35dfa2647e7670507fac7efb9b281e9f9d27873160fb",
+      "sha256": "22b6b3d9f826593b4f35c8392e6aa99484f45329167ee37d58b0a518249afee8",
       "requiredPermissions": [
         "reservations:read"
       ],
