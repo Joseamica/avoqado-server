@@ -31,6 +31,7 @@ import {
 } from './candadoDeIntento'
 import { RETRIES_EXHAUSTED } from './angelpayEventWorker.service'
 import { sendOpsAlert } from '../alerts/opsAlert.service'
+import { diferenciaEnCentavos } from '../shared/orderBalance'
 import { retry, shouldRetryDbConnectionError } from '../../utils/retry'
 import { PATRON_SQL_TRIM_COMO_JS } from '../../utils/terminalSerial'
 
@@ -504,7 +505,7 @@ export async function attemptCrossMerchantMatch(args: {
   // money gets attributed to the wrong row. Webhook amount arrives in centavos.
   const webhookAmount = Number(payload.payload.amount) / 100
   const recordedAmount = Number(payment.amount) + Number(payment.tipAmount ?? 0)
-  if (!Number.isFinite(webhookAmount) || Math.abs(webhookAmount - recordedAmount) >= 0.01) return null
+  if (!Number.isFinite(webhookAmount) || diferenciaEnCentavos(webhookAmount, recordedAmount) !== 0) return null
 
   return payment as MatchedPayment & { merchantAccountId: string | null }
 }
@@ -1769,7 +1770,7 @@ export async function reconciliarEventoPendiente(args: {
   const recordedAmount = Number(payment.amount) + Number(payment.tipAmount ?? 0)
   const diff = Math.abs(webhookAmount - recordedAmount)
 
-  if (diff < 0.01) {
+  if (diferenciaEnCentavos(webhookAmount, recordedAmount) === 0) {
     // Codex R4-5: el matcher DÉBIL sólo puede sellar si, BAJO EL CANDADO del evento, el intento sigue sin vínculo S1. Un
     // vínculo que llegó entre la comprobación de arriba y esta escritura convertiría este sello en «PROCESSED sobre el
     // Payment de OTRO cobro del mismo segundo» y el intento real perdería su confirmación. Con vínculo, se confirma por él.
@@ -2073,7 +2074,7 @@ export async function reconcileAngelPayWebhookForPayment(payment: {
       // (leave the event PENDING for its true owner) instead of stamping the
       // wrong Payment. The integratorReference key is a UUID → always trusted.
       const strongKeyMatch = !!(payment.idempotencyKey && webhookPayload?.payload?.integratorReference === payment.idempotencyKey)
-      if (!strongKeyMatch && Number.isFinite(webhookAmount) && diff >= 0.01) {
+      if (!strongKeyMatch && Number.isFinite(webhookAmount) && diferenciaEnCentavos(webhookAmount, recordedAmount) !== 0) {
         logger.warn('🪝 [AngelPay backfill] weak-key match with amount mismatch — skipping (likely reference collision)', {
           paymentId: payment.id,
           eventLogId: event.id,
@@ -2132,7 +2133,7 @@ export async function reconcileAngelPayWebhookForPayment(payment: {
         return true
       }
 
-      if (Number.isFinite(webhookAmount) && diff >= 0.01) {
+      if (Number.isFinite(webhookAmount) && diferenciaEnCentavos(webhookAmount, recordedAmount) !== 0) {
         // Amount discrepancy — mark ERROR/AMOUNT_MISMATCH (reclamo primero), then stamp angelpayDiscrepancy
         const reclamado = await reclamarYEstampar(
           {

@@ -12,6 +12,7 @@
  */
 import { Prisma } from '@prisma/client'
 import logger from '@/config/logger'
+import { cubreElTotal } from '@/services/shared/orderBalance'
 import { esValeRevendido } from '@/services/shared/renglonDeVale'
 import { baseQuantity, createCustomerReturnPostingInTx } from './inventoryPosting.service'
 
@@ -164,9 +165,9 @@ export async function quedaTodaDevueltaEnTx(
     return false
   }
   const mercancia = Math.max(0, Number(orden.total) - Number(orden.tipAmount ?? 0))
-  if (mercancia <= 0.01) return false
+  if (cubreElTotal(mercancia, 0)) return false
   const total = devoluciones.reduce((sum, d) => sum + Math.abs(Number(d.amount)), 0)
-  return total - estaVezPesos < mercancia - 0.01 && total >= mercancia - 0.01
+  return !cubreElTotal(mercancia, total - estaVezPesos) && cubreElTotal(mercancia, total)
 }
 
 export interface Regreso {

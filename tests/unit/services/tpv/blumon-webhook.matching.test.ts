@@ -393,6 +393,17 @@ describe('AUTH_CODE — llave débil acotada (incidente cross-time 2026-07-30)',
     expect(horas).toBeLessThan(72) // ni tan larga que alcance un auth reciclado (el caso real: 20 días)
   })
 
+  it.each([
+    ['10.01', false],
+    ['10.00', true],
+  ])('aviso de $%s contra una venta de $10.00: ¿se liga? %s (en flotante un centavo pasaba, hz:f90179f7:D1)', async (amount, seLiga) => {
+    mockedFindMany.mockResolvedValue([{ ...candidate('pay_1c', 10), cardBrand: 'MASTERCARD' }])
+
+    const result = await reconcileBlumonEvent('evt_1c', { ...authOnlyPayload, amount }, { scopeVenueIds: ['venue_1'] })
+
+    expect(result.paymentId === 'pay_1c').toBe(seLiga)
+  })
+
   it('exige que cuadre la MARCA cuando el payload la trae — VISA nunca satisface un webhook MASTERCARD', async () => {
     // El caso real: el único candidato en ventana es de otra marca.
     mockedFindMany.mockResolvedValue([{ ...candidate('pay_visa_vieja', 110), cardBrand: 'VISA' }])

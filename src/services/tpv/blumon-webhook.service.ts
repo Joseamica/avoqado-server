@@ -16,6 +16,7 @@
  * - Detect discrepancies for investigation
  */
 
+import { diferenciaEnCentavos } from '../shared/orderBalance'
 import { parcharProcessorData } from '../shared/parcheDeProcessorData'
 import prisma from '../../utils/prismaClient'
 import { Prisma, ProviderType, EventStatus, VenueStatus } from '@prisma/client'
@@ -1097,7 +1098,7 @@ async function attemptPaymentMatch(
     // Tip-aware comparison — Blumon charges base+tip (prod fix 2026-06-24:
     // 67/67 historical "discrepancies" were exactly the tip).
     const amountMatches = (p: { amount: unknown; tipAmount: unknown }): boolean =>
-      Math.abs(blumonAmount - (parseFloat(String(p.amount)) + parseFloat(String(p.tipAmount ?? 0)))) < 0.01
+      diferenciaEnCentavos(blumonAmount, parseFloat(String(p.amount)) + parseFloat(String(p.tipAmount ?? 0))) === 0
 
     /**
      * Brand check for tiers keyed on a recyclable value. FAIL-OPEN by design:
