@@ -1,0 +1,238 @@
+/**
+ * hz:47a60776:D8, contra Postgres REAL: el gerente corrige o quita un descanso desde Asistencia.
+ * Promesa: Avoqado/docs/audit/2026-12-26-gerente-corrige-descanso/promesa.md
+ */
+import prisma from '@/utils/prismaClient'
+import { corregirDescanso } from '@/services/dashboard/descansoCorregido.service'
+import { getPayrollSummary } from '@/services/dashboard/attendancePayroll.service'
+import { cerrarEntrada } from '@/services/mobile/time-entry.mobile.service'
+import * as tpv from '@/services/tpv/time-entry.tpv.service'
+import { asegurarBaseDePrueba, borrarMundoComisiones, crearMundoComisiones, MundoComisiones } from '../commission/_mundoComisiones'
+
+// Martes 15-dic-2026 en la Ciudad de México (UTC-6). «Ahora» = ese día a las 20:00.
+const AHORA = new Date('2026-12-16T02:00:00Z')
+const cdmx = (h: string, dia = '2026-12-15') => new Date(`${dia}T${h}:00-06:00`)
+
+let m: MundoComisiones
+
+beforeAll(asegurarBaseDePrueba)
+beforeEach(async () => {
+  m = await crearMundoComisiones('descanso-corregido')
+  await prisma.staffVenue.updateMany({ where: { venueId: m.venueId }, data: { startDate: new Date('2026-12-01T12:00:00Z') } })
+})
+afterEach(async () => {
+  const mundo = m
+  m = undefined as unknown as MundoComisiones
+  if (!mundo) return
+  const staffId = { in: [mundo.ana, mundo.bea, mundo.owner] }
+  await prisma.timeEntry.deleteMany({ where: { staffId } })
+  await prisma.activityLog.deleteMany({ where: { staffId } })
+  await borrarMundoComisiones(mundo)
+})
+
+type Tramo = [Date, Date | null]
+/** La jornada de Ana: 9:00 a 18:00 con sus descansos, como la deja la salida del POS. */
+async function jornada(descansos: Tramo[], cambios: Record<string, unknown> = {}) {
+  const e = await prisma.timeEntry.create({
+    data: {
+      staffId: m.ana,
+      venueId: m.venueId,
+      clockInTime: cdmx('09:00'),
+      clockOutTime: cdmx('18:00'),
+      status: 'CLOCKED_OUT',
+      totalHours: 5,
+      breakMinutes: 240,
+      breaks: { create: descansos.map(([startTime, endTime]) => ({ startTime, endTime })) },
+      ...cambios,
+    } as never,
+    include: { breaks: { orderBy: { startTime: 'asc' } } },
+  })
+  return { id: e.id, breaks: (e as unknown as { breaks: { id: string; startTime: Date; endTime: Date | null }[] }).breaks }
+}
+const OLVIDADO: Tramo = [cdmx('14:00'), cdmx('18:00')]
+
+const corregir = (
+  e: Awaited<ReturnType<typeof jornada>>,
+  despues: Tramo | null,
+  cambios: Partial<Parameters<typeof corregirDescanso>[0]> = {},
+  cual = 0,
+) =>
+  corregirDescanso({
+    venueId: m.venueId,
+    timeEntryId: e.id,
+    breakId: e.breaks[cual].id,
+    antes: { startTime: e.breaks[cual].startTime, endTime: e.breaks[cual].endTime },
+    despues: despues && { startTime: despues[0], endTime: despues[1]! },
+    motivo: 'Olvidó terminarlo',
+    actorStaffId: m.owner,
+    ahora: AHORA,
+    ...cambios,
+  })
+const leer = (id: string) => prisma.timeEntry.findUniqueOrThrow({ where: { id }, include: { breaks: { orderBy: { startTime: 'asc' } } } })
+const bitacora = () => prisma.activityLog.findMany({ where: { action: 'TIME_ENTRY_BREAK_CORRECTED', venueId: m.venueId } })
+
+describe('turno cerrado', () => {
+  it('olvidó terminarlo: con su fin real las horas suben en la checada y en Nómina, y queda quién, cuándo y por qué', async () => {
+    const e = await jornada([OLVIDADO])
+
+    const r = await corregir(e, [cdmx('14:00'), cdmx('14:30')])
+
+    expect(r).toEqual({ timeEntryId: e.id, totalHours: 8.5, breakMinutes: 30, repetida: false })
+    const quedo = await leer(e.id)
+    expect(quedo).toMatchObject({ status: 'CLOCKED_OUT', breakMinutes: 30, editedBy: m.owner, clockOutTime: cdmx('18:00') })
+    expect(Number(quedo.totalHours)).toBe(8.5)
+    expect(quedo.breaks).toMatchObject([{ startTime: cdmx('14:00'), endTime: cdmx('14:30') }])
+    expect(quedo.notes).toBe('Descanso corregido por owner QA el 15/12/2026: 14:00 a 14:30 (antes 14:00 a 18:00). Olvidó terminarlo')
+    const nomina = await getPayrollSummary(m.venueId, '2026-12-15', '2026-12-15')
+    expect(nomina.rows.find(f => f.staffId === m.ana)).toMatchObject({ hoursWorked: 8.5, breakMinutes: 30 })
+    expect(await bitacora()).toMatchObject([
+      {
+        staffId: m.owner,
+        entity: 'TimeEntry',
+        entityId: e.id,
+        data: {
+          staffId: m.ana,
+          breakId: e.breaks[0].id,
+          antes: { startTime: cdmx('14:00').toISOString(), endTime: cdmx('18:00').toISOString(), totalHours: 5 },
+          despues: { startTime: cdmx('14:00').toISOString(), endTime: cdmx('14:30').toISOString(), totalHours: 8.5 },
+          motivo: 'Olvidó terminarlo',
+        },
+      },
+    ])
+  })
+
+  it('quitarlo: ese tiempo cuenta como trabajado y el original queda en la bitácora', async () => {
+    const e = await jornada([OLVIDADO], { notes: 'Llegó en bici' })
+    const r = await corregir(e, null, { motivo: 'Lo marcó por error' })
+    expect(r).toMatchObject({ totalHours: 9, breakMinutes: 0 })
+    const quedo = await leer(e.id)
+    expect(quedo.breaks).toEqual([])
+    expect(quedo.notes).toBe('Llegó en bici\nDescanso quitado por owner QA el 15/12/2026: 14:00 a 18:00. Lo marcó por error')
+    expect((await bitacora())[0].data).toMatchObject({ antes: { startTime: cdmx('14:00').toISOString() }, despues: { totalHours: 9 } })
+  })
+
+  it('los demás descansos siguen contando; lo que cae fuera del turno, no', async () => {
+    const e = await jornada([[cdmx('08:50'), cdmx('09:10')], OLVIDADO])
+    const r = await corregir(e, [cdmx('14:00'), cdmx('14:30')], {}, 1)
+    expect(r).toMatchObject({ breakMinutes: 40, totalHours: 8.33 })
+  })
+
+  it('las autorizaciones de horas extra de ese día piden revisión otra vez: la jornada ya no es la que se firmó', async () => {
+    const e = await jornada([OLVIDADO])
+    const huella = async () => {
+      const { buildAttendanceGrid } = await import('@/services/dashboard/attendance.dashboard.service')
+      return (await buildAttendanceGrid(m.venueId, '2026-12-15', '2026-12-15')).cells.find(c => c.staffId === m.ana)?.overtimeFingerprint
+    }
+    const semana = Object.fromEntries(
+      ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'].map(d => [
+        d,
+        { enabled: d === 'tuesday', ranges: d === 'tuesday' ? [{ open: '09:00', close: '13:00' }] : [] },
+      ]),
+    )
+    const sv = await prisma.staffVenue.findFirstOrThrow({ where: { staffId: m.ana, venueId: m.venueId }, select: { id: true } })
+    await prisma.staffWorkSchedule.create({ data: { staffVenueId: sv.id, venueId: m.venueId, weekly: semana } })
+    const antes = await huella()
+    expect(antes).toEqual(expect.any(String))
+    await corregir(e, [cdmx('14:00'), cdmx('14:30')])
+    expect(await huella()).not.toBe(antes)
+  })
+})
+
+describe('con la persona en turno', () => {
+  const abierta = { clockOutTime: null, status: 'ON_BREAK', totalHours: null, breakMinutes: 0 }
+
+  it('olvidó terminarlo: vuelve a «Trabajando» y su salida cuenta con el descanso corregido', async () => {
+    const e = await jornada([[cdmx('14:00'), null]], abierta)
+    const r = await corregir(e, [cdmx('14:00'), cdmx('14:30')])
+    expect(r).toMatchObject({ totalHours: null, breakMinutes: null })
+    expect(await leer(e.id)).toMatchObject({ status: 'CLOCKED_IN', clockOutTime: null, totalHours: null })
+    // El aparato ya no tiene descanso que terminar, y la salida lo cuenta como quedó.
+    await expect(tpv.endBreak({ timeEntryId: e.id, venueId: m.venueId, staffId: m.ana })).rejects.toMatchObject({ statusCode: 400 })
+    const abiertaAun = await leer(e.id)
+    await prisma.$transaction(tx => cerrarEntrada(tx, abiertaAun, { clockOutTime: cdmx('18:00') }))
+    const cerrada = await leer(e.id)
+    expect([Number(cerrada.totalHours), cerrada.breakMinutes]).toEqual([8.5, 30])
+  })
+
+  it('quitar el que está en curso también la regresa a «Trabajando»; corregir uno ya terminado no cambia su estado', async () => {
+    const e = await jornada(
+      [
+        [cdmx('11:00'), cdmx('11:20')],
+        [cdmx('14:00'), null],
+      ],
+      abierta,
+    )
+    await corregir(e, [cdmx('11:00'), cdmx('11:10')])
+    expect(await leer(e.id)).toMatchObject({ status: 'ON_BREAK' })
+    await corregir(e, null, {}, 1)
+    expect(await leer(e.id)).toMatchObject({ status: 'CLOCKED_IN', breaks: [{ endTime: cdmx('11:10') }] })
+  })
+
+  it('el fin no puede quedar en el futuro', async () => {
+    const e = await jornada([[cdmx('14:00'), null]], abierta)
+    await expect(corregir(e, [cdmx('14:00'), cdmx('21:00')])).rejects.toMatchObject({ statusCode: 400, code: 'DESCANSO_FUERA_DEL_TURNO' })
+  })
+})
+
+describe('no deja', () => {
+  it.each<[string, Tramo, string]>([
+    ['el fin antes del inicio', [cdmx('14:30'), cdmx('14:00')], 'FIN_ANTES_DEL_INICIO'],
+    ['el fin igual al inicio', [cdmx('14:00'), cdmx('14:00')], 'FIN_ANTES_DEL_INICIO'],
+    ['antes de la entrada', [cdmx('08:30'), cdmx('09:30')], 'DESCANSO_FUERA_DEL_TURNO'],
+    ['después de la salida', [cdmx('17:30'), cdmx('18:30')], 'DESCANSO_FUERA_DEL_TURNO'],
+    ['encima de otro descanso', [cdmx('11:10'), cdmx('11:40')], 'DESCANSO_SE_ENCIMA'],
+  ])('%s', async (_caso, despues, code) => {
+    const e = await jornada([[cdmx('11:00'), cdmx('11:20')], OLVIDADO])
+    await expect(corregir(e, despues, {}, 1)).rejects.toMatchObject({ code })
+    expect(await leer(e.id)).toMatchObject({ breakMinutes: 240, notes: null, breaks: [{}, { endTime: cdmx('18:00') }] })
+    expect(await bitacora()).toEqual([])
+  })
+
+  it('la pantalla no enseña segundos: la misma hora de la entrada o del descanso de al lado sí se acepta', async () => {
+    const e = await jornada([[cdmx('09:00'), new Date(cdmx('09:20').getTime() + 40_000)], OLVIDADO], {
+      clockInTime: new Date(cdmx('09:00').getTime() + 30_000),
+    })
+    await corregir(e, [cdmx('09:20'), cdmx('09:40')], {}, 1)
+    await corregir(e, [cdmx('09:00'), cdmx('09:15')])
+    expect((await leer(e.id)).breaks[0].startTime).toEqual(new Date(cdmx('09:00').getTime() + 30_000))
+  })
+
+  it('nadie corrige el suyo, y uno de otro negocio no existe aquí', async () => {
+    const e = await jornada([OLVIDADO])
+    await expect(corregir(e, null, { actorStaffId: m.ana })).rejects.toMatchObject({ statusCode: 403, code: 'SELF_VALIDATION_FORBIDDEN' })
+    await expect(corregir(e, null, { venueId: 'cmotronegocio000000000000' })).rejects.toMatchObject({ statusCode: 404 })
+    const otra = await jornada([[cdmx('11:00'), cdmx('11:20')]])
+    await expect(corregir(e, null, { timeEntryId: otra.id })).rejects.toMatchObject({ statusCode: 404, code: 'DESCANSO_NO_ENCONTRADO' })
+  })
+
+  it('con una «Salida olvidada» sin revisar, primero la salida', async () => {
+    const e = await jornada([OLVIDADO], { salidaOlvidada: true, autoClockOut: true })
+    await expect(corregir(e, null)).rejects.toMatchObject({ statusCode: 409, code: 'PRIMERO_LA_SALIDA' })
+  })
+})
+
+describe('dos veces, o dos personas', () => {
+  it('mandarlo dos veces a la vez (respuesta perdida) lo cambia una', async () => {
+    const e = await jornada([OLVIDADO])
+    const rs = await Promise.all([1, 2].map(() => corregir(e, [cdmx('14:00'), cdmx('14:30')])))
+    expect(rs.map(r => r.repetida).sort()).toEqual([false, true])
+    expect(rs.map(r => r.totalHours)).toEqual([8.5, 8.5])
+    expect(await bitacora()).toHaveLength(1)
+    expect((await leer(e.id)).notes?.split('\n')).toHaveLength(1)
+  })
+
+  it('si alguien lo cambió mientras lo veía, se dice y no se pisa', async () => {
+    const e = await jornada([OLVIDADO])
+    await corregir(e, [cdmx('14:00'), cdmx('14:30')])
+    await expect(corregir(e, [cdmx('14:00'), cdmx('15:00')])).rejects.toMatchObject({ statusCode: 409, code: 'DESCANSO_CAMBIO' })
+    await expect(corregir(e, null)).rejects.toMatchObject({ code: 'DESCANSO_CAMBIO' })
+    expect((await leer(e.id)).breaks[0].endTime).toEqual(cdmx('14:30'))
+  })
+
+  it('quitar uno que ya se quitó contesta que ya no está', async () => {
+    const e = await jornada([OLVIDADO])
+    await corregir(e, null)
+    await expect(corregir(e, null)).rejects.toMatchObject({ statusCode: 404, code: 'DESCANSO_NO_ENCONTRADO' })
+    expect(await bitacora()).toHaveLength(1)
+  })
+})

@@ -5,6 +5,7 @@ import * as attendancePayrollService from '../../services/dashboard/attendancePa
 import * as overtimeApprovalService from '../../services/dashboard/overtimeApproval.service'
 import * as workScheduleService from '../../services/dashboard/workSchedule.service'
 import * as salidaOlvidadaService from '../../services/shared/salidaOlvidada'
+import * as descansoCorregidoService from '../../services/dashboard/descansoCorregido.service'
 import * as checadaAgregadaService from '../../services/dashboard/checadaAgregada.service'
 import type { TimeEntryStatus, TimeEntryValidation } from '@prisma/client'
 
@@ -196,6 +197,26 @@ export async function corregirSalidaOlvidada(req: Request, res: Response, next: 
       actorStaffId: userId,
     })
     res.status(200).json(result)
+  } catch (error) {
+    next(error)
+  }
+}
+
+/** PUT /venues/:venueId/time-entries/:timeEntryId/breaks/:breakId — corregir o quitar un descanso. */
+export async function corregirDescanso(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const { userId } = (req as any).authContext
+    const { antes, despues, motivo } = req.body
+    const result = await descansoCorregidoService.corregirDescanso({
+      venueId: req.params.venueId,
+      timeEntryId: req.params.timeEntryId,
+      breakId: req.params.breakId,
+      antes: { startTime: new Date(antes.startTime), endTime: antes.endTime && new Date(antes.endTime) },
+      despues: despues && { startTime: new Date(despues.startTime), endTime: new Date(despues.endTime) },
+      motivo,
+      actorStaffId: userId,
+    })
+    res.json(result)
   } catch (error) {
     next(error)
   }
