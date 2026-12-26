@@ -4,9 +4,10 @@ import { elPlanConcede, PAID_PLAN_TIER_CODES } from '@/services/access/basePlan.
 
 // The legacy plan list is explicit on purpose (a new code must not inherit a paid tier by omission). The cost of that:
 // a code gated after the list was written grants nothing to anyone. KITCHEN_DISPLAY (Pro, founder D-A 27-sep) reached
-// develop after the list and, merged, locked every classic Pro venue out of the kitchen display.
+// develop after the list and, merged, locked every classic Pro venue out of the kitchen display. The public gates count
+// too: LOYALTY_WALLET sat behind checkPublicVenueFeature, unseen by this scan, and denied the stamp card to every paying venue.
 const GATE =
-  /(?:venueHasFeatureAccess|venuesWithFeatureAccess|checkFeatureAccess|requireFeature|hasFeatureAccess)\([^)]*'([A-Z][A-Z0-9_]+)'/g
+  /(?:venueHasFeatureAccess|venuesWithFeatureAccess|checkFeatureAccess|requireFeature|hasFeatureAccess|checkPublicVenueFeature|requirePublicVenueFeatureStrict|assertPublicVenueFeatureStrict)\([^)]*'([A-Z][A-Z0-9_]+)'/g
 
 function gatedCodes(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => {

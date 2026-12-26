@@ -84,6 +84,7 @@ export const PERMISSION_TO_FEATURE_MAP: Record<string, string> = {
   'menu:read': 'AVOQADO_MENU',
   'menu:write': 'AVOQADO_MENU',
   'menu:create': 'AVOQADO_MENU',
+  'menu:update': 'AVOQADO_MENU',
   'menu:delete': 'AVOQADO_MENU',
   'menu:import': 'AVOQADO_MENU',
 

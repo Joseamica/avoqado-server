@@ -18,6 +18,7 @@ import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { resolveScope } from '@/mcp/scope'
 import { registerCatalogInBulkTools } from '@/mcp/tools/catalogInBulk'
+import { registerMenuTools } from '@/mcp/tools/menu'
 import { createStockCount } from '@/services/mobile/inventory.mobile.service'
 import { conectarPorElCatalogo } from '../../__helpers__/mcp-por-el-catalogo'
 import { confirmarPorElCatalogo } from '../../__helpers__/catalogo-en-bloque'
@@ -73,7 +74,7 @@ beforeAll(async () => {
   venueId = venue.id
   const staff = await prisma.staff.create({ data: { email: `staff-${fixture}@example.test`, firstName: 'Prueba', lastName: 'Bloque' } })
   staffId = staff.id
-  // ADMIN trae products:*, inventory:* y menu:* (MANAGER no trae products:update ni products:create).
+  // ADMIN trae inventory:* y menu:*.
   await prisma.staffVenue.create({ data: { staffId, venueId, role: 'ADMIN', active: true } })
   const category = await prisma.menuCategory.create({ data: { venueId, name: 'Vestidos', slug: fixture } })
   categoryId = category.id
@@ -416,6 +417,95 @@ describe('create_products contra la base real', () => {
       expect(await prisma.product.count({ where: { venueId, name: 'Blusa Lino' } })).toBe(1)
     } finally {
       await c.close()
+    }
+  })
+})
+
+// hz:125405d5:D1 (founder, 25-dic): el gerente puede con la IA lo mismo que en el panel, con la MISMA casilla. Con `products:*`, de fábrica
+// se le negaba y, si el dueño apagaba «Editar productos y categorías», a quien tuviera las dos la IA lo seguía dejando.
+describe('productos con la IA: manda la casilla del menú', () => {
+  const conPuesto = async (puesto: 'MANAGER' | 'ADMIN', exactPermissions?: string[]) => {
+    await prisma.staffVenue.updateMany({ where: { staffId, venueId }, data: { role: puesto } })
+    await prisma.venueRolePermission.deleteMany({ where: { venueId } })
+    if (exactPermissions)
+      await prisma.venueRolePermission.create({
+        data: {
+          venueId,
+          role: puesto,
+          permissions: [],
+          deniedPermissions: [],
+          exactPermissions,
+          exactSince: new Date(),
+          modifiedBy: staffId,
+        },
+      })
+    const scope = await resolveScope(staffId, organizationId)
+    scope.scopes = ['mcp:read', 'mcp:write']
+    return conectarPorElCatalogo(server => {
+      registerMenuTools(server, scope)
+      registerCatalogInBulkTools(server, scope)
+    }, scope)
+  }
+  afterEach(() => conPuesto('ADMIN').then(c => c.close()))
+  const precioDe = async (id: string) =>
+    (await prisma.product.findUniqueOrThrow({ where: { id }, select: { price: true } })).price.toString()
+
+  test('un gerente de fábrica cambia el precio y crea productos', async () => {
+    const a = await producto({ sku: 'LATTE', gtin: '8445000000109', price: 65 })
+    const c = await conPuesto('MANAGER')
+    try {
+      const { resultado } = await confirmarPorElCatalogo(c, 'set_prices_by_code', { venueId, items: [{ code: 'LATTE', price: 75 }] })
+      expect(resultado).toMatchObject({ ok: true })
+      expect(await precioDe(a.id)).toBe('75')
+      const alta = await confirmarPorElCatalogo(c, 'create_products', {
+        venueId,
+        items: [{ name: 'Moka', price: 80, category: 'Vestidos' }],
+      })
+      expect(alta.resultado).toMatchObject({ ok: true, created: 1 })
+    } finally {
+      await c.close()
+    }
+  })
+
+  // El rechazo llega como texto («Missing permission …»), no como JSON: la ayuda truena al leerlo. El nombre exacto lo fijan las unitarias.
+  const nadaPasa = async (c: Awaited<ReturnType<typeof conPuesto>>) => {
+    const a = await producto({ sku: 'LATTE', gtin: '8445000000109', price: 65 })
+    try {
+      for (const [tool, args] of [
+        ['set_prices_by_code', { items: [{ code: 'LATTE', price: 75 }] }],
+        ['create_products', { items: [{ name: 'Moka', price: 80, category: 'Vestidos' }] }],
+        ['set_menu_item_price', { name: 'Prenda LATTE', price: 75 }],
+        ['set_menu_item_active', { name: 'Prenda LATTE', active: false }],
+        ['set_product_iva', { name: 'Prenda LATTE', iva: 'IVA_0' }],
+        ['create_product', { name: 'Moka', price: 80, type: 'product', category: 'Vestidos' }],
+      ] as const) {
+        await expect(c.call(tool, { venueId, ...args })).rejects.toThrow('Missing pe')
+      }
+      expect(await precioDe(a.id)).toBe('65')
+      expect(await prisma.product.count({ where: { venueId } })).toBe(1)
+    } finally {
+      await c.close()
+    }
+  }
+
+  test.each([[['products:create', 'products:update']], [['products:*']]])(
+    '🔴 con la casilla del menú apagada, tampoco con la IA, aunque el puesto conserve guardado %j',
+    async guardados => nadaPasa(await conPuesto('MANAGER', ['menu:read', ...guardados])),
+  )
+
+  test('🔴 marca blanca sin la función del menú: el gerente de fábrica tampoco (auditoría r2 #1)', async () => {
+    const modulo = await prisma.module.upsert({
+      where: { code: 'WHITE_LABEL_DASHBOARD' },
+      update: {},
+      create: { code: 'WHITE_LABEL_DASHBOARD', name: 'Marca blanca', defaultConfig: {} },
+    })
+    await prisma.venueModule.create({
+      data: { venueId, moduleId: modulo.id, enabled: true, enabledBy: staffId, config: { enabledFeatures: [] } },
+    })
+    try {
+      await nadaPasa(await conPuesto('MANAGER'))
+    } finally {
+      await prisma.venueModule.deleteMany({ where: { venueId } })
     }
   })
 })

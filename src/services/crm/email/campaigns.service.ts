@@ -21,9 +21,11 @@ import { campanasPausadasPorCupo } from '../../email/resendQuota'
 import type { BloqueCampana } from '../../marketing/campaignBlocks'
 import { ponerAlDiaLasFotos } from '../../planesLibres/conciliadorDelTier.service'
 import type { CrmAccess } from '../access.service'
+import { erasedEmailsTx, MARGEN_DE_LA_LAPIDA_MS, MOTIVO_PERSONA_ELIMINADA } from '../erase.service'
 import { contarAudiencia, paginaDeDestinatarios, personasNoElegibles, recorrerAudiencia } from './audience.service'
 import { PUDO_SALIR_EN_UN_INTENTO_ANTERIOR } from './campaignSender.service'
 import { assertSinVariablesDesconocidas, contentHash, enviarPrueba } from './templates.service'
+import { MOTIVO_FUERA_DE_LA_LISTA } from './testAllowlist'
 
 export type EstadoDeCampana = 'BORRADOR' | 'ENVIANDO' | 'ENVIADA' | 'CANCELADA'
 
@@ -249,11 +251,16 @@ export interface ListRecipientsQuery {
 
 const MOTIVO_DE_PUBLICO = { PROSPECTOS: 'PROSPECTO', CLIENTES: 'CLIENTE', USUARIOS: 'USUARIO', AGREGADOS: 'AGREGADO' } as const
 
+const topeDePagina = (limit: number | undefined) =>
+  Math.min(Math.max(Math.trunc(Number.isFinite(limit) ? (limit as number) : DEFAULT_PAGE), 1), MAX_PAGE)
+
+const cursorDe = (correo: string) => Buffer.from(correo).toString('base64url')
+
 /** El cursor es el correo en base64url; uno que no hace el viaje de ida y vuelta (o no es un correo) es 400. */
 function leerCursor(cursor: string | undefined): string | undefined {
   if (cursor === undefined) return undefined
   const correo = Buffer.from(cursor, 'base64url').toString('utf8')
-  if (!correo || correo.includes('\u0000') || !correo.includes('@') || Buffer.from(correo).toString('base64url') !== cursor) {
+  if (!correo || correo.includes('\u0000') || !correo.includes('@') || cursorDe(correo) !== cursor) {
     throw new BadRequestError('La página pedida no es válida', 'CRM_CURSOR_INVALIDO')
   }
   return correo
@@ -267,7 +274,7 @@ export async function listRecipients(id: string, q: ListRecipientsQuery = {}) {
   const fila = await prisma.crmCampaign.findUnique({ where: { id }, select: { status: true, audience: true } })
   if (!fila) throw notFound()
   if (fila.status !== 'BORRADOR') throw noEditable(fila.status)
-  const limit = Math.min(Math.max(Math.trunc(Number.isFinite(q.limit) ? (q.limit as number) : DEFAULT_PAGE), 1), MAX_PAGE)
+  const limit = topeDePagina(q.limit)
   const desde = leerCursor(q.cursor)
   const { filas, siguiente } = await paginaDeDestinatarios(audienciaDe(fila.audience), { desde, limit, buscar: q.q })
   return {
@@ -278,8 +285,88 @@ export async function listRecipients(id: string, q: ListRecipientsQuery = {}) {
       motivo: MOTIVO_DE_PUBLICO[d.publico],
       accountId: d.accountId ?? null,
     })),
-    nextCursor: siguiente === null ? null : Buffer.from(siguiente).toString('base64url'),
+    nextCursor: siguiente === null ? null : cursorDe(siguiente),
     hasMore: siguiente !== null,
+  }
+}
+
+export interface ListDeliveriesQuery {
+  /** Los tres contadores en los que a alguien no le llegó, o no se sabe. */
+  estado: 'FALLIDO' | 'OMITIDO' | 'DESCONOCIDO'
+  cursor?: string
+  limit?: number
+}
+
+const POR_QUE_SE_OMITIO: Record<string, string> = {
+  BAJA: 'Se dio de baja de los correos de Avoqado',
+  REBOTE: 'Su correo ya había rebotado antes',
+  QUEJA: 'Nos marcó como spam antes',
+  'campaña cancelada': 'La campaña se canceló antes de mandarle',
+  [MOTIVO_FUERA_DE_LA_LISTA]: 'Fuera de la lista de prueba',
+}
+
+/** Lo que guardaron el remitente (`campaignSender`) y el aviso de Resend (`campaignWebhook`), dicho para quien vende. */
+function porQueNoLlego(estado: ListDeliveriesQuery['estado'], d: { skipReason: string | null; lastError: string | null }): string {
+  if (estado === 'OMITIDO') return POR_QUE_SE_OMITIO[d.skipReason ?? ''] ?? d.skipReason ?? 'No se le mandó'
+  if (estado === 'DESCONOCIDO') {
+    const motivo = (d.lastError ?? 'No hubo respuesta del servicio de correo').replace(/^No sabemos si salió: /, '')
+    return motivo.charAt(0).toUpperCase() + motivo.slice(1)
+  }
+  // Los dos primeros los frena Avoqado antes de llamar al servicio de correo (`emailService.sendEmailWithResult`).
+  if (d.lastError === 'UNDELIVERABLE_RECIPIENT') return 'No se mandó: esa dirección está mal escrita o no puede recibir correo'
+  if (d.lastError === 'NEGOCIO_DEMO') return 'No se mandó: es de un negocio de demostración'
+  if (d.lastError?.startsWith('Rebote permanente')) return 'Rebotó: esa dirección no existe o no acepta correos'
+  if (d.lastError?.startsWith('Resend lo suprimió')) return 'No se mandó: ese correo ya había rebotado o nos marcó como spam'
+  if (d.lastError === 'Resend no pudo mandarlo') return 'El servicio de correo no pudo mandarlo'
+  return `El servicio de correo lo rechazó${d.lastError ? ` (${d.lastError})` : ''}`
+}
+
+/**
+ * A quién no le llegó una campaña ya encolada, y por qué: una página (tope 100 impuesto aquí) por correo, sin total (la pantalla usa
+ * sus contadores). Quien se eliminó del CRM (D7) desde que se leyó el público sale sin nombre, negocio ni correo; por eso el cursor es
+ * el id de la entrega y no su correo, que viajaría en la respuesta y en la dirección de la página siguiente.
+ */
+export async function listDeliveries(id: string, q: ListDeliveriesQuery) {
+  const campaign = await prisma.crmCampaign.findUnique({ where: { id }, select: { enqueuedAt: true } })
+  if (!campaign) throw notFound()
+  const ultima = q.cursor
+    ? await prisma.crmCampaignDelivery.findFirst({ where: { id: q.cursor, campaignId: id }, select: { email: true } })
+    : undefined
+  if (ultima === null) throw new BadRequestError('La página pedida no es válida', 'CRM_CURSOR_INVALIDO')
+  const limit = topeDePagina(q.limit)
+  const found = await prisma.crmCampaignDelivery.findMany({
+    where: { campaignId: id, status: q.estado, ...(ultima ? { email: { gt: ultima.email } } : {}) },
+    select: { id: true, email: true, name: true, vars: true, accountId: true, skipReason: true, lastError: true },
+    orderBy: { email: 'asc' },
+    // Una de más dice si hay página siguiente.
+    take: limit + 1,
+  })
+  const filas = found.slice(0, limit)
+  const cuentas = [...new Set(filas.flatMap(d => d.accountId ?? []))]
+  const [eliminados, vivas] = await Promise.all([
+    erasedEmailsTx(
+      prisma,
+      filas.map(d => d.email),
+      campaign.enqueuedAt ? new Date(campaign.enqueuedAt.getTime() - MARGEN_DE_LA_LAPIDA_MS) : undefined,
+    ),
+    cuentas.length ? prisma.crmAccount.findMany({ where: { id: { in: cuentas } }, select: { id: true }, take: cuentas.length }) : [],
+  ])
+  // Sólo «Eliminar» borra una cuenta: si ya no existe, la persona se eliminó (igual que `fueEliminada` en el remitente).
+  const existe = new Set(vivas.map(c => c.id))
+  return {
+    rows: filas.map(d => {
+      if (d.skipReason === MOTIVO_PERSONA_ELIMINADA || eliminados.has(d.email) || (d.accountId && !existe.has(d.accountId))) {
+        return { email: null, nombre: null, negocio: null, motivo: 'Se eliminó del CRM' }
+      }
+      return {
+        email: d.email,
+        nombre: d.name,
+        negocio: (d.vars as { negocio?: string } | null)?.negocio ?? null,
+        motivo: porQueNoLlego(q.estado, d),
+      }
+    }),
+    nextCursor: found.length > limit ? filas[filas.length - 1].id : null,
+    hasMore: found.length > limit,
   }
 }
 

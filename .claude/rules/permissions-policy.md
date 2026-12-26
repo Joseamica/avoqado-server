@@ -145,8 +145,10 @@ For the remaining role-set getters:
 | CI on every PR        | Auto when permissions.ts or routes/\*\* changes | `.github/workflows/permissions-audit.yml`              |
 | CI weekly cron        | Monday 09:00 UTC                                | Same workflow with schedule                            |
 
-The script (`scripts/audit-permissions.ts`) reads sibling repos (`../avoqado-web-dashboard`, `../avoqado-tpv`, `../avoqado-android`) when
-run locally — in CI only `avoqado-server` is checked out, so the weekly cron and pre-PR local run cover cross-repo drift.
+The script (`scripts/audit-permissions.ts`) also reads `avoqado-web-dashboard` and `avoqado-tpv`, next to the main checkout, even from a
+worktree. If one is missing it says so and exits 2; in CI only `avoqado-server` is checked out, so there it only warns and the local run
+covers cross-repo drift. It prints which copy it read: the main checkouts can be weeks old. To compare against the matching worktree of the
+other repo: `AVQ_DASHBOARD_DIR=<path> AVQ_TPV_DIR=<path> npm run audit:permissions`.
 
 ## What the audit catches
 

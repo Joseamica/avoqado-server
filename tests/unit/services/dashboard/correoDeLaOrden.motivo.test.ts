@@ -3,7 +3,7 @@
  * (`enviarOrdenDeLaTablet.integration.test.ts`); aquí, la compra que nació de una factura (CFDI), que allá costaría sembrar el XML.
  */
 import type { Prisma } from '@prisma/client'
-import { motivoSinCorreo } from '@/services/dashboard/correoDeLaOrden.service'
+import { motivoSinCorreo } from '@/services/dashboard/envioDelCorreoDeLaOrden'
 
 const factura = jest.fn()
 const db = { purchaseOrderInvoice: { findFirst: factura } } as unknown as Prisma.TransactionClient
@@ -49,6 +49,7 @@ describe('motivoSinCorreo', () => {
     ['PARTIAL', null],
     ['APPROVED', 'SIN_ENVIAR'],
     ['PENDING_APPROVAL', 'SIN_ENVIAR'],
+    ['DRAFT', 'SIN_ENVIAR'],
   ] as const)('estado %s → %s', async (status, motivo) => {
     expect(await motivoSinCorreo(db, { ...orden, status })).toBe(motivo)
   })

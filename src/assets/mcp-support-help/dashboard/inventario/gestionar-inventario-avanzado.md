@@ -282,8 +282,12 @@ orden antigua) sin comas de miles y con punto decimal (1500 o 1.5). Si ves **La 
 aparece junto a lo que escribiste. Abre **Editar** o **Editar tarifas** de nuevo para aplicar tu cambio sobre esa versión. Si ves **Esta
 captura ya se guardó con otros datos. Ábrela de nuevo.**, abre la orden de nuevo antes de editarla.
 
-Al elegir **Crear Orden**, la orden queda **Confirmada** en ese mismo guardado. **Guardar como Borrador** la deja en **Borrador**. Si ves
-**Para confirmar la orden necesitas el permiso de editar órdenes de compra. Pídeselo a tu administrador.**, aún puedes guardar el borrador.
+Al elegir **Crear Orden**, la orden queda **Confirmada** en ese mismo guardado y, si el proveedor tiene correo en su ficha, el pedido le llega
+por correo. **Guardar como Borrador** la deja en **Borrador** y al proveedor no le llega nada, aunque la edites. Cuando esté lista, ábrela en
+**Inventario > Órdenes de compra** y toca **Crear Orden**: ahí sale el correo. Si ves
+**Para confirmar la orden necesitas el permiso de editar órdenes de compra. Pídeselo a tu administrador.**, aún puedes guardar el borrador;
+sin ese permiso tampoco verás **Crear Orden** en el borrador. Si ves **No pudimos confirmar el cambio. Revisa tu conexión: aquí verás cómo quedó
+la orden.**, mira su estado: si ya dice **Confirmada**, quedó; si sigue en **Borrador**, vuelve a tocar **Crear Orden**.
 
 Para dar de alta a un proveedor desde **Crear Orden**, busca su nombre y toca **Crear «nombre»**. Se abre la ventana **Detalles del Nuevo
 Proveedor** sobre la orden. Toca **Guardar Proveedor**. Mientras ves **Guardando proveedor…**, los campos y la orden quedan bloqueados.

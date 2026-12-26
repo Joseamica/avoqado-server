@@ -5560,6 +5560,106 @@ describe('rescheduleAppointmentReservation', () => {
     expect(activityLogService.logAction).toHaveBeenCalledTimes(1)
   })
 
+  // hz:dfe25992:D31: la confirmación que llega dos veces, y la que repite la hora que ya tiene. Contra Postgres: tests/integration/reservations/slot-holds.
+  describe('D31 · confirmar otra vez', () => {
+    const customer = { firstName: 'Ana', lastName: 'Paz', phone: '+5215512345678', email: 'ana@example.com' }
+    const yaMovida = { startsAt: newStart, endsAt: newEnd, customer }
+    const comoEsta = { confirmationCode: 'RES-APPT1', status: 'CONFIRMED', startsAt: newStart, endsAt: newEnd }
+    const confirmar = (holdId?: string) =>
+      rescheduleAppointmentReservation({
+        venueId: VENUE,
+        reservationId: 'res-appt-1',
+        newStartsAt: newStart,
+        holdId,
+        rescheduledBy: 'CUSTOMER',
+        writeOrigin: 'PUBLIC',
+      })
+    const laReservaEs = (cita: Record<string, unknown>) => {
+      jest.spyOn(appointmentSlotHoldService, 'lockReservationForReschedule').mockResolvedValue(lockedIdentity(cita))
+      prismaMock.reservation.findUnique.mockResolvedValue(makeAppt(cita) as any)
+    }
+    const elApartadoYaNoVale = () =>
+      jest
+        .spyOn(appointmentSlotHoldService, 'lockAndValidateRescheduleAppointmentHold')
+        .mockRejectedValue(new ConflictError('Tu reserva temporal ya no es válida. Selecciona el horario de nuevo.'))
+    const nadieRecibeOtroAviso = () => {
+      expect(whatsappService.sendReservationRescheduleWhatsApp).not.toHaveBeenCalled()
+      expect(emailService.sendReservationRescheduledEmail).not.toHaveBeenCalled()
+      expect(calendarOutboxService.enqueuePush).not.toHaveBeenCalled()
+      expect(activityLogService.logAction).not.toHaveBeenCalled()
+    }
+
+    it('al moverla anota con qué apartado se movió', async () => {
+      await confirmar('h1')
+      expect(prismaMock.reservation.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ startsAt: newStart, changeRequestKey: 'h1' }) }),
+      )
+    })
+
+    it.each(['CONFIRMED', 'PENDING'])(
+      'la misma confirmación (%s): contesta como está, sin guardar, avisar ni tocar otro apartado',
+      async status => {
+        laReservaEs({ ...yaMovida, changeRequestKey: 'h1', status })
+        elApartadoYaNoVale() // la primera ya lo gastó
+
+        await expect(confirmar('h1')).resolves.toEqual({ ...comoEsta, status })
+        expect(prismaMock.reservation.update).not.toHaveBeenCalled()
+        expect(prismaMock.slotHold.deleteMany).not.toHaveBeenCalled()
+        nadieRecibeOtroAviso()
+      },
+    )
+
+    it.each(['CANCELLED', 'NO_SHOW', 'CHECKED_IN', 'COMPLETED'])('si mientras tanto quedó %s, repetirla ya no es «listo»', async status => {
+      laReservaEs({ ...yaMovida, changeRequestKey: 'h1', status })
+      elApartadoYaNoVale()
+
+      await expect(confirmar('h1')).rejects.toMatchObject({ statusCode: 409 })
+      nadieRecibeOtroAviso()
+    })
+
+    it('apartó otra vez la hora que ya tiene: gasta ese apartado y no vuelve a avisar', async () => {
+      laReservaEs({ ...yaMovida, changeRequestKey: 'h0' })
+
+      await expect(confirmar('h1')).resolves.toEqual(comoEsta)
+      expect(prismaMock.reservation.update).toHaveBeenCalledTimes(1)
+      expect(prismaMock.reservation.update).toHaveBeenCalledWith({ where: { id: 'res-appt-1' }, data: { changeRequestKey: 'h1' } })
+      expect(prismaMock.slotHold.deleteMany).toHaveBeenCalledWith({ where: { venueId: VENUE, heldForReservationId: 'res-appt-1' } })
+      nadieRecibeOtroAviso()
+    })
+
+    it.each([null, 'h0'])(
+      'ya está a esa hora pero no la dejó este apartado (%s): si ya no vale, 409 sin tocar nada',
+      async changeRequestKey => {
+        laReservaEs({ ...yaMovida, changeRequestKey })
+        elApartadoYaNoVale()
+
+        await expect(confirmar('h1')).rejects.toMatchObject({ statusCode: 409 })
+        expect(prismaMock.reservation.update).not.toHaveBeenCalled()
+        expect(prismaMock.slotHold.deleteMany).not.toHaveBeenCalled()
+        nadieRecibeOtroAviso()
+      },
+    )
+
+    // Sin apartado (asistente conectado o página vieja), la lectura previa no va bajo candado: no sirve para decidir que «no cambió nada».
+    it('sin apartado: avisa del cambio aunque la lectura previa ya dijera esa hora', async () => {
+      prismaMock.reservation.findFirst.mockResolvedValue(makeAppt(yaMovida) as any)
+      jest.spyOn(appointmentSlotHoldService, 'lockReservationForReschedule').mockResolvedValue(lockedIdentity({ customer }))
+      prismaMock.reservation.update.mockResolvedValue(makeAppt(yaMovida) as any)
+      prismaMock.product.findFirst.mockResolvedValue({
+        id: 'product-1',
+        type: 'APPOINTMENTS_SERVICE',
+        eventCapacity: null,
+        price: new Prisma.Decimal(100),
+      } as any)
+      prismaMock.$queryRaw.mockResolvedValue([])
+      prismaMock.externalBusyBlock.findFirst.mockResolvedValue(null)
+
+      await expect(confirmar()).resolves.toEqual(comoEsta)
+      expect(whatsappService.sendReservationRescheduleWhatsApp).toHaveBeenCalledTimes(1)
+      expect(emailService.sendReservationRescheduledEmail).toHaveBeenCalledTimes(1)
+    })
+  })
+
   // D687 (hz:73e6a32c:D687): el texto del Ilimitado le habla a quien lo ve. Widget y app de clientes: «Tu Ilimitado…»; DASHBOARD,
   // POS y MCP, sin posesivo. El código no cambia. El pase vence a la 01:22 del 2-sep y la cita se mueve a las 09:00 del mismo día.
   describe('D687 · a quién le habla el texto del Ilimitado', () => {

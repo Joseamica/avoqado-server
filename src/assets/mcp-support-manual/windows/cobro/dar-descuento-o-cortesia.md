@@ -8,7 +8,7 @@ requiredPermissions:
   - discounts:apply
 money: true
 sourceRepo: avoqado-android
-sourceRef: 62fa489e14ede6bbaf8f8be2de3533dd87c7df83
+sourceRef: aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4
 deviceTested: 2026-11-18
 keywords:
   - el descuento de la cuenta salió menos
@@ -54,6 +54,11 @@ keywords:
   - no sale el premio de referidos
   - el premio de la clienta no aparece
   - escaneé la tarjeta y no se puso su descuento
+  - ya tiene un cobro parcial
+  - sus precios y descuentos ya no cambian
+  - poner descuento después de cobrar una parte
+  - la venta nueva ya trae descuento
+  - se quedó el descuento de la venta anterior
 ---
 
 ## Antes de empezar
@@ -75,6 +80,8 @@ Los pasos son para una venta con productos en el carrito de *Cobrar*. En una cue
 - Si un descuento no sale en la lista (ni en *Descuentos predefinidos* de *Cobrar*, ni en los *Descuentos* de un producto, ni en «Disponibles» de una cuenta de *Mesas*) y el negocio le hizo un código de cupón, es a propósito: un descuento con cupón sólo se da tecleando su código, en *Atajos* › *Cupones* de *Cobrar*. En una cuenta de *Mesas* se teclea en *Descuentos* › *Cupón*. En una versión anterior del POS sí sale en la lista, pero en una cuenta de *Mesas* aparece «Este descuento es de un cupón: pide el código al cliente y ponlo en «Cupón».» y no se pone. Si la cuenta tiene a una clienta con ese descuento asignado a su nombre, en esa versión sí se pone al tocarlo.
 - Un premio de referidos no sale en ninguna lista de descuentos: es de un solo cliente. El permanente es el descuento que el negocio le asignó a ese cliente: en *Cobrar* se pone solo al elegirlo en *Agregar cliente* o al escanear su tarjeta digital (si tu puesto puede ver clientes), con el mismo permiso (o el PIN de un gerente) que cualquier descuento del cliente; si el cliente tiene otro descuento asignado con más prioridad, se pone ése. Si en esa venta tocaste *Quitar* en su descuento, vale para toda la venta: elegirlo o escanearlo otra vez no lo regresa; si la venta ya trae otro descuento o un premio, la caja ofrece «Usar el de …»; si tu puesto no puede aplicarlo, «Pedir autorización» (sólo si el negocio tiene prendido el PIN de gerente). El premio de un solo uso se da tecleando su código en *Atajos* › *Cupones*. En una cuenta de *Mesas* el premio de referidos no se pone. Si al escanear aparece «No se pudo consultar el descuento de …», el cliente quedó en la venta sin su descuento: toca su nombre arriba del carrito, *Cambiar cliente* y elígelo otra vez. En una versión anterior del POS, la tarjeta escaneada no pone el descuento del cliente: elígelo en *Agregar cliente*.
 - La venta lleva un solo descuento de toda la venta: elegir otro, o la cortesía de toda la venta, reemplaza al que tenía.
+- Si en *Cobrar* aparece «Esta venta ya tiene un cobro parcial: sus precios y descuentos ya no cambian. Cobra su saldo pendiente.», o *Descuento manual* sale en gris, ya se cobró una parte de esa venta: desde ahí no se pone, se cambia ni se quita un descuento, una cortesía ni un precio. Cobra lo que falta. El descuento va antes de cobrar la primera parte. Cambiar al cliente tampoco le quita a la venta el descuento que ya llevaba. En la versión 2.25.87 y anteriores sí dejaba ponerlo, pero la venta quedaba debiendo la diferencia: revísala en *Más* › *Cuentas* y actualiza la app.
+- Si una venta nueva ya trae un descuento que nadie puso y la anterior se cobró *Por producto* marcando todo de una vez, es el de la venta anterior: pasa en la versión 2.25.87 y anteriores. Quítalo con la X antes de cobrar y actualiza la app.
 - Si la venta trae renglones de vales, no se le pone descuento de toda la venta ni cortesía a esos renglones.
 - Un producto de una promoción no se abre al tocarlo: no se le da cortesía suelta.
 - Un descuento con tope de usos (en el panel, *Usos Totales Máximos* o *Usos Máximos por Cliente*) no entra en una venta con vales. Si al emitir un vale aparece «El descuento «…» tiene tope de usos y no se puede poner en un vale: emite el vale sin ese descuento.», el vale no salió: quita ese producto del carrito, agrégalo sin ese descuento y emite el vale otra vez.

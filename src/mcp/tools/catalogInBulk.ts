@@ -505,7 +505,7 @@ export function registerCatalogInBulkTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'set_prices_by_code',
-    'Change the price of MANY products of a venue you can access in one go (1-300 rows of { code, price }). Each code is found like find_products_by_code (barcode or SKU). Price in pesos WITH tax included — what the customer pays — with at most 2 decimals. By DEFAULT it only PREVIEWS: current → new price per product, how many already had that price, and the codes not found, ambiguous, archived, repeated, or two codes of the same product (those are never changed). Show it to the operator; then call again with confirm:true and the expectedSourceFingerprint the preview returns. If any of those prices changed in the meantime, or a code now belongs to another product, it applies NOTHING and asks for a new preview. It applies product by product and reports what was applied and what failed; repeating the same request is safe (what is already applied comes back as unchanged). This WRITES — requires products:update.',
+    'Change the price of MANY products of a venue you can access in one go (1-300 rows of { code, price }). Each code is found like find_products_by_code (barcode or SKU). Price in pesos WITH tax included — what the customer pays — with at most 2 decimals. By DEFAULT it only PREVIEWS: current → new price per product, how many already had that price, and the codes not found, ambiguous, archived, repeated, or two codes of the same product (those are never changed). Show it to the operator; then call again with confirm:true and the expectedSourceFingerprint the preview returns. If any of those prices changed in the meantime, or a code now belongs to another product, it applies NOTHING and asks for a new preview. It applies product by product and reports what was applied and what failed; repeating the same request is safe (what is already applied comes back as unchanged). This WRITES — requires menu:update.',
     {
       venueId: venueInput(),
       items: z
@@ -518,7 +518,7 @@ export function registerCatalogInBulkTools(server: McpServer, scope: McpScope) {
     },
     async ({ venueId, items, expectedSourceFingerprint, confirm }) => {
       const where = guard.venueFilter(venueId)
-      guard.requirePermission('products:update', venueId)
+      guard.requirePermission('menu:update', venueId)
       const codes = items.map(i => limpiarCodigo(i.code))
       const precioDe = new Map(items.map((i, n) => [codes[n], new Prisma.Decimal(i.price)]))
       const r = resolverCodigos(codes, await productosPorCodigo(where, codes))
@@ -630,7 +630,7 @@ export function registerCatalogInBulkTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'create_products',
-    'Create MANY new products in a venue you can access in one go (1-100 rows): name, price in pesos WITH tax included, and the category BY NAME (it must already exist: see menu_categories, or create it with create_category). Optional: SKU (letters without accents, digits, - and _; if omitted it is derived from the name, shown in the preview, and two rows without SKU must have different names) and barcode (EAN/UPC, up to 14 characters, no spaces). By default each product tracks stock by piece starting at 0 (trackStock:false to skip). By DEFAULT it only PREVIEWS which rows are ready and which have a problem: missing category, SKU or barcode already used in the venue (archived products count too), or repeated in your list. Show it to the operator; then call again with confirm:true and the expectedSourceFingerprint to create the ready rows. Repeating the same list does not create duplicates (those rows come back as already used). This WRITES — requires products:create.',
+    'Create MANY new products in a venue you can access in one go (1-100 rows): name, price in pesos WITH tax included, and the category BY NAME (it must already exist: see menu_categories, or create it with create_category). Optional: SKU (letters without accents, digits, - and _; if omitted it is derived from the name, shown in the preview, and two rows without SKU must have different names) and barcode (EAN/UPC, up to 14 characters, no spaces). By default each product tracks stock by piece starting at 0 (trackStock:false to skip). By DEFAULT it only PREVIEWS which rows are ready and which have a problem: missing category, SKU or barcode already used in the venue (archived products count too), or repeated in your list. Show it to the operator; then call again with confirm:true and the expectedSourceFingerprint to create the ready rows. Repeating the same list does not create duplicates (those rows come back as already used). This WRITES — requires menu:create.',
     {
       venueId: venueInput(),
       items: z
@@ -674,7 +674,7 @@ export function registerCatalogInBulkTools(server: McpServer, scope: McpScope) {
     },
     async ({ venueId, items, expectedSourceFingerprint, confirm }) => {
       const where = guard.venueFilter(venueId)
-      guard.requirePermission('products:create', venueId)
+      guard.requirePermission('menu:create', venueId)
       const revision = await revisarAltas(where, items)
       if ('error' in revision) return text({ ok: false, error: revision.error })
       const { ready, invalid, availableCategories, todoYaExiste } = revision

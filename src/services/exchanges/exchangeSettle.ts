@@ -262,7 +262,8 @@ export async function prepareCardSettlementInTx(
   const snapshots = new Map<string, Awaited<ReturnType<typeof bloquearCobroParaReembolso>>>()
   for (const id of [...new Set(slices.map(s => s.paymentId))].sort()) {
     const snapshot = await bloquearCobroParaReembolso(tx, { venueId, paymentId: id, expectedOrderId: sale.order.id })
-    if (snapshot.unclassifiedPriorRefundCents > 0) return review('ORIGINAL_CHANGED_WHILE_PENDING')
+    // hz:866db0a4:D5: con un reembolso a la tarjeta de la liga en camino, también: la terminal ya cobró y rechazar desharía este cierre.
+    if (snapshot.unclassifiedPriorRefundCents > 0 || snapshot.enCaminoALaTarjeta) return review('ORIGINAL_CHANGED_WHILE_PENDING')
     snapshots.set(id, snapshot)
   }
   await ensureExchangeCreditTender(tx, venueId, true)

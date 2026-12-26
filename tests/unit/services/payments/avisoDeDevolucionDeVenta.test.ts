@@ -53,7 +53,7 @@ describe('avisoDeDevolucionDeVenta', () => {
   // Sin «$» ni coma: el panel lee «1,200» como $1.20 (hz:866db0a4:D3).
   it('🔴 liga de pago: la venta sigue completa en Avoqado; dice cómo anotarlo, con el importe como se teclea', () => {
     const ANOTA = (importe: string) =>
-      `En Avoqado la venta sigue igual. Para que tus reportes descuenten el reembolso, abre el pago en Ventas › Transacciones, toca ⋯ › «Emitir reembolso» › «Reembolsos por importe» y escribe ${importe}. Ahí sólo se anota: no le regresa dinero otra vez.`
+      `En Avoqado la venta sigue igual. Para que tus reportes descuenten el reembolso, abre el pago en Ventas › Transacciones, toca ⋯ › «Emitir reembolso» › «Reembolsos por importe» y anota ahí ${importe}; no le regreses el dinero otra vez.`
     expect(liga()).toEqual({
       title: 'Se reembolsaron en Stripe los $1,200 de «Anticipo pastel de boda» de Ana',
       message: ANOTA('1200'),

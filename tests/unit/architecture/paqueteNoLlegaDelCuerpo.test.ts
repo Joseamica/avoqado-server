@@ -1,6 +1,6 @@
 /**
  * hz:433063d4:D18 (v42): el contrato interno de «Devolver paquete» (`IssueRefundInput.paquete`) NUNCA llega del cuerpo HTTP. Toda
- * entrada de `src/controllers` y `src/mcp` que llame a `issueRefund`/`issuePosRefund` (se buscan solas: una nueva también se revisa)
+ * entrada de `src/controllers` y `src/mcp` que llame a `issueRefund`/`issuePosRefund`/`refundPayment` (se buscan solas: una nueva también se revisa)
  * arma su argumento ahí mismo, campo por campo: ni una variable, ni una copia del cuerpo, ni el nombre `paquete`. Sólo la puerta lo arma.
  */
 import fs from 'fs'
@@ -9,7 +9,7 @@ import ts from 'typescript'
 
 const ROOT = path.join(__dirname, '../../..')
 const CARPETAS = ['src/controllers', 'src/mcp']
-const REEMBOLSOS = new Set(['issueRefund', 'issuePosRefund'])
+const REEMBOLSOS = new Set(['issueRefund', 'issuePosRefund', 'refundPayment'])
 /** Llamadas que pueden recibir una variable, `archivo#variable` → por qué es seguro. Hoy ninguna. */
 const VARIABLES_PERMITIDAS: Record<string, string> = {}
 
@@ -81,7 +81,7 @@ const problemasDe = (texto: string) => revisar('prueba.ts', texto).flatMap(l => 
 describe('el paquete no llega del cuerpo HTTP', () => {
   const entradas = CARPETAS.flatMap(archivosDe)
     .map(archivo => ({ archivo, texto: leer(archivo) }))
-    .filter(({ texto }) => /issue(?:Pos)?Refund/.test(texto))
+    .filter(({ texto }) => /issue(?:Pos)?Refund|refundPayment/.test(texto))
     .map(({ archivo, texto }) => ({ archivo, llamadas: revisar(archivo, texto) }))
     .filter(e => e.llamadas.length > 0)
 
