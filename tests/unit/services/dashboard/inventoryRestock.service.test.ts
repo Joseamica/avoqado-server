@@ -78,6 +78,7 @@ describe('inventoryRestock.service', () => {
         'rm1',
         expect.objectContaining({ quantity: 30, type: 'ADJUSTMENT', reference: 'r2' }),
         's1',
+        null, // lo regresó un reembolso: no es un ajuste a mano (`esOtroAjuste.ts`)
       )
     })
 
@@ -132,7 +133,7 @@ describe('inventoryRestock.service', () => {
 
       await restockItem({ venueId: 'v1', productId: 'p2', quantity: 1, refundPaymentId: 'r2', orderItemId: 'oi1' })
 
-      expect(adjustStockMock).toHaveBeenCalledWith('v1', 'rm1', expect.objectContaining({ quantity: 10 }), undefined)
+      expect(adjustStockMock).toHaveBeenCalledWith('v1', 'rm1', expect.objectContaining({ quantity: 10 }), undefined, null)
     })
 
     it('hz:7dc9092c:D13: si ya pasó a receta (la fila no se actualiza), no escribe movimiento', async () => {

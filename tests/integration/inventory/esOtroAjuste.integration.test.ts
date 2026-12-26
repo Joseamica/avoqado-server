@@ -16,6 +16,7 @@ jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBr
 jest.setTimeout(60_000)
 
 import app from '@/app'
+import { adjustStock } from '@/services/dashboard/rawMaterial.service'
 import prisma from '@/utils/prismaClient'
 import { ponerModoDeLotes } from '@tests/__helpers__/modoDeLotes'
 
@@ -254,19 +255,23 @@ describe('«¿Es otro?» al ajustar existencias a mano (hz:5b427945:D1 y D2)', (
       const a = await crear()
       await ajustar(a, nueva(entrada))
       const createdAt = new Date(Date.now() - 12 * HORA - 60_000)
-      await prisma.rawMaterialMovement.updateMany({ where: { rawMaterialId: a.id }, data: { createdAt } })
-      await prisma.inventoryMovement.updateMany({ where: { inventory: { productId: a.id } }, data: { createdAt } })
+      await prisma.activityLog.updateMany({ where: { venueId, entityId: a.id }, data: { createdAt } })
       expect((await ajustar(a, nueva(entrada))).status).toBe(200)
       expect(await a.existencia()).toBe(30)
     })
 
-    it('lo que movió otra operación (una compra, una venta, un reembolso) no cuenta: no se hizo a mano', async () => {
+    it('🔴 la referencia que escribió la persona no esconde el ajuste, aunque parezca del sistema (código r5 #1)', async () => {
+      for (const reference of ['produccion: turno 1', categoryId]) {
+        const a = await crear()
+        expect((await ajustar(a, nueva({ ...entrada, reference }))).status).toBe(200)
+        expect((await ajustar(a, nueva({ ...entrada, reference }))).status).toBe(409)
+      }
+    })
+
+    it('🔴 dos ajustes distintos que suman lo mismo no son «uno igual» (código r5 #2)', async () => {
       const a = await crear()
-      await ajustar(a, nueva(entrada))
-      const reference = (await prisma.menuCategory.findUniqueOrThrow({ where: { id: categoryId } })).id // un id del sistema, como el de una orden
-      await prisma.rawMaterialMovement.updateMany({ where: { rawMaterialId: a.id }, data: { reference } })
-      await prisma.inventoryMovement.updateMany({ where: { inventory: { productId: a.id } }, data: { reference } })
-      expect((await ajustar(a, nueva(entrada))).status).toBe(200)
+      for (const quantity of [-2, -3, -5]) expect((await ajustar(a, nueva({ type: 'ADJUSTMENT', quantity }))).status).toBe(200)
+      expect(await a.existencia()).toBe(10)
     })
 
     it('sin `lastSeenMovementId` (paneles viejos, MCP) no se pregunta: no sabrían contestar', async () => {
@@ -277,14 +282,31 @@ describe('«¿Es otro?» al ajustar existencias a mano (hz:5b427945:D1 y D2)', (
     })
   })
 
-  it('lo que quitó «Deshacer producción» no cuenta: no se hizo a mano', async () => {
-    const a = await ingrediente()
-    await ajustar(a, nueva({ type: 'ADJUSTMENT', quantity: -2 }))
-    await prisma.rawMaterialMovement.updateMany({
-      where: { rawMaterialId: a.id, quantity: { lt: 0 } },
-      data: { reference: `deshacer-produccion:${categoryId}` },
-    })
-    expect((await ajustar(a, nueva({ type: 'ADJUSTMENT', quantity: -2 }))).status).toBe(200)
+  it('🔴 lo que movió otra operación no cuenta: ni el conteo que cerró el POS ni lo que regresó un reembolso (código r5 #3)', async () => {
+    const p = await producto()
+    const { id: inventoryId } = await prisma.inventory.findUniqueOrThrow({ where: { productId: p.id } })
+    // Como lo escribe `confirmStockCount`: sin referencia.
+    const conteo = { previousStock: 15, newStock: 20, reason: 'Conteo de inventario #1', createdBy: personas.duena }
+    await prisma.inventoryMovement.create({ data: { inventoryId, type: 'COUNT', quantity: 5, ...conteo } })
+    expect((await ajustar(p, nueva({ type: 'COUNT', quantity: 5 }))).status).toBe(200)
+
+    const i = await ingrediente()
+    const data = { name: i.nombre, quantity: 5, type: 'COUNT' }
+    await prisma.activityLog.create({ data: { venueId, action: 'STOCK_ADJUSTED', entity: 'RawMaterial', entityId: i.id, data } })
+    expect((await ajustar(i, nueva({ type: 'COUNT', quantity: 5 }))).status).toBe(200)
+
+    const regreso = { type: 'ADJUSTMENT', quantity: 5, reference: categoryId, reason: 'Devolución' } as const
+    await adjustStock(venueId, i.id, regreso, personas.gerente, null)
+    expect((await ajustar(i, nueva({ type: 'ADJUSTMENT', quantity: 5 }))).status).toBe(200)
+  })
+
+  it('🔴 una llave cuyo primer intento no ha terminado no afirma que se guardó, aunque ahora traiga otra cantidad (código r5 #5)', async () => {
+    const a = await producto()
+    const llave = randomUUID()
+    await ajustar(a, nueva({ type: 'PURCHASE', quantity: 3 }), { llave })
+    await prisma.idempotencyRequest.updateMany({ where: { organizationId: orgId, idempotencyKey: llave }, data: { responseStatus: 0 } })
+    const otra = await ajustar(a, nueva({ type: 'PURCHASE', quantity: 2 }), { llave })
+    expect([otra.status, otra.body.error]).toEqual([409, 'IDEMPOTENCY_IN_FLIGHT'])
   })
 
   it('🔴 una salida que tomó de dos lotes (dos movimientos) también se reconoce', async () => {
@@ -297,6 +319,8 @@ describe('«¿Es otro?» al ajustar existencias a mano (hz:5b427945:D1 y D2)', (
     const otra = await ajustar(a, salida)
 
     expect([otra.status, otra.body.details?.quantity, otra.body.details?.count]).toEqual([409, -12, 1])
-    expect(await a.existencia()).toBe(38)
+    // Un pedazo de esa salida no es «uno igual» (código r5 #2).
+    expect((await ajustar(a, nueva({ type: 'ADJUSTMENT', quantity: -10 }))).status).toBe(200)
+    expect(await a.existencia()).toBe(28)
   })
 })
