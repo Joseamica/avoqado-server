@@ -59,7 +59,7 @@ Reservaciones es para los negocios que tienen incluida esa función. Decidir qu�
 
 ## Lo que ve el cliente
 
-- Antes de pagar y en «Tu Reservación», su página le dice, por ejemplo: «Si cancelas con menos de 2 h o no asistes, el negocio puede quedarse con los $300.». Si *Perder depósito al cancelar* está apagado, sólo habla de no asistir.
+- Antes de pagar, su página le dice, por ejemplo: «Si cancelas con menos de 2 h o no asistes, el negocio puede quedarse con los $300.». Ya pagado, en «Tu Reservación» dice lo mismo sin la cifra: «…el negocio puede quedarse con tu pago.». Si *Perder depósito al cancelar* está apagado, sólo habla de no asistir.
 - Pasado tu plazo no puede cancelar ahí: lo haces tú.
 - Después lee «El negocio se quedó con tu depósito.», «Devolución del depósito en proceso» o «El negocio todavía no decide qué pasa con tu depósito.».
 - También se le avisa por correo si se le devuelve o te lo quedas. Si no dejó correo, avísale tú.

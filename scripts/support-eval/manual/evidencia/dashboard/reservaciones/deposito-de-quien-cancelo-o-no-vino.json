@@ -287,9 +287,19 @@
       "linea": 498
     },
     {
-      "ruta": "Lo que ve el cliente: la frase antes de pagar y en «Tu Reservación»",
+      "ruta": "Lo que ve el cliente: la frase antes de pagar, con la cifra",
       "archivo": "avoqado-booking-widget/src/lib/politica.ts",
-      "linea": 161
+      "linea": 162
+    },
+    {
+      "ruta": "Lo que ve el cliente: ya pagado, en «Tu Reservación», sin la cifra",
+      "archivo": "avoqado-booking-widget/src/components/ManageBooking.tsx",
+      "linea": 432
+    },
+    {
+      "ruta": "Lo que ve el cliente: «tu pago»",
+      "archivo": "avoqado-booking-widget/src/i18n/es.json",
+      "linea": 202
     },
     {
       "ruta": "Lo que ve el cliente: con horas mínimas",

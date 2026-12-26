@@ -103,7 +103,7 @@ Los tres están en **Reservaciones > Ajustes > General**.
 
 **Lo que ve el cliente, en tu página de reservas:**
 
-- Antes de pagar lee, con tus horas y su importe, «Si cancelas con menos de 2 h o no asistes, el negocio puede quedarse con los $300.». Con **Perder depósito al cancelar** apagado, sólo dice «Si no asistes, el negocio puede quedarse con los $300.». La misma línea sale después en «Tu Reservación».
+- Antes de pagar lee, con tus horas y su importe, «Si cancelas con menos de 2 h o no asistes, el negocio puede quedarse con los $300.». Con **Perder depósito al cancelar** apagado, sólo dice «Si no asistes, el negocio puede quedarse con los $300.». Ya pagado, la misma línea sale en «Tu Reservación» sin la cifra: «…el negocio puede quedarse con tu pago.».
 - Pasado tu plazo, ya no puede cancelar desde ahí: te lo pide y la cancelas tú.
 - Al final lee qué pasó: «El negocio se quedó con tu depósito.», «Devolución del depósito en proceso» o «El negocio todavía no decide qué pasa con tu depósito.». Si se lo devuelves o te lo quedas, también le llega un correo; si no dejó correo, avísale tú.
 
