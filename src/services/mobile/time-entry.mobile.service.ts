@@ -491,7 +491,8 @@ export async function cerrarEntrada(
     return total + Math.max(0, fin - brk.startTime.getTime()) / 60_000
   }, 0)
   const totalMinutes = (clockOutTime.getTime() - entrada.clockInTime.getTime()) / 60_000
-  const totalHours = Number(((totalMinutes - breakMinutes) / 60).toFixed(2))
+  // Nunca negativas: un celular de campo puede mandar su entrada con la hora un poco adelantada.
+  const totalHours = Math.max(0, Number(((totalMinutes - breakMinutes) / 60).toFixed(2)))
   await db.timeEntry.update({ where: { id: entrada.id }, data: { totalHours, breakMinutes: Math.round(breakMinutes) } })
   return true
 }
