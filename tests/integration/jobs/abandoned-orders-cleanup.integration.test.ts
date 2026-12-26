@@ -11,6 +11,7 @@
  */
 import '../../__helpers__/integration-setup'
 import { randomUUID } from 'crypto'
+import type { OrderType } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { AbandonedOrdersCleanupJob } from '@/jobs/abandoned-orders-cleanup.job'
 
@@ -32,7 +33,7 @@ const job = new AbandonedOrdersCleanupJob()
 async function orden(
   clave: string,
   extra: Partial<{
-    type: 'TAKEOUT' | 'DINE_IN'
+    type: OrderType
     createdAt: Date
     updatedAt: Date
     payLater: boolean

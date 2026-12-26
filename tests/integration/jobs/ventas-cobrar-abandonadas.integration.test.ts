@@ -11,6 +11,7 @@
  */
 import '../../__helpers__/integration-setup'
 import { randomUUID } from 'crypto'
+import type { OrderSource, OrderType } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import {
   anularVentaDeCobrarAbandonada,
@@ -56,10 +57,10 @@ async function venta(
     createdAt: Date
     updatedAt: Date
     sinProductos: boolean
-    source: 'TPV' | 'KIOSK' | 'AVOQADO_ANDROID' | 'AVOQADO_IOS'
+    source: OrderSource
     status: 'PENDING' | 'CONFIRMED'
     payLater: boolean | null
-    type: 'TAKEOUT' | 'DINE_IN'
+    type: OrderType
     /** Por omisión, la llave de Cobrar (UUID); `null` = sin llave. */
     externalId: string | null
     reservationId: string
