@@ -2142,8 +2142,8 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
         select: { assignedStaff: { select: { firstName: true, lastName: true } } },
       })
     : null
-  // hz:0e9fdf20:D1: por qué el anticipo que pidió el personal no la deja cambiar (los mismos rechazos del cambio). Con una devolución,
-  // tampoco lo que se pagó al reservar (hz:0e9fdf20:D4).
+  // hz:0e9fdf20:D1: por qué el anticipo no la deja cambiar (los mismos rechazos del cambio), lo haya pedido el personal o sea lo que se
+  // paga al reservar (hz:0e9fdf20:D4 y hz:0f02ba7c:D9).
   const empezo = await empezoConAnticipo(
     prisma,
     { venueId: reservation.venueId, reservationId: reservation.id },
@@ -2156,9 +2156,11 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
       ? null
       : reservation.refundStatus
         ? 'DEPOSIT_REFUNDED'
-        : reservation.depositRequestedAt && reservation.depositStatus === 'PENDING'
+        : reservation.depositStatus === 'PENDING'
           ? 'DEPOSIT_PENDING'
-          : null
+          : reservation.depositStatus === 'DISPUTED'
+            ? 'DEPOSIT_DISPUTED'
+            : null
   const [{ depositAmount }] = await conLoQueLeQueda(reservation.venueId, [reservation])
 
   return {
