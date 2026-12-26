@@ -485,29 +485,31 @@ describe('reschedule SlotHold PostgreSQL contract', () => {
       expect((await inspector.reservation.findUniqueOrThrow({ where: { id } })).startsAt).toEqual(target.startsAt)
     })
 
-    // Codex r6: la copia leyó la hora de antes, la primera la movió y el plazo venció antes de que la copia lo revisara.
-    it('is answered even if the notice period runs out between the two copies, and a confirmation that did not move it is not', async () => {
-      await prisma.reservationSettings.update({ where: { venueId }, data: { minHoursBeforeCancel: 2 } })
-      const deadline = Date.now() + 1_500
-      const startsAt = new Date(deadline + 2 * 3_600_000)
-      const window = { startsAt, endsAt: new Date(startsAt.getTime() + 3_600_000) }
-      const [moved, late] = [await appointmentWithPhone(window), await appointmentWithPhone(window)]
+    // Codex r6: la copia leyó la hora de antes, la primera la movió y el plazo alcanzó a esa hora antes de que la copia lo revisara. Aquí se
+    // alarga el plazo en vez de esperar al reloj: es la misma revisión y no depende de qué tan rápida sea la máquina.
+    it('is answered even if the notice period catches up between the two copies, and a confirmation that did not move it is not', async () => {
+      const notice = (hours: number) => prisma.reservationSettings.update({ where: { venueId }, data: { minHoursBeforeCancel: hours } })
+      await notice(2)
+      const [moved, late] = [await appointmentWithPhone(futureWindow(3)), await appointmentWithPhone(futureWindow(4))]
       const [target, other] = [futureWindow(27), futureWindow(28)]
       const body = { startsAt: target.startsAt.toISOString(), holdId: (await mint(moved.id, target.startsAt)).id }
       const lateBody = { startsAt: other.startsAt.toISOString(), holdId: (await mint(late.id, other.startsAt)).id }
 
       const settings = reservationSettingsService.getReservationSettings
       let copyHasRead!: () => void
+      let letItGo!: () => void
       const read = new Promise<void>(resolve => (copyHasRead = resolve))
+      const go = new Promise<void>(resolve => (letItGo = resolve))
       const spy = jest.spyOn(reservationSettingsService, 'getReservationSettings').mockImplementationOnce(async (...args) => {
         copyHasRead()
-        await new Promise(resolve => setTimeout(resolve, deadline + 100 - Date.now()))
+        await go
         return settings(...args)
       })
       const copy = confirmThroughLink(moved.cancelSecret, body)
       await read
       expect(await confirmThroughLink(moved.cancelSecret, body)).toMatchObject({ answer: { startsAt: target.startsAt }, error: undefined })
-      expect(Date.now()).toBeLessThan(deadline)
+      await notice(24 * 7)
+      letItGo()
 
       expect(await copy).toMatchObject({ answer: { status: 'CONFIRMED', startsAt: target.startsAt }, error: undefined })
       spy.mockRestore()
@@ -515,9 +517,9 @@ describe('reschedule SlotHold PostgreSQL contract', () => {
 
       expect(await confirmThroughLink(late.cancelSecret, lateBody)).toMatchObject({
         answer: undefined,
-        error: { statusCode: 400, message: 'No puedes cambiar el horario con menos de 2 horas de anticipación.' },
+        error: { statusCode: 400, message: 'No puedes cambiar el horario con menos de 168 horas de anticipación.' },
       })
-      expect((await inspector.reservation.findUniqueOrThrow({ where: { id: late.id } })).startsAt).toEqual(startsAt)
+      expect((await inspector.reservation.findUniqueOrThrow({ where: { id: late.id } })).startsAt).toEqual(late.startsAt)
     })
 
     // Si entre las dos copias RECEPCIÓN la canceló o la marcó, «listo» ya no es cierto: contesta lo de siempre.
