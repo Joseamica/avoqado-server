@@ -200,6 +200,7 @@ beforeEach(() => {
   prismaMock.staff.findUnique.mockReset().mockResolvedValue({ firstName: 'Lu', lastName: 'Paz' })
   prismaMock.creditTransaction.findMany.mockReset().mockResolvedValue([])
   prismaMock.creditTransaction.aggregate.mockReset().mockResolvedValue({ _sum: { quantity: null } } as any) // hz:6ecaa6e1:D2: la cancelada cuenta lo devuelto
+  prismaMock.moneyAnomaly.groupBy.mockReset().mockResolvedValue([]) // hz:0e9fdf20:D4: el negocio no ha devuelto nada por su cuenta
   prismaMock.reservationModifier.findMany
     .mockReset()
     .mockResolvedValue([{ id: 'rm-1', productId: 'servicio-1', name: 'Extra', quantity: 2, price: new Prisma.Decimal(50) }])

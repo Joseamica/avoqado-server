@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express'
 import { toPublicBookingPayload } from '@/services/public/publicBookingPayload'
 import { toPublicCancellationPolicy } from '@/services/public/publicCancellationPolicy'
 import { depositoParaLaClienta } from '@/services/payments/cobroDelDeposito'
+import { conLoQueLeQueda } from '@/services/payments/devolucionesPorFuera'
 import * as reservationService from '../../services/dashboard/reservation.dashboard.service'
 import * as availabilityService from '../../services/dashboard/reservationAvailability.service'
 import { countAppointmentOccupancy, effectiveAppointmentPacing } from '../../services/dashboard/reservationAvailability.service'
@@ -2156,6 +2157,7 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
         : reservation.depositRequestedAt && reservation.depositStatus === 'PENDING'
           ? 'DEPOSIT_PENDING'
           : null
+  const [{ depositAmount }] = await conLoQueLeQueda(reservation.venueId, [reservation])
 
   return {
     confirmationCode: reservation.confirmationCode,
@@ -2184,7 +2186,8 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
       : null,
     table: reservation.table ? { number: reservation.table.number } : null,
     specialRequests: reservation.specialRequests,
-    depositAmount: reservation.depositAmount,
+    // hz:0e9fdf20:D4: sin lo que el negocio ya devolvió en parte desde su Stripe.
+    depositAmount,
     depositStatus: depositoParaLaClienta(reservation),
     // hz:ea4f509b:D2 (campo nuevo, opcional): la devolución del depósito, para decir «Devolución en proceso» y no «Pago recibido».
     refundStatus: reservation.refundStatus ?? null,

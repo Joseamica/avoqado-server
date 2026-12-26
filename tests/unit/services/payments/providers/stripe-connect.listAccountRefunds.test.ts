@@ -63,6 +63,14 @@ describe('listAccountRefunds: las devoluciones de una cuenta de Stripe', () => {
     expect(cuenta).toBe('acct_x')
   })
 
+  it('de un solo cobro: sólo las suyas; sin decirlo, las de toda la cuenta', async () => {
+    const { p, envios } = adaptador([[devolucion()]])
+    await p.listAccountRefunds(merchant, { ...DESDE, paymentIntentId: 'pi_1' }, LIMITES)
+    const cuenta = adaptador([[devolucion()]])
+    await cuenta.p.listAccountRefunds(merchant, DESDE, LIMITES)
+    expect([envios[0], cuenta.envios[0]].map(({ url }) => url.searchParams.get('payment_intent'))).toEqual(['pi_1', null])
+  })
+
   it('trae el cobro, cuándo se hizo y lo que el cargo dice devuelto', async () => {
     expect(await uno({})).toEqual({
       refundId: 're_1',

@@ -13,6 +13,7 @@ import type { Reservation } from '@prisma/client'
 import { formatInTimeZone } from 'date-fns-tz'
 import { es as esLocale } from 'date-fns/locale'
 import prisma from '../../utils/prismaClient'
+import { conLoQueLeQueda, ponerAlDiaLoDevuelto } from '../payments/devolucionesPorFuera'
 import { devolucionUsable } from './devolucionUsable'
 import { productIdsDeLaReserva } from './loYaPagadoDeLaReserva'
 import { enPesos, palabraDelDeposito } from './preguntaDelAnticipo'
@@ -86,6 +87,13 @@ async function leer(venueId: string, reservationIds: string[]) {
     prisma.reservation.findMany({ where: { venueId, id: { in: reservationIds } }, select: SELECT_DEL_AVISO, take: reservationIds.length }),
   ])
   return { venue, reservas: reservas.filter(r => !r.aggregatorBooking) }
+}
+
+/** Para hablarle de su dinero (hz:0e9fdf20:D4): si el negocio ya devolvió una parte desde su Stripe, `depositAmount` es lo que le queda. */
+async function leerConSuDinero(venueId: string, reservationIds: string[]) {
+  await ponerAlDiaLoDevuelto(venueId, reservationIds)
+  const { venue, reservas } = await leer(venueId, reservationIds)
+  return { venue, reservas: await conLoQueLeQueda(venueId, reservas) }
 }
 
 /**
@@ -258,7 +266,7 @@ export function loQuePasoConSuDeposito(
   if (r.depositSettledAt) return { intro: null, correo: false, whatsApp: false }
   const avisa = (intro: string | null, whatsApp = true) => ({ intro, correo: true, whatsApp })
   // Si el banco no aceptó la devolución no se le promete: la termina una persona.
-  if (!r.depositPaidAt || !r.depositAmount || r.refundStatus === 'FAILED') return avisa(null)
+  if (!r.depositPaidAt || !r.depositAmount?.gt(0) || r.refundStatus === 'FAILED') return avisa(null)
   const monto = enPesos(r.depositAmount)
   const cancelo = `${venueName} canceló ${tipo === 'CLASE' ? 'la clase' : 'tu reservación'}.`
   if (r.refundStatus) return avisa(`${cancelo} ${teRegresan(r)} los ${monto} a tu tarjeta.`)
@@ -273,13 +281,13 @@ export function loQuePasoConSuDeposito(
  */
 export async function avisarDecisionDelDeposito({ venueId, reservationIds }: { venueId: string; reservationIds: string[] }): Promise<void> {
   try {
-    const [{ venue, reservas }, minHoras] = await Promise.all([leer(venueId, reservationIds), horasParaCancelar(venueId)])
+    const [{ venue, reservas }, minHoras] = await Promise.all([leerConSuDinero(venueId, reservationIds), horasParaCancelar(venueId)])
     if (!venue) return
     for (const r of reservas) {
       const email = r.customer?.email || r.guestEmail
       const seRegresa = r.refundStatus === 'PENDING' || r.refundStatus === 'SUCCEEDED'
       const seQueda = r.depositStatus === 'FORFEITED' && !r.refundStatus
-      if (!email || !r.depositAmount || !(seRegresa || seQueda)) continue
+      if (!email || !r.depositAmount?.gt(0) || !(seRegresa || seQueda)) continue
       const dia = formatInTimeZone(r.startsAt, venue.timezone || 'America/Mexico_City', "EEEE d 'de' MMMM", { locale: esLocale })
       const deQue = `los ${enPesos(r.depositAmount)} de tu ${loQueReservo(r)} del ${dia}`
       try {
@@ -318,7 +326,7 @@ export async function avisarClaseCancelada(args: {
   const { venueId, reservationIds, tipo = 'CLASE' } = args
   if (reservationIds.length === 0) return
   try {
-    const [{ venue, reservas }, minHoras] = await Promise.all([leer(venueId, reservationIds), horasParaCancelar(venueId)])
+    const [{ venue, reservas }, minHoras] = await Promise.all([leerConSuDinero(venueId, reservationIds), horasParaCancelar(venueId)])
     if (!venue) return
     const tz = venue.timezone || 'America/Mexico_City'
     // Codex r4 #5 y r5 #4: «te devolvimos tu clase» sólo a quien de verdad la puede volver a usar.

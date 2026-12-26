@@ -74,6 +74,7 @@ beforeEach(() => {
   mockAjustes.mockResolvedValue(DEJA_TODO)
   P.reservation.findFirst.mockResolvedValue({ status: 'CONFIRMED', classTimeChangedAt: MARCA } as any)
   P.creditTransaction.findMany.mockResolvedValue([])
+  P.moneyAnomaly.groupBy.mockResolvedValue([])
 })
 
 describe('avisarClaseMovida', () => {
@@ -468,6 +469,12 @@ describe('hz:0e9fdf20:D4 · qué pasó con lo que pagó en línea', () => {
   const REGRESA = 'Te regresamos los $300 a tu tarjeta.'
   const YA_PEDIDA = 'Ya pedimos que te regresen los $300 a tu tarjeta.'
   const DEVUELTO = { depositStatus: 'REFUNDED', refundStatus: 'SUCCEEDED' }
+  /** Lo que el negocio ya devolvió desde su Stripe, según sus casos de dinero. */
+  const DEVOLVIO = (monto: number) => ({
+    reservationId: 'r1',
+    category: 'DEPOSIT_REFUNDED_OUTSIDE_AVOQADO',
+    _sum: { amount: new Prisma.Decimal(monto) },
+  })
 
   it.each<[string, Fila, { tipo?: 'CLASE' | 'RESERVACION'; minHoras?: number | null }, string | null, boolean, boolean]>([
     ['sin depósito', SIN_DEPOSITO, {}, null, true, true],
@@ -546,6 +553,13 @@ describe('hz:0e9fdf20:D4 · qué pasó con lo que pagó en línea', () => {
       expect(datos.intro).toBeUndefined()
     })
 
+    it('ya no le queda nada al negocio y todavía no sale «Reembolsado»: el aviso de siempre', async () => {
+      P.moneyAnomaly.groupBy.mockResolvedValue([DEVOLVIO(300)] as any)
+      const datos = await avisa(RETENIDO)
+      expect(datos).toMatchObject({ reason: 'Estudio Uno canceló tu reservación.' })
+      expect(datos.intro).toBeUndefined()
+    })
+
     it('si no se pueden leer los ajustes, sale sin el motivo', async () => {
       mockAjustes.mockRejectedValue(new Error('sin base'))
       expect(await avisa(RETENIDO)).toMatchObject({ intro: `${SE_QUEDA}.` })
@@ -597,6 +611,16 @@ describe('hz:0e9fdf20:D4 · qué pasó con lo que pagó en línea', () => {
       ['reservó con un pase', { refundStatus: 'PENDING', aggregatorBooking: { id: 'ab1' } }],
     ])('%s: no sale nada', async (_caso, fila) => {
       expect(await avisa(fila)).toBeUndefined()
+    })
+
+    it('ya no le queda nada al negocio y todavía no sale «Reembolsado»: no se dice que se lo queda', async () => {
+      P.moneyAnomaly.groupBy.mockResolvedValue([DEVOLVIO(300)] as any)
+      expect(await avisa(RETENIDO)).toBeUndefined()
+    })
+
+    it('Avoqado devolvió el resto: le dice los $300, no lo que faltaba', async () => {
+      P.moneyAnomaly.groupBy.mockResolvedValue([DEVOLVIO(150)] as any)
+      expect(await avisa(DEVUELTO)).toMatchObject({ mensaje: `Te regresamos los ${LO_SUYO}.` })
     })
 
     it('uno que falla no detiene a los demás ni lanza', async () => {

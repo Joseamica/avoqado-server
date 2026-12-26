@@ -63,7 +63,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
     Cancelar una clase devuelve también a quien ya estaba en «No asistió» y había pagado. El cliente recibe el aviso de qué pasó con su
     depósito.
   - Si el negocio lo devuelve desde su propio Stripe (hz:0e9fdf20:D6), eso ya es la decisión: queda «Reembolsado» y se deja de preguntar. Sólo
-    abre caso de dinero si la cita ya había empezado o ya llegó y nadie dijo qué pasó en la caja.
+    abre caso de dinero si la cita ya había empezado o ya llegó y nadie dijo qué pasó en la caja. Si devolvió sólo una parte, al cliente se le
+    dice lo que le queda al negocio, en los avisos y en `depositAmount` de su página; el personal sigue viendo el depósito completo. Antes de
+    escribirle que el negocio se lo queda o no ha decidido, se lee ese cobro en Stripe, sin que nadie espere.
   - Reciben la decisión en `deposit`, opcional: `DELETE .../reservations/:id` y `DELETE .../class-sessions/:sessionId/attendees/:reservationId`
     (`REFUND`, `KEEP` o `SETTLED`) y `POST .../reservations/:id/no-show` (`REFUND` o `KEEP`). Nueva:
     `POST .../reservations/:id/deposit-request/keep`. Decidir pide `reservations:cancel`. Una app que no manda nada no recibe ningún error
