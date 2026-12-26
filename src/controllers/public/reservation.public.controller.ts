@@ -9,13 +9,13 @@ import { getReservationSettings, isStaffAware, type OperatingHours } from '../..
 import { mergeReservationBranding } from '../../services/dashboard/reservationBranding.service'
 import { checkExternalBusyBlock } from '../../services/reservation/external-busy-block.service'
 import { logAction } from '../../services/dashboard/activity-log.service'
-import { BadRequestError, ConflictError, NotFoundError, ServiceUnavailableError, UnauthorizedError } from '../../errors/AppError'
+import AppError, { BadRequestError, ConflictError, NotFoundError, ServiceUnavailableError, UnauthorizedError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { ReservationStatus } from '@prisma/client'
 import { Prisma } from '@prisma/client'
 import { calculateApplicationFeeWithVAT, toStripeAmount } from '../../services/payments/providers/money'
-import { cobroAceptadoDe, enLaCitaAceptado, type CobroAceptado } from '../../services/reservation/saldoEnLaCita'
+import { cobroAceptadoDe, enLaCitaAceptado } from '../../services/reservation/saldoEnLaCita'
 import { resolveModifierSelections } from '../../services/reservation/resolveModifierSelections'
 import { getVatRateBps } from '../../services/superadmin/platformSettings.service'
 import { getProvider } from '../../services/payments/provider-registry'
@@ -34,7 +34,6 @@ import { exigirClienteVivo } from '@/services/customers/clienteVivo'
 import { normalizeBookedProductIds, reservationBookedProductIds } from '@/services/reservation/resolveAppointmentWindow'
 import {
   fastFailLiveHold,
-  llaveDelApartado,
   mintNormalAppointmentHold,
   mintRescheduleAppointmentHold,
   SLOT_HOLD_TTL_MS,
@@ -52,6 +51,8 @@ import {
   type CitaPorPagarDeLaLiga,
 } from '@/services/reservation/citaPorPagar.service'
 import { depositPayable, ligaParaPagarElAnticipo } from '@/services/reservation/anticipoDelPersonal.service'
+import { anticipoVencido } from '@/services/reservation/ligaDePago'
+import { pedirLigaDeLaReserva, reservaDeEseNumero, VIVA } from '@/services/reservation/mismoEnvio.service'
 import {
   CITA_EMPEZADA_CON_ANTICIPO,
   DEPOSIT_NEEDS_ANSWER,
@@ -322,49 +323,6 @@ function cobroParaLaPagina(c: LoQueSeCotiza) {
     total: pesos(c.total),
     precioVariable: c.precioVariable,
     forma: c.forma,
-  }
-}
-
-/**
- * hz:a71fa74a:D7: la cita que ya guardó este número de apartado, con la misma respuesta que recibió (o perdió) su primer envío. El
- * número son 24 caracteres al azar que sólo conoce esa página. Con otra hora o ya cancelada no es la misma: 409, y elige de nuevo.
- */
-async function citaDeEseApartado(venueId: string, numero: string, startsAt: string | Date) {
-  const cita = await prisma.reservation.findUnique({
-    where: { idempotencyKey: llaveDelApartado(venueId, numero) },
-    include: { creditTransactions: { where: { type: 'REDEEM' }, select: { quantity: true } } },
-  })
-  if (!cita) return null
-  if (cita.startsAt.getTime() !== new Date(startsAt).getTime() || cita.status === 'CANCELLED' || cita.status === 'NO_SHOW') {
-    throw new ConflictError('Este horario ya no está disponible. Por favor elige otro horario.')
-  }
-  const aceptado = cita.cobroAceptado as unknown as CobroAceptado | null
-  // hz:0e9fdf20:D1: el anticipo que después le pidió el personal no es «paga en el local».
-  const debeEnElLocal = cita.depositRequestedAt ? null : cita.depositAmount
-  return {
-    confirmationCode: cita.confirmationCode,
-    cancelSecret: cita.cancelSecret,
-    startsAt: cita.startsAt,
-    endsAt: cita.endsAt,
-    status: cita.status,
-    // Con anticipo en línea la cita lleva otra llave y no llega aquí: su `depositAmount` es lo que debe en el local.
-    depositRequired: false,
-    depositAmount: debeEnElLocal,
-    creditRedeemed: cita.creditTransactions.length > 0,
-    creditsUsed: -cita.creditTransactions.reduce((suma, t) => suma + t.quantity, 0) || 0,
-    checkoutUrl: null,
-    owesAtVenue: debeEnElLocal !== null,
-    ...(aceptado
-      ? {
-          cobro: {
-            aPagarHoy: Number(aceptado.hoy),
-            aPagarEnLaCita: Number(aceptado.enLaCita),
-            total: Number(aceptado.total),
-            precioVariable: aceptado.precioVariable,
-            forma: debeEnElLocal !== null ? 'EN_EL_LOCAL' : 'SIN_COBRO',
-          },
-        }
-      : {}),
   }
 }
 
@@ -1086,7 +1044,7 @@ function saldosQueSeCanjean(body: { classSessionId?: unknown; creditItemBalanceI
 }
 
 export async function createReservation(req: Request, res: Response, next: NextFunction) {
-  let laQueYaQuedo: (() => ReturnType<typeof citaDeEseApartado>) | undefined
+  let laQueYaQuedo: (() => ReturnType<typeof reservaDeEseNumero>) | undefined
   try {
     const { venueSlug } = req.params
     const venue = await resolveVenueBySlug(venueSlug)
@@ -1137,9 +1095,10 @@ export async function createReservation(req: Request, res: Response, next: NextF
       ? undefined
       : req.body.holdId || req.body.holdIdSinConfirmar || undefined
     if (numeroDeApartado) {
-      laQueYaQuedo = () => citaDeEseApartado(venue.id, numeroDeApartado, req.body.startsAt)
-      const yaQuedo = await laQueYaQuedo()
+      const mirar = () => reservaDeEseNumero({ venue, numero: numeroDeApartado, body: req.body, conCreditos: wantsCredits })
+      const yaQuedo = await mirar()
       if (yaQuedo) return res.status(201).json(yaQuedo)
+      laQueYaQuedo = mirar
     }
 
     // Validate required fields based on config
@@ -1736,74 +1695,15 @@ export async function createReservation(req: Request, res: Response, next: NextF
 
     let checkoutUrl: string | null = null
     if (reservation.depositAmount && stripeMerchant) {
-      const stripeAmount = toStripeAmount(reservation.depositAmount)
-      const _vatRateBps = await getVatRateBps()
-      const applicationFeeAmount = calculateApplicationFeeWithVAT(stripeAmount, stripeMerchant.platformFeeBps, _vatRateBps)
-      const provider = getProvider(stripeMerchant)
-      // Default return target: the public booking site (book.avoqado.io/{slug}).
-      // FRONTEND_URL points at the dashboard which has only a legacy /book/{slug}
-      // route — landing the customer there after a Stripe cancel surfaces an
-      // unfamiliar UI. Widget can still request an allowlisted return origin.
-      const bookingPublicUrl = process.env.BOOKING_PUBLIC_URL || 'http://localhost:5174'
-      const { successUrl, cancelUrl } = buildReservationCheckoutReturnUrls({
-        bookingPublicUrl,
-        venueSlug,
-        venueWebsite: venue.website,
-        requestedSuccessUrl: req.body.successUrl,
-        requestedCancelUrl: req.body.cancelUrl,
-        reservationId: reservation.id,
-        cancelSecret: reservation.cancelSecret,
+      checkoutUrl = await pedirLigaDeLaReserva({
+        reserva: reservation,
+        venue,
+        comercio: stripeMerchant,
+        body: req.body,
+        llave: reservation.idempotencyKey ?? `reservation:${reservation.id}:deposit:v1`,
       })
-      const session = await provider.createCheckoutSession(stripeMerchant, {
-        amount: stripeAmount,
-        currency: 'mxn',
-        applicationFeeAmount,
-        successUrl,
-        cancelUrl,
-        expiresAt: reservation.depositExpiresAt ?? new Date(Date.now() + 30 * 60_000),
-        customerEmail: reservation.guestEmail ?? undefined,
-        metadata: {
-          type: 'reservation_deposit',
-          reservationId: reservation.id,
-          venueId: venue.id,
-          confirmationCode: reservation.confirmationCode,
-        },
-        description: `Reserva ${venue.name}`,
-        statementDescriptorSuffix: 'RESERVA',
-        idempotencyKey: reservation.idempotencyKey ?? `reservation:${reservation.id}:deposit:v1`,
-        paymentMethodTypes: ['card'],
-      })
-
-      // Pin the EcommerceMerchant alongside the session id so refunds and
-      // reconciliation always route through the same connected account.
-      // hz:cf6cbc51:D1 r5 #1: sólo si la cita SIGUE esperando su anticipo. Si el barrido la venció mientras Stripe contestaba, la
-      // liga recién hecha se vence y la clienta no recibe nada que pagar. La misma llave da la misma sesión: si el barrido ya la
-      // instaló, ésta también pasa. r6 #1: RECEPCIÓN pudo confirmarla a mano en ese rato; con el anticipo pendiente, sigue valiendo.
-      const vencerLaLigaYRechazar = async (): Promise<never> => {
-        await provider
-          .expireAuthorizationCheckout(stripeMerchant, session.id)
-          .catch(error =>
-            logger.warn(`⚠️ [RESERVATION DEPOSIT] No se pudo vencer la liga ${session.id} de la reserva ${reservation.id}`, { error }),
-          )
-        throw new ConflictError(
-          'Se terminó el tiempo para pagar el anticipo y se liberó el horario. Vuelve a elegir tu horario.',
-          'APPOINTMENT_DEPOSIT_EXPIRED',
-        )
-      }
-      // r8 #1: la liga vale mientras la cita siga viva (pendiente, confirmada o con su llegada registrada) y el anticipo pendiente;
-      // una regla para el guardado y la relectura.
-      const VIVA: ReservationStatus[] = ['PENDING', 'CONFIRMED', 'CHECKED_IN']
-      const instalada = await prisma.reservation.updateMany({
-        where: {
-          id: reservation.id,
-          venueId: venue.id,
-          status: { in: VIVA },
-          depositStatus: 'PENDING',
-          OR: [{ checkoutSessionId: null }, { checkoutSessionId: session.id }],
-        },
-        data: { checkoutSessionId: session.id, ecommerceMerchantId: stripeMerchant.id },
-      })
-      if (instalada.count === 0) await vencerLaLigaYRechazar()
+      // hz:cf6cbc51:D1 r5 #1: el barrido la venció mientras Stripe contestaba, u otro envío con su número ya le puso la suya (hz:0f02ba7c:D5).
+      if (!checkoutUrl) throw anticipoVencido()
       reservation = await prisma.reservation.findFirstOrThrow({
         where: { id: reservation.id, venueId: venue.id },
         include: {
@@ -1815,8 +1715,13 @@ export async function createReservation(req: Request, res: Response, next: NextF
       })
       // r6 #2 + r7 #2: si después de instalarla la cita murió (cancelada, no-show, completada) o su anticipo dejó de estar pendiente,
       // la clienta no recibe una liga para pagarla. Acepta lo mismo que el guardado.
-      if (!VIVA.includes(reservation.status as ReservationStatus) || reservation.depositStatus !== 'PENDING') await vencerLaLigaYRechazar()
-      checkoutUrl = session.url
+      if (!VIVA.includes(reservation.status) || reservation.depositStatus !== 'PENDING') {
+        const { id: reservationId, checkoutSessionId } = reservation
+        void getProvider(stripeMerchant)
+          .expireAuthorizationCheckout(stripeMerchant, checkoutSessionId!)
+          .catch(error => logger.warn(`⚠️ [RESERVATION DEPOSIT] No se pudo vencer la liga ${checkoutSessionId}`, { reservationId, error }))
+        throw anticipoVencido()
+      }
     }
 
     // Burn the slot hold now that the reservation exists. Best-effort —
@@ -1948,11 +1853,20 @@ export async function createReservation(req: Request, res: Response, next: NextF
       ...(cobroCita ? { cobro: cobroParaLaPagina(cobroCita.cobro) } : {}),
     })
   } catch (error) {
-    // D7: el mismo envío iba al mismo tiempo y ganó el otro (chocó con el horario, el apartado o la llave): los dos reciben esa cita.
-    const yaQuedo = res.headersSent ? null : await laQueYaQuedo?.().catch(() => null)
-    if (yaQuedo) {
-      logger.warn(`⚠️ [BOOKING] La cita ${yaQuedo.confirmationCode} ya había quedado; se contesta esa y no el error`, { error })
-      return res.status(201).json(yaQuedo)
+    // D7: el mismo envío iba al mismo tiempo y ganó el otro (chocó con el horario, el apartado o la llave): los dos reciben esa reserva.
+    // hz:0f02ba7c:D5: si lo que falló fue pedirle SU liga a Stripe no se vuelve a pedir otra: la página se rinde a los 20 s.
+    const fallóStripe = error instanceof AppError && error.code === 'DEPOSIT_LINK_UNAVAILABLE'
+    if (laQueYaQuedo && !res.headersSent && !fallóStripe) {
+      try {
+        const yaQuedo = await laQueYaQuedo()
+        if (yaQuedo) {
+          logger.warn(`⚠️ [BOOKING] La reserva ${yaQuedo.confirmationCode} ya había quedado; se contesta esa y no el error`, { error })
+          return res.status(201).json(yaQuedo)
+        }
+      } catch (delNumero) {
+        // Lo que dice su reserva (venció, está cancelada, su pago no abre) manda sobre el choque; si la base no contestó, el choque.
+        if (delNumero instanceof AppError) return next(delNumero)
+      }
     }
     next(error)
   }

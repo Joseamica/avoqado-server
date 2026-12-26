@@ -913,12 +913,12 @@ export async function createReservation(
           depositAmount,
           depositStatus: depositStatus as any,
           depositExpiresAt,
-          idempotencyKey:
-            depositAmount && !nacePagada
+          // hz:0f02ba7c:D5: el número de la página gana, también con anticipo: con él la reconoce su segundo envío.
+          idempotencyKey: context.numeroDeApartado
+            ? llaveDelApartado(venueId, context.numeroDeApartado)
+            : depositAmount && !nacePagada
               ? depositIdempotencyKey
-              : context.numeroDeApartado
-                ? llaveDelApartado(venueId, context.numeroDeApartado)
-                : undefined,
+              : undefined,
           ...(nacePagada && {
             depositPaidAt: nacePagada.pagadaEn,
             depositProcessorRef: nacePagada.paymentIntentId,

@@ -3,10 +3,9 @@ import { randomUUID } from 'crypto'
 import { Prisma, type Reservation } from '@prisma/client'
 import { es } from 'date-fns/locale'
 import { formatInTimeZone } from 'date-fns-tz'
-import { z } from 'zod'
 import logger from '@/config/logger'
 import type AppError from '@/errors/AppError'
-import { BadRequestError, ConflictError, NotFoundError, ServiceUnavailableError } from '@/errors/AppError'
+import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
 import { conPlazo } from '@/utils/conPlazo'
 import { venueEndOfDay, venueStartOfDay } from '@/utils/datetime'
 import { phonesMatch } from '@/utils/phone'
@@ -18,15 +17,9 @@ import { getReservationSettings } from '@/services/dashboard/reservationSettings
 import { devolucionPedida } from '@/services/payments/devolucionDelDeposito'
 import { canVenueChargeOnline, resolveChargeableStripeMerchant } from '@/services/payments/ecommerceCapability'
 import { getProvider } from '@/services/payments/provider-registry'
-import {
-  calculateApplicationFeeWithVAT,
-  fromStripeAmount,
-  getStripeChargeBoundsCents,
-  toStripeAmount,
-} from '@/services/payments/providers/money'
+import { fromStripeAmount, getStripeChargeBoundsCents } from '@/services/payments/providers/money'
 import { esVentaCerrada, PAGO_PARA_SALDO_SELECT, saldoPorCobrar } from '@/services/shared/orderBalance'
 import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
-import { getVatRateBps } from '@/services/superadmin/platformSettings.service'
 import { sendPaymentLinkShareWhatsApp } from '@/services/whatsapp.service'
 import { sanitizeTemplateVar } from '@/utils/whatsappSanitize'
 import { ligaDeLaReserva } from './avisosDeClase'
@@ -43,6 +36,7 @@ import {
   type DecisionDelDeposito,
 } from './decisionDelDeposito'
 import { laCitaEsta } from './estadoDeCita'
+import { noSePudoAbrir, pedirLiga } from './ligaDePago'
 import { creditosDeLaReserva } from './loYaPagadoDeLaReserva'
 import { politicaDeCancelacionDeLaReserva } from './politicaTrasCambioDelEstudio'
 import {
@@ -346,8 +340,6 @@ const PORQUE_NO_SE_PAGA: Record<Exclude<MotivoDeNoPagar, 'ALREADY_PAID'>, string
 }
 const noSePaga = (motivo: Exclude<MotivoDeNoPagar, 'ALREADY_PAID'>) =>
   new ConflictError(PORQUE_NO_SE_PAGA[motivo], 'DEPOSIT_NOT_PAYABLE', { motivo })
-const noSePudoAbrir = () =>
-  new ServiceUnavailableError('No pudimos abrir el pago. Intenta de nuevo en un momento.', 'DEPOSIT_LINK_UNAVAILABLE')
 
 type PagoDelAnticipo = { checkoutUrl: string } | { paid: true }
 
@@ -361,7 +353,8 @@ async function citaPorCobrar(venueId: string, reservationId: string) {
 }
 type CitaPorCobrar = Awaited<ReturnType<typeof citaPorCobrar>>
 
-async function estadoDeLaLiga(
+/** Cómo va en Stripe la liga guardada en una reserva; si ya está pagada, además registra el pago. `null` = no se supo. */
+export async function estadoDeLaLiga(
   cita: Pick<Reservation, 'id' | 'venueId' | 'ecommerceMerchantId'>,
   checkoutSessionId: string,
   plazoMs = 5_000,
@@ -451,63 +444,39 @@ async function ligaNueva(cita: CitaPorCobrar, regreso: { successUrl: string; can
   const { id, venueId, depositAmount, depositRequestedAt, checkoutSessionId } = cita
   const comercio = await resolveChargeableStripeMerchant(venueId)
   if (!comercio) throw noSePaga('ONLINE_CHARGES_OFF')
-  const amount = toStripeAmount(depositAmount!)
-  const applicationFeeAmount = calculateApplicationFeeWithVAT(amount, comercio.platformFeeBps, await getVatRateBps())
-  const vencer = async (sesion: string) => {
-    const { vencerLaLiga } = await import('./citaPorPagar.service')
-    await vencerLaLiga({ id, venueId, ecommerceMerchantId: comercio.id }, sesion)
-  }
-  const pedida = getProvider(comercio).createCheckoutSession(comercio, {
-    amount,
-    currency: 'mxn',
-    applicationFeeAmount,
-    ...regreso,
-    expiresAt: new Date(Date.now() + 60 * 60_000),
-    // hz:0e9fdf20:D1: Stripe rechaza la liga entera si el correo está mal escrito.
-    customerEmail: z.string().email().safeParse(contactoDeLaReserva(cita).email).data,
+  const checkoutUrl = await pedirLiga({
+    comercio,
+    importe: depositAmount!,
+    regreso,
+    vence: new Date(Date.now() + 60 * 60_000),
+    correo: contactoDeLaReserva(cita).email,
     metadata: { type: 'reservation_deposit', reservationId: id, venueId, confirmationCode: cita.confirmationCode },
-    description: `Reserva ${cita.venue.name}`,
-    statementDescriptorSuffix: 'RESERVA',
+    descripcion: `Reserva ${cita.venue.name}`,
     // hz:0e9fdf20:D1: por intento y no por cita: con la misma llave Stripe regresaría la liga que ya venció.
-    idempotencyKey: `reservation:${id}:staff-deposit:${randomUUID()}`,
-    paymentMethodTypes: ['card'],
+    llave: `reservation:${id}:staff-deposit:${randomUUID()}`,
+    instalar: liga =>
+      prisma.$transaction(async tx => {
+        // hz:0e9fdf20:D1: con la fila tomada nadie marca «Llegó», cancela ni le abre una cuenta mientras se revisa y se guarda.
+        await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${id} AND "venueId" = ${venueId} FOR UPDATE`
+        const hoy = await tx.reservation.findFirst({ where: { id, venueId } })
+        if (!hoy || !(await depositPayable(hoy, tx, () => true)).ok) return false
+        const { count } = await tx.reservation.updateMany({
+          where: {
+            id,
+            venueId,
+            status: { in: ['PENDING', 'CONFIRMED'] },
+            endsAt: { gt: new Date() },
+            depositStatus: 'PENDING',
+            depositAmount,
+            depositRequestedAt,
+            checkoutSessionId,
+          },
+          data: liga,
+        })
+        return count === 1
+      }),
   })
-  const liga = await conPlazo(pedida, 10_000).catch(error => {
-    logger.error('[ANTICIPO DEL PERSONAL] No se pudo hacer la liga', { reservationId: id, venueId, error })
-    // hz:0e9fdf20:D1: si sólo tardó y nace después, se vence: nadie recibió su dirección y la cita no la conoce.
-    void pedida.then(tardia => vencer(tardia.id)).catch(() => undefined)
-    throw noSePudoAbrir()
-  })
-
-  let guardada = false
-  try {
-    guardada = await prisma.$transaction(async tx => {
-      // hz:0e9fdf20:D1: con la fila tomada nadie marca «Llegó», cancela ni le abre una cuenta mientras se revisa y se guarda.
-      await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${id} AND "venueId" = ${venueId} FOR UPDATE`
-      const hoy = await tx.reservation.findFirst({ where: { id, venueId } })
-      if (!hoy || !(await depositPayable(hoy, tx, () => true)).ok) return false
-      const { count } = await tx.reservation.updateMany({
-        where: {
-          id,
-          venueId,
-          status: { in: ['PENDING', 'CONFIRMED'] },
-          endsAt: { gt: new Date() },
-          depositStatus: 'PENDING',
-          depositAmount,
-          depositRequestedAt,
-          checkoutSessionId,
-        },
-        data: { checkoutSessionId: liga.id, ecommerceMerchantId: comercio.id },
-      })
-      return count === 1
-    })
-  } catch (error) {
-    logger.error('[ANTICIPO DEL PERSONAL] No se pudo guardar la liga', { reservationId: id, venueId, error })
-    throw noSePudoAbrir()
-  } finally {
-    if (!guardada) await vencer(liga.id)
-  }
-  return guardada ? { checkoutUrl: liga.url } : null
+  return checkoutUrl === null ? null : { checkoutUrl }
 }
 
 // hz:0e9fdf20:D1: nunca dos ligas que se puedan pagar. Si otro toque ganó, se entrega la suya; la dirección de la que perdió no se le da a nadie.

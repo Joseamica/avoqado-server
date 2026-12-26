@@ -1,0 +1,227 @@
+/**
+ * hz:a71fa74a:D7 y hz:0f02ba7c:D5 — El mismo envío otra vez: a la clienta se le perdió la respuesta de su reserva y volvió a tocar con el
+ * MISMO número. Recibe la reserva que ya quedó y, si se paga en línea, la MISMA liga: sin otra reserva, otro canje ni otro aviso.
+ * El número son 24 caracteres al azar que sólo conoce esa página.
+ */
+import { randomUUID } from 'crypto'
+import { Prisma, type Reservation, type ReservationStatus } from '@prisma/client'
+import { ConflictError } from '@/errors/AppError'
+import prisma from '@/utils/prismaClient'
+import { minutosParaPagarElAnticipo } from '@/services/dashboard/reservation.dashboard.service'
+import { depositoParaLaClienta } from '@/services/payments/cobroDelDeposito'
+import { resolveChargeableStripeMerchant } from '@/services/payments/ecommerceCapability'
+import { estadoDeLaLiga } from './anticipoDelPersonal.service'
+import { llaveDelApartado } from './appointmentSlotHold.service'
+import { anticipoVencido, noSePudoAbrir, pedirLiga, type ComercioDeLaLiga } from './ligaDePago'
+import { buildReservationCheckoutReturnUrls } from './reservationReturnUrl'
+import type { ModifierSelectionInput } from './resolveModifierSelections'
+import { normalizeBookedProductIds, reservationBookedProductIds } from './resolveAppointmentWindow'
+import type { CobroAceptado } from './saldoEnLaCita'
+
+type NegocioDeLaReserva = { id: string; slug: string; name: string; website: string | null }
+
+export interface EnvioConNumero {
+  venue: NegocioDeLaReserva
+  numero: string
+  body: {
+    startsAt: string | Date
+    productId?: string
+    productIds?: string[]
+    partySize?: number
+    staffId?: string
+    modifierSelections?: ModifierSelectionInput[]
+    aPagarHoyEsperado?: number
+    successUrl?: string
+    cancelUrl?: string
+  }
+  conCreditos: boolean
+}
+
+/**
+ * hz:cf6cbc51:D1 r6 #1 y r8 #1: la liga vale mientras la reserva siga viva (RECEPCIÓN pudo confirmarla o registrar su llegada mientras
+ * Stripe contestaba) y su anticipo esté por pagar.
+ */
+export const VIVA: ReservationStatus[] = ['PENDING', 'CONFIRMED', 'CHECKED_IN']
+
+/** Stripe rechaza una liga que vence a menos de 30 min de crearla. */
+const MINIMO_DE_STRIPE_MS = 30 * 60_000
+
+const horarioTomado = () => new ConflictError('Este horario ya no está disponible. Por favor elige otro horario.')
+
+const venceLaLiga = (r: Pick<Reservation, 'depositExpiresAt'>) =>
+  r.depositExpiresAt ?? new Date(Date.now() + minutosParaPagarElAnticipo({}) * 60_000)
+
+/** La liga de una reserva ya guardada, instalada sólo si sigue por pagar y sin otra. `null` = no entró. */
+export function pedirLigaDeLaReserva(a: {
+  reserva: Pick<Reservation, 'id' | 'venueId' | 'confirmationCode' | 'cancelSecret' | 'depositAmount' | 'depositExpiresAt' | 'guestEmail'>
+  venue: NegocioDeLaReserva
+  comercio: ComercioDeLaLiga
+  body: Pick<EnvioConNumero['body'], 'successUrl' | 'cancelUrl'>
+  llave: string
+}): Promise<string | null> {
+  const { id, venueId, confirmationCode, cancelSecret, depositAmount, guestEmail } = a.reserva
+  return pedirLiga({
+    comercio: a.comercio,
+    importe: depositAmount!,
+    // Sin un sitio reconocido vuelve a la página pública (book.avoqado.io/{slug}); FRONTEND_URL es el panel, que la clienta no conoce.
+    regreso: buildReservationCheckoutReturnUrls({
+      bookingPublicUrl: process.env.BOOKING_PUBLIC_URL || 'http://localhost:5174',
+      venueSlug: a.venue.slug,
+      venueWebsite: a.venue.website,
+      requestedSuccessUrl: a.body.successUrl,
+      requestedCancelUrl: a.body.cancelUrl,
+      reservationId: id,
+      cancelSecret,
+    }),
+    vence: venceLaLiga(a.reserva),
+    correo: guestEmail,
+    metadata: { type: 'reservation_deposit', reservationId: id, venueId, confirmationCode },
+    descripcion: `Reserva ${a.venue.name}`,
+    llave: a.llave,
+    // Con su comercio: la devolución y la conciliación van siempre por la misma cuenta. La misma llave da la misma sesión: si la tarea de
+    // conciliación ya la instaló, ésta también pasa.
+    instalar: async liga => {
+      const { count } = await prisma.reservation.updateMany({
+        where: {
+          id,
+          venueId,
+          status: { in: VIVA },
+          depositStatus: 'PENDING',
+          depositRequestedAt: null,
+          OR: [{ checkoutSessionId: null }, { checkoutSessionId: liga.checkoutSessionId }],
+        },
+        data: liga,
+      })
+      return count === 1
+    },
+  })
+}
+
+/** Con qué hacer otra liga. Sin tiempo, o si el negocio ya no cobra en línea, no hay: elige otra vez. */
+async function comercioParaOtraLiga(venueId: string, vence: Date) {
+  if (vence.getTime() - Date.now() < MINIMO_DE_STRIPE_MS) throw anticipoVencido()
+  const comercio = await resolveChargeableStripeMerchant(venueId)
+  if (!comercio) throw horarioTomado()
+  return comercio
+}
+
+/** Lo que pidió el primer envío. Con otra cosa no es el mismo: no se le entrega una liga que cobra lo que ya no eligió. */
+interface PedidoGuardado {
+  productIds: string[]
+  partySize: number
+  staffId: string | null | undefined
+  extras: Array<{ productId: string; modifierId: string | null; quantity?: number }>
+  importe: Prisma.Decimal
+}
+
+function exigirElMismoPedido({ body, conCreditos }: EnvioConNumero, guardado: PedidoGuardado) {
+  const junta = (partes: string[]) => [...partes].sort().join()
+  const extras = (lista: PedidoGuardado['extras']) => junta(lista.map(e => `${e.productId}:${e.modifierId}:${e.quantity ?? 1}`))
+  const { productIds } = normalizeBookedProductIds({ productId: body.productId, productIds: body.productIds })
+  const esElMismo =
+    !conCreditos &&
+    junta(productIds) === junta(guardado.productIds) &&
+    (body.partySize ?? 1) === guardado.partySize &&
+    // Sin elegir profesionista, el SERVIDOR asignó una: eso no es otro pedido.
+    (!body.staffId || body.staffId === guardado.staffId) &&
+    extras(body.modifierSelections ?? []) === extras(guardado.extras) &&
+    (typeof body.aPagarHoyEsperado !== 'number' || new Prisma.Decimal(body.aPagarHoyEsperado).toDecimalPlaces(2).equals(guardado.importe))
+  if (!esElMismo) throw horarioTomado()
+}
+
+const DE_LA_REPETIDA = {
+  creditTransactions: { where: { type: 'REDEEM' }, select: { quantity: true } },
+  modifiers: { select: { productId: true, modifierId: true, quantity: true } },
+} satisfies Prisma.ReservationInclude
+
+/** La misma respuesta que recibió (o perdió) el primer envío. */
+function respuestaRepetida(
+  r: Pick<
+    Prisma.ReservationGetPayload<{ include: typeof DE_LA_REPETIDA }>,
+    | 'confirmationCode'
+    | 'cancelSecret'
+    | 'startsAt'
+    | 'endsAt'
+    | 'status'
+    | 'depositStatus'
+    | 'depositRequestedAt'
+    | 'depositAmount'
+    | 'cobroAceptado'
+    | 'creditTransactions'
+  >,
+  checkoutUrl: string | null,
+) {
+  // hz:0e9fdf20:D1: el anticipo que después le pidió el personal no es de este envío.
+  const suyo = r.depositRequestedAt ? null : r.depositAmount
+  const enLinea = suyo !== null && (checkoutUrl !== null || r.depositStatus === 'PAID')
+  const debeEnElLocal = suyo !== null && r.depositStatus === null
+  const aceptado = r.cobroAceptado as unknown as CobroAceptado | null
+  return {
+    confirmationCode: r.confirmationCode,
+    cancelSecret: r.cancelSecret,
+    startsAt: r.startsAt,
+    endsAt: r.endsAt,
+    status: r.status,
+    depositRequired: checkoutUrl !== null,
+    depositAmount: enLinea || debeEnElLocal ? suyo : null,
+    creditRedeemed: r.creditTransactions.length > 0,
+    creditsUsed: -r.creditTransactions.reduce((suma, t) => suma + t.quantity, 0) || 0,
+    checkoutUrl,
+    owesAtVenue: debeEnElLocal,
+    ...(aceptado
+      ? {
+          cobro: {
+            aPagarHoy: Number(aceptado.hoy),
+            aPagarEnLaCita: Number(aceptado.enLaCita),
+            total: Number(aceptado.total),
+            precioVariable: aceptado.precioVariable,
+            forma: enLinea ? 'EN_LINEA' : debeEnElLocal ? 'EN_EL_LOCAL' : 'SIN_COBRO',
+          },
+        }
+      : {}),
+  }
+}
+
+/**
+ * La reserva que ya guardó este número, o `null` si todavía no hay. Con otra hora o ya cancelada no es la misma: 409, y elige de nuevo.
+ * Por pagar, entrega su liga; si se quedó sin ella (Stripe falló, o el primer envío todavía la espera), pide una y gana la que se
+ * instale primero: la otra vuelta entrega ésa.
+ */
+export async function reservaDeEseNumero(e: EnvioConNumero, vuelta = 1): Promise<ReturnType<typeof respuestaRepetida> | null> {
+  const { venue, numero, body } = e
+  const r = await prisma.reservation.findUnique({
+    where: { idempotencyKey: llaveDelApartado(venue.id, numero) },
+    include: DE_LA_REPETIDA,
+  })
+  if (!r) return null
+  if (r.startsAt.getTime() !== new Date(body.startsAt).getTime()) throw horarioTomado()
+  if (r.status === 'CANCELLED' || r.status === 'NO_SHOW')
+    throw r.status === 'CANCELLED' && depositoParaLaClienta(r) === 'EXPIRED' ? anticipoVencido() : horarioTomado()
+
+  const esperaPagoEnLinea = r.depositStatus === 'PENDING' && !r.depositRequestedAt && VIVA.includes(r.status)
+  if (!esperaPagoEnLinea) return respuestaRepetida(r, null)
+  exigirElMismoPedido(e, {
+    productIds: reservationBookedProductIds(r),
+    partySize: r.partySize,
+    staffId: r.assignedStaffId,
+    extras: r.modifiers,
+    importe: r.depositAmount!,
+  })
+
+  if (r.checkoutSessionId) {
+    const liga = await estadoDeLaLiga(r, r.checkoutSessionId)
+    // Ya pagada: `estadoDeLaLiga` la registró; se vuelve a leer la reserva.
+    if (liga?.pagado && vuelta === 1) return reservaDeEseNumero(e, 2)
+    if (liga?.status === 'EXPIRED') throw anticipoVencido()
+    if (liga?.status === 'PENDING' && liga.url) return respuestaRepetida(r, liga.url)
+    // Sin saber cómo va la guardada no se hace otra: podrían quedar dos que se pueden pagar.
+    throw noSePudoAbrir()
+  }
+
+  const comercio = await comercioParaOtraLiga(venue.id, venceLaLiga(r))
+  const llave = `reservation:${r.id}:repetida:${randomUUID()}`
+  const checkoutUrl = await pedirLigaDeLaReserva({ reserva: r, venue, comercio, body, llave })
+  if (checkoutUrl) return respuestaRepetida(r, checkoutUrl)
+  if (vuelta > 1) throw noSePudoAbrir()
+  return reservaDeEseNumero(e, 2)
+}
