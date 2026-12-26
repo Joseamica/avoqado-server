@@ -152,6 +152,21 @@ export const FOLIO_SE_CANCELA_COMO_PEDIDO = 'FOLIO_SE_CANCELA_COMO_PEDIDO' as co
 export const MENSAJE_FOLIO_SE_CANCELA_COMO_PEDIDO = 'Este es un pedido en línea: cancélalo como pedido'
 
 /**
+ * ¿Este pago es la tarjeta que Stripe cobró por un pedido en línea? La usan el freno de abajo y el detalle del cobro que lee la caja
+ * (hz:801a9cf9:D5), para que la app diga lo mismo que el SERVIDOR va a contestar.
+ */
+export async function esTarjetaDePedidoEnLinea(
+  db: Db,
+  i: { venueId: string; orderId: string | null; processorId: string | null },
+): Promise<boolean> {
+  if (!i.orderId || !i.processorId) return false
+  const card = await findCardOnlineOrderInTx(db, { venueId: i.venueId, orderId: i.orderId })
+  // `charge.paymentIntentId` siempre existe desde AUTHORIZED (la confirmación lo escribe), y la captura escribe el `processorId` con
+  // `state.paymentIntentId ?? charge.paymentIntentId`: el mismo PI. Sin PI (PENDING_AUTH) aún no hay cobro de Stripe que proteger.
+  return card?.charge?.paymentIntentId === i.processorId
+}
+
+/**
  * El cobro de Stripe de un cargo (su `processorId` es el PaymentIntent del cargo, como lo escribe la captura) sólo se devuelve
  * desde Pedidos en línea, que regresa el dinero a la tarjeta. Otro pago de la misma cuenta (p. ej. un cobro tardío de la TPV) sigue
  * su camino de siempre.
@@ -170,11 +185,7 @@ export async function assertCardRefundGoesThroughOnlineOrders(
   const payment =
     i.payment ??
     (await db.payment.findFirst({ where: { id: i.paymentId, venueId: i.venueId }, select: { orderId: true, processorId: true } }))
-  if (!payment?.orderId || !payment.processorId) return
-  const card = await findCardOnlineOrderInTx(db, { venueId: i.venueId, orderId: payment.orderId })
-  // `charge.paymentIntentId` siempre existe desde AUTHORIZED (la confirmación lo escribe), y la captura escribe el `processorId` con
-  // `state.paymentIntentId ?? charge.paymentIntentId`: el mismo PI. Sin PI (PENDING_AUTH) aún no hay cobro de Stripe que proteger.
-  if (card?.charge?.paymentIntentId && card.charge.paymentIntentId === payment.processorId) {
+  if (payment && (await esTarjetaDePedidoEnLinea(db, { venueId: i.venueId, orderId: payment.orderId, processorId: payment.processorId }))) {
     throw new ConflictError(
       'Devuelve este pago desde Pedidos en línea para que regrese a la tarjeta del cliente.',
       'ONLINE_ORDER_REFUND_VIA_ONLINE_ORDERS',
