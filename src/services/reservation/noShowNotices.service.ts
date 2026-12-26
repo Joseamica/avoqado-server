@@ -190,6 +190,11 @@ interface Aviso {
   actionLabel: string
   priority: NotificationPriority
   metadata: Prisma.InputJsonObject
+  /**
+   * Sólo con `enProceso`. Si viene, la campanita sale primero para todos (un correo lento no la atrasa ni la deja llegar después del
+   * siguiente movimiento) y antes de cada correo se pregunta si lo que dice sigue siendo cierto (hz:dfe25992:D34).
+   */
+  correoSi?: () => Promise<boolean>
 }
 
 const pausa = (ms: number) => new Promise(r => setTimeout(r, ms))
@@ -258,6 +263,8 @@ export async function entregar(aviso: Aviso, faltan?: Destinatario[], enProceso 
   let completo = true
   let correos = 0
   const hasta = Date.now() + CORREO_TOPE_MS
+  const { correoSi } = aviso
+  if (correoSi) for (const d of pendientes) await campanita(aviso, d.staffId)
 
   for (const d of pendientes) {
     if (hayCorreo && d.email && !classifyUndeliverable(d.email)) {
@@ -277,7 +284,8 @@ export async function entregar(aviso: Aviso, faltan?: Destinatario[], enProceso 
             { unsubscribeUrl: `${apiBase}/api/v1/public/unsubscribe?token=${token}` },
           ),
         )
-      const ok = enProceso ? await conReintento(enviar, hasta) : await enviar()
+      const siSigue = correoSi ? async () => !(await correoSi()) || enviar() : enviar
+      const ok = enProceso ? await conReintento(siSigue, hasta) : await enviar()
       if (!ok && !enProceso) {
         // Sin campanita: es la marca de «ya se mandó». El siguiente tick lo reintenta.
         completo = false
@@ -292,7 +300,7 @@ export async function entregar(aviso: Aviso, faltan?: Destinatario[], enProceso 
           ...aviso.metadata,
         })
     }
-    await campanita(aviso, d.staffId)
+    if (!correoSi) await campanita(aviso, d.staffId)
   }
   return completo
 }

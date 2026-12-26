@@ -76,10 +76,10 @@ describe('avisarMesaEnLinea · qué dice', () => {
   })
 
   it('cambio: la hora nueva y la de antes, y cada movimiento con su llave', async () => {
-    const [aviso] = (await avisar(reserva(), { tipo: 'CAMBIO', antes: EN_3_DIAS }))!
+    const [aviso] = (await avisar(reserva(), { tipo: 'CAMBIO', antes: EN_3_DIAS, nueva: HOY_20, llave: 'apartado1' }))!
     expect(aviso.title).toBe('Cambió la hora de una reserva de mesa: 4 personas, sábado 26 de diciembre a las 20:00')
     expect(aviso.message).toBe('Ana la cambió en línea. Antes era el martes 29 de diciembre a las 20:00.')
-    expect(aviso.entityId).toBe(`r1:CAMBIO:${EN_3_DIAS.toISOString()}:${HOY_20.toISOString()}`)
+    expect(aviso.entityId).toBe('r1:CAMBIO:apartado1')
   })
 
   it('cancelada', async () => {
@@ -104,8 +104,24 @@ describe('avisarMesaEnLinea · a quién y por dónde', () => {
   })
 
   it('movida de hoy a otro día: también por correo, porque hoy se liberó esa mesa', async () => {
-    const [, para] = (await avisar(reserva({ startsAt: EN_3_DIAS }), { tipo: 'CAMBIO', antes: HOY_20 }))!
+    const [, para] = (await avisar(reserva({ startsAt: EN_3_DIAS }), { tipo: 'CAMBIO', antes: HOY_20, nueva: EN_3_DIAS, llave: 'a' }))!
     expect(para[0].email).toBe('gerente@correo.mx')
+  })
+})
+
+describe('avisarMesaEnLinea · el correo que se atrasó', () => {
+  const CAMBIO: MovimientoDeMesa = { tipo: 'CAMBIO', antes: EN_3_DIAS, nueva: HOY_20, llave: 'a' }
+  it.each<[string, MovimientoDeMesa, Record<string, unknown>, boolean]>([
+    ['sigue igual', { tipo: 'NUEVA' }, {}, true],
+    ['RECEPCIÓN la confirmó mientras tanto', { tipo: 'NUEVA' }, { status: 'CONFIRMED' }, true],
+    ['ya la cancelaron', { tipo: 'NUEVA' }, { status: 'CANCELLED' }, false],
+    ['ya la movieron', { tipo: 'NUEVA' }, { startsAt: EN_3_DIAS }, false],
+    ['ya la movieron otra vez', CAMBIO, { startsAt: EN_3_DIAS }, false],
+    ['la cancelación se manda siempre', { tipo: 'CANCELADA' }, { status: 'CANCELLED' }, true],
+  ])('%s', async (_caso, mov, luego, sale) => {
+    const [aviso] = (await avisar(reserva(mov.tipo === 'CANCELADA' ? { status: 'CANCELLED' } : {}), mov))!
+    P.reservation.findUnique.mockResolvedValue(reserva(luego) as never)
+    expect(await aviso.correoSi()).toBe(sale)
   })
 })
 
@@ -124,6 +140,8 @@ describe('avisarMesaEnLinea · cuándo no avisa', () => {
   it('una cita del salón (servicio que el negocio ofrece)', async () => {
     P.product.findFirst.mockResolvedValue({ id: 'p1' } as never)
     expect(await avisar(reserva({ productId: 'p1' }))).toBeUndefined()
+    // Aunque ya la hayan quitado del catálogo: sigue siendo una cita (Codex r1 #5).
+    expect(P.product.findFirst.mock.calls[0][0].where).not.toHaveProperty('active')
   })
 
   it.each(['PENDING', 'EXPIRED'])('cancelada sin haber pagado su depósito (%s): el negocio nunca supo de ella', async depositStatus => {
@@ -135,7 +153,7 @@ describe('avisarMesaEnLinea · cuándo no avisa', () => {
   })
 
   it('un cambio a la misma hora no es un cambio', async () => {
-    expect(await avisar(reserva(), { tipo: 'CAMBIO', antes: HOY_20 })).toBeUndefined()
+    expect(await avisar(reserva(), { tipo: 'CAMBIO', antes: HOY_20, nueva: HOY_20, llave: 'a' })).toBeUndefined()
   })
 })
 

@@ -2924,7 +2924,9 @@ async function rescheduleAppointmentWithHold(args: {
     )
   }
 
-  if (rescheduledBy === 'CUSTOMER') void avisarMesaEnLinea(result.updated.id, { tipo: 'CAMBIO', antes: result.reservation.startsAt })
+  if (rescheduledBy === 'CUSTOMER') {
+    void avisarMesaEnLinea(result.updated.id, { tipo: 'CAMBIO', antes: result.reservation.startsAt, nueva: newStartsAt, llave: holdId })
+  }
 
   const customerName =
     [result.original.customer?.firstName, result.original.customer?.lastName].filter(Boolean).join(' ').trim() ||

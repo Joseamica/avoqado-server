@@ -105,6 +105,7 @@ beforeAll(async () => {
 })
 beforeEach(() => mockAviso.mockClear())
 afterEach(async () => {
+  if (!venueId) return
   await unRato()
   await prisma.notification.deleteMany({ where: { venueId } })
   await prisma.reservation.deleteMany({ where: { venueId } })

@@ -24,6 +24,7 @@ jest.mock('@/services/dashboard/reservationSettings.service', () => ({ getReserv
 
 import {
   afterNoShowCorrection,
+  entregar,
   flushPendingCorrectionNotices,
   notifyNoShowNeedsReview,
   sendClassNoShowSummaries,
@@ -516,6 +517,47 @@ describe('notifyNoShowNeedsReview', () => {
       expect(campanitas()).toHaveLength(1)
       expect(mockEmail).toHaveBeenCalledTimes(2)
     })
+  })
+})
+
+describe('entregar con `correoSi` (reserva de mesa en línea, hz:dfe25992:D34): la campanita no espera al correo', () => {
+  beforeEach(() => jest.useFakeTimers())
+  afterEach(() => jest.useRealTimers())
+  const mandar = (correoSi: () => Promise<boolean>) =>
+    entregar(
+      {
+        venueId: 'v1',
+        venueSlug: 'fonda',
+        type: 'RESERVATION_ONLINE_TABLE',
+        entityType: 'ReservationOnlineTable',
+        entityId: 'r1:NUEVA',
+        subject: 's',
+        title: 't',
+        message: 'm',
+        actionUrl: 'reservations/r1',
+        actionLabel: 'Ver reserva',
+        priority: 'HIGH',
+        metadata: {},
+        correoSi,
+      },
+      [DUENA, GERENTE].map(p => ({ staffId: p.staffId, email: p.staff.email })),
+      true,
+    )
+
+  it('primero la de todos y luego los correos, aunque el proveedor falle', async () => {
+    mockEmail.mockResolvedValue(false)
+    await conReloj(mandar(async () => true))
+    expect(campanitas().map((d: any) => d.recipientId)).toEqual(['s-duena', 's-gerente'])
+    expect(P.notification.create.mock.invocationCallOrder[1]).toBeLessThan(mockEmail.mock.invocationCallOrder[0])
+  })
+
+  it('si mientras se reintentaba dejó de ser cierto, ese correo ya no sale', async () => {
+    mockEmail.mockResolvedValue(false)
+    const correoSi = jest.fn().mockResolvedValueOnce(true).mockResolvedValue(false)
+    await conReloj(mandar(correoSi))
+    expect(mockEmail).toHaveBeenCalledTimes(1)
+    expect(campanitas()).toHaveLength(2)
+    expect(logger.error).not.toHaveBeenCalled()
   })
 })
 
