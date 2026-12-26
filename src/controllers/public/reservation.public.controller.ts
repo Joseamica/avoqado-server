@@ -1798,8 +1798,8 @@ export async function createReservation(req: Request, res: Response, next: NextF
   } catch (error) {
     // D7: el mismo envío iba al mismo tiempo y ganó el otro (chocó con el horario, el apartado o la llave): los dos reciben esa reserva.
     // hz:0f02ba7c:D5: si lo que falló fue pedirle SU liga a Stripe no se vuelve a pedir otra: la página se rinde a los 20 s.
-    const fallóStripe = error instanceof AppError && ['DEPOSIT_LINK_UNAVAILABLE', 'CLASS_PAYMENT_UNAVAILABLE'].includes(error.code ?? '')
-    if (laQueYaQuedo && !res.headersSent && !fallóStripe) {
+    const falloStripe = error instanceof AppError && ['DEPOSIT_LINK_UNAVAILABLE', 'CLASS_PAYMENT_UNAVAILABLE'].includes(error.code ?? '')
+    if (laQueYaQuedo && !res.headersSent && !falloStripe) {
       try {
         const yaQuedo = await laQueYaQuedo()
         if (yaQuedo) {
