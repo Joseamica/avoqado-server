@@ -19,6 +19,7 @@ import {
   enqueueCampaign,
   getCampaign,
   listCampaigns,
+  listDeliveries,
   listRecipients,
   previewSend,
   sendCampaignTest,
@@ -897,5 +898,132 @@ describe('listRecipients — «Ver quiénes»: una consulta por página, sin tot
   it('el motivo de una persona agregada es AGREGADO', async () => {
     ;(paginaDeDestinatarios as jest.Mock).mockResolvedValue({ filas: [destinatario('b@x.mx', 'AGREGADOS')], siguiente: null })
     expect((await listRecipients(CAMP_A, {})).rows[0].motivo).toBe('AGREGADO')
+  })
+})
+
+describe('listDeliveries — a quién no le llegó una campaña ya mandada, y por qué', () => {
+  const ENCOLADA = new Date('2026-12-25T04:30:00.000Z')
+  const cursorDe = (correo: string) => Buffer.from(correo).toString('base64url')
+  const entrega = (email: string, over: Record<string, unknown> = {}) => ({
+    email,
+    name: 'José',
+    vars: { nombre: 'José', negocio: 'Cafetería' },
+    accountId: null,
+    skipReason: null,
+    lastError: 'Rebote permanente (General)',
+    ...over,
+  })
+  const huella = (email: string) => createHash('sha256').update(`EMAIL:${email}`).digest('hex')
+
+  beforeEach(() => {
+    prismaMock.crmCampaign.findUnique.mockReset().mockResolvedValue({ enqueuedAt: ENCOLADA } as never)
+    prismaMock.crmCampaignDelivery.findMany.mockReset().mockResolvedValue([entrega('a@x.mx')] as never)
+    prismaMock.crmErased.findMany.mockReset().mockResolvedValue([])
+    prismaMock.crmAccount.findMany.mockReset().mockResolvedValue([])
+  })
+
+  it('dice nombre, negocio, correo y motivo de las del estado pedido, y nada más', async () => {
+    expect(await listDeliveries(CAMP_A, { estado: 'FALLIDO' })).toEqual({
+      rows: [{ email: 'a@x.mx', nombre: 'José', negocio: 'Cafetería', motivo: 'Rebotó: ese correo no existe o ya no recibe mensajes' }],
+      nextCursor: null,
+      hasMore: false,
+    })
+    expect(prismaMock.crmCampaignDelivery.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { campaignId: CAMP_A, status: 'FALLIDO' }, orderBy: { email: 'asc' }, take: 51 }),
+    )
+  })
+
+  it('una página llena trae el cursor del último correo, y la siguiente empieza después de él', async () => {
+    prismaMock.crmCampaignDelivery.findMany.mockResolvedValue([entrega('a@x.mx'), entrega('b@x.mx'), entrega('c@x.mx')] as never)
+    const pagina = await listDeliveries(CAMP_A, { estado: 'OMITIDO', limit: 2, cursor: cursorDe('0@x.mx') })
+    expect(pagina.rows.map(r => r.email)).toEqual(['a@x.mx', 'b@x.mx'])
+    expect(pagina).toMatchObject({ nextCursor: cursorDe('b@x.mx'), hasMore: true })
+    expect(prismaMock.crmCampaignDelivery.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { campaignId: CAMP_A, status: 'OMITIDO', email: { gt: '0@x.mx' } }, take: 3 }),
+    )
+  })
+
+  it.each([
+    [5000, 101],
+    [0, 2],
+    [undefined, 51],
+  ])('un limit de %s lee a lo más %s filas', async (limit, take) => {
+    await listDeliveries(CAMP_A, { estado: 'FALLIDO', limit })
+    expect(prismaMock.crmCampaignDelivery.findMany).toHaveBeenCalledWith(expect.objectContaining({ take }))
+  })
+
+  it('un cursor basura es 400 y una campaña que no existe es 404; ninguno lee las entregas', async () => {
+    await expect(listDeliveries(CAMP_A, { estado: 'FALLIDO', cursor: '!!!' })).rejects.toMatchObject({ code: 'CRM_CURSOR_INVALIDO' })
+    prismaMock.crmCampaign.findUnique.mockResolvedValue(null)
+    await expect(listDeliveries(CAMP_A, { estado: 'FALLIDO' })).rejects.toMatchObject({ statusCode: 404 })
+    expect(prismaMock.crmCampaignDelivery.findMany).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['FALLIDO', { lastError: 'Resend no pudo mandarlo' }, 'El servicio de correo no pudo mandarlo'],
+    [
+      'FALLIDO',
+      { lastError: 'Resend lo suprimió (lista de supresión)' },
+      'No se mandó: ese correo ya había rebotado o nos marcó como spam',
+    ],
+    ['FALLIDO', { lastError: 'validation_error' }, 'El servicio de correo lo rechazó (validation_error)'],
+    ['FALLIDO', { lastError: null }, 'El servicio de correo lo rechazó'],
+    ['OMITIDO', { skipReason: 'BAJA' }, 'Se dio de baja de los correos de Avoqado'],
+    ['OMITIDO', { skipReason: 'REBOTE' }, 'Su correo ya había rebotado antes'],
+    ['OMITIDO', { skipReason: 'QUEJA' }, 'Nos marcó como spam antes'],
+    ['OMITIDO', { skipReason: 'campaña cancelada' }, 'La campaña se canceló antes de mandarle'],
+    ['OMITIDO', { skipReason: 'fuera de la lista de prueba' }, 'Fuera de la lista de prueba'],
+    [
+      'DESCONOCIDO',
+      { lastError: 'No sabemos si salió: un intento anterior pudo llegar a Resend' },
+      'Un intento anterior pudo llegar a Resend',
+    ],
+    [
+      'DESCONOCIDO',
+      { lastError: 'Resend lo aceptó, pero no se pudo guardar el resultado: no se vuelve a mandar' },
+      'Resend lo aceptó, pero no se pudo guardar el resultado: no se vuelve a mandar',
+    ],
+    // El motivo que ayuda es por qué no se sabe, no que además se canceló.
+    [
+      'DESCONOCIDO',
+      { skipReason: 'campaña cancelada', lastError: 'No sabemos si salió: un intento anterior pudo llegar a Resend' },
+      'Un intento anterior pudo llegar a Resend',
+    ],
+  ] as const)('%s con %j se lee «%s»', async (estado, over, motivo) => {
+    prismaMock.crmCampaignDelivery.findMany.mockResolvedValue([entrega('a@x.mx', { lastError: null, ...over })] as never)
+    expect((await listDeliveries(CAMP_A, { estado })).rows[0].motivo).toBe(motivo)
+  })
+
+  describe('🔴 quien se eliminó del CRM no vuelve a salir con nombre ni correo', () => {
+    const SIN_DATOS = { email: null, nombre: null, negocio: null, motivo: 'Se eliminó del CRM' }
+
+    it('su correo está en la lápida desde que se encoló la campaña', async () => {
+      prismaMock.crmCampaignDelivery.findMany.mockResolvedValue([entrega('a@x.mx'), entrega('b@x.mx')] as never)
+      prismaMock.crmErased.findMany.mockResolvedValue([{ keyHash: huella('a@x.mx') }] as never)
+      const { rows } = await listDeliveries(CAMP_A, { estado: 'FALLIDO' })
+      expect(rows[0]).toEqual(SIN_DATOS)
+      expect(rows[1].email).toBe('b@x.mx')
+      // Quien se eliminó antes y volvió después sí se ve: sólo cuenta la eliminación desde que se leyó el público.
+      expect(prismaMock.crmErased.findMany.mock.calls[0][0]).toMatchObject({
+        where: { erasedAt: { gte: new Date(ENCOLADA.getTime() - 60_000) } },
+      })
+    })
+
+    it('su cuenta ya no existe', async () => {
+      prismaMock.crmCampaignDelivery.findMany.mockResolvedValue([
+        entrega('a@x.mx', { accountId: 'cborrada' }),
+        entrega('b@x.mx', { accountId: 'cviva' }),
+      ] as never)
+      prismaMock.crmAccount.findMany.mockResolvedValue([{ id: 'cviva' }] as never)
+      const { rows } = await listDeliveries(CAMP_A, { estado: 'FALLIDO' })
+      expect(rows.map(r => r.email)).toEqual([null, 'b@x.mx'])
+    })
+
+    it('la entrega quedó omitida por eso', async () => {
+      prismaMock.crmCampaignDelivery.findMany.mockResolvedValue([
+        entrega('a@x.mx', { lastError: null, skipReason: 'persona eliminada' }),
+      ] as never)
+      expect((await listDeliveries(CAMP_A, { estado: 'OMITIDO' })).rows).toEqual([SIN_DATOS])
+    })
   })
 })

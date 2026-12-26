@@ -936,6 +936,14 @@ export const listRecipientsSchema = z.object({
   }),
 })
 
+/** GET /crm/campaigns/:id/deliveries — a quién no le llegó. `estado` es obligatorio: uno de los tres contadores de la pantalla. */
+export const listDeliveriesSchema = z.object({
+  params: byId,
+  query: listRecipientsSchema.shape.query.omit({ q: true }).extend({
+    estado: z.enum(['FALLIDO', 'OMITIDO', 'DESCONOCIDO'], { errorMap: () => ({ message: 'Ese estado no existe' }) }),
+  }),
+})
+
 /** GET /crm/campaign-people — buscar a quién agregar. Sin `limit`: el servidor trae siempre 20 (y `hayMas`). */
 export const searchCampaignPeopleSchema = z.object({
   query: z.object({
