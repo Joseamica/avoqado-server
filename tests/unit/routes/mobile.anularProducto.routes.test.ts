@@ -20,7 +20,9 @@ import { StaffRole } from '@prisma/client'
 import type { NextFunction, Request, Response } from 'express'
 import mobileRouter from '@/routes/mobile.routes'
 import { authenticateTokenMiddleware } from '@/middlewares/authenticateToken.middleware'
-import { hasPermission } from '@/lib/permissions'
+import { fabricaConcede, permisosDeFabrica } from '@/lib/permissions'
+import { filaConcede, listaTrasCambios } from '@/lib/permisosDelRol'
+import { listaExacta } from '@tests/__helpers__/listaExacta'
 import prisma from '@/utils/prismaClient'
 import { voidItems } from '@/services/tpv/order.tpv.service'
 import { voidOrderItem } from '@/services/mobile/void-item.mobile.service'
@@ -61,12 +63,23 @@ describe('Ruta POST …/items/:itemId/void', () => {
 
   it('de fábrica: mesero, cajero y cocina no anulan (piden el PIN); gerente para arriba sí; el dueño se lo puede dar a un mesero', () => {
     for (const role of [StaffRole.WAITER, StaffRole.CASHIER, StaffRole.KITCHEN, StaffRole.HOST]) {
-      expect(hasPermission(role, null, 'orders:void')).toBe(false)
+      expect(fabricaConcede(role, 'orders:void')).toBe(false)
     }
     for (const role of [StaffRole.MANAGER, StaffRole.ADMIN, StaffRole.OWNER]) {
-      expect(hasPermission(role, null, 'orders:void')).toBe(true)
+      expect(fabricaConcede(role, 'orders:void')).toBe(true)
     }
-    expect(hasPermission(StaffRole.WAITER, ['tpv-orders:void'], 'orders:void')).toBe(true)
+    expect(filaConcede(StaffRole.WAITER, listaExacta(StaffRole.WAITER, ['orders:void']), 'orders:void')).toBe(true)
+    // El nombre viejo de la terminal ya no sale en el editor: aunque llegue por uno viejo, por sí solo no deja anular.
+    expect(filaConcede(StaffRole.WAITER, listaExacta(StaffRole.WAITER, ['tpv-orders:void']), 'orders:void')).toBe(false)
+    const fabrica = [...permisosDeFabrica(StaffRole.WAITER)]
+    const alGuardar = (marcar: string[]) =>
+      filaConcede(
+        StaffRole.WAITER,
+        { exactPermissions: (listaTrasCambios(fabrica, { marcar, desmarcar: [] }) as { lista: string[] }).lista },
+        'orders:void',
+      )
+    expect(alGuardar(['tpv-orders:void'])).toBe(false)
+    expect(alGuardar(['orders:void'])).toBe(true)
   })
 })
 

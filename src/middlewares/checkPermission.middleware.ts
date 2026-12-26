@@ -270,7 +270,7 @@ async function resolverRolEnLaBase(userId: string, targetVenueId: string, db: Pr
 /**
  * ¿Esta persona tiene el permiso EN ESTA sucursal? Para los servicios, que deciden contra la sucursal de la venta y no contra la de la
  * ruta (la ruta de organización sólo ve la org). Misma regla que `checkPermission`: SUPERADMIN activo pasa; si no, el rol de la persona
- * en la sucursal con su lista propia o los permisos del negocio (incluidos los negados). Sin suplantación: un servicio no la ve.
+ * en la sucursal con su lista propia o la que el negocio guardó para el puesto. Sin suplantación: un servicio no la ve.
  */
 export async function staffHasPermissionInVenue(
   p: { staffId: string; venueId: string; permission: string | readonly string[] },
@@ -298,7 +298,7 @@ export async function evaluateRolePermission(p: {
   permission: string | readonly string[]
   db?: Prisma.TransactionClient
 }): Promise<boolean> {
-  // La fila del rol en el venue, por el lector único (heredada o lista exacta). Con lista propia no hace falta.
+  // La fila del rol en el venue, por el lector único. Con lista propia no hace falta.
   const fila = p.permissionSet
     ? null
     : await (p.db ?? prisma).venueRolePermission.findUnique({
@@ -329,9 +329,8 @@ export function rolConcede(p: {
  * `avoqado-web-dashboard/src/hooks/usePermissions.ts`
  *
  * This middleware:
- * 1. Loads custom role permissions from VenueRolePermission table
- * 2. Uses override mode for wildcard roles (OWNER/ADMIN/SUPERADMIN)
- * 3. Uses merge mode for other roles
+ * 1. Loads the venue's saved list for the role (VenueRolePermission), if any
+ * 2. A saved role grants exactly that list; a role without a row grants the factory defaults
  *
  * Usage in routes:
  * ```typescript

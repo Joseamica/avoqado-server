@@ -34,7 +34,8 @@ import { execFileSync } from 'child_process'
 import * as fs from 'fs'
 import * as path from 'path'
 import { StaffRole } from '@prisma/client'
-import { DEFAULT_PERMISSIONS, hasPermission } from '../src/lib/permissions'
+import { DEFAULT_PERMISSIONS, fabricaConcede } from '../src/lib/permissions'
+import { NOMBRES_QUE_NO_SE_GUARDAN, PERMISOS_FUERA_DEL_CATALOGO } from '../src/lib/permisosDelRol'
 import { carpetaDeLaApp } from './lib/appsHermanas'
 import { compareCatalogVenueDefaults } from './lib/auditCatalogPermissionDefaults'
 
@@ -109,6 +110,18 @@ const SUPERADMIN_ONLY_ALLOWLIST = new Set<string>([
   'platform-billing:configure',
   'platform-billing:issue',
   'platform-billing:delete',
+])
+
+// La terminal los mira y ninguna ruta los pide con `checkPermission('…')`: su casilla existe y llega de verdad.
+const TPV_CLIENT_ONLY_ALLOWLIST = new Set<string>([
+  // Los exige el SERVIDOR por otra pieza: `checkTableOwnership` y `autorizacionDelCierre`.
+  'tables:pay-any',
+  'tpv-shifts:close',
+  // Sólo esconden un botón de la terminal; su ruta pide otro nombre (`tpv-shifts:*`, `serialized-inventory:*`, ajustes de la terminal).
+  'shifts:create',
+  'shifts:close',
+  'inventory:org-manage',
+  'tpv-kiosk:enable',
 ])
 
 // Permissions intentionally absent from INDIVIDUAL_PERMISSIONS_BY_RESOURCE.
@@ -216,8 +229,6 @@ function extractBackendGates(): PermUsage[] {
 function extractCatalog(): {
   individual: Set<string>
   defaults: Map<StaffRole, string[]>
-  dependencyKeys: Set<string>
-  dependencies: Map<string, string[]>
 } {
   const permissionsSrc = fs.readFileSync(path.join(ROOT, 'src/lib/permissions.ts'), 'utf8')
 
@@ -228,50 +239,11 @@ function extractCatalog(): {
   }
   const individual = new Set<string>(Array.from(catalogMatch[1].matchAll(/'([a-z][a-zA-Z0-9_:.-]+:[a-z][a-zA-Z0-9_-]+)'/g)).map(m => m[1]))
 
-  // PERMISSION_DEPENDENCIES — full map of `'X': ['Y', 'Z']` entries. Two uses:
-  //  1. `dependencyKeys` set silences TPV_CLIENT_ONLY when a bridge exists.
-  //  2. `dependencies` map enables reachability check: a perm P missing from the
-  //     catalog is still grantable via the editor if some catalog perm K has P
-  //     in K's dependency expansion (e.g. assigning `features:update` from the
-  //     catalog gives the user `features:write` too via the bidirectional alias).
-  const depsMatch = permissionsSrc.match(/PERMISSION_DEPENDENCIES[^=]*=\s*\{([\s\S]+?)\n\}/)
-  const dependencyKeys = new Set<string>()
-  const dependencies = new Map<string, string[]>()
-  if (depsMatch) {
-    // Parse `'key:name': ['val1', 'val2', ...],` — the array may span SEVERAL lines
-    // (most entries in permissions.ts are multi-line, one dep per line with a comment).
-    // Parsing only single-line entries made ~40 real bridges invisible to the audit and
-    // produced false TPV_CLIENT_ONLY warnings for perms that DO have a bridge
-    // (`shifts:create` → `tpv-shifts:create`, 2026-08-17).
-    const entry = /^[ \t]*'([a-z][a-zA-Z0-9_:.-]+:[a-z][a-zA-Z0-9_-]+)'\s*:\s*\[([\s\S]*?)\]/gm
-    for (const m of depsMatch[1].matchAll(entry)) {
-      const key = m[1]
-      const values = Array.from(m[2].matchAll(/'([a-z][a-zA-Z0-9_:.-]+:[a-z][a-zA-Z0-9_-]+)'/g)).map(v => v[1])
-      dependencyKeys.add(key)
-      dependencies.set(key, values)
-    }
-  }
-
   const defaultsMap = new Map<StaffRole, string[]>()
   for (const role of Object.keys(DEFAULT_PERMISSIONS) as StaffRole[]) {
     defaultsMap.set(role, DEFAULT_PERMISSIONS[role])
   }
-  return { individual, defaults: defaultsMap, dependencyKeys, dependencies }
-}
-
-/**
- * Returns true if `perm` is assignable from the dashboard role editor either
- * directly (it's listed in INDIVIDUAL_PERMISSIONS_BY_RESOURCE) or indirectly
- * via a PERMISSION_DEPENDENCIES alias from some catalog entry that expands to
- * include it (e.g. `features:update` in catalog has alias deps to
- * `features:write`, so assigning `features:update` grants both).
- */
-function isAssignableFromCatalog(perm: string, catalog: Set<string>, dependencies: Map<string, string[]>): boolean {
-  if (catalog.has(perm)) return true
-  for (const [key, values] of dependencies) {
-    if (catalog.has(key) && values.includes(perm)) return true
-  }
-  return false
+  return { individual, defaults: defaultsMap }
 }
 
 /**
@@ -393,7 +365,9 @@ function reportJson(issues: Issue[], stats: Record<string, number>): void {
 
 function main(): void {
   const backendUsages = extractBackendGates()
-  const { individual: catalogIndividual, dependencyKeys, dependencies } = extractCatalog()
+  const { individual: catalogIndividual } = extractCatalog()
+  const fueraDelCatalogo = new Set<string>(PERMISOS_FUERA_DEL_CATALOGO)
+  const nombresViejos = new Set<string>(NOMBRES_QUE_NO_SE_GUARDAN)
 
   const dashboardUsages = extractClientGates(AUDITED_CLIENTS[0])
   const tpvUsages = extractClientGates(AUDITED_CLIENTS[1])
@@ -450,7 +424,7 @@ function main(): void {
   // `role-permissions:update`.
   const nonSARoles = allRoles.filter(r => r !== 'SUPERADMIN')
   for (const [perm, occurrences] of backendPermsByName) {
-    const grantingNonSA = nonSARoles.filter(r => hasPermission(r, null, perm))
+    const grantingNonSA = nonSARoles.filter(r => fabricaConcede(r, perm))
     if (grantingNonSA.length === 0) {
       if (SUPERADMIN_ONLY_ALLOWLIST.has(perm)) {
         // Intentionally SUPERADMIN-only — silent.
@@ -467,11 +441,10 @@ function main(): void {
   }
 
   // ── Check 2: every backend perm assignable from the role editor
-  // A perm is "assignable" if it's literally in the catalog OR a catalog entry
-  // has it in its PERMISSION_DEPENDENCIES expansion (alias path). Silenced
-  // categories: SUPERADMIN-only (intentionally no toggle) and explicit allowlist.
+  // Sin casilla sólo se vale si está declarado fuera del catálogo (regla 2 de permissions-policy.md), si es sólo de
+  // SUPERADMIN o si está en la lista de abajo.
   for (const perm of backendPermsSet) {
-    if (isAssignableFromCatalog(perm, catalogIndividual, dependencies)) continue
+    if (catalogIndividual.has(perm) || fueraDelCatalogo.has(perm)) continue
     if (CATALOG_GAP_ALLOWLIST.has(perm)) continue
     if (SUPERADMIN_ONLY_ALLOWLIST.has(perm)) continue
 
@@ -479,15 +452,15 @@ function main(): void {
       severity: 'WARN',
       code: 'CATALOG_GAP',
       perm,
-      message: `Backend checks this but it cannot be assigned from the role editor — neither in INDIVIDUAL_PERMISSIONS_BY_RESOURCE directly nor reachable via PERMISSION_DEPENDENCIES alias from a catalog entry. Add it to the catalog, add an alias to an existing catalog entry, or add to CATALOG_GAP_ALLOWLIST.`,
+      message: `Backend checks this but it cannot be assigned from the role editor — it is not in INDIVIDUAL_PERMISSIONS_BY_RESOURCE. Add it there, or declare it in PERMISOS_FUERA_DEL_CATALOGO.`,
     })
   }
 
   // ── Check 3: dashboard PermissionGate strings backed by backend
   for (const perm of dashboardPermsSet) {
     if (!backendPermsSet.has(perm)) {
-      // OK if at least some role can satisfy via dependencies (some gates are pure UI)
-      const grantingRoles = allRoles.filter(r => hasPermission(r, null, perm))
+      // OK if at least some role can satisfy it (some gates are pure UI)
+      const grantingRoles = allRoles.filter(r => fabricaConcede(r, perm))
       if (grantingRoles.length === 0) {
         issues.push({
           severity: 'ERROR',
@@ -516,7 +489,7 @@ function main(): void {
 
   // ── Check 4: TPV hasPermission strings backed by backend AND satisfiable
   for (const perm of tpvPermsSet) {
-    const grantingRoles = allRoles.filter(r => hasPermission(r, null, perm))
+    const grantingRoles = allRoles.filter(r => fabricaConcede(r, perm))
     if (grantingRoles.length === 0) {
       issues.push({
         severity: 'ERROR',
@@ -529,19 +502,14 @@ function main(): void {
           .slice(0, 3),
       })
     } else if (!backendPermsSet.has(perm)) {
-      // If perm is a key in PERMISSION_DEPENDENCIES, the developer wired up an
-      // intentional bridge (e.g. `tpv-orders:comp` → `orders:comp`). Don't warn —
-      // the bridge IS the contract.
-      if (dependencyKeys.has(perm)) continue
+      // Un nombre viejo que el SERVIDOR sólo manda por compatibilidad cuando llega el de la ruta (`conNombresViejosDeLaTerminal`).
+      if (nombresViejos.has(perm) || TPV_CLIENT_ONLY_ALLOWLIST.has(perm)) continue
 
-      // No bridge: TPV gates client-side but nothing on the backend honors the
-      // same name and nothing in deps expands to it. Either add a bridge or
-      // tighten the backend gate to match the client's expectation.
       issues.push({
         severity: 'WARN',
         code: 'TPV_CLIENT_ONLY',
         perm,
-        message: `TPV gates this client-side but no backend endpoint checks the same name and no PERMISSION_DEPENDENCIES bridge exists. Add a bridge (e.g. tpv-orders:comp → orders:comp) or wire the backend gate to the same string.`,
+        message: `TPV gates this client-side but no backend endpoint checks the same name. Wire the backend gate to the same string (rule 1 of permissions-policy.md).`,
         occurrences: tpvUsages
           .filter(u => u.perm === perm)
           .map(u => u.location)

@@ -28,7 +28,7 @@ import path from 'path'
 import { StaffRole } from '@prisma/client'
 import tpvRouter from '@/routes/tpv.routes'
 import { authenticateTokenMiddleware } from '@/middlewares/authenticateToken.middleware'
-import { DEFAULT_PERMISSIONS, INDIVIDUAL_PERMISSIONS_BY_RESOURCE, hasPermission, resolvePermissions } from '@/lib/permissions'
+import { DEFAULT_PERMISSIONS, INDIVIDUAL_PERMISSIONS_BY_RESOURCE, fabricaConcede } from '@/lib/permissions'
 
 interface RouteInspection {
   hasAuthenticateToken: boolean
@@ -74,18 +74,18 @@ describe('POST /tpv/venues/:venueId/shifts/open — abrir MI turno', () => {
 
   it.each(PISO)('%s puede abrir su turno (la regresión que se cierra)', role => {
     const route = inspectRoute(tpvRouter, 'post', OPEN_PATH)
-    expect(hasPermission(role, null, route!.permission!)).toBe(true)
+    expect(fabricaConcede(role, route!.permission!)).toBe(true)
   })
 
   it.each(JEFES)('%s no pierde acceso (entraba por shifts:create)', role => {
     const route = inspectRoute(tpvRouter, 'post', OPEN_PATH)
-    expect(hasPermission(role, null, route!.permission!)).toBe(true)
+    expect(fabricaConcede(role, route!.permission!)).toBe(true)
   })
 
   it('KITCHEN y VIEWER siguen fuera: no operan caja', () => {
     const route = inspectRoute(tpvRouter, 'post', OPEN_PATH)
-    expect(hasPermission(StaffRole.KITCHEN, null, route!.permission!)).toBe(false)
-    expect(hasPermission(StaffRole.VIEWER, null, route!.permission!)).toBe(false)
+    expect(fabricaConcede(StaffRole.KITCHEN, route!.permission!)).toBe(false)
+    expect(fabricaConcede(StaffRole.VIEWER, route!.permission!)).toBe(false)
   })
 })
 
@@ -103,25 +103,25 @@ describe('POST /tpv/venues/:venueId/shifts/:shiftId/close — cerrar MI turno (e
 
   it.each(PISO)('%s puede hacer su corte y entregar caja', role => {
     const route = inspectRoute(tpvRouter, 'post', CLOSE_PATH)
-    expect(hasPermission(role, null, route!.permission!)).toBe(true)
+    expect(fabricaConcede(role, route!.permission!)).toBe(true)
   })
 
   it.each(JEFES)('%s no pierde acceso (entraba por shifts:close)', role => {
     const route = inspectRoute(tpvRouter, 'post', CLOSE_PATH)
-    expect(hasPermission(role, null, route!.permission!)).toBe(true)
+    expect(fabricaConcede(role, route!.permission!)).toBe(true)
   })
 
   it('KITCHEN y VIEWER siguen fuera', () => {
     const route = inspectRoute(tpvRouter, 'post', CLOSE_PATH)
-    expect(hasPermission(StaffRole.KITCHEN, null, route!.permission!)).toBe(false)
-    expect(hasPermission(StaffRole.VIEWER, null, route!.permission!)).toBe(false)
+    expect(fabricaConcede(StaffRole.KITCHEN, route!.permission!)).toBe(false)
+    expect(fabricaConcede(StaffRole.VIEWER, route!.permission!)).toBe(false)
   })
 })
 
 describe('El piso opera SU turno; el back-office de turnos se queda arriba', () => {
   it.each(PISO)('🔴 %s NO puede editar ni borrar turnos', role => {
-    expect(hasPermission(role, null, 'shifts:update')).toBe(false)
-    expect(hasPermission(role, null, 'shifts:delete')).toBe(false)
+    expect(fabricaConcede(role, 'shifts:update')).toBe(false)
+    expect(fabricaConcede(role, 'shifts:delete')).toBe(false)
   })
 
   it.each(PISO)('%s lo trae explícito en sus defaults, no heredado de un wildcard', role => {
@@ -135,31 +135,9 @@ describe('El piso opera SU turno; el back-office de turnos se queda arriba', () 
 })
 
 describe('Puente para no romper a quien YA podía (roles personalizados incluidos)', () => {
-  it('shifts:create implica tpv-shifts:create', () => {
-    expect(Array.from(resolvePermissions(['shifts:create']))).toContain('tpv-shifts:create')
-  })
-
-  it('shifts:close implica tpv-shifts:close', () => {
-    expect(Array.from(resolvePermissions(['shifts:close']))).toContain('tpv-shifts:close')
-  })
-
-  it('el alias es BIDIRECCIONAL para que el APK viejo de TPV siga viendo su botón', () => {
-    // `ShiftViewModel.kt` gatea con los nombres viejos. Sin esta dirección el server
-    // autoriza y la app esconde el botón: la "Forma C" de la auditoría.
-    const desdePiso = Array.from(resolvePermissions(['tpv-shifts:create', 'tpv-shifts:close']))
-    expect(desdePiso).toContain('shifts:create')
-    expect(desdePiso).toContain('shifts:close')
-  })
-
-  it('🔴 pero el alias NO alcanza a editar ni borrar turnos ajenos', () => {
-    const desdePiso = Array.from(resolvePermissions(['tpv-shifts:create', 'tpv-shifts:close']))
-    expect(desdePiso).not.toContain('shifts:update')
-    expect(desdePiso).not.toContain('shifts:delete')
-  })
-
   it.each(PISO)('🔴 %s sigue sin poder editar ni borrar turnos pese al alias', role => {
-    expect(hasPermission(role, null, 'shifts:update')).toBe(false)
-    expect(hasPermission(role, null, 'shifts:delete')).toBe(false)
+    expect(fabricaConcede(role, 'shifts:update')).toBe(false)
+    expect(fabricaConcede(role, 'shifts:delete')).toBe(false)
   })
 })
 
@@ -180,12 +158,5 @@ describe('🔴 El alias sólo es seguro mientras shifts:create/close no abran ni
   it.each(['shifts:create', 'shifts:close'])('ninguna ruta gatea con %s', perm => {
     const offenders = walk(ROUTES_DIR).filter(f => fs.readFileSync(f, 'utf8').includes(`checkPermission('${perm}')`))
     expect(offenders).toEqual([])
-  })
-
-  it('un rol personalizado con la lista EXPANDIDA de shifts:create sigue abriendo turno', () => {
-    // El editor de roles guarda la lista expandida sin wildcard: es el caso que
-    // rompía el rename a ciegas.
-    const expandido = Array.from(resolvePermissions(['shifts:read', 'shifts:create', 'teams:read']))
-    expect(expandido).toContain('tpv-shifts:create')
   })
 })

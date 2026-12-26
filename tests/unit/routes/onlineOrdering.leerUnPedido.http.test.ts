@@ -3,7 +3,7 @@
  * D661 (Ruling 14): la caja (POS y TPV) lee UN pedido en línea por su propio camino, `GET …/online-orders/:orderId`: el MISMO lector
  * y el MISMO manejador del panel (`getInboxOrder`), con `orderActionSchema` y `orders:read`, sin candado de plan y sin latir. Así imprime
  * la comanda de un pedido de `comandasPorImprimir` que el cierre del día ya sacó de «Por entregar». Aquí corre el camino REAL: ruta →
- * validación → permiso (el `hasPermission` real del rol, con lo que el negocio le quite) → manejador → lector, sobre `prismaMock`.
+ * validación → permiso (la fábrica real del rol, o la lista propia del empleado) → manejador → lector, sobre `prismaMock`.
  */
 import express from 'express'
 import request from 'supertest'
@@ -23,10 +23,10 @@ jest.mock('@/middlewares/checkPermission.middleware', () => ({
   // La evaluación REAL de permisos: una cajera con los de su rol, o (`x-test-lista-propia`) con la lista propia del empleado, que
   // REEMPLAZA a la del rol (`StaffVenue.permissionSetId`): el único camino del producto para quitarle `orders:read` a alguien.
   checkPermission: (perm: string) => (req: any, res: any, next: any) => {
-    const { hasPermission, evaluatePermissionList } = jest.requireActual('@/lib/permissions')
+    const { fabricaConcede, evaluatePermissionList } = jest.requireActual('@/lib/permissions')
     const lista = req.headers['x-test-lista-propia']
     const puede =
-      typeof lista === 'string' ? evaluatePermissionList(lista.split(',').filter(Boolean), perm) : hasPermission('CASHIER', null, perm)
+      typeof lista === 'string' ? evaluatePermissionList(lista.split(',').filter(Boolean), perm) : fabricaConcede('CASHIER', perm)
     if (!puede) return res.status(403).json({ error: 'Forbidden', required: perm })
     next()
   },

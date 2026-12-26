@@ -25,784 +25,11 @@ import { StaffRole } from '@prisma/client'
  */
 
 /**
- * Permission Dependencies System
- *
- * This defines implicit permissions that are automatically granted when a user has a base permission.
- * This prevents breaking API calls when endpoints need data from multiple resources.
- *
- * ⚠️ CRITICAL: This must match the frontend dependencies in:
- * `avoqado-web-dashboard/src/lib/permissions/permissionDependencies.ts`
- *
- * Example:
- * - User has "orders:read" permission
- * - API endpoint needs to return product names, payment info
- * - Instead of requiring 3 separate permissions, orders:read implicitly includes:
- *   - products:read (to show product names)
- *   - payments:read (to show payment summary)
- *
- * Approach inspired by GitHub, Linear, and Notion's permission systems.
+ * Lo que cada puesto trae de fábrica en un negocio que no lo ha editado: su lista COMPLETA, la que se evalúa tal cual con
+ * `permissionListGrants` («Permisos como Square», fase 6, hz:a3cf9914:D29). Nada se le suma después: si un puesto necesita un
+ * permiso para que otro funcione, se escribe aquí. Las dependencias que el editor enseña viven en `dependenciasDelEditor.ts`.
+ * El DASHBOARD genera su copia de este dato (`scripts/regenerar-permisos-de-fabrica.mjs`).
  */
-/**
- * Dependencias implícitas: tener X implica tener Y, porque sin Y la acción X no funciona.
- *
- * 🔴 EXPORTADO para que el dashboard GENERE su copia en vez de mantenerla a mano. La copia
- * escrita a mano había derivado a 68 entradas contra 180 del servidor —112 de menos—, y
- * entre las que faltaban estaban `tpv-payments:pay-later`, `discounts:apply` y
- * `coupons:redeem`, o sea justo las que el editor de roles necesita para poder decirle al
- * admin "este permiso viene incluido en aquél". Sin ellas la pantalla dejaba desmarcar algo
- * que el backend repone en silencio: mentía. Ver `scripts/regenerar-catalogo-permisos.mjs`
- * en avoqado-web-dashboard y su modo `--check`.
- */
-export const PERMISSION_DEPENDENCIES: Record<string, string[]> = {
-  // ===========================
-  // ORDERS - Viewing and Managing
-  // ===========================
-  // Quien puede ADMINISTRAR el canal también puede frenarlo un rato: sin este puente,
-  // un dueño parado frente al POS no podría tocar el botón que sí ve su cocinero.
-  'delivery-channels:manage': ['delivery-channels:manage', 'delivery-channels:read', 'delivery-channels:snooze'],
-  'delivery-channels:snooze': ['delivery-channels:snooze'],
-  // Pedidos en línea: ajustes y menú en línea. Aceptar y rechazar usan `orders:update` (cocina y caja ya lo tienen); cancelar,
-  // `orders:cancel-unpaid`. Quien administra la tienda también puede frenarla un rato (igual que `delivery-channels:manage`).
-  // M-6: NO arrastra `orders:update`: un rol al que sólo le dan la tienda en línea no modifica cualquier cuenta del POS.
-  // Contestar pedidos se le da aparte.
-  'online-orders:manage': ['online-orders:manage', 'orders:read', 'products:read', 'menu:read', 'online-orders:pause'],
-  // Pausar desde el piso 15/30/60 min o reanudar (founder, 16-oct: gerente para arriba; en el POS, con el PIN del gerente).
-  'online-orders:pause': ['online-orders:pause', 'orders:read'],
-
-  'orders:read': [
-    'orders:read',
-    'products:read', // Need to see what products are in the order
-    'payments:read', // Need to see payment status/method (basic info)
-  ],
-  // Historial de ventas de todo el equipo. Sólo decide el ALCANCE de las listas del POS y la TPV (sin él: pendientes de
-  // todos y, del historial, sólo lo propio); no abre ninguna ruta, así que no implica `orders:read` (si lo hiciera, le
-  // devolvería la lectura a un rol al que el dueño se la quitó). Y NADA lo implica a él: si no, no se podría apagar.
-  'orders:read-all': ['orders:read-all'],
-  'orders:create': [
-    'orders:read', // Inherit read capabilities
-    'orders:create',
-    // Puente: quien toma comandas conserva COTIZAR, que migró al permiso propio
-    // `estimates:create` (auditoría de piso, caso #16). No va al revés.
-    'estimates:create',
-    'products:read', // Need to select products
-    'menu:read', // Need to browse menu
-    'inventory:read', // Need to check stock availability
-  ],
-  'orders:update': [
-    'orders:read',
-    'orders:update',
-    'products:read',
-    'inventory:read', // May need to update stock when modifying order
-  ],
-  'orders:attach-customer': ['orders:attach-customer', 'orders:read', 'payments:read', 'customers:read'],
-  'orders:cancel': [
-    'orders:read',
-    'orders:cancel',
-    'payments:read', // Need to see if refund is needed
-    // Puente: quien cancela cheques ajenos conserva deshacer una venta sin cobrar, que
-    // migró al permiso acotado `orders:cancel-unpaid`. No va al revés.
-    'orders:cancel-unpaid',
-  ],
-  // "Fusionar cuentas": permiso propio desde el día uno (divergencia deliberada
-  // de Square, que no lo separa). Junta el dinero de dos cheques en uno solo y
-  // cierra el origen — si sale mal, no hay "deshacer" que devuelva las líneas
-  // a su cheque original. Por eso NO viaja con orders:update.
-  // Deshacer la venta que el POS acaba de crear — SIN un solo peso encima. El POS abre la
-  // orden ANTES de cobrar, así que si el cliente se arrepiente o falla la terminal, el
-  // mostrador tiene que poder borrarla; con `orders:cancel` (MANAGER+) quedaba una orden
-  // abierta y cobrable ensuciando el corte. Acotado de verdad: la ruta rechaza cualquier
-  // orden con pagos (PAID o PARTIAL), así que este permiso NO alcanza a anular un cheque
-  // en el que ya entró dinero. Sólo arrastra lectura.
-  'orders:cancel-unpaid': ['orders:cancel-unpaid', 'orders:read'],
-  'orders:merge': ['orders:read', 'orders:update', 'orders:merge', 'tables:read'],
-
-  // ===========================
-  // AREA TICKETS + SCALES
-  // ===========================
-  'area-tickets:issue': ['area-tickets:issue', 'menu:read', 'products:read', 'inventory:read'],
-  'area-tickets:checkout': ['area-tickets:checkout', 'orders:read', 'orders:create', 'orders:update', 'payments:read', 'payments:create'],
-  'area-tickets:cancel': ['area-tickets:cancel', 'area-tickets:checkout', 'orders:cancel', 'payments:read'],
-  'area-tickets:deliver': ['area-tickets:deliver', 'orders:read', 'payments:read'],
-  // area-tickets:confirm-external (ruta EXTERNAL) SIN ENTRADA A PROPÓSITO — no es un olvido.
-  // Confirma un AreaTicketExternalSettlement usando datos ya congelados en el propio vale
-  // (AreaTicketLine.productNameSnapshot/skuSnapshot), así que no necesita menu:read/products:read
-  // como 'issue'. Y a diferencia de checkout/cancel/deliver, un vale de ruta EXTERNAL nunca tiene
-  // Order ni Payment (constraint en schema.prisma) — depender de orders:read/payments:read
-  // gatearía datos que estructuralmente no existen para este flujo.
-  'area-tickets:configure': [
-    'area-tickets:configure',
-    'area-tickets:issue',
-    'area-tickets:checkout',
-    'area-tickets:cancel',
-    'area-tickets:deliver',
-    'tpv:read',
-    'tpv-settings:read',
-    'tpv-settings:update',
-  ],
-  'scale:use': ['scale:use', 'products:read'],
-  'scale:configure': ['scale:configure', 'scale:use', 'tpv:read', 'tpv-settings:read', 'tpv-settings:update'],
-
-  // ===========================
-  // MENU - Products and Categories
-  // ===========================
-  'menu:read': ['menu:read'],
-  'menu:create': [
-    'menu:read', // Need to see existing menu structure
-    'menu:create',
-    // Puente: quien administra el menú conserva el alta AL VUELO desde el POS
-    // (Scan & Go), que migró al permiso acotado `tpv-products:write`. Sin esto, un rol
-    // personalizado con la lista EXPANDIDA de `menu:create` perdería el diálogo
-    // "Crear nuevo" del escáner. No va al revés a propósito: dar de alta un artículo
-    // desde la caja no debe regalar administrar el catálogo.
-    'tpv-products:write',
-  ],
-  'menu:update': ['menu:read', 'menu:update'],
-  'menu:delete': ['menu:read', 'menu:delete'],
-
-  // ===========================
-  // PAYMENTS
-  // ===========================
-  'payments:read': [
-    'payments:read',
-    'orders:read', // Payments are tied to orders
-  ],
-  'payments:create': [
-    'payments:read',
-    'payments:create',
-    'orders:read', // Need to see order being paid
-  ],
-  'payments:refund': [
-    'payments:read',
-    'payments:refund',
-    'orders:read', // Need to see original order
-  ],
-  // Devolver en EFECTIVO un cobro que no fue en efectivo (founder, 1-oct-2026): sin reembolsar no se devuelve nada.
-  'payments:refund-to-cash': ['payments:refund-to-cash', 'payments:refund'],
-
-  // Manual payment recording (ADMIN+) — captures payments received outside Avoqado
-  // (cash, external terminal, bank transfer, etc.). Singular `payment:` namespace is
-  // intentional to distinguish from the broader `payments:*` resource.
-  'payment:create-manual': [
-    'payment:create-manual',
-    'payments:read', // Need to view payments after recording them
-    'orders:read', // Manual payments can be attached to orders
-  ],
-
-  // ===========================
-  // SHIFTS
-  // ===========================
-  'shifts:read': [
-    'shifts:read',
-    'teams:read', // Need to see team members in shift
-    'payments:read', // Need to see shift revenue
-  ],
-  // 🔴 Dos ejes distintos, como en paquetes y clientes (auditoría de piso, casos #1 y #2):
-  //   ADMINISTRAR turnos ajenos desde el back-office → shifts:create / :update / :delete / :close
-  //   OPERAR MI turno en la terminal                 → tpv-shifts:create / tpv-shifts:close
-  // Los dos puentes de abajo evitan un rename a ciegas: quien YA administraba turnos
-  // —incluidos los roles personalizados que guardaron la lista EXPANDIDA sin wildcard—
-  // conserva abrir y cerrar en la TPV cuando las rutas pasan a los permisos acotados.
-  'shifts:create': [
-    'shifts:read',
-    'shifts:create',
-    'teams:read', // Need to assign team members
-    'tpv-shifts:create', // puente: quien crea turnos también los abre en la terminal
-  ],
-  'shifts:update': ['shifts:read', 'shifts:update', 'teams:read'],
-  // Conteo CIEGO del cajón (Codex 27-ago): ver el "efectivo esperado" del cajón físico durante el día.
-  // NO se puede colgar de `shifts:close` porque el alias bidireccional con `tpv-shifts:close` se lo
-  // regala a CASHIER/WAITER. Permiso propio, sin dependencias, MANAGER+ de fábrica (patrón Toast:
-  // "Cash Drawers (Blind)" vs "Full").
-  'cash-drawer:view-expected': ['cash-drawer:view-expected'],
-  // Retirar efectivo de la caja (pay-out) con permiso propio; Toast «3.22 Pay Out» (founder, 10-nov D1)
-  'cash-drawer:pay-out': ['cash-drawer:pay-out'],
-  // «Administrar cajas» (varias cajas, D-M12): permiso propio y sin dependencias; abrir y cerrar la caja siguen con los de hoy.
-  'cash-registers:manage': ['cash-registers:manage'],
-  // Máquina de efectivo (QuickPay Mini, fase 1a, R5#10 y R4-4): habilitar la PC que le habla a la máquina, y resolver un cobro de
-  // la máquina en duda. Configurar no da cobrar (la PC cobra con el `payments:create` de su sesión); resolver mira los cobros.
-  'cash-machine:configure': ['cash-machine:configure'],
-  'cash-machine:resolve': ['cash-machine:resolve', 'payments:read'],
-  'shifts:close': [
-    'shifts:read',
-    'shifts:close',
-    'payments:read', // Need to see all payments to close shift
-    'orders:read', // Need to see all orders in shift
-    'tpv-shifts:close', // puente: quien cierra turnos ajenos también cierra el propio
-  ],
-
-  // ===========================
-  // INVENTORY
-  // ===========================
-  'inventory:read': [
-    'inventory:read',
-    'products:read', // Inventory items are linked to products
-  ],
-  'inventory:create': ['inventory:read', 'inventory:create', 'products:read'],
-  'inventory:update': ['inventory:read', 'inventory:update', 'products:read'],
-  'inventory:adjust': ['inventory:read', 'inventory:adjust', 'products:read'],
-  // 🔴 Registrar merma desde el POS: SÓLO resta con motivo. NO arrastra `inventory:read` ni
-  // `inventory:adjust` a propósito — el mesero puede decir «se me cayó», no ver existencias
-  // ni corregirlas. La lista de artículos elegibles del POS no trae existencias por lo mismo.
-  'inventory:log-waste': ['inventory:log-waste'],
-  'inventory:delete': ['inventory:read', 'inventory:delete', 'products:read'],
-  'inventory-transfers:read': ['inventory-transfers:read', 'inventory:read'],
-  'inventory-transfers:request': ['inventory-transfers:read', 'inventory-transfers:request', 'inventory:read'],
-  'inventory-transfers:approve': ['inventory-transfers:read', 'inventory-transfers:approve', 'inventory:read'],
-  'inventory-transfers:dispatch': ['inventory-transfers:read', 'inventory-transfers:dispatch', 'inventory:read'],
-  'inventory-transfers:receive': ['inventory-transfers:read', 'inventory-transfers:receive', 'inventory:read'],
-
-  // ===========================
-  // TEAMS - Staff Management
-  // ===========================
-  'teams:read': ['teams:read'],
-  'teams:create': ['teams:read', 'teams:create'],
-  'teams:update': ['teams:read', 'teams:update'],
-  'teams:delete': ['teams:read', 'teams:delete'],
-  'teams:invite': ['teams:read', 'teams:invite'],
-
-  // Expediente del personal. Puerta PROPIA a propósito: son datos personales sensibles
-  // (identificación, CURP, número de seguro social, contratos). Reusar `teams:read` los
-  // abriría a MANAGER, que lo tiene — y un gerente no debe poder abrir la identificación
-  // de sus compañeros. Ver el expediente implica poder ver al equipo, no al revés.
-  'staff-documents:read': ['staff-documents:read', 'teams:read'],
-  'staff-documents:write': ['staff-documents:write', 'staff-documents:read', 'teams:read'],
-
-  // Asistencia (revisión del checador). Puerta PROPIA a propósito: `tpv-time-entries:write` lo
-  // tienen CASHIER y WAITER para checarse a sí mismos, y reusarlo convertía a cualquier mesero
-  // en administrador de la asistencia de sus compañeros (auditoría Codex 2026-08-26, P1).
-  // Un permiso que ya tienen roles de piso nunca gobierna una acción administrativa.
-  'attendance:read': ['attendance:read', 'teams:read'],
-  'attendance:manage': ['attendance:manage', 'attendance:read', 'teams:read'],
-
-  // ===========================
-  // TPV (Point of Sale)
-  // ===========================
-  'tpv:read': [
-    'tpv:read',
-    'orders:read', // TPV creates orders
-    'products:read', // Need to see products to sell
-    'payments:read', // Need to process payments
-  ],
-  'tpv:create': [
-    'tpv:read',
-    'tpv:create',
-    'orders:create', // TPV creates orders
-    'payments:create', // TPV processes payments
-  ],
-  'tpv:command': ['tpv:read', 'tpv:command', 'orders:read'],
-  'tpv:delete': ['tpv:read', 'tpv:delete'],
-  'tpv-settings:read': ['tpv:read', 'tpv-settings:read'],
-  'tpv-settings:update': ['tpv:read', 'tpv-settings:read', 'tpv-settings:update'],
-
-  // ===========================
-  // TPV Remote Commands (Enterprise Feature)
-  // ===========================
-  // Granular command permissions for remote terminal management
-  'tpv:command:lock': ['tpv:read', 'tpv:command', 'tpv:command:lock'], // Lock/unlock terminal (MANAGER+)
-  'tpv:command:maintenance': ['tpv:read', 'tpv:command', 'tpv:command:maintenance'], // Maintenance mode (MANAGER+)
-  'tpv:command:restart': ['tpv:read', 'tpv:command', 'tpv:command:restart'], // Restart app (MANAGER+)
-  'tpv:command:shutdown': ['tpv:read', 'tpv:command', 'tpv:command:shutdown'], // Shutdown terminal (ADMIN+)
-  'tpv:command:config': ['tpv:read', 'tpv:command', 'tpv:command:config'], // Update config (MANAGER+)
-  'tpv:command:wipe': ['tpv:read', 'tpv:command', 'tpv:command:wipe'], // Factory reset (OWNER+ - Critical!)
-  'tpv:command:bulk': ['tpv:read', 'tpv:command', 'tpv:command:bulk'], // Bulk operations (ADMIN+)
-  'tpv:command:schedule': ['tpv:read', 'tpv:command', 'tpv:command:schedule'], // Scheduled commands (ADMIN+)
-  'tpv:command:geofence': ['tpv:read', 'tpv:command', 'tpv:command:geofence'], // Geofencing (ADMIN+)
-
-  // FEATURES — alias bidirectional (catalog uses `features:update`, routes check `features:write`)
-  'features:write': ['features:write', 'features:update', 'features:read'],
-  'features:update': ['features:update', 'features:write', 'features:read'],
-
-  // ===========================
-  // BILLING — base-plan + à-la-carte client billing surface.
-  // Bidirectional aliases preserve any stored VenueRolePermission overrides that
-  // used the legacy venues:* / features:* names before this surface moved to billing:*.
-  // ===========================
-  'billing:read': ['billing:read'],
-  // Platform billing CFDI (Avoqado factura a sus propios clientes) — superadmin-only, distinct from billing:* (venue subscription mgmt)
-  'platform-billing:view': ['platform-billing:view'],
-  'platform-billing:configure': ['platform-billing:configure', 'platform-billing:view'],
-  'platform-billing:issue': ['platform-billing:issue', 'platform-billing:view'],
-  'platform-billing:delete': ['platform-billing:delete', 'platform-billing:view'],
-  // Datos fiscales del PROPIO venue como RECEPTOR de las facturas de Avoqado.
-  // No confundir con cfdi:* (el venue EMITIENDO a sus clientes) — esto no requiere CSD.
-  'venue-fiscal-profile:manage': ['venue-fiscal-profile:manage'],
-  'billing:subscriptions:read': ['billing:subscriptions:read', 'billing:read', 'venues:read', 'features:read'],
-  'billing:subscriptions:manage': [
-    'billing:subscriptions:manage',
-    'billing:subscriptions:read',
-    'billing:read',
-    'venues:manage',
-    'venues:read',
-    'features:update',
-  ],
-  'billing:history:read': ['billing:history:read', 'billing:read'],
-  'billing:payment-methods:read': ['billing:payment-methods:read', 'billing:read', 'venues:read'],
-  'billing:payment-methods:manage': [
-    'billing:payment-methods:manage',
-    'billing:payment-methods:read',
-    'billing:read',
-    'venues:manage',
-    'venues:read',
-  ],
-  // Reverse direction: a stored override granting the legacy name still implies the new billing name.
-  'venues:manage': ['venues:manage', 'venues:read', 'billing:subscriptions:manage', 'billing:payment-methods:manage'],
-
-  // ===========================
-  // REVIEWS
-  // ===========================
-  'reviews:read': [
-    'reviews:read',
-    'orders:read', // Reviews are linked to orders
-  ],
-  'reviews:respond': ['reviews:read', 'reviews:respond'],
-
-  // ===========================
-  // ANALYTICS
-  // ===========================
-  'analytics:read': [
-    'analytics:read',
-    'orders:read', // Analytics show order data
-    'payments:read', // Analytics show payment data
-    'products:read', // Analytics show product performance
-  ],
-  'analytics:export': ['analytics:read', 'analytics:export', 'orders:read', 'payments:read'],
-
-  // ===========================
-  // SETTLEMENTS - Available Balance
-  // ===========================
-  'settlements:read': [
-    'settlements:read',
-    'payments:read', // Settlements show payment data
-    'analytics:read', // Settlements use analytics for projections
-  ],
-  'settlements:simulate': ['settlements:read', 'settlements:simulate'],
-
-  // ===========================
-  // MERCHANT ROUTING (MERCHANT_ROUTING_RULES — reglas condicionales de merchants en TPV)
-  // ===========================
-  'payments:routing-read': ['payments:routing-read', 'payments:read'],
-  'payments:routing-manage': ['payments:routing-manage', 'payments:routing-read', 'payments:read'],
-  // PRINT_STATIONS (impresoras, estaciones y ruteo de comandas — feature gratis/core)
-  'printers:read': ['printers:read'],
-  'printers:manage': ['printers:manage', 'printers:read'],
-  'receipt-layout:read': ['receipt-layout:read'],
-  'receipt-layout:manage': ['receipt-layout:manage', 'receipt-layout:read'],
-  // CUSTOMER_DISPLAY: la pantalla que ve el cliente en la tablet (marca, textos, promos en reposo)
-  'customer-display:read': ['customer-display:read'],
-  'customer-display:update': ['customer-display:update', 'customer-display:read'],
-
-  // ===========================
-  // ACCOUNTING - Capa A (estado de resultados, incluido para todos los venues)
-  // ===========================
-  'accounting:read': ['accounting:read', 'payments:read', 'orders:read'],
-  'accounting:reconcile': ['accounting:reconcile', 'accounting:read', 'payments:read'],
-  'accounting:manage': ['accounting:manage', 'accounting:read', 'payments:read'],
-
-  // ===========================
-  // VENUES - Settings
-  // ===========================
-  'venues:read': ['venues:read'],
-  'venues:update': ['venues:read', 'venues:update'],
-  // Sin `venues:read` (Codex r3 #1): lee SU sucursal por `verLaSucursal`; `venues:read` además abre la lista de toda la organización.
-  'venues:edit-info': ['venues:edit-info'],
-
-  // ===========================
-  // FEATURES - Venue Features
-  // (features:write ↔ features:update aliases defined earlier in this map; see comment above)
-  // ===========================
-  'features:read': ['features:read'],
-
-  // ===========================
-  // HOME - Dashboard
-  // ===========================
-  'home:read': [
-    'home:read',
-    'orders:read', // Dashboard shows order stats
-    'payments:read', // Dashboard shows payment stats
-    'analytics:read', // Dashboard uses analytics data
-  ],
-
-  // ===========================
-  // TABLES - Restaurant Tables
-  // ===========================
-  'tables:read': [
-    'tables:read',
-    'orders:read', // Tables show active orders
-  ],
-  'tables:update': ['tables:read', 'tables:update'],
-  // Override de propiedad de mesa: con VenueSettings.enforceTableOwnership
-  // encendido, este permiso deja modificar/cerrar mesas de OTROS meseros
-  // (checkTableOwnership middleware). MANAGER+ lo tiene por default.
-  'tables:manage-all': ['tables:manage-all', 'tables:read', 'tables:update', 'tables:pay-any'],
-  // Override ACOTADO del candado de propiedad: sólo exime a la ruta de COBRO. Con la
-  // propiedad de mesa encendida, el CAJERO no podía liquidar ninguna mesa abierta por un
-  // mesero —que es literalmente su trabajo— y el único escape era `tables:manage-all`,
-  // que le habría regalado editar, descontar, cortesiar, cancelar, mover y fusionar
-  // CUALQUIER mesa. Toast y Square hacen lo mismo: hay dueño de mesa para editar el
-  // cheque, y la caja lo liquida igual. NO implica `tables:update`: cobrar no es tocar
-  // el piso.
-  'tables:pay-any': ['tables:pay-any', 'tables:read'],
-  // Plano de mesas (dashboard, 2026-10-08): dibujar áreas, mesas, paredes, barra y cocina.
-  // Configurar el plano no es operar mesas: sólo arrastra la lectura.
-  'tables:configure': ['tables:configure', 'tables:read'],
-
-  // ===========================
-  // RESERVATIONS
-  // ===========================
-  'reservations:read': ['reservations:read'],
-  'reservations:create': ['reservations:read', 'reservations:create'],
-  // El check-in del kiosco es un subconjunto de editar reservaciones (mismo patrón que `tpv-orders:comp` → `orders:comp`).
-  'reservations:update': ['reservations:read', 'reservations:update', 'self-service:check-in'],
-  // `resolvePermissions` busca la llave exacta: un Conjunto guardado desde el preset ADMIN trae `reservations:*` crudo.
-  'reservations:*': ['reservations:*', 'self-service:check-in'],
-  'reservations:cancel': ['reservations:read', 'reservations:cancel'],
-  // Conector de pases (TotalPass/Wellhub): conectar la sucursal, ligar clases, modo de confirmación y lugares para pases.
-  // Ver y confirmar check-ins usa reservations:read / reservations:update.
-  'reservations:manage-passes': ['reservations:read', 'reservations:manage-passes'],
-
-  // Fase 8 del kiosco — la vista de la instructora.
-  //
-  // ESTRECHO a propósito: deja ver LA CLASE QUE ELLA ESTÁ DANDO, y nada más. No implica
-  // `reservations:read`, que abre la agenda completa del negocio — quien da una clase de
-  // yoga no tiene por qué ver quién viene a las siete ni cuánto pagó.
-  'class-sessions:read-assigned': ['class-sessions:read-assigned'],
-
-  // Modo Autoservicio 0.e — la lista y el check-in del kiosco, y nada más: no implica
-  // `reservations:read` (la agenda del negocio) ni `reservations:update` (editar cualquier reserva).
-  'self-service:check-in': ['self-service:check-in'],
-
-  // ===========================
-  // SETTINGS
-  // ===========================
-  'settings:read': ['settings:read'],
-  'settings:manage': ['settings:read', 'settings:manage'],
-
-  // ===========================
-  // NOTIFICATIONS
-  // ===========================
-  'notifications:send': ['notifications:send', 'teams:read'],
-
-  // ===========================
-  // DISCOUNTS (Phase 2)
-  // ===========================
-  'discounts:read': [
-    'discounts:read',
-    'products:read', // Need to see products for item-level discounts
-    'customers:read', // Need to see customers for customer discounts
-  ],
-  'discounts:create': ['discounts:read', 'discounts:create', 'products:read', 'customers:read'],
-  // Managing the tender-type catalog implies being able to read it.
-  'tender-types:manage': ['tender-types:read', 'tender-types:manage'],
-  'service-charges:manage': ['service-charges:read', 'service-charges:manage'],
-  // Fase 1: aprobar a un cliente implica poder verlo — la pantalla de "en espera" lista
-  // Customers, así que sin `customers:read` el permiso sería un botón sin bandeja.
-  'customers:approve': ['customers:approve', 'customers:read'],
-  'discounts:update': ['discounts:read', 'discounts:update'],
-  'discounts:delete': ['discounts:read', 'discounts:delete'],
-  // Upsell "¿Algo más?" — sugerencias en la pantalla del cliente y la franja del cajero.
-  // `read` lo necesita el POS para pintar las tarjetas; sin él la función nace muerta.
-  // Aprobar y descartar una propuesta son `update`, no permisos aparte.
-  'upsells:read': ['upsells:read'],
-  'upsells:create': [
-    'upsells:read', // hay que ver las reglas existentes antes de crear otra
-    'upsells:create',
-    'menu:read', // el selector de producto sugerido lee el catálogo
-  ],
-  'upsells:update': ['upsells:read', 'upsells:update'],
-  'upsells:delete': ['upsells:read', 'upsells:delete'],
-  'discounts:apply': [
-    'discounts:read', // TPV can read discounts to apply them
-    'discounts:apply', // TPV can apply discounts to orders
-    'orders:read',
-    'orders:update',
-  ],
-
-  // ===========================
-  // COMMISSIONS (Staff bonus system)
-  // ===========================
-  'commissions:read': [
-    'commissions:read',
-    'teams:read', // Need to see staff for commission configs
-    'payments:read', // Commissions are based on payments
-    'orders:read', // Commissions may be based on orders
-  ],
-  'commissions:create': ['commissions:read', 'commissions:create'],
-  'commissions:update': ['commissions:read', 'commissions:update'],
-  'commissions:delete': ['commissions:read', 'commissions:delete'],
-  'commissions:view_own': ['commissions:view_own'], // Staff can view their own commissions
-  'commissions:approve': ['commissions:read', 'commissions:approve', 'teams:read'],
-  'commissions:payout': ['commissions:read', 'commissions:approve', 'commissions:payout'],
-
-  // ===========================
-  // STAFF PAY (pago por servicio: tablas por nivel y sede)
-  // ===========================
-  'staffpay:read': ['staffpay:read', 'teams:read', 'reservations:read'],
-  'staffpay:manage': ['staffpay:read', 'staffpay:manage', 'teams:read', 'reservations:read'],
-  'staffpay:close': ['staffpay:read', 'staffpay:manage', 'staffpay:close', 'teams:read', 'reservations:read'],
-
-  // ===========================
-  // CASH OUT (PlayTelecom promoter same-day commission — module-gated, white-label)
-  // ===========================
-  'cash-out:read': ['cash-out:read', 'teams:read'],
-  'cash-out:view_own': ['cash-out:view_own'],
-  'cash-out:withdraw': ['cash-out:withdraw', 'cash-out:view_own'],
-  'cash-out:manage': ['cash-out:manage', 'cash-out:read'],
-  'cash-out:report': ['cash-out:report', 'cash-out:read'],
-
-  // ===========================
-  // ORG-LEVEL MANAGEMENT
-  // ===========================
-  'goals:org-manage': ['goals:org-manage', 'commissions:read'], // Manage org-level sales goals
-  'commissions:org-manage': ['commissions:org-manage', 'commissions:read', 'teams:read'], // Manage org-level commission configs
-  'inventory:org-manage': ['inventory:org-manage', 'inventory:read', 'serialized-inventory:create'], // Manage org-level item categories & serialized items
-
-  // ===========================
-  // SIM CUSTODY (chain-of-custody for serialized inventory)
-  // PlayTelecom/telecom flow: Admin (OWNER) → Supervisor (MANAGER) → Promoter (WAITER)
-  // ===========================
-  'sim-custody:assign-to-supervisor': ['sim-custody:assign-to-supervisor', 'inventory:read'], // Admin bulk-assigns SIMs to a Supervisor
-  'sim-custody:assign-to-promoter': ['sim-custody:assign-to-promoter', 'inventory:read'], // Supervisor assigns to Promoter
-  'sim-custody:assign-to-promoter-direct': ['sim-custody:assign-to-promoter-direct', 'sim-custody:assign-to-supervisor', 'inventory:read'], // Admin skips Supervisor and assigns directly to Promoter (bypass — restricted to OWNER/SUPERADMIN)
-  'sim-custody:collect-from-promoter': ['sim-custody:collect-from-promoter', 'inventory:read'], // Supervisor reclaims from Promoter (owning-supervisor only)
-  'sim-custody:collect-from-supervisor': ['sim-custody:collect-from-supervisor', 'inventory:read'], // Admin reclaims from Supervisor
-  'sim-custody:view-all-supervisors': ['sim-custody:view-all-supervisors', 'inventory:read'], // Read-only cross-supervisor visibility (no mutation authority)
-  'sim-custody:approve-registration': ['sim-custody:approve-registration', 'sim-custody:assign-to-supervisor', 'inventory:read'], // OWNER aprueba/rechaza solicitudes de alta de SIMs creadas por promotores en la TPV
-  'sim-custody:reassign': ['sim-custody:reassign', 'inventory:read'], // Admin moves a held/pending SIM from one promotor to another
-  'sim-custody:reassign-supervisor': ['sim-custody:reassign-supervisor', 'inventory:read'], // Admin moves a SUPERVISOR_HELD SIM from one supervisor to another (a supervisor's whole warehouse — kept separate from the promotor-level reassign so it can be revoked on its own)
-  'tpv-sim-custody:accept': ['tpv-sim-custody:accept'], // Promoter accepts SIM reception on TPV
-  'tpv-sim-custody:reject': ['tpv-sim-custody:reject'], // Promoter rejects a pending SIM on TPV
-
-  // ===========================
-  // SERIALIZED INVENTORY — admin bulk operations
-  // ===========================
-  'serialized-inventory:change-category': ['serialized-inventory:change-category', 'inventory:org-manage'], // Admin bulk-changes the category of non-sold SIMs
-
-  // ===========================
-  // COUPONS (Phase 2)
-  // ===========================
-  'coupons:read': ['coupons:read', 'discounts:read'],
-  'coupons:create': ['coupons:read', 'coupons:create', 'discounts:read'],
-  'coupons:update': ['coupons:read', 'coupons:update'],
-  'coupons:delete': ['coupons:read', 'coupons:delete'],
-  'coupons:redeem': ['coupons:read', 'coupons:redeem', 'orders:read', 'orders:update'],
-
-  // ===========================
-  // CREDIT PACKS (paquetes y membresías prepagadas)
-  // ===========================
-  // Dos ejes distintos, deliberadamente separados (decisión del founder, 2026-08-16):
-  //   ADMINISTRAR el catálogo → create / update / delete (precio y número de sesiones).
-  //   OPERAR con él en el mostrador → sell / redeem, espejo exacto de `coupons:redeem`.
-  // Antes, vender exigía `creditPacks:create` (que en el dashboard CREA un paquete nuevo
-  // en el catálogo) y canjear exigía `creditPacks:update`: para entregarle al socio la
-  // clase que ya pagó había que poder cambiarle el precio al paquete.
-  'creditPacks:read': ['creditPacks:read'],
-  // Los dos puentes de abajo evitan un rename a ciegas: quien YA administraba paquetes
-  // —incluidos los roles personalizados que guardaron la lista expandida sin wildcard—
-  // conserva vender y canjear cuando las rutas pasan a los permisos acotados.
-  'creditPacks:create': ['creditPacks:read', 'creditPacks:create', 'creditPacks:sell'],
-  'creditPacks:update': ['creditPacks:read', 'creditPacks:update', 'creditPacks:redeem'],
-  'creditPacks:delete': ['creditPacks:read', 'creditPacks:delete'],
-  // Vender en persona: hay que ver el catálogo de paquetes y encontrar al cliente.
-  // NO arrastra `payments:create` — el cobro se gatea en su propia ruta.
-  'creditPacks:sell': ['creditPacks:sell', 'creditPacks:read', 'customers:read'],
-  // Canjear una sesión: mismo par de lecturas, cero autoridad sobre el catálogo.
-  'creditPacks:redeem': ['creditPacks:redeem', 'creditPacks:read', 'customers:read'],
-
-  // ===========================
-  // TARJETAS DE REGALO (fase 1a, spec §9)
-  // ===========================
-  // Dos ejes, como creditPacks: OPERAR en el mostrador (vender una tarjeta en su cuenta propia, cobrar con saldo) y
-  // ADMINISTRAR (ajustar, bloquear, reponer el código, cancelar una venta). Administrar NO concede vender ni cobrar.
-  // Ninguno arrastra `payments:create`: cobrar la cuenta de tarjetas con dinero se gatea en su propia ruta.
-  'giftCards:read': ['giftCards:read'],
-  'giftCards:sell': ['giftCards:sell', 'giftCards:read'],
-  'giftCards:redeem': ['giftCards:redeem', 'giftCards:read'],
-  'giftCards:manage': ['giftCards:manage', 'giftCards:read'],
-  // Mover el interruptor (founder, 3-nov-2026): administrador para arriba. No concede administrar, vender ni cobrar.
-  'giftCards:enable': ['giftCards:enable', 'giftCards:read'],
-
-  // ===========================
-  // ESTIMATES / PRESUPUESTOS
-  // ===========================
-  // Cotizar NO es tomar comanda: un presupuesto no mueve dinero ni abre cuenta. Con
-  // `orders:create` la recepcionista (HOST) llenaba la cotización con el cliente
-  // enfrente y truena al guardar, y el atajo de darle `orders:create` le abriría de
-  // golpe líneas, cortesías, cargos y separar. Arrastra lo que la pantalla necesita:
-  // navegar el menú, elegir al cliente y leer la lista.
-  //
-  // 🔴 Cubre el CICLO COMPLETO, CONVERTIR incluido (corregido 2026-08-17; este comentario
-  // decía lo contrario). `convertToOrder` no deja escribir nada nuevo: copia verbatim los
-  // renglones y precios que ESTE mismo permiso ya autorizó a escribir y a aceptar, así que
-  // gatearlo aparte ponía el candado en el paso equivocado y dejaba a recepción a media
-  // función. La orden que nace es inerte (PENDING/PENDING): cobrarla, editarla,
-  // descontarla o anularla siguen exigiendo permisos que el HOST no tiene. Justificación
-  // completa y Square: `tests/unit/routes/mobile.estimates.convert.permissions.test.ts`.
-  'estimates:create': ['estimates:create', 'orders:read', 'menu:read', 'customers:read'],
-
-  // ===========================
-  // ROLE CONFIG (Custom Role Display Names)
-  // ===========================
-  'role-config:read': ['role-config:read'],
-  'role-config:update': ['role-config:read', 'role-config:update'],
-
-  // ===========================
-  // TPV-SPECIFIC PERMISSIONS (Granular TPV Features)
-  // ===========================
-  // Terminal Configuration
-  'tpv-terminal:settings': ['tpv-terminal:settings', 'tpv:read'],
-
-  // Kiosk Mode (Self-service terminal)
-  'tpv-kiosk:enable': ['tpv-kiosk:enable', 'tpv:read', 'tpv-terminal:settings'],
-
-  // Orders - TPV-specific actions
-  // 4d (hz:a3cf9914:D28): `tpv-orders:comp` ya NO concede `orders:comp`. La cortesía es `orders:comp` (la casilla «Cortesía»); el
-  // nombre viejo sólo SALE hacia las terminales instaladas cuando la lista trae el nuevo (`conNombresViejosDeLaTerminal`). Guardado
-  // en una lista (p. ej. un conjunto que lo conserva oculto) no concede nada: apagar «Cortesía» la apaga (Codex código r1 #2).
-  // Medido en producción el 15-dic: 0 conjuntos; las 66 listas de puesto con el viejo ya traen el nuevo. Same for void (below).
-  'tpv-orders:void': ['tpv-orders:void', 'orders:void', 'orders:read', 'orders:update'],
-  'tpv-orders:discount': ['tpv-orders:discount', 'orders:read', 'orders:update', 'discounts:read', 'discounts:apply'],
-
-  // Turno de la terminal — OPERAR el propio, no administrar los ajenos.
-  // El turno de Avoqado es del LOCAL (sólo puede haber uno abierto por venue), así que
-  // "mi turno" y "el turno de la caja" son el mismo registro; quién lo cerró queda en
-  // ActivityLog (SHIFT_CLOSED con el actor). Mismo criterio que Square, donde
-  // "Manage & Start Cash Drawers" es un permiso asignable al personal de piso y el
-  // reporte dice quién terminó la sesión de cajón.
-  //
-  // 🔴 ALIAS BIDIRECCIONAL con `shifts:create`/`shifts:close`, a propósito (patrón de
-  // rename de `.claude/rules/permissions-policy.md`): los APK de TPV en la calle gatean
-  // sus botones con los nombres VIEJOS (`ShiftViewModel.kt` → hasPermission("shifts:create")).
-  // Sin el alias el server diría que sí y la app seguiría escondiendo el botón — la
-  // "Forma C" de la auditoría, donde gana el más estricto y el fix se vuelve invisible.
-  // Es seguro porque `shifts:create` y `shifts:close` YA NO GATEAN NINGUNA RUTA del
-  // backend (lo asegura un test); `shifts:update`/`shifts:delete`, que sí abren el
-  // back-office de turnos, NO entran en el alias: `shifts:update` se queda en MANAGER+ y
-  // `shifts:delete` subió a ADMIN/OWNER (founder, 3-sep-2026).
-  'tpv-shifts:create': ['tpv-shifts:create', 'shifts:create', 'shifts:read'],
-  'tpv-shifts:close': ['tpv-shifts:close', 'shifts:close', 'shifts:read', 'payments:read', 'orders:read'],
-
-  // Time Entries
-  'tpv-time-entries:read': ['tpv-time-entries:read', 'teams:read'],
-  // Checarse (write) NO implica ver las checadas de los demás (read). `read` es MANAGER+ por
-  // diseño —así lo documenta la propia TPV— pero esta implicación se lo regalaba a meseros y
-  // cajeros, que con él listaban la asistencia de todo el venue (auditoría Codex fase 2, P1-2).
-  // Ver las PROPIAS checadas nunca pide permiso: la ruta de autoservicio lo resuelve por identidad.
-  'tpv-time-entries:write': ['tpv-time-entries:write', 'teams:read'],
-
-  // Tables & Floor Management
-  'tpv-tables:assign': ['tpv-tables:assign', 'tables:read', 'tables:update', 'orders:read'],
-  'tpv-tables:write': ['tpv-tables:write', 'tables:read', 'tables:update'],
-  'tpv-tables:delete': ['tpv-tables:delete', 'tables:read'],
-
-  'tpv-floor-elements:read': ['tpv-floor-elements:read'],
-  'tpv-floor-elements:write': ['tpv-floor-elements:write', 'tpv-floor-elements:read'],
-  'tpv-floor-elements:delete': ['tpv-floor-elements:delete', 'tpv-floor-elements:read'],
-
-  // Payments - TPV-specific
-  'tpv-payments:send-receipt': ['tpv-payments:send-receipt', 'payments:read'],
-  'tpv-payments:pay-later': ['tpv-payments:pay-later', 'orders:read', 'orders:create', 'customers:read', 'payments:create'],
-
-  // Reports
-  'tpv-reports:read': ['tpv-reports:read', 'payments:read', 'orders:read', 'analytics:read'],
-  'tpv-reports:export': ['tpv-reports:export', 'tpv-reports:read'],
-  'tpv-reports:pay-later-aging': ['tpv-reports:pay-later-aging', 'tpv-reports:read', 'customers:read', 'orders:read'],
-
-  // Products (Barcode / Scan & Go)
-  'tpv-products:read': ['tpv-products:read', 'products:read'],
-  'tpv-products:write': ['tpv-products:write', 'tpv-products:read', 'products:read'],
-
-  // Factory Reset (CRITICAL - Destructive)
-  'tpv-factory-reset:execute': ['tpv-factory-reset:execute', 'tpv:read'],
-
-  // ===========================
-  // TPV MESSAGES (Dashboard → Terminal messaging)
-  // ===========================
-  'tpv-messages:read': ['tpv-messages:read', 'tpv:read'],
-  'tpv-messages:send': ['tpv-messages:send', 'tpv-messages:read', 'tpv:read'],
-
-  // ===========================
-  // REFERRAL PROGRAM
-  // ===========================
-  'referral:read': ['referral:read', 'customers:read'], // Need customer data to display referrer/referred names
-  'referral:configure': ['referral:read', 'referral:configure'],
-  'referral:override-existing-customer': ['referral:read', 'referral:override-existing-customer'],
-  'referral:void-manual': ['referral:read', 'referral:void-manual'],
-  'referral:export-csv': ['referral:read', 'referral:export-csv', 'customers:read'],
-  // FREE_PRODUCT manual fulfillment (Task 8) — needs customer data too (grant is tied to the referrer).
-  'referral:fulfill-courtesy': ['referral:read', 'referral:fulfill-courtesy'],
-
-  // ===========================
-  // FACTURACIÓN CFDI 4.0 (Pro-tier paid feature — §15/§18)
-  // configure and issue both imply view so the holder can read what they manage
-  // ===========================
-  'cfdi:configure': ['cfdi:configure', 'cfdi:view'],
-  'cfdi:issue': ['cfdi:issue', 'cfdi:view'],
-
-  // ===========================
-  // Campañas de correo — Fase 0 (aviso de privacidad + consentimiento). `send` nace
-  // ya aunque su ruta llega hasta la Fase 1 del spec — el editor de roles/el espejo del
-  // dashboard tienen que poder mostrarlo desde ahora. 🔴 `send` NO implica `manage` ni
-  // viceversa: mandar una campaña no debe conceder editar el aviso de privacidad, y
-  // editarlo no debe conceder disparar correos.
-  // ===========================
-  'marketing:read': ['marketing:read'],
-  'marketing:manage': ['marketing:manage', 'marketing:read'],
-  'marketing:send': ['marketing:send', 'marketing:read'],
-}
-
-/**
- * Resolves a list of permissions to include all implicit dependencies.
- *
- * @param permissions - Array of explicit permissions the user has
- * @returns Set of all permissions including implicit dependencies
- *
- * @example
- * ```typescript
- * const userPermissions = ['orders:read', 'orders:create']
- * const resolved = resolvePermissions(userPermissions)
- * // resolved contains: orders:read, orders:create, products:read,
- * //                    payments:read, menu:read, inventory:read
- * ```
- */
-/**
- * Permisos que se implican también cuando el que implica llega por COMODÍN (`*:update`, `reservations:*`).
- * `PERMISSION_DEPENDENCIES` sólo mira la llave exacta; esto cubre a los permisos nuevos que heredan una ruta que antes
- * pedía otro: quien antes pasaba el check-in del kiosco con `reservations:update` (por la vía que sea) lo sigue pasando
- * (Codex, código r1 #5). Se mide con `permissionListGrants`, la misma regla de comodines con la que se autoriza.
- */
-const IMPLICADOS_TAMBIEN_POR_COMODIN: ReadonlyArray<readonly [quienImplica: string, implicado: string]> = [
-  ['reservations:update', 'self-service:check-in'],
-]
-
-export function resolvePermissions(permissions: string[]): Set<string> {
-  const resolved = new Set<string>()
-
-  // Handle wildcard permission
-  if (permissions.includes('*:*')) {
-    resolved.add('*:*')
-    return resolved
-  }
-
-  for (const permission of permissions) {
-    // Add the base permission
-    resolved.add(permission)
-
-    // Add implicit dependencies
-    const dependencies = PERMISSION_DEPENDENCIES[permission]
-    if (dependencies) {
-      dependencies.forEach(dep => {
-        // Avoid infinite loops - don't resolve dependencies of dependencies
-        resolved.add(dep)
-      })
-    }
-  }
-
-  for (const [quienImplica, implicado] of IMPLICADOS_TAMBIEN_POR_COMODIN) {
-    if (permissionListGrants(resolved, quienImplica)) resolved.add(implicado)
-  }
-
-  return resolved
-}
 export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
   /**
    * VIEWER: Read-only access to most features
@@ -825,6 +52,8 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'coupons:read', // Phase 2: Coupon System
     'referral:read', // Referral Program: read-only access
     'features:read',
+    // Lo que antes le sumaban las dependencias al evaluar, escrito (fase 6, hz:a3cf9914:D29): la lista es completa.
+    'products:read',
   ],
 
   /**
@@ -863,6 +92,11 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'referral:read', // Referral Program: read-only access
     'teams:read',
     'calendar:connect_self', // Google Calendar Sync — connect own personal calendar
+    // Lo que antes le sumaban las dependencias al evaluar, escrito (fase 6, hz:a3cf9914:D29): la lista es completa.
+    'analytics:read',
+    'payments:read',
+    'products:read',
+    'self-service:check-in',
   ],
 
   /**
@@ -884,6 +118,11 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     // permiso de configuración justo para poder dárselo al puesto de cocina.
     'delivery-channels:snooze',
     'calendar:connect_self', // Google Calendar Sync — connect own personal calendar
+    // Lo que antes le sumaban las dependencias al evaluar, escrito (fase 6, hz:a3cf9914:D29): la lista es completa.
+    'analytics:read',
+    'inventory:read',
+    'payments:read',
+    'products:read',
   ],
 
   /**
@@ -958,6 +197,13 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'cash-out:withdraw', // Request a withdrawal (Retirar) on TPV
     // Google Calendar Sync — staff can connect their own personal calendar
     'calendar:connect_self',
+    // Lo que antes le sumaban las dependencias al evaluar, escrito (fase 6, hz:a3cf9914:D29): la lista es completa.
+    'analytics:read',
+    'estimates:create',
+    'inventory:read',
+    'products:read',
+    'shifts:close',
+    'shifts:create',
   ],
 
   /**
@@ -1044,6 +290,14 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'tpv-sim-custody:reject',
     // Google Calendar Sync — staff can connect their own personal calendar
     'calendar:connect_self',
+    // Lo que antes le sumaban las dependencias al evaluar, escrito (fase 6, hz:a3cf9914:D29): la lista es completa.
+    'analytics:read',
+    'inventory:read',
+    'orders:create',
+    'products:read',
+    'shifts:close',
+    'shifts:create',
+    'tables:update',
   ],
 
   /**
@@ -1241,6 +495,20 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     // Delivery Channels (Uber Eats, Rappi, DiDi vía Deliverect — Premium tier) — read-only
     'delivery-channels:snooze', // "me saturé": freno temporal de reparto desde el POS
     'delivery-channels:read',
+    // Lo que antes le sumaban las dependencias al evaluar, escrito (fase 6, hz:a3cf9914:D29): la lista es completa.
+    'discounts:apply',
+    'discounts:read',
+    'estimates:create',
+    'features:update',
+    'orders:cancel-unpaid',
+    'orders:void',
+    'products:read',
+    'tables:pay-any',
+    'tpv-reports:read',
+    'tpv-settings:read',
+    'tpv-settings:update',
+    'tpv-shifts:close',
+    'tpv-shifts:create',
   ],
 
   /**
@@ -1399,6 +667,33 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'delivery-channels:request', // Solicitar activación — decisión de negocio (OWNER/ADMIN, NO MANAGER)
     // NO: delivery-channels:connect (SUPERADMIN only — crear/linkear canal o cambiar su
     // externalLocationId/externalAccountId; confused-deputy, spec §10.4, Fix A1 de la auditoría)
+    // Lo que antes le sumaban las dependencias al evaluar, escrito (fase 6, hz:a3cf9914:D29): la lista es completa.
+    'analytics:read',
+    'customers:read',
+    'delivery-channels:snooze',
+    'discounts:apply',
+    'discounts:read',
+    'features:read',
+    'features:update',
+    'inventory:read',
+    'menu:read',
+    'orders:read',
+    'orders:update',
+    'orders:void',
+    'payments:read',
+    'products:read',
+    'reservations:read',
+    'serialized-inventory:create',
+    'settings:read',
+    'shifts:close',
+    'shifts:create',
+    'shifts:read',
+    'tables:read',
+    'tables:update',
+    'teams:read',
+    'tpv:read',
+    'venues:manage',
+    'venues:read',
   ],
 
   /**
@@ -1565,6 +860,33 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'delivery-channels:request', // Solicitar activación — decisión de negocio (OWNER/ADMIN, NO MANAGER)
     // NO: delivery-channels:connect (SUPERADMIN only — crear/linkear canal o cambiar su
     // externalLocationId/externalAccountId; confused-deputy, spec §10.4, Fix A1 de la auditoría)
+    // Lo que antes le sumaban las dependencias al evaluar, escrito (fase 6, hz:a3cf9914:D29): la lista es completa.
+    'analytics:read',
+    'commissions:read',
+    'customers:read',
+    'delivery-channels:snooze',
+    'discounts:apply',
+    'discounts:read',
+    'features:read',
+    'features:update',
+    'inventory:read',
+    'menu:read',
+    'orders:read',
+    'orders:update',
+    'orders:void',
+    'payments:read',
+    'products:read',
+    'reservations:read',
+    'settings:read',
+    'shifts:close',
+    'shifts:create',
+    'shifts:read',
+    'tables:read',
+    'tables:update',
+    'teams:read',
+    'tpv:read',
+    'venues:manage',
+    'venues:read',
   ],
 
   /**
@@ -1650,146 +972,16 @@ export const MODIFIABLE_ROLES_BY_LEVEL: Record<StaffRole, StaffRole[]> = {
  */
 export const CRITICAL_PERMISSIONS = ['settings:manage', 'settings:read', 'teams:read', 'teams:update']
 
-/**
- * Check if a user has permission based on role and custom permissions
- *
- * ⚠️ CRITICAL: This logic must match the frontend in:
- * `avoqado-web-dashboard/src/hooks/usePermissions.ts`
- *
- * Permission Resolution Strategy:
- * 1. SUPERADMIN EXCEPTION: Always has all permissions (no custom restrictions)
- * 2. OVERRIDE MODE (wildcard roles with custom permissions):
- *    If role has "*:*" in defaults AND custom permissions exist,
- *    use ONLY custom permissions (allows removing permissions from OWNER/ADMIN)
- * 3. MERGE MODE (non-wildcard roles):
- *    Merge default + custom permissions (allows adding extra permissions to lower roles)
- * 4. DEPENDENCY RESOLUTION: Expand permissions to include implicit dependencies
- *
- * Example:
- * - User has "orders:read" permission
- * - System automatically grants: "products:read", "payments:read" (implicit)
- * - API calls for products and payments succeed without explicit grants
- *
- * @param role User's role
- * @param customPermissions Custom permissions from VenueRolePermission (optional)
- * @returns the resolved permissions that API responses and authorization checks
- * should expose for this role at the selected venue
- */
-export function getEffectiveRolePermissions(
-  role: StaffRole,
-  customPermissions: string[] | null | undefined,
-  /**
-   * Lo que el venue QUITA (`VenueRolePermission.deniedPermissions`).
-   *
-   * Va aparte de `customPermissions` porque un solo campo no puede decir dos cosas:
-   * `customPermissions` es ADITIVO a propósito —así un venue que personalizó hace meses
-   * sigue recibiendo los permisos que la plataforma agregue después (lo defiende el test
-   * "keeps new OWNER defaults…", de a3625d37)—, y por eso mismo con él solo era imposible
-   * QUITAR. El dashboard prometía reemplazo y el backend hacía suma; quitar no servía.
-   */
-  deniedPermissions?: string[] | null,
-): string[] {
-  // SUPERADMIN EXCEPTION: Always use wildcard, never custom permissions
-  // This prevents accidental lockout if SUPERADMIN permissions are customized
-  if (role === StaffRole.SUPERADMIN) {
-    return ['*:*']
-  }
-
-  // Get default permissions for role
-  const defaultPermissions = DEFAULT_PERMISSIONS[role] || []
-
-  // Determine which base permissions to use (before dependency resolution)
-  let basePermissions: string[]
-
-  // OVERRIDE MODE for wildcard roles (OWNER, ADMIN)
-  // If role has wildcard (*:*) in defaults AND custom permissions exist,
-  // use ONLY custom permissions (complete override, not merge)
-  // This allows removing permissions from high-level roles
-  const hasWildcardDefaults = defaultPermissions.includes('*:*')
-  const hasCustomPermissions = customPermissions && customPermissions.length > 0
-
-  if (hasWildcardDefaults && hasCustomPermissions) {
-    // Override mode: custom permissions replace defaults entirely
-    basePermissions = customPermissions
-  } else {
-    // MERGE MODE for non-wildcard roles
-    // Merge default + custom permissions
-    // Custom permissions can add new permissions on top of defaults
-    basePermissions = [...defaultPermissions, ...(customPermissions || [])]
-  }
-
-  // RESOLVE IMPLICIT DEPENDENCIES
-  // Expand base permissions to include their implicit dependencies
-  // Example: 'orders:read' automatically includes 'products:read', 'payments:read'
-  const resuelto = resolvePermissions(basePermissions)
-  if (!deniedPermissions?.length) return Array.from(resuelto)
-
-  // RESTA DE EXCLUSIONES — el orden importa y es una decisión, no un detalle.
-  //
-  //   efectivos = resolver( resolver(base) − excluidos )
-  //
-  // Se resuelve ANTES de restar para que la exclusión muerda contra los comodines: un
-  // `orders:*` en los defaults se expande primero, así que excluir `orders:create` sirve.
-  //
-  // Y se vuelve a resolver DESPUÉS a propósito: si un permiso que el rol CONSERVA implica
-  // al excluido, el excluido vuelve — porque sin él el otro no funciona (`orders:create`
-  // vuelve mientras el rol tenga `tpv-payments:pay-later`, y no es un bug: sin poder
-  // crear la orden no se puede cobrar después). Decisión del founder (2026-08-18): lo
-  // incluido no se quita por separado, pero el dashboard lo MUESTRA como "viene incluido
-  // en X" en vez de fingir que se quitó. Para quitarlo de verdad hay que quitar también
-  // el que lo implica.
-  const negados = new Set(deniedPermissions)
-
-  // 🔴 Los COMODINES hay que abrirlos, o la exclusión no muerde. Un ADMIN no tiene
-  // `orders:print` en su lista: tiene `orders:*`. Restar la cadena exacta quitaría algo
-  // que nunca estuvo, el comodín sobreviviría y `hasPermission` lo concedería igual — la
-  // exclusión sería un placebo. (Lo encontré porque el test que creía cubrir esto pasaba
-  // también SIN el arreglo, o sea que no probaba nada.)
-  //
-  // Se abre SÓLO el recurso que alguna exclusión toca. Los demás comodines se quedan
-  // compactos a propósito: un `scale:*` intacto sigue concediendo las acciones que la
-  // plataforma agregue mañana bajo `scale:`, que es la compatibilidad hacia adelante que
-  // defiende el test de a3625d37. El recurso recortado pierde esa propiedad, y no hay
-  // manera de evitarlo: "todo orders MENOS imprimir" no se puede escribir con un comodín.
-  const recursosRecortados = new Set([...negados].map(p => p.split(':')[0]))
-  const abiertos = Array.from(resuelto).flatMap(p => {
-    const [recurso, accion] = p.split(':')
-    const esComodinTocado = accion === '*' && (recurso === '*' || recursosRecortados.has(recurso))
-    return esComodinTocado ? expandWildcards([p]) : [p]
-  })
-
-  const sobreviven = abiertos.filter(p => !negados.has(p))
-
-  // 🔴 QUITAR NUNCA CONCEDE (auditoría de Codex, 14-oct-2026). Al abrir un comodín, sus
-  // piezas sueltas arrastran dependencias que el comodín compacto nunca arrastró:
-  // VIEWER + `scale:*` no tiene `tpv-settings:update`, pero al excluir `scale:use` aparecía
-  // `scale:configure` suelto y con él `tpv-settings:update`. Y cualquier exclusión, aunque no
-  // tocara nada, disparaba una segunda vuelta de dependencias (las de las dependencias).
-  // Por eso lo que sobrevive se recorta a lo que la base SIN exclusiones ya concedía, medido
-  // con la misma regla de comodines con la que se autoriza. La decisión del 18-ago queda
-  // intacta: lo implicado por un permiso que el rol conserva vuelve — si la base lo concedía.
-  const efectivos = Array.from(resolvePermissions(sobreviven)).filter(p => permissionListGrants(resuelto, p))
-
-  // Lo IMPLICADO se va con lo que lo implicaba (Codex, código r2 #4): sin esto, quitar `reservations:update` (o el
-  // `*:update` que lo daba) dejaba el check-in del kiosco suelto, porque la resta de arriba sólo quita lo nombrado. Se queda
-  // si el rol o el negocio lo tienen ESCRITO (MANAGER lo trae en sus defaults; un negocio puede darlo a mano).
-  return efectivos.filter(
-    p =>
-      !IMPLICADOS_TAMBIEN_POR_COMODIN.some(
-        ([quienImplica, implicado]) =>
-          p === implicado && !permissionListGrants(basePermissions, implicado) && !permissionListGrants(efectivos, quienImplica),
-      ),
-  )
+/** Lo que un puesto puede en un negocio que no lo ha editado. SUPERADMIN siempre, todo. */
+export function permisosDeFabrica(role: StaffRole): string[] {
+  return role === StaffRole.SUPERADMIN ? ['*:*'] : [...(DEFAULT_PERMISSIONS[role] ?? [])]
 }
 
 /**
  * ¿Una lista de permisos YA resuelta concede `requiredPermission`?
  *
  * Es la ÚNICA regla de comodines del backend: el permiso exacto, `recurso:*`, `*:acción`
- * o `*:*`. La usan `hasPermission`, `evaluatePermissionList` y el recorte de exclusiones
- * de `getEffectiveRolePermissions`, para que "lo que la base ya concedía" se mida con la
- * misma vara con la que después se autoriza. Una segunda copia de esta regla sería otra
- * forma de que dos candados contesten distinto.
+ * o `*:*`. Una segunda copia de esta regla sería otra forma de que dos candados contesten distinto.
  */
 export function permissionListGrants(permissions: ReadonlySet<string> | readonly string[], requiredPermission: string): boolean {
   const lista: ReadonlySet<string> = permissions instanceof Set ? permissions : new Set(permissions)
@@ -1808,38 +1000,20 @@ export function permissionListGrants(permissions: ReadonlySet<string> | readonly
   return false
 }
 
-/**
- * Check one permission against the same effective permission list returned to
- * clients during authentication.
- */
-export function hasPermission(
-  role: StaffRole,
-  customPermissions: string[] | null | undefined,
-  requiredPermission: string,
-  /** Ver `getEffectiveRolePermissions`: lo que el venue QUITA, aparte de lo que agrega. */
-  deniedPermissions?: string[] | null,
-): boolean {
-  return permissionListGrants(getEffectiveRolePermissions(role, customPermissions, deniedPermissions), requiredPermission)
+/** ¿La fábrica del puesto concede este permiso? Para un negocio de verdad se pregunta por su fila: `filaConcede`. */
+export function fabricaConcede(role: StaffRole, requiredPermission: string): boolean {
+  return permissionListGrants(permisosDeFabrica(role), requiredPermission)
 }
 
 /**
  * ¿Un Conjunto de Permisos concede `requiredPermission`? El conjunto REEMPLAZA al puesto y es LISTA EXACTA: concede lo que nombra
  * (con la regla de comodines de `permissionListGrants`), sin sumarle dependencias ni la fábrica del puesto.
  *
- * 🔴 hz:58b9ff48:D2: antes le sumaba las dependencias del mapa viejo (`resolvePermissions`) y la persona recibía permisos que el
+ * 🔴 hz:58b9ff48:D2: antes le sumaba las dependencias de un mapa y la persona recibía permisos que el
  * dueño no veía marcados («Aplicar descuentos» daba «Editar cuentas»). Lo que se ve es lo que se guarda, como en los puestos.
  */
 export function evaluatePermissionList(effectivePermissions: string[], requiredPermission: string): boolean {
   return permissionListGrants(effectivePermissions, requiredPermission)
-}
-
-/**
- * El cálculo VIEJO: la lista más las dependencias de `PERMISSION_DEPENDENCIES`. Sólo para lo que todavía se lee así: una fila
- * HEREDADA de un puesto y la fábrica de un rol (el techo de lo que alguien puede otorgar). Nunca para un conjunto ni para una
- * lista exacta. Se borra con la fase 6 de «Permisos como Square».
- */
-export function concedeConDependencias(lista: string[], requiredPermission: string): boolean {
-  return permissionListGrants(resolvePermissions(lista), requiredPermission)
 }
 
 /**
@@ -1921,7 +1095,7 @@ function callerCanGrant(callerPerms: string[], perm: string): boolean {
     const action = perm.slice(2)
     return callerPerms.includes('*:*') || callerPerms.includes(`*:${action}`)
   }
-  return concedeConDependencias(callerPerms, perm) // la fábrica completa de cada puesto del techo
+  return permissionListGrants(callerPerms, perm)
 }
 
 /** Los niveles que ofrece «Crear Conjunto» en el panel: Estándar, Mejorado y Completo. */
@@ -1966,8 +1140,15 @@ export function getRoleHierarchyLevel(role: StaffRole): number {
 }
 
 /**
+ * Sin casilla hasta que exista la función (hz:30cef9bc:D1, 18-dic-2026): nada ejecuta las reglas de comandos programados ni de
+ * geovallas y no hay pantalla. Sus rutas los siguen pidiendo; sólo llegan por comodín (`tpv:*` del ADMIN, `*:*`). No son
+ * «sensibles» al guardar o restablecer un puesto: como casillas nunca lo fueron, y lo que no se ve no puede frenar al dueño.
+ */
+export const SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION = ['tpv:command:schedule', 'tpv:command:geofence'] as const
+
+/**
  * Get all valid permissions in the system
- * Extracts unique permissions from DEFAULT_PERMISSIONS and PERMISSION_DEPENDENCIES
+ * La fábrica, el catálogo y lo que todavía no tiene casilla.
  *
  * @returns Array of all valid permission strings
  */
@@ -1981,17 +1162,7 @@ export function getAllValidPermissions(): string[] {
     })
   })
 
-  // Add all permissions from PERMISSION_DEPENDENCIES keys
-  Object.keys(PERMISSION_DEPENDENCIES).forEach(p => {
-    permissions.add(p)
-  })
-
-  // Add all dependency permissions
-  Object.values(PERMISSION_DEPENDENCIES).forEach(deps => {
-    deps.forEach(p => {
-      if (p !== '*:*') permissions.add(p)
-    })
-  })
+  SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION.forEach(p => permissions.add(p))
 
   // Add all individual permissions by resource
   Object.values(INDIVIDUAL_PERMISSIONS_BY_RESOURCE).forEach(perms => {

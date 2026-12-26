@@ -1,16 +1,11 @@
-import { hasPermission, INDIVIDUAL_PERMISSIONS_BY_RESOURCE, PERMISSION_DEPENDENCIES } from '@/lib/permissions'
+import { INDIVIDUAL_PERMISSIONS_BY_RESOURCE, fabricaConcede } from '@/lib/permissions'
 import { StaffRole } from '@prisma/client'
 
-const puede = (rol: StaffRole, permiso: string) => hasPermission(rol, null, permiso)
+const puede = (rol: StaffRole, permiso: string) => fabricaConcede(rol, permiso)
 
 describe('permiso receipt-layout — cableado en las TRES estructuras', () => {
   it('está en el catálogo por recurso (si no, no se puede asignar individualmente)', () => {
     expect(INDIVIDUAL_PERMISSIONS_BY_RESOURCE['receipt-layout']).toEqual(['receipt-layout:read', 'receipt-layout:manage'])
-  })
-
-  it('manage implica read (quien puede diseñar puede ver lo que diseña)', () => {
-    expect(PERMISSION_DEPENDENCIES['receipt-layout:manage']).toContain('receipt-layout:read')
-    expect(PERMISSION_DEPENDENCIES['receipt-layout:read']).toContain('receipt-layout:read')
   })
 
   // Se prueba la CAPACIDAD por el resolvedor real, no la representación: ADMIN y OWNER usan
