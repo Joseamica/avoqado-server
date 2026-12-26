@@ -142,6 +142,32 @@ describe('escritores de los lotes de insumo y de su importe', () => {
     expect(lectores.sort()).toEqual(['src/app.ts', 'src/services/inventory/importeDelLote.ts', 'src/services/inventory/modoDeLotes.ts'])
   })
 
+  // Lo vendido sin existencia se registra a un costo provisional y la entrada que lo repone lo corrige. Una entrada nueva que baje la
+  // deuda sin corregirla deja dinero fuera del costo de ventas y del inventario, en silencio.
+  it('🔴 toda entrada que paga lo vendido sin existencia corrige su costo (`corregirAlPagarDeudaEnTx`)', () => {
+    const llamadas = (funcion: string) =>
+      Object.fromEntries(
+        FUENTES.map(({ f, texto }) => [
+          f.replace('src/services/', ''),
+          [...sinComentarios(texto).matchAll(new RegExp(`(?<!function )\\b${funcion}\\(`, 'g'))].length,
+        ]).filter(([, n]) => n),
+      )
+    const corrigen = {
+      'dashboard/fifoBatch.service.ts': 2, // `crearLoteEnTx` (ajuste, conteo, producción, compra…) y liberar un lote retenido
+      'dashboard/purchaseOrder.service.ts': 1, // corregir lo recibido de una orden
+      'dashboard/interVenueTransfer.service.ts': 1, // recibir un traslado
+      'inventory/reverseSalePosting.service.ts': 1, // cancelar una venta
+    }
+    expect(llamadas('corregirAlPagarDeudaEnTx')).toEqual(corrigen)
+    // Una más en `fifoBatch`: `costoPromedioAlEntrar`, que sólo pregunta cuánto quedaría en el lote y no paga nada.
+    expect(llamadas('pagarDeudaAlEntrar')).toEqual({ ...corrigen, 'dashboard/fifoBatch.service.ts': 3 })
+  })
+
+  it('sólo `deudaConValor.ts` escribe lo que se debe', () => {
+    const nombran = FUENTES.filter(({ texto }) => /\bnegativeStock(Quantity|Value)\b/.test(sinComentarios(texto))).map(({ f }) => f)
+    expect(nombran.sort()).toEqual(['src/services/inventory/deudaConValor.ts', 'src/utils/prismaClient.ts'])
+  })
+
   it('control: ve un escritor de Prisma, de SQL y de cada columna nueva, e ignora comentarios y lecturas', () => {
     expect(escriturasDeLotes('await tx.stockBatch.update({ where, data })')).toEqual(['stockBatch.update('])
     expect(escriturasDeLotes('await tx.stockBatch.createManyAndReturn({ data })')).toEqual(['stockBatch.createManyAndReturn('])

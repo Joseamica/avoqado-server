@@ -58,6 +58,7 @@ import { ordenCambio, renglonCerradoSinMercancia } from '../shared/llaveDeLaRece
 import { etiquetaDelEstadoDeLaOrden } from '../shared/etiquetasDeCompra'
 import { fuentesDelPdf } from '../shared/fuentesDelPdf'
 import { utcTs } from '../../utils/sqlDates'
+import { corregirAlPagarDeudaEnTx } from '../inventory/deudaConValor'
 import { centavos, conTarifa, tomarDelLote, valorDeLaEntrega } from '../inventory/importeDelLote'
 import { modoDeLotesEnTx, repetirSiCambioElModo } from '../inventory/modoDeLotes'
 import { cantidadDelInventario, rechazarSiExcedeLaPrecision } from '../inventory/precisionDelInventario'
@@ -3123,6 +3124,17 @@ export async function applyItemReceiveStatusInTx(
         depletedAt: agotado ? receivedDate : undefined,
       },
     })
+    if (conImporte) {
+      await corregirAlPagarDeudaEnTx(tx, {
+        venueId,
+        rawMaterialId: rawMaterial.id,
+        unit: rawMaterial.unit,
+        saldoAntes: previousStock,
+        pagado,
+        valorPagado: conImporte.valorPagado,
+        reference: batchNumber,
+      })
+    }
 
     await tx.rawMaterialMovement.create({
       data: {

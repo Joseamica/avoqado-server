@@ -45,7 +45,11 @@ function armarTx(opts: { saldo: Decimal.Value; lotes: ReturnType<typeof lote>[];
     costPerUnit: D(opts.costoInsumo ?? 2),
   }
   return {
-    rawMaterial: { findFirst: jest.fn().mockResolvedValue(insumo), update: jest.fn().mockResolvedValue(insumo) },
+    rawMaterial: {
+      findFirst: jest.fn().mockResolvedValue(insumo),
+      findUniqueOrThrow: jest.fn().mockResolvedValue({ negativeStockQuantity: null, negativeStockValue: null }),
+      update: jest.fn().mockResolvedValue(insumo),
+    },
     stockBatch: { update: jest.fn().mockResolvedValue({}) },
     rawMaterialMovement: {
       create: jest

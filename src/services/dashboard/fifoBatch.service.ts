@@ -8,6 +8,7 @@ import { withDeadlockRetry, withSerializableRetry } from '../../utils/serializab
 import { retry, shouldRetryDbConnectionError } from '../../utils/retry'
 import { assertPostingFence, PostingFence } from '../inventory/postingFence'
 import { COSTO_POR_UNIDAD_MAXIMO, DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
+import { corregirAlPagarDeudaEnTx, sumarFaltanteEnTx } from '../inventory/deudaConValor'
 import { centavos, importeInicial, repartirEntrada, tomarDelLote } from '../inventory/importeDelLote'
 import { modoDeLotesEnTx } from '../inventory/modoDeLotes'
 import { TOPE_DEL_IMPORTE_A_CENTAVOS } from '../inventory/precisionDelInventario'
@@ -370,6 +371,16 @@ export async function escribirFaltanteSinLote(
     createdAt?: Date
   },
 ) {
+  const costImpact = args.costoExacto ?? costoDelFaltante(args.faltante, args.costPerUnit, args.prendido)
+  // hz:77bc0e80:D41: lo que se debe guarda su costo provisional, para corregirlo cuando se reponga.
+  if (args.prendido) {
+    await sumarFaltanteEnTx(tx, {
+      rawMaterialId: args.rawMaterialId,
+      saldoAntes: args.previousStock,
+      faltante: args.faltante,
+      costo: costImpact?.neg() ?? null,
+    })
+  }
   return tx.rawMaterialMovement.create({
     data: {
       rawMaterialId: args.rawMaterialId,
@@ -380,7 +391,7 @@ export async function escribirFaltanteSinLote(
       unit: args.unit,
       previousStock: args.previousStock,
       newStock: new Decimal(args.previousStock).sub(args.faltante),
-      costImpact: args.costoExacto ?? costoDelFaltante(args.faltante, args.costPerUnit, args.prendido),
+      costImpact,
       reason: args.reason,
       reference: args.reference,
       createdBy: args.createdBy,
@@ -435,6 +446,8 @@ type DatosDeLote = {
    * (quien llama lo lee una vez y sólo entonces lo pasa); apagado no se lee y el lote nace nulo, como hoy.
    */
   importe?: Decimal
+  /** Lo que entra es el regreso de una venta: si salió en $0, vale $0 y también corrige lo que se debía (hz:77bc0e80:D41). */
+  esRegreso?: boolean
   /**
    * El interruptor que leyó quien llama al EMPEZAR la operación (UNA lectura, como T3), también `false`. Obligatorio: si
    * `crearLoteEnTx` volviera a leerlo, una operación que empezó apagada y ve el interruptor recién prendido pediría un importe
@@ -600,7 +613,19 @@ export async function crearLoteEnTx(venueId: string, rawMaterialId: string, data
     },
   })
 
-  // `valorPagado`: lo que la deuda se llevó del importe (lo compara F4 con el provisional; hoy nadie lo guarda). Sólo prendido.
+  // hz:77bc0e80:D41: lo que se llevó la deuda, a lo que de verdad costó.
+  if (conImporte) {
+    await corregirAlPagarDeudaEnTx(client, {
+      venueId,
+      rawMaterialId,
+      unit: rawMaterial.unit,
+      saldoAntes,
+      pagado,
+      valorPagado: conImporte.valorPagado,
+      esRegreso: data.esRegreso,
+      reference: batchNumber,
+    })
+  }
   return conImporte ? { ...batch, valorPagado: conImporte.valorPagado } : batch
 }
 
@@ -1520,7 +1545,19 @@ export async function releaseBatchFromQuarantine(venueId: string, batchId: strin
         if (pagado.greaterThan(0)) {
           estadoResultante = agotado ? BatchStatus.DEPLETED : BatchStatus.ACTIVE
           // Prendido, R2: la parte de la deuda y lo que queda en el lote suman el importe exacto; el lote guarda su parte.
-          const importeDelLote = importe !== null ? { remainingValue: repartirEntrada(importe, remaining, pagado).valorDelLote } : {}
+          const partes = importe !== null ? repartirEntrada(importe, remaining, pagado) : null
+          const importeDelLote = partes ? { remainingValue: partes.valorDelLote } : {}
+          if (partes) {
+            await corregirAlPagarDeudaEnTx(tx, {
+              venueId,
+              rawMaterialId: batch.rawMaterialId,
+              unit: batch.unit,
+              saldoAntes: previousStock,
+              pagado,
+              valorPagado: partes.valorPagado,
+              reference: batch.batchNumber,
+            })
+          }
           updated = await tx.stockBatch.update({
             where: { id: batchId },
             data: {

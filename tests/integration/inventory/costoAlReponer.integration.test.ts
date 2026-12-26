@@ -1,0 +1,586 @@
+/**
+ * 🔴 El costo de lo vendido sin existencia se corrige al reponerlo (hz:77bc0e80:D41, v6), contra PostgreSQL real y con los servicios de
+ * verdad: la venta por receta que resta sin lotes, y cada camino por el que después entra ese insumo.
+ *
+ * En todos se revisa la misma igualdad, al centavo: costo de ventas + lo que valen los lotes − lo que se debe = lo que valió lo que entró.
+ * Sin la corrección, vender 2 kg a $10 y reponerlos a $15 dejaba $10 fuera de los dos lados.
+ */
+import { randomUUID } from 'node:crypto'
+import {
+  BatchStatus,
+  FeatureCategory,
+  InterVenueTransferMode,
+  InventoryMethod,
+  Prisma,
+  PurchaseOrderItemStatus,
+  PurchaseOrderStatus,
+  RawMaterialMovementType,
+  Unit,
+  UnitType,
+} from '@prisma/client'
+
+import prisma from '@/utils/prismaClient'
+import { quarantineBatch, releaseBatchFromQuarantine } from '@/services/dashboard/fifoBatch.service'
+import { restockOrderItems } from '@/services/dashboard/inventoryRestock.service'
+import {
+  createInterVenueTransfer,
+  dispatchInterVenueTransfer,
+  receiveInterVenueTransfer,
+} from '@/services/dashboard/interVenueTransfer.service'
+import { receivePurchaseOrder, updatePurchaseOrderItemStatus } from '@/services/dashboard/purchaseOrder.service'
+import { adjustStock } from '@/services/dashboard/rawMaterial.service'
+import { computePeriodCogsCents } from '@/services/fiscal/cogs.service'
+import { deudaViva } from '@/services/inventory/deudaConValor'
+import { applyCustomerReturnPosting, applySalePosting, createSalePostingInTx } from '@/services/inventory/inventoryPosting.service'
+import { deshacerProduccion, registrarProduccion } from '@/services/inventory/produccion.service'
+import { anotarRegresoEnTx } from '@/services/inventory/reponerLoQueFalta'
+import { reverseSalePosting } from '@/services/inventory/reverseSalePosting.service'
+import { receiveStock } from '@/services/mobile/purchase-order.mobile.service'
+import { encenderIvaPorProducto } from '@tests/__helpers__/iva-por-producto'
+import { closeShiftForVenue } from '@/services/tpv/shift.tpv.service'
+import { ponerModoDeLotes } from '@tests/__helpers__/modoDeLotes'
+
+jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: () => null } }))
+jest.setTimeout(60_000)
+
+const N = (v: Prisma.Decimal.Value) => new Prisma.Decimal(v)
+const HORA = 3_600_000
+
+describe('el costo de lo vendido sin existencia, al reponerlo (D41 v6)', () => {
+  let orgId: string, staffId: string, featureId: string
+  const venueIds: string[] = []
+  let venueId: string
+  let n = 0
+  const tag = () => `${Date.now()}-${++n}`
+
+  beforeAll(async () => {
+    orgId = (await prisma.organization.create({ data: { name: `Org D41 ${tag()}`, email: `d41-${tag()}@t.mx`, phone: '5555555555' } })).id
+    staffId = (await prisma.staff.create({ data: { email: `d41-${tag()}@example.test`, firstName: 'Prueba', lastName: 'D41' } })).id
+    featureId = (
+      await prisma.feature.upsert({
+        where: { code: 'INVENTORY_TRACKING' },
+        update: {},
+        create: { code: 'INVENTORY_TRACKING', name: 'Inventario', category: FeatureCategory.OPERATIONS, monthlyPrice: 0 },
+      })
+    ).id
+  })
+
+  beforeEach(async () => {
+    await ponerModoDeLotes(new Date(Date.now() - HORA))
+    venueId = await negocio()
+  })
+  afterEach(() => ponerModoDeLotes(null))
+
+  afterAll(async () => {
+    // Sin ids no se borra nada: Prisma ignora un filtro undefined y vaciaría la tabla.
+    if (!orgId || !staffId || venueIds.length === 0) return
+    const de = { venueId: { in: venueIds } }
+    await prisma.interVenueTransfer.deleteMany({ where: { organizationId: orgId } })
+    await prisma.rawMaterialMovement.deleteMany({ where: de })
+    await prisma.inventoryPostingLine.deleteMany({ where: { posting: de } })
+    await prisma.inventoryPosting.deleteMany({ where: de })
+    await prisma.payment.deleteMany({ where: de })
+    await prisma.orderItem.deleteMany({ where: { order: de } })
+    await prisma.order.deleteMany({ where: de })
+    await prisma.recipeLine.deleteMany({ where: { recipe: { product: de } } })
+    await prisma.recipe.deleteMany({ where: { product: de } })
+    await prisma.lowStockAlert.deleteMany({ where: de })
+    await prisma.stockBatch.deleteMany({ where: de })
+    await prisma.purchaseOrderItem.deleteMany({ where: { purchaseOrder: de } })
+    await prisma.purchaseOrder.deleteMany({ where: de })
+    await prisma.supplier.deleteMany({ where: de })
+    await prisma.inventoryProductionRun.deleteMany({ where: de })
+    await prisma.rawMaterial.deleteMany({ where: de })
+    await prisma.product.deleteMany({ where: de })
+    await prisma.menuCategory.deleteMany({ where: de })
+    await prisma.activityLog.deleteMany({ where: de })
+    await prisma.shift.deleteMany({ where: de })
+    await prisma.staffVenue.deleteMany({ where: { staffId } })
+    await prisma.idempotencyRequest.deleteMany({ where: { organizationId: orgId } })
+    await prisma.staff.deleteMany({ where: { id: staffId } })
+    await prisma.venueFeature.deleteMany({ where: de })
+    await prisma.venue.deleteMany({ where: { id: { in: venueIds } } })
+    await prisma.organization.deleteMany({ where: { id: orgId } })
+  })
+
+  // ── fixtures ──────────────────────────────────────────────────────────────
+
+  async function negocio() {
+    const v = await prisma.venue.create({
+      data: { organizationId: orgId, name: `D41 ${tag()}`, slug: `d41-${tag()}`, status: 'ACTIVE', seatCapExempt: true },
+    })
+    venueIds.push(v.id)
+    await encenderIvaPorProducto(v.id)
+    await prisma.staffVenue.create({ data: { staffId, venueId: v.id, role: 'MANAGER', active: true } })
+    await prisma.venueFeature.create({ data: { venueId: v.id, featureId, monthlyPrice: 0 } })
+    return v.id
+  }
+
+  async function insumo(costo: string, o: { unidad?: Unit; saldo?: string; hechoAqui?: boolean; en?: string } = {}) {
+    const unidad = o.unidad ?? Unit.KILOGRAM
+    return (
+      await prisma.rawMaterial.create({
+        data: {
+          venueId: o.en ?? venueId,
+          name: `Insumo ${tag()}`,
+          sku: `MP-${tag()}`,
+          currentStock: N(o.saldo ?? 0),
+          unit: unidad,
+          unitType: unidad === Unit.KILOGRAM ? UnitType.WEIGHT : UnitType.VOLUME,
+          minimumStock: N(0),
+          reorderPoint: N(0),
+          costPerUnit: N(costo),
+          avgCostPerUnit: N(costo),
+          producedInHouse: o.hechoAqui ?? false,
+        },
+      })
+    ).id
+  }
+  /** El DUEÑO captura otro costo por unidad. */
+  const costoNuevo = (rm: string, costo: string) =>
+    prisma.rawMaterial.update({ where: { id: rm }, data: { costPerUnit: N(costo), avgCostPerUnit: N(costo) } })
+
+  /** Vende un platillo que gasta `cantidad` del insumo, por el camino real de la venta. */
+  async function vender(rm: string, cantidad: string, unidad: Unit = Unit.KILOGRAM) {
+    const categoryId = (await prisma.menuCategory.create({ data: { venueId, name: 'Cat', slug: `c-${tag()}`, availableDays: [] } })).id
+    const producto = await prisma.product.create({
+      data: {
+        venueId,
+        categoryId,
+        name: `Platillo ${tag()}`,
+        sku: `SKU-${tag()}`,
+        price: '100.00',
+        taxRate: N(0),
+        trackInventory: true,
+        inventoryMethod: InventoryMethod.RECIPE,
+        unit: Unit.PIECE,
+      },
+    })
+    await prisma.recipe.create({
+      data: {
+        productId: producto.id,
+        portionYield: 1,
+        totalCost: N(1),
+        lines: { create: [{ rawMaterialId: rm, quantity: N(cantidad), unit: unidad, isOptional: false }] },
+      },
+    })
+    const orden = await prisma.order.create({
+      data: { venueId, orderNumber: `D41-${tag()}`, subtotal: N(100), taxAmount: N(0), total: N(100) },
+    })
+    const renglon = await prisma.orderItem.create({
+      data: { orderId: orden.id, productId: producto.id, quantity: 1, unitPrice: N(100), taxAmount: N(0), total: N(100) },
+    })
+    const vale = await prisma.$transaction(tx =>
+      createSalePostingInTx(tx, {
+        venueId,
+        orderId: orden.id,
+        items: [{ id: renglon.id, productId: producto.id, quantity: 1, modifiers: [] }],
+      }),
+    )
+    return { orderId: orden.id, itemId: renglon.id, productId: producto.id, aplicar: () => applySalePosting(vale.id) }
+  }
+  async function vendida(rm: string, cantidad: string, unidad?: Unit) {
+    const venta = await vender(rm, cantidad, unidad)
+    await venta.aplicar()
+    return venta
+  }
+  const cancelar = async (orderId: string) =>
+    expect((await reverseSalePosting({ venueId, orderId, reason: 'prueba D41' })).outcome).toBe('REVERSED')
+
+  /** Reembolso con «Reabastecer»: el vale del regreso y la reposición, como el panel. */
+  async function reembolsar(venta: { orderId: string; itemId: string; productId: string }) {
+    const pago = await prisma.payment.create({
+      data: {
+        venueId,
+        orderId: venta.orderId,
+        amount: N(-100),
+        tipAmount: 0,
+        netAmount: N(-100),
+        feePercentage: 0,
+        feeAmount: 0,
+        method: 'CASH',
+        status: 'COMPLETED',
+        type: 'REFUND',
+      },
+    })
+    const regreso = await prisma.$transaction(tx =>
+      anotarRegresoEnTx(tx, {
+        venueId,
+        orderId: venta.orderId,
+        refundPaymentId: pago.id,
+        motivo: 'Devolución: regresa al inventario',
+        reponer: [{ orderItemId: venta.itemId, productId: venta.productId, cantidad: 1 }],
+        noReponer: [],
+      }),
+    )
+    await applyCustomerReturnPosting(regreso.postingId!, staffId)
+    await restockOrderItems({ venueId, orderId: venta.orderId, items: regreso.recetas, refundPaymentId: pago.id, staffId })
+  }
+
+  /** Entra por un ajuste, al costo de hoy del insumo. */
+  const ajustar = (rm: string, quantity: number) =>
+    adjustStock(venueId, rm, { quantity, type: RawMaterialMovementType.ADJUSTMENT, reason: 'prueba' } as any, staffId)
+
+  async function compra(rm: string, pedido: string, precio: string, unidad: Unit = Unit.KILOGRAM) {
+    const proveedor = await prisma.supplier.create({ data: { venueId, name: `Proveedor ${tag()}` } })
+    const total = N(pedido).mul(precio)
+    const oc = await prisma.purchaseOrder.create({
+      data: {
+        venueId,
+        supplierId: proveedor.id,
+        orderNumber: `OC-${tag()}`,
+        status: PurchaseOrderStatus.CONFIRMED,
+        orderDate: new Date(),
+        subtotal: total,
+        taxAmount: N(0),
+        total,
+        items: {
+          create: [{ rawMaterialId: rm, quantityOrdered: N(pedido), quantityReceived: N(0), unit: unidad, unitPrice: N(precio), total }],
+        },
+      },
+      select: { id: true, items: { select: { id: true } } },
+    })
+    return { id: oc.id, itemId: oc.items[0].id }
+  }
+
+  // ── lo que se lee ─────────────────────────────────────────────────────────
+
+  const deuda = async (rm: string) => {
+    const r = await prisma.rawMaterial.findUniqueOrThrow({
+      where: { id: rm },
+      select: { currentStock: true, negativeStockQuantity: true, negativeStockValue: true },
+    })
+    const viva = deudaViva(r.currentStock, r)
+    return [viva.cantidad.toFixed(), viva.valor.toFixed(2)]
+  }
+  const correcciones = (rm: string) =>
+    prisma.rawMaterialMovement.findMany({
+      where: { rawMaterialId: rm, type: RawMaterialMovementType.USAGE, quantity: 0 },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      take: 10,
+    })
+  /** Lo que cada corrección le sumó al costo de ventas. */
+  const corregido = async (rm: string) =>
+    (await correcciones(rm)).map(c =>
+      N(c.costImpact ?? 0)
+        .neg()
+        .toFixed(2),
+    )
+  const costoDeVentas = async (v = venueId) =>
+    N(await computePeriodCogsCents(v, new Date(Date.now() - HORA), new Date(Date.now() + HORA)))
+      .div(100)
+      .toFixed(2)
+  /** Costo de ventas + lotes − lo que se debe = lo que valió todo lo que entró. */
+  async function cuadra(entro: string, v = venueId) {
+    const lotes = await prisma.stockBatch.aggregate({
+      where: { venueId: v, status: { in: [BatchStatus.ACTIVE, BatchStatus.DEPLETED] } },
+      _sum: { remainingValue: true },
+    })
+    let debe = N(0)
+    for (const rm of await prisma.rawMaterial.findMany({ where: { venueId: v }, select: { id: true }, take: 20 })) {
+      debe = debe.add((await deuda(rm.id))[1])
+    }
+    expect(
+      N(await costoDeVentas(v))
+        .add(lotes._sum.remainingValue ?? 0)
+        .sub(debe)
+        .toFixed(2),
+    ).toBe(entro)
+  }
+
+  // ── la promesa ────────────────────────────────────────────────────────────
+
+  it('🔴 un latte sin leche ($5) y la leche llega más cara ($6): el costo de ventas sube $1 y el Historial lo dice', async () => {
+    const leche = await insumo('0.025', { unidad: Unit.MILLILITER })
+    await vendida(leche, '200', Unit.MILLILITER)
+    expect([await deuda(leche), await costoDeVentas()]).toEqual([['200', '5.00'], '5.00'])
+
+    const oc = await compra(leche, '1', '30', Unit.LITER)
+    await receivePurchaseOrder(
+      venueId,
+      oc.id,
+      { receivedDate: new Date().toISOString(), items: [{ purchaseOrderItemId: oc.itemId, quantityReceived: 1 }] } as any,
+      staffId,
+    )
+
+    const [c, ...otras] = await correcciones(leche)
+    expect(otras).toHaveLength(0)
+    expect(c).toMatchObject({
+      batchId: null,
+      postingLineId: null,
+      unit: Unit.MILLILITER,
+      reason: 'Corrección de costo: lo que salió sin existencia costó $6.00, no $5.00',
+    })
+    expect([N(c.costImpact!).toFixed(2), N(c.previousStock).toFixed(), N(c.newStock).toFixed()]).toEqual(['-1.00', '-200', '-200'])
+    expect([await deuda(leche), await costoDeVentas()]).toEqual([['0', '0.00'], '6.00'])
+    await cuadra('30.00')
+  })
+
+  it('la misma recepción repetida con su llave deja una sola corrección', async () => {
+    const rm = await insumo('10')
+    await vendida(rm, '2')
+    const oc = await compra(rm, '3', '15')
+    const llave = randomUUID()
+    const recibir = () => receiveStock(oc.id, venueId, [{ itemId: oc.itemId, receivedQuantity: 3 }], staffId, llave)
+
+    await recibir()
+    await recibir()
+
+    expect(await corregido(rm)).toEqual(['10.00'])
+    await cuadra('45.00')
+  })
+
+  it('corregir lo recibido de una orden, más barato: el costo de ventas baja', async () => {
+    const rm = await insumo('10')
+    await vendida(rm, '2')
+    const oc = await compra(rm, '3', '8')
+
+    await updatePurchaseOrderItemStatus(
+      venueId,
+      oc.id,
+      oc.itemId,
+      { receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityReceived: 3 } as any,
+      staffId,
+    )
+
+    expect([await corregido(rm), await deuda(rm)]).toEqual([['-4.00'], ['0', '0.00']])
+    await cuadra('24.00')
+  })
+
+  it('un traslado que llega en dos partes corrige con cada una', async () => {
+    const origen = await negocio()
+    const deOrigen = await insumo('15', { en: origen, saldo: '3' })
+    await prisma.stockBatch.create({
+      data: {
+        rawMaterialId: deOrigen,
+        venueId: origen,
+        batchNumber: `L-${tag()}`,
+        initialQuantity: N(3),
+        remainingQuantity: N(3),
+        remainingValue: N(45),
+        unit: Unit.KILOGRAM,
+        costPerUnit: N(15),
+        receivedDate: new Date(),
+        status: BatchStatus.ACTIVE,
+      },
+    })
+    const rm = await insumo('10')
+    await vendida(rm, '2')
+    const t = await createInterVenueTransfer(
+      origen,
+      {
+        mode: InterVenueTransferMode.PUSH,
+        sourceVenueId: origen,
+        destinationVenueId: venueId,
+        items: [{ sourceRawMaterialId: deOrigen, destinationRawMaterialId: rm, quantity: '3' }],
+      },
+      staffId,
+    )
+    const itemId = t.items[0].id
+    await dispatchInterVenueTransfer(origen, t.id, { idempotencyKey: randomUUID(), items: [{ itemId, quantity: '3' }] }, staffId)
+    const recibir = (quantity: string) =>
+      receiveInterVenueTransfer(venueId, t.id, { idempotencyKey: randomUUID(), items: [{ itemId, quantity }] }, staffId)
+
+    await recibir('1')
+    expect([await corregido(rm), await deuda(rm)]).toEqual([['5.00'], ['1', '10.00']])
+    await recibir('2')
+
+    expect([await corregido(rm), await deuda(rm)]).toEqual([
+      ['5.00', '5.00'],
+      ['0', '0.00'],
+    ])
+    await cuadra('45.00')
+  })
+
+  it('un lote liberado que paga lo vendido mientras estaba retenido', async () => {
+    const rm = await insumo('15')
+    await ajustar(rm, 3)
+    const [lote] = await prisma.stockBatch.findMany({ where: { rawMaterialId: rm }, select: { id: true }, take: 2 })
+    await quarantineBatch(venueId, lote.id, 'prueba', staffId)
+    await costoNuevo(rm, '10')
+    await vendida(rm, '2')
+
+    await releaseBatchFromQuarantine(venueId, lote.id, 'prueba', staffId)
+
+    expect([await corregido(rm), await deuda(rm)]).toEqual([['10.00'], ['0', '0.00']])
+    await cuadra('45.00')
+  })
+
+  it('una producción que repone lo vendido, y deshacerla vuelve a deberlo con su costo', async () => {
+    const rm = await insumo('10', { hechoAqui: true })
+    await vendida(rm, '2')
+    await costoNuevo(rm, '15')
+
+    const corrida = await registrarProduccion(venueId, staffId, {
+      idempotencyKey: randomUUID(),
+      items: [{ rawMaterialId: rm, quantity: 5, lastProductionRunId: null }],
+    } as any)
+    expect([await corregido(rm), await deuda(rm)]).toEqual([['10.00'], ['0', '0.00']])
+    await cuadra('75.00')
+
+    await deshacerProduccion(venueId, staffId, corrida.runId)
+    expect(await deuda(rm)).toEqual(['2', '30.00'])
+  })
+
+  it('$10 vendidos sin existencia que se pagan en tres entradas de $4: suman $2 exactos', async () => {
+    const rm = await insumo('3.3333')
+    await vendida(rm, '3')
+    await costoNuevo(rm, '4')
+
+    for (const kg of [1, 1, 1]) await ajustar(rm, kg)
+
+    expect(await corregido(rm)).toEqual(['0.67', '0.66', '0.67'])
+    await cuadra('12.00')
+  })
+
+  it('entra al mismo costo: no hay renglón de corrección', async () => {
+    const rm = await insumo('10')
+    await vendida(rm, '2')
+    await ajustar(rm, 3)
+    expect([await corregido(rm), await deuda(rm)]).toEqual([[], ['0', '0.00']])
+    await cuadra('30.00')
+  })
+
+  it('lo que ya se debía antes de esta regla se paga primero y se queda como está', async () => {
+    const rm = await insumo('10', { saldo: '-1' })
+    await vendida(rm, '1')
+    await costoNuevo(rm, '15')
+
+    await ajustar(rm, 1)
+    expect([await corregido(rm), await deuda(rm)]).toEqual([[], ['1', '10.00']])
+    await ajustar(rm, 1)
+    expect([await corregido(rm), await deuda(rm)]).toEqual([['5.00'], ['0', '0.00']])
+  })
+
+  // ── cancelar y reembolsar ─────────────────────────────────────────────────
+
+  it.each([
+    ['cancelar', (v: Awaited<ReturnType<typeof vender>>) => cancelar(v.orderId)],
+    ['reembolsar y reabastecer', (v: Awaited<ReturnType<typeof vender>>) => reembolsar(v)],
+  ])('%s la venta: antes de reponer no corrige; después, regresa al costo con que salió', async (_nombre, deshacer) => {
+    const antes = await insumo('10')
+    const primera = await vendida(antes, '2')
+    await costoNuevo(antes, '15')
+    await deshacer(primera)
+    expect([await corregido(antes), await deuda(antes), await costoDeVentas()]).toEqual([[], ['0', '0.00'], '0.00'])
+    await cuadra('0.00')
+
+    const despues = await insumo('10')
+    const segunda = await vendida(despues, '2')
+    await costoNuevo(despues, '15')
+    await ajustar(despues, 5)
+    await deshacer(segunda)
+    expect([await corregido(despues), await deuda(despues)]).toEqual([['10.00'], ['0', '0.00']])
+    await cuadra('75.00')
+  })
+
+  it('dos ventas sin existencia a distinto costo y se cancela la primera: cuadra antes y después de reponer', async () => {
+    const rm = await insumo('10')
+    const primera = await vendida(rm, '2') // $20
+    await costoNuevo(rm, '15')
+    await vendida(rm, '1') // $15
+    await cancelar(primera.orderId)
+    expect(await deuda(rm)).toEqual(['1', '11.67'])
+    await cuadra('0.00')
+
+    await costoNuevo(rm, '12')
+    await ajustar(rm, 1)
+    expect(await costoDeVentas()).toBe('12.00')
+    await cuadra('12.00')
+  })
+
+  it('🔴 plan r1 #1: una venta que salió sin costo y se cancela no crea costo, ni antes ni después de reponer', async () => {
+    const antes = await insumo('0')
+    const primera = await vendida(antes, '2')
+    await costoNuevo(antes, '10')
+    await cancelar(primera.orderId)
+    expect(await costoDeVentas()).toBe('0.00')
+    await cuadra('0.00')
+
+    const despues = await insumo('0')
+    const segunda = await vendida(despues, '2')
+    await costoNuevo(despues, '10')
+    await ajustar(despues, 5)
+    expect(await corregido(despues)).toEqual(['20.00'])
+    await cancelar(segunda.orderId)
+    await cuadra('50.00')
+  })
+
+  it('se reembolsa la venta que salió a $0 y se sigue debiendo la de $25: el regreso vale $0 y cuadra', async () => {
+    const rm = await insumo('0')
+    const gratis = await vendida(rm, '1')
+    await costoNuevo(rm, '25')
+    await vendida(rm, '1')
+
+    await reembolsar(gratis)
+
+    expect([await corregido(rm), await deuda(rm)]).toEqual([['-12.50'], ['1', '12.50']])
+    await cuadra('0.00')
+  })
+
+  // ── lo que se lee ─────────────────────────────────────────────────────────
+
+  it('🔴 un mes sin ventas al que sólo le llega la corrección a la baja no la pierde', async () => {
+    const rm = await insumo('10')
+    await vendida(rm, '2')
+    const haceUnMes = new Date(Date.now() - 30 * 24 * HORA)
+    await prisma.rawMaterialMovement.updateMany({ where: { rawMaterialId: rm }, data: { createdAt: haceUnMes } })
+    await costoNuevo(rm, '8')
+    await ajustar(rm, 2)
+    expect(await costoDeVentas()).toBe('-4.00')
+  })
+
+  it('el corte de la terminal no cuenta la corrección como un consumo más', async () => {
+    const turno = await prisma.shift.create({ data: { venueId, staffId, startTime: new Date(Date.now() - HORA), status: 'OPEN' } })
+    const rm = await insumo('10')
+    await vendida(rm, '2')
+    await costoNuevo(rm, '15')
+    await ajustar(rm, 3)
+    expect(await corregido(rm)).toHaveLength(1)
+
+    await closeShiftForVenue(venueId, turno.id, {} as any, orgId)
+
+    const { inventoryConsumed } = await prisma.shift.findUniqueOrThrow({ where: { id: turno.id }, select: { inventoryConsumed: true } })
+    expect(inventoryConsumed).toEqual([expect.objectContaining({ rawMaterialId: rm, quantityConsumed: 2, movementsCount: 1 })])
+  })
+
+  // ── dos a la vez ──────────────────────────────────────────────────────────
+
+  it('dos ventas sin existencia y una entrada al mismo tiempo: no se pierde ninguna y cuadra', async () => {
+    const rm = await insumo('10')
+    const [a, b] = [await vender(rm, '1'), await vender(rm, '2')]
+    await Promise.all([a.aplicar(), b.aplicar()])
+    expect(await deuda(rm)).toEqual(['3', '30.00'])
+
+    await costoNuevo(rm, '15')
+    const c = await vender(rm, '1')
+    await Promise.all([c.aplicar(), ajustar(rm, 2)])
+    await ajustar(rm, 3)
+    expect(await deuda(rm)).toEqual(['0', '0.00'])
+    await cuadra('75.00')
+  })
+
+  // ── lo que no cambia ──────────────────────────────────────────────────────
+
+  it('con los lotes con importe apagados, todo igual que siempre', async () => {
+    await ponerModoDeLotes(null)
+    const rm = await insumo('10')
+    await vendida(rm, '2')
+    await costoNuevo(rm, '15')
+    await ajustar(rm, 3)
+    expect(await corregido(rm)).toEqual([])
+    const fila = await prisma.rawMaterial.findUniqueOrThrow({
+      where: { id: rm },
+      select: { negativeStockQuantity: true, negativeStockValue: true },
+    })
+    expect(fila).toEqual({ negativeStockQuantity: null, negativeStockValue: null })
+  })
+
+  it('ninguna respuesta trae las dos columnas nuevas', async () => {
+    const rm = await insumo('10')
+    await vendida(rm, '2')
+    const directo = await prisma.rawMaterial.findUniqueOrThrow({ where: { id: rm } })
+    const anidado = await prisma.recipeLine.findFirstOrThrow({ where: { rawMaterialId: rm }, include: { rawMaterial: true } })
+    for (const fila of [directo, anidado.rawMaterial]) expect(Object.keys(fila).filter(k => k.startsWith('negativeStock'))).toEqual([])
+  })
+})

@@ -1,0 +1,145 @@
+/**
+ * El costo de lo que salió sin existencia se corrige al reponerlo (hz:77bc0e80:D41, v6; founder, 5-dic: como NetSuite y Odoo, en la
+ * fecha de la entrada).
+ *
+ * Una venta por receta resta aunque no haya lotes (D14) y ese faltante se costea al costo de hoy, provisional. El insumo guarda cuánto
+ * valía lo que debe (`negativeStockQuantity`, `negativeStockValue`); cuando una entrada paga esa deuda a otro precio, la diferencia se
+ * suma al costo de ventas ese día con un movimiento de cantidad 0, como el de `corregirLoQueHayEnTx` y como la capa de Odoo.
+ *
+ * Lo que garantiza: costo de ventas + lotes − lo que se debe = lo que valieron las entradas, al centavo.
+ *
+ * Las dos columnas nacen nulas: lo que ya se debía al publicar es deuda HEREDADA, se paga primero y no se corrige (founder, 7-dic). Por
+ * eso no hay interruptor. 🔴 Si se regresa el SERVIDOR a una versión anterior a ésta, antes de volver a publicarla hay que dejar las dos
+ * columnas en nulo: la otra versión mueve la deuda sin tocarlas, y una deuda nueva se compararía con el valor de una vieja.
+ */
+import { Prisma, RawMaterialMovementType, Unit } from '@prisma/client'
+import { Decimal } from '@prisma/client/runtime/library'
+
+import logger from '../../config/logger'
+import { formatMoney } from '../shared/receiptLayout/format'
+import { proporcion } from './importeDelLote'
+
+/** Lo que se debe de un insumo (`max(−saldo, 0)`) nacido con esta regla, y su costo provisional en centavos. */
+type Deuda = { cantidad: Decimal; valor: Decimal }
+type Guardada = { negativeStockQuantity: Decimal | null; negativeStockValue: Decimal | null }
+
+const CERO = new Decimal(0)
+const loQueSeDebe = (saldo: Decimal) => Decimal.max(saldo.neg(), 0)
+
+/** La deuda con valor que de verdad sigue viva con ese saldo; el resto es heredada (de antes de esta regla, o de otra versión). */
+export function deudaViva(saldo: Decimal, guardada: Guardada): Deuda & { heredada: Decimal } {
+  const debe = loQueSeDebe(saldo)
+  const antes = guardada.negativeStockQuantity ?? CERO
+  const cantidad = Decimal.min(antes, debe)
+  const valor = cantidad.isZero() ? CERO : proporcion(guardada.negativeStockValue ?? CERO, antes, cantidad)
+  return { cantidad, valor, heredada: debe.sub(cantidad) }
+}
+
+/**
+ * Una salida sin lote: suma sólo lo que de verdad se vuelve deuda (un saldo positivo que ningún lote respaldaba no se debe), con su
+ * parte del costo. `costo` es positivo; sin costo conocido vale $0, que es lo que suma al costo de ventas.
+ */
+export function sumarFaltante(a: { saldoAntes: Decimal; faltante: Decimal; costo: Decimal | null; guardada: Guardada }): Deuda {
+  const viva = deudaViva(a.saldoAntes, a.guardada)
+  const nueva = loQueSeDebe(a.saldoAntes.sub(a.faltante)).sub(loQueSeDebe(a.saldoAntes))
+  if (nueva.isZero()) return { cantidad: viva.cantidad, valor: viva.valor }
+  return { cantidad: viva.cantidad.add(nueva), valor: viva.valor.add(proporcion(a.costo ?? CERO, a.faltante, nueva)) }
+}
+
+/**
+ * Una entrada que paga `pagado` de la deuda con mercancía que vale `valorPagado`: lo que queda debiendo, y lo que costó de verdad contra
+ * lo que se había anotado. La diferencia es la corrección. Una entrada a $0 que no es un regreso no trae precio: paga y no corrige
+ * (founder, 5-dic: $0 es costo no capturado, igual que en el promedio).
+ */
+export function pagarConValor(a: { saldoAntes: Decimal; pagado: Decimal; valorPagado: Decimal; esRegreso: boolean; guardada: Guardada }): {
+  deuda: Deuda
+  real: Decimal
+  provisional: Decimal
+} {
+  const { cantidad, valor, heredada } = deudaViva(a.saldoAntes, a.guardada)
+  const conValor = Decimal.min(a.pagado.sub(Decimal.min(a.pagado, heredada)), cantidad)
+  if (conValor.isZero()) return { deuda: { cantidad, valor }, real: CERO, provisional: CERO }
+  // A 3 decimales, como se guarda: lo que no llega a una milésima ya no se debe y se lleva todo el valor.
+  const queda = cantidad.sub(conValor).toDecimalPlaces(3)
+  const provisional = queda.isZero() ? valor : proporcion(valor, cantidad, conValor)
+  const real = a.valorPagado.isZero() && !a.esRegreso ? provisional : proporcion(a.valorPagado, a.pagado, conValor)
+  return { deuda: { cantidad: queda, valor: valor.sub(provisional) }, real, provisional }
+}
+
+/** `RawMaterialMovement.costImpact` es numeric(10,4). */
+const CORRECCION_MAXIMA = new Decimal('999999.9999')
+const enPesos = (importe: Decimal) => formatMoney(importe.mul(100).toNumber())
+
+/** Las dos columnas, por su nombre: el `omit` global las esconde. Quien llama ya tiene el insumo tomado (o va en SERIALIZABLE). */
+const leer = (tx: Prisma.TransactionClient, id: string): Promise<Guardada> =>
+  tx.rawMaterial.findUniqueOrThrow({ where: { id }, select: { negativeStockQuantity: true, negativeStockValue: true } })
+const guardar = (tx: Prisma.TransactionClient, id: string, deuda: Deuda) =>
+  tx.rawMaterial.update({
+    where: { id },
+    data: { negativeStockQuantity: deuda.cantidad, negativeStockValue: deuda.valor },
+    select: { id: true },
+  })
+
+/** Al restar sin lote: lo que se debe crece con su costo provisional. Sólo con los lotes con importe prendidos. */
+export async function sumarFaltanteEnTx(
+  tx: Prisma.TransactionClient,
+  a: { rawMaterialId: string; saldoAntes: Decimal; faltante: Decimal; costo: Decimal | null },
+): Promise<void> {
+  await guardar(tx, a.rawMaterialId, sumarFaltante({ ...a, guardada: await leer(tx, a.rawMaterialId) }))
+}
+
+/**
+ * Al entrar algo que paga deuda (`pagarDeudaAlEntrar`): la baja y, si costó distinto, escribe la corrección en el costo de ventas de hoy.
+ * Va en la transacción de la entrada: si se repite, se repite entera. Sólo con los lotes con importe prendidos.
+ */
+export async function corregirAlPagarDeudaEnTx(
+  tx: Prisma.TransactionClient,
+  a: {
+    venueId: string
+    rawMaterialId: string
+    unit: Unit
+    /** El saldo ANTES de la entrada, el mismo con que se calculó `pagado`. */
+    saldoAntes: Decimal
+    pagado: Decimal
+    valorPagado: Decimal
+    /** Lo que regresa de una venta: si salió en $0, de verdad vale $0. */
+    esRegreso?: boolean
+    /** El número de lote. 🔴 Nunca el id de una orden ni de un reembolso: el costo de ventas liga por ahí. */
+    reference?: string
+  },
+): Promise<void> {
+  if (a.pagado.lessThanOrEqualTo(0)) return
+  const { deuda, real, provisional } = pagarConValor({
+    ...a,
+    esRegreso: a.esRegreso ?? false,
+    guardada: await leer(tx, a.rawMaterialId),
+  })
+  await guardar(tx, a.rawMaterialId, deuda)
+  const correccion = real.sub(provisional)
+  if (correccion.isZero()) return
+  if (correccion.abs().greaterThan(CORRECCION_MAXIMA)) {
+    // No puede tumbar la entrada: la mercancía ya llegó. Queda a la vista aquí.
+    logger.error('🚨 [Inventario] Corrección del costo de lo vendido sin existencia fuera de rango: no se escribe', {
+      rawMaterialId: a.rawMaterialId,
+      real: real.toFixed(2),
+      provisional: provisional.toFixed(2),
+    })
+    return
+  }
+  await tx.rawMaterialMovement.create({
+    data: {
+      venueId: a.venueId,
+      rawMaterialId: a.rawMaterialId,
+      // USAGE es costo de lo vendido, y en cantidad 0 sólo mueve dinero. Sin lote: el importe de un lote es la suma de SUS movimientos.
+      type: RawMaterialMovementType.USAGE,
+      quantity: 0,
+      unit: a.unit,
+      previousStock: a.saldoAntes,
+      newStock: a.saldoAntes,
+      costImpact: correccion.neg(),
+      // El DASHBOARD traduce esta razón por su forma (`movementReason.ts`): si cambia aquí, cambia allá.
+      reason: `Corrección de costo: lo que salió sin existencia costó ${enPesos(real)}, no ${enPesos(provisional)}`,
+      reference: a.reference,
+    },
+  })
+}

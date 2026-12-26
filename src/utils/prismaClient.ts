@@ -64,6 +64,8 @@ const serverOnlyOmit = {
   // Huella en lugar del PIN (hz:45c542ef:D1): la plantilla cifrada sólo la lee quien la pide por nombre (el reparto a las cajas).
   plantillaDactilar: { plantillasCifradas: true },
   stockBatch: { remainingValue: true },
+  // Lo que se debe por ventas sin existencia (hz:77bc0e80:D41): sólo lo lee `deudaConValor.ts`, con select.
+  rawMaterial: { negativeStockQuantity: true, negativeStockValue: true },
   interVenueTransferAllocation: { valueDispatched: true },
   rawMaterialMovement: { cogsCredit: true, cogsCreditQuantity: true, cogsCreditAfterReversal: true },
   purchaseOrderItem: { valuedAtLineRate: true },
