@@ -3,6 +3,7 @@ import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
 import prisma from '@/utils/prismaClient'
 import { categoryOfVenueType } from '@/utils/venueTypeCategory'
 import { cupoDeMesas, type MesaDelSalon, type ReservaDeMesa } from '@/services/reservation/cupoDeMesas'
+import { ConflictError } from '@/errors/AppError'
 import { isStaffAware, type StaffAwareReservationSettings } from '@/services/reservation/reservationStaffMode'
 
 type Cliente = Prisma.TransactionClient | typeof prisma
@@ -97,6 +98,9 @@ export function quedaLugar(salon: Salon, maximo: number | null | undefined, nuev
   // Un grupo más grande que toda mesa sólo lo acomoda RECEPCIÓN, juntando mesas.
   return salon.mesas.some(m => m.capacity >= nueva.personas) && salon.seLePuedeDar(nueva)
 }
+
+/** El mismo rechazo al guardar, al apartar y al cambiar de hora: su página vuelve a pedir las horas. */
+export const sinMesa = () => new ConflictError('Este horario ya no está disponible. Por favor elige otro horario.', 'SIN_MESA')
 
 /**
  * ¿Este negocio recibe reservas de MESA en línea? Lo deciden aquí la ficha pública, las horas y el guardado. `maxPartySize` es su mesa más

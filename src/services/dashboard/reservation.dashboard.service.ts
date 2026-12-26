@@ -80,6 +80,7 @@ import { resolveServicesMany, type ServiceResolvable } from '@/services/reservat
 import { assertCustomerCanCreateReservation } from '@/services/public/customerBookingAccess.service'
 import { fechaHoraDelNegocio, horaQueNoExiste } from '@/utils/fechaHoraDelNegocio'
 import { pasesDeLaReserva, redeemCreditsForReservation, revisarPase, zonaDelNegocio } from '@/services/reservation/creditRedemption.service'
+import { leerSalon, mesaEnLinea, quedaLugar, recibeMesas, sinMesa } from '@/services/reservation/salonDeMesas'
 import { huellaDelCambio, lockClassSession, sumOccupiedSeats } from '@/services/reservation/classBooking.service'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { formatInTimeZone } from 'date-fns-tz'
@@ -577,6 +578,23 @@ export async function createReservation(
       let overCapacity = false
       const selfServiceStaffSelection = context.writeOrigin === 'PUBLIC' || context.writeOrigin === 'CONSUMER'
       let consumedAppointmentHoldId: string | null = null
+
+      // hz:dfe25992:D22: una reserva de MESA en línea entra sólo si queda lugar. El personal (panel, POS o MCP) puede sentar de más.
+      if (esDelCliente && bookedProductIds.length === 0) {
+        const { type, timezone } = await tx.venue.findUniqueOrThrow({ where: { id: venueId }, select: { type: true, timezone: true } })
+        if (recibeMesas(type)) {
+          await lockAppointmentVenue(tx, venueId)
+          if (!(await mesaEnLinea(tx, { id: venueId, type }, settings))) {
+            throw new BadRequestError(
+              'Este negocio no recibe reservas de mesa en línea por ahora. Llámale para reservar.',
+              'SIN_RESERVA_DE_MESA',
+            )
+          }
+          const salon = await leerSalon(tx, { venueId, timezone, fecha: data.startsAt })
+          const nueva = { inicio: data.startsAt.getTime(), fin: blockedEndsAt.getTime(), personas: requestedPartySize }
+          if (!quedaLugar(salon, settings.scheduling.pacingMaxPerSlot, nueva)) throw sinMesa()
+        }
+      }
 
       if (isAppointment) {
         // The final appointment window is read-only-resolved above. From this
