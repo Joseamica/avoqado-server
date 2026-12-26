@@ -3,6 +3,7 @@
  * (`redeem_loyalty_on_check`), una confirmación descuenta los puntos UNA vez, aunque se pierda la respuesta y se repita.
  */
 import { randomUUID } from 'crypto'
+import jwt from 'jsonwebtoken'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
@@ -91,6 +92,12 @@ const previa = (c: { firstName: string; orderId: string }, points = 100) => llam
 /** Lo que hace el asistente: los `confirmationArguments` tal cual, con confirm:true y su token. */
 const confirmar = (p: { confirmationArguments: object; confirmationToken: string }) =>
   llamar({ ...p.confirmationArguments, confirm: true, confirmationToken: p.confirmationToken })
+/** La misma confirmación, con su firma ya vencida. */
+const vencida = <T extends { confirmationToken: string }>(p: T): T => {
+  const { iat: _iat, exp: _exp, ...firmado } = jwt.decode(p.confirmationToken) as jwt.JwtPayload
+  const exp = Math.floor(Date.now() / 1000) - 60
+  return { ...p, confirmationToken: jwt.sign({ ...firmado, exp }, process.env.ACCESS_TOKEN_SECRET as string, { algorithm: 'HS256' }) }
+}
 const estado = async (c: { customerId: string; orderId: string }) => ({
   puntos: (await prisma.customer.findUniqueOrThrow({ where: { id: c.customerId } })).loyaltyPoints,
   canjes: await prisma.orderDiscount.count({ where: { orderId: c.orderId, loyaltyTransactionId: { not: null } } }),
@@ -198,6 +205,52 @@ describe('El asistente canjea puntos en una cuenta', () => {
     const renglones = enBitacora(c)
     expect(renglones.map(r => r.staffId)).toEqual([staffId, staffId]) // la del canje, como la caja, y la del asistente
     expect(renglones.filter(r => (r.data as { source?: string })?.source === 'customer-mcp')).toHaveLength(1)
+  })
+
+  it('ya vencieron los 10 minutos: repetir contesta lo que ya quedó; si no se había hecho, no canjea y pide otra vista previa', async () => {
+    const [hecho, nuevo] = [await clientaConCuenta(), await clientaConCuenta()]
+    const [p, q] = [await previa(hecho), await previa(nuevo)]
+    await confirmar(p)
+    expect(await confirmar(vencida(p))).toMatchObject({ ok: true, alreadyRedeemed: true, newBalance: 200 })
+    expect(await estado(hecho)).toEqual({ puntos: 200, canjes: 1, total: 490 })
+
+    expect(await confirmar(vencida(q))).toMatchObject({ ok: false, needsInput: true })
+    // Con otros datos, una firma vencida no sirve ni para preguntar.
+    const cambiada = vencida(p)
+    expect(await confirmar({ ...cambiada, confirmationArguments: { ...cambiada.confirmationArguments, points: 200 } })).toMatchObject({
+      needsInput: true,
+      field: 'confirmationToken',
+    })
+    expect(await estado(nuevo)).toEqual({ puntos: 300, canjes: 0, total: 500 })
+  })
+
+  it.each([
+    ['eran sus últimos puntos', 100, 500],
+    ['el descuento cubrió toda la cuenta', 300, 10],
+  ])('%s: una vista previa nueva dice que la cuenta ya trae ese canje', async (_caso, puntos, importe) => {
+    const c = await clientaConCuenta(puntos, importe)
+    await confirmar(await previa(c))
+    expect(await previa(c)).toMatchObject({ ok: false, error: expect.stringMatching(/ya trae un canje de 100 puntos \(\$10\.00\)/) })
+  })
+
+  it('la cuenta ya se cobró: la vista previa nueva también lo dice', async () => {
+    const c = await clientaConCuenta()
+    await confirmar(await previa(c))
+    await prisma.order.update({ where: { id: c.orderId }, data: { paymentStatus: 'PAID', status: 'COMPLETED' } })
+    expect(await previa(c)).toMatchObject({ ok: false, error: expect.stringMatching(/ya trae un canje de 100 puntos/) })
+  })
+
+  it('el canje entró y luego falla la lectura del nombre: contesta que quedó', async () => {
+    const c = await clientaConCuenta()
+    const p = await previa(c)
+    const lectura = jest.spyOn(prisma.customer, 'findFirst').mockRejectedValueOnce(new Error('sin conexión disponible'))
+    try {
+      expect(await confirmar(p)).toMatchObject({ ok: true, pointsRedeemed: 100, newBalance: 200 })
+      expect(lectura).toHaveBeenCalled()
+    } finally {
+      lectura.mockRestore()
+    }
+    expect(await estado(c)).toEqual({ puntos: 200, canjes: 1, total: 490 })
   })
 
   it('la cuenta cambió entre la vista previa y el sí: no canjea, y repetir contesta lo mismo', async () => {

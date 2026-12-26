@@ -556,6 +556,9 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   work_shifts: 'read',
 }
 
+/** Herramientas que, con la confirmación ya vencida, sólo contestan el recibo de lo que esa confirmación hizo (nunca lo hacen). */
+const CONTESTAN_SU_RECIBO = new Set(['redeem_loyalty_on_check'])
+
 /** Campos de concurrencia cuyo `null` es un valor visto (p. ej. `adjust_stamps` sin cartilla): se atan aunque valgan null. */
 const NULLABLE_CONFIRMATION_FIELDS = new Set(['expectedStampCardId'])
 
@@ -656,7 +659,11 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
         if (!needsPreview) return structureToolResult(await run(...args))
         const { confirmationToken, ...input } = args[0]
         const { confirm: _confirm, ...intent } = input
-        if (input.confirm === true && !validConfirmation(confirmationToken, scope, name, intent)) {
+        // hz:39ee10e9:D3 (Codex r1 #1): vencida, una confirmación ya no EMPIEZA nada, pero con su misma firma sí pregunta cómo terminó lo que
+        // empezó. Sólo donde la herramienta tiene recibo y lo respeta (`confirmacionVencida` no está en su esquema: nadie de fuera la manda).
+        const vigente = input.confirm !== true || validConfirmation(confirmationToken, scope, name, intent)
+        const vencida = !vigente && CONTESTAN_SU_RECIBO.has(name) && validConfirmation(confirmationToken, scope, name, intent, true)
+        if (!vigente && !vencida) {
           return structureToolResult(
             text({
               ok: false,
@@ -667,7 +674,7 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
             }),
           )
         }
-        const result = structureToolResult(await run(input, ...args.slice(1)))
+        const result = structureToolResult(await run(vencida ? { ...input, confirmacionVencida: true } : input, ...args.slice(1)))
         const data = result.structuredContent.data as Record<string, unknown> | null
         if (data?.requiresConfirmation === true && input.confirm !== true) {
           // Existing previews can supply concurrency fields that were unknown on the first call.

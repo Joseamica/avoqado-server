@@ -28,6 +28,7 @@ import { planGateMessage } from '../planGate'
 /** El recibo del canje guarda de qué aparato salió la llave; las del asistente no salen de ninguno: éste, siempre el mismo. */
 const APARATO_DEL_ASISTENTE = 'a51573e7-0000-4000-8000-000000000001'
 const PLAN_SIN_LEALTAD = 'LOYALTY_PLAN_REQUIRED'
+const CONFIRMACION_VENCIDA = 'CONFIRMATION_EXPIRED'
 
 /** El negocio sin programa de lealtad todavía: sellos apagados y premio «producto gratis» sin elegir (lo que crearía el primer guardado). */
 const SELLOS_DE_FABRICA: ConfigDeSellosActual = {
@@ -460,7 +461,18 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
           "With confirm:true, the preview's `idempotencyKey`: repeating the SAME confirmation returns the redemption already made instead of burning points again. Do not make one up",
         ),
     },
-    async ({ venueId, orderId, search, points, confirm, expectedDiscount, expectedPoints, expectedCustomerId, idempotencyKey }) => {
+    async ({
+      venueId,
+      orderId,
+      search,
+      points,
+      confirm,
+      expectedDiscount,
+      expectedPoints,
+      expectedCustomerId,
+      idempotencyKey,
+      ...delCatalogo
+    }) => {
       const base = guard.venueFilter(venueId)
       guard.requirePermission('orders:update', venueId)
       const gate = await planGateMessage(venueId, 'LOYALTY_PROGRAM', 'El programa de lealtad')
@@ -487,7 +499,16 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
             },
             // D18: lo que se vio, el mismo candado que la tablet (si la cuenta cambió, no se canjea).
             esperado: { monto: expectedDiscount, puntos: expectedPoints },
-            impedimento: gate ? { status: 403, code: PLAN_SIN_LEALTAD, message: gate } : undefined,
+            impedimento:
+              'confirmacionVencida' in delCatalogo
+                ? {
+                    status: 409,
+                    code: CONFIRMACION_VENCIDA,
+                    message: 'Esta confirmación ya venció y no se canjeó nada: pide la vista previa otra vez.',
+                  }
+                : gate
+                  ? { status: 403, code: PLAN_SIN_LEALTAD, message: gate }
+                  : undefined,
           })
           if (reply.kind === 'RETRY') {
             return text({
@@ -499,7 +520,13 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
           const recibo = reply.envelope
           if (recibo.outcome === 'REJECTED') {
             const { code, message } = recibo.rejection
-            return text({ ok: false, code, ...(code === PLAN_SIN_LEALTAD ? { planRequired: true } : {}), error: message })
+            return text({
+              ok: false,
+              code,
+              ...(code === PLAN_SIN_LEALTAD ? { planRequired: true } : {}),
+              ...(code === CONFIRMACION_VENCIDA ? { needsInput: true } : {}),
+              error: message,
+            })
           }
           if (recibo.action !== 'redeemLoyaltyPoints') return text({ ok: false, error: 'Esa confirmación es de otra operación.' })
           const { pointsRedeemed, discountAmount, newBalance, order } = recibo.originalResponse.body.data
@@ -512,10 +539,10 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
               data: { customerId: expectedCustomerId, points: pointsRedeemed, discountAmount },
             })
           }
-          const ella = await prisma.customer.findFirst({
-            where: { id: expectedCustomerId, venueId },
-            select: { firstName: true, lastName: true },
-          })
+          // El canje ya quedó: si no se puede leer su nombre, se contesta sin él, nunca con un error.
+          const ella = await prisma.customer
+            .findFirst({ where: { id: expectedCustomerId, venueId }, select: { firstName: true, lastName: true } })
+            .catch(() => null)
           return text({
             ok: true,
             ...(reply.appliedNow ? {} : { alreadyRedeemed: true, message: 'Este canje ya estaba hecho: no se descontó otra vez.' }),
@@ -560,17 +587,19 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
         // D18: la previa es lo que el canje hará con ESTOS `points` (los que se mandan al confirmar): su misma regla, su base y
         // sus negativas.
         const previa = await previaDelCanjeEnCuenta(venueId, c.id, orderId, points)
-        if (!previa.ok) return text({ ok: false, error: previa.error })
-        const { balance, minPointsRedeem } = previa.vista
-        // Perdió la respuesta y, en vez de repetir, pide otra vista previa: que la persona sepa que ya hay uno.
+        // Perdió la respuesta y, en vez de repetir, pide otra vista previa: que la persona sepa que ya hay uno, también si por ese mismo
+        // canje ya no se puede otro (se acabaron los puntos o la cuenta quedó en $0).
         const anterior = await prisma.orderDiscount.findFirst({
           where: { orderId, order: { venueId }, loyaltyTransactionId: { not: null } },
           orderBy: { createdAt: 'desc' },
           select: { amount: true, loyaltyTransaction: { select: { points: true } } },
         })
-        const aviso = anterior
-          ? `Esta cuenta ya trae un canje de ${Math.abs(anterior.loyaltyTransaction?.points ?? 0)} puntos ($${Number(anterior.amount).toFixed(2)}). ¿Es otro? Pregúntaselo a la persona antes de confirmar. `
+        const yaTrae = anterior
+          ? `Esta cuenta ya trae un canje de ${Math.abs(anterior.loyaltyTransaction?.points ?? 0)} puntos ($${Number(anterior.amount).toFixed(2)}). `
           : ''
+        if (!previa.ok) return text({ ok: false, error: `${yaTrae}${yaTrae && 'Otro no se puede: '}${previa.error}` })
+        const { balance, minPointsRedeem } = previa.vista
+        const aviso = yaTrae && `${yaTrae}¿Es otro? Pregúntaselo a la persona antes de confirmar. `
         return text({
           ok: false,
           requiresConfirmation: true,

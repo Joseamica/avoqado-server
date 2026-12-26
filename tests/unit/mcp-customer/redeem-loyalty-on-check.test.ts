@@ -29,7 +29,7 @@ jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
     loyaltyConfig: { findFirst: jest.fn() },
-    customer: { findMany: (...a: unknown[]) => mockCustomerFind(...(a as [])), findFirst: () => ana },
+    customer: { findMany: (...a: unknown[]) => mockCustomerFind(...(a as [])), findFirst: async () => ana },
     orderDiscount: { findFirst: (...a: unknown[]) => mockAnterior(...(a as [])) },
     staffVenue: { findFirst: jest.fn() },
   },
