@@ -255,7 +255,7 @@ export async function previewUndoNoShow(client: Client, venueId: string, reserva
       product: { select: PARA_VER_SI_SE_DEVOLVIO },
     },
   })
-  if (!r) throw new NotFoundError('Reservacion no encontrada')
+  if (!r) throw new NotFoundError('Reservación no encontrada')
   if (r.status !== 'NO_SHOW') throw notApplicable(r.status)
   // hz:a029cb6b:D17 — la ventana no promete un re-descuento que el POST va a rechazar.
   if (r.classSessionId) {
@@ -322,7 +322,7 @@ export async function undoNoShow(tx: Prisma.TransactionClient, cmd: UndoNoShowCo
     where: { id: reservationId, venueId },
     include: { product: { select: PARA_VER_SI_SE_DEVOLVIO } },
   })
-  if (!current) throw new NotFoundError('Reservacion no encontrada')
+  if (!current) throw new NotFoundError('Reservación no encontrada')
   const existing = await tx.reservationNoShowCorrection.findUnique({ where: { reservationId } })
 
   if (current.status === 'CHECKED_IN' && existing) {
@@ -335,7 +335,7 @@ export async function undoNoShow(tx: Prisma.TransactionClient, cmd: UndoNoShowCo
     }
   }
   if (current.status !== 'NO_SHOW') throw notApplicable(current.status)
-  if (existing) throw new ConflictError('Esta reservacion ya se corrigio una vez', NO_SHOW_UNDO_NOT_APPLICABLE)
+  if (existing) throw new ConflictError('Esta reservación ya se corrigió una vez', NO_SHOW_UNDO_NOT_APPLICABLE)
   await assertNotPassBooking(tx, reservationId)
 
   const { creditTxs, rows, balances } = await readCredits(tx, venueId, reservationId, true)
@@ -401,7 +401,7 @@ export async function undoNoShow(tx: Prisma.TransactionClient, cmd: UndoNoShowCo
       ...(lugaresLibres ? { spotIds: lugaresLibres } : {}),
     },
   })
-  if (cas.count === 0) throw new ConflictError('La reservacion cambio mientras se corregia', NO_SHOW_UNDO_NOT_APPLICABLE)
+  if (cas.count === 0) throw new ConflictError('La reservación cambió mientras se corregía', NO_SHOW_UNDO_NOT_APPLICABLE)
 
   if (takes.length > 0) {
     // `CreditTransaction.createdById` apunta a StaffVenue; el kiosco no tiene.
@@ -500,7 +500,7 @@ export async function resolveNoShowCorrection(
     })
     if (count === 0) {
       const existing = await tx.reservationNoShowCorrection.findFirst({ where: { venueId, reservationId }, select: { resolvedAt: true } })
-      if (!existing?.resolvedAt) throw new NotFoundError('Esta reservacion no tiene una correccion de «No se presentó»')
+      if (!existing?.resolvedAt) throw new NotFoundError('Esta reservación no tiene una corrección de «No se presentó»')
       return { resolvedAt: existing.resolvedAt }
     }
     const organizationId = await venueOrganizationId(tx, venueId)
