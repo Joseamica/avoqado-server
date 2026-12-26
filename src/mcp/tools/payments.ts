@@ -861,6 +861,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         // hz:866db0a4:D5: en una liga de Stripe esto sólo anota (el dinero regresa con `refund_payment_link_to_card`), y la vista previa lo dice.
         // Con uno en camino a la tarjeta, el mismo 409 de la confirmación: nadie se lo da otra vez por otro lado.
         const liga = !confirm && payment.processorId ? await cardRefundDelPago(venueId, paymentId) : undefined
+        const rebote = liga?.refunds.find(r => r.status === 'REVERSED')
         const enCamino = liga?.refunds.find(r => ['REQUESTED', 'SENDING', 'PENDING', 'SUCCEEDED'].includes(r.status))
         if (enCamino) throw reembolsoEnCaminoALaTarjeta({ amountCents: Math.round(Number(enCamino.amount) * 100) })
         // «Sólo saldo a favor» se dice desde la vista previa. Al confirmar lo revisa sólo el servicio, con el cobro bloqueado y después de
@@ -970,10 +971,14 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
               ...(esSaldoDeRegalo ? { regresaAlSaldoDeRegalo: true } : {}),
             },
             ...(liga ? { soloSeAnota: true, ...(liga.available ? { toReturnMoneyUse: 'refund_payment_link_to_card' } : {}) } : {}),
+            ...(rebote ? { toCloseReturnedRefundUse: 'resolve_payment_link_card_refund' } : {}),
             message:
               `Esto ${liga ? 'ANOTARÁ' : 'DEVOLVERÁ'} $${amount} del pago de $${originalTotal} (orden ${payment.order?.orderNumber ?? 's/n'}).` +
               (liga
                 ? ` Sólo lo anota: NO le regresa el dinero al cliente${liga.available ? '. Para regresarlo a su tarjeta usa refund_payment_link_to_card.' : ', hay que devolvérselo aparte.'}`
+                : '') +
+              (rebote
+                ? ` El banco regresó otro reembolso de $${rebote.amount} de este pago y falta registrar cómo se le devuelve: ése se cierra con resolve_payment_link_card_refund, no anotando uno nuevo.`
                 : '') +
               (quedanCents !== null && quedanCents < Math.round(originalTotal * 100)
                 ? ` De este cobro quedan $${(quedanCents / 100).toFixed(2)} por devolver.`
@@ -1177,7 +1182,13 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
               data: { paymentId, method, note: note || null },
             })
           }
-          return text({ ok: true, ...r })
+          return text({
+            ok: true,
+            ...r,
+            ...(r.replay
+              ? { message: 'Ya estaba registrado cómo se le devolvió. No le den el dinero otra vez: revisen en el pago cómo quedó.' }
+              : {}),
+          })
         }
 
         const abiertos = ((await cardRefundDelPago(venueId, paymentId))?.refunds ?? []).filter(f => f.status === 'REVERSED')

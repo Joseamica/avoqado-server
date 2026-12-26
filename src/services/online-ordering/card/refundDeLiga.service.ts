@@ -35,20 +35,26 @@ export async function cardRefundDelPago(venueId: string, paymentId: string) {
   if (!cobro || !esDeLiga(cobro)) return undefined
   const refunds = await listLigaCardRefunds(venueId, paymentId)
   return {
-    available: puedeIrALaTarjeta(cobro) && !refunds.some(r => r.status === 'REVERSED' || r.status === 'RESOLVED'),
+    available: puedeIrALaTarjeta(cobro) && (await prisma.onlineOrderCardRefund.count({ where: yaNoLlegoALaTarjeta(paymentId) })) === 0,
     last4: ultimos4(cobro),
     refunds,
   }
 }
 
 /**
- * Tras un rebote no sale otro a la tarjeta: Stripe lo rechaza («A previous attempt to refund charge … failed», medido el 25-dic) y pide
- * devolverlo por otro medio (docs.stripe.com/refunds). Si nadie ha dicho cómo se devolvió aquél, eso va primero. «Sólo anotarlo» sigue
- * abierto. Bajo el candado del cobro.
+ * Los reembolsos que Stripe tuvo y no completó: el banco los regresó, o quedaron en camino y fallaron (con id de Stripe; sin él, ni los
+ * aceptó y se puede otra vez). Tras uno así Stripe rechaza otro a esa tarjeta («A previous attempt to refund charge … failed», medido el
+ * 25-dic) y pide devolverlo por otro medio: docs.stripe.com/refunds.
  */
+const yaNoLlegoALaTarjeta = (paymentId: string): Prisma.OnlineOrderCardRefundWhereInput => ({
+  paymentId,
+  OR: [{ status: { in: ['REVERSED', 'RESOLVED'] } }, { status: 'FAILED', stripeRefundId: { not: null } }],
+})
+
+/** Si el rebote sigue sin cerrar, eso va primero. «Sólo anotarlo» sigue abierto. Bajo el candado del cobro. */
 async function exigirSinRebote(tx: Prisma.TransactionClient, paymentId: string) {
   const rebotes = await tx.onlineOrderCardRefund.findMany({
-    where: { paymentId, status: { in: ['REVERSED', 'RESOLVED'] } },
+    where: yaNoLlegoALaTarjeta(paymentId),
     select: { amountCents: true, status: true },
     take: 100,
   })
@@ -56,12 +62,12 @@ async function exigirSinRebote(tx: Prisma.TransactionClient, paymentId: string) 
   const rebote = rebotes.find(r => r.status === 'REVERSED')
   if (!rebote) {
     throw new ConflictError(
-      'El banco ya regresó un reembolso de este cobro y Stripe no deja mandar otro a esa tarjeta. Devuélveselo de otra forma y anótalo.',
+      'Stripe ya no pudo completar un reembolso de este cobro y no deja mandar otro a esa tarjeta. Devuélveselo de otra forma y anótalo.',
       'NOT_REFUNDABLE_TO_CARD',
     )
   }
   throw new ConflictError(
-    `El banco regresó un reembolso de $${pesos(rebote.amountCents)} de este cobro. Di primero, en el pago, cómo se lo devolviste.`,
+    `El banco regresó un reembolso de $${pesos(rebote.amountCents)} de este cobro. Registra primero, en el pago, cómo se lo vas a devolver.`,
     'CARD_REFUND_REVERSAL_OPEN',
   )
 }

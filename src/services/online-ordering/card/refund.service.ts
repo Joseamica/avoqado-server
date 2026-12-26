@@ -53,6 +53,7 @@ import {
 import { abonarSaldoAFavorEnTx } from '@/services/giftCards/giftCardLedger'
 import { GiftCardError } from '@/services/giftCards/giftCardErrors'
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
+import { casoCerrado } from '@/services/payments/reclamoDeVenta'
 import { errorPermanenteDelIntento } from '@/services/payments/errorPermanenteDeStripe'
 import { getProvider } from '@/services/payments/provider-registry'
 import { fromStripeAmount, toStripeAmount } from '@/services/payments/providers/money'
@@ -251,6 +252,7 @@ async function terminarSinDevolver(
     }
     const cas = await tx.onlineOrderCardRefund.updateMany({ where: { id: row.id, status: row.status }, data: { ...data, status: to } })
     if (cas.count !== 1) return { won: false as const }
+    if (row.alertedAt) await cerrarCasoAtorado(tx, row, now, 'Stripe confirmó que ese reembolso no salió; el negocio ya fue avisado.')
     // Una liga no aparta ningún pedido por entregar.
     const retirada = row.chargeId
       ? await retirarReservaEnTx(tx, { venueId: row.venueId, orderId, chargeId: row.chargeId, cardRefundId: row.id, now })
@@ -295,7 +297,9 @@ async function terminarSinDevolver(
       'No salió un reembolso a la tarjeta',
       data.lastError === YA_HECHO_EN_STRIPE
         ? `Ese cobro ya tiene un reembolso hecho directo en tu Stripe: para no devolverlo dos veces, estos $${pesos(row.amountCents)} no se mandaron. Abre el pago y anota ahí el que hiciste; no le regreses el dinero otra vez.`
-        : `Stripe no pudo regresar $${pesos(row.amountCents)} a la tarjeta del cliente: no se movió dinero ni se anotó nada. Abre el pago para intentarlo otra vez o devolverlo de otra forma.`,
+        : cur.row.stripeRefundId
+          ? `Stripe no pudo regresar $${pesos(row.amountCents)} a la tarjeta del cliente y ya no deja mandar otro a esa tarjeta: no se movió dinero ni se anotó nada. Devuélveselo de otra forma y anótalo en el pago.`
+          : `Stripe no pudo regresar $${pesos(row.amountCents)} a la tarjeta del cliente: no se movió dinero ni se anotó nada. Abre el pago para intentarlo otra vez o devolverlo de otra forma.`,
       orderId,
     )
   }
@@ -412,13 +416,24 @@ async function touch(cur: Cur, nextCheckAt: Date): Promise<void> {
   cur.row = { ...cur.row, nextCheckAt }
 }
 
+const llaveDelAtorado = (row: Row) => `oocr:STUCK:${row.id}`
+
+/** Se destrabó solo: su caso ya no necesita a nadie. El que ya cerró una persona se queda como ella lo dejó. */
+const cerrarCasoAtorado = (db: Prisma.TransactionClient, row: Row, now: Date, resolution: string) =>
+  db.moneyAnomaly.updateMany({
+    where: { category: 'PAYMENT_LINK_CARD_REFUND_STUCK', stripeEventId: llaveDelAtorado(row), resolvedAt: null },
+    data: casoCerrado(now, resolution),
+  })
+
 /**
  * 🚨 una sola vez: un envío sin id o un `succeeded` sin renglón de más de 15 min necesita a una persona. Su monto sigue reservado.
  * hz:866db0a4:D5: en una liga abre además un caso de dinero y avisa al negocio, también si va en camino y el `error` de Stripe es
- * definitivo (la cuenta se desconectó). Un `pending` sin ese error sólo espera a que a la cuenta le entre saldo.
+ * definitivo (la cuenta se desconectó). Un `pending` sin ese error sólo espera a que a la cuenta le entre saldo; y el primer tropiezo al
+ * anotar uno que Stripe apenas completó no cuenta (`primerTropiezo`): casi siempre se anota al siguiente.
  */
-async function maybeAlertStuck(cur: Cur, now: Date, why: string, error?: unknown): Promise<void> {
+async function maybeAlertStuck(cur: Cur, now: Date, why: string, error?: unknown, primerTropiezo = false): Promise<void> {
   const { row } = cur
+  if (primerTropiezo && row.paymentId && row.status === R.SUCCEEDED) return
   const sinRemedio = !!row.paymentId && row.status === R.PENDING && errorPermanenteDelIntento(error)
   if (row.status !== R.SENDING && row.status !== R.SUCCEEDED && !sinRemedio) return
   if (row.alertedAt || now.getTime() - row.createdAt.getTime() < FAST_WINDOW_MS) return
@@ -433,7 +448,7 @@ async function maybeAlertStuck(cur: Cur, now: Date, why: string, error?: unknown
       await abrirCasos(tx, [
         {
           category: 'PAYMENT_LINK_CARD_REFUND_STUCK',
-          key: `oocr:STUCK:${row.id}`,
+          key: llaveDelAtorado(row),
           venueId: row.venueId,
           amount,
           expectedState: { paymentId: row.paymentId, cardRefundId: row.id },
@@ -465,7 +480,9 @@ async function maybeAlertStuck(cur: Cur, now: Date, why: string, error?: unknown
     'Un reembolso a la tarjeta necesita revisión',
     row.status === R.SUCCEEDED
       ? `Stripe ya regresó $${amount} a la tarjeta del cliente, pero no pudimos anotarlo en la venta. No se lo des por otro lado: Avoqado ya lo está revisando.`
-      : `No pudimos confirmar con Stripe el reembolso de $${amount} a la tarjeta del cliente. Búscalo en tu Stripe antes de dárselo por otro lado: le podría llegar dos veces.`,
+      : row.status === R.SENDING
+        ? `Todavía no sabemos si salió el reembolso de $${amount} a la tarjeta del cliente. No se lo des por otro lado: Avoqado lo sigue intentando y le podría llegar dos veces. En el pago verás en qué queda.`
+        : `No pudimos confirmar con Stripe el reembolso de $${amount} a la tarjeta del cliente. Búscalo en tu Stripe antes de dárselo por otro lado: le podría llegar dos veces.`,
   )
 }
 
@@ -643,6 +660,11 @@ async function record(cur: Cur, now: Date, limites?: ProviderRequestLimits): Pro
     nextCheckAt: new Date(now.getTime() + MIN),
   })
   if (won) {
+    // Si el proceso muere aquí, el caso se queda abierto y lo cierra una persona.
+    if (cur.row.paymentId && cur.row.alertedAt)
+      await cerrarCasoAtorado(prisma, cur.row, now, 'Ya quedó anotado solo.').catch(error =>
+        logger.warn('⚠️ [OnlineOrderCardRefund] su caso «se atoró» no se cerró', { cardRefundId: cur.row.id, error: errorText(error) }),
+      )
     void logAction({
       staffId: cur.row.staffId,
       venueId: cur.row.venueId,
@@ -798,7 +820,7 @@ async function reverseRecordedRefund(cur: Cur, s: { orderId: string; paymentInte
   avisarAlNegocio(
     row,
     'Falló un reembolso a tarjeta',
-    `El reembolso de $${amount} a la tarjeta del cliente falló en el banco. El dinero regresó a tu cuenta de Stripe. Devuélvelo por otro medio.`,
+    `El reembolso de $${amount} a la tarjeta del cliente falló en el banco. El dinero regresó a tu cuenta de Stripe. ${row.paymentId ? 'Antes de devolvérselo de otra forma, abre el pago y registra cómo.' : 'Devuélvelo por otro medio.'}`,
     s.orderId,
   )
 }
@@ -850,8 +872,9 @@ async function advance(
     await prisma.onlineOrderCardRefund
       .updateMany({ where: { id: cur.row.id, status: cur.row.status }, data: { lastError, nextCheckAt } })
       .catch(() => undefined)
+    const primerTropiezo = cur.row.lastError === null
     cur.row = { ...cur.row, lastError }
-    await maybeAlertStuck(cur, now, lastError, error).catch(() => undefined)
+    await maybeAlertStuck(cur, now, lastError, error, primerTropiezo).catch(() => undefined)
     if (nextCheckAt === NEVER_AGAIN && WITH_LEDGER.includes(cur.row.status) && !cur.row.stampReversedAt) {
       await alertStampGivenUp(cur, lastError).catch(() => undefined)
     }
@@ -1546,10 +1569,10 @@ async function exigirMedioDelRebote(db: Prisma.TransactionClient, row: Row, meth
   if (libreCents > 0) {
     const porAnotarCents = toStripeAmount(cobro.amount.add(cobro.tipAmount)) - centavosDevueltosDeclarados(cobro.processorData)
     const queHacer = loCubre
-      ? 'Si es éste, elige «Directo en mi Stripe».'
+      ? 'Si es éste, elige «Ya lo hice en mi Stripe».'
       : libreCents <= porAnotarCents
         ? 'Anota primero ésos en el pago.'
-        : `Completa ahí los $${pesos(row.amountCents - libreCents)} que faltan y elige «Directo en mi Stripe».`
+        : `Completa ahí los $${pesos(row.amountCents - libreCents)} que faltan y elige «Ya lo hice en mi Stripe».`
     throw new ConflictError(
       `Este cobro ya tiene $${pesos(libreCents)} reembolsados directo en tu Stripe: no le des los $${pesos(row.amountCents)} otra vez. ${queHacer}`,
       'REVERSAL_ALREADY_IN_STRIPE',

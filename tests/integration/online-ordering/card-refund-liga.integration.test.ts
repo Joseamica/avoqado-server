@@ -426,12 +426,21 @@ describe('Liga de pago — devolver a la tarjeta (integration, real DB)', () => 
       expect(stripe.espias.getChargeRefunds).not.toHaveBeenCalled()
     })
 
-    it('el banco no lo hizo en la misma petición: FAILED, sin renglón, y se puede otra vez', async () => {
+    it('el banco no lo hizo en la misma petición: FAILED, sin renglón, y a esa tarjeta ya no se puede', async () => {
       const l = await liga()
       stripe.siguiente = 'FAILED'
       expect(await pedir(l)).toMatchObject({ status: 'FAILED', refundId: null })
       expect(await reembolsosDe(l)).toEqual([])
       stripe.siguiente = 'SUCCEEDED'
+      await expect(pedir(l)).rejects.toMatchObject({ statusCode: 409, code: 'NOT_REFUNDABLE_TO_CARD' })
+    })
+
+    it('Stripe ni lo aceptó (no llegó a existir allá): se puede otra vez', async () => {
+      const l = await liga()
+      stripe.rechaza = Object.assign(new Error('Insufficient funds'), { type: 'StripeInvalidRequestError', statusCode: 400 })
+      expect((await pedir(l)).status).toBe('FAILED')
+      expect((await cardRefundDelPago(n.venueId, l.paymentId))!.available).toBe(true)
+      stripe.normal()
       expect((await pedir(l)).status).toBe('RECORDED')
     })
 
@@ -701,7 +710,7 @@ describe('Liga de pago — devolver a la tarjeta (integration, real DB)', () => 
     const ABIERTO = {
       statusCode: 409,
       code: 'CARD_REFUND_REVERSAL_OPEN',
-      message: 'El banco regresó un reembolso de $500.00 de este cobro. Di primero, en el pago, cómo se lo devolviste.',
+      message: 'El banco regresó un reembolso de $500.00 de este cobro. Registra primero, en el pago, cómo se lo vas a devolver.',
     }
     const disponible = async (l: Liga) => (await cardRefundDelPago(n.venueId, l.paymentId))!.available
 
@@ -723,7 +732,7 @@ describe('Liga de pago — devolver a la tarjeta (integration, real DB)', () => 
         statusCode: 409,
         code: 'NOT_REFUNDABLE_TO_CARD',
         message:
-          'El banco ya regresó un reembolso de este cobro y Stripe no deja mandar otro a esa tarjeta. Devuélveselo de otra forma y anótalo.',
+          'Stripe ya no pudo completar un reembolso de este cobro y no deja mandar otro a esa tarjeta. Devuélveselo de otra forma y anótalo.',
       }
       await expect(vistaPreviaDeLiga(solicitud)).rejects.toMatchObject(CERRADO)
       await expect(pedir(l, { amount: 10_000, devolucionesVistas: await ids(l) })).rejects.toMatchObject(CERRADO)
@@ -842,11 +851,11 @@ describe('Liga de pago — devolver a la tarjeta (integration, real DB)', () => 
         statusCode: 409,
         code: 'REVERSAL_ALREADY_IN_STRIPE',
         message:
-          'Este cobro ya tiene $400.00 reembolsados directo en tu Stripe: no le des los $1000.00 otra vez. Completa ahí los $600.00 que faltan y elige «Directo en mi Stripe».',
+          'Este cobro ya tiene $400.00 reembolsados directo en tu Stripe: no le des los $1000.00 otra vez. Completa ahí los $600.00 que faltan y elige «Ya lo hice en mi Stripe».',
       })
       stripe.porFuera(l.pi, 60_000)
       await expect(cerrar(l, id, 'CASH')).rejects.toMatchObject({
-        message: expect.stringContaining('Si es éste, elige «Directo en mi Stripe».'),
+        message: expect.stringContaining('Si es éste, elige «Ya lo hice en mi Stripe».'),
       })
       expect(await cerrar(l, id, 'STRIPE')).toEqual({ status: 'RESOLVED', replay: false })
     })
@@ -951,8 +960,9 @@ describe('Liga de pago — devolver a la tarjeta (integration, real DB)', () => 
       expect(unoPorCabeza(l, await esperar(r.cardRefundId))).toMatchObject({
         title: 'No salió un reembolso a la tarjeta',
         message:
-          'Stripe no pudo regresar $500.00 a la tarjeta del cliente: no se movió dinero ni se anotó nada. Abre el pago para intentarlo otra vez o devolverlo de otra forma.',
+          'Stripe no pudo regresar $500.00 a la tarjeta del cliente y ya no deja mandar otro a esa tarjeta: no se movió dinero ni se anotó nada. Devuélveselo de otra forma y anótalo en el pago.',
       })
+      expect((await cardRefundDelPago(n.venueId, l.paymentId))!.available).toBe(false)
     })
 
     it('si el rechazo sale al momento lo ve quien lo pidió: no se avisa', async () => {
@@ -984,7 +994,11 @@ describe('Liga de pago — devolver a la tarjeta (integration, real DB)', () => 
       stripe.rebota((await laFila(r.cardRefundId)).stripeRefundId!)
       await Promise.all([advanceCardRefund(r.cardRefundId), advanceCardRefund(r.cardRefundId)])
       await advanceCardRefund(r.cardRefundId)
-      expect(unoPorCabeza(l, await esperar(r.cardRefundId)).title).toBe('Falló un reembolso a tarjeta')
+      expect(unoPorCabeza(l, await esperar(r.cardRefundId))).toMatchObject({
+        title: 'Falló un reembolso a tarjeta',
+        message:
+          'El reembolso de $500.00 a la tarjeta del cliente falló en el banco. El dinero regresó a tu cuenta de Stripe. Antes de devolvérselo de otra forma, abre el pago y registra cómo.',
+      })
     })
   })
 
@@ -1017,6 +1031,8 @@ describe('Liga de pago — devolver a la tarjeta (integration, real DB)', () => 
           actionLabel: 'Ver pago',
         })
     }
+    const SIN_RESPUESTA =
+      'Todavía no sabemos si salió el reembolso de $500.00 a la tarjeta del cliente. No se lo des por otro lado: Avoqado lo sigue intentando y le podría llegar dos veces. En el pago verás en qué queda.'
     const SIN_CONFIRMAR =
       'No pudimos confirmar con Stripe el reembolso de $500.00 a la tarjeta del cliente. Búscalo en tu Stripe antes de dárselo por otro lado: le podría llegar dos veces.'
 
@@ -1036,6 +1052,59 @@ describe('Liga de pago — devolver a la tarjeta (integration, real DB)', () => 
       )
     })
 
+    it('🔴 pasó días en camino, Stripe lo completa y el primer intento de anotarlo tropieza: no avisa; al siguiente se anota', async () => {
+      const l = await liga()
+      stripe.siguiente = 'PENDING'
+      const { cardRefundId } = await pedir(l)
+      stripe.de(l.pi)[0].status = 'SUCCEEDED'
+      stripe.espias.comision.mockRejectedValueOnce(new Error('sin comisión'))
+      await expect(advanceCardRefund(cardRefundId, EN_16())).rejects.toThrow('sin comisión')
+      await respiro()
+      expect(await casosDe(cardRefundId)).toEqual([])
+      expect(await avisosDe(cardRefundId)).toEqual([])
+      expect(await advanceCardRefund(cardRefundId, EN_16())).toBe('RECORDED')
+      expect(await casosDe(cardRefundId)).toEqual([])
+    })
+
+    const atorado = async (l: Liga) => {
+      stripe.espias.comision.mockRejectedValueOnce(new Error('sin comisión'))
+      const { cardRefundId } = await pedir(l)
+      stripe.espias.comision.mockRejectedValueOnce(new Error('sin comisión'))
+      await expect(advanceCardRefund(cardRefundId, EN_16())).rejects.toThrow('sin comisión')
+      expect((await casosDe(cardRefundId))[0].resolvedAt).toBeNull()
+      return cardRefundId
+    }
+
+    it('🔴 se destrabó solo: su caso se cierra solo; si ya lo había cerrado una persona, se queda como ella lo dejó', async () => {
+      const id = await atorado(await liga())
+      expect(await advanceCardRefund(id, EN_16())).toBe('RECORDED')
+      expect((await casosDe(id))[0]).toMatchObject({
+        resolvedAt: expect.any(Date),
+        resolvedBy: 'SYSTEM',
+        resolutionKind: 'EXPLICADO',
+        dueAt: null,
+      })
+
+      const otro = await atorado(await liga())
+      const deLaPersona = { resolvedAt: new Date('2026-12-25T12:00:00Z'), resolvedBy: 'persona', resolution: 'lo vi en Stripe' }
+      await prisma.moneyAnomaly.updateMany({ where: { stripeEventId: `oocr:STUCK:${otro}` }, data: deLaPersona })
+      expect(await advanceCardRefund(otro, EN_16())).toBe('RECORDED')
+      expect((await casosDe(otro))[0]).toMatchObject(deLaPersona)
+    })
+
+    it('🔴 estaba atorado y Stripe confirma que no salió: también se cierra', async () => {
+      const l = await liga()
+      stripe.rechaza = SIN_ACCESO
+      const { cardRefundId } = await pedir(l)
+      stripe.espias.listRefunds.mockRejectedValueOnce(SIN_ACCESO)
+      await expect(advanceCardRefund(cardRefundId, EN_16())).rejects.toThrow('ya no da acceso')
+      expect((await casosDe(cardRefundId))[0].resolvedAt).toBeNull()
+      stripe.normal()
+      stripe.porFuera(l.pi, 50_000)
+      expect(await advanceCardRefund(cardRefundId, EN_16())).toBe('FAILED')
+      expect((await casosDe(cardRefundId))[0]).toMatchObject({ resolvedAt: expect.any(Date), resolvedBy: 'SYSTEM' })
+    })
+
     it('🔴 se mandó, y nunca se supo qué pasó porque la cuenta ya no da acceso', async () => {
       const l = await liga()
       stripe.rechaza = SIN_ACCESO
@@ -1045,7 +1114,7 @@ describe('Liga de pago — devolver a la tarjeta (integration, real DB)', () => 
         stripe.espias.listRefunds.mockRejectedValueOnce(SIN_ACCESO)
         await expect(advanceCardRefund(cardRefundId, EN_16())).rejects.toThrow('ya no da acceso')
       }
-      await unaSolaVez(l, cardRefundId, SIN_CONFIRMAR)
+      await unaSolaVez(l, cardRefundId, SIN_RESPUESTA)
     })
 
     it('🔴 estaba en camino y la cuenta se desconectó: avisa; mientras sólo le falta saldo o Stripe falla un rato, no', async () => {
