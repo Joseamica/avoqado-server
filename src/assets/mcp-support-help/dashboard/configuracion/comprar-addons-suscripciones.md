@@ -10,7 +10,7 @@ dashboardRoutes:
 roles:
   - OWNER
   - ADMIN
-lastVerified: 2026-11-26
+lastVerified: 2026-12-24
 sourceRepo: avoqado-web-dashboard
 popular: true
 relatedArticles:
@@ -24,6 +24,8 @@ keywords:
   - add-on activo pero no aparece
   - compré reservaciones y no pueden reservar
   - el cobro del add-on no pasa
+  - cuánto cuesta el plan
+  - contratar el plan básico
 ---
 
 ## Antes de empezar
@@ -36,22 +38,29 @@ Para módulos como Reservaciones, no basta con comprar el add-on. También debes
 
 1. Abre **Configuración > Plan y facturación**.
 2. Revisa plan actual, suscripciones activas y métodos de pago.
-3. Identifica el add-on que quieres activar, por ejemplo **Reservaciones**.
-4. Revisa precio, alcance, condiciones y sucursal donde se aplicará.
-5. Confirma la compra solo cuando el responsable del negocio la haya aprobado.
-6. Después de activar, entra al módulo correspondiente para terminar la configuración operativa.
+3. Al final de la pestaña **Plan**, en **Funciones y promociones**, toca **Ver ofertas y funciones** y marca la casilla del add-on que quieres activar, por ejemplo **Reservas y citas**. Puedes marcar hasta 8; los que ya tienes no salen.
+4. Revisa el precio: la lista lo dice más IVA y abajo sale el total, ya con IVA. Si un plan ya trae todo lo que marcaste, te lo dice: puede salirte mejor.
+5. Toca **Revisar cotización** y revisa alcance, condiciones y **Total a pagar hoy**.
+6. Confirma la compra solo cuando el responsable del negocio la haya aprobado: acepta las condiciones, toca **Abrir pago seguro** y paga con tu tarjeta.
+7. Después de activar, entra al módulo correspondiente para terminar la configuración operativa.
 
-## Plan Básico
+## Planes y precios
 
-El precio vigente de tu plan está en «Tu plan», en Facturación (precio, cuánto cuesta, mensualidad). El Plan Básico trae conteo de efectivo en cada corte, servicio de mesas y comandas, pantalla de cocina, reservaciones y citas y lealtad, con usuarios sin tope en una sucursal. Sólo aparece cuando Avoqado lo tiene publicado.
+Los planes que puedes contratar hoy, con su precio, cuántos usuarios permite cada uno y qué funciones trae, están en [avoqado.io/pricing](https://avoqado.io/pricing) y, dentro del Dashboard, en **Configuración > Plan y facturación > Plan**, en la tabla **Planes**. Pueden cambiar con el tiempo: si ya pagas un plan, conservas el precio con el que lo contrataste, y si ya empezaste tu prueba, conservas lo que viste al empezarla.
 
-- **Si lo elegiste en el alta:** tienes una prueba gratis con todo Pro. Al terminar no se cobra nada. Antes y ese día te llega un aviso con **Contratar Básico** y **Contratar Pro**. Se contrata con un clic, con la tarjeta que ya guardaste.
-- **Si no eliges nada:** el negocio pasa a Gratis sin perder datos. Los usuarios arriba del tope de Gratis se pausan; cuando contrates no regresan solos: los vuelves a activar en **Equipo** con **Volver a activarlas**. Puedes contratar el Básico después en **Configuración > Plan y facturación**, en **Tu plan**, con **Contratar Básico**.
-- **Si tienes Pro con descuento:** en el último mes con descuento aparece **¿Prefieres el Básico?** con **Terminar mi Pro al acabar el periodo**. Tu Pro sigue hasta que acaba ese periodo, y ese día contratas el Básico.
+## Dejar de pagar un add-on
+
+En ese mismo lugar, en **Tus contratos**, toca **Cancelar renovación** en el add-on y confirma con **Sí, cancelar la renovación**. Lo sigues usando hasta el día que ya pagaste. Tu plan no se contrata ni se cancela ahí: eso es arriba, en **Tu plan**.
+
+## Cambiar de plan
+
+En la tabla **Planes**, toca **Elegir** en el plan que quieres: antes de pagar ves el total, ya con IVA. Si **Elegir** abre WhatsApp (siempre pasa cuando arriba te sale **Cancelar plan**), ese cambio lo hace contigo una persona del equipo de Avoqado.
+
+Si sólo quieres quedarte con una o dos funciones, en esa misma tabla, bajo Gratis, toca **Pasar a Gratis y conservar funciones**: termina tu plan al confirmarlo y descuenta lo que no usaste. Si queda algo a tu favor, se usa solo en tus siguientes cobros.
 
 ## Problemas frecuentes
 
-Si no ves facturación, tu rol no tiene permiso de billing. Si el add-on aparece activo pero el menú no cambia, recarga el Dashboard y revisa permisos del usuario. Si el cobro no se procesa, valida método de pago y datos de facturación. Si compraste Reservaciones pero el cliente no puede reservar, revisa **Reservaciones > Ajustes** y **Reservas online**.
+Si no ves facturación, tu rol no tiene permiso de billing. Si el add-on aparece activo pero el menú no cambia, recarga el Dashboard y revisa permisos del usuario. Si el cobro no se procesa, valida método de pago y datos de facturación. Si cerraste la ventana antes de pagar, toca otra vez **Ver ofertas y funciones** y luego **Volver a comprobar**: ahí sale **Abrir pago seguro**. Si compraste Reservaciones pero el cliente no puede reservar, revisa **Reservaciones > Ajustes** y **Reservas online**.
 
 ## Después de activar un add-on
 
