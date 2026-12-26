@@ -592,20 +592,21 @@ export async function createReservation(
       // sentar de más; la cita que nace ya pagada, que tiene su lugar desde que la clienta aceptó aunque el DUEÑO haya apagado el servicio
       // mientras pagaba; ni la reserva simulada del Live Demo.
       const noSeTopa = nacePagada || context.skipCustomerApprovalGate
-      if (esDelCliente && !noSeTopa && (await esDeMesa(tx, venueId, bookedProductIds))) {
-        const { type, timezone } = await tx.venue.findUniqueOrThrow({ where: { id: venueId }, select: { type: true, timezone: true } })
-        if (recibeMesas(type)) {
-          await lockAppointmentVenue(tx, venueId)
-          if (!(await mesaEnLinea(tx, { id: venueId, type }, settings))) {
-            throw new BadRequestError(
-              'Este negocio no recibe reservas de mesa en línea por ahora. Llámale para reservar.',
-              'SIN_RESERVA_DE_MESA',
-            )
-          }
-          const salon = await leerSalon(tx, { venueId, timezone, fecha: data.startsAt })
-          const nueva = { inicio: data.startsAt.getTime(), fin: blockedEndsAt.getTime(), personas: requestedPartySize }
-          if (!quedaLugar(salon, settings.scheduling.pacingMaxPerSlot, nueva)) throw sinMesa()
+      const negocio =
+        esDelCliente && !noSeTopa
+          ? await tx.venue.findUnique({ where: { id: venueId }, select: { id: true, type: true, timezone: true } })
+          : null
+      if (negocio && recibeMesas(negocio.type) && (await esDeMesa(tx, venueId, bookedProductIds))) {
+        await lockAppointmentVenue(tx, venueId)
+        if (!(await mesaEnLinea(tx, negocio, settings))) {
+          throw new BadRequestError(
+            'Este negocio no recibe reservas de mesa en línea por ahora. Llámale para reservar.',
+            'SIN_RESERVA_DE_MESA',
+          )
         }
+        const salon = await leerSalon(tx, { venueId, timezone: negocio.timezone, fecha: data.startsAt })
+        const nueva = { inicio: data.startsAt.getTime(), fin: blockedEndsAt.getTime(), personas: requestedPartySize }
+        if (!quedaLugar(salon, settings.scheduling.pacingMaxPerSlot, nueva)) throw sinMesa()
       }
 
       if (isAppointment) {
