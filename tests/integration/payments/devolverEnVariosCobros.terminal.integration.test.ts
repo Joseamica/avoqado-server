@@ -283,7 +283,7 @@ describe('lo que no sirve para cubrir', () => {
     expect(await devoluciones(orderId)).toHaveLength(2)
   })
 
-  it('🔴 no cuenta la que devolvió productos, la que reabrió la cuenta, la de un cambio ni la de otra cuenta', async () => {
+  it('🔴 no cuenta la que devolvió productos (un Cambio siempre los trae), la que reabrió la cuenta ni la de otra cuenta', async () => {
     m = await crearMundoComisiones('terminal-no-sirven')
     const { orderId, pagos, ids } = await cuenta([800, 100], [{ monto: 400 }, { monto: 500, ...TARJETA }])
     const deTerminal = await enLaTerminal(pagos[1], 500)
@@ -296,8 +296,6 @@ describe('lo que no sirve para cubrir', () => {
     expect((await ver(pagos[0], [ids[0]])).terminalCards).toHaveLength(1)
 
     await conDatos({ refundedItems: [{ orderItemId: ids[1], quantity: 1, amountCents: 10000 }] })
-    expect((await ver(pagos[0], [ids[0]])).terminalCards).toEqual([])
-    await conDatos({ exchangeId: 'cambio' })
     expect((await ver(pagos[0], [ids[0]])).terminalCards).toEqual([])
     await conDatos({})
     await prisma.payment.update({ where: { id: deTerminal }, data: { reopenedAmount: 500 } })

@@ -134,9 +134,9 @@ async function comoAporta(
 function devueltoEnLaTerminal(c: CobroBloqueado, usadas: Set<string>): TarjetaDeLaTerminal[] {
   if (!seDevuelveEnTerminal(c.original) || c.unclassifiedPriorRefundCents > 0) return []
   return c.existingRefunds.flatMap(fila => {
-    const datos = (fila.processorData ?? {}) as { refundedItems?: unknown[]; exchangeId?: string; dePaquete?: string }
+    const datos = (fila.processorData ?? {}) as { refundedItems?: unknown[]; dePaquete?: string }
     const saleCents = Math.abs(aCentavos(fila.amount))
-    const deOtraCosa = !!datos.refundedItems?.length || !!datos.exchangeId || !!datos.dePaquete || Number(fila.reopenedAmount ?? 0) > 0
+    const deOtraCosa = !!datos.refundedItems?.length || !!datos.dePaquete || Number(fila.reopenedAmount ?? 0) > 0
     if (fila.status !== 'COMPLETED' || saleCents === 0 || usadas.has(fila.id) || deOtraCosa) return []
     return [
       {
