@@ -764,7 +764,7 @@ describe('D679 · reglas del Ilimitado (integración, base real)', () => {
       await prisma.reservation.update({ where: { id: vieja.id }, data: { startsAt: yaEmpezo } })
       await prisma.creditPackPurchase.update({ where: { id: purchaseId }, data: { expiresAt: new Date(Date.now() - H / 2) } })
 
-      await expect(cambiar(vieja.id, await clase(14))).rejects.toMatchObject({ message: 'Los creditos han expirado' })
+      await expect(cambiar(vieja.id, await clase(14))).rejects.toMatchObject({ message: 'Los créditos han expirado' })
 
       expect(await fila(vieja.id)).toMatchObject({ status: 'CONFIRMED', changedToReservationId: null })
       expect(await saldo(balanceId)).toBe(4)
@@ -852,7 +852,7 @@ describe('D679 · reglas del Ilimitado (integración, base real)', () => {
       await prisma.reservation.update({ where: { id: vieja.id }, data: { customerId: otraFicha.id } })
       await prisma.creditPackPurchase.update({ where: { id: purchaseId }, data: { expiresAt: new Date(Date.now() - H / 2) } })
 
-      await expect(cambiar(vieja.id, await clase(14))).rejects.toMatchObject({ message: 'Los creditos han expirado' })
+      await expect(cambiar(vieja.id, await clase(14))).rejects.toMatchObject({ message: 'Los créditos han expirado' })
 
       expect(await fila(vieja.id)).toMatchObject({ status: 'CONFIRMED', changedToReservationId: null })
       expect(await saldo(balanceId)).toBe(4)
@@ -1008,7 +1008,7 @@ describe('D679 · reglas del Ilimitado (integración, base real)', () => {
       const { balanceId } = await comprar({ productId: masaje, unlimited: false, cantidad: 1 })
       const res = await reservarCita(160, { creditItemBalanceIds: [balanceId], partySize: 2 })
       expect(res.status).toBe(400)
-      expect(res.body.message).toBe('No tienes suficientes creditos. Disponibles: 1, necesarios: 2.')
+      expect(res.body.message).toBe('No tienes suficientes créditos. Disponibles: 1, necesarios: 2.')
       expect(await prisma.reservation.count({ where: { venueId: venue!.id, startsAt: enPunto(160) } })).toBe(0)
       expect(await saldo(balanceId)).toBe(1)
     })

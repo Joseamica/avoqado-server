@@ -49,7 +49,7 @@ function notEditableReason(entry: FeatureCatalogEntry): ListPriceRow['notEditabl
   return null
 }
 
-/** Every product of the «Precios» screen: the 47 catalog entries, then both plans (their price is phase 2). */
+/** Every product of the «Precios» screen: the 48 catalog entries, then both plans (their price is phase 2). */
 const PRODUCTS: readonly ProductRow[] = [
   ...FEATURE_CATALOG.map(entry => ({
     productKey: `FEATURE:${entry.featureCode ?? entry.id}`,

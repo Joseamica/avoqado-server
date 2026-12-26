@@ -302,6 +302,10 @@ async function completarCartilla(
           select: { id: true },
         })
 
+  // hz:39ee10e9:D2: el «ya no aceptar premios» que el dueño puso sin el plan era por los de antes: un premio nuevo lo quita, para que no
+  // esconda éste si vuelve a perder el plan. Casi nunca está puesto y entonces no toca la fila.
+  await tx.loyaltyConfig.updateMany({ where: { venueId, earnedRewardsOff: true }, data: { earnedRewardsOff: false } })
+
   // 🔴 Y la siguiente cartilla arranca AQUÍ, no al canjear el premio (hallazgo C7), con la regla de HOY. Su número sale de la
   // ÚLTIMA cartilla, no de ésta (D1, Codex r1 #1): una devolución puede reabrir una cartilla vieja cuando ya existen otras
   // llenas después de ella, y «ésta + 1» chocaría con `[customerId, venueId, cycle]`.

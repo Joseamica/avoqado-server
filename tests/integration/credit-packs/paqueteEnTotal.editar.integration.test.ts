@@ -33,8 +33,8 @@ const EN_EL_PANEL = {
   message: 'Este paquete sirve para varias clases o citas: cámbialo en el panel actualizado.',
 }
 const conTexto = (message: string) => ({ statusCode: 400, message })
-const REPETIDA = conTexto('No se puede incluir el mismo producto mas de una vez en un paquete')
-const NO_EXISTE = conTexto('Uno o mas productos no existen o no estan activos en esta sucursal')
+const REPETIDA = conTexto('No se puede incluir el mismo producto más de una vez en un paquete')
+const NO_EXISTE = conTexto('Uno o más productos no existen o no están activos en esta sucursal')
 const TOPE = conTexto('Un paquete para varias clases o citas puede incluir hasta 100 en total.')
 
 describe('D5 · la DUEÑA crea y edita un paquete con un total para varias clases (integración, base real)', () => {

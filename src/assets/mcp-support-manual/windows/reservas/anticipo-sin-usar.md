@@ -1,6 +1,6 @@
 ---
 title: Contestar «¿Qué pasó en la caja?» por un anticipo sin usar en el POS Windows
-description: El cliente pagó su anticipo y no se ha descontado: di en su cita si falta cobrarle, si ya le cobraste o si no vino.
+description: El cliente ya pagó en línea y no se ha descontado: di en su cita si falta cobrarle, si ya le cobraste o si no vino.
 product: windows
 category: reservas
 task: anticipo-sin-usar
@@ -16,6 +16,7 @@ sourceRef: 7d6ae5220613c443e2a39336672e5baa336ab036
 deviceTested: 2026-12-25
 keywords:
   - anticipo sin usar
+  - depósito de la reserva sin usar
   - qué pasó en la caja
   - me pagó el anticipo y no se descontó
   - le cobré completo y ya había dado anticipo
@@ -36,7 +37,7 @@ keywords:
 
 ## Antes de empezar
 
-Desde la versión 2.25.88, la pregunta sale en la cita, desde ese día, cuando el cliente ya pagó el anticipo que le pidió tu equipo y todavía no se descuenta de una cuenta. Contesta quien tiene permiso para editar reservaciones; *Le cobramos todo* pide además permiso para cancelarlas.
+Desde la versión 2.25.88, la pregunta sale en la cita, desde ese día, cuando el cliente ya pagó en línea (el anticipo que le pidió tu equipo o el depósito de su reserva: la caja le dice «anticipo» a los dos) y todavía no se descuenta de una cuenta. Contesta quien tiene permiso para editar reservaciones; *Le cobramos todo* pide además permiso para cancelarlas.
 
 ## Pasos
 
@@ -44,7 +45,7 @@ Desde la versión 2.25.88, la pregunta sale en la cita, desde ese día, cuando e
 2. Si ya llegó y falta cobrarle, toca *Todavía no le cobramos*: se marca su llegada y su cuenta sale con el anticipo descontado. Cóbrala ahí mismo con *Cobrar $…*; si está en una mesa, en *Mesas*.
 3. Si en la caja ya le restaste el anticipo, toca *Le cobramos sólo lo que faltaba*: se marca su llegada y no se cobra ni se devuelve nada.
 4. Si en la caja pagó la cuenta completa, toca *Le cobramos todo* y confírmalo: su anticipo se le regresa a su tarjeta.
-5. Si no llegó, toca *No vino* y confírmalo: la cita queda en *No se presentó*.
+5. Si no llegó, toca *No vino* y confírmalo: la cita queda en *No se presentó*. Si se le devuelve o se lo queda el negocio, lo contesta un gerente en el panel.
 
 ## Problemas frecuentes
 
@@ -55,7 +56,7 @@ Desde la versión 2.25.88, la pregunta sale en la cita, desde ese día, cuando e
 - Si dice «Su llegada quedó marcada, pero no se abrió su cuenta…», vuelve a tocar *Todavía no le cobramos*.
 - Si dice «Ya contestaron…», otra persona contestó antes y tu respuesta no cambió nada.
 - *Contesté mal*: si sale *Deshacer llegada*, tócalo y la pregunta regresa. Si marcaste *No vino* y sí llegó, toca *Sí llegó*. Una devolución ya no se deshace.
-- *¿Ya se le regresó?* Abajo, en *Anticipo*, mira el *Estado*: «Devolución en proceso», «Devuelto» o «Ya se descontó en la caja». Si no vino y el negocio se queda con el anticipo, dice «Retenido». Si dice «El banco rechazó la devolución. Avoqado ya lo está revisando: no le digas que ya la tiene», espera: no hace falta contestar otra vez.
+- *¿Ya se le regresó?* Abajo, en *Anticipo*, mira el *Estado*: «Devolución en proceso», «Devuelto» o «Ya se descontó en la caja». «Retenido» es que se lo quedó el negocio. Si abajo dice *Depósito*, míralo mejor en el panel: aquí puede seguir en «Pagado». Si dice «El banco rechazó la devolución. Avoqado ya lo está revisando: no le digas que ya la tiene», espera: no hace falta contestar otra vez.
 - Si está pagando su anticipo con la cita abierta en tu pantalla, la pregunta sale sola en menos de un minuto. El anticipo no se pide desde la caja.
 
 ## Sin internet

@@ -110,13 +110,13 @@ export async function createCoupon(req: Request, res: Response) {
     if (!/^[A-Z0-9\-_]+$/.test(normalizedCode)) {
       return res.status(400).json({
         success: false,
-        message: 'El codigo solo puede contener letras, numeros, guiones y guiones bajos',
+        message: 'El código solo puede contener letras, números, guiones y guiones bajos',
       })
     }
     if (normalizedCode.length < 3 || normalizedCode.length > 30) {
       return res.status(400).json({
         success: false,
-        message: 'El codigo debe tener entre 3 y 30 caracteres',
+        message: 'El código debe tener entre 3 y 30 caracteres',
       })
     }
 
@@ -127,7 +127,7 @@ export async function createCoupon(req: Request, res: Response) {
     if (existingCode) {
       return res.status(400).json({
         success: false,
-        message: `El codigo "${normalizedCode}" ya existe`,
+        message: `El código "${normalizedCode}" ya existe`,
       })
     }
 
@@ -173,7 +173,7 @@ export async function createCoupon(req: Request, res: Response) {
     })
   } catch (error) {
     logger.error('Error creating coupon (mobile)', { error })
-    return res.status(500).json({ success: false, message: 'Error al crear cupon' })
+    return res.status(500).json({ success: false, message: 'Error al crear cupón' })
   }
 }
 
@@ -195,7 +195,7 @@ export async function updateCoupon(req: Request, res: Response) {
       where: { id: couponId, discount: { venueId } },
     })
     if (!existing) {
-      return res.status(404).json({ success: false, message: 'Cupon no encontrado' })
+      return res.status(404).json({ success: false, message: 'Cupón no encontrado' })
     }
 
     const { code, maxUses, maxUsesPerCustomer, minPurchaseAmount, validFrom, validUntil, active } = req.body
@@ -211,13 +211,13 @@ export async function updateCoupon(req: Request, res: Response) {
       if (!/^[A-Z0-9\-_]+$/.test(normalizedCode!)) {
         return res.status(400).json({
           success: false,
-          message: 'El codigo solo puede contener letras, numeros, guiones y guiones bajos',
+          message: 'El código solo puede contener letras, números, guiones y guiones bajos',
         })
       }
       if (normalizedCode!.length < 3 || normalizedCode!.length > 30) {
         return res.status(400).json({
           success: false,
-          message: 'El codigo debe tener entre 3 y 30 caracteres',
+          message: 'El código debe tener entre 3 y 30 caracteres',
         })
       }
 
@@ -229,7 +229,7 @@ export async function updateCoupon(req: Request, res: Response) {
         if (existingCode) {
           return res.status(400).json({
             success: false,
-            message: `El codigo "${normalizedCode}" ya existe`,
+            message: `El código "${normalizedCode}" ya existe`,
           })
         }
       }
@@ -278,7 +278,7 @@ export async function updateCoupon(req: Request, res: Response) {
   } catch (error) {
     if (esCambioCruzado(error)) return res.status(409).json({ success: false, message: CAMBIO_CRUZADO })
     logger.error('Error updating coupon (mobile)', { error })
-    return res.status(500).json({ success: false, message: 'Error al actualizar cupon' })
+    return res.status(500).json({ success: false, message: 'Error al actualizar cupón' })
   }
 }
 
@@ -300,7 +300,7 @@ export async function deleteCoupon(req: Request, res: Response) {
       where: { id: couponId, discount: { venueId } },
     })
     if (!existing) {
-      return res.status(404).json({ success: false, message: 'Cupon no encontrado' })
+      return res.status(404).json({ success: false, message: 'Cupón no encontrado' })
     }
 
     await withDeadlockRetry(
@@ -316,7 +316,7 @@ export async function deleteCoupon(req: Request, res: Response) {
     return res.json({ success: true, data: { id: couponId } })
   } catch (error) {
     logger.error('Error deleting coupon (mobile)', { error })
-    return res.status(500).json({ success: false, message: 'Error al eliminar cupon' })
+    return res.status(500).json({ success: false, message: 'Error al eliminar cupón' })
   }
 }
 
@@ -361,6 +361,6 @@ export async function validateCoupon(req: Request, res: Response) {
     return res.json({ success: true, data: { valid: true, coupon: validation.coupon } })
   } catch (error) {
     logger.error('Error validating coupon (mobile)', { error })
-    return res.status(500).json({ success: false, message: 'Error al validar cupon' })
+    return res.status(500).json({ success: false, message: 'Error al validar cupón' })
   }
 }

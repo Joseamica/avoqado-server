@@ -58,10 +58,19 @@ export interface CorreoDeLaOrden {
   correo: string | null
   puedeMandar: boolean
   motivo: string | null
+  /** El motivo como clave, para que el panel lo diga en su idioma (hz:bac16d16:D1). */
+  motivoClave: MotivoSinCorreo | null
   revision: number
   ultimo: Intento | null
   pudoLlegar: Intento | null
+  /** El último acaba de salir y todavía no se sabe cómo termina: «Crear Orden» del panel lo manda por detrás (hz:bac16d16:D1). */
+  enCamino: boolean
+  /** Conviene volver a leer en segundos: va en camino, o la orden se acaba de guardar y su correo todavía ni se anota. */
+  porSaberse: boolean
 }
+
+/** Resend contesta en segundos: pasado esto, «en duda» ya no es «va en camino». */
+const EN_CAMINO_MS = 30_000
 
 const estadoDe = (envio: PurchaseOrderEmail): EstadoDelCorreo =>
   envio.status === PurchaseOrderEmailStatus.SENT ? 'ENVIADO' : envio.status === PurchaseOrderEmailStatus.FAILED ? 'NO_SALIO' : 'EN_DUDA'
@@ -69,7 +78,9 @@ const estadoDe = (envio: PurchaseOrderEmail): EstadoDelCorreo =>
 const intento = (envio: PurchaseOrderEmail | null): Intento | null =>
   envio && { estado: estadoDe(envio), correo: envio.to, fecha: envio.changedAt.toISOString() }
 
-export async function correoDeLaOrden(po: OrdenQueSeRevisa): Promise<CorreoDeLaOrden> {
+const hacePoco = (fecha: Date) => Date.now() - fecha.getTime() < EN_CAMINO_MS
+
+export async function correoDeLaOrden(po: OrdenQueSeRevisa & { updatedAt: Date }): Promise<CorreoDeLaOrden> {
   const motivo = await motivoSinCorreo(prisma, po)
   // Una sola foto: la revisión que se regresa al mandar es la de ESTOS envíos.
   const [ultimo, salio, enDuda, { _max }] = await prisma.$transaction(
@@ -89,13 +100,17 @@ export async function correoDeLaOrden(po: OrdenQueSeRevisa): Promise<CorreoDeLaO
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
   )
+  const enCamino = ultimo?.status === PurchaseOrderEmailStatus.SENDING && hacePoco(ultimo.changedAt)
   return {
     correo: po.supplier.email?.trim() || null,
     puedeMandar: motivo === null,
     motivo: motivo && textoSinCorreo[motivo],
+    motivoClave: motivo,
     revision: _max.revision ?? 0,
     ultimo: intento(ultimo),
     pudoLlegar: intento(salio ?? enDuda),
+    enCamino,
+    porSaberse: enCamino || (!ultimo && !motivo && hacePoco(po.updatedAt)),
   }
 }
 
@@ -104,6 +119,8 @@ export interface ResultadoDelCorreo {
   estado: EstadoDelCorreo
   correo: string
   mensaje?: string
+  /** Esta petición no mandó nada: es cómo terminó un envío de antes. El panel lo dice así, sin deducir si sigue vigente (hz:bac16d16:D1). */
+  yaEstaba?: true
   correoAlProveedor: CorreoDeLaOrden
 }
 
@@ -165,7 +182,7 @@ export async function mandarCorreoDeLaOrden(
           )
     return { po, envio, sealedRequest: pedidoSellado(datos) }
   })
-  if (!sealedRequest) return respuesta(po, envio)
+  if (!sealedRequest) return respuesta(po, envio, true)
 
   const result = await conNegocio(venueId, () =>
     emailService.sendEmailWithResult({
@@ -206,12 +223,17 @@ export async function mandarCorreoDeLaOrden(
   return respuesta(po, terminado)
 }
 
-async function respuesta(po: OrdenQueSeRevisa, envio: PurchaseOrderEmail): Promise<ResultadoDelCorreo> {
+async function respuesta(
+  po: Parameters<typeof correoDeLaOrden>[0],
+  envio: PurchaseOrderEmail,
+  yaEstaba?: true,
+): Promise<ResultadoDelCorreo> {
   const estado = estadoDe(envio)
   return {
     estado,
     correo: envio.to,
     ...(estado !== 'ENVIADO' && { mensaje: estado === 'EN_DUDA' ? MENSAJE_EN_DUDA : mensajeNoSalio(envio.failureReason) }),
+    ...(yaEstaba && { yaEstaba }),
     correoAlProveedor: await correoDeLaOrden(po),
   }
 }

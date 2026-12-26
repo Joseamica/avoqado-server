@@ -364,7 +364,7 @@ export async function assignTable(
 
     // Reserved tables can only be opened through reservation check-in flow
     if (table.status === TableStatus.RESERVED) {
-      throw new BadRequestError('Mesa reservada para una reservacion proxima')
+      throw new BadRequestError('Mesa reservada para una reservación próxima')
     }
 
     // D51: con la hora de la apertura sin red, sólo se adopta lo que ya estaba en la mesa (sin ella, cualquiera, como hoy). Que la
@@ -950,6 +950,20 @@ export async function releaseTableIfSettled(venueId: string, tableId: string): P
   }
 
   return true
+}
+
+/** Las mesas de cuentas liquidadas desde el panel, después del commit: un fallo aquí nunca desmiente el pago. */
+export async function liberarMesasLiquidadas(venueId: string, tableIds: string[]): Promise<void> {
+  for (const tableId of new Set(tableIds)) {
+    try {
+      await releaseTableIfSettled(venueId, tableId)
+    } catch (error) {
+      logger.error('⚠️ No se pudo liberar la mesa tras liquidar la cuenta (el pago NO se ve afectado)', {
+        tableId,
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
+  }
 }
 
 /**

@@ -660,7 +660,7 @@ export async function getV2SetupDataForCompletion(organizationId: string) {
   const progress = await getOnboardingProgress(organizationId)
 
   if (!progress) {
-    throw new Error('No se encontro el progreso de onboarding')
+    throw new Error('No se encontró el progreso de onboarding')
   }
 
   if (progress.wizardVersion !== 2) {

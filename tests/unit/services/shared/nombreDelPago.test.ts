@@ -71,6 +71,13 @@ describe('conNombreDelCobro', () => {
     expect(await nombrar(base(null))).toBeNull()
   })
 
+  it('🔴 una cartera digital no estrena nombre en el POS: hereda de dónde vino, y sigue sin nombre como su cobro (Codex r2 #1)', async () => {
+    const db = base({ tenderLabel: null, externalSource: 'RAPPI', formaDePago: null })
+    const [r] = await conNombreDelCobro(db as never, 'venue_1', [{ ...reembolso, method: 'DIGITAL_WALLET' }])
+    expect(r).toMatchObject({ tenderLabel: null, externalSource: 'RAPPI' })
+    expect(nombreDelPago(r)).toBeNull()
+  })
+
   it.each([
     ['un cobro', { type: 'REGULAR' }],
     ['lo devuelto en efectivo', { method: 'CASH' }],

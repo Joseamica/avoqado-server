@@ -126,6 +126,25 @@ describe('get_inventory_movements — merge + who/when', () => {
     expect(out.adjustmentCount).toBe(1)
     expect(out.netAdjustmentQuantity).toBe(-8)
   })
+
+  it('una corrección de costo (cantidad 0) sale en la lista y no cuenta como ajuste a mano (hz:77bc0e80:D41, código r8 #1)', async () => {
+    mockRawFindMany.mockResolvedValue([
+      {
+        type: 'ADJUSTMENT',
+        quantity: dec(0),
+        unit: 'KILOGRAM',
+        previousStock: dec(3),
+        newStock: dec(3),
+        reason: 'Corrección de costo: lo que había valía $16.00 y ahora vale $10.00',
+        reference: null,
+        createdBy: 'staff-9',
+        createdAt: new Date('2026-06-15T10:00:00Z'),
+        rawMaterial: { name: 'Harina', sku: 'HAR-1' },
+      },
+    ])
+    const out = parse(await call('get_inventory_movements', { venueId: 'v1' }))
+    expect([out.count, out.adjustmentCount, out.netAdjustmentQuantity]).toEqual([1, 0, 0])
+  })
 })
 
 describe('get_inventory_movements — type union routes per source', () => {

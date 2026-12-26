@@ -578,7 +578,7 @@ export async function updateKdsOrderStatus(venueId: string, orderId: string, new
   const upperStatus = newStatus.toUpperCase()
 
   if (!VALID_STATUSES.includes(upperStatus)) {
-    throw new BadRequestError(`Estado invalido: ${newStatus}. Valores: ${VALID_STATUSES.join(', ')}`)
+    throw new BadRequestError(`Estado inválido: ${newStatus}. Valores: ${VALID_STATUSES.join(', ')}`)
   }
 
   const existing = await prisma.kdsOrder.findFirst({

@@ -258,7 +258,7 @@ describe('D1 · anticipo de clases y mesas (integration, real DB)', () => {
 
     await expect(
       createClassReservation(venueId!, { classSessionId: clase.id, guestName: 'Eva', guestPhone: '5512345678' }, {}, true),
-    ).rejects.toMatchObject({ message: 'El monto es menor al minimo permitido por Stripe' })
+    ).rejects.toMatchObject({ message: 'El monto es menor al mínimo permitido por Stripe' })
 
     expect(await prisma.reservation.count({ where: { classSessionId: clase.id } })).toBe(0)
   })

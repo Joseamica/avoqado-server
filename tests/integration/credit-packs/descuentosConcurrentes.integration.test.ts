@@ -128,7 +128,7 @@ describe('Descuentos de clases a la vez y devolución de un «No asistió» (int
     expect(r.filter(x => x.status === 'fulfilled')).toHaveLength(1)
     const rechazos = r.filter((x): x is PromiseRejectedResult => x.status === 'rejected')
     expect(rechazos).toHaveLength(1)
-    expect(rechazos[0].reason.message).toBe('No hay creditos disponibles para canjear')
+    expect(rechazos[0].reason.message).toBe('No hay créditos disponibles para canjear')
     expect(await saldo(balanceId)).toBe(0)
     expect(await prisma.creditTransaction.count({ where: { creditItemBalanceId: balanceId, type: 'REDEEM' } })).toBe(1)
   })
@@ -146,7 +146,7 @@ describe('Descuentos de clases a la vez y devolución de un «No asistió» (int
       expect(r.filter(x => x.status === 'fulfilled')).toHaveLength(1)
       const rechazos = r.filter((x): x is PromiseRejectedResult => x.status === 'rejected')
       expect(rechazos).toHaveLength(1)
-      expect(['No hay creditos disponibles para canjear', 'El ajuste dejaria el balance en -1, no se permite balance negativo']).toContain(
+      expect(['No hay créditos disponibles para canjear', 'El ajuste dejaria el balance en -1, no se permite balance negativo']).toContain(
         rechazos[0].reason.message,
       )
       expect(await saldo(balanceId)).toBe(0)

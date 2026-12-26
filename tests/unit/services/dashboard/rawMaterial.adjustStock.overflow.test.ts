@@ -38,6 +38,7 @@ jest.mock('@/utils/prismaClient', () => ({
   default: {
     rawMaterial: { findFirst: jest.fn(), findUnique: jest.fn(), update: jest.fn(), create: jest.fn() },
     rawMaterialMovement: { create: jest.fn() },
+    activityLog: { create: jest.fn() },
     stockBatch: { create: jest.fn(), findFirst: jest.fn() },
     lowStockAlert: { findFirst: jest.fn(), create: jest.fn() },
     $transaction: jest.fn(),
@@ -159,7 +160,10 @@ describe('adjustStock — adición válida es atómica', () => {
         data: expect.objectContaining({ batchNumber: 'BATCH-20260723-002', rawMaterialId: RM_ID, quantity: 100_000 }),
       }),
     )
-    expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'STOCK_ADJUSTED', entityId: RM_ID }))
+    // El ajuste sí se anota en su transacción: «¿Es otro?» compara contra ese renglón (`esOtroAjuste.ts`).
+    expect(prisma.activityLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ action: 'STOCK_ADJUSTED', entityId: RM_ID, data: expect.objectContaining({ manualAdjustment: true }) }),
+    })
   })
 })
 

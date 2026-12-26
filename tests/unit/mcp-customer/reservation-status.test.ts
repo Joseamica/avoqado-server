@@ -63,7 +63,7 @@ describe('set_reservation_status dispatch', () => {
   // hz:00e03653:D9: quien pide el cambio es la persona de la conexión; con 'SYSTEM' la Bitácora la borraba.
   it('cancel_reservation firma la persona de la conexión', async () => {
     await handlers.get('cancel_reservation')!({ venueId: 'v1', confirmationCode: 'RES-1', reason: 'Lo pidió', confirm: true }, {})
-    expect(mockCancel).toHaveBeenCalledWith('v1', 'r1', 's1', 'Lo pidió')
+    expect(mockCancel).toHaveBeenCalledWith('v1', 'r1', 's1', 'Lo pidió', { deposit: undefined })
   })
   it("'confirmed' → confirmReservation(venueId, id, staff de la conexión)", async () => {
     await call('confirmed')
@@ -88,7 +88,7 @@ describe('set_reservation_status dispatch', () => {
   })
   it("'no_show' → markNoShow con el staff de la conexión (manual), no 'SYSTEM'", async () => {
     await call('no_show')
-    expect(mockNoShow).toHaveBeenCalledWith('v1', 'r1', 's1')
+    expect(mockNoShow).toHaveBeenCalledWith('v1', 'r1', 's1', { deposit: undefined })
     expect(mockNoShow).not.toHaveBeenCalledWith('v1', 'r1', 'SYSTEM')
   })
   it('audits RESERVATION_<STATUS> with from/to + source=customer-mcp, attributed to the staff', async () => {

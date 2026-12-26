@@ -143,13 +143,14 @@ export async function userHasVenueAccess(staffId: string, venueId: string): Prom
  * de negocios del dashboard (`auth.dashboard.controller`):
  *   - `StaffOrganization.role = OWNER` ACTIVA en esa organización, o
  *   - cuentas viejas: una sucursal PROPIA y activa con rol OWNER dentro de esa organización.
+ * En las dos, quien ya se fue (`leftAt`) no es dueño aunque su membresía siga activa, como en `/auth/status` y en el MCP.
  */
 export async function esDuenoDeLaOrganizacion(staffId: string, organizationId: string): Promise<boolean> {
   const membresia = await prisma.staffOrganization.findUnique({
     where: { staffId_organizationId: { staffId, organizationId } },
-    select: { isActive: true, role: true },
+    select: { isActive: true, role: true, leftAt: true },
   })
-  if (!membresia?.isActive) return false
+  if (!membresia?.isActive || membresia.leftAt) return false
   if (membresia.role === 'OWNER') return true
 
   const sucursalPropia = await prisma.staffVenue.findFirst({

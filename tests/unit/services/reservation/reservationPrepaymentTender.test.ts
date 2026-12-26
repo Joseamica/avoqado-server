@@ -225,7 +225,7 @@ describe('reservationPrepaymentTender: el medio de sistema «Pagado en línea» 
           code: 'EXCHANGE_SETTLEMENT_UNAVAILABLE',
           statusCode: 422,
           details: { reason: 'RESERVATION_PREPAYMENT_ROOT' },
-          message: expect.stringMatching(/deshaz la llegada/),
+          message: expect.stringMatching(/con «Devolver depósito»/),
         },
       })
       // hz:0e9fdf20:D1: el que pidió el personal sí se devuelve desde la cita, sin deshacer nada.

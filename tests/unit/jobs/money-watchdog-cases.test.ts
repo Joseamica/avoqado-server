@@ -167,7 +167,7 @@ function responder(r: {
     if (sql.includes('SET "escalatedAt"') && sql.includes('RETURNING')) return valor(r.escaladoDelPaquete)
     if (sql.includes('FOR UPDATE OF m SKIP LOCKED')) return valor(r.vencidos)
     if (sql.includes("'sucursal-sin-ventas:'")) return valor(r.sucursal)
-    if (sql.includes('res."depositRequestedAt" IS NOT NULL')) return valor([])
+    if (sql.includes('anticipo.aplicado < res."depositAmount"')) return valor([])
     if (sql.includes('JOIN "Reservation" res')) return valor(r.anticipos)
     if (sql.includes('FROM "DepositoRecibido" d')) return valor(r.abonos)
     if (sql.includes('FROM "OnlineOrder" oo')) return valor(r.sinLlegada)
@@ -836,7 +836,7 @@ describe('detector de tarjetas tardías (hz:cf0cb7d8:D2)', () => {
     )
     // El de los anticipos sin respuesta no abre lo que éste ya abrió: tiene que correr después (hz:0e9fdf20:D1).
     expect(orden.findIndex(q => q.includes('JOIN "Reservation" res') && q.includes('"depositPaidAt"'))).toBeLessThan(
-      orden.findIndex(q => q.includes('res."depositRequestedAt" IS NOT NULL')),
+      orden.findIndex(q => q.includes('anticipo.aplicado < res."depositAmount"')),
     )
     expect(db.$executeRawUnsafe).toHaveBeenCalledWith(`SET LOCAL statement_timeout = ${LIMITE_DE_ANTICIPOS_SIN_APLICAR_MS}`)
   })
