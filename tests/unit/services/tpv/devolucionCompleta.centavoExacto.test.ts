@@ -110,11 +110,12 @@ describe('cuentas con un abono devuelto que se volvió a deber', () => {
   })
 })
 
-// En un «Cambio» el cliente entrega piezas concretas: si nada se había devuelto antes, las demás se las quedó, valgan lo que valgan.
+// En un «Cambio» el cliente entrega piezas concretas: sin devoluciones antes, el centavo que falta puede ser otra pieza que se quedó.
 it.each([
-  [[150.01], 150.01, false],
-  [[50, 100.01], 100.01, true],
-])('«Cambio» con devoluciones %j: ¿regresa también lo que no entregó en este cambio? %s', async (devoluciones, estaVez, regresa) => {
-  venta(150.02, 150.01, devoluciones as number[])
-  await expect(quedaTodaDevueltaEnTx(mock, 'venue-1', 'order-1', estaVez as number, { esCambio: true })).resolves.toBe(regresa)
+  { cobrado: 150.01, devoluciones: [150.01], estaVez: 150.01, regresa: false },
+  { cobrado: 150.02, devoluciones: [150.02], estaVez: 150.02, regresa: true },
+  { cobrado: 150.01, devoluciones: [50, 100.01], estaVez: 100.01, regresa: true },
+])('«Cambio» de una venta de $150.02: %j', async ({ cobrado, devoluciones, estaVez, regresa }) => {
+  venta(150.02, cobrado, devoluciones)
+  await expect(quedaTodaDevueltaEnTx(mock, 'venue-1', 'order-1', estaVez, { esCambio: true })).resolves.toBe(regresa)
 })

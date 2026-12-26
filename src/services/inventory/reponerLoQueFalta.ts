@@ -147,8 +147,8 @@ export async function faltaPorReponerEnTx(db: Db, venueId: string, orderId: stri
  * ¿Con esta devolución la venta queda toda devuelta? La misma suma de siempre (`crossedFullRefundThreshold` de la terminal), leída
  * dentro de la transacción y bajo el candado de la orden: lo devuelto de VENTA contra la mercancía (total sin propina).
  *
- * `esCambio`: el cliente entrega piezas concretas. Si antes de este cambio no se había devuelto nada, las demás se las quedó, aunque el
- * dinero ya cuadre (una pieza de $0.00 o de $0.01).
+ * `esCambio`: el cliente entrega piezas concretas. Si antes de este cambio no se había devuelto nada, el centavo que falta no se perdona:
+ * puede ser el precio de otra pieza que se quedó.
  */
 export async function quedaTodaDevueltaEnTx(
   db: Pick<Prisma.TransactionClient, 'order' | 'payment'>,
@@ -173,7 +173,7 @@ export async function quedaTodaDevueltaEnTx(
   if (diferenciaEnCentavos(mercancia, 0) <= 0) return false
   const { devuelto, reabierto } = sumarDevuelto(devoluciones)
   const antes = devuelto - estaVezPesos
-  if (opciones.esCambio && diferenciaEnCentavos(antes, 0) <= 0) return false
+  if (opciones.esCambio && diferenciaEnCentavos(antes, 0) <= 0 && diferenciaEnCentavos(mercancia, devuelto) > 0) return false
   const cubre = (importe: number) => devolucionCubreLaVenta(db, { venueId, orderId, mercancia, devuelto: importe, reabierto })
   return (await cubre(devuelto)) && !(await cubre(antes))
 }
