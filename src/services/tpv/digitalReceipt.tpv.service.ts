@@ -12,7 +12,7 @@ import {
 import { copiaGuardada, type LineasDelTicket } from '../shared/lineasDelTicket'
 import { reciboCanonicoDelPago } from '../shared/reciboCanonico'
 import { redondeoDelRecibo } from '../shared/redondeoDeEfectivo'
-import { mesesEnElRecibo, nombreEnElRecibo } from '../shared/nombreDelPago'
+import { conNombreDelCobro, mesesEnElRecibo, nombreEnElRecibo } from '../shared/nombreDelPago'
 import { agruparCombos, nombresDeLosCombos } from '../shared/combosDelRecibo'
 
 /**
@@ -248,7 +248,7 @@ export async function generateDigitalReceipt(paymentId: string): Promise<Digital
           amount: Number(paymentData.amount),
           tipAmount: Number(paymentData.tipAmount),
           method: paymentData.method,
-          ...nombreEnElRecibo(paymentData),
+          ...nombreEnElRecibo((await conNombreDelCobro(tx, paymentData.venueId, [paymentData]))[0]),
           ...mesesEnElRecibo(paymentData.processorData),
           status: paymentData.status,
           splitType: paymentData.splitType,
