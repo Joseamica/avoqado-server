@@ -130,6 +130,12 @@ export interface ReservationConfig {
    * Optional because getDefaultConfig() and hot-path callers don't compute it.
    */
   canChargeOnline?: boolean
+  /**
+   * Computed (read-only), también sólo en el GET del panel (hz:dfe25992:D22) y sólo en los giros que reciben mesas: cuántas mesas cuentan
+   * para reservar en línea, cuántos lugares suman, cuántas no dicen para cuántas personas son y si hay servicios, clases o eventos
+   * activos (con ellos su página ofrece eso y no mesas).
+   */
+  mesasEnLinea?: { mesas: number; lugares: number; sinPersonas: number; ofreceServicios: boolean }
 }
 
 type ReservationSettingsUpdateInput = Partial<{

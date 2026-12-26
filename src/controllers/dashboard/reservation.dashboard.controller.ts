@@ -25,6 +25,7 @@ import prisma from '../../utils/prismaClient'
 import { BadRequestError, NotFoundError } from '../../errors/AppError'
 import { fromZonedTime } from 'date-fns-tz'
 import { DEFAULT_TIMEZONE } from '../../utils/datetime'
+import { recibeMesas, resumenDeMesas } from '../../services/reservation/salonDeMesas'
 import { normalizeBookedProductIds, reservationBookedProductIds } from '../../services/reservation/resolveAppointmentWindow'
 import { previewUndoNoShow, resolveNoShowCorrection, undoNoShow } from '../../services/reservation/undoNoShow.service'
 import { afterNoShowCorrection } from '../../services/reservation/noShowNotices.service'
@@ -598,7 +599,11 @@ export async function getSettings(req: Request, res: Response, next: NextFunctio
     // (low-frequency admin endpoint) instead of in getReservationSettings to keep
     // the hot booking paths free of an extra merchant lookup.
     const canChargeOnline = await canVenueChargeOnline(venueId)
-    res.json({ ...settings, canChargeOnline })
+    // hz:dfe25992:D22: con qué se topan las reservas de mesa en línea, para que Ajustes lo explique. Son datos y no un veredicto: la
+    // pantalla sabe lo que el DUEÑO está cambiando y todavía no guarda.
+    const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { type: true } })
+    const mesasEnLinea = recibeMesas(venue?.type) ? await resumenDeMesas(prisma, venueId) : undefined
+    res.json({ ...settings, canChargeOnline, ...(mesasEnLinea ? { mesasEnLinea } : {}) })
   } catch (error) {
     next(error)
   }

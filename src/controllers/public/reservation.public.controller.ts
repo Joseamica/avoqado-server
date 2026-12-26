@@ -750,9 +750,10 @@ export async function getVenueInfo(req: Request, res: Response, next: NextFuncti
     // the widget hides those money surfaces (free booking still works) so the
     // customer never sees a "pay"/"buy" button that would just dead-end at
     // checkout. Single source of truth: canVenueChargeOnline (Stripe Connect today).
-    const [canCharge, reservationsEntitled] = await Promise.all([
+    const [canCharge, reservationsEntitled, tableBooking] = await Promise.all([
       canVenueChargeOnline(venue.id),
       venueHasFeatureAccess(venue.id, 'RESERVATIONS'),
+      mesaEnLinea(prisma, venue, settings),
     ])
     const bookingCapabilities = buildReservationBookingCapabilities({
       settings,
@@ -781,6 +782,9 @@ export async function getVenueInfo(req: Request, res: Response, next: NextFuncti
       // Whether the venue can collect money online (has a chargeable e-commerce
       // rail). Widget gate for the pre-pay step + credit-pack storefront.
       canCharge,
+      // hz:dfe25992:D22: sólo si recibe reservas de MESA en línea. `maxPartySize` es su mesa más grande, o null si sólo tiene «Máximo por
+      // horario». Campo opcional: quien no lo conoce, sigue como antes.
+      ...(tableBooking ? { tableBooking } : {}),
       // Scheduling window — exposed so the date picker caps exactly at the
       // venue's booking horizon instead of a hardcoded default. The server
       // already enforces these (enforceBookingWindow); exposing them keeps the
