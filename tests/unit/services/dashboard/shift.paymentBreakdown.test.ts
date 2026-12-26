@@ -293,6 +293,33 @@ describe('buildPaymentBreakdown — los renglones de cada método suman SU méto
     expect(paymentMethodBreakdown[0].cardBrands!.map(b => b.percentage)).toEqual([0, 0])
   })
 
+  it('🔴 el % de una marca sale del total SIN redondear: la lista junta da lo mismo que antes', () => {
+    const { paymentMethodBreakdown, cardBrandBreakdown } = buildPaymentBreakdown([
+      pago('CREDIT_CARD', 36.4, 0, 'VISA'),
+      pago('CREDIT_CARD', 46.8, 0, 'MASTERCARD'),
+    ])
+    const visa = (filas: Array<{ brand: string; percentage: number }>) => filas.find(b => b.brand === 'VISA')!.percentage
+    expect(visa(cardBrandBreakdown)).toBe(Number(((36.4 / (36.4 + 46.8)) * 100).toFixed(1)))
+    expect(visa(paymentMethodBreakdown[0].cardBrands!)).toBe(visa(cardBrandBreakdown))
+  })
+
+  it('un sobrante de centavos de la suma cuenta como 0', () => {
+    const { cardBrandBreakdown } = buildPaymentBreakdown([
+      pago('DEBIT_CARD', 0.1, 0, 'VISA'),
+      pago('DEBIT_CARD', 0.2, 0, 'VISA'),
+      pago('DEBIT_CARD', -0.3, 0, 'MASTERCARD'),
+    ])
+    expect(cardBrandBreakdown.map(b => b.percentage)).toEqual([0, 0])
+  })
+
+  it('🔴 una tarjeta sin nombre no agrega renglón: la tarjeta se parte por marca', () => {
+    const { paymentMethodBreakdown } = buildPaymentBreakdown([
+      { amount: 100, tipAmount: 0, method: 'CREDIT_CARD', externalSource: 'Clip' },
+      pago('CREDIT_CARD', 40, 0, 'VISA'),
+    ])
+    expect(paymentMethodBreakdown[0].children).toEqual([{ label: 'Clip', total: 100, tips: 0, count: 1 }])
+  })
+
   it('🔴 efectivo con nombre y efectivo sin nombre: el que no tiene va a «Efectivo», y suman el método', () => {
     const { paymentMethodBreakdown } = buildPaymentBreakdown([
       { amount: 100, tipAmount: 10, method: 'CASH', externalSource: 'Bazar' },

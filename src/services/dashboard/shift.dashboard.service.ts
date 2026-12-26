@@ -1165,13 +1165,13 @@ function sumarMarca(marcas: TotalesPorMarca, brand: string, amount: number): voi
 
 /** Las marcas con su % de `total`. Con un total de 0 (cobrado y devuelto entero) no hay de qué sacar porcentaje: 0, nunca 10000 %. */
 function filasDeMarcas(marcas: TotalesPorMarca, total: number): CardBrandRow[] {
-  const denominador = Number(total.toFixed(2))
+  const enCero = Math.abs(total) < 0.005
   return Array.from(marcas.entries())
     .map(([brand, data]) => ({
       brand,
       total: Number(data.total.toFixed(2)),
       count: data.count,
-      percentage: denominador === 0 ? 0 : Number(((data.total / denominador) * 100).toFixed(1)),
+      percentage: enCero ? 0 : Number(((data.total / total) * 100).toFixed(1)),
     }))
     .sort((a, b) => b.total - a.total)
 }
@@ -1313,22 +1313,24 @@ export function buildPaymentBreakdown(
 
     // hz:801a9cf9:D9: el nombre congelado al cobrar o, sin él, el de su fuente como en el corte de la caja («Tarjeta (otra terminal)»).
     // Lo que no tiene nombre va al renglón de su método («Transferencia», «Otro», «Efectivo»): sin él, un reembolso bajaba el total pero
-    // ningún renglón. Efectivo y tarjeta, como siempre: si NADA tiene nombre no llevan renglones; uno se parte por lugar
-    // (`efectivoPorLugarDelTurno`) y la otra por marca.
+    // ningún renglón. Efectivo, como siempre: si NADA tiene nombre no lleva renglones, y con ventas de la máquina se parte por lugar
+    // (`efectivoPorLugarDelTurno`). La tarjeta se parte por marca: la que no tiene nombre no agrega renglón.
     const deLaFuente = nombrePropio({ tenderLabel: null, tenderTypeName: null, externalSource: payment.externalSource ?? null })
     const nombre = kind === 'OTHER' ? payment.tenderLabel?.trim() || deLaFuente : payment.tenderLabel || payment.externalSource
     if (nombre || kind === 'OTHER') conNombre.add(method)
-    const tenderLabel = nombre || (METHOD_LABEL[method] ?? method)
-    const byLabel = labelMap.get(method) ?? new Map()
-    const le = byLabel.get(tenderLabel)
-    if (le) {
-      le.total += amount
-      le.tips += tipAmount
-      le.count += 1
-    } else {
-      byLabel.set(tenderLabel, { total: amount, tips: tipAmount, count: 1 })
+    const tenderLabel = nombre || (kind === 'CARD' ? null : (METHOD_LABEL[method] ?? method))
+    if (tenderLabel) {
+      const byLabel = labelMap.get(method) ?? new Map()
+      const le = byLabel.get(tenderLabel)
+      if (le) {
+        le.total += amount
+        le.tips += tipAmount
+        le.count += 1
+      } else {
+        byLabel.set(tenderLabel, { total: amount, tips: tipAmount, count: 1 })
+      }
+      labelMap.set(method, byLabel)
     }
-    labelMap.set(method, byLabel)
 
     // Marcas: SÓLO de pagos con tarjeta real.
     if (kind === 'CARD') {
