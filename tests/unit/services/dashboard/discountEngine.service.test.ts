@@ -9,12 +9,14 @@ import {
   getOrderDiscountsSummary,
   applyAutomaticDiscounts,
   aplicarDescuentosDelMotorEnTx,
+  cotizarLaLista,
 } from '../../../../src/services/dashboard/discountEngine.service'
 import logger from '../../../../src/config/logger'
 import { prismaMock } from '../../../__helpers__/setup'
 import { NotFoundError } from '../../../../src/errors/AppError'
 import { Decimal } from '@prisma/client/runtime/library'
 import { DiscountType, DiscountScope, Prisma } from '@prisma/client'
+import { nuevoRepartoDirigido } from '../../../../src/services/shared/repartoDescuento'
 
 // D1 (hz:bfdfe409:D1): el motor pregunta por el abono leyendo los cobros (`payment.groupBy`); en estas pruebas la cuenta no tiene ninguno.
 beforeEach(() => {
@@ -664,6 +666,91 @@ describe('Discount Engine Service', () => {
       expect(
         calculateDiscountAmount(createMockEngineDiscount({ scope: 'ORDER', value: 10 }), createMockOrderContext({ subtotal: 150 })).amount,
       ).toBe(15)
+    })
+  })
+
+  // hz:dffff673:D1 (Codex r1 #1): 2 productos de $50 con su extra ya regalados y otro de $100 por cobrar. El automático del 1 % sobre el
+  // extra no tiene a quién bajarle nada: si cuenta el del renglón regalado, desplaza al de $10 y se cobran $100 en vez de $90.
+  describe('🔴 el extra de un renglón regalado no entra a la base de su descuento', () => {
+    const cotizar = (extra: number, forma: 'POS' | 'terminal' | 'sin regalar') => {
+      const lista = (50 + extra) * 2
+      const renglon = (id: string, quantity: number, total: number, r: Record<string, any> = {}) => ({
+        id,
+        productId: id,
+        product: { id, categoryId: 'c1' },
+        quantity,
+        unitPrice: total ? 100 : 50,
+        total,
+        discountAmount: 0,
+        orderPromotionId: null,
+        taxAmount: 0,
+        isCortesia: false,
+        modifiers: [],
+        ...r,
+      })
+      const conExtra = renglon('regalo', 2, forma === 'POS' ? 0 : lista, {
+        unitPrice: 50,
+        modifiers: [{ price: extra, quantity: 1, modifier: { id: 'leche', groupId: 'leches' } }],
+        ...(forma === 'sin regalar' ? {} : { isCortesia: true, discountAmount: lista }),
+      })
+      // La terminal conserva el total del renglón y guarda la cortesía como una fila espejo en la cabecera.
+      const espejo = {
+        id: 'cortesia',
+        type: 'COMP',
+        value: 100,
+        amount: lista,
+        appliedToItemIds: ['regalo'],
+        reparto: nuevoRepartoDirigido(lista, { regalo: lista }, { espejo: true }),
+        createdAt: new Date(),
+      }
+      const cuenta = {
+        id: 'o',
+        venueId: 'v',
+        customerId: null,
+        contratoDePrecio: 'IVA_INCLUIDO',
+        taxAmount: 0,
+        subtotal: 100 + conExtra.total,
+        discountAmount: forma === 'terminal' ? lista : 0,
+        items: [conExtra, renglon('otro', 1, 100)],
+        orderDiscounts: forma === 'terminal' ? [espejo] : [],
+      }
+      const delExtra = createMockEngineDiscount({ id: 'del-extra', value: 1, scope: 'MODIFIER', targetModifierIds: ['leche'], priority: 9 })
+      const deLaCuenta = createMockEngineDiscount({ id: 'de-10', type: 'FIXED_AMOUNT', value: 10, isAutomatic: false })
+      const baja = cotizarLaLista(cuenta as any, [delExtra, deLaCuenta] as any, [])
+      return { 'del-extra': baja('del-extra'), 'de-10': baja('de-10') }
+    }
+
+    it.each([
+      ['desde el POS, extra de $0.40', 0.4, 'POS'],
+      ['desde el POS, extra de $20', 20, 'POS'],
+      ['desde la terminal, extra de $20', 20, 'terminal'],
+    ] as const)('regalado %s: el de $10 a la cuenta entra y se cobran $90', (_caso, extra, forma) => {
+      expect(cotizar(extra, forma)).toEqual({ 'del-extra': 0, 'de-10': 10 })
+    })
+
+    it('control — sin regalar, el del extra baja lo suyo y por su prioridad deja fuera al de $10, como siempre', () => {
+      expect(cotizar(20, 'sin regalar')).toEqual({ 'del-extra': 0.4, 'de-10': 0 })
+    })
+
+    it('por grupo y con otro renglón vendido: la base, los pesos y los renglones son sólo los del vendido', () => {
+      const modifiers = [{ id: 'leche', modifierGroupId: 'leches', price: 40 }]
+      const item = { productId: 'p1', categoryId: 'c1', quantity: 2, unitPrice: 50, total: 140, modifiers }
+      const r = calculateDiscountAmount(
+        createMockEngineDiscount({ scope: 'MODIFIER_GROUP', targetModifierGroupIds: ['leches'], value: 50 }),
+        createMockOrderContext({
+          items: [
+            { ...item, id: 'regalado', regalado: true },
+            { ...item, id: 'vendido' },
+          ],
+          subtotal: 280,
+        }),
+      )
+      expect([r.amount, r.pesosPorRenglon, r.applicableItems, r.extras]).toEqual([
+        20,
+        { vendido: 40 },
+        ['vendido'],
+        { vendido: { leche: { costo: 4000 } } },
+      ])
     })
   })
 
