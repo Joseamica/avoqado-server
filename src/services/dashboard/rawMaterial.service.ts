@@ -1009,13 +1009,18 @@ async function ajustarUnaVez(
   }
   // Zero quantity adjustment (e.g., COUNT with no change)
   else {
-    updatedRawMaterial = await prisma.rawMaterial.update({
-      where: { id: rawMaterialId },
-      data: {
-        lastCountAt: data.type === RawMaterialMovementType.COUNT ? new Date() : rawMaterial.lastCountAt,
+    // Con la fila tomada, y todo o nada: un recuento rechazado porque la existencia cambió no deja puesta su fecha (hz:5b427945:D4).
+    updatedRawMaterial = await withDeadlockRetry(
+      async tx => {
+        await leerSaldoConCandado(tx, venueId, rawMaterialId)
+        await anotar(tx)
+        return tx.rawMaterial.update({
+          where: { id: rawMaterialId },
+          data: { lastCountAt: data.type === RawMaterialMovementType.COUNT ? new Date() : rawMaterial.lastCountAt },
+        })
       },
-    })
-    await anotar(prisma)
+      { etiqueta: 'adjustStock' },
+    )
   }
 
   if (regreso !== undefined)

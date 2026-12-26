@@ -410,6 +410,9 @@ type RawMovementRow = Prisma.RawMaterialMovementGetPayload<{ include: typeof RAW
 
 /** Un renglón del Historial a partir de un movimiento de PRODUCTO. */
 function renglonDeProducto(m: ProductMovementRow) {
+  // Lo que entró se valúa a lo que costó esa entrada, no al costo de hoy: un regalo vale $0 aunque la ficha diga $25 (hz:5b427945:D3).
+  const costoDeLaEntrada = m.type === 'PURCHASE' ? m.unitCost : null
+  const costo = costoDeLaEntrada ?? m.inventory.product.cost
   return {
     id: m.id,
     createdAt: m.createdAt,
@@ -419,7 +422,9 @@ function renglonDeProducto(m: ProductMovementRow) {
     type: m.type as string,
     quantity: m.quantity.toNumber(),
     unit: (m.inventory.product.unit || 'UNIT') as string,
-    cost: m.inventory.product.cost?.toNumber() || 0,
+    cost: costo?.toNumber() || 0,
+    /** Lo que costó la entrada; `null` = no se guardó. Así la pantalla distingue «entró en $0» de «sin costo». */
+    unitCost: costoDeLaEntrada?.toNumber() ?? null,
     // CON SIGNO. Con `Math.abs` perder 10 cervezas y comprar 10 se veían
     // idénticos en la columna de costo — el historial no distinguía una
     // merma de una entrada.
@@ -430,7 +435,7 @@ function renglonDeProducto(m: ProductMovementRow) {
       ? m.unitCost === null
         ? null
         : m.unitCost.mul(m.quantity).toNumber() // en Decimal: 1.15 × −3 es −3.45, no −3.4499999999999997
-      : (m.inventory.product.cost?.toNumber() || 0) * m.quantity.toNumber()) as number | null,
+      : (costo?.toNumber() || 0) * m.quantity.toNumber()) as number | null,
     ...wasteHistoryFields(m.id, m.wasteReportId, m.wasteReport, 'productMovements'),
     // Un movimiento de PRODUCTO no cuelga de una orden de compra, así que no
     // hay proveedor que mostrar. Se declara `null` en vez de omitirlo: la UI
@@ -470,6 +475,7 @@ function renglonDeInsumo(m: RawMovementRow) {
     quantity: m.quantity.toNumber(),
     unit: m.unit as string,
     cost: costoUnitarioDelMovimiento(m),
+    unitCost: null as number | null, // el del insumo ya va en `cost`
     // `costImpact` ya viene firmado desde el movimiento; si falta, se deriva
     // de la cantidad (que también lleva signo). Una merma CON folio usa SÓLO
     // el costo del propio movimiento (su lote): el ajuste directo sin lotes no

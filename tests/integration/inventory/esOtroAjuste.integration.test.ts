@@ -16,6 +16,7 @@ jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBr
 jest.setTimeout(60_000)
 
 import app from '@/app'
+import { getGlobalMovements } from '@/services/dashboard/productInventory.service'
 import { adjustStock } from '@/services/dashboard/rawMaterial.service'
 import prisma from '@/utils/prismaClient'
 import { ponerModoDeLotes } from '@tests/__helpers__/modoDeLotes'
@@ -355,6 +356,18 @@ describe('«¿Es otro?» al ajustar existencias a mano (hz:5b427945:D1 y D2)', (
       expect([r.status, r.body.code, r.body.details?.currentStock]).toEqual([409, 'STOCK_CHANGED_SINCE_SEEN', 2])
     })
 
+    it('🔴 el recuento que no cambia nada, en el mismo instante que una salida: si se rechaza, tampoco deja su fecha (Codex código r1 #4)', async () => {
+      for (let i = 0; i < 8; i++) {
+        const a = await crear()
+        const [r, salida] = await Promise.all([ajustar(a, recuento(20, 20)), ajustar(a, { type: 'ADJUSTMENT', quantity: -4 })])
+        expect(salida.status).toBe(200)
+        expect([200, 409]).toContain(r.status)
+        if (a.ruta === 'products') continue
+        const { lastCountAt } = await prisma.rawMaterial.findUniqueOrThrow({ where: { id: a.id } })
+        expect(lastCountAt !== null).toBe(r.status === 200)
+      }
+    })
+
     it.each([17, 23])(
       '🔴 en el mismo instante que una salida (contó %i): si se guarda, partió de lo que vio; si no, no movió nada',
       async contado => {
@@ -385,5 +398,8 @@ describe('«¿Es otro?» al ajustar existencias a mano (hz:5b427945:D1 y D2)', (
     const { cost } = await prisma.product.findUniqueOrThrow({ where: { id: a.id } })
     expect([await a.existencia(), movimiento.unitCost?.toNumber(), cost?.toNumber()]).toEqual([25, 0, 12])
     expect((await ajustar(a, nueva({ type: 'PURCHASE', quantity: 5, unitCost: -1 }))).status).toBe(400)
+    // El Historial la valúa a lo que costó, no a los $12 de la ficha (Codex código r1 #6).
+    const historial = await getGlobalMovements(venueId, { page: 1, limit: 20, search: a.nombre })
+    expect(historial.data.map(m => [m.type, m.cost, m.unitCost, m.totalCost])).toContainEqual(['PURCHASE', 0, 0, 0])
   })
 })
