@@ -72,7 +72,7 @@ async function conProducto(orderId: string, total: number, name = 'Vela') {
   return { baja, interno, conocidos: [producto.id, renglon.id, 2] }
 }
 const seDescuenta = (que: string) =>
-  `Al quedar pagada se descuenta de existencias lo que lleven sus productos y extras; hoy, lo de ${que}. Al terminar te digo qué salió.`
+  `Al quedar pagada se descuenta de existencias lo que lleven sus productos y extras: hoy se revisaría lo de ${que}, y al terminar te digo qué salió.`
 const pedir = (args: Record<string, unknown>) => ({
   venueId: mundo.m.venueId,
   method: 'cash',
@@ -756,8 +756,13 @@ it('🔴 hoy no lleva existencias nada de la cuenta: lo dice antes y al terminar
 it('🔴 al terminar separa lo que salió de lo que no se confirma, en cada estado del vale y también al repetir', async () => {
   const { venueId } = mundo.m
   const { id } = await cuenta(100)
-  await conProducto(id, 100)
+  const vela = (await conProducto(id, 100)).conocidos[0] as string
+  // Le cambian el nombre a su extra después de pedirlo: lo pendiente se dice por su producto.
+  const galleta = (await conProducto((await cuenta(50)).id, 50, 'Galleta')).conocidos[0] as string
+  await prisma.product.update({ where: { id: galleta }, data: { trackInventory: false, inventoryMethod: null } })
+  const { extraId } = await conExtra(vela, 'Galleta', { linkedProductId: galleta })
   const v = await mundo.c.call('record_manual_payment', pedir({ orderId: id, amount: 100 }))
+  await prisma.modifier.update({ where: { id: extraId }, data: { name: 'Pan' } })
   await si(v)
   const { id: postingId } = await prisma.inventoryPosting.findFirstOrThrow({ where: { venueId, sourceId: id } })
   const deEl = { postingLine: { postingId } }
@@ -788,31 +793,84 @@ it('🔴 lo que ya salió se dice con la unidad con que se vendió, aunque el ca
   const { id } = await cuenta(100)
   const { conocidos } = await conProducto(id, 100)
   const v = await mundo.c.call('record_manual_payment', pedir({ orderId: id, amount: 100 }))
-  const { message } = await si(v)
+  expect((await si(v)).message).toContain('Salieron de existencias 2 Vela.')
   await prisma.product.update({ where: { id: conocidos[0] as string }, data: { soldByWeight: true, unit: 'KILOGRAM', name: 'Cera' } })
-  expect((await si(v)).message).toBe(message)
-  expect(message).toContain('Salieron de existencias 2 Vela.')
+  expect((await si(v)).message).toContain('Salieron de existencias 2 Cera.')
+})
+
+it('🔴 dos productos que se cruzan de nombre después no se suman como uno', async () => {
+  const { id } = await cuenta(200)
+  const [pan, galleta] = [await conProducto(id, 100, 'Pan'), await conProducto(id, 100, 'Galleta')].map(p => p.conocidos[0] as string)
+  const v = await mundo.c.call('record_manual_payment', pedir({ orderId: id, amount: 200 }))
+  expect((await si(v)).stock).toEqual(['2 Pan', '2 Galleta'])
+  await prisma.product.update({ where: { id: pan }, data: { name: 'Bolillo' } })
+  await prisma.product.update({ where: { id: galleta }, data: { name: 'Pan' } })
+  expect((await si(v)).stock).toEqual(['2 Bolillo', '2 Pan'])
+})
+
+it('🔴 un kilo de queso con un extra del mismo queso, que ya se vende por pieza: ni se suman ni se vuelven kilos', async () => {
+  const { id } = await cuenta(100)
+  const queso = (await conProducto(id, 100, 'Queso')).conocidos[0] as string
+  await prisma.orderItem.updateMany({ where: { orderId: id }, data: { quantity: 1, weightQuantity: 1, weightUnit: 'KILOGRAM' } })
+  await conExtra(queso, 'Más queso', { linkedProductId: queso })
+  const v = await mundo.c.call('record_manual_payment', pedir({ orderId: id, amount: 100 }))
+  expect((await si(v)).stock).toEqual(['1 kg de Queso', '1 Queso'])
 })
 
 it('🔴 volver a pagar una cuenta que ya descontó no promete ni presume otra salida', async () => {
-  const { venueId } = mundo.m
   const { id } = await cuenta(100)
   await conProducto(id, 100)
-  await prisma.inventoryPosting.create({
-    data: {
-      venueId,
-      sourceKind: 'ORDER',
-      sourceId: id,
-      effectKind: 'SALE',
-      orderId: id,
-      status: 'APPLIED',
-      payloadSnapshot: { items: [] },
-    },
-  })
+  await si(await mundo.c.call('record_manual_payment', pedir({ orderId: id, amount: 100 })))
+  expect(await prisma.inventoryMovement.count({ where: { postingLine: { posting: { sourceId: id } } } })).toBe(1)
+  await prisma.payment.updateMany({ where: { orderId: id }, data: { status: 'FAILED' } })
+  const debe = { status: 'PENDING', paymentStatus: 'PENDING', paidAmount: 0, remainingBalance: 100, completedAt: null } as const
+  await prisma.order.update({ where: { id }, data: debe })
   const v = await mundo.c.call('record_manual_payment', pedir({ orderId: id, amount: 100 }))
   expect(v.message).toContain('Volver a pagarla no descuenta existencias otra vez.')
   const { message, stock } = await si(v)
   expect(message).toMatch(/quedó pagada\.$/)
+  expect(stock).toBeUndefined()
+})
+
+it('🔴 se perdió la respuesta de un abono y piden otra vista previa: dice que ya está, no que con otro queda pagada', async () => {
+  const { id, folio } = await cuenta(100)
+  await conProducto(id, 100)
+  const abono = pedir({ orderId: id, amount: 50 })
+  const { payment } = await si(await mundo.c.call('record_manual_payment', abono))
+  const otra = await mundo.c.call('record_manual_payment', abono)
+  expect(otra).toEqual({
+    ok: true,
+    alreadyRecorded: true,
+    payment,
+    account: { orderNumber: folio, paid: false, remaining: 50 },
+    message: `Ese pago ya estaba registrado: no se registra otra vez. La cuenta ${folio} todavía debe $50.00.`,
+  })
+  expect(await prisma.payment.count({ where: { orderId: id } })).toBe(1)
+  // Con la misma llave y otro importe no es ese pago.
+  expect(await mundo.c.call('record_manual_payment', { ...abono, amount: 40 })).toMatchObject({
+    ok: false,
+    error: 'La llave de idempotencia ya pertenece a otra operación',
+  })
+})
+
+it('🔴 otra caja liquida mientras se arma la respuesta de un abono: no mezcla lo que debía con lo que salió después', async () => {
+  const { id } = await cuenta(100)
+  await conProducto(id, 100)
+  const v = await mundo.c.call('record_manual_payment', pedir({ orderId: id, amount: 40 }))
+  let abono: Promise<any> | undefined
+  await prisma.$transaction(
+    async tx => {
+      // La respuesta ya leyó la cuenta y espera aquí, antes de leer las existencias.
+      await tx.$executeRaw`LOCK TABLE "StampEvent" IN ACCESS EXCLUSIVE MODE`
+      abono = si(v)
+      await esperarAQueAlguienEspereA(await pidDe(tx))
+      const resto = { orderId: id, amount: '60.00', tipAmount: '0', method: 'CASH', source: 'POS' } as const
+      await pagosManuales.createManualPayment(mundo.m.venueId, mundo.m.owner, resto)
+    },
+    { timeout: 15_000 },
+  )
+  const { message, stock } = await abono!
+  expect(message).toMatch(/todavía debe \$60\.00\.$/)
   expect(stock).toBeUndefined()
 })
 
@@ -821,7 +879,7 @@ it('con muchos productos nombra cinco y deja la lista completa aparte', async ()
   for (const n of [1, 2, 3, 4, 5, 6]) await conProducto(id, 100, `Vela ${n}`)
   const v = await mundo.c.call('record_manual_payment', pedir({ orderId: id, amount: 600 }))
   const todas = [1, 2, 3, 4, 5, 6].map(n => `2 Vela ${n}`)
-  expect(v.message).toContain('lo de 2 Vela 1, 2 Vela 2, 2 Vela 3, 2 Vela 4, 2 Vela 5 y 1 más.')
+  expect(v.message).toContain('lo de 2 Vela 1, 2 Vela 2, 2 Vela 3, 2 Vela 4, 2 Vela 5 y 1 más, y al terminar')
   expect(v.preview.stockToReview).toEqual(todas)
   expect((await si(v)).stock).toEqual(todas)
 })

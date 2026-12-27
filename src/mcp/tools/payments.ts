@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
-import { type OnlineOrderStatus, PaymentMethod, PaymentSource, PaymentType, Prisma, TransactionStatus } from '@prisma/client'
+import { type OnlineOrderStatus, type Payment, PaymentMethod, PaymentSource, PaymentType, Prisma, TransactionStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { parseDbDateRange } from '@/utils/datetime'
@@ -38,6 +38,7 @@ import {
   cuentaConEstePago,
   MENSAJE_CUENTA_ANULADA,
   MENSAJE_VENTA_YA_COBRADA,
+  pagoYaRegistrado,
 } from '@/services/dashboard/manualPayment.service'
 import { FOLIO_CERRADO, textoDeCuentaAnulada } from '@/services/shared/cuentaCancelada'
 import {
@@ -241,14 +242,21 @@ const nombradas = (todas: string[]) =>
 const cuantos = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`
 
 /** Cómo quedó la cuenta después del pago, de quién, y qué movió de verdad: lo que la vista previa sólo podía decir «hoy» (hz:39ee10e9:D9).
- * Todo se lee de lo guardado, así que repetir la confirmación contesta lo mismo. */
-async function comoQuedo(
+ * Todo se lee de lo guardado, así que repetir la confirmación contesta lo mismo; y en una sola foto: con otro pago cayendo en medio, el
+ * saldo de antes y las existencias de después contarían algo que nunca pasó. */
+const comoQuedo = async (venueId: string, pago: { orderId: string; createdAt: Date }, como: ComoSeDice) =>
+  prisma.$transaction(tx => loQueDejoElPago(tx, venueId, pago, como), {
+    isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+  })
+type ComoSeDice = { quien: (p: ConNombre) => string; esCuenta: boolean; yaEstaba: boolean }
+async function loQueDejoElPago(
+  db: Prisma.TransactionClient,
   venueId: string,
   { orderId, createdAt }: { orderId: string; createdAt: Date },
-  { quien, esCuenta }: { quien: (p: ConNombre) => string; esCuenta: boolean },
+  { quien, esCuenta, yaEstaba }: ComoSeDice,
 ) {
   const nombre = { select: { firstName: true, lastName: true } }
-  const cuenta = await prisma.order.findFirstOrThrow({
+  const cuenta = await db.order.findFirstOrThrow({
     where: { id: orderId, venueId },
     select: {
       orderNumber: true,
@@ -273,19 +281,18 @@ async function comoQuedo(
   })
   const paid = cuenta.paymentStatus === 'PAID'
   const de = beneficiarioDeLaVenta(cuenta.orderCustomers[0]?.customer, cuenta.customer)
-  const [puntos, sellos, existencias, recomendada] = await Promise.all([
-    prisma.loyaltyTransaction.aggregate({ where: { orderId, type: 'EARN' }, _sum: { points: true } }),
-    prisma.stampEvent.aggregate({ where: { venueId, orderId, type: 'EARN' }, _sum: { quantity: true } }),
-    comoQuedaronLasExistencias(venueId, orderId),
-    prisma.referral.findFirst({
-      where: { qualifyingOrderId: orderId, venueId, status: { not: 'VOID' } },
-      select: { id: true, status: true, referrerCustomer: nombre },
-    }),
-  ])
+  // Una por una: dentro de la misma transacción van por la misma conexión.
+  const puntos = await db.loyaltyTransaction.aggregate({ where: { orderId, type: 'EARN' }, _sum: { points: true } })
+  const sellos = await db.stampEvent.aggregate({ where: { venueId, orderId, type: 'EARN' }, _sum: { quantity: true } })
+  const existencias = await comoQuedaronLasExistencias(db, venueId, orderId)
+  const recomendada = await db.referral.findFirst({
+    where: { qualifyingOrderId: orderId, venueId, status: { not: 'VOID' } },
+    select: { id: true, status: true, referrerCustomer: nombre },
+  })
   // El premio que de verdad se le dio: subir de nivel no siempre trae uno.
   const premio =
     recomendada?.status === 'QUALIFIED' &&
-    (await prisma.referralRewardGrant.count({ where: { venueId, referralId: recomendada.id, status: { not: 'REVOKED' } } })) > 0
+    (await db.referralRewardGrant.count({ where: { venueId, referralId: recomendada.id, status: { not: 'REVOKED' } } })) > 0
   const ganado = [
     puntos._sum.points && cuantos(puntos._sum.points, 'punto', 'puntos'),
     sellos._sum.quantity && cuantos(sellos._sum.quantity, 'sello', 'sellos'),
@@ -299,13 +306,13 @@ async function comoQuedo(
   // Lo que la cuenta descontó cuando se pagó antes de este pago no es de éste.
   const hoy = existencias && existencias.desde >= createdAt ? existencias : null
   const stock = (hoy?.salieron ?? []).map(s =>
-    s.unidad ? `${cantidadLegible(s.cantidad, s.unidad)} de ${s.nombre}` : `${s.cantidad} ${s.nombre}`,
+    s.unidad ? `${cantidadLegible(s.cantidad, s.unidad)} de ${s.name}` : `${s.cantidad} ${s.name}`,
   )
   return {
     ...(stock.length ? { stock } : {}),
     account: { orderNumber: cuenta.orderNumber, paid, remaining: num(cuenta.remainingBalance) },
     message: [
-      `Pago registrado. La ${esCuenta ? 'cuenta' : 'venta'} ${cuenta.orderNumber}${de ? ` de ${quien(de)}` : ''} ${paid ? 'quedó pagada' : cuenta.paymentStatus === 'REFUNDED' ? 'hoy está reembolsada' : `todavía debe ${formatoPesos(cuenta.remainingBalance)}`}.`,
+      `${yaEstaba ? 'Ese pago ya estaba registrado: no se registra otra vez.' : 'Pago registrado.'} La ${esCuenta ? 'cuenta' : 'venta'} ${cuenta.orderNumber}${de ? ` de ${quien(de)}` : ''} ${paid ? 'quedó pagada' : cuenta.paymentStatus === 'REFUNDED' ? 'hoy está reembolsada' : `todavía debe ${formatoPesos(cuenta.remainingBalance)}`}.`,
       ...paquetes.map(i =>
         i.creditPackPurchase
           ? `Se entregó el paquete «${i.productName}».`
@@ -1880,10 +1887,46 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         ? cuentaConEstePago(cuenta, { amount, tipAmount: tipAmount ?? 0 })
         : {}
 
-      // Con la llave ya usada el servicio contesta lo que hizo: que después cambie la clienta no lo vuelve «ya cambió».
-      const yaSeHizo =
-        confirm &&
-        (await prisma.payment.findUnique({ where: { venueId_idempotencyKey: { venueId, idempotencyKey } }, select: { id: true } }))
+      const pago = {
+        idempotencyKey,
+        amount: money2(amount),
+        tipAmount: money2(tipAmount ?? 0),
+        method: MANUAL_METHOD_MAP[method],
+        source: MANUAL_SOURCE_MAP[src],
+        ...(orderId ? { orderId } : {}),
+        ...(pedida ? { customerId: pedida } : {}),
+        ...(waiterId ? { waiterId } : {}),
+        ...(externalSource ? { externalSource } : {}),
+        ...(reason ? { reason } : {}),
+      }
+      const registrado = async (p: Payment, yaEstaba = false) =>
+        text({
+          ok: true,
+          ...(yaEstaba ? { alreadyRecorded: true } : {}),
+          payment: { id: p.id, amount: num(p.amount), tip: num(p.tipAmount), method: p.method, status: p.status, orderId: p.orderId },
+          // El pago ya quedó: que falle esta lectura no lo vuelve un error.
+          ...(p.orderId &&
+            (await comoQuedo(venueId, { orderId: p.orderId, createdAt: p.createdAt }, { quien, esCuenta: !!orderId, yaEstaba }).catch(
+              err => {
+                logger.warn('[MCP] El pago manual quedó y no se pudo leer su cuenta', {
+                  venueId,
+                  orderId: p.orderId,
+                  error: (err as Error).message,
+                })
+                return { message: 'El pago quedó registrado, pero no pude leer cómo quedó la cuenta: búscala para ver su saldo.' }
+              },
+            ))),
+        })
+
+      // Con la llave ya usada el servicio contesta lo que hizo: que después cambie la clienta no lo vuelve «ya cambió». Y si se perdió la
+      // respuesta y piden otra vista previa, no se anuncia un segundo pago que nunca se va a guardar.
+      let yaSeHizo: Payment | null
+      try {
+        yaSeHizo = await pagoYaRegistrado(prisma, venueId, scope.staffId, pago)
+      } catch (err) {
+        return text(porQueNo(err))
+      }
+      if (yaSeHizo && !confirm) return registrado(yaSeHizo, true)
       if (!yaSeHizo) {
         // Con la recomendación que se cumpliría: capturada después de la vista previa, premiaría a alguien sin haberlo dicho.
         const cumple = (conEste?.isFullyPaid && recomendado?.id) || null
@@ -2025,7 +2068,8 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
               : gana.sello && `${titularDice} puede ganar un sello.`,
             existencias?.yaPaso && 'Volver a pagarla no descuenta existencias otra vez.',
             existencias?.conProductos &&
-              `Al quedar pagada se descuenta de existencias lo que lleven sus productos y extras; hoy, ${porRevisar.length ? `lo de ${nombradas(porRevisar)}. Al terminar te digo qué salió` : 'nada'}.`,
+              // Un renglón que se revisa puede no llevar nada (su extra está ligado a un producto sin existencias).
+              `Al quedar pagada se descuenta de existencias lo que lleven sus productos y extras${porRevisar.length ? `: hoy se revisaría lo de ${nombradas(porRevisar)}, y al terminar te digo qué salió` : '; hoy, nada'}.`,
           ]
             .filter(Boolean)
             .join(' '),
@@ -2033,19 +2077,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
       }
 
       try {
-        const payment = await createManualPayment(venueId, scope.staffId, {
-          idempotencyKey,
-          visto,
-          amount: money2(amount),
-          tipAmount: money2(tipAmount ?? 0),
-          method: MANUAL_METHOD_MAP[method],
-          source: MANUAL_SOURCE_MAP[src],
-          ...(orderId ? { orderId } : {}),
-          ...(pedida ? { customerId: pedida } : {}),
-          ...(waiterId ? { waiterId } : {}),
-          ...(externalSource ? { externalSource } : {}),
-          ...(reason ? { reason } : {}),
-        })
+        const payment = await createManualPayment(venueId, scope.staffId, { ...pago, visto })
         await auditMcpWrite(scope, {
           action: 'MANUAL_PAYMENT_RECORDED',
           entity: 'Payment',
@@ -2059,29 +2091,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             source: MANUAL_SOURCE_MAP[src],
           },
         })
-        return text({
-          ok: true,
-          payment: {
-            id: payment.id,
-            amount: num(payment.amount),
-            tip: num(payment.tipAmount),
-            method: payment.method,
-            status: payment.status,
-            orderId: payment.orderId,
-          },
-          // El pago ya quedó: que falle esta lectura no lo vuelve un error.
-          ...(payment.orderId &&
-            (await comoQuedo(venueId, { orderId: payment.orderId, createdAt: payment.createdAt }, { quien, esCuenta: !!orderId }).catch(
-              err => {
-                logger.warn('[MCP] El pago manual quedó y no se pudo leer su cuenta', {
-                  venueId,
-                  orderId: payment.orderId,
-                  error: (err as Error).message,
-                })
-                return { message: 'El pago quedó registrado, pero no pude leer cómo quedó la cuenta: búscala para ver su saldo.' }
-              },
-            ))),
-        })
+        return registrado(payment)
       } catch (err) {
         return text(porQueNo(err))
       }

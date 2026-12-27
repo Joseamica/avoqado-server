@@ -257,6 +257,32 @@ describe('cae con lo que contesta al terminar', () => {
     await con('$50.00')
     await prisma.discount.delete({ where: { id: cortesia.id } })
   })
+  it('el importe de otra frase no respalda el de ésta, y una cita puede traer sus propias comillas', async () => {
+    const { id } = await prisma.discount.create({ data: { venueId: m.venueId, name: 'Martes', type: 'PERCENTAGE', value: 50 } })
+    const con = (importe: string) => {
+      const [minimo, maximo] = ['En cuentas de $100.00 o más,', `«Precio «normal» $0.00» quita hasta ${importe}.`]
+      vista = () => ({ message: `${minimo} ${maximo}` })
+      aplicar = async () => {
+        await prisma.discount.update({ where: { id }, data: { minPurchaseAmount: 100, maxDiscountAmount: 50 } })
+      }
+      const guarda = (columna: string, valor: number) => ({
+        tabla: 'Discount',
+        es: { id },
+        de: { [columna]: null },
+        a: { [columna]: valor },
+      })
+      return comprobar({
+        mensaje: [
+          { dice: minimo, guarda: guarda('minPurchaseAmount', 100) },
+          { dice: maximo, guarda: guarda('maxDiscountAmount', 50) },
+        ],
+      })
+    }
+    await expect(con('$100.00')).rejects.toThrow('$100.00 no es de nada')
+    await prisma.discount.update({ where: { id }, data: { minPurchaseAmount: null, maxDiscountAmount: null } })
+    await con('$50.00')
+    await prisma.discount.delete({ where: { id } })
+  })
 })
 
 it('espera lo que se escribe tarde, y también lo revisa', async () => {
