@@ -223,6 +223,39 @@ describe('Reembolso del POS a saldo a favor · HTTP + Postgres real', () => {
     expect(await reembolsos(s)).toHaveLength(3)
   })
 
+  it('🔴 hz:801a9cf9:D2: otra persona acaba de devolver y una caja vieja (sin lista) pasa lo mismo a saldo → 409; la que ya lo vio, y dos seguidas suyas, sí', async () => {
+    const s = await seed()
+    const ruta = `/payments/${s.payments[0].id}/refund`
+    const aSaldo = (mas: object = {}) =>
+      POST(s, ruta, {
+        amount: 10000,
+        reason: 'RETURNED_GOODS',
+        refundMethod: 'STORE_CREDIT',
+        customerId: s.hija.id,
+        idempotencyKey: llave(),
+        ...mas,
+      })
+    await prisma.staffVenue.updateMany({ where: { venueId: s.venueId, staffId: s.seller.id }, data: { role: 'OWNER' } })
+    const deOtra = { amount: 10000, reason: 'RETURNED_GOODS', refundMethod: 'CASH', idempotencyKey: llave() }
+    expect((await POST(s, ruta, deOtra, s.seller.id)).status).toBe(201)
+
+    const vieja = await aSaldo()
+    expect([vieja.status, vieja.body.code]).toEqual([409, 'STORE_CREDIT_RECENT_REFUND'])
+    expect(await reembolsos(s)).toHaveLength(1)
+
+    const vistas = (await GET(s, `/transactions/${s.payments[0].id}`)).body.transaction.devolucionesDelFolio
+    expect((await aSaldo({ devolucionesDelFolioVistas: vistas })).status).toBe(201)
+
+    // Pasados los 3 minutos, igual que siempre; y dos seguidas de la misma persona nunca esperaron.
+    await prisma.payment.updateMany({
+      where: { venueId: s.venueId, type: 'REFUND', processedById: s.seller.id },
+      data: { createdAt: new Date(Date.now() - 4 * 60_000) },
+    })
+    expect((await aSaldo()).status).toBe(201)
+    expect((await aSaldo()).status).toBe(201)
+    expect(await reembolsos(s)).toHaveLength(4)
+  })
+
   it('🔴 hz:801a9cf9:D2: también si lo rehacen desde OTRO cobro de la cuenta (1 de 2 piezas iguales), completa o repartida → 409 sin escribir otro', async () => {
     const s = await seed({ list: 400, quantity: 2, payments: [400, 400] })
     const [a, b] = s.payments.map(p => p.id)
