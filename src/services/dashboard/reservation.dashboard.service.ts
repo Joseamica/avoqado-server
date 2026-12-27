@@ -1370,6 +1370,8 @@ async function transitionReservation(
   startsAtVisto?: Date,
   /** Corre antes de escribir y con la cita tomada: si truena, no cambia nada. */
   antesDeEscribir?: (tx: Prisma.TransactionClient, tomada: { startsAt: Date } | undefined) => Promise<unknown>,
+  /** ¿Dijo qué se hace con lo que ya pagó? Sólo cambia lo que se le contesta si la cita ya es a otra hora. */
+  decideSuDinero = false,
 ) {
   const reservation = await prisma.reservation.findFirst({
     where: { id: reservationId, venueId },
@@ -1430,7 +1432,7 @@ async function transitionReservation(
     if (antesDeEscribir || horaDeQuienDecide) {
       const filas = await tx.$queryRaw<{ startsAt: Date }[]>`
         SELECT "startsAt" FROM "Reservation" WHERE id = ${reservationId} AND "venueId" = ${venueId} FOR UPDATE`
-      if (filas?.[0]) revisarHoraVista(filas[0], horaDeQuienDecide)
+      if (filas?.[0]) revisarHoraVista(filas[0], horaDeQuienDecide, decideSuDinero)
       await antesDeEscribir?.(tx, filas?.[0])
     }
     // RACE GUARD: only update if the row is still in the source status we just read.
@@ -1652,6 +1654,7 @@ export async function markNoShow(
         }),
       opts.startsAtVisto,
       opts.answersDepositQuestion ? tx => revisarRespuesta(tx, { venueId, reservationId }, 'NO_SHOW') : undefined,
+      !!deposit,
     )
   } catch (error) {
     // Ya estaba en «No asistió», o contestaron otra cosa antes (409).
@@ -1697,7 +1700,7 @@ export async function cancelReservation(
   // hz:6ecaa6e1:D2 (Codex r2 #1): el momento en que se admitió la cancelación (la liga lo manda); con él se decide si la clase movida
   // por el estudio todavía no empezaba. Así una cancelación aceptada antes del inicio no pierde lo prometido si se escribe después.
   // `deposit` (hz:0e9fdf20:D4): lo que contestó quien canceló sobre el dinero que el CLIENTE ya pagó. `startsAtVisto`: la hora que veía al
-  // contestarlo; si la cita ya es a otra, 409 y no cambia nada. `procedencia`: para su bitácora.
+  // cancelar; si la cita ya es a otra, 409 y no cambia nada. `procedencia`: para su bitácora.
   opciones: { decididaEn?: Date; deposit?: DecisionDelDeposito; startsAtVisto?: Date; procedencia?: Record<string, string> } = {},
 ) {
   const decididaEn = opciones.decididaEn ?? new Date()
@@ -1781,6 +1784,7 @@ export async function cancelReservation(
         // hz:0e9fdf20:D4: lo que pagó al reservar no detiene al personal: una app sin D4 nunca recibe un 409 que no conocía.
         if (loPidioElPersonal(suya)) throw new ConflictError(textoPrimeroDi(suya), DEPOSIT_NEEDS_ANSWER)
       },
+      !!opciones.deposit,
     )
   } catch (err) {
     if ((err as { code?: string })?.code === 'RESERVATION_CHANGED') throw err

@@ -73,7 +73,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
     (`REFUND`, `KEEP` o `SETTLED`) y `POST .../reservations/:id/no-show` (`REFUND` o `KEEP`). Nueva:
     `POST .../reservations/:id/deposit-request/keep`. Decidir pide `reservations:cancel`. Una app que no manda nada no recibe ningún error
     nuevo: la cita se cancela o se marca igual y el depósito queda sin decidir.
-  - Junto con `deposit`, cancelar y `no-show` de una reserva aceptan `expectedStartsAt` (ISO, opcional): la hora de la cita que enseñaba la
+  - Cancelar y `no-show` de una reserva aceptan `expectedStartsAt` (ISO, opcional), con `deposit` o sin él: la hora de la cita que enseñaba la
     pantalla. Si la reagendaron mientras tanto, 409 `APPOINTMENT_TIME_CHANGED` y no cambia nada: ni estado, ni dinero, ni correo. Repetir lo ya
     hecho contesta lo ya hecho.
   - Campos nuevos, opcionales: `depositDecision` en la ficha de la reserva, `depositPendingDecision` en la página del cliente,

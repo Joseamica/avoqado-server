@@ -2231,6 +2231,10 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
         status: 409,
         body: { code: 'APPOINTMENT_TIME_CHANGED', message: 'La cita cambió de hora. Revísala antes de decir qué hacemos con su dinero.' },
       }
+      const SIN_DECIDIR_SU_DINERO = {
+        status: 409,
+        body: { code: 'APPOINTMENT_TIME_CHANGED', message: 'La cita cambió de hora. Revísala antes de seguir.' },
+      }
       const agendada = () => mk({ ...EN_LINEA(), ...CON_CORREO })
       const reagendar = (id: string) => prisma.reservation.update({ where: { id }, data: EN(4) })
       const viendo = (c: Reservation, deposit = 'KEEP') => ({ deposit, expectedStartsAt: c.startsAt.toISOString() })
@@ -2284,11 +2288,25 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
           await nadaCambio(c)
         })
 
+        it('sin `deposit`, la hora también cuenta: 409, sin hablar de su dinero, y nada cambia', async () => {
+          const vista = await agendada()
+          const c = await reagendar(vista.id)
+          expect(await toca(c.id, { expectedStartsAt: vista.startsAt.toISOString() })).toMatchObject(SIN_DECIDIR_SU_DINERO)
+          await nadaCambio(c)
+        })
+
+        it('sin `deposit` y con su hora de hoy, se hace, y su dinero sigue sin decidir', async () => {
+          const c = await mk({ ...EN_LINEA(), ...EMPEZADA(), ...CON_CORREO })
+          expect((await toca(c.id, { expectedStartsAt: c.startsAt.toISOString() })).status).toBe(200)
+          expect(await leer(c.id)).toMatchObject({ status, ...INTACTO })
+        })
+
         it.each<[string, object]>([
-          ['sin `deposit`, la hora no cuenta', { expectedStartsAt: hace(HORA).toISOString() }],
+          ['sin la hora (apps de antes)', {}],
           ['la hora en null es no mandarla', { deposit: 'KEEP', expectedStartsAt: null }],
-        ])('%s: como siempre', async (_caso, cuerpo) => {
+        ])('%s: se hace, aunque la hayan reagendado', async (_caso, cuerpo) => {
           const { id } = await agendada()
+          await reagendar(id)
           expect((await toca(id, cuerpo)).status).toBe(200)
           expect(await leer(id)).toMatchObject({ status })
         })
@@ -2308,7 +2326,8 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
         const c = await reagendar(vista.id)
         await conMesero(async mesero => {
           const url = `/api/v1/dashboard/venues/${venueId}/reservations/${c.id}/no-show`
-          expect(await pide('post', url, viendo(vista), mesero, 'WAITER')).toMatchObject(CAMBIO_DE_HORA)
+          // Lo que diga de su dinero no cuenta, así que tampoco se le habla de él.
+          expect(await pide('post', url, viendo(vista), mesero, 'WAITER')).toMatchObject(SIN_DECIDIR_SU_DINERO)
         })
         await nadaCambio(c)
       })
