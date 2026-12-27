@@ -73,7 +73,7 @@
       ]
     },
     "android/clientes/agregar-cliente-a-la-venta": {
-      "sha256": "ff1b17a688963f32cd5cd7914cf9c33b8081d695f6e3d1a8c93cad6eaeb14a61",
+      "sha256": "dc42bb86338f31ce95431702f4cb93c0470533e94e217210cc004217f58d5680",
       "requiredPermissions": [
         "customers:read"
       ]
@@ -515,7 +515,7 @@
       ]
     },
     "android/reservas/anticipo-sin-usar": {
-      "sha256": "8a2d943bb48e1381dc1283097a1085a611837275cbffdd7f9bf50a154e41913e",
+      "sha256": "b4e6ed9da091c7cf5eba5a1aec0a4ce6d03a85d61c05b3b07b23a555945f07e2",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -524,7 +524,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "8e4db4194a4ac8fe917e4cd9b7af2c601f9bec9357c35701cb26ba468c8902b0",
+      "sha256": "42a6742eb1b9ff5871bd43527dd19e69e13f3767fca98c89b8a7199990662650",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -533,7 +533,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/cancelar-o-reagendar-cita": {
-      "sha256": "8a686f724081ae31c2180f6c160be852558b2bfb7dffac6d20b479fdef4a5abf",
+      "sha256": "f6142f48f35fe5e12467e129167c4a6293100ea62ee8ff4602b44bdef989265f",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -552,7 +552,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/inscribir-a-una-clase": {
-      "sha256": "935fb373fb2b34732c651263ada57c1a75af5c695f70417b50b03a9b94bfea68",
+      "sha256": "ab1b1dc364cdc603abfb5306ad4d9de6c8464edaf5c62860e8c07e5ff9b2b68f",
       "requiredPermissions": [
         "reservations:read",
         "reservations:create",
@@ -2083,7 +2083,7 @@
       ]
     },
     "windows/clientes/agregar-cliente-a-la-venta": {
-      "sha256": "e12a1672016b0650f5bfcc3eddeb7c62d9c5f7eb1c69d5bb460d28703dc2c297",
+      "sha256": "a7f3aea9aa5b3ae8388288f5e14e70b0ef4263e8241c7600286a9d315dabcb58",
       "requiredPermissions": [
         "customers:read"
       ]
@@ -2525,7 +2525,7 @@
       ]
     },
     "windows/reservas/anticipo-sin-usar": {
-      "sha256": "c2d24bc5cc3e34d2a758b2ba19de89f2b3f23363d3585aa619c5d6cb73fe4261",
+      "sha256": "d1e1456a4370a1f51b4ad9861cd3f8b678830bf42cb01443328a9165ffd58143",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -2534,7 +2534,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "19765667000c8c1ee2988c2dd42d9e4d56207acbf487c951fc9c054280729ddf",
+      "sha256": "d42762e72f7676c41505dbb795649ac127f8f4abd932cff28bd5521a73ca842e",
       "requiredPermissions": [
         "reservations:update"
       ],
@@ -2542,7 +2542,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/cancelar-o-reagendar-cita": {
-      "sha256": "1871d2c274d47f56adb245ff2f95fd711d30960d3fdcf9af8dbbf3eb5bbda5ef",
+      "sha256": "2017c79440eb53fec8daa3f4268c0016300fbcb75463a9e0c10b8c8ac764cbc7",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -2560,7 +2560,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/inscribir-a-una-clase": {
-      "sha256": "5de94baa0b972688dae6054f8ceb8b78128e4aa1e624adbfd9a108b4d853bfdb",
+      "sha256": "c7467cb844b265a84c341a71bb392b4adf298e536276e6e9b269ea21ecdef2a6",
       "requiredPermissions": [
         "reservations:read",
         "reservations:create",
