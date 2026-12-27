@@ -105,12 +105,13 @@ export function avisoDelReclamoDeCita(d: DatosDelAvisoDeCita): { title: string; 
       return {
         title: `El banco cerró el reclamo de ${quien}`,
         message: yaDevuelto
-          ? `Ya le regresaste los ${cargo}: no tienes que hacer nada.`
+          ? `Ya le regresaste los ${cargo}${d.retiradoPorOtro ? '.' : ': no tienes que hacer nada.'}`
           : junta(
-              d.devueltoCents > 0 || d.devolucion === 'PENDING' || d.retiradoPorOtro
+              d.devueltoCents > 0 || d.devolucion || d.retiradoPorOtro
                 ? 'Por esta consulta no te quitan dinero.'
                 : `Te quedas con los ${pesos}.`,
-              'No tienes que hacer nada.',
+              // Una devolución que no salió hay que hacerla por otra vía, y al otro reclamo hay que contestarle.
+              d.devolucion !== 'FAILED' && !d.retiradoPorOtro && 'No tienes que hacer nada.',
             ),
       }
     case 'REVISAR':

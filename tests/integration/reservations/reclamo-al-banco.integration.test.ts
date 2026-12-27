@@ -766,7 +766,7 @@ describe('D5 · el cliente reclama a su banco el pago de su cita (integration, r
       await pasa(RECLAMO(c, { amountCents: 10_000 }))
       const consulta = RECLAMO(c)
       for (const estado of ['warning_needs_response', 'warning_closed']) await pasa(consulta, estado)
-      expect((await avisos(c)).at(-1)!.message).toBe('Por esta consulta no te quitan dinero. No tienes que hacer nada.')
+      expect((await avisos(c)).at(-1)!.message).toBe('Por esta consulta no te quitan dinero.')
     })
 
     it('visto por primera vez ya ganado, o con la consulta ya cerrada: sin aviso', async () => {

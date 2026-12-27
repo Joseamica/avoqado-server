@@ -122,12 +122,17 @@ describe('avisoDelReclamoDeCita', () => {
   })
 
   it.each([
-    ['ya se le regresó una parte', { devueltoCents: 10_000 }],
-    ['nuestra devolución va en camino', { devolucion: 'PENDING' }],
-    ['otro reclamo del mismo pago ya retiró dinero', { retiradoPorOtro: true }],
-  ] as const)('consulta cerrada y %s: no dice «Te quedas con los $300»', (_, extra) =>
-    expect(mensaje('CONSULTA_CERRADA', extra)).toBe('Por esta consulta no te quitan dinero. No tienes que hacer nada.'),
+    ['ya se le regresó una parte', { devueltoCents: 10_000 }, ' No tienes que hacer nada.'],
+    ['nuestra devolución va en camino', { devolucion: 'PENDING' }, ' No tienes que hacer nada.'],
+    // La ficha le pide devolvérselo por otra vía: sí tiene algo que hacer.
+    ['nuestra devolución no salió', { devolucion: 'FAILED' }, ''],
+    ['otro reclamo del mismo pago ya retiró dinero', { retiradoPorOtro: true }, ''],
+  ] as const)('consulta cerrada y %s: no dice «Te quedas con los $300»', (_, extra, nada) =>
+    expect(mensaje('CONSULTA_CERRADA', extra)).toBe(`Por esta consulta no te quitan dinero.${nada}`),
   )
+
+  it('consulta cerrada, ya devuelto y con otro reclamo que ya retiró dinero: tampoco dice que no haga nada', () =>
+    expect(mensaje('CONSULTA_CERRADA', { devolucion: 'SUCCEEDED', retiradoPorOtro: true })).toBe('Ya le regresaste los $300.'))
 
   it.each([
     ['es por una parte', { importeCents: 10_000 }],
