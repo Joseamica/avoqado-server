@@ -528,26 +528,20 @@ export async function findLegacyStaffAvailabilityForDayWindows(
   for (const window of args.windows) assertValidWindow(window.startsAt, window.endsAt, args.checkedAt)
   if (args.windows.length === 0) return []
 
-  const members =
-    args.staffIds.length === 0
-      ? []
-      : await db.staffVenue.findMany({
-          where: { venueId: args.venueId, staffId: { in: args.staffIds }, active: true, staff: { active: true } },
-          select: { staffId: true, venue: { select: { organizationId: true } } },
-        })
+  // En qué sucursales de la organización de ésta trabaja cada quien: con ésta se sabe quién es miembro activo, con las demás dónde buscar.
+  const memberships = await db.staffVenue.findMany({
+    where: { staffId: { in: args.staffIds }, venue: { organization: { venues: { some: { id: args.venueId } } } } },
+    select: { staffId: true, venueId: true, active: true, staff: { select: { active: true } } },
+  })
+  const members = memberships.filter(row => row.venueId === args.venueId && row.active && row.staff.active)
   if (members.length === 0) return args.windows.map(() => new Set())
   const staffIds = members.map(member => member.staffId)
+  const venuesByStaff = groupVenuesByStaff(memberships)
 
   const envelope = {
     startsAt: new Date(Math.min(...args.windows.map(window => window.startsAt.getTime()))),
     endsAt: new Date(Math.max(...args.windows.map(window => window.endsAt.getTime()))),
   }
-  const venuesByStaff = groupVenuesByStaff(
-    await db.staffVenue.findMany({
-      where: { staffId: { in: staffIds }, venue: { organizationId: members[0].venue.organizationId } },
-      select: { staffId: true, venueId: true },
-    }),
-  )
   const overlap = { startsAt: { lt: envelope.endsAt }, endsAt: { gt: envelope.startsAt } }
   // Ver nota en `assertOrganizationStaffAvailability`: sólo Reservation tiene buffer.
   const reservationOverlap = { startsAt: { lt: envelope.endsAt }, blockedEndsAt: { gt: envelope.startsAt } }

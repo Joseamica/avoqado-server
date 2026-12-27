@@ -791,11 +791,12 @@ describe('findLegacyStaffAvailabilityForDayWindows', () => {
     endsAt: new Date(`2026-07-21T${String(16 + index).padStart(2, '0')}:00:00.000Z`),
   }))
 
-  // Las dos lecturas de StaffVenue: primero quién es miembro activo, luego en qué sucursales de la organización trabaja cada quien.
   const primeMembers = (tx: any, venuesByStaff: Record<string, string[]>) =>
-    tx.staffVenue.findMany
-      .mockResolvedValueOnce(Object.keys(venuesByStaff).map(staffId => ({ staffId, venue: { organizationId: 'org-1' } })))
-      .mockResolvedValueOnce(Object.entries(venuesByStaff).flatMap(([staffId, ids]) => ids.map(venueId => ({ staffId, venueId }))))
+    tx.staffVenue.findMany.mockResolvedValue(
+      Object.entries(venuesByStaff).flatMap(([staffId, ids]) =>
+        ids.map(venueId => ({ staffId, venueId, active: true, staff: { active: true } })),
+      ),
+    )
   const quienes = (free: Set<string>[]) => free.map(set => [...set])
 
   it('batches organization-wide reservation, class, live-hold and personal conflicts into aligned windows', async () => {
@@ -883,16 +884,20 @@ describe('findLegacyStaffAvailabilityForDayWindows', () => {
 
   it('fails closed for missing or inactive legacy membership without conflict reads', async () => {
     const tx = txMock()
-    tx.staffVenue.findMany.mockResolvedValue([])
+    const activa = { active: true, staff: { active: true } }
+    tx.staffVenue.findMany.mockResolvedValue([
+      { staffId: 'staff-1', venueId: 'venue-1', ...activa, active: false },
+      { staffId: 'staff-2', venueId: 'venue-1', ...activa, staff: { active: false } },
+      { staffId: 'staff-3', venueId: 'venue-other', ...activa },
+    ])
 
-    const free = await findLegacyStaffAvailabilityForDayWindows(tx, { venueId: 'venue-1', staffIds: ['staff-1'], windows, checkedAt })
-    expect(quienes(free)).toEqual([[], [], [], [], []])
-    expect(tx.staffVenue.findMany.mock.calls[0][0].where).toEqual({
+    const free = await findLegacyStaffAvailabilityForDayWindows(tx, {
       venueId: 'venue-1',
-      staffId: { in: ['staff-1'] },
-      active: true,
-      staff: { active: true },
+      staffIds: ['staff-1', 'staff-2', 'staff-3'],
+      windows,
+      checkedAt,
     })
+    expect(quienes(free)).toEqual([[], [], [], [], []])
     expect(tx.reservation.findMany).not.toHaveBeenCalled()
   })
 })

@@ -116,22 +116,31 @@ function primeStaffAwareAvailability(
   prismaMock.reservation.groupBy.mockResolvedValue([])
 }
 
+// staff-1 trabaja en la sucursal y no tiene clases ni apartados. Sin agenda por personal, quién está libre también lee estas tablas
+// (hz:dfe25992:D38).
+function primeSinOcupaciones() {
+  prismaMock.staffVenue.findMany.mockResolvedValue([
+    { staffId: 'staff-1', venueId: VENUE_ID, active: true, staff: { active: true } },
+  ] as any)
+  prismaMock.classSession.findMany.mockResolvedValue([])
+  prismaMock.slotHold.findMany.mockResolvedValue([])
+}
+
 describe('Reservation Availability Service', () => {
   beforeEach(() => {
     jest.resetAllMocks()
     primeReservationStaffMocks()
     // Default: no external busy blocks. Tests opt in by overriding.
     prismaMock.externalBusyBlock.findMany.mockResolvedValue([])
-    // Default: staff-1 trabaja en la sucursal y no tiene clases ni apartados. Sin agenda por personal, quién está libre también
-    // lee estas tablas (hz:dfe25992:D38).
-    prismaMock.staffVenue.findMany.mockResolvedValue([{ staffId: 'staff-1', venueId: VENUE_ID, venue: { organizationId: 'org-1' } }] as any)
-    prismaMock.classSession.findMany.mockResolvedValue([])
-    prismaMock.slotHold.findMany.mockResolvedValue([])
+    primeSinOcupaciones()
     // Default: el catálogo no resuelve ningún servicio de cita, así que la
     // duración canónica no aplica y manda la que pidió el caller. Los tests de
     // citas lo sobrescriben con sus productos.
     prismaMock.product.findMany.mockResolvedValue([])
   })
+
+  // `resetAllMocks` deja los `spyOn` puestos y sin implementación: la siguiente prueba correría sin la función real.
+  afterEach(() => jest.restoreAllMocks())
 
   // ==========================================
   // getAvailableSlots
@@ -643,9 +652,10 @@ describe('Reservation Availability Service', () => {
         // 14:00 slot blocked by the staff-personal external event
         const twoPm = result.find(s => s.startsAt.getUTCHours() === 14)
         expect(twoPm).toBeUndefined()
+        expect(result.find(s => s.startsAt.getUTCHours() === 13)).toBeDefined() // y sólo ésa
       })
 
-      it('does not query staff-personal blocks when no staffId is requested', async () => {
+      it('sin persona elegida, lo que esconde la hora es sólo el calendario del negocio (el de cada quien sólo la quita de la lista)', async () => {
         prismaMock.reservation.findMany.mockResolvedValue([])
         prismaMock.table.findMany.mockResolvedValue([createMockTable()])
         prismaMock.staff.findMany.mockResolvedValue([createMockStaff()])
@@ -1122,6 +1132,7 @@ describe('Reservation Availability · fichas de barra (isTabSlot)', () => {
   beforeEach(() => {
     jest.resetAllMocks()
     primeReservationStaffMocks()
+    primeSinOcupaciones()
     prismaMock.externalBusyBlock.findMany.mockResolvedValue([])
     prismaMock.product.findMany.mockResolvedValue([])
   })

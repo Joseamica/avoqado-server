@@ -162,6 +162,16 @@ describe('hz:dfe25992:D38 · quien está ocupado en otra sucursal no sale libre'
     await expect(guardar(ana, 13)).resolves.toMatchObject({ assignedStaffId: ana })
   })
 
+  it('con todos ocupados la hora sigue saliendo, sin nadie, y se guarda «Sin asignar»', async () => {
+    await cita(sur, ana, 12)
+    await cita(norte, beto, 12)
+
+    expect((await libresPorHora()).get(12)).toEqual([])
+    await expect(
+      createReservation(norte, { ...rato(12), duration: 60, guestName: 'Clienta' }, { writeOrigin: 'DASHBOARD' }),
+    ).resolves.toMatchObject({ assignedStaffId: null })
+  })
+
   it('no la esconde de más: cancelada, terminada, un apartado vencido o el negocio de otro dueño', async () => {
     await cita(sur, ana, 12, { status: 'CANCELLED' })
     await cita(sur, ana, 12, { status: 'COMPLETED' })
