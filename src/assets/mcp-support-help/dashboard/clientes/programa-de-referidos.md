@@ -11,7 +11,7 @@ roles:
   - ADMIN
 lastVerified: 2026-12-27
 sourceRepo: avoqado-web-dashboard
-sourceRef: 3d27940dc52ae618c5c4c0ac10e47bd14d1f138b
+sourceRef: ea9f8b8263afb5e0c669b0438433abbf17c634b1
 relatedArticles:
   - gestionar-clientes
 keywords:
@@ -33,7 +33,7 @@ keywords:
 
 ## Antes de empezar
 
-El programa de referidos viene en el plan **Pro**. Verlo pide permiso para ver referidos; activarlo, editar un nivel, el premio o la vigencia, pausarlo o reactivarlo pide el permiso para configurarlo, que de fábrica tienen el administrador y el dueño. Sin él sale «No tienes permisos para configurar el programa de referidos. Pídelo a un administrador.».
+El programa de referidos viene en el plan **Pro**. Verlo pide permiso para ver referidos; activarlo, editar un nivel, el premio o la vigencia, pausarlo o reactivarlo pide el permiso para configurarlo, que de fábrica tienen el administrador y el dueño. Sin él, los botones para cambiarlo no salen; si el programa nunca se ha activado, dice «No tienes permisos para configurar el programa de referidos. Pídelo a un administrador.».
 
 Así funciona: el cliente nuevo da al pagar el código de quien lo recomendó y recibe un **% de descuento en su primera compra**. Quien recomienda sube de nivel cuando junta referidos que ya compraron, y en cada nivel gana un premio.
 
@@ -60,6 +60,6 @@ Así funciona: el cliente nuevo da al pagar el código de quien lo recomendó y 
 - **El cajero no puede capturar el código:** revisa que el programa siga activo (no pausado). En el punto de venta y en la terminal, el código se captura en el cobro con un cliente ya elegido y necesita internet.
 - **¿Qué cambia en los correos con mi mensaje?** Sólo el primer párrafo. El código, el cupón y su vigencia salen siempre. Para regresar al texto original, toca **Usar el de siempre** y **Guardar**.
 - **Sale «{{…}} no existe» al escribir el mensaje:** borra ese dato o cámbialo por uno de los botones de abajo del texto.
-- **A un cliente no le llegó el correo:** sólo se manda a quien tiene correo en su ficha y aceptó recibir promociones. El de subir de nivel, además, sólo si ese nivel da un cupón de descuento.
+- **A un cliente no le llegó el correo:** sólo se manda a quien tiene correo en su ficha y aceptó recibir promociones. El de bienvenida no sale si lo diste de alta con el programa en pausa, ni después al reactivarlo. El de subir de nivel sale una vez, cuando gana el cupón de descuento de ese nivel.
 - **¿Dónde está el código de un cliente?** En la ficha del cliente, en **Programa de Referidos**. Si dice «Esta persona aún no tiene código activo.», quien puede configurar referidos toca **Activar código ahora**; luego se puede **Copiar** o mandar por **WhatsApp**.
 - **¿Qué dice el mensaje de WhatsApp?** El código del cliente y el **Premio al referido** que tienes guardado en ese momento. Con el programa en pausa no se abre y sale «El programa está en pausa: en la caja no se puede usar este código hasta que lo reactives.». Si sale «Tu navegador bloqueó la ventana de WhatsApp…», permite las ventanas emergentes del panel y vuelve a tocar **WhatsApp**.
