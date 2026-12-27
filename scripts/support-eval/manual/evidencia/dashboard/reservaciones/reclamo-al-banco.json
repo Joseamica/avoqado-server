@@ -1,0 +1,138 @@
+{
+  "pagina": "dashboard/reservaciones/reclamo-al-banco",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "97000fef705bf46679dcf5db8ae105d2240e69ef",
+  "version": "develop + rama feat/hz0e9fdf20-d5-reclamo (sin publicar)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/notifications.json",
+      "linea": 4,
+      "cita": "\"bell\": \"Notificaciones\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/components/notifications/NotificationsPage.tsx",
+      "linea": 394,
+      "cita": "<span className=\"text-xs text-blue-600 font-medium\">{notification.actionLabel}</span>"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 209,
+      "cita": "\"disputed\": \"El cliente reclamó este pago a su banco y el banco ya retiró el dinero.\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 77,
+      "cita": "\"checkIn\": \"Marcar llegada\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 211,
+      "cita": "\"chargeInFull\": \"Cóbrale completo cuando llegue.\""
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 210,
+      "cita": "\"returnedByBank\": \"El banco le regresó este pago al cliente.\","
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "reservations:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 663
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "RESERVATIONS",
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 1239
+    }
+  ],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "Paso 1: el aviso, a quién y hasta qué día",
+      "archivo": "avoqado-server/src/services/payments/avisoDelReclamoDeCita.ts",
+      "linea": 78
+    },
+    {
+      "ruta": "Paso 2: el enlace llega al correo de los cobros en línea",
+      "archivo": "avoqado-server/src/services/payments/avisoDelReclamoDeVenta.ts",
+      "linea": 45
+    },
+    {
+      "ruta": "Paso 3: su cuenta se abre completa",
+      "archivo": "avoqado-server/src/services/reservation/createOrderFromReservation.ts",
+      "linea": 39
+    },
+    {
+      "ruta": "No deja devolver: «ya no se decide desde aquí»",
+      "archivo": "avoqado-server/src/services/reservation/anticipoDelPersonal.service.ts",
+      "linea": 230
+    },
+    {
+      "ruta": "«Todavía no te quitan el dinero» (consulta)",
+      "archivo": "avoqado-server/src/services/payments/avisoDelReclamoDeCita.ts",
+      "linea": 57
+    },
+    {
+      "ruta": "Devolución pausada",
+      "archivo": "avoqado-server/src/services/payments/avisoDelReclamoDeCita.ts",
+      "linea": 73
+    },
+    {
+      "ruta": "Ganó: «Abre su cita y decide»",
+      "archivo": "avoqado-server/src/services/payments/avisoDelReclamoDeCita.ts",
+      "linea": 114
+    },
+    {
+      "ruta": "Lo que ve el cliente",
+      "archivo": "avoqado-booking-widget/src/i18n/es.json",
+      "linea": 186
+    },
+    {
+      "ruta": "Lo que ve el cliente: se lo regresó",
+      "archivo": "avoqado-booking-widget/src/i18n/es.json",
+      "linea": 187
+    },
+    {
+      "ruta": "Lo que ve el cliente: no puede cambiar de clase",
+      "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
+      "linea": 3299
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 1,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "SERVIDOR (94900a37c2) y panel (97000fef7) de hz:0e9fdf20:D5, y su página de reservas (e4ab6ee), sobre una base desechable",
+    "fecha": "2026-12-27",
+    "fotos": [
+      "docs/audit/2026-12-25-reclamo-al-banco/fotos/panel-1-reclamada.png",
+      "docs/audit/2026-12-25-reclamo-al-banco/fotos/panel-2-perdida.png",
+      "docs/audit/2026-12-25-reclamo-al-banco/fotos/panel-3-cancelada.png",
+      "docs/audit/2026-12-25-reclamo-al-banco/fotos/panel-5-gano.png",
+      "docs/audit/2026-12-25-reclamo-al-banco/fotos/panel-6-avisos.png",
+      "docs/audit/2026-12-25-reclamo-al-banco/fotos/pagina-reclamado.png",
+      "docs/audit/2026-12-25-reclamo-al-banco/fotos/pagina-se-lo-regreso-el-banco.png"
+    ],
+    "filasCreadas": ["Un negocio de prueba con clientes ficticios en la base desechable; ninguna fila en la base compartida"],
+    "nota": "Reclamada por venir, perdida, cancelar y «No se presentó» con el pago reclamado, llegar y que el banco le dé la razón al negocio, los avisos, red lenta, teléfono y oscuro. El banco es de mentira: contesta lo mismo que se midió con el Stripe de prueba."
+  }
+}

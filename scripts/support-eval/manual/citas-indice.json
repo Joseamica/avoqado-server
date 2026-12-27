@@ -13315,6 +13315,10 @@
       {
         "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
         "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
+      },
+      {
+        "pagina": "dashboard/reservaciones/reclamo-al-banco",
+        "sourceRef": "97000fef705bf46679dcf5db8ae105d2240e69ef"
       }
     ],
     "avoqado-web-dashboard:avoqado-booking-widget/src/lib/credits.ts": [
@@ -14439,6 +14443,10 @@
       {
         "pagina": "dashboard/reservaciones/reagendar-cita",
         "sourceRef": "99657e85ebcb95dba842bcebadba9f9d4bc9cf9a"
+      },
+      {
+        "pagina": "dashboard/reservaciones/reclamo-al-banco",
+        "sourceRef": "97000fef705bf46679dcf5db8ae105d2240e69ef"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/reservationAvailability.service.ts": [
@@ -14959,6 +14967,18 @@
         "sourceRef": "f873dad373a061d62ad29ec2e1bd514c20eec45a"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/services/payments/avisoDelReclamoDeCita.ts": [
+      {
+        "pagina": "dashboard/reservaciones/reclamo-al-banco",
+        "sourceRef": "97000fef705bf46679dcf5db8ae105d2240e69ef"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/payments/avisoDelReclamoDeVenta.ts": [
+      {
+        "pagina": "dashboard/reservaciones/reclamo-al-banco",
+        "sourceRef": "97000fef705bf46679dcf5db8ae105d2240e69ef"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/services/planesLibres/avisosDelPlan.service.ts": [
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
@@ -15099,6 +15119,10 @@
       {
         "pagina": "dashboard/reservaciones/pedir-anticipo-de-una-cita",
         "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
+      },
+      {
+        "pagina": "dashboard/reservaciones/reclamo-al-banco",
+        "sourceRef": "97000fef705bf46679dcf5db8ae105d2240e69ef"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/avisosDeClase.ts": [
@@ -15141,6 +15165,10 @@
       {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
         "sourceRef": "579c812cfab871a0022c871b55bea1f536b74f95"
+      },
+      {
+        "pagina": "dashboard/reservaciones/reclamo-al-banco",
+        "sourceRef": "97000fef705bf46679dcf5db8ae105d2240e69ef"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/creditRedemption.service.ts": [
@@ -15809,6 +15837,10 @@
         "sourceRef": "99657e85ebcb95dba842bcebadba9f9d4bc9cf9a"
       },
       {
+        "pagina": "dashboard/reservaciones/reclamo-al-banco",
+        "sourceRef": "97000fef705bf46679dcf5db8ae105d2240e69ef"
+      },
+      {
         "pagina": "dashboard/tarjetas-de-regalo/ajustar-bloquear-o-reponer-tarjeta-de-regalo",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
@@ -15901,6 +15933,12 @@
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
         "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+      }
+    ],
+    "avoqado-web-dashboard:src/components/notifications/NotificationsPage.tsx": [
+      {
+        "pagina": "dashboard/reservaciones/reclamo-al-banco",
+        "sourceRef": "97000fef705bf46679dcf5db8ae105d2240e69ef"
       }
     ],
     "avoqado-web-dashboard:src/components/receipts/ModernReceiptDesign.tsx": [
@@ -16417,6 +16455,12 @@
         "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
       }
     ],
+    "avoqado-web-dashboard:src/locales/es/notifications.json": [
+      {
+        "pagina": "dashboard/reservaciones/reclamo-al-banco",
+        "sourceRef": "97000fef705bf46679dcf5db8ae105d2240e69ef"
+      }
+    ],
     "avoqado-web-dashboard:src/locales/es/onlineOrdering.json": [
       {
         "pagina": "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea",
@@ -16641,6 +16685,10 @@
       {
         "pagina": "dashboard/reservaciones/reagendar-cita",
         "sourceRef": "99657e85ebcb95dba842bcebadba9f9d4bc9cf9a"
+      },
+      {
+        "pagina": "dashboard/reservaciones/reclamo-al-banco",
+        "sourceRef": "97000fef705bf46679dcf5db8ae105d2240e69ef"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/rh.json": [
@@ -19153,6 +19201,10 @@
       {
         "pagina": "dashboard/reservaciones/reagendar-cita",
         "sourceRef": "99657e85ebcb95dba842bcebadba9f9d4bc9cf9a"
+      },
+      {
+        "pagina": "dashboard/reservaciones/reclamo-al-banco",
+        "sourceRef": "97000fef705bf46679dcf5db8ae105d2240e69ef"
       },
       {
         "pagina": "dashboard/sucursal/poner-logo-en-el-ticket",

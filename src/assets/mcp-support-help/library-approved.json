@@ -1590,6 +1590,14 @@
       "featureCode": "RESERVATIONS",
       "gateKind": "FEATURE"
     },
+    "dashboard/reservaciones/reclamo-al-banco": {
+      "sha256": "9a1b7616217d97ccfc4119b275e603d51ab009254f89df17743478da3aceca03",
+      "requiredPermissions": [
+        "reservations:read"
+      ],
+      "featureCode": "RESERVATIONS",
+      "gateKind": "FEATURE"
+    },
     "dashboard/sucursal/poner-logo-en-el-ticket": {
       "sha256": "a7b7e581fea7fe49be6a95f4c3cbffc3101f30c5ec101e1072c63b582b66dbf1",
       "requiredPermissions": [
