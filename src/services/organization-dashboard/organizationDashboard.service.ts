@@ -2358,6 +2358,9 @@ class OrganizationDashboardService {
             // La bitácora de marca blanca marca y deja corregir la «Salida olvidada» (hz:0433f0cb:D3). Su nota sale de la bitácora
             // del SERVIDOR, no de `notes` (D4).
             salidaOlvidada: true,
+            clockInOrigenHora: true,
+            clockOutOrigenHora: true,
+            _count: { select: { breaks: { where: { horaDelAparato: true } } } },
             breaks: { select: { startTime: true, endTime: true } },
           },
         })
@@ -2509,6 +2512,10 @@ class OrganizationDashboardService {
           // Sólo la hora real de cada salida tardía, nunca las notas: esta bitácora la lee también quien no maneja la asistencia
           // (Codex D3 r1 #3), y una nota libre puede copiar el texto del sistema (D4).
           notaSalidaOlvidada: te.salidaOlvidada ? (notasOlvidadas.get(te.id) ?? null) : null,
+          // Guardada sin internet con el reloj del aparato, que se pudo mover (hz:45c542ef:D4). Los mismos nombres que `venue_attendance`.
+          clockInFromDeviceClock: te.clockInOrigenHora === 'RELOJ_DEL_CELULAR',
+          clockOutFromDeviceClock: te.clockOutOrigenHora === 'RELOJ_DEL_CELULAR',
+          breaksFromDeviceClock: te._count.breaks > 0,
         }
       })
 
@@ -3095,7 +3102,8 @@ class OrganizationDashboardService {
       // SaleVerification is the source of truth for both portabilidad and review status —
       // it's what the promoter captured at the TPV and what back-office acts on.
       const verification = (order.payments || []).map((p: any) => p.saleVerification).find((v: any) => v != null) as
-        { status: string; isPortabilidad: boolean } | undefined
+        | { status: string; isPortabilidad: boolean }
+        | undefined
 
       const isPortabilidad: boolean = verification?.isPortabilidad ?? (Array.isArray(order.tags) && order.tags.includes('portabilidad'))
 

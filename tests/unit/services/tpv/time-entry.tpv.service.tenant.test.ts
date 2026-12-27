@@ -172,6 +172,21 @@ describe('getStaffTimeSummary', () => {
       expect.objectContaining({ where: expect.objectContaining({ staffId: 'staff-1', venueId: 'venue-A' }) }),
     )
   })
+
+  it('🔴 una checada rechazada no suma, igual que en Nómina y en Puntualidad (hz:0e225ce4:D4)', async () => {
+    const checadas = [
+      { totalHours: 8, breakMinutes: 30, validationStatus: 'APPROVED' },
+      { totalHours: 6, breakMinutes: 0, validationStatus: 'PENDING' },
+      { totalHours: 5, breakMinutes: 15, validationStatus: 'REJECTED' },
+    ]
+    db.timeEntry.findMany.mockImplementation(async ({ where }: any) =>
+      checadas.filter(c => c.validationStatus !== where.validationStatus?.not),
+    )
+
+    await expect(
+      getStaffTimeSummary({ staffId: 'staff-1', venueId: 'venue-A', startDate: '2026-08-01', endDate: '2026-08-26' }),
+    ).resolves.toMatchObject({ totalHours: 14, totalBreakMinutes: 30, totalShifts: 2, averageHoursPerShift: 7 })
+  })
 })
 
 describe('getTimeEntries · «Por revisar» (D3)', () => {

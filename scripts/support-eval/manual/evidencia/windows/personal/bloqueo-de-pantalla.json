@@ -1,7 +1,7 @@
 {
   "pagina": "windows/personal/bloqueo-de-pantalla",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "4a6294cd43344f9d73d2fa4b9a6fd0ccc66b86f1",
+  "sourceRef": "735419ea6f8b9590365a52b43a735735619afced",
   "version": "develop en 4a6294cd4 (el candado pegado a la caja sale en la 2.25.88)",
   "pasos": [
     {
@@ -13,7 +13,7 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 882,
+      "linea": 883,
       "cita": "label = \"Ajustes\","
     },
     {
@@ -25,7 +25,7 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
-      "linea": 241,
+      "linea": 244,
       "cita": "titulo = \"Bloqueo de pantalla\","
     },
     {
@@ -73,7 +73,7 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt",
-      "linea": 300,
+      "linea": 292,
       "cita": "encabezado = listOfNotNull(\"Pantalla bloqueada\", secureStorageDelCandado.venueDisplayName).joinToString(\" · \"),"
     },
     {
@@ -151,7 +151,7 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt",
-      "linea": 309,
+      "linea": 301,
       "cita": "onCerrarSesion = { appState.onLogout() },"
     },
     {
@@ -197,7 +197,7 @@
     {
       "afirmacion": "Sin respuesta del servidor: la titular abre con su PIN guardado; otra persona ve «Sin conexión · por ahora sólo entra …»",
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/CandadoDePantalla.kt",
-      "linea": 287
+      "linea": 297
     },
     {
       "afirmacion": "Texto «Sin conexión · por ahora sólo entra {nombre}»",
@@ -212,7 +212,7 @@
     {
       "afirmacion": "Activar el bloqueo necesita internet: «Sin conexión: para activar el bloqueo se necesita internet.»",
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/CandadoDePantalla.kt",
-      "linea": 344
+      "linea": 354
     },
     {
       "afirmacion": "Sin internet, quien tiene la sesión entra con el PIN que su dedo guardó en esta caja",
@@ -229,7 +229,7 @@
     {
       "ruta": "El renglón «Bloqueo de pantalla» abre la hoja con puedeCambiar",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1321
+      "linea": 1322
     },
     {
       "ruta": "Texto para quien no puede cambiarlo",
@@ -274,7 +274,7 @@
     {
       "ruta": "Un carrito sin abono sí es reposo (sólo «Saldo pendiente» lo frena)",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 2029
+      "linea": 2088
     },
     {
       "ruta": "El servidor: screen-unlock (titular o relevo)",
@@ -330,13 +330,18 @@
       "ruta": "WINDOWS: si el candado no cubre la caja (dos monitores), la caja se tapa por dentro: «Pantalla bloqueada. Da clic para escribir tu PIN.»",
       "archivo": "desktop/pos/src/main/kotlin/com/avoqado/pos/bloqueo/VentanaDelCandado.kt",
       "linea": 153
+    },
+    {
+      "ruta": "Usar una ventana (una cita, un aviso, un calendario) cuenta como usar la caja y no se tapa; sola, sí",
+      "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/UsoDeLaCaja.kt",
+      "linea": 32
     }
   ],
   "aparato": {
     "estado": "NO PROBADO EN APARATO",
     "fotos": [],
     "filasCreadas": [],
-    "nota": "25-dic (hz:f240839f:D3, D4): POS de WINDOWS del escritorio del Alien compilado de 6e99859b0 (dentro de este sourceRef), un monitor y el otro imitado: el candado se minimiza y regresa con la caja, con otro programa al frente no se le encima, al volver el PIN entra sin otro clic y, si se lo llevan de encima, la caja sale tapada por dentro. NO PROBADO: dos monitores reales (docs/audit/2026-12-25-candado-de-windows/report.md). Antes: 15-dic (D12, PIN con el teclado de la PC): POS de WINDOWS del escritorio del Alien compilado de 7606ebf9a (= sourceRef, 2.25.80-escritorio) contra el SERVIDOR local del 3000: activar con el PIN tecleado + Enter, se tapa, Esc/F3/F12 y una lectura de pistola con la caja tapada no hacen nada (log: «código descartado con la caja tapada»), Retroceso borra, la titular destapa con su PIN tecleado + Enter, la pistola con la caja destapada sí agrega al carrito, otra persona entra con su PIN tecleado (screen-unlock 200) y con clics sigue igual (docs/audit/2026-12-15-candado-con-teclado/full-testing/report.md, fotos qa-d12-*.png). Sigue «NO PROBADO EN APARATO» sólo porque ese paquete tampoco dejó sha256 (se borró al limpiar). Antes: Recorrido final del 1-dic en el POS de WINDOWS del Alien, compilado de 1b72812d (= sourceRef), contra el SERVIDOR 486c8ba61 en el 3006 (report.md, «A · Bloqueo con PIN, código final», fotos qa-bloqueo-aw-*.png): PASS en reposo (se tapa ~62 s), teclado físico ignorado (6900{ENTER}123{F3}{F12}{ESC}), la titular destapa, 3 PIN malos dan la espera, otro PIN entra, SERVIDOR sin respuesta (SIGSTOP: otra persona ve «Sin conexión · por ahora sólo entra …» y la titular abre), cambio de PIN (viejo 422 «PIN incorrecto», nuevo 200) y «Cerrar sesión» con la ventana restaurada (~1280×800). NO PROBADO en WINDOWS: sin red real (se usó el SERVIDOR congelado), una ventana más chica que la restaurada, la máquina de efectivo y la pistola (la página los afirma por el código). Queda «NO PROBADO EN APARATO» sólo porque el paquete de WINDOWS de esa prueba no dejó sha256 (las carpetas se borraron al terminar) y el esquema exige apkSha256 para PROBADO. Antes (tanda 1): Probado el 1-dic en el POS de WINDOWS del escritorio del Alien (1920×1080) con ANDROID aaade510, 2.25.64-escritorio (:pos:empaquetarWindows), contra el SERVIDOR a88897b1f en el 3010: se tapa a los ~70 s, la titular destapa con clic, 3 PIN malos dan la espera, otro PIN entra, el teclado físico (también F3, F12 y Esc) no hace nada con la caja tapada y «Cerrar sesión» va a iniciar sesión (docs/audit/2026-11-30-kiosco-lo-que-falto/full-testing/report.md, fotos qa-bloqueo-w*.png). No se marca PROBADO: no hay huella del paquete y no se repitió tras los arreglos de Codex r1-r5; sin red, servidor colgado, cambio de PIN y la máquina de efectivo no se probaron en WINDOWS."
+    "nota": "26-dic (hz:f240839f:D11): usar una ventana cuenta como usar la caja, probado en el POS de WINDOWS del Alien (docs/audit/2026-12-26-buscadores-ventanas-puntos-y-clientes/report.md). Antes: 25-dic (hz:f240839f:D3, D4): POS de WINDOWS del escritorio del Alien compilado de 6e99859b0 (dentro de este sourceRef), un monitor y el otro imitado: el candado se minimiza y regresa con la caja, con otro programa al frente no se le encima, al volver el PIN entra sin otro clic y, si se lo llevan de encima, la caja sale tapada por dentro. NO PROBADO: dos monitores reales (docs/audit/2026-12-25-candado-de-windows/report.md). Antes: 15-dic (D12, PIN con el teclado de la PC): POS de WINDOWS del escritorio del Alien compilado de 7606ebf9a (= sourceRef, 2.25.80-escritorio) contra el SERVIDOR local del 3000: activar con el PIN tecleado + Enter, se tapa, Esc/F3/F12 y una lectura de pistola con la caja tapada no hacen nada (log: «código descartado con la caja tapada»), Retroceso borra, la titular destapa con su PIN tecleado + Enter, la pistola con la caja destapada sí agrega al carrito, otra persona entra con su PIN tecleado (screen-unlock 200) y con clics sigue igual (docs/audit/2026-12-15-candado-con-teclado/full-testing/report.md, fotos qa-d12-*.png). Sigue «NO PROBADO EN APARATO» sólo porque ese paquete tampoco dejó sha256 (se borró al limpiar). Antes: Recorrido final del 1-dic en el POS de WINDOWS del Alien, compilado de 1b72812d (= sourceRef), contra el SERVIDOR 486c8ba61 en el 3006 (report.md, «A · Bloqueo con PIN, código final», fotos qa-bloqueo-aw-*.png): PASS en reposo (se tapa ~62 s), teclado físico ignorado (6900{ENTER}123{F3}{F12}{ESC}), la titular destapa, 3 PIN malos dan la espera, otro PIN entra, SERVIDOR sin respuesta (SIGSTOP: otra persona ve «Sin conexión · por ahora sólo entra …» y la titular abre), cambio de PIN (viejo 422 «PIN incorrecto», nuevo 200) y «Cerrar sesión» con la ventana restaurada (~1280×800). NO PROBADO en WINDOWS: sin red real (se usó el SERVIDOR congelado), una ventana más chica que la restaurada, la máquina de efectivo y la pistola (la página los afirma por el código). Queda «NO PROBADO EN APARATO» sólo porque el paquete de WINDOWS de esa prueba no dejó sha256 (las carpetas se borraron al terminar) y el esquema exige apkSha256 para PROBADO. Antes (tanda 1): Probado el 1-dic en el POS de WINDOWS del escritorio del Alien (1920×1080) con ANDROID aaade510, 2.25.64-escritorio (:pos:empaquetarWindows), contra el SERVIDOR a88897b1f en el 3010: se tapa a los ~70 s, la titular destapa con clic, 3 PIN malos dan la espera, otro PIN entra, el teclado físico (también F3, F12 y Esc) no hace nada con la caja tapada y «Cerrar sesión» va a iniciar sesión (docs/audit/2026-11-30-kiosco-lo-que-falto/full-testing/report.md, fotos qa-bloqueo-w*.png). No se marca PROBADO: no hay huella del paquete y no se repitió tras los arreglos de Codex r1-r5; sin red, servidor colgado, cambio de PIN y la máquina de efectivo no se probaron en WINDOWS."
   },
   "codex": {
     "lote": 14,

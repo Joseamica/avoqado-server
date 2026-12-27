@@ -526,6 +526,7 @@ export async function getStaffTimeSummary(params: TimeSummaryParams) {
         lte: new Date(endDate),
       },
       status: TimeEntryStatus.CLOCKED_OUT, // Only count completed entries
+      validationStatus: { not: 'REJECTED' }, // Una rechazada no cuenta como trabajada, igual que en Nómina (hz:0e225ce4:D4)
     },
     include: {
       breaks: true,
