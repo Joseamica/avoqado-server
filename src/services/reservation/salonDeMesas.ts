@@ -75,12 +75,12 @@ async function leerMesas(client: Cliente, venueId: string) {
  * UNA comida por mesa, aunque la hayan partido en varias cuentas: cada cuenta se cambia por aquélla de la que salió (la que separó el MESERO, la
  * de un puesto, la aparte de una ronda que llegó tarde), y de ésa salen desde cuándo están, cuántos son y de qué reserva, aunque ya esté pagada
  * o la hayan juntado con otra. Así da lo mismo en qué orden paguen. De varias comidas (una visita nueva junto a otra que quedó debiendo) manda
- * la última que llegó.
+ * la última que llegó. `abiertas`: todas, con la mesa y la reserva de cada una.
  */
 async function leerComidas(client: Cliente, venueId: string, conLugares: Awaited<ReturnType<typeof leerMesas>>['conLugares']) {
-  if (conLugares.length === 0) return []
+  if (conLugares.length === 0) return { comidas: [], abiertas: [] }
   const ids = Prisma.join(conLugares.map(m => m.id))
-  const comidas = await client.$queryRaw<
+  const abiertas = await client.$queryRaw<
     Array<{ mesa: string; comida: string; desde: Date; personas: number | null; reserva: string | null }>
   >`
     WITH RECURSIVE en_la_mesa AS (
@@ -105,14 +105,14 @@ async function leerComidas(client: Cliente, venueId: string, conLugares: Awaited
     ), origenes AS (
       SELECT DISTINCT ON (mesa, cuenta) mesa, origen FROM de_donde ORDER BY mesa, cuenta, salto DESC
     )
-    SELECT DISTINCT ON (c.mesa)
+    SELECT DISTINCT
       c.mesa, o.id AS comida, COALESCE(o."clientCreatedAt", o."createdAt") AS desde,
       COALESCE(NULLIF(o.covers, 0), r."partySize") AS personas, o."reservationId" AS reserva
     FROM origenes c
     JOIN "Order" o ON o.id = c.origen
     LEFT JOIN "Reservation" r ON r.id = o."reservationId"
-    ORDER BY c.mesa, COALESCE(o."clientCreatedAt", o."createdAt") DESC, o.id`
-  const enLaMesa = new Map(comidas.map(c => [c.mesa, c]))
+    ORDER BY desde, comida DESC`
+  const enLaMesa = new Map(abiertas.map(c => [c.mesa, c])) // de cada mesa se queda la última
   const lista = new Map<string, { desde: number; personas: number | null; reserva: string | null; mesas: MesaDelSalon[] }>()
   for (const { id, capacity, status, updatedAt } of conLugares) {
     const suya = enLaMesa.get(id)
@@ -129,7 +129,7 @@ async function leerComidas(client: Cliente, venueId: string, conLugares: Awaited
         mesas: [{ id, capacity }],
       })
   }
-  return [...lista.values()]
+  return { comidas: [...lista.values()], abiertas }
 }
 
 /**
@@ -179,7 +179,7 @@ export interface Salon {
 /** Lo que se pregunta. Sin `id`: la cuenta desempata por él, y la página y el guardado tienen que preguntar lo mismo. */
 type Nueva = Omit<ReservaDeMesa, 'id'>
 
-type Comida = Awaited<ReturnType<typeof leerComidas>>[number]
+type Comida = Awaited<ReturnType<typeof leerComidas>>['comidas'][number]
 
 /**
  * De quién es cada comida, cuántos son y a qué hora acaba: se decide una vez por comida y vale para todas sus mesas y para «Máximo por
@@ -265,7 +265,7 @@ export async function leerSalon(
   const medianoche = fromZonedTime(`${dia}T00:00:00`, args.timezone).getTime()
   const enEsosDias = { startsAt: { lt: new Date(medianoche + 2 * UN_DIA) }, endsAt: { gt: new Date(medianoche - UN_DIA) } }
   const { mesas, conLugares } = await leerMesas(client, args.venueId)
-  const comidas = enLinea ? await leerComidas(client, args.venueId, conLugares) : []
+  const { comidas, abiertas } = await leerComidas(client, args.venueId, enLinea ? conLugares : [])
   const bloqueos = enLinea ? await leerBloqueos(client, args.venueId, enEsosDias.endsAt.gt, enEsosDias.startsAt.lt) : []
   const leidas = await client.reservation.findMany({
     where: {
@@ -329,11 +329,22 @@ export async function leerSalon(
   const yaSentados = new Set(sentados.map(r => r.id))
   // La mesa con gente es de esa gente: a quien se la habían puesto y no ha llegado, a su hora se le busca otra
   const conGente = new Set(sentados.map(r => r.mesa))
+  // … salvo a quien tiene ahí su cuenta abierta (el MESERO pasó a su mesa la de otra): siguen los dos, hasta que acabe el último
+  const sigueAhi = new Set<string>()
+  for (const { mesa, reserva, desde } of abiertas) {
+    const suya = !yaSentados.has(reserva ?? '') && conMesa.find(r => r.id === reserva)
+    const juntos = suya && sentados.find(s => s.mesa === mesa)
+    if (!juntos) continue
+    // Desde que les abrieron su cuenta y no desde que tocaron «Llegó», también para «Máximo por horario», como los demás sentados
+    suya.fin = Math.max(hasta({ ...suya, inicio: desde.getTime(), fin: suya.finSiSon(suya.personas) }), ahora + MEDIA_HORA)
+    juntos.fin = Math.max(juntos.fin, suya.fin)
+    sigueAhi.add(suya.id)
+  }
   // … y si ese grupo ya había llegado cuando se sentó la gente de ahora, es que ya se fue: no se le busca otra
   const yaSeFue = (r: (typeof conMesa)[number]) =>
     r.llego !== null && comidas.some(c => c.desde >= r.llego! && c.mesas.some(m => m.id === r.mesa))
   const porLlegar = conMesa
-    .filter(r => !yaSentados.has(r.id) && !yaSeFue(r))
+    .filter(r => !yaSentados.has(r.id) && !sigueAhi.has(r.id) && !yaSeFue(r))
     .map(r => (r.inicio <= ahora && conGente.has(r.mesa) ? { ...r, mesa: null } : r))
   // La que se mueve se quita hasta aquí: si su grupo ya está sentado, tampoco cuenta su mesa
   const quedan = <T extends { id: string }>(lista: T[]) => lista.filter(r => r.id !== sinContar)

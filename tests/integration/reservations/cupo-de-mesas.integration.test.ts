@@ -9,6 +9,7 @@ import { logAction } from '@/services/dashboard/activity-log.service'
 import * as reservas from '@/services/dashboard/reservation.dashboard.service'
 import * as panel from '@/controllers/dashboard/reservation.dashboard.controller'
 import { splitOrderBySeat } from '@/services/mobile/order.mobile.service'
+import { moveOrderToTable } from '@/services/tpv/table.tpv.service'
 
 const mockCorreo = jest.fn(async () => true)
 jest.mock('@/services/email.service', () => ({ __esModule: true, default: new Proxy({}, { get: () => mockCorreo }) }))
@@ -891,6 +892,56 @@ describe('quién está sentado ahora', () => {
       await ajustes({ pacingMaxPerSlot: 1 })
       const salen = await horas(4)
       expect([iso(20), iso(20, 15)].map(x => salen.includes(x))).toEqual([false, true])
+    })
+
+    it.each([
+      ['sin otra mesa libre', [6, 4], false],
+      ['con otra de 6 libre: ésa se sigue dando', [6, 4, 6], true],
+    ])(
+      'el MESERO pasa a la mesa de 6 la cuenta de un puesto de otra: los 6, con su cuenta abierta, siguen ahí · %s (r12 #1)',
+      async (_, salon, hayOtra) => {
+        const [a, b] = await mesas(salon)
+        const seis = (await recepcion(6, h(18), { tableId: a.id, duration: 240, endsAt: h(22) })).body
+        const cuatro = (await recepcion(4, h(18, 15), { tableId: b.id })).body
+        await llego(a.id, h(18), seis.id)
+        const [puesto] = await dividirPorPuesto(await llego(b.id, h(18, 15), cuatro.id), h(18, 25))
+        son(18, 30)
+        const loQueSale = async () => [
+          await horas(6),
+          await horas(4),
+          await delPanel({ partySize: '6' }),
+          await delPanel({ partySize: '4' }),
+        ]
+        const antes = await loQueSale()
+        expect((antes[0] as string[]).includes(iso(20, 15))).toBe(hayOtra)
+        await moveOrderToTable(venueId, puesto, a.id)
+        expect(await loQueSale()).toEqual(antes)
+        expect((await reservar(6, h(20, 15))).status).toBe(hayOtra ? 201 : 409)
+      },
+    )
+
+    it('… y cuentan desde que les abrieron su cuenta, aunque tocaran «Llegó» más tarde', async () => {
+      const [a, b] = await mesas([6, 4])
+      const seis = (await recepcion(6, h(18), { tableId: a.id })).body
+      const cuatro = (await recepcion(4, h(18), { tableId: b.id })).body
+      await llego(a.id, h(18), seis.id)
+      const [puesto] = await dividirPorPuesto(await llego(b.id, h(18, 1), cuatro.id), h(18, 5))
+      await moveOrderToTable(venueId, puesto, a.id)
+      son(18, 30)
+      const antes = [await horas(6), await delPanel({ partySize: '6' })]
+      await prisma.reservation.update({ where: { id: seis.id }, data: { checkedInAt: h(18, 28) } })
+      expect([await horas(6), await delPanel({ partySize: '6' })]).toEqual(antes)
+      // … también para «Máximo por horario», aunque ya pasara su rato y no se hayan ido
+      await ajustes({ pacingMaxPerSlot: 1 })
+      for (const minuto of [30, 59]) {
+        son(minuto === 30 ? 18 : 20, minuto)
+        const salen: string[][] = []
+        for (const checkedInAt of [h(18), h(18, 28)]) {
+          await prisma.reservation.update({ where: { id: seis.id }, data: { checkedInAt } })
+          salen.push(await horas(2))
+        }
+        expect(salen[1]).toEqual(salen[0])
+      }
     })
 
     it.each([
