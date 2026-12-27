@@ -1,0 +1,107 @@
+import { comoSeContesta, importeConMoneda, type Etapa } from '@/services/payments/avisoDelReclamoDeVenta'
+
+export interface DatosDelAvisoDeCita {
+  etapa: Etapa
+  /** `null`: «Un cliente». */
+  nombre: string | null
+  palabra: 'anticipo' | 'depósito'
+  importeCents: number
+  /** Siempre en pesos, aunque el banco reclame en otra moneda. */
+  cargoCents: number
+  /** Lo que ya se le devolvió de ese cargo, también desde la cuenta de Stripe del negocio. */
+  devueltoCents: number
+  moneda: string
+  /** El negocio ya mandó su respuesta (`under_review`): se manda una sola vez, no se le vuelve a pedir. */
+  contestado: boolean
+  limite: Date | null
+  zona: string | null
+  ahora: Date
+  /** La nuestra, como estaba antes del reclamo. */
+  devolucion: 'PENDING' | 'FAILED' | 'SUCCEEDED' | null
+  /** Su cuenta ya le descontó este pago. Éste y el siguiente, sólo si fue ESTE reclamo el que dejó la cita en disputa. */
+  yaEnSuCuenta: boolean
+  /** Todavía no llega: la caja ya no se lo va a descontar. */
+  porVenir: boolean
+  /** Ganado, y todavía hay que decidir qué se hace con ese dinero. */
+  porDecidir: boolean
+}
+
+/**
+ * ¿El reclamo es por todo? Si no, la cita no cambia y el aviso no habla de ella. 90 %: una comisión no lo hace «por una parte». Lo que ya
+ * se devolvió por fuera también cuenta. En otra moneda no se puede comparar con el cargo, que siempre es en MXN: cuenta como por todo.
+ */
+export const reclamaTodo = (d: Pick<DatosDelAvisoDeCita, 'importeCents' | 'cargoCents' | 'devueltoCents' | 'moneda'>) =>
+  d.moneda !== 'MXN' || (d.devueltoCents + d.importeCents) * 10 >= d.cargoCents * 9
+
+const junta = (...partes: Array<string | false>) => partes.filter(Boolean).join(' ')
+
+/** hz:0e9fdf20:D5: lo que leen el DUEÑO y los gerentes cuando un cliente reclama a su banco lo que pagó al reservar. `null`: no se avisa. */
+export function avisoDelReclamoDeCita(d: DatosDelAvisoDeCita): { title: string; message: string } | null {
+  const quien = d.nombre ?? 'un cliente'
+  const alEmpezar = d.nombre ?? 'Un cliente'
+  const pesos = importeConMoneda(d.importeCents, d.moneda)
+  const cargo = importeConMoneda(d.cargoCents, 'MXN')
+  // Contra lo cobrado, no contra lo reclamado: pudo devolver $700 de $1,200 y que le reclamen los otros $500.
+  const yaDevuelto = d.devueltoCents >= d.cargoCents || d.devolucion === 'SUCCEEDED'
+  const comprobante = `Tú ya se lo habías devuelto${d.contestado ? '.' : ': mándale al banco ese comprobante.'}`
+
+  switch (d.etapa) {
+    case 'CONSULTA':
+      return {
+        title: `${alEmpezar} reclamó a su banco los ${pesos} de su ${d.palabra}`,
+        message: junta(
+          yaDevuelto ? comprobante : 'Todavía no te quitan el dinero.',
+          comoSeContesta(d),
+          !d.contestado && `Si no contestas, lo más probable es que te lo quite${yaDevuelto ? ' otra vez' : ''}.`,
+          !yaDevuelto &&
+            'Si prefieres regresárselos, usa «Devolver» en su cita; si ahí no te deja, hazlo desde tu cuenta de Stripe. Así se cierra el reclamo.',
+        ),
+      }
+    case 'RETIRADO': {
+      const suCita =
+        reclamaTodo(d) &&
+        (d.devolucion
+          ? 'Pausamos su devolución: no se lo regreses por otro lado.'
+          : d.yaEnSuCuenta
+            ? `Su cuenta no cambia. Si todavía no le cobras, cóbrale esos ${pesos} aparte.`
+            : d.porVenir && 'Mientras tanto, cóbrale su cita completa: ese pago ya no se descuenta.')
+      return {
+        title: `El banco te retiró los ${pesos} del ${d.palabra} de ${quien}`,
+        message: junta(
+          `${alEmpezar} reclamó ese pago.`,
+          comoSeContesta(d),
+          'Si te da la razón, el dinero regresa.',
+          yaDevuelto ? comprobante : suCita,
+        ),
+      }
+    }
+    case 'PERDIDO':
+      return {
+        title: `El banco le regresó los ${pesos} a ${quien}`,
+        message: junta(
+          'Ese dinero ya no regresa.',
+          !reclamaTodo(d) &&
+            `En total le han regresado ${importeConMoneda(d.devueltoCents + d.importeCents, d.moneda)} de los ${cargo} que pagó.`,
+          'Si ya recibió su servicio, acuerda con el cliente cómo te lo paga.',
+        ),
+      }
+    case 'GANADO':
+      return {
+        title: `Recuperaste los ${pesos} del ${d.palabra} de ${quien}`,
+        message: junta(
+          'El banco te dio la razón y el dinero regresa a tu cuenta.',
+          d.porDecidir && 'Abre su cita y decide qué se hace con él.',
+          d.devolucion === 'PENDING' && 'Seguimos con la devolución que ya se había pedido.',
+        ),
+      }
+    case 'CONSULTA_CERRADA':
+      return {
+        title: `El banco cerró el reclamo de ${quien}`,
+        message: yaDevuelto
+          ? `Ya le regresaste los ${cargo}: no tienes que hacer nada.`
+          : `Te quedas con los ${pesos}. No tienes que hacer nada.`,
+      }
+    case 'REVISAR':
+      return null
+  }
+}

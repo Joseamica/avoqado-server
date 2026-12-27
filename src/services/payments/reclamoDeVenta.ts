@@ -56,7 +56,7 @@ export const porRegistrar = (v: Venta, porFueraCents: number) =>
 const mandadoPorAvoqado = (v: Venta) =>
   suma(v.cobro?.cardRefunds ?? [], f => ['SENDING', 'PENDING', 'SUCCEEDED', 'RECORDED'].includes(f.status))
 
-const faltaAvisar = (etapa: Etapa, avisada: Etapa | null) =>
+export const faltaAvisar = (etapa: Etapa, avisada: Etapa | null) =>
   etapa !== 'REVISAR' && etapa !== avisada && (avisada !== null || !terminoBien(etapa))
 const alDia = (r: DisputeState, visto: Visto | undefined) => {
   const etapa = etapaDelReclamo(r.status)

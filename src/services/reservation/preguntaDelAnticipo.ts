@@ -37,11 +37,29 @@ const LO_DESCUENTA = {
   payments: { some: { ...PAGADO_EN_LINEA, type: { not: 'REFUND' } }, none: { ...PAGADO_EN_LINEA, type: 'REFUND' } },
 } satisfies Prisma.OrderWhereInput
 
+const vivaOJuntadaConOtra = () =>
+  ({ OR: [{ status: { notIn: ALIVE_ORDER_EXCLUDED_STATUSES } }, { mergedIntoOrderId: { not: null } }] }) satisfies Prisma.OrderWhereInput
+
 /** La cuenta viva que ya descuenta lo pagado en línea, lo haya pedido el personal o no: esa cita nunca trae un anticipo sin usar. */
 export const whereCuentaQueLoDescuenta = (): Prisma.OrderWhereInput => ({
   status: { notIn: ALIVE_ORDER_EXCLUDED_STATUSES },
   ...LO_DESCUENTA,
 })
+
+/**
+ * hz:0e9fdf20:D5: lo «Pagado en línea» que descuentan hoy sus cuentas, vivas o juntadas con otra, neto de sus reversos («Deshacer
+ * llegada» deja uno).
+ */
+export async function descontadoEnSusCuentas(
+  db: Pick<Prisma.TransactionClient, 'payment'>,
+  { venueId, reservationId }: Cita,
+): Promise<Prisma.Decimal> {
+  const { _sum } = await db.payment.aggregate({
+    _sum: { amount: true },
+    where: { ...PAGADO_EN_LINEA, order: { venueId, reservationId, ...vivaOJuntadaConOtra() } },
+  })
+  return _sum.amount ?? new Prisma.Decimal(0)
+}
 
 /** Lo contrario de `pagoTodoAlReservar`, por sus partes: negarlo entero deja fuera, en SQL, a quien no tiene nada guardado. */
 const NO_PAGO_TODO: Prisma.ReservationWhereInput[] = [
@@ -67,12 +85,7 @@ export const whereDepositoSinDecidir = (): Prisma.ReservationWhereInput => ({
     { status: 'NO_SHOW', OR: [...NO_PAGO_TODO, { depositPaidAt: { gte: prisma.reservation.fields.noShowAt } }] },
     { status: { in: ['CHECKED_IN', 'COMPLETED', 'CANCELLED'] } },
   ],
-  orders: {
-    none: {
-      OR: [{ status: { notIn: ALIVE_ORDER_EXCLUDED_STATUSES } }, { mergedIntoOrderId: { not: null } }],
-      ...LO_DESCUENTA,
-    },
-  },
+  orders: { none: { ...vivaOJuntadaConOtra(), ...LO_DESCUENTA } },
 })
 
 export const depositoSinDecidir = async (db: Db, { venueId, reservationId }: Cita) =>

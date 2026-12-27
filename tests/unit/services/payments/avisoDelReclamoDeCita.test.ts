@@ -1,0 +1,189 @@
+import { avisoDelReclamoDeCita, reclamaTodo, type DatosDelAvisoDeCita } from '@/services/payments/avisoDelReclamoDeCita'
+import { etapaDelReclamo } from '@/services/payments/avisoDelReclamoDeVenta'
+
+// hz:0e9fdf20:D5: lo que lee el DUEÑO cuando le reclaman al banco lo que se pagó al reservar. $300 de una cita de $800.
+type Etapa = DatosDelAvisoDeCita['etapa']
+const aviso = (etapa: Etapa, extra: Partial<DatosDelAvisoDeCita> = {}) =>
+  avisoDelReclamoDeCita({
+    etapa,
+    nombre: 'Ana',
+    palabra: 'depósito',
+    importeCents: 30_000,
+    cargoCents: 30_000,
+    devueltoCents: 0,
+    moneda: 'MXN',
+    contestado: false,
+    limite: new Date('2027-01-14T23:59:59Z'),
+    zona: 'America/Mexico_City',
+    ahora: new Date('2027-01-05T18:00:00Z'),
+    devolucion: null,
+    yaEnSuCuenta: false,
+    porVenir: false,
+    porDecidir: false,
+    ...extra,
+  })
+const mensaje = (etapa: Etapa, extra?: Partial<DatosDelAvisoDeCita>) => aviso(etapa, extra)?.message
+const ETAPAS: Etapa[] = ['CONSULTA', 'RETIRADO', 'PERDIDO', 'GANADO', 'CONSULTA_CERRADA']
+
+const CONTESTA = 'Contéstale al banco antes del 14 de enero: el enlace llegó al correo con el que activaste tus cobros en línea.'
+const SIN_FECHA = 'Revisa si todavía se puede contestar: el enlace llegó al correo con el que activaste tus cobros en línea.'
+const DEVUELVE =
+  'Si prefieres regresárselos, usa «Devolver» en su cita; si ahí no te deja, hazlo desde tu cuenta de Stripe. Así se cierra el reclamo.'
+const RETIRADO = `Ana reclamó ese pago. ${CONTESTA} Si te da la razón, el dinero regresa.`
+const YA_DEVUELTO = 'Tú ya se lo habías devuelto: mándale al banco ese comprobante.'
+const PAUSADA = 'Pausamos su devolución: no se lo regreses por otro lado.'
+const EN_SU_CUENTA = 'Su cuenta no cambia. Si todavía no le cobras, cóbrale esos $300 aparte.'
+const POR_VENIR = 'Mientras tanto, cóbrale su cita completa: ese pago ya no se descuenta.'
+
+describe('avisoDelReclamoDeCita', () => {
+  it.each<[string, Etapa, string, string]>([
+    [
+      'consulta',
+      'CONSULTA',
+      'Ana reclamó a su banco los $300 de su depósito',
+      `Todavía no te quitan el dinero. ${CONTESTA} Si no contestas, lo más probable es que te lo quite. ${DEVUELVE}`,
+    ],
+    ['retirado', 'RETIRADO', 'El banco te retiró los $300 del depósito de Ana', RETIRADO],
+    [
+      'perdido',
+      'PERDIDO',
+      'El banco le regresó los $300 a Ana',
+      'Ese dinero ya no regresa. Si ya recibió su servicio, acuerda con el cliente cómo te lo paga.',
+    ],
+    ['ganado', 'GANADO', 'Recuperaste los $300 del depósito de Ana', 'El banco te dio la razón y el dinero regresa a tu cuenta.'],
+    ['consulta cerrada', 'CONSULTA_CERRADA', 'El banco cerró el reclamo de Ana', 'Te quedas con los $300. No tienes que hacer nada.'],
+  ])('%s: título y mensaje', (_, etapa, title, message) => expect(aviso(etapa)).toEqual({ title, message }))
+
+  it('un estado que no conocemos no se avisa', () => expect(aviso('REVISAR')).toBeNull())
+
+  it('retirado: un solo renglón extra, en este orden: ya devuelto, devolución pausada, ya en su cuenta, por venir', () => {
+    const todo = { devolucion: 'SUCCEEDED', yaEnSuCuenta: true, porVenir: true } as const
+    expect(mensaje('RETIRADO', todo)).toBe(`${RETIRADO} ${YA_DEVUELTO}`)
+    for (const devolucion of ['PENDING', 'FAILED'] as const)
+      expect(mensaje('RETIRADO', { ...todo, devolucion })).toBe(`${RETIRADO} ${PAUSADA}`)
+    expect(mensaje('RETIRADO', { ...todo, devolucion: null })).toBe(`${RETIRADO} ${EN_SU_CUENTA}`)
+    expect(mensaje('RETIRADO', { porVenir: true })).toBe(`${RETIRADO} ${POR_VENIR}`)
+  })
+
+  it('ya devuelto: lo dice amountRefundedCents aunque aquí siga en camino', () =>
+    expect(mensaje('RETIRADO', { devueltoCents: 30_000, devolucion: 'PENDING' })).toBe(`${RETIRADO} ${YA_DEVUELTO}`))
+
+  it('ya devuelto se mide contra lo cobrado: cobró 1200, devolvió 700 y reclaman 500 → no dice «ya se lo habías devuelto»', () => {
+    const resto = { cargoCents: 120_000, devueltoCents: 70_000, importeCents: 50_000, porVenir: true }
+    expect(mensaje('RETIRADO', resto)).toBe(`${RETIRADO} ${POR_VENIR}`)
+    expect(mensaje('CONSULTA', resto)).toContain('Todavía no te quitan el dinero.')
+    expect(mensaje('CONSULTA_CERRADA', resto)).toBe('Te quedas con los $500. No tienes que hacer nada.')
+    // Entre lo que devolvió y lo que perdió, el cliente ya tiene todo su dinero.
+    expect(mensaje('PERDIDO', resto)).not.toContain('En total')
+  })
+
+  it('consulta de un pago ya devuelto: manda el comprobante, y nunca le dice que lo devuelva otra vez', () => {
+    for (const devuelto of [{ devueltoCents: 30_000 }, { devolucion: 'SUCCEEDED' }] as const)
+      expect(mensaje('CONSULTA', devuelto)).toBe(`${YA_DEVUELTO} ${CONTESTA} Si no contestas, lo más probable es que te lo quite otra vez.`)
+  })
+
+  it.each(['under_review', 'warning_under_review'])('%s: ya contestó, no se le pide contestar otra vez', estado => {
+    const etapa = etapaDelReclamo(estado)
+    const YA = 'Ya contestaste: el banco lo está revisando.'
+    expect(mensaje(etapa, { contestado: true })).toBe(
+      etapa === 'CONSULTA'
+        ? `Todavía no te quitan el dinero. ${YA} ${DEVUELVE}`
+        : `Ana reclamó ese pago. ${YA} Si te da la razón, el dinero regresa.`,
+    )
+    // La respuesta se manda una sola vez: el comprobante ya no se le puede agregar.
+    const devuelto = mensaje(etapa, { contestado: true, devueltoCents: 30_000 })
+    expect(devuelto).toContain('Tú ya se lo habías devuelto.')
+    expect(devuelto).not.toMatch(/mándale|Contéstale|Si no contestas/)
+  })
+
+  it('perdido por una parte: devuelto + reclamado no llega a lo cobrado → dice cuánto', () => {
+    const DICE = (cuanto: string) =>
+      `Ese dinero ya no regresa. En total le han regresado ${cuanto} de los $300 que pagó. Si ya recibió su servicio, acuerda con el cliente cómo te lo paga.`
+    expect(aviso('PERDIDO', { importeCents: 10_000 })).toEqual({ title: 'El banco le regresó los $100 a Ana', message: DICE('$100') })
+    expect(mensaje('PERDIDO', { importeCents: 10_000, devueltoCents: 5_000 })).toBe(DICE('$150'))
+  })
+
+  it('retirado por una parte: la cita no cambió, así que no dice «cóbrale su cita completa» ni «Pausamos su devolución»', () => {
+    const parte = { importeCents: 10_000, porVenir: true, yaEnSuCuenta: true }
+    for (const devolucion of [null, 'PENDING', 'FAILED'] as const) expect(mensaje('RETIRADO', { ...parte, devolucion })).toBe(RETIRADO)
+    expect(mensaje('RETIRADO', { ...parte, devolucion: 'SUCCEEDED' })).toBe(`${RETIRADO} ${YA_DEVUELTO}`)
+  })
+
+  it('una devolución en camino que Stripe todavía no refleja: «Pausamos su devolución», no «ya se lo habías devuelto»', () =>
+    expect(mensaje('RETIRADO', { devolucion: 'PENDING', devueltoCents: 0 })).toBe(`${RETIRADO} ${PAUSADA}`))
+
+  it('consulta cerrada con el pago ya devuelto: «Ya le regresaste los $300»', () => {
+    const YA = 'Ya le regresaste los $300: no tienes que hacer nada.'
+    expect(mensaje('CONSULTA_CERRADA', { devueltoCents: 30_000 })).toBe(YA)
+    expect(mensaje('CONSULTA_CERRADA', { devolucion: 'SUCCEEDED' })).toBe(YA)
+    // Lo que se devolvió es lo cobrado, en pesos, aunque el banco lo reclame en otra moneda.
+    expect(mensaje('CONSULTA_CERRADA', { devueltoCents: 30_000, importeCents: 1_700, moneda: 'USD' })).toBe(YA)
+  })
+
+  it('ganado: si falta decidir manda a su cita, y si su devolución estaba en camino, sigue', () => {
+    const GANO = 'El banco te dio la razón y el dinero regresa a tu cuenta.'
+    expect(mensaje('GANADO', { porDecidir: true })).toBe(`${GANO} Abre su cita y decide qué se hace con él.`)
+    expect(mensaje('GANADO', { devolucion: 'PENDING' })).toBe(`${GANO} Seguimos con la devolución que ya se había pedido.`)
+    for (const devolucion of ['FAILED', 'SUCCEEDED'] as const) expect(mensaje('GANADO', { devolucion })).toBe(GANO)
+  })
+
+  it('la fecha límite sale en la hora del negocio; vacía o ya vencida, el texto sin fecha', () => {
+    // Las 21:00 del 14 en México ya son 15 en UTC.
+    const limite = new Date('2027-01-15T03:00:00Z')
+    for (const etapa of ['CONSULTA', 'RETIRADO'] as const) {
+      expect(mensaje(etapa, { limite })).toContain(CONTESTA)
+      for (const sinFecha of [null, new Date('2027-01-05T17:59:59Z')]) {
+        expect(mensaje(etapa, { limite: sinFecha })).toContain(SIN_FECHA)
+        expect(mensaje(etapa, { limite: sinFecha })).not.toContain('Contéstale')
+      }
+    }
+  })
+
+  it('sin nombre: «Un cliente»; lo pidió el personal: «anticipo»; al reservar: «depósito»', () => {
+    expect(ETAPAS.map(e => aviso(e, { nombre: null, palabra: 'anticipo' })?.title)).toEqual([
+      'Un cliente reclamó a su banco los $300 de su anticipo',
+      'El banco te retiró los $300 del anticipo de un cliente',
+      'El banco le regresó los $300 a un cliente',
+      'Recuperaste los $300 del anticipo de un cliente',
+      'El banco cerró el reclamo de un cliente',
+    ])
+    expect(mensaje('RETIRADO', { nombre: null })).toMatch(/^Un cliente reclamó ese pago\. /)
+    expect(aviso('CONSULTA')?.title).toContain('depósito')
+  })
+
+  it('con centavos y en otra moneda; ésa cuenta como por todo', () => {
+    expect(aviso('RETIRADO', { importeCents: 29_950 })?.title).toContain('los $299.50 del')
+    const dolares = { importeCents: 1_700, moneda: 'USD', porVenir: true }
+    expect(aviso('RETIRADO', dolares)).toEqual({
+      title: 'El banco te retiró los $17 USD del depósito de Ana',
+      message: `${RETIRADO} ${POR_VENIR}`,
+    })
+    expect(mensaje('PERDIDO', dolares)).not.toContain('En total')
+  })
+
+  it('ningún aviso dice Stripe, salvo «tu cuenta de Stripe» en la consulta', () => {
+    for (const etapa of ETAPAS)
+      for (const extra of [
+        {},
+        { devueltoCents: 30_000 },
+        { devolucion: 'PENDING' },
+        { importeCents: 10_000 },
+        { porDecidir: true },
+      ] as const) {
+        const { title, message } = aviso(etapa, extra)!
+        expect(`${title} ${etapa === 'CONSULTA' ? message.replace('tu cuenta de Stripe', '') : message}`).not.toMatch(/stripe/i)
+      }
+  })
+})
+
+describe('reclamaTodo', () => {
+  it.each([
+    ['todo', {}, true],
+    ['90 % exacto (una comisión no lo hace «por una parte»)', { importeCents: 27_000 }, true],
+    ['menos del 90 %', { importeCents: 26_999 }, false],
+    ['menos del 90 %, y con lo ya devuelto llega', { importeCents: 20_000, devueltoCents: 7_000 }, true],
+    ['en otra moneda no se compara con el cargo, que es en pesos', { importeCents: 1_700, moneda: 'USD' }, true],
+  ])('%s', (_, extra, todo) =>
+    expect(reclamaTodo({ importeCents: 30_000, cargoCents: 30_000, devueltoCents: 0, moneda: 'MXN', ...extra })).toBe(todo),
+  )
+})

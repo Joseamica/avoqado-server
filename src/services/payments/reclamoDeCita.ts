@@ -5,11 +5,23 @@ import { abrirCasos } from '@/services/moneyCases/abrirCasos'
 import { CATEGORIA_ANTICIPO_SIN_APLICAR } from '@/services/moneyCases/anticiposSinAplicar'
 import { CATEGORIA_ANTICIPO_SIN_RESPUESTA, CATEGORIA_SOBRANTE_DEL_ANTICIPO } from '@/services/moneyCases/anticiposSinRespuesta'
 import { CATEGORIA_DEVOLUCION_RECHAZADA } from '@/services/moneyCases/depositosRechazados'
+import { avisoDelReclamoDeCita, reclamaTodo } from '@/services/payments/avisoDelReclamoDeCita'
 import { etapaDelReclamo, type Etapa } from '@/services/payments/avisoDelReclamoDeVenta'
 import { CATEGORIA_COBRO_EN_CANCELADA } from '@/services/payments/cobroDelDeposito'
 import { CATEGORIA_DEVOLUCION_TARDA } from '@/services/payments/devolucionDelDeposito'
 import type { DisputeState } from '@/services/payments/providers/provider.interface'
-import { casoAbierto, casoCerrado, comoQuedaElCaso, terminoBien } from '@/services/payments/reclamoDeVenta'
+import {
+  aQuienSeAvisa,
+  casoAbierto,
+  casoCerrado,
+  comoQuedaElCaso,
+  crearAvisos,
+  emitirAvisos,
+  faltaAvisar,
+  terminoBien,
+} from '@/services/payments/reclamoDeVenta'
+import { descontadoEnSusCuentas, palabraDelDeposito } from '@/services/reservation/preguntaDelAnticipo'
+import { nombreDeLaClienta } from '@/utils/nombreDeLaClienta'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 
@@ -22,14 +34,17 @@ import { withDeadlockRetry } from '@/utils/serializableRetry'
  *
  * Es lo único que pone o quita `DISPUTED`. En qué va cada reclamo vive en su caso de dinero, igual que en `reclamoDeVenta.ts`: cerrado
  * mientras el banco decide o si terminó bien, y abierto si se perdió, si Stripe dijo algo que no conocemos, si no se encontró la cita o si
- * espera a otro reclamo del mismo pago.
+ * espera a otro reclamo del mismo pago. El dueño y los gerentes se enteran en cada etapa, una vez (`avisoDelReclamoDeCita.ts`).
  */
 export const CATEGORIA_RECLAMO_DE_CITA = 'DEPOSIT_DISPUTED'
 const llave = (disputeId: string) => `reclamo:${disputeId}`
 
 /** En `expectedState` del caso, desde que la cita cambió por este reclamo. Se queda ahí: dice que el reclamo es el que la movió. */
 export type ComoEstaba = { depositStatus: 'PAID' | 'FORFEITED'; refundStatus: 'PENDING' | 'FAILED' | null }
-/** `observedState`. `etapa: null` = todavía sin cita, o espera a otro reclamo del mismo pago: caso abierto, y se reintenta cada hora. */
+/**
+ * `observedState`. `etapa: null` = todavía sin cita, o espera a otro reclamo del mismo pago: caso abierto, y se reintenta cada hora. El que
+ * espera sí se avisa (`avisada`): cada reclamo se contesta por separado y tiene su propia fecha límite.
+ */
 export type Visto = { estado: string | null; etapa: Etapa | null; avisada: Etapa | null; limite: string | null; razon: string | null }
 
 /** Los casos de ese pago que ya no tienen qué resolver. El de lo devuelto por fuera (`devolucionesPorFuera.ts`) no: lo coteja una persona. */
@@ -44,8 +59,10 @@ const SE_CIERRAN = [
 const YA_NO_SE_RESUELVE_AQUI =
   'El cliente reclamó este pago a su banco: ya no se devuelve ni se descuenta desde aquí. Si el banco le da la razón al negocio, se abre otro caso.'
 
-const alDia = (r: DisputeState, visto: Visto | undefined) =>
-  visto ? visto.estado === r.status && visto.etapa !== null : terminoBien(etapaDelReclamo(r.status))
+const alDia = (r: DisputeState, visto: Visto | undefined) => {
+  const delBanco = etapaDelReclamo(r.status)
+  return visto ? visto.estado === r.status && visto.etapa !== null && !faltaAvisar(delBanco, visto.avisada) : terminoBien(delBanco)
+}
 
 /** Los reclamos de citas y clases de UNA cuenta. Uno que truena no frena a los demás, pero al final lanza (como `aplicarReclamosDeVentas`). */
 export async function aplicarReclamosDeCitas(
@@ -60,11 +77,13 @@ export async function aplicarReclamosDeCitas(
     take: reclamos.length,
   })
   const vistos = new Map(casos.map(c => [c.stripeEventId, c.observedState as unknown as Visto]))
+  const porVer = reclamos.filter(r => !alDia(r, vistos.get(llave(r.id))))
+  if (porVer.length === 0) return
+  const aQuien = await aQuienSeAvisa(cuenta.venueId)
   const fallas: unknown[] = []
-  for (const reclamo of reclamos) {
-    if (alDia(reclamo, vistos.get(llave(reclamo.id)))) continue
+  for (const reclamo of porVer) {
     try {
-      await aplicar(cuenta, reclamo, ahora)
+      await aplicar(cuenta, reclamo, aQuien, ahora)
     } catch (error) {
       logger.error('❌ [RECLAMOS] No se pudo aplicar el reclamo de una cita', { disputeId: reclamo.id, venueId: cuenta.venueId, error })
       fallas.push(error)
@@ -79,6 +98,9 @@ const CITA = {
   status: true,
   depositStatus: true,
   refundStatus: true,
+  depositRequestedAt: true,
+  guestName: true,
+  customer: { select: { firstName: true, lastName: true } },
 } satisfies Prisma.ReservationSelect
 type Cita = Prisma.ReservationGetPayload<{ select: typeof CITA }>
 
@@ -91,15 +113,20 @@ async function tomarCita(tx: Prisma.TransactionClient, venueId: string, depositP
   return tx.reservation.findFirst({ where: { id: vista.id, venueId, depositProcessorRef }, select: CITA })
 }
 
+const montos = (r: DisputeState) => ({
+  importeCents: r.amountCents,
+  cargoCents: r.chargeAmountCents,
+  devueltoCents: r.amountRefundedCents,
+  moneda: r.currency,
+})
+
 type Cambio = Pick<Reservation, 'depositStatus' | 'refundStatus'> & { depositRefundedAt?: Date | null }
 
 /** Lo que el banco cambia de la cita, o `null` si nada. `estaba`: cómo la encontró ESTE reclamo; otro del mismo pago no la saca de ahí. */
 function loQueCambia(cita: Cita, r: DisputeState, etapa: Etapa, estaba: ComoEstaba | undefined, ahora: Date): Cambio | null {
   const enDisputa = !!estaba && cita.depositStatus === 'DISPUTED'
   const perdida = !!estaba && cita.depositStatus === 'REFUNDED' && !cita.refundStatus
-  // 90 %: una comisión no lo hace «por una parte». Lo que ya se devolvió por fuera también cuenta. En otra moneda no se puede comparar con
-  // el cargo, que siempre es en MXN: cuenta como por todo.
-  const porTodo = r.currency !== 'MXN' || (r.amountRefundedCents + r.amountCents) * 10 >= r.chargeAmountCents * 9
+  const porTodo = reclamaTodo(montos(r))
 
   // Perdido por una parte sólo si lo devuelto por fuera al final no llegó (el reclamo la detiene): el negocio se queda con el resto.
   if (etapa === 'GANADO' || (etapa === 'PERDIDO' && !porTodo)) {
@@ -123,10 +150,22 @@ const BITACORA: Partial<Record<Etapa, string>> = {
   GANADO: 'RESERVATION_DEPOSIT_DISPUTE_WON',
 }
 
-/** Un reclamo que cambió: la cita y su caso quedan juntos o no queda nada. Orden de candados: cita → caso. */
-async function aplicar(cuenta: { id: string; venueId: string }, r: DisputeState, ahora: Date): Promise<void> {
+const verReserva = (reservationId: string) => ({
+  entityType: 'ReservationDepositDispute',
+  entityId: reservationId,
+  actionUrl: `reservations/${reservationId}`,
+  actionLabel: 'Ver reserva',
+})
+
+/** Un reclamo que cambió: la cita, su caso y sus avisos quedan juntos o no queda nada. Orden de candados: cita → caso. */
+async function aplicar(
+  cuenta: { id: string; venueId: string },
+  r: DisputeState,
+  { destinatarios, zona }: Awaited<ReturnType<typeof aQuienSeAvisa>>,
+  ahora: Date,
+): Promise<void> {
   const { venueId } = cuenta
-  const movida = await withDeadlockRetry(
+  const hecho = await withDeadlockRetry(
     async tx => {
       const cita = await tomarCita(tx, venueId, r.paymentIntentId)
       const reservationId = cita?.id ?? null
@@ -170,10 +209,32 @@ async function aplicar(cuenta: { id: string; venueId: string }, r: DisputeState,
             expectedState = { ...expectedState, comoEstaba: { depositStatus: cita.depositStatus, refundStatus: cita.refundStatus } }
         }
       }
+      // Por lo que dice el banco y no por `etapa`: el que espera a otro también se avisa, y no se repite cuando toma la cita.
+      const toca = cita && faltaAvisar(delBanco, antes.avisada)
+      // Sólo si ESTE reclamo la dejó en disputa, ahora o en otra vuelta, el aviso dice qué cobrarle.
+      const laMovio = 'comoEstaba' in expectedState
+      const texto =
+        toca &&
+        avisoDelReclamoDeCita({
+          ...montos(r),
+          etapa: delBanco,
+          nombre: nombreDeLaClienta(cita.customer) || cita.guestName || null,
+          palabra: palabraDelDeposito(cita),
+          contestado: r.status.endsWith('under_review'),
+          limite: r.dueBy,
+          zona,
+          ahora,
+          devolucion: (comoEstaba ?? cita).refundStatus,
+          yaEnSuCuenta: laMovio && (await descontadoEnSusCuentas(tx, { venueId, reservationId: cita.id })).gt(0),
+          porVenir: laMovio && (cita.status === 'PENDING' || cita.status === 'CONFIRMED'),
+          porDecidir: false,
+        })
+      const avisos = texto ? await crearAvisos(tx, { venueId, venta: verReserva(cita.id), texto, a: destinatarios }) : []
       const observedState = {
         estado: r.status,
         etapa,
-        avisada: antes.avisada,
+        // Sin nadie a quién avisar no hay «ya se avisó»: se vuelve a probar a la hora.
+        avisada: avisos.length > 0 ? delBanco : antes.avisada,
         limite: r.dueBy?.toISOString() ?? null,
         razon: r.reason,
       } satisfies Visto
@@ -182,22 +243,25 @@ async function aplicar(cuenta: { id: string; venueId: string }, r: DisputeState,
         where: { id: caso.id },
         data: { reservationId, expectedState, observedState, ...(antes.etapa === etapa ? {} : queda) },
       })
-      return cambio && etapa && { cita, etapa, queda: cambio.depositStatus }
+      return cita && { cita, avisos, movida: cambio && etapa && { etapa, queda: cambio.depositStatus } }
     },
     { etiqueta: 'aplicarReclamoDeCita' },
   )
+  if (!hecho) return
+  const { cita, avisos, movida } = hecho
   if (movida)
     void logAction({
       staffId: null,
       venueId,
       action: BITACORA[movida.etapa]!,
       entity: 'Reservation',
-      entityId: movida.cita.id,
+      entityId: cita.id,
       data: {
-        confirmationCode: movida.cita.confirmationCode,
+        confirmationCode: cita.confirmationCode,
         disputeId: r.id,
-        depositStatus: { antes: movida.cita.depositStatus, queda: movida.queda },
+        depositStatus: { antes: cita.depositStatus, queda: movida.queda },
         source: 'SYSTEM',
       },
     })
+  await emitirAvisos(venueId, verReserva(cita.id), avisos)
 }
