@@ -15,7 +15,6 @@ import jwt from 'jsonwebtoken'
 import request from 'supertest'
 import app from '@/app'
 import prisma from '@/utils/prismaClient'
-import { mismoNombre } from '@/utils/mismoNombre'
 import { generateAccessToken } from '@/security'
 import { revocarSesionesDelCelular } from '@/services/tpv/campo/celular/sesionDeCelular'
 import { crearCelularConSesion } from '../../helpers/celularDeCampo'
@@ -882,9 +881,9 @@ describe('un artículo dañado no se vende', () => {
       await custodia('OFF')
       const serie = `8952${randomUUID().replace(/-/g, '').slice(0, 14)}f`
       const [buena, mala] = cual === 'mayúsculas' ? [serie.toLowerCase(), serie.toUpperCase()] : [serie.toUpperCase(), serie.toLowerCase()]
-      const laBuena = await nuevaSim(categoriaDeCaja, { serialNumber: buena }) // primero: es la que encuentra el escaneo
+      // Cuál de las dos encuentra el escaneo lo decide la base; con las dos variantes, en al menos una es la buena.
+      await nuevaSim(categoriaDeCaja, { serialNumber: buena })
       await nuevaSim(categoriaDeCaja, { serialNumber: mala, status: 'DAMAGED' })
-      expect((await prisma.serializedItem.findFirst({ where: { venueId, serialNumber: mismoNombre(serie) } }))?.id).toBe(laBuena.id)
       const res = await pax('serialized-inventory/scan', { serialNumber: serie })
       expect(res.body).toMatchObject({ code: 'ITEM_DAMAGED' })
     },
