@@ -11,7 +11,7 @@ roles:
   - ADMIN
 lastVerified: 2026-12-27
 sourceRepo: avoqado-web-dashboard
-sourceRef: ea9f8b8263afb5e0c669b0438433abbf17c634b1
+sourceRef: f17732b11e09b97957c5dc4ae8a2b87ff7b27caa
 relatedArticles:
   - gestionar-clientes
 keywords:
@@ -60,6 +60,7 @@ Así funciona: el cliente nuevo da al pagar el código de quien lo recomendó y 
 - **El cajero no puede capturar el código:** revisa que el programa siga activo (no pausado). En el punto de venta y en la terminal, el código se captura en el cobro con un cliente ya elegido y necesita internet.
 - **¿Qué cambia en los correos con mi mensaje?** Sólo el primer párrafo. El código, el cupón y su vigencia salen siempre. Para regresar al texto original, toca **Usar el de siempre** y **Guardar**.
 - **Sale «{{…}} no existe» al escribir el mensaje:** borra ese dato o cámbialo por uno de los botones de abajo del texto.
+- **«No sabemos si se guardó: no hubo respuesta…»:** revisa tu internet y toca **Guardar** otra vez; no se duplica nada.
 - **A un cliente no le llegó el correo:** sólo se manda a quien tiene correo en su ficha y aceptó recibir promociones. El de bienvenida no sale si lo diste de alta con el programa en pausa, ni después al reactivarlo. El de subir de nivel sale una vez, cuando gana el cupón de descuento de ese nivel.
 - **¿Dónde está el código de un cliente?** En la ficha del cliente, en **Programa de Referidos**. Si dice «Esta persona aún no tiene código activo.», quien puede configurar referidos toca **Activar código ahora**; luego se puede **Copiar** o mandar por **WhatsApp**.
 - **¿Qué dice el mensaje de WhatsApp?** El código del cliente y el **Premio al referido** que tienes guardado en ese momento. Con el programa en pausa no se abre y sale «El programa está en pausa: en la caja no se puede usar este código hasta que lo reactives.». Si sale «Tu navegador bloqueó la ventana de WhatsApp…», permite las ventanas emergentes del panel y vuelve a tocar **WhatsApp**.

@@ -809,7 +809,7 @@
       ]
     },
     "dashboard/clientes/programa-de-referidos": {
-      "sha256": "f94a8ef1b0f896da30ac1dfd6fa3e56faaae031a8a3f39085ce8da13a94bff1f",
+      "sha256": "655e5530b4c19e7c81bb13870c3116a2f0b1613ffe21109db2021a415a40d592",
       "requiredPermissions": [
         "referral:read",
         "referral:configure"
