@@ -46,10 +46,31 @@ describe('revisarConfiguracionCritica', () => {
       NODE_ENV: 'production',
       SESSION_SUCCESSOR_ENC_KEY: LLAVE,
       EXTERNAL_BANK_API_BASE: 'https://api.banco-real.mx',
+      MERCHANT_CREDENTIALS_ENCRYPTION_KEY: 'x',
     })
 
     expect(r.revisiones.find(x => x.clave === 'SESSION_SUCCESSOR_ENC_KEY')!.ok).toBe(true)
     expect(r.todoBien).toBe(true)
+  })
+
+  it('hz:1122f93f:D4: dice si las credenciales de comercios tienen llave propia y si sigue puesta la llave anterior, sin valores', () => {
+    const base = { NODE_ENV: 'production', SESSION_SUCCESSOR_ENC_KEY: LLAVE, EXTERNAL_BANK_API_BASE: 'https://api.banco-real.mx' }
+    const ver = (r: ReturnType<typeof revisarConfiguracionCritica>, clave: string) => r.revisiones.find(x => x.clave === clave)!
+
+    const sin = revisarConfiguracionCritica(base)
+    expect(ver(sin, 'MERCHANT_CREDENTIALS_ENCRYPTION_KEY').ok).toBe(false)
+    expect(ver(sin, 'ACCESS_TOKEN_SECRET_ANTERIOR')).toMatchObject({ ok: true, detalle: expect.stringContaining('no está puesta') })
+
+    const con = revisarConfiguracionCritica({
+      ...base,
+      MERCHANT_CREDENTIALS_ENCRYPTION_KEY: 'x-secreta',
+      ACCESS_TOKEN_SECRET_ANTERIOR: 'y-secreta',
+    })
+    expect(con.todoBien).toBe(true)
+    expect(ver(con, 'ACCESS_TOKEN_SECRET_ANTERIOR').detalle).toContain('sigue puesta')
+    expect(JSON.stringify(con)).not.toContain('secreta')
+    // Fuera de un entorno desplegado no se exige.
+    expect(ver(revisarConfiguracionCritica({ NODE_ENV: 'development' }), 'MERCHANT_CREDENTIALS_ENCRYPTION_KEY').ok).toBe(true)
   })
 
   it('staging TAMBIÉN es un entorno desplegado — es donde se prueba con aparatos reales', () => {

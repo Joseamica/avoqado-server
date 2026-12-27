@@ -18,6 +18,7 @@ import { activarSiPendiente, codigoDeSesionCerrada, createSession, motivoDelCier
 import { comprobarContrasena } from '@/services/auth/comprobarContrasena'
 import { invalidateSession } from '@/services/auth/sessionCache'
 import socketManager from '@/communication/sockets/managers/socketManager'
+import { leerRefreshDelPos } from '@/services/auth/refreshDelPos'
 import { issueGrant, rotateGrant } from '@/services/auth/refreshGrant.service'
 import { resolveStaffVenuePermissions } from '../../lib/resolveEffectivePermissions'
 import { SELECT_FILA_DE_ROL } from '../../lib/permisosDelRol'
@@ -903,10 +904,8 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
   logger.info('🔐 [MOBILE AUTH] Token refresh attempt')
 
   // 1. Verify refresh token
-  let payload: jwtService.RefreshTokenPayload
-  try {
-    payload = jwtService.verifyRefreshToken(refreshToken)
-  } catch {
+  const payload = await leerRefreshDelPos(refreshToken)
+  if (!payload) {
     logger.warn('🔐 [MOBILE AUTH] Invalid refresh token')
     throw new AuthenticationError('Token de refresco inválido o expirado')
   }
@@ -957,6 +956,10 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
     if (session.authMethod === AuthMethod.PIN && requestedVenueId && requestedVenueId !== session.venueId) {
       throw new ForbiddenError('Para cambiar de sucursal necesitas iniciar sesión con tu contraseña.')
     }
+  } else {
+    // hz:1122f93f:D4: las que quedan de antes de las sesiones revocables no tienen huella: al cambiar la llave tendrían que volver a entrar.
+    // Se cuentan antes de cambiarla (cada una vive 7 días desde su última renovación).
+    logger.warn('🔐 [MOBILE AUTH] Refresh sin sesión (entrada vieja)', { staffId: payload.sub, venueId: payload.venueId })
   }
 
   // 2. Find the staff
@@ -1220,12 +1223,7 @@ export async function deleteOwnAccount(staffId: string): Promise<void> {
  */
 export async function cerrarSesionDelPos(refreshToken: unknown): Promise<boolean> {
   if (typeof refreshToken !== 'string' || !refreshToken) return false
-  let sid: string | undefined
-  try {
-    sid = jwtService.verifyRefreshToken(refreshToken).sid
-  } catch {
-    return false
-  }
+  const sid = (await leerRefreshDelPos(refreshToken))?.sid
   if (!sid) return false
   // hz:4e87da3e:D2 N1: si «Cerrar sesión» es el primer uso de una sesión de relevo pendiente, primero cierra a quien salió.
   await activarSiPendiente(sid)
