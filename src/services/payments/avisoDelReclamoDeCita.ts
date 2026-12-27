@@ -46,33 +46,42 @@ export function avisoDelReclamoDeCita(d: DatosDelAvisoDeCita): { title: string; 
   const pesos = importeConMoneda(d.importeCents, d.moneda)
   const cargo = importeConMoneda(d.cargoCents, 'MXN')
   // Contra lo cobrado, no contra lo reclamado: pudo devolver $700 de $1,200 y que le reclamen los otros $500.
-  const yaDevuelto = d.devueltoCents >= d.cargoCents || d.devolucion === 'SUCCEEDED'
+  // La nuestra en camino también cuenta en el cargo, y todavía puede fallar.
+  const yaDevuelto = d.devolucion !== 'PENDING' && (d.devueltoCents >= d.cargoCents || d.devolucion === 'SUCCEEDED')
   const comprobante = `Tú ya se lo habías devuelto${d.contestado ? '.' : ': mándale al banco ese comprobante.'}`
+  const noSalio = 'La devolución que se había pedido no salió: revisa si ya se la regresaste por otra vía.'
 
   switch (d.etapa) {
     case 'CONSULTA':
       return {
         title: `${alEmpezar} reclamó a su banco los ${pesos} de su ${d.palabra}`,
         message: junta(
-          yaDevuelto ? comprobante : !d.retiradoPorOtro && 'Todavía no te quitan el dinero.',
+          yaDevuelto
+            ? comprobante
+            : d.devolucion === 'PENDING'
+              ? 'Su devolución va en camino.'
+              : !d.retiradoPorOtro && 'Todavía no te quitan el dinero.',
           comoSeContesta(d),
           !d.contestado && !d.retiradoPorOtro && `Si no contestas, lo más probable es que te lo quite${yaDevuelto ? ' otra vez' : ''}.`,
           !yaDevuelto &&
-            d.devolucion !== 'PENDING' &&
+            !d.devolucion &&
             !d.retiradoPorOtro &&
             // «Devolver» regresa el pago completo: por una parte, aunque sea casi todo, le haría devolver de más.
             d.moneda === 'MXN' &&
             d.devueltoCents + d.importeCents >= d.cargoCents &&
             'Si prefieres regresárselos, usa «Devolver» en su cita; si ahí no te deja, hazlo desde tu cuenta de Stripe. Así se cierra el reclamo.',
+          d.devolucion === 'FAILED' && noSalio,
         ),
       }
     case 'RETIRADO': {
+      // Lo que su cuenta sí le descontó, y no más de lo que se llevó el banco.
+      const enSuCuenta = importeConMoneda(d.moneda === 'MXN' ? Math.min(d.descontadoCents, d.importeCents) : d.descontadoCents, 'MXN')
       const suCita =
         reclamaTodo(d) &&
         (d.devolucion
-          ? 'Pausamos su devolución: no se lo regreses por otro lado.'
+          ? 'Ya se había pedido su devolución: no se lo regreses por otro lado.'
           : d.yaEnSuCuenta
-            ? `Su cuenta no cambia. Si todavía no le cobras, cóbrale esos ${pesos} aparte.`
+            ? `Su cuenta no cambia. Si todavía no le cobras, cóbrale esos ${enSuCuenta} aparte.`
             : d.porVenir && 'Mientras tanto, cóbrale su cita completa: ese pago ya no se descuenta.')
       return {
         title: `El banco te retiró los ${pesos} del ${d.palabra} de ${quien}`,
@@ -93,7 +102,10 @@ export function avisoDelReclamoDeCita(d: DatosDelAvisoDeCita): { title: string; 
           !yaDevuelto &&
             !reclamaTodo(d) &&
             `En total le han regresado ${importeConMoneda(d.devueltoCents + d.importeCents, d.moneda)} de los ${cargo} que pagó.`,
-          !yaDevuelto && 'Si ya recibió su servicio y no se lo cobraste completo, acuerda con el cliente cómo te lo paga.',
+          !yaDevuelto &&
+            (d.devolucion
+              ? 'Ya se había pedido su devolución: revisa si también la recibió.'
+              : 'Si ya recibió su servicio y no se lo cobraste completo, acuerda con el cliente cómo te lo paga.'),
         ),
       }
     case 'GANADO':
@@ -104,7 +116,7 @@ export function avisoDelReclamoDeCita(d: DatosDelAvisoDeCita): { title: string; 
           // A la ficha sólo si ahí se decide: con una parte ya descontada, «Devolver» regresa el pago completo y cancela su cuenta.
           d.porDecidir &&
             (d.devolucion === 'FAILED'
-              ? 'La devolución que se había pedido no salió: revisa si ya se la regresaste por otra vía.'
+              ? noSalio
               : d.descontadoCents > 0
                 ? junta(
                     d.descontadoCents < d.cargoCents &&

@@ -185,6 +185,12 @@ describe('aplicarReclamosDeVentas (integration, real DB)', () => {
     ...extra,
   })
   const pasa = (n: Negocio, ...r: DisputeState[]) => aplicarReclamosDeVentas(n, r, AHORA)
+  /** Una revisión que empezó a leer a Stripe a los `s` segundos y tardó 2. */
+  const pasaA = (s: number, n: Negocio, r: DisputeState) =>
+    aplicarReclamosDeVentas(n, [r], AHORA, {
+      empezo: new Date(AHORA.getTime() + s * 1_000),
+      termino: new Date(AHORA.getTime() + (s + 2) * 1_000),
+    })
   const avisos = (n: Negocio) => prisma.notification.findMany({ where: { venueId: n.venueId }, orderBy: { createdAt: 'asc' } })
   const titulos = async (n: Negocio) => [...new Set((await avisos(n)).map(a => a.title))]
   const casoDe = (r: DisputeState) =>
@@ -229,14 +235,23 @@ describe('aplicarReclamosDeVentas (integration, real DB)', () => {
     await prisma.organization.delete({ where: { id: orgId } })
   })
 
-  it('la consulta que ya era retiro llega tarde: no se avisa (hz:0e9fdf20:D5)', async () => {
+  it('dos revisiones encimadas: lo que se leyó antes y llega después no se guarda ni se avisa (hz:0e9fdf20:D5)', async () => {
     const n = await negocio()
     const { pi } = await paquete(n)
     const r = reclamo(pi)
-    for (const status of ['warning_needs_response', 'needs_response', 'warning_needs_response', 'warning_closed'])
-      await pasa(n, { ...r, status })
+    await pasaA(0, n, r)
+    const nueva = { ...r, status: 'needs_response', dueBy: en(5) }
+    await pasaA(3_601, n, nueva)
+    for (const vieja of [r, { ...r, status: 'warning_closed' }, { ...nueva, dueBy: en(9) }]) await pasaA(3_600, n, vieja)
     expect(await avisos(n)).toHaveLength(4)
-    expect((await casoDe(r))!.observedState).toMatchObject({ estado: 'needs_response', avisada: 'RETIRADO' })
+    expect((await casoDe(r))!.observedState).toMatchObject({
+      estado: 'needs_response',
+      avisada: 'RETIRADO',
+      limite: nueva.dueBy.toISOString(),
+    })
+    // La de la siguiente hora sí cuenta.
+    await pasaA(7_200, n, { ...nueva, dueBy: en(9) })
+    expect(await avisos(n)).toHaveLength(6)
   })
 
   it('ya había contestado y el banco le vuelve a pedir: se avisa otra vez (hz:0e9fdf20:D5)', async () => {

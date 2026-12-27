@@ -22,6 +22,7 @@ import {
   crearAvisos,
   emitirAvisos,
   esLecturaVieja,
+  type Lectura,
   laPedida,
   tocaAvisar,
   terminoBien,
@@ -69,6 +70,7 @@ export type Visto = {
   pedida?: string | null
   limite: string | null
   razon: string | null
+  leida?: string
 }
 
 /** Los casos de ese pago que ya no tienen qué resolver. El de lo devuelto por fuera (`devolucionesPorFuera.ts`) no: lo coteja una persona. */
@@ -83,9 +85,9 @@ const SE_CIERRAN = [
 const YA_NO_SE_RESUELVE_AQUI =
   'El cliente reclamó este pago a su banco: ya no se devuelve ni se descuenta desde aquí. Si el banco le da la razón al negocio, se abre otro caso.'
 
-const alDia = (r: DisputeState, visto: Visto | undefined) =>
+const alDia = (r: DisputeState, visto: Visto | undefined, lectura: Lectura) =>
   visto
-    ? esLecturaVieja(r, visto.estado) || (visto.estado === r.status && visto.etapa !== null && !tocaAvisar(r, visto))
+    ? esLecturaVieja(lectura, visto.leida) || (visto.estado === r.status && visto.etapa !== null && !tocaAvisar(r, visto))
     : terminoBien(etapaDelReclamo(r.status))
 
 /** Los reclamos de citas y clases de UNA cuenta. Uno que truena no frena a los demás, pero al final lanza (como `aplicarReclamosDeVentas`). */
@@ -93,6 +95,7 @@ export async function aplicarReclamosDeCitas(
   cuenta: { id: string; venueId: string },
   reclamos: DisputeState[],
   ahora: Date,
+  lectura: Lectura = { empezo: ahora, termino: ahora },
 ): Promise<void> {
   if (reclamos.length === 0) return
   const casos = await prisma.moneyAnomaly.findMany({
@@ -101,13 +104,13 @@ export async function aplicarReclamosDeCitas(
     take: reclamos.length,
   })
   const vistos = new Map(casos.map(c => [c.stripeEventId, c.observedState as unknown as Visto]))
-  const porVer = reclamos.filter(r => !alDia(r, vistos.get(llave(r.id))))
+  const porVer = reclamos.filter(r => !alDia(r, vistos.get(llave(r.id)), lectura))
   if (porVer.length === 0) return
   const aQuien = await aQuienSeAvisa(cuenta.venueId)
   const fallas: unknown[] = []
   for (const reclamo of porVer) {
     try {
-      await aplicar(cuenta, reclamo, aQuien, ahora)
+      await aplicar(cuenta, reclamo, aQuien, ahora, lectura)
     } catch (error) {
       logger.error('❌ [RECLAMOS] No se pudo aplicar el reclamo de una cita', { disputeId: reclamo.id, venueId: cuenta.venueId, error })
       fallas.push(error)
@@ -241,6 +244,7 @@ async function aplicar(
   r: DisputeState,
   { destinatarios, zona }: Awaited<ReturnType<typeof aQuienSeAvisa>>,
   ahora: Date,
+  lectura: Lectura,
 ): Promise<void> {
   const { venueId } = cuenta
   const hecho = await withDeadlockRetry(
@@ -267,7 +271,7 @@ async function aplicar(
         WHERE "stripeEventId" = ${llave(r.id)} AND category = ${CATEGORIA_RECLAMO_DE_CITA}
         FOR UPDATE`
       const antes = caso.observedState
-      if (alDia(r, antes)) return null
+      if (alDia(r, antes, lectura)) return null
 
       const { comoEstaba } = caso.expectedState
       const delBanco = etapaDelReclamo(r.status)
@@ -395,6 +399,7 @@ async function aplicar(
         pedida: laPedida(r, antes, avisos.length > 0),
         limite: r.dueBy?.toISOString() ?? null,
         razon: r.reason,
+        leida: lectura.termino.toISOString(),
       } satisfies Visto
       const queda = etapa ? comoQuedaElCaso(etapa, caso.loCerroAlguien, ahora) : casoAbierto(ahora)
       await tx.moneyAnomaly.update({

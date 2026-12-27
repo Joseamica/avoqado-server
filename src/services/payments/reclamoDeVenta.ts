@@ -29,7 +29,14 @@ const SIN_NADA_QUE_HACER: Partial<Record<Etapa, string>> = {
 export const terminoBien = (etapa: Etapa) => etapa === 'GANADO' || etapa === 'CONSULTA_CERRADA'
 
 /** `devueltoAvisado`: hz:866db0a4:D1, lo reembolsado (centavos) que ya contó el último aviso; así no sale otro por lo mismo. */
-type Visto = { estado: string | null; etapa: Etapa | null; avisada: Etapa | null; pedida?: string | null; devueltoAvisado?: number | null }
+type Visto = {
+  estado: string | null
+  etapa: Etapa | null
+  avisada: Etapa | null
+  pedida?: string | null
+  devueltoAvisado?: number | null
+  leida?: string
+}
 export type Venta = Pick<DatosDelAviso, 'quien' | 'venta' | 'saldo'> & {
   entityType: string
   entityId: string
@@ -72,11 +79,17 @@ export const laPedida = (r: DisputeState, visto: Pick<Visto, 'pedida'>, seAviso:
   const pide = loQuePide(r)
   return seAviso || pide === null ? pide : (visto.pedida ?? null)
 }
-/** Una consulta que ya se volvió retiro nunca regresa a consulta: es de una revisión que leyó a Stripe antes y escribe después. */
-export const esLecturaVieja = (r: Pick<DisputeState, 'status'>, estado: string | null) =>
-  estado !== null && !estado.startsWith('warning_') && r.status.startsWith('warning_')
-const alDia = (r: DisputeState, visto: Visto | undefined) =>
-  visto ? esLecturaVieja(r, visto.estado) || (visto.estado === r.status && !tocaAvisar(r, visto)) : terminoBien(etapaDelReclamo(r.status))
+/** Entre qué momentos se le preguntó a Stripe. */
+export type Lectura = { empezo: Date; termino: Date }
+/**
+ * Dos revisiones encimadas (una publicación, una corrida a mano): si empezó antes de que acabara la última que se guardó (`leida`), pudo ver
+ * algo anterior. Se tira; si era lo nuevo, lo trae la de la siguiente hora.
+ */
+export const esLecturaVieja = (l: Lectura, leida: string | undefined) => leida !== undefined && l.empezo.toISOString() < leida
+const alDia = (r: DisputeState, visto: Visto | undefined, lectura: Lectura) =>
+  visto
+    ? esLecturaVieja(lectura, visto.leida) || (visto.estado === r.status && !tocaAvisar(r, visto))
+    : terminoBien(etapaDelReclamo(r.status))
 
 /**
  * Los reclamos de UNA cuenta. Lo que no es una venta nuestra (un cobro propio del negocio en su Stripe) se salta y se vuelve a buscar a la
@@ -86,6 +99,7 @@ export async function aplicarReclamosDeVentas(
   cuenta: { id: string; venueId: string },
   reclamos: DisputeState[],
   ahora: Date,
+  lectura: Lectura = { empezo: ahora, termino: ahora },
 ): Promise<void> {
   if (reclamos.length === 0) return
   const casos = await prisma.moneyAnomaly.findMany({
@@ -94,7 +108,7 @@ export async function aplicarReclamosDeVentas(
     take: reclamos.length,
   })
   const vistos = new Map(casos.map(c => [c.stripeEventId, c.observedState as unknown as Visto]))
-  const porVer = reclamos.filter(r => !alDia(r, vistos.get(llaveDelReclamo(r.id))))
+  const porVer = reclamos.filter(r => !alDia(r, vistos.get(llaveDelReclamo(r.id)), lectura))
   const ventas = await ventasDe(
     cuenta,
     porVer.flatMap(r => r.paymentIntentId ?? []),
@@ -108,7 +122,7 @@ export async function aplicarReclamosDeVentas(
     const venta = reclamo.paymentIntentId ? ventas.get(reclamo.paymentIntentId) : undefined
     if (!venta) continue
     try {
-      await aplicar({ cuenta, reclamo, venta, destinatarios, zona, ahora })
+      await aplicar({ cuenta, reclamo, venta, destinatarios, zona, ahora, lectura })
     } catch (error) {
       logger.error('❌ [RECLAMOS] No se pudo aplicar un reclamo', { disputeId: reclamo.id, venueId: cuenta.venueId, error })
       fallas.push(error)
@@ -241,6 +255,7 @@ async function aplicar(p: {
   destinatarios: string[]
   zona: string | null
   ahora: Date
+  lectura: Lectura
 }): Promise<void> {
   const { cuenta, reclamo: r, venta, ahora } = p
   const { venueId } = cuenta
@@ -276,7 +291,7 @@ async function aplicar(p: {
         WHERE "stripeEventId" = ${llaveDelReclamo(r.id)} AND category = ${CATEGORIA_RECLAMO_DE_VENTA}
         FOR UPDATE`
       const antes = caso.observedState
-      if (alDia(r, antes)) return []
+      if (alDia(r, antes, p.lectura)) return []
 
       const filas = texto && tocaAvisar(r, antes) ? await crearAvisos(tx, { venueId, venta, texto, a: p.destinatarios }) : []
       const observedState = {
@@ -288,6 +303,7 @@ async function aplicar(p: {
         devueltoAvisado: filas.length > 0 && etapa !== 'GANADO' ? r.amountRefundedCents : (antes.devueltoAvisado ?? null),
         limite: r.dueBy?.toISOString() ?? null,
         razon: r.reason,
+        leida: p.lectura.termino.toISOString(),
       }
       await tx.moneyAnomaly.update({
         where: { id: caso.id },

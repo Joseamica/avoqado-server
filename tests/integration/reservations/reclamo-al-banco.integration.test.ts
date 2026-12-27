@@ -35,6 +35,7 @@ import {
 import { CATEGORIA_DEVUELTO_POR_FUERA, registrarDevolucionesPorFuera } from '@/services/payments/devolucionesPorFuera'
 import type { DisputeState } from '@/services/payments/providers/provider.interface'
 import { aplicarReclamosDeCitas, CATEGORIA_RECLAMO_DE_CITA } from '@/services/payments/reclamoDeCita'
+import type { Lectura } from '@/services/payments/reclamoDeVenta'
 import {
   anticipoEnLaFicha,
   cobradoSoloLoQueFaltaba,
@@ -185,7 +186,10 @@ describe('D5 · el cliente reclama a su banco el pago de su cita (integration, r
   const leer = (id: string) => prisma.reservation.findUniqueOrThrow({ where: { id } })
   const cambiar = (id: string, data: Prisma.ReservationUncheckedUpdateInput) => prisma.reservation.update({ where: { id }, data })
   /** La revisión de una hora: los reclamos de la cuenta, como los dice HOY el banco. */
-  const pasa = (r: DisputeState, status = r.status, ahora = AHORA, de: Negocio = n) => aplicarReclamosDeCitas(de, [{ ...r, status }], ahora)
+  const pasa = (r: DisputeState, status = r.status, ahora = AHORA, de: Negocio = n, lectura?: Lectura) =>
+    aplicarReclamosDeCitas(de, [{ ...r, status }], ahora, lectura)
+  /** Dos revisiones encimadas: `s` = a qué segundo empezó a leer a Stripe; tardó 2. */
+  const leyo = (s: number) => ({ empezo: new Date(AHORA.getTime() + s * 1_000), termino: new Date(AHORA.getTime() + (s + 2) * 1_000) })
   const casoDe = (r: DisputeState) =>
     prisma.moneyAnomaly.findUnique({
       where: { stripeEventId_category: { stripeEventId: `reclamo:${r.id}`, category: CATEGORIA_RECLAMO_DE_CITA } },
@@ -954,7 +958,7 @@ describe('D5 · el cliente reclama a su banco el pago de su cita (integration, r
     })
 
     it('el renglón de Retirado sale de la cita como estaba, y al ganar dice si su devolución sigue', async () => {
-      const PAUSADA = 'Pausamos su devolución: no se lo regreses por otro lado.'
+      const YA_PEDIDA = 'Ya se había pedido su devolución: no se lo regreses por otro lado.'
       const GANO = 'El banco te dio la razón y el dinero regresa a tu cuenta.'
       const DECIDE = 'Abre su cita y decide qué se hace con él.'
       const NO_SALIO = 'La devolución que se había pedido no salió: revisa si ya se la regresaste por otra vía.'
@@ -963,8 +967,8 @@ describe('D5 · el cliente reclama a su banco el pago de su cita (integration, r
         ['por venir', EN_LINEA(), POR_VENIR, GANO],
         ['ya llegó, sin cuenta', { ...EN_LINEA(), status: 'CHECKED_IN' }, '', `${GANO} ${DECIDE}`],
         ['retenido', { ...NO_ASISTIO(), depositStatus: 'FORFEITED' }, '', GANO],
-        ['en camino', DEVOLVIENDOSE(), PAUSADA, `${GANO} Seguimos con la devolución que ya se había pedido.`],
-        ['fallida', { ...DEVOLVIENDOSE(), refundStatus: 'FAILED' }, PAUSADA, `${GANO} ${NO_SALIO}`],
+        ['en camino', DEVOLVIENDOSE(), YA_PEDIDA, `${GANO} Seguimos con la devolución que ya se había pedido.`],
+        ['fallida', { ...DEVOLVIENDOSE(), refundStatus: 'FAILED' }, YA_PEDIDA, `${GANO} ${NO_SALIO}`],
         ['ya devuelto', REEMBOLSADA, 'Tú ya se lo habías devuelto: mándale al banco ese comprobante.', GANO],
       ] as Array<[string, Extra, string, string]>) {
         const c = await mk(extra)
@@ -1463,12 +1467,29 @@ describe('D5 · el cliente reclama a su banco el pago de su cita (integration, r
       const r = RECLAMO(c)
       for (const estado of ['warning_needs_response', 'needs_response']) await pasa(r, estado)
       const antes = await prisma.notification.count({ where: { entityId: c.id } })
-      for (const vieja of ['warning_needs_response', 'warning_under_review', 'warning_closed']) await pasa(r, vieja)
+      for (const vieja of ['warning_needs_response', 'warning_under_review', 'warning_closed']) await pasa(r, vieja, AHORA, n, leyo(-1))
       expect(await prisma.notification.count({ where: { entityId: c.id } })).toBe(antes)
       expect((await casoDe(r))!.observedState).toMatchObject({ estado: 'needs_response', avisada: 'RETIRADO' })
       expect(await leer(c.id)).toMatchObject(EN_DISPUTA)
       await pasa(r, 'won')
       expect(await porDecidir(r)).toMatchObject(ABIERTO)
+    })
+
+    it('r3 #1: el banco adelanta la fecha y una revisión encimada escribe después la de antes: el último aviso sigue diciendo la buena', async () => {
+      const c = await mk()
+      const r = RECLAMO(c, { dueBy: new Date('2027-01-18T18:00:00Z') })
+      const adelantada = { ...r, dueBy: new Date('2027-01-14T18:00:00Z') }
+      const ultimo = async () =>
+        (await prisma.notification.findFirstOrThrow({ where: { entityId: c.id }, orderBy: { createdAt: 'desc' } })).message
+      await pasa(r, r.status, AHORA, n, leyo(0))
+      await pasa(adelantada, r.status, AHORA, n, leyo(3_601))
+      expect(await ultimo()).toContain('antes del 14 de enero')
+      await pasa(r, r.status, AHORA, n, leyo(3_600)) // empezó antes de que la otra acabara de leer
+      expect(await ultimo()).toContain('antes del 14 de enero')
+      expect((await casoDe(r))!.observedState).toMatchObject({ limite: adelantada.dueBy.toISOString() })
+      // La de la siguiente hora sí cuenta, diga lo que diga.
+      await pasa(r, r.status, AHORA, n, leyo(7_200))
+      expect(await ultimo()).toContain('antes del 18 de enero')
     })
 
     it('#10: una devolución que falla por primera vez sí abre su caso', async () => {
