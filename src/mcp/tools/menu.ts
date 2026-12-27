@@ -634,7 +634,7 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
         const cats = await prisma.menuCategory.findMany({ where: { ...where, active: true }, select: { name: true }, take: 30 })
         return text({
           ok: false,
-          error: `No encontré la categoría "${category}". Disponibles: ${cats.map(c => `"${c.name}"`).join(', ') || '(ninguna — créala primero)'}`,
+          error: `No encontré la categoría "${category}". Disponibles: ${cats.map(c => c.name).join(', ') || '(ninguna — créala primero)'}`,
         })
       }
       const finalSku =
@@ -691,6 +691,12 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
           },
         })
       } catch (err) {
+        // La base lo rechazó completo: no quedó, y con otro código (o ya liberado) se puede pedir igual (hz:39ee10e9:D5, Codex r3 #2).
+        if ((err as { code?: string }).code === 'P2002')
+          return text({
+            ok: false,
+            error: 'Ese código (sku) ya lo tiene otro artículo de este local: usa otro, o cámbiaselo a ése y vuelve a pedirlo.',
+          })
         return text({ ok: false, error: (err as Error).message })
       }
     },

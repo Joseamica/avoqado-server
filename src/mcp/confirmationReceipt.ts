@@ -14,7 +14,9 @@
  * Las herramientas que reconocen solas la repetición no pasan por aquí (ver `reconoceLaRepeticion` en catalog.ts).
  */
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'crypto'
+import cuid from 'cuid'
 import logger from '@/config/logger'
+import { getContext } from '@/observability/executionContext'
 import prisma from '@/utils/prismaClient'
 import { operationHash } from '@/utils/operationHash'
 import { pendingCancellation, runWithoutCancellation } from '@/utils/requestCancellation'
@@ -130,6 +132,9 @@ export async function aplicarYAnotar(
 type Desenlace = 'ok' | 'error' | 'unsure' | 'threw'
 const desenlaceDe = (r: Resultado): Desenlace => (r.structuredContent?.status === 'success' ? 'ok' : enDuda(r) ? 'unsure' : 'error')
 
+/** ¿Algo de esta petición llegó a escribir en la base? Lo anota el freno de lecturas en cada operación; sin él, se supone que sí. */
+const pudoEscribir = () => getContext()?.cancellation?.hasWritten ?? true
+
 async function aplicarYGuardar(
   token: string,
   tool: string,
@@ -139,7 +144,7 @@ async function aplicarYGuardar(
   // Lo que ya se aplicó nunca se vuelve un error por no poder guardar su recibo: se queda «en curso» y al repetir dirá «no se sabe».
   const guardar = async (outcome: Desenlace, resultado: Resultado | null) => {
     try {
-      if (outcome === 'error' && siNoSeHizo) return void (await siNoSeHizo())
+      if (siNoSeHizo && (outcome === 'error' || (outcome !== 'ok' && !pudoEscribir()))) return void (await siNoSeHizo())
       const response = resultado && cifrar(token, resultado)
       await runWithoutCancellation(() =>
         prisma.mcpConfirmationReceipt.update({
@@ -169,11 +174,14 @@ async function aplicarYGuardar(
 /**
  * Lo que se crea SIN pedir confirmación se crea una vez (hz:39ee10e9:D5). No hay firma de dónde agarrarse: si se pierde la respuesta, el
  * asistente vuelve a llamar con los mismos datos. Se reconoce por quién lo pide, en qué herramienta y con TODOS sus datos, durante una hora.
- * Repetido no opina ni da por hecho que sea el mismo: contesta lo de la primera vez y pregunta si quiere OTRO, como en las existencias y los
- * canjes («¿Es otro?»). `otroIgual` es el id que sólo da esa respuesta: con él se crea uno más, y repetir ESA llamada tampoco lo duplica.
  *
- * Si no se hizo (contestó que no), no queda rastro y pedirlo otra vez corre. Si no se sabe, lo dice las veces que haga falta (esa respuesta
- * también se puede perder, Codex r1 #3) y, cuando la persona ya revisó que no está, se pide con ese mismo id.
+ * Manda lo ÚLTIMO que se creó con ese pedido: repetirlo no opina ni da por hecho que sea el mismo, contesta lo de aquella vez y pregunta si
+ * quiere OTRO, como en las existencias y los canjes («¿Es otro?»). Sólo crea uno más quien trae `otroIgual`, el id de ese último, que nadie
+ * conoce sin haber visto la pregunta; cualquier otro id es una repetición. Se decide y se aparta bajo un candado por pedido.
+ *
+ * Si no se hizo, no queda rastro y pedirlo otra vez corre: contestó que no, o la petición no alcanzó a escribir nada (lo dice la base, no el
+ * texto del error). Si no se sabe, lo dice las veces que haga falta (esa respuesta también se puede perder, Codex r1 #3) y, cuando la persona
+ * ya revisó que no está, se pide con ese mismo id.
  */
 export async function crearUnaVez(
   {
@@ -194,36 +202,35 @@ export async function crearUnaVez(
   },
   aplicar: () => Promise<Resultado>,
 ): Promise<Resultado> {
-  const recibos = prisma.mcpConfirmationReceipt
   const cambio = operationHash(['sin confirmar', scope.staffId, scope.activeOrg, tool, sinLoVacio({ ...args, confirm: null })])
   const changeHash = huellaDe(cambio) // sólo su huella: del `cambio` sale la llave con que se cifra la respuesta
-  const llaveDe = (otro: string | null) => operationHash([cambio, otro])
-  // El id vale sólo para ESTE pedido: arrastrado de otro, es una repetición como cualquiera (Codex r1 #6). Ya usado se reconoce por lo que
-  // creó, aunque el recibo del que salió ya se haya borrado (Codex r2 #1).
-  const deEste =
-    otroIgual &&
-    (await runWithoutCancellation(() =>
-      recibos.count({ where: { OR: [{ id: otroIgual, changeHash }, { tokenHash: huellaDe(llaveDe(otroIgual)) }] } }),
-    ))
-  const token = llaveDe(deEste ? otroIgual : null)
-  const tokenHash = huellaDe(token)
-  const { count } = await runWithoutCancellation(async () => {
-    await recibos.deleteMany({ where: { tokenHash, createdAt: { lt: new Date(Date.now() - AVISO_MS) } } })
-    return recibos.createMany({
-      data: [{ tokenHash, staffId: scope.staffId, orgId: scope.activeOrg, toolName: tool, changeHash }],
-      skipDuplicates: true,
-    })
-  })
-  if (count === 1)
-    return aplicarYGuardar(token, tool, aplicar, () => runWithoutCancellation(() => recibos.deleteMany({ where: { tokenHash } })))
+  const tokenDe = (recibo: string) => operationHash([cambio, recibo])
+  const id = cuid()
+  const anterior = await runWithoutCancellation(() =>
+    prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`mcp-crear:${changeHash}`}, 0))::text`
+      const ultimo = await tx.mcpConfirmationReceipt.findFirst({
+        where: { changeHash, createdAt: { gte: new Date(Date.now() - AVISO_MS) } },
+        orderBy: { createdAt: 'desc' },
+      })
+      if (ultimo && ultimo.id !== otroIgual) return ultimo
+      await tx.mcpConfirmationReceipt.create({
+        data: { id, tokenHash: huellaDe(tokenDe(id)), staffId: scope.staffId, orgId: scope.activeOrg, toolName: tool, changeHash },
+      })
+      return null
+    }),
+  )
+  if (!anterior)
+    return aplicarYGuardar(tokenDe(id), tool, aplicar, () =>
+      runWithoutCancellation(() => prisma.mcpConfirmationReceipt.deleteMany({ where: { id } })),
+    )
 
-  const anterior = await runWithoutCancellation(() => recibos.findFirst({ where: { tokenHash } }))
-  const suId = ofreceOtro && anterior ? { lastSeenCreationId: anterior.id } : {}
+  const suId = ofreceOtro ? { lastSeenCreationId: anterior.id } : {}
   const comoPedirlo = ofreceOtro
     ? 'llama otra vez con este lastSeenCreationId.'
     : 'agrega un dato que lo distinga (el nombre, la descripción o una nota).'
-  if (anterior?.outcome === 'ok') {
-    const guardada = anterior.response && descifrar(token, anterior.response)
+  if (anterior.outcome === 'ok') {
+    const guardada = anterior.response && descifrar(tokenDe(anterior.id), anterior.response)
     return text({
       ok: false,
       needsInput: true,
@@ -236,7 +243,7 @@ export async function crearUnaVez(
       ...(guardada ? { primeraRespuesta: datosDe(filtrar(guardada)) } : {}),
     })
   }
-  if (!anterior || (anterior.outcome === null && Date.now() - anterior.createdAt.getTime() < EN_CURSO_MS))
+  if (anterior.outcome === null && Date.now() - anterior.createdAt.getTime() < EN_CURSO_MS)
     return text({
       ok: false,
       outcomeUnknown: true,
@@ -251,27 +258,30 @@ export async function crearUnaVez(
   })
 }
 
-/** Un dato vacío no lo vuelve otro pedido, tampoco dentro de un renglón: al crear, estas herramientas lo descartan (Codex r1 #5, r2 #3). */
+/**
+ * Un dato vacío o un espacio de sobra no lo vuelve otro pedido, tampoco dentro de un renglón: al crear, estas herramientas los descartan
+ * (Codex r1 #5, r2 #3, r3 #4). Si junta dos que sí eran distintos, sólo pregunta; al revés, duplicaría.
+ */
 function sinLoVacio(v: unknown): unknown {
+  if (typeof v === 'string') return v.trim()
   if (Array.isArray(v)) return v.map(sinLoVacio)
   if (!v || typeof v !== 'object') return v
   return Object.fromEntries(
     Object.entries(v)
-      .filter(([, x]) => x != null && x !== '')
-      .map(([k, x]) => [k, sinLoVacio(x)]),
+      .map(([k, x]) => [k, sinLoVacio(x)])
+      .filter(([, x]) => x != null && x !== ''),
   )
 }
 
 const SIN_RESPUESTA = /fetch failed|socket hang up|network|timed? ?out|aborted/i
-/** Lo que va entre comillas lo escribió la persona: una categoría «Networking» o «P1234» no es una falla (hz:39ee10e9:D5, Codex r1 #7, r2 #4). */
-const pareceFalla = (error: string) => {
-  const sinNombres = error.replace(/"[^"]*"|«[^»]*»|“[^”]*”/g, '"…"')
-  return looksInternal(sinNombres) || SIN_RESPUESTA.test(sinNombres)
-}
 /** Contestó que no, pero pudo quedar: no hubo respuesta a tiempo o el error es interno (p. ej. la base se cortó al guardar). */
 function enDuda(resultado: Resultado): boolean {
   const d = resultado.structuredContent?.data as { outcomeUnknown?: unknown; status?: unknown; error?: unknown } | null
-  return d?.outcomeUnknown === true || d?.status === 'timeout' || (typeof d?.error === 'string' && pareceFalla(d.error))
+  return (
+    d?.outcomeUnknown === true ||
+    d?.status === 'timeout' ||
+    (typeof d?.error === 'string' && (looksInternal(d.error) || SIN_RESPUESTA.test(d.error)))
+  )
 }
 
 const noSeSabe = (yaSeUso = '') =>
