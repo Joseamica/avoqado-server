@@ -67,10 +67,14 @@ export async function abrirCasosDeDepositosRechazadosEn(db: Pick<Prisma.Transact
            AND (
              (m.category = $1 AND m."stripeEventId" = $2 || r.id)
              OR (m.category IN ($3, $4) AND (m."resolvedAt" IS NULL OR m."resolutionKind" = 'DEVUELTO'))
+             -- El reclamo al banco que ganó el negocio ya abrió su caso por esta misma devolución (reclamoDeCita.ts).
+             OR (m."stripeEventId" LIKE 'reclamo-ganado:%' AND m."observedState"->>'devolucion' = 'FAILED')
            )
        )
      ORDER BY r."refundRequestedAt", r.id
-     LIMIT ${DEPOSITOS_POR_CORRIDA}`,
+     LIMIT ${DEPOSITOS_POR_CORRIDA}
+     -- hz:0e9fdf20:D5: la que alguien está cambiando se ve en la siguiente corrida; si no, el caso nacería con el dinero ya retirado.
+     FOR NO KEY UPDATE OF r SKIP LOCKED`,
     CATEGORIA_DEVOLUCION_RECHAZADA,
     llaveDeDevolucionRechazada(''),
     CATEGORIA_COBRO_EN_CANCELADA,

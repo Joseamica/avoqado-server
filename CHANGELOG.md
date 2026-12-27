@@ -79,7 +79,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
     (`REFUND`, `KEEP` o `SETTLED`) y `POST .../reservations/:id/no-show` (`REFUND` o `KEEP`). Nueva:
     `POST .../reservations/:id/deposit-request/keep`. Decidir pide `reservations:cancel`. Una app que no manda nada no recibe ningún error
     nuevo: la cita se cancela o se marca igual y el depósito queda sin decidir.
-  - Junto con `deposit`, cancelar y `no-show` de una reserva aceptan `expectedStartsAt` (ISO, opcional): la hora de la cita que enseñaba la
+  - Cancelar y `no-show` de una reserva aceptan `expectedStartsAt` (ISO, opcional), con `deposit` o sin él: la hora de la cita que enseñaba la
     pantalla. Si la reagendaron mientras tanto, 409 `APPOINTMENT_TIME_CHANGED` y no cambia nada: ni estado, ni dinero, ni correo. Repetir lo ya
     hecho contesta lo ya hecho.
   - Campos nuevos, opcionales: `depositDecision` en la ficha de la reserva, `depositPendingDecision` en la página del cliente,
@@ -101,6 +101,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
     (reservas en `NO_SHOW` con `depositStatus = PAID`, `depositRequestedAt` no nulo y `refundStatus` nulo): volverían a preguntar. Y siempre,
     las de los últimos 30 días en `CHECKED_IN` o `COMPLETED` con `depositStatus = PAID` y sin cuenta que lo descuente: la ficha y el caso de
     dinero de los 3 días empezarían a preguntar por ellas.
+- El cliente reclama a su banco lo que pagó en línea por su cita (hz:0e9fdf20:D5, SERVIDOR): mientras el banco decide, la reserva queda en
+  `depositStatus = DISPUTED` y ese dinero no se descuenta, no se devuelve ni se retiene. Si gana el negocio, vuelve a como estaba; si el banco se
+  lo regresó al cliente, queda en `REFUNDED` sin `refundStatus`. El dueño y los gerentes reciben un aviso, y el caso queda en «Casos de dinero».
+  - Dos reclamos del mismo pago abren un caso para cotejarlos a mano (`reclamos-del-mismo-pago:`). Si gana el negocio y su cuenta ya se lo
+    descontaba, otro: pudo cobrárselo aparte. Los avisos de reclamos, también los de ventas, son de tipo `ALERT` y ya no `PAYMENT_RECEIVED`.
+  - Lo que se rechaza por eso ahora lo dice, con los mismos códigos de antes: devolver, quedárselo, contestar qué pasó en la caja, cambiar de
+    clase (un texto para el personal y otro para el cliente), pedir otro anticipo y eliminar al cliente. Llegar, cancelar y «No asistió» se
+    pueden igual, sin tocar ese dinero.
+  - MCP: `cancel_reservation` y `set_reservation_status` dicen si el pago está reclamado o, si ya estaba cancelada, que el banco lo regresó. Los campos no cambian.
 
 ### Fixed
 
