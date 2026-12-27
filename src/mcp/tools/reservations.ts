@@ -37,6 +37,7 @@ import {
   deshacerLlegada,
 } from '@/services/reservation/checkIn.service'
 import { depositDecisionDe } from '@/services/reservation/anticipoDelPersonal.service'
+import { revisarHoraVista } from '@/services/reservation/decisionDelDeposito'
 import { DEPOSIT_NEEDS_ANSWER, depositoSinDecidir, enPesos, loQueTrae, textoPrimeroDi } from '@/services/reservation/preguntaDelAnticipo'
 import { previewUndoNoShow, undoNoShow, type UndoNoShowPlan } from '@/services/reservation/undoNoShow.service'
 import { afterNoShowCorrection, PENDING_TEXT } from '@/services/reservation/noShowNotices.service'
@@ -773,6 +774,20 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       // hz:ea4f509b:D2 (Codex r5 #4, founder 7-dic «como D1»): repetir la cancelación tras perder la respuesta es «listo». Si su dinero
       // quedó sin decidir, todavía falta eso: se pregunta, y la respuesta se aplica sin cancelar otra vez.
       if (yaEstaba && !decision) return text(await yaCancelada(confirmationCode, reservation))
+      /** El error de la cancelación. Sin depósito, el de «cambió de hora» hablaría de un dinero que no hay. */
+      const noSeCancelo = (err: unknown) => {
+        const error = reservationToolError(err)
+        if (!deposit && error.code === 'APPOINTMENT_TIME_CHANGED')
+          error.error = 'La cita cambió de hora y no se canceló. Revisa su hora nueva y confirma otra vez.'
+        return text(error)
+      }
+      // hz:9bf53679:D3 (Codex r3 #2 y #4): antes que lo demás. Con otra hora, las opciones y la vista previa ya son de otra cita, y el
+      // catálogo firmaría la nueva en lugar de la que se vio. Se vuelve a mirar al escribir, con la fila tomada.
+      try {
+        revisarHoraVista(reservation, laHoraVista(expectedStartsAt, reservation))
+      } catch (err) {
+        return noSeCancelo(err)
+      }
       const lasQueHay = (yaEstaba ? decision?.options : decision?.cancelOptions) ?? []
       const options: RespuestaDelDeposito[] =
         decision?.onCancel === 'REFUND' ? ['refund'] : lasQueHay.map(o => o.toLowerCase() as RespuestaDelDeposito)
@@ -819,11 +834,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         const falta = await loQueFalta(updated)
         return text({ ok: true, reservation: updated, ...(falta ? { message: `La reservación quedó cancelada. ${falta}` } : {}) })
       } catch (err) {
-        const error = reservationToolError(err)
-        // Sin depósito, el texto de siempre hablaría de un dinero que no hay.
-        if (!deposit && error.code === 'APPOINTMENT_TIME_CHANGED')
-          error.error = 'La cita cambió de hora y no se canceló. Revisa su hora nueva y confirma otra vez.'
-        return text(error)
+        return noSeCancelo(err)
       }
     },
   )
