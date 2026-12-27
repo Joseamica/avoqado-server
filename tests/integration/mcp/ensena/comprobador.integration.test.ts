@@ -188,11 +188,32 @@ describe('cae con lo que contesta al terminar', () => {
     diciendo({ puntos: 70 })
     await expect(comprobar({ contesta: { ok: true, puntos: 70 } })).rejects.toThrow('puntos: 70 no es de nada')
     await otraVez()
-    diciendo({ clientaId: beto })
-    await expect(comprobar()).rejects.toThrow('clientaId')
+    diciendo({ customerId: beto })
+    await expect(comprobar()).rejects.toThrow('customerId')
     await otraVez()
-    diciendo({ clientaId: ana, puntos: 50, cuando: new Date().toISOString() }) // un id de lo guardado y la hora de ahora sí se callan
+    diciendo({ customerId: ana, puntos: 50, cuando: new Date().toISOString() }) // sin duda de quién es, y la hora de ahora: sí se callan
     await comprobar({ contesta: { ok: true, puntos: 50 } })
+  })
+  it('un id que ya se conoce y es de otra cosa, o de otra persona', async () => {
+    const conocidos = [m.venueId, m.owner]
+    for (const respuesta of [{ payment: { id: ana } }, { venueId: ana }, { customers: [{ id: m.venueId }] }]) {
+      diciendo(respuesta)
+      await expect(comprobar({ conocidos })).rejects.toThrow('no está en `contesta`')
+      await otraVez()
+    }
+    // Se habló de las dos: cuál de ellas es, lo dice el caso.
+    diciendo({ customerId: beto })
+    await expect(comprobar({ conocidos: [...conocidos, beto] })).rejects.toThrow('customerId')
+    await otraVez()
+    diciendo({ customer: { id: ana } })
+    await comprobar({ conocidos })
+  })
+  it('centavos por pesos', async () => {
+    diciendo({ puntos: 0.5 })
+    await expect(comprobar({ contesta: { ok: true, puntos: 0.5 } })).rejects.toThrow('puntos: 0.5 no es de nada')
+    await otraVez()
+    diciendo({ puntosCents: 5000 })
+    await comprobar({ contesta: { ok: true, puntosCents: 5000 } })
   })
   it('un importe que no es de nada guardado, antes o al terminar', async () => {
     const message = 'Ana paga $70.00.'

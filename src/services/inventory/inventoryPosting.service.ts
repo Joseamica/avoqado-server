@@ -52,15 +52,15 @@ type SalePostingItem = {
   releasedAreaTicketLineId?: string | null
 }
 
+const mueveInventario = ({ modifier }: { modifier: Record<string, unknown> | null }): boolean =>
+  !!((modifier as any)?.rawMaterialId && (modifier as any)?.quantityPerUnit) || !!(modifier as any)?.linkedProductId
+
 /**
  * ¿El renglón trae un extra que mueve inventario? Uno con insumo (`rawMaterialId` + `quantityPerUnit`) o uno ligado a un platillo del
  * menú (`linkedProductId`, encargo 27771e). Los dos son efectos aparte del producto: si el renglón se cae a medias, va a conciliación
  * manual en vez de repetir o perder el extra. Su espejo en SQL es `ordenDescuentaInventarioSql`.
  */
-const itemHasInventoryModifiers = (item: SalePostingItem): boolean =>
-  !!item.modifiers?.some(
-    m => ((m.modifier as any)?.rawMaterialId && (m.modifier as any)?.quantityPerUnit) || (m.modifier as any)?.linkedProductId,
-  )
+const itemHasInventoryModifiers = (item: SalePostingItem): boolean => !!item.modifiers?.some(mueveInventario)
 
 /**
  * La MISMA pregunta del bucle de abajo —«¿a este renglón le nace línea de deducción?»— pero en
@@ -219,7 +219,7 @@ async function renglonesQueDescuentan(
 export async function existenciasQueSalen(
   venueId: string,
   orderId: string,
-): Promise<Array<{ producto: string; cantidad: Prisma.Decimal; peso: string | null; metodo: InventoryMethod | null; conExtras: boolean }>> {
+): Promise<Array<{ producto: string; cantidad: Prisma.Decimal; peso: string | null; metodo: InventoryMethod | null; extras: string[] }>> {
   const [vale, venta] = await Promise.all([
     prisma.inventoryPosting.findUnique({
       where: { venueId_sourceKind_sourceId_effectKind: { venueId, sourceKind: 'ORDER', sourceId: orderId, effectKind: 'SALE' } },
@@ -231,7 +231,7 @@ export async function existenciasQueSalen(
     }),
   ])
   if (vale || !venta) return []
-  const { items, lines } = await renglonesQueDescuentan(prisma, { venueId, items: venta.items })
+  const { lines } = await renglonesQueDescuentan(prisma, { venueId, items: venta.items })
   return lines.map(l => {
     const renglon = venta.items.find(i => i.id === l.orderItemId)
     return {
@@ -239,7 +239,7 @@ export async function existenciasQueSalen(
       cantidad: l.expectedQuantityBase,
       peso: renglon?.weightQuantity != null ? (renglon.weightUnit ?? 'KILOGRAM') : null,
       metodo: l.metodo,
-      conExtras: items.some(i => i.id === l.orderItemId && itemHasInventoryModifiers(i)),
+      extras: renglon?.modifiers.filter(mueveInventario).map(m => m.name ?? m.modifier?.name ?? 'un extra') ?? [],
     }
   })
 }

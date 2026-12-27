@@ -14,7 +14,8 @@ import {
   pidDe,
   sembrarVentaDeTarjetasSinPagar,
 } from '../../giftCards/sembrarTarjetasDeRegalo'
-import { removeCustomerFromOrder } from '@/services/tpv/order.tpv.service'
+import * as pagosManuales from '@/services/dashboard/manualPayment.service'
+import { addCustomerToOrder, removeCustomerFromOrder } from '@/services/tpv/order.tpv.service'
 import { syncPaidClosedFolios } from '@/services/online-ordering/folios.service'
 import { confirmarMientras, mundoDelAsistente } from './_mundo'
 
@@ -679,13 +680,125 @@ it('al terminar dice lo que de verdad pasó con la recomendación, las existenci
   expect(pendiente).toContain('La recomendación de Carla Prueba no se cumplió: quedó pendiente.')
   await vale('PENDING')
   await prisma.referral.update({ where: { id: referido }, data: { status: 'QUALIFIED' } })
+  // Subió de nivel y ese nivel no trae premio: no se le inventa uno.
   const nivel = await prisma.referralTierUnlock.create({ data: { customerId: carla.id, tierLevel: 1, unlockedByReferralId: referido } })
-  const despues = (await si(v)).message
-  expect(despues).toContain('Las existencias se descuentan solas en unos minutos.')
-  expect(despues).toContain('Se cumplió la recomendación de Carla Prueba, que ganó un premio.')
+  const sinPremio = (await si(v)).message
+  expect(sinPremio).toContain('Las existencias se descuentan solas en unos minutos.')
+  expect(sinPremio).toContain('Se cumplió la recomendación de Carla Prueba.')
+  const { id: tierRewardId } = await prisma.referralTierReward.create({
+    data: { tierLevel: 1, rewardType: 'PERCENT_COUPON', rewardPercent: 10, config: { create: { venueId } } },
+  })
+  const premio = await prisma.referralRewardGrant.create({
+    data: {
+      venueId,
+      customerId: carla.id,
+      tierLevel: 1,
+      referralId: referido,
+      tierRewardId,
+      rewardType: 'PERCENT_COUPON',
+      rewardPercent: 10,
+    },
+  })
+  expect((await si(v)).message).toContain('Se cumplió la recomendación de Carla Prueba, que ganó un premio.')
+  await prisma.referralRewardGrant.delete({ where: { id: premio.id } })
+  await prisma.referralProgramConfig.delete({ where: { venueId } })
   await prisma.referralTierUnlock.delete({ where: { id: nivel.id } })
 })
 
+it('si le dieron el sello y faltan los puntos, dice las dos cosas', async () => {
+  const { venueId } = mundo.m
+  const ana = await clienta('Ana')
+  const { id } = await cuenta(100, ana)
+  const v = await mundo.c.call('record_manual_payment', pedir({ orderId: id, amount: 100 }))
+  await si(v)
+  const tarjeta = await prisma.stampCard.create({ data: { venueId, customerId: ana.id, stampsEarned: 1, stampsRequired: 10 } })
+  const sello = await prisma.stampEvent.create({ data: { venueId, stampCardId: tarjeta.id, orderId: id, type: 'EARN', quantity: 1 } })
+  await prisma.order.update({ where: { id }, data: { loyaltyProcessedAt: null } })
+  expect((await si(v)).message).toContain('Ganó 1 sello. Lo demás que gane se acredita solo en unos minutos.')
+  await prisma.stampEvent.delete({ where: { id: sello.id } })
+  await prisma.stampCard.delete({ where: { id: tarjeta.id } })
+})
+
+const apagarExistencias = (orderId: string) =>
+  prisma.product.updateMany({ where: { orderItems: { some: { orderId } } }, data: { trackInventory: false, inventoryMethod: null } })
+
+it('🔴 dejan de llevar existencias de ese producto mientras se leía: no registra, y la nueva vista ya no las anuncia', async () => {
+  const { id } = await cuenta(100, await clienta('Ana'))
+  await conProducto(id, 100)
+  await comprobarQueSeDetiene(mundo.c, 'record_manual_payment', {
+    pedir: pedir({ orderId: id, amount: 100 }),
+    entretanto: () => apagarExistencias(id),
+  })
+  expect((await mundo.c.call('record_manual_payment', pedir({ orderId: id, amount: 100 }))).message).not.toContain('existencias')
+})
+
+it('🔴 y si fue justo al guardar, al terminar dice que no salió nada', async () => {
+  const { id } = await cuenta(100, await clienta('Ana'))
+  await conProducto(id, 100)
+  const v = await mundo.c.call('record_manual_payment', pedir({ orderId: id, amount: 100 }))
+  const deVerdad = pagosManuales.createManualPayment
+  jest.spyOn(pagosManuales, 'createManualPayment').mockImplementationOnce(async (...a) => {
+    await apagarExistencias(id)
+    return deVerdad(...a)
+  })
+  const confirmada = await si(v)
+  expect(confirmada).toMatchObject({ ok: true, account: { paid: true } })
+  expect(confirmada.message).toContain('No salió nada de existencias: esos productos cambiaron justo al guardar.')
+})
+
+it('🔴 la ficha pedida se juntó con otra: enseña y guarda la que quedó', async () => {
+  const [ana, mariana] = [await clienta('Ana'), await clienta('Mariana')]
+  await prisma.customer.update({ where: { id: ana.id }, data: { active: false, juntadaConId: mariana.id } })
+  const v = await mundo.c.call('record_manual_payment', pedir({ amount: 100, customerId: ana.id }))
+  expect(v.preview.customer).toBe('Mariana Prueba')
+  const hecho = await si(v)
+  expect(hecho.message).toContain('de Mariana Prueba quedó pagada')
+  expect(await prisma.orderCustomer.findMany({ where: { orderId: hecho.payment.orderId }, select: { customerId: true } })).toEqual([
+    { customerId: mariana.id },
+  ])
+})
+
+describe('🔴 desde el panel, mientras la TERMINAL liga a alguien', () => {
+  const cobrarMientras = async (id: string, liga: () => Promise<unknown>, idempotencyKey?: string) => {
+    let terminal: Promise<unknown> | undefined
+    let pago: Promise<unknown> | undefined
+    await prisma.$transaction(
+      async tx => {
+        await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${id} FOR UPDATE`
+        terminal = liga()
+        const suProceso = await esperarAQueAlguienEspereA(await pidDe(tx))
+        const datos = { orderId: id, amount: '100.00', tipAmount: '0', method: 'CASH', source: 'POS', idempotencyKey } as const
+        pago = pagosManuales.createManualPayment(mundo.m.venueId, mundo.m.owner, datos).catch(e => e)
+        await esperarAQueAlguienEspereA(suProceso)
+      },
+      { timeout: 15_000 },
+    )
+    await terminal
+    return { pago: await pago, guardados: await prisma.payment.count({ where: { orderId: id } }) }
+  }
+  it('la misma persona que ya tenía: el pago entra, aunque no traiga llave', async () => {
+    const ana = await clienta('Ana')
+    const { id } = await cuenta(100, ana)
+    const { pago, guardados } = await cobrarMientras(id, () => addCustomerToOrder(mundo.m.venueId, id, ana.id))
+    expect(pago).toMatchObject({ orderId: id, status: 'COMPLETED' })
+    expect(guardados).toBe(1)
+  })
+  it('otra persona: con su llave el pago entra, y la visita es de quien quedó', async () => {
+    const ana = await clienta('Ana')
+    const { id } = await cuenta(100)
+    const { pago, guardados } = await cobrarMientras(id, () => addCustomerToOrder(mundo.m.venueId, id, ana.id), `d9-${id}`)
+    expect(pago).toMatchObject({ orderId: id, status: 'COMPLETED' })
+    expect(guardados).toBe(1)
+    expect(await prisma.customer.findUnique({ where: { id: ana.id } })).toMatchObject({ totalVisits: 1 })
+  })
+  it('otra persona y sin llave (una pestaña vieja): no guarda nada, y se vuelve a intentar', async () => {
+    const ana = await clienta('Ana')
+    const { id } = await cuenta(100)
+    const { pago, guardados } = await cobrarMientras(id, () => addCustomerToOrder(mundo.m.venueId, id, ana.id))
+    expect(pago).toBeInstanceOf(Error)
+    expect(guardados).toBe(0)
+  })
+})
 ensena(
   'record_manual_payment',
   'con puntos y sellos prendidos, una receta y algo por peso',

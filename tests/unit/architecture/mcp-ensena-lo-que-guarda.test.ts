@@ -4,7 +4,7 @@
  * Una herramienta nueva que pide confirmar, o un dato (u opción) nuevo en una vieja, no entra sin su caso en `tests/integration/mcp/ensena`
  * (`ensena('<herramienta>', '<modalidad>', ['<dato>', '<dato>=<opción>'], …)`), que revisa el mensaje completo contra lo que se guardó.
  * `mcpDatosDeAntes.json` es la foto de lo que ya existía sin prueba: no se edita (su huella está aquí abajo), así que no se puede cambiar una
- * excepción por otra. Lo que se va probando baja `TOPE`.
+ * excepción por otra. De cada herramienta que ya tiene casos, `LES_FALTA` dice qué sigue sin prueba.
  */
 import { createHash } from 'crypto'
 import { readdirSync, readFileSync } from 'fs'
@@ -15,29 +15,25 @@ import { z } from 'zod'
 jest.mock('@/utils/prismaClient', () => ({ __esModule: true, default: new Proxy({}, { get: () => () => undefined }) }))
 jest.mock('@/config/logger', () => ({ __esModule: true, default: { info: jest.fn(), warn: jest.fn(), error: jest.fn() } }))
 
-import { merchantRoutingConditionsSchema } from '../../../src/schemas/dashboard/merchantRouting.schema'
-import { serviceCourseCatalogSchema } from '../../../src/services/service-courses/serviceCourseContract'
-import { layoutBlocksSchema } from '../../../src/services/shared/receiptLayout/schema'
 import { registerAllTools } from '../../../src/mcp/server'
 import type { McpScope } from '../../../src/mcp/scope'
-import { CONFIRMAR, datosDelEsquema, datosDelPedido } from '../../__helpers__/datosDeLaHerramienta'
+import { conFormaReal, CONFIRMAR, datosDelEsquema, datosDelPedido } from '../../__helpers__/datosDeLaHerramienta'
 import deAntes from './mcpDatosDeAntes.json'
 
-const HUELLA_DE_ANTES = 'cc805cfbfd997408800a9765b12101d4ca6593e2ed86ce19390bec5d6c802f84'
-/** Cuántos datos de antes siguen sin prueba. SÓLO BAJA: si te sale rojo por subirlo, falta escribir el caso. */
-const TOPE = 1652
+const HUELLA_DE_ANTES = '7926a314e90de1bdf29a98574e364eee2af0711e5b38ed466aa5d8046e46d356'
+/** Lo de antes que sigue sin prueba en las que ya tienen casos. SÓLO SE QUITA: agregar aquí un dato, o borrar un renglón, es haber perdido su prueba. */
+const LES_FALTA: Record<string, string[]> = {
+  create_discount: ['automatic=false'],
+  // Por qué se va: no cambia nada de lo que se guarda en la base; llega a Stripe y a la bitácora.
+  downgrade_venue_to_free: ['UNUSED', 'MISSING_FEATURES', 'TOO_COMPLEX', 'SWITCHED_SERVICE', 'TEMPORARY', 'OTHER'].map(r => `reason=${r}`),
+  mark_serialized_item: [],
+  record_manual_payment: [],
+  record_serialized_sale: [],
+  set_launch_campaign_featured: [],
+}
 
 const CASOS = join(__dirname, '../../integration/mcp/ensena')
 type Datos = Record<string, string[]>
-/**
- * Lo que una herramienta anuncia abierto (`z.unknown()`), con el esquema con que su servicio lo revisa: así un dato nuevo de adentro sí se ve.
- * Sin esquema quedan dos: los destinos de `preview_catalog_publication` y la foto que `review_pending_courtesy` regresa tal cual la recibió.
- */
-const FORMA_REAL: Record<string, z.ZodRawShape> = {
-  configure_receipt_layout: { blocks: layoutBlocksSchema },
-  configure_service_courses: { courses: serviceCourseCatalogSchema },
-  set_merchant_routing_rule: { conditions: merchantRoutingConditionsSchema },
-}
 
 /** Qué falta para que cada dato tenga su caso, o esté en la lista de lo viejo. */
 function loQueFalta(herramientas: Datos, casos: Datos, sinPrueba: Datos): string[] {
@@ -60,9 +56,12 @@ function loQueFalta(herramientas: Datos, casos: Datos, sinPrueba: Datos): string
         falla.push(`${nombre} · ${dato}: está en un caso y la herramienta no lo tiene`)
   return falla
 }
-const pendientes = (herramientas: Datos, casos: Datos, sinPrueba: Datos) =>
-  Object.entries(herramientas).flatMap(([nombre, datos]) =>
-    datos.filter(d => sinPrueba[nombre]?.includes(d) && !casos[nombre]?.includes(d)).map(d => `${nombre} · ${d}`),
+/** Lo de antes que cada herramienta con casos todavía no prueba. Con nombres y no con un número: así no se cambia una prueba por otra. */
+const lesFalta = (herramientas: Datos, casos: Datos, sinPrueba: Datos): Datos =>
+  Object.fromEntries(
+    Object.keys(casos)
+      .filter(nombre => sinPrueba[nombre])
+      .map(nombre => [nombre, (herramientas[nombre] ?? []).filter(d => sinPrueba[nombre].includes(d) && !casos[nombre].includes(d))]),
   )
 
 const herramientas: Datos = {}
@@ -74,7 +73,7 @@ for (const isSuperAdmin of [true, false]) {
   // La que prepara lo que otra confirma (`preview_x` → `confirm_x`) recibe los datos: también cuenta.
   for (const [nombre, esquema] of todas)
     if (CONFIRMAR.some(k => k in esquema) || (nombre.startsWith('preview_') && todas.has(nombre.replace('preview_', 'confirm_'))))
-      herramientas[nombre] = datosDelEsquema({ ...esquema, ...FORMA_REAL[nombre] })
+      herramientas[nombre] = datosDelEsquema(conFormaReal(nombre, esquema))
 }
 
 /** Lo que declara cada `ensena(…)`, leído del código: si no se puede leer tal cual, no cuenta. */
@@ -111,7 +110,7 @@ it('los casos se leen y ninguno está apagado', () => {
 
 it('lo de antes sin prueba sólo baja, y su lista no se toca', () => {
   expect(createHash('sha256').update(JSON.stringify(deAntes)).digest('hex')).toBe(HUELLA_DE_ANTES)
-  expect(pendientes(herramientas, casos, deAntes as Datos).length).toBe(TOPE)
+  expect(lesFalta(herramientas, casos, deAntes as Datos)).toEqual(LES_FALTA)
 })
 
 describe('la guardia misma', () => {
@@ -161,6 +160,22 @@ describe('la guardia misma', () => {
     ])
     expect(datosDelEsquema(formas)).toEqual(expect.arrayContaining(trae))
   })
+  it('quitar algo es otro dato, y se llama igual en los dos', () => {
+    const conNull = { menu: z.object({ a: z.string() }).nullable(), modo: z.enum(['x']).nullable().optional(), nota: z.string().nullable() }
+    expect(datosDelEsquema(conNull)).toEqual(['menu.a', 'menu=null', 'modo=x', 'modo=null', 'nota'])
+    expect(datosDelPedido(conNull, { menu: null, modo: null, nota: null })).toEqual(['menu=null', 'modo=null', 'nota'])
+  })
+  it('lo que una herramienta anuncia abierto se llama igual en la guardia y en el caso', () => {
+    const blocks = { blocks: z.array(z.unknown()) }
+    const real = conFormaReal('configure_receipt_layout', blocks)
+    const trae = datosDelPedido(real, { blocks: [{ type: 'items', showModifiers: true }] })
+    expect(trae).toEqual(['blocks[].type=items', 'blocks[].showModifiers=true'])
+    expect(herramientas.configure_receipt_layout).toEqual(expect.arrayContaining(trae))
+    const cursos = conFormaReal('configure_service_courses', { courses: z.unknown() })
+    expect(herramientas.configure_service_courses).toEqual(expect.arrayContaining(datosDelPedido(cursos, { courses: null })))
+    // Un destino del catálogo con un dato nuevo ya no se esconde detrás de «acepta lo que sea».
+    expect(herramientas.preview_catalog_publication.filter(d => d.endsWith('*'))).toEqual([])
+  })
   it('lo que no sabe leer truena: no pasa callado', () => {
     expect(() => datosDelEsquema({ raro: z.tuple([z.string(), z.number()]) })).toThrow('no sé leer ZodTuple')
   })
@@ -188,8 +203,10 @@ describe('la guardia misma', () => {
   })
   it('lo que ya tiene caso deja de estar pendiente; un caso de algo que ya no existe se quita', () => {
     const lista = { x: ['venueId', 'avisar=true'], yaNoExiste: ['venueId'] }
-    expect(pendientes(deHoy, {}, lista)).toEqual(['x · venueId', 'x · avisar=true'])
-    expect(pendientes(deHoy, { x: ['venueId'] }, lista)).toEqual(['x · avisar=true'])
+    expect(lesFalta(deHoy, {}, lista)).toEqual({})
+    expect(lesFalta(deHoy, { x: ['venueId'] }, lista)).toEqual({ x: ['avisar=true'] })
+    // La misma cantidad de pruebas, cambiada una por otra, no es lo mismo.
+    expect(lesFalta(deHoy, { x: ['avisar=true'] }, lista)).toEqual({ x: ['venueId'] })
     expect(loQueFalta(deHoy, { ...deHoy, z: ['nada'] }, {})).toEqual(['z · nada: está en un caso y la herramienta no lo tiene'])
   })
 })

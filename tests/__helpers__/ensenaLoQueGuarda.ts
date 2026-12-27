@@ -8,7 +8,7 @@
 import { Prisma } from '@prisma/client'
 import type { conectarPorElCatalogo } from './mcp-por-el-catalogo'
 import { type Cambio, type Fila, fotoDeLaBase, fotoQuieta, type Foto, loQueCambio } from './loQueCambio'
-import { datosDelPedido } from './datosDeLaHerramienta'
+import { conFormaReal, datosDelPedido } from './datosDeLaHerramienta'
 
 export interface Efecto {
   tabla: string
@@ -32,8 +32,8 @@ export interface Caso {
   /** Todo lo demás que trae la vista previa, completo: un dato suelto también puede mentir. */
   datos?: Record<string, unknown>
   /**
-   * Cómo contesta al terminar, completo; sólo se callan los ids de lo guardado y la hora de ahora. Como función, recibe lo que se guardó: para
-   * repetir un dato que nace al guardarse (un folio).
+   * Cómo contesta al terminar, completo; sólo se callan la hora de ahora y el id que no se presta a duda (`paymentId`, si se habló de un solo
+   * pago). Como función, recibe lo que se guardó: para repetir un dato que nace al guardarse (un folio).
    */
   contesta: Fila | ((guardado: Cambio[]) => Fila)
   /** Lo que ya se conocía antes de pedir (quien pide, la sucursal), y los totales que se dicen y la base no guarda. */
@@ -109,20 +109,30 @@ const hojas = (dato: unknown, camino = ''): Array<[string, unknown]> =>
   dato && typeof dato === 'object' && typeof (dato as any).asymmetricMatch !== 'function' && !sinNada(dato)
     ? Object.entries(dato).flatMap(([k, v]) => hojas(v, camino ? `${camino}.${k}` : k))
     : [[camino, dato]]
-/** Los números de un dato, también los de adentro, sin signo: una baja se guarda en negativo. */
-const numerosDe = (dato: unknown) => hojas(dato).flatMap(([, v]) => (typeof v === 'number' && v ? [Math.abs(v)] : []))
+/** En pesos y sin signo (una baja se guarda en negativo): los centavos se reconocen por su nombre (`…Cents`), nunca por si acaso. */
+const enPesos = (camino: string, n: number) => Math.abs(/cents$/i.test(camino) ? n / 100 : n)
+/** Los números de un dato, también los de adentro. */
+const numerosDe = (dato: unknown) => hojas(dato).flatMap(([k, v]) => (typeof v === 'number' && v ? [enPesos(k, v)] : []))
+/** De qué tabla dice ser un id, por su nombre: `payment.id`, `payments.0.id` y `paymentId` son de `Payment`. */
+const tablaQueDice = (camino: string) =>
+  (/(\w+?)s?\.\d+\.id$/.exec(camino) ?? /(\w+)\.id$/.exec(camino) ?? /(\w+)Id$/.exec(camino))?.[1].toLowerCase()
 
 /**
- * Lo que se contesta al terminar, completo (Codex r3 del código #14): cada dato lo escribe el caso con su valor. Sólo se puede callar un id, si
- * es de algo guardado o ya conocido, y una hora de ahora. `enLaBase`: si ese número existe en lo que se guardó.
+ * Lo que se contesta al terminar, completo (Codex r3 del código #14): cada dato lo escribe el caso con su valor. Sólo se puede callar
+ * una hora de ahora y un id sin duda de cuál es (`sinDuda`). `enLaBase`: si ese número existe en lo que se guardó.
  */
-function comprobarRespuesta(respuesta: unknown, contesta: Fila, conocidos: Set<string>, enLaBase: (n: number) => boolean) {
+function comprobarRespuesta(
+  respuesta: unknown,
+  contesta: Fila,
+  sinDuda: (camino: string, id: unknown) => boolean,
+  enLaBase: (n: number) => boolean,
+) {
   expect(respuesta).toMatchObject(contesta)
   const escrito = new Set(hojas(contesta).flatMap(([k, v]) => (typeof (v as any)?.asymmetricMatch === 'function' ? [] : [k])))
   const mal = hojas(respuesta).flatMap(([k, v]) => {
-    if (typeof v === 'number' && v && !enLaBase(Math.abs(v))) return [`  ${k}: ${v} no es de nada que se haya guardado`]
+    if (typeof v === 'number' && v && !enLaBase(enPesos(k, v))) return [`  ${k}: ${v} no es de nada que se haya guardado`]
     if (escrito.has(k) || (typeof v === 'string' && esDeAhora(v.replace(/Z$/, '')))) return []
-    if (/id$/i.test(k) && conocidos.has(JSON.stringify(v))) return []
+    if (sinDuda(k, v)) return []
     return [`  ${k}: ${JSON.stringify(v)} no está en \`contesta\``]
   })
   exigir(!mal.length, `Al terminar contestó algo sin comprobar:\n${mal.join('\n')}`)
@@ -228,16 +238,23 @@ export async function comprobarQueEnsena(c: Conexion, herramienta: string, caso:
   }
   exigir(!callado.length, `Se guardó y no se enseñó:\n${callado.join('\n')}`)
 
-  // Un importe que se dice, antes o al terminar, existe en lo que se guardó: en pesos, o en centavos en las tablas que así lo llevan.
+  // Un importe que se dice, antes o al terminar, existe en lo que se guardó.
   const numeros = new Set([...cambios.flatMap(x => [x.fila, x.antes]), caso.conocidos, caso.mensaje].flatMap(numerosDe))
-  const enLaBase = (n: number) => numeros.has(n) || numeros.has(Math.round(n * 100))
+  const enLaBase = (n: number) => numeros.has(n)
   for (const frase of [...caso.mensaje.map(p => p.dice), String(resultado.message ?? resultado.mensaje ?? '')])
     for (const [importe] of frase.matchAll(/\$[\d,]+(\.\d+)?/g)) {
       const n = Number(importe.replace(/[$,]/g, ''))
       exigir(!n || enLaBase(n), `«${frase}»: ${importe} no es de nada que se haya guardado.`)
     }
   const contesta = typeof caso.contesta === 'function' ? caso.contesta(cambios) : caso.contesta
-  comprobarRespuesta(resultado, contesta, conocidos, enLaBase)
+  // Que un id ya se conozca no dice que sea el de esto: tiene que ser de la tabla que dice su nombre y el único de ella del que se habló.
+  const tablaDe = new Map([...despues.values()].map(x => [x.fila.id, x.tabla]))
+  const hablados = [...tablaDe].filter(([id]) => conocidos.has(JSON.stringify(id)))
+  const sinDuda = (camino: string, id: unknown) => {
+    const tabla = hablados.find(([suyo]) => suyo === id)?.[1]
+    return tabla?.replace(/_/g, '').toLowerCase() === (tablaQueDice(camino) ?? '') && hablados.filter(([, t]) => t === tabla).length === 1
+  }
+  comprobarRespuesta(resultado, contesta, sinDuda, enLaBase)
 
   // 3. Repetir la misma confirmación (se perdió la respuesta) no guarda ni manda nada otra vez, y no contesta «ya cambió».
   const repetida = await confirmar(c, herramienta, vista)
@@ -247,7 +264,7 @@ export async function comprobarQueEnsena(c: Conexion, herramienta: string, caso:
   // Y contesta lo que ya se hizo: un error distinto también dejaría la base igual.
   if (repetida.primeraRespuesta) expect(repetida.primeraRespuesta).toEqual(resultado)
   else {
-    comprobarRespuesta(repetida, contesta, conocidos, enLaBase)
+    comprobarRespuesta(repetida, contesta, sinDuda, enLaBase)
     expect(idsDe(repetida)).toEqual(idsDe(resultado))
   }
   if (caso.mandado) expect(caso.mandado.leer()).toEqual(caso.mandado.es)
@@ -274,7 +291,7 @@ export async function comprobarQueSeDetiene(
 export function ensena(herramienta: string, modalidad: string, datos: string[], armar: () => Promise<{ c: Conexion } & Caso>): void {
   it(`${herramienta} · ${modalidad}`, async () => {
     const { c, ...caso } = await armar()
-    expect([...datos].sort()).toEqual(datosDelPedido(c.esquema(herramienta), caso.pedir).sort())
+    expect([...datos].sort()).toEqual(datosDelPedido(conFormaReal(herramienta, c.esquema(herramienta)), caso.pedir).sort())
     await comprobarQueEnsena(c, herramienta, caso)
   })
 }
