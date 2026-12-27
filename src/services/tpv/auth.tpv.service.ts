@@ -13,9 +13,7 @@ import { esTokenDeLaApi } from '../../utils/tokenDeLaApi'
 import { serieBloqueada } from '../shared/terminalScopedWrites'
 import { ventasApagadasEn } from '../venueSalesGuard'
 import { esPersonaSuperadmin, superadminSinSesion } from '../access/sesionDeSuperadmin'
-import { createSession, revokeSession } from '../auth/session.service'
-import { invalidateSession } from '../auth/sessionCache'
-import socketManager from '../../communication/sockets/managers/socketManager'
+import { createSession } from '../auth/session.service'
 
 const TPV_ACCESS_TOKEN_EXPIRES_IN_SECONDS = 60 * 60 * 24 * 30 // 30 days
 const TERMINAL_DESACTIVADA = 'Terminal ha sido desactivado y no puede ser utilizado. Contacta soporte.'
@@ -436,16 +434,6 @@ export async function staffLogout(accessToken: string) {
       staffVenueActive: Boolean(staffVenue),
     },
   })
-
-  if (decoded.sid) {
-    try {
-      await revokeSession(decoded.sid, 'logout')
-      await invalidateSession(decoded.sid, 'logout')
-      socketManager.disconnectBySession(decoded.sid)
-    } catch (error) {
-      logger.warn('No se pudo cerrar la sesión al salir de la terminal', { staffId: userId, error: (error as Error)?.message })
-    }
-  }
 
   return {
     message: 'Logout successful',

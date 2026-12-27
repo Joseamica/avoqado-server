@@ -155,6 +155,20 @@ describe('el aviso', () => {
     expect(mockSendOpsAlert).toHaveBeenCalledTimes(3)
   })
 
+  it('🔴 la hora cuenta desde que el correo SÍ salió: uno que tardó 55 minutos no va seguido de otro a los 60', async () => {
+    jest.useFakeTimers()
+    for (let i = 0; i < 11; i++) mockSendOpsAlert.mockResolvedValueOnce(false)
+    await superadminSinSesion({ sub: 'sa1', role: 'SUPERADMIN' }, peticion)
+    await jest.advanceTimersByTimeAsync(55 * 60_000) // el 12.º intento sí sale
+    expect(mockSendOpsAlert).toHaveBeenCalledTimes(12)
+    await jest.advanceTimersByTimeAsync(6 * 60_000)
+    await superadminSinSesion({ sub: 'sa1', role: 'SUPERADMIN' }, peticion)
+    expect(mockSendOpsAlert).toHaveBeenCalledTimes(12)
+    await jest.advanceTimersByTimeAsync(55 * 60_000)
+    await superadminSinSesion({ sub: 'sa1', role: 'SUPERADMIN' }, peticion)
+    expect(mockSendOpsAlert).toHaveBeenCalledTimes(13)
+  })
+
   it('y si no sale en toda la hora, deja de insistir', async () => {
     jest.useFakeTimers()
     mockSendOpsAlert.mockResolvedValue(false)

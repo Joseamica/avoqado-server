@@ -266,30 +266,40 @@ describe('hz:4c6cc82a:D1 — la cuenta de un SUPERADMIN sólo cambia de correo s
     }
     return { yo, limpiar }
   }
-  const pedido = (staffId: string, correoNuevo: string) =>
-    prisma.activityLog.create({
-      data: { staffId, action: 'STAFF_EMAIL_CHANGE_REQUESTED', entity: 'Staff', entityId: staffId, data: { correoNuevo } },
-    })
+  /** Lo que hace `logAction` de verdad con lo que se le pasó (aquí está simulado). */
+  const guardarPedido = async ({ staffId, action, entity, entityId, data }: any) =>
+    void (await prisma.activityLog.create({ data: { staffId, action, entity, entityId, data } }))
 
-  it('🔴 sin su pedido guardado el enlace no cambia nada; con él, cambia', async () => {
+  it('🔴 sin SU pedido guardado el enlace no cambia nada; con él, cambia', async () => {
     const { yo, limpiar } = await superadmin('sad1')
     const nuevo = `sad1-nuevo-${sufijo}@test.mx`
-    // `logAction` está simulado: es como si la bitácora no se hubiera podido escribir. No se manda un enlace que no va a servir.
-    await expect(solicitarCambioDeCorreo(yo.id, nuevo)).rejects.toMatchObject({ statusCode: 503 })
-    expect(enviar).not.toHaveBeenCalled()
-
-    jest.mocked(logAction).mockImplementationOnce(async () => void (await pedido(yo.id, nuevo)))
+    jest.mocked(logAction).mockImplementationOnce(guardarPedido)
     await solicitarCambioDeCorreo(yo.id, nuevo)
     const token = tokenDelCorreo()
-    await prisma.activityLog.deleteMany({ where: { staffId: yo.id } })
+    const suyo = await prisma.activityLog.findFirstOrThrow({ where: { staffId: yo.id } })
+
+    await prisma.activityLog.delete({ where: { id: suyo.id } })
     await expect(confirmarCambioDeCorreo(token)).rejects.toMatchObject({ statusCode: 400, code: 'EMAIL_CHANGE_LINK_STALE' })
-    await pedido(yo.id, `otro-${sufijo}@test.mx`)
+    // el mismo pedido para otro correo, u otro pedido para el mismo correo, no son el suyo
+    await guardarPedido({ ...suyo, data: { ...(suyo.data as object), correoNuevo: `otro-${sufijo}@test.mx` } })
+    await guardarPedido({ ...suyo, data: { ...(suyo.data as object), emitidoMs: 1 } })
     await expect(confirmarCambioDeCorreo(token)).rejects.toMatchObject({ statusCode: 400 })
     expect((await prisma.staff.findUniqueOrThrow({ where: { id: yo.id } })).email).toBe(yo.email)
 
-    await pedido(yo.id, nuevo)
+    await guardarPedido(suyo)
     await confirmarCambioDeCorreo(token)
     expect((await prisma.staff.findUniqueOrThrow({ where: { id: yo.id } })).email).toBe(nuevo)
+    await limpiar()
+  })
+
+  it('🔴 si ESTE pedido no se pudo guardar no se manda el enlace, aunque haya otro reciente para el mismo correo', async () => {
+    const { yo, limpiar } = await superadmin('sad2')
+    const nuevo = `sad2-nuevo-${sufijo}@test.mx`
+    jest.mocked(logAction).mockImplementationOnce(guardarPedido)
+    await solicitarCambioDeCorreo(yo.id, nuevo)
+    expect(enviar).toHaveBeenCalledTimes(1)
+    await expect(solicitarCambioDeCorreo(yo.id, nuevo)).rejects.toMatchObject({ statusCode: 503 }) // `logAction` no guarda
+    expect(enviar).toHaveBeenCalledTimes(1)
     await limpiar()
   })
 })

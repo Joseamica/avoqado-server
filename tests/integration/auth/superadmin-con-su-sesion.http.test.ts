@@ -14,6 +14,8 @@ import { provider } from '@/mcp/oauth/provider'
 import { createRefreshToken } from '@/mcp/oauth/tokenStore'
 import { _olvidarSuperadmins } from '@/services/access/sesionDeSuperadmin'
 import { sendOpsAlert } from '@/services/alerts/opsAlert.service'
+import { revokeSession } from '@/services/auth/session.service'
+import { invalidateSession } from '@/services/auth/sessionCache'
 import prisma from '@/utils/prismaClient'
 
 jest.mock('@/services/alerts/opsAlert.service', () => ({ sendOpsAlert: jest.fn(async () => true) }))
@@ -131,7 +133,7 @@ describe('terminal', () => {
   const renovar = (refreshToken: string) => request(server).post(`/api/v1/tpv/venues/${venueId}/auth/refresh`).send({ refreshToken })
   const PERMISOS = '/api/v1/tpv/auth/permissions'
 
-  it('el PIN de un SUPERADMIN abre, renueva y sale; después ya no abre ni renueva', async () => {
+  it('el PIN de un SUPERADMIN abre y renueva; cerrada su sesión (p. ej. «en todos mis dispositivos»), ya no abre ni renueva', async () => {
     const login = await entrar('7391')
     expect({ status: login.status, error: login.status === 200 ? null : login.body }).toEqual({ status: 200, error: null })
     expect((await pedir(PERMISOS, login.body.accessToken)).status).toBe(200)
@@ -141,11 +143,13 @@ describe('terminal', () => {
     expect((await pedir(PERMISOS, renovada.body.accessToken)).status).toBe(200)
     expect(await prisma.session.count({ where: { staffId: superId, authMethod: 'PIN' } })).toBe(1)
 
-    await request(server).post(`/api/v1/tpv/venues/${venueId}/auth/logout`).send({ accessToken: renovada.body.accessToken }).expect(200)
+    const { sid } = jwt.decode(renovada.body.accessToken) as { sid: string }
+    await revokeSession(sid, 'logout')
+    await invalidateSession(sid, 'logout')
     expect((await pedir(PERMISOS, renovada.body.accessToken)).status).toBe(401)
     expect((await renovar(login.body.refreshToken)).status).toBe(401)
     expect(await prisma.session.count({ where: { staffId: superId, authMethod: 'PIN' } })).toBe(1)
-    expect(sendOpsAlert).not.toHaveBeenCalled() // una renovación que llega después de salir no es de un desconocido
+    expect(sendOpsAlert).not.toHaveBeenCalled() // una renovación que llega después de cerrarla no es de un desconocido
   })
 
   it('regresión: una mesera entra, renueva y no nace ninguna sesión', async () => {

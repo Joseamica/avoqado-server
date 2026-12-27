@@ -100,7 +100,8 @@ export function avisarEntradaRechazada(staffId: string, req?: Request, pidio = '
   }
   // Si no salió se repite solo durante esa hora, aunque nadie lo vuelva a intentar.
   const mandar = async (quedan: number): Promise<void> => {
-    if ((await sendOpsAlert(aviso)) || quedan === 0) return
+    if (await sendOpsAlert(aviso)) return void ultimoAviso.set(staffId, Date.now()) // la hora cuenta desde el que sí salió
+    if (quedan === 0) return
     setTimeout(() => void mandar(quedan - 1), REPETIR_AVISO_MS).unref()
   }
   void mandar(UN_AVISO_CADA_MS / REPETIR_AVISO_MS - 1)

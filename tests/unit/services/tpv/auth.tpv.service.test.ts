@@ -38,7 +38,10 @@ jest.mock('../../../../src/security', () => ({
 }))
 
 // hz:4c6cc82a:D1: aquí nadie es SUPERADMIN (su sesión en la terminal: auth.tpv.sesionDeSuperadmin.test.ts).
-jest.mock('../../../../src/services/access/rolVigente', () => ({ esSuperadminReal: jest.fn(async () => false) }))
+jest.mock('../../../../src/services/access/sesionDeSuperadmin', () => ({
+  esPersonaSuperadmin: jest.fn(async () => false),
+  superadminSinSesion: jest.fn(async () => false),
+}))
 
 // La entrada de soporte valida un código TOTP: aquí siempre es válido (lo que se prueba es la sucursal).
 jest.mock('otplib', () => ({
