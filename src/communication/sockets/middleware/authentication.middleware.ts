@@ -8,7 +8,7 @@ import prisma from '../../../utils/prismaClient'
 import { OPERATIONAL_VENUE_STATUSES } from '../../../lib/venueStatus.constants'
 import { isSessionAliveCached } from '../../../services/auth/sessionCache'
 import { onWithContext } from '../../../observability/socketContext'
-import { esSuperadminReal, superadminPorConfirmar } from '../../../services/access/rolVigente'
+import { esSuperadminReal, rolVigente, superadminPorConfirmar } from '../../../services/access/rolVigente'
 
 /**
  * Cada cuánto se revalida, SOBRE EL MISMO SOCKET, que la sesión sigue viva y que
@@ -191,20 +191,43 @@ export const socketAuthenticationMiddleware = async (socket: AuthenticatedSocket
       return next(new SocketAuthenticationError('Ya no eres SUPERADMIN. Inicia sesión de nuevo.', socket.id, correlationId))
     }
 
+    // hz:nube0000:na9ffc0c: el panel dice qué sucursal está VIENDO; la sesión puede ser de otra (liga directa, volver a entrar desde
+    // donde se estaba) y sus avisos llegaban de la equivocada. Decirlo no da acceso: manda el puesto que la base le da AHÍ, con la
+    // misma regla que el selector. Sin acceso queda en la de su sesión. La TPV y «Ver como» están atadas a la suya.
+    const enPantalla = socket.handshake.auth?.venueId
+    const pedida =
+      typeof enPantalla === 'string' && enPantalla !== '' && enPantalla !== decoded.venueId && !decoded.terminalSerialNumber && !decoded.act
+        ? enPantalla
+        : null
+    const puestoEnLaPedida = () => rolVigente({ userId: decoded.sub, venueId: pedida!, role: decoded.role })
+    const puestoAhi = pedida ? await puestoEnLaPedida() : null
+    if (pedida && !puestoAhi) {
+      logger.warn('Socket stays in its session venue: no access to the requested one', {
+        correlationId,
+        socketId: socket.id,
+        userId: decoded.sub,
+        requestedVenueId: pedida,
+      })
+    }
+    const venueId = puestoAhi ? pedida! : decoded.venueId
+    const role = puestoAhi ?? decoded.role
+    let orgId = decoded.orgId
+
     // Security Enhancement: Verify venue is operational before allowing connection
     // This prevents TPV at suspended venues from maintaining active socket connections
     // EXCEPTION: SUPERADMIN can connect to any venue for management purposes
-    if (decoded.venueId && decoded.venueId !== 'pending' && decoded.role !== 'SUPERADMIN') {
+    if (venueId && venueId !== 'pending' && (role !== 'SUPERADMIN' || puestoAhi)) {
       const venue = await prisma.venue.findUnique({
-        where: { id: decoded.venueId },
-        select: { id: true, status: true },
+        where: { id: venueId },
+        select: { id: true, status: true, organizationId: true },
       })
+      if (venue && puestoAhi) orgId = venue.organizationId
 
-      if (!venue || !OPERATIONAL_VENUE_STATUSES.includes(venue.status)) {
+      if (role !== 'SUPERADMIN' && (!venue || !OPERATIONAL_VENUE_STATUSES.includes(venue.status))) {
         logger.warn('Socket connection rejected: venue not operational', {
           correlationId,
           socketId: socket.id,
-          venueId: decoded.venueId,
+          venueId,
           venueStatus: venue?.status,
         })
 
@@ -220,9 +243,9 @@ export const socketAuthenticationMiddleware = async (socket: AuthenticatedSocket
     // Create socket auth context (extends the existing AuthContext pattern)
     const authContext: SocketAuthContext = {
       userId: decoded.sub,
-      orgId: decoded.orgId,
-      venueId: decoded.venueId,
-      role: decoded.role,
+      orgId,
+      venueId,
+      role,
       socketId: socket.id,
       connectedAt: new Date(),
       lastActivity: new Date(),
@@ -304,6 +327,13 @@ export const socketAuthenticationMiddleware = async (socket: AuthenticatedSocket
               cerrar('token expired')
               return
             }
+          }
+
+          // hz:nube0000:na9ffc0c: cerrar su sesión no pasa al quitarle ESTA sucursal, porque la sesión es de otra. Si la base no
+          // contesta, se pregunta en la siguiente vuelta (como arriba); si contesta otra cosa, se corta y el panel vuelve a conectar.
+          if (puestoAhi) {
+            const hoy = await puestoEnLaPedida().catch(() => puestoAhi)
+            if (hoy !== puestoAhi) cerrar('role changed in the venue on screen', { venueId, before: puestoAhi, now: hoy })
           }
         } catch (error) {
           // Falla CERRADO: si no se puede confirmar que la sesión sigue viva (la base
