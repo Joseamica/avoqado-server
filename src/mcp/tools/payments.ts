@@ -1120,6 +1120,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             reason: REFUND_REASON_MAP[reason],
             note: note ?? null,
             refundMethod: refundMethod ?? null,
+            ...(vencida ? { replay: true } : {}),
           },
         })
         return text({
@@ -1339,7 +1340,14 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           entity: 'Payment',
           entityId: result.refundId,
           venueId,
-          data: { originalPaymentId: paymentId, amount: result.amount, reason: motivo, note: note ?? null, refunds: result.refunds },
+          data: {
+            originalPaymentId: paymentId,
+            amount: result.amount,
+            reason: motivo,
+            note: note ?? null,
+            refunds: result.refunds,
+            ...(vencida ? { replay: true } : {}),
+          },
         })
         return text({ ok: true, refund: result, ...(vencida ? YA_ESTABA_DEVUELTO : {}) })
       } catch (err) {

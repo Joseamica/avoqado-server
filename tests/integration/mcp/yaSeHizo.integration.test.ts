@@ -9,6 +9,7 @@ import type { McpScope } from '@/mcp/scope'
 import { registerCreditPackTools } from '@/mcp/tools/creditPacks'
 import { registerGiftCardTools } from '@/mcp/tools/giftCards'
 import { registerPaymentTools } from '@/mcp/tools/payments'
+import { logAction } from '@/services/dashboard/activity-log.service'
 import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
 import { sellPackInPerson } from '@/services/mobile/creditPack.mobile.service'
 import prisma from '@/utils/prismaClient'
@@ -97,7 +98,7 @@ async function ventaEnEfectivo() {
 type Venta = Awaited<ReturnType<typeof ventaEnEfectivo>>
 
 describe.each<[string, (v: Venta, llave: string) => Record<string, unknown>]>([
-  ['issue_refund', (v, llave) => ({ paymentId: v.paymentId, idempotencyKey: llave, amount: 20, reason: 'accidental_charge' })],
+  ['issue_refund', (v, llave) => ({ paymentId: v.paymentId, idempotencyKey: llave, amount: 500, reason: 'accidental_charge' })],
   [
     'refund_order_items',
     (v, llave) => ({
@@ -118,6 +119,12 @@ describe.each<[string, (v: Venta, llave: string) => Record<string, unknown>]>([
       alreadyRecorded: true,
       message: expect.stringContaining('no entregues el dinero otra vez'),
     })
+    // El dueño lee la bitácora: la repetición va marcada, para que no parezcan dos devoluciones.
+    const anotadas = jest
+      .mocked(logAction)
+      .mock.calls.map(([a]) => a.data as { originalPaymentId?: string; source?: string; replay?: boolean })
+      .filter(d => d?.source === 'customer-mcp' && d.originalPaymentId === venta.paymentId)
+    expect(anotadas.map(d => d.replay ?? false)).toEqual([false, true])
     expect(await devueltos(venta.orderId)).toBe(1)
   })
 
