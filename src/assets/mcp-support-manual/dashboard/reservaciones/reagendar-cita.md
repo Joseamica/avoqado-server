@@ -10,7 +10,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: de2afd523447b74c7da433ee0ae46ce9786b0c7e
+sourceRef: 99657e85ebcb95dba842bcebadba9f9d4bc9cf9a
 browserTested: 2026-12-26
 keywords:
   - reagendar cita
@@ -24,6 +24,7 @@ keywords:
   - ya la habían movido
   - el profesionista no está disponible en ese horario
   - no supimos si el cambio quedó
+  - sólo sale sin notificación
 ---
 
 ## Antes de empezar
@@ -42,6 +43,7 @@ Reservaciones es para los negocios que tienen incluida esa función. Para reagen
 
 - *Confirmar Reagenda* se prende cuando cambias algo. Si dice «La hora de fin debe ser posterior a la hora de inicio», corrige el fin.
 - Cambiar cuánto dura no cambia el precio de la cita.
+- En *Notificar al cliente* sólo sale el aviso que le puede llegar: *WhatsApp* si tiene teléfono y *Correo electrónico* si tiene correo. Si sólo sale *Sin notificación*, no tiene ninguno guardado: avísale tú del cambio.
 - Si sale «El profesionista no está disponible en ese horario», no se guardó: a esa hora ya tiene otra cita, una clase o algo en su calendario, o no trabaja. Elige otra hora o una cita más corta.
 - Si sale «Ya la habían movido: ahora es…», no se guardó: otra persona (otra computadora o la tablet) le cambió la hora mientras la tenías abierta. La reservación ya se ve con su hora de hoy: si todavía quieres moverla, toca *Reagendar* otra vez.
 - Si sale «Ya estaba en ese horario: …», la reservación ya tenía justo esa hora: otra persona eligió la misma, o tu primer intento sí se guardó. Esta vez no se le mandó otro aviso al cliente.

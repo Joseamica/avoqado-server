@@ -13812,7 +13812,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/reagendar-cita",
-        "sourceRef": "de2afd523447b74c7da433ee0ae46ce9786b0c7e"
+        "sourceRef": "99657e85ebcb95dba842bcebadba9f9d4bc9cf9a"
       },
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
@@ -14002,7 +14002,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/reagendar-cita",
-        "sourceRef": "de2afd523447b74c7da433ee0ae46ce9786b0c7e"
+        "sourceRef": "99657e85ebcb95dba842bcebadba9f9d4bc9cf9a"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/tarjetaDelPlan.routes.ts": [
@@ -14174,7 +14174,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/appointmentStaffAssignment.service.ts": [
       {
         "pagina": "dashboard/reservaciones/reagendar-cita",
-        "sourceRef": "de2afd523447b74c7da433ee0ae46ce9786b0c7e"
+        "sourceRef": "99657e85ebcb95dba842bcebadba9f9d4bc9cf9a"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/asistenciaAClases.service.ts": [
@@ -14406,7 +14406,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/reagendar-cita",
-        "sourceRef": "de2afd523447b74c7da433ee0ae46ce9786b0c7e"
+        "sourceRef": "99657e85ebcb95dba842bcebadba9f9d4bc9cf9a"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/reservationAvailability.service.ts": [
@@ -15774,7 +15774,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/reagendar-cita",
-        "sourceRef": "de2afd523447b74c7da433ee0ae46ce9786b0c7e"
+        "sourceRef": "99657e85ebcb95dba842bcebadba9f9d4bc9cf9a"
       },
       {
         "pagina": "dashboard/tarjetas-de-regalo/ajustar-bloquear-o-reponer-tarjeta-de-regalo",
@@ -16608,7 +16608,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/reagendar-cita",
-        "sourceRef": "de2afd523447b74c7da433ee0ae46ce9786b0c7e"
+        "sourceRef": "99657e85ebcb95dba842bcebadba9f9d4bc9cf9a"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/rh.json": [
@@ -16986,7 +16986,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/reagendar-cita",
-        "sourceRef": "de2afd523447b74c7da433ee0ae46ce9786b0c7e"
+        "sourceRef": "99657e85ebcb95dba842bcebadba9f9d4bc9cf9a"
       },
       {
         "pagina": "dashboard/tarjetas-de-regalo/ajustar-bloquear-o-reponer-tarjeta-de-regalo",
@@ -18200,7 +18200,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/reagendar-cita",
-        "sourceRef": "de2afd523447b74c7da433ee0ae46ce9786b0c7e"
+        "sourceRef": "99657e85ebcb95dba842bcebadba9f9d4bc9cf9a"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/ReservationDetail.tsx": [
@@ -18222,7 +18222,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/reagendar-cita",
-        "sourceRef": "de2afd523447b74c7da433ee0ae46ce9786b0c7e"
+        "sourceRef": "99657e85ebcb95dba842bcebadba9f9d4bc9cf9a"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/ReservationSettings.tsx": [
@@ -18254,7 +18254,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/reagendar-cita",
-        "sourceRef": "de2afd523447b74c7da433ee0ae46ce9786b0c7e"
+        "sourceRef": "99657e85ebcb95dba842bcebadba9f9d4bc9cf9a"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/Waitlist.tsx": [
@@ -18347,6 +18347,12 @@
       {
         "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
         "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Reservations/reagendar.ts": [
+      {
+        "pagina": "dashboard/reservaciones/reagendar-cita",
+        "sourceRef": "99657e85ebcb95dba842bcebadba9f9d4bc9cf9a"
       }
     ],
     "avoqado-web-dashboard:src/pages/Settings/Billing/History.tsx": [
@@ -19114,7 +19120,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/reagendar-cita",
-        "sourceRef": "de2afd523447b74c7da433ee0ae46ce9786b0c7e"
+        "sourceRef": "99657e85ebcb95dba842bcebadba9f9d4bc9cf9a"
       },
       {
         "pagina": "dashboard/sucursal/poner-logo-en-el-ticket",

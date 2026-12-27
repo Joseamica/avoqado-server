@@ -1582,7 +1582,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/reagendar-cita": {
-      "sha256": "c82754f83fbf1e2f3f054817626030a68f6f64b3d244ce43fb41c24ba455ca24",
+      "sha256": "78057ee3a1ce5d4cd427ad514b994142cb16a9a5b7bc17b78bafb1b7db233bcb",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"

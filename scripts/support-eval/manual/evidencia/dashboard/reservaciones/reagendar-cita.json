@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/reservaciones/reagendar-cita",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "de2afd523447b74c7da433ee0ae46ce9786b0c7e",
+  "sourceRef": "99657e85ebcb95dba842bcebadba9f9d4bc9cf9a",
   "version": "rama feat/hz4088e050-d3-duracion-de-una-cita (sin publicar)",
   "pasos": [
     {
@@ -31,7 +31,7 @@
     {
       "paso": 1,
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 622,
+      "linea": 621,
       "cita": "{t('actions.reschedule')}"
     },
     {
@@ -43,7 +43,7 @@
     {
       "paso": 2,
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 1120,
+      "linea": 1119,
       "cita": "<Label>{t('detail.reschedule.newStartTime')}</Label>"
     },
     {
@@ -55,7 +55,7 @@
     {
       "paso": 2,
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 1124,
+      "linea": 1123,
       "cita": "<Label>{t('detail.reschedule.newEndTime')}</Label>"
     },
     {
@@ -67,13 +67,13 @@
     {
       "paso": 2,
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 161,
+      "linea": 160,
       "cita": "if (inicio) setRescheduleEnd(horaDelNegocio(inicio, venueTimezone, rescheduleMinutes))"
     },
     {
       "paso": 3,
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 1129,
+      "linea": 1128,
       "cita": "<Label>{t('detail.reschedule.notificationLabel')}</Label>"
     },
     {
@@ -91,7 +91,7 @@
     {
       "paso": 4,
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 1114,
+      "linea": 1113,
       "cita": "{rescheduleMutation.isPending ? tCommon('loading') : t('detail.reschedule.confirm')}"
     },
     {
@@ -103,25 +103,25 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 1006,
+      "linea": 1007,
       "cita": "\"rescheduleSuccess\": \"Reservación reagendada\","
     },
     {
       "paso": 5,
       "archivo": "src/pages/Reservations/ReservationCalendar.tsx",
-      "linea": 902,
+      "linea": 897,
       "cita": "const seMueve = puedeMover && (reservation.status === 'PENDING' || reservation.status === 'CONFIRMED')"
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 399,
+      "linea": 400,
       "cita": "\"title\": \"¿Mover la cita?\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 401,
+      "linea": 402,
       "cita": "\"confirm\": \"Mover\""
     }
   ],
@@ -164,7 +164,7 @@
     {
       "ruta": "Antes: una reserva de clase cambia de clase",
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 609
+      "linea": 608
     },
     {
       "ruta": "Paso 5: arrastrar no cambia lo que dura",
@@ -174,7 +174,7 @@
     {
       "ruta": "Problema: apagado hasta que cambias algo",
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 1112
+      "linea": 1111
     },
     {
       "ruta": "Problema: el fin tiene que ir después del inicio",
@@ -194,12 +194,22 @@
     {
       "ruta": "Problema: la ficha queda con la hora de hoy",
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 442
+      "linea": 441
     },
     {
       "ruta": "Problema: se perdió la respuesta",
       "archivo": "src/locales/es/reservations.json",
       "linea": 315
+    },
+    {
+      "ruta": "Problema (hz:b9e7d269:D2): sólo sale el aviso que le llega",
+      "archivo": "src/pages/Reservations/reagendar.ts",
+      "linea": 82
+    },
+    {
+      "ruta": "Problema (hz:b9e7d269:D2): «No tiene teléfono ni correo guardados»",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 350
     }
   ],
   "aparato": {
@@ -216,10 +226,12 @@
       "docs/audit/2026-12-26-reagendar-dos-personas/fotos/panel-d3-2-guardada.png",
       "docs/audit/2026-12-26-reagendar-dos-personas/fotos/panel-2-aviso.png",
       "docs/audit/2026-12-26-reagendar-dos-personas/fotos/panel-6-calendario-pregunta.png",
-      "docs/audit/2026-12-26-reagendar-dos-personas/fotos/panel-7-calendario-aviso.png"
+      "docs/audit/2026-12-26-reagendar-dos-personas/fotos/panel-7-calendario-aviso.png",
+      "docs/audit/2026-12-26-reagendar-dos-personas/full-testing/fotos-d2/ficha-ninguno.png",
+      "docs/audit/2026-12-26-reagendar-dos-personas/full-testing/fotos-d2/calendario-ninguno.png"
     ],
     "filasCreadas": ["Dos citas de prueba en la base desechable"],
-    "nota": "Se vio: alargar y acortar, chocar con otra cita, fin antes del inicio, «Ya la habían movido» en la ficha y en el calendario, y la respuesta perdida."
+    "nota": "Se vio: alargar y acortar, chocar con otra cita, fin antes del inicio, «Ya la habían movido» en la ficha y en el calendario, y la respuesta perdida. El aviso, con y sin teléfono y correo, en la ficha y en el calendario."
   },
   "codex": {
     "lote": 15,
