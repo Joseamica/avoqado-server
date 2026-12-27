@@ -15,6 +15,7 @@ import app from '@/app'
 import prisma from '@/utils/prismaClient'
 import { hashToken } from '@/services/auth/refreshGrant.service'
 import { revokeSessionsForDevice } from '@/services/auth/session.service'
+import { logAction } from '@/services/dashboard/activity-log.service'
 
 jest.setTimeout(60_000)
 
@@ -72,10 +73,14 @@ afterEach(async () => {
 afterAll(async () => {
   if (!venueId) return
   const personas = [anaId, betoId].filter(Boolean)
+  const sucursales = [venueId, venueY].filter(Boolean)
+  await prisma.activityLog.deleteMany({ where: { venueId: { in: sucursales } } })
+  await prisma.cashDrawerEvent.deleteMany({ where: { venueId: { in: sucursales } } })
+  await prisma.cashDrawerSession.deleteMany({ where: { venueId: { in: sucursales } } })
+  await prisma.shift.deleteMany({ where: { venueId: { in: sucursales } } })
   await prisma.session.deleteMany({ where: { staffId: { in: personas } } })
   await prisma.staffVenue.deleteMany({ where: { staffId: { in: personas } } })
   await prisma.staff.deleteMany({ where: { id: { in: personas } } })
-  const sucursales = [venueId, venueY].filter(Boolean)
   await prisma.terminal.deleteMany({ where: { venueId: { in: sucursales } } })
   await prisma.venue.deleteMany({ where: { id: { in: sucursales } } })
   if (orgId) await prisma.organization.deleteMany({ where: { id: orgId } })
@@ -292,5 +297,137 @@ describe('¿quién puede entrar todavía sin internet?', () => {
     expect((await vigentes(ana, Array(51).fill({ staffId: betoId, pinVersion }))).status).toBe(400)
     expect((await vigentes(ana, [])).body.personas).toEqual([])
     expect((await vigentes({ aparato: ana.aparato, access: 'nada' }, [])).status).toBe(401)
+  })
+})
+
+/**
+ * De quién es lo de la caja cuando lo entrega otra persona. BETO entró sin internet, abrió, metió, sacó o cerró, y su sesión ya no se puede
+ * abrir (le cambiaron el PIN durante la caída): lo entrega la de quien esté, con la credencial de Beto como firma. Queda a nombre de Beto.
+ */
+describe('lo de la caja queda a nombre de quien lo hizo, aunque lo entregue otra persona', () => {
+  const caja = (de: Caja, accion: string, cuerpo: object) =>
+    request(server)
+      .post(`/api/v1/mobile/venues/${venueId}/cash-drawer/${accion}`)
+      .set('Authorization', `Bearer ${de.access}`)
+      .set('X-Device-Id', de.aparato)
+      .set(NUEVA)
+      .send(cuerpo)
+  const llave = () => `caja-${SUF}-${++n}`
+  const abrir = async (de: Caja, extra: object = {}) => {
+    const r = await caja(de, 'open', { startingAmount: 100, localId: llave(), ...extra })
+    expect(r.status).toBe(201)
+    return r.body.data.id as string
+  }
+  const guardada = (id: string) => prisma.cashDrawerSession.findUniqueOrThrow({ where: { id }, include: { events: true } })
+  /** El cierre en la bitácora: con declaración va en la misma transacción; sin ella, por `logAction` (fingida en `integration-setup.ts`). */
+  const notaDelCierre = async (entityId: string) =>
+    (await prisma.activityLog.findFirst({ where: { venueId, action: 'CASH_DRAWER_CLOSED', entityId } })) ??
+    (logAction as jest.Mock).mock.calls.map(([fila]) => fila).find(f => f.action === 'CASH_DRAWER_CLOSED' && f.entityId === entityId)
+
+  /** Ana en la caja; Beto entró ahí otro día y hoy le cambiaron el PIN: su credencial ya no abre sesión, pero dice de quién es. */
+  async function betoYaNoPuedeEntrar() {
+    const { ana, credencial } = await cajaQueConoceABeto()
+    await prisma.session.deleteMany({ where: { staffId: betoId } })
+    await prisma.staffVenue.updateMany({ where: { staffId: betoId, venueId }, data: { pin: '8642' } })
+    expect((await post(ana, 'switch-user', { credencial })).status).toBe(422)
+    return { ana, credencial }
+  }
+
+  afterEach(async () => {
+    await prisma.cashDrawerSession.updateMany({ where: { venueId, status: 'OPEN' }, data: { status: 'CLOSED', closedAt: new Date() } })
+    await prisma.shift.updateMany({ where: { venueId, status: 'OPEN' }, data: { status: 'CLOSED', endTime: new Date() } })
+  })
+
+  it('🔴 el cierre que hizo Beto lo entrega la sesión de Ana y lo firma Beto', async () => {
+    const { ana, credencial } = await betoYaNoPuedeEntrar()
+    const id = await abrir(ana)
+
+    const r = await caja(ana, 'close', { actualAmount: 100, sessionId: id, localId: llave(), staffId: betoId, firmaDelAutor: credencial })
+
+    expect(r.status).toBe(200)
+    const s = await guardada(id)
+    expect(s).toMatchObject({ status: 'CLOSED', closedByStaffId: betoId, closedByName: 'Beto Caja' })
+    expect(s.events.find(e => e.type === 'CLOSE')).toMatchObject({ staffId: betoId, staffName: 'Beto Caja' })
+    expect(await notaDelCierre(id)).toMatchObject({ staffId: anaId, data: { autor: betoId, subidoPor: anaId } })
+  })
+
+  it('🔴 la apertura que hizo Beto la entrega la sesión de Ana y la caja queda abierta por Beto', async () => {
+    const { ana, credencial } = await betoYaNoPuedeEntrar()
+
+    const id = await abrir(ana, { staffId: betoId, firmaDelAutor: credencial })
+
+    const s = await guardada(id)
+    expect(s).toMatchObject({ openedByStaffId: betoId, openedByName: 'Beto Caja' })
+    expect(s.events.find(e => e.type === 'OPEN')).toMatchObject({ staffId: betoId, staffName: 'Beto Caja' })
+    expect(await prisma.shift.findUniqueOrThrow({ where: { id: s.shiftId! } })).toMatchObject({ staffId: betoId })
+  })
+
+  it('🔴 aunque además lo hayan dado de baja: la firma dice quién contó, no lo deja entrar', async () => {
+    const { ana, credencial } = await betoYaNoPuedeEntrar()
+    const id = await abrir(ana)
+    await prisma.staffVenue.updateMany({ where: { staffId: betoId }, data: { active: false } })
+
+    const r = await caja(ana, 'close', { actualAmount: 100, sessionId: id, localId: llave(), staffId: betoId, firmaDelAutor: credencial })
+
+    expect(r.status).toBe(200)
+    expect(await guardada(id)).toMatchObject({ closedByStaffId: betoId })
+  })
+
+  it('🔴 el retiro y la entrada que hizo Beto, igual', async () => {
+    const { ana, credencial } = await betoYaNoPuedeEntrar()
+    const id = await abrir(ana)
+    for (const accion of ['pay-in', 'pay-out']) {
+      const r = await caja(ana, accion, { amount: 10, sessionId: id, localId: llave(), staffId: betoId, firmaDelAutor: credencial })
+      expect(r.status).toBe(201)
+    }
+    const movimientos = (await guardada(id)).events.filter(e => e.type !== 'OPEN')
+    expect(movimientos.map(e => e.staffId)).toEqual([betoId, betoId])
+  })
+
+  it.each([
+    ['otro aparato', async () => (await cajaQueConoceABeto()).credencial],
+    ['otra persona', async () => (await post(await entraAna(), 'switch-user', { pin: '1357' })).body.credencialDeRelevo as string],
+    ['nadie (inventada)', async () => 'no-es-una-firma'],
+  ])('🔴 una firma de %s no sirve: el cierre queda de quien lo entrega y se anota a quién declaró el aparato', async (_de, firma) => {
+    const { ana } = await betoYaNoPuedeEntrar()
+    const id = await abrir(ana)
+    await prisma.staffVenue.updateMany({ where: { staffId: betoId, venueId }, data: { pin: '2468' } })
+    const firmaDelAutor = await firma()
+    await prisma.session.deleteMany({ where: { staffId: betoId } })
+
+    const r = await caja(ana, 'close', { actualAmount: 100, sessionId: id, localId: llave(), staffId: betoId, firmaDelAutor })
+
+    expect(r.status).toBe(200)
+    expect(await guardada(id)).toMatchObject({ closedByStaffId: anaId })
+    expect(await notaDelCierre(id)).toMatchObject({
+      data: { autorDelAparato: betoId, autorNoAceptado: 'SIN_SESION_EN_EL_APARATO' },
+    })
+  })
+
+  it('sin firma, el cierre de quien tuvo su sesión en ese aparato durante esa caja también queda a su nombre', async () => {
+    const { ana } = await cajaQueConoceABeto()
+    const id = await abrir(ana)
+    const beto = await post(ana, 'switch-user', { pin: '2468', conservar: true })
+    expect(beto.status).toBe(200)
+
+    const r = await caja({ aparato: ana.aparato, access: beto.body.accessToken }, 'close', {
+      actualAmount: 100,
+      sessionId: id,
+      localId: llave(),
+      staffId: anaId,
+    })
+
+    expect(r.status).toBe(200)
+    expect(await guardada(id)).toMatchObject({ closedByStaffId: anaId })
+  })
+
+  it('sin declarar a nadie (las apps de hoy), abre y cierra a nombre de la sesión, sin notas', async () => {
+    const ana = await entraAna()
+    const id = await abrir(ana)
+    expect((await caja(ana, 'close', { actualAmount: 100, sessionId: id, localId: llave() })).status).toBe(200)
+    expect(await guardada(id)).toMatchObject({ openedByStaffId: anaId, closedByStaffId: anaId })
+    const { data } = await notaDelCierre(id)
+    expect(Object.keys(data)).not.toEqual(expect.arrayContaining(['autor']))
+    expect(Object.keys(data)).not.toEqual(expect.arrayContaining(['subidoPor']))
   })
 })

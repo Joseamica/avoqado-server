@@ -328,6 +328,8 @@ export interface AbrirTurnoDeCajaParams {
   openedAt?: Date | null
   /** Sólo TPV: identidad autenticada y correspondencia durable, incluidas aperturas adoptadas. */
   tpvOperation?: TpvOpeningOperation
+  /** hz:45c542ef:D4: quién tocó «Abrir caja» en el POS cuando la entrega otra persona, y si se pudo comprobar. Ver «QUIÉN ABRIÓ». */
+  declarado?: { staffId: string; comprobado: boolean }
   /**
    * Varias cajas (hz:de3ca3e4:D1, Task 6): la caja que se abre. Su turno y su gaveta se buscan, se relevan y se crean SÓLO en esa
    * caja: abrir «Barra» nunca se liga a la principal ni hereda su fondo. «Ninguna» no tiene caja que abrir (400).
@@ -699,7 +701,7 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
   // tocó si es del equipo activo de este negocio; si no, de quien entrega, con nota. Misma regla que el cierre
   // (`resolverQuienCerro`, D2) y que las ventas de la cola («C», 21-nov). Quien entrega ya pasó su propia sesión y permiso.
   // Se decide DENTRO de la transacción (`miembroActivo`); hasta entonces, la sesión.
-  const declarado = tpvOperation?.declaredStaffId
+  const declarado = tpvOperation?.declaredStaffId ?? parametros.declarado?.staffId
   let quienAbrio = staffId
   let declaradoComprobado: boolean | null = null
   let posStaffId = staffVenue.posStaffId || staffId
@@ -753,7 +755,7 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
 
     // Quién abrió (ver «QUIÉN ABRIÓ» arriba), leído ya dentro de la transacción.
     if (declarado && declarado !== staffId) {
-      const quienToco = await miembroActivo(tx, venueId, declarado)
+      const quienToco = parametros.declarado?.comprobado === false ? null : await miembroActivo(tx, venueId, declarado)
       declaradoComprobado = quienToco !== null
       if (quienToco) {
         quienAbrio = quienToco.id
