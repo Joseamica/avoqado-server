@@ -101,7 +101,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   - Lo que se rechaza por eso ahora lo dice, con los mismos códigos de antes: devolver, quedárselo, contestar qué pasó en la caja, cambiar de
     clase (un texto para el personal y otro para el cliente), pedir otro anticipo y eliminar al cliente. Llegar, cancelar y «No asistió» se
     pueden igual, sin tocar ese dinero.
-  - MCP: `cancel_reservation` y `set_reservation_status` dicen si el pago está reclamado o si el banco ya lo regresó. Los campos no cambian.
+  - MCP: `cancel_reservation` y `set_reservation_status` dicen si el pago está reclamado o, si ya estaba cancelada, que el banco lo regresó. Los campos no cambian.
 
 ### Fixed
 
