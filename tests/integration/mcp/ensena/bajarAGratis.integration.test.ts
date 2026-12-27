@@ -1,0 +1,255 @@
+/** hz:39ee10e9:D9 · `downgrade_venue_to_free`: qué plan termina, cuándo y quién pierde el acceso, con la misma cuenta que hace el recorte. */
+import prisma from '@/utils/prismaClient'
+import { registerSeatTools } from '@/mcp/tools/seats'
+import { executeSeatReconciliation } from '@/services/dashboard/seatReconciliation.service'
+import { comprobarQueSeDetiene, ensena } from '../../../__helpers__/ensenaLoQueGuarda'
+import { mundoDelAsistente } from './_mundo'
+
+const FIN = new Date('2027-01-05T18:00:00Z')
+const deStripe = { status: 'active', cancelAtPeriodEnd: false }
+const mockCancelar = jest.fn()
+const mockDejarDeCobrar = jest.fn()
+jest.mock('@/services/stripe.service', () => ({
+  ...jest.requireActual('@/services/stripe.service'),
+  retrievePlanSubscription: async () => ({
+    ...deStripe,
+    currentPeriodEnd: FIN,
+    createdAt: new Date('2026-06-05T18:00:00Z'),
+    hasActiveDiscount: false,
+    pausedUntil: null,
+    interval: 'month',
+    grossAmountCents: 197084,
+    descuento: null,
+    sinTarjeta: false,
+    trialEnd: null,
+    noHabraCobro: false,
+  }),
+  setSubscriptionCancelAtPeriodEnd: async (...a: unknown[]) => {
+    mockCancelar(...a)
+    deStripe.cancelAtPeriodEnd = a[1] as boolean
+  },
+  reintentarLaDeudaSola: async (...a: unknown[]) => mockDejarDeCobrar(...a),
+}))
+jest.mock('@/services/email.service', () => ({ __esModule: true, default: { sendPlanCancellationEmail: jest.fn() } }))
+
+const mundo = mundoDelAsistente('gratis', (s, scope) => registerSeatTools(s, scope))
+const SUB = 'sub_ensena_gratis'
+const ids: Record<'owner' | 'ana' | 'bea', string> = { owner: '', ana: '', bea: '' }
+let venue = ''
+let premium = ''
+
+beforeAll(async () => {
+  const { venueId } = mundo.m
+  await prisma.venue.update({ where: { id: venueId }, data: { seatCapExempt: false } })
+  venue = (await prisma.venue.findUniqueOrThrow({ where: { id: venueId } })).name
+  const f = await prisma.feature.upsert({
+    where: { code: 'PLAN_PREMIUM' },
+    update: {},
+    create: { code: 'PLAN_PREMIUM', name: 'Plan Avoqado Premium', category: 'OPERATIONS', monthlyPrice: 1699 },
+  })
+  premium = f.name
+  await prisma.venueFeature.create({
+    data: { venueId, featureId: f.id, active: true, monthlyPrice: 1699, stripeSubscriptionId: SUB, startDate: new Date('2026-06-05') },
+  })
+  for (const quien of ['owner', 'ana', 'bea'] as const)
+    ids[quien] = (await prisma.staffVenue.findFirstOrThrow({ where: { venueId, staffId: mundo.m[quien] } })).id
+})
+beforeEach(async () => {
+  Object.assign(deStripe, { status: 'active', cancelAtPeriodEnd: false })
+  mockCancelar.mockClear()
+  mockDejarDeCobrar.mockClear()
+  await todosDentro()
+})
+afterEach(async () => {
+  await prisma.invitation.deleteMany({ where: { venueId: mundo.m.venueId } })
+})
+
+const todosDentro = async () => {
+  await prisma.staffVenue.updateMany({
+    where: { venueId: mundo.m.venueId },
+    data: { active: true, endDate: null, deactivatedBySeatCap: false },
+  })
+  await prisma.staffVenue.updateMany({ where: { venueId: mundo.m.venueId, id: { not: ids.owner } }, data: { role: 'WAITER' } })
+  await prisma.venue.update({ where: { id: mundo.m.venueId }, data: { pendingSeatReconciliation: null as never, seatCapExempt: false } })
+}
+const invitar = () =>
+  prisma.invitation.create({
+    data: {
+      email: 'nueva@example.test',
+      role: 'WAITER',
+      status: 'PENDING',
+      token: `d9-${Date.now()}`,
+      expiresAt: new Date(Date.now() + 86_400_000),
+      organizationId: mundo.m.orgId,
+      venueId: mundo.m.venueId,
+      invitedById: mundo.m.owner,
+    } as never,
+  })
+const nombre = () => `${/^plan\b/i.test(premium) ? '' : 'plan '}${premium} de ${venue}`
+/** Lo que queda en la base es la elección; el plan termina en Stripe, y por eso se revisa lo que se le mandó. */
+const comun = (keepStaffVenueIds: string[]) => ({
+  c: mundo.c,
+  conocidos: [mundo.m.venueId, mundo.m.owner],
+  interno: { 'Venue.pendingSeatReconciliation': 'la elección que ya se dijo, con la hora en que se hizo' },
+  pedir: { venueId: mundo.m.venueId, keepStaffVenueIds },
+})
+const EN_STRIPE = '«mandado»: la suscripción se marca para no renovarse'
+const AL_TERMINAR = '«lo que anunció es lo que pasa», abajo'
+
+/** Termina el plan de verdad y dice quién quedó con acceso. */
+async function terminar(): Promise<string[]> {
+  const fila = { venueId_featureId: { venueId: mundo.m.venueId, featureId: (await laFila()).featureId } }
+  await prisma.venueFeature.update({ where: fila, data: { active: false } })
+  await executeSeatReconciliation(mundo.m.venueId)
+  await prisma.venueFeature.update({ where: fila, data: { active: true } })
+  const activos = await prisma.staffVenue.findMany({
+    where: { venueId: mundo.m.venueId, active: true },
+    include: { staff: true },
+  })
+  return activos.map(p => `${p.staff.firstName} ${p.staff.lastName}`).sort()
+}
+const laFila = () => prisma.venueFeature.findFirstOrThrow({ where: { venueId: mundo.m.venueId } })
+
+ensena('downgrade_venue_to_free', 'elige quién se queda', ['venueId', 'keepStaffVenueIds'], async () => ({
+  ...comun([ids.owner, ids.ana]),
+  mensaje: [
+    { dice: `Se cancela el ${nombre()}: lo conservas hasta el 5 de enero de 2027 y ya no se renueva.`, regla: EN_STRIPE },
+    {
+      dice: 'Si al terminar no tienes otro plan, pasa a Gratis, de 2 usuarios: se quedan owner QA y ana QA; pierden el acceso bea QA y quien agregues después.',
+      regla: AL_TERMINAR,
+    },
+    { dice: 'Nadie se borra: con un plan que tenga lugar los vuelves a activar en Equipo.', regla: AL_TERMINAR },
+  ],
+  datos: {
+    change: {
+      label: 'Plan',
+      from: 'PREMIUM',
+      to: 'FREE (al fin del periodo)',
+      until: FIN.toISOString(),
+      keepUsers: 2,
+      stay: ['owner QA', 'ana QA'],
+      leave: ['bea QA'],
+    },
+  },
+  contesta: { ok: true, planState: { planTier: 'PREMIUM', cancelAtPeriodEnd: true, currentPeriodEnd: FIN.toISOString() } },
+  mandado: { leer: () => mockCancelar.mock.calls, es: [[SUB, true]] },
+}))
+
+ensena(
+  'downgrade_venue_to_free',
+  'el equipo ya cabe: la selección no se usa',
+  ['venueId', 'keepStaffVenueIds', 'reason=TOO_EXPENSIVE', 'comment'],
+  async () => {
+    await prisma.staffVenue.update({ where: { id: ids.bea }, data: { active: false } })
+    await invitar()
+    const caso = comun([ids.owner])
+    return {
+      ...caso,
+      pedir: { ...caso.pedir, reason: 'TOO_EXPENSIVE', comment: 'Está caro' },
+      mensaje: [
+        { dice: `Se cancela el ${nombre()}: lo conservas hasta el 5 de enero de 2027 y ya no se renueva.`, regla: EN_STRIPE },
+        {
+          dice: 'Si al terminar no tienes otro plan, pasa a Gratis, de 2 usuarios: cabe todo tu equipo de hoy (owner QA y ana QA). Si entonces son más, pierde el acceso primero quien lleve más tiempo sin entrar, nunca los propietarios.',
+          regla: AL_TERMINAR,
+        },
+        { dice: 'Las invitaciones pendientes que ya no quepan se cancelan.', regla: AL_TERMINAR },
+      ],
+      datos: {
+        change: {
+          label: 'Plan',
+          from: 'PREMIUM',
+          to: 'FREE (al fin del periodo)',
+          until: FIN.toISOString(),
+          keepUsers: 2,
+          stay: ['owner QA', 'ana QA'],
+          leave: [],
+          reason: 'TOO_EXPENSIVE',
+          comment: 'Está caro',
+        },
+      },
+      contesta: { ok: true, planState: { cancelAtPeriodEnd: true } },
+      mandado: { leer: () => mockCancelar.mock.calls, es: [[SUB, true, expect.objectContaining({ comment: 'Está caro' })]] },
+    }
+  },
+)
+
+describe('lo que anunció es lo que pasa', () => {
+  const pedir = async (keepStaffVenueIds: string[]) => {
+    const vista = await mundo.c.call('downgrade_venue_to_free', { venueId: mundo.m.venueId, keepStaffVenueIds })
+    expect(vista.requiresConfirmation).toBe(true)
+    const args = { ...vista.confirmationArguments, confirm: true, confirmationToken: vista.confirmationToken }
+    expect(await mundo.c.call('downgrade_venue_to_free', args)).toMatchObject({ ok: true })
+    return vista
+  }
+
+  it('al terminar se queda exactamente quien se dijo, y se cancela la invitación que ya no cabe', async () => {
+    await invitar()
+    const vista = await pedir([ids.owner, ids.bea])
+    expect(vista.message).toContain('se quedan owner QA y bea QA; pierden el acceso ana QA')
+    expect(await terminar()).toEqual([...vista.change.stay].sort())
+    expect(await prisma.invitation.findMany({ where: { venueId: mundo.m.venueId }, select: { status: true } })).toEqual([
+      { status: 'REVOKED' },
+    ])
+  })
+
+  it('con dos propietarios, a quien se eligió además no le queda lugar: lo dice', async () => {
+    await prisma.staffVenue.update({ where: { id: ids.ana }, data: { role: 'OWNER', startDate: new Date('2026-01-01') } })
+    const vista = await pedir([ids.ana, ids.bea])
+    expect(vista.message).toContain('se quedan ana QA y owner QA; pierden el acceso bea QA')
+    expect(await terminar()).toEqual(['ana QA', 'owner QA'])
+  })
+
+  it('sin tope de usuarios (cliente de antes de los planes) nadie pierde el acceso', async () => {
+    await prisma.venue.update({ where: { id: mundo.m.venueId }, data: { seatCapExempt: true } })
+    const vista = await pedir([ids.owner, ids.ana])
+    expect(vista.message).toContain('tu equipo no cambia, porque este negocio no tiene tope de usuarios.')
+    expect(await terminar()).toEqual(['ana QA', 'bea QA', 'owner QA'])
+    expect(vista.change).toMatchObject({ keepUsers: 3, leave: [] })
+  })
+})
+
+it('debiendo un pago: ya no se intenta cobrar y dice hasta cuándo lo conserva', async () => {
+  const fin = new Date('2026-12-31T18:00:00Z')
+  const { id } = await laFila()
+  await prisma.venueFeature.update({ where: { id }, data: { endDate: fin, gracePeriodEndsAt: fin } })
+  deStripe.status = 'past_due'
+  const vista = await mundo.c.call('downgrade_venue_to_free', { venueId: mundo.m.venueId, keepStaffVenueIds: [ids.owner, ids.ana] })
+  expect(vista.message).toContain(
+    `Se cancela el ${nombre()} y ya no se intentará cobrar el pago pendiente: lo conservas hasta el 31 de diciembre de 2026.`,
+  )
+  expect(vista.change.until).toBe(fin.toISOString())
+  await mundo.c.call('downgrade_venue_to_free', {
+    ...vista.confirmationArguments,
+    confirm: true,
+    confirmationToken: vista.confirmationToken,
+  })
+  expect(mockDejarDeCobrar).toHaveBeenCalledWith(SUB, false)
+  expect((await laFila()).endDate).toEqual(fin)
+  await prisma.venueFeature.update({ where: { id }, data: { endDate: null, gracePeriodEndsAt: null } })
+})
+
+it('ya estaba cancelado: no dice que lo cancela otra vez', async () => {
+  deStripe.cancelAtPeriodEnd = true
+  const vista = await mundo.c.call('downgrade_venue_to_free', { venueId: mundo.m.venueId, keepStaffVenueIds: [ids.owner, ids.ana] })
+  expect(vista.message).toContain(`El ${nombre()} ya estaba cancelado y termina el 5 de enero de 2027.`)
+})
+
+it('🔴 si cambia el equipo mientras se lee, no se programa nada', async () => {
+  await prisma.staffVenue.update({ where: { id: ids.bea }, data: { active: false } })
+  await comprobarQueSeDetiene(mundo.c, 'downgrade_venue_to_free', {
+    pedir: { venueId: mundo.m.venueId, keepStaffVenueIds: [] },
+    entretanto: async () => {
+      await prisma.staffVenue.update({ where: { id: ids.ana }, data: { active: false } })
+      await prisma.staffVenue.update({ where: { id: ids.bea }, data: { active: true } })
+    },
+  })
+  expect(mockCancelar).not.toHaveBeenCalled()
+})
+
+it.each([
+  ['sin elegir', [], 'Debes elegir hasta 2 usuarios que conservarán su acceso.'],
+  ['sin el propietario', ['ana'], 'El propietario debe conservar su acceso. Inclúyelo en la selección.'],
+])('%s: lo dice en vez de pedir el sí', async (_caso, quienes, error) => {
+  const keepStaffVenueIds = (quienes as Array<keyof typeof ids>).map(q => ids[q])
+  expect(await mundo.c.call('downgrade_venue_to_free', { venueId: mundo.m.venueId, keepStaffVenueIds })).toEqual({ ok: false, error })
+})
