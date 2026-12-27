@@ -169,7 +169,7 @@
       ]
     },
     "android/cobro/dividir-la-cuenta": {
-      "sha256": "bf6e6565651c37f6dadb54420b16c262131efcc43e84cc326ed8270d0c76a4d8",
+      "sha256": "47d024ffa74e08bfed33e765ff5b32c6e5a586d1b87358cf0cf52c4ad63a421c",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -2175,7 +2175,7 @@
       ]
     },
     "windows/cobro/dividir-la-cuenta": {
-      "sha256": "75f45942228855c0ea7e4cd68255bd296a7c12e91ba5893e25c18c56ba721dbb",
+      "sha256": "9ef073bc0ffdf6189d322c38173ab96e8cc6f274529b5191d2f174d3271dbe73",
       "requiredPermissions": [
         "payments:create"
       ]
