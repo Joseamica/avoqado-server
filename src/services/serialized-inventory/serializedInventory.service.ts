@@ -58,17 +58,22 @@ export function articuloDanado(serialNumber: string): ConflictError {
 }
 
 /**
- * Una misma serie puede tener dos fichas: la de la organización y la que crea la carga de existencias de una sucursal. «Dañado» se marca
- * en la de la sucursal (`markAsDamaged`), así que quien vende por la de la organización pregunta también por las otras (hz:3d4be3d8:D4).
+ * Una misma serie puede tener dos fichas: la de la organización y la que crea la carga de existencias de una sucursal. Se vende una, pero
+ * el daño pudo quedar en la otra (`markAsDamaged` marca la de la sucursal; las perdidas se marcaron por script en la de la organización):
+ * quien vende pregunta por las dos (hz:3d4be3d8:D4). Dos sucursales sin ficha de la organización son artículos distintos.
  */
-export async function danadoEnUnaSucursal(
+export async function danadoEnSuOtraFicha(
   client: Prisma.TransactionClient,
-  organizationId: string,
-  serialNumber: string,
+  { venueId, organizationId, serialNumber }: Pick<SerializedItem, 'venueId' | 'organizationId' | 'serialNumber'>,
 ): Promise<boolean> {
-  const variantes = [...new Set([serialNumber, serialNumber.toUpperCase(), serialNumber.toLowerCase()])]
   const danadas = await client.serializedItem.count({
-    where: { status: 'DAMAGED', serialNumber: { in: variantes }, venue: { organizationId } },
+    where: {
+      status: 'DAMAGED',
+      serialNumber: { in: [...new Set([serialNumber, serialNumber.toUpperCase(), serialNumber.toLowerCase()])] },
+      ...(venueId
+        ? { venueId: null, organization: { venues: { some: { id: venueId } } } }
+        : { venue: { organizationId: organizationId! } }),
+    },
   })
   return danadas > 0
 }
@@ -161,6 +166,7 @@ export class SerializedInventoryService {
           suggestedPrice: null,
         }
       }
+      if (await danadoEnSuOtraFicha(this.db, item)) throw articuloDanado(item.serialNumber)
 
       return {
         found: true,
@@ -185,7 +191,7 @@ export class SerializedInventoryService {
           suggestedPrice: null,
         }
       }
-      if (await danadoEnUnaSucursal(this.db, orgItem.organizationId!, orgItem.serialNumber)) throw articuloDanado(orgItem.serialNumber)
+      if (await danadoEnSuOtraFicha(this.db, orgItem)) throw articuloDanado(orgItem.serialNumber)
 
       return {
         found: true,

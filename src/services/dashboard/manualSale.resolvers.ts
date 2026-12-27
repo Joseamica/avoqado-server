@@ -1,5 +1,5 @@
 import { Prisma, PaymentMethod, SerializedItem } from '@prisma/client'
-import { danadoEnUnaSucursal } from '../serialized-inventory/serializedInventory.service'
+import { danadoEnSuOtraFicha } from '../serialized-inventory/serializedInventory.service'
 
 /**
  * Row resolver helpers for "Subir ventas fuera de TPV" (manual sales bulk
@@ -56,15 +56,15 @@ export async function resolveIccid(
     return { error: 'ICCID ya vendido' }
   }
 
-  if (item.status !== 'AVAILABLE') {
-    // RETURNED / DAMAGED — not sellable, and not usefully described as
-    // "already sold". The query is already org+serial scoped, so from the
-    // caller's perspective this SIM simply isn't a valid, sellable ICCID.
-    return { error: 'ICCID no existe' }
+  if (item.status === 'DAMAGED' || (await danadoEnSuOtraFicha(tx, item))) {
+    return { error: 'ICCID marcado como dañado' }
   }
 
-  if (await danadoEnUnaSucursal(tx, orgId, item.serialNumber)) {
-    return { error: 'ICCID marcado como dañado' }
+  if (item.status !== 'AVAILABLE') {
+    // RETURNED — not sellable, and not usefully described as "already sold".
+    // The query is already org+serial scoped, so from the caller's
+    // perspective this SIM simply isn't a valid, sellable ICCID.
+    return { error: 'ICCID no existe' }
   }
 
   return { item }

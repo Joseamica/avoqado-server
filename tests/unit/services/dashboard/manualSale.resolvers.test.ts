@@ -99,11 +99,14 @@ describe('resolveIccid', () => {
     })
   })
 
-  it('RETURNED/DAMAGED (not AVAILABLE, not SOLD) → not-exists error (not sellable)', async () => {
+  it.each([
+    ['DAMAGED', 'ICCID marcado como dañado'],
+    ['RETURNED', 'ICCID no existe'],
+  ])('%s (not AVAILABLE, not SOLD) → «%s» (not sellable)', async (status, error) => {
     const tx = mockTx({
-      serializedItem: { findFirst: async () => ({ id: 'si1', status: 'DAMAGED', organizationId: 'org1' }) },
+      serializedItem: { findFirst: async () => ({ id: 'si1', status, organizationId: 'org1', serialNumber: 'X' }), count: async () => 0 },
     })
-    expect(await resolveIccid('org1', 'x', tx as any)).toEqual({ error: 'ICCID no existe' })
+    expect(await resolveIccid('org1', 'x', tx as any)).toEqual({ error })
   })
 })
 
