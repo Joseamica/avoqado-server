@@ -12,7 +12,7 @@ gateKind: FEATURE
 money: true
 versionMin: 2.25.59
 sourceRepo: avoqado-android
-sourceRef: 735419ea6f8b9590365a52b43a735735619afced
+sourceRef: c9b9967f45cb40796b6a55daf2e25a2322d682c1
 deviceTested: 2026-11-26
 keywords:
   - canjear puntos
@@ -114,6 +114,7 @@ Desde la versión 2.25.61. Hace falta lo mismo que en *Pagar después*, más el 
 
 - Sin conexión, *Recompensas* sale en gris con «Sin conexión: canjear puntos necesita internet. Se puede en cuanto vuelva la red.», en *Mesas* y en *Cuentas*. No se canjea nada: vuelve a tocarlo cuando regrese la red.
 - Quitar la recompensa también necesita internet.
+- «Mesa 5: No se pudo confirmar. Revisa la cuenta», en el plano de *Mesas*: saliste de la mesa antes de que el servidor contestara. Ábrela antes de canjear otra vez: si *Recompensas* dice «Ya en la cuenta: Recompensas — 500 puntos», los puntos ya se usaron. En versiones anteriores no lo dice ahí: míralo en *Descuentos*, en «Aplicados».
 - Sin conexión, la ventana de *Usar puntos* dice «Sin conexión: canjear puntos necesita internet. Se puede en cuanto vuelva la red.» y no sale *Continuar*; al volver la red vuelve a leer los puntos y sale *Continuar*.
 - Si se va la red con la cuenta abierta encima de *Cobrar*, se porta igual que en *Cuentas*. Si cobras en efectivo sin conexión y después la cierras, sale «La cuenta de … quedó en Cuentas: revisa ahí si el cobro quedó registrado.»: el pago guardado se sube solo al volver la red; revísalo en *Más* › *Cuentas*.
 - Si la red o el servidor fallan justo al tocar *Continuar*, sale «La cuenta de … quedó guardada en el aparato y se sube sola. Cuando suba, canjea los puntos en Más › Cuentas.». No la vuelvas a mandar: nunca se crea dos veces. Cuando suba, ábrela en *Cuentas* y canjea.

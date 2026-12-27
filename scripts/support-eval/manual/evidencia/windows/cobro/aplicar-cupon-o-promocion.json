@@ -1,61 +1,61 @@
 {
   "pagina": "windows/cobro/aplicar-cupon-o-promocion",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4",
+  "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1",
   "version": "rama fix/a08efaeb-d7-ticket-producto (sin publicar): textos de la fase 3c de «un mismo nombre» (hz:a08efaeb:D7)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 124,
+      "linea": 133,
       "cita": "SHORTCUTS(\"Atajos\"),"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 285,
+      "linea": 289,
       "cita": "name = \"Cupones\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 1018,
+      "linea": 1026,
       "cita": "label = { Text(\"Código de cupón\") },"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 1028,
+      "linea": 1036,
       "cita": "text = if (isValidating) \"Validando...\" else \"Validar cupón\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 1120,
+      "linea": 1128,
       "cita": "text = \"Ahorro estimado: ${formatMoney(savings)}\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 1127,
+      "linea": 1135,
       "cita": "text = \"Aplicar cupón\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 131,
+      "linea": 140,
       "cita": "PROMOS(\"Promociones\"),"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/promotions/PromotionSheet.kt",
-      "linea": 359,
+      "linea": 361,
       "cita": "text = \"Elige una opción de cada grupo para agregar la promoción.\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/promotions/PromotionSheet.kt",
-      "linea": 343,
+      "linea": 345,
       "cita": "text = if (estimado != null) \"Agregar al carrito · ${pesos(estimado + extrasDelCombo)}\" else \"Agregar al carrito\","
     }
   ],
@@ -63,19 +63,19 @@
     {
       "permiso": "discounts:apply",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/promotions/PromotionsPanel.kt",
-      "linea": 488
+      "linea": 490
     },
     {
       "permiso": "coupons:redeem",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 283
+      "linea": 287
     }
   ],
   "plan": [
     {
       "featureCode": "PROMOTIONS",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/promotions/PromotionsPanel.kt",
-      "linea": 445
+      "linea": 447
     }
   ],
   "sinInternet": [
@@ -87,24 +87,29 @@
     {
       "afirmacion": "Sin red no cargan las promociones",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/promotions/PromotionsPanel.kt",
-      "linea": 103
+      "linea": 105
     },
     {
       "afirmacion": "Sin red al cobrar con el beneficio aplicado: no se cobra",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/model/PaymentModels.kt",
-      "linea": 432
+      "linea": 442
+    },
+    {
+      "afirmacion": "Cupón de Mesas: al salir sin respuesta, el plano dice «Mesa 5: No se pudo confirmar. Revisa la cuenta»",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/data/TableServiceRepository.kt",
+      "linea": 1496
     }
   ],
   "rutas": [
     {
       "ruta": "Sin promociones",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/promotions/PromotionsPanel.kt",
-      "linea": 100
+      "linea": 102
     },
     {
       "ruta": "La pestaña Promociones sólo en modo TAB",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 121
+      "linea": 130
     }
   ],
   "aparato": {

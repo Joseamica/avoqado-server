@@ -11,7 +11,7 @@ featureCode: TABLE_SERVICE
 gateKind: FEATURE
 money: true
 sourceRepo: avoqado-android
-sourceRef: 387144fac3766f01237ceb8a609d5b0e98e36783
+sourceRef: c9b9967f45cb40796b6a55daf2e25a2322d682c1
 deviceTested: 2026-12-23
 keywords:
   - cortesía en la cuenta
@@ -51,7 +51,7 @@ keywords:
 - «La cuenta cambió mientras se autorizaba. Revísala y pide el PIN otra vez.»: alguien la cambió mientras el gerente ponía su PIN. No se regaló ni se sumó nada: revísala y repítelo.
 - «Esta mesa tiene cambios sin sincronizar. Pide la autorización cuando terminen de subir.»: con internet tarda segundos; espera y vuelve a tocar.
 - «Esta cuenta tiene un efectivo por revisar. Que un gerente lo revise primero.»: lo resuelve en *Operaciones por revisar*.
-- «No se pudo confirmar. Revisa la cuenta»: se cortó la conexión y pudo haber quedado. Si los productos no están en $0.00, o el cobro no sale en «Aplicados», toca otra vez: no se hace dos veces.
+- «No se pudo confirmar. Revisa la cuenta» (si ya saliste, en el plano: «Mesa 5: …»): se cortó la conexión y pudo haber quedado. Si los productos no están en $0.00, o el cobro no sale en «Aplicados», toca otra vez: no se hace dos veces.
 - «Ese cobro todavía se está aplicando. Espera un momento.»: el internet va lento y el primer toque sigue en camino. No lo repitas: aunque salgas de la mesa se aplica o se guarda para subir solo. En una versión anterior del POS, salir antes de tiempo lo perdía: revisa «Aplicados».
 - «Ese cambio todavía se está guardando. Espera un momento.»: lo mismo con la cortesía. Si el internet falla cuando ya saliste de la mesa, en el plano sale «Mesa 5: Se aplicará al sincronizar»: quedó guardada y se pone sola.
 - «Esta cuenta ya tiene un pago: para quitar o regalar productos, primero devuelve el pago.» (o «… para poner o quitar cargos por servicio, …»): cobra lo que falta o devuelve ese pago.
