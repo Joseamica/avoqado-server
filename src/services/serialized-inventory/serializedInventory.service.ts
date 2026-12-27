@@ -57,6 +57,22 @@ export function articuloDanado(serialNumber: string): ConflictError {
   return new ConflictError(`«${serialNumber}» está marcado como dañado y no se puede vender. Avísale a tu gerente.`, 'ITEM_DAMAGED')
 }
 
+/**
+ * Una misma serie puede tener dos fichas: la de la organización y la que crea la carga de existencias de una sucursal. «Dañado» se marca
+ * en la de la sucursal (`markAsDamaged`), así que quien vende por la de la organización pregunta también por las otras (hz:3d4be3d8:D4).
+ */
+export async function danadoEnUnaSucursal(
+  client: Prisma.TransactionClient,
+  organizationId: string,
+  serialNumber: string,
+): Promise<boolean> {
+  const variantes = [...new Set([serialNumber, serialNumber.toUpperCase(), serialNumber.toLowerCase()])]
+  const danadas = await client.serializedItem.count({
+    where: { status: 'DAMAGED', serialNumber: { in: variantes }, venue: { organizationId } },
+  })
+  return danadas > 0
+}
+
 // ==========================================
 // SCAN RESULT TYPES
 // ==========================================
@@ -169,6 +185,7 @@ export class SerializedInventoryService {
           suggestedPrice: null,
         }
       }
+      if (await danadoEnUnaSucursal(this.db, orgItem.organizationId!, orgItem.serialNumber)) throw articuloDanado(orgItem.serialNumber)
 
       return {
         found: true,

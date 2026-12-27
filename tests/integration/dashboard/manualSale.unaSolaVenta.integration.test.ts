@@ -15,6 +15,7 @@
 import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
 import { bulkManualSales, createOneManualSale, llaveDeLaSim } from '@/services/dashboard/manualSale.service'
+import { serializedInventoryService } from '@/services/serialized-inventory/serializedInventory.service'
 import type { ManualSaleRowInput } from '@/schemas/dashboard/manualSale.schema'
 
 jest.setTimeout(120000)
@@ -163,6 +164,25 @@ describe('Subir ventas fuera de TPV — dos peticiones iguales a la vez (D5)', (
       take: 5,
     })
     expect(fichas.filter(f => f.status === 'SOLD')).toEqual([{ status: 'SOLD', orderItemId: ordenes[0].items[0].id }])
+  })
+
+  // hz:3d4be3d8:D4: la carga validaba la ficha de la organización y vendía la de la sucursal, que estaba dañada.
+  it('una SIM que una sucursal marcó dañada no se sube: lo dice la vista previa, y al subirla no se escribe nada', async () => {
+    const serial = await nuevaSim()
+    await prisma.serializedItem.create({ data: { venueId, categoryId: categoriaId, serialNumber: serial, createdBy: vendedorId } })
+    await serializedInventoryService.markAsDamaged(venueId, serial)
+
+    const previa = await bulkManualSales(orgId, vendedorId, [filaDe(serial)], false, OPCIONES)
+    const subida = await bulkManualSales(orgId, vendedorId, [filaDe(serial.toLowerCase())], true, OPCIONES)
+
+    for (const r of [previa, subida]) {
+      expect(r.crear).toEqual([])
+      expect(r.error.map(e => e.motivo)).toEqual(['ICCID marcado como dañado'])
+    }
+    const { ordenes, cobros, verificaciones } = await ventasDe(serial)
+    expect([ordenes.length, cobros.length, verificaciones.length]).toEqual([0, 0, 0])
+    const deLaSucursal = await prisma.serializedItem.findFirstOrThrow({ where: { venueId, serialNumber: serial } })
+    expect(deLaSucursal).toMatchObject({ status: 'DAMAGED', orderItemId: null })
   })
 
   it('una ficha de sucursal que se vende MIENTRAS esta carga espera el candado ya no deja vender la SIM (Codex r1, #2)', async () => {

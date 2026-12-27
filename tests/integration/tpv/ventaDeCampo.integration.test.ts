@@ -22,6 +22,7 @@ import { moduleService } from '@/services/modules/module.service'
 import { serializedInventoryService } from '@/services/serialized-inventory/serializedInventory.service'
 import * as pagos from '@/services/tpv/payment.tpv.service'
 import { addSerializedItemToOrder } from '@/services/tpv/order.tpv.service'
+import { esperarAQueAlguienEspereA, pidDe } from '../giftCards/sembrarTarjetasDeRegalo'
 
 jest.setTimeout(120000)
 
@@ -626,7 +627,7 @@ describe('un artículo dañado no se vende', () => {
   const aviso = (serial: string) => `«${serial}» está marcado como dañado y no se puede vender. Avísale a tu gerente.`
   /** Como lo deja `markAsDamaged` en un artículo de la sucursal. */
   const danada = async (categoryId = categoriaDeCaja) => {
-    const sim = await nuevaSim(categoryId)
+    const sim = await nuevaSim(categoryId, { serialNumber: `8952${randomUUID().replace(/-/g, '').slice(0, 14).toUpperCase()}F` })
     await serializedInventoryService.markAsDamaged(venueId, sim.serialNumber)
     return sim
   }
@@ -663,6 +664,75 @@ describe('un artículo dañado no se vende', () => {
     } finally {
       await prisma.serializedItem.delete({ where: { id: sim.id } })
     }
+  })
+
+  it('la misma serie con ficha de la organización y otra tienda que la marcó dañada: aquí tampoco se vende', async () => {
+    await custodia('OFF')
+    const deLaOrg = await nuevaSim(categoriaDeCaja, { venueId: null, organizationId: orgId })
+    const enOtraTienda = await nuevaSim(categoriaDeCaja, { venueId: otraSucursalId, serialNumber: deLaOrg.serialNumber })
+    try {
+      expect((await pax('serialized-inventory/scan', { serialNumber: deLaOrg.serialNumber })).body.status).toBe('available')
+      await serializedInventoryService.markAsDamaged(otraSucursalId, deLaOrg.serialNumber)
+
+      const escaneo = await pax('serialized-inventory/scan', { serialNumber: deLaOrg.serialNumber })
+      const venta = await pax('serialized-inventory/sell', { serialNumber: deLaOrg.serialNumber, price: 100, isPortabilidad: false })
+
+      for (const res of [escaneo, venta]) {
+        expect(res.status).toBe(409)
+        expect(res.body).toMatchObject({ code: 'ITEM_DAMAGED', message: aviso(deLaOrg.serialNumber) })
+      }
+      expect(await prisma.order.count({ where: { venueId, items: { some: { productSku: deLaOrg.serialNumber } } } })).toBe(0)
+
+      // Si ya se había vendido, lo dice como siempre: «ya vendido» y no «dañado».
+      await prisma.serializedItem.update({ where: { id: deLaOrg.id }, data: { status: 'SOLD' } })
+      expect((await pax('serialized-inventory/scan', { serialNumber: deLaOrg.serialNumber })).body.status).toBe('already_sold')
+    } finally {
+      await prisma.serializedItem.deleteMany({ where: { id: { in: [deLaOrg.id, enOtraTienda.id] } } })
+    }
+  })
+
+  it('dos tiendas con la misma serie y sin ficha de la organización son artículos distintos: el daño de una no frena a la otra', async () => {
+    await custodia('OFF')
+    const aqui = await nuevaSim(categoriaDeCaja)
+    const alla = await nuevaSim(categoriaDeCaja, { venueId: otraSucursalId, serialNumber: aqui.serialNumber })
+    try {
+      await serializedInventoryService.markAsDamaged(otraSucursalId, aqui.serialNumber)
+      expect((await pax('serialized-inventory/scan', { serialNumber: aqui.serialNumber })).body.status).toBe('available')
+    } finally {
+      await prisma.serializedItem.delete({ where: { id: alla.id } })
+    }
+  })
+
+  it('si lo marcan dañado mientras entra a la cuenta, la cuenta espera y lo rechaza: la marca no se pierde', async () => {
+    await custodia('OFF')
+    const sim = await nuevaSim(categoriaDeCaja)
+    const buena = await nuevaSim(categoriaDeCaja)
+    const cuenta = (await pax('serialized-inventory/sell', { serialNumber: buena.serialNumber, price: 50, isPortabilidad: false })).body
+    let guardar!: () => void
+    const puedeGuardar = new Promise<void>(r => (guardar = r))
+    let avisar!: (pid: number) => void
+    const yaLoMarco = new Promise<number>(r => (avisar = r))
+    // El gerente ya lo marcó, pero su cambio todavía no se guarda: la cuenta lo escanea «disponible».
+    const marca = prisma.$transaction(async tx => {
+      await tx.serializedItem.update({ where: { id: sim.id }, data: { status: 'DAMAGED', custodyState: 'ADMIN_HELD' } })
+      avisar(await pidDe(tx))
+      await puedeGuardar
+    })
+    const pid = await yaLoMarco
+    const agregar = addSerializedItemToOrder(
+      venueId,
+      cuenta.id,
+      { serialNumber: sim.serialNumber, price: 100 },
+      cuenta.version,
+      promotorId,
+    ).catch(error => error)
+    await esperarAQueAlguienEspereA(pid)
+    guardar()
+    await marca
+
+    expect(await agregar).toMatchObject({ statusCode: 409, code: 'ITEM_DAMAGED' })
+    expect(await prisma.serializedItem.findUniqueOrThrow({ where: { id: sim.id } })).toMatchObject({ status: 'DAMAGED', orderItemId: null })
+    expect(await prisma.orderItem.count({ where: { orderId: cuenta.id } })).toBe(1)
   })
 
   it('no entra a una cuenta abierta, y la cuenta no cambia', async () => {

@@ -30,6 +30,7 @@ describe('resolveIccid', () => {
   it('available org item matches case-insensitively', async () => {
     const tx = mockTx({
       serializedItem: {
+        count: async () => 0,
         findFirst: async () => ({ id: 'si1', status: 'AVAILABLE', organizationId: 'org1', serialNumber: '8952...F' }),
       },
     })
@@ -41,6 +42,7 @@ describe('resolveIccid', () => {
     let capturedWhere: any = null
     const tx = mockTx({
       serializedItem: {
+        count: async () => 0,
         findFirst: async (args: any) => {
           capturedWhere = args.where
           return { id: 'si1', status: 'AVAILABLE', organizationId: 'org1', serialNumber: '8952X' }
@@ -84,6 +86,17 @@ describe('resolveIccid', () => {
       },
     })
     expect(await resolveIccid('org1', 'x', tx as any)).toEqual({ error: 'ICCID pertenece a otro negocio' })
+  })
+
+  it('available, but a store marked its own record of that serial as damaged → damaged error (hz:3d4be3d8:D4)', async () => {
+    const count = jest.fn().mockResolvedValue(1)
+    const findFirst = async () => ({ id: 'si1', status: 'AVAILABLE', organizationId: 'org1', serialNumber: '8952F' })
+    expect(await resolveIccid('org1', '8952f', { serializedItem: { findFirst, count } } as any)).toEqual({
+      error: 'ICCID marcado como dañado',
+    })
+    expect(count).toHaveBeenCalledWith({
+      where: { status: 'DAMAGED', serialNumber: { in: ['8952F', '8952f'] }, venue: { organizationId: 'org1' } },
+    })
   })
 
   it('RETURNED/DAMAGED (not AVAILABLE, not SOLD) → not-exists error (not sellable)', async () => {
