@@ -104,6 +104,14 @@ describe('quien la aceptó la repite', () => {
     expect(await prisma.staff.count({ where: { email: primera.user.email } })).toBe(1)
   })
 
+  it('🔴 aunque ya haya vencido: la aceptó a tiempo', async () => {
+    const p = await persona('vencida')
+    const { token } = await invitar(p.email)
+    const primera = await acceptInvitation(token, { password: BUENA })
+    await prisma.invitation.update({ where: { token }, data: { expiresAt: new Date(Date.now() - 1000) } })
+    expect(await acceptInvitation(token, { password: BUENA })).toEqual({ user: primera.user })
+  })
+
   it('🔴 con su sesión, quien no tiene contraseña', async () => {
     const p = await persona('google', null)
     const { token } = await invitar(p.email)
