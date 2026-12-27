@@ -40,6 +40,7 @@ import logger from '@/config/logger'
 import { runOutsideContext, runWithContext, type RequestCancellation } from '@/observability/executionContext'
 import { newCorrelationId } from '@/observability/correlationId'
 import { getVenueName } from '@/observability/venueNames'
+import { ipDelCliente } from '@/utils/clientIp'
 import { RequestCancelledError } from '@/utils/requestCancellation'
 import { identityOf } from './mcp-rate-limit.middleware'
 
@@ -381,6 +382,8 @@ async function guard(req: Request, res: Response, next: NextFunction): Promise<v
     tool: summary.tool,
     venueId: summary.venueId,
     jsonRpcId: summary.id,
+    ip: ipDelCliente(req),
+    userAgent: req.headers['user-agent']?.slice(0, 200), // lo escribe el cliente: con tope
   }
 
   // The client may hang up while this request waits for its turn — even in the instant between being given the
@@ -521,7 +524,7 @@ async function guard(req: Request, res: Response, next: NextFunction): Promise<v
 
   runWithContext(
     {
-      correlationId: newCorrelationId(),
+      correlationId: req.correlationId ?? newCorrelationId(),
       source: 'http',
       entrypoint: `POST /mcp ${label}`,
       userId: staffId,

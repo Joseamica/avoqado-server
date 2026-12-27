@@ -268,7 +268,6 @@ export async function comoQuedaronLasExistencias(
   deQue: { venta: string } | { devoluciones: string[] },
 ) {
   const esVenta = 'venta' in deQue
-  // Prisma lee el estado y después los movimientos: si se aplica en medio, sobra un «falta confirmar» y nunca un «no salió nada» falso.
   const vale = await db.inventoryPosting.findFirst({
     where: esVenta
       ? { venueId, sourceKind: 'ORDER', sourceId: deQue.venta, effectKind: 'SALE' }

@@ -16,6 +16,7 @@ jest.mock('../../../src/services/dashboard/badReviewNotification.service', () =>
 }))
 
 import prisma from '../../../src/utils/prismaClient'
+import { firmarPreguntas } from '../../../src/utils/calificacion'
 import { sendBadReviewNotifications } from '../../../src/services/dashboard/badReviewNotification.service'
 
 const p = prisma as unknown as { digitalReceipt: { findUnique: jest.Mock }; review: { findUnique: jest.Mock; create: jest.Mock } }
@@ -37,6 +38,23 @@ describe('submitReceiptReview', () => {
     await submitReceiptReview({ accessKey: 'k', overallRating: 2, comment: 'Tiempo de espera', fromDevice: true })
     expect(p.review.create.mock.calls[0][0].data).toMatchObject({ source: 'TPV', comment: 'Tiempo de espera' })
     expect(sendBadReviewNotifications).toHaveBeenCalledWith(expect.objectContaining({ rating: 2, comment: 'Tiempo de espera' }))
+  })
+
+  const visto = { principal: '¿El resultado?', extra: ['¿La atención?', '¿La puntualidad?'] }
+  const guardado = () => p.review.create.mock.calls[0][0].data
+
+  it('cada respuesta se guarda con el texto que leyó el cliente; la que no contestó, no', async () => {
+    await submitReceiptReview({ accessKey: 'k', overallRating: 4, asked: firmarPreguntas('k', visto), answers: [null, 2] })
+    expect(guardado()).toMatchObject({ question: '¿El resultado?', answers: { create: [{ question: '¿La puntualidad?', rating: 2 }] } })
+  })
+
+  it.each([
+    ['sin comprobante (la terminal, las apps anteriores)', undefined],
+    ['con el de otro ticket', firmarPreguntas('otro', visto)],
+    ['con uno inventado', 'eyJ.x'],
+  ])('%s: la principal vale y lo demás no se guarda', async (_caso, asked) => {
+    await submitReceiptReview({ accessKey: 'k', overallRating: 4, asked, answers: [1, 1] })
+    expect(guardado()).toMatchObject({ overallRating: 4, question: undefined, answers: { create: [] } })
   })
 
   it('ya calificada: el aparato la reconoce por su código', async () => {

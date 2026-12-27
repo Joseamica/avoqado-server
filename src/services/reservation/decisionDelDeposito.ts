@@ -23,10 +23,18 @@ export type DecisionDelDeposito = keyof typeof ACCION
 export const leerDecision = (valor: unknown): DecisionDelDeposito | undefined =>
   valor === 'REFUND' || valor === 'KEEP' || valor === 'SETTLED' ? valor : undefined
 
-/** Con la cita tomada: si la reagendaron mientras una persona decidía, no se escribe nada. Sin la hora que veía (apps de antes), pasa. */
-export function revisarHoraVista(cita: Pick<Reservation, 'startsAt'>, startsAtVisto?: Date): void {
+/**
+ * Con la cita tomada: si la reagendaron mientras una persona decidía, no se escribe nada. Sin la hora que veía (apps de antes), pasa.
+ * `decide`: si dijo qué se hace con lo que ya pagó; si no, no se le habla de dinero.
+ */
+export function revisarHoraVista(cita: Pick<Reservation, 'startsAt'>, startsAtVisto?: Date, decide = true): void {
   if (startsAtVisto && cita.startsAt.getTime() !== startsAtVisto.getTime())
-    throw new ConflictError('La cita cambió de hora. Revísala antes de decir qué hacemos con su dinero.', 'APPOINTMENT_TIME_CHANGED')
+    throw new ConflictError(
+      decide
+        ? 'La cita cambió de hora. Revísala antes de decir qué hacemos con su dinero.'
+        : 'La cita cambió de hora. Revísala antes de seguir.',
+      'APPOINTMENT_TIME_CHANGED',
+    )
 }
 
 type CitaConSuCobro = Pick<Reservation, 'depositProcessorRef'>

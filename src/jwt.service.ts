@@ -136,6 +136,7 @@ export function generateAccessToken(
  * @param venueId - Venue ID (impersonation is always venue-scoped).
  * @param effectiveRole - The role the token grants (target role, never SUPERADMIN).
  * @param act - Actor claim with real identity + session metadata.
+ * @param sid - The actor's own `Session.id`, kept through the impersonation (hz:4c6cc82a:D1).
  * @returns Signed JWT string.
  */
 export function generateImpersonationAccessToken(
@@ -144,6 +145,7 @@ export function generateImpersonationAccessToken(
   venueId: string,
   effectiveRole: StaffRole,
   act: ImpersonationActClaim,
+  sid?: string,
 ): string {
   const nowSeconds = Math.floor(Date.now() / 1000)
   const expiresInSeconds = Math.max(0, act.expiresAt - nowSeconds)
@@ -155,6 +157,7 @@ export function generateImpersonationAccessToken(
     role: effectiveRole,
     jti: crypto.randomUUID(),
     act,
+    ...(sid ? { sid, v: 1 } : {}),
   }
 
   const secret: Secret = ACCESS_TOKEN_SECRET!

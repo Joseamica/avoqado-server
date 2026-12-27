@@ -42,7 +42,8 @@ const POR_DEVOLVER = {
 } satisfies Prisma.ReservationWhereInput
 /** «Le cobramos sólo lo que faltaba»: se lo descontaron en la caja, sin cuenta en Avoqado. Con la devolución pedida, le cobraron todo. */
 const LO_COBRARON_EN_LA_CAJA = { depositSettledAt: { not: null }, refundStatus: null } satisfies Prisma.ReservationWhereInput
-const REEMBOLSADA = { depositStatus: 'REFUNDED' } satisfies Prisma.ReservationWhereInput
+/** hz:0e9fdf20:D5: toda devolución deja `SUCCEEDED`; `REFUNDED` sin `refundStatus` = se lo regresó el banco, no es una devolución. */
+const REEMBOLSADA = { depositStatus: 'REFUNDED', refundStatus: 'SUCCEEDED' } satisfies Prisma.ReservationWhereInput
 
 /** Una cuenta suya ya descontó el depósito y sigue contando: viva, o juntada con otra. */
 const yaSeLoDescontaron = (): Prisma.OrderWhereInput => {

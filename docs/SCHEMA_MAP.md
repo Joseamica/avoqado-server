@@ -634,6 +634,7 @@ field-level detail read `docs/DATABASE_SCHEMA.md`.
 - `OtpChallenge`
 - `PrivacyNoticeVersion`
 - `Review`
+- `ReviewAnswer`
 
 ### System: Audit, Webhooks & Platform
 

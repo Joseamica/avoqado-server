@@ -30,6 +30,8 @@ export const CATEGORIA_SOBRANTE_DEL_ANTICIPO = 'RESERVATION_PREPAYMENT_LEFTOVER'
 export const llaveDeAnticipoSinRespuesta = (reservationId: string, startsAt: Date) =>
   `anticipo-sin-respuesta:${reservationId}:${startsAt.toISOString()}`
 export const llaveDeSobranteDelAnticipo = (orderId: string) => `anticipo-sobrante:${orderId}`
+export const motivoDelSobrante = (cita: Parameters<typeof palabraDelDeposito>[0], deposito: Prisma.Decimal, aplicado: Prisma.Decimal) =>
+  `Pagó ${enPesos(deposito)} de ${palabraDelDeposito(cita)} y su cuenta fue de ${enPesos(aplicado)}: devuélvele ${enPesos(deposito.minus(aplicado))} o explica por qué no`
 
 const DIA = 24 * 60 * 60_000
 const DIAS_PARA_CONTESTAR = 3
@@ -194,7 +196,7 @@ async function abrirSobrantes(db: Db): Promise<number> {
           orderNumber: r.folio,
           reservationId: r.reservation_id,
           confirmationCode: r.codigo,
-          motivo: `Pagó ${enPesos(deposito)} de ${palabraDelDeposito(r)} y su cuenta fue de ${enPesos(aplicado)}: devuélvele ${enPesos(sobra)} o explica por qué no`,
+          motivo: motivoDelSobrante(r, deposito, aplicado),
         },
         observedState: { folio: r.folio, deposito: deposito.toFixed(2), anticipoAplicado: aplicado.toFixed(2) },
       }

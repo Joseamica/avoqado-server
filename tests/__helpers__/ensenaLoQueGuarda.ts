@@ -138,6 +138,12 @@ const dineroDe = (tabla: string, fila: Fila | null | undefined, tipo = fila?.typ
         (k !== 'value' || /FIXED/.test(String(tipo))))
     return typeof v === 'number' && esDinero ? [enPesos(k, v)] : []
   })
+/** Los nombres y descripciones que escribió el negocio y traen un precio («Vela (2 por $100)»): ese precio no es dinero de la operación. */
+const textosConPrecio = (f: Foto): string[] =>
+  [...f.values()]
+    .flatMap(x => Object.entries(x.fila))
+    .flatMap(([k, v]) => (typeof v === 'string' && v.includes('$') && /(name|label|description)$/i.test(k) ? [v] : []))
+    .sort((a, b) => b.length - a.length)
 /** Lo que va entre «» lo escribió una persona, y puede traer sus propias comillas: se quita de adentro hacia afuera. */
 const sinLoCitado = (frase: string): string => {
   const sin = frase.replace(/«[^«»]*»/g, '')
@@ -300,11 +306,12 @@ export async function comprobarQueEnsena(c: Conexion, herramienta: string, caso:
   ]
   const numeros = new Set([...cambios.flatMap(x => [x.fila, x.antes]), caso.conocidos, caso.mensaje].flatMap(numerosDe))
   const enLaBase = (n: number) => numeros.has(n)
+  const literales = textosConPrecio(despues)
   for (const [frase, pesos] of [
     ...caso.mensaje.map(p => [p.dice, deLaFrase(p)] as const),
     [String(resultado.message ?? resultado.mensaje ?? ''), alTerminar] as const,
   ])
-    for (const [importe] of sinLoCitado(frase).matchAll(/\$[\d,]+(\.\d+)?/g)) {
+    for (const [importe] of sinLoCitado(literales.reduce((s, t) => s.replaceAll(t, ''), frase)).matchAll(/\$[\d,]+(\.\d+)?/g)) {
       const n = Number(importe.replace(/[$,]/g, ''))
       exigir(pesos.includes(n) || caso.conocidos.includes(importe), `«${frase}»: ${importe} no es de nada que se haya guardado.`)
     }

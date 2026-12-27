@@ -184,6 +184,8 @@ ensena(
   },
 )
 
+/** El negocio puede poner un precio en el nombre: no es dinero de este pago. */
+const CON_PRECIO = 'Vela (2 por $999.00)'
 ensena(
   'record_manual_payment',
   'la cuenta no tenía cliente',
@@ -191,7 +193,7 @@ ensena(
   async () => {
     const beto = await clienta('Beto')
     const { id, folio } = await cuenta(100)
-    const existencias = await conProducto(id, 100)
+    const existencias = await conProducto(id, 100, CON_PRECIO)
     return {
       c: mundo.c,
       interno: { ...interno(), ...existencias.interno },
@@ -207,15 +209,15 @@ ensena(
           dice: 'Cuenta para la visita de Beto Prueba, el corte y las comisiones.',
           guarda: [comision(id), ...visita(beto.id, 100)],
         },
-        { dice: seDescuenta('2 Vela'), guarda: existencias.baja },
+        { dice: seDescuenta(`2 ${CON_PRECIO}`), guarda: existencias.baja },
       ],
       datos: vista({ orderId: id, orderNumber: folio, customer: 'Beto Prueba' }),
       contesta: {
         ok: true,
         payment: { amount: 100, tip: 0, method: 'CASH', status: 'COMPLETED', orderId: id },
         account: { orderNumber: folio, paid: true, remaining: 0 },
-        stock: ['2 Vela'],
-        message: `Pago registrado. La cuenta ${folio} de Beto Prueba quedó pagada. Salieron de existencias 2 Vela.`,
+        stock: [`2 ${CON_PRECIO}`],
+        message: `Pago registrado. La cuenta ${folio} de Beto Prueba quedó pagada. Salieron de existencias 2 ${CON_PRECIO}.`,
       },
     }
   },

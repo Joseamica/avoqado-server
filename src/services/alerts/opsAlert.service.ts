@@ -26,6 +26,8 @@ export interface OpsAlert {
   subject: string
   /** Plain-language lines; each becomes a paragraph. First line = what happened, then what to do. */
   lines: string[]
+  /** Para un aviso que se repite si «no salió»: con la misma llave, el proveedor no manda dos si el primero sólo tardó en contestar. */
+  idempotencyKey?: string
 }
 
 const SEND_TIMEOUT_MS = 5_000
@@ -54,7 +56,7 @@ export async function sendOpsAlert(alert: OpsAlert): Promise<boolean> {
       timer = setTimeout(() => resolve(false), SEND_TIMEOUT_MS)
     })
     const sent = await Promise.race([
-      emailService.sendEmail({ to: recipient, subject: `[Avoqado ops] ${alert.subject}`, html }),
+      emailService.sendEmail({ to: recipient, subject: `[Avoqado ops] ${alert.subject}`, html, idempotencyKey: alert.idempotencyKey }),
       timeout,
     ]).finally(() => clearTimeout(timer))
     if (!sent) logger.warn('[opsAlert] email not sent (provider error or timeout)', { subject: alert.subject })

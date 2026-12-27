@@ -230,6 +230,26 @@ describe('updateVenueSettings — la pregunta del dueño (Pro)', () => {
     expect(mockedPrisma.venueSettings.upsert).not.toHaveBeenCalled()
   })
 
+  it('las otras preguntas van con el mismo candado: con Pro se guardan, en Gratis no', async () => {
+    plan.mockResolvedValue(true)
+    await updateVenueSettings('v1', { reviewExtraQuestions: ['¿La comida?'] } as any)
+    const callArg = mockedPrisma.venueSettings.upsert.mock.calls[0][0]
+    expect(callArg.create.reviewExtraQuestions).toEqual(['¿La comida?'])
+    expect(callArg.update.reviewExtraQuestions).toEqual(['¿La comida?'])
+
+    plan.mockResolvedValue(false)
+    await expect(updateVenueSettings('v1', { reviewExtraQuestions: ['¿La comida?'] } as any)).rejects.toMatchObject({
+      code: 'REVIEW_QUESTION_REQUIRES_PRO',
+    })
+  })
+
+  it('quitar las otras se puede siempre, aun en Gratis', async () => {
+    plan.mockResolvedValue(false)
+    await updateVenueSettings('v1', { reviewExtraQuestions: [] } as any)
+    expect(mockedPrisma.venueSettings.upsert).toHaveBeenCalled()
+    expect(plan).not.toHaveBeenCalled()
+  })
+
   it('quitarla se puede siempre, aun en Gratis', async () => {
     plan.mockResolvedValue(false)
     await updateVenueSettings('v1', { reviewQuestion: null } as any)

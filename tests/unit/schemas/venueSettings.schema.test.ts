@@ -101,3 +101,16 @@ describe('UpdateVenueSettingsSchema reviewQuestion', () => {
     expect(parseBody({ reviewQuestion: 'a'.repeat(61) }).success).toBe(false)
   })
 })
+
+describe('UpdateVenueSettingsSchema reviewExtraQuestions', () => {
+  it('se guardan limpias, sin vacías ni repetidas', () => {
+    const r = parseBody({ reviewExtraQuestions: ['  ¿La \n comida? ', '', '¿LA COMIDA?'] })
+    expect(r.success).toBe(true)
+    if (r.success) expect(r.data.body.reviewExtraQuestions).toEqual(['¿La comida?'])
+  })
+  it('hasta 2, de 60 caracteres', () => {
+    expect(parseBody({ reviewExtraQuestions: ['a'.repeat(60), 'b'] }).success).toBe(true)
+    expect(parseBody({ reviewExtraQuestions: ['a'.repeat(61)] }).success).toBe(false)
+    expect(parseBody({ reviewExtraQuestions: ['a', 'b', 'c'] }).success).toBe(false)
+  })
+})

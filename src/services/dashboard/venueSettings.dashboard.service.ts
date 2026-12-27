@@ -193,8 +193,9 @@ export async function updateVenueSettings(
     Object.assign(updates, resultado.cambios)
   }
 
-  // La pregunta del dueño es de Pro (founder, 25-dic-2026). Quitarla se puede siempre, también después de bajar de plan.
-  if (updates.reviewQuestion && !(await venueHasFeatureAccess(venueId, 'GOOGLE_REVIEW_REDIRECT'))) {
+  // Las preguntas del dueño son de Pro (founder, 25-dic-2026). Quitarlas se puede siempre, también después de bajar de plan.
+  const escribePregunta = !!updates.reviewQuestion || (updates.reviewExtraQuestions as string[] | undefined)?.length
+  if (escribePregunta && !(await venueHasFeatureAccess(venueId, 'GOOGLE_REVIEW_REDIRECT'))) {
     throw new ForbiddenError(
       await fraseDelCandado('GOOGLE_REVIEW_REDIRECT', venueId, {
         conPlan: plan => `Escribir tu propia pregunta es parte del plan ${plan}.`,
@@ -246,6 +247,7 @@ export async function updateVenueSettings(
     inventoryDeduction: DEFAULT_VENUE_SETTINGS.inventoryDeduction,
     googleReviewLink: (updates.googleReviewLink as string | null | undefined) ?? null,
     reviewQuestion: (updates.reviewQuestion as string | null | undefined) ?? null,
+    reviewExtraQuestions: (updates.reviewExtraQuestions as string[] | undefined) ?? [],
     // TPV Settings removed - now stored per-terminal in Terminal.config.settings
     ...(typeof updates.promotionsPanelCashier === 'string' && { promotionsPanelCashier: updates.promotionsPanelCashier }),
     ...(typeof updates.promotionsPanelCustomer === 'string' && { promotionsPanelCustomer: updates.promotionsPanelCustomer }),

@@ -4,12 +4,20 @@ import type { OAuthClientInformationFull, OAuthTokens, OAuthTokenRevocationReque
 import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js'
 import { emisionDeCadena, issueMcpToken, verifyMcpToken } from '../mcpToken'
 import { prismaClientsStore } from './clientsStore'
-import { consumeAuthCode, peekAuthCodeChallenge, createRefreshToken, consumeRefreshToken, revokeRefreshToken } from './tokenStore'
+import {
+  consumeAuthCode,
+  peekAuthCodeChallenge,
+  createRefreshToken,
+  consumeRefreshToken,
+  permisoGuardado,
+  revokeRefreshToken,
+} from './tokenStore'
 import { validateAuthorizationRequest } from './authorizationRequest'
 import { renderLoginPage } from './loginPage'
 import { ACCESS_TTL_SECONDS, MCP_DIRECTORY_RESOURCE_URL, MCP_RESOURCE_URL } from './config'
 import { InvalidGrantError, InvalidTokenError, InvalidScopeError } from '@modelcontextprotocol/sdk/server/auth/errors.js'
 import { motivoDeConcesionInvalidada, motivoDeSesionInvalidada } from '../../utils/passwordChangeGuard'
+import { avisarEntradaRechazada, esPersonaSuperadmin } from '../../services/access/sesionDeSuperadmin'
 
 // Codex S4: cambiar la contraseña o «cerrar sesión en todos mis dispositivos» mata también lo que el
 // asistente tiene guardado — el código sin canjear y el refresh de 30 días —, no sólo el dashboard.
@@ -84,16 +92,7 @@ export const provider: OAuthServerProvider = {
     const grant = grantResource(data.resource, requestedResource)
     if (await motivoDeConcesionInvalidada(data.staffId, data.issuedAt)) throw new InvalidGrantError(SESION_CORTADA)
 
-    const access_token = issueMcpToken(
-      data.staffId,
-      data.activeOrg,
-      ACCESS_TTL_SECONDS,
-      client.client_id,
-      data.scopes,
-      data.issuedAt,
-      grant.profile,
-    )
-    const { token: refresh_token } = await createRefreshToken({
+    const { token: refresh_token, tokenHash } = await createRefreshToken({
       clientId: client.client_id,
       staffId: data.staffId,
       activeOrg: data.activeOrg,
@@ -102,6 +101,17 @@ export const provider: OAuthServerProvider = {
       // La cadena nace con la fecha del código: ése es el momento en que el dueño autorizó.
       grantedAt: data.issuedAt,
     })
+    // El pase lleva la huella del permiso que se acaba de guardar: es lo que se le exige a un SUPERADMIN (hz:4c6cc82a:D1).
+    const access_token = issueMcpToken(
+      data.staffId,
+      data.activeOrg,
+      ACCESS_TTL_SECONDS,
+      client.client_id,
+      data.scopes,
+      data.issuedAt,
+      grant.profile,
+      tokenHash,
+    )
     return { access_token, token_type: 'Bearer', expires_in: ACCESS_TTL_SECONDS, scope: data.scopes.join(' ') || undefined, refresh_token }
   },
 
@@ -121,6 +131,18 @@ export const provider: OAuthServerProvider = {
       throw new InvalidScopeError('Requested scope exceeds the original consent; reconnect to authorize additional access')
     }
     const grantedScopes = scopes ?? data.scopes
+    // Rotate: consumeRefreshToken already atomically revoked the presented token (single-use);
+    // just issue the replacement. (No separate revoke call — that would be a redundant no-op now.)
+    // 🔴 El reemplazo HEREDA la fecha original (Codex ronda 8): validar y emitir no son atómicos, y un
+    // cambio de contraseña en medio no puede dejar viva una cadena que ya se autorizó antes del corte.
+    const { token: refresh_token, tokenHash } = await createRefreshToken({
+      clientId: client.client_id,
+      staffId: data.staffId,
+      activeOrg: data.activeOrg,
+      scopes: grantedScopes,
+      resource: grant.resource,
+      grantedAt: data.issuedAt,
+    })
     const access_token = issueMcpToken(
       data.staffId,
       data.activeOrg,
@@ -129,19 +151,8 @@ export const provider: OAuthServerProvider = {
       grantedScopes,
       data.issuedAt,
       grant.profile,
+      tokenHash,
     )
-    // Rotate: consumeRefreshToken already atomically revoked the presented token (single-use);
-    // just issue the replacement. (No separate revoke call — that would be a redundant no-op now.)
-    // 🔴 El reemplazo HEREDA la fecha original (Codex ronda 8): validar y emitir no son atómicos, y un
-    // cambio de contraseña en medio no puede dejar viva una cadena que ya se autorizó antes del corte.
-    const { token: refresh_token } = await createRefreshToken({
-      clientId: client.client_id,
-      staffId: data.staffId,
-      activeOrg: data.activeOrg,
-      scopes: grantedScopes,
-      resource: grant.resource,
-      grantedAt: data.issuedAt,
-    })
     return {
       access_token,
       token_type: 'Bearer',
@@ -152,11 +163,17 @@ export const provider: OAuthServerProvider = {
   },
 
   async verifyAccessToken(token: string): Promise<AuthInfo> {
-    const { sub, org, cid, scp, exp, iat, gat, profile } = verifyMcpToken(token, 'either') // endpoint verifier enforces its resource
+    const { sub, org, cid, scp, exp, iat, gat, gid, profile } = verifyMcpToken(token, 'either') // endpoint verifier enforces its resource
     // Mismo corte y mismo margen que cualquier token de acceso (segundos). Se juzga con la fecha MÁS
     // VIEJA que trae: la de la autorización original de su cadena, si la tiene (Codex ronda 8).
     const emision = emisionDeCadena({ iat, gat })
     if (await motivoDeSesionInvalidada(sub, emision)) throw new InvalidTokenError(SESION_CORTADA)
+    // hz:4c6cc82a:D1: el pase de un SUPERADMIN vale sólo si el SERVIDOR guardó el permiso con el que nació. Uno de antes de este cambio
+    // (dura 1 h) contesta 401 y el programa renueva solo.
+    if ((await esPersonaSuperadmin(sub)) && !(gid && cid && (await permisoGuardado({ tokenHash: gid, staffId: sub, clientId: cid })))) {
+      avisarEntradaRechazada(sub, undefined, 'usar el asistente')
+      throw new InvalidTokenError('la entrada no está guardada; vuelve a conectar')
+    }
     return {
       token,
       clientId: cid ?? sub, // dev-server tokens have no cid; fall back to the subject

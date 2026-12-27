@@ -69,9 +69,14 @@ it('nace sólo en modo libre', () => {
 })
 
 it('sin nada que cambiar, sólo lee', async () => {
-  mockSettings.mockResolvedValue({ reviewQuestion: '¿Qué tal?', googleReviewLink: null })
+  mockSettings.mockResolvedValue({ reviewQuestion: '¿Qué tal?', reviewExtraQuestions: ['¿La comida?'], googleReviewLink: null })
   await abrir(scopeCon(['venues:update']))
-  expect(await call(TOOL, { venueId })).toMatchObject({ ok: true, question: '¿Qué tal?', googleReviewLink: null })
+  expect(await call(TOOL, { venueId })).toMatchObject({
+    ok: true,
+    question: '¿Qué tal?',
+    extraQuestions: ['¿La comida?'],
+    googleReviewLink: null,
+  })
   expect(mockSettingsUpdate).not.toHaveBeenCalled()
 })
 
@@ -106,4 +111,12 @@ it('con texto vacío quita la pregunta y vuelve la de fábrica', async () => {
   const preview = await call(TOOL, { venueId, question: '' })
   await call(TOOL, { ...preview.confirmationArguments, confirm: true, confirmationToken: preview.confirmationToken })
   expect(mockSettingsUpdate).toHaveBeenCalledWith(venueId, { reviewQuestion: null }, staffId, { source: 'customer-mcp' })
+})
+
+it('las otras preguntas: con las mismas reglas del panel, y la lista entera reemplaza a la de antes', async () => {
+  await abrir(scopeCon(['venues:update']))
+  expect((await call(TOOL, { venueId, extraQuestions: ['a', 'b', 'c'] })).isError).toBe(true)
+  const preview = await call(TOOL, { venueId, extraQuestions: [' ¿La  comida? '] })
+  await call(TOOL, { ...preview.confirmationArguments, confirm: true, confirmationToken: preview.confirmationToken })
+  expect(mockSettingsUpdate).toHaveBeenCalledWith(venueId, { reviewExtraQuestions: ['¿La comida?'] }, staffId, { source: 'customer-mcp' })
 })

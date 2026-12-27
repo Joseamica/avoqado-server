@@ -20,6 +20,7 @@ import emailService from '../email.service'
 import logger from '@/config/logger'
 import { BadRequestError, ConflictError, NotFoundError, ServiceUnavailableError } from '../../errors/AppError'
 import { emisionDelToken, motivoDeConcesionInvalidada } from '../../utils/passwordChangeGuard'
+import { avisarEntradaRechazada, esPersonaSuperadmin } from '../access/sesionDeSuperadmin'
 import { logAction } from './activity-log.service'
 import { escapeHtml } from '../../controllers/public/publicHtml'
 
@@ -90,10 +91,28 @@ export async function solicitarCambioDeCorreo(staffId: string, correoPedido: str
   }
   if (await llavesDelCrmChocan(staffId, correoNuevo)) throw llavesEnUso()
 
-  const payload: EnlaceDeCambio = { sub: staff.id, correoAnterior: staff.email, correoNuevo, proposito: PROPOSITO, emitidoMs: Date.now() }
+  const emitidoMs = Date.now()
+  const payload: EnlaceDeCambio = { sub: staff.id, correoAnterior: staff.email, correoNuevo, proposito: PROPOSITO, emitidoMs }
   const token = jwt.sign(payload, llaveDelEnlace(), { algorithm: 'HS256', expiresIn: VIGENCIA })
   const frontend = process.env.FRONTEND_URL || 'http://localhost:3000'
   const enlace = `${frontend}/auth/confirm-email-change?token=${encodeURIComponent(token)}`
+
+  // Hallazgo del /full-testing (25-sep): pedir el cambio no dejaba rastro. Si el enlace nunca se abre,
+  // la bitácora era la única forma de saber que alguien intentó mover la cuenta a otro buzón.
+  // hz:4c6cc82a:D1: y se espera ANTES de mandar el enlace: al confirmar, a un SUPERADMIN se le exige este renglón.
+  await logAction({
+    staffId: staff.id,
+    organizationId: await organizacionPrincipal(staff.id),
+    action: 'STAFF_EMAIL_CHANGE_REQUESTED',
+    entity: 'Staff',
+    entityId: staff.id,
+    data: { correoAnterior: staff.email, correoNuevo, emitidoMs, via: 'enlace-al-correo-nuevo' },
+  })
+
+  // `logAction` nunca lanza: si no se pudo guardar, el enlace nacería muerto. Mejor no mandarlo.
+  if ((await esPersonaSuperadmin(staff.id)) && !(await quedoPedido(payload))) {
+    throw new ServiceUnavailableError('No pudimos enviar el correo de confirmación. Intenta de nuevo en unos minutos.')
+  }
 
   const enviado = await emailService.sendEmail({
     to: correoNuevo,
@@ -108,17 +127,21 @@ export async function solicitarCambioDeCorreo(staffId: string, correoPedido: str
     throw new ServiceUnavailableError('No pudimos enviar el correo de confirmación. Intenta de nuevo en unos minutos.')
   }
   logger.info('Cambio de correo pedido: enlace enviado al correo nuevo', { staffId })
-  // Hallazgo del /full-testing (25-sep): pedir el cambio no dejaba rastro. Si el enlace nunca se abre,
-  // la bitácora era la única forma de saber que alguien intentó mover la cuenta a otro buzón.
-  void logAction({
-    staffId: staff.id,
-    organizationId: await organizacionPrincipal(staff.id),
-    action: 'STAFF_EMAIL_CHANGE_REQUESTED',
-    entity: 'Staff',
-    entityId: staff.id,
-    data: { correoAnterior: staff.email, correoNuevo, via: 'enlace-al-correo-nuevo' },
-  })
   return { correoNuevo }
+}
+
+/** ¿Quedó en la bitácora ESTE pedido (la misma persona, el mismo correo y el mismo instante que lleva el enlace)? */
+async function quedoPedido({ sub, correoNuevo, emitidoMs }: EnlaceDeCambio): Promise<boolean> {
+  if (!emitidoMs) return false
+  const renglon = await prisma.activityLog.findFirst({
+    where: {
+      staffId: sub,
+      action: 'STAFF_EMAIL_CHANGE_REQUESTED',
+      AND: [{ data: { path: ['correoNuevo'], equals: correoNuevo } }, { data: { path: ['emitidoMs'], equals: emitidoMs } }],
+    },
+    select: { id: true },
+  })
+  return !!renglon
 }
 
 /** Abre el enlace: revalida todo contra la base y recién entonces cambia el correo. */
@@ -141,6 +164,11 @@ export async function confirmarCambioDeCorreo(token: string): Promise<{ correoNu
   // N1 (Codex): si la dueña cambió su contraseña o cerró todas sus sesiones DESPUÉS de pedirse el
   // cambio, el enlace muere — quien robó una sesión no se queda con el correo tras recuperarla.
   if (await motivoDeConcesionInvalidada(staff.id, emisionDelToken(enlace))) {
+    throw new BadRequestError('Este enlace ya no es válido. Pide el cambio de correo otra vez.', 'EMAIL_CHANGE_LINK_STALE')
+  }
+  // hz:4c6cc82a:D1: si la cuenta es de un SUPERADMIN, tiene que estar guardado que lo pidió.
+  if ((await esPersonaSuperadmin(staff.id)) && !(await quedoPedido(enlace))) {
+    avisarEntradaRechazada(staff.id, undefined, 'cambiar el correo de la cuenta')
     throw new BadRequestError('Este enlace ya no es válido. Pide el cambio de correo otra vez.', 'EMAIL_CHANGE_LINK_STALE')
   }
   if (await correoOcupadoPorOtra(enlace.correoNuevo, staff.id)) {

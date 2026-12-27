@@ -409,8 +409,8 @@ const nombradas = (todas: string[]) =>
 const cuantos = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`
 
 /** Cómo quedó la cuenta después del pago, de quién, y qué movió de verdad: lo que la vista previa sólo podía decir «hoy» (hz:39ee10e9:D9).
- * Todo se lee de lo guardado, así que repetir la confirmación contesta lo mismo; y en una sola foto: con otro pago cayendo en medio, el
- * saldo de antes y las existencias de después contarían algo que nunca pasó. */
+ * Todo se lee de lo guardado y en una sola foto: con otro pago cayendo en medio, el saldo de antes y las existencias de después contarían
+ * algo que nunca pasó. */
 const comoQuedo = async (venueId: string, pago: { orderId: string; createdAt: Date }, como: ComoSeDice) =>
   prisma.$transaction(tx => loQueDejoElPago(tx, venueId, pago, como), {
     isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
@@ -2029,7 +2029,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'record_manual_payment',
-    'Record a payment manually (registrar un pago a mano) in a venue you can access — cash, transfer, card-on-file, or money that came through an external channel (delivery app, etc.). Two modes: pass orderId to attach it to an existing order (cannot exceed the order total), or omit orderId for a bookkeeping entry that never passed through Avoqado (a shadow MANUAL_ENTRY order is created so revenue reports still count it). Amounts in pesos (1 = 1 peso, e.g. 150.50). By DEFAULT this only PREVIEWS what will be recorded; call again with confirm:true to actually write it. This WRITES — requires the payment:create-manual permission. Una venta ya cobrada no admite más pagos; lo extra se registra como venta nueva.',
+    'Record a payment manually (registrar un pago a mano) in a venue you can access — cash, transfer, card-on-file, or money that came through an external channel (delivery app, etc.). Two modes: pass orderId to attach it to an existing order (cannot exceed the order total), or omit orderId for a bookkeeping entry that never passed through Avoqado (a shadow MANUAL_ENTRY order is created so revenue reports still count it). Amounts in pesos (1 = 1 peso, e.g. 150.50). By DEFAULT this only PREVIEWS what will be recorded; call again with confirm:true to actually write it. If that idempotencyKey already recorded this same payment, it answers alreadyRecorded:true with how the account stands: it is done, do not ask to confirm again. This WRITES — requires the payment:create-manual permission. Una venta ya cobrada no admite más pagos; lo extra se registra como venta nueva.',
     {
       venueId: z.string().describe('Venue to record the payment in (must be in your scope)'),
       idempotencyKey: z
@@ -2058,7 +2058,12 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         .describe('Who served it (tip/commission). Only for a standalone entry: on an existing order it does not change who served'),
       externalSource: z.string().max(50).optional().describe("Name of the external provider — REQUIRED when source='other' (e.g. 'Rappi')"),
       reason: z.string().max(500).optional().describe('Free-text note for the audit trail'),
-      confirm: z.boolean().optional().describe('Must be true to actually record the payment; without it you get a preview'),
+      confirm: z
+        .boolean()
+        .optional()
+        .describe(
+          'Must be true to actually record the payment; without it you get a preview, or alreadyRecorded:true if this idempotencyKey already recorded it',
+        ),
     },
     async ({
       venueId,

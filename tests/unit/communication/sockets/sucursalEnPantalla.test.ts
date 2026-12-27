@@ -11,6 +11,7 @@ import * as sessionCache from '@/services/auth/sessionCache'
 import prisma from '@/utils/prismaClient'
 
 jest.mock('@/services/auth/sessionCache')
+jest.mock('@/services/access/sesionDeSuperadmin', () => ({ superadminSinSesion: async () => false }))
 jest.mock('@/services/access/rolVigente', () => ({
   ...jest.requireActual('@/services/access/rolVigente'),
   rolVigente: jest.fn(),

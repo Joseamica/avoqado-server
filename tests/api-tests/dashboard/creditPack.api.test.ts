@@ -20,7 +20,7 @@ import jwt from 'jsonwebtoken'
 import type { Express } from 'express'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { api, startApiServer } from '@tests/__helpers__/apiServer'
-import { mirrorTokenRoleOnStaffVenue } from '@tests/__helpers__/venueRoleMock'
+import { mirrorTokenRoleOnStaffVenue, SESION_DE_PRUEBA, simularSuperadminReal } from '@tests/__helpers__/venueRoleMock'
 
 let app: Express
 const TEST_SECRET = 'test-secret'
@@ -87,6 +87,7 @@ const makeToken = (role: string) => {
       orgId: 'test-org',
       venueId: VENUE_ID,
       role,
+      ...(role === 'SUPERADMIN' && { sid: SESION_DE_PRUEBA }), // hz:4c6cc82a:D1: su entrada va con sesión, como la real
     },
     process.env.ACCESS_TOKEN_SECRET || TEST_SECRET,
   )
@@ -1298,6 +1299,8 @@ describe('Credit Pack API - Authentication, Authorization & Validation', () => {
   // ---- SUPERADMIN bypass tests ----
 
   describe('SUPERADMIN role bypass', () => {
+    beforeEach(() => simularSuperadminReal())
+
     it('should grant access to GET /credit-packs for SUPERADMIN via DB lookup', async () => {
       // SUPERADMIN is detected via prisma.staffVenue.findFirst returning a record
       // hz:89b928ef:D1: clearCustomPermissions() deja staffVenue.findFirst en null; va ANTES, o la base dice «ya no es SUPERADMIN» (401).
