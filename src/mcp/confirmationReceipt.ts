@@ -195,13 +195,17 @@ export async function crearUnaVez(
   aplicar: () => Promise<Resultado>,
 ): Promise<Resultado> {
   const recibos = prisma.mcpConfirmationReceipt
-  // Un dato vacío, o el `confirm: false` de un descuento que no lo pide, no lo vuelven otro pedido (Codex r1 #5).
-  const pedido = Object.fromEntries(Object.entries(args).filter(([k, v]) => k !== 'confirm' && v != null))
-  const cambio = operationHash(['sin confirmar', scope.staffId, scope.activeOrg, tool, pedido])
+  const cambio = operationHash(['sin confirmar', scope.staffId, scope.activeOrg, tool, sinLoVacio({ ...args, confirm: null })])
   const changeHash = huellaDe(cambio) // sólo su huella: del `cambio` sale la llave con que se cifra la respuesta
-  // El id vale sólo para ESTE pedido: arrastrado de otro, es una repetición como cualquiera (Codex r1 #6).
-  const otro = otroIgual && (await runWithoutCancellation(() => recibos.count({ where: { id: otroIgual, changeHash } }))) ? otroIgual : null
-  const token = operationHash([cambio, otro])
+  const llaveDe = (otro: string | null) => operationHash([cambio, otro])
+  // El id vale sólo para ESTE pedido: arrastrado de otro, es una repetición como cualquiera (Codex r1 #6). Ya usado se reconoce por lo que
+  // creó, aunque el recibo del que salió ya se haya borrado (Codex r2 #1).
+  const deEste =
+    otroIgual &&
+    (await runWithoutCancellation(() =>
+      recibos.count({ where: { OR: [{ id: otroIgual, changeHash }, { tokenHash: huellaDe(llaveDe(otroIgual)) }] } }),
+    ))
+  const token = llaveDe(deEste ? otroIgual : null)
   const tokenHash = huellaDe(token)
   const { count } = await runWithoutCancellation(async () => {
     await recibos.deleteMany({ where: { tokenHash, createdAt: { lt: new Date(Date.now() - AVISO_MS) } } })
@@ -247,16 +251,27 @@ export async function crearUnaVez(
   })
 }
 
+/** Un dato vacío no lo vuelve otro pedido, tampoco dentro de un renglón: al crear, estas herramientas lo descartan (Codex r1 #5, r2 #3). */
+function sinLoVacio(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(sinLoVacio)
+  if (!v || typeof v !== 'object') return v
+  return Object.fromEntries(
+    Object.entries(v)
+      .filter(([, x]) => x != null && x !== '')
+      .map(([k, x]) => [k, sinLoVacio(x)]),
+  )
+}
+
 const SIN_RESPUESTA = /fetch failed|socket hang up|network|timed? ?out|aborted/i
+/** Lo que va entre comillas lo escribió la persona: una categoría «Networking» o «P1234» no es una falla (hz:39ee10e9:D5, Codex r1 #7, r2 #4). */
+const pareceFalla = (error: string) => {
+  const sinNombres = error.replace(/"[^"]*"|«[^»]*»|“[^”]*”/g, '"…"')
+  return looksInternal(sinNombres) || SIN_RESPUESTA.test(sinNombres)
+}
 /** Contestó que no, pero pudo quedar: no hubo respuesta a tiempo o el error es interno (p. ej. la base se cortó al guardar). */
 function enDuda(resultado: Resultado): boolean {
   const d = resultado.structuredContent?.data as { outcomeUnknown?: unknown; status?: unknown; error?: unknown } | null
-  return (
-    d?.outcomeUnknown === true ||
-    d?.status === 'timeout' ||
-    // Lo que va entre comillas lo escribió la persona: una categoría «Networking» no es una falla de la red (hz:39ee10e9:D5, Codex r1 #7).
-    (typeof d?.error === 'string' && (looksInternal(d.error) || SIN_RESPUESTA.test(d.error.replace(/"[^"]*"|«[^»]*»|“[^”]*”/g, ''))))
-  )
+  return d?.outcomeUnknown === true || d?.status === 'timeout' || (typeof d?.error === 'string' && pareceFalla(d.error))
 }
 
 const noSeSabe = (yaSeUso = '') =>

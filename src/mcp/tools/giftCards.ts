@@ -36,6 +36,7 @@ import { formatoPesos } from '@/services/giftCards/giftCardLimits'
 import { MOTIVOS_DE_GERENTE, operationSchema, updateSettingsSchema } from '@/schemas/dashboard/giftCard.schema'
 import { MENSAJE_CONFIRMAR_NO_DEVUELTO } from '@/schemas/common/giftCard.common.schema'
 import { getVenueTimezone } from '@/services/dashboard/commission/commission-utils'
+import { findLiveTerminalCharge } from '@/services/shared/orderCancelGuard'
 import { formatInVenueTimezone } from '@/utils/datetime'
 import prisma from '@/utils/prismaClient'
 import { hoyDeNegocio } from '@/utils/diaDeNegocio'
@@ -468,24 +469,27 @@ export function registerGiftCardTools(server: McpServer, scope: McpScope) {
               data: { operationKey: idempotencyKey, giftCardIds: bloqueadas },
             })
           }
-          // Pagada en dos cobros, con el primero devuelto las tarjetas ya no sirven y todavía falta el otro: decide el dinero.
-          if (bloqueadas.length === 0 && (await dineroConservado(prisma, venueId, orden.id)).lte(0))
+          const repetida = bloqueadas.length === 0
+          const cobroEnLaTerminal = repetida && (await findLiveTerminalCharge(prisma, { venueId, orderId: orden.id }))
+          // Decide el dinero, no las tarjetas: con el primero de dos cobros devuelto ya no sirven y todavía falta el otro.
+          if (repetida && !cobroEnLaTerminal && (await dineroConservado(prisma, venueId, orden.id)).lte(0))
             return text({
               ok: true,
               sale: venta,
               action,
               blockedCards: 0,
               alreadyCancelled: true,
-              note: 'Esta venta ya se canceló y su cobro ya se devolvió: no lo devuelvas otra vez. Esta llamada no cambió nada.',
+              note: 'Esta venta ya se canceló y la devolución de todo lo cobrado ya está registrada: no registres otra. Si fue en efectivo, comprueba que ya se le dio al cliente. Esta llamada no cambió nada.',
             })
           return text({
             ok: true,
             sale: venta,
             action,
             blockedCards: bloqueadas.length,
-            ...(bloqueadas.length === 0 ? { note: 'La cancelación ya estaba en curso: esta llamada no cambió nada.' } : {}),
-            nextStep:
-              'Devuelve el cobro de esa venta (issue_refund si fue en efectivo, refund_card_on_terminal si fue con tarjeta). Si al final no se devuelve, libera la cancelación.',
+            ...(repetida ? { note: 'La cancelación ya estaba en curso: esta llamada no cambió nada.' } : {}),
+            nextStep: cobroEnLaTerminal
+              ? 'Esa venta tiene un cobro con tarjeta que la terminal dejó sin registrar: revisa primero cómo terminó y devuelve sólo lo que falte.'
+              : 'Devuelve el cobro de esa venta (issue_refund si fue en efectivo, refund_card_on_terminal si fue con tarjeta). Si ya la mandaste a la terminal, revisa ahí primero si se devolvió. Si al final no se devuelve, libera la cancelación.',
           })
         }
         const { liberadas } = await liberarCancelacionDeVenta(venueId, orden.id, {

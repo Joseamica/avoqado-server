@@ -329,7 +329,12 @@ const VENCIO_SIN_DEVOLVER = () =>
     code: 'CONFIRMATION_EXPIRED',
     error: 'Esta confirmación ya venció y no hay ninguna devolución registrada con ella: pide otra vista previa.',
   })
-const YA_ESTABA_DEVUELTO = { alreadyRecorded: true, message: 'Esta devolución ya estaba registrada: no entregues el dinero otra vez.' }
+/** Consta que se registró, no que los billetes ya se entregaron (Codex r2 #5). */
+const YA_ESTABA_DEVUELTO = {
+  alreadyRecorded: true,
+  message:
+    'Esta devolución ya estaba registrada: no la registres otra vez. Si fue en efectivo, comprueba que ya se le dio al cliente; si todavía no se entrega, entrégalo una sola vez.',
+}
 
 export function registerPaymentTools(server: McpServer, scope: McpScope) {
   const guard = createGuard(scope)

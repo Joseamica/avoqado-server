@@ -66,7 +66,7 @@ describe('create_product (write)', () => {
     mockCatFindMany.mockResolvedValueOnce([{ name: 'Cortes' }, { name: 'Tintes' }])
     const out = parse(await call(base))
     expect(out.ok).toBe(false)
-    expect(out.error).toMatch(/Cortes, Tintes/)
+    expect(out.error).toMatch(/"Cortes", "Tintes"/)
     expect(mockCreate).not.toHaveBeenCalled()
   })
 

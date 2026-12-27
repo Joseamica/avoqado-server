@@ -44,6 +44,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await c?.close()
   if (!n) return
+  await prisma.terminalPaymentRequest.deleteMany({ where: { venueId: n.venueId } })
   await prisma.creditTransaction.deleteMany({ where: { venueId: n.venueId } })
   await prisma.creditItemBalance.deleteMany({ where: { creditPackPurchase: { venueId: n.venueId } } })
   await prisma.creditPackPurchase.deleteMany({ where: { venueId: n.venueId } })
@@ -117,7 +118,7 @@ describe.each<[string, (v: Venta, llave: string) => Record<string, unknown>]>([
     expect(await masTarde(minutos, confirmar)).toEqual({
       ...hecha,
       alreadyRecorded: true,
-      message: expect.stringContaining('no entregues el dinero otra vez'),
+      message: expect.stringMatching(/ya estaba registrada: no la registres otra vez.*si todavía no se entrega/),
     })
     // El dueño lee la bitácora: la repetición va marcada, para que no parezcan dos devoluciones.
     const anotadas = jest
@@ -148,7 +149,7 @@ describe('cancel_gift_card_sale: repetir la confirmación', () => {
     return vistaPrevia('cancel_gift_card_sale', { saleFolio: orderNumber, action: 'start', idempotencyKey: llave })
   }
 
-  it('cuando el cobro ya se devolvió, lo dice y no manda devolverlo otra vez', async () => {
+  it('con la devolución ya registrada, lo dice y no manda registrar otra; que se haya entregado no le consta (Codex r2 #5)', async () => {
     const venta = await vender()
     const confirmar = await iniciar(venta.orderId, 'llave-regalo-devuelta')
     expect((await confirmar()).nextStep).toContain('Devuelve el cobro')
@@ -160,7 +161,12 @@ describe('cancel_gift_card_sale: repetir la confirmación', () => {
       staffId: n.staffId,
     })
     const repetida = await confirmar()
-    expect(repetida).toMatchObject({ ok: true, blockedCards: 0, alreadyCancelled: true, note: expect.stringContaining('ya se devolvió') })
+    expect(repetida).toMatchObject({
+      ok: true,
+      blockedCards: 0,
+      alreadyCancelled: true,
+      note: expect.stringMatching(/ya está registrada: no registres otra.*comprueba/),
+    })
     expect(repetida.nextStep).toBeUndefined()
   })
 
@@ -176,6 +182,29 @@ describe('cancel_gift_card_sale: repetir la confirmación', () => {
     expect(falta.alreadyCancelled).toBeUndefined()
     await devolver(1, 20000)
     expect(await confirmar()).toMatchObject({ ok: true, alreadyCancelled: true })
+  })
+
+  it('con un cobro de la terminal sin registrar no da nada por devuelto: manda revisarlo (Codex r2 #2)', async () => {
+    const venta = await vender()
+    const confirmar = await iniciar(venta.orderId, 'llave-regalo-terminal')
+    await confirmar()
+    // La terminal lo aprobó y su cobro no llegó; mientras, se cobró en efectivo y eso es lo que se devuelve.
+    await prisma.terminalPaymentRequest.create({
+      data: {
+        requestId: `d6-sin-registrar-${venta.orderId}`,
+        venueId: n.venueId,
+        orderId: venta.orderId,
+        terminalId: 'd6-terminal',
+        amountCents: 50000,
+        status: 'COMPLETED',
+        expiresAt: new Date(),
+      },
+    })
+    await issueRefund({ venueId: n.venueId, paymentId: venta.pagos[0].id, amount: 50000, reason: 'CANCELLED_ORDER', staffId: n.staffId })
+    const repetida = await confirmar()
+    expect(repetida).toMatchObject({ ok: true, nextStep: expect.stringContaining('la terminal') })
+    expect(repetida.nextStep).toContain('sin registrar')
+    expect(repetida.alreadyCancelled).toBeUndefined()
   })
 
   it('mientras falta devolverlo, lo sigue pidiendo', async () => {

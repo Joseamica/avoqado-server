@@ -634,7 +634,7 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
         const cats = await prisma.menuCategory.findMany({ where: { ...where, active: true }, select: { name: true }, take: 30 })
         return text({
           ok: false,
-          error: `No encontré la categoría "${category}". Disponibles: ${cats.map(c => c.name).join(', ') || '(ninguna — créala primero)'}`,
+          error: `No encontré la categoría "${category}". Disponibles: ${cats.map(c => `"${c.name}"`).join(', ') || '(ninguna — créala primero)'}`,
         })
       }
       const finalSku =

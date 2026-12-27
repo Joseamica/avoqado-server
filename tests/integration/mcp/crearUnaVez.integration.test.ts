@@ -287,6 +287,23 @@ describe('cuándo sí se hace otra vez', () => {
     expect(hechas).toEqual([p, p]) // la herramienta nunca ve ese campo
   })
 
+  it('repetir la segunda la reconoce aunque el recibo de la primera ya se haya borrado (Codex r2 #1)', async () => {
+    const { hechas, registrar } = deMentira(vez => (vez === 3 ? text({ ok: false, error: 'No' }) : text({ ok: true, vez })))
+    const llamar = await conectar([registrar])
+    const p = pedido()
+    await llamar('create_product', p)
+    const { lastSeenCreationId } = await llamar('create_product', p)
+    expect(await llamar('create_product', { ...p, lastSeenCreationId })).toEqual({ ok: true, vez: 2 })
+    // La primera cumple su hora: pedirla otra vez borra su recibo, y esta vez se rechaza.
+    await prisma.mcpConfirmationReceipt.update({
+      where: { id: lastSeenCreationId },
+      data: { createdAt: new Date(Date.now() - 61 * 60_000) },
+    })
+    expect(await llamar('create_product', p)).toEqual({ ok: false, error: 'No' })
+    expect(await llamar('create_product', { ...p, lastSeenCreationId })).toMatchObject({ yaSeHizo: true, primeraRespuesta: { vez: 2 } })
+    expect(hechas).toHaveLength(3)
+  })
+
   it('el id de OTRA creación no autoriza nada: es una repetición como cualquiera (Codex r1 #6)', async () => {
     const { hechas, registrar } = deMentira(() => text({ ok: true }))
     const llamar = await conectar([registrar])
@@ -304,6 +321,24 @@ describe('cuándo sí se hace otra vez', () => {
     expect(await asistente('create_discount', args)).toMatchObject({ ok: true })
     expect(await asistente('create_discount', { ...args, confirm: false })).toMatchObject({ yaSeHizo: true })
     expect(await prisma.discount.count({ where: { venueId, name: args.name } })).toBe(1)
+  })
+
+  it('un dato vacío tampoco, ni dentro de los renglones de un traslado (Codex r2 #3)', async () => {
+    const [, sembrar] = CASOS.find(([name]) => name === 'create_inter_venue_transfer')!
+    const { args, cuantas } = await sembrar()
+    const con = (extra: object) => ({ ...args, items: (args.items as object[]).map(i => ({ ...i, ...extra })) })
+    expect(await asistente('create_inter_venue_transfer', args)).toMatchObject({ ok: true })
+    for (const igual of [con({ presentationPrice: null }), con({ destinationArea: '' }), { ...args, notes: '' }])
+      expect(await asistente('create_inter_venue_transfer', igual)).toMatchObject({ yaSeHizo: true })
+    expect(await cuantas()).toBe(1)
+  })
+
+  it.each(['Networking', 'P1234'])('falta la categoría y otra se llama %s: ya creada, sí se hace (Codex r2 #4)', async otra => {
+    await prisma.menuCategory.create({ data: { venueId, name: otra, slug: otra.toLowerCase() } })
+    const args = { venueId, name: unico('Cable'), price: 50, type: 'product', category: unico('Redes') }
+    expect(await asistente('create_product', args)).toMatchObject({ ok: false, error: expect.stringContaining(otra) })
+    await prisma.menuCategory.create({ data: { venueId, name: args.category, slug: args.category.replace(' ', '-') } })
+    expect(await asistente('create_product', args)).toMatchObject({ ok: true })
   })
 
   it('una hora después vuelve a ser un pedido nuevo', async () => {
