@@ -29,6 +29,7 @@ describe('dashboard resetPassword (forgot-password token flow)', () => {
     await resetPassword({ token: 'a-valid-token', newPassword: 'a-brand-new-password' })
 
     expect(guard.cerrarSesionesNuevasPorCambioDeContrasena).toHaveBeenCalledWith('staff_1')
+    expect(prismaMock.staffPasskey.deleteMany).toHaveBeenCalledWith({ where: { staffId: 'staff_1' } })
   })
 
   // REGRESSION — a token nobody could redeem must not close anything.
@@ -38,6 +39,7 @@ describe('dashboard resetPassword (forgot-password token flow)', () => {
     await expect(resetPassword({ token: 'a-valid-token', newPassword: 'a-brand-new-password' })).rejects.toThrow()
 
     expect(guard.cerrarSesionesNuevasPorCambioDeContrasena).not.toHaveBeenCalled()
+    expect(prismaMock.staffPasskey.deleteMany).not.toHaveBeenCalled()
   })
 
   // El link del correo PRUEBA el correo: quien lo abre y fija su contraseña ya no puede quedar

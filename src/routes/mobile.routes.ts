@@ -633,13 +633,13 @@ router.post('/auth/passkey/verify', authMobileController.passkeyVerify)
 
 /**
  * POST /api/v1/mobile/auth/passkey/register/challenge
- * Generate WebAuthn registration options for the authenticated user.
+ * Body: { password: string }. Confirm the current password before starting registration.
  */
 router.post('/auth/passkey/register/challenge', authenticateTokenMiddleware, authMobileController.passkeyRegisterChallenge)
 
 /**
  * POST /api/v1/mobile/auth/passkey/register/verify
- * Verify the attestation and persist the new credential.
+ * Return the challengeKey from registration with the attestation.
  */
 router.post('/auth/passkey/register/verify', authenticateTokenMiddleware, authMobileController.passkeyRegisterVerify)
 

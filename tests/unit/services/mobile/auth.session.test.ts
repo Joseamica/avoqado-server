@@ -93,6 +93,7 @@ beforeEach(() => {
   jest.spyOn(jwtService, 'generateAccessToken').mockReturnValue('access-token')
   jest.spyOn(jwtService, 'generateRefreshToken').mockReturnValue('refresh-token')
   prismaMock.staff.update.mockResolvedValue({})
+  prismaMock.staff.updateMany.mockResolvedValue({ count: 1 })
   prismaMock.venueRolePermission.findMany.mockResolvedValue([])
   prismaMock.venueRoleConfig.findMany.mockResolvedValue([])
   createSessionMock.mockResolvedValue({ id: 'sess-nueva' })
@@ -183,6 +184,12 @@ describe('login por passkey — crea Session BIOMETRIC y emite sid', () => {
     const { challengeKey } = await generatePasskeyChallenge()
     return verifyPasskeyAssertion(CREDENTIAL, challengeKey, undefined, deviceId)
   }
+
+  it('descarta la sesión si la llave dejó de estar registrada mientras se completaba la entrada', async () => {
+    prismaMock.staff.updateMany.mockResolvedValueOnce({ count: 0 })
+    await expect(conUnaAsercionValida(staffFixture())).rejects.toThrow('Passkey no registrado')
+    expect(sessionService.revokeSession).toHaveBeenCalledWith('sess-nueva', 'passkey_revoked')
+  })
 
   it('crea una Session BIOMETRIC y mete su id como sid del token', async () => {
     const r = await conUnaAsercionValida(staffFixture())
