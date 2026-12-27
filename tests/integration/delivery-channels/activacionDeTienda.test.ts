@@ -574,6 +574,23 @@ describe('Activación por tienda: reclamar antes del HTTP, finalizar por CAS (Ta
     // La nueva, si se sincroniza sola, recibe la suya en la siguiente pasada.
     expect((await syncChannelMenu(await link(nueva))).outcome).toBe('PUBLISHED')
     expect(recibieron).toEqual([vieja, nueva])
+
+    // Y el «mándame tu carta» que Uber hizo para la VIEJA, al reintentarse, tampoco toca la nueva: se da por terminado (Codex r7).
+    const eventId = `t18-menu-${vieja}`
+    const pedido = await prisma.deliveryOrderEvent.create({
+      data: {
+        provider: DeliveryProvider.UBER_EATS,
+        externalEventId: eventId,
+        eventType: 'store.menu_refresh_request',
+        payload: { event_id: eventId, event_type: 'store.menu_refresh_request', meta: { user_id: vieja, resource_id: vieja } },
+        channelLinkId: id,
+        venueId: venueA,
+        dedupKey: `UBER_EATS:${eventId}`,
+      },
+    })
+    await processUberEvent(pedido.id)
+    expect(recibieron).toEqual([vieja, nueva])
+    expect((await prisma.deliveryOrderEvent.findUniqueOrThrow({ where: { id: pedido.id } })).status).toBe('PROCESSED')
   })
 
   it('revocación registrada POR TIENDA después de reclamar (el webhook no alcanzó a ver el vínculo) ⇒ la finalización la ve (P1-3)', async () => {
