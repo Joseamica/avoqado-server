@@ -22,6 +22,7 @@ import type { CardMerchantStatus } from '@/services/online-ordering/card/merchan
 import { esVentaCerrada } from '@/services/shared/orderBalance'
 import { EFECTOS_DE_DEVOLUCION, type CreditoAlDevolver, type EfectoDeDevolucion } from '@/services/online-ordering/constants'
 import { quedaDevuelto } from '@/services/online-ordering/card/devuelto'
+import { fraseDeLoQueRegresa, loQueRegresa } from '@/services/online-ordering/loQueRegresa'
 import {
   creditoDeDevolverUnPedido,
   efectoDeDevolverUnPedido,
@@ -103,6 +104,13 @@ const QUE_CIERRA: Partial<Record<EfectoDeDevolucion, string>> = {
 const QUE_PASA_CON_EL_CREDITO: Record<CreditoAlDevolver, string> = {
   REGRESA: 'Lo que pagó con su paquete regresa solo a su paquete.',
   NO_REGRESA: 'Lo que pagó con su paquete NO regresa solo: si se le quiere devolver, se ajusta a mano su saldo en Paquetes de Créditos.',
+}
+/** Por qué se rechaza, como lo lee la persona antes de confirmar. */
+const MOTIVO: Record<z.infer<typeof rejectSchema.shape.body.shape.reason>, string> = {
+  OUT_OF_ITEMS: 'porque se agotó algo de lo que pidió',
+  CLOSED: 'porque el negocio está cerrado',
+  TOO_BUSY: 'porque hay demasiados pedidos',
+  OTHER: 'por otro motivo',
 }
 const AUDIT: Record<Action, string> = {
   ACCEPT: 'ONLINE_ORDER_ACCEPTED_VIA_MCP',
@@ -236,6 +244,7 @@ function lineaDeLaCuenta(o: Pick<InboxOrder, 'cliente' | 'beneficios' | 'benefic
     ...(mas > 0 ? [`y ${mas} más`] : []),
   ].join(' · ')
 }
+const frases = (...f: Array<string | false | null | undefined>) => f.filter(Boolean).join(' ')
 /** Shake al salir (hz:a5bfc2b4:D1): esas horas en la zona del negocio: «a las 09:50», «mañana a las 09:50» o «el 24 dic a las 09:50». */
 async function enHoraDelNegocio(venueId: string, ...horas: string[]): Promise<string[]> {
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
@@ -422,7 +431,8 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
           : null
       const enEspera = esperaLlegada(fila) ? fila : null
       const vencido = !!enEspera?.pickupDeadlineAt && enEspera.pickupDeadlineAt <= new Date()
-      if (enEspera && order.cardStatus === 'CONFIRMING') return text(fallo({ outcome: 'CONFIRMING_PAYMENT' }))
+      // Mientras el banco cobra la tarjeta nada mueve el pedido: no se pide un «sí» que se va a rechazar.
+      if (order.cardStatus === 'CONFIRMING') return text(fallo({ outcome: 'CONFIRMING_PAYMENT' }))
       const niega = (error: string) => text({ ok: false, status: order.status, error })
       if (enEspera && (action === 'READY' || action === 'DELIVERED')) {
         return niega(vencido ? VENCIO_SIN_LLEGADA : TODAVIA_NO_LLEGA)
@@ -502,13 +512,88 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
         return text({ ok: false, code: 'PAYMENT_REQUIRED', error: FOLIO_SIN_PAGAR })
       }
 
+      // hz:39ee10e9:D9: lo que el servicio va a rechazar se dice antes de pedir el «sí».
+      const conDinero = esVentaCerrada(order.paymentStatus) || order.paymentStatus === 'PARTIAL'
+      if ((action === 'REJECT' || action === 'CANCEL') && conDinero) return text(fallo({ outcome: 'HAS_PAYMENTS' }))
+      if (action === 'DELIVERED' && !(tarjeta && !folio) && !!order.paymentStatus && order.paymentStatus !== 'PAID') {
+        return text(fallo({ outcome: 'PAYMENT_REQUIRED' }))
+      }
+      const plazo = action === 'ACCEPT' && !conDinero ? order.acceptDeadlineAt : null
+      const [vence] = plazo ? await enHoraDelNegocio(venueId, plazo) : []
+      if (plazo && new Date(plazo) <= new Date()) {
+        return niega(`Este pedido venció ${vence} sin que nadie lo aceptara. No se aplicó nada.`)
+      }
+
       // M-13: la vista previa dice lo que se le va a avisar al comensal: los minutos al aceptar, el motivo al rechazar.
       // Shake al salir (hz:a5bfc2b4:D1): sin minutos el que se queda esperando su hora y el que ya se devolvió completo.
       const yaSeDevolvio = action === 'ACCEPT' && !!order.refundedAt
       const minutos =
         action === 'ACCEPT' && !sale && !yaSeDevolvio ? (estimatedMinutes ?? (await getSettings(venueId)).defaultPrepMinutes) : null
-      const otro = cayoEnOtro([orderId, minutos])
+      // hz:39ee10e9:D9: lo que se le regresa si el pedido no llega a venderse: sus puntos, su premio, su cupón o los créditos de su paquete.
+      const cuenta = { venueId, orderId }
+      const suyo = action === 'ACCEPT' || action === 'REJECT' || action === 'CANCEL' ? await loQueRegresa(prisma, cuenta) : []
+      const regresa = yaSeDevolvio ? suyo.filter(r => r.esCredito) : suyo
+      const otro = cayoEnOtro([orderId, minutos, order.total, order.paymentStatus, order.card?.status ?? null, regresa])
       if (otro) return otro
+      const quien = order.cliente?.nombre ?? order.customerName
+      const elPedido = `el pedido ${order.orderNumber}${quien ? ` de ${quien}` : ''}`
+      const recupera = fraseDeLoQueRegresa(quien ?? 'Quien lo pidió', regresa)
+      const apartado = tarjeta && order.card?.status === 'AUTHORIZED'
+      const seCobra = action === 'ACCEPT' && apartado && !conDinero
+      const total = formatoPesos(order.total)
+      const cuentaPara = order.cliente ? `la visita y los puntos de ${order.cliente.nombre}, y las existencias` : 'las existencias'
+      /** Cada frase es algo que pasa, o la regla de lo que depende del banco o de la hora. */
+      const alAceptar = (): Array<string | false> => {
+        if (yaSeDevolvio) return [`Aceptar ${elPedido}: ya se devolvió completo, así que queda como «Devuelto» y no se prepara.`, recupera]
+        if (sale) return [`Aceptar ${elPedido}: ya está pagado y todavía no es su hora, así que espera y sale solo a prepararse ${sale}.`]
+        if (tarjeta && order.paymentStatus === 'PARTIAL')
+          return [`Aceptar ${elPedido}: ya tiene un pago por otro medio, así que no se acepta; sólo se libera lo apartado en su tarjeta.`]
+        if (tarjeta && !conDinero && !apartado)
+          return [`Aceptar ${elPedido}: su tarjeta ya no se puede cobrar, así que el pedido se rechaza y se le avisa.`, recupera]
+        const seVence = !!vence && `Vence ${vence}: si nadie lo acepta antes, se cancela solo.`
+        const prepara = `Aceptar ${elPedido} por ${total}: pasa a preparación y se le avisa que estará listo en unos ${minutos} minutos.`
+        if (seCobra)
+          return [
+            prepara,
+            `Se cobran ${formatoPesos(order.card!.amount)} a la tarjeta que dejó apartada; cuenta para ${cuentaPara}.`,
+            `Si el banco no acepta el cobro, el pedido se rechaza solo y no se le cobra nada${recupera ? `: ${recupera}` : '.'}`,
+            seVence,
+          ]
+        if (conDinero) return [prepara, apartado && 'Ya está pagado: lo apartado en su tarjeta se libera.']
+        const alRecoger = order.total > 0 ? 'Se cobra al recogerlo.' : 'No hay nada que cobrar: queda pagado y cuenta para las existencias.'
+        return [prepara, alRecoger, seVence]
+      }
+      const libera = apartado && 'Lo apartado en su tarjeta se libera: no se le cobra nada.'
+      const loQuePasa = (): Array<string | false | null | undefined> => {
+        switch (action) {
+          case 'ACCEPT':
+            return alAceptar()
+          case 'REJECT':
+            return [
+              `Rechazar ${elPedido} por ${total}, ${MOTIVO[reason!]}: se cancela y se le avisa que no se le cobró nada.`,
+              !!note && `Se guarda tu nota: «${note}».`,
+              libera,
+              recupera,
+            ]
+          case 'CANCEL':
+            return [`Cancelar ${elPedido} por ${total}: su cuenta se cancela y se le avisa.`, libera, recupera]
+          case 'READY':
+            return [`Marcar listo ${elPedido}: se le avisa que ya puede recogerlo.`]
+          case 'DELIVERED':
+            return [`Marcar entregado ${elPedido}: queda cerrado.`]
+          case 'PREPARE_NOW':
+            return [
+              `Preparar ya ${elPedido}: su clase termina ${termina}, pero se manda a preparar en este momento, no ${sale}, y se le avisa.`,
+              !!order.note && `El pedido dice: «${order.note}».`,
+            ]
+          case 'DELIVERED_NO_ARRIVAL':
+            return [
+              `Marcar entregado ${elPedido}: ya se cobraron ${total} a su tarjeta y venció ${vencio} sin que nadie registrara su llegada.`,
+              'Con tu sí queda dicho que se lo llevó, y cuenta para las existencias.',
+              'No mueve dinero, no manda comanda y no se le avisa.',
+            ]
+        }
+      }
       if (!confirm) {
         return text({
           ok: false,
@@ -545,7 +630,7 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
                     ? ' El dinero apartado en su tarjeta se libera: no se le cobra nada.'
                     : ''),
           },
-          mensaje: 'Vuelve a llamar con confirm:true para aplicarlo.',
+          mensaje: frases(...loQuePasa()),
         })
       }
 
@@ -565,13 +650,28 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
                     ? await entregadoSinLlegada({ venueId, orderId, staffId })
                     : await cancelOnlineOrderByStaff({ venueId, orderId, staffId })
 
+      // hz:39ee10e9:D9: lo que ya no está en el pedido es lo que de verdad regresó. Lo hecho, hecho está: si esta lectura falla, no se dice.
+      const queda = regresa.length ? await loQueRegresa(prisma, cuenta).catch(() => null) : []
+      const recupero = fraseDeLoQueRegresa(
+        quien ?? 'Quien lo pidió',
+        queda ? regresa.filter(r => !queda.some(q => q.de === r.de)) : [],
+        'recuperó',
+      )
       // Fase 2: aceptar un pedido con tarjeta que no se pudo cobrar lo deja RECHAZADO (y libera lo apartado): el servicio lo
       // contesta como STALE + REJECTED y aquí se dice con todas sus letras.
       if (action === 'ACCEPT' && tarjeta && result.outcome === 'STALE' && result.status === 'REJECTED') {
         return text({
           ok: false,
           status: result.status,
-          error: 'No se pudo cobrar la tarjeta; el pedido se rechazó y el dinero apartado se liberó.',
+          error: frases('No se pudo cobrar la tarjeta; el pedido se rechazó y el dinero apartado se liberó.', recupero),
+        })
+      }
+      // Venció entre la lectura y el «sí»: el servicio lo cerró, así que «no se aplicó nada» sería falso.
+      if (action === 'ACCEPT' && result.outcome === 'STALE' && result.status === 'EXPIRED') {
+        return text({
+          ok: false,
+          status: result.status,
+          error: frases('El pedido venció antes de aceptarlo: quedó cancelado y no se le cobró nada.', recupero),
         })
       }
       if ((action === 'ACCEPT' || action === 'PREPARE_NOW') && result.outcome === 'PAYMENT_REQUIRED') {
@@ -610,10 +710,26 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
         ok: true,
         status: result.status,
         estimatedReadyAt: result.estimatedReadyAt ?? null,
-        ...(esperaHasta ? { sale: result.sale, mensaje: `Queda esperando: sale solo ${esperaHasta}.` } : {}),
-        ...(result.refundedAt
-          ? { refundedAt: result.refundedAt, mensaje: 'Ese pedido ya se había devuelto: quedó como «Devuelto» y no se prepara.' }
-          : {}),
+        ...(esperaHasta ? { sale: result.sale } : {}),
+        ...(result.refundedAt ? { refundedAt: result.refundedAt } : {}),
+        mensaje: esperaHasta
+          ? `Queda esperando: sale solo ${esperaHasta}.`
+          : result.refundedAt
+            ? frases('Ese pedido ya se había devuelto: quedó como «Devuelto» y no se prepara.', recupero)
+            : frases(
+                action === 'REJECT'
+                  ? `Se rechazó ${elPedido} y se le avisa que no se le cobró nada.`
+                  : action === 'CANCEL'
+                    ? `Se canceló ${elPedido} y se le avisa.`
+                    : action === 'READY'
+                      ? `Quedó listo ${elPedido} y se le avisa que ya puede recogerlo.`
+                      : action === 'DELIVERED' || yaSeEntrego
+                        ? `El pedido ${order.orderNumber}${quien ? ` de ${quien}` : ''} quedó entregado.`
+                        : `Ya se prepara ${elPedido} y se le avisa.`,
+                // Un pedido con tarjeta sólo se acepta cobrándola.
+                seCobra && `Se cobraron ${formatoPesos(order.card!.amount)} a su tarjeta.`,
+                recupero,
+              ),
       })
     },
   )

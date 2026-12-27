@@ -705,23 +705,6 @@
     "expectedClosesAsRefunded=false"
   ],
   "online_order_card_refund_resolve": ["venueId", "orderId", "refundId", "method=CASH", "method=BANK_TRANSFER", "note"],
-  "online_order_respond": [
-    "venueId",
-    "orderId",
-    "action=ACCEPT",
-    "action=REJECT",
-    "action=READY",
-    "action=DELIVERED",
-    "action=CANCEL",
-    "action=PREPARE_NOW",
-    "action=DELIVERED_NO_ARRIVAL",
-    "estimatedMinutes",
-    "reason=OUT_OF_ITEMS",
-    "reason=CLOSED",
-    "reason=TOO_BUSY",
-    "reason=OTHER",
-    "note"
-  ],
   "online_ordering_configure": [
     "venueId",
     "changes.enabled=true",

@@ -908,6 +908,7 @@ describe('un pedido ya pagado que espera la salida de su clase', () => {
         ok: true,
         status: 'ACCEPTED',
         estimatedReadyAt: '2026-12-23T13:30:00.000Z',
+        mensaje: 'Ya se prepara el pedido WABCD de María G. y se le avisa.',
       })
       expect(mockPrepararYa).toHaveBeenCalledWith({ venueId: 'v1', orderId: 'ord1', staffId: 's1' })
       expect(mockAudit).toHaveBeenCalledWith(
@@ -2065,12 +2066,18 @@ describe('Pedir sin caja prendida («al llegar») por el MCP', () => {
           efecto:
             'Ya se cobraron $186.00 con tarjeta y venció el 22 dic a las 14:00 sin que nadie registrara la llegada del cliente. Al confirmar dices que SÍ se lo llevó: queda como entregado y se descuenta del inventario. No manda comanda a la cocina, no mueve dinero y no se le avisa al cliente.',
         },
-        mensaje: 'Vuelve a llamar con confirm:true para aplicarlo.',
+        mensaje:
+          'Marcar entregado el pedido WABCD de María G.: ya se cobraron $186.00 a su tarjeta y venció el 22 dic a las 14:00 sin que nadie registrara su llegada. Con tu sí queda dicho que se lo llevó, y cuenta para las existencias. No mueve dinero, no manda comanda y no se le avisa.',
       })
       expect(mockYaSeEntrego).not.toHaveBeenCalled()
 
       mockYaSeEntrego.mockResolvedValue({ outcome: 'OK', status: 'COMPLETED' })
-      expect(await responde('DELIVERED_NO_ARRIVAL', true)).toEqual({ ok: true, status: 'COMPLETED', estimatedReadyAt: null })
+      expect(await responde('DELIVERED_NO_ARRIVAL', true)).toEqual({
+        ok: true,
+        status: 'COMPLETED',
+        estimatedReadyAt: null,
+        mensaje: 'El pedido WABCD de María G. quedó entregado.',
+      })
       expect(mockYaSeEntrego.mock.calls).toEqual([[{ venueId: 'v1', orderId: 'ord1', staffId: 's1' }]])
       expect(mockDelivered).not.toHaveBeenCalled()
       expect(mockAudit).toHaveBeenCalledTimes(1)
