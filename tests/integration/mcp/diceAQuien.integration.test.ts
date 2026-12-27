@@ -171,7 +171,7 @@ it('set_delivery_channel_product: dice qué producto; si le cambiaron el nombre,
   const rappi = await canal('RAPPI', { productoIds: [otro.id] })
   const pedir = { ...deAqui(), productId: id, linkId: rappi.id, vender: true }
   const vieja = await c.call('set_delivery_channel_product', pedir)
-  expect(vieja.mensaje).toContain('Vas a agregar «Croissant» a la lista de productos de RAPPI.')
+  expect(vieja.mensaje).toContain('«Croissant» quedará dentro de los productos elegidos para RAPPI.')
   await prisma.product.update({ where: { id }, data: { name: 'Cuernito' } })
   expect(await confirmar('set_delivery_channel_product', vieja)).toMatchObject({ ok: false, stale: true })
 
@@ -187,7 +187,9 @@ it('set_delivery_channel_product: dice qué producto; si le cambiaron el nombre,
   await prisma.deliveryChannelLink.update({ where: { id: rappi.id }, data: { config: {} } })
   expect(await confirmar('set_delivery_channel_product', deLista)).toMatchObject({ ok: false, stale: true })
   expect(await configDe(rappi.id)).toEqual({})
-  expect((await c.call('set_delivery_channel_product', quitar)).aviso).toContain('ya no entrarán solos')
+  const deTodo = await c.call('set_delivery_channel_product', quitar)
+  expect(deTodo.mensaje).toContain('«Cuernito» quedará fuera de los productos elegidos para RAPPI.')
+  expect(deTodo.aviso).toContain('ya no entrarán solos')
 })
 
 it('set_delivery_channel_product: dice si el que se agrega, o su categoría, está apagado', async () => {
@@ -255,6 +257,10 @@ it('set_device_menus: dice antes qué aparatos seguirán mostrando todo, y son l
     [vieja.id, expect.objectContaining({ products: expect.any(Number) }), { categories: 1, products: 1 }],
   ])
   expect(ven((await confirmar('set_device_menus', filtra)).updated)).toEqual(ven(filtra.preview))
+  // La caja al día hoy sólo muestra el queso: con un menú vacío pasa a mostrar todo, no «sigue».
+  const vacio = await prisma.menu.create({ data: { ...deAqui(), name: 'Vacío', appliesToDevices: true } })
+  const abre = await c.call('set_device_menus', { ...deAqui(), terminalIds: [nueva.id], menuIds: [vacio.id] })
+  expect(abre.message).toContain('Con esa elección no se esconde nada: ese aparato mostrará todo el catálogo.')
 })
 
 it('set_staff_schedule: dice de quién es, y a esa persona se le guarda', async () => {

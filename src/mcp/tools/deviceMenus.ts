@@ -131,7 +131,7 @@ export function registerDeviceMenuTools(server: McpServer, scope: McpScope) {
         const { everything, filas } = await previewTerminalMenus(venueId, idsAparatos, menus)
         const sinEsconder =
           menus.length > 0 && !filas.some(f => (f.seesAfterUpdate ?? f.sees).products < everything.products)
-            ? ` Con esa elección no se esconde nada: ${filas.length === 1 ? 'ese aparato seguirá' : 'esos aparatos seguirán'} mostrando todo el catálogo.`
+            ? ` Con esa elección no se esconde nada: ${filas.length === 1 ? 'ese aparato mostrará' : 'esos aparatos mostrarán'} todo el catálogo.`
             : ''
         if (!confirm) {
           const de = new Map(filas.map(f => [f.id, f]))
