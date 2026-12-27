@@ -302,6 +302,18 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
         })
       }
 
+      // hz:16b4e757:D3: se perdió la respuesta y repite la MISMA confirmación. Se mira antes de buscar a la clienta: hoy puede haber otra que
+      // se llame igual (hz:39ee10e9:D6).
+      const siYaEstaba = async () => {
+        const hecho = confirm && llave ? await canjeHecho({ venueId_idempotencyKey: { venueId, idempotencyKey: llave } }) : null
+        return (
+          hecho &&
+          text({ ok: true, alreadyRedeemed: true, redeemed: hecho, message: 'Este canje ya estaba hecho: no se descontó otra vez.' })
+        )
+      }
+      const yaEstaba = await siYaEstaba()
+      if (yaEstaba) return yaEstaba
+
       const matches = await prisma.customer.findMany({
         where: {
           active: true,
@@ -366,17 +378,10 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
           creditPackPurchase: { select: { expiresAt: true, daysFromFirstClass: true, creditPack: { select: { name: true } } } },
         },
       })
-      // hz:16b4e757:D3: se perdió la respuesta y repite la MISMA confirmación. Va antes de «ya no hay»: ese canje pudo ser el último crédito
-      // (Codex r6 #5). Y después de leer los saldos: si la gemela terminó mientras se buscaba a la clienta, aquí ya se ve (r7 #3).
-      const hecho = confirm && llave ? await canjeHecho({ venueId_idempotencyKey: { venueId, idempotencyKey: llave } }) : null
-      if (hecho) {
-        return text({
-          ok: true,
-          alreadyRedeemed: true,
-          redeemed: hecho,
-          message: 'Este canje ya estaba hecho: no se descontó otra vez.',
-        })
-      }
+      // Otra vez, antes de «ya no hay»: ese canje pudo ser el último crédito (hz:16b4e757:D3, Codex r6 #5). Y después de leer los saldos: si la
+      // gemela terminó mientras se buscaba a la clienta, aquí ya se ve (r7 #3).
+      const yaQuedo = await siYaEstaba()
+      if (yaQuedo) return yaQuedo
       if (balances.length === 0) {
         if (elVisto) return text({ ok: false, error: 'No encontré el paquete que se vio. Pide otra vista previa.' })
         // El último pudo usarse hace rato, con la respuesta perdida: quién y a qué hora se dice antes de «no tiene» (Codex código r9 #4).

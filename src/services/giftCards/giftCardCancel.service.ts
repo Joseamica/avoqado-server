@@ -235,7 +235,11 @@ export async function alRegistrarReembolsoEnTx(tx: TxConReintento, p: AlRegistra
  * El dinero que la cuenta conserva YA con este reembolso escrito: cobros COMPLETED menos devoluciones COMPLETED, venta Y propina
  * (la propina también es dinero que el negocio guarda). Las devoluciones se guardan negativas (`summarizeRefunds`).
  */
-async function dineroConservado(tx: TxConReintento, venueId: string, orderId: string): Promise<Prisma.Decimal> {
+export async function dineroConservado(
+  tx: Pick<Prisma.TransactionClient, 'payment'>,
+  venueId: string,
+  orderId: string,
+): Promise<Prisma.Decimal> {
   const cobros = await tx.payment.aggregate({
     where: { venueId, orderId, status: 'COMPLETED', OR: [{ type: null }, { type: { not: 'REFUND' } }] },
     _sum: { amount: true, tipAmount: true },
