@@ -30,8 +30,8 @@ afterAll(async () => {
   await prisma.$disconnect()
 })
 
-/** Una falda de $500 (por pieza) y un café de $50 con receta (0.2 kg de café molido), pagados con tarjeta. */
-async function ventaConCafe() {
+/** Una falda de $500 (por pieza) y un café con receta (0.2 kg de café molido), pagados con tarjeta. `otro`: un renglón sin producto. */
+async function ventaConCafe({ cafe: precioCafe = 50, otro = 0, faltaAlCobrar = 0 } = {}) {
   const s = await seedClothingSale({ card: true })
   fixtures.push(s)
   const raw = await prisma.rawMaterial.create({
@@ -54,7 +54,7 @@ async function ventaConCafe() {
       categoryId: s.products[0].categoryId,
       sku: `${s.venueId}-cafe`,
       name: 'Café',
-      price: D(50),
+      price: D(precioCafe),
       trackInventory: true,
       inventoryMethod: 'RECIPE',
     },
@@ -73,14 +73,20 @@ async function ventaConCafe() {
       productId: cafe.id,
       productName: 'Café',
       quantity: 1,
-      unitPrice: 50,
+      unitPrice: precioCafe,
       discountAmount: 0,
       taxAmount: 0,
-      total: 50,
+      total: precioCafe,
     },
   })
-  await prisma.order.update({ where: { id: s.order.id }, data: { subtotal: 550, total: 550, paidAmount: 550 } })
-  await prisma.payment.update({ where: { id: s.payments[0].id }, data: { amount: 550, netAmount: 550 } })
+  if (otro > 0)
+    await prisma.orderItem.create({
+      data: { orderId: s.order.id, productName: 'Otro', quantity: 1, unitPrice: otro, discountAmount: 0, taxAmount: 0, total: otro },
+    })
+  const total = D(500).plus(precioCafe).plus(otro)
+  const cobrado = total.minus(faltaAlCobrar)
+  await prisma.order.update({ where: { id: s.order.id }, data: { subtotal: total, total, paidAmount: cobrado } })
+  await prisma.payment.update({ where: { id: s.payments[0].id }, data: { amount: cobrado, netAmount: cobrado } })
   const cafeMolido = async () => (await prisma.rawMaterial.findUniqueOrThrow({ where: { id: raw.id } })).currentStock.toString()
   const faldas = async () => Number((await prisma.inventory.findUniqueOrThrow({ where: { productId: s.products[0].id } })).currentStock)
   return { s, raw, renglonCafe, cafeMolido, faldas }
@@ -146,6 +152,18 @@ describe('Cambio que deja la venta toda devuelta con un platillo de receta (hz:7
     expect(exchange.status).toBe('COMPLETED')
     expect(await faldas()).toBe(antes + 1)
     expect(await cafeMolido()).toBe('10')
+  })
+
+  // hz:f90179f7:D1: la venta se cobró con un centavo de menos, así que todo lo devuelto también suma un centavo de menos.
+  it.each([
+    ['el café de $50 regresa aunque falte ese centavo', { cafe: 50, otro: 0 }, 4999, '10.2'],
+    ['lo que cuesta un centavo NO regresa: puede ser justo lo que el cliente se quedó', { cafe: 0.01, otro: 50 }, 5000, '10'],
+  ])('venta cobrada con un centavo de menos, devolución por importe y Cambio: %s', async (_caso, precios, devueltoAntes, quedaDeCafe) => {
+    const { s, cafeMolido } = await ventaConCafe({ ...precios, faltaAlCobrar: 0.01 })
+    await devolucionDeLaTerminal(s, devueltoAntes)
+    const { exchange } = await createExchange(s.input())
+    expect(exchange.status).toBe('COMPLETED')
+    expect(await cafeMolido()).toBe(quedaDeCafe)
   })
 
   it('la terminal que deja la venta toda devuelta regresa el café con su motivo en español (hz:79185340:D4)', async () => {

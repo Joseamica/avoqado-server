@@ -503,6 +503,22 @@ describe('Serial virtual (multi-merchant) — el gate acepta terminal O merchant
     )
   })
 
+  // hz:f90179f7:D1: el reintento, la alerta de las 24 h y los casos de dinero buscan `blumon-tpv-…`; con el identificador vacío, el
+  // aviso que no encontraba su venta se quedaba esperando sin que nadie se enterara.
+  it('un aviso que sólo trae código de autorización también lleva identificador, uno distinto cada vez', async () => {
+    mockedTerminalFindUnique.mockResolvedValue(null)
+    mockedMerchantFindFirst.mockResolvedValue({ id: 'merchant_goia' })
+    mockedVenueConfigFindMany.mockResolvedValue([{ venueId: 'venue_berthe' }])
+
+    mockedEventLogCreate.mockClear()
+    await processBlumonPaymentWebhook({ ...webhookSerialVirtual, operationNumber: undefined })
+    await processBlumonPaymentWebhook({ ...webhookSerialVirtual, operationNumber: undefined })
+
+    const ids = mockedEventLogCreate.mock.calls.map(([args]: any) => args.data.eventId)
+    expect(ids).toEqual([expect.stringMatching(/^blumon-tpv-sin-folio-/), expect.stringMatching(/^blumon-tpv-sin-folio-/)])
+    expect(ids[0]).not.toBe(ids[1])
+  })
+
   it('un serial ajeno (ni Terminal ni MerchantAccount) SÍ sigue siendo UNKNOWN_TERMINAL', async () => {
     mockedTerminalFindUnique.mockResolvedValue(null)
     mockedMerchantFindFirst.mockResolvedValue(null) // de otro integrador

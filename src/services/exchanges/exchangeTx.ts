@@ -22,7 +22,7 @@ import {
 } from '../dashboard/refund.dashboard.service'
 import type { AbonarSaldoAFavor, RefundMoneySemantics } from '../dashboard/refund.dashboard.service'
 import { writeRefundInTx } from '../shared/writeRefundInTx'
-import { anotarRegresoEnTx, enElAlmacen, faltaPorReponerEnTx, quedaTodaDevueltaEnTx } from '../inventory/reponerLoQueFalta'
+import { anotarRegresoEnTx, comoQuedaDevueltaEnTx, enElAlmacen, faltaPorReponerEnTx } from '../inventory/reponerLoQueFalta'
 import type { AbonoEnTx, AbonoEnTxContexto, AbonoEnTxEntrada } from '../mobile/order.mobile.service'
 import type { TenderSemanticsPayment } from '../shared/tenderSemantics'
 import { paymentCountsAsDrawerCash } from '../shared/tenderSemantics'
@@ -1043,8 +1043,11 @@ export async function finishExchangeInTx(tx: TxConReintento, prepared: PreparedE
     if (resueltas - vuelve > 0) noReponer.push({ orderItemId, productId: f.productId, cantidad: resueltas - vuelve })
   }
   const estaVezPesos = p.refundRows.reduce((sum, r) => sum + r.cents, 0) / 100
-  if (await quedaTodaDevueltaEnTx(tx, venueId, p.sale.order.id, estaVezPesos, { esCambio: true }))
+  const queda = await comoQuedaDevueltaEnTx(tx, venueId, p.sale.order.id, estaVezPesos)
+  if (queda !== 'NO')
     for (const f of falta.values()) {
+      // El centavo que falta puede ser justo esta pieza, que el cliente se quedó (hz:f90179f7:D1).
+      if (queda === 'FALTA_UN_CENTAVO' && f.centavosPorPieza === 1) continue
       const resto = f.falta - (resueltasAqui.get(f.orderItemId) ?? 0)
       if (resto <= 0) continue
       const ya = reponer.get(f.orderItemId)

@@ -4,7 +4,7 @@
  * completa, devolver un centavo menos es una devolución parcial y no regresa inventario ni quita el premio del referido.
  */
 import { prismaMock } from '../../../__helpers__/setup'
-import { quedaTodaDevueltaEnTx } from '@/services/inventory/reponerLoQueFalta'
+import { comoQuedaDevueltaEnTx, quedaTodaDevueltaEnTx } from '@/services/inventory/reponerLoQueFalta'
 import { isOrderFullyReversed } from '@/services/referrals/referralReversalPolicy.service'
 
 const mock = prismaMock as any
@@ -110,12 +110,13 @@ describe('cuentas con un abono devuelto que se volvió a deber', () => {
   })
 })
 
-// En un «Cambio» el cliente entrega piezas concretas: sin devoluciones antes, el centavo que falta puede ser otra pieza que se quedó.
+// En un «Cambio» el cliente entrega piezas concretas: el centavo que falta puede ser otra pieza que se quedó, y quien repone lo tiene que saber.
 it.each([
-  { cobrado: 150.01, devoluciones: [150.01], estaVez: 150.01, regresa: false },
-  { cobrado: 150.02, devoluciones: [150.02], estaVez: 150.02, regresa: true },
-  { cobrado: 150.01, devoluciones: [50, 100.01], estaVez: 100.01, regresa: true },
-])('«Cambio» de una venta de $150.02: %j', async ({ cobrado, devoluciones, estaVez, regresa }) => {
+  { cobrado: 150.01, devoluciones: [150.01], estaVez: 150.01, queda: 'FALTA_UN_CENTAVO' },
+  { cobrado: 150.02, devoluciones: [150.02], estaVez: 150.02, queda: 'TODA' },
+  { cobrado: 150.01, devoluciones: [50, 100.01], estaVez: 100.01, queda: 'FALTA_UN_CENTAVO' },
+  { cobrado: 150.02, devoluciones: [50, 100.01], estaVez: 100.01, queda: 'NO' },
+])('cómo queda una venta de $150.02: %j', async ({ cobrado, devoluciones, estaVez, queda }) => {
   venta(150.02, cobrado, devoluciones)
-  await expect(quedaTodaDevueltaEnTx(mock, 'venue-1', 'order-1', estaVez, { esCambio: true })).resolves.toBe(regresa)
+  await expect(comoQuedaDevueltaEnTx(mock, 'venue-1', 'order-1', estaVez)).resolves.toBe(queda)
 })

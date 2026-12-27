@@ -1213,6 +1213,37 @@ describe('reconcileAngelPayWebhookForPayment — guardas de coexistencia (2026-0
     )
   })
 
+  it('con un centavo distinto Y otra afiliación, quedan las dos cosas: la diferencia y el aviso de la afiliación (hz:f90179f7:D1)', async () => {
+    mockedMerchantAccountFindUnique.mockResolvedValue({ provider: { code: 'ANGELPAY' } })
+    mockedProviderEventLogFindMany.mockResolvedValue([
+      {
+        id: 'evt_mm1c',
+        payload: {
+          event_type: 'send_transaction',
+          _avoqado: { receivedByMerchantAccountId: 'ma_receptor' },
+          payload: { amount: '000000010001', integratorReference: 'idem-guard', transactionId: '260727999999' },
+        },
+      },
+    ])
+
+    await reconcileAngelPayWebhookForPayment({ ...basePayment, merchantAccountId: 'ma_registrado' })
+
+    expect(estampa('pay_guard_1').angelpayDiscrepancy).toEqual(
+      expect.objectContaining({
+        webhookAmount: 100.01,
+        recordedAmount: 100,
+        merchantMismatch: true,
+        receivedByMerchantAccountId: 'ma_receptor',
+        recordedMerchantAccountId: 'ma_registrado',
+      }),
+    )
+    expect(mockedActivityLogCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ action: 'ANGELPAY_MERCHANT_MISMATCH', entityId: 'pay_guard_1' }),
+      }),
+    )
+  })
+
   it('regresión: mismo comercio receptor y registrado → PROCESSED limpio, sin flag ni ActivityLog', async () => {
     mockedMerchantAccountFindUnique.mockResolvedValue({ provider: { code: 'ANGELPAY' } })
     mockedProviderEventLogFindMany.mockResolvedValue([

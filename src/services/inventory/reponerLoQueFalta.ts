@@ -28,6 +28,8 @@ interface RenglonQueSeRepone {
   quantity: number
   /** Vendido por peso: UN renglón de cantidad 1 con sus kilos en `weightQuantity`; se devuelve entero o no se devuelve. */
   esPesada: boolean
+  /** Lo que costó cada pieza (la pesada entera), en centavos. */
+  centavosPorPieza: number
 }
 
 /**
@@ -53,6 +55,7 @@ export async function renglonesQueSeReponen(
         productId: true,
         quantity: true,
         weightQuantity: true,
+        total: true,
         areaTicketLineId: true,
         releasedAreaTicketLineId: true,
         areaTicketLine: { select: { areaTicket: { select: { orderId: true } } } },
@@ -81,7 +84,13 @@ export async function renglonesQueSeReponen(
       // El posting propio también acredita una deducción PENDIENTE: su reposición la compensa cuando se recupere.
       if (esValeRevendido(item) || (item.areaTicketLineId && !item.areaTicketLine?.areaTicket.orderId && !deductionIds.has(item.id)))
         continue
-      result.push({ orderItemId: item.id, productId: item.productId, quantity, esPesada: item.weightQuantity != null })
+      result.push({
+        orderItemId: item.id,
+        productId: item.productId,
+        quantity,
+        esPesada: item.weightQuantity != null,
+        centavosPorPieza: Math.round((Number(item.total) * 100) / item.quantity),
+      })
     }
     cursor = page.length === 100 ? page[page.length - 1].id : undefined
   } while (cursor)
@@ -94,6 +103,7 @@ export interface Falta {
   /** En la unidad del almacén: kilos de una pesada, piezas de lo demás. */
   falta: number
   esPesada: boolean
+  centavosPorPieza: number
 }
 
 /** Las piezas que pide devolver el panel, el POS o el Cambio, en la unidad del almacén y topadas por lo que falta: «1» de una pesada son
@@ -138,27 +148,28 @@ export async function faltaPorReponerEnTx(db: Db, venueId: string, orderId: stri
   if (!resuelto) return falta
   for (const r of renglones) {
     const queda = Math.max(0, r.quantity - (resuelto.get(r.orderItemId) ?? 0))
-    if (queda > 0) falta.set(r.orderItemId, { orderItemId: r.orderItemId, productId: r.productId, falta: queda, esPesada: r.esPesada })
+    if (queda <= 0) continue
+    const { orderItemId, productId, esPesada, centavosPorPieza } = r
+    falta.set(orderItemId, { orderItemId, productId, falta: queda, esPesada, centavosPorPieza })
   }
   return falta
 }
 
+/** `FALTA_UN_CENTAVO`: toda devuelta, menos el centavo que tampoco se cobró. */
+export type ComoQuedaDevuelta = 'NO' | 'TODA' | 'FALTA_UN_CENTAVO'
+
 /**
  * ¿Con esta devolución la venta queda toda devuelta? La misma suma de siempre (`crossedFullRefundThreshold` de la terminal), leída
  * dentro de la transacción y bajo el candado de la orden: lo devuelto de VENTA contra la mercancía (total sin propina).
- *
- * `esCambio`: el cliente entrega piezas concretas. Si antes de este cambio no se había devuelto nada, el centavo que falta no se perdona:
- * puede ser el precio de otra pieza que se quedó.
  */
-export async function quedaTodaDevueltaEnTx(
+export async function comoQuedaDevueltaEnTx(
   db: Pick<Prisma.TransactionClient, 'order' | 'payment'>,
   venueId: string,
   orderId: string,
   estaVezPesos: number,
-  opciones: { esCambio?: boolean } = {},
-): Promise<boolean> {
+): Promise<ComoQuedaDevuelta> {
   const orden = await db.order.findUnique({ where: { id: orderId }, select: { venueId: true, total: true, tipAmount: true } })
-  if (!orden || orden.venueId !== venueId) return false
+  if (!orden || orden.venueId !== venueId) return 'NO'
   // Misma lectura que hacía la terminal (venta de cada devolución COMPLETED), acotada: una venta no tiene mil devoluciones.
   const devoluciones = await db.payment.findMany({
     where: { venueId, orderId, type: 'REFUND', status: 'COMPLETED' },
@@ -167,16 +178,18 @@ export async function quedaTodaDevueltaEnTx(
   })
   if (devoluciones.length > TOPE) {
     logger.error('Venta con demasiadas devoluciones: no se repone el inventario de la devolución completa', { venueId, orderId })
-    return false
+    return 'NO'
   }
   const mercancia = Math.max(0, Number(orden.total) - Number(orden.tipAmount ?? 0))
-  if (diferenciaEnCentavos(mercancia, 0) <= 0) return false
+  if (diferenciaEnCentavos(mercancia, 0) <= 0) return 'NO'
   const { devuelto, reabierto } = sumarDevuelto(devoluciones)
-  const antes = devuelto - estaVezPesos
-  if (opciones.esCambio && diferenciaEnCentavos(antes, 0) <= 0 && diferenciaEnCentavos(mercancia, devuelto) > 0) return false
   const cubre = (importe: number) => devolucionCubreLaVenta(db, { venueId, orderId, mercancia, devuelto: importe, reabierto })
-  return (await cubre(devuelto)) && !(await cubre(antes))
+  if (!(await cubre(devuelto)) || (await cubre(devuelto - estaVezPesos))) return 'NO'
+  return diferenciaEnCentavos(mercancia, devuelto) > 0 ? 'FALTA_UN_CENTAVO' : 'TODA'
 }
+
+export const quedaTodaDevueltaEnTx = async (...args: Parameters<typeof comoQuedaDevueltaEnTx>): Promise<boolean> =>
+  (await comoQuedaDevueltaEnTx(...args)) !== 'NO'
 
 export interface Regreso {
   postingId: string | null

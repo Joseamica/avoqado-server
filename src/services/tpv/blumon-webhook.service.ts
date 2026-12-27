@@ -16,6 +16,7 @@
  * - Detect discrepancies for investigation
  */
 
+import { randomUUID } from 'crypto'
 import { parcharProcessorData } from '../shared/parcheDeProcessorData'
 import prisma from '../../utils/prismaClient'
 import { Prisma, ProviderType, EventStatus, VenueStatus } from '@prisma/client'
@@ -538,7 +539,9 @@ export async function processBlumonPaymentWebhook(payload: BlumonWebhookPayload)
       event = await prisma.providerEventLog.create({
         data: {
           provider: ProviderType.PAYMENT_PROCESSOR,
-          eventId: eventIdString,
+          // Without operation number nor reference there is nothing to dedup by, but the row still needs OUR prefix: the 24 h retry, its
+          // ORPHANED alert and the money cases all select by it, so a NULL id waited forever unseen (hz:f90179f7:D1).
+          eventId: eventIdString ?? `blumon-tpv-sin-folio-${randomUUID()}`,
           type: payload.operationType ?? 'VENTA',
           payload: payload as unknown as Prisma.InputJsonValue,
           venueId: scopeVenueId,
