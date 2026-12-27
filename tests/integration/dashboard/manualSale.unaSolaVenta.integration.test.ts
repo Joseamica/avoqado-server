@@ -185,6 +185,28 @@ describe('Subir ventas fuera de TPV — dos peticiones iguales a la vez (D5)', (
     expect(deLaSucursal).toMatchObject({ status: 'DAMAGED', orderItemId: null })
   })
 
+  it('si la marcan dañada cuando la carga ya la revisó, no se vende y la marca no se pierde (hz:3d4be3d8:D4, Codex r2 #2)', async () => {
+    const serial = await nuevaSim()
+    await prisma.serializedItem.create({ data: { venueId, categoryId: categoriaId, serialNumber: serial, createdBy: vendedorId } })
+    const vender = serializedInventoryService.markAsSold.bind(serializedInventoryService)
+    const espia = jest.spyOn(serializedInventoryService, 'markAsSold').mockImplementationOnce(async (...a) => {
+      await serializedInventoryService.markAsDamaged(venueId, serial) // el gerente, por el asistente, en ese momento
+      return vender(...a)
+    })
+    try {
+      expect(await createOneManualSale(orgId, vendedorId, filaDe(serial), OPCIONES)).toEqual({
+        ok: false,
+        error: `«${serial}» está marcado como dañado y no se puede vender. Avísale a tu gerente.`,
+      })
+    } finally {
+      espia.mockRestore()
+    }
+    const { ordenes, cobros, verificaciones } = await ventasDe(serial)
+    expect([ordenes.length, cobros.length, verificaciones.length]).toEqual([0, 0, 0])
+    const deLaSucursal = await prisma.serializedItem.findFirstOrThrow({ where: { venueId, serialNumber: serial } })
+    expect(deLaSucursal).toMatchObject({ status: 'DAMAGED', orderItemId: null })
+  })
+
   it('una ficha de sucursal que se vende MIENTRAS esta carga espera el candado ya no deja vender la SIM (Codex r1, #2)', async () => {
     const serial = await nuevaSim()
     // Otra carga de la misma SIM tiene el candado; mientras esta espera, aparece y se vende una ficha de sucursal.

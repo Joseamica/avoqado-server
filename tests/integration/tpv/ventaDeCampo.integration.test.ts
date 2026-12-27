@@ -716,6 +716,22 @@ describe('un artículo dañado no se vende', () => {
     }
   })
 
+  it('ficha de la organización y dos tiendas con la suya: si otra tienda la marcó dañada, en ésta tampoco se vende (Codex r2 #1)', async () => {
+    await custodia('OFF')
+    const deLaOrg = await nuevaSim(categoriaDeCaja, { venueId: null, organizationId: orgId })
+    const aqui = await nuevaSim(categoriaDeCaja, { serialNumber: deLaOrg.serialNumber })
+    const alla = await nuevaSim(categoriaDeCaja, { venueId: otraSucursalId, serialNumber: deLaOrg.serialNumber })
+    try {
+      await serializedInventoryService.markAsDamaged(otraSucursalId, deLaOrg.serialNumber)
+
+      const res = await pax('serialized-inventory/scan', { serialNumber: deLaOrg.serialNumber })
+      expect(res.status).toBe(409)
+      expect(res.body).toMatchObject({ code: 'ITEM_DAMAGED', message: aviso(deLaOrg.serialNumber) })
+    } finally {
+      await prisma.serializedItem.deleteMany({ where: { id: { in: [deLaOrg.id, aqui.id, alla.id] } } })
+    }
+  })
+
   it('dos tiendas con la misma serie y sin ficha de la organización son artículos distintos: el daño de una no frena a la otra', async () => {
     await custodia('OFF')
     const aqui = await nuevaSim(categoriaDeCaja)
@@ -758,6 +774,33 @@ describe('un artículo dañado no se vende', () => {
     expect(await agregar).toMatchObject({ statusCode: 409, code: 'ITEM_DAMAGED' })
     expect(await prisma.serializedItem.findUniqueOrThrow({ where: { id: sim.id } })).toMatchObject({ status: 'DAMAGED', orderItemId: null })
     expect(await prisma.orderItem.count({ where: { orderId: cuenta.id } })).toBe(1)
+  })
+
+  it('si tras el escaneo aparece la ficha de esta tienda y la marcan dañada, no se vende ésa en lugar de la escaneada (Codex r2 #4)', async () => {
+    await custodia('OFF')
+    const deLaOrg = await nuevaSim(categoriaDeCaja, { venueId: null, organizationId: orgId })
+    const buena = await nuevaSim(categoriaDeCaja)
+    const cuenta = (await pax('serialized-inventory/sell', { serialNumber: buena.serialNumber, price: 50, isPortabilidad: false })).body
+    const escanear = serializedInventoryService.scan.bind(serializedInventoryService)
+    const espia = jest.spyOn(serializedInventoryService, 'scan').mockImplementationOnce(async (...a) => {
+      const visto = await escanear(...a)
+      await nuevaSim(categoriaDeCaja, { serialNumber: deLaOrg.serialNumber })
+      await serializedInventoryService.markAsDamaged(venueId, deLaOrg.serialNumber)
+      return visto
+    })
+    try {
+      await expect(
+        addSerializedItemToOrder(venueId, cuenta.id, { serialNumber: deLaOrg.serialNumber, price: 100 }, cuenta.version, promotorId),
+      ).rejects.toMatchObject({ statusCode: 409, code: 'ITEM_DAMAGED' })
+      expect(await prisma.serializedItem.findFirstOrThrow({ where: { venueId, serialNumber: deLaOrg.serialNumber } })).toMatchObject({
+        status: 'DAMAGED',
+        orderItemId: null,
+      })
+      expect(await prisma.orderItem.count({ where: { orderId: cuenta.id } })).toBe(1)
+    } finally {
+      espia.mockRestore()
+      await prisma.serializedItem.deleteMany({ where: { serialNumber: deLaOrg.serialNumber } })
+    }
   })
 
   it('no entra a una cuenta abierta, y la cuenta no cambia', async () => {

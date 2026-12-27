@@ -5417,8 +5417,6 @@ export async function addSerializedItemToOrder(
 
       if (scanResult.found && scanResult.item) {
         // The scan is only a preflight: reread membership and status after acquiring Order.
-        // Its row is locked too: `markAsSold` below would otherwise overwrite a DAMAGED saved after this read (hz:3d4be3d8:D4).
-        await tx.$queryRaw`SELECT id FROM "SerializedItem" WHERE id = ${scanResult.item.id} FOR UPDATE`
         const venue = await tx.venue.findUnique({ where: { id: venueId }, select: { organizationId: true } })
         serializedItemWithCategory = await tx.serializedItem.findFirst({
           where: {

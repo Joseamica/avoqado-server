@@ -58,22 +58,25 @@ export function articuloDanado(serialNumber: string): ConflictError {
 }
 
 /**
- * Una misma serie puede tener dos fichas: la de la organización y la que crea la carga de existencias de una sucursal. Se vende una, pero
- * el daño pudo quedar en la otra (`markAsDamaged` marca la de la sucursal; las perdidas se marcaron por script en la de la organización):
- * quien vende pregunta por las dos (hz:3d4be3d8:D4). Dos sucursales sin ficha de la organización son artículos distintos.
+ * Una misma serie puede tener varias fichas: la de la organización y la que crea la carga de existencias de cada sucursal. Se vende una,
+ * pero el daño pudo quedar en otra (`markAsDamaged` marca la de la sucursal; las perdidas se marcaron por script en la de la organización):
+ * quien vende pregunta por todas (hz:3d4be3d8:D4). Sin ficha de la organización, las de dos sucursales son artículos distintos.
  */
 export async function danadoEnSuOtraFicha(
   client: Prisma.TransactionClient,
   { venueId, organizationId, serialNumber }: Pick<SerializedItem, 'venueId' | 'organizationId' | 'serialNumber'>,
 ): Promise<boolean> {
+  const mismaSerie = { serialNumber: { in: [...new Set([serialNumber, serialNumber.toUpperCase(), serialNumber.toLowerCase()])] } }
+  if (venueId) {
+    const deLaOrganizacion = await client.serializedItem.findFirst({
+      where: { ...mismaSerie, venueId: null, organization: { venues: { some: { id: venueId } } } },
+      select: { organizationId: true },
+    })
+    if (!deLaOrganizacion) return false
+    organizationId = deLaOrganizacion.organizationId
+  }
   const danadas = await client.serializedItem.count({
-    where: {
-      status: 'DAMAGED',
-      serialNumber: { in: [...new Set([serialNumber, serialNumber.toUpperCase(), serialNumber.toLowerCase()])] },
-      ...(venueId
-        ? { venueId: null, organization: { venues: { some: { id: venueId } } } }
-        : { venue: { organizationId: organizationId! } }),
-    },
+    where: { ...mismaSerie, status: 'DAMAGED', OR: [{ organizationId }, { venue: { organizationId: organizationId! } }] },
   })
   return danadas > 0
 }
@@ -382,18 +385,22 @@ export class SerializedInventoryService {
 
     // 3. Update — include sellingVenueId for org-level items
     const isOrgLevel = !item.venueId
-    const updated = await client.serializedItem.update({
-      where: { id: item.id },
-      data: {
-        status: 'SOLD',
-        custodyState: 'SOLD', // anti-drift mirror
-        soldAt: opts?.soldAt ?? new Date(),
-        orderItemId,
-        ...(isOrgLevel ? { sellingVenueId: venueId } : {}),
-      },
-    })
+    const data = {
+      status: 'SOLD' as const,
+      custodyState: 'SOLD' as const, // anti-drift mirror
+      soldAt: opts?.soldAt ?? new Date(),
+      orderItemId,
+      ...(isOrgLevel ? { sellingVenueId: venueId } : {}),
+    }
+    // Dentro de una transacción la venta todavía se puede deshacer: si alguien marcó dañada esta ficha después del escaneo, se rechaza en
+    // vez de pisar la marca. Sin ella (después del cobro) se termina de marcar: el dinero ya entró (hz:3d4be3d8:D4).
+    if (tx) {
+      const { count } = await tx.serializedItem.updateMany({ where: { id: item.id, status: { not: 'DAMAGED' } }, data })
+      if (!count) throw articuloDanado(item.serialNumber)
+      return { item: { ...item, ...data }, deprecationWarning }
+    }
 
-    return { item: updated, deprecationWarning }
+    return { item: await client.serializedItem.update({ where: { id: item.id }, data }), deprecationWarning }
   }
 
   /**

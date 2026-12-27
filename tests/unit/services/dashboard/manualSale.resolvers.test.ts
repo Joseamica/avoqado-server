@@ -95,7 +95,11 @@ describe('resolveIccid', () => {
       error: 'ICCID marcado como dañado',
     })
     expect(count).toHaveBeenCalledWith({
-      where: { status: 'DAMAGED', serialNumber: { in: ['8952F', '8952f'] }, venue: { organizationId: 'org1' } },
+      where: {
+        status: 'DAMAGED',
+        serialNumber: { in: ['8952F', '8952f'] },
+        OR: [{ organizationId: 'org1' }, { venue: { organizationId: 'org1' } }],
+      },
     })
   })
 
