@@ -100,8 +100,8 @@ type TxResult =
 /** `requireLinkingNumber` = el interruptor del número de vinculación de la organización (`isLinkingNumberEnabledForOrg`). */
 export interface ManualSaleOptions {
   requireLinkingNumber: boolean
-  /** La ficha que se dijo que se vendería. Si al vender es otra (la tienda dio de alta la suya entretanto), no se registra nada. */
-  fichaVista?: string
+  /** Lo que se dijo que se vendería, dónde y por quién. Si al vender es otra cosa (cambió un nombre, un código o la ficha), no se registra. */
+  visto?: { ficha: string; tienda: string; vendedor: string }
 }
 
 interface RowNumbers {
@@ -258,6 +258,8 @@ export async function createOneManualSale(
           const staffResult = await resolveStaffByCode(orgId, row.promoterCode, row.promoterName, tx)
           if (isError(staffResult)) return { ok: false as const, error: staffResult.error }
           const sellerStaffId = staffResult.staff.id
+          // El mismo nombre o código ya es de otra tienda o de otra persona: la venta quedaría donde nadie confirmó.
+          if (opts.visto && (venue.id !== opts.visto.tienda || sellerStaffId !== opts.visto.vendedor)) throw loVistoCambio()
 
           // resolveCategory falls back to the SIM's own categoryId when the sheet's
           // "Tipo de SIM" column is empty (the controller-approved 4th arg).
@@ -347,7 +349,7 @@ export async function createOneManualSale(
             // Backdate the SIM's soldAt to the real sale day (not the upload day).
             soldAt,
           })
-          if (opts.fichaVista && vendido.id !== opts.fichaVista) throw loVistoCambio()
+          if (opts.visto && vendido.id !== opts.visto.ficha) throw loVistoCambio()
 
           // 7. Payment (COMPLETED, pesos 1:1, no processor fees, net == amount).
           //    NOTE: `PaymentSource` has no DASHBOARD_MANUAL value (that lives on

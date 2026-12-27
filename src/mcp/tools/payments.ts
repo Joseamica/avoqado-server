@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
-import { PaymentMethod, PaymentSource, PaymentType, Prisma, TransactionStatus } from '@prisma/client'
+import { type OnlineOrderStatus, PaymentMethod, PaymentSource, PaymentType, Prisma, TransactionStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { parseDbDateRange } from '@/utils/datetime'
@@ -39,7 +39,13 @@ import {
   MENSAJE_CUENTA_ANULADA,
   MENSAJE_VENTA_YA_COBRADA,
 } from '@/services/dashboard/manualPayment.service'
-import { textoDeCuentaAnulada } from '@/services/shared/cuentaCancelada'
+import { FOLIO_CERRADO, textoDeCuentaAnulada } from '@/services/shared/cuentaCancelada'
+import { existenciasQueSalen } from '@/services/inventory/inventoryPosting.service'
+import { nombreEnCocina } from '@/services/kds/nombreEnCocina'
+import { porQueNoSirve } from '@/services/giftCards/giftCardLookup.service'
+import { calculatePointsForAmount } from '@/services/dashboard/loyalty.dashboard.service'
+import { premioDeLaVenta } from '@/services/shared/loyaltyOnPaidOrder'
+import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { paymentCountsAsDrawerCash, TENDER_SEMANTICS_SELECT } from '@/services/shared/tenderSemantics'
 import { devolverConEfectivo, sePuedeEscogerComoDevolver } from '@/services/tpv/terminalRefundTarget'
 import {
@@ -158,8 +164,74 @@ const FORMA_DEL_PAGO: Record<string, string> = {
   other: 'por otro medio',
 }
 type ConNombre = { firstName: string | null; lastName: string | null } | null | undefined
-/** Cómo quedó la cuenta después del pago, y de quién: lo que la vista previa sólo podía decir «hoy» (hz:39ee10e9:D9). */
-async function comoQuedo(venueId: string, orderId: string, quien: (p: ConNombre) => string) {
+/** Cómo le dicen a cada estado del pedido en la bandeja. */
+const ESTADO_DEL_PEDIDO: Record<OnlineOrderStatus, string> = {
+  PENDING_ACCEPTANCE: 'por aceptar',
+  AWAITING_ARRIVAL: 'pagado, en espera de que lleguen por él',
+  ACCEPTED: 'por entregar',
+  READY: 'listo para recoger',
+  COMPLETED: 'entregado',
+  REJECTED: 'rechazado',
+  EXPIRED: 'vencido',
+  CANCELLED_BY_CUSTOMER: 'cancelado',
+  CANCELLED_BY_STAFF: 'cancelado',
+}
+type PedidoDeLaCuenta = {
+  status: OnlineOrderStatus
+  requiresAcceptance: boolean
+  salidaDeReservaId: string | null
+  arrivedAt: Date | null
+}
+/**
+ * A dónde va el pedido en línea de la cuenta con este dinero (`conciliarPedidoEnLinea` y `revivirFolioSaldadoEnTx`); `null`: no lo mueve. El
+ * que nadie tiene que aceptar no cambia con el pago mismo: lo pasa el barrido, en segundos.
+ */
+function aDondeVaElPedido(
+  p: PedidoDeLaCuenta | null | undefined,
+  { anulada, pagada, preparables }: { anulada: boolean; pagada: boolean; preparables: boolean },
+): string | null {
+  if (!p || p.status === 'COMPLETED') return null
+  const cerrado = FOLIO_CERRADO.includes(p.status)
+  if (!pagada) {
+    if (!cerrado) return anulada ? 'Su pedido en línea queda cancelado.' : null
+    return `Su pedido en línea sigue ${ESTADO_DEL_PEDIDO[p.status]}${p.requiresAcceptance ? '' : ' mientras la cuenta deba'}.`
+  }
+  if (p.requiresAcceptance) {
+    if (anulada) return 'Su pedido en línea queda como entregado.'
+    return cerrado ? `Su pedido en línea sigue ${ESTADO_DEL_PEDIDO[p.status]}.` : null
+  }
+  if (!cerrado && (p.status !== 'PENDING_ACCEPTANCE' || p.salidaDeReservaId)) return null
+  const destino = p.salidaDeReservaId && !p.arrivedAt ? 'por aceptar' : preparables ? 'por entregar' : 'entregado'
+  return `En unos segundos, su pedido en línea ${cerrado ? 'vuelve a la bandeja como' : 'pasa a'} «${destino}».`
+}
+
+type Existencia = Awaited<ReturnType<typeof existenciasQueSalen>>[number]
+/** «2 Vela», «los ingredientes de 1 Latte con sus extras», «Queso (0.750 kg)»: juntos los renglones de lo mismo. */
+function comoSalen(existencias: Existencia[]): string[] {
+  const juntas = new Map<string, Existencia>()
+  for (const e of existencias) {
+    const de = [e.producto, e.peso, e.metodo, e.conExtras].join('|')
+    juntas.set(de, { ...e, cantidad: e.cantidad.plus(juntas.get(de)?.cantidad ?? 0) })
+  }
+  return [...juntas.values()].map(e => {
+    const cosa = e.peso ? nombreEnCocina(e.producto, e.cantidad, e.peso) : `${e.cantidad} ${e.producto}`
+    if (!e.metodo) return `los extras de ${cosa}`
+    return `${e.metodo === 'RECIPE' ? 'los ingredientes de ' : ''}${cosa}${e.conExtras ? ' con sus extras' : ''}`
+  })
+}
+
+/** Los puntos y el sello que daría hoy una venta. Sin programa prendido, nada; y no lo crea (`calculatePointsForAmount` a secas, sí). */
+async function loQueGanaHoy(venueId: string, { base, sinSello }: { base: number; sinSello: boolean }) {
+  const programa = await prisma.loyaltyConfig.findUnique({ where: { venueId }, select: { active: true, stampsEnabled: true } })
+  if (!programa || base <= 0 || !(await venueHasFeatureAccess(venueId, 'LOYALTY_PROGRAM'))) return { puntos: 0, sello: false }
+  return { puntos: programa.active ? await calculatePointsForAmount(venueId, base) : 0, sello: programa.stampsEnabled && !sinSello }
+}
+/** Cuántos productos se nombran en el mensaje; todos van en `preview.stock`. */
+const MAX_EXISTENCIAS_EN_EL_MENSAJE = 5
+const cuantos = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`
+
+/** Cómo quedó la cuenta después del pago, de quién, y qué movió de verdad: lo que la vista previa sólo podía decir «hoy» (hz:39ee10e9:D9). */
+async function comoQuedo(venueId: string, orderId: string, quien: (p: ConNombre) => string, esCuenta: boolean) {
   const nombre = { select: { firstName: true, lastName: true } }
   const cuenta = await prisma.order.findFirstOrThrow({
     where: { id: orderId, venueId },
@@ -167,31 +239,53 @@ async function comoQuedo(venueId: string, orderId: string, quien: (p: ConNombre)
       orderNumber: true,
       paymentStatus: true,
       remainingBalance: true,
+      loyaltyEligibleAt: true,
+      loyaltyProcessedAt: true,
       customer: nombre,
       orderCustomers: { where: { isPrimary: true }, select: { customer: nombre }, take: 1 },
-      onlineOrder: { select: { requiresAcceptance: true } },
+      onlineOrder: { select: { status: true, requiresAcceptance: true, salidaDeReservaId: true, arrivedAt: true } },
+      _count: { select: { items: { where: { creditPackId: null } } } },
       items: {
         where: { OR: [{ creditPackId: { not: null } }, { giftCardId: { not: null } }] },
         select: {
           productName: true,
           creditPackId: true,
           creditPackPurchase: { select: { id: true } },
-          giftCard: { select: { status: true } },
+          giftCard: { select: { status: true, balance: true, expiresAt: true } },
         },
       },
     },
   })
   const paid = cuenta.paymentStatus === 'PAID'
   const de = beneficiarioDeLaVenta(cuenta.orderCustomers[0]?.customer, cuenta.customer)
+  const [puntos, sellos, vale, recomendada] = await Promise.all([
+    prisma.loyaltyTransaction.aggregate({ where: { orderId, type: 'EARN' }, _sum: { points: true } }),
+    prisma.stampEvent.aggregate({ where: { venueId, orderId, type: 'EARN' }, _sum: { quantity: true } }),
+    prisma.inventoryPosting.findUnique({
+      where: { venueId_sourceKind_sourceId_effectKind: { venueId, sourceKind: 'ORDER', sourceId: orderId, effectKind: 'SALE' } },
+      select: { status: true },
+    }),
+    prisma.referral.findFirst({
+      where: { qualifyingOrderId: orderId, venueId, status: { not: 'VOID' } },
+      select: { id: true, status: true, referrerCustomer: nombre },
+    }),
+  ])
+  const premio =
+    recomendada?.status === 'QUALIFIED' && (await prisma.referralTierUnlock.count({ where: { unlockedByReferralId: recomendada.id } })) > 0
+  const ganado = [
+    puntos._sum.points && cuantos(puntos._sum.points, 'punto', 'puntos'),
+    sellos._sum.quantity && cuantos(sellos._sum.quantity, 'sello', 'sellos'),
+  ].filter(x => !!x) as string[]
   const paquetes = paid && cuenta.onlineOrder?.requiresAcceptance === false ? cuenta.items.filter(i => i.creditPackId) : []
-  const sobres = paid ? cuenta.items.filter(i => i.giftCard) : []
-  const sinActivar = sobres.filter(i => i.giftCard?.status === 'PENDING').length
-  // Al repetir la confirmación más tarde puede haberse apagado una, o devuelto la venta: se dice como está hoy.
-  const apagadas = sobres.filter(i => i.giftCard?.status !== 'PENDING' && i.giftCard?.status !== 'ACTIVE').length
+  // Al repetir la confirmación más tarde puede haberse apagado una, gastado o devuelto la venta: se dice como está hoy.
+  const sobres = paid ? cuenta.items.flatMap(i => (i.giftCard ? [porQueNoSirve(i.giftCard, new Date())] : [])) : []
+  const sinActivar = sobres.filter(motivo => motivo === 'PENDING').length
+  const noSirven = sobres.filter(motivo => motivo && motivo !== 'PENDING').length
+  const pedido = cuenta.onlineOrder
   return {
     account: { orderNumber: cuenta.orderNumber, paid, remaining: num(cuenta.remainingBalance) },
     message: [
-      `Pago registrado. La cuenta ${cuenta.orderNumber}${de ? ` de ${quien(de)}` : ''} ${paid ? 'quedó pagada' : cuenta.paymentStatus === 'REFUNDED' ? 'hoy está reembolsada' : `todavía debe ${formatoPesos(cuenta.remainingBalance)}`}.`,
+      `Pago registrado. La ${esCuenta ? 'cuenta' : 'venta'} ${cuenta.orderNumber}${de ? ` de ${quien(de)}` : ''} ${paid ? 'quedó pagada' : cuenta.paymentStatus === 'REFUNDED' ? 'hoy está reembolsada' : `todavía debe ${formatoPesos(cuenta.remainingBalance)}`}.`,
       ...paquetes.map(i =>
         i.creditPackPurchase
           ? `Se entregó el paquete «${i.productName}».`
@@ -201,12 +295,30 @@ async function comoQuedo(venueId: string, orderId: string, quien: (p: ConNombre)
         (sinActivar > 1
           ? `${sinActivar} tarjetas de regalo no se activaron: quedaron por revisar.`
           : 'Una tarjeta de regalo no se activó: quedó por revisar.'),
-      apagadas > 0 &&
-        (apagadas > 1 ? `${apagadas} tarjetas de regalo hoy no se pueden usar.` : 'Una tarjeta de regalo hoy no se puede usar.'),
+      noSirven > 0 &&
+        (noSirven > 1 ? `${noSirven} tarjetas de regalo hoy no se pueden usar.` : 'Una tarjeta de regalo hoy no se puede usar.'),
       sobres.length > 0 &&
         !sinActivar &&
-        !apagadas &&
+        !noSirven &&
         (sobres.length > 1 ? 'Las tarjetas de regalo ya se pueden usar.' : 'La tarjeta de regalo ya se puede usar.'),
+      pedido &&
+        (aDondeVaElPedido(pedido, { anulada: false, pagada: paid, preparables: !cuenta.items.length || cuenta._count.items > 0 }) ??
+          `Su pedido en línea está «${ESTADO_DEL_PEDIDO[pedido.status]}».`),
+      ganado.length
+        ? `Ganó ${enLista(ganado)}.`
+        : de &&
+          paid &&
+          cuenta.loyaltyEligibleAt &&
+          !cuenta.loyaltyProcessedAt &&
+          'Su visita y lo que gane se acreditan solos en unos minutos.',
+      vale?.status === 'APPLIED' && 'Las existencias ya se descontaron.',
+      vale?.status === 'PARTIAL_FAILED' && 'Algunas existencias no se pudieron descontar: el sistema lo vuelve a intentar solo.',
+      (vale?.status === 'PENDING' || vale?.status === 'APPLYING') && 'Las existencias se descuentan solas en unos minutos.',
+      paid &&
+        recomendada &&
+        (recomendada.status === 'QUALIFIED'
+          ? `Se cumplió la recomendación de ${quien(recomendada.referrerCustomer)}${premio ? ', que ganó un premio' : ''}.`
+          : `La recomendación de ${quien(recomendada.referrerCustomer)} no se cumplió: quedó pendiente.`),
     ]
       .filter(Boolean)
       .join(' '),
@@ -1665,8 +1777,8 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
                 customer: nombre,
                 orderCustomers: { select: { customerId: true, isPrimary: true, customer: nombre }, orderBy: { addedAt: 'asc' } },
                 // Lo que una cuenta entrega al quedar pagada (`alQuedarPagadaEnTx`).
-                onlineOrder: { select: { requiresAcceptance: true, status: true } },
-                _count: { select: { items: { where: { productId: { not: null } } } } },
+                onlineOrder: { select: { requiresAcceptance: true, status: true, salidaDeReservaId: true, arrivedAt: true } },
+                _count: { select: { items: { where: { creditPackId: null } } } },
                 items: {
                   where: { OR: [{ creditPackId: { not: null } }, { giftCardId: { not: null } }] },
                   select: {
@@ -1686,7 +1798,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         orderId
           ? prisma.referral.findFirst({
               where: { qualifyingOrderId: orderId, venueId, status: 'PENDING' },
-              select: { referrerCustomer: nombre },
+              select: { id: true, referrerCustomer: nombre },
             })
           : null,
       ])
@@ -1702,7 +1814,9 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         confirm &&
         (await prisma.payment.findUnique({ where: { venueId_idempotencyKey: { venueId, idempotencyKey } }, select: { id: true } }))
       if (!yaSeHizo) {
-        const otra = cayoEnOtro([orderId ?? null, duenaId ?? customerId ?? null, visto ?? null])
+        // Con la recomendación que se cumpliría: capturada después de la vista previa, premiaría a alguien sin haberlo dicho.
+        const cumple = (conEste?.isFullyPaid && recomendado?.id) || null
+        const otra = cayoEnOtro([orderId ?? null, duenaId ?? customerId ?? null, visto ?? null, cumple])
         if (otra) return otra
       }
 
@@ -1760,26 +1874,33 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         // Los acompañantes cuentan su visita sólo si la cuenta tiene (o va a tener) un titular (`awardLoyaltyForPaidOrder`).
         const acompanan = titular || (customerId && !duenaId) ? (cuenta?.orderCustomers.filter(c => c.customerId !== duenaId) ?? []) : []
         const deTarjetas = !!cuenta?.items.some(i => i.giftCard)
+        const conVisita = salda && !!queda && !deTarjetas
         const cuentaPara = [
-          ...(!salda || !queda || deTarjetas
-            ? []
-            : !acompanan.length
-              ? [`la visita y los puntos de ${queda}`]
-              : verClientes
-                ? [`la visita de ${enLista(contados([queda, ...acompanan.map(c => quien(c.customer))]))}`, `los puntos de ${queda}`]
-                : [`la visita de ${acompanan.length + 1} clientes`, 'los puntos del cliente titular']),
+          conVisita &&
+            (acompanan.length && !verClientes
+              ? `la visita de ${acompanan.length + 1} clientes`
+              : `la visita de ${enLista(contados([queda, ...acompanan.map(c => quien(c.customer))]))}`),
           'el corte',
           !deTarjetas && 'las comisiones', // vender tarjetas de regalo no comisiona
-          salda && cuenta?._count.items && 'las existencias',
         ].filter(x => !!x) as string[]
-        const pedidoReabierto =
-          !cuenta?.onlineOrder || cuenta.onlineOrder.status === 'COMPLETED'
-            ? ''
-            : !salda
-              ? '; su pedido sigue cancelado mientras deba'
-              : cuenta.onlineOrder.requiresAcceptance
-                ? ' y su pedido queda como entregado'
-                : ' y su pedido vuelve a la lista'
+        // Los puntos, sobre la venta sin propina y con la misma regla que al acreditar; las existencias, con la del vale.
+        const sinPropina = conEste ? conEste.total.minus(conEste.tipAmount).toNumber() : amount
+        const conPaquete = !!cuenta?.items.some(i => i.creditPackId)
+        const [gana, salen] = await Promise.all([
+          conVisita
+            ? loQueGanaHoy(
+                venueId,
+                orderId ? await premioDeLaVenta(venueId, orderId, sinPropina, conPaquete) : { base: sinPropina, sinSello: false },
+              )
+            : { puntos: 0, sello: false },
+          salda && orderId ? existenciasQueSalen(venueId, orderId).then(comoSalen) : [],
+        ])
+        const titularDice = verClientes && queda ? queda[0].toUpperCase() + queda.slice(1) : 'El cliente'
+        const pedidoEnLinea = aDondeVaElPedido(cuenta?.onlineOrder, {
+          anulada: !!anulada,
+          pagada: salda,
+          preparables: !conPaquete || !!cuenta?._count.items,
+        })
 
         // Que este abono la salde ya va en `cayoEnOtro`: con eso, el segundo abono igual no se vería repetido.
         siSeRepite({ en: [orderId ?? null, duenaId ?? customerId ?? null] })
@@ -1801,6 +1922,8 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             ...(reason ? { reason } : {}),
             ...(duenaId && customerId && duenaId !== customerId ? { requestedCustomer: pedido } : {}),
             ...(orderId && mesero ? { requestedServedBy: mesero } : {}),
+            // Las que no caben en el mensaje, completas.
+            ...(salen.length > MAX_EXISTENCIAS_EN_EL_MENSAJE ? { stock: salen } : {}),
           },
           message: [
             `Se registra un pago de ${formatoPesos(amount)}${tipAmount ? ` más ${formatoPesos(tipAmount)} de propina` : ''} ${FORMA_DEL_PAGO[method]}` +
@@ -1814,7 +1937,8 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
               duenaId !== customerId &&
               `Pediste ponerlo a nombre de ${pedido}${pedido === queda && verClientes ? ' (otra ficha con el mismo nombre)' : ''}, pero la cuenta ya es de ${queda} y así se queda.`,
             orderId && mesero && `Pediste anotar que atendió ${mesero}, pero en una cuenta que ya existe eso no cambia.`,
-            anulada && `La cuenta está cancelada: con este pago se reabre${pedidoReabierto}.`,
+            anulada && 'La cuenta está cancelada: con este pago se reabre.',
+            pedidoEnLinea,
             debe &&
               conEste &&
               `Hoy debe ${formatoPesos(debe)}: con este pago ${conEste.isFullyPaid ? 'queda pagada' : `quedarían por pagar ${formatoPesos(conEste.remainingBalance)}`}.`,
@@ -1825,6 +1949,14 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
               recomendado &&
               `También se cumple la recomendación de ${quien(recomendado.referrerCustomer)}, que puede ganar un premio.`,
             `Cuenta para ${enLista(cuentaPara)}.`,
+            gana.puntos
+              ? `${titularDice} gana puntos: hoy serían al menos ${gana.puntos}${gana.sello ? ', y puede ganar un sello' : ''}.`
+              : gana.sello && `${titularDice} puede ganar un sello.`,
+            salen.length &&
+              `Salen de existencias ${enLista([
+                ...salen.slice(0, MAX_EXISTENCIAS_EN_EL_MENSAJE),
+                ...(salen.length > MAX_EXISTENCIAS_EN_EL_MENSAJE ? [`${salen.length - MAX_EXISTENCIAS_EN_EL_MENSAJE} más`] : []),
+              ])}.`,
           ]
             .filter(Boolean)
             .join(' '),
@@ -1869,9 +2001,13 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             orderId: payment.orderId,
           },
           // El pago ya quedó: que falle esta lectura no lo vuelve un error.
-          ...(orderId &&
-            (await comoQuedo(venueId, orderId, quien).catch(err => {
-              logger.warn('[MCP] El pago manual quedó y no se pudo leer su cuenta', { venueId, orderId, error: (err as Error).message })
+          ...(payment.orderId &&
+            (await comoQuedo(venueId, payment.orderId, quien, !!orderId).catch(err => {
+              logger.warn('[MCP] El pago manual quedó y no se pudo leer su cuenta', {
+                venueId,
+                orderId: payment.orderId,
+                error: (err as Error).message,
+              })
               return { message: 'El pago quedó registrado, pero no pude leer cómo quedó la cuenta: búscala para ver su saldo.' }
             }))),
         })

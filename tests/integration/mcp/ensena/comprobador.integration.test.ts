@@ -165,8 +165,60 @@ it('cae cuando al repetir contesta con otro registro, aunque no guarde nada', as
     if (pagos.length === 2) await darPuntos(ana, 50)
     return { pago: { id: pagos.shift() } }
   }
-  await expect(comprobar({ pedir })).rejects.toThrow('pago.id=otro')
+  await expect(comprobar({ pedir, contesta: { ok: true, pago: { id: 'uno' } } })).rejects.toThrow('otro')
 })
+
+describe('cae con lo que contesta al terminar', () => {
+  const diciendo = (respuesta: Record<string, unknown>) => {
+    aplicar = async () => {
+      await darPuntos(ana, 50)
+      return respuesta
+    }
+  }
+  const otraVez = () => prisma.customer.update({ where: { id: ana }, data: { loyaltyPoints: 0 } })
+  it('dice algo que el caso no comprueba, aunque lo tape un comparador', async () => {
+    diciendo({ clienta: 'Beto' })
+    await expect(comprobar()).rejects.toThrow('clienta: "Beto" no está en')
+    await otraVez()
+    await expect(comprobar({ contesta: { ok: true, clienta: expect.any(String) } })).rejects.toThrow('clienta: "Beto" no está en')
+    await otraVez()
+    await comprobar({ contesta: { ok: true, clienta: 'Beto' } })
+  })
+  it('un número o un id que no es de nada guardado', async () => {
+    diciendo({ puntos: 70 })
+    await expect(comprobar({ contesta: { ok: true, puntos: 70 } })).rejects.toThrow('puntos: 70 no es de nada')
+    await otraVez()
+    diciendo({ clientaId: beto })
+    await expect(comprobar()).rejects.toThrow('clientaId')
+    await otraVez()
+    diciendo({ clientaId: ana, puntos: 50, cuando: new Date().toISOString() }) // un id de lo guardado y la hora de ahora sí se callan
+    await comprobar({ contesta: { ok: true, puntos: 50 } })
+  })
+  it('un importe que no es de nada guardado, antes o al terminar', async () => {
+    const message = 'Ana paga $70.00.'
+    diciendo({ message })
+    await expect(comprobar({ contesta: { ok: true, message } })).rejects.toThrow('$70.00 no es de nada')
+    await otraVez()
+    diciendo({})
+    vista = () => ({ message: 'Ana paga $1,250.50.' })
+    const dicho = (deMas: Partial<Caso> = {}) => comprobar({ mensaje: [{ dice: 'Ana paga $1,250.50.', guarda: gana(ana) }], ...deMas })
+    await expect(dicho()).rejects.toThrow('$1,250.50 no es de nada')
+    await otraVez()
+    await dicho({ conocidos: [m.venueId, m.owner, 1250.5] })
+  })
+})
+
+it('espera lo que se escribe tarde, y también lo revisa', async () => {
+  const orderId = await orden(m, { subtotal: 100 })
+  let tarde: NodeJS.Timeout | undefined
+  aplicar = async () => {
+    await darPuntos(ana, 50)
+    tarde ??= setTimeout(() => void prisma.orderCustomer.create({ data: { orderId, customerId: beto } }).then(), 1500)
+  }
+  await expect(comprobar({ llegaDespues: ['OrderCustomer'] })).rejects.toThrow('OrderCustomer.customerId')
+  await prisma.customer.update({ where: { id: ana }, data: { loyaltyPoints: 0 } })
+  await expect(comprobar({ llegaDespues: ['OrderCustomer'] })).rejects.toThrow('Nunca llegó')
+}, 60_000)
 
 describe('cae cuando se calla algo que pasa', () => {
   it('cambia otra columna de la misma fila', async () => {

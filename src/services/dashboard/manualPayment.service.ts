@@ -387,15 +387,8 @@ export async function createManualPayment(
           throw new BadRequestError(`El pago excede el saldo pendiente. Pendiente: ${saldoAntes.remainingBalance.toFixed(2)}`)
         }
 
-        if (input.visto) {
-          // Fuera de la transacción a propósito: su foto (Serializable) es de antes de esperar el candado, y la terminal cambia a las personas
-          // de una cuenta tomándola, sin escribirla, así que aquí adentro no se vería. Con el candado ya nuestro, esto es lo de hoy.
-          const hoy = await prisma.order.findFirst({
-            where: { id: order.id, venueId },
-            select: { status: true, customerId: true, orderCustomers: { select: { customerId: true, isPrimary: true } } },
-          })
-          if (!hoy || loQueAutorizaElPago(hoy, saldoCanonico.isFullyPaid) !== input.visto) throw loVistoCambio()
-        }
+        // Con el candado de la cuenta: quien le cambie personas también la toma y la marca (`leerVentaBajoCandado`), así que `order` es la de hoy.
+        if (input.visto && loQueAutorizaElPago(order, saldoCanonico.isFullyPaid) !== input.visto) throw loVistoCambio()
 
         // La regla común lee las ligas persistidas tras el commit; el respaldo es sólo el cliente heredado de ESTA orden.
         if (saldoCanonico.isFullyPaid) {

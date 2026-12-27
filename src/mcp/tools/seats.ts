@@ -18,7 +18,7 @@ import { getPlanState, type PlanState } from '@/services/dashboard/planState.ser
 import { getPendingInvitationCount } from '@/services/access/seatCap.service'
 import { GRANDFATHER_SELECT, resolveGrandfathered } from '@/services/access/grandfather'
 import prisma from '@/utils/prismaClient'
-import { cayoEnOtro } from '../loQueSeVio'
+import { cayoEnOtro, porQueNo } from '../loQueSeVio'
 import { estadoDelPlan } from '@/services/planesLibres/planQueManda'
 import { quitarTarjeta, YA_SE_HABIA_COBRADO } from '@/services/planesLibres/cobroAlVencer/tarjeta.service'
 import { nombresDeLasObligaciones } from '@/services/planesLibres/obligacionPublica'
@@ -147,7 +147,7 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
           // El nombre de la versión que ella autorizó, como «Tu plan».
           const nombres = await nombresDeLasObligaciones(new Map([[venueId, { ob, manda: estado.manda }]]))
           const cobrado = nombres.get(venueId)?.nombre ?? ob.planId
-          const [{ tope, seQuedan, seVan }, invitaciones] = await Promise.all([
+          const [{ tope, seQuedan, seVan, elegidos, lugares }, invitaciones] = await Promise.all([
             equipoAlPasarAGratis(venueId, null),
             getPendingInvitationCount(venueId),
           ])
@@ -160,9 +160,19 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
               : manda.planId === ob.planId
                 ? null
                 : `Hoy usas el plan ${manda.planName}.`
+          const cuantasInv = (n: number) => `${n} ${n === 1 ? 'invitación' : 'invitaciones'}`
+          // Las que ya no cabrían con el equipo de hoy: se cancelan antes de quitarle el acceso a alguien, y no se reactivan en Equipo.
+          const canceladas = Math.max(0, invitaciones - lugares)
+          const pasaria = [
+            seVan.length && `${seVan.length > 1 ? 'perderían' : 'perdería'} el acceso ${enLista(lista(seVan))}`,
+            canceladas && `se ${canceladas > 1 ? 'cancelarían' : 'cancelaría'} ${cuantasInv(canceladas)}`,
+          ].filter(x => !!x) as string[]
+          const siSobran = elegidos.length
+            ? `Ya habías elegido quién se queda y así sigue${keepStaffVenueIds.length ? ', no con la selección de ahora' : ''}: al terminar ${seQuedan.length > 1 ? 'se quedan' : 'se queda'} ${enLista(lista(seQuedan))}, y quien no esté ahí pierde el acceso, nunca los propietarios.`
+            : `Con este plan no se elige quién se queda${keepStaffVenueIds.length ? ', así que tu selección no se usa' : ''}: si al terminar ya no caben todos, pierden el acceso los que sobren, primero las invitaciones pendientes y luego quien lleve más tiempo sin entrar, nunca los propietarios.`
           const hoySon =
             cuantas(seQuedan.length + seVan.length) +
-            (invitaciones ? ` y ${invitaciones} ${invitaciones === 1 ? 'invitación pendiente' : 'invitaciones pendientes'}` : '')
+            (invitaciones ? ` y ${cuantasInv(invitaciones)} ${invitaciones === 1 ? 'pendiente' : 'pendientes'}` : '')
           return text({
             ok: false,
             requiresConfirmation: true,
@@ -173,9 +183,9 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
               ...(resolveGrandfathered(marca)
                 ? ['Tu equipo no cambia, porque este negocio no tiene tope de usuarios.']
                 : [
-                    `Con este plan no se elige quién se queda${keepStaffVenueIds.length ? ', así que tu selección no se usa' : ''}: si al terminar ya no caben todos, pierden el acceso los que sobren, primero las invitaciones pendientes y luego quien lleve más tiempo sin entrar, nunca los propietarios.`,
-                    `Sin otro plan caben ${tope}: con tu equipo de hoy (${hoySon}) ${seVan.length ? `${seVan.length > 1 ? 'perderían' : 'perdería'} el acceso ${enLista(lista(seVan))}` : 'nadie lo perdería'}.`,
-                    'Nadie se borra: los vuelves a activar en Equipo.',
+                    siSobran,
+                    `Sin otro plan caben ${tope}: con tu equipo de hoy (${hoySon}) ${pasaria.length ? enLista(pasaria) : 'nadie lo perdería'}.`,
+                    `Nadie se borra: los vuelves a activar en Equipo${canceladas ? '; una invitación cancelada se tiene que volver a mandar' : ''}.`,
                   ]),
             ]
               .filter(Boolean)
@@ -262,7 +272,13 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
         })
       }
       try {
-        const planState = await scheduleDowngradeToFree(venueId, keepStaffVenueIds, { reason, comment, staffId: scope.staffId })
+        const planState = await scheduleDowngradeToFree(venueId, keepStaffVenueIds, {
+          reason,
+          comment,
+          staffId: scope.staffId,
+          suscripcion: plan.stripeSubscriptionId,
+          elegidos,
+        })
         await auditMcpWrite(scope, {
           action: 'PLAN_DOWNGRADE_SCHEDULED',
           entity: 'Venue',
@@ -272,7 +288,7 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
         })
         return text({ ok: true, planState })
       } catch (err) {
-        return text({ ok: false, error: (err as Error).message })
+        return text(porQueNo(err))
       }
     },
   )

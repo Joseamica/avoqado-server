@@ -43,6 +43,18 @@ jest.mock('@/services/planesLibres/cobroAlVencer/tarjeta.service', () => ({
   ...jest.requireActual('@/services/planesLibres/cobroAlVencer/tarjeta.service'),
   quitarTarjeta: (...a: unknown[]) => mockQuitarTarjeta(...a),
 }))
+/** Lo que alguien más hace justo después de que la herramienta comprobó lo visto y antes de que el servicio lo guarde. */
+let mockEnEseInstante: (() => Promise<unknown>) | null = null
+jest.mock('@/services/dashboard/seatReconciliation.service', () => {
+  const real = jest.requireActual('@/services/dashboard/seatReconciliation.service')
+  return {
+    ...real,
+    scheduleDowngradeToFree: async (...a: unknown[]) => {
+      await mockEnEseInstante?.()
+      return real.scheduleDowngradeToFree(...a)
+    },
+  }
+})
 jest.mock('@/services/email.service', () => ({ __esModule: true, default: { sendPlanCancellationEmail: jest.fn() } }))
 
 const mundo = mundoDelAsistente('gratis', (s, scope) => registerSeatTools(s, scope))
@@ -74,6 +86,7 @@ beforeEach(async () => {
   await todosDentro()
 })
 afterEach(async () => {
+  mockEnEseInstante = null
   await prisma.invitation.deleteMany({ where: { venueId: mundo.m.venueId } })
 })
 
@@ -102,12 +115,31 @@ const nombre = () => `${/^plan\b/i.test(premium) ? '' : 'plan '}${premium} de ${
 /** Lo que queda en la base es la elección; el plan termina en Stripe, y por eso se revisa lo que se le mandó. */
 const comun = (keepStaffVenueIds: string[]) => ({
   c: mundo.c,
-  conocidos: [mundo.m.venueId, mundo.m.owner],
+  // Lo que cuesta hoy el plan, sin y con IVA: es de la lista de precios, aquí no se guarda.
+  conocidos: [mundo.m.venueId, mundo.m.owner, 1699, 1970.84],
   interno: { 'Venue.pendingSeatReconciliation': 'la elección que ya se dijo, con la hora en que se hizo' },
   pedir: { venueId: mundo.m.venueId, keepStaffVenueIds },
 })
 const EN_STRIPE = '«mandado»: la suscripción se marca para no renovarse'
 const AL_TERMINAR = '«lo que anunció es lo que pasa», abajo'
+
+/** Al terminar contesta cómo quedó el plan, igual que «Tu plan»: sigue siendo el de hoy, y ya no se renueva. */
+const elPlanDespues = () => {
+  const [price, hasta] = [{ base: 1699, gross: 1970.84, currency: 'MXN' }, FIN.toISOString()]
+  return {
+    ok: true,
+    planState: {
+      ...{ hasPlan: true, state: 'canceling', planTier: 'PREMIUM', planName: premium, interval: 'month', price, currentPeriodEnd: hasta },
+      ...{ cancelAtPeriodEnd: true, trialEndsAt: null, suspendedAt: null, gracePeriodEndsAt: null, paymentMethod: null },
+      ...{ stripeSubscriptionId: SUB, grandfathered: false, retentionOfferEligible: true, pauseOfferEligible: false },
+      ...{ trialModality: null, basicPlan: null, basicOffer: null },
+      origin: {
+        ...{ kind: 'CLASSIC', tier: 'PREMIUM', price, interval: 'month', currentPeriodEnd: hasta, cancelAt: hasta, subscriptionId: SUB },
+        ...{ contractId: null, contractRevision: null, paymentIssue: null, discount: null },
+      },
+    },
+  }
+}
 
 /** Termina el plan de verdad y dice quién quedó con acceso. */
 async function terminar(): Promise<string[]> {
@@ -144,7 +176,7 @@ ensena('downgrade_venue_to_free', 'elige quién se queda', ['venueId', 'keepStaf
       leave: ['bea QA'],
     },
   },
-  contesta: { ok: true, planState: { planTier: 'PREMIUM', cancelAtPeriodEnd: true, currentPeriodEnd: FIN.toISOString() } },
+  contesta: elPlanDespues(),
   mandado: { leer: () => mockCancelar.mock.calls, es: [[SUB, true]] },
 }))
 
@@ -180,7 +212,7 @@ ensena(
           comment: 'Está caro',
         },
       },
-      contesta: { ok: true, planState: { cancelAtPeriodEnd: true } },
+      contesta: elPlanDespues(),
       mandado: { leer: () => mockCancelar.mock.calls, es: [[SUB, true, expect.objectContaining({ comment: 'Está caro' })]] },
     }
   },
@@ -293,10 +325,45 @@ describe('con un plan de los nuevos («Tu plan»): la regla y cómo está hoy', 
     await invitar()
     const m = await vista({ obligacion: { sigueHasta: new Date('2027-01-05T06:00:00Z') } })
     expect(m).toMatch(/; lo que ya pagó se respeta: hoy llega hasta el 4 de enero de 2027\. Con este plan no se elige quién se queda: /)
-    const van = m.match(/Sin otro plan caben 2: con tu equipo de hoy \(3 personas y 1 invitación pendiente\) perdería el acceso (\w+ QA)\./)
+    const van = m.match(
+      /Sin otro plan caben 2: con tu equipo de hoy \(3 personas y 1 invitación pendiente\) perdería el acceso (\w+ QA) y se cancelaría 1 invitación\./,
+    )
     // Y al terminar es esa misma persona.
     await prisma.venue.update({ where: { id: mundo.m.venueId }, data: { conContratosNuevos: false } })
     expect(await terminar()).toEqual(['ana QA', 'bea QA', 'owner QA'].filter(p => p !== van![1]))
+  })
+
+  // «Quitar tarjeta» en el panel ya había guardado una elección: vale hasta que se vuelva a pagar, también si ahora lo quita el asistente.
+  it.each([
+    ['sigue vigente: se quedan los de esa elección, no los que entraron más recientemente', 0, ['ana QA', 'owner QA']],
+    ['ya se pagó después de elegir: vuelve a decidir el orden', -1, ['bea QA', 'owner QA']],
+  ])('había elegido quién se queda y %s', async (_caso, pagos, quedan) => {
+    await prisma.staff.update({ where: { id: mundo.m.bea }, data: { lastLoginAt: new Date() } })
+    await prisma.venue.update({
+      where: { id: mundo.m.venueId },
+      data: { pendingSeatReconciliation: { keepStaffVenueIds: [ids.owner, ids.ana], scheduledFor: '', createdAt: '', ligadaA: { pagos } } },
+    })
+    const m = await vista({})
+    expect(m).toContain(
+      pagos === 0
+        ? 'Ya habías elegido quién se queda y así sigue: al terminar se quedan owner QA y ana QA, y quien no esté ahí pierde el acceso, nunca los propietarios.'
+        : 'Con este plan no se elige quién se queda: ',
+    )
+    expect(m).toContain(`con tu equipo de hoy (3 personas) perdería el acceso ${pagos === 0 ? 'bea' : 'ana'} QA.`)
+    await prisma.venue.update({ where: { id: mundo.m.venueId }, data: { conContratosNuevos: false } })
+    expect(await terminar()).toEqual(quedan)
+    await prisma.staff.update({ where: { id: mundo.m.bea }, data: { lastLoginAt: null } })
+  })
+
+  it('cabe el equipo y no la invitación: dice que se cancela y que hay que volver a mandarla', async () => {
+    await prisma.staffVenue.update({ where: { id: ids.bea }, data: { active: false } })
+    await invitar()
+    expect(await vista({})).toMatch(
+      /con tu equipo de hoy \(2 personas y 1 invitación pendiente\) se cancelaría 1 invitación\. Nadie se borra: los vuelves a activar en Equipo; una invitación cancelada se tiene que volver a mandar\.$/,
+    )
+    await prisma.venue.update({ where: { id: mundo.m.venueId }, data: { conContratosNuevos: false } })
+    expect(await terminar()).toEqual(['ana QA', 'owner QA'])
+    expect(await prisma.invitation.count({ where: { venueId: mundo.m.venueId, status: 'REVOKED' } })).toBe(1)
   })
 
   it('hoy caben todos, y otro plan manda encima o ninguno', async () => {
@@ -347,6 +414,29 @@ it('🔴 si cambia el equipo mientras se lee, no se programa nada', async () => 
     },
   })
   expect(mockCancelar).not.toHaveBeenCalled()
+})
+
+it.each([
+  ['reactivan a otra persona: no guarda una selección que se dijo que no se usaba', { bea: true }],
+  ['el negocio ya tiene otra suscripción: no cancela la que nadie vio', { suscripcion: 'sub_otra' }],
+])('🔴 en el instante del sí, %s', async (_caso, cambia) => {
+  await prisma.staffVenue.update({ where: { id: ids.bea }, data: { active: false } })
+  const { id } = await laFila()
+  const vista = await mundo.c.call('downgrade_venue_to_free', { venueId: mundo.m.venueId, keepStaffVenueIds: [ids.owner] })
+  expect(vista.message).toContain('cabe todo tu equipo de hoy (owner QA y ana QA)')
+  mockEnEseInstante = () =>
+    'bea' in cambia
+      ? prisma.staffVenue.update({ where: { id: ids.bea }, data: { active: true } })
+      : prisma.venueFeature.update({ where: { id }, data: { stripeSubscriptionId: cambia.suscripcion } })
+  const contesta = await mundo.c.call('downgrade_venue_to_free', {
+    ...vista.confirmationArguments,
+    confirm: true,
+    confirmationToken: vista.confirmationToken,
+  })
+  await prisma.venueFeature.update({ where: { id }, data: { stripeSubscriptionId: SUB } })
+  expect(contesta).toMatchObject({ ok: false, stale: true })
+  expect(mockCancelar).not.toHaveBeenCalled()
+  expect((await prisma.venue.findUniqueOrThrow({ where: { id: mundo.m.venueId } })).pendingSeatReconciliation).toBeNull()
 })
 
 it('cambia el puesto de alguien y se quedan los mismos: la confirmación sigue sirviendo', async () => {

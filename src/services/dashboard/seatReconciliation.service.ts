@@ -31,6 +31,7 @@ import logger from '../../config/logger'
 import { nombreDeGratis, vigenteV2ParaMostrar } from '@/services/billing/nombresDeLosPlanes'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import AppError, { BadRequestError } from '../../errors/AppError'
+import { loVistoCambio } from '../shared/loVistoCambio'
 import { canAssignRole } from '@/lib/permissions'
 import { FILA_DE_SUPERADMIN } from '@/services/access/rangoEnLaSucursal'
 import {
@@ -241,15 +242,16 @@ export async function assertKeepSelection(venueId: string, keepStaffVenueIds: st
 
 /**
  * Con quién se quedaría el negocio si su plan terminara con el equipo de HOY. Lanza lo mismo que la bajada si la selección no sirve; con el
- * equipo ya dentro del tope no hay qué elegir y la selección no se usa (`elegidos` vacío). `null`: con ese plan nadie elige, decide el orden
- * de siempre.
+ * equipo ya dentro del tope no hay qué elegir y la selección no se usa (`elegidos` vacío). `null`: con ese plan nadie elige ahora; vale la
+ * que ya se había guardado, si sigue vigente (lo mismo que aplica {@link executeSeatReconciliation}), o decide el orden de siempre.
  */
 export async function equipoAlPasarAGratis(venueId: string, keepStaffVenueIds: string[] | null) {
   const keep = Array.from(new Set(keepStaffVenueIds ?? [])) // de-dupe defensively
-  const [rows, owner, currentActive] = await Promise.all([
+  const [rows, owner, currentActive, guardada] = await Promise.all([
     getCapCountingStaffVenues(venueId),
     findOwnerStaffVenue(venueId),
     getActiveSeatCount(venueId),
+    keepStaffVenueIds === null ? laYaElegida(venueId) : [],
   ])
   const hayQueElegir = keepStaffVenueIds !== null && currentActive > DOWNGRADE_CAP
   if (hayQueElegir) {
@@ -258,10 +260,18 @@ export async function equipoAlPasarAGratis(venueId: string, keepStaffVenueIds: s
     const error = await errorDeSeleccion(keep, DOWNGRADE_CAP, new Set(rows.map(r => r.id)), owner?.id ?? null)
     if (error) throw new BadRequestError(error)
   }
-  const elegidos = hayQueElegir ? keep : []
-  const { seVan } = repartir(rows, DOWNGRADE_CAP, elegidos)
+  const elegidos = hayQueElegir ? keep : guardada
+  const { seVan, lugares } = repartir(rows, DOWNGRADE_CAP, elegidos)
   const fuera = new Set(seVan)
-  return { elegidos, currentActive, tope: DOWNGRADE_CAP, seQuedan: rows.filter(r => !fuera.has(r)), seVan }
+  return { elegidos, currentActive, tope: DOWNGRADE_CAP, seQuedan: rows.filter(r => !fuera.has(r)), seVan, lugares }
+}
+
+/** Quién se queda, según lo último que eligió la dueña y todavía vale (vacío: nadie eligió). */
+async function laYaElegida(venueId: string): Promise<string[]> {
+  const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { pendingSeatReconciliation: true } })
+  const pending = venue?.pendingSeatReconciliation as PendingSeatReconciliation | null | undefined
+  if (!pending || !Array.isArray(pending.keepStaffVenueIds)) return []
+  return (await laEleccionSigueVigente(prisma, venueId, pending)) ? pending.keepStaffVenueIds : []
 }
 
 /**
@@ -283,9 +293,12 @@ export async function equipoAlPasarAGratis(venueId: string, keepStaffVenueIds: s
 export async function scheduleDowngradeToFree(
   venueId: string,
   keepStaffVenueIds: string[],
-  input: CancelPlanInput = {},
+  // hz:39ee10e9:D9 · `elegidos`: la decisión que vio quien confirma (vacía: cabían todos y nadie eligió). Si en ese instante alguien entra o
+  // sale y ya sería otra, no se cancela nada: guardar una selección que se dijo que no se usaba dejaba fuera a quien se iba a quedar.
+  { elegidos: vistos, ...input }: CancelPlanInput & { elegidos?: string[] } = {},
 ): Promise<PlanState> {
   const { elegidos, currentActive } = await equipoAlPasarAGratis(venueId, keepStaffVenueIds)
+  if (vistos && [...vistos].sort().join() !== [...elegidos].sort().join()) throw loVistoCambio()
 
   // Schedule the drop to Free at period end (cancel-at-period-end). This also validates the
   // base plan + Stripe subscription exist and throws a Spanish BadRequestError if not.
