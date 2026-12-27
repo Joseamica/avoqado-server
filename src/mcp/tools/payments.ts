@@ -73,6 +73,7 @@ import { computeOrderBalance, esVentaCerrada, PAGO_PARA_SALDO_SELECT, summarizeR
 import { nombreDeLaClienta } from '@/utils/nombreDeLaClienta'
 import { conNombreDelCobro, mesesEnElRecibo, nombreEnElRecibo } from '@/services/shared/nombreDelPago'
 import { getCashPaymentByKey } from '@/services/mobile/order.mobile.service'
+import { enLista } from '@/services/credits/coberturaDelSaldo'
 
 // Maps the tool's friendly reasons to the service's RefundReason values.
 const REFUND_REASON_MAP: Record<string, RefundReason> = {
@@ -142,8 +143,6 @@ const MANUAL_SOURCE_MAP: Record<string, PaymentSource> = {
   app: PaymentSource.APP,
   other: PaymentSource.OTHER,
 }
-/** «a, b y c». */
-const EN_LISTA = new Intl.ListFormat('es', { type: 'conjunction' })
 const FORMA_DEL_PAGO: Record<string, string> = {
   cash: 'en efectivo',
   credit_card: 'con tarjeta de crédito',
@@ -1660,7 +1659,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             debe &&
               conEste &&
               `Hoy debe ${formatoPesos(debe)}: con este pago ${conEste.isFullyPaid ? 'queda pagada' : `quedarían por pagar ${formatoPesos(conEste.remainingBalance)}`}.`,
-            `Cuenta como cualquier cobro para ${EN_LISTA.format([queda && `la visita y los puntos de ${queda}`, 'el corte', 'las comisiones', orderId && 'las existencias'].filter(x => !!x) as string[])}.`,
+            `Cuenta como cualquier cobro para ${enLista([queda && `la visita y los puntos de ${queda}`, 'el corte', 'las comisiones', orderId && 'las existencias'].filter(x => !!x) as string[])}.`,
           ]
             .filter(Boolean)
             .join(' '),

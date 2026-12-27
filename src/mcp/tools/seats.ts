@@ -21,8 +21,7 @@ import { cayoEnOtro } from '../loQueSeVio'
 import { estadoDelPlan } from '@/services/planesLibres/planQueManda'
 import { quitarTarjeta, YA_SE_HABIA_COBRADO } from '@/services/planesLibres/cobroAlVencer/tarjeta.service'
 import { nombresDeLasObligaciones } from '@/services/planesLibres/obligacionPublica'
-
-const LISTA = new Intl.ListFormat('es')
+import { enLista } from '@/services/credits/coberturaDelSaldo'
 
 /** Cómo termina el plan clásico al bajarlo, según cómo esté hoy: lo que hace `cancelPlan` en cada caso. */
 function comoTermina(p: PlanState, plan: string, fecha: (iso: string) => string): string {
@@ -191,10 +190,10 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
         const quienes = plan.grandfathered
           ? 'tu equipo no cambia, porque este negocio no tiene tope de usuarios'
           : leave.length
-            ? `se ${stay.length > 1 ? 'quedan' : 'queda'} ${LISTA.format(stay)}; ${leave.length > 1 || elegidos.length ? 'pierden' : 'pierde'} el acceso ${LISTA.format(elegidos.length ? [...leave, 'quien agregues después'] : leave)}`
+            ? `se ${stay.length > 1 ? 'quedan' : 'queda'} ${enLista(stay)}; ${leave.length > 1 || elegidos.length ? 'pierden' : 'pierde'} el acceso ${enLista(elegidos.length ? [...leave, 'quien agregues después'] : leave)}`
             : elegidos.length
-              ? `se queda todo tu equipo de hoy (${LISTA.format(stay)}) y pierde el acceso quien agregues después`
-              : `cabe todo tu equipo de hoy (${LISTA.format(stay)}). Si entonces son más, pierde el acceso primero quien lleve más tiempo sin entrar, nunca los propietarios`
+              ? `se queda todo tu equipo de hoy (${enLista(stay)}) y pierde el acceso quien agregues después`
+              : `cabe todo tu equipo de hoy (${enLista(stay)}). Si entonces son más, pierde el acceso primero quien lleve más tiempo sin entrar, nunca los propietarios`
         return text({
           ok: false,
           requiresConfirmation: true,
