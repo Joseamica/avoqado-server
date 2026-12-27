@@ -80,6 +80,9 @@ export interface SwitchUserParams {
   /** hz:45c542ef:D4 · en lugar del PIN: la credencial que ESTE aparato guardó de alguien que ya había entrado aquí con su PIN. La caja la
    *  manda al volver la red, cuando esa persona entró sin internet. Si ya no vale: 422 `CREDENCIAL_YA_NO_VALE`. */
   credencial?: string | null
+  /** hz:45c542ef:D4 · la caja todavía tiene algo de quien sale por subir: su sesión NO se cierra (cada quien sube lo suyo con la suya, y la
+   *  caja la cierra con `auth/logout` cuando termina). Con `credencial` siempre es así. */
+  conservar?: boolean | null
   /** `sid` de la sesión que está abierta AHORA en este aparato. Sin ella no se cambia de usuario. */
   sesionActualId?: string | null
   /** Quién estaba operando, sólo para la bitácora. */
@@ -377,10 +380,14 @@ export async function switchUserByPin(params: SwitchUserParams) {
   // hz:4e87da3e:D2 (dirección F): con la app nueva (`relevoAlPrimerUso`) A NO se cierra aquí. Se comprueba viva bajo el candado y
   // B nace «pendiente»: A se cierra cuando B se usa por primera vez (`activarSiPendiente`). Si esta respuesta se pierde, A sigue
   // viva y la tablet no sale a «Iniciar sesión»; la B que nunca llegó jamás se activa. Con la app vieja, el camino de siempre.
-  const alPrimerUso = relevoAlPrimerUso(params.app?.plataforma, params.app?.version)
+  //
+  // hz:45c542ef:D4: con `conservar` A no se cierra nunca aquí y B nace viva. Si esta respuesta se pierde queda una B sin dueño (nadie
+  // tiene su llave): no estorba, la caja pide otra y «Sacar aparato» también la cierra.
+  const conservar = Boolean(credencial) || params.conservar === true
+  const alPrimerUso = !conservar && relevoAlPrimerUso(params.app?.plataforma, params.app?.version)
   const session = await prisma.$transaction(async tx => {
     if (aparato) await tomarCandadoDelAparato(tx, aparato)
-    if (alPrimerUso) {
+    if (conservar || alPrimerUso) {
       const viva = await tx.session.findFirst({
         where: { id: sesionActualId, revokedAt: null },
         select: { id: true, venueId: true, venuesConLlave: true },
@@ -423,7 +430,8 @@ export async function switchUserByPin(params: SwitchUserParams) {
   // mostrador, tiempo de sobra para justo lo que esta feature viene a cerrar.
   // hz:5e806e4b:D7: con su motivo: las consultas tardías de quien salió oyen «fue un relevo» (`SESSION_SWITCHED_USER`).
   // hz:4e87da3e:D2: al primer uso, la lápida, el socket y la bitácora los pone `activarSiPendiente` (A sigue sirviendo hasta entonces).
-  if (!alPrimerUso) await invalidateSession(sesionActualId, MOTIVO_RELEVO)
+  const cerrada = !conservar && !alPrimerUso
+  if (cerrada) await invalidateSession(sesionActualId, MOTIVO_RELEVO)
 
   // 🔴 Y el socket. Revocar corta el acceso HTTP, pero una conexión ya abierta vive aparte: sin
   // esto el aparato sigue recibiendo eventos en tiempo real bajo la identidad de quien acaba de
@@ -431,7 +439,7 @@ export async function switchUserByPin(params: SwitchUserParams) {
   // el cambio de contraseña y la detección de reúso del refresh. Nunca lanza (ver su docstring),
   // así que no necesita su propio try/catch: un socket que no se pudo cerrar no puede impedir
   // que alguien tome el aparato.
-  if (!alPrimerUso) socketManager.disconnectBySession(sesionActualId)
+  if (cerrada) socketManager.disconnectBySession(sesionActualId)
 
   // Tokens con el MISMO criterio que el login móvil: `pos: true` (access corto, este carril lo
   // usan sólo avoqado-android y avoqado-ios) y el `sid` de la sesión recién creada en ambos.
@@ -462,7 +470,12 @@ export async function switchUserByPin(params: SwitchUserParams) {
       entityId: session.id,
       staffId: staffVenue.staffId,
       venueId,
-      data: { sesionSaliente: sesionActualId, staffSaliente: staffSalienteId ?? null, method: credencial ? 'credencial' : 'pin' },
+      data: {
+        sesionSaliente: sesionActualId,
+        staffSaliente: staffSalienteId ?? null,
+        method: credencial ? 'credencial' : 'pin',
+        ...(conservar ? { conservaLaSaliente: true } : {}),
+      },
       ipAddress: params.ipAddress,
     })
 

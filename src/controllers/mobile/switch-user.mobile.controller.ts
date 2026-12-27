@@ -25,7 +25,7 @@ import { ipDelCliente } from '../../utils/clientIp'
  */
 export const switchUser = async (req: Request, res: Response, next: NextFunction) => {
   const { venueId } = req.params
-  const { pin, credencial } = req.body as { pin?: string | null; credencial?: string | null }
+  const { pin, credencial, conservar } = req.body as { pin?: string | null; credencial?: string | null; conservar?: boolean | null }
   const ctx = (req as any).authContext
 
   try {
@@ -37,6 +37,7 @@ export const switchUser = async (req: Request, res: Response, next: NextFunction
       venueId,
       pin,
       credencial,
+      conservar,
       sesionActualId: ctx?.sid ?? null,
       staffSalienteId: ctx?.userId ?? null,
       deviceId: aparatoDe(req),
@@ -65,12 +66,13 @@ export const switchUser = async (req: Request, res: Response, next: NextFunction
  */
 export const screenUnlock = async (req: Request, res: Response, next: NextFunction) => {
   const ctx = (req as any).authContext
-  const { pin, puedeRelevo } = req.body as { pin: string; puedeRelevo: boolean }
+  const { pin, puedeRelevo, conservar } = req.body as { pin: string; puedeRelevo: boolean; conservar?: boolean | null }
   try {
     const resultado = await screenUnlockService({
       venueId: req.params.venueId,
       pin,
       puedeRelevo,
+      conservar,
       sesionActualId: ctx?.sid ?? null,
       staffId: ctx?.userId,
       deviceId: aparatoDe(req),

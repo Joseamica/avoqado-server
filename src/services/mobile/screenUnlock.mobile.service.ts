@@ -55,6 +55,8 @@ export interface ScreenUnlockParams {
   pin: string
   /** El POS dice si puede entrar otra persona: su contador de «Cambiar usuario» en cero y sin cobros sin desenlace. */
   puedeRelevo: boolean
+  /** Ver `SwitchUserParams.conservar`. */
+  conservar?: boolean | null
   /** `sid` de la sesión abierta en el aparato. */
   sesionActualId?: string | null
   /** Quien tiene la sesión (la titular). */
@@ -99,6 +101,7 @@ export async function screenUnlock(p: ScreenUnlockParams) {
       // 🔴 Si el PIN de la titular cambió entre su lectura y esta búsqueda, sin esto se «relevaría» a sí misma.
       excluirStaffId: p.staffId,
       huella: p.huella,
+      conservar: p.conservar,
       app: p.app,
       ipAddress: p.ipAddress,
     })

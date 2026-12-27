@@ -14,6 +14,7 @@ import request from 'supertest'
 import app from '@/app'
 import prisma from '@/utils/prismaClient'
 import { hashToken } from '@/services/auth/refreshGrant.service'
+import { revokeSessionsForDevice } from '@/services/auth/session.service'
 
 jest.setTimeout(60_000)
 
@@ -123,13 +124,46 @@ it('🔴 con la credencial entra Beto, sin su PIN, con su puesto de HOY y la mis
   expect(r.body.user.venues[0]).toMatchObject({ id: venueId, role: StaffRole.WAITER, permisosVigentes: true })
   expect(r.body.credencialDeRelevo).toEqual(expect.any(String))
   const { sessionId } = await prisma.refreshGrant.findUniqueOrThrow({ where: { tokenHash: hashToken(r.body.refreshToken) } })
-  // Al primer uso: si esta respuesta se pierde, la caja sigue con la sesión de Ana y la pide otra vez.
+  // Nace viva y colgada de la de Ana (la cadena del aparato), y usarla no cierra a nadie: la caja todavía tiene que subir lo de Ana.
   expect(await prisma.session.findUniqueOrThrow({ where: { id: sessionId } })).toMatchObject({
-    pendienteDeUso: true,
+    pendienteDeUso: false,
     parentSessionId: ana.sesion,
   })
+  expect((await usar({ aparato: ana.aparato, access: r.body.accessToken })).status).toBe(200)
   expect((await usar(ana)).status).toBe(200)
+  // Si esta respuesta se pierde, la caja la pide otra vez.
   expect((await post(ana, 'switch-user', { credencial })).status).toBe(200)
+})
+
+describe('conservar: quien sale todavía tiene algo por subir', () => {
+  const POR_DONDE = [
+    ['Cambiar usuario', 'switch-user', {}],
+    ['el candado', 'screen-unlock', { puedeRelevo: true }],
+  ] as const
+
+  it.each(POR_DONDE)('🔴 %s con el PIN y conservar: entra Beto y la sesión de Ana sigue sirviendo', async (_caso, ruta, mas) => {
+    const ana = await entraAna()
+    const r = await post(ana, ruta, { pin: '2468', conservar: true, ...mas })
+    expect(r.status).toBe(200)
+    expect(r.body.user.id).toBe(betoId)
+    expect((await usar({ aparato: ana.aparato, access: r.body.accessToken })).status).toBe(200)
+    expect((await usar(ana)).status).toBe(200)
+  })
+
+  it.each(POR_DONDE)('🔴 %s con el PIN sin conservar: como siempre, el primer uso de Beto cierra la de Ana', async (_caso, ruta, mas) => {
+    const ana = await entraAna()
+    const r = await post(ana, ruta, { pin: '2468', ...mas })
+    expect((await usar({ aparato: ana.aparato, access: r.body.accessToken })).status).toBe(200)
+    expect((await prisma.session.findUniqueOrThrow({ where: { id: ana.sesion } })).revokedReason).toBe('switch_user')
+  })
+
+  it('🔴 «Sacar aparato» cierra todas las de esa caja', async () => {
+    const { ana, credencial } = await cajaQueConoceABeto()
+    const beto = await post(ana, 'switch-user', { credencial })
+    await revokeSessionsForDevice({ venueId, deviceId: ana.aparato, reason: 'device_removed' })
+    expect((await usar(ana)).status).toBe(401)
+    expect((await usar({ aparato: ana.aparato, access: beto.body.accessToken })).status).toBe(401)
+  })
 })
 
 it('🔴 encadenados: la sesión que abrió la credencial de Beto sirve para abrir la siguiente', async () => {

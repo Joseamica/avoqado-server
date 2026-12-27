@@ -11,6 +11,8 @@ export const camposDeLaHuella = {
   paraStaffVenueId: z.string().cuid({ message: 'La persona de la huella no es válida.' }).nullish(),
   huellaRevision: z.string().cuid({ message: 'La revisión de la huella no es válida.' }).nullish(),
 }
+/** hz:45c542ef:D4: la sesión de quien sale no se cierra (todavía tiene algo por subir). Ausente o `null` = como siempre. */
+const conservar = z.boolean({ invalid_type_error: 'conservar debe ser verdadero o falso.' }).nullish()
 export const revisionConLaPersona = (b: { paraStaffVenueId?: string | null; huellaRevision?: string | null }) =>
   b.paraStaffVenueId == null || b.huellaRevision != null
 export const SIN_REVISION_DE_LA_HUELLA = { message: 'Falta la revisión de la huella.', path: ['huellaRevision'] }
@@ -32,6 +34,7 @@ export const switchUserSchema = z.object({
       pin: z.string().regex(PIN_REGEX, { message: 'El PIN debe tener entre 4 y 10 dígitos.' }).nullish(),
       // hz:45c542ef:D4: en lugar del PIN, lo que la caja guardó de quien entró sin internet. Sólo la forma: si vale lo decide el servicio.
       credencial: z.string().min(1).max(2_000).nullish(),
+      conservar,
       ...camposDeLaHuella,
     })
     .refine(b => (b.pin == null) !== (b.credencial == null), { message: 'El PIN debe tener entre 4 y 10 dígitos.', path: ['pin'] })
@@ -59,6 +62,7 @@ export const screenUnlockSchema = z.object({
         required_error: 'Falta indicar si puede entrar otra persona.',
         invalid_type_error: 'puedeRelevo debe ser verdadero o falso.',
       }),
+      conservar,
       ...camposDeLaHuella,
     })
     .refine(revisionConLaPersona, SIN_REVISION_DE_LA_HUELLA),
