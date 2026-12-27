@@ -36,6 +36,8 @@ export interface Caso {
    * pago). Como función, recibe lo que se guardó: para repetir un dato que nace al guardarse (un folio).
    */
   contesta: Fila | ((guardado: Cambio[]) => Fila)
+  /** Lo que contesta distinto al repetir la misma confirmación, si no guarda su primera respuesta (`alreadyRecorded` y su aviso). */
+  alRepetir?: Fila
   /** Lo que ya se conocía antes de pedir (quien pide, la sucursal), y los totales que se dicen y la base no guarda, tal como se leen («$1,250.50»). */
   conocidos: unknown[]
   /**
@@ -295,7 +297,7 @@ export async function comprobarQueEnsena(c: Conexion, herramienta: string, caso:
   // Y contesta lo que ya se hizo: un error distinto también dejaría la base igual.
   if (repetida.primeraRespuesta) expect(repetida.primeraRespuesta).toEqual(resultado)
   else {
-    comprobarRespuesta(repetida, contesta, sinDuda, enLaBase)
+    comprobarRespuesta(repetida, { ...contesta, ...caso.alRepetir }, sinDuda, enLaBase)
     expect(idsDe(repetida)).toEqual(idsDe(resultado))
   }
   if (caso.mandado) expect(caso.mandado.leer()).toEqual(caso.mandado.es)

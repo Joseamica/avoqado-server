@@ -82,7 +82,15 @@ import { creditoAlDevolverEnCaja } from '@/services/online-ordering/salida/enEsp
 // El carril del reembolso: la MISMA definición que usan los cuatro canales de
 // cobro, para que el MCP no pueda contradecir al saldo persistido.
 import { beneficiarioDeLaVenta } from '@/services/shared/beneficiarioDeLaVenta'
-import { esVentaCerrada, PAGO_PARA_SALDO_SELECT, summarizeRefunds } from '@/services/shared/orderBalance'
+import {
+  computeOrderBalance,
+  esVentaCerrada,
+  PAGO_PARA_SALDO_SELECT,
+  saldoDeCobroDeReparto,
+  summarizeRefunds,
+} from '@/services/shared/orderBalance'
+import { saldoQueReabreElReembolso } from '@/services/shared/saldoReabiertoAlReembolsar'
+import { cashRefundDrawerLocalId } from '@/services/shared/cashDrawerPosting'
 import { nombreDeLaClienta } from '@/utils/nombreDeLaClienta'
 import { conNombreDelCobro, mesesEnElRecibo, nombreEnElRecibo } from '@/services/shared/nombreDelPago'
 import { getCashPaymentByKey } from '@/services/mobile/order.mobile.service'
@@ -106,6 +114,85 @@ const SIN_REPARTO: Record<SinReparto, string> = {
 }
 
 const enPesos = (cents: number) => `$${(cents / 100).toFixed(2)}`
+
+/**
+ * hz:39ee10e9:D9: lo que se ajusta solo después de una devolución. Es una regla y no una cifra: cuánto baja se calcula al hacerse, y la comisión
+ * es de otra persona, que quien devuelve no tiene por qué ver.
+ */
+export const BAJA_CON_LA_DEVOLUCION =
+  'También baja lo que esa venta haya dado de comisión, puntos, sellos o referidos, en la parte que le toque.'
+
+const NOMBRE = { select: { firstName: true, lastName: true } } as const
+/** De quién es la cuenta de la que se devuelve y qué le falta por pagar. */
+const CUENTA_QUE_DEVUELVE = {
+  orderNumber: true,
+  status: true,
+  paymentStatus: true,
+  subtotal: true,
+  discountAmount: true,
+  serviceChargeAmount: true,
+  taxAmount: true,
+  contratoDePrecio: true,
+  thirdPartyCashDue: true,
+  cashTipDue: true,
+  customer: NOMBRE,
+  orderCustomers: { where: { isPrimary: true }, select: { customer: NOMBRE }, take: 1 },
+  payments: { where: { status: TransactionStatus.COMPLETED }, select: { ...PAGO_PARA_SALDO_SELECT, thirdPartyCashAmount: true } },
+} satisfies Prisma.OrderSelect
+
+/** Por dónde sale el dinero, dicho como lo dice la persona. */
+const comoSeDevuelve = (p: { method: string; tenderLabel?: string | null; externalSource?: string | null }) => {
+  const { tenderLabel } = nombreEnElRecibo(p)
+  if (tenderLabel) return `por ${tenderLabel}`
+  return (p.method !== 'OTHER' && FORMA_DEL_PAGO[p.method.toLowerCase()]) || 'por el mismo medio con que se pagó'
+}
+
+/** Lo que quedó después de una devolución, leído de lo guardado: así repetirla contesta lo mismo. */
+/** La devolución ya quedó: que falle leer cómo quedó no la vuelve un error, porque la harían dos veces. */
+const sinPoderLeerla = (venueId: string) => (err: Error) => {
+  logger.warn('[MCP] La devolución quedó y no se pudo leer cómo quedó', { venueId, error: err.message })
+  return 'La devolución quedó registrada, pero no pude leer cómo quedó la cuenta. No la repitas: búscala para ver su saldo.'
+}
+const SE_AJUSTA_SOLO = 'Lo que haya dado de comisión, puntos, sellos o referidos se ajusta solo en unos minutos.'
+
+async function comoQuedoLaDevolucion(venueId: string, refundIds: string[], quedan?: number) {
+  const filas = await prisma.payment.findMany({
+    where: { venueId, id: { in: refundIds } },
+    select: {
+      id: true,
+      type: true,
+      tenderLabel: true,
+      tenderType: { select: { systemKind: true } },
+      amount: true,
+      tipAmount: true,
+      reopenedAmount: true,
+      ...TENDER_SEMANTICS_SELECT,
+      externalSource: true,
+      order: { select: { orderNumber: true, remainingBalance: true } },
+    },
+    take: refundIds.length,
+  })
+  const [sola, ...otras] = await conNombreDelCobro(prisma, venueId, filas)
+  const total = filas.reduce((s, f) => s.minus(f.amount).minus(f.tipAmount), new Prisma.Decimal(0))
+  const enEfectivo = filas.filter(f => paymentCountsAsDrawerCash(f))
+  const anotadas = enEfectivo.length
+    ? await prisma.cashDrawerEvent.count({ where: { venueId, localId: { in: refundIds.map(cashRefundDrawerLocalId) } } })
+    : 0
+  return [
+    `Devolución registrada: ${formatoPesos(total)}${sola && !otras.length ? ` ${comoSeDevuelve(sola)}` : ''}.`,
+    quedan ? `De ese pago quedan ${formatoPesos(quedan)} por devolver.` : null,
+    ...filas
+      .filter(f => num(f.reopenedAmount) > 0 && f.order)
+      .map(f => `La cuenta ${f.order!.orderNumber} quedó debiendo ${formatoPesos(f.order!.remainingBalance)}.`),
+    enEfectivo.length &&
+      `La salida ${anotadas === enEfectivo.length ? 'quedó anotada' : `no quedó anotada${anotadas ? ' completa' : ''}`} en la caja. Si todavía no se le da el dinero al cliente, falta entregárselo.`,
+    filas.some(f => !paymentCountsAsDrawerCash(f) && !isGiftCardTenderKind(f.tenderType?.systemKind)) &&
+      'Si todavía no se le devuelve al cliente, falta hacerlo.',
+    SE_AJUSTA_SOLO,
+  ]
+    .filter(Boolean)
+    .join(' ')
+}
 
 /**
  * Qué hacer con las tarjetas de la terminal, en este orden: lo ya devuelto y sin contestar se pregunta ANTES de abrir otra o de confirmar.
@@ -1094,7 +1181,8 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           orderId: true,
           processorId: true,
           processorData: true,
-          order: { select: { orderNumber: true } },
+          tenderLabel: true,
+          order: { select: CUENTA_QUE_DEVUELVE },
           tenderType: { select: { systemKind: true } },
           // Máquina de efectivo (A6): su devolución en efectivo sale del cajón aunque la venta no entró ahí.
           cashMachineRef: true,
@@ -1258,6 +1346,20 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           )
             throw errorDePaquete('PACK_MONEY_RESERVED')
           const credito = await creditoAlDevolverEnCaja(prisma, { venueId, paymentId })
+          const cuenta = payment.order
+          const duena =
+            cuenta &&
+            guard.tienePermiso('customers:read', venueId) &&
+            nombreDeLaClienta(beneficiarioDeLaVenta(cuenta.orderCustomers[0]?.customer, cuenta.customer))
+          // Devolver un abono de una cuenta que todavía debe la deja debiendo otra vez ese dinero.
+          const vuelveADeber =
+            cuenta &&
+            saldoQueReabreElReembolso({ order: cuenta, pagosAntes: cuenta.payments, devueltoImporte: amount, devueltoPropina: 0 }).reabre
+          const debe =
+            cuenta &&
+            (saldoDeCobroDeReparto(cuenta, cuenta.payments)?.totalACobrar ?? computeOrderBalance(cuenta, cuenta.payments).remainingBalance)
+          const sale =
+            !liga && !esSaldoDeRegalo && comoSeDevuelve(refundMethod ? { method: refundMethod } : { ...payment, ...chain?.money })
           siSeRepite({ sin: ['devolucionesVistas'], con: amount }) // esa lista (hz:9bf53679:D4) dice qué se vio; el cobro y el importe, qué se pide
           return text({
             ok: false,
@@ -1281,23 +1383,26 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             },
             ...(liga ? { soloSeAnota: true, ...(liga.available ? { toReturnMoneyUse: 'refund_payment_link_to_card' } : {}) } : {}),
             ...(rebote ? { toCloseReturnedRefundUse: 'resolve_payment_link_card_refund' } : {}),
-            message:
-              `Esto ${liga ? 'ANOTARÁ' : 'DEVOLVERÁ'} $${amount} del pago de $${originalTotal} (orden ${payment.order?.orderNumber ?? 's/n'}).` +
-              (liga
-                ? ` Sólo lo anota: NO le regresa el dinero al cliente${liga.available ? '. Para regresarlo a su tarjeta usa refund_payment_link_to_card.' : ', hay que devolvérselo aparte.'}`
-                : '') +
-              (rebote
-                ? ` El banco regresó otro reembolso de $${rebote.amount} de este pago y falta registrar cómo se le devuelve: ése se cierra con resolve_payment_link_card_refund, no anotando uno nuevo.`
-                : '') +
-              (quedanCents !== null && quedanCents < Math.round(originalTotal * 100)
-                ? ` De este cobro quedan $${(quedanCents / 100).toFixed(2)} por devolver.`
-                : '') +
-              (saleDeCajonDeEfectivo
-                ? ` Saldrá en EFECTIVO: si el local tiene la caja abierta, se registrará la salida de $${amount} del cajón y alguien tendrá que entregarlo físicamente.`
-                : '') +
-              (credito ? ` ${QUE_PASA_CON_EL_CREDITO[credito]}` : '') +
-              ' Vuelve a llamar con confirm:true para ejecutar.' +
-              (esSaldoDeRegalo ? ' Regresa al saldo de donde se pagó (tarjeta de regalo o saldo a favor del cliente).' : ''),
+            message: [
+              `Esto ${liga ? 'ANOTARÁ' : 'DEVOLVERÁ'} ${formatoPesos(amount)}${sale ? ` ${sale}` : ''} del pago de ${formatoPesos(originalTotal)} de ${cuenta ? `la cuenta ${cuenta.orderNumber}${duena ? ` de ${duena}` : ''}` : 'una venta sin cuenta'}.`,
+              liga &&
+                `Sólo lo anota: NO le regresa el dinero al cliente. ${liga.available ? 'Si quieres que le llegue a su tarjeta, pídelo así y se hace de la otra forma.' : 'Hay que devolvérselo aparte.'}`,
+              rebote &&
+                `El banco regresó otro reembolso de $${rebote.amount} de este pago y falta registrar cómo se le devuelve: ése se cierra aparte, no anotando uno nuevo.`,
+              quedanCents !== null &&
+                quedanCents < Math.round(originalTotal * 100) &&
+                `De este cobro quedan ${formatoPesos(quedanCents / 100)} por devolver.`,
+              vuelveADeber && `Hoy la cuenta debe ${formatoPesos(debe)}: lo que se devuelva de la venta vuelve a deberse.`,
+              esSaldoDeRegalo
+                ? 'Regresa al saldo de donde se pagó (tarjeta de regalo o saldo a favor del cliente).'
+                : saleDeCajonDeEfectivo
+                  ? 'Alguien tiene que entregarle los billetes al cliente; si el local tiene la caja abierta, la salida del cajón queda anotada.'
+                  : !liga && 'Aquí sólo queda registrado: alguien tiene que hacerle la devolución al cliente.',
+              BAJA_CON_LA_DEVOLUCION,
+              credito && QUE_PASA_CON_EL_CREDITO[credito],
+            ]
+              .filter(Boolean)
+              .join(' '),
           })
         }
 
@@ -1348,7 +1453,11 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             remainingRefundable: result.remainingRefundable,
             status: result.status,
           },
-          ...(yaEstaba ? YA_ESTABA_DEVUELTO : {}),
+          ...(yaEstaba
+            ? YA_ESTABA_DEVUELTO
+            : {
+                message: await comoQuedoLaDevolucion(venueId, [result.refundId], result.remainingRefundable).catch(sinPoderLeerla(venueId)),
+              }),
         })
       } catch (err) {
         if (err instanceof AppError && err.code === 'ONLINE_ORDER_REFUND_VIA_ONLINE_ORDERS') {
