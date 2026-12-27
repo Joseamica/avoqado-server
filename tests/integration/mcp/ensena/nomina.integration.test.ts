@@ -199,7 +199,7 @@ ensena('payroll_run', 'ya corrida, sólo le falta su póliza', ['venueId', 'fech
         guarda: [
           poliza(6907.89, '2026-07-31T12:00:00'),
           { tabla: 'PayrollRun', es: { rfc, totalNetoCents: 570312 }, de: { posted: false }, a: { posted: true } },
-          { tabla: 'JournalLine', a: { creditCents: 570312 } },
+          ...[570312, 104071, 16406].map(creditCents => ({ tabla: 'JournalLine', a: { creditCents } })),
         ],
       },
       { dice: 'No se calcula otra vez.', sigueIgual: { tabla: 'Employee', es: { rfc } } },
