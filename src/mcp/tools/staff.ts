@@ -35,6 +35,26 @@ const INVITE_ROLE_MAP: Record<string, StaffRole> = {
   viewer: StaffRole.VIEWER,
 }
 
+/** Las horas que escribe la IA, en la zona del negocio: sólo lo que la confirmación puede enseñar igual. */
+function horasDelNegocio(horas: string[], zone: string): { fechas: DateTime[] } | { error: string } {
+  // Sólo lo que se pide: una zona entre corchetes se confirmaba en ESA zona y se guardaba otra hora; los segundos no se enseñaban.
+  const formato = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:00(\.0+)?)?(Z|[+-]\d\d(:?\d\d)?)?$/
+  const mal = { error: 'Escribe las horas como AAAA-MM-DDTHH:mm.' }
+  if (!horas.every(h => formato.test(h))) return mal
+  // Sin desfase, una hora que pasó dos veces es siempre la primera: Luxon la elige según la hora de ahora, y repetir guardaba otra.
+  const fechas = horas.map(h => {
+    const d = DateTime.fromISO(h, { zone, setZone: true }) // con desfase escrito, su zona es ese desfase
+    return d.zone.isUniversal ? d.setZone(zone) : d.getPossibleOffsets()[0]
+  })
+  if (!fechas.every(d => d.isValid)) return mal
+  // La noche en que se adelanta el reloj, Luxon cambia la hora que no existió por otra: se dice, no se guarda.
+  const noEs = horas.find((h, i) => !h.startsWith(fechas[i].toFormat("yyyy-MM-dd'T'HH:mm")))
+  if (noEs) {
+    return { error: `${noEs}: esa hora no existe en el reloj del negocio (la noche en que se adelanta, una hora no pasa). ¿Qué hora fue?` }
+  }
+  return { fechas }
+}
+
 /**
  * RH fase 1a: puestos vigentes HOY de una página de personas, con UNA consulta por lote (asignacionesVigentes), nunca una
  * por persona. En una sucursal de marca blanca RH no se muestra: devuelve null y la respuesta no lleva `puestos`.
@@ -250,7 +270,7 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'venue_attendance',
-    'Attendance (time clock) of ONE venue you can access: who is clocked in RIGHT NOW, and the clock-in/clock-out records for a date range with hours worked, break minutes and whether a manager already approved or rejected each one. Answers "\u00bfqui\u00e9n est\u00e1 trabajando ahora?", "\u00bfa qu\u00e9 hora lleg\u00f3 Ana?", "\u00bfqu\u00e9 checadas faltan por aprobar?". Staff clock in on the venue terminal or app \u2014 this tool only READS. Pass venueId; omit dates for today. For an ORGANIZATION-wide roll-up with late/absent status, white-label operators have staff_attendance instead.',
+    'Attendance (time clock) of ONE venue you can access: who is clocked in RIGHT NOW, and the clock-in/clock-out records for a date range with hours worked, break minutes and whether a manager already approved or rejected each one. Answers "\u00bfqui\u00e9n est\u00e1 trabajando ahora?", "\u00bfa qu\u00e9 hora lleg\u00f3 Ana?", "\u00bfqu\u00e9 checadas faltan por aprobar?". Staff clock in on the venue terminal or app \u2014 this tool only READS. clockInFromDeviceClock / clockOutFromDeviceClock / breaksFromDeviceClock = recorded offline with the device\u2019s own clock, so the time is unconfirmed. Pass venueId; omit dates for today. For an ORGANIZATION-wide roll-up with late/absent status, white-label operators have staff_attendance instead.',
     {
       venueId: z.string().describe('Venue whose attendance to read (must be in your scope)'),
       onlyActive: z.boolean().optional().describe('Only who is clocked in right now (ignores the date range)'),
@@ -306,14 +326,19 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
           validationStatus: true,
           autoClockOut: true,
           salidaOlvidada: true,
+          clockInOrigenHora: true,
+          clockOutOrigenHora: true,
+          _count: { select: { breaks: { where: { horaDelAparato: true } } } },
           agregadaAMano: true,
           notes: true,
+          breaks: { select: { id: true, startTime: true, endTime: true, corregidoAt: true }, orderBy: { startTime: 'asc' }, take: 50 },
           staff: { select: { firstName: true, lastName: true } },
         },
         orderBy: { clockInTime: 'desc' },
         take: limit ?? 100,
       })
 
+      const { descansoQuitado } = await import('../../services/dashboard/descansoCorregido.service')
       return text({
         venueId,
         // A qué hora se da por olvidada una salida en esta sucursal (la elige en Equipo → Asistencia; de fábrica, 04:00).
@@ -326,10 +351,15 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
           clockOut: r.clockOutTime,
           hours: r.totalHours == null ? null : Number(r.totalHours),
           breakMinutes: r.breakMinutes ?? 0,
+          breaks: r.breaks.filter(b => !descansoQuitado(b)).map(b => ({ breakId: b.id, start: b.startTime, end: b.endTime })), // end null = sin terminar
           stillIn: r.clockOutTime === null,
           autoClosedBySystem: r.autoClockOut,
           // «Salida olvidada · revisar»: no marcó salida y el sistema la cerró (con la salida de su horario o en 0 h).
           forgottenClockOutNeedsReview: r.salidaOlvidada,
+          // La checada se guardó sin internet y su hora sale del reloj del aparato, que se pudo mover (hz:45c542ef:D4).
+          clockInFromDeviceClock: r.clockInOrigenHora === 'RELOJ_DEL_CELULAR',
+          clockOutFromDeviceClock: r.clockOutOrigenHora === 'RELOJ_DEL_CELULAR',
+          breaksFromDeviceClock: r._count.breaks > 0,
           // La agregó un gerente: la persona no la marcó en ningún aparato. Quién, cuándo y por qué, en su nota.
           addedByManager: r.agregadaAMano,
           ...(r.agregadaAMano ? { addedNote: r.notes } : {}),
@@ -365,23 +395,9 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
       })
       if (!persona) return text({ ok: false, error: 'Esa persona no es del equipo de este negocio.' })
       const zone = persona.venue.timezone || 'America/Mexico_City'
-      // Sólo lo que se pide: una zona entre corchetes se confirmaba en ESA zona y se guardaba otra hora; los segundos no se enseñaban.
-      const formato = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:00(\.0+)?)?(Z|[+-]\d\d(:?\d\d)?)?$/
-      if (![clockIn, clockOut].every(h => formato.test(h))) return text({ ok: false, error: 'Escribe las horas como AAAA-MM-DDTHH:mm.' })
-      // Sin desfase, una hora que pasó dos veces es siempre la primera: Luxon la elige según la hora de ahora, y repetir guardaba otra.
-      const [entrada, salida] = [clockIn, clockOut].map(h => {
-        const d = DateTime.fromISO(h, { zone, setZone: true }) // con desfase escrito, su zona es ese desfase
-        return d.zone.isUniversal ? d.setZone(zone) : d.getPossibleOffsets()[0]
-      })
-      if (!entrada.isValid || !salida.isValid) return text({ ok: false, error: 'Escribe las horas como AAAA-MM-DDTHH:mm.' })
-      // La noche en que se adelanta el reloj, Luxon cambia la hora que no existió por otra: se dice, no se guarda.
-      const noEs = [clockIn, clockOut].find((h, i) => !h.startsWith([entrada, salida][i].toFormat("yyyy-MM-dd'T'HH:mm")))
-      if (noEs) {
-        return text({
-          ok: false,
-          error: `${noEs}: esa hora no existe en el reloj del negocio (la noche en que se adelanta, una hora no pasa). ¿Qué hora fue?`,
-        })
-      }
+      const horas = horasDelNegocio([clockIn, clockOut], zone)
+      if ('error' in horas) return text({ ok: false, error: horas.error })
+      const [entrada, salida] = horas.fechas
 
       if (!confirm) {
         const nombre = `${persona.staff.firstName} ${persona.staff.lastName}`.trim()
@@ -404,6 +420,95 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
         source: 'customer-mcp',
       })
       return text({ ok: true, alreadyExisted: repetida, ...checada })
+    },
+  )
+
+  server.tool(
+    'correct_break',
+    'Correct or remove ONE break on a time record: the person forgot to end it, ended it late, or marked it by mistake. Hours worked and payroll are recalculated; it also works while the person is still on shift. It does NOT add a break that was never marked, and nobody can correct their own. The original stays in the audit trail with who, when and why. Answers "Raúl olvidó terminar su descanso, volvió a las 2:30". Two-step: the first call returns a preview, confirm:true writes it.',
+    {
+      venueId: z.string().describe('Venue of the record (must be in your scope)'),
+      timeEntryId: z.string().describe('timeEntryId from venue_attendance'),
+      breakId: z.string().describe('breakId from venue_attendance'),
+      start: z.string().optional().describe('New start, venue-local YYYY-MM-DDTHH:mm. Omit it to keep the current start'),
+      end: z.string().optional().describe('New end, venue-local YYYY-MM-DDTHH:mm. Omit it to keep the current end'),
+      remove: z.boolean().optional().describe('true removes the break: that time counts as worked. Do not send start or end with it'),
+      reason: z.string().trim().min(3).max(200).describe('Why it is being corrected; kept with the record'),
+      confirm: z.boolean().optional().describe('Set true to actually write; without it you get a preview'),
+      revision: z
+        .string()
+        .optional()
+        .describe(
+          'The revision shown in the preview, required with confirm:true. If the break changed meanwhile, nothing is written; with anything different from what was previewed (times, remove or reason) you get a new preview',
+        ),
+    },
+    async ({ venueId, timeEntryId, breakId, start, end, remove, reason, confirm, revision }) => {
+      const where = guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
+      guard.requirePermission('attendance:manage', venueId)
+      requireWriteScopeAlways(scope, 'attendance:manage', 'cambia las horas que se pagan en nómina')
+
+      const b = await prisma.timeEntryBreak.findFirst({
+        where: { id: breakId, timeEntry: { ...where, id: timeEntryId } },
+        select: {
+          startTime: true,
+          endTime: true,
+          updatedAt: true,
+          timeEntry: { select: { staff: { select: { firstName: true, lastName: true } }, venue: { select: { timezone: true } } } },
+        },
+      })
+      if (!b) return text({ ok: false, error: 'Ese descanso ya no está en la checada.' })
+      if (remove ? start || end : !start && !end) {
+        return text({ ok: false, error: 'Di la hora nueva (start o end) o remove:true para quitarlo, no las dos cosas.' })
+      }
+      const zone = b.timeEntry.venue.timezone || 'America/Mexico_City'
+      const horas = horasDelNegocio(
+        [start, end].filter((h): h is string => !!h),
+        zone,
+      )
+      if ('error' in horas) return text({ ok: false, error: horas.error })
+      // La noche en que se atrasa el reloj, una hora pasa dos veces y la confirmación no las distingue: se corrige en el panel.
+      const doble = horas.fechas.find(d => d.getPossibleOffsets().length > 1)
+      if (doble) {
+        const hora = doble.toFormat('HH:mm')
+        return text({
+          ok: false,
+          error: `Esa noche las ${hora} pasaron dos veces (se atrasó el reloj). Corrígelo en el panel, en Asistencia.`,
+        })
+      }
+      const inicio = start ? horas.fechas[0].toJSDate() : b.startTime
+      const fin = end ? horas.fechas[horas.fechas.length - 1].toJSDate() : b.endTime
+      if (!remove && !fin) return text({ ok: false, error: 'Ese descanso sigue sin terminar: di a qué hora terminó (end).' })
+
+      // La versión que se enseñó y la huella de lo que se pidió: confirmar otra hora, otro motivo, o quitarlo, la enseña otra vez.
+      const pedido = operationHash({ breakId, remove: remove === true, start, end, reason })
+      const vista = `${b.updatedAt.toISOString()}|${pedido}`
+      // Se escribe contra lo que se confirmó, no contra lo de ahora: el servicio dice si ya estaba hecho o si cambió.
+      const [version, aprobado] = (revision ?? '').split('|')
+      const visto = new Date(version)
+      if (!confirm || aprobado !== pedido || Number.isNaN(+visto)) {
+        const nombre = `${b.timeEntry.staff.firstName} ${b.timeEntry.staff.lastName}`.trim()
+        const f = (d: Date | null) => (d ? DateTime.fromJSDate(d, { zone }).toFormat('dd/MM/yyyy HH:mm') : 'sin terminar')
+        const antes = b.endTime ? `${f(b.startTime)} a ${f(b.endTime)}` : `${f(b.startTime)}, sin terminar`
+        const despues = remove ? 'sin ese descanso' : `${f(inicio)} a ${f(fin)}`
+        return text({
+          ok: false,
+          requiresConfirmation: true,
+          preview: { persona: nombre, antes, despues, motivo: reason, revision: vista },
+          message: `Vas a ${remove ? 'quitar' : 'corregir'} el descanso de ${nombre}: antes ${antes}; ${remove ? 'ese tiempo contará como trabajado' : `ahora ${despues}`}. Cambia sus horas en la nómina. Confirma con confirm:true y revision:'${vista}'.`,
+        })
+      }
+      const { corregirDescanso } = await import('../../services/dashboard/descansoCorregido.service')
+      const { repetida, ...checada } = await corregirDescanso({
+        venueId,
+        timeEntryId,
+        breakId,
+        visto,
+        despues: remove ? null : { startTime: inicio, endTime: fin! },
+        motivo: reason,
+        actorStaffId: scope.staffId,
+        source: 'customer-mcp',
+      })
+      return text({ ok: true, alreadyDone: repetida, ...checada })
     },
   )
 

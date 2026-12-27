@@ -99,7 +99,7 @@ export async function getPayrollSummary(
         staffVenueId: cell.staffVenueId,
         name: cell.name,
         scheduledDays: 0,
-        workedDays: 0,
+        workedDays: sum?.days ?? 0,
         onTimeDays: 0,
         lateDays: 0,
         lateMinutesTotal: 0,
@@ -124,7 +124,6 @@ export async function getPayrollSummary(
       else extraPorMembresia.set(cell.staffVenueId, [{ date: cell.date, minutos: cell.overtimeMinutes }])
     }
 
-    if (cell.clockInTime) row.workedDays += 1
     switch (cell.status) {
       case 'ON_TIME':
         row.scheduledDays += 1

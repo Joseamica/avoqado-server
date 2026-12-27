@@ -90,6 +90,8 @@ describe('resolveExpectedDay', () => {
         ],
       },
     }
-    expect(resolveExpectedDay(partido, [], '2026-08-20')).toEqual({ start: '09:00', end: '20:00', isDayOff: false })
+    // `tramos`: las horas reales, para saber cuánto cubrió una checada (el hueco de 14 a 16 no es turno; hz:47a60776:D4).
+    const tramos = partido.thursday.ranges
+    expect(resolveExpectedDay(partido, [], '2026-08-20')).toEqual({ start: '09:00', end: '20:00', isDayOff: false, tramos })
   })
 })

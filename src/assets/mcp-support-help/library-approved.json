@@ -10,6 +10,10 @@
       "sha256": "e1fa83a4a47edbc03b114a93f8b3a683c3f725d572c6a3f25806d730fcdebe70",
       "requiredPermissions": []
     },
+    "android/ayuda/avisos-y-notificaciones": {
+      "sha256": "f4e4868caa124f56619a0d3d0f8d2da1ab1710f5e1620f59ca3a6db961b66ddc",
+      "requiredPermissions": []
+    },
     "android/ayuda/cambiar-modo-del-aparato": {
       "sha256": "3878dcce38955dbe723efdd22620d3980f8e6bd3eea094dec8d48e0f2cfb6439",
       "requiredPermissions": [
@@ -304,7 +308,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/canjear-puntos": {
-      "sha256": "fa4c0e3da0a8e36f47dca8d16a201c9431ca49bc99be199f492d98b5ffdcfde0",
+      "sha256": "601f9c40672aa5149f9b1d45af3e2ab69618d43375dcc6af46ad1db1211b0b31",
       "requiredPermissions": [
         "orders:update",
         "loyalty:read"
@@ -362,7 +366,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/cliente-y-comensales-de-la-mesa": {
-      "sha256": "5b4d48f4fd08a712360a9efcbb0faf886b3d92ef2efcedd13147f04be7958bb0",
+      "sha256": "0228438d3a603e8686fd32510fc869aa8227d4b685cb05d31943dc5ef3d6781a",
       "requiredPermissions": [
         "orders:update"
       ],
@@ -387,7 +391,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/cortesia-y-cobro-por-servicio": {
-      "sha256": "4d9e1e36340264739a3dd2de2cafe68b0e343b6035e3d57501cf8fdafb2be801",
+      "sha256": "17e6543e91d0c1d928bcdb5c52d8ec41dcd30766203b617dbe484985d7b88441",
       "requiredPermissions": [
         "tables:read",
         "orders:read"
@@ -396,7 +400,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/mover-o-unir-cuentas": {
-      "sha256": "074887b31d94f22d33996b6d0b59da746e8ee37979e856249434eea0aa77542a",
+      "sha256": "947aaf78a6a8d9330235701e0937bae2f52867a72a89fe61798dc6532acbe02c",
       "requiredPermissions": [
         "tables:read"
       ],
@@ -461,7 +465,7 @@
       ]
     },
     "android/personal/bloqueo-de-pantalla": {
-      "sha256": "9962f03d40d09a5d10b2c62e883259366ee8915f8f96e6d89d424f1e56d3c51d",
+      "sha256": "4e45f4b933e630289301c296159d6ad6585c0c1bf52062439ba248c25244e5f7",
       "requiredPermissions": []
     },
     "android/personal/cambiar-de-usuario": {
@@ -911,7 +915,7 @@
       ]
     },
     "dashboard/equipo/agregar-checada": {
-      "sha256": "0c22a61498fcf50e1ad2850245008e0f8ed3321a2833e29db20ce8596f35142a",
+      "sha256": "1959de72059cce951d85e91887a46aa5719295fd6fb0f114aea2da231128e81b",
       "requiredPermissions": [
         "attendance:manage"
       ]
@@ -923,6 +927,12 @@
       ],
       "featureCode": "COMMISSIONS",
       "gateKind": "COMMISSIONS"
+    },
+    "dashboard/equipo/corregir-descanso": {
+      "sha256": "543ff76b27af20e0fd2580ac17973419aa6c05f174892a9089b3f6c23a2816da",
+      "requiredPermissions": [
+        "attendance:manage"
+      ]
     },
     "dashboard/equipo/editar-persona": {
       "sha256": "eed873b10b2f4bf7715676dc03b5d09a06e871470ac81a1ab6261276d7dc9ea3",
@@ -2006,6 +2016,10 @@
       "sha256": "9b09a0ba2d64b70f4cd33e5b957f605ce021b7a8a86377059c69019ebca506e6",
       "requiredPermissions": []
     },
+    "windows/ayuda/avisos-y-notificaciones": {
+      "sha256": "c71d83a5f9a0c064f8613b4893c3f34b4555bd4b8f06174ade1ebb1d8f55eecb",
+      "requiredPermissions": []
+    },
     "windows/ayuda/cambiar-modo-del-aparato": {
       "sha256": "2b9ed636837014932a667e2f7829a590c1364629bcf901418825fbe6d4107deb",
       "requiredPermissions": [
@@ -2360,7 +2374,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/cliente-y-comensales-de-la-mesa": {
-      "sha256": "05b4b8447ba3a01c108faff1d9744cf17514d38805dc3d199c130381cc5622ca",
+      "sha256": "9266023b5243b9f38f70ed94afef6fd5815be7465b28f166589d62a8615450df",
       "requiredPermissions": [
         "orders:update"
       ],
@@ -2376,7 +2390,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/cortesia-y-cobro-por-servicio": {
-      "sha256": "bd92e4cb6877339b74dc008ad1a32fad923e6146807838ebf9ecddea58508c96",
+      "sha256": "182f84b2b0f86a855b3b9c0d13cc3c89a4dabac4a6cfd5ac2e4391451f651d32",
       "requiredPermissions": [
         "tables:read",
         "orders:read"
@@ -2385,7 +2399,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/mover-o-unir-cuentas": {
-      "sha256": "08288657185e6d1bc8deca8f8a55804908aaf9637f54631bee6242c6bf02276d",
+      "sha256": "266728505332256167fcb11636937ab5b65591d69ecdbc321758fe93db4935c6",
       "requiredPermissions": [
         "tables:read"
       ],
@@ -2443,7 +2457,7 @@
       ]
     },
     "windows/personal/bloqueo-de-pantalla": {
-      "sha256": "4e07bb94faf4e89f8597473816d6edf0f31df6135c70b96ad7fb9bdf7f93608a",
+      "sha256": "b79bd32d40b1ede01a19e7ba3fc983eafa2990e9ae145e3024e086d6658d222a",
       "requiredPermissions": []
     },
     "windows/personal/cambiar-de-usuario": {

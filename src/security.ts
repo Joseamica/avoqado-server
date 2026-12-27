@@ -470,6 +470,44 @@ export function leerFirmaDeAutorTpv(
   }
 }
 
+const AUDIENCIA_DEL_CHECADOR = 'avoqado-checador-pos'
+
+/**
+ * hz:45c542ef:D4 — la firma del reloj checador. La caja la recibe cuando alguien se identifica con su PIN o su huella y la guarda en cada
+ * checada: así sube días después, sin sesión y sin guardar el PIN, y la persona sale de aquí y no de lo que diga la app. No abre sesión
+ * (`type` y audiencia propios, como `firmarAutorTpv`) y sólo sirve para registrar checadas de ESA persona en ESE negocio.
+ */
+export function firmarChecador(de: { staffId: string; venueId: string; deviceUid: string }): string {
+  const secret = process.env.ACCESS_TOKEN_SECRET
+  if (!secret) throw new Error('ACCESS_TOKEN_SECRET environment variable is not set')
+  return jwt.sign({ sub: de.staffId, venueId: de.venueId, deviceUid: de.deviceUid, type: 'checador-pos' }, secret, {
+    algorithm: 'HS256',
+    issuer: 'avoqado-api',
+    audience: AUDIENCIA_DEL_CHECADOR,
+    expiresIn: VIGENCIA_DEL_AUTOR_TPV,
+  })
+}
+
+/**
+ * De quién es y de qué aparato, o `null` si no es válida, no es de ESTE negocio o ya estaba vencida a la `hora` de la checada (la espera en
+ * la fila no la vence).
+ */
+export function leerFirmaDelChecador(firma: string, venueId: string, hora: Date): { staffId: string; deviceUid: string } | null {
+  const secret = process.env.ACCESS_TOKEN_SECRET
+  if (!secret) return null
+  try {
+    const de = jwt.verify(firma, secret, {
+      algorithms: ['HS256'],
+      issuer: 'avoqado-api',
+      audience: AUDIENCIA_DEL_CHECADOR,
+      clockTimestamp: Math.floor(hora.getTime() / 1000),
+    }) as jwt.JwtPayload
+    return de.type === 'checador-pos' && de.venueId === venueId && de.sub ? { staffId: de.sub, deviceUid: String(de.deviceUid) } : null
+  } catch {
+    return null
+  }
+}
+
 /**
  * Verify and decode a JWT token
  * @param token JWT token string

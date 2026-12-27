@@ -6,8 +6,11 @@
  */
 
 import { NextFunction, Request, Response } from 'express'
+import { z } from 'zod'
 import logger from '../../config/logger'
 import AppError, { BadRequestError } from '../../errors/AppError'
+import { readDeviceIdentityFromRequest } from '../../middlewares/registerDevice.middleware'
+import { firmaParaLaCaja, registrarChecadaDelPos } from '../../services/mobile/checadorDelPos.service'
 import * as timeEntryService from '../../services/mobile/time-entry.mobile.service'
 import { esCuid, huellaDelCuerpo, marcarSiElPinAcerto } from '../../services/mobile/dactilar/pinDeLaHuella'
 
@@ -35,10 +38,13 @@ export const identifyByPin = async (req: Request, res: Response, next: NextFunct
 
     // Huella en lugar del PIN (hz:45c542ef:D1): este controlador no gana Zod; lee `paraStaffVenueId` y `huellaRevision` a mano (otro tipo ⇒ 400).
     const result = await timeEntryService.identifyByPin(venueId, pin, huellaDelCuerpo(req.body))
+    // Con ella, este aparato sube las checadas de esta persona aunque se vaya el internet (hz:45c542ef:D4). Opcional: sin aparato, no va.
+    const firma = await firmaParaLaCaja(venueId, result.staff.id, readDeviceIdentityFromRequest(req)?.deviceUid)
 
     res.status(200).json({
       success: true,
       ...result,
+      ...(firma && { firma }),
     })
   } catch (error) {
     // Un rechazo de huella con el PIN correcto no gasta intento: el limitador lo devuelve.
@@ -46,6 +52,19 @@ export const identifyByPin = async (req: Request, res: Response, next: NextFunct
     // Un AppError operacional (403 apagado, 401 PIN, 400 ya adentro) ya lo registra el handler
     // global como warn; duplicarlo aquí a nivel error llenaba las alertas de falsos incendios (Codex #6).
     if (!(error instanceof AppError)) logger.error('Error in identifyByPin controller:', error)
+    next(error)
+  }
+}
+
+/**
+ * Registra una checada que la caja guardó con su llave (entrada, salida, inicio o fin de descanso): 201, o 200 si ya estaba.
+ * @route POST /api/v1/mobile/venues/:venueId/time-clock/registrar
+ */
+export const registrar = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const checada = await registrarChecadaDelPos(req.params.venueId, req.body)
+    res.status(checada.repetida ? 200 : 201).json({ success: true, ...checada })
+  } catch (error) {
     next(error)
   }
 }
@@ -165,7 +184,8 @@ export const startBreak = async (req: Request, res: Response, next: NextFunction
       })
     }
 
-    const result = await timeEntryService.startBreak(venueId, pin, breakType, huellaDelCuerpo(req.body))
+    const llave = z.string().uuid().safeParse(req.body.llave).data
+    const result = await timeEntryService.startBreak(venueId, pin, breakType, huellaDelCuerpo(req.body), llave)
 
     res.status(200).json({
       success: true,
