@@ -751,7 +751,8 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
             'idempotencyKey',
             'expectedLastProductions',
             // Liga de pago a la tarjeta (`refund_payment_link_to_card`, hz:866db0a4:D5): con los reembolsos del cobro que se VIERON.
-            // Y devolver productos (`refund_order_items`, hz:39ee10e9:D7): con las devoluciones de toda la cuenta que se VIERON.
+            // Y devolver productos o por importe (`refund_order_items`, hz:39ee10e9:D7; `issue_refund`, hz:9bf53679:D4): con las
+            // devoluciones de toda la cuenta que se VIERON.
             'devolucionesVistas',
             // Precio de un proveedor (`set_supplier_price`, hz:b3f543f2:D2, Codex r1 #1): se cambia la tarifa que se VIO.
             'expectedPricingId',

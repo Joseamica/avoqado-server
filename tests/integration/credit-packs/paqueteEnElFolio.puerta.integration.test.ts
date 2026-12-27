@@ -980,6 +980,8 @@ describe('hz:433063d4:D18 · «issue_refund» del MCP en una cuenta con paquete'
               amount,
               reason: 'accidental_charge',
               idempotencyKey: o.llave ?? randomUUID(),
+              // Quien confirma acaba de ver la vista previa: manda las devoluciones que hay (hz:9bf53679:D4).
+              ...(o.confirm ? { devolucionesVistas: (await devoluciones(f)).map(d => d.id) } : {}),
               confirm: o.confirm,
             },
             {},
