@@ -6,6 +6,8 @@
  * dice lo mismo que el middleware: sesión cerrada ⇒ no autenticado, y se borra la cookie.
  */
 const staffMock = { findUnique: jest.fn() }
+// hz:4c6cc82a:D1: aquí nadie es SUPERADMIN (su caso: authStatus.superadminVigente.test.ts).
+jest.mock('@/services/access/sesionDeSuperadmin', () => ({ superadminSinSesion: async () => false }))
 jest.mock('@/utils/prismaClient', () => ({ __esModule: true, default: { staff: staffMock } }))
 jest.mock('@/utils/passwordChangeGuard', () => ({
   motivoDeSesionInvalidada: jest.fn(async () => null),

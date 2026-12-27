@@ -12,6 +12,11 @@ import { mensajeDeCorte, motivoDeSesionInvalidada } from '@/utils/passwordChange
 import { esTokenDeLaApi } from '../../utils/tokenDeLaApi'
 import { serieBloqueada } from '../shared/terminalScopedWrites'
 import { ventasApagadasEn } from '../venueSalesGuard'
+import { esSuperadminReal } from '../access/rolVigente'
+import { superadminSinSesion } from '../access/sesionDeSuperadmin'
+import { createSession, revokeSession } from '../auth/session.service'
+import { invalidateSession } from '../auth/sessionCache'
+import socketManager from '../../communication/sockets/managers/socketManager'
 
 const TPV_ACCESS_TOKEN_EXPIRES_IN_SECONDS = 60 * 60 * 24 * 30 // 30 days
 const TERMINAL_DESACTIVADA = 'Terminal ha sido desactivado y no puede ser utilizado. Contacta soporte.'
@@ -156,6 +161,10 @@ export async function staffSignIn(venueId: string, pin: string, serialNumber: st
       },
     },
   })
+  // hz:4c6cc82a:D1: la entrada de un SUPERADMIN sólo vale con su sesión guardada. Los demás puestos entran a la terminal como siempre.
+  const sesion = (await esSuperadminReal(staffVenue.staffId))
+    ? await createSession({ staffId: staffVenue.staffId, venueId: staffVenue.venueId, authMethod: 'PIN' })
+    : null
   const tokenPayload = {
     userId: staffVenue.staff.id,
     staffId: staffVenue.staffId,
@@ -165,6 +174,7 @@ export async function staffSignIn(venueId: string, pin: string, serialNumber: st
     permissions: staffVenue.permissions,
     correlationId,
     terminalSerialNumber: serialNumber, // Auto-attribute orders/payments to this terminal
+    ...(sesion && { sid: sesion.id }),
   }
 
   const accessToken = generateAccessToken(tokenPayload)
@@ -258,7 +268,7 @@ export async function refreshAccessToken(refreshToken: string) {
   }
 
   // Extract user information from token
-  const { sub: userId, venueId, orgId, terminalSerialNumber } = decoded as any
+  const { sub: userId, venueId, orgId, terminalSerialNumber, sid } = decoded as any
 
   // SEGURIDAD: un refresh token anterior al ultimo cambio de contrasena no sirve.
   //
@@ -308,6 +318,11 @@ export async function refreshAccessToken(refreshToken: string) {
     throw new UnauthorizedError('User no longer active or venue is not operational')
   }
 
+  // hz:4c6cc82a:D1: renovar conserva la sesión con que entró un SUPERADMIN; nunca crea una: eso sólo lo hace el PIN.
+  if (await superadminSinSesion({ sub: userId, role: staffVenue.role, sid })) {
+    throw new UnauthorizedError('Sesión cerrada. Inicia sesión de nuevo.')
+  }
+
   // Generate new access token with same permissions
   const correlationId = uuidv4()
   const tokenPayload = {
@@ -319,6 +334,7 @@ export async function refreshAccessToken(refreshToken: string) {
     permissions: staffVenue.permissions,
     correlationId,
     ...(terminalSerialNumber && { terminalSerialNumber }),
+    ...(sid && { sid }),
   }
 
   const newAccessToken = generateAccessToken(tokenPayload)
@@ -420,6 +436,16 @@ export async function staffLogout(accessToken: string) {
       staffVenueActive: Boolean(staffVenue),
     },
   })
+
+  if (decoded.sid) {
+    try {
+      await revokeSession(decoded.sid, 'logout')
+      await invalidateSession(decoded.sid, 'logout')
+      socketManager.disconnectBySession(decoded.sid)
+    } catch (error) {
+      logger.warn('No se pudo cerrar la sesión al salir de la terminal', { staffId: userId, error: (error as Error)?.message })
+    }
+  }
 
   return {
     message: 'Logout successful',

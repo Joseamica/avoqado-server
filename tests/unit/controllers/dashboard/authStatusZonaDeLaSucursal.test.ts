@@ -24,6 +24,8 @@ jest.mock('@/services/access/rolVigente', () => ({
   ...jest.requireActual('@/services/access/rolVigente'),
   esSuperadminReal: jest.fn(async () => true),
 }))
+// hz:4c6cc82a:D1: aquí nadie es SUPERADMIN (su caso: authStatus.superadminVigente.test.ts).
+jest.mock('@/services/access/sesionDeSuperadmin', () => ({ superadminSinSesion: async () => false }))
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {

@@ -1,10 +1,15 @@
-import { InvalidScopeError } from '@modelcontextprotocol/sdk/server/auth/errors.js'
+import { InvalidScopeError, InvalidTokenError } from '@modelcontextprotocol/sdk/server/auth/errors.js'
 jest.mock('../../../src/mcp/oauth/tokenStore', () => ({
   consumeAuthCode: jest.fn(),
   peekAuthCodeChallenge: jest.fn(),
   createRefreshToken: jest.fn(),
   consumeRefreshToken: jest.fn(),
   revokeRefreshToken: jest.fn(),
+  permisoGuardado: jest.fn(),
+}))
+jest.mock('../../../src/services/access/sesionDeSuperadmin', () => ({
+  esPersonaSuperadmin: jest.fn(async () => false),
+  avisarEntradaRechazada: jest.fn(),
 }))
 jest.mock('../../../src/mcp/oauth/clientsStore', () => ({ prismaClientsStore: {} }))
 
@@ -12,6 +17,7 @@ import { MCP_DIRECTORY_RESOURCE_URL, MCP_RESOURCE_URL } from '../../../src/mcp/o
 import { verifierForMcpResource, provider } from '../../../src/mcp/oauth/provider'
 import { issueMcpToken } from '../../../src/mcp/mcpToken'
 import * as store from '../../../src/mcp/oauth/tokenStore'
+import { avisarEntradaRechazada, esPersonaSuperadmin } from '../../../src/services/access/sesionDeSuperadmin'
 
 beforeAll(() => {
   process.env.ACCESS_TOKEN_SECRET = 'test-secret'
@@ -265,4 +271,40 @@ it('cada endpoint rechaza tokens del otro recurso aunque scopes y usuario coinci
   await expect(verifierForMcpResource(MCP_DIRECTORY_RESOURCE_URL).verifyAccessToken(manual)).rejects.toThrow()
   await expect(verifierForMcpResource(MCP_RESOURCE_URL).verifyAccessToken(manual)).resolves.toBeTruthy()
   await expect(verifierForMcpResource(MCP_DIRECTORY_RESOURCE_URL).verifyAccessToken(directory)).resolves.toBeTruthy()
+})
+
+describe('hz:4c6cc82a:D1 — el pase de un SUPERADMIN vale sólo si el SERVIDOR guardó su permiso', () => {
+  const permiso = { clientId: 'c1', staffId: 'sa1', activeOrg: 'o1', scopes: ['mcp:read'], issuedAt: new Date('2026-12-01T10:00:00Z') }
+  beforeEach(() => {
+    jest.mocked(esPersonaSuperadmin).mockResolvedValue(true)
+    ;(store.permisoGuardado as jest.Mock).mockImplementation(
+      async (d: any) => d.tokenHash === 'huella-1' && d.staffId === 'sa1' && d.clientId === 'c1',
+    )
+    ;(store.createRefreshToken as jest.Mock).mockResolvedValue({ token: 'r1', tokenHash: 'huella-1' })
+  })
+  afterEach(() => jest.mocked(esPersonaSuperadmin).mockResolvedValue(false))
+
+  it('el pase que nace del código o de una renovación lleva la huella de su permiso y pasa', async () => {
+    ;(store.consumeAuthCode as jest.Mock).mockResolvedValue({ ...permiso, codeChallenge: 'cc', redirectUri: 'http://cb' })
+    ;(store.consumeRefreshToken as jest.Mock).mockResolvedValue(permiso)
+    const delCodigo = await provider.exchangeAuthorizationCode({ client_id: 'c1' } as never, 'x')
+    const renovado = await provider.exchangeRefreshToken({ client_id: 'c1' } as never, 'r')
+    await expect(provider.verifyAccessToken(delCodigo.access_token)).resolves.toMatchObject({ clientId: 'c1' })
+    await expect(provider.verifyAccessToken(renovado.access_token)).resolves.toMatchObject({ clientId: 'c1' })
+    expect(avisarEntradaRechazada).not.toHaveBeenCalled()
+  })
+
+  it('🔴 sin huella, o con la de otro permiso, no pasa y avisa', async () => {
+    const con = (gid?: string) => issueMcpToken('sa1', 'o1', 3600, 'c1', ['mcp:read'], undefined, 'manual', gid)
+    await expect(provider.verifyAccessToken(con())).rejects.toBeInstanceOf(InvalidTokenError)
+    await expect(provider.verifyAccessToken(con('otra'))).rejects.toBeInstanceOf(InvalidTokenError)
+    expect(avisarEntradaRechazada).toHaveBeenCalledTimes(2)
+    expect(avisarEntradaRechazada).toHaveBeenCalledWith('sa1', undefined, expect.any(String))
+  })
+
+  it('regresión: a los demás no se les pide', async () => {
+    jest.mocked(esPersonaSuperadmin).mockResolvedValue(false)
+    await expect(provider.verifyAccessToken(issueMcpToken('s1', 'o1', 3600, 'c1'))).resolves.toBeTruthy()
+    expect(store.permisoGuardado).not.toHaveBeenCalled()
+  })
 })

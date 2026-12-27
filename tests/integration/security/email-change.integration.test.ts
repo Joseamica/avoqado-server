@@ -17,6 +17,7 @@ import jwt from 'jsonwebtoken'
 import prisma from '../../../src/utils/prismaClient'
 import { logAction } from '../../../src/services/dashboard/activity-log.service'
 import { confirmarCambioDeCorreo, solicitarCambioDeCorreo } from '../../../src/services/dashboard/cambioDeCorreo.service'
+import { _olvidarSuperadmins } from '../../../src/services/access/sesionDeSuperadmin'
 import { getCrmAccess } from '../../../src/services/crm/access.service'
 
 const sufijo = `ec${Date.now()}`
@@ -233,5 +234,43 @@ describe('D4: cambiar el correo conserva las llaves del CRM', () => {
     await confirmarCambioDeCorreo(tokenDelCorreo())
     expect(await prisma.platformAccess.findUnique({ where: { staffId: yo.id } })).toBeNull()
     expect(await getCrmAccess(yo.id)).toBeNull()
+  })
+})
+
+describe('hz:4c6cc82a:D1 — la cuenta de un SUPERADMIN sólo cambia de correo si el SERVIDOR guardó que lo pidió', () => {
+  async function superadmin(nombre: string) {
+    const yo = await persona(nombre)
+    const org = await prisma.organization.create({ data: { name: nombre, email: `${nombre}org-${sufijo}@test.mx`, phone: '5555555555' } })
+    const venue = await prisma.venue.create({ data: { name: nombre, slug: `${nombre}-${sufijo}`, organizationId: org.id } })
+    await prisma.staffVenue.create({ data: { staffId: yo.id, venueId: venue.id, role: 'SUPERADMIN', active: true } })
+    _olvidarSuperadmins() // la lista se recuerda 60 s
+    const limpiar = async () => {
+      await prisma.staffVenue.deleteMany({ where: { venueId: venue.id } })
+      await prisma.venue.delete({ where: { id: venue.id } })
+      await prisma.organization.delete({ where: { id: org.id } })
+    }
+    return { yo, limpiar }
+  }
+  const pedido = (staffId: string, correoNuevo: string) =>
+    prisma.activityLog.create({
+      data: { staffId, action: 'STAFF_EMAIL_CHANGE_REQUESTED', entity: 'Staff', entityId: staffId, data: { correoNuevo } },
+    })
+
+  it('🔴 sin su pedido guardado el enlace no cambia nada; con él, cambia', async () => {
+    const { yo, limpiar } = await superadmin('sad1')
+    const nuevo = `sad1-nuevo-${sufijo}@test.mx`
+    await solicitarCambioDeCorreo(yo.id, nuevo)
+    const token = tokenDelCorreo()
+
+    // `logAction` está simulado: todavía no hay renglón.
+    await expect(confirmarCambioDeCorreo(token)).rejects.toMatchObject({ statusCode: 400, code: 'EMAIL_CHANGE_LINK_STALE' })
+    await pedido(yo.id, `otro-${sufijo}@test.mx`)
+    await expect(confirmarCambioDeCorreo(token)).rejects.toMatchObject({ statusCode: 400 })
+    expect((await prisma.staff.findUniqueOrThrow({ where: { id: yo.id } })).email).toBe(yo.email)
+
+    await pedido(yo.id, nuevo)
+    await confirmarCambioDeCorreo(token)
+    expect((await prisma.staff.findUniqueOrThrow({ where: { id: yo.id } })).email).toBe(nuevo)
+    await limpiar()
   })
 })

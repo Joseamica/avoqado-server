@@ -20,6 +20,7 @@ import emailService from '../email.service'
 import logger from '@/config/logger'
 import { BadRequestError, ConflictError, NotFoundError, ServiceUnavailableError } from '../../errors/AppError'
 import { emisionDelToken, motivoDeConcesionInvalidada } from '../../utils/passwordChangeGuard'
+import { avisarEntradaRechazada, esPersonaSuperadmin } from '../access/sesionDeSuperadmin'
 import { logAction } from './activity-log.service'
 import { escapeHtml } from '../../controllers/public/publicHtml'
 
@@ -121,6 +122,20 @@ export async function solicitarCambioDeCorreo(staffId: string, correoPedido: str
   return { correoNuevo }
 }
 
+/** ¿Quedó en la bitácora que esta persona pidió ESE correo en la última hora (lo que vale el enlace)? */
+async function quedoPedido(staffId: string, correoNuevo: string): Promise<boolean> {
+  const renglon = await prisma.activityLog.findFirst({
+    where: {
+      staffId,
+      action: 'STAFF_EMAIL_CHANGE_REQUESTED',
+      createdAt: { gt: new Date(Date.now() - 60 * 60_000) },
+      data: { path: ['correoNuevo'], equals: correoNuevo },
+    },
+    select: { id: true },
+  })
+  return !!renglon
+}
+
 /** Abre el enlace: revalida todo contra la base y recién entonces cambia el correo. */
 export async function confirmarCambioDeCorreo(token: string): Promise<{ correoNuevo: string }> {
   let enlace: EnlaceDeCambio
@@ -141,6 +156,11 @@ export async function confirmarCambioDeCorreo(token: string): Promise<{ correoNu
   // N1 (Codex): si la dueña cambió su contraseña o cerró todas sus sesiones DESPUÉS de pedirse el
   // cambio, el enlace muere — quien robó una sesión no se queda con el correo tras recuperarla.
   if (await motivoDeConcesionInvalidada(staff.id, emisionDelToken(enlace))) {
+    throw new BadRequestError('Este enlace ya no es válido. Pide el cambio de correo otra vez.', 'EMAIL_CHANGE_LINK_STALE')
+  }
+  // hz:4c6cc82a:D1: si la cuenta es de un SUPERADMIN, tiene que estar guardado que lo pidió.
+  if ((await esPersonaSuperadmin(staff.id)) && !(await quedoPedido(staff.id, enlace.correoNuevo))) {
+    avisarEntradaRechazada(staff.id, undefined, 'cambiar el correo de la cuenta')
     throw new BadRequestError('Este enlace ya no es válido. Pide el cambio de correo otra vez.', 'EMAIL_CHANGE_LINK_STALE')
   }
   if (await correoOcupadoPorOtra(enlace.correoNuevo, staff.id)) {

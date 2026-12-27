@@ -3,6 +3,7 @@ import logger from '../config/logger' // Ajusta la ruta si es necesario
 import { getContext, runWithContext } from '../observability/executionContext'
 import { CORRELATION_HEADER, resolveCorrelationId } from '../observability/correlationId'
 import { parseVersionCode } from '../utils/appHeaders'
+import { ipDelCliente } from '../utils/clientIp'
 import { normalizeEntrypoint, redactPathSecrets } from '../observability/entrypoint'
 
 /** Parámetros de query cuyo VALOR nunca puede llegar a un log. */
@@ -110,7 +111,8 @@ export const requestLoggerMiddleware = (req: Request, res: Response, next: NextF
     },
     () => {
       const start = process.hrtime()
-      const { method, ip } = req
+      const { method } = req
+      const ip = ipDelCliente(req) // detrás de Cloudflare `req.ip` es el borde, no la persona
       // 🔴 NUNCA la URL cruda: el query string carga credenciales. El callback de OAuth recibe
       // `?code=…&state=…`, y ese código canjea un token si alguien lo lee del log antes de que
       // expire. Hallado por auditoría externa el 2026-08-20.

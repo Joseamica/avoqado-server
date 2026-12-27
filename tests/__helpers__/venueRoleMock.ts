@@ -60,6 +60,8 @@ export function mirrorTokenRoleOnStaffVenue(role: string, tokenVenueId: string, 
   })
 }
 
+export const SESION_DE_PRUEBA = 'sesion-de-prueba'
+
 /**
  * Hace que la base confirme a un SUPERADMIN real (Codex H6/S5, 24-sep): los candados ya no le creen al
  * `role: 'SUPERADMIN'` del token y preguntan (a) si la persona sigue activa y (b) si tiene una fila
@@ -67,8 +69,12 @@ export function mirrorTokenRoleOnStaffVenue(role: string, tokenVenueId: string, 
  *
  * Llámalo donde la prueba firma CADA token, con `esSuperadmin` según su rol: la respuesta del doble persiste
  * entre pruebas, y un token de otro rol no debe heredar «sí, eres superadmin».
+ *
+ * Su entrada va con sesión, como la real (hz:4c6cc82a:D1): firma el token con `sid: SESION_DE_PRUEBA`.
  */
 export function simularSuperadminReal(esSuperadmin = true): void {
+  prismaMock.session.findUnique.mockResolvedValue({ id: SESION_DE_PRUEBA, revokedAt: null })
+  prismaMock.session.findFirst.mockResolvedValue({ id: SESION_DE_PRUEBA })
   const staffPrevia = prismaMock.staff.findUnique.getMockImplementation()
   prismaMock.staff.findUnique.mockImplementation((args: any) => {
     const soloActivo = args?.select && Object.keys(args.select).length === 1 && args.select.active === true

@@ -157,6 +157,7 @@ export async function startHandler(req: Request, res: Response, _next: NextFunct
     const result = await startImpersonation({
       realUserId,
       realRole,
+      sid: ctx.sid,
       venueId: effectiveVenueId,
       organizationId,
       mode: body.mode,
@@ -204,6 +205,7 @@ export async function extendHandler(req: Request, res: Response, _next: NextFunc
     const result = await extendImpersonation({
       realUserId: getRealUserId(ctx),
       realRole: getRealRole(ctx),
+      sid: ctx.sid,
       venueId: ctx.venueId,
       organizationId: ctx.orgId,
       effectiveUserId: ctx.userId,
@@ -253,6 +255,7 @@ export async function stopHandler(req: Request, res: Response, _next: NextFuncti
     const result = await stopImpersonation({
       realUserId: getRealUserId(ctx),
       realRole: getRealRole(ctx),
+      sid: ctx.sid,
       venueId: ctx.venueId,
       organizationId: ctx.orgId,
       impersonation: ctx.impersonation,
