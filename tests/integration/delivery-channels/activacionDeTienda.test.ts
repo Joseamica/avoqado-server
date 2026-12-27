@@ -537,8 +537,8 @@ describe('Activación por tienda: reclamar antes del HTTP, finalizar por CAS (Ta
     expect((await syncChannelMenu(await link(store))).outcome).toBe('UNCHANGED')
   })
 
-  it('🔴 si el canal cambia de tienda mientras un envío espera su turno, ese envío va a la tienda de AHORA', async () => {
-    // Codex r5: leía la lista de la tienda nueva y la mandaba a la vieja; la nueva se quedaba sin carta y «al día».
+  it('🔴 si el canal cambia de tienda mientras un envío espera su turno, ese envío se descarta: no toca ninguna de las dos', async () => {
+    // Codex r5 y r6: mandaba la lista de la nueva a la vieja, o pisaba la carta que la nueva lleva a mano.
     const [vieja, nueva] = [nuevaTienda(), nuevaTienda()]
     const categoria = await prisma.menuCategory.create({ data: { venueId: venueA, name: 'Jugos', slug: `jugos-${sufijo}` } })
     await prisma.product.create({ data: { venueId: venueA, categoryId: categoria.id, name: 'Verde', sku: `VERDE-${sufijo}`, price: 45 } })
@@ -568,7 +568,11 @@ describe('Activación por tienda: reclamar antes del HTTP, finalizar por CAS (Ta
     soltar()
 
     expect((await primero).outcome).toBe('FAILED') // era de la otra tienda: no da por publicada la de ahora
-    expect((await enEspera).outcome).toBe('PUBLISHED')
+    expect((await enEspera).outcome).toBe('FAILED')
+    expect(recibieron).toEqual([vieja])
+    await expect(syncChannelAvailability({ ...(await link(nueva)), externalLocationId: vieja })).rejects.toThrow('cambió de tienda')
+    // La nueva, si se sincroniza sola, recibe la suya en la siguiente pasada.
+    expect((await syncChannelMenu(await link(nueva))).outcome).toBe('PUBLISHED')
     expect(recibieron).toEqual([vieja, nueva])
   })
 

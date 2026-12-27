@@ -240,8 +240,8 @@ async function enviarMenu(link: DeliveryChannelLink, opts: { force?: boolean }):
       }
 
       // 6. Sin revisión, el 2xx ES «publicado»: se sella en el acto, como siempre.
-      // Sólo con el MISMO permiso y la MISMA tienda con que se mandó: si lo retiraron mientras viajaba, la respuesta tardía no vuelve a dar la carta
-      // por publicada (`revocarTienda` acaba de olvidar la huella); no encuentra la fila y queda FAILED.
+      // Sólo con el MISMO permiso y la MISMA tienda con que se mandó: si cambiaron mientras viajaba, la respuesta tardía no vuelve a
+      // dar la carta por publicada (`revocarTienda` acaba de olvidar la huella); no encuentra la fila y queda FAILED.
       await prisma.deliveryChannelLink.update({
         where: { id: link.id, revocationVersion: link.revocationVersion, externalLocationId: link.externalLocationId },
         data: { lastMenuHash: actual, lastMenuSyncAt: new Date() },
@@ -590,14 +590,19 @@ export function revisionDeMenuOf(config: unknown): RevisionDeMenu {
 }
 
 /**
- * El canal con su `config`, permiso, huella y tienda VIGENTES (Codex r2, r4 y r5): la pasada del job lo leyó antes y el dueño pudo cambiar su lista de
- * productos, precios u horario. Sin fila (se borró a media pasada) sigue con la copia: lo de abajo no encuentra a quién escribir.
+ * El canal con su `config`, permiso y huella VIGENTES (Codex r2 y r4): la pasada del job lo leyó antes y el dueño pudo cambiar su
+ * lista de productos, precios u horario. Si ya es de OTRA tienda, el trabajo se descarta: era para la anterior, y la nueva puede llevar
+ * su menú a mano (Codex r5 y r6); si se sincroniza sola, le toca en la siguiente pasada. Sin fila (se borró a media pasada) sigue
+ * con la copia: lo de abajo no encuentra a quién escribir.
  */
 async function conConfigVigente(link: DeliveryChannelLink): Promise<DeliveryChannelLink> {
   const fila = await prisma.deliveryChannelLink.findUnique({
     where: { id: link.id },
     select: { config: true, revocationVersion: true, lastMenuHash: true, externalLocationId: true },
   })
+  if (fila?.externalLocationId && fila.externalLocationId !== link.externalLocationId) {
+    throw new Error('El canal cambió de tienda mientras se sincronizaba: este trabajo era para la anterior y se descarta')
+  }
   return fila ? { ...link, ...fila } : link
 }
 
