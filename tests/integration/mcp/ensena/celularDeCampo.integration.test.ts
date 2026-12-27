@@ -107,8 +107,16 @@ const deLoRetenido = (r: Retenido, accion: string, mas: Record<string, unknown> 
 })
 /** Lo que contesta al aplicarlo: qué quedó, en una frase, y lo que contestó el registro. */
 const aplicado = (message: string, resultado: Fila) => ({ ok: true, estado: 'APLICADO', repetida: false, message, resultado })
-const conFoto = (message: string, resultado: Fila) =>
-  aplicado(message, { success: true, status: 'PENDING', outcome: 'APPLIED', photoOutcome: 'APPLIED', message, ...resultado })
+const conFoto = (v: { revision: string }, message: string, resultado: Fila) =>
+  aplicado(message, {
+    verificationId: v.revision,
+    success: true,
+    status: 'PENDING',
+    outcome: 'APPLIED',
+    photoOutcome: 'APPLIED',
+    message,
+    ...resultado,
+  })
 const queda = (r: Retenido, estado: string) => ({
   tabla: 'envios_retenidos_de_campo',
   es: { id: r.id },
@@ -120,11 +128,11 @@ const RESUELTO = (): NonNullable<Caso['interno']> => ({
 })
 
 /** El código y hasta cuándo sirve nacen al guardarse: se contestan los que quedaron. */
-const elCodigoDe = (nombre: string) => (guardado: Cambio[]) => {
+const elCodigoDe = (staffId: string, nombre: string) => (guardado: Cambio[]) => {
   const { codigo, expiraAt } = laFila(guardado, 'codigos_de_celular')
   return {
     ok: true,
-    generados: [{ nombre, telefono: null, codigo, expiraAt: enZ(expiraAt) }],
+    generados: [{ staffId, nombre, telefono: null, codigo, expiraAt: enZ(expiraAt) }],
     omitidos: [],
     restantes: 0,
     message: `El código de ${nombre} es ${codigo}: vale hasta ${aLas(new Date(enZ(expiraAt)))}.`,
@@ -149,7 +157,7 @@ ensena('manage_promoter_phone', 'el primer código', ['venueId', 'accion=GENERAR
       },
     ],
     datos: { instruction, change: { accion: 'GENERAR_CODIGO', staffId: mundo.m.bea, promoter: 'bea QA' } },
-    contesta: elCodigoDe('bea QA'),
+    contesta: elCodigoDe(mundo.m.bea, 'bea QA'),
   }
 })
 const enSieteDias = { asymmetricMatch: (v: unknown) => Math.abs(Date.parse(`${v}Z`) - Date.now() - 168 * HORA) < 60_000 }
@@ -191,7 +199,7 @@ ensena('manage_promoter_phone', 'otro código a quien ya tiene celular', ['venue
       },
     ],
     datos: { instruction, change: { accion: 'GENERAR_CODIGO', staffId: mundo.m.ana, promoter: 'ana QA' } },
-    contesta: elCodigoDe('ana QA'),
+    contesta: elCodigoDe(mundo.m.ana, 'ana QA'),
   }
 })
 
@@ -483,7 +491,12 @@ ensena('manage_promoter_phone', 'aplicar una entrada', ['venueId', 'accion=APLIC
         regla: 'lo revisa la checada al registrarse: tests/integration/tpv/checadaDeCampo',
       },
     ],
-    contesta: aplicado(`Quedó registrada la entrada de ana QA a ${aLas(AYER)}.`, { repetida: false, hora: AYER.toISOString() }),
+    contesta: (guardado: Cambio[]) =>
+      aplicado(`Quedó registrada la entrada de ana QA a ${aLas(AYER)}.`, {
+        timeEntryId: laFila(guardado, 'time_entries').id,
+        repetida: false,
+        hora: AYER.toISOString(),
+      }),
   }
 })
 
@@ -516,6 +529,7 @@ ensena('manage_promoter_phone', 'aplicar una salida', ['venueId', 'accion=APLICA
       },
     ],
     contesta: aplicado(`Quedó registrada la salida de ana QA a ${aLas(salio)}: 4 horas trabajadas.`, {
+      timeEntryId: e.id,
       repetida: false,
       hora: salio.toISOString(),
       totalHours: 4,
@@ -643,7 +657,7 @@ ensena(
           ],
         },
       ],
-      contesta: conFoto('La foto quedó en la venta.', { linkingNumberOutcome: 'APPLIED', linkingDuplicate: false }),
+      contesta: conFoto(v, 'La foto quedó en la venta.', { linkingNumberOutcome: 'APPLIED', linkingDuplicate: false }),
     }
   },
 )
@@ -698,7 +712,7 @@ ensena(
         },
       ],
       // Es el mismo número de otra venta de esta prueba: el registro lo avisa.
-      contesta: conFoto('La foto quedó en la venta.', { linkingNumberOutcome: 'APPLIED', linkingDuplicate: true }),
+      contesta: conFoto(v, 'La foto quedó en la venta.', { linkingNumberOutcome: 'APPLIED', linkingDuplicate: true }),
     }
   },
 )
@@ -719,6 +733,7 @@ ensena('manage_promoter_phone', 'la foto de una venta ya aprobada', ['venueId', 
     ],
     // Ni adentro dice que la foto «se subió bien».
     contesta: aplicado('La venta ya estaba aprobada: no se le agregó nada.', {
+      verificationId: v.revision,
       success: true,
       status: 'COMPLETED',
       outcome: 'SALE_ALREADY_APPROVED',
@@ -746,7 +761,7 @@ ensena('manage_promoter_phone', 'los números que no se guardan', ['venueId', 'a
       { dice: 'El número 5512345678 no se guarda: el que tiene lo puso la oficina.', sigueIgual: igual },
       { dice: 'El número portado 5599999999 no se guarda: la venta no es de portabilidad.', sigueIgual: igual },
     ],
-    contesta: conFoto('La foto quedó en la venta. El número 5512345678 no se guardó. El número portado 5599999999 no se guardó.', {
+    contesta: conFoto(v, 'La foto quedó en la venta. El número 5512345678 no se guardó. El número portado 5599999999 no se guardó.', {
       linkingNumberOutcome: 'LOCKED_BY_BACKOFFICE',
       portedNumberOutcome: 'NOT_PORTABILIDAD',
     }),
@@ -771,7 +786,11 @@ ensena('manage_promoter_phone', 'la venta ya tiene una foto más nueva', ['venue
       },
       { dice: 'Sólo se marca como aplicado; no se registra otra vez.', guarda: queda(r, 'APLICADO') },
     ],
-    contesta: aplicado('La venta ya tenía esa foto o una más nueva: no se le agregó nada.', { recuperado: true, paymentId: v.pago }),
+    contesta: aplicado('La venta ya tenía esa foto o una más nueva: no se le agregó nada.', {
+      verificationId: v.revision,
+      recuperado: true,
+      paymentId: v.pago,
+    }),
   }
 })
 
@@ -792,7 +811,7 @@ ensena('manage_promoter_phone', 'el negocio no captura números', ['venueId', 'a
         sigueIgual: { tabla: 'SaleVerification', es: { id: v.revision, linkingNumber: null } },
       },
     ],
-    contesta: conFoto('La foto quedó en la venta. El número 5512345678 no se guardó.', { linkingNumberOutcome: 'DISABLED' }),
+    contesta: conFoto(v, 'La foto quedó en la venta. El número 5512345678 no se guardó.', { linkingNumberOutcome: 'DISABLED' }),
   }
 })
 it('…y vuelve a capturarlos', () =>

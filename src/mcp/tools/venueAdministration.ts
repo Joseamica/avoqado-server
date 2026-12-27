@@ -2,7 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { VenueStatus } from '@prisma/client'
 import { z } from 'zod'
 import { ConflictError } from '@/errors/AppError'
-import { NON_OPERATIONAL_VENUE_STATUSES } from '@/lib/venueStatus.constants'
+import { NON_OPERATIONAL_VENUE_STATUSES, SUSPENDED_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import {
   updateVenueProfileBody,
   updateVenueOrganizationBody,
@@ -200,7 +200,7 @@ export function registerVenueAdministrationTools(server: McpServer, scope: McpSc
             `${venue.name} pasa de «${ESTADO[venue.status]}» a «${ESTADO[input.status]}».`,
             ...(deja
               ? [
-                  'Deja de operar: su personal ya no puede entrar, y una terminal o tablet que ya estaba abierta puede tardar en dejar de cobrar.',
+                  `Deja de operar: ${SUSPENDED_VENUE_STATUSES.includes(input.status) ? 'sólo sus propietarios y administradores pueden abrir el panel' : 'nadie de su equipo puede entrar'}, y una terminal o tablet que ya estaba abierta puede tardar en dejar de cobrar.`,
                   `Motivo: «${input.reason}».`,
                 ]
               : []),
