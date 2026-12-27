@@ -29,6 +29,8 @@ import {
   exigirDevolucionesVistasEnTx,
 } from '@/services/dashboard/refund.dashboard.service'
 import { exigirSoloSaldoFueraDelPos } from '@/services/storeCredit/storeCreditRefund.service'
+import { rechazarSiLaTerminalEstaDevolviendo } from '@/services/storeCredit/terminalRefundMarker'
+import { TOPES_POR_ORDEN } from '@/services/fiscal/librosDeOrdenes'
 import { exigirCancelacionParaDevolverEnTerminal } from '@/services/giftCards/giftCardCancel.service'
 import { createManualPayment, MENSAJE_VENTA_YA_COBRADA } from '@/services/dashboard/manualPayment.service'
 import { paymentCountsAsDrawerCash, TENDER_SEMANTICS_SELECT } from '@/services/shared/tenderSemantics'
@@ -1139,7 +1141,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         .describe('refundPaymentId of the terminal refunds the user CONFIRMED were for these products (from `terminalCards`). Never guess'),
       devolucionesVistas: z
         .array(z.string().max(64))
-        .max(200)
+        .max(TOPES_POR_ORDEN.movimientos + 1) // lo más que devuelve `devolucionesDeLaCuentaEnTx`
         .optional()
         .describe('Refunds the sale already had in the preview; with confirm:true send it exactly as returned'),
       confirm: z.boolean().optional().describe('Must be true to actually issue the refund; without it you get a preview'),
@@ -1267,12 +1269,12 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           reglasBajoCandado: async (tx, { original }) => {
             // Las partes pueden salir iguales aunque alguien acabe de devolver ese dinero (hz:39ee10e9:D7). Entra una vez por cobro: se mira en
             // el primero, antes de escribir. Sin la lista es como no haber visto ninguna: ante la duda no devuelve.
-            if (original.id === partes[0].paymentId && original.orderId)
-              await exigirDevolucionesVistasEnTx(tx, {
-                venueId,
-                orderId: original.orderId,
-                devolucionesDelFolioVistas: devolucionesVistas ?? [],
-              })
+            if (original.id === partes[0].paymentId && original.orderId) {
+              const { orderId } = original
+              await exigirDevolucionesVistasEnTx(tx, { venueId, orderId, devolucionesDelFolioVistas: devolucionesVistas ?? [] })
+              // La terminal devuelve al banco ANTES de avisar: en ese rato la lista todavía sale igual.
+              await rechazarSiLaTerminalEstaDevolviendo(venueId, { orderId }, tx)
+            }
             await exigirSoloSaldoFueraDelPos(tx, {
               venueId,
               reason: motivo,

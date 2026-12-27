@@ -11,6 +11,7 @@ import { registerDeliveryChannelTools } from '@/mcp/tools/deliveryChannels'
 import { registerPaymentTools } from '@/mcp/tools/payments'
 import { recordRefund } from '@/services/tpv/refund.tpv.service'
 import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
+import { marcarDevolucionEnTerminal, olvidarDevolucionEnTerminal } from '@/services/storeCredit/terminalRefundMarker'
 import { rappiAdapter } from '@/services/delivery-channels/providers/rappi/rappi.adapter'
 import { conectarPorElCatalogo } from '../../__helpers__/mcp-por-el-catalogo'
 import {
@@ -153,4 +154,25 @@ it.each([
   const otra = await c.call('refund_order_items', pedido)
   expect(otra.parts).toEqual(vista.parts)
   expect(await confirmar(otra)).toMatchObject({ ok: true })
+})
+
+// Codex r2 #1: la terminal devuelve al banco ANTES de avisar; en ese rato la lista de devoluciones todavía sale igual.
+it('🔴 mientras la terminal está devolviendo un cobro de esa cuenta, confirmar no devuelve', async () => {
+  const general = await categoria(m)
+  const orderId = await orden(m, { subtotal: 1700, renglones: [500, 1200].map(precio => ({ precio, categoryId: general })) })
+  const [efectivo, tarjeta] = [await cobro(m, orderId, 1200, {}), await cobro(m, orderId, 500, {})]
+  const { id: orderItemId } = await prisma.orderItem.findFirstOrThrow({ where: { orderId, unitPrice: 500 } })
+  marcarDevolucionEnTerminal(tarjeta)
+  const { resultado, confirmar } = await confirmarTalCual('refund_order_items', {
+    venueId: m.venueId,
+    paymentId: efectivo,
+    idempotencyKey: 'llave-terminal-abierta',
+    items: [{ orderItemId, quantity: 1 }],
+    reason: 'returned_goods',
+  })
+  expect(resultado).toMatchObject({ ok: false, code: 'STORE_CREDIT_TERMINAL_REFUND_IN_PROGRESS' })
+  expect(await prisma.payment.count({ where: { orderId, type: 'REFUND' } })).toBe(0)
+
+  olvidarDevolucionEnTerminal(tarjeta)
+  expect(await confirmar()).toMatchObject({ ok: true })
 })
