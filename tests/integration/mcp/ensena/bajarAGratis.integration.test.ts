@@ -2,6 +2,8 @@
 import prisma from '@/utils/prismaClient'
 import { registerSeatTools } from '@/mcp/tools/seats'
 import { executeSeatReconciliation } from '@/services/dashboard/seatReconciliation.service'
+import { type McpScope, resolveScope } from '@/mcp/scope'
+import { conectarPorElCatalogo } from '../../../__helpers__/mcp-por-el-catalogo'
 import { comprobarQueSeDetiene, ensena } from '../../../__helpers__/ensenaLoQueGuarda'
 import { mundoDelAsistente } from './_mundo'
 
@@ -29,6 +31,17 @@ jest.mock('@/services/stripe.service', () => ({
     deStripe.cancelAtPeriodEnd = a[1] as boolean
   },
   reintentarLaDeudaSola: async (...a: unknown[]) => mockDejarDeCobrar(...a),
+}))
+/** Un plan de los nuevos, sin tener que comprarlo: sólo lo usa el caso que cruza de un camino al otro. */
+const mockElNuevo: { estado: unknown } = { estado: null }
+const mockQuitarTarjeta = jest.fn()
+jest.mock('@/services/planesLibres/planQueManda', () => {
+  const real = jest.requireActual('@/services/planesLibres/planQueManda')
+  return { ...real, estadoDelPlan: (...a: unknown[]) => mockElNuevo.estado ?? real.estadoDelPlan(...a) }
+})
+jest.mock('@/services/planesLibres/cobroAlVencer/tarjeta.service', () => ({
+  ...jest.requireActual('@/services/planesLibres/cobroAlVencer/tarjeta.service'),
+  quitarTarjeta: (...a: unknown[]) => mockQuitarTarjeta(...a),
 }))
 jest.mock('@/services/email.service', () => ({ __esModule: true, default: { sendPlanCancellationEmail: jest.fn() } }))
 
@@ -115,7 +128,7 @@ ensena('downgrade_venue_to_free', 'elige quién se queda', ['venueId', 'keepStaf
   mensaje: [
     { dice: `Se cancela el ${nombre()}: lo conservas hasta el 5 de enero de 2027 y ya no se renueva.`, regla: EN_STRIPE },
     {
-      dice: 'Si al terminar no tienes otro plan, pasa a Gratis, de 2 usuarios: se quedan owner QA y ana QA; pierden el acceso bea QA y quien agregues después.',
+      dice: 'Si al terminar no tienes otro plan, pasa a Gratis, de 2 usuarios: se quedan owner QA y ana QA; pierden el acceso bea QA y quien agregues después. Los propietarios siempre se quedan: uno nuevo ocuparía el lugar de otra persona.',
       regla: AL_TERMINAR,
     },
     { dice: 'Nadie se borra: con un plan que tenga lugar los vuelves a activar en Equipo.', regla: AL_TERMINAR },
@@ -228,6 +241,48 @@ it('debiendo un pago: ya no se intenta cobrar y dice hasta cuándo lo conserva',
   await prisma.venueFeature.update({ where: { id }, data: { endDate: null, gracePeriodEndsAt: null } })
 })
 
+it('cancelado y debiendo: la fecha es la de su plazo para pagar, no la del periodo', async () => {
+  const fin = new Date('2026-12-31T18:00:00Z')
+  const { id } = await laFila()
+  await prisma.venueFeature.update({ where: { id }, data: { endDate: fin, gracePeriodEndsAt: fin } })
+  Object.assign(deStripe, { status: 'past_due', cancelAtPeriodEnd: true })
+  const vista = await mundo.c.call('downgrade_venue_to_free', { venueId: mundo.m.venueId, keepStaffVenueIds: [ids.owner, ids.ana] })
+  await prisma.venueFeature.update({ where: { id }, data: { endDate: null, gracePeriodEndsAt: null } })
+  expect(vista.message).toContain(`El ${nombre()} ya estaba cancelado y termina el 31 de diciembre de 2026.`)
+  expect(vista.change.until).toBe(fin.toISOString())
+})
+
+it('un propietario que llega después se queda, en el lugar de otra persona', async () => {
+  const pedido = { venueId: mundo.m.venueId, keepStaffVenueIds: [ids.owner, ids.ana] }
+  const vista = await mundo.c.call('downgrade_venue_to_free', pedido)
+  await mundo.c.call('downgrade_venue_to_free', {
+    ...vista.confirmationArguments,
+    confirm: true,
+    confirmationToken: vista.confirmationToken,
+  })
+  await prisma.staffVenue.update({ where: { id: ids.bea }, data: { role: 'OWNER' } })
+  expect(await terminar()).toEqual(['bea QA', 'owner QA'])
+})
+
+it('sin permiso de ver al equipo: cuántas personas, no quiénes', async () => {
+  const { m } = mundo
+  const scope = { ...(await resolveScope(m.owner, m.orgId)), scopes: ['mcp:read', 'mcp:write'] } as McpScope
+  scope.perVenueAccess.set(m.venueId, {
+    ...scope.perVenueAccess.get(m.venueId)!,
+    role: 'ADMIN',
+    corePermissions: ['billing:subscriptions:manage'],
+  } as never)
+  const c = await conectarPorElCatalogo(s => registerSeatTools(s, scope), scope)
+  try {
+    const v = await c.call('downgrade_venue_to_free', { venueId: m.venueId, keepStaffVenueIds: [ids.owner, ids.ana] })
+    expect(v.message).toContain('se quedan 2 personas; pierden el acceso 1 persona y quien agregues después.')
+    expect(v.change).toMatchObject({ keepUsers: 2, stay: ['2 personas'], leave: ['1 persona'] })
+    expect(JSON.stringify(v)).not.toMatch(/ana|bea/)
+  } finally {
+    await c.close()
+  }
+})
+
 it('ya estaba cancelado: no dice que lo cancela otra vez', async () => {
   deStripe.cancelAtPeriodEnd = true
   const vista = await mundo.c.call('downgrade_venue_to_free', { venueId: mundo.m.venueId, keepStaffVenueIds: [ids.owner, ids.ana] })
@@ -244,6 +299,36 @@ it('🔴 si cambia el equipo mientras se lee, no se programa nada', async () => 
     },
   })
   expect(mockCancelar).not.toHaveBeenCalled()
+})
+
+it('cambia el puesto de alguien y se quedan los mismos: la confirmación sigue sirviendo', async () => {
+  const vista = await mundo.c.call('downgrade_venue_to_free', { venueId: mundo.m.venueId, keepStaffVenueIds: [ids.owner, ids.ana] })
+  await prisma.staffVenue.update({ where: { id: ids.ana }, data: { role: 'CASHIER' } })
+  expect(
+    await mundo.c.call('downgrade_venue_to_free', {
+      ...vista.confirmationArguments,
+      confirm: true,
+      confirmationToken: vista.confirmationToken,
+    }),
+  ).toMatchObject({ ok: true })
+})
+
+it('🔴 contrató un plan nuevo entre la vista previa y el sí: no detiene ese cobro', async () => {
+  const conPlanNuevo = (conContratosNuevos: boolean) =>
+    prisma.venue.update({ where: { id: mundo.m.venueId }, data: { conContratosNuevos } })
+  try {
+    await comprobarQueSeDetiene(mundo.c, 'downgrade_venue_to_free', {
+      pedir: { venueId: mundo.m.venueId, keepStaffVenueIds: [ids.owner, ids.ana] },
+      entretanto: async () => {
+        mockElNuevo.estado = { manda: { fuente: 'HIBRIDO', planName: 'Básico' }, obligacion: { id: 'c1', revision: 1, planId: 'BASICO_2' } }
+        await conPlanNuevo(true)
+      },
+    })
+    expect(mockQuitarTarjeta).not.toHaveBeenCalled()
+  } finally {
+    mockElNuevo.estado = null
+    await conPlanNuevo(false)
+  }
 })
 
 it.each([

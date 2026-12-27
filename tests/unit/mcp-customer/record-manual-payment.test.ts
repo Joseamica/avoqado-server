@@ -41,6 +41,8 @@ jest.mock('@/utils/prismaClient', () => ({
     venue: { findUnique: jest.fn() },
     order: { findFirst: jest.fn() },
     customer: { findFirst: jest.fn() },
+    staff: { findUnique: jest.fn() },
+    referral: { findFirst: jest.fn() },
   },
 }))
 
@@ -185,6 +187,7 @@ describe('🔴 R8-3b: record_manual_payment no ofrece confirmar un pago sobre un
     taxAmount: 0,
     payments: [],
     orderCustomers: [],
+    items: [],
   })
   const MENSAJE = 'Esta venta ya está cobrada. Para cobrar algo extra, registra una venta nueva.'
 

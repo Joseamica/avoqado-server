@@ -302,7 +302,13 @@ export function camposBloqueados(actual: LaunchCampaignRow, cambios: UpdateLaunc
   return bloqueados
 }
 
-export async function updateLaunchCampaign(id: string, body: UpdateLaunchCampaignBody, staffId?: string | null) {
+export async function updateLaunchCampaign(
+  id: string,
+  body: UpdateLaunchCampaignBody,
+  staffId?: string | null,
+  /** `desplazaA`: la que quien pide vio en la vitrina (null = ninguna). Si al marcar hay otra, no se escribe nada. */
+  { desplazaA }: { desplazaA?: string | null } = {},
+) {
   const actual = await prisma.launchCampaign.findUnique({ where: { id }, select: LAUNCH_CAMPAIGN_SELECT })
   if (!actual) throw new NotFoundError('Campaña no encontrada', 'LAUNCH_CAMPAIGN_NOT_FOUND')
 
@@ -355,6 +361,7 @@ export async function updateLaunchCampaign(id: string, body: UpdateLaunchCampaig
   try {
     desplazada = await prisma.$transaction(async tx => {
       const previa = marcar ? await soltarVitrinaDelGiro(tx, giroDestino, id, staffId) : null
+      if (marcar && desplazaA !== undefined && (previa?.id ?? null) !== desplazaA) throw new SinEscribir()
       const r = await tx.launchCampaign.updateMany({ where, data })
       // Se lanza DENTRO: si el CAS pierde, la desmarca de la otra campaña se revierte con él.
       if (r.count === 0) throw new SinEscribir()

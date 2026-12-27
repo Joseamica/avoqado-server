@@ -7,10 +7,14 @@ import { mundoDelAsistente } from './_mundo'
 const mundo = mundoDelAsistente('descuento', registerDiscountTools)
 const pedir = (args: Record<string, unknown>) => ({ venueId: mundo.m.venueId, automatic: true, ...args })
 const conocidos = () => [mundo.m.venueId, mundo.m.owner]
-const interno = { Discount: 'cómo se clasifica por dentro; nace sin horario, sin límite de usos y para toda la cuenta' }
+const interno = {
+  Discount: 'cómo se clasifica por dentro; nace sin horario, sin límite de usos y para toda la cuenta',
+  'Discount.createdById': 'quien lo crea es quien confirma',
+}
 const ACTIVO = 'Queda activo desde ahora.'
 /** hz:3d4be3d8:D3: ninguna caja ni terminal lo pone sola todavía. */
-const DONDE = 'En tu tienda en línea se aplica solo a quien entra con su cuenta; en la caja y en la terminal, tu equipo lo escoge.'
+const DONDE =
+  'En tu tienda en línea se aplica solo a quien entra con su cuenta; en la caja y en la terminal, tu equipo lo escoge. No baja el precio de los combos ni de las promociones.'
 const descuento = (a: Record<string, unknown>) => ({ tabla: 'Discount', es: { venueId: mundo.m.venueId }, a })
 const activo = () => descuento({ isAutomatic: true, active: true })
 /** Quién lo creó es la ficha de la dueña en esa sucursal. */
@@ -34,7 +38,11 @@ ensena('create_discount', 'cortesía', ['venueId', 'name', 'type=comp', 'value',
     },
     { dice: 'Pediste 30, pero una cortesía siempre es del 100 %.', guarda: descuento({ value: 100 }) },
     { dice: ACTIVO, guarda: activo() },
-    { dice: DONDE, regla: 'depende de cada compra: tests/integration/online-ordering/{cotizacion,canjeEnElFolio}' },
+    {
+      dice: DONDE,
+      regla:
+        'depende de cada compra: tests/integration/online-ordering/{cotizacion,canjeEnElFolio}; combos: tests/unit/services/dashboard/discountEnginePromotions',
+    },
   ],
   datos: {
     preview: { name: 'Cumpleaños', type: 'COMP', value: 100, requestedValue: 30, automatic: true, minPurchase: null, maxDiscount: 50 },
@@ -48,7 +56,7 @@ ensena(
   ['venueId', 'name', 'type=percentage', 'value', 'minPurchase', 'description', 'automatic=true'],
   async () => ({
     c: mundo.c,
-    interno: { ...interno, 'Discount.description': 'la nota, tal como se pidió' },
+    interno,
     conocidos: [...conocidos(), await ficha()],
     pedir: pedir({ name: 'Martes', type: 'percentage', value: 12.5, minPurchase: 200, description: 'Sólo martes' }),
     mensaje: [
@@ -56,10 +64,28 @@ ensena(
         dice: 'Se crea el descuento «Martes»: quita el 12.5 % de la cuenta, en cuentas de $200.00 o más.',
         guarda: descuento({ name: 'Martes', type: 'PERCENTAGE', value: 12.5, minPurchaseAmount: 200 }),
       },
+      {
+        dice: 'Su descripción será «Sólo martes»: es sólo texto, no cambia cuándo se aplica.',
+        guarda: descuento({ description: 'Sólo martes' }),
+      },
       { dice: ACTIVO, guarda: activo() },
-      { dice: DONDE, regla: 'depende de cada compra: tests/integration/online-ordering/{cotizacion,canjeEnElFolio}' },
+      {
+        dice: DONDE,
+        regla:
+          'depende de cada compra: tests/integration/online-ordering/{cotizacion,canjeEnElFolio}; combos: tests/unit/services/dashboard/discountEnginePromotions',
+      },
     ],
-    datos: { preview: { name: 'Martes', type: 'PERCENTAGE', value: 12.5, automatic: true, minPurchase: 200, maxDiscount: null } },
+    datos: {
+      preview: {
+        name: 'Martes',
+        type: 'PERCENTAGE',
+        value: 12.5,
+        description: 'Sólo martes',
+        automatic: true,
+        minPurchase: 200,
+        maxDiscount: null,
+      },
+    },
     contesta: { ok: true, discount: { value: 12.5 } },
   }),
 )
@@ -75,7 +101,11 @@ ensena('create_discount', 'monto', ['venueId', 'name', 'type=fixed_amount', 'val
       guarda: descuento({ name: 'Bienvenida', type: 'FIXED_AMOUNT', value: 50 }),
     },
     { dice: ACTIVO, guarda: activo() },
-    { dice: DONDE, regla: 'depende de cada compra: tests/integration/online-ordering/{cotizacion,canjeEnElFolio}' },
+    {
+      dice: DONDE,
+      regla:
+        'depende de cada compra: tests/integration/online-ordering/{cotizacion,canjeEnElFolio}; combos: tests/unit/services/dashboard/discountEnginePromotions',
+    },
   ],
   datos: { preview: { name: 'Bienvenida', type: 'FIXED_AMOUNT', value: 50, automatic: true, minPurchase: null, maxDiscount: null } },
   contesta: { ok: true, discount: { value: 50 } },

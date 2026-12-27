@@ -196,6 +196,7 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
             type: DISCOUNT_TYPE_MAP[type],
             value: guardado,
             ...(otroNumero ? { requestedValue: value } : {}),
+            ...(description ? { description } : {}),
             automatic: true,
             minPurchase: minPurchase ?? null,
             maxDiscount: maxDiscount ?? null,
@@ -203,9 +204,10 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
           message: [
             `Se crea ${cortesia ? 'la cortesía' : 'el descuento'} «${name}»: quita ${quita}.`,
             otroNumero ? `Pediste ${value}, pero una cortesía siempre es del 100 %.` : null,
+            description ? `Su descripción será «${description}»: es sólo texto, no cambia cuándo se aplica.` : null,
             'Queda activo desde ahora.',
             // hz:3d4be3d8:D3: hoy ninguna caja ni terminal lo pone sola. Si eso cambia, cambia también esta frase.
-            'En tu tienda en línea se aplica solo a quien entra con su cuenta; en la caja y en la terminal, tu equipo lo escoge.',
+            'En tu tienda en línea se aplica solo a quien entra con su cuenta; en la caja y en la terminal, tu equipo lo escoge. No baja el precio de los combos ni de las promociones.',
           ]
             .filter(Boolean)
             .join(' '),
@@ -237,7 +239,7 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
           entity: 'Discount',
           entityId: d.id,
           venueId,
-          data: { name, type: DISCOUNT_TYPE_MAP[type], value: guardado },
+          data: { name, type: DISCOUNT_TYPE_MAP[type], value: automatic === true ? guardado : value },
         })
         // El que no es automático contesta como siempre: así lo revisó el directorio de Claude y OpenAI.
         return text({

@@ -108,7 +108,7 @@ interface RowNumbers {
 /** Una fila de «crear» de la vista previa con sus números ya normalizados (para marcar repetidos al final). */
 type NumberedRow = RowNumbers & { result: RowResult; iccid: string }
 
-const isPortabilidadSale = (saleType: string): boolean => /portabilidad/i.test(saleType)
+export const isPortabilidadSale = (saleType: string): boolean => /portabilidad/i.test(saleType)
 
 /** Sólo dígitos (quita espacios, guiones, puntos y paréntesis) y 9 o 10 de ellos, como en la terminal (Ruling A8-1). */
 function readNumber(raw: string | undefined, missing: string, invalid: string): string | { error: string } {

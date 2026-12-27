@@ -399,7 +399,7 @@ export function registerLaunchCampaignTools(server: McpServer, scope: McpScope):
           motivoSiNo: disponible.available ? null : disponible.reason,
           mensaje:
             queda && ventaDeLaQueQueda && !ventaDeLaQueQueda.available
-              ? `${cambio} Hoy nadie la puede contratar: ${MOTIVO[ventaDeLaQueQueda.reason]}.`
+              ? `${cambio} Hoy nadie puede contratar ${nombre(queda)}: ${MOTIVO[ventaDeLaQueQueda.reason]}.`
               : cambio,
         })
       }
@@ -410,6 +410,8 @@ export function registerLaunchCampaignTools(server: McpServer, scope: McpScope):
         ficha.id,
         { featuredForVertical: featured, expectedUpdatedAt: ficha.updatedAt } as never,
         scope.staffId,
+        // Sólo se quita la que se anunció: si otra tomó la vitrina entretanto, no se cambia nada.
+        featured ? { desplazaA: ocupante && ocupante.id !== ficha.id ? ocupante.id : null } : {},
       )
       return text({ ok: true, codigo: resultado.code, giro: resultado.vertical, vitrina: resultado.featuredForVertical })
     },

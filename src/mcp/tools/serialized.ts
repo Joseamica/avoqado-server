@@ -8,13 +8,13 @@ import { serializedInventoryService } from '@/services/serialized-inventory/seri
 import { simCustodyService } from '@/services/serialized-inventory/custody.service'
 import { auditMcpWrite } from '../audit'
 import { ROLE_HIERARCHY } from '@/lib/permissions'
-import { StaffRole } from '@prisma/client'
+import { Prisma, StaffRole } from '@prisma/client'
 import { moduleService, MODULE_CODES } from '@/services/modules/module.service'
 import { stockDashboardService } from '@/services/stock-dashboard/stockDashboard.service'
 import { orgInventoryByResponsibleService } from '@/services/organization-dashboard/orgInventoryByResponsible.service'
 import { simRegistrationService } from '@/services/serialized-inventory/simRegistration.service'
 import { hasPermission } from '@/services/access/access.service'
-import { cayoEnOtro } from '../loQueSeVio'
+import { cayoEnOtro, YA_CAMBIO } from '../loQueSeVio'
 
 const SERIALIZED_OFF_MSG = 'El inventario serializado no está activo en este local (módulo SERIALIZED_INVENTORY apagado).'
 
@@ -31,6 +31,11 @@ const CUSTODY_STATE_ES: Record<string, string> = {
 
 export function registerSerializedTools(server: McpServer, scope: McpScope) {
   const guard = createGuard(scope)
+  /** Quién trae un artículo es dato de gerencia: lo mismo que pide la cadena de custodia del panel. */
+  const veCustodia = (venueId: string) => {
+    const role = scope.perVenueAccess.get(venueId)?.role
+    return !!role && ROLE_HIERARCHY[role] >= ROLE_HIERARCHY[StaffRole.MANAGER]
+  }
 
   /**
    * Org-level read gate for the responsible-inventory table: there must be an
@@ -147,16 +152,20 @@ export function registerSerializedTools(server: McpServer, scope: McpScope) {
           serialNumber: true,
           status: true,
           custodyState: true,
+          orderItemId: true,
+          assignedPromoterId: true,
+          assignedSupervisorId: true,
           category: { select: { name: true } },
           orderItem: { select: { order: { select: { orderNumber: true } } } },
-          assignedPromoter: { select: { id: true, firstName: true, lastName: true } },
-          assignedSupervisor: { select: { id: true, firstName: true, lastName: true } },
+          assignedPromoter: { select: { firstName: true, lastName: true } },
+          assignedSupervisor: { select: { firstName: true, lastName: true } },
         },
       })
       if (!ficha) return text({ ok: false, error: `No encontré «${serialNumber}» en esta sucursal.` })
       const venta = ficha.orderItem?.order.orderNumber ?? null
-      const aCargo = [ficha.assignedPromoter, ficha.assignedSupervisor].filter(p => p !== null)
-      const otro = cayoEnOtro([ficha.id, ficha.status, venta, ficha.assignedPromoter?.id, ficha.assignedSupervisor?.id])
+      const { id, status, custodyState, orderItemId, assignedPromoterId, assignedSupervisorId } = ficha
+      const visto = { id, status, custodyState, orderItemId, assignedPromoterId, assignedSupervisorId }
+      const otro = cayoEnOtro(visto)
       if (otro) return otro
       if (!confirm) {
         const queda = action === 'returned' ? 'RETURNED' : 'DAMAGED'
@@ -164,7 +173,13 @@ export function registerSerializedTools(server: McpServer, scope: McpScope) {
         const effect =
           `${ficha.status === queda ? 'ya estaba' : 'queda'} como ${action === 'returned' ? 'devuelto' : 'dañado'} y ` +
           `${ficha.custodyState === 'ADMIN_HELD' ? 'sigue en el' : 'regresa al'} almacén`
-        const heldBy = aCargo.map(p => `${p.firstName} ${p.lastName}`.trim())
+        const aCargo = [ficha.assignedPromoter, assignedSupervisorId === assignedPromoterId ? null : ficha.assignedSupervisor]
+        // Quién lo trae sólo lo ve quien puede ver la cadena de custodia (`sim_custody`).
+        const heldBy = veCustodia(venueId)
+          ? aCargo.flatMap(p => (p ? [`${p.firstName} ${p.lastName}`.trim()] : []))
+          : aCargo.some(p => p)
+            ? ['quien lo traía']
+            : []
         return text({
           ok: false,
           requiresConfirmation: true,
@@ -175,7 +190,7 @@ export function registerSerializedTools(server: McpServer, scope: McpScope) {
             venta
               ? `${action === 'returned' ? 'Se desliga de' : 'Sigue ligado a'} la venta ${venta}, que no cambia: aquí no se le devuelve dinero al cliente.`
               : null,
-            heldBy.length ? `Ya no está a cargo de ${[...new Set(heldBy)].join(' ni de ')}.` : null,
+            heldBy.length ? `Ya no está a cargo de ${heldBy.join(' ni de ')}.` : null,
           ]
             .filter(Boolean)
             .join(' '),
@@ -184,8 +199,8 @@ export function registerSerializedTools(server: McpServer, scope: McpScope) {
       try {
         const item =
           action === 'returned'
-            ? await serializedInventoryService.markAsReturned(venueId, serialNumber)
-            : await serializedInventoryService.markAsDamaged(venueId, serialNumber)
+            ? await serializedInventoryService.markAsReturned(venueId, serialNumber, visto)
+            : await serializedInventoryService.markAsDamaged(venueId, serialNumber, visto)
         await auditMcpWrite(scope, {
           action: 'SERIALIZED_ITEM_MARKED',
           entity: 'SerializedItem',
@@ -195,6 +210,8 @@ export function registerSerializedTools(server: McpServer, scope: McpScope) {
         })
         return text({ ok: true, item: { serialNumber: item.serialNumber, status: item.status, custodyState: item.custodyState } })
       } catch (err) {
+        // La ficha existe (se acaba de leer): si ya no está como se vio, la vendieron o la movieron justo antes.
+        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2025') return text(YA_CAMBIO)
         return text({ ok: false, error: (err as Error).message })
       }
     },
@@ -218,8 +235,7 @@ export function registerSerializedTools(server: McpServer, scope: McpScope) {
       // visibility. Mirror the dashboard timeline controller, which requires OWNER/ADMIN/MANAGER/
       // SUPERADMIN (simCustody.dashboard.controller listEvents) — so a low-role staffer in scope
       // can't read the org-wide custody history the dashboard would 403.
-      const callerRole = scope.perVenueAccess.get(venueId)?.role
-      if (!callerRole || ROLE_HIERARCHY[callerRole] < ROLE_HIERARCHY[StaffRole.MANAGER]) {
+      if (!veCustodia(venueId)) {
         return text({ ok: false, error: 'Solo OWNER, ADMIN o MANAGER pueden ver la cadena de custodia de un serial.' })
       }
       const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { organizationId: true } })

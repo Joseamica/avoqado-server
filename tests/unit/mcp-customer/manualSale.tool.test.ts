@@ -266,8 +266,8 @@ describe('record_serialized_sale — número de vinculación', () => {
 
   it('🔴 con el interruptor apagado no se guardan, y lo dice (hz:39ee10e9:D9)', async () => {
     const out = parse(await call(numbered))
-    expect(out.change).not.toHaveProperty('linkingNumber')
-    expect(out.change).toMatchObject({ requestedLinkingNumber: '55 1234-5678', requestedPortedNumber: '5599998888' })
+    // Las llaves de siempre siguen trayendo lo que se pidió; que no se guarda va aparte (Codex del código r1 #9).
+    expect(out.change).toMatchObject({ linkingNumber: '55 1234-5678', portedNumber: '5599998888', numbersSaved: false })
     expect(out.message).toContain('El número de vinculación 55 1234-5678 y el número portado 5599998888 no se guardan en la venta')
     expect(mockCreateOneManualSale).not.toHaveBeenCalled()
     expect(mockAudit).not.toHaveBeenCalled()
