@@ -1,7 +1,7 @@
 {
   "pagina": "tpv/ventas/vender-con-cobrar",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "27dfdeef3121fd300c3b4e699297fe3d6f8984ea",
+  "sourceRef": "f269092ab29927f459e803c03d0330497146b160",
   "version": "2.25.3",
   "pasos": [
     {
@@ -139,12 +139,12 @@
     {
       "ruta": "Problema (hz:0e9fdf20:D1): el aviso del anticipo junto al teclado",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt",
-      "linea": 159
+      "linea": 171
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D1): el mismo aviso, con la hora de su cita, en la hoja del carrito",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt",
-      "linea": 160
+      "linea": 172
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D1): qué hacer si también cobran en tablet o en Windows, y si sólo cobran con la terminal",
@@ -169,12 +169,12 @@
     {
       "ruta": "Problema (hz:0e9fdf20:D1): «La cita de … de hoy ya se cobró.»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt",
-      "linea": 190
+      "linea": 204
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D11): «No cobres aquí la cita de …», su cuenta ya está abierta",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt",
-      "linea": 183
+      "linea": 196
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D4): el aviso también sale por lo que el cliente pagó al reservar; estas versiones le dicen «anticipo»",
