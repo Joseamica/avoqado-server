@@ -233,7 +233,7 @@ const horaQueSeLeEnseno = z
   .datetime({ offset: true })
   .optional()
   .describe(
-    'With deposit: the expectedStartsAt this tool returned with its question or preview, i.e. the appointment time the operator saw when deciding. If the appointment was moved since, nothing changes and it says so: show the new time and ask again',
+    'The expectedStartsAt this tool returned with its question or preview, i.e. the appointment time the operator saw when deciding. If the appointment was moved since, nothing changes and it says so: show the new time and ask again',
   )
 const laHoraVista = (vista: string | undefined, leida: { startsAt: Date }) => (vista ? new Date(vista) : leida.startsAt)
 /** Lo que se le dice a la persona antes de cancelar. */
@@ -803,7 +803,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       try {
         const updated = await cancelReservation(reservation.venueId, reservation.id, scope.staffId, reason, {
           deposit: deposit && DEPOSITO[deposit],
-          startsAtVisto: deposit && laHoraVista(expectedStartsAt, reservation),
+          startsAtVisto: laHoraVista(expectedStartsAt, reservation),
           // Lo decidido deja su propia bitácora en el servicio; si ya estaba cancelada, es la única.
           procedencia: deposit && (await mcpProvenance(scope)),
         })
@@ -819,7 +819,11 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         const falta = await loQueFalta(updated)
         return text({ ok: true, reservation: updated, ...(falta ? { message: `La reservación quedó cancelada. ${falta}` } : {}) })
       } catch (err) {
-        return text(reservationToolError(err))
+        const error = reservationToolError(err)
+        // Sin depósito, el texto de siempre hablaría de un dinero que no hay.
+        if (!deposit && error.code === 'APPOINTMENT_TIME_CHANGED')
+          error.error = 'La cita cambió de hora y no se canceló. Revisa su hora nueva y confirma otra vez.'
+        return text(error)
       }
     },
   )

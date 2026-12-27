@@ -763,6 +763,8 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
             'conexionId',
             // Devolver productos (`refund_order_items`, hz:39ee10e9:D7): de cada cobro sale lo que se VIO; sin ellas nunca devolvía.
             'parts',
+            // Cancelar una cita (`cancel_reservation`, hz:9bf53679:D3): la que se VIO a esa hora; si la reagendaron, no se cancela.
+            'expectedStartsAt',
           ]) {
             // `null` es un valor que se VIO (sin cartilla): esos campos se atan por presencia. Los demás siguen con `!= null`, para
             // no atar un `null` que el esquema de otra herramienta no acepta.
