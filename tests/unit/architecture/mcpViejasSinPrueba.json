@@ -656,20 +656,6 @@
     "note",
     "idempotencyKey"
   ],
-  "manage_promoter_phone": [
-    "venueId",
-    "accion=GENERAR_CODIGO",
-    "accion=DESVINCULAR",
-    "accion=APLICAR_RETENIDO",
-    "accion=DESCARTAR_RETENIDO",
-    "staffId",
-    "promoterName",
-    "celularId",
-    "perdidoORobado=true",
-    "perdidoORobado=false",
-    "retenidoId",
-    "nota"
-  ],
   "mark_service_pay_paid": ["venueId", "periodId", "staffId", "nota", "expectedSourceFingerprint"],
   "online_order_card_refund": [
     "venueId",

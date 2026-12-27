@@ -10,14 +10,22 @@ import { hasPermission } from '@/services/access/access.service'
 import { esSupervisorOMasDeLaOrganizacion } from '@/services/access/supervisorDeLaOrganizacion'
 import { listarCelularesDeCampo } from '@/services/tpv/campo/celular/celularesDeLaOrganizacion.service'
 import { generarCodigos } from '@/services/tpv/campo/celular/codigoDeCelular.service'
-import { desvincularCelular } from '@/services/tpv/campo/celular/desvincularCelular.service'
-import { listarRetenidos, resolverRetenido } from '@/services/tpv/campo/celular/graciaDelCelular.service'
+import { celularADesvincular, desvincularCelular } from '@/services/tpv/campo/celular/desvincularCelular.service'
+import { listarRetenidos, resolverRetenido, revisarRetenido } from '@/services/tpv/campo/celular/graciaDelCelular.service'
+import { esPromotorDeCampo, sucursalesConCampo } from '@/services/tpv/campo/celular/personasDeCampo'
+import { aLas, loQuePaso, loQueSeAutoriza } from '../envioRetenido'
 import { cayoEnOtro, siSeRepite } from '../loQueSeVio'
 
 const SERIALIZED_OFF_MSG = 'El inventario serializado no está activo en este local (módulo SERIALIZED_INVENTORY apagado).'
 const NO_SUPERVISOR_MSG = 'Se requiere rol de supervisor o superior en la organización.'
 const SIN_INVENTARIO_MSG = 'Esta organización no tiene inventario serializado'
 const PAGE_SIZE = 25
+/** Va aparte del mensaje, que es para la persona. */
+const PIDE_EL_SI = 'Muéstrale el mensaje a la persona y, si dice que sí, vuelve a llamar con confirm:true.'
+const cualCelular = (c: { marca: string | null; modelo: string | null }) => {
+  const aparato = [c.marca, c.modelo].filter(Boolean).join(' ')
+  return aparato ? ` (${aparato})` : ''
+}
 
 const ACCIONES = ['GENERAR_CODIGO', 'DESVINCULAR', 'APLICAR_RETENIDO', 'DESCARTAR_RETENIDO'] as const
 
@@ -108,20 +116,39 @@ export function registerCelularesDeCampoTools(server: McpServer, scope: McpScope
         if (accion === 'APLICAR_RETENIDO' || accion === 'DESCARTAR_RETENIDO') {
           if (!retenidoId) return text({ ok: false, error: 'Indica retenidoId.' })
           const aplicar = accion === 'APLICAR_RETENIDO'
+          const que = aplicar ? 'APLICAR' : 'DESCARTAR'
+          const visto = await revisarRetenido({ retenidoId, organizationId, accion: que, venueIds })
+          const message = loQueSeAutoriza(visto, que, nota)
+          const otro = cayoEnOtro([visto.estado, message, visto.venta?.revision?.updatedAt ?? null])
+          if (otro) return otro
           if (!confirm) {
+            if (visto.estado === (aplicar ? 'APLICADO' : 'DESCARTADO') && !(visto.yaHecho && !aplicar))
+              return text({
+                ok: true,
+                repetida: true,
+                estado: visto.estado,
+                message: `Ese envío de ${visto.persona} ya estaba ${aplicar ? 'aplicado' : 'descartado'}: no hay nada que cambiar.`,
+              })
             return text({
               ok: false,
               requiresConfirmation: true,
-              change: { accion, retenidoId },
-              message: aplicar
-                ? 'Esto aplicará el envío retenido como si el celular lo hubiera mandado a tiempo (venta, checada, etc.). Confirma con el operador; luego vuelve a llamar con confirm:true.'
-                : 'Esto descartará el envío retenido: no se aplicará. Confirma con el operador; luego vuelve a llamar con confirm:true.',
+              change: {
+                accion,
+                retenidoId,
+                tipo: visto.tipo,
+                promoter: visto.persona,
+                sucursal: visto.sucursal.name,
+                ...(visto.mando?.photoUrls && { fotos: visto.mando.photoUrls }),
+                ...(visto.mando?.latitude != null && { ubicacion: { latitude: visto.mando.latitude, longitude: visto.mando.longitude } }),
+              },
+              message,
+              instruction: PIDE_EL_SI,
             })
           }
           const r = await resolverRetenido({
             retenidoId,
             organizationId,
-            accion: aplicar ? 'APLICAR' : 'DESCARTAR',
+            accion: que,
             nota,
             porStaffId: scope.staffId,
             venueIds,
@@ -134,7 +161,7 @@ export function registerCelularesDeCampoTools(server: McpServer, scope: McpScope
             organizationId,
             data: { estado: r.estado, repetida: r.repetida },
           })
-          return text({ ok: true, ...r })
+          return text({ ok: true, ...r, message: loQuePaso(visto, r) })
         }
 
         // --- celular: se identifica la persona (id o nombre) ---
@@ -166,16 +193,44 @@ export function registerCelularesDeCampoTools(server: McpServer, scope: McpScope
           personaNombre = items[0].nombre
         }
 
+        const { timezone } = await prisma.venue.findUniqueOrThrow({ where: { id: venueId }, select: { timezone: true } })
         if (accion === 'GENERAR_CODIGO') {
-          const otro = cayoEnOtro(personaId)
+          const [esPromotor, codigo, vinculado] = await Promise.all([
+            sucursalesConCampo(organizationId).then(ids =>
+              esPromotorDeCampo(personaId!, organizationId, new Set(ids.filter(id => venueIds.includes(id)))),
+            ),
+            prisma.codigoDeCelular.findFirst({
+              where: { organizationId, staffId: personaId!, usadoAt: null, anuladoAt: null, expiraAt: { gt: new Date() } },
+              select: { updatedAt: true },
+            }),
+            prisma.celularDeCampo.findFirst({
+              where: { organizationId, staffIdVinculado: personaId! },
+              select: { id: true, marca: true, modelo: true },
+            }),
+          ])
+          const otro = cayoEnOtro([personaId, codigo?.updatedAt ?? null, vinculado?.id ?? null])
           if (otro) return otro
+          const noEsPromotor = {
+            ok: false,
+            error: `${personaNombre} no vende en una tienda con inventario serializado: no se le genera código.`,
+          }
           if (!confirm) {
+            if (!esPromotor) return text(noEsPromotor)
             siSeRepite({ sin: ['staffId', 'promoterName'] })
             return text({
               ok: false,
               requiresConfirmation: true,
               change: { accion, staffId: personaId, promoter: personaNombre },
-              message: `Esto generará un código nuevo de activación de celular para ${personaNombre ?? 'el promotor'} (vale 7 días; si ya tenía uno sin usar, se reemplaza). Confirma con el operador; luego vuelve a llamar con confirm:true.`,
+              message: [
+                `Se genera un código para que ${personaNombre} active su celular. Vale 7 días y sirve una sola vez.`,
+                ...(codigo ? ['El código que tenía sin usar deja de servir.'] : []),
+                ...(vinculado
+                  ? [
+                      `Su celular de ahora${cualCelular(vinculado)} sigue entrando hasta que active otro con este código; entonces deja de entrar.`,
+                    ]
+                  : []),
+              ].join(' '),
+              instruction: PIDE_EL_SI,
             })
           }
           const r = await generarCodigos({ organizationId, generadoPor: scope.staffId, staffIds: [personaId!], venueIds })
@@ -187,31 +242,54 @@ export function registerCelularesDeCampoTools(server: McpServer, scope: McpScope
             organizationId,
             data: { omitidos: r.omitidos?.length ?? 0 }, // nunca el código
           })
-          return text({ ok: true, ...r })
+          if (!r.generados.length) return text({ ...r, ...noEsPromotor })
+          const [{ codigo: nuevo, expiraAt }] = r.generados
+          return text({ ok: true, ...r, message: `El código de ${personaNombre} es ${nuevo}: vale hasta ${aLas(expiraAt, timezone)}.` })
         }
 
         // DESVINCULAR
-        const fila = await prisma.celularDeCampo.findFirst({
-          where: celularId ? { organizationId, id: celularId } : { organizationId, staffIdVinculado: personaId },
-          select: { id: true, staffIdVinculado: true },
-        })
-        if (!fila && !celularId) return text({ ok: false, error: 'Esa persona no tiene un celular vinculado.' })
-        const celular = fila?.id ?? celularId!
-        // El aparato que se VIO y de quien era: entre medias pudo vincular otro, o ése pudo pasar a otra persona.
-        const otro = cayoEnOtro([personaId, celular, fila?.staffIdVinculado ?? null])
+        const suyo = celularId
+          ? null
+          : await prisma.celularDeCampo.findFirst({ where: { organizationId, staffIdVinculado: personaId }, select: { id: true } })
+        const celular = celularId ?? suyo?.id
+        const fila = celular ? await celularADesvincular({ celularId: celular, organizationId, venueIds }) : null
+        // El aparato que se VIO y cómo estaba: entre medias pudo vincular otro, o ése ya se pudo desvincular o reportar perdido.
+        const otro = cayoEnOtro([personaId, celular, fila?.staffIdVinculado ?? null, fila?.sinGracia])
         if (otro) return otro
-        if (!confirm && personaId && fila && fila.staffIdVinculado !== personaId)
-          return text({ ok: false, error: `Ese celular no es de ${personaNombre}. Indica sólo la persona o sólo el celular.` })
+        if (!fila || !celular) return text({ ok: false, error: 'Esa persona no tiene un celular vinculado.' })
+        const cual = `el celular de ${fila.persona}${cualCelular(fila)}`
         if (!confirm) {
+          if (personaId && fila.staffIdVinculado !== personaId)
+            return text({ ok: false, error: `Ese celular no es de ${personaNombre}. Indica sólo la persona o sólo el celular.` })
+          const yaEstaba = fila.staffIdVinculado === null
+          if (yaEstaba && !(perdidoORobado && !fila.sinGracia))
+            return text({
+              ok: false,
+              error: `${cual[0].toUpperCase()}${cual.slice(1)} ya estaba desvinculado desde ${aLas(fila.desvinculadoAt ?? new Date(), timezone)}: no hay nada que cambiar.`,
+            })
           return text({
             ok: false,
             requiresConfirmation: true,
-            change: { accion, celularId: celular, promoter: personaNombre, perdidoORobado: !!perdidoORobado },
-            message: `Esto desvinculará el celular${personaNombre ? ` de ${personaNombre}` : ''}: dejará de entrar${
+            change: { accion, celularId: celular, promoter: fila.persona, perdidoORobado: !!perdidoORobado },
+            message: [
+              yaEstaba
+                ? `${cual[0].toUpperCase()}${cual.slice(1)} ya estaba desvinculado; se marca como perdido o robado.`
+                : `Se desvincula ${cual}: ya no puede entrar con él.`,
+              ...(fila.vistoAt
+                ? [
+                    `La última vez que se conectó, a ${aLas(fila.vistoAt, timezone)}, ${
+                      fila.porSubir
+                        ? `le faltaba subir ${fila.porSubir} ${fila.porSubir === 1 ? 'registro' : 'registros'}`
+                        : 'no le faltaba subir nada'
+                    }.`,
+                  ]
+                : []),
               perdidoORobado
-                ? ' y, como se perdió o lo robaron, nada de lo que mande se aplicará solo: todo quedará en Por revisar.'
-                : ' y tendrá 24 h para subir lo que traiga pendiente.'
-            } La terminal PAX de la misma persona no se toca. Confirma con el operador; luego vuelve a llamar con confirm:true.`,
+                ? 'Lo que mande desde ahora no se registra solo: espera en Por revisar.'
+                : 'Tiene 24 horas para subir lo que traiga pendiente.',
+              ...(yaEstaba ? [] : ['Su terminal de cobro sigue igual.']),
+            ].join(' '),
+            instruction: PIDE_EL_SI,
           })
         }
         const r = await desvincularCelular({
@@ -230,7 +308,15 @@ export function registerCelularesDeCampoTools(server: McpServer, scope: McpScope
           organizationId,
           data: { yaEstaba: r.yaEstaba, perdidoORobado: r.perdidoORobado },
         })
-        return text({ ok: true, ...r })
+        return text({
+          ok: true,
+          ...r,
+          message: `${!r.yaEstaba ? 'Quedó desvinculado' : perdidoORobado ? 'Quedó marcado como perdido o robado' : 'Ya estaba desvinculado'} ${cual}. ${
+            r.sinGracia
+              ? 'Lo que mande desde ahora espera en Por revisar.'
+              : `Puede subir lo que traía pendiente hasta ${aLas(r.graciaHasta, timezone)}.`
+          }`,
+        })
       } catch (err) {
         // Errores de negocio de los servicios (AppError con code): se devuelven como respuesta, no como caída, con sus datos
         // (NO_SE_PUDO_APLICAR trae `motivo` y `rechazo`, S12).

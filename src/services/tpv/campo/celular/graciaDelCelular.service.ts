@@ -45,6 +45,7 @@ import { logAction } from '@/services/dashboard/activity-log.service'
 import prisma from '@/utils/prismaClient'
 import {
   aplicarEnvio,
+  contenidoDelEnvio,
   cuerpoValido,
   efectoYaHecho,
   estaAMedias,
@@ -52,6 +53,7 @@ import {
   permisosDelEnvio,
   ResultadoDelEnvio,
   TipoDeEnvio,
+  ventaDeLaEvidencia,
 } from './envioDeCampo'
 import { sucursalesDeCampoDeLaPersona, sucursalesDeLaPersona } from './personasDeCampo'
 
@@ -716,6 +718,90 @@ async function porQueNoSeAplica(r: EnvioRetenidoDeCampo, organizationId: string)
   }
   return { motivo: 'PERSONA_SIN_ASIGNACION', rechazo }
 }
+
+/**
+ * Lo que `resolverRetenido` encontraría hoy, sin escribir nada: la vista previa del asistente (hz:39ee10e9:D9). Misma búsqueda y mismo
+ * alcance, y los rechazos que ya se saben salen aquí, antes de pedir el sí. Lo que cambie después lo decide `resolverRetenido`.
+ */
+export async function revisarRetenido(p: {
+  retenidoId: string
+  organizationId: string
+  accion: 'APLICAR' | 'DESCARTAR'
+  venueIds?: string[]
+}) {
+  const { organizationId } = p
+  const r = await prisma.envioRetenidoDeCampo.findFirst({ where: { id: p.retenidoId, organizationId, ...enElAlcance(p.venueIds) } })
+  if (!r) throw new NotFoundError('No encontramos ese envío.', 'RETENIDO_NO_ENCONTRADO')
+  if (enVuelo(r)) throw enCurso()
+  const aplicar = p.accion === 'APLICAR'
+  if (r.estado === 'APLICADO' && !aplicar) throw new ConflictError('Este envío ya se aplicó.', 'YA_APLICADO')
+  if (!aplicar && r.estado === 'APLICANDO') throw aMediasError()
+  if (!aplicar && r.estado === 'PENDIENTE' && Date.now() - r.createdAt.getTime() < VENTANA_EN_VUELO_MS) throw descarteMuyPronto()
+
+  const tipo = r.tipo as TipoDeEnvio
+  const ctx = { venueId: r.venueId, orgId: organizationId, staffId: r.staffId, celularId: r.celularId }
+  const cuerpo = leerJson(r.cuerpoJson)
+  const mando = contenidoDelEnvio(tipo, cuerpo)
+  const ya = await efectoYaHecho(tipo, ctx, cuerpo, r.createdAt)
+  const venta = tipo === 'EVIDENCIA' ? await ventaDeLaEvidencia(ctx, cuerpo) : null
+  const entrada =
+    tipo === 'SALIDA' && mando
+      ? await prisma.timeEntry.findFirst({
+          where: {
+            staffId: r.staffId,
+            venueId: r.venueId,
+            ...(mando.timeEntryId ? { id: mando.timeEntryId } : { llaveEntrada: mando.llaveEntrada }),
+          },
+          select: { id: true, clockInTime: true },
+        })
+      : null
+  // Registrar una checada cierra antes, como «salida olvidada», el turno de otro día que siga abierto.
+  const abierto =
+    aplicar && !ya.hecho && (tipo === 'ENTRADA' || tipo === 'SALIDA')
+      ? await prisma.timeEntry.findFirst({
+          where: { staffId: r.staffId, status: { in: ['CLOCKED_IN', 'ON_BREAK'] }, ...(entrada && { id: { not: entrada.id } }) },
+          orderBy: { clockInTime: 'asc' },
+          select: { clockInTime: true },
+        })
+      : null
+
+  if (!ya.hecho && r.estado !== 'APLICADO') {
+    if (r.estado === 'DESCARTADO' && aplicar) throw new ConflictError('Este envío ya se descartó.', 'YA_RESUELTO')
+    if (!aplicar && estaAMedias(ya)) throw aMediasError()
+    if (aplicar) {
+      const noProcede = await porQueNoSeAplica(r, organizationId)
+      if (noProcede) throw noSePudo(noProcede)
+      const rechazo = !mando
+        ? { code: 'CUERPO_INVALIDO', message: 'Lo que mandó el celular no es válido para esta acción.' }
+        : tipo === 'EVIDENCIA' && !venta
+          ? { code: 'VENTA_PENDIENTE', message: 'La venta de esta evidencia todavía no está completa.' }
+          : tipo === 'SALIDA' && !entrada
+            ? { code: 'ENTRADA_NO_ENCONTRADA', message: 'No encontramos esa entrada.' }
+            : (venta?.revision?.rechazo ?? null)
+      if (rechazo) throw noSePudo({ rechazo })
+    }
+  }
+  const [persona, sucursal] = await Promise.all([
+    prisma.staff.findUnique({ where: { id: r.staffId }, select: { firstName: true, lastName: true } }),
+    prisma.venue.findUniqueOrThrow({ where: { id: r.venueId }, select: { name: true, timezone: true } }),
+  ])
+  return {
+    id: r.id,
+    tipo,
+    estado: r.estado as EstadoDelRetenido,
+    recibido: r.createdAt,
+    persona: `${persona?.firstName ?? ''} ${persona?.lastName ?? ''}`.trim(),
+    staffId: r.staffId,
+    sucursal,
+    mando,
+    venta,
+    entrada: entrada?.clockInTime ?? null,
+    turnoAbierto: abierto?.clockInTime ?? null,
+    yaHecho: ya.hecho,
+    aMedias: estaAMedias(ya),
+  }
+}
+export type RetenidoRevisado = Awaited<ReturnType<typeof revisarRetenido>>
 
 export async function resolverRetenido(p: {
   retenidoId: string
