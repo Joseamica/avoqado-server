@@ -290,76 +290,115 @@ async function venta(o: {
   }
 }
 
-const VENTA = ['iccid', 'promoterName', 'storeName', 'saleDate', 'saleType', 'paymentForm', 'amount']
-
-ensena('record_serialized_sale', 'con un número que no se guarda', [...VENTA, 'linkingNumber'], async () => {
-  await prenderNumero(false)
-  return venta({
-    pedir: { saleType: 'Línea nueva', paymentForm: 'Efectivo', amount: 250, linkingNumber: '4421234567' },
-    monto: 250,
-    forma: '$250.00 (Efectivo)',
-    method: 'CASH',
-    tipo: 'Línea nueva',
-    estado: 'COMPLETED',
-    partes: [
-      {
-        dice: 'El número de vinculación 4421234567 no se guarda en la venta: tu organización no tiene activada esa captura.',
-        sigueIgual: { tabla: 'Organization', es: { id: mundo.m.orgId } },
-      },
-    ],
-    cambio: { requestedLinkingNumber: '4421234567' },
-  })
-})
-
-ensena('record_serialized_sale', 'portabilidad con sus dos números', [...VENTA, 'linkingNumber', 'portedNumber'], async () => {
-  await prenderNumero(true)
-  return venta({
-    pedir: {
-      saleType: 'Portabilidad',
-      paymentForm: 'Transferencia',
-      amount: '99.50',
-      linkingNumber: '442 123 4567',
-      portedNumber: '4427654321',
-    },
-    monto: 99.5,
-    forma: '$99.50 (Transferencia, que se guarda como «Otro»)',
-    method: 'OTHER',
-    tipo: 'Portabilidad',
-    estado: 'COMPLETED',
-    partes: [
-      {
-        dice: 'Número de vinculación: 4421234567. Número portado: 4427654321.',
-        guarda: {
-          tabla: 'SaleVerification',
-          es: { venueId: mundo.m.venueId },
-          a: { linkingNumber: '4421234567', portedNumber: '4427654321' },
+ensena(
+  'record_serialized_sale',
+  'con un número que no se guarda',
+  ['iccid', 'promoterName', 'storeName', 'saleDate', 'saleType', 'paymentForm', 'amount', 'linkingNumber'],
+  async () => {
+    await prenderNumero(false)
+    return venta({
+      pedir: { saleType: 'Línea nueva', paymentForm: 'Efectivo', amount: 250, linkingNumber: '4421234567' },
+      monto: 250,
+      forma: '$250.00 (Efectivo)',
+      method: 'CASH',
+      tipo: 'Línea nueva',
+      estado: 'COMPLETED',
+      partes: [
+        {
+          dice: 'El número de vinculación 4421234567 no se guarda en la venta: tu organización no tiene activada esa captura.',
+          guarda: { tabla: 'SaleVerification', es: { venueId: mundo.m.venueId }, a: { linkingNumber: null, portedNumber: null } },
         },
-      },
-    ],
-    cambio: { linkingNumber: '4421234567', portedNumber: '4427654321' },
-  })
-})
+      ],
+      cambio: { requestedLinkingNumber: '4421234567' },
+    })
+  },
+)
 
-ensena('record_serialized_sale', 'rechazada y sin cobro', [...VENTA, 'simType', 'saleStatus=Rechazada', 'rejectionNote'], async () => {
-  await prenderNumero(false)
-  return venta({
-    pedir: {
-      saleType: 'Línea nueva',
-      paymentForm: 'No aplica',
-      amount: 250,
-      simType: 'Chip',
-      saleStatus: 'Rechazada',
-      rejectionNote: 'no se pudo vincular',
-    },
-    monto: 0,
-    forma: '$0.00 (No aplica: no se registra dinero)',
-    method: 'OTHER',
-    tipo: 'Línea nueva',
-    estado: 'REJECTED',
-    partes: [],
-    cambio: { simType: 'Chip', requestedAmount: '250.00' },
-  })
-})
+ensena(
+  'record_serialized_sale',
+  'portabilidad con sus dos números',
+  [
+    'iccid',
+    'promoterName',
+    'storeName',
+    'saleDate',
+    'saleType',
+    'paymentForm',
+    'amount',
+    'linkingNumber',
+    'portedNumber',
+    'promoterCode',
+    'saleStatus=Aprobada',
+  ],
+  async () => {
+    await prenderNumero(true)
+    await prisma.staff.update({ where: { id: mundo.m.bea }, data: { employeeCode: `D9-${mundo.m.bea}` } })
+    return venta({
+      pedir: {
+        saleType: 'Portabilidad',
+        promoterCode: `D9-${mundo.m.bea}`,
+        saleStatus: 'Aprobada',
+        paymentForm: 'Transferencia',
+        amount: '99.50',
+        linkingNumber: '442 123 4567',
+        portedNumber: '4427654321',
+      },
+      monto: 99.5,
+      forma: '$99.50 (Transferencia, que se guarda como «Otro»)',
+      method: 'OTHER',
+      tipo: 'Portabilidad',
+      estado: 'COMPLETED',
+      partes: [
+        {
+          dice: 'Número de vinculación: 4421234567. Número portado: 4427654321.',
+          guarda: {
+            tabla: 'SaleVerification',
+            es: { venueId: mundo.m.venueId },
+            a: { linkingNumber: '4421234567', portedNumber: '4427654321' },
+          },
+        },
+      ],
+      cambio: { linkingNumber: '4421234567', portedNumber: '4427654321' },
+    })
+  },
+)
+
+ensena(
+  'record_serialized_sale',
+  'rechazada y sin cobro',
+  [
+    'iccid',
+    'promoterName',
+    'storeName',
+    'saleDate',
+    'saleType',
+    'paymentForm',
+    'amount',
+    'simType',
+    'saleStatus=Rechazada',
+    'rejectionNote',
+  ],
+  async () => {
+    await prenderNumero(false)
+    return venta({
+      pedir: {
+        saleType: 'Línea nueva',
+        paymentForm: 'No aplica',
+        amount: 250,
+        simType: 'Chip',
+        saleStatus: 'Rechazada',
+        rejectionNote: 'no se pudo vincular',
+      },
+      monto: 0,
+      forma: '$0.00 (No aplica: no se registra dinero)',
+      method: 'OTHER',
+      tipo: 'Línea nueva',
+      estado: 'REJECTED',
+      partes: [],
+      cambio: { simType: 'Chip', requestedAmount: '250.00' },
+    })
+  },
+)
 
 it('falta el número que tu organización exige, o la fecha no existe: lo dice en vez de pedir el sí', async () => {
   await prenderNumero(true)

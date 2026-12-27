@@ -237,6 +237,51 @@ ensena(
   },
 )
 
+/** Una venta aparte sin cliente: cambia cómo se pagó y de dónde vino. */
+const aparte = (method: string, frase: string, METHOD: string, source: string) => ({
+  c: mundo.c,
+  interno: { ...interno, Order: 'la venta que sostiene este pago' },
+  conocidos: [mundo.m.venueId, mundo.m.owner],
+  pedir: pedir({ amount: 80, method, source }),
+  mensaje: [
+    {
+      dice: `Se registra un pago de $80.00 ${frase} como venta aparte.`,
+      guarda: [
+        { tabla: 'Payment', es: { venueId: mundo.m.venueId }, a: { amount: 80, method: METHOD, source: source.toUpperCase() } },
+        { tabla: 'Order', es: { venueId: mundo.m.venueId }, a: { total: 80, customerId: null } },
+      ],
+    },
+    {
+      dice: 'Cuenta como cualquier cobro para el corte y las comisiones.',
+      guarda: { tabla: 'PaymentEffect', es: { venueId: mundo.m.venueId }, a: { kind: 'COMMISSION' } },
+    },
+  ],
+  datos: vista({
+    amount: 80,
+    method: METHOD,
+    source: source.toUpperCase(),
+    mode: 'standalone-bookkeeping-entry',
+    orderId: null,
+    orderNumber: null,
+  }),
+  contesta: { ok: true },
+})
+ensena(
+  'record_manual_payment',
+  'tarjeta de crédito',
+  ['venueId', 'amount', 'idempotencyKey', 'method=credit_card', 'source=web'],
+  async () => aparte('credit_card', 'con tarjeta de crédito', 'CREDIT_CARD', 'web'),
+)
+ensena('record_manual_payment', 'tarjeta de débito', ['venueId', 'amount', 'idempotencyKey', 'method=debit_card', 'source=pos'], async () =>
+  aparte('debit_card', 'con tarjeta de débito', 'DEBIT_CARD', 'pos'),
+)
+ensena(
+  'record_manual_payment',
+  'cartera digital',
+  ['venueId', 'amount', 'idempotencyKey', 'method=digital_wallet', 'source=app'],
+  async () => aparte('digital_wallet', 'con cartera digital', 'DIGITAL_WALLET', 'app'),
+)
+
 it('dos fichas con el mismo nombre: dice que es otra', async () => {
   const [ana, otraAna] = [await clienta('Ana'), await clienta('Ana')]
   const { id } = await cuenta(100, ana)

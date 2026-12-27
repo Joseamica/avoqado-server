@@ -115,7 +115,8 @@ export async function comprobarQueEnsena(c: Conexion, herramienta: string, caso:
         x =>
           x.tabla === e.tabla &&
           tiene(x.fila, e.es) &&
-          (e.a === null ? x.despues === null : tiene(x.despues, e.a)) &&
+          // De una fila nueva también se puede exigir que algo quede vacío (`columna: null`).
+          (e.a === null ? x.despues === null : tiene(x.antes === null ? x.fila : x.despues, e.a)) &&
           (x.antes === null ? !e.de : x.despues === null || (!!e.de && tiene(x.antes, e.de))),
       )
       exigir(casan.length === 1, `«${parte.dice}» anuncia ${JSON.stringify(e)} y casan ${casan.length} filas de:\n${enCorto(cambios)}`)

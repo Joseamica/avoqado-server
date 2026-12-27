@@ -83,6 +83,25 @@ describe('cae cuando enseña algo que no pasa', () => {
     aplicar = () => darPuntos(ana, 40)
     await expect(comprobar()).rejects.toThrow('casan 0 filas')
   })
+  it('dice que algo queda vacío y sí se llenó', async () => {
+    const alta = (phone: string | null) => async () => {
+      await prisma.customer.create({ data: { venueId: m.venueId, firstName: 'Caro', phone } })
+    }
+    const sinTelefono = (phone: null | string) => ({
+      mensaje: [
+        {
+          dice: 'Ana gana 50 puntos.',
+          guarda: { tabla: 'Customer', es: { firstName: 'Caro' }, a: { firstName: 'Caro', phone, active: true } },
+        },
+      ],
+      interno: { Customer: 'el alta' },
+    })
+    aplicar = alta('5512345678')
+    await expect(comprobar(sinTelefono(null))).rejects.toThrow('casan 0 filas')
+    await prisma.customer.deleteMany({ where: { venueId: m.venueId, firstName: 'Caro' } })
+    aplicar = alta(null)
+    await comprobar(sinTelefono(null))
+  })
   it('trae una frase de más', async () => {
     vista = () => ({ message: 'Ana gana 50 puntos. Beto pierde los suyos.' })
     await expect(comprobar()).rejects.toThrow('Beto pierde')
