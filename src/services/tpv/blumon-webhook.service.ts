@@ -46,6 +46,9 @@ const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
  */
 export const REVERSAL_OPERATION_TYPES = ['DEVOLUCION', 'CANCELACION', 'REVERSO'] as const
 
+/** `eventId` prefix of a notice that came without folio nor operation number (hz:f90179f7:D1). */
+export const EVENTO_SIN_FOLIO = 'blumon-tpv-sin-folio-'
+
 /** Aviso de una venta del motor propio: folio de 32 hex en minúsculas. Sólo lo liga `conciliarAvisosDelMotor`, por folio exacto. */
 export const esVentaDelMotor = (p: BlumonWebhookPayload): boolean =>
   (p.operationType ?? 'VENTA') === 'VENTA' && esFolioDelMotor(p.reference)
@@ -539,9 +542,9 @@ export async function processBlumonPaymentWebhook(payload: BlumonWebhookPayload)
       event = await prisma.providerEventLog.create({
         data: {
           provider: ProviderType.PAYMENT_PROCESSOR,
-          // Without operation number nor reference there is nothing to dedup by, but the row still needs OUR prefix: the 24 h retry, its
-          // ORPHANED alert and the money cases all select by it, so a NULL id waited forever unseen (hz:f90179f7:D1).
-          eventId: eventIdString ?? `blumon-tpv-sin-folio-${randomUUID()}`,
+          // Without operation number nor reference there is nothing to dedup by, but the row still needs OUR prefix: the 24 h ORPHANED
+          // alert and the money cases select by it, so a NULL id waited forever unseen. The retry skips it on purpose (hz:f90179f7:D1).
+          eventId: eventIdString ?? `${EVENTO_SIN_FOLIO}${randomUUID()}`,
           type: payload.operationType ?? 'VENTA',
           payload: payload as unknown as Prisma.InputJsonValue,
           venueId: scopeVenueId,

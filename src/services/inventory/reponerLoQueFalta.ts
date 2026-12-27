@@ -28,8 +28,6 @@ interface RenglonQueSeRepone {
   quantity: number
   /** Vendido por peso: UN renglón de cantidad 1 con sus kilos en `weightQuantity`; se devuelve entero o no se devuelve. */
   esPesada: boolean
-  /** Lo que costó cada pieza (la pesada entera), en centavos. */
-  centavosPorPieza: number
 }
 
 /**
@@ -55,7 +53,6 @@ export async function renglonesQueSeReponen(
         productId: true,
         quantity: true,
         weightQuantity: true,
-        total: true,
         areaTicketLineId: true,
         releasedAreaTicketLineId: true,
         areaTicketLine: { select: { areaTicket: { select: { orderId: true } } } },
@@ -84,13 +81,7 @@ export async function renglonesQueSeReponen(
       // El posting propio también acredita una deducción PENDIENTE: su reposición la compensa cuando se recupere.
       if (esValeRevendido(item) || (item.areaTicketLineId && !item.areaTicketLine?.areaTicket.orderId && !deductionIds.has(item.id)))
         continue
-      result.push({
-        orderItemId: item.id,
-        productId: item.productId,
-        quantity,
-        esPesada: item.weightQuantity != null,
-        centavosPorPieza: Math.round((Number(item.total) * 100) / item.quantity),
-      })
+      result.push({ orderItemId: item.id, productId: item.productId, quantity, esPesada: item.weightQuantity != null })
     }
     cursor = page.length === 100 ? page[page.length - 1].id : undefined
   } while (cursor)
@@ -103,7 +94,6 @@ export interface Falta {
   /** En la unidad del almacén: kilos de una pesada, piezas de lo demás. */
   falta: number
   esPesada: boolean
-  centavosPorPieza: number
 }
 
 /** Las piezas que pide devolver el panel, el POS o el Cambio, en la unidad del almacén y topadas por lo que falta: «1» de una pesada son
@@ -148,9 +138,7 @@ export async function faltaPorReponerEnTx(db: Db, venueId: string, orderId: stri
   if (!resuelto) return falta
   for (const r of renglones) {
     const queda = Math.max(0, r.quantity - (resuelto.get(r.orderItemId) ?? 0))
-    if (queda <= 0) continue
-    const { orderItemId, productId, esPesada, centavosPorPieza } = r
-    falta.set(orderItemId, { orderItemId, productId, falta: queda, esPesada, centavosPorPieza })
+    if (queda > 0) falta.set(r.orderItemId, { orderItemId: r.orderItemId, productId: r.productId, falta: queda, esPesada: r.esPesada })
   }
   return falta
 }

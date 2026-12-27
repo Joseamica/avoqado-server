@@ -2,6 +2,7 @@ import prisma from '@/utils/prismaClient'
 import { createExchange } from '@/services/exchanges/exchange.service'
 import { recordRefund } from '@/services/tpv/refund.tpv.service'
 import { Prisma } from '@prisma/client'
+import { REPARTO_VERSION } from '@/services/shared/repartoDescuento'
 import { seedClothingSale } from './seedExchange'
 
 jest.mock('@/communication/sockets', () => ({
@@ -30,8 +31,11 @@ afterAll(async () => {
   await prisma.$disconnect()
 })
 
-/** Una falda de $500 (por pieza) y un café con receta (0.2 kg de café molido), pagados con tarjeta. `otro`: un renglón sin producto. */
-async function ventaConCafe({ cafe: precioCafe = 50, otro = 0, faltaAlCobrar = 0 } = {}) {
+/**
+ * Una falda de $500 (por pieza) y café con receta (0.2 kg de café molido por pieza), pagados con tarjeta. `rebaja`: descuento de todo el
+ * renglón del café. `otro`: un renglón sin producto.
+ */
+async function ventaConCafe({ cafe: precioCafe = 50, cafes = 1, rebaja = 0, otro = 0, faltaAlCobrar = 0 } = {}) {
   const s = await seedClothingSale({ card: true })
   fixtures.push(s)
   const raw = await prisma.rawMaterial.create({
@@ -72,20 +76,40 @@ async function ventaConCafe({ cafe: precioCafe = 50, otro = 0, faltaAlCobrar = 0
       orderId: s.order.id,
       productId: cafe.id,
       productName: 'Café',
-      quantity: 1,
+      quantity: cafes,
       unitPrice: precioCafe,
-      discountAmount: 0,
+      discountAmount: rebaja,
       taxAmount: 0,
-      total: precioCafe,
+      total: D(precioCafe).times(cafes),
     },
   })
+  if (rebaja > 0)
+    await prisma.orderDiscount.create({
+      data: {
+        orderId: s.order.id,
+        type: 'FIXED_AMOUNT',
+        name: 'Rebaja',
+        value: rebaja,
+        amount: rebaja,
+        appliedToItemIds: [renglonCafe.id],
+        // La fila espejo de un descuento de renglón, como la guarda la caja.
+        reparto: {
+          v: REPARTO_VERSION,
+          alcance: 'DIRIGIDO',
+          conPromociones: null,
+          espejo: true,
+          renglones: { [renglonCafe.id]: Math.round(rebaja * 100) },
+        },
+      },
+    })
   if (otro > 0)
     await prisma.orderItem.create({
       data: { orderId: s.order.id, productName: 'Otro', quantity: 1, unitPrice: otro, discountAmount: 0, taxAmount: 0, total: otro },
     })
-  const total = D(500).plus(precioCafe).plus(otro)
+  const subtotal = D(500).plus(D(precioCafe).times(cafes)).plus(otro)
+  const total = subtotal.minus(rebaja)
   const cobrado = total.minus(faltaAlCobrar)
-  await prisma.order.update({ where: { id: s.order.id }, data: { subtotal: total, total, paidAmount: cobrado } })
+  await prisma.order.update({ where: { id: s.order.id }, data: { subtotal, discountAmount: rebaja, total, paidAmount: cobrado } })
   await prisma.payment.update({ where: { id: s.payments[0].id }, data: { amount: cobrado, netAmount: cobrado } })
   const cafeMolido = async () => (await prisma.rawMaterial.findUniqueOrThrow({ where: { id: raw.id } })).currentStock.toString()
   const faldas = async () => Number((await prisma.inventory.findUniqueOrThrow({ where: { productId: s.products[0].id } })).currentStock)
@@ -158,6 +182,9 @@ describe('Cambio que deja la venta toda devuelta con un platillo de receta (hz:7
   it.each([
     ['el café de $50 regresa aunque falte ese centavo', { cafe: 50, otro: 0 }, 4999, '10.2'],
     ['lo que cuesta un centavo NO regresa: puede ser justo lo que el cliente se quedó', { cafe: 0.01, otro: 50 }, 5000, '10'],
+    ['un café de $1.00 rebajado a un centavo tampoco: cuenta lo que se cobró', { cafe: 1, rebaja: 0.99, otro: 50 }, 5000, '10'],
+    ['dos cafés que juntos costaron un centavo tampoco', { cafe: 1, cafes: 2, rebaja: 1.99, otro: 50 }, 5000, '10'],
+    ['un café de $1.00 rebajado a dos centavos sí regresa', { cafe: 1, rebaja: 0.98, otro: 50 }, 5001, '10.2'],
   ])('venta cobrada con un centavo de menos, devolución por importe y Cambio: %s', async (_caso, precios, devueltoAntes, quedaDeCafe) => {
     const { s, cafeMolido } = await ventaConCafe({ ...precios, faltaAlCobrar: 0.01 })
     await devolucionDeLaTerminal(s, devueltoAntes)

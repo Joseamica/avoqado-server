@@ -1044,10 +1044,19 @@ export async function finishExchangeInTx(tx: TxConReintento, prepared: PreparedE
   }
   const estaVezPesos = p.refundRows.reduce((sum, r) => sum + r.cents, 0) / 100
   const queda = await comoQuedaDevueltaEnTx(tx, venueId, p.sale.order.id, estaVezPesos)
+  // El centavo que falta puede ser justo una pieza que el cliente se quedó: cuenta lo COBRADO del renglón, ya con sus rebajas, y sus piezas
+  // se reparten a centavos enteros, así que menos de 2 por pieza deja alguna en 1 (hz:f90179f7:D1).
+  const conPiezaDeUnCentavo = new Set(
+    p.sale.charged.renglones
+      .filter(({ id, quantity }) => {
+        const cobrado = p.sale.charged.cobradoCents.get(id) ?? 0
+        return cobrado > 0 && cobrado < 2 * quantity
+      })
+      .map(r => r.id),
+  )
   if (queda !== 'NO')
     for (const f of falta.values()) {
-      // El centavo que falta puede ser justo esta pieza, que el cliente se quedó (hz:f90179f7:D1).
-      if (queda === 'FALTA_UN_CENTAVO' && f.centavosPorPieza === 1) continue
+      if (queda === 'FALTA_UN_CENTAVO' && conPiezaDeUnCentavo.has(f.orderItemId)) continue
       const resto = f.falta - (resueltasAqui.get(f.orderItemId) ?? 0)
       if (resto <= 0) continue
       const ya = reponer.get(f.orderItemId)
