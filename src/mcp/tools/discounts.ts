@@ -137,12 +137,7 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
       venueId: z.string().describe('Venue to create the discount in (must be in your scope)'),
       name: z.string().min(1).describe('Promotion name, e.g. "2x1 martes"'),
       type: z.enum(['percentage', 'fixed_amount', 'comp']).describe('How the discount works'),
-      value: z
-        .number()
-        .min(0)
-        .transform(sinRuido(4))
-        .refine(...hastaDecimales(4))
-        .describe('For percentage: 0–100. For fixed_amount: money off. For comp: ignored.'),
+      value: z.number().min(0).describe('For percentage: 0–100. For fixed_amount: money off. For comp: ignored.'),
       description: z.string().optional().describe('Description'),
       minPurchase: z
         .number()
@@ -166,7 +161,11 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
       guard.requirePermission('discounts:create', venueId) // write gate (per-venue role)
       const gate = await planGateMessage(venueId, 'PROMOTIONS', 'Las promociones') // PRO tier
       if (gate) return text({ ok: false, planRequired: true, error: gate })
-      const value = type === 'fixed_amount' ? sinRuido(2)(pedido) : pedido // un monto va en centavos; un porcentaje, hasta 4 decimales
+      // Un monto va en centavos; un porcentaje, hasta 4 decimales. Se redondea UNA vez, desde lo que se pidió (hz:39ee10e9:D4, Codex r17).
+      const decimales = type === 'fixed_amount' ? 2 : 4
+      const value = sinRuido(decimales)(pedido)
+      const [cabe, motivo] = hastaDecimales(decimales)
+      if (!cabe(value)) return text({ ok: false, error: motivo })
       // A percentage discount caps at 100% — nothing else enforces this (a 500% typo would zero out + overshoot the order).
       if (type === 'percentage' && value > 100) {
         return text({
@@ -174,8 +173,6 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
           error: `Un descuento porcentual no puede ser mayor a 100% (pediste ${value}%). Para un monto fijo usa type:"fixed_amount".`,
         })
       }
-      if (type === 'fixed_amount' && !isWholeCents(value))
-        return text({ ok: false, error: 'El monto del descuento lleva hasta 2 decimales.' })
       // Confirm-gate an AUTOMATIC discount (M3): it applies BY ITSELF to qualifying orders with no
       // staff action, so a mis-created one silently discounts real sales. Manual discounts (staff must
       // pick them per order) are benign config and execute directly.

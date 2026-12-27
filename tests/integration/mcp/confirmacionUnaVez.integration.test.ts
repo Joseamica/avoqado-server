@@ -1052,6 +1052,8 @@ describe('perdió la respuesta y pide otra vista previa', () => {
     const todas = await conectar([registerDiscountTools])
     for (const [type, value, queda] of [
       ['fixed_amount', 99.99 / 2, 50],
+      ['fixed_amount', 0.05005, 0.05], // una sola vuelta, desde lo que se pidió (r17)
+      ['fixed_amount', 5.00495, 5],
       ['percentage', 100 / 3, 33.3333],
     ] as const) {
       const name = unico('Mitad')
@@ -1060,6 +1062,16 @@ describe('perdió la respuesta y pide otra vista previa', () => {
       expect(await confirmar(todas, 'create_discount', vista)).toMatchObject({ ok: true })
       expect(Number((await prisma.discount.findFirstOrThrow({ where: { venueId, name } })).value)).toBe(queda)
     }
+  })
+
+  it.each([
+    ['percentage', 0.00015],
+    ['fixed_amount', 0.075],
+  ])('un descuento %s de %s no se ofrece: al redondear sería otro número', async (type, value) => {
+    const todas = await conectar([registerDiscountTools])
+    const r = await todas('create_discount', { venueId, name: unico('Otro'), type, value, automatic: true })
+    expect(r).toMatchObject({ ok: false, error: expect.stringContaining('decimales') })
+    expect(r).not.toHaveProperty('confirmationToken')
   })
 
   it.each(['create_payment_link', 'create_customer_payment_link'])(
@@ -1189,7 +1201,6 @@ describe('perdió la respuesta y pide otra vista previa', () => {
     ['configure_reservations', { creditLateRefundPercent: 12.5 }, { creditLateRefundPercent: 12 }],
     ['configure_referral', { newCustomerDiscountPercent: 0.015 }, { newCustomerDiscountPercent: 12.34 }],
     ['configure_referral', { tiers: [{ tier: 1, rewardType: 'PERCENT_COUPON', rewardPercent: 0.015 }] }, null],
-    ['create_discount', { name: 'Tercio', type: 'percentage', value: 0.00015, automatic: true }, { value: 100 / 3 }],
     ['adjust_stock', { name: 'Pan', delta: 0.0015 }, { delta: 0.001 }],
     ['create_recipe', { product: 'x', lines: [{ ingredient: 'x', quantity: 0.0015, unit: 'KILOGRAM' }] }, null],
     ['set_raw_material_presentations', { rawMaterialId: 'x', presentations: [{ name: 'Caja', factorToBase: 0.0000015 }] }, null],
