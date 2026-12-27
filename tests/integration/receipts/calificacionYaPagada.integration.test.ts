@@ -170,6 +170,7 @@ describe('las preguntas que agrega el dueño (hz:736a17d8:D1)', () => {
   })
 
   it('al bajar a Gratis dejan de salir, y siguen guardadas', async () => {
+    await updateVenueSettings(venueId, { reviewExtraQuestions: ['¿La atención?'] } as any)
     const { accessKey } = await venta()
     ;(venueHasFeatureAccess as jest.Mock).mockResolvedValueOnce(false)
     expect((await canSubmitReview(accessKey)).extraQuestions).toEqual([])
