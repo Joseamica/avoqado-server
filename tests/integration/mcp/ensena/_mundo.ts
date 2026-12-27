@@ -12,6 +12,10 @@ export interface Mundo {
   c: Awaited<ReturnType<typeof conectarPorElCatalogo>>
 }
 
+/** Columnas de una fila de la que ya se habló que no se enseñan, y por qué. */
+export const porDentro = (tabla: string, columnas: string[], porque: string) =>
+  Object.fromEntries(columnas.map(c => [`${tabla}.${c}`, porque]))
+
 /** Deja todo listo antes de los casos del archivo y lo borra al final. Los datos se leen adentro de cada caso. */
 export function mundoDelAsistente(
   nombre: string,

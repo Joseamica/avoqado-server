@@ -34,8 +34,8 @@ import { getInboxOrder, type InboxOrder } from '@/services/online-ordering/inbox
 import { MOTIVO_BENEFICIO_REGRESADO } from '@/services/online-ordering/cortesiaDeFolio'
 import { notifyOrderEvent } from '@/services/online-ordering/notifications.service'
 import prisma from '@/utils/prismaClient'
-import { comprobarQueSeDetiene, type Efecto, ensena } from '../../../__helpers__/ensenaLoQueGuarda'
-import { mundoDelAsistente } from './_mundo'
+import { type Caso, comprobarQueSeDetiene, type Efecto, ensena } from '../../../__helpers__/ensenaLoQueGuarda'
+import { mundoDelAsistente, porDentro } from './_mundo'
 
 const mundo = mundoDelAsistente('pedido-en-linea', registerOnlineOrderingTools)
 const MIN = 60_000
@@ -377,7 +377,7 @@ const vuelvenCreditos = (p: Pedido, cuantos: number): Efecto[] => [
     a: { type: 'REFUND', quantity: cuantos },
   },
 ]
-const INTERNO = {
+const INTERNO = (p: Pedido): NonNullable<Caso['interno']> => ({
   'OnlineOrder.staffAnsweredAt': 'la hora en que alguien del negocio contestó',
   'OnlineOrder.rejectedAt': 'la hora del rechazo, ahora mismo',
   'OnlineOrder.cancelledAt': 'la hora de la cancelación, ahora mismo',
@@ -389,7 +389,7 @@ const INTERNO = {
   'Order.completedAt': 'la hora de cerrarla, ahora mismo',
   'Order.kitchenPendingAt': 'el aviso interno para armar la comanda',
   'LoyaltyTransaction.reason': 'el motivo que lee el negocio en el historial',
-  'LoyaltyTransaction.createdById': 'quien confirma',
+  'LoyaltyTransaction.createdById': [expect.any(String), 'quien confirma'],
   'CreditTransaction.reason': 'el motivo que lee el negocio en el historial',
   'OnlineOrderCharge.releasedAt': 'la hora de soltarla, ahora mismo',
   'OnlineOrderCharge.capturedAt': 'la hora del cobro, ahora mismo',
@@ -401,14 +401,15 @@ const INTERNO = {
   'Payment.fundsFlow': 'lo deposita Avoqado',
   'Payment.processor': 'la tarjeta en línea entra por Stripe',
   'Payment.idempotencyKey': 'la llave del cobro',
-  InventoryPosting: 'el vale que descuenta las existencias; este negocio no las lleva',
-  'InventoryPosting.status': 'este negocio no lleva existencias: el vale nace omitido',
-  'Order.loyaltyStaffId': 'quien confirma',
-  'WalletPassOutbox.customerId': 'de quien pidió',
+  ...porDentro('Payment', ['feeAmount', 'feePercentage'], 'lo que retiene Avoqado, que aquí es 0'),
+  ...porDentro('InventoryPosting', ['effectKind', 'sourceKind', 'skipReason', 'payloadSnapshot'], 'el vale que descuenta las existencias'),
+  'InventoryPosting.status': ['SKIPPED', 'este negocio no lleva existencias: el vale nace omitido'],
+  'Order.loyaltyStaffId': [mundo.m.owner, 'quien confirma'],
+  'WalletPassOutbox.customerId': [p.customerId, 'de quien pidió'],
   WalletPassOutbox: 'el aviso para que su tarjeta digital se ponga al día',
   KdsOrder: 'la comanda de lo que se prepara',
   KdsOrderItem: 'la comanda de lo que se prepara',
-}
+})
 /** Lo que la herramienta ya devolvía en `preview`, sin cambios. */
 const ficha = (p: Pedido, accion: string, mas: Record<string, unknown> = {}) => ({
   preview: {
@@ -431,7 +432,7 @@ const avisado = (p: Pedido, ...eventos: string[]) => ({
 })
 const base = (p: Pedido, ...eventos: string[]) => ({
   c: mundo.c,
-  interno: INTERNO,
+  interno: INTERNO(p),
   conocidos: [mundo.m.venueId, mundo.m.owner, p.orderId, p.onlineId, p.customerId],
   mandado: avisado(p, ...eventos),
 })
@@ -513,7 +514,7 @@ ensena('online_order_respond', 'rechazar · regresa su cupón', ['venueId', 'ord
     ],
     datos: ficha(p, 'RECHAZAR', { motivo: 'OTHER', nota: null }),
     contesta: quedoRechazado(p, ` Ana L. recuperó el cupón ${p.cupon} que usó en el pedido.`),
-    interno: { ...INTERNO, 'OrderDiscount.discountId': 'el cupón suelta también su descuento' },
+    interno: { ...INTERNO(p), 'OrderDiscount.discountId': 'el cupón suelta también su descuento' },
   }
 })
 
@@ -718,7 +719,7 @@ ensena('online_order_respond', 'preparar ya', ['venueId', 'orderId', 'action=PRE
     ],
     datos: ficha(p, 'PREPARAR YA', { nota: null }),
     contesta: { ok: true, status: 'ACCEPTED', mensaje: `Ya se prepara el pedido ${p.orderNumber} de Ana L. y se le avisa.` },
-    interno: { ...INTERNO, 'OnlineOrder.arrivedAt': 'la hora en que salió a prepararse, ahora mismo' },
+    interno: { ...INTERNO(p), 'OnlineOrder.arrivedAt': 'la hora en que salió a prepararse, ahora mismo' },
   }
 })
 

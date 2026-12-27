@@ -3,8 +3,8 @@ import { registerAccountingTools } from '@/mcp/tools/accounting'
 import { seedDefaultMappings } from '@/services/fiscal/accountMapping.service'
 import { seedBaseChart } from '@/services/fiscal/chartOfAccounts.service'
 import prisma from '@/utils/prismaClient'
-import { comprobarQueSeDetiene, type Efecto, ensena } from '../../../__helpers__/ensenaLoQueGuarda'
-import { mundoDelAsistente } from './_mundo'
+import { type Caso, comprobarQueSeDetiene, type Efecto, ensena } from '../../../__helpers__/ensenaLoQueGuarda'
+import { mundoDelAsistente, porDentro } from './_mundo'
 
 const mundo = mundoDelAsistente('nomina', registerAccountingTools)
 const rfc = `NOM${Date.now().toString(36).slice(-8).toUpperCase()}0`
@@ -40,15 +40,14 @@ const correr = (args: Record<string, unknown> = {}) => mundo.c.call('payroll_run
 const si = (v: Record<string, any>) =>
   mundo.c.call('payroll_run', { ...v.confirmationArguments, confirm: true, confirmationToken: v.confirmationToken })
 
-const interno = {
-  PayrollRun: 'la misma corrida, por dentro',
-  PayrollLine: 'el renglón de esa persona, por dentro',
-  JournalEntry: 'la póliza, por dentro',
+const interno = (): NonNullable<Caso['interno']> => ({
+  'PayrollLine.rfcEmpleado': 'el RFC de esa misma persona',
+  ...porDentro('JournalEntry', ['type', 'source', 'concept', 'idempotencyKey'], 'cómo se reconoce la póliza de la nómina que se dijo'),
   JournalLine: 'los mismos importes, cada uno en su cuenta contable',
-  'PayrollRun.status': 'corrida y con su póliza, como se dijo',
-  'PayrollRun.createdById': 'quien la corre es quien confirma',
-  'JournalEntry.createdById': 'quien la corre es quien confirma',
-}
+  'PayrollRun.status': ['POSTED', 'corrida y con su póliza, como se dijo'],
+  'PayrollRun.createdById': [mundo.m.owner, 'quien la corre es quien confirma'],
+  'JournalEntry.createdById': [mundo.m.owner, 'quien la corre es quien confirma'],
+})
 const FINAL = 'Es una estimación, el cálculo definitivo lo hace tu nominista, y ya corrida no se vuelve a calcular.'
 const POLIZA = 'Se registra su póliza contable; aquí no se le paga a nadie ni se timbran recibos.'
 const c = (pesos: number) => Math.round(pesos * 100)
@@ -85,7 +84,7 @@ ensena('payroll_run', 'mensual', ['venueId', 'fechaPago', 'period', 'periodicida
   await persona('Caro Prueba', 9000, 'SEMANAL') // no es de esta nómina
   return {
     c: mundo.c,
-    interno,
+    interno: interno(),
     conocidos: await conocidos(),
     pedir: pedir({ periodicidad: 'MENSUAL' }),
     mensaje: [
@@ -142,7 +141,7 @@ ensena('payroll_run', 'quincenal, con impuesto sobre nómina', ['venueId', 'fech
   const l: Linea = { nombre: 'Ana Prueba', percepciones: 20000, subsidio: 0, isrRetenido: 3377.91, imssObrero: 475, neto: 16147.09 }
   return {
     c: mundo.c,
-    interno,
+    interno: interno(),
     conocidos: await conocidos(),
     pedir: pedir({ periodicidad: 'QUINCENAL', fechaPago: '2026-07-15' }),
     mensaje: [
@@ -193,7 +192,7 @@ ensena('payroll_run', 'ya corrida, sólo le falta su póliza', ['venueId', 'fech
   await prisma.employee.updateMany({ where: { rfc }, data: { salarioMensualBrutoCents: 9900000 } })
   return {
     c: mundo.c,
-    interno: { ...interno, 'PayrollRun.status': 'ya con póliza', 'PayrollRun.journalEntryId': 'cuál es su póliza' },
+    interno: { ...interno(), 'PayrollRun.journalEntryId': 'cuál es su póliza' },
     conocidos: await conocidos(),
     pedir: pedir({ periodicidad: 'SEMANAL', fechaPago: '2026-08-05' }),
     mensaje: [

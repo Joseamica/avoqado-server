@@ -15,7 +15,7 @@ import { ProviderHttpError } from '@/services/fiscal/providers/facturapi.provide
 import prisma from '@/utils/prismaClient'
 import { comprobarQueSeDetiene, type Efecto, ensena } from '../../../__helpers__/ensenaLoQueGuarda'
 import { xmlDeLaFila } from '../../../__helpers__/xml-del-pac'
-import { mundoDelAsistente } from './_mundo'
+import { mundoDelAsistente, porDentro } from './_mundo'
 
 const mundo = mundoDelAsistente('factura-global', registerCfdiTools)
 const ZONA = 'America/Mexico_City'
@@ -147,8 +147,18 @@ const complementaria = async () => ({
 })
 
 const interno = {
-  Cfdi: 'la misma factura, por dentro',
-  CfdiGlobalOrden: 'cuáles ventas ampara',
+  ...porDentro(
+    'Cfdi',
+    ['usoCfdi', 'receptorRfc', 'receptorNombre', 'receptorRegimen', 'receptorCp', 'formaPago', 'metodoPago'],
+    'los que el SAT pide en toda factura global, al público en general',
+  ),
+  ...porDentro(
+    'Cfdi',
+    ['uuid', 'serie', 'pdfUrl', 'xmlUrl', 'stampedAt', 'enviadoAt', 'taxBreakdown', 'xmlConceptos'],
+    'el sello, sus archivos y su desglose',
+  ),
+  ...porDentro('Cfdi', ['flow', 'globalPeriod', 'idempotencyKey', 'entrada', 'entradaHuella'], 'cómo se reconoce la factura de esos días'),
+  'CfdiGlobalOrden.huella': 'para saber si alguien toca esa venta',
   OrderItemSelloIva: 'el IVA de cada renglón, ya contado en el total',
   'OrderItem.ivaTratamiento': 'con qué IVA se facturó ese renglón, ya contado en el total',
 }
