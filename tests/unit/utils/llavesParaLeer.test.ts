@@ -66,15 +66,6 @@ const lectores: Array<[string, (llave: string) => unknown]> = [
     llave => leerFirmaDeAutorTpv(conLlave(firmarAutorTpv({ staffId: 'mesero', ...terminal }), llave), terminal),
   ],
   [
-    'firma del reloj checador',
-    llave =>
-      leerFirmaDelChecador(
-        conLlave(firmarChecador({ staffId: 'mesero', venueId: 'venue-1', deviceUid: 'caja-1' }), llave),
-        'venue-1',
-        new Date(),
-      ),
-  ],
-  [
     'confirmación del asistente',
     llave => validConfirmation(conLlave(issueConfirmation(alcance, 'canjear', { a: 1 }), llave), alcance, 'canjear', { a: 1 }) || null,
   ],
@@ -124,6 +115,13 @@ describe.each(lectores)('%s', (_que, leer) => {
     expect(leer(DE_ANTES)).toBeTruthy()
     expect(leer('otra-llave-cualquiera-0123456789')).toBeNull()
   })
+})
+
+it('🔴 la firma del reloj checador NO se lee con la anterior: su ruta no pide sesión, y quien la tuviera inventaría checadas', () => {
+  process.env.ACCESS_TOKEN_SECRET_ANTERIOR = DE_ANTES
+  const firma = firmarChecador({ staffId: 'mesero', venueId: 'venue-1', deviceUid: 'caja-1' })
+  expect(leerFirmaDelChecador(firma, 'venue-1', new Date())).toMatchObject({ staffId: 'mesero' })
+  expect(leerFirmaDelChecador(conLlave(firma, DE_ANTES), 'venue-1', new Date())).toBeNull()
 })
 
 it('lo nuevo se firma con la vigente aunque haya anterior', () => {
