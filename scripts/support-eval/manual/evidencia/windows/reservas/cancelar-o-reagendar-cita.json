@@ -1,7 +1,7 @@
 {
   "pagina": "windows/reservas/cancelar-o-reagendar-cita",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "094e738c935dfe792709d1f05b594a8602719e2a",
+  "sourceRef": "d641d6489677f9b338a6282a731051757f1ce6e9",
   "version": "sin publicar; sale en 2.25.88-escritorio o después",
   "pasos": [
     {
@@ -25,43 +25,43 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleSheet.kt",
-      "linea": 183,
+      "linea": 191,
       "cita": "Text(\"Reagendar reserva\", style = MaterialTheme.typography.headlineSmall)"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleSheet.kt",
-      "linea": 200,
+      "linea": 208,
       "cita": "Text(\"Fecha: ${horario?.inicio?.format(DateTimeFormatter.ofPattern(\"EEE, dd MMM yyyy\")) ?: \"—\"}\")"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleSheet.kt",
-      "linea": 212,
+      "linea": 220,
       "cita": "Text(\"Inicio: ${horario?.inicio?.format(DateTimeFormatter.ofPattern(\"HH:mm\")) ?: \"—\"}\")"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleSheet.kt",
-      "linea": 220,
+      "linea": 228,
       "cita": "Text(\"Fin: ${horario?.fin?.format(DateTimeFormatter.ofPattern(\"HH:mm\")) ?: \"—\"}${if (otroDia) \" (día siguiente)\" else \"\"}\")"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleSheet.kt",
-      "linea": 240,
+      "linea": 256,
       "cita": "Text(\"Continuar\")"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleConfirmSheet.kt",
-      "linea": 285,
+      "linea": 286,
       "cita": "\"Tipo de notificación\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleConfirmSheet.kt",
-      "linea": 197,
+      "linea": 198,
       "cita": "label = { Text(\"Mensaje de notificación (opcional)\") },"
     },
     {
@@ -142,7 +142,7 @@
     {
       "afirmacion": "Sale «Sin conexión: para … necesitas internet. Inténtalo cuando regrese.», según la acción",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 436
+      "linea": 459
     },
     {
       "afirmacion": "Mientras espera, el botón dice «Guardando…» y los demás salen apagados",
@@ -227,7 +227,7 @@
     {
       "afirmacion": "En Editar, sin respuesta: «No sabemos si se guardó» y el formulario vuelve a leer la cita antes de dejar guardar",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationViewModel.kt",
-      "linea": 629
+      "linea": 636
     }
   ],
   "rutas": [
@@ -289,7 +289,7 @@
     {
       "ruta": "Problema: fin antes del inicio",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleSheet.kt",
-      "linea": 226
+      "linea": 242
     },
     {
       "ruta": "Problema: cliente sin teléfono",
@@ -329,22 +329,27 @@
     {
       "ruta": "Paso 2: la hoja abre con la hora y la duración de la cita; el fin se mueve con el inicio",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleSheet.kt",
-      "linea": 249
+      "linea": 268
     },
     {
       "ruta": "Paso 2: «Continuar» se prende cuando cambias algo",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleSheet.kt",
-      "linea": 236
+      "linea": 252
     },
     {
       "ruta": "Problema: «Esta cita ya está como «Llegó» y no se puede editar.»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationViewModel.kt",
-      "linea": 516
+      "linea": 523
     },
     {
       "ruta": "Problema: «No sabemos si se guardó» al editar",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationScreen.kt",
       "linea": 118
+    },
+    {
+      "ruta": "Problema: el «Fin» sale apagado: «Al reagendar, la cita dura lo mismo»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleSheet.kt",
+      "linea": 234
     }
   ],
   "aparato": {
