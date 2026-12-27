@@ -124,9 +124,7 @@ it('🔴 con la terminal devolviendo OTRO cobro de la cuenta, a saldo a favor no
   await expect(devolver(s, v, aSaldo(s))).rejects.toMatchObject({ code: 'STORE_CREDIT_TERMINAL_REFUND_IN_PROGRESS' })
   expect(await filas(s.order.id)).toHaveLength(0)
   olvidarDevolucionEnTerminal(s.payments[1].id)
-  // Ya registrada: pasa quien dijo qué devoluciones vio.
-  await expect(devolver(s, v, aSaldo(s))).rejects.toMatchObject({ code: 'STORE_CREDIT_TERMINAL_REFUND_IN_PROGRESS' })
-  expect(await devolver(s, v, { ...aSaldo(s), vioLasDevoluciones: true })).toMatchObject({ amount: 800 })
+  expect(await devolver(s, v, aSaldo(s))).toMatchObject({ amount: 800 })
 })
 
 it('si el reparto cambió, a saldo a favor lo dice con el prefijo que las apps reconocen y su código original', async () => {

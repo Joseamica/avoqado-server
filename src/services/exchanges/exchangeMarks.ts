@@ -139,6 +139,24 @@ export function whereDevolucionConOrigen(paymentId: string): Prisma.PaymentWhere
 }
 
 /**
+ * hz:801a9cf9:D2: los cobros de donde sale el dinero de esta cuenta cuando hubo un Cambio, sea la original o la nueva. Lo que se devuelve
+ * desde una se anota en ELLA, así que mirar sólo las devoluciones de la otra no lo enseña. Sin Cambios (casi siempre), lista vacía.
+ */
+export async function raicesDeLosCambios(
+  db: Pick<Prisma.TransactionClient, 'exchangeCreditLink'>,
+  venueId: string,
+  orderId: string,
+): Promise<string[]> {
+  const ligas = await db.exchangeCreditLink.findMany({
+    where: { venueId, OR: [{ creditPayment: { orderId } }, { originPayment: { orderId } }] },
+    select: { originPaymentId: true },
+    distinct: ['originPaymentId'],
+    take: 100, // cobros de UNA cuenta que dieron crédito: nunca se acerca
+  })
+  return ligas.map(l => l.originPaymentId)
+}
+
+/**
  * Los ids, entre los dados, que son DINERO DE UN CAMBIO (spec §6.2 y §6.7). Su importe, propina, estado y método no se editan a
  * mano ni se borran: la cuenta del cambio (lo regresado, lo aplicado a la venta nueva y la diferencia) dejaría de cuadrar sin que
  * se moviera dinero real, y la raíz ya ligada sostiene los topes de la cadena. Son:

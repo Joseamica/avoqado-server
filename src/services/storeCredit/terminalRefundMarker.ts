@@ -14,24 +14,24 @@ import { ConflictError } from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
 import { terminalIdentityKey } from '@/utils/terminalSerial'
 
-export const VIGENCIA_MS = 3 * 60_000
+const VIGENCIA_MS = 3 * 60_000
 /**
  * Una por APERTURA: lo que registra una terminal no suelta lo que está abierto en otra, y un «no la abrí» quita sólo la suya, sin tener que
  * recordar cuál había antes (hz:801a9cf9:D2).
  */
-let marcas: { paymentId: string; terminal: string; apertura: string; vence: number; registrada: boolean }[] = []
+let marcas: { paymentId: string; terminal: string; apertura: string; vence: number }[] = []
 
-/** Los cobros con la marca viva (`abiertas`: sólo los que la terminal todavía no registra); de paso olvida las vencidas. */
-function marcadosVivos(abiertas: boolean): string[] {
+/** Los cobros con la marca viva; de paso olvida las vencidas (la lista no crece sin fin). */
+function marcadosVivos(): string[] {
   const ahora = Date.now()
   marcas = marcas.filter(marca => marca.vence > ahora)
-  return [...new Set(marcas.filter(marca => !abiertas || !marca.registrada).map(marca => marca.paymentId))]
+  return [...new Set(marcas.map(marca => marca.paymentId))]
 }
 
 /** Al mandar el comando a la terminal. `apertura` es su `requestId`, para quitarla si contesta que no la abrió. */
 export function marcarDevolucionEnTerminal(paymentId: string, terminal = '', apertura = ''): void {
-  marcadosVivos(false)
-  marcas.push({ paymentId, terminal: terminalIdentityKey(terminal), apertura, vence: Date.now() + VIGENCIA_MS, registrada: false })
+  marcadosVivos()
+  marcas.push({ paymentId, terminal: terminalIdentityKey(terminal), apertura, vence: Date.now() + VIGENCIA_MS })
 }
 
 /** La terminal contestó que NO abrió esa apertura, aunque conteste tarde. Cada número se manda una sola vez (`requestRefundOnTerminal`). */
@@ -39,17 +39,13 @@ export function olvidarAperturaRechazada(apertura: string): void {
   if (apertura) marcas = marcas.filter(marca => marca.apertura !== apertura)
 }
 
-/**
- * Esa terminal ya registró la devolución: lo que queda por devolver ya la cuenta (hz:801a9cf9:D2). Sin saber cuál fue, suelta el cobro entero.
- * 🔴 La suelta sólo para quien ya la vio: otra caja con la hoja de antes daría el mismo dinero encima, así que para ella dura los 3 minutos.
- */
+/** Esa terminal ya registró la devolución: lo que queda por devolver ya la cuenta (hz:801a9cf9:D2). Sin saber cuál fue, suelta el cobro entero. */
 export function olvidarDevolucionEnTerminal(paymentId: string, terminal?: string | null): void {
-  for (const marca of marcas)
-    if (marca.paymentId === paymentId && (!terminal || marca.terminal === terminalIdentityKey(terminal))) marca.registrada = true
+  marcas = marcas.filter(marca => marca.paymentId !== paymentId || (!!terminal && marca.terminal !== terminalIdentityKey(terminal)))
 }
 
 export function hayDevolucionEnTerminal(paymentId: string): boolean {
-  return marcadosVivos(true).includes(paymentId)
+  return marcadosVivos().includes(paymentId)
 }
 
 /**
@@ -58,16 +54,13 @@ export function hayDevolucionEnTerminal(paymentId: string): boolean {
  * marcas, dos conteos acotados por ellas.
  * 🔴 S10 (I1): se llama DENTRO de la transacción de dinero, bajo su candado y DESPUÉS de reconocer la llave (`db` = esa transacción):
  * una repetición contesta lo que la primera escribió, nunca este 409 mientras la primera todavía puede abonar.
- * `vioLasDevoluciones`: quien pide mandó las devoluciones de la cuenta que vio y ya se compararon (`exigirDevolucionesVistasEnTx`). Las apps
- * publicadas y el Cambio no las mandan.
  */
 export async function rechazarSiLaTerminalEstaDevolviendo(
   venueId: string,
   de: { paymentId: string } | { orderId: string },
   db: Pick<Prisma.TransactionClient, 'payment' | 'exchangeCreditLink'> = prisma,
-  vioLasDevoluciones = false,
 ): Promise<void> {
-  const marcados = marcadosVivos(vioLasDevoluciones)
+  const marcados = marcadosVivos()
   if (marcados.length === 0) return
   const directo =
     'paymentId' in de

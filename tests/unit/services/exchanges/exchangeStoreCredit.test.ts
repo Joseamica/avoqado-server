@@ -41,11 +41,7 @@ import { createExchangeSchema } from '@/schemas/mobile/exchange.mobile.schema'
 import { createExchange, type CreateExchangeBody } from '@/services/exchanges/exchange.service'
 import { prepareExchangeInTx } from '@/services/exchanges/exchangeTx'
 import { ExchangeError } from '@/services/exchanges/exchangeErrors'
-import {
-  hayDevolucionEnTerminal,
-  marcarDevolucionEnTerminal,
-  olvidarDevolucionEnTerminal,
-} from '@/services/storeCredit/terminalRefundMarker'
+import { hayDevolucionEnTerminal, marcarDevolucionEnTerminal } from '@/services/storeCredit/terminalRefundMarker'
 
 const money = (over: Partial<MoneyShape> = {}): MoneyShape => ({
   method: 'CASH',
@@ -492,9 +488,24 @@ describe('prepareExchangeInTx (S10, I1): lo que cambia entre el envío y el reen
     // Los cobros de la venta original entre los marcados, contados con la transacción.
     expect(tx.payment.count).toHaveBeenCalledWith({ where: { venueId: 'v1', orderId: 'order-1', id: { in: ['pay-3'] } } })
     expect(global.payment.count).not.toHaveBeenCalled()
-    // Ya registrada también: el Cambio no dice qué devoluciones vio.
-    olvidarDevolucionEnTerminal('pay-3')
-    await expect(preparar()).rejects.toMatchObject({ statusCode: 409, code: 'STORE_CREDIT_TERMINAL_REFUND_IN_PROGRESS' })
+  })
+
+  it('🔴 hz:801a9cf9:D2: alguien acaba de devolver algo de la compra → 409, ya con la venta bloqueada; en efectivo no se mira', async () => {
+    const orden: string[] = []
+    tx.$queryRaw.mockImplementation((async (q: { strings?: string[]; sql?: string }) => {
+      const sql = Array.isArray(q) ? q.join('?') : (q.sql ?? q.strings?.join('?') ?? '')
+      if (/FOR (NO KEY )?UPDATE/.test(sql)) orden.push('candado')
+      return [{ id: 'order-1' }]
+    }) as never)
+    const conLigas = Object.assign(tx, { exchangeCreditLink: { ...tx.exchangeCreditLink, findMany: jest.fn(async () => []) } })
+    conLigas.payment.count.mockImplementation(async () => (orden.push('cuenta'), 1))
+
+    await expect(preparar()).rejects.toMatchObject({ statusCode: 409, code: 'STORE_CREDIT_RECENT_REFUND' })
+    expect(orden).toEqual(['candado', 'cuenta'])
+
+    conLigas.payment.count.mockClear()
+    await expect(preparar(cuerpo({ method: 'CASH', customerId: undefined }))).rejects.toBeDefined() // sigue de largo y se detiene en los mocks
+    expect(conLigas.payment.count).not.toHaveBeenCalled()
   })
 
   it('con los cambios apagados → EXCHANGES_DISABLED (422), después de leer la llave', async () => {

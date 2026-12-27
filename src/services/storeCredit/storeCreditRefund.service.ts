@@ -10,9 +10,9 @@
  * todo rechazo del servicio lo trae (S10, I2: `comoRechazoDeSaldo`).
  */
 import { Prisma } from '@prisma/client'
-import AppError, { BadRequestError, ConflictError } from '@/errors/AppError'
+import AppError, { BadRequestError } from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
-import type { CobroBloqueado, IssueRefundInput } from '../dashboard/refund.dashboard.service'
+import { type CobroBloqueado, type IssueRefundInput, rechazarSiAcabaDeDevolverseEnTx } from '../dashboard/refund.dashboard.service'
 import { refundPayment, type RefundPaymentInput, type RefundPaymentResult } from '../dashboard/reembolsoEnVariosCobros.service'
 import { logAction } from '../dashboard/activity-log.service'
 import { aCentavos } from '../shared/repartoDescuento'
@@ -21,7 +21,7 @@ import { GiftCardError } from '../giftCards/giftCardErrors'
 import { sinSaldoAFavorPorque, type CobroParaDevolver, type DevolverCon } from '../tpv/terminalRefundTarget'
 import { prepararMediosDeSaldoAFavor, storeCreditAvailable } from './storeCreditTender'
 import { saldosAFavorDeReembolsos, type StoreCreditDelReembolso } from './saldoAbonado'
-import { rechazarSiLaTerminalEstaDevolviendo, VIGENCIA_MS } from './terminalRefundMarker'
+import { rechazarSiLaTerminalEstaDevolviendo } from './terminalRefundMarker'
 import { comoRechazoDeSaldo } from './rechazoDeSaldo'
 import { soloSaldoEfectivo } from './soloSaldoEfectivo'
 
@@ -162,26 +162,11 @@ async function reembolsoDelPos(
         input.venueId,
         input.parts ? { orderId: cobro.original.orderId } : { paymentId: input.paymentId },
         tx,
-        vioLasDevoluciones,
       )
-      // hz:801a9cf9:D2: otra persona acaba de devolver algo de la cuenta (el asistente a la tarjeta, el panel u otra caja) y esta app no dice
-      // si lo vio: la hoja pudo abrirse antes y daría el mismo dinero encima. Lo suyo propio sí lo vio.
-      const { orderId } = cobro.original
-      if (vioLasDevoluciones || !orderId) return
-      const recientes = await tx.payment.count({
-        where: {
-          venueId: input.venueId,
-          orderId,
-          type: 'REFUND',
-          createdAt: { gt: new Date(Date.now() - VIGENCIA_MS) },
-          OR: [{ processedById: null }, { processedById: { not: input.staffId } }],
-        },
-      })
-      if (recientes > 0)
-        throw new ConflictError(
-          'Otra persona acaba de devolver algo de esta venta. Revisa cuánto queda por devolver; si aún falta, inténtalo en 3 minutos.',
-          'STORE_CREDIT_RECENT_REFUND',
-        )
+      const { orderId, id } = cobro.original
+      // Repartida entra una vez por cobro: se mira en el primero, antes de escribir ninguno.
+      if (!vioLasDevoluciones && orderId && id === (input.parts?.[0]?.paymentId ?? input.paymentId))
+        await rechazarSiAcabaDeDevolverseEnTx(tx, input.venueId, orderId)
       return
     }
     // D1: un POS publicado que no sabe del interruptor (ANDROID/WINDOWS ≤ 95, iOS ≤ 41, o sin cabeceras) no ofrece saldo a favor ni

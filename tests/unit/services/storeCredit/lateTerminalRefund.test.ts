@@ -26,6 +26,7 @@ import {
   olvidarDevolucionEnTerminal,
 } from '@/services/storeCredit/terminalRefundMarker'
 import { centavosQueNoPasaronPorElBanco, duplicadoCents } from '@/services/exchanges/exchangeTerminalRefund'
+import { WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT, whereDevolucionConOrigen } from '@/services/exchanges/exchangeMarks'
 import { prismaMock } from '../../../__helpers__/setup'
 
 const VENUE = 'cmvixy2n100006kwa5fvmb7r7'
@@ -198,50 +199,38 @@ describe('con la marca viva, el saldo a favor de ese cobro se rechaza', () => {
     })
   })
 
-  // La terminal devolvió $200 y avisó; la otra caja sigue con la hoja de antes y no puede decir que la vio (apps publicadas).
-  it('🔴 cuando la terminal ya la registró, quien no dice qué devoluciones vio espera los 3 minutos; quien ya la vio pasa', async () => {
-    jest.useFakeTimers({ now: new Date('2026-12-27T12:00:00Z') })
-    try {
-      const paymentId = 'cobro-ya-registrado'
-      marcarDevolucionEnTerminal(paymentId, 'abc1')
-      await expect(issuePosRefund(pedir({ paymentId, vioLasDevoluciones: true }))).rejects.toMatchObject({ statusCode: 409 })
-      olvidarDevolucionEnTerminal(paymentId, 'abc1')
-
-      await expect(issuePosRefund(pedir({ paymentId }))).rejects.toMatchObject({ code: 'STORE_CREDIT_TERMINAL_REFUND_IN_PROGRESS' })
-      await expect(issuePosRefund(pedir({ paymentId, vioLasDevoluciones: true }))).resolves.toBeDefined()
-      expect(issueRefundMock.mock.calls.at(-1)![0]).not.toHaveProperty('vioLasDevoluciones')
-      jest.advanceTimersByTime(3 * 60_000)
-      await expect(issuePosRefund(pedir({ paymentId }))).resolves.toBeDefined()
-    } finally {
-      jest.useRealTimers()
-    }
-  })
-
-  // El dueño devolvió $100 a la tarjeta con el asistente; la cajera confirma los mismos $100 en una hoja que ya tenía abierta.
-  it('🔴 si OTRA persona devolvió algo de la cuenta hace menos de 3 minutos, quien no dice qué vio espera', async () => {
+  // Alguien (el dueño con el asistente, la terminal, otra caja) devolvió $100; una hoja abierta desde antes pide los mismos $100 a saldo.
+  it('🔴 si de esa compra salió dinero hace menos de 3 minutos, quien no dice qué vio espera: sea quien sea y también desde la cuenta de un Cambio', async () => {
     jest.useFakeTimers({ now: new Date('2026-12-27T12:00:00Z') })
     try {
       issueRefundMock.mockImplementation(async (input: IssueRefundInput) => {
-        await input.reglasBajoCandado?.(prismaMock as never, { original: { orderId: 'venta-1', tenderSystemKind: null } } as never)
+        await input.reglasBajoCandado?.(
+          prismaMock as never,
+          { original: { id: input.paymentId, orderId: 'venta-1', tenderSystemKind: null } } as never,
+        )
         return resultado
       })
+      prismaMock.exchangeCreditLink.findMany.mockResolvedValue([{ originPaymentId: 'raiz-1' }])
       prismaMock.payment.count.mockResolvedValue(1)
       const paymentId = 'cobro-de-liga'
       await expect(issuePosRefund(pedir({ paymentId }))).rejects.toMatchObject({ statusCode: 409, code: 'STORE_CREDIT_RECENT_REFUND' })
       expect(prismaMock.payment.count).toHaveBeenCalledWith({
         where: {
           venueId: VENUE,
-          orderId: 'venta-1',
           type: 'REFUND',
           createdAt: { gt: new Date('2026-12-27T11:57:00Z') },
-          OR: [{ processedById: null }, { processedById: { not: 'cajera-1' } }],
+          AND: [WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT, { OR: [{ orderId: 'venta-1' }, whereDevolucionConOrigen('raiz-1')] }],
         },
       })
+      prismaMock.payment.count.mockClear()
       await expect(issuePosRefund(pedir({ paymentId, vioLasDevoluciones: true }))).resolves.toBeDefined()
+      expect(prismaMock.payment.count).not.toHaveBeenCalled()
+      expect(issueRefundMock.mock.calls.at(-1)![0]).not.toHaveProperty('vioLasDevoluciones')
       prismaMock.payment.count.mockResolvedValue(0)
       await expect(issuePosRefund(pedir({ paymentId }))).resolves.toBeDefined()
     } finally {
       prismaMock.payment.count.mockReset()
+      prismaMock.exchangeCreditLink.findMany.mockReset()
       jest.useRealTimers()
     }
   })

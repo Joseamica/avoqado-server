@@ -10,7 +10,7 @@ import { getTransactionDetail, getTransactions } from '@/services/mobile/transac
 jest.mock('@/services/dashboard/refund.dashboard.service', () => ({
   listRefundsForPayment: jest.fn(),
   devueltoParaElDetalle: jest.fn(async () => new Map()),
-  devolucionesDeLaCuentaEnTx: jest.fn(async () => []),
+  devolucionesDeLaCompraEnTx: jest.fn(async () => []),
 }))
 jest.mock('@/services/exchanges/exchangeDetail', () => ({
   exchangeDetailFields: jest.fn(async () => ({ fields: {}, itemExtras: new Map() })),

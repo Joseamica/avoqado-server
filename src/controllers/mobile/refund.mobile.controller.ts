@@ -155,8 +155,8 @@ export const issueAssociatedRefund = async (req: Request, res: Response, next: N
       reglasBajoCandado: async (tx, cobro) => {
         if (!vistas || cobro.original.id !== (partes?.[0]?.paymentId ?? paymentId)) return
         const { orderId } = cobro.original
-        await exigirDevolucionesVistasEnTx(tx, { venueId, orderId, devolucionesDelFolioVistas: vistas })
-        await rechazarSiLaTerminalEstaDevolviendo(venueId, { orderId }, tx, true)
+        await exigirDevolucionesVistasEnTx(tx, { venueId, orderId, compra: true, devolucionesDelFolioVistas: vistas })
+        await rechazarSiLaTerminalEstaDevolviendo(venueId, { orderId }, tx)
       },
     })
 

@@ -93,8 +93,13 @@ export async function issueRefund(req: Request, res: Response, next: NextFunctio
         // Repartida entra una vez por cobro: la cuenta se mira en el primero, antes de escribir ninguno. Las mismas dos reglas del POS.
         if (vistasDelFolio && cobro.original.id === (partes?.[0]?.paymentId ?? paymentId)) {
           const { orderId } = cobro.original
-          await refundService.exigirDevolucionesVistasEnTx(tx, { venueId, orderId, devolucionesDelFolioVistas: vistasDelFolio })
-          await rechazarSiLaTerminalEstaDevolviendo(venueId, { orderId }, tx, true)
+          await refundService.exigirDevolucionesVistasEnTx(tx, {
+            venueId,
+            orderId,
+            compra: true,
+            devolucionesDelFolioVistas: vistasDelFolio,
+          })
+          await rechazarSiLaTerminalEstaDevolviendo(venueId, { orderId }, tx)
         }
         // Es la lista de ESTE cobro.
         if (devolucionesVistas && cobro.original.id === paymentId) refundService.devolucionesVistasEnElCobro(cobro, devolucionesVistas)

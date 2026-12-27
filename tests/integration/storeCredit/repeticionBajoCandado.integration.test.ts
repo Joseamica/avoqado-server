@@ -247,7 +247,7 @@ describe('I2: con destino saldo a favor, un rechazo de siempre sin prefijo sale 
     const s = await seed()
     await issuePosRefund(reembolso(s, { amount: 40000, reason: 'ACCIDENTAL_CHARGE', refundMethod: undefined, customerId: undefined }))
 
-    await expect(issuePosRefund(reembolso(s, { amount: 20000 }))).rejects.toMatchObject({
+    await expect(issuePosRefund(reembolso(s, { amount: 20000, vioLasDevoluciones: true }))).rejects.toMatchObject({
       statusCode: 400,
       code: 'STORE_CREDIT_REJECTED',
       message: 'No se puede devolver $200.00: de este cobro sólo quedan $100.00 por devolver.',

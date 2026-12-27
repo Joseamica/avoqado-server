@@ -13,7 +13,7 @@ import { NotFoundError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import { etiquetaDeFicha } from '../../utils/etiquetaDeCuenta'
 import { isCustomerAssignableSale, type CustomerAttributionActor } from '../shared/customerAttributionPolicy'
-import { devolucionesDeLaCuentaEnTx, devueltoParaElDetalle, listRefundsForPayment } from '../dashboard/refund.dashboard.service'
+import { devolucionesDeLaCompraEnTx, devueltoParaElDetalle, listRefundsForPayment } from '../dashboard/refund.dashboard.service'
 import { devolvibleDe, leerDevolvibleDeLaOrden } from '../fiscal/cobradoDeLaOrden'
 import { centavosDevueltosPorComponente, centavosYaDevueltos } from '../shared/devueltoDeUnCobro'
 import {
@@ -391,7 +391,7 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
   const saldo = esDevolucionASaldoAFavor(payment) ? (await saldosAFavorDeReembolsos(venueId, [payment.id])).get(payment.id) : undefined
 
   // Antes que lo demás de la devolución: si entra una mientras se arma el detalle, el POS no dice haber visto lo que no pinta.
-  const devolucionesDelFolio = payment.orderId ? await devolucionesDeLaCuentaEnTx(prisma, venueId, payment.orderId) : []
+  const devolucionesDelFolio = payment.orderId ? await devolucionesDeLaCompraEnTx(prisma, venueId, payment.orderId) : []
   const refunds = payment.status !== 'PENDING' && payment.status !== 'REFUNDED' ? await listRefundsForPayment(venueId, payment.id) : []
   // C2 A-R4: lo que cobró cada artículo, con el MISMO cargador que usa el escritor de devoluciones (la pantalla y el servidor no difieren).
   const cobrado = payment.orderId ? await leerDevolvibleDeLaOrden(prisma, payment.orderId, toCents(payment.amount)) : null

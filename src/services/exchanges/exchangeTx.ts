@@ -18,6 +18,7 @@ import {
   assertRefundableLines,
   assertPromotionLineFullQuantity,
   bloquearCobroParaReembolso,
+  rechazarSiAcabaDeDevolverseEnTx,
   reembolsoEnCaminoALaTarjeta,
 } from '../dashboard/refund.dashboard.service'
 import type { AbonarSaldoAFavor, RefundMoneySemantics } from '../dashboard/refund.dashboard.service'
@@ -212,6 +213,8 @@ export async function prepareExchangeInTx(
   }
   await puertasTrasLaLlaveEnTx(tx, { venueId, actorStaffId, originalOrderId }, body)
   if (!(await lockExistingOrderForPayment(tx, { venueId, orderId: originalOrderId }))) throw new NotFoundError('No se encontró la venta.')
+  // hz:801a9cf9:D2: ya con la venta bloqueada; el Cambio no dice qué devoluciones vio.
+  if (aSaldo) await rechazarSiAcabaDeDevolverseEnTx(tx, venueId, originalOrderId)
   const accountingAt = await exchangeAccountingAt(tx, venueId, [originalOrderId])
   const sale = await loadSaleForExchange(tx, venueId, originalOrderId)
   if (!sale.payments.some(p => p.id === body.originalPaymentId)) notReturnable('NOT_PAID')

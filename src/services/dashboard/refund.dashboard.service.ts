@@ -68,7 +68,13 @@ import {
   esCantidadNoNegativaEnCentavos,
   esCantidadPositivaEnCentavos,
 } from '../shared/devueltoDeUnCobro'
-import { EXCHANGE_REFUND_ROLE, type ExchangeRefundRole, whereDevolucionConOrigen } from '../exchanges/exchangeMarks'
+import {
+  EXCHANGE_REFUND_ROLE,
+  type ExchangeRefundRole,
+  raicesDeLosCambios,
+  WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT,
+  whereDevolucionConOrigen,
+} from '../exchanges/exchangeMarks'
 import { anotarRegresoDeArticulosEnTx, type Regreso } from '../inventory/reponerLoQueFalta'
 import { applyCustomerReturnPosting } from '../inventory/inventoryPosting.service'
 import { isExchangeCreditTenderKind } from '../exchanges/exchangePredicates'
@@ -473,13 +479,13 @@ export async function devolucionesDeLaCuentaEnTx(
   tx: Prisma.TransactionClient,
   venueId: string,
   orderId: string,
-  origen?: string,
+  origen?: string | string[],
 ): Promise<string[]> {
   const filas = await tx.payment.findMany({
     where: {
       venueId,
       type: PaymentType.REFUND,
-      ...(origen ? { OR: [{ orderId }, whereDevolucionConOrigen(origen)] } : { orderId }),
+      ...(origen ? { OR: [{ orderId }, ...[origen].flat().map(whereDevolucionConOrigen)] } : { orderId }),
     },
     select: { id: true },
     orderBy: { id: 'asc' },
@@ -491,7 +497,38 @@ export async function devolucionesDeLaCuentaEnTx(
 /** hz:801a9cf9:D2: las de la cuenta de este cobro, para que el panel se quede con ellas al abrir «Emitir reembolso» y las mande al confirmar. */
 export async function devolucionesDelFolioDelCobro(venueId: string, paymentId: string): Promise<string[]> {
   const cobro = await prisma.payment.findFirst({ where: { id: paymentId, venueId }, select: { orderId: true } })
-  return cobro?.orderId ? devolucionesDeLaCuentaEnTx(prisma, venueId, cobro.orderId) : []
+  return cobro?.orderId ? devolucionesDeLaCompraEnTx(prisma, venueId, cobro.orderId) : []
+}
+
+/** hz:801a9cf9:D2: las de la cuenta y, si hubo un Cambio, las que sacan su dinero desde la otra. Es lo que ven y mandan el POS y el panel. */
+export async function devolucionesDeLaCompraEnTx(tx: Prisma.TransactionClient, venueId: string, orderId: string): Promise<string[]> {
+  const raices = await raicesDeLosCambios(tx, venueId, orderId)
+  return devolucionesDeLaCuentaEnTx(tx, venueId, orderId, raices.length ? raices : undefined)
+}
+
+const RECIENTE_MS = 3 * 60_000
+
+/**
+ * hz:801a9cf9:D2: pasar a saldo a favor desde una app que no dice qué devoluciones vio (las publicadas, y todo Cambio) espera 3 minutos si
+ * de esa compra acaba de salir dinero: la hoja pudo abrirse antes y lo daría otra vez. No importa quién lo devolvió ni desde qué cuenta: quien
+ * confirma el envío de otra persona puede ser el mismo que ya lo rehízo. Se llama con la cuenta ya bloqueada y la llave ya reconocida.
+ */
+export async function rechazarSiAcabaDeDevolverseEnTx(tx: Prisma.TransactionClient, venueId: string, orderId: string): Promise<void> {
+  const raices = await raicesDeLosCambios(tx, venueId, orderId)
+  const recientes = await tx.payment.count({
+    where: {
+      venueId,
+      type: PaymentType.REFUND,
+      createdAt: { gt: new Date(Date.now() - RECIENTE_MS) },
+      // El gemelo del crédito de un Cambio no saca dinero: sólo lo pasa a la venta nueva.
+      AND: [WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT, { OR: [{ orderId }, ...raices.map(whereDevolucionConOrigen)] }],
+    },
+  })
+  if (recientes > 0)
+    throw new ConflictError(
+      'Acaba de registrarse otra devolución de esta compra. Revisa cuánto queda por devolver; si aún falta, inténtalo en 3 minutos.',
+      'STORE_CREDIT_RECENT_REFUND',
+    )
 }
 
 /**
@@ -500,9 +537,11 @@ export async function devolucionesDelFolioDelCobro(venueId: string, paymentId: s
  */
 export async function exigirDevolucionesVistasEnTx(
   tx: Prisma.TransactionClient,
-  p: { venueId: string; orderId: string; origen?: string; devolucionesDelFolioVistas: string[] },
+  p: { venueId: string; orderId: string; origen?: string; compra?: true; devolucionesDelFolioVistas: string[] },
 ): Promise<void> {
-  const actuales = await devolucionesDeLaCuentaEnTx(tx, p.venueId, p.orderId, p.origen)
+  const actuales = p.compra
+    ? await devolucionesDeLaCompraEnTx(tx, p.venueId, p.orderId)
+    : await devolucionesDeLaCuentaEnTx(tx, p.venueId, p.orderId, p.origen)
   const vistas = new Set(p.devolucionesDelFolioVistas)
   // Pasado el tope la lista viene cortada y una nueva podría quedar fuera: por importe no se adivina. Las otras hojas siguen como estaban.
   const cortada = p.origen !== undefined && actuales.length > TOPES_POR_ORDEN.movimientos
