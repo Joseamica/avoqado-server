@@ -120,8 +120,10 @@ it('los casos se leen y ninguno está apagado', () => {
 
 it('lo de antes sin prueba sólo baja, y su lista no se toca', () => {
   expect(createHash('sha256').update(JSON.stringify(deAntes)).digest('hex')).toBe(HUELLA_DE_ANTES)
-  expect(lesFalta(herramientas, casos, deAntes as Datos)).toEqual(LES_FALTA)
+  expect(enOrden(lesFalta(herramientas, casos, deAntes as Datos))).toEqual(enOrden(LES_FALTA))
 })
+/** Reordenar las opciones de un dato no es perder su prueba. */
+const enOrden = (datos: Record<string, string[]>) => Object.fromEntries(Object.entries(datos).map(([h, d]) => [h, [...d].sort()]))
 
 describe('la guardia misma', () => {
   const esquema = {
@@ -215,6 +217,7 @@ describe('la guardia misma', () => {
     const lista = { x: ['venueId', 'avisar=true'], yaNoExiste: ['venueId'] }
     expect(lesFalta(deHoy, {}, lista)).toEqual({})
     expect(lesFalta(deHoy, { x: ['venueId'] }, lista)).toEqual({ x: ['avisar=true'] })
+    expect(enOrden({ x: ['b', 'a'] })).toEqual(enOrden({ x: ['a', 'b'] }))
     // La misma cantidad de pruebas, cambiada una por otra, no es lo mismo.
     expect(lesFalta(deHoy, { x: ['avisar=true'] }, lista)).toEqual({ x: ['venueId'] })
     expect(loQueFalta(deHoy, { ...deHoy, z: ['nada'] }, {})).toEqual(['z · nada: está en un caso y la herramienta no lo tiene'])

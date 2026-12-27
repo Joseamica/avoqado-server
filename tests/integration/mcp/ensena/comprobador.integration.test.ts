@@ -225,7 +225,19 @@ describe('cae con lo que contesta al terminar', () => {
     const dicho = (deMas: Partial<Caso> = {}) => comprobar({ mensaje: [{ dice: 'Ana paga $1,250.50.', guarda: gana(ana) }], ...deMas })
     await expect(dicho()).rejects.toThrow('$1,250.50 no es de nada')
     await otraVez()
-    await dicho({ conocidos: [m.venueId, m.owner, 1250.5] })
+    // Un total que la base no guarda se declara como dinero; el número suelto puede ser de puntos o de piezas.
+    await expect(dicho({ conocidos: [m.venueId, m.owner, 1250.5] })).rejects.toThrow('$1,250.50 no es de nada')
+    await otraVez()
+    await dicho({ conocidos: [m.venueId, m.owner, '$1,250.50'] })
+  })
+  it('dinero que en realidad son puntos, o un $0.00 que nadie guardó', async () => {
+    for (const importe of ['$50.00', '$0.00']) {
+      vista = () => ({ message: `Ana paga ${importe}.` })
+      await expect(comprobar({ mensaje: [{ dice: `Ana paga ${importe}.`, guarda: gana(ana) }] })).rejects.toThrow(
+        `${importe} no es de nada`,
+      )
+      await otraVez()
+    }
   })
 })
 
