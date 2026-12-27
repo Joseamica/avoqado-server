@@ -7,7 +7,7 @@ import { registerReservationDepositTools } from '../../../src/mcp/tools/reservat
 
 /**
  * hz:39ee10e9:D5. La herramienta que escribe SIN pedir confirmación no tiene firma de dónde agarrarse: si se pierde la respuesta, el
- * asistente la vuelve a llamar igual. Si eso crea otra vez, va en `CREAN_SIN_CONFIRMAR` (catalog.ts) y se hace una sola; si no, va aquí
+ * asistente la vuelve a llamar igual. Si eso crea otra vez, va en `CREAN_SIN_CONFIRMAR` (catalog.ts), marca su recibo con `quedaHecho` y se hace una sola; si no, va aquí
  * abajo con su grupo. ¿Agregas una? Llámala dos veces con los mismos datos y mira cuántas quedan en la base.
  */
 const NO_DUPLICAN = {
@@ -92,18 +92,13 @@ it('toda herramienta que escribe sin confirmar dice qué pasa si se repite', () 
   expect(directas.sort()).toEqual(clasificadas.sort())
 })
 
-/** El `catch` vuelve texto el error y afuera ya no se sabe cuál fue: ahí mismo se dice si pudo quedar (hz:39ee10e9:D5, Codex r4 #1). */
-it('la que atrapa sus errores dice si no se sabe si quedó', () => {
-  const dir = join(__dirname, '../../../src/mcp/tools')
-  const fuente = readdirSync(dir)
+/** hz:39ee10e9:D5: si quedó lo dice la base, no el texto del error: el recibo se marca en la MISMA transacción que crea. */
+it('cada una marca su recibo, en un solo lugar y dentro de su transacción', () => {
+  const src = join(__dirname, '../../../src')
+  const fuente = (readdirSync(src, { recursive: true }) as string[])
     .filter(f => f.endsWith('.ts'))
-    .map(f => readFileSync(join(dir, f), 'utf8'))
+    .map(f => readFileSync(join(src, f), 'utf8'))
     .join('\n')
-  const deCada = [...CREAN_SIN_CONFIRMAR].map(nombre => {
-    const cuerpo = fuente.split(new RegExp(`\\n    '${nombre}',\\n|registerTool\\(\\n    '${nombre}',\\n`))[1]?.split('\n  )\n')[0]
-    expect(cuerpo).toBeTruthy()
-    return { nombre, atrapa: cuerpo!.split('catch (err)').length - 1, loDice: cuerpo!.split('siPudoQuedar(err)').length - 1 }
-  })
-  expect(deCada.filter(t => t.atrapa !== t.loDice)).toEqual([])
-  expect(deCada.filter(t => t.atrapa > 0)).toHaveLength(6)
+  const marcadas = [...fuente.matchAll(/await quedaHecho\(tx, '(\w+)'\)/g)].map(m => m[1])
+  expect(marcadas.sort()).toEqual([...CREAN_SIN_CONFIRMAR].sort())
 })

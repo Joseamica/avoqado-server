@@ -2,6 +2,7 @@ import { JournalEntrySource, JournalEntryStatus, JournalEntryType, Prisma } from
 
 import { BadRequestError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
+import { quedaHecho } from '@/utils/quedaHecho'
 import { isDeadlockError, isModelLockTimeoutError, isRetryableDbError } from '../../utils/serializableRetry'
 import { logAction } from '../dashboard/activity-log.service'
 import { isPeriodLocked } from './accountingPeriodLock.service'
@@ -275,6 +276,7 @@ export async function postJournalEntry(
             },
             select: { id: true },
           })
+          await quedaHecho(tx, 'add_journal_entry')
           return { id: created.id, isNew: true }
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15_000, maxWait: 5_000 },

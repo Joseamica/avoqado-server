@@ -14,6 +14,9 @@ jest.mock('../../../../src/utils/prismaClient', () => ({
     ledgerAccount: { findFirst: jest.fn() },
     journalEntry: { findUnique: jest.fn() },
     organization: { findUnique: jest.fn() },
+    $transaction(hacer: (tx: unknown) => unknown) {
+      return hacer(this)
+    },
   },
 }))
 jest.mock('../../../../src/services/fiscal/journalEntry.service', () => ({ postJournalEntry: jest.fn() }))

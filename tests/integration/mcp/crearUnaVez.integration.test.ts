@@ -16,9 +16,9 @@ import { registerDiscountTools } from '@/mcp/tools/discounts'
 import { registerInterVenueTransferTools } from '@/mcp/tools/interVenueTransfers'
 import { registerMenuTools } from '@/mcp/tools/menu'
 import { registerReservationTools } from '@/mcp/tools/reservations'
-import { getContext, runWithContext } from '@/observability/executionContext'
 import { seedBaseChart } from '@/services/fiscal/chartOfAccounts.service'
 import prisma from '@/utils/prismaClient'
+import { quedaHecho } from '@/utils/quedaHecho'
 import { conectarPorElCatalogo, masTarde } from '@tests/__helpers__/mcp-por-el-catalogo'
 
 jest.setTimeout(60000)
@@ -50,21 +50,7 @@ async function conectar(registrar: Array<(s: McpServer, scope: McpScope) => void
   } as unknown as McpScope
   const c = await conectarPorElCatalogo(s => registrar.forEach(r => r(s, scope)), scope, perfil)
   abiertos.push(c)
-  // Como en producción (`mcp-request-guard`): cada petición sabe si llegó a escribir.
-  return ((name, args) =>
-    runWithContext(
-      {
-        correlationId: randomUUID(),
-        source: 'http',
-        entrypoint: 'POST /mcp',
-        cancellation: { signal: new AbortController().signal, hasWritten: false, refused: false },
-      },
-      () => c.call(name, args),
-    )) as Llamar
-}
-/** La herramienta de mentira llegó a mandar algo a la base. */
-const escribio = () => {
-  getContext()!.cancellation!.hasWritten = true
+  return c.call as Llamar
 }
 
 let asistente: Llamar
@@ -261,33 +247,53 @@ describe.each(CASOS)('%s: pedirlo otra vez igual no crea otro', (name, sembrar) 
     expect({ quedaron: await cuantas(), hechas: r.filter(x => x.ok).length }).toEqual({ quedaron: 1, hechas: 1 })
   })
 
-  it('la conexión con la base se corta justo después de guardar: no se sabe, y no se hace otra vez (Codex r4 #1)', async () => {
+  /** Mete algo antes o después de cada transacción de la herramienta. La primera es la que aparta el recibo. */
+  const conTransaccion = async (envolver: (hacer: () => Promise<unknown>, vez: number) => Promise<unknown>, llamar: () => Promise<any>) => {
+    const deVerdad = prisma.$transaction.bind(prisma) as (...a: any[]) => Promise<unknown>
+    let vez = 0
+    const espia = jest.spyOn(prisma, '$transaction').mockImplementation(((...a: any[]) => envolver(() => deVerdad(...a), ++vez)) as never)
+    const r = await llamar().catch(() => ({ ok: false }))
+    espia.mockRestore()
+    return r
+  }
+  const falla = (code: string) => new Prisma.PrismaClientKnownRequestError('Se perdió la respuesta', { code, clientVersion: '6' })
+
+  it.each(['P1017', 'P2028'])('se guardó y la respuesta de la base se perdió (%s): dice que sí quedó y no hace otra', async code => {
     const { args, cuantas } = await sembrar()
-    const corte = new Prisma.PrismaClientKnownRequestError('Server has closed the connection.', { code: 'P1017', clientVersion: '6' })
-    const yGuardadoSeCorta = (hacer: (...a: any[]) => Promise<unknown>) =>
-      (async (...a: any[]) => {
-        const r = await hacer(...a)
-        if ((await cuantas()) > 0) throw corte
-        return r
-      }) as never
-    const espias = [
-      [prisma, '$transaction'],
-      [prisma.fixedAsset, 'create'],
-      [prisma.interVenueTransfer, 'create'],
-      [prisma.modifierGroup, 'create'],
-    ].map(([de, metodo]: any[]) => {
-      const deVerdad = de[metodo].bind(de)
-      return jest.spyOn(de, metodo).mockImplementation(yGuardadoSeCorta(deVerdad))
+    const yGuardadoSePierde = async (hacer: () => Promise<unknown>) => {
+      const r = await hacer()
+      if ((await cuantas()) > 0) throw falla(code)
+      return r
+    }
+    const primera = await conTransaccion(yGuardadoSePierde, () => asistente(name, args))
+    expect({ quedaron: await cuantas(), primera }).toMatchObject({
+      quedaron: 1,
+      primera: { ok: true, aviso: expect.stringMatching(/^Sí quedó guardado/) },
     })
-    const primera = await asistente(name, args).catch(() => null)
-    espias.forEach(e => e.mockRestore())
-    expect({ quedaron: await cuantas(), ok: primera?.ok ?? false }).toEqual({ quedaron: 1, ok: false })
-    await prisma.mcpConfirmationReceipt.updateMany({
-      where: { orgId, outcome: null },
-      data: { createdAt: new Date(Date.now() - 3 * 60_000) },
-    })
-    expect(await asistente(name, args)).toMatchObject({ ok: false, outcomeUnknown: true, lastSeenCreationId: expect.any(String) })
+    expect(await asistente(name, args)).toMatchObject({ ok: false, yaSeHizo: true, lastSeenCreationId: expect.any(String) })
     expect(await cuantas()).toBe(1)
+  })
+
+  it('la base lo deshizo: se puede pedir otra vez en ese momento, y queda uno', async () => {
+    const { args, cuantas } = await sembrar()
+    const seDeshace = async (hacer: () => Promise<unknown>, vez: number) => {
+      if (vez > 1) throw falla('P2028')
+      return hacer()
+    }
+    expect(await conTransaccion(seDeshace, () => asistente(name, args))).toMatchObject({ ok: false })
+    expect(await cuantas()).toBe(0)
+    expect(await asistente(name, args)).toMatchObject({ ok: true })
+    expect(await cuantas()).toBe(1)
+  })
+
+  it('si mientras tanto se canceló su recibo, no guarda nada: van juntos o no va ninguno', async () => {
+    const { args, cuantas } = await sembrar()
+    const antesSeCancela = async (hacer: () => Promise<unknown>) => {
+      await prisma.mcpConfirmationReceipt.deleteMany({ where: { orgId, outcome: null } })
+      return hacer()
+    }
+    expect(await conTransaccion(antesSeCancela, () => asistente(name, args))).toMatchObject({ ok: false })
+    expect(await cuantas()).toBe(0)
   })
 })
 
@@ -453,43 +459,33 @@ describe('cuándo sí se hace otra vez', () => {
   })
 })
 
-describe('cuando no se sabe si quedó', () => {
-  it('la base se cortó al guardar: lo dice las veces que haga falta y sólo corre si la persona revisó que no está', async () => {
-    const { hechas, registrar } = deMentira(vez => {
-      escribio()
-      return vez === 1 ? text({ ok: false, error: 'Invalid `prisma.product.create()` invocation: Connection reset' }) : text({ ok: true })
+describe('lo que quedó a medias lo decide la base', () => {
+  /** Guarda como las de verdad: marca su recibo dentro de su transacción. `antes` y `despues` son las pausas. */
+  const queGuarda = (antes: (vez: number) => Promise<unknown> = async () => {}, despues: typeof antes = async () => {}) => {
+    const guardadas: number[] = []
+    const { hechas, registrar } = deMentira(async vez => {
+      await prisma.$transaction(
+        async tx => {
+          await antes(vez)
+          await quedaHecho(tx, 'create_product')
+          await despues(vez)
+        },
+        { timeout: 20_000 },
+      )
+      guardadas.push(vez)
+      return text({ ok: true, vez })
     })
-    const llamar = await conectar([registrar])
-    const p = pedido()
-    await llamar('create_product', p)
-    // La respuesta que lo avisa también se puede perder: repetir otra vez no crea (Codex r1 #3).
-    const enDuda = {
-      ok: false,
-      outcomeUnknown: true,
-      lastSeenCreationId: expect.any(String),
-      error: expect.stringMatching(/no se sabe si .* quedó: búscalo primero/),
-    }
-    expect([await llamar('create_product', p), await llamar('create_product', p)]).toEqual([enDuda, enDuda])
-    expect(hechas).toHaveLength(1)
-    const { lastSeenCreationId } = await llamar('create_product', p)
-    expect(await llamar('create_product', { ...p, lastSeenCreationId })).toEqual({ ok: true })
-    expect(await llamar('create_product', { ...p, lastSeenCreationId })).toMatchObject({ yaSeHizo: true })
-    expect(hechas).toHaveLength(2)
-  })
+    return { hechas, registrar, guardadas }
+  }
+  const haceTresMinutos = () =>
+    prisma.mcpConfirmationReceipt.updateMany({ where: { orgId, outcome: null }, data: { createdAt: new Date(Date.now() - 3 * 60_000) } })
+  const compuerta = () => {
+    let abrir!: () => void
+    const abierta = new Promise<void>(r => (abrir = r))
+    return { abierta, abrir }
+  }
 
-  it('la base se cae ANTES de escribir: seguro no quedó, y pedirlo otra vez corre', async () => {
-    const { hechas, registrar } = deMentira(vez => {
-      if (vez === 1) throw new Error("Can't reach database server")
-      return text({ ok: true })
-    })
-    const llamar = await conectar([registrar])
-    const p = pedido()
-    await llamar('create_product', p).catch(() => null)
-    expect(await llamar('create_product', p)).toEqual({ ok: true })
-    expect(hechas).toHaveLength(2)
-  })
-
-  it('la primera sigue corriendo: pide esperar y no la repite; si el SERVIDOR murió a la mitad, que no se sabe', async () => {
+  it('sigue corriendo: pide esperar. El SERVIDOR murió a la mitad: a los 2 min se hace, una sola', async () => {
     const { hechas, registrar } = deMentira(() => text({ ok: true }))
     const llamar = await conectar([registrar])
     const p = pedido()
@@ -499,8 +495,91 @@ describe('cuando no se sabe si quedó', () => {
       data: { outcome: null, response: null },
     })
     expect(await llamar('create_product', p)).toMatchObject({ ok: false, error: expect.stringContaining('puede seguir en curso') })
-    expect(await masTarde(3, () => llamar('create_product', p))).toMatchObject({ outcomeUnknown: true })
     expect(hechas).toHaveLength(1)
+    await haceTresMinutos()
+    const dos = await Promise.all([llamar('create_product', p), llamar('create_product', p)])
+    expect(dos.filter(r => r.ok)).toHaveLength(1)
+    expect(hechas).toHaveLength(2)
+  })
+
+  it('estaba por terminar cuando la repiten: la espera y contesta que ya se hizo', async () => {
+    const [marcada, terminar] = [compuerta(), compuerta()]
+    const { registrar, guardadas } = queGuarda(haceTresMinutos, async () => {
+      marcada.abrir()
+      await terminar.abierta
+    })
+    const llamar = await conectar([registrar])
+    const p = pedido()
+    const lenta = llamar('create_product', p)
+    await marcada.abierta
+    const repetida = llamar('create_product', p)
+    await new Promise(r => setTimeout(r, 500))
+    terminar.abrir()
+    expect(await lenta).toEqual({ ok: true, vez: 1 })
+    expect(await repetida).toMatchObject({ ok: false, yaSeHizo: true })
+    expect(guardadas).toEqual([1])
+  })
+
+  it('la repiten antes de que guarde: la nueva se hace y la vieja, al llegar, no guarda', async () => {
+    const [corriendo, seguir] = [compuerta(), compuerta()]
+    const { registrar, guardadas } = queGuarda(async vez => {
+      if (vez > 1) return
+      await haceTresMinutos()
+      corriendo.abrir()
+      await seguir.abierta
+    })
+    const llamar = await conectar([registrar])
+    const p = pedido()
+    const vieja = llamar('create_product', p).catch(e => ({ ok: false, error: String(e) }))
+    await corriendo.abierta
+    expect(await llamar('create_product', p)).toEqual({ ok: true, vez: 2 })
+    seguir.abrir()
+    expect(await vieja).toMatchObject({ ok: false })
+    expect(guardadas).toEqual([2])
+  })
+
+  it('quería OTRO, se quedó a medias y lo repite sin el id: contesta el primero, no crea', async () => {
+    const { hechas, registrar } = deMentira(vez => text({ ok: true, vez }))
+    const llamar = await conectar([registrar])
+    const p = pedido()
+    await llamar('create_product', p)
+    const { lastSeenCreationId } = await llamar('create_product', p)
+    await llamar('create_product', { ...p, lastSeenCreationId })
+    await prisma.mcpConfirmationReceipt.updateMany({
+      where: { orgId, toolName: 'create_product', id: { not: lastSeenCreationId }, createdAt: { gte: new Date(Date.now() - 5_000) } },
+      data: { outcome: null, response: null, createdAt: new Date(Date.now() - 3 * 60_000) },
+    })
+    await prisma.mcpConfirmationReceipt.update({
+      where: { id: lastSeenCreationId },
+      data: { createdAt: new Date(Date.now() - 4 * 60_000) },
+    })
+    expect(await llamar('create_product', p)).toMatchObject({ yaSeHizo: true, ultimaRespuesta: { vez: 1 } })
+    expect(await llamar('create_product', { ...p, lastSeenCreationId })).toEqual({ ok: true, vez: 3 })
+    expect(hechas).toHaveLength(3)
+  })
+
+  it('un texto que parece falla no decide nada: si no guardó, se vuelve a pedir y corre', async () => {
+    const { hechas, registrar } = deMentira(vez =>
+      vez === 1 ? text({ ok: false, error: 'Invalid `prisma.product.create()` invocation: Connection reset' }) : text({ ok: true }),
+    )
+    const llamar = await conectar([registrar])
+    const p = pedido()
+    expect(await llamar('create_product', p)).toMatchObject({ ok: false })
+    expect(await llamar('create_product', p)).toEqual({ ok: true })
+    expect(hechas).toHaveLength(2)
+  })
+
+  it('la base no contesta ni para preguntarle: sale el error de la herramienta y luego se resuelve', async () => {
+    const { hechas, registrar } = deMentira(vez => text(vez === 1 ? { ok: false, error: 'No se pudo' } : { ok: true }))
+    const llamar = await conectar([registrar])
+    const p = pedido()
+    const espia = jest.spyOn(prisma.mcpConfirmationReceipt, 'deleteMany').mockRejectedValueOnce(new Error('sin conexión'))
+    expect(await llamar('create_product', p)).toMatchObject({ ok: false, error: 'No se pudo' })
+    espia.mockRestore()
+    expect(await llamar('create_product', p)).toMatchObject({ error: expect.stringContaining('puede seguir en curso') })
+    await haceTresMinutos()
+    expect(await llamar('create_product', p)).toEqual({ ok: true })
+    expect(hechas).toHaveLength(2)
   })
 })
 

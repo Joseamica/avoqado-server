@@ -5,7 +5,6 @@ import { cuentaPrevista } from '@/services/reservation/cuentaDeLaLlegada'
 import { enLaCitaAceptado } from '@/services/reservation/saldoEnLaCita'
 import { StaffRole } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
-import { siPudoQuedar } from '../instrument'
 import type { McpScope } from '../scope'
 import { hastaDecimales, sinRuido } from '../decimales'
 import { createGuard } from '../guard'
@@ -406,7 +405,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
             staffAwareAppointment = isStaffAware(settings)
           }
         } catch (err) {
-          return text({ ...reservationToolError(err), ...siPudoQuedar(err) })
+          return text(reservationToolError(err))
         }
       }
       const endsAt = new Date(start.getTime() + duration * 60_000)
@@ -454,7 +453,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
           },
         })
       } catch (err) {
-        return text({ ...reservationToolError(err), ...siPudoQuedar(err) })
+        return text(reservationToolError(err))
       }
     },
   )
@@ -2020,7 +2019,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
           },
         })
       } catch (err) {
-        return text({ ok: false, error: (err as Error).message, ...siPudoQuedar(err) })
+        return text({ ok: false, error: (err as Error).message })
       }
     },
   )

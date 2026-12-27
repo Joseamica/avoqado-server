@@ -27,6 +27,7 @@ import {
 } from '../../schemas/dashboard/menu.schema'
 import AppError, { NotFoundError, BadRequestError, ConflictError } from '../../errors/AppError'
 import { fitsRecipeCostColumnV1 } from './recipe-cost-calculator'
+import { quedaHecho } from '@/utils/quedaHecho'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { generateSlug } from '../../utils/slugify'
 import { areUnitsCompatible, quantityInUnit } from '../../utils/unitConversion'
@@ -1543,33 +1544,40 @@ export async function createModifierGroup(venueId: string, data: CreateModifierG
   )
   if (motivo) throw new BadRequestError(motivo)
 
-  const created = await prisma.modifierGroup.create({
-    data: {
-      venue: { connect: { id: venueId } },
-      name: data.name,
-      description: data.description ?? undefined,
-      required: data.required ?? false,
-      allowMultiple: data.allowMultiple ?? false,
-      allowRepeat: data.allowRepeat ?? false,
-      minSelections: data.minSelections ?? 0,
-      maxSelections: data.maxSelections ?? undefined,
-      displayOrder: data.displayOrder ?? 0,
-      active: data.active ?? true,
-      ...(data.modifiers && data.modifiers.length
-        ? {
-            modifiers: {
-              create: data.modifiers.map(m => ({
-                name: m.name,
-                price: m.price,
-                active: m.active ?? true,
-                sku: m.sku ?? null,
-              })),
-            },
-          }
-        : {}),
+  const created = await withDeadlockRetry(
+    async tx => {
+      const nuevo = await tx.modifierGroup.create({
+        data: {
+          venue: { connect: { id: venueId } },
+          name: data.name,
+          description: data.description ?? undefined,
+          required: data.required ?? false,
+          allowMultiple: data.allowMultiple ?? false,
+          allowRepeat: data.allowRepeat ?? false,
+          minSelections: data.minSelections ?? 0,
+          maxSelections: data.maxSelections ?? undefined,
+          displayOrder: data.displayOrder ?? 0,
+          active: data.active ?? true,
+          ...(data.modifiers && data.modifiers.length
+            ? {
+                modifiers: {
+                  create: data.modifiers.map(m => ({
+                    name: m.name,
+                    price: m.price,
+                    active: m.active ?? true,
+                    sku: m.sku ?? null,
+                  })),
+                },
+              }
+            : {}),
+        },
+        include: { modifiers: { orderBy: { id: 'asc' } } },
+      })
+      await quedaHecho(tx, 'create_modifier_group')
+      return nuevo
     },
-    include: { modifiers: { orderBy: { id: 'asc' } } },
-  })
+    { etiqueta: 'createModifierGroup' },
+  )
 
   logAction({
     staffId: getContext()?.userId,

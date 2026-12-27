@@ -8,6 +8,8 @@
 
 import { JournalEntrySource, JournalEntryType, Prisma } from '@prisma/client'
 
+import { quedaHecho } from '@/utils/quedaHecho'
+import { withDeadlockRetry } from '@/utils/serializableRetry'
 import prisma from '../../utils/prismaClient'
 import { BadRequestError, NotFoundError } from '../../errors/AppError'
 import { logAction } from '../dashboard/activity-log.service'
@@ -270,23 +272,30 @@ export async function registerFixedAsset(
   const scope = await resolveScopeOrNull(venueId)
   if (!scope) throw new BadRequestError('La sucursal no tiene RFC/emisor fiscal configurado.')
 
-  const asset = await prisma.fixedAsset.create({
-    data: {
-      organizationId: scope.organizationId,
-      rfc: scope.rfc,
-      venueId,
-      description: input.description.trim(),
-      assetType: input.assetType,
-      moiCents: Math.round(input.moiCents),
-      annualRate: new Prisma.Decimal(rate),
-      acquisitionDate: acq,
-      inServiceDate: inService,
-      salvageValueCents: Math.round(salvage),
-      inpcFactor: input.inpcFactor != null ? new Prisma.Decimal(input.inpcFactor) : null,
-      sourceExpenseId: input.sourceExpenseId ?? null,
-      createdById: actorStaffId,
+  const asset = await withDeadlockRetry(
+    async tx => {
+      const nuevo = await tx.fixedAsset.create({
+        data: {
+          organizationId: scope.organizationId,
+          rfc: scope.rfc,
+          venueId,
+          description: input.description.trim(),
+          assetType: input.assetType,
+          moiCents: Math.round(input.moiCents),
+          annualRate: new Prisma.Decimal(rate),
+          acquisitionDate: acq,
+          inServiceDate: inService,
+          salvageValueCents: Math.round(salvage),
+          inpcFactor: input.inpcFactor != null ? new Prisma.Decimal(input.inpcFactor) : null,
+          sourceExpenseId: input.sourceExpenseId ?? null,
+          createdById: actorStaffId,
+        },
+      })
+      await quedaHecho(tx, 'register_fixed_asset')
+      return nuevo
     },
-  })
+    { etiqueta: 'registerFixedAsset' },
+  )
 
   // Póliza de ALTA al libro (best-effort — no bloquea el registro si faltan cuentas).
   const alta = await postAcquisitionEntry(venueId, scope, asset, actorStaffId)

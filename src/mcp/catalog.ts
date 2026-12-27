@@ -661,7 +661,7 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
                 .string()
                 .optional()
                 .describe(
-                  'Sólo si contestó que ya se hizo (o que no se sabe) y la persona dijo que quiere OTRO igual (o revisó que no está): el lastSeenCreationId de esa respuesta.',
+                  'Sólo si contestó que ya se hizo y la persona dijo que quiere OTRO igual: el lastSeenCreationId de esa respuesta.',
                 ),
             }
           : config.inputSchema

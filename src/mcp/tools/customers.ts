@@ -1,8 +1,8 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import prisma from '@/utils/prismaClient'
+import { quedaHecho } from '@/utils/quedaHecho'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
-import { siPudoQuedar } from '../instrument'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { personSearchWhere } from '../personSearch'
@@ -277,12 +277,15 @@ export function registerCustomerTools(server: McpServer, scope: McpScope) {
       const newNotes = c.notes ? `${c.notes}\n${note}` : note // append — never overwrite existing context
       try {
         const updated = await withDeadlockRetry(
-          tx =>
-            tx.customer.update({
+          async tx => {
+            const ficha = await tx.customer.update({
               where: { id: c.id },
               data: { notes: newNotes },
               select: { firstName: true, lastName: true, notes: true },
-            }),
+            })
+            await quedaHecho(tx, 'add_customer_note')
+            return ficha
+          },
           { etiqueta: 'registerCustomerTools' },
         )
         await auditMcpWrite(scope, {
@@ -297,7 +300,7 @@ export function registerCustomerTools(server: McpServer, scope: McpScope) {
           customer: { name: `${updated.firstName ?? ''} ${updated.lastName ?? ''}`.trim() || null, notes: updated.notes },
         })
       } catch (err) {
-        return text({ ok: false, error: (err as Error).message, ...siPudoQuedar(err) })
+        return text({ ok: false, error: (err as Error).message })
       }
     },
   )

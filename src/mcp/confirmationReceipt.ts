@@ -16,12 +16,13 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'crypto'
 import cuid from 'cuid'
 import logger from '@/config/logger'
-import prisma from '@/utils/prismaClient'
 import { operationHash } from '@/utils/operationHash'
+import prisma from '@/utils/prismaClient'
+import { conRecibo } from '@/utils/quedaHecho'
 import { pendingCancellation, runWithoutCancellation } from '@/utils/requestCancellation'
 import { loFirmado } from './confirmation'
 import { looksInternal } from './errors'
-import { isUserFacingError, pudoEscribir } from './instrument'
+import { isUserFacingError } from './instrument'
 import { text } from './respond'
 import type { McpScope } from './scope'
 
@@ -131,16 +132,10 @@ export async function aplicarYAnotar(
 type Desenlace = 'ok' | 'error' | 'unsure' | 'threw'
 const desenlaceDe = (r: Resultado): Desenlace => (r.structuredContent?.status === 'success' ? 'ok' : enDuda(r) ? 'unsure' : 'error')
 
-async function aplicarYGuardar(
-  token: string,
-  tool: string,
-  aplicar: () => Promise<Resultado>,
-  siNoSeHizo?: () => Promise<unknown>,
-): Promise<Resultado> {
+async function aplicarYGuardar(token: string, tool: string, aplicar: () => Promise<Resultado>): Promise<Resultado> {
   // Lo que ya se aplicó nunca se vuelve un error por no poder guardar su recibo: se queda «en curso» y al repetir dirá «no se sabe».
   const guardar = async (outcome: Desenlace, resultado: Resultado | null) => {
     try {
-      if (siNoSeHizo && (outcome === 'error' || (outcome !== 'ok' && !pudoEscribir()))) return void (await siNoSeHizo())
       const response = resultado && cifrar(token, resultado)
       await runWithoutCancellation(() =>
         prisma.mcpConfirmationReceipt.update({
@@ -175,9 +170,9 @@ async function aplicarYGuardar(
  * quiere OTRO, como en las existencias y los canjes («¿Es otro?»). Sólo crea uno más quien trae `otroIgual`, el id de ese último, que nadie
  * conoce sin haber visto la pregunta; cualquier otro id es una repetición. Se decide y se aparta bajo un candado por pedido.
  *
- * Si no se hizo, no queda rastro y pedirlo otra vez corre: contestó que no, o la petición no alcanzó a escribir nada (lo dice la base, no el
- * texto del error). Si algo técnico falló ya escribiendo, no se sabe (`siPudoQuedar`), aunque la base lo haya deshecho. Si no se sabe, lo dice las veces que haga falta (esa respuesta también se puede perder, Codex r1 #3) y, cuando la persona
- * ya revisó que no está, se pide con ese mismo id.
+ * Si quedó lo dice la base, nunca el error (founder, 27-dic): el recibo se marca «hecho» en la misma transacción que crea (`quedaHecho`).
+ * Uno sin marca no guardó nada y se cancela borrándolo: si estaba por terminar, el borrado lo espera y ya lo encuentra hecho; si llega
+ * después, ya no encuentra su recibo y se deshace. Por eso repetir siempre es seguro y nunca hay que contestar «no se sabe».
  */
 export async function crearUnaVez(
   {
@@ -205,54 +200,82 @@ export async function crearUnaVez(
   const anterior = await runWithoutCancellation(() =>
     prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`mcp-crear:${changeHash}`}, 0))::text`
-      const ultimo = await tx.mcpConfirmationReceipt.findFirst({
-        where: { changeHash, createdAt: { gte: new Date(Date.now() - AVISO_MS) } },
-        orderBy: { createdAt: 'desc' },
-      })
-      if (ultimo && ultimo.id !== otroIgual) return ultimo
+      for (;;) {
+        const ultimo = await tx.mcpConfirmationReceipt.findFirst({
+          where: { changeHash, createdAt: { gte: new Date(Date.now() - AVISO_MS) } },
+          orderBy: { createdAt: 'desc' },
+        })
+        if (!ultimo || ultimo.id === otroIgual) break
+        if (ultimo.outcome || Date.now() - ultimo.createdAt.getTime() < EN_CURSO_MS) return ultimo
+        await tx.mcpConfirmationReceipt.deleteMany({ where: { id: ultimo.id, outcome: null } }) // se quedó a medias: manda el anterior
+      }
       await tx.mcpConfirmationReceipt.create({
         data: { id, tokenHash: huellaDe(tokenDe(id)), staffId: scope.staffId, orgId: scope.activeOrg, toolName: tool, changeHash },
       })
       return null
     }),
   )
-  if (!anterior)
-    return aplicarYGuardar(tokenDe(id), tool, aplicar, () =>
-      runWithoutCancellation(() => prisma.mcpConfirmationReceipt.deleteMany({ where: { id } })),
-    )
-
-  const suId = ofreceOtro ? { lastSeenCreationId: anterior.id } : {}
-  const comoPedirlo = ofreceOtro
-    ? 'llama otra vez con este lastSeenCreationId.'
-    : 'agrega un dato que lo distinga (el nombre, la descripción o una nota).'
-  if (anterior.outcome === 'ok') {
-    const guardada = anterior.response && descifrar(tokenDe(anterior.id), anterior.response)
-    return text({
-      ok: false,
-      needsInput: true,
-      yaSeHizo: true,
-      ...suId,
-      question:
-        `Esto mismo ya se hizo con el asistente (la última vez, hace ${haceCuanto(anterior.createdAt)}) y no se repitió. ` +
-        (guardada ? 'Lo que contestó esa última vez va en ultimaRespuesta. ' : 'El detalle de lo que contestó no se guardó: consúltalo. ') +
-        'Si lo pediste otra vez porque no llegó la respuesta, casi seguro es ése; si ya se habían pedido varios iguales, revisa cuál. ' +
-        `Si la persona quiere OTRO igual, pregúntale primero y ${comoPedirlo}`,
-      ...(guardada ? { ultimaRespuesta: datosDe(filtrar(guardada)) } : {}),
-    })
-  }
-  if (anterior.outcome === null && Date.now() - anterior.createdAt.getTime() < EN_CURSO_MS)
+  if (!anterior) return crearConRecibo(id, tokenDe(id), tool, aplicar)
+  if (!anterior.outcome)
     return text({
       ok: false,
       outcomeUnknown: true,
       error:
         'Esto mismo se acaba de pedir y todavía no hay una respuesta guardada: puede seguir en curso. Espera unos segundos y pídelo igual para ver cómo quedó: no se hace dos veces.',
     })
+  const guardada = anterior.response && descifrar(tokenDe(anterior.id), anterior.response)
   return text({
     ok: false,
-    outcomeUnknown: true,
-    ...suId,
-    error: `Esto mismo se pidió hace ${haceCuanto(anterior.createdAt)} y no se sabe si esa vez quedó: búscalo primero. Sólo si no está, ${comoPedirlo}`,
+    needsInput: true,
+    yaSeHizo: true,
+    ...(ofreceOtro ? { lastSeenCreationId: anterior.id } : {}),
+    question:
+      `Esto mismo ya se hizo con el asistente (la última vez, hace ${haceCuanto(anterior.createdAt)}) y no se repitió. ` +
+      (guardada ? 'Lo que contestó esa última vez va en ultimaRespuesta. ' : 'El detalle de lo que contestó no se guardó: consúltalo. ') +
+      'Si lo pediste otra vez porque no llegó la respuesta, casi seguro es ése; si ya se habían pedido varios iguales, revisa cuál. ' +
+      'Si la persona quiere OTRO igual, pregúntale primero y ' +
+      (ofreceOtro
+        ? 'llama otra vez con este lastSeenCreationId.'
+        : 'agrega un dato que lo distinga (el nombre, la descripción o una nota).'),
+    ...(guardada ? { ultimaRespuesta: datosDe(filtrar(guardada)) } : {}),
   })
+}
+
+async function crearConRecibo(id: string, token: string, tool: string, aplicar: () => Promise<Resultado>): Promise<Resultado> {
+  const recibos = prisma.mcpConfirmationReceipt
+  const conLaBase = async <T>(hacer: () => Promise<T>) =>
+    runWithoutCancellation(hacer).catch(err => {
+      // Sin la base no se cancela ni se guarda la respuesta: el recibo se queda como está y al repetir se resuelve.
+      logger.error('mcp.creation receipt not settled', { mcp: true, tool, error: (err as Error).message })
+      return null
+    })
+  let resultado: Resultado
+  let falla: unknown
+  try {
+    resultado = await conRecibo({ id, herramienta: tool }, aplicar)
+    falla = pendingCancellation()
+    if (!falla && resultado.structuredContent?.status === 'success') {
+      const response = cifrar(token, resultado)
+      const data = { outcome: 'ok', response: response && new Uint8Array(response) }
+      await conLaBase(() => recibos.updateMany({ where: { id }, data }))
+      return resultado
+    }
+  } catch (err) {
+    falla = err
+  }
+  const quedo = await conLaBase(async () => {
+    await recibos.deleteMany({ where: { id, outcome: null } })
+    return recibos.findUnique({ where: { id } })
+  })
+  if (quedo) {
+    logger.error('mcp.creation saved but its answer failed', { mcp: true, tool, error: String((falla as Error)?.message ?? falla) })
+    return text({
+      ok: true,
+      aviso: 'Sí quedó guardado, pero algo falló al terminar y el detalle no llegó. No lo pidas otra vez: consúltalo.',
+    })
+  }
+  if (falla) throw falla
+  return resultado!
 }
 
 /**

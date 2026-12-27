@@ -2,7 +2,6 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { rechazoPorMinimo } from '@/services/menus/minimoDelGrupo'
 import { z } from 'zod'
 import prisma from '@/utils/prismaClient'
-import { siPudoQuedar } from '../instrument'
 import type { McpScope } from '../scope'
 import { sinRuido } from '../decimales'
 import { createGuard } from '../guard'
@@ -692,13 +691,7 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
           },
         })
       } catch (err) {
-        // La base lo rechazó completo: no quedó, y con otro código (o ya liberado) se puede pedir igual (hz:39ee10e9:D5, Codex r3 #2).
-        if ((err as { code?: string }).code === 'P2002')
-          return text({
-            ok: false,
-            error: 'Ese código (sku) ya lo tiene otro artículo de este local: usa otro, o cámbiaselo a ése y vuelve a pedirlo.',
-          })
-        return text({ ok: false, error: (err as Error).message, ...siPudoQuedar(err) })
+        return text({ ok: false, error: (err as Error).message })
       }
     },
   )
@@ -797,7 +790,7 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
         })
         return text({ ok: true, modifierGroup: { id: group.id, name: group.name, options: options.length } })
       } catch (err) {
-        return text({ ok: false, error: (err as Error).message, ...siPudoQuedar(err) })
+        return text({ ok: false, error: (err as Error).message })
       }
     },
   )
