@@ -134,6 +134,12 @@ const desenlaceDe = (r: Resultado): Desenlace => (r.structuredContent?.status ==
 
 /** ¿Algo de esta petición llegó a escribir en la base? Lo anota el freno de lecturas en cada operación; sin él, se supone que sí. */
 const pudoEscribir = () => getContext()?.cancellation?.hasWritten ?? true
+/**
+ * Va en la respuesta del `catch` de una que crea sin confirmar: ahí todavía se sabe QUÉ error fue; afuera ya es texto. Un motivo escrito
+ * para la persona es un «no». Un error técnico cuando ya se mandó algo a la base no dice si alcanzó a guardarse: la conexión se pudo cortar
+ * justo al confirmar (hz:39ee10e9:D5, Codex r4 #1).
+ */
+export const siPudoQuedar = (err: unknown) => (isUserFacingError(err) || !pudoEscribir() ? {} : { outcomeUnknown: true })
 
 async function aplicarYGuardar(
   token: string,
@@ -175,12 +181,12 @@ async function aplicarYGuardar(
  * Lo que se crea SIN pedir confirmación se crea una vez (hz:39ee10e9:D5). No hay firma de dónde agarrarse: si se pierde la respuesta, el
  * asistente vuelve a llamar con los mismos datos. Se reconoce por quién lo pide, en qué herramienta y con TODOS sus datos, durante una hora.
  *
- * Manda lo ÚLTIMO que se creó con ese pedido: repetirlo no opina ni da por hecho que sea el mismo, contesta lo de aquella vez y pregunta si
+ * Manda lo ÚLTIMO que se creó con ese pedido: repetirlo no opina ni da por hecho que sea el mismo, contesta lo de esa vez y pregunta si
  * quiere OTRO, como en las existencias y los canjes («¿Es otro?»). Sólo crea uno más quien trae `otroIgual`, el id de ese último, que nadie
  * conoce sin haber visto la pregunta; cualquier otro id es una repetición. Se decide y se aparta bajo un candado por pedido.
  *
  * Si no se hizo, no queda rastro y pedirlo otra vez corre: contestó que no, o la petición no alcanzó a escribir nada (lo dice la base, no el
- * texto del error). Si no se sabe, lo dice las veces que haga falta (esa respuesta también se puede perder, Codex r1 #3) y, cuando la persona
+ * texto del error). Si algo técnico falló ya escribiendo, no se sabe (`siPudoQuedar`), aunque la base lo haya deshecho. Si no se sabe, lo dice las veces que haga falta (esa respuesta también se puede perder, Codex r1 #3) y, cuando la persona
  * ya revisó que no está, se pide con ese mismo id.
  */
 export async function crearUnaVez(
@@ -237,10 +243,11 @@ export async function crearUnaVez(
       yaSeHizo: true,
       ...suId,
       question:
-        `Esto mismo ya se hizo hace ${haceCuanto(anterior.createdAt)} con el asistente y no se repitió. ` +
-        (guardada ? 'Lo que contestó entonces va en primeraRespuesta. ' : 'El detalle de lo que contestó no se guardó: consúltalo. ') +
-        `Si lo pediste otra vez porque no llegó la respuesta, es ése. Si la persona quiere OTRO igual, pregúntale primero y ${comoPedirlo}`,
-      ...(guardada ? { primeraRespuesta: datosDe(filtrar(guardada)) } : {}),
+        `Esto mismo ya se hizo con el asistente (la última vez, hace ${haceCuanto(anterior.createdAt)}) y no se repitió. ` +
+        (guardada ? 'Lo que contestó esa última vez va en ultimaRespuesta. ' : 'El detalle de lo que contestó no se guardó: consúltalo. ') +
+        'Si lo pediste otra vez porque no llegó la respuesta, casi seguro es ése; si ya se habían pedido varios iguales, revisa cuál. ' +
+        `Si la persona quiere OTRO igual, pregúntale primero y ${comoPedirlo}`,
+      ...(guardada ? { ultimaRespuesta: datosDe(filtrar(guardada)) } : {}),
     })
   }
   if (anterior.outcome === null && Date.now() - anterior.createdAt.getTime() < EN_CURSO_MS)
@@ -254,16 +261,16 @@ export async function crearUnaVez(
     ok: false,
     outcomeUnknown: true,
     ...suId,
-    error: `Esto mismo se pidió hace ${haceCuanto(anterior.createdAt)} y no llegó a contestar. No se sabe si esa vez quedó: búscalo primero. Sólo si no está, ${comoPedirlo}`,
+    error: `Esto mismo se pidió hace ${haceCuanto(anterior.createdAt)} y no se sabe si esa vez quedó: búscalo primero. Sólo si no está, ${comoPedirlo}`,
   })
 }
 
 /**
  * Un dato vacío o un espacio de sobra no lo vuelve otro pedido, tampoco dentro de un renglón: al crear, estas herramientas los descartan
- * (Codex r1 #5, r2 #3, r3 #4). Si junta dos que sí eran distintos, sólo pregunta; al revés, duplicaría.
+ * (Codex r1 #5, r2 #3, r3 #4, r4 #2). Si junta dos que sí eran distintos, sólo pregunta; al revés, duplicaría.
  */
 function sinLoVacio(v: unknown): unknown {
-  if (typeof v === 'string') return v.trim()
+  if (typeof v === 'string') return v.trim().replace(/\s+/g, ' ')
   if (Array.isArray(v)) return v.map(sinLoVacio)
   if (!v || typeof v !== 'object') return v
   return Object.fromEntries(

@@ -2,6 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
+import { siPudoQuedar } from '../confirmationReceipt'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { personSearchWhere } from '../personSearch'
@@ -296,7 +297,7 @@ export function registerCustomerTools(server: McpServer, scope: McpScope) {
           customer: { name: `${updated.firstName ?? ''} ${updated.lastName ?? ''}`.trim() || null, notes: updated.notes },
         })
       } catch (err) {
-        return text({ ok: false, error: (err as Error).message })
+        return text({ ok: false, error: (err as Error).message, ...siPudoQuedar(err) })
       }
     },
   )

@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from 'fs'
+import { join } from 'path'
 import { CREAN_SIN_CONFIRMAR, TOOL_EFFECTS } from '../../../src/mcp/catalog'
 import type { McpScope } from '../../../src/mcp/scope'
 import { registerAllTools } from '../../../src/mcp/server'
@@ -88,4 +90,20 @@ it('toda herramienta que escribe sin confirmar dice qué pasa si se repite', () 
   // `create_discount` sólo pide confirmar el automático: el manual escribe directo.
   const clasificadas = [...CREAN_SIN_CONFIRMAR, ...Object.values(NO_DUPLICAN).flat()].filter(n => n !== 'create_discount')
   expect(directas.sort()).toEqual(clasificadas.sort())
+})
+
+/** El `catch` vuelve texto el error y afuera ya no se sabe cuál fue: ahí mismo se dice si pudo quedar (hz:39ee10e9:D5, Codex r4 #1). */
+it('la que atrapa sus errores dice si no se sabe si quedó', () => {
+  const dir = join(__dirname, '../../../src/mcp/tools')
+  const fuente = readdirSync(dir)
+    .filter(f => f.endsWith('.ts'))
+    .map(f => readFileSync(join(dir, f), 'utf8'))
+    .join('\n')
+  const deCada = [...CREAN_SIN_CONFIRMAR].map(nombre => {
+    const cuerpo = fuente.split(new RegExp(`\\n    '${nombre}',\\n|registerTool\\(\\n    '${nombre}',\\n`))[1]?.split('\n  )\n')[0]
+    expect(cuerpo).toBeTruthy()
+    return { nombre, atrapa: cuerpo!.split('catch (err)').length - 1, loDice: cuerpo!.split('siPudoQuedar(err)').length - 1 }
+  })
+  expect(deCada.filter(t => t.atrapa !== t.loDice)).toEqual([])
+  expect(deCada.filter(t => t.atrapa > 0)).toHaveLength(6)
 })

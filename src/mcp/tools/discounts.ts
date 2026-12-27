@@ -1,6 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import prisma from '@/utils/prismaClient'
+import { siPudoQuedar } from '../confirmationReceipt'
 import type { McpScope } from '../scope'
 import { hastaDecimales, sinRuido } from '../decimales'
 import { createGuard } from '../guard'
@@ -223,7 +224,7 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
         })
         return text({ ok: true, discount: { id: d.id, name: d.name, type: DISCOUNT_TYPE_MAP[type], value } })
       } catch (err) {
-        return text({ ok: false, error: (err as Error).message })
+        return text({ ok: false, error: (err as Error).message, ...siPudoQuedar(err) })
       }
     },
   )

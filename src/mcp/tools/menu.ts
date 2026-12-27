@@ -2,6 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { rechazoPorMinimo } from '@/services/menus/minimoDelGrupo'
 import { z } from 'zod'
 import prisma from '@/utils/prismaClient'
+import { siPudoQuedar } from '../confirmationReceipt'
 import type { McpScope } from '../scope'
 import { sinRuido } from '../decimales'
 import { createGuard } from '../guard'
@@ -697,7 +698,7 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
             ok: false,
             error: 'Ese código (sku) ya lo tiene otro artículo de este local: usa otro, o cámbiaselo a ése y vuelve a pedirlo.',
           })
-        return text({ ok: false, error: (err as Error).message })
+        return text({ ok: false, error: (err as Error).message, ...siPudoQuedar(err) })
       }
     },
   )
@@ -796,7 +797,7 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
         })
         return text({ ok: true, modifierGroup: { id: group.id, name: group.name, options: options.length } })
       } catch (err) {
-        return text({ ok: false, error: (err as Error).message })
+        return text({ ok: false, error: (err as Error).message, ...siPudoQuedar(err) })
       }
     },
   )

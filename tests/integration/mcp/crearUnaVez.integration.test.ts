@@ -4,6 +4,7 @@
  * se reconoce por quién lo pide y con qué datos.
  */
 import { randomUUID } from 'crypto'
+import { Prisma } from '@prisma/client'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import type { McpProfile } from '@/mcp/directory/catalog'
@@ -248,8 +249,8 @@ describe.each(CASOS)('%s: pedirlo otra vez igual no crea otro', (name, sembrar) 
         needsInput: true,
         yaSeHizo: true,
         lastSeenCreationId: expect.any(String),
-        question: expect.stringMatching(/ya se hizo hace menos de 1 min/),
-        primeraRespuesta: primera,
+        question: expect.stringMatching(/ya se hizo con el asistente .*hace menos de 1 min/),
+        ultimaRespuesta: primera,
       },
     })
   })
@@ -258,6 +259,35 @@ describe.each(CASOS)('%s: pedirlo otra vez igual no crea otro', (name, sembrar) 
     const { args, cuantas } = await sembrar()
     const r = await Promise.all([asistente(name, args), asistente(name, args)])
     expect({ quedaron: await cuantas(), hechas: r.filter(x => x.ok).length }).toEqual({ quedaron: 1, hechas: 1 })
+  })
+
+  it('la conexión con la base se corta justo después de guardar: no se sabe, y no se hace otra vez (Codex r4 #1)', async () => {
+    const { args, cuantas } = await sembrar()
+    const corte = new Prisma.PrismaClientKnownRequestError('Server has closed the connection.', { code: 'P1017', clientVersion: '6' })
+    const yGuardadoSeCorta = (hacer: (...a: any[]) => Promise<unknown>) =>
+      (async (...a: any[]) => {
+        const r = await hacer(...a)
+        if ((await cuantas()) > 0) throw corte
+        return r
+      }) as never
+    const espias = [
+      [prisma, '$transaction'],
+      [prisma.fixedAsset, 'create'],
+      [prisma.interVenueTransfer, 'create'],
+      [prisma.modifierGroup, 'create'],
+    ].map(([de, metodo]: any[]) => {
+      const deVerdad = de[metodo].bind(de)
+      return jest.spyOn(de, metodo).mockImplementation(yGuardadoSeCorta(deVerdad))
+    })
+    const primera = await asistente(name, args).catch(() => null)
+    espias.forEach(e => e.mockRestore())
+    expect({ quedaron: await cuantas(), ok: primera?.ok ?? false }).toEqual({ quedaron: 1, ok: false })
+    await prisma.mcpConfirmationReceipt.updateMany({
+      where: { orgId, outcome: null },
+      data: { createdAt: new Date(Date.now() - 3 * 60_000) },
+    })
+    expect(await asistente(name, args)).toMatchObject({ ok: false, outcomeUnknown: true, lastSeenCreationId: expect.any(String) })
+    expect(await cuantas()).toBe(1)
   })
 })
 
@@ -297,7 +327,7 @@ describe('cuándo sí se hace otra vez', () => {
     expect(await llamar('create_product', { ...p, lastSeenCreationId })).toEqual({ ok: true, vez: 2 })
     expect(await llamar('create_product', { ...p, lastSeenCreationId })).toMatchObject({
       yaSeHizo: true,
-      primeraRespuesta: { ok: true, vez: 2 },
+      ultimaRespuesta: { ok: true, vez: 2 },
     })
     expect(hechas).toEqual([p, p]) // la herramienta nunca ve ese campo
   })
@@ -313,10 +343,10 @@ describe('cuándo sí se hace otra vez', () => {
       where: { id: lastSeenCreationId },
       data: { createdAt: new Date(Date.now() - 61 * 60_000) },
     })
-    expect(await llamar('create_product', p)).toMatchObject({ yaSeHizo: true, primeraRespuesta: { vez: 2 } })
+    expect(await llamar('create_product', p)).toMatchObject({ yaSeHizo: true, ultimaRespuesta: { vez: 2 } })
     // Ni con el id del que ya no hay recibo (Codex r2 #1).
     await prisma.mcpConfirmationReceipt.delete({ where: { id: lastSeenCreationId } })
-    expect(await llamar('create_product', { ...p, lastSeenCreationId })).toMatchObject({ yaSeHizo: true, primeraRespuesta: { vez: 2 } })
+    expect(await llamar('create_product', { ...p, lastSeenCreationId })).toMatchObject({ yaSeHizo: true, ultimaRespuesta: { vez: 2 } })
     expect(hechas).toHaveLength(2)
   })
 
@@ -329,7 +359,7 @@ describe('cuándo sí se hace otra vez', () => {
     await llamar('create_product', { ...p, lastSeenCreationId })
     await prisma.mcpConfirmationReceipt.updateMany({ where: { orgId }, data: { createdAt: new Date(Date.now() - 61 * 60_000) } })
     await Promise.all([1, 2].map(() => llamar('create_product', { ...p, lastSeenCreationId })))
-    expect(await llamar('create_product', p)).toMatchObject({ yaSeHizo: true, primeraRespuesta: { vez: 3 } })
+    expect(await llamar('create_product', p)).toMatchObject({ yaSeHizo: true, ultimaRespuesta: { vez: 3 } })
     expect(hechas).toHaveLength(3)
   })
 
@@ -365,6 +395,15 @@ describe('cuándo sí se hace otra vez', () => {
     ])
       expect(await asistente('create_inter_venue_transfer', igual)).toMatchObject({ yaSeHizo: true })
     expect(await cuantas()).toBe(1)
+  })
+
+  it('un espacio de más entre palabras tampoco (Codex r4 #2)', async () => {
+    const { id } = await prisma.customer.create({ data: { venueId, firstName: unico('Ana'), lastName: 'Pérez' } })
+    const { firstName } = await prisma.customer.findUniqueOrThrow({ where: { id } })
+    const args = { venueId, search: `${firstName} Pérez`, note: 'Prefiere mensajes' }
+    expect(await asistente('add_customer_note', args)).toMatchObject({ ok: true })
+    expect(await asistente('add_customer_note', { ...args, search: `${firstName}  Pérez` })).toMatchObject({ yaSeHizo: true })
+    expect((await prisma.customer.findUniqueOrThrow({ where: { id } })).notes).toBe('Prefiere mensajes')
   })
 
   it.each(['Networking', 'P1234', 'Accesorios "Networking"', 'Monitores 24"'])(
@@ -428,7 +467,7 @@ describe('cuando no se sabe si quedó', () => {
       ok: false,
       outcomeUnknown: true,
       lastSeenCreationId: expect.any(String),
-      error: expect.stringMatching(/No se sabe si .* quedó: búscalo primero/),
+      error: expect.stringMatching(/no se sabe si .* quedó: búscalo primero/),
     }
     expect([await llamar('create_product', p), await llamar('create_product', p)]).toEqual([enDuda, enDuda])
     expect(hechas).toHaveLength(1)
@@ -487,7 +526,7 @@ describe('el MCP certificado', () => {
       needsInput: true,
       yaSeHizo: true,
       question: expect.stringContaining('un dato que lo distinga'),
-      primeraRespuesta: { ok: true, nombre: 'P' },
+      ultimaRespuesta: { ok: true, nombre: 'P' },
     })
     expect(hechas).toHaveLength(1)
   })
