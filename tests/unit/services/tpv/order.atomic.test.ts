@@ -228,7 +228,10 @@ describe('new atomic writers', () => {
     tx.serializedItem.findUnique.mockResolvedValue(null)
     await addSerializedItemToOrder('venue', 'order', { serialNumber: 'NEW', categoryId: 'category', price: 20 }, 1, 'staff')
     expect(serializedInventoryService.register).toHaveBeenCalledWith(expect.anything(), tx)
-    expect(serializedInventoryService.markAsSold).toHaveBeenCalledWith('venue', 'NEW', expect.any(String), tx, { staffId: 'staff' })
+    expect(serializedInventoryService.markAsSold).toHaveBeenCalledWith('venue', 'NEW', expect.any(String), tx, {
+      staffId: 'staff',
+      fichaId: expect.anything(),
+    })
   })
 })
 

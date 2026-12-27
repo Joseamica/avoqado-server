@@ -5354,7 +5354,7 @@ export async function addSerializedItemToOrder(
   // Verify module is enabled for this venue
   const isEnabled = await moduleService.isModuleEnabled(venueId, MODULE_CODES.SERIALIZED_INVENTORY)
   if (!isEnabled) {
-    throw new BadRequestError('Serialized inventory module is not enabled for this venue')
+    throw new BadRequestError('Módulo de inventario serializado no habilitado')
   }
 
   // Scan to check item status
@@ -5459,7 +5459,10 @@ export async function addSerializedItemToOrder(
 
       // Mark serialized item as sold (must use tx to reference the OrderItem created in this transaction)
       // Plan §1.5 — pass staffId so the custody precheck runs (OFF/WARN/ENFORCE per org).
-      await serializedInventoryService.markAsSold(venueId, input.serialNumber, orderItem.id, tx, { staffId })
+      await serializedInventoryService.markAsSold(venueId, input.serialNumber, orderItem.id, tx, {
+        staffId,
+        fichaId: serializedItemWithCategory!.id,
+      })
 
       // Calculate new totals
       const newSubtotal = Number(order.subtotal) + input.price
@@ -5547,7 +5550,7 @@ export async function sellSerializedItem(
   // Verify module is enabled for this venue
   const isEnabled = await moduleService.isModuleEnabled(venueId, MODULE_CODES.SERIALIZED_INVENTORY)
   if (!isEnabled) {
-    throw new BadRequestError('Serialized inventory module is not enabled for this venue')
+    throw new BadRequestError('Módulo de inventario serializado no habilitado')
   }
 
   // Scan to check item status

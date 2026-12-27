@@ -16,6 +16,7 @@ import { ConflictError } from '../../errors/AppError'
 import { SimCustodyError } from '../../lib/sim-custody-error-codes'
 import { buildCustodyDataForScanner } from './custodyAssignment.helper'
 import { parseDbDateRange } from '../../utils/datetime'
+import { mismoNombre } from '../../utils/mismoNombre'
 
 // ==========================================
 // SERIAL NORMALIZATION
@@ -154,7 +155,7 @@ export class SerializedInventoryService {
     // made them wrongly "not_registered" and unsellable. Match case-insensitively
     // so the scan always finds the SIM. (Asana 1215767957979215, 2026-06-16.)
     const item = await this.db.serializedItem.findFirst({
-      where: { venueId, serialNumber: { equals: serialNumber, mode: 'insensitive' } },
+      where: { venueId, serialNumber: mismoNombre(serialNumber) },
       include: { category: true },
     })
 
@@ -354,6 +355,8 @@ export class SerializedInventoryService {
       skipCustodyCheck?: boolean
       /** Override the sold timestamp (manual back-office sales backdate to the real sale day). */
       soldAt?: Date
+      /** Con `tx`: la ficha con la que se armó el renglón. Si hoy la serie cae en otra, nadie la revisó y no se vende. */
+      fichaId?: string
     },
   ): Promise<{ item: SerializedItem; deprecationWarning: string | null }> {
     serialNumber = normalizeSerial(serialNumber)
@@ -397,6 +400,8 @@ export class SerializedInventoryService {
     if (tx) {
       const { count } = await tx.serializedItem.updateMany({ where: { id: item.id, status: { not: 'DAMAGED' } }, data })
       if (!count) throw articuloDanado(item.serialNumber)
+      if (opts?.fichaId && opts.fichaId !== item.id)
+        throw new ConflictError(`«${item.serialNumber}» cambió mientras lo agregabas. Escanéalo otra vez.`)
       return { item: { ...item, ...data }, deprecationWarning }
     }
 
@@ -420,7 +425,7 @@ export class SerializedInventoryService {
     // lowercase serials so a sellable SIM is never blocked at the sell gate.
     const item =
       (await this.db.serializedItem.findFirst({
-        where: { venueId, serialNumber: { equals: serialNumber, mode: 'insensitive' } },
+        where: { venueId, serialNumber: mismoNombre(serialNumber) },
       })) ?? (await this.findOrgItem(venueId, serialNumber, this.db))
     if (!item) return { deprecationWarning: null }
     const deprecationWarning = await this.applyCustodyPrecheck(item, opts)
@@ -1017,7 +1022,7 @@ export class SerializedInventoryService {
         venueId: null,
         // Case-insensitive defense-in-depth (matches scan()/ensureSellable()):
         // tolerate legacy lowercase serials. (Asana 1215767957979215.)
-        serialNumber: { equals: serialNumber, mode: 'insensitive' },
+        serialNumber: mismoNombre(serialNumber),
       },
       include: { category: true },
     })
