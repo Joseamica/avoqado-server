@@ -1,4 +1,5 @@
 /** hz:39ee10e9:D9 · `downgrade_venue_to_free`: qué plan termina, cuándo y quién pierde el acceso, con la misma cuenta que hace el recorte. */
+import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
 import { registerSeatTools } from '@/mcp/tools/seats'
 import { executeSeatReconciliation } from '@/services/dashboard/seatReconciliation.service'
@@ -104,7 +105,7 @@ const invitar = () =>
       email: 'nueva@example.test',
       role: 'WAITER',
       status: 'PENDING',
-      token: `d9-${Date.now()}`,
+      token: `d9-${randomUUID()}`,
       expiresAt: new Date(Date.now() + 86_400_000),
       organizationId: mundo.m.orgId,
       venueId: mundo.m.venueId,

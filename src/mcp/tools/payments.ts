@@ -40,7 +40,7 @@ import {
   MENSAJE_VENTA_YA_COBRADA,
 } from '@/services/dashboard/manualPayment.service'
 import { FOLIO_CERRADO, textoDeCuentaAnulada } from '@/services/shared/cuentaCancelada'
-import { existenciasQueSalen } from '@/services/inventory/inventoryPosting.service'
+import { existenciasQueSalen, existenciasQueSalieron } from '@/services/inventory/inventoryPosting.service'
 import { nombreEnCocina } from '@/services/kds/nombreEnCocina'
 import { porQueNoSirve } from '@/services/giftCards/giftCardLookup.service'
 import { calculatePointsForAmount } from '@/services/dashboard/loyalty.dashboard.service'
@@ -87,6 +87,7 @@ import { nombreDeLaClienta } from '@/utils/nombreDeLaClienta'
 import { conNombreDelCobro, mesesEnElRecibo, nombreEnElRecibo } from '@/services/shared/nombreDelPago'
 import { getCashPaymentByKey } from '@/services/mobile/order.mobile.service'
 import { enLista } from '@/services/credits/coberturaDelSaldo'
+import { cantidadLegible } from './inventoryWaste'
 
 // Maps the tool's friendly reasons to the service's RefundReason values.
 const REFUND_REASON_MAP: Record<string, RefundReason> = {
@@ -227,17 +228,18 @@ async function loQueGanaHoy(venueId: string, { base, sinSello }: { base: number;
   if (!programa || base <= 0 || !(await venueHasFeatureAccess(venueId, 'LOYALTY_PROGRAM'))) return { puntos: 0, sello: false }
   return { puntos: programa.active ? await calculatePointsForAmount(venueId, base) : 0, sello: programa.stampsEnabled && !sinSello }
 }
-/** Cuántos productos se nombran en el mensaje; todos van en `preview.stock`. */
+/** Cuántos productos se nombran en el mensaje; todos van en `stock` (antes de confirmar, en `preview.stock`). */
 const MAX_EXISTENCIAS_EN_EL_MENSAJE = 5
+const nombradas = (todas: string[]) =>
+  enLista([
+    ...todas.slice(0, MAX_EXISTENCIAS_EN_EL_MENSAJE),
+    ...(todas.length > MAX_EXISTENCIAS_EN_EL_MENSAJE ? [`${todas.length - MAX_EXISTENCIAS_EN_EL_MENSAJE} más`] : []),
+  ])
 const cuantos = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`
 
 /** Cómo quedó la cuenta después del pago, de quién, y qué movió de verdad: lo que la vista previa sólo podía decir «hoy» (hz:39ee10e9:D9).
- * `ibanASalir`: justo antes de guardar, algo iba a salir de existencias. */
-async function comoQuedo(
-  venueId: string,
-  orderId: string,
-  { quien, esCuenta, ibanASalir }: { quien: (p: ConNombre) => string; esCuenta: boolean; ibanASalir: boolean },
-) {
+ * Todo se lee de lo guardado, así que repetir la confirmación contesta lo mismo. */
+async function comoQuedo(venueId: string, orderId: string, { quien, esCuenta }: { quien: (p: ConNombre) => string; esCuenta: boolean }) {
   const nombre = { select: { firstName: true, lastName: true } }
   const cuenta = await prisma.order.findFirstOrThrow({
     where: { id: orderId, venueId },
@@ -264,12 +266,17 @@ async function comoQuedo(
   })
   const paid = cuenta.paymentStatus === 'PAID'
   const de = beneficiarioDeLaVenta(cuenta.orderCustomers[0]?.customer, cuenta.customer)
-  const [puntos, sellos, vale, recomendada] = await Promise.all([
+  const [puntos, sellos, vale, salieron, conExistencias, recomendada] = await Promise.all([
     prisma.loyaltyTransaction.aggregate({ where: { orderId, type: 'EARN' }, _sum: { points: true } }),
     prisma.stampEvent.aggregate({ where: { venueId, orderId, type: 'EARN' }, _sum: { quantity: true } }),
     prisma.inventoryPosting.findUnique({
       where: { venueId_sourceKind_sourceId_effectKind: { venueId, sourceKind: 'ORDER', sourceId: orderId, effectKind: 'SALE' } },
-      select: { status: true },
+      select: { status: true, skipReason: true },
+    }),
+    existenciasQueSalieron(venueId, orderId),
+    // Productos que llevan o llevaron existencias: al apagarlas, su registro se queda.
+    prisma.orderItem.count({
+      where: { orderId, product: { OR: [{ inventory: { isNot: null } }, { recipe: { isNot: null } }] } },
     }),
     prisma.referral.findFirst({
       where: { qualifyingOrderId: orderId, venueId, status: { not: 'VOID' } },
@@ -290,7 +297,9 @@ async function comoQuedo(
   const sinActivar = sobres.filter(motivo => motivo === 'PENDING').length
   const noSirven = sobres.filter(motivo => motivo && motivo !== 'PENDING').length
   const pedido = cuenta.onlineOrder
+  const stock = salieron.map(s => (s.unidad ? `${cantidadLegible(s.cantidad, s.unidad)} de ${s.nombre}` : `${s.cantidad} ${s.nombre}`))
   return {
+    ...(stock.length ? { stock } : {}),
     account: { orderNumber: cuenta.orderNumber, paid, remaining: num(cuenta.remainingBalance) },
     message: [
       `Pago registrado. La ${esCuenta ? 'cuenta' : 'venta'} ${cuenta.orderNumber}${de ? ` de ${quien(de)}` : ''} ${paid ? 'quedó pagada' : cuenta.paymentStatus === 'REFUNDED' ? 'hoy está reembolsada' : `todavía debe ${formatoPesos(cuenta.remainingBalance)}`}.`,
@@ -320,8 +329,11 @@ async function comoQuedo(
         (ganado.length
           ? 'Lo demás que gane se acredita solo en unos minutos.'
           : 'Su visita y lo que gane se acreditan solos en unos minutos.'),
-      vale?.status === 'APPLIED' && 'Las existencias ya se descontaron.',
-      vale?.status === 'SKIPPED' && ibanASalir && 'No salió nada de existencias: esos productos cambiaron justo al guardar.',
+      stock.length > 0 && `Salieron de existencias ${nombradas(stock)}.`,
+      !stock.length &&
+        conExistencias > 0 &&
+        (vale?.status === 'APPLIED' || vale?.skipReason === 'NO_TRACKED_ITEMS') &&
+        'No salió nada de existencias.',
       vale?.status === 'PARTIAL_FAILED' && 'Algunas existencias no se pudieron descontar: el sistema lo vuelve a intentar solo.',
       (vale?.status === 'PENDING' || vale?.status === 'APPLYING') && 'Las existencias se descuentan solas en unos minutos.',
       paid &&
@@ -1742,7 +1754,8 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
     }) => {
       guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       guard.requirePermission('payment:create-manual', venueId) // write gate — same permission as the dashboard endpoint
-      // Si su ficha se juntó con otra, la que quedó: ahí la guarda la base, y ésa es la que se enseña.
+      // Si su ficha se juntó con otra, la que quedó: ahí la guarda la base, y ésa es la que se enseña. Al servicio le va la pedida: con ella
+      // reconoce que ya lo guardó, aunque las fichas se junten después.
       const customerId = await idVigente(venueId, pedida)
 
       if (!idempotencyKey)
@@ -1821,12 +1834,12 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         ? cuentaConEstePago(cuenta, { amount, tipAmount: tipAmount ?? 0 })
         : {}
 
-      // Lo que saldría de existencias, con la regla del vale. También al confirmar: si ya es otra cosa, se vuelve a enseñar.
-      const salen = orderId && conEste?.isFullyPaid ? comoSalen(await existenciasQueSalen(venueId, orderId)) : []
       // Con la llave ya usada el servicio contesta lo que hizo: que después cambie la clienta no lo vuelve «ya cambió».
       const yaSeHizo =
         confirm &&
         (await prisma.payment.findUnique({ where: { venueId_idempotencyKey: { venueId, idempotencyKey } }, select: { id: true } }))
+      // Lo que saldría de existencias, con la regla del vale. También al confirmar: si ya es otra cosa, se vuelve a enseñar.
+      const salen = !yaSeHizo && orderId && conEste?.isFullyPaid ? comoSalen(await existenciasQueSalen(venueId, orderId)) : []
       if (!yaSeHizo) {
         // Con la recomendación que se cumpliría: capturada después de la vista previa, premiaría a alguien sin haberlo dicho.
         const cumple = (conEste?.isFullyPaid && recomendado?.id) || null
@@ -1963,11 +1976,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             gana.puntos
               ? `${titularDice} gana puntos: hoy serían al menos ${gana.puntos}${gana.sello ? ', y puede ganar un sello' : ''}.`
               : gana.sello && `${titularDice} puede ganar un sello.`,
-            salen.length &&
-              `Salen de existencias ${enLista([
-                ...salen.slice(0, MAX_EXISTENCIAS_EN_EL_MENSAJE),
-                ...(salen.length > MAX_EXISTENCIAS_EN_EL_MENSAJE ? [`${salen.length - MAX_EXISTENCIAS_EN_EL_MENSAJE} más`] : []),
-              ])}.`,
+            salen.length && `Salen de existencias ${nombradas(salen)}.`,
           ]
             .filter(Boolean)
             .join(' '),
@@ -1983,7 +1992,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           method: MANUAL_METHOD_MAP[method],
           source: MANUAL_SOURCE_MAP[src],
           ...(orderId ? { orderId } : {}),
-          ...(customerId ? { customerId } : {}),
+          ...(pedida ? { customerId: pedida } : {}),
           ...(waiterId ? { waiterId } : {}),
           ...(externalSource ? { externalSource } : {}),
           ...(reason ? { reason } : {}),
@@ -2013,7 +2022,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           },
           // El pago ya quedó: que falle esta lectura no lo vuelve un error.
           ...(payment.orderId &&
-            (await comoQuedo(venueId, payment.orderId, { quien, esCuenta: !!orderId, ibanASalir: salen.length > 0 }).catch(err => {
+            (await comoQuedo(venueId, payment.orderId, { quien, esCuenta: !!orderId }).catch(err => {
               logger.warn('[MCP] El pago manual quedó y no se pudo leer su cuenta', {
                 venueId,
                 orderId: payment.orderId,

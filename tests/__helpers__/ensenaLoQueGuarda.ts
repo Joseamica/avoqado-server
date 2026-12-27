@@ -36,7 +36,7 @@ export interface Caso {
    * pago). Como función, recibe lo que se guardó: para repetir un dato que nace al guardarse (un folio).
    */
   contesta: Fila | ((guardado: Cambio[]) => Fila)
-  /** Lo que ya se conocía antes de pedir (quien pide, la sucursal), y los totales que se dicen y la base no guarda. */
+  /** Lo que ya se conocía antes de pedir (quien pide, la sucursal), y los totales que se dicen y la base no guarda, tal como se leen («$1,250.50»). */
   conocidos: unknown[]
   /**
    * Lo que se guarda y no se enseña, y por qué. 'Tabla': una fila nueva de la que ninguna frase habla. 'Tabla.columna': una columna de una
@@ -113,6 +113,21 @@ const hojas = (dato: unknown, camino = ''): Array<[string, unknown]> =>
 const enPesos = (camino: string, n: number) => Math.abs(/cents$/i.test(camino) ? n / 100 : n)
 /** Los números de un dato, también los de adentro. */
 const numerosDe = (dato: unknown) => hojas(dato).flatMap(([k, v]) => (typeof v === 'number' && v ? [enPesos(k, v)] : []))
+const decimales = new Set(
+  Prisma.dmmf.datamodel.models.flatMap(m =>
+    m.fields.filter(f => f.type === 'Decimal').map(f => `${m.dbName ?? m.name}.${f.dbName ?? f.name}`),
+  ),
+)
+/** El dinero de una fila, en pesos: 50 puntos, 50 piezas o un 50 % no respaldan un «$50.00» (Codex r5 del código #14). */
+const dineroDe = (tabla: string, fila: Fila | null | undefined, tipo = fila?.type) =>
+  Object.entries(fila ?? {}).flatMap(([k, v]) => {
+    const esDinero =
+      /cents$/i.test(k) ||
+      (decimales.has(`${tabla}.${k}`) &&
+        !/quantity|stock|percent|rate|weight|units/i.test(k) &&
+        !(k === 'value' && /PERCENT/.test(String(tipo))))
+    return typeof v === 'number' && esDinero ? [enPesos(k, v)] : []
+  })
 /** De qué tabla dice ser un id, por su nombre: `payment.id`, `payments.0.id` y `paymentId` son de `Payment`. */
 const tablaQueDice = (camino: string) =>
   (/(\w+?)s?\.\d+\.id$/.exec(camino) ?? /(\w+)\.id$/.exec(camino) ?? /(\w+)Id$/.exec(camino))?.[1].toLowerCase()
@@ -238,13 +253,21 @@ export async function comprobarQueEnsena(c: Conexion, herramienta: string, caso:
   }
   exigir(!callado.length, `Se guardó y no se enseñó:\n${callado.join('\n')}`)
 
-  // Un importe que se dice, antes o al terminar, existe en lo que se guardó.
+  // Un importe que se dice, antes o al terminar, es dinero que se guardó, o un total que el caso declara tal como se lee («$1,250.50»).
+  const pesos = new Set([
+    // Sólo lo que cambió: un saldo que ya estaba ahí y nadie tocó no es de lo que se habla.
+    ...cambios.flatMap(x => [x.antes, x.despues].flatMap(f => dineroDe(x.tabla, f, x.fila.type))),
+    ...caso.mensaje.flatMap(p => {
+      if ('sigueIgual' in p) return dineroDe(p.sigueIgual.tabla, p.sigueIgual.es)
+      return 'guarda' in p ? enLista(p.guarda).flatMap(e => [e.es, e.de, e.a].flatMap(f => dineroDe(e.tabla, f))) : []
+    }),
+  ])
   const numeros = new Set([...cambios.flatMap(x => [x.fila, x.antes]), caso.conocidos, caso.mensaje].flatMap(numerosDe))
   const enLaBase = (n: number) => numeros.has(n)
   for (const frase of [...caso.mensaje.map(p => p.dice), String(resultado.message ?? resultado.mensaje ?? '')])
     for (const [importe] of frase.matchAll(/\$[\d,]+(\.\d+)?/g)) {
       const n = Number(importe.replace(/[$,]/g, ''))
-      exigir(!n || enLaBase(n), `«${frase}»: ${importe} no es de nada que se haya guardado.`)
+      exigir(pesos.has(n) || caso.conocidos.includes(importe), `«${frase}»: ${importe} no es de nada que se haya guardado.`)
     }
   const contesta = typeof caso.contesta === 'function' ? caso.contesta(cambios) : caso.contesta
   // Que un id ya se conozca no dice que sea el de esto: tiene que ser de la tabla que dice su nombre y el único de ella del que se habló.
