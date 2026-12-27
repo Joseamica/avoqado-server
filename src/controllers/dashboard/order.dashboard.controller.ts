@@ -2,6 +2,7 @@ import { NextFunction, Request, Response } from 'express'
 import { customerAttributionActor } from '../../middlewares/customerAttribution.middleware'
 import * as orderDashboardService from '../../services/dashboard/order.dashboard.service'
 import { encodeExport, sendExport, parseColumnsParam, parseFormatParam, getRowCapForFormat } from '../../services/dashboard/export.helpers'
+import { construirWhereKeyset } from '../../services/exports/exportadores/comun'
 import { ORDENES_COLUMNAS } from '../../services/exports/exportadores/ordenes.exportador'
 import { decidirCarril, MENSAJE_GET_VIEJO_GRANDE } from '../../services/exports/exportPolicy'
 import logger from '../../config/logger'
@@ -74,7 +75,13 @@ export async function getOrdersData(req: Request<{ venueId: string }>, res: Resp
     // «Nueva factura»: el estado de la factura de cada venta sólo con el tope de 100 por página (nunca en el listado legado), y sólo
     // para quien puede ver facturas en un negocio con facturación: la ruta pide `orders:read`, no `cfdi:view` (Codex código r1 #3).
     const conFactura = boundedResponse && q.conFactura === '1' && (await puedeVerFacturas(req, venueId))
-    const ordersData = await orderDashboardService.getOrders(venueId, page, pageSize, filtrosDeLaLista(q), { conFactura })
+    // `<fecha ISO>_<id>`: el `nextCursor` de la página anterior (la ruta ya comprobó su forma).
+    const [, createdAt, id] = str(q.despuesDe)?.match(/^([^_]+)_(.+)$/) ?? []
+    const despuesDe = id ? construirWhereKeyset({ createdAt, id }) : undefined
+    const ordersData = await orderDashboardService.getOrders(venueId, page, pageSize, filtrosDeLaLista(q), {
+      conFactura,
+      ...((q.orden === 'creacion' || despuesDe) && { porCreacion: true, despuesDe }),
+    })
 
     res.status(200).json({
       ...ordersData,
