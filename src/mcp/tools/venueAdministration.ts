@@ -1,6 +1,8 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { VenueStatus } from '@prisma/client'
 import { z } from 'zod'
 import { ConflictError } from '@/errors/AppError'
+import { NON_OPERATIONAL_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import {
   updateVenueProfileBody,
   updateVenueOrganizationBody,
@@ -14,6 +16,8 @@ import {
   updateVenueOwner,
   updateVenueStatus,
 } from '@/services/superadmin/venueAdministration.service'
+import { CON_ALGO_EN_STRIPE } from '@/services/billing/cobroDeSucursalSuspendida'
+import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { auditMcpWrite } from '../audit'
@@ -45,6 +49,18 @@ const labels: Record<string, string> = {
   firstName: 'Nombre',
   lastName: 'Apellidos',
   status: 'Estado del negocio',
+}
+
+/** Como los nombra el SUPERADMIN. */
+const ESTADO: Record<VenueStatus, string> = {
+  LIVE_DEMO: 'Demo público',
+  TRIAL: 'En prueba',
+  ONBOARDING: 'En alta',
+  PENDING_ACTIVATION: 'Esperando activación',
+  ACTIVE: 'Activa',
+  SUSPENDED: 'Pausada',
+  ADMIN_SUSPENDED: 'Suspendida por Avoqado',
+  CLOSED: 'Cerrada',
 }
 
 function previewChanges(current: object, changes: object) {
@@ -165,8 +181,43 @@ export function registerVenueAdministrationTools(server: McpServer, scope: McpSc
       const current = await read(venueId, true)
       const input = updateVenueStatusBody.parse(body)
       checkVersion(current.venue, input.expectedUpdatedAt)
-      const preview = previewChanges(current.venue, { status: input.status })
-      if (!confirm) return text({ ok: false, requiresConfirmation: true, preview, reason: input.reason ?? null })
+      const { venue } = current
+      const [deja, vuelve] = [input.status, venue.status].map(s => NON_OPERATIONAL_VENUE_STATUSES.includes(s))
+      if (!confirm) {
+        // Lo que el servicio rechazaría no se ofrece.
+        if (!current.allowedStatusTransitions.includes(input.status))
+          return text({ ok: false, error: `${venue.name} está «${ESTADO[venue.status]}»: no puede pasar a «${ESTADO[input.status]}».` })
+        if (deja && !input.reason)
+          return text({ ok: false, needsInput: true, field: 'reason', error: 'Escribe el motivo de la suspensión o cierre.' })
+        const conCobro = (deja || vuelve) && (await prisma.venue.count({ where: { id: venueId, ...CON_ALGO_EN_STRIPE } })) > 0
+        const activa = input.status === VenueStatus.ACTIVE
+        return text({
+          ok: false,
+          requiresConfirmation: true,
+          preview: previewChanges(venue, { status: input.status }),
+          reason: input.reason ?? null,
+          message: [
+            `${venue.name} pasa de «${ESTADO[venue.status]}» a «${ESTADO[input.status]}».`,
+            ...(deja
+              ? [
+                  'Deja de operar: su personal ya no puede entrar, y una terminal o tablet que ya estaba abierta puede tardar en dejar de cobrar.',
+                  `Motivo: «${input.reason}».`,
+                ]
+              : []),
+            ...(vuelve ? ['Vuelve a operar: su personal ya puede entrar.'] : []),
+            ...(activa && venue.suspensionReason ? [`Se borra el motivo que tenía: «${venue.suspensionReason}».`] : []),
+            ...(activa && venue.kycStatus !== 'VERIFIED' ? ['Sus documentos siguen sin aprobarse.'] : []),
+            ...(conCobro
+              ? [
+                  deja
+                    ? 'Si paga un plan, su renovación se detiene y lo que ya pagó se respeta.'
+                    : 'Si pagaba un plan, su renovación sigue mientras no se haya vencido lo que ya pagó; si ya venció, lo tiene que contratar otra vez.',
+                ]
+              : []),
+          ].join(' '),
+          instruction: 'Muéstrale este mensaje a la persona y espera su «sí».',
+        })
+      }
       const result = await updateVenueStatus(venueId, input, scope.staffId)
       await auditMcpWrite(scope, {
         venueId,
@@ -175,7 +226,7 @@ export function registerVenueAdministrationTools(server: McpServer, scope: McpSc
         entityId: venueId,
         data: { status: input.status, reason: input.reason ?? null },
       })
-      return text(result)
+      return text({ ...result, message: `${venue.name} quedó «${ESTADO[input.status]}».` })
     },
   )
 }

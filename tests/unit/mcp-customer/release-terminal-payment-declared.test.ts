@@ -35,7 +35,8 @@ jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
     terminalPaymentRequest: { findFirst: (...a: unknown[]) => mockFindFirst(...(a as [])) },
-    terminal: { findMany: jest.fn(), findFirst: jest.fn() },
+    terminal: { findMany: jest.fn(), findFirst: jest.fn(async () => ({ name: 'Caja 1' })) },
+    order: { findFirst: jest.fn(async () => ({ orderNumber: 'A-1023' })) },
   },
 }))
 
@@ -225,8 +226,8 @@ describe('release_terminal_payment — slotOnly de soporte (A6 · S6)', () => {
     const out = parse(await callSa({ venueId: 'v1', requestId: 'req-1', slotOnly: true, reason: MOTIVO }))
     expect(out.requiresConfirmation).toBe(true)
     expect(out.amount).toBe(74.75)
-    expect(out.message).toMatch(/TERMINAL/)
-    expect(out.message).toMatch(/venta sigue/i)
+    expect(out.message).toContain('Se SUELTA la terminal «Caja 1»')
+    expect(out.message).toContain('la cuenta A-1023 no se puede volver a cobrar hasta saber qué pasó')
     expect(mockRelease).not.toHaveBeenCalled()
   })
 
