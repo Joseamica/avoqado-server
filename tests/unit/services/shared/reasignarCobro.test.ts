@@ -52,7 +52,6 @@ const cobro = (over: Partial<CobroFoto> = {}): CobroFoto => ({
   shiftId: 'shift-1',
   createdAt: new Date('2026-09-02T19:40:19Z'),
   tenderSystemKind: null,
-  esDeUnCambio: false,
   ...over,
 })
 
@@ -213,11 +212,13 @@ describe('validarReasignacion — cuándo un cobro puede moverse', () => {
       )
     })
 
-    // hz:801a9cf9:D2: la tarjeta o el efectivo que dio el crédito sostiene la venta nueva; en otra cuenta, sus devoluciones dejarían de verse.
-    it('🔴 rechaza un cobro que ya es dinero de un cambio de producto, aunque sea tarjeta o efectivo', () => {
-      expect(motivosDe(validarReasignacion(caso, cobro({ esDeUnCambio: true }), vecina(), cancelada()))).toEqual([
-        expect.stringContaining('es parte de un cambio de producto'),
-      ])
+    // hz:801a9cf9:D2: lo devuelto se queda en su cuenta; sin él, el reembolso de la cuenta nueva no lo vería y saldría otra vez.
+    it('🔴 rechaza si la cuenta de origen ya tiene una devolución o dio crédito a un cambio (su gemelo también es REFUND)', () => {
+      const base = vecina()
+      const devuelto = { ...base.cobros[0], id: 'ref-1', type: 'REFUND', amount: D('-10.00'), tipAmount: D(0) }
+      expect(motivosDe(validarReasignacion(caso, cobro(), vecina({ cobros: [...base.cobros, devuelto] }), cancelada()))).toEqual(
+        expect.arrayContaining([expect.stringContaining('ya tiene devoluciones')]),
+      )
     })
 
     // hz:fa9494ad:D14: el anticipo «Pagado en línea» es de SU reserva; moverlo a otra cuenta la dejaría sin él.

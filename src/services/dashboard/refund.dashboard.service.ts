@@ -501,6 +501,17 @@ export async function devolucionesDeLaCompraEnTx(tx: Prisma.TransactionClient, v
 const RECIENTE_MS = 3 * 60_000
 
 /**
+ * hz:801a9cf9:D2: las cuentas de la compra, ya con la primera de todas bloqueada. Quien llama trae el candado de `orderId`, calculado antes de
+ * esperarlo: si un Cambio terminó mientras tanto, le faltaría la cuenta de origen y dos devoluciones de la misma compra no se esperarían.
+ */
+async function cuentasDeLaCompraBloqueadaEnTx(tx: Prisma.TransactionClient, venueId: string, orderId: string): Promise<string[]> {
+  const cuentas = await cuentasDeLaCompra(tx, venueId, orderId)
+  if (cuentas.length === 1) return cuentas
+  await lockExistingOrderForPayment(tx, { venueId, orderId, additionalOrderIds: [orderId] })
+  return cuentasDeLaCompra(tx, venueId, orderId)
+}
+
+/**
  * hz:801a9cf9:D2: pasar a saldo a favor desde una app que no dice qué devoluciones vio (las publicadas, y todo Cambio) espera 3 minutos si
  * de esa compra acaba de salir dinero: la hoja pudo abrirse antes y lo daría otra vez. No importa quién lo devolvió ni desde qué cuenta: quien
  * confirma el envío de otra persona puede ser el mismo que ya lo rehízo. Se llama con la cuenta ya bloqueada y la llave ya reconocida.
@@ -510,7 +521,7 @@ export async function rechazarSiAcabaDeDevolverseEnTx(tx: Prisma.TransactionClie
     where: {
       venueId,
       type: PaymentType.REFUND,
-      orderId: { in: await cuentasDeLaCompra(tx, venueId, orderId) },
+      orderId: { in: await cuentasDeLaCompraBloqueadaEnTx(tx, venueId, orderId) },
       createdAt: { gt: new Date(Date.now() - RECIENTE_MS) },
       // El gemelo del crédito de un Cambio no saca dinero: sólo lo pasa a la venta nueva.
       AND: [WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT],
@@ -532,7 +543,7 @@ export async function exigirDevolucionesVistasEnTx(
   p: { venueId: string; orderId: string; compra?: true; devolucionesDelFolioVistas: string[] },
 ): Promise<void> {
   const actuales = p.compra
-    ? await devolucionesDeLaCompraEnTx(tx, p.venueId, p.orderId)
+    ? await devolucionesDeLaCuentaEnTx(tx, p.venueId, await cuentasDeLaCompraBloqueadaEnTx(tx, p.venueId, p.orderId))
     : await devolucionesDeLaCuentaEnTx(tx, p.venueId, p.orderId)
   const vistas = new Set(p.devolucionesDelFolioVistas)
   // Pasado el tope la lista viene cortada y una nueva podría quedar fuera: no se adivina. La puerta del paquete sigue como estaba.

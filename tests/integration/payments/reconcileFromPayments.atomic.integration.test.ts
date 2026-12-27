@@ -15,7 +15,6 @@ import { reconcileOrderFromPayments, settleStandalonePaymentInTx } from '@/servi
 import { addItemsToOrder } from '@/services/tpv/order.tpv.service'
 import { lockExistingOrderForPayment } from '@/services/shared/paymentShiftClaim'
 import { releaseTableIfSettled } from '@/services/tpv/table.tpv.service'
-import { exchangeProtectedPayments } from '@/services/exchanges/exchangeMarks'
 import {
   aplicarReasignacion,
   type CobroFoto,
@@ -439,7 +438,6 @@ describe('Codex r6 #1: reasignar un cobro a una cancelada con IVA aparte, con la
       shiftId: p.shiftId,
       createdAt: p.createdAt,
       tenderSystemKind: p.tenderType?.systemKind ?? null,
-      esDeUnCambio: (await exchangeProtectedPayments(db, [p.id])).has(p.id),
     }
   }
   let estadoAlGuardar: string[] = []
