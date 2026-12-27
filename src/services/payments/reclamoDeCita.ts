@@ -20,7 +20,7 @@ import {
   faltaAvisar,
   terminoBien,
 } from '@/services/payments/reclamoDeVenta'
-import { descontadoEnSusCuentas, palabraDelDeposito } from '@/services/reservation/preguntaDelAnticipo'
+import { depositoSinDecidir, descontadoEnSusCuentas, enPesos, palabraDelDeposito } from '@/services/reservation/preguntaDelAnticipo'
 import { nombreDeLaClienta } from '@/utils/nombreDeLaClienta'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
@@ -35,9 +35,13 @@ import { withDeadlockRetry } from '@/utils/serializableRetry'
  * Es lo único que pone o quita `DISPUTED`. En qué va cada reclamo vive en su caso de dinero, igual que en `reclamoDeVenta.ts`: cerrado
  * mientras el banco decide o si terminó bien, y abierto si se perdió, si Stripe dijo algo que no conocemos, si no se encontró la cita o si
  * espera a otro reclamo del mismo pago. El dueño y los gerentes se enteran en cada etapa, una vez (`avisoDelReclamoDeCita.ts`).
+ *
+ * Si lo ganó y todavía hay que decidir qué se hace con ese dinero, nace otro caso (`reclamo-ganado:<id>`): el del reclamo pudo cerrarse
+ * meses antes, y uno cerrado no se reabre ni vuelve a sonar.
  */
 export const CATEGORIA_RECLAMO_DE_CITA = 'DEPOSIT_DISPUTED'
 const llave = (disputeId: string) => `reclamo:${disputeId}`
+const GANADO_POR_DECIDIR = 'reclamo-ganado:'
 
 /** En `expectedState` del caso, desde que la cita cambió por este reclamo. Se queda ahí: dice que el reclamo es el que la movió. */
 export type ComoEstaba = { depositStatus: 'PAID' | 'FORFEITED'; refundStatus: 'PENDING' | 'FAILED' | null }
@@ -99,7 +103,10 @@ const CITA = {
   depositStatus: true,
   refundStatus: true,
   depositRequestedAt: true,
+  depositAmount: true,
+  depositSettledAt: true,
   startsAt: true,
+  classSession: { select: { startsAt: true, status: true } },
   guestName: true,
   customer: { select: { firstName: true, lastName: true } },
 } satisfies Prisma.ReservationSelect
@@ -143,6 +150,43 @@ function loQueCambia(cita: Cita, r: DisputeState, etapa: Etapa, estaba: ComoEsta
   if (etapa === 'PERDIDO' && (loTieneElNegocio || enDisputa))
     return { depositStatus: 'REFUNDED', refundStatus: null, depositRefundedAt: ahora }
   return null
+}
+
+/**
+ * Ganado, y la cita ya volvió a como estaba (`queda`): qué falta decidir de ese dinero y cuánto es, o `null` si nada. No hay excepción
+ * para quien pagó todo: si le bajaron el precio, su cuenta sale por lo que pagó y lo descuenta completo (hz:0e9fdf20:D8).
+ */
+async function loQueFaltaDecidir(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  cita: Cita,
+  queda: Cambio,
+  r: DisputeState,
+  ahora: Date,
+): Promise<{ porque: string; amount: Prisma.Decimal } | null> {
+  const amount = cita.depositAmount
+  // Su devolución sigue sola; y si Stripe dice que ya se le regresó todo, `devolucionesPorFuera.ts` la marca en esta misma corrida.
+  if (!amount || queda.refundStatus === 'PENDING' || r.amountRefundedCents >= r.chargeAmountCents) return null
+  if (queda.refundStatus === 'FAILED') return { porque: 'la devolución que se pidió no salió', amount }
+  if (queda.depositStatus !== 'PAID' || cita.depositSettledAt) return null
+
+  const { id: reservationId, status, classSession } = cita
+  if (status === 'CHECKED_IN' || status === 'COMPLETED') {
+    const descontado = await descontadoEnSusCuentas(tx, { venueId, reservationId })
+    if (descontado.gte(amount)) return null
+    const cuanto = descontado.isZero() ? 'no se los descontó' : `sólo le descontó ${enPesos(descontado)}`
+    return { porque: `ya vino y su cuenta ${cuanto}`, amount: amount.minus(descontado) }
+  }
+  if (status === 'NO_SHOW' && classSession?.status === 'CANCELLED') return { porque: 'no asistió, y su clase se canceló', amount }
+  const porque =
+    status === 'CANCELLED'
+      ? 'se canceló'
+      : status === 'NO_SHOW'
+        ? 'no asistió'
+        : (classSession ?? cita).startsAt <= ahora
+          ? 'ya empezó y nadie ha dicho qué pasó en la caja'
+          : null
+  return porque && (await depositoSinDecidir(tx, { venueId, reservationId })) ? { porque, amount } : null
 }
 
 const BITACORA: Partial<Record<Etapa, string>> = {
@@ -203,7 +247,14 @@ async function aplicar(
         await tx.reservation.update({ where: { id: cita.id }, data: cambio })
         if (cambio.depositStatus === 'DISPUTED' || cambio.depositStatus === 'REFUNDED') {
           await tx.moneyAnomaly.updateMany({
-            where: { reservationId: cita.id, category: { in: SE_CIERRAN }, resolvedAt: null },
+            where: {
+              reservationId: cita.id,
+              resolvedAt: null,
+              OR: [
+                { category: { in: SE_CIERRAN } },
+                { category: CATEGORIA_RECLAMO_DE_CITA, stripeEventId: { startsWith: GANADO_POR_DECIDIR } },
+              ],
+            },
             data: casoCerrado(ahora, YA_NO_SE_RESUELVE_AQUI),
           })
           if (cita.depositStatus !== 'DISPUTED')
@@ -216,8 +267,8 @@ async function aplicar(
       const laMovio = 'comoEstaba' in expectedState
       // Otro que ya retiró o perdió una parte no cambia la cita: se mira en su caso.
       const retiradoPorOtro =
-        !!toca &&
-        delBanco === 'CONSULTA_CERRADA' &&
+        !!cita &&
+        (delBanco === 'CONSULTA_CERRADA' || delBanco === 'GANADO') &&
         (await tx.moneyAnomaly.count({
           where: {
             venueId,
@@ -229,6 +280,28 @@ async function aplicar(
             ],
           },
         })) > 0
+      // Con otro todavía abierto, el banco sigue teniendo ese dinero: lo dice el caso del que se gane al último.
+      if (cambio && etapa === 'GANADO' && !retiradoPorOtro) {
+        const falta = await loQueFaltaDecidir(tx, venueId, cita, cambio, r, ahora)
+        if (falta)
+          await abrirCasos(tx, [
+            {
+              category: CATEGORIA_RECLAMO_DE_CITA,
+              key: GANADO_POR_DECIDIR + r.id,
+              venueId,
+              reservationId,
+              amount: falta.amount,
+              expectedState: {
+                venueId,
+                reservationId,
+                confirmationCode: cita.confirmationCode,
+                disputeId: r.id,
+                motivo: `El banco le dio la razón al negocio y regresa el ${palabraDelDeposito(cita)}, pero falta decidir ${enPesos(falta.amount)}: ${falta.porque}. Pide que lo decidan en su reserva; si ahí ya no se puede, que lo devuelvan por otra vía. Luego cierra este caso`,
+              },
+              observedState: { estado: cita.status, devolucion: cambio.refundStatus, deposito: cita.depositAmount!.toFixed(2) },
+            },
+          ])
+      }
       const texto =
         toca &&
         avisoDelReclamoDeCita({
@@ -244,7 +317,12 @@ async function aplicar(
           yaEnSuCuenta: laMovio && (await descontadoEnSusCuentas(tx, { venueId, reservationId: cita.id })).gt(0),
           // «Confirmada» no basta: una cita pasada con depósito sin decidir se queda así.
           porVenir: laMovio && (cita.status === 'PENDING' || cita.status === 'CONFIRMED') && cita.startsAt > ahora,
-          porDecidir: false,
+          // Del caso y no de `falta`: el aviso puede salir en otra vuelta, si cuando se ganó no había a quién.
+          porDecidir:
+            delBanco === 'GANADO' &&
+            (await tx.moneyAnomaly.count({
+              where: { stripeEventId: GANADO_POR_DECIDIR + r.id, category: CATEGORIA_RECLAMO_DE_CITA, resolvedAt: null },
+            })) > 0,
           retiradoPorOtro,
         })
       const avisos = texto ? await crearAvisos(tx, { venueId, venta: verReserva(cita.id), texto, a: destinatarios }) : []
