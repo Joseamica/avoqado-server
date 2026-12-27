@@ -37,9 +37,10 @@ export class DeliverySnoozeResumeJob {
   start(): void {
     if (this.job) return
     this.job = scheduleJob('deliverySnoozeResume', this.CRON_PATTERN, async () => {
+      const tocaRenovar = new Date().getMinutes() % 10 === 0 // antes de `runOnce`: si tarda, el minuto ya cambió
       await this.runOnce()
       // La pausa de Uber se acaba sola en una hora: cada 10 min se renueva (cinco oportunidades antes de que abra).
-      if (new Date().getMinutes() % 10 === 0) await this.renovar()
+      if (tocaRenovar) await this.renovar()
     })
     // 🔴 `scheduleJob` crea el reloj APAGADO: sin esto el job anunciaba «started» y nunca corría (20-ago → 12-nov).
     this.job.start()

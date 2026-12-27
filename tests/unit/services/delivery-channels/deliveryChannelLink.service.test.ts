@@ -1240,6 +1240,20 @@ describe('deliveryChannelLink.service', () => {
       expect(faltan).toBeLessThan(21)
     })
 
+    it('🔴 la pausa y su reloj se guardan en UNA escritura, y si el proveedor la rechaza sólo se deshace ésa', async () => {
+      // En dos, una falla en medio dejaba PAUSED sin fecha: nadie la reabría, y con Uber se renovaba para siempre (hz:8e9e1f77:D2).
+      const escribir = prisma.deliveryChannelLink.updateMany as jest.Mock
+      await snoozeChannelLink('venue1', 'link1', 20)
+      expect(escribir.mock.calls.map(([c]) => c.data)).toEqual([{ status: 'PAUSED', snoozedUntil: expect.any(Date) }])
+
+      escribir.mockClear()
+      ;(hasAdapter as jest.Mock).mockReturnValue(true)
+      ;(adapterFor as jest.Mock).mockReturnValue({ setStoreStatus: jest.fn().mockResolvedValue({ ok: false, status: 503, raw: '' }) })
+      await expect(snoozeChannelLink('venue1', 'link1', 20)).rejects.toThrow(ConflictError)
+      // Si mientras tanto el dueño la volvió indefinida (sin reloj), este WHERE ya no la encuentra y no se la borra.
+      expect(escribir.mock.calls[1][0].where.snoozedUntil).toBe(escribir.mock.calls[0][0].data.snoozedUntil)
+    })
+
     it('pausa de verdad: pasa por pauseChannelLink, que es quien le avisa al proveedor', async () => {
       await snoozeChannelLink('venue1', 'link1', 20, 'staff1')
 
@@ -1306,6 +1320,19 @@ describe('deliveryChannelLink.service', () => {
         expect.objectContaining({ data: expect.objectContaining({ snoozedUntil: null }) }),
       )
     })
+  })
+
+  it('🔴 si no se confirma la reactivación en Uber, el aviso no manda a abrirla en su app: se volvería a cerrar', async () => {
+    ;(hasAdapter as jest.Mock).mockReturnValue(true)
+    const setStoreStatus = jest.fn().mockRejectedValue(new Error('timeout'))
+    ;(prisma.deliveryChannelLink.findFirst as jest.Mock).mockResolvedValue({ status: 'PAUSED', snoozedUntil: null, provider: 'UBER_EATS' })
+    ;(prisma.deliveryChannelLink.updateMany as jest.Mock).mockResolvedValue({ count: 1 })
+    ;(prisma.deliveryChannelLink.findUnique as jest.Mock).mockResolvedValue({ ...baseLink, provider: 'UBER_EATS' })
+    ;(adapterFor as jest.Mock).mockReturnValue({ pausaConVencimiento: true, setStoreStatus })
+    await expect(pauseChannelLink('venue1', 'link1', false)).rejects.toThrow('sigue pausado. Vuelve a intentarlo')
+    ;(adapterFor as jest.Mock).mockReturnValue({ setStoreStatus })
+    await expect(pauseChannelLink('venue1', 'link1', false)).rejects.toThrow('desde su portal')
+    ;(hasAdapter as jest.Mock).mockReturnValue(false)
   })
 
   // ============================================================
