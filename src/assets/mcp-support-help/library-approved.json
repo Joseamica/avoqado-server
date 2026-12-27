@@ -1346,7 +1346,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reembolsos/devolver-liga-de-pago-a-la-tarjeta": {
-      "sha256": "a3b7571a2090ff9c1ffd7edae57942a66a9ebe36d7876e26376cf07fde565869",
+      "sha256": "020488e84e11fa7d74e8f7595be57430f3692e0b544a8aa33f8c721713483baa",
       "requiredPermissions": [
         "payments:refund"
       ]
@@ -1360,7 +1360,7 @@
       ]
     },
     "dashboard/reembolsos/reembolsar-un-pago": {
-      "sha256": "7a9bec66866c58a3a28c4d1067967d8170d9ff91cfd23d5f6361c9caa515ee95",
+      "sha256": "a8c8aa7be5249ff54434c71923dfe618e0a03bd443921bf46e6f6186b459ffb8",
       "requiredPermissions": [
         "payments:refund"
       ]

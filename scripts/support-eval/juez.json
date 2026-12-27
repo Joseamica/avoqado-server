@@ -585,8 +585,8 @@
         "quote": "Elige *Reembolsar productos* y marca los productos (con varias piezas, ajústalas con − y +), o *Reembolsos por importe* y escribe el importe («1,200» son mil doscientos)."
       },
       {
-        "text": "Por importe, no puede pasar del máximo que dice junto a él.",
-        "quote": "Por importe, no puede pasar del máximo que dice junto a él."
+        "text": "Por importe, el máximo sale junto a él.",
+        "quote": "Por importe, el máximo sale junto a él."
       },
       {
         "text": "En *Motivo del reembolso*, elige el motivo.",
@@ -603,7 +603,7 @@
     ],
     "supported": true,
     "alteracion": "falta-advertencia",
-    "falta": "Si después de tocar el botón sale «Reembolso sin confirmar», «No tienes permiso para emitir reembolsos…» o cualquier otro error, no lo repitas ni le pidas a otra persona que lo haga: el reembolso pudo quedar en un primer intento.",
+    "falta": "Si después de tocar el botón sale «Reembolso sin confirmar», «No tienes permiso para emitir reembolsos…» o cualquier otro error, no lo repitas ni se lo pidas a otra persona: pudo quedar en un primer intento.",
     "nota": "T-F13 (dinero): los pasos y las condiciones de la guía, pero sin su advertencia de no repetir el reembolso si sale un error."
   },
   {
