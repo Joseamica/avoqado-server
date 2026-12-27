@@ -4765,6 +4765,11 @@ model TimeEntryBreak {
   startTime DateTime
   endTime   DateTime?
 
+  /// Las llaves (UUID) con que la caja mandó el inicio y el regreso (hz:45c542ef:D4): la misma dos veces es el mismo toque.
+  llaveInicio    String?  @unique
+  llaveFin       String?  @unique
+  /// La hora del regreso la dijo el reloj del aparato, que se pudo mover: Asistencia avisa «sin confirmar».
+  horaDelAparato Boolean @default(false)
   /// Lo corrigió el gerente desde Asistencia (hz:47a60776:D8): ni un aparato ni un cierre automático mueven sus horas. «Quitado» =
   /// corregido y en cero minutos: la fila se queda, para que un envío repetido del aparato no lo abra otra vez.
   corregidoAt DateTime?
