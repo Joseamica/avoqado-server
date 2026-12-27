@@ -42,7 +42,7 @@ import {
 import { palabrasDelPaquete, tiposDe, type Tipo } from '@/services/credits/palabrasDelPaquete'
 import { clasesAEntregar, crearSaldos, type RenglonVendido } from '@/services/credits/saldosDeLaCompra'
 import { bloquearSaldosYComprasPorId } from '@/services/reservation/creditRedemption.service'
-import { noAntesDe, recalcularVigencia, usosVivos } from '@/services/credits/vigenciaDesdePrimeraClase'
+import { noAntesDe, recalcularVigencia, usosVivos, vencimientoDesde } from '@/services/credits/vigenciaDesdePrimeraClase'
 import { assertVenueTakesOnlinePayments } from '@/services/venueSalesGuard'
 import {
   buildCreditPackSnapshot,
@@ -1203,6 +1203,93 @@ export function porcentajeDeDevolucion(
   return { percent, policyApplied: `TIME_BASED:late (${percent}%)`, tardia: true }
 }
 
+/** De un canje, cuántas clases regresan con ese porcentaje, hacia abajo. D679 (regla 7): un Ilimitado regresa siempre completo. */
+const cuantasRegresan = (t: { quantity: number; creditItemBalance: { unlimited: boolean } | null }, percent: number) =>
+  Math.floor((Math.abs(t.quantity) * (t.creditItemBalance?.unlimited ? 100 : percent)) / 100)
+
+export interface LoQueRegresa {
+  paquete: string
+  usadas: number
+  regresan: number
+  ilimitado: boolean
+  tardia: number | null
+  reembolsado: boolean
+  seHabiaAcabado: boolean
+  /** Hasta cuándo queda valiendo. `null`: sus días vuelven a empezar con su próxima reserva. */
+  vence: Date | null
+  dias: number | null
+  /** Contaba desde su primera reserva, que era ésta: cancelarla la mueve. */
+  cambiaDeVigencia: boolean
+  compraId: string
+}
+/**
+ * hz:39ee10e9:D9 · Lo que hará `refundCreditsForReservation`, sin escribir: paquete por paquete, cuántas clases usó la reserva y cuántas le
+ * regresan. Para decirlo antes de cancelar.
+ */
+export async function clasesQueRegresan({
+  venueId,
+  reservationId,
+  startsAt,
+  policy,
+  ahora,
+}: Pick<Parameters<typeof refundCreditsForReservation>[0], 'venueId' | 'reservationId' | 'startsAt' | 'policy'> & { ahora: Date }): Promise<
+  LoQueRegresa[]
+> {
+  const { percent, tardia } = porcentajeDeDevolucion(policy, startsAt, ahora)
+  const canjes = await prisma.creditTransaction.findMany({
+    where: { venueId, reservationId, type: 'REDEEM' },
+    select: {
+      quantity: true,
+      creditItemBalance: { select: { unlimited: true } },
+      creditPackPurchase: {
+        select: { id: true, status: true, expiresAt: true, daysFromFirstClass: true, creditPack: { select: { name: true } } },
+      },
+    },
+    orderBy: { createdAt: 'asc' },
+    take: 100, // una reserva junta uno por clase del paquete
+  })
+  const renglones = new Map<string, LoQueRegresa>()
+  for (const { quantity, creditItemBalance, creditPackPurchase: compra } of canjes) {
+    const ilimitado = !!creditItemBalance?.unlimited
+    const llave = `${compra.id}:${ilimitado}`
+    const r = renglones.get(llave) ?? {
+      paquete: compra.creditPack.name,
+      usadas: 0,
+      regresan: 0,
+      ilimitado,
+      // `TIME_BASED` y dentro de la ventana: con cuántas horas no se perdía.
+      tardia: tardia ? policy.creditFreeRefundHoursBefore : null,
+      reembolsado: compra.status === CreditPurchaseStatus.REFUNDED,
+      seHabiaAcabado: compra.status === CreditPurchaseStatus.EXHAUSTED,
+      vence: compra.expiresAt,
+      dias: compra.daysFromFirstClass,
+      cambiaDeVigencia: false,
+      compraId: compra.id,
+    }
+    r.usadas += Math.abs(quantity)
+    if (!r.reembolsado && creditItemBalance) r.regresan += cuantasRegresan({ quantity, creditItemBalance }, percent)
+    renglones.set(llave, r)
+  }
+  // hz:79185340:D6: sólo si ya no le queda un uso de esta reserva la vigencia se vuelve a contar, con las que le queden.
+  const seMueven = [...renglones.values()].filter(r => r.dias !== null && r.regresan > 0 && r.regresan === r.usadas)
+  if (seMueven.length) {
+    const [usos, venue] = await Promise.all([
+      usosVivos(
+        prisma,
+        seMueven.map(r => r.compraId),
+      ),
+      prisma.venue.findUniqueOrThrow({ where: { id: venueId }, select: { timezone: true } }),
+    ])
+    for (const r of seMueven) {
+      const primera = usos.get(r.compraId)?.find(u => u.reservationId !== reservationId)
+      const vence = primera ? vencimientoDesde(primera.hora, r.dias!, venue.timezone) : null
+      r.cambiaDeVigencia = vence?.getTime() !== r.vence?.getTime()
+      r.vence = vence
+    }
+  }
+  return [...renglones.values()]
+}
+
 /**
  * Refund credits for a cancelled reservation according to the venue's policy.
  *
@@ -1306,7 +1393,7 @@ export async function refundCreditsForReservation(
         }
         continue
       }
-      const refundQty = Math.floor((Math.abs(tx.quantity) * (ilimitado ? 100 : refundPercent)) / 100)
+      const refundQty = cuantasRegresan(tx, refundPercent)
       if (refundQty <= 0) continue
       if (!tx.creditItemBalanceId) continue
 

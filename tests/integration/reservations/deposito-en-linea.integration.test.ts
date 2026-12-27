@@ -2614,9 +2614,9 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
             const { message } = await seNiega(c, () => cancela(c, { deposit }), { requiresConfirmation: true })
             expect(message).toContain(dinero)
             // Ya se canceló y ya se le avisó: ninguna de las dos cosas pasa otra vez.
-            expect(message).toMatch(/ya está cancelada/)
-            expect(message).not.toMatch(/Vas a CANCELAR|notifica/)
-            expect(/Se le avisa por correo, si lo dejó\./.test(message)).toBe(deposit !== 'settled')
+            expect(message).toMatch(/^Ya está cancelada .*sólo falta su dinero\./)
+            expect(message).not.toMatch(/Se cancela/)
+            expect(message.includes('No se le avisa: no dejó correo.')).toBe(deposit !== 'settled')
             for (let vez = 0; vez < 2; vez++)
               expect(await cancela(c, { deposit, confirm: true })).toMatchObject({
                 ok: true,
@@ -2782,6 +2782,14 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
 
     const aQueHora = async (c: Reservation) =>
       formatInTimeZone(c.startsAt, (await prisma.venue.findUniqueOrThrow({ where: { id: venueId } })).timezone, 'yyyy-MM-dd HH:mm')
+    /** Como la dice la vista previa de cancelar. */
+    const conLetra = async (c: Reservation) =>
+      formatInTimeZone(
+        c.startsAt,
+        (await prisma.venue.findUniqueOrThrow({ where: { id: venueId } })).timezone,
+        "EEEE d 'de' MMMM 'de' yyyy 'a las' HH:mm",
+        { locale: es },
+      )
     /** Lo que decide el operador va con la hora que se le enseñó. */
     describe.each<['cancel_reservation' | 'set_reservation_status', (c: Reservation, args?: object) => Promise<any>]>([
       ['cancel_reservation', (c, args) => cancela(c, { confirm: true, ...args })],
@@ -2824,7 +2832,7 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
         requiresConfirmation: true,
         expectedStartsAt: c.startsAt.toISOString(),
       })
-      expect(message).toContain(await aQueHora(c))
+      expect(message).toContain(await conLetra(c))
     })
 
     // hz:9bf53679:D3: por el catálogo, que es por donde confirma un asistente: la hora que se VIO viaja firmada.
@@ -2844,7 +2852,7 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
         expect(await leer(c.id)).toEqual(movida)
         // Con otra vista previa, que ya enseña la hora nueva, sí.
         const otra = await ver()
-        expect(otra.message).toContain(await aQueHora(movida))
+        expect(otra.message).toContain(await conLetra(movida))
         expect(await si(otra)).toMatchObject({ ok: true })
         expect(await leer(c.id)).toMatchObject({ status: 'CANCELLED' })
       } finally {

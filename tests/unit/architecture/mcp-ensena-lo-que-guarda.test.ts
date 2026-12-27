@@ -23,6 +23,7 @@ import deAntes from './mcpDatosDeAntes.json'
 const HUELLA_DE_ANTES = '7926a314e90de1bdf29a98574e364eee2af0711e5b38ed466aa5d8046e46d356'
 /** Lo de antes que sigue sin prueba en las que ya tienen casos. SÓLO SE QUITA: agregar aquí un dato, o borrar un renglón, es haber perdido su prueba. */
 const LES_FALTA: Record<string, string[]> = {
+  cancel_reservation: [],
   change_store_credit_phone: [],
   // A estos dos no se puede pasar: la herramienta lo dice en vez de pedir el sí.
   change_venue_administrative_status: ['status=LIVE_DEMO', 'status=ONBOARDING'],
@@ -51,6 +52,8 @@ const LES_FALTA: Record<string, string[]> = {
   preview_catalog_publication: ['targets[].decisions[].decision=UNDECIDED'],
   record_manual_payment: [],
   record_serialized_sale: [],
+  // Los pone la vista previa y se confirman en cada caso.
+  redeem_credit: ['idempotencyKey', 'lastSeenTransactionId', 'resolvedBalanceId'],
   refund_card_on_terminal: [],
   // Lo pone la vista previa y se confirma en cada caso.
   refund_order_items: ['devolucionesVistas', 'parts[].paymentId', 'parts[].saleCents', 'parts[].tipCents'],
@@ -62,7 +65,9 @@ const LES_FALTA: Record<string, string[]> = {
   ],
   release_terminal_payment: [],
   reopen_sale_verification: [],
+  sell_credit_pack: [],
   set_launch_campaign_featured: [],
+  undo_check_in: [],
 }
 
 const CASOS = join(__dirname, '../../integration/mcp/ensena')

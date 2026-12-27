@@ -182,7 +182,7 @@ const sinPoderLeerla = (venueId: string) => (err: Error) => {
   logger.warn('[MCP] La devolución quedó y no se pudo leer cómo quedó', { venueId, error: err.message })
   return 'La devolución quedó registrada, pero no pude leer cómo quedó la cuenta. No la repitas: búscala para ver su saldo.'
 }
-const SE_AJUSTA_SOLO = 'Lo que haya dado de comisión, puntos, sellos o referidos se ajusta solo en unos minutos.'
+export const SE_AJUSTA_SOLO = 'Lo que haya dado de comisión, puntos, sellos o referidos se ajusta solo en unos minutos.'
 
 /** Lo que quedó después de una devolución, leído de lo guardado y en una sola foto. `aLaTarjeta`: la mandó Stripe, nadie tiene que entregarla. */
 type ComoSeDevolvio = { quedan?: number; repone?: boolean; aLaTarjeta?: boolean }
@@ -377,7 +377,7 @@ function aDondeVaElPedido(
 }
 
 /** «2 Vela», «0.25 L de Leche de almendra». */
-const enCantidades = (cosas: Array<{ name: string; cantidad: Prisma.Decimal; unidad: string | null }>) =>
+export const enCantidades = (cosas: Array<{ name: string; cantidad: Prisma.Decimal; unidad: string | null }>) =>
   cosas.map(c => (c.unidad ? `${cantidadLegible(c.cantidad, c.unidad)} de ${c.name}` : `${c.cantidad} ${c.name}`))
 /** «2 Vela», «1 Latte con Almendra», «Queso (0.750 kg)»: juntos los renglones de lo mismo. */
 function enRenglones(renglones: RenglonConExistencias[]): string[] {
@@ -401,7 +401,7 @@ async function loQueGanaHoy(venueId: string, { base, sinSello }: { base: number;
 }
 /** Cuántos productos se nombran en el mensaje; todos van en `stock` (antes de confirmar, en `preview.stockToReview`). */
 const MAX_EXISTENCIAS_EN_EL_MENSAJE = 5
-const nombradas = (todas: string[]) =>
+export const nombradas = (todas: string[]) =>
   enLista([
     ...todas.slice(0, MAX_EXISTENCIAS_EN_EL_MENSAJE),
     ...(todas.length > MAX_EXISTENCIAS_EN_EL_MENSAJE ? [`${todas.length - MAX_EXISTENCIAS_EN_EL_MENSAJE} más`] : []),

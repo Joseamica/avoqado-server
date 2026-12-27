@@ -721,12 +721,15 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
           venueId,
           data: { customer: customerName, pack: pack.name, amountPaid: price },
         })
+        // Con la llave ya usada contesta la compra sin sus saldos; aquí no viaja llave.
+        type Saldos = Array<Omit<Parameters<typeof loQueTrae>[0][number], 'cuantos'> & { remainingQuantity: number }>
+        const saldos = purchase && 'itemBalances' in purchase ? (purchase.itemBalances as Saldos) : null
         return text({
           ok: true,
           sold: { customer: customerName, pack: pack.name, amountPaid: price, purchaseId: purchase?.id ?? null },
           message:
-            (purchase && 'itemBalances' in purchase
-              ? `Paquete entregado: ${customerName} ya tiene ${loQueTrae(purchase.itemBalances.map(b => ({ ...b, cuantos: b.remainingQuantity })))}`
+            (saldos
+              ? `Paquete entregado: ${customerName} ya tiene ${loQueTrae(saldos.map(b => ({ ...b, cuantos: b.remainingQuantity })))}`
               : `Paquete entregado a ${customerName}`) +
             `${purchase?.expiresAt ? `, hasta el ${fechaDelNegocio(purchase.expiresAt, await zonaDe(venueId))}` : ''}. No se registró ningún cobro.`,
         })

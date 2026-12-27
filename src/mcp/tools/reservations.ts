@@ -10,12 +10,22 @@ import { hastaDecimales, sinRuido } from '../decimales'
 import { createGuard } from '../guard'
 import { personSearchWhere } from '../personSearch'
 import { text } from '../respond'
-import { cayoEnOtro } from '../loQueSeVio'
+import { cayoEnOtro, YA_CAMBIO } from '../loQueSeVio'
+import { BAJA_CON_LA_DEVOLUCION, enCantidades, nombradas, SE_AJUSTA_SOLO } from './payments'
+import { LO_VISTO_CAMBIO } from '@/services/shared/loVistoCambio'
+import { es } from 'date-fns/locale'
+import { nombreDeLaClienta } from '@/utils/nombreDeLaClienta'
+import { enLista } from '@/services/credits/coberturaDelSaldo'
+import { operationHash } from '@/utils/operationHash'
+import type { LoQueRegresa } from '@/services/dashboard/creditPack.public.service'
+import { loQuePasoConSuDeposito } from '@/services/reservation/avisosDeClase'
+import { laCitaEsta } from '@/services/reservation/estadoDeCita'
 import {
   createReservation,
   rescheduleAppointmentReservation,
   rescheduleClassReservation,
   cancelReservation,
+  clasesAlCancelar,
   reservaCambiada,
   confirmReservation,
   completeReservation,
@@ -37,10 +47,20 @@ import {
   cuentaQueAbrioLaLlegada,
   deshacerCancelaCuentaAjena,
   deshacerLlegada,
+  ensayarDeshacerLlegada,
+  type LoQueSeDeshace,
+  type UndoCheckInCommand,
 } from '@/services/reservation/checkIn.service'
 import { depositDecisionDe } from '@/services/reservation/anticipoDelPersonal.service'
 import { revisarHoraVista } from '@/services/reservation/decisionDelDeposito'
-import { DEPOSIT_NEEDS_ANSWER, depositoSinDecidir, enPesos, loQueTrae, textoPrimeroDi } from '@/services/reservation/preguntaDelAnticipo'
+import {
+  DEPOSIT_NEEDS_ANSWER,
+  depositoSinDecidir,
+  enPesos,
+  loQueTrae,
+  palabraDelDeposito,
+  textoPrimeroDi,
+} from '@/services/reservation/preguntaDelAnticipo'
 import { previewUndoNoShow, undoNoShow, type UndoNoShowPlan } from '@/services/reservation/undoNoShow.service'
 import { afterNoShowCorrection, PENDING_TEXT } from '@/services/reservation/noShowNotices.service'
 import { getMyClassNow } from '@/services/reservation/coachClass.service'
@@ -247,6 +267,112 @@ const alCancelar = (deposit: RespuestaDelDeposito, cuanto: string) =>
     settled: `Sus ${cuanto} ya se le descontaron en la caja: no se le devuelve nada.`,
   })[deposit]
 
+const cuandoEs = (d: Date, tz: string) => formatInTimeZone(d, tz, "EEEE d 'de' MMMM 'de' yyyy 'a las' HH:mm", { locale: es })
+const fechaLarga = (d: Date, tz: string) => formatInTimeZone(d, tz, "d 'de' MMMM 'de' yyyy", { locale: es })
+const creditos = (n: number) => `${n} ${n === 1 ? 'crédito' : 'créditos'}`
+/** Los servicios de una reserva, en su orden: «Corte» y «Tinte», o su clase. Una mesa no trae. */
+async function loQueReservo(
+  r: { classSession?: { product: { name: string } | null } | null } & Pick<Reservation, 'productId' | 'productIds'>,
+) {
+  if (r.classSession?.product) return `«${r.classSession.product.name}»`
+  const ids = r.productIds?.length ? r.productIds : r.productId ? [r.productId] : []
+  if (!ids.length) return null
+  const nombres = new Map(
+    (await prisma.product.findMany({ where: { id: { in: ids } }, select: { id: true, name: true }, take: ids.length })).map(p => [
+      p.id,
+      p.name,
+    ]),
+  )
+  return enLista(ids.flatMap(id => (nombres.has(id) ? [`«${nombres.get(id)}»`] : [])))
+}
+/** Lo que hace falta para nombrar una reserva a una persona (`laReserva`). */
+const PARA_NOMBRARLA = {
+  customer: { select: { firstName: true, lastName: true, email: true, phone: true } },
+  venue: { select: { timezone: true } },
+  classSession: { select: { product: { select: { name: true } } } },
+} as const
+type ReservaPorNombrar = Pick<Reservation, 'confirmationCode' | 'guestName' | 'partySize' | 'startsAt' | 'productId' | 'productIds'> & {
+  customer: { firstName: string | null; lastName: string | null } | null
+  venue: { timezone: string }
+  classSession: { product: { name: string } | null } | null
+}
+const deQuienEs = (r: Pick<ReservaPorNombrar, 'customer' | 'guestName'>) =>
+  nombreDeLaClienta(r.customer) ?? r.guestName ?? 'un cliente sin nombre'
+/** «la reserva RES-1 de Ana Prueba: «Yoga» para 2 personas, el lunes 4 de enero de 2027 a las 19:00» */
+async function laReserva(r: ReservaPorNombrar): Promise<string> {
+  const reservo = await loQueReservo(r)
+  const personas = !reservo || r.partySize > 1 ? ` para ${r.partySize} ${r.partySize === 1 ? 'persona' : 'personas'}` : ''
+  return `la reserva ${r.confirmationCode} de ${deQuienEs(r)}${reservo ? `: ${reservo}` : ''}${personas}, el ${cuandoEs(r.startsAt, r.venue.timezone)}`
+}
+/** Lo que se va con una llegada. `hecho`: ya se deshizo. */
+function loDeshecho(d: LoQueSeDeshace, r: Pick<Reservation, 'depositStatus' | 'depositAmount' | 'refundStatus'>, hecho = false): string[] {
+  const { cuenta } = d
+  const regresan = enCantidades(cuenta?.existencias ?? [])
+  const nombres = (premios: string[]) => `su${premios.length > 1 ? 's premios' : ' premio'} ${enLista(premios.map(p => `«${p}»`))}`
+  const seVa = d.premiosQueSeVan.length > 0 && nombres(d.premiosQueSeVan)
+  return [
+    cuenta && cuenta.seCancela && `Su cuenta ${cuenta.orderNumber} de ${mxn(cuenta.total)} se ${hecho ? 'canceló' : 'cancela'}.`,
+    cuenta && !cuenta.seCancela && `Su cuenta ${cuenta.orderNumber} de ${mxn(cuenta.total)}, ya cerrada, no se cancela.`,
+    r.depositStatus === 'PAID' &&
+      !r.refundStatus &&
+      r.depositAmount &&
+      `Los ${enPesos(r.depositAmount)} que pagó en línea siguen pagados en la reserva.`,
+    regresan.length > 0 && `${hecho ? 'Regresó' : 'Regresa'} a existencias ${nombradas(regresan)}.`,
+    cuenta?.conPagoEnLinea && (hecho ? SE_AJUSTA_SOLO : BAJA_CON_LA_DEVOLUCION),
+    d.puntosQueRegresan > 0 &&
+      `Le ${hecho ? 'regresaron' : 'regresan'} ${d.puntosQueRegresan} ${d.puntosQueRegresan === 1 ? 'punto' : 'puntos'} que había usado en esa cuenta.`,
+    d.premiosQueRegresan.length > 0 &&
+      `${hecho ? 'Volvió' : 'Vuelve'} a tener ${nombres(d.premiosQueRegresan)}, que estaba${d.premiosQueRegresan.length > 1 ? 'n' : ''} en esa cuenta.`,
+    d.sellos > 0
+      ? `Se le ${hecho ? 'quitó' : 'quita'} el sello que ganó al llegar${seVa ? `, y con él ${seVa}, que no había usado` : ''}.`
+      : seVa && `Pierde ${seVa}.`,
+  ].filter(t => typeof t === 'string')
+}
+/** Qué pasa con las clases de su paquete al cancelar. `hecho`: ya se canceló. */
+function loDeSuPaquete(p: LoQueRegresa, tz: string, hecho = false): string {
+  const paquete = `su paquete${p.ilimitado ? ' ilimitado' : ''} «${p.paquete}»`
+  const tarde = `se ${hecho ? 'canceló' : 'cancela'} con menos de ${p.tardia} ${p.tardia === 1 ? 'hora' : 'horas'}`
+  if (!p.regresan) {
+    const porque = p.reembolsado ? 'ese paquete ya se le devolvió' : p.tardia !== null ? tarde : 'así lo tiene configurado el negocio'
+    return `No ${hecho ? 'regresó' : 'regresa'} ${p.usadas === 1 ? 'el crédito' : `ninguno de los ${creditos(p.usadas)}`} de ${paquete}: ${porque}.`
+  }
+  if (p.ilimitado)
+    return `${paquete[0].toUpperCase()}${paquete.slice(1)} no pierde nada${p.tardia === null ? '' : ', pero queda anotado que canceló tarde'}.`
+  const cuantos =
+    p.regresan === p.usadas
+      ? `${p.regresan === 1 ? (hecho ? 'Regresó' : 'Regresa') : hecho ? 'Regresaron' : 'Regresan'} ${creditos(p.regresan)} a ${paquete}`
+      : `De los ${creditos(p.usadas)} que usó de ${paquete} sólo ${p.regresan === 1 ? (hecho ? 'regresó' : 'regresa') : hecho ? 'regresaron' : 'regresan'} ${p.regresan}, porque ${tarde}`
+  const luego =
+    p.vence && p.vence <= new Date()
+      ? ', pero ese paquete ya venció'
+      : p.cambiaDeVigencia
+        ? p.vence
+          ? `; ahora vale hasta el ${fechaLarga(p.vence, tz)}`
+          : `; sus ${p.dias} días vuelven a empezar con su próxima reserva`
+        : p.seHabiaAcabado
+          ? ', que vuelve a servir'
+          : ''
+  return `${cuantos}${luego}.`
+}
+/** Por dónde se entera el CLIENTE de que se canceló, con la regla de quien lo avisa. */
+function comoSeLeAvisa(
+  r: Reservation & { customer: { email: string | null; phone: string | null } | null },
+  deposit: RespuestaDelDeposito | null,
+  sinCancelar: boolean,
+): string {
+  if (deposit === 'settled') return ''
+  const queda = { ...r, ...(deposit === 'keep' ? { depositStatus: 'FORFEITED' as const } : {}) }
+  const { correo, whatsApp } = sinCancelar
+    ? { correo: true, whatsApp: false } // lo que se decide después va sólo por correo
+    : loQuePasoConSuDeposito(queda, { venueName: '', tipo: 'RESERVACION', minHoras: null })
+  const medios = [
+    ...(correo && (r.customer?.email || r.guestEmail) ? ['correo'] : []),
+    ...(whatsApp && (r.customer?.phone || r.guestPhone) ? ['WhatsApp'] : []),
+  ]
+  if (medios.length) return `Se le avisa por ${enLista(medios)}.`
+  return `No se le avisa: no dejó ${correo && whatsApp ? 'correo ni teléfono' : 'correo'}.`
+}
+
 type ConDeposito = Pick<Reservation, 'id' | 'venueId' | 'depositAmount' | 'depositStatus' | 'depositSettledAt' | 'refundStatus'>
 const sigueSinDecidirse = async (r: ConDeposito) =>
   r.depositStatus === 'PAID' && !r.refundStatus && (await depositoSinDecidir(prisma, { venueId: r.venueId, reservationId: r.id }))
@@ -265,17 +391,22 @@ async function loQueFalta(r: ConDeposito, puede = true): Promise<string> {
   return `Sus ${enPesos(r.depositAmount!)} quedan por decidir: ${quien}.`
 }
 
-/**
- * Cancelar una reserva que ya estaba cancelada (sin cambio de clase): «listo», nada que confirmar ni devolver otra vez
- * (hz:ea4f509b:D2). Dice qué pasó con el depósito, si hubo.
- */
-async function yaCancelada(confirmationCode: string, r: ConDeposito) {
+/** Qué pasó con lo que pagó en línea, ya cancelada. Vacío si no pagó nada. */
+async function comoQuedoSuDeposito(r: ConDeposito) {
   const devuelto = r.depositStatus === 'REFUNDED' || r.refundStatus === 'SUCCEEDED'
   const quedo = r.depositStatus === 'FORFEITED' ? 'El negocio se quedó con su depósito.' : ''
   const saldado = r.depositSettledAt ? 'Su depósito ya se le descontó en la caja.' : ''
   // hz:0e9fdf20:D5: sin devolución nuestra, se lo regresó su banco por un reclamo.
   const comoSeDevolvio = r.refundStatus ? 'Su depósito ya se devolvió.' : 'El banco le regresó su depósito al cliente.'
-  const deposito = devuelto ? comoSeDevolvio : (await loQueFalta(r)) || quedo || saldado
+  return devuelto ? comoSeDevolvio : (await loQueFalta(r)) || quedo || saldado
+}
+
+/**
+ * Cancelar una reserva que ya estaba cancelada (sin cambio de clase): «listo», nada que confirmar ni devolver otra vez
+ * (hz:ea4f509b:D2). Dice qué pasó con el depósito, si hubo.
+ */
+async function yaCancelada(confirmationCode: string, r: ConDeposito) {
+  const deposito = await comoQuedoSuDeposito(r)
   return {
     ok: true,
     alreadyCancelled: true,
@@ -772,7 +903,10 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       if (gate) return text({ ok: false, planRequired: true, error: gate })
       const reservation = await prisma.reservation.findFirst({
         where: { ...where, confirmationCode },
-        include: { customer: { select: { firstName: true } }, venue: { select: { timezone: true } } },
+        include: {
+          ...PARA_NOMBRARLA,
+          aggregatorBooking: { select: { id: true } },
+        },
       })
       if (!reservation) {
         return text({ ok: false, error: `No encontré la reservación ${confirmationCode} en ese venue.` })
@@ -787,6 +921,14 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       // hz:ea4f509b:D2 (Codex r5 #4, founder 7-dic «como D1»): repetir la cancelación tras perder la respuesta es «listo». Si su dinero
       // quedó sin decidir, todavía falta eso: se pregunta, y la respuesta se aplica sin cancelar otra vez.
       if (yaEstaba && !decision) return text(await yaCancelada(confirmationCode, reservation))
+      // Ya llegó, ya terminó o no se presentó: no se pide un «sí» para algo que se va a rechazar.
+      if (!yaEstaba && !['PENDING', 'CONFIRMED'].includes(reservation.status))
+        return text({
+          ok: false,
+          code: 'RESERVATION_INVALID_TRANSITION',
+          details: { status: reservation.status },
+          error: `No se puede cancelar: ${laCitaEsta(reservation.status)}.`,
+        })
       /** El error de la cancelación. Sin depósito, el de «cambió de hora» hablaría de un dinero que no hay. */
       const noSeCancelo = (err: unknown) => {
         const error = reservationToolError(err)
@@ -814,10 +956,27 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         const yaEmpezo = !yaEstaba && reservation.startsAt <= new Date()
         return text(preguntaPorSuDeposito(reservation, options, yaEmpezo ? textoPrimeroDi(reservation) : undefined))
       }
-      const suDinero = decision && (deposit || decision.onCancel) ? ` ${alCancelar(deposit ?? 'refund', enPesos(decision.amount))}` : ''
-      // La hora ya se revisó arriba. Y con lo que se dijo de su dinero: si pagó o cambió de estado mientras tanto, se vuelve a enseñar
-      // (hz:39ee10e9:D4, Codex r12 #2).
-      const otro = cayoEnOtro([reservation.id, reservation.status, suDinero])
+      const ahora = new Date()
+      const conSuDinero = decision && (deposit || decision.onCancel) ? (deposit ?? 'refund') : null
+      const paquetes = yaEstaba ? [] : await clasesAlCancelar(reservation, scope.staffId, ahora)
+      const tz = reservation.venue.timezone
+      const cual = await laReserva(reservation)
+      const porPagar = !yaEstaba && reservation.depositStatus === 'PENDING' && reservation.depositAmount
+      const message = [
+        yaEstaba ? `Ya está cancelada ${cual}; sólo falta su dinero.` : `Se cancela ${cual}.`,
+        ...paquetes.map(p => loDeSuPaquete(p, tz)),
+        conSuDinero && alCancelar(conSuDinero, enPesos(decision!.amount)),
+        porPagar && `La liga para pagar sus ${enPesos(porPagar)} de ${palabraDelDeposito(reservation)} deja de servir.`,
+        !yaEstaba && reason && `Se anota: «${reason}».`,
+        reservation.aggregatorBooking
+          ? 'Vino de un pase (TotalPass o Wellhub): también se cancela ahí, y el pase le avisa.'
+          : comoSeLeAvisa(reservation, conSuDinero, yaEstaba),
+      ]
+        .filter(Boolean)
+        .join(' ')
+      // La hora ya se revisó arriba. Con todo lo que se dijo: si pagó, cambió de estado, o lo que regresa a su paquete ya es otra cosa, se
+      // vuelve a enseñar (hz:39ee10e9:D4, Codex r12 #2; D9).
+      const otro = cayoEnOtro([reservation.id, reservation.status, message])
       if (otro) return otro
       // Confirm-gate (M3): cancelling notifies the customer immediately and can move their deposit —
       // hard to reverse once the notification goes out. Preview first.
@@ -827,9 +986,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
           requiresConfirmation: true,
           preview: { confirmationCode, currentStatus: reservation.status, reason: reason ?? null },
           expectedStartsAt: reservation.startsAt,
-          message: yaEstaba
-            ? `La reservación ${confirmationCode} ya está cancelada; sólo falta su dinero.${suDinero}${deposit === 'settled' ? '' : ' Se le avisa por correo, si lo dejó.'} Confirma con confirm:true.`
-            : `Vas a CANCELAR la reservación ${confirmationCode}, de ${aQueHora(reservation)} (estado actual: ${reservation.status}). Esto notifica al cliente al instante.${suDinero} Confirma con confirm:true.`,
+          message,
         })
       }
       try {
@@ -838,6 +995,9 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
           startsAtVisto: laHoraVista(expectedStartsAt, reservation),
           // Lo decidido deja su propia bitácora en el servicio; si ya estaba cancelada, es la única.
           procedencia: deposit && (await mcpProvenance(scope)),
+          // El plazo se mide con el instante con que se calculó lo que regresa.
+          decididaEn: ahora,
+          clasesVistas: paquetes.reduce((n, p) => n + p.regresan, 0),
         })
         if (updated.yaEstabaCancelada) return text(await yaCancelada(confirmationCode, updated))
         await auditMcpWrite(scope, {
@@ -847,10 +1007,18 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
           venueId: reservation.venueId,
           data: { confirmationCode, reason, deposit },
         })
-        // También si lo contestado dejó de aplicar mientras se escribía: se canceló igual y su dinero sigue sin decidir.
-        const falta = await loQueFalta(updated)
-        return text({ ok: true, reservation: updated, ...(falta ? { message: `La reservación quedó cancelada. ${falta}` } : {}) })
+        for (const p of paquetes.filter(p => p.cambiaDeVigencia))
+          p.vence =
+            (await prisma.creditPackPurchase.findUnique({ where: { id: p.compraId }, select: { expiresAt: true } }))?.expiresAt ?? null
+        // Lo de su dinero, como quedó: también si lo contestado dejó de aplicar mientras se escribía (se canceló igual y sigue sin decidir).
+        const quedo = [
+          `La reserva ${confirmationCode} de ${deQuienEs(reservation)} quedó cancelada.`,
+          ...paquetes.map(p => loDeSuPaquete(p, tz, true)),
+          await comoQuedoSuDeposito(updated),
+        ]
+        return text({ ok: true, reservation: updated, message: quedo.filter(Boolean).join(' ') })
       } catch (err) {
+        if ((err as { code?: string })?.code === LO_VISTO_CAMBIO) return text(YA_CAMBIO)
         return noSeCancelo(err)
       }
     },
@@ -975,7 +1143,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
 
       const reservation = await prisma.reservation.findFirst({
         where: { ...where, confirmationCode },
-        select: { id: true, venueId: true, status: true, checkedInAt: true, venue: { select: { timezone: true } } },
+        include: PARA_NOMBRARLA,
       })
       if (!reservation) {
         return text({ ok: false, error: `No encontré la reservación ${confirmationCode} en ese venue.` })
@@ -995,16 +1163,38 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         // Ya no está «Llegó»: no hay nada que confirmar, el servicio contesta «ya estaba deshecha» o por qué no se puede.
         const llego = reservation.status === 'CHECKED_IN'
         const cuenta = llego ? await cuentaQueAbrioLaLlegada(prisma, llegada) : null
-        if (llego) {
+        const cmd: UndoCheckInCommand = {
+          reservationId: reservation.id,
+          venueId: reservation.venueId,
+          actor: { type: 'HUMAN', staffId: scope.staffId },
+          source: 'MCP',
+          now: new Date(),
+          reason: cleanReason,
+          // Leída sin llegada: una que se marque en este instante no es la que se pidió deshacer (Codex código r2 #4).
+          llegadaVista: llego ? (reservation.checkedInAt ?? undefined) : new Date(0),
+          cuentaVista: llego ? (cuenta?.id ?? null) : undefined,
+          sinPermisoDeCancelar,
+        }
+        // Lo mismo que va a guardar, o por qué se niega: nunca se pide un «sí» para algo que se va a rechazar.
+        const vaADeshacer = llego ? await ensayarDeshacerLlegada(cmd) : null
+        if (vaADeshacer) {
+          const cual = await laReserva(reservation)
+          const message = [
+            `Se deshace la llegada de ${cual}. Queda otra vez «${vaADeshacer.queda === 'PENDING' ? 'Pendiente' : 'Confirmada'}».`,
+            ...loDeshecho(vaADeshacer, reservation),
+            ...(cleanReason ? [`Se anota: «${cleanReason}».`] : []),
+          ].join(' ')
           const binding = {
-            venueId,
-            confirmationCode,
-            reason: cleanReason ?? null,
-            checkedInAt: reservation.checkedInAt,
-            orderId: cuenta?.id ?? null,
+            ...{
+              venueId,
+              confirmationCode,
+              reason: cleanReason ?? null,
+              checkedInAt: reservation.checkedInAt,
+              orderId: cuenta?.id ?? null,
+            },
+            visto: operationHash([message, vaADeshacer]),
           }
           if (!confirmationToken?.trim()) {
-            const total = Number(cuenta?.total ?? 0)
             const marcada =
               reservation.checkedInAt && formatInTimeZone(reservation.checkedInAt, reservation.venue.timezone, 'yyyy-MM-dd HH:mm')
             return text({
@@ -1013,16 +1203,9 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
               preview: {
                 confirmationCode,
                 checkedInAtLocal: marcada,
-                order: cuenta && { orderNumber: cuenta.orderNumber, total, paymentStatus: cuenta.paymentStatus },
+                order: cuenta && { orderNumber: cuenta.orderNumber, total: Number(cuenta.total), paymentStatus: cuenta.paymentStatus },
               },
-              message:
-                `Vas a deshacer la llegada de la reserva ${confirmationCode}${marcada ? `, marcada el ${marcada}` : ''}: regresa a como estaba antes.` +
-                (!cuenta
-                  ? ''
-                  : cuenta.paymentStatus === 'PENDING'
-                    ? ` Su cuenta ${cuenta.orderNumber} de ${mxn(total)}, sin cobrar, también se cancela.`
-                    : ` Su cuenta ${cuenta.orderNumber} de ${mxn(total)} ya se cerró o tiene un pago: si se cobró, no se podrá deshacer; un anticipo pagado en línea se conserva en la reserva.`) +
-                ` Confirma con el operador y, sólo con su sí, vuelve a llamar con los mismos venueId, confirmationCode y reason más este confirmationToken (vale ${CONFIRMATION_TTL / 60} minutos).`,
+              message,
               confirmationToken: issueConfirmation(scope, 'undo_check_in', binding),
               expiresInSeconds: CONFIRMATION_TTL,
             })
@@ -1036,18 +1219,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
           }
         }
 
-        const result = await deshacerLlegada({
-          reservationId: reservation.id,
-          venueId: reservation.venueId,
-          actor: { type: 'HUMAN', staffId: scope.staffId },
-          source: 'MCP',
-          now: new Date(),
-          reason: cleanReason,
-          // Leída sin llegada: una que se marque en este instante no es la que se pidió deshacer (Codex código r2 #4).
-          llegadaVista: llego ? (reservation.checkedInAt ?? undefined) : new Date(0),
-          cuentaVista: llego ? (cuenta?.id ?? null) : undefined,
-          sinPermisoDeCancelar,
-        })
+        const { deshecho, ...result } = await deshacerLlegada({ ...cmd, visto: operationHash(vaADeshacer) })
         await auditMcpWrite(scope, {
           action: 'RESERVATION_CHECK_IN_UNDONE',
           entity: 'Reservation',
@@ -1055,8 +1227,20 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
           venueId: reservation.venueId,
           data: { confirmationCode, outcome: result.outcome, reason: cleanReason ?? null },
         })
-        return text({ ok: true, outcome: result.outcome, reservation: result.reservation, cancelledOrder: result.cancelledOrder })
+        return text({
+          ok: true,
+          outcome: result.outcome,
+          reservation: result.reservation,
+          cancelledOrder: result.cancelledOrder,
+          message: deshecho
+            ? [
+                `Se deshizo la llegada de ${deQuienEs(reservation)}: su reserva ${confirmationCode} quedó otra vez «${deshecho.queda === 'PENDING' ? 'Pendiente' : 'Confirmada'}».`,
+                ...loDeshecho(deshecho, reservation, true),
+              ].join(' ')
+            : `La llegada de la reserva ${confirmationCode} ya estaba deshecha: no se cambió nada.`,
+        })
       } catch (err) {
+        if ((err as { code?: string })?.code === LO_VISTO_CAMBIO) return text(YA_CAMBIO)
         return text({ ok: false, error: (err as Error).message })
       }
     },

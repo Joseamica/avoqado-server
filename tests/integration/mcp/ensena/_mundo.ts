@@ -20,6 +20,15 @@ export const porDentro = (tabla: string, columnas: string[], porque: string) =>
 /** La fila que quedó guardada de esa tabla, y una hora suya como la contesta el asistente: para repetir lo que nace al guardarse. */
 export const laFila = (guardado: Cambio[], tabla: string): Fila => guardado.find(x => x.tabla === tabla)!.fila
 export const enZ = (hora: unknown) => new Date(`${hora}Z`).toISOString()
+/** La fila guardada, completa, como la contesta quien devuelve la ficha entera: horas en Z y el dinero como texto. */
+export const laFichaDe = (guardado: Cambio[], tabla: string): Fila =>
+  Object.fromEntries(
+    Object.entries(laFila(guardado, tabla)).flatMap(([k, v]) =>
+      k === 'updatedAt'
+        ? []
+        : [[k, typeof v === 'string' && /^\d{4}-\d\d-\d\dT/.test(v) ? enZ(v) : /amount$/i.test(k) && v != null ? String(v) : v]],
+    ),
+  )
 
 /** Deja todo listo antes de los casos del archivo y lo borra al final. Los datos se leen adentro de cada caso. */
 export function mundoDelAsistente(
