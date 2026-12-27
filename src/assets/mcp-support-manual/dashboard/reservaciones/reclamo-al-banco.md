@@ -10,7 +10,7 @@ featureCode: RESERVATIONS
 gateKind: FEATURE
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 97000fef705bf46679dcf5db8ae105d2240e69ef
+sourceRef: 8f252a19c376ab3c34dbed9c25e0a52c6d7760a6
 browserTested: 2026-12-27
 keywords:
   - el banco me retiró el anticipo

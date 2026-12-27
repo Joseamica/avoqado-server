@@ -121,7 +121,7 @@
   "navegador": {
     "estado": "PROBADO",
     "herramienta": "playwright",
-    "servidor": "SERVIDOR (94900a37c2) y panel (8f252a19c) de hz:0e9fdf20:D5, y su página de reservas (e4ab6ee), sobre una base desechable",
+    "servidor": "SERVIDOR (3323afe41d) y panel (8f252a19c) de hz:0e9fdf20:D5, y su página de reservas (e4ab6ee), sobre una base desechable",
     "fecha": "2026-12-27",
     "fotos": [
       "docs/audit/2026-12-25-reclamo-al-banco/fotos/panel-1-reclamada.png",
