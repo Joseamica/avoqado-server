@@ -445,10 +445,10 @@ describe('las piezas y el dinero de «Ventas por artículo»', () => {
     expect(cifras(await top([s]))).toEqual({ Flan: [3, 5000] })
     expect(await enElReporte(s)).toEqual({ Flan: [3, 5000] })
 
-    // Dos piezas con un extra de $20 regaladas en una mesa: el reporte les resta $20 de más a las vendidas. Aquí no quitan dinero.
+    // Dos piezas con un extra de $20 regaladas en una mesa: cuentan piezas y no suman ni quitan dinero, tampoco en el reporte.
     await venta(s, [{ ...regalado, unitPrice: 50, quantity: 2, extra: 20, discountAmount: 140, total: 0 }])
     expect(cifras(await top([s]))).toEqual({ Flan: [5, 5000] })
-    expect(await enElReporte(s)).toEqual({ Flan: [5, 3000] })
+    expect(await enElReporte(s)).toEqual({ Flan: [5, 5000] })
   })
 
   const CASOS: Array<{ caso: string; vender: (s: Sucursal, p: Record<'A' | 'B', string>) => Promise<unknown>; esperado: Cifras }> = [
