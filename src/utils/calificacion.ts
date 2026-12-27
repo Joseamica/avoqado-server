@@ -60,16 +60,20 @@ export function queSePregunta(
   venta: VentaPorCalificar,
   ahora = new Date(),
 ): 'NADA' | 'PRINCIPAL' | 'TODAS' {
-  if (venta.origen === 'WEB' || venta.origen === 'PAYMENT_LINK') return 'PRINCIPAL'
-  if (!pantalla) return 'TODAS'
+  // Pidió por internet: todavía no recibe lo suyo.
+  const enLinea = venta.origen === 'WEB' || venta.origen === 'PAYMENT_LINK'
+  if (!pantalla) return enLinea ? 'PRINCIPAL' : 'TODAS'
   // Un paquete de clases o una tarjeta de regalo: todavía no recibe nada.
   if (venta.renglones.length > 0 && venta.renglones.every(r => r.creditPackId || r.giftCardId)) return 'NADA'
-  if (pantalla === 'cliente' && venta.enMesa) return 'NADA'
+  // El cliente está sentado o en su casa: frente a la caja quedan el mesero, la cajera o el repartidor.
+  const lejosDeLaCaja = venta.enMesa || venta.tipo === 'DELIVERY'
+  if (pantalla === 'cliente' && lejosDeLaCaja) return 'NADA'
   if (pantalla === 'terminal') {
     // Sin tarjeta, el cliente nunca toca la terminal.
     if (venta.metodo !== 'CREDIT_CARD' && venta.metodo !== 'DEBIT_CARD') return 'NADA'
-    if (venta.laCajaSeEncarga && !venta.enMesa) return 'NADA'
+    if (venta.laCajaSeEncarga && !lejosDeLaCaja) return 'NADA'
   }
+  if (enLinea) return 'PRINCIPAL'
   const conTodo = pantalla === 'terminal' ? 'PRINCIPAL' : 'TODAS'
   if (venta.cita) {
     if (venta.cita.status === 'COMPLETED') return conTodo

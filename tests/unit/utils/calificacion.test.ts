@@ -147,6 +147,41 @@ describe('queSePregunta: sólo a quien tiene la pantalla enfrente, ya pagó y ya
       'PRINCIPAL',
       'PRINCIPAL',
     ],
+    [
+      '18 · pedido en línea cobrado con la terminal desde la caja que ya pregunta',
+      { giro: 'RESTAURANT', origen: 'WEB', tipo: 'PICKUP', laCajaSeEncarga: true },
+      'PRINCIPAL',
+      'NADA',
+      'PRINCIPAL',
+    ],
+    [
+      '18 · folio web cobrado en efectivo en la terminal: la tiene la cajera',
+      { giro: 'RESTAURANT', origen: 'WEB', tipo: 'PICKUP', metodo: 'CASH' },
+      'PRINCIPAL',
+      'NADA',
+      'PRINCIPAL',
+    ],
+    [
+      '18 · folio web de sólo paquetes',
+      { giro: 'FITNESS', origen: 'WEB', renglones: [{ creditPackId: 'p', giftCardId: null }] },
+      'NADA',
+      'NADA',
+      'PRINCIPAL',
+    ],
+    [
+      '19 · entrega propia: enfrente de la caja está el repartidor',
+      { giro: 'RESTAURANT', tipo: 'DELIVERY', abierta: hace(60) },
+      'NADA',
+      'PRINCIPAL',
+      'TODAS',
+    ],
+    [
+      '19 · entrega cobrada con la terminal en la puerta',
+      { giro: 'RETAIL_STORE', tipo: 'DELIVERY', laCajaSeEncarga: true },
+      'NADA',
+      'PRINCIPAL',
+      'TODAS',
+    ],
     ['18 · liga de pago', { origen: 'PAYMENT_LINK' }, 'PRINCIPAL', 'PRINCIPAL', 'PRINCIPAL'],
   ])('%s', (_fila, v, cliente, terminal, ticket) => {
     expect({

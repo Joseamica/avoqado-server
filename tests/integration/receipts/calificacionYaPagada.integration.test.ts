@@ -147,6 +147,9 @@ describe('las preguntas que agrega el dueño (hz:736a17d8:D1)', () => {
       { question: '¿La atención?', average: 4.5, count: 2 },
       { question: '¿El precio?', average: 2, count: 1 },
     ])
+    // La que hoy pregunta va primero: con muchas viejas no se queda fuera del tope.
+    await updateVenueSettings(venueId, { reviewExtraQuestions: ['¿El precio?'] } as any)
+    expect((await preguntas())?.map(q => q.question)).toEqual(['¿El precio?', '¿La atención?'])
     const { reviews } = await getReviewsPage(venueId, rango)
     expect(reviews.find(r => r.id === review.id)?.answers).toEqual([
       { question: '¿La atención?', rating: 4 },

@@ -106,7 +106,10 @@ export async function getReviewsPage(venueId: string, query: ReviewsPageQuery): 
       (SELECT COALESCE(json_agg(q), '[]') FROM (
         SELECT a.question, avg(a.rating)::float AS average, count(*)::int AS count
         FROM "ReviewAnswer" a JOIN filtradas f ON f.id = a."reviewId"
-        GROUP BY a.question ORDER BY count(*) DESC, a.question LIMIT 20) q) AS questions
+        GROUP BY a.question
+        -- Primero las que hoy pregunta: una recién puesta no se queda fuera del tope (hz:736a17d8:D1, Codex r2 #6).
+        ORDER BY a.question = ANY(COALESCE((SELECT "reviewExtraQuestions" FROM "VenueSettings" WHERE "venueId" = ${venueId}), '{}')) DESC,
+          count(*) DESC, a.question LIMIT 100) q) AS questions
     FROM filtradas
   `
 

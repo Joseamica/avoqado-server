@@ -187,6 +187,8 @@ export interface TerminalPaymentStatus {
   tip: number // PESOS
   orderId: string | null
   paymentId: string | null
+  /** hz:736a17d8:D1: la llave del ticket, para la caja que perdió la respuesta del cobro. Aditivo: null = aún no hay. */
+  receiptAccessKey?: string | null
   senderDevice: string | null
   lateResult: boolean
   cancelDisposition?: string | null
@@ -4056,7 +4058,13 @@ class TerminalPaymentService {
     if (!row) return null
     // Cobro simple · S1 (Review Focus 2): sin temporizador (publicación, reinicio), la primera lectura cierra la fila vencida.
     if (await this.cerrarSiVencio(row)) row = (await prisma.terminalPaymentRequest.findFirst({ where: { requestId, venueId } })) ?? row
-    return proyectarEstado(row)
+    const estado = proyectarEstado(row)
+    if (!estado.paymentId) return estado
+    // Un ticket que no se puede leer nunca esconde el desenlace del cobro.
+    const ticket = await prisma.digitalReceipt
+      .findFirst({ where: { paymentId: estado.paymentId, payment: { venueId } }, orderBy: { createdAt: 'asc' }, select: { accessKey: true } })
+      .catch(() => null)
+    return { ...estado, receiptAccessKey: ticket?.accessKey ?? null }
   }
 
   /**
