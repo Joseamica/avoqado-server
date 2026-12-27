@@ -85,6 +85,7 @@ export interface LockedRescheduleReservation {
   partySize: number
   classSessionId: string | null
   status: string
+  updatedAt: Date
 }
 
 interface LockedRescheduleAppointmentHold extends LockedNormalAppointmentHold {
@@ -184,7 +185,7 @@ export async function lockReservationForReschedule(
 ): Promise<LockedRescheduleReservation> {
   const rows = await tx.$queryRaw<LockedRescheduleReservation[]>`
     SELECT id, "venueId", "startsAt", "endsAt", "blockedEndsAt", duration, "productId", "productIds", "tableId",
-           "assignedStaffId", "partySize", "classSessionId", status
+           "assignedStaffId", "partySize", "classSessionId", status, "updatedAt"
     FROM "Reservation"
     WHERE id = ${args.reservationId} AND "venueId" = ${args.venueId}
     FOR UPDATE
@@ -268,7 +269,7 @@ export async function mintNormalAppointmentHold(input: MintNormalAppointmentHold
       await lockAppointmentVenue(tx, input.venueId)
       const checkedAt = new Date()
       if (!settings.publicBooking.enabled) {
-        throw new BadRequestError('Las reservaciones en linea no estan habilitadas')
+        throw new BadRequestError('Las reservaciones en línea no están habilitadas')
       }
       // hz:a71fa74a:D7: su cita ya quedó y el apartado llegó después: guardarlo ocuparía otro lugar por nadie.
       if (

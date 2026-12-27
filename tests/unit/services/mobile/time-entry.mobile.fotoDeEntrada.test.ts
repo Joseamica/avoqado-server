@@ -153,13 +153,17 @@ describe('clockIn — un solo «¿ya tiene entrada? → crearla» a la vez por p
 
     await clockIn({ venueId: 'venue-1', pin: '1234' })
 
-    expect(orden).toEqual(['candado', 'candado', 'revisa', 'crea'])
+    expect(orden).toEqual(['candado', 'candado', 'candado', 'revisa', 'crea'])
     expect(prismaMock.$transaction).toHaveBeenCalledTimes(1)
     const calls = (prismaMock.$queryRaw as jest.Mock).mock.calls
     expect(calls[0][0].join('?')).toContain('pg_advisory_xact_lock')
-    // La de la persona (la que espera la corrección de una salida olvidada) y, después, la de antes con la sucursal, que
+    // Primero la de la checada con llave (la fila que el POS guardó sin internet, hz:45c542ef:D4). La de la persona (la que espera la corrección de una salida olvidada) y, después, la de antes con la sucursal, que
     // todavía toma la versión anterior mientras conviven en un despliegue (Codex 26-nov sobre #659, r4).
-    expect(calls.map((c: unknown[]) => c[1])).toEqual(['time-entry-clock-in:staff-1', 'time-entry-clock-in:venue-1:staff-1'])
+    expect(calls.map((c: unknown[]) => c[1])).toEqual([
+      'checada:staff-1',
+      'time-entry-clock-in:staff-1',
+      'time-entry-clock-in:venue-1:staff-1',
+    ])
   })
 })
 

@@ -1,7 +1,7 @@
 {
   "pagina": "tpv/cobro/cuentas-por-cobrar",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "27dfdeef3121fd300c3b4e699297fe3d6f8984ea",
+  "sourceRef": "f269092ab29927f459e803c03d0330497146b160",
   "version": "2.25.3",
   "pasos": [
     {
@@ -13,25 +13,25 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarViewModel.kt",
-      "linea": 184,
+      "linea": 189,
       "cita": "return \"$cuando · ${c.productos"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarScreen.kt",
-      "linea": 122,
+      "linea": 125,
       "cita": "Buscador(ui.busqueda, onBuscar"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarScreen.kt",
-      "linea": 180,
+      "linea": 184,
       "cita": "\"Cobrar ${CurrencyFormatter"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarViewModel.kt",
-      "linea": 45,
+      "linea": 49,
       "cita": "\"Abriendo…\""
     },
     {
@@ -50,7 +50,7 @@
     {
       "permiso": "payments:create",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarScreen.kt",
-      "linea": 82
+      "linea": 83
     }
   ],
   "plan": [],
@@ -58,39 +58,39 @@
     {
       "afirmacion": "Sin conexión la lista se queda con su aviso y «Cobrar» se apaga",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarScreen.kt",
-      "linea": 134
+      "linea": 137
     },
     {
       "afirmacion": "Se vuelve a leer cada 5 s sin conexión y se pone al día sola",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarViewModel.kt",
-      "linea": 175
+      "linea": 180
     }
   ],
   "rutas": [
     {
       "ruta": "Problema: «Esta cuenta ya no está por cobrar»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarViewModel.kt",
-      "linea": 52
+      "linea": 56
     },
     {
       "ruta": "Problema: «Hay un cobro de esta cuenta subiéndose»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarViewModel.kt",
-      "linea": 57
+      "linea": 61
     },
     {
       "ruta": "Problema: «La tarjeta de esta cuenta ya se aprobó»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarViewModel.kt",
-      "linea": 63
+      "linea": 67
     },
     {
       "ruta": "Problema: «Hay un cobro en curso en esta terminal»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarViewModel.kt",
-      "linea": 56
+      "linea": 60
     },
     {
       "ruta": "Problema: «Tu puesto no puede ver las cuentas»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarViewModel.kt",
-      "linea": 50
+      "linea": 54
     },
     {
       "ruta": "La lista enseña las 50 más nuevas",

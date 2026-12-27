@@ -26,7 +26,6 @@ function baseInput(over: Record<string, any> = {}) {
     mappingsTotal: 10,
     mappingsAssigned: 10,
     empleadosActivos: 0,
-    empleadosSinClaveEntFed: 0,
     manifiestoPendingSteps: [] as string[] | null,
     ...over,
   }

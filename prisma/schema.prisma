@@ -4724,6 +4724,9 @@ model TimeEntry {
   /// sucursal no cambia cómo se juzga una salida tardía ni la corrección del gerente (Codex 26-nov r1 #1). null en los
   /// cierres de antes: se juzgan con la regla de fábrica, que era la vigente.
   limiteOlvidada   DateTime?
+  /// La agregó un gerente desde Asistencia porque la persona no checó (nadie la marcó en un aparato). El quién y el porqué van
+  /// en `editedBy` y `notes`. Sólo éstas se pueden quitar. Ver `src/services/dashboard/checadaAgregada.service.ts`.
+  agregadaAMano    Boolean @default(false)
 
   // Manager validation (approve/reject clock-in/out evidence)
   validationStatus TimeEntryValidation @default(PENDING)
@@ -4761,6 +4764,15 @@ model TimeEntryBreak {
 
   startTime DateTime
   endTime   DateTime?
+
+  /// Las llaves (UUID) con que la caja mandó el inicio y el regreso (hz:45c542ef:D4): la misma dos veces es el mismo toque.
+  llaveInicio    String?  @unique
+  llaveFin       String?  @unique
+  /// La hora del regreso la dijo el reloj del aparato, que se pudo mover: Asistencia avisa «sin confirmar».
+  horaDelAparato Boolean @default(false)
+  /// Lo corrigió el gerente desde Asistencia (hz:47a60776:D8): ni un aparato ni un cierre automático mueven sus horas. «Quitado» =
+  /// corregido y en cero minutos: la fila se queda, para que un envío repetido del aparato no lo abra otra vez.
+  corregidoAt DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -20010,6 +20022,24 @@ model McpToolCall {
   @@index([venueId, createdAt])
   @@index([staffId, createdAt])
   @@map("mcp_tool_calls")
+}
+
+/// Una confirmación del asistente (`/mcp`) se aplica una sola vez: la fila la aparta antes de aplicar y luego guarda su respuesta
+/// (hz:39ee10e9:D4). `response` va cifrada con una llave que sale de la propia confirmación, que aquí no se guarda. Se borra a los 7 días.
+model McpConfirmationReceipt {
+  id         String   @id @default(cuid())
+  tokenHash  String   @unique // sha256 de la confirmación, nunca la confirmación
+  staffId    String
+  orgId      String
+  toolName   String
+  changeHash String? // con qué se reconoce si se pide otra vez; null = repetirlo no hace daño y no se avisa
+  outcome    String? // null = se está aplicando (o el proceso murió) · 'ok' | 'error' | 'unsure' (dijo que no, pero pudo quedar) | 'threw'
+  response   Bytes?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([changeHash, createdAt])
+  @@map("mcp_confirmation_receipts")
 }
 
 // Reporte que la IA del negocio manda, con el «sí» del usuario, cuando una herramienta del MCP le falla (hz:ef2024dc:D1).

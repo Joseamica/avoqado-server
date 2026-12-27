@@ -324,7 +324,7 @@ export const passkeyRegisterChallenge = async (req: Request, res: Response, next
       return res.status(401).json({ success: false, message: 'No autenticado' })
     }
 
-    const result = await authMobileService.generatePasskeyRegistrationOptions(staffId)
+    const result = await authMobileService.generatePasskeyRegistrationOptions(staffId, req.body?.password, req.authContext?.venueId ?? null)
 
     res.status(200).json({
       success: true,

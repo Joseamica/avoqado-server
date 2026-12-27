@@ -18,7 +18,7 @@ import { ESTADOS_FUERA_DE_LA_MESA, esCuentaVivaSinPagar } from '../shared/cuenta
 import { PAGO_PARA_SALDO_SELECT } from '../shared/orderBalance'
 import { ESTADOS_DE_PAGO_DEL_RESTANTE } from './restanteDeLaMesa'
 import { tarjetaDeLaCuenta } from './tarjetaDeLaCuenta'
-import { asegurarFichasLibres, cederNumeroDeFicha, rechazarSiEsFicha } from './fichas.service'
+import { asegurarFichasLibres, cederNumeroDeFicha, comensalesParaLaApp, rechazarSiEsFicha } from './fichas.service'
 import { assertCardOrderMoneyFrozenInTx } from '../online-ordering/card/guards'
 import { CUENTA_YA_EN_ESA_MESA } from '../mobile/yaEstabaHecho'
 
@@ -219,7 +219,7 @@ export async function getTablesWithStatus(venueId: string): Promise<TableStatusR
         ? {
             id: table.currentOrder.id,
             orderNumber: table.currentOrder.orderNumber,
-            covers: table.currentOrder.covers,
+            covers: comensalesParaLaApp(table.currentOrder.covers),
             total: Number(table.currentOrder.total),
             itemCount: table.currentOrder.items.length,
             version: table.currentOrder.version,
@@ -247,7 +247,7 @@ export async function getTablesWithStatus(venueId: string): Promise<TableStatusR
     openOrders: (openByTable.get(table.id) ?? []).map(o => ({
       id: o.id,
       orderNumber: o.orderNumber,
-      covers: o.covers,
+      covers: comensalesParaLaApp(o.covers),
       total: Number(o.total),
       itemCount: o._count.items,
       version: o.version,
@@ -276,7 +276,7 @@ export async function assignTable(
   venueId: string,
   tableId: string,
   staffId: string,
-  covers: number,
+  covers: number, // 0 = «Sin comensales»
   terminalId?: string | null, // Terminal that created this order (for sales attribution)
   /**
    * Huella del reducer offline (plan 2026-10-13-sync-retoma-por-llave): corre DENTRO de esta transacción en sus tres
@@ -364,7 +364,7 @@ export async function assignTable(
 
     // Reserved tables can only be opened through reservation check-in flow
     if (table.status === TableStatus.RESERVED) {
-      throw new BadRequestError('Mesa reservada para una reservacion proxima')
+      throw new BadRequestError('Mesa reservada para una reservación próxima')
     }
 
     // D51: con la hora de la apertura sin red, sólo se adopta lo que ya estaba en la mesa (sin ella, cualquiera, como hoy). Que la
@@ -551,7 +551,7 @@ export async function assignTable(
     return { order: newOrder, isNewOrder: true, table, staffVenue }
   }, ORDER_LOCK_WAIT_BUDGET)
 
-  if (!result.isNewOrder) return { order: result.order, isNewOrder: false }
+  if (!result.isNewOrder) return { order: result.order.covers === 0 ? { ...result.order, covers: null } : result.order, isNewOrder: false }
   const { order: newOrder, table, staffVenue } = result
 
   void logAction({
@@ -560,7 +560,7 @@ export async function assignTable(
     entityId: table.id,
     staffId,
     venueId,
-    data: { orderId: newOrder.id, covers },
+    data: { orderId: newOrder.id, covers: comensalesParaLaApp(covers) },
   })
 
   // Ficha de barra ocupada: reponer el surtido de libres fuera de la transacción, sin esperar ni propagar su error.
@@ -577,7 +577,7 @@ export async function assignTable(
       status: 'OCCUPIED',
       orderId: newOrder.id,
       orderNumber: newOrder.orderNumber,
-      covers,
+      covers: comensalesParaLaApp(covers),
       waiter: {
         id: staffVenue.staffId,
         name: `${staffVenue.staff.firstName} ${staffVenue.staff.lastName}`,
@@ -586,7 +586,7 @@ export async function assignTable(
   }
 
   return {
-    order: newOrder,
+    order: covers === 0 ? { ...newOrder, covers: null } : newOrder,
     isNewOrder: true,
   }
 }
@@ -778,7 +778,7 @@ export async function cuentaAparteParaRondaTardia(p: {
       status: 'OCCUPIED',
       orderId: result.orderId,
       orderNumber: result.orderNumber,
-      covers: p.covers,
+      covers: comensalesParaLaApp(p.covers),
       waiter: { id: staffId, name: result.staff ? `${result.staff.firstName} ${result.staff.lastName}`.trim() : '' },
     })
   }
@@ -952,6 +952,20 @@ export async function releaseTableIfSettled(venueId: string, tableId: string): P
   return true
 }
 
+/** Las mesas de cuentas liquidadas desde el panel, después del commit: un fallo aquí nunca desmiente el pago. */
+export async function liberarMesasLiquidadas(venueId: string, tableIds: string[]): Promise<void> {
+  for (const tableId of new Set(tableIds)) {
+    try {
+      await releaseTableIfSettled(venueId, tableId)
+    } catch (error) {
+      logger.error('⚠️ No se pudo liberar la mesa tras liquidar la cuenta (el pago NO se ve afectado)', {
+        tableId,
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
+  }
+}
+
 /**
  * TABLE_SERVICE — move an OPEN check to another table (Square's "Mover").
  * The order keeps everything (items, courses, payments in flight are blocked
@@ -1049,7 +1063,7 @@ export async function publishMovedOrder(
       status: 'OCCUPIED',
       orderId: order.id,
       orderNumber: order.orderNumber,
-      covers: order.covers,
+      covers: comensalesParaLaApp(order.covers),
       waiter,
     })
   }
@@ -1194,7 +1208,7 @@ export async function publishOrderWaiterAssignment(
           status: 'OCCUPIED',
           orderId: order.id,
           orderNumber: order.orderNumber,
-          covers: order.covers,
+          covers: comensalesParaLaApp(order.covers),
           waiter: { id: staff.id, name: staffName },
         })
       }
@@ -1494,7 +1508,7 @@ export async function updateTable(
       ? {
           id: updatedTable.currentOrder.id,
           orderNumber: updatedTable.currentOrder.orderNumber,
-          covers: updatedTable.currentOrder.covers,
+          covers: comensalesParaLaApp(updatedTable.currentOrder.covers),
           total: Number(updatedTable.currentOrder.total),
           itemCount: updatedTable.currentOrder.items.length,
           version: updatedTable.currentOrder.version,

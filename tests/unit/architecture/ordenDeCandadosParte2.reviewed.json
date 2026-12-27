@@ -559,6 +559,14 @@
     }
   },
   "aperturas": {
+    "src/services/mobile/auth.mobile.service.ts#verifyPasskeyRegistration": {
+      "etiqueta": "verifyPasskeyRegistration",
+      "cantidad": 1
+    },
+    "src/services/dashboard/auth.service.ts#resetPassword": {
+      "etiqueta": "resetPassword",
+      "cantidad": 1
+    },
     "src/services/invitation.service.ts#acceptInvitation": {
       "etiqueta": "acceptInvitation",
       "cantidad": 1,
@@ -1520,8 +1528,8 @@
     },
     "src/services/dashboard/rawMaterial.service.ts#ajustarUnaVez": {
       "etiqueta": "adjustStock",
-      "cantidad": 1,
-      "nota": "hz:a66e7173:D1 «A» (candados de inventario, 3-dic): toda transacción que mueve inventario repite sola el 40P01. Entrada manual: el lote sin bitácora (crearLoteEnTx); STOCK_BATCH_CREATED va después del commit."
+      "cantidad": 2,
+      "nota": "hz:a66e7173:D1 «A» (candados de inventario, 3-dic): toda transacción que mueve inventario repite sola el 40P01. Entrada manual: el lote sin bitácora (crearLoteEnTx); STOCK_BATCH_CREATED va después del commit. La otra es el recuento sin diferencia (hz:5b427945:D4): fila tomada, bitácora y fecha; sólo escribe en la base."
     },
     "src/services/dashboard/rawMaterial.service.ts#deductStockForRecipe": {
       "etiqueta": "deductStockForRecipe",

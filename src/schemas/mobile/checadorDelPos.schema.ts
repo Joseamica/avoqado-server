@@ -1,0 +1,26 @@
+import { z } from 'zod'
+
+/**
+ * Una checada del reloj del POS (hz:45c542ef:D4). La persona sale de la `firma` que la caja recibió al identificarla. `edadMs` es cuánto esperó
+ * en la caja, medido con el reloj que nadie mueve a mano; sin él, la hora sale de `ocurrioAt` y de `X-Device-Time`.
+ */
+const checadaDelPosBodySchema = z
+  .object({
+    tipo: z.enum(['ENTRADA', 'SALIDA', 'FIN_DESCANSO'], {
+      errorMap: () => ({ message: 'El tipo de checada no es válido.' }),
+    }),
+    llave: z.string().uuid({ message: 'La llave de la checada debe ser un UUID.' }),
+    firma: z.string().min(1, { message: 'Falta la firma de quien checó.' }).max(2048),
+    ocurrioAt: z.string().datetime({ offset: true, message: 'La hora de la checada debe ser ISO 8601.' }),
+    edadMs: z.number().int().nonnegative({ message: 'La espera no puede ser negativa.' }).nullish(),
+    // La entrada de la que habla: su id si la caja la conoce, o su llave si sigue en la fila. Sin ninguno, la del turno.
+    timeEntryId: z.string().min(1).max(64).nullish(),
+    llaveEntrada: z.string().uuid({ message: 'La llave de la entrada debe ser un UUID.' }).nullish(),
+    descanso: z.string().min(1).max(64).nullish(), // en FIN_DESCANSO, el descanso que la caja conoce: su id, o la llave con que lo pidió
+    nota: z.string().max(500, { message: 'La nota es demasiado larga.' }).nullish(),
+    checkInPhoto: z.string().nullish(), // base64 (JPEG); su tamaño lo revisa `decodificarSelfie`
+  })
+  .refine(b => !(b.timeEntryId && b.llaveEntrada), { message: 'Manda timeEntryId o llaveEntrada, sólo uno.' })
+
+export const checadaDelPosSchema = z.object({ body: checadaDelPosBodySchema })
+export type ChecadaDelPosBody = z.infer<typeof checadaDelPosBodySchema>

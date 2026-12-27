@@ -115,6 +115,8 @@ export async function getInvitationByToken(token: string) {
     roleDisplayName, // Custom role name from venue settings (if configured)
     organizationName: invitation.organization.name,
     venueName: invitation.venue?.name || null,
+    /** Dos sucursales del mismo negocio pueden llamarse igual: el panel abre ésta. */
+    venueId: invitation.venue?.id ?? null,
     inviterName: `${invitation.invitedBy.firstName} ${invitation.invitedBy.lastName}`,
     expiresAt: invitation.expiresAt.toISOString(),
     status: invitation.status,
@@ -435,7 +437,7 @@ export async function acceptInvitation(
       } else {
         // Brand new user - require firstName, lastName, password
         if (!userData.firstName || !userData.lastName || !hashedPassword) {
-          throw new AppError('Se requiere nombre, apellido y contrasena para crear una cuenta nueva', 400)
+          throw new AppError('Se requiere nombre, apellido y contraseña para crear una cuenta nueva', 400)
         }
 
         // Validate password rule for NEW accounts only (8-128 chars, not a common one; no composition rules).

@@ -33,7 +33,7 @@ import { crearCitaPagada, leerPagoDeLaCita } from '@/services/reservation/citaPa
 import { bloqueDeJson, solicitudAJson, solicitudDeJson, type SolicitudDeCita } from '@/services/reservation/citaPorPagar.tipos'
 import { enLaCitaAceptado } from '@/services/reservation/saldoEnLaCita'
 import { normalizeBookedProductIds } from '@/services/reservation/resolveAppointmentWindow'
-import { buildReservationCheckoutReturnUrls } from '@/services/reservation/reservationReturnUrl'
+import { bookingPublicUrl, buildReservationCheckoutReturnUrls } from '@/services/reservation/reservationReturnUrl'
 
 /** El apartado dura lo que la liga y 15 min más: la clienta que paga en el último minuto no pierde su horario mientras llega el aviso. */
 const MARGEN_DEL_APARTADO_MS = 15 * 60_000
@@ -179,7 +179,7 @@ async function guardarCitaPorPagar(a: AbrirCitaPorPagar, holdId: string) {
   const apartadoVence = new Date(ligaVence.getTime() + MARGEN_DEL_APARTADO_MS)
   const blockedEndsAt = new Date(bloque.blockedEndsAt)
   const { successUrl, cancelUrl } = buildReservationCheckoutReturnUrls({
-    bookingPublicUrl: process.env.BOOKING_PUBLIC_URL || 'http://localhost:5174',
+    bookingPublicUrl: bookingPublicUrl(),
     venueSlug: a.venue.slug,
     venueWebsite: a.venue.website,
     requestedSuccessUrl: a.requestedSuccessUrl,

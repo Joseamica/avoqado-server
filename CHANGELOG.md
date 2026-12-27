@@ -9,6 +9,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Added
 
+- Reagendar una cita (hz:4088e050:D3 y D6): `POST /reservations/:id/reschedule` acepta `duration` (minutos), que alarga o acorta esa cita también
+  donde se agenda por profesionista, si está libre todo ese rato; sin ella dura lo mismo, como hoy. Y acepta `expectedStartsAt` y `expectedEndsAt`,
+  el horario que enseñaba la pantalla: si alguien ya la movió, 409 `APPOINTMENT_TIME_CHANGED` con el de hoy, sin guardar ni avisar al cliente,
+  también si ya está justo como se pide («Ya estaba en ese horario…»). Los
+  tres son opcionales: las apps ya instaladas siguen igual. En el MCP, `reschedule_reservation` acepta `newDurationMinutes`.
+  Si sólo cambia el fin, el aviso al cliente dice a qué hora termina ahora.
 - Mesas en la terminal (hz:nube0000:na9926fa): `PATCH /tpv/venues/:id/orders/:orderId/items` acepta por renglón `displayedUnitPrice`,
   `displayedModifierPrices` y `catalogAt`, opcionales. El renglón nuevo con llave se cobra al más bajo entre lo que mostró la terminal, si fue
   real en las últimas 72 h, y lo de hoy, también en cada extra; lo que se cobró distinto viene en `priceChanges`. Un dato que no cuadre se
@@ -105,6 +111,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- Los extras de un grupo salen siempre en el orden en que se capturaron, el mismo de la tienda en línea (hz:e6676f0f:D1): al editar el precio
+  de uno, las listas de productos, el menú y los grupos lo mandaban al final. Sólo cambia el orden de `modifiers`, no sus datos.
 - Historial de la terminal (hz:3f3a16d1:D6): en `GET /tpv/venues/:venueId/reports/historical`, el periodo en curso (en la zona del negocio) va con
   `salesChange` y `ordersChange` en `null`: comparaba medio día contra un día completo. Los periodos cerrados no cambian.
 - Reportes de la terminal (hz:3f3a16d1:D3): en `GET /tpv/venues/:venueId/shifts-summary`, `staffSales[].totalOrders` contaba cobros; ahora

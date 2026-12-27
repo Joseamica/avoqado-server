@@ -56,7 +56,16 @@ jest.mock('@/utils/prismaClient', () => ({
       findUnique: (...a: unknown[]) => mockVenueFindUnique(...(a as [])),
       findUniqueOrThrow: async () => ({ timezone: 'America/Mexico_City' }),
     },
-    creditPack: { findMany: (...a: unknown[]) => mockPackFindMany(...(a as [])) },
+    // Lo que la base siempre trae (moneda, id del producto) y lo que un Ilimitado necesita para venderse, si la prueba no lo pone.
+    creditPack: {
+      findMany: async (...a: unknown[]) =>
+        (await mockPackFindMany(...(a as []))).map((p: any) => ({
+          currency: 'MXN',
+          ...p,
+          validityDays: p.validityDays ?? (p.items.some((i: any) => i.unlimited) ? 30 : null),
+          items: p.items.map((i: any) => ({ alsoCovers: [], ...i, product: { id: i.product.name.toLowerCase(), ...i.product } })),
+        })),
+    },
     creditPackPurchase: {
       count: (...a: unknown[]) => mockPurchaseCount(...(a as [])),
       findMany: (...a: unknown[]) => mockComprasFindMany(...(a as [])),
@@ -588,7 +597,7 @@ describe('redeem_credit (write, confirm-gated, creditPacks:redeem)', () => {
     mockCustomerFindMany.mockResolvedValueOnce([{ id: 'c1', firstName: 'Juan', lastName: 'P' }])
     mockBalanceFindMany.mockResolvedValueOnce([balance()])
     mockStaffVenueFindFirst.mockResolvedValueOnce({ id: 'sv-1' })
-    mockRedeem.mockRejectedValueOnce(new Error('Los creditos han expirado'))
+    mockRedeem.mockRejectedValueOnce(new Error('Los créditos han expirado'))
     const out = parse(await call('redeem_credit', { venueId: 'v1', search: 'juan', confirm: true, resolvedBalanceId: 'bal1' }))
     expect(out.ok).toBe(false)
     expect(out.error).toMatch(/expirado/)

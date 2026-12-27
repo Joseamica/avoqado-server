@@ -22,6 +22,7 @@ import {
   previewPercentPromotion,
   setPromotionGroupStatus,
 } from '@/services/launchCampaigns/hybridPromotionGroup.service'
+import { siSeRepite } from '../loQueSeVio'
 
 const ONLY_AVOQADO = 'Solo Avoqado puede ver o cambiar los precios de lista y los descuentos.'
 const GAP_PAGE_SIZE = 50
@@ -198,6 +199,7 @@ export function registerHybridPricingTools(server: McpServer, scope: McpScope) {
       try {
         if (!approved) {
           const { rows, creatable } = await previewPercentPromotion(input)
+          siSeRepite()
           return text({
             ok: false,
             requiresConfirmation: true,

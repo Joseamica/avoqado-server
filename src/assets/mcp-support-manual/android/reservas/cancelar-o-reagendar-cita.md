@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 094e738c935dfe792709d1f05b594a8602719e2a
+sourceRef: 6706354ff0df67589448fc51dbb2f09ec4df04bd
 deviceTested: 2026-12-26
 keywords:
   - cancelar cita
@@ -33,6 +33,15 @@ keywords:
   - la cita ya está marcada como llegó
   - reagendar no me deja tocar continuar
   - reagendar sale con otra hora
+  - cambié la hora de fin y no se guardó
+  - no me deja cambiar el fin
+  - alargar una cita
+  - acortar una cita
+  - cambiar cuánto dura la cita
+  - ya la habían movido
+  - el profesionista no está disponible en ese horario
+  - no puedo reagendar una clase
+  - muévela a otra clase
 ---
 
 ## Antes de empezar
@@ -49,12 +58,17 @@ keywords:
 ## Problemas frecuentes
 
 - Desde la versión 2.25.88, *Reagendar* abre con la fecha y la hora que ya tiene la cita: si mueves el *Inicio*, el *Fin* se mueve igual, y *Continuar* se prende cuando cambias algo. Si termina después de la medianoche, el *Fin* dice «(día siguiente)». En una versión anterior abre con la fecha de hoy de 10:00 a 11:00: pon la hora y también cuánto dura.
+- Para alargar o acortar sólo esa cita, cambia el *Fin* (desde la versión 2.25.88). El precio no cambia. Si el *Fin* sale apagado y dice «Al reagendar, la cita dura lo mismo», o lo cambias y no se guarda, tu versión es anterior: actualiza la app.
+- Si sale «El profesionista no está disponible en ese horario», no se guardó: a esa hora ya tiene otra cita, una clase o algo en su calendario, o no trabaja. Elige otra hora o una cita más corta.
+- Si sale «Ya la habían movido: ahora es…», no se guardó: otra persona (otra tablet o la computadora) le cambió la hora mientras la tenías abierta. La cita ya se ve con su hora de hoy: si todavía quieres moverla, elige la hora otra vez. También sale al arrastrarla en *Calendario*.
+- Si sale «Ya estaba en ese horario: …», la cita ya tenía justo esa hora: otra persona eligió la misma, o tu primer intento sí se guardó. Esta vez no se le mandó otro aviso al cliente.
 - *Reagendar* y *Cancelar* sólo salen antes de marcar la llegada del cliente, y si tienes el permiso (en una versión anterior a la 2.25.85 salen en gris). Si la cita ya cambió en otro aparato (otra recepción la canceló o ya marcó la llegada), el botón ya no sale. Si la llegada se marcó por error, toca *Deshacer llegada* (desde la versión 2.25.85) y vuelven a salir.
+- La reserva de una clase no se reagenda aquí: desde la versión 2.25.88, *Reagendar* ya no sale y la ficha dice «Es de una clase: se cambia a otra desde el panel, con «Reagendar» en esta reserva.». En *Editar*, su servicio y su hora tampoco se cambian. En una versión anterior sí sale, pero no se guarda nada: hay que moverla a otra clase en el panel.
 - *Editar* también sale sólo antes de marcar la llegada (desde la versión 2.25.88). En una versión anterior sí sale después, pero al tocar *Guardar* dice «No se puede cambiar: la cita ya está marcada como «Llegó».» y no se guarda nada. Si la llegada se marcó en otro aparato mientras tenías la cita abierta, al tocar *Editar* sale «Esta cita ya está como «Llegó» y no se puede editar.» («Esta reserva…» en restaurantes, bares y cafeterías). Si hay que corregir algo, toca *Deshacer llegada* (si sale), edítala y vuelve a marcar la llegada.
 - Una cita cancelada no se puede volver a abrir.
 - Si el cliente pagó en línea, aquí no se pregunta qué hacer con ese dinero. A tiempo, se le devuelve solo. Si es tarde según tus reglas, o la cita ya empezó, su depósito queda sin decidir: un gerente contesta «¿Qué hacemos con sus $…?» en el panel, en esa reservación. No le prometas el dinero antes.
 - Si dice «… de anticipo y su cita ya empezó. Primero di qué pasó en la caja», no se canceló: contesta esa pregunta arriba de la cita, o cancélala en el panel.
-- Si sale «Sin número de teléfono», el cliente no recibirá aviso por WhatsApp ni SMS.
+- Para avisar por WhatsApp necesitas su teléfono. Para avisar por correo necesitas su correo. Si faltan ambos, guarda con «Sin notificación» y avísale por tu cuenta.
 - Si en *Editar* cambias cuántas personas son o el servicio y sale «Esta reserva ya tiene su cuenta…», no se guardó nada: esa cuenta seguiría cobrando lo de antes. Para sumar a alguien, crea otra cita para esa persona. Si es menos gente u otro servicio, la cita se queda como está y el cambio va en la cuenta que dice el aviso: si todavía no tiene ningún pago, corrígela ahí; si ya tiene uno, primero se devuelve ese pago (o la parte que toque).
 
 ## Sin internet

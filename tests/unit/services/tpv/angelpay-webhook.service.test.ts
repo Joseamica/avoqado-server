@@ -445,6 +445,70 @@ describe('processAngelPayWebhook — DISCREPANCY', () => {
   })
 })
 
+// En pesos flotantes `10.01 − 10` da 0.00999… y el aviso con un centavo distinto pasaba como igual (hz:f90179f7:D1).
+describe('un centavo distinto entre el aviso del banco y el cobro es una diferencia', () => {
+  const aviso = (amount: string) =>
+    ({
+      event_type: 'send_transaction',
+      payload: { integratorReference: 'idem-1c', amount, status: 'approved', transactionId: 'tx_1c' },
+    }) as any
+  const cobro = { id: 'pay_1c', amount: 9, tipAmount: 1, processorData: null, venueId: 'venue_1' }
+
+  beforeEach(() => {
+    ;[
+      mockedProviderEventLogCreate,
+      mockedProviderEventLogFindFirst,
+      mockedProviderEventLogUpdate,
+      mockedPaymentFindFirst,
+      mockedPaymentUpdate,
+      mockedMerchantAccountUpdate,
+      mockedMerchantAccountFindUnique,
+      mockedActivityLogCreate,
+    ].forEach(m => m.mockReset())
+    mockedProviderEventLogCreate.mockResolvedValue({ id: 'evt_1c' })
+    mockedPaymentUpdate.mockResolvedValue({})
+    mockedMerchantAccountUpdate.mockResolvedValue({})
+    mockedActivityLogCreate.mockResolvedValue({})
+    mockedProviderEventLogUpdate.mockResolvedValue({ count: 1 })
+    mockedMerchantAccountFindUnique.mockResolvedValue({ angelpayUserAccount: { venueId: 'venue_1' } })
+  })
+
+  it.each([
+    ['000000001001', 'DISCREPANCY'],
+    ['000000000999', 'DISCREPANCY'],
+    ['000000001000', 'MATCHED'],
+  ])('al llegar el aviso de %s centavos por un cobro de $10.00: %s', async (amount, accion) => {
+    mockedPaymentFindFirst.mockResolvedValueOnce(cobro)
+    const result = await processAngelPayWebhook({
+      payload: aviso(amount),
+      eventId: 'msg_1c',
+      merchantAccount: TEST_MERCHANT,
+      retryDelaysMs: [0],
+    })
+    expect(result.action).toBe(accion)
+  })
+
+  // La llave del intento es única: el cobro es el mismo aunque difiera un centavo. Una referencia es una hora y se repite.
+  it.each([
+    ['la llave del intento', { idempotencyKey: 'idem-1c' }, '000000001001', 'MATCHED_WRONG_MERCHANT'],
+    ['la llave del intento', { idempotencyKey: 'idem-1c' }, '000000001002', 'ORPHANED'],
+    ['sólo la referencia', { idempotencyKey: 'otra' }, '000000001001', 'ORPHANED'],
+  ])('cobro registrado en otra afiliación que coincide por %s %j, aviso de %s centavos ⇒ %s', async (_por, llave, amount, accion) => {
+    mockedPaymentFindFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ ...cobro, ...llave, merchantAccountId: 'ma_other' })
+    const result = await processAngelPayWebhook({
+      payload: aviso(amount),
+      eventId: 'msg_1c',
+      merchantAccount: TEST_MERCHANT as any,
+      retryDelaysMs: [0],
+    })
+    expect(result.action).toBe(accion)
+    if (accion !== 'MATCHED_WRONG_MERCHANT') return
+    expect(estampa('pay_1c').angelpayDiscrepancy).toEqual(
+      expect.objectContaining({ webhookAmount: 10.01, recordedAmount: 10, eventId: 'msg_1c' }),
+    )
+  })
+})
+
 describe('processAngelPayWebhook — early-return paths', () => {
   beforeEach(() => {
     ;[
@@ -803,6 +867,16 @@ describe('reconcileAngelPayWebhookForPayment', () => {
     expect(mockedProviderEventLogUpdate).not.toHaveBeenCalled()
   })
 
+  // Avisado $10.01, cobrado $9.00 + $1.00 de propina: en flotante la resta da 0.00999… (hz:f90179f7:D1).
+  it('un solo centavo de diferencia también queda como discrepancia', async () => {
+    const payload = { amount: '000000001001', integratorReference: 'idem-abc', transactionId: 'tx_1c', status: 'approved' }
+    mockedProviderEventLogFindMany.mockResolvedValue([{ id: 'evt_1c', payload: { event_type: 'send_transaction', payload } }])
+
+    await reconcileAngelPayWebhookForPayment({ ...basePayment, amount: 9, tipAmount: 1 })
+
+    expect(estampa('pay_backfill_1').angelpayDiscrepancy).toEqual(expect.objectContaining({ webhookAmount: 10.01, recordedAmount: 10 }))
+  })
+
   it('stamps angelpayDiscrepancy and marks ERROR/AMOUNT_MISMATCH on amount mismatch', async () => {
     const mismatchEvent = {
       id: 'evt_pending_mismatch',
@@ -1139,6 +1213,37 @@ describe('reconcileAngelPayWebhookForPayment — guardas de coexistencia (2026-0
     )
   })
 
+  it('con un centavo distinto Y otra afiliación, quedan las dos cosas: la diferencia y el aviso de la afiliación (hz:f90179f7:D1)', async () => {
+    mockedMerchantAccountFindUnique.mockResolvedValue({ provider: { code: 'ANGELPAY' } })
+    mockedProviderEventLogFindMany.mockResolvedValue([
+      {
+        id: 'evt_mm1c',
+        payload: {
+          event_type: 'send_transaction',
+          _avoqado: { receivedByMerchantAccountId: 'ma_receptor' },
+          payload: { amount: '000000010001', integratorReference: 'idem-guard', transactionId: '260727999999' },
+        },
+      },
+    ])
+
+    await reconcileAngelPayWebhookForPayment({ ...basePayment, merchantAccountId: 'ma_registrado' })
+
+    expect(estampa('pay_guard_1').angelpayDiscrepancy).toEqual(
+      expect.objectContaining({
+        webhookAmount: 100.01,
+        recordedAmount: 100,
+        merchantMismatch: true,
+        receivedByMerchantAccountId: 'ma_receptor',
+        recordedMerchantAccountId: 'ma_registrado',
+      }),
+    )
+    expect(mockedActivityLogCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ action: 'ANGELPAY_MERCHANT_MISMATCH', entityId: 'pay_guard_1' }),
+      }),
+    )
+  })
+
   it('regresión: mismo comercio receptor y registrado → PROCESSED limpio, sin flag ni ActivityLog', async () => {
     mockedMerchantAccountFindUnique.mockResolvedValue({ provider: { code: 'ANGELPAY' } })
     mockedProviderEventLogFindMany.mockResolvedValue([
@@ -1292,7 +1397,7 @@ describe('Codex R5-4 · TODA escritura por identidad DÉBIL se decide bajo el ca
     mockedPaymentFindFirst.mockResolvedValueOnce(null).mockResolvedValueOnce(pagoDelHermano)
     vinculoBajoElCandado()
     const result = await cruce()
-    expect(result.action).not.toBe('MATCHED_WRONG_MERCHANT')
+    expect(result.action).toBe('ORPHANED')
     expect(estampas().filter(e => e.paymentId === 'pay_cross_lock')).toHaveLength(0)
     expect(mockedProviderEventLogUpdate).not.toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ errorReason: 'MERCHANT_MISMATCH', paymentId: 'pay_cross_lock' }) }),

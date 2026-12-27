@@ -228,7 +228,8 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
       })
       // Lo que vio el SERVIDOR al escribir, no la vista previa (parada 2 de D13): quién no volvió y por qué.
       return text({
-        ok: true,
+        ok: result.restored.length > 0,
+        ...(result.restored.length > 0 ? {} : { error: 'No se volvió a activar a nadie: el motivo de cada persona va en notRestored.' }),
         restored: result.restored.length,
         restoredIds: result.restored,
         notRestored: result.notRestored.map(n => ({ staffVenueId: n.id, reason: n.reason, why: porQue[n.reason] })),

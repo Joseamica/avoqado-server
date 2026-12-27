@@ -3,6 +3,7 @@ import planesLibresRoutes from './dashboard/planesLibres.routes'
 import compraDePlanRoutes from './dashboard/compraDePlan.routes'
 import tarjetaDelPlanRoutes from './dashboard/tarjetaDelPlan.routes'
 import pagarAhoraRoutes from './dashboard/pagarAhora.routes'
+import panelDeNegociosRoutes from './dashboard/panelDeNegocios.routes'
 import serviceCourseRoutes from './dashboard/serviceCourse.routes'
 import express, { RequestHandler } from 'express'
 import { soloConAltaConCodigo } from '../config/altaLandingConCodigo'
@@ -189,7 +190,10 @@ import {
   VenueTimeEntriesQuerySchema,
   AttendanceReportSchema,
   ApproveOvertimeSchema,
+  CorregirDescansoSchema,
   CorregirSalidaOlvidadaSchema,
+  AgregarChecadaSchema,
+  QuitarChecadaAgregadaSchema,
   PayrollSummarySchema,
   WorkScheduleParamsSchema,
   ReplaceWorkScheduleSchema,
@@ -3537,7 +3541,7 @@ router.get(
  *   get:
  *     tags: [Payments]
  *     summary: Conteos por estado×tipo y sumas (monto, propina) de los pagos que casan con los filtros del listado
- *     description: Mismos filtros que el listado (fechas, cuentas, métodos, orígenes, personal, búsqueda) más los que el dashboard aplicaba en el navegador (subtotalOp/Value/Value2, tipOp…, totalOp…, international=yes|no, cardBrands). Devuelve `groups` (sólo filtros del listado) y `filteredGroups` (con los del navegador).
+ *     description: Mismos filtros que el listado (fechas, cuentas, métodos, orígenes, personal, búsqueda) más subtotalOp/Value/Value2, tipOp…, totalOp…, international=yes|no y cardBrands, que el listado y sus exportes también aceptan (y además `statusTab`). Devuelve `groups` (sin esos) y `filteredGroups` (con ellos).
  *     security: [{ bearerAuth: [] }]
  *     parameters:
  *       - { name: venueId, in: path, required: true, schema: { type: string, format: cuid } }
@@ -4985,6 +4989,8 @@ router.use('/venues/:venueId/org-item-categories', orgItemCategoryRoutes)
 // organization dashboard router so no future `/:orgId/:resource` can swallow it.
 router.use('/venues/:venueId/master-catalog', masterCatalogVenueRoutes)
 router.use('/organizations/:orgId/master-catalog', masterCatalogRoutes)
+// Antes que `/organizations`: su `/organizations/:orgId/panel` no debe caer en una ruta de comodín.
+router.use(panelDeNegociosRoutes)
 router.use('/organizations', organizationDashboardRoutes)
 router.use(serviceCourseRoutes)
 
@@ -8866,9 +8872,10 @@ router.delete(
 // ATTENDANCE (TIME CLOCK) ROUTES
 // ==========================================
 //
-// El checador ya lo consumen la TPV, Android e iOS contra `/tpv` y `/mobile`. Estas
-// rutas NO permiten marcar entrada ni salida — eso solo pasa en el aparato del negocio,
-// donde la foto y el GPS significan algo. Aqui solo se lee y se aprueba.
+// El checador ya lo consumen la TPV, Android e iOS contra `/tpv` y `/mobile`: la persona
+// marca en el aparato del negocio, donde la foto y el GPS significan algo. Aqui se lee, se
+// autorizan horas extra y el gerente arregla lo que falto: una «Salida olvidada» o una
+// checada que nadie marco (queda «Agregada a mano», con quien y por que; hz:47a60776:D3).
 //
 // Permiso PROPIO `attendance:read` / `:manage` (OWNER, ADMIN, MANAGER). Antes reusaba
 // `tpv-time-entries:*`, y `:write` lo tienen CASHIER y WAITER para checarse a sí mismos:
@@ -8979,6 +8986,32 @@ router.put(
   checkPermission('attendance:manage'),
   validateRequest(CorregirSalidaOlvidadaSchema),
   attendanceController.corregirSalidaOlvidada,
+)
+
+// Corregir o quitar un descanso que la persona olvidó terminar o marcó por error (hz:47a60776:D8). Mismo permiso; nadie el suyo.
+router.put(
+  '/venues/:venueId/time-entries/:timeEntryId/breaks/:breakId',
+  authenticateTokenMiddleware,
+  checkPermission('attendance:manage'),
+  validateRequest(CorregirDescansoSchema),
+  attendanceController.corregirDescanso,
+)
+
+// Agregar la checada que faltó, y quitar la que se agregó por error (hz:47a60776:D3). Mismo permiso que corregir una salida
+// olvidada; nadie agrega ni quita la suya (lo revisa el servicio).
+router.post(
+  '/venues/:venueId/time-entries',
+  authenticateTokenMiddleware,
+  checkPermission('attendance:manage'),
+  validateRequest(AgregarChecadaSchema),
+  attendanceController.agregarChecada,
+)
+router.delete(
+  '/venues/:venueId/time-entries/:timeEntryId',
+  authenticateTokenMiddleware,
+  checkPermission('attendance:manage'),
+  validateRequest(QuitarChecadaAgregadaSchema),
+  attendanceController.quitarChecadaAgregada,
 )
 
 router.get(

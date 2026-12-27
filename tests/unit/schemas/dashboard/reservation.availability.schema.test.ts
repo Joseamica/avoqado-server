@@ -126,6 +126,14 @@ describe('rescheduleBodySchema — la hora sin zona llega intacta al servicio (e
     })
   })
 
+  it('🔴 el horario que se veía va completo o no va: con media hora no se sabe si alguien ya la cambió (hz:4088e050:D6)', () => {
+    const cuerpo = { startsAt: '2026-11-12T21:00:00.000Z', endsAt: '2026-11-12T22:00:00.000Z' }
+    const visto = { expectedStartsAt: '2026-11-12T16:00:00.000Z', expectedEndsAt: '2026-11-12T17:00:00.000Z' }
+    expect(rescheduleBodySchema.safeParse({ ...cuerpo, ...visto }).success).toBe(true)
+    expect(rescheduleBodySchema.safeParse({ ...cuerpo, expectedStartsAt: visto.expectedStartsAt }).success).toBe(false)
+    expect(rescheduleBodySchema.safeParse({ ...cuerpo, expectedEndsAt: visto.expectedEndsAt }).success).toBe(false)
+  })
+
   it('rechaza una hora que no es fecha, en español', () => {
     const r = rescheduleBodySchema.safeParse({ startsAt: 'mañana', endsAt: '2026-11-12T16:00' })
     expect(r.success).toBe(false)
@@ -136,6 +144,27 @@ describe('rescheduleBodySchema — la hora sin zona llega intacta al servicio (e
     const r = rescheduleBodySchema.safeParse({ startsAt: '2026-11-12T16:00', endsAt: '2026-11-12T15:00' })
     expect(r.success).toBe(false)
     expect(JSON.stringify((r as any).error.issues)).toContain('La fecha de fin debe ser posterior')
+  })
+
+  // hz:4088e050:D3
+  it('acepta la duración elegida, en minutos enteros de 1 a 1440, y sin ella no la inventa', () => {
+    const pedido = { startsAt: '2026-11-12T21:00:00Z', endsAt: '2026-11-12T22:30:00Z' }
+    expect(rescheduleBodySchema.parse({ ...pedido, duration: 90 })).toMatchObject({ duration: 90 })
+    expect(rescheduleBodySchema.parse(pedido)).not.toHaveProperty('duration')
+    for (const mala of [0, 1441, 90.5, '90', null])
+      expect(rescheduleBodySchema.safeParse({ ...pedido, duration: mala }).success).toBe(false)
+  })
+
+  // hz:4088e050:D6
+  it('acepta el horario que se veía, tal cual lo mandó el SERVIDOR, y rechaza lo que no es una hora con zona', () => {
+    const pedido = { startsAt: '2026-11-12T21:00:00Z', endsAt: '2026-11-12T22:00:00Z' }
+    const visto = { expectedStartsAt: '2026-11-12T16:00:00.000Z', expectedEndsAt: '2026-11-12T17:00:00.000Z' }
+    expect(rescheduleBodySchema.parse({ ...pedido, ...visto })).toMatchObject(visto)
+    expect(rescheduleBodySchema.parse(pedido)).not.toHaveProperty('expectedStartsAt')
+    for (const mala of ['2026-11-12T16:00', 'ayer', 5]) {
+      expect(rescheduleBodySchema.safeParse({ ...pedido, expectedStartsAt: mala }).success).toBe(false)
+      expect(rescheduleBodySchema.safeParse({ ...pedido, expectedEndsAt: mala }).success).toBe(false)
+    }
   })
 
   it('pide las dos horas', () => {

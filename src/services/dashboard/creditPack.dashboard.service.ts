@@ -60,7 +60,7 @@ const mismaLista = (a: string[], b: string[]) => [...a].sort().join() === [...b]
 async function revisarClases(db: Pick<Prisma.TransactionClient, 'product'>, venueId: string, renglones: RenglonPedido[]): Promise<void> {
   const ids = renglones.flatMap(clasesPedidas)
   if (new Set(ids).size !== ids.length) {
-    throw new BadRequestError('No se puede incluir el mismo producto mas de una vez en un paquete')
+    throw new BadRequestError('No se puede incluir el mismo producto más de una vez en un paquete')
   }
   const compartido = renglones.some(r => r.alsoProductIds?.length)
   if (compartido && ids.length > TOPE_CLASES_COMPARTIDAS) {
@@ -73,7 +73,7 @@ async function revisarClases(db: Pick<Prisma.TransactionClient, 'product'>, venu
   })
   const inactivas = clases.filter(c => c.active === false)
   if (clases.length !== ids.length || (inactivas.length > 0 && !compartido)) {
-    throw new BadRequestError('Uno o mas productos no existen o no estan activos en esta sucursal')
+    throw new BadRequestError('Uno o más productos no existen o no están activos en esta sucursal')
   }
   if (inactivas.length > 0) {
     const cuales = listaDeNombres(inactivas.map(c => `“${c.name}”`))
@@ -202,7 +202,7 @@ export async function getCreditPackById(venueId: string, id: string) {
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
   )
 
-  if (!pack) throw new NotFoundError('Paquete de creditos no encontrado')
+  if (!pack) throw new NotFoundError('Paquete de créditos no encontrado')
   return { ...pack, items: pack.items.map(item => conTodasSusClases(item)) }
 }
 
@@ -327,7 +327,7 @@ export async function updateCreditPack(
     select: { id: true, stripeProductId: true, stripePriceId: true, price: true },
   })
 
-  if (!existing) throw new NotFoundError('Paquete de creditos no encontrado')
+  if (!existing) throw new NotFoundError('Paquete de créditos no encontrado')
 
   // If price changed, create new Stripe price
   let stripePriceId = existing.stripePriceId
@@ -473,7 +473,7 @@ export async function deactivateCreditPack(venueId: string, id: string) {
     where: { id, venueId },
   })
 
-  if (!pack) throw new NotFoundError('Paquete de creditos no encontrado')
+  if (!pack) throw new NotFoundError('Paquete de créditos no encontrado')
 
   return prisma.creditPack.update({
     where: { id },
@@ -810,7 +810,7 @@ async function agotarSiQuedoEnCero(tx: Prisma.TransactionClient, purchaseId: str
 
 /** Por qué no se pudo canjear esa cantidad. Es un «no» seguro (400): no se movió nada. */
 function errorNoAlcanza(quedan: number, cantidad: number) {
-  if (quedan <= 0) return new BadRequestError('No hay creditos disponibles para canjear')
+  if (quedan <= 0) return new BadRequestError('No hay créditos disponibles para canjear')
   return new BadRequestError(
     quedan === 1
       ? `Sólo queda 1 crédito: no alcanza para canjear ${cantidad}`
@@ -857,8 +857,8 @@ async function canjear(
     },
   })
 
-  if (!balance) throw new NotFoundError('Balance de credito no encontrado')
-  if (balance.creditPackPurchase.venueId !== venueId) throw new NotFoundError('Balance de credito no encontrado')
+  if (!balance) throw new NotFoundError('Balance de crédito no encontrado')
+  if (balance.creditPackPurchase.venueId !== venueId) throw new NotFoundError('Balance de crédito no encontrado')
   // El historial del panel pinta como «Ilimitado anulado» un movimiento de más de 1 en un Ilimitado.
   if (balance.unlimited && cantidad > 1) throw errorIlimitado('CREDIT_UNLIMITED_ONE_AT_A_TIME')
 
@@ -869,10 +869,10 @@ async function canjear(
     // nada» aunque el saldo de arriba diga otra cosa: los dos se leen en instantes distintos.
     if (balance.creditPackPurchase.status === CreditPurchaseStatus.EXHAUSTED) throw errorNoAlcanza(0, cantidad)
     if (balance.creditPackPurchase.status !== CreditPurchaseStatus.ACTIVE) {
-      throw new BadRequestError('La compra de creditos ya no esta activa')
+      throw new BadRequestError('La compra de créditos ya no está activa')
     }
     if (balance.creditPackPurchase.expiresAt && balance.creditPackPurchase.expiresAt < new Date()) {
-      throw new BadRequestError('Los creditos han expirado')
+      throw new BadRequestError('Los créditos han expirado')
     }
     if (balance.remainingQuantity < cantidad) throw errorNoAlcanza(balance.remainingQuantity, cantidad)
     // The check above ran outside the transaction: decrement only if the row STILL has enough credits, so a
@@ -889,7 +889,7 @@ async function canjear(
       throw errorNoAlcanza(quedan, cantidad)
     }
     if ((await estadoDeLaCompraEnTx(tx, balance.creditPackPurchase.id)) !== CreditPurchaseStatus.ACTIVE) {
-      throw new BadRequestError('La compra de creditos ya no esta activa')
+      throw new BadRequestError('La compra de créditos ya no está activa')
     }
 
     const transaction = await tx.creditTransaction.create({
@@ -951,8 +951,8 @@ async function ajustarSaldo(
     },
   })
 
-  if (!balance) throw new NotFoundError('Balance de credito no encontrado')
-  if (balance.creditPackPurchase.venueId !== venueId) throw new NotFoundError('Balance de credito no encontrado')
+  if (!balance) throw new NotFoundError('Balance de crédito no encontrado')
+  if (balance.creditPackPurchase.venueId !== venueId) throw new NotFoundError('Balance de crédito no encontrado')
   // D679 (N4): un Ilimitado no tiene saldo que ajustar (y nunca se enseña su 99,999).
   if (balance.unlimited) throw errorIlimitado('CREDIT_UNLIMITED_NO_ADJUST')
   if (balance.creditPackPurchase.status === CreditPurchaseStatus.REFUNDED) throw errorDePaquete('PACK_ALREADY_REFUNDED')

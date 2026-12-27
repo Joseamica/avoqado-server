@@ -9,6 +9,7 @@ import {
   getOrderDiscountsSummary,
   applyAutomaticDiscounts,
   aplicarDescuentosDelMotorEnTx,
+  cotizarLaLista,
 } from '../../../../src/services/dashboard/discountEngine.service'
 import logger from '../../../../src/config/logger'
 import { prismaMock } from '../../../__helpers__/setup'
@@ -664,6 +665,65 @@ describe('Discount Engine Service', () => {
       expect(
         calculateDiscountAmount(createMockEngineDiscount({ scope: 'ORDER', value: 10 }), createMockOrderContext({ subtotal: 150 })).amount,
       ).toBe(15)
+    })
+  })
+
+  // hz:dffff673:D1: el arreglo del reporte (2 piezas regaladas con extra dejan $0) no mueve el motor. Lo esperado es lo que daba antes de él.
+  describe('renglón regalado desde el POS con un extra: el motor cotiza igual que antes del arreglo del reporte', () => {
+    const renglon = (id: string, quantity: number, unitPrice: number) => ({
+      id,
+      productId: id.replace('-regalado', ''),
+      product: { id: id.replace('-regalado', ''), categoryId: 'c1' },
+      quantity,
+      unitPrice,
+      total: quantity * unitPrice,
+      discountAmount: 0,
+      orderPromotionId: null as string | null,
+      taxAmount: 0,
+      isCortesia: false,
+      modifiers: [] as any[],
+    })
+    /** 2 flanes de $50 con su extra, ya regalados: total $0 y lo regalado en su descuento. */
+    const regalados = (extra: number) => ({
+      ...renglon('flan-regalado', 2, 50),
+      total: 0,
+      discountAmount: (50 + extra) * 2,
+      isCortesia: true,
+      modifiers: [{ price: extra, quantity: 1, modifier: { id: 'cajeta', groupId: 'extras' } }],
+    })
+    /** Un automático sobre el extra, con prioridad, y otro que elige la cajera; ninguno se acumula. */
+    const cotizar = (porCobrar: ReturnType<typeof renglon>[], extra: number, delExtra: number, elegido: Record<string, any>) => {
+      const subtotal = porCobrar.reduce((s, i) => s + i.total, 0)
+      const cuenta = {
+        id: 'o',
+        venueId: 'v',
+        customerId: null,
+        contratoDePrecio: 'IVA_INCLUIDO',
+        taxAmount: 0,
+        subtotal,
+        discountAmount: 0,
+        items: [regalados(extra), ...porCobrar],
+        orderDiscounts: [],
+      }
+      const reglas = [
+        createMockEngineDiscount({ id: 'del-extra', value: delExtra, scope: 'MODIFIER', targetModifierIds: ['cajeta'], priority: 9 }),
+        createMockEngineDiscount({ id: 'elegido', isAutomatic: false, priority: 1, ...elegido }),
+      ]
+      return subtotal - cotizarLaLista(cuenta as any, reglas as any, [])('elegido')
+    }
+
+    it('1 % sobre un extra de $0.40 y se elige $10 a la cuenta: entra y se cobran $90', () => {
+      expect(cotizar([renglon('otro', 1, 100)], 0.4, 1, { type: 'FIXED_AMOUNT', value: 10 })).toBe(90)
+    })
+
+    it('50 % sobre un extra de $20 y se elige un 2×1 de flanes: no entra y se cobran $200', () => {
+      const dosPorUno = { type: 'COMP', scope: 'QUANTITY', buyQuantity: 1, getQuantity: 1, buyItemIds: ['flan'], getItemIds: ['flan'] }
+      expect(cotizar([renglon('otro', 1, 200)], 20, 50, dosPorUno)).toBe(200)
+    })
+
+    it('50 % sobre un extra de $20 y se elige la cortesía de flanes, con un tercero sin regalar: no entra y se cobran $250', () => {
+      const cortesia = { type: 'COMP', scope: 'ITEM', targetItemIds: ['flan'] }
+      expect(cotizar([renglon('flan', 1, 50), renglon('otro', 1, 200)], 20, 50, cortesia)).toBe(250)
     })
   })
 

@@ -6,9 +6,11 @@ import { enLaCitaAceptado } from '@/services/reservation/saldoEnLaCita'
 import { StaffRole } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
+import { hastaDecimales, sinRuido } from '../decimales'
 import { createGuard } from '../guard'
 import { personSearchWhere } from '../personSearch'
 import { text } from '../respond'
+import { cayoEnOtro } from '../loQueSeVio'
 import {
   createReservation,
   rescheduleAppointmentReservation,
@@ -37,6 +39,7 @@ import {
   deshacerLlegada,
 } from '@/services/reservation/checkIn.service'
 import { depositDecisionDe } from '@/services/reservation/anticipoDelPersonal.service'
+import { revisarHoraVista } from '@/services/reservation/decisionDelDeposito'
 import { DEPOSIT_NEEDS_ANSWER, depositoSinDecidir, enPesos, loQueTrae, textoPrimeroDi } from '@/services/reservation/preguntaDelAnticipo'
 import { previewUndoNoShow, undoNoShow, type UndoNoShowPlan } from '@/services/reservation/undoNoShow.service'
 import { afterNoShowCorrection, PENDING_TEXT } from '@/services/reservation/noShowNotices.service'
@@ -233,7 +236,7 @@ const horaQueSeLeEnseno = z
   .datetime({ offset: true })
   .optional()
   .describe(
-    'With deposit: the expectedStartsAt this tool returned with its question or preview, i.e. the appointment time the operator saw when deciding. If the appointment was moved since, nothing changes and it says so: show the new time and ask again',
+    'The expectedStartsAt this tool returned with its question or preview, i.e. the appointment time the operator saw when deciding. If the appointment was moved since, nothing changes and it says so: show the new time and ask again',
   )
 const laHoraVista = (vista: string | undefined, leida: { startsAt: Date }) => (vista ? new Date(vista) : leida.startsAt)
 /** Lo que se le dice a la persona antes de cancelar. */
@@ -555,13 +558,20 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'reschedule_reservation',
-    'Move an APPOINTMENT reservation to a new date/time of the same service. Identify it by confirmationCode (e.g. RES-PK6JHD) within a venue you can access. Re-validates availability (pacing, overlap) and notifies the customer (WhatsApp + email). Class reservations are not supported here — use change_reservation_class.',
+    'Move an APPOINTMENT reservation to a new date/time of the same service, and optionally make this one appointment longer or shorter (the price does not change). Identify it by confirmationCode (e.g. RES-PK6JHD) within a venue you can access. Re-validates availability (pacing, overlap) and notifies the customer (WhatsApp + email). Class reservations are not supported here — use change_reservation_class.',
     {
       venueId: z.string().describe('Venue that owns the reservation (must be in your scope)'),
       confirmationCode: z.string().min(1).describe('Reservation confirmation code, e.g. RES-PK6JHD'),
       newStartsAt: z.string().min(1).describe('New start time, ISO 8601 (e.g. 2026-06-15T16:00:00.000Z)'),
+      newDurationMinutes: z
+        .number()
+        .int()
+        .min(1)
+        .max(1440)
+        .optional()
+        .describe('Only if they ask to make it longer or shorter: total minutes of this appointment. Omit to keep its current duration.'),
     },
-    async ({ venueId, confirmationCode, newStartsAt }) => {
+    async ({ venueId, confirmationCode, newStartsAt, newDurationMinutes }) => {
       const where = guard.venueFilter(venueId) // throws if out of scope
       guard.requirePermission('reservations:update', venueId) // write gate (per-venue role) — no low-role rescheduling
       const gate = await planGateMessage(venueId, ...RESERVATIONS_GATE) // PRO tier
@@ -587,6 +597,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
           venueId: reservation.venueId,
           reservationId: reservation.id,
           newStartsAt: parsed,
+          newDurationMin: newDurationMinutes,
           // Ops/MCP path: no hold → the service re-checks pacing inline (excl. self).
           rescheduledBy: scope.staffId,
           writeOrigin: 'MCP',
@@ -596,7 +607,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
           entity: 'Reservation',
           entityId: reservation.id,
           venueId: reservation.venueId,
-          data: { confirmationCode, newStartsAt: parsed.toISOString() },
+          data: { confirmationCode, newStartsAt: parsed.toISOString(), newDurationMinutes },
         })
         return text({ ok: true, reservation: updated })
       } catch (err) {
@@ -776,6 +787,20 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       // hz:ea4f509b:D2 (Codex r5 #4, founder 7-dic «como D1»): repetir la cancelación tras perder la respuesta es «listo». Si su dinero
       // quedó sin decidir, todavía falta eso: se pregunta, y la respuesta se aplica sin cancelar otra vez.
       if (yaEstaba && !decision) return text(await yaCancelada(confirmationCode, reservation))
+      /** El error de la cancelación. Sin depósito, el de «cambió de hora» hablaría de un dinero que no hay. */
+      const noSeCancelo = (err: unknown) => {
+        const error = reservationToolError(err)
+        if (!deposit && error.code === 'APPOINTMENT_TIME_CHANGED')
+          error.error = 'La cita cambió de hora y no se canceló. Revisa su hora nueva y confirma otra vez.'
+        return text(error)
+      }
+      // hz:9bf53679:D3 (Codex r3 #2 y #4): antes que lo demás. Con otra hora, las opciones y la vista previa ya son de otra cita, y el
+      // catálogo firmaría la nueva en lugar de la que se vio. Se vuelve a mirar al escribir, con la fila tomada.
+      try {
+        revisarHoraVista(reservation, laHoraVista(expectedStartsAt, reservation))
+      } catch (err) {
+        return noSeCancelo(err)
+      }
       const lasQueHay = (yaEstaba ? decision?.options : decision?.cancelOptions) ?? []
       const options: RespuestaDelDeposito[] =
         decision?.onCancel === 'REFUND' ? ['refund'] : lasQueHay.map(o => o.toLowerCase() as RespuestaDelDeposito)
@@ -790,6 +815,10 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         return text(preguntaPorSuDeposito(reservation, options, yaEmpezo ? textoPrimeroDi(reservation) : undefined))
       }
       const suDinero = decision && (deposit || decision.onCancel) ? ` ${alCancelar(deposit ?? 'refund', enPesos(decision.amount))}` : ''
+      // La hora ya se revisó arriba. Y con lo que se dijo de su dinero: si pagó o cambió de estado mientras tanto, se vuelve a enseñar
+      // (hz:39ee10e9:D4, Codex r12 #2).
+      const otro = cayoEnOtro([reservation.id, reservation.status, suDinero])
+      if (otro) return otro
       // Confirm-gate (M3): cancelling notifies the customer immediately and can move their deposit —
       // hard to reverse once the notification goes out. Preview first.
       if (!confirm) {
@@ -806,7 +835,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       try {
         const updated = await cancelReservation(reservation.venueId, reservation.id, scope.staffId, reason, {
           deposit: deposit && DEPOSITO[deposit],
-          startsAtVisto: deposit && laHoraVista(expectedStartsAt, reservation),
+          startsAtVisto: laHoraVista(expectedStartsAt, reservation),
           // Lo decidido deja su propia bitácora en el servicio; si ya estaba cancelada, es la única.
           procedencia: deposit && (await mcpProvenance(scope)),
         })
@@ -822,7 +851,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         const falta = await loQueFalta(updated)
         return text({ ok: true, reservation: updated, ...(falta ? { message: `La reservación quedó cancelada. ${falta}` } : {}) })
       } catch (err) {
-        return text(reservationToolError(err))
+        return noSeCancelo(err)
       }
     },
   )
@@ -949,7 +978,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         select: { id: true, venueId: true, status: true, checkedInAt: true, venue: { select: { timezone: true } } },
       })
       if (!reservation) {
-        return text({ ok: false, error: `No encontre la reservacion ${confirmationCode} en ese venue.` })
+        return text({ ok: false, error: `No encontré la reservación ${confirmationCode} en ese venue.` })
       }
       const llegada = { venueId: reservation.venueId, reservationId: reservation.id, staffId: scope.staffId }
       const sinPermisoDeCancelar = !guard.tienePermiso('orders:cancel-unpaid', venueId)
@@ -1061,7 +1090,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         select: { id: true, venueId: true, status: true },
       })
       if (!reservation) {
-        return text({ ok: false, error: `No encontre la reservacion ${confirmationCode} en ese venue.` })
+        return text({ ok: false, error: `No encontré la reservación ${confirmationCode} en ese venue.` })
       }
 
       // El motivo se normaliza ANTES de atar el token: así el espacio de más no invalida una confirmación legítima.
@@ -1354,8 +1383,23 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         .describe(
           'Deposit handling (needs Stripe for anything but none, and depositFixedAmount or depositPercentage; without one nothing is charged). card_hold no está disponible aún.',
         ),
-      depositFixedAmount: z.number().min(0).nullable().optional().describe('Fixed deposit amount in pesos (or null)'),
-      depositPercentage: z.number().min(0).max(100).nullable().optional().describe('Deposit as % of total (or null)'),
+      depositFixedAmount: z
+        .number()
+        .min(0)
+        .transform(sinRuido(2))
+        .refine(...hastaDecimales(2))
+        .nullable()
+        .optional()
+        .describe('Fixed deposit amount in pesos (or null)'),
+      depositPercentage: z
+        .number()
+        .min(0)
+        .max(100)
+        .transform(sinRuido(0))
+        .refine(Number.isInteger, 'El porcentaje va sin decimales')
+        .nullable()
+        .optional()
+        .describe('Deposit as % of total (or null)'),
       depositPartySizeGte: z
         .number()
         .int()
@@ -1387,11 +1431,26 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         .describe(
           'When on, cancelling late (closer to the start than minHoursBeforeCancel) ASKS whether the business keeps the deposit already paid online; nothing is kept by itself. When off, a cancellation before the start gives it back',
         ),
-      noShowFeePercent: z.number().min(0).max(100).nullable().optional().describe('No-show fee as % (or null = no fee)'),
+      noShowFeePercent: z
+        .number()
+        .min(0)
+        .max(100)
+        .transform(sinRuido(0))
+        .refine(Number.isInteger, 'El porcentaje va sin decimales')
+        .nullable()
+        .optional()
+        .describe('No-show fee as % (or null = no fee)'),
       // Class credit refunds
       creditRefundMode: z.enum(['NEVER', 'ALWAYS', 'TIME_BASED']).optional().describe('How class credits are refunded on cancel'),
       creditFreeRefundHoursBefore: z.number().int().min(0).optional().describe('Full credit refund if cancelled ≥ this many hours before'),
-      creditLateRefundPercent: z.number().min(0).max(100).optional().describe('% credit refunded for a late cancel'),
+      creditLateRefundPercent: z
+        .number()
+        .min(0)
+        .max(100)
+        .transform(sinRuido(0))
+        .refine(Number.isInteger, 'El porcentaje va sin decimales')
+        .optional()
+        .describe('% credit refunded for a late cancel'),
       creditNoShowRefund: z.boolean().optional().describe('Refund credits on a no-show'),
       // Waitlist
       waitlistEnabled: z

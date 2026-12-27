@@ -920,6 +920,7 @@ export function savedGuidesNeed(
  * Panel de todos mis negocios (26-dic, hz:dffff673): «Todas tus sucursales juntas», con las guías de otras ramas del mismo grupo, lleva la
  * app más grande a 242 (291 con el 20 %), así que sube a 300 (250 entre 1.2). Ninguna app pasa de 290, así que con 290 y con 300 la
  * petición de hoy es la misma; la guía de más agrega ~230 tokens (~US$0.000026 por mensaje sin caché), lejos del tope de la barra 7.
+ * Con «Corregir o quitar el descanso…» (26-dic, hz:47a60776:D8) sigue cabiendo en 300.
  */
 export const UNDERSTAND_INDEX_CAP = 300
 /** Los ids de las guías que cita una respuesta guardada (`id@hash8`); una aclaración aporta sus opciones. */

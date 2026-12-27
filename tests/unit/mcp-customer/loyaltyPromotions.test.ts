@@ -34,6 +34,7 @@ jest.mock('@/utils/prismaClient', () => ({
   default: {
     loyaltyConfig: { findFirst: (...a: unknown[]) => mockCfg(...(a as [])) },
     loyaltyPromotion: { findFirst: (...a: unknown[]) => mockPromo(...(a as [])) },
+    product: { findMany: jest.fn().mockResolvedValue([{ id: 'p1' }]) },
   },
 }))
 

@@ -989,6 +989,9 @@ describe('Pedidos en línea con tarjeta — devolución a la tarjeta (integratio
       expect(refundSpy.mock.calls[0][1]).toMatchObject({ amount: 10_000 })
 
       expect(await call(confirmar)).toMatchObject({ ok: true, replay: true })
+      // Otra vista previa igual devolvería otra vez: dice lo que ya se devolvió (hz:39ee10e9:D4).
+      expect(vista.preview.efecto).not.toContain('ya se devolvieron')
+      expect((await call(datos)).preview.efecto).toContain('ya se devolvieron o van en camino $100.00')
       expect(refundSpy).toHaveBeenCalledTimes(1)
       expect(await refundsOf(orderId)).toHaveLength(1)
     } finally {

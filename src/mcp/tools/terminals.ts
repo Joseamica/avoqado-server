@@ -32,6 +32,7 @@ import {
 import { parseStoredDeviceDiagnostics } from '@/services/mobile/deviceDiagnostics'
 import { creditoAlDevolverEnCaja } from '@/services/online-ordering/salida/enEspera'
 import { QUE_PASA_CON_EL_CREDITO } from './payments'
+import { siSeRepite } from '../loQueSeVio'
 
 /**
  * Un dispositivo cuenta como "en línea" si reportó en los últimos 5 minutos. Mismo
@@ -1137,6 +1138,7 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
 
       if (!confirm) {
         const credito = await creditoAlDevolverEnCaja(prisma, { venueId, paymentId })
+        siSeRepite()
         return text({
           ok: false,
           requiresConfirmation: true,

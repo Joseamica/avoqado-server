@@ -332,12 +332,8 @@ export async function sendPaymentReceipt(req: Request, res: Response, next: Next
     // Generate (or update) the receipt with the recipient email
     const receipt = await receiptDashboardService.generateAndStoreReceipt(paymentId, recipientEmail)
 
-    // Send the email asynchronously (don't block response)
-    receiptDashboardService.sendReceiptByEmail(receipt.id).catch(error => {
-      logger.error(`Failed to send receipt email for payment ${paymentId}:`, error)
-    })
-
-    logger.info(`Receipt email queued for payment ${paymentId} to ${recipientEmail}`)
+    // Se espera a que salga (como el panel y la tablet): la terminal enseña «✓ Ticket enviado» con este 200 (hz:828283a6:D10).
+    await receiptDashboardService.sendReceiptByEmail(receipt.id)
 
     // Send success response
     res.status(200).json({
@@ -386,22 +382,20 @@ export async function sendPaymentReceiptWhatsApp(req: Request, res: Response, ne
     const totalAmount = (ticketTotalsDelSnapshot(dataSnapshot)?.total ?? baseAmount + tipAmountVal).toFixed(2)
     const receiptUrl = `${process.env.FRONTEND_URL}/receipts/public/${receipt.accessKey}`
 
-    // Send WhatsApp message asynchronously (don't block response)
-    sendReceiptWhatsApp(recipientPhone, {
+    // Igual que el correo: el 200 sale cuando WhatsApp lo aceptó (hz:828283a6:D10).
+    await sendReceiptWhatsApp(recipientPhone, {
       venueName,
       totalAmount: `$${totalAmount}`,
       receiptUrl,
-    }).catch(error => {
-      logger.error(`Failed to send WhatsApp receipt for payment ${paymentId}:`, error)
     })
 
-    // Update receipt with phone
+    // Con su estado, como la tablet: sin él, el ticket mandado quedaba «pendiente» (o «error», si antes falló el correo).
     await prisma.digitalReceipt.update({
       where: { id: receipt.id },
-      data: { recipientPhone },
+      data: { recipientPhone, status: 'SENT', sentAt: new Date() },
     })
 
-    logger.info(`WhatsApp receipt queued for payment ${paymentId} to ${recipientPhone}`)
+    logger.info(`WhatsApp receipt sent for payment ${paymentId}`)
 
     res.status(200).json({
       success: true,

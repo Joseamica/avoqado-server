@@ -65,6 +65,7 @@ import prisma from '@/utils/prismaClient'
 import { auditMcpWrite } from '../audit'
 import { requireWriteScopeAlways } from '../requireWriteScopeAlways'
 import type { McpScope } from '../scope'
+import { yaCambio } from '../loQueSeVio'
 import { text } from '../respond'
 
 const WHATSAPP = 'WHATSAPP'
@@ -854,22 +855,24 @@ export function registerCrmTools(server: McpServer, scope: McpScope): void {
       conLlave(scope, 'crm:configurar', async access => {
         requireWriteScopeAlways(scope, 'crm:configurar', 'elimina un negocio del CRM de ventas')
         if (!access.isSuperadmin) return { ok: false, error: 'Sólo el superadmin puede eliminar un negocio del CRM.' }
+        const account = await prisma.crmAccount.findUnique({
+          where: { id },
+          select: {
+            name: true,
+            source: true,
+            stage: { select: { name: true } },
+            _count: { select: { contacts: true, activities: true, timelineEvents: true } },
+          },
+        })
+        if (!account) return { ok: false, error: 'Ese negocio ya no está en el CRM.' }
+        // The token signs `confirmName`: it must be the name this preview shows, or a name that changed afterwards could
+        // be confirmed without anybody seeing it (Codex r2 H4). The deletion compares it again under the lock.
+        if (!sameName(confirmName, account.name)) {
+          return { ok: false, error: `El nombre no coincide: este negocio se llama «${account.name}».` }
+        }
+        const otro = yaCambio([id, account._count])
+        if (otro) return otro
         if (confirm !== true) {
-          const account = await prisma.crmAccount.findUnique({
-            where: { id },
-            select: {
-              name: true,
-              source: true,
-              stage: { select: { name: true } },
-              _count: { select: { contacts: true, activities: true, timelineEvents: true } },
-            },
-          })
-          if (!account) return { ok: false, error: 'Ese negocio ya no está en el CRM.' }
-          // The token signs `confirmName`: it must be the name this preview shows, or a name that changed afterwards could
-          // be confirmed without anybody seeing it (Codex r2 H4). The deletion compares it again under the lock.
-          if (!sameName(confirmName, account.name)) {
-            return { ok: false, error: `El nombre no coincide: este negocio se llama «${account.name}».` }
-          }
           return {
             requiresConfirmation: true,
             negocio: account.name,

@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { InterVenueTransferMode, InterVenueTransferStatus, InterVenueTransferVarianceReason } from '@prisma/client'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
+import { siSeRepite } from '../loQueSeVio'
 import { text } from '../respond'
 import { planGateMessage } from '../planGate'
 import { auditMcpWrite } from '../audit'
@@ -335,6 +336,7 @@ export function registerInterVenueTransferTools(server: McpServer, scope: McpSco
       guard.venueFilter(venueId)
       guard.requirePermission('inventory-transfers:receive', venueId)
       if (!confirm) {
+        siSeRepite()
         return text({
           ok: false,
           requiresConfirmation: true,

@@ -61,6 +61,7 @@ const LECTORES: Record<string, Decision> = {
   'services/legacy/mergedPayments.service.ts': APARTE,
   'services/mobile/transaction.mobile.service.ts': APARTE,
   'services/moneyCases/anticiposSinAplicar.ts': APARTE,
+  'services/negocios/ventasPorSucursal.ts': APARTE,
   'services/organization/organization.service.ts': APARTE,
   'services/reservation/checkIn.service.ts': APARTE,
   'services/reservation/conQueEntro.ts': APARTE,
@@ -144,6 +145,8 @@ const LECTORES: Record<string, Decision> = {
   'services/moneyCases/casosDelVigilante.ts':
     'NO-SUMA: id del último cobro como evidencia, existencia de REFUND, montos por id de cobros con tarjeta',
   'services/moneyCases/cobrosEnSucursalSinVentas.ts': 'NO-SUMA: monto por id del cobro del aviso; la llegada no escribe ese aviso',
+  'services/negocios/avisosDelPanel.ts':
+    'NO-SUMA: hora y número de cobros para saber si la sucursal se calló; la llegada de una reserva pagada también es estar atendiendo',
   'services/onboarding/correosDeLaPrueba.service.ts': 'NO-SUMA: existencia de una venta y de un cobro con tarjeta por Avoqado',
   'services/online-ordering/beneficiosDeLaCuenta.ts': 'NO-SUMA: sólo lee la hora del último cobro de folios en línea',
   'services/online-ordering/card/guards.ts': 'NO-SUMA: lectura por id del PaymentIntent del pedido',
@@ -280,6 +283,7 @@ const LECTORES: Record<string, Decision> = {
   'services/shared/cashDrawerPosting.ts': 'IGUAL: sólo efectivo del cajón; el anticipo es EXTERNAL_RECORDED',
   'services/shared/cuentaConAbono.ts': 'IGUAL: lo pagado de la cuenta decide si tiene abono',
   'services/shared/desgloseAlFirmar.ts': 'IGUAL: desglose por método del corte; sale como OTHER, como los medios hermanos',
+  'services/shared/devolucionCompleta.ts': 'IGUAL: ¿la venta quedó toda devuelta?; lo cobrado incluye el anticipo',
   'services/shared/efectivoSinCorte.ts': 'IGUAL: sólo efectivo; el anticipo no es del cajón',
   'services/shared/ligaDeClienteEnVenta.ts': 'IGUAL: lo cobrado decide «venta cobrada»',
   'services/shared/loyaltyOnLateCustomer.ts': 'IGUAL: lealtad tardía: el pago de la venta da puntos',

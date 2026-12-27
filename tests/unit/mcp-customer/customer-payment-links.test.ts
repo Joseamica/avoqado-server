@@ -66,6 +66,7 @@ it('preview no crea; confirmar crea en servicio existente y audita cliente/actor
     'staff-fixture',
     undefined,
     expect.any(Function),
+    undefined,
   )
   expect(mockAudit).toHaveBeenCalledWith(
     scope,

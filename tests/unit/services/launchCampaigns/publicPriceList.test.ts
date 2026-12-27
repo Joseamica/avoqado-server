@@ -62,7 +62,7 @@ describe('getPublicPriceList', () => {
 
   it('clasifica las funciones base sin código como INCLUIDO, no como SE_COTIZA', async () => {
     const list = await getPublicPriceList()
-    for (const id of ['BASE_POS', 'BASE_MENUORDERS', 'BASE_INVENTORYBASIC', 'BASE_DAILYREPORTS'])
+    for (const id of ['BASE_POS', 'BASE_MENUORDERS', 'BASE_INVENTORYBASIC', 'BASE_DAILYREPORTS', 'BASE_MULTIVENUEVIEW'])
       expect(byId(list, id)).toMatchObject({ kind: 'INCLUIDO', price: null })
     expect(list.features.filter(f => f.kind === 'SE_COTIZA').length).toBeGreaterThan(0)
     expect(list.features.filter(f => f.kind === 'SE_COTIZA').every(f => f.price === null)).toBe(true)

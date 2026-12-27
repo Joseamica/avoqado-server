@@ -31,7 +31,11 @@ import { enqueuePush, resolveClassSessionPushTargets } from '../../services/goog
 import { esConflictoPersistente, withDeadlockRetry, withSerializableRetry } from '@/utils/serializableRetry'
 import { assertCustomerCanCreateReservation } from '@/services/public/customerBookingAccess.service'
 import { exigirClienteVivo } from '@/services/customers/clienteVivo'
-import { normalizeBookedProductIds, reservationBookedProductIds } from '@/services/reservation/resolveAppointmentWindow'
+import {
+  duracionDelServicio,
+  normalizeBookedProductIds,
+  reservationBookedProductIds,
+} from '@/services/reservation/resolveAppointmentWindow'
 import {
   fastFailLiveHold,
   llaveDelApartado,
@@ -41,7 +45,11 @@ import {
 } from '@/services/reservation/appointmentSlotHold.service'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { buildReservationBookingCapabilities } from '@/services/reservation/publicReservationCapabilities'
-import { buildReservationCheckoutReturnUrls, sanitizeReservationReturnUrl } from '@/services/reservation/reservationReturnUrl'
+import {
+  bookingPublicUrl,
+  buildReservationCheckoutReturnUrls,
+  sanitizeReservationReturnUrl,
+} from '@/services/reservation/reservationReturnUrl'
 import { noEsDeUnaCitaPorPagar } from '@/services/reservation/apartadosDePago'
 import {
   abrirCitaPorPagar,
@@ -280,7 +288,7 @@ export function cobroDeLaCita(e: {
   // cualquier orden (Codex r1 #2: decidirlo por el primero hacía que el orden cambiara el cobro).
   const todosEnElLocal = e.ids.every(id => porId.get(id)?.upfrontPolicy === 'at_venue')
   if (depositos?.enabled && depositos.mode !== 'none' && !todosEnElLocal) {
-    if (depositos.mode === 'card_hold') throw new BadRequestError('El modo card_hold aun no esta soportado para reservas publicas')
+    if (depositos.mode === 'card_hold') throw new BadRequestError('El modo card_hold aún no está soportado para reservas públicas')
     const lider = porId.get(e.leadId)?.price
     const deposito = reservationService.calculateDepositAmount(
       depositos,
@@ -565,7 +573,7 @@ async function previewDepositRequirement(venueId: string, body: any, settings: a
   }
 
   if (settings.deposits.mode === 'card_hold') {
-    throw new BadRequestError('El modo card_hold aun no esta soportado para reservas publicas')
+    throw new BadRequestError('El modo card_hold aún no está soportado para reservas públicas')
   }
 
   let servicePrice: number | null = null
@@ -676,6 +684,7 @@ export async function getVenueInfo(req: Request, res: Response, next: NextFuncti
             imageUrl: true, // Phase 7: product thumbnail
             price: true,
             duration: true,
+            durationMinutes: true,
             eventCapacity: true,
             type: true,
             maxParticipants: true,
@@ -736,9 +745,10 @@ export async function getVenueInfo(req: Request, res: Response, next: NextFuncti
     // Resolve upfrontPolicy per product server-side so the widget gets a
     // ready-to-use string and doesn't reimplement the precedence rules.
     const products = (venueInfo?.products ?? []).map(p => {
-      const { productStaff: _productStaff, ...publicProduct } = p
+      const { productStaff: _productStaff, durationMinutes: _durationMinutes, ...publicProduct } = p
       return {
         ...publicProduct,
+        duration: p.type === 'APPOINTMENTS_SERVICE' ? duracionDelServicio(p, settings.scheduling.defaultDurationMin) : p.duration,
         upfrontPolicy: resolveUpfrontPolicy(
           { type: p.type, upfrontPolicy: p.upfrontPolicy },
           {
@@ -1096,7 +1106,7 @@ export async function createReservation(req: Request, res: Response, next: NextF
 
     // Check public booking is enabled
     if (!settings.publicBooking.enabled) {
-      throw new BadRequestError('Las reservaciones en linea no estan habilitadas')
+      throw new BadRequestError('Las reservaciones en línea no están habilitadas')
     }
 
     // Fase 0.B — la identidad viene SÓLO de `req.customerAuth` (middleware
@@ -1350,9 +1360,8 @@ export async function createReservation(req: Request, res: Response, next: NextF
         // FRONTEND_URL points at the dashboard (dashboardv2.avoqado.io) which has
         // a legacy /book/{slug} route — landing the customer there after a Stripe
         // cancel surfaces an unfamiliar UI and was the source of reported confusion.
-        const bookingPublicUrl = process.env.BOOKING_PUBLIC_URL || 'http://localhost:5174'
         const { successUrl, cancelUrl } = buildReservationCheckoutReturnUrls({
-          bookingPublicUrl,
+          bookingPublicUrl: bookingPublicUrl(),
           venueSlug,
           venueWebsite: venue.website,
           requestedSuccessUrl: req.body.successUrl,
@@ -1745,9 +1754,8 @@ export async function createReservation(req: Request, res: Response, next: NextF
       // FRONTEND_URL points at the dashboard which has only a legacy /book/{slug}
       // route — landing the customer there after a Stripe cancel surfaces an
       // unfamiliar UI. Widget can still request an allowlisted return origin.
-      const bookingPublicUrl = process.env.BOOKING_PUBLIC_URL || 'http://localhost:5174'
       const { successUrl, cancelUrl } = buildReservationCheckoutReturnUrls({
-        bookingPublicUrl,
+        bookingPublicUrl: bookingPublicUrl(),
         venueSlug,
         venueWebsite: venue.website,
         requestedSuccessUrl: req.body.successUrl,
@@ -1972,7 +1980,7 @@ export async function quoteAppointment(req: Request, res: Response, next: NextFu
   try {
     const venue = await resolveVenueBySlug(req.params.venueSlug)
     const settings = await getReservationSettings(venue.id)
-    if (!settings.publicBooking.enabled) throw new BadRequestError('Las reservaciones en linea no estan habilitadas')
+    if (!settings.publicBooking.enabled) throw new BadRequestError('Las reservaciones en línea no están habilitadas')
     const normalizados = normalizeBookedProductIds({ productId: req.body.productId, productIds: req.body.productIds })
     const ids = normalizados.productIdsWasProvided
       ? normalizados.productIds
@@ -2028,7 +2036,7 @@ export async function payRequestedDeposit(req: Request, res: Response, next: Nex
     const venue = await resolveVenueBySlug(venueSlug)
     const reservation = await reservationService.getReservationByCancelSecret(venueSlug, cancelSecret)
     const { successUrl, cancelUrl } = buildReservationCheckoutReturnUrls({
-      bookingPublicUrl: process.env.BOOKING_PUBLIC_URL || 'http://localhost:5174',
+      bookingPublicUrl: bookingPublicUrl(),
       venueSlug,
       venueWebsite: venue.website,
       requestedSuccessUrl:
@@ -2992,7 +3000,7 @@ export async function createClassReservation(
         })
         if (takenReservations.length > 0) {
           const takenIds = takenReservations.flatMap(r => r.spotIds).filter(id => requestedSpotIds.includes(id))
-          throw new ConflictError(`Los lugares ${takenIds.join(', ')} ya estan reservados`, 'SPOTS_TAKEN', {
+          throw new ConflictError(`Los lugares ${takenIds.join(', ')} ya están reservados`, 'SPOTS_TAKEN', {
             takenSpotIds: [...new Set(takenIds)],
           })
         }
@@ -3205,7 +3213,7 @@ export async function createHold(req: Request, res: Response, next: NextFunction
 
     const settings = await getReservationSettings(venue.id)
     if (!settings.publicBooking.enabled) {
-      throw new BadRequestError('Las reservaciones en linea no estan habilitadas')
+      throw new BadRequestError('Las reservaciones en línea no están habilitadas')
     }
 
     const body = req.body as {

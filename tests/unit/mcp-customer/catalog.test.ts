@@ -216,7 +216,6 @@ const NUNCA_EN_DIRECTORIO = [
   'adjust_service_pay_class',
   'set_sales_retention',
   'staff_documents',
-  'stamp_payroll_receipts',
   'supplier_invoices',
   // saldo de tarjetas de regalo: en la fase 1a sólo en el MCP libre; el directorio pide su propia revisión
   'gift_card_lookup',

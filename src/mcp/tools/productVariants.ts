@@ -549,10 +549,11 @@ export function registerProductVariantTools(server: McpServer, scope: McpScope) 
               data: { shopifyProductId: a.shopifyProductId, mode: a.mode },
             })
           return text({
-            ok: true,
+            // `groupId` en una saltada = ya estaba agrupada: quedó como se pidió.
+            ok: r.applied.length > 0 || r.skipped.some(s => s.groupId),
             applied: r.applied,
             skipped: r.skipped,
-            message: `Listo: ${r.applied.length} agrupado(s)${r.skipped.length ? `; ${r.skipped.length} no (cada uno con su motivo)` : ''}.`,
+            message: `${r.applied.length} agrupado(s)${r.skipped.length ? `; ${r.skipped.length} no (cada uno con su motivo)` : ''}.`,
           })
         }
         if (!all && !shopifyProductId)

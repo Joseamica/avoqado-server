@@ -1,6 +1,7 @@
 import crypto from 'crypto'
 import { ACCESS_TOKEN_SECRET } from '../../config/env'
 import { BadRequestError, ConflictError } from '../../errors/AppError'
+import { esFirmaNuestra } from '../../utils/llavesParaLeer'
 import type { Periodicidad, PlanPagado } from './planOffer'
 
 /**
@@ -49,8 +50,8 @@ interface Cuerpo {
   l?: string
 }
 
-const sign = (b64Body: string): string => {
-  const key = crypto.createHmac('sha256', ACCESS_TOKEN_SECRET).update(KEY_LABEL).digest()
+const sign = (b64Body: string, secret = ACCESS_TOKEN_SECRET): string => {
+  const key = crypto.createHmac('sha256', secret).update(KEY_LABEL).digest()
   return crypto.createHmac('sha256', key).update(b64Body).digest('base64url')
 }
 
@@ -93,9 +94,7 @@ export function verificarCotizacion(token: unknown, alcance: string, now: Date =
   const dot = token.indexOf('.')
   if (dot <= 0 || dot === token.length - 1) throw invalido()
   const b64 = token.slice(0, dot)
-  const dada = Buffer.from(token.slice(dot + 1))
-  const esperada = Buffer.from(sign(b64))
-  if (dada.length !== esperada.length || !crypto.timingSafeEqual(dada, esperada)) throw invalido()
+  if (!esFirmaNuestra(token.slice(dot + 1), secret => sign(b64, secret))) throw invalido()
 
   let p: Partial<Cuerpo> | null
   try {

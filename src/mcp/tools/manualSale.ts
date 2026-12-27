@@ -1,11 +1,16 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { hasPermission } from '@/services/access/access.service'
 import type { McpScope } from '../scope'
 import { ScopeError, enforceWriteScope } from '../guard'
 import { text } from '../respond'
 import { auditMcpWrite } from '../audit'
+import { mapPaymentForm, parseAmount, resolveIccid, resolveStaffByCode, resolveVenue } from '@/services/dashboard/manualSale.resolvers'
 import { createOneManualSale } from '@/services/dashboard/manualSale.service'
+import prisma from '@/utils/prismaClient'
+import { cayoEnOtro } from '../loQueSeVio'
+import { sinRuido } from '../decimales'
 import { isLinkingNumberEnabledForOrg } from '@/services/playtelecom/linkingNumber.flag'
 import type { ManualSaleRowInput } from '@/schemas/dashboard/manualSale.schema'
 
@@ -106,8 +111,35 @@ export function registerManualSaleTools(server: McpServer, scope: McpScope) {
         return text({ ok: false, error: 'Necesito promoterCode o promoterName para identificar al vendedor.' })
       }
 
-      const seller = promoterName ?? promoterCode
-      const amountLabel = typeof amount === 'number' ? amount.toFixed(2) : amount
+      // El importe que de verdad queda: el mismo cálculo del servicio. «No aplica» registra $0 aunque traiga precio, y se enseñaba $250
+      // (hz:39ee10e9:D4, Codex r12 #1).
+      const { amountApplies } = mapPaymentForm(paymentForm)
+      let monto
+      try {
+        monto = new Prisma.Decimal(sinRuido(2)(parseAmount(amount, amountApplies).toNumber()))
+      } catch {
+        monto = null
+      }
+      if (!monto?.isFinite() || monto.isNegative() || monto.decimalPlaces() > 2)
+        return text({ ok: false, error: `El importe «${amount}» no es válido: va en pesos, de 0 en adelante y con hasta 2 decimales.` })
+
+      // Lo mismo que resuelve el servicio al registrar (el código manda sobre el nombre), para enseñar a quién y dónde quedará.
+      const [sim, vendedor, tienda, porNombre] = await Promise.all([
+        resolveIccid(scope.activeOrg, iccid, prisma),
+        resolveStaffByCode(scope.activeOrg, promoterCode, promoterName, prisma),
+        resolveVenue(scope.activeOrg, storeName, undefined, prisma),
+        promoterCode && promoterName ? resolveStaffByCode(scope.activeOrg, undefined, promoterName, prisma) : null,
+      ])
+      const falta = [sim, vendedor, tienda].find(r => 'error' in r)
+      if ('error' in sim || 'error' in vendedor || 'error' in tienda) return text({ ok: false, error: (falta as { error: string }).error })
+      if (porNombre && 'staff' in porNombre && porNombre.staff.id !== vendedor.staff.id)
+        return text({ ok: false, error: `El código ${promoterCode} no es de ${promoterName}. Pregunta cuál de los dos es el vendedor.` })
+      const otro = cayoEnOtro([sim.item.id, vendedor.staff.id, tienda.venue.id])
+      if (otro) return otro
+
+      const seller = `${vendedor.staff.firstName} ${vendedor.staff.lastName}`.trim()
+      const amountLabel = monto.toFixed(2)
+      const comoSePago = amountApplies ? ` (${paymentForm})` : ` (forma de pago «${paymentForm}»: no se registra dinero)`
       const isRejected = saleStatus === 'Rechazada'
       const statusLabel = isRejected ? 'RECHAZADA (venta perdida)' : 'Aprobada'
       const numbersLabel = [linkingNumber && `vinculación ${linkingNumber}`, portedNumber && `portado ${portedNumber}`]
@@ -118,10 +150,22 @@ export function registerManualSaleTools(server: McpServer, scope: McpScope) {
         return text({
           ok: false,
           requiresConfirmation: true,
-          change: { iccid, seller, storeName, saleDate, amount: amountLabel, saleStatus: statusLabel, linkingNumber, portedNumber },
+          change: {
+            iccid,
+            seller,
+            storeName: tienda.venue.name,
+            saleDate,
+            saleType,
+            simType,
+            paymentForm,
+            amount: amountLabel,
+            saleStatus: statusLabel,
+            linkingNumber,
+            portedNumber,
+          },
           message: isRejected
-            ? `Voy a registrar como RECHAZADA la venta del SIM ${iccid} de ${seller} en ${storeName} por $${amountLabel}${numbersLabel ? ` (${numbersLabel})` : ''}: el SIM sale del inventario pero la venta NO cuenta como buena${rejectionNote ? ` (motivo: ${rejectionNote})` : ''}. Vuelve a llamar con confirm:true para confirmar.`
-            : `Voy a registrar la venta del SIM ${iccid} de ${seller} en ${storeName} por $${amountLabel}${numbersLabel ? ` (${numbersLabel})` : ''}. Vuelve a llamar con confirm:true para confirmar.`,
+            ? `Voy a registrar como RECHAZADA la venta del SIM ${iccid} de ${seller} en ${tienda.venue.name} por $${amountLabel}${comoSePago}, ${saleType}${numbersLabel ? ` (${numbersLabel})` : ''}: el SIM sale del inventario pero la venta NO cuenta como buena${rejectionNote ? ` (motivo: ${rejectionNote})` : ''}. Vuelve a llamar con confirm:true para confirmar.`
+            : `Voy a registrar la venta del SIM ${iccid} de ${seller} en ${tienda.venue.name} por $${amountLabel}${comoSePago}, ${saleType}${numbersLabel ? ` (${numbersLabel})` : ''}. Vuelve a llamar con confirm:true para confirmar.`,
         })
       }
 
@@ -133,7 +177,7 @@ export function registerManualSaleTools(server: McpServer, scope: McpScope) {
         saleDate,
         saleType,
         paymentForm,
-        amount,
+        amount: amountLabel,
         simType,
         saleStatus,
         rejectionNote,
@@ -164,8 +208,8 @@ export function registerManualSaleTools(server: McpServer, scope: McpScope) {
         venueId: result.venueId,
         saleStatus: result.saleStatus,
         message: isRejected
-          ? `Venta RECHAZADA registrada: el SIM ${iccid} ya no aparece en custodia, y la venta de ${seller} en ${storeName} queda marcada como perdida.`
-          : `Venta registrada: SIM ${iccid} vendido por ${seller} en ${storeName}.`,
+          ? `Venta RECHAZADA registrada: el SIM ${iccid} ya no aparece en custodia, y la venta de ${seller} en ${tienda.venue.name} queda marcada como perdida.`
+          : `Venta registrada: SIM ${iccid} vendido por ${seller} en ${tienda.venue.name}.`,
       })
     },
   )

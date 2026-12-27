@@ -54,7 +54,7 @@ export async function buildMenuSnapshot(venueId: string): Promise<MenuSnapshot> 
         include: {
           modifierGroups: {
             orderBy: { displayOrder: 'asc' },
-            include: { group: { include: { modifiers: { where: { active: true } } } } },
+            include: { group: { include: { modifiers: { where: { active: true }, orderBy: { id: 'asc' } } } } },
           },
         },
       },
