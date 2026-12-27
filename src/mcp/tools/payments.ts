@@ -784,7 +784,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'issue_refund',
-    '🔴 CRITICAL. If the venue has «Sólo saldo a favor» on, returned goods and «other» are rejected with STORE_CREDIT_ONLY: those go through the POS. Refund a COMPLETED payment of a venue you can access — ONLY for CASH / non-card payments (the cash you hand back is recorded as a refund). CARD payments (credit/debit) are BLOCKED here: a Blumon/terminal card refund must be done PHYSICALLY on the terminal with the card present — it cannot be processed by API. A Stripe payment-link / online charge (liga de pago) is only RECORDED here: the customer gets NOTHING back on their card. To really send that money back to the card use refund_payment_link_to_card. Identify the payment by its id (from list_payments), give the amount in pesos (partial allowed; the service enforces the remaining refundable) and a reason. By DEFAULT this only PREVIEWS; call again with confirm:true to execute. This WRITES MONEY — requires payments:refund (handing out drawer cash for money that never entered the drawer — a cash-machine sale, or CASH for a non-cash payment — also requires payments:refund-to-cash).',
+    '🔴 CRITICAL. If the venue has «Sólo saldo a favor» on, returned goods and «other» are rejected with STORE_CREDIT_ONLY: those go through the POS. Refund a COMPLETED payment of a venue you can access — ONLY for CASH / non-card payments (the cash you hand back is recorded as a refund). CARD payments (credit/debit) are BLOCKED here: a Blumon/terminal card refund must be done PHYSICALLY on the terminal with the card present — it cannot be processed by API. A Stripe payment-link / online charge (liga de pago) is only RECORDED here: the customer gets NOTHING back on their card. To really send that money back to the card use refund_payment_link_to_card. Identify the payment by its id (from list_payments), give the amount in pesos (partial allowed; the service enforces the remaining refundable) and a reason. By DEFAULT this only PREVIEWS; call again with confirm:true to execute. If anything of that sale was refunded after the preview you get PACK_NEW_REFUND and NOTHING was refunded: show the user a new preview. This WRITES MONEY — requires payments:refund (handing out drawer cash for money that never entered the drawer — a cash-machine sale, or CASH for a non-cash payment — also requires payments:refund-to-cash).',
     {
       venueId: z.string().describe('Venue that owns the payment (must be in your scope)'),
       idempotencyKey: z
@@ -810,9 +810,14 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         .describe(
           'How the money is handed back when the payment was NOT a card: CASH = from the cash drawer, BANK_TRANSFER = by transfer. Omit to refund through the same method.',
         ),
+      devolucionesVistas: z
+        .array(z.string().max(64))
+        .max(TOPES_POR_ORDEN.movimientos + 1) // lo más que devuelve `devolucionesDeLaCuentaEnTx`
+        .optional()
+        .describe('Refunds the sale already had in the preview; with confirm:true send it exactly as returned'),
       confirm: z.boolean().optional().describe('Must be true to actually issue the refund; without it you get a preview'),
     },
-    async ({ venueId, paymentId, amount, reason, note, refundMethod: refundMethodRaw, confirm, idempotencyKey }) => {
+    async ({ venueId, paymentId, amount, reason, note, refundMethod: refundMethodRaw, devolucionesVistas, confirm, idempotencyKey }) => {
       const refundMethod = refundMethodRaw ?? undefined // null = ausente
       const base = guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       guard.requirePermission('payments:refund', venueId) // write gate (per-venue role)
@@ -935,6 +940,10 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         if (amount > originalTotal) {
           return text({ ok: false, error: `El reembolso ($${amount}) excede el total original del pago ($${originalTotal}).` })
         }
+        // hz:9bf53679:D4: el cobro de donde sale el dinero (el original, si éste se pagó con el crédito de un Cambio).
+        const origen = chain?.rootPaymentId ?? paymentId
+        // ANTES de medir: una devolución que entre en medio se queda fuera de la lista y al confirmar no pasa.
+        const yaDevueltas = !confirm && payment.orderId ? await devolucionesDeLaCuentaEnTx(prisma, venueId, payment.orderId, origen) : []
         // 🔴 hz:3a184f5b:D4: la vista previa mide lo que LE QUEDA al cobro (lo ya devuelto y lo apartado para la tarjeta), con la misma
         // cuenta y el mismo texto que la confirmación, y lo dice. Sin esto decía «Esto DEVOLVERÁ $100» de un cobro al que sólo le
         // quedaban $50, y con efectivo alguien podía entregar los billetes antes del rechazo. Sólo lee (sin candado): al confirmar lo
@@ -1008,6 +1017,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           return text({
             ok: false,
             requiresConfirmation: true,
+            devolucionesVistas: yaDevueltas, // arriba: el catálogo sólo copia a la confirmación lo de primer nivel
             preview: {
               payment: {
                 id: paymentId,
@@ -1056,13 +1066,20 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           staffId: scope.staffId,
           ...(note ? { note } : {}),
           ...(refundMethod ? { refundMethod } : {}),
-          reglasBajoCandado: (tx, cobro) =>
-            exigirSoloSaldoFueraDelPos(tx, {
+          reglasBajoCandado: async (tx, { original }) => {
+            const { orderId } = original
+            // Otra persona pudo devolver ese mismo dinero después de la vista previa (hz:9bf53679:D4). Sin la lista es como no haber visto
+            // ninguna: ante la duda no devuelve.
+            await exigirDevolucionesVistasEnTx(tx, { venueId, orderId, origen, devolucionesDelFolioVistas: devolucionesVistas ?? [] })
+            // La terminal devuelve al banco ANTES de avisar: en ese rato la lista todavía sale igual.
+            await rechazarSiLaTerminalEstaDevolviendo(venueId, { orderId }, tx)
+            await exigirSoloSaldoFueraDelPos(tx, {
               venueId,
               reason: REFUND_REASON_MAP[reason],
               ...(refundMethod ? { refundMethod } : {}),
-              pagadoConSaldo: cobro.original.tenderSystemKind === 'GIFT_CARD',
-            }),
+              pagadoConSaldo: original.tenderSystemKind === 'GIFT_CARD',
+            })
+          },
         })
         await auditMcpWrite(scope, {
           action: 'REFUND_ISSUED',

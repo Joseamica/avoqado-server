@@ -1,19 +1,19 @@
 {
   "pagina": "windows/lealtad/canjear-puntos",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "735419ea6f8b9590365a52b43a735735619afced",
+  "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1",
   "version": "2.25.86",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 2710,
+      "linea": 2715,
       "cita": "internal enum class PanelTab(val label: String) { CUENTA(\"Cuenta\"), ACCIONES(\"Acciones\"), CLIENTE(\"Cliente\") }"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 3341,
+      "linea": 3346,
       "cita": "label = if (customerName.isNullOrBlank()) \"Asignar cliente\" else \"Cambiar cliente\","
     },
     {
@@ -31,85 +31,85 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
-      "linea": 180,
+      "linea": 189,
       "cita": "if (!viewModel.planManager.hasFeature(\"TABLE_SERVICE\")) {"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 862,
+      "linea": 863,
       "cita": "text = \"Ver cuenta\","
     },
     {
       "paso": 1,
       "archivo": "desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/AppEscritorio.kt",
-      "linea": 88,
+      "linea": 90,
       "cita": "val windowSizeClass = WindowSizeClass.calculateFromSize(DpSize(maxWidth, maxHeight))"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 3068,
+      "linea": 3073,
       "cita": "label = \"Recompensas\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/RewardsDialog.kt",
-      "linea": 52,
+      "linea": 54,
       "cita": "description = loyalty?.let { \"${it.customerName ?: \"Cliente\"} · ${it.balance} puntos disponibles, valen ${money(it.balanceValue)}\" }"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/RewardsDialog.kt",
-      "linea": 79,
+      "linea": 88,
       "cita": "Icon(Icons.Default.Remove, contentDescription = \"Menos puntos\")"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/RewardsDialog.kt",
-      "linea": 84,
+      "linea": 93,
       "cita": "text = \"− ${money(loyalty.valorDelCanje(points))} en la cuenta\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/RewardsDialog.kt",
-      "linea": 90,
+      "linea": 99,
       "cita": "Icon(Icons.Default.Add, contentDescription = \"Más puntos\")"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/RewardsDialog.kt",
-      "linea": 57,
+      "linea": 65,
       "cita": "text = \"Canjear\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 3400,
+      "linea": 3443,
       "cita": "\"Recompensa aplicada — ${aplicado.pointsRedeemed} puntos por \" +"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 3060,
+      "linea": 3065,
       "cita": "label = \"Descuentos\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 3661,
+      "linea": 3666,
       "cita": "Text(\"Aplicados\", fontWeight = FontWeight.SemiBold)"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 3690,
+      "linea": 3695,
       "cita": "TextButton(onClick = { onRemove(d.id) }, enabled = libre) {"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/RewardsDialog.kt",
-      "linea": 42,
+      "linea": 44,
       "cita": "\"Mínimo ${it.minPointsRedeem} puntos. Si quitas la recompensa de la cuenta, los puntos regresan.\""
     }
   ],
@@ -149,7 +149,7 @@
     {
       "featureCode": "TABLE_SERVICE",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
-      "linea": 180
+      "linea": 189
     }
   ],
   "sinInternet": [
@@ -161,12 +161,12 @@
     {
       "afirmacion": "El canje pide red antes de mandar nada",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 3392
+      "linea": 3432
     },
     {
       "afirmacion": "Quitar la recompensa (un descuento aplicado) también pide internet",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 3051
+      "linea": 3092
     },
     {
       "afirmacion": "En Pedidos, una cuenta de «Pagar después» con un canje de esta caja no se cobra sin internet: «Esta cuenta tiene puntos canjeados: se cobra con conexión. Espera a que vuelva la red.»",
@@ -207,6 +207,16 @@
       "afirmacion": "Si la red o el servidor fallan al mandar: «La cuenta de … quedó guardada en el aparato y se sube sola. Cuando suba, canjea los puntos en Más › Pedidos.»",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/AtajoDePuntos.kt",
       "linea": 33
+    },
+    {
+      "afirmacion": "Canje en Mesas: al salir sin respuesta, el plano dice «Mesa 5: No se pudo confirmar. Revisa la cuenta»; otro canje sólo entra sobre la cuenta releída",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/data/TableServiceRepository.kt",
+      "linea": 1496
+    },
+    {
+      "afirmacion": "Antes de otro canje, la ventana dice lo que la cuenta ya tiene: «Ya en la cuenta: Recompensas — 500 puntos (−$5.00)»",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/RewardsDialog.kt",
+      "linea": 125
     }
   ],
   "rutas": [
@@ -218,7 +228,7 @@
     {
       "ruta": "Mesa de … — solo lectura (cuenta de otro mesero: no se entra a Cliente ni a Acciones)",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 527
+      "linea": 528
     },
     {
       "ruta": "Esta cuenta no tiene puntos para canjear. Agrega el cliente en la pestaña «Cliente».",
@@ -243,7 +253,7 @@
     {
       "ruta": "La cuenta cambió: revisa los puntos.",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 3408
+      "linea": 3452
     },
     {
       "ruta": "Quitar la recompensa con un abono sí se deja: los puntos regresan y la cuenta sube (hz:26a49023:D6)",
@@ -323,7 +333,7 @@
     {
       "ruta": "Un descuento sin motivo pide su motivo antes de mandar",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2894
+      "linea": 2899
     },
     {
       "ruta": "Sin cliente: «Agrega el cliente para usar sus puntos.»",
@@ -368,7 +378,7 @@
     {
       "ruta": "Creada: la cuenta se abre encima de Cobrar (sin salir de la venta)",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2878
+      "linea": 2883
     },
     {
       "ruta": "Al terminar el cobro, la cuenta se cierra sola y Cobrar queda para la siguiente venta",
@@ -388,12 +398,12 @@
     {
       "ruta": "Con la cuenta abierta, el lector y las teclas de Cobrar no tocan la venta de abajo",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 1834
+      "linea": 1839
     },
     {
       "ruta": "Salir de Cobrar (otra pestaña, girar) cierra la cuenta; queda en Cuentas",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2875
+      "linea": 2880
     },
     {
       "ruta": "«Recompensas» se abre solo al quedar lista la cuenta (con la pantalla activa)",
