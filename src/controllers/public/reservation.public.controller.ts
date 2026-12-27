@@ -31,7 +31,11 @@ import { enqueuePush, resolveClassSessionPushTargets } from '../../services/goog
 import { esConflictoPersistente, withDeadlockRetry, withSerializableRetry } from '@/utils/serializableRetry'
 import { assertCustomerCanCreateReservation } from '@/services/public/customerBookingAccess.service'
 import { exigirClienteVivo } from '@/services/customers/clienteVivo'
-import { normalizeBookedProductIds, reservationBookedProductIds } from '@/services/reservation/resolveAppointmentWindow'
+import {
+  duracionDelServicio,
+  normalizeBookedProductIds,
+  reservationBookedProductIds,
+} from '@/services/reservation/resolveAppointmentWindow'
 import {
   fastFailLiveHold,
   llaveDelApartado,
@@ -680,6 +684,7 @@ export async function getVenueInfo(req: Request, res: Response, next: NextFuncti
             imageUrl: true, // Phase 7: product thumbnail
             price: true,
             duration: true,
+            durationMinutes: true,
             eventCapacity: true,
             type: true,
             maxParticipants: true,
@@ -740,9 +745,10 @@ export async function getVenueInfo(req: Request, res: Response, next: NextFuncti
     // Resolve upfrontPolicy per product server-side so the widget gets a
     // ready-to-use string and doesn't reimplement the precedence rules.
     const products = (venueInfo?.products ?? []).map(p => {
-      const { productStaff: _productStaff, ...publicProduct } = p
+      const { productStaff: _productStaff, durationMinutes: _durationMinutes, ...publicProduct } = p
       return {
         ...publicProduct,
+        duration: p.type === 'APPOINTMENTS_SERVICE' ? duracionDelServicio(p, settings.scheduling.defaultDurationMin) : p.duration,
         upfrontPolicy: resolveUpfrontPolicy(
           { type: p.type, upfrontPolicy: p.upfrontPolicy },
           {
