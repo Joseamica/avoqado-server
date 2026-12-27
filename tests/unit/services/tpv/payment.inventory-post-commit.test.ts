@@ -727,6 +727,28 @@ describe('recordOrderPayment — el inventario no puede desmentir un cobro ya re
       expect(productInventoryService.deductInventoryForProduct).toHaveBeenCalled()
     })
 
+    // hz:nube0000:na386bd5: la transacción salda con un centavo de diferencia (Decimal); la segunda pasada restaba pesos
+    // flotantes (20 − 19.99 = 0.0100000000000016), la daba por incompleta y la mercancía no se descontaba nunca.
+    describe('la cuenta de $20.00', () => {
+      const cuentaDe20 = (o: Record<string, unknown> = {}) => makeOrder({ total: new Decimal(20), subtotal: new Decimal(20), ...o })
+      const cobrar = async (centavos: number, order = cuentaDe20()) => {
+        ;(prisma.order.findUnique as jest.Mock).mockResolvedValue(order)
+        ;(prisma.order.update as jest.Mock).mockResolvedValue({ ...order, items: order.items })
+        ;(productInventoryService.getProductInventoryStatus as jest.Mock).mockResolvedValue(STOCK_OK)
+        return (paymentService as any).recordOrderPayment(VENUE_ID, ORDER_ID, { ...paymentData, amount: centavos }, 'user-1')
+      }
+
+      it.each([1999, 2000, 2001])('cobrada con %d centavos queda saldada y descuenta la mercancía UNA vez', async centavos => {
+        await cobrar(centavos)
+        expect(productInventoryService.deductInventoryForProduct).toHaveBeenCalledTimes(1)
+      })
+
+      it('cobrada con 1998 centavos sigue abierta: no descuenta nada', async () => {
+        await cobrar(1998)
+        expect(productInventoryService.deductInventoryForProduct).not.toHaveBeenCalled()
+      })
+    })
+
     /**
      * 🔴 EL FILTRO POR ORDEN DEL AGREGADO, ejercitado (auditoría Codex 2026-09-09).
      *

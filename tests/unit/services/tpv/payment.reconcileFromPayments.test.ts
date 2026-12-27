@@ -269,6 +269,39 @@ describe('reconcileOrderFromPayments — la orden cobrada que quedó abierta (OR
     expect(data).toMatchObject({ paymentStatus: 'PARTIAL', paidAmount: 40, remainingBalance: 60 })
   })
 
+  // hz:nube0000:na386bd5: el centavo se compara en centavos enteros. En pesos flotantes 20 − 19.99 pasa de 0.01 y la cuenta
+  // se quedaba PARTIAL aunque el cobro en vivo (Decimal) la da por pagada.
+  it.each([
+    [19.99, 'PAID'],
+    [20, 'PAID'],
+    [19.98, 'PARTIAL'],
+  ])('una cuenta de $20.00 con un cobro de $%d queda %s', async (cobrado, paymentStatus) => {
+    p.order.findUnique.mockResolvedValue({
+      id: 'ord-3',
+      venueId: 'v1',
+      status: 'CONFIRMED',
+      paymentStatus: 'PARTIAL',
+      subtotal: new Decimal(20),
+      discountAmount: new Decimal(0),
+      tipAmount: new Decimal(0),
+      total: new Decimal(20),
+      servedById: 'staff-1',
+      createdById: 'staff-1',
+      tableId: null,
+      customer: null,
+      payments: [{ amount: new Decimal(cobrado), tipAmount: new Decimal(0), type: 'REGULAR' }],
+      items: [],
+    })
+    const fakeTx = lockedTx(jest.fn().mockResolvedValue({ id: 'ord-3', venueId: 'v1', status: 'CONFIRMED', paymentStatus, items: [] }))
+    p.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(fakeTx))
+
+    await reconcileOrderFromPayments('ord-3')
+
+    expect(fakeTx.order.update.mock.calls[0][0].data).toMatchObject({ paymentStatus, paidAmount: cobrado })
+    // Ya estaba cubierta antes de este cierre: conciliar no puede abrir otro vale y volver a descontar mercancía.
+    expect(createSalePostingInTxMock).not.toHaveBeenCalled()
+  })
+
   it('reescribe la propina de la orden desde sus cobros (mismo comportamiento que un cobro en vivo)', async () => {
     // La orden trae 9.75 de propina y 74.75 de total, pero su ÚNICO cobro COMPLETED no lleva
     // propina. El cierre recalcula desde los pagos: gana la propina de los `Payment`, no la de la
