@@ -6,7 +6,7 @@ import prisma from '../../utils/prismaClient'
 import { logAction } from '../dashboard/activity-log.service'
 import { resolveScopeOrNull } from './chartOfAccounts.service'
 import { decryptProviderKey } from './fiscalKey.service'
-import { FacturapiProvider } from './providers/facturapi.provider'
+import { FacturapiProvider, ProviderHttpError } from './providers/facturapi.provider'
 import type { PayrollReceiptParams } from './providers/fiscal-provider.interface'
 
 /**
@@ -107,6 +107,47 @@ export function buildPayrollReceiptParams(
   }
 }
 
+const SIN_CONFIRMAR =
+  'No pudimos confirmar si este recibo quedó timbrado. Vuelve a timbrar la nómina en unos minutos: si ya había quedado, no sale doble.'
+
+// 4xx que no son culpa de la persona: nuestra llave (401/403), algo que no existe (404), tiempo (408) o el límite de Facturapi (429).
+const CUATROCIENTOS_NUESTROS = new Set([401, 403, 404, 408, 429])
+
+/** Un mensaje nuestro, ya escrito para la persona. */
+class AvisoDelRecibo extends Error {}
+
+/**
+ * Lo que lee la persona (hz:39ee10e9:D8). El rechazo de Facturapi dice qué dato corregir: pasa tal cual. Lo demás (`fetch` caído, la base,
+ * un 502) es técnico y no dice si se alcanzó a timbrar: queda en el log.
+ */
+function errorParaLaPersona(err: unknown): string {
+  if (err instanceof AvisoDelRecibo) return err.message
+  const rechazo = err instanceof ProviderHttpError && err.status >= 400 && err.status < 500 && !CUATROCIENTOS_NUESTROS.has(err.status)
+  return rechazo && !err.message.startsWith('Facturapi HTTP') ? err.message : SIN_CONFIRMAR // así dice un rechazo sin motivo
+}
+
+/**
+ * Timbra el recibo de un renglón UNA vez (hz:9bf53679:D1). La llave no cambia entre intentos y Facturapi no crea dos recibos con ella: si ya
+ * la usó contesta 409 sin decir en qué quedó, y entonces se le pregunta. Un renglón en ERROR se pregunta antes, porque los recibos
+ * anteriores a este cambio salieron sin llave.
+ */
+async function timbrarUnaVez(provider: FacturapiProvider, params: PayrollReceiptParams, yaHuboIntento: boolean) {
+  const buscar = () => provider.findByExternalId(params.idempotencyKey!)
+  const recibo =
+    (yaHuboIntento ? await buscar() : null) ??
+    (await provider.createPayrollReceipt(params).catch(err => {
+      if (err instanceof ProviderHttpError && err.code === 'idempotency_key_in_use') return buscar()
+      throw err
+    }))
+  if (recibo?.status === 'canceled')
+    throw new AvisoDelRecibo(
+      'Este recibo ya se había timbrado y está cancelado ante el SAT, así que no se timbró otro. Escríbenos para emitirlo de nuevo.',
+    )
+  if (recibo?.status !== 'valid' || !recibo.uuid)
+    throw new AvisoDelRecibo('Este recibo se está timbrando. Vuelve a timbrar la nómina en unos minutos: si ya quedó, no sale doble.')
+  return recibo
+}
+
 export interface StampPayrollResult {
   needsFiscalSetup: boolean
   needsCsd: boolean
@@ -147,7 +188,6 @@ export async function stampPayrollReceipts(
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { zipCode: true } })
   const receptorCp = venue?.zipCode || '00000'
   const provider = new FacturapiProvider(decryptProviderKey(emisor.providerKeyEnc))
-  if (!provider.createPayrollReceipt) return { ...base, needsCsd: true }
 
   const lines = await prisma.payrollLine.findMany({ where: { payrollRunId: run.id } })
   for (const line of lines) {
@@ -168,7 +208,7 @@ export async function stampPayrollReceipts(
     }
     try {
       const params = buildPayrollReceiptParams(employee, line, run, receptorCp)
-      const stamped = await provider.createPayrollReceipt!(params)
+      const stamped = await timbrarUnaVez(provider, params, line.cfdiStatus === 'ERROR')
       await prisma.payrollLine.update({
         where: { id: line.id },
         data: { cfdiStatus: 'STAMPED', cfdiUuid: stamped.uuid, cfdiProviderId: stamped.providerInvoiceId, cfdiError: null },
@@ -177,8 +217,13 @@ export async function stampPayrollReceipts(
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err)
       logger.error(`[nomina-cfdi] stamp failed for line ${line.id}: ${msg}`)
-      await prisma.payrollLine.update({ where: { id: line.id }, data: { cfdiStatus: 'ERROR', cfdiError: msg.slice(0, 500) } })
-      base.errors.push({ employeeId: employee.id, nombre: employee.nombre, error: msg.slice(0, 200) })
+      const leido = errorParaLaPersona(err).slice(0, 500)
+      // Si otra persona timbraba a la vez y ya lo guardó, su recibo no se pisa con este error.
+      await prisma.payrollLine.updateMany({
+        where: { id: line.id, cfdiStatus: { not: 'STAMPED' } },
+        data: { cfdiStatus: 'ERROR', cfdiError: leido },
+      })
+      base.errors.push({ employeeId: employee.id, nombre: employee.nombre, error: leido })
     }
   }
 

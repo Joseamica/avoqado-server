@@ -1,8 +1,21 @@
 /**
  * hz:39ee10e9:D4. El asistente manda el resultado de sus cuentas: el ruido de coma flotante no se rechaza, y lo que de verdad trae más
- * decimales, sí. Barrido en vez de ejemplos: tres arreglos seguidos pasaron con su ejemplo y fallaron con otro (Codex r12, dirección y r13).
+ * decimales, sí. Barrido en vez de ejemplos: cuatro arreglos seguidos pasaron con su ejemplo y fallaron con otro (Codex r12 a r14).
  */
 import { hastaDecimales, sinRuido } from '@/mcp/decimales'
+
+it.each([
+  ['5,000 paquetes de 2.4 kg, en gramos', 3, 11999999.999998912, 12000000],
+  ['100 registros de 10,000.1 g', 3, 1000009.9999999984, 1000010],
+  ['12 envases de 1.1 kg, en mg', 6, 13200000.000000002, 13200000],
+  ['275 de 500, en %', 0, (275 / 500) * 100, 55],
+  ['$99.99 × 3 menos 33.33 %', 2, 199.989999, null],
+  ['un tercio de 100', 4, 100 / 3, null],
+  ['media milésima', 3, 0.0005, null],
+])('%s', (_, n, cuenta, queda) => {
+  expect(sinRuido(n)(cuenta)).toBe(queda ?? cuenta)
+  expect(hastaDecimales(n)[0](sinRuido(n)(cuenta))).toBe(queda !== null)
+})
 
 describe.each([0, 2, 3, 4, 6])('con %i decimales', n => {
   const unidad = 10 ** -n

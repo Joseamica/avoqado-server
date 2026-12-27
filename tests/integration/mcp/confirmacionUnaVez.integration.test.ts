@@ -1235,7 +1235,10 @@ describe('perdió la respuesta y pide otra vista previa', () => {
       where: { id: cita.id },
       data: { startsAt: otroDia(startsAt), endsAt: otroDia(endsAt), blockedEndsAt: otroDia(endsAt) },
     })
-    expect(await confirmar(recepcion, 'cancel_reservation', vista)).toMatchObject({ ok: false, stale: true })
+    expect(await confirmar(recepcion, 'cancel_reservation', vista)).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('cambió de hora'),
+    })
     expect((await prisma.reservation.findUniqueOrThrow({ where: { id: cita.id } })).status).toBe('CONFIRMED')
     const otra = await recepcion('cancel_reservation', { venueId, confirmationCode })
     expect(await confirmar(recepcion, 'cancel_reservation', otra)).toMatchObject({ ok: true })

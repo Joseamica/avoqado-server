@@ -39,6 +39,7 @@ import {
   deshacerLlegada,
 } from '@/services/reservation/checkIn.service'
 import { depositDecisionDe } from '@/services/reservation/anticipoDelPersonal.service'
+import { revisarHoraVista } from '@/services/reservation/decisionDelDeposito'
 import { DEPOSIT_NEEDS_ANSWER, depositoSinDecidir, enPesos, loQueTrae, textoPrimeroDi } from '@/services/reservation/preguntaDelAnticipo'
 import { previewUndoNoShow, undoNoShow, type UndoNoShowPlan } from '@/services/reservation/undoNoShow.service'
 import { afterNoShowCorrection, PENDING_TEXT } from '@/services/reservation/noShowNotices.service'
@@ -235,7 +236,7 @@ const horaQueSeLeEnseno = z
   .datetime({ offset: true })
   .optional()
   .describe(
-    'With deposit: the expectedStartsAt this tool returned with its question or preview, i.e. the appointment time the operator saw when deciding. If the appointment was moved since, nothing changes and it says so: show the new time and ask again',
+    'The expectedStartsAt this tool returned with its question or preview, i.e. the appointment time the operator saw when deciding. If the appointment was moved since, nothing changes and it says so: show the new time and ask again',
   )
 const laHoraVista = (vista: string | undefined, leida: { startsAt: Date }) => (vista ? new Date(vista) : leida.startsAt)
 /** Lo que se le dice a la persona antes de cancelar. */
@@ -775,6 +776,20 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       // hz:ea4f509b:D2 (Codex r5 #4, founder 7-dic «como D1»): repetir la cancelación tras perder la respuesta es «listo». Si su dinero
       // quedó sin decidir, todavía falta eso: se pregunta, y la respuesta se aplica sin cancelar otra vez.
       if (yaEstaba && !decision) return text(await yaCancelada(confirmationCode, reservation))
+      /** El error de la cancelación. Sin depósito, el de «cambió de hora» hablaría de un dinero que no hay. */
+      const noSeCancelo = (err: unknown) => {
+        const error = reservationToolError(err)
+        if (!deposit && error.code === 'APPOINTMENT_TIME_CHANGED')
+          error.error = 'La cita cambió de hora y no se canceló. Revisa su hora nueva y confirma otra vez.'
+        return text(error)
+      }
+      // hz:9bf53679:D3 (Codex r3 #2 y #4): antes que lo demás. Con otra hora, las opciones y la vista previa ya son de otra cita, y el
+      // catálogo firmaría la nueva en lugar de la que se vio. Se vuelve a mirar al escribir, con la fila tomada.
+      try {
+        revisarHoraVista(reservation, laHoraVista(expectedStartsAt, reservation))
+      } catch (err) {
+        return noSeCancelo(err)
+      }
       const lasQueHay = (yaEstaba ? decision?.options : decision?.cancelOptions) ?? []
       const options: RespuestaDelDeposito[] =
         decision?.onCancel === 'REFUND' ? ['refund'] : lasQueHay.map(o => o.toLowerCase() as RespuestaDelDeposito)
@@ -789,9 +804,9 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         return text(preguntaPorSuDeposito(reservation, options, yaEmpezo ? textoPrimeroDi(reservation) : undefined))
       }
       const suDinero = decision && (deposit || decision.onCancel) ? ` ${alCancelar(deposit ?? 'refund', enPesos(decision.amount))}` : ''
-      // Se cancela la cita que se VIO, a esa hora y con lo que se dijo de su dinero: si la movieron o pagó mientras tanto, se vuelve a enseñar
+      // La hora ya se revisó arriba. Y con lo que se dijo de su dinero: si pagó o cambió de estado mientras tanto, se vuelve a enseñar
       // (hz:39ee10e9:D4, Codex r12 #2).
-      const otro = cayoEnOtro([reservation.id, reservation.startsAt, reservation.status, suDinero])
+      const otro = cayoEnOtro([reservation.id, reservation.status, suDinero])
       if (otro) return otro
       // Confirm-gate (M3): cancelling notifies the customer immediately and can move their deposit —
       // hard to reverse once the notification goes out. Preview first.
@@ -825,7 +840,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         const falta = await loQueFalta(updated)
         return text({ ok: true, reservation: updated, ...(falta ? { message: `La reservación quedó cancelada. ${falta}` } : {}) })
       } catch (err) {
-        return text(reservationToolError(err))
+        return noSeCancelo(err)
       }
     },
   )

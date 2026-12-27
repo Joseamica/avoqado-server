@@ -1,15 +1,17 @@
 import { Prisma } from '@prisma/client'
 
 /**
- * El asistente manda el resultado de sus cuentas: 10 - 9.9 llega como 0.09999999999999964 y es 0.1; 100 renglones de 10,000.1 suman
- * 1000009.9999999984 y son 1000010. Si está a menos de una milésima de su último decimal (y de 0.000001), es ese número; si no (0.0015 con
- * 3), se queda igual y `hastaDecimales` lo rechaza. Nunca vuelve cero lo que no lo es.
+ * El asistente manda el resultado de sus cuentas: 10 - 9.9 llega como 0.09999999999999964 y es 0.1; 5,000 paquetes de 2.4 kg, en gramos,
+ * suman 11999999.999998912 y son 12000000. El ruido crece con el tamaño del número, así que el margen también: con uno fijo, o fallaban las
+ * sumas largas, o $199.989999 pasaba por $199.99 (Codex r12 a r14). Lo que queda fuera (0.0015 con 3) no se toca y `hastaDecimales` lo
+ * rechaza. Nunca vuelve cero lo que no lo es.
  */
 export const sinRuido =
   (n: number) =>
   (v: number): number => {
     const cerca = Number(v.toFixed(n))
-    return Math.abs(v - cerca) < Math.min(1e-6, 10 ** -(n + 3)) && cerca !== 0 ? cerca : v
+    const margen = Math.min(1e-9 + Math.abs(v) * 1e-12, 0.5 * 10 ** -(n + 2))
+    return Math.abs(v - cerca) < margen && cerca !== 0 ? cerca : v
   }
 
 /**
