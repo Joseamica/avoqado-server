@@ -18,6 +18,8 @@ export interface DatosDelAvisoDeCita {
   ahora: Date
   /** La nuestra, como estaba antes del reclamo. */
   devolucion: 'PENDING' | 'FAILED' | 'SUCCEEDED' | null
+  /** Lo que sus cuentas le descuentan hoy de este pago. */
+  descontadoCents: number
   /** Su cuenta ya le descontó este pago. Éste y el siguiente, sólo si fue ESTE reclamo el que dejó la cita en disputa. */
   yaEnSuCuenta: boolean
   /** Todavía no llega: la caja ya no se lo va a descontar. */
@@ -97,7 +99,13 @@ export function avisoDelReclamoDeCita(d: DatosDelAvisoDeCita): { title: string; 
         title: `Recuperaste los ${pesos} del ${d.palabra} de ${quien}`,
         message: junta(
           'El banco te dio la razón y el dinero regresa a tu cuenta.',
-          d.porDecidir && 'Abre su cita y decide qué se hace con él.',
+          // A la ficha sólo si ahí se decide: con una parte ya descontada, «Devolver» regresa el pago completo y cancela su cuenta.
+          d.porDecidir &&
+            (d.devolucion === 'FAILED'
+              ? 'La devolución que se había pedido no salió: revisa si ya se la regresaste por otra vía.'
+              : d.descontadoCents > 0
+                ? `Su cuenta sólo le descontó ${importeConMoneda(d.descontadoCents, 'MXN')} de los ${cargo}: revisa si le debes la diferencia.`
+                : 'Abre su cita y decide qué se hace con él.'),
           d.devolucion === 'PENDING' && 'Seguimos con la devolución que ya se había pedido.',
         ),
       }

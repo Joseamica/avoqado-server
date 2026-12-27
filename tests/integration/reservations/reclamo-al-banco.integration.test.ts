@@ -32,7 +32,8 @@ import {
 import { CATEGORIA_DEVUELTO_POR_FUERA, registrarDevolucionesPorFuera } from '@/services/payments/devolucionesPorFuera'
 import type { DisputeState } from '@/services/payments/providers/provider.interface'
 import { aplicarReclamosDeCitas, CATEGORIA_RECLAMO_DE_CITA } from '@/services/payments/reclamoDeCita'
-import { depositDecisionDe } from '@/services/reservation/anticipoDelPersonal.service'
+import { anticipoEnLaFicha, depositDecisionDe } from '@/services/reservation/anticipoDelPersonal.service'
+import { checkInReservationAndOpenOrder } from '@/services/reservation/checkIn.service'
 import { descontadoEnSusCuentas } from '@/services/reservation/preguntaDelAnticipo'
 import { ensureReservationPrepaymentTender } from '@/services/reservation/reservationPrepaymentTender'
 import prisma from '@/utils/prismaClient'
@@ -207,6 +208,7 @@ describe('D5 · el cliente reclama a su banco el pago de su cita (integration, r
     const venues = { venue: { organizationId: orgId } }
     const ids = (await prisma.venue.findMany({ where: { organizationId: orgId }, select: { id: true }, take: 100 })).map(v => v.id)
     await prisma.notification.deleteMany({ where: { venueId: { in: ids } } })
+    await prisma.activityLog.deleteMany({ where: { venueId: { in: ids } } })
     await prisma.moneyAnomaly.deleteMany({ where: { venueId: { in: ids } } })
     await prisma.payment.deleteMany({ where: venues })
     await prisma.order.deleteMany({ where: venues })
@@ -887,13 +889,14 @@ describe('D5 · el cliente reclama a su banco el pago de su cita (integration, r
       const PAUSADA = 'Pausamos su devolución: no se lo regreses por otro lado.'
       const GANO = 'El banco te dio la razón y el dinero regresa a tu cuenta.'
       const DECIDE = 'Abre su cita y decide qué se hace con él.'
+      const NO_SALIO = 'La devolución que se había pedido no salió: revisa si ya se la regresaste por otra vía.'
       const REEMBOLSADA: Extra = { ...CANCELADA(), depositStatus: 'REFUNDED', depositRefundedAt: hace(DIA), refundStatus: 'SUCCEEDED' }
       for (const [caso, extra, dice, alGanar] of [
         ['por venir', EN_LINEA(), POR_VENIR, GANO],
         ['ya llegó, sin cuenta', { ...EN_LINEA(), status: 'CHECKED_IN' }, '', `${GANO} ${DECIDE}`],
         ['retenido', { ...NO_ASISTIO(), depositStatus: 'FORFEITED' }, '', GANO],
         ['en camino', DEVOLVIENDOSE(), PAUSADA, `${GANO} Seguimos con la devolución que ya se había pedido.`],
-        ['fallida', { ...DEVOLVIENDOSE(), refundStatus: 'FAILED' }, PAUSADA, `${GANO} ${DECIDE}`],
+        ['fallida', { ...DEVOLVIENDOSE(), refundStatus: 'FAILED' }, PAUSADA, `${GANO} ${NO_SALIO}`],
         ['ya devuelto', REEMBOLSADA, 'Tú ya se lo habías devuelto: mándale al banco ese comprobante.', GANO],
       ] as Array<[string, Extra, string, string]>) {
         const c = await mk(extra)
@@ -951,6 +954,7 @@ describe('D5 · el cliente reclama a su banco el pago de su cita (integration, r
 
   describe('T4 · ganó, y falta decidir', () => {
     const GANO = 'El banco te dio la razón y el dinero regresa a tu cuenta.'
+    const DECIDE = 'Abre su cita y decide qué se hace con él.'
     const SIGUE = `${GANO} Seguimos con la devolución que ya se había pedido.`
     const ganadoDe = (r: DisputeState) =>
       prisma.moneyAnomaly.findUnique({
@@ -1009,6 +1013,30 @@ describe('D5 · el cliente reclama a su banco el pago de su cita (integration, r
         if (enLinea) await cobrar(enLinea, { method: 'OTHER', tenderTypeId })
         if (total > enLinea) await cobrar(total - enLinea, { method: 'CASH' })
       }
+    /** El servicio bajó a $200 antes de que llegara, y no hay historial de cuando reservó: su cuenta sale por $200 (hz:0e9fdf20:D8). */
+    const llegoCuandoYaCostaba200: Paso = async c => {
+      const { categoryId } = await prisma.product.findUniqueOrThrow({ where: { id: servicioId }, select: { categoryId: true } })
+      const marca = `Baja-${alAzar()}`
+      const { id: productId } = await prisma.product.create({
+        data: { venueId: n.venueId, sku: marca, name: marca, type: 'APPOINTMENTS_SERVICE', duration: 60, categoryId, price: pesos(800) },
+      })
+      await cambiar(c.id, { productId, createdAt: hace(DIA) })
+      await prisma.product.update({ where: { id: productId }, data: { price: pesos(200) } })
+      await checkInReservationAndOpenOrder({
+        reservationId: c.id,
+        venueId: n.venueId,
+        actor: { type: 'HUMAN', staffId: n.gente[0] },
+        source: 'DASHBOARD',
+        now: new Date(),
+      })
+      const cita = await leer(c.id)
+      expect([cita.status, await descontadoEnSusCuentas(prisma, { venueId: n.venueId, reservationId: c.id })]).toEqual([
+        'CHECKED_IN',
+        pesos(200),
+      ])
+      // Por esto el aviso no manda a la ficha: ahí «Devolver» regresa los $300 completos y cancela la cuenta de $200.
+      expect((await anticipoEnLaFicha(cita)).depositRefundable).toBe(true)
+    }
     type Paso = (c: Reservation) => Promise<unknown>
     /** El banco lo retira, pasa algo mientras decide, y le da la razón al negocio. */
     async function ganar(
@@ -1046,22 +1074,24 @@ describe('D5 · el cliente reclama a su banco el pago de su cita (integration, r
         'ya vino y su cuenta no se los descontó',
       ],
       [
-        'su cuenta sólo descontó $200 de los $300',
-        TERMINO,
-        { antes: conCuenta(200, 200) },
+        'su cuenta, abierta por «Llegó», sólo descontó $200 de los $300',
+        EN_LINEA,
+        { antes: llegoCuandoYaCostaba200 },
         100,
-        'ya vino y su cuenta sólo le descontó $200',
+        'Pagó $300 de depósito y su cuenta fue de $200: devuélvele $100 o explica por qué no',
+        'Su cuenta sólo le descontó $200 de los $300: revisa si le debes la diferencia.',
       ],
       [
         'la devolución guardada era FAILED',
         () => ({ ...DEVOLVIENDOSE(), refundStatus: 'FAILED' }),
         {},
         300,
-        'la devolución que se pidió no salió',
+        'La devolución de $300 que se había pedido no salió',
+        'La devolución que se había pedido no salió: revisa si ya se la regresaste por otra vía.',
       ],
-    ] as Array<[string, () => Extra, Parameters<typeof ganar>[1], number, string]>)(
+    ] as Array<[string, () => Extra, Parameters<typeof ganar>[1], number, string, string?]>)(
       '%s: abre un caso, aunque el del reclamo ya esté cerrado',
-      async (_, extra, como, importe, porque) => {
+      async (_, extra, como, importe, porque, dice = DECIDE) => {
         const { c, r } = await ganar(extra(), como)
         expect((await leer(c.id)).depositStatus).toBe('PAID')
         expect(await casoDe(r)).toMatchObject(CERRADO)
@@ -1074,7 +1104,7 @@ describe('D5 · el cliente reclama a su banco el pago de su cita (integration, r
           expectedState: { reservationId: c.id, disputeId: r.id, motivo: expect.stringContaining(porque) },
         })
         expect(caso!.dueAt!.getTime()).toBeGreaterThan(Date.now() + 2 * DIA)
-        expect(await ultimoAviso(c)).toBe(`${GANO} Abre su cita y decide qué se hace con él.`)
+        expect(await ultimoAviso(c)).toBe(`${GANO} ${dice}`)
       },
     )
 
@@ -1125,6 +1155,41 @@ describe('D5 · el cliente reclama a su banco el pago de su cita (integration, r
       expect(await ganadoDe(r)).toBeNull()
     })
 
+    it('ganado por una parte, sin que la cita cambiara nunca: sin caso', async () => {
+      const c = await mk(CANCELADA())
+      const r = RECLAMO(c, { amountCents: 10_000 })
+      await pasa(r)
+      await pasa(r, 'won')
+      expect(await leer(c.id)).toEqual(c)
+      expect(await ganadoDe(r)).toBeNull()
+    })
+
+    it('uno ganado y el otro perdido: sin caso nuevo; el del perdido ya está abierto', async () => {
+      const c = await mk(CANCELADA())
+      const [ganado, perdido] = [RECLAMO(c), RECLAMO(c)]
+      for (const r of [ganado, perdido]) await pasa(r)
+      await pasa(perdido, 'lost')
+      await pasa(ganado, 'won')
+      expect(await ganadoDe(ganado)).toBeNull()
+      expect(await casoDe(perdido)).toMatchObject(ABIERTO)
+    })
+
+    it('se decide al ganar, no en las vueltas que siguen porque no hay a quién avisar: lo que pase después es de la ficha', async () => {
+      const solo = await negocio({ sinGente: true })
+      const c = await mk({ ...EN_LINEA(), ecommerceMerchantId: solo.id }, solo)
+      const r = RECLAMO(c)
+      await pasa(r, 'needs_response', AHORA, solo)
+      // Se avisó del reclamo a alguien que ya no trabaja ahí: el de «ganado» queda pendiente.
+      await prisma.moneyAnomaly.update({
+        where: { id: (await casoDe(r))!.id },
+        data: { observedState: { ...((await casoDe(r))!.observedState as Prisma.JsonObject), avisada: 'RETIRADO' } },
+      })
+      await pasa(r, 'won', AHORA, solo)
+      await cancelarla(c)
+      await pasa(r, 'won', AHORA, solo)
+      expect(await ganadoDe(r)).toBeNull()
+    })
+
     it('la misma victoria leída otra vez no abre otro, ni reabre el que una persona ya cerró', async () => {
       const { c, r } = await ganar(CANCELADA())
       const aMano = { resolvedAt: hace(HORA), resolvedBy: 'persona', resolution: 'ya lo decidieron', resolutionKind: 'EXPLICADO' }
@@ -1160,7 +1225,7 @@ describe('D5 · el cliente reclama a su banco el pago de su cita (integration, r
       expect(await ganadoDe(r)).toMatchObject(ABIERTO)
       await prisma.staffVenue.updateMany({ where: { staffId: dueño, venueId: solo.venueId }, data: { active: true } })
       await pasa(r, 'won', AHORA, solo)
-      expect(await ultimoAviso(c)).toBe(`${GANO} Abre su cita y decide qué se hace con él.`)
+      expect(await ultimoAviso(c)).toBe(`${GANO} ${DECIDE}`)
     })
 
     it('con otro reclamo del mismo pago todavía abierto no hay nada que decidir: el caso nace cuando se gana el último', async () => {
@@ -1176,6 +1241,27 @@ describe('D5 · el cliente reclama a su banco el pago de su cita (integration, r
       expect(await ganadoDe(primero)).toBeNull()
       expect(await ganadoDe(segundo)).toMatchObject(ABIERTO)
     })
+
+    // La cita la regresa el primero, que no abre caso porque el segundo sigue abierto. Le toca al segundo, que no la movió.
+    it.each([
+      ['los dos en la misma revisión, primero el que tenía la cita', 30_000, (a, b, gana) => [[gana(a), gana(b)]]],
+      ['los dos en la misma revisión, primero el que esperaba', 30_000, (a, b, gana) => [[gana(b), gana(a)]]],
+      ['el segundo una hora después', 30_000, (a, b, gana) => [[b, gana(a)], [gana(b)]]],
+      ['el segundo, por una parte, dos horas después', 3_000, (a, b, gana) => [[b, gana(a)], [b], [gana(b)]]],
+    ] as Array<[string, number, (a: DisputeState, b: DisputeState, gana: (r: DisputeState) => DisputeState) => DisputeState[][]]>)(
+      'dos reclamos del mismo pago, ganados: un solo caso (%s)',
+      async (_, importe, revisiones) => {
+        const c = await mk(CANCELADA())
+        const primero = RECLAMO(c)
+        const segundo = RECLAMO(c, { amountCents: importe })
+        for (const reclamos of [[primero, segundo], ...revisiones(primero, segundo, r => ({ ...r, status: 'won' }))])
+          await aplicarReclamosDeCitas(n, reclamos, AHORA)
+        expect(await leer(c.id)).toMatchObject(PAGADA)
+        const casos = [await ganadoDe(primero), await ganadoDe(segundo)].filter(Boolean)
+        expect(casos).toEqual([expect.objectContaining({ ...ABIERTO, amount: pesos(300) })])
+        expect(await ultimoAviso(c)).toBe(`${GANO} ${DECIDE}`)
+      },
+    )
 
     it('si después llega otro reclamo del mismo pago, el caso que pedía decidir se cierra como «Explicado»', async () => {
       const { c, r } = await ganar(CANCELADA())

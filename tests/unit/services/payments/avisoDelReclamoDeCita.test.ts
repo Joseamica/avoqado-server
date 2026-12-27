@@ -17,6 +17,7 @@ const aviso = (etapa: Etapa, extra: Partial<DatosDelAvisoDeCita> = {}) =>
     zona: 'America/Mexico_City',
     ahora: new Date('2027-01-05T18:00:00Z'),
     devolucion: null,
+    descontadoCents: 0,
     yaEnSuCuenta: false,
     porVenir: false,
     porDecidir: false,
@@ -155,9 +156,17 @@ describe('avisoDelReclamoDeCita', () => {
       expect(mensaje('PERDIDO', extra)).toBe('Ese dinero ya no regresa. Ya se lo habías devuelto: lo recibió dos veces.')
   })
 
-  it('ganado: si falta decidir manda a su cita, y si su devolución estaba en camino, sigue', () => {
+  it('ganado: qué falta decidir, y si su devolución estaba en camino, sigue', () => {
     const GANO = 'El banco te dio la razón y el dinero regresa a tu cuenta.'
     expect(mensaje('GANADO', { porDecidir: true })).toBe(`${GANO} Abre su cita y decide qué se hace con él.`)
+    // Ahí la ficha no sirve: «Devolver» regresaría los $300 completos, o ya no está.
+    expect(mensaje('GANADO', { porDecidir: true, descontadoCents: 20_000 })).toBe(
+      `${GANO} Su cuenta sólo le descontó $200 de los $300: revisa si le debes la diferencia.`,
+    )
+    expect(mensaje('GANADO', { porDecidir: true, devolucion: 'FAILED' })).toBe(
+      `${GANO} La devolución que se había pedido no salió: revisa si ya se la regresaste por otra vía.`,
+    )
+    expect(mensaje('GANADO', { descontadoCents: 30_000 })).toBe(GANO)
     expect(mensaje('GANADO', { devolucion: 'PENDING' })).toBe(`${GANO} Seguimos con la devolución que ya se había pedido.`)
     for (const devolucion of ['FAILED', 'SUCCEEDED'] as const) expect(mensaje('GANADO', { devolucion })).toBe(GANO)
   })
