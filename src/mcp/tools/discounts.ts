@@ -183,7 +183,7 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
         const cortesia = type === 'comp'
         const quita =
           (type === 'fixed_amount' ? formatoPesos(guardado) : `el ${guardado} %`) +
-          ' de la cuenta' +
+          ' de la cuenta (sin contar combos ni promociones)' +
           (maxDiscount !== undefined ? `, hasta ${formatoPesos(maxDiscount)}` : '') +
           (minPurchase ? `, en cuentas de ${formatoPesos(minPurchase)} o más` : '')
         const otroNumero = cortesia && value !== 0 && value !== guardado
@@ -207,7 +207,7 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
             description ? `Su descripción será «${description}»: es sólo texto, no cambia cuándo se aplica.` : null,
             'Queda activo desde ahora.',
             // hz:3d4be3d8:D3: hoy ninguna caja ni terminal lo pone sola. Si eso cambia, cambia también esta frase.
-            'En tu tienda en línea se aplica solo a quien entra con su cuenta; en la caja y en la terminal, tu equipo lo escoge. No baja el precio de los combos ni de las promociones.',
+            'En tu tienda en línea se aplica solo a quien entra con su cuenta; en la caja y en la terminal, tu equipo lo escoge.',
           ]
             .filter(Boolean)
             .join(' '),

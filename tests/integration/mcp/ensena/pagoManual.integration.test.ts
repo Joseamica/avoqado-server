@@ -111,7 +111,7 @@ ensena(
         },
         { dice: 'Hoy debe $100.00: con este pago queda pagada.', guarda: quedaPagada(id, 100) },
         {
-          dice: 'Cuenta para la visita de Ana Prueba, los puntos de Ana Prueba, el corte, las comisiones y las existencias.',
+          dice: 'Cuenta para la visita y los puntos de Ana Prueba, el corte, las comisiones y las existencias.',
           guarda: [comision(id), visita(ana.id, 100)],
         },
       ],
@@ -145,7 +145,7 @@ ensena(
         },
         { dice: 'Hoy debe $100.00: con este pago queda pagada.', guarda: quedaPagada(id, 100) },
         {
-          dice: 'Cuenta para la visita de Beto Prueba, los puntos de Beto Prueba, el corte, las comisiones y las existencias.',
+          dice: 'Cuenta para la visita y los puntos de Beto Prueba, el corte, las comisiones y las existencias.',
           guarda: [comision(id), visita(beto.id, 100)],
         },
       ],
@@ -256,7 +256,7 @@ ensena(
           ],
         },
         {
-          dice: 'Cuenta para la visita de Beto Prueba, los puntos de Beto Prueba, el corte y las comisiones.',
+          dice: 'Cuenta para la visita y los puntos de Beto Prueba, el corte y las comisiones.',
           guarda: [{ tabla: 'PaymentEffect', es: { venueId: mundo.m.venueId }, a: { kind: 'COMMISSION' } }, visita(beto.id, 100)],
         },
       ],

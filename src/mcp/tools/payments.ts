@@ -1770,7 +1770,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             salda &&
               recomendado &&
               `También se cumple la recomendación de ${quien(recomendado.referrerCustomer)}, que puede ganar un premio.`,
-            `Cuenta para ${enLista([premia && `la visita de ${enLista(visitan)}`, premia && `los puntos de ${queda}`, 'el corte', 'las comisiones', orderId && salda && 'las existencias'].filter(x => !!x) as string[])}.`,
+            `Cuenta para ${enLista([...(!premia ? [] : visitan.length > 1 ? [`la visita de ${enLista(visitan)}`, `los puntos de ${queda}`] : [`la visita y los puntos de ${queda}`]), 'el corte', 'las comisiones', orderId && salda && 'las existencias'].filter(x => !!x) as string[])}.`,
           ]
             .filter(Boolean)
             .join(' '),

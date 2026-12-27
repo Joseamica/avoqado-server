@@ -13,8 +13,9 @@ const interno = {
 }
 const ACTIVO = 'Queda activo desde ahora.'
 /** hz:3d4be3d8:D3: ninguna caja ni terminal lo pone sola todavía. */
-const DONDE =
-  'En tu tienda en línea se aplica solo a quien entra con su cuenta; en la caja y en la terminal, tu equipo lo escoge. No baja el precio de los combos ni de las promociones.'
+const DONDE = 'En tu tienda en línea se aplica solo a quien entra con su cuenta; en la caja y en la terminal, tu equipo lo escoge.'
+const SIN_COMBOS = '(sin contar combos ni promociones)'
+const COMBOS = 'depende de lo que lleve cada cuenta: tests/unit/services/dashboard/discountEnginePromotions'
 const descuento = (a: Record<string, unknown>) => ({ tabla: 'Discount', es: { venueId: mundo.m.venueId }, a })
 const activo = () => descuento({ isAutomatic: true, active: true })
 /** Quién lo creó es la ficha de la dueña en esa sucursal. */
@@ -33,15 +34,16 @@ ensena('create_discount', 'cortesía', ['venueId', 'name', 'type=comp', 'value',
   pedir: pedir({ name: 'Cumpleaños', type: 'comp', value: 30, maxDiscount: 50 }),
   mensaje: [
     {
-      dice: 'Se crea la cortesía «Cumpleaños»: quita el 100 % de la cuenta, hasta $50.00.',
-      guarda: descuento({ name: 'Cumpleaños', type: 'COMP', value: 100, maxDiscountAmount: 50 }),
+      dice: 'Se crea la cortesía «Cumpleaños»: quita el 100 % de la cuenta',
+      guarda: descuento({ name: 'Cumpleaños', type: 'COMP', value: 100 }),
     },
+    { dice: `${SIN_COMBOS},`, regla: COMBOS },
+    { dice: 'hasta $50.00.', guarda: descuento({ maxDiscountAmount: 50 }) },
     { dice: 'Pediste 30, pero una cortesía siempre es del 100 %.', guarda: descuento({ value: 100 }) },
     { dice: ACTIVO, guarda: activo() },
     {
       dice: DONDE,
-      regla:
-        'depende de cada compra: tests/integration/online-ordering/{cotizacion,canjeEnElFolio}; combos: tests/unit/services/dashboard/discountEnginePromotions',
+      regla: 'depende de cada compra: tests/integration/online-ordering/{cotizacion,canjeEnElFolio}',
     },
   ],
   datos: {
@@ -61,9 +63,11 @@ ensena(
     pedir: pedir({ name: 'Martes', type: 'percentage', value: 12.5, minPurchase: 200, description: 'Sólo martes' }),
     mensaje: [
       {
-        dice: 'Se crea el descuento «Martes»: quita el 12.5 % de la cuenta, en cuentas de $200.00 o más.',
-        guarda: descuento({ name: 'Martes', type: 'PERCENTAGE', value: 12.5, minPurchaseAmount: 200 }),
+        dice: 'Se crea el descuento «Martes»: quita el 12.5 % de la cuenta',
+        guarda: descuento({ name: 'Martes', type: 'PERCENTAGE', value: 12.5 }),
       },
+      { dice: `${SIN_COMBOS},`, regla: COMBOS },
+      { dice: 'en cuentas de $200.00 o más.', guarda: descuento({ minPurchaseAmount: 200 }) },
       {
         dice: 'Su descripción será «Sólo martes»: es sólo texto, no cambia cuándo se aplica.',
         guarda: descuento({ description: 'Sólo martes' }),
@@ -71,8 +75,7 @@ ensena(
       { dice: ACTIVO, guarda: activo() },
       {
         dice: DONDE,
-        regla:
-          'depende de cada compra: tests/integration/online-ordering/{cotizacion,canjeEnElFolio}; combos: tests/unit/services/dashboard/discountEnginePromotions',
+        regla: 'depende de cada compra: tests/integration/online-ordering/{cotizacion,canjeEnElFolio}',
       },
     ],
     datos: {
@@ -97,14 +100,14 @@ ensena('create_discount', 'monto', ['venueId', 'name', 'type=fixed_amount', 'val
   pedir: pedir({ name: 'Bienvenida', type: 'fixed_amount', value: 50 }),
   mensaje: [
     {
-      dice: 'Se crea el descuento «Bienvenida»: quita $50.00 de la cuenta.',
+      dice: 'Se crea el descuento «Bienvenida»: quita $50.00 de la cuenta',
       guarda: descuento({ name: 'Bienvenida', type: 'FIXED_AMOUNT', value: 50 }),
     },
+    { dice: `${SIN_COMBOS}.`, regla: COMBOS },
     { dice: ACTIVO, guarda: activo() },
     {
       dice: DONDE,
-      regla:
-        'depende de cada compra: tests/integration/online-ordering/{cotizacion,canjeEnElFolio}; combos: tests/unit/services/dashboard/discountEnginePromotions',
+      regla: 'depende de cada compra: tests/integration/online-ordering/{cotizacion,canjeEnElFolio}',
     },
   ],
   datos: { preview: { name: 'Bienvenida', type: 'FIXED_AMOUNT', value: 50, automatic: true, minPurchase: null, maxDiscount: null } },
@@ -114,7 +117,7 @@ ensena('create_discount', 'monto', ['venueId', 'name', 'type=fixed_amount', 'val
 it('una cortesía sin otro número pedido no trae el «Pediste»', async () => {
   for (const value of [0, 100])
     expect((await mundo.c.call('create_discount', pedir({ name: 'Todo', type: 'comp', value }))).message).toBe(
-      `Se crea la cortesía «Todo»: quita el 100 % de la cuenta. ${ACTIVO} ${DONDE}`,
+      `Se crea la cortesía «Todo»: quita el 100 % de la cuenta ${SIN_COMBOS}. ${ACTIVO} ${DONDE}`,
     )
 })
 
