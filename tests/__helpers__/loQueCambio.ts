@@ -42,16 +42,17 @@ export async function fotoDeLaBase(): Promise<Foto> {
   return new Map(filas.map(f => [`${f.tabla}|${f.id}`, f]))
 }
 
-/** Algunos avisos se escriben sin esperarlos: la foto que cuenta es la primera que ya no se mueve. */
+/** Algunas bitácoras se escriben sin esperarlas (la custodia de un SIM): la foto que cuenta es la que lleva 0.2 s sin moverse. */
 export async function fotoQuieta(): Promise<Foto> {
   let foto = await fotoDeLaBase()
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0, iguales = 0; i < 60; i++) {
     await new Promise(r => setTimeout(r, 50))
     const otra = await fotoDeLaBase()
-    if (!loQueCambio(foto, otra).length) return otra
+    iguales = loQueCambio(foto, otra).length ? 0 : iguales + 1
+    if (iguales === 4) return otra
     foto = otra
   }
-  throw new Error('La base siguió cambiando 2 segundos después de contestar: no se puede comparar.')
+  throw new Error('La base siguió cambiando 3 segundos después de contestar: no se puede comparar.')
 }
 
 export function loQueCambio(antes: Foto, despues: Foto): Cambio[] {

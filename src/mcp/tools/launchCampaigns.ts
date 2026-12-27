@@ -17,7 +17,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import type { LaunchCampaignVertical } from '@prisma/client'
 import type { McpScope } from '../scope'
-import { cayoEnOtro } from '../loQueSeVio'
+import { cayoEnOtro, porQueNo } from '../loQueSeVio'
 import { text } from '../respond'
 import { requireWriteScopeAlways } from '../requireWriteScopeAlways'
 import {
@@ -406,14 +406,18 @@ export function registerLaunchCampaignTools(server: McpServer, scope: McpScope):
 
       // Con `confirm` se llama al MISMO servicio que usa el superadmin: la exclusividad por giro
       // (candado + índice único) y la revisión optimista viven ahí, no se duplican aquí.
-      const resultado = await updateLaunchCampaign(
-        ficha.id,
-        { featuredForVertical: featured, expectedUpdatedAt: ficha.updatedAt } as never,
-        scope.staffId,
-        // Sólo se quita la que se anunció: si otra tomó la vitrina entretanto, no se cambia nada.
-        featured ? { desplazaA: ocupante && ocupante.id !== ficha.id ? ocupante.id : null } : {},
-      )
-      return text({ ok: true, codigo: resultado.code, giro: resultado.vertical, vitrina: resultado.featuredForVertical })
+      try {
+        const resultado = await updateLaunchCampaign(
+          ficha.id,
+          { featuredForVertical: featured, expectedUpdatedAt: ficha.updatedAt } as never,
+          scope.staffId,
+          // Sólo se quita la que se anunció: si otra tomó la vitrina entretanto, no se cambia nada.
+          featured ? { desplazaA: ocupante && ocupante.id !== ficha.id ? ocupante.id : null } : {},
+        )
+        return text({ ok: true, codigo: resultado.code, giro: resultado.vertical, vitrina: resultado.featuredForVertical })
+      } catch (err) {
+        return text(porQueNo(err))
+      }
     },
   )
 }

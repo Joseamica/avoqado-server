@@ -4,10 +4,11 @@ import { registerSerializedTools } from '@/mcp/tools/serialized'
 import { registerManualSaleTools } from '@/mcp/tools/manualSale'
 import { comprobarQueSeDetiene, type Efecto, ensena, type Parte } from '../../../__helpers__/ensenaLoQueGuarda'
 import { type McpScope, resolveScope } from '@/mcp/scope'
+import { llaveDeLaSim } from '@/services/dashboard/manualSale.service'
 import { serializedInventoryService } from '@/services/serialized-inventory/serializedInventory.service'
 import { conectarPorElCatalogo } from '../../../__helpers__/mcp-por-el-catalogo'
 import { orden } from '../../commission/_mundoComisiones'
-import { mundoDelAsistente } from './_mundo'
+import { confirmarMientras, mundoDelAsistente } from './_mundo'
 
 const mundo = mundoDelAsistente('serie', (s, scope) => {
   registerSerializedTools(s, scope)
@@ -269,17 +270,36 @@ async function venta(o: {
     c: mundo.c,
     conocidos: conocidos(),
     interno: {
-      Order: 'el folio y cómo se clasifica una venta hecha fuera de la terminal',
-      OrderItem: 'el renglón de esa venta',
-      Payment: 'cómo se clasifica ese pago',
-      SaleVerification: 'quién la registró y cómo se clasifica',
-      'Order.createdById': 'quien la registra es quien confirma',
-      'Payment.processedById': 'quien la registra es quien confirma',
-      'Order.status': 'una venta ya hecha nace terminada',
-      'SaleVerification.reviewedById': 'quien la registra es quien confirma',
+      'Order.orderNumber': 'su folio, que nace al guardarse',
+      'Order.type': 'la marca de venta hecha fuera de la terminal',
+      'Order.source': 'la marca de venta hecha fuera de la terminal',
+      'Order.posRawData': 'la marca de venta hecha fuera de la terminal',
+      'Order.contratoDePrecio': 'no se sabe si el importe traía IVA',
+      'Order.taxAmount': 'no se sabe si el importe traía IVA',
+      'Order.subtotal': 'el mismo importe, que va en `total`',
+      'Order.completedAt': [MEDIODIA, 'la fecha de la venta, que ya se dijo'],
+      'Order.createdById': [mundo.m.owner, 'quien la registra es quien confirma'],
+      'Order.status': ['COMPLETED', 'una venta ya hecha nace terminada'],
+      'OrderItem.productName': 'el tipo de SIM, que va en `simType`',
+      'OrderItem.taxAmount': 'no se sabe si el importe traía IVA',
+      'OrderItem.createdAt': 'cuándo se capturó el renglón: la fecha de la venta es la de su cuenta',
+      'Payment.source': 'la marca de venta hecha fuera de la terminal',
+      'Payment.externalSource': 'la marca de venta hecha fuera de la terminal',
+      'Payment.processorData': 'la marca de venta hecha fuera de la terminal',
+      'Payment.fundsFlow': 'ese dinero no pasa por la caja de la tienda',
+      'Payment.feePercentage': 'no cobra comisión de tarjeta',
+      'Payment.feeAmount': 'no cobra comisión de tarjeta',
+      'Payment.processedById': [mundo.m.owner, 'quien la registra es quien confirma'],
+      'SaleVerification.reviewedById': [mundo.m.owner, 'quien la registra es quien confirma'],
+      'SaleVerification.reviewedAt': [MEDIODIA, 'la fecha de la venta, que ya se dijo'],
+      'SaleVerification.inventoryDeducted': 'el SIM no lleva existencias por cantidad',
+      'SaleVerification.linkingNumberSource': 'la marca de venta hecha fuera de la terminal',
+      'SaleVerification.linkingNumberSetAt': 'cuándo se capturó',
+      'SaleVerification.portedNumberSource': 'la marca de venta hecha fuera de la terminal',
+      'SaleVerification.portedNumberSetAt': 'cuándo se capturó',
       SerializedItemCustodyEvent: 'el historial de por dónde pasó el SIM',
-      'SerializedItemCustodyEvent.fromStaffId': 'quien lo traía, ya dicho en la ficha',
-      'SerializedItemCustodyEvent.actorStaffId': 'quien la registra es quien confirma',
+      'SerializedItemCustodyEvent.fromStaffId': [mundo.m.owner, 'quien lo traía'],
+      'SerializedItemCustodyEvent.actorStaffId': [mundo.m.owner, 'quien la registra es quien confirma'],
       'SerializedItem.soldAt': 'la fecha de la venta, que ya se dijo',
       'SerializedItem.custodyState': 'el mismo «vendido», en su otra columna',
     },
@@ -294,11 +314,20 @@ async function venta(o: {
             a: { total: o.monto, paidAmount: o.monto, servedById: mundo.m.bea, paymentStatus: 'PAID', createdAt: MEDIODIA },
           },
           { tabla: 'OrderItem', es: { productSku: item.serialNumber }, a: { total: o.monto, unitPrice: o.monto, quantity: 1 } },
-          { tabla: 'Payment', es: de, a: { amount: o.monto, netAmount: o.monto, method: o.method, status: 'COMPLETED' } },
+          {
+            tabla: 'Payment',
+            es: de,
+            a: { amount: o.monto, netAmount: o.monto, method: o.method, status: 'COMPLETED', createdAt: MEDIODIA },
+          },
           {
             tabla: 'SaleVerification',
             es: de,
-            a: { staffId: mundo.m.bea, serialNumbers: [item.serialNumber], isPortabilidad: /portabilidad/i.test(o.tipo) },
+            a: {
+              staffId: mundo.m.bea,
+              serialNumbers: [item.serialNumber],
+              isPortabilidad: /portabilidad/i.test(o.tipo),
+              createdAt: MEDIODIA,
+            },
           },
         ],
       },
@@ -311,7 +340,6 @@ async function venta(o: {
           ...(o.fichaDeLaTienda
             ? [cambia(o.fichaDeLaTienda, { status: 'AVAILABLE' }, { status: 'SOLD' })]
             : [cambia(item.id, { status: 'AVAILABLE', sellingVenueId: null }, { status: 'SOLD', sellingVenueId: mundo.m.venueId })]),
-          ...(o.monto ? [{ tabla: 'Payment', es: de, a: { amount: o.monto, status: 'COMPLETED' } }] : []),
           {
             tabla: 'SaleVerification',
             es: de,
@@ -505,6 +533,32 @@ ensena(
     })
   },
 )
+
+it('🔴 la tienda da de alta la misma serie justo al guardar: no vende una ficha que no se anunció', async () => {
+  await prenderNumero(false)
+  const item = await sim()
+  const tienda = await prisma.venue.findUniqueOrThrow({ where: { id: mundo.m.venueId }, select: { name: true } })
+  const v = await mundo.c.call('record_serialized_sale', {
+    iccid: item.serialNumber,
+    promoterName: await nombreDe(mundo.m.bea),
+    storeName: tienda.name,
+    saleDate: '2026-07-05',
+    saleType: 'Línea nueva',
+    paymentForm: 'Efectivo',
+    amount: 10,
+  })
+  const ventas = () => prisma.order.count({ where: { venueId: mundo.m.venueId, type: 'MANUAL_ENTRY' } })
+  const antes = await ventas()
+  const contesta = await confirmarMientras(mundo.c, 'record_serialized_sale', v, async tx => {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${llaveDeLaSim(mundo.m.orgId, item.serialNumber)}, 0))::text`
+    await tx.serializedItem.create({
+      data: { venueId: mundo.m.venueId, categoryId: categoria, serialNumber: item.serialNumber, createdBy: mundo.m.owner },
+    })
+  })
+  expect(contesta).toMatchObject({ ok: false, stale: true, needsInput: true })
+  expect(await ventas()).toBe(antes)
+  expect(await prisma.serializedItem.count({ where: { serialNumber: item.serialNumber, status: 'AVAILABLE' } })).toBe(2)
+})
 
 it('falta el número que tu organización exige, o la fecha no existe: lo dice en vez de pedir el sí', async () => {
   await prenderNumero(true)

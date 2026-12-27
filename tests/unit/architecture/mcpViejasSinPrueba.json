@@ -200,7 +200,7 @@
     "optionLimits[].optionName",
     "optionLimits[].maxTimes"
   ],
-  "configure_receipt_layout": ["venueId", "blocks", "expectedRevision"],
+  "configure_receipt_layout": ["venueId", "blocks[].*", "expectedRevision"],
   "configure_referral": [
     "venueId",
     "active=true",
@@ -293,7 +293,7 @@
     "reminderMinBefore"
   ],
   "configure_reviews": ["venueId", "question", "googleReviewLink"],
-  "configure_service_courses": ["venueId", "organizationId", "courses", "expectedRevision"],
+  "configure_service_courses": ["venueId", "organizationId", "courses[].*", "expectedRevision"],
   "configure_service_pay": [
     "venueId",
     "accion=activar",
@@ -770,7 +770,7 @@
     "operation=CATALOG_PRODUCT_ACTIVATION",
     "operation=CATALOG_FIELDS_REVERSION",
     "idempotencyKey",
-    "targets"
+    "targets[].*"
   ],
   "publish_hybrid_campaign": ["campaignId", "expectedRevision"],
   "publish_plan_offer": ["entrada", "expectedRevision"],
@@ -912,7 +912,7 @@
     "expectedAmount",
     "expectedTip",
     "venueId",
-    "expectedCourtesySnapshot",
+    "expectedCourtesySnapshot.*",
     "lines[].externalId",
     "lines[].productId",
     "lines[].quantity",
@@ -1007,6 +1007,7 @@
     "expectedSourceFingerprint"
   ],
   "set_merchant_routing_rule": [
+    "conditions.*",
     "venueId",
     "merchantAccountId",
     "merchantName",

@@ -18,7 +18,7 @@ import type { McpScope } from '../../../src/mcp/scope'
 import viejas from './mcpViejasSinPrueba.json'
 
 /** Cuántos datos viejos siguen sin prueba. SÓLO BAJA: si te sale rojo por subirlo, falta escribir el caso. */
-const TOPE = 1459
+const TOPE = 1460
 
 const CASOS = join(__dirname, '../../integration/mcp/ensena')
 /** Con qué se confirma: no es algo que se guarde ni que se enseñe. */
@@ -37,11 +37,17 @@ function datosDelEsquema(esquema: z.ZodRawShape): string[] {
       return t.options.map((o: any) => `${o.value}`)
     return []
   }
-  /** Los campos de adentro de un objeto o de una lista de objetos: un dato nuevo ahí también se guarda. */
+  /**
+   * Los campos de adentro de un objeto o de una lista de objetos: un dato nuevo ahí también se guarda. `*`: contenido abierto (acepta lo que
+   * sea), así que ningún dato nuevo de adentro se ve aquí.
+   */
   const deAdentro = (t: z.ZodTypeAny): [string, z.ZodRawShape] | null => {
     const d = t._def
     if (d.innerType ?? d.schema) return deAdentro(d.innerType ?? d.schema)
-    if (t instanceof z.ZodObject) return ['.', t.shape]
+    if (t instanceof z.ZodObject) return ['.', d.unknownKeys === 'passthrough' ? { ...t.shape, '*': z.never() } : t.shape]
+    if (t instanceof z.ZodUnknown || t instanceof z.ZodAny) return ['.', { '*': z.never() }]
+    // Un mapa de valores sueltos (id → número) es UN dato; de cosas con forma propia, contenido abierto.
+    if (t instanceof z.ZodRecord) return deAdentro(t._def.valueType) && ['.', { '*': z.never() }]
     const dentro = t instanceof z.ZodArray ? deAdentro(t.element) : null
     return dentro && [`[]${dentro[0]}`, dentro[1]]
   }
@@ -63,6 +69,10 @@ function loQueFalta(herramientas: Datos, casos: Datos, sinPrueba: Datos): string
     for (const dato of datos) {
       const probado = casos[nombre]?.includes(dato)
       const viejo = sinPrueba[nombre]?.includes(dato)
+      if (dato.endsWith('*')) {
+        if (!viejo) falla.push(`${nombre} · ${dato}: escribe su forma con z.object; así, lo que se le agregue adentro no se ve`)
+        continue
+      }
       if (!probado && !viejo) falla.push(`${nombre} · ${dato}: escribe su caso en tests/integration/mcp/ensena`)
       if (probado && viejo) falla.push(`${nombre} · ${dato}: ya tiene caso, quítalo de mcpViejasSinPrueba.json y baja TOPE`)
     }
@@ -70,7 +80,8 @@ function loQueFalta(herramientas: Datos, casos: Datos, sinPrueba: Datos): string
   for (const [de, lista] of [['un caso', casos] as const, ['mcpViejasSinPrueba.json', sinPrueba] as const])
     for (const [nombre, datos] of Object.entries(lista))
       for (const dato of datos)
-        if (!herramientas[nombre]?.includes(dato)) falla.push(`${nombre} · ${dato}: está en ${de} y la herramienta no lo tiene`)
+        if (!herramientas[nombre]?.some(d => d === dato || (d.endsWith('*') && dato.startsWith(d.slice(0, -1)))))
+          falla.push(`${nombre} · ${dato}: está en ${de} y la herramienta no lo tiene`)
   return falla
 }
 
@@ -142,6 +153,24 @@ describe('la guardia misma', () => {
       'renglones[].tipo=b',
       'nota',
     ])
+  })
+  it('contenido abierto: en una nueva hay que escribir su forma; en una vieja, lo que se pruebe de adentro cuenta', () => {
+    const abierta = {
+      x: datosDelEsquema({
+        destinos: z.array(z.record(z.string(), z.unknown())),
+        nota: z.unknown().optional(),
+        cuantos: z.record(z.string(), z.number()),
+      }),
+    }
+    expect(abierta.x).toEqual(['destinos[].*', 'nota.*', 'cuantos'])
+    const caso = { x: ['destinos[].decisiones[].campo', 'cuantos'] }
+    expect(loQueFalta(abierta, caso, {})).toEqual([
+      'x · destinos[].*: escribe su forma con z.object; así, lo que se le agregue adentro no se ve',
+      'x · nota.*: escribe su forma con z.object; así, lo que se le agregue adentro no se ve',
+    ])
+    expect(loQueFalta(abierta, caso, { x: ['destinos[].*', 'nota.*'] })).toEqual([])
+    const conMas = z.object({ id: z.string() }).passthrough()
+    expect(datosDelEsquema({ destino: conMas })).toEqual(['destino.id', 'destino.*'])
   })
   it('una herramienta nueva sin caso no pasa, aunque no pida ningún dato', () => {
     expect(loQueFalta(deHoy, {}, {})).toHaveLength(6)

@@ -1,9 +1,8 @@
 /** hz:39ee10e9:D9 · `set_launch_campaign_featured`: qué oferta queda destacada en un giro y si hoy se puede contratar. Sólo la usa Avoqado. */
 import prisma from '@/utils/prismaClient'
 import { registerLaunchCampaignTools } from '@/mcp/tools/launchCampaigns'
-import { updateLaunchCampaign } from '@/services/launchCampaigns/launchCampaign.service'
 import { ensena } from '../../../__helpers__/ensenaLoQueGuarda'
-import { mundoDelAsistente } from './_mundo'
+import { confirmarMientras, mundoDelAsistente } from './_mundo'
 
 const mundo = mundoDelAsistente('vitrina', registerLaunchCampaignTools, { isSuperAdmin: true })
 const DESTACADA = 'la oferta destacada de Hospedaje'
@@ -39,7 +38,7 @@ afterAll(() => prisma.launchCampaign.deleteMany({ where: { vertical: 'HOSPITALIT
 
 const caso = (o: { code: string }, featured: boolean) => ({
   c: mundo.c,
-  interno: { 'LaunchCampaign.updatedById': 'quién lo pidió' },
+  interno: { 'LaunchCampaign.updatedById': [mundo.m.owner, 'quién lo pidió'] as [unknown, string] },
   conocidos: [mundo.m.owner],
   pedir: { code: o.code, featured },
   contesta: { ok: true, codigo: o.code, vitrina: featured },
@@ -116,19 +115,20 @@ ensena('set_launch_campaign_featured', 'quitar una que no estaba, con otra puest
   }
 })
 
-it('🔴 otra tomó el lugar justo antes de guardar: no quita a la que no se anunció', async () => {
-  const [a, b, c] = [
-    await oferta('Oferta A', { featuredForVertical: true }),
-    await oferta('Oferta B'),
-    await oferta('Oferta C', { featuredForVertical: false }),
-  ]
-  await prisma.launchCampaign.update({ where: { id: a.id }, data: { featuredForVertical: false } })
-  await prisma.launchCampaign.update({ where: { id: c.id }, data: { featuredForVertical: true } })
-  await expect(
-    updateLaunchCampaign(b.id, { featuredForVertical: true, expectedUpdatedAt: b.updatedAt } as never, mundo.m.owner, { desplazaA: a.id }),
-  ).rejects.toMatchObject({ code: 'LAUNCH_CAMPAIGN_STALE' })
-  expect((await prisma.launchCampaign.findUniqueOrThrow({ where: { id: c.id } })).featuredForVertical).toBe(true)
-  expect((await prisma.launchCampaign.findUniqueOrThrow({ where: { id: b.id } })).featuredForVertical).toBe(false)
+it('🔴 otra tomó el lugar justo al guardar: no quita a la que no se anunció, y lo dice', async () => {
+  const [a, b, c] = [await oferta('Oferta A', { featuredForVertical: true }), await oferta('Oferta B'), await oferta('Oferta C')]
+  const v = await mundo.c.call('set_launch_campaign_featured', { code: b.code, featured: true })
+  const contesta = await confirmarMientras(mundo.c, 'set_launch_campaign_featured', v, async tx => {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('launch-campaign-featured:HOSPITALITY'))::text`
+    await tx.launchCampaign.update({ where: { id: a.id }, data: { featuredForVertical: false } })
+    await tx.launchCampaign.update({ where: { id: c.id }, data: { featuredForVertical: true } })
+  })
+  expect(contesta).toMatchObject({ ok: false, stale: true, needsInput: true })
+  const queda = await prisma.launchCampaign.findMany({
+    where: { vertical: 'HOSPITALITY', featuredForVertical: true },
+    select: { id: true },
+  })
+  expect(queda).toEqual([{ id: c.id }])
 })
 
 it('ponerla cuando ya estaba, y quitarla cuando no hay ninguna: dice que no cambia nada', async () => {

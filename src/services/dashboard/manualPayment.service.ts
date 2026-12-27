@@ -1,4 +1,4 @@
-import { Payment, PaymentFundsFlow, Prisma, TransactionStatus } from '@prisma/client'
+import { type OrderStatus, Payment, PaymentFundsFlow, Prisma, TransactionStatus } from '@prisma/client'
 
 import prisma from '@/utils/prismaClient'
 import { BadRequestError, NotFoundError, ConflictError } from '@/errors/AppError'
@@ -37,6 +37,8 @@ import type { FolioCambiado } from '@/services/online-ordering/constants'
 import { publicarFolioCambiado } from '@/services/online-ordering/traySocket'
 import { esVentaYaCobrada } from '@/services/shared/ligaDeClienteEnVenta'
 import { computeOrderBalance, type OrderBalance } from '@/services/shared/orderBalance'
+import { beneficiarioDeLaVenta } from '@/services/shared/beneficiarioDeLaVenta'
+import { loVistoCambio } from '@/services/shared/loVistoCambio'
 
 /**
  * 🔴 R7-1 (ronda 7 post-QA de sellos tardíos; decisión del founder del 16-oct, «como Square»): una venta cobrada queda CERRADA. El
@@ -45,6 +47,24 @@ import { computeOrderBalance, type OrderBalance } from '@/services/shared/orderB
  */
 export const MENSAJE_VENTA_YA_COBRADA = 'Esta venta ya está cobrada. Para cobrar algo extra, registra una venta nueva.'
 export const CODIGO_VENTA_YA_COBRADA = 'ORDER_ALREADY_PAID'
+export const MENSAJE_CUENTA_ANULADA = 'No se puede registrar un pago en una orden cancelada o eliminada'
+export const estaAnulada = (cuenta: { status: OrderStatus }) => cuenta.status === 'CANCELLED' || cuenta.status === 'DELETED'
+
+/**
+ * hz:39ee10e9:D9 · Lo que se autoriza al registrar un pago en una cuenta, además del importe: de quién es, a quiénes se les cuenta la visita,
+ * si este pago la deja pagada (entonces entrega, premia y descuenta) y si estaba anulada (la reabre). El saldo no: un abono sigue siendo
+ * bueno si pidieron algo más.
+ */
+export const loQueAutorizaElPago = (
+  cuenta: { status: OrderStatus; customerId: string | null; orderCustomers: Array<{ customerId: string; isPrimary: boolean }> },
+  quedaPagada: boolean,
+): string =>
+  operationHash([
+    estaAnulada(cuenta),
+    beneficiarioDeLaVenta(cuenta.orderCustomers.find(c => c.isPrimary)?.customerId, cuenta.customerId) ?? null,
+    cuenta.orderCustomers.map(c => c.customerId).sort(),
+    quedaPagada,
+  ])
 
 /**
  * Record a manual payment (admin-only). Two modes:
@@ -70,7 +90,8 @@ export const CODIGO_VENTA_YA_COBRADA = 'ORDER_ALREADY_PAID'
 export async function createManualPayment(
   venueId: string,
   staffId: string,
-  input: CreateManualPaymentInput & { idempotencyKey?: string },
+  /** `visto`: `loQueAutorizaElPago` como se enseñó. Si con el candado puesto ya es otra cosa, no se guarda nada. */
+  input: CreateManualPaymentInput & { idempotencyKey?: string; visto?: string },
   retryAttempt = 0,
 ): Promise<Payment> {
   const amount = new Prisma.Decimal(input.amount)
@@ -89,6 +110,7 @@ export async function createManualPayment(
     ? operationHash({
         ...input,
         idempotencyKey: undefined,
+        visto: undefined,
         staffId,
         venueId,
         amount: amount.toString(),
@@ -293,11 +315,9 @@ export async function createManualPayment(
         // se revive en ESTA transacción con la regla de siempre (`reabrirSiRecibeDinero`, como el POS y la TPV) y se salda con la
         // aritmética de hoy. Las demás cuentas anuladas lo siguen rechazando.
         let estadoAlCobrar = order.status
-        if (order.status === 'CANCELLED' || order.status === 'DELETED') {
+        if (estaAnulada(order)) {
           if (!(await esCuentaDeFolioEnTx(tx, { venueId, orderId: order.id }))) {
-            throw new BadRequestError(
-              textoDeCuentaAnulada(order.mergedIntoOrderId, 'No se puede registrar un pago en una orden cancelada o eliminada'),
-            )
+            throw new BadRequestError(textoDeCuentaAnulada(order.mergedIntoOrderId, MENSAJE_CUENTA_ANULADA))
           }
           estadoAlCobrar = await reabrirSiRecibeDinero(tx, {
             venueId,
@@ -340,6 +360,16 @@ export async function createManualPayment(
 
         if (saldoCanonico.paidAmount.greaterThan(anchorOrderTotal)) {
           throw new BadRequestError(`El pago excede el saldo pendiente. Pendiente: ${saldoAntes.remainingBalance.toFixed(2)}`)
+        }
+
+        if (input.visto) {
+          // Fuera de la transacción a propósito: su foto (Serializable) es de antes de esperar el candado, y la terminal cambia a las personas
+          // de una cuenta tomándola, sin escribirla, así que aquí adentro no se vería. Con el candado ya nuestro, esto es lo de hoy.
+          const hoy = await prisma.order.findFirst({
+            where: { id: order.id, venueId },
+            select: { status: true, customerId: true, orderCustomers: { select: { customerId: true, isPrimary: true } } },
+          })
+          if (!hoy || loQueAutorizaElPago(hoy, saldoCanonico.isFullyPaid) !== input.visto) throw loVistoCambio()
         }
 
         // La regla común lee las ligas persistidas tras el commit; el respaldo es sólo el cliente heredado de ESTA orden.

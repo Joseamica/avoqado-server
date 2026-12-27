@@ -11,7 +11,13 @@ import { text } from '@/mcp/respond'
 import { type McpScope, resolveScope } from '@/mcp/scope'
 import { conectarPorElCatalogo } from '../../../__helpers__/mcp-por-el-catalogo'
 import { type Caso, comprobarQueEnsena, comprobarQueSeDetiene } from '../../../__helpers__/ensenaLoQueGuarda'
-import { asegurarBaseDePrueba, borrarMundoComisiones, crearMundoComisiones, type MundoComisiones } from '../../commission/_mundoComisiones'
+import {
+  asegurarBaseDePrueba,
+  borrarMundoComisiones,
+  crearMundoComisiones,
+  type MundoComisiones,
+  orden,
+} from '../../commission/_mundoComisiones'
 
 let m: MundoComisiones
 let c: Awaited<ReturnType<typeof conectarPorElCatalogo>>
@@ -152,6 +158,16 @@ describe('cae cuando enseña algo que no pasa', () => {
   })
 })
 
+it('cae cuando al repetir contesta con otro registro, aunque no guarde nada', async () => {
+  const pedir = { puntos: 50, idempotencyKey: `otro-${ana}` }
+  const pagos = ['uno', 'otro']
+  aplicar = async () => {
+    if (pagos.length === 2) await darPuntos(ana, 50)
+    return { pago: { id: pagos.shift() } }
+  }
+  await expect(comprobar({ pedir })).rejects.toThrow('pago.id=otro')
+})
+
 describe('cae cuando se calla algo que pasa', () => {
   it('cambia otra columna de la misma fila', async () => {
     aplicar = async () => {
@@ -177,6 +193,43 @@ describe('cae cuando se calla algo que pasa', () => {
       await prisma.customer.update({ where: { id: ana }, data: { loyaltyPoints: 50, lastName: 'Otra' } })
     }
     await comprobar({ interno }) // un texto sí, con su razón a la vista
+  })
+  it('una fila de la que ya se habló: cada columna dice su razón, y de quién es, su valor', async () => {
+    // La venta va con fecha de julio: quien se quedó con la de hoy también se tiene que ver.
+    const julio = new Date('2026-07-05T18:00:00Z')
+    const orderId = await orden(m, { subtotal: 100 })
+    const guardar = (cambios: Record<string, unknown>) => async () => {
+      const caro = await prisma.customer.create({ data: { venueId: m.venueId, firstName: 'Caro', createdAt: julio, ...cambios } })
+      await prisma.orderCustomer.create({ data: { orderId, customerId: caro.id } })
+    }
+    const alta = async (interno: Caso['interno'], a: Record<string, unknown> = {}) => {
+      await prisma.orderCustomer.deleteMany({ where: { orderId } })
+      await prisma.customer.deleteMany({ where: { venueId: m.venueId, firstName: 'Caro' } })
+      await prisma.customer.update({ where: { id: ana }, data: { loyaltyPoints: 0 } })
+      await comprobar({
+        mensaje: [
+          {
+            dice: 'Ana gana 50 puntos.',
+            guarda: { tabla: 'Customer', es: { firstName: 'Caro' }, a: { createdAt: '2026-07-05T18:00:00', active: true, ...a } },
+          },
+        ],
+        interno: { OrderCustomer: 'su lugar en la cuenta', 'OrderCustomer.customerId': [expect.any(String), 'Caro'], ...interno },
+        conocidos: [m.venueId, m.owner, orderId, ana, beto],
+      })
+    }
+    const conHora = { 'OrderCustomer.addedAt': 'la hora' }
+    aplicar = guardar({ marketingConsent: false })
+    await alta(conHora)
+    // Un «no» que alguien escribió y un texto: la razón de toda la tabla no alcanza.
+    aplicar = guardar({ active: false, notes: 'algo' })
+    await expect(alta({ ...conHora, Customer: 'el alta' }, { active: undefined })).rejects.toThrow()
+    aplicar = guardar({ notes: 'algo' })
+    await expect(alta({ ...conHora, Customer: 'el alta' })).rejects.toThrow('Customer.notes')
+    await alta({ ...conHora, 'Customer.notes': 'la nota' })
+    // De quién es: que ese id ya se conozca no basta.
+    aplicar = guardar({ juntadaConId: beto })
+    await expect(alta({ ...conHora, 'Customer.juntadaConId': [ana, 'con Ana'] })).rejects.toThrow('¿de quién es o cómo queda?')
+    await alta({ ...conHora, 'Customer.juntadaConId': [beto, 'con Beto'] })
   })
   it('borra a alguien', async () => {
     aplicar = async () => {

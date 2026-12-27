@@ -5,6 +5,7 @@ import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { serializedInventoryService } from '../serialized-inventory/serializedInventory.service'
 import { logAction } from './activity-log.service'
+import { loVistoCambio } from '../shared/loVistoCambio'
 import {
   resolveIccid,
   resolveVenue,
@@ -63,7 +64,7 @@ const VENUE_TIMEZONE_DEFAULT = 'America/Mexico_City'
 
 export type CreateOneManualSaleResult =
   | { ok: true; orderId: string; verificationId: string; venueId: string; saleStatus: ManualSaleOutcome }
-  | { ok: false; error: string }
+  | { ok: false; error: string; code?: string }
 
 interface ManualSaleAuditPayload {
   serializedItemId: string
@@ -99,6 +100,8 @@ type TxResult =
 /** `requireLinkingNumber` = el interruptor del número de vinculación de la organización (`isLinkingNumberEnabledForOrg`). */
 export interface ManualSaleOptions {
   requireLinkingNumber: boolean
+  /** La ficha que se dijo que se vendería. Si al vender es otra (la tienda dio de alta la suya entretanto), no se registra nada. */
+  fichaVista?: string
 }
 
 interface RowNumbers {
@@ -338,12 +341,13 @@ export async function createOneManualSale(
           //    still SUPERVISOR_HELD/ADMIN_HELD and never PROMOTER_HELD — under ENFORCE mode the
           //    precheck would throw SIM_NOT_ACCEPTED and roll back the whole row. Step 1 (the SIM's
           //    lock, then no record of the ICCID sold) still blocks re-selling an already-sold SIM.
-          await serializedInventoryService.markAsSold(venue.id, item.serialNumber, orderItem.id, tx, {
+          const { item: vendido } = await serializedInventoryService.markAsSold(venue.id, item.serialNumber, orderItem.id, tx, {
             staffId: sellerStaffId,
             skipCustodyCheck: true,
             // Backdate the SIM's soldAt to the real sale day (not the upload day).
             soldAt,
           })
+          if (opts.fichaVista && vendido.id !== opts.fichaVista) throw loVistoCambio()
 
           // 7. Payment (COMPLETED, pesos 1:1, no processor fees, net == amount).
           //    NOTE: `PaymentSource` has no DASHBOARD_MANUAL value (that lives on
@@ -465,7 +469,7 @@ export async function createOneManualSale(
     logger.error(`[MANUAL SALE] createOneManualSale failed for iccid=${row.iccid}: ${(err as Error).message}`)
     // Un error operativo ya viene escrito para el operador (p. ej. la tienda con las ventas apagadas): la fila dice POR QUÉ
     // no se creó. Lo inesperado se queda con el texto genérico, sin detalles internos (hz:0b19f986:D6).
-    if (err instanceof AppError && err.isOperational && err.statusCode < 500) return { ok: false, error: err.message }
+    if (err instanceof AppError && err.isOperational && err.statusCode < 500) return { ok: false, error: err.message, code: err.code }
     if ((err as { code?: string })?.code === 'P2028') return { ok: false, error: SIN_CONFIRMAR_ERROR }
     return { ok: false, error: 'No se pudo registrar la venta' }
   }

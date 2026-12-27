@@ -16,6 +16,7 @@ import {
 import { cancellationAuditData, cancellationFields } from '@/services/shared/cancellationReason'
 import { getPlanState, type PlanState } from '@/services/dashboard/planState.service'
 import { getPendingInvitationCount } from '@/services/access/seatCap.service'
+import { GRANDFATHER_SELECT, resolveGrandfathered } from '@/services/access/grandfather'
 import prisma from '@/utils/prismaClient'
 import { cayoEnOtro } from '../loQueSeVio'
 import { estadoDelPlan } from '@/services/planesLibres/planQueManda'
@@ -96,7 +97,7 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'downgrade_venue_to_free',
-    "Schedule a Pro→Free downgrade for a venue you can access, choosing which users stay. The paid plan is canceled at PERIOD END (the venue keeps Pro until then); when it drops to Free, every active user NOT in keepStaffVenueIds is DEACTIVATED (not deleted — once a paid plan has room the owner brings them back with reactivate_seat_cap_suspended_users; nobody comes back by themselves); with an empty list (accepted only when the venue is already at/under the cap) the current team stays, and anyone who no longer fits when it drops is deactivated automatically, pending invitations first and then the longest-inactive users. Free cap is 2 users; the OWNER must be included and is always kept. Reactivating the plan before period end cancels this. This WRITES — requires billing:subscriptions:manage. Call get_venue_downgrade_preview first to get the roster (staffVenueId values) and whether a choice is required. Returns the updated plan state. Optionally pass the owner's cancellation reason (reason) and a comment; they are kept with the plan change. If the venue is on one of the newer plans (e.g. Básico), the same call stops charging it instead (as «Tu plan» does): it is not renewed and what was already paid is respected (get_venue_plan_status says until when and what comes next), keepStaffVenueIds is not used and whoever no longer fits is deactivated automatically in the order above.",
+    "Schedule a Pro→Free downgrade for a venue you can access, choosing which users stay. The paid plan stops renewing and the venue keeps it until the date the preview gives in change.until (normally the end of the paid period; with a payment overdue, the deadline to pay it; null = it has no access today); when it drops to Free, every active user NOT in keepStaffVenueIds is DEACTIVATED (not deleted — once a paid plan has room the owner brings them back with reactivate_seat_cap_suspended_users; nobody comes back by themselves); with an empty list (accepted only when the venue is already at/under the cap) the current team stays, and anyone who no longer fits when it drops is deactivated automatically, pending invitations first and then the longest-inactive users. Free cap is 2 users; the OWNER must be included and is always kept. Reactivating the plan before that date cancels this. This WRITES — requires billing:subscriptions:manage. Call get_venue_downgrade_preview first to get the roster (staffVenueId values) and whether a choice is required. Returns the updated plan state. Optionally pass the owner's cancellation reason (reason) and a comment; they are kept with the plan change. If the venue is on one of the newer plans (e.g. Básico), the same call stops charging it instead (as «Tu plan» does): it is not renewed and what was already paid is respected (get_venue_plan_status says until when and what comes next), keepStaffVenueIds is not used and whoever no longer fits is deactivated automatically in the order above.",
     {
       venueId: z.string().describe('Venue to downgrade (must be in your scope)'),
       keepStaffVenueIds: z
@@ -116,8 +117,14 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
       // las suscripciones de Pro y Premium. Sólo con la marca del negocio se pregunta por el estado común (sin ella, como siempre).
       const marca = await prisma.venue.findUnique({
         where: { id: venueId },
-        select: { conContratosNuevos: true, name: true, timezone: true },
+        select: { conContratosNuevos: true, name: true, timezone: true, ...GRANDFATHER_SELECT },
       })
+      const dia = new Intl.DateTimeFormat('es-MX', { dateStyle: 'long', timeZone: marca?.timezone || 'America/Mexico_City' })
+      // Los nombres del equipo piden su propio permiso; sin él, cuántas personas.
+      const verEquipo = guard.tienePermiso('teams:read', venueId)
+      const cuantas = (n: number) => `${n} ${n === 1 ? 'persona' : 'personas'}`
+      const lista = (personas: Array<{ staff: { firstName: string; lastName: string } }>) =>
+        verEquipo ? personas.map(p => `${p.staff.firstName} ${p.staff.lastName}`.trim()) : personas.length ? [cuantas(personas.length)] : []
       const estado = marca?.conContratosNuevos ? await estadoDelPlan(venueId, new Date()) : null
       const nuevo = estado && (estado.manda.fuente === 'LOCAL' || estado.manda.fuente === 'HIBRIDO') ? estado.manda : null
       // Codex b2-s1 r1 #3: lo que se deja de cobrar es lo que ella autorizó pagar (`obligacion`, como «Tu plan»), no lo que usa hoy
@@ -125,8 +132,8 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
       // Codex b2-s1 r2 #2: una suscripción v2 que todavía cobra sin cobertura (periodo reembolsado) también va por «Tu plan».
       const ob = estado?.obligacion ?? null
       if (estado && (nuevo || ob)) {
-        // B4 P6: ni fecha ni qué plan sigue: con un clásico debajo, una cortesía encima o el mes devuelto sería falso. Lo dice
-        // `get_venue_plan_status`.
+        // B4 P6: ni qué plan sigue ni cuándo: con un clásico debajo, una cortesía encima o el mes devuelto sería falso. Lo dice
+        // `get_venue_plan_status`. Aquí van la regla y lo de HOY.
         if (!ob)
           return text({
             ok: true,
@@ -140,11 +147,39 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
           // El nombre de la versión que ella autorizó, como «Tu plan».
           const nombres = await nombresDeLasObligaciones(new Map([[venueId, { ob, manda: estado.manda }]]))
           const cobrado = nombres.get(venueId)?.nombre ?? ob.planId
+          const [{ tope, seQuedan, seVan }, invitaciones] = await Promise.all([
+            equipoAlPasarAGratis(venueId, null),
+            getPendingInvitationCount(venueId),
+          ])
+          // El último día con acceso, como lo dice «Tu plan» al quitarlo.
+          const llegaA = ob.sigueHasta && dia.format(new Date(ob.sigueHasta.getTime() - 1))
+          const { manda } = estado
+          const usaHoy =
+            manda.fuente === 'NINGUNO'
+              ? 'Hoy no tienes un plan activo.'
+              : manda.planId === ob.planId
+                ? null
+                : `Hoy usas el plan ${manda.planName}.`
+          const hoySon =
+            cuantas(seQuedan.length + seVan.length) +
+            (invitaciones ? ` y ${invitaciones} ${invitaciones === 1 ? 'invitación pendiente' : 'invitaciones pendientes'}` : '')
           return text({
             ok: false,
             requiresConfirmation: true,
             change: { label: 'Plan', from: cobrado, to: 'sin cobro automático', ...why },
-            message: `Se detendrá el cobro del plan ${cobrado}; lo que ya pagó se respeta. Con este plan no se elige quién se queda${keepStaffVenueIds.length ? ', así que tu selección no se usa' : ''}: si al terminar ya no caben todos, pierden el acceso los que sobren, primero las invitaciones pendientes y luego quien lleve más tiempo sin entrar, nunca los propietarios. Nadie se borra: los vuelves a activar en Equipo.`,
+            message: [
+              `Se detendrá el cobro del plan ${cobrado}; lo que ya pagó se respeta${llegaA ? `: hoy llega hasta el ${llegaA}` : ''}.`,
+              usaHoy,
+              ...(resolveGrandfathered(marca)
+                ? ['Tu equipo no cambia, porque este negocio no tiene tope de usuarios.']
+                : [
+                    `Con este plan no se elige quién se queda${keepStaffVenueIds.length ? ', así que tu selección no se usa' : ''}: si al terminar ya no caben todos, pierden el acceso los que sobren, primero las invitaciones pendientes y luego quien lleve más tiempo sin entrar, nunca los propietarios.`,
+                    `Sin otro plan caben ${tope}: con tu equipo de hoy (${hoySon}) ${seVan.length ? `${seVan.length > 1 ? 'perderían' : 'perdería'} el acceso ${enLista(lista(seVan))}` : 'nadie lo perdería'}.`,
+                    'Nadie se borra: los vuelves a activar en Equipo.',
+                  ]),
+            ]
+              .filter(Boolean)
+              .join(' '),
           })
         }
         try {
@@ -192,24 +227,16 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
       if (otro) return otro
       if (!confirm) {
         // High-impact (plan/billing + deactivates users) → never act on a vague request without confirmation.
-        const dia = new Intl.DateTimeFormat('es-MX', { dateStyle: 'long', timeZone: marca?.timezone || 'America/Mexico_City' })
         const nombre = plan.planName ?? 'actual'
+        const hasta = hastaCuando(plan)
         const quedan = plan.grandfathered ? [...seQuedan, ...seVan] : seQuedan
         const van = plan.grandfathered ? [] : seVan
-        // Los nombres del equipo piden su propio permiso; sin él, cuántas personas.
-        const verEquipo = guard.tienePermiso('teams:read', venueId)
-        const lista = (personas: typeof seVan) =>
-          verEquipo
-            ? personas.map(p => `${p.staff.firstName} ${p.staff.lastName}`.trim())
-            : personas.length
-              ? [`${personas.length} ${personas.length > 1 ? 'personas' : 'persona'}`]
-              : []
         const [stay, leave] = [lista(quedan), lista(van)]
         // Quién se va se decide el día que termina, con el equipo de entonces: se dice con el de hoy y la regla.
         const quienes = plan.grandfathered
           ? 'tu equipo no cambia, porque este negocio no tiene tope de usuarios'
           : elegidos.length
-            ? `se ${quedan.length > 1 ? 'quedan' : 'queda'} ${enLista(stay)}; ${van.length ? 'pierden' : 'pierde'} el acceso ${enLista([...leave, 'quien agregues después'])}. Los propietarios siempre se quedan: uno nuevo ocuparía el lugar de otra persona`
+            ? `se ${quedan.length > 1 ? 'quedan' : 'queda'} ${enLista(stay)}; ${van.length ? 'pierden' : 'pierde'} el acceso ${enLista([...leave, 'quien agregues después'])}. Los propietarios siempre se quedan: si llega otro y ya no hay lugar, puede ocupar el de alguien más`
             : `cabe todo tu equipo de hoy (${enLista(stay)}). Si entonces son más, pierde el acceso primero quien lleve más tiempo sin entrar, nunca los propietarios`
         return text({
           ok: false,
@@ -217,8 +244,8 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
           change: {
             label: 'Plan',
             from: plan.planTier,
-            to: 'FREE (al fin del periodo)',
-            until: hastaCuando(plan),
+            to: `FREE${hasta ? ` (el ${dia.format(new Date(hasta))})` : ''}`,
+            until: hasta,
             keepUsers: quedan.length,
             stay,
             leave,

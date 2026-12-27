@@ -207,7 +207,7 @@ describe('downgrade_venue_to_free — confirm-gated (plan/billing)', () => {
       expect(out.requiresConfirmation).toBe(true)
       expect(out.change).toMatchObject({ from: 'Básico', to: 'sin cobro automático' })
       expect(out.message).toBe(
-        'Se detendrá el cobro del plan Básico; lo que ya pagó se respeta. Con este plan no se elige quién se queda: si al terminar ya no caben todos, pierden el acceso los que sobren, primero las invitaciones pendientes y luego quien lleve más tiempo sin entrar, nunca los propietarios. Nadie se borra: los vuelves a activar en Equipo.',
+        'Se detendrá el cobro del plan Básico; lo que ya pagó se respeta. Con este plan no se elige quién se queda: si al terminar ya no caben todos, pierden el acceso los que sobren, primero las invitaciones pendientes y luego quien lleve más tiempo sin entrar, nunca los propietarios. Sin otro plan caben 2: con tu equipo de hoy (2 personas) perdería el acceso Bea. Nadie se borra: los vuelves a activar en Equipo.',
       )
       expect(mockQuitarTarjeta).not.toHaveBeenCalled()
       expect(mockSchedule).not.toHaveBeenCalled()

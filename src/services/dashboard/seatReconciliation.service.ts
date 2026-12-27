@@ -241,16 +241,17 @@ export async function assertKeepSelection(venueId: string, keepStaffVenueIds: st
 
 /**
  * Con quién se quedaría el negocio si su plan terminara con el equipo de HOY. Lanza lo mismo que la bajada si la selección no sirve; con el
- * equipo ya dentro del tope no hay qué elegir y la selección no se usa (`elegidos` vacío).
+ * equipo ya dentro del tope no hay qué elegir y la selección no se usa (`elegidos` vacío). `null`: con ese plan nadie elige, decide el orden
+ * de siempre.
  */
-export async function equipoAlPasarAGratis(venueId: string, keepStaffVenueIds: string[]) {
+export async function equipoAlPasarAGratis(venueId: string, keepStaffVenueIds: string[] | null) {
   const keep = Array.from(new Set(keepStaffVenueIds ?? [])) // de-dupe defensively
   const [rows, owner, currentActive] = await Promise.all([
     getCapCountingStaffVenues(venueId),
     findOwnerStaffVenue(venueId),
     getActiveSeatCount(venueId),
   ])
-  const hayQueElegir = currentActive > DOWNGRADE_CAP
+  const hayQueElegir = keepStaffVenueIds !== null && currentActive > DOWNGRADE_CAP
   if (hayQueElegir) {
     // A real selection is required when over the cap (clearest message first).
     if (keep.length === 0) throw new BadRequestError(`Debes elegir hasta ${DOWNGRADE_CAP} usuarios que conservarán su acceso.`)

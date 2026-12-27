@@ -14,7 +14,7 @@ import { fmtTime } from '@/services/support/data/format'
 import { planGateMessage } from '../planGate'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
-import { cayoEnOtro, siSeRepite } from '../loQueSeVio'
+import { cayoEnOtro, porQueNo, siSeRepite } from '../loQueSeVio'
 import { text } from '../respond'
 import { auditMcpWrite } from '../audit'
 import { requireWriteScopeAlways } from '../requireWriteScopeAlways'
@@ -33,7 +33,14 @@ import { exigirSoloSaldoFueraDelPos } from '@/services/storeCredit/storeCreditRe
 import { rechazarSiLaTerminalEstaDevolviendo } from '@/services/storeCredit/terminalRefundMarker'
 import { TOPES_POR_ORDEN } from '@/services/fiscal/librosDeOrdenes'
 import { exigirCancelacionParaDevolverEnTerminal } from '@/services/giftCards/giftCardCancel.service'
-import { createManualPayment, MENSAJE_VENTA_YA_COBRADA } from '@/services/dashboard/manualPayment.service'
+import {
+  createManualPayment,
+  estaAnulada,
+  loQueAutorizaElPago,
+  MENSAJE_CUENTA_ANULADA,
+  MENSAJE_VENTA_YA_COBRADA,
+} from '@/services/dashboard/manualPayment.service'
+import { estadoParaCobrar, textoDeCuentaAnulada } from '@/services/shared/cuentaCancelada'
 import { paymentCountsAsDrawerCash, TENDER_SEMANTICS_SELECT } from '@/services/shared/tenderSemantics'
 import { devolverConEfectivo, sePuedeEscogerComoDevolver } from '@/services/tpv/terminalRefundTarget'
 import {
@@ -61,7 +68,7 @@ import { chainRefundSemanticsInTx } from '@/services/exchanges/exchangeTx'
 import { WHERE_ORDEN_DE_TARJETAS } from '@/services/giftCards/giftCardMarks'
 import { formatoPesos } from '@/services/giftCards/giftCardLimits'
 import AppError from '@/errors/AppError'
-import { assertCardRefundGoesThroughOnlineOrders } from '@/services/online-ordering/card/guards'
+import { assertCardRefundGoesThroughOnlineOrders, assertNotCardOnlineOrderInTx } from '@/services/online-ordering/card/guards'
 import { resolveReversedCardRefund, revisarStripeAntesDeOtroMedio } from '@/services/online-ordering/card/refund.service'
 import { cardRefundDelPago, reembolsarLigaALaTarjeta, vistaPreviaDeLiga } from '@/services/online-ordering/card/refundDeLiga.service'
 import type { CreditoAlDevolver } from '@/services/online-ordering/constants'
@@ -175,29 +182,43 @@ async function comoQuedo(venueId: string, orderId: string, quien: (p: ConNombre)
       },
     },
   })
-  const paid = esVentaCerrada(cuenta.paymentStatus)
+  const paid = cuenta.paymentStatus === 'PAID'
   const de = beneficiarioDeLaVenta(cuenta.orderCustomers[0]?.customer, cuenta.customer)
   const paquetes = paid && cuenta.onlineOrder?.requiresAcceptance === false ? cuenta.items.filter(i => i.creditPackId) : []
   const sobres = paid ? cuenta.items.filter(i => i.giftCard) : []
   const sinActivar = sobres.filter(i => i.giftCard?.status === 'PENDING').length
+  // Al repetir la confirmación más tarde puede haberse apagado una, o devuelto la venta: se dice como está hoy.
+  const apagadas = sobres.filter(i => i.giftCard?.status !== 'PENDING' && i.giftCard?.status !== 'ACTIVE').length
   return {
     account: { orderNumber: cuenta.orderNumber, paid, remaining: num(cuenta.remainingBalance) },
     message: [
-      `Pago registrado. La cuenta ${cuenta.orderNumber}${de ? ` de ${quien(de)}` : ''} ${paid ? 'quedó pagada' : `todavía debe ${formatoPesos(cuenta.remainingBalance)}`}.`,
+      `Pago registrado. La cuenta ${cuenta.orderNumber}${de ? ` de ${quien(de)}` : ''} ${paid ? 'quedó pagada' : cuenta.paymentStatus === 'REFUNDED' ? 'hoy está reembolsada' : `todavía debe ${formatoPesos(cuenta.remainingBalance)}`}.`,
       ...paquetes.map(i =>
         i.creditPackPurchase
           ? `Se entregó el paquete «${i.productName}».`
           : `El paquete «${i.productName}» no se entregó: quedó por revisar.`,
       ),
+      sinActivar > 0 &&
+        (sinActivar > 1
+          ? `${sinActivar} tarjetas de regalo no se activaron: quedaron por revisar.`
+          : 'Una tarjeta de regalo no se activó: quedó por revisar.'),
+      apagadas > 0 &&
+        (apagadas > 1 ? `${apagadas} tarjetas de regalo hoy no se pueden usar.` : 'Una tarjeta de regalo hoy no se puede usar.'),
       sobres.length > 0 &&
-        (sinActivar
-          ? 'Las tarjetas de regalo no se activaron: quedaron por revisar.'
-          : `${sobres.length > 1 ? 'Las tarjetas' : 'La tarjeta'} de regalo ya se puede${sobres.length > 1 ? 'n' : ''} usar.`),
+        !sinActivar &&
+        !apagadas &&
+        (sobres.length > 1 ? 'Las tarjetas de regalo ya se pueden usar.' : 'La tarjeta de regalo ya se puede usar.'),
     ]
       .filter(Boolean)
       .join(' '),
   }
 }
+/** Personas y no nombres: dos fichas que se llaman igual son dos visitas. */
+const contados = (nombres: string[]) =>
+  [...new Set(nombres)].map(n => {
+    const fichas = nombres.filter(x => x === n).length
+    return fichas > 1 ? `${n} (${fichas} fichas)` : n
+  })
 const money2 = (n: number): string => n.toFixed(2) // service expects Decimal-as-string, pesos 1:1
 
 const num = (d: { toString(): string } | null): number => (d == null ? 0 : Number(d))
@@ -1576,7 +1597,10 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
       tipAmount: z.number().min(0).finite().multipleOf(0.01).max(9_999_999_999.99).optional().describe('Tip in pesos (default 0)'),
       orderId: z.string().optional().describe('Attach to this existing order; omit for a standalone bookkeeping entry'),
       customerId: z.string().optional().describe('Attribute to this customer (triggers loyalty points if enabled)'),
-      waiterId: z.string().optional().describe('Attribute tip/commission to this waiter'),
+      waiterId: z
+        .string()
+        .optional()
+        .describe('Who served it (tip/commission). Only for a standalone entry: on an existing order it does not change who served'),
       externalSource: z.string().max(50).optional().describe("Name of the external provider — REQUIRED when source='other' (e.g. 'Rappi')"),
       reason: z.string().max(500).optional().describe('Free-text note for the audit trail'),
       confirm: z.boolean().optional().describe('Must be true to actually record the payment; without it you get a preview'),
@@ -1629,6 +1653,9 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
                 orderNumber: true,
                 paymentStatus: true,
                 status: true,
+                originSystem: true,
+                source: true,
+                mergedIntoOrderId: true,
                 subtotal: true,
                 discountAmount: true,
                 serviceChargeAmount: true,
@@ -1639,7 +1666,8 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
                 customer: nombre,
                 orderCustomers: { select: { customerId: true, isPrimary: true, customer: nombre }, orderBy: { addedAt: 'asc' } },
                 // Lo que una cuenta entrega al quedar pagada (`alQuedarPagadaEnTx`).
-                onlineOrder: { select: { requiresAcceptance: true } },
+                onlineOrder: { select: { requiresAcceptance: true, status: true } },
+                _count: { select: { items: { where: { productId: { not: null } } } } },
                 items: {
                   where: { OR: [{ creditPackId: { not: null } }, { giftCardId: { not: null } }] },
                   select: {
@@ -1666,19 +1694,25 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
       const titular = cuenta?.orderCustomers.find(c => c.isPrimary)
       const duenaId = beneficiarioDeLaVenta(titular?.customerId, cuenta?.customerId)
       const duena = beneficiarioDeLaVenta(titular?.customer, cuenta?.customer)
-      const anulada = cuenta?.status === 'CANCELLED' || cuenta?.status === 'DELETED'
-      // La misma cuenta que hace el servicio con este pago adentro.
-      const debe = cuenta && !anulada ? computeOrderBalance(cuenta, cuenta.payments).remainingBalance : null
-      const conEste =
-        debe && cuenta && computeOrderBalance(cuenta, [...cuenta.payments, { amount, tipAmount: tipAmount ?? 0, type: 'REGULAR' }])
+      const anulada = !!cuenta && estaAnulada(cuenta)
+      // La misma cuenta que hace el servicio con este pago adentro; la de un pedido en línea anulado se reabre al recibirlo.
+      const pagos = [...(cuenta?.payments ?? []), { amount, tipAmount: tipAmount ?? 0, type: 'REGULAR' as const }]
+      const alCobrar = cuenta && {
+        ...cuenta,
+        status: anulada
+          ? estadoParaCobrar(cuenta, amount + (tipAmount ?? 0), computeOrderBalance(cuenta, pagos).isFullyPaid)
+          : cuenta.status,
+      }
+      const debe = alCobrar && computeOrderBalance(alCobrar, alCobrar.payments).remainingBalance
+      const conEste = alCobrar && computeOrderBalance(alCobrar, pagos)
+      const visto = cuenta && conEste ? loQueAutorizaElPago(cuenta, conEste.isFullyPaid) : undefined
 
       // Con la llave ya usada el servicio contesta lo que hizo: que después cambie la clienta no lo vuelve «ya cambió».
       const yaSeHizo =
         confirm &&
         (await prisma.payment.findUnique({ where: { venueId_idempotencyKey: { venueId, idempotencyKey } }, select: { id: true } }))
       if (!yaSeHizo) {
-        // Que la salde o no cambia lo que se autoriza: entrega, puntos y existencias. Lo que debe hoy, no.
-        const otra = cayoEnOtro([orderId ?? null, duenaId ?? customerId ?? null, conEste?.isFullyPaid ?? null])
+        const otra = cayoEnOtro([orderId ?? null, duenaId ?? customerId ?? null, visto ?? null])
         if (otra) return otra
       }
 
@@ -1688,6 +1722,16 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         // el servicio bajo su candado.
         if (cuenta && esVentaCerrada(cuenta.paymentStatus)) return text({ ok: false, error: MENSAJE_VENTA_YA_COBRADA })
         if (orderId && !cuenta) return text({ ok: false, error: 'No encuentro esa cuenta en esta sucursal.' })
+        // Sólo la de un pedido en línea se reabre con dinero, y nunca si se pagó con tarjeta en línea (lo mismo que contesta el servicio).
+        if (cuenta && anulada && !cuenta.onlineOrder)
+          return text({ ok: false, error: textoDeCuentaAnulada(cuenta.mergedIntoOrderId, MENSAJE_CUENTA_ANULADA) })
+        if (orderId && cuenta?.onlineOrder)
+          try {
+            await assertNotCardOnlineOrderInTx(prisma, { venueId, orderId })
+          } catch (err) {
+            if (!(err instanceof AppError)) throw err
+            return text({ ok: false, error: err.message })
+          }
         if (customerId && !cliente) return text({ ok: false, error: 'El cliente seleccionado no pertenece a esta sucursal' })
         if (waiterId && !atendio) return text({ ok: false, error: 'La persona que atendió no pertenece a esta sucursal' })
 
@@ -1702,7 +1746,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         if (debe && conEste && conEste.paidAmount.greaterThan(conEste.total))
           return text({ ok: false, error: `El pago excede el saldo pendiente. Pendiente: ${debe.toFixed(2)}` })
 
-        // Sólo al quedar pagada entrega, premia y descuenta; una cancelada puede quedar pagada si se reabre.
+        // Sólo al quedar pagada entrega, premia y descuenta.
         const salda = !orderId || !!conEste?.isFullyPaid
         const paquetes =
           cuenta?.onlineOrder?.requiresAcceptance === false ? cuenta.items.filter(i => i.creditPackId && !i.creditPackPurchase) : []
@@ -1725,10 +1769,30 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         ].filter(x => !!x) as string[]
         // Los acompañantes cuentan su visita sólo si la cuenta tiene (o va a tener) un titular (`awardLoyaltyForPaidOrder`).
         const acompanan = titular || (customerId && !duenaId) ? (cuenta?.orderCustomers.filter(c => c.customerId !== duenaId) ?? []) : []
-        const visitan = [...new Set([queda, ...acompanan.map(c => quien(c.customer))])] as string[]
-        const premia = salda && queda && !cuenta?.items.some(i => i.giftCard)
+        const deTarjetas = !!cuenta?.items.some(i => i.giftCard)
+        const cuentaPara = [
+          ...(!salda || !queda || deTarjetas
+            ? []
+            : !acompanan.length
+              ? [`la visita y los puntos de ${queda}`]
+              : verClientes
+                ? [`la visita de ${enLista(contados([queda, ...acompanan.map(c => quien(c.customer))]))}`, `los puntos de ${queda}`]
+                : [`la visita de ${acompanan.length + 1} clientes`, 'los puntos del cliente titular']),
+          'el corte',
+          !deTarjetas && 'las comisiones', // vender tarjetas de regalo no comisiona
+          salda && cuenta?._count.items && 'las existencias',
+        ].filter(x => !!x) as string[]
+        const pedidoReabierto =
+          !cuenta?.onlineOrder || cuenta.onlineOrder.status === 'COMPLETED'
+            ? ''
+            : !salda
+              ? '; su pedido sigue cancelado mientras deba'
+              : cuenta.onlineOrder.requiresAcceptance
+                ? ' y su pedido queda como entregado'
+                : ' y su pedido vuelve a la lista'
 
-        siSeRepite()
+        // Que este abono la salde ya va en `cayoEnOtro`: con eso, el segundo abono igual no se vería repetido.
+        siSeRepite({ en: [orderId ?? null, duenaId ?? customerId ?? null] })
         return text({
           ok: false,
           requiresConfirmation: true,
@@ -1743,7 +1807,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             externalSource: externalSource ?? null,
             customer: queda,
             // En una cuenta que ya existe, quien atendió no se toca.
-            ...(orderId ? {} : { servedBy: atiende }),
+            servedBy: orderId ? null : atiende,
             ...(reason ? { reason } : {}),
             ...(duenaId && customerId && duenaId !== customerId ? { requestedCustomer: pedido } : {}),
             ...(orderId && mesero ? { requestedServedBy: mesero } : {}),
@@ -1760,17 +1824,17 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
               duenaId !== customerId &&
               `Pediste ponerlo a nombre de ${pedido}${pedido === queda && verClientes ? ' (otra ficha con el mismo nombre)' : ''}, pero la cuenta ya es de ${queda} y así se queda.`,
             orderId && mesero && `Pediste anotar que atendió ${mesero}, pero en una cuenta que ya existe eso no cambia.`,
-            anulada && 'La cuenta está cancelada: si todavía puede recibir dinero se reabre, y si no, el pago se rechaza.',
+            anulada && `La cuenta está cancelada: con este pago se reabre${pedidoReabierto}.`,
             debe &&
               conEste &&
               `Hoy debe ${formatoPesos(debe)}: con este pago ${conEste.isFullyPaid ? 'queda pagada' : `quedarían por pagar ${formatoPesos(conEste.remainingBalance)}`}.`,
             entrega.length &&
-              (salda || anulada) &&
-              `${anulada ? 'Si con esto queda pagada' : 'Al quedar pagada'}, ${enLista(entrega)}; si algo no cuadra, queda por revisar y te lo digo al terminar.`,
+              salda &&
+              `Al quedar pagada, ${enLista(entrega)}; si algo no cuadra, queda por revisar y te lo digo al terminar.`,
             salda &&
               recomendado &&
               `También se cumple la recomendación de ${quien(recomendado.referrerCustomer)}, que puede ganar un premio.`,
-            `Cuenta para ${enLista([...(!premia ? [] : visitan.length > 1 ? [`la visita de ${enLista(visitan)}`, `los puntos de ${queda}`] : [`la visita y los puntos de ${queda}`]), 'el corte', 'las comisiones', orderId && salda && 'las existencias'].filter(x => !!x) as string[])}.`,
+            `Cuenta para ${enLista(cuentaPara)}.`,
           ]
             .filter(Boolean)
             .join(' '),
@@ -1780,6 +1844,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
       try {
         const payment = await createManualPayment(venueId, scope.staffId, {
           idempotencyKey,
+          visto,
           amount: money2(amount),
           tipAmount: money2(tipAmount ?? 0),
           method: MANUAL_METHOD_MAP[method],
@@ -1813,11 +1878,15 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             status: payment.status,
             orderId: payment.orderId,
           },
-          // El pago ya quedó: si esta lectura falla, se contesta sin ella.
-          ...(orderId && (await comoQuedo(venueId, orderId, quien).catch(() => null))),
+          // El pago ya quedó: que falle esta lectura no lo vuelve un error.
+          ...(orderId &&
+            (await comoQuedo(venueId, orderId, quien).catch(err => {
+              logger.warn('[MCP] El pago manual quedó y no se pudo leer su cuenta', { venueId, orderId, error: (err as Error).message })
+              return { message: 'El pago quedó registrado, pero no pude leer cómo quedó la cuenta: búscala para ver su saldo.' }
+            }))),
         })
       } catch (err) {
-        return text({ ok: false, error: (err as Error).message })
+        return text(porQueNo(err))
       }
     },
   )
