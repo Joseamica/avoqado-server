@@ -28,7 +28,12 @@ import {
 import { countPriorCompletedPayments } from '@/services/shared/priorCompletedPayments'
 import { rechazarAccionDeCobroSobreRappiEnEfectivo } from '@/services/shared/rappiEfectivoGuard'
 import { assertNotCardOnlineOrderInTx, esCuentaDeFolioEnTx } from '@/services/online-ordering/card/guards'
-import { notarDineroEnFolioCerradoEnTx, reabrirSiRecibeDinero, textoDeCuentaAnulada } from '@/services/shared/cuentaCancelada'
+import {
+  estadoParaCobrar,
+  notarDineroEnFolioCerradoEnTx,
+  reabrirSiRecibeDinero,
+  textoDeCuentaAnulada,
+} from '@/services/shared/cuentaCancelada'
 import { contratoDePagoManual } from '@/services/fiscal/contratoDePrecio'
 import { operationHash } from '@/utils/operationHash'
 import { withDeadlockRetry, isRetryableDbError } from '@/utils/serializableRetry'
@@ -65,6 +70,26 @@ export const loQueAutorizaElPago = (
     cuenta.orderCustomers.map(c => c.customerId).sort(),
     quedaPagada,
   ])
+
+/** Lo que una cuenta debe hoy y cómo la deja este pago, con las cuentas de `createManualPayment` y sin escribir nada. */
+export function cuentaConEstePago(
+  cuenta: Parameters<typeof loQueAutorizaElPago>[0] &
+    Parameters<typeof computeOrderBalance>[0] & {
+      originSystem: string
+      source: string | null
+      payments: Parameters<typeof computeOrderBalance>[1]
+    },
+  pago: { amount: number; tipAmount: number },
+) {
+  const anulada = estaAnulada(cuenta)
+  const pagos = [...cuenta.payments, { ...pago, type: 'REGULAR' as const }]
+  // La de un pedido en línea anulado se reabre al recibirlo.
+  const cubre = computeOrderBalance(cuenta, pagos).isFullyPaid
+  const alCobrar = { ...cuenta, status: anulada ? estadoParaCobrar(cuenta, pago.amount + pago.tipAmount, cubre) : cuenta.status }
+  const conEste = computeOrderBalance(alCobrar, pagos)
+  const debe = computeOrderBalance(alCobrar, cuenta.payments).remainingBalance
+  return { anulada, debe, conEste, visto: loQueAutorizaElPago(cuenta, conEste.isFullyPaid) }
+}
 
 /**
  * Record a manual payment (admin-only). Two modes:
