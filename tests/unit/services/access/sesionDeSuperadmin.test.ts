@@ -132,6 +132,20 @@ describe('el aviso', () => {
     expect(mockSendOpsAlert).toHaveBeenCalledTimes(2)
   })
 
+  it('🔴 si el correo no salió, vuelve a intentarlo a los 5 minutos (y no en cada petición)', async () => {
+    jest.useFakeTimers()
+    mockSendOpsAlert.mockResolvedValueOnce(false)
+    await superadminSinSesion({ sub: 'sa1', role: 'SUPERADMIN' }, peticion)
+    await superadminSinSesion({ sub: 'sa1', role: 'SUPERADMIN' }, peticion)
+    expect(mockSendOpsAlert).toHaveBeenCalledTimes(1)
+    jest.advanceTimersByTime(5 * 60_000)
+    await superadminSinSesion({ sub: 'sa1', role: 'SUPERADMIN' }, peticion)
+    expect(mockSendOpsAlert).toHaveBeenCalledTimes(2)
+    jest.advanceTimersByTime(5 * 60_000)
+    await superadminSinSesion({ sub: 'sa1', role: 'SUPERADMIN' }, peticion)
+    expect(mockSendOpsAlert).toHaveBeenCalledTimes(2)
+  })
+
   it('que el correo falle o se cuelgue no detiene la petición', async () => {
     mockSendOpsAlert.mockReturnValue(new Promise(() => undefined))
     expect(await superadminSinSesion({ sub: 'sa1', role: 'SUPERADMIN' })).toBe(true)

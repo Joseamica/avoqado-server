@@ -182,6 +182,8 @@ export const authenticateTokenMiddleware = async (req: Request, res: Response, n
     if (decoded.sid) {
       const { viva, motivo } = await estadoDeSesionCached(decoded.sid)
       if (!viva) {
+        // hz:4c6cc82a:D1: toda sesión cerrada guarda su motivo; sin motivo, nunca existió. Si es de un SUPERADMIN, avisa.
+        if (motivo === null) await superadminSinSesion(decoded, req).catch(() => undefined)
         // hz:5e806e4b:D7: si la cerró un relevo por PIN, el mismo 401 lleva `code: SESSION_SWITCHED_USER` para que la
         // app nueva no saque a nadie por las consultas tardías de quien salió. Otro motivo: sin `code`, como siempre.
         return next(new UnauthorizedError('Sesión cerrada. Inicia sesión de nuevo.', codigoDeSesionCerrada(motivo)))

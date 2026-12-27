@@ -103,6 +103,17 @@ describe('panel', () => {
     expect(jest.mocked(sendOpsAlert).mock.calls[0][0].lines.join(' ')).toContain('203.0.113.9')
   })
 
+  it('🔴 con una sesión que nunca existió: 401 y también avisa; con una que sí cerró, 401 sin aviso', async () => {
+    const con = (sid: string) => generateAccessToken(superId, orgId, venueId, StaffRole.SUPERADMIN, false, { sid })
+    const cerrada = await prisma.session.create({
+      data: { staffId: superId, venueId, authMethod: 'PASSWORD', revokedAt: new Date(), revokedReason: 'logout' },
+    })
+    expect((await pedir(DE_PLATAFORMA, con(cerrada.id))).status).toBe(401)
+    expect(sendOpsAlert).not.toHaveBeenCalled()
+    expect((await pedir(DE_PLATAFORMA, con('cnuncaexistio000000000000'))).status).toBe(401)
+    expect(sendOpsAlert).toHaveBeenCalledTimes(1)
+  })
+
   it('🔴 con la sesión de OTRA persona tampoco', async () => {
     const ajena = await prisma.session.create({ data: { staffId: meseraId, venueId, authMethod: 'PASSWORD' } })
     const token = generateAccessToken(superId, orgId, venueId, StaffRole.SUPERADMIN, false, { sid: ajena.id })

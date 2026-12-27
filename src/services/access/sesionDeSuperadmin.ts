@@ -15,6 +15,7 @@ import { sendOpsAlert } from '../alerts/opsAlert.service'
 const TTL_MS = 60_000
 const REINTENTO_MS = 5_000
 const UN_AVISO_CADA_MS = 60 * 60_000
+const REPETIR_AVISO_MS = 5 * 60_000
 
 let superadmins: Set<string> | null = null
 let leidosEn = 0
@@ -82,16 +83,19 @@ export function avisarEntradaRechazada(staffId: string, req?: Request, pidio = '
   const ahora = Date.now()
   if (ahora - (ultimoAviso.get(staffId) ?? -Infinity) < UN_AVISO_CADA_MS) return
   ultimoAviso.set(staffId, ahora)
-  void sendOpsAlert({
-    subject: 'Rechacé una entrada con tu cuenta de SUPERADMIN',
-    lines: [
-      `Alguien usó la cuenta de SUPERADMIN ${staffId} con una entrada que el SERVIDOR no tiene guardada. No se le abrió.`,
-      'Si eras tú (una terminal o un asistente de IA donde ya habías entrado antes de la última actualización), no pasa nada: la terminal te pide el PIN otra vez y el asistente se vuelve a conectar solo.',
-      'Si no eras tú, revísalo hoy mismo.',
-      `Desde: ${ip ?? 'sin dirección'} · Programa: ${programa ?? 'no lo dijo'} · Pidió: ${ruta}`,
-      'Sólo mando un correo por hora de cada cuenta; los demás intentos quedan en el registro.',
-    ],
-  })
+  void (async () => {
+    const salio = await sendOpsAlert({
+      subject: 'Rechacé una entrada con tu cuenta de SUPERADMIN',
+      lines: [
+        `Alguien usó la cuenta de SUPERADMIN ${staffId} con una entrada que el SERVIDOR no tiene guardada. No se le abrió.`,
+        'Si eras tú (una terminal o un asistente de IA donde ya habías entrado antes de la última actualización), no pasa nada: la terminal te pide el PIN otra vez y el asistente se vuelve a conectar solo.',
+        'Si no eras tú, revísalo hoy mismo.',
+        `Desde: ${ip ?? 'sin dirección'} · Programa: ${programa ?? 'no lo dijo'} · Pidió: ${ruta}`,
+        'Sólo mando un correo por hora de cada cuenta; los demás intentos quedan en el registro.',
+      ],
+    })
+    if (!salio) ultimoAviso.set(staffId, ahora - UN_AVISO_CADA_MS + REPETIR_AVISO_MS) // no salió: el siguiente intento, en 5 min
+  })()
 }
 
 /** Sólo para pruebas: como recién arrancado. */
