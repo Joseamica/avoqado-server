@@ -98,5 +98,7 @@ describe('validarMensajes', () => {
     expect(() => validarMensajes({ welcomeMessageTemplate: 'a'.repeat(1001) })).toThrow('1,000')
     expect(() => validarMensajes({ welcomeMessageTemplate: '', tierUpMessageTemplate: undefined })).not.toThrow()
     expect(() => validarMensajes({ welcomeMessageTemplate: 'a'.repeat(1000), tierUpMessageTemplate: '{{cupon}}' })).not.toThrow()
+    // Letras como las ve quien escribe: un emoji es una, y una «é» pegada con el acento aparte también.
+    expect(() => validarMensajes({ welcomeMessageTemplate: '🎁'.repeat(500) + 'e\u0301'.repeat(500) })).not.toThrow()
   })
 })

@@ -243,7 +243,7 @@ export function registerReferralTools(server: McpServer, scope: McpScope) {
         .string()
         .optional()
         .describe(
-          `Mensaje del correo que recibe quien sube a un nivel que da un cupón de % (un nivel con sólo producto gratis no manda correo). Sustituye el párrafo de entrada; el cupón y su vigencia siempre salen. ${comoSeEscribe('tierUpMessageTemplate')}`,
+          `Mensaje del correo que recibe quien sube a un nivel que da un cupón de % (sólo si tiene correo y aceptó recibir promociones; un nivel con sólo producto gratis no manda correo). Sustituye el párrafo de entrada; el cupón y su vigencia siempre salen. ${comoSeEscribe('tierUpMessageTemplate')}`,
         ),
       tiers: z
         .array(tierRewardZod)
@@ -278,8 +278,6 @@ export function registerReferralTools(server: McpServer, scope: McpScope) {
       })
 
       try {
-        validarMensajes({ welcomeMessageTemplate, tierUpMessageTemplate }) // antes de pedir el «sí»
-
         // --- Deactivate: only valid when a config row already exists. -----------
         if (active === false) {
           if (!existing) {
@@ -307,6 +305,8 @@ export function registerReferralTools(server: McpServer, scope: McpScope) {
           })
           return text({ ok: true, program: { active: false } })
         }
+
+        validarMensajes({ welcomeMessageTemplate, tierUpMessageTemplate }) // antes de pedir el «sí»
 
         // --- Activate / re-activate: either explicitly requested (active:true), --
         // --- or implicit because there's no config row yet (first-time setup). ---

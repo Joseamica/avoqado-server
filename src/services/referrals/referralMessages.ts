@@ -24,7 +24,8 @@ export function validarMensajes(mensajes: Partial<Record<keyof typeof MENSAJES, 
     const texto = mensajes[campo]
     if (!texto) continue
     const { nombre, datos } = MENSAJES[campo]
-    if (texto.length > TOPE) {
+    // Letras como las ve quien escribe: un emoji o una «é» con su acento aparte cuentan una.
+    if ([...texto.normalize('NFC')].length > TOPE) {
       throw new BadRequestError(`El mensaje de ${nombre} pasa de ${TOPE.toLocaleString('en-US')} letras.`)
     }
     const otras = variablesDesconocidas(texto, datos)

@@ -290,6 +290,12 @@ describe('configure_referral — confirm-gate (high-impact economics writes)', (
     expect(mockUpdate).not.toHaveBeenCalled()
   })
 
+  it('un mensaje viejo no impide pausar: al pausar ni se guarda (hz:5f9d6fb6:D1, Codex r1 #4)', async () => {
+    mockFindUnique.mockResolvedValue({ id: 'cfg1', active: true, tierRewards: [] })
+    const out = parse(await call({ venueId: 'v1', active: false, welcomeMessageTemplate: 'Hola {{customerName}}' }))
+    expect(out.requiresConfirmation).toBe(true)
+  })
+
   it('ongoing edit WITH confirm:true applies the change and audits', async () => {
     mockFindUnique.mockResolvedValueOnce({ id: 'cfg1', active: true, newCustomerDiscountPercent: 10 })
     mockFindUnique.mockResolvedValueOnce({ id: 'cfg1', active: true }) // post-update refetch
