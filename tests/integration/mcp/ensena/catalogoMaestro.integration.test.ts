@@ -50,7 +50,7 @@ beforeAll(async () => {
         },
       })
       .then(m => ((moduloNuevo = m.id), m)))
-  await prisma.organizationModule.create({ data: { organizationId, moduleId: modulo.id, enabled: true, enabledBy: owner, config } })
+  await prisma.organizationModule.create({ data: { organizationId, moduleId: modulo!.id, enabled: true, enabledBy: owner, config } })
   await prisma.organizationEntitlement.create({
     data: {
       ...{ organizationId, featureCode: MODULO, status: 'ACTIVE', source: 'CONTRACT', grantedById: owner, reason: 'prueba' },
@@ -524,9 +524,10 @@ const nuevo = (sku: string, name: string, { venta = 150, costo = 90, marca: suMa
         status: 'ACTIVE',
         ...DE_LA_DUENA(),
       },
+      a: {},
     },
-    { tabla: 'CatalogItemPrice', es: { kind: 'SALE_PRICE', amount: venta, currency: 'MXN', active: true, ...DE_LA_DUENA() } },
-    { tabla: 'CatalogItemPrice', es: { kind: 'PURCHASE_COST', amount: costo, currency: 'MXN', active: true, ...DE_LA_DUENA() } },
+    { tabla: 'CatalogItemPrice', es: { kind: 'SALE_PRICE', amount: venta, currency: 'MXN', active: true, ...DE_LA_DUENA() }, a: {} },
+    { tabla: 'CatalogItemPrice', es: { kind: 'PURCHASE_COST', amount: costo, currency: 'MXN', active: true, ...DE_LA_DUENA() }, a: {} },
   ],
 })
 const DE_LA_DUENA = () => ({ createdById: mundo.m.owner, updatedById: mundo.m.owner })
@@ -560,8 +561,8 @@ ensena('preview_catalog_import', 'un artículo nuevo con su marca y familia nuev
       {
         dice: 'También se crean la marca «Espuma» y la familia «Jabones».',
         guarda: [
-          { tabla: 'CatalogBrand', es: { name: 'Espuma', status: 'ACTIVE', ...DE_LA_DUENA() } },
-          { tabla: 'CatalogFamily', es: { name: 'Jabones', status: 'ACTIVE', ...DE_LA_DUENA() } },
+          { tabla: 'CatalogBrand', es: { name: 'Espuma', status: 'ACTIVE', ...DE_LA_DUENA() }, a: {} },
+          { tabla: 'CatalogFamily', es: { name: 'Jabones', status: 'ACTIVE', ...DE_LA_DUENA() }, a: {} },
         ],
       },
       NO_SUCURSALES,
@@ -624,7 +625,7 @@ ensena(
               a: { amount: ahora },
             })),
             { tabla: 'CatalogItemBusinessType', es: { catalogItemId: item.id, businessType: 'RETAIL_STORE' }, a: null },
-            { tabla: 'CatalogItemBusinessType', es: { catalogItemId: item.id, businessType: 'JEWELRY' } },
+            { tabla: 'CatalogItemBusinessType', es: { catalogItemId: item.id, businessType: 'JEWELRY' }, a: {} },
           ],
         },
         { dice: 'El archivo pide ligar 1 producto de sucursal: eso no se hace aquí.', regla: 'no cambia ninguna liga: sobraría un cambio' },
