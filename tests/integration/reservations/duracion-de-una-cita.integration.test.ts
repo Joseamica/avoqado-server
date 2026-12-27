@@ -133,6 +133,31 @@ describe('hz:4088e050:D3 — la duración de una cita (integration, real DB)', (
     expect(await horario(id)).toEqual(quedo('09:30', '11:00', 90))
   })
 
+  // Codex r1 #7: la preparación también cuenta si su siguiente cita es en otra sucursal del mismo negocio.
+  it('no se alarga si su tiempo de preparación invade su cita en otra sucursal', async () => {
+    const otra = await prisma.venue.create({
+      data: {
+        name: 'ITEST DUR Otra',
+        slug: `itest-dur-otra-${RUN}`,
+        organizationId: orgId!,
+        type: 'SALON',
+        timezone: 'America/Mexico_City',
+      },
+    })
+    try {
+      await prisma.staffVenue.create({ data: { venueId: otra.id, staffId: staffId!, role: 'CASHIER', active: true } })
+      await prisma.product.update({ where: { id: productId }, data: { bufferAfterMin: 30 } })
+      const { id } = await cita('10:00', '11:00')
+      const alla = await cita('11:45', '12:45')
+      await prisma.reservation.update({ where: { id: alla.id }, data: { venueId: otra.id, productId: null, productIds: [] } })
+      await expect(reagendar(id, '10:00', '11:30', 90)).rejects.toMatchObject({ statusCode: 409 })
+      await reagendar(id, '10:00', '11:15', 75) // hasta las 11:45 con su preparación: sí cabe
+    } finally {
+      await prisma.product.update({ where: { id: productId }, data: { bufferAfterMin: null } })
+      await prisma.venue.delete({ where: { id: otra.id } })
+    }
+  })
+
   it('por el conector de IA también se puede; la clienta desde su liga conserva la que tenía', async () => {
     const { id } = await cita('10:00', '11:00')
     const mover = { venueId: venueId!, reservationId: id, rescheduledBy: staffId! }
@@ -145,6 +170,8 @@ describe('hz:4088e050:D3 — la duración de una cita (integration, real DB)', (
   it('la duración y el fin tienen que decir lo mismo', async () => {
     const { id } = await cita('10:00', '11:00')
     await expect(reagendar(id, '10:00', '11:30', 45)).rejects.toMatchObject({ statusCode: 400 })
+    // Codex r1 #6: un solo minuto de diferencia dejaba guardadas las dos cosas, y al moverla después duraba 89.
+    await expect(reagendar(id, '10:00', '11:30', 89)).rejects.toMatchObject({ statusCode: 400 })
     expect(await horario(id)).toEqual(quedo('10:00', '11:00', 60))
   })
 })

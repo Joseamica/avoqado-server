@@ -2836,6 +2836,7 @@ describe('Reservation Dashboard Service', () => {
         staffId: 'staff-legacy',
         startsAt: targetStartsAt,
         endsAt: targetEndsAt,
+        blockedEndsAt: targetEndsAt,
         checkedAt: expect.any(Date),
         excludeReservationId: existing.id,
       })

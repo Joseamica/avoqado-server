@@ -48,14 +48,14 @@ describe('hz:4088e050:D6 — reagendar con la hoja vieja (integration, real DB)'
     })
 
   type Horario = [string, string]
-  const reagendar = (id: string, [inicio, fin]: Horario, visto?: Horario) =>
+  const reagendar = (id: string, [inicio, fin]: Horario, visto?: Horario, notificationChannel: 'email' | 'none' = 'email') =>
     rescheduleReservation(
       venueId!,
       id,
       {
         startsAt: a(inicio),
         endsAt: a(fin),
-        notificationChannel: 'email',
+        notificationChannel,
         ...(visto && { expectedStartsAt: a(visto[0]), expectedEndsAt: a(visto[1]) }),
       },
       { writeOrigin: 'DASHBOARD' },
@@ -155,6 +155,28 @@ describe('hz:4088e050:D6 — reagendar con la hoja vieja (integration, real DB)'
     await reagendar(id, ['12:00', '13:00'], ['10:00', '11:00'])
     expect(await horario(id)).toEqual([a('12:00'), a('13:00'), 60])
     expect(correo).toHaveBeenCalledTimes(1)
+  })
+
+  // Codex r1 #2: el correo del primero todavía va en camino, así que su registro aún no existe.
+  it('🔴 A y B eligen la misma hora al mismo tiempo: las dos quedan bien y al cliente le llega un solo aviso', async () => {
+    correo.mockImplementation(() => new Promise(r => setTimeout(() => r(true), 500)))
+    const { id } = await reserva()
+    const visto: Horario = ['10:00', '11:00']
+    await Promise.all([reagendar(id, ['12:00', '13:00'], visto), reagendar(id, ['12:00', '13:00'], visto)])
+    correo.mockResolvedValue(true)
+    expect(await horario(id)).toEqual([a('12:00'), a('13:00'), 60])
+    expect(correo).toHaveBeenCalledTimes(1)
+    await esperaElRegistro(id)
+    expect(await prisma.activityLog.count({ where: { entityId: id, action: 'RESERVATION_RESCHEDULED' } })).toBe(1)
+  })
+
+  it('si la primera la movió «Sin notificación», la segunda sí le avisa al cliente', async () => {
+    const { id } = await reserva()
+    await reagendar(id, ['12:00', '13:00'], ['10:00', '11:00'], 'none')
+    await esperaElRegistro(id)
+    await reagendar(id, ['12:00', '13:00'], ['10:00', '11:00'])
+    expect(correo).toHaveBeenCalledTimes(1)
+    expect(correo.mock.calls[0][1]).toMatchObject({ oldDateTime: '6 de enero de 2031, 10:00', newDateTime: '6 de enero de 2031, 12:00' })
   })
 
   it('nadie la movió: se guarda como siempre', async () => {
