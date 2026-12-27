@@ -154,7 +154,7 @@ ensena(
         'Payment.reopenedAmount': 'la parte que vuelve a deberse',
         'Payment.reopenedTipAmount': 'la propina no se debe',
       },
-      conocidos: [mundo.m.venueId, mundo.m.owner, '$50.00'],
+      conocidos: [mundo.m.venueId, mundo.m.owner, '$50.00', '$100.00'],
       pedir: pedir({ paymentId, amount: 40, reason: 'cancelled_order', note: 'Ya no vienen todos' }),
       mensaje: [
         {
@@ -377,7 +377,16 @@ const SALE_DEL_CAJON =
 ensena(
   'refund_order_items',
   'dos productos que se pagaron de dos formas y uno regresa al estante',
-  ['venueId', 'paymentId', 'items[].orderItemId', 'items[].quantity', 'restockOrderItemIds', 'reason=returned_goods', 'idempotencyKey'],
+  [
+    'venueId',
+    'paymentId',
+    'items[].orderItemId',
+    'items[].quantity',
+    'restockOrderItemIds',
+    'includeTip=false',
+    'reason=returned_goods',
+    'idempotencyKey',
+  ],
   async () => {
     await caja(true)
     const v = await ventaDe(
@@ -405,6 +414,7 @@ ensena(
           { orderItemId: playera.id, quantity: 1 },
         ],
         restockOrderItemIds: [vela.id],
+        includeTip: false,
         reason: 'returned_goods',
       }),
       mensaje: [
@@ -464,7 +474,13 @@ ensena(
   'refund_order_items',
   'con su propina y una nota, sin regresar nada al estante',
   [
-    ...['venueId', 'paymentId', 'items[].orderItemId', 'items[].quantity', 'includeTip=true', 'note', 'reason=cancelled_order'],
+    'venueId',
+    'paymentId',
+    'items[].orderItemId',
+    'items[].quantity',
+    'includeTip=true',
+    'note',
+    'reason=cancelled_order',
     'idempotencyKey',
   ],
   async () => {

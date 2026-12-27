@@ -1,0 +1,399 @@
+/**
+ * hz:39ee10e9:D9 · Las devoluciones que salen a una tarjeta: la de una liga de pago, la de un pedido en línea y la que se confirma en la
+ * terminal. Antes del «sí», de qué cuenta y de quién; después, sólo lo que ya consta (mandarla no prueba que se devolvió).
+ * Stripe y la terminal son dobles de prueba; el libro y los candados, los de verdad.
+ */
+jest.mock('@/services/dashboard/notification.dashboard.service', () => ({
+  ...jest.requireActual('@/services/dashboard/notification.dashboard.service'),
+  createNotification: jest.fn(async () => undefined),
+}))
+import cuid from 'cuid'
+import type { Prisma } from '@prisma/client'
+import { socketManager } from '@/communication/sockets/managers/socketManager'
+import { terminalRegistry } from '@/communication/sockets/terminal-registry'
+import { registerOnlineOrderingTools } from '@/mcp/tools/onlineOrdering'
+import { registerPaymentTools } from '@/mcp/tools/payments'
+import { registerTerminalTools } from '@/mcp/tools/terminals'
+import { terminalPaymentService } from '@/services/terminal-payment.service'
+import prisma from '@/utils/prismaClient'
+import { type Caso, type Efecto, ensena } from '../../../__helpers__/ensenaLoQueGuarda'
+import { type Liga, ligaPagada, type NegocioConLigas, stripeEnMemoria } from '../../online-ordering/ligaDeStripe'
+import { laFila, mundoDelAsistente, porDentro } from './_mundo'
+
+const SERIE = `AVQD-TARJETA${process.pid}`
+const stripe = stripeEnMemoria(`${Date.now()}`)
+const mandados: Array<Record<string, unknown>> = []
+
+// Antes que la limpieza del mundo: todo esto apunta a la sucursal.
+afterAll(async () => {
+  stripe.quitar()
+  jest.restoreAllMocks()
+  if (!mundo.m) return
+  const v = { where: { venueId: mundo.m.venueId } }
+  await prisma.onlineOrderCardRefund.deleteMany(v)
+  await prisma.onlineOrderCharge.deleteMany(v)
+  await prisma.onlineOrder.deleteMany(v)
+  await prisma.payment.deleteMany({ where: { ...v.where, type: 'REFUND' } })
+  await prisma.payment.deleteMany(v)
+  await prisma.ecommerceMerchant.deleteMany(v)
+  await prisma.terminal.deleteMany(v)
+})
+const mundo = mundoDelAsistente('a-tarjeta', (s, scope) => {
+  registerPaymentTools(s, scope)
+  registerOnlineOrderingTools(s, scope)
+  registerTerminalTools(s, scope)
+})
+let canalId = ''
+beforeAll(async () => {
+  const { venueId, key } = mundo.m
+  const { id: providerId } = await prisma.paymentProvider.upsert({
+    where: { code: 'STRIPE_CONNECT' },
+    update: {},
+    create: { code: 'STRIPE_CONNECT', name: 'Stripe Connect', type: 'PAYMENT_PROCESSOR', countryCode: ['MX'] },
+  })
+  canalId = (
+    await prisma.ecommerceMerchant.create({
+      data: {
+        ...{ venueId, providerId, businessName: key, contactEmail: `${key}@example.test`, publicKey: cuid(), secretKeyHash: cuid() },
+        ...{ providerCredentials: { connectAccountId: 'acct_itest_A' }, chargesEnabled: true, platformFeeBps: 100, sandboxMode: true },
+      },
+    })
+  ).id
+  await prisma.terminal.create({ data: { venueId, serialNumber: SERIE, name: 'Caja 1', type: 'TPV_ANDROID', status: 'ACTIVE' } })
+  terminalRegistry.register(SERIE, 'el-socket', venueId)
+  jest.spyOn(socketManager, 'getServer').mockReturnValue({
+    to: () => ({
+      emit: (_evento: string, pedido: { requestId: string }) => {
+        mandados.push({ ...pedido })
+        setImmediate(() => terminalPaymentService.handleRefundRequestResult({ requestId: pedido.requestId, status: 'opened' }))
+      },
+    }),
+  } as never)
+})
+beforeEach(() => {
+  stripe.normal()
+  mandados.length = 0
+})
+
+const BAJA = 'También baja lo que esa venta haya dado de comisión, puntos, sellos o referidos, en la parte que le toque.'
+const SE_AJUSTA = 'Lo que haya dado de comisión, puntos, sellos o referidos se ajusta solo en unos minutos.'
+const SIN_COMISION_DE_STRIPE = 'es una regla de Stripe: aquí no se guarda'
+const COMISION = 'El negocio no recupera la comisión de Stripe de este cobro.'
+const YA_PEDIDA = 'Esa devolución ya se había pedido: no se hace otra. '
+
+/** Lo que pagó Ana Prueba con una liga de pago o en línea. */
+async function pagadoPorAna(ventaCents: number, pago: Prisma.PaymentUncheckedUpdateInput = {}) {
+  const { venueId } = mundo.m
+  const l = await ligaPagada({ venueId, canalId } as NegocioConLigas, stripe, { ventaCents })
+  const ana = await prisma.customer.create({ data: { venueId, firstName: 'Ana', lastName: 'Prueba' } })
+  await prisma.orderCustomer.create({ data: { orderId: l.orderId, customerId: ana.id, isPrimary: true } })
+  await prisma.payment.update({ where: { id: l.paymentId }, data: pago })
+  const { orderNumber: folio } = await prisma.order.update({ where: { id: l.orderId }, data: { customerName: 'Ana Prueba' } })
+  return { ...l, folio }
+}
+const devuelto = ({ orderId }: Liga, amount: number): Efecto => ({
+  tabla: 'Payment',
+  es: { orderId, type: 'REFUND' },
+  a: { amount: -amount, method: 'CREDIT_CARD', status: 'COMPLETED' },
+})
+const aLaTarjeta = (de: Record<string, unknown>, status: string, amountCents: number): Efecto => ({
+  tabla: 'OnlineOrderCardRefund',
+  es: de,
+  a: { status, amountCents },
+})
+/** Sin la comisión: a una venta en línea nadie la atendió. La de una comisión se ve en `devolucion`. */
+const encargos = ({ orderId }: Liga): Efecto[] =>
+  ['REFERRAL', 'LOYALTY_POINTS_REVERSAL', 'STAMP_REVERSAL'].map(kind => ({
+    ...{ tabla: 'PaymentEffect', es: { orderId, kind }, a: { status: 'PENDING' } },
+  }))
+/** `pesos`: lo devuelto. De la comisión de Avoqado (1 %) regresa su parte; la de Stripe, no. */
+const interno = (pesos = 0): NonNullable<Caso['interno']> => ({
+  'Payment.feeAmount': [-pesos / 100, 'la parte de la comisión de Avoqado que regresa'],
+  'Payment.netAmount': [(-pesos * 99) / 100, 'lo devuelto, menos esa parte'],
+  'Payment.feePercentage': 'la comisión de Avoqado',
+  ...porDentro('Payment', ['processor', 'fundsFlow', 'posRawData', 'source'], 'cómo se anota en el libro'),
+  'Payment.processorData': 'cuánto se le ha devuelto a ese pago',
+  'Payment.idempotencyKey': 'con qué se reconoce si se repite',
+  'Payment.processedById': [mundo.m.owner, 'quien la pide es quien confirma'],
+  ...porDentro(
+    'OnlineOrderCardRefund',
+    ['key', 'requestHash', 'nextCheckAt', 'lastSentAt', 'recordedAt', 'stampReversedAt', 'merchantSnapshot', 'detalle', 'feeRefundedCents'],
+    'con qué se sigue en Stripe',
+  ),
+  'OnlineOrderCardRefund.stripeRefundId': [expect.stringMatching(/^re_liga_/), 'el reembolso en Stripe'],
+  'OnlineOrderCardRefund.staffId': [mundo.m.owner, 'quien la pide es quien confirma'],
+  ...porDentro('PaymentEffect', ['payload', 'dedupeKey', 'nextAttemptAt'], 'el encargo de ajustarlo'),
+  ...porDentro('OnlineOrder', ['refundRequestedAt', 'refundedAt', 'completedAt'], 'cuándo se pidió y cuándo se cerró'),
+  DigitalReceipt: 'su comprobante',
+})
+const mandadoAStripe = (l: Liga, amount: number) => ({
+  leer: () => stripe.espias.refund.mock.calls.map(([, p]) => ({ paymentIntentId: p.paymentIntentId, amount: p.amount })),
+  es: [{ paymentIntentId: l.pi, amount }],
+})
+
+ensena(
+  'refund_payment_link_to_card',
+  'una parte, y el banco la confirma',
+  ['venueId', 'paymentId', 'amount', 'reason=returned_goods', 'note'],
+  async () => {
+    const l = await pagadoPorAna(10_000)
+    return {
+      c: mundo.c,
+      interno: interno(40),
+      conocidos: [mundo.m.venueId, mundo.m.owner, '$60.00'],
+      mandado: mandadoAStripe(l, 4_000),
+      pedir: { venueId: mundo.m.venueId, paymentId: l.paymentId, amount: 40, reason: 'returned_goods', note: 'No le quedó' },
+      mensaje: [
+        {
+          dice: `Se devuelven $40.00 de la cuenta ${l.folio} de Ana Prueba a la tarjeta con que se pagó, terminación 4242.`,
+          guarda: [devuelto(l, 40), aLaTarjeta({ paymentId: l.paymentId }, 'RECORDED', 4_000)],
+        },
+        { dice: 'De ese pago quedarían $60.00 por devolver.', regla: 'es la resta: $100.00 menos lo que se devuelve' },
+        { dice: COMISION, regla: SIN_COMISION_DE_STRIPE },
+        { dice: BAJA, guarda: encargos(l) },
+      ],
+      datos: {
+        devolucionesVistas: [],
+        idempotencyKey: expect.any(String),
+        preview: { pago: l.paymentId, devolver: 40, quedan: 100, tarjeta: '4242', motivo: 'RETURNED_GOODS', nota: 'No le quedó' },
+      },
+      contesta: guardado => ({
+        ok: true,
+        status: 'RECORDED',
+        cardRefundStatus: 'RECORDED',
+        cardRefundId: laFila(guardado, 'OnlineOrderCardRefund').id,
+        refundId: laFila(guardado, 'Payment').id,
+        replay: false,
+        message: `Devolución registrada: $40.00 a la tarjeta del cliente. ${SE_AJUSTA}`,
+      }),
+      alRepetir: { replay: true, message: `${YA_PEDIDA}Devolución registrada: $40.00 a la tarjeta del cliente. ${SE_AJUSTA}` },
+    }
+  },
+)
+
+const FALTA_CONFIRMAR =
+  'El reembolso a la tarjeta ya está pedido y falta que se confirme que salió. No se lo des por otro lado: le puede llegar dos veces. La venta se ajusta cuando se confirme; si no sale, se avisa al negocio.'
+
+ensena(
+  'refund_payment_link_to_card',
+  'todo, y el banco todavía no la confirma',
+  ['venueId', 'paymentId', 'amount', 'reason=cancelled_order'],
+  async () => {
+    stripe.siguiente = 'PENDING'
+    const l = await pagadoPorAna(10_000)
+    return {
+      c: mundo.c,
+      interno: interno(),
+      conocidos: [mundo.m.venueId, mundo.m.owner],
+      mandado: mandadoAStripe(l, 10_000),
+      pedir: { venueId: mundo.m.venueId, paymentId: l.paymentId, amount: 100, reason: 'cancelled_order' },
+      mensaje: [
+        {
+          dice: `Se devuelven $100.00 de la cuenta ${l.folio} de Ana Prueba a la tarjeta con que se pagó, terminación 4242.`,
+          guarda: aLaTarjeta({ paymentId: l.paymentId }, 'PENDING', 10_000),
+        },
+        { dice: 'Es todo lo que quedaba por devolver de ese pago.', regla: 'es el pago completo: $100.00' },
+        { dice: COMISION, regla: SIN_COMISION_DE_STRIPE },
+        { dice: BAJA, regla: 'pasa cuando el banco la confirma; aquí todavía no, y al terminar se dice' },
+      ],
+      datos: {
+        devolucionesVistas: [],
+        idempotencyKey: expect.any(String),
+        preview: { pago: l.paymentId, devolver: 100, quedan: 100, tarjeta: '4242', motivo: 'CANCELLED_ORDER', nota: null },
+      },
+      contesta: guardado => ({
+        ok: true,
+        status: 'PENDING',
+        cardRefundStatus: 'PENDING',
+        cardRefundId: laFila(guardado, 'OnlineOrderCardRefund').id,
+        refundId: null,
+        replay: false,
+        message: FALTA_CONFIRMAR,
+      }),
+      alRepetir: { replay: true, message: `${YA_PEDIDA}${FALTA_CONFIRMAR}` },
+    }
+  },
+)
+
+/** Un pedido en línea de Ana Prueba ya cobrado a su tarjeta. `nadie`: entró solo, sin que alguien lo aceptara. */
+async function pedidoPagado(totalCents: number, { nadie }: { nadie: boolean }) {
+  const { venueId } = mundo.m
+  const l = await pagadoPorAna(totalCents, { type: 'REGULAR' })
+  await prisma.order.update({ where: { id: l.orderId }, data: { source: 'WEB', type: 'PICKUP', status: 'CONFIRMED', completedAt: null } })
+  const { id: onlineOrderId } = await prisma.onlineOrder.create({
+    data: {
+      ...{ venueId, orderId: l.orderId, trackingToken: cuid(), paymentMode: 'CARD_ONLINE', requiresAcceptance: !nadie, status: 'ACCEPTED' },
+      ...{ acceptedAt: new Date(), acceptDeadlineAt: new Date() },
+    },
+  })
+  const { id: chargeId } = await prisma.onlineOrderCharge.create({
+    data: {
+      ...{ venueId, onlineOrderId, ecommerceMerchantId: canalId, idempotencyKey: cuid(), trackingToken: cuid(), requestHash: cuid() },
+      ...{ customerPhone: '+525555000000', request: {}, checkoutExpiresAt: new Date(), platformFeeBps: 100 },
+      ...{ applicationFeeCents: l.feeCents, amount: totalCents / 100, paymentIntentId: l.pi, status: 'CAPTURED' },
+      ...{ capturedAt: new Date(), capturedAmount: totalCents / 100 },
+      merchantSnapshot: { connectAccountId: 'acct_itest_A', sandboxMode: true, providerCode: 'STRIPE_CONNECT' },
+    },
+  })
+  return { ...l, onlineOrderId, chargeId }
+}
+const CON_TARJETA = 'Con tarjeta, el negocio no recupera la comisión de Stripe de este cobro.'
+
+ensena(
+  'online_order_card_refund',
+  'una parte de un pedido que aceptó el negocio, con nota',
+  ['venueId', 'orderId', 'amount', 'reason=RETURNED_GOODS', 'note'],
+  async () => {
+    const l = await pedidoPagado(10_000, { nadie: false })
+    return {
+      c: mundo.c,
+      interno: interno(40),
+      conocidos: [mundo.m.venueId, mundo.m.owner, l.paymentId],
+      mandado: mandadoAStripe(l, 4_000),
+      copia: ['expectedLatestRefundId'],
+      pedir: { venueId: mundo.m.venueId, orderId: l.orderId, amount: 40, reason: 'RETURNED_GOODS', note: 'Llegó frío' },
+      mensaje: [
+        {
+          dice: `Se devuelven $40.00 del pedido ${l.folio} de Ana Prueba a la tarjeta con que se pagó.`,
+          guarda: [devuelto(l, 40), aLaTarjeta({ chargeId: l.chargeId }, 'RECORDED', 4_000)],
+        },
+        { dice: CON_TARJETA, regla: SIN_COMISION_DE_STRIPE },
+        { dice: BAJA, guarda: encargos(l) },
+      ],
+      datos: {
+        expectedLatestRefundId: null,
+        preview: {
+          ...{ pedido: l.folio, cliente: 'Ana Prueba', cobrado: 100, devolver: 40, motivo: 'RETURNED_GOODS', nota: 'Llegó frío' },
+          efecto: `Se devuelven $40.00 a la tarjeta del cliente. ${CON_TARJETA}`,
+        },
+      },
+      contesta: guardado => ({
+        ok: true,
+        status: 'RECORDED',
+        cardRefundStatus: 'RECORDED',
+        cardRefundId: laFila(guardado, 'OnlineOrderCardRefund').id,
+        refundId: laFila(guardado, 'Payment').id,
+        replay: false,
+        message: `Devolución registrada: $40.00 a la tarjeta del cliente. ${SE_AJUSTA}`,
+      }),
+      alRepetir: { replay: true, message: `${YA_PEDIDA}Devolución registrada: $40.00 a la tarjeta del cliente. ${SE_AJUSTA}` },
+    }
+  },
+)
+
+ensena(
+  'online_order_card_refund',
+  'uno que entró solo: completo, y se cierra',
+  ['venueId', 'orderId', 'amount', 'reason=CANCELLED_ORDER'],
+  async () => {
+    const l = await pedidoPagado(10_000, { nadie: true })
+    const cierra = 'También lo cierra como «Devuelto»: ya no se entrega ni se prepara.'
+    const quedo = `Devolución registrada: $100.00 a la tarjeta del cliente. ${SE_AJUSTA} El pedido quedó como «Devuelto»: ya no se entrega.`
+    return {
+      c: mundo.c,
+      interno: interno(100),
+      conocidos: [mundo.m.venueId, mundo.m.owner, l.paymentId],
+      mandado: mandadoAStripe(l, 10_000),
+      copia: ['expectedLatestRefundId', 'expectedClosesAsRefunded'],
+      pedir: { venueId: mundo.m.venueId, orderId: l.orderId, amount: 100, reason: 'CANCELLED_ORDER' },
+      mensaje: [
+        {
+          dice: `Se devuelven $100.00 del pedido ${l.folio} de Ana Prueba a la tarjeta con que se pagó.`,
+          guarda: [devuelto(l, 100), aLaTarjeta({ chargeId: l.chargeId }, 'RECORDED', 10_000)],
+        },
+        {
+          dice: cierra,
+          guarda: { tabla: 'OnlineOrder', es: { id: l.onlineOrderId }, de: { status: 'ACCEPTED' }, a: { status: 'COMPLETED' } },
+        },
+        { dice: CON_TARJETA, regla: SIN_COMISION_DE_STRIPE },
+        { dice: BAJA, guarda: encargos(l) },
+      ],
+      datos: {
+        expectedLatestRefundId: null,
+        expectedClosesAsRefunded: true,
+        preview: {
+          ...{ pedido: l.folio, cliente: 'Ana Prueba', cobrado: 100, devolver: 100, total: 100, motivo: 'CANCELLED_ORDER', nota: null },
+          efecto: `Se devuelven $100.00 a la tarjeta del cliente. ${cierra} ${CON_TARJETA}`,
+        },
+      },
+      contesta: guardado => ({
+        ok: true,
+        status: 'RECORDED',
+        cardRefundStatus: 'RECORDED',
+        cardRefundId: laFila(guardado, 'OnlineOrderCardRefund').id,
+        refundId: laFila(guardado, 'Payment').id,
+        replay: false,
+        message: quedo,
+      }),
+      alRepetir: { replay: true, message: `${YA_PEDIDA}${quedo}` },
+    }
+  },
+)
+
+const enLaTerminal = async (excepcion: string, porque: string): Promise<Caso & { c: typeof mundo.c }> => {
+  const l = await pagadoPorAna(10_000, { source: 'TPV', tipAmount: 10, processor: 'blumon', ecommerceMerchantId: null })
+  return {
+    c: mundo.c,
+    conocidos: ['$110.00'],
+    mandado: {
+      leer: () =>
+        mandados.map(({ paymentId, terminalId, maxRefundableCents, reason }) => ({ paymentId, terminalId, maxRefundableCents, reason })),
+      es: [{ paymentId: l.paymentId, terminalId: SERIE, maxRefundableCents: 11_000, reason: 'Salió roto' }],
+    },
+    pedir: {
+      ...{ venueId: mundo.m.venueId, paymentId: l.paymentId, terminalId: SERIE },
+      ...{ reason: 'Salió roto', storeCreditOnlyException: excepcion },
+    },
+    mensaje: [
+      {
+        dice: `Esto ABRIRÁ en la terminal Caja 1 la devolución de la cuenta ${l.folio} de Ana Prueba, de hasta $110.00.`,
+        regla: 'se le manda a la terminal: aquí no se guarda nada',
+      },
+      {
+        dice: 'Todavía no se devuelve nada: el dinero sale cuando alguien lo confirma ahí, con la tarjeta del cliente.',
+        sigueIgual: { tabla: 'Order', es: { id: l.orderId, paymentStatus: 'PAID' } },
+      },
+      {
+        dice: `Sale a la tarjeta y no como saldo a favor porque ${porque}.`,
+        regla: 'es la excepción que se eligió: el servicio la vuelve a exigir al mandarla',
+      },
+      { dice: BAJA, regla: 'pasa cuando alguien la confirma en la terminal' },
+    ],
+    datos: {
+      preview: {
+        ...{ paymentId: l.paymentId, terminalId: SERIE, maxRefundable: 110, reason: 'Salió roto', excepcionSoloSaldo: excepcion },
+      },
+    },
+    contesta: () => ({
+      ok: true,
+      status: 'opened',
+      requestId: mandados[0].requestId,
+      message:
+        'La terminal Caja 1 ya tiene abierta la devolución. Falta que alguien la confirme ahí: hasta entonces no se ha devuelto nada.',
+    }),
+  }
+}
+ensena(
+  'refund_card_on_terminal',
+  'un producto defectuoso',
+  ['venueId', 'paymentId', 'terminalId', 'reason', 'storeCreditOnlyException=DEFECTIVE'],
+  () => enLaTerminal('DEFECTIVE', 'el producto salió defectuoso'),
+)
+ensena(
+  'refund_card_on_terminal',
+  'un cobro por error',
+  ['venueId', 'paymentId', 'terminalId', 'reason', 'storeCreditOnlyException=ACCIDENTAL_CHARGE'],
+  () => enLaTerminal('ACCIDENTAL_CHARGE', 'fue un cobro por error'),
+)
+ensena(
+  'refund_card_on_terminal',
+  'un cobro fraudulento',
+  ['venueId', 'paymentId', 'terminalId', 'reason', 'storeCreditOnlyException=FRAUDULENT_CHARGE'],
+  () => enLaTerminal('FRAUDULENT_CHARGE', 'fue un cobro fraudulento'),
+)
+ensena(
+  'refund_card_on_terminal',
+  'una cuenta cancelada',
+  ['venueId', 'paymentId', 'terminalId', 'reason', 'storeCreditOnlyException=CANCELLED_ORDER'],
+  () => enLaTerminal('CANCELLED_ORDER', 'la cuenta se canceló'),
+)

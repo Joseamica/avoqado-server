@@ -13,6 +13,7 @@ import { text } from '../respond'
 import { auditMcpWrite, mcpProvenance } from '../audit'
 import { CONFIRMATION_TTL, issueConfirmation, validConfirmation } from '../confirmation'
 import { requireWriteScopeAlways } from '../requireWriteScopeAlways'
+import { BAJA_CON_LA_DEVOLUCION, comoTerminoEnLaTarjeta } from './payments'
 import { planGateMessage } from '../planGate'
 import { getInboxOrder, listInbox, listPagadosEnEspera, type InboxOrder } from '@/services/online-ordering/inbox.service'
 import { formatoPesos } from '@/services/giftCards/giftCardLimits'
@@ -32,6 +33,7 @@ import {
   refundCardOnlineOrder,
   resolveReversedCardRefund,
   revisarStripeAntesDeOtroMedio,
+  type CardRefundResult,
 } from '@/services/online-ordering/card/refund.service'
 import { getOnlineMenuSummary, listOnlineMenuProducts } from '@/services/online-ordering/menuAdmin.service'
 import { setOnlineAvailability } from '@/services/online-ordering/menuAvailability.service'
@@ -1110,6 +1112,15 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
         // Lo visto lo fija el servidor al hacer la vista previa y queda atado a la firma: confirmar no puede renovarlo. El efecto,
         // también: si al confirmar ya no es cierto (se entregó en medio), el servicio contesta 409 bajo el candado.
         const vista = filas[0]?.id ?? null
+        const loDemas = [
+          // Repetir una parcial la devuelve otra vez: que se vea que ya hubo una (hz:39ee10e9:D4).
+          cobrado.gt(queda) && `OJO: de este pedido ya se devolvieron o van en camino $${cobrado.minus(queda).toFixed(2)}.`,
+          cierra && `También lo cierra como «Devuelto»${QUE_CIERRA[efecto!] ?? ''}: ya no se entrega ni se prepara.`,
+          credito && QUE_PASA_CON_EL_CREDITO[credito],
+          'Con tarjeta, el negocio no recupera la comisión de Stripe de este cobro.',
+        ]
+          .filter(Boolean)
+          .join(' ')
         return text({
           ok: false,
           requiresConfirmation: true,
@@ -1123,13 +1134,7 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
             ...(total != null ? { total } : {}),
             motivo: reason,
             nota,
-            efecto:
-              `Se devuelven $${monto.toFixed(2)} a la tarjeta del cliente.` +
-              // Repetir una parcial la devuelve otra vez: que se vea que ya hubo una (hz:39ee10e9:D4).
-              (cobrado.gt(queda) ? ` OJO: de este pedido ya se devolvieron o van en camino $${cobrado.minus(queda).toFixed(2)}.` : '') +
-              (cierra ? ` También lo cierra como «Devuelto»${QUE_CIERRA[efecto!] ?? ''}: ya no se entrega ni se prepara.` : '') +
-              (credito ? ` ${QUE_PASA_CON_EL_CREDITO[credito]}` : '') +
-              ' Con tarjeta, el negocio no recupera la comisión de Stripe de este cobro.',
+            efecto: `Se devuelven $${monto.toFixed(2)} a la tarjeta del cliente. ${loDemas}`,
           },
           confirmationToken: issueConfirmation(scope, 'online_order_card_refund', {
             ...datos,
@@ -1137,12 +1142,23 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
             ...(cierra ? { cierraComoDevuelto: true } : {}),
             efecto,
           }),
+          message: `Se devuelven ${formatoPesos(monto)} del pedido ${order.orderNumber}${order.customerName ? ` de ${order.customerName}` : ''} a la tarjeta con que se pagó. ${loDemas} ${BAJA_CON_LA_DEVOLUCION}`,
           mensaje: `Confírmalo con la persona y vuelve a llamar con los mismos datos, confirm:true, el confirmationToken y expectedLatestRefundId${cierra ? ' y expectedClosesAsRefunded' : ''}.`,
         })
       }
 
       const vista = expectedLatestRefundId ?? null
       const cierra = expectedClosesAsRefunded === true
+      const comoTermino = async (r: CardRefundResult) => {
+        const dicho = await comoTerminoEnLaTarjeta(venueId, r)
+        if (!cierra || r.status !== 'RECORDED') return dicho
+        try {
+          const pedido = await prisma.onlineOrder.findFirstOrThrow({ where: { venueId, orderId }, select: { refundedAt: true } })
+          return `${dicho} ${pedido.refundedAt ? 'El pedido quedó como «Devuelto»: ya no se entrega.' : 'El pedido todavía no queda como «Devuelto»: se cierra solo. Mientras, no lo entregues.'}`
+        } catch {
+          return dicho // El dinero ya se movió: no poder leer el pedido no lo vuelve un error.
+        }
+      }
       // La llave sale de la confirmación: repetir ESTA confirmación es la misma devolución; una vista previa nueva, otra.
       const idempotencyKey = `mcp_${createHash('sha256')
         .update(confirmationToken ?? '')
@@ -1166,7 +1182,10 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
           where: { venueId, key: idempotencyKey, charge: { onlineOrder: { orderId } } },
           select: { id: true },
         })
-        if (pedida && efectoFirmado(true) !== undefined) return text({ ok: true, ...(await comoVaLaDevolucion(pedida.id, true)) })
+        if (pedida && efectoFirmado(true) !== undefined) {
+          const r = await comoVaLaDevolucion(pedida.id, true)
+          return text({ ok: r.status !== 'FAILED', ...r, message: await comoTermino(r) })
+        }
         return text({
           ok: false,
           error: `La vista previa venció (dura ${CONFIRMATION_TTL / 60} minutos) o estos datos no son los que se vieron (pedido, monto, motivo, nota, expectedLatestRefundId o expectedClosesAsRefunded). Pide una vista previa nueva y confírmala tal cual.`,
@@ -1195,7 +1214,7 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
           venueId,
           data: { orderId, amount: monto.toFixed(2), reason, note: nota, status: r.status, replay: r.replay, cierraComoDevuelto: cierra },
         })
-        return text({ ok: true, ...r })
+        return text({ ok: r.status !== 'FAILED', ...r, message: await comoTermino(r) })
       } catch (err) {
         if (!(err instanceof AppError)) throw err
         return text({

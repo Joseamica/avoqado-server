@@ -55,6 +55,8 @@ export interface Caso {
   llegaDespues?: string[]
   /** La que prepara y otra confirma (`preview_x` → `confirm_x`): con qué se confirma, y dónde deja lo preparado (no es lo que se autoriza). */
   loConfirma?: { herramienta: string; con: (vista: any) => Record<string, unknown>; borrador: string[] }
+  /** La que trae su propio token en vez del que pone el catálogo: qué se copia de la vista previa a la confirmación, además de lo pedido. */
+  copia?: string[]
 }
 type Conexion = Awaited<ReturnType<typeof conectarPorElCatalogo>>
 
@@ -172,10 +174,18 @@ const confirmar = (c: Conexion, herramienta: string, vista: any, otra?: Caso['lo
     : c.call(herramienta, { ...vista.confirmationArguments, confirm: true, confirmationToken: vista.confirmationToken })
 
 /** Pide la vista previa y comprueba que pedirla no guardó nada. */
-async function pedirVista(c: Conexion, herramienta: string, pedir: Record<string, unknown>, otra?: Caso['loConfirma']) {
+async function pedirVista(
+  c: Conexion,
+  herramienta: string,
+  { pedir, loConfirma: otra, copia }: Pick<Caso, 'pedir' | 'loConfirma' | 'copia'>,
+) {
   const antes = await fotoDeLaBase()
   const vista = await c.call(herramienta, pedir)
   exigir((otra ? vista.canConfirm : vista.requiresConfirmation) === true, `No pidió confirmar: ${JSON.stringify(vista)}`)
+  if (copia) {
+    exigir(!vista.confirmationArguments, 'El catálogo ya dice con qué se confirma: quita `copia`')
+    vista.confirmationArguments = { ...pedir, ...Object.fromEntries(copia.map(k => [k, vista[k]])) }
+  }
   // Todo lo que pide la que confirma: así la guardia la da por probada junto con la que prepara.
   if (otra) expect(Object.keys({ ...otra.con(vista), confirm: true }).sort()).toEqual(Object.keys(c.esquema(otra.herramienta)).sort())
   const escribio = cambiosDe(antes, await fotoQuieta(), otra?.borrador)
@@ -185,7 +195,7 @@ async function pedirVista(c: Conexion, herramienta: string, pedir: Record<string
 
 export async function comprobarQueEnsena(c: Conexion, herramienta: string, caso: Caso): Promise<void> {
   const borrador = caso.loConfirma?.borrador
-  const vista = await pedirVista(c, herramienta, caso.pedir, caso.loConfirma)
+  const vista = await pedirVista(c, herramienta, caso)
   const { message, mensaje, ...datos } = Object.fromEntries(Object.entries(vista).filter(([k]) => !PROTOCOLO.has(k)))
   expect(message ?? mensaje).toBe(caso.mensaje.map(p => p.dice).join(' '))
   expect(datos).toEqual(caso.datos ?? {})
@@ -310,7 +320,10 @@ export async function comprobarQueEnsena(c: Conexion, herramienta: string, caso:
 
   // 3. Repetir la misma confirmación (se perdió la respuesta) no guarda ni manda nada otra vez, y no contesta «ya cambió».
   const repetida = await confirmar(c, herramienta, vista, caso.loConfirma)
-  const otraVez = cambiosDe(despues, await fotoQuieta())
+  // Repetir vuelve a preguntarle a Stripe cómo va: sólo se mueve la hora de la siguiente pregunta.
+  const otraVez = cambiosDe(despues, await fotoQuieta()).filter(
+    x => !x.antes || !x.despues || Object.keys(x.despues).some(k => k !== 'updatedAt' && k !== 'nextCheckAt'),
+  )
   exigir(!otraVez.length, `Repetir la confirmación volvió a guardar:\n${enCorto(otraVez)}`)
   exigir(!repetida.stale && !repetida.needsInput, `Repetir la confirmación contestó: ${JSON.stringify(repetida)}`)
   // Y contesta lo que ya se hizo: un error distinto también dejaría la base igual.
@@ -328,7 +341,7 @@ export async function comprobarQueSeDetiene(
   herramienta: string,
   { pedir, entretanto }: { pedir: Record<string, unknown>; entretanto: () => Promise<unknown> },
 ): Promise<void> {
-  const vista = await pedirVista(c, herramienta, pedir)
+  const vista = await pedirVista(c, herramienta, { pedir })
   await entretanto()
   const antes = await fotoQuieta()
   expect(await confirmar(c, herramienta, vista)).toMatchObject({ ok: false, stale: true })

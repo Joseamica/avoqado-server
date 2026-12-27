@@ -31,7 +31,7 @@ import {
 } from '@/services/device-capabilities.service'
 import { parseStoredDeviceDiagnostics } from '@/services/mobile/deviceDiagnostics'
 import { creditoAlDevolverEnCaja } from '@/services/online-ordering/salida/enEspera'
-import { QUE_PASA_CON_EL_CREDITO } from './payments'
+import { BAJA_CON_LA_DEVOLUCION, CUENTA_CON_DUENA, laCuenta, QUE_PASA_CON_EL_CREDITO } from './payments'
 import { formatoPesos } from '@/services/giftCards/giftCardLimits'
 import { formasGuardadasDeLaSerie, normalizeTerminalSerialNumber } from '@/utils/terminalSerial'
 import { cayoEnOtro, siSeRepite } from '../loQueSeVio'
@@ -126,6 +126,14 @@ const YA_SE_SABE: Record<ReturnType<typeof desenlaceCanonico>['outcome'], string
 
 const PREGUNTA_SI_SE_REVISO =
   'Muéstrale este mensaje a la persona y pregúntale si de verdad alguien revisó la pantalla de la terminal; sin eso, no confirmes.'
+
+/** La excepción de «Sólo saldo a favor», como la lee la persona. */
+const POR_QUE_SALE_A_LA_TARJETA = {
+  DEFECTIVE: 'el producto salió defectuoso',
+  ACCIDENTAL_CHARGE: 'fue un cobro por error',
+  FRAUDULENT_CHARGE: 'fue un cobro fraudulento',
+  CANCELLED_ORDER: 'la cuenta se canceló',
+} as const
 
 export function registerTerminalTools(server: McpServer, scope: McpScope) {
   const guard = createGuard(scope)
@@ -1102,6 +1110,7 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
           amount: true,
           tipAmount: true,
           processorData: true,
+          order: { select: CUENTA_CON_DUENA },
         },
       })
       if (!payment) return text({ ok: false, error: 'No encontré ese cobro en tus locales.' })
@@ -1158,6 +1167,7 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
         },
         select: {
           id: true,
+          name: true,
           serialNumber: true,
           type: true,
           customerDisplayPresent: true,
@@ -1179,6 +1189,7 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
         throw error
       }
 
+      const laTerminal = targetDevice.name || targetDevice.serialNumber || terminalId
       if (!confirm) {
         const credito = await creditoAlDevolverEnCaja(prisma, { venueId, paymentId })
         siSeRepite()
@@ -1192,11 +1203,16 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
             reason: reason ?? null,
             excepcionSoloSaldo: storeCreditOnlyException ?? null,
           },
-          message: `Esto ABRIRÁ en la terminal ${terminalId} la devolución de hasta $${target.remainingRefundableCents / 100}.${
-            storeCreditOnlyException
-              ? ` Se invoca la excepción ${storeCreditOnlyException} de «Sólo saldo a favor»: la devolución sale a la tarjeta y no como saldo a favor.`
-              : ''
-          }${credito ? ` ${QUE_PASA_CON_EL_CREDITO[credito]}` : ''} Nadie devuelve nada hasta que una persona lo confirme en el aparato. Vuelve a llamar con confirm:true para mandarlo.`,
+          message: [
+            `Esto ABRIRÁ en la terminal ${laTerminal} la devolución de ${laCuenta(guard, venueId, payment.order)}, de hasta ${formatoPesos(target.remainingRefundableCents / 100)}.`,
+            'Todavía no se devuelve nada: el dinero sale cuando alguien lo confirma ahí, con la tarjeta del cliente.',
+            storeCreditOnlyException &&
+              `Sale a la tarjeta y no como saldo a favor porque ${POR_QUE_SALE_A_LA_TARJETA[storeCreditOnlyException]}.`,
+            BAJA_CON_LA_DEVOLUCION,
+            credito && QUE_PASA_CON_EL_CREDITO[credito],
+          ]
+            .filter(Boolean)
+            .join(' '),
         })
       }
 
@@ -1216,8 +1232,8 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
           error: result.errorMessage,
           message:
             result.status === 'opened'
-              ? `Listo: la terminal ${terminalId} tiene abierta la devolución. Falta que alguien la confirme ahí — hasta entonces NO se ha devuelto nada.`
-              : `No se pudo abrir la devolución en la terminal ${terminalId}.`,
+              ? `La terminal ${laTerminal} ya tiene abierta la devolución. Falta que alguien la confirme ahí: hasta entonces no se ha devuelto nada.`
+              : `No se confirmó que la devolución se abriera en la terminal ${laTerminal}. Míralo en el aparato antes de pedirla otra vez.`,
         })
       } catch (error) {
         // A2 del cierre (r1): el rechazo de negocio (la regla de tarjetas de regalo) llega con su `code`, como en la ruta del POS.

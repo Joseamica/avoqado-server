@@ -33,8 +33,17 @@ const LES_FALTA: Record<string, string[]> = {
   downgrade_venue_to_free: ['UNUSED', 'MISSING_FEATURES', 'TOO_COMPLEX', 'SWITCHED_SERVICE', 'TEMPORARY', 'OTHER'].map(r => `reason=${r}`),
   edit_sale_verification: [],
   emit_global_invoice: [],
+  // Lo pone la vista previa y se confirma en cada caso; `null` es no elegir otro medio.
+  issue_refund: ['devolucionesVistas', 'refundMethod=null'],
   manage_promoter_phone: [],
   mark_serialized_item: [],
+  // Lo que se vio lo pone la vista previa y se confirma en cada caso. El motivo sólo queda anotado: no cambia cuánto ni a dónde.
+  online_order_card_refund: [
+    'expectedLatestRefundId',
+    'expectedClosesAsRefunded=true',
+    'expectedClosesAsRefunded=false',
+    ...['ACCIDENTAL_CHARGE', 'FRAUDULENT_CHARGE', 'OTHER'].map(r => `reason=${r}`),
+  ],
   online_order_respond: [],
   payroll_run: [],
   preview_catalog_import: [],
@@ -42,6 +51,15 @@ const LES_FALTA: Record<string, string[]> = {
   preview_catalog_publication: ['targets[].decisions[].decision=UNDECIDED'],
   record_manual_payment: [],
   record_serialized_sale: [],
+  refund_card_on_terminal: [],
+  // Lo pone la vista previa y se confirma en cada caso.
+  refund_order_items: ['devolucionesVistas', 'parts[].paymentId', 'parts[].saleCents', 'parts[].tipCents'],
+  // Igual, y el motivo sólo queda anotado.
+  refund_payment_link_to_card: [
+    'devolucionesVistas',
+    'idempotencyKey',
+    ...['accidental_charge', 'fraudulent_charge', 'other'].map(r => `reason=${r}`),
+  ],
   release_terminal_payment: [],
   reopen_sale_verification: [],
   set_launch_campaign_featured: [],
