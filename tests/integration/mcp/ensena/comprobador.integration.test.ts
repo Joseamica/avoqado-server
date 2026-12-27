@@ -239,6 +239,24 @@ describe('cae con lo que contesta al terminar', () => {
       await otraVez()
     }
   })
+  it('una cortesía es 100 %, no $100; y lo que alguien escribió entre «» no se revisa como importe', async () => {
+    const cortesia = await prisma.discount.create({ data: { venueId: m.venueId, name: 'Martes', type: 'PERCENTAGE', value: 50 } })
+    const con = (importe: string) => {
+      vista = () => ({ message: `La cortesía «Antes $0.00» llega a ${importe}.` })
+      aplicar = async () => {
+        await prisma.discount.update({ where: { id: cortesia.id }, data: { type: 'COMP', value: 100, maxDiscountAmount: 50 } })
+      }
+      const a = { type: 'COMP', value: 100, maxDiscountAmount: 50 }
+      const de = { type: 'PERCENTAGE', value: 50, maxDiscountAmount: null }
+      return comprobar({
+        mensaje: [{ dice: `La cortesía «Antes $0.00» llega a ${importe}.`, guarda: { tabla: 'Discount', es: { id: cortesia.id }, de, a } }],
+      })
+    }
+    await expect(con('$100.00')).rejects.toThrow('$100.00 no es de nada')
+    await prisma.discount.update({ where: { id: cortesia.id }, data: { type: 'PERCENTAGE', value: 50, maxDiscountAmount: null } })
+    await con('$50.00')
+    await prisma.discount.delete({ where: { id: cortesia.id } })
+  })
 })
 
 it('espera lo que se escribe tarde, y también lo revisa', async () => {
