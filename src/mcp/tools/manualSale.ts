@@ -233,7 +233,7 @@ export function registerManualSaleTools(server: McpServer, scope: McpScope) {
 
       const result = await createOneManualSale(scope.activeOrg, scope.staffId, row, {
         requireLinkingNumber,
-        fichaVista: deLaTienda?.id ?? sim.item.id,
+        visto: { ficha: deLaTienda?.id ?? sim.item.id, tienda: tienda.venue.id, vendedor: vendedor.staff.id },
       })
       if (!result.ok) return text(porQueNo({ code: result.code, message: result.error }))
 

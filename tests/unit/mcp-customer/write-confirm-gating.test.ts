@@ -132,7 +132,7 @@ describe('downgrade_venue_to_free — confirm-gated (plan/billing)', () => {
     mockVenueFindUnique.mockReset().mockResolvedValue({ conContratosNuevos: false, name: 'Centro', timezone: 'America/Mexico_City' })
     mockEquipo
       .mockReset()
-      .mockResolvedValue({ elegidos: ['sv1'], tope: 2, seQuedan: [persona('sv1', 'Ana')], seVan: [persona('sv2', 'Bea')] })
+      .mockResolvedValue({ elegidos: ['sv1'], tope: 2, seQuedan: [persona('sv1', 'Ana')], seVan: [persona('sv2', 'Bea')], lugares: 0 })
     mockPlan.mockReset().mockResolvedValue({
       hasPlan: true,
       state: 'active',
@@ -174,6 +174,7 @@ describe('downgrade_venue_to_free — confirm-gated (plan/billing)', () => {
       mockVigente.mockReset().mockResolvedValue({ definition: conElNombre('Básico') })
       mockVersiones.mockReset().mockResolvedValue([{ number: 2, definition: conElNombre('Básico') }])
       mockVenueFindUnique.mockResolvedValue({ conContratosNuevos: true })
+      mockEquipo.mockResolvedValue({ elegidos: [], tope: 2, seQuedan: [persona('sv1', 'Ana')], seVan: [persona('sv2', 'Bea')], lugares: 0 })
       mockEstado.mockResolvedValue({ manda: basico, obligacion: cobroDelBasico })
     })
 
@@ -314,7 +315,13 @@ describe('downgrade_venue_to_free — confirm-gated (plan/billing)', () => {
 
   it('confirm:true → schedules the downgrade and audits', async () => {
     const out = parse(await call('downgrade_venue_to_free', { venueId: 'v1', keepStaffVenueIds: ['sv1'], confirm: true }))
-    expect(mockSchedule).toHaveBeenCalledWith('v1', ['sv1'], { reason: undefined, comment: undefined, staffId: 's1' })
+    expect(mockSchedule).toHaveBeenCalledWith('v1', ['sv1'], {
+      reason: undefined,
+      comment: undefined,
+      staffId: 's1',
+      suscripcion: 'sub_1',
+      elegidos: ['sv1'],
+    })
     expect(mockAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: 'PLAN_DOWNGRADE_SCHEDULED' }))
     expect(out.ok).toBe(true)
   })
@@ -327,7 +334,13 @@ describe('downgrade_venue_to_free — confirm-gated (plan/billing)', () => {
       comment: 'Caro',
       confirm: true,
     })
-    expect(mockSchedule).toHaveBeenCalledWith('v1', ['sv1'], { reason: 'TOO_EXPENSIVE', comment: 'Caro', staffId: 's1' })
+    expect(mockSchedule).toHaveBeenCalledWith('v1', ['sv1'], {
+      reason: 'TOO_EXPENSIVE',
+      comment: 'Caro',
+      staffId: 's1',
+      suscripcion: 'sub_1',
+      elegidos: ['sv1'],
+    })
     expect(mockAudit).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ data: expect.objectContaining({ reason: 'TOO_EXPENSIVE', comment: 'Caro' }) }),

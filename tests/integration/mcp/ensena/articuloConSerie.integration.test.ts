@@ -560,6 +560,53 @@ it('🔴 la tienda da de alta la misma serie justo al guardar: no vende una fich
   expect(await prisma.serializedItem.count({ where: { serialNumber: item.serialNumber, status: 'AVAILABLE' } })).toBe(2)
 })
 
+it.each(['el nombre de la tienda ya es de otra', 'el nombre de quien vendió ya es de otra persona'])(
+  '🔴 justo al guardar, %s: no registra la venta donde nadie confirmó',
+  async caso => {
+    await prenderNumero(false)
+    const item = await sim()
+    const { venueId, orgId, ana, bea } = mundo.m
+    // Un nombre que no sea también su dirección web: por ella la seguiría encontrando aunque el nombre ya sea de otra.
+    const { name: deAntes } = await prisma.venue.findUniqueOrThrow({ where: { id: venueId } })
+    const tienda = await prisma.venue.update({ where: { id: venueId }, data: { name: `Tienda QA ${Date.now()}` } })
+    const otra = await prisma.venue.create({ data: { name: 'Otra tienda QA', slug: `otra-${Date.now()}`, organizationId: orgId } })
+    const v = await mundo.c.call('record_serialized_sale', {
+      iccid: item.serialNumber,
+      promoterName: await nombreDe(bea),
+      storeName: tienda.name,
+      saleDate: '2026-07-05',
+      saleType: 'Línea nueva',
+      paymentForm: 'Efectivo',
+      amount: 10,
+    })
+    expect(v.requiresConfirmation).toBe(true)
+    const ventas = () => prisma.order.count({ where: { venue: { organizationId: orgId }, type: 'MANUAL_ENTRY' } })
+    const antes = await ventas()
+    const intercambiar = async (db: Pick<typeof prisma, 'venue' | 'staff'>, deVuelta = false) => {
+      if (caso.includes('tienda')) {
+        await db.venue.update({ where: { id: venueId }, data: { name: deVuelta ? tienda.name : 'Tienda que cambió de nombre' } })
+        await db.venue.update({ where: { id: otra.id }, data: { name: deVuelta ? 'Otra tienda QA' : tienda.name } })
+      } else {
+        await db.staff.update({ where: { id: bea }, data: { firstName: deVuelta ? 'bea' : 'ana' } })
+        await db.staff.update({ where: { id: ana }, data: { firstName: deVuelta ? 'ana' : 'bea' } })
+      }
+    }
+    try {
+      const contesta = await confirmarMientras(mundo.c, 'record_serialized_sale', v, async tx => {
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${llaveDeLaSim(orgId, item.serialNumber)}, 0))::text`
+        await intercambiar(tx as never)
+      })
+      expect(contesta).toMatchObject({ ok: false, stale: true, needsInput: true })
+      expect(await ventas()).toBe(antes)
+      expect((await prisma.serializedItem.findUniqueOrThrow({ where: { id: item.id } })).status).toBe('AVAILABLE')
+    } finally {
+      await intercambiar(prisma, true)
+      await prisma.venue.delete({ where: { id: otra.id } })
+      await prisma.venue.update({ where: { id: venueId }, data: { name: deAntes } })
+    }
+  },
+)
+
 it('falta el número que tu organización exige, o la fecha no existe: lo dice en vez de pedir el sí', async () => {
   await prenderNumero(true)
   const item = await sim()
