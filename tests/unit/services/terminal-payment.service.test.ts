@@ -855,8 +855,13 @@ describe('TerminalPaymentService — durable per-terminal lock (Slice 1)', () =>
       createdAt: new Date(),
       updatedAt: new Date(),
     })
-    ;(prisma as any).digitalReceipt.findFirst.mockResolvedValueOnce({ accessKey: 'ticket-1' })
-    const status = await terminalPaymentService.getPaymentStatus('REQ-A', 'venue-1')
+    // El ticket se escribe justo después del cobro: si la caja pregunta en ese instante, se espera un momento y se vuelve a leer.
+    ;(prisma as any).digitalReceipt.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ accessKey: 'ticket-1' })
+    jest.useFakeTimers()
+    const consulta = terminalPaymentService.getPaymentStatus('REQ-A', 'venue-1')
+    await jest.advanceTimersByTimeAsync(1000)
+    jest.useRealTimers()
+    const status = await consulta
     expect(status?.receiptAccessKey).toBe('ticket-1') // hz:736a17d8:D1: si se perdió la respuesta del cobro, la caja recupera su ticket
     expect(status?.amount).toBe(350) // cents → pesos
     expect(status?.tip).toBe(5)

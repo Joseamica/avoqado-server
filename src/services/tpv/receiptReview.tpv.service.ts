@@ -228,7 +228,7 @@ export async function canSubmitReview(
                 source: true,
                 type: true,
                 createdAt: true,
-                tableId: true,
+                table: { select: { isTabSlot: true } },
                 reservation: { select: { status: true, startsAt: true } },
                 items: { select: { creditPackId: true, giftCardId: true } },
               },
@@ -264,7 +264,8 @@ export async function canSubmitReview(
       origen: order.source,
       tipo: order.type,
       abierta: order.createdAt,
-      enMesa: !!order.tableId,
+      // Una cuenta con nombre («Sin mesa») usa por dentro una ficha: no es una mesa del salón.
+      enMesa: !!order.table && !order.table.isTabSlot,
       metodo: method,
       laCajaSeEncarga: !!solicitud?.posHandlesReview,
       renglones: order.items,
@@ -272,7 +273,11 @@ export async function canSubmitReview(
     })
     // Las preguntas del dueño son de Pro (founder, 25-dic-2026). Al bajar a Gratis se conservan guardadas y dejan de salir.
     const question = reviewsEnabled ? (settings?.reviewQuestion ?? null) : null
-    const extraQuestions = reviewsEnabled && toca === 'TODAS' ? (settings?.reviewExtraQuestions ?? []) : []
+    // La principal se guarda aparte: si el dueño la cambió por una de las otras, no se pregunta dos veces.
+    const extraQuestions =
+      reviewsEnabled && toca === 'TODAS'
+        ? (settings?.reviewExtraQuestions ?? []).filter(otra => otra.toLowerCase() !== question?.toLowerCase())
+        : []
     const datos = {
       venue,
       reviewsEnabled,

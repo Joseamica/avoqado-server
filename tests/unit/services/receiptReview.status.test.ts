@@ -179,9 +179,26 @@ describe('canSubmitReview status extension', () => {
     })
 
     it('en la caja no se pregunta por una mesa; su ticket sí', async () => {
-      ticket({ order: { ...venta, tableId: 't1' } }, 'RESTAURANT')
+      ticket({ order: { ...venta, tableId: 't1', table: { isTabSlot: false } } }, 'RESTAURANT')
       expect((await canSubmitReview('key-1', 'cliente')).canSubmit).toBe(false)
       expect((await canSubmitReview('key-1')).canSubmit).toBe(true)
+    })
+
+    it('una cuenta con nombre («Sin mesa») sí pregunta: por dentro usa una ficha, pero el cliente paga en la caja', async () => {
+      ticket({ order: { ...venta, tableId: 'ficha-1', table: { isTabSlot: true } } }, 'BAR')
+      expect((await canSubmitReview('key-1', 'cliente')).canSubmit).toBe(true)
+    })
+
+    it('la misma pregunta no sale dos veces, aunque el dueño haya guardado la principal después', async () => {
+      ticket()
+      mockedPrisma.venueSettings.findUnique.mockResolvedValue({
+        googleReviewLink: null,
+        reviewQuestion: '¿La Atención?',
+        reviewExtraQuestions: ['¿La atención?', '¿El precio?'],
+      })
+      const r = await canSubmitReview('key-1', 'cliente')
+      expect(r.extraQuestions).toEqual(['¿El precio?'])
+      expect(leerPreguntas(r.asked, 'key-1')).toEqual({ principal: '¿La Atención?', extra: ['¿El precio?'] })
     })
 
     it('sin Pro, las guardadas no salen', async () => {

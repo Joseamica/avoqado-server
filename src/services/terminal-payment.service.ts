@@ -4061,9 +4061,13 @@ class TerminalPaymentService {
     const estado = proyectarEstado(row)
     if (!estado.paymentId) return estado
     // Un ticket que no se puede leer nunca esconde el desenlace del cobro.
-    const ticket = await prisma.digitalReceipt
-      .findFirst({ where: { paymentId: estado.paymentId, payment: { venueId } }, orderBy: { createdAt: 'asc' }, select: { accessKey: true } })
-      .catch(() => null)
+    const leerTicket = () =>
+      prisma.digitalReceipt
+        .findFirst({ where: { paymentId: estado.paymentId!, payment: { venueId } }, orderBy: { createdAt: 'asc' }, select: { accessKey: true } })
+        .catch(() => null)
+    // El ticket se escribe justo después de confirmar el cobro, y la caja deja de preguntar en cuanto lo ve cobrado: si todavía no está,
+    // se lee otra vez en un segundo. ponytail: una sola vez; un cobro sin ticket sólo tarda ese segundo de más.
+    const ticket = (await leerTicket()) ?? (await new Promise(listo => setTimeout(listo, 1000)).then(leerTicket))
     return { ...estado, receiptAccessKey: ticket?.accessKey ?? null }
   }
 
