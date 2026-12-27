@@ -108,6 +108,24 @@ function huella(payload: unknown): string {
  * Sin `menuConRevision` todo es como siempre: el 2xx sella la huella.
  */
 export async function syncChannelMenu(link: DeliveryChannelLink, opts: { force?: boolean } = {}): Promise<MenuSyncResult> {
+  // 🔴 UN envío a la vez por canal (Codex r4): la pasada automática y el «mándame tu carta» de Uber se cruzaban, el viejo podía llegar
+  // después del nuevo y allá quedaba la carta vieja con la huella de la nueva. El que espera relee el canal y arma su carta al salir.
+  // Con revisión (Rappi) no hace falta: su pendiente se reserva con la fila bloqueada en la base.
+  // ponytail: fila en memoria, basta con una sola instancia del servidor; con varias, candado por canal en la base.
+  if (hasAdapter(link.provider) && adapterFor(link.provider).menuConRevision) return enviarMenu(link, opts)
+  const mio = (enviosEnFila.get(link.id) ?? Promise.resolve()).then(() => enviarMenu(link, opts))
+  const cola = mio.catch(() => undefined)
+  enviosEnFila.set(link.id, cola)
+  try {
+    return await mio
+  } finally {
+    if (enviosEnFila.get(link.id) === cola) enviosEnFila.delete(link.id)
+  }
+}
+
+const enviosEnFila = new Map<string, Promise<unknown>>()
+
+async function enviarMenu(link: DeliveryChannelLink, opts: { force?: boolean }): Promise<MenuSyncResult> {
   if (!hasAdapter(link.provider)) return { outcome: 'NO_PUBLISHER', linkId: link.id }
 
   const adapter = adapterFor(link.provider)
@@ -117,7 +135,8 @@ export async function syncChannelMenu(link: DeliveryChannelLink, opts: { force?:
   try {
     // 🔴 Codex r2: la copia que trae la pasada puede ser vieja (el dueño guardó su lista, precios u horario después). Se relee
     // la configuración vigente justo antes de armar el menú. Con revisión (Rappi), la reserva bajo candado lo vuelve a
-    // comprobar; sin revisión (Uber), lo que quede de ventana se corrige solo en la siguiente pasada (la huella cambia).
+    // comprobar; sin revisión (Uber), lo que quede de ventana se corrige solo en la siguiente pasada (la huella cambia). También
+    // el permiso y la huella: mientras esperaba su turno, otro envío o una revocación los pudo cambiar.
     link = await conConfigVigente(link)
     // 1. 🔴 Con un menú en revisión no se publica NADA encima, ni con `force`: el veredicto que llegue sería del menú
     // anterior y sellaría el nuevo (o lo tiraría). Es la salida barata: ni snapshot ni red.
@@ -571,12 +590,15 @@ export function revisionDeMenuOf(config: unknown): RevisionDeMenu {
 }
 
 /**
- * El canal con su `config` VIGENTE (Codex r2): la pasada del job lo leyó antes y el dueño pudo cambiar su lista de
+ * El canal con su `config`, permiso y huella VIGENTES (Codex r2 y r4): la pasada del job lo leyó antes y el dueño pudo cambiar su lista de
  * productos, precios u horario. Sin fila (se borró a media pasada) sigue con la copia: lo de abajo no encuentra a quién escribir.
  */
 async function conConfigVigente(link: DeliveryChannelLink): Promise<DeliveryChannelLink> {
-  const fila = await prisma.deliveryChannelLink.findUnique({ where: { id: link.id }, select: { config: true } })
-  return fila ? { ...link, config: fila.config } : link
+  const fila = await prisma.deliveryChannelLink.findUnique({
+    where: { id: link.id },
+    select: { config: true, revocationVersion: true, lastMenuHash: true },
+  })
+  return fila ? { ...link, ...fila } : link
 }
 
 /** Los canales que deben mantenerse sincronizados: activos y con el auto-sync prendido. */

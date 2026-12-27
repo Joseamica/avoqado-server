@@ -484,14 +484,57 @@ describe('Activación por tienda: reclamar antes del HTTP, finalizar por CAS (Ta
     expect(await pasada()).toBe('PUBLISHED')
     expect(menus).toBe(4)
 
-    // Y un envío que empezó ANTES de la revocación y llega DESPUÉS de otro más nuevo: la siguiente pasada lo corrige.
+    // Y una copia del canal leída ANTES de la revocación: relee el permiso y manda la carta de ahora, no se queda en FAILED.
     const viejo = await link(store)
     await deprovisionar(store)
     await conectar()
     expect(await pasada()).toBe('PUBLISHED')
-    expect((await syncChannelMenu(viejo, { force: true })).outcome).toBe('FAILED')
-    expect(await pasada()).toBe('PUBLISHED')
+    expect((await syncChannelMenu(viejo, { force: true })).outcome).toBe('PUBLISHED')
     expect(await pasada()).toBe('UNCHANGED')
+  })
+
+  it('🔴 dos envíos de la misma tienda a la vez, con una revocación en medio: al final allá queda la carta de ahora', async () => {
+    // Codex r4: el viejo (Latte) sale, el dueño cambia a Té y reconecta, y Uber pide la carta. Si el viejo llegaba DESPUÉS del nuevo,
+    // allá quedaba Latte y aquí la huella de Té: «al día» para siempre.
+    const store = nuevaTienda()
+    const categoria = await prisma.menuCategory.create({ data: { venueId: venueA, name: 'Barra', slug: `barra-${sufijo}` } })
+    const base = { venueId: venueA, categoryId: categoria.id, price: 60 }
+    const latte = await prisma.product.create({ data: { ...base, name: 'Latte', sku: `LATTE-${sufijo}` } })
+    let alla = ''
+    let soltarElViejo = () => {}
+    let salioElViejo = () => {}
+    const viejoEnCamino = new Promise<void>(r => (salioElViejo = r))
+    const detenido = new Promise<void>(r => (soltarElViejo = r))
+    let envios = 0
+    jest.spyOn(uberToken, 'getUberAppToken').mockResolvedValue('token-de-prueba')
+    jest.spyOn(uberHttp, 'uberRequest').mockImplementation(async (_deps, o) => {
+      if (/\/menus$/.test(o.path)) {
+        if (++envios === 1) {
+          salioElViejo()
+          await detenido
+        }
+        alla = JSON.stringify(o.body)
+      }
+      return OK
+    })
+    const conectar = async () => expect(outcome(await activar(await activando(venueA, [store])), store)).toBe('ACTIVATED')
+
+    await conectar()
+    const viejo = syncChannelMenu(await link(store))
+    await viejoEnCamino
+    await prisma.product.update({ where: { id: latte.id }, data: { active: false } })
+    await prisma.product.create({ data: { ...base, name: 'Matcha', sku: `MATCHA-${sufijo}` } })
+    await deprovisionar(store)
+    await conectar()
+    const nuevo = syncChannelMenu(await link(store), { force: true })
+    await new Promise(r => setTimeout(r, 300)) // sin la fila, aquí el nuevo ya habría llegado y sellado
+    soltarElViejo()
+    await Promise.all([viejo, nuevo])
+    await syncChannelMenu(await link(store))
+
+    expect(alla).toContain(`MATCHA-${sufijo}`)
+    expect(alla).not.toContain(`LATTE-${sufijo}`)
+    expect((await syncChannelMenu(await link(store))).outcome).toBe('UNCHANGED')
   })
 
   it('revocación registrada POR TIENDA después de reclamar (el webhook no alcanzó a ver el vínculo) ⇒ la finalización la ve (P1-3)', async () => {
