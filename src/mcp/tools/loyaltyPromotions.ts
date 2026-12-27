@@ -184,7 +184,8 @@ export function registerLoyaltyPromotionTools(server: McpServer, scope: McpScope
           ok: false,
           requiresConfirmation: true,
           preview,
-          message: `Voy a crear la promoción «${input.name}»: ${preview}.\n\nConfirma con el operador; luego vuelve a llamar con confirm:true.`,
+          // Al cobrar se mira primero si la venta gana algo por sí sola; si no, la promoción ni se consulta (`stampLedger`, `earnPoints`).
+          message: `Voy a crear la promoción «${input.name}»: ${preview}. Se suma a lo que la venta ya gana: si por sí sola no gana sello o puntos, la promoción tampoco se los da.\n\nConfirma con el operador; luego vuelve a llamar con confirm:true.`,
         })
       }
 

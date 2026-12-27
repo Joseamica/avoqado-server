@@ -578,19 +578,19 @@ export function registerCustomerTools(server: McpServer, scope: McpScope) {
               pideAprobacion
                 ? `${decision === 'APPROVED' ? 'Aprobar le permite' : 'Rechazar le impide'} reservar en línea.`
                 : 'Hoy el negocio no pide aprobación: puede reservar en línea con esta decisión o sin ella.',
-              // El aviso sale después y lee la ficha en ese momento (`customerApprovalOutbox`): si recepción corrige una letra, va al bueno.
-              correo
-                ? `Le llega un correo a la dirección que tenga su ficha al salir (hoy, ${correo}).`
-                : 'Hoy su ficha no tiene correo: no le llega aviso.',
+              // El aviso sale segundos después y lee la ficha en ese momento (`customerApprovalOutbox`): se dice la de hoy, no se promete.
+              correo ? `Le llega un correo; hoy su ficha tiene ${correo}.` : 'Le llegaría un correo, pero hoy su ficha no tiene.',
             ].join(' ')
-        const vaEnElCorreo = decision === 'REJECTED' && correo // la plantilla de aprobación no lleva el motivo
         return text({
           ok: false,
           requiresConfirmation: true,
           preview: { customer: nombre, from: customer.approvalStatus, to: decision, reason: reason ?? null, correo },
           message:
             `Vas a ${etiqueta} a ${nombre}: ${customer.approvalStatus} → ${decision}` +
-            (reason ? `\nMotivo (${vaEnElCorreo ? 'va en el correo' : 'sólo queda guardado, no va en el correo'}): ${reason}` : '') +
+            // La plantilla de aprobación no lleva el motivo; la de rechazo, sí.
+            (reason
+              ? `\nMotivo (${decision === 'REJECTED' ? 'lo verá el cliente' : 'sólo queda guardado, no va en el correo'}): ${reason}`
+              : '') +
             `\n\n${aviso}` +
             '\n\nConfirma con el operador que esto es lo que pidió; luego vuelve a llamar con confirm:true.',
         })

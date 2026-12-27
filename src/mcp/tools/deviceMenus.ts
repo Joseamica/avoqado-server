@@ -125,20 +125,20 @@ export function registerDeviceMenuTools(server: McpServer, scope: McpScope) {
         if (menus.length !== idsMenus.length) return text({ ok: false, error: MENU_NO_DISPONIBLE_MESSAGE, code: 'MENU_NO_DISPONIBLE' })
 
         const fingerprint = operationHash({ terminalIds: idsAparatos, menuIds: idsMenus })
+        const nuevo = lista(menus.map(m => m.name))
+        // La misma cuenta que el resultado: una app vieja lo guarda, pero sigue mostrando todo (Ruling 11), y unos menús sin productos
+        // prendidos no filtran en ninguna. «Todos los menús» sí es inmediato.
+        const { everything, filas } = await previewTerminalMenus(venueId, idsAparatos, menus)
+        const sinEsconder =
+          menus.length > 0 && !filas.some(f => (f.seesAfterUpdate ?? f.sees).products < everything.products)
+            ? ` Con esa elección no se esconde nada: ${filas.length === 1 ? 'ese aparato seguirá' : 'esos aparatos seguirán'} mostrando todo el catálogo.`
+            : ''
         if (!confirm) {
-          const nuevo = lista(menus.map(m => m.name))
-          // La misma cuenta que el resultado: una app vieja lo guarda, pero sigue mostrando todo (Ruling 11), y unos menús sin productos
-          // prendidos no filtran en ninguna. «Todos los menús» sí es inmediato.
-          const { everything, filas } = await previewTerminalMenus(venueId, idsAparatos, menus)
           const de = new Map(filas.map(f => [f.id, f]))
           const viejos = menus.length ? filas.filter(f => f.needsAppUpdate) : []
-          const esconde = filas.some(f => (f.seesAfterUpdate ?? f.sees).products < everything.products)
           const aviso =
-            menus.length && !esconde
-              ? ` Con esa elección no se esconde nada: ${filas.length === 1 ? 'ese aparato seguirá' : 'esos aparatos seguirán'} mostrando todo el catálogo.`
-              : viejos.length
-                ? ` Hasta que se actualice su app, seguirán mostrando todo: ${viejos.map(a => `«${a.name}»`).join(', ')}.`
-                : ''
+            sinEsconder ||
+            (viejos.length ? ` Hasta que se actualice su app, seguirán mostrando todo: ${viejos.map(a => `«${a.name}»`).join(', ')}.` : '')
           return text({
             ok: false,
             requiresConfirmation: true,
@@ -148,7 +148,7 @@ export function registerDeviceMenuTools(server: McpServer, scope: McpScope) {
               device: a.name,
               current: lista(a.menus.map(m => m.menu.name)),
               new: nuevo,
-              needsAppUpdate: menus.length > 0 && !!de.get(a.id)?.needsAppUpdate,
+              needsAppUpdate: de.get(a.id)?.needsAppUpdate,
               sees: de.get(a.id)?.sees,
               seesAfterUpdate: de.get(a.id)?.seesAfterUpdate,
             })),
@@ -195,7 +195,8 @@ export function registerDeviceMenuTools(server: McpServer, scope: McpScope) {
             seesAfterUpdate: fila.seesAfterUpdate,
           })
         }
-        const nuevo = lista(menus.map(m => m.name))
+        if (sinEsconder)
+          return text({ ok: true, updated: saved, message: `Listo: ${saved.length} aparato(s) quedan con «${nuevo}».${sinEsconder}` })
         // Una app que todavía no aplica la elección la guarda, pero sigue mostrando todo (Ruling 11): no se dice «ahora muestran».
         // Volver a «Todos los menús» sí es inmediato: ya mostraba todo.
         const pendientes = idsMenus.length ? saved.filter(f => f.needsAppUpdate) : []

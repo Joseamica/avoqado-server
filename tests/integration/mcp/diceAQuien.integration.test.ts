@@ -1,6 +1,5 @@
 /** hz:3d4be3d8:D2 · Antes del «sí», el asistente dice de quién es, a qué correo sale o qué más cambia; y eso es lo que pasa en la base. */
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
-import { DateTime } from 'luxon'
 import prisma from '@/utils/prismaClient'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { type McpScope, resolveScope } from '@/mcp/scope'
@@ -90,7 +89,7 @@ describe('decide_customer_approval', () => {
     })
   beforeAll(() => pideAprobacion(true))
 
-  it('al aprobar dice el correo de hoy, y el aviso sale al que tenga la ficha en ese momento, como se dijo', async () => {
+  it('al aprobar dice que sale un correo y cuál tiene hoy su ficha', async () => {
     const { id, email } = await clienta({ approvalStatus: 'PENDING' })
     const vista = await c.call('decide_customer_approval', {
       ...deAqui(),
@@ -99,17 +98,16 @@ describe('decide_customer_approval', () => {
       reason: 'Llega 10 min antes',
     })
     expect(vista.message).toContain('Aprobar le permite reservar en línea.')
-    expect(vista.message).toContain(`Le llega un correo a la dirección que tenga su ficha al salir (hoy, ${email}).`)
+    expect(vista.message).toContain(`Le llega un correo; hoy su ficha tiene ${email}.`)
     expect(vista.message).toContain('Motivo (sólo queda guardado, no va en el correo): Llega 10 min antes')
     expect(await confirmar('decide_customer_approval', vista)).toMatchObject({ ok: true })
     const avisos = await prisma.customerApprovalOutbox.findMany({ where: { customerId: id } })
     expect(avisos).toMatchObject([{ event: 'APPROVED_CUSTOMER' }])
     expect(JSON.stringify(avisos[0].payload)).not.toContain('10 min')
 
-    await prisma.customer.update({ where: { id }, data: { email: `${m.key}-corregido@example.test` } }) // recepción corrige una letra
     await expandPendingEvents({ now: new Date() })
     expect(await prisma.customerApprovalDelivery.findMany({ where: { outboxId: avisos[0].id }, select: { recipient: true } })).toEqual([
-      { recipient: `${m.key}-corregido@example.test` },
+      { recipient: email },
     ])
 
     // Pedir lo mismo otra vez: dice que no sale correo, y no deja otro aviso.
@@ -119,12 +117,13 @@ describe('decide_customer_approval', () => {
     expect(await prisma.customerApprovalOutbox.count({ where: { customerId: id } })).toBe(1)
   })
 
-  it('al rechazar, el motivo sí va en el correo; y si el negocio no pide aprobación, no dice que ya no podrá reservar', async () => {
-    const { id } = await clienta({ approvalStatus: 'PENDING', email: `${m.key}-no@example.test` })
+  it('al rechazar, el cliente puede ver el motivo aunque hoy no tenga correo; y si el negocio no pide aprobación, no dice que ya no podrá reservar', async () => {
+    const { id } = await clienta({ approvalStatus: 'PENDING', email: null })
     const pedir = { ...deAqui(), customerId: id, decision: 'REJECTED', reason: 'Cupo lleno' }
     const vieja = await c.call('decide_customer_approval', pedir)
     expect(vieja.message).toContain('Rechazar le impide reservar en línea.')
-    expect(vieja.message).toContain('Motivo (va en el correo): Cupo lleno')
+    expect(vieja.message).toContain('Motivo (lo verá el cliente): Cupo lleno')
+    expect(vieja.message).toContain('hoy su ficha no tiene')
     await pideAprobacion(false)
     expect(await confirmar('decide_customer_approval', vieja)).toMatchObject({ ok: false, stale: true })
     const vista = await c.call('decide_customer_approval', pedir)
@@ -163,17 +162,10 @@ it('set_birthday_automation: al encender enseña el correo guardado; si alguien 
   const apagar = await c.call('set_birthday_automation', { ...deAqui(), activa: false })
   await prisma.birthdayAutomation.update({ where: deAqui(), data: { subject: 'Otro asunto', daysBefore: 2 } })
   expect(await confirmar('set_birthday_automation', apagar)).toMatchObject({ ok: true, encendida: false })
-  expect(apagar.preview.efecto).not.toContain('Al encenderla')
-
-  // Pausada unos días: al volver a encenderla salen de una vez las que quedaron pendientes, y lo dice.
-  const { timezone } = await prisma.venue.findUniqueOrThrow({ where: { id: m.venueId } })
-  const dia = (mas: number) => DateTime.now().setZone(timezone!).plus({ days: mas }).toFormat('yyyy-MM-dd')
-  await prisma.birthdayAutomation.update({ where: deAqui(), data: { lastEvaluatedLocalDate: dia(-9) } })
+  expect(apagar.preview.efecto).toContain('se omite mientras siga en pausa')
   expect((await c.call('set_birthday_automation', pedir)).preview.efecto).toContain(
-    `Al encenderla salen de una vez las de quienes cumplen del ${dia(0)} al ${dia(2)}, si no se les mandó.`,
+    'Si de los últimos días quedó alguna sin mandar, también sale.',
   )
-  await prisma.birthdayAutomation.update({ where: deAqui(), data: { lastEvaluatedLocalDate: dia(-1) } }) // al día: sólo la de hoy
-  expect((await c.call('set_birthday_automation', pedir)).preview.efecto).not.toContain('de una vez')
 })
 
 it('set_delivery_channel_product: dice qué producto; si le cambiaron el nombre, no lo guarda', async () => {
@@ -200,19 +192,15 @@ it('set_delivery_channel_product: dice qué producto; si le cambiaron el nombre,
   expect((await c.call('set_delivery_channel_product', quitar)).aviso).toContain('ya no entrarán solos')
 })
 
-it('set_delivery_channel_product: no deja un canal sólo con productos apagados, y dice si el que se agrega está apagado', async () => {
-  const [prendido, apagado, otroApagado] = [await producto('Torta'), await producto('Sope', false), await producto('Tamal', false)]
-  const uber = await canal('UBER_EATS', { productoIds: [prendido.id, apagado.id] })
-  const poner = (productId: string, vender: boolean) =>
-    c.call('set_delivery_channel_product', { ...deAqui(), productId, linkId: uber.id, vender })
-  // Sin nada prendido el menú no se publica y el cliente seguiría viendo la torta en Uber: se niega, no se dice «listo».
-  const quitar = await confirmar('set_delivery_channel_product', await poner(prendido.id, false))
-  expect(quitar).toMatchObject({ ok: false, error: expect.stringContaining('están apagados') })
-  expect(await configDe(uber.id)).toMatchObject({ productoIds: [prendido.id, apagado.id] })
-  // Quitar uno que ya estaba apagado sí se puede.
-  expect(await confirmar('set_delivery_channel_product', await poner(apagado.id, false))).toMatchObject({ ok: true })
-  expect((await poner(otroApagado.id, true)).aviso).toContain('está apagado: no saldrá en el canal hasta que lo prendas')
-  expect((await poner(prendido.id, true)).aviso).toBeUndefined()
+it('set_delivery_channel_product: dice si el que se agrega, o su categoría, está apagado', async () => {
+  const [prendido, apagado, deCategoriaApagada] = [await producto('Torta'), await producto('Sope', false), await producto('Tamal')]
+  await prisma.menuCategory.update({ where: { id: deCategoriaApagada.categoryId }, data: { active: false } })
+  const uber = await canal('UBER_EATS', { productoIds: [prendido.id] })
+  const poner = async (productId: string) =>
+    (await c.call('set_delivery_channel_product', { ...deAqui(), productId, linkId: uber.id, vender: true })).aviso
+  expect(await poner(apagado.id)).toContain('no saldrá en el canal hasta que la prendas')
+  expect(await poner(deCategoriaApagada.id)).toContain('«Tamal» o su categoría está apagada')
+  expect(await poner(prendido.id)).toBeUndefined()
 })
 
 it('create_loyalty_promotion: dice los productos por su nombre', async () => {
@@ -226,6 +214,7 @@ it('create_loyalty_promotion: dice los productos por su nombre', async () => {
   )
   const vista = await c.call('create_loyalty_promotion', { ...promo, productIds: [a.id, b.id] })
   expect(vista.preview).toContain('alguno de estos 2 productos: «Americano» y «Latte», da')
+  expect(vista.message).toContain('si por sí sola no gana sello o puntos, la promoción tampoco se los da')
   expect(await confirmar('create_loyalty_promotion', vista)).toMatchObject({ ok: true })
   expect((await prisma.loyaltyPromotion.findFirstOrThrow({ where: deAqui() })).productIds.sort()).toEqual([a.id, b.id].sort())
 
@@ -250,6 +239,10 @@ it('set_device_menus: dice antes qué aparatos seguirán mostrando todo, y son l
   const guardado = await confirmar('set_device_menus', vista)
   expect(faltan(guardado.updated)).toEqual([vieja.id])
   expect(ven(vista.preview)).toEqual(ven(guardado.updated))
+  expect(guardado.message).toContain('Con esa elección no se esconde nada')
+  // «Todos los menús»: lo que dice de la app vieja es lo mismo antes y después.
+  const todos = await c.call('set_device_menus', { ...deAqui(), terminalIds: [vieja.id, nueva.id], menuIds: [] })
+  expect(faltan(todos.preview)).toEqual(faltan((await confirmar('set_device_menus', todos)).updated))
 
   const { categoryId } = await producto('Queso')
   await producto('Jamón')
@@ -404,7 +397,12 @@ it('configure_referral: dice qué producto se regala, cada cuándo, el prefijo y
   const vista = await c.call('configure_referral', { ...deAqui(), active: true, codePrefix: 'AMIGA', welcomeMessageTemplate: 'Hola' })
   expect(vista.message).toContain('Prefijo de código: (sin definir) → AMIGA')
   expect(vista.message).toContain('Mensaje de bienvenida: (sin definir) → Hola')
-  expect(await confirmar('configure_referral', vista)).toMatchObject({ ok: true })
+  // Otra persona cambió la bienvenida mientras se leía: no se le borra.
+  await prisma.referralProgramConfig.update({ where: deAqui(), data: { welcomeMessageTemplate: 'Presenta tu identificación' } })
+  expect(await confirmar('configure_referral', vista)).toMatchObject({ ok: false, stale: true })
+  const otraVista = await c.call('configure_referral', { ...deAqui(), active: true, codePrefix: 'AMIGA', welcomeMessageTemplate: 'Hola' })
+  expect(otraVista.message).toContain('Mensaje de bienvenida: Presenta tu identificación → Hola')
+  expect(await confirmar('configure_referral', otraVista)).toMatchObject({ ok: true })
   expect(await prisma.referralProgramConfig.findUniqueOrThrow({ where: deAqui() })).toMatchObject({
     active: true,
     codePrefix: 'AMIGA',

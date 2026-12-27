@@ -25,10 +25,6 @@ export const MAX_PRODUCTOS = 5000
 /** Una lista por id nunca queda vacía (la casilla del producto, el PATCH y el MCP dicen lo mismo). */
 export const LISTA_VACIA = 'Un canal necesita al menos un producto; pausa el canal si no quieres vender ahí'
 
-/** Al quitar el último prendido de la lista. */
-export const SOLO_APAGADOS =
-  'Los demás productos de este canal están apagados y el menú no se publicaría: prende otro, o pausa el canal si no quieres vender ahí'
-
 /** Cómo se nombra cada lista en sus mensajes. Los de `productos` son los de siempre: no se cambian. */
 const LISTAS = {
   productos: { varios: 'SKU', uno: 'un SKU' },

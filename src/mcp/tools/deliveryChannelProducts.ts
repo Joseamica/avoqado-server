@@ -138,7 +138,11 @@ export function registerDeliveryChannelProductTools(server: McpServer, scope: Mc
       })
       if (!link) return text({ ok: false, error: 'Canal de delivery no encontrado' })
 
-      const [producto] = await prisma.product.findMany({ where: { id: productId, venueId }, select: { name: true, active: true }, take: 1 })
+      const [producto] = await prisma.product.findMany({
+        where: { id: productId, venueId },
+        select: { name: true, active: true, category: { select: { active: true } } },
+        take: 1,
+      })
       if (!producto) return text({ ok: false, error: 'Producto no encontrado' })
       let publicaTodo = false
       try {
@@ -150,7 +154,9 @@ export function registerDeliveryChannelProductTools(server: McpServer, scope: Mc
         publicaTodo &&
           !vender &&
           'Este canal publica todo el catálogo: la lista se vuelve explícita (todos los productos menos éste) y los productos nuevos ya no entrarán solos.',
-        vender && !producto.active && `«${producto.name}» está apagado: no saldrá en el canal hasta que lo prendas.`,
+        vender &&
+          !(producto.active && producto.category.active) &&
+          `«${producto.name}» o su categoría está apagada: no saldrá en el canal hasta que la prendas.`,
       ].filter(Boolean)
       const otro = cayoEnOtro([producto.name, avisos])
       if (otro) return otro

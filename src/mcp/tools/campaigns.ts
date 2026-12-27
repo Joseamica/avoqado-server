@@ -8,8 +8,6 @@ import { auditMcpWrite } from '../audit'
 import { cayoEnOtro } from '../loQueSeVio'
 import prisma from '@/utils/prismaClient'
 import { obtenerAutomatizacion, cambiarEstadoAutomatizacion } from '@/services/marketing/birthdayAutomation.service'
-import { cumpleanosAFelicitar, fechasPendientes } from '@/services/marketing/birthdaySchedule'
-import { hoyEnElVenue } from '@/services/marketing/birthdaySweep.service'
 import { renderizarBloques } from '@/services/marketing/campaignRenderer'
 import type { BloqueCampana } from '@/services/marketing/campaignBlocks'
 import { conAvanceReal } from '@/services/marketing/campaignProgress.service'
@@ -28,19 +26,6 @@ import { conAvanceReal } from '@/services/marketing/campaignProgress.service'
  * de destinatarios antes de apretar. Sí se expone encender/pausar la felicitación, que es
  * reversible y es justo lo que alguien quiere hacer con prisa cuando algo sale mal.
  */
-/** Las que quedaron sin salir mientras estuvo apagada: el barrido las manda juntas al encenderla (`fechasPendientes`). */
-async function pendientesAlEncender(
-  venueId: string,
-  { lastEvaluatedLocalDate: desde, daysBefore }: { lastEvaluatedLocalDate: string | null; daysBefore: number },
-) {
-  const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
-  const hoy = hoyEnElVenue(venue?.timezone, new Date())
-  const fechas = hoy ? fechasPendientes({ desde, hoy, daysBefore }) : []
-  if (fechas.length < 2) return '' // sólo la de hoy, como cualquier día
-  const [primera, ultima] = [fechas[0], fechas[fechas.length - 1]].map(f => cumpleanosAFelicitar(f, daysBefore))
-  return ` Al encenderla salen de una vez las de quienes cumplen del ${primera} al ${ultima}, si no se les mandó.`
-}
-
 export function registerCampaignTools(server: McpServer, scope: McpScope) {
   const guard = createGuard(scope)
 
@@ -178,7 +163,6 @@ export function registerCampaignTools(server: McpServer, scope: McpScope) {
       const otro = activa && cayoEnOtro([actual.subject, actual.contentBlocks, actual.daysBefore])
       if (otro) return otro
       if (!confirm) {
-        const pendientes = activa ? await pendientesAlEncender(venueId, actual) : ''
         return text({
           ok: false,
           requiresConfirmation: true,
@@ -188,8 +172,8 @@ export function registerCampaignTools(server: McpServer, scope: McpScope) {
             de: actual.status,
             a: activa ? 'ACTIVE' : 'PAUSED',
             efecto: activa
-              ? `Se empezará a mandar la felicitación sola, ${actual.daysBefore} días antes del cumpleaños de cada cliente que dio su permiso.${pendientes}`
-              : 'Dejará de mandarse la felicitación. Lo ya encolado que aún no ha salido se omite.',
+              ? `Se empezará a mandar la felicitación sola, ${actual.daysBefore} días antes del cumpleaños de cada cliente que dio su permiso. Si de los últimos días quedó alguna sin mandar, también sale.`
+              : 'Dejará de mandarse la felicitación. Lo ya encolado que aún no ha salido se omite mientras siga en pausa.',
           },
           mensaje: activa
             ? 'Enséñale al operador el asunto y el texto que se mandarán; si está de acuerdo, vuelve a llamar con confirm:true.'

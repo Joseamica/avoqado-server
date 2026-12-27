@@ -12,6 +12,7 @@ import { configureToolCatalog } from '@/mcp/catalog'
 import { registerProcurementTools } from '@/mcp/tools/procurement'
 import type { McpScope } from '@/mcp/scope'
 import { ConflictError } from '@/errors/AppError'
+import { prismaMock } from '@tests/__helpers__/setup'
 
 const mockEmailReview = jest.fn()
 const mockResend = jest.fn()
@@ -72,6 +73,7 @@ it('«Reenviar correo» por el catálogo real: vista previa → confirmar manda 
     autoReorderResend: { blockedReason: null, supplierName: 'Lácteos', supplierEmail: 'pedidos@lacteos.mx' },
   })
   mockResend.mockResolvedValue({ state: 'SENT' })
+  prismaMock.purchaseOrder.findFirst.mockResolvedValue({ supplier: { email: 'pedidos@lacteos.mx' } })
 
   const preview = await call('resend_purchase_order_email', { venueId: V1, purchaseOrderId: PO })
   expect(preview).toMatchObject({ requiresConfirmation: true, preview: expect.stringContaining('OC-7') })

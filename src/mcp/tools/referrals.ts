@@ -331,9 +331,6 @@ export function registerReferralTools(server: McpServer, scope: McpScope) {
             })
           }
 
-          const otro = cayoEnOtro([resolvedDiscount, resolvedTier1, resolvedTier2, resolvedTier3, resolvedExpiry])
-          if (otro) return otro
-
           const activateInput: ActivateInput = {
             venueId,
             newCustomerDiscountPercent: resolvedDiscount,
@@ -347,23 +344,27 @@ export function registerReferralTools(server: McpServer, scope: McpScope) {
             tiers: tiers as TierRewardInput[] | undefined,
           }
 
+          const preview = [
+            { label: FIELD_LABELS.active, from: existing?.active ? 'sí' : 'no', to: 'sí' },
+            {
+              label: FIELD_LABELS.newCustomerDiscountPercent,
+              from: existing ? Number(existing.newCustomerDiscountPercent) : null,
+              to: resolvedDiscount,
+            },
+            { label: FIELD_LABELS.tier1ReferralsRequired, from: existing?.tier1ReferralsRequired ?? null, to: resolvedTier1 },
+            { label: FIELD_LABELS.tier2ReferralsRequired, from: existing?.tier2ReferralsRequired ?? null, to: resolvedTier2 },
+            { label: FIELD_LABELS.tier3ReferralsRequired, from: existing?.tier3ReferralsRequired ?? null, to: resolvedTier3 },
+            { label: FIELD_LABELS.rewardCouponExpiryDays, from: existing?.rewardCouponExpiryDays ?? null, to: resolvedExpiry },
+            ...Object.entries({ codePrefix, welcomeMessageTemplate, tierUpMessageTemplate }).flatMap(([campo, to]) =>
+              to === undefined ? [] : [{ label: FIELD_LABELS[campo], from: existing?.[campo as 'codePrefix'] ?? null, to }],
+            ),
+          ]
+          const tierPreview = await buildTierPreview(venueId, existing?.tierRewards ?? [], tiers as TierRewardInput[] | undefined)
+          // Todo lo que se enseñó, también los mensajes: si alguien los cambió mientras se leía, se le borrarían.
+          const otro = cayoEnOtro([preview, tierPreview])
+          if (otro) return otro
+
           if (!confirm) {
-            const preview = [
-              { label: FIELD_LABELS.active, from: existing?.active ? 'sí' : 'no', to: 'sí' },
-              {
-                label: FIELD_LABELS.newCustomerDiscountPercent,
-                from: existing ? Number(existing.newCustomerDiscountPercent) : null,
-                to: resolvedDiscount,
-              },
-              { label: FIELD_LABELS.tier1ReferralsRequired, from: existing?.tier1ReferralsRequired ?? null, to: resolvedTier1 },
-              { label: FIELD_LABELS.tier2ReferralsRequired, from: existing?.tier2ReferralsRequired ?? null, to: resolvedTier2 },
-              { label: FIELD_LABELS.tier3ReferralsRequired, from: existing?.tier3ReferralsRequired ?? null, to: resolvedTier3 },
-              { label: FIELD_LABELS.rewardCouponExpiryDays, from: existing?.rewardCouponExpiryDays ?? null, to: resolvedExpiry },
-              ...Object.entries({ codePrefix, welcomeMessageTemplate, tierUpMessageTemplate }).flatMap(([campo, to]) =>
-                to === undefined ? [] : [{ label: FIELD_LABELS[campo], from: existing?.[campo as 'codePrefix'] ?? null, to }],
-              ),
-            ]
-            const tierPreview = await buildTierPreview(venueId, existing?.tierRewards ?? [], tiers as TierRewardInput[] | undefined)
             return text({
               ok: false,
               requiresConfirmation: true,

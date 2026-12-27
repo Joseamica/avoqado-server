@@ -355,13 +355,13 @@ it('hz:3d4be3d8:D2: si el correo del proveedor cambió después de la vista prev
   expect(mockResend).not.toHaveBeenCalled()
 })
 
-it('hz:3d4be3d8:D2: el reintento de una vista previa de la versión anterior (sin el correo firmado) sigue valiendo', async () => {
+it('hz:3d4be3d8:D2: una vista previa que no dijo el correo no manda nada: pide otra', async () => {
   const args = { venueId: 'v1', purchaseOrderId: 'po1' }
   const confirmationKey = 'd1f0c0de-0000-4000-8000-000000000001'
   const previewToken = issueConfirmation(scope, 'resend_purchase_order_email', { ...args, confirmationKey })
   prismaMock.purchaseOrder.findFirst.mockResolvedValue({ supplier: { email: 'pedidos@proveedor.mx' } })
-  mockResend.mockResolvedValueOnce({ state: 'SENT' })
-  expect(parse(await call('resend_purchase_order_email', { ...args, confirm: true, confirmationKey, previewToken })).ok).toBe(true)
+  expect(parse(await call('resend_purchase_order_email', { ...args, confirm: true, confirmationKey, previewToken })).ok).toBe(false)
+  expect(mockResend).not.toHaveBeenCalled()
 })
 
 it('shows why a cancelled order cannot be resent', async () => {

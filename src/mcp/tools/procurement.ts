@@ -539,10 +539,8 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
           where: { id: purchaseOrderId, venueId },
           select: { supplier: { select: { email: true } } },
         })
-        const firmado = { venueId, purchaseOrderId, confirmationKey }
-        const vale = (args: object) => validConfirmation(previewToken, scope, tool, args)
-        // La segunda es la vista previa que se dio antes de firmar el correo: su reintento sigue valiendo hasta que venza.
-        if (!confirmationKey || !(vale({ ...firmado, to: orden?.supplier.email?.trim() || null }) || vale(firmado))) {
+        const to = orden?.supplier.email?.trim() || null
+        if (!confirmationKey || !validConfirmation(previewToken, scope, tool, { venueId, purchaseOrderId, confirmationKey, to })) {
           return text({
             ok: false,
             error:
