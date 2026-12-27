@@ -218,6 +218,7 @@ async function loQueDejoLaDevolucion(
   const sinVolver = enRenglones([...(regreso?.porConfirmar ?? []), ...(regreso?.conError ?? [])])
   const total = filas.reduce((s, f) => s.minus(f.amount).minus(f.tipAmount), new Prisma.Decimal(0))
   const enEfectivo = filas.filter(f => paymentCountsAsDrawerCash(f))
+  // ve-posteriores: por su llave, si la salida de ESTA devolución quedó anotada, también en una caja ya cerrada.
   const anotadas = enEfectivo.length
     ? await db.cashDrawerEvent.count({ where: { venueId, localId: { in: refundIds.map(cashRefundDrawerLocalId) } } })
     : 0
