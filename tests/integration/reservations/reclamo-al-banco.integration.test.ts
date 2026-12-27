@@ -746,6 +746,14 @@ describe('D5 · el cliente reclama a su banco el pago de su cita (integration, r
       expect(await casoDe(r)).toMatchObject({ observedState: { estado: 'under_review', etapa: 'RETIRADO', avisada: 'RETIRADO' } })
     })
 
+    it('visto por primera vez ya contestado: no se le pide contestar otra vez', async () => {
+      const c = await mk()
+      await pasa(RECLAMO(c), 'under_review')
+      const [{ message }] = await avisos(c)
+      expect(message).toContain('Ya contestaste: el banco lo está revisando.')
+      expect(message).not.toContain('Contéstale')
+    })
+
     it('visto por primera vez ya ganado, o con la consulta ya cerrada: sin aviso', async () => {
       for (const [antes, fin, etapas] of [
         ['needs_response', 'won', ['RETIRADO', 'GANADO']],

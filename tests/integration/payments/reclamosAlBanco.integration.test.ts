@@ -8,7 +8,8 @@ const listDisputes = jest.fn()
 const listAccountRefunds = jest.fn()
 jest.mock('@/services/payments/provider-registry', () => ({ __esModule: true, getProvider: () => ({ listDisputes, listAccountRefunds }) }))
 // A quién se le avisa lo prueba `reclamoDeVenta.integration`; el de verdad arrastra los sockets y la terminal.
-jest.mock('@/services/tpv/avisoDeCobroTardio', () => ({ __esModule: true, duenosYGerentes: async () => [] }))
+const mockDuenos = jest.fn(async (_venueId: string): Promise<Array<{ staffId: string }>> => [])
+jest.mock('@/services/tpv/avisoDeCobroTardio', () => ({ __esModule: true, duenosYGerentes: (v: string) => mockDuenos(v) }))
 
 import '../../__helpers__/integration-setup'
 import { Prisma } from '@prisma/client'
@@ -279,6 +280,11 @@ describe('revisarReclamos: qué cuentas se leen y qué pasa si una falla (integr
 
     it('segunda corrida sin novedades: ninguna transacción', async () => {
       const { cuentaId, venueId } = await negocio({ cobro: 'cita' })
+      // Con dueño: sin nadie a quién avisar, el reclamo no queda «avisado» y se vuelve a intentar (`reclamo-al-banco.integration`).
+      const { id: staffId } = await prisma.staff.create({
+        data: { email: `itest-reclamo-${RUN}-${alAzar()}@example.test`, firstName: 'IT', lastName: 'OWNER' },
+      })
+      mockDuenos.mockResolvedValueOnce([{ staffId }])
       contesta({ [cuentaId]: [await deSuCita(venueId), await deSuCita(venueId, { status: 'won' })] })
       await revisarReclamos()
       const transacciones = jest.spyOn(prisma, '$transaction')
@@ -289,6 +295,8 @@ describe('revisarReclamos: qué cuentas se leen y qué pasa si una falla (integr
         transacciones.mockRestore()
       }
       expect(await suCita(venueId)).toMatchObject({ depositStatus: 'DISPUTED' })
+      // El aviso se va con su persona (`onDelete: Cascade`).
+      await prisma.staff.delete({ where: { id: staffId } })
     })
 
     it('un caso sin cita se vuelve a intentar aunque Stripe diga lo mismo', async () => {
