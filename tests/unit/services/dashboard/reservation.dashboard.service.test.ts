@@ -2641,6 +2641,7 @@ describe('Reservation Dashboard Service', () => {
         partySize: reservation.partySize,
         classSessionId: reservation.classSessionId,
         status: reservation.status,
+        updatedAt: reservation.updatedAt,
       }
     }
 
@@ -2836,6 +2837,7 @@ describe('Reservation Dashboard Service', () => {
         staffId: 'staff-legacy',
         startsAt: targetStartsAt,
         endsAt: targetEndsAt,
+        blockedEndsAt: targetEndsAt,
         checkedAt: expect.any(Date),
         excludeReservationId: existing.id,
       })
@@ -3594,6 +3596,7 @@ describe('Reservation Dashboard Service', () => {
         partySize: existing.partySize,
         classSessionId: null,
         status: existing.status,
+        updatedAt: existing.updatedAt,
       })
 
       prismaMock.reservation.findFirst
@@ -3658,6 +3661,7 @@ describe('Reservation Dashboard Service', () => {
         partySize: existing.partySize,
         classSessionId: existing.classSessionId,
         status: existing.status,
+        updatedAt: existing.updatedAt,
       })
       jest.spyOn(appointmentStaffAssignmentService, 'assertStaffEligibleForPersistedProducts').mockResolvedValue()
       jest.spyOn(calendarOutboxService, 'resolveReservationPushTargets').mockResolvedValue([])
@@ -3712,10 +3716,16 @@ describe('Reservation Dashboard Service', () => {
         partySize: existing.partySize,
         classSessionId: null,
         status: existing.status,
+        updatedAt: existing.updatedAt,
       })
       prismaMock.reservation.findFirst.mockResolvedValue(existing)
       prismaMock.$queryRaw.mockResolvedValue([])
-      prismaMock.reservation.update.mockImplementation(async (args: any) => ({ ...existing, ...args.data }))
+      prismaMock.reservation.update.mockImplementation(async (args: any) => {
+        const guardada = { ...existing, ...args.data }
+        prismaMock.reservation.findFirst.mockResolvedValue(guardada)
+        prismaMock.reservation.count.mockResolvedValue(1) // sigue como la dejó este cambio
+        return guardada
+      })
       prismaMock.reservation.findUniqueOrThrow.mockImplementation(async () => existing)
       jest.spyOn(whatsappService, 'sendReservationRescheduleWhatsApp').mockResolvedValue(true)
       jest.spyOn(emailService, 'sendReservationRescheduledEmail').mockResolvedValue(true)
@@ -3826,6 +3836,36 @@ describe('Reservation Dashboard Service', () => {
         expect.objectContaining({
           action: 'RESERVATION_RESCHEDULED',
           data: expect.objectContaining({ notificationChannel: 'push', notificationSentVia: 'whatsapp' }),
+        }),
+      )
+    })
+
+    // hz:4088e050:D3: al alargarla, el cliente leía «cambió de horario» con la misma hora dos veces.
+    it('si sólo cambia el fin, el aviso dice a qué hora termina ahora', async () => {
+      const cita = { startsAt: new Date('2026-11-12T21:00:00.000Z'), endsAt: new Date('2026-11-12T22:00:00.000Z') }
+      const alargar = (notificationChannel: 'whatsapp' | 'email', customMessage?: string) =>
+        rescheduleReservation(
+          VENUE_ID,
+          'res-1',
+          { startsAt: '2026-11-12T21:00:00.000Z', endsAt: '2026-11-12T22:30:00.000Z', duration: 90, notificationChannel, customMessage },
+          DASHBOARD_WRITE,
+          STAFF_ID,
+        )
+      prepararReagendar({ ...cita, guestEmail: 'juan@example.com' })
+
+      await alargar('whatsapp')
+      await alargar('whatsapp', 'Te hacemos también el peinado.')
+      expect(jest.mocked(whatsappService.sendReservationRescheduleWhatsApp).mock.calls.map(c => c[1].message)).toEqual([
+        'Ahora termina a las 16:30.',
+        'Ahora termina a las 16:30. Te hacemos también el peinado.',
+      ])
+
+      await alargar('email')
+      expect(emailService.sendReservationRescheduledEmail).toHaveBeenCalledWith(
+        'juan@example.com',
+        expect.objectContaining({
+          oldDateTime: '12 de noviembre de 2026, 15:00 a 16:00',
+          newDateTime: '12 de noviembre de 2026, 15:00 a 16:30',
         }),
       )
     })
@@ -5031,6 +5071,7 @@ describe('rescheduleAppointmentReservation', () => {
       partySize: reservation.partySize,
       classSessionId: reservation.classSessionId,
       status: reservation.status,
+      updatedAt: reservation.startsAt,
     }
   }
 
