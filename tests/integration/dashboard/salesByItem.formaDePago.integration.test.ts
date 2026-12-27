@@ -100,6 +100,10 @@ describe('ventas por forma de pago (Postgres real)', () => {
     await cuenta(9, [])
     await cuenta(10, [{ method: 'OTHER', amount: 100 }])
     await cuenta(11, [{ method: 'CASH', amount: 60 }], 'PARTIAL')
+    // Hasta aquí los totales de abajo (días 1 a 11); los siguientes sólo miran el nombre (hz:cd535a32:D1).
+    await cuenta(12, [{ method: 'BANK_TRANSFER', amount: 100 }])
+    await cuenta(13, [{ method: 'DIGITAL_WALLET', amount: 100 }])
+    await cuenta(14, [{ method: 'CRYPTOCURRENCY', amount: 100 }])
   })
 
   afterAll(async () => {
@@ -122,6 +126,9 @@ describe('ventas por forma de pago (Postgres real)', () => {
     [9, 'Otro', 'venta pagada que no guardó su cobro'],
     [10, 'Otro', 'la forma de pago «Otro»'],
     [11, 'Efectivo', 'cuenta con un abono en efectivo'],
+    [12, 'Transferencia', 'nunca el código BANK_TRANSFER'],
+    [13, 'Cartera digital', 'nunca el código DIGITAL_WALLET'],
+    [14, 'Cripto', 'nunca el código CRYPTOCURRENCY'],
   ])('día %i → %s: %s', async (d, forma) => {
     expect(await renglones(d)).toEqual([[forma, ...UNA_CUENTA]])
   })
