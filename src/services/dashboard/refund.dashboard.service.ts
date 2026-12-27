@@ -466,11 +466,21 @@ export async function devueltoParaElDetalle(
 
 /**
  * hz:433063d4:D18: los ids de las devoluciones de TODA la cuenta (de todos sus cobros y de cualquier pantalla), con la cuenta ya
- * bloqueada. Es lo que la hoja de la puerta vio (`devolucionesDelFolioVistas`).
+ * bloqueada. Es lo que la hoja de la puerta vio (`devolucionesDelFolioVistas`). Con `paymentId` (hz:9bf53679:D4), también las que apuntan
+ * a ese cobro desde OTRA cuenta: devolver lo pagado con el crédito de un Cambio nace en la cuenta nueva.
  */
-export async function devolucionesDeLaCuentaEnTx(tx: Prisma.TransactionClient, venueId: string, orderId: string): Promise<string[]> {
+export async function devolucionesDeLaCuentaEnTx(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  orderId: string,
+  paymentId?: string,
+): Promise<string[]> {
   const filas = await tx.payment.findMany({
-    where: { venueId, orderId, type: PaymentType.REFUND },
+    where: {
+      venueId,
+      type: PaymentType.REFUND,
+      ...(paymentId ? { OR: [{ orderId }, { processorData: { path: ['originalPaymentId'], equals: paymentId } }] } : { orderId }),
+    },
     select: { id: true },
     orderBy: { id: 'asc' },
     take: TOPES_POR_ORDEN.movimientos + 1,
@@ -484,9 +494,9 @@ export async function devolucionesDeLaCuentaEnTx(tx: Prisma.TransactionClient, v
  */
 export async function exigirDevolucionesVistasEnTx(
   tx: Prisma.TransactionClient,
-  p: { venueId: string; orderId: string; devolucionesDelFolioVistas: string[] },
+  p: { venueId: string; orderId: string; paymentId?: string; devolucionesDelFolioVistas: string[] },
 ): Promise<void> {
-  const actuales = await devolucionesDeLaCuentaEnTx(tx, p.venueId, p.orderId)
+  const actuales = await devolucionesDeLaCuentaEnTx(tx, p.venueId, p.orderId, p.paymentId)
   const vistas = new Set(p.devolucionesDelFolioVistas)
   if (actuales.length !== vistas.size || actuales.some(id => !vistas.has(id))) throw errorDePaquete('PACK_NEW_REFUND')
 }

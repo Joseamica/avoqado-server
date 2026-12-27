@@ -176,3 +176,105 @@ it('🔴 mientras la terminal está devolviendo un cobro de esa cuenta, confirma
   olvidarDevolucionEnTerminal(tarjeta)
   expect(await confirmar()).toMatchObject({ ok: true })
 })
+
+/** hz:9bf53679:D4: un cobro de $1,000 en efectivo y otro de $500 por transferencia, en la misma cuenta. */
+async function cuentaDeDosCobros() {
+  const orderId = await orden(m, { subtotal: 1500, renglones: [{ precio: 1500, categoryId: await categoria(m) }] })
+  const [efectivo, otro] = [await cobro(m, orderId, 1000, {}), await cobro(m, orderId, 500, {})]
+  await prisma.payment.update({ where: { id: otro }, data: { method: 'BANK_TRANSFER' } })
+  return { orderId, efectivo, otro }
+}
+const pedirPorImporte = (paymentId: string, llave: string) => ({
+  venueId: m.venueId,
+  paymentId,
+  idempotencyKey: llave,
+  amount: 500,
+  reason: 'accidental_charge',
+})
+const enLaCaja = (paymentId: string, llave: string) =>
+  issueRefund({ venueId: m.venueId, paymentId, amount: 50000, reason: 'OTHER', staffId: m.owner, idempotencyKey: `${m.key}-${llave}` })
+
+type Cuenta = Awaited<ReturnType<typeof cuentaDeDosCobros>>
+it.each<[string, string, (c: Cuenta) => Promise<unknown>]>([
+  ['otra caja, del mismo cobro', 'mismo', ({ efectivo }) => enLaCaja(efectivo, 'mismo')],
+  ['otra caja, de otro cobro de la cuenta', 'otro', ({ otro }) => enLaCaja(otro, 'otro')],
+  [
+    'la terminal, a una tarjeta de la cuenta',
+    'terminal',
+    async ({ otro }) => {
+      await prisma.payment.update({ where: { id: otro }, data: { method: 'CREDIT_CARD', source: 'TPV', maskedPan: '411111******4242' } })
+      await recordRefund(
+        m.venueId,
+        {
+          venueId: m.venueId,
+          originalPaymentId: otro,
+          amount: 50000,
+          reason: 'CUSTOMER_REQUEST',
+          isPartialRefund: false,
+          currency: 'MXN',
+          idempotencyKey: `${m.key}-terminal-por-importe`,
+        } as never,
+        m.owner,
+      )
+    },
+  ],
+  [
+    // Devolver lo pagado con el crédito de un Cambio: la fila vive en la cuenta nueva y apunta al cobro original.
+    'alguien, desde la cuenta de un Cambio',
+    'cambio',
+    async ({ efectivo }) => {
+      const cuentaNueva = await orden(m, { subtotal: 500, renglones: [{ precio: 500, categoryId: await categoria(m) }] })
+      await prisma.payment.create({
+        data: {
+          venueId: m.venueId,
+          orderId: cuentaNueva,
+          amount: -500,
+          tipAmount: 0,
+          method: 'CASH',
+          status: 'COMPLETED',
+          type: 'REFUND',
+          processedById: m.ana,
+          feePercentage: 0,
+          feeAmount: 0,
+          netAmount: -500,
+          processorData: { originalPaymentId: efectivo },
+        },
+      })
+    },
+  ],
+])(
+  '🔴 reembolso por importe: si %s ya devolvió DESPUÉS de la vista previa, confirmar no lo paga otra vez',
+  async (_quien, clave, enMedio) => {
+    const cuenta = await cuentaDeDosCobros()
+    const pedido = pedirPorImporte(cuenta.efectivo, `llave-importe-${clave}`)
+    const confirmar = (v: any) =>
+      c.call('issue_refund', { ...v.confirmationArguments, confirm: true, confirmationToken: v.confirmationToken })
+    const conLaLlave = () => prisma.payment.count({ where: { venueId: m.venueId, idempotencyKey: pedido.idempotencyKey } })
+
+    const vista = await c.call('issue_refund', pedido)
+    expect(vista).toMatchObject({ requiresConfirmation: true, devolucionesVistas: [] })
+    await enMedio(cuenta)
+
+    expect(await confirmar(vista)).toMatchObject({ ok: false, code: 'PACK_NEW_REFUND' })
+    expect(await conLaLlave()).toBe(0)
+
+    // Con otra vista previa, que ya la vio, sí se puede devolver (era por otra cosa); y repetir contesta la misma.
+    const otra = await c.call('issue_refund', pedido)
+    expect(otra.devolucionesVistas).toHaveLength(1)
+    const hecho = await confirmar(otra)
+    expect(hecho).toMatchObject({ ok: true, refund: { amount: 500 } })
+    expect(await confirmar(otra)).toMatchObject({ ok: true, refund: { refundId: hecho.refund.refundId } })
+    expect(await conLaLlave()).toBe(1)
+  },
+)
+
+it('🔴 reembolso por importe: mientras la terminal está devolviendo una tarjeta de esa cuenta, confirmar no devuelve', async () => {
+  const { orderId, efectivo, otro } = await cuentaDeDosCobros()
+  marcarDevolucionEnTerminal(otro)
+  const { resultado, confirmar } = await confirmarTalCual('issue_refund', pedirPorImporte(efectivo, 'llave-importe-abierta'))
+  olvidarDevolucionEnTerminal(otro)
+  expect(resultado).toMatchObject({ ok: false, code: 'STORE_CREDIT_TERMINAL_REFUND_IN_PROGRESS' })
+  expect(await prisma.payment.count({ where: { orderId, type: 'REFUND' } })).toBe(0)
+
+  expect(await confirmar()).toMatchObject({ ok: true })
+})
