@@ -21,6 +21,7 @@ jest.mock('@/services/serialized-inventory/serializedInventory.service', () => (
   serializedInventoryService: {
     markAsReturned: (...a: unknown[]) => mockReturned(...(a as [])),
     markAsDamaged: (...a: unknown[]) => mockDamaged(...(a as [])),
+    resolveStoredSerial: async (_venue: string, serial: string) => serial,
   },
 }))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...a: unknown[]) => mockAudit(...(a as [])) }))
@@ -37,7 +38,19 @@ jest.mock('@/mcp/guard', () => ({
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
-    serializedItem: { groupBy: (...a: unknown[]) => mockGroupBy(...(a as [])) },
+    serializedItem: {
+      groupBy: (...a: unknown[]) => mockGroupBy(...(a as [])),
+      findUnique: async () => ({
+        id: 'si1',
+        serialNumber: 'ICC123',
+        status: 'SOLD',
+        custodyState: 'SOLD',
+        category: { name: 'Chip' },
+        orderItem: null,
+        assignedPromoter: null,
+        assignedSupervisor: null,
+      }),
+    },
     product: { findMany: jest.fn() },
     inventory: { findMany: jest.fn() },
   },

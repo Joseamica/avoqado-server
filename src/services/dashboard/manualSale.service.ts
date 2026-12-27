@@ -123,7 +123,7 @@ function readNumber(raw: string | undefined, missing: string, invalid: string): 
  * Ruling A8-4). Apagado: se ignoran por completo, sin validar ni guardar ni buscar repetidos — la plantilla vieja, el
  * MCP y cualquier otro negocio siguen igual que antes. Puro: no toca la base.
  */
-function resolveRowNumbers(row: ManualSaleRowInput, requireLinkingNumber: boolean): RowNumbers | { error: string } {
+export function resolveRowNumbers(row: ManualSaleRowInput, requireLinkingNumber: boolean): RowNumbers | { error: string } {
   if (!requireLinkingNumber) return { linkingNumber: null, portedNumber: null }
   const linking = readNumber(row.linkingNumber, 'Falta el número de vinculación', 'Número de vinculación inválido')
   const ported = isPortabilidadSale(row.saleType)

@@ -123,11 +123,11 @@ export function registerSerializedTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'mark_serialized_item',
-    'Mark a serialized item (SIM / ICCID / barcode) as RETURNED (frees it back into inventory / the custody chain and unlinks it from the order it was sold on) or DAMAGED (removes it from the sellable chain). Identify it by serial number within a venue you can access. IMPORTANT: this changes INVENTORY state only — it does NOT refund the customer or reverse the payment. Any money refund is separate (cash by hand, or a card refund done physically on the terminal). By DEFAULT it only PREVIEWS; call again with confirm:true to apply. This WRITES — requires inventory:adjust.',
+    'Mark a serialized item (SIM / ICCID / barcode) as RETURNED (it goes back to the warehouse and is unlinked from the order it was sold on) or DAMAGED (it goes back to the warehouse, stops counting as available and stays linked to its sale, if any). Identify it by serial number within a venue you can access. IMPORTANT: this changes INVENTORY state only — it does NOT refund the customer or reverse the payment. Any money refund is separate (cash by hand, or a card refund done physically on the terminal). By DEFAULT it only PREVIEWS; call again with confirm:true to apply. This WRITES — requires inventory:adjust.',
     {
       venueId: z.string().describe('Venue that owns the item (must be in your scope)'),
       serialNumber: z.string().min(1).describe('Serial number / ICCID / barcode of the item'),
-      action: z.enum(['returned', 'damaged']).describe("'returned' reverses a sale; 'damaged' marks it unsellable"),
+      action: z.enum(['returned', 'damaged']).describe("'returned' unlinks it from its sale; 'damaged' records that it is damaged"),
       confirm: z.boolean().optional().describe('Must be true to actually change the item state; without it you get a preview'),
     },
     async ({ venueId, serialNumber, action, confirm }) => {
@@ -138,19 +138,47 @@ export function registerSerializedTools(server: McpServer, scope: McpScope) {
       if (!(await moduleService.isModuleEnabled(venueId, MODULE_CODES.SERIALIZED_INVENTORY))) {
         return text({ ok: false, moduleRequired: true, error: SERIALIZED_OFF_MSG })
       }
+      const ficha = await prisma.serializedItem.findUnique({
+        where: {
+          venueId_serialNumber: { venueId, serialNumber: await serializedInventoryService.resolveStoredSerial(venueId, serialNumber) },
+        },
+        select: {
+          id: true,
+          serialNumber: true,
+          status: true,
+          custodyState: true,
+          category: { select: { name: true } },
+          orderItem: { select: { order: { select: { orderNumber: true } } } },
+          assignedPromoter: { select: { id: true, firstName: true, lastName: true } },
+          assignedSupervisor: { select: { id: true, firstName: true, lastName: true } },
+        },
+      })
+      if (!ficha) return text({ ok: false, error: `No encontré «${serialNumber}» en esta sucursal.` })
+      const venta = ficha.orderItem?.order.orderNumber ?? null
+      const aCargo = [ficha.assignedPromoter, ficha.assignedSupervisor].filter(p => p !== null)
+      const otro = cayoEnOtro([ficha.id, ficha.status, venta, ficha.assignedPromoter?.id, ficha.assignedSupervisor?.id])
+      if (otro) return otro
       if (!confirm) {
+        const queda = action === 'returned' ? 'RETURNED' : 'DAMAGED'
+        // Sin «ya no se puede vender» ni «queda libre para venderse»: la terminal todavía no distingue un dañado (hz:3d4be3d8:D4).
+        const effect =
+          `${ficha.status === queda ? 'ya estaba' : 'queda'} como ${action === 'returned' ? 'devuelto' : 'dañado'} y ` +
+          `${ficha.custodyState === 'ADMIN_HELD' ? 'sigue en el' : 'regresa al'} almacén`
+        const heldBy = aCargo.map(p => `${p.firstName} ${p.lastName}`.trim())
         return text({
           ok: false,
           requiresConfirmation: true,
-          change: {
-            serialNumber,
-            action,
-            effect:
-              action === 'returned'
-                ? 'libera el SIM al inventario y lo desliga de la orden (NO reembolsa al cliente)'
-                : 'marca el item como no vendible',
-          },
-          message: `Esto marcará el serial "${serialNumber}" como ${action === 'returned' ? 'DEVUELTO — libera el SIM al inventario y lo desliga de la venta, pero NO reembolsa al cliente (el reembolso, si aplica, se maneja aparte: efectivo a mano o tarjeta en la terminal)' : 'DAÑADO (no vendible)'}. Confirma con el operador; luego vuelve a llamar con confirm:true.`,
+          change: { serialNumber: ficha.serialNumber, action, effect, sale: venta, heldBy },
+          message: [
+            `«${ficha.serialNumber}» (${ficha.category.name}) ${effect}.`,
+            ficha.status === 'AVAILABLE' ? 'Deja de contarse como disponible.' : null,
+            venta
+              ? `${action === 'returned' ? 'Se desliga de' : 'Sigue ligado a'} la venta ${venta}, que no cambia: aquí no se le devuelve dinero al cliente.`
+              : null,
+            heldBy.length ? `Ya no está a cargo de ${[...new Set(heldBy)].join(' ni de ')}.` : null,
+          ]
+            .filter(Boolean)
+            .join(' '),
         })
       }
       try {

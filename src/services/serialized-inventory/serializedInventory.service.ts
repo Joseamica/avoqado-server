@@ -850,7 +850,7 @@ export class SerializedInventoryService {
    * returned/damaged. Falls back to the normalized serial when nothing matches,
    * so a genuinely-missing item still surfaces the same P2025 not-found on update.
    */
-  private async resolveStoredSerial(venueId: string, serialNumber: string): Promise<string> {
+  async resolveStoredSerial(venueId: string, serialNumber: string): Promise<string> {
     const normalized = normalizeSerial(serialNumber)
     const trimmed = serialNumber.trim()
     const variants = Array.from(new Set([normalized, trimmed, trimmed.toLowerCase()]))
