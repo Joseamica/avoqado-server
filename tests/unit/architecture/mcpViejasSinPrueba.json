@@ -638,7 +638,6 @@
   "online_ordering_configure": ["venueId", "changes", "availability"],
   "online_ordering_pause": ["venueId", "minutes=15", "minutes=30", "minutes=60"],
   "online_saved_order_cancel": ["venueId", "guardadoId"],
-  "payroll_run": ["venueId", "fechaPago", "period", "periodicidad=SEMANAL", "periodicidad=QUINCENAL", "periodicidad=MENSUAL"],
   "publish_hybrid_campaign": ["campaignId", "expectedRevision"],
   "publish_plan_offer": ["entrada", "expectedRevision"],
   "quarantine_batch": ["venueId", "batchId", "accion=retener", "accion=liberar", "motivo"],

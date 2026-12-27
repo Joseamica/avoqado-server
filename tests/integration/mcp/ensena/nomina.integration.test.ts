@@ -1,0 +1,260 @@
+/** hz:39ee10e9:D9 · `payroll_run`: a quién se le calcula, cuánto y qué queda en la contabilidad, dicho antes del «sí». */
+import { registerAccountingTools } from '@/mcp/tools/accounting'
+import { seedDefaultMappings } from '@/services/fiscal/accountMapping.service'
+import { seedBaseChart } from '@/services/fiscal/chartOfAccounts.service'
+import prisma from '@/utils/prismaClient'
+import { comprobarQueSeDetiene, type Efecto, ensena } from '../../../__helpers__/ensenaLoQueGuarda'
+import { mundoDelAsistente } from './_mundo'
+
+const mundo = mundoDelAsistente('nomina', registerAccountingTools)
+const rfc = `NOM${Date.now().toString(36).slice(-8).toUpperCase()}0`
+
+beforeAll(async () => {
+  const { venueId } = mundo.m
+  await prisma.venue.update({ where: { id: venueId }, data: { rfc } })
+  await seedBaseChart(venueId, { staffId: null })
+  await seedDefaultMappings(venueId, { staffId: null })
+})
+const borrar = async () => {
+  const where = { organizationId: mundo.m.orgId }
+  await prisma.payrollRun.deleteMany({ where })
+  await prisma.journalEntry.deleteMany({ where })
+  await prisma.employee.deleteMany({ where })
+  await prisma.fiscalEmisor.deleteMany({ where: { venueId: mundo.m.venueId } })
+}
+afterEach(borrar)
+
+const persona = (nombre: string, pesos: number, periodicidadPago: 'MENSUAL' | 'QUINCENAL' | 'SEMANAL' = 'MENSUAL') =>
+  prisma.employee.create({
+    data: {
+      organizationId: mundo.m.orgId,
+      rfc,
+      nombre,
+      rfcEmpleado: `XX${Math.random().toString(36).slice(2, 13).toUpperCase()}`,
+      salarioMensualBrutoCents: pesos * 100,
+      periodicidadPago,
+    },
+  })
+const pedir = (args: Record<string, unknown> = {}) => ({ venueId: mundo.m.venueId, fechaPago: '2026-07-31', period: '2026-07', ...args })
+const correr = (args: Record<string, unknown> = {}) => mundo.c.call('payroll_run', pedir(args))
+const si = (v: Record<string, any>) =>
+  mundo.c.call('payroll_run', { ...v.confirmationArguments, confirm: true, confirmationToken: v.confirmationToken })
+
+const interno = {
+  PayrollRun: 'la misma corrida, por dentro',
+  PayrollLine: 'el renglón de esa persona, por dentro',
+  JournalEntry: 'la póliza, por dentro',
+  JournalLine: 'los mismos importes, cada uno en su cuenta contable',
+}
+const FINAL = 'Es una estimación, el cálculo definitivo lo hace tu nominista, y ya corrida no se vuelve a calcular.'
+const POLIZA = 'Se registra su póliza contable; aquí no se le paga a nadie ni se timbran recibos.'
+const c = (pesos: number) => Math.round(pesos * 100)
+type Linea = { nombre: string; percepciones: number; subsidio: number; isrRetenido: number; imssObrero: number; neto: number }
+const linea = (l: Linea): Efecto => ({
+  tabla: 'PayrollLine',
+  es: { nombre: l.nombre },
+  a: {
+    totalPercepcionesCents: c(l.percepciones),
+    percepcionGravadaCents: c(l.percepciones),
+    subsidioCents: c(l.subsidio),
+    isrCents: c(l.isrRetenido),
+    imssObreroCents: c(l.imssObrero),
+    netoCents: c(l.neto),
+  },
+})
+const poliza = (total: number, fecha: string): Efecto => ({
+  tabla: 'JournalEntry',
+  es: { organizationId: mundo.m.orgId },
+  a: { rfc, date: fecha, totalDebitCents: c(total), totalCreditCents: c(total) },
+})
+const conocidos = async () => {
+  const cuentas = await prisma.ledgerAccount.findMany({ where: { organizationId: mundo.m.orgId } })
+  const personas = await prisma.employee.findMany({ where: { organizationId: mundo.m.orgId } })
+  // 1 y 30: el folio de la póliza y los días por omisión del renglón, iguales en todas.
+  return [1, 30, mundo.m.venueId, mundo.m.owner, mundo.m.orgId, ...cuentas.map(x => x.id), ...personas.map(x => x.id)]
+}
+const ANA: Linea = { nombre: 'Ana Prueba', percepciones: 20000, subsidio: 0, isrRetenido: 2383.65, imssObrero: 475, neto: 17141.35 }
+const BETO: Linea = { nombre: 'Beto Prueba', percepciones: 9000, subsidio: 535.65, isrRetenido: 84.57, imssObrero: 213.75, neto: 8701.68 }
+
+ensena('payroll_run', 'mensual', ['venueId', 'fechaPago', 'period', 'periodicidad=MENSUAL'], async () => {
+  await persona('Ana Prueba', 20000)
+  await persona('Beto Prueba', 9000)
+  await persona('Caro Prueba', 9000, 'SEMANAL') // no es de esta nómina
+  return {
+    c: mundo.c,
+    interno,
+    conocidos: await conocidos(),
+    pedir: pedir({ periodicidad: 'MENSUAL' }),
+    mensaje: [
+      {
+        dice: `Se corre la nómina mensual de julio de 2026, con fecha de pago 31 de julio de 2026, para 2 personas de tu RFC ${rfc}: Ana Prueba ($17,141.35) y Beto Prueba ($8,701.68).`,
+        guarda: [
+          { tabla: 'PayrollRun', es: { rfc }, a: { period: '2026-07', fechaPago: '2026-07-31T12:00:00', empleados: 2, posted: true } },
+          linea(ANA),
+          linea(BETO),
+        ],
+      },
+      {
+        dice: 'Son $29,000.00 de sueldos, menos $2,468.22 de ISR (ya con $535.65 de subsidio para el empleo) y $688.75 del IMSS: quedan $25,843.03 a pagar.',
+        guarda: {
+          tabla: 'PayrollRun',
+          es: { rfc },
+          a: {
+            totalPercepcionesCents: 2900000,
+            totalIsrCents: 246822,
+            totalSubsidioCents: 53565,
+            totalImssObreroCents: 68875,
+            totalNetoCents: 2584303,
+          },
+        },
+      },
+      { dice: POLIZA, guarda: poliza(29000, '2026-07-31T12:00:00') },
+      { dice: FINAL, regla: 'una corrida por periodo: el caso «ya corrida»' },
+    ],
+    datos: {
+      preview: {
+        periodo: '2026-07',
+        fechaPago: '2026-07-31',
+        periodicidad: 'MENSUAL',
+        rfc,
+        empleados: 2,
+        personas: [ANA, BETO],
+        percepciones: 29000,
+        subsidio: 535.65,
+        isrRetenido: 2468.22,
+        imssObrero: 688.75,
+        neto: 25843.03,
+        isn: 0,
+      },
+    },
+    contesta: { ok: true, yaExistia: false, polizaPosteada: true, empleados: 2, neto: 25843.03 },
+  }
+})
+
+ensena('payroll_run', 'quincenal, con impuesto sobre nómina', ['venueId', 'fechaPago', 'period', 'periodicidad=QUINCENAL'], async () => {
+  await prisma.fiscalEmisor.create({
+    data: { venueId: mundo.m.venueId, rfc, legalName: 'Prueba', regimenFiscal: '601', lugarExpedicion: '01000', isnRate: 0.03 },
+  })
+  await persona('Ana Prueba', 40000, 'QUINCENAL')
+  const l: Linea = { nombre: 'Ana Prueba', percepciones: 20000, subsidio: 0, isrRetenido: 3377.91, imssObrero: 475, neto: 16147.09 }
+  return {
+    c: mundo.c,
+    interno,
+    conocidos: await conocidos(),
+    pedir: pedir({ periodicidad: 'QUINCENAL', fechaPago: '2026-07-15' }),
+    mensaje: [
+      {
+        dice: `Se corre la nómina quincenal de julio de 2026, con fecha de pago 15 de julio de 2026, para 1 persona de tu RFC ${rfc}: Ana Prueba ($16,147.09).`,
+        guarda: [{ tabla: 'PayrollRun', es: { rfc }, a: { fechaPago: '2026-07-15T12:00:00', empleados: 1, posted: true } }, linea(l)],
+      },
+      {
+        dice: 'Son $20,000.00 de sueldos, menos $3,377.91 de ISR y $475.00 del IMSS: quedan $16,147.09 a pagar.',
+        guarda: {
+          tabla: 'PayrollRun',
+          es: { rfc },
+          a: { totalPercepcionesCents: 2000000, totalIsrCents: 337791, totalImssObreroCents: 47500, totalNetoCents: 1614709 },
+        },
+      },
+      { dice: POLIZA, guarda: poliza(20600, '2026-07-15T12:00:00') },
+      { dice: 'Aparte, al negocio le tocan $600.00 de impuesto sobre nómina.', guarda: { tabla: 'JournalLine', a: { debitCents: 60000 } } },
+      { dice: FINAL, regla: 'una corrida por periodo: el caso «ya corrida»' },
+    ],
+    datos: {
+      preview: {
+        periodo: '2026-07',
+        fechaPago: '2026-07-15',
+        periodicidad: 'QUINCENAL',
+        rfc,
+        empleados: 1,
+        personas: [l],
+        percepciones: 20000,
+        subsidio: 0,
+        isrRetenido: 3377.91,
+        imssObrero: 475,
+        neto: 16147.09,
+        isn: 600,
+      },
+    },
+    contesta: { ok: true, yaExistia: false, empleados: 1, isn: 600 },
+  }
+})
+
+ensena('payroll_run', 'ya corrida, sólo le falta su póliza', ['venueId', 'fechaPago', 'period', 'periodicidad=SEMANAL'], async () => {
+  await persona('Ana Prueba', 30000, 'SEMANAL')
+  await si(await correr({ periodicidad: 'SEMANAL' }))
+  const { totalNetoCents } = await prisma.payrollRun.findFirstOrThrow({ where: { rfc } })
+  expect(totalNetoCents).toBe(570312)
+  // La póliza falló después de guardar la corrida; mientras, alguien le cambió el sueldo.
+  await prisma.journalEntry.deleteMany({ where: { rfc } })
+  await prisma.payrollRun.updateMany({ where: { rfc }, data: { posted: false, status: 'DRAFT', journalEntryId: null } })
+  await prisma.employee.updateMany({ where: { rfc }, data: { salarioMensualBrutoCents: 9900000 } })
+  return {
+    c: mundo.c,
+    interno: { ...interno, 'PayrollRun.status': 'ya con póliza', 'PayrollRun.journalEntryId': 'cuál es su póliza' },
+    conocidos: await conocidos(),
+    pedir: pedir({ periodicidad: 'SEMANAL', fechaPago: '2026-08-05' }),
+    mensaje: [
+      {
+        dice: 'La nómina semanal de julio de 2026 ya se había corrido (1 persona, $5,703.12 a pagar), pero le faltó su póliza contable: se registra ahora con esos mismos importes y fecha del 31 de julio de 2026.',
+        guarda: [
+          poliza(6907.89, '2026-07-31T12:00:00'),
+          { tabla: 'PayrollRun', es: { rfc, totalNetoCents: 570312 }, de: { posted: false }, a: { posted: true } },
+          { tabla: 'JournalLine', a: { creditCents: 570312 } },
+        ],
+      },
+      { dice: 'No se calcula otra vez.', sigueIgual: { tabla: 'Employee', es: { rfc } } },
+    ],
+    datos: {
+      preview: {
+        periodo: '2026-07',
+        fechaPago: '2026-07-31',
+        requestedFechaPago: '2026-08-05',
+        periodicidad: 'SEMANAL',
+        rfc,
+        empleados: 1,
+        personas: [],
+        percepciones: 6907.89,
+        subsidio: 0,
+        isrRetenido: 1040.71,
+        imssObrero: 164.06,
+        neto: 5703.12,
+        isn: 0,
+      },
+    },
+    contesta: { ok: true, yaExistia: true, polizaPosteada: true, neto: 5703.12 },
+  }
+})
+
+it('ya corrida y con su póliza: lo dice, sin pedir el sí ni guardar nada', async () => {
+  await persona('Ana Prueba', 20000)
+  await si(await correr())
+  const v = await correr()
+  expect(v).toMatchObject({ ok: true, yaExistia: true, neto: 17141.35 })
+  expect(v.mensaje).toBe('Esta nómina ya estaba corrida y con su póliza: no se calculó ni se registró otra vez.')
+  expect(v.requiresConfirmation).toBeUndefined()
+  expect(await prisma.payrollRun.count({ where: { rfc } })).toBe(1)
+})
+
+it('con más de 20 personas nombra a 20 y dice cuántas faltan', async () => {
+  for (let i = 1; i <= 22; i++) await persona(`P${String(i).padStart(2, '0')}`, 9000, 'SEMANAL')
+  const v = await correr({ periodicidad: 'SEMANAL' })
+  expect(v.message).toContain('para 22 personas de tu RFC')
+  expect(v.message).toContain('P20 ($2,003.68) y 2 personas más.')
+  expect(v.preview).toMatchObject({ empleados: 22, personas: expect.objectContaining({ length: 20 }) })
+})
+
+it.each([
+  ['cambió un sueldo', () => prisma.employee.updateMany({ where: { rfc }, data: { salarioMensualBrutoCents: 2100000 } })],
+  ['entró otra persona', () => persona('Beto Prueba', 9000)],
+  ['otra persona ya la corrió', async () => si(await correr())],
+])('%s mientras se leía: no se corre', async (_, entretanto) => {
+  await persona('Ana Prueba', 20000)
+  await comprobarQueSeDetiene(mundo.c, 'payroll_run', { pedir: pedir(), entretanto })
+})
+
+it.each([
+  ['sin empleados de esa periodicidad', async () => ({}), 'No se corrió la nómina: no hay empleados activos con pago MENSUAL.'],
+  ['una fecha que no existe', async () => ({ fechaPago: '2026-02-31' }), 'La fecha de pago 2026-02-31 no existe.'],
+])('%s: lo dice en vez de pedir el sí', async (_, args, error) => {
+  expect(await correr(await args())).toMatchObject({ ok: false, error })
+})

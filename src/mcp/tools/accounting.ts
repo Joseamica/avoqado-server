@@ -33,11 +33,13 @@ import {
   updateFixedAsset,
 } from '@/services/fiscal/fixedAsset.service'
 import { generateDepreciationForVenue } from '@/services/fiscal/fixedAssetDepreciation.service'
-import { computePayrollPreview, createEmployee, listEmployees, runPayroll } from '@/services/fiscal/nomina.service'
+import { createEmployee, listEmployees, type NominaPorGuardar, runPayroll } from '@/services/fiscal/nomina.service'
 import { getFiscalReadiness } from '@/services/fiscal/fiscalReadiness.service'
 import { contabilidadPausada, MOTIVO_CONTABILIDAD_IVA_MIXTO } from '@/services/fiscal/exclusionContable'
 import { estadoIvaPorProducto } from '@/services/fiscal/encendidoIva.service'
 import { listarExcluidasDeLaGlobal } from '@/services/fiscal/cfdiGlobal.service'
+import { enLista } from '@/services/credits/coberturaDelSaldo'
+import { formatoPesos } from '@/services/giftCards/giftCardLimits'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { listStatements } from '@/services/dashboard/bankReconciliation.service'
@@ -68,6 +70,12 @@ async function ventasFueraDeLaGlobal(venueId: string) {
 
 /** Centavos enteros → pesos con 2 decimales (para lectura humana/LLM). */
 const pesos = (cents: number): number => Math.round(cents) / 100
+const alMediodia = (dia: string) => new Date(`${dia}T12:00:00Z`)
+const esFecha = (dia: string) => !isNaN(alMediodia(dia).getTime()) && alMediodia(dia).toISOString().startsWith(dia)
+const diaLargo = (dia: string) => new Intl.DateTimeFormat('es-MX', { dateStyle: 'long', timeZone: 'UTC' }).format(alMediodia(dia))
+const mesLargo = (mes: string) =>
+  new Intl.DateTimeFormat('es-MX', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(alMediodia(`${mes}-01`))
+const cuantas = (n: number) => `${n} ${n === 1 ? 'persona' : 'personas'}`
 
 /**
  * Mapa de IVA por tasa (clave = tasa string "0.16"/"0.08", valor en centavos) → objeto legible
@@ -1674,25 +1682,58 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
       const gate = await planGateMessage(venueId, 'CFDI', 'La nómina')
       if (gate) return text({ ok: false, planRequired: true, feature: 'CFDI', error: gate })
       const per = period || currentPeriod()
-      const otro = cayoEnOtro(per) // el mes que se VIO, aunque se confirme pasada la medianoche
+      const cada = periodicidad ?? 'MENSUAL'
+      if (!esFecha(fechaPago)) return text({ ok: false, error: `La fecha de pago ${fechaPago} no existe.` })
+      // Se compara el cálculo que se va a guardar, justo antes de guardarlo: con otro sueldo u otra persona se detiene (hz:39ee10e9:D9).
+      let v: NominaPorGuardar | undefined
+      let otro: ReturnType<typeof cayoEnOtro> = null
+      const r = await runPayroll(venueId, per, cada, fechaPago, { staffId: scope.staffId }, porGuardar => {
+        v = porGuardar
+        otro = cayoEnOtro([per, porGuardar])
+        return !confirm || !!otro
+      })
+      if (!v) otro = cayoEnOtro([per, r]) // el mes que se VIO, aunque se confirme pasada la medianoche
       if (otro) return otro
-      // Confirm-gate (M3): a payroll run computes withholdings for every active employee and POSTS an
-      // accounting journal entry. Idempotent by period, but the first run is a real financial write.
-      if (!confirm) {
+      if (v && !confirm) {
+        const { soloPoliza, rfc, lines, totals: t, isnCents } = v
+        const $ = (cents: number) => formatoPesos(cents / 100)
+        const nomina = `nómina ${cada.toLowerCase()} de ${mesLargo(per)}`
+        const personas = lines.slice(0, 20)
+        const faltan = lines.length - personas.length
         return text({
           ok: false,
           requiresConfirmation: true,
-          preview: { periodo: per, fechaPago, periodicidad: periodicidad ?? 'MENSUAL' },
-          message: `Vas a correr la NÓMINA de ${per} (pago ${fechaPago}, ${periodicidad ?? 'MENSUAL'}): calcula percepción/ISR/IMSS/neto de cada empleado activo y postea su póliza contable. Es idempotente (no duplica). Confirma con confirm:true.`,
+          preview: {
+            periodo: per,
+            fechaPago: v.fechaPago,
+            ...(v.fechaPago !== fechaPago ? { requestedFechaPago: fechaPago } : {}),
+            periodicidad: cada,
+            rfc,
+            empleados: t.empleados,
+            personas: personas.map(l => ({
+              nombre: l.nombre,
+              percepciones: pesos(l.totalPercepcionesCents),
+              subsidio: pesos(l.subsidioCents),
+              isrRetenido: pesos(l.isrRetenidoCents),
+              imssObrero: pesos(l.imssObreroCents),
+              neto: pesos(l.netoCents),
+            })),
+            percepciones: pesos(t.percepcionesCents),
+            subsidio: pesos(t.subsidioCents),
+            isrRetenido: pesos(t.isrCents),
+            imssObrero: pesos(t.imssCents),
+            neto: pesos(t.netoCents),
+            isn: pesos(isnCents),
+          },
+          message: soloPoliza
+            ? `La ${nomina} ya se había corrido (${cuantas(t.empleados)}, ${$(t.netoCents)} a pagar), pero le faltó su póliza contable: se registra ahora con esos mismos importes y fecha del ${diaLargo(v.fechaPago)}. No se calcula otra vez.`
+            : `Se corre la ${nomina}, con fecha de pago ${diaLargo(fechaPago)}, para ${cuantas(t.empleados)} de tu RFC ${rfc}: ${enLista([...personas.map(l => `${l.nombre} (${$(l.netoCents)})`), ...(faltan ? [`${cuantas(faltan)} más`] : [])])}. ` +
+              `Son ${$(t.percepcionesCents)} de sueldos, menos ${$(t.isrCents)} de ISR${t.subsidioCents ? ` (ya con ${$(t.subsidioCents)} de subsidio para el empleo)` : ''} y ${$(t.imssCents)} del IMSS: quedan ${$(t.netoCents)} a pagar. ` +
+              `Se registra su póliza contable; aquí no se le paga a nadie ni se timbran recibos. ` +
+              (isnCents ? `Aparte, al negocio le tocan ${$(isnCents)} de impuesto sobre nómina. ` : '') +
+              `Es una estimación, el cálculo definitivo lo hace tu nominista, y ya corrida no se vuelve a calcular.`,
         })
       }
-      const r = await runPayroll(
-        venueId,
-        per,
-        periodicidad === 'SEMANAL' || periodicidad === 'QUINCENAL' ? periodicidad : 'MENSUAL',
-        fechaPago,
-        { staffId: scope.staffId },
-      )
       if (r.needsFiscalSetup)
         return text({
           ok: false,
@@ -1711,6 +1752,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
       return text({
         ok: true,
         yaExistia: r.alreadyExists,
+        ...(v ? {} : { mensaje: 'Esta nómina ya estaba corrida y con su póliza: no se calculó ni se registró otra vez.' }),
         polizaPosteada: r.posted,
         empleados: r.totals.empleados,
         percepciones: pesos(r.totals.percepcionesCents),

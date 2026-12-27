@@ -394,6 +394,17 @@ export interface RunPayrollResult {
   isnCents: number
 }
 
+/** Lo que está a punto de guardarse, ya calculado. */
+export interface NominaPorGuardar {
+  /** Ya se había corrido y sólo falta su póliza: los importes son los guardados, sin renglones por persona. */
+  soloPoliza: boolean
+  rfc: string
+  fechaPago: string
+  lines: PayrollPreviewLine[]
+  totals: PayrollTotals
+  isnCents: number
+}
+
 const PAYROLL_MOVEMENTS = ['PAYROLL_SALARIES', 'ISR_PAYROLL_WITHHELD', 'IMSS_PAYABLE', 'SALARIES_PAYABLE'] as const
 
 /**
@@ -486,6 +497,8 @@ export async function runPayroll(
   periodicidad: PayrollPeriodicity,
   fechaPago: string,
   actor: { staffId?: string | null },
+  /** Recibe el cálculo justo antes de la primera escritura; si contesta `true`, no se guarda nada (hz:39ee10e9:D9). */
+  detener: (porGuardar: NominaPorGuardar) => boolean = () => false,
 ): Promise<RunPayrollResult> {
   if (!PERIOD_RE.test(period)) throw new BadRequestError('El periodo debe tener formato AAAA-MM (mes 01-12).')
   if (!/^\d{4}-\d{2}-\d{2}$/.test(fechaPago)) throw new BadRequestError('La fecha de pago debe tener formato AAAA-MM-DD.')
@@ -543,18 +556,22 @@ export async function runPayroll(
 
       const venue = await prisma.venue.findUnique({ where: { id: runVenueId }, select: { timezone: true } })
       const tz = venue?.timezone || DEFAULT_TZ
+      const fechaGuardada = formatInTimeZone(existing.fechaPago, tz, 'yyyy-MM-dd')
+      const isnCents = isnFor(existing.totalPercepcionesCents)
+      if (detener({ soloPoliza: true, rfc: scope.rfc, fechaPago: fechaGuardada, lines: [], totals: existingTotals, isnCents }))
+        return { ...base, alreadyExists: true, payrollRunId: existing.id, totals: existingTotals, isnCents }
       const lines = buildPayrollJournalLines(acct, {
         percepcionesCents: existing.totalPercepcionesCents,
         subsidioEntregadoCents,
         isrCents: existing.totalIsrCents,
         imssCents: existing.totalImssObreroCents,
         netoCents: existing.totalNetoCents,
-        isnCents: isnFor(existing.totalPercepcionesCents),
+        isnCents,
       })
       await postAndMarkPayrollRun({
         venueId: runVenueId,
         runId: existing.id,
-        date: formatInTimeZone(existing.fechaPago, tz, 'yyyy-MM-dd'),
+        date: fechaGuardada,
         lines,
         period,
         periodicidad,
@@ -568,7 +585,7 @@ export async function runPayroll(
         payrollRunId: existing.id,
         posted: true,
         totals: existingTotals,
-        isnCents: isnFor(existing.totalPercepcionesCents),
+        isnCents,
       }
     }
     return {
@@ -594,6 +611,8 @@ export async function runPayroll(
   for (const m of mapResult.mappings) if (m.account) acct.set(m.movementType, m.account.id)
   const missing = PAYROLL_MOVEMENTS.filter(m => !acct.has(m))
   if (missing.length > 0) return { ...base, missingMappings: missing }
+  if (detener({ soloPoliza: false, rfc: scope.rfc, fechaPago, lines: preview.lines, totals: preview.totals, isnCents: base.isnCents }))
+    return base
 
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
   const tz = venue?.timezone || DEFAULT_TZ
