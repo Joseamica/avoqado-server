@@ -61,24 +61,24 @@ export function articuloDanado(serialNumber: string): ConflictError {
 /**
  * Una misma serie puede tener varias fichas: la de la organización y la que crea la carga de existencias de cada sucursal. Se vende una,
  * pero el daño pudo quedar en otra (`markAsDamaged` marca la de la sucursal; las perdidas se marcaron por script en la de la organización):
- * quien vende pregunta por todas (hz:3d4be3d8:D4). Sin ficha de la organización, las de dos sucursales son artículos distintos.
+ * quien vende pregunta por todas (hz:3d4be3d8:D4). Sin ficha de la organización sólo cuentan las de su
+ * sucursal (una vieja pudo guardarse en minúsculas): las de dos sucursales son artículos distintos.
  */
 export async function danadoEnSuOtraFicha(
   client: Prisma.TransactionClient,
   { venueId, organizationId, serialNumber }: Pick<SerializedItem, 'venueId' | 'organizationId' | 'serialNumber'>,
 ): Promise<boolean> {
   const mismaSerie = { serialNumber: { in: [...new Set([serialNumber, serialNumber.toUpperCase(), serialNumber.toLowerCase()])] } }
-  if (venueId) {
-    const deLaOrganizacion = await client.serializedItem.findFirst({
-      where: { ...mismaSerie, venueId: null, organization: { venues: { some: { id: venueId } } } },
-      select: { organizationId: true },
-    })
-    if (!deLaOrganizacion) return false
-    organizationId = deLaOrganizacion.organizationId
-  }
-  const danadas = await client.serializedItem.count({
-    where: { ...mismaSerie, status: 'DAMAGED', OR: [{ organizationId }, { venue: { organizationId: organizationId! } }] },
-  })
+  const deLaOrganizacion = venueId
+    ? await client.serializedItem.findFirst({
+        where: { ...mismaSerie, venueId: null, organization: { venues: { some: { id: venueId } } } },
+        select: { organizationId: true },
+      })
+    : { organizationId }
+  const suyas = deLaOrganizacion
+    ? [{ organizationId: deLaOrganizacion.organizationId }, { venue: { organizationId: deLaOrganizacion.organizationId! } }]
+    : [{ venueId }]
+  const danadas = await client.serializedItem.count({ where: { ...mismaSerie, status: 'DAMAGED', OR: suyas } })
   return danadas > 0
 }
 
