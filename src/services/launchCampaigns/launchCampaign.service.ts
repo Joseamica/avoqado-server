@@ -20,6 +20,7 @@ import type { LaunchCampaignStatus } from '@prisma/client'
 // ninguna prueba grita. Ver `launchCampaignEnums.ts`.
 import { CAMPAIGN_STATUS } from './launchCampaignEnums'
 import prisma from '../../utils/prismaClient'
+import { loVistoCambio } from '../shared/loVistoCambio'
 import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import { logAction } from '../dashboard/activity-log.service'
 import logger from '../../config/logger'
@@ -361,7 +362,7 @@ export async function updateLaunchCampaign(
   try {
     desplazada = await prisma.$transaction(async tx => {
       const previa = marcar ? await soltarVitrinaDelGiro(tx, giroDestino, id, staffId) : null
-      if (marcar && desplazaA !== undefined && (previa?.id ?? null) !== desplazaA) throw new SinEscribir()
+      if (marcar && desplazaA !== undefined && (previa?.id ?? null) !== desplazaA) throw loVistoCambio()
       const r = await tx.launchCampaign.updateMany({ where, data })
       // Se lanza DENTRO: si el CAS pierde, la desmarca de la otra campaña se revierte con él.
       if (r.count === 0) throw new SinEscribir()

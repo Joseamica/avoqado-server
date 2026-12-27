@@ -1,6 +1,8 @@
 /** hz:39ee10e9:D9 · `create_discount` automático: cuánto quita de verdad y que se aplica solo. El manual no pide confirmar. */
 import prisma from '@/utils/prismaClient'
 import { registerDiscountTools } from '@/mcp/tools/discounts'
+import { evaluateAutomaticDiscounts } from '@/services/dashboard/discountEngine.service'
+import { orden } from '../../commission/_mundoComisiones'
 import { ensena } from '../../../__helpers__/ensenaLoQueGuarda'
 import { mundoDelAsistente } from './_mundo'
 
@@ -14,8 +16,8 @@ const interno = {
 const ACTIVO = 'Queda activo desde ahora.'
 /** hz:3d4be3d8:D3: ninguna caja ni terminal lo pone sola todavía. */
 const DONDE = 'En tu tienda en línea se aplica solo a quien entra con su cuenta; en la caja y en la terminal, tu equipo lo escoge.'
-const SIN_COMBOS = '(sin contar combos ni promociones)'
-const COMBOS = 'depende de lo que lleve cada cuenta: tests/unit/services/dashboard/discountEnginePromotions'
+const SIN_COMBOS = '(sin contar combos, promociones ni paquetes)'
+const COMBOS = '«una cuenta con paquete», abajo, y tests/unit/services/dashboard/discountEnginePromotions'
 const descuento = (a: Record<string, unknown>) => ({ tabla: 'Discount', es: { venueId: mundo.m.venueId }, a })
 const activo = () => descuento({ isAutomatic: true, active: true })
 /** Quién lo creó es la ficha de la dueña en esa sucursal. */
@@ -113,6 +115,23 @@ ensena('create_discount', 'monto', ['venueId', 'name', 'type=fixed_amount', 'val
   datos: { preview: { name: 'Bienvenida', type: 'FIXED_AMOUNT', value: 50, automatic: true, minPurchase: null, maxDiscount: null } },
   contesta: { ok: true, discount: { value: 50 } },
 }))
+
+it('una cuenta con paquete: la cortesía quita lo demás, no el paquete', async () => {
+  const { venueId } = mundo.m
+  await prisma.discount.deleteMany({ where: { venueId } })
+  const v = await mundo.c.call('create_discount', pedir({ name: 'Todo gratis', type: 'comp', value: 100 }))
+  await mundo.c.call('create_discount', { ...v.confirmationArguments, confirm: true, confirmationToken: v.confirmationToken })
+  const paquete = await prisma.creditPack.create({ data: { venueId, name: 'Diez clases', price: 500 } })
+  const orderId = await orden(mundo.m, { subtotal: 550 })
+  const renglon = (productName: string, total: number, creditPackId?: string) =>
+    prisma.orderItem.create({ data: { orderId, productName, quantity: 1, unitPrice: total, taxAmount: 0, total, creditPackId } })
+  await renglon('Diez clases', 500, paquete.id)
+  await renglon('Té', 50)
+  const [cortesia] = await evaluateAutomaticDiscounts(orderId)
+  expect(cortesia).toMatchObject({ name: 'Todo gratis', amount: 50 })
+  await prisma.orderItem.deleteMany({ where: { orderId } })
+  await prisma.creditPack.delete({ where: { id: paquete.id } })
+})
 
 it('una cortesía sin otro número pedido no trae el «Pediste»', async () => {
   for (const value of [0, 100])

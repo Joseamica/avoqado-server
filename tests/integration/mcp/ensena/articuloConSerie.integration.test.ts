@@ -4,10 +4,11 @@ import { registerSerializedTools } from '@/mcp/tools/serialized'
 import { registerManualSaleTools } from '@/mcp/tools/manualSale'
 import { comprobarQueSeDetiene, type Efecto, ensena, type Parte } from '../../../__helpers__/ensenaLoQueGuarda'
 import { type McpScope, resolveScope } from '@/mcp/scope'
+import { llaveDeLaSim } from '@/services/dashboard/manualSale.service'
 import { serializedInventoryService } from '@/services/serialized-inventory/serializedInventory.service'
 import { conectarPorElCatalogo } from '../../../__helpers__/mcp-por-el-catalogo'
 import { orden } from '../../commission/_mundoComisiones'
-import { mundoDelAsistente } from './_mundo'
+import { confirmarMientras, mundoDelAsistente } from './_mundo'
 
 const mundo = mundoDelAsistente('serie', (s, scope) => {
   registerSerializedTools(s, scope)
@@ -505,6 +506,32 @@ ensena(
     })
   },
 )
+
+it('🔴 la tienda da de alta la misma serie justo al guardar: no vende una ficha que no se anunció', async () => {
+  await prenderNumero(false)
+  const item = await sim()
+  const tienda = await prisma.venue.findUniqueOrThrow({ where: { id: mundo.m.venueId }, select: { name: true } })
+  const v = await mundo.c.call('record_serialized_sale', {
+    iccid: item.serialNumber,
+    promoterName: await nombreDe(mundo.m.bea),
+    storeName: tienda.name,
+    saleDate: '2026-07-05',
+    saleType: 'Línea nueva',
+    paymentForm: 'Efectivo',
+    amount: 10,
+  })
+  const ventas = () => prisma.order.count({ where: { venueId: mundo.m.venueId, type: 'MANUAL_ENTRY' } })
+  const antes = await ventas()
+  const contesta = await confirmarMientras(mundo.c, 'record_serialized_sale', v, async tx => {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${llaveDeLaSim(mundo.m.orgId, item.serialNumber)}, 0))::text`
+    await tx.serializedItem.create({
+      data: { venueId: mundo.m.venueId, categoryId: categoria, serialNumber: item.serialNumber, createdBy: mundo.m.owner },
+    })
+  })
+  expect(contesta).toMatchObject({ ok: false, stale: true, needsInput: true })
+  expect(await ventas()).toBe(antes)
+  expect(await prisma.serializedItem.count({ where: { serialNumber: item.serialNumber, status: 'AVAILABLE' } })).toBe(2)
+})
 
 it('falta el número que tu organización exige, o la fecha no existe: lo dice en vez de pedir el sí', async () => {
   await prenderNumero(true)

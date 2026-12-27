@@ -10,7 +10,7 @@ import { mapPaymentForm, parseAmount, resolveIccid, resolveStaffByCode, resolveV
 import { createOneManualSale, isPortabilidadSale, resolveRowNumbers } from '@/services/dashboard/manualSale.service'
 import { normalizeSerial } from '@/services/serialized-inventory/serializedInventory.service'
 import prisma from '@/utils/prismaClient'
-import { cayoEnOtro } from '../loQueSeVio'
+import { cayoEnOtro, porQueNo } from '../loQueSeVio'
 import { sinRuido } from '../decimales'
 import { formatoPesos } from '@/services/giftCards/giftCardLimits'
 import { isLinkingNumberEnabledForOrg } from '@/services/playtelecom/linkingNumber.flag'
@@ -233,10 +233,9 @@ export function registerManualSaleTools(server: McpServer, scope: McpScope) {
 
       const result = await createOneManualSale(scope.activeOrg, scope.staffId, row, {
         requireLinkingNumber,
+        fichaVista: deLaTienda?.id ?? sim.item.id,
       })
-      if (!result.ok) {
-        return text({ ok: false, error: result.error })
-      }
+      if (!result.ok) return text(porQueNo({ code: result.code, message: result.error }))
 
       await auditMcpWrite(scope, {
         action: 'MANUAL_SALE_RECORDED_VIA_MCP',

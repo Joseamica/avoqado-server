@@ -6,14 +6,8 @@ import { type McpScope, resolveScope } from '@/mcp/scope'
 import { buildCreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrder'
 import { conectarPorElCatalogo } from '../../../__helpers__/mcp-por-el-catalogo'
 import { categoria, orden } from '../../commission/_mundoComisiones'
-import {
-  crearNegocioDePrueba,
-  esperarAQueAlguienEspereA,
-  limpiarNegocioDePrueba,
-  pidDe,
-  sembrarVentaDeTarjetasSinPagar,
-} from '../../giftCards/sembrarTarjetasDeRegalo'
-import { mundoDelAsistente } from './_mundo'
+import { crearNegocioDePrueba, limpiarNegocioDePrueba, sembrarVentaDeTarjetasSinPagar } from '../../giftCards/sembrarTarjetasDeRegalo'
+import { confirmarMientras, mundoDelAsistente } from './_mundo'
 
 const mundo = mundoDelAsistente('pago-manual', registerPaymentTools)
 
@@ -577,24 +571,12 @@ it.each([
   const [ana, beto] = [await clienta('Ana'), await clienta('Beto')]
   const { id } = await cuenta(100, ana)
   const v = await mundo.c.call('record_manual_payment', pedir({ orderId: id, amount: 100 }))
-  let confirmada: Promise<any> | undefined
-  // La otra persona tiene la cuenta tomada: la herramienta todavía lee lo de antes y el servicio espera su turno.
-  await prisma.$transaction(
-    async tx => {
-      await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${id} FOR UPDATE`
-      if (cambio) await tx.orderCustomer.updateMany(cambio(id, beto.id))
-      else await tx.order.update({ where: { id }, data: { subtotal: 150, total: 150, remainingBalance: 150 } })
-      const pid = await pidDe(tx)
-      confirmada = mundo.c.call('record_manual_payment', {
-        ...v.confirmationArguments,
-        confirm: true,
-        confirmationToken: v.confirmationToken,
-      })
-      await esperarAQueAlguienEspereA(pid)
-    },
-    { timeout: 15_000 },
-  )
-  expect(await confirmada).toMatchObject({ ok: false, stale: true, needsInput: true })
+  const confirmada = await confirmarMientras(mundo.c, 'record_manual_payment', v, async tx => {
+    await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${id} FOR UPDATE`
+    if (cambio) await tx.orderCustomer.updateMany(cambio(id, beto.id))
+    else await tx.order.update({ where: { id }, data: { subtotal: 150, total: 150, remainingBalance: 150 } })
+  })
+  expect(confirmada).toMatchObject({ ok: false, stale: true, needsInput: true })
   expect(await prisma.payment.count({ where: { orderId: id } })).toBe(0)
   expect(await prisma.customer.findUnique({ where: { id: beto.id } })).toMatchObject({ totalVisits: 0 })
 })

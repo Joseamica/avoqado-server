@@ -183,7 +183,7 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
         const cortesia = type === 'comp'
         const quita =
           (type === 'fixed_amount' ? formatoPesos(guardado) : `el ${guardado} %`) +
-          ' de la cuenta (sin contar combos ni promociones)' +
+          ' de la cuenta (sin contar combos, promociones ni paquetes)' +
           (maxDiscount !== undefined ? `, hasta ${formatoPesos(maxDiscount)}` : '') +
           (minPurchase ? `, en cuentas de ${formatoPesos(minPurchase)} o más` : '')
         const otroNumero = cortesia && value !== 0 && value !== guardado

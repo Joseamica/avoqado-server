@@ -1,8 +1,10 @@
 /** El negocio, la dueña y el asistente conectado que comparten los casos de `ensena`. */
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import type { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { type McpScope, resolveScope } from '@/mcp/scope'
 import { conectarPorElCatalogo } from '../../../__helpers__/mcp-por-el-catalogo'
+import { esperarAQueAlguienEspereA, pidDe } from '../../giftCards/sembrarTarjetasDeRegalo'
 import { asegurarBaseDePrueba, borrarMundoComisiones, crearMundoComisiones, type MundoComisiones } from '../../commission/_mundoComisiones'
 
 export interface Mundo {
@@ -33,4 +35,27 @@ export function mundoDelAsistente(
     await borrarMundoComisiones(mundo.m)
   })
   return mundo
+}
+
+/**
+ * El «sí» llega cuando otra persona tiene tomado lo mismo (`entretanto` lo toma y lo cambia): la herramienta todavía lee lo de antes, y es el
+ * servicio, al llegar su turno, quien tiene que notarlo.
+ */
+export async function confirmarMientras(
+  c: Mundo['c'],
+  herramienta: string,
+  vista: { confirmationArguments: object; confirmationToken: string },
+  entretanto: (tx: Prisma.TransactionClient) => Promise<unknown>,
+) {
+  let contesta: Promise<any> | undefined
+  await prisma.$transaction(
+    async tx => {
+      await entretanto(tx)
+      const pid = await pidDe(tx)
+      contesta = c.call(herramienta, { ...vista.confirmationArguments, confirm: true, confirmationToken: vista.confirmationToken })
+      await esperarAQueAlguienEspereA(pid)
+    },
+    { timeout: 15_000 },
+  )
+  return contesta
 }
