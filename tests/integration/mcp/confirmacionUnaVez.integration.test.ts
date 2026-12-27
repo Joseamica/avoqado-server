@@ -599,6 +599,22 @@ describe('lo que contesta una confirmación repetida', () => {
     expect(hechas).toHaveLength(0)
   })
 
+  it('cambian la llave de sesión entre la vista previa y la confirmación: se aplica una vez y al repetir contesta lo mismo (hz:1122f93f:D4)', async () => {
+    const { id: productId, name } = await producto()
+    const vista = await asistente('adjust_stock', { venueId, name, delta: 10 })
+    const antes = process.env.ACCESS_TOKEN_SECRET
+    process.env.ACCESS_TOKEN_SECRET_ANTERIOR = antes
+    process.env.ACCESS_TOKEN_SECRET = `${antes}-nueva`
+    try {
+      expect(await confirmar(asistente, 'adjust_stock', vista)).toMatchObject({ ok: true })
+      expect(await confirmar(asistente, 'adjust_stock', vista)).toMatchObject({ ok: true, alreadyConfirmed: true })
+    } finally {
+      process.env.ACCESS_TOKEN_SECRET = antes
+      delete process.env.ACCESS_TOKEN_SECRET_ANTERIOR
+    }
+    expect(await prisma.inventoryMovement.count({ where: { inventory: { productId } } })).toBe(1)
+  })
+
   it('vencida: contesta lo que ya se hizo y nunca empieza nada', async () => {
     const { hechas, registrar } = deMentira(() => text({ ok: true, folio: 'A1' }))
     const llamar = await conectar([registrar])

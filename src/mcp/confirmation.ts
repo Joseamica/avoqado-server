@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto'
 import jwt from 'jsonwebtoken'
+import { verificarJwtFirmadoAntes } from '@/utils/llavesParaLeer'
 import { operationHash } from '@/utils/operationHash'
 import type { McpScope } from './scope'
 
@@ -38,11 +39,11 @@ export function loFirmado(token: string): { cae?: string; repite?: string } | nu
 export function validConfirmation(token: unknown, scope: McpScope, tool: string, args: unknown, aunqueVenza = false): boolean {
   if (typeof token !== 'string') return false
   try {
-    const p = jwt.verify(token, secret(), {
+    const p = verificarJwtFirmadoAntes(token, {
       audience: [audience, audienceUnaVez],
       algorithms: ['HS256'],
       ignoreExpiration: aunqueVenza,
-    }) as jwt.JwtPayload
+    })
     return p.sub === scope.staffId && p.org === scope.activeOrg && p.tool === tool && p.hash === operationHash(args)
   } catch {
     return false
