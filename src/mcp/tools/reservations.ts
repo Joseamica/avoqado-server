@@ -20,6 +20,7 @@ import { operationHash } from '@/utils/operationHash'
 import type { LoQueRegresa } from '@/services/dashboard/creditPack.public.service'
 import { loQuePasoConSuDeposito } from '@/services/reservation/avisosDeClase'
 import { laCitaEsta } from '@/services/reservation/estadoDeCita'
+import { isReservationPrepaymentTenderKind } from '@/services/reservation/reservationPrepaymentPredicates'
 import {
   createReservation,
   rescheduleAppointmentReservation,
@@ -61,7 +62,7 @@ import {
   palabraDelDeposito,
   textoPrimeroDi,
 } from '@/services/reservation/preguntaDelAnticipo'
-import { previewUndoNoShow, undoNoShow, type UndoNoShowPlan } from '@/services/reservation/undoNoShow.service'
+import { ensayarSiLlego, type LoQueSeCorrige, undoNoShow, type UndoNoShowPlan } from '@/services/reservation/undoNoShow.service'
 import { afterNoShowCorrection, PENDING_TEXT } from '@/services/reservation/noShowNotices.service'
 import { getMyClassNow } from '@/services/reservation/coachClass.service'
 import { canVenueChargeOnline } from '@/services/payments/ecommerceCapability'
@@ -120,11 +121,12 @@ const mxn = (n: number) => `$${n.toLocaleString('es-MX', { minimumFractionDigits
 /**
  * D4: lo que revertiría «Sí llegó», en llano. `done = false` es la vista previa (lo que va a pasar, antes de confirmar);
  * `done = true` es el «Listo:» de después (lo que ya pasó). Con monto y nombre del paquete dice exactamente cuánto y de qué;
- * sin ellos (un plan guardado antes de que existieran) cae al texto genérico.
+ * sin ellos (un plan guardado antes de que existieran) cae al texto genérico. `detalle`: cada paquete ya dicho con cómo queda, y si hay
+ * algo más que decir (entonces no es cierto que «sólo cambia el estado»).
  */
-export function describeNoShowUndo(plan: UndoNoShowPlan, done = false): string[] {
-  const lines: string[] = []
-  if (plan.creditToReconsume > 0) {
+export function describeNoShowUndo(plan: UndoNoShowPlan, done = false, detalle?: { paquetes: string[]; hayMas: boolean }): string[] {
+  const lines: string[] = [...(detalle?.paquetes ?? [])]
+  if (plan.creditToReconsume > 0 && !detalle) {
     const n = plan.creditToReconsume
     lines.push(
       plan.packName
@@ -146,7 +148,7 @@ export function describeNoShowUndo(plan: UndoNoShowPlan, done = false): string[]
         : `El depósito retenido ${done ? 'volvió' : 'vuelve'} a quedar como pagado.`,
     )
   }
-  if (lines.length === 0) {
+  if (lines.length === 0 && !detalle?.hayMas) {
     lines.push(
       done
         ? 'No había crédito, multa ni depósito que revertir: sólo cambió el estado de la reserva.'
@@ -327,6 +329,67 @@ function loDeshecho(d: LoQueSeDeshace, r: Pick<Reservation, 'depositStatus' | 'd
       ? `Se le ${hecho ? 'quitó' : 'quita'} el sello que ganó al llegar${seVa ? `, y con él ${seVa}, que no había usado` : ''}.`
       : seVa && `Pierde ${seVa}.`,
   ].filter(t => typeof t === 'string')
+}
+/** Lo que cambia por «Sí llegó». `hecho`: ya se corrigió. */
+function loCorregido({ plan, paquetes, lugares }: LoQueSeCorrige, tz: string, hayMas: boolean, hecho = false): string[] {
+  const { tenia, quitados } = lugares
+  const quedan = tenia - quitados
+  const suLugar =
+    quitados === 0
+      ? []
+      : quedan === 0
+        ? [`Su${tenia > 1 ? `s ${tenia} lugares` : ' lugar'} ya ${tenia > 1 ? 'los' : 'lo'} tiene otra persona: queda sin lugar asignado.`]
+        : [`${quitados} de sus ${tenia} lugares ya ${quitados > 1 ? 'los' : 'lo'} tiene otra persona: conserva ${quedan}.`]
+  return [
+    ...describeNoShowUndo(plan, hecho, {
+      paquetes: paquetes.map(p => {
+        const que = p.ilimitado
+          ? `Su paquete ilimitado «${p.paquete}» ${hecho ? 'volvió' : 'vuelve'} a contar ${p.vuelven === 1 ? 'ese uso' : `esos ${p.vuelven} usos`}`
+          : `Se le ${p.vuelven === 1 ? (hecho ? 'volvió' : 'vuelve') : hecho ? 'volvieron' : 'vuelven'} a descontar ${creditos(p.vuelven)} de su paquete «${p.paquete}», ${p.vuelven === 1 ? 'el que le regresó' : 'los que le regresaron'} al marcar «No se presentó»`
+        const queda = p.ilimitado
+          ? ''
+          : p.seAcaba
+            ? ': con eso se acaba'
+            : p.quedan === null
+              ? ''
+              : p.quedan === 0
+                ? ': ya no le queda ninguno de ese servicio'
+                : `: ${p.quedan === 1 ? 'le queda 1' : `le quedan ${p.quedan}`}`
+        const vigencia =
+          p.cambiaDeVigencia && p.vence ? `, y ${p.vence <= new Date() ? 'venció' : 'vale hasta'} el ${fechaLarga(p.vence, tz)}` : ''
+        return `${que}${queda}${vigencia}.`
+      }),
+      hayMas: hayMas || suLugar.length > 0,
+    }),
+    ...suLugar,
+  ]
+}
+const LE_TOCA_SU_SELLO = 'Con su llegada le toca un sello en su tarjeta: se le pone solo en unos minutos, si hoy no llegó a su tope.'
+const SE_AVISA_LO_PENDIENTE = 'Se le avisa a los encargados del negocio.'
+/** La cuenta que se abre al llegar con lo que pagó en línea. */
+const comoQuedaSuCuenta = (total: number, falta: number) =>
+  falta > 0 ? `${mxn(total)} y faltan ${mxn(falta)}` : `${mxn(total)} y ya queda pagada`
+/** Cómo quedó su cuenta tras la llegada, si trae lo que pagó en línea o si no se pudo abrir. */
+async function suCuentaAlLlegar(r: Pick<Reservation, 'depositAmount'>, { orderId, orderError }: { orderId?: string; orderError?: string }) {
+  if (orderError)
+    return ` Su cuenta no se pudo abrir: no le cobres el total, porque ya pagó ${enPesos(r.depositAmount!)} en línea. Pídelo otra vez para abrirla.`
+  const cuenta =
+    orderId &&
+    (await prisma.order.findUnique({
+      where: { id: orderId },
+      select: {
+        orderNumber: true,
+        total: true,
+        remainingBalance: true,
+        payments: { select: { amount: true, tenderType: { select: { systemKind: true } } }, take: 50 },
+      },
+    }))
+  if (!cuenta) return ''
+  const enLinea = cuenta.payments
+    .filter(p => isReservationPrepaymentTenderKind(p.tenderType?.systemKind))
+    .reduce((suma, p) => suma + Number(p.amount), 0)
+  if (enLinea <= 0) return ''
+  return ` Su cuenta ${cuenta.orderNumber} ya trae los ${mxn(enLinea)} que pagó en línea: es de ${comoQuedaSuCuenta(Number(cuenta.total), Number(cuenta.remainingBalance))}.`
 }
 /** Qué pasa con las clases de su paquete al cancelar. `hecho`: ya se canceló. */
 function loDeSuPaquete(p: LoQueRegresa, tz: string, hecho = false): string {
@@ -1269,50 +1332,61 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       const gate = await planGateMessage(venueId, ...RESERVATIONS_GATE)
       if (gate) return text({ ok: false, planRequired: true, error: gate })
 
-      const reservation = await prisma.reservation.findFirst({
-        where: { ...where, confirmationCode },
-        select: { id: true, venueId: true, status: true },
-      })
+      const reservation = await prisma.reservation.findFirst({ where: { ...where, confirmationCode }, include: PARA_NOMBRARLA })
       if (!reservation) {
         return text({ ok: false, error: `No encontré la reservación ${confirmationCode} en ese venue.` })
       }
 
       // El motivo se normaliza ANTES de atar el token: así el espacio de más no invalida una confirmación legítima.
       const cleanReason = reason?.trim() || undefined
-      const binding = { venueId, confirmationCode, reason: cleanReason ?? null }
+      const quien = {
+        reservationId: reservation.id,
+        venueId: reservation.venueId,
+        actor: { type: 'HUMAN' as const, staffId: scope.staffId },
+        source: 'MCP' as const,
+      }
 
       try {
-        if (!confirmationToken?.trim()) {
-          const plan = await previewUndoNoShow(prisma, reservation.venueId, reservation.id, new Date())
-          return text({
-            ok: false,
-            requiresConfirmation: true,
-            preview: plan,
-            message:
-              `Vas a corregir el «No se presentó» de la reserva ${confirmationCode}: pasará a «Sí llegó». ` +
-              `${describeNoShowUndo(plan).join(' ')} Nunca se devuelve dinero a la tarjeta desde aquí. ` +
-              `Confirma con el operador y, sólo con su sí, vuelve a llamar con los mismos venueId, confirmationCode y reason más este confirmationToken (vale ${CONFIRMATION_TTL / 60} minutos).`,
-            confirmationToken: issueConfirmation(scope, 'undo_no_show', binding),
-            expiresInSeconds: CONFIRMATION_TTL,
-          })
-        }
-
-        if (!validConfirmation(confirmationToken, scope, 'undo_no_show', binding)) {
-          return text({
-            ok: false,
-            code: 'NO_SHOW_UNDO_CONFIRMATION_INVALID',
-            error: `La confirmación venció (dura ${CONFIRMATION_TTL / 60} minutos) o no corresponde a estos datos (local, reserva o motivo distintos). Pide una vista previa nueva llamando sin confirmationToken y confírmala tal cual.`,
-          })
+        // Lo mismo que va a guardar, o por qué se niega. Ya no está «No se presentó»: no hay nada que confirmar, y el servicio contesta que
+        // ya estaba corregida o por qué no se puede.
+        const cmd = { ...quien, now: new Date(), reason: cleanReason }
+        const va = reservation.status === 'NO_SHOW' ? await ensayarSiLlego(cmd) : null
+        if (va) {
+          const { cuenta, sello } = va.despues
+          const message = [
+            `Se corrige el «No se presentó» de ${await laReserva(reservation)}. Queda como «Llegó», con la hora en que lo confirmes.`,
+            ...loCorregido(va.corregido, reservation.venue.timezone, !!cuenta || sello),
+            ...(cuenta
+              ? [
+                  `Después se abre su cuenta con los ${mxn(cuenta.pagado)} que ya pagó en línea: hoy es de ${comoQuedaSuCuenta(cuenta.total, cuenta.total - cuenta.pagado)}.`,
+                ]
+              : []),
+            ...(sello ? [LE_TOCA_SU_SELLO] : []),
+            ...(va.corregido.plan.pending.length > 0 ? [SE_AVISA_LO_PENDIENTE] : []),
+            ...(cleanReason ? [`Se anota: «${cleanReason}».`] : []),
+          ].join(' ')
+          const binding = { venueId, confirmationCode, reason: cleanReason ?? null, visto: operationHash(message) }
+          if (!confirmationToken?.trim()) {
+            return text({
+              ok: false,
+              requiresConfirmation: true,
+              preview: va.corregido.plan,
+              message,
+              confirmationToken: issueConfirmation(scope, 'undo_no_show', binding),
+              expiresInSeconds: CONFIRMATION_TTL,
+            })
+          }
+          if (!validConfirmation(confirmationToken, scope, 'undo_no_show', binding)) {
+            return text({
+              ok: false,
+              code: 'NO_SHOW_UNDO_CONFIRMATION_INVALID',
+              error: `La confirmación venció (dura ${CONFIRMATION_TTL / 60} minutos) o ya no corresponde: cambió la reserva, su paquete, su cuenta o el motivo. Pide una vista previa nueva llamando sin confirmationToken y confírmala tal cual.`,
+            })
+          }
         }
 
         // 🔴 Transacción normal (READ COMMITTED), nunca serializable: undoNoShow lee lo que markNoShow ya confirmó.
-        const quien = {
-          reservationId: reservation.id,
-          venueId: reservation.venueId,
-          actor: { type: 'HUMAN' as const, staffId: scope.staffId },
-          source: 'MCP' as const,
-        }
-        const result = await prisma.$transaction(tx => undoNoShow(tx, { ...quien, now: new Date(), reason: cleanReason }))
+        const result = await prisma.$transaction(tx => undoNoShow(tx, { ...cmd, visto: operationHash(va?.corregido ?? null) }))
         if (result.outcome === 'UNDONE') {
           void afterNoShowCorrection(result.correction.id) // después del commit y sin esperarlo; nunca lanza
           await auditMcpWrite(scope, {
@@ -1324,18 +1398,26 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
           })
         }
         const pending = result.correction.pending
+        const cuenta = await abrirCuentaDelAnticipo(quien, result)
+        const suCuenta = await suCuentaAlLlegar(reservation, cuenta)
+        const { corregido } = result
         return text({
           ok: true,
           outcome: result.outcome,
           plan: result.plan,
           pending,
-          ...(await abrirCuentaDelAnticipo(quien, result)),
-          message:
-            result.outcome === 'ALREADY_UNDONE'
-              ? `La reserva ${confirmationCode} ya estaba corregida a «Sí llegó»: no se cambió nada.`
-              : `Listo: la reserva ${confirmationCode} quedó como «Sí llegó». ${describeNoShowUndo(result.plan, true).join(' ')}`,
+          ...cuenta,
+          message: !corregido
+            ? `La reserva ${confirmationCode} ya estaba corregida a «Llegó»: no se corrigió otra vez.${suCuenta}`
+            : [
+                `Listo: la reserva ${confirmationCode} de ${deQuienEs(reservation)} quedó como «Llegó».`,
+                ...loCorregido(corregido, reservation.venue.timezone, !!suCuenta || !!va?.despues.sello, true),
+                ...(suCuenta ? [suCuenta.trim()] : []),
+                ...(va?.despues.sello ? [LE_TOCA_SU_SELLO] : []),
+              ].join(' '),
         })
       } catch (err) {
+        if ((err as { code?: string })?.code === LO_VISTO_CAMBIO) return text(YA_CAMBIO)
         return text(reservationToolError(err))
       }
     },

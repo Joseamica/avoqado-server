@@ -32,6 +32,9 @@ import { redeemPointsToOrder } from '@/services/mobile/loyalty.mobile.service'
 import { redeemStampReward } from '@/services/wallet/redeemStampReward.service'
 import prisma from '@/utils/prismaClient'
 import { type Caso, comprobarQueSeDetiene, type Efecto, ensena } from '../../../__helpers__/ensenaLoQueGuarda'
+import { markNoShow } from '@/services/dashboard/reservation.dashboard.service'
+import { undoNoShow } from '@/services/reservation/undoNoShow.service'
+import { ensureReservationPrepaymentTender } from '@/services/reservation/reservationPrepaymentTender'
 import { checkInReservationAndOpenOrder, deshacerLlegada } from '@/services/reservation/checkIn.service'
 import { categoria } from '../../commission/_mundoComisiones'
 import type { Cambio } from '../../../__helpers__/loQueCambio'
@@ -47,6 +50,7 @@ afterAll(async () => {
   await prisma.stampEvent.deleteMany({ where })
   await prisma.stampCard.deleteMany({ where })
   await prisma.loyaltyConfig.deleteMany({ where })
+  await prisma.reservationNoShowCorrection.deleteMany({ where })
   await prisma.reservation.deleteMany({ where })
   await prisma.classSession.deleteMany({ where })
   await prisma.creditItemBalance.deleteMany({ where: { creditPackPurchase: where } })
@@ -1006,5 +1010,334 @@ describe('undo_check_in · lo que no se puede o ya no es', () => {
     ).rejects.toMatchObject({ code: 'LO_VISTO_CAMBIO' })
     await sigue(r)
     expect(await prisma.order.findFirst({ where: { reservationId: r.id } })).toEqual(antes)
+  })
+})
+
+/** Se marcó «No se presentó», como lo hace RECEPCIÓN: le regresa lo de su paquete y, con `deposit`, decide lo que pagó en línea. */
+async function noVino(r: { id: string }, deposit?: 'KEEP', mas: Prisma.ReservationUncheckedUpdateInput = {}) {
+  await ajustar({ creditNoShowRefund: true })
+  await markNoShow(mundo.m.venueId, r.id, mundo.m.owner, { deposit })
+  return prisma.reservation.update({ where: { id: r.id }, data: mas })
+}
+const corregida = (r: { id: string }, de: object = {}, a: object = {}) => ({
+  tabla: 'Reservation',
+  es: { id: r.id },
+  de: { status: 'NO_SHOW', noShowAt: expect.any(String), ...de },
+  a: { status: 'CHECKED_IN', noShowAt: null, checkedInAt: expect.any(String), ...a },
+})
+const NADA = { creditToReconsume: 0, clearFee: false, restoreDeposit: false, feeAmount: null, depositAmount: null, packName: null }
+/** Lo que comparte cada caso de «Sí llegó»: de quién es, y lo que se lee al terminar. */
+const alCorregir = (
+  r: { id: string; confirmationCode: string; startsAt: Date },
+  quien: string,
+  que: string,
+  plan: object,
+  pending: string[] = [],
+) => {
+  const suPlan = { ...NADA, ...plan, pending }
+  return {
+    ...comun(),
+    copia: ['confirmationToken'],
+    interno: {
+      ...porDentro('Reservation', ['statusLog', 'checkInMethod', 'stampEligibleAt'], 'la marca de su llegada'),
+      'Reservation.stampGeneration': [1, 'cuántas veces se marcó su llegada'],
+      'Reservation.checkedInByStaffId': [mundo.m.owner, 'quien confirma'],
+      ...porDentro('ReservationNoShowCorrection', ['plan', 'source', 'noticeSentAt'], 'lo mismo que se enseñó, para la Bitácora'),
+      'ReservationNoShowCorrection.actorStaffId': [mundo.m.owner, 'quien confirma'],
+      'CreditTransaction.reason': 'por qué se volvió a descontar',
+    } as Caso['interno'],
+    cual: [
+      {
+        dice: `Se corrige el «No se presentó» de la reserva ${r.confirmationCode} de ${quien}: ${que}, el ${cuando(r.startsAt)}.`,
+        guarda: [corregida(r), { tabla: 'ReservationNoShowCorrection', es: { reservationId: r.id }, a: { pending } }],
+      },
+      { dice: 'Queda como «Llegó», con la hora en que lo confirmes.', guarda: corregida(r) },
+    ],
+    datos: { preview: suPlan },
+    contesta: { ok: true, outcome: 'UNDONE', plan: suPlan, pending },
+    alRepetir: {
+      outcome: 'ALREADY_UNDONE',
+      message: `La reserva ${r.confirmationCode} ya estaba corregida a «Llegó»: no se corrigió otra vez.`,
+    },
+  }
+}
+/** Quién de los que trabajan ahí confirma: así lo guarda el libro de los paquetes. */
+const suPuesto = () => prisma.staffVenue.findFirstOrThrow({ where: { venueId: mundo.m.venueId, staffId: mundo.m.owner } })
+const listo = (r: { confirmationCode: string }, quien: string, ...luego: string[]) =>
+  [`Listo: la reserva ${r.confirmationCode} de ${quien} quedó como «Llegó».`, ...luego].join(' ')
+const otraVezDescontado = (x: Awaited<ReturnType<typeof claseConPaquete>>, cuantos = 1) => [
+  {
+    tabla: 'CreditItemBalance',
+    es: { id: x.saldo.id, creditPackPurchaseId: x.compraId },
+    de: { remainingQuantity: x.saldo.remainingQuantity + cuantos },
+    a: { remainingQuantity: x.saldo.remainingQuantity },
+  },
+  {
+    tabla: 'CreditTransaction',
+    es: { reservationId: x.r.id, creditPackPurchaseId: x.compraId, creditItemBalanceId: x.saldo.id, customerId: x.r.customerId },
+    a: { type: 'REDEEM', quantity: -cuantos },
+  },
+]
+
+ensena('undo_no_show', 'su última clase del paquete, y le toca un sello', ['venueId', 'confirmationCode', 'reason'], async () => {
+  const { venueId } = mundo.m
+  const ana = await clienta()
+  const x = await claseConPaquete(ana.id, -1, { quedan: 0, compra: { status: 'EXHAUSTED' } })
+  await prisma.loyaltyConfig.upsert({
+    where: { venueId },
+    create: { venueId, stampsEnabled: true, stampEarnProductIds: [x.r.productId!] },
+    update: { stampsEnabled: true, stampEarnProductIds: [x.r.productId!] },
+  })
+  await noVino(x.r)
+  const { cual, ...caso } = alCorregir(x.r, ana.nombre, '«Yoga»', { creditToReconsume: 1, packName: x.pack.name })
+  const quien = await suPuesto()
+  const toca = 'Con su llegada le toca un sello en su tarjeta: se le pone solo en unos minutos, si hoy no llegó a su tope.'
+  return {
+    ...caso,
+    interno: { ...caso.interno, 'CreditTransaction.createdById': [quien.id, 'quien confirma'] },
+    pedir: pedir(x.r, { reason: 'Llegó tarde' }),
+    mensaje: [
+      ...cual,
+      {
+        dice: `Se le vuelve a descontar 1 crédito de su paquete «${x.pack.name}», el que le regresó al marcar «No se presentó»: con eso se acaba.`,
+        guarda: [
+          ...otraVezDescontado(x),
+          { tabla: 'CreditPackPurchase', es: { id: x.compraId }, de: { status: 'ACTIVE' }, a: { status: 'EXHAUSTED' } },
+        ],
+      },
+      { dice: toca, regla: 'el barrido de sellos la toma después; aquí queda formada (`stampEligibleAt`)' },
+      {
+        dice: 'Se anota: «Llegó tarde».',
+        guarda: corregida(x.r, {}, { statusLog: expect.arrayContaining([expect.objectContaining({ reason: 'Llegó tarde' })]) }),
+      },
+    ],
+    contesta: {
+      ...caso.contesta,
+      message: listo(
+        x.r,
+        ana.nombre,
+        `Se le volvió a descontar 1 crédito de su paquete «${x.pack.name}», el que le regresó al marcar «No se presentó»: con eso se acaba.`,
+        toca,
+      ),
+    },
+  }
+})
+
+ensena('undo_no_show', 'cita con lo que pagó en línea y una multa anotada', ['venueId', 'confirmationCode'], async () => {
+  const ana = await clienta()
+  const corte = await servicio('Corte', 'APPOINTMENTS_SERVICE', 800)
+  const r = await reserva(ana.id, -1, { productId: corte.id, ...(await pagado()) })
+  await noVino(r, 'KEEP', { noShowFeeAmount: 50 })
+  const { cual, ...caso } = alCorregir(r, ana.nombre, '«Corte»', {
+    ...{ clearFee: true, restoreDeposit: true, feeAmount: 50, depositAmount: 300 },
+  })
+  const suCuenta = (guardado: Cambio[]) => laFichaDe(guardado, 'Order')
+  const medio = await ensureReservationPrepaymentTender(prisma, mundo.m.venueId)
+  return {
+    ...caso,
+    interno: {
+      ...caso.interno,
+      ...porDentro(
+        'Payment',
+        ['processorData', 'idempotencyKey', 'tenderLabel', 'fundsFlow', 'tenderCaptureTip', 'tenderCountsAsCash'],
+        'cómo se anota que ya se pagó en línea',
+      ),
+      'Payment.method': ['OTHER', 'se pagó en línea, fuera de la caja'],
+      'Payment.feeAmount': [0, 'la comisión se cobró al pagar en línea'],
+      'Payment.feePercentage': [0, 'la comisión se cobró al pagar en línea'],
+      'Payment.netAmount': [300, 'lo mismo que pagó en línea'],
+      'Payment.tenderTypeId': [medio.id, 'el medio «Pagado en línea» del negocio'],
+      ...porDentro('OrderItem', ['productSku', 'productName', 'categoryName'], 'la copia de su servicio'),
+      'OrderItem.externalId': [`reserva:${r.id}:0`, 'de qué reserva viene'],
+      'OrderItem.taxAmount': [0, 'el IVA va dentro del precio'],
+      'Order.taxAmount': [0, 'el IVA va dentro del precio'],
+      ...porDentro('Order', ['orderNumber', 'contratoDePrecio'], 'el folio que le toca'),
+      'Order.createdById': [mundo.m.owner, 'quien confirma'],
+      'Order.servedById': [mundo.m.owner, 'quien confirma: su cita no tenía a nadie asignado'],
+    },
+    pedir: pedir(r),
+    mensaje: [
+      ...cual,
+      {
+        dice: 'Se anula la multa de $50 por no presentarse (estaba anotada, no se había cobrado).',
+        guarda: corregida(r, { noShowFeeAmount: 50 }, { noShowFeeAmount: null }),
+      },
+      {
+        dice: 'Sus $300 de depósito retenido vuelven a ser parte de su visita (quedan como pagados).',
+        guarda: { ...corregida(r, { depositStatus: 'FORFEITED' }, { depositStatus: 'PAID' }), es: { id: r.id, depositAmount: 300 } },
+      },
+      {
+        dice: 'Después se abre su cuenta con los $300 que ya pagó en línea: hoy es de $800 y faltan $500.',
+        guarda: [
+          {
+            tabla: 'Order',
+            es: { reservationId: r.id, customerId: ana.id },
+            a: { total: 800, paidAmount: 300, remainingBalance: 500, status: 'PENDING', paymentStatus: 'PARTIAL' },
+          },
+          { tabla: 'OrderItem', es: { productId: corte.id }, a: { quantity: 1, unitPrice: 800, total: 800 } },
+          { tabla: 'Payment', es: {}, a: { amount: 300, tipAmount: 0, status: 'COMPLETED' } },
+          { tabla: 'PaymentAllocation', es: {}, a: { amount: 300 } },
+        ],
+      },
+    ],
+    contesta: (guardado: Cambio[]) => ({
+      ...caso.contesta,
+      orderId: suCuenta(guardado).id,
+      message: listo(
+        r,
+        ana.nombre,
+        'Se anuló la multa de $50 por no presentarse (estaba anotada, no se había cobrado).',
+        'Sus $300 de depósito retenido volvieron a ser parte de su visita (quedaron como pagados).',
+        `Su cuenta ${suCuenta(guardado).orderNumber} ya trae los $300 que pagó en línea: es de $800 y faltan $500.`,
+      ),
+    }),
+    alRepetir: (guardado: Cambio[]) => ({
+      ...caso.alRepetir,
+      message: `${caso.alRepetir.message} Su cuenta ${suCuenta(guardado).orderNumber} ya trae los $300 que pagó en línea: es de $800 y faltan $500.`,
+    }),
+  }
+})
+
+ensena('undo_no_show', 'clase de dos lugares sin pagar, con uno ya ocupado', ['venueId', 'confirmationCode'], async () => {
+  const ana = await clienta()
+  const { venueId } = mundo.m
+  const barre = await servicio('Barre', 'CLASS', 200)
+  const startsAt = enHoras(-1)
+  const { id: classSessionId } = await prisma.classSession.create({
+    data: { venueId, productId: barre.id, startsAt, endsAt: new Date(+startsAt + HORA), duration: 60, capacity: 20 },
+  })
+  const lugar = (spotIds: string[]) => ({ productId: barre.id, classSessionId, startsAt, spotIds, partySize: spotIds.length })
+  const r = await reserva(ana.id, -1, lugar(['1', '2']))
+  await noVino(r, undefined, { noShowFeeAmount: 50, noShowFeeCapturedAt: new Date() })
+  await reserva((await clienta()).id, -1, lugar(['2']))
+  const { cual, ...caso } = alCorregir(r, ana.nombre, '«Barre» para 2 personas', {}, ['CLASS_UNPAID', 'FEE_CAPTURED'])
+  const pendientes = [
+    'Queda pendiente para una persona: Esta clase no estaba pagada: cóbrala en caja.',
+    'Queda pendiente para una persona: La multa ya se cobró a la tarjeta: si corresponde, reembólsala desde el pago.',
+  ]
+  const suLugar = '1 de sus 2 lugares ya lo tiene otra persona: conserva 1.'
+  return {
+    ...caso,
+    llegaDespues: ['Notification'],
+    interno: {
+      ...caso.interno,
+      ...porDentro('Notification', ['title', 'sentAt', 'message', 'actionUrl', 'actionLabel', 'metadata'], 'el aviso con lo que falta'),
+      ...porDentro('Notification', ['priority', 'entityType'], 'el aviso con lo que falta'),
+    },
+    pedir: pedir(r),
+    mensaje: [
+      ...cual,
+      ...pendientes.map(dice => ({
+        dice,
+        guarda: {
+          ...{ tabla: 'ReservationNoShowCorrection', es: { reservationId: r.id } },
+          a: { pending: ['CLASS_UNPAID', 'FEE_CAPTURED'], resolvedAt: null },
+        },
+      })),
+      { dice: suLugar, guarda: corregida(r, { spotIds: ['1', '2'] }, { spotIds: ['1'] }) },
+      {
+        dice: 'Se le avisa a los encargados del negocio.',
+        guarda: { tabla: 'Notification', es: { recipientId: mundo.m.owner }, a: { type: 'RESERVATION_NEEDS_REVIEW' } },
+      },
+    ],
+    contesta: { ...caso.contesta, message: listo(r, ana.nombre, ...pendientes, suLugar) },
+  }
+})
+
+ensena('undo_no_show', 'era su primera clase: los días de su paquete vuelven a contar', ['venueId', 'confirmationCode'], async () => {
+  const ana = await clienta()
+  const x = await claseConPaquete(ana.id, -1, { compra: { daysFromFirstClass: 30, expiresAt: enHoras(24 * 30) } })
+  await noVino(x.r)
+  const { cual, ...caso } = alCorregir(x.r, ana.nombre, '«Yoga»', { creditToReconsume: 1, packName: x.pack.name })
+  const { id } = await suPuesto()
+  const vence = formatInTimeZone(enHoras(-1 + 24 * 30), 'America/Mexico_City', "d 'de' MMMM 'de' yyyy", { locale: es })
+  const queda = `de su paquete «${x.pack.name}», el que le regresó al marcar «No se presentó»: le quedan 4, y vale hasta el ${vence}.`
+  return {
+    ...caso,
+    interno: { ...caso.interno, 'CreditTransaction.createdById': [id, 'quien confirma'] },
+    pedir: pedir(x.r),
+    mensaje: [
+      ...cual,
+      {
+        dice: `Se le vuelve a descontar 1 crédito ${queda}`,
+        guarda: [
+          ...otraVezDescontado(x),
+          { tabla: 'CreditPackPurchase', es: { id: x.compraId }, de: { expiresAt: null }, a: { expiresAt: expect.any(String) } },
+        ],
+      },
+    ],
+    contesta: { ...caso.contesta, message: listo(x.r, ana.nombre, `Se le volvió a descontar 1 crédito ${queda}`) },
+  }
+})
+
+ensena('undo_no_show', 'clase con paquete ilimitado', ['venueId', 'confirmationCode'], async () => {
+  const ana = await clienta()
+  const x = await claseConPaquete(ana.id, -1, { unlimited: true, quedan: 99_000 })
+  await noVino(x.r)
+  const { cual, ...caso } = alCorregir(x.r, ana.nombre, '«Yoga»', { creditToReconsume: 1, packName: x.pack.name })
+  const { id } = await suPuesto()
+  return {
+    ...caso,
+    interno: { ...caso.interno, 'CreditTransaction.createdById': [id, 'quien confirma'] },
+    pedir: pedir(x.r),
+    mensaje: [...cual, { dice: `Su paquete ilimitado «${x.pack.name}» vuelve a contar ese uso.`, guarda: otraVezDescontado(x) }],
+    contesta: { ...caso.contesta, message: listo(x.r, ana.nombre, `Su paquete ilimitado «${x.pack.name}» volvió a contar ese uso.`) },
+  }
+})
+
+ensena('undo_no_show', 'mesa sin nada que revertir', ['venueId', 'confirmationCode'], async () => {
+  const r = await reserva(null, -1, { guestName: 'Familia Prueba', partySize: 4 })
+  await noVino(r)
+  const { cual, ...caso } = alCorregir(r, 'Familia Prueba para 4 personas', '', {})
+  const [primera, ...resto] = cual
+  return {
+    ...caso,
+    pedir: pedir(r),
+    mensaje: [
+      { ...primera, dice: primera.dice.replace(': , el', ', el') },
+      ...resto,
+      { dice: 'No hay crédito, multa ni depósito que revertir: sólo cambia el estado de la reserva.', guarda: corregida(r) },
+    ],
+    contesta: {
+      ...caso.contesta,
+      message: listo(r, 'Familia Prueba', 'No había crédito, multa ni depósito que revertir: sólo cambió el estado de la reserva.'),
+    },
+  }
+})
+
+describe('undo_no_show · lo que no se puede o ya no es', () => {
+  const sigue = async (r: { id: string }) =>
+    expect(await prisma.reservation.findUnique({ where: { id: r.id }, include: { noShowCorrection: true } })).toMatchObject({
+      ...{ status: 'NO_SHOW', noShowCorrection: null },
+    })
+
+  it('su cita sigue confirmada: lo dice sin pedir un «sí»', async () => {
+    const r = await reserva((await clienta()).id, 1)
+    const vista = await mundo.c.call('undo_no_show', pedir(r))
+    expect(vista).toMatchObject({ ok: false, code: 'NO_SHOW_UNDO_NOT_APPLICABLE' })
+    expect(vista.confirmationToken).toBeUndefined()
+  })
+
+  it('🔴 su paquete venció mientras confirmaba: el «sí» ya no vale y la nueva dice que queda por cobrar', async () => {
+    const x = await claseConPaquete((await clienta()).id, -1)
+    await noVino(x.r)
+    const vista = await mundo.c.call('undo_no_show', pedir(x.r))
+    await prisma.creditPackPurchase.update({ where: { id: x.compraId }, data: { expiresAt: enHoras(-2) } })
+    expect(await mundo.c.call('undo_no_show', { ...pedir(x.r), confirmationToken: vista.confirmationToken })).toMatchObject({
+      ...{ ok: false, code: 'NO_SHOW_UNDO_CONFIRMATION_INVALID' },
+    })
+    await sigue(x.r)
+    expect((await mundo.c.call('undo_no_show', pedir(x.r))).message).toContain('No había crédito que descontar: cóbralo o regálalo')
+  })
+
+  it('🔴 y si cambia ya con todo tomado, no guarda nada', async () => {
+    const x = await claseConPaquete((await clienta()).id, -1)
+    await noVino(x.r)
+    const cmd = { reservationId: x.r.id, venueId: mundo.m.venueId, actor: actor(), source: 'MCP' as const, now: new Date() }
+    await expect(prisma.$transaction(tx => undoNoShow(tx, { ...cmd, visto: 'otra cosa' }))).rejects.toMatchObject({
+      code: 'LO_VISTO_CAMBIO',
+    })
+    await sigue(x.r)
+    expect((await prisma.creditItemBalance.findUnique({ where: { id: x.saldo.id } }))!.remainingQuantity).toBe(5)
   })
 })

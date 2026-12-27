@@ -13,13 +13,14 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { registerReservationTools } from '../../../src/mcp/tools/reservations'
 import { configureToolCatalog, TOOL_EFFECTS } from '../../../src/mcp/catalog'
 import { DIRECTORY_TOOLS } from '../../../src/mcp/directory/catalog'
-import { issueConfirmation } from '../../../src/mcp/confirmation'
+import { loVistoCambio } from '../../../src/services/shared/loVistoCambio'
+import { operationHash } from '../../../src/utils/operationHash'
 import { ConflictError } from '../../../src/errors/AppError'
 import type { McpScope } from '../../../src/mcp/scope'
 
 const mockFindFirst = jest.fn()
 const mockTransaction = jest.fn()
-const mockPreview = jest.fn()
+const mockEnsayar = jest.fn()
 const mockUndo = jest.fn()
 const mockAfter = jest.fn()
 const mockAudit = jest.fn()
@@ -55,7 +56,7 @@ jest.mock('@/services/dashboard/reservation.dashboard.service', () => ({
   updateReservation: jest.fn(),
 }))
 jest.mock('@/services/reservation/undoNoShow.service', () => ({
-  previewUndoNoShow: (...a: unknown[]) => mockPreview(...(a as [])),
+  ensayarSiLlego: (...a: unknown[]) => mockEnsayar(...(a as [])),
   undoNoShow: (...a: unknown[]) => mockUndo(...(a as [])),
 }))
 jest.mock('@/services/reservation/noShowNotices.service', () => ({
@@ -77,7 +78,11 @@ const scope = {
   scopes: ['mcp:read', 'mcp:write'],
 } as unknown as McpScope
 
-const RESERVATION = { id: 'r1', venueId: 'v1', status: 'NO_SHOW' }
+const RESERVATION = {
+  ...{ id: 'r1', venueId: 'v1', status: 'NO_SHOW', confirmationCode: 'RES-ABC', guestName: 'Ana Prueba', partySize: 2 },
+  ...{ startsAt: new Date('2027-01-05T01:00:00.000Z'), productId: null, productIds: [], depositAmount: null },
+  ...{ customer: null, classSession: null, venue: { timezone: 'America/Mexico_City' } },
+}
 const PLAN = {
   creditToReconsume: 1,
   clearFee: true,
@@ -93,9 +98,21 @@ const NADA = { ...PLAN, creditToReconsume: 0, clearFee: false, restoreDeposit: f
 const ARGS = { venueId: 'v1', confirmationCode: 'RES-ABC' }
 const call = (args: Record<string, unknown>) => handlers.get('undo_no_show')!(args, {})
 const parse = (r: { content: Array<{ text: string }> }) => JSON.parse(r.content[0].text)
-/** Un token tal como lo emite la vista previa, atado a {venueId, confirmationCode, reason}. */
-const token = (binding: Record<string, unknown> = { venueId: 'v1', confirmationCode: 'RES-ABC', reason: null }) =>
-  issueConfirmation(scope, 'undo_no_show', binding)
+/** Lo que contesta el ensayo del servicio para ese plan. */
+const ensayo = (plan: object, mas: { paquetes?: object[]; lugares?: object; despues?: object } = {}) => ({
+  corregido: { plan, paquetes: mas.paquetes ?? [], lugares: mas.lugares ?? { tenia: 0, quitados: 0 } },
+  despues: { cuenta: null, sello: false, ...mas.despues },
+})
+const SU_PAQUETE = {
+  ...{ paquete: '5 clases de yoga', vuelven: 1, ilimitado: false, quedan: 3, seAcaba: false, vence: null, cambiaDeVigencia: false },
+}
+/** Una corrección hecha: `corregido` es lo que se vio en el ensayo. */
+const corrigio = (plan: { pending: string[] }, mas: Parameters<typeof ensayo>[1] = {}) => ({
+  ...{ outcome: 'UNDONE', reservation: { id: 'r1' }, plan, corregido: ensayo(plan, mas).corregido },
+  correction: { id: 'c1', pending: plan.pending, resolvedAt: null },
+})
+/** El token que da la vista previa de esos argumentos. */
+const token = async (args: Record<string, unknown> = ARGS) => parse(await call(args)).confirmationToken as string
 const nothingWritten = () => {
   expect(mockTransaction).not.toHaveBeenCalled()
   expect(mockUndo).not.toHaveBeenCalled()
@@ -120,13 +137,8 @@ beforeEach(() => {
   mockPlanGate.mockResolvedValue(null)
   mockFindFirst.mockResolvedValue(RESERVATION)
   mockTransaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(TX))
-  mockPreview.mockResolvedValue(PLAN)
-  mockUndo.mockResolvedValue({
-    outcome: 'UNDONE',
-    reservation: { id: 'r1' },
-    plan: PLAN,
-    correction: { id: 'c1', pending: [], resolvedAt: null },
-  })
+  mockEnsayar.mockResolvedValue(ensayo(PLAN))
+  mockUndo.mockResolvedValue(corrigio(PLAN))
 })
 
 describe('undo_no_show — permiso, plan y reserva', () => {
@@ -137,7 +149,7 @@ describe('undo_no_show — permiso, plan y reserva', () => {
     await expect(call(ARGS)).rejects.toThrow('Missing permission reservations:update')
     expect(mockRequirePermission).toHaveBeenCalledWith('reservations:update', 'v1')
     expect(mockFindFirst).not.toHaveBeenCalled()
-    expect(mockPreview).not.toHaveBeenCalled()
+    expect(mockEnsayar).not.toHaveBeenCalled()
     nothingWritten()
   })
 
@@ -161,16 +173,16 @@ describe('undo_no_show — permiso, plan y reserva', () => {
     expect(out.ok).toBe(false)
     expect(out.error).toContain('RES-ABC')
     expect(mockFindFirst.mock.calls[0][0].where).toMatchObject({ venueId: { in: ['v1'] }, confirmationCode: 'RES-ABC' })
-    expect(mockPreview).not.toHaveBeenCalled()
+    expect(mockEnsayar).not.toHaveBeenCalled()
     nothingWritten()
   })
 })
 
 describe('undo_no_show — primera llamada (vista previa, sin escribir)', () => {
-  it('lee el plan, devuelve un token y NO escribe', async () => {
+  it('ensaya la corrección, devuelve un token y NO escribe', async () => {
     const out = parse(await call(ARGS))
 
-    expect(mockPreview).toHaveBeenCalledWith(expect.anything(), 'v1', 'r1', expect.any(Date))
+    expect(mockEnsayar).toHaveBeenCalledWith(expect.objectContaining({ reservationId: 'r1', venueId: 'v1', source: 'MCP' }))
     expect(out.preview).toEqual(PLAN)
     expect(typeof out.confirmationToken).toBe('string')
     expect(out.expiresInSeconds).toBe(600)
@@ -180,71 +192,85 @@ describe('undo_no_show — primera llamada (vista previa, sin escribir)', () => 
     nothingWritten()
   })
 
-  it('explica en español qué se va a revertir: clase, multa, depósito', async () => {
+  it('🔴 dice de quién es y EXACTAMENTE qué se revierte: paquete, multa y depósito, en pesos', async () => {
+    mockEnsayar.mockResolvedValue(ensayo(PLAN_CON_MONTOS, { paquetes: [SU_PAQUETE] }))
     const out = parse(await call(ARGS))
-    expect(out.message).toContain('RES-ABC')
-    expect(out.message).toMatch(/vuelve a descontar 1 crédito/)
-    expect(out.message).toMatch(/multa/)
-    expect(out.message).toMatch(/depósito/)
-    expect(out.message).toMatch(/nunca se devuelve dinero a la tarjeta/i)
-    expect(out.message).toContain('confirmationToken')
-  })
-
-  it('🔴 con montos y paquete, la vista previa dice EXACTAMENTE qué se revierte (multa, depósito, clase) en pesos', async () => {
-    mockPreview.mockResolvedValue(PLAN_CON_MONTOS)
-    const out = parse(await call(ARGS))
-    expect(out.message).toContain('Se anula la multa de $50 por no presentarse')
-    expect(out.message).toContain('Sus $100 de depósito retenido vuelven a ser parte de su visita')
-    expect(out.message).toContain('Se le vuelve a descontar 1 de «5 clases de yoga»')
-    // el sustantivo genérico ya no hace falta cuando se sabe cuál paquete es
-    expect(out.message).not.toMatch(/del paquete del cliente/)
-    // la vista previa va en futuro/presente: lo pasado es sólo del «Listo:»
-    expect(out.message).not.toMatch(/Se anuló|volvieron a ser|Se le volvió/)
+    expect(out.message).toBe(
+      [
+        'Se corrige el «No se presentó» de la reserva RES-ABC de Ana Prueba para 2 personas, el lunes 4 de enero de 2027 a las 19:00.',
+        'Queda como «Llegó», con la hora en que lo confirmes.',
+        'Se le vuelve a descontar 1 crédito de su paquete «5 clases de yoga», el que le regresó al marcar «No se presentó»: le quedan 3.',
+        'Se anula la multa de $50 por no presentarse (estaba anotada, no se había cobrado).',
+        'Sus $100 de depósito retenido vuelven a ser parte de su visita (quedan como pagados).',
+      ].join(' '),
+    )
     expect(out.preview).toEqual(PLAN_CON_MONTOS)
+    // para la persona, sin nombres de argumentos ni token
+    expect(out.message).not.toMatch(/confirmationToken|venueId|undefined|null|NaN/)
     nothingWritten()
   })
 
   it('montos con centavos salen con dos decimales y miles con coma; los enteros, sin decimales', async () => {
-    mockPreview.mockResolvedValue({ ...PLAN_CON_MONTOS, feeAmount: 50.5, depositAmount: 1500 })
+    mockEnsayar.mockResolvedValue(ensayo({ ...PLAN_CON_MONTOS, feeAmount: 50.5, depositAmount: 1500 }))
     const out = parse(await call(ARGS))
     expect(out.message).toContain('la multa de $50.50')
     expect(out.message).toContain('Sus $1,500 de depósito')
   })
 
-  it('varias clases del paquete: el número va antes del nombre', async () => {
-    mockPreview.mockResolvedValue({ ...PLAN_CON_MONTOS, creditToReconsume: 2 })
-    const out = parse(await call(ARGS))
-    expect(out.message).toContain('Se le vuelve a descontar 2 de «5 clases de yoga»')
+  it.each([
+    [
+      { vuelven: 2, quedan: 1 },
+      'Se le vuelven a descontar 2 créditos de su paquete «5 clases de yoga», los que le regresaron al marcar «No se presentó»: le queda 1.',
+    ],
+    [{ quedan: 0 }, 'al marcar «No se presentó»: ya no le queda ninguno de ese servicio.'],
+    [{ quedan: null }, 'al marcar «No se presentó».'],
+    [{ quedan: 0, seAcaba: true }, 'al marcar «No se presentó»: con eso se acaba.'],
+    [{ cambiaDeVigencia: true, vence: new Date('2020-01-02T05:59:59.999Z') }, 'le quedan 3, y venció el 1 de enero de 2020.'],
+    [{ ilimitado: true, vuelven: 2 }, 'Su paquete ilimitado «5 clases de yoga» vuelve a contar esos 2 usos.'],
+  ])('cómo queda su paquete: %j', async (paquete, dice) => {
+    mockEnsayar.mockResolvedValue(ensayo({ ...NADA, creditToReconsume: 1 }, { paquetes: [{ ...SU_PAQUETE, ...paquete }] }))
+    expect(parse(await call(ARGS)).message).toContain(dice)
   })
 
-  it('sin montos ni nombre (plan de una corrección vieja) cae al texto genérico de siempre', async () => {
-    mockPreview.mockResolvedValue({ creditToReconsume: 1, clearFee: true, restoreDeposit: true, pending: [] }) // sin las 3 llaves nuevas
-    const out = parse(await call(ARGS))
-    expect(out.message).toMatch(/vuelve a descontar 1 crédito del paquete del cliente/)
-    expect(out.message).toContain('Se anula la multa por no presentarse que estaba anotada')
-    expect(out.message).toContain('El depósito retenido vuelve a quedar como pagado')
-    expect(out.message).not.toMatch(/\$|undefined|null|NaN/)
+  it.each([
+    [{ tenia: 1, quitados: 1 }, 'Su lugar ya lo tiene otra persona: queda sin lugar asignado.'],
+    [{ tenia: 2, quitados: 2 }, 'Sus 2 lugares ya los tiene otra persona: queda sin lugar asignado.'],
+    [{ tenia: 3, quitados: 2 }, '2 de sus 3 lugares ya los tiene otra persona: conserva 1.'],
+  ])('🔴 si su lugar ya lo ocupa alguien más, lo dice: %j', async (lugares, dice) => {
+    mockEnsayar.mockResolvedValue(ensayo(NADA, { lugares }))
+    const { message } = parse(await call(ARGS))
+    expect(message).toContain(dice)
+    expect(message).not.toContain('sólo cambia el estado')
   })
 
-  it('con pendientes, los dice con los textos de la regla', async () => {
-    mockPreview.mockResolvedValue({ ...NADA, pending: ['CLASS_UNPAID', 'CREDIT_NOT_RECONSUMED', 'FEE_CAPTURED'] })
+  it('🔴 dice la cuenta que se abre después con lo que pagó en línea, y el sello que le toca', async () => {
+    mockEnsayar.mockResolvedValue(ensayo(NADA, { despues: { cuenta: { total: 300, pagado: 300 }, sello: true } }))
+    const { message } = parse(await call(ARGS))
+    expect(message).toContain('Después se abre su cuenta con los $300 que ya pagó en línea: hoy es de $300 y ya queda pagada.')
+    expect(message).toContain('le toca un sello en su tarjeta')
+    expect(message).not.toContain('sólo cambia el estado')
+  })
+
+  it('con pendientes, los dice con los textos de la regla y a quién se le avisa', async () => {
+    mockEnsayar.mockResolvedValue(ensayo({ ...NADA, pending: ['CLASS_UNPAID', 'CREDIT_NOT_RECONSUMED', 'FEE_CAPTURED'] }))
     const out = parse(await call(ARGS))
     expect(out.message).toContain('Esta clase no estaba pagada: cóbrala en caja')
     expect(out.message).toContain('No había crédito que descontar: cóbralo o regálalo')
     expect(out.message).toContain('La multa ya se cobró a la tarjeta: si corresponde, reembólsala desde el pago')
+    expect(out.message).toContain('Se le avisa a los encargados del negocio.')
     expect(out.message).not.toMatch(/vuelve a descontar/)
     nothingWritten()
   })
 
   it('sin clase, multa ni depósito que revertir lo dice y sólo cambia el estado', async () => {
-    mockPreview.mockResolvedValue(NADA)
+    mockEnsayar.mockResolvedValue(ensayo(NADA))
     const out = parse(await call(ARGS))
     expect(out.message).toContain('No hay crédito, multa ni depósito que revertir: sólo cambia el estado')
-    expect(out.message).not.toMatch(/Se vuelve a descontar|Se anula la multa|depósito retenido/)
+    expect(out.message).not.toMatch(/Se vuelve a descontar|Se anula la multa|depósito retenido|encargados/)
   })
 
-  it('si la reserva no es un «No asistió» o vino de un pase, devuelve el motivo con su código y no emite token', async () => {
-    mockPreview.mockRejectedValue(
+  it('si la reserva vino de un pase, devuelve el motivo con su código y no emite token', async () => {
+    mockEnsayar.mockRejectedValue(
       new ConflictError('Esta reserva vino de un pase (TotalPass/Wellhub); corrígela desde su app', 'NO_SHOW_UNDO_PASS_BOOKING'),
     )
     const out = parse(await call(ARGS))
@@ -253,19 +279,27 @@ describe('undo_no_show — primera llamada (vista previa, sin escribir)', () => 
     expect(out.confirmationToken).toBeUndefined()
     nothingWritten()
   })
+
+  it('🔴 si ya no está en «No se presentó», contesta el servicio y nunca se pide un «sí»', async () => {
+    mockFindFirst.mockResolvedValue({ ...RESERVATION, status: 'CONFIRMED' })
+    mockUndo.mockRejectedValue(new ConflictError('«Sí llegó» sólo corrige…', 'NO_SHOW_UNDO_NOT_APPLICABLE'))
+    const out = parse(await call(ARGS))
+    expect(out).toMatchObject({ ok: false, code: 'NO_SHOW_UNDO_NOT_APPLICABLE' })
+    expect(mockEnsayar).not.toHaveBeenCalled()
+    // si justo entonces se marcó «No se presentó», no la corrige: nadie la confirmó
+    expect(mockUndo).toHaveBeenCalledWith(TX, expect.objectContaining({ visto: operationHash(null) }))
+  })
 })
 
 describe('undo_no_show — segunda llamada (con el token)', () => {
   it('con el token de estos argumentos corrige, avisa una vez y deja rastro', async () => {
-    mockUndo.mockResolvedValue({
-      outcome: 'UNDONE',
-      reservation: { id: 'r1' },
-      plan: { ...PLAN, pending: ['CLASS_UNPAID'] },
-      correction: { id: 'c1', pending: ['CLASS_UNPAID'], resolvedAt: null },
-    })
-    const out = parse(await call({ ...ARGS, confirmationToken: token() }))
+    const plan = { ...PLAN, pending: ['CLASS_UNPAID'] }
+    mockEnsayar.mockResolvedValue(ensayo(plan))
+    mockUndo.mockResolvedValue(corrigio(plan))
+    const confirmationToken = await token()
+    nothingWritten()
+    const out = parse(await call({ ...ARGS, confirmationToken }))
 
-    expect(mockPreview).not.toHaveBeenCalled()
     expect(mockTransaction).toHaveBeenCalledTimes(1)
     // transacción normal (READ COMMITTED), nunca serializable: va sin el segundo argumento de aislamiento
     expect(mockTransaction.mock.calls[0]).toHaveLength(1)
@@ -276,6 +310,8 @@ describe('undo_no_show — segunda llamada (con el token)', () => {
       source: 'MCP',
       now: expect.any(Date),
       reason: undefined,
+      // el servicio lo compara con lo que va a guardar, con todo ya tomado
+      visto: operationHash(ensayo(plan).corregido),
     })
     expect(mockAfter).toHaveBeenCalledTimes(1)
     expect(mockAfter).toHaveBeenCalledWith('c1')
@@ -289,84 +325,76 @@ describe('undo_no_show — segunda llamada (con el token)', () => {
         data: expect.objectContaining({ confirmationCode: 'RES-ABC', outcome: 'UNDONE', pending: ['CLASS_UNPAID'] }),
       }),
     )
-    expect(out).toMatchObject({ ok: true, outcome: 'UNDONE', pending: ['CLASS_UNPAID'] })
-    expect(out.plan).toEqual({ ...PLAN, pending: ['CLASS_UNPAID'] })
+    expect(out).toMatchObject({ ok: true, outcome: 'UNDONE', pending: ['CLASS_UNPAID'], plan })
     expect(out.message).toContain('Esta clase no estaba pagada: cóbrala en caja')
   })
 
   it('🔴 el «Listo:» después de corregir habla en pasado y con los montos y el paquete', async () => {
-    mockUndo.mockResolvedValue({
-      outcome: 'UNDONE',
-      reservation: { id: 'r1' },
-      plan: PLAN_CON_MONTOS,
-      correction: { id: 'c1', pending: [], resolvedAt: null },
-    })
-    const out = parse(await call({ ...ARGS, confirmationToken: token() }))
-    expect(out.message).toContain('Listo: la reserva RES-ABC quedó como «Sí llegó».')
-    expect(out.message).toContain('Se le volvió a descontar 1 de «5 clases de yoga»')
-    expect(out.message).toContain('Se anuló la multa de $50 por no presentarse')
-    expect(out.message).toContain('Sus $100 de depósito retenido volvieron a ser parte de su visita')
-    expect(out.message).not.toMatch(/Se anula |vuelve a descontar|vuelven a ser|vuelve a quedar/)
+    const mas = { paquetes: [SU_PAQUETE] }
+    mockEnsayar.mockResolvedValue(ensayo(PLAN_CON_MONTOS, mas))
+    mockUndo.mockResolvedValue(corrigio(PLAN_CON_MONTOS, mas))
+    const out = parse(await call({ ...ARGS, confirmationToken: await token() }))
+    expect(out.message).toBe(
+      [
+        'Listo: la reserva RES-ABC de Ana Prueba quedó como «Llegó».',
+        'Se le volvió a descontar 1 crédito de su paquete «5 clases de yoga», el que le regresó al marcar «No se presentó»: le quedan 3.',
+        'Se anuló la multa de $50 por no presentarse (estaba anotada, no se había cobrado).',
+        'Sus $100 de depósito retenido volvieron a ser parte de su visita (quedaron como pagados).',
+      ].join(' '),
+    )
     expect(out.plan).toEqual(PLAN_CON_MONTOS)
   })
 
-  it('el «Listo:» sin montos usa el pasado genérico; sin nada que revertir dice que sólo cambió el estado', async () => {
-    mockUndo.mockResolvedValue({
-      outcome: 'UNDONE',
-      reservation: { id: 'r1' },
-      plan: PLAN, // clase, multa y depósito, pero sin montos ni nombre
-      correction: { id: 'c1', pending: [], resolvedAt: null },
-    })
-    const generico = parse(await call({ ...ARGS, confirmationToken: token() }))
-    expect(generico.message).toMatch(/Se volvió a descontar 1 crédito del paquete del cliente/)
-    expect(generico.message).toContain('Se anuló la multa por no presentarse que estaba anotada')
-    expect(generico.message).toContain('El depósito retenido volvió a quedar como pagado')
-
-    mockUndo.mockResolvedValue({
-      outcome: 'UNDONE',
-      reservation: { id: 'r1' },
-      plan: NADA,
-      correction: { id: 'c1', pending: [], resolvedAt: null },
-    })
-    const nada = parse(await call({ ...ARGS, confirmationToken: token() }))
-    expect(nada.message).toMatch(/sólo cambió el estado/)
-    expect(nada.message).not.toMatch(/sólo cambia el estado/)
+  it('sin nada que revertir dice que sólo cambió el estado', async () => {
+    mockEnsayar.mockResolvedValue(ensayo(NADA))
+    mockUndo.mockResolvedValue(corrigio(NADA))
+    const { message } = parse(await call({ ...ARGS, confirmationToken: await token() }))
+    expect(message).toMatch(/sólo cambió el estado/)
+    expect(message).not.toMatch(/sólo cambia el estado/)
   })
 
   it('el motivo se recorta y viaja a la corrección; el token de la vista previa con el motivo sin recortar sirve', async () => {
     const preview = parse(await call({ ...ARGS, reason: '  se marcó por error  ' }))
+    expect(preview.message).toContain('Se anota: «se marcó por error».')
     const out = parse(await call({ ...ARGS, reason: 'se marcó por error', confirmationToken: preview.confirmationToken }))
     expect(out.ok).toBe(true)
     expect(mockUndo).toHaveBeenCalledWith(TX, expect.objectContaining({ reason: 'se marcó por error' }))
     expect(mockAudit.mock.calls[0][1].data.reason).toBe('se marcó por error')
   })
 
-  it('un token emitido por la vista previa real sirve en la segunda llamada', async () => {
-    const preview = parse(await call(ARGS))
-    mockPreview.mockClear()
-    const out = parse(await call({ ...ARGS, confirmationToken: preview.confirmationToken }))
-    expect(out.ok).toBe(true)
-    expect(mockUndo).toHaveBeenCalledTimes(1)
-  })
-
   it.each([
     ['otro código de reserva', { ...ARGS, confirmationCode: 'RES-OTRA' }],
     ['un motivo donde la vista previa no tenía', { ...ARGS, reason: 'nuevo' }],
   ])('el token de otros argumentos se rechaza y no escribe (%s)', async (_label, args) => {
-    const out = parse(await call({ ...args, confirmationToken: token() }))
+    const out = parse(await call({ ...args, confirmationToken: await token() }))
     expect(out).toMatchObject({ ok: false, code: 'NO_SHOW_UNDO_CONFIRMATION_INVALID' })
     expect(out.error).toMatch(/vista previa nueva/)
     nothingWritten()
   })
 
+  it('🔴 si lo que haría ya no es lo que se enseñó, el token no vale y no escribe', async () => {
+    const confirmationToken = await token()
+    mockEnsayar.mockResolvedValue(ensayo({ ...PLAN, creditToReconsume: 0, pending: ['CREDIT_NOT_RECONSUMED'] }))
+    const out = parse(await call({ ...ARGS, confirmationToken }))
+    expect(out).toMatchObject({ ok: false, code: 'NO_SHOW_UNDO_CONFIRMATION_INVALID' })
+    nothingWritten()
+  })
+
+  it('🔴 y si cambia ya con todo tomado, pide otra vista previa', async () => {
+    const confirmationToken = await token()
+    mockUndo.mockRejectedValue(loVistoCambio())
+    expect(parse(await call({ ...ARGS, confirmationToken }))).toMatchObject({ ok: false, stale: true })
+    expect(mockAfter).not.toHaveBeenCalled()
+    expect(mockAudit).not.toHaveBeenCalled()
+  })
+
   it('el token de otra herramienta, de otra persona o basura se rechaza y no escribe', async () => {
-    const otraHerramienta = issueConfirmation(scope, 'log_waste', { venueId: 'v1', confirmationCode: 'RES-ABC', reason: null })
-    const otraPersona = issueConfirmation({ ...scope, staffId: 'otro' } as McpScope, 'undo_no_show', {
-      venueId: 'v1',
-      confirmationCode: 'RES-ABC',
-      reason: null,
-    })
-    for (const t of [otraHerramienta, otraPersona, 'basura']) {
+    const { hash } = jwt.decode(await token(), { json: true })!
+    const firmado = (mas: object) =>
+      jwt.sign({ sub: 's1', org: 'o1', tool: 'undo_no_show', hash, ...mas }, process.env.ACCESS_TOKEN_SECRET as string, {
+        ...{ algorithm: 'HS256' as const, audience: 'avoqado-mcp-confirmation', expiresIn: 600 },
+      })
+    for (const t of [firmado({ tool: 'log_waste' }), firmado({ sub: 'otro' }), 'basura']) {
       const out = parse(await call({ ...ARGS, confirmationToken: t }))
       expect(out).toMatchObject({ ok: false, code: 'NO_SHOW_UNDO_CONFIRMATION_INVALID' })
     }
@@ -376,7 +404,6 @@ describe('undo_no_show — segunda llamada (con el token)', () => {
   it('un token vacío cuenta como «sin token»: enseña la vista previa y no escribe', async () => {
     const out = parse(await call({ ...ARGS, confirmationToken: '  ' }))
     expect(out.requiresConfirmation).toBe(true)
-    expect(mockPreview).toHaveBeenCalledTimes(1)
     nothingWritten()
   })
 
@@ -386,7 +413,7 @@ describe('undo_no_show — segunda llamada (con el token)', () => {
         sub: 's1',
         org: 'o1',
         tool: 'undo_no_show',
-        hash: jwt.decode(token(), { json: true })!.hash,
+        hash: jwt.decode(await token(), { json: true })!.hash,
         exp: Math.floor(Date.now() / 1000) - 60,
       },
       process.env.ACCESS_TOKEN_SECRET as string,
@@ -398,24 +425,12 @@ describe('undo_no_show — segunda llamada (con el token)', () => {
   })
 
   it('si la reserva ya estaba corregida (respuesta perdida) devuelve lo mismo sin avisar ni auditar otra vez', async () => {
-    mockUndo.mockResolvedValue({
-      outcome: 'ALREADY_UNDONE',
-      reservation: { id: 'r1' },
-      plan: PLAN,
-      correction: { id: 'c1', pending: [], resolvedAt: null },
-    })
-    const out = parse(await call({ ...ARGS, confirmationToken: token() }))
+    const confirmationToken = await token()
+    mockFindFirst.mockResolvedValue({ ...RESERVATION, status: 'CHECKED_IN' })
+    mockUndo.mockResolvedValue({ ...corrigio(PLAN), outcome: 'ALREADY_UNDONE', corregido: undefined })
+    const out = parse(await call({ ...ARGS, confirmationToken }))
     expect(out).toMatchObject({ ok: true, outcome: 'ALREADY_UNDONE', pending: [] })
-    expect(mockAfter).not.toHaveBeenCalled()
-    expect(mockAudit).not.toHaveBeenCalled()
-  })
-
-  it('si el servicio rechaza (reserva de un pase), devuelve el código y no avisa ni audita', async () => {
-    mockUndo.mockRejectedValue(
-      new ConflictError('Esta reserva vino de un pase (TotalPass/Wellhub); corrígela desde su app', 'NO_SHOW_UNDO_PASS_BOOKING'),
-    )
-    const out = parse(await call({ ...ARGS, confirmationToken: token() }))
-    expect(out).toMatchObject({ ok: false, code: 'NO_SHOW_UNDO_PASS_BOOKING' })
+    expect(out.message).toBe('La reserva RES-ABC ya estaba corregida a «Llegó»: no se corrigió otra vez.')
     expect(mockAfter).not.toHaveBeenCalled()
     expect(mockAudit).not.toHaveBeenCalled()
   })

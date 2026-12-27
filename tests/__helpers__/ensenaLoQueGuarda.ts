@@ -42,7 +42,7 @@ export interface Caso {
    * Lo que contesta distinto al repetir la misma confirmación, si no guarda su primera respuesta (`alreadyRecorded` y su aviso).
    * `undefined`: ese dato ya no viene.
    */
-  alRepetir?: Fila
+  alRepetir?: Fila | ((guardado: Cambio[]) => Fila)
   /** Lo que ya se conocía antes de pedir (quien pide, la sucursal), y los totales que se dicen y la base no guarda, tal como se leen («$1,250.50»). */
   conocidos: unknown[]
   /**
@@ -318,7 +318,8 @@ export async function comprobarQueEnsena(c: Conexion, herramienta: string, caso:
       const n = Number(importe.replace(/[$,]/g, ''))
       exigir(pesos.includes(n) || caso.conocidos.includes(importe), `«${frase}»: ${importe} no es de nada que se haya guardado.`)
     }
-  const contesta = typeof caso.contesta === 'function' ? caso.contesta(cambiosDe(antes, despues)) : caso.contesta
+  const con = (f: Caso['contesta']) => (typeof f === 'function' ? f(cambiosDe(antes, despues)) : f)
+  const contesta = con(caso.contesta)
   // Que un id ya se conozca no dice que sea el de esto: tiene que ser de la tabla que dice su nombre y el único de ella del que se habló.
   const tablaDe = new Map([...despues.values()].map(x => [x.fila.id, x.tabla]))
   const hablados = [...tablaDe].filter(([id]) => conocidos.has(JSON.stringify(id)))
@@ -340,7 +341,7 @@ export async function comprobarQueEnsena(c: Conexion, herramienta: string, caso:
   if (repetida.primeraRespuesta) expect(repetida.primeraRespuesta).toEqual(resultado)
   else {
     const siguen = (f: Fila) => Object.fromEntries(Object.entries(f).filter(([k]) => !(k in ya) || ya[k] !== undefined))
-    const ya = caso.alRepetir ?? {}
+    const ya = con(caso.alRepetir ?? {})
     comprobarRespuesta(repetida, siguen({ ...contesta, ...ya }), sinDuda, enLaBase)
     // Lo que al repetir contesta `null` tampoco trae ya el id de la primera vez.
     expect(idsDe(repetida)).toEqual(idsDe(Object.fromEntries(Object.entries(siguen(resultado)).filter(([k]) => ya[k] !== null))))
