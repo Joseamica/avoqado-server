@@ -3969,14 +3969,6 @@
       "paginas": []
     },
     {
-      "id": "accion:ruta:venue/contabilidad/nomina/timbrar-recibos",
-      "tipo": "accion",
-      "nombre": "Timbrar recibos",
-      "origen": "src/pages/Reports/Nomina.tsx:158",
-      "quienLaVe": "Permiso accounting:manage (src/pages/Reports/Nomina.tsx:153); por omisión ADMIN y OWNER.",
-      "paginas": []
-    },
-    {
       "id": "ruta:venue/contabilidad/preparacion",
       "superficie": "ruta:venue/contabilidad/preparacion",
       "tipo": "pantalla",

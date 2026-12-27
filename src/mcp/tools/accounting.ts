@@ -34,7 +34,6 @@ import {
 } from '@/services/fiscal/fixedAsset.service'
 import { generateDepreciationForVenue } from '@/services/fiscal/fixedAssetDepreciation.service'
 import { computePayrollPreview, createEmployee, listEmployees, runPayroll } from '@/services/fiscal/nomina.service'
-import { stampPayrollReceipts } from '@/services/fiscal/nominaCfdi.service'
 import { getFiscalReadiness } from '@/services/fiscal/fiscalReadiness.service'
 import { contabilidadPausada, MOTIVO_CONTABILIDAD_IVA_MIXTO } from '@/services/fiscal/exclusionContable'
 import { estadoIvaPorProducto } from '@/services/fiscal/encendidoIva.service'
@@ -1709,50 +1708,10 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
     },
   )
 
-  server.tool(
-    'stamp_payroll_receipts',
-    'Timbra los RECIBOS DE NÓMINA (CFDI 4.0 + complemento Nómina 1.2) de una corrida de nómina ya posteada (Capa B, PREMIUM, escritura). Por cada empleado genera y timbra su recibo con el PAC del emisor; guarda el folio fiscal (UUID). Idempotente (salta los ya timbrados). Requiere el CSD del emisor ACTIVO y la clave de entidad federativa del empleado. Escritura: requiere accounting:manage + feature CFDI. Pasa venueId y payrollRunId.',
-    {
-      venueId: z.string().describe('Local (debe estar en tu alcance)'),
-      payrollRunId: z.string().describe('Id de la corrida de nómina (PayrollRun) ya posteada'),
-      confirm: z.boolean().optional().describe('Requerido para timbrar; sin él obtienes un preview (el timbrado consume timbres del PAC)'),
-    },
-    async ({ venueId, payrollRunId, confirm }) => {
-      guard.venueFilter(venueId)
-      guard.requirePermission('accounting:manage', venueId)
-      const gate = await planGateMessage(venueId, 'CFDI', 'El timbrado de recibos de nómina')
-      if (gate) return text({ ok: false, planRequired: true, feature: 'CFDI', error: gate })
-      // Confirm-gate (M3): stamping generates LEGAL fiscal receipts (CFDI) and CONSUMES PAC stamps —
-      // not reversible and it costs money. Idempotent (skips already-stamped), but gate the first run.
-      if (!confirm) {
-        return text({
-          ok: false,
-          requiresConfirmation: true,
-          preview: { payrollRunId },
-          message: `Vas a TIMBRAR los recibos de nómina (CFDI) de la corrida ${payrollRunId}: genera comprobantes fiscales legales y CONSUME timbres del PAC (no reversible). Idempotente (salta los ya timbrados). Confirma con confirm:true.`,
-        })
-      }
-      const r = await stampPayrollReceipts(venueId, payrollRunId, { staffId: scope.staffId })
-      if (r.needsFiscalSetup) return text({ ok: true, needsFiscalSetup: true })
-      if (r.needsCsd)
-        return text({
-          ok: false,
-          needsCsd: true,
-          error: 'El emisor no tiene su CSD (sello digital) activo; súbelo en Facturación para poder timbrar nómina.',
-        })
-      return text({
-        ok: r.errors.length === 0,
-        recibosTimbrados: r.stamped,
-        yaTimbrados: r.alreadyStamped,
-        errores: r.errors.length > 0 ? r.errors : undefined,
-        nota: 'Idempotente: re-correr no re-timbra. Requiere el CSD activo y la clave de entidad federativa de cada empleado.',
-      })
-    },
-  )
-
+  // Timbrar recibos de nómina no se ofrece hasta construirlo completo (founder, 26-dic): hz:9bf53679:D2.
   server.tool(
     'fiscal_readiness',
-    'Diagnóstico de PREPARACIÓN FISCAL (onboarding) de un local (Capa B, PREMIUM): "¿qué le falta para empezar a operar la contabilidad fiscal?". Revisa RFC, emisor (régimen + lugar de expedición), CSD (sello digital) activo/por vencer, código postal, catálogo de cuentas sembrado, configuración contable (movimientos con cuenta asignada) y empleados con sus datos para timbrar nómina. Devuelve un checklist con estatus (ok/warn/missing + qué hacer), las CAPACIDADES desbloqueadas (puede facturar / timbrar nómina / contabilidad electrónica) y si la contabilidad (pólizas y cierre de periodo) está PAUSADA porque la organización ya tuvo productos con IVA distinto de 16 %, con el motivo para el cliente. Incluye el estado del IVA por producto (encendido, bloqueos, avisos de aparatos) y cuántas ventas quedaron fuera de la factura global (con varios RFC emisores, usa global_invoice_excluded_sales). Sólo lectura. Pasa venueId.',
+    'Diagnóstico de PREPARACIÓN FISCAL (onboarding) de un local (Capa B, PREMIUM): "¿qué le falta para empezar a operar la contabilidad fiscal?". Revisa RFC, emisor (régimen + lugar de expedición), CSD (sello digital) activo/por vencer, código postal, catálogo de cuentas sembrado, configuración contable (movimientos con cuenta asignada) y empleados activos. Devuelve un checklist con estatus (ok/warn/missing + qué hacer), las CAPACIDADES desbloqueadas (puede facturar / contabilidad electrónica) y si la contabilidad (pólizas y cierre de periodo) está PAUSADA porque la organización ya tuvo productos con IVA distinto de 16 %, con el motivo para el cliente. Incluye el estado del IVA por producto (encendido, bloqueos, avisos de aparatos) y cuántas ventas quedaron fuera de la factura global (con varios RFC emisores, usa global_invoice_excluded_sales). Sólo lectura. Pasa venueId.',
     {
       venueId: z.string().describe('Local a diagnosticar (debe estar en tu alcance)'),
     },
