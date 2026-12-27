@@ -54,9 +54,49 @@ permissions:
   issues: write
 
 jobs:
+  # El push a develop trae lo mismo que el PR acaba de probar. Si es idéntico y sus pruebas salieron en verde hace menos de un día,
+  # no se repiten (hz:8095744c:D7). Ante la duda, o si GitHub no contesta, se prueba todo; «Re-run» también. En los PR, en main y
+  # en los carriles no busca nada, pero el trabajo SÍ corre: si se saltara, GitHub se saltaría también deploy-production.
+  repetido:
+    name: ¿Esto mismo ya salió en verde?
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      verde: ${{ steps.buscar.outputs.verde }}
+    steps:
+      - name: Buscar las pruebas verdes de su PR
+        id: buscar
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop' && github.run_attempt == 1
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Si GitHub no contesta algo, este paso truena, no deja liga y se prueba todo.
+          api() { gh api "repos/$GITHUB_REPOSITORY/$1" --jq "$2"; }
+          unido=$(api "git/commits/$GITHUB_SHA" '[.tree.sha, .parents[].sha] | join(" ")')
+          [ "$(wc -w <<< "$unido")" -eq 3 ] || exit 0 # no es la unión de un PR
+          corridas=$(api "actions/workflows/ci-cd.yml/runs?event=pull_request&status=success&head_sha=${unido##* }&per_page=20" \
+            '.workflow_runs[] | select(.head_repository.full_name == .repository.full_name) | .id')
+          for id in $corridas; do
+            # La corrida de un PR no dice qué unión probó; lo dice el nombre de su artefacto, que sólo se sube con las pruebas en verde.
+            probado=$(api "actions/runs/$id/artifacts?per_page=100" '[.artifacts[].name | select(startswith("build-files-")) | ltrimstr("build-files-")][0] // empty')
+            [ -n "$probado" ] || continue
+            probado=$(api "git/commits/$probado" '[.tree.sha, .parents[].sha] | join(" ")')
+            [ "$probado" = "$unido" ] || continue # mismo contenido, sobre el mismo develop y con la misma rama
+            verdes=$(api "actions/runs/$id/jobs?per_page=100" \
+              "[.jobs[] | select(.conclusion == \"success\" and (.name | IN(\"🧪 Test, Lint & Build\", \"🧪 Unit Tests\", \"🌐 API Middleware Tests (informational)\")) and (now - (.completed_at | fromdateiso8601)) < 86400)] | length")
+            [ "$verdes" = 3 ] || continue
+            liga="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$id"
+            echo "verde=$liga" >> "$GITHUB_OUTPUT"
+            echo "::notice title=No se repite::Este contenido ya salió en verde en $liga"
+            exit 0
+          done
+
   # 🧪 Quality Gate: Test, lint and build
   test-and-build:
     name: 🧪 Test, Lint & Build
+    needs: repetido
+    if: ${{ !cancelled() && needs.repetido.outputs.verde == '' }}
     runs-on: ubuntu-latest
     # The database is named for the disposable H1 fixture on purpose. Fourteen
     # integration suites delete data (rollback, cleanup, staff deletion,
@@ -112,8 +152,12 @@ jobs:
         with:
           path: |
             node_modules/.cache/eslint
-          key: lint-tsc-${{ runner.os }}-${{ hashFiles('package-lock.json', 'eslint.config.mjs', '.prettierrc', '.prettierignore', 'tsconfig*.json') }}-${{ github.sha }}
-          restore-keys: lint-tsc-${{ runner.os }}-${{ hashFiles('package-lock.json', 'eslint.config.mjs', '.prettierrc', '.prettierignore', 'tsconfig*.json') }}-
+          key:
+            lint-tsc-${{ runner.os }}-${{ hashFiles('package-lock.json', 'eslint.config.mjs', '.prettierrc', '.prettierignore',
+            'tsconfig*.json') }}-${{ github.sha }}
+          restore-keys:
+            lint-tsc-${{ runner.os }}-${{ hashFiles('package-lock.json', 'eslint.config.mjs', '.prettierrc', '.prettierignore',
+            'tsconfig*.json') }}-
 
       - name: 📏 Run ESLint
         run: npm run lint -- --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content
@@ -244,6 +288,8 @@ jobs:
   # instalaba todo otra vez (~2 min) y sumaban 28.8 min facturables; así son ~8.7 min con las mismas 26,911 pruebas.
   unit-tests:
     name: 🧪 Unit Tests
+    needs: repetido
+    if: ${{ !cancelled() && needs.repetido.outputs.verde == '' }}
     runs-on: ubuntu-latest
 
     steps:
@@ -322,6 +368,8 @@ jobs:
   # is local: scripts/pre-deploy-check.sh step 6b.
   api-tests:
     name: 🌐 API Middleware Tests (informational)
+    needs: repetido
+    if: ${{ !cancelled() && needs.repetido.outputs.verde == '' }}
     runs-on: ubuntu-latest
     continue-on-error: true
 
