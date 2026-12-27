@@ -42,7 +42,7 @@ const pac = {
   downloadPdf: jest.fn(),
 }
 let folio = 0
-const timbrada = () => ({
+const delPac = () => ({
   providerInvoiceId: randomUUID(),
   uuid: randomUUID(),
   serie: 'G',
@@ -89,7 +89,7 @@ beforeEach(async () => {
   })
   for (const f of Object.values(pac)) if (typeof f === 'function') f.mockReset()
   jest.mocked(resolveFiscalProvider).mockReturnValue(pac as any)
-  pac.createGlobalInvoice.mockImplementation(async () => timbrada())
+  pac.createGlobalInvoice.mockImplementation(async () => delPac())
   pac.findByExternalId.mockResolvedValue(null)
   pac.downloadXml.mockImplementation(async (id: string) => xmlDeLaFila(prisma, id))
   pac.downloadPdf.mockResolvedValue(Buffer.from('%PDF'))
@@ -276,7 +276,7 @@ ensena('emit_global_invoice', 'ya se había mandado y no se supo', ['venueId', '
   pac.createGlobalInvoice.mockRejectedValueOnce(new Error('fetch failed'))
   expect(await si(await correr(principal()))).toMatchObject({ ok: false, enDuda: true })
   await venta() // llega después: esa factura ya no la lleva
-  pac.findByExternalId.mockImplementation(async () => timbrada())
+  pac.findByExternalId.mockImplementation(async () => delPac())
   const pedir = principal()
   return {
     c: mundo.c,

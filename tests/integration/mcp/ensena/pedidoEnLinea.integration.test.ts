@@ -434,7 +434,8 @@ const avisado = (p: Pedido, ...eventos: string[]) => ({
 const base = (p: Pedido, ...eventos: string[]) => ({
   c: mundo.c,
   interno: INTERNO(p),
-  conocidos: [mundo.m.venueId, mundo.m.owner, p.orderId, p.onlineId, p.customerId],
+  // «por $200.00» es lo que ya decía el pedido: ni se guarda ni cambia.
+  conocidos: [mundo.m.venueId, mundo.m.owner, p.orderId, p.onlineId, p.customerId, `$${p.total.toFixed(2)}`],
   mandado: avisado(p, ...eventos),
 })
 const vence = (p: Pedido) => ({
