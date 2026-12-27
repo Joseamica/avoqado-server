@@ -311,7 +311,7 @@ export async function comprobarQueEnsena(c: Conexion, herramienta: string, caso:
     ...caso.mensaje.map(p => [p.dice, deLaFrase(p)] as const),
     [String(resultado.message ?? resultado.mensaje ?? ''), alTerminar] as const,
   ])
-    for (const [importe] of sinLoCitado(literales.reduce((s, t) => s.replaceAll(t, ''), frase)).matchAll(/\$[\d,]+(\.\d+)?/g)) {
+    for (const [importe] of sinLoCitado(literales.reduce((s, t) => s.split(t).join(''), frase)).matchAll(/\$[\d,]+(\.\d+)?/g)) {
       const n = Number(importe.replace(/[$,]/g, ''))
       exigir(pesos.includes(n) || caso.conocidos.includes(importe), `«${frase}»: ${importe} no es de nada que se haya guardado.`)
     }
