@@ -454,7 +454,7 @@ export function registerGiftCardTools(server: McpServer, scope: McpScope) {
         // Los servicios ya escriben su bitácora; ésta es la evidencia de qué app y quién lo pidió, y va SÓLO si esta llamada escribió
         // algo: un reintento con la misma llave, o una cancelación que otra persona ya inició, no se firma a nombre de esta app.
         if (action === 'start') {
-          const { bloqueadas } = await iniciarCancelacionDeVenta(venueId, orden.id, {
+          const { bloqueadas, yaDevuelta } = await iniciarCancelacionDeVenta(venueId, orden.id, {
             staffId: scope.staffId,
             operationKey: idempotencyKey,
           })
@@ -467,6 +467,15 @@ export function registerGiftCardTools(server: McpServer, scope: McpScope) {
               data: { operationKey: idempotencyKey, giftCardIds: bloqueadas },
             })
           }
+          if (yaDevuelta)
+            return text({
+              ok: true,
+              sale: venta,
+              action,
+              blockedCards: 0,
+              alreadyCancelled: true,
+              note: 'Esta venta ya se canceló y su cobro ya se devolvió: no lo devuelvas otra vez. Esta llamada no cambió nada.',
+            })
           return text({
             ok: true,
             sale: venta,

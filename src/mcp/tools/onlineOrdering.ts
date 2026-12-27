@@ -1026,23 +1026,38 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
 
       const vista = expectedLatestRefundId ?? null
       const cierra = expectedClosesAsRefunded === true
+      // La llave sale de la confirmación: repetir ESTA confirmación es la misma devolución; una vista previa nueva, otra.
+      const idempotencyKey = `mcp_${createHash('sha256')
+        .update(confirmationToken ?? '')
+        .digest('hex')
+        .slice(0, 40)}`
       // hz:be9ff982:D1: el efecto con su nombre viaja sólo en la firma; se confirma el que se firmó, no el de ahora.
-      const efecto = [null, ...EFECTOS_DE_DEVOLUCION].find(e =>
-        validConfirmation(confirmationToken, scope, 'online_order_card_refund', {
-          ...datos,
-          expectedLatestRefundId: vista,
-          ...(cierra ? { cierraComoDevuelto: true } : {}),
-          efecto: e,
-        }),
+      const efectoFirmado = (aunqueVenza: boolean) =>
+        [null, ...EFECTOS_DE_DEVOLUCION].find(e =>
+          validConfirmation(
+            confirmationToken,
+            scope,
+            'online_order_card_refund',
+            { ...datos, expectedLatestRefundId: vista, ...(cierra ? { cierraComoDevuelto: true } : {}), efecto: e },
+            aunqueVenza,
+          ),
+        )
+      let efecto = efectoFirmado(false)
+      // hz:39ee10e9:D6: vencida ya no devuelve, pero si su devolución quedó pedida, el servicio la reconoce por su llave y la contesta.
+      if (
+        efecto === undefined &&
+        (await prisma.onlineOrderCardRefund.findFirst({
+          where: { venueId, key: idempotencyKey, charge: { onlineOrder: { orderId } } },
+          select: { id: true },
+        }))
       )
+        efecto = efectoFirmado(true)
       if (efecto === undefined) {
         return text({
           ok: false,
           error: `La vista previa venció (dura ${CONFIRMATION_TTL / 60} minutos) o estos datos no son los que se vieron (pedido, monto, motivo, nota, expectedLatestRefundId o expectedClosesAsRefunded). Pide una vista previa nueva y confírmala tal cual.`,
         })
       }
-      // La llave sale de la confirmación: repetir ESTA confirmación es la misma devolución; una vista previa nueva, otra.
-      const idempotencyKey = `mcp_${createHash('sha256').update(confirmationToken!).digest('hex').slice(0, 40)}`
       try {
         const r = await refundCardOnlineOrder({
           venueId,

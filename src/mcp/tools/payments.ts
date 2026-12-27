@@ -316,6 +316,21 @@ export function costoPendienteDe(processorData: unknown): boolean {
   )
 }
 
+/**
+ * hz:39ee10e9:D6. El catálogo deja pasar una confirmación YA VENCIDA (`confirmacionVencida`) sólo para contestar lo que hizo. La llave es única
+ * en la base: si ya tiene su movimiento, el servicio lo reconoce y lo contesta sin devolver otra vez; si no, aquí se corta.
+ */
+const yaDejoSuMovimiento = (venueId: string, idempotencyKey: string) =>
+  prisma.payment.findUnique({ where: { venueId_idempotencyKey: { venueId, idempotencyKey } }, select: { id: true } })
+const VENCIO_SIN_DEVOLVER = () =>
+  text({
+    ok: false,
+    needsInput: true,
+    code: 'CONFIRMATION_EXPIRED',
+    error: 'Esta confirmación ya venció y no hay ninguna devolución registrada con ella: pide otra vista previa.',
+  })
+const YA_ESTABA_DEVUELTO = { alreadyRecorded: true, message: 'Esta devolución ya estaba registrada: no entregues el dinero otra vez.' }
+
 export function registerPaymentTools(server: McpServer, scope: McpScope) {
   const guard = createGuard(scope)
 
@@ -817,7 +832,18 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         .describe('Refunds the sale already had in the preview; with confirm:true send it exactly as returned'),
       confirm: z.boolean().optional().describe('Must be true to actually issue the refund; without it you get a preview'),
     },
-    async ({ venueId, paymentId, amount, reason, note, refundMethod: refundMethodRaw, devolucionesVistas, confirm, idempotencyKey }) => {
+    async ({
+      venueId,
+      paymentId,
+      amount,
+      reason,
+      note,
+      refundMethod: refundMethodRaw,
+      devolucionesVistas,
+      confirm,
+      idempotencyKey,
+      ...delCatalogo
+    }) => {
       const refundMethod = refundMethodRaw ?? undefined // null = ausente
       const base = guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       guard.requirePermission('payments:refund', venueId) // write gate (per-venue role)
@@ -830,6 +856,8 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           instruction:
             'Genera una llave única (UUID) para esta devolución y consérvala en la vista previa, confirmación y todos sus reintentos. No hace falta pedirla al usuario.',
         })
+      const vencida = 'confirmacionVencida' in delCatalogo
+      if (vencida && !(await yaDejoSuMovimiento(venueId, idempotencyKey))) return VENCIO_SIN_DEVOLVER()
 
       // Resolve the payment WITHIN scope for the preview (the service re-validates everything under a row lock).
       const payment = await prisma.payment.findFirst({
@@ -960,7 +988,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             ok: false,
             alreadyRecorded: true,
             error:
-              'Con esta llave ya quedó registrado un movimiento. Si era esta devolución, ya está hecha: no entregues el dinero otra vez; llama con confirm:true y la misma llave para ver su registro. Si es otra devolución, usa una llave nueva.',
+              'Con esta llave ya quedó registrado un movimiento. Si era esta devolución, ya está hecha: no entregues el dinero otra vez; para ver su registro repite su confirmación tal cual, aunque ya haya vencido. Si es otra devolución, usa una llave nueva.',
           })
         }
         // hz:4e5813dd:D4: un pedido que la app de reparto ya ajustó no se devuelve por importe; el mismo freno y texto de la confirmación.
@@ -1102,6 +1130,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             remainingRefundable: result.remainingRefundable,
             status: result.status,
           },
+          ...(vencida ? YA_ESTABA_DEVUELTO : {}),
         })
       } catch (err) {
         if (err instanceof AppError && err.code === 'ONLINE_ORDER_REFUND_VIA_ONLINE_ORDERS') {
@@ -1178,11 +1207,14 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
       covers,
       devolucionesVistas,
       confirm,
+      ...delCatalogo
     }) => {
       const base = guard.venueFilter(venueId)
       guard.requirePermission('payments:refund', venueId)
       const motivo = REFUND_REASON_MAP[reason]
+      const vencida = 'confirmacionVencida' in delCatalogo
       try {
+        if (vencida && !(await yaDejoSuMovimiento(venueId, idempotencyKey))) return VENCIO_SIN_DEVOLVER()
         const cobro = await prisma.payment.findFirst({ where: { id: paymentId, ...base }, select: { id: true, orderId: true } })
         if (!cobro) return text({ ok: false, error: 'No encontré ese pago en tus locales.' })
         if (confirm && !parts)
@@ -1197,7 +1229,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             ok: false,
             alreadyRecorded: true,
             error:
-              'Con esta llave ya quedó registrado un movimiento: no entregues el dinero otra vez. Llama con confirm:true, la misma llave, sus `parts` y los `covers` que llevaba para ver su resultado.',
+              'Con esta llave ya quedó registrado un movimiento: no entregues el dinero otra vez. Para ver su resultado repite su confirmación tal cual, aunque ya haya vencido.',
           })
 
         const cubiertas = cubiertasDeLaPeticion(covers)
@@ -1309,7 +1341,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           venueId,
           data: { originalPaymentId: paymentId, amount: result.amount, reason: motivo, note: note ?? null, refunds: result.refunds },
         })
-        return text({ ok: true, refund: result })
+        return text({ ok: true, refund: result, ...(vencida ? YA_ESTABA_DEVUELTO : {}) })
       } catch (err) {
         return text({
           ok: false,

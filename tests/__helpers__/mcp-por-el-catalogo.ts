@@ -40,3 +40,14 @@ export async function pasoUnoYDos(c: Awaited<ReturnType<typeof conectarPorElCata
       : null
   return { vista, resultado }
 }
+
+/** Corre `hacer` como si ya hubieran pasado esos minutos: las confirmaciones duran 10. */
+export async function masTarde<T>(minutos: number, hacer: () => Promise<T>): Promise<T> {
+  const real = Date.now
+  const reloj = jest.spyOn(Date, 'now').mockImplementation(() => real() + minutos * 60_000)
+  try {
+    return await hacer()
+  } finally {
+    reloj.mockRestore()
+  }
+}

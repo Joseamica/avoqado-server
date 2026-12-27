@@ -17,7 +17,7 @@ import { registerMenuTools } from '@/mcp/tools/menu'
 import { registerReservationTools } from '@/mcp/tools/reservations'
 import { seedBaseChart } from '@/services/fiscal/chartOfAccounts.service'
 import prisma from '@/utils/prismaClient'
-import { conectarPorElCatalogo } from '@tests/__helpers__/mcp-por-el-catalogo'
+import { conectarPorElCatalogo, masTarde } from '@tests/__helpers__/mcp-por-el-catalogo'
 
 jest.setTimeout(60000)
 
@@ -49,15 +49,6 @@ async function conectar(registrar: Array<(s: McpServer, scope: McpScope) => void
   const c = await conectarPorElCatalogo(s => registrar.forEach(r => r(s, scope)), scope, perfil)
   abiertos.push(c)
   return c.call as Llamar
-}
-async function masTarde<T>(minutos: number, hacer: () => Promise<T>): Promise<T> {
-  const real = Date.now
-  const reloj = jest.spyOn(Date, 'now').mockImplementation(() => real() + minutos * 60_000)
-  try {
-    return await hacer()
-  } finally {
-    reloj.mockRestore()
-  }
 }
 
 let asistente: Llamar

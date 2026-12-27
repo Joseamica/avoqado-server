@@ -562,8 +562,11 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   work_shifts: 'read',
 }
 
-/** Herramientas que, con la confirmación ya vencida, sólo contestan el recibo de lo que esa confirmación hizo (nunca lo hacen). */
-const CONTESTAN_SU_RECIBO = new Set(['redeem_loyalty_on_check'])
+/**
+ * Herramientas que, con la confirmación ya vencida, sólo contestan lo que esa confirmación hizo (nunca lo hacen): cada una revisa
+ * `confirmacionVencida` (lo exige `mcp-lo-que-se-vio.test.ts`).
+ */
+export const CONTESTAN_SU_RECIBO = new Set(['issue_refund', 'redeem_loyalty_on_check', 'refund_order_items'])
 
 /**
  * Quien reconoce la repetición por su cuenta conserva su comportamiento y sus mensajes; las demás se aplican una vez con `aplicarUnaVez`
