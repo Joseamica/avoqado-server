@@ -126,6 +126,8 @@ beforeAll(() => {
     queryActivityLogs: jest.fn(),
     getDistinctActions: jest.fn(),
   }))
+  // hz:4c6cc82a:D1: aquí todos traen su sesión (sin ella: superadmin-con-su-sesion.http.test.ts).
+  jest.doMock('@/services/access/sesionDeSuperadmin', () => ({ superadminSinSesion: async () => false }))
   router = require('@/routes/dashboard/masterCatalog.routes').default
 })
 

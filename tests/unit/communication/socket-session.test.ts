@@ -53,9 +53,11 @@ import { ConnectionController } from '@/communication/sockets/controllers/connec
 import { RoomManagerService } from '@/communication/sockets/services/roomManager.service'
 import type { AuthenticatedSocket } from '@/communication/sockets/types'
 import * as sessionCache from '@/services/auth/sessionCache'
+import { superadminSinSesion } from '@/services/access/sesionDeSuperadmin'
 import prisma from '@/utils/prismaClient'
 
 jest.mock('@/services/auth/sessionCache')
+jest.mock('@/services/access/sesionDeSuperadmin', () => ({ superadminSinSesion: jest.fn(async () => false) }))
 
 const ACCESS_TOKEN_SECRET = process.env.ACCESS_TOKEN_SECRET as string
 
@@ -136,6 +138,22 @@ describe('socketAuthenticationMiddleware — sesiones revocables', () => {
 
     expect(sessionCache.isSessionAliveCached).not.toHaveBeenCalled()
     expect(next).toHaveBeenCalledWith() // sin error
+  })
+
+  it('🔴 hz:4c6cc82a:D1: la cuenta de un SUPERADMIN sin su sesión guardada no conecta', async () => {
+    jest.mocked(superadminSinSesion).mockResolvedValueOnce(true)
+    const next = jest.fn()
+    const socket = handshake({ sub: 'super', venueId: 'v1', role: 'OWNER' })
+
+    await socketAuthenticationMiddleware(socket, next)
+
+    // El aviso lleva la dirección y el programa de quien conecta.
+    expect(superadminSinSesion).toHaveBeenCalledWith(
+      expect.objectContaining({ sub: 'super' }),
+      expect.objectContaining({ headers: socket.handshake.headers, ip: '127.0.0.1' }),
+    )
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('Sesión cerrada') }))
+    expect(prisma.venue.findUnique).not.toHaveBeenCalled()
   })
 
   it('acepta el handshake si la sesion vive', async () => {

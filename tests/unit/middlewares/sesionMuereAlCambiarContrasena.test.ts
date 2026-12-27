@@ -7,7 +7,7 @@
 import { Request, Response, NextFunction } from 'express'
 import jwt from 'jsonwebtoken'
 
-const staffMock = { findUnique: jest.fn() }
+const staffMock = { findUnique: jest.fn(), findMany: jest.fn(async () => []) } // findMany: nadie es SUPERADMIN (hz:4c6cc82a:D1)
 jest.mock('../../../src/utils/prismaClient', () => ({
   __esModule: true,
   default: { staff: staffMock },

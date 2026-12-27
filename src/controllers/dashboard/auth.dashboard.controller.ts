@@ -23,6 +23,7 @@ import { canjearBoletoDeAlta } from '../../services/onboarding/signup.service'
 import { renovarSesionConLaSucursal, sucursalParaSesionSinSucursal } from '../../services/onboarding/sesionTrasElAlta'
 import { buildAuthContextFromPayload } from '../../security'
 import { esSuperadminReal, superadminPorConfirmar } from '../../services/access/rolVigente'
+import { superadminSinSesion } from '../../services/access/sesionDeSuperadmin'
 import { esSucursalReal } from '../../utils/sucursalDelToken'
 import { verifyAccessToken } from '../../jwt.service'
 import { isJtiRevoked } from '../../utils/tokenRevocation'
@@ -162,11 +163,25 @@ export const getAuthStatus = async (req: Request, res: Response) => {
       })
     }
 
-    // 🔴 hz:f26b3afc:D2: la misma revisión de SESIÓN que `authenticateTokenMiddleware` (token revocado por `jti`, sesión
-    // `sid` cerrada, o fase 4 sin `sid`). Sin esto los datos daban 401 y esta ruta decía `authenticated: true`: el panel
-    // iba del login al inicio y de regreso, en ciclo.
-    const sesionCerrada =
-      (await isJtiRevoked(decoded.jti)) || (decoded.sid ? !(await isSessionAliveCached(decoded.sid)) : faseDelRolloutLegacy() >= 4)
+    // 🔴 hz:f26b3afc:D2, hz:0817eb11:D6, hz:89b928ef:D1 y hz:4c6cc82a:D1: esta ruta no pasa por `authenticateTokenMiddleware`, así que
+    // hace SUS mismas revisiones: token revocado (`jti`), sesión cerrada (`sid`) o fase 4 sin ella; quien actúa en «Ver como», o el dueño
+    // de un token SUPERADMIN, lo sigue siendo en la base; y la entrada de una persona SUPERADMIN trae su propia sesión. Si aquí dijera
+    // `authenticated: true` a lo que la API contesta 401, el panel iría del login al inicio y de regreso, en ciclo.
+    // Si la base no contesta: 503 sin borrar la cookie (una falla no cierra la sesión; el panel conserva su estado anterior).
+    const superadmin = superadminPorConfirmar(decoded)
+    let sesionCerrada = false
+    let sigueSiendoSuperadmin = true
+    try {
+      sesionCerrada =
+        (await isJtiRevoked(decoded.jti)) || (decoded.sid ? !(await isSessionAliveCached(decoded.sid)) : faseDelRolloutLegacy() >= 4)
+      if (!sesionCerrada && superadmin) sigueSiendoSuperadmin = await esSuperadminReal(superadmin)
+      if (!sesionCerrada && sigueSiendoSuperadmin) sesionCerrada = await superadminSinSesion(decoded, req)
+    } catch (error) {
+      logger.error('[AUTH] 📊 No se pudo confirmar la sesión', { staffId: decoded.sub, error })
+      return res
+        .status(503)
+        .json({ error: 'ServiceUnavailable', message: 'No se pudo verificar tu sesión en este momento. Intenta de nuevo.' })
+    }
     if (sesionCerrada) {
       logger.info('[AUTH] 📊 Session closed - returning unauthenticated', { conSid: !!decoded.sid })
       res.clearCookie('accessToken')
@@ -175,22 +190,6 @@ export const getAuthStatus = async (req: Request, res: Response) => {
 
     const sesion = buildAuthContextFromPayload(decoded)
 
-    // hz:0817eb11:D6 + hz:89b928ef:D1: esta ruta no pasa por `authenticateTokenMiddleware`. Si quien actúa en «Ver como», o el
-    // dueño de un token SUPERADMIN, ya no es superadmin en la base: no se entrega el perfil (ni el de la persona suplantada) y
-    // se contesta «no autenticado», igual que el 401 de la API (si no, el panel iría del login al inicio, en ciclo).
-    // Si la base no contesta: 503 sin borrar la cookie (una falla no cierra la sesión; el panel conserva su estado anterior).
-    const superadmin = superadminPorConfirmar(decoded)
-    let sigueSiendoSuperadmin = true
-    if (superadmin) {
-      try {
-        sigueSiendoSuperadmin = await esSuperadminReal(superadmin)
-      } catch (error) {
-        logger.error('[AUTH] 📊 No se pudo confirmar al superadmin del token', { staffId: superadmin, error })
-        return res
-          .status(503)
-          .json({ error: 'ServiceUnavailable', message: 'No se pudo verificar tu sesión en este momento. Intenta de nuevo.' })
-      }
-    }
     if (!sigueSiendoSuperadmin) {
       res.clearCookie('accessToken')
       return res.status(200).json({ authenticated: false, user: null, message: 'Ya no eres SUPERADMIN. Inicia sesión de nuevo.' })

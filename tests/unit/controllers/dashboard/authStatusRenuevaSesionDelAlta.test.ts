@@ -5,6 +5,8 @@
  * la renueva con la sucursal real, con la MISMA función que usa «Entrar».
  */
 const staffMock = { findUnique: jest.fn() }
+// hz:4c6cc82a:D1: aquí nadie es SUPERADMIN (su caso: authStatus.superadminVigente.test.ts).
+jest.mock('@/services/access/sesionDeSuperadmin', () => ({ superadminSinSesion: async () => false }))
 jest.mock('@/utils/prismaClient', () => ({ __esModule: true, default: { staff: staffMock } }))
 jest.mock('@/utils/passwordChangeGuard', () => ({
   motivoDeSesionInvalidada: jest.fn().mockResolvedValue(null),

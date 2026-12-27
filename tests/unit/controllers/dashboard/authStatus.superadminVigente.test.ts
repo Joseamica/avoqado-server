@@ -17,10 +17,13 @@ jest.mock('@/services/access/rolVigente', () => ({
   rolVigente: jest.fn(),
   superadminPorConfirmar: jest.requireActual('@/services/access/rolVigente').superadminPorConfirmar,
 }))
+jest.mock('@/services/access/sesionDeSuperadmin', () => ({ superadminSinSesion: jest.fn(async () => false) }))
 
 import { StaffRole } from '@prisma/client'
 import { generateAccessToken } from '@/jwt.service'
+import { isSessionAliveCached } from '@/services/auth/sessionCache'
 import { esSuperadminReal } from '@/services/access/rolVigente'
+import { superadminSinSesion } from '@/services/access/sesionDeSuperadmin'
 import { getAuthStatus } from '@/controllers/dashboard/auth.dashboard.controller'
 
 function fakeResponse() {
@@ -98,4 +101,37 @@ it('regresión: MASTER_ADMIN no consulta el superadmin', async () => {
   await getAuthStatus(request(generateAccessToken('MASTER_ADMIN', 'org-1', 'venue-1', StaffRole.SUPERADMIN)), res)
 
   expect(esSuperadminReal).not.toHaveBeenCalled()
+})
+
+it('🔴 hz:4c6cc82a:D1: la cuenta de un SUPERADMIN sin su sesión guardada: no autenticado, cookie borrada y sin perfil', async () => {
+  jest.mocked(superadminSinSesion).mockResolvedValueOnce(true)
+  const res = fakeResponse()
+  const req = request(generateAccessToken('staff-super', 'org-1', 'venue-1', StaffRole.OWNER))
+
+  await getAuthStatus(req, res)
+
+  expect(superadminSinSesion).toHaveBeenCalledWith(expect.objectContaining({ sub: 'staff-super' }), req)
+  expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ authenticated: false, user: null }))
+  expect(res.clearCookie).toHaveBeenCalledWith('accessToken')
+  expect(staffMock.findUnique).not.toHaveBeenCalled()
+})
+
+it('hz:4c6cc82a:D1: no se pudo saber quién es superadmin: 503 SIN borrar la cookie', async () => {
+  jest.mocked(superadminSinSesion).mockRejectedValueOnce(new Error('db down'))
+  const res = fakeResponse()
+
+  await getAuthStatus(request(generateAccessToken('staff-dueno', 'org-1', 'venue-1', StaffRole.OWNER)), res)
+
+  expect(res.status).toHaveBeenCalledWith(503)
+  expect(res.clearCookie).not.toHaveBeenCalled()
+})
+
+it('🔴 Codex plan r1 #3: la base falla al preguntar por la sesión: 503 SIN borrar la cookie', async () => {
+  jest.mocked(isSessionAliveCached).mockRejectedValueOnce(new Error('db down'))
+  const res = fakeResponse()
+
+  await getAuthStatus(request(generateAccessToken('staff-dueno', 'org-1', 'venue-1', StaffRole.OWNER, false, { sid: 's-1' })), res)
+
+  expect(res.status).toHaveBeenCalledWith(503)
+  expect(res.clearCookie).not.toHaveBeenCalled()
 })

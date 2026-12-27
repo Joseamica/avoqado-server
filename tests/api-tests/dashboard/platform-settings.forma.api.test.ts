@@ -20,7 +20,7 @@ jest.mock('../../../src/services/dashboard/activity-log.service', () => ({ logAc
 import jwt from 'jsonwebtoken'
 import { api, startApiServer } from '@tests/__helpers__/apiServer'
 import { prismaMock } from '@tests/__helpers__/setup'
-import { mirrorTokenRoleOnStaffVenue, simularSuperadminReal } from '@tests/__helpers__/venueRoleMock'
+import { mirrorTokenRoleOnStaffVenue, SESION_DE_PRUEBA, simularSuperadminReal } from '@tests/__helpers__/venueRoleMock'
 
 const app = require('../../../src/app').default
 startApiServer(() => app)
@@ -33,7 +33,7 @@ const token = () => {
   mirrorTokenRoleOnStaffVenue('SUPERADMIN', VENUE)
   simularSuperadminReal(true)
   return jwt.sign(
-    { sub: 'staff-soporte', orgId: 'org_test', venueId: VENUE, role: 'SUPERADMIN' },
+    { sub: 'staff-soporte', orgId: 'org_test', venueId: VENUE, role: 'SUPERADMIN', sid: SESION_DE_PRUEBA },
     process.env.ACCESS_TOKEN_SECRET as string,
     {
       expiresIn: '15m',

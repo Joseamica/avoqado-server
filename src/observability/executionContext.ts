@@ -74,6 +74,9 @@ export interface ExecutionContext {
    * «llegada» contra la que se acota la hora del aparato de lo vendido sin internet (`horaRealDelAparato.llegadaDeLaPeticion`).
    */
   llegadaAt?: number
+  /** Dirección y programa de quien pide (`requestLogger`): los lee el aviso de `sesionDeSuperadmin.ts`. No están en la lista del log. */
+  ip?: string
+  userAgent?: string
   /** El reloj del aparato al mandar la petición (`x-device-time`, epoch ms). Nunca se registra en el log (no está en la lista). */
   relojDelAparato?: number
   /**
