@@ -257,10 +257,10 @@ describe('revisarReclamos: qué cuentas se leen y qué pasa si una falla (integr
       expect(leidas()).not.toContain(pagada.cuentaId)
     })
 
-    it('sólo entran los que traen reservationId: una liga, un paquete, un pedido y un cobro propio del negocio se ignoran; una clase entra', async () => {
-      const [ventas, clase] = [await negocio({ cobro: 'paquete' }), await negocio({ cobro: 'cita' })]
+    it('sólo entran los que traen reservationId: una liga, un paquete, un pedido y un cobro propio del negocio se ignoran; una cita entra', async () => {
+      const [ventas, cita] = [await negocio({ cobro: 'paquete' }), await negocio({ cobro: 'cita' })]
       const { stripePaymentIntentId } = await prisma.creditPackPurchase.findFirstOrThrow({ where: { venueId: ventas.venueId } })
-      const deLaClase = await deSuCita(clase.venueId)
+      const deLaCita = await deSuCita(cita.venueId)
       contesta({
         [ventas.cuentaId]: [
           reclamo('pi_liga', { metadata: { type: 'payment_link' } }),
@@ -268,13 +268,13 @@ describe('revisarReclamos: qué cuentas se leen y qué pasa si una falla (integr
           reclamo('pi_pedido', { metadata: { orderId: 'o' } }),
           reclamo('pi_propio'),
         ],
-        [clase.cuentaId]: [deLaClase],
+        [cita.cuentaId]: [deLaCita],
       })
       await revisarReclamos()
       const deCitas = (venueId: string) => prisma.moneyAnomaly.findMany({ where: { venueId, category: CATEGORIA_RECLAMO_DE_CITA } })
       expect(await deCitas(ventas.venueId)).toEqual([])
-      expect(await deCitas(clase.venueId)).toEqual([expect.objectContaining({ stripeEventId: `reclamo:${deLaClase.id}` })])
-      expect(await suCita(clase.venueId)).toMatchObject({ depositStatus: 'DISPUTED' })
+      expect(await deCitas(cita.venueId)).toEqual([expect.objectContaining({ stripeEventId: `reclamo:${deLaCita.id}` })])
+      expect(await suCita(cita.venueId)).toMatchObject({ depositStatus: 'DISPUTED' })
     })
 
     it('segunda corrida sin novedades: ninguna transacción', async () => {
