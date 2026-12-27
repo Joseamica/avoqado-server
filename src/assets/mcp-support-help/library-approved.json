@@ -1028,7 +1028,7 @@
       ]
     },
     "dashboard/inicio/iniciar-sesion": {
-      "sha256": "c9e5cdad0bc8df881cbbc5652f4154fc8d923381c7b98358fbdeb1174325a4e4",
+      "sha256": "1db5cd7e6c1d64ed081f8399d273c84baa56340cbbca9bb8979ac6958d2a96b7",
       "requiredPermissions": []
     },
     "dashboard/inicio/ver-todas-tus-sucursales": {

@@ -34,6 +34,7 @@ import { chatbotRateLimitMiddleware } from '../middlewares/chatbot-rate-limit.mi
 import { tokenBudgetMiddleware } from '../middlewares/token-budget.middleware'
 import { enLaSucursalDeLaPantalla } from '../middlewares/sucursalDeLaPantalla.middleware'
 import { passwordResetRateLimiter } from '../middlewares/password-reset-rate-limit.middleware'
+import { limiteIntentosDeCodigo, limiteDiarioDeIntentosDeCodigoEnAlta } from '../middlewares/limitesDeCodigo'
 import { requireJsonBodyMiddleware } from '../middlewares/requireJsonBody.middleware'
 import { validateRequest } from '../middlewares/validation' // Verifica esta ruta
 import * as merchantRoutingDashboardController from '../controllers/dashboard/merchantRouting.dashboard.controller'
@@ -222,6 +223,8 @@ import { setCajaDelAparatoSchema, updateTerminalTpvSettingsSchema, updateTpvSche
 import { ListDeviceMenuOptionsSchema, ListDeviceMenusSchema, SetTerminalMenusSchema } from '../schemas/dashboard/deviceMenus.schema'
 import {
   loginSchema,
+  requestEmailCodeSchema,
+  verifyEmailCodeSchema,
   requestPasswordResetSchema,
   resetPasswordSchema,
   confirmEmailChangeSchema,
@@ -751,6 +754,33 @@ router.get(
   '/auth/status',
   // authenticateTokenMiddleware, // Controller handles token presence internally for flexibility
   authDashboardController.getAuthStatus,
+)
+
+const emailCodeByIp = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: req => ipDelCliente(req) || 'desconocida',
+  message: { success: false, code: 'DEMASIADOS_INTENTOS', message: 'Espera 15 minutos para volver a intentarlo.' },
+})
+
+router.post(
+  '/auth/email-code/request',
+  requireJsonBodyMiddleware,
+  emailCodeByIp,
+  validateRequest(requestEmailCodeSchema),
+  // La cuota por correo vive en la reserva atómica. Un reintento no gasta otro envío.
+  authDashboardController.requestEmailCodeController,
+)
+router.post(
+  '/auth/email-code/verify',
+  requireJsonBodyMiddleware,
+  emailCodeByIp,
+  validateRequest(verifyEmailCodeSchema),
+  limiteIntentosDeCodigo,
+  limiteDiarioDeIntentosDeCodigoEnAlta,
+  authDashboardController.verifyEmailCodeController,
 )
 
 /**
