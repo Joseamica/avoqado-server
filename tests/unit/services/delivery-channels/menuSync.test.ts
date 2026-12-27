@@ -226,7 +226,7 @@ describe('menuSync — el menú del proveedor sigue al de Avoqado', () => {
     expect(r.outcome).toBe('PUBLISHED')
     expect(a.publishMenu).toHaveBeenCalledTimes(1)
     expect(mockedUpdate).toHaveBeenCalledWith({
-      where: { id: 'link1' },
+      where: { id: 'link1', externalLocationId: 'store1' },
       data: { lastMenuHash: igual, lastMenuSyncAt: expect.any(Date) },
     })
   })
@@ -241,7 +241,7 @@ describe('menuSync — el menú del proveedor sigue al de Avoqado', () => {
     expect(r.outcome).toBe('PUBLISHED')
     expect(mockedUpdate).toHaveBeenCalledTimes(2) // se olvida antes de mandar y se sella con el 200
     expect(mockedUpdate).toHaveBeenLastCalledWith({
-      where: { id: 'link1' },
+      where: { id: 'link1', externalLocationId: 'store1' },
       data: { lastMenuHash: expect.any(String), lastMenuSyncAt: expect.any(Date) },
     })
     expect((prisma as any).$queryRaw).not.toHaveBeenCalled()

@@ -537,6 +537,41 @@ describe('Activación por tienda: reclamar antes del HTTP, finalizar por CAS (Ta
     expect((await syncChannelMenu(await link(store))).outcome).toBe('UNCHANGED')
   })
 
+  it('🔴 si el canal cambia de tienda mientras un envío espera su turno, ese envío va a la tienda de AHORA', async () => {
+    // Codex r5: leía la lista de la tienda nueva y la mandaba a la vieja; la nueva se quedaba sin carta y «al día».
+    const [vieja, nueva] = [nuevaTienda(), nuevaTienda()]
+    const categoria = await prisma.menuCategory.create({ data: { venueId: venueA, name: 'Jugos', slug: `jugos-${sufijo}` } })
+    await prisma.product.create({ data: { venueId: venueA, categoryId: categoria.id, name: 'Verde', sku: `VERDE-${sufijo}`, price: 45 } })
+    const recibieron: string[] = []
+    let salio = () => {}
+    let soltar = () => {}
+    const enCamino = new Promise<void>(r => (salio = r))
+    const detenido = new Promise<void>(r => (soltar = r))
+    jest.spyOn(uberToken, 'getUberAppToken').mockResolvedValue('token-de-prueba')
+    jest.spyOn(uberHttp, 'uberRequest').mockImplementation(async (_deps, o) => {
+      if (/\/menus$/.test(o.path)) {
+        recibieron.push(o.storeId as string)
+        if (recibieron.length === 1) {
+          salio()
+          await detenido
+        }
+      }
+      return OK
+    })
+    expect(outcome(await activar(await activando(venueA, [vieja])), vieja)).toBe('ACTIVATED')
+
+    const primero = syncChannelMenu(await link(vieja))
+    await enCamino
+    const enEspera = syncChannelMenu(await link(vieja), { force: true })
+    const { id } = await link(vieja)
+    await prisma.deliveryChannelLink.update({ where: { id }, data: { externalLocationId: nueva } })
+    soltar()
+
+    expect((await primero).outcome).toBe('FAILED') // era de la otra tienda: no da por publicada la de ahora
+    expect((await enEspera).outcome).toBe('PUBLISHED')
+    expect(recibieron).toEqual([vieja, nueva])
+  })
+
   it('revocación registrada POR TIENDA después de reclamar (el webhook no alcanzó a ver el vínculo) ⇒ la finalización la ve (P1-3)', async () => {
     const store = nuevaTienda()
     const id = await activando(venueA, [store])

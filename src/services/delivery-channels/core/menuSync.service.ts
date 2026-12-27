@@ -240,10 +240,10 @@ async function enviarMenu(link: DeliveryChannelLink, opts: { force?: boolean }):
       }
 
       // 6. Sin revisión, el 2xx ES «publicado»: se sella en el acto, como siempre.
-      // Sólo con el MISMO permiso con que se mandó: si lo retiraron mientras viajaba, la respuesta tardía no vuelve a dar la carta
+      // Sólo con el MISMO permiso y la MISMA tienda con que se mandó: si lo retiraron mientras viajaba, la respuesta tardía no vuelve a dar la carta
       // por publicada (`revocarTienda` acaba de olvidar la huella); no encuentra la fila y queda FAILED.
       await prisma.deliveryChannelLink.update({
-        where: { id: link.id, revocationVersion: link.revocationVersion },
+        where: { id: link.id, revocationVersion: link.revocationVersion, externalLocationId: link.externalLocationId },
         data: { lastMenuHash: actual, lastMenuSyncAt: new Date() },
       })
       await guardarProblemas(link, r.problemas)
@@ -590,13 +590,13 @@ export function revisionDeMenuOf(config: unknown): RevisionDeMenu {
 }
 
 /**
- * El canal con su `config`, permiso y huella VIGENTES (Codex r2 y r4): la pasada del job lo leyó antes y el dueño pudo cambiar su lista de
+ * El canal con su `config`, permiso, huella y tienda VIGENTES (Codex r2, r4 y r5): la pasada del job lo leyó antes y el dueño pudo cambiar su lista de
  * productos, precios u horario. Sin fila (se borró a media pasada) sigue con la copia: lo de abajo no encuentra a quién escribir.
  */
 async function conConfigVigente(link: DeliveryChannelLink): Promise<DeliveryChannelLink> {
   const fila = await prisma.deliveryChannelLink.findUnique({
     where: { id: link.id },
-    select: { config: true, revocationVersion: true, lastMenuHash: true },
+    select: { config: true, revocationVersion: true, lastMenuHash: true, externalLocationId: true },
   })
   return fila ? { ...link, ...fila } : link
 }
