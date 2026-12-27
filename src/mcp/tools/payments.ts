@@ -14,6 +14,7 @@ import { fmtTime } from '@/services/support/data/format'
 import { planGateMessage } from '../planGate'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
+import { siSeRepite } from '../loQueSeVio'
 import { text } from '../respond'
 import { auditMcpWrite } from '../audit'
 import { requireWriteScopeAlways } from '../requireWriteScopeAlways'
@@ -1003,6 +1004,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           )
             throw errorDePaquete('PACK_MONEY_RESERVED')
           const credito = await creditoAlDevolverEnCaja(prisma, { venueId, paymentId })
+          siSeRepite({ sin: ['devolucionesVistas'], con: amount }) // esa lista (hz:9bf53679:D4) dice qué se vio; el cobro y el importe, qué se pide
           return text({
             ok: false,
             requiresConfirmation: true,
@@ -1232,6 +1234,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           })
           const credito = await creditoAlDevolverEnCaja(prisma, { venueId, paymentId })
           const vistas = vista.parts!.map(({ paymentId: id, saleCents, tipCents }) => ({ paymentId: id, saleCents, tipCents }))
+          siSeRepite({ sin: ['parts', 'devolucionesVistas'], con: vistas })
           return text({
             ok: false,
             requiresConfirmation: true,
@@ -1339,6 +1342,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
       try {
         if (!confirm) {
           const v = await vistaPreviaDeLiga(solicitud)
+          siSeRepite()
           return text({
             ok: false,
             requiresConfirmation: true,
@@ -1544,6 +1548,18 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           const venta = await prisma.order.findFirst({ where: { id: orderId, venueId }, select: { paymentStatus: true } })
           if (venta && esVentaCerrada(venta.paymentStatus)) return text({ ok: false, error: MENSAJE_VENTA_YA_COBRADA })
         }
+        // A nombre de quién queda mueve sus puntos, su propina y su comisión: se dice (hz:39ee10e9:D4, Codex r12 #9). El id lo valida el servicio.
+        const nombre = { select: { firstName: true, lastName: true } }
+        const [cliente, atendio] = await Promise.all([
+          customerId ? prisma.customer.findFirst({ where: { id: customerId, venueId }, ...nombre }) : null,
+          waiterId ? prisma.staffVenue.findFirst({ where: { staffId: waiterId, venueId }, select: { staff: nombre } }) : null,
+        ])
+        const completo = (p?: { firstName: string | null; lastName: string | null } | null) =>
+          [p?.firstName, p?.lastName].filter(Boolean).join(' ') || 'alguien que no encuentro en esta sucursal'
+        const aNombreDe = [customerId && `del cliente ${completo(cliente)}`, waiterId && `atendido por ${completo(atendio?.staff)}`].filter(
+          Boolean,
+        )
+        siSeRepite()
         return text({
           ok: false,
           requiresConfirmation: true,
@@ -1555,8 +1571,10 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             mode: orderId ? 'attach-to-order' : 'standalone-bookkeeping-entry',
             orderId: orderId ?? null,
             externalSource: externalSource ?? null,
+            customer: customerId ? completo(cliente) : null,
+            servedBy: waiterId ? completo(atendio?.staff) : null,
           },
-          message: `Esto REGISTRARÁ un pago de $${round2(amount)}${tipAmount ? ` (+ $${round2(tipAmount)} propina)` : ''} (${MANUAL_METHOD_MAP[method]})${orderId ? ` en la orden ${orderId}` : ' como entrada de contabilidad'}. Vuelve a llamar con confirm:true para ejecutar.`,
+          message: `Esto REGISTRARÁ un pago de $${round2(amount)}${tipAmount ? ` (+ $${round2(tipAmount)} propina)` : ''} (${MANUAL_METHOD_MAP[method]})${orderId ? ` en la orden ${orderId}` : ' como entrada de contabilidad'}${aNombreDe.length ? `, ${aNombreDe.join(' y ')}` : ''}. Vuelve a llamar con confirm:true para ejecutar.`,
         })
       }
 

@@ -9,6 +9,7 @@ import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { getRecentIntents } from '@/services/mobile/sync.mobile.service'
 import { lookupSyncRecovery } from '@/services/mobile/sync-recovery.mobile.service'
+import { cayoEnOtro } from '../loQueSeVio'
 import { text } from '../respond'
 import { hasPermission } from '@/services/access/access.service'
 // El carril del reembolso: la MISMA definición que usan los cuatro canales de
@@ -136,6 +137,8 @@ export function registerOrderTools(server: McpServer, scope: McpScope) {
         select: { orderNumber: true, total: true, status: true, paymentStatus: true, tableId: true, onlineOrder: { select: { id: true } } },
       })
       if (!order) return text({ ok: false, error: 'Esa cuenta no existe en este negocio.' })
+      const otro = cayoEnOtro([orderId, String(order.total)])
+      if (otro) return otro
       if (!confirm) {
         return text({
           ok: false,

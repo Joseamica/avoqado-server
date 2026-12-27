@@ -8,6 +8,7 @@ import { z } from 'zod'
 import AppError from '@/errors/AppError'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
+import { cayoEnOtro } from '../loQueSeVio'
 import { text } from '../respond'
 import { auditMcpWrite, mcpProvenance } from '../audit'
 import { CONFIRMATION_TTL, issueConfirmation, validConfirmation } from '../confirmation'
@@ -501,12 +502,14 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
         return text({ ok: false, code: 'PAYMENT_REQUIRED', error: FOLIO_SIN_PAGAR })
       }
 
+      // M-13: la vista previa dice lo que se le va a avisar al comensal: los minutos al aceptar, el motivo al rechazar.
+      // Shake al salir (hz:a5bfc2b4:D1): sin minutos el que se queda esperando su hora y el que ya se devolvió completo.
+      const yaSeDevolvio = action === 'ACCEPT' && !!order.refundedAt
+      const minutos =
+        action === 'ACCEPT' && !sale && !yaSeDevolvio ? (estimatedMinutes ?? (await getSettings(venueId)).defaultPrepMinutes) : null
+      const otro = cayoEnOtro([orderId, minutos])
+      if (otro) return otro
       if (!confirm) {
-        // M-13: la vista previa dice lo que se le va a avisar al comensal: los minutos al aceptar, el motivo al rechazar.
-        // Shake al salir (hz:a5bfc2b4:D1): sin minutos el que se queda esperando su hora y el que ya se devolvió completo.
-        const yaSeDevolvio = action === 'ACCEPT' && !!order.refundedAt
-        const minutos =
-          action === 'ACCEPT' && !sale && !yaSeDevolvio ? (estimatedMinutes ?? (await getSettings(venueId)).defaultPrepMinutes) : null
         return text({
           ok: false,
           requiresConfirmation: true,
@@ -966,6 +969,7 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
         // cobrado: tras otra devolución, la vista previa ya no promete lo que se rechazaría al confirmar.
         const nadie = order.requiresAcceptance === false
         const queda = await porDevolverDeUnPedido(venueId, orderId)
+        const cobrado = new Prisma.Decimal(order.card.capturedAmount ?? 0)
         if (monto.gt(queda)) {
           return text({
             ok: false,
@@ -1004,6 +1008,8 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
             nota,
             efecto:
               `Se devuelven $${monto.toFixed(2)} a la tarjeta del cliente.` +
+              // Repetir una parcial la devuelve otra vez: que se vea que ya hubo una (hz:39ee10e9:D4).
+              (cobrado.gt(queda) ? ` OJO: de este pedido ya se devolvieron o van en camino $${cobrado.minus(queda).toFixed(2)}.` : '') +
               (cierra ? ` También lo cierra como «Devuelto»${QUE_CIERRA[efecto!] ?? ''}: ya no se entrega ni se prepara.` : '') +
               (credito ? ` ${QUE_PASA_CON_EL_CREDITO[credito]}` : '') +
               ' Con tarjeta, el negocio no recupera la comisión de Stripe de este cobro.',

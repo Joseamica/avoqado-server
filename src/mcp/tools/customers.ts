@@ -5,6 +5,7 @@ import { withDeadlockRetry } from '@/utils/serializableRetry'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { personSearchWhere } from '../personSearch'
+import { cayoEnOtro } from '../loQueSeVio'
 import { text } from '../respond'
 import { auditMcpWrite } from '../audit'
 import { planGateMessage } from '../planGate'
@@ -554,6 +555,8 @@ export function registerCustomerTools(server: McpServer, scope: McpScope) {
 
       const nombre = [customer.firstName, customer.lastName].filter(Boolean).join(' ') || customer.email || customer.id
       const etiqueta = decision === 'APPROVED' ? 'APROBAR' : 'RECHAZAR'
+      const otro = cayoEnOtro([customer.id, customer.approvalVersion])
+      if (otro) return otro
 
       if (!confirm) {
         return text({

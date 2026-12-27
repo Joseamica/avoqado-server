@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { Decimal } from '@prisma/client/runtime/library'
 import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
+import { hastaDecimales, sinRuido } from '../decimales'
 import { createGuard } from '../guard'
 import { text } from '../respond'
 import { operationHash } from '@/utils/operationHash'
@@ -24,6 +25,7 @@ import { venuesWithFeatureAccess } from '@/services/access/basePlan.service'
 import { venueStartOfDay, venueEndOfDay } from '@/utils/datetime'
 import { BatchStatus, MovementType, RawMaterialMovementType, RawMaterialCategory, Unit } from '@prisma/client'
 import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../../services/inventory/decimalesDelCosto'
+import { cayoEnOtro, siSeRepite } from '../loQueSeVio'
 
 const MOVEMENT_TYPE = {
   adjustment: MovementType.ADJUSTMENT,
@@ -32,6 +34,9 @@ const MOVEMENT_TYPE = {
 } as const
 
 const round2 = (n: number): number => Math.round(n * 100) / 100
+const URGENCIA = { LOW: 'baja', MEDIUM: 'media', HIGH: 'alta', CRITICAL: 'crítica' } as const
+/** Las existencias se guardan con 3 decimales (0.435 kg). */
+const round3 = (n: number): number => Math.round(n * 1000) / 1000
 
 /** The operator speaks Spanish; the Prisma enum does not. Keys stay Spanish — they are the values the operator passes in. */
 const BATCH_STATUS_BY_INPUT = {
@@ -200,14 +205,24 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
       if (entitled.length === 0) {
         return text({ ok: false, planRequired: true, error: await textoDePlanRequerido('AUTO_REORDER', 'El re-orden automático', venueId) })
       }
+      // Lo que se omite se conserva: se enseña cómo QUEDA todo, y si alguien lo movió se vuelve a enseñar (hz:39ee10e9:D4, Codex r12 #9).
+      const current = await getAutoReorderConfig(venueId)
+      const otro = cayoEnOtro(current)
+      if (otro) return otro
       if (!confirm) {
-        const current = await getAutoReorderConfig(venueId)
+        const queda = {
+          dailyCapMxn: dailyCapMxn === undefined ? current.dailyCapMxn : dailyCapMxn,
+          minUrgency: minUrgency ?? current.minUrgency,
+        }
+        const tope = (n: number | null) => (n === null ? 'sin tope' : `$${n} al día`)
         // High-impact: turning this ON makes the nightly job prepare purchase orders. Never on a vague request.
         return text({
           ok: false,
           requiresConfirmation: true,
           change: { label: 'Auto-reorden', from: current.enabled ? 'ON' : 'OFF', to: enabled ? 'ON' : 'OFF' },
-          message: `Esto ${enabled ? 'ENCENDERÁ' : 'apagará'} el re-orden automático${enabled ? ' — el reorden preparará órdenes de compra para que el gerente las revise y envíe' : ''}. Confirma con el operador; luego vuelve a llamar con confirm:true.`,
+          dailyCap: { from: current.dailyCapMxn, to: queda.dailyCapMxn },
+          minUrgencyChange: { from: current.minUrgency, to: queda.minUrgency },
+          message: `Esto ${enabled ? 'ENCENDERÁ' : 'apagará'} el re-orden automático${enabled ? ' — el reorden preparará órdenes de compra para que el gerente las revise y envíe' : ''}. Tope de gasto: ${tope(current.dailyCapMxn)} → ${tope(queda.dailyCapMxn)}. Urgencia mínima: ${URGENCIA[current.minUrgency]} → ${URGENCIA[queda.minUrgency]}. Confirma con el operador; luego vuelve a llamar con confirm:true.`,
         })
       }
       try {
@@ -230,7 +245,11 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
     {
       venueId: z.string().describe('Venue that owns the product (must be in your scope)'),
       name: z.string().min(1).describe('Product name or part of it'),
-      delta: z.number().describe('Stock CHANGE: positive adds (50 received), negative subtracts (-10 waste). NOT the new total.'),
+      delta: z
+        .number()
+        .transform(sinRuido(3))
+        .refine(...hastaDecimales(3))
+        .describe('Stock CHANGE: positive adds (50 received), negative subtracts (-10 waste). NOT the new total.'),
       type: z
         .enum(['adjustment', 'purchase', 'loss'])
         .optional()
@@ -275,12 +294,15 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
         })
       }
       const currentStock = Number(matches[0].inventory?.currentStock ?? 0)
+      const otro = cayoEnOtro(matches[0].id)
+      if (otro) return otro
       if (!confirm) {
+        siSeRepite({ sin: ['name'] })
         return text({
           ok: false,
           requiresConfirmation: true,
-          change: { product: matches[0].name, label: 'Stock', from: currentStock, delta, to: round2(currentStock + delta) },
-          message: `Esto ajustará el stock de "${matches[0].name}": ${currentStock} ${delta >= 0 ? '+' : ''}${delta} → ${round2(currentStock + delta)}. Confirma con el operador; luego vuelve a llamar con confirm:true.`,
+          change: { product: matches[0].name, label: 'Stock', from: currentStock, delta, to: round3(currentStock + delta) },
+          message: `Esto ajustará el stock de "${matches[0].name}": ${currentStock} ${delta >= 0 ? '+' : ''}${delta} → ${round3(currentStock + delta)}. Confirma con el operador; luego vuelve a llamar con confirm:true.`,
         })
       }
       try {
@@ -356,7 +378,8 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
       // receta restó sin insumo, D14) se acepta, igual que en el panel.
       if ((quantity.lessThan(0) && next.lessThan(0)) || next.greaterThanOrEqualTo(1_000_000_000))
         return text({ ok: false, error: 'El ajuste dejaría existencias negativas o excedería el máximo permitido. Revisa la cantidad.' })
-      if (!confirm)
+      if (!confirm) {
+        siSeRepite()
         return text({
           ok: false,
           requiresConfirmation: true,
@@ -364,6 +387,7 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
           change: { rawMaterialId, ingredient: ingredient.name, unit, from: current.toNumber(), delta, to: next.toNumber() },
           message: `En esta sucursal, "${ingredient.name}": ${current} ${unit}, cambio ${delta >= 0 ? '+' : ''}${delta} ${unit}, resultado previsto ${next} ${unit}. Confirma este cambio de cantidad con el operador.`,
         })
+      }
       try {
         // The shared dashboard service owns FIFO, atomic increments, movements and the actor's audit.
         const updated = await adjustRawMaterialStock(
@@ -945,10 +969,17 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
         .array(
           z.object({
             name: z.string().min(1).describe('Nombre de la presentación, ej. "caja"'),
-            factorToBase: z.number().positive().describe('Cuántas unidades BASE hay en 1 de esta presentación'),
+            factorToBase: z
+              .number()
+              .positive()
+              .transform(sinRuido(6))
+              .refine(...hastaDecimales(6))
+              .describe('Cuántas unidades BASE hay en 1 de esta presentación'),
             tareWeight: z
               .number()
               .min(0)
+              .transform(sinRuido(6))
+              .refine(...hastaDecimales(6))
               .nullable()
               .optional()
               .describe(
@@ -992,6 +1023,11 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
           .map(p => `1 ${p.name} se surte a $${Number(p.transferPrice).toFixed(2)}`)
           .join(' · ') || 'sin precios'
 
+      const otro = cayoEnOtro([
+        rm.unit,
+        actuales.map(a => [a.name, String(a.factorToBase), String(a.tareWeight), String(a.transferPrice), a.isPurchase, a.isDefaultOut]),
+      ])
+      if (otro) return otro
       if (!confirm) {
         // Sin empaque vacío o sin precio de surtido se conserva el guardado (como hace el guardado): el previo enseña ese.
         const nuevas = presentations.map(p => {
@@ -1136,6 +1172,10 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
       // D14: con el insumo en negativo (una venta por receta restó sin existencia), lo liberado paga primero esa deuda.
       const deuda = Math.max(0, -Number(batch.rawMaterial.currentStock ?? 0))
       const paraDeuda = Math.min(deuda, remaining)
+      // Sólo un lote en venta sale del disponible; el caducado o agotado ya no contaba (`quarantineBatch`; hz:39ee10e9:D4, Codex r12 #6).
+      const sale = batch.status === 'ACTIVE' && remaining > 0
+      const otro = cayoEnOtro([batch.status, sale])
+      if (otro) return otro
       if (!confirm) {
         return text({
           ok: false,
@@ -1148,7 +1188,7 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
             to: isQuarantine ? 'Retenido' : 'Se resuelve según caducidad y remanente',
           },
           message: isQuarantine
-            ? `Esto RETIENE el lote ${batch.batchNumber} de "${batch.rawMaterial.name}" y descuenta ${remaining} ${batch.unit} del disponible. Confirma con el operador; luego vuelve a llamar con confirm:true.`
+            ? `Esto RETIENE el lote ${batch.batchNumber} de "${batch.rawMaterial.name}" y ${sale ? `descuenta del disponible lo que le quede (hoy, ${remaining} ${batch.unit})` : 'no cambia el disponible: ese lote ya no contaba'}. Confirma con el operador; luego vuelve a llamar con confirm:true.`
             : paraDeuda > 0
               ? `Esto LIBERA el lote ${batch.batchNumber} de "${batch.rawMaterial.name}" y regresa ${remaining} ${batch.unit}: ${paraDeuda} ${batch.unit} cubren lo que se vendió sin existencia (el insumo está en ${Number(batch.rawMaterial.currentStock)} ${batch.unit}) y ${remaining - paraDeuda} ${batch.unit} quedan disponibles (salvo que ya haya caducado, en cuyo caso queda como caducado y no regresa). Confirma con el operador; luego vuelve a llamar con confirm:true.`
               : `Esto LIBERA el lote ${batch.batchNumber} de "${batch.rawMaterial.name}" y regresa ${remaining} ${batch.unit} al disponible (salvo que ya haya caducado, en cuyo caso queda como caducado y no regresa). Confirma con el operador; luego vuelve a llamar con confirm:true.`,

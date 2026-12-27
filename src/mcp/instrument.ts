@@ -27,7 +27,7 @@ interface ToolCallContext {
  * ScopeError (guard: out of scope / read-only connection / permission) and the app's operational
  * errors (AppError subclasses: BadRequest / NotFound / Conflict… — Spanish, user-facing by design).
  */
-function isUserFacingError(err: unknown): boolean {
+export function isUserFacingError(err: unknown): boolean {
   if (err instanceof ScopeError) return true
   return typeof err === 'object' && err !== null && (err as { isOperational?: unknown }).isOperational === true
 }

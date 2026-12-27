@@ -3,7 +3,9 @@ import { z } from 'zod'
 import type { McpScope } from './scope'
 import { ScopeError } from './errors'
 import { text } from './respond'
-import { CONFIRMATION_TTL, issueConfirmation, validConfirmation } from './confirmation'
+import { CONFIRMATION_TTL, issueConfirmation, loFirmado, validConfirmation } from './confirmation'
+import { aplicarUnaVez, aplicarYAnotar, avisoDeCambioRepetido, huellaDeLlavePropia } from './confirmationReceipt'
+import { cambioPedido, conVista, LLAVES_PROPIAS } from './loQueSeVio'
 import { DIRECTORY_TOOLS, type McpProfile } from './directory/catalog'
 import { DIRECTORY_DESCRIPTIONS } from './directory/descriptions'
 import { redactDirectoryResult } from './directory/redact'
@@ -563,6 +565,21 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
 /** Herramientas que, con la confirmación ya vencida, sólo contestan el recibo de lo que esa confirmación hizo (nunca lo hacen). */
 const CONTESTAN_SU_RECIBO = new Set(['redeem_loyalty_on_check'])
 
+/**
+ * Quien reconoce la repetición por su cuenta conserva su comportamiento y sus mensajes; las demás se aplican una vez con `aplicarUnaVez`
+ * (hz:39ee10e9:D4). La reconocen las que confirman con uno de estos campos (la base guarda esa llave con lo hecho) y las de
+ * `RECONOCEN_POR_ESTADO`, que al repetir leen cómo está hoy: «no se lo den otra vez», «ya estaba cancelada» (Codex r1 #3 y r3 #3).
+ */
+const RECONOCEN_POR_ESTADO = new Set([
+  'online_order_card_refund_resolve',
+  'resolve_payment_link_card_refund',
+  // Repetida contesta «ya estaba cancelada» y en qué va HOY la devolución de su depósito (founder, 7-dic: hz:ea4f509b:D2).
+  'cancel_reservation',
+])
+const llavePropia = (args: Record<string, unknown>) => LLAVES_PROPIAS.map(llave => args[llave]).find(valor => valor != null)
+const reconoceLaRepeticion = (tool: string, args: Record<string, unknown>) =>
+  RECONOCEN_POR_ESTADO.has(tool) || llavePropia(args) !== undefined
+
 /** Campos de concurrencia cuyo `null` es un valor visto (p. ej. `adjust_stamps` sin cartilla): se atan aunque valgan null. */
 const NULLABLE_CONFIRMATION_FIELDS = new Set(['expectedStampCardId'])
 
@@ -663,12 +680,11 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
         if (!needsPreview) return structureToolResult(await run(...args))
         const { confirmationToken, ...input } = args[0]
         const { confirm: _confirm, ...intent } = input
-        // hz:39ee10e9:D3 (Codex r1 #1): vencida, una confirmación ya no EMPIEZA nada, pero con su misma firma sí pregunta cómo terminó lo que
-        // empezó. Sólo donde la herramienta tiene recibo y lo respeta (`confirmacionVencida` no está en su esquema: nadie de fuera la manda).
         const vigente = input.confirm !== true || validConfirmation(confirmationToken, scope, name, intent)
-        const vencida = !vigente && CONTESTAN_SU_RECIBO.has(name) && validConfirmation(confirmationToken, scope, name, intent, true)
-        if (!vigente && !vencida) {
-          return structureToolResult(
+        // Vencida, una confirmación ya no EMPIEZA nada, pero con su misma firma sí pregunta cómo terminó lo que empezó.
+        const vencida = !vigente && validConfirmation(confirmationToken, scope, name, intent, true)
+        const pideOtraVistaPrevia = () =>
+          structureToolResult(
             text({
               ok: false,
               needsInput: true,
@@ -677,8 +693,33 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
                 'Solicita una vista previa vigente llamando sin confirm:true. Muéstrala al usuario y pide confirmar la operación antes de ejecutar.',
             }),
           )
+        if (input.confirm === true && !reconoceLaRepeticion(name, intent)) {
+          if (!vigente && !vencida) return pideOtraVistaPrevia()
+          // Lo guardado pudo salir por el otro perfil: se filtra como todo lo de éste.
+          const filtrar = <T extends Parameters<typeof redactDirectoryResult>[0]>(r: T) =>
+            profile === 'directory' ? redactDirectoryResult(r, name) : r
+          const unaVez = await aplicarUnaVez({ token: confirmationToken, scope, tool: name, vigente, filtrar }, async () =>
+            structureToolResult(await conVista({ visto: loFirmado(confirmationToken)?.cae }, () => run(input, ...args.slice(1)))),
+          )
+          return unaVez ? structureToolResult(unaVez) : pideOtraVistaPrevia()
         }
-        const result = structureToolResult(await run(vencida ? { ...input, confirmacionVencida: true } : input, ...args.slice(1)))
+        // hz:39ee10e9:D3 (Codex r1 #1): con su propia llave, vencida sólo pasa donde la herramienta contesta su recibo y respeta
+        // `confirmacionVencida` (no está en su esquema: nadie de fuera la manda).
+        if (!vigente && !(vencida && CONTESTAN_SU_RECIBO.has(name))) return pideOtraVistaPrevia()
+        const firmado = input.confirm === true ? loFirmado(confirmationToken) : null
+        const vista: Parameters<typeof conVista>[0] = { visto: firmado?.cae }
+        const correr = async () =>
+          structureToolResult(await conVista(vista, () => run(vencida ? { ...input, confirmacionVencida: true } : input, ...args.slice(1))))
+        const suLlave = llavePropia(intent)
+        const result =
+          vigente && firmado?.repite && suLlave !== undefined
+            ? structureToolResult(
+                await aplicarYAnotar(
+                  { huella: huellaDeLlavePropia(scope, name, suLlave), repite: firmado.repite, scope, tool: name },
+                  correr,
+                ),
+              )
+            : await correr()
         const data = result.structuredContent.data as Record<string, unknown> | null
         if (data?.requiresConfirmation === true && input.confirm !== true) {
           // Existing previews can supply concurrency fields that were unknown on the first call.
@@ -771,14 +812,25 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
             // Con la entrada de ESTE perfil: lo que el certificado no acepta se descarta al confirmar y la firma ya no casaría (hz:5e629f81:D4).
             if (inputSchema?.[field] && presente) confirmationArguments[field] = data[field]
           }
+          // Quien perdió la respuesta puede pedir otra vista previa en vez de repetir: donde eso suma, cobra, manda o crea otra vez, se le dice
+          // que ese mismo cambio ya se confirmó. Se lee DESPUÉS de la vista previa: antes, callaría lo que se aplicó mientras se armaba.
+          const { cae } = vista
+          const repite = cambioPedido(vista, intent)
+          // Con la MISMA llave propia no se repite: la herramienta contesta lo que ya hizo.
+          const suya = llavePropia(confirmationArguments)
+          const avisoDeRepeticion =
+            repite &&
+            (await avisoDeCambioRepetido(scope, name, repite, suya === undefined ? undefined : huellaDeLlavePropia(scope, name, suya)))
           return structureToolResult(
             text({
+              ...(avisoDeRepeticion ? { avisoDeRepeticion } : {}),
               ...data,
               confirmationArguments,
-              confirmationToken: issueConfirmation(scope, name, confirmationArguments),
+              confirmationToken: issueConfirmation(scope, name, confirmationArguments, { cae, repite }),
               expiresInSeconds: CONFIRMATION_TTL,
               confirmationInstruction:
-                'Muestra el venue y el cambio al usuario, en palabras. No le muestres el confirmationToken ni los confirmationArguments: son internos y no los entiende. Sólo tras su autorización, usa confirmationArguments con confirm:true y este confirmationToken. No cambies los valores.',
+                (avisoDeRepeticion ? `${avisoDeRepeticion} ` : '') +
+                'Muestra el venue y el cambio al usuario, en palabras, y además todo dato que se vaya a guardar y no salga en el mensaje (moneda, vencimiento, topes, forma de pago, a nombre de quién). No le muestres el confirmationToken ni los confirmationArguments: son internos y no los entiende. Sólo tras su autorización, usa confirmationArguments con confirm:true y este confirmationToken. No cambies los valores.',
             }),
           )
         }
