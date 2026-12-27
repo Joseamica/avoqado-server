@@ -509,6 +509,14 @@ describe('D5 · el cliente reclama a su banco el pago de su cita (integration, r
       expect(await leer(c.id)).toMatchObject(EN_DISPUTA)
     })
 
+    it('un reclamo que llega en otra moneda cuenta como por todo: la cita sí cambia, y su caso no trae importe', async () => {
+      const c = await mk()
+      const r = RECLAMO(c, { amountCents: 1_700, currency: 'USD' })
+      await pasa(r)
+      expect(await leer(c.id)).toMatchObject(EN_DISPUTA)
+      expect(await casoDe(r)).toMatchObject({ ...CERRADO, amount: null })
+    })
+
     it('devolvió $700 de $1,200 por fuera y le reclaman los otros $500: entre los dos cubren todo, y la cita sí cambia', async () => {
       const deTodo = { amountCents: 50_000, chargeAmountCents: 120_000, amountRefundedCents: 70_000 }
       const c = await mk({ ...EN_LINEA(), depositAmount: pesos(1200) })
@@ -540,6 +548,28 @@ describe('D5 · el cliente reclama a su banco el pago de su cita (integration, r
       expect(await casoDe(perdido)).toMatchObject(ABIERTO)
       expect((await casoDe(perdido))!.expectedState).not.toHaveProperty('comoEstaba')
       await pasa(primero, 'won')
+      expect(await leer(c.id)).toMatchObject(PAGADA)
+    })
+
+    it('gana el primero con el segundo todavía retirado: su caso está abierto, y la siguiente revisión deja la cita en DISPUTED; al ganar el segundo, vuelve a PAID', async () => {
+      const c = await mk()
+      const [primero, segundo] = [RECLAMO(c), RECLAMO(c)]
+      for (const r of [primero, segundo]) await pasa(r)
+      expect(await casoDe(segundo)).toMatchObject({
+        ...ABIERTO,
+        reservationId: c.id,
+        observedState: { estado: 'needs_response', etapa: null },
+      })
+      await pasa(primero, 'won')
+      expect(await leer(c.id)).toMatchObject(PAGADA)
+      await pasa(segundo)
+      expect(await leer(c.id)).toMatchObject(EN_DISPUTA)
+      expect(await casoDe(segundo)).toMatchObject({
+        ...CERRADO,
+        expectedState: { comoEstaba: { depositStatus: 'PAID', refundStatus: null } },
+        observedState: { etapa: 'RETIRADO' },
+      })
+      await pasa(segundo, 'won')
       expect(await leer(c.id)).toMatchObject(PAGADA)
     })
 

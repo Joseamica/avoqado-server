@@ -21,14 +21,15 @@ import { withDeadlockRetry } from '@/utils/serializableRetry'
  *  - Lo ganó ⇒ como estaba, que se guarda en el caso del reclamo.
  *
  * Es lo único que pone o quita `DISPUTED`. En qué va cada reclamo vive en su caso de dinero, igual que en `reclamoDeVenta.ts`: cerrado
- * mientras el banco decide o si terminó bien, y abierto si se perdió, si Stripe dijo algo que no conocemos o si no se encontró la cita.
+ * mientras el banco decide o si terminó bien, y abierto si se perdió, si Stripe dijo algo que no conocemos, si no se encontró la cita o si
+ * espera a otro reclamo del mismo pago.
  */
 export const CATEGORIA_RECLAMO_DE_CITA = 'DEPOSIT_DISPUTED'
 const llave = (disputeId: string) => `reclamo:${disputeId}`
 
 /** En `expectedState` del caso, desde que la cita cambió por este reclamo. Se queda ahí: dice que el reclamo es el que la movió. */
 export type ComoEstaba = { depositStatus: 'PAID' | 'FORFEITED'; refundStatus: 'PENDING' | 'FAILED' | null }
-/** `observedState`. `etapa: null` = todavía sin cita. */
+/** `observedState`. `etapa: null` = todavía sin cita, o espera a otro reclamo del mismo pago: caso abierto, y se reintenta cada hora. */
 export type Visto = { estado: string | null; etapa: Etapa | null; avisada: Etapa | null; limite: string | null; razon: string | null }
 
 /** Los casos de ese pago que ya no tienen qué resolver. El de lo devuelto por fuera (`devolucionesPorFuera.ts`) no: lo coteja una persona. */
@@ -92,12 +93,13 @@ async function tomarCita(tx: Prisma.TransactionClient, venueId: string, depositP
 
 type Cambio = Pick<Reservation, 'depositStatus' | 'refundStatus'> & { depositRefundedAt?: Date | null }
 
-/** Lo que el banco cambia de la cita, o `null` si nada. `estaba`: cómo la encontró ESTE reclamo; un segundo reclamo del pago no la mueve. */
+/** Lo que el banco cambia de la cita, o `null` si nada. `estaba`: cómo la encontró ESTE reclamo; otro del mismo pago no la saca de ahí. */
 function loQueCambia(cita: Cita, r: DisputeState, etapa: Etapa, estaba: ComoEstaba | undefined, ahora: Date): Cambio | null {
   const enDisputa = !!estaba && cita.depositStatus === 'DISPUTED'
   const perdida = !!estaba && cita.depositStatus === 'REFUNDED' && !cita.refundStatus
-  // 90 %: un cambio de moneda o una comisión no lo hacen «por una parte». Lo que ya se devolvió por fuera también cuenta.
-  const porTodo = (r.amountRefundedCents + r.amountCents) * 10 >= r.chargeAmountCents * 9
+  // 90 %: una comisión no lo hace «por una parte». Lo que ya se devolvió por fuera también cuenta. En otra moneda no se puede comparar con
+  // el cargo, que siempre es en MXN: cuenta como por todo.
+  const porTodo = r.currency !== 'MXN' || (r.amountRefundedCents + r.amountCents) * 10 >= r.chargeAmountCents * 9
 
   // Perdido por una parte sólo si lo devuelto por fuera al final no llegó (el reclamo la detiene): el negocio se queda con el resto.
   if (etapa === 'GANADO' || (etapa === 'PERDIDO' && !porTodo)) {
@@ -128,7 +130,6 @@ async function aplicar(cuenta: { id: string; venueId: string }, r: DisputeState,
     async tx => {
       const cita = await tomarCita(tx, venueId, r.paymentIntentId)
       const reservationId = cita?.id ?? null
-      const etapa = cita ? etapaDelReclamo(r.status) : null
       await abrirCasos(tx, [
         {
           category: CATEGORIA_RECLAMO_DE_CITA,
@@ -151,7 +152,12 @@ async function aplicar(cuenta: { id: string; venueId: string }, r: DisputeState,
       const antes = caso.observedState
       if (alDia(r, antes)) return null
 
-      const cambio = cita && etapa && loQueCambia(cita, r, etapa, caso.expectedState.comoEstaba, ahora)
+      const { comoEstaba } = caso.expectedState
+      const delBanco = etapaDelReclamo(r.status)
+      // Otro reclamo del mismo pago ya la tiene en disputa. Si ése se gana, la cita vuelve a «Pagado» con este dinero todavía retirado.
+      const esperaAOtro = delBanco === 'RETIRADO' && cita?.depositStatus === 'DISPUTED' && !comoEstaba
+      const etapa = cita && !esperaAOtro ? delBanco : null
+      const cambio = cita && etapa && loQueCambia(cita, r, etapa, comoEstaba, ahora)
       let expectedState: Prisma.InputJsonObject = caso.expectedState
       if (cambio) {
         await tx.reservation.update({ where: { id: cita.id }, data: cambio })
