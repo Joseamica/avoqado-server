@@ -277,7 +277,6 @@
     "dashboard accion:ruta:venue/contabilidad/libro-diario/generar-polizas: sin página",
     "dashboard accion:ruta:venue/contabilidad/nomina/correr-nomina: sin página",
     "dashboard accion:ruta:venue/contabilidad/nomina/crear-empleado: sin página",
-    "dashboard accion:ruta:venue/contabilidad/nomina/timbrar-recibos: sin página",
     "dashboard accion:ruta:venue/delivery/cambiar-modo-aceptacion: sin página",
     "dashboard accion:ruta:venue/delivery/conectar-rappi: sin página",
     "dashboard accion:ruta:venue/delivery/desconectar-rappi: sin página",

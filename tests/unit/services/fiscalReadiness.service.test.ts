@@ -57,22 +57,21 @@ const baseInput = (over: Record<string, unknown> = {}) => ({
   mappingsTotal: 28,
   mappingsAssigned: 28,
   empleadosActivos: 2,
-  empleadosSinClaveEntFed: 0,
   ...over,
 })
 
 const find = (r: ReturnType<typeof assembleReadiness>, key: string) => r.checks.find(c => c.key === key)!
 
 describe('assembleReadiness (puro)', () => {
-  it('todo configurado → todos ok y las 3 capacidades en true', () => {
+  it('todo configurado → todos ok ; puede facturar y la contabilidad electrónica está lista', () => {
     const r = assembleReadiness(baseInput(), NOW)
     expect(r.resumen).toEqual({ ok: 7, warn: 0, missing: 0 })
-    expect(r.capabilities).toEqual({ puedeFacturar: true, puedeTimbrarNomina: true, contabilidadElectronicaLista: true })
+    expect(r.capabilities).toEqual({ puedeFacturar: true, puedeTimbrarNomina: false, contabilidadElectronicaLista: true })
     expect(r.legalName).toBe('Tacos SA de CV')
     expect(r.regimenFiscal).toBe('601')
   })
 
-  it('sin emisor → emisor+csd missing; no puede facturar ni timbrar nómina', () => {
+  it('sin emisor → emisor+csd missing; no puede facturar', () => {
     const r = assembleReadiness(baseInput({ emisor: null }), NOW)
     expect(find(r, 'emisor').status).toBe('missing')
     expect(find(r, 'csd').status).toBe('missing')
@@ -120,14 +119,16 @@ describe('assembleReadiness (puro)', () => {
     expect(r.capabilities.contabilidadElectronicaLista).toBe(false)
   })
 
-  it('empleados sin clave de entidad federativa → warn y NO puede timbrar nómina', () => {
-    const r = assembleReadiness(baseInput({ empleadosActivos: 3, empleadosSinClaveEntFed: 3 }), NOW)
-    expect(find(r, 'nomina').status).toBe('warn')
+  // hz:9bf53679:D2: timbrar nómina no se ofrece todavía; no se promete ni se pide un dato que sólo sirve para eso.
+  it('con sello activo y empleados → NO dice que puede timbrar nómina', () => {
+    const r = assembleReadiness(baseInput({ empleadosActivos: 3 }), NOW)
+    expect(find(r, 'nomina')).toMatchObject({ status: 'ok', detail: '3 empleado(s) activos.' })
     expect(r.capabilities.puedeTimbrarNomina).toBe(false)
+    expect(JSON.stringify(r.checks)).not.toMatch(/timbrar[^"]*n[oó]mina/i)
   })
 
-  it('sin empleados → nómina ok (opcional) pero NO puede timbrar nómina', () => {
-    const r = assembleReadiness(baseInput({ empleadosActivos: 0, empleadosSinClaveEntFed: 0 }), NOW)
+  it('sin empleados → nómina ok (opcional)', () => {
+    const r = assembleReadiness(baseInput({ empleadosActivos: 0 }), NOW)
     expect(find(r, 'nomina').status).toBe('ok')
     expect(r.capabilities.puedeTimbrarNomina).toBe(false)
   })
@@ -141,7 +142,7 @@ describe('getFiscalReadiness (orquestación)', () => {
     p.venue.findUnique.mockResolvedValue({ zipCode: '06700' })
     mCatalog.mockResolvedValue({ needsFiscalSetup: false, seeded: true, accounts: [] })
     mMappings.mockResolvedValue({ needsFiscalSetup: false, catalogSeeded: true, mappings: [{ account: { id: 'a' } }, { account: null }] })
-    p.employee.count.mockResolvedValueOnce(2).mockResolvedValueOnce(1) // activos=2, sinClave=1
+    p.employee.count.mockResolvedValue(2)
   })
 
   it('sin RFC → needsFiscalSetup, no consulta nada más', async () => {
@@ -156,8 +157,8 @@ describe('getFiscalReadiness (orquestación)', () => {
     expect(r.needsFiscalSetup).toBe(false)
     expect(r.organizationId).toBe('org1')
     expect(r.rfc).toBe('EKU9003173C9')
-    // 1 de 2 mapeos asignados → warn; 1 de 2 empleados sin clave → warn
+    // 1 de 2 mapeos asignados → warn
     expect(find(r, 'mapeos').status).toBe('warn')
-    expect(find(r, 'nomina').status).toBe('warn')
+    expect(find(r, 'nomina').detail).toBe('2 empleado(s) activos.')
   })
 })

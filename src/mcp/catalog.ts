@@ -518,7 +518,6 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   set_earned_loyalty_use: 'write',
   change_reservation_class: 'write',
   stamp_card_status: 'read',
-  stamp_payroll_receipts: 'write',
   stock_batches: 'read',
   stock_counts: 'read',
   stock_value: 'read',
