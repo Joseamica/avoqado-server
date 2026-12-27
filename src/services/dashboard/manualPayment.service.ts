@@ -91,6 +91,32 @@ export function cuentaConEstePago(
   return { anulada, debe, conEste, visto: loQueAutorizaElPago(cuenta, conEste.isFullyPaid) }
 }
 
+type PagoPedido = CreateManualPaymentInput & { idempotencyKey?: string; visto?: string }
+const huellaDelPago = (venueId: string, staffId: string, input: PagoPedido) =>
+  operationHash({
+    ...input,
+    idempotencyKey: undefined,
+    visto: undefined,
+    staffId,
+    venueId,
+    amount: new Prisma.Decimal(input.amount).toString(),
+    tipAmount: new Prisma.Decimal(input.tipAmount ?? '0').toString(),
+    taxAmount: new Prisma.Decimal(input.taxAmount ?? '0').toString(),
+    discountAmount: new Prisma.Decimal(input.discountAmount ?? '0').toString(),
+  })
+/** El pago que ya se guardó con esa llave. Si la llave es de otra operación, la rechaza. */
+export async function pagoYaRegistrado(db: Pick<Prisma.TransactionClient, 'payment'>, venueId: string, staffId: string, input: PagoPedido) {
+  if (!input.idempotencyKey) return null
+  const previous = await db.payment.findUnique({ where: { venueId_idempotencyKey: { venueId, idempotencyKey: input.idempotencyKey } } })
+  if (
+    previous &&
+    (previous.processorData as Record<string, unknown> | null)?.manualPaymentRequestHash !== huellaDelPago(venueId, staffId, input)
+  ) {
+    throw new ConflictError('La llave de idempotencia ya pertenece a otra operación', 'IDEMPOTENCY_KEY_REUSED')
+  }
+  return previous
+}
+
 /**
  * Record a manual payment (admin-only). Two modes:
  *
@@ -116,7 +142,7 @@ export async function createManualPayment(
   venueId: string,
   staffId: string,
   /** `visto`: `loQueAutorizaElPago` como se enseñó. Si con el candado puesto ya es otra cosa, no se guarda nada. */
-  input: CreateManualPaymentInput & { idempotencyKey?: string; visto?: string },
+  input: PagoPedido,
   retryAttempt = 0,
 ): Promise<Payment> {
   const amount = new Prisma.Decimal(input.amount)
@@ -131,27 +157,8 @@ export async function createManualPayment(
   if (input.idempotencyKey !== undefined && !/^[A-Za-z0-9_-]{8,64}$/.test(input.idempotencyKey)) {
     throw new BadRequestError('La llave de idempotencia debe tener de 8 a 64 caracteres alfanuméricos, guiones o guiones bajos')
   }
-  const requestHash = input.idempotencyKey
-    ? operationHash({
-        ...input,
-        idempotencyKey: undefined,
-        visto: undefined,
-        staffId,
-        venueId,
-        amount: amount.toString(),
-        tipAmount: tipAmount.toString(),
-        taxAmount: taxAmount.toString(),
-        discountAmount: discountAmount.toString(),
-      })
-    : null
-  const existingAttempt = async (db: Pick<Prisma.TransactionClient, 'payment'>) => {
-    if (!input.idempotencyKey) return null
-    const previous = await db.payment.findUnique({ where: { venueId_idempotencyKey: { venueId, idempotencyKey: input.idempotencyKey } } })
-    if (previous && (previous.processorData as Record<string, unknown> | null)?.manualPaymentRequestHash !== requestHash) {
-      throw new ConflictError('La llave de idempotencia ya pertenece a otra operación', 'IDEMPOTENCY_KEY_REUSED')
-    }
-    return previous
-  }
+  const requestHash = input.idempotencyKey ? huellaDelPago(venueId, staffId, input) : null
+  const existingAttempt = (db: Pick<Prisma.TransactionClient, 'payment'>) => pagoYaRegistrado(db, venueId, staffId, input)
   const previous = await existingAttempt(prisma)
   if (previous) return previous
   if (!input.orderId) await assertVenueSalesEnabled(venueId)

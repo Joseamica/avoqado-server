@@ -136,6 +136,11 @@ const dineroDe = (tabla: string, fila: Fila | null | undefined, tipo = fila?.typ
         (k !== 'value' || /FIXED/.test(String(tipo))))
     return typeof v === 'number' && esDinero ? [enPesos(k, v)] : []
   })
+/** Lo que va entre «» lo escribió una persona, y puede traer sus propias comillas: se quita de adentro hacia afuera. */
+const sinLoCitado = (frase: string): string => {
+  const sin = frase.replace(/«[^«»]*»/g, '')
+  return sin === frase ? sin : sinLoCitado(sin)
+}
 /** De qué tabla dice ser un id, por su nombre: `payment.id`, `payments.0.id` y `paymentId` son de `Payment`. */
 const tablaQueDice = (camino: string) =>
   (/(\w+?)s?\.\d+\.id$/.exec(camino) ?? /(\w+)\.id$/.exec(camino) ?? /(\w+)Id$/.exec(camino))?.[1].toLowerCase()
@@ -272,21 +277,26 @@ export async function comprobarQueEnsena(c: Conexion, herramienta: string, caso:
   exigir(!callado.length, `Se guardó y no se enseñó:\n${callado.join('\n')}`)
 
   // Un importe que se dice, antes o al terminar, es dinero que se guardó, o un total que el caso declara tal como se lee («$1,250.50»).
-  const pesos = new Set([
-    // Sólo lo que cambió: un saldo que ya estaba ahí y nadie tocó no es de lo que se habla.
+  // Antes, el de ESA frase: el mínimo de compra no respalda un máximo falso.
+  const deLaFrase = (p: Parte) => {
+    if ('sigueIgual' in p) return dineroDe(p.sigueIgual.tabla, p.sigueIgual.es)
+    if (!('guarda' in p)) return []
+    return enLista(p.guarda).flatMap(e => [e.es, e.de, e.a].flatMap(f => dineroDe(e.tabla, f, { ...e.es, ...e.a }.type)))
+  }
+  // Al terminar, sólo lo que cambió: un saldo que ya estaba ahí y nadie tocó no es de lo que se habla.
+  const alTerminar = [
     ...cambios.flatMap(x => [x.antes, x.despues].flatMap(f => dineroDe(x.tabla, f, x.fila.type))),
-    ...caso.mensaje.flatMap(p => {
-      if ('sigueIgual' in p) return dineroDe(p.sigueIgual.tabla, p.sigueIgual.es)
-      return 'guarda' in p ? enLista(p.guarda).flatMap(e => [e.es, e.de, e.a].flatMap(f => dineroDe(e.tabla, f))) : []
-    }),
-  ])
+    ...caso.mensaje.flatMap(deLaFrase),
+  ]
   const numeros = new Set([...cambios.flatMap(x => [x.fila, x.antes]), caso.conocidos, caso.mensaje].flatMap(numerosDe))
   const enLaBase = (n: number) => numeros.has(n)
-  // Lo que va entre «» lo escribió una persona.
-  for (const frase of [...caso.mensaje.map(p => p.dice), String(resultado.message ?? resultado.mensaje ?? '')])
-    for (const [importe] of frase.replace(/«[^»]*»/g, '').matchAll(/\$[\d,]+(\.\d+)?/g)) {
+  for (const [frase, pesos] of [
+    ...caso.mensaje.map(p => [p.dice, deLaFrase(p)] as const),
+    [String(resultado.message ?? resultado.mensaje ?? ''), alTerminar] as const,
+  ])
+    for (const [importe] of sinLoCitado(frase).matchAll(/\$[\d,]+(\.\d+)?/g)) {
       const n = Number(importe.replace(/[$,]/g, ''))
-      exigir(pesos.has(n) || caso.conocidos.includes(importe), `«${frase}»: ${importe} no es de nada que se haya guardado.`)
+      exigir(pesos.includes(n) || caso.conocidos.includes(importe), `«${frase}»: ${importe} no es de nada que se haya guardado.`)
     }
   const contesta = typeof caso.contesta === 'function' ? caso.contesta(cambiosDe(antes, despues)) : caso.contesta
   // Que un id ya se conozca no dice que sea el de esto: tiene que ser de la tabla que dice su nombre y el único de ella del que se habló.
