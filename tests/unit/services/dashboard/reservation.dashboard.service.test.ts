@@ -4317,12 +4317,13 @@ describe('Reservation Dashboard Service', () => {
       expect(provider).not.toHaveBeenCalled()
     })
 
-    it.each([
+    it.each<[string, string, Record<string, unknown>?]>([
       ['PENDING', 'Esta reserva todavía espera su pago en línea: cámbiala de clase cuando esté pagada.'],
-      ['DISPUTED', 'El pago de esta reserva está en disputa: no se puede cambiar de clase.'],
-    ])('depósito %s → 409 sin tocar nada', async (depositStatus, message) => {
+      ['DISPUTED', 'El cliente reclamó este pago a su banco: mientras se resuelve no se puede cambiar de clase.'],
+      ['DISPUTED', 'Reclamaste este pago a tu banco: mientras se resuelve no puedes cambiar de clase.', { rescheduledBy: 'CUSTOMER' }],
+    ])('depósito %s → 409 «%s», sin tocar nada', async (depositStatus, message, quien = {}) => {
       preparar({ reserva: { depositStatus, depositAmount: new Prisma.Decimal(250) } })
-      const err = await fallo()
+      const err = await fallo(quien)
       expect(err).toBeInstanceOf(ConflictError)
       expect(err).toMatchObject({ code: 'DEPOSIT_NOT_SETTLED', message })
       sinEscribir()

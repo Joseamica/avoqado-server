@@ -6794,6 +6794,14 @@
       "paginas": ["dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino"]
     },
     {
+      "id": "accion:ruta:venue/reservations/:reservationId/reclamo-al-banco",
+      "tipo": "accion",
+      "nombre": "El cliente reclamó a su banco lo que pagó por su cita",
+      "origen": "src/pages/Reservations/avisoDeDevolucion.ts:17",
+      "quienLaVe": "Permiso reservations:read. Los avisos les llegan al dueño y a los gerentes.",
+      "paginas": ["dashboard/reservaciones/reclamo-al-banco"]
+    },
+    {
       "id": "accion:ruta:venue/reservations/:reservationId/devolver-anticipo",
       "tipo": "accion",
       "nombre": "Devolver anticipo o Devolver depósito",
