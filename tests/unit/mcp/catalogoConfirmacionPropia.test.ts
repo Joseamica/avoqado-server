@@ -67,7 +67,11 @@ afterEach(async () => {
 
 it('«Reenviar correo» por el catálogo real: vista previa → confirmar manda UNA vez con la llave de la vista previa', async () => {
   await connect(s => registerProcurementTools(s, scope))
-  mockEmailReview.mockResolvedValue({ orderNumber: 'OC-7', autoReorderResend: { blockedReason: null, supplierName: 'Lácteos' } })
+  mockEmailReview.mockResolvedValue({
+    orderNumber: 'OC-7',
+    supplier: { email: 'pedidos@lacteos.mx' },
+    autoReorderResend: { blockedReason: null, supplierName: 'Lácteos' },
+  })
   mockResend.mockResolvedValue({ state: 'SENT' })
 
   const preview = await call('resend_purchase_order_email', { venueId: V1, purchaseOrderId: PO })
@@ -88,7 +92,11 @@ it('«Reenviar correo» por el catálogo real: vista previa → confirmar manda 
 
 it('«Reenviar correo» sigue negando la confirmación sin la vista previa (sin token, o de otra orden)', async () => {
   await connect(s => registerProcurementTools(s, scope))
-  mockEmailReview.mockResolvedValue({ orderNumber: 'OC-7', autoReorderResend: { blockedReason: null, supplierName: 'Lácteos' } })
+  mockEmailReview.mockResolvedValue({
+    orderNumber: 'OC-7',
+    supplier: { email: 'pedidos@lacteos.mx' },
+    autoReorderResend: { blockedReason: null, supplierName: 'Lácteos' },
+  })
   const preview = await call('resend_purchase_order_email', { venueId: V1, purchaseOrderId: PO })
 
   const otra = await call('resend_purchase_order_email', {

@@ -16,6 +16,7 @@ import {
   productosDeCategorias,
 } from '@/services/loyalty/promotions/loyaltyPromotion.service'
 import { cayoEnOtro, siSeRepite } from '../loQueSeVio'
+import { lista } from './staffPay.formato'
 
 /**
  * Promociones de lealtad (días de sellos/puntos dobles). Sólo el MCP libre: NO están en src/mcp/directory/catalog.ts.
@@ -51,6 +52,8 @@ function vistaPrevia(
   startDate: string,
   endDate: string | null,
   cfg: { active: boolean; stampsEnabled: boolean; pointsPerDollar: unknown; pointsPerVisit: number } | null,
+  /** Los nombres de lo elegido (productos o categorías). */
+  elegidos: string,
 ) {
   const sellos = cfg?.stampsEnabled ?? false
   // La regla del panel: da puntos si el programa está prendido Y da algo por peso o por visita.
@@ -69,9 +72,9 @@ function vistaPrevia(
     if (i.extraPoints != null && puntos) partes.push(`${i.extraPoints} puntos de más`)
   }
   const lleva = np
-    ? ` que lleve ${np === 1 ? 'el producto elegido' : `alguno de los ${np} productos elegidos`}`
+    ? ` que lleve ${np === 1 ? elegidos : `alguno de estos ${np} productos: ${elegidos},`}`
     : nc
-      ? ` que lleve algo de ${nc === 1 ? 'la categoría elegida' : `las ${nc} categorías elegidas`}`
+      ? ` que lleve algo de ${nc === 1 ? `la categoría ${elegidos}` : `estas ${nc} categorías: ${elegidos},`}`
       : ''
   const que = partes.length
     ? `cada visita${lleva} da ${partes.join(' y ')}`
@@ -155,7 +158,18 @@ export function registerLoyaltyPromotionTools(server: McpServer, scope: McpScope
         where,
         select: { active: true, stampsEnabled: true, pointsPerDollar: true, pointsPerVisit: true },
       })
-      const preview = vistaPrevia(validado.v, input.startDate, input.endDate ?? null, cfg)
+      const { productIds, categoryIds } = validado.v
+      const deLaSucursal = (id: string[]) => ({
+        where: { venueId, id: { in: id } },
+        select: { name: true },
+        orderBy: { name: 'asc' as const },
+      })
+      const elegidos = productIds.length
+        ? await prisma.product.findMany({ ...deLaSucursal(productIds), take: productIds.length })
+        : categoryIds.length
+          ? await prisma.menuCategory.findMany({ ...deLaSucursal(categoryIds), take: categoryIds.length })
+          : []
+      const preview = vistaPrevia(validado.v, input.startDate, input.endDate ?? null, cfg, lista(elegidos.map(e => `«${e.name}»`)))
       // Lo que da hoy (sellos, puntos) y los productos que guarda de cada categoría se atan: si alguien los movió, es otra promoción
       // (hz:39ee10e9:D4, Codex r12 #8).
       const otro = cayoEnOtro([preview, await productosDeCategorias(prisma, venueId, validado.v.categoryIds)])

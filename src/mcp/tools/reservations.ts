@@ -1605,13 +1605,19 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       const proposed = { staffVenueId, weekly, exceptions }
       if (!confirm) {
         try {
-          const current = await getStaffSchedule(venueId, staffVenueId)
+          const current = await getStaffSchedule(venueId, staffVenueId) // ya comprobó que es de esta sucursal
+          const de = await prisma.staffVenue.findFirst({
+            where: { id: staffVenueId, venueId },
+            select: { staff: { select: { firstName: true, lastName: true } } },
+          })
+          const persona = [de?.staff.firstName, de?.staff.lastName].filter(Boolean).join(' ')
           return text({
             ok: false,
             requiresConfirmation: true,
+            persona,
             current,
             proposed,
-            message: 'Vas a reemplazar el horario completo de este profesionista. Verifica current→proposed y confirma con confirm:true.',
+            message: `Vas a reemplazar el horario completo de ${persona}, con sus días libres y horarios especiales. Verifica current→proposed y confirma con confirm:true.`,
           })
         } catch (err) {
           return text({ ok: false, error: (err as Error).message })

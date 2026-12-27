@@ -5,8 +5,11 @@ import { requireWriteScopeAlways } from '../requireWriteScopeAlways'
 import { createGuard } from '../guard'
 import { text } from '../respond'
 import { auditMcpWrite } from '../audit'
+import { cayoEnOtro } from '../loQueSeVio'
 import prisma from '@/utils/prismaClient'
 import { obtenerAutomatizacion, cambiarEstadoAutomatizacion } from '@/services/marketing/birthdayAutomation.service'
+import { renderizarBloques } from '@/services/marketing/campaignRenderer'
+import type { BloqueCampana } from '@/services/marketing/campaignBlocks'
 import { conAvanceReal } from '@/services/marketing/campaignProgress.service'
 
 /**
@@ -156,19 +159,25 @@ export function registerCampaignTools(server: McpServer, scope: McpScope) {
         return text({ ok: true, sinCambios: true, estado: actual.status, mensaje: 'Ya estaba así; no se cambió nada.' })
       }
 
+      // Lo que saldrá es lo guardado: si alguien lo cambió mientras se leía, es otro correo.
+      const otro = cayoEnOtro([actual.subject, actual.contentBlocks, actual.daysBefore])
+      if (otro) return otro
       if (!confirm) {
         return text({
           ok: false,
           requiresConfirmation: true,
           preview: {
             negocio: venueId,
+            ...(activa && { asunto: actual.subject, texto: renderizarBloques(actual.contentBlocks as unknown as BloqueCampana[]).text }),
             de: actual.status,
             a: activa ? 'ACTIVE' : 'PAUSED',
             efecto: activa
               ? `Se empezará a mandar la felicitación sola, ${actual.daysBefore} días antes del cumpleaños de cada cliente que dio su permiso.`
               : 'Dejará de mandarse la felicitación. Lo ya encolado que aún no ha salido se omite.',
           },
-          mensaje: 'Vuelve a llamar con confirm:true para aplicarlo.',
+          mensaje: activa
+            ? 'Enséñale al operador el asunto y el texto que se mandarán; si está de acuerdo, vuelve a llamar con confirm:true.'
+            : 'Vuelve a llamar con confirm:true para aplicarlo.',
         })
       }
 

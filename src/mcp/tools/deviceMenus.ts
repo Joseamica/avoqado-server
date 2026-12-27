@@ -13,6 +13,7 @@ import {
   listVenueMenuUsage,
   setTerminalMenus,
 } from '@/services/devices/deviceMenus.service'
+import { appliesDeviceMenus } from '@/services/devices/deviceMenusAppVersion'
 import { MENU_SIN_USO_MESSAGE, updateMenu } from '@/services/dashboard/menu.dashboard.service'
 import { operationHash } from '@/utils/operationHash'
 import type { McpScope } from '../scope'
@@ -97,6 +98,8 @@ export function registerDeviceMenuTools(server: McpServer, scope: McpScope) {
           select: {
             id: true,
             name: true,
+            type: true,
+            version: true,
             // Como la regla: una fila hacia un menú de otro negocio (el aparato cambió de sucursal), apagado o sólo en línea no cuenta.
             menus: {
               where: { menu: { venueId, active: true, appliesToDevices: true } },
@@ -126,12 +129,20 @@ export function registerDeviceMenuTools(server: McpServer, scope: McpScope) {
         const fingerprint = operationHash({ terminalIds: idsAparatos, menuIds: idsMenus })
         if (!confirm) {
           const nuevo = lista(menus.map(m => m.name))
+          // La misma regla que el resultado (Ruling 11): una app vieja lo guarda, pero sigue mostrando todo. «Todos los menús» sí es inmediato.
+          const viejos = menus.length ? aparatos.filter(a => !appliesDeviceMenus(a.type, a.version)) : []
           return text({
             ok: false,
             requiresConfirmation: true,
             expectedSourceFingerprint: fingerprint,
-            preview: aparatos.map(a => ({ id: a.id, device: a.name, current: lista(a.menus.map(m => m.menu.name)), new: nuevo })),
-            message: `Esto cambiará lo que muestran ${aparatos.length} aparato(s): quedarán con «${nuevo}». Confirma con el operador; luego vuelve a llamar con confirm:true.`,
+            preview: aparatos.map(a => ({
+              id: a.id,
+              device: a.name,
+              current: lista(a.menus.map(m => m.menu.name)),
+              new: nuevo,
+              needsAppUpdate: viejos.includes(a),
+            })),
+            message: `Esto cambiará lo que muestran ${aparatos.length} aparato(s): quedarán con «${nuevo}».${viejos.length ? ` Hasta que se actualice su app, seguirán mostrando todo: ${viejos.map(a => `«${a.name}»`).join(', ')}.` : ''} Confirma con el operador; luego vuelve a llamar con confirm:true.`,
           })
         }
         if (expectedSourceFingerprint !== fingerprint)

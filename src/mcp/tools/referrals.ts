@@ -359,7 +359,12 @@ export function registerReferralTools(server: McpServer, scope: McpScope) {
               requiresConfirmation: true,
               preview,
               tierPreview,
-              message: buildConfirmMessage(`Esto ${existing ? 'REACTIVARÁ' : 'ACTIVARÁ'} el programa de referidos:`, preview, tierPreview),
+              // Al prenderlo también se crean los códigos de quien no tiene (`startCodeBackfill`): son fichas que ya existían (hz:3d4be3d8:D2).
+              message: buildConfirmMessage(
+                `Esto ${existing ? 'REACTIVARÁ' : 'ACTIVARÁ'} el programa de referidos y le creará su código a cada cliente que todavía no tenga uno:`,
+                preview,
+                tierPreview,
+              ),
             })
           }
 

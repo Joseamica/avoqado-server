@@ -160,9 +160,17 @@ describe('set_birthday_automation', () => {
   })
 
   it('🔴 sin confirm no cambia nada: enseña qué pasaría', async () => {
+    mockObtener.mockResolvedValue({
+      status: 'PAUSED',
+      subject: '¡Feliz cumpleaños!',
+      daysBefore: 7,
+      contentBlocks: [{ type: 'paragraph', text: 'Te regalamos un café' }],
+    })
     const r = parse(await call('set_birthday_automation', { venueId: 'v1', activa: true }))
     expect(r.requiresConfirmation).toBe(true)
     expect(r.preview.a).toBe('ACTIVE')
+    // hz:3d4be3d8:D2: al encenderla, lo que empezará a salir.
+    expect(r.preview).toMatchObject({ asunto: '¡Feliz cumpleaños!', texto: expect.stringContaining('Te regalamos un café') })
     expect(mockCambiar).not.toHaveBeenCalled()
   })
 

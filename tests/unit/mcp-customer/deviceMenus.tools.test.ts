@@ -89,7 +89,9 @@ beforeEach(async () => {
     page: 1,
     pageSize: 100,
   })
-  mockTerminals.mockResolvedValue([{ id: T1, name: 'Caja 1', menus: [{ menu: { name: 'Cafetería' } }] }])
+  mockTerminals.mockResolvedValue([
+    { id: T1, name: 'Caja 1', type: 'TPV_ANDROID', version: null, menus: [{ menu: { name: 'Cafetería' } }] },
+  ])
   mockMenus.mockResolvedValue([{ id: M1, name: 'Cremería' }])
   mockSet.mockResolvedValue({})
   mockMenuOne.mockResolvedValue({ id: M1, name: 'Cremería', appliesToDevices: true, appliesToOnline: true })
@@ -153,7 +155,9 @@ describe('set_device_menus', () => {
     const r = await call('set_device_menus', args)
     expect(r).toMatchObject({
       requiresConfirmation: true,
-      preview: [{ id: T1, device: 'Caja 1', current: 'Cafetería', new: 'Cremería' }],
+      preview: [{ id: T1, device: 'Caja 1', current: 'Cafetería', new: 'Cremería', needsAppUpdate: true }],
+      // hz:3d4be3d8:D2: antes sólo lo decía después de guardar.
+      message: expect.stringContaining('Hasta que se actualice su app, seguirán mostrando todo: «Caja 1».'),
     })
     expect(r.expectedSourceFingerprint).toEqual(expect.any(String))
     expect(mockSet).not.toHaveBeenCalled()

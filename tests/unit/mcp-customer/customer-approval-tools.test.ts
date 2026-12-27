@@ -137,6 +137,21 @@ describe('decide_customer_approval (write con confirm de dos pasos)', () => {
     expect(mockDecide).not.toHaveBeenCalled()
   })
 
+  // hz:3d4be3d8:D2: el correo sale también al APROBAR, y antes sólo se decía al rechazar.
+  it.each([
+    ['APPROVED', { email: 'ana@t.com' }, 'ana@t.com', 'Aprobar le permite reservar en línea y le llega un correo a ana@t.com.'],
+    ['REJECTED', { email: 'ana@t.com' }, 'ana@t.com', 'Rechazar le impide reservar en línea y le llega un correo a ana@t.com.'],
+    ['APPROVED', { email: null }, null, 'no le llega correo, porque su ficha no tiene'],
+    ['APPROVED', { email: 'ana@t.com', approvalStatus: 'APPROVED', approvalDecidedAt: new Date() }, null, 'no cambia nada ni sale correo'],
+  ])('%s con %j dice a dónde sale el correo', async (decision, fila, correo, texto) => {
+    mockCustomerFindMany.mockResolvedValueOnce([
+      { id: 'c1', firstName: 'Ana', lastName: 'López', approvalStatus: 'PENDING', approvalVersion: 2, approvalDecidedAt: null, ...fila },
+    ])
+    const out = parse(await call({ venueId: 'v1', customerId: 'c1', decision }))
+    expect(out.preview.correo).toBe(correo)
+    expect(out.message).toContain(texto)
+  })
+
   it('🔴 con `confirm:true` decide, toma la versión de la fila (no del LLM) y audita', async () => {
     mockCustomerFindMany.mockResolvedValueOnce([{ id: 'c1', firstName: 'Ana', approvalStatus: 'PENDING', approvalVersion: 2 }])
     mockDecide.mockResolvedValueOnce({ approvalStatus: 'APPROVED', approvalVersion: 3, changed: true })

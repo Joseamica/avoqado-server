@@ -320,9 +320,12 @@ describe('exchange review MCP', () => {
   }
   const input = { exchangeId, note: 'Reviewed with the manager' }
   beforeEach(() => {
-    mockDetail.mockResolvedValue({
+    mockDashboardDetail.mockResolvedValue({
       id: exchangeId,
       venueId,
+      originalOrderNumber: 'V-101',
+      newOrderNumber: 'V-102',
+      staffName: 'Ana López',
       status: 'NEEDS_REVIEW',
       reviewReason: 'CHARGE_AMOUNT_MISMATCH',
       reviewedAt: null,
@@ -355,7 +358,12 @@ describe('exchange review MCP', () => {
   it('previews without writing and confirms the same exchange and note through the shared service', async () => {
     const review = tool(writer, 'review_exchange')
     const preview = await review.call(input)
-    expect(preview).toMatchObject({ ok: false, requiresConfirmation: true, preview: { nota: input.note } })
+    expect(preview).toMatchObject({
+      ok: false,
+      requiresConfirmation: true,
+      preview: { nota: input.note, ventaOriginal: 'V-101', ventaNueva: 'V-102', loHizo: 'Ana López' },
+      message: expect.stringContaining('la venta V-101 por la V-102, que hizo Ana López'),
+    })
     expect(mockReview).not.toHaveBeenCalled()
     expect(await review.call({ ...input, confirm: true })).toMatchObject({ ok: true })
     expect(mockReview).toHaveBeenCalledWith(
@@ -368,7 +376,7 @@ describe('exchange review MCP', () => {
       await expect(tool(connection, 'review_exchange').call(input)).rejects.toThrow()
     }
     await expect(tool(writer, 'review_exchange').call({ ...input, venueId: otherVenueId })).rejects.toThrow('not in your scope')
-    expect(mockDetail).not.toHaveBeenCalled()
+    expect(mockDashboardDetail).not.toHaveBeenCalled()
     expect(mockReview).not.toHaveBeenCalled()
   })
 
@@ -380,7 +388,7 @@ describe('exchange review MCP', () => {
     }
     const review = tool(reviewer, 'review_exchange')
     for (const note of [undefined, '', 'ab', '   ', 'x'.repeat(501)]) await expect(review.call({ ...input, note })).rejects.toThrow(/nota/i)
-    expect(mockDetail).not.toHaveBeenCalled()
+    expect(mockDashboardDetail).not.toHaveBeenCalled()
     expect(await review.call({ ...input, confirm: true })).toMatchObject({ ok: true, revisado: { fecha: '2026-10-26T12:00:00.000-06:00' } })
   })
 
@@ -388,14 +396,14 @@ describe('exchange review MCP', () => {
     [{ status: 'COMPLETED', reviewedAt: null }, 'EXCHANGE_NOT_IN_REVIEW'],
     [{ status: 'NEEDS_REVIEW', reviewedAt: new Date() }, 'EXCHANGE_ALREADY_REVIEWED'],
   ])('does not offer an inapplicable preview for %j', async (fields, code) => {
-    mockDetail.mockResolvedValue({ id: exchangeId, ...fields })
+    mockDashboardDetail.mockResolvedValue({ id: exchangeId, ...fields })
     await expect(tool(writer, 'review_exchange').call(input)).rejects.toMatchObject({ statusCode: 409, code })
     expect(mockReview).not.toHaveBeenCalled()
   })
 
   it('returns 404 for another venue and propagates shared-service conflicts', async () => {
     const review = tool(writer, 'review_exchange')
-    mockDetail.mockResolvedValueOnce(null)
+    mockDashboardDetail.mockRejectedValueOnce(Object.assign(new Error('No se encontró el cambio'), { statusCode: 404 }))
     await expect(review.call(input)).rejects.toMatchObject({ statusCode: 404 })
     mockReview.mockRejectedValueOnce(
       Object.assign(new Error('Este cambio ya fue revisado'), { statusCode: 409, code: 'EXCHANGE_ALREADY_REVIEWED' }),

@@ -547,7 +547,15 @@ export function registerCustomerTools(server: McpServer, scope: McpScope) {
       const [customer] = await prisma.customer.findMany({
         where: { ...where, active: true, id: customerId },
         take: 1,
-        select: { id: true, firstName: true, lastName: true, email: true, approvalStatus: true, approvalVersion: true },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          email: true,
+          approvalStatus: true,
+          approvalVersion: true,
+          approvalDecidedAt: true,
+        },
       })
       if (!customer) {
         return text({ ok: false, error: `No encontré al cliente ${customerId} en ese negocio.` })
@@ -555,18 +563,24 @@ export function registerCustomerTools(server: McpServer, scope: McpScope) {
 
       const nombre = [customer.firstName, customer.lastName].filter(Boolean).join(' ') || customer.email || customer.id
       const etiqueta = decision === 'APPROVED' ? 'APROBAR' : 'RECHAZAR'
-      const otro = cayoEnOtro([customer.id, customer.approvalVersion])
+      const otro = cayoEnOtro([customer.id, customer.approvalVersion, customer.email])
       if (otro) return otro
 
       if (!confirm) {
+        // El correo sale de la misma fila que la decisión (`decideCustomerApproval`): también al aprobar, y no si ya estaba decidido así.
+        const yaDecidido = customer.approvalStatus === decision && !!customer.approvalDecidedAt
+        const correo = yaDecidido ? null : customer.email
+        const aviso = yaDecidido
+          ? 'Ya estaba decidido así: no cambia nada ni sale correo.'
+          : `${decision === 'APPROVED' ? 'Aprobar le permite' : 'Rechazar le impide'} reservar en línea y ${correo ? `le llega un correo a ${correo}` : 'no le llega correo, porque su ficha no tiene'}.`
         return text({
           ok: false,
           requiresConfirmation: true,
-          preview: { customer: nombre, from: customer.approvalStatus, to: decision, reason: reason ?? null },
+          preview: { customer: nombre, from: customer.approvalStatus, to: decision, reason: reason ?? null, correo },
           message:
             `Vas a ${etiqueta} a ${nombre}: ${customer.approvalStatus} → ${decision}` +
             (reason ? `\nMotivo (lo verá el cliente): ${reason}` : '') +
-            (decision === 'REJECTED' ? '\n\nRechazar le impide reservar en línea y le llega un correo.' : '') +
+            `\n\n${aviso}` +
             '\n\nConfirma con el operador que esto es lo que pidió; luego vuelve a llamar con confirm:true.',
         })
       }

@@ -316,8 +316,9 @@ describe('purchase_order_detail (read, PREMIUM-gated)', () => {
 
 it.each(['SENDING', 'SENT', 'FAILED'])('previews and confirms a deliberate resend from %s', async state => {
   const args = { venueId: 'v1', purchaseOrderId: 'po1' }
-  mockEmailReview.mockResolvedValueOnce({
+  mockEmailReview.mockResolvedValue({
     orderNumber: 'OC-123',
+    supplier: { email: ' pedidos@proveedor.mx ' },
     autoReorderResend: { blockedReason: null, supplierName: 'Proveedor' },
     autoReorderReview: { state },
   })
@@ -325,7 +326,8 @@ it.each(['SENDING', 'SENT', 'FAILED'])('previews and confirms a deliberate resen
   expect(preview).toMatchObject({
     requiresConfirmation: true,
     confirmationKey: expect.any(String),
-    preview: 'OC-123 · ¿Reenviar el pedido a Proveedor? Si ya lo recibió, le llegará otra vez.',
+    supplierEmail: 'pedidos@proveedor.mx',
+    preview: 'OC-123 · ¿Reenviar el pedido a Proveedor, al correo pedidos@proveedor.mx? Si ya lo recibió, le llegará otra vez.',
   })
   expect(mockResend).not.toHaveBeenCalled()
   mockResend.mockResolvedValueOnce({ state: 'FAILED', uncertain: true }).mockResolvedValueOnce({ state: 'SENT' })
@@ -338,6 +340,20 @@ it.each(['SENDING', 'SENT', 'FAILED'])('previews and confirms a deliberate resen
   expect(parse(await call('resend_purchase_order_email', confirmation))).toMatchObject({ ok: true, emailState: 'SENT' })
   expect(mockResend).toHaveBeenCalledTimes(2)
   expect(mockResend).toHaveBeenCalledWith('v1', 'po1', 's1', preview.confirmationKey, { source: 'customer-mcp' })
+})
+
+it('hz:3d4be3d8:D2: si el correo del proveedor cambió después de la vista previa, no se manda a la dirección nueva', async () => {
+  const orden = (email: string) => ({
+    orderNumber: 'OC-1',
+    supplier: { email },
+    autoReorderResend: { blockedReason: null, supplierName: 'P' },
+  })
+  const args = { venueId: 'v1', purchaseOrderId: 'po1' }
+  mockEmailReview.mockResolvedValue(orden('viejo@proveedor.mx'))
+  const { confirmationKey, previewToken } = parse(await call('resend_purchase_order_email', args))
+  mockEmailReview.mockResolvedValue(orden('nuevo@proveedor.mx'))
+  expect(parse(await call('resend_purchase_order_email', { ...args, confirm: true, confirmationKey, previewToken })).ok).toBe(false)
+  expect(mockResend).not.toHaveBeenCalled()
 })
 
 it('shows why a cancelled order cannot be resent', async () => {
@@ -353,8 +369,9 @@ it.each([
   { venueId: 'v1', purchaseOrderId: 'po2' },
   { venueId: 'v2', purchaseOrderId: 'po1' },
 ])('r31-3: refuses to execute a confirmation for another destination %j', async other => {
-  mockEmailReview.mockResolvedValueOnce({
+  mockEmailReview.mockResolvedValue({
     orderNumber: 'OC-A',
+    supplier: { email: 'pedidos@proveedor.mx' },
     autoReorderResend: { blockedReason: null, supplierName: 'Proveedor' },
   })
   const preview = parse(await call('resend_purchase_order_email', { venueId: 'v1', purchaseOrderId: 'po1' }))

@@ -534,8 +534,14 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
 
       const tool = 'resend_purchase_order_email'
       if (confirm && (confirmationKey || previewToken)) {
-        if (!confirmationKey || !validConfirmation(previewToken, scope, tool, { venueId, purchaseOrderId, confirmationKey })) {
-          return text({ ok: false, error: 'La confirmación no corresponde a este folio y sucursal o ya venció. Solicita la vista previa.' })
+        // El correo va firmado, como en send_purchase_order_email: si el proveedor cambió de dirección, no es lo que se confirmó.
+        const to = (await getPurchaseOrderWithReview(venueId, purchaseOrderId))?.supplier?.email?.trim()
+        if (!confirmationKey || !validConfirmation(previewToken, scope, tool, { venueId, purchaseOrderId, confirmationKey, to })) {
+          return text({
+            ok: false,
+            error:
+              'La confirmación no corresponde a este folio y sucursal, el proveedor cambió de correo o ya venció. Solicita la vista previa.',
+          })
         }
         const result = await resendAutoReorderEmail(venueId, purchaseOrderId, scope.staffId, confirmationKey, await mcpProvenance(scope))
         return text({
@@ -550,13 +556,15 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
       if (!order || !resend) return text({ ok: false, error: resendBlockMessages.NO_SUMMARY })
       if (resend.blockedReason) return text({ ok: false, error: resendBlockMessages[resend.blockedReason] })
       const key = randomUUID()
+      const to = order.supplier.email?.trim()
       return text({
         ok: false,
         requiresConfirmation: true,
         purchaseOrderId,
+        supplierEmail: to,
         confirmationKey: key,
-        previewToken: issueConfirmation(scope, tool, { venueId, purchaseOrderId, confirmationKey: key }),
-        preview: `${order.orderNumber} · ¿Reenviar el pedido a ${resend.supplierName}? Si ya lo recibió, le llegará otra vez.`,
+        previewToken: issueConfirmation(scope, tool, { venueId, purchaseOrderId, confirmationKey: key, to }),
+        preview: `${order.orderNumber} · ¿Reenviar el pedido a ${resend.supplierName}, al correo ${to}? Si ya lo recibió, le llegará otra vez.`,
       })
     },
   )
