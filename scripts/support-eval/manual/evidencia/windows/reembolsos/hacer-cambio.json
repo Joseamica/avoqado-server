@@ -300,7 +300,7 @@
     {
       "ruta": "Problema: el SERVIDOR frena 3 minutos lo que va a saldo a favor si de esa compra acaba de salir una devolución",
       "archivo": "avoqado-server/src/services/dashboard/refund.dashboard.service.ts",
-      "linea": 521
+      "linea": 532
     }
   ],
   "aparato": {

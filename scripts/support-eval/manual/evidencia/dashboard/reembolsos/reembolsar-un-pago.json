@@ -196,12 +196,12 @@
     {
       "ruta": "Antes: la fila REFUND nace COMPLETED del procesador «dashboard», sin llamar a nadie",
       "archivo": "avoqado-server/src/services/dashboard/refund.dashboard.service.ts",
-      "linea": 1184
+      "linea": 1195
     },
     {
       "ruta": "Antes: issueRefund del panel escribe con writeRefundInTx",
       "archivo": "avoqado-server/src/services/dashboard/refund.dashboard.service.ts",
-      "linea": 1827
+      "linea": 1838
     },
     {
       "ruta": "Problema: Emitir reembolso apagado sin saldo por reembolsar",
@@ -266,7 +266,7 @@
     {
       "ruta": "Problema: el SERVIDOR revisa ese caso en el reembolso del panel",
       "archivo": "avoqado-server/src/services/dashboard/refund.dashboard.service.ts",
-      "linea": 2384
+      "linea": 2395
     },
     {
       "ruta": "Problema: el texto del SERVIDOR con código se muestra tal cual",
@@ -386,7 +386,7 @@
     {
       "ruta": "Problema (hz:433063d4:D18): el SERVIDOR rechaza lo que tocaría el dinero del paquete (PACK_MONEY_RESERVED)",
       "archivo": "avoqado-server/src/services/dashboard/refund.dashboard.service.ts",
-      "linea": 1002
+      "linea": 1013
     },
     {
       "ruta": "Problema (hz:433063d4:D18): «Ver pedidos» es el nombre de orders:read en «Roles y permisos»",
@@ -426,7 +426,7 @@
     {
       "ruta": "Problema (hz:4e5813dd:D4): producto que la app ya retiró, rechazo del SERVIDOR por productos",
       "archivo": "avoqado-server/src/services/dashboard/refund.dashboard.service.ts",
-      "linea": 1701
+      "linea": 1712
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D1): el anticipo que pidió el equipo se devuelve desde la cita",
@@ -501,7 +501,7 @@
     {
       "ruta": "Problema: el reembolso del panel llama a esa salida de caja",
       "archivo": "avoqado-server/src/services/dashboard/refund.dashboard.service.ts",
-      "linea": 2108
+      "linea": 2119
     },
     {
       "ruta": "Problema: sin caja abierta, el reembolso no entra a ningún corte",

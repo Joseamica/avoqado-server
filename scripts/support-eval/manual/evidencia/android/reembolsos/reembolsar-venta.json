@@ -235,12 +235,12 @@
     {
       "ruta": "Problema (hz:4e5813dd:D4): pedido de una app de reparto que la app ya ajustó, rechazo del SERVIDOR por importe",
       "archivo": "avoqado-server/src/services/dashboard/refund.dashboard.service.ts",
-      "linea": 784
+      "linea": 795
     },
     {
       "ruta": "Problema (hz:4e5813dd:D4): producto que la app ya retiró, rechazo del SERVIDOR por productos",
       "archivo": "avoqado-server/src/services/dashboard/refund.dashboard.service.ts",
-      "linea": 1708
+      "linea": 1719
     }
   ],
   "aparato": {
@@ -257,7 +257,9 @@
       "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/android/reembolsos/reembolsar-venta/5-devolver-con-reembolsar.png",
       "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/android/reembolsos/reembolsar-venta/6-reembolso-hecho.png"
     ],
-    "filasCreadas": ["Payment cmwmntiro0191waydxr5c9hzt — reembolso -$20.00 CASH de la Order cmwmn6sh6015wwaydeptawrz8 (Agua Mineral)"],
+    "filasCreadas": [
+      "Payment cmwmntiro0191waydxr5c9hzt — reembolso -$20.00 CASH de la Order cmwmn6sh6015wwaydeptawrz8 (Agua Mineral)"
+    ],
     "nota": "*Ventas* → venta de $55 → *Emitir reembolso* → *Reembolsar artículos* / *Reembolsos por importe* → marcar Agua → sale *Reabastecer existencias*; *Incluir propina en el reembolso* sale desmarcada («Solo se reembolsan los artículos; la propina del mesero queda intacta.»); *Devolver con*: *Efectivo de la caja* (elegido), *Transferencia*, *Saldo a favor* (apagado: «Pide a Avoqado que active el saldo a favor»); arriba del botón «Elige el motivo del reembolso.» → *Motivo del reembolso* «Productos devueltos» → *Reembolsar $20.00* → en *Ventas* sale «-$20.00 Efectivo»."
   },
   "codex": {
