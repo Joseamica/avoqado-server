@@ -10,6 +10,7 @@ import { isValidIANATimezone } from '../utils/sanitizeTimezone'
 import type { PriceSelection } from './launchCampaigns/publicPriceList.service'
 import { formatMoney } from './shared/receiptLayout/format'
 import { correoInvitacionCrm } from './crm/correoInvitacionCrm'
+import { mensajeDelNegocio } from './referrals/referralMessages'
 
 // Initialize Resend client
 const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null
@@ -6707,6 +6708,9 @@ function escapeHtmlForReferralEmail(value: string | null | undefined): string {
   return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
 }
 
+/** Texto simple de una persona → HTML: escapado y con sus renglones. */
+const parrafoDeReferidos = (texto: string) => escapeHtmlForReferralEmail(texto).replace(/\r?\n/g, '<br>')
+
 /**
  * Copia de los datos de un correo con cada texto escapado para el HTML (hz:6dab954e:D3): el nombre de quien reserva, un
  * motivo o una nota los escribe una persona y, sin esto, un `<a href>` salía como liga viva en un correo de Avoqado.
@@ -6727,6 +6731,8 @@ export interface SendReferralWelcomeEmailInput {
   venueName: string
   referralCode: string
   newCustomerDiscountPercent: number
+  /** Lo que escribió el negocio (`welcomeMessageTemplate`); vacío = el párrafo de siempre. */
+  mensaje?: string | null
   /** Pre-generated welcome PNG (1080x1080). */
   cardPng: Buffer
 }
@@ -6770,6 +6776,9 @@ export async function sendReferralWelcomeEmail(input: SendReferralWelcomeEmailIn
 }
 
 function buildWelcomeReferralHtml(input: SendReferralWelcomeEmailInput): string {
+  const entrada =
+    mensajeDelNegocio(input.mensaje, { nombre: input.customerName, negocio: input.venueName, codigo: input.referralCode }) ??
+    `Ya eres parte de ${input.venueName}. Aquí tienes tu código de referido para compartir con amigas y familia.`
   // Pre-compose the WhatsApp share message so the CTA can pre-fill it.
   // wa.me reads the `text` query param; URL-encoded UTF-8 ensures
   // accents survive across clients.
@@ -6784,7 +6793,7 @@ function buildWelcomeReferralHtml(input: SendReferralWelcomeEmailInput): string 
       <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="background:#fff;border-radius:12px;overflow:hidden;max-width:600px;">
         <tr><td style="padding:40px 40px 0 40px;text-align:center;">
           <h1 style="margin:0 0 10px 0;font-size:28px;color:#10b981;">¡Bienvenida, ${escapeHtmlForReferralEmail(input.customerName)}!</h1>
-          <p style="margin:0 0 30px 0;font-size:16px;line-height:1.5;color:#555;">Ya eres parte de ${escapeHtmlForReferralEmail(input.venueName)}. Aquí tienes tu código de referido para compartir con amigas y familia.</p>
+          <p style="margin:0 0 30px 0;font-size:16px;line-height:1.5;color:#555;">${parrafoDeReferidos(entrada)}</p>
         </td></tr>
         <tr><td align="center" style="padding:0 40px;">
           <img src="cid:tu-codigo-referido.png" alt="Tu código de referido" width="320" style="display:block;width:320px;max-width:320px;height:auto;border-radius:12px;" />
@@ -6816,6 +6825,8 @@ export interface SendReferralTierUpEmailInput {
   rewardPercent: number
   couponCode: string
   validDays: number
+  /** Lo que escribió el negocio (`tierUpMessageTemplate`); vacío = el párrafo de siempre. */
+  mensaje?: string | null
   /** Pre-generated tier-up PNG (1080x1080). */
   cardPng: Buffer
 }
@@ -6857,6 +6868,16 @@ export async function sendReferralTierUpEmail(input: SendReferralTierUpEmailInpu
 }
 
 function buildTierUpReferralHtml(input: SendReferralTierUpEmailInput): string {
+  const entrada =
+    mensajeDelNegocio(input.mensaje, {
+      nombre: input.customerName,
+      negocio: input.venueName,
+      nivel: input.tierLabel,
+      referidos: String(input.referralCount),
+      premio: `${input.rewardPercent}%`,
+      cupon: input.couponCode,
+      dias: String(input.validDays),
+    }) ?? `${input.customerName}, refiriste a ${input.referralCount} personas a ${input.venueName}. Aquí tu premio.`
   return `<!doctype html>
 <html>
 <body style="margin:0;padding:0;background:#f5f5f5;font-family:Arial,Helvetica,sans-serif;color:#1a1a1a;">
@@ -6865,7 +6886,7 @@ function buildTierUpReferralHtml(input: SendReferralTierUpEmailInput): string {
       <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="background:#fff;border-radius:12px;overflow:hidden;max-width:600px;">
         <tr><td style="padding:40px 40px 0 40px;text-align:center;">
           <h1 style="margin:0 0 10px 0;font-size:28px;color:#10b981;">¡Lograste ${escapeHtmlForReferralEmail(input.tierLabel)}!</h1>
-          <p style="margin:0 0 30px 0;font-size:16px;line-height:1.5;color:#555;">${escapeHtmlForReferralEmail(input.customerName)}, refiriste a ${input.referralCount} personas a ${escapeHtmlForReferralEmail(input.venueName)}. Aquí tu premio.</p>
+          <p style="margin:0 0 30px 0;font-size:16px;line-height:1.5;color:#555;">${parrafoDeReferidos(entrada)}</p>
         </td></tr>
         <tr><td align="center" style="padding:0 40px;">
           <img src="cid:premio-referido.png" alt="Tu premio de tier" width="320" style="display:block;width:320px;max-width:320px;height:auto;border-radius:12px;" />

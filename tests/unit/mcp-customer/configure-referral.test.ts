@@ -282,6 +282,14 @@ describe('configure_referral — confirm-gate (high-impact economics writes)', (
     expect(mockAudit).not.toHaveBeenCalled()
   })
 
+  it('un mensaje con un dato que no existe se rechaza antes de pedir el «sí» (hz:5f9d6fb6:D1)', async () => {
+    mockFindUnique.mockResolvedValue({ id: 'cfg1', active: true, tierRewards: [] })
+    const out = parse(await call({ venueId: 'v1', tierUpMessageTemplate: 'Hola {{customerName}}' }))
+    expect(out.requiresConfirmation).toBeUndefined()
+    expect(out.error).toContain('El mensaje de subida de nivel usa {{customerName}}, que no existe. Puedes usar {{nombre}}')
+    expect(mockUpdate).not.toHaveBeenCalled()
+  })
+
   it('ongoing edit WITH confirm:true applies the change and audits', async () => {
     mockFindUnique.mockResolvedValueOnce({ id: 'cfg1', active: true, newCustomerDiscountPercent: 10 })
     mockFindUnique.mockResolvedValueOnce({ id: 'cfg1', active: true }) // post-update refetch

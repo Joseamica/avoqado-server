@@ -566,7 +566,7 @@ export async function createCustomer(
   try {
     const cfg = await prisma.referralProgramConfig.findUnique({
       where: { venueId: customer.venueId },
-      select: { active: true, codePrefix: true, newCustomerDiscountPercent: true },
+      select: { active: true, codePrefix: true, newCustomerDiscountPercent: true, welcomeMessageTemplate: true },
     })
     if (cfg?.active && !customer.referralCode) {
       const venue = await prisma.venue.findUnique({
@@ -610,6 +610,7 @@ export async function createCustomer(
             venueName: venue.name,
             referralCode: code,
             newCustomerDiscountPercent: Number(cfg.newCustomerDiscountPercent),
+            mensaje: cfg.welcomeMessageTemplate,
             cardPng,
           })
         } catch (emailErr) {
