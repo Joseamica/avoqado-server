@@ -623,7 +623,7 @@ describe('la venta de la PAX no cambia', () => {
 describe('un artículo dañado no se vende', () => {
   const pax = (ruta: string, body: Record<string, unknown>) =>
     request(server).post(`/api/v1/tpv/${ruta}`).set('Authorization', `Bearer ${token()}`).send(body)
-  const aviso = (serial: string) => `El artículo ${serial} está marcado como dañado y no se puede vender. Avísale a tu gerente.`
+  const aviso = (serial: string) => `«${serial}» está marcado como dañado y no se puede vender. Avísale a tu gerente.`
   /** Como lo deja `markAsDamaged` en un artículo de la sucursal. */
   const danada = async (categoryId = categoriaDeCaja) => {
     const sim = await nuevaSim(categoryId)

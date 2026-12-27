@@ -54,10 +54,7 @@ export function isValidMxIccid(raw: string): boolean {
  * quien olvide mirarlo, y las terminales de hoy leen uno desconocido como «no está dada de alta»; el `message` de un error sí lo pintan.
  */
 export function articuloDanado(serialNumber: string): ConflictError {
-  return new ConflictError(
-    `El artículo ${serialNumber} está marcado como dañado y no se puede vender. Avísale a tu gerente.`,
-    'ITEM_DAMAGED',
-  )
+  return new ConflictError(`«${serialNumber}» está marcado como dañado y no se puede vender. Avísale a tu gerente.`, 'ITEM_DAMAGED')
 }
 
 // ==========================================
