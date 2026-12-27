@@ -22,13 +22,17 @@ import {
   vistaPreviaComplementaria,
   vistaPreviaPrincipal,
   type IssueGlobalResult,
+  type LoQueSeTimbraria,
 } from '@/services/fiscal/cfdiGlobal.service'
 import { DEFAULT_TIMEZONE } from '@/utils/datetime'
 import { MOTIVO_MODALIDAD_NO_PERMITIDA } from '@/services/fiscal/saldoFiscal'
 import { CAMPOS_DE_LA_REGLA, facturaDeLaVenta, FACTURAS_QUE_CUENTAN_DE_LA_VENTA } from '@/services/fiscal/facturaDeLaVenta'
 import { formaDeLaApp } from '@/services/fiscal/formaDePagoComprobada.service'
 import { motivosQueCierranElQr } from '@/services/fiscal/autofacturaDelTicket'
-import { siSeRepite } from '../loQueSeVio'
+import { cayoEnOtro, siSeRepite } from '../loQueSeVio'
+import { formatoPesos } from '@/services/giftCards/giftCardLimits'
+
+const ventasDichas = (n: number) => `${n} ${n === 1 ? 'venta' : 'ventas'}`
 
 /**
  * C2: lo que el operador tiene que leer cuando la cancelación quedó EN DUDA (el POST no tuvo respuesta clara). T10 (R2 e I3 de la T2): la
@@ -942,7 +946,7 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
       // El RFC: el indicado, o el único del local (con varios, se pregunta cuál).
       const emisores = await prisma.fiscalEmisor.findMany({
         where: { venueId, ...(emisorId ? { id: emisorId } : {}) },
-        select: { id: true, rfc: true, legalName: true },
+        select: { id: true, rfc: true, legalName: true, csdStatus: true },
         orderBy: { id: 'asc' },
         take: 20,
       })
@@ -959,19 +963,32 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
       const emisor = emisores[0]
       const now = new Date()
       // La vista previa sale del mismo servicio que la emisión: el periodo GUARDADO de la principal (complementaria) o uno reciente (principal).
-      let vista: { periodo: unknown; estado: string; ventas: { n: number; completo: boolean }; motivo: string | null; tope?: boolean }
+      // `revisar`: cuántas ventas suma a lo más para decir el total; al confirmar sólo hace falta saber si algo cambió.
+      const revisar = confirm ? 1 : 5000
+      let vista: {
+        periodo: { desde: string; hasta: string }
+        estado: string
+        ventas: { n: number; completo: boolean }
+        motivo: string | null
+        hoy?: LoQueSeTimbraria
+        /** COMPLEMENTARIA: cuál toca (null = ya no caben más) y de cuál global. */
+        llave?: string | null
+        principal?: string | null
+      }
       try {
         if (tipo === 'COMPLEMENTARIA') {
-          const v = await vistaPreviaComplementaria({ venueId, emisorId: emisor.id, principalId: principalCfdiId!, now })
+          const v = await vistaPreviaComplementaria({ venueId, emisorId: emisor.id, principalId: principalCfdiId!, now, revisar })
           vista = {
             periodo: v.periodo,
             estado: v.estadoPrincipal,
             ventas: v.corregidasPendientes,
             motivo: v.motivo,
-            tope: !v.siguienteLlave,
+            hoy: v.hoy,
+            llave: v.siguienteLlave,
+            principal: v.folioPrincipal,
           }
         } else {
-          const v = await vistaPreviaPrincipal({ venueId, emisorId: emisor.id, desde: desde!, now })
+          const v = await vistaPreviaPrincipal({ venueId, emisorId: emisor.id, desde: desde!, now, revisar })
           // Ronda 1 de la T11 (I3): el periodo ya tiene su principal (timbrada o cancelada): emitirla otra vez no timbra nada (o se queda
           // «procesando»); lo que falta va en una COMPLEMENTARIA. Ni vista previa ni emisión.
           if (v.estado === 'TIMBRADA' || v.estado === 'CANCELADA')
@@ -981,15 +998,55 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
                 'Ese periodo ya tiene su factura global principal; para las ventas que no entraron usa tipo COMPLEMENTARIA con principalCfdiId.',
               principalCfdiId: v.cfdiId,
             })
-          vista = { periodo: v.periodo, estado: v.estado, ventas: v.ventas, motivo: v.motivo }
+          vista = { periodo: v.periodo, estado: v.estado, ventas: v.ventas, motivo: v.motivo, hoy: v.hoy }
         }
       } catch (err) {
         return text({ ok: false, error: (err as Error).message })
       }
       if (vista.motivo) return text({ ok: false, error: vista.motivo })
-      if (vista.tope) return text({ ok: false, error: 'Este periodo ya tiene 20 facturas globales complementarias; pide ayuda a soporte.' })
+      if (vista.llave === null)
+        return text({ ok: false, error: 'Este periodo ya tiene 20 facturas globales complementarias; pide ayuda a soporte.' })
+      if (emisor.csdStatus !== 'ACTIVE')
+        return text({
+          ok: false,
+          error: `Tu RFC ${emisor.rfc} no tiene activo su certificado de sello digital: sin él no se puede timbrar.`,
+        })
+      const { hoy } = vista
+      const otra = cayoEnOtro([emisor.id, emisor.rfc, vista.periodo, vista.estado, vista.llave ?? null, hoy?.intento ?? null])
+      if (otra) return otra
       if (!confirm) {
-        const cuantas = vista.ventas.completo ? `${vista.ventas.n}` : `al menos ${vista.ventas.n}`
+        if (hoy?.motivo) return text({ ok: false, error: hoy.motivo })
+        const ninguna = vista.ventas.completo && vista.ventas.n === 0
+        if (ninguna && !hoy?.intento) return text({ ok: false, error: 'No hay ventas por facturar en este periodo.' })
+        const dia = new Intl.DateTimeFormat('es-MX', { dateStyle: 'long', timeZone: hoy?.zona ?? DEFAULT_TIMEZONE })
+        const [primero, ultimo] = [new Date(vista.periodo.desde), new Date(Date.parse(vista.periodo.hasta) - 1)].map(d => dia.format(d))
+        const lasFechas = primero === ultimo ? `del ${primero}` : `del ${primero} al ${ultimo}`
+        const deQuien = `de tu RFC ${emisor.rfc} (${emisor.legalName})`
+        const cancelada = vista.estado === 'CANCELADA' ? ', que está cancelada' : ''
+        const cual =
+          tipo === 'COMPLEMENTARIA'
+            ? `la factura global complementaria de la ${vista.principal ?? 'principal'}${cancelada} (ventas ${lasFechas})`
+            : `la factura global ${lasFechas}`
+        const [totalMxn, ivaMxn] = [(hoy?.totalCents ?? 0) / 100, (hoy?.taxCents ?? 0) / 100]
+        const alMenos = vista.ventas.completo ? '' : 'al menos '
+        const cuantas = `${alMenos}${ventasDichas(vista.ventas.n)} por ${formatoPesos(totalMxn)}, con ${formatoPesos(ivaMxn)} de IVA`
+        const irreversible = 'Ya timbrada no se puede deshacer: sólo se cancela ante el SAT.'
+        const seToman = ninguna
+          ? 'Hoy no hay ventas por facturar en ese periodo.'
+          : `Hoy ${vista.ventas.n === 1 && !alMenos ? 'es' : 'son'} ${cuantas}; se facturan las que haya al confirmar.`
+        const mensaje =
+          hoy?.intento === 'ENVIADA'
+            ? [
+                `Ya se había mandado al SAT ${cual} ${deQuien}: ${cuantas}. No se supo si quedó timbrada.`,
+                'Al confirmar se pregunta: si quedó, se termina ésa; si todavía no se sabe, no se manda otra.',
+              ]
+            : hoy?.intento === 'POR_PREGUNTAR'
+              ? [
+                  `Se vuelve a intentar ${cual} ${deQuien}. Primero se pregunta por el intento anterior: si sí quedó timbrado, se termina ése.`,
+                  `Si no, se timbra una nueva. ${seToman}`,
+                  irreversible,
+                ]
+              : [`Se timbra ante el SAT ${cual} ${deQuien}.`, seToman, irreversible]
         return text({
           ok: true,
           requiresConfirmation: true,
@@ -997,12 +1054,11 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
           periodo: vista.periodo,
           estado: vista.estado,
           ventas: vista.ventas,
+          totalMxn,
+          ivaMxn,
           // T9 ronda 1: exactamente lo que firma el catálogo + confirm (la entrada del paso 1).
           confirmationArgs: argsDeConfirmacion(args),
-          message:
-            `Se timbrará ante el SAT una factura global ${tipo === 'COMPLEMENTARIA' ? 'COMPLEMENTARIA' : 'principal'} del RFC ${emisor.rfc} ` +
-            `con ${cuantas} venta(s) de su periodo (se toman las que haya al confirmar). Es irreversible (sólo se cancela ante el SAT) y es ` +
-            `tardía: el periodo ya cerró. ${INSTRUCCION_DE_CONFIRMACION_SIN_HUELLA}`,
+          message: mensaje.join(' '),
         })
       }
       let r: IssueGlobalResult
@@ -1062,11 +1118,22 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
           complementariaDe: r.cfdi.entrada?.complementariaDe ?? r.complementariaDe ?? null,
         },
       })
+      const folio = `${r.cfdi.serie ?? ''}${r.cfdi.folio ?? ''}` || null
+      const [totalMxn, ivaMxn] = [(r.cfdi.totalCents ?? 0) / 100, (r.cfdi.taxCents ?? 0) / 100]
+      const ventas = r.candidateCount ?? 0
+      const fuera = Object.values(excluidas).reduce((t, n) => t + n, 0)
       return text({
         ok: true,
         status: r.status,
-        folio: `${r.cfdi.serie ?? ''}${r.cfdi.folio ?? ''}` || null,
+        folio,
         uuid: r.cfdi.uuid,
+        // Lo que de verdad se timbró: la vista previa sólo podía decir «hoy» (hz:39ee10e9:D9).
+        ...(ventas ? { ventas } : {}),
+        totalMxn,
+        ivaMxn,
+        message:
+          `Se timbró la factura global${folio ? ` ${folio}` : ''}${ventas ? ` con ${ventasDichas(ventas)}` : ''} por ${formatoPesos(totalMxn)}, con ${formatoPesos(ivaMxn)} de IVA.` +
+          (fuera ? ` ${fuera === 1 ? 'Quedó' : 'Quedaron'} fuera ${ventasDichas(fuera)}; te puedo decir cuáles y por qué.` : ''),
         excluidas,
         ...(r.complementariaDe ? { complementariaDe: r.complementariaDe } : {}),
       })

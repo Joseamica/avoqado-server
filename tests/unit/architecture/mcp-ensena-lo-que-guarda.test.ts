@@ -18,7 +18,7 @@ import type { McpScope } from '../../../src/mcp/scope'
 import viejas from './mcpViejasSinPrueba.json'
 
 /** Cuántos datos viejos siguen sin prueba. SÓLO BAJA: si te sale rojo por subirlo, falta escribir el caso. */
-const TOPE = 1480
+const TOPE = 1474
 
 const CASOS = join(__dirname, '../../integration/mcp/ensena')
 /** Con qué se confirma: no es algo que se guarde ni que se enseñe. */
