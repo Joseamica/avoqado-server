@@ -14,6 +14,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   avoqado_help_context: 'read',
   review_pending_courtesy: 'write',
   cancel_unpaid_order: 'write',
+  correct_break: 'write', // hz:47a60776:D8: sólo modo libre
   correct_cash_count: 'write',
   venue_administration: 'read',
   update_venue_business_profile: 'write',

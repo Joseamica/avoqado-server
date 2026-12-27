@@ -13,6 +13,9 @@ import prisma from '../../utils/prismaClient'
  */
 export function conCandadoDeEntrada<T>(venueId: string, staffId: string, fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
   return prisma.$transaction(async tx => {
+    // Primero el de la checada con llave (App de campo y checador del POS, hz:45c542ef:D4), en el mismo orden que la corrección del
+    // gerente (`corregirSalidaOlvidada`): una fila guardada sin internet que sube a la vez espera, y no nacen dos checadas.
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`checada:${staffId}`}))::text`
     await tomarCandadoDeEntrada(tx, staffId)
     // ponytail: también la llave vieja (persona y sucursal), en este orden, mientras convivan dos versiones en un despliegue
     // (Codex r4): la vieja sólo toma ésta. Se puede quitar cuando ya no quede ninguna instancia con la versión anterior.
