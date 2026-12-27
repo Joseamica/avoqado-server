@@ -1,7 +1,7 @@
 {
   "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783",
+  "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1",
   "version": "2.25.87",
   "pasos": [
     {
@@ -13,7 +13,7 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 2714,
+      "linea": 2715,
       "cita": "ACCIONES(\"Acciones\")"
     },
     {
@@ -25,19 +25,19 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 2938,
+      "linea": 2939,
       "cita": "label = \"Cortesía en la cuenta\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 3386,
+      "linea": 3387,
       "cita": "Text(\"Motivo\", fontWeight = FontWeight.SemiBold)"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 3377,
+      "linea": 3378,
       "cita": "text = \"Dar de cortesía\","
     },
     {
@@ -55,55 +55,55 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 2748,
+      "linea": 2755,
       "cita": "hecho = \"Cuenta de cortesía — $reason\", siNo = \"No se pudo dar la cortesía\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 2146,
+      "linea": 2147,
       "cita": "else -> \"Pagar\""
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 3084,
+      "linea": 3085,
       "cita": "label = \"Cobros por servicio\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 4077,
+      "linea": 4078,
       "cita": "Text(\"Disponibles\", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 4099,
+      "linea": 4100,
       "cita": "Text(if (enCurso == op.id) \"Aplicando…\" else \"Aplicar\")"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 3238,
+      "linea": 3250,
       "cita": "hecho = \"Cobro por servicio aplicado\", siNo = \"No se pudo aplicar el cobro\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 4022,
+      "linea": 4023,
       "cita": "Text(\"Aplicados\", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 3699,
+      "linea": 3700,
       "cita": "else -> \"Quitar\""
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 3942,
+      "linea": 3943,
       "cita": "PrimaryButton(text = \"Listo\", onClick = onDismiss, fullWidth = true)"
     }
   ],
@@ -145,7 +145,7 @@
     {
       "afirmacion": "Sin conexión, la cortesía cubre sólo los renglones que se veían al tocarla",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 2735
+      "linea": 2742
     },
     {
       "afirmacion": "El PIN necesita conexión: «Necesitas conexión para pedir autorización»",
@@ -160,12 +160,12 @@
     {
       "afirmacion": "En la ventana sale «Por sincronizar»",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 4061
+      "linea": 4062
     },
     {
       "afirmacion": "«Se está sincronizando: quítalo cuando vuelva la conexión.»",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 3294
+      "linea": 3306
     },
     {
       "afirmacion": "Con un efectivo por subir: «No se pudo quitar el cobro» y «Esperando que suba el pago anterior»",
@@ -175,7 +175,7 @@
     {
       "afirmacion": "Sin lista guardada: «No se pudieron cargar los cobros por servicio…»",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 4111
+      "linea": 4112
     },
     {
       "afirmacion": "Mesa del SERVIDOR con cambios por subir: no se cobra",
@@ -185,14 +185,19 @@
     {
       "afirmacion": "Quitar uno que ya subió necesita internet",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 3261
+      "linea": 3273
+    },
+    {
+      "afirmacion": "Con la mesa cerrada, el plano dice «Mesa 5: No se pudo confirmar. Revisa la cuenta»",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/data/TableServiceRepository.kt",
+      "linea": 1496
     }
   ],
   "rutas": [
     {
       "ruta": "Antes: con el permiso o el PIN apagado, lo de siempre; si no, el PIN de un gerente",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 2786
+      "linea": 2793
     },
     {
       "ruta": "Antes: el teclado dice «Dar de cortesía la cuenta: $…»",
@@ -207,7 +212,7 @@
     {
       "ruta": "Problema: gris hasta enviar la ronda",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 2941
+      "linea": 2942
     },
     {
       "ruta": "Problema: «La cuenta cambió mientras se autorizaba…»",
@@ -252,7 +257,7 @@
     {
       "ruta": "Problema: un cobro automático no tiene «Quitar»",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 4038
+      "linea": 4039
     },
     {
       "ruta": "Problema: el automático se quita solo al bajar los comensales",
@@ -262,7 +267,7 @@
     {
       "ruta": "Problema: «No hay más cobros configurados para esta sucursal.»",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 4109
+      "linea": 4110
     },
     {
       "ruta": "Problema: «Mesa de … — solo lectura»",

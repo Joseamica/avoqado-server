@@ -126,7 +126,7 @@
       ]
     },
     "android/cobro/aplicar-cupon-o-promocion": {
-      "sha256": "a2914bc4ddd88b52efd91145a42f895d512302bdce2fc4606ae1ab9cce189eb5",
+      "sha256": "a10169ab7f84970b6aa6fce2b501bb0b4fd6b263a59a9ae43631190ba02220ab",
       "requiredPermissions": [
         "coupons:redeem",
         "discounts:apply"
@@ -308,7 +308,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/canjear-puntos": {
-      "sha256": "601f9c40672aa5149f9b1d45af3e2ab69618d43375dcc6af46ad1db1211b0b31",
+      "sha256": "bc173ee8ea85a8bea5453e31f7d9520c9af8200f489ecf2766209157258c1ce3",
       "requiredPermissions": [
         "orders:update",
         "loyalty:read"
@@ -358,7 +358,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/anular-producto-enviado": {
-      "sha256": "c5d793f61adafc4f0407bbc673349acf581f36fd19a04effe845a71c506cd557",
+      "sha256": "f193cdcbd482ff2fe22d8de66e99f3c615662bab06011b380a86b472b0e93faf",
       "requiredPermissions": [
         "orders:void"
       ],
@@ -391,7 +391,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/cortesia-y-cobro-por-servicio": {
-      "sha256": "17e6543e91d0c1d928bcdb5c52d8ec41dcd30766203b617dbe484985d7b88441",
+      "sha256": "44b7c7dbfeb568b26a6d94998097789295710d2c3012d1dfdfd4865c404bb8b1",
       "requiredPermissions": [
         "tables:read",
         "orders:read"
@@ -2119,7 +2119,7 @@
       ]
     },
     "windows/cobro/aplicar-cupon-o-promocion": {
-      "sha256": "eeb1429274b9c3571882fc238ba82c66429a37d1628b3344c76c1f8b806eed7b",
+      "sha256": "6ce85f2b3c94c2e2027846690df6d2352c206d1593e33fdc547aeb259fda5aaa",
       "requiredPermissions": [
         "coupons:redeem",
         "discounts:apply"
@@ -2381,7 +2381,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/cortesia-y-cobro-por-servicio": {
-      "sha256": "182f84b2b0f86a855b3b9c0d13cc3c89a4dabac4a6cfd5ac2e4391451f651d32",
+      "sha256": "deff53b75060c6ab18bca0b78c9c9565e923e685e603a6781fa9d3bb94cdb47a",
       "requiredPermissions": [
         "tables:read",
         "orders:read"
