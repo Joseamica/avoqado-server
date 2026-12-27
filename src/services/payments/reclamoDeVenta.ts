@@ -29,7 +29,7 @@ const SIN_NADA_QUE_HACER: Partial<Record<Etapa, string>> = {
 export const terminoBien = (etapa: Etapa) => etapa === 'GANADO' || etapa === 'CONSULTA_CERRADA'
 
 /** `devueltoAvisado`: hz:866db0a4:D1, lo reembolsado (centavos) que ya contó el último aviso; así no sale otro por lo mismo. */
-type Visto = { estado: string | null; etapa: Etapa | null; avisada: Etapa | null; devueltoAvisado?: number | null }
+type Visto = { estado: string | null; etapa: Etapa | null; avisada: Etapa | null; pedida?: string | null; devueltoAvisado?: number | null }
 export type Venta = Pick<DatosDelAviso, 'quien' | 'venta' | 'saldo'> & {
   entityType: string
   entityId: string
@@ -58,13 +58,25 @@ const mandadoPorAvoqado = (v: Venta) =>
 
 export const faltaAvisar = (etapa: Etapa, avisada: Etapa | null) =>
   etapa !== 'REVISAR' && etapa !== avisada && (avisada !== null || !terminoBien(etapa))
-/** Ya había contestado y el banco le vuelve a pedir, sin cambiar de etapa: tiene otra fecha límite. */
-export const leVuelvenAPedir = (r: Pick<DisputeState, 'status'>, antes: string | null) =>
-  r.status.endsWith('needs_response') && !!antes?.endsWith('under_review')
-const alDia = (r: DisputeState, visto: Visto | undefined) => {
+/** La respuesta que el banco espera ahora, por su fecha límite; `null` si no espera ninguna. */
+const loQuePide = (r: Pick<DisputeState, 'status' | 'dueBy'>) =>
+  r.status.endsWith('needs_response') ? (r.dueBy?.toISOString() ?? 'sin fecha') : null
+/** De una etapa nueva; o de la misma, si el banco volvió a pedir respuesta o cambió su fecha (`pedida`: la última que se avisó). */
+export const tocaAvisar = (r: DisputeState, visto: Pick<Visto, 'avisada' | 'pedida'>) => {
   const etapa = etapaDelReclamo(r.status)
-  return visto ? visto.estado === r.status && !faltaAvisar(etapa, visto.avisada) : terminoBien(etapa)
+  const pide = loQuePide(r)
+  return faltaAvisar(etapa, visto.avisada) || (etapa === visto.avisada && pide !== null && pide !== visto.pedida)
 }
+/** Sin nadie a quién avisar no hay «ya se avisó»: se conserva la anterior y se vuelve a probar a la hora. */
+export const laPedida = (r: DisputeState, visto: Pick<Visto, 'pedida'>, seAviso: boolean) => {
+  const pide = loQuePide(r)
+  return seAviso || pide === null ? pide : (visto.pedida ?? null)
+}
+/** Una consulta que ya se volvió retiro nunca regresa a consulta: es de una revisión que leyó a Stripe antes y escribe después. */
+export const esLecturaVieja = (r: Pick<DisputeState, 'status'>, estado: string | null) =>
+  estado !== null && !estado.startsWith('warning_') && r.status.startsWith('warning_')
+const alDia = (r: DisputeState, visto: Visto | undefined) =>
+  visto ? esLecturaVieja(r, visto.estado) || (visto.estado === r.status && !tocaAvisar(r, visto)) : terminoBien(etapaDelReclamo(r.status))
 
 /**
  * Los reclamos de UNA cuenta. Lo que no es una venta nuestra (un cobro propio del negocio en su Stripe) se salta y se vuelve a buscar a la
@@ -266,13 +278,12 @@ async function aplicar(p: {
       const antes = caso.observedState
       if (alDia(r, antes)) return []
 
-      // Sin nadie a quién avisar no hay «ya se avisó»: se vuelve a probar a la hora.
-      const toca = faltaAvisar(etapa, antes.avisada) || leVuelvenAPedir(r, antes.estado)
-      const filas = texto && toca ? await crearAvisos(tx, { venueId, venta, texto, a: p.destinatarios }) : []
+      const filas = texto && tocaAvisar(r, antes) ? await crearAvisos(tx, { venueId, venta, texto, a: p.destinatarios }) : []
       const observedState = {
         estado: r.status,
         etapa,
         avisada: filas.length > 0 ? etapa : antes.avisada,
+        pedida: laPedida(r, antes, filas.length > 0),
         // «Recuperaste los $500» no habla de lo reembolsado: ése no cuenta.
         devueltoAvisado: filas.length > 0 && etapa !== 'GANADO' ? r.amountRefundedCents : (antes.devueltoAvisado ?? null),
         limite: r.dueBy?.toISOString() ?? null,

@@ -35,18 +35,18 @@ Es para lo que un cliente pagó en línea por una cita o una clase: el depósito
 
 1. Toca la campana (*Notificaciones*) y lee el aviso: dice cuánto, de quién y hasta qué día puedes contestarle al banco. *Ver reserva* abre su cita.
 2. Contéstale al banco antes de ese día. El enlace llegó al correo con el que activaste tus cobros en línea; desde Avoqado no se contesta.
-3. Si el cliente viene, toca *Marcar llegada* y cóbrale completo: ese pago ya no se le descuenta.
+3. Si el cliente viene, toca *Marcar llegada*. Si el banco ya retiró el dinero, cóbrale completo: ese pago ya no se le descuenta. Si el aviso dice «Todavía no te quitan el dinero», se le descuenta como siempre.
 4. Espera la respuesta del banco: te llega otro aviso, ganes o pierdas.
 
 ## Problemas frecuentes
 
 - *¿Cómo sé que está reclamado?* En su cita, abajo de *Anticipo* o *Depósito*, dice «El cliente reclamó este pago a su banco y el banco ya retiró el dinero.».
 - *Quiero devolvérselo y no me deja*. Mientras el banco decide no se devuelve desde aquí: el banco ya le quitó ese dinero a tu cuenta y lo pagarías dos veces.
-- *Dice «Todavía no te quitan el dinero»*. Es sólo una consulta del banco: contéstala. Su cita sigue «Pagado» y se le descuenta como siempre. Si prefieres regresárselo, usa *Devolver anticipo* o *Devolver depósito*: así se cierra.
+- *Dice «Todavía no te quitan el dinero»*. Es sólo una consulta del banco: contéstala. Su cita sigue «Pagado» y se le descuenta como siempre. Si el aviso te propone regresárselo, puedes usar *Devolver anticipo* o *Devolver depósito*: se le devuelve completo y así se cierra. Si no te lo propone, no lo hagas: puede que sólo reclame una parte.
 - *Ya le había descontado el anticipo*. Su cuenta no cambia. Si todavía no le cobras, cóbrale esos $300 aparte; si ya le cobraste y pierdes, acuerda con el cliente cómo te lo paga.
 - *Ya había pedido la devolución*: se pausa sola. No se lo regreses por otro lado. Si ganas, sigue sola.
-- *Gané*: su cita vuelve a «Pagado». Si mientras tanto le cobraste ese dinero aparte, regrésaselo. Si el aviso dice «Abre su cita y decide qué se hace con él.», contesta ahí la pregunta sobre su dinero.
-- *Perdí*: su cita dice «El banco le regresó este pago al cliente.» y ese dinero ya no regresa.
+- *Gané*: su cita vuelve a «Pagado». Si mientras tanto se lo cobraste aparte, regrésale justo eso. Si el aviso dice «Abre su cita y decide qué se hace con él.», contesta ahí la pregunta sobre su dinero.
+- *Perdí*: su cita dice «El banco le regresó este pago al cliente.» y ese dinero ya no regresa. Si ya le cobraste completo en la caja, no te debe nada; si no, acuerda con él cómo te paga lo que falta.
 - *¿Se cancela su cita?* No, sigue igual. Si no lo quieres recibir, cancélala tú: no se le devuelve nada más.
 - *¿Le pido otro anticipo?* En esa cita ya no se puede: agenda una nueva.
 - *Reclamó una venta de tu tienda o una liga de pago, no una cita*: el aviso abre esa venta.

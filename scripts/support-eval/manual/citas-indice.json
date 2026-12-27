@@ -13318,7 +13318,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/reclamo-al-banco",
-        "sourceRef": "97000fef705bf46679dcf5db8ae105d2240e69ef"
+        "sourceRef": "8f252a19c376ab3c34dbed9c25e0a52c6d7760a6"
       }
     ],
     "avoqado-web-dashboard:avoqado-booking-widget/src/lib/credits.ts": [
@@ -14446,7 +14446,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/reclamo-al-banco",
-        "sourceRef": "97000fef705bf46679dcf5db8ae105d2240e69ef"
+        "sourceRef": "8f252a19c376ab3c34dbed9c25e0a52c6d7760a6"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/reservationAvailability.service.ts": [
@@ -14970,13 +14970,13 @@
     "avoqado-web-dashboard:avoqado-server/src/services/payments/avisoDelReclamoDeCita.ts": [
       {
         "pagina": "dashboard/reservaciones/reclamo-al-banco",
-        "sourceRef": "97000fef705bf46679dcf5db8ae105d2240e69ef"
+        "sourceRef": "8f252a19c376ab3c34dbed9c25e0a52c6d7760a6"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/payments/avisoDelReclamoDeVenta.ts": [
       {
         "pagina": "dashboard/reservaciones/reclamo-al-banco",
-        "sourceRef": "97000fef705bf46679dcf5db8ae105d2240e69ef"
+        "sourceRef": "8f252a19c376ab3c34dbed9c25e0a52c6d7760a6"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/planesLibres/avisosDelPlan.service.ts": [
@@ -15122,7 +15122,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/reclamo-al-banco",
-        "sourceRef": "97000fef705bf46679dcf5db8ae105d2240e69ef"
+        "sourceRef": "8f252a19c376ab3c34dbed9c25e0a52c6d7760a6"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/avisosDeClase.ts": [
@@ -15168,7 +15168,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/reclamo-al-banco",
-        "sourceRef": "97000fef705bf46679dcf5db8ae105d2240e69ef"
+        "sourceRef": "8f252a19c376ab3c34dbed9c25e0a52c6d7760a6"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/creditRedemption.service.ts": [
@@ -15838,7 +15838,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/reclamo-al-banco",
-        "sourceRef": "97000fef705bf46679dcf5db8ae105d2240e69ef"
+        "sourceRef": "8f252a19c376ab3c34dbed9c25e0a52c6d7760a6"
       },
       {
         "pagina": "dashboard/tarjetas-de-regalo/ajustar-bloquear-o-reponer-tarjeta-de-regalo",
@@ -15938,7 +15938,7 @@
     "avoqado-web-dashboard:src/components/notifications/NotificationsPage.tsx": [
       {
         "pagina": "dashboard/reservaciones/reclamo-al-banco",
-        "sourceRef": "97000fef705bf46679dcf5db8ae105d2240e69ef"
+        "sourceRef": "8f252a19c376ab3c34dbed9c25e0a52c6d7760a6"
       }
     ],
     "avoqado-web-dashboard:src/components/receipts/ModernReceiptDesign.tsx": [
@@ -16458,7 +16458,7 @@
     "avoqado-web-dashboard:src/locales/es/notifications.json": [
       {
         "pagina": "dashboard/reservaciones/reclamo-al-banco",
-        "sourceRef": "97000fef705bf46679dcf5db8ae105d2240e69ef"
+        "sourceRef": "8f252a19c376ab3c34dbed9c25e0a52c6d7760a6"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/onlineOrdering.json": [
@@ -16688,7 +16688,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/reclamo-al-banco",
-        "sourceRef": "97000fef705bf46679dcf5db8ae105d2240e69ef"
+        "sourceRef": "8f252a19c376ab3c34dbed9c25e0a52c6d7760a6"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/rh.json": [
@@ -19204,7 +19204,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/reclamo-al-banco",
-        "sourceRef": "97000fef705bf46679dcf5db8ae105d2240e69ef"
+        "sourceRef": "8f252a19c376ab3c34dbed9c25e0a52c6d7760a6"
       },
       {
         "pagina": "dashboard/sucursal/poner-logo-en-el-ticket",

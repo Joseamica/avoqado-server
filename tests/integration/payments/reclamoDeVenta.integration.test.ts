@@ -229,6 +229,16 @@ describe('aplicarReclamosDeVentas (integration, real DB)', () => {
     await prisma.organization.delete({ where: { id: orgId } })
   })
 
+  it('la consulta que ya era retiro llega tarde: no se avisa (hz:0e9fdf20:D5)', async () => {
+    const n = await negocio()
+    const { pi } = await paquete(n)
+    const r = reclamo(pi)
+    for (const status of ['warning_needs_response', 'needs_response', 'warning_needs_response', 'warning_closed'])
+      await pasa(n, { ...r, status })
+    expect(await avisos(n)).toHaveLength(4)
+    expect((await casoDe(r))!.observedState).toMatchObject({ estado: 'needs_response', avisada: 'RETIRADO' })
+  })
+
   it('ya había contestado y el banco le vuelve a pedir: se avisa otra vez (hz:0e9fdf20:D5)', async () => {
     const n = await negocio()
     const { pi } = await paquete(n)

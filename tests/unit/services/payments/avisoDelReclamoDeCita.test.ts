@@ -50,7 +50,7 @@ describe('avisoDelReclamoDeCita', () => {
       'perdido',
       'PERDIDO',
       'El banco le regresó los $300 a Ana',
-      'Ese dinero ya no regresa. Si ya recibió su servicio, acuerda con el cliente cómo te lo paga.',
+      'Ese dinero ya no regresa. Si ya recibió su servicio y no se lo cobraste completo, acuerda con el cliente cómo te lo paga.',
     ],
     ['ganado', 'GANADO', 'Recuperaste los $300 del depósito de Ana', 'El banco te dio la razón y el dinero regresa a tu cuenta.'],
     ['consulta cerrada', 'CONSULTA_CERRADA', 'El banco cerró el reclamo de Ana', 'Te quedas con los $300. No tienes que hacer nada.'],
@@ -100,7 +100,7 @@ describe('avisoDelReclamoDeCita', () => {
 
   it('perdido por una parte: devuelto + reclamado no llega a lo cobrado → dice cuánto', () => {
     const DICE = (cuanto: string) =>
-      `Ese dinero ya no regresa. En total le han regresado ${cuanto} de los $300 que pagó. Si ya recibió su servicio, acuerda con el cliente cómo te lo paga.`
+      `Ese dinero ya no regresa. En total le han regresado ${cuanto} de los $300 que pagó. Si ya recibió su servicio y no se lo cobraste completo, acuerda con el cliente cómo te lo paga.`
     expect(aviso('PERDIDO', { importeCents: 10_000 })).toEqual({ title: 'El banco le regresó los $100 a Ana', message: DICE('$100') })
     expect(mensaje('PERDIDO', { importeCents: 10_000, devueltoCents: 5_000 })).toBe(DICE('$150'))
   })
@@ -166,14 +166,14 @@ describe('avisoDelReclamoDeCita', () => {
     expect(mensaje('GANADO', { porDecidir: true })).toBe(`${GANO} Abre su cita y decide qué se hace con él.`)
     // Ahí la ficha no sirve: «Devolver» regresaría los $300 completos, o ya no está.
     expect(mensaje('GANADO', { porDecidir: true, descontadoCents: 20_000 })).toBe(
-      `${GANO} Su cuenta sólo le descontó $200 de los $300: revisa si le debes la diferencia. Si mientras tanto le cobraste esos $300 aparte, regrésaselos.`,
+      `${GANO} Su cuenta sólo le descontó $200 de los $300: revisa si le debes la diferencia. Si mientras tanto se lo cobraste aparte, regrésale justo eso.`,
     )
     expect(mensaje('GANADO', { porDecidir: true, devolucion: 'FAILED' })).toBe(
       `${GANO} La devolución que se había pedido no salió: revisa si ya se la regresaste por otra vía.`,
     )
     // El aviso de «te retiró» le dijo que los cobrara aparte.
     expect(mensaje('GANADO', { porDecidir: true, descontadoCents: 30_000 })).toBe(
-      `${GANO} Si mientras tanto le cobraste esos $300 aparte, regrésaselos.`,
+      `${GANO} Si mientras tanto se lo cobraste aparte, regrésale justo eso.`,
     )
     expect(mensaje('GANADO', { descontadoCents: 30_000 })).toBe(GANO)
     expect(mensaje('GANADO', { devolucion: 'PENDING' })).toBe(`${GANO} Seguimos con la devolución que ya se había pedido.`)

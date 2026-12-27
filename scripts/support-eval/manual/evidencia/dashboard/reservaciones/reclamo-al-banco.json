@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/reservaciones/reclamo-al-banco",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "97000fef705bf46679dcf5db8ae105d2240e69ef",
+  "sourceRef": "8f252a19c376ab3c34dbed9c25e0a52c6d7760a6",
   "version": "develop + rama feat/hz0e9fdf20-d5-reclamo (sin publicar)",
   "pasos": [
     {
@@ -121,7 +121,7 @@
   "navegador": {
     "estado": "PROBADO",
     "herramienta": "playwright",
-    "servidor": "SERVIDOR (94900a37c2) y panel (97000fef7) de hz:0e9fdf20:D5, y su página de reservas (e4ab6ee), sobre una base desechable",
+    "servidor": "SERVIDOR (94900a37c2) y panel (8f252a19c) de hz:0e9fdf20:D5, y su página de reservas (e4ab6ee), sobre una base desechable",
     "fecha": "2026-12-27",
     "fotos": [
       "docs/audit/2026-12-25-reclamo-al-banco/fotos/panel-1-reclamada.png",

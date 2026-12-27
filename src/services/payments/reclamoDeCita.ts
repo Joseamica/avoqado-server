@@ -21,8 +21,9 @@ import {
   comoQuedaElCaso,
   crearAvisos,
   emitirAvisos,
-  faltaAvisar,
-  leVuelvenAPedir,
+  esLecturaVieja,
+  laPedida,
+  tocaAvisar,
   terminoBien,
 } from '@/services/payments/reclamoDeVenta'
 import { depositoSinDecidir, descontadoEnSusCuentas, enPesos, palabraDelDeposito } from '@/services/reservation/preguntaDelAnticipo'
@@ -61,7 +62,14 @@ export type ComoEstaba = { depositStatus: 'PAID' | 'FORFEITED'; refundStatus: 'P
  * `observedState`. `etapa: null` = todavía sin cita, o espera a otro reclamo del mismo pago: caso abierto, y se reintenta cada hora. El que
  * espera sí se avisa (`avisada`): cada reclamo se contesta por separado y tiene su propia fecha límite.
  */
-export type Visto = { estado: string | null; etapa: Etapa | null; avisada: Etapa | null; limite: string | null; razon: string | null }
+export type Visto = {
+  estado: string | null
+  etapa: Etapa | null
+  avisada: Etapa | null
+  pedida?: string | null
+  limite: string | null
+  razon: string | null
+}
 
 /** Los casos de ese pago que ya no tienen qué resolver. El de lo devuelto por fuera (`devolucionesPorFuera.ts`) no: lo coteja una persona. */
 const SE_CIERRAN = [
@@ -75,10 +83,10 @@ const SE_CIERRAN = [
 const YA_NO_SE_RESUELVE_AQUI =
   'El cliente reclamó este pago a su banco: ya no se devuelve ni se descuenta desde aquí. Si el banco le da la razón al negocio, se abre otro caso.'
 
-const alDia = (r: DisputeState, visto: Visto | undefined) => {
-  const delBanco = etapaDelReclamo(r.status)
-  return visto ? visto.estado === r.status && visto.etapa !== null && !faltaAvisar(delBanco, visto.avisada) : terminoBien(delBanco)
-}
+const alDia = (r: DisputeState, visto: Visto | undefined) =>
+  visto
+    ? esLecturaVieja(r, visto.estado) || (visto.estado === r.status && visto.etapa !== null && !tocaAvisar(r, visto))
+    : terminoBien(etapaDelReclamo(r.status))
 
 /** Los reclamos de citas y clases de UNA cuenta. Uno que truena no frena a los demás, pero al final lanza (como `aplicarReclamosDeVentas`). */
 export async function aplicarReclamosDeCitas(
@@ -195,7 +203,7 @@ async function loQueFaltaDecidir(
     if (descontado.gte(amount))
       return leDijoQueLoCobrara
         ? {
-            motivo: `El banco le dio la razón al negocio y regresa ${enPesos(amount)} que su cuenta ya traía descontados: pregunta si mientras tanto se los cobraron aparte al cliente. Si sí, que se los regresen; si no, cierra este caso`,
+            motivo: `El banco le dio la razón al negocio y su cuenta ya traía descontados los ${enPesos(amount)}: pregunta si mientras tanto se lo cobraron aparte al cliente. Si sí, que le regresen justo eso; si no, cierra este caso`,
             amount,
           }
         : null
@@ -291,7 +299,7 @@ async function aplicar(
         }
       }
       // Por lo que dice el banco y no por `etapa`: el que espera a otro también se avisa, y no se repite cuando toma la cita.
-      const toca = cita && (faltaAvisar(delBanco, antes.avisada) || leVuelvenAPedir(r, antes.estado))
+      const toca = cita && tocaAvisar(r, antes)
       // Sólo si ESTE reclamo la dejó en disputa, ahora o en otra vuelta, el aviso dice qué cobrarle.
       const laMovio = 'comoEstaba' in expectedState
       // Los otros reclamos del mismo pago se miran en su caso: el que retiró o perdió sólo una parte no cambia la cita.
@@ -383,8 +391,8 @@ async function aplicar(
       const observedState = {
         estado: r.status,
         etapa,
-        // Sin nadie a quién avisar no hay «ya se avisó»: se vuelve a probar a la hora.
         avisada: avisos.length > 0 ? delBanco : antes.avisada,
+        pedida: laPedida(r, antes, avisos.length > 0),
         limite: r.dueBy?.toISOString() ?? null,
         razon: r.reason,
       } satisfies Visto

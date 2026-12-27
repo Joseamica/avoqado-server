@@ -93,7 +93,7 @@ export function avisoDelReclamoDeCita(d: DatosDelAvisoDeCita): { title: string; 
           !yaDevuelto &&
             !reclamaTodo(d) &&
             `En total le han regresado ${importeConMoneda(d.devueltoCents + d.importeCents, d.moneda)} de los ${cargo} que pagó.`,
-          !yaDevuelto && 'Si ya recibió su servicio, acuerda con el cliente cómo te lo paga.',
+          !yaDevuelto && 'Si ya recibió su servicio y no se lo cobraste completo, acuerda con el cliente cómo te lo paga.',
         ),
       }
     case 'GANADO':
@@ -109,7 +109,7 @@ export function avisoDelReclamoDeCita(d: DatosDelAvisoDeCita): { title: string; 
                 ? junta(
                     d.descontadoCents < d.cargoCents &&
                       `Su cuenta sólo le descontó ${importeConMoneda(d.descontadoCents, 'MXN')} de los ${cargo}: revisa si le debes la diferencia.`,
-                    `Si mientras tanto le cobraste esos ${cargo} aparte, regrésaselos.`,
+                    'Si mientras tanto se lo cobraste aparte, regrésale justo eso.',
                   )
                 : 'Abre su cita y decide qué se hace con él.'),
           d.devolucion === 'PENDING' && 'Seguimos con la devolución que ya se había pedido.',

@@ -839,13 +839,14 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
       // hz:ea4f509b:D2 (Codex r9 #2): se apartan, en orden y después de la clase, las reservas que se cancelan Y las vencidas que un
       // pago tardío podría revivir (`registrarCobroDelDeposito`, que aparta la misma reserva y lee la clase después). Si el pago la
       // revivió antes de este candado, la escritura de abajo (otra sentencia: ve lo ya confirmado) la cancela con su devolución.
-      // hz:0e9fdf20:D4: también las de «No asistió» con dinero pagado, que se devuelven sin cambiar de estado. D5: y las reclamadas al
-      // banco: si la revisión se los está regresando en este momento, o las ve pagadas esta cancelación o ella ve la clase cancelada.
+      // hz:0e9fdf20:D4: también las de «No asistió» con dinero pagado, que se devuelven sin cambiar de estado. D5: y las que tiene el
+      // banco, o que él ya regresó: si la revisión las está volviendo a «pagada» en este momento, o las ve pagadas esta cancelación o ella
+      // ve la clase cancelada.
       await tx.$queryRaw`
         SELECT id FROM "Reservation"
          WHERE "classSessionId" = ${sessionId}
            AND (status IN ('PENDING', 'CONFIRMED') OR (status = 'CANCELLED' AND "depositStatus" = 'EXPIRED')
-                OR (status = 'NO_SHOW' AND "depositStatus" IN ('PAID', 'DISPUTED')))
+                OR (status = 'NO_SHOW' AND ("depositStatus" IN ('PAID', 'DISPUTED') OR ("depositStatus" = 'REFUNDED' AND "refundStatus" IS NULL))))
          ORDER BY id
            FOR UPDATE`
 
