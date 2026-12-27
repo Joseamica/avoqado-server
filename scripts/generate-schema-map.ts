@@ -715,6 +715,7 @@ const MODEL_TO_DOMAIN: Record<string, string> = {
   ConsumerAuthAccount: 'Customers, Consumers & Reviews',
   OtpChallenge: 'Customers, Consumers & Reviews',
   Review: 'Customers, Consumers & Reviews',
+  ReviewAnswer: 'Customers, Consumers & Reviews',
   // Fase 0 — consentimiento y captura de datos para campañas de correo
   BirthdayAutomation: 'Customers, Consumers & Reviews',
   ConsentEvent: 'Customers, Consumers & Reviews',
