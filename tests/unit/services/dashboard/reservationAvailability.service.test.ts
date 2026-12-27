@@ -122,6 +122,11 @@ describe('Reservation Availability Service', () => {
     primeReservationStaffMocks()
     // Default: no external busy blocks. Tests opt in by overriding.
     prismaMock.externalBusyBlock.findMany.mockResolvedValue([])
+    // Default: staff-1 trabaja en la sucursal y no tiene clases ni apartados. Sin agenda por personal, quién está libre también
+    // lee estas tablas (hz:dfe25992:D38).
+    prismaMock.staffVenue.findMany.mockResolvedValue([{ staffId: 'staff-1', venueId: VENUE_ID, venue: { organizationId: 'org-1' } }] as any)
+    prismaMock.classSession.findMany.mockResolvedValue([])
+    prismaMock.slotHold.findMany.mockResolvedValue([])
     // Default: el catálogo no resuelve ningún servicio de cita, así que la
     // duración canónica no aplica y manda la que pidió el caller. Los tests de
     // citas lo sobrescriben con sus productos.
@@ -280,6 +285,37 @@ describe('Reservation Availability Service', () => {
       // 14:00 slot for staff-1 should be excluded
       const twoPm = result.find(s => s.startsAt.getUTCHours() === 14)
       expect(twoPm).toBeUndefined()
+    })
+
+    describe('hz:dfe25992:D38: ocupado en otra sucursal a las 12', () => {
+      const conDosPersonas = () => {
+        prismaMock.reservation.findMany.mockResolvedValue([])
+        prismaMock.table.findMany.mockResolvedValue([])
+        prismaMock.staff.findMany.mockResolvedValue([createMockStaff({ id: 'staff-1' }), createMockStaff({ id: 'staff-2' })])
+        return jest
+          .spyOn(assignmentService, 'findLegacyStaffAvailabilityForDayWindows')
+          .mockImplementation(async (_db, args) =>
+            args.windows.map(window => new Set(args.staffIds.filter(id => id !== 'staff-1' || window.startsAt.getUTCHours() !== 12))),
+          )
+      }
+      const alas = (slots: Awaited<ReturnType<typeof getSlots>>, hour: number) => slots.find(slot => slot.startsAt.getUTCHours() === hour)
+
+      it('sin elegir persona, la hora sale y sólo se quita a quien está ocupado', async () => {
+        const quienEstaLibre = conDosPersonas()
+        const result = await getSlots()
+
+        expect(alas(result, 12)!.availableStaff.map(member => member.id)).toEqual(['staff-2'])
+        expect(alas(result, 11)!.availableStaff.map(member => member.id)).toEqual(['staff-1', 'staff-2'])
+        expect(quienEstaLibre).toHaveBeenCalledTimes(1)
+        expect(quienEstaLibre.mock.calls[0][1].staffIds).toEqual(['staff-1', 'staff-2'])
+      })
+
+      it('con esa persona elegida, la hora no sale; con la otra, sí', async () => {
+        conDosPersonas()
+        expect(alas(await getSlots({ staffId: 'staff-1' }), 12)).toBeUndefined()
+        expect(alas(await getSlots({ staffId: 'staff-1' }), 11)).toBeDefined()
+        expect(alas(await getSlots({ staffId: 'staff-2' }), 12)).toBeDefined()
+      })
     })
 
     it('should respect product capacity and onlineCapacityPercent', async () => {
@@ -494,7 +530,9 @@ describe('Reservation Availability Service', () => {
         prismaMock.staff.findMany.mockResolvedValue([createMockStaff({ id: 'staff-1' })])
         const organizationWindows = jest
           .spyOn(assignmentService, 'findLegacyStaffAvailabilityForDayWindows')
-          .mockImplementation(async (_db, args) => args.windows.map(window => window.startsAt.getUTCHours() !== 12))
+          .mockImplementation(async (_db, args) =>
+            args.windows.map(window => new Set(window.startsAt.getUTCHours() === 12 ? [] : args.staffIds)),
+          )
 
         const result = await getSlots({
           staffId: 'staff-1',
@@ -508,7 +546,7 @@ describe('Reservation Availability Service', () => {
           prismaMock,
           expect.objectContaining({
             venueId: VENUE_ID,
-            staffId: 'staff-1',
+            staffIds: ['staff-1'],
             excludeReservationId: 'reservation-self',
           }),
         )

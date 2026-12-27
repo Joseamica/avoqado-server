@@ -791,19 +791,21 @@ describe('findLegacyStaffAvailabilityForDayWindows', () => {
     endsAt: new Date(`2026-07-21T${String(16 + index).padStart(2, '0')}:00:00.000Z`),
   }))
 
+  // Las dos lecturas de StaffVenue: primero quién es miembro activo, luego en qué sucursales de la organización trabaja cada quien.
+  const primeMembers = (tx: any, venuesByStaff: Record<string, string[]>) =>
+    tx.staffVenue.findMany
+      .mockResolvedValueOnce(Object.keys(venuesByStaff).map(staffId => ({ staffId, venue: { organizationId: 'org-1' } })))
+      .mockResolvedValueOnce(Object.entries(venuesByStaff).flatMap(([staffId, ids]) => ids.map(venueId => ({ staffId, venueId }))))
+  const quienes = (free: Set<string>[]) => free.map(set => [...set])
+
   it('batches organization-wide reservation, class, live-hold and personal conflicts into aligned windows', async () => {
     const tx = txMock()
-    tx.staffVenue.findFirst.mockResolvedValue({
-      id: 'sv-1',
-      staffId: 'staff-1',
-      startDate: new Date('2024-01-01T00:00:00.000Z'),
-      venue: { organizationId: 'org-1', timezone: 'UTC' },
-    })
-    tx.staffVenue.findMany.mockResolvedValue([{ venueId: 'venue-1' }, { venueId: 'venue-other' }])
-    tx.reservation.findMany.mockResolvedValue([{ startsAt: windows[0].startsAt, endsAt: windows[0].endsAt }])
-    tx.classSession.findMany.mockResolvedValue([{ startsAt: windows[1].startsAt, endsAt: windows[1].endsAt }])
+    primeMembers(tx, { 'staff-1': ['venue-1', 'venue-other'], 'staff-2': ['venue-1'] })
+    tx.reservation.findMany.mockResolvedValue([{ assignedStaffId: 'staff-1', startsAt: windows[0].startsAt, endsAt: windows[0].endsAt }])
+    tx.classSession.findMany.mockResolvedValue([{ assignedStaffId: 'staff-1', startsAt: windows[1].startsAt, endsAt: windows[1].endsAt }])
     tx.slotHold.findMany.mockResolvedValue([
       {
+        staffId: 'staff-1',
         startsAt: windows[2].startsAt,
         endsAt: windows[2].endsAt,
         expiresAt: new Date('2026-07-21T21:00:00.000Z'),
@@ -815,21 +817,22 @@ describe('findLegacyStaffAvailabilityForDayWindows', () => {
       { startsAt: windows[3].startsAt, endsAt: windows[3].endsAt, staffId: 'staff-1', venueId: null },
     ])
 
-    await expect(
-      findLegacyStaffAvailabilityForDayWindows(tx, {
-        venueId: 'venue-1',
-        staffId: 'staff-1',
-        windows,
-        checkedAt,
-        excludeReservationId: 'reservation-self',
-        excludeHoldId: 'hold-self',
-      }),
-    ).resolves.toEqual([false, false, false, false, true])
+    const free = await findLegacyStaffAvailabilityForDayWindows(tx, {
+      venueId: 'venue-1',
+      staffIds: ['staff-1', 'staff-2'],
+      windows,
+      checkedAt,
+      excludeReservationId: 'reservation-self',
+      excludeHoldId: 'hold-self',
+    })
+    expect(quienes(free)).toEqual([['staff-2'], ['staff-2'], ['staff-2'], ['staff-2'], ['staff-1', 'staff-2']])
 
     expect(tx.reservation.findMany.mock.calls[0][0].where).toEqual(
       expect.objectContaining({
-        venueId: { in: ['venue-1', 'venue-other'] },
-        assignedStaffId: 'staff-1',
+        OR: [
+          { assignedStaffId: 'staff-1', venueId: { in: ['venue-1', 'venue-other'] } },
+          { assignedStaffId: 'staff-2', venueId: { in: ['venue-1'] } },
+        ],
         id: { not: 'reservation-self' },
       }),
     )
@@ -840,18 +843,27 @@ describe('findLegacyStaffAvailabilityForDayWindows', () => {
     expect(tx.externalBusyBlock.findMany).toHaveBeenCalledTimes(1)
   })
 
+  it('un bloqueo del calendario del negocio (sin persona) ocupa a todos', async () => {
+    const tx = txMock()
+    primeMembers(tx, { 'staff-1': ['venue-1'], 'staff-2': ['venue-1'] })
+    for (const model of ['reservation', 'classSession', 'slotHold']) tx[model].findMany.mockResolvedValue([])
+    tx.externalBusyBlock.findMany.mockResolvedValue([{ startsAt: windows[0].startsAt, endsAt: windows[0].endsAt, staffId: null }])
+
+    const free = await findLegacyStaffAvailabilityForDayWindows(tx, {
+      venueId: 'venue-1',
+      staffIds: ['staff-1', 'staff-2'],
+      windows: windows.slice(0, 2),
+      checkedAt,
+    })
+    expect(quienes(free)).toEqual([[], ['staff-1', 'staff-2']])
+  })
+
   it('hz:dfe25992:D30: su propio apartado vivo no le quita la hora; el de otra reserva sí', async () => {
     const tx = txMock()
-    tx.staffVenue.findFirst.mockResolvedValue({
-      id: 'sv-1',
-      staffId: 'staff-1',
-      startDate: new Date('2024-01-01T00:00:00.000Z'),
-      venue: { organizationId: 'org-1', timezone: 'UTC' },
-    })
-    tx.staffVenue.findMany.mockResolvedValue([{ venueId: 'venue-1' }])
     for (const model of ['reservation', 'classSession', 'externalBusyBlock']) tx[model].findMany.mockResolvedValue([])
     tx.slotHold.findMany.mockResolvedValue([
       {
+        staffId: 'staff-1',
         startsAt: windows[2].startsAt,
         endsAt: windows[2].endsAt,
         expiresAt: new Date('2026-07-21T21:00:00.000Z'),
@@ -859,8 +871,11 @@ describe('findLegacyStaffAvailabilityForDayWindows', () => {
         heldForReservation: { status: 'CONFIRMED' },
       },
     ])
-    const horas = (excludeReservationId: string) =>
-      findLegacyStaffAvailabilityForDayWindows(tx, { venueId: 'venue-1', staffId: 'staff-1', windows, checkedAt, excludeReservationId })
+    const horas = async (excludeReservationId: string) => {
+      primeMembers(tx, { 'staff-1': ['venue-1'] })
+      const args = { venueId: 'venue-1', staffIds: ['staff-1'], windows, checkedAt, excludeReservationId }
+      return (await findLegacyStaffAvailabilityForDayWindows(tx, args)).map(set => set.has('staff-1'))
+    }
 
     await expect(horas('reservation-self')).resolves.toEqual([true, true, true, true, true])
     await expect(horas('reservation-otra')).resolves.toEqual([true, true, false, true, true])
@@ -868,16 +883,16 @@ describe('findLegacyStaffAvailabilityForDayWindows', () => {
 
   it('fails closed for missing or inactive legacy membership without conflict reads', async () => {
     const tx = txMock()
-    tx.staffVenue.findFirst.mockResolvedValue(null)
+    tx.staffVenue.findMany.mockResolvedValue([])
 
-    await expect(
-      findLegacyStaffAvailabilityForDayWindows(tx, {
-        venueId: 'venue-1',
-        staffId: 'staff-1',
-        windows,
-        checkedAt,
-      }),
-    ).resolves.toEqual([false, false, false, false, false])
+    const free = await findLegacyStaffAvailabilityForDayWindows(tx, { venueId: 'venue-1', staffIds: ['staff-1'], windows, checkedAt })
+    expect(quienes(free)).toEqual([[], [], [], [], []])
+    expect(tx.staffVenue.findMany.mock.calls[0][0].where).toEqual({
+      venueId: 'venue-1',
+      staffId: { in: ['staff-1'] },
+      active: true,
+      staff: { active: true },
+    })
     expect(tx.reservation.findMany).not.toHaveBeenCalled()
   })
 })
