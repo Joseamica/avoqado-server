@@ -88,7 +88,7 @@ No suman dinero: el precio va en el producto principal (el paquete). Las unidade
 Para ver qué se vendió con cada forma de pago, abre **Reportes > Ventas por producto**, toca los tres puntos (⋮), elige **Mostrar por > Forma de pago** y toca **Aplicar**. Cada cuenta sale una sola vez: el total es el mismo que con **Ninguno**.
 
 - **Varias formas de pago:** cuentas pagadas con dos o más formas distintas, por ejemplo una parte en efectivo y otra con tarjeta. No se reparten entre los demás renglones. Crédito y débito cuentan como formas distintas.
-- **Sin cobrar:** cuentas abiertas que todavía no tienen ningún cobro. Si ya tienen un abono, salen completas en la forma de pago de ese abono.
+- **Sin cobrar:** cuentas abiertas que todavía no tienen ningún cobro, o a las que se les devolvió su abono. Si tienen un abono, salen completas en la forma de pago de ese abono.
 - Un cobro rechazado o en proceso no cuenta como forma de pago.
 - Para saber cuánto dinero entró por cada forma de pago, usa **Reportes > Resumen de ventas**.
 
