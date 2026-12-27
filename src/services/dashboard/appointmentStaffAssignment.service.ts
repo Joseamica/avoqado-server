@@ -29,6 +29,8 @@ export interface OrganizationStaffAvailabilityArgs {
   staffId: string
   startsAt: Date
   endsAt: Date
+  /** El fin con su tiempo de preparación: contra otra RESERVA también cuenta (hz:4088e050:D3). Sin él, `endsAt`. */
+  blockedEndsAt?: Date
   checkedAt: Date
   excludeReservationId?: string
   excludeHoldId?: string
@@ -41,6 +43,7 @@ export interface StaffEligibilityArgs {
   productIds: string[]
   startsAt: Date
   endsAt: Date
+  blockedEndsAt?: Date
   checkedAt: Date
   settings: ReservationConfig
   excludeReservationId?: string
@@ -279,7 +282,7 @@ export async function assertOrganizationStaffAvailability(
   // Una RESERVA ocupa hasta su `blockedEndsAt` (servicio + tiempo de limpieza).
   // Las demás tablas (clases, holds, bloques externos) no tienen buffer, así que
   // conservan `overlap`. Con buffer 0 ambos son equivalentes.
-  const reservationOverlap = { startsAt: { lt: args.endsAt }, blockedEndsAt: { gt: args.startsAt } }
+  const reservationOverlap = { startsAt: { lt: args.blockedEndsAt ?? args.endsAt }, blockedEndsAt: { gt: args.startsAt } }
 
   const [reservation, classSession, hold, personalBlock] = await Promise.all([
     tx.reservation.findFirst({
@@ -461,6 +464,7 @@ async function assertLoadedStaffEligible(
     staffId: member.staffId,
     startsAt: args.startsAt,
     endsAt: args.endsAt,
+    blockedEndsAt: args.blockedEndsAt,
     checkedAt: args.checkedAt,
     excludeReservationId: args.excludeReservationId,
     excludeHoldId: args.excludeHoldId,

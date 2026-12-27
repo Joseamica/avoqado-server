@@ -1267,6 +1267,7 @@ export async function updateAccountController(req: Request, res: Response, next:
       // El mismo corte que el restablecimiento por correo: todo token emitido antes muere
       // (Codex H7, 24-sep). Sin esto, quien ya tenía la sesión —el motivo típico del cambio— seguía dentro.
       updateFields.lastPasswordReset = new Date()
+      updateFields.passkeys = { deleteMany: {} }
     }
 
     // Los datos de la persona y su PIN (en StaffVenue) se guardan juntos: si alguien más ganó ese PIN, no queda nada a medias.
