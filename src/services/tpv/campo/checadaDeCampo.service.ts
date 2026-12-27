@@ -214,7 +214,7 @@ export async function registrarSalidaDeCampo(q: Quien, v: SalidaDeCampoBody, aho
           llaveSalida: true,
           editedBy: true,
           limiteOlvidada: true,
-          breaks: { select: { id: true, startTime: true, endTime: true } },
+          breaks: { select: { id: true, startTime: true, endTime: true, corregidoAt: true } },
         },
       })
       if (!e) throw new NotFoundError('No encontramos esa entrada.', 'ENTRADA_NO_ENCONTRADA')
@@ -321,6 +321,7 @@ export async function registrarSalidaDeCampo(q: Quien, v: SalidaDeCampoBody, aho
         // «Salida olvidada» en 0 horas: un descanso que empezó DESPUÉS del cierre lo terminó el sistema en su propio inicio.
         const delSistema =
           cierreAutomatico !== null &&
+          !b.corregidoAt && // el que corrigió el gerente no lo terminó el sistema, aunque coincida la hora
           b.endTime !== null &&
           (b.endTime.getTime() === cierreAutomatico.getTime() ||
             (b.endTime.getTime() === b.startTime.getTime() && b.startTime > cierreAutomatico))
