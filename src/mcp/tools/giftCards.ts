@@ -24,7 +24,7 @@ import {
   type GiftCardRow,
 } from '@/services/giftCards/giftCardReports.service'
 import { operarSobreDeGerente, type GiftCardAuditAction, type OperacionDeGerenteHttp } from '@/services/giftCards/giftCardSurface.service'
-import { iniciarCancelacionDeVenta, liberarCancelacionDeVenta } from '@/services/giftCards/giftCardCancel.service'
+import { dineroConservado, iniciarCancelacionDeVenta, liberarCancelacionDeVenta } from '@/services/giftCards/giftCardCancel.service'
 import {
   getGiftCardSettings,
   updateGiftCardSettings,
@@ -37,6 +37,7 @@ import { MOTIVOS_DE_GERENTE, operationSchema, updateSettingsSchema } from '@/sch
 import { MENSAJE_CONFIRMAR_NO_DEVUELTO } from '@/schemas/common/giftCard.common.schema'
 import { getVenueTimezone } from '@/services/dashboard/commission/commission-utils'
 import { formatInVenueTimezone } from '@/utils/datetime'
+import prisma from '@/utils/prismaClient'
 import { hoyDeNegocio } from '@/utils/diaDeNegocio'
 import { venueDayKey } from '@/utils/venueDateKeys'
 
@@ -454,7 +455,7 @@ export function registerGiftCardTools(server: McpServer, scope: McpScope) {
         // Los servicios ya escriben su bitácora; ésta es la evidencia de qué app y quién lo pidió, y va SÓLO si esta llamada escribió
         // algo: un reintento con la misma llave, o una cancelación que otra persona ya inició, no se firma a nombre de esta app.
         if (action === 'start') {
-          const { bloqueadas, yaDevuelta } = await iniciarCancelacionDeVenta(venueId, orden.id, {
+          const { bloqueadas } = await iniciarCancelacionDeVenta(venueId, orden.id, {
             staffId: scope.staffId,
             operationKey: idempotencyKey,
           })
@@ -467,7 +468,8 @@ export function registerGiftCardTools(server: McpServer, scope: McpScope) {
               data: { operationKey: idempotencyKey, giftCardIds: bloqueadas },
             })
           }
-          if (yaDevuelta)
+          // Pagada en dos cobros, con el primero devuelto las tarjetas ya no sirven y todavía falta el otro: decide el dinero.
+          if (bloqueadas.length === 0 && (await dineroConservado(prisma, venueId, orden.id)).lte(0))
             return text({
               ok: true,
               sale: venta,

@@ -512,7 +512,6 @@ describe('B2 · cancelar la venta de una tarjeta de regalo', () => {
     await expect(iniciarCancelacionDeVenta(venueId, v.orderId, { staffId, operationKey: 'cancelar-tardio-0002' })).resolves.toEqual({
       giftCardIds: nueva.giftCardIds,
       bloqueadas: [],
-      yaDevuelta: true, // hz:39ee10e9:D6: quien pregunta tarde sabe que ya no falta devolver
     })
   })
 

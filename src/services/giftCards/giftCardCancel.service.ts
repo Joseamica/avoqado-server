@@ -235,7 +235,11 @@ export async function alRegistrarReembolsoEnTx(tx: TxConReintento, p: AlRegistra
  * El dinero que la cuenta conserva YA con este reembolso escrito: cobros COMPLETED menos devoluciones COMPLETED, venta Y propina
  * (la propina también es dinero que el negocio guarda). Las devoluciones se guardan negativas (`summarizeRefunds`).
  */
-async function dineroConservado(tx: TxConReintento, venueId: string, orderId: string): Promise<Prisma.Decimal> {
+export async function dineroConservado(
+  tx: Pick<Prisma.TransactionClient, 'payment'>,
+  venueId: string,
+  orderId: string,
+): Promise<Prisma.Decimal> {
   const cobros = await tx.payment.aggregate({
     where: { venueId, orderId, status: 'COMPLETED', OR: [{ type: null }, { type: { not: 'REFUND' } }] },
     _sum: { amount: true, tipAmount: true },
@@ -703,7 +707,6 @@ async function bitacoraConPinEnTx(
  * `GIFT_CARD_SALE_CANCEL_STARTED` sólo se escribe si esta llamada bloqueó algo (F9: lo decide la libreta bajo candado).
  * `bloqueadas` = los sobres que bloqueó ESTA llamada (vacío en un reintento o si otra persona ya la había iniciado): quien llame
  * escribe su propia bitácora sólo si no está vacío (el MCP, tarea 4 de los pendientes 1a). Las rutas responden sólo `giftCardIds`.
- * `yaDevuelta` (hz:39ee10e9:D6): el reintento llegó cuando la devolución ya se registró, así que ya no falta devolver nada.
  * Permisos 4e-3 (hz:1c2e2347:D7): con el PIN del gerente, se gasta justo antes del primer bloqueo; ningún 200 sin escribir ni rechazo lo
  * gasta.
  */
@@ -711,13 +714,13 @@ export async function iniciarCancelacionDeVenta(
   venueId: string,
   orderId: string,
   p: QuienCancela,
-): Promise<{ giftCardIds: string[]; bloqueadas: string[]; yaDevuelta?: true }> {
+): Promise<{ giftCardIds: string[]; bloqueadas: string[] }> {
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
   if (!venue) throw noEsVentaDeTarjetas()
   const timezone = venue.timezone || DEFAULT_TIMEZONE
 
   const r = await withDeadlockRetry(
-    async (tx): Promise<{ giftCardIds: string[]; bloqueadas: string[]; yaDevuelta?: true }> => {
+    async tx => {
       const ids = await abrirVentaDeTarjetasEnTx(tx, venueId, orderId)
       const orden = await tx.order.findFirst({ where: { id: orderId, venueId }, select: { orderNumber: true } })
       const op = bloqueoDeCancelacion(orden?.orderNumber ?? null)
@@ -733,8 +736,8 @@ export async function iniciarCancelacionDeVenta(
           select: { id: true, status: true },
           take: ids.length,
         })
-        const yaDevuelta = hoy.length > 0 && hoy.every(s => s.status === 'DEACTIVATED')
-        const sigue = yaDevuelta || (hoy.length > 0 && todosEnCancelacion(hoy, await bloqueosVigentes(tx, ids)))
+        const sigue =
+          hoy.length > 0 && (hoy.every(s => s.status === 'DEACTIVATED') || todosEnCancelacion(hoy, await bloqueosVigentes(tx, ids)))
         if (!sigue) {
           throw new GiftCardError(
             'GIFT_CARD_CANCEL_NOT_STARTED',
@@ -742,7 +745,7 @@ export async function iniciarCancelacionDeVenta(
             409,
           )
         }
-        return { giftCardIds: ids, bloqueadas: [], ...(yaDevuelta ? { yaDevuelta } : {}) }
+        return { giftCardIds: ids, bloqueadas: [] }
       }
 
       // La MISMA regla que pinta el botón del detalle (C4): `evaluarCancelacionDeVenta` (decisión 1 del coordinador).

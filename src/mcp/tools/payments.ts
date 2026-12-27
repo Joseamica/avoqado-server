@@ -317,11 +317,11 @@ export function costoPendienteDe(processorData: unknown): boolean {
 }
 
 /**
- * hz:39ee10e9:D6. El catálogo deja pasar una confirmación YA VENCIDA (`confirmacionVencida`) sólo para contestar lo que hizo. La llave es única
- * en la base: si ya tiene su movimiento, el servicio lo reconoce y lo contesta sin devolver otra vez; si no, aquí se corta.
+ * hz:39ee10e9:D6. La llave es única en la base: si ya tiene su movimiento, el servicio lo reconoce y lo contesta sin devolver otra vez, y se
+ * dice que ya estaba. El catálogo deja pasar una confirmación YA VENCIDA (`confirmacionVencida`) sólo para eso; sin movimiento, aquí se corta.
  */
-const yaDejoSuMovimiento = (venueId: string, idempotencyKey: string) =>
-  prisma.payment.findUnique({ where: { venueId_idempotencyKey: { venueId, idempotencyKey } }, select: { id: true } })
+const yaDejoSuMovimiento = async (venueId: string, idempotencyKey: string) =>
+  !!(await prisma.payment.findUnique({ where: { venueId_idempotencyKey: { venueId, idempotencyKey } }, select: { id: true } }))
 const VENCIO_SIN_DEVOLVER = () =>
   text({
     ok: false,
@@ -856,8 +856,8 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           instruction:
             'Genera una llave única (UUID) para esta devolución y consérvala en la vista previa, confirmación y todos sus reintentos. No hace falta pedirla al usuario.',
         })
-      const vencida = 'confirmacionVencida' in delCatalogo
-      if (vencida && !(await yaDejoSuMovimiento(venueId, idempotencyKey))) return VENCIO_SIN_DEVOLVER()
+      const yaEstaba = confirm === true && (await yaDejoSuMovimiento(venueId, idempotencyKey))
+      if ('confirmacionVencida' in delCatalogo && !yaEstaba) return VENCIO_SIN_DEVOLVER()
 
       // Resolve the payment WITHIN scope for the preview (the service re-validates everything under a row lock).
       const payment = await prisma.payment.findFirst({
@@ -1120,7 +1120,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             reason: REFUND_REASON_MAP[reason],
             note: note ?? null,
             refundMethod: refundMethod ?? null,
-            ...(vencida ? { replay: true } : {}),
+            ...(yaEstaba ? { replay: true } : {}),
           },
         })
         return text({
@@ -1131,7 +1131,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             remainingRefundable: result.remainingRefundable,
             status: result.status,
           },
-          ...(vencida ? YA_ESTABA_DEVUELTO : {}),
+          ...(yaEstaba ? YA_ESTABA_DEVUELTO : {}),
         })
       } catch (err) {
         if (err instanceof AppError && err.code === 'ONLINE_ORDER_REFUND_VIA_ONLINE_ORDERS') {
@@ -1213,9 +1213,9 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
       const base = guard.venueFilter(venueId)
       guard.requirePermission('payments:refund', venueId)
       const motivo = REFUND_REASON_MAP[reason]
-      const vencida = 'confirmacionVencida' in delCatalogo
       try {
-        if (vencida && !(await yaDejoSuMovimiento(venueId, idempotencyKey))) return VENCIO_SIN_DEVOLVER()
+        const yaEstaba = confirm === true && (await yaDejoSuMovimiento(venueId, idempotencyKey))
+        if ('confirmacionVencida' in delCatalogo && !yaEstaba) return VENCIO_SIN_DEVOLVER()
         const cobro = await prisma.payment.findFirst({ where: { id: paymentId, ...base }, select: { id: true, orderId: true } })
         if (!cobro) return text({ ok: false, error: 'No encontré ese pago en tus locales.' })
         if (confirm && !parts)
@@ -1346,10 +1346,10 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             reason: motivo,
             note: note ?? null,
             refunds: result.refunds,
-            ...(vencida ? { replay: true } : {}),
+            ...(yaEstaba ? { replay: true } : {}),
           },
         })
-        return text({ ok: true, refund: result, ...(vencida ? YA_ESTABA_DEVUELTO : {}) })
+        return text({ ok: true, refund: result, ...(yaEstaba ? YA_ESTABA_DEVUELTO : {}) })
       } catch (err) {
         return text({
           ok: false,

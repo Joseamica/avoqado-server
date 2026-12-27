@@ -108,13 +108,13 @@ describe.each<[string, (v: Venta, llave: string) => Record<string, unknown>]>([
       reason: 'returned_goods',
     }),
   ],
-])('%s: repetir la confirmación ya vencida', (herramienta, pedir) => {
-  it('contesta la devolución que ya hizo y no devuelve otra vez', async () => {
+])('%s: repetir la confirmación', (herramienta, pedir) => {
+  it.each([0, 11])('a los %i min (vencen a los 10), dice que ya estaba y no devuelve otra vez', async minutos => {
     const venta = await ventaEnEfectivo()
-    const confirmar = await vistaPrevia(herramienta, pedir(venta, `llave-${herramienta}-hecha`))
+    const confirmar = await vistaPrevia(herramienta, pedir(venta, `llave-${herramienta}-${minutos}`))
     const hecha = await confirmar()
     expect(hecha).toMatchObject({ ok: true })
-    expect(await masTarde(11, confirmar)).toEqual({
+    expect(await masTarde(minutos, confirmar)).toEqual({
       ...hecha,
       alreadyRecorded: true,
       message: expect.stringContaining('no entregues el dinero otra vez'),
@@ -128,7 +128,7 @@ describe.each<[string, (v: Venta, llave: string) => Record<string, unknown>]>([
     expect(await devueltos(venta.orderId)).toBe(1)
   })
 
-  it('si no llegó a devolver, dice que venció y no devuelve nada', async () => {
+  it('ya vencida, si no llegó a devolver, dice que venció y no devuelve nada', async () => {
     const venta = await ventaEnEfectivo()
     const confirmar = await vistaPrevia(herramienta, pedir(venta, `llave-${herramienta}-sin-hacer`))
     expect(await masTarde(11, confirmar)).toMatchObject({
@@ -162,6 +162,20 @@ describe('cancel_gift_card_sale: repetir la confirmación', () => {
     const repetida = await confirmar()
     expect(repetida).toMatchObject({ ok: true, blockedCards: 0, alreadyCancelled: true, note: expect.stringContaining('ya se devolvió') })
     expect(repetida.nextStep).toBeUndefined()
+  })
+
+  it('pagada en dos cobros: con uno devuelto las tarjetas ya no sirven, pero falta el otro y lo sigue pidiendo (Codex r1 #2)', async () => {
+    const venta = await sembrarVentaDeTarjetas({ ...n, montos: [500], cobros: [300, 200], metodo: 'CASH' })
+    const confirmar = await iniciar(venta.orderId, 'llave-regalo-dos-cobros')
+    await confirmar()
+    const devolver = (i: number, amount: number) =>
+      issueRefund({ venueId: n.venueId, paymentId: venta.pagos[i].id, amount, reason: 'CANCELLED_ORDER', staffId: n.staffId })
+    await devolver(0, 30000)
+    const falta = await confirmar()
+    expect(falta).toMatchObject({ ok: true, nextStep: expect.stringContaining('Devuelve el cobro') })
+    expect(falta.alreadyCancelled).toBeUndefined()
+    await devolver(1, 20000)
+    expect(await confirmar()).toMatchObject({ ok: true, alreadyCancelled: true })
   })
 
   it('mientras falta devolverlo, lo sigue pidiendo', async () => {

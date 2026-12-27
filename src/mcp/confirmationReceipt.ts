@@ -172,8 +172,8 @@ async function aplicarYGuardar(
  * Repetido no opina ni da por hecho que sea el mismo: contesta lo de la primera vez y pregunta si quiere OTRO, como en las existencias y los
  * canjes («¿Es otro?»). `otroIgual` es el id que sólo da esa respuesta: con él se crea uno más, y repetir ESA llamada tampoco lo duplica.
  *
- * Si no se hizo (contestó que no), no queda rastro y pedirlo otra vez corre. Si no se sabe, lo dice UNA vez y se libera: casi siempre fue un
- * error de la base que no guardó nada, y dejarlo trabado una hora sería peor.
+ * Si no se hizo (contestó que no), no queda rastro y pedirlo otra vez corre. Si no se sabe, lo dice las veces que haga falta (esa respuesta
+ * también se puede perder, Codex r1 #3) y, cuando la persona ya revisó que no está, se pide con ese mismo id.
  */
 export async function crearUnaVez(
   {
@@ -186,7 +186,7 @@ export async function crearUnaVez(
   }: {
     scope: McpScope
     tool: string
-    args: unknown
+    args: Record<string, unknown>
     otroIgual?: string
     /** El MCP certificado no tiene ese campo: ahí, para otro igual se agrega un dato que lo distinga. */
     ofreceOtro: boolean
@@ -194,13 +194,19 @@ export async function crearUnaVez(
   },
   aplicar: () => Promise<Resultado>,
 ): Promise<Resultado> {
-  const token = operationHash(['sin confirmar', scope.staffId, scope.activeOrg, tool, args, otroIgual ?? null])
-  const tokenHash = huellaDe(token)
   const recibos = prisma.mcpConfirmationReceipt
+  // Un dato vacío, o el `confirm: false` de un descuento que no lo pide, no lo vuelven otro pedido (Codex r1 #5).
+  const pedido = Object.fromEntries(Object.entries(args).filter(([k, v]) => k !== 'confirm' && v != null))
+  const cambio = operationHash(['sin confirmar', scope.staffId, scope.activeOrg, tool, pedido])
+  const changeHash = huellaDe(cambio) // sólo su huella: del `cambio` sale la llave con que se cifra la respuesta
+  // El id vale sólo para ESTE pedido: arrastrado de otro, es una repetición como cualquiera (Codex r1 #6).
+  const otro = otroIgual && (await runWithoutCancellation(() => recibos.count({ where: { id: otroIgual, changeHash } }))) ? otroIgual : null
+  const token = operationHash([cambio, otro])
+  const tokenHash = huellaDe(token)
   const { count } = await runWithoutCancellation(async () => {
     await recibos.deleteMany({ where: { tokenHash, createdAt: { lt: new Date(Date.now() - AVISO_MS) } } })
     return recibos.createMany({
-      data: [{ tokenHash, staffId: scope.staffId, orgId: scope.activeOrg, toolName: tool }],
+      data: [{ tokenHash, staffId: scope.staffId, orgId: scope.activeOrg, toolName: tool, changeHash }],
       skipDuplicates: true,
     })
   })
@@ -208,20 +214,21 @@ export async function crearUnaVez(
     return aplicarYGuardar(token, tool, aplicar, () => runWithoutCancellation(() => recibos.deleteMany({ where: { tokenHash } })))
 
   const anterior = await runWithoutCancellation(() => recibos.findFirst({ where: { tokenHash } }))
+  const suId = ofreceOtro && anterior ? { lastSeenCreationId: anterior.id } : {}
+  const comoPedirlo = ofreceOtro
+    ? 'llama otra vez con este lastSeenCreationId.'
+    : 'agrega un dato que lo distinga (el nombre, la descripción o una nota).'
   if (anterior?.outcome === 'ok') {
     const guardada = anterior.response && descifrar(token, anterior.response)
     return text({
       ok: false,
       needsInput: true,
       yaSeHizo: true,
-      ...(ofreceOtro ? { lastSeenCreationId: anterior.id } : {}),
+      ...suId,
       question:
         `Esto mismo ya se hizo hace ${haceCuanto(anterior.createdAt)} con el asistente y no se repitió. ` +
         (guardada ? 'Lo que contestó entonces va en primeraRespuesta. ' : 'El detalle de lo que contestó no se guardó: consúltalo. ') +
-        'Si lo pediste otra vez porque no llegó la respuesta, es ése. Si la persona quiere OTRO igual, pregúntale primero y ' +
-        (ofreceOtro
-          ? 'llama otra vez con este lastSeenCreationId.'
-          : 'agrega un dato que lo distinga (el nombre, la descripción o una nota).'),
+        `Si lo pediste otra vez porque no llegó la respuesta, es ése. Si la persona quiere OTRO igual, pregúntale primero y ${comoPedirlo}`,
       ...(guardada ? { primeraRespuesta: datosDe(filtrar(guardada)) } : {}),
     })
   }
@@ -232,11 +239,11 @@ export async function crearUnaVez(
       error:
         'Esto mismo se acaba de pedir y todavía no hay una respuesta guardada: puede seguir en curso. Espera unos segundos y pídelo igual para ver cómo quedó: no se hace dos veces.',
     })
-  await runWithoutCancellation(() => recibos.deleteMany({ where: { id: anterior.id } }))
   return text({
     ok: false,
     outcomeUnknown: true,
-    error: `Esto mismo se pidió hace ${haceCuanto(anterior.createdAt)} y no llegó a contestar. No se sabe si esa vez quedó: búscalo primero. Sólo si no está, pídelo otra vez.`,
+    ...suId,
+    error: `Esto mismo se pidió hace ${haceCuanto(anterior.createdAt)} y no llegó a contestar. No se sabe si esa vez quedó: búscalo primero. Sólo si no está, ${comoPedirlo}`,
   })
 }
 
@@ -247,7 +254,8 @@ function enDuda(resultado: Resultado): boolean {
   return (
     d?.outcomeUnknown === true ||
     d?.status === 'timeout' ||
-    (typeof d?.error === 'string' && (looksInternal(d.error) || SIN_RESPUESTA.test(d.error)))
+    // Lo que va entre comillas lo escribió la persona: una categoría «Networking» no es una falla de la red (hz:39ee10e9:D5, Codex r1 #7).
+    (typeof d?.error === 'string' && (looksInternal(d.error) || SIN_RESPUESTA.test(d.error.replace(/"[^"]*"|«[^»]*»|“[^”]*”/g, ''))))
   )
 }
 

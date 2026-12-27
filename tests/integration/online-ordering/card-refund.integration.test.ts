@@ -1012,6 +1012,14 @@ describe('Pedidos en línea con tarjeta — devolución a la tarjeta (integratio
       })
       expect(refundSpy).toHaveBeenCalledTimes(1)
       expect(await refundsOf(orderId)).toHaveLength(1)
+
+      // El SERVIDOR murió antes de mandarla a Stripe: la termina el recorrido, nunca una confirmación vencida (Codex r1 #1).
+      await prisma.onlineOrderCardRefund.updateMany({
+        where: { charge: { onlineOrder: { orderId } } },
+        data: { status: 'REQUESTED', stripeRefundId: null, refundPaymentId: null },
+      })
+      expect(await masTarde(11, () => call(confirmar))).toMatchObject({ ok: true, replay: true, cardRefundStatus: 'REQUESTED' })
+      expect(refundSpy).toHaveBeenCalledTimes(1)
     } finally {
       await client.close()
       await server.close()

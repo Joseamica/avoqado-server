@@ -660,7 +660,9 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
               lastSeenCreationId: z
                 .string()
                 .optional()
-                .describe('Sólo si contestó yaSeHizo y la persona dijo que quiere OTRO igual: el lastSeenCreationId de esa respuesta.'),
+                .describe(
+                  'Sólo si contestó que ya se hizo (o que no se sabe) y la persona dijo que quiere OTRO igual (o revisó que no está): el lastSeenCreationId de esa respuesta.',
+                ),
             }
           : config.inputSchema
     const inputSchema = needsPreview

@@ -23,6 +23,7 @@ import { esVentaCerrada } from '@/services/shared/orderBalance'
 import { EFECTOS_DE_DEVOLUCION, type CreditoAlDevolver, type EfectoDeDevolucion } from '@/services/online-ordering/constants'
 import { quedaDevuelto } from '@/services/online-ordering/card/devuelto'
 import {
+  comoVaLaDevolucion,
   creditoDeDevolverUnPedido,
   efectoDeDevolverUnPedido,
   listCardRefunds,
@@ -1042,17 +1043,14 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
             aunqueVenza,
           ),
         )
-      let efecto = efectoFirmado(false)
-      // hz:39ee10e9:D6: vencida ya no devuelve, pero si su devolución quedó pedida, el servicio la reconoce por su llave y la contesta.
-      if (
-        efecto === undefined &&
-        (await prisma.onlineOrderCardRefund.findFirst({
+      const efecto = efectoFirmado(false)
+      if (efecto === undefined) {
+        // hz:39ee10e9:D6: vencida ya no devuelve ni empuja nada, pero si con ella se pidió una devolución, dice cómo va.
+        const pedida = await prisma.onlineOrderCardRefund.findFirst({
           where: { venueId, key: idempotencyKey, charge: { onlineOrder: { orderId } } },
           select: { id: true },
-        }))
-      )
-        efecto = efectoFirmado(true)
-      if (efecto === undefined) {
+        })
+        if (pedida && efectoFirmado(true) !== undefined) return text({ ok: true, ...(await comoVaLaDevolucion(pedida.id, true)) })
         return text({
           ok: false,
           error: `La vista previa venció (dura ${CONFIRMATION_TTL / 60} minutos) o estos datos no son los que se vieron (pedido, monto, motivo, nota, expectedLatestRefundId o expectedClosesAsRefunded). Pide una vista previa nueva y confírmala tal cual.`,

@@ -287,6 +287,25 @@ describe('cuándo sí se hace otra vez', () => {
     expect(hechas).toEqual([p, p]) // la herramienta nunca ve ese campo
   })
 
+  it('el id de OTRA creación no autoriza nada: es una repetición como cualquiera (Codex r1 #6)', async () => {
+    const { hechas, registrar } = deMentira(() => text({ ok: true }))
+    const llamar = await conectar([registrar])
+    const [switch_, cable] = [pedido(), pedido()]
+    await llamar('create_product', switch_)
+    const { lastSeenCreationId } = await llamar('create_product', switch_)
+    await llamar('create_product', cable)
+    for (const id of [lastSeenCreationId, 'inventado'])
+      expect(await llamar('create_product', { ...cable, lastSeenCreationId: id })).toMatchObject({ yaSeHizo: true })
+    expect(hechas).toHaveLength(2)
+  })
+
+  it('un `confirm: false` o un dato vacío de más no lo vuelven otro pedido (Codex r1 #5)', async () => {
+    const args = { venueId, name: `Promo ${randomUUID().slice(0, 6)}`, type: 'percentage', value: 5 }
+    expect(await asistente('create_discount', args)).toMatchObject({ ok: true })
+    expect(await asistente('create_discount', { ...args, confirm: false })).toMatchObject({ yaSeHizo: true })
+    expect(await prisma.discount.count({ where: { venueId, name: args.name } })).toBe(1)
+  })
+
   it('una hora después vuelve a ser un pedido nuevo', async () => {
     const { hechas, registrar } = deMentira(() => text({ ok: true }))
     const llamar = await conectar([registrar])
@@ -303,6 +322,8 @@ describe('cuándo sí se hace otra vez', () => {
   it.each([
     ['contestó que no', () => text({ ok: false, error: 'No encontré la categoría' })],
     ['pidió un dato', () => text({ ok: false, needsInput: true, question: '¿Cuánto dura?' })],
+    // El nombre lo escribió la persona: no es una falla de la red (Codex r1 #7).
+    ['contestó que no, con un nombre que parece falla', () => text({ ok: false, error: 'No encontré la categoría "Networking".' })],
   ])('si %s, no se hizo nada: pedirlo otra vez sí corre', async (_caso, falla) => {
     const { hechas, registrar } = deMentira(vez => (vez === 1 ? falla() : text({ ok: true })))
     const llamar = await conectar([registrar])
@@ -314,20 +335,26 @@ describe('cuándo sí se hace otra vez', () => {
 })
 
 describe('cuando no se sabe si quedó', () => {
-  it('la base se cortó al guardar: lo dice una vez para que lo revisen, y si no quedó se puede pedir igual', async () => {
+  it('la base se cortó al guardar: lo dice las veces que haga falta y sólo corre si la persona revisó que no está', async () => {
     const { hechas, registrar } = deMentira(vez =>
       vez === 1 ? text({ ok: false, error: 'Invalid `prisma.product.create()` invocation: Connection reset' }) : text({ ok: true }),
     )
     const llamar = await conectar([registrar])
     const p = pedido()
     await llamar('create_product', p)
-    expect(await llamar('create_product', p)).toEqual({
+    // La respuesta que lo avisa también se puede perder: repetir otra vez no crea (Codex r1 #3).
+    const enDuda = {
       ok: false,
       outcomeUnknown: true,
-      error: expect.stringMatching(/No se sabe si .* quedó/),
-    })
+      lastSeenCreationId: expect.any(String),
+      error: expect.stringMatching(/No se sabe si .* quedó: búscalo primero/),
+    }
+    expect([await llamar('create_product', p), await llamar('create_product', p)]).toEqual([enDuda, enDuda])
     expect(hechas).toHaveLength(1)
-    expect(await llamar('create_product', p)).toEqual({ ok: true })
+    const { lastSeenCreationId } = await llamar('create_product', p)
+    expect(await llamar('create_product', { ...p, lastSeenCreationId })).toEqual({ ok: true })
+    expect(await llamar('create_product', { ...p, lastSeenCreationId })).toMatchObject({ yaSeHizo: true })
+    expect(hechas).toHaveLength(2)
   })
 
   it('la primera sigue corriendo: pide esperar y no la repite; si el SERVIDOR murió a la mitad, que no se sabe', async () => {
@@ -343,6 +370,15 @@ describe('cuando no se sabe si quedó', () => {
     expect(await masTarde(3, () => llamar('create_product', p))).toMatchObject({ outcomeUnknown: true })
     expect(hechas).toHaveLength(1)
   })
+})
+
+it('un descuento que sí se confirma avisa que ya se hizo, aunque arrastre el id de otra creación (Codex r1 #8)', async () => {
+  const args = { venueId, name: `Auto ${randomUUID().slice(0, 6)}`, type: 'percentage', value: 5, automatic: true }
+  const vista = await asistente('create_discount', args)
+  expect(vista).toMatchObject({ requiresConfirmation: true })
+  await asistente('create_discount', { ...vista.confirmationArguments, confirm: true, confirmationToken: vista.confirmationToken })
+  for (const otra of [args, { ...args, lastSeenCreationId: 'de-otra' }])
+    expect(await asistente('create_discount', otra)).toMatchObject({ avisoDeRepeticion: expect.stringContaining('ya se confirmó') })
 })
 
 describe('el MCP certificado', () => {
