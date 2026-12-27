@@ -99,6 +99,7 @@ const CITA = {
   depositStatus: true,
   refundStatus: true,
   depositRequestedAt: true,
+  startsAt: true,
   guestName: true,
   customer: { select: { firstName: true, lastName: true } },
 } satisfies Prisma.ReservationSelect
@@ -213,6 +214,21 @@ async function aplicar(
       const toca = cita && faltaAvisar(delBanco, antes.avisada)
       // Sólo si ESTE reclamo la dejó en disputa, ahora o en otra vuelta, el aviso dice qué cobrarle.
       const laMovio = 'comoEstaba' in expectedState
+      // Otro que ya retiró o perdió una parte no cambia la cita: se mira en su caso.
+      const retiradoPorOtro =
+        !!toca &&
+        delBanco === 'CONSULTA_CERRADA' &&
+        (await tx.moneyAnomaly.count({
+          where: {
+            venueId,
+            category: CATEGORIA_RECLAMO_DE_CITA,
+            id: { not: caso.id },
+            AND: [
+              { expectedState: { path: ['paymentIntentId'], equals: r.paymentIntentId! } },
+              { OR: ['needs_response', 'under_review', 'lost'].map(e => ({ observedState: { path: ['estado'], equals: e } })) },
+            ],
+          },
+        })) > 0
       const texto =
         toca &&
         avisoDelReclamoDeCita({
@@ -226,8 +242,10 @@ async function aplicar(
           ahora,
           devolucion: (comoEstaba ?? cita).refundStatus,
           yaEnSuCuenta: laMovio && (await descontadoEnSusCuentas(tx, { venueId, reservationId: cita.id })).gt(0),
-          porVenir: laMovio && (cita.status === 'PENDING' || cita.status === 'CONFIRMED'),
+          // «Confirmada» no basta: una cita pasada con depósito sin decidir se queda así.
+          porVenir: laMovio && (cita.status === 'PENDING' || cita.status === 'CONFIRMED') && cita.startsAt > ahora,
           porDecidir: false,
+          retiradoPorOtro,
         })
       const avisos = texto ? await crearAvisos(tx, { venueId, venta: verReserva(cita.id), texto, a: destinatarios }) : []
       const observedState = {

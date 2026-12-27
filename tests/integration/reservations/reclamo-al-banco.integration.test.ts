@@ -754,6 +754,21 @@ describe('D5 · el cliente reclama a su banco el pago de su cita (integration, r
       expect(message).not.toContain('Contéstale')
     })
 
+    it('a una cita que ya empezó no le dice «cóbrale su cita completa»', async () => {
+      // Sigue «Confirmada»: nadie marcó la llegada y con depósito sin decidir no pasa sola a «No asistió».
+      const c = await mk({ ...EN_LINEA(), startsAt: new Date(AHORA.getTime() - 86_400_000) })
+      await pasa(RECLAMO(c))
+      expect((await avisos(c))[0].message).toMatch(/el dinero regresa\.$/)
+    })
+
+    it('consulta cerrada con otro reclamo del mismo pago que ya retiró una parte: no dice «Te quedas con los $300»', async () => {
+      const c = await mk()
+      await pasa(RECLAMO(c, { amountCents: 10_000 }))
+      const consulta = RECLAMO(c)
+      for (const estado of ['warning_needs_response', 'warning_closed']) await pasa(consulta, estado)
+      expect((await avisos(c)).at(-1)!.message).toBe('Por esta consulta no te quitan dinero. No tienes que hacer nada.')
+    })
+
     it('visto por primera vez ya ganado, o con la consulta ya cerrada: sin aviso', async () => {
       for (const [antes, fin, etapas] of [
         ['needs_response', 'won', ['RETIRADO', 'GANADO']],

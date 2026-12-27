@@ -24,6 +24,8 @@ export interface DatosDelAvisoDeCita {
   porVenir: boolean
   /** Ganado, y todavía hay que decidir qué se hace con ese dinero. */
   porDecidir: boolean
+  /** Otro reclamo del mismo pago ya retiró dinero: de una consulta cerrada ya no se puede decir «te quedas con él». */
+  retiradoPorOtro: boolean
 }
 
 /**
@@ -54,6 +56,9 @@ export function avisoDelReclamoDeCita(d: DatosDelAvisoDeCita): { title: string; 
           comoSeContesta(d),
           !d.contestado && `Si no contestas, lo más probable es que te lo quite${yaDevuelto ? ' otra vez' : ''}.`,
           !yaDevuelto &&
+            d.devolucion !== 'PENDING' &&
+            // «Devolver» regresa el pago completo: por una parte le haría devolver de más.
+            reclamaTodo(d) &&
             'Si prefieres regresárselos, usa «Devolver» en su cita; si ahí no te deja, hazlo desde tu cuenta de Stripe. Así se cierra el reclamo.',
         ),
       }
@@ -80,9 +85,11 @@ export function avisoDelReclamoDeCita(d: DatosDelAvisoDeCita): { title: string; 
         title: `El banco le regresó los ${pesos} a ${quien}`,
         message: junta(
           'Ese dinero ya no regresa.',
-          !reclamaTodo(d) &&
+          yaDevuelto && 'Ya se lo habías devuelto: lo recibió dos veces.',
+          !yaDevuelto &&
+            !reclamaTodo(d) &&
             `En total le han regresado ${importeConMoneda(d.devueltoCents + d.importeCents, d.moneda)} de los ${cargo} que pagó.`,
-          'Si ya recibió su servicio, acuerda con el cliente cómo te lo paga.',
+          !yaDevuelto && 'Si ya recibió su servicio, acuerda con el cliente cómo te lo paga.',
         ),
       }
     case 'GANADO':
@@ -99,7 +106,12 @@ export function avisoDelReclamoDeCita(d: DatosDelAvisoDeCita): { title: string; 
         title: `El banco cerró el reclamo de ${quien}`,
         message: yaDevuelto
           ? `Ya le regresaste los ${cargo}: no tienes que hacer nada.`
-          : `Te quedas con los ${pesos}. No tienes que hacer nada.`,
+          : junta(
+              d.devueltoCents > 0 || d.devolucion === 'PENDING' || d.retiradoPorOtro
+                ? 'Por esta consulta no te quitan dinero.'
+                : `Te quedas con los ${pesos}.`,
+              'No tienes que hacer nada.',
+            ),
       }
     case 'REVISAR':
       return null
