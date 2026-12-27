@@ -20,7 +20,7 @@
  *  - Un posting que no aplica lleva skipReason DURABLE — nunca silencio.
  */
 
-import { Prisma } from '@prisma/client'
+import { type InventoryMethod, Prisma } from '@prisma/client'
 import logger from '../../config/logger'
 import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
@@ -121,53 +121,22 @@ export const baseQuantity = (item: Pick<SalePostingItem, 'quantity' | 'weightQua
   item.weightQuantity != null ? new Prisma.Decimal(item.weightQuantity as any) : new Prisma.Decimal(item.quantity)
 
 /**
- * Crea el posting SALE de una orden DENTRO de la transacción del cobro.
- * Una línea por item deducible; sin items deducibles → SKIPPED('NO_ITEMS');
- * `skipReason` explícito (p.ej. área-tickets que ya dedujeron en su propia
- * transacción) → SKIPPED sin líneas. El duplicado devuelve el existente.
+ * Qué renglones de la venta descuentan existencias, y con qué extras. Una sola regla: la usan el vale al cerrarse la venta y la vista previa
+ * del asistente (`existenciasQueSalen`), para que lo que se anuncia sea lo que se descuenta.
  */
-export async function createSalePostingInTx(
-  tx: Prisma.TransactionClient,
-  params: {
-    venueId: string
-    orderId: string
-    items: SalePostingItem[]
-    staffId?: string | null
-    skipReason?: string
-  },
+async function renglonesQueDescuentan(
+  db: Pick<Prisma.TransactionClient, 'areaTicketLine' | 'product'>,
+  params: { venueId: string; items: SalePostingItem[]; skipReason?: string },
 ) {
-  const { venueId, orderId, skipReason } = params
-  let items = params.items ?? []
-
-  // 🔴 El pre-check va ANTES del create, no en un catch de P2002: dentro de una
-  // transacción interactiva Postgres ABORTA la tx entera al violar el UNIQUE, y
-  // cualquier query posterior (el findUnique del fallback viejo) muere con
-  // 25P02 "current transaction is aborted" — tirando el cobro completo en vez
-  // de devolver el duplicado. Con el pre-check en la MISMA tx, el replay
-  // secuencial (orden re-cobrada tras un refund) encuentra el posting original
-  // sin tocar el UNIQUE. Dos cobros verdaderamente concurrentes siguen chocando
-  // en el índice, pero esa carrera ya la pierde la transacción del pago misma
-  // (idempotencyKey) antes de llegar aquí.
-  const existing = await tx.inventoryPosting.findUnique({
-    where: {
-      venueId_sourceKind_sourceId_effectKind: {
-        venueId,
-        sourceKind: 'ORDER',
-        sourceId: orderId,
-        effectKind: 'SALE',
-      },
-    },
-  })
-  if (existing) {
-    logger.warn('🔄 [InventoryPosting] Posting duplicado — devolviendo el existente', { venueId, orderId })
-    return existing
-  }
-
+  const { venueId, skipReason } = params
+  let items = params.items
   const lines: Array<{
     effectKey: string
     orderItemId: string
     productId: string
     expectedQuantityBase: Prisma.Decimal
+    /** Con qué se descuenta el producto; `null`: sólo sus extras. */
+    metodo: InventoryMethod | null
   }> = []
 
   // 🔴 R12-1 (ronda 12; Codex recheck-16 #1): los renglones de vale v7 cuyo vale NO liberó la cancelación. Cancelar la sesión devuelve
@@ -182,7 +151,7 @@ export async function createSalePostingInTx(
     : [...new Set(items.map(i => i.areaTicketLineId).filter((id): id is string => typeof id === 'string' && id.length > 0))]
   const filasDeVale = (
     lineasDeVale.length > 0
-      ? await tx.areaTicketLine.findMany({
+      ? await db.areaTicketLine.findMany({
           where: {
             id: { in: lineasDeVale },
             areaTicket: { venueId, orderId: { not: null } },
@@ -226,7 +195,7 @@ export async function createSalePostingInTx(
     // OTRO venue nunca queda clasificado y por tanto nunca genera línea de
     // deducción (audit Codex fase 5 — varios caminos aceptan un orderId externo
     // sin verificar a quién pertenece).
-    const methods = await getProductInventoryMethods(productIds, tx as any, venueId)
+    const methods = await getProductInventoryMethods(productIds, db as any, venueId)
     for (const item of items) {
       if (!item.productId) continue
       if (esValeRevendido(item)) continue
@@ -238,9 +207,86 @@ export async function createSalePostingInTx(
         orderItemId: item.id,
         productId: item.productId,
         expectedQuantityBase: baseQuantity(item),
+        metodo: method,
       })
     }
   }
+
+  return { items, lines, lineasPropias }
+}
+
+/** Lo que saldría de existencias si la cuenta se pagara ahora, sin escribir nada. Ya con su vale, nada: no se descuenta dos veces. */
+export async function existenciasQueSalen(
+  venueId: string,
+  orderId: string,
+): Promise<Array<{ producto: string; cantidad: Prisma.Decimal; peso: string | null; metodo: InventoryMethod | null; conExtras: boolean }>> {
+  const [vale, venta] = await Promise.all([
+    prisma.inventoryPosting.findUnique({
+      where: { venueId_sourceKind_sourceId_effectKind: { venueId, sourceKind: 'ORDER', sourceId: orderId, effectKind: 'SALE' } },
+      select: { id: true },
+    }),
+    prisma.order.findFirst({
+      where: { id: orderId, venueId },
+      select: { items: { include: { modifiers: { include: { modifier: true } } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] } },
+    }),
+  ])
+  if (vale || !venta) return []
+  const { items, lines } = await renglonesQueDescuentan(prisma, { venueId, items: venta.items })
+  return lines.map(l => {
+    const renglon = venta.items.find(i => i.id === l.orderItemId)
+    return {
+      producto: renglon?.productName ?? 'un producto sin nombre',
+      cantidad: l.expectedQuantityBase,
+      peso: renglon?.weightQuantity != null ? (renglon.weightUnit ?? 'KILOGRAM') : null,
+      metodo: l.metodo,
+      conExtras: items.some(i => i.id === l.orderItemId && itemHasInventoryModifiers(i)),
+    }
+  })
+}
+
+/**
+ * Crea el posting SALE de una orden DENTRO de la transacción del cobro.
+ * Una línea por item deducible; sin items deducibles → SKIPPED('NO_ITEMS');
+ * `skipReason` explícito (p.ej. área-tickets que ya dedujeron en su propia
+ * transacción) → SKIPPED sin líneas. El duplicado devuelve el existente.
+ */
+export async function createSalePostingInTx(
+  tx: Prisma.TransactionClient,
+  params: {
+    venueId: string
+    orderId: string
+    items: SalePostingItem[]
+    staffId?: string | null
+    skipReason?: string
+  },
+) {
+  const { venueId, orderId, skipReason } = params
+
+  // 🔴 El pre-check va ANTES del create, no en un catch de P2002: dentro de una
+  // transacción interactiva Postgres ABORTA la tx entera al violar el UNIQUE, y
+  // cualquier query posterior (el findUnique del fallback viejo) muere con
+  // 25P02 "current transaction is aborted" — tirando el cobro completo en vez
+  // de devolver el duplicado. Con el pre-check en la MISMA tx, el replay
+  // secuencial (orden re-cobrada tras un refund) encuentra el posting original
+  // sin tocar el UNIQUE. Dos cobros verdaderamente concurrentes siguen chocando
+  // en el índice, pero esa carrera ya la pierde la transacción del pago misma
+  // (idempotencyKey) antes de llegar aquí.
+  const existing = await tx.inventoryPosting.findUnique({
+    where: {
+      venueId_sourceKind_sourceId_effectKind: {
+        venueId,
+        sourceKind: 'ORDER',
+        sourceId: orderId,
+        effectKind: 'SALE',
+      },
+    },
+  })
+  if (existing) {
+    logger.warn('🔄 [InventoryPosting] Posting duplicado — devolviendo el existente', { venueId, orderId })
+    return existing
+  }
+
+  const { items, lines, lineasPropias } = await renglonesQueDescuentan(tx, { venueId, items: params.items ?? [], skipReason })
 
   // 🔴 El motivo del skip distingue casos que NO son lo mismo (fase 5, audit
   // Codex). "NO_ITEMS" para todo escondía tres realidades:
@@ -309,7 +355,7 @@ export async function createSalePostingInTx(
             })),
         })),
       },
-      ...(lines.length > 0 ? { lines: { create: lines } } : {}),
+      ...(lines.length > 0 ? { lines: { create: lines.map(({ metodo: _metodo, ...linea }) => linea) } } : {}),
     },
   })
 }

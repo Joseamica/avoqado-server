@@ -4857,6 +4857,9 @@ async function leerVentaBajoCandado(
 ): Promise<{ paymentStatus: PaymentStatus | null; cobrada: boolean }> {
   // R3-2: `FOR NO KEY UPDATE` (ver `bloquearVentaParaLiga`): serializa contra el cobro sin interbloquearse con sus métricas.
   if (!(await bloquearCuentaParaEditar(tx, { venueId, orderId }, 'ATRIBUCION'))) throw new NotFoundError('Order not found')
+  // Quien toma este candado cambia a las personas de la venta sin escribirla. Esta marca (no cambia nada) hace que un cobro con la foto de
+  // antes choque y la vuelva a leer: si no, cobra con la persona que ya no está (hz:39ee10e9:D9). Igual que en `checkIn.service.ts`.
+  await tx.$executeRaw`UPDATE "Order" SET "updatedAt" = "updatedAt" WHERE "id" = ${orderId} AND "venueId" = ${venueId}`
   // «Ya cobrada» para la decisión A: la regla compartida (pagada —también con su lealtad pendiente— o reembolsada; R11-2: o con
   // cobros capturados que ya la cubren aunque su estado se haya atrasado).
   const vigente = await ventaYaCobradaBajoCandado(tx, { venueId, orderId })
