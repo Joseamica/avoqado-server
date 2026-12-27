@@ -7,7 +7,7 @@ import jwt from 'jsonwebtoken'
 import { Prisma } from '@prisma/client'
 import { issueConfirmation, validConfirmation } from '@/mcp/confirmation'
 import type { McpScope } from '@/mcp/scope'
-import { firmarAutorTpv, leerFirmaDeAutorTpv } from '@/security'
+import { firmarAutorTpv, firmarChecador, leerFirmaDeAutorTpv, leerFirmaDelChecador } from '@/security'
 import { firmarCotizacion, verificarCotizacion } from '@/services/billing/comprobanteDeCotizacion'
 import { firmarFotoDelPaquete, leerFotoDelPaquete } from '@/services/shared/creditPacksOnPaidOrder'
 import {
@@ -64,6 +64,15 @@ const lectores: Array<[string, (llave: string) => unknown]> = [
   [
     'firma de autor de la terminal',
     llave => leerFirmaDeAutorTpv(conLlave(firmarAutorTpv({ staffId: 'mesero', ...terminal }), llave), terminal),
+  ],
+  [
+    'firma del reloj checador',
+    llave =>
+      leerFirmaDelChecador(
+        conLlave(firmarChecador({ staffId: 'mesero', venueId: 'venue-1', deviceUid: 'caja-1' }), llave),
+        'venue-1',
+        new Date(),
+      ),
   ],
   [
     'confirmación del asistente',

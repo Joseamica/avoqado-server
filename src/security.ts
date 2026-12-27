@@ -490,15 +490,14 @@ export function firmarChecador(de: { staffId: string; venueId: string; deviceUid
  * la fila no la vence).
  */
 export function leerFirmaDelChecador(firma: string, venueId: string, hora: Date): { staffId: string; deviceUid: string } | null {
-  const secret = process.env.ACCESS_TOKEN_SECRET
-  if (!secret) return null
   try {
-    const de = jwt.verify(firma, secret, {
+    // hz:1122f93f:D4: también la firmada con la llave anterior, como la de la terminal: la checada espera en la caja días.
+    const de = verificarJwtFirmadoAntes(firma, {
       algorithms: ['HS256'],
       issuer: 'avoqado-api',
       audience: AUDIENCIA_DEL_CHECADOR,
       clockTimestamp: Math.floor(hora.getTime() / 1000),
-    }) as jwt.JwtPayload
+    })
     return de.type === 'checador-pos' && de.venueId === venueId && de.sub ? { staffId: de.sub, deviceUid: String(de.deviceUid) } : null
   } catch {
     return null
