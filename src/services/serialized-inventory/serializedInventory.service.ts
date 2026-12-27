@@ -806,10 +806,10 @@ export class SerializedInventoryService {
    *
    * `visto`: cómo estaba la ficha cuando se confirmó (hz:39ee10e9:D9). Si ya no está así (la vendieron justo antes), P2025 y no se toca.
    */
-  async markAsReturned(venueId: string, serialNumber: string, visto: FichaVista = {}): Promise<SerializedItem> {
+  async markAsReturned(venueId: string, serialNumber: string, visto?: FichaVista): Promise<SerializedItem> {
     serialNumber = await this.resolveStoredSerial(venueId, serialNumber)
     return this.db.serializedItem.update({
-      where: { venueId_serialNumber: { venueId, serialNumber }, AND: visto },
+      where: { venueId_serialNumber: { venueId, serialNumber }, ...(visto && { AND: visto }) },
       data: {
         status: 'RETURNED',
         orderItemId: null,
@@ -831,10 +831,10 @@ export class SerializedInventoryService {
    * custodyState moves to 'ADMIN_HELD' with the custody assignments cleared,
    * mirroring a `STAFF_TERMINATED`/`DAMAGED_SIM` collect-to-admin path.
    */
-  async markAsDamaged(venueId: string, serialNumber: string, visto: FichaVista = {}): Promise<SerializedItem> {
+  async markAsDamaged(venueId: string, serialNumber: string, visto?: FichaVista): Promise<SerializedItem> {
     serialNumber = await this.resolveStoredSerial(venueId, serialNumber)
     return this.db.serializedItem.update({
-      where: { venueId_serialNumber: { venueId, serialNumber }, AND: visto },
+      where: { venueId_serialNumber: { venueId, serialNumber }, ...(visto && { AND: visto }) },
       data: {
         status: 'DAMAGED',
         custodyState: 'ADMIN_HELD',
