@@ -150,7 +150,8 @@ describe('menuSync — el menú del proveedor sigue al de Avoqado', () => {
       }
     }
     expect(a.publishMenu).not.toHaveBeenCalled()
-    expect(mockedUpdate).not.toHaveBeenCalled()
+    // Lo único que se escribe es olvidar la huella cuando el proveedor PIDE el menú (`force`): nunca se sella nada.
+    expect(mockedUpdate.mock.calls.map(([c]: any) => c.data)).toEqual([{ lastMenuHash: null }, { lastMenuHash: null }])
     expect(logger.error).toHaveBeenCalled()
   })
 
@@ -890,7 +891,10 @@ describe('disponibilidad — agotar y revivir productos', () => {
     // Repetir el estado de 96 productos cada 5 minutos serían 96 llamadas por nada.
     const a = adaptadorDisp()
     ;(adapterFor as jest.Mock).mockReturnValue(a)
-    mockedProducts.mockResolvedValueOnce([{ sku: 'A' }, { sku: 'B' }]).mockResolvedValueOnce([])
+    mockedProducts
+      .mockResolvedValueOnce([{ sku: 'A' }, { sku: 'B' }])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: 'c', sku: 'C' }]) // sigue prendido
 
     return syncChannelAvailability(link({ config: { soldOutSkus: ['B', 'C'] } })).then(r => {
       expect(r).toEqual({ agotados: 1, revividos: 1 })
@@ -1000,9 +1004,10 @@ describe('disponibilidad — agotar y revivir productos', () => {
     const a = adaptadorDisp()
     ;(adapterFor as jest.Mock).mockReturnValue(a)
     mockedFeature.mockResolvedValue(false)
+    mockedProducts.mockResolvedValueOnce([{ id: 'p1', sku: 'LATTE' }])
 
     expect(await syncChannelAvailability(link({ config: { soldOutSkus: ['LATTE'] } }))).toEqual({ agotados: 0, revividos: 1 })
-    expect(mockedProducts).not.toHaveBeenCalled()
+    expect(mockedProducts).toHaveBeenCalledTimes(1) // sólo qué sigue prendido: ni inventario ni recetas
     expect(a.setItemSoldOut).toHaveBeenCalledWith('LATTE', 'store1', false)
   })
 
@@ -1119,7 +1124,10 @@ describe('disponibilidad con productos del canal', () => {
   it('un agotado que ya salió del menú no se revive en el proveedor (no existe allá)', async () => {
     const a = { setItemSoldOut: jest.fn(async () => ({ ok: true, status: 200, raw: '' })) }
     ;(adapterFor as jest.Mock).mockReturnValue(a)
-    mockedProducts.mockResolvedValueOnce([]).mockResolvedValueOnce([])
+    mockedProducts
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: 'p2', sku: 'CORONA' }])
 
     const r = await syncChannelAvailability(link({ config: { productos: ['LATTE'], soldOutSkus: ['CORONA'] } }))
 
@@ -1195,10 +1203,14 @@ describe('interruptor `agotarPorInventario` del canal (Testarudo, 12-nov: insumo
     const a = { setItemSoldOut: jest.fn(async () => ({ ok: true, status: 200, raw: '' })) }
     ;(adapterFor as jest.Mock).mockReturnValue(a)
     mockedFindUnique.mockResolvedValue({ config: { agotarPorInventario: false, soldOutSkus: ['LATTE', 'CHAI'] } })
+    mockedProducts.mockResolvedValueOnce([
+      { id: 'p1', sku: 'LATTE' },
+      { id: 'p2', sku: 'CHAI' },
+    ])
 
     const r = await syncChannelAvailability(link({ config: {} }))
 
-    expect(mockedProducts).not.toHaveBeenCalled() // ni siquiera lee inventario ni recetas
+    expect(mockedProducts).toHaveBeenCalledTimes(1) // sólo qué sigue prendido: ni inventario ni recetas
     expect(a.setItemSoldOut).toHaveBeenCalledWith('LATTE', 'store1', false)
     expect(a.setItemSoldOut).toHaveBeenCalledWith('CHAI', 'store1', false)
     expect(r).toEqual({ agotados: 0, revividos: 2 })
@@ -1384,7 +1396,7 @@ describe('disponibilidad con productos del canal por id (`config.productoIds`)',
     expect(a.setItemSoldOut).toHaveBeenCalledTimes(1)
     expect(a.setItemSoldOut).toHaveBeenCalledWith('LATTE', 'store1', false)
     expect(mockedProducts.mock.calls[2][0]).toEqual({
-      where: { venueId: 'venue1', sku: { in: ['LATTE', 'CORONA'] } },
+      where: { venueId: 'venue1', sku: { in: ['LATTE', 'CORONA'] }, active: true, deletedAt: null, category: { active: true } },
       select: { id: true, sku: true },
       take: 2,
     })

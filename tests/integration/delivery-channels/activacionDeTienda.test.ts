@@ -16,7 +16,8 @@ import * as intents from '@/services/delivery-channels/core/deliveryConnectInten
 import * as claims from '@/services/delivery-channels/core/deliveryStoreClaim.service'
 import * as adapterRegistry from '@/services/delivery-channels/core/adapterRegistry'
 import { pauseChannelLink, updateChannelLink } from '@/services/delivery-channels/core/deliveryChannelLink.service'
-import { syncChannelMenu } from '@/services/delivery-channels/core/menuSync.service'
+import { syncChannelAvailability, syncChannelMenu } from '@/services/delivery-channels/core/menuSync.service'
+import { uberAdapter } from '@/services/delivery-channels/providers/uber-eats/uber.adapter'
 import { processUberEvent } from '@/services/delivery-channels/providers/uber-eats/uber.eventProcessor'
 import { activarTiendaUber, textoResultado } from '@/controllers/delivery-channels/uber.oauth.controller'
 
@@ -424,6 +425,64 @@ describe('Activación por tienda: reclamar antes del HTTP, finalizar por CAS (Ta
     await prisma.product.update({ where: { id: producto.id }, data: { active: false } })
     expect(await pasada()).toBe('FAILED')
     expect(menus).toEqual([1])
+
+    // La carta sigue allá, así que un agotado que se apagó NO se vuelve a ofrecer; al prenderlo, sí.
+    const agotados: string[] = []
+    jest.spyOn(uberAdapter, 'setItemSoldOut').mockImplementation(async (sku, _tienda, agotado) => {
+      agotados.push(`${sku}:${agotado}`)
+      return { ok: true, status: 200, raw: '' }
+    })
+    await prisma.deliveryChannelLink.update({ where: { id: (await link(store)).id }, data: { config: { soldOutSkus: [producto.sku] } } })
+    await syncChannelAvailability(await link(store))
+    expect(agotados).toEqual([])
+
+    // Uber pide la carta mientras todo está apagado: la de allá ya no cuenta como publicada, y sale en cuanto haya un producto.
+    expect((await syncChannelMenu(await link(store), { force: true })).outcome).toBe('FAILED')
+    await prisma.product.update({ where: { id: producto.id }, data: { active: true } })
+    expect(await pasada()).toBe('PUBLISHED')
+    expect(menus).toEqual([1, 1])
+    await syncChannelAvailability(await link(store))
+    expect(agotados).toEqual([`${producto.sku}:false`])
+  })
+
+  it('🔴 tras una revocación, al reconectar la carta se publica de nuevo aunque nada haya cambiado en Avoqado', async () => {
+    // hz:8e9e1f77:D1. Sin permiso, la carta de allá la pudo cambiar el negocio a mano: la huella de antes ya no prueba nada.
+    const store = nuevaTienda()
+    const categoria = await prisma.menuCategory.create({ data: { venueId: venueA, name: 'Té', slug: `te-${sufijo}` } })
+    await prisma.product.create({ data: { venueId: venueA, categoryId: categoria.id, name: 'Chai', sku: `CHAI-${sufijo}`, price: 55 } })
+    let menus = 0
+    let alPublicar: () => Promise<void> = async () => {}
+    jest.spyOn(uberToken, 'getUberAppToken').mockResolvedValue('token-de-prueba')
+    jest.spyOn(uberHttp, 'uberRequest').mockImplementation(async (_deps, o) => {
+      if (/\/menus$/.test(o.path)) {
+        menus++
+        await alPublicar()
+      }
+      return OK
+    })
+    const conectar = async () => expect(outcome(await activar(await activando(venueA, [store])), store)).toBe('ACTIVATED')
+    const pasada = async () => (await syncChannelMenu(await link(store))).outcome
+
+    await conectar()
+    expect(await pasada()).toBe('PUBLISHED')
+    expect(await pasada()).toBe('UNCHANGED')
+
+    await deprovisionar(store)
+    expect((await link(store)).lastMenuHash).toBeNull()
+    await conectar()
+    expect(await pasada()).toBe('PUBLISHED')
+    expect(menus).toBe(2)
+
+    // Y si el permiso se retira MIENTRAS el envío viaja, su respuesta tardía no vuelve a dar la carta por publicada.
+    alPublicar = async () => {
+      alPublicar = async () => {}
+      await deprovisionar(store)
+    }
+    expect((await syncChannelMenu(await link(store), { force: true })).outcome).toBe('FAILED')
+    expect((await link(store)).lastMenuHash).toBeNull()
+    await conectar()
+    expect(await pasada()).toBe('PUBLISHED')
+    expect(menus).toBe(4)
   })
 
   it('revocación registrada POR TIENDA después de reclamar (el webhook no alcanzó a ver el vínculo) ⇒ la finalización la ve (P1-3)', async () => {

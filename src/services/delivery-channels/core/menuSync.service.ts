@@ -124,6 +124,12 @@ export async function syncChannelMenu(link: DeliveryChannelLink, opts: { force?:
     const enRevision = leerMenuEnRevision(link.config)
     if (enRevision) return await seguirEnRevision(link, enRevision)
 
+    // El proveedor PIDE el menú: de su lado se perdió, así que la huella deja de valer desde ya. Si este envío no sale (sin productos,
+    // sin red), la siguiente pasada lo publica aunque el menú no haya cambiado, en vez de darlo por publicado (Codex r2 #2).
+    if (opts.force && !conRevision) {
+      await prisma.deliveryChannelLink.update({ where: { id: link.id }, data: { lastMenuHash: null } })
+    }
+
     // Sólo los productos de ESTE canal (`config.productoIds`, o la lista vieja `config.productos`; sin lista, todo el catálogo),
     // con sus precios, sacados de la MISMA copia del catálogo (D1: un código cambiado o reusado no publica otro producto). Va
     // antes de la huella: cambiar la lista republica. Una lista mal escrita truena aquí y cae al catch (FAILED, sin publicar).
@@ -212,8 +218,10 @@ export async function syncChannelMenu(link: DeliveryChannelLink, opts: { force?:
       }
 
       // 6. Sin revisión, el 2xx ES «publicado»: se sella en el acto, como siempre.
+      // Sólo con el MISMO permiso con que se mandó: si lo retiraron mientras viajaba, la respuesta tardía no vuelve a dar la carta
+      // por publicada (`revocarTienda` acaba de olvidar la huella); no encuentra la fila y queda FAILED.
       await prisma.deliveryChannelLink.update({
-        where: { id: link.id },
+        where: { id: link.id, revocationVersion: link.revocationVersion },
         data: { lastMenuHash: actual, lastMenuSyncAt: new Date() },
       })
       await guardarProblemas(link, r.problemas)
@@ -688,16 +696,16 @@ export async function syncChannelAvailability(link: DeliveryChannelLink): Promis
   const previo = new Set(((link.config as { soldOutSkus?: string[] } | null)?.soldOutSkus ?? []) as string[])
 
   const agotar = [...deben].filter(sku => !previo.has(sku))
-  // Un agotado que ya salió del menú del canal se queda anotado: si regresa a la lista, se revive entonces. Con la lista por
-  // producto, lo anotado es código: se busca de qué producto es hoy (acotado al negocio y a esos códigos).
+  // Sólo se revive lo que hoy se vende en este canal. Un agotado que salió del menú o que alguien apagó se queda anotado, y se revive
+  // cuando regrese: si el canal se quedó sin productos, allá sigue la última carta y revivirlo lo volvería a ofrecer (Codex r2 #1).
+  // Lo anotado es código: se busca de qué producto es hoy (acotado al negocio y a esos códigos).
   const candidatos = [...previo].filter(sku => !deben.has(sku))
-  const revivir = !lista
-    ? candidatos.filter(sku => !delCanal || delCanal.has(sku))
-    : candidatos.length === 0
+  const revivir =
+    candidatos.length === 0
       ? []
       : (
           await prisma.product.findMany({
-            where: { venueId: link.venueId, sku: { in: candidatos } },
+            where: { venueId: link.venueId, sku: { in: candidatos }, active: true, deletedAt: null, category: { active: true } },
             select: { id: true, sku: true },
             take: candidatos.length, // el SKU es único por negocio
           })
