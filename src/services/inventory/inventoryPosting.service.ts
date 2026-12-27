@@ -258,13 +258,17 @@ export async function existenciasPorRevisar(venueId: string, orderId: string) {
 }
 
 /**
- * Cómo quedaron las existencias de una venta: lo que salió, leído de sus movimientos, y qué renglones siguen sin confirmarse o fallaron.
+ * Cómo quedaron las existencias de una venta (lo que salió) o de una devolución por artículos (lo que regresó), leído de sus movimientos, y
+ * qué renglones siguen sin confirmarse o fallaron.
  * Un renglón puede haber descontado una parte y no saberse cuál falta (producto y extra se guardan aparte): por eso no se dice «falta X».
  */
-export async function comoQuedaronLasExistencias(venueId: string, orderId: string) {
+export async function comoQuedaronLasExistencias(venueId: string, deQue: { venta: string } | { devoluciones: string[] }) {
+  const esVenta = 'venta' in deQue
   // Prisma lee el estado y después los movimientos: si se aplica en medio, sobra un «falta confirmar» y nunca un «no salió nada» falso.
-  const vale = await prisma.inventoryPosting.findUnique({
-    where: valeDeVenta(venueId, orderId),
+  const vale = await prisma.inventoryPosting.findFirst({
+    where: esVenta
+      ? { venueId, sourceKind: 'ORDER', sourceId: deQue.venta, effectKind: 'SALE' }
+      : { venueId, sourceKind: 'REFUND_PAYMENT', sourceId: { in: deQue.devoluciones }, effectKind: 'CUSTOMER_RETURN' },
     select: {
       status: true,
       skipReason: true,
@@ -292,7 +296,7 @@ export async function comoQuedaronLasExistencias(venueId: string, orderId: strin
   })
   const itemDe = (l: { orderItemId: string | null }) => items.find(i => i.id === l.orderItemId)
 
-  const salidas = vale.lines.flatMap(l => [
+  const movimientos = vale.lines.flatMap(l => [
     ...l.movements.map(m => {
       const producto = m.inventory.product
       const item = producto.id === l.productId ? itemDe(l) : undefined
@@ -305,12 +309,15 @@ export async function comoQuedaronLasExistencias(venueId: string, orderId: strin
     }),
     ...l.rawMovements.map(m => ({ nombre: m.rawMaterial.name, cantidad: m.quantity, unidad: m.unit as string | null })),
   ])
-  const juntas = new Map<string, (typeof salidas)[number]>()
-  for (const s of salidas) {
+  const juntas = new Map<string, (typeof movimientos)[number]>()
+  for (const s of movimientos) {
     const de = `${s.nombre}|${s.unidad}`
-    juntas.set(de, { ...s, cantidad: (juntas.get(de)?.cantidad ?? new Prisma.Decimal(0)).minus(s.cantidad) })
+    juntas.set(de, {
+      ...s,
+      cantidad: (juntas.get(de)?.cantidad ?? new Prisma.Decimal(0)).plus(esVenta ? s.cantidad.negated() : s.cantidad),
+    })
   }
-  const salieron = [...juntas.values()].filter(s => s.cantidad.greaterThan(0))
+  const seMovieron = [...juntas.values()].filter(s => s.cantidad.greaterThan(0))
 
   const congelados: SalePostingItem[] = (vale.payloadSnapshot as { items?: SalePostingItem[] } | null)?.items ?? []
   const renglones = (estado: 'PENDING' | 'FAILED') =>
@@ -331,11 +338,12 @@ export async function comoQuedaronLasExistencias(venueId: string, orderId: strin
   const conError = renglones('FAILED')
   return {
     desde: vale.createdAt,
-    salieron,
+    seMovieron,
     porConfirmar,
     conError,
     // Un vale que otro camino ya había descontado (o de puro importe) no dice nada de lo que salió.
-    nada: !salieron.length && !porConfirmar.length && !conError.length && (vale.lines.length > 0 || vale.skipReason === 'NO_TRACKED_ITEMS'),
+    nada:
+      !seMovieron.length && !porConfirmar.length && !conError.length && (vale.lines.length > 0 || vale.skipReason === 'NO_TRACKED_ITEMS'),
   }
 }
 

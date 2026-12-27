@@ -35,6 +35,7 @@ jest.mock('@/mcp/guard', () => ({
       if (v === 'foreign') throw new Error('ScopeError: venue out of scope')
       return { venueId: { in: [v] } }
     },
+    tienePermiso: () => true,
     requirePermission: (perm: string, v: string) => {
       if (v === 'no-perm') throw new Error('Forbidden: missing payments:refund')
       // Reembolsa, pero NO devuelve en efectivo lo que no fue efectivo (rol de piso, 1-oct-2026).
@@ -98,7 +99,21 @@ const completedPayment = {
   status: 'COMPLETED',
   type: 'REGULAR',
   createdAt: new Date('2026-06-08T20:00:00Z'),
-  order: { orderNumber: 'A-77' },
+  order: {
+    orderNumber: 'A-77',
+    status: 'COMPLETED',
+    paymentStatus: 'PAID',
+    subtotal: 400,
+    discountAmount: 0,
+    serviceChargeAmount: 0,
+    taxAmount: 0,
+    contratoDePrecio: null,
+    thirdPartyCashDue: 0,
+    cashTipDue: 0,
+    customer: null,
+    orderCustomers: [],
+    payments: [],
+  },
 }
 const base = { venueId: 'v1', paymentId: 'pay-1', amount: 100, reason: 'accidental_charge' }
 
