@@ -609,6 +609,7 @@ describe('deliveryChannelLink.service', () => {
         menuEnRevision: { huella: 'h1', publicadaEn: '2026-10-22T10:00:00.000Z' },
         menuRechazado: { huella: 'h0', en: '2026-10-22T09:00:00.000Z' },
         menuProblemas: { en: '2026-10-22T10:00:00.000Z', problemas: [{ sku: 'A', problema: 'p' }] },
+        soldOutSkus: ['LATTE'],
         horarioPublicado: { huella: 'hh', en: '2026-10-22T08:00:00.000Z' },
       }
       beforeEach(() => {

@@ -124,10 +124,11 @@ export async function syncChannelMenu(link: DeliveryChannelLink, opts: { force?:
     const enRevision = leerMenuEnRevision(link.config)
     if (enRevision) return await seguirEnRevision(link, enRevision)
 
-    // El proveedor PIDE el menú: de su lado se perdió, así que la huella deja de valer desde ya. Si este envío no sale (sin productos,
-    // sin red), la siguiente pasada lo publica aunque el menú no haya cambiado, en vez de darlo por publicado (Codex r2 #2).
-    if (opts.force && !conRevision) {
-      await prisma.deliveryChannelLink.update({ where: { id: link.id }, data: { lastMenuHash: null } })
+    // 🔴 La huella se OLVIDA antes de mandar y se vuelve a anotar sólo con el «sí» del proveedor. Al revés, un envío que llegó y perdió
+    // su respuesta dejaba anotada la carta ANTERIOR: al volver a ella se daba por publicada y allá seguía la otra (Codex r3). Así, lo
+    // que no se sabe cómo terminó se manda otra vez en la siguiente pasada. Con revisión (Rappi) eso ya lo hace la pendiente.
+    const olvidarHuella = async () => {
+      if (!conRevision) await prisma.deliveryChannelLink.update({ where: { id: link.id }, data: { lastMenuHash: null } })
     }
 
     // Sólo los productos de ESTE canal (`config.productoIds`, o la lista vieja `config.productos`; sin lista, todo el catálogo),
@@ -139,6 +140,7 @@ export async function syncChannelMenu(link: DeliveryChannelLink, opts: { force?:
     // nuestra»: `lastMenuHash` no lo prueba (respuesta perdida, permiso retirado a media pasada, menú manual). Para dejar de vender
     // en la app se pausa el canal. Queda FAILED y se publica solo en cuanto haya un producto.
     if (snapshot.categories.length === 0) {
+      await olvidarHuella()
       throw new Error('El canal no tiene ningún producto activo que publicar: no se manda un menú vacío, borraría la carta del proveedor')
     }
 
@@ -171,6 +173,7 @@ export async function syncChannelMenu(link: DeliveryChannelLink, opts: { force?:
       reserva = reservada
     }
 
+    await olvidarHuella()
     let r: PublicacionDeMenu
     try {
       r = await adapter.publishMenu(snapshot, link.externalLocationId, { availability, precios })

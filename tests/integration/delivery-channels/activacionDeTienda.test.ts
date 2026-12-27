@@ -483,6 +483,15 @@ describe('Activación por tienda: reclamar antes del HTTP, finalizar por CAS (Ta
     await conectar()
     expect(await pasada()).toBe('PUBLISHED')
     expect(menus).toBe(4)
+
+    // Y un envío que empezó ANTES de la revocación y llega DESPUÉS de otro más nuevo: la siguiente pasada lo corrige.
+    const viejo = await link(store)
+    await deprovisionar(store)
+    await conectar()
+    expect(await pasada()).toBe('PUBLISHED')
+    expect((await syncChannelMenu(viejo, { force: true })).outcome).toBe('FAILED')
+    expect(await pasada()).toBe('PUBLISHED')
+    expect(await pasada()).toBe('UNCHANGED')
   })
 
   it('revocación registrada POR TIENDA después de reclamar (el webhook no alcanzó a ver el vínculo) ⇒ la finalización la ve (P1-3)', async () => {

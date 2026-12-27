@@ -74,6 +74,9 @@ function adapter(publishOk = true) {
   }
 }
 
+/** La huella que quedó anotada: la última escritura (antes de mandar se olvida, y sólo se anota con el «sí»). */
+const huellaSellada = () => ((prisma as any).deliveryChannelLink.update as jest.Mock).mock.calls.at(-1)?.[0].data.lastMenuHash
+
 describe('menuSync — el menú del proveedor sigue al de Avoqado', () => {
   beforeEach(() => {
     jest.clearAllMocks()
@@ -101,7 +104,7 @@ describe('menuSync — el menú del proveedor sigue al de Avoqado', () => {
     const a = adapter()
     mockedAdapterFor.mockReturnValue(a)
     const primera = await syncChannelMenu(link())
-    const hash = mockedUpdate.mock.calls[0][0].data.lastMenuHash
+    const hash = huellaSellada()
     expect(primera.outcome).toBe('PUBLISHED')
 
     const r = await syncChannelMenu(link({ lastMenuHash: hash }))
@@ -116,10 +119,29 @@ describe('menuSync — el menú del proveedor sigue al de Avoqado', () => {
     // silencioso y permanente.
     mockedAdapterFor.mockReturnValue(adapter(false))
 
-    const r = await syncChannelMenu(link())
+    const r = await syncChannelMenu(link({ lastMenuHash: 'huella-vieja' }))
 
     expect(r.outcome).toBe('FAILED')
-    expect(mockedUpdate).not.toHaveBeenCalled()
+    // Tampoco se queda la anterior: ya no se sabe qué carta hay allá, y volver a ella se daría por publicado.
+    expect(mockedUpdate.mock.calls.map(([c]: any) => c.data)).toEqual([{ lastMenuHash: null }])
+  })
+
+  it('🔴 si el envío llegó y se perdió su respuesta, volver a la carta anterior la manda otra vez', async () => {
+    // Latte publicado → se manda Té, llega, y la respuesta se pierde → el dueño regresa a Latte: allá sigue Té (Codex r3).
+    const a = adapter()
+    mockedAdapterFor.mockReturnValue(a)
+    const latte = link()
+    await syncChannelMenu(latte)
+    latte.lastMenuHash = huellaSellada()
+
+    a.buildMenuPayload.mockReturnValueOnce({ items: [{ id: 'TE' }] } as any)
+    a.publishMenu.mockRejectedValueOnce(new Error('timeout'))
+    expect((await syncChannelMenu(latte)).outcome).toBe('FAILED')
+    latte.lastMenuHash = huellaSellada()
+    expect(latte.lastMenuHash).toBeNull()
+
+    expect((await syncChannelMenu(latte)).outcome).toBe('PUBLISHED')
+    expect(a.publishMenu).toHaveBeenCalledTimes(3)
   })
 
   it('🔴 `force` publica aunque la huella coincida — es para cuando el proveedor lo PIDE', async () => {
@@ -128,7 +150,7 @@ describe('menuSync — el menú del proveedor sigue al de Avoqado', () => {
     const a = adapter()
     mockedAdapterFor.mockReturnValue(a)
     await syncChannelMenu(link())
-    const hash = mockedUpdate.mock.calls[0][0].data.lastMenuHash
+    const hash = huellaSellada()
 
     const r = await syncChannelMenu(link({ lastMenuHash: hash }), { force: true })
 
@@ -150,8 +172,8 @@ describe('menuSync — el menú del proveedor sigue al de Avoqado', () => {
       }
     }
     expect(a.publishMenu).not.toHaveBeenCalled()
-    // Lo único que se escribe es olvidar la huella cuando el proveedor PIDE el menú (`force`): nunca se sella nada.
-    expect(mockedUpdate.mock.calls.map(([c]: any) => c.data)).toEqual([{ lastMenuHash: null }, { lastMenuHash: null }])
+    // Lo único que se escribe es olvidar la huella (el panel dice «Menú sin publicar»): nunca se sella nada.
+    expect(new Set(mockedUpdate.mock.calls.map(([c]: any) => JSON.stringify(c.data)))).toEqual(new Set(['{"lastMenuHash":null}']))
     expect(logger.error).toHaveBeenCalled()
   })
 
@@ -177,7 +199,7 @@ describe('menuSync — el menú del proveedor sigue al de Avoqado', () => {
     const a = adapter()
     mockedAdapterFor.mockReturnValue(a)
     await syncChannelMenu(link())
-    const hash1 = mockedUpdate.mock.calls[0][0].data.lastMenuHash
+    const hash1 = huellaSellada()
 
     // Mismo snapshot, traductor distinto (como si se hubiera corregido un precio mal mapeado)
     jest.clearAllMocks()
@@ -217,8 +239,8 @@ describe('menuSync — el menú del proveedor sigue al de Avoqado', () => {
     const r = await syncChannelMenu(link())
 
     expect(r.outcome).toBe('PUBLISHED')
-    expect(mockedUpdate).toHaveBeenCalledTimes(1)
-    expect(mockedUpdate).toHaveBeenCalledWith({
+    expect(mockedUpdate).toHaveBeenCalledTimes(2) // se olvida antes de mandar y se sella con el 200
+    expect(mockedUpdate).toHaveBeenLastCalledWith({
       where: { id: 'link1' },
       data: { lastMenuHash: expect.any(String), lastMenuSyncAt: expect.any(Date) },
     })
@@ -1313,7 +1335,7 @@ describe('productos del canal por id (`config.productoIds`)', () => {
     await syncChannelMenu(link({ config: { precios: { markupPercent: 30 } } }))
 
     expect(a.publishMenu).toHaveBeenCalledWith(SIN_ID, 'store1', { availability: undefined, precios: { markupPercent: 30 } })
-    expect(mockedUpdate.mock.calls[0][0].data.lastMenuHash).toBe(sha(SIN_ID))
+    expect(huellaSellada()).toBe(sha(SIN_ID))
   })
 
   it('con la lista vieja por código, la copia y los precios que recibe el traductor son los de hoy', async () => {
@@ -1327,7 +1349,7 @@ describe('productos del canal por id (`config.productoIds`)', () => {
     await syncChannelMenu(link({ config: { productos: ['LATTE'], precios } }))
 
     const hoy = { ...SIN_ID, categories: [{ name: 'BARRA DE CAFE', products: [producto('LATTE')] }] }
-    expect(mockedUpdate.mock.calls[0][0].data.lastMenuHash).toBe(sha({ s: hoy, precios }))
+    expect(huellaSellada()).toBe(sha({ s: hoy, precios }))
   })
 })
 
