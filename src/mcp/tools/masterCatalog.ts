@@ -22,6 +22,7 @@ import {
 } from '@/services/master-catalog/catalogManagedMask.service'
 import { resolveCatalogVenueContext } from '@/services/master-catalog/masterCatalogRead.service'
 import { ScopeError, requireCatalogWriteScope } from '../guard'
+import { loQueImporta, loQueImporto, loQuePublica, loQuePublico } from '../loQueCambiaEnElCatalogo'
 import { text } from '../respond'
 import type { McpScope } from '../scope'
 
@@ -105,15 +106,15 @@ export function registerMasterCatalogTools(server: McpServer, scope: McpScope) {
         .max(14 * 1024 * 1024),
       originalFilename: z.string().min(1).max(255),
     },
-    async ({ fileBase64, originalFilename }) =>
-      text({
-        ...(await previewCatalogImport(await commandContext(scope), {
-          buffer: Buffer.from(fileBase64, 'base64'),
-          mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-          originalFilename,
-        })),
-        ivaNote: CATALOG_IVA_HISTORIC_NOTE,
-      }),
+    async ({ fileBase64, originalFilename }) => {
+      const context = await commandContext(scope)
+      const vista = await previewCatalogImport(context, {
+        buffer: Buffer.from(fileBase64, 'base64'),
+        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        originalFilename,
+      })
+      return text({ ...vista, ...(await loQueImporta(context.organizationId, vista)), ivaNote: CATALOG_IVA_HISTORIC_NOTE })
+    },
   )
 
   server.tool(
@@ -125,7 +126,11 @@ export function registerMasterCatalogTools(server: McpServer, scope: McpScope) {
       idempotencyKey: z.string().min(1).max(200),
       confirm: z.literal(true),
     },
-    async input => text(await confirmCatalogImport(await commandContext(scope), input)),
+    async input => {
+      const context = await commandContext(scope)
+      const quedo = await confirmCatalogImport(context, input)
+      return text({ ...quedo, message: await loQueImporto(context.organizationId, quedo) })
+    },
   )
 
   server.tool(
@@ -139,7 +144,8 @@ export function registerMasterCatalogTools(server: McpServer, scope: McpScope) {
     async input => {
       const context = await commandContext(scope)
       if (input.operation === 'CATALOG_FIELDS_PUBLISH' && decidesCatalogIva(input.targets)) return text(IVA_NOT_MANAGED)
-      return text(await catalogPublicationService.preview(context, input as never))
+      const vista = await catalogPublicationService.preview(context, input as never)
+      return text({ ...vista, ...(await loQuePublica(context.organizationId, vista)) })
     },
   )
 
@@ -152,7 +158,11 @@ export function registerMasterCatalogTools(server: McpServer, scope: McpScope) {
       idempotencyKey: z.string().refine(isCatalogPublicationIdempotencyKey),
       confirm: z.literal(true),
     },
-    async input => text(await catalogPublicationService.confirm(await commandContext(scope), input as never)),
+    async input => {
+      const context = await commandContext(scope)
+      const quedo = await catalogPublicationService.confirm(context, input as never)
+      return text({ ...quedo, message: await loQuePublico(context.organizationId, quedo) })
+    },
   )
 
   server.tool(

@@ -12,6 +12,13 @@ jest.mock('@/services/master-catalog/catalogImport.service', () => ({ previewCat
 jest.mock('@/services/master-catalog/catalogPublication.service', () => ({
   catalogPublicationService: { preview: jest.fn(), confirm: jest.fn() },
 }))
+// Lo que se dice va contra la base real en `integration/mcp/ensena/catalogoMaestro`; aquí, qué se deja hacer y a quién.
+jest.mock('@/mcp/loQueCambiaEnElCatalogo', () => ({
+  loQuePublica: jest.fn(async () => ({})),
+  loQuePublico: jest.fn(async () => undefined),
+  loQueImporta: jest.fn(async () => ({})),
+  loQueImporto: jest.fn(async () => undefined),
+}))
 jest.mock('@/services/master-catalog/masterCatalogRead.service', () => ({ resolveCatalogVenueContext: jest.fn() }))
 jest.mock('@/services/master-catalog/catalogOverride.service', () => ({
   CATALOG_OVERRIDE_REQUEST_CAP: 25,

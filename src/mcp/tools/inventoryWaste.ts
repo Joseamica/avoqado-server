@@ -107,7 +107,7 @@ export function cantidadLegible(quantity: Prisma.Decimal, unit: string): string 
   return `${q} ${unit}`
 }
 
-function unidadLegible(unit: string): string {
+export function unidadLegible(unit: string): string {
   return UNIT_ABBR[unit] ?? UNIT_WORDS[unit]?.[1] ?? unit
 }
 

@@ -26,6 +26,8 @@ const LES_FALTA: Record<string, string[]> = {
   change_store_credit_phone: [],
   // A estos dos no se puede pasar: la herramienta lo dice en vez de pedir el sí.
   change_venue_administrative_status: ['status=LIVE_DEMO', 'status=ONBOARDING'],
+  confirm_catalog_import: [],
+  confirm_catalog_publication: [],
   create_discount: ['automatic=false'],
   // Por qué se va: no cambia nada de lo que se guarda en la base; llega a Stripe y a la bitácora.
   downgrade_venue_to_free: ['UNUSED', 'MISSING_FEATURES', 'TOO_COMPLEX', 'SWITCHED_SERVICE', 'TEMPORARY', 'OTHER'].map(r => `reason=${r}`),
@@ -35,6 +37,9 @@ const LES_FALTA: Record<string, string[]> = {
   mark_serialized_item: [],
   online_order_respond: [],
   payroll_run: [],
+  preview_catalog_import: [],
+  // Con algo sin decidir no se puede publicar: no hay «sí» que comparar, y su mensaje va aparte (`catalogoMaestro`).
+  preview_catalog_publication: ['targets[].decisions[].decision=UNDECIDED'],
   record_manual_payment: [],
   record_serialized_sale: [],
   release_terminal_payment: [],
@@ -107,6 +112,12 @@ for (const archivo of readdirSync(CASOS).filter(f => f.endsWith('.test.ts'))) {
     ts.forEachChild(n, ver)
   }
   ver(fuente)
+}
+
+// La que confirma lo que otra preparó se prueba en el mismo caso, con todo lo que pide (`loConfirma`).
+for (const nombre of Object.keys(casos)) {
+  const otra = nombre.replace(/^preview_/, 'confirm_')
+  if (otra !== nombre && herramientas[otra]) casos[otra] = herramientas[otra]
 }
 
 it('cada dato de una herramienta que pide confirmar tiene su caso contra la base', () => {
