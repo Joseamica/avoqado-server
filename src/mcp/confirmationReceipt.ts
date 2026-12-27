@@ -16,13 +16,12 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'crypto'
 import cuid from 'cuid'
 import logger from '@/config/logger'
-import { getContext } from '@/observability/executionContext'
 import prisma from '@/utils/prismaClient'
 import { operationHash } from '@/utils/operationHash'
 import { pendingCancellation, runWithoutCancellation } from '@/utils/requestCancellation'
 import { loFirmado } from './confirmation'
 import { looksInternal } from './errors'
-import { isUserFacingError } from './instrument'
+import { isUserFacingError, pudoEscribir } from './instrument'
 import { text } from './respond'
 import type { McpScope } from './scope'
 
@@ -131,15 +130,6 @@ export async function aplicarYAnotar(
 
 type Desenlace = 'ok' | 'error' | 'unsure' | 'threw'
 const desenlaceDe = (r: Resultado): Desenlace => (r.structuredContent?.status === 'success' ? 'ok' : enDuda(r) ? 'unsure' : 'error')
-
-/** ¿Algo de esta petición llegó a escribir en la base? Lo anota el freno de lecturas en cada operación; sin él, se supone que sí. */
-const pudoEscribir = () => getContext()?.cancellation?.hasWritten ?? true
-/**
- * Va en la respuesta del `catch` de una que crea sin confirmar: ahí todavía se sabe QUÉ error fue; afuera ya es texto. Un motivo escrito
- * para la persona es un «no». Un error técnico cuando ya se mandó algo a la base no dice si alcanzó a guardarse: la conexión se pudo cortar
- * justo al confirmar (hz:39ee10e9:D5, Codex r4 #1).
- */
-export const siPudoQuedar = (err: unknown) => (isUserFacingError(err) || !pudoEscribir() ? {} : { outcomeUnknown: true })
 
 async function aplicarYGuardar(
   token: string,

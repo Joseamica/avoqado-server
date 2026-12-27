@@ -1,6 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { randomBytes } from 'crypto'
 import logger from '@/config/logger'
+import { getContext } from '@/observability/executionContext'
 import prisma from '@/utils/prismaClient'
 import {
   beginWork,
@@ -31,6 +32,15 @@ export function isUserFacingError(err: unknown): boolean {
   if (err instanceof ScopeError) return true
   return typeof err === 'object' && err !== null && (err as { isOperational?: unknown }).isOperational === true
 }
+
+/** ¿Algo de esta petición llegó a escribir en la base? Lo anota el freno de lecturas en cada operación; sin él, se supone que sí. */
+export const pudoEscribir = () => getContext()?.cancellation?.hasWritten ?? true
+/**
+ * Va en la respuesta del `catch` de una que crea sin confirmar: ahí todavía se sabe QUÉ error fue; afuera ya es texto. Un motivo escrito
+ * para la persona es un «no». Un error técnico cuando ya se mandó algo a la base no dice si alcanzó a guardarse: la conexión se pudo cortar
+ * justo al confirmar (hz:39ee10e9:D5, Codex r4 #1).
+ */
+export const siPudoQuedar = (err: unknown) => (isUserFacingError(err) || !pudoEscribir() ? {} : { outcomeUnknown: true })
 
 /**
  * Replace an UNEXPECTED exception with a generic message + reference id for non-superadmin
