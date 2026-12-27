@@ -1147,20 +1147,29 @@ interface GroupByClause {
 
 /**
  * Con qué se pagó la cuenta `o`, UNA respuesta por cuenta (hz:dffff673:D5). Pagada con dos formas distintas es `SPLIT`, un renglón
- * propio, como Square («Dividir forma de pago», visto el 27-dic-2026): repartirla dejaría piezas en fracciones. Cuenta el cobro que
- * cubre la cuenta (`COBRO_QUE_CUBRE`: ni rechazado, ni en proceso, ni devolución); uno de $0 sólo si no hay otro. Sin cobros, una
- * cuenta que todavía debe es `UNPAID`; una pagada que no guardó su cobro sigue en `OTHER`.
+ * propio, como Square («Dividir forma de pago», visto el 27-dic-2026): repartirla dejaría piezas en fracciones.
+ *   · Cuenta el cobro que cubre la cuenta (`COBRO_QUE_CUBRE`: ni rechazado, ni en proceso, ni devolución), sin lo que su devolución
+ *     volvió a deber (`reopenedAmount`: un abono devuelto ya no paga nada). Uno de $0 sólo dice la forma si no hay otro.
+ *   · Las formas que crea el negocio se guardan todas como `OTHER`: cada tipo de pago es una distinta.
+ *   · Sin cobros, una cuenta que todavía debe es `UNPAID`; una pagada que no guardó su cobro sigue en `OTHER`.
  */
 function sqlFormaDePagoDeLaCuenta(): string {
   return `SELECT CASE
-        WHEN COUNT(DISTINCT p.method) FILTER (WHERE p.amount > 0) > 1 THEN 'SPLIT'
+        WHEN COUNT(DISTINCT (c.method, c.tipo)) FILTER (WHERE c.vigente > 0) > 1 THEN 'SPLIT'
         ELSE COALESCE(
-          MIN(p.method::text) FILTER (WHERE p.amount > 0),
-          MIN(p.method::text),
+          MIN(c.method) FILTER (WHERE c.vigente > 0),
+          MIN(c.method) FILTER (WHERE c.amount <= 0),
           CASE WHEN o."paymentStatus" = 'PAID' THEN 'OTHER' ELSE 'UNPAID' END
         )
       END AS forma
-      FROM "Payment" p WHERE p."orderId" = o.id AND ${COBRO_QUE_CUBRE}`
+      FROM (
+        SELECT p.method::text AS method, p.amount, CASE WHEN p.method = 'OTHER' THEN COALESCE(p."tenderTypeId", '') END AS tipo,
+          p.amount - COALESCE((
+            SELECT SUM(r."reopenedAmount") FROM "Payment" r
+            WHERE r."orderId" = o.id AND r.status = 'COMPLETED' AND r.type = 'REFUND' AND r."processorData"->>'originalPaymentId' = p.id
+          ), 0) AS vigente
+        FROM "Payment" p WHERE p."orderId" = o.id AND ${COBRO_QUE_CUBRE}
+      ) c`
 }
 
 /**
