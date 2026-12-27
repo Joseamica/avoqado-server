@@ -57,7 +57,7 @@ import {
   staffCanManageAllTables,
 } from '../../middlewares/checkTableOwnership.middleware'
 import * as tableService from '../tpv/table.tpv.service'
-import { nombreDeCuentaDe } from '../tpv/fichas.service'
+import { comensalesDe, nombreDeCuentaDe } from '../tpv/fichas.service'
 import { esperadoDeAnular, exigirQueNombreAlOrigen, formaDeEsperadoDeUnir } from '../shared/lugarEsperado'
 import { leerDeshacerSeparacion, permisoDeUnir } from './separarCuenta/unirPartes'
 import { desenlaceDeLaLlave, leerLlaveDeSeparar, PRODUCTOS_PEDIDOS } from './separarCuenta/desenlaceDeLaLlave'
@@ -1761,7 +1761,7 @@ async function applyOpenTable(
   const horaRealDeLaMesa = horaRealDelAparato({ isOfflineReplay: true, createdAtLocal: intent.createdAtLocal }, llegadaDeLaPeticion())
   await assertTableService(venueId)
   const tableId = String(intent.payload.tableId ?? '')
-  const covers = Number(intent.payload.covers ?? 1)
+  const covers = comensalesDe(intent.payload.covers)
   const localOrderId = typeof intent.payload.localOrderId === 'string' ? intent.payload.localOrderId : null
   if (!tableId) {
     return { id: intent.id, status: 'REJECTED', errorCode: 'INVALID_PAYLOAD', message: 'OPEN_TABLE requiere tableId' }
@@ -2609,7 +2609,7 @@ async function aplicarRondaTardia(p: {
     venueId,
     tableId: original.tableId,
     staffId,
-    covers: original.covers && original.covers > 0 ? original.covers : 1,
+    covers: comensalesDe(original.covers),
     cuentaPedida: original.id,
     aparato: aparatoDeLaRonda(p.deviceId, staffId),
     // D93: la hora del aparato de la ronda (sólo reportes), validada contra la llegada de este intent; sin ella, la llamada de hoy.

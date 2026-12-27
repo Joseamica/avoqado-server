@@ -213,7 +213,7 @@ describe('extras de un renglón con 2 o más piezas (hz:e1c9f36f:D2)', () => {
     expect(lineGross({ quantity: 3, unitPrice: 100, total: 330, modifiers: [{ price: 30, quantity: 1 }] })).toBe(330)
   })
 
-  it('cortesía (total en 0): el extra se cuenta una vez, como antes del arreglo', () => {
+  it('total en 0 sin un descuento que lo explique: el extra se cuenta una vez, como antes', () => {
     expect(lineGross({ quantity: 2, unitPrice: 50, total: 0, modifiers: [{ price: 20, quantity: 1 }] })).toBe(120)
   })
 
@@ -233,9 +233,69 @@ describe('extras de un renglón con 2 o más piezas (hz:e1c9f36f:D2)', () => {
   it('gemelo SQL: multiplica por la cantidad sólo si el total del renglón es por pieza, y nunca en delivery', () => {
     const sql = lineModifiersSql()
     expect(sql).toContain(`oi."originSystem" <> 'DELIVERY_PLATFORM'`)
+    expect(sql).toContain(`CASE WHEN oi."total" = 0 THEN oi."discountAmount" ELSE oi."total" END`) // regalado: manda su descuento
     expect(sql).toContain(`THEN oi."quantity" ELSE 1 END`)
     expect(sql).not.toContain('reservationId')
     expect(lineGrossSql()).toContain(sql)
+  })
+})
+
+describe('renglón regalado: el total quedó en $0 y lo regalado en su descuento (hz:dffff673:D1)', () => {
+  const extra = [{ price: 20, quantity: 1 }]
+  const regalado = { unitPrice: 50, total: 0, modifiers: extra }
+
+  it.each([
+    ['1 flan con extra', { ...regalado, quantity: 1, discountAmount: 70 }, 70],
+    ['2 flanes con extra (dejaba −$20)', { ...regalado, quantity: 2, discountAmount: 140 }, 140],
+    ['3 flanes con extra (dejaba −$40)', { ...regalado, quantity: 3, discountAmount: 210 }, 210],
+    ['2 flanes sin extra', { ...regalado, quantity: 2, discountAmount: 100, modifiers: [] }, 100],
+    ['2 flanes con el extra 3 veces', { ...regalado, quantity: 2, discountAmount: 220, modifiers: [{ price: 20, quantity: 3 }] }, 220],
+    [
+      'al centavo: 3 × ($33.33 + $6.67)',
+      { quantity: 3, unitPrice: 33.33, total: 0, discountAmount: 120, modifiers: [{ price: 6.67 }] },
+      120,
+    ],
+  ])('%s: bruto = lo regalado y deja $0 de venta', (_caso, renglon, bruto) => {
+    expect(lineGross(renglon)).toBeCloseTo(bruto, 2)
+    expect(lineRevenue(renglon)).toBeCloseTo(0, 2)
+  })
+
+  it.each([
+    [
+      'cortesía de la terminal: conserva su total',
+      { quantity: 2, unitPrice: 50, total: 140, discountAmount: 140, modifiers: extra },
+      140,
+      0,
+    ],
+    ['descuento parcial', { quantity: 2, unitPrice: 50, total: 140, discountAmount: 40, modifiers: extra }, 140, 100],
+    [
+      'reserva regalada: el extra ya venía por renglón',
+      { quantity: 3, unitPrice: 100, total: 0, discountAmount: 330, modifiers: [{ price: 30 }] },
+      330,
+      0,
+    ],
+    [
+      'venta vieja regalada, cobrada con el extra una vez',
+      { quantity: 2, unitPrice: 50, total: 0, discountAmount: 120, modifiers: extra },
+      120,
+      0,
+    ],
+    [
+      'delivery: nunca por pieza, tampoco en $0',
+      { quantity: 2, unitPrice: 50, total: 0, discountAmount: 180, originSystem: 'DELIVERY_PLATFORM', modifiers: [{ price: 40 }] },
+      140,
+      -40,
+    ],
+    [
+      // Extra que resta: 2 × $50 − $10 = $90 por renglón. Su descuento de $80 coincide con 2 × ($50 − $10), pero el total no es 0.
+      'el descuento sólo decide si el total quedó en 0',
+      { quantity: 2, unitPrice: 50, total: 90, discountAmount: 80, modifiers: [{ price: -10 }] },
+      90,
+      10,
+    ],
+  ])('sin cambio — %s', (_caso, renglon, bruto, neto) => {
+    expect(lineGross(renglon)).toBe(bruto)
+    expect(lineRevenue(renglon)).toBe(neto)
   })
 })
 
@@ -362,6 +422,20 @@ describe('shift top products — revenue is net of the line discount', () => {
     const shift = await getShiftById('venue-1', 'shift-1')
 
     expect(shift.topProducts.find((p: any) => p.name === 'Hamburguesa').revenue).toBe(140)
+  })
+
+  it('2 flanes con extra regalados dejan $0 y no le quitan venta al otro: $50, no $30 (hz:dffff673:D1)', async () => {
+    const flan = { unitPrice: 50, originSystem: 'AVOQADO', product: { id: 'p-flan', name: 'Flan' } }
+    prismaMock.shift.findFirst.mockResolvedValue(
+      shiftRow([
+        { ...flan, id: 'regalados', quantity: 2, total: 0, discountAmount: 140, modifiers: [{ price: 20, quantity: 1 }] },
+        { ...flan, id: 'vendido', quantity: 1, total: 50, discountAmount: 0, modifiers: [] },
+      ]) as any,
+    )
+
+    const shift = await getShiftById('venue-1', 'shift-1')
+
+    expect(shift.topProducts.find((p: any) => p.name === 'Flan').revenue).toBe(50)
   })
 
   it('el renglón de una reserva cuenta el extra una vez: $300 + $30 = $330 (hz:e1c9f36f:D2)', async () => {

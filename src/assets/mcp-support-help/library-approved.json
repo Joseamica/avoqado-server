@@ -1718,19 +1718,19 @@
       ]
     },
     "dashboard/ventas/ver-pedidos": {
-      "sha256": "4a15c95492ccaf0711806c838de514ccc5500ad9b5b970564489970994adc0c2",
+      "sha256": "ce511f7eded62b401f71b0168f2055ebe2f0d498bd4bf978291f2be14d7b0910",
       "requiredPermissions": [
         "orders:read"
       ]
     },
     "general/facturacion-y-contabilidad": {
-      "sha256": "26cc80073ab85c371c13d28b7590a899f8254293169629ec08d021e78cc23483",
+      "sha256": "fbd9e8440362703f4b6b96eb976bf89691a89d783eaf40d44ee4dee4a73d330d",
       "requiredPermissions": [],
       "featureCode": "CFDI",
       "gateKind": "FEATURE"
     },
     "general/overview": {
-      "sha256": "1cf8e6fcbee7b2ef7125030829c5ca86b24de6e81fcc0285faeda36517cb3e51",
+      "sha256": "c99742065621d8f0e9c7c7b09cbda8d4800e60221711f67a7d9b99f750acf6f8",
       "requiredPermissions": []
     },
     "tpv/asistencia/registrar-entrada-y-salida": {

@@ -132,7 +132,7 @@ import {
   esCuentaDeFolioEnTx,
 } from '../online-ordering/card/guards'
 import { candadoDeLaLlave, rechazarLlaveDePagarDespues } from '../mobile/pagarDespuesLlave'
-import { FICHA_SOLO_SE_ABRE, rechazarSiEsFicha } from './fichas.service'
+import { comensalesParaLaApp, FICHA_SOLO_SE_ABRE, rechazarSiEsFicha } from './fichas.service'
 import { etiquetaDeCuenta } from '../../utils/etiquetaDeCuenta'
 import {
   abonoDeLaCuentaEnTx,
@@ -163,6 +163,7 @@ function flattenOrderModifiers(order: any): any {
 
   return {
     ...order,
+    ...(order.covers === 0 ? { covers: null } : {}), // «Sin comensales» (`comensalesParaLaApp`)
     items:
       order.items?.map((item: any) => ({
         ...item,
@@ -763,7 +764,7 @@ export async function createOrder(venueId: string, input: CreateOrderInput): Pro
       orderNumber: order.orderNumber,
       orderType: order.type,
       tableId: order.tableId,
-      covers: order.covers,
+      covers: comensalesParaLaApp(order.covers),
     })
   }
 
@@ -3275,7 +3276,7 @@ export async function updateGuestInfo(
       orderId: updatedOrder.id,
       orderNumber: updatedOrder.orderNumber,
       tableId: updatedOrder.tableId,
-      covers: updatedOrder.covers,
+      covers: comensalesParaLaApp(updatedOrder.covers),
       customerName: updatedOrder.customerName,
       guestInfoUpdated: true,
     })

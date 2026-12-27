@@ -3541,7 +3541,7 @@ router.get(
  *   get:
  *     tags: [Payments]
  *     summary: Conteos por estado×tipo y sumas (monto, propina) de los pagos que casan con los filtros del listado
- *     description: Mismos filtros que el listado (fechas, cuentas, métodos, orígenes, personal, búsqueda) más los que el dashboard aplicaba en el navegador (subtotalOp/Value/Value2, tipOp…, totalOp…, international=yes|no, cardBrands). Devuelve `groups` (sólo filtros del listado) y `filteredGroups` (con los del navegador).
+ *     description: Mismos filtros que el listado (fechas, cuentas, métodos, orígenes, personal, búsqueda) más subtotalOp/Value/Value2, tipOp…, totalOp…, international=yes|no y cardBrands, que el listado y sus exportes también aceptan (y además `statusTab`). Devuelve `groups` (sin esos) y `filteredGroups` (con ellos).
  *     security: [{ bearerAuth: [] }]
  *     parameters:
  *       - { name: venueId, in: path, required: true, schema: { type: string, format: cuid } }

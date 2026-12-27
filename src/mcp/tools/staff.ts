@@ -435,14 +435,14 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
       remove: z.boolean().optional().describe('true removes the break: that time counts as worked. Do not send start or end with it'),
       reason: z.string().trim().min(3).max(200).describe('Why it is being corrected; kept with the record'),
       confirm: z.boolean().optional().describe('Set true to actually write; without it you get a preview'),
-      revision: z
+      expectedRevision: z
         .string()
         .optional()
         .describe(
-          'The revision shown in the preview, required with confirm:true. If the break changed meanwhile, nothing is written; with anything different from what was previewed (times, remove or reason) you get a new preview',
+          'expectedRevision from the preview, required with confirm:true. If the break changed meanwhile, nothing is written; with anything different from what was previewed (times, remove or reason) you get a new preview',
         ),
     },
-    async ({ venueId, timeEntryId, breakId, start, end, remove, reason, confirm, revision }) => {
+    async ({ venueId, timeEntryId, breakId, start, end, remove, reason, confirm, expectedRevision }) => {
       const where = guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       guard.requirePermission('attendance:manage', venueId)
       requireWriteScopeAlways(scope, 'attendance:manage', 'cambia las horas que se pagan en nómina')
@@ -483,7 +483,7 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
       const pedido = operationHash({ breakId, remove: remove === true, start, end, reason })
       const vista = `${b.updatedAt.toISOString()}|${pedido}`
       // Se escribe contra lo que se confirmó, no contra lo de ahora: el servicio dice si ya estaba hecho o si cambió.
-      const [version, aprobado] = (revision ?? '').split('|')
+      const [version, aprobado] = (expectedRevision ?? '').split('|')
       const visto = new Date(version)
       if (!confirm || aprobado !== pedido || Number.isNaN(+visto)) {
         const nombre = `${b.timeEntry.staff.firstName} ${b.timeEntry.staff.lastName}`.trim()
@@ -493,8 +493,9 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
         return text({
           ok: false,
           requiresConfirmation: true,
-          preview: { persona: nombre, antes, despues, motivo: reason, revision: vista },
-          message: `Vas a ${remove ? 'quitar' : 'corregir'} el descanso de ${nombre}: antes ${antes}; ${remove ? 'ese tiempo contará como trabajado' : `ahora ${despues}`}. Cambia sus horas en la nómina. Confirma con confirm:true y revision:'${vista}'.`,
+          expectedRevision: vista, // arriba: es lo que el catálogo firma para el paso 2
+          preview: { persona: nombre, antes, despues, motivo: reason },
+          message: `Vas a ${remove ? 'quitar' : 'corregir'} el descanso de ${nombre}: antes ${antes}; ${remove ? 'ese tiempo contará como trabajado' : `ahora ${despues}`}. Cambia sus horas en la nómina. Confirma con confirm:true y expectedRevision:'${vista}'.`,
         })
       }
       const { corregirDescanso } = await import('../../services/dashboard/descansoCorregido.service')
@@ -519,17 +520,17 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
       venueId: z.string().describe('Venue of the record (must be in your scope)'),
       timeEntryId: z.string().describe('timeEntryId from venue_attendance'),
       confirm: z.boolean().optional().describe('Set true to actually remove it; without it you get a preview'),
-      revision: z
+      expectedRevision: z
         .enum(['PENDING', 'APPROVED', 'REJECTED'])
         .optional()
-        .describe('The revision shown in the preview, required with confirm:true. If it changed meanwhile, nothing is removed'),
+        .describe('expectedRevision from the preview, required with confirm:true. If it changed meanwhile, nothing is removed'),
     },
-    async ({ venueId, timeEntryId, confirm, revision }) => {
+    async ({ venueId, timeEntryId, confirm, expectedRevision }) => {
       const where = guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       guard.requirePermission('attendance:manage', venueId)
       requireWriteScopeAlways(scope, 'attendance:manage', 'cambia las horas que se pagan en nómina')
 
-      if (!confirm || !revision) {
+      if (!confirm || !expectedRevision) {
         const e = await prisma.timeEntry.findFirst({
           where: { ...where, id: timeEntryId },
           select: {
@@ -550,12 +551,13 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
         return text({
           ok: false,
           requiresConfirmation: true,
-          preview: { persona: nombre, entrada: f(e.clockInTime), salida: f(e.clockOutTime), nota: e.notes, revision: e.validationStatus },
-          message: `Vas a quitar la checada que se agregó a mano a ${nombre} (${f(e.clockInTime)} a ${f(e.clockOutTime)}). ${e.validationStatus === 'REJECTED' ? 'Está rechazada: sus horas ya no cuentan.' : 'Sus horas dejan de contar en la nómina.'} Confirma con confirm:true y revision:'${e.validationStatus}'.`,
+          expectedRevision: e.validationStatus, // arriba: es lo que el catálogo firma para el paso 2
+          preview: { persona: nombre, entrada: f(e.clockInTime), salida: f(e.clockOutTime), nota: e.notes },
+          message: `Vas a quitar la checada que se agregó a mano a ${nombre} (${f(e.clockInTime)} a ${f(e.clockOutTime)}). ${e.validationStatus === 'REJECTED' ? 'Está rechazada: sus horas ya no cuentan.' : 'Sus horas dejan de contar en la nómina.'} Confirma con confirm:true y expectedRevision:'${e.validationStatus}'.`,
         })
       }
       const { quitarChecadaAgregada } = await import('../../services/dashboard/checadaAgregada.service')
-      await quitarChecadaAgregada({ venueId, timeEntryId, actorStaffId: scope.staffId, vista: revision, source: 'customer-mcp' })
+      await quitarChecadaAgregada({ venueId, timeEntryId, actorStaffId: scope.staffId, vista: expectedRevision, source: 'customer-mcp' })
       return text({ ok: true })
     },
   )
