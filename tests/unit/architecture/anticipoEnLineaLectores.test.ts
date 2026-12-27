@@ -283,6 +283,7 @@ const LECTORES: Record<string, Decision> = {
   'services/shared/cashDrawerPosting.ts': 'IGUAL: sólo efectivo del cajón; el anticipo es EXTERNAL_RECORDED',
   'services/shared/cuentaConAbono.ts': 'IGUAL: lo pagado de la cuenta decide si tiene abono',
   'services/shared/desgloseAlFirmar.ts': 'IGUAL: desglose por método del corte; sale como OTHER, como los medios hermanos',
+  'services/shared/devolucionCompleta.ts': 'IGUAL: ¿la venta quedó toda devuelta?; lo cobrado incluye el anticipo',
   'services/shared/efectivoSinCorte.ts': 'IGUAL: sólo efectivo; el anticipo no es del cajón',
   'services/shared/ligaDeClienteEnVenta.ts': 'IGUAL: lo cobrado decide «venta cobrada»',
   'services/shared/loyaltyOnLateCustomer.ts': 'IGUAL: lealtad tardía: el pago de la venta da puntos',
