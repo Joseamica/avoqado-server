@@ -197,12 +197,13 @@ export async function crearUnaVez(
   const changeHash = huellaDe(cambio) // sólo su huella: del `cambio` sale la llave con que se cifra la respuesta
   const tokenDe = (recibo: string) => operationHash([cambio, recibo])
   const id = cuid()
+  const desde = new Date(Date.now() - AVISO_MS) // desde que llegó: esperar el candado no hace viejo al anterior
   const anterior = await runWithoutCancellation(() =>
     prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`mcp-crear:${changeHash}`}, 0))::text`
       for (;;) {
         const ultimo = await tx.mcpConfirmationReceipt.findFirst({
-          where: { changeHash, createdAt: { gte: new Date(Date.now() - AVISO_MS) } },
+          where: { changeHash, createdAt: { gte: desde } },
           orderBy: { createdAt: 'desc' },
         })
         if (!ultimo || ultimo.id === otroIgual) break

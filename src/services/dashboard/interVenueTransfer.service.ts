@@ -12,8 +12,8 @@ import {
 import { Decimal } from '@prisma/client/runtime/library'
 import AppError from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
-import { quedaHecho } from '@/utils/quedaHecho'
-import { withDeadlockRetry, withSerializableRetry } from '@/utils/serializableRetry'
+import { crearYMarcar } from '@/utils/quedaHecho'
+import { withSerializableRetry } from '@/utils/serializableRetry'
 import { utcTs } from '@/utils/sqlDates'
 import { parseDbDateRange, venueStartOfDay, zonaValida } from '@/utils/datetime'
 import logger from '@/config/logger'
@@ -562,31 +562,26 @@ export async function createInterVenueTransfer(contextVenueId: string, input: Cr
   }
 
   const autoApproved = input.mode === InterVenueTransferMode.PUSH
-  const transfer = await withDeadlockRetry(
-    async tx => {
-      const nuevo = await tx.interVenueTransfer.create({
-        data: {
-          organizationId,
-          number: transferNumber(),
-          externalReference: input.externalReference,
-          mode: input.mode,
-          status: autoApproved ? InterVenueTransferStatus.APPROVED : InterVenueTransferStatus.REQUESTED,
-          sourceVenueId: input.sourceVenueId,
-          destinationVenueId: input.destinationVenueId,
-          notes: input.notes,
-          fiscalUuid: input.fiscalUuid,
-          fiscalReference: input.fiscalReference,
-          requestedByStaffId: staffId,
-          approvedByStaffId: autoApproved ? staffId : undefined,
-          approvedAt: autoApproved ? new Date() : undefined,
-          items: { create: renglones },
-        },
-        include: TRANSFER_DETAIL_INCLUDE,
-      })
-      await quedaHecho(tx, 'create_inter_venue_transfer')
-      return nuevo
-    },
-    { etiqueta: 'createInterVenueTransfer' },
+  const transfer = await crearYMarcar('create_inter_venue_transfer', db =>
+    db.interVenueTransfer.create({
+      data: {
+        organizationId,
+        number: transferNumber(),
+        externalReference: input.externalReference,
+        mode: input.mode,
+        status: autoApproved ? InterVenueTransferStatus.APPROVED : InterVenueTransferStatus.REQUESTED,
+        sourceVenueId: input.sourceVenueId,
+        destinationVenueId: input.destinationVenueId,
+        notes: input.notes,
+        fiscalUuid: input.fiscalUuid,
+        fiscalReference: input.fiscalReference,
+        requestedByStaffId: staffId,
+        approvedByStaffId: autoApproved ? staffId : undefined,
+        approvedAt: autoApproved ? new Date() : undefined,
+        items: { create: renglones },
+      },
+      include: TRANSFER_DETAIL_INCLUDE,
+    }),
   )
 
   void logAction({

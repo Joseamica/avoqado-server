@@ -16,7 +16,10 @@ import { registerDiscountTools } from '@/mcp/tools/discounts'
 import { registerInterVenueTransferTools } from '@/mcp/tools/interVenueTransfers'
 import { registerMenuTools } from '@/mcp/tools/menu'
 import { registerReservationTools } from '@/mcp/tools/reservations'
+import { createInterVenueTransfer } from '@/services/dashboard/interVenueTransfer.service'
+import { createModifierGroup } from '@/services/dashboard/menu.dashboard.service'
 import { seedBaseChart } from '@/services/fiscal/chartOfAccounts.service'
+import { registerFixedAsset } from '@/services/fiscal/fixedAsset.service'
 import prisma from '@/utils/prismaClient'
 import { quedaHecho } from '@/utils/quedaHecho'
 import { conectarPorElCatalogo, masTarde } from '@tests/__helpers__/mcp-por-el-catalogo'
@@ -444,6 +447,29 @@ describe('cuándo sí se hace otra vez', () => {
     expect(hechas).toHaveLength(2)
   })
 
+  it('la hora se cuenta desde que llega la petición, no desde que le toca su turno (Codex r5 #3)', async () => {
+    const { hechas, registrar } = deMentira(() => text({ ok: true }))
+    const llamar = await conectar([registrar])
+    const p = pedido()
+    await llamar('create_product', p)
+    const [recibo] = await prisma.mcpConfirmationReceipt.findMany({ where: { orgId }, orderBy: { createdAt: 'desc' }, take: 1 })
+    let repetida!: Promise<unknown>
+    await prisma.$transaction(
+      async tx => {
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`mcp-crear:${recibo.changeHash}`}, 0))::text`
+        await prisma.mcpConfirmationReceipt.update({
+          where: { id: recibo.id },
+          data: { createdAt: new Date(Date.now() - 3_600_000 + 1_000) },
+        })
+        repetida = llamar('create_product', p) // llega a los 59:59 y espera su turno hasta pasada la hora
+        await new Promise(r => setTimeout(r, 2_000))
+      },
+      { timeout: 10_000 },
+    )
+    expect(await repetida).toMatchObject({ ok: false, yaSeHizo: true })
+    expect(hechas).toHaveLength(1)
+  })
+
   it.each([
     ['contestó que no', () => text({ ok: false, error: 'No encontré la categoría' })],
     ['pidió un dato', () => text({ ok: false, needsInput: true, question: '¿Cuánto dura?' })],
@@ -457,6 +483,50 @@ describe('cuándo sí se hace otra vez', () => {
     expect(await llamar('create_product', p)).toEqual({ ok: true })
     expect(hechas).toHaveLength(2)
   })
+})
+
+it('dos personas anotan lo mismo a la vez: quedan las dos notas, no una con dos recibos (Codex r5 #1)', async () => {
+  const { id, firstName } = await prisma.customer.create({ data: { venueId, firstName: unico('Ana'), notes: 'Frecuente' } })
+  const args = { venueId, search: firstName, note: 'Llamé, no contestó' }
+  const otra = await conectar([registerCustomerTools], { staffId: 'otra-persona' })
+  let dos!: Promise<any[]>
+  await prisma.$transaction(
+    async tx => {
+      await tx.$queryRaw`SELECT id FROM "Customer" WHERE id = ${id} FOR UPDATE`
+      dos = Promise.all([asistente('add_customer_note', args), otra('add_customer_note', args)]) // las dos ya leyeron la ficha
+      await new Promise(r => setTimeout(r, 1_000))
+    },
+    { timeout: 10_000 },
+  )
+  expect((await dos).map(r => r.ok)).toEqual([true, true])
+  expect((await prisma.customer.findUniqueOrThrow({ where: { id } })).notes).toBe('Frecuente\nLlamé, no contestó\nLlamé, no contestó')
+})
+
+it('desde el panel no cambia nada: una base lenta (más de 5 s) guarda igual que antes (Codex r5 #2)', async () => {
+  const [de, a, name] = [await insumo(venueId), await insumo(tiendaId), unico('Lento')]
+  let tres!: Promise<unknown>
+  await prisma.$transaction(
+    async tx => {
+      await tx.$executeRaw`LOCK TABLE "ModifierGroup", "FixedAsset", "InterVenueTransfer" IN SHARE MODE`
+      tres = Promise.allSettled([
+        createModifierGroup(venueId, { name }),
+        registerFixedAsset(venueId, { description: name, assetType: 'EQUIPO_COMPUTO', moiCents: 3_000_000, acquisitionDate: '2026-06-15' }),
+        createInterVenueTransfer(
+          venueId,
+          {
+            mode: 'PUSH',
+            sourceVenueId: venueId,
+            destinationVenueId: tiendaId,
+            items: [{ sourceRawMaterialId: de.id, destinationRawMaterialId: a.id, quantity: 5 }],
+          },
+          staffId,
+        ),
+      ]).then(r => r.map(x => (x.status === 'rejected' ? String(x.reason) : 'guardado')))
+      await new Promise(r => setTimeout(r, 6_000))
+    },
+    { timeout: 15_000 },
+  )
+  expect(await tres).toEqual(['guardado', 'guardado', 'guardado'])
 })
 
 describe('lo que quedó a medias lo decide la base', () => {
