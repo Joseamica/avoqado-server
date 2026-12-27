@@ -13,7 +13,7 @@ roles:
   - ADMIN
   - MANAGER
   - VIEWER
-lastVerified: 2026-12-24
+lastVerified: 2026-12-27
 sourceRepo: avoqado-web-dashboard
 popular: true
 relatedArticles:
@@ -36,6 +36,9 @@ keywords:
   - las piezas de un combo no salen en el reporte
   - productos anulados
   - productos cancelados
+  - ventas por producto por forma de pago
+  - varias formas de pago
+  - qué se vendió en efectivo
 ---
 
 ## Antes de empezar
@@ -79,6 +82,15 @@ Los pasos para revisar cada lista están en la guía de **Ver el historial de ve
 Si un extra está ligado a un producto del menú (por ejemplo, las flautas de papa que se eligen dentro de un paquete), esas unidades no cuentan como venta suelta del platillo: salen aparte en la columna **Dentro de paquete**, y **Total** suma las sueltas más las de paquete. Un platillo que sólo se vendió dentro de paquetes también aparece, con 0 sueltas. Las dos columnas salen sólo cuando en el periodo se vendió algún extra ligado, y también van en el CSV.
 
 No suman dinero: el precio va en el producto principal (el paquete). Las unidades sueltas, las ventas y los totales de siempre no cambian. La columna usa la liga actual del extra: si ligas o desligas un extra hoy, también cambian los días pasados.
+
+## «Forma de pago» en Ventas por producto
+
+Para ver qué se vendió con cada forma de pago, abre **Reportes > Ventas por producto**, toca los tres puntos (⋮), elige **Mostrar por > Forma de pago** y toca **Aplicar**. Cada cuenta sale una sola vez: el total es el mismo que con **Ninguno**.
+
+- **Varias formas de pago:** cuentas pagadas con dos o más formas distintas, por ejemplo una parte en efectivo y otra con tarjeta. No se reparten entre los demás renglones. Crédito y débito cuentan como formas distintas.
+- **Sin cobrar:** cuentas abiertas que todavía no tienen ningún cobro. Si ya tienen un abono, salen completas en la forma de pago de ese abono.
+- Un cobro rechazado o en proceso no cuenta como forma de pago.
+- Para saber cuánto dinero entró por cada forma de pago, usa **Reportes > Resumen de ventas**.
 
 ## Cómo leer las métricas
 

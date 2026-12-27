@@ -1432,7 +1432,7 @@
       ]
     },
     "dashboard/reportes/revisar-reportes-ventas": {
-      "sha256": "17589dc46692658f43f27e6022e681821e17f08a3a0bc7594bd296f701b449ec",
+      "sha256": "94dd2783e66223853138f2b7b28dc87f0bf12cac210fdad7d3c89aa60173c11a",
       "requiredPermissions": [
         "reports:read"
       ]
