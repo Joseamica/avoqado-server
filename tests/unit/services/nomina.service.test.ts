@@ -9,7 +9,7 @@
 jest.mock('../../../src/utils/prismaClient', () => ({
   __esModule: true,
   default: {
-    employee: { findMany: jest.fn() },
+    employee: { findMany: jest.fn(), create: jest.fn() },
     venue: { findUnique: jest.fn() },
     fiscalEmisor: { findFirst: jest.fn() },
     payrollRun: { findUnique: jest.fn(), create: jest.fn(), update: jest.fn() },
@@ -22,7 +22,7 @@ jest.mock('../../../src/services/fiscal/accountMapping.service', () => ({ getMap
 jest.mock('../../../src/services/fiscal/chartOfAccounts.service', () => ({ resolveScopeOrNull: jest.fn() }))
 jest.mock('../../../src/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
 
-import { computePayrollLine, computePayrollPreview, runPayroll } from '../../../src/services/fiscal/nomina.service'
+import { computePayrollLine, computePayrollPreview, createEmployee, runPayroll } from '../../../src/services/fiscal/nomina.service'
 import prisma from '../../../src/utils/prismaClient'
 import { postJournalEntry } from '../../../src/services/fiscal/journalEntry.service'
 import { getMappings } from '../../../src/services/fiscal/accountMapping.service'
@@ -86,7 +86,7 @@ describe('computePayrollLine', () => {
 })
 
 const p = prisma as unknown as {
-  employee: { findMany: jest.Mock }
+  employee: { findMany: jest.Mock; create: jest.Mock }
   venue: { findUnique: jest.Mock }
   fiscalEmisor: { findFirst: jest.Mock }
   payrollRun: { findUnique: jest.Mock; create: jest.Mock; update: jest.Mock }
@@ -144,6 +144,22 @@ describe('computePayrollPreview — filtra por periodicidad del empleado', () =>
     expect(p.employee.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: expect.objectContaining({ periodicidadPago: 'MENSUAL' }) }),
     )
+  })
+})
+
+// hz:9bf53679:D2 (Codex r2 #2): a un empleado no se le puede corregir el sueldo; si entra con un neto negativo, frena la nómina de todos.
+describe('createEmployee — un sueldo que deja el neto en negativo', () => {
+  it('no se da de alta y dice qué revisar', async () => {
+    jest.clearAllMocks()
+    mScope.mockResolvedValue({ organizationId: 'org1', rfc: 'EKU9003173C9', venueType: 'AUTO_SERVICE' })
+    await expect(
+      createEmployee(
+        'v1',
+        { nombre: 'Beto', rfcEmpleado: 'XAXX010101001', salarioMensualBrutoCents: 200_00, sbcMensualCents: 10_000_00 },
+        { staffId: 's' },
+      ),
+    ).rejects.toThrow(/Beto.*salario/)
+    expect(p.employee.create).not.toHaveBeenCalled()
   })
 })
 

@@ -212,6 +212,13 @@ async function requireScope(venueId: string) {
   return scope
 }
 
+function exigirNetoNoNegativo(nombre: string, netoCents: number): void {
+  if (netoCents < 0)
+    throw new BadRequestError(
+      `A ${nombre} le sale un neto negativo. Revisa su salario mensual y su salario base de cotización: no se guardó nada.`,
+    )
+}
+
 /** Da de alta un empleado. Scope = patrón (org, rfc). */
 export async function createEmployee(
   venueId: string,
@@ -227,6 +234,11 @@ export async function createEmployee(
   }
   if (input.fechaIngreso && !/^\d{4}-\d{2}-\d{2}$/.test(input.fechaIngreso))
     throw new BadRequestError('La fecha de ingreso debe tener formato AAAA-MM-DD.')
+  // Todavía no se puede corregir a un empleado: uno con neto negativo detendría la nómina de todos (hz:9bf53679:D2).
+  exigirNetoNoNegativo(
+    input.nombre.trim(),
+    computePayrollLine({ ...input, periodicidad: 'MENSUAL', anio: new Date().getFullYear() }).netoCents,
+  )
 
   try {
     const created = await prisma.employee.create({
@@ -572,11 +584,7 @@ export async function runPayroll(
   const preview = await computePayrollPreview(venueId, period, periodicidad, fechaPago)
   if (preview.lines.length === 0) return base // sin empleados activos
   // Un neto negativo descuadra la póliza y dejaría la corrida guardada sin poder postearse: se detiene antes de guardar.
-  const negativo = preview.lines.find(l => l.netoCents < 0)
-  if (negativo)
-    throw new BadRequestError(
-      `A ${negativo.nombre} le sale un neto negativo. Revisa su salario mensual y su salario base de cotización: no se guardó nada.`,
-    )
+  for (const l of preview.lines) exigirNetoNoNegativo(l.nombre, l.netoCents)
   base.totals = preview.totals
   base.isnCents = isnFor(preview.totals.percepcionesCents)
 
