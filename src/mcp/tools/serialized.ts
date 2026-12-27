@@ -619,7 +619,8 @@ export function registerSerializedTools(server: McpServer, scope: McpScope) {
           message:
             `Esto pasará ${serialNumbers.length} SIM(s) a "${toPromoterFullName}". Solo se mueven los que un promotor ya trae ` +
             '(aceptados en la TPV o pendientes de aceptar); los que siguen en bodega o en poder del supervisor se rechazan con ' +
-            'NOT_IN_PROMOTER_STATE (hay que asignarlos por la cadena normal). Ni la venta ni el supervisor se tocan. Confirma con ' +
+            'NOT_IN_PROMOTER_STATE (hay que asignarlos por la cadena normal). Los ya aceptados quedan aceptados a nombre de ' +
+            `"${toPromoterFullName}", sin que los acepte en la TPV. Ni la venta ni el supervisor se tocan. Confirma con ` +
             'el operador; luego vuelve a llamar con confirm:true.',
         })
       }

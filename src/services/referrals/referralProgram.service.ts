@@ -247,6 +247,8 @@ export async function activateReferralProgram(input: ActivateInput): Promise<voi
         tier3ReferralsRequired: input.tier3ReferralsRequired,
         rewardCouponExpiryDays: input.rewardCouponExpiryDays,
         codePrefix: input.codePrefix,
+        welcomeMessageTemplate: input.welcomeMessageTemplate, // sin mandarlo (`undefined`) se queda el guardado
+        tierUpMessageTemplate: input.tierUpMessageTemplate,
       },
     })
 
