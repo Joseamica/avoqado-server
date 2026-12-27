@@ -552,13 +552,20 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'reschedule_reservation',
-    'Move an APPOINTMENT reservation to a new date/time of the same service. Identify it by confirmationCode (e.g. RES-PK6JHD) within a venue you can access. Re-validates availability (pacing, overlap) and notifies the customer (WhatsApp + email). Class reservations are not supported here — use change_reservation_class.',
+    'Move an APPOINTMENT reservation to a new date/time of the same service, and optionally make this one appointment longer or shorter (the price does not change). Identify it by confirmationCode (e.g. RES-PK6JHD) within a venue you can access. Re-validates availability (pacing, overlap) and notifies the customer (WhatsApp + email). Class reservations are not supported here — use change_reservation_class.',
     {
       venueId: z.string().describe('Venue that owns the reservation (must be in your scope)'),
       confirmationCode: z.string().min(1).describe('Reservation confirmation code, e.g. RES-PK6JHD'),
       newStartsAt: z.string().min(1).describe('New start time, ISO 8601 (e.g. 2026-06-15T16:00:00.000Z)'),
+      newDurationMinutes: z
+        .number()
+        .int()
+        .min(1)
+        .max(1440)
+        .optional()
+        .describe('Only if they ask to make it longer or shorter: total minutes of this appointment. Omit to keep its current duration.'),
     },
-    async ({ venueId, confirmationCode, newStartsAt }) => {
+    async ({ venueId, confirmationCode, newStartsAt, newDurationMinutes }) => {
       const where = guard.venueFilter(venueId) // throws if out of scope
       guard.requirePermission('reservations:update', venueId) // write gate (per-venue role) — no low-role rescheduling
       const gate = await planGateMessage(venueId, ...RESERVATIONS_GATE) // PRO tier
@@ -584,6 +591,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
           venueId: reservation.venueId,
           reservationId: reservation.id,
           newStartsAt: parsed,
+          newDurationMin: newDurationMinutes,
           // Ops/MCP path: no hold → the service re-checks pacing inline (excl. self).
           rescheduledBy: scope.staffId,
           writeOrigin: 'MCP',
@@ -593,7 +601,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
           entity: 'Reservation',
           entityId: reservation.id,
           venueId: reservation.venueId,
-          data: { confirmationCode, newStartsAt: parsed.toISOString() },
+          data: { confirmationCode, newStartsAt: parsed.toISOString(), newDurationMinutes },
         })
         return text({ ok: true, reservation: updated })
       } catch (err) {
