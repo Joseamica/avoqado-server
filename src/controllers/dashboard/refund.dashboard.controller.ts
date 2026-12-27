@@ -8,6 +8,7 @@ import { resolveReversedCardRefund } from '@/services/online-ordering/card/refun
 import { reembolsarLigaALaTarjeta } from '../../services/online-ordering/card/refundDeLiga.service'
 import { creditoAlDevolverEnCaja } from '../../services/online-ordering/salida/enEspera'
 import { exigirSoloSaldoFueraDelPos } from '../../services/storeCredit/storeCreditRefund.service'
+import { rechazarSiLaTerminalEstaDevolviendo } from '../../services/storeCredit/terminalRefundMarker'
 import { permisoConcedidoDe } from '../../middlewares/permisoDeReembolso.middleware'
 import prisma from '../../utils/prismaClient'
 import { esCantidadNoNegativaEnCentavos, esCantidadPositivaEnCentavos, vieneAusente } from '../../services/shared/devueltoDeUnCobro'
@@ -67,7 +68,7 @@ export async function issueRefund(req: Request, res: Response, next: NextFunctio
     if (!vieneAusente(devolucionesVistas) && !(Array.isArray(devolucionesVistas) && devolucionesVistas.every(d => typeof d === 'string'))) {
       return res.status(400).json({ success: false, message: 'devolucionesVistas debe ser una lista de ids' })
     }
-    // hz:801a9cf9:D2: las de TODA la cuenta que decía la vista previa, como el POS. Los paneles viejos no la mandan y siguen igual.
+    // hz:801a9cf9:D2: las de TODA la cuenta que había al abrir la ventana (`listRefunds`), como el POS. Los paneles viejos no la mandan y siguen igual.
     if (!vieneAusente(vistasDelFolio) && !(Array.isArray(vistasDelFolio) && vistasDelFolio.every(d => typeof d === 'string'))) {
       return res.status(400).json({ success: false, message: 'devolucionesDelFolioVistas debe ser una lista de ids' })
     }
@@ -89,13 +90,12 @@ export async function issueRefund(req: Request, res: Response, next: NextFunctio
       parts: partes,
       covers: cubiertasDeLaPeticion(covers),
       reglasBajoCandado: async (tx, cobro) => {
-        // Repartida entra una vez por cobro: la cuenta se mira en el primero, antes de escribir ninguno.
-        if (vistasDelFolio && cobro.original.id === (partes?.[0]?.paymentId ?? paymentId))
-          await refundService.exigirDevolucionesVistasEnTx(tx, {
-            venueId,
-            orderId: cobro.original.orderId,
-            devolucionesDelFolioVistas: vistasDelFolio,
-          })
+        // Repartida entra una vez por cobro: la cuenta se mira en el primero, antes de escribir ninguno. Las mismas dos reglas del POS.
+        if (vistasDelFolio && cobro.original.id === (partes?.[0]?.paymentId ?? paymentId)) {
+          const { orderId } = cobro.original
+          await refundService.exigirDevolucionesVistasEnTx(tx, { venueId, orderId, devolucionesDelFolioVistas: vistasDelFolio })
+          await rechazarSiLaTerminalEstaDevolviendo(venueId, { orderId }, tx)
+        }
         // Es la lista de ESTE cobro.
         if (devolucionesVistas && cobro.original.id === paymentId) refundService.devolucionesVistasEnElCobro(cobro, devolucionesVistas)
         await exigirSoloSaldoFueraDelPos(tx, { venueId, reason, pagadoConSaldo: cobro.original.tenderSystemKind === 'GIFT_CARD' })
@@ -193,6 +193,8 @@ export async function resolveCardRefund(req: Request, res: Response, next: NextF
 export async function listRefunds(req: Request, res: Response, next: NextFunction) {
   try {
     const { venueId, paymentId } = req.params
+    // hz:801a9cf9:D2: las de TODA la cuenta. Se leen ANTES que la lista: la que entre en medio puede verse, pero cuenta como no vista.
+    const devolucionesDelFolio = await refundService.devolucionesDelFolioDelCobro(venueId, paymentId)
     // hz:f240839f:D1: `credito`, si es de un pedido en línea pagado en la caja y algo se pagó con un paquete: ¿vuelve solo?
     const [refunds, credito] = await Promise.all([
       refundService.listRefundsForPayment(venueId, paymentId),
@@ -202,7 +204,7 @@ export async function listRefunds(req: Request, res: Response, next: NextFunctio
         return null
       }),
     ])
-    return res.status(200).json({ success: true, data: refunds, ...(credito ? { credito } : {}) })
+    return res.status(200).json({ success: true, data: refunds, devolucionesDelFolio, ...(credito ? { credito } : {}) })
   } catch (error) {
     next(error)
   }

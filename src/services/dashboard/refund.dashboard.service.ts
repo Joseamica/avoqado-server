@@ -478,6 +478,12 @@ export async function devolucionesDeLaCuentaEnTx(tx: Prisma.TransactionClient, v
   return filas.map(f => f.id)
 }
 
+/** hz:801a9cf9:D2: las de la cuenta de este cobro, para que el panel se quede con ellas al abrir «Emitir reembolso» y las mande al confirmar. */
+export async function devolucionesDelFolioDelCobro(venueId: string, paymentId: string): Promise<string[]> {
+  const cobro = await prisma.payment.findFirst({ where: { id: paymentId, venueId }, select: { orderId: true } })
+  return cobro?.orderId ? devolucionesDeLaCuentaEnTx(prisma, venueId, cobro.orderId) : []
+}
+
 /**
  * hz:433063d4:D18: quien confirma en la puerta tiene que haber visto las devoluciones de la cuenta tal como están. Si otro gerente, la TPV o
  * el POS devolvió algo mientras la hoja estaba abierta, se revisa antes de seguir.
