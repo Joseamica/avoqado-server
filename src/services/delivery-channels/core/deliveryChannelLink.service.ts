@@ -855,3 +855,57 @@ export async function reanudarSnoozesVencidos(): Promise<{ reanudados: number; f
 
   return { reanudados, fallidos, noReabiertos }
 }
+
+/**
+ * Repite la pausa en los proveedores donde se acaba sola (Uber: una hora), mientras aquí siga en pausa. Sin esto, un cierre por
+ * festivo volvía a recibir pedidos a la hora con el panel diciendo «Pausado» (hz:8e9e1f77:D2). La llama el job de las pausas.
+ *
+ * Las pausas del POS ya vencidas no se repiten: ésas las reabre `reanudarSnoozesVencidos`. Si una falla, la siguiente vuelta la
+ * repite antes de que se acabe la anterior.
+ */
+export async function renovarPausas(): Promise<{ renovadas: number; fallidas: number }> {
+  let renovadas = 0
+  let fallidas = 0
+  for (let despuesDe: string | undefined; ; ) {
+    const pausados = await prisma.deliveryChannelLink.findMany({
+      where: {
+        status: DeliveryChannelStatus.PAUSED,
+        OR: [{ snoozedUntil: null }, { snoozedUntil: { gt: new Date() } }],
+        ...(despuesDe ? { id: { gt: despuesDe } } : {}),
+      },
+      select: { id: true, provider: true, externalLocationId: true },
+      orderBy: { id: 'asc' },
+      take: PAGINA_DE_PAUSAS,
+    })
+
+    for (const canal of pausados) {
+      if (!hasAdapter(canal.provider)) continue
+      const adapter = adapterFor(canal.provider)
+      if (!adapter.pausaConVencimiento || !adapter.setStoreStatus) continue
+      try {
+        const r = await adapter.setStoreStatus(true, canal.externalLocationId, 'Pausado desde el punto de venta')
+        if (!r.ok) throw new Error(`HTTP ${r.status}`)
+        renovadas++
+      } catch (error) {
+        fallidas++
+        logger.error('🚨 [DeliveryChannel] no se pudo renovar la pausa: si sigue fallando, el proveedor abrirá la tienda solo', {
+          linkId: canal.id,
+          provider: canal.provider,
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
+      // Lo reanudaron mientras se mandaba (aunque la respuesta se haya perdido): la renovación lo pudo volver a cerrar. Se abre.
+      const ahora = await prisma.deliveryChannelLink.findUnique({ where: { id: canal.id }, select: { status: true } })
+      if (ahora?.status === DeliveryChannelStatus.ACTIVE) {
+        await adapter.setStoreStatus(false, canal.externalLocationId).catch((error: unknown) =>
+          logger.error('🚨 [DeliveryChannel] se reanudó durante la renovación y no se pudo abrir: el proveedor lo abre solo en una hora', {
+            linkId: canal.id,
+            error: error instanceof Error ? error.message : String(error),
+          }),
+        )
+      }
+    }
+    if (pausados.length < PAGINA_DE_PAUSAS) return { renovadas, fallidas }
+    despuesDe = pausados[pausados.length - 1].id
+  }
+}

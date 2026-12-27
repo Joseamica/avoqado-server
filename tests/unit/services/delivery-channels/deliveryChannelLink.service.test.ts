@@ -21,6 +21,7 @@ import {
   snoozeChannelLink,
   cancelarSnooze,
   reanudarSnoozesVencidos,
+  renovarPausas,
   SNOOZE_MINUTOS_VALIDOS,
 } from '../../../../src/services/delivery-channels/core/deliveryChannelLink.service'
 import { PLAZO_SIN_VEREDICTO_MS, revisionDeMenuOf } from '../../../../src/services/delivery-channels/core/menuSync.service'
@@ -1304,6 +1305,72 @@ describe('deliveryChannelLink.service', () => {
       expect(prisma.deliveryChannelLink.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({ data: expect.objectContaining({ snoozedUntil: null }) }),
       )
+    })
+  })
+
+  // ============================================================
+  // renovarPausas — la pausa de Uber se acaba sola en una hora (hz:8e9e1f77:D2)
+  // ============================================================
+  describe('renovarPausas', () => {
+    const canales = prisma.deliveryChannelLink.findMany as jest.Mock
+    const estadoAhora = prisma.deliveryChannelLink.findUnique as jest.Mock
+    const canal = (id: string) => ({ id, provider: DeliveryProvider.UBER_EATS, externalLocationId: `tienda-${id}` })
+    const conAdaptador = (a: object) => {
+      ;(hasAdapter as jest.Mock).mockReturnValue(true)
+      ;(adapterFor as jest.Mock).mockReturnValue(a)
+    }
+    beforeEach(() => estadoAhora.mockResolvedValue({ status: DeliveryChannelStatus.PAUSED }))
+    afterEach(() => (hasAdapter as jest.Mock).mockReturnValue(false))
+
+    it('🔴 repite la pausa de los canales que siguen pausados; las del POS ya vencidas no', async () => {
+      const setStoreStatus = jest.fn().mockResolvedValue({ ok: true, status: 200, raw: '' })
+      conAdaptador({ pausaConVencimiento: true, setStoreStatus })
+      canales.mockResolvedValue([canal('a')])
+
+      expect(await renovarPausas()).toEqual({ renovadas: 1, fallidas: 0 })
+
+      expect(setStoreStatus.mock.calls).toEqual([[true, 'tienda-a', expect.any(String)]])
+      expect(canales.mock.calls[0][0].where).toEqual({
+        status: DeliveryChannelStatus.PAUSED,
+        OR: [{ snoozedUntil: null }, { snoozedUntil: { gt: expect.any(Date) } }],
+      })
+    })
+
+    it('un proveedor cuya pausa no se acaba (Rappi) no se vuelve a llamar', async () => {
+      const setStoreStatus = jest.fn()
+      conAdaptador({ setStoreStatus })
+      canales.mockResolvedValue([canal('a')])
+
+      expect(await renovarPausas()).toEqual({ renovadas: 0, fallidas: 0 })
+      expect(setStoreStatus).not.toHaveBeenCalled()
+    })
+
+    it('si una falla, las demás igual se renuevan', async () => {
+      const setStoreStatus = jest
+        .fn()
+        .mockRejectedValueOnce(new Error('timeout'))
+        .mockResolvedValueOnce({ ok: false, status: 503, raw: '' })
+        .mockResolvedValue({ ok: true, status: 200, raw: '' })
+      conAdaptador({ pausaConVencimiento: true, setStoreStatus })
+      canales.mockResolvedValue([canal('a'), canal('b'), canal('c')])
+
+      expect(await renovarPausas()).toEqual({ renovadas: 1, fallidas: 2 })
+    })
+
+    it.each([
+      ['y la renovación llegó', Promise.resolve({ ok: true, status: 200, raw: '' })],
+      ['y se perdió la respuesta', null],
+    ])('🔴 si lo reanudaron mientras se renovaba %s, se vuelve a abrir', async (_caso, respuesta) => {
+      const setStoreStatus = jest.fn((paused: boolean) =>
+        paused && !respuesta ? Promise.reject(new Error('timeout')) : Promise.resolve({ ok: true, status: 200, raw: '' }),
+      )
+      conAdaptador({ pausaConVencimiento: true, setStoreStatus })
+      canales.mockResolvedValue([canal('a')])
+      estadoAhora.mockResolvedValue({ status: DeliveryChannelStatus.ACTIVE })
+
+      await renovarPausas()
+
+      expect(setStoreStatus.mock.calls.map(([paused]) => paused)).toEqual([true, false])
     })
   })
 

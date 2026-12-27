@@ -4,7 +4,7 @@ import { CronJob } from 'cron'
 
 import logger from '../config/logger'
 import { scheduleJob } from '../observability/jobContext'
-import { reanudarSnoozesVencidos } from '../services/delivery-channels/core/deliveryChannelLink.service'
+import { reanudarSnoozesVencidos, renovarPausas } from '../services/delivery-channels/core/deliveryChannelLink.service'
 
 /**
  * Reactiva los canales de reparto cuya pausa temporal ya venció.
@@ -38,6 +38,8 @@ export class DeliverySnoozeResumeJob {
     if (this.job) return
     this.job = scheduleJob('deliverySnoozeResume', this.CRON_PATTERN, async () => {
       await this.runOnce()
+      // La pausa de Uber se acaba sola en una hora: cada 10 min se renueva (cinco oportunidades antes de que abra).
+      if (new Date().getMinutes() % 10 === 0) await this.renovar()
     })
     // 🔴 `scheduleJob` crea el reloj APAGADO: sin esto el job anunciaba «started» y nunca corría (20-ago → 12-nov).
     this.job.start()
@@ -47,6 +49,17 @@ export class DeliverySnoozeResumeJob {
   stop(): void {
     this.job?.stop()
     this.job = null
+  }
+
+  async renovar(): Promise<void> {
+    try {
+      const r = await renovarPausas()
+      if (r.fallidas > 0) logger.warn('⏰ [DeliverySnoozeResume] pausas sin renovar', r)
+    } catch (error) {
+      logger.error('🚨 [DeliverySnoozeResume] no se pudieron renovar las pausas', {
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
   }
 
   async runOnce(): Promise<{ reanudados: number; fallidos: number; noReabiertos: number }> {
