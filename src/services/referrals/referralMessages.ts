@@ -5,8 +5,6 @@
 import { BadRequestError } from '@/errors/AppError'
 import { sustituir, variablesDesconocidas } from '@/services/crm/email/templateVars'
 
-const TOPE = 1000
-
 const MENSAJES = {
   welcomeMessageTemplate: { nombre: 'bienvenida', datos: ['nombre', 'negocio', 'codigo'] },
   tierUpMessageTemplate: { nombre: 'subida de nivel', datos: ['nombre', 'negocio', 'nivel', 'referidos', 'premio', 'cupon', 'dias'] },
@@ -16,7 +14,7 @@ const conLlaves = (datos: readonly string[]) => datos.map(d => `{{${d}}}`).join(
 
 /** Para la descripción de la herramienta del asistente: qué hace el mensaje y qué datos admite. */
 export const comoSeEscribe = (campo: keyof typeof MENSAJES) =>
-  `Texto simple, hasta ${TOPE.toLocaleString('en-US')} letras; vacío = el de siempre. Datos que se rellenan solos: ${conLlaves(MENSAJES[campo].datos)}`
+  `Texto simple; vacío = el de siempre. Datos que se rellenan solos: ${conLlaves(MENSAJES[campo].datos)}`
 
 /** Se rechaza AL GUARDAR: un `{{precio}}` que nadie rellena le llegaría así al cliente. */
 export function validarMensajes(mensajes: Partial<Record<keyof typeof MENSAJES, string | null>>): void {
@@ -24,10 +22,6 @@ export function validarMensajes(mensajes: Partial<Record<keyof typeof MENSAJES, 
     const texto = mensajes[campo]
     if (!texto) continue
     const { nombre, datos } = MENSAJES[campo]
-    // Letras como las ve quien escribe: un emoji o una «é» con su acento aparte cuentan una.
-    if ([...texto.normalize('NFC')].length > TOPE) {
-      throw new BadRequestError(`El mensaje de ${nombre} pasa de ${TOPE.toLocaleString('en-US')} letras.`)
-    }
     const otras = variablesDesconocidas(texto, datos)
     if (otras.length) {
       throw new BadRequestError(

@@ -94,11 +94,8 @@ describe('validarMensajes', () => {
     )
   })
 
-  it('rechaza uno de más de 1,000 letras; acepta vacío (vuelve al de siempre) y sin mandar', () => {
-    expect(() => validarMensajes({ welcomeMessageTemplate: 'a'.repeat(1001) })).toThrow('1,000')
+  it('acepta vacío (vuelve al de siempre), sin mandar y los datos que sí existen', () => {
     expect(() => validarMensajes({ welcomeMessageTemplate: '', tierUpMessageTemplate: undefined })).not.toThrow()
-    expect(() => validarMensajes({ welcomeMessageTemplate: 'a'.repeat(1000), tierUpMessageTemplate: '{{cupon}}' })).not.toThrow()
-    // Letras como las ve quien escribe: un emoji es una, y una «é» pegada con el acento aparte también.
-    expect(() => validarMensajes({ welcomeMessageTemplate: '🎁'.repeat(500) + 'e\u0301'.repeat(500) })).not.toThrow()
+    expect(() => validarMensajes({ welcomeMessageTemplate: '{{codigo}}', tierUpMessageTemplate: '{{ cupon }}' })).not.toThrow()
   })
 })
