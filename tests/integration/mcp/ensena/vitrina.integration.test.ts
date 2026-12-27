@@ -41,7 +41,7 @@ const caso = (o: { code: string }, featured: boolean) => ({
   interno: { 'LaunchCampaign.updatedById': [mundo.m.owner, 'quién lo pidió'] as [unknown, string] },
   conocidos: [mundo.m.owner],
   pedir: { code: o.code, featured },
-  contesta: { ok: true, codigo: o.code, vitrina: featured },
+  contesta: { ok: true, codigo: o.code, giro: 'HOSPITALITY', vitrina: featured },
 })
 const datos = (ocupaHoy: string | null, ocupara: string | null, motivoSiNo: string | null = null) => ({
   giro: 'HOSPITALITY',

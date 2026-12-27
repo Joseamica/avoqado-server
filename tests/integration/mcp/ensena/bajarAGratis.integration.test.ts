@@ -115,12 +115,31 @@ const nombre = () => `${/^plan\b/i.test(premium) ? '' : 'plan '}${premium} de ${
 /** Lo que queda en la base es la elección; el plan termina en Stripe, y por eso se revisa lo que se le mandó. */
 const comun = (keepStaffVenueIds: string[]) => ({
   c: mundo.c,
-  conocidos: [mundo.m.venueId, mundo.m.owner],
+  // Lo que cuesta hoy el plan, sin y con IVA: es de la lista de precios, aquí no se guarda.
+  conocidos: [mundo.m.venueId, mundo.m.owner, 1699, 1970.84],
   interno: { 'Venue.pendingSeatReconciliation': 'la elección que ya se dijo, con la hora en que se hizo' },
   pedir: { venueId: mundo.m.venueId, keepStaffVenueIds },
 })
 const EN_STRIPE = '«mandado»: la suscripción se marca para no renovarse'
 const AL_TERMINAR = '«lo que anunció es lo que pasa», abajo'
+
+/** Al terminar contesta cómo quedó el plan, igual que «Tu plan»: sigue siendo el de hoy, y ya no se renueva. */
+const elPlanDespues = () => {
+  const [price, hasta] = [{ base: 1699, gross: 1970.84, currency: 'MXN' }, FIN.toISOString()]
+  return {
+    ok: true,
+    planState: {
+      ...{ hasPlan: true, state: 'canceling', planTier: 'PREMIUM', planName: premium, interval: 'month', price, currentPeriodEnd: hasta },
+      ...{ cancelAtPeriodEnd: true, trialEndsAt: null, suspendedAt: null, gracePeriodEndsAt: null, paymentMethod: null },
+      ...{ stripeSubscriptionId: SUB, grandfathered: false, retentionOfferEligible: true, pauseOfferEligible: false },
+      ...{ trialModality: null, basicPlan: null, basicOffer: null },
+      origin: {
+        ...{ kind: 'CLASSIC', tier: 'PREMIUM', price, interval: 'month', currentPeriodEnd: hasta, cancelAt: hasta, subscriptionId: SUB },
+        ...{ contractId: null, contractRevision: null, paymentIssue: null, discount: null },
+      },
+    },
+  }
+}
 
 /** Termina el plan de verdad y dice quién quedó con acceso. */
 async function terminar(): Promise<string[]> {
@@ -157,7 +176,7 @@ ensena('downgrade_venue_to_free', 'elige quién se queda', ['venueId', 'keepStaf
       leave: ['bea QA'],
     },
   },
-  contesta: { ok: true, planState: { planTier: 'PREMIUM', cancelAtPeriodEnd: true, currentPeriodEnd: FIN.toISOString() } },
+  contesta: elPlanDespues(),
   mandado: { leer: () => mockCancelar.mock.calls, es: [[SUB, true]] },
 }))
 
@@ -193,7 +212,7 @@ ensena(
           comment: 'Está caro',
         },
       },
-      contesta: { ok: true, planState: { cancelAtPeriodEnd: true } },
+      contesta: elPlanDespues(),
       mandado: { leer: () => mockCancelar.mock.calls, es: [[SUB, true, expect.objectContaining({ comment: 'Está caro' })]] },
     }
   },

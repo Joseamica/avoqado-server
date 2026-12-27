@@ -91,7 +91,7 @@ ensena(
         maxDiscount: null,
       },
     },
-    contesta: { ok: true, discount: { value: 12.5 } },
+    contesta: { ok: true, discount: { name: 'Martes', type: 'PERCENTAGE', value: 12.5 } },
   }),
 )
 
@@ -113,7 +113,7 @@ ensena('create_discount', 'monto', ['venueId', 'name', 'type=fixed_amount', 'val
     },
   ],
   datos: { preview: { name: 'Bienvenida', type: 'FIXED_AMOUNT', value: 50, automatic: true, minPurchase: null, maxDiscount: null } },
-  contesta: { ok: true, discount: { value: 50 } },
+  contesta: { ok: true, discount: { name: 'Bienvenida', type: 'FIXED_AMOUNT', value: 50 } },
 }))
 
 it('una cuenta con paquete: la cortesía quita lo demás, no el paquete', async () => {

@@ -300,7 +300,7 @@ const WRITERS: Record<string, Writer> = {
     class: 'METADATA',
     reason: 'hz:e313e873:D1: only bumps Order.version (UPDATE … SET version = version + 1); its caller already holds the Order lock',
   },
-  'src/services/tpv/order.tpv.service.ts#leerVentaBajoCandado': {
+  'src/services/shared/versionDeLaCuenta.ts#marcarLaCuenta': {
     class: 'METADATA',
     reason:
       'hz:39ee10e9:D9: marks the Order row (UPDATE … SET updatedAt = updatedAt, no value changes) under its own lock, so a payment holding an older snapshot conflicts and rereads who the sale belongs to',

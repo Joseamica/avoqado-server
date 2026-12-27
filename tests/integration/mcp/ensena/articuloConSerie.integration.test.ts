@@ -149,7 +149,7 @@ ensena('mark_serialized_item', 'dañado, con su venta', ['venueId', 'serialNumbe
         heldBy: [promotor],
       },
     },
-    contesta: { ok: true, item: { status: 'DAMAGED' } },
+    contesta: { ok: true, item: { serialNumber: item.serialNumber, status: 'DAMAGED', custodyState: 'ADMIN_HELD' } },
   }
 })
 
@@ -176,7 +176,7 @@ ensena('mark_serialized_item', 'dañado, sin vender', ['venueId', 'serialNumber'
         heldBy: [],
       },
     },
-    contesta: { ok: true, item: { status: 'DAMAGED' } },
+    contesta: { ok: true, item: { serialNumber: item.serialNumber, status: 'DAMAGED', custodyState: 'ADMIN_HELD' } },
   }
 })
 
@@ -362,7 +362,15 @@ async function venta(o: {
         ...o.cambio,
       },
     },
-    contesta: { ok: true, saleStatus: o.estado },
+    contesta: {
+      ok: true,
+      saleStatus: o.estado,
+      message:
+        o.estado === 'COMPLETED'
+          ? `Venta registrada: SIM ${item.serialNumber} vendido por ${vendedor} en ${tienda.name}.`
+          : `Venta RECHAZADA registrada: el SIM ${item.serialNumber} queda como vendido, y la venta de ${vendedor} en ${tienda.name} queda marcada como perdida.`,
+    },
+    llegaDespues: ['SerializedItemCustodyEvent'],
   }
 }
 

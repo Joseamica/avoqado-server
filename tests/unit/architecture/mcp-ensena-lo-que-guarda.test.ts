@@ -3,8 +3,10 @@
  *
  * Una herramienta nueva que pide confirmar, o un dato (u opción) nuevo en una vieja, no entra sin su caso en `tests/integration/mcp/ensena`
  * (`ensena('<herramienta>', '<modalidad>', ['<dato>', '<dato>=<opción>'], …)`), que revisa el mensaje completo contra lo que se guardó.
- * Lo de antes de D9 está en `mcpViejasSinPrueba.json`: sólo se le quita, nunca se le agrega.
+ * `mcpDatosDeAntes.json` es la foto de lo que ya existía sin prueba: no se edita (su huella está aquí abajo), así que no se puede cambiar una
+ * excepción por otra. Lo que se va probando baja `TOPE`.
  */
+import { createHash } from 'crypto'
 import { readdirSync, readFileSync } from 'fs'
 import { join } from 'path'
 import ts from 'typescript'
@@ -13,52 +15,28 @@ import { z } from 'zod'
 jest.mock('@/utils/prismaClient', () => ({ __esModule: true, default: new Proxy({}, { get: () => () => undefined }) }))
 jest.mock('@/config/logger', () => ({ __esModule: true, default: { info: jest.fn(), warn: jest.fn(), error: jest.fn() } }))
 
+import { merchantRoutingConditionsSchema } from '../../../src/schemas/dashboard/merchantRouting.schema'
+import { serviceCourseCatalogSchema } from '../../../src/services/service-courses/serviceCourseContract'
+import { layoutBlocksSchema } from '../../../src/services/shared/receiptLayout/schema'
 import { registerAllTools } from '../../../src/mcp/server'
 import type { McpScope } from '../../../src/mcp/scope'
-import viejas from './mcpViejasSinPrueba.json'
+import { CONFIRMAR, datosDelEsquema, datosDelPedido } from '../../__helpers__/datosDeLaHerramienta'
+import deAntes from './mcpDatosDeAntes.json'
 
-/** Cuántos datos viejos siguen sin prueba. SÓLO BAJA: si te sale rojo por subirlo, falta escribir el caso. */
-const TOPE = 1487 // +1 el 27-dic: la guardia empezó a ver `conditions` de `set_merchant_routing_rule`
+const HUELLA_DE_ANTES = 'cc805cfbfd997408800a9765b12101d4ca6593e2ed86ce19390bec5d6c802f84'
+/** Cuántos datos de antes siguen sin prueba. SÓLO BAJA: si te sale rojo por subirlo, falta escribir el caso. */
+const TOPE = 1652
 
 const CASOS = join(__dirname, '../../integration/mcp/ensena')
-/** Con qué se confirma: no es algo que se guarde ni que se enseñe. */
-const CONFIRMAR = ['confirm', 'confirmationToken', 'previewToken', 'previewDigest']
 type Datos = Record<string, string[]>
-
-/** Los datos que se le pueden pedir, y cada opción de una lista o de un sí/no por separado: con otra opción se guarda otra cosa. */
-function datosDelEsquema(esquema: z.ZodRawShape): string[] {
-  const opciones = (t: z.ZodTypeAny): string[] => {
-    const d = t._def
-    if (d.innerType ?? d.schema) return opciones(d.innerType ?? d.schema)
-    if (t instanceof z.ZodBoolean) return ['true', 'false']
-    if (t instanceof z.ZodEnum) return t.options
-    if (t instanceof z.ZodNativeEnum) return Object.values(t.enum).map(String)
-    if (t instanceof z.ZodUnion && t.options.every((o: z.ZodTypeAny) => o instanceof z.ZodLiteral))
-      return t.options.map((o: any) => `${o.value}`)
-    return []
-  }
-  /**
-   * Los campos de adentro de un objeto o de una lista de objetos: un dato nuevo ahí también se guarda. `*`: contenido abierto (acepta lo que
-   * sea), así que ningún dato nuevo de adentro se ve aquí.
-   */
-  const deAdentro = (t: z.ZodTypeAny): [string, z.ZodRawShape] | null => {
-    const d = t._def
-    if (d.innerType ?? d.schema) return deAdentro(d.innerType ?? d.schema)
-    if (t instanceof z.ZodObject) return ['.', d.unknownKeys === 'passthrough' ? { ...t.shape, '*': z.never() } : t.shape]
-    if (t instanceof z.ZodUnknown || t instanceof z.ZodAny) return ['.', { '*': z.never() }]
-    // Un mapa de valores sueltos (id → número) es UN dato; de cosas con forma propia, contenido abierto.
-    if (t instanceof z.ZodRecord) return deAdentro(t._def.valueType) && ['.', { '*': z.never() }]
-    const dentro = t instanceof z.ZodArray ? deAdentro(t.element) : null
-    return dentro && [`[]${dentro[0]}`, dentro[1]]
-  }
-  const nombrar = (forma: z.ZodRawShape, antes = ''): string[] =>
-    Object.entries(forma).flatMap(([k, t]) => {
-      const dato = `${antes}${k}`
-      const dentro = deAdentro(t)
-      if (dentro) return nombrar(dentro[1], `${dato}${dentro[0]}`)
-      return opciones(t).length ? opciones(t).map(o => `${dato}=${o}`) : [dato]
-    })
-  return nombrar(Object.fromEntries(Object.entries(esquema).filter(([dato]) => !CONFIRMAR.includes(dato))))
+/**
+ * Lo que una herramienta anuncia abierto (`z.unknown()`), con el esquema con que su servicio lo revisa: así un dato nuevo de adentro sí se ve.
+ * Sin esquema quedan dos: los destinos de `preview_catalog_publication` y la foto que `review_pending_courtesy` regresa tal cual la recibió.
+ */
+const FORMA_REAL: Record<string, z.ZodRawShape> = {
+  configure_receipt_layout: { blocks: layoutBlocksSchema },
+  configure_service_courses: { courses: serviceCourseCatalogSchema },
+  set_merchant_routing_rule: { conditions: merchantRoutingConditionsSchema },
 }
 
 /** Qué falta para que cada dato tenga su caso, o esté en la lista de lo viejo. */
@@ -74,16 +52,18 @@ function loQueFalta(herramientas: Datos, casos: Datos, sinPrueba: Datos): string
         continue
       }
       if (!probado && !viejo) falla.push(`${nombre} · ${dato}: escribe su caso en tests/integration/mcp/ensena`)
-      if (probado && viejo) falla.push(`${nombre} · ${dato}: ya tiene caso, quítalo de mcpViejasSinPrueba.json y baja TOPE`)
     }
   }
-  for (const [de, lista] of [['un caso', casos] as const, ['mcpViejasSinPrueba.json', sinPrueba] as const])
-    for (const [nombre, datos] of Object.entries(lista))
-      for (const dato of datos)
-        if (!herramientas[nombre]?.some(d => d === dato || (d.endsWith('*') && dato.startsWith(d.slice(0, -1)))))
-          falla.push(`${nombre} · ${dato}: está en ${de} y la herramienta no lo tiene`)
+  for (const [nombre, datos] of Object.entries(casos))
+    for (const dato of datos)
+      if (!herramientas[nombre]?.some(d => d === dato || (d.endsWith('*') && dato.startsWith(d.slice(0, -1)))))
+        falla.push(`${nombre} · ${dato}: está en un caso y la herramienta no lo tiene`)
   return falla
 }
+const pendientes = (herramientas: Datos, casos: Datos, sinPrueba: Datos) =>
+  Object.entries(herramientas).flatMap(([nombre, datos]) =>
+    datos.filter(d => sinPrueba[nombre]?.includes(d) && !casos[nombre]?.includes(d)).map(d => `${nombre} · ${d}`),
+  )
 
 const herramientas: Datos = {}
 for (const isSuperAdmin of [true, false]) {
@@ -94,7 +74,7 @@ for (const isSuperAdmin of [true, false]) {
   // La que prepara lo que otra confirma (`preview_x` → `confirm_x`) recibe los datos: también cuenta.
   for (const [nombre, esquema] of todas)
     if (CONFIRMAR.some(k => k in esquema) || (nombre.startsWith('preview_') && todas.has(nombre.replace('preview_', 'confirm_'))))
-      herramientas[nombre] = datosDelEsquema(esquema)
+      herramientas[nombre] = datosDelEsquema({ ...esquema, ...FORMA_REAL[nombre] })
 }
 
 /** Lo que declara cada `ensena(…)`, leído del código: si no se puede leer tal cual, no cuenta. */
@@ -122,15 +102,16 @@ for (const archivo of readdirSync(CASOS).filter(f => f.endsWith('.test.ts'))) {
 
 it('cada dato de una herramienta que pide confirmar tiene su caso contra la base', () => {
   expect(Object.keys(herramientas).length).toBeGreaterThan(100)
-  expect(loQueFalta(herramientas, casos, viejas as Datos)).toEqual([])
+  expect(loQueFalta(herramientas, casos, deAntes as Datos)).toEqual([])
 })
 
 it('los casos se leen y ninguno está apagado', () => {
   expect(ilegibles).toEqual([])
 })
 
-it('lo viejo sin prueba sólo baja', () => {
-  expect(Object.values(viejas as Datos).flat().length).toBe(TOPE)
+it('lo de antes sin prueba sólo baja, y su lista no se toca', () => {
+  expect(createHash('sha256').update(JSON.stringify(deAntes)).digest('hex')).toBe(HUELLA_DE_ANTES)
+  expect(pendientes(herramientas, casos, deAntes as Datos).length).toBe(TOPE)
 })
 
 describe('la guardia misma', () => {
@@ -145,32 +126,56 @@ describe('la guardia misma', () => {
   it('cuenta aparte cada opción y cada sí/no', () => {
     expect(deHoy.x).toEqual(['venueId', 'accion=poner', 'accion=quitar', 'avisar=true', 'avisar=false'])
   })
-  it('cuenta también los datos de adentro de una lista', () => {
-    const renglon = z.object({ id: z.string(), tipo: z.enum(['a', 'b']).optional() })
-    expect(datosDelEsquema({ renglones: z.array(renglon).min(1), nota: z.string() })).toEqual([
-      'renglones[].id',
-      'renglones[].tipo=a',
-      'renglones[].tipo=b',
-      'nota',
-    ])
-  })
-  it('contenido abierto: en una nueva hay que escribir su forma; en una vieja, lo que se pruebe de adentro cuenta', () => {
-    const abierta = {
-      x: datosDelEsquema({
-        destinos: z.array(z.record(z.string(), z.unknown())),
-        nota: z.unknown().optional(),
-        cuantos: z.record(z.string(), z.number()),
-      }),
+  it('cuenta también lo de adentro de listas, mapas y uniones, y el pedido lo llama igual', () => {
+    const comun = { id: z.string(), tipo: z.enum(['a', 'b']).optional() }
+    const formas = {
+      renglones: z.array(z.object(comun)).min(1),
+      ids: z.array(z.string()),
+      roles: z.array(z.enum(['X', 'Y'])),
+      ultimas: z.record(z.string(), z.string().nullable()),
+      porTienda: z.record(z.string(), z.object({ precio: z.number() })),
+      oferta: z.union([z.object({ precio: z.number() }).strict(), z.object({ version: z.literal(2), planes: z.array(z.object(comun)) })]),
+      monto: z.union([z.number(), z.string()]),
+      nivel: z.union([z.literal(1), z.literal(2)]),
     }
-    expect(abierta.x).toEqual(['destinos[].*', 'nota.*', 'cuantos'])
-    const caso = { x: ['destinos[].decisiones[].campo', 'cuantos'] }
+    expect(datosDelEsquema(formas)).toEqual([
+      ...['renglones[].id', 'renglones[].tipo=a', 'renglones[].tipo=b', 'ids', 'roles[]=X', 'roles[]=Y', 'ultimas', 'porTienda{}.precio'],
+      ...['oferta.precio', 'oferta.version=2', 'oferta.planes[].id', 'oferta.planes[].tipo=a', 'oferta.planes[].tipo=b'],
+      ...['monto', 'nivel=1', 'nivel=2'],
+    ])
+    const pedido = {
+      renglones: [{ id: 'r1' }, { id: 'r2', tipo: 'b' }],
+      ids: ['x', 'y'],
+      roles: ['Y'],
+      ultimas: { cmy1: 'p1', cmy2: null },
+      porTienda: { cmy3: { precio: 5 } },
+      oferta: { version: 2, planes: [{ id: 'PRO', tipo: 'a' }] },
+      monto: '5',
+      nivel: 2,
+      confirm: true,
+    }
+    const trae = datosDelPedido(formas, pedido)
+    expect(trae).toEqual([
+      ...['renglones[].id', 'renglones[].tipo=b', 'ids', 'roles[]=Y', 'ultimas', 'porTienda{}.precio'],
+      ...['oferta.version=2', 'oferta.planes[].id', 'oferta.planes[].tipo=a', 'monto', 'nivel=2'],
+    ])
+    expect(datosDelEsquema(formas)).toEqual(expect.arrayContaining(trae))
+  })
+  it('lo que no sabe leer truena: no pasa callado', () => {
+    expect(() => datosDelEsquema({ raro: z.tuple([z.string(), z.number()]) })).toThrow('no sé leer ZodTuple')
+  })
+  it('contenido abierto: en una nueva hay que escribir su forma; en una de antes, lo que se pruebe de adentro cuenta', () => {
+    const abierta = { x: datosDelEsquema({ destinos: z.array(z.record(z.string(), z.unknown())), nota: z.unknown().optional() }) }
+    expect(abierta.x).toEqual(['destinos[]{}.*', 'nota.*'])
+    const caso = { x: ['destinos[]{}.campo'] }
     expect(loQueFalta(abierta, caso, {})).toEqual([
-      'x · destinos[].*: escribe su forma con z.object; así, lo que se le agregue adentro no se ve',
+      'x · destinos[]{}.*: escribe su forma con z.object; así, lo que se le agregue adentro no se ve',
       'x · nota.*: escribe su forma con z.object; así, lo que se le agregue adentro no se ve',
     ])
-    expect(loQueFalta(abierta, caso, { x: ['destinos[].*', 'nota.*'] })).toEqual([])
-    const conMas = z.object({ id: z.string() }).passthrough()
-    expect(datosDelEsquema({ destino: conMas })).toEqual(['destino.id', 'destino.*'])
+    expect(loQueFalta(abierta, caso, { x: ['destinos[]{}.*', 'nota.*'] })).toEqual([])
+    const conMas = { destino: z.object({ id: z.string() }).passthrough() }
+    expect(datosDelEsquema(conMas)).toEqual(['destino.id', 'destino.*'])
+    expect(datosDelPedido(conMas, { destino: { id: 'a', otro: 1 } })).toEqual(['destino.id', 'destino.otro'])
   })
   it('una herramienta nueva sin caso no pasa, aunque no pida ningún dato', () => {
     expect(loQueFalta(deHoy, {}, {})).toHaveLength(6)
@@ -181,7 +186,10 @@ describe('la guardia misma', () => {
     expect(loQueFalta(deHoy, probada, {})).toEqual(['x · accion=quitar: escribe su caso en tests/integration/mcp/ensena'])
     expect(loQueFalta(deHoy, probada, { x: ['accion=quitar'] })).toEqual([])
   })
-  it('lo que ya tiene caso, o ya no existe, sale de la lista', () => {
-    expect(loQueFalta(deHoy, deHoy, { x: ['venueId'], y: ['venueId'] })).toHaveLength(2)
+  it('lo que ya tiene caso deja de estar pendiente; un caso de algo que ya no existe se quita', () => {
+    const lista = { x: ['venueId', 'avisar=true'], yaNoExiste: ['venueId'] }
+    expect(pendientes(deHoy, {}, lista)).toEqual(['x · venueId', 'x · avisar=true'])
+    expect(pendientes(deHoy, { x: ['venueId'] }, lista)).toEqual(['x · avisar=true'])
+    expect(loQueFalta(deHoy, { ...deHoy, z: ['nada'] }, {})).toEqual(['z · nada: está en un caso y la herramienta no lo tiene'])
   })
 })

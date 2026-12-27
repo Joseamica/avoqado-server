@@ -3,6 +3,7 @@ import prisma from '@/utils/prismaClient'
 import { registerPaymentTools } from '@/mcp/tools/payments'
 import { type Caso, comprobarQueSeDetiene, type Efecto, ensena } from '../../../__helpers__/ensenaLoQueGuarda'
 import { type McpScope, resolveScope } from '@/mcp/scope'
+import type { Cambio } from '../../../__helpers__/loQueCambio'
 import { buildCreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrder'
 import { conectarPorElCatalogo } from '../../../__helpers__/mcp-por-el-catalogo'
 import { categoria, orden } from '../../commission/_mundoComisiones'
@@ -167,7 +168,7 @@ ensena(
       datos: vista({ orderId: id, orderNumber: folio, customer: 'Ana Prueba', requestedCustomer: 'Beto Prueba' }),
       contesta: {
         ok: true,
-        payment: { amount: 100, orderId: id },
+        payment: { amount: 100, tip: 0, method: 'CASH', status: 'COMPLETED', orderId: id },
         account: { orderNumber: folio, paid: true, remaining: 0 },
         message: `Pago registrado. La cuenta ${folio} de Ana Prueba quedó pagada.`,
       },
@@ -203,6 +204,8 @@ ensena(
       datos: vista({ orderId: id, orderNumber: folio, customer: 'Beto Prueba' }),
       contesta: {
         ok: true,
+        payment: { amount: 100, tip: 0, method: 'CASH', status: 'COMPLETED', orderId: id },
+        account: { orderNumber: folio, paid: true, remaining: 0 },
         message: `Pago registrado. La cuenta ${folio} de Beto Prueba quedó pagada. Las existencias ya se descontaron.`,
       },
     }
@@ -270,7 +273,7 @@ ensena(
       }),
       contesta: {
         ok: true,
-        payment: { amount: 100, tip: 10 },
+        payment: { amount: 100, tip: 10, method: 'BANK_TRANSFER', status: 'COMPLETED', orderId: id },
         account: { orderNumber: folio, paid: false, remaining: 200 },
         message: `Pago registrado. La cuenta ${folio} todavía debe $200.00.`,
       },
@@ -324,11 +327,23 @@ ensena(
         customer: 'Beto Prueba',
         servedBy: 'bea QA',
       }),
-      contesta: { ok: true },
+      contesta: contestaAparte(100, 'OTHER', ' de Beto Prueba'),
     }
   },
 )
 
+/** Una venta aparte nace con su folio: se contesta el que se guardó. */
+function contestaAparte(amount: number, method: string, deQuien = '') {
+  return (guardado: Cambio[]) => {
+    const { orderNumber } = guardado.find(x => x.tabla === 'Order')!.fila
+    return {
+      ok: true,
+      payment: { amount, tip: 0, method, status: 'COMPLETED' },
+      account: { orderNumber, paid: true, remaining: 0 },
+      message: `Pago registrado. La venta ${orderNumber}${deQuien} quedó pagada.`,
+    }
+  }
+}
 /** Una venta aparte sin cliente: cambia cómo se pagó y de dónde vino. */
 const aparte = (method: string, frase: string, METHOD: string, source: string) => ({
   c: mundo.c,
@@ -361,7 +376,7 @@ const aparte = (method: string, frase: string, METHOD: string, source: string) =
     orderNumber: null,
     servedBy: 'owner QA',
   }),
-  contesta: { ok: true },
+  contesta: contestaAparte(80, METHOD),
 })
 ensena(
   'record_manual_payment',
@@ -485,6 +500,7 @@ ensena(
       datos: vista({ amount: 1000, orderId: f.id, orderNumber: f.folio, customer: 'Ana Prueba' }),
       contesta: {
         ok: true,
+        payment: { amount: 1000, tip: 0, method: 'CASH', status: 'COMPLETED' },
         account: { orderNumber: f.folio, paid: true, remaining: 0 },
         message: `Pago registrado. La cuenta ${f.folio} de Ana Prueba quedó pagada. Se entregó el paquete «10 clases». En unos segundos, su pedido en línea pasa a «entregado». Se cumplió la recomendación de Carla Prueba.`,
       },
@@ -786,6 +802,8 @@ ensena(
       datos: vista({ amount: 300, orderId: id, orderNumber: folio, customer: 'Ana Prueba' }),
       contesta: {
         ok: true,
+        payment: { amount: 300, tip: 0, method: 'CASH', status: 'COMPLETED' },
+        account: { orderNumber: folio, paid: true, remaining: 0 },
         message: `Pago registrado. La cuenta ${folio} de Ana Prueba quedó pagada. Ganó 605 puntos y 1 sello. Las existencias ya se descontaron.`,
       },
     }
@@ -885,6 +903,8 @@ ensena(
       datos: vista({ orderId: f.id, orderNumber: f.folio, customer: 'Ana Prueba' }),
       contesta: {
         ok: true,
+        payment: { amount: 100, tip: 0, method: 'CASH', status: 'COMPLETED' },
+        account: { orderNumber: f.folio, paid: true, remaining: 0 },
         message: `Pago registrado. La cuenta ${f.folio} de Ana Prueba quedó pagada. Su pedido en línea está «entregado».`,
       },
     }
