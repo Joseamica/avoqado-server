@@ -35,6 +35,8 @@ const envSchema = z.object({
   // AUTHENTICATION (REQUIRED)
   // ─────────────────────────────────────────────────────────────────────────
   ACCESS_TOKEN_SECRET: z.string().min(16, 'ACCESS_TOKEN_SECRET must be at least 16 characters'),
+  // Sólo mientras dura un cambio de `ACCESS_TOKEN_SECRET`: con ella se LEE lo que ya salió firmado (`utils/llavesParaLeer.ts`); no da acceso.
+  ACCESS_TOKEN_SECRET_ANTERIOR: z.string().min(16, 'ACCESS_TOKEN_SECRET_ANTERIOR must be at least 16 characters').optional(),
   REFRESH_TOKEN_SECRET: z.string().optional(),
   SESSION_SECRET: z.string().min(16, 'SESSION_SECRET must be at least 16 characters'),
   COOKIE_SECRET: z.string().min(16, 'COOKIE_SECRET must be at least 16 characters'),
@@ -428,6 +430,8 @@ const envSchema = z.object({
   /** Override base URL (defaults to facturapi prod in the SDK). Rarely needed. */
   FACTURAPI_BASE_URL: z.string().url().optional(),
   /** 32-byte hex key used to encrypt per-emisor facturapi live keys at rest (FiscalEmisor.providerKeyEnc). */
+  /** Cifra las credenciales de los comercios (`merchantAccount.service.ts`). Aquí sólo para que la revisión diga si está puesta. */
+  MERCHANT_CREDENTIALS_ENCRYPTION_KEY: z.string().optional(),
   FISCAL_PROVIDER_KEY: z.string().length(64, 'FISCAL_PROVIDER_KEY must be a 32-byte hex string (64 chars)').optional(),
 
   // ─────────────────────────────────────────────────────────────────────────

@@ -6,6 +6,7 @@ import logger from '@/config/logger'
 import { BadRequestError, NotFoundError } from '@/errors/AppError'
 import { renglonesDeLaFoto, type RenglonVendido } from '@/services/credits/saldosDeLaCompra'
 import { grantPackInTx } from '@/services/mobile/creditPack.mobile.service'
+import { esFirmaNuestra } from '@/utils/llavesParaLeer'
 import type { TxConReintento } from '@/utils/serializableRetry'
 
 /**
@@ -128,8 +129,8 @@ const FOTO_LABEL = 'avoqado-credit-pack-sale-v1'
 /** Cubre una caja varios días sin red. Vencida, se entrega el paquete vigente, como antes de la foto. */
 const FOTO_VIGENCIA_MS = 7 * 24 * 60 * 60 * 1000
 
-function firmaDeLaFoto(cuerpo: string): string {
-  const llave = crypto.createHmac('sha256', ACCESS_TOKEN_SECRET).update(FOTO_LABEL).digest()
+function firmaDeLaFoto(cuerpo: string, secreto = ACCESS_TOKEN_SECRET): string {
+  const llave = crypto.createHmac('sha256', secreto).update(FOTO_LABEL).digest()
   return crypto.createHmac('sha256', llave).update(cuerpo).digest('base64url')
 }
 
@@ -151,9 +152,7 @@ export function leerFotoDelPaquete(token: unknown): CreditPackSnapshot | null {
   const punto = token.indexOf('.')
   if (punto <= 0) return null
   const cuerpo = token.slice(0, punto)
-  const dada = Buffer.from(token.slice(punto + 1))
-  const esperada = Buffer.from(firmaDeLaFoto(cuerpo))
-  if (dada.length !== esperada.length || !crypto.timingSafeEqual(dada, esperada)) return null
+  if (!esFirmaNuestra(token.slice(punto + 1), secreto => firmaDeLaFoto(cuerpo, secreto))) return null
   try {
     const leido = JSON.parse(Buffer.from(cuerpo, 'base64url').toString())
     if (leido?.p !== 'credit-pack-sale' || typeof leido.exp !== 'number' || leido.exp <= Date.now()) return null
