@@ -274,10 +274,14 @@ describe('hz:4c6cc82a:D1 — la cuenta de un SUPERADMIN sólo cambia de correo s
   it('🔴 sin su pedido guardado el enlace no cambia nada; con él, cambia', async () => {
     const { yo, limpiar } = await superadmin('sad1')
     const nuevo = `sad1-nuevo-${sufijo}@test.mx`
+    // `logAction` está simulado: es como si la bitácora no se hubiera podido escribir. No se manda un enlace que no va a servir.
+    await expect(solicitarCambioDeCorreo(yo.id, nuevo)).rejects.toMatchObject({ statusCode: 503 })
+    expect(enviar).not.toHaveBeenCalled()
+
+    jest.mocked(logAction).mockImplementationOnce(async () => void (await pedido(yo.id, nuevo)))
     await solicitarCambioDeCorreo(yo.id, nuevo)
     const token = tokenDelCorreo()
-
-    // `logAction` está simulado: todavía no hay renglón.
+    await prisma.activityLog.deleteMany({ where: { staffId: yo.id } })
     await expect(confirmarCambioDeCorreo(token)).rejects.toMatchObject({ statusCode: 400, code: 'EMAIL_CHANGE_LINK_STALE' })
     await pedido(yo.id, `otro-${sufijo}@test.mx`)
     await expect(confirmarCambioDeCorreo(token)).rejects.toMatchObject({ statusCode: 400 })

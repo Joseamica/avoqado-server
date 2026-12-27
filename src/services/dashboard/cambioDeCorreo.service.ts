@@ -108,6 +108,11 @@ export async function solicitarCambioDeCorreo(staffId: string, correoPedido: str
     data: { correoAnterior: staff.email, correoNuevo, via: 'enlace-al-correo-nuevo' },
   })
 
+  // `logAction` nunca lanza: si no se pudo guardar, el enlace nacería muerto. Mejor no mandarlo.
+  if ((await esPersonaSuperadmin(staff.id)) && !(await quedoPedido(staff.id, correoNuevo))) {
+    throw new ServiceUnavailableError('No pudimos enviar el correo de confirmación. Intenta de nuevo en unos minutos.')
+  }
+
   const enviado = await emailService.sendEmail({
     to: correoNuevo,
     subject: 'Confirma tu nuevo correo en Avoqado',

@@ -88,6 +88,7 @@ export function avisarEntradaRechazada(staffId: string, req?: Request, pidio = '
   if (ahora - (ultimoAviso.get(staffId) ?? -Infinity) < UN_AVISO_CADA_MS) return
   ultimoAviso.set(staffId, ahora)
   const aviso = {
+    idempotencyKey: `superadmin-rechazada-${staffId}-${ahora}`,
     subject: 'Rechacé una entrada con tu cuenta de SUPERADMIN',
     lines: [
       `Alguien usó la cuenta de SUPERADMIN ${staffId} con una entrada que el SERVIDOR no tiene guardada. No se le abrió.`,

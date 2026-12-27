@@ -148,6 +148,8 @@ describe('el aviso', () => {
     expect(mockSendOpsAlert).toHaveBeenCalledTimes(2)
     await jest.advanceTimersByTimeAsync(5 * 60_000)
     expect(mockSendOpsAlert).toHaveBeenCalledTimes(3)
+    // la misma llave: si el primero sí salió y sólo tardó en contestar, el proveedor no manda otro
+    expect(mockSendOpsAlert.mock.calls[0][0].idempotencyKey).toBeTruthy()
     expect(mockSendOpsAlert.mock.calls[2]).toEqual(mockSendOpsAlert.mock.calls[0])
     await jest.advanceTimersByTimeAsync(60 * 60_000)
     expect(mockSendOpsAlert).toHaveBeenCalledTimes(3)

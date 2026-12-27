@@ -100,6 +100,7 @@ export const requestLoggerMiddleware = (req: Request, res: Response, next: NextF
   }
   const reloj = Number(req.headers['x-device-time']) // repetido llega como «a, b»: NaN
   const relojDelAparato = Number.isFinite(reloj) && reloj > 0 ? reloj : undefined
+  const userAgent = req.headers['user-agent']?.slice(0, 200) // lo escribe el cliente: con tope
   const ip = ipDelCliente(req) // detrás de Cloudflare `req.ip` es el borde, no la persona
   runWithContext(
     {
@@ -110,7 +111,7 @@ export const requestLoggerMiddleware = (req: Request, res: Response, next: NextF
       llegadaAt: Date.now(),
       relojDelAparato,
       ip,
-      userAgent: req.headers['user-agent'],
+      userAgent,
     },
     () => {
       const start = process.hrtime()
@@ -133,7 +134,7 @@ export const requestLoggerMiddleware = (req: Request, res: Response, next: NextF
           method,
           url,
           ip,
-          userAgent: req.headers['user-agent'],
+          userAgent,
         })
       }
 
@@ -203,7 +204,7 @@ export const requestLoggerMiddleware = (req: Request, res: Response, next: NextF
             url,
             durationMs: parseFloat(duration),
             ip,
-            userAgent: req.headers['user-agent'],
+            userAgent,
           })
         }
       })
