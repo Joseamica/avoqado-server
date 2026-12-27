@@ -18,7 +18,7 @@ import logger from '../../config/logger'
 import { ActionType, Order, OrderStatus, PaymentType, Prisma } from '@prisma/client'
 import type { ValesSoltados } from '@/services/mobile/areaTicketV7.mobile.service'
 import { logAction } from './activity-log.service'
-import { palabrasDeBusqueda } from './listSummary.shared'
+import { amountWhere, palabrasDeBusqueda, type AmountFilter } from './listSummary.shared'
 import { FUERA_LA_CUENTA_UNIDA } from '../shared/cuentaUnida'
 import { applySalePosting, createSalePostingInTx } from '../inventory/inventoryPosting.service'
 import { alQuedarPagadaEnTx } from '../creditPacks/entregaDelFolio'
@@ -73,6 +73,7 @@ function flattenOrderModifiers(order: any): any {
 
   return {
     ...order,
+    ...(order.covers === 0 ? { covers: null } : {}), // «Sin comensales» (`comensalesParaLaApp`)
     items:
       order.items?.map((item: any) => ({
         ...item,
@@ -132,6 +133,9 @@ export interface OrderFilters {
   endDate?: string
   /** «Con productos anulados» (hz:e9a77248:A): sólo las cuentas con al menos una acción VOID. Espejado en `ordersSqlScope`. */
   withVoids?: boolean
+  /** Importe y propina (hz:0dc01bdd:D7). El resumen NO los recibe aquí sino aparte, en `OrderClientFilters`: sus `groups` van sin ellos. */
+  total?: AmountFilter
+  tip?: AmountFilter
 }
 
 export interface OrderListOptions {
@@ -284,6 +288,8 @@ export function buildOrdersWhereClause(venueId: string, filters?: OrderFilters):
   }
   if (filters.tableIds && filters.tableIds.length > 0) whereClause.tableId = { in: filters.tableIds }
   if (filters.staffIds && filters.staffIds.length > 0) whereClause.servedById = { in: filters.staffIds }
+  if (filters.total) whereClause.total = amountWhere(filters.total)
+  if (filters.tip) whereClause.tipAmount = amountWhere(filters.tip)
   if (filters.startDate || filters.endDate) {
     whereClause.createdAt = {}
     if (filters.startDate) whereClause.createdAt.gte = new Date(filters.startDate)
@@ -295,7 +301,8 @@ export function buildOrdersWhereClause(venueId: string, filters?: OrderFilters):
     const palabras = palabrasDeBusqueda(searchTerm)
     whereClause.OR = [
       { orderNumber: { contains: searchTerm, mode: 'insensitive' } },
-      ...(isNaN(searchNumber) ? [] : [{ total: { gte: searchNumber, lt: searchNumber + 1 } }]),
+      // `Decimal`, como en `amountWhere`: con el número suelto, buscar «9.71» no encontraba la venta de $9.71.
+      ...(isNaN(searchNumber) ? [] : [{ total: { gte: new Prisma.Decimal(searchNumber), lt: new Prisma.Decimal(searchNumber).plus(1) } }]),
       ...porCliente({
         OR: [
           { firstName: { contains: searchTerm, mode: 'insensitive' } },
@@ -336,6 +343,7 @@ export async function fetchOrdersForExport(venueId: string, filters: OrderFilter
       createdBy: { select: { firstName: true, lastName: true } },
       servedBy: { select: { firstName: true, lastName: true } },
       table: { select: { number: true } },
+      venue: { select: { type: true } },
       _count: { select: { items: true } },
       ...CLIENTA_DEL_EXPORTE,
     },
@@ -363,6 +371,7 @@ export async function fetchOrdersExportPage(
       createdBy: { select: { firstName: true, lastName: true } },
       servedBy: { select: { firstName: true, lastName: true } },
       table: { select: { number: true } },
+      venue: { select: { type: true } },
       _count: { select: { items: true } },
       ...CLIENTA_DEL_EXPORTE,
     },

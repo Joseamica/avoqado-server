@@ -1,7 +1,7 @@
 // services/dashboard/payment.dashboard.service.ts
 
 import { COBROS_DE_VENTA } from '../shared/ticketTotals'
-import { Prisma, TransactionStatus, PaymentMethod, CardBrand, CardEntryMode } from '@prisma/client'
+import { Prisma, TransactionStatus, PaymentMethod, PaymentSource, CardBrand, CardEntryMode } from '@prisma/client'
 import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import { MOTIVO_EXCLUSION_DEL_PROTOCOLO, bloquearConSuOriginal, cobrosDelProtocolo } from '../shared/cobroDelProtocolo'
 import { exchangeProtectedPayments, paymentProtectedByExchange } from '../exchanges/exchangeMarks'
@@ -15,14 +15,27 @@ import { sePuedeQuitarElCliente } from '../shared/ligaDeClienteEnVenta'
 import { devueltoParaElDetalle, listRefundsForPayment } from './refund.dashboard.service'
 import {
   MINDFORM_NEW_VENUE_ID,
+  forEachLegacyPaymentPage,
   getLegacyPayments,
   shouldIncludeLegacyPayments,
   filterLegacyRowsByMethodSource,
+  type LegacyPayment,
 } from '../legacy/qrPayments.legacy.service'
 import logger from '../../config/logger'
+import { utcTs } from '../../utils/sqlDates'
 import { getContext } from '@/observability/executionContext'
+import { andAll } from './listSummary.shared'
+import {
+  hasClientFilters,
+  paymentRowPassesClientFilters,
+  paymentsClientSqlScope,
+  paymentsSqlScope,
+  type PaymentClientFilters,
+} from './paymentSummary.dashboard.service'
+import type { WhereKeyset } from '../exports/exportadores/comun'
 
-export interface PaymentFilters {
+/** Los de `PaymentClientFilters` (importe, internacional, marca, pestaña) los aplican la lista y sus exportes en SQL: `llavesEnSql`. */
+export interface PaymentFilters extends PaymentClientFilters {
   // Multi-select filter arrays (preferred)
   merchantAccountIds?: string[]
   methods?: string[]
@@ -196,6 +209,39 @@ function conMedioDeSistema<T extends { tenderType?: { systemKind: string | null 
   return { ...resto, tenderSystemKind: tenderType?.systemKind ?? null }
 }
 
+// ─── Importe, internacional, marca y pestaña en la lista y sus exportes (hz:fe08a09c:D1) ──
+// Prisma no sabe escribir `amount + tipAmount` ni la regla del JSON. Con alguno de esos filtros, el SQL de las tarjetas dice CUÁLES
+// son (sólo las llaves de una página, y el total) y las filas se releen por id con el `findMany` de siempre. Sin ellos no se usa.
+
+/** El WHERE de la lista completo, en SQL. `corte` y `keyset`: los del exporte en segundo plano. */
+function dondeEnSql(venueId: string, filters: PaymentFilters | undefined, corte?: Date, keyset?: WhereKeyset): Prisma.Sql {
+  const partes = [paymentsSqlScope(venueId, filters), paymentsClientSqlScope(filters)]
+  if (corte) partes.push(Prisma.sql`p."createdAt" <= ${utcTs(corte)}`)
+  if (keyset?.OR) {
+    const { createdAt, id } = keyset.OR[1]
+    partes.push(Prisma.sql`(p."createdAt", p."id") < (${utcTs(createdAt)}, ${id.lt})`)
+  }
+  return andAll(partes)
+}
+
+type Llave = { id: string; createdAt: Date }
+const llavesEnSql = (donde: Prisma.Sql, limit: number, offset = 0, db: Prisma.TransactionClient = prisma): Promise<Llave[]> =>
+  db.$queryRaw<Llave[]>`
+    SELECT p."id", p."createdAt" FROM "Payment" p WHERE ${donde}
+    ORDER BY p."createdAt" DESC, p."id" DESC LIMIT ${limit} OFFSET ${offset}`
+
+async function contarEnSql(donde: Prisma.Sql): Promise<number> {
+  const [fila] = await prisma.$queryRaw<Array<{ total: number }>>`SELECT COUNT(*)::int AS "total" FROM "Payment" p WHERE ${donde}`
+  return fila.total
+}
+
+/** Siempre con su sucursal, aunque los ids ya salgan filtrados por ella. */
+const porLlaves = (venueId: string, llaves: Array<{ id: string }>) => ({ venueId, id: { in: llaves.map(l => l.id) } })
+
+/** Lo más nuevo primero; el id desempata los cobros del mismo instante. */
+const ORDEN_DE_LA_LISTA = [{ createdAt: 'desc' as const }, { id: 'desc' as const }]
+const comparaLista = (a: Llave, b: Llave) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime() || b.id.localeCompare(a.id)
+
 export async function getPaymentsData(
   venueId: string,
   page: number,
@@ -214,6 +260,31 @@ export async function getPaymentsData(
   // La cláusula 'where' es la MISMA para la búsqueda, el conteo, el export y el
   // resumen (paymentSummary.dashboard.service.ts espeja sus predicados en SQL).
   const whereClause = buildPaymentsWhereClause(venueId, filters)
+  const enSql = hasClientFilters(filters) ? dondeEnSql(venueId, filters) : null
+
+  const sharedInclude = {
+    processedBy: { select: STAFF_PUBLIC_SELECT },
+    shift: true,
+    order: { include: { table: true } },
+    merchantAccount: {
+      include: {
+        provider: { select: { id: true, code: true, name: true } },
+      },
+    },
+    // E-commerce merchant (Stripe Connect / Blumon channel) for payment-link
+    // rows. Dashboard's "Cuenta Comercial" column falls back to this when
+    // merchantAccount is null.
+    ecommerceMerchant: {
+      select: {
+        id: true,
+        channelName: true,
+        provider: { select: { id: true, code: true, name: true } },
+      },
+    },
+    transactionCost: true,
+    tenderType: MEDIO_DE_SISTEMA,
+    terminal: APARATO_DE_LA_FILA,
+  }
 
   // ─── MindForm legacy QR bridge — short-circuit pagination ───
   // For MindForm we CANNOT use Prisma's skip/take here, because we need to
@@ -235,30 +306,6 @@ export async function getPaymentsData(
       endDate: filters?.endDate,
     })
 
-    const sharedInclude = {
-      processedBy: { select: STAFF_PUBLIC_SELECT },
-      shift: true,
-      order: { include: { table: true } },
-      merchantAccount: {
-        include: {
-          provider: { select: { id: true, code: true, name: true } },
-        },
-      },
-      // E-commerce merchant (Stripe Connect / Blumon channel) for payment-link
-      // rows. Dashboard's "Cuenta Comercial" column falls back to this when
-      // merchantAccount is null.
-      ecommerceMerchant: {
-        select: {
-          id: true,
-          channelName: true,
-          provider: { select: { id: true, code: true, name: true } },
-        },
-      },
-      transactionCost: true,
-      tenderType: MEDIO_DE_SISTEMA,
-      terminal: APARATO_DE_LA_FILA,
-    }
-
     // Pre-flight: if the user's method/source filter cannot possibly match any
     // legacy row (e.g. methods=['CREDIT_CARD'] or sources=['TPV']), skip the
     // legacy DB round-trip entirely. Without this guard the legacy QR rows leak
@@ -269,11 +316,60 @@ export async function getPaymentsData(
     const legacyFilter = { methods: methodFilterValues, sources: sourceFilterValues, devices: filters?.deviceIds }
     const requestedEnd = skip + take
 
+    // Los de QR no viven en Postgres: se recorren por páginas, se cuentan todos los que pasan el filtro y sólo se guardan los que
+    // pueden caer en esta página. De los de Avoqado se releen por id sólo los de la página.
+    if (enSql) {
+      const deQr: LegacyPayment[] = []
+      let totalDeQr = 0
+      const pedido = { startDate: filters?.startDate, endDate: filters?.endDate, search: filters?.search, methods: methodFilterValues }
+      const leerQr = async (): Promise<{ unavailable?: boolean }> => {
+        // Del puente sólo llegan cobros aceptados: en «Pendientes» y «Reembolsadas» no hay ninguno que leer…
+        if (!shouldIncludeLegacyPayments(legacyFilter) || (filters?.statusTab && filters.statusTab !== 'completed')) return {}
+        // …y en «Completadas», sin otro filtro, pasan todos: basta la ventana, como en «Todas» (el puente da 1,000 por lectura).
+        if (requestedEnd <= 1000 && !hasClientFilters({ ...filters, statusTab: undefined })) {
+          const ventana = await getLegacyPayments({ ...pedido, limit: requestedEnd })
+          deQr.push(...filterLegacyRowsByMethodSource(ventana.rows, legacyFilter))
+          totalDeQr = ventana.total
+          return ventana
+        }
+        return forEachLegacyPaymentPage(pedido, rows => {
+          const pasan = filterLegacyRowsByMethodSource(rows, legacyFilter).filter(r => paymentRowPassesClientFilters(r, filters))
+          totalDeQr += pasan.length
+          deQr.push(...pasan.slice(0, requestedEnd - deQr.length))
+        })
+      }
+      const [llaves, totalNativos, { unavailable }] = await Promise.all([llavesEnSql(enSql, requestedEnd), contarEnSql(enSql), leerQr()])
+      const pagina = [...llaves, ...deQr].sort(comparaLista).slice(skip, skip + take)
+      const nativos = await prisma.payment.findMany({
+        where: porLlaves(
+          venueId,
+          pagina.filter(f => !('amount' in f)),
+        ),
+        include: sharedInclude,
+        take,
+      })
+      const porId = new Map(nativos.map(p => [p.id, conMedioDeSistema(p)]))
+      const total = totalNativos + totalDeQr
+      return {
+        data: (await conAparato(
+          venueId,
+          pagina.flatMap<{ id: string }>(f => ('amount' in f ? f : (porId.get(f.id) ?? []))),
+        )) as any,
+        meta: {
+          total,
+          page,
+          pageSize,
+          pageCount: Math.ceil(total / pageSize),
+          ...(unavailable ? { legacyUnavailable: true as const } : {}),
+        },
+      }
+    }
+
     const [newPaymentsWindow, newPaymentsTotal, legacy] = await Promise.all([
       prisma.payment.findMany({
         where: whereClause,
         include: sharedInclude,
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        orderBy: ORDEN_DE_LA_LISTA,
         take: requestedEnd,
       }),
       prisma.payment.count({ where: whereClause }),
@@ -302,9 +398,7 @@ export async function getPaymentsData(
       newRows: newPaymentsWindow.length,
     })
 
-    const merged = [...newPaymentsWindow.map(conMedioDeSistema), ...filteredLegacyRows].sort(
-      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime() || b.id.localeCompare(a.id),
-    )
+    const merged = [...newPaymentsWindow.map(conMedioDeSistema), ...filteredLegacyRows].sort(comparaLista)
     const combinedTotal = newPaymentsTotal + legacy.total
     // El aparato sólo de la página (no de las `skip + take` filas de la ventana); las del QR legacy salen sin aparato.
     const paginated = await conAparato(venueId, merged.slice(skip, skip + take))
@@ -323,50 +417,21 @@ export async function getPaymentsData(
     }
   }
 
+  const llaves = enSql && (await llavesEnSql(enSql, take, skip))
+  const lectura = prisma.payment.findMany({
+    where: llaves ? porLlaves(venueId, llaves) : whereClause,
+    include: sharedInclude,
+    // Desempate por id: con el tope de 100 el cliente pagina de verdad, y dos pagos
+    // con el mismo createdAt cambiaban de página entre peticiones (offset inestable).
+    // Es `ORDEN_DE_LA_LISTA`, escrito aquí: la guardia de paginación sólo lee el orden a la vista.
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    skip: llaves ? 0 : skip,
+    take,
+  })
   // Usamos $transaction para ejecutar ambas queries en paralelo en la misma versión de la BD
-  const [payments, total] = await prisma.$transaction([
-    prisma.payment.findMany({
-      where: whereClause,
-      include: {
-        processedBy: { select: STAFF_PUBLIC_SELECT }, // El staff que procesó el pago
-        shift: true, // Información del turno
-        order: {
-          include: {
-            table: true, // Información de la mesa
-          },
-        },
-        merchantAccount: {
-          include: {
-            provider: {
-              select: {
-                id: true,
-                code: true,
-                name: true,
-              },
-            },
-          },
-        },
-        ecommerceMerchant: {
-          select: {
-            id: true,
-            channelName: true,
-            provider: { select: { id: true, code: true, name: true } },
-          },
-        },
-        transactionCost: true, // Include profit/cost information for SUPERADMIN
-        tenderType: MEDIO_DE_SISTEMA, // D-3: sólo el medio de sistema (`tenderSystemKind`)
-        terminal: APARATO_DE_LA_FILA, // columna «Aparato» (sale como `device`, ver `conAparato`)
-      },
-      // Desempate por id: con el tope de 100 el cliente pagina de verdad, y dos pagos
-      // con el mismo createdAt cambiaban de página entre peticiones (offset inestable).
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      skip,
-      take,
-    }),
-    prisma.payment.count({
-      where: whereClause,
-    }),
-  ])
+  const [payments, total] = enSql
+    ? await Promise.all([lectura, contarEnSql(enSql)])
+    : await prisma.$transaction([lectura, prisma.payment.count({ where: whereClause })])
 
   // Devolvemos el objeto con el formato esperado
   return {
@@ -407,7 +472,8 @@ export function buildPaymentsWhereClause(venueId: string, filters?: PaymentFilte
     whereClause.method = nativeMethods.length === 1 ? nativeMethods[0] : { in: nativeMethods }
   }
   if (filters.sources && filters.sources.length > 0) {
-    whereClause.source = { in: filters.sources }
+    // El origen de los cobros QR del sistema anterior no existe en este enum: Prisma tronaba. Esos los agrega `getPaymentsData`.
+    whereClause.source = { in: filters.sources.filter(s => (Object.values(PaymentSource) as string[]).includes(s)) }
   } else if (filters.source) {
     whereClause.source = filters.source
   }
@@ -430,10 +496,12 @@ export function buildPaymentsWhereClause(venueId: string, filters?: PaymentFilte
   if (filters.search) {
     const searchTerm = filters.search.trim()
     const searchNumber = parseFloat(searchTerm)
+    // 🔴 `Decimal` y nunca el número: Prisma manda 9.71 como 9.710000000000001, y buscar «9.71» no encontraba ese cobro.
+    const esEseImporte = isNaN(searchNumber)
+      ? null
+      : { gte: new Prisma.Decimal(searchNumber), lt: new Prisma.Decimal(searchNumber).plus(1) }
     whereClause.OR = [
-      ...(isNaN(searchNumber)
-        ? []
-        : [{ amount: { gte: searchNumber, lt: searchNumber + 1 } }, { tipAmount: { gte: searchNumber, lt: searchNumber + 1 } }]),
+      ...(esEseImporte ? [{ amount: esEseImporte }, { tipAmount: esEseImporte }] : []),
       { maskedPan: { contains: searchTerm, mode: 'insensitive' } },
       { referenceNumber: { contains: searchTerm, mode: 'insensitive' } },
       { authorizationNumber: { contains: searchTerm, mode: 'insensitive' } },
@@ -452,7 +520,9 @@ export function buildPaymentsWhereClause(venueId: string, filters?: PaymentFilte
  * pulling everything into memory.
  */
 export async function countPaymentsForExport(venueId: string, filters?: PaymentFilters): Promise<number> {
-  return prisma.payment.count({ where: buildPaymentsWhereClause(venueId, await conAparatosResueltos(venueId, filters)) })
+  filters = await conAparatosResueltos(venueId, filters)
+  if (hasClientFilters(filters)) return contarEnSql(dondeEnSql(venueId, filters))
+  return prisma.payment.count({ where: buildPaymentsWhereClause(venueId, filters) })
 }
 
 /**
@@ -460,16 +530,19 @@ export async function countPaymentsForExport(venueId: string, filters?: PaymentF
  * Returns a flat shape with everything the export columns need.
  */
 export async function fetchPaymentsForExport(venueId: string, filters: PaymentFilters | undefined, limit: number) {
+  filters = await conAparatosResueltos(venueId, filters)
+  const llaves = hasClientFilters(filters) && (await llavesEnSql(dondeEnSql(venueId, filters), limit))
   const rows = await prisma.payment.findMany({
-    where: buildPaymentsWhereClause(venueId, await conAparatosResueltos(venueId, filters)),
+    where: llaves ? porLlaves(venueId, llaves) : buildPaymentsWhereClause(venueId, filters),
     include: {
       processedBy: { select: { firstName: true, lastName: true } },
       order: { include: { table: { select: { number: true } } } },
       merchantAccount: { select: { displayName: true, externalMerchantId: true } },
       ecommerceMerchant: { select: { channelName: true } },
+      tenderType: MEDIO_DE_SISTEMA, // «Saldo a favor», como en la pantalla
       terminal: APARATO_DE_LA_FILA,
     },
-    orderBy: { createdAt: 'desc' },
+    orderBy: llaves ? ORDEN_DE_LA_LISTA : { createdAt: 'desc' },
     take: limit,
   })
   return conAparato(venueId, rows)
@@ -487,6 +560,8 @@ export const PAYMENTS_EXPORT_SELECT = {
   amount: true,
   tipAmount: true,
   status: true,
+  type: true,
+  tenderType: MEDIO_DE_SISTEMA,
   processedBy: { select: { firstName: true, lastName: true } },
   merchantAccount: { select: { displayName: true, externalMerchantId: true } },
   ecommerceMerchant: { select: { channelName: true } },
@@ -496,8 +571,9 @@ export const PAYMENTS_EXPORT_SELECT = {
 
 /** Conteo del exporte en segundo plano: el mismo where del listado, cortado en el instante del pedido. */
 export async function countPaymentsForExportHasta(venueId: string, filters: PaymentFilters | undefined, corte: Date): Promise<number> {
-  const where = buildPaymentsWhereClause(venueId, await conAparatosResueltos(venueId, filters))
-  return prisma.payment.count({ where: { AND: [where, { createdAt: { lte: corte } }] } })
+  filters = await conAparatosResueltos(venueId, filters)
+  if (hasClientFilters(filters)) return contarEnSql(dondeEnSql(venueId, filters, corte))
+  return prisma.payment.count({ where: { AND: [buildPaymentsWhereClause(venueId, filters), { createdAt: { lte: corte } }] } })
 }
 
 /** Página por keyset (createdAt desc, id desc). `AND` y no spread: el where base ya trae su `createdAt` y su `OR` de búsqueda. */
@@ -505,17 +581,24 @@ export async function fetchPaymentsExportPage(
   venueId: string,
   filters: PaymentFilters | undefined,
   corte: Date,
-  keyset: Prisma.PaymentWhereInput,
+  keyset: WhereKeyset,
   limit: number,
 ) {
-  const rows = await prisma.payment.findMany({
-    where: {
-      AND: [buildPaymentsWhereClause(venueId, await conAparatosResueltos(venueId, filters)), { createdAt: { lte: corte } }, keyset],
-    },
-    select: PAYMENTS_EXPORT_SELECT,
-    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    take: limit,
-  })
+  filters = await conAparatosResueltos(venueId, filters)
+  const enSql = hasClientFilters(filters) ? dondeEnSql(venueId, filters, corte, keyset) : null
+  const leer = async (db: Prisma.TransactionClient) =>
+    db.payment.findMany({
+      where: enSql
+        ? porLlaves(venueId, await llavesEnSql(enSql, limit, 0, db))
+        : { AND: [buildPaymentsWhereClause(venueId, filters), { createdAt: { lte: corte } }, keyset] },
+      select: PAYMENTS_EXPORT_SELECT,
+      orderBy: ORDEN_DE_LA_LISTA,
+      take: limit,
+    })
+  // Las dos lecturas ven la misma foto: si en medio corrigen o borran un pago, no sale uno que ya no cumple el filtro ni se acaba antes.
+  const rows = enSql
+    ? await prisma.$transaction(leer, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 30_000 })
+    : await leer(prisma)
   return conAparato(venueId, rows)
 }
 
