@@ -217,7 +217,10 @@ export async function comprobarQueEnsena(c: Conexion, herramienta: string, caso:
           (e.a === null ? x.despues === null : tiene(x.antes === null ? x.fila : x.despues, e.a)) &&
           (x.antes === null ? !e.de : x.despues === null || (!!e.de && tiene(x.antes, e.de))),
       )
-      exigir(casan.length === (e.cuantas ?? 1), `«${parte.dice}» anuncia ${JSON.stringify(e)} y casan ${casan.length} filas de:\n${enCorto(cambios)}`)
+      exigir(
+        casan.length === (e.cuantas ?? 1),
+        `«${parte.dice}» anuncia ${JSON.stringify(e)} y casan ${casan.length} filas de:\n${enCorto(cambios)}`,
+      )
       for (const una of casan) {
         exigir(!deEstaFrase.has(una), `«${parte.dice}» anuncia dos cosas y las dos son la misma fila: ${JSON.stringify(e)}`)
         deEstaFrase.add(una)
