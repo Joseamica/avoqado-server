@@ -3,6 +3,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { type McpScope, resolveScope } from '@/mcp/scope'
+import type { Cambio, Fila } from '../../../__helpers__/loQueCambio'
 import { conectarPorElCatalogo } from '../../../__helpers__/mcp-por-el-catalogo'
 import { esperarAQueAlguienEspereA, pidDe } from '../../giftCards/sembrarTarjetasDeRegalo'
 import { asegurarBaseDePrueba, borrarMundoComisiones, crearMundoComisiones, type MundoComisiones } from '../../commission/_mundoComisiones'
@@ -15,6 +16,10 @@ export interface Mundo {
 /** Columnas de una fila de la que ya se habló que no se enseñan, y por qué. */
 export const porDentro = (tabla: string, columnas: string[], porque: string) =>
   Object.fromEntries(columnas.map(c => [`${tabla}.${c}`, porque]))
+
+/** La fila que quedó guardada de esa tabla, y una hora suya como la contesta el asistente: para repetir lo que nace al guardarse. */
+export const laFila = (guardado: Cambio[], tabla: string): Fila => guardado.find(x => x.tabla === tabla)!.fila
+export const enZ = (hora: unknown) => new Date(`${hora}Z`).toISOString()
 
 /** Deja todo listo antes de los casos del archivo y lo borra al final. Los datos se leen adentro de cada caso. */
 export function mundoDelAsistente(

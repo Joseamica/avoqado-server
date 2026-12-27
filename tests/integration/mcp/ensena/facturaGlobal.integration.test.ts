@@ -15,7 +15,8 @@ import { ProviderHttpError } from '@/services/fiscal/providers/facturapi.provide
 import prisma from '@/utils/prismaClient'
 import { comprobarQueSeDetiene, type Efecto, ensena } from '../../../__helpers__/ensenaLoQueGuarda'
 import { xmlDeLaFila } from '../../../__helpers__/xml-del-pac'
-import { mundoDelAsistente, porDentro } from './_mundo'
+import type { Cambio, Fila } from '../../../__helpers__/loQueCambio'
+import { laFila, mundoDelAsistente, porDentro } from './_mundo'
 
 const mundo = mundoDelAsistente('factura-global', registerCfdiTools)
 const ZONA = 'America/Mexico_City'
@@ -202,6 +203,24 @@ const datos = (pedir: Record<string, unknown>, estado: string, n: number, totalM
   confirmationArgs: { ...pedir, confirm: true },
 })
 
+/** El folio fiscal nace al timbrarse: se contesta el que quedó guardado. */
+const timbrada =
+  (folio: string, ventas: string, totalMxn: number, ivaMxn: number, mas: Fila = {}) =>
+  (guardado: Cambio[]) => ({
+    ...{
+      ok: true,
+      status: 'STAMPED',
+      folio,
+      uuid: laFila(guardado, 'Cfdi').uuid,
+      ventas: parseInt(ventas),
+      totalMxn,
+      ivaMxn,
+      excluidas: {},
+    },
+    message: `Se timbró la factura global ${folio} con ${ventas} por $${totalMxn}.00, con $${ivaMxn}.00 de IVA.`,
+    ...mas,
+  })
+
 ensena('emit_global_invoice', 'la de un mes cerrado', ['venueId', 'emisorId', 'tipo=PRINCIPAL', 'desde'], async () => {
   const [una, otra] = [await venta(), await venta()]
   await venta(mes.periodEnd) // la del mes que sigue no entra
@@ -221,14 +240,7 @@ ensena('emit_global_invoice', 'la de un mes cerrado', ['venueId', 'emisorId', 't
       { dice: IRREVERSIBLE, regla: 'se cancela con otra herramienta, ante el SAT' },
     ],
     datos: datos(pedir, 'SIN_GLOBAL', 2, 348, 48),
-    contesta: {
-      ok: true,
-      folio: 'G1',
-      ventas: 2,
-      totalMxn: 348,
-      ivaMxn: 48,
-      message: 'Se timbró la factura global G1 con 2 ventas por $348.00, con $48.00 de IVA.',
-    },
+    contesta: timbrada('G1', '2 ventas', 348, 48),
   }
 })
 
@@ -255,7 +267,7 @@ ensena('emit_global_invoice', 'la complementaria', ['venueId', 'tipo=COMPLEMENTA
       { dice: IRREVERSIBLE, regla: 'se cancela con otra herramienta, ante el SAT' },
     ],
     datos: datos(pedir, 'TIMBRADA', 1, 174, 24),
-    contesta: { ok: true, folio: 'G2', ventas: 1, totalMxn: 174, ivaMxn: 24, complementariaDe: pedir.principalCfdiId },
+    contesta: timbrada('G2', '1 venta', 174, 24, { complementariaDe: pedir.principalCfdiId }),
   }
 })
 
@@ -283,7 +295,7 @@ ensena('emit_global_invoice', 'ya se había mandado y no se supo', ['venueId', '
       },
     ],
     datos: datos(pedir, 'SIN_TIMBRAR', 1, 174, 24),
-    contesta: { ok: true, folio: 'G1', ventas: 1, totalMxn: 174, ivaMxn: 24 },
+    contesta: timbrada('G1', '1 venta', 174, 24),
   }
 })
 
@@ -325,7 +337,7 @@ ensena('emit_global_invoice', 'el SAT rechazó el intento anterior', ['venueId',
       { dice: IRREVERSIBLE, regla: 'se cancela con otra herramienta, ante el SAT' },
     ],
     datos: datos(pedir, 'SIN_TIMBRAR', 2, 348, 48),
-    contesta: { ok: true, folio: 'G1', ventas: 2, totalMxn: 348, ivaMxn: 48 },
+    contesta: timbrada('G1', '2 ventas', 348, 48),
   }
 })
 

@@ -35,7 +35,8 @@ import { MOTIVO_BENEFICIO_REGRESADO } from '@/services/online-ordering/cortesiaD
 import { notifyOrderEvent } from '@/services/online-ordering/notifications.service'
 import prisma from '@/utils/prismaClient'
 import { type Caso, comprobarQueSeDetiene, type Efecto, ensena } from '../../../__helpers__/ensenaLoQueGuarda'
-import { mundoDelAsistente, porDentro } from './_mundo'
+import type { Cambio } from '../../../__helpers__/loQueCambio'
+import { enZ, laFila, mundoDelAsistente, porDentro } from './_mundo'
 
 const mundo = mundoDelAsistente('pedido-en-linea', registerOnlineOrderingTools)
 const MIN = 60_000
@@ -451,6 +452,7 @@ const rechaza = (p: Pedido, motivo: string, porque: string) => ({
 const quedoRechazado = (p: Pedido, mas = '') => ({
   ok: true,
   status: 'REJECTED',
+  estimatedReadyAt: null,
   mensaje: `Se rechazó el pedido ${p.orderNumber} de Ana L. y se le avisa que no se le cobró nada.${mas}`,
 })
 
@@ -522,11 +524,15 @@ const prepara = (p: Pedido, minutos: number, efectos: Efecto[]) => ({
   dice: `Aceptar el pedido ${p.orderNumber} de Ana L. por $${p.total.toFixed(2)}: pasa a preparación y se le avisa que estará listo en unos ${minutos} minutos.`,
   guarda: [estado(p, 'PENDING_ACCEPTANCE', 'ACCEPTED'), ...efectos],
 })
-const quedoAceptado = (p: Pedido, mas = '') => ({
-  ok: true,
-  status: 'ACCEPTED',
-  mensaje: `Ya se prepara el pedido ${p.orderNumber} de Ana L. y se le avisa.${mas}`,
-})
+/** Para cuándo estará nace al aceptarlo: se contesta la hora que quedó guardada. */
+const quedoAceptado =
+  (p: Pedido, mas = '') =>
+  (guardado: Cambio[]) => ({
+    ok: true,
+    status: 'ACCEPTED',
+    estimatedReadyAt: enZ(laFila(guardado, 'OnlineOrder').estimatedReadyAt),
+    mensaje: `Ya se prepara el pedido ${p.orderNumber} de Ana L. y se le avisa.${mas}`,
+  })
 const siNoPasa = 'Si el banco no acepta el cobro, el pedido se rechaza solo y no se le cobra nada'
 
 ensena('online_order_respond', 'aceptar · se paga al recoger', ['venueId', 'orderId', 'action=ACCEPT', 'estimatedMinutes'], async () => {
@@ -663,6 +669,7 @@ ensena('online_order_respond', 'cancelar regresa el descuento y sus créditos', 
     contesta: {
       ok: true,
       status: 'CANCELLED_BY_STAFF',
+      estimatedReadyAt: null,
       mensaje: `Se canceló el pedido ${p.orderNumber} de Ana L. y se le avisa. Ana L. recuperó ${suyo} que usó en el pedido.`,
     },
   }
@@ -683,6 +690,7 @@ ensena('online_order_respond', 'marcar listo', ['venueId', 'orderId', 'action=RE
     contesta: {
       ok: true,
       status: 'READY',
+      estimatedReadyAt: null,
       mensaje: `Quedó listo el pedido ${p.orderNumber} de Ana L. y se le avisa que ya puede recogerlo.`,
     },
   }
@@ -700,7 +708,7 @@ ensena('online_order_respond', 'marcar entregado', ['venueId', 'orderId', 'actio
       },
     ],
     datos: ficha(p, 'ENTREGADO'),
-    contesta: { ok: true, status: 'COMPLETED', mensaje: `El pedido ${p.orderNumber} de Ana L. quedó entregado.` },
+    contesta: { ok: true, status: 'COMPLETED', estimatedReadyAt: null, mensaje: `El pedido ${p.orderNumber} de Ana L. quedó entregado.` },
   }
 })
 
@@ -718,7 +726,7 @@ ensena('online_order_respond', 'preparar ya', ['venueId', 'orderId', 'action=PRE
       },
     ],
     datos: ficha(p, 'PREPARAR YA', { nota: null }),
-    contesta: { ok: true, status: 'ACCEPTED', mensaje: `Ya se prepara el pedido ${p.orderNumber} de Ana L. y se le avisa.` },
+    contesta: quedoAceptado(p),
     interno: { ...INTERNO(p), 'OnlineOrder.arrivedAt': 'la hora en que salió a prepararse, ahora mismo' },
   }
 })
@@ -754,7 +762,7 @@ ensena(
         },
       ],
       datos: ficha(p, 'YA SE ENTREGÓ'),
-      contesta: { ok: true, status: 'COMPLETED', mensaje: `El pedido ${p.orderNumber} de Ana L. quedó entregado.` },
+      contesta: { ok: true, status: 'COMPLETED', estimatedReadyAt: null, mensaje: `El pedido ${p.orderNumber} de Ana L. quedó entregado.` },
     }
   },
 )

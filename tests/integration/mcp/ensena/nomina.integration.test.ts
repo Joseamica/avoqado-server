@@ -24,6 +24,12 @@ const borrar = async () => {
 }
 afterEach(borrar)
 
+const corrida = (deLaCorrida: Record<string, unknown>) => ({
+  ok: true,
+  polizaPosteada: true,
+  nota: 'ESTIMACIÓN — el ISN usa la tasa estatal configurada en el emisor (0 si no la pusiste). Falta el cálculo fino de IMSS por SBC y el timbrado del CFDI de nómina. Confírmalo con tu nominista.',
+  ...deLaCorrida,
+})
 const persona = (nombre: string, pesos: number, periodicidadPago: 'MENSUAL' | 'QUINCENAL' | 'SEMANAL' = 'MENSUAL') =>
   prisma.employee.create({
     data: {
@@ -129,7 +135,15 @@ ensena('payroll_run', 'mensual', ['venueId', 'fechaPago', 'period', 'periodicida
         isn: 0,
       },
     },
-    contesta: { ok: true, yaExistia: false, polizaPosteada: true, empleados: 2, neto: 25843.03 },
+    contesta: corrida({
+      yaExistia: false,
+      empleados: 2,
+      percepciones: 29000,
+      isrRetenido: 2468.22,
+      imssObrero: 688.75,
+      neto: 25843.03,
+      isn: 0,
+    }),
   }
 })
 
@@ -180,7 +194,15 @@ ensena('payroll_run', 'quincenal, con impuesto sobre nómina', ['venueId', 'fech
         isn: 600,
       },
     },
-    contesta: { ok: true, yaExistia: false, empleados: 1, isn: 600 },
+    contesta: corrida({
+      yaExistia: false,
+      empleados: 1,
+      percepciones: 20000,
+      isrRetenido: 3377.91,
+      imssObrero: 475,
+      neto: 16147.09,
+      isn: 600,
+    }),
   }
 })
 
@@ -226,7 +248,15 @@ ensena('payroll_run', 'ya corrida, sólo le falta su póliza', ['venueId', 'fech
         isn: 0,
       },
     },
-    contesta: { ok: true, yaExistia: true, polizaPosteada: true, neto: 5703.12 },
+    contesta: corrida({
+      yaExistia: true,
+      empleados: 1,
+      percepciones: 6907.89,
+      isrRetenido: 1040.71,
+      imssObrero: 164.06,
+      neto: 5703.12,
+      isn: 0,
+    }),
   }
 })
 

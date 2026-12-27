@@ -124,6 +124,8 @@ async function venta(
 type Venta = Awaited<ReturnType<typeof venta>>
 const aprobada = () => ({ status: 'COMPLETED', reviewedById: mundo.m.owner, reviewedAt: new Date(DIA) })
 const conocidos = () => [mundo.m.venueId, mundo.m.owner, mundo.m.bea]
+/** La comisión de esa venta: la mueve la revisión de comisiones, después; aquí sólo se dice. */
+const COMISION = 20
 const cual = async (v: Venta) =>
   `la venta del SIM ${v.sv.serialNumbers[0]} que hizo bea QA en ${
     (await prisma.venue.findUniqueOrThrow({ where: { id: mundo.m.venueId }, select: { name: true } })).name
@@ -158,7 +160,7 @@ const editar = async (v: Venta, to: Record<string, unknown>, partes: Parte[], ex
   pedir: { saleVerificationId: v.sv.id, reason: 'corrección de la oficina', ...to },
   mensaje: [{ dice: `Se corrige ${await cual(v)}.`, sigueIgual: { tabla: 'Staff', es: { id: mundo.m.bea } } } as Parte, ...partes],
   datos: change(v, to),
-  contesta: { ok: true, saleVerificationId: v.sv.id },
+  contesta: { ok: true, saleVerificationId: v.sv.id, updated: to, status: to.status ?? v.sv.status },
   ...extra,
 })
 
@@ -244,7 +246,7 @@ ensena(
           regla: 'la da la revisión de comisiones, después: abajo, «la comisión que se anuncia es la que se da»',
         },
       ],
-      { interno: revisor() },
+      { interno: revisor(), conocidos: [...conocidos(), COMISION] },
     )
   },
 )
@@ -284,6 +286,7 @@ ensena('edit_sale_verification', 'aprobada → por corregir', ['saleVerification
         reviewNotes: 'Falta la foto de la vinculación',
       },
       interno: { 'SaleVerification.reviewedAt': 'cuándo se confirma' },
+      conocidos: [...conocidos(), COMISION],
     },
   )
 })
@@ -304,7 +307,7 @@ ensena('edit_sale_verification', 'rechazada', ['saleVerificationId', 'reason', '
         regla: 'la marca la revisión de comisiones, después: abajo, «la comisión ya retirada»',
       },
     ],
-    { interno: { 'SaleVerification.reviewedAt': 'cuándo se confirma' } },
+    { interno: { 'SaleVerification.reviewedAt': 'cuándo se confirma' }, conocidos: [...conocidos(), COMISION] },
   )
 })
 
@@ -362,6 +365,7 @@ ensena(
         'SaleVerification.linkingNumberSetAt': 'cuándo se confirma',
         'SaleVerification.portedNumberSetAt': 'cuándo se confirma',
       },
+      contesta: { ok: true, saleVerificationId: v.sv.id, updated: { linkingNumber: '5512345678', portedNumber: '551234567' } },
     }
   },
 )
@@ -387,6 +391,7 @@ ensena(
       ],
       datos: { change: { saleVerificationId: v.sv.id, numbers: { linkingNumber: { from: null, to: '5512345678' } } } },
       interno: { 'SaleVerification.linkingNumberSetAt': 'cuándo se confirma' },
+      contesta: { ok: true, saleVerificationId: v.sv.id, updated: { linkingNumber: '5512345678' } },
     }
   },
 )
@@ -395,7 +400,7 @@ ensena('reopen_sale_verification', 'con su comisión', ['saleVerificationId', 'r
   const v = await venta({ ...aprobada(), reviewNotes: 'Todo en orden' }, { comision: 'AVAILABLE' })
   return {
     c: mundo.c,
-    conocidos: conocidos(),
+    conocidos: [...conocidos(), COMISION],
     pedir: { saleVerificationId: v.sv.id, reason: 'documento incorrecto' },
     mensaje: [
       { dice: `Se reabre ${await cual(v)}: pasa de «Aprobada» a «${EN_REVISION}».`, guarda: pasa(v, 'COMPLETED', 'PENDING') },

@@ -161,7 +161,10 @@ export function registerCelularesDeCampoTools(server: McpServer, scope: McpScope
             organizationId,
             data: { estado: r.estado, repetida: r.repetida },
           })
-          return text({ ok: true, ...r, message: loQuePaso(visto, r) })
+          const paso = loQuePaso(visto, r)
+          // El registro de la foto contesta siempre «se subió bien», también cuando la venta ya estaba aprobada y no se le agregó nada.
+          const resultado = r.resultado as { message?: string } | undefined
+          return text({ ok: true, ...r, ...(resultado?.message && { resultado: { ...resultado, message: paso } }), message: paso })
         }
 
         // --- celular: se identifica la persona (id o nombre) ---

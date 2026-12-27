@@ -10,7 +10,8 @@ import type { TipoDeEnvio } from '@/services/tpv/campo/celular/envioDeCampo'
 import { registrarVentaDeCampo } from '@/services/tpv/campo/ventaDeCampo.service'
 import { type Caso, comprobarQueSeDetiene, ensena, type Parte } from '../../../__helpers__/ensenaLoQueGuarda'
 import { crearCelularConSesion } from '../../../helpers/celularDeCampo'
-import { mundoDelAsistente, porDentro } from './_mundo'
+import type { Cambio, Fila } from '../../../__helpers__/loQueCambio'
+import { enZ, laFila, mundoDelAsistente, porDentro } from './_mundo'
 
 jest.setTimeout(120_000)
 const mundo = mundoDelAsistente('celular', registerCelularesDeCampoTools)
@@ -99,10 +100,15 @@ const pide = (accion: string, pedir: Record<string, unknown>) => ({ venueId: mun
 const instruction = expect.any(String)
 const deLoRetenido = (r: Retenido, accion: string, mas: Record<string, unknown> = {}, tambien: Record<string, unknown> = {}) => ({
   ...mundo,
-  conocidos: conocidos(),
+  // Lo que costó esa SIM: se dice para reconocer la venta.
+  conocidos: [...conocidos(), 50],
   pedir: pide(accion, { retenidoId: r.id, ...mas }),
   datos: { instruction, change: { accion, retenidoId: r.id, tipo: r.tipo, promoter: 'ana QA', sucursal: tienda, ...tambien } },
 })
+/** Lo que contesta al aplicarlo: qué quedó, en una frase, y lo que contestó el registro. */
+const aplicado = (message: string, resultado: Fila) => ({ ok: true, estado: 'APLICADO', repetida: false, message, resultado })
+const conFoto = (message: string, resultado: Fila) =>
+  aplicado(message, { success: true, status: 'PENDING', outcome: 'APPLIED', photoOutcome: 'APPLIED', message, ...resultado })
 const queda = (r: Retenido, estado: string) => ({
   tabla: 'envios_retenidos_de_campo',
   es: { id: r.id },
@@ -112,6 +118,18 @@ const queda = (r: Retenido, estado: string) => ({
 const RESUELTO = (): NonNullable<Caso['interno']> => ({
   ...porDentro('envios_retenidos_de_campo', ['resueltoAt', 'resueltoPor', 'resultado'], 'quién lo resolvió y qué contestó el sistema'),
 })
+
+/** El código y hasta cuándo sirve nacen al guardarse: se contestan los que quedaron. */
+const elCodigoDe = (nombre: string) => (guardado: Cambio[]) => {
+  const { codigo, expiraAt } = laFila(guardado, 'codigos_de_celular')
+  return {
+    ok: true,
+    generados: [{ nombre, telefono: null, codigo, expiraAt: enZ(expiraAt) }],
+    omitidos: [],
+    restantes: 0,
+    message: `El código de ${nombre} es ${codigo}: vale hasta ${aLas(new Date(enZ(expiraAt)))}.`,
+  }
+}
 
 ensena('manage_promoter_phone', 'el primer código', ['venueId', 'accion=GENERAR_CODIGO', 'staffId'], async () => {
   await prisma.codigoDeCelular.deleteMany({ where: { staffId: mundo.m.bea } })
@@ -131,7 +149,7 @@ ensena('manage_promoter_phone', 'el primer código', ['venueId', 'accion=GENERAR
       },
     ],
     datos: { instruction, change: { accion: 'GENERAR_CODIGO', staffId: mundo.m.bea, promoter: 'bea QA' } },
-    contesta: { ok: true, message: expect.stringMatching(/^El código de bea QA es [A-Z0-9]{6}: vale hasta las /) },
+    contesta: elCodigoDe('bea QA'),
   }
 })
 const enSieteDias = { asymmetricMatch: (v: unknown) => Math.abs(Date.parse(`${v}Z`) - Date.now() - 168 * HORA) < 60_000 }
@@ -173,10 +191,12 @@ ensena('manage_promoter_phone', 'otro código a quien ya tiene celular', ['venue
       },
     ],
     datos: { instruction, change: { accion: 'GENERAR_CODIGO', staffId: mundo.m.ana, promoter: 'ana QA' } },
-    contesta: { ok: true, message: expect.stringMatching(/^El código de ana QA es [A-Z0-9]{6}: vale hasta las /) },
+    contesta: elCodigoDe('ana QA'),
   }
 })
 
+/** Tiene un día para subir lo que traía. */
+const unDiaDespues = (hora: unknown) => new Date(Date.parse(enZ(hora)) + 24 * HORA).toISOString()
 const desvincula = (id: string): Parte => ({
   dice: 'Se desvincula el celular de ana QA (Samsung A15): ya no puede entrar con él.',
   guarda: { tabla: 'celulares_de_campo', es: { id }, de: { staffIdVinculado: mundo.m.ana }, a: { staffIdVinculado: null, sesionId: null } },
@@ -214,12 +234,13 @@ ensena(
         SU_TERMINAL,
       ],
       datos: { instruction, change: { accion: 'DESVINCULAR', celularId: suyo.id, promoter: 'ana QA', perdidoORobado: false } },
-      contesta: {
-        ok: true,
-        yaEstaba: false,
-        message: expect.stringMatching(
-          /^Quedó desvinculado el celular de ana QA \(Samsung A15\)\. Puede subir lo que traía pendiente hasta las /,
-        ),
+      contesta: (guardado: Cambio[]) => {
+        const gracia = unDiaDespues(laFila(guardado, 'celulares_de_campo').desvinculadoAt)
+        return {
+          ok: true,
+          ...{ yaEstaba: false, perdidoORobado: false, sinGracia: false, porSubir: 3, huellasReportadas: 0, graciaHasta: gracia },
+          message: `Quedó desvinculado el celular de ana QA (Samsung A15). Puede subir lo que traía pendiente hasta ${aLas(new Date(gracia))}.`,
+        }
       },
     }
   },
@@ -250,11 +271,12 @@ ensena(
         SU_TERMINAL,
       ],
       datos: { instruction, change: { accion: 'DESVINCULAR', celularId: suyo.id, promoter: 'ana QA', perdidoORobado: true } },
-      contesta: {
+      contesta: (guardado: Cambio[]) => ({
         ok: true,
-        yaEstaba: false,
+        ...{ yaEstaba: false, perdidoORobado: true, sinGracia: true, porSubir: 0, huellasReportadas: 0 },
+        graciaHasta: unDiaDespues(laFila(guardado, 'celulares_de_campo').desvinculadoAt),
         message: 'Quedó desvinculado el celular de ana QA (Samsung A15). Lo que mande desde ahora espera en Por revisar.',
-      },
+      }),
     }
   },
 )
@@ -284,7 +306,8 @@ ensena(
       datos: { instruction, change: { accion: 'DESVINCULAR', celularId: suyo.id, promoter: 'ana QA', perdidoORobado: true } },
       contesta: {
         ok: true,
-        yaEstaba: true,
+        ...{ yaEstaba: true, perdidoORobado: true, sinGracia: true, porSubir: 0, huellasReportadas: 0 },
+        ...{ desvinculadoAt: AYER.toISOString(), graciaHasta: unDiaDespues(comoBase(AYER)) },
         message: 'Quedó marcado como perdido o robado el celular de ana QA (Samsung A15). Lo que mande desde ahora espera en Por revisar.',
       },
     }
@@ -376,7 +399,11 @@ ensena('manage_promoter_phone', 'aplicar una venta', ['venueId', 'accion=APLICAR
       },
       { dice: 'Nota para la bitácora: «ok con ella».', guarda: { ...queda(r, 'APLICADO'), a: { nota: 'ok con ella' } } },
     ],
-    contesta: { ok: true, estado: 'APLICADO', message: 'Quedó registrada la venta de ana QA por $50.00. Espera su revisión.' },
+    contesta: aplicado('Quedó registrada la venta de ana QA por $50.00. Espera su revisión.', {
+      repetida: false,
+      precio: '50.00',
+      hora: AYER.toISOString(),
+    }),
   }
 })
 
@@ -397,7 +424,7 @@ ensena('manage_promoter_phone', 'descartar una venta', ['venueId', 'accion=DESCA
       },
       { dice: 'Nota para la bitácora: «era de prueba».', guarda: { ...queda(r, 'DESCARTADO'), a: { nota: 'era de prueba' } } },
     ],
-    contesta: { ok: true, estado: 'DESCARTADO', message: 'Quedó descartado: no se registró nada de ana QA.' },
+    contesta: { ok: true, estado: 'DESCARTADO', repetida: false, message: 'Quedó descartado: no se registró nada de ana QA.' },
   }
 })
 
@@ -456,7 +483,7 @@ ensena('manage_promoter_phone', 'aplicar una entrada', ['venueId', 'accion=APLIC
         regla: 'lo revisa la checada al registrarse: tests/integration/tpv/checadaDeCampo',
       },
     ],
-    contesta: { ok: true, estado: 'APLICADO', message: `Quedó registrada la entrada de ana QA a ${aLas(AYER)}.` },
+    contesta: aplicado(`Quedó registrada la entrada de ana QA a ${aLas(AYER)}.`, { repetida: false, hora: AYER.toISOString() }),
   }
 })
 
@@ -488,7 +515,11 @@ ensena('manage_promoter_phone', 'aplicar una salida', ['venueId', 'accion=APLICA
         regla: 'salida olvidada, regla 3: tests/integration/tpv/checadaDeCampo',
       },
     ],
-    contesta: { ok: true, estado: 'APLICADO', message: `Quedó registrada la salida de ana QA a ${aLas(salio)}: 4 horas trabajadas.` },
+    contesta: aplicado(`Quedó registrada la salida de ana QA a ${aLas(salio)}: 4 horas trabajadas.`, {
+      repetida: false,
+      hora: salio.toISOString(),
+      totalHours: 4,
+    }),
   }
 })
 
@@ -521,7 +552,10 @@ ensena('manage_promoter_phone', 'aplicar que aceptó sus SIMs', ['venueId', 'acc
       },
       { dice: 'Quedan en sus manos; las que ya no estén asignadas a su nombre no se aceptan.', guarda: [suya(a), suya(b)] },
     ],
-    contesta: { ok: true, estado: 'APLICADO', message: 'Quedaron en manos de ana QA 2 SIMs.' },
+    contesta: aplicado('Quedaron en manos de ana QA 2 SIMs.', {
+      summary: { total: 2, succeeded: 2, failed: 0 },
+      results: [a, b].map(s => ({ serialNumber: s.serialNumber, status: 'ok', repetida: false })),
+    }),
   }
 })
 
@@ -544,7 +578,10 @@ ensena('manage_promoter_phone', 'aplicar que rechazó una SIM', ['venueId', 'acc
         guarda: rechazada,
       },
     ],
-    contesta: { ok: true, estado: 'APLICADO', message: `Quedó rechazada la SIM ${s.serialNumber}: su supervisor tiene que recogerla.` },
+    contesta: aplicado(`Quedó rechazada la SIM ${s.serialNumber}: su supervisor tiene que recogerla.`, {
+      custodyState: 'PROMOTER_REJECTED',
+      repetida: false,
+    }),
   }
 })
 
@@ -556,7 +593,7 @@ async function vendida() {
   const celularId = `cel-${++n}`
   await registrarVentaDeCampo({ venueId: mundo.m.venueId, orgId: mundo.m.orgId, staffId: mundo.m.ana, celularId }, cuerpo as never)
   const ficha = await prisma.ventaDeCampo.findFirstOrThrow({ where: { llave } })
-  return { s, llave, cuerpo, celularId, revision: ficha.saleVerificationId! }
+  return { s, llave, cuerpo, celularId, revision: ficha.saleVerificationId!, pago: ficha.paymentId! }
 }
 
 const FOTO = 'https://firebasestorage.googleapis.com/v0/b/prueba/o/linea.jpg'
@@ -606,7 +643,7 @@ ensena(
           ],
         },
       ],
-      contesta: { ok: true, estado: 'APLICADO', message: 'La foto quedó en la venta.' },
+      contesta: conFoto('La foto quedó en la venta.', { linkingNumberOutcome: 'APPLIED', linkingDuplicate: false }),
     }
   },
 )
@@ -660,7 +697,8 @@ ensena(
           },
         },
       ],
-      contesta: { ok: true, estado: 'APLICADO', message: 'La foto quedó en la venta.' },
+      // Es el mismo número de otra venta de esta prueba: el registro lo avisa.
+      contesta: conFoto('La foto quedó en la venta.', { linkingNumberOutcome: 'APPLIED', linkingDuplicate: true }),
     }
   },
 )
@@ -679,7 +717,13 @@ ensena('manage_promoter_phone', 'la foto de una venta ya aprobada', ['venueId', 
       },
       { dice: 'Sólo se marca como aplicado.', guarda: queda(r, 'APLICADO') },
     ],
-    contesta: { ok: true, estado: 'APLICADO', message: 'La venta ya estaba aprobada: no se le agregó nada.' },
+    // Ni adentro dice que la foto «se subió bien».
+    contesta: aplicado('La venta ya estaba aprobada: no se le agregó nada.', {
+      success: true,
+      status: 'COMPLETED',
+      outcome: 'SALE_ALREADY_APPROVED',
+      message: 'La venta ya estaba aprobada: no se le agregó nada.',
+    }),
   }
 })
 
@@ -702,11 +746,10 @@ ensena('manage_promoter_phone', 'los números que no se guardan', ['venueId', 'a
       { dice: 'El número 5512345678 no se guarda: el que tiene lo puso la oficina.', sigueIgual: igual },
       { dice: 'El número portado 5599999999 no se guarda: la venta no es de portabilidad.', sigueIgual: igual },
     ],
-    contesta: {
-      ok: true,
-      estado: 'APLICADO',
-      message: 'La foto quedó en la venta. El número 5512345678 no se guardó. El número portado 5599999999 no se guardó.',
-    },
+    contesta: conFoto('La foto quedó en la venta. El número 5512345678 no se guardó. El número portado 5599999999 no se guardó.', {
+      linkingNumberOutcome: 'LOCKED_BY_BACKOFFICE',
+      portedNumberOutcome: 'NOT_PORTABILIDAD',
+    }),
   }
 })
 
@@ -728,7 +771,7 @@ ensena('manage_promoter_phone', 'la venta ya tiene una foto más nueva', ['venue
       },
       { dice: 'Sólo se marca como aplicado; no se registra otra vez.', guarda: queda(r, 'APLICADO') },
     ],
-    contesta: { ok: true, estado: 'APLICADO', message: 'La venta ya tenía esa foto o una más nueva: no se le agregó nada.' },
+    contesta: aplicado('La venta ya tenía esa foto o una más nueva: no se le agregó nada.', { recuperado: true, paymentId: v.pago }),
   }
 })
 
@@ -749,7 +792,7 @@ ensena('manage_promoter_phone', 'el negocio no captura números', ['venueId', 'a
         sigueIgual: { tabla: 'SaleVerification', es: { id: v.revision, linkingNumber: null } },
       },
     ],
-    contesta: { ok: true, estado: 'APLICADO', message: 'La foto quedó en la venta. El número 5512345678 no se guardó.' },
+    contesta: conFoto('La foto quedó en la venta. El número 5512345678 no se guardó.', { linkingNumberOutcome: 'DISABLED' }),
   }
 })
 it('…y vuelve a capturarlos', () =>
