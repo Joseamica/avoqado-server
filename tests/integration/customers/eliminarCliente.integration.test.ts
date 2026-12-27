@@ -209,6 +209,41 @@ describe('eliminar un cliente (Postgres real)', () => {
       expect((await revisarEliminacion(prisma, venueId!, c.id)).frenos).toEqual([])
     })
 
+    // hz:0e9fdf20:D5: su cita ya pasó, así que «Cancélala o termínala antes» no le decía a nadie qué hacer.
+    it('un pago reclamado a su banco frena con su propio texto; cuando el banco se lo regresa, ya no', async () => {
+      const c = await ficha()
+      const fin = new Date(Date.now() - 86_400_000)
+      const cita = await prisma.reservation.create({
+        data: {
+          venueId: venueId!,
+          customerId: c.id,
+          confirmationCode: `R${randomUUID().slice(0, 8)}`,
+          startsAt: new Date(fin.getTime() - 3_600_000),
+          endsAt: fin,
+          duration: 60,
+          blockedEndsAt: fin,
+          status: 'COMPLETED',
+          depositAmount: new Prisma.Decimal(300),
+          depositStatus: 'DISPUTED',
+        },
+      })
+      const frenos = async () => (await revisarEliminacion(prisma, venueId!, c.id)).frenos
+      const reclamo = { tipo: 'RESERVA', texto: 'Reclamó un pago a su banco y todavía no se resuelve. Espera a que el banco conteste.' }
+      await frena(c.id, 'RESERVA')
+      expect(await frenos()).toEqual([reclamo])
+
+      const cambiar = (data: Prisma.ReservationUpdateInput) => prisma.reservation.update({ where: { id: cita.id }, data })
+      const manana = new Date(Date.now() + 86_400_000)
+      await cambiar({ status: 'CONFIRMED', startsAt: manana, endsAt: new Date(manana.getTime() + 3_600_000) })
+      expect(await frenos()).toEqual([
+        { tipo: 'RESERVA', texto: 'Tiene 1 reserva o cita por venir. Cancélala o termínala antes.' },
+        reclamo,
+      ])
+
+      await cambiar({ status: 'CANCELLED', depositStatus: 'REFUNDED', depositRefundedAt: new Date() })
+      expect(await frenos()).toEqual([])
+    })
+
     it('una cuenta por cobrar ligada por la cuenta misma (sin OrderCustomer)', async () => {
       const c = await ficha()
       await prisma.order.create({

@@ -95,6 +95,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
     (reservas en `NO_SHOW` con `depositStatus = PAID`, `depositRequestedAt` no nulo y `refundStatus` nulo): volverían a preguntar. Y siempre,
     las de los últimos 30 días en `CHECKED_IN` o `COMPLETED` con `depositStatus = PAID` y sin cuenta que lo descuente: la ficha y el caso de
     dinero de los 3 días empezarían a preguntar por ellas.
+- El cliente reclama a su banco lo que pagó en línea por su cita (hz:0e9fdf20:D5, SERVIDOR): mientras el banco decide, la reserva queda en
+  `depositStatus = DISPUTED` y ese dinero no se descuenta, no se devuelve ni se retiene. Si gana el negocio, vuelve a como estaba; si el banco se
+  lo regresó al cliente, queda en `REFUNDED` sin `refundStatus`. El dueño y los gerentes reciben un aviso, y el caso queda en «Casos de dinero».
+  - Lo que se rechaza por eso ahora lo dice, con los mismos códigos de antes: devolver, quedárselo, contestar qué pasó en la caja, cambiar de
+    clase (un texto para el personal y otro para el cliente), pedir otro anticipo y eliminar al cliente. Llegar, cancelar y «No asistió» se
+    pueden igual, sin tocar ese dinero.
+  - MCP: `cancel_reservation` y `set_reservation_status` dicen si el pago está reclamado o si el banco ya lo regresó. Los campos no cambian.
 
 ### Fixed
 

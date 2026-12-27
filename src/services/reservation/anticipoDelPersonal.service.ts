@@ -96,6 +96,14 @@ async function revisarCita(
     return no(new BadRequestError('No se puede pedir un anticipo: la cita ya terminó.', 'RESERVATION_INVALID_TRANSITION'))
   if (cita.refundStatus)
     return no(new ConflictError('Ya se devolvió un anticipo de esta cita. Para pedir otro, agenda una nueva.', 'DEPOSIT_ALREADY_REFUNDED'))
+  // hz:0e9fdf20:D5: `REFUNDED` sin devolución nuestra es el banco, que se lo regresó por un reclamo.
+  if (cita.depositStatus === 'REFUNDED')
+    return no(
+      new ConflictError(
+        'El banco le regresó al cliente el anticipo de esta cita: cóbrale completo cuando llegue.',
+        'DEPOSIT_ALREADY_REFUNDED',
+      ),
+    )
   if (cita.depositStatus || cita.depositAmount) {
     const cuanto = cita.depositAmount ? ` de ${enPesos(cita.depositAmount)}` : ''
     return no(
@@ -210,8 +218,12 @@ export async function depositPayable(
 }
 
 export const todaviaNoEsElDia = () => new ConflictError('Todavía no es el día de la cita.', 'DEPOSIT_QUESTION_NOT_OPEN')
-export const nadaPorContestar = (cita: Pick<Reservation, 'depositRequestedAt'>) =>
-  new ConflictError(`Esta cita no tiene un ${palabraDelDeposito(cita)} pagado por contestar.`, 'DEPOSIT_QUESTION_NOT_OPEN')
+/** hz:0e9fdf20:D5: mientras decide el banco ese dinero no se toca; se dice por qué, con el código que cada botón ya conoce. */
+const yaLoReclamo = (codigo: string) => new ConflictError('El cliente reclamó este pago a su banco: ya no se decide desde aquí.', codigo)
+export const nadaPorContestar = (cita: Pick<Reservation, 'depositRequestedAt' | 'depositStatus'>) =>
+  cita.depositStatus === 'DISPUTED'
+    ? yaLoReclamo('DEPOSIT_QUESTION_NOT_OPEN')
+    : new ConflictError(`Esta cita no tiene un ${palabraDelDeposito(cita)} pagado por contestar.`, 'DEPOSIT_QUESTION_NOT_OPEN')
 /** Desde cuándo se pregunta: las 00:00 del día de la cita en la hora del negocio. */
 async function inicioDeLaPregunta(
   db: Pick<Prisma.TransactionClient, 'venue'>,
@@ -691,6 +703,7 @@ export async function devolverEnTx(tx: TxConReintento, a: Devolver) {
   if (dicho === 'DEVUELTO')
     return { cuenta: null, hizo: 'LLEGADA' as const, ...(await cobradaEnLaCajaEnTx(tx, vista, { staffId, source })) }
   const palabra = palabraDelDeposito(vista)
+  if (vista.depositStatus === 'DISPUTED') throw yaLoReclamo('DEPOSIT_NOT_REFUNDABLE')
   if (vista.refundStatus) throw yaSeDevuelve(vista)
   if (vista.depositSettledAt) throw yaContestaron('CHARGED_REMAINDER', vista)
   // hz:0e9fdf20:D4: también lo retenido (perdonarlo) y lo de una cita cancelada, lo haya pedido el personal o no.
@@ -799,6 +812,7 @@ export async function cobradoSoloLoQueFaltaba(a: Cobrado & { procedencia?: Proce
 
 /** Por qué el negocio no se lo puede quedar, con la cita como está. */
 function noSeLoQueda(cita: Reservation) {
+  if (cita.depositStatus === 'DISPUTED') return nadaPorContestar(cita)
   if (cita.refundStatus) return yaSeDevuelve(cita)
   if (cita.depositSettledAt) return yaContestaron('CHARGED_REMAINDER', cita)
   if (cita.depositStatus !== 'PAID') return nadaPorContestar(cita)

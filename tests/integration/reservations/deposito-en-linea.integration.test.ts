@@ -1271,7 +1271,12 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
 
       it.each<[string, () => Extra, string, RegExp]>([
         ['por pagar', POR_PAGAR, 'DEPOSIT_NOT_REFUNDABLE', /^Esta cita no tiene un depósito pagado que se pueda devolver\.$/],
-        ['en disputa', () => ({ ...EN_LINEA(), depositStatus: 'DISPUTED' }), 'DEPOSIT_NOT_REFUNDABLE', /no tiene un depósito pagado/],
+        [
+          'en disputa',
+          () => ({ ...EN_LINEA(), depositStatus: 'DISPUTED' }),
+          'DEPOSIT_NOT_REFUNDABLE',
+          /^El cliente reclamó este pago a su banco:/,
+        ],
         ['sin su cobro', () => ({ ...EN_LINEA(), depositProcessorRef: null }), 'DEPOSIT_NOT_REFUNDABLE', /no tiene un depósito pagado/],
         ['ya pedida', () => ({ ...EN_LINEA(), ...PEDIDA() }), 'DEPOSIT_ALREADY_REFUNDED', /^Ya se pidió devolver este depósito\./],
         [

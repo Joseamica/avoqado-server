@@ -3084,7 +3084,7 @@ const CAMPOS_DEL_DEPOSITO = [
   'depositRequestedAt',
   'depositLinkSentAt',
   'depositSettledAt',
-  // hz:0e9fdf20:D6: hoy van vacíos (con una devolución, D4 no deja cambiar de clase); si eso cambia, la nueva no pierde la devolución.
+  // hz:0e9fdf20:D5: la fecha en que se lo regresó el banco. Lo demás de una devolución va vacío: con una, D4 no deja cambiar de clase.
   'depositRefundedAt',
   'refundStatus',
   'refundRequestedAt',
@@ -3199,7 +3199,9 @@ export async function rescheduleClassReservation(args: {
         throw new ConflictError(
           reservation.depositStatus === 'PENDING'
             ? `Esta reserva todavía espera su pago en línea: cámbiala de clase cuando esté pagada${oQuitarlo}.`
-            : 'El pago de esta reserva está en disputa: no se puede cambiar de clase.',
+            : esClienta
+              ? 'Reclamaste este pago a tu banco: mientras se resuelve no puedes cambiar de clase.'
+              : 'El cliente reclamó este pago a su banco: mientras se resuelve no se puede cambiar de clase.',
           'DEPOSIT_NOT_SETTLED',
         )
       }

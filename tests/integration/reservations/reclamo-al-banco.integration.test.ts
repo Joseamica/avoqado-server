@@ -18,7 +18,10 @@ jest.mock('@/communication/sockets', () => {
 import '../../__helpers__/integration-setup'
 import { Prisma, StaffRole, type Reservation } from '@prisma/client'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { cancelClassSession, getClassSession } from '@/services/dashboard/classSession.dashboard.service'
+import { cancelReservation, markNoShow, rescheduleClassReservation } from '@/services/dashboard/reservation.dashboard.service'
 import { computePrepaidOutsideSales } from '@/services/dashboard/salesSummaryCobradoPorAdelantado'
+import emailService from '@/services/email.service'
 import { CATEGORIA_ANTICIPO_SIN_APLICAR } from '@/services/moneyCases/anticiposSinAplicar'
 import { CATEGORIA_ANTICIPO_SIN_RESPUESTA, CATEGORIA_SOBRANTE_DEL_ANTICIPO } from '@/services/moneyCases/anticiposSinRespuesta'
 import { CATEGORIA_DEVOLUCION_RECHAZADA } from '@/services/moneyCases/depositosRechazados'
@@ -32,10 +35,21 @@ import {
 import { CATEGORIA_DEVUELTO_POR_FUERA, registrarDevolucionesPorFuera } from '@/services/payments/devolucionesPorFuera'
 import type { DisputeState } from '@/services/payments/providers/provider.interface'
 import { aplicarReclamosDeCitas, CATEGORIA_RECLAMO_DE_CITA } from '@/services/payments/reclamoDeCita'
-import { anticipoEnLaFicha, depositDecisionDe } from '@/services/reservation/anticipoDelPersonal.service'
-import { checkInReservationAndOpenOrder } from '@/services/reservation/checkIn.service'
+import {
+  anticipoEnLaFicha,
+  cobradoSoloLoQueFaltaba,
+  depositDecisionDe,
+  devolverAnticipo,
+  pedirAnticipo,
+  quedarseConElDeposito,
+} from '@/services/reservation/anticipoDelPersonal.service'
+import * as avisosDeClase from '@/services/reservation/avisosDeClase'
+import { checkInReservationAndOpenOrder, deshacerLlegada } from '@/services/reservation/checkIn.service'
+import { checkInByIdentifier } from '@/services/reservation/kioskCheckIn.service'
+import { consumeKioskQr, issueKioskQrKey, kioskQrSecret, signKioskQr } from '@/services/reservation/kioskQr.service'
 import { descontadoEnSusCuentas } from '@/services/reservation/preguntaDelAnticipo'
 import { ensureReservationPrepaymentTender } from '@/services/reservation/reservationPrepaymentTender'
+import { enLaCitaAceptado } from '@/services/reservation/saldoEnLaCita'
 import prisma from '@/utils/prismaClient'
 
 jest.setTimeout(60_000)
@@ -153,6 +167,19 @@ describe('D5 · el cliente reclama a su banco el pago de su cita (integration, r
         statusLog: [{ status: 'CONFIRMED', at: new Date().toISOString(), by: null }],
         ecommerceMerchantId: de.id,
         ...extra,
+      },
+    })
+  /** Una clase de $250 para 20. */
+  const claseA = (startsAt: Date, status: 'SCHEDULED' | 'CANCELLED' = 'SCHEDULED') =>
+    prisma.classSession.create({
+      data: {
+        venueId: n.venueId,
+        productId: claseId,
+        startsAt,
+        endsAt: new Date(startsAt.getTime() + HORA),
+        duration: 60,
+        capacity: 20,
+        status,
       },
     })
   const leer = (id: string) => prisma.reservation.findUniqueOrThrow({ where: { id } })
@@ -970,15 +997,7 @@ describe('D5 · el cliente reclama a su banco el pago de su cita (integration, r
     const enClase =
       (startsAt: Date, status: 'SCHEDULED' | 'CANCELLED' = 'SCHEDULED'): Paso =>
       async c => {
-        const clase = {
-          venueId: n.venueId,
-          productId: claseId,
-          startsAt,
-          endsAt: new Date(startsAt.getTime() + HORA),
-          duration: 60,
-          capacity: 20,
-        }
-        const { id: classSessionId } = await prisma.classSession.create({ data: { ...clase, status } })
+        const { id: classSessionId } = await claseA(startsAt, status)
         await cambiar(c.id, { classSessionId })
       }
     /** Su cuenta, cobrada completa: `enLinea` es lo que descontó de lo pagado al reservar; el resto se cobró en la caja. */
@@ -1272,6 +1291,226 @@ describe('D5 · el cliente reclama a su banco el pago de su cita (integration, r
       expect(await ganadoDe(r)).toMatchObject(CERRADO)
       await pasa(otro, 'won')
       expect(await ganadoDe(otro)).toMatchObject(ABIERTO)
+    })
+  })
+
+  describe('T5 · lo que se rechaza, dicho con su razón', () => {
+    const de = (c: Reservation) => ({ venueId: n.venueId, reservationId: c.id, staffId: n.gente[0] })
+    /** El banco ya le retiró el dinero al negocio. */
+    const reclamada = async (extra: Extra = EN_LINEA()) => {
+      const { id } = await mk(extra)
+      const r = RECLAMO(await leer(id))
+      await pasa(r)
+      const c = await leer(id)
+      expect(c).toMatchObject(EN_DISPUTA)
+      return { c, r }
+    }
+    const llega = (c: Reservation, answersDepositQuestion?: true) =>
+      checkInReservationAndOpenOrder({
+        reservationId: c.id,
+        venueId: n.venueId,
+        actor: { type: 'HUMAN', staffId: n.gente[0] },
+        source: 'DASHBOARD',
+        now: new Date(),
+        answersDepositQuestion,
+      })
+    const suCuenta = async (c: Reservation) => {
+      const ordenes = await prisma.order.findMany({ where: { reservationId: c.id }, take: 5 })
+      const descontado = await descontadoEnSusCuentas(prisma, { venueId: n.venueId, reservationId: c.id })
+      return ordenes.map(o => [o.status, Number(o.total), Number(o.remainingBalance), Number(descontado)])
+    }
+
+    it.each<[string, string, (c: Reservation) => Promise<unknown>]>([
+      ['«Devolver»', 'DEPOSIT_NOT_REFUNDABLE', c => devolverAnticipo(de(c))],
+      ['«El negocio se los queda»', 'DEPOSIT_QUESTION_NOT_OPEN', c => quedarseConElDeposito(de(c))],
+      ['«Le cobramos todo»', 'DEPOSIT_NOT_REFUNDABLE', c => devolverAnticipo({ ...de(c), answersDepositQuestion: true })],
+      ['«sólo lo que faltaba»', 'DEPOSIT_QUESTION_NOT_OPEN', c => cobradoSoloLoQueFaltaba({ ...de(c), source: 'DASHBOARD' })],
+    ])('%s con DISPUTED: 409 con el texto del reclamo y su código de siempre', async (_boton, code, toca) => {
+      const yaContestada: Extra = { ...EN_LINEA(), ...EMPEZADA(), status: 'CHECKED_IN', depositSettledAt: hace(HORA / 4) }
+      for (const extra of [{ ...EN_LINEA(), ...EMPEZADA() }, { ...DEL_PERSONAL(), ...EMPEZADA() }, NO_ASISTIO(), yaContestada]) {
+        const { c } = await reclamada(extra)
+        await expect(toca(c)).rejects.toMatchObject({
+          statusCode: 409,
+          code,
+          message: 'El cliente reclamó este pago a su banco: ya no se decide desde aquí.',
+        })
+        expect(await leer(c.id)).toEqual(c)
+      }
+      expect(provider.refund).not.toHaveBeenCalled()
+    })
+
+    it.each<[string, true | undefined]>([
+      ['«Todavía no le cobramos»', true],
+      ['«Llegó»', undefined],
+    ])('%s con DISPUTED: marca la llegada y su cuenta nace por $800', async (_boton, contesta) => {
+      const { c } = await reclamada()
+      expect((await llega(c, contesta)).orderId).toBeTruthy()
+      expect(await leer(c.id)).toMatchObject({ status: 'CHECKED_IN', ...EN_DISPUTA })
+      expect(await suCuenta(c)).toEqual([['PENDING', 800, 800, 0]])
+    })
+
+    it.each<[string, (c: Reservation, telefono: string) => Promise<unknown>]>([
+      [
+        'QR',
+        async (c, telefono) => {
+          const { keyId } = await issueKioskQrKey({ venueId: n.venueId, deviceKey: alAzar(), staffId: null, now: new Date() })
+          const ts = Math.floor(Date.now() / 1000)
+          const contacto = { tipo: 'PHONE' as const, valor: telefono, metodo: 'WHATSAPP' as const, probadoEn: Date.now() }
+          return consumeKioskQr({
+            ...{ venueId: n.venueId, keyId, ts, sig: signKioskQr(kioskQrSecret(keyId), n.venueId, keyId, ts) },
+            ...{ customerId: c.customerId!, sesion: { tipo: 'SESION', contactos: [contacto] }, now: new Date() },
+          })
+        },
+      ],
+      [
+        'teléfono',
+        (_c, identifier) =>
+          checkInByIdentifier({ venueId: n.venueId, terminalId: null, stationKey: alAzar(), now: new Date(), identifier }),
+      ],
+    ])('%s con DISPUTED: marca la llegada, sin cuenta', async (_puerta, por) => {
+      const phone = `+5255${String(Date.now()).slice(-8)}`
+      const { id: customerId } = await prisma.customer.create({ data: { venueId: n.venueId, firstName: 'Ana', phone } })
+      const { c } = await reclamada({ ...EN_LINEA(), customerId, startsAt: new Date(Date.now() + HORA / 12) })
+      await por(c, phone)
+      expect(await leer(c.id)).toMatchObject({ status: 'CHECKED_IN', ...EN_DISPUTA })
+      expect(await suCuenta(c)).toEqual([])
+    })
+
+    it('la cuenta que ya descontaba los $300 se queda igual, y «Deshacer llegada» sigue sirviendo', async () => {
+      const c = await mk()
+      await llega(c)
+      const antes = await suCuenta(c)
+      expect(antes).toEqual([[expect.any(String), 800, 500, 300]])
+      await pasa(RECLAMO(c))
+      expect(await leer(c.id)).toMatchObject({ status: 'CHECKED_IN', ...EN_DISPUTA })
+      expect(await suCuenta(c)).toEqual(antes)
+
+      const deshecha = await deshacerLlegada({
+        ...de(c),
+        actor: { type: 'HUMAN', staffId: n.gente[0] },
+        source: 'DASHBOARD',
+        now: new Date(),
+      })
+      expect(deshecha.outcome).toBe('UNDONE')
+      expect(await leer(c.id)).toMatchObject({ status: 'CONFIRMED', ...EN_DISPUTA })
+      expect((await suCuenta(c)).map(([estado, , , descontado]) => [estado, descontado])).toEqual([['CANCELLED', 0]])
+    })
+
+    describe('cancelar y «No asistió»', () => {
+      let espias: jest.SpyInstance[]
+      beforeEach(() => {
+        espias = [
+          jest.spyOn(avisosDeClase, 'avisarClaseCancelada'),
+          jest.spyOn(avisosDeClase, 'avisarDecisionDelDeposito'),
+          jest.spyOn(emailService, 'sendReservationCancelledEmail').mockResolvedValue(true),
+          jest.spyOn(emailService, 'sendDepositDecisionEmail').mockResolvedValue(true),
+        ]
+      })
+      afterEach(() => espias.forEach(e => e.mockRestore()))
+      /** Los correos que salieron, ya terminados los avisos que nadie espera: lo que dice el de cancelar de su dinero, y el de lo decidido. */
+      const correos = async () => {
+        const [cancelada, decidida, deCancelar, deLoDecidido] = espias.map(e => e.mock)
+        await Promise.all([...cancelada.results, ...decidida.results].map(r => r.value))
+        return [deCancelar.calls.map(([, d]) => d.intro), deLoDecidido.calls.length]
+      }
+
+      it.each(['REFUND', 'KEEP', undefined] as const)(
+        'con DISPUTED se hacen, sin tocar el dinero ni decir «Te regresamos» (una ventana vieja mandó %s)',
+        async deposit => {
+          const conCorreo = (): Extra => ({ ...EN_LINEA(), guestEmail: 'ana@example.test' })
+          const { c: cancelada } = await reclamada(conCorreo())
+          await cancelReservation(n.venueId, cancelada.id, n.gente[0], undefined, { deposit })
+          expect(await leer(cancelada.id)).toMatchObject({ status: 'CANCELLED', depositSettledAt: null, ...EN_DISPUTA })
+
+          const { c: noVino } = await reclamada({ ...conCorreo(), ...EMPEZADA() })
+          await markNoShow(n.venueId, noVino.id, n.gente[0], { deposit })
+          expect(await leer(noVino.id)).toMatchObject({ status: 'NO_SHOW', depositSettledAt: null, ...EN_DISPUTA })
+
+          expect(provider.refund).not.toHaveBeenCalled()
+          expect(await correos()).toEqual([[undefined], 0])
+        },
+      )
+
+      it('cancelar la clase entera: su lugar no pide devolución ni se cuenta, tampoco en «No asistió»', async () => {
+        const { id: classSessionId, startsAt, endsAt } = await claseA(en(2))
+        const enEsaClase = (): Extra => ({
+          ...{ ...EN_LINEA(), depositAmount: pesos(250), cobroAceptado: Prisma.DbNull },
+          ...{ productId: claseId, classSessionId, startsAt, endsAt, blockedEndsAt: endsAt },
+        })
+        const pagada = await mk(enEsaClase())
+        const { c: suya } = await reclamada(enEsaClase())
+        const { c: noVino } = await reclamada({ ...enEsaClase(), status: 'NO_SHOW', noShowAt: new Date() })
+        const alCancelar = { count: 1, total: pesos(250) }
+        expect((await getClassSession(n.venueId, classSessionId)).cancelRefunds).toEqual({ ...alCancelar, noShowCount: 0 })
+
+        expect((await cancelClassSession(n.venueId, classSessionId, n.gente[0])).depositRefunds).toEqual(alCancelar)
+        expect(provider.refund).toHaveBeenCalledTimes(1)
+        expect(await leer(pagada.id)).toMatchObject({ status: 'CANCELLED', refundStatus: 'SUCCEEDED' })
+        expect(await leer(suya.id)).toMatchObject({ status: 'CANCELLED', ...EN_DISPUTA })
+        expect(await leer(noVino.id)).toMatchObject({ status: 'NO_SHOW', ...EN_DISPUTA })
+        await correos()
+      })
+    })
+
+    it('mientras decide el banco, y si se lo regresa, en su cita le faltan $800 y no $500', async () => {
+      const falta = async (id: string) => {
+        const c = await leer(id)
+        return enLaCitaAceptado(c.cobroAceptado, c.status, c)
+      }
+      const c = await mk()
+      const r = RECLAMO(c)
+      expect(await falta(c.id)).toBe(500)
+      await pasa(r)
+      expect(await falta(c.id)).toBe(800)
+      await pasa(r, 'lost')
+      expect(await falta(c.id)).toBe(800)
+      await pasa(r, 'won')
+      expect(await falta(c.id)).toBe(500)
+    })
+
+    it('pedir otro anticipo después de perder: se lo regresó el banco, y se le cobra completo', async () => {
+      for (const extra of [DEL_PERSONAL(), EN_LINEA()]) {
+        const { c, r } = await reclamada(extra)
+        await pasa(r, 'lost')
+        await expect(pedirAnticipo({ ...de(c), amount: pesos(100) })).rejects.toMatchObject({
+          statusCode: 409,
+          code: 'DEPOSIT_ALREADY_REFUNDED',
+          message: 'El banco le regresó al cliente el anticipo de esta cita: cóbrale completo cuando llegue.',
+        })
+      }
+    })
+
+    describe('cambiar de clase', () => {
+      /** Su lugar pagado en una clase, y otra a la que se quiere cambiar. */
+      const enClase = async () => {
+        const [{ id: classSessionId, startsAt, endsAt }, otra] = [await claseA(en(2)), await claseA(en(3))]
+        const suya: Extra = { productId: claseId, classSessionId, startsAt, endsAt, blockedEndsAt: endsAt }
+        return { ...(await reclamada({ ...EN_LINEA(), ...suya })), otra: otra.id }
+      }
+      const cambia = (c: Reservation, newClassSessionId: string, rescheduledBy = n.gente[0]) =>
+        rescheduleClassReservation({ venueId: n.venueId, reservationId: c.id, newClassSessionId, rescheduledBy })
+
+      it('con DISPUTED no se puede: un texto para el personal y otro para el CLIENTE', async () => {
+        const { c, otra } = await enClase()
+        for (const [quien, message] of [
+          [n.gente[0], 'El cliente reclamó este pago a su banco: mientras se resuelve no se puede cambiar de clase.'],
+          ['CUSTOMER', 'Reclamaste este pago a tu banco: mientras se resuelve no puedes cambiar de clase.'],
+        ])
+          await expect(cambia(c, otra, quien)).rejects.toMatchObject({ statusCode: 409, code: 'DEPOSIT_NOT_SETTLED', message })
+        expect(await leer(c.id)).toEqual(c)
+      })
+
+      it('después de perder sí: la fecha en que se lo regresó el banco viaja, y el Resumen de ventas sigue restando los $300', async () => {
+        const { c, r, otra } = await enClase()
+        // Un día que no usa ninguna otra prueba.
+        const ese = new Date('2027-03-08T18:00:00.000Z')
+        const resumen = () => computePrepaidOutsideSales(n.venueId, new Date('2027-03-08T06:00:00Z'), new Date('2027-03-09T05:59:59.999Z'))
+        await pasa(r, 'lost', ese)
+        const { id } = await cambia(c, otra)
+        expect(await leer(id)).toMatchObject({ classSessionId: otra, ...PERDIDA, depositRefundedAt: ese })
+        expect(await leer(c.id)).toMatchObject({ status: 'CANCELLED', depositStatus: null, depositRefundedAt: null })
+        expect(await resumen()).toMatchObject({ reservationDeposits: -300, reservationDepositsRefunded: 300 })
+      })
     })
   })
 })
