@@ -30,6 +30,8 @@ import type { McpScope } from './scope'
 const EN_CURSO_MS = 2 * 60_000
 /** Cuánto atrás avisa una vista previa nueva que ese mismo cambio ya se confirmó, y cuánto se reconoce lo creado sin confirmar. */
 const AVISO_MS = 3_600_000
+/** Más de lo que una petición puede tardar antes de buscar su recibo (fila, permisos, candado: `MCP_REQUEST_TIMEOUT_MS`): la hora es desde que LLEGA. */
+const TARDA_EN_LLEGAR_MS = 45_000
 const TOPE_DE_RESPUESTA = 512 * 1024 // cabe la lista de 500 códigos de `set_stock_by_code`
 
 type Resultado = {
@@ -197,7 +199,7 @@ export async function crearUnaVez(
   const changeHash = huellaDe(cambio) // sólo su huella: del `cambio` sale la llave con que se cifra la respuesta
   const tokenDe = (recibo: string) => operationHash([cambio, recibo])
   const id = cuid()
-  const desde = new Date(Date.now() - AVISO_MS) // desde que llegó: esperar el candado no hace viejo al anterior
+  const desde = new Date(Date.now() - AVISO_MS - TARDA_EN_LLEGAR_MS)
   const anterior = await runWithoutCancellation(() =>
     prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`mcp-crear:${changeHash}`}, 0))::text`

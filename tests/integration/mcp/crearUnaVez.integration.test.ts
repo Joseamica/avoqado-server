@@ -447,6 +447,15 @@ describe('cuándo sí se hace otra vez', () => {
     expect(hechas).toHaveLength(2)
   })
 
+  it('llegó a los 59:59 y tardó en pasar por los permisos: sigue siendo una repetición (Codex r6 #1)', async () => {
+    const { hechas, registrar } = deMentira(() => text({ ok: true }))
+    const llamar = await conectar([registrar])
+    const p = pedido()
+    await llamar('create_product', p)
+    expect(await masTarde(60.5, () => llamar('create_product', p))).toMatchObject({ ok: false, yaSeHizo: true })
+    expect(hechas).toHaveLength(1)
+  })
+
   it('la hora se cuenta desde que llega la petición, no desde que le toca su turno (Codex r5 #3)', async () => {
     const { hechas, registrar } = deMentira(() => text({ ok: true }))
     const llamar = await conectar([registrar])
