@@ -4,6 +4,8 @@
  * El token del panel dura 24 h (30 días en la TPV) y congela el puesto al emitirse: a quien le quitan el superadmin
  * seguía entrando con él a todo lo que se fía de `authContext.role`. «Ver como» lo confirma el guard (D6); aquí va el
  * token SUPERADMIN normal. MASTER_ADMIN (entrada de soporte con código, sin fila en la base) queda exento.
+ *
+ * hz:4c6cc82a:D1 · además, la entrada de una persona SUPERADMIN trae su propia sesión guardada, viva.
  */
 import { Request, Response, NextFunction } from 'express'
 import jwt from 'jsonwebtoken'
@@ -11,6 +13,8 @@ import { authenticateTokenMiddleware } from '@/middlewares/authenticateToken.mid
 import { buildAuthContextFromPayload } from '@/security'
 import { isJtiRevoked } from '@/utils/tokenRevocation'
 import { superadminPorConfirmar } from '@/services/access/rolVigente'
+import { _olvidarSuperadmins } from '@/services/access/sesionDeSuperadmin'
+import { _limpiarCacheDeSesiones } from '@/services/auth/sessionCache'
 import prisma from '@/utils/prismaClient'
 
 jest.mock('jsonwebtoken', () => {
@@ -32,7 +36,11 @@ jest.mock('@/services/liveDemo.service', () => ({
   updateLiveDemoActivity: jest.fn().mockResolvedValue(undefined),
 }))
 
+jest.mock('@/services/alerts/opsAlert.service', () => ({ sendOpsAlert: jest.fn().mockResolvedValue(true) }))
+
 const filaSuperadmin = prisma.staffVenue.findFirst as jest.Mock
+const personas = prisma.staff.findMany as jest.Mock
+const suSesion = prisma.session.findFirst as jest.Mock
 
 describe('superadminPorConfirmar', () => {
   it('«Ver como»: confirma a quien actúa (act.sub), no a la persona suplantada', () => {
@@ -68,6 +76,12 @@ describe('authenticateTokenMiddleware · SUPERADMIN vigente', () => {
     mockReq = { cookies: {}, headers: { authorization: 'Bearer valid.jwt.token' }, method: 'GET', path: '/x' } as any
     ;(buildAuthContextFromPayload as jest.Mock).mockReturnValue({ userId: 'sa1', role: 'SUPERADMIN', isImpersonating: false })
     ;(isJtiRevoked as jest.Mock).mockResolvedValue(false)
+    _olvidarSuperadmins()
+    _limpiarCacheDeSesiones()
+    personas.mockResolvedValue([{ id: 'sa1' }])
+    ;(prisma.session.findUnique as jest.Mock).mockResolvedValue({ revokedAt: null, revokedReason: null, pendienteDeUso: false })
+    suSesion.mockImplementation(async ({ where }: any) => (where.id === 's1' && where.staffId === 'sa1' ? { id: 's1' } : null))
+    delete process.env.TOTP_MASTER_SECRET
   })
 
   // ── NEW FEATURE ──
@@ -99,8 +113,8 @@ describe('authenticateTokenMiddleware · SUPERADMIN vigente', () => {
     expect(mockNext).not.toHaveBeenCalled()
   })
 
-  it('sigue siendo superadmin ⇒ pasa', async () => {
-    ;(jwt.verify as jest.Mock).mockReturnValue({ sub: 'sa1', venueId: 'v1', role: 'SUPERADMIN' })
+  it('sigue siendo superadmin y trae su sesión ⇒ pasa', async () => {
+    ;(jwt.verify as jest.Mock).mockReturnValue({ sub: 'sa1', venueId: 'v1', role: 'SUPERADMIN', sid: 's1' })
     filaSuperadmin.mockResolvedValue({ id: 'sv1' })
 
     await authenticateTokenMiddleware(mockReq as Request, mockRes as Response, mockNext)
@@ -109,8 +123,45 @@ describe('authenticateTokenMiddleware · SUPERADMIN vigente', () => {
     expect(statusMock).not.toHaveBeenCalled()
   })
 
+  // ── hz:4c6cc82a:D1 ──
+  it.each([
+    ['sin sesión', { sub: 'sa1', venueId: 'v1', role: 'SUPERADMIN' }],
+    ['sin sesión y con otro puesto escrito', { sub: 'sa1', venueId: 'v1', role: 'OWNER' }],
+    ['con la sesión de otra persona', { sub: 'sa1', venueId: 'v1', role: 'SUPERADMIN', sid: 's-de-otra' }],
+    ['«Ver como» sin sesión', { sub: 'cajera', venueId: 'v1', role: 'CASHIER', act: { sub: 'sa1', expiresAt: 4e9 } }],
+  ])('🔴 %s ⇒ 401 «Sesión cerrada» y no pasa', async (_caso, entrada) => {
+    ;(jwt.verify as jest.Mock).mockReturnValue(entrada)
+    filaSuperadmin.mockResolvedValue({ id: 'sv1' })
+
+    await authenticateTokenMiddleware(mockReq as Request, mockRes as Response, mockNext)
+
+    expect(mockNext).toHaveBeenCalledTimes(1)
+    expect((mockNext as jest.Mock).mock.calls[0][0]).toMatchObject({ statusCode: 401, code: 'SESSION_CLOSED' })
+    expect((mockReq as any).authContext).toBeUndefined()
+  })
+
+  it('no se ha podido saber quién es superadmin ⇒ 503 sin borrar la cookie', async () => {
+    ;(jwt.verify as jest.Mock).mockReturnValue({ sub: 'st1', venueId: 'v1', role: 'OWNER' })
+    personas.mockRejectedValue(new Error('db down'))
+
+    await authenticateTokenMiddleware(mockReq as Request, mockRes as Response, mockNext)
+
+    expect(statusMock).toHaveBeenCalledWith(503)
+    expect(clearCookieMock).not.toHaveBeenCalled()
+    expect(mockNext).not.toHaveBeenCalled()
+  })
+
+  it('el código de emergencia sin su secreto configurado no pasa', async () => {
+    ;(jwt.verify as jest.Mock).mockReturnValue({ sub: 'MASTER_ADMIN', venueId: 'v1', role: 'SUPERADMIN' })
+
+    await authenticateTokenMiddleware(mockReq as Request, mockRes as Response, mockNext)
+
+    expect((mockNext as jest.Mock).mock.calls[0][0]).toMatchObject({ statusCode: 401 })
+  })
+
   // ── REGRESIÓN ──
-  it('MASTER_ADMIN pasa sin consultar la base', async () => {
+  it('MASTER_ADMIN (con su secreto configurado) pasa sin consultar la base', async () => {
+    process.env.TOTP_MASTER_SECRET = 'configurado'
     ;(jwt.verify as jest.Mock).mockReturnValue({ sub: 'MASTER_ADMIN', venueId: 'v1', role: 'SUPERADMIN' })
 
     await authenticateTokenMiddleware(mockReq as Request, mockRes as Response, mockNext)

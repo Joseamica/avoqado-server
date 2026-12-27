@@ -123,7 +123,9 @@ export async function abrirCasosDeAnticiposSinAplicarEn(db: Pick<Prisma.Transact
        AND (res."depositPaidAt" > "Order"."createdAt" - make_interval(mins => ${HOLGURA_DEL_PAGO_MIN}) OR ${DESHECHA})
        AND NOT EXISTS (SELECT 1 FROM "MoneyAnomaly" m WHERE m."stripeEventId" = $3 || "Order".id AND m.category = $4)
      ORDER BY "Order"."createdAt", "Order".id
-     LIMIT ${ANTICIPOS_POR_CORRIDA}`,
+     LIMIT ${ANTICIPOS_POR_CORRIDA}
+     -- hz:0e9fdf20:D5: como en depositosRechazados.ts: la que alguien está cambiando se ve en la siguiente corrida.
+     FOR NO KEY UPDATE OF res SKIP LOCKED`,
     DIAS_DE_ANTICIPOS_SIN_APLICAR,
     PREFIJO_DEL_DESHACER_DEL_ANTICIPO,
     llaveDeAnticipoSinAplicar(''),

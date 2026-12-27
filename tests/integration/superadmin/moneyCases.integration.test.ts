@@ -11,6 +11,7 @@ import { Prisma, StaffRole } from '@prisma/client'
 import jwt from 'jsonwebtoken'
 import app from '@/app'
 import { startApiServer, api } from '@tests/__helpers__/apiServer'
+import { createSession } from '@/services/auth/session.service'
 import prisma from '@/utils/prismaClient'
 
 // La bitácora de verdad (el setup de integración la reemplaza por un doble): aquí se comprueba el asiento en la tabla.
@@ -31,8 +32,11 @@ let otroSuperToken = ''
 let venueId = ''
 let n = 0
 
-const firmar = (staffId: string, org: string, venue: string, role: StaffRole) =>
-  jwt.sign({ sub: staffId, orgId: org, venueId: venue, role }, process.env.ACCESS_TOKEN_SECRET as string, { expiresIn: '30m' })
+// Con su sesión guardada, como la real (hz:4c6cc82a:D1).
+const firmar = async (staffId: string, org: string, venue: string, role: StaffRole) => {
+  const { id: sid } = await createSession({ staffId, venueId: venue, authMethod: 'PASSWORD' })
+  return jwt.sign({ sub: staffId, orgId: org, venueId: venue, role, sid }, process.env.ACCESS_TOKEN_SECRET as string, { expiresIn: '30m' })
+}
 
 const sembrar = async (over: Partial<Prisma.MoneyAnomalyUncheckedCreateInput> = {}) =>
   prisma.moneyAnomaly.create({
@@ -84,9 +88,9 @@ beforeAll(async () => {
   ] as const) {
     await prisma.staffVenue.create({ data: { staffId: s.id, venueId: venue.id, role, active: true } })
   }
-  superToken = firmar(superadmin.id, org.id, venue.id, StaffRole.SUPERADMIN)
-  otroSuperToken = firmar(otro.id, org.id, venue.id, StaffRole.SUPERADMIN)
-  ownerToken = firmar(owner.id, org.id, venue.id, StaffRole.OWNER)
+  superToken = await firmar(superadmin.id, org.id, venue.id, StaffRole.SUPERADMIN)
+  otroSuperToken = await firmar(otro.id, org.id, venue.id, StaffRole.SUPERADMIN)
+  ownerToken = await firmar(owner.id, org.id, venue.id, StaffRole.OWNER)
 })
 
 afterAll(async () => {

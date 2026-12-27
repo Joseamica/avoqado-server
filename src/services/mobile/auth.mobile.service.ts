@@ -14,6 +14,7 @@ import { withDeadlockRetry } from '../../utils/serializableRetry'
 import crypto from 'crypto'
 import { AuthenticationError, BadRequestError, ForbiddenError } from '../../errors/AppError'
 import * as jwtService from '../../jwt.service'
+import { superadminSinSesion } from '@/services/access/sesionDeSuperadmin'
 import { activarSiPendiente, codigoDeSesionCerrada, createSession, motivoDelCierre, revokeSession } from '@/services/auth/session.service'
 import { huellaDeContrasena } from '@/services/onboarding/boletoDeAlta'
 import { comprobarContrasena } from '@/services/auth/comprobarContrasena'
@@ -970,6 +971,11 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
     // hz:1122f93f:D4: las que quedan de antes de las sesiones revocables no tienen huella: al cambiar la llave tendrían que volver a entrar.
     // Se cuentan antes de cambiarla (cada una vive 7 días desde su última renovación).
     logger.warn('🔐 [MOBILE AUTH] Refresh sin sesión (entrada vieja)', { staffId: payload.sub, venueId: payload.venueId })
+  }
+
+  // hz:4c6cc82a:D1: a la persona SUPERADMIN sin su sesión no se le renueva: la entrada nueva daría 401 y la app se quedaría en ciclo.
+  if (await superadminSinSesion(payload)) {
+    throw new AuthenticationError('Tu sesión ya no es válida. Vuelve a iniciar sesión.', codigoDeSesionCerrada(null))
   }
 
   // 2. Find the staff

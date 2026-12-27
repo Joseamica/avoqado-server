@@ -36,7 +36,7 @@ jest.mock('../../../src/services/dashboard/activity-log.service', () => ({ logAc
 import request from 'supertest'
 import jwt from 'jsonwebtoken'
 import { prismaMock } from '@tests/__helpers__/setup'
-import { simularSuperadminReal } from '@tests/__helpers__/venueRoleMock'
+import { SESION_DE_PRUEBA, simularSuperadminReal } from '@tests/__helpers__/venueRoleMock'
 import { definicionDePrueba, idsDeLaVersion, punteroA } from '@tests/__helpers__/planOfferFixtures'
 
 const app = require('../../../src/app').default
@@ -46,9 +46,13 @@ const PATH = '/api/v1/superadmin/launch-campaigns'
 function token(role: string) {
   // El SUPERADMIN del token sólo vale si la base lo confirma (Codex H6/S5).
   simularSuperadminReal(role === 'SUPERADMIN')
-  return jwt.sign({ sub: 'user_test', orgId: 'org_test', venueId: 'venue_test', role }, process.env.ACCESS_TOKEN_SECRET as string, {
-    expiresIn: '15m',
-  })
+  return jwt.sign(
+    { sub: 'user_test', orgId: 'org_test', venueId: 'venue_test', role, sid: SESION_DE_PRUEBA },
+    process.env.ACCESS_TOKEN_SECRET as string,
+    {
+      expiresIn: '15m',
+    },
+  )
 }
 
 beforeEach(() => {

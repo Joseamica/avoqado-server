@@ -785,6 +785,8 @@ prismaMock.venueSettings.findUnique.mockResolvedValue(null)
 // sessions yet (auth.permisosDeLaApp.test.ts, auth.loginSuspendedVenue.test.ts) keep passing;
 // tests exercising the Session itself override with their own mockResolvedValue.
 prismaMock.session.create.mockResolvedValue({ id: 'session-mock-default' })
+// hz:4c6cc82a:D1: cada petición pregunta quién es SUPERADMIN (`sesionDeSuperadmin`). Por default, nadie.
+prismaMock.staff.findMany.mockResolvedValue([])
 // Parte A (sesiones revocables) — Task 10: idem, para el primer RefreshGrant que el login
 // emite justo después (issueGrant). Mismo motivo que el default de session.create arriba.
 prismaMock.refreshGrant.create.mockResolvedValue({ id: 'refresh-grant-mock-default' })

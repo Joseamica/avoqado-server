@@ -12,9 +12,10 @@
  *    `reservationId` en su metadata); sólo si no hay una viva pide otra, con una llave de ESE intento. «charge_already_refunded»
  *    quiere decir que el dinero ya regresó.
  *  - FAILED sólo con un «no» definitivo (el comercio sin Stripe, Stripe rechaza la solicitud o la devolución): queda a la vista del
- *    dueño en el panel. Un error pasajero (red, 5xx, sin respuesta) nunca la da por fallida, porque la respuesta perdida pudo traer
- *    la devolución hecha (Codex r9 #1): sigue «en proceso» y se reintenta para siempre, con espera creciente hasta 6 h. Si tarda
- *    demasiado, se avisa una vez al dueño y a los administradores.
+ *    dueño en el panel. Lo que choca con un reclamo del cliente a su banco (Stripe contesta «charge_disputed», o detuvo la que iba en
+ *    camino) no es definitivo, porque el negocio lo puede ganar (hz:0e9fdf20:D5). Tampoco un error pasajero (red, 5xx, sin respuesta),
+ *    porque la respuesta perdida pudo traer la devolución hecha (Codex r9 #1). Los dos siguen «en proceso» y se reintentan para siempre,
+ *    con espera creciente hasta 6 h. Si tarda demasiado, se avisa una vez al dueño y a los administradores.
  */
 import { NotificationPriority, NotificationType } from '@prisma/client'
 import logger from '@/config/logger'
@@ -22,6 +23,7 @@ import { logAction } from '@/services/dashboard/activity-log.service'
 import { BadRequestError } from '@/errors/AppError'
 import { getProvider } from '@/services/payments/provider-registry'
 import { CATEGORIA_COBRO_EN_CANCELADA } from '@/services/payments/cobroDelDeposito'
+import { EL_CLIENTE_RECLAMO } from '@/services/payments/errorPermanenteDeStripe'
 import prisma from '@/utils/prismaClient'
 import { utcTs } from '@/utils/sqlDates'
 
@@ -254,7 +256,8 @@ async function intentar(
   intento: number,
 ): Promise<Desenlace> {
   const merchant = await comercioDelDeposito(r)
-  if (!merchant) return { estado: 'FAILED', ref: null, motivo: 'El negocio no tiene una cuenta de Stripe activa para reembolsar el depósito' }
+  if (!merchant)
+    return { estado: 'FAILED', ref: null, motivo: 'El negocio no tiene una cuenta de Stripe activa para reembolsar el depósito' }
   const provider = getProvider(merchant)
   const paymentIntentId = r.depositProcessorRef!
   try {
@@ -262,7 +265,9 @@ async function intentar(
       const leida = await provider.getRefund(merchant, r.refundProcessorRef)
       if (leida.status === 'SUCCEEDED') return { estado: 'SUCCEEDED', ref: leida.refundId }
       if (leida.status === 'PENDING') return { estado: 'PENDING', ref: leida.refundId, motivo: null }
-      return { estado: 'FAILED', ref: leida.refundId, motivo: leida.failureReason ?? 'Stripe no pudo completar el reembolso' }
+      // hz:0e9fdf20:D5: la detuvo el reclamo del cliente a su banco, no es un «no» definitivo: si el negocio lo gana, se pide otra.
+      if (leida.failureReason !== EL_CLIENTE_RECLAMO)
+        return { estado: 'FAILED', ref: leida.refundId, motivo: leida.failureReason ?? 'Stripe no pudo completar el reembolso' }
     }
     const nuestras = (await provider.listRefunds(merchant, paymentIntentId)).filter(
       d => d.metadata?.reservationId === r.id && (d.status === 'SUCCEEDED' || d.status === 'PENDING'),
@@ -285,7 +290,8 @@ async function intentar(
   } catch (e: any) {
     if (e?.code === 'charge_already_refunded') return { estado: 'SUCCEEDED', ref: null }
     const motivo = String(e?.message ?? 'Error de Stripe').slice(0, 500)
-    if (esPermanente(e)) return { estado: 'FAILED', ref: null, motivo }
+    // hz:0e9fdf20:D5: es un 400, pero el reclamo se puede ganar y entonces sí deja devolver; como FAILED, el negocio la pagaría por otra vía.
+    if (e?.code !== 'charge_disputed' && esPermanente(e)) return { estado: 'FAILED', ref: null, motivo }
     logger.warn(`⚠️ [RESERVATION DEPOSIT] Intento ${intento} de devolver ${r.confirmationCode} falló; se reintenta`, { motivo })
     return { estado: 'PENDING', ref: null, motivo }
   }

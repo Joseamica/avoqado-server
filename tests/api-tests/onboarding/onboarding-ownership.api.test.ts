@@ -35,7 +35,11 @@ const ORG = 'clzzzzzzzzzzzzzzzzzzzzzzzz'
 const BASE = `/api/v1/onboarding/organizations/${ORG}`
 
 function token(role: string, sub = 'staff_ajeno') {
-  return jwt.sign({ sub, orgId: 'otra_org', venueId: 'v1', role }, process.env.ACCESS_TOKEN_SECRET as string, { expiresIn: '15m' })
+  return jwt.sign(
+    { sub, orgId: 'otra_org', venueId: 'v1', role, ...(role === 'SUPERADMIN' && { sid: 'sesion-de-prueba' }) },
+    process.env.ACCESS_TOKEN_SECRET as string,
+    { expiresIn: '15m' },
+  )
 }
 
 beforeEach(() => {
@@ -85,10 +89,13 @@ describe('SUPERADMIN pasa el guardia', () => {
     // Superadmin DE VERDAD: la base lo confirma (Codex H6/ronda 3), no basta con que el token lo diga.
     ;(prismaMock.staffVenue.findFirst as jest.Mock).mockResolvedValue({ id: 'fila-sa' })
     ;(prismaMock.onboardingProgress.findUnique as jest.Mock).mockResolvedValue(null)
+    // …y con su sesión guardada (hz:4c6cc82a:D1): sin ella recibe 401, y «no 403» pasaría sin medir el guardia.
+    ;(prismaMock.session.findUnique as jest.Mock).mockResolvedValue({ id: 'sesion-de-prueba', revokedAt: null })
+    ;(prismaMock.session.findFirst as jest.Mock).mockResolvedValue({ id: 'sesion-de-prueba' })
     const res = await request(app)
       .get(`${BASE}/progress`)
       .set('Authorization', `Bearer ${token('SUPERADMIN', 'sa')}`)
-    expect(res.status).not.toBe(403)
+    expect([401, 403]).not.toContain(res.status)
   })
 })
 

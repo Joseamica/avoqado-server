@@ -248,6 +248,8 @@ app.get('/api/v1/delivery/rappi/oauth/result', requestLoggerMiddleware, resultad
 
 // Customer-facing MCP OAuth 2.1 Authorization Server: DCR, /authorize (bcrypt consent), /token,
 // /revoke, and discovery metadata — all at the app root (required by the SDK).
+// El logger va aquí EXPLÍCITO, como en /api/v1/public: estas rutas se montan antes que el general (hz:4c6cc82a:D1).
+app.use(['/mcp', '/authorize', '/mcp-oauth', '/token', '/revoke', '/register'], requestLoggerMiddleware)
 mountCustomerMcpAuth(app)
 
 // Customer-facing MCP endpoint (Streamable HTTP). Guarded by the SDK bearer middleware, which

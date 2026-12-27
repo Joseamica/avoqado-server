@@ -31,6 +31,7 @@ keywords:
 
 ## Problemas frecuentes
 
+- «¿Cómo te atendimos?» no sale si la caja ya se lo pregunta al cliente en su pantalla, ni al vender sólo un paquete.
 - Si sale *Cobro sin confirmar*, no vuelvas a cobrar esa venta: puede que sí se haya cobrado.
 
 ## Sin internet

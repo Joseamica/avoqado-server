@@ -99,6 +99,11 @@ describe('set_reservation_status dispatch', () => {
     expect(mockNoShow).toHaveBeenCalledWith('v1', 'r1', 's1', { deposit: undefined })
     expect(mockNoShow).not.toHaveBeenCalledWith('v1', 'r1', 'SYSTEM')
   })
+  it('no_show de quien reclamó el pago a su banco: se marca y lo dice (hz:0e9fdf20:D5)', async () => {
+    mockNoShow.mockResolvedValueOnce({ id: 'r1', status: 'NO_SHOW', depositStatus: 'DISPUTED', refundStatus: null } as never)
+    const r = JSON.parse((await call('no_show')).content[0].text)
+    expect(r).toMatchObject({ ok: true, message: 'Quedó como «No se presentó». El cliente reclamó este pago a su banco.' })
+  })
   it('audits RESERVATION_<STATUS> with from/to + source=customer-mcp, attributed to the staff', async () => {
     await call('no_show')
     expect(mockLogAction).toHaveBeenCalledTimes(1)

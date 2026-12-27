@@ -6,6 +6,9 @@ import {
   tokenParaElSelector,
 } from '../../../src/mcp/oauth/orgPick'
 import { renderLoginPage } from '../../../src/mcp/oauth/loginPage'
+import jwt from 'jsonwebtoken'
+import { ACCESS_TOKEN_SECRET } from '@/config/env'
+import { avisarEntradaRechazada, esPersonaSuperadmin } from '@/services/access/sesionDeSuperadmin'
 import prisma from '@/utils/prismaClient'
 
 jest.mock('@/utils/prismaClient', () => ({
@@ -17,6 +20,10 @@ let mockCorte: string | null = null
 jest.mock('@/utils/passwordChangeGuard', () => ({
   motivoDeConcesionInvalidada: async () => mockCorte,
   emisionDelToken: jest.requireActual('@/utils/passwordChangeGuard').emisionDelToken,
+}))
+jest.mock('@/services/access/sesionDeSuperadmin', () => ({
+  esPersonaSuperadmin: jest.fn(async () => false),
+  avisarEntradaRechazada: jest.fn(),
 }))
 const m = prisma as unknown as { staffOrganization: { findMany: jest.Mock }; staff: { findUnique: jest.Mock } }
 
@@ -135,5 +142,26 @@ describe('selector vinculado al consentimiento', () => {
   })
   it('un selector antiguo sin vínculo no sirve para un consentimiento nuevo', async () => {
     expect(await verificarTokenDelSelector(issueOrgPickToken('staff-123'), 'request-1')).toBeNull()
+  })
+})
+
+describe('hz:4c6cc82a:D1 — el pase del selector de un SUPERADMIN vale sólo si lo dio este servidor', () => {
+  const deOtroLado = () =>
+    jwt.sign({ sub: 'sa1', emitidoMs: Date.now() - 1_000 }, ACCESS_TOKEN_SECRET, { audience: 'avoqado-mcp-orgpick', expiresIn: '5m' })
+  beforeEach(() => jest.mocked(esPersonaSuperadmin).mockImplementation(async id => id === 'sa1'))
+  afterEach(() => jest.mocked(esPersonaSuperadmin).mockImplementation(async () => false))
+
+  it('el que dio este servidor pasa', async () => {
+    expect(await verifyOrgPickToken(issueOrgPickToken('sa1'))).toBe('sa1')
+  })
+
+  it('🔴 uno que no dio, no pasa y avisa', async () => {
+    expect(await verifyOrgPickToken(deOtroLado())).toBeNull()
+    expect(avisarEntradaRechazada).toHaveBeenCalledWith('sa1', undefined, expect.any(String))
+  })
+
+  it('regresión: el de los demás sigue pasando aunque el servidor haya reiniciado', async () => {
+    jest.mocked(esPersonaSuperadmin).mockResolvedValue(false)
+    expect(await verifyOrgPickToken(deOtroLado())).toBe('sa1')
   })
 })
