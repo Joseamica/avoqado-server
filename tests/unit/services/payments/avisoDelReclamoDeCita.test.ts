@@ -118,6 +118,7 @@ describe('avisoDelReclamoDeCita', () => {
       `Ese dinero ya no regresa. En total le han regresado ${cuanto} de los $300 que pagó. Si ya recibió su servicio y no se lo cobraste completo, acuerda con el cliente cómo te lo paga.`
     expect(aviso('PERDIDO', { importeCents: 10_000 })).toEqual({ title: 'El banco le regresó los $100 a Ana', message: DICE('$100') })
     expect(mensaje('PERDIDO', { importeCents: 10_000, devueltoCents: 5_000 })).toBe(DICE('$150'))
+    expect(mensaje('PERDIDO', { importeCents: 10_000, retiradoPorOtro: true })).not.toContain('En total')
   })
 
   it('retirado por una parte: la cita no cambió, así que no dice «su cuenta sale completa» ni «Ya se había pedido su devolución»', () => {

@@ -90,7 +90,7 @@
     {
       "ruta": "Ganó: «Abre su cita y decide»",
       "archivo": "avoqado-server/src/services/payments/avisoDelReclamoDeCita.ts",
-      "linea": 125
+      "linea": 127
     },
     {
       "ruta": "Lo que ve el cliente",

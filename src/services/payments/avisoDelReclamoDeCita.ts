@@ -100,6 +100,8 @@ export function avisoDelReclamoDeCita(d: DatosDelAvisoDeCita): { title: string; 
           yaDevuelto && 'Ya se lo habías devuelto: lo recibió dos veces.',
           !yaDevuelto &&
             !reclamaTodo(d) &&
+            // Con otro reclamo que también retiró, el total no se sabe aquí.
+            !d.retiradoPorOtro &&
             `En total le han regresado ${importeConMoneda(d.devueltoCents + d.importeCents, d.moneda)} de los ${cargo} que pagó.`,
           !yaDevuelto &&
             (d.devolucion
