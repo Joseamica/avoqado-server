@@ -125,7 +125,7 @@ type Venta = Awaited<ReturnType<typeof venta>>
 const aprobada = () => ({ status: 'COMPLETED', reviewedById: mundo.m.owner, reviewedAt: new Date(DIA) })
 const conocidos = () => [mundo.m.venueId, mundo.m.owner, mundo.m.bea]
 /** La comisión de esa venta: la mueve la revisión de comisiones, después; aquí sólo se dice. */
-const COMISION = 20
+const COMISION = '$20.00'
 const cual = async (v: Venta) =>
   `la venta del SIM ${v.sv.serialNumbers[0]} que hizo bea QA en ${
     (await prisma.venue.findUniqueOrThrow({ where: { id: mundo.m.venueId }, select: { name: true } })).name

@@ -101,7 +101,7 @@ const instruction = expect.any(String)
 const deLoRetenido = (r: Retenido, accion: string, mas: Record<string, unknown> = {}, tambien: Record<string, unknown> = {}) => ({
   ...mundo,
   // Lo que costó esa SIM: se dice para reconocer la venta.
-  conocidos: [...conocidos(), 50],
+  conocidos: [...conocidos(), '$50.00'],
   pedir: pide(accion, { retenidoId: r.id, ...mas }),
   datos: { instruction, change: { accion, retenidoId: r.id, tipo: r.tipo, promoter: 'ana QA', sucursal: tienda, ...tambien } },
 })
