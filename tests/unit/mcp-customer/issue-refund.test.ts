@@ -153,7 +153,7 @@ describe('hz:9bf53679:D4: confirmar sobre las devoluciones que se vieron', () =>
     expect(mockExigirVistas).toHaveBeenCalledWith(tx, {
       venueId: 'v1',
       orderId: 'o1',
-      paymentId: 'pay-1',
+      origen: 'pay-1',
       devolucionesDelFolioVistas: comparadas,
     })
   })

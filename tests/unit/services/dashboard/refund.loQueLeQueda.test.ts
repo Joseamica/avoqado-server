@@ -4,7 +4,8 @@
  * candado. El cobro lleva propina a propósito: sin ella, contar sólo la venta devuelta daría lo mismo.
  */
 import { PaymentType, TransactionStatus } from '@prisma/client'
-import { centavosQueLeQuedanAlCobro } from '@/services/dashboard/refund.dashboard.service'
+import { centavosQueLeQuedanAlCobro, exigirDevolucionesVistasEnTx } from '@/services/dashboard/refund.dashboard.service'
+import { TOPES_POR_ORDEN } from '@/services/fiscal/librosDeOrdenes'
 import { prismaMock } from '../../../__helpers__/setup'
 
 const VENUE = 'venue-1'
@@ -19,7 +20,13 @@ const devolucion = (amount: number, tipAmount: number) => ({
 
 describe('centavosQueLeQuedanAlCobro (hz:3a184f5b:D4)', () => {
   beforeEach(() => {
-    prismaMock.payment.findFirst.mockResolvedValue({ amount: 400, tipAmount: 50, processorData: {}, processorId: null, orderId: 'o1' } as any)
+    prismaMock.payment.findFirst.mockResolvedValue({
+      amount: 400,
+      tipAmount: 50,
+      processorData: {},
+      processorId: null,
+      orderId: 'o1',
+    } as any)
     prismaMock.$queryRaw.mockResolvedValue([])
   })
 
@@ -34,14 +41,26 @@ describe('centavosQueLeQuedanAlCobro (hz:3a184f5b:D4)', () => {
   })
 
   it('resta lo apartado para devolver a la tarjeta que todavía no tiene su renglón', async () => {
-    prismaMock.payment.findFirst.mockResolvedValueOnce({ amount: 400, tipAmount: 50, processorData: {}, processorId: 'pi_1', orderId: 'o1' } as any)
+    prismaMock.payment.findFirst.mockResolvedValueOnce({
+      amount: 400,
+      tipAmount: 50,
+      processorData: {},
+      processorId: 'pi_1',
+      orderId: 'o1',
+    } as any)
     prismaMock.onlineOrderCardRefund.findMany.mockResolvedValueOnce([{ id: 'c1', amountCents: 10000 }] as any)
     prismaMock.payment.findMany.mockResolvedValueOnce([])
     expect(await centavosQueLeQuedanAlCobro(prismaMock as any, { venueId: VENUE, paymentId: 'pay-1' })).toBe(35000)
   })
 
   it('un cobro sin orden da null (la confirmación lo rechaza)', async () => {
-    prismaMock.payment.findFirst.mockResolvedValueOnce({ amount: 400, tipAmount: 50, processorData: {}, processorId: null, orderId: null } as any)
+    prismaMock.payment.findFirst.mockResolvedValueOnce({
+      amount: 400,
+      tipAmount: 50,
+      processorData: {},
+      processorId: null,
+      orderId: null,
+    } as any)
     expect(await centavosQueLeQuedanAlCobro(prismaMock as any, { venueId: VENUE, paymentId: 'pay-1' })).toBeNull()
     expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
   })
@@ -60,5 +79,21 @@ describe('centavosQueLeQuedanAlCobro (hz:3a184f5b:D4)', () => {
     expect(sql).toEqual(expect.arrayContaining([VENUE, PaymentType.REFUND, 'pay-1']))
     // Codex r3 #1: una devolución de un Cambio vive en OTRA orden; la confirmación la cuenta, así que aquí tampoco se filtra por orden.
     expect(sql).not.toContain('o1')
+  })
+})
+
+describe('exigirDevolucionesVistasEnTx: la lista cortada por el tope (hz:9bf53679:D4)', () => {
+  const comparar = async (cuantas: number) => {
+    const ids = Array.from({ length: cuantas }, (_, i) => `r-${i}`)
+    prismaMock.payment.findMany.mockResolvedValueOnce(ids.map(id => ({ id })) as any)
+    await exigirDevolucionesVistasEnTx(prismaMock as any, { venueId: VENUE, orderId: 'o1', devolucionesDelFolioVistas: ids })
+  }
+
+  it('con las mismas de la vista previa pasa, hasta el tope', async () => {
+    await expect(comparar(TOPES_POR_ORDEN.movimientos)).resolves.toBeUndefined()
+  })
+
+  it('🔴 pasado el tope una nueva puede quedar fuera de la lista: no se adivina', async () => {
+    await expect(comparar(TOPES_POR_ORDEN.movimientos + 1)).rejects.toMatchObject({ code: 'PACK_NEW_REFUND' })
   })
 })

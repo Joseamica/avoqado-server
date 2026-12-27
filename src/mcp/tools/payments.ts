@@ -939,8 +939,10 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         if (amount > originalTotal) {
           return text({ ok: false, error: `El reembolso ($${amount}) excede el total original del pago ($${originalTotal}).` })
         }
-        // ANTES de medir: una devolución que entre en medio se queda fuera de la lista y al confirmar no pasa (hz:9bf53679:D4).
-        const yaDevueltas = !confirm && payment.orderId ? await devolucionesDeLaCuentaEnTx(prisma, venueId, payment.orderId, paymentId) : []
+        // hz:9bf53679:D4: el cobro de donde sale el dinero (el original, si éste se pagó con el crédito de un Cambio).
+        const origen = chain?.rootPaymentId ?? paymentId
+        // ANTES de medir: una devolución que entre en medio se queda fuera de la lista y al confirmar no pasa.
+        const yaDevueltas = !confirm && payment.orderId ? await devolucionesDeLaCuentaEnTx(prisma, venueId, payment.orderId, origen) : []
         // 🔴 hz:3a184f5b:D4: la vista previa mide lo que LE QUEDA al cobro (lo ya devuelto y lo apartado para la tarjeta), con la misma
         // cuenta y el mismo texto que la confirmación, y lo dice. Sin esto decía «Esto DEVOLVERÁ $100» de un cobro al que sólo le
         // quedaban $50, y con efectivo alguien podía entregar los billetes antes del rechazo. Sólo lee (sin candado): al confirmar lo
@@ -1066,7 +1068,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             const { orderId } = original
             // Otra persona pudo devolver ese mismo dinero después de la vista previa (hz:9bf53679:D4). Sin la lista es como no haber visto
             // ninguna: ante la duda no devuelve.
-            await exigirDevolucionesVistasEnTx(tx, { venueId, orderId, paymentId, devolucionesDelFolioVistas: devolucionesVistas ?? [] })
+            await exigirDevolucionesVistasEnTx(tx, { venueId, orderId, origen, devolucionesDelFolioVistas: devolucionesVistas ?? [] })
             // La terminal devuelve al banco ANTES de avisar: en ese rato la lista todavía sale igual.
             await rechazarSiLaTerminalEstaDevolviendo(venueId, { orderId }, tx)
             await exigirSoloSaldoFueraDelPos(tx, {

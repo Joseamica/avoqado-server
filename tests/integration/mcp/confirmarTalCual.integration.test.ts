@@ -13,6 +13,7 @@ import { recordRefund } from '@/services/tpv/refund.tpv.service'
 import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
 import { marcarDevolucionEnTerminal, olvidarDevolucionEnTerminal } from '@/services/storeCredit/terminalRefundMarker'
 import { rappiAdapter } from '@/services/delivery-channels/providers/rappi/rappi.adapter'
+import { createExchange } from '@/services/exchanges/exchange.service'
 import { conectarPorElCatalogo } from '../../__helpers__/mcp-por-el-catalogo'
 import {
   asegurarBaseDePrueba,
@@ -23,6 +24,7 @@ import {
   type MundoComisiones,
   orden,
 } from '../commission/_mundoComisiones'
+import { seedClothingSale } from '../exchanges/seedExchange'
 
 let m: MundoComisiones
 let c: Awaited<ReturnType<typeof conectarPorElCatalogo>>
@@ -218,30 +220,6 @@ it.each<[string, string, (c: Cuenta) => Promise<unknown>]>([
       )
     },
   ],
-  [
-    // Devolver lo pagado con el crédito de un Cambio: la fila vive en la cuenta nueva y apunta al cobro original.
-    'alguien, desde la cuenta de un Cambio',
-    'cambio',
-    async ({ efectivo }) => {
-      const cuentaNueva = await orden(m, { subtotal: 500, renglones: [{ precio: 500, categoryId: await categoria(m) }] })
-      await prisma.payment.create({
-        data: {
-          venueId: m.venueId,
-          orderId: cuentaNueva,
-          amount: -500,
-          tipAmount: 0,
-          method: 'CASH',
-          status: 'COMPLETED',
-          type: 'REFUND',
-          processedById: m.ana,
-          feePercentage: 0,
-          feeAmount: 0,
-          netAmount: -500,
-          processorData: { originalPaymentId: efectivo },
-        },
-      })
-    },
-  ],
 ])(
   '🔴 reembolso por importe: si %s ya devolvió DESPUÉS de la vista previa, confirmar no lo paga otra vez',
   async (_quien, clave, enMedio) => {
@@ -277,4 +255,48 @@ it('🔴 reembolso por importe: mientras la terminal está devolviendo una tarje
   expect(await prisma.payment.count({ where: { orderId, type: 'REFUND' } })).toBe(0)
 
   expect(await confirmar()).toMatchObject({ ok: true })
+})
+
+/** Un Cambio de verdad: dos prendas de $500 en efectivo y una cambiada pareja. El cobro original y su crédito son el MISMO dinero. */
+it.each([
+  ['el cobro original', 'lo pagado con el crédito del Cambio'],
+  ['lo pagado con el crédito del Cambio', 'el cobro original'],
+])('🔴 reembolso por importe de %s: si en medio devolvieron %s, confirmar no lo paga otra vez', async (pedidoDe, _enMedio) => {
+  const s = await seedClothingSale({ quantity: 2 })
+  let conCambio: Awaited<ReturnType<typeof conectarPorElCatalogo>> | undefined
+  try {
+    await prisma.venue.update({ where: { id: s.venueId }, data: { seatCapExempt: true } })
+    await prisma.staffOrganization.create({
+      data: { staffId: s.staffId, organizationId: s.organizationId, role: 'OWNER', isPrimary: true },
+    })
+    await prisma.staffVenue.updateMany({ where: { venueId: s.venueId, staffId: s.staffId }, data: { role: 'OWNER' } })
+    const { exchange } = await createExchange(s.input())
+    const [original, credito] = [s.payments[0].id, exchange.paymentIds[0]]
+    const [paymentId, enMedio] = pedidoDe === 'el cobro original' ? [original, credito] : [credito, original]
+    const scope = { ...(await resolveScope(s.staffId, s.organizationId)), scopes: ['mcp:read', 'mcp:write'] } as McpScope
+    conCambio = await conectarPorElCatalogo(server => registerPaymentTools(server, scope), scope)
+    const pedido = { venueId: s.venueId, paymentId, idempotencyKey: 'llave-con-cambio', amount: 200, reason: 'accidental_charge' }
+    const confirmar = (v: any) =>
+      conCambio!.call('issue_refund', { ...v.confirmationArguments, confirm: true, confirmationToken: v.confirmationToken })
+
+    const vista = await conCambio.call('issue_refund', pedido)
+    expect(vista).toMatchObject({ requiresConfirmation: true })
+    const { refundId } = await issueRefund({
+      venueId: s.venueId,
+      staffId: s.staffId,
+      paymentId: enMedio,
+      amount: 20000,
+      reason: 'OTHER',
+      idempotencyKey: 'en-la-caja',
+    })
+
+    expect(await confirmar(vista)).toMatchObject({ ok: false, code: 'PACK_NEW_REFUND' })
+    const otra = await conCambio.call('issue_refund', pedido)
+    expect([...otra.devolucionesVistas].sort()).toEqual([...vista.devolucionesVistas, refundId].sort())
+    expect(await confirmar(otra)).toMatchObject({ ok: true, refund: { amount: 200 } })
+  } finally {
+    await conCambio?.close()
+    await prisma.staffOrganization.deleteMany({ where: { organizationId: s.organizationId } })
+    await s.cleanup()
+  }
 })
