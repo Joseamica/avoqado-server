@@ -6,7 +6,13 @@ import { type McpScope, resolveScope } from '@/mcp/scope'
 import { buildCreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrder'
 import { conectarPorElCatalogo } from '../../../__helpers__/mcp-por-el-catalogo'
 import { categoria, orden } from '../../commission/_mundoComisiones'
-import { sembrarVentaDeTarjetasSinPagar } from '../../giftCards/sembrarTarjetasDeRegalo'
+import {
+  crearNegocioDePrueba,
+  esperarAQueAlguienEspereA,
+  limpiarNegocioDePrueba,
+  pidDe,
+  sembrarVentaDeTarjetasSinPagar,
+} from '../../giftCards/sembrarTarjetasDeRegalo'
 import { mundoDelAsistente } from './_mundo'
 
 const mundo = mundoDelAsistente('pago-manual', registerPaymentTools)
@@ -25,6 +31,36 @@ async function cuenta(total: number, duena?: { id: string }) {
   })
   if (duena) await prisma.orderCustomer.create({ data: { orderId: id, customerId: duena.id, isPrimary: true } })
   return { id, folio: orderNumber }
+}
+/** Dos piezas de un producto que lleva existencias (quedan 5), en la cuenta. */
+async function conProducto(orderId: string, total: number) {
+  const { venueId } = mundo.m
+  const producto = await prisma.product.create({
+    data: {
+      venueId,
+      sku: `ex-${Date.now()}`,
+      name: 'Vela',
+      price: total / 2,
+      categoryId: await categoria(mundo.m),
+      trackInventory: true,
+      inventoryMethod: 'QUANTITY',
+      inventory: { create: { venueId, currentStock: 5, minimumStock: 0 } },
+    },
+    include: { inventory: true },
+  })
+  const renglon = await prisma.orderItem.create({
+    data: { orderId, productId: producto.id, productName: 'Vela', quantity: 2, unitPrice: total / 2, taxAmount: 0, total },
+  })
+  const baja: Efecto[] = [
+    { tabla: 'Inventory', es: { productId: producto.id }, de: { currentStock: 5 }, a: { currentStock: 3 } },
+    { tabla: 'InventoryMovement', es: { inventoryId: producto.inventory!.id }, a: { quantity: -2, type: 'SALE', reason: 'Sold 2x Vela' } },
+  ]
+  const interno = {
+    InventoryPostingLine: 'esas dos piezas, en el vale de existencias',
+    'InventoryPostingLine.status': 'el descuento de existencias, ya hecho',
+    'InventoryPosting.status': 'el descuento de existencias, ya hecho',
+  }
+  return { baja, interno, conocidos: [producto.id, renglon.id, 2] }
 }
 const pedir = (args: Record<string, unknown>) => ({
   venueId: mundo.m.venueId,
@@ -87,6 +123,7 @@ const vista = (cambios: Record<string, unknown>) => ({
     mode: 'attach-to-order',
     externalSource: null,
     customer: null,
+    servedBy: null,
     ...cambios,
   },
 })
@@ -111,7 +148,7 @@ ensena(
         },
         { dice: 'Hoy debe $100.00: con este pago queda pagada.', guarda: quedaPagada(id, 100) },
         {
-          dice: 'Cuenta para la visita y los puntos de Ana Prueba, el corte, las comisiones y las existencias.',
+          dice: 'Cuenta para la visita y los puntos de Ana Prueba, el corte y las comisiones.',
           guarda: [comision(id), visita(ana.id, 100)],
         },
       ],
@@ -133,10 +170,11 @@ ensena(
   async () => {
     const beto = await clienta('Beto')
     const { id, folio } = await cuenta(100)
+    const existencias = await conProducto(id, 100)
     return {
       c: mundo.c,
-      interno,
-      conocidos: [mundo.m.venueId, mundo.m.owner],
+      interno: { ...interno, ...existencias.interno },
+      conocidos: [mundo.m.venueId, mundo.m.owner, ...existencias.conocidos],
       pedir: pedir({ orderId: id, customerId: beto.id, amount: 100 }),
       mensaje: [
         {
@@ -146,7 +184,7 @@ ensena(
         { dice: 'Hoy debe $100.00: con este pago queda pagada.', guarda: quedaPagada(id, 100) },
         {
           dice: 'Cuenta para la visita y los puntos de Beto Prueba, el corte, las comisiones y las existencias.',
-          guarda: [comision(id), visita(beto.id, 100)],
+          guarda: [comision(id), visita(beto.id, 100), ...existencias.baja],
         },
       ],
       datos: vista({ orderId: id, orderNumber: folio, customer: 'Beto Prueba' }),
@@ -421,7 +459,7 @@ ensena(
           ],
         },
         {
-          dice: 'Cuenta para la visita de Ana Prueba y Beto Prueba, los puntos de Ana Prueba, el corte, las comisiones y las existencias.',
+          dice: 'Cuenta para la visita de Ana Prueba y Beto Prueba, los puntos de Ana Prueba, el corte y las comisiones.',
           guarda: [comision(f.id), visita(ana.id, 1000), visita(beto.id, 1000)],
         },
       ],
@@ -448,12 +486,35 @@ it('el paquete no cuadra con lo que se cobró: al terminar dice que no se entreg
   )
 })
 
-it('una cuenta de tarjetas de regalo: dice que se activan y que no da puntos', async () => {
-  const { m, c } = mundo
-  const venta = await sembrarVentaDeTarjetasSinPagar({ venueId: m.venueId, organizationId: m.orgId, staffId: m.owner, montos: [200, 300] })
-  const v = await c.call('record_manual_payment', pedir({ orderId: venta.orderId, amount: 500 }))
-  expect(v.message).toContain('Al quedar pagada, se activan 2 tarjetas de regalo por $500.00;')
-  expect(v.message).toContain('Cuenta para el corte, las comisiones y las existencias.')
+it('una cuenta de tarjetas de regalo: se activan, no da puntos ni comisión, y al repetir dice cómo están hoy', async () => {
+  // En su propio negocio: la libreta de las tarjetas no se borra.
+  const n = await crearNegocioDePrueba('ensena-tarjetas')
+  await prisma.staffVenue.updateMany({ where: { venueId: n.venueId }, data: { role: 'OWNER' } })
+  await prisma.venue.update({ where: { id: n.venueId }, data: { seatCapExempt: true } })
+  await prisma.staffOrganization.create({ data: { staffId: n.staffId, organizationId: n.organizationId, role: 'OWNER', isPrimary: true } })
+  const scope = { ...(await resolveScope(n.staffId, n.organizationId)), scopes: ['mcp:read', 'mcp:write'] } as McpScope
+  const c = await conectarPorElCatalogo(s => registerPaymentTools(s, scope), scope)
+  try {
+    const venta = await sembrarVentaDeTarjetasSinPagar({ ...n, montos: [200, 300] })
+    const v = await c.call('record_manual_payment', { ...pedir({ orderId: venta.orderId, amount: 500 }), venueId: n.venueId })
+    expect(v.message).toContain('Al quedar pagada, se activan 2 tarjetas de regalo por $500.00;')
+    expect(v.message).toMatch(/ Cuenta para el corte\.$/)
+    const si = async () =>
+      (await c.call('record_manual_payment', { ...v.confirmationArguments, confirm: true, confirmationToken: v.confirmationToken })).message
+    expect(await si()).toContain('quedó pagada. Las tarjetas de regalo ya se pueden usar.')
+    expect(await prisma.paymentEffect.count({ where: { orderId: venta.orderId, kind: 'COMMISSION' } })).toBe(0)
+
+    const primera = { where: { id: (await prisma.giftCard.findFirstOrThrow({ where: { venueId: n.venueId } })).id } }
+    await prisma.giftCard.update({ ...primera, data: { status: 'BLOCKED' } })
+    expect(await si()).toContain('quedó pagada. Una tarjeta de regalo hoy no se puede usar.')
+    await prisma.giftCard.update({ ...primera, data: { status: 'PENDING' } })
+    expect(await si()).toContain('quedó pagada. Una tarjeta de regalo no se activó: quedó por revisar.')
+    await prisma.order.update({ where: { id: venta.orderId }, data: { paymentStatus: 'REFUNDED' } })
+    expect(await si()).toContain('hoy está reembolsada.')
+  } finally {
+    await c.close()
+    await limpiarNegocioDePrueba(n.venueId)
+  }
 })
 
 it('🔴 alguien agrega un producto y ya no la salda: no registra nada', async () => {
@@ -490,6 +551,54 @@ it('dos fichas con el mismo nombre: dice que es otra', async () => {
   )
 })
 
+it('dos acompañantes con el mismo nombre: cuenta fichas, no nombres', async () => {
+  const [ana, beto, otroBeto] = [await clienta('Ana'), await clienta('Beto'), await clienta('Beto')]
+  const { id } = await cuenta(100, ana)
+  await prisma.orderCustomer.createMany({ data: [beto, otroBeto].map(c => ({ orderId: id, customerId: c.id })) })
+  expect((await mundo.c.call('record_manual_payment', pedir({ orderId: id, amount: 100 }))).message).toContain(
+    'Cuenta para la visita de Ana Prueba y Beto Prueba (2 fichas), los puntos de Ana Prueba,',
+  )
+})
+
+it('🔴 el mismo abono pedido otra vez con otra llave: avisa que ya se hizo uno igual', async () => {
+  const { id } = await cuenta(200, await clienta('Ana'))
+  const abono = () => mundo.c.call('record_manual_payment', pedir({ orderId: id, amount: 100 }))
+  const v = await abono()
+  expect(v.avisoDeRepeticion).toBeUndefined()
+  await mundo.c.call('record_manual_payment', { ...v.confirmationArguments, confirm: true, confirmationToken: v.confirmationToken })
+  // Éste la deja pagada y el primero no: aun así es el mismo pedido.
+  expect((await abono()).avisoDeRepeticion).toBeTruthy()
+})
+
+it.each([
+  ['cambia de persona', (id: string, otra: string) => ({ where: { orderId: id }, data: { customerId: otra } })],
+  ['deja de saldarla', null],
+])('🔴 %s justo al guardar, ya pasada la comprobación: no registra nada', async (_, cambio) => {
+  const [ana, beto] = [await clienta('Ana'), await clienta('Beto')]
+  const { id } = await cuenta(100, ana)
+  const v = await mundo.c.call('record_manual_payment', pedir({ orderId: id, amount: 100 }))
+  let confirmada: Promise<any> | undefined
+  // La otra persona tiene la cuenta tomada: la herramienta todavía lee lo de antes y el servicio espera su turno.
+  await prisma.$transaction(
+    async tx => {
+      await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${id} FOR UPDATE`
+      if (cambio) await tx.orderCustomer.updateMany(cambio(id, beto.id))
+      else await tx.order.update({ where: { id }, data: { subtotal: 150, total: 150, remainingBalance: 150 } })
+      const pid = await pidDe(tx)
+      confirmada = mundo.c.call('record_manual_payment', {
+        ...v.confirmationArguments,
+        confirm: true,
+        confirmationToken: v.confirmationToken,
+      })
+      await esperarAQueAlguienEspereA(pid)
+    },
+    { timeout: 15_000 },
+  )
+  expect(await confirmada).toMatchObject({ ok: false, stale: true, needsInput: true })
+  expect(await prisma.payment.count({ where: { orderId: id } })).toBe(0)
+  expect(await prisma.customer.findUnique({ where: { id: beto.id } })).toMatchObject({ totalVisits: 0 })
+})
+
 it('la cuenta cambió de persona mientras se leía: no registra nada', async () => {
   const [ana, beto] = [await clienta('Ana'), await clienta('Beto')]
   const { id } = await cuenta(100, ana)
@@ -522,10 +631,89 @@ it.each([
   expect(await mundo.c.call('record_manual_payment', pedir({ amount: 100, ...(await args()) }))).toEqual({ ok: false, error })
 })
 
-it('una cuenta cancelada: dice la regla, porque todavía no se sabe si puede recibir dinero', async () => {
+it('una cuenta cancelada no recibe dinero: lo dice en vez de pedir el sí', async () => {
   const { id } = await cuenta(100)
   await prisma.order.update({ where: { id }, data: { status: 'CANCELLED' } })
-  const v = await mundo.c.call('record_manual_payment', pedir({ orderId: id, amount: 100 }))
-  expect(v.message).toContain('La cuenta está cancelada: si todavía puede recibir dinero se reabre, y si no, el pago se rechaza.')
-  expect(v.message).not.toContain('Hoy debe')
+  expect(await mundo.c.call('record_manual_payment', pedir({ orderId: id, amount: 100 }))).toEqual({
+    ok: false,
+    error: 'No se puede registrar un pago en una orden cancelada o eliminada',
+  })
+})
+
+/** Un pedido en línea que acepta el equipo y se canceló. */
+async function pedidoCancelado(total: number, duena: { id: string }) {
+  const f = await cuenta(total, duena)
+  await prisma.order.update({ where: { id: f.id }, data: { source: 'WEB', type: 'PICKUP', status: 'CANCELLED' } })
+  const { id: pedidoId } = await prisma.onlineOrder.create({
+    data: {
+      venueId: mundo.m.venueId,
+      orderId: f.id,
+      trackingToken: `t-${f.id}`,
+      paymentMode: 'PAY_AT_PICKUP',
+      requiresAcceptance: true,
+      channel: 'QR',
+      status: 'CANCELLED_BY_STAFF',
+      acceptDeadlineAt: new Date(Date.now() + 30 * 60_000),
+    },
+  })
+  return { ...f, pedidoId }
+}
+
+ensena(
+  'record_manual_payment',
+  'un pedido en línea cancelado que al final sí se pagó',
+  ['venueId', 'orderId', 'amount', 'method=cash', 'idempotencyKey'],
+  async () => {
+    const ana = await clienta('Ana')
+    const f = await pedidoCancelado(100, ana)
+    return {
+      c: mundo.c,
+      interno: {
+        ...interno,
+        'OnlineOrder.completedAt': 'la hora en que se pagó',
+        Notification: 'el aviso a los gerentes de que entró dinero en un pedido cancelado',
+      },
+      conocidos: [mundo.m.venueId, mundo.m.owner],
+      pedir: pedir({ orderId: f.id, amount: 100 }),
+      mensaje: [
+        { dice: `Se registra un pago de $100.00 en efectivo en la cuenta ${f.folio} de Ana Prueba.`, guarda: pago(f.id, 100) },
+        {
+          dice: 'La cuenta está cancelada: con este pago se reabre y su pedido queda como entregado.',
+          guarda: [
+            { tabla: 'Order', es: { id: f.id }, de: { status: 'CANCELLED' }, a: { status: 'COMPLETED' } },
+            { tabla: 'OnlineOrder', es: { id: f.pedidoId }, de: { status: 'CANCELLED_BY_STAFF' }, a: { status: 'COMPLETED' } },
+          ],
+        },
+        { dice: 'Hoy debe $100.00: con este pago queda pagada.', guarda: quedaPagada(f.id, 100) },
+        {
+          dice: 'Cuenta para la visita y los puntos de Ana Prueba, el corte y las comisiones.',
+          guarda: [comision(f.id), visita(ana.id, 100)],
+        },
+      ],
+      datos: vista({ orderId: f.id, orderNumber: f.folio, customer: 'Ana Prueba' }),
+      contesta: { ok: true, message: `Pago registrado. La cuenta ${f.folio} de Ana Prueba quedó pagada.` },
+    }
+  },
+)
+
+it('un pedido en línea cancelado que sólo recibe un abono: la cuenta se reabre y el pedido sigue cancelado', async () => {
+  const f = await pedidoCancelado(300, await clienta('Ana'))
+  const v = await mundo.c.call('record_manual_payment', pedir({ orderId: f.id, amount: 100 }))
+  expect(v.message).toContain('con este pago se reabre; su pedido sigue cancelado mientras deba.')
+  expect(v.message).toContain('Hoy debe $300.00: con este pago quedarían por pagar $200.00.')
+  await mundo.c.call('record_manual_payment', { ...v.confirmationArguments, confirm: true, confirmationToken: v.confirmationToken })
+  expect(await prisma.order.findUnique({ where: { id: f.id }, include: { onlineOrder: true } })).toMatchObject({
+    status: 'PENDING',
+    paymentStatus: 'PARTIAL',
+    onlineOrder: { status: 'CANCELLED_BY_STAFF' },
+  })
+})
+
+it('🔴 la cancelan mientras se leía: no la reabre sin decirlo', async () => {
+  const f = await pedidoCancelado(100, await clienta('Ana'))
+  await prisma.order.update({ where: { id: f.id }, data: { status: 'PENDING' } })
+  await comprobarQueSeDetiene(mundo.c, 'record_manual_payment', {
+    pedir: pedir({ orderId: f.id, amount: 100 }),
+    entretanto: () => prisma.order.update({ where: { id: f.id }, data: { status: 'CANCELLED' } }),
+  })
 })

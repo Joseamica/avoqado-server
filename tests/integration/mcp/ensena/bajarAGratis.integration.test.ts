@@ -128,7 +128,7 @@ ensena('downgrade_venue_to_free', 'elige quién se queda', ['venueId', 'keepStaf
   mensaje: [
     { dice: `Se cancela el ${nombre()}: lo conservas hasta el 5 de enero de 2027 y ya no se renueva.`, regla: EN_STRIPE },
     {
-      dice: 'Si al terminar no tienes otro plan, pasa a Gratis, de 2 usuarios: se quedan owner QA y ana QA; pierden el acceso bea QA y quien agregues después. Los propietarios siempre se quedan: uno nuevo ocuparía el lugar de otra persona.',
+      dice: 'Si al terminar no tienes otro plan, pasa a Gratis, de 2 usuarios: se quedan owner QA y ana QA; pierden el acceso bea QA y quien agregues después. Los propietarios siempre se quedan: si llega otro y ya no hay lugar, puede ocupar el de alguien más.',
       regla: AL_TERMINAR,
     },
     { dice: 'Nadie se borra: con un plan que tenga lugar los vuelves a activar en Equipo.', regla: AL_TERMINAR },
@@ -137,7 +137,7 @@ ensena('downgrade_venue_to_free', 'elige quién se queda', ['venueId', 'keepStaf
     change: {
       label: 'Plan',
       from: 'PREMIUM',
-      to: 'FREE (al fin del periodo)',
+      to: 'FREE (el 5 de enero de 2027)',
       until: FIN.toISOString(),
       keepUsers: 2,
       stay: ['owner QA', 'ana QA'],
@@ -171,7 +171,7 @@ ensena(
         change: {
           label: 'Plan',
           from: 'PREMIUM',
-          to: 'FREE (al fin del periodo)',
+          to: 'FREE (el 5 de enero de 2027)',
           until: FIN.toISOString(),
           keepUsers: 2,
           stay: ['owner QA', 'ana QA'],
@@ -230,7 +230,7 @@ it('debiendo un pago: ya no se intenta cobrar y dice hasta cuándo lo conserva',
   expect(vista.message).toContain(
     `Se cancela el ${nombre()} y ya no se intentará cobrar el pago pendiente: lo conservas hasta el 31 de diciembre de 2026.`,
   )
-  expect(vista.change.until).toBe(fin.toISOString())
+  expect(vista.change).toMatchObject({ to: 'FREE (el 31 de diciembre de 2026)', until: fin.toISOString() })
   await mundo.c.call('downgrade_venue_to_free', {
     ...vista.confirmationArguments,
     confirm: true,
@@ -262,6 +262,54 @@ it('un propietario que llega después se queda, en el lugar de otra persona', as
   })
   await prisma.staffVenue.update({ where: { id: ids.bea }, data: { role: 'OWNER' } })
   expect(await terminar()).toEqual(['bea QA', 'owner QA'])
+})
+
+it('un propietario más, con lugar libre: se queda sin quitarle el suyo a nadie', async () => {
+  const vista = await mundo.c.call('downgrade_venue_to_free', { venueId: mundo.m.venueId, keepStaffVenueIds: [ids.owner] })
+  expect(vista.message).toContain('se queda owner QA; pierden el acceso ana QA, bea QA y quien agregues después.')
+  await mundo.c.call('downgrade_venue_to_free', {
+    ...vista.confirmationArguments,
+    confirm: true,
+    confirmationToken: vista.confirmationToken,
+  })
+  await prisma.staffVenue.update({ where: { id: ids.bea }, data: { role: 'OWNER' } })
+  expect(await terminar()).toEqual(['bea QA', 'owner QA'])
+})
+
+describe('con un plan de los nuevos («Tu plan»): la regla y cómo está hoy', () => {
+  const basico = { fuente: 'HIBRIDO', planId: 'BASICO_2', planName: 'Básico' }
+  const vista = async (estado: object, seatCapExempt = false) => {
+    await prisma.venue.update({ where: { id: mundo.m.venueId }, data: { conContratosNuevos: true, seatCapExempt } })
+    const ob = { id: 'c1', revision: 1, planId: 'BASICO_2', ofertaNumero: 2, sigueHasta: null }
+    mockElNuevo.estado = { manda: basico, ...estado, obligacion: { ...ob, ...(estado as { obligacion?: object }).obligacion } }
+    return (await mundo.c.call('downgrade_venue_to_free', { venueId: mundo.m.venueId, keepStaffVenueIds: [] })).message as string
+  }
+  afterEach(async () => {
+    mockElNuevo.estado = null
+    await prisma.venue.update({ where: { id: mundo.m.venueId }, data: { conContratosNuevos: false } })
+  })
+
+  it('sobra gente hoy: quién, por qué orden y hasta cuándo llega lo pagado', async () => {
+    await invitar()
+    const m = await vista({ obligacion: { sigueHasta: new Date('2027-01-05T06:00:00Z') } })
+    expect(m).toMatch(/; lo que ya pagó se respeta: hoy llega hasta el 4 de enero de 2027\. Con este plan no se elige quién se queda: /)
+    const van = m.match(/Sin otro plan caben 2: con tu equipo de hoy \(3 personas y 1 invitación pendiente\) perdería el acceso (\w+ QA)\./)
+    // Y al terminar es esa misma persona.
+    await prisma.venue.update({ where: { id: mundo.m.venueId }, data: { conContratosNuevos: false } })
+    expect(await terminar()).toEqual(['ana QA', 'bea QA', 'owner QA'].filter(p => p !== van![1]))
+  })
+
+  it('hoy caben todos, y otro plan manda encima o ninguno', async () => {
+    await prisma.staffVenue.update({ where: { id: ids.bea }, data: { active: false } })
+    expect(await vista({ manda: { fuente: 'LOCAL', planId: 'PREMIUM_2', planName: 'Premium' } })).toMatch(
+      / se respeta\. Hoy usas el plan Premium\. .* Sin otro plan caben 2: con tu equipo de hoy \(2 personas\) nadie lo perdería\./,
+    )
+    expect(await vista({ manda: { fuente: 'NINGUNO', planId: 'FREE', planName: 'Gratis' } })).toContain(' Hoy no tienes un plan activo. ')
+  })
+
+  it('sin tope de usuarios: su equipo no cambia', async () => {
+    expect(await vista({}, true)).toMatch(/ se respeta\. Tu equipo no cambia, porque este negocio no tiene tope de usuarios\.$/)
+  })
 })
 
 it('sin permiso de ver al equipo: cuántas personas, no quiénes', async () => {
