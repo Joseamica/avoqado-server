@@ -1,0 +1,374 @@
+/**
+ * hz:39ee10e9:D5, contra Postgres REAL y con el catálogo de verdad: lo que el asistente crea SIN pedir confirmación (una póliza, un activo,
+ * una reserva, un producto…) se crea una vez, aunque se pierda la respuesta y lo vuelva a pedir igual. No hay firma de dónde agarrarse:
+ * se reconoce por quién lo pide y con qué datos.
+ */
+import { randomUUID } from 'crypto'
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { z } from 'zod'
+import type { McpProfile } from '@/mcp/directory/catalog'
+import { text } from '@/mcp/respond'
+import type { McpScope } from '@/mcp/scope'
+import { registerAccountingTools } from '@/mcp/tools/accounting'
+import { registerCustomerTools } from '@/mcp/tools/customers'
+import { registerDiscountTools } from '@/mcp/tools/discounts'
+import { registerInterVenueTransferTools } from '@/mcp/tools/interVenueTransfers'
+import { registerMenuTools } from '@/mcp/tools/menu'
+import { registerReservationTools } from '@/mcp/tools/reservations'
+import { seedBaseChart } from '@/services/fiscal/chartOfAccounts.service'
+import prisma from '@/utils/prismaClient'
+import { conectarPorElCatalogo } from '@tests/__helpers__/mcp-por-el-catalogo'
+
+jest.setTimeout(60000)
+
+const orgId = `itest-d5-${randomUUID()}`
+const venueId = orgId
+const tiendaId = `${orgId}-tienda`
+const rfc = `ITD${Date.now().toString(36).slice(-6).toUpperCase()}AB1`
+const corePermissions = [
+  'accounting:manage',
+  'inventory-transfers:request',
+  'reservations:create',
+  'menu:create',
+  'customers:update',
+  'discounts:create',
+]
+let staffId: string
+const abiertos: Array<{ close(): Promise<void> }> = []
+type Llamar = (name: string, args: Record<string, unknown>) => Promise<any>
+
+async function conectar(registrar: Array<(s: McpServer, scope: McpScope) => void>, quien: Partial<McpScope> = {}, perfil?: McpProfile) {
+  const scope = {
+    staffId,
+    activeOrg: orgId,
+    scopes: ['mcp:read', 'mcp:write'],
+    allowedVenueIds: [venueId, tiendaId],
+    perVenueAccess: new Map([venueId, tiendaId].map(id => [id, { corePermissions }])),
+    ...quien,
+  } as unknown as McpScope
+  const c = await conectarPorElCatalogo(s => registrar.forEach(r => r(s, scope)), scope, perfil)
+  abiertos.push(c)
+  return c.call as Llamar
+}
+async function masTarde<T>(minutos: number, hacer: () => Promise<T>): Promise<T> {
+  const real = Date.now
+  const reloj = jest.spyOn(Date, 'now').mockImplementation(() => real() + minutos * 60_000)
+  try {
+    return await hacer()
+  } finally {
+    reloj.mockRestore()
+  }
+}
+
+let asistente: Llamar
+
+beforeAll(async () => {
+  const url = new URL(process.env.TEST_DATABASE_URL ?? '')
+  expect(['localhost', '127.0.0.1']).toContain(url.hostname)
+  expect(url.pathname).toMatch(/^\/avoqado_[a-z0-9_]+_test_/)
+  await prisma.organization.create({ data: { id: orgId, name: orgId, email: `${orgId}@test.example`, phone: '5500000000' } })
+  for (const id of [venueId, tiendaId])
+    await prisma.venue.create({ data: { id, organizationId: orgId, name: id, slug: id, rfc, seatCapExempt: true } })
+  staffId = (await prisma.staff.create({ data: { email: `${orgId}@staff.test`, firstName: 'Gerente', lastName: 'X' } })).id
+  await prisma.staffVenue.create({ data: { venueId, staffId, role: 'MANAGER' } })
+  await prisma.menuCategory.create({ data: { venueId, name: 'Catálogo', slug: 'catalogo' } })
+  await seedBaseChart(venueId, { staffId: null })
+  asistente = await conectar([
+    registerAccountingTools,
+    registerCustomerTools,
+    registerDiscountTools,
+    registerInterVenueTransferTools,
+    registerMenuTools,
+    registerReservationTools,
+  ])
+})
+
+afterAll(async () => {
+  for (const c of abiertos) await c.close()
+  const deAqui = { venueId: { in: [venueId, tiendaId] } }
+  await prisma.interVenueTransfer.deleteMany({ where: { organizationId: orgId } })
+  await prisma.fixedAsset.deleteMany({ where: { organizationId: orgId } })
+  await prisma.journalLine.deleteMany({ where: { journalEntry: { organizationId: orgId } } })
+  await prisma.journalEntry.deleteMany({ where: { organizationId: orgId } })
+  await prisma.accountMapping.deleteMany({ where: { organizationId: orgId } })
+  await prisma.ledgerAccount.updateMany({ where: { organizationId: orgId }, data: { parentId: null } })
+  await prisma.ledgerAccount.deleteMany({ where: { organizationId: orgId } })
+  await prisma.reservation.deleteMany({ where: deAqui })
+  await prisma.reservationWaitlistEntry.deleteMany({ where: deAqui })
+  await prisma.discount.deleteMany({ where: deAqui })
+  await prisma.modifierGroup.deleteMany({ where: deAqui })
+  await prisma.product.deleteMany({ where: deAqui })
+  await prisma.menuCategory.deleteMany({ where: deAqui })
+  await prisma.rawMaterial.deleteMany({ where: deAqui })
+  await prisma.mcpConfirmationReceipt.deleteMany({ where: { orgId } })
+  await prisma.activityLog.deleteMany({ where: deAqui })
+  await prisma.customer.deleteMany({ where: deAqui })
+  await prisma.staffVenue.deleteMany({ where: deAqui })
+  if (staffId) await prisma.staff.deleteMany({ where: { id: staffId } })
+  await prisma.venue.deleteMany({ where: { organizationId: orgId } })
+  await prisma.organization.deleteMany({ where: { id: orgId } })
+})
+
+const unico = (prefijo: string) => `${prefijo} ${randomUUID().slice(0, 8)}`
+const enDias = (dias: number) => new Date(Date.now() + dias * 86_400_000).toISOString().slice(0, 10)
+const insumo = (en: string) =>
+  prisma.rawMaterial.create({
+    data: {
+      venueId: en,
+      name: unico('Harina'),
+      sku: unico('H'),
+      category: 'OTHER',
+      unit: 'KILOGRAM',
+      unitType: 'WEIGHT',
+      currentStock: 100,
+      minimumStock: 0,
+      reorderPoint: 0,
+      costPerUnit: 20,
+      avgCostPerUnit: 20,
+    },
+  })
+
+/** Cada una: cómo se pide y cuántas quedan en la base. */
+const CASOS: Array<[string, () => Promise<{ args: Record<string, unknown>; cuantas: () => Promise<number> }>]> = [
+  [
+    'add_journal_entry',
+    async () => {
+      const cuenta = async (code: string) => (await prisma.ledgerAccount.findFirstOrThrow({ where: { organizationId: orgId, code } })).id
+      const concept = unico('Renta')
+      const lines = [
+        { ledgerAccountId: await cuenta('101.01'), debitCents: 11_600, creditCents: 0 },
+        { ledgerAccountId: await cuenta('401.01'), debitCents: 0, creditCents: 11_600 },
+      ]
+      return {
+        args: { venueId, date: '2026-06-15', concept, lines },
+        cuantas: () => prisma.journalEntry.count({ where: { organizationId: orgId, concept } }),
+      }
+    },
+  ],
+  [
+    'register_fixed_asset',
+    async () => {
+      const descripcion = unico('Laptop')
+      return {
+        args: { venueId, descripcion, tipo: 'EQUIPO_COMPUTO', monto: 30_000, fechaAdquisicion: '2026-06-15' },
+        cuantas: () => prisma.fixedAsset.count({ where: { organizationId: orgId, description: descripcion } }),
+      }
+    },
+  ],
+  [
+    'create_inter_venue_transfer',
+    async () => {
+      const [de, a] = [await insumo(venueId), await insumo(tiendaId)]
+      const items = [{ sourceRawMaterialId: de.id, destinationRawMaterialId: a.id, quantity: 5 }]
+      return {
+        args: { venueId, mode: 'PUSH', sourceVenueId: venueId, destinationVenueId: tiendaId, items },
+        cuantas: () => prisma.interVenueTransfer.count({ where: { items: { some: { sourceRawMaterialId: de.id } } } }),
+      }
+    },
+  ],
+  [
+    'add_to_waitlist',
+    async () => {
+      const guestName = unico('Ana')
+      return {
+        args: { venueId, desiredStartAt: `${enDias(3)}T20:00:00`, guestName, guestPhone: '5511112222' },
+        cuantas: () => prisma.reservationWaitlistEntry.count({ where: { venueId, guestName } }),
+      }
+    },
+  ],
+  [
+    'create_reservation',
+    async () => {
+      const guestName = unico('Ana')
+      return {
+        args: { venueId, startsAt: `${enDias(3)}T20:00:00`, partySize: 4, guestName },
+        cuantas: () => prisma.reservation.count({ where: { venueId, guestName } }),
+      }
+    },
+  ],
+  [
+    'create_product',
+    async () => {
+      const name = unico('Pan')
+      return {
+        args: { venueId, name, price: 50, type: 'product', category: 'Catálogo' },
+        cuantas: () => prisma.product.count({ where: { venueId, name } }),
+      }
+    },
+  ],
+  [
+    'create_modifier_group',
+    async () => {
+      const name = unico('Extras')
+      return {
+        args: { venueId, name, options: [{ name: 'Queso', extraPrice: 15 }] },
+        cuantas: () => prisma.modifierGroup.count({ where: { venueId, name } }),
+      }
+    },
+  ],
+  [
+    'add_customer_note',
+    async () => {
+      const { id, firstName } = await prisma.customer.create({ data: { venueId, firstName: unico('Ana') } })
+      return {
+        args: { venueId, search: firstName, note: 'Prefiere ventana' },
+        cuantas: async () =>
+          ((await prisma.customer.findUniqueOrThrow({ where: { id } })).notes ?? '').split('Prefiere ventana').length - 1,
+      }
+    },
+  ],
+  [
+    'create_discount',
+    async () => {
+      const name = unico('Martes')
+      return {
+        args: { venueId, name, type: 'percentage', value: 10 },
+        cuantas: () => prisma.discount.count({ where: { venueId, name } }),
+      }
+    },
+  ],
+]
+
+describe.each(CASOS)('%s: pedirlo otra vez igual no crea otro', (name, sembrar) => {
+  it('se pierde la respuesta y lo vuelve a pedir', async () => {
+    const { args, cuantas } = await sembrar()
+    const primera = await asistente(name, args)
+    expect(primera).toMatchObject({ ok: true })
+    const segunda = await asistente(name, args)
+    expect({ quedaron: await cuantas(), segunda }).toEqual({
+      quedaron: 1,
+      segunda: {
+        ok: false,
+        needsInput: true,
+        yaSeHizo: true,
+        lastSeenCreationId: expect.any(String),
+        question: expect.stringMatching(/ya se hizo hace menos de 1 min/),
+        primeraRespuesta: primera,
+      },
+    })
+  })
+
+  it('dos veces al mismo tiempo', async () => {
+    const { args, cuantas } = await sembrar()
+    const r = await Promise.all([asistente(name, args), asistente(name, args)])
+    expect({ quedaron: await cuantas(), hechas: r.filter(x => x.ok).length }).toEqual({ quedaron: 1, hechas: 1 })
+  })
+})
+
+/** Una herramienta de mentira con el nombre de una de las nueve, para provocar lo que las de verdad no dejan. */
+function deMentira(hacer: (vez: number) => unknown, name = 'create_product') {
+  const hechas: unknown[] = []
+  const registrar = (s: McpServer) => {
+    s.tool(name, 'De mentira', { venueId: z.string(), dato: z.string() }, async args => {
+      hechas.push(args)
+      return hacer(hechas.length) as ReturnType<typeof text>
+    })
+  }
+  return { hechas, registrar }
+}
+const pedido = () => ({ venueId, dato: randomUUID() })
+
+describe('cuándo sí se hace otra vez', () => {
+  it('otro dato, otra persona u otra organización son otro pedido', async () => {
+    const { hechas, registrar } = deMentira(() => text({ ok: true }))
+    const llamar = await conectar([registrar])
+    const p = pedido()
+    expect(await llamar('create_product', p)).toEqual({ ok: true })
+    expect(await llamar('create_product', { ...p, dato: `${p.dato} ` })).toEqual({ ok: true })
+    for (const quien of [{ staffId: 'otra-persona' }, { activeOrg: 'otra-organizacion' }])
+      expect(await (await conectar([registrar], quien))('create_product', p)).toEqual({ ok: true })
+    expect(hechas).toHaveLength(4)
+    await prisma.mcpConfirmationReceipt.deleteMany({ where: { orgId: 'otra-organizacion' } })
+  })
+
+  it('la persona dice que quiere OTRO igual: se hace uno más, y sólo uno', async () => {
+    const { hechas, registrar } = deMentira(vez => text({ ok: true, vez }))
+    const llamar = await conectar([registrar])
+    const p = pedido()
+    await llamar('create_product', p)
+    const { lastSeenCreationId, question } = await llamar('create_product', p)
+    expect(question).toContain('lastSeenCreationId')
+    expect(await llamar('create_product', { ...p, lastSeenCreationId })).toEqual({ ok: true, vez: 2 })
+    expect(await llamar('create_product', { ...p, lastSeenCreationId })).toMatchObject({
+      yaSeHizo: true,
+      primeraRespuesta: { ok: true, vez: 2 },
+    })
+    expect(hechas).toEqual([p, p]) // la herramienta nunca ve ese campo
+  })
+
+  it('una hora después vuelve a ser un pedido nuevo', async () => {
+    const { hechas, registrar } = deMentira(() => text({ ok: true }))
+    const llamar = await conectar([registrar])
+    const p = pedido()
+    await llamar('create_product', p)
+    expect(await masTarde(59, () => llamar('create_product', p))).toMatchObject({
+      yaSeHizo: true,
+      question: expect.stringContaining('hace 59 min'),
+    })
+    expect(await masTarde(61, () => llamar('create_product', p))).toEqual({ ok: true })
+    expect(hechas).toHaveLength(2)
+  })
+
+  it.each([
+    ['contestó que no', () => text({ ok: false, error: 'No encontré la categoría' })],
+    ['pidió un dato', () => text({ ok: false, needsInput: true, question: '¿Cuánto dura?' })],
+  ])('si %s, no se hizo nada: pedirlo otra vez sí corre', async (_caso, falla) => {
+    const { hechas, registrar } = deMentira(vez => (vez === 1 ? falla() : text({ ok: true })))
+    const llamar = await conectar([registrar])
+    const p = pedido()
+    expect(await llamar('create_product', p)).toMatchObject({ ok: false })
+    expect(await llamar('create_product', p)).toEqual({ ok: true })
+    expect(hechas).toHaveLength(2)
+  })
+})
+
+describe('cuando no se sabe si quedó', () => {
+  it('la base se cortó al guardar: lo dice una vez para que lo revisen, y si no quedó se puede pedir igual', async () => {
+    const { hechas, registrar } = deMentira(vez =>
+      vez === 1 ? text({ ok: false, error: 'Invalid `prisma.product.create()` invocation: Connection reset' }) : text({ ok: true }),
+    )
+    const llamar = await conectar([registrar])
+    const p = pedido()
+    await llamar('create_product', p)
+    expect(await llamar('create_product', p)).toEqual({
+      ok: false,
+      outcomeUnknown: true,
+      error: expect.stringMatching(/No se sabe si .* quedó/),
+    })
+    expect(hechas).toHaveLength(1)
+    expect(await llamar('create_product', p)).toEqual({ ok: true })
+  })
+
+  it('la primera sigue corriendo: pide esperar y no la repite; si el SERVIDOR murió a la mitad, que no se sabe', async () => {
+    const { hechas, registrar } = deMentira(() => text({ ok: true }))
+    const llamar = await conectar([registrar])
+    const p = pedido()
+    await llamar('create_product', p)
+    await prisma.mcpConfirmationReceipt.updateMany({
+      where: { orgId, toolName: 'create_product' },
+      data: { outcome: null, response: null },
+    })
+    expect(await llamar('create_product', p)).toMatchObject({ ok: false, error: expect.stringContaining('puede seguir en curso') })
+    expect(await masTarde(3, () => llamar('create_product', p))).toMatchObject({ outcomeUnknown: true })
+    expect(hechas).toHaveLength(1)
+  })
+})
+
+describe('el MCP certificado', () => {
+  it('no repite, contesta filtrado y no gana un parámetro que nadie revisó', async () => {
+    const { hechas, registrar } = deMentira(() => text({ ok: true, rfc: 'XAXX010101000', nombre: 'P' }))
+    const manual = await conectar([registrar])
+    const certificado = await conectar([registrar], {}, 'directory')
+    const p = pedido()
+    expect(await manual('create_product', p)).toEqual({ ok: true, rfc: 'XAXX010101000', nombre: 'P' })
+    const segunda = await certificado('create_product', p)
+    expect(segunda).toEqual({
+      ok: false,
+      needsInput: true,
+      yaSeHizo: true,
+      question: expect.stringContaining('un dato que lo distinga'),
+      primeraRespuesta: { ok: true, nombre: 'P' },
+    })
+    expect(hechas).toHaveLength(1)
+  })
+})

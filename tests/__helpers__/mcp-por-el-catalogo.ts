@@ -7,11 +7,12 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { configureToolCatalog } from '../../src/mcp/catalog'
+import type { McpProfile } from '../../src/mcp/directory/catalog'
 import type { McpScope } from '../../src/mcp/scope'
 
-export async function conectarPorElCatalogo(registrar: (server: McpServer) => void, scope: McpScope) {
+export async function conectarPorElCatalogo(registrar: (server: McpServer) => void, scope: McpScope, perfil?: McpProfile) {
   const server = new McpServer({ name: 'por-el-catalogo', version: '1' })
-  configureToolCatalog(server, { ...scope, scopes: ['mcp:read', 'mcp:write'] } as McpScope)
+  configureToolCatalog(server, { ...scope, scopes: ['mcp:read', 'mcp:write'] } as McpScope, perfil)
   registrar(server)
   const client = new Client({ name: 'prueba', version: '1' })
   const [a, b] = InMemoryTransport.createLinkedPair()
