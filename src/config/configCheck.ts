@@ -101,7 +101,7 @@ export function revisarConfiguracionCritica(entorno: EntornoRevisable): {
     clave: 'ACCESS_TOKEN_SECRET_ANTERIOR',
     ok: true,
     detalle: entorno.ACCESS_TOKEN_SECRET_ANTERIOR
-      ? 'sigue puesta: se lee lo firmado antes del último cambio de llave; se quita a los 60 días de ese cambio'
+      ? 'sigue puesta: se lee lo firmado antes del último cambio de llave; se quita a los 70 días de ese cambio'
       : 'no está puesta: no hay un cambio de llave en curso',
   })
 
