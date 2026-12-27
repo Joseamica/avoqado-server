@@ -37,9 +37,10 @@ jest.mock('@/services/dashboard/refund.dashboard.service', () => ({ issueRefund:
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
-    payment: { findFirst: jest.fn(), findMany: jest.fn(), groupBy: jest.fn() },
+    payment: { findFirst: jest.fn(), findUnique: jest.fn(), findMany: jest.fn(), groupBy: jest.fn() },
     venue: { findUnique: jest.fn() },
     order: { findFirst: jest.fn() },
+    customer: { findFirst: jest.fn() },
   },
 }))
 
@@ -177,22 +178,30 @@ describe('R8-3a: la tool ya no pregunta payments:create (la regla R5-1 quedó mu
  */
 describe('🔴 R8-3b: record_manual_payment no ofrece confirmar un pago sobre una venta cerrada', () => {
   const prisma = jest.requireMock('@/utils/prismaClient').default
+  const cuenta = (paymentStatus: string) => ({
+    paymentStatus,
+    status: 'PENDING',
+    subtotal: 100,
+    taxAmount: 0,
+    payments: [],
+    orderCustomers: [],
+  })
   const MENSAJE = 'Esta venta ya está cobrada. Para cobrar algo extra, registra una venta nueva.'
 
   it.each(['PAID', 'REFUNDED'])(
     'venta %s, sin confirm ⇒ `ok:false` con el mensaje de R7-1, sin vista previa ni escritura',
     async estado => {
-      prisma.order.findFirst.mockResolvedValue({ paymentStatus: estado })
+      prisma.order.findFirst.mockResolvedValue(cuenta(estado))
       const r = parse(await call({ venueId: 'v1', amount: 20, method: 'cash', orderId: 'ord-1' }))
       expect(r).toEqual({ ok: false, error: MENSAJE })
-      expect(prisma.order.findFirst).toHaveBeenCalledWith({ where: { id: 'ord-1', venueId: 'v1' }, select: { paymentStatus: true } })
+      expect(prisma.order.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'ord-1', venueId: 'v1' } }))
       expect(mockCreate).not.toHaveBeenCalled()
       expect(mockAudit).not.toHaveBeenCalled()
     },
   )
 
   it.each(['PENDING', 'PARTIAL'])('venta %s, sin confirm ⇒ la vista previa de siempre', async estado => {
-    prisma.order.findFirst.mockResolvedValue({ paymentStatus: estado })
+    prisma.order.findFirst.mockResolvedValue(cuenta(estado))
     const r = parse(await call({ venueId: 'v1', amount: 20, method: 'cash', orderId: 'ord-1' }))
     expect(r).toMatchObject({ requiresConfirmation: true, preview: { mode: 'attach-to-order', orderId: 'ord-1' } })
   })

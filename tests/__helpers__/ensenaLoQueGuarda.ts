@@ -19,7 +19,7 @@ export interface Efecto {
 }
 export type Parte = { dice: string } & (
   | { guarda: Efecto | Efecto[] }
-  /** Filas que existen antes y después, idénticas. */
+  /** Filas que existen antes y después con esto mismo. Lo demás de esas filas, si cambió, se declara aparte. */
   | { sigueIgual: { tabla: string; es: Fila } }
   /** Lo que depende de lo que pase después: por qué no se puede comprobar aquí y dónde se comprueba. */
   | { regla: string }
@@ -91,7 +91,7 @@ export async function comprobarQueEnsena(c: Conexion, herramienta: string, caso:
   for (const parte of caso.mensaje) {
     if ('sigueIgual' in parte) {
       const { tabla, es } = parte.sigueIgual
-      const filas = (f: Foto) => [...f.values()].filter(x => x.tabla === tabla && tiene(x.fila, es)).map(x => x.fila)
+      const filas = (f: Foto) => [...f.values()].filter(x => x.tabla === tabla && tiene(x.fila, es)).map(x => x.id)
       exigir(filas(antes).length > 0, `«${parte.dice}»: antes de confirmar no hay ninguna fila de ${tabla} así.`)
       exigir(igual(filas(antes), filas(despues)), `«${parte.dice}»: sí cambió.`)
     }

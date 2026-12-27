@@ -96,15 +96,15 @@ describe('cae cuando enseña algo que no pasa', () => {
     vista = () => ({ message: 'Ana gana 50 puntos. Beto sigue igual.' })
     const con = (es: Record<string, unknown>) =>
       comprobar({ mensaje: [...caso().mensaje, { dice: 'Beto sigue igual.', sigueIgual: { tabla: 'Customer', es } }] })
-    await con({ id: beto })
+    await con({ id: beto, loyaltyPoints: 0 })
     await prisma.customer.update({ where: { id: ana }, data: { loyaltyPoints: 0 } })
     await expect(con({ id: 'nadie' })).rejects.toThrow('no hay ninguna fila')
     await prisma.customer.update({ where: { id: ana }, data: { loyaltyPoints: 0 } })
     aplicar = async () => {
       await darPuntos(ana, 50)
-      await prisma.customer.update({ where: { id: beto }, data: { notes: 'cambió' } })
+      await darPuntos(beto, 1)
     }
-    await expect(con({ id: beto })).rejects.toThrow('sí cambió')
+    await expect(con({ id: beto, loyaltyPoints: 0 })).rejects.toThrow('sí cambió')
   })
   it('contesta que no se hizo', async () => {
     aplicar = async () => ({ ok: false })
