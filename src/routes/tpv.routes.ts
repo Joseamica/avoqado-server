@@ -7361,7 +7361,8 @@ router.post('/serialized-inventory/scan', authenticateTokenMiddleware, async (re
       const e = error as any
       return res.status(e.httpStatus ?? 400).json({ error: e.code, message: e.message })
     }
-    logger.error(`❌ [SERIALIZED INV] Error scanning`, {
+    // Un rechazo esperado (un artículo dañado) es parte del trabajo, no una falla: va como aviso, igual que al vender.
+    logger.log(error instanceof AppError && error.statusCode < 500 ? 'warn' : 'error', `❌ [SERIALIZED INV] Error scanning`, {
       correlationId: req.correlationId,
       error: error instanceof Error ? error.message : 'Unknown error',
     })
