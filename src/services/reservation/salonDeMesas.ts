@@ -79,7 +79,9 @@ async function leerMesas(client: Cliente, venueId: string) {
 async function leerCuentas(client: Cliente, venueId: string, conLugares: Awaited<ReturnType<typeof leerMesas>>['conLugares']) {
   if (conLugares.length === 0) return []
   const ids = Prisma.join(conLugares.map(m => m.id))
-  return client.$queryRaw<Array<{ mesa: string; comida: string; desde: Date; personas: number | null; reserva: string | null }>>`
+  return client.$queryRaw<
+    Array<{ mesa: string; comida: string; desde: Date; personas: number | null; reserva: string | null; lugares?: number | null }>
+  >`
     WITH RECURSIVE vivas AS (
       SELECT o."tableId" AS mesa, o.id
       FROM "Order" o
@@ -108,10 +110,11 @@ async function leerCuentas(client: Cliente, venueId: string, conLugares: Awaited
     )
     SELECT DISTINCT
       c.mesa, o.id AS comida, COALESCE(o."clientCreatedAt", o."createdAt") AS desde,
-      COALESCE(NULLIF(o.covers, 0), r."partySize") AS personas, o."reservationId" AS reserva
+      COALESCE(NULLIF(o.covers, 0), r."partySize") AS personas, o."reservationId" AS reserva, t.capacity AS lugares
     FROM origenes c
     JOIN "Order" o ON o.id = c.origen
     LEFT JOIN "Reservation" r ON r.id = o."reservationId"
+    LEFT JOIN "Table" t ON t.id = o."tableId"
     ORDER BY desde, comida DESC`
 }
 
@@ -124,6 +127,8 @@ interface Comida {
   /** `null` si nadie lo dijo: ni la cuenta (0 es «Sin comensales») ni su reserva. */
   personas: number | null
   reserva: string | null
+  /** Los de la mesa de su cuenta: son cuántos se supone que son si nadie lo dijo, y no cambia si pagan los de otra. */
+  lugares?: number | null
   /** Primero las suyas. `visita`: ahí sólo le pasaron parte de la cuenta, porque el grupo está solo en otra. */
   mesas: Array<MesaDelSalon & { visita: boolean }>
 }
@@ -228,7 +233,7 @@ function sentadosAhora(
   type Reserva = (typeof reservas)[number]
   const porSentarse = new Set(reservas)
   const suya = new Map<Comida, Reserva>()
-  const lugares = (c: Comida) => c.mesas.reduce((suma, m) => suma + (m.visita ? 0 : m.capacity), 0)
+  const lugares = (c: Comida) => c.lugares || c.mesas[0].capacity
   const enSuMesa = (r: Reserva, c: Comida) => c.mesas.some(m => m.id === r.mesa && !m.visita)
   const seParece = (r: Reserva, c: Comida) =>
     c.reserva === null &&

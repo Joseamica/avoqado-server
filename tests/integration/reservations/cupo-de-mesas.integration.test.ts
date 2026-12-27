@@ -1051,6 +1051,19 @@ describe('quién está sentado ahora', () => {
       expect(await horas(4)).toEqual(antes)
     })
 
+    it('«Sin comensales» y con cuenta en dos mesas: son los que caben en la suya, paguen o no los de la otra', async () => {
+      const [a, b] = await mesas([6, 2])
+      const enB = await sentar(b.id, h(18), 0)
+      const enA = await llego(a.id, h(18, 5), (await recepcion(6, h(18, 5), { tableId: a.id })).body.id)
+      const [puesto] = await dividirPorPuesto(enB, h(18, 25))
+      await moveOrderToTable(venueId, puesto, a.id)
+      son(18, 30)
+      const antes = await horas(2)
+      expect(antes[0]).toBe(iso(20))
+      await pagar(enA)
+      expect(await horas(2)).toEqual(antes)
+    })
+
     it('llegaron los 6, su mesa sigue libre y sin cuenta, y el MESERO abre la de otro grupo: no se toman por ellos y su mesa no se vende', async () => {
       const [, cuatro, seis] = await mesas([2, 4, 6])
       const { id } = (await recepcion(6, h(18), { tableId: seis.id })).body
