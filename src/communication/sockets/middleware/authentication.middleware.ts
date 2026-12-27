@@ -4,6 +4,7 @@ import { AuthenticatedSocket, SocketAuthenticationError, SocketAuthorizationErro
 import { AvoqadoJwtPayload } from '../../../security'
 import logger from '../../../config/logger'
 import { v4 as uuidv4 } from 'uuid'
+import { ipDelCliente } from '../../../utils/clientIp'
 import prisma from '../../../utils/prismaClient'
 import { OPERATIONAL_VENUE_STATUSES } from '../../../lib/venueStatus.constants'
 import { isSessionAliveCached } from '../../../services/auth/sessionCache'
@@ -331,7 +332,8 @@ export const socketAuthenticationMiddleware = async (socket: AuthenticatedSocket
 
           // hz:nube0000:na9ffc0c: cerrar su sesión no pasa al quitarle ESTA sucursal, porque la sesión es de otra. Si la base no
           // contesta, se pregunta en la siguiente vuelta (como arriba); si contesta otra cosa, se corta y el panel vuelve a conectar.
-          if (puestoAhi) {
+          // También si no tenía puesto (`null`) y ya se lo dieron: si no, seguía recibiendo los de la sucursal de su sesión.
+          if (pedida) {
             const hoy = await puestoEnLaPedida().catch(() => puestoAhi)
             if (hoy !== puestoAhi) cerrar('role changed in the venue on screen', { venueId, before: puestoAhi, now: hoy })
           }
@@ -464,7 +466,9 @@ const rateLimitMap = new Map<string, { count: number; resetTime: number }>()
 export const socketRateLimitMiddleware = (config: RateLimitConfig) => {
   return (socket: AuthenticatedSocket, next: (err?: Error) => void): void => {
     const correlationId = socket.correlationId || uuidv4()
-    const identifier = socket.authContext?.userId || socket.handshake.address
+    // La del visitante: `handshake.address` es el proxy de Render, y un negocio que lo llenara dejaba sin conectar a los demás.
+    const { headers, address } = socket.handshake
+    const identifier = socket.authContext?.userId || ipDelCliente({ headers, ip: address }) || address
     const now = Date.now()
 
     // Clean up expired entries periodically

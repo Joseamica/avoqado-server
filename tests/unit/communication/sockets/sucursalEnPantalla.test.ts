@@ -4,7 +4,11 @@
  * Lo que manda el navegador nunca da acceso: el puesto en ESA sucursal lo dice la base (`rolVigente`, la regla del selector).
  */
 import jwt from 'jsonwebtoken'
-import { REVALIDATION_INTERVAL_MS, socketAuthenticationMiddleware } from '@/communication/sockets/middleware/authentication.middleware'
+import {
+  REVALIDATION_INTERVAL_MS,
+  socketAuthenticationMiddleware,
+  socketRateLimitMiddleware,
+} from '@/communication/sockets/middleware/authentication.middleware'
 import type { AuthenticatedSocket } from '@/communication/sockets/types'
 import { esSuperadminReal, rolVigente } from '@/services/access/rolVigente'
 import * as sessionCache from '@/services/auth/sessionCache'
@@ -111,6 +115,17 @@ describe('mientras sigue abierta, se vuelve a preguntar si tiene acceso a esa su
     expect(socket.disconnect).toHaveBeenCalledWith(true)
   })
 
+  it('🔴 entró sin acceso y se lo devuelven: se corta para que el panel vuelva a conectar, ya en la que ve', async () => {
+    rol.mockResolvedValue(null)
+    const socket = conexion('v-b')
+    await conectar(socket)
+    await unaVuelta()
+    expect(socket.disconnect).not.toHaveBeenCalled()
+    rol.mockResolvedValue('MANAGER')
+    await unaVuelta()
+    expect(socket.disconnect).toHaveBeenCalledWith(true)
+  })
+
   it('una falla de la base no corta una conexión sana: se vuelve a preguntar en la siguiente vuelta', async () => {
     const socket = conexion('v-b')
     await conectar(socket)
@@ -125,5 +140,26 @@ describe('mientras sigue abierta, se vuelve a preguntar si tiene acceso a esa su
     await conectar(conexion('v-a'))
     await unaVuelta()
     expect(rol).not.toHaveBeenCalled()
+  })
+})
+
+describe('el tope de conexiones cuenta por visitante, no por el proxy que comparten todos', () => {
+  const desde = (ip: string | undefined, proxy: string) =>
+    ({ id: 's', handshake: { address: proxy, headers: ip ? { 'cf-connecting-ip': ip } : {} } }) as unknown as AuthenticatedSocket
+  const tope = socketRateLimitMiddleware({ windowMs: 60_000, maxEvents: 2 })
+  const pasa = (socket: AuthenticatedSocket) => {
+    const next = jest.fn()
+    tope(socket, next)
+    return next.mock.calls[0][0] === undefined
+  }
+
+  it('🔴 un negocio que lo llena no deja fuera a otro del mismo proxy', () => {
+    expect([1, 2, 3].map(() => pasa(desde('203.0.113.1', '10.0.0.1')))).toEqual([true, true, false])
+    expect(pasa(desde('203.0.113.2', '10.0.0.1'))).toBe(true)
+  })
+
+  it('cambiar de proxy no le da más intentos, y sin Cloudflare cuenta la dirección directa', () => {
+    expect(pasa(desde('203.0.113.1', '10.0.0.9'))).toBe(false)
+    expect([1, 2, 3].map(() => pasa(desde(undefined, '10.0.0.5')))).toEqual([true, true, false])
   })
 })
